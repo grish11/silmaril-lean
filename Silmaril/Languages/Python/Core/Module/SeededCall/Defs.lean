@@ -44,6 +44,7 @@ def Raised.classify : Raised → ExceptionClass
 
 def Raised.handlerInstance? : Raised → Option Core.Closure.ExceptionInstance
   | .assertionError .empty => some (.empty .assertionError)
+  | .assertionError (.numericPair left right) => some (.assertionNumericPair left right)
   | .runtime error => error.handlerInstance?
   | .assertionError _ => none
 
@@ -53,6 +54,7 @@ inductive Helper where
   | assertFalse
   | assertFail
   | assertIn
+  | assertNotIn
   | assertIs
   | assertIsNot
   | assertRaises (onReturn : AssertionArgument)
@@ -64,10 +66,19 @@ inductive Builtin where
   | float
   | callable
   | len
+  | eval
+  | exec
+  | super
+  | range
+  | print
+  | bytes
   | ord
   | list
+  | dict
+  | set
   | tuple
   | isinstance
+  | issubclass
   | str
   | hasattr
   | buildClass
@@ -75,16 +86,27 @@ inductive Builtin where
   deriving DecidableEq, Repr
 
 inductive Value where
+  | localModule (value : Core.Closure.LocalModule)
   | int (value : Int)
   | bool (value : Bool)
   | float64 (value : Silmaril.Numeric.Ieee754.F64.Finite)
   | text (value : Core.Text)
+  | bytes (contents : List UInt8)
   | none
   | listObject (object : Core.Module.ListObject)
+  | flatList (object : Core.Closure.FlatList)
+  | nestedListData (origin : Core.Closure.FlatList) (contents : List Core.Closure.ListMember)
+  | dictionaryView (identity : Core.Closure.CellId)
+  | dictionaryViewData (kind : Core.Module.Dictionary.ViewKind) (receiver : Core.Module.Dictionary.Object)
+  | stockSet (identity : Core.Closure.CellId)
+  | stockSetData (members : List Core.Module.StockSet.Member)
   | returnedTuple (items : List Core.Module.TupleDispatch.Element)
+  | functionTuple (first : Core.Closure.Function) (rest : List Core.Closure.Function)
   | tupleObject (object : Core.Module.TupleDispatch.Object)
   | dictionary (object : Core.Module.Dictionary.Object)
   | dictionaryData (entries : List Core.Module.Dictionary.Entry)
+  | namespaceDictionaryData (entries : List Core.Module.Dictionary.NamespaceEntry)
+  | updateSequence (value : Core.Module.Dictionary.UpdateSequence Core.Module.Dictionary.Atom)
   | stockObjectClass
   | stockTypeClass
   | stockObject (identity : Core.Closure.CellId)
@@ -92,10 +114,14 @@ inductive Value where
   | linkedInstance (value : Core.Closure.LinkedInstance)
   | boundMethod (value : Core.Closure.BoundMethod)
   | tupleIterator (identity : Core.Closure.CellId)
+  | listIterator (identity : Core.Closure.CellId)
+  | listIteratorData (cursor : Core.Closure.ListIteratorCursor)
   | boundIteratorNext (receiver : Core.Closure.CellId)
+  | boundDictionary (method : Core.Module.Dictionary.Method) (receiver : Dictionary.Object)
   | tupleIteratorData (remaining : List Core.Module.TupleDispatch.Element)
   | linkedInstanceData (instanceValue : Core.Closure.LinkedInstance) (dictionary : Option Dictionary.Object)
   | exceptionClass (kind : ExceptionClass)
+  | exceptionTypeTuple (classes : List ExceptionClass)
   | exceptionInstance (value : Core.Closure.ExceptionInstance)
   | helper (descriptor : Helper)
   | builtin (descriptor : Builtin)
@@ -106,9 +132,9 @@ def Value.scalar? : Value → Option Core.Module.Value
   | .int value => some (.int value)
   | .bool value => some (.bool value)
   | .none => some .none
-  | .float64 _ | .text _ | .exceptionClass _ | .exceptionInstance _ | .helper _ | .builtin _ | .function _ | .listObject _
-  | .returnedTuple _ | .tupleObject _ | .dictionary _ | .dictionaryData _ | .linkedInstanceData ..
-  | .tupleIterator _ | .tupleIteratorData _ | .boundIteratorNext _
+  | .localModule _ | .float64 _ | .text _ | .bytes _ | .exceptionClass _ | .exceptionTypeTuple _ | .updateSequence _ | .exceptionInstance _ | .helper _ | .builtin _ | .function _ | .listObject _ | .flatList _ | .nestedListData .. | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _
+  | .returnedTuple _ | .functionTuple .. | .tupleObject _ | .dictionary _ | .dictionaryData _ | .namespaceDictionaryData _ | .linkedInstanceData ..
+  | .tupleIterator _ | .listIterator _ | .tupleIteratorData _ | .listIteratorData _ | .boundIteratorNext _ | .boundDictionary ..
   | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ | .boundMethod _ => Option.none
 
 def Value.ofScalar : Core.Module.Value → Value
@@ -364,9 +390,9 @@ def Request.decode (callee : Value) (arguments : List Value) : Request arguments
     .expect ⟨expected, onReturn⟩ callback arguments (by simp only [List.length_cons]; omega)
   | .builtin .tuple, [.returnedTuple items] => .copyTuple items
   | .builtin .tuple, [.tupleObject object] => .copyTupleObject object
-  | .none, _ | .int _, _ | .bool _, _ | .float64 _, _ | .text _, _ | .listObject _, _ | .returnedTuple _, _
-  | .tupleObject _, _ | .exceptionInstance _, _ | .dictionary _, _ | .dictionaryData _, _ | .linkedInstanceData .., _
-  | .stockObject _, _ | .tupleIterator _, _ | .tupleIteratorData _, _ => .nonCallable
+  | .none, _ | .int _, _ | .bool _, _ | .float64 _, _ | .text _, _ | .bytes _, _ | .listObject _, _ | .flatList _, _ | .nestedListData .., _ | .dictionaryView _, _ | .dictionaryViewData .., _ | .stockSet _, _ | .stockSetData _, _ | .returnedTuple _, _ | .functionTuple .., _
+  | .tupleObject _, _ | .exceptionInstance _, _ | .dictionary _, _ | .dictionaryData _, _ | .namespaceDictionaryData _, _ | .linkedInstanceData .., _
+  | .stockObject _, _ | .tupleIterator _, _ | .listIterator _, _ | .tupleIteratorData _, _ | .listIteratorData _, _ | .exceptionTypeTuple _, _ | .updateSequence _, _ => .nonCallable
   | _, _ => .unsupported
 
 /-- Invoking an expectation calls the supplied closed callable using the

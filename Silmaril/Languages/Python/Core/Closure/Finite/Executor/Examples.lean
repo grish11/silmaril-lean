@@ -321,4 +321,164 @@ example : compares (.bool true) 2 = .ok (.bool false) := rfl
 example : compares .none 0 = .ok (.bool false) := rfl
 example : compares (.function (frame.closure ref (fun _ => .owned 0))) 0 = .ok (.bool false) := rfl
 
+private def execInput : HeapTable :=
+  let heap := HeapTable.empty.reserve 3
+  let marker := Core.Text.ofString "marker"
+  let heap := heap.bind ⟨0⟩ (.dictionaryData [(.text marker, .int 17)]) (by decide)
+  let heap := heap.bind ⟨1⟩ (.dictionaryData [(.text marker, .int 17)]) (by decide)
+  heap.bind ⟨2⟩ (.dictionaryData []) (by decide)
+
+private def execResult (source : Core.Text) :=
+  Closure.Executor.invokeStockExecWith preparation execInput (some ⟨0⟩) some
+    [.text source, .dictionary ⟨2⟩]
+
+private def readExecTarget (heap : HeapTable) (key : String) : Except Failure Value :=
+  Closure.Executor.readItemIndex heap.project (.dictionary ⟨2⟩) (.text (Core.Text.ofString key))
+
+#guard match execResult (Core.Text.ofString "x = marker
+saved = __builtins__") with
+  | .ok .none reached =>
+    reached.next == execInput.next &&
+    (match readExecTarget reached "__builtins__", readExecTarget reached "saved", readExecTarget reached "x" with
+      | .ok (.dictionary first), .ok (.dictionary saved), .ok (.int 17) => first == ⟨0⟩ && saved == first
+      | _, _, _ => false)
+  | _ => false
+
+#guard match Core.Text.ofPoints? [120, 61, 49, 10, 0] with
+  | some source =>
+    match execResult source with
+    | .error (.defined (.raisedInstance (.message .syntaxError message))) reached =>
+      reached.next == execInput.next &&
+      message == Core.Text.ofString "source code string cannot contain null bytes" &&
+      (match readExecTarget reached "__builtins__", readExecTarget reached "x" with
+       | .ok (.dictionary object), .error (.defined (.missingDictionaryKey _)) => object == ⟨0⟩
+       | _, _ => false)
+    | _ => false
+  | none => false
+
+#guard match execResult (Core.Text.ofString "x = marker
+y = unknown") with
+  | .error (.defined (.nameError "unknown")) reached =>
+      match readExecTarget reached "__builtins__", readExecTarget reached "x" with
+      | .ok (.dictionary object), .ok (.int 17) => object == ⟨0⟩
+      | _, _ => false
+  | _ => false
+
+#guard match Closure.Executor.invokeStockExecWith preparation execInput (some ⟨3⟩) some
+    [.text (Core.Text.ofString "pass"), .dictionary ⟨2⟩] with
+  | .error .unsupportedPreparedCall reached =>
+    reached.project.dictionaryEntries? ⟨2⟩ == some [] && reached.next == execInput.next
+  | _ => false
+
+private def printLookup : Closure.Executor.GlobalLookup :=
+  fun name => if name == "print" then some (.stockBuiltin .print) else none
+
+private def printArguments (arguments : List (Closure.Executor.Operand callerLayout)) : State :=
+  .running ⟨heap, frame⟩ (.invoke (.readGlobal "print") arguments none) []
+
+private def earlierDictionary : Closure.Executor.Operand callerLayout :=
+  .dictionaryDisplay [(.int 1, .int 2)]
+
+#guard match advanceIn ∅ printLookup
+    (printArguments [earlierDictionary, .read (.owned 0), .dictionaryDisplay []]) with
+  | some (none, .delivering reached [] (.error (.unboundOwned 0))) =>
+    reached.next == 2 && reached.project.dictionaryEntries? ⟨1⟩ == some [(.int 1, .int 2)]
+  | _ => false
+
+#guard match advanceIn ∅ Closure.Executor.emptyGlobals
+    (printArguments [earlierDictionary, .read (.owned 0)]) with
+  | some (none, .delivering reached [] (.error (.nameError "print"))) =>
+    reached.next == 1
+  | _ => false
+
+#guard match advanceIn ∅ printLookup (printArguments [earlierDictionary]) with
+  | some (some (.fault .unsupportedPreparedCall), .faulted reached [] .unsupportedPreparedCall) =>
+    reached.next == 2 && reached.project.dictionaryEntries? ⟨1⟩ == some [(.int 1, .int 2)]
+  | _ => false
+
+private def partialImport : State :=
+  let moduleValue : LocalModule := ⟨"sample", "/manifest/sample.py", [("x", .int 5)]⟩
+  let saved : Slot callerLayout := .local 0
+  let read field := Closure.Executor.Operand.localModuleRead (.member (.slot saved) field true)
+  .running ⟨heap, frame⟩
+    (.store saved (.localModuleRead (.resolve "sample" (some moduleValue)))
+      (.storeGlobal "early" (read "x")
+        (.storeGlobal "missing" (read "absent")
+          (.storeGlobal "late" (read "x") (.ret (.literal .none)))))) []
+
+#guard match runPrefix (∅ : CodeRows) 8 partialImport with
+  | (_, .finished reached (.error (.raisedInstance (.message .importError message)))) =>
+    let lookup := reached.project.lookupGlobal Closure.Executor.emptyGlobals
+    message == Core.Text.ofString "cannot import name 'absent' from 'sample' (/manifest/sample.py)" &&
+      (match lookup "early" with | some (.int 5) => true | _ => false) &&
+      (lookup "missing").isNone && (lookup "late").isNone && reached.next == heap.next
+  | _ => false
+
+private def childImport : State :=
+  let parent : LocalModule := ⟨"package", "/manifest/package/__init__.py", []⟩
+  let child : LocalModule := ⟨"package.leaf", "/manifest/package/leaf.py", [("x", .int 5)]⟩
+  let link : Closure.Executor.LocalModuleChild :=
+    ⟨"package", "package.leaf", some (parent, true), some child⟩
+  let missing : Closure.Executor.LocalModuleChild :=
+    ⟨"package", "package.missing", link.parent, none⟩
+  .running ⟨heap, frame⟩
+    (.storeGlobal "package" (.localModuleRead (.resolveChild link false))
+      (.storeGlobal "leaf" (.localModuleRead (.resolveChild link true))
+        (.storeGlobal "unreached" (.localModuleRead (.resolveChild missing true))
+          (.ret (.literal .none))))) []
+
+#guard match runPrefix (∅ : CodeRows) 8 childImport with
+  | (_, .finished reached (.error (.raisedInstance (.message .moduleNotFoundError message)))) =>
+    let lookup := reached.project.lookupGlobal Closure.Executor.emptyGlobals
+    let read := (lookup "package").elim (.error .unsupportedPreparedCall) fun value =>
+      Closure.Executor.readLocalModuleMember reached.project value "leaf" false
+    message == Core.Text.ofString "No module named 'package.missing'" &&
+      (match read, lookup "leaf" with
+        | .ok (.localModule left), some (.localModule right) => left == right
+        | _, _ => false) &&
+      (lookup "unreached").isNone && reached.next == heap.next + 1
+  | _ => false
+
+private def coldPlan (writes : ColdPackage.Bindings) : ColdPackage.Plan :=
+  ⟨"package", "/manifest/package/__init__.py", "leaf", "/manifest/package/leaf.py",
+    writes, [.assign "earlier" 9, .readParent "x" "seen", .assertInteger "seen" 5],
+    "y", 5, "y", true⟩
+
+private def coldImport (writes : ColdPackage.Bindings) : State :=
+  let operand := Closure.Executor.Operand.localModuleRead (.resolveCold (coldPlan writes))
+  .running ⟨heap, frame⟩ (.storeGlobal "parent" operand
+    (.storeGlobal "again" operand (.ret (.literal .none)))) []
+
+#guard match runPrefix (∅ : CodeRows) 8 (coldImport [("x", 1), ("x", 5)]) with
+  | (_, .finished reached (.ok .none)) =>
+    let lookup := reached.project.lookupGlobal Closure.Executor.emptyGlobals
+    match lookup "parent", lookup "again" with
+    | some (.localModule first), some (.localModule second) =>
+      first == second && first.exports.lookup "y" == some (.int 5) && reached.next == heap.next + 2 &&
+        (match Closure.Executor.readLocalModuleMember reached.project (.localModule first) "leaf" false with
+        | .ok (.localModule child) => child.exports.lookup "seen" == some (.int 5)
+        | _ => false)
+    | _, _ => false
+  | _ => false
+
+#guard match runPrefix (∅ : CodeRows) 8 (coldImport []) with
+  | (_, .finished reached (.error (.raisedInstance (.message .importError _)))) =>
+    reached.next == heap.next &&
+      ((reached.project.lookupGlobal Closure.Executor.emptyGlobals) "parent").isNone
+  | _ => false
+
+#guard match (coldPlan []).initialize with
+  | .error (.missingParentMember "x") reached =>
+    reached.parent.isNone && reached.child.isNone && !reached.published &&
+      reached.trace.reverse == [.register .parent, .register .child, .write .child "earlier" 9,
+        .readParent "x" none, .remove .child, .remove .parent]
+  | _ => false
+
+#guard match (coldPlan [("x", 5)]).initialize with
+  | .ok () reached => reached.published && reached.trace.reverse == [
+      .register .parent, .write .parent "x" 5, .register .child, .write .child "earlier" 9,
+      .readParent "x" (some 5), .write .child "seen" 5, .check .child "seen" 5,
+      .write .child "y" 5, .publishChild, .readChild "y" 5, .write .parent "y" 5, .check .parent "y" 5]
+  | _ => false
+
 end Silmaril.Languages.Python.Core.Closure.Finite.Executor

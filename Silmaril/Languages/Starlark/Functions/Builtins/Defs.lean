@@ -1,20 +1,38 @@
 module
 
-public import Silmaril.Languages.Starlark.Functions.Arguments.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.DictionaryUpdate.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.ListSearch.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.StringAffix.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.StringElems.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.StringSearch.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.StringCase.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.StringCaseConversion.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.StringCharacter.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.StringFormat.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.StringJoin.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.StringPartition.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.StringRemoveAffix.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.StringRender.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.StringReplace.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.StringSplit.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.StringSplitLines.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.StringStrip.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.StringWhitespace.Defs
 
 @[expose] public section
 
 namespace Silmaril.Languages.Starlark.Functions.Builtins
 
 open Lists
-open Lists.Iteration (Cursor acquireIterator iterationSource truth)
+open Lists.Iteration (Cursor acquireIterator extendList isIterable iterationSource truth)
 
 def typeName : Lists.Value → String
   | .scalar .none => "NoneType"
   | .scalar (.bool _) => "bool"
   | .scalar (.int _) => "int"
   | .scalar (.float _) => "float"
-  | .string _ => "string"
+  | .string _ | .rawString _ => "string"
+  | .stringElems _ => "string.elems"
   | .range _ => "range"
   | .list _ => "list"
   | .tuple _ => "tuple"
@@ -23,11 +41,23 @@ def typeName : Lists.Value → String
   | .builtin _ => "builtin_function_or_method"
 
 def minArity : Builtin → Nat
-  | .len | .type | .range | .abs | .any | .all => 1
-  | .bool | .list | .tuple => 0
+  | .len | .type | .range | .abs | .any | .all | .listAppend _ | .listExtend _
+  | .dictGet _ | .dictPop _ | .dictSetDefault _ | .listRemove _ | .listIndex _ | .stringAffix _ _ | .stringSearch _ _ | .stringPartition _ _
+  | .stringRemoveAffix _ _ | .stringJoin _ | .stringRender _ => 1
+  | .bool | .list | .tuple | .listClear _ | .dictClear _ | .dictPopItem _ | .dictSnapshot _ _
+  | .listPop _ | .dictUpdate _ | .stringFormat _ | .stringSplit _ _ | .stringSplitLines _ | .stringStrip _ _
+  | .stringIsSpace _ | .stringCharacter _ _ | .stringCase _ _ | .stringCaseConversion _ _ | .stringElems _ => 0
+  | .listInsert _ | .stringReplace _ => 2
+
+def maxArity : Builtin → Nat
+  | .range | .listIndex _ | .stringAffix _ _ | .stringSearch _ _ | .stringReplace _ => 3
+  | .listClear _ | .dictClear _ | .dictPopItem _ | .dictSnapshot _ _
+  | .stringIsSpace _ | .stringCharacter _ _ | .stringCase _ _ | .stringCaseConversion _ _ | .stringElems _ => 0
+  | .dictGet _ | .dictPop _ | .dictSetDefault _ | .listInsert _ | .stringSplit _ _ => 2
+  | _ => 1
 
 def arityError (id : Builtin) (supplied : Nat) : Error :=
-  .builtinArity id (minArity id) (if id = .range then 3 else 1) supplied
+  .builtinArity id (minArity id) (maxArity id) supplied
 
 def rangeInteger : Lists.Value → Except Error Int
   | .scalar (.int i) => .ok i
@@ -53,6 +83,7 @@ def items (id : Builtin) : Lists.Value → Meaning (List Lists.Value)
   | value@(.list _) | value@(.tuple _) | value@(.dict _) =>
     Prod.snd <$> iterationSource value
   | .range span => pure (Cursor.ofRange span).collect
+  | .stringElems bytes => pure (stringElemsValues bytes)
   | value => throw (.builtinType id value)
 
 def countValue (count : Nat) : Lists.Value := .scalar (.int (Int.ofNat count))
@@ -79,9 +110,108 @@ def quantify (id : Builtin) (stop : Bool) (value : Lists.Value) (state : State) 
   | .error error next => .error (if error = .notIterable then .builtinType id value else error) next
   | .ok (_, cursor) next => truthCursor stop cursor next
 
+/-- Check the iterable carrier before the mutation guard. Its fields are
+read by the extension only once the receiver can be edited. -/
+def extendAt (address : Address) (source : Lists.Value) : Meaning Lists.Value :=
+  if isIterable source then do
+    extendList address source
+    return .scalar .none
+  else throw (.builtinType (.listExtend address) source)
+
+def clearAt (address : Address) : Meaning Lists.Value := do
+  editList address fun _ => .ok []
+  return .scalar .none
+
+/-- List method arguments use the signed 64-bit native-int range of the
+pinned Go oracle. -/
+def listMethodIndex (overflow : Int → Error) : Lists.Value → Except Error Int :=
+  checkedNativeMethodInt (fun _ => .indexType) overflow
+
+def listPopIndex (length : Nat) : Option Lists.Value → Except Error (Fin length)
+  | none => normalizeIndex length (.scalar (.int (Int.ofNat length - 1)))
+  | some value => do
+    let index ← listMethodIndex .listPopIndexOverflow value
+    normalizeIndex length (.scalar (.int index))
+
+/-- Read and validate the reached index before the mutation guards. Return
+the original value and edit only the receiver's cell. -/
+def popListAt (address : Address) (index : Option Lists.Value) : Meaning Lists.Value := do
+  let elements ← listElements address
+  let position ← fromExcept (listPopIndex elements.length index)
+  editList address fun _ => .ok (elements.eraseIdx position.val)
+  return elements[position.val]'position.isLt
+
+/-- Convert the argument before the mutation guards. Clip against the
+live length only when the edit is reached. -/
+def insertListAt (address : Address) (index value : Lists.Value) : Meaning Lists.Value := do
+  let index ← fromExcept (listMethodIndex .listInsertIndexOverflow index)
+  editList address fun fields =>
+    let position := min fields.length (offsetIndex fields.length index).toNat
+    .ok (fields.insertIdx position value)
+  return .scalar .none
+
+/-- Read the canonical key code in the reached table. Only a miss selects
+the default. A hit may itself carry `None`. -/
+def getAt (address : Address) (key fallback : Lists.Value) : Meaning Lists.Value := fun state =>
+  match Comparison.lookupDictionary state.heap address key with
+  | .ok (some entry) => .ok entry.value state
+  | .ok none => .ok fallback state
+  | .error error => .error error state
+
+/-- Deletion runs through the guarded edit. The returned value is read
+from the original reached table. A miss preserves that state exactly. -/
+def popAt (address : Address) (key : Lists.Value) (fallback : Option Lists.Value) : Meaning Lists.Value :=
+  fun state =>
+    Outcome.resume (eraseDict address key state) fun () final =>
+      match Comparison.lookupDictionary state.heap address key with
+      | .error error => .error error state
+      | .ok (some entry) => .ok entry.value final
+      | .ok none =>
+        match fallback with
+        | some value => .ok value state
+        | none => .error (.missingKey key) state
+
+/-- Read before checking mutation guards. A hit returns the stored value
+even when the receiver is frozen or has an active iterator. -/
+def setDefaultAt (address : Address) (key fallback : Lists.Value) : Meaning Lists.Value := fun state =>
+  match Comparison.lookupDictionary state.heap address key with
+  | .error error => .error error state
+  | .ok (some entry) => .ok entry.value state
+  | .ok none => (writeDict address key fallback >>= fun () => pure fallback) state
+
+/-- Select the first live row before the mutation guard, then allocate its
+pair only after a successful deletion. -/
+def popItemAt (address : Address) : Meaning Lists.Value := fun state =>
+  match Comparison.dictionaryEntries state.heap address with
+  | .error error => .error error state
+  | .ok [] => .error (.emptyDictionary address) state
+  | .ok (row :: rows) =>
+    (editCell address (fun _ => .ok (.dict rows)) >>= fun () =>
+      allocateTuple [row.key, row.value]) state
+
+def clearDictAt (address : Address) : Meaning Lists.Value := do
+  clearDict address
+  return .scalar .none
+
+/-- Copy field references in dictionary order. Only items allocates a
+fresh immutable pair per row, using the ordinary tuple allocator. -/
+def snapshotFields : DictSnapshot → List Entry → Meaning (List Lists.Value)
+  | .keys, rows => pure (rows.map Entry.key)
+  | .values, rows => pure (rows.map Entry.value)
+  | .items, rows => rows.mapM fun row => allocateTuple [row.key, row.value]
+
+/-- Read one reached table and allocate a new list. The read runs without
+an iterator or mutability guard. -/
+def snapshotAt (kind : DictSnapshot) (address : Address) : Meaning Lists.Value := fun state =>
+  match Comparison.dictionaryEntries state.heap address with
+  | .error error => .error error state
+  | .ok rows => (snapshotFields kind rows >>= allocate) state
+
 def unary : Builtin → Lists.Value → Meaning Lists.Value
   | .bool, value => boolValue <$> truth value
   | .len, .string text => pure (countValue text.utf8ByteSize)
+  | .len, .rawString text => pure (countValue text.bytes.size)
+  | .len, .stringElems bytes => pure (countValue bytes.size)
   | .len, .range span => pure (countValue span.length)
   | .len, value => (countValue ∘ List.length) <$> items .len value
   | .type, value => pure (.string (typeName value))
@@ -91,11 +221,38 @@ def unary : Builtin → Lists.Value → Meaning Lists.Value
   | .abs, value => absValue value
   | .any, value => quantify .any true value
   | .all, value => quantify .all false value
+  | .stringRender kind, value => stringRenderAt kind value
+  | .listAppend address, value => appendAt address value
+  | .listExtend address, value => extendAt address value
+  | .listPop address, value => popListAt address (some value)
+  | .listRemove address, value => removeListAt address value
+  | .listIndex address, value => indexListAt address value none none
+  | .stringAffix kind receiver, value => stringAffixAt kind receiver value none none
+  | .stringSearch kind receiver, value => stringSearchAt kind receiver value none none
+  | .stringPartition kind receiver, value => stringPartitionAt kind receiver value
+  | .stringRemoveAffix kind receiver, value => stringRemoveAffixAt kind receiver value
+  | .stringSplit kind receiver, sep => stringSplitAt kind receiver (some sep) none
+  | .stringJoin receiver, source => stringJoinAt receiver source
+  | .stringSplitLines receiver, keepEnds => stringSplitLinesAt receiver (some keepEnds)
+  | .stringStrip kind receiver, cutset => stringStripAt kind receiver (some cutset)
+  | .dictGet address, key => getAt address key (.scalar .none)
+  | .dictPop address, key => popAt address key none
+  | .dictSetDefault address, key => setDefaultAt address key (.scalar .none)
+  | .dictUpdate address, source => updateAt address (some source) []
+  | .stringFormat template, value => formatAt template ⟨[value], []⟩
+  | id@(.listClear _), _ | id@(.dictClear _), _ | id@(.listInsert _), _
+  | id@(.dictPopItem _), _ | id@(.dictSnapshot _ _), _ | id@(.stringReplace _), _
+  | id@(.stringIsSpace _), _ | id@(.stringCharacter _ _), _
+  | id@(.stringCase _ _), _ | id@(.stringCaseConversion _ _), _
+  | id@(.stringElems _), _ => throw (arityError id 1)
 
-/-- Apply a universal built-in to expanded arguments. All accept only
-positional arguments, and keyword rejection precedes the other checks. -/
+/-- Apply a built-in callable to expanded arguments. Dictionary update and
+string format handle their complete argument lists. The other builtins reject
+keywords before checking positional arity. -/
 def invoke (id : Builtin) (actual : Actual) : Meaning Lists.Value :=
   match id, actual.keywords, actual.positional with
+  | .dictUpdate address, _, _ => updateCall address actual
+  | .stringFormat template, _, _ => formatAt template actual
   | _, (name, _) :: _, _ => throw (.builtinKeyword id name)
   | _, [], [value] => unary id value
   | _, [], [] =>
@@ -103,8 +260,69 @@ def invoke (id : Builtin) (actual : Actual) : Meaning Lists.Value :=
     | .bool => pure (boolValue false)
     | .list => allocate []
     | .tuple => allocateTuple []
-    | .len | .type | .range | .abs | .any | .all => throw (arityError id 0)
-  | .range, [], values@(_ :: _ :: _) => fromExcept (rangeArgs values)
-  | _, [], _ :: _ :: _ => throw (arityError id actual.positional.length)
+    | .listClear address => clearAt address
+    | .listPop address => popListAt address none
+    | .dictClear address => clearDictAt address
+    | .dictPopItem address => popItemAt address
+    | .dictUpdate address => updateAt address none []
+    | .stringFormat template => formatAt template ⟨[], []⟩
+    | .dictSnapshot kind address => snapshotAt kind address
+    | .stringSplit kind receiver => stringSplitAt kind receiver none none
+    | .stringSplitLines receiver => stringSplitLinesAt receiver none
+    | .stringStrip kind receiver => stringStripAt kind receiver none
+    | .stringElems bytes => pure (.stringElems bytes)
+    | .stringIsSpace receiver => pure (boolValue (stringIsSpace receiver))
+    | .stringCharacter kind receiver => pure (boolValue (stringHasCharacterClass kind receiver))
+    | .stringCase kind receiver => pure (boolValue (stringCasePredicate kind receiver))
+    | .stringCaseConversion kind receiver => stringCaseConversionAt kind receiver
+    | .len | .type | .range | .abs | .any | .all | .listAppend _ | .listExtend _
+    | .dictGet _ | .dictPop _ | .dictSetDefault _ | .listInsert _ | .listRemove _ | .listIndex _
+    | .stringAffix _ _ | .stringSearch _ _ | .stringPartition _ _ | .stringRemoveAffix _ _ | .stringReplace _
+    | .stringJoin _ | .stringRender _ =>
+      throw (arityError id 0)
+  | _, [], first :: second :: rest =>
+    match id with
+    | .range => fromExcept (rangeArgs (first :: second :: rest))
+    | .stringAffix kind receiver =>
+      match rest with
+      | [] => stringAffixAt kind receiver first (some second) none
+      | [last] => stringAffixAt kind receiver first (some second) (some last)
+      | _ => throw (arityError id actual.positional.length)
+    | .stringSearch kind receiver =>
+      match rest with
+      | [] => stringSearchAt kind receiver first (some second) none
+      | [last] => stringSearchAt kind receiver first (some second) (some last)
+      | _ => throw (arityError id actual.positional.length)
+    | .stringReplace receiver =>
+      match rest with
+      | [] => stringReplaceAt receiver first second none
+      | [count] => stringReplaceAt receiver first second (some count)
+      | _ => throw (arityError id actual.positional.length)
+    | .stringSplit kind receiver =>
+      match rest with
+      | [] => stringSplitAt kind receiver (some first) (some second)
+      | _ => throw (arityError id actual.positional.length)
+    | .listIndex address =>
+      match rest with
+      | [] => indexListAt address first (some second) none
+      | [last] => indexListAt address first (some second) (some last)
+      | _ => throw (arityError id actual.positional.length)
+    | .listInsert address =>
+      match rest with
+      | [] => insertListAt address first second
+      | _ => throw (arityError id actual.positional.length)
+    | .dictGet address =>
+      match rest with
+      | [] => getAt address first second
+      | _ => throw (arityError id actual.positional.length)
+    | .dictPop address =>
+      match rest with
+      | [] => popAt address first (some second)
+      | _ => throw (arityError id actual.positional.length)
+    | .dictSetDefault address =>
+      match rest with
+      | [] => setDefaultAt address first second
+      | _ => throw (arityError id actual.positional.length)
+    | _ => throw (arityError id actual.positional.length)
 
 end Silmaril.Languages.Starlark.Functions.Builtins

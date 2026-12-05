@@ -4,6 +4,7 @@ public import Silmaril.Proofs.Languages.Starlark.Functions.Lowering.Atoms
 public import Silmaril.Languages.Starlark.Functions.Expressions.Thms
 public import Silmaril.Languages.Starlark.Functions.Builtins.Thms
 public import Silmaril.Languages.Starlark.Lists.Iteration.Thms
+import Silmaril.Proofs.Languages.Starlark.Functions.Lowering.DictionaryUpdate
 
 public section
 
@@ -66,6 +67,186 @@ private theorem quantifyAction (id : Builtin) (stop : Bool) (value : Value) :
     rw [Builtins.quantify_finishState]
     exact ⟨rfl, rfl⟩
 
+private theorem extendAtAction (address : Address) (source : Value) :
+    FrameAction (Builtins.extendAt address source) := by
+  unfold Builtins.extendAt
+  split
+  · exact actionBind (extendListAction address source) fun () => actionPure _
+  · exact actionThrow _
+
+private theorem getAtAction (address : Address) (key fallback : Value) :
+    FrameAction (Builtins.getAt address key fallback) := by
+  constructor
+  · intro state bindings
+    change Builtins.getAt address key fallback (rebind state bindings) =
+      mapFrame (rebind · bindings) (Builtins.getAt address key fallback state)
+    simp only [Builtins.getAt, rebind]
+    cases Comparison.lookupDictionary state.heap address key with
+    | error => rfl
+    | ok result => cases result <;> rfl
+  · intro state
+    unfold Builtins.getAt
+    cases Comparison.lookupDictionary state.heap address key with
+    | error => exact ⟨rfl, rfl⟩
+    | ok result => cases result <;> exact ⟨rfl, rfl⟩
+
+private theorem popAtAction (address : Address) (key : Value) (fallback : Option Value) :
+    FrameAction (Builtins.popAt address key fallback) := by
+  have edited := eraseDictAction address key
+  constructor
+  · intro state bindings
+    change Builtins.popAt address key fallback (rebind state bindings) =
+      mapFrame (rebind · bindings) (Builtins.popAt address key fallback state)
+    unfold Builtins.popAt
+    rw [edited.1 state bindings]
+    simp only [rebind]
+    cases eraseDict address key state with
+    | error => rfl
+    | ok =>
+      cases Comparison.lookupDictionary state.heap address key with
+      | error => rfl
+      | ok found => cases found <;> cases fallback <;> rfl
+  · intro state
+    have kept := edited.2 state
+    unfold Builtins.popAt
+    cases edit : eraseDict address key state with
+    | error => simpa only [edit, Outcome.resume, finishState] using kept
+    | ok =>
+      cases Comparison.lookupDictionary state.heap address key with
+      | error => exact ⟨rfl, rfl⟩
+      | ok found =>
+        cases found with
+        | some => simpa only [edit, Outcome.resume, finishState] using kept
+        | none => cases fallback <;> exact ⟨rfl, rfl⟩
+
+private theorem setDefaultAtAction (address : Address) (key fallback : Value) :
+    FrameAction (Builtins.setDefaultAt address key fallback) := by
+  have insert : FrameAction (writeDict address key fallback >>= fun () => pure fallback) :=
+    actionBind (writeDictAction address key fallback) fun () => actionPure fallback
+  constructor
+  · intro state bindings
+    simp only [Builtins.setDefaultAt, rebind]
+    cases Comparison.lookupDictionary state.heap address key with
+    | error => rfl
+    | ok found =>
+      cases found with
+      | some => rfl
+      | none => exact insert.1 state bindings
+  · intro state
+    unfold Builtins.setDefaultAt
+    cases Comparison.lookupDictionary state.heap address key with
+    | error => exact ⟨rfl, rfl⟩
+    | ok found =>
+      cases found with
+      | some => exact ⟨rfl, rfl⟩
+      | none => exact insert.2 state
+
+private theorem snapshotFieldsAction (kind : DictSnapshot) (rows : List Entry) :
+    FrameAction (Builtins.snapshotFields kind rows) := by
+  cases kind with
+  | keys | values => exact actionPure _
+  | items =>
+    rw [Builtins.snapshotFields]
+    induction rows with
+    | nil => exact actionPure _
+    | cons row rows ih =>
+      rw [List.mapM_cons]
+      exact actionBind (actionAllocateTuple _) fun _ => actionBind ih fun _ => actionPure _
+
+private theorem snapshotAtAction (kind : DictSnapshot) (address : Address) :
+    FrameAction (Builtins.snapshotAt kind address) := by
+  have allocated (rows : List Entry) := actionBind (snapshotFieldsAction kind rows) actionAllocate
+  constructor
+  · intro state bindings
+    simp only [Builtins.snapshotAt, rebind]
+    cases Comparison.dictionaryEntries state.heap address with
+    | error => rfl
+    | ok rows => exact (allocated rows).1 state bindings
+  · intro state
+    unfold Builtins.snapshotAt
+    cases Comparison.dictionaryEntries state.heap address with
+    | error => exact ⟨rfl, rfl⟩
+    | ok rows => exact (allocated rows).2 state
+
+private theorem popItemAtAction (address : Address) : FrameAction (Builtins.popItemAt address) := by
+  have removed (row : Entry) (rows : List Entry) : FrameAction
+      (editCell address (fun _ => .ok (.dict rows)) >>= fun () =>
+        allocateTuple [row.key, row.value]) :=
+    actionBind (editAction address (fun _ => .ok (.dict rows)))
+      fun () => actionAllocateTuple [row.key, row.value]
+  constructor
+  · intro state bindings
+    simp only [Builtins.popItemAt, rebind]
+    cases Comparison.dictionaryEntries state.heap address with
+    | error => rfl
+    | ok rows => cases rows with
+      | nil => rfl
+      | cons row rows => exact (removed row rows).1 state bindings
+  · intro state
+    unfold Builtins.popItemAt
+    cases Comparison.dictionaryEntries state.heap address with
+    | error => exact ⟨rfl, rfl⟩
+    | ok rows => cases rows with
+      | nil => exact ⟨rfl, rfl⟩
+      | cons row rows => exact (removed row rows).2 state
+
+private theorem popListAtAction (address : Address) (index : Option Value) :
+    FrameAction (Builtins.popListAt address index) := by
+  unfold Builtins.popListAt
+  apply actionBind (actionList address)
+  intro fields
+  apply actionBind (actionExcept _)
+  intro position
+  exact actionBind (editListAction address _) fun () => actionPure (fields[position.val]'position.isLt)
+
+private theorem insertListAtAction (address : Address) (index value : Value) :
+    FrameAction (Builtins.insertListAt address index value) := by
+  unfold Builtins.insertListAt
+  exact actionBind (actionExcept _) fun _ =>
+    actionBind (editListAction address _) fun () => actionPure _
+
+private theorem removeListAtAction (address : Address) (needle : Value) :
+    FrameAction (Builtins.removeListAt address needle) := by
+  have edit (heap : Heap) : FrameAction
+      (editList address (Builtins.removeListFields heap address needle) >>= fun () => pure (Value.scalar .none)) :=
+    actionBind (editListAction address _) fun () => actionPure _
+  exact ⟨fun state bindings => (edit state.heap).1 state bindings, fun state => (edit state.heap).2 state⟩
+
+private theorem indexListAtAction (address : Address) (needle : Value) (start stop : Option Value) :
+    FrameAction (Builtins.indexListAt address needle start stop) :=
+  ⟨fun state bindings => (actionExcept (Builtins.listIndexQuery state.heap address needle start stop)).1 state bindings,
+    fun state => (actionExcept (Builtins.listIndexQuery state.heap address needle start stop)).2 state⟩
+
+private theorem stringAffixAtAction (kind : StringAffix) (receiver : String) (pattern : Value)
+    (start stop : Option Value) : FrameAction (Builtins.stringAffixAt kind receiver pattern start stop) := by
+  have tested (heap : Heap) := actionExcept ((Builtins.stringAffixQuery heap kind receiver pattern start stop).map
+    fun flag => Value.scalar (.bool flag))
+  exact ⟨fun state bindings => (tested state.heap).1 state bindings, fun state => (tested state.heap).2 state⟩
+
+private theorem stringSearchAtAction (kind : StringSearch) (receiver : String) (needle : Value)
+    (start stop : Option Value) : FrameAction (Builtins.stringSearchAt kind receiver needle start stop) :=
+  actionExcept ((Builtins.stringSearchQuery kind receiver needle start stop).map fun offset =>
+    Value.scalar (.int offset))
+
+private theorem stringSplitAtAction (kind : StringSplit) (receiver : String) (sep count : Option Value) :
+    FrameAction (Builtins.stringSplitAt kind receiver sep count) :=
+  actionBind (actionExcept _) actionAllocate
+
+private theorem stringJoinAtAction (separator : Array UInt8) (source : Value) :
+    FrameAction (Builtins.stringJoinAt separator source) := by
+  constructor
+  · intro state bindings
+    simp only [Builtins.stringJoinAt, (acquireAction source).1 state bindings]
+    cases acquireIterator source state with
+    | error => rfl
+    | ok acquired reached =>
+      obtain ⟨guard, cursor⟩ := acquired
+      cases guard <;> cases query : Builtins.stringJoinQuery separator cursor <;>
+        simp only [mapFrame, query] <;> rfl
+  · intro state
+    rw [Builtins.stringJoinAt_finishState]
+    exact ⟨rfl, rfl⟩
+
 private theorem builtinAction (id : Builtin) (actual : Actual) :
     FrameAction (Builtins.invoke id actual) := by
   have truthAction (value : Value) : FrameAction (Iteration.truth value) := by
@@ -79,12 +260,14 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
     | list => exact actionMap Prod.snd (actionMap _ (actionList _))
     | tuple => exact actionMap Prod.snd (actionMap _ (actionTuple _))
     | dict => exact actionMap Prod.snd (actionMap _ (actionDict _))
-    | range => exact actionPure _
+    | range | stringElems => exact actionPure _
     | _ => exact actionThrow _
   obtain ⟨positional, keywords⟩ := actual
   unfold Builtins.invoke
   cases keywords with
-  | cons entry rest => cases entry; exact actionThrow _
+  | cons entry rest =>
+    cases entry
+    cases id <;> first | exact actionThrow _ | exact updateCallAction _ _ | exact actionExcept _
   | nil =>
     cases positional with
     | nil =>
@@ -92,11 +275,52 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
       | bool => exact actionPure _
       | list => exact actionAllocate _
       | tuple => exact actionAllocateTuple _
+      | listClear => exact actionBind (editListAction _ _) fun () => actionPure _
+      | listPop => exact popListAtAction _ none
+      | dictClear => exact actionBind (editAction _ _) fun () => actionPure _
+      | dictPopItem => exact popItemAtAction _
+      | dictUpdate => exact updateCallAction _ _
+      | stringFormat => exact actionExcept _
+      | dictSnapshot => exact snapshotAtAction _ _
+      | stringSplit => exact stringSplitAtAction _ _ none none
+      | stringSplitLines => exact actionBind (actionExcept _) actionAllocate
+      | stringStrip => exact actionExcept _
+      | stringIsSpace | stringCharacter | stringCase | stringElems => exact actionPure _
+      | stringCaseConversion => exact actionExcept _
       | _ => exact actionThrow _
     | cons value rest =>
       cases rest with
-      | cons =>
-        cases id <;> first | exact actionThrow _ | exact actionExcept _
+      | cons second tail =>
+        cases id with
+        | dictGet => cases tail <;> first | exact getAtAction _ _ _ | exact actionThrow _
+        | dictPop => cases tail <;> first | exact popAtAction _ _ (some second) | exact actionThrow _
+        | dictSetDefault => cases tail <;> first | exact setDefaultAtAction _ _ _ | exact actionThrow _
+        | listInsert => cases tail <;> first | exact insertListAtAction _ _ _ | exact actionThrow _
+        | listIndex =>
+          rcases tail with _ | ⟨last, _ | _⟩
+          · exact indexListAtAction _ _ (some second) none
+          · exact indexListAtAction _ _ (some second) (some last)
+          · exact actionThrow _
+        | stringAffix =>
+          rcases tail with _ | ⟨last, _ | _⟩
+          · exact stringAffixAtAction _ _ _ (some second) none
+          · exact stringAffixAtAction _ _ _ (some second) (some last)
+          · exact actionThrow _
+        | stringSearch =>
+          rcases tail with _ | ⟨last, _ | _⟩
+          · exact stringSearchAtAction _ _ _ (some second) none
+          · exact stringSearchAtAction _ _ _ (some second) (some last)
+          · exact actionThrow _
+        | stringSplit =>
+          cases tail with
+          | nil => exact stringSplitAtAction _ _ (some value) (some second)
+          | cons => exact actionThrow _
+        | stringReplace =>
+          rcases tail with _ | ⟨count, _ | _⟩
+          · exact actionExcept _
+          · exact actionExcept _
+          · exact actionThrow _
+        | _ => first | exact actionThrow _ | exact actionExcept _
       | nil =>
         cases id with
         | bool => exact actionMap _ (truthAction value)
@@ -111,6 +335,30 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
           | scalar v => cases v <;> first | exact actionPure _ | exact actionThrow _
           | _ => exact actionThrow _
         | any | all => exact quantifyAction _ _ _
+        | listAppend => exact appendAction _ _
+        | listExtend => exact extendAtAction _ _
+        | listPop => exact popListAtAction _ (some value)
+        | listRemove => exact removeListAtAction _ _
+        | listIndex => exact indexListAtAction _ _ none none
+        | stringAffix => exact stringAffixAtAction _ _ _ none none
+        | stringSearch => exact stringSearchAtAction _ _ _ none none
+        | stringRemoveAffix => exact actionExcept _
+        | stringSplit => exact stringSplitAtAction _ _ (some value) none
+        | stringSplitLines => exact actionBind (actionExcept _) actionAllocate
+        | stringRender => exact actionExcept _
+        | stringJoin => exact stringJoinAtAction _ _
+        | stringStrip => exact actionExcept _
+        | stringPartition =>
+          exact actionBind (actionExcept _) fun fields =>
+            actionAllocateTuple [.string fields.1, .string fields.2.1, .string fields.2.2]
+        | dictGet => exact getAtAction _ _ _
+        | dictPop => exact popAtAction _ _ none
+        | dictSetDefault => exact setDefaultAtAction _ _ _
+        | dictUpdate => exact updateCallAction _ _
+        | stringFormat => exact actionExcept _
+        | listClear | dictClear | dictPopItem | dictSnapshot | listInsert | stringReplace
+        | stringIsSpace | stringCharacter | stringCase | stringCaseConversion | stringElems =>
+          exact actionThrow _
 
 private def transportPlan (bindings : Binding → Option Value) {available : List DeclarationId} :
     Outcome (CallPlan available) → Outcome (CallPlan available)
@@ -126,7 +374,7 @@ private theorem starFrame (star : Option Value) : FrameAction (expandStar star) 
     | list => exact actionList _
     | tuple => exact actionTuple _
     | dict => exact actionMap _ (actionDict _)
-    | range => exact actionPure _
+    | range | stringElems => exact actionPure _
     | _ => exact actionThrow _
 
 private theorem starStarFrame (starStar : Option Value) : FrameAction (expandStarStar starStar) := by

@@ -67,6 +67,9 @@ inductive EqualStep (heap : Heap) (next : Value → Value → Except Error Bool 
   | string {a b : String} :
       Pair.ofValues left right = .strings a b →
       EqualStep heap next left right (.ok (decide (a = b)))
+  | byteString {a b : Array UInt8} :
+      Pair.ofValues left right = .byteStrings a b →
+      EqualStep heap next left right (.ok (decide (a = b)))
   | different : Pair.ofValues left right = .different → EqualStep heap next left right (.ok false)
   | unsupported : Pair.ofValues left right = .unsupported →
       EqualStep heap next left right (.error (.comparisonType left right))

@@ -120,38 +120,43 @@ structure Observation where
   completion : Completion
   residual : Session
 
+/-- Read back writes from the reached invocation before publishing a
+successful result or delivering a failure to the module. -/
+def reachedSession (globals : GlobalLookup) (heap : Heap) (lists : ListHeap) (builder : Class.Builder) : Session :=
+  ⟨heap.lookupGlobal globals, heap.clearGlobalWrites, lists, builder⟩
+
 def truth (value : Closure.Value) (heap : Heap) : Bool := value.truth heap
 
-/-- Commit the destination only after terminal success. A raised error or
-fault retains the residual heap and leaves all module bindings untouched. -/
+/-- A reached global write survives any terminal completion. The call's
+destination is published only after terminal success. -/
 def Invocation.finish? (invocation : Invocation) : Option Observation :=
   match invocation.state with
   | .finished heap (.ok value) =>
-    let session : Session := ⟨invocation.globals, heap, invocation.lists, invocation.classBuilder⟩
+    let session : Session := reachedSession invocation.globals heap invocation.lists invocation.classBuilder
     match invocation.destination with
     | .discard => some ⟨.returned value, session⟩
     | .bindGlobal name => some ⟨.returned value, session.bindGlobal name value⟩
     | .assert =>
       if truth value heap then some ⟨.returned value, session⟩ else some ⟨.assertionError, session⟩
-  | .finished heap (.error error) => some ⟨.raised error, ⟨invocation.globals, heap, invocation.lists, invocation.classBuilder⟩⟩
-  | .faulted heap _ error => some ⟨.fault error, ⟨invocation.globals, heap, invocation.lists, invocation.classBuilder⟩⟩
+  | .finished heap (.error error) => some ⟨.raised error, reachedSession invocation.globals heap invocation.lists invocation.classBuilder⟩
+  | .faulted heap _ error => some ⟨.fault error, reachedSession invocation.globals heap invocation.lists invocation.classBuilder⟩
   | _ => none
 
 /-- Relational readback from an executor terminal state. The returned value
 and residual heap are the ones produced by the executor. -/
 inductive Settles (globals : GlobalLookup) (lists : ListHeap) (builder : Class.Builder) : Destination → Executor.State → Observation → Prop where
   | discarded (heap : Heap) (value : Closure.Value) :
-      Settles globals lists builder .discard (.finished heap (.ok value)) ⟨.returned value, ⟨globals, heap, lists, builder⟩⟩
+      Settles globals lists builder .discard (.finished heap (.ok value)) ⟨.returned value, reachedSession globals heap lists builder⟩
   | assigned (heap : Heap) (name : GlobalName) (value : Closure.Value) :
       Settles globals lists builder (.bindGlobal name) (.finished heap (.ok value))
-        ⟨.returned value, (Session.mkWithLists globals heap lists builder).bindGlobal name value⟩
+        ⟨.returned value, (reachedSession globals heap lists builder).bindGlobal name value⟩
   | assertTrue (heap : Heap) (value : Closure.Value) (holds : truth value heap = true) :
-      Settles globals lists builder .assert (.finished heap (.ok value)) ⟨.returned value, ⟨globals, heap, lists, builder⟩⟩
+      Settles globals lists builder .assert (.finished heap (.ok value)) ⟨.returned value, reachedSession globals heap lists builder⟩
   | assertFalse (heap : Heap) (value : Closure.Value) (fails : truth value heap = false) :
-      Settles globals lists builder .assert (.finished heap (.ok value)) ⟨.assertionError, ⟨globals, heap, lists, builder⟩⟩
+      Settles globals lists builder .assert (.finished heap (.ok value)) ⟨.assertionError, reachedSession globals heap lists builder⟩
   | raised (destination : Destination) (heap : Heap) (error : RuntimeError) :
-      Settles globals lists builder destination (.finished heap (.error error)) ⟨.raised error, ⟨globals, heap, lists, builder⟩⟩
+      Settles globals lists builder destination (.finished heap (.error error)) ⟨.raised error, reachedSession globals heap lists builder⟩
   | fault (destination : Destination) (heap : Heap) (stack : Executor.Stack) (error : Executor.Fault) :
-      Settles globals lists builder destination (.faulted heap stack error) ⟨.fault error, ⟨globals, heap, lists, builder⟩⟩
+      Settles globals lists builder destination (.faulted heap stack error) ⟨.fault error, reachedSession globals heap lists builder⟩
 
 end Silmaril.Languages.Python.Core.Module.Functions

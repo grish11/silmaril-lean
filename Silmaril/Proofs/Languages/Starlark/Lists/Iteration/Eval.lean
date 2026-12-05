@@ -46,7 +46,44 @@ theorem cursorCollects_length {cursor : Cursor} {values : List Value}
     cases finished with
     | items values => cases values <;> simp [Cursor.advance, Cursor.remaining] at empty ⊢
     | range current stride count => cases count <;> simp [Cursor.advance, Cursor.remaining] at empty ⊢
+    | stringElems bytes offset =>
+      have exhausted : ¬ offset < bytes.size := by
+        intro inBounds
+        simp [Cursor.advance, inBounds] at empty
+      simp [Cursor.remaining, Nat.sub_eq_zero_of_le (Nat.le_of_not_lt exhausted)]
   | next step _ ih => exact (congrArg (· + 1) ih).trans (Cursor.advance_remaining step)
+
+theorem extendsFields_iff_extension (state : State) (source : Value) (fields : List Value)
+    (out : Except Error (List Value)) : ExtendsFields state source fields out ↔ extension state source fields = out := by
+  constructor
+  · intro ran
+    cases ran with
+    | readError read => simp [extension, read]
+    | collected read collected => simp [extension, read, (cursorCollects_iff_collect ..).mp collected]
+  · intro equal
+    rw [← equal]
+    unfold extension
+    cases read : acquireIterator source state with
+    | error => exact .readError read
+    | ok iterator =>
+      obtain ⟨guard, cursor⟩ := iterator
+      exact .collected read ((cursorCollects_iff_collect ..).mpr rfl)
+
+private theorem itemCursor_collects (values : List Value) : CursorCollects (.items values) values := by
+  induction values with
+  | nil => exact .done rfl
+  | cons head tail yields => exact .next rfl yields
+
+theorem extendList_of_list {state : State} {address source : Address} {fields lhs : List Value}
+    {frozen : Bool} (left : state.heap[address]? = some ⟨.list lhs, false⟩)
+    (right : state.heap[source]? = some ⟨.list fields, frozen⟩) (idle : address ∉ state.iterators) :
+    extendList address (.list source) state = .ok ()
+      { state with heap := state.heap.setIfInBounds address ⟨.list (lhs ++ fields), false⟩ } := by
+  have read : acquireIterator (.list source) state = .ok (some source, .items fields) state := by
+    simp [acquireIterator, iterationSource, listElements, projectCell, getCell, right,
+      Functor.map, EStateM.map, bind, EStateM.bind, pure, EStateM.pure]
+  exact (listEdits_iff_editList state address (extendsFields_iff_extension state (.list source)) _).mp
+    (.edited left idle (.collected read (itemCursor_collects fields)))
 
 theorem unpackValue_eq_of_unpacks {s : State} {value : Value} {arity : Nat}
     {out : Outcome (List Value)} (ran : UnpacksValue s value arity out) :
@@ -273,5 +310,18 @@ theorem runs_denoteSuite {depth : Nat} (code : Suite depth) (state : State) :
   | breakLoop => exact .breakLoop
   | continueLoop => exact .continueLoop
   | ret value => exact .ret ((eval_iff_denote _ _ _).mpr rfl)
+
+theorem stringElemsForIn_iff (target : LoopTarget) (bytes : Array UInt8) (state : State)
+    (body : Meaning Flow) (runs : State → Outcome Flow → Prop)
+    (agrees : ∀ s result, runs s result ↔ body s = result) (out : Outcome Flow) :
+    (∃ result, CursorRuns runs target (.stringElems bytes 0) state result ∧
+      restoreIterators state.iterators result = out) ↔
+      denoteForIn target body (.ok (.stringElems bytes) state) = out := by
+  change _ ↔ restoreIterators state.iterators (denoteCursor target body (.stringElems bytes 0) state) = out
+  constructor
+  · rintro ⟨result, loop, restored⟩
+    rwa [cursor_eq_of_runs (fun s out => (agrees s out).mp) loop]
+  · intro observed
+    exact ⟨_, cursor_runs_denote runs body (fun s => (agrees s _).mpr rfl) _ _ _, observed⟩
 
 end Silmaril.Proofs.Languages.Starlark.Lists.Iteration

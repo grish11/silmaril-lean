@@ -85,6 +85,9 @@ inductive CompExpr where
       (keywords : List (String × CompExpr)) (star starStar : Option CompExpr)
   | branch (test yes no : CompExpr)
   | logical (op : LogicalOp) (left right : CompExpr)
+  | scalarOp (op : Lists.ScalarOp) (operands : List CompExpr)
+  | compare (op : Lists.ComparisonOp) (left right : CompExpr)
+  | negate (operand : CompExpr)
 
 instance : Coe Lowering.Resolve.SourceExpr CompExpr := ⟨.plain⟩
 
@@ -124,6 +127,12 @@ inductive Statement where
   | breakLoop
   | continueLoop
   | define (name : String) (signature : SourceSignature) (body : Statement)
+  | branchCompExpr (test : CompExpr) (yes no : Statement)
+  | forInTargetCompExpr (target : Lowering.Resolve.SourceExpr) (iterable : CompExpr) (body : Statement)
+  | evalCompExpr (value : CompExpr)
+  | augmentIndexCompExpr (op : AugmentedOp) (receiver subscript rhs : CompExpr)
+  | augmentNameCompExpr (op : AugmentedOp) (name : String) (rhs : CompExpr)
+  | forInMixed (target : Lowering.Resolve.SourceExpr) (iterable : CompExpr) (body : Statement)
 
 /-- Admitted module commands, in execution order. -/
 inductive Command where
@@ -140,6 +149,8 @@ inductive Command where
   | eval (value : Lowering.Resolve.SourceExpr)
   | define (name : String) (signature : SourceSignature) (body : Statement)
   | load (label : String) (imports : List Modules.Import)
+  | evalCompExpr (value : CompExpr)
+  | augmentIndexCompExpr (op : AugmentedOp) (receiver subscript rhs : CompExpr)
 
 abbrev Statement.addIndex := Statement.augmentIndex .add
 abbrev Command.addIndex := Command.augmentIndex .add
@@ -186,6 +197,11 @@ The normalized input supplies valid identifier spellings. -/
     return (.sequence (children.map Prod.fst), children.flatMap Prod.snd)
   | _ => throw .unsupportedAssignmentTarget
 
+/-- Decode a loop pattern without turning target operand reads into binders. -/
+@[expose] def parseLoopPattern (target : Lowering.Resolve.SourceExpr) :
+    Except Error (Comprehensions.AssignmentPattern Lowering.Resolve.SourceExpr × List String) :=
+  (parseAssignmentPattern fileSlot target).mapError (fun _ => .unsupportedLoopTarget)
+
 /-- Collect the module's lexical scope, including every valid pattern leaf.
 Command elaboration rejects invalid targets. -/
 @[expose] def globalNames (commands : List Command) : List String :=
@@ -196,20 +212,25 @@ Command elaboration rejects invalid targets. -/
       ((resolveTarget globalSlot .unsupportedAssignmentTarget target).toOption.map Prod.snd).getD []
     | .assignTargetCompExpr target _ =>
       ((parseAssignmentPattern globalSlot target).toOption.map Prod.snd).getD []
-    | .setIndex .. | .setIndexCompExpr .. | .augmentIndex .. | .addIndexCompExpr .. | .eval _ | .load .. => []
+    | .setIndex .. | .setIndexCompExpr .. | .augmentIndex .. | .addIndexCompExpr .. | .augmentIndexCompExpr ..
+    | .eval _ | .evalCompExpr _ | .load .. => []
 
 @[expose] def Statement.localNames : Statement → Except Error (List String)
   | .assign name _ | .assignListComp name _ | .assignDictComp name _
-  | .assignCompExpr name _ | .addNameCompExpr name _ | .augmentName _ name _ | .define name .. => pure [name]
+  | .assignCompExpr name _ | .addNameCompExpr name _ | .augmentName _ name _
+  | .augmentNameCompExpr _ name _ | .define name .. => pure [name]
   | .assignTarget target _ =>
     return (← resolveTarget fileSlot .unsupportedAssignmentTarget target).2
   | .assignTargetCompExpr target _ => return (← parseAssignmentPattern fileSlot target).2
-  | .seq first rest | .branch _ first rest => return (← first.localNames) ++ (← rest.localNames)
+  | .seq first rest | .branch _ first rest | .branchCompExpr _ first rest =>
+    return (← first.localNames) ++ (← rest.localNames)
   | .forIn target _ body => return target :: (← body.localNames)
-  | .forInTarget target _ body =>
+  | .forInTarget target _ body | .forInTargetCompExpr target _ body =>
     return (← resolveTarget fileSlot .unsupportedLoopTarget target).2 ++ (← body.localNames)
+  | .forInMixed target _ body =>
+    return (← parseLoopPattern target).2 ++ (← body.localNames)
   | .pass | .setIndex .. | .setIndexCompExpr .. | .augmentIndex .. | .addIndexCompExpr .. | .eval _ | .ret _ | .retCompExpr _
-    | .breakLoop | .continueLoop => pure []
+    | .evalCompExpr _ | .augmentIndexCompExpr .. | .breakLoop | .continueLoop => pure []
 
 /-- The lexical environment and write scope shared by the mixed assignment
 branch and its enclosing module or function compiler. -/
@@ -249,13 +270,47 @@ private def readExpr (context : Context) (expression : Lowering.Resolve.SourceEx
 private def compTarget :=
   resolveTarget fileSlot .unsupportedComprehensionTarget
 
-private def CompTail.names {Yield Operand : Type} : CompTail Yield Operand → Except Error (List String)
+@[expose] def resolveAssignmentOperands (context : Context) :
+    Comprehensions.AssignmentPattern Lowering.Resolve.SourceExpr →
+      Except Error (Comprehensions.AssignmentPattern × List Binding)
+  | .name binding => pure (.name binding, [])
+  | .subscript receiver index => do
+    let (receiver, receiverReads) ← (resolveTracked context receiver).mapError Error.expression
+    let (index, indexReads) ← (resolveTracked context index).mapError Error.expression
+    return (.subscript receiver index, receiverReads ++ indexReads)
+  | .sequence children => do
+    let children ← children.attach.mapM fun ⟨child, member⟩ => do
+      have := List.sizeOf_lt_of_mem member
+      resolveAssignmentOperands context child
+    return (.sequence (children.map Prod.fst), children.flatMap Prod.snd)
+
+/-- Store operands read the comprehension block; only name leaves declare slots. -/
+private def generatorNames (stores : Bool) (target : Lowering.Resolve.SourceExpr) :
+    Except Error (List String) :=
+  match compTarget target with
+  | .ok (_, names) => .ok names
+  | .error error =>
+    if stores then ((parseAssignmentPattern fileSlot target).map Prod.snd).mapError
+      (fun _ => .unsupportedComprehensionTarget)
+    else .error error
+
+private def resolveGenerator (context : Context) (stores : Bool) (target : Lowering.Resolve.SourceExpr) :
+    Except Error ((LoopTarget × Option Comprehensions.AssignmentPattern) × List Binding) := do
+  match compTarget target with
+  | .ok (target, _) => return ((target, none), [])
+  | .error error =>
+    unless stores do throw error
+    let (shape, _) ← (parseAssignmentPattern fileSlot target).mapError (fun _ => .unsupportedComprehensionTarget)
+    let (pattern, reads) ← resolveAssignmentOperands context shape
+    return ((.name Comprehensions.generatorItem, some pattern), reads)
+
+private def CompTail.names {Yield Operand : Type} (stores : Bool) : CompTail Yield Operand → Except Error (List String)
   | .yield _ => pure []
-  | .filter _ rest => rest.names
-  | .forIn target _ rest => return (← compTarget target).2 ++ (← rest.names)
+  | .filter _ rest => rest.names stores
+  | .forIn target _ rest => return (← generatorNames stores target) ++ (← rest.names stores)
 
 private def compileCompTail {Source Resolved Operand ResolvedOperand : Type}
-    (tail : CompTail Source Operand) (readHead : Build (Resolved × List Binding))
+    (context : Context) (stores : Bool) (tail : CompTail Source Operand) (readHead : Build (Resolved × List Binding))
     (readOperand : (operand : Operand) → operand ∈ tail.operands → Build (ResolvedOperand × List Binding)) :
     Build (Comprehensions.Tail Resolved ResolvedOperand × List Binding) :=
   match tail with
@@ -264,15 +319,16 @@ private def compileCompTail {Source Resolved Operand ResolvedOperand : Type}
     return (.yield value, reads)
   | .filter test rest => do
     let (test, reads) ← readOperand test (by simp [CompTail.operands])
-    let (rest, restReads) ← compileCompTail rest readHead
+    let (rest, restReads) ← compileCompTail context stores rest readHead
       (fun operand member => readOperand operand (List.mem_cons_of_mem _ member))
     return (.filter test rest, reads ++ restReads)
   | .forIn target iterable rest => do
-    let (target, _) ← monadLift (compTarget target)
+    let ((target, bind), targetReads) ← monadLift (resolveGenerator context stores target)
     let (iterable, reads) ← readOperand iterable (by simp [CompTail.operands])
-    let (rest, restReads) ← compileCompTail rest readHead
+    let (rest, restReads) ← compileCompTail context stores rest readHead
       (fun operand member => readOperand operand (List.mem_cons_of_mem _ member))
-    return (.forIn target iterable rest, reads ++ restReads)
+    return (.forIn target iterable (bind.elim rest fun pattern => .bindPattern pattern rest),
+      reads ++ targetReads ++ restReads)
 
 private def compileCompWith {Source Resolved Operand ResolvedOperand Comp : Type} (context : Context)
     (pattern : Lowering.Resolve.SourceExpr) (clauses : CompTail Source Operand)
@@ -280,15 +336,18 @@ private def compileCompWith {Source Resolved Operand ResolvedOperand Comp : Type
     (readOperand : Context → (operand : Operand) → operand ∈ clauses.operands →
       Build (ResolvedOperand × List Binding))
     (readHead : Context → Build (Resolved × List Binding))
-    (emit : List Binding → LoopTarget → ResolvedOperand → Comprehensions.Tail Resolved ResolvedOperand → Comp) :
+    (emit : List Binding → LoopTarget → ResolvedOperand → Comprehensions.Tail Resolved ResolvedOperand → Comp)
+    (stores : Bool := false) :
     Build (Comp × List Binding) := do
-  let (target, firstNames) ← monadLift (compTarget pattern)
-  let names := (firstNames ++ (← monadLift clauses.names)).eraseDups
+  let firstNames ← monadLift (generatorNames stores pattern)
+  let names := (firstNames ++ (← monadLift (clauses.names stores))).eraseDups
   let locals := names.map fileSlot
   let (iterable, outerReads) ← readFirst context
   let inner := { context with locals := names ++ context.locals }
-  let (rest, innerReads) ← compileCompTail clauses (readHead inner) (readOperand inner)
-  return (emit locals target iterable rest, outerReads ++ innerReads.filter (!locals.contains ·))
+  let ((target, bind), targetReads) ← monadLift (resolveGenerator inner stores pattern)
+  let (rest, innerReads) ← compileCompTail inner stores clauses (readHead inner) (readOperand inner)
+  return (emit locals target iterable (bind.elim rest fun pattern => .bindPattern pattern rest),
+    outerReads ++ (targetReads ++ innerReads).filter (!locals.contains ·))
 
 private def compileComp {Source Resolved Comp : Type} (context : Context)
     (pattern operand : Lowering.Resolve.SourceExpr) (clauses : CompTail Source)
@@ -333,7 +392,7 @@ private def compileCompExpr (context : Context) :
       (fun inner operand member =>
         have := rest.operandSize member
         compileCompExpr inner operand)
-      (fun inner => compileCompExpr inner rest.headValue) Comprehensions.Expression.listComprehension
+      (fun inner => compileCompExpr inner rest.headValue) Comprehensions.Expression.listComprehension true
   | .dictComprehension target iterable rest =>
     have headSize := rest.headValueSize
     have pairSize : sizeOf rest.headValue = 1 + sizeOf rest.headValue.1 + sizeOf rest.headValue.2 := by
@@ -346,7 +405,7 @@ private def compileCompExpr (context : Context) :
         let (key, keyReads) ← compileCompExpr inner rest.headValue.1
         let (value, valueReads) ← compileCompExpr inner rest.headValue.2
         return ((key, value), keyReads ++ valueReads))
-      Comprehensions.Expression.dictComprehension
+      Comprehensions.Expression.dictComprehension true
   | .listDisplay elements => do
     let elements ← elements.attach.mapM fun element => do
       have := List.sizeOf_lt_of_mem element.property
@@ -417,28 +476,26 @@ private def compileCompExpr (context : Context) :
     let (left, leftReads) ← compileCompExpr context left
     let (right, rightReads) ← compileCompExpr context right
     return (.logical op left right, leftReads ++ rightReads)
+  | .scalarOp op operands => do
+    let operands ← operands.attach.mapM fun ⟨operand, member⟩ => do
+      have := List.sizeOf_lt_of_mem member
+      compileCompExpr context operand
+    return (.scalarOp op (operands.map Prod.fst), operands.flatMap Prod.snd)
+  | .compare op left right => do
+    let (left, leftReads) ← compileCompExpr context left
+    let (right, rightReads) ← compileCompExpr context right
+    return (.compare op left right, leftReads ++ rightReads)
+  | .negate operand => do
+    let (operand, reads) ← compileCompExpr context operand
+    return (.negate operand, reads)
 termination_by expr => sizeOf expr
-decreasing_by all_goals first | assumption | (simp_wf; omega)
+decreasing_by all_goals first | assumption | (simp_wf <;> omega)
 
 private def resolveSubscript (context : Context) (receiver subscript : Lowering.Resolve.SourceExpr) :
     Build (Lowering.Expr × Lowering.Expr × List Binding) := do
   let (receiver, receiverReads) ← readExpr context receiver
   let (subscript, subscriptReads) ← readExpr context subscript
   return (receiver, subscript, receiverReads ++ subscriptReads)
-
-@[expose] def resolveAssignmentOperands (context : Context) :
-    Comprehensions.AssignmentPattern Lowering.Resolve.SourceExpr →
-      Except Error (Comprehensions.AssignmentPattern × List Binding)
-  | .name binding => pure (.name binding, [])
-  | .subscript receiver index => do
-    let (receiver, receiverReads) ← (resolveTracked context receiver).mapError Error.expression
-    let (index, indexReads) ← (resolveTracked context index).mapError Error.expression
-    return (.subscript receiver index, receiverReads ++ indexReads)
-  | .sequence children => do
-    let children ← children.attach.mapM fun ⟨child, member⟩ => do
-      have := List.sizeOf_lt_of_mem member
-      resolveAssignmentOperands context child
-    return (.sequence (children.map Prod.fst), children.flatMap Prod.snd)
 
 structure ResolvedPatternAssignment where
   pattern : Comprehensions.AssignmentPattern
@@ -470,11 +527,40 @@ theorem elaborateAssignmentRhs_list (context : Context) (name : String)
         let (emitted, reads) ← (resolveTracked inner element).mapError Error.expression
         return ((.list ⟨[fileSlot name], .name (fileSlot name), iterated, .yield emitted⟩,
           outer ++ reads.filter (fun read => !(fileSlot name == read))), program)) := by
-  simp [elaborateAssignmentRhs, compileCompExpr.eq_def, compileComp, compileCompWith, compTarget,
-    resolveTarget, CompTail.names, compileCompTail, CompTail.headValue, readExpr,
+  simp [elaborateAssignmentRhs, compileCompExpr.eq_def, compileComp, compileCompWith, generatorNames, resolveGenerator, compTarget,
+    resolveTarget, CompTail.names, compileCompTail, CompTail.headValue, readExpr, pure, Except.pure,
+    bind, StateT.bind, StateT.pure, Except.bind, monadLift, MonadLift.monadLift, StateT.lift,
     show [name].eraseDups = [name] from rfl]
   cases resolveTracked context iterable <;>
-    cases resolveTracked { context with locals := name :: context.locals } element <;> rfl
+    cases resolveTracked { context with locals := name :: context.locals } element <;>
+    simp [Except.mapError, BEq.beq, eq_comm]
+
+/-- A first generator with stores resolves its iterable before the new block.
+Only names from the target shape enter that block. The target operands
+and yielded expression share it, with outer reads tracked for captures. -/
+theorem elaborateAssignmentRhs_firstGeneratorStore (context : Context)
+    (target : Lowering.Resolve.SourceExpr) (iterable head : CompExpr)
+    (initial afterIterable final : Program) (names : List String)
+    (shape : Comprehensions.AssignmentPattern Lowering.Resolve.SourceExpr)
+    (pattern : Comprehensions.AssignmentPattern) (iterated yielded : Comprehensions.Expression)
+    (outerReads targetReads headReads : List Binding)
+    (mixed : resolveTarget fileSlot .unsupportedComprehensionTarget target = .error .unsupportedComprehensionTarget)
+    (collected : parseAssignmentPattern fileSlot target = .ok (shape, names))
+    (outer : elaborateAssignmentRhs context iterable initial = .ok ((iterated, outerReads), afterIterable))
+    (targetResolved : resolveAssignmentOperands { context with locals := names.eraseDups ++ context.locals }
+      shape = .ok (pattern, targetReads))
+    (headResolved : elaborateAssignmentRhs { context with locals := names.eraseDups ++ context.locals }
+      head afterIterable = .ok ((yielded, headReads), final)) :
+    let locals := names.eraseDups.map fileSlot
+    elaborateAssignmentRhs context (.listComprehension target iterable (.yield head)) initial =
+      .ok ((.listComprehension locals (.name Comprehensions.generatorItem) iterated (.bindPattern pattern (.yield yielded)),
+        outerReads ++ (targetReads ++ headReads).filter (!locals.contains ·)), final) := by
+  simp only [elaborateAssignmentRhs] at outer headResolved ⊢
+  rw [compileCompExpr.eq_def]
+  simp [compileCompWith, generatorNames, resolveGenerator, compTarget, mixed, collected,
+    compileCompTail, CompTail.names, CompTail.headValue, outer, targetResolved, headResolved,
+    bind, StateT.bind, StateT.pure, Except.bind, monadLift, MonadLift.monadLift, StateT.lift,
+    Except.map, Except.mapError, pure, Except.pure]
 
 /-- Elaborate a pattern assignment in a supplied lexical block. Module and
 function validation remain with the enclosing normalized resolver. -/
@@ -522,7 +608,7 @@ private def resolveAugmentIndex {α : Type} (context : Context)
   let (rhs, rhsReads) ← readExpr context rhs
   return (emit receiver subscript rhs, reads ++ rhsReads)
 
-private def resolveAddIndexCompExpr {α : Type} (context : Context)
+private def resolveAugmentIndexCompExpr {α : Type} (context : Context)
     (receiver subscript rhs : CompExpr)
     (emit : Comprehensions.Expression → Comprehensions.Expression → Comprehensions.Expression → α) :
     Build (α × List Binding) := do
@@ -562,9 +648,15 @@ structure ResolvedBody where
   (reads.eraseDups.filter fun binding => binding.scope == .global || !owned.contains binding.name).map
     fun binding => ⟨binding, binding⟩
 
-private def compileDefinition (parent : Context) (parameters : SourceSignature) (layout : FunctionLayout)
-    (compile : BlockContext → Build ResolvedBody) :
-    Build (DeclarationId × Option (List (Binding × Comprehensions.Expression)) × List Binding) := do
+/-- A resolved header carries the call signature and any definition-time stages. -/
+structure ResolvedDefinitionSignature where
+  signature : Functions.Signature
+  stagedDefaults : Option (List (Binding × Comprehensions.Expression))
+  reads : List Binding
+
+/-- Resolve positional then keyword-only defaults in the defining context. -/
+def elaborateDefinitionSignature (parent : Context) (parameters : SourceSignature) :
+    StateT Program (Except Error) ResolvedDefinitionSignature := do
   let positional ← parameters.positional.mapM (readParameter parent)
   let keywords ← parameters.keywordOnly.mapM (readParameter parent)
   let named := positional ++ keywords
@@ -577,12 +669,18 @@ private def compileDefinition (parent : Context) (parameters : SourceSignature) 
   let signature : Functions.Signature :=
     ⟨positionalSlots, keywordSlots,
     parameters.varargs.map fileSlot, parameters.kwargs.map fileSlot⟩
+  return ⟨signature, stagedDefaults, named.flatMap ResolvedParameter.reads⟩
+
+private def compileDefinition (parent : Context) (parameters : SourceSignature) (layout : FunctionLayout)
+    (compile : BlockContext → Build ResolvedBody) :
+    Build (DeclarationId × Option (List (Binding × Comprehensions.Expression)) × List Binding) := do
+  let header ← elaborateDefinitionSignature parent parameters
   let body ← compile layout.block
   let captures := captureNames (parameters.parameterNames ++ layout.locals) body.reads
   let program ← get
-  set (program.push ⟨signature, layout.locals.map fileSlot, captures, body.code⟩)
+  set (program.push ⟨header.signature, layout.locals.map fileSlot, captures, body.code⟩)
   -- A child needs its captures when it is defined. Its defaults also read the parent.
-  return (program.size, stagedDefaults, named.flatMap ResolvedParameter.reads ++ captures.map FreeName.source)
+  return (program.size, header.stagedDefaults, header.reads ++ captures.map FreeName.source)
 
 def compileBody (block : BlockContext) (statement : Statement) : StateT Program (Except Error) ResolvedBody :=
   let context := block.reads
@@ -624,7 +722,7 @@ def compileBody (block : BlockContext) (statement : Statement) : StateT Program 
     let target := fileSlot name
     return ⟨.augmentNameExpr op target value, target :: reads⟩
   | .addIndexCompExpr receiver subscript rhs => do
-    let (code, reads) ← resolveAddIndexCompExpr context receiver subscript rhs fun receiver subscript rhs =>
+    let (code, reads) ← resolveAugmentIndexCompExpr context receiver subscript rhs fun receiver subscript rhs =>
       Comprehensions.addIndexCode receiver subscript rhs Comprehensions.directStages
     return ⟨code, reads⟩
   | .addNameCompExpr name rhs => do
@@ -668,6 +766,35 @@ def compileBody (block : BlockContext) (statement : Statement) : StateT Program 
     let code := defaults.elim (.define target id)
       (Comprehensions.definitionWithDefaults Comprehensions.directStages target id)
     return ⟨code, reads⟩
+  | .branchCompExpr test yes no => do
+    let (test, reads) ← compileCompExpr context test
+    let yes ← compileBody block yes
+    let no ← compileBody block no
+    return ⟨Comprehensions.compileControl test.body (fun saved => .branch saved yes.code no.code),
+      reads ++ yes.reads ++ no.reads⟩
+  | .forInTargetCompExpr target iterable body => do
+    let (target, _) ← monadLift (resolveTarget fileSlot .unsupportedLoopTarget target)
+    let (iterable, reads) ← compileCompExpr context iterable
+    let body ← compileBody block body
+    return ⟨Comprehensions.compileControl iterable.body (fun saved => .forIn target saved body.code),
+      reads ++ body.reads⟩
+  | .evalCompExpr value => do
+    let (value, reads) ← compileCompExpr context value
+    return ⟨value.evalCode Comprehensions.directStages, reads⟩
+  | .augmentIndexCompExpr op receiver subscript rhs => do
+    let (code, reads) ← resolveAugmentIndexCompExpr context receiver subscript rhs fun receiver subscript rhs =>
+      Comprehensions.augmentIndexCode op receiver subscript rhs Comprehensions.directStages
+    return ⟨code, reads⟩
+  | .augmentNameCompExpr op name rhs => do
+    let (rhs, reads) ← compileCompExpr context rhs
+    let target := fileSlot name
+    return ⟨Comprehensions.augmentNameCode op target rhs Comprehensions.directStages, target :: reads⟩
+  | .forInMixed target iterable body => do
+    let (shape, _) ← monadLift (parseLoopPattern target)
+    let (iterable, reads) ← compileCompExpr context iterable
+    let (pattern, targetReads) ← monadLift (resolveAssignmentOperands context shape)
+    let body ← compileBody block body
+    return ⟨Comprehensions.forInPatternCode pattern iterable body.code, reads ++ targetReads ++ body.reads⟩
 termination_by structural statement
 
 /-- A required positional signature has no definition-time operands. -/
@@ -747,7 +874,7 @@ theorem compileBody_requiredDefinition (parent : BlockContext) (name : String) (
       .ok (⟨.define (fileSlot name) next.size, captures.map FreeName.source⟩,
         next.push ⟨requiredSignature parameters, layout.locals.map fileSlot, captures, resolved.code⟩) := by
   simp only [SourceSignature.required] at collected
-  simp [compileBody, collected, compileDefinition, SourceSignature.required, required_names,
+  simp [compileBody, collected, compileDefinition, elaborateDefinitionSignature, SourceSignature.required, required_names,
     bind, StateT.bind, lift_ok, get_build, set_build, read_required, plain_required, required_reads,
     Except.bind, pure, StateT.pure, Except.pure, compiled, requiredSignature]
 
@@ -786,7 +913,7 @@ def elaborateCommand (block : BlockContext) (command : Command) :
     let (code, _) ← resolveAugmentIndex context receiver subscript rhs (TopCode.augmentIndexExpr op)
     return .exec code
   | .addIndexCompExpr receiver subscript rhs => do
-    let (code, _) ← resolveAddIndexCompExpr context receiver subscript rhs TopCode.addIndexCompExpr
+    let (code, _) ← resolveAugmentIndexCompExpr context receiver subscript rhs TopCode.addIndexCompExpr
     return .exec code
   | .eval value => do
     let (value, _) ← readExpr context value
@@ -798,6 +925,28 @@ def elaborateCommand (block : BlockContext) (command : Command) :
     return .exec (defaults.elim (.define name id) (.defineWithDefaults name id))
   | .load label imports =>
     if imports.isEmpty then throw (.emptyLoad label) else pure (.load label imports)
+  | .evalCompExpr value => do
+    let (value, _) ← compileCompExpr context value
+    return .exec (.evalCompExpr value)
+  | .augmentIndexCompExpr op receiver subscript rhs => do
+    let (code, _) ← resolveAugmentIndexCompExpr context receiver subscript rhs (TopCode.augmentIndexCompExpr op)
+    return .exec code
+
+/-- Default resolution uses the enclosing block reads, while body resolution
+uses the function layout. The staged header installs one declaration. -/
+theorem elaborateCommand_stagedDefinition (block : BlockContext) (name : String) (source : SourceSignature)
+    (body : Statement) (initial afterDefaults finalBody : Program)
+    (layout : FunctionLayout) (signature : Functions.Signature)
+    (defaults : List (Binding × Comprehensions.Expression)) (reads : List Binding) (compiled : ResolvedBody)
+    (collected : collectFunctionLayout block.reads source body = .ok layout)
+    (header : elaborateDefinitionSignature block.reads source initial = .ok (⟨signature, some defaults, reads⟩, afterDefaults))
+    (bodyCode : compileBody layout.block body afterDefaults = .ok (compiled, finalBody)) :
+    let captures := captureNames (source.parameterNames ++ layout.locals) compiled.reads
+    elaborateCommand block (.define name source body) initial =
+      .ok (.exec (.defineWithDefaults name finalBody.size defaults),
+        finalBody.push ⟨signature, layout.locals.map fileSlot, captures, compiled.code⟩) := by
+  simp [elaborateCommand, compileDefinition, collected, header, bodyCode, lift_ok, get_build, set_build,
+    bind, StateT.bind, Except.bind, pure, StateT.pure, Except.pure]
 
 theorem elaborateCommand_load (block : BlockContext) (label : String) (first : Modules.Import)
     (rest : List Modules.Import) (program : Program) :
@@ -929,7 +1078,7 @@ theorem elaborateCommand_plainPositionalDefinition (block : BlockContext) (name 
   have optionalPlain := plain_optional defaults
   rw [List.mapM_map] at optionalPlain
   have requiredPlain := plain_required required
-  simp [elaborateCommand, collected, compileDefinition, List.mapM_append, List.mapM_map,
+  simp [elaborateCommand, collected, compileDefinition, elaborateDefinitionSignature, List.mapM_append, List.mapM_map,
     read_required, optionalRead, requiredPlain, optionalPlain, requiredSignature,
     bind, StateT.bind, Except.bind, lift_ok, get_build, set_build, pure, StateT.pure, Except.pure, bodyCode]
 
@@ -1019,7 +1168,7 @@ theorem compileBody_plainParameterDefinition (block : BlockContext) (name : Stri
   rw [List.mapM_map] at keywordPlain
   have reads := keyword_reads keywords
   rw [List.flatMap_map] at reads
-  simp [compileBody, collected, compileDefinition, List.mapM_append, List.mapM_map,
+  simp [compileBody, collected, compileDefinition, elaborateDefinitionSignature, List.mapM_append, List.mapM_map,
     read_required, optionalRead, keywordRead, plain_required, keywordPlain, requiredSignature,
     required_reads, optionalPlain, bind, StateT.bind, Except.bind, lift_ok, get_build, set_build,
     pure, StateT.pure, Except.pure, bodyCode]

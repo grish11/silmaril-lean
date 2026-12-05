@@ -2,10 +2,111 @@ module
 
 public import Silmaril.Languages.Starlark.Lists.Defs
 public import Silmaril.Languages.Starlark.Lists.Comparison.Operational.Defs
+public import Silmaril.Languages.Starlark.Lists.PercentFormat.Operational.Defs
 
 public section
 
 namespace Silmaril.Languages.Starlark.Lists
+
+/-- Shared checked interpretation of one optional window bound. -/
+inductive WindowBounds (typeError : Value → Error) (overflow : Int → Error) (length default : Nat) :
+    Option Value → Except Error Nat → Prop where
+  | omitted : WindowBounds typeError overflow length default none (.ok default)
+  | noneValue : WindowBounds typeError overflow length default (some (.scalar .none)) (.ok default)
+  | invalid {value : Value} : value ≠ .scalar .none → (∀ n, value ≠ .scalar (.int n)) →
+      WindowBounds typeError overflow length default (some value) (.error (typeError value))
+  | overflow {index : Int} : ¬ (-2147483648 ≤ index ∧ index ≤ 2147483647) →
+      WindowBounds typeError overflow length default (some (.scalar (.int index))) (.error (overflow index))
+  | valid {index : Int} : -2147483648 ≤ index ∧ index ≤ 2147483647 →
+      WindowBounds typeError overflow length default (some (.scalar (.int index)))
+        (.ok (min length (offsetIndex length index).toNat))
+
+/-- Selection binds the receiver address without inspecting or modifying its cell. -/
+inductive Attribute.Selects (state : State) : Attribute → List Value → Outcome Value → Prop where
+  | bound {selector : Attribute} {receiver : Value} {method : Builtin} :
+      selector.bind receiver = some method →
+      Selects state selector [receiver] (.ok (.builtin method) state)
+  | missing {selector : Attribute} {receiver : Value} :
+      selector.bind receiver = none →
+      Selects state selector [receiver] (.error (.missingAttribute receiver selector.name) state)
+  | malformed {selector : Attribute} {values : List Value} :
+      (∀ value, values ≠ [value]) →
+      Selects state selector values (.error .attributeOperands state)
+
+/-- Evaluate a reached operator or propagate an operand failure. The scalar
+and sequence cases retain their existing checked operation. -/
+inductive ScalarOp.Runs : ScalarOp → Outcome (List Value) → Outcome Value → Prop where
+  | operandError {op : ScalarOp} {state : State} {error : Error} :
+      Runs op (.error error state) (.error error state)
+  | unary (op : UnaryOp) (state : State) (args : List Value) :
+      Runs (.unary op) (.ok args state) ((ScalarOp.unary op).apply args state)
+  | binary (op : BinaryOp) (state : State) (args : List Value) :
+      percentOperands op args = none →
+      Runs (.binary op) (.ok args state) ((ScalarOp.binary op).apply args state)
+  | percent {op : BinaryOp} {state : State} {args : List Value} {template : Array UInt8}
+      {rhs : Value} {out : Except Error Value} :
+      percentOperands op args = some (template, rhs) → PercentFormats state.heap template rhs out →
+      Runs (.binary op) (.ok args state) (fromExcept out state)
+  | select {state : State} {selector : Attribute} {args : List Value} {out : Outcome Value} :
+      Attribute.Selects state selector args out → Runs (.select selector) (.ok args state) out
+
+/-- Checked append reads the current cell and gives frozen rejection priority
+over an active iterator. Only success changes the heap. -/
+inductive Appends (state : State) (address : Address) (value : Value) : Outcome Value → Prop where
+  | dangling : state.heap[address]? = none →
+      Appends state address value (.error (.danglingAddress address) state)
+  | wrongKind {cell : Cell} : state.heap[address]? = some cell →
+      (∀ elements, cell.contents ≠ .list elements) →
+      Appends state address value (.error (.wrongCellKind address) state)
+  | frozen {elements : List Value} : state.heap[address]? = some ⟨.list elements, true⟩ →
+      Appends state address value (.error (.frozen address) state)
+  | active {elements : List Value} : state.heap[address]? = some ⟨.list elements, false⟩ →
+      address ∈ state.iterators →
+      Appends state address value (.error (.activeIteration address) state)
+  | updated {elements : List Value} : state.heap[address]? = some ⟨.list elements, false⟩ →
+      address ∉ state.iterators →
+      Appends state address value (.ok (.scalar .none)
+        { state with heap := state.heap.setIfInBounds address ⟨.list (elements ++ [value]), false⟩ })
+
+/-- An edit reaches its field computation only after the receiver's guards.
+A successful edit updates exactly one list cell. -/
+inductive ListEdits (state : State) (address : Address)
+    (fieldsEdit : List Value → Except Error (List Value) → Prop) : Outcome Unit → Prop where
+  | dangling : state.heap[address]? = none →
+      ListEdits state address fieldsEdit (.error (.danglingAddress address) state)
+  | frozen {contents : Contents} : state.heap[address]? = some ⟨contents, true⟩ →
+      ListEdits state address fieldsEdit (.error (.frozen address) state)
+  | active {contents : Contents} : state.heap[address]? = some ⟨contents, false⟩ →
+      address ∈ state.iterators →
+      ListEdits state address fieldsEdit (.error (.activeIteration address) state)
+  | wrongKind {contents : Contents} : state.heap[address]? = some ⟨contents, false⟩ →
+      address ∉ state.iterators → (∀ elements, contents ≠ .list elements) →
+      ListEdits state address fieldsEdit (.error (.wrongCellKind address) state)
+  | editError {elements : List Value} {error : Error} :
+      state.heap[address]? = some ⟨.list elements, false⟩ → address ∉ state.iterators →
+      fieldsEdit elements (.error error) →
+      ListEdits state address fieldsEdit (.error error state)
+  | edited {elements replacement : List Value} :
+      state.heap[address]? = some ⟨.list elements, false⟩ → address ∉ state.iterators →
+      fieldsEdit elements (.ok replacement) → ListEdits state address fieldsEdit
+        (.ok () { state with heap := state.heap.setIfInBounds address ⟨.list replacement, false⟩ })
+
+/-- Dictionary clear checks the reached receiver and changes only its live
+entry storage. The guard also applies to an empty table. -/
+inductive DictClears (state : State) (address : Address) : Outcome Unit → Prop where
+  | dangling : state.heap[address]? = none →
+      DictClears state address (.error (.danglingAddress address) state)
+  | frozen {contents : Contents} : state.heap[address]? = some ⟨contents, true⟩ →
+      DictClears state address (.error (.frozen address) state)
+  | active {contents : Contents} : state.heap[address]? = some ⟨contents, false⟩ →
+      address ∈ state.iterators →
+      DictClears state address (.error (.activeIteration address) state)
+  | wrongKind {contents : Contents} : state.heap[address]? = some ⟨contents, false⟩ →
+      address ∉ state.iterators → (∀ entries, contents ≠ .dict entries) →
+      DictClears state address (.error (.wrongCellKind address) state)
+  | cleared {entries : List Entry} : state.heap[address]? = some ⟨.dict entries, false⟩ →
+      address ∉ state.iterators →
+      DictClears state address (.ok () { state with heap := state.heap.setIfInBounds address ⟨.dict [], false⟩ })
 
 /-- Big-step rules for resolved list operations. Each operand premise starts in
 the state left by the preceding premise. A failed premise retains its state. -/
@@ -54,8 +155,9 @@ inductive Eval : {α : Type} → State → Code α → Outcome α → Prop where
       Eval s left (.error error t) → Eval s (.compare op left right) (.error error t)
   | compareRightError {s t u : State} {op : ComparisonOp} {left right : Expr} {a : Value} {error : Error} :
       Eval s left (.ok a t) → Eval t right (.error error u) → Eval s (.compare op left right) (.error error u)
-  | scalarOp {s : State} {op : ScalarOp} {operands : Code (List Value)} {out : Outcome (List Value)} :
-      Eval s operands out → Eval s (.scalarOp op operands) (Outcome.resume out op.apply)
+  | scalarOp {s : State} {op : ScalarOp} {operands : Code (List Value)}
+      {args : Outcome (List Value)} {out : Outcome Value} :
+      Eval s operands args → op.Runs args out → Eval s (.scalarOp op operands) out
   | append {s t : State} {receiver argument : Expr} {address : Address} {out : Outcome Value} :
       Eval s receiver (.ok (.list address) t) → Eval t argument out →
       Eval s (.append receiver argument) (Outcome.resume out (appendAt address))

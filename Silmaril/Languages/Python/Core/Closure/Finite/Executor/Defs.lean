@@ -50,7 +50,9 @@ def fail (heap : HeapTable) (stack : Stack) : Failure → Transition
   | .unsupportedStockClassReceiver => fault heap stack .unsupportedStockClassReceiver
   | .unsupportedEqualityOperands => fault heap stack .unsupportedEqualityOperands
   | .unsupportedStockComparisonOperands => fault heap stack .unsupportedStockComparisonOperands
+  | .unsupportedAugmentedAssignment => fault heap stack .unsupportedAugmentedAssignment
   | .unsupportedPreparedCall => fault heap stack .unsupportedPreparedCall
+  | .unsupportedExceptionContext => fault heap stack .unsupportedExceptionContext
   | .unsupportedHandlerFilter => fault heap stack .unsupportedHandlerFilter
   | .unsupportedStockAttributeStore => fault heap stack .unsupportedStockAttributeStore
   | .unsupportedAssertionMessage => fault heap stack .unsupportedAssertionMessage
@@ -165,6 +167,10 @@ def advanceWith (rows : CodeRows) (globals : GlobalLookup) (builder : Class.Buil
   | .running source (.store destination operand next) stack =>
     some <| match operand.evalWith preparation globals source.frame source.heap with
     | .ok value reached => resumeStore { source with heap := reached } destination value next stack
+    | .error error reached => fail reached stack error
+  | .running source (.storeGlobal name operand next) stack =>
+    some <| match operand.evalWith preparation globals source.frame source.heap with
+    | .ok value reached => (none, .running { source with heap := reached.writeGlobal name value } next stack)
     | .error error reached => fail reached stack error
   | .running source (.storeDictionary destination entries next) stack =>
     let address := source.heap.next
