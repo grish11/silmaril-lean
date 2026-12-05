@@ -8,9 +8,11 @@ and which reusable APIs each part adds. Statements follow the v4 TeX source.
 Import `Silmaril.Semantics.Pomset.Thms` for the pomset API,
 `Silmaril.Semantics.SparcTso.Axioms.Thms` for the axiomatic account and
 `Silmaril.Semantics.SparcTso.ProgramOrder.Thms` for the language and its
-program-order denotation.
+program-order denotation, and `Silmaril.Semantics.SparcTso.Buffered.Thms` for
+the buffered TSO denotation.
 [Pomset definitions][pomset-defs] · [Pomset laws][pomset-thms] ·
-[Axioms][axioms-defs] · [Checked example][axioms-thms]
+[Axioms][axioms-defs] · [Checked example][axioms-thms] ·
+[Buffered denotation][buffered-defs] · [Buffered laws][buffered-thms]
 
 ## Representation choices
 
@@ -35,6 +37,14 @@ program-order denotation.
   pomsets and are meant up to `Iso`. As in the paper's wording, it requires a
   non-empty common `δ`-deletion, so `∅` is related to nothing, itself included.
   Its transitivity is not claimed.
+* Buffered denotation (§3.3). A buffer is an oldest-first `List (Loc × Val)`.
+  `P_B` is structural, and `P_T = split ⊳ P_B ⊳ split` is `flushAround`. The
+  paper prints only some expression clauses: boolean literals follow
+  `P_B_L(v)`, relations and connectives follow the integer binary clause, and
+  `¬` uses `P_B`, as printed. `I^ω_L` takes any sequence of buffers threaded
+  through the unrollings and returns the ω-fold `;` with buffer `[]`, so an
+  infinite component truncates it as `;` does. Fences are not `Cmd`
+  constructors; `fencePt` is their clause alone.
 * Global states. The paper's `Σ_PO = Loc ⇀_fin V` are finite partial maps; the
   initial state `σ` of `TsoConsistent` is an arbitrary `Loc → Option Val`. Every
   finite map is one, and axiom Vc reads `σ` only at the location being read, so
@@ -65,21 +75,53 @@ Status: **done** (checked, no `sorry`) or **open**.
 | 13 | §3.2 program-order denotation `P_PO` (expressions, commands, `while` with `I^ω`) | 3, 12 | `VExp.ppo`, `BExp.ppo`, `BExp.ppoAt`, `unrollPo`, `unrollOmegaPo`, `Cmd.ppo` | done |
 | 13a | `P_PO(c)` pomsets are program orders (Def. 2.2) | 7, 13 | `Cmd.ppo_programOrder`, `VExp.ppo_programOrder`, `BExp.ppo_programOrder` | done |
 | 14 | `δ`-identification of program orders and its stated examples | 3 | `DeletesSkips`, `SkipEquiv`, `SkipEquiv.symm/refl/of_iso/skip_seq/skip_par/not_empty_right/not_skip_seq_empty` | done |
-| 15 | §3.3 buffers `β`, `split`, `⊳` (`seqit`), `P_B`, `P_T`, `P_TSO` | 3, 6, 12 | — | open |
+| 15 | §3.3 buffers `β`, `split`, `⊳` (`seqit`), `P_B`, `P_T`, `P_TSO`; fence clause of §3.5 | 3, 6, 12 | `Buf`, `Buf.pomset`, `Buf.lookup`, `Buf.split`, `bind`, `bindSnd`, `flushAround`, `forkJoin`, `VExp.pb/pt`, `BExp.pb/pt/ptAt`, `unrollTso`, `unrollOmegaTso`, `Cmd.pb/pt/ptso`, `fencePt` | done |
+| 15a | Interface laws: eq. (3.1) for `β`, `split` and `P_T` membership, `P_B ⊆ P_T` up to `Iso`, buffered reads (Vb), fork/join empty buffers | 15 | `Buf.lookup_snoc/append`, `Buf.split_iff`, `mem_flushAround(Cmd)`, `exists_flushAround(Cmd)_of_pb`, `VExp.read_sees_pending`, `Cmd.par_pb_buf` | done |
+| 15b | §3.3 example `P_T_L(x)` for `L = [x:=3, y:=2]`; TSO pomset of `x := 1` | 15 | `Example33.*` | done |
 | 16 | §3.3.1 laws of parallel programming (`skip;c ≡ c`, assoc., `if`/`while` unfolding) | 15 | — | open |
 | 17 | §3.4 buffered states `Σ`, `≈`, footprints of actions, `⨾`, `⟦Λ⟧*`, `ζ` | 6 | — | open |
 | 18 | Def. footprint `⟦P⟧_Λ` (Act/Seq/Par), `Γ(P)` | 6, 17 | — | open |
 | 19 | Props. 3.4–3.12, Lemma 3.10, Cors. (SP shape, decomposition, characteristic, differential, read-off values) | 18 | — | open |
 | 20 | TSO executions `Exec(P)`, `Exec(p)`; IRIW, Dekker, Peterson | 15, 18 | — | open |
-| 21 | §3.5 fences | 15 | — | open |
+| 21 | §3.5 fences as a command | 15 | — | open |
 | 22 | §3.6 infinite executions, phased executions, termination axiom | 20 | — | open |
 | 23 | Lemma 4.1 well-balancedness; `U`; `U(P_TSO p) = P_PO p` | 13, 15 | — | open |
 | 24 | Lemmas 4.2, 4.3 and Theorem 4.4 soundness of `T` | 8, 19, 23 | — | open |
 | 25 | `s(P,L)`, Lemmas 4.5–4.7 and Theorem 4.8 completeness of `T` | 8, 19, 23 | — | open |
 
+## Interface for §3.4 and the TSO bridge
+
+Published ahead of the proofs so that parallel work can target it.
+
+* **Actions.** `Silmaril.Semantics.SparcTso.Act Loc Val` with constructors
+  `write x v` (`x := v`), `read x v` (`x = v`), `skip` (`δ`) and `bufWrite x v`
+  (`x̄ := v`); `Act.IsPo` selects `A_PO`. Pomsets are `TPomset Loc Val`
+  (`Pomset.{0} (Act Loc Val)`).
+* **Buffers.** `Buf Loc Val = List (Loc × Val)`, oldest first; `Buf.pomset`,
+  `Buf.lookup` (`β`), `Buf.split`. The word-granular FIFO model
+  `Silmaril.Memory.TSO.State` uses the same orientation and pair order, and
+  `Silmaril.X86.MemoryModel.SparcTso.lookup_eq_readBuffer` proves
+  `β(L)(a) = readBuffer a L`.
+* **Denotation consumed by §3.4.** `Cmd.pt : Cmd → Buf → Set (TPomset × Buf)`
+  and `Cmd.ptso`, imported from `Silmaril.Semantics.SparcTso.Buffered.Thms`.
+* **Planned §3.4 module** `Silmaril.Semantics.SparcTso.Footprint.{Defs,Thms}`,
+  importing `Buffered.Thms` only. The buffer component `(V × ℕ)/≈` is
+  represented exactly, without a quotient, as `Option (Val × ℕ)`: `none` is the
+  class `v₀`, and `some (v, n)` is `v_{n+1}`. Buffered states are pairs of
+  partial maps `Loc → Option (Option (Val × ℕ))` and `Loc → Option Val`, under the
+  same convention as global states. The footprint is an inductive predicate on
+  `(P, Λ, σ, τ)` with the rules Act, Seq and Par, and `Γ(P)` uses
+  `Pomset.IsLinearization` of `P ∥ Buf.pomset L`.
+* **Planned TSO bridge** under `Silmaril/X86/MemoryModel/SparcTso/`, importing
+  `Silmaril.Semantics.SparcTso.Buffered.Thms`, the §3.4 module, and
+  `Silmaril.X86.MemoryModel.Tso.Defs`. Buffer writes correspond to `Step.store`,
+  global writes to `Flush`, reads to `Step.load`, and `split` to a thread's
+  `Flushes`.
+
 ## Bridges to existing models
 
-The SC bridge is checked; the others are planned.
+The SC bridge is checked. For the FIFO model only `lookup_eq_readBuffer` above is
+checked so far; the rest is planned.
 
 * **SC** (done for finite program orders and traces). [`Silmaril.X86.MemoryModel.SparcTsoSC`][sc-thms]
   relates Def. 2.3 to the SC heap step `Silmaril.Memory.SC.Step` (re-exported by
@@ -120,3 +162,5 @@ The SC bridge is checked; the others are planned.
 [axioms-defs]: ../../Silmaril/Semantics/SparcTso/Axioms/Defs.lean
 [axioms-thms]: ../../Silmaril/Semantics/SparcTso/Axioms/Thms.lean
 [sc-thms]: ../../Silmaril/X86/MemoryModel/SparcTsoSC/Thms.lean
+[buffered-defs]: ../../Silmaril/Semantics/SparcTso/Buffered/Defs.lean
+[buffered-thms]: ../../Silmaril/Semantics/SparcTso/Buffered/Thms.lean
