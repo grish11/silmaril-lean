@@ -373,7 +373,7 @@ inductive Value where
   | tupleObject (object : Core.Module.TupleDispatch.Object)
   | collectedTuple (object : CollectedTuple)
   | closureTuple (identity : CellId)
-  /-- Identity obtained by checked indexing, independent of the cell payload. -/
+  /-- Exact cell reference from checked indexing or construction, independent of the payload. -/
   | closureCell (identity : CellId)
   /-- The immutable ordered cell addresses at a closure tuple's own slot. -/
   | closureTupleData (cells : List CellId)
@@ -886,7 +886,7 @@ def Heap.hasStockObject (heap : Heap) (identity : CellId) : Bool :=
   | some (some (.stockObject stored)) => decide (identity = stored)
   | _ => false
 
-/-- Only the exact stock instance and captured-cell witnesses are admitted. -/
+/-- Only the exact stock object and live cell witnesses are admitted. -/
 def Value.readStockClass (heap : Heap) : Value → Except Failure Value
   | .stockObject identity =>
     if heap.hasStockObject identity then .ok .stockObjectClass else .error .unsupportedStockClassReceiver

@@ -395,12 +395,14 @@ def evalUpdateSequenceIn (globals : GlobalLookup) (heap : Heap) (frame : Frame l
 structure Preparation (H : Type) where
   project : H → Heap
   allocate : H → Value → H
+  reserveEmpty : H → H
   write : H → CellId → Value → Option H
   callStockObject : H → Nat → EStateM.Result Failure H Value
 
 def Preparation.ordinary : Preparation Heap where
   project := id
   allocate heap value := (heap.allocate value).2
+  reserveEmpty heap := heap.reserve 1
   write := Heap.write
   callStockObject heap arity :=
     match heap.callStockObject arity with
@@ -1358,6 +1360,13 @@ def invokeStockExec {H Input : Type} (ops : Preparation H) (heap : H)
     (project : Input → Option Value) (arguments : List Input) : EStateM.Result Failure H Value :=
   invokeStockExecWith ops heap none project arguments
 
+/-- The exact stock cell class's nullary constructor returns a fresh live
+cell with no payload. `reserveEmpty` adds a slot, not a stored Python `None`. -/
+def invokeStockEmptyCell {H : Type} (ops : Preparation H) (heap : H) :
+    List Value → EStateM.Result Failure H Value
+  | [] => .ok (.closureCell ⟨(ops.project heap).next⟩) (ops.reserveEmpty heap)
+  | _ :: _ => .error .unsupportedPreparedCall heap
+
 /-- Immediate natives can mutate the reached heap without entering a
 Python frame. -/
 def invokeImmediate {H : Type} (ops : Preparation H) (heap : H) (arguments : List Value) :
@@ -1373,6 +1382,7 @@ def invokeImmediate {H : Type} (ops : Preparation H) (heap : H) (arguments : Lis
   | .stockBuiltin .range => withHeap heap (invokeStockRange (ops.project heap) some arguments)
   | .stockBuiltin .super => withHeap heap (Class.invokeStockSuper (ops.project heap) some arguments)
   | .stockBuiltin .exec => invokeStockExec ops heap some arguments
+  | .stockBuiltin .cellType => invokeStockEmptyCell ops heap arguments
   | .stockBuiltin .bytes => withHeap heap (invokeStockBytes (ops.project heap) some arguments)
   | .stockList => invokeStockList ops heap some arguments
   | .stockDict => invokeStockDict ops heap some arguments
