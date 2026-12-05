@@ -1,0 +1,220 @@
+# Wax, full layer: syntax, lexer, parser and preprocessing
+
+This project formalizes the whole front end of **Wax** 0.3.0, the Rust-like WebAssembly syntax
+described in [Wax: A User-Friendly Syntax for WebAssembly](https://tarides.com/blog/2026-11-26-wax/)
+(Tarides, 2026-11-26). Everything is pinned to
+[ocsigen/wax](https://github.com/ocsigen/wax) tag `v0.3.0`, commit
+`a7cd5b177c3b0a4bfcc9b492e4cc2fca5a280047`. Upstream paths below are relative to that commit.
+
+It lives under `Silmaril/Wasm/Wax/Full/` (namespace `Silmaril.Wasm.Wax.Full`). The smaller
+fragment in `Silmaril.Wasm.Wax` is a separate development, and this project does not change it.
+
+## Phases and where they live
+
+| Upstream phase | Upstream source | Lean module | Status |
+| --- | --- | --- | --- |
+| AST | `src/lib-wax/ast.mli`, `Make_types` in `src/lib-wasm/ast.ml`, `cond` in `src/lib-wasm/ast.ml`, `src/lib-wasm/hints.mli` | `Full.Syntax.Defs` | **frozen** (this document) |
+| Tokens | `%token`s of `src/lib-wax/parser.mly` | `Full.Token.Defs` | **frozen** |
+| Options | `-D` (`Cond_specialize.parse_define`), `-X` (`src/lib-utils/feature.ml`) | `Full.Options.Defs` | **frozen** |
+| UTF-8 decoding | `Sedlexing.Utf8.from_string` in `src/lib-utils/parsing.ml` | `Full.Lex` | provisional |
+| Lexer | `src/lib-wax/lexer.ml`, `src/lib-utils/xid.ml` | `Full.Lex` | provisional |
+| Parser | `src/lib-wax/parser.mly` (semantic actions included) | `Full.Parse` | provisional |
+| Conditional specialization (`-D`) | `src/lib-wasm/cond_specialize.ml`, `src/lib-wax/cond_specialize.ml` | `Full.Preprocess` | provisional |
+| Typing, symbol resolution, features (`-X`) | `src/lib-wax/typing.ml`, `src/lib-conversion/to_wasm.ml` | lowering project | out of scope |
+
+The upstream driver (`src/bin/main.ml`, `wax_to_wat` and siblings) runs, in this order:
+`parse_from_string`, `specialize_wax` (only when there are `-D` bindings), `Typing.f`,
+`To_wasm.module_`. The parser never reads the feature set: features are checked during typing
+(`src/lib-wax/typing.ml`) and in the conversion. Name resolution and typing are therefore lowering
+concerns. A few checks happen at parse time, and the parser reproduces them:
+
+- hint placement (`hinted`);
+- the `#[if]`/`#[else]` pairing (`process_stmts`, `lower_fields`);
+- `decl_sign`, the exact-marker checks, `u64_of_int_literal` and `page_size_log2`;
+- `scalar_storagetype`, `vec_shape` and `data_run`;
+- `annotation_ratio`, `target_percent` and `int_of_version_component`;
+- the `all`/`any`/`not` condition heads and the `switch` handler target.
+
+## Integration contract
+
+The names and types in the three frozen modules are fixed. A change would need a separate,
+announced pull request. The function signatures below are provisional until their pull request
+merges. Their shapes are fixed, though the error type may gain fields.
+
+```lean
+namespace Silmaril.Wasm.Wax.Full
+-- Full.Lex
+structure LexError where loc : Loc; message : String
+def decodeUtf8 : ByteArray → Except LexError (Array (Char × Nat))   -- scalar, byte offset
+def lex : ByteArray → Except LexError (Array LToken)                  -- ends with `.eof`
+-- Full.Parse
+structure ParseError where loc : Loc; message : String
+def parseTokens : Array LToken → Except ParseError (Module Loc)
+def parseBytes : ByteArray → Except ParseError (Module Loc)           -- lex ∘ parse
+def parseString : String → Except ParseError (Module Loc)
+-- Full.Preprocess
+def parseDefine : String → Except String (String × CondValue)
+inductive CondResult | true_ | false_ | residual (c : Cond)
+def evalCond : List (String × CondValue) → Cond → Except String CondResult
+def specialize : List (String × CondValue) → Module Loc → Except String (Module Loc)
+-- Front end: parse, then specialize under `o.defines` (identity when there are none)
+def frontEnd (o : Options) : ByteArray → Except ParseError (Module Loc)
+```
+
+`lex` consumes the whole input before parsing starts. Upstream lexes lazily, but the Wax lexer
+takes no feedback from the parser, so both accept the same inputs. When an input has both a
+lexical error and an earlier syntax error, the two may report different errors. The accept or
+reject decision is the same.
+
+## Constructor inventory
+
+The tables below cover every constructor of the parsed AST, with the line of
+`src/lib-wax/ast.mli` (or of the named file) where upstream declares it. The **Built by** column
+names the `parser.mly` production that builds the constructor. *typer* means the parser never
+builds it: `Typing` or the decompiler creates it, and the full-layer parser does not produce it
+either.
+
+### `instr_desc` (`InstrDesc ι`)
+
+| Line | Upstream | Lean | Built by (surface syntax) |
+| --- | --- | --- | --- |
+| 115 | `Block` | `block` | `blockinstr`: `'l: do bt? { … }` |
+| 120 | `Loop` | `loop` | `blockinstr`: `'l: loop bt? { … }` |
+| 125 | `While` | `while_` | `blockinstr`: `'l: while c { … }`, `while c : (step) { … }` |
+| 133 | `If` | `if_` | `blockinstr`: `'l: if c => bt? { … } else { … }` |
+| 140 | `TryTable` | `tryTable` | `blockinstr`: `try bt? { … } catch [ … ]` |
+| 146 | `Try` | `try_` | `blockinstr`: `try_legacy bt? { … } catch { t => { … } … _ => { … } }` |
+| 155 | `TryCatch` | `tryCatch` | `blockinstr`: `try bt? { … } catch { t => { … }, t & => { … }, _ => … }` |
+| 166 | `Unreachable` | `unreachable` | `statement`: `unreachable` |
+| 167 | `Nop` | `nop` | `statement`: `nop` |
+| 168 | `Hole` | `hole` | `plaininstr`: `_` |
+| 169 | `Null` | `null` | `plaininstr`: `null` |
+| 170 | `Get` | `get` | `plaininstr`: `x` |
+| 173 | `Path` | `path` | `plaininstr`: `x::y` |
+| 181 | `Set` | `set` | `statement`: `x = e`, `x op= e` |
+| 182 | `Tee` | `tee` | `plaininstr`: `x := e` |
+| 183 | `Call` | `call` | `plaininstr`: `e(args)` |
+| 184 | `TailCall` | `tailCall` | `statement`: `become e(args)` |
+| 187 | `Labelled` | `labelled` | `argument`: `name: e`, `tag: e` |
+| 188 | `Char` | `char` | `plaininstr`: `'c'` |
+| 189 | `String` | `string` | `plaininstr`: `"…"`, `t#"…"` |
+| 190 | `Int` | `int` | `plaininstr`: `INT` |
+| 191 | `Float` | `float` | `plaininstr`: `FLOAT`, `inf`, `nan` |
+| 192 | `Cast` | `cast` | `plaininstr`: `e as t`; `parenthesized_expression`: `(e : t)` |
+| 193 | `CastDesc` | `castDesc` | `plaininstr`: `e as ?descriptor(d)` |
+| 194 | `Test` | `test` | `plaininstr`: `e is rt` |
+| 195 | `NonNull` | `nonNull` | `plaininstr`: `e!` |
+| 198 | `Struct` | `struct` | `plaininstr`: `{t| f: e, …}`, `{f: e, …}`, `{}` |
+| 199 | `StructDefault` | `structDefault` | `plaininstr`: `{t| ..}`, `{..}` |
+| 200 | `StructDesc` | `structDesc` | `plaininstr`: `{descriptor(d)| …}` |
+| 201 | `StructDefaultDesc` | `structDefaultDesc` | `plaininstr`: `{descriptor(d)| ..}` |
+| 202 | `StructGet` | `structGet` | `plaininstr`: `e.f` |
+| 203 | `GetDescriptor` | `getDescriptor` | `plaininstr`: `e.descriptor` |
+| 204 | `StructSet` | `structSet` | `plaininstr`: `e.f = e'` |
+| 205 | `Array` | `array` | `array_body`: `[t| e; n]` |
+| 206 | `ArrayDefault` | `arrayDefault` | `array_body`: `[t| ..; n]` |
+| 207 | `ArrayFixed` | `arrayFixed` | `array_body`: `[t| e, …]` |
+| 208 | `ArraySegment` | `arraySegment` | `array_body`: `[t| d @ off; n]` |
+| 209 | `ArrayGet` | `arrayGet` | `plaininstr`: `e[i]` |
+| 210 | `ArraySet` | `arraySet` | `plaininstr`: `e[i] = v` |
+| 211 | `BinOp` | `binOp` | `plaininstr`: the 31 infix operators |
+| 212 | `UnOp` | `unOp` | `plaininstr`: `!e`, `+e`, `-e` |
+| 213 | `Let` | `let_` | `statement`: `let …`, `_ = e`, `_: t = e` |
+| 214 | `Br` | `br` | `statement`: `br 'l e?` |
+| 215 | `Br_if` | `brIf` | `branch_expr`: `br_if 'l e` |
+| 216 | `Br_table` | `brTable` | `statement`: `br_table ['a, …, else 'd] e` |
+| 217 | `Dispatch` | `dispatch` | `blockinstr`: `dispatch e [ … ] { 'l: { … } … }` |
+| 223 | `Match` | `match_` | `blockinstr`: `match e { p => { … } … _ => { … } }` |
+| 228 | `Br_on_null` | `brOnNull` | `branch_expr` |
+| 229 | `Br_on_non_null` | `brOnNonNull` | `branch_expr` |
+| 230 | `Br_on_cast` | `brOnCast` | `branch_expr` |
+| 231 | `Br_on_cast_fail` | `brOnCastFail` | `branch_expr` |
+| 232 | `Br_on_cast_desc_eq` | `brOnCastDescEq` | `branch_expr`: `br_on_cast 'l ?descriptor(d) e` |
+| 234 | `Br_on_cast_desc_eq_fail` | `brOnCastDescEqFail` | `branch_expr` |
+| 236 | `Throw` | `throw` | `statement`: `throw t(args)` |
+| 237 | `ThrowRef` | `throwRef` | `statement`: `throw_ref e` |
+| 238 | `ContNew` | `contNew` | *typer* (from a method call) |
+| 239 | `ContBind` | `contBind` | *typer* |
+| 240 | `Suspend` | `suspend` | `plaininstr`: `suspend t(args)` |
+| 241 | `Resume` | `resume` | *typer* (folds `On`) |
+| 242 | `ResumeThrow` | `resumeThrow` | *typer* |
+| 243 | `ResumeThrowRef` | `resumeThrowRef` | *typer* |
+| 244 | `Switch` | `switch` | *typer* |
+| 245 | `On` | `on` | `plaininstr`: `e on [ … ]` |
+| 248 | `Return` | `return_` | `statement`: `return e?` |
+| 249 | `Sequence` | `sequence` | `plaininstr`: `(e, e, …)` |
+| 250 | `Select` | `select` | `plaininstr`: `c ? a : b` |
+| 251 | `If_annotation` | `ifAnnotation` | `cond_stmt` + `process_stmts`: `#[if(c)] { … } #[else] { … }` |
+
+Fields of `instr` (line 274): `desc`, `info` and `hints` become `Instr.mk desc info hints`. The
+decompiler-only field `expected : expectation` (lines 257–269: `Unset`, `Contextual`,
+`Recorded`) is omitted. Parsed source always has `Unset`.
+
+`trycatch_arm` (line 302) is `TryCatchArm.mk tag ref types body`. `catch` (lines 103–106) is
+`Catch.catch`, `catchRef`, `catchAll` and `catchAllRef`. `on_clause` (line 108) is
+`OnClause.onLabel` and `onSwitch`. `match_pattern` (line 112) is `MatchPattern.matchCast` and
+`matchNull`.
+
+### Operators and cast types
+
+- `unop` (line 60): `Neg`, `Pos` and `Not` are `UnOp.neg`, `pos` and `not`.
+- `binop` (lines 63–79): `BinOp.add`, `sub`, `mul`, `div`, `rem`, `and`, `or`, `xor`, `shl`,
+  `shr`, `eq`, `ne`, `lt`, `gt`, `le` and `ge`. The signage arguments are kept as upstream has
+  them.
+- `casttype` (lines 83–91): `CastType.valtype`, `functype`, `signedtype` (with `NumType`) and
+  `ascribed`.
+
+### Types (`src/lib-wasm/ast.ml`, `Make_types`, lines 138–225)
+
+| Upstream | Lean |
+| --- | --- |
+| `heaptype`: `Func`, `NoFunc`, `Exn`, `NoExn`, `Cont`, `NoCont`, `Extern`, `NoExtern`, `Any`, `Eq`, `I31`, `Struct`, `Array`, `None_`, `Type`, `Exact` | `HeapType.func` … `none`, `type_`, `exact` |
+| `reftype` | `RefType` |
+| `valtype`: `I32`, `I64`, `F32`, `F64`, `V128`, `Ref`, `Alias` | `ValType.i32` … `ref`, `alias` |
+| `functype` | `FuncType` (params located, optionally named) |
+| `packedtype`, `storagetype`, `fieldtype` | `PackedType`, `StorageType`, `FieldType` (`mut` is `mutable`) |
+| `comptype`: `Func`, `Struct`, `Array`, `Cont` | `CompType.func`, `struct`, `array`, `cont` |
+| `subtype` | `SubType` (with `descriptor` and `describes`) |
+| `rectype` | `RecType` |
+| `splice_field_name`, `splice_field`, `is_splice_field` (`src/lib-wax/ast.ml`) | `spliceFieldName`, `spliceField`, `isSpliceField` |
+
+### Conditions and hints
+
+- `cmp_op` and `cond` (`src/lib-wasm/ast.ml` 527–537) are `CmpOp` and `Cond.var`, `string`,
+  `version`, `and`, `or`, `not` and `cmp`.
+- `Hints.t` (`src/lib-wasm/hints.mli`) is `Hints` with `branch`, `freq` (the wire byte) and
+  `targets` (whole percentages). `'a hint` is `Hint α`.
+
+### Module level
+
+| Line | Upstream | Lean |
+| --- | --- | --- |
+| 320 | `attribute` | `Attribute` (`name`, `value`, `guard`, `span`) |
+| 341–356 | `import_kind`: `Import_func`, `Import_global`, `Import_tag`, `Import_memory`, `Import_table` | `ImportKind.func`, `global`, `tag`, `memory`, `table` |
+| 360 | `import_decl` | `ImportDecl` |
+| 367–370 | `data_elem`: `Data_string`, `Data_run`, `Data_v128` | `DataElem.string`, `run`, `v128` (`V128`, `V128Shape` from `src/lib-utils/v128.mli`) |
+| 374 | `memdata` | `MemData ι` |
+| 380–381 | `datamode`, `elemmode` | `DataMode ι`, `ElemMode ι` |
+| 384 | `Type` | `ModuleField.type_` |
+| 387 | `Type_alias` | `typeAlias` |
+| 388 | `Func` | `func` |
+| 395 | `Global` | `global` (field `def` is `init`) |
+| 402 | `Tag` | `tag` |
+| 408 | `Memory` | `memory` |
+| 419 | `Data` | `data` |
+| 425 | `Table` | `table` |
+| 433 | `Elem` | `elem` |
+| 441 | `Import` | `import_` |
+| 447 | `Import_group` | `importGroup` |
+| 454 | `Module_annotation` | `moduleAnnotation` |
+| 455 | `Conditional` | `conditional` |
+| 464 | `module_` | `Module ι` |
+
+Lean has no polymorphic variants, so the upstream `` [`I32 | `I64] `` address type is `AddrType`.
+Limits are `Limits = UInt64 × Option UInt64`. A page size is stored as its base-2 logarithm, as
+upstream stores it.
+
+## Checks
+
+`lake build Silmaril.Wasm.Wax.Full.Syntax.Defs Silmaril.Wasm.Wax.Full.Token.Defs
+Silmaril.Wasm.Wax.Full.Options.Defs`
