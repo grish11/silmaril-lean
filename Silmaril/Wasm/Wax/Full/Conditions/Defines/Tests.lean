@@ -110,6 +110,20 @@ def src5 : String := "#[if(any(a, t = \"x\"))] { fn f() {} }\n"
       (msg.splitOn "parse error").length == 1
   | _, _ => false
 
+/-! ## The proved domain: field-level guards only (`specialize_compose_fields`) -/
+
+def src6 : String :=
+  "#[if(a)] { #[if(b)] { fn f() {} } #[else] { fn g() {} } }\n" ++
+  "#[else] { #[if(v >= (1, 0, 0))] { fn h() {} } }\nfn k() {}\n"
+
+-- A branch selected in the second step, inside one left open by the first.
+#guard law src6 [("b", B false)] [("a", B true)]
+-- The else branch selected in the second step, its inner guard decided in the first.
+#guard law src6 [("v", .version 2 0 0)] [("a", B false)]
+-- Still residual after both steps (exact locations kept).
+#guard law src6 [("b", B true)] [("zz", B false)]
+#guard openShapes (seq src6 [("b", B true)] [("zz", B false)]) == some ["a", "v ? (…)"]
+
 /-! ## The evaluator itself: one witness per dropped hypothesis of `evalCond_compose` -/
 
 def L (s : String) : Located String := ⟨s, ⟨0, 0⟩⟩

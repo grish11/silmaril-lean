@@ -10,6 +10,7 @@ import Silmaril.Proofs.Wasm.Wax.Full.Conditions.Partial
 import Silmaril.Proofs.Wasm.Wax.Full.Conditions.Bridge
 import Silmaril.Proofs.Wasm.Wax.Full.Conditions.Resolve
 import Silmaril.Proofs.Wasm.Wax.Full.Conditions.Compose
+import Silmaril.Proofs.Wasm.Wax.Full.Conditions.ComposeFields
 
 public section
 
@@ -320,5 +321,28 @@ theorem evalCond_compose {vs : Vars} {e₁ e₂ : List (String × CondValue)}
     ∃ r₁, evalCond e₁ c = .ok r₁ ∧
       evalCond (e₁ ++ e₂) c = (match r₁ with | .residual c' => evalCond e₂ c' | r => .ok r) :=
   Proofs.Wasm.Wax.Full.Conditions.Compose.evalCond_compose hdis hk hc
+
+/-! # Partial `-D` on modules: two specializations are one (field-level guards)
+
+On modules whose only conditions are guards of conditional fields (`FieldGuards`: every
+other field holds no condition, no module annotation is guarded, each guard is
+`WellFormed`), and under the bindings of `evalCond_compose` (disjoint, of the scanned
+variables' kinds), `specialize e₁` succeeds and `specialize e₂` of its result is
+`specialize (e₁ ++ e₂)` of the module, at exact `Module Loc` equality: the production walk
+keeps every wrapper and location. A branch selected in either step, and a conditional
+still residual after both, are covered; so is an empty `e₁` or `e₂`.
+
+Not covered here: statement-level `#[if]` and guarded attributes (`Conditions.Defines.Tests`
+checks the law on fixtures with them, and finds no counterexample), and idempotence of
+`specialize e` (the composition law does not give it: `e` repeated is not disjoint from
+itself). -/
+
+/-- **Two specializations are one** on modules with field-level guards only. -/
+theorem specialize_compose_fields {vs : Vars} {e₁ e₂ : List (String × CondValue)}
+    (hdis : ∀ x, lookupDefine e₁ x ≠ none → lookupDefine e₂ x = none)
+    (hk : ∀ x i v, vs.lookup x = some i → lookupDefine (e₁ ++ e₂) x = some v → kindOf v = i.kind)
+    {m : Module Loc} (h : FieldGuards vs m) :
+    ∃ m₁, specialize e₁ m = .ok m₁ ∧ specialize e₂ m₁ = specialize (e₁ ++ e₂) m :=
+  Proofs.Wasm.Wax.Full.Conditions.ComposeFields.specialize_compose_fields hdis hk h
 
 end Silmaril.Wasm.Wax.Full.Conditions
