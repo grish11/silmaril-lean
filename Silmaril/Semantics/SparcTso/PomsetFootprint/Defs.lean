@@ -197,6 +197,27 @@ inductive FPR (P : Pomset.{u} (Act Loc Val)) :
       (c : Compat s₁.1 s₂.1) (c' : Compat s₁.2 s₂.2) :
       FPR P S Λ (union s₁.1 s₂.1, union s₁.2 s₂.2)
 
+/-- The environment of the left component of `P₁ ∥ P₂` (Prop. 3.8): its events, the
+global writes of `P₂` as foreign writes, and the foreign writes. -/
+def Slot.parLeftProj {P₁ P₂ : Pomset.{u} (Act Loc Val)} (x : Slot (Pomset.par P₁ P₂)) :
+    Option (Slot P₁) :=
+  match (x : (P₁.E ⊕ P₂.E) ⊕ (Loc × Val)) with
+  | .inl (.inl a) => some (.inl a)
+  | .inl (.inr b) => match P₂.label b with
+    | .write y v => some (.inr (y, v))
+    | _ => none
+  | .inr w => some (.inr w)
+
+/-- The environment of the right component of `P₁ ∥ P₂`. -/
+def Slot.parRightProj {P₁ P₂ : Pomset.{u} (Act Loc Val)} (x : Slot (Pomset.par P₁ P₂)) :
+    Option (Slot P₂) :=
+  match (x : (P₁.E ⊕ P₂.E) ⊕ (Loc × Val)) with
+  | .inl (.inr b) => some (.inl b)
+  | .inl (.inl a) => match P₁.label a with
+    | .write y v => some (.inr (y, v))
+    | _ => none
+  | .inr w => some (.inr w)
+
 /-! ## Linear pomsets (Cor. 3.7) -/
 
 /-- `⟦λ₁⟧ ◁ ⟦E₁⟧* ◁ ⋯ ◁ ⟦λₙ⟧ ◁ ⟦Eₙ⟧*` for the steps `(λᵢ, Eᵢ)`. -/
