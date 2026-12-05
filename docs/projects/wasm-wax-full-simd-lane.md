@@ -39,19 +39,21 @@ text follows the `Target.Text` resolver contract (`TV128` for constants and shuf
 
 ## Interface with the dispatcher
 
+The lane follows the lane API of `Elab.Lane`/`Lower.Lane`:
+
 ```lean
-Elab.Simd.elab? (recur : Instr Loc → ElabM TypedInstr) (i : Instr Loc) :
-    ElabM (Option TypedInstr)
-Lower.Simd.lower? [Monad M] [MonadExcept String M] (typing : Typing)
-    (recur : TypedInstr → M (List TInstr)) (i : TypedInstr) : M (Option (List TInstr))
+Elab.Simd.lane : ElabLane     -- name "simd": `elab? hooks.elabInstr`
+Lower.Simd.lane : LowerLane   -- name "simd": `lower? typing hooks.lowerInstr`
 ```
 
 No environment is needed: every `v128::` path is the lane's (an unknown member is
 reported), and a method is recognised by its name. A method whose receiver elaborates
 to a reference is a call through a struct field (upstream's `method_is_struct_field`).
 `elab?` then restores the state and returns `none`, and the lowering declines the same
-receivers (`receiver_is_value`). The hooks go after the memory lane's and before the calls
-lane's, which takes every method call nobody else claims.
+receivers (`receiver_is_value`). **Registration order:** the lane goes before the calls
+lane of #7746, which takes every method call nobody else claims. Its position relative to
+the memory and numeric lanes does not matter, because the names are disjoint
+(`names_disjoint`).
 
 ## Laws (`Lower.Simd.Thms`)
 
@@ -68,7 +70,9 @@ The proofs are decided by the kernel (`decide +kernel`); they use no axiom beyon
 
 ## Evidence
 
-`Lower.SimdTests` checks the lane in four ways:
+`Lower.SimdTests` runs the shared dispatcher (`Elab.elabWith`/`Lower.lowerWith`) with
+the lane registered before the integrator's control and calls lanes. It checks the lane
+in four ways:
 - **Every op.** `tests/wax-full/simd/ops.wax` is generated from the table
   (`GenOps.lean`). It has one function per op that exists, 232 in all, using the
   largest valid lane index. The test rebuilds each function from the table, then
@@ -123,7 +127,8 @@ These come from upstream:
   as one token: `1.5.splat_f64x2()` parses, `1.splat_i32x4()` does not.
 
 These are not implemented here yet:
-- **Dispatcher wiring.** It belongs to the dispatcher's owner. Until then the tests run
-  the lane under a local dispatcher.
+- **Registration** in `Elab.Registry`/`Lower.Registry` belongs to the integrator. Until
+  then the tests run the shared dispatcher with the lane added locally, before the
+  integrator's control and calls lanes, and with it added after them (`elabLate`).
 - **Error recovery.** The first error aborts, as in the other lanes. Upstream reports
   every error, but it accepts and rejects the same bodies.

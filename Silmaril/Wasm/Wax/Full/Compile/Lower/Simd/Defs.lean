@@ -1,7 +1,7 @@
 module
 
 public import Silmaril.Wasm.Wax.Full.Elab.Simd.Defs
-public import Silmaril.Wasm.Wax.Full.Compile.Target.Text.Defs
+public import Silmaril.Wasm.Wax.Full.Compile.Lower.Lane.Defs
 
 @[expose] public section
 
@@ -136,5 +136,10 @@ def lower? (t : Typing) (recur : TypedInstr → M (List TInstr)) (i : TypedInstr
   return code?
 
 end
+
+/-- The SIMD value lane (`Lower.Lane`). -/
+def lane : LowerLane where
+  name := "simd"
+  run hooks i := do lower? (← read) hooks.lowerInstr i
 
 end Silmaril.Wasm.Wax.Full.Lower.Simd

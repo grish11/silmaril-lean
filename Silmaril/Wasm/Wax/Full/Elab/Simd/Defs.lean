@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Wasm.Wax.Full.Elab.Numeric.Defs
+public import Silmaril.Wasm.Wax.Full.Elab.Lane.Defs
 public import Silmaril.Wasm.Wax.Full.Compile.Target.Instr.Defs
 
 @[expose] public section
@@ -321,12 +321,6 @@ def laneFits (b : Nat) (neg : Bool) (s : String) : Bool :=
 def mk (i : Instr Loc) (d : InstrDesc Annot) (cells : Array Cell) : TypedInstr :=
   .mk d ⟨cells, i.info⟩ i.hints
 
-/-- The single value of an operand. -/
-def one (i : TypedInstr) : ElabM Cell :=
-  match i.info.cells.toList with
-  | [c] => pure c
-  | _ => fail i.info.loc "expected one value"
-
 def isRef : InferredType → Bool
   | .valtype ⟨.ref _, _⟩ | .null | .unknownRef => true
   | _ => false
@@ -398,5 +392,10 @@ def elab? (recur : Instr Loc → ElabM TypedInstr) (i : Instr Loc) : ElabM (Opti
         return none
     return some (← elabMethod recur i f recv' meth k args)
   | _ => return none
+
+/-- The SIMD value lane (`Elab.Lane`). -/
+def lane : ElabLane where
+  name := "simd"
+  run hooks i := elab? hooks.elabInstr i
 
 end Silmaril.Wasm.Wax.Full.Elab.Simd

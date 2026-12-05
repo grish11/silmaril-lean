@@ -1,11 +1,13 @@
 module
 
 import Silmaril.Wasm.Wax.Full.Compile.Lower.Simd.Defs
-import Silmaril.Wasm.Wax.Full.Compile.Lower.Body.Defs
+import Silmaril.Wasm.Wax.Full.Compile.Lower.Registry.Defs
+import Silmaril.Wasm.Wax.Full.Elab.Registry.Defs
 import Silmaril.Wasm.Wax.Full.Compile.Binary.Encode.Defs
 import Silmaril.Wasm.Tools.Wast.Json.Defs
 meta import Silmaril.Wasm.Wax.Full.Compile.Lower.Simd.Defs
-meta import Silmaril.Wasm.Wax.Full.Compile.Lower.Body.Defs
+meta import Silmaril.Wasm.Wax.Full.Compile.Lower.Registry.Defs
+meta import Silmaril.Wasm.Wax.Full.Elab.Registry.Defs
 meta import Silmaril.Wasm.Wax.Full.Compile.Binary.Encode.Defs
 meta import Silmaril.Wasm.Tools.Wast.Json.Defs
 
@@ -35,8 +37,8 @@ which also validates the reference binary (`wasm-tools validate --features all`)
 
 Constants are resolved with the shared WAT literal readers (`Tools.Wast.intLit?`,
 `floatLitFast?`, `natLit?`), as the `Target.Text` resolver does. The dispatcher wiring
-belongs to `Elab.Body`/`Lower.Body`; until it lands this file runs the lane under a local
-dispatcher: this lane first, then the other lanes (`Elab.elabInstr`, `Lower.lowerInstr`).
+is the shared one (`Elab.elabWith`/`Lower.lowerWith`), with this lane registered before the
+integrator's control and calls lanes.
 -/
 
 namespace Silmaril.Wasm.Wax.Full.Lower.SimdTests
@@ -57,15 +59,16 @@ def call (recv : Instr Loc) (meth : String) (args : List (Instr Loc)) : Instr Lo
 def v128 (member : String) (args : List (Instr Loc)) : Instr Loc :=
   e (.call (e (.path (id "v128") (id member))) args)
 
-/-! ## The local dispatcher -/
+/-! ## The dispatcher
 
-partial def elabT (i : Instr Loc) : ElabM TypedInstr := do
-  if let some t ← Simd.elab? elabT i then return t
-  elabInstr i
+The shared dispatcher (`Elab.elabWith`, `Lower.lowerWith`), with the SIMD lane registered
+before the integrator's lanes (control, calls). -/
 
-partial def lowerT (i : TypedInstr) : LowerM (List TInstr) := do
-  if let some c ← Simd.lower? (← read) lowerT i then return c
-  lowerInstr i
+def elabLanes : List ElabLane := Elab.Simd.lane :: Elab.lanes
+def lowerLanes : List LowerLane := Lower.Simd.lane :: Lower.lanes
+
+def elabT (i : Instr Loc) : ElabM TypedInstr := Elab.elabWith elabLanes i
+def lowerT (i : TypedInstr) : LowerM (List TInstr) := Lower.lowerWith lowerLanes i
 
 def elabFuncT (params : List (String × ValType)) (results : List ValType)
     (body : List (Instr Loc)) : ElabM (List TypedInstr) := withScope do
@@ -574,6 +577,27 @@ checked by `tests/wax-full/simd/check.sh`). -/
     { freq := some ⟨1, l⟩ }] ==
   "lower error: An instruction-frequency hint may only prefix a call or a control instruction."
 
+/-! ## Lane order in the shared dispatcher
+
+The SIMD lane registered **after** the integrator's lanes (control, calls). Today's calls
+lane takes only direct calls and the numeric methods, whose names are disjoint from the
+vector ops (`Thms.names_disjoint`), so the order does not matter yet. It will once the
+calls lane of #7746 (which takes every method call nobody claimed) is registered: the SIMD
+lane must then come before it. -/
+
+def elabLate (params : List (String × ValType)) (body : Instr Loc) : String :=
+  match Elab.run {} (do
+      for (n, t) in params do bindLocal n (← fresh (.valtype ⟨t, none⟩)) l
+      Elab.elabWith (Elab.lanes ++ [Elab.Simd.lane]) body) with
+  | .ok _ => "ok"
+  | .error d => d.message
+
+#guard elabLate [v] (call (get "v") "add_i32x4" [get "v"]) == "ok"
+#guard elabLate [] (v128 "i32x4" [int "1", int "2", int "3", int "4"]) == "ok"
+-- A scalar numeric method is still the calls lane's, in either order.
+#guard elabLate [("x", .f32)] (call (get "x") "sqrt" []) == "ok"
+#guard elabLate [] (v128 "foo" []) == "There is no 'v128::foo' intrinsic."
+
 /-! ## Declining
 
 A method on a reference receiver is a call through a struct field (`method_is_struct_field`),
@@ -584,7 +608,7 @@ def declines (params : List (String × ValType)) (i : Instr Loc) : Bool :=
   match Elab.run {} (do
       for (n, t) in params do bindLocal n (← fresh (.valtype ⟨t, none⟩)) l
       let before := (← getThe State).store.nodes.size
-      let r ← Simd.elab? elabInstr i
+      let r ← Simd.elab? elabT i
       return (r.isNone, (← getThe State).store.nodes.size == before)) with
   | .ok ((true, true), _) => true
   | _ => false
