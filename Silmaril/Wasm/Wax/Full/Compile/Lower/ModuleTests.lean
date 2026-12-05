@@ -64,12 +64,15 @@ def showIdx : TIdx → String | .id s => "$" ++ s | .num n => toString n
 def showTy : TValType → String
   | .i32 => "i32" | .i64 => "i64" | .f32 => "f32" | .f64 => "f64" | _ => "?"
 def showI : TInstr → String
-  | .localGet x => "local.get " ++ showIdx x
   | .globalGet x => "global.get " ++ showIdx x
   | .globalSet x => "global.set " ++ showIdx x
   | .const (.i32 s) => "i32.const " ++ s | .const (.i64 s) => "i64.const " ++ s
   | .binOp (.i32 .add) => "i32.add" | .binOp (.i64 .mul) => "i64.mul"
   | .call f => "call " ++ showIdx f
+  | .callRef t => "call_ref " ++ showIdx t
+  | .refFunc f => "ref.func " ++ showIdx f
+  | .localGet x => "local.get " ++ showIdx x
+  | .localSet x => "local.set " ++ showIdx x
   | _ => "?"
 def showIs (is : List TInstr) : String := " ".intercalate (is.map showI)
 
@@ -97,6 +100,7 @@ def demo : Module Loc := [
 
 def showVT : TValType → String
   | .alias a => "(@type $" ++ a ++ ")"
+  | .ref ⟨false, .type (.id n)⟩ => s!"(ref ${n})"
   | t => showTy t
 def showExports (es : List String) : String := String.join (es.map fun e => s!" (export \"{e}\")")
 def showField : Text.ModuleField → String
@@ -113,6 +117,13 @@ def showField : Text.ModuleField → String
       String.join (locals.map fun (n, t) => s!" (local ${n.getD "?"} {showVT t})") ++
       (if body.isEmpty then "" else " " ++ showIs body) ++ ")"
   | .start (.id f) => s!"(start ${f})"
+  | .types g => match g.toList with
+    | [(some n, { typ := .func f, .. })] =>
+      s!"(type ${n} (func" ++ String.join (f.params.toList.map fun (p, t) => s!" (param ${p.getD "?"} {showVT t})") ++
+        String.join (f.results.toList.map fun t => s!" (result {showVT t})") ++ "))"
+    | _ => "?"
+  | .elem none _ init .declare =>
+    "(elem declare func" ++ String.join (init.map fun | [.refFunc (.id f)] => s!" ${f}" | _ => " ?") ++ ")"
   | _ => "?"
 
 def showModule (m : Text.Module) : List String :=
@@ -128,6 +139,29 @@ def showModule (m : Text.Module) : List String :=
   "(func $run (export \"main\") global.get $base i32.const 2 call $add global.set $counter global.get $counter call $log)",
   "(start $run)",
   "(func $wide (param $w (@type $word)) (result (@type $word)) local.get $w i64.const 2 i64.mul)"]
+
+/-! A function used as a value: the synthesized `<func:id>` type and the declarative
+segment come after the fields, as `wax` v0.3.0 writes them:
+```
+(func $id (param $x i32) (result i32) (local.get $x))
+(func $main (result i32) (local $g (ref $<func:id>))
+  (local.set $g (ref.func $id)) (call_ref $<func:id> (i32.const 2) (local.get $g)))
+(type $<func:id> (func (param $x i32) (result i32)))
+(elem declare func $id)
+```
+-/
+
+def funcValue : Module Loc := [
+  fld (.func (id "id") none (some (sig [("x", .i32)] [.i32])) (none, [get "x"]) []),
+  fld (.func (id "main") none (some (sig [] [.i32]))
+    (none, [e (.let_ [(some (id "g"), none)] (some (get "id"))), e (.call (get "g") [int "2"])]) [])]
+
+#guard (lowerModule funcValue).toOption.map showModule == some [
+  "(module $",
+  "(func $id (param $x i32) (result i32) local.get $x)",
+  "(func $main (result i32) (local $g (ref $<func:id>)) ref.func $id local.set $g i32.const 2 local.get $g call_ref $<func:id>)",
+  "(type $<func:id> (func (param $x i32) (result i32)))",
+  "(elem declare func $id)"]
 
 -- An unsupported field is reported, not dropped; a type error names its location.
 #guard ((lowerModule (demo ++ [fld (.data none .passive [] [])])).toOption).isNone
