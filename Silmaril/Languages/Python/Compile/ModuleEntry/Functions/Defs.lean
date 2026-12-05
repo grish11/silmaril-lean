@@ -938,6 +938,15 @@ def isCall {scope : Scope} : CallArgument scope → Bool
   | .call _ _ [] | .attributeCall .. | .callIndex .. => true
   | _ => false
 
+/-- For a checked class candidate, save the reached positional result and
+compare it with an integer literal using the existing scalar observation.
+The candidate list does not replace live callee lookup. -/
+def isEqualityCall {scope : Scope} (receivers : ModuleReceivers) (right : Source.Expr)
+    (call : CallArgument scope) : Bool :=
+  isCall call || match call, right with
+  | .call name _ arguments, .integer _ => receivers.classes.contains name && arguments.length ≤ 4
+  | _, _ => false
+
 inductive DictionarySide where
   | candidate
   | global
@@ -962,8 +971,8 @@ inductive Translation (scope : Scope) :
       (first : ArgumentTranslation scope left lhs) (second : ArgumentTranslation scope right rhs)
       (profile : isDictionaryComparison receivers lhs rhs = true) :
       Translation scope (.assert_ (.comparison left [(.eq, right)]) none) ⟨lhs, .dictionaryEqual rhs⟩
-  | equal {left right call operand}
-      (lhs : ArgumentTranslation scope left call) (called : isCall call = true)
+  | equal {left right call operand receivers}
+      (lhs : ArgumentTranslation scope left call) (called : isEqualityCall receivers right call = true)
       (rhs : CallValueTranslation scope right operand) :
       Translation scope (.assert_ (.comparison left [(.eq, right)]) none) ⟨call, .equal operand⟩
   | andBoolean {left right call}
@@ -978,7 +987,7 @@ def check (scope : Scope) (receivers : ModuleReceivers) :
       if profile : isDictionaryComparison receivers call.val rhs.val = true then
         return ⟨⟨call.val, .dictionaryEqual rhs.val⟩, .dictionaryEqual call.property rhs.property profile⟩
     let operand ← (lowerCallValue scope right).toOption
-    if called : isCall call.val = true then
+    if called : isEqualityCall receivers right call.val = true then
       return ⟨⟨call.val, .equal operand.val⟩, .equal call.property called operand.property⟩
     else none
   | .assert_ (.booleanOp .and_ [left, .boolean right]) none => do

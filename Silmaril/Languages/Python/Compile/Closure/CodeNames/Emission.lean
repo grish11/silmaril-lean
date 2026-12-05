@@ -46,6 +46,8 @@ def valueOperations? {layout : Layout} : Body.Expr layout → Option (List Opera
   | .integer _ | .none | .text _ => some []
   | .readStockClass receiver =>
     (readOperations? receiver).map (· ++ [.attributeRead "__class__"])
+  | .classIs receiver expected => do
+    return (← readOperations? receiver) ++ [.attributeRead "__class__"] ++ (← readOperations? expected)
   | .stockObjectNe left right => do
     let lhs ← readOperations? left
     let rhs ← readOperations? right

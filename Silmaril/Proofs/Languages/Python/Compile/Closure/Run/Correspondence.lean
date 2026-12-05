@@ -27,7 +27,7 @@ private theorem operand_complete {layout : Layout} {source : Body.Expr layout} {
   | mulInt _ _ first second => simp [operand?, first, second]
   | readStockClass read | instanceDictionary read | readAttribute read
   | eqTuple read | eqItemInt read | dictLacks read => simp [operand?, name_read_complete read]
-  | stockObjectNe first second | eqNames first second =>
+  | stockObjectNe first second | eqNames first second | classIs first second =>
     simp [operand?, name_read_complete first, name_read_complete second]
   | explicitTypeNew r m n b s =>
     simp [operand?, name_read_complete r, name_read_complete m, name_read_complete n,

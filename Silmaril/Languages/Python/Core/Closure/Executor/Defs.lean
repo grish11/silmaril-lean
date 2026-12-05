@@ -147,6 +147,7 @@ inductive Destination (layout : Layout) where
   | store (slot : Slot layout)
   | discard
   | initializer (instanceValue : LinkedInstance) (destination : Option (Destination layout))
+  | intNew (destination : Option (Destination layout))
 
 /-- A body ends in a return or a final call. Continuing calls can store
 or discard their returned value. -/
@@ -190,6 +191,12 @@ def initializerCaller (caller : Call.Saved Continuation) (instanceValue : Linked
       match caller.continuation with
       | some (destination, body) => some (.initializer instanceValue (some destination), body)
       | none => some (.initializer instanceValue none, .ret (.literal .none)) }
+
+def intNewCaller (caller : Call.Saved Continuation) : Call.Saved Continuation :=
+  { caller with continuation :=
+      match caller.continuation with
+      | some (destination, body) => some (.intNew (some destination), body)
+      | none => some (.intNew none, .ret (.literal .none)) }
 
 def afterInitializerCaller (caller : Call.Saved Continuation) (destination : Option (Destination caller.layout))
     (body : Body caller.layout) : Call.Saved Continuation :=
@@ -1787,7 +1794,7 @@ def Operand.evalWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (
   | .computedDictionary items => fun heap =>
     applyDictionaryDisplay ops heap (evalComputedDictionaryIn globals (ops.project heap) frame items)
   | .readStockClass receiver => readHeap ops fun heap =>
-    (receiver.evalIn globals heap frame).bind (Value.readStockClass heap)
+    (receiver.evalIn globals heap frame).bind (Class.readStockClass heap)
   | .stockObjectNe left right => readHeap ops fun heap =>
     (left.evalIn globals heap frame).bind fun lhs =>
       (right.evalIn globals heap frame).bind (Value.stockObjectNe heap lhs)
@@ -1981,20 +1988,43 @@ def callStockObject (heap : Heap) (caller : Call.Saved Continuation) (stack : St
   | .ok value reached => (none, .receiving reached caller stack (.ok value))
   | .error error reached => fail reached stack error
 
+/-- Positional calls must match the retained row. Other binding routes
+are outside this profile, rather than approximated by an arity exception. -/
+def prepareIntNew (table : CodeTable) (heap : Heap) (cls : LinkedClass)
+    (arity : Nat) : Except Failure (Option Function) := do
+  let some fn ← Class.intAllocator? heap cls | return none
+  let .ok row := Dispatch.resolve table fn.code | throw .unsupportedClass
+  unless arity < 5 && row.parameters.slots.length == arity + 1 do throw .unsupportedClass
+  return some fn
+
+/-- An exact builtin integer cannot be an instance of its proper subclass.
+No init lookup is performed; a return outside the checked domain is refused. -/
+def finishIntNew : Value → Except Failure Value
+  | value@(.int _) => .ok value
+  | _ => .error .unsupportedClass
+
 def invokeNative (table : CodeTable) (heap : Heap) (caller : Call.Saved Continuation) (stack : Stack)
     (arguments : List Value) : NativeCallable → Transition
   | .stockObject => callStockObject heap caller stack arguments.length
   | .linkedClass definition =>
-    match prepareLinkedClass Preparation.ordinary heap definition arguments.length true with
-    | .error failure reached => fail reached stack failure
-    | .ok (instanceValue, none) reached =>
-      (none, .receiving reached caller stack (.ok (.linkedInstance instanceValue)))
-    | .ok (instanceValue, some fn) reached =>
+    match prepareIntNew table heap definition arguments.length with
+    | .error failure => fail heap stack failure
+    | .ok (some fn) =>
       let callee := Value.function fn
-      match Dispatch.dispatch table callee (.linkedInstance instanceValue :: arguments) reached
-          (initializerCaller caller instanceValue) stack with
+      match Dispatch.dispatch table callee (.linkedClass definition :: arguments) heap (intNewCaller caller) stack with
       | .ok active => (some (.enter callee), enter active)
-      | .error failure => failDispatch reached stack failure
+      | .error failure => failDispatch heap stack failure
+    | .ok none =>
+      match prepareLinkedClass Preparation.ordinary heap definition arguments.length true with
+      | .error failure reached => fail reached stack failure
+      | .ok (instanceValue, none) reached =>
+        (none, .receiving reached caller stack (.ok (.linkedInstance instanceValue)))
+      | .ok (instanceValue, some fn) reached =>
+        let callee := Value.function fn
+        match Dispatch.dispatch table callee (.linkedInstance instanceValue :: arguments) reached
+            (initializerCaller caller instanceValue) stack with
+        | .ok active => (some (.enter callee), enter active)
+        | .error failure => failDispatch reached stack failure
   | .linkedInstance instanceValue =>
     match Class.instanceCall heap instanceValue with
     | .error failure => fail heap stack failure
@@ -2015,6 +2045,12 @@ def invokeNative (table : CodeTable) (heap : Heap) (caller : Call.Saved Continua
     match invokeImmediate Preparation.ordinary heap arguments native with
     | .ok value reached => (none, .receiving reached caller stack (.ok value))
     | .error error reached => fail reached stack error
+
+def receiveIntNew (heap : Heap) (caller : Call.Saved Continuation) (stack : Stack)
+    (destination : Option (Destination caller.layout)) (body : Body caller.layout) (value : Value) : Transition :=
+  match finishIntNew value with
+  | .ok result => (none, .receiving heap (afterInitializerCaller caller destination body) stack (.ok result))
+  | .error failure => fail heap stack failure
 
 def receiveInitializer (heap : Heap) (caller : Call.Saved Continuation) (stack : Stack)
     (instanceValue : LinkedInstance) (destination : Option (Destination caller.layout))
@@ -2118,6 +2154,7 @@ def advanceWith (table : CodeTable) (globals : GlobalLookup) (builder : Class.Bu
     | some (.discard, body) => (none, .running heap caller.frame body stack)
     | some (.initializer instanceValue destination, body) =>
       receiveInitializer heap caller stack instanceValue destination body value
+    | some (.intNew destination, body) => receiveIntNew heap caller stack destination body value
     | none => (none, .delivering heap stack (.ok value))
   | .receiving heap _ stack (.error error) => some (none, .delivering heap stack (.error error))
   | .finished .. | .faulted .. => none
@@ -2208,7 +2245,7 @@ inductive EvaluatesIn (globals : GlobalLookup) (frame : Frame layout) :
             EStateM Failure Heap Value) heap)
   | readStockClass (heap : Heap) (receiver : NameRead layout) :
       EvaluatesIn globals frame heap (.readStockClass receiver)
-        (withHeap heap ((receiver.evalIn globals heap frame).bind (Value.readStockClass heap)))
+        (withHeap heap ((receiver.evalIn globals heap frame).bind (Class.readStockClass heap)))
   | instanceDictionary (heap : Heap) (receiver : NameRead layout) :
       EvaluatesIn globals frame heap (.instanceDictionary receiver)
         (readDictionaryWith Preparation.ordinary globals frame receiver heap)
@@ -2581,6 +2618,11 @@ inductive StepWith (table : CodeTable) (globals : GlobalLookup) (builder : Class
       StepWith table globals builder (.receiving heap caller stack (.ok value))
         (receiveInitializer heap caller stack instanceValue destination body value).1
         (receiveInitializer heap caller stack instanceValue destination body value).2
+  | receiveIntNew {heap caller stack value destination body} :
+      caller.continuation = some (.intNew destination, body) →
+      StepWith table globals builder (.receiving heap caller stack (.ok value))
+        (receiveIntNew heap caller stack destination body value).1
+        (receiveIntNew heap caller stack destination body value).2
   | receiveError (heap : Heap) (caller : Call.Saved Continuation) (stack : Stack) (error : RuntimeError) :
       StepWith table globals builder (.receiving heap caller stack (.error error)) none (.delivering heap stack (.error error))
 
