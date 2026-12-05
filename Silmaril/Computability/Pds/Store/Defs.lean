@@ -1073,19 +1073,26 @@ inductive WLbl where
   | kz0
   /-- the encoded initial control tag taken off the frame, -/
   | kz1
-  /-- the suffix table parked, -/
+  /-- the final-state declarations' separator written back, -/
   | kz2
-  /-- and laid back on the frame, in order, above everything the selection keeps, -/
+  /-- the declaration records laid on the frame **twice**: once for the acceptance pass, once
+  parked for this pass, -/
   | kz3
-  /-- the tag laid on the store stack, where the mask writer reads a target store, -/
+  /-- the suffix table's separator, -/
   | kz4
-  /-- the coupling's mark written, so the writer's return carries on, -/
+  /-- the suffix table turned around -/
   | kz5
-  /-- the declarations' own separator, -/
+  /-- and laid on the frame in order, above everything the acceptance pass still needs, -/
   | kz6
-  /-- and the declaration records back: the mask writer's own entry, with the tag as its
-  target. -/
+  /-- the coupling's mark and the declarations' separator written, so that the mask writer's
+  return carries on into the selection, -/
   | kz7
+  /-- the parked declaration copy turned around -/
+  | kz8
+  /-- and laid on the frame: the mask writer's own entry, -/
+  | kz9
+  /-- with the initial control tag as its target store. -/
+  | kz10
   /-- **The selection's setup**: the spent tag dropped, -/
   | kg0
   /-- the written mask turned around, -/
@@ -1208,7 +1215,7 @@ instance : Fintype WLbl where
     .cq7, .cs0, .cs1, .ce1, .ce2, .ce3, .ce4, .ce5, .ce6, .ce6b, .ce7, .ce8, .ce9, .csf,
     .csf2, .csf3, .dv0, .dv1, .ds2, .ds3, .ds4, .ds5, .ds6, .ds7, .ds8, .ds9, .ds10, .ds11,
     .ay0, .ay1, .ay2, .ay3, .ay4, .ay5, .ay6, .ay7, .ay8, .kz0, .kz1, .kz2, .kz3, .kz4,
-    .kz5, .kz6, .kz7, .kg0, .kg1, .kg2, .kg3, .kg4, .kg5, .kg6, .kg7, .kg8, .kg9, .kg10,
+    .kz5, .kz6, .kz7, .kz8, .kz9, .kz10, .kg0, .kg1, .kg2, .kg3, .kg4, .kg5, .kg6, .kg7, .kg8, .kg9, .kg10,
     .kg11, .kg12, .kg13, .kg14, .kg15,
     .fg0, .fg1, .fg2, .fg3, .fg4, .fg5, .fg6, .fg7, .fg8, .fg9, .fg10, .fg11, .fg12, .fg13,
     .fg14, .fg15, .fg16, .fg17, .fg18, .fg19, .fg20, .fg21, .fg22, .fg23, .fg24, .fg25, .fg26,
@@ -2255,12 +2262,16 @@ def wProgram : WLbl → TM2.Stmt wAlph WLbl WSt
   | .ay8 => TM2.Stmt.halt
   | .kz0 => drain .obk .kz0 .kz1
   | .kz1 => scanStore .cand .npre .kz1 .kz2
-  | .kz2 => xfer .str .cbk .kz2 .kz3 (fun w => { w with sym := none })
-  | .kz3 => xfer .cbk .cand .kz3 .kz4 (fun w => { w with sym := none })
-  | .kz4 => xfer .npre .str .kz4 .kz5 (fun w => { w with sym := none })
-  | .kz5 => TM2.Stmt.push .cand (fun _ => .zmark) (TM2.Stmt.goto fun _ => .kz6)
-  | .kz6 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .kz7)
-  | .kz7 => xfer .sbk .cand .kz7 .c0 (fun w => { w with sym := none })
+  | .kz2 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .kz3)
+  | .kz3 => xfer2 .sbk .cand .kbk .kz3 .kz4 (fun w => { w with sym := none })
+  | .kz4 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .kz5)
+  | .kz5 => xfer .str .pbk .kz5 .kz6 (fun w => { w with sym := none })
+  | .kz6 => xfer .pbk .cand .kz6 .kz7 (fun w => { w with sym := none })
+  | .kz7 => TM2.Stmt.push .cand (fun _ => .zmark)
+      (TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .kz8))
+  | .kz8 => xfer .kbk .sbk .kz8 .kz9 (fun w => { w with sym := none })
+  | .kz9 => xfer .sbk .cand .kz9 .kz10 (fun w => { w with sym := none })
+  | .kz10 => xfer .npre .str .kz10 .c0 (fun w => { w with sym := none })
   | .kg0 => drain .str .kg0 .kg1
   | .kg1 => xfer .out .npre .kg1 .kg2 (fun w => { w with sym := none })
   | .kg2 => TM2.Stmt.pop .npre (fun w v => { w with sym := v }) (TM2.Stmt.goto fun _ => .kg3)
@@ -3171,14 +3182,6 @@ def selSyms (bits : List Bool) (stores : List (List (List Bool))) : List WSym :=
 /-- **The keyed selection scan**: one transition a layer symbol, one a store, one to finish. -/
 def coupleSelBound (L NS : Nat) : Nat := L + NS + 1
 
-/-- **The coupling**: the setup that puts the tag where the mask writer reads a target and the
-suffix table where the selection scans it, then the selection, then the handoff that lays the
-selected slot, the final-state declarations and the declaration records where the acceptance pass
-reads them. `L` is the serialized layer, `NS` its stores, `TG` the tag, `FN` the final-state
-records and `EN` the selected slot. -/
-def coupleBound (SM SL L TG W FN EN NS : Nat) : Nat :=
-  3 * SM + SL + 3 * TG + 3 * L + 2 * W + 2 * FN + EN + coupleSelBound L NS + 24
-
 /-- **One obligation set decided**: one declaration at a time against the final mask, then the
 record's separator. -/
 def acceptStepBound (W : Nat) : Nat := 2 * W + 2
@@ -3186,6 +3189,22 @@ def acceptStepBound (W : Nat) : Nat := 2 * W + 2
 /-- **The whole decision**: one set at a time, then the answer written and what is left of the
 entry dropped. `NM` bounds the entry's sets and `EN` its symbols. -/
 def acceptBound (W NM EN : Nat) : Nat := NM * acceptStepBound W + 2 * EN + 2 * W + 10
+
+/-- **The coupling's own transitions**: the word run's finish into the setup that puts the tag
+where the mask writer reads a target store and the suffix table where the selection scans it, then
+the selection, then the handoff that lays the selected slot, the final-state declarations and the
+declaration records where the acceptance pass reads them. `NS` is the declaration count, `SM` the
+declaration records, `TB` the frozen edge store, `TG` the encoded initial control tag, `L` the
+serialized layer and `FN` the final-state records. -/
+def coupleMoveBound (NS SM TB TG L FN : Nat) : Nat :=
+  TB + 3 * TG + 6 * SM + 4 * L + 2 * NS + 2 * FN + coupleSelBound L NS + 27
+
+/-- **The whole coupling**: its own transitions, the mask the selection is keyed on, and the
+acceptance pass it hands to. `KQ` caps an encoded declaration, `NB` a slot's masks and `FL` the
+final-state declarations. -/
+def coupleBound (NS SM TB TG L FN KQ NB FL : Nat) : Nat :=
+  coupleMoveBound NS SM TB TG L FN + maskBound NS TG KQ 1
+    + (maskBound NS FN KQ FL + acceptBound NS NB L)
 
 /-- **What the iteration asks of one round**: from the frame a round starts in — the declaration
 records, this table as its snapshot, the system's own counted rule list, the round's mark, the
