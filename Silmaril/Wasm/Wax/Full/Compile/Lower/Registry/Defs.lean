@@ -1,0 +1,26 @@
+module
+
+public import Silmaril.Wasm.Wax.Full.Elab.Registry.Defs
+public import Silmaril.Wasm.Wax.Full.Compile.Lower.Body.Defs
+public import Silmaril.Wasm.Wax.Full.Compile.Lower.Control.Defs
+public import Silmaril.Wasm.Wax.Full.Compile.Lower.Calls.Defs
+
+@[expose] public section
+
+/-! # The registered lowering lanes
+
+The lanes the lowering uses, in the order they are tried. The integrator owns this
+file. A lane in `Compile/Lower/<Lane>/Defs.lean` is wired in here with one line.
+-/
+
+namespace Silmaril.Wasm.Wax.Full.Lower
+
+def lanes : List LowerLane := [Control.lane, Calls.lane]
+
+/-- Lower a function with the registered lanes. -/
+def lowerFunc (t : Typing) (name : Ident) (typ : Option Ident) (sign : Option FuncType)
+    (body : List TypedInstr) (attrs : List Attribute) (label : Option Label := none) :
+    Except String Target.Text.ModuleField :=
+  lowerFuncWith lanes t name typ sign body attrs label
+
+end Silmaril.Wasm.Wax.Full.Lower

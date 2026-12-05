@@ -51,12 +51,26 @@ structure FuncSig where
   results : List ValType
   deriving Repr, Inhabited
 
-/-- The module-wide tables (`module_context`). -/
+/-- The module-wide tables (`module_context`). The module driver (`Lower.Module`)
+fills every table in source order. The tables for the gc, memory and handlers lanes are
+published here so those lanes can be written against them. -/
 structure ModuleEnv where
   aliases : List (String × ValType) := []
+  /-- `types`: each defined type with its subtype, recursion groups flattened. -/
+  types : List (String × SubType) := []
   functions : List (String × FuncSig) := []
   /-- Mutability and type. -/
   globals : List (String × Bool × ValType) := []
+  /-- `tags`: each tag's signature. -/
+  tags : List (String × FuncType) := []
+  /-- `memories`: address type, page size exponent (`none` is 64 KiB), shared. -/
+  memories : List (String × AddrType × Option Nat × Bool) := []
+  /-- `tables`: address type and element type. -/
+  tables : List (String × AddrType × RefType) := []
+  /-- `elems`: each element segment's reference type. -/
+  elems : List (String × RefType) := []
+  /-- `datas`: the named data segments. -/
+  datas : List String := []
   deriving Inhabited
 
 /-- A local: its cell and where it was declared. -/
