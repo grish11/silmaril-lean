@@ -224,7 +224,7 @@ theorem table_pure {n : Nat} : Pure EEff.pure (table (G := G) (gsrc := gsrc) (gt
 theorem dispatch_equiv {n : Nat} {β : BoundCtx (Ty α) n} :
     Equiv EEff.pure Γ₀ (β.snoc In.ty) (.op (ESig.disc : Σ') (.bv 0)) (look In table)
       (Out.ty (α := α)) := by
-  have h := look_equiv (pe := EEff.pure) (Out := Out) In (γ := β)
+  have h := look_equiv (pe := EEff.pure) (O := Out.ty) In (γ := β)
     (F := .op (ESig.disc : Σ') (.bv 0)) (x := table) (.op (f := (ESig.disc : Σ')) .bv) table_typed
     (fun p => proj_table p (fun q => .op rfl (lit_pure q))
       (fun q => .op (f := (ESig.disc : Σ')) (lit_typed q)))

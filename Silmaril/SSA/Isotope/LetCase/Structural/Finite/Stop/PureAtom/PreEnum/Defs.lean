@@ -88,10 +88,14 @@ def val {D : α → Type} : {A : ETy} → A.Idx → Ty.denote D (A.ty (α := α)
   | _, .inl p => Sum.inl (val p)
   | _, .inr p => Sum.inr (val p)
 
-/-- The table type over `In`: one entry of type `Out.ty` per canonical input. -/
-def tabTy (Out : ETy) : ETy → Ty α
-  | one => Out.ty
-  | sum A B => .product (tabTy Out A) (tabTy Out B)
+/-- The table type over an enumeration: one entry of type `O` per canonical
+value. `O` is any type. -/
+def tabTyOf (O : Ty α) : ETy → Ty α
+  | one => O
+  | sum A B => .product (tabTyOf O A) (tabTyOf O B)
+
+/-- The table type over `In` with entries in the enumeration `Out`. -/
+abbrev tabTy (Out : ETy) (A : ETy) : Ty α := tabTyOf Out.ty A
 
 end ETy
 

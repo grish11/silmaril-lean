@@ -305,7 +305,7 @@ theorem dispatch_equiv {n : Nat} {β : BoundCtx (Ty α) n} (j : J.Idx) :
     proj_table_dep j (f := fun q => tableOf (G := G) (gsrc := gsrc) (gtrg := gtrg) (K := K)
       (P := P) (src := src) (trg := trg) (J := J) (din := din) (dout := dout) (n := n) q)
       (fun q => tableOf_pure q) (fun q => tableOf_typed q)
-  have h := look_equiv (pe := FEff.pure) (Out := dout j) (din j) (γ := β)
+  have h := look_equiv (pe := FEff.pure) (O := (dout j).ty) (din j) (γ := β)
     (F := .op (FSig.fam j : Σ') (.bv 0)) (x := proj j famTable)
     (.op (f := (FSig.fam j : Σ')) .bv) (proj_typed_dep j famTable_typed)
     (fun p => (proj_congr p hsub).trans (proj_table p (fun q => .op rfl (lit_pure q))
