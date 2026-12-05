@@ -1,7 +1,8 @@
-# ELF C ABI parsing foundation and record adapters
+# ELF C ABI parsing foundation, record adapters, and file header adapters
 
 This document describes the shared fixed-width byte reader and the additive
-record adapter entrypoint connecting it to the shipped ELF64 C ABI record codecs.
+adapter entrypoints connecting it to the shipped ELF64 C ABI record codecs and
+the 64-byte ELF64 main file header (`Elf64_Ehdr`).
 
 The public Lean entry points are
 
@@ -21,9 +22,24 @@ The public Lean entry points are
   for proved totality of the raw record decoders and agreement with
   `Silmaril.Elf.CAbi.Records`.
 * [`Silmaril.Elf.CAbi.Adapters.Tests`](../../Silmaril/Elf/CAbi/Adapters/Tests.lean)
-  for exact, prefix/suffix, `Process.Memory`, and malformed-profile examples.
+  for exact, prefix/suffix, `Process.Memory`, and malformed-profile record examples.
+* [`Silmaril.Elf.CAbi.Adapters.Header.Defs`](../../Silmaril/Elf/CAbi/Adapters/Header/Defs.lean)
+  for the 64-byte ELF64 file header raw decoder (`elf64Ehdr`), the reusable
+  `validateX86_64` projection, compatible Linux/GNU machine profiles
+  (`LinuxGnuMachineProfile`, `StrictX86_64Profile`), and refined decoders
+  (`elf64EhdrX86_64`, `elf64EhdrLinuxGnu`).
+* [`Silmaril.Elf.CAbi.Adapters.Header.Thms`](../../Silmaril/Elf/CAbi/Adapters/Header/Thms.lean)
+  for totality, profile compatibility, exact-vs-prefix contrast, and proved
+  agreement with `Silmaril.Elf.CAbi.Header.parseLE` and `parseStrict`.
+* [`Silmaril.Elf.CAbi.Adapters.Header.Tests`](../../Silmaril/Elf/CAbi/Adapters/Header/Tests.lean)
+  for exact, prefix/suffix, `Process.Memory` (64 bytes consumed), malformed
+  strict vs. raw-readable, and error-precedence header examples.
+* [`Silmaril.Elf.CAbi.Adapters`](../../Silmaril/Elf/CAbi/Adapters.lean)
+  as the single combined entry point re-exporting both the record adapters and
+  the file header adapters.
 
-Build the foundation, concrete record adapters, and tests with
+Build the foundation, record adapters, header adapters, combined entry point,
+and tests with
 
 ```sh
 lake build --wfail \
@@ -32,7 +48,11 @@ lake build --wfail \
   +Silmaril.Elf.CAbi.Parsing.Tests \
   +Silmaril.Elf.CAbi.Adapters.Defs \
   +Silmaril.Elf.CAbi.Adapters.Thms \
-  +Silmaril.Elf.CAbi.Adapters.Tests
+  +Silmaril.Elf.CAbi.Adapters.Tests \
+  +Silmaril.Elf.CAbi.Adapters.Header.Defs \
+  +Silmaril.Elf.CAbi.Adapters.Header.Thms \
+  +Silmaril.Elf.CAbi.Adapters.Header.Tests \
+  +Silmaril.Elf.CAbi.Adapters
 ```
 
 The source of truth for ELF field declarations, widths, and ordering is the ELF
@@ -139,18 +159,85 @@ this predicate on top of `elf64Sym` via `Decoder.refine`. Unknown or
 processor-specific symbol bytes still decode under `elf64Sym` (preserving raw
 bits) and are rejected with `Error.invalid` only by `elf64SymGeneric`.
 
+## ELF64 main file header adapters (`Elf64_Ehdr`)
+
+[`Silmaril.Elf.CAbi.Adapters.Header.Defs`](../../Silmaril/Elf/CAbi/Adapters/Header/Defs.lean)
+connects the 64-byte ELF64 file header in `Silmaril.Elf.CAbi.Header` to the
+fixed-width `Decoder` framework without modifying `Silmaril/Elf/CAbi/Header/*`.
+
+### Raw 64-byte decoder (`elf64Ehdr`)
+
+`elf64Ehdr` is constructed with `Decoder.total Header.headerSize decodeRawEhdr`.
+Each field of `EIdent` and `Elf64_Ehdr` is read directly from `ByteVec 64` via
+`ByteVec.slice` (`BitVec.extractLsb'`), keeping the `ByteVec` and `PackedBytes`
+paths free of list copies. Because `elf64Ehdr` is total (`elf64Ehdr_isTotal`),
+any 64-byte input decodes to a `Header.RawEhdr` preserving raw identification,
+ABI, and machine bits, even when ELF magic or profile fields are malformed.
+
+### Single validation policy and compatible profiles
+
+Profile checks are layered separately on top of `elf64Ehdr`, reusing
+`Header.HasMagic`, `Header.HasClassDataVersion`, `Header.HasLinuxAbi`, and
+`Header.IsX86_64` directly so no hidden policy is forked:
+
+* `validateX86_64 : RawEhdr → Option X86_64Ehdr` is the single reusable
+  projection into the shipped nested proof subtype `Header.X86_64Ehdr`.
+  `parseStrict_eq_bind_validateX86_64` records that
+  `Header.parseStrict bs = (Header.parseLE bs).bind validateX86_64` by `rfl`.
+* `elf64EhdrX86_64 := elf64Ehdr.map? validateX86_64` applies `validateX86_64`
+  after framing, so truncation (`Error.tooShort`) and extra bytes
+  (`Error.tooLong`) always take precedence over profile rejection
+  (`Error.invalid`).
+* `LinuxGnuMachineProfile machine` and its `EM_X86_64` specialization
+  `StrictX86_64Profile` expose the same Linux/GNU header profile parameterized
+  by `e_machine`, with `elf64EhdrLinuxGnu machine := elf64Ehdr.refine (LinuxGnuMachineProfile machine)`.
+  `elf64EhdrX86_64_compatible_with_linuxGnu` proves that `elf64EhdrX86_64` and
+  `elf64EhdrLinuxGnu EM_X86_64` agree on every 64-byte input.
+
+### Agreement with `Header.parseLE` / `parseStrict` and exact vs. prefix semantics
+
+`Header.parseLE` and `Header.parseStrict` check `64 ≤ bytes.size` and ignore
+trailing bytes, so they have **prefix-like** semantics that discard the suffix.
+[`Silmaril.Elf.CAbi.Adapters.Header.Thms`](../../Silmaril/Elf/CAbi/Adapters/Header/Thms.lean)
+proves general agreement on explicit source and width conditions:
+
+* **Prefix `ByteArray` (any size):** `elf64Ehdr_decodePrefixByteArray_toOption_fst`
+  and `elf64EhdrX86_64_decodePrefixByteArray_toOption_fst` prove that dropping
+  the error/suffix matches `Header.parseLE` and `Header.parseStrict` for every
+  `ByteArray`, while `elf64Ehdr_decodePrefixByteArray_of_ge` and
+  `elf64EhdrX86_64_decodePrefixByteArray_eq_ok_iff` preserve the untouched
+  suffix `bs.extract 64 bs.size` when `64 ≤ bs.size`.
+* **Exact `ByteVec 64` and exact 64-byte `ByteArray`:**
+  `elf64Ehdr_decode_eq_parseLE`, `elf64EhdrX86_64_decode_eq_parseStrict`,
+  `elf64Ehdr_exactByteArray_toOption_of_size`, and
+  `elf64EhdrX86_64_exactByteArray_toOption_of_size` prove agreement whenever
+  `bs.size = 64`.
+* **Explicit exact-vs-prefix contrast:**
+  `elf64Ehdr_exactByteArray_tooLong_while_parseLE_isSome` proves that whenever
+  `64 < bs.size`, `elf64Ehdr.exactByteArray bs = .error (.tooLong bs.size 64)`
+  while `(Header.parseLE bs).isSome = true`.
+
+### Scope limit
+
+`elf64Ehdr`, `elf64EhdrX86_64`, and `elf64EhdrLinuxGnu` model only the 64-byte
+ELF64 main file header and its identification / Linux-GNU / machine profile.
+They do not inspect program or section header table bounds, file sizes, or
+table contents, and do not establish general ELF file validity.
+
 ## Notes for a future fixed-width C struct macro
 
 No generalized macro is introduced here, but a future macro deriving fixed-width
 C ABI codecs can directly reuse:
 
-* The scalar total decoders (`Decoder.u8`, `u16LE`, `u32LE`, `u64LE`, `i64LE`)
-  and `Decoder.bytes width` for raw byte arrays.
+* The scalar total decoders (`Decoder.u8`, `u16LE`, `u32LE`, `u64LE`, `i64LE`),
+  `Decoder.bytes width` for raw byte arrays, and fixed-offset `ByteVec.slice`
+  field readers (`readEhdrByte`, `readEhdrHalf`, `readEhdrWord`, `readEhdrWide`)
+  for direct `BitVec` fields without list copies.
 * `Decoder.pair` / `Decoder.seqWith` and `Decoder.map` for field sequencing
   without list copies, together with `IsTotal.pair` / `IsTotal.map` for automatic
   totality proofs and `pair_decode_join` for encode/decode roundtrip proofs.
-* `Decoder.refine` for optional profile predicates separate from raw struct
-  decoding.
+* `Decoder.refine` and single reusable `validate` projections (`Decoder.map?`)
+  for optional profile predicates separate from raw struct decoding.
 * The `KBytes.leaf n bytes.toNat` bridge pattern whenever a struct already has a
   `KBytes` decoder that should not be duplicated.
 
