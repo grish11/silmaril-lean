@@ -307,7 +307,8 @@ GUARDS = [("callNone", "guarded-call.wax", [], False),
           ("nestA", "nested-guard.wax", ["-D", "a"], False),
           ("nestB", "nested-guard.wax", ["-D", "b"], False),
           ("nestNotA", "nested-guard.wax", ["-D", "a=false"], True),
-          ("nestANotB", "nested-guard.wax", ["-D", "a", "-D", "b=false"], True)]
+          ("nestANotB", "nested-guard.wax", ["-D", "a", "-D", "b=false"], True),
+          ("thenOnly", "then-only.wax", [], False)]
 
 
 def candidate_guard(candidate, path, defs, resolved, d, ref_wat, ref_plain, ref_bin):
