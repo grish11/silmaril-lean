@@ -53,6 +53,14 @@ theorem initialized_sequence :
       simulation names (position .ready start) :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.WriteCopy.Example.initialized_sequence
 
+/-- The guarded writer/copy/EndCall simulation transported through the actual
+caller frame holding the public pointer returned by `f`. -/
+theorem framed_pointer_sequence (names : Composite.Names) :
+    ⊢ Sim (Activation.Step (Program.denote table)) (Activation.Step (Program.denote table))
+      (world names) (localResources names) (framedPost names)
+      (framedPosition .ready pointerStart) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.WriteCopy.Example.framed_pointer_sequence names
+
 /-- Finite return refinement for the installed writer, public copy, and close.
 The observed target value is quantified and the guarded postcondition derives
 that it is the literal zero. The source suffix comes from the same simulation,
