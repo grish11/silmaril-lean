@@ -36,7 +36,6 @@ theorem decodeCheck_outputBytes (o : Output) (hf : Fits.module o.payload)
       r.validity = checkModule { o.payload with types := o.payload.types.map Norm.recType } cd ∧
       r.decoded.output.metadata = {} := by
   obtain ⟨d, hd, hp, hm, -⟩ := decodeModule_outputBytes o hf hmd hg hb
-  refine ⟨⟨d, checkModule d.output.payload cd, checkMetadata d.output⟩, ?_, by rw [hp], hm⟩
-  simp [decodeCheck, hd, bind, Except.bind, pure, Except.pure]
+  exact ⟨checkDecoded d cd, by rw [decodeCheck_eq, hd]; rfl, by rw [checkDecoded_validity, hp], hm⟩
 
 end Silmaril.Wasm.Wax.Full.Validate

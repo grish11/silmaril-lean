@@ -35,12 +35,16 @@ structure Checked where
   validity : ModVerdict
   metadata : Except String Unit
 
+/-- Check an already-decoded module: validity of its payload, and its metadata, separately.
+This is for callers that have decoded already, such as the decompiler, the conformance
+harness, or readback theorems about `decodeModule (outputBytes o)`. -/
+def checkDecoded (d : Binary.Decode.Decoded) (cd : Bool := true) : Checked :=
+  { decoded := d, validity := checkModule d.output.payload cd, metadata := checkMetadata d.output }
+
 /-- Decode, then check validity and metadata separately. -/
 def decodeCheck (bytes : ByteArray) (cd : Bool := true) :
-    Except Binary.Decode.Error Checked := do
-  let d ← Binary.Decode.decodeModule bytes
-  pure { decoded := d, validity := checkModule d.output.payload cd,
-         metadata := checkMetadata d.output }
+    Except Binary.Decode.Error Checked :=
+  (Binary.Decode.decodeModule bytes).map (checkDecoded · cd)
 
 /-- Accept bytes only if they decode, are valid, and carry well-formed metadata. -/
 def decodeValid (bytes : ByteArray) (cd : Bool := true) : Except String Output :=

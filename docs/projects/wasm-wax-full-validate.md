@@ -249,7 +249,14 @@ succeeds, and `detachHints` gives back the hint-free body and exactly the same
 `detach_attach`). For an accepted entry whose hints are sorted by ordinal, which is the
 order of `detachHints` and of the decoder's `Norm.code`, detaching the attached body gives
 back exactly the body and the hint list. `MetadataJoin` is a separate module, so the
-validator does not import the decoder. Still pending is the byte-offset step through
+validator does not import the decoder.
+
+`checkMetadata_bytes` takes this down to bytes, one function at a time, using the
+decoder's `detach_exprOf_attachHints` (#7945). For an accepted, sorted entry whose body
+fits the writer, attaching, encoding, reading back with the writer's hint table, and
+detaching returns exactly the body and the hints. A hint table read back from the
+`metadata.code.*` sections equals the writer's only up to permutation, so the
+module-level step remains `Task.metadataReadback`. Still pending is the byte-offset step through
 `decodeModule`: it needs the decoder's module-level readback theorem, which is in
 progress.
 
@@ -272,6 +279,11 @@ returns one of two things:
 
 `decodeValid` accepts only bytes that decode, are valid and carry well-formed metadata
 (`decodeValid_ok`).
+
+`checkDecoded d cd` gives the same three verdicts for a module that has already been
+decoded, so the decompiler, the conformance harness and readback theorems don't decode
+twice. `decodeCheck` is defined from it (`decodeCheck_eq`):
+`decodeCheck b cd = (decodeModule b).map (checkDecoded · cd)`.
 
 ### On the writer's own bytes (`ComposeReadback`)
 
