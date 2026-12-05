@@ -895,6 +895,14 @@ inductive WLbl where
   | dv0
   /-- the frozen table parked, -/
   | dv1
+  /-- the list's own count taken off the head of the rule store, -/
+  | ds2
+  /-- the rules themselves moved aside, -/
+  | ds3
+  /-- the empty accumulator's own mark written, -/
+  | ds4
+  /-- and the count put back below the driver's mark, where every turn reads it. -/
+  | ds5
   /-- **A rule is done**: the declaration records parked, -/
   | dr0
   /-- the frozen table parked, -/
@@ -982,7 +990,7 @@ instance : Fintype WLbl where
     .lp3, .lp4, .lp5, .lp6, .lp7, .lp8, .lp9, .lp10, .lp11, .lp12, .lp13, .lh0, .lh1, .lh2,
     .lh3, .lh4, .lh5, .n11a, .n11b, .n11c, .lhd, .cq0, .cq1, .cq2, .cq3, .cq4, .cq5, .cq6,
     .cq7, .cs0, .cs1, .ce1, .ce2, .ce3, .ce4, .ce5, .ce6, .ce6b, .ce7, .ce8, .ce9, .csf,
-    .csf2, .csf3, .dv0, .dv1, .dr0, .dr1, .dr2, .dr3, .dr4, .dv2, .dv3, .dv4, .dv5, .dv6,
+    .csf2, .csf3, .dv0, .dv1, .ds2, .ds3, .ds4, .ds5, .dr0, .dr1, .dr2, .dr3, .dr4, .dv2, .dv3, .dv4, .dv5, .dv6,
     .dv7, .dv8, .dv9, .dv10, .dv11, .dv12, .dv13, .dv14, .df0, .df1, .df2, .df3, .df4, .df5,
     .df6, .df7, .df8, .df9, .df10, .df11}
   complete := by intro x; cases x <;> decide
@@ -1873,7 +1881,11 @@ def wProgram : WLbl → TM2.Stmt wAlph WLbl WSt
   -- written prepended to the accumulator, and the frame rebuilt — with the next rule's identity
   -- accumulator written as the declaration records go back, one clear bit a record.
   | .dv0 => scanStore .cand .sbk .dv0 .dv1
-  | .dv1 => scanStore .cand .obk .dv1 .dv2
+  | .dv1 => scanStore .cand .obk .dv1 .ds2
+  | .ds2 => moveNum .cand .kbk .ds2 .ds3
+  | .ds3 => scanStore .cand .cbk .ds3 .ds4
+  | .ds4 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .ds5)
+  | .ds5 => xfer .kbk .cand .ds5 .dv4 (fun w => { w with sym := none })
   | .dr0 => scanStore .cand .sbk .dr0 .dr1
   | .dr1 => scanStore .cand .obk .dr1 .dr2
   | .dr2 => dropNum .cand .dr2 .dr3
@@ -2592,9 +2604,10 @@ rules still to run, `CT` the count, `SC` the records just written and `HD` the s
 def ruleListStepBound (SM SL RS CT SC HD : Nat) : Nat :=
   2 * SM + 2 * SL + 2 * RS + 2 * CT + 2 * SC + HD + 17
 
-/-- **The driver's entry**: the declaration records and the frozen table parked and the rules
-moved aside, with no spent rule to drop. -/
-def ruleListEntryBound (SM SL RS : Nat) : Nat := SM + SL + RS + 4
+/-- **The driver's entry**: the declaration records and the frozen table parked, the list's count
+taken off the head of the rule store and put back below the driver's own mark, and the rules
+moved aside. `CT` is the count — the number of rules. -/
+def ruleListSetupBound (SM SL RS CT : Nat) : Nat := SM + SL + RS + 2 * CT + 7
 
 /-- **The list spent**: the last records prepended, the whole accumulator laid on the store stack,
 and the frame handed back. `AC` is the accumulator, `SC` the records last written. -/
@@ -2628,5 +2641,32 @@ def ruleFits (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
       ∧ (∀ q ∈ states, ∀ e ∈ Obligation.edgesFrom A q γ,
           e.targets = Saturation.canon states e.targets)
       ∧ (∀ q ∈ states, (Obligation.edgesFrom A q γ).length ≤ K))
+
+/-- **What the driver asks of one rule**: run from the driver's own frame — the record below the
+declaration records and the frozen table, the identity accumulator on the store stack, and
+anything but the halt mark at the head of what follows the record — to the driver's dispatch,
+leaving a candidate store that is exactly that rule's slice of the round's candidates, inside `SC`
+symbols and `RB` transitions.
+
+This is `ruleCandidates_machine`'s own conclusion, named so that the rule-list driver's induction
+can take it as a hypothesis and the caller can discharge it once, with its own caps. -/
+def ruleRuns (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat) (RB SC : Nat)
+    (r : Rule Nat Nat) : Prop :=
+  ∀ (trailer : List WSym) (w : WSt), trailer ≠ [] → (∀ y ∈ trailer.head?, y ≠ WSym.hmark) →
+    ∃ (j : Nat) (w' : WSt) (cands : List (Edge (Nat ⊕ Nat) Nat)),
+      j ≤ RB ∧
+      RunsTo wProgram j
+        (wcfg .lp0 w (wska [] [] (storeSyms [maskToks (maskFor states [])]) []
+          (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ WSym.ssep
+            :: ((encRule r).map WSym.tok ++ trailer))) [] [] [] [] []))
+        (wcfg .dr0 w' (wska [] [] (edgeStore cands) []
+          (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ WSym.ssep
+            :: ((encNat r.source ++ encNat r.pop).map WSym.tok
+              ++ (WSym.tok Tok.s :: trailer)))) [] [] [] [] [])) ∧
+      (∀ e, e ∈ cands ↔ ∃ T ∈ Obligation.ruleSets states A r,
+        e = ⟨Sum.inl r.source, r.pop, T⟩) ∧
+      (edgeStore cands).length ≤ SC ∧
+      (∀ e ∈ cands, e.source = Sum.inl r.source ∧ e.letter = r.pop
+        ∧ ∃ T, e.targets = Saturation.canon states T)
 
 end Silmaril.Computability.Pds.Store

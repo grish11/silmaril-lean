@@ -283,43 +283,6 @@ theorem driverDig_run (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat)
   rw [hsp]
   omega
 
-/-- **The entry**: the same dig with no spent rule to drop. -/
-theorem driverEntry_run (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
-    (st rsy rest : List WSym) (w : WSt) (hrsy : ∀ x ∈ rsy, x ≠ WSym.pmark) :
-    ∃ (j : Nat) (w' : WSt),
-      j ≤ ruleListEntryBound (stateStore states).length (edgeStore A.edges).length rsy.length ∧
-      RunsTo wProgram j
-        (wcfg .dv0 w (wska [] [] st []
-          (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ WSym.ssep
-            :: (rsy ++ WSym.pmark :: rest))) [] [] [] [] []))
-        (wcfg .dv4 w' (wska [] [] st (stateStore states).reverse rest rsy.reverse []
-          (edgeStore A.edges).reverse [] [])) := by
-  obtain ⟨w0, h0⟩ := scanStore_run (src := WStk.cand) (dst := WStk.sbk) (self := WLbl.dv0)
-    (cont := WLbl.dv1) rfl (by decide) (stateStore states) (storeSyms_no_ssep _)
-    (edgeStore A.edges ++ WSym.ssep :: (rsy ++ WSym.pmark :: rest)) w
-    (wska [] [] st []
-      (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ WSym.ssep
-        :: (rsy ++ WSym.pmark :: rest))) [] [] [] [] []) rfl
-  simp only [wska_at_sbk, wska_cand, wska_sbk, List.append_nil] at h0
-  obtain ⟨w1, h1⟩ := scanStore_run (src := WStk.cand) (dst := WStk.obk) (self := WLbl.dv1)
-    (cont := WLbl.dv2) rfl (by decide) (edgeStore A.edges) (storeSyms_no_ssep _)
-    (rsy ++ WSym.pmark :: rest) w0
-    (wska [] [] st (stateStore states).reverse
-      (edgeStore A.edges ++ WSym.ssep :: (rsy ++ WSym.pmark :: rest)) [] [] [] [] []) rfl
-  simp only [wska_at_obk, wska_cand, wska_obk, List.append_nil] at h1
-  have h5 := scanUntil_run (m := WSym.pmark) (src := WStk.cand) (dst := WStk.cbk)
-    (self := WLbl.dv2) (cont := WLbl.dv3) rfl (by decide) rsy (WSym.pmark :: rest) w1
-    (wska [] [] st (stateStore states).reverse (rsy ++ WSym.pmark :: rest) [] []
-      (edgeStore A.edges).reverse [] []) rfl hrsy (by intro y hy; simp at hy; exact hy.symm)
-  simp only [wska_at_cbk, wska_cand, wska_cbk, List.append_nil] at h5
-  have h6 := step_dv3 { w1 with sym := some WSym.pmark }
-    (wska [] [] st (stateStore states).reverse (WSym.pmark :: rest) rsy.reverse []
-      (edgeStore A.edges).reverse [] [])
-  simp only [wska_at_cand, wska_cand, List.head?_cons, List.tail_cons] at h6
-  refine ⟨_, _, ?_, RunsTo.trans h0 (RunsTo.trans h1 (RunsTo.trans h5 (RunsTo.one h6)))⟩
-  simp only [ruleListEntryBound]
-  omega
-
 /-- `xfer_run` with the state it ends in hidden, so a chain of transfers reads as the frame work
 it is. -/
 theorem xfer_cfg {src dst : WStk} {self cont : WLbl} {upd : WSt → WSt}
@@ -328,6 +291,66 @@ theorem xfer_cfg {src dst : WStk} {self cont : WLbl} {upd : WSt → WSt}
     ∃ (w' : WSt), RunsTo wProgram (xs.length + 1) (wcfg self w s)
       (wcfg cont w' (Function.update (Function.update s src []) dst (xs.reverse ++ s dst))) :=
   ⟨_, xfer_run hL hne xs w s h⟩
+
+/-- **The entry**: the declaration records and the frozen table parked, and the list's own count
+moved from the head of the rule store to below the driver's mark — where every turn reads it,
+without the rules' own length ever being known. -/
+theorem driverSetup_run (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
+    (n : Nat) (rsy tail : List WSym) (w : WSt) (hrsy : ∀ x ∈ rsy, x ≠ WSym.ssep) :
+    ∃ (j : Nat) (w' : WSt),
+      j ≤ ruleListSetupBound (stateStore states).length (edgeStore A.edges).length
+            rsy.length n ∧
+      RunsTo wProgram j
+        (wcfg .dv0 w (wska [] [] [] []
+          (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ WSym.ssep
+            :: ((encNat n).map WSym.tok ++ (rsy ++ WSym.ssep :: tail)))) [] [] [] [] []))
+        (wcfg .dv4 w' (wska [] [] [] (stateStore states).reverse
+          ((encNat n).map WSym.tok ++ (WSym.ssep :: tail)) rsy.reverse []
+          (edgeStore A.edges).reverse [] [])) := by
+  obtain ⟨w0, h0⟩ := scanStore_run (src := WStk.cand) (dst := WStk.sbk) (self := WLbl.dv0)
+    (cont := WLbl.dv1) rfl (by decide) (stateStore states) (storeSyms_no_ssep _)
+    (edgeStore A.edges ++ WSym.ssep :: ((encNat n).map WSym.tok ++ (rsy ++ WSym.ssep :: tail))) w
+    (wska [] [] [] []
+      (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ WSym.ssep
+        :: ((encNat n).map WSym.tok ++ (rsy ++ WSym.ssep :: tail)))) [] [] [] [] []) rfl
+  simp only [wska_at_sbk, wska_cand, wska_sbk, List.append_nil] at h0
+  obtain ⟨w1, h1⟩ := scanStore_run (src := WStk.cand) (dst := WStk.obk) (self := WLbl.dv1)
+    (cont := WLbl.ds2) rfl (by decide) (edgeStore A.edges) (storeSyms_no_ssep _)
+    ((encNat n).map WSym.tok ++ (rsy ++ WSym.ssep :: tail)) w0
+    (wska [] [] [] (stateStore states).reverse
+      (edgeStore A.edges ++ WSym.ssep :: ((encNat n).map WSym.tok ++ (rsy ++ WSym.ssep :: tail)))
+      [] [] [] [] []) rfl
+  simp only [wska_at_obk, wska_cand, wska_obk, List.append_nil] at h1
+  obtain ⟨w2, h2⟩ := moveNum_run (src := WStk.cand) (dst := WStk.kbk) (self := WLbl.ds2)
+    (cont := WLbl.ds3) rfl (by decide) n (rsy ++ WSym.ssep :: tail) w1
+    (wska [] [] [] (stateStore states).reverse
+      ((encNat n).map WSym.tok ++ (rsy ++ WSym.ssep :: tail)) [] []
+      (edgeStore A.edges).reverse [] []) rfl
+  simp only [wska_at_kbk, wska_cand, wska_kbk, List.append_nil] at h2
+  obtain ⟨w3, h3⟩ := scanStore_run (src := WStk.cand) (dst := WStk.cbk) (self := WLbl.ds3)
+    (cont := WLbl.ds4) rfl (by decide) rsy hrsy tail w2
+    (wska [] ((encNat n).map WSym.tok).reverse [] (stateStore states).reverse
+      (rsy ++ WSym.ssep :: tail) [] [] (edgeStore A.edges).reverse [] []) rfl
+  simp only [wska_at_cbk, wska_cand, wska_cbk, List.append_nil] at h3
+  have h4 := step_pushc (k := WStk.cand) (x := WSym.ssep) (L := WLbl.ds4) (L' := WLbl.ds5) rfl
+    w3
+    (wska [] ((encNat n).map WSym.tok).reverse [] (stateStore states).reverse tail rsy.reverse []
+      (edgeStore A.edges).reverse [] [])
+  simp only [wska_at_cand, wska_cand] at h4
+  obtain ⟨w5, h5⟩ := xfer_cfg (src := WStk.kbk) (dst := WStk.cand) (self := WLbl.ds5)
+    (cont := WLbl.dv4) (upd := fun w => { w with sym := none }) rfl (by decide)
+    ((encNat n).map WSym.tok).reverse w3
+    (wska [] ((encNat n).map WSym.tok).reverse [] (stateStore states).reverse
+      (WSym.ssep :: tail) rsy.reverse [] (edgeStore A.edges).reverse [] []) rfl
+  simp only [wska_at_cand, wska_kbk, wska_cand, List.reverse_reverse] at h5
+  refine ⟨_, _, ?_, RunsTo.trans h0 (RunsTo.trans h1 (RunsTo.trans h2 (RunsTo.trans h3
+    (RunsTo.trans (RunsTo.one h4) h5))))⟩
+  have hn : ((encNat n).map WSym.tok).reverse.length = n + 1 := by
+    simp only [List.length_reverse, List.length_map, encNat, List.length_append,
+      List.length_replicate, List.length_singleton]
+  have hrs : rsy.reverse.length = rsy.length := List.length_reverse ..
+  simp only [ruleListSetupBound]
+  omega
 
 /-- The declaration store's separators count the declarations. -/
 theorem stateStore_count_sep (states : List (Nat ⊕ Nat)) :
@@ -544,6 +567,312 @@ theorem driverFinish_run (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ N
   have h0s : ([] : List WSym).length = 0 := rfl
   simp only [ruleListFinishBound]
   omega
+
+/-! ## The whole list
+
+One turn a rule, against the same frozen table, with the records each rule's serializer writes
+prepended to an accumulator the frame carries between turns. Nothing separates one rule's bytes
+from the next: the rule's **own** target count is what ends it, and the driver's mark is what
+tells the accumulator from the rules still to run. -/
+
+/-- A store of edges is a store of each part. -/
+theorem edgeStore_append (es fs : List (Edge (Nat ⊕ Nat) Nat)) :
+    edgeStore (es ++ fs) = edgeStore es ++ edgeStore fs := by
+  rw [edgeStore, edgeStore, edgeStore, List.map_append, storeSyms, storeSyms, storeSyms,
+    List.flatMap_append]
+
+/-- **The counted rule list, driven.** The invariant is stated for an arbitrary suffix of the
+list, arbitrary records already written and an arbitrary accumulator, which is what makes it an
+induction: each turn reads one unit of the list's count, runs exactly one rule, and prepends what
+that rule proposed. -/
+theorem ruleList_loop (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
+    (RB SC RS CT HD AC : Nat) :
+    ∀ (rs : List (Rule Nat Nat)) (pend acc : List (Edge (Nat ⊕ Nat) Nat))
+      (tail : List WSym) (w : WSt),
+      (∀ r ∈ rs, ruleRuns states A RB SC r) →
+      (∀ r ∈ rs, ((encNat r.source ++ encNat r.pop).map WSym.tok).length ≤ HD) →
+      rs.length ≤ CT →
+      ((rs.flatMap encRule).map WSym.tok).length ≤ RS →
+      (edgeStore pend).length ≤ SC →
+      (edgeStore pend).length + (edgeStore acc).length + rs.length * SC ≤ AC →
+      (∀ e ∈ pend ++ acc, ∃ T, e.targets = Saturation.canon states T) →
+      ∃ (j : Nat) (w' : WSt) (cands : List (Edge (Nat ⊕ Nat) Nat)),
+        j ≤ rs.length * (ruleListStepBound (stateStore states).length
+              (edgeStore A.edges).length RS CT SC HD + RB)
+            + ruleListFinishBound (stateStore states).length (edgeStore A.edges).length AC SC ∧
+        RunsTo wProgram j
+          (wcfg .dv4 w (wska [] [] (edgeStore pend) (stateStore states).reverse
+            ((encNat rs.length).map WSym.tok ++ (edgeStore acc ++ WSym.ssep :: tail))
+            ((rs.flatMap encRule).map WSym.tok).reverse [] (edgeStore A.edges).reverse [] []))
+          (whlt w' (wska [] [] (edgeStore cands) []
+            (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ WSym.ssep
+              :: (WSym.tok Tok.s :: tail))) [] [] [] [] [])) ∧
+        (∀ e, e ∈ cands ↔ e ∈ pend ∨ e ∈ acc
+          ∨ ∃ r ∈ rs, ∃ T ∈ Obligation.ruleSets states A r,
+              e = ⟨Sum.inl r.source, r.pop, T⟩) ∧
+        (∀ e ∈ cands, ∃ T, e.targets = Saturation.canon states T) := by
+  intro rs
+  induction rs with
+  | nil =>
+    intro pend acc tail w _ _ _ _ hSC hAC hcan
+    obtain ⟨j, w', hj, hrun⟩ := driverFinish_run states A (edgeStore pend) (edgeStore acc) tail w
+      (by
+        intro x hx
+        rcases List.mem_append.1 hx with h | h
+        · exact storeSyms_no_ssep _ x h
+        · exact storeSyms_no_ssep _ x h)
+    refine ⟨j, w', pend ++ acc, ?_, ?_, ?_, ?_⟩
+    · simp only [List.length_nil, Nat.zero_mul, Nat.zero_add]
+      simp only [ruleListFinishBound] at hj ⊢
+      simp only [List.length_nil, Nat.zero_mul] at hAC
+      have hlen : (edgeStore pend ++ edgeStore acc).length
+          = (edgeStore pend).length + (edgeStore acc).length := List.length_append ..
+      omega
+    · rw [edgeStore_append]
+      simpa only [List.length_nil, List.flatMap_nil, List.map_nil, List.reverse_nil] using hrun
+    · intro e
+      rw [List.mem_append]
+      simp only [List.not_mem_nil, false_and, exists_false, or_false]
+    · exact hcan
+  | cons r rs ih =>
+    intro pend acc tail w hrule hHD hCT hRS hSC hAC hcan
+    -- the turn: one unit of the count, the records prepended, the frame rebuilt
+    obtain ⟨j1, w1, hj1, h1⟩ := driverTurn_run states A rs.length (edgeStore pend)
+      (edgeStore acc) (((r :: rs).flatMap encRule).map WSym.tok) tail w
+    -- the rule itself, against the same frozen table
+    have hsplit : (((r :: rs).flatMap encRule).map WSym.tok)
+        = (encRule r).map WSym.tok ++ ((rs.flatMap encRule).map WSym.tok) := by
+      rw [List.flatMap_cons, List.map_append]
+    set trailer := ((rs.flatMap encRule).map WSym.tok) ++ WSym.pmark
+      :: ((encNat rs.length).map WSym.tok
+        ++ (edgeStore pend ++ (edgeStore acc ++ WSym.ssep :: tail))) with htrailer
+    have hne : trailer ≠ [] := by
+      rw [htrailer]
+      cases (rs.flatMap encRule).map WSym.tok with
+      | nil => simp
+      | cons x xs => simp
+    have hhd : ∀ y ∈ trailer.head?, y ≠ WSym.hmark := by
+      rw [htrailer]
+      cases hrl : (rs.flatMap encRule).map WSym.tok with
+      | nil =>
+        intro y hy
+        simp only [List.nil_append, List.head?_cons, Option.mem_def, Option.some.injEq] at hy
+        rw [← hy]
+        decide
+      | cons x xs =>
+        intro y hy
+        simp only [List.cons_append, List.head?_cons, Option.mem_def, Option.some.injEq] at hy
+        have hx : x ∈ (rs.flatMap encRule).map WSym.tok := by rw [hrl]; simp
+        exact hy ▸ map_tok_ne_mark _ WSym.hmark (by intro t hc; exact absurd hc (by simp)) x hx
+    obtain ⟨j2, w2, cands, hj2, h2, hmem2, hsc2, hcan2⟩ :=
+      hrule r (by simp) trailer w1 hne hhd
+    -- and the dig that brings the count back to the top of the frame
+    obtain ⟨j3, w3, hj3, h3⟩ := driverDig_run states A r.source r.pop (edgeStore cands)
+      ((rs.flatMap encRule).map WSym.tok)
+      ((encNat rs.length).map WSym.tok ++ (edgeStore pend ++ (edgeStore acc ++ WSym.ssep :: tail)))
+      w2 (map_tok_ne_mark _ WSym.pmark (by intro t hc; exact absurd hc (by simp)))
+    -- the rest of the list
+    obtain ⟨j4, w4, res, hj4, h4, hmem4, hcan4⟩ := ih cands (pend ++ acc) tail w3
+      (fun r' hr' => hrule r' (by simp [hr'])) (fun r' hr' => hHD r' (by simp [hr']))
+      (by simp only [List.length_cons] at hCT; omega)
+      (by
+        rw [hsplit, List.length_append] at hRS
+        omega)
+      hsc2
+      (by
+        rw [edgeStore_append, List.length_append]
+        simp only [List.length_cons, Nat.succ_mul] at hAC
+        omega)
+      (by
+        intro e he
+        rcases List.mem_append.1 he with h | h
+        · obtain ⟨_, _, T, hT⟩ := hcan2 e h
+          exact ⟨T, hT⟩
+        · exact hcan e h)
+    refine ⟨j1 + (j2 + (j3 + j4)), w4, res, ?_, ?_, ?_, hcan4⟩
+    · -- the charges: one turn, one rule, one dig, and the rest of the list
+      have hturn : j1 ≤ 2 * CT + 2 * SC + RS + (edgeStore A.edges).length
+          + (stateStore states).length + 12 := by
+        have h1' : (((r :: rs).flatMap encRule).map WSym.tok).length ≤ RS := hRS
+        have h2' : rs.length ≤ CT := by simp only [List.length_cons] at hCT; omega
+        omega
+      have hdig : j3 ≤ (stateStore states).length + (edgeStore A.edges).length
+          + RS + HD + 5 := by
+        have h1' : ((rs.flatMap encRule).map WSym.tok).length ≤ RS := by
+          rw [hsplit, List.length_append] at hRS
+          omega
+        have h2' : ((encNat r.source ++ encNat r.pop).map WSym.tok).length ≤ HD :=
+          hHD r (by simp)
+        omega
+      simp only [List.length_cons, Nat.succ_mul, ruleListStepBound] at hj4 ⊢
+      omega
+    · rw [List.length_cons, hsplit]
+      rw [hsplit, List.append_assoc] at h1
+      have h1' := h1
+      rw [← htrailer] at h1'
+      have hassoc : edgeStore (pend ++ acc) = edgeStore pend ++ edgeStore acc :=
+        edgeStore_append ..
+      rw [hassoc, List.append_assoc] at h4
+      exact RunsTo.trans h1' (RunsTo.trans h2 (RunsTo.trans h3 h4))
+    · intro e
+      rw [hmem4]
+      constructor
+      · rintro (he | he | ⟨r', hr', hT⟩)
+        · obtain ⟨T, hT, he'⟩ := (hmem2 e).1 he
+          exact Or.inr (Or.inr ⟨r, by simp, T, hT, he'⟩)
+        · rcases List.mem_append.1 he with h | h
+          · exact Or.inl h
+          · exact Or.inr (Or.inl h)
+        · exact Or.inr (Or.inr ⟨r', by simp [hr'], hT⟩)
+      · rintro (he | he | ⟨r', hr', T, hT, he'⟩)
+        · exact Or.inr (Or.inl (List.mem_append.2 (Or.inl he)))
+        · exact Or.inr (Or.inl (List.mem_append.2 (Or.inr he)))
+        · rcases List.mem_cons.1 hr' with hrr | hrr
+          · exact Or.inl ((hmem2 e).2 ⟨T, hrr ▸ hT, hrr ▸ he'⟩)
+          · exact Or.inr (Or.inr ⟨r', hrr, T, hT, he'⟩)
+
+/-! ## The system's candidate store
+
+From the canonical encoding of a counted rule list — the count, then the rules' own records, with
+nothing between them — to the round's candidate edge store, the whole system run against one
+frozen table. -/
+
+/-- **The counted rule-list driver.** The input is the declaration records, one frozen encoded
+edge store, and the canonically encoded counted rule list, with a trailer below it. Each rule is
+run in turn, against that same frozen table, from an identity accumulator the machine writes
+itself; the records each rule's serializer produces are prepended to an accumulator the frame
+carries; and the list's count — not a separator between rules — says when to stop.
+
+What it halts with is the system's candidate store on the store stack: every edge the round
+proposes for every rule, and nothing else. -/
+theorem ruleList_machine (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
+    (sys : System Nat Nat) (RB SC HD : Nat) (tail : List WSym) (w : WSt)
+    (hrule : ∀ r ∈ sys.rules, ruleRuns states A RB SC r)
+    (hHD : ∀ r ∈ sys.rules, ((encNat r.source ++ encNat r.pop).map WSym.tok).length ≤ HD) :
+    ∃ (j : Nat) (w' : WSt) (cands : List (Edge (Nat ⊕ Nat) Nat)),
+      j ≤ ruleListSetupBound (stateStore states).length (edgeStore A.edges).length
+            ((sys.rules.flatMap encRule).map WSym.tok).length sys.rules.length
+          + ruleListBound (stateStore states).length (edgeStore A.edges).length
+              ((sys.rules.flatMap encRule).map WSym.tok).length sys.rules.length SC HD
+              (sys.rules.length * SC) RB sys.rules.length ∧
+      RunsTo wProgram j
+        (wcfg .dv0 w (wska [] [] [] []
+          (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ WSym.ssep
+            :: ((encListWith encRule sys.rules).map WSym.tok ++ (WSym.ssep :: tail))))
+          [] [] [] [] []))
+        (whlt w' (wska [] [] (edgeStore cands) []
+          (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ WSym.ssep
+            :: (WSym.tok Tok.s :: tail))) [] [] [] [] [])) ∧
+      (∀ e, e ∈ cands ↔ ∃ r ∈ sys.rules, ∃ T ∈ Obligation.ruleSets states A r,
+        e = ⟨Sum.inl r.source, r.pop, T⟩) ∧
+      (∀ e ∈ cands, ∃ T, e.targets = Saturation.canon states T) := by
+  have hlist : (encListWith encRule sys.rules).map WSym.tok
+      = (encNat sys.rules.length).map WSym.tok
+        ++ ((sys.rules.flatMap encRule).map WSym.tok) := by
+    rw [encListWith, List.map_append]
+  obtain ⟨j1, w1, hj1, h1⟩ := driverSetup_run states A sys.rules.length
+    ((sys.rules.flatMap encRule).map WSym.tok) tail w
+    (map_tok_ne_mark _ WSym.ssep (by intro t hc; exact absurd hc (by simp)))
+  obtain ⟨j2, w2, cands, hj2, h2, hmem, hcan⟩ := ruleList_loop states A RB SC
+    ((sys.rules.flatMap encRule).map WSym.tok).length sys.rules.length HD
+    (sys.rules.length * SC) sys.rules [] [] tail w1 hrule hHD (le_refl _) (le_refl _)
+    (by simp [edgeStore, storeSyms]) (by simp [edgeStore, storeSyms])
+    (by simp)
+  refine ⟨j1 + j2, w2, cands, ?_, ?_, ?_, hcan⟩
+  · simp only [ruleListBound]
+    omega
+  · rw [hlist, List.append_assoc]
+    refine RunsTo.trans h1 ?_
+    simpa only [edgeStore, List.map_nil, storeSyms, List.flatMap_nil, List.nil_append] using h2
+  · intro e
+    rw [hmem]
+    simp only [List.not_mem_nil, false_or]
+
+/-- **And that store is the round's candidate set**: the records the driver leaves are exactly
+`Saturation.satCandidates states sys A`, member for member — the whole system's proposed edges,
+with the frozen table untouched and the trailer preserved.
+
+This is one round's candidates. It is **not** a saturation step, a fixed point, or a reachability
+claim: what the union does with these records is `satStep_run`'s business, and the output
+configuration above is the one it reads. -/
+theorem satCandidates_machine (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
+    (sys : System Nat Nat) (RB SC HD : Nat) (tail : List WSym) (w : WSt)
+    (hrule : ∀ r ∈ sys.rules, ruleRuns states A RB SC r)
+    (hHD : ∀ r ∈ sys.rules, ((encNat r.source ++ encNat r.pop).map WSym.tok).length ≤ HD)
+    (hstates : ∀ e ∈ A.edges, ∀ q ∈ e.targets, q ∈ states)
+    (hroots : ∀ r ∈ sys.rules, ∀ tg ∈ r.targets,
+      (Sum.inl tg.location : Nat ⊕ Nat) ∈ states) :
+    ∃ (j : Nat) (w' : WSt) (cands : List (Edge (Nat ⊕ Nat) Nat)),
+      j ≤ ruleListSetupBound (stateStore states).length (edgeStore A.edges).length
+            ((sys.rules.flatMap encRule).map WSym.tok).length sys.rules.length
+          + ruleListBound (stateStore states).length (edgeStore A.edges).length
+              ((sys.rules.flatMap encRule).map WSym.tok).length sys.rules.length SC HD
+              (sys.rules.length * SC) RB sys.rules.length ∧
+      RunsTo wProgram j
+        (wcfg .dv0 w (wska [] [] [] []
+          (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ WSym.ssep
+            :: ((encListWith encRule sys.rules).map WSym.tok ++ (WSym.ssep :: tail))))
+          [] [] [] [] []))
+        (whlt w' (wska [] [] (edgeStore cands) []
+          (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ WSym.ssep
+            :: (WSym.tok Tok.s :: tail))) [] [] [] [] [])) ∧
+      (∀ e, e ∈ cands ↔ e ∈ Saturation.satCandidates states sys A) ∧
+      (∀ e ∈ cands, ∃ T, e.targets = Saturation.canon states T) := by
+  obtain ⟨j, w', cands, hj, hrun, hmem, hcan⟩ :=
+    ruleList_machine states A sys RB SC HD tail w hrule hHD
+  refine ⟨j, w', cands, hj, hrun, ?_, hcan⟩
+  intro e
+  rw [hmem, ← Obligation.mem_satCandidatesDp_iff_mem_satCandidates hstates hroots,
+    Obligation.satCandidatesDp, List.mem_flatMap]
+  constructor
+  · intro ⟨r, hr, T, hT, he⟩
+    exact ⟨r, hr, List.mem_map.2 ⟨T, hT, he.symm⟩⟩
+  · intro ⟨r, hr, hm⟩
+    obtain ⟨T, hT, he⟩ := List.mem_map.1 hm
+    exact ⟨r, hr, T, hT, he.symm⟩
+
+/-- **The driver's hypothesis is the serializer's conclusion.** One rule's run is exactly what
+`ruleCandidates_machine` proves, charged at `RB` and sized at `SC`; this is how a caller
+discharges `ruleRuns` for every rule of a system, from the caps it already keeps. -/
+theorem ruleRuns_of_fits (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
+    (NT ST SS KQ WG STL ME SLM SQ K LT SP SW LEN LOC LS RB SC : Nat) (r : Rule Nat Nat)
+    (hW : ∀ rec ∈ A.edges.map encEdge, rec.length ≤ WG)
+    (hKQ : ∀ p ∈ states, (encState p).length ≤ KQ)
+    (hSPcap : states.length * (2 ^ states.length * (states.length + 1) + 1) ≤ SP)
+    (hnd : states.Nodup) (hLOCKQ : LOC ≤ KQ)
+    (hfit : ruleFits states A NT ST SS KQ WG STL ME SLM SQ K LT SW LEN LOC LS r)
+    (hSC : ∀ cs : List (Edge (Nat ⊕ Nat) Nat),
+      (∀ e, e ∈ cs ↔ ∃ T ∈ Obligation.ruleSets states A r,
+        e = ⟨Sum.inl r.source, r.pop, T⟩) → (edgeStore cs).length ≤ SC)
+    (hRB : (targetLoopBound states.length NT ST (stateStore states).length SS KQ WG
+              (A.edges.map encEdge).length (edgeStore A.edges).length STL ME LT SLM SQ SP
+              (2 ^ states.length) K SW LEN
+              (((encNat r.source ++ encNat r.pop).map WSym.tok).length
+                + (r.targets.length + 1) + LOC)
+              (((encNat r.source ++ encNat r.pop).map WSym.tok).length
+                + (r.targets.length + 1))
+              LOC LS (2 ^ states.length * (states.length + 1)) r.targets.length
+            - targetLoopHaltBound (stateStore states).length (edgeStore A.edges).length
+                (((encNat r.source ++ encNat r.pop).map WSym.tok).length
+                  + (r.targets.length + 1))
+            + targetLoopDigBound (stateStore states).length (edgeStore A.edges).length
+                (((encNat r.source ++ encNat r.pop).map WSym.tok).length
+                  + (r.targets.length + 1)))
+          + (1 + candBound (stateStore states).length (edgeStore A.edges).length states.length
+              (candPrefix r.source r.pop).length SC (2 ^ states.length)) ≤ RB) :
+    ruleRuns states A RB SC r := by
+  intro trailer w hne htr
+  obtain ⟨j, w', cands, hj, hrun, hmem, hcap, hcan⟩ :=
+    ruleCandidates_machine states A NT ST SS KQ WG STL ME SLM SQ K LT SP SW LEN LOC LS r
+      trailer w hne htr hW hKQ hSPcap hnd hLOCKQ hfit
+  have hle : (edgeStore cands).length ≤ SC := hSC cands hmem
+  have hmono : candBound (stateStore states).length (edgeStore A.edges).length states.length
+        (candPrefix r.source r.pop).length (edgeStore cands).length (2 ^ states.length)
+      ≤ candBound (stateStore states).length (edgeStore A.edges).length states.length
+          (candPrefix r.source r.pop).length SC (2 ^ states.length) := by
+    simp only [candBound, candFinishBound]
+    omega
+  exact ⟨j, w', cands, by omega, hrun, hmem, hle, hcan⟩
 
 end Silmaril.Proofs.Computability.Pds.Store
 
