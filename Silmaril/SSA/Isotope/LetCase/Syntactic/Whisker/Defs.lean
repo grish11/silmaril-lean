@@ -54,12 +54,21 @@ theorem leftTm_hasType {Z A B : τ} {t : Tm Empty Φ 1} (h : HasType Φ Γ₀ (.
     HasType Φ Γ₀ (.snoc .nil (product Z A)) (leftTm t) (product Z B) :=
   .let₂ (A := Z) (B := A) .bv (leftBody_hasType h)
 
+/-- The body of right whiskering, in the two unpacked slots. -/
+abbrev rightBody {n : Nat} (t : Tm Empty Φ 1) : Tm Empty Φ (n + 2) :=
+  .let₁ (onSecond t) (.pair (.bv 0) (.bv 1))
+
+theorem rightBody_hasType {n : Nat} {β : BoundCtx τ n} {Z A B : τ} {t : Tm Empty Φ 1}
+    (h : HasType Φ Γ₀ (.snoc .nil A) t B) :
+    HasType Φ Γ₀ (.snoc (.snoc β A) Z) (rightBody t) (product B Z) :=
+  .let₁ (onSecond_hasType h) (.pair .bv (.bv (ι := 1)))
+
 /-- Right whiskering `x : X × Z ⊢ let₂ x (let₁ (t x₁) (pair x₀ x₁))`. -/
 abbrev rightTm (t : Tm Empty Φ 1) : Tm Empty Φ 1 :=
-  .let₂ (.bv 0) (.let₁ (onSecond t) (.pair (.bv 0) (.bv 1)))
+  .let₂ (.bv 0) (rightBody t)
 
 theorem rightTm_hasType {Z A B : τ} {t : Tm Empty Φ 1} (h : HasType Φ Γ₀ (.snoc .nil A) t B) :
     HasType Φ Γ₀ (.snoc .nil (product A Z)) (rightTm t) (product B Z) :=
-  .let₂ (A := A) (B := Z) .bv (.let₁ (onSecond_hasType h) (.pair .bv (.bv (ι := 1))))
+  .let₂ (A := A) (B := Z) .bv (rightBody_hasType h)
 
 end Silmaril.Isotope.LetCase.Syntactic

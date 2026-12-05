@@ -101,29 +101,36 @@ def coreSuperOk (E : TypeEnv) (s t : BSubType) : Bool :=
   | .cont _, .cont _ => true
   | _, _ => false
 
-/-- Check the type definitions, group by group. -/
-def checkTypeDefs (gs : List BRecType) : Except String Unit := do
-  let E := TypeEnv.ofGroups gs
-  let mut base := 0
-  for g in gs do
-    let n := g.size
-    let subs := g.map (·.2)
-    for i in List.range n do
-      let s := subs[i]!
-      let x := base + i
-      unless (subIdx s).all (· < base + n) do
-        throw s!"type {x} refers to a type after its recursion group"
-      if let some y := s.supertype then
-        unless y < x do throw s!"the supertype of type {x} is not declared before it"
-        match E.types[y]? with
-        | some t => unless coreSuperOk E s t do throw s!"type {x} does not match its supertype"
-        | none => throw s!"unknown supertype of type {x}"
-      unless checkContDef E.types s do throw s!"continuation type {x} does not wrap a function type"
-      unless checkSuperExt E.types E.defSub s do
-        throw s!"type {x}: supertype rule of continuations or descriptors violated"
-    unless checkRecGroupDescriptors base subs do
+/-- Check one type definition: `x` is its index, `stop` the end of its recursion group. -/
+def checkTypeDef (E : TypeEnv) (stop x : Nat) (s : BSubType) : Except String Unit := do
+  unless (subIdx s).all (· < stop) do
+    throw s!"type {x} refers to a type after its recursion group"
+  if let some y := s.supertype then
+    unless y < x do throw s!"the supertype of type {x} is not declared before it"
+    match E.types[y]? with
+    | some t => unless coreSuperOk E s t do throw s!"type {x} does not match its supertype"
+    | none => throw s!"unknown supertype of type {x}"
+  unless checkContDef E.types s do throw s!"continuation type {x} does not wrap a function type"
+  unless checkSuperExt E.types E.defSub s do
+    throw s!"type {x}: supertype rule of continuations or descriptors violated"
+
+/-- Check the members of one recursion group, from index `x`. -/
+def checkMembers (E : TypeEnv) (stop : Nat) : Nat → List BSubType → Except String Unit
+  | _, [] => .ok ()
+  | x, s :: ss => do checkTypeDef E stop x s; checkMembers E stop (x + 1) ss
+
+/-- Check the recursion groups from index `base`. -/
+def checkGroups (E : TypeEnv) : Nat → List BRecType → Except String Unit
+  | _, [] => .ok ()
+  | base, g :: gs => do
+    checkMembers E (base + g.size) base (g.toList.map (·.2))
+    unless checkRecGroupDescriptors base (g.map (·.2)) do
       throw s!"invalid descriptor clauses in the recursion group at {base}"
-    base := base + n
+    checkGroups E (base + g.size) gs
+
+/-- Check the type definitions, group by group. -/
+def checkTypeDefs (gs : List BRecType) : Except String Unit :=
+  checkGroups (TypeEnv.ofGroups gs) 0 gs
 
 /-- Check the type section: the definitions, then the well-formedness of the type
 environment (`TypeEnv.Wf`, decided by `checkWf`). The second check makes every theorem

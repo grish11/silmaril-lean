@@ -12,9 +12,9 @@ proposition, not an assumption: nothing on `main` depends on one being true. A t
 that uses one takes it as a hypothesis.
 
 * `Task.typeDefsWf`: type definitions that pass their checks form a well-formed type
-  environment. `checkTypes` enforces `Wf` at run time with `checkWf`, so every theorem
-  about accepted modules already holds without it. With it, that run-time check is
-  redundant (`checkTypes_eq_of_typeDefsWf`).
+  environment. It is proved in `Obligations.Thms` (`typeDefsWf_holds`): three fields by
+  `typeDefs_wf_parts`, and coherence (`Task.canonCoherent`) by `canonCoherent_holds`.
+  So the run-time `checkWf` in `checkTypes` never rejects (`checkTypes_eq_checkTypeDefs`).
 * The metadata byte-offset obligation is `Task.metadataReadback`. It is stated in
   `Validate/MetadataJoin`, beside the decoder interface it mentions, so that the
   validator does not import the decoder.
@@ -29,5 +29,16 @@ should follow from how `canonTable` builds its keys (kind and canonical supertyp
 are part of the key). -/
 def Task.typeDefsWf : Prop :=
   ∀ gs : List BRecType, checkTypeDefs (gs.map eraseRec) = .ok () → (TypeEnv.ofGroups gs).Wf
+
+/-- Coherence of the canonical classes of accepted type definitions: equivalent types have
+the same kind and equivalent supertypes. It is the fourth field of `Task.typeDefsWf`. It
+is about `canonTable`'s keys: a key holds the kind and the canonical class of the
+supertype. -/
+def Task.canonCoherent : Prop :=
+  ∀ gs : List BRecType, checkTypeDefs (gs.map eraseRec) = .ok () →
+    ∀ x y, (TypeEnv.ofGroups gs).eqv x y = true →
+      (TypeEnv.ofGroups gs).kindOf x = (TypeEnv.ofGroups gs).kindOf y ∧
+      (TypeEnv.ofGroups gs).supEqv ((TypeEnv.ofGroups gs).sup? x)
+        ((TypeEnv.ofGroups gs).sup? y) = true
 
 end Silmaril.Wasm.Wax.Full.Validate
