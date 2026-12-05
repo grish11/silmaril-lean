@@ -24,8 +24,8 @@ lists the outermost assertions before QED. Each assertion has its own
   described below, as are unnamed `WITNESS` steps with one bounded witness
   and unnamed `SUFFICES ASSUME NEW x \in S PROVE P` steps, unnamed
   `TAKE x \in S` steps on a goal written `\A y \in S : P`, unnamed
-  `PICK x \in S : P` steps, and unnamed `HAVE F` steps on a goal written
-  `H => G`.
+  `PICK x \in S : P` steps, unnamed `HAVE F` steps on a goal written
+  `H => G`, and pairs of named `CASE` steps with complementary conditions.
   [Semantic coverage baseline](tla-semantic-coverage.md) ·
   [Data lowering](tla-data-elab.md)
 - For expression statements the projection uses the equivalent nullary
@@ -756,8 +756,8 @@ a subproof's assertion or the goal left by an earlier step, such as `TAKE`.
   the usable definitions: the checker has no conjunction elimination or other
   inference, so `HAVE C = 0` on `C = 0 /\ D = 1 => G` stays unresolved. An `H`
   outside `booleanValued`, a `G` or `H` outside the `instantiatesAt` fragment,
-  and leaves with several usable facts and no rule stay unresolved. `CASE`,
-  `SUFFICES` other than `SUFFICES ASSUME NEW x \in S PROVE P`, `PICK` and
+  and leaves with several usable facts and no rule stay unresolved. `CASE`
+  forms other than those in [CASE steps](#case-steps), `SUFFICES` other than `SUFFICES ASSUME NEW x \in S PROVE P`, `PICK` and
   `TAKE` forms other than those above, and `DEFINE` and `INSTANCE` steps stay
   outside the profile.
 
@@ -795,6 +795,110 @@ THEOREM OutOfScope == C = 0 => C = 0
   <2> QED OBVIOUS
 <1>b. C = 0 OBVIOUS
 <1> QED BY ONLY <1>a
+====
+```
+
+## CASE steps
+
+TLA+2 §7.4.2 defines the step `σ CASE F` as `σ ASSUME F PROVE G`, where `G` is
+the current goal, so the goal stays the same. By §7.4.1 the assumption `F` is
+usable in the step's proof iff the step is unnamed. After the step its
+assertion `ASSUME F PROVE G` is known, and usable iff the step is unnamed.
+tlapm at the pinned commit generates that assertion (`Pcase` in
+`Proof.Simplify`). For a named assertion step, `prove_assertion` in
+`Proof.Gen` adds the assumptions to the step's context as hidden facts, and
+the step's own name, cited inside its proof, denotes them. A `CASE` step is
+not a split by itself: a later step or QED proves `G` from the branch
+assertions, for example `<1> QED BY <1>1, <1>2` when one of the conditions
+always holds.
+[TLA+ Version 2, §§7.4.1–7.4.2](https://lamport.azurewebsites.net/tla/tla2-guide.pdf#page=27) ·
+[tlapm `Proof.Simplify`](https://github.com/tlaplus/tlapm/blob/f0757214c0dc34f8a5ad952481c294853738c09d/src/proof/p_simplify.ml#L424-L430) ·
+[tlapm `Proof.Gen`](https://github.com/tlaplus/tlapm/blob/f0757214c0dc34f8a5ad952481c294853738c09d/src/proof/p_gen.ml#L135-L184)
+
+This is the `CASE` *proof step*. The `CASE` *expression*
+(`CASE p1 -> e1 [] …`) belongs to the data semantics, and nothing here
+changes it.
+[CASE expressions](tla-semantic-coverage.md#row-1-set-algebra-products-and-case)
+
+The profile admits a named `<n>a. CASE P` on the current goal, after label
+rewriting. The current goal is the theorem's goal, a subproof's assertion or
+the goal left by an earlier step, such as `TAKE`.
+
+- **Scope.** The projection adds `P` as a generated expression definition,
+  with the `NEW`, `TAKE` and `PICK` constants in scope. `P` is resolved where
+  the step is written. An undeclared name fails with `unknownName`, and `P`
+  must lower at constant level. The step's proof proves the current goal.
+- **Branch assumption.** In the step's proof, `P` is a further local
+  hypothesis, `FactRef.caseCondition`. Following tlapm for a named step, it
+  is usable only when the step's own name is cited there: `BY <1>1`,
+  `BY ONLY <1>1` or `USE <1>1`. `OBVIOUS` and a `BY` that does not cite the
+  name cannot use it, and `USE ONLY` drops it. It ends with the step's proof,
+  and `P` is not usable after the step.
+- **Branches.** After the step, the step's name cites `FactRef.branch`, which
+  stands for `ASSUME P PROVE G` and not for a formula. No leaf certifies a
+  formula from a branch, so a branch alone does not prove `G`, and a branch
+  cited in another block or for another goal is unresolved.
+- **Rule.** A leaf whose usable facts, other than domain formulas and `PICK`
+  bodies, are exactly two branches of its own block applies
+  `ExactCertificate.caseSplit`. The facts can be cited, as in
+  `QED BY ONLY <1>1, <1>2`, or made usable by `USE <1>1, <1>2`. The goal and
+  local hypotheses must be those the branches were proved under. Each
+  intervening `WITNESS`, `SUFFICES`, `TAKE`, `PICK` or `HAVE` step drops them.
+  The rule requires `Complementary` conditions, checked in the expanded terms
+  and in the leaf's folded views:
+  - `l = r` and `l # r`, or `e \in S` and `e \notin S`, with the same operands
+    in the same order, in either order of the steps;
+  - a `booleanValued` `P` and `~P`, in either order of the steps.
+
+  For a valuation that satisfies the context, one of the two conditions is the
+  true value. Equality and membership always denote Boolean values. A Boolean
+  `P` that is not true is false, and then `~P` is true. That condition
+  completes the context of its branch certificate, which gives `G`. Neither
+  condition is a hypothesis of the obligation or of the enclosing context.
+  The axioms are still `propext`, `Classical.choice` and `Quot.sound`.
+- **Limits.** An unnamed `CASE` fails with `unsupportedCase`. Its assumption
+  is usable in its proof, and its assertion after it, both under tlapm and
+  TLA+2. A proof block that holds only a QED step remains outside the profile,
+  so a `CASE` step's proof is a leaf or a block with at least one step before
+  QED. There is no other coverage rule: three or more cases, disjunctive
+  coverage by a fact `P \/ Q`, operands written in another order
+  (`C = 0` and `0 # C`), a condition outside `booleanValued` and a QED with a
+  further usable fact stay unresolved, and so do branches proved before a
+  step that changes the goal or the context. A branch is not usable as the
+  formula `P => G`.
+
+In `Split`, each step cites itself to cover the premise of a certified rule,
+and QED combines the complementary branches `C = 0` and `C # 0`. `Missing`
+omits the second step's proof, `Incomplete` uses `C = 0` and `C = 1`, and
+`Unconditional` cites one branch as a proof of the goal. `Uncited` does not
+cite the step in its proof. All four stay unresolved.
+
+```tla
+---- MODULE Case ----
+CONSTANT C, D, E
+ASSUME R == E = 3
+THEOREM Zero == ASSUME H :: C = 0 PROVE E = 3 BY ONLY R
+THEOREM Other == ASSUME H :: C # 0 PROVE E = 3 BY ONLY R
+THEOREM Split == E = 3
+<1>1. CASE C = 0 BY <1>1, Zero
+<1>2. CASE C # 0 BY <1>2, Other
+<1> QED BY ONLY <1>1, <1>2
+THEOREM Missing == E = 3
+<1>1. CASE C = 0 BY <1>1, Zero
+<1>2. CASE C # 0
+<1> QED BY ONLY <1>1, <1>2
+THEOREM Incomplete == E = 3
+<1>1. CASE C = 0 BY <1>1, Zero
+<1>2. CASE C = 1 BY ONLY R
+<1> QED BY ONLY <1>1, <1>2
+THEOREM Unconditional == E = 3
+<1>1. CASE C = 0 BY <1>1, Zero
+<1>2. E = 3 BY ONLY <1>1
+<1> QED BY ONLY <1>2
+THEOREM Uncited == E = 3
+<1>1. CASE C = 0 BY Zero
+<1>2. CASE C # 0 BY <1>2, Other
+<1> QED BY ONLY <1>1, <1>2
 ====
 ```
 
@@ -917,6 +1021,22 @@ fact. Other regressions reject a named `HAVE`, a goal that is not written
 named by a definition, an attached proof, an undeclared name, a `VARIABLE`
 fact, and citations of a `HAVE` step, of the current step from its own proof
 and of a later step.
+The `CASE` regression module has 25 theorems, including the three rules it
+cites. It certifies an equality pair, a negation pair, a negation pair in
+reverse order, a membership pair, branches made usable by `USE` in the
+step's proof and before QED, a condition equal to its pair's through
+`USE DEF`, a split in a subproof and a split after `TAKE`. A missing branch
+proof, incomplete coverage, one branch, a branch cited as a proof of the goal,
+a step proof that does not cite the step, a condition dropped by `USE ONLY`,
+a sibling's condition, the condition after the step, a condition hidden
+behind a definition, a non-Boolean condition, swapped operands, three cases,
+an extra usable fact and branches before a `HAVE` stay unresolved. `#guard`s
+check that the step's name cites the condition in its proof and the branch
+after it, that the condition is not usable without that citation or after
+`USE ONLY`, and that a missing branch proof stays missing. Other regressions
+reject an unnamed step, an undeclared name, a `VARIABLE` condition, a
+repeated step name, a forward citation and a citation of a step of a closed
+block.
 The same module proves an example of separately supplied Lean evidence.
 [Regressions](../../Silmaril/Logic/Temporal/TLA/ProofFrontEnd/Examples.lean)
 
@@ -1072,6 +1192,28 @@ because a named step's fact is not usable. It fails on QED of the `VARIABLE`
 form, which does not give `C = 0`. It proves the self-citation, where `<1>a`
 denotes the assumptions of the step inside its proof. The profile rejects all
 of those forms.
+For the `CASE` regression module (SHA-256
+`fdd5bb3195703c2186217e36034742acd75ea2ba75653752aa9d73209bf7837c`, the
+text of `caseSteps` in the regressions after its first line break), SANY
+v1.7.4 accepts the source. The same TLAPS proves the 11 theorems this profile
+certifies and the three rules. It fails on 9 of the 14 the profile leaves
+unresolved: on QED of `Incomplete`, `OneBranch`, `After`, `Hidden` and
+`Changed`, on `<1>2` of `Unconditional`, on the step's proof of `Uncited`
+and `UseOnly`, where the condition of the named step is hidden, and on the
+second step of `Sibling`. It reports a missing proof for `Missing`. It proves
+`NonBoolean`, where its Boolean reading of `C` applies, `Swapped` and `Three`,
+whose coverage its backends find, and `ExtraFact`, which has a further usable
+fact. A probe module confirms that in a named `CASE` step, `BY K` with `K`
+the hypothesis `C = 0 => D = 1` does not prove `D = 1`, while
+`BY ONLY <1>1, K` proves `C = 0 => D = 1`, and that `QED OBVIOUS` does not use
+named branches. In the unnamed form both the assumption and the assertion are
+usable. The rejection regressions use `CONSTANT C, D`, `VARIABLE v` and the
+goal `C = 0`. SANY reports the undeclared `x`, the forward `<1>2` and the
+`<2>1` of a closed block as unknown operators. It warns on the repeated
+`<1>1` and accepts the unnamed and `VARIABLE` forms. TLAPS proves the
+unnamed step and fails on its QED. It fails on the `VARIABLE` step and QED
+and on the repeated step, whose `C # 0` does not give `C = 0`. The profile
+rejects all of those forms.
 The
 `tla2tools.jar` SHA-256 is
 `936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88`.

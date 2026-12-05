@@ -70,6 +70,15 @@ inductive FactRef where
   /-- The formula `F` of the unnamed `HAVE F` step projected unit `unit`. It is
   usable in the rest of the block, except under `ONLY`. -/
   | had (unit : Nat)
+  /-- The condition `P` of the named `CASE P` step whose condition is projected
+  unit `unit`. Inside the step's proof, the step's own name cites it. As in
+  tlapm, it is not usable there otherwise. -/
+  | caseCondition (unit : Nat)
+  /-- The named `CASE P` step whose condition is projected unit `unit`, after the
+  step. It stands for `ASSUME P PROVE G`, not for a formula, so no leaf
+  certifies a formula from it. A leaf whose usable facts are two such branches
+  with complementary conditions proves `G` by case analysis. -/
+  | branch (unit : Nat)
   deriving DecidableEq, Repr
 
 /-- The label of the local hypothesis that holds a `SUFFICES` assertion in the
@@ -91,6 +100,10 @@ def antecedentLabel (unit : Nat) : Surface.Ident := s!"antecedent:{unit}"
 /-- The label of the local hypothesis that holds the formula of a `HAVE` step
 in the rest of the block. -/
 def haveLabel (unit : Nat) : Surface.Ident := s!"have:{unit}"
+
+/-- The label of the local hypothesis that holds the condition of a `CASE` step
+in the step's proof. -/
+def caseLabel (unit : Nat) : Surface.Ident := s!"case:{unit}"
 
 /-- The status of a source proof leaf after scope checking. `defs` lists the
 source units of the operator definitions named by `DEF`, in citation order. -/
@@ -176,6 +189,11 @@ inductive FormulaProof where
   hypothesis. -/
   | «have» (antecedent fact : Proposition) (justification : FormulaProof)
       (reduced : Proposition) (unit : Nat) (rest : FormulaProof)
+  /-- A named `CASE P` step on the current goal `G`, with projected unit `unit`
+  for `condition`, which is `P`. `proof` proves `G` with `condition` as a
+  further hypothesis. The rest of the block proves `G` in the unchanged
+  context. -/
+  | caseOf (condition : Proposition) (unit : Nat) (proof rest : FormulaProof)
 
 structure FormulaStep where
   label : Surface.Ident
@@ -185,19 +203,19 @@ structure FormulaStep where
 def FormulaProof.conclusion : FormulaProof → Unresolved
   | .leaf status _ _ => status
   | .step _ _ _ rest | .witness _ _ _ _ rest | .suffices _ _ _ _ _ rest | .take _ _ _ _ rest
-  | .pick _ _ _ _ _ rest | .have _ _ _ _ _ rest => rest.conclusion
+  | .pick _ _ _ _ _ rest | .have _ _ _ _ _ rest | .caseOf _ _ _ rest => rest.conclusion
 
 /-- What the flat proof leaf or the QED leaf may use. -/
 def FormulaProof.usable : FormulaProof → Usable
   | .leaf _ usable _ => usable
   | .step _ _ _ rest | .witness _ _ _ _ rest | .suffices _ _ _ _ _ rest | .take _ _ _ _ rest
-  | .pick _ _ _ _ _ rest | .have _ _ _ _ _ rest => rest.usable
+  | .pick _ _ _ _ _ rest | .have _ _ _ _ _ rest | .caseOf _ _ _ rest => rest.usable
 
 def FormulaProof.steps : FormulaProof → List FormulaStep
   | .leaf .. => []
   | .step name goal proof rest => ⟨name.label, goal, proof⟩ :: rest.steps
   | .witness _ _ _ _ rest | .suffices _ _ _ _ _ rest | .take _ _ _ _ rest
-  | .pick _ _ _ _ _ rest | .have _ _ _ _ _ rest => rest.steps
+  | .pick _ _ _ _ _ rest | .have _ _ _ _ _ rest | .caseOf _ _ _ rest => rest.steps
 
 /-- The flat proof leaf or the QED leaf of this assertion. -/
 def FormulaStep.sourceProof (step : FormulaStep) : Unresolved :=
@@ -453,6 +471,28 @@ binary connectives and junction lists. -/
   | x :: xs => booleanValued x && booleanValuedList xs
 end
 
+/-! ### Complementary conditions
+
+Two `CASE` steps cover every valuation when one of their conditions is true
+wherever the other is not. `Complementary` lists the syntactic pairs the
+checker accepts: an equality or a membership and its negated form, and a
+Boolean-valued condition and its negation. -/
+
+/-- One of the two conditions evaluates to the true value in every valuation. -/
+inductive Complementary {signature : DataElab.ExternalSignature} :
+    Term signature → Term signature → Prop where
+  /-- `l = r` and `l # r`, in either order. -/
+  | equality (negated : Bool) (left right : Term signature) :
+      Complementary (.eq negated left right) (.eq (!negated) left right)
+  /-- `e \in S` and `e \notin S`, in either order. -/
+  | membership (negated : Bool) (element set : Term signature) :
+      Complementary (.mem negated element set) (.mem (!negated) element set)
+  /-- A Boolean-valued `P` and `~P`. -/
+  | negation (condition : Term signature) (boolean : booleanValued condition = true) :
+      Complementary condition (.not condition)
+  | symm {first second : Term signature} :
+      Complementary first second → Complementary second first
+
 /-- Exact reuse of in-scope facts and independently certified theorems. -/
 inductive ExactCertificate : Obligation → Type where
   | assumption {obligation : Obligation} (premise : Assumption)
@@ -553,6 +593,18 @@ inductive ExactCertificate : Obligation → Type where
       (reducedEq : instantiatesAt slot (.enum []) reduced.term right = true)
       (booleanAntecedent : booleanValued left = true) :
       ExactCertificate obligation
+  /-- Two `CASE` steps on the goal. Each certificate proves the goal with its
+  condition as a further hypothesis, and the conditions are complementary, so
+  one of them holds in every valuation. Neither condition is a hypothesis of
+  the obligation. -/
+  | caseSplit {obligation : Obligation} (first second : Proposition)
+      (firstLabel secondLabel : Option Surface.Ident)
+      (firstCertificate : ExactCertificate (obligation.withContext
+        (obligation.hypotheses ++ [⟨firstLabel, first⟩]) obligation.goal))
+      (secondCertificate : ExactCertificate (obligation.withContext
+        (obligation.hypotheses ++ [⟨secondLabel, second⟩]) obligation.goal))
+      (covered : Complementary first.term second.term) :
+      ExactCertificate obligation
 
 inductive Diagnostic where
   | parse (error : Surface.Parser.Diagnostic)
@@ -601,6 +653,8 @@ inductive Diagnostic where
   /-- An unnamed `HAVE F` on a current goal written `H => G` is the only
   admitted `HAVE` step. -/
   | unsupportedHave (unit : Nat)
+  /-- A named `CASE P` step is the only admitted `CASE` step. -/
+  | unsupportedCase (unit : Nat)
   | resolution (error : Resolution.Diagnostic)
   | levels (error : Levels.Diagnostic)
   | missingLevel (site : Site)
@@ -638,6 +692,9 @@ private inductive ProofPlan where
   /-- An unnamed `HAVE F` step with the projected units of the antecedent `H`
   of the current goal `H => G`, of `F` and of `G`, and the rest of the block. -/
   | «have» (antecedent fact reduced : Nat) (rest : ProofPlan)
+  /-- A named `CASE P` step with the projected unit of `P`, the step's proof of
+  the current goal and the rest of the block. -/
+  | caseOf (name : StepName) (condition : Nat) (proof rest : ProofPlan)
 
 private structure StatementPlan where
   unit : Nat
@@ -992,6 +1049,21 @@ private def projectSteps (rewrite : Expr → Except Diagnostic Expr) (wrap : Exp
       projectSteps rewrite wrap unit level qedLabel qed reduced labels withUnits rest
     return (withRest, .have index (index + 1) (index + 2) tail)
   | ⟨⟨.explicit _, some _⟩, .have _⟩ :: _ => throw (.unsupportedHave unit)
+  | ⟨⟨.explicit stepLevel, some label⟩, .caseOf condition proof⟩ :: rest =>
+    unless stepLevel == level do throw (.unsupportedProof unit)
+    if labels.contains label then
+      throw (.duplicateStepLabel unit level label)
+    -- TLA+2 §7.4.2: `CASE P` is `ASSUME P PROVE G` for the current goal `G`. Its
+    -- proof proves `G`, and the rest of the block keeps the goal `G`. `P` is
+    -- resolved where the step is written.
+    let condition ← rewrite condition
+    let index := projected.size
+    let (withProof, plan) ← projectProof rewrite wrap unit goal
+      (projected.push (expressionUnit index none (wrap condition))) proof
+    let (withRest, tail) ←
+      projectSteps rewrite wrap unit level qedLabel qed goal (label :: labels) withProof rest
+    return (withRest, .caseOf ⟨level, label⟩ index plan tail)
+  | ⟨⟨.explicit _, none⟩, .caseOf ..⟩ :: _ => throw (.unsupportedCase unit)
   | [] =>
     match qedLabel with
     | ⟨.explicit qedLevel, name⟩ =>
@@ -1105,6 +1177,9 @@ private structure Names where
   known : List (Ident × CitedFact)
   definitions : List (Ident × Nat × Nat)
   visible : List (StepName × Nat)
+  /-- Named `CASE` steps, innermost first. Inside a step's proof its name cites
+  its condition, and after the step it cites the branch. -/
+  cases : List (StepName × CitedFact) := []
 
 /-- Resolve a fact name used in `BY`, `USE` or `HIDE`. Formulas, selectors and
 `MODULE` names are outside the profile. -/
@@ -1121,9 +1196,10 @@ private def Names.fact (names : Names) : Citation → Except Diagnostic CitedFac
     | none => throw (.hypothesisNotInScope names.unit owner label)
   | .expr (.ref (.step ⟨.explicit citedLevel, label⟩) [] []) =>
     let cited : StepName := ⟨citedLevel, label⟩
-    match names.visible.lookup cited with
-    | some index => pure (.step cited, index, [])
-    | none => throw (.stepNotInScope names.unit citedLevel label)
+    match names.cases.lookup cited, names.visible.lookup cited with
+    | some fact, _ => pure fact
+    | none, some index => pure (.step cited, index, [])
+    | none, none => throw (.stepNotInScope names.unit citedLevel label)
   | _ => throw (.unsupportedCitation names.unit)
 
 /-- Resolve a `DEF` name to its source and projected units. Only operator
@@ -1317,6 +1393,21 @@ private def resolveProof (lowerGoal : Nat → Except Diagnostic Proposition)
     let tail ← resolveProof lowerGoal names views reduced visible
       { scope with facts := scope.facts ++ [(.had fact, fact, [])] } rest
     return .have antecedentFormula factFormula justification reducedGoal fact tail
+  | .caseOf name condition proof rest => do
+    -- TLA+2 §§7.4.1–2 and tlapm (`Proof.Simplify`, `Pcase`): the step is
+    -- `ASSUME P PROVE G`. As tlapm does for a named assertion (`Proof.Gen`,
+    -- `prove_assertion`), its proof can use `P` only by citing the step's own
+    -- name, which `BY ONLY` keeps. After the step the name cites the branch,
+    -- and `P` is not usable.
+    let conditionFormula ← lowerGoal condition
+    let citing := fun (fact : CitedFact) (visible : List (StepName × Nat)) =>
+      let inScope := names visible
+      { inScope with cases := (name, fact) :: inScope.cases }
+    let justification ← resolveProof lowerGoal (citing (.caseCondition condition, condition, []))
+      views goal visible scope proof
+    let tail ← resolveProof lowerGoal (citing (.branch condition, condition, [])) views goal
+      visible scope rest
+    return .caseOf conditionFormula condition justification tail
 
 -- The parser converts numeric levels to Nat. SANY resolves a padded reference
 -- such as <01>a differently from <1>a, so require canonical spellings here.
@@ -1353,7 +1444,7 @@ public def prepare (source : String) (maxDepth : Nat := 64) : Except Diagnostic 
   for plan in plans do
     for (unit, directive) in pending.takeWhile (·.1 < plan.unit) do
       moduleScope ←
-        moduleScope.apply ⟨unit, none, [], known, definitionsBefore unit, []⟩ directive
+        moduleScope.apply ⟨unit, none, [], known, definitionsBefore unit, [], []⟩ directive
     pending := pending.dropWhile (·.1 < plan.unit)
     if let some name := plan.name then
       if !plan.hypotheses.isEmpty &&
@@ -1378,7 +1469,8 @@ public def prepare (source : String) (maxDepth : Nat := 64) : Except Diagnostic 
       known := (name, fact) :: known
   -- Directives after the last statement affect nothing, but their names must resolve.
   for (unit, directive) in pending do
-    moduleScope ← moduleScope.apply ⟨unit, none, [], known, definitionsBefore unit, []⟩ directive
+    moduleScope ←
+      moduleScope.apply ⟨unit, none, [], known, definitionsBefore unit, [], []⟩ directive
   return ⟨assumptions.reverse, theorems.reverse⟩
 
 private def matchQuantifier : (left right : Surface.Quantifier) → Option (PLift (left = right))
@@ -1497,7 +1589,8 @@ private def Obligation.checkFact (obligation : Obligation)
   | .picked unit => obligation.checkHypothesis (pickLabel unit)
   | .antecedent unit => obligation.checkHypothesis (antecedentLabel unit)
   | .had unit => obligation.checkHypothesis (haveLabel unit)
-  | .theoremDecl _ => none
+  | .caseCondition unit => obligation.checkHypothesis (caseLabel unit)
+  | .branch _ | .theoremDecl _ => none
   | .step name => do
     let some (_, ⟨goal, certificate⟩) := steps.find? (·.1 == name) | none
     let ⟨termEq⟩ ← matchTerm goal.term obligation.goal.term
@@ -1630,6 +1723,58 @@ private def Obligation.haveCertificate (obligation : Obligation)
     else none
   | _ => none
 
+/-- Recognize the complementary pairs of `Complementary`. -/
+private def complementary {signature : DataElab.ExternalSignature} :
+    (first second : Term signature) → Option (PLift (Complementary first second))
+  | .eq negated left right, .eq negated' left' right' => do
+    if flipped : negated' = !negated then
+      let ⟨sameLeft⟩ ← matchTerm left' left
+      let ⟨sameRight⟩ ← matchTerm right' right
+      return ⟨by subst flipped sameLeft sameRight; exact .equality _ _ _⟩
+    else none
+  | .mem negated element set, .mem negated' element' set' => do
+    if flipped : negated' = !negated then
+      let ⟨sameElement⟩ ← matchTerm element' element
+      let ⟨sameSet⟩ ← matchTerm set' set
+      return ⟨by subst flipped sameElement sameSet; exact .membership _ _ _⟩
+    else none
+  | condition, .not negated => do
+    if boolean : booleanValued condition = true then
+      let ⟨same⟩ ← matchTerm negated condition
+      return ⟨by subst same; exact .negation _ boolean⟩
+    else none
+  | .not negated, condition => do
+    if boolean : booleanValued condition = true then
+      let ⟨same⟩ ← matchTerm negated condition
+      return ⟨by subst same; exact .symm (.negation _ boolean)⟩
+    else none
+  | _, _ => none
+
+/-- A named `CASE` step whose proof is certified: the projected unit of its
+condition, the condition and a certificate of the goal with the condition as a
+further hypothesis. -/
+private abbrev CertifiedBranch (obligation : Obligation) :=
+  (unit : Nat) × (condition : Proposition) × ExactCertificate (obligation.withContext
+    (obligation.hypotheses ++ [⟨some (caseLabel unit), condition⟩]) obligation.goal)
+
+/-- Combine two certified `CASE` steps of the current block when they are the
+only usable facts other than domain formulas and `PICK` bodies. Their
+conditions must be complementary in the expanded terms and in the folded
+views, so the usable definitions limit the comparison as at every leaf. -/
+private def Obligation.caseCertificate (obligation : Obligation)
+    (branches : List (CertifiedBranch obligation)) (facts : List FactRef) (views : LeafViews) :
+    Option (ExactCertificate obligation) := do
+  let [(.branch first, firstPosition), (.branch second, secondPosition)] :=
+    facts.zipIdx.filter fun (fact, _) => !(fact matches .domain _ || fact matches .picked _)
+    | none
+  let ⟨_, firstCondition, firstCertificate⟩ ← branches.find? (·.1 == first)
+  let ⟨_, secondCondition, secondCertificate⟩ ← branches.find? (·.1 == second)
+  let (some firstView, some secondView) :=
+    (views.conclusion firstPosition, views.conclusion secondPosition) | none
+  unless (complementary firstView secondView).isSome do none
+  let ⟨covered⟩ ← complementary firstCondition.term secondCondition.term
+  return .caseSplit firstCondition secondCondition _ _ firstCertificate secondCertificate covered
+
 /-- Certified steps remain citable with more local hypotheses. -/
 private def liftSteps {obligation : Obligation} {hypotheses : List LocalHypothesis}
     {goal goal' : Proposition} (extra : List LocalHypothesis)
@@ -1645,29 +1790,41 @@ private def Obligation.checkProof (obligation : Obligation)
       List (CertifiedStep (obligation.withContext hypotheses goal)) → List FactRef →
       LeafViews → Option (ExactCertificate (obligation.withContext hypotheses goal)))
     (hypotheses : List LocalHypothesis) (goal : Proposition)
-    (checked : List (CertifiedStep (obligation.withContext hypotheses goal))) :
+    (checked : List (CertifiedStep (obligation.withContext hypotheses goal)))
+    (branches : List (CertifiedBranch (obligation.withContext hypotheses goal))) :
     FormulaProof → Option (ExactCertificate (obligation.withContext hypotheses goal))
   | .leaf (.byFacts ..) usable views | .leaf .obvious usable views =>
-    checkLeaf hypotheses goal checked usable.facts views
+    ((obligation.withContext hypotheses goal).caseCertificate branches usable.facts views).orElse
+      fun _ => checkLeaf hypotheses goal checked usable.facts views
   | .leaf .. => none
   | .step name asserted proof rest => do
-    let certificate ← obligation.checkProof checkLeaf hypotheses asserted checked proof
+    let certificate ← obligation.checkProof checkLeaf hypotheses asserted checked [] proof
     -- A child returns evidence for its assertion, and its local steps go out of scope.
     obligation.checkProof checkLeaf hypotheses goal
-      ((name, ⟨asserted, certificate⟩) :: checked) rest
+      ((name, ⟨asserted, certificate⟩) :: checked) branches rest
+  | .caseOf condition unit proof rest => do
+    -- The step's proof proves the goal with the condition as a further
+    -- hypothesis. The branch is not a formula step: only `caseCertificate`
+    -- consumes it, in this block and for this goal.
+    let assumed : LocalHypothesis := ⟨some (caseLabel unit), condition⟩
+    let certificate ← obligation.checkProof checkLeaf (hypotheses ++ [assumed]) goal
+      (liftSteps [assumed] checked) [] proof
+    obligation.checkProof checkLeaf hypotheses goal checked
+      (⟨unit, condition, certificate⟩ :: branches) rest
   | .witness membership domain shape instantiated rest => do
-    let domainCertificate ← obligation.checkProof checkLeaf hypotheses membership checked domain
+    let domainCertificate ←
+      obligation.checkProof checkLeaf hypotheses membership checked [] domain
     let instanceCertificate ←
-      obligation.checkProof checkLeaf hypotheses instantiated checked rest
+      obligation.checkProof checkLeaf hypotheses instantiated checked [] rest
     (obligation.withContext hypotheses goal).witnessCertificate membership instantiated shape
       domainCertificate instanceCertificate
   | .suffices sufficient justification membership reduced unit rest => do
     let assumed : LocalHypothesis := ⟨some (sufficesLabel unit), sufficient⟩
     let declared : LocalHypothesis := ⟨some (newLabel unit), membership⟩
     let justified ← obligation.checkProof checkLeaf (hypotheses ++ [assumed]) goal
-      (liftSteps [assumed] checked) justification
+      (liftSteps [assumed] checked) [] justification
     let proved ← obligation.checkProof checkLeaf (hypotheses ++ [declared]) reduced
-      (liftSteps [declared] checked) rest
+      (liftSteps [declared] checked) [] rest
     (obligation.withContext hypotheses goal).sufficesCertificate sufficient membership reduced
       unit justified proved
   | .take membership shape reduced unit rest => do
@@ -1676,7 +1833,7 @@ private def Obligation.checkProof (obligation : Obligation)
     unless shape.sameDomain .forall do none
     let declared : LocalHypothesis := ⟨some (newLabel unit), membership⟩
     let proved ← obligation.checkProof checkLeaf (hypotheses ++ [declared]) reduced
-      (liftSteps [declared] checked) rest
+      (liftSteps [declared] checked) [] rest
     let current := obligation.withContext hypotheses goal
     current.sufficesCertificate goal membership reduced unit (current.takeJustification unit)
       proved
@@ -1684,11 +1841,12 @@ private def Obligation.checkProof (obligation : Obligation)
     -- The step's proof proves the existential in the current context. The rest
     -- of the block proves the unchanged goal with the domain formula and the
     -- body at the picked constant.
-    let justified ← obligation.checkProof checkLeaf hypotheses existential checked justification
+    let justified ←
+      obligation.checkProof checkLeaf hypotheses existential checked [] justification
     let declared : LocalHypothesis := ⟨some (newLabel unit), membership⟩
     let picked : LocalHypothesis := ⟨some (pickLabel unit), instantiated⟩
     let proved ← obligation.checkProof checkLeaf (hypotheses ++ [declared, picked]) goal
-      (liftSteps [declared, picked] checked) rest
+      (liftSteps [declared, picked] checked) [] rest
     (obligation.withContext hypotheses goal).pickCertificate existential membership instantiated
       unit justified proved
   | .have antecedent fact justification reduced unit rest => do
@@ -1697,9 +1855,9 @@ private def Obligation.checkProof (obligation : Obligation)
     let assumed : LocalHypothesis := ⟨some (antecedentLabel unit), antecedent⟩
     let had : LocalHypothesis := ⟨some (haveLabel unit), fact⟩
     let justified ← obligation.checkProof checkLeaf (hypotheses ++ [assumed]) fact
-      (liftSteps [assumed] checked) justification
+      (liftSteps [assumed] checked) [] justification
     let proved ← obligation.checkProof checkLeaf (hypotheses ++ [had]) reduced
-      (liftSteps [had] checked) rest
+      (liftSteps [had] checked) [] rest
     (obligation.withContext hypotheses goal).haveCertificate antecedent fact reduced unit
       justified proved
 
@@ -1731,7 +1889,8 @@ goal as the assertion. A `PICK` step combines the certificate of its proof of
 the existential with that of the rest of its block by existential
 elimination. A `HAVE F` step on the goal `H => G` combines the certificate of
 its implicit proof of `F` from `H` with that of the rest of its block for `G`
-from `F`. -/
+from `F`. A leaf whose usable facts are two named `CASE` steps of its block,
+with complementary conditions, combines the certificates of their proofs. -/
 public def Obligation.checkExact (obligation : Obligation) : Option (ExactCertificate obligation) :=
   obligation.checkProof (fun hypotheses goal steps facts views => match otherFacts facts with
     | [] => (obligation.withContext hypotheses goal).checkDomains steps facts views
@@ -1739,7 +1898,7 @@ public def Obligation.checkExact (obligation : Obligation) : Option (ExactCertif
       if views.agree (views.conclusion 0) views.goal then
         (obligation.withContext hypotheses goal).checkFact steps fact
       else none
-    | _ => none) obligation.hypotheses obligation.goal [] obligation.proof
+    | _ => none) obligation.hypotheses obligation.goal [] [] obligation.proof
 
 private theorem Context.assumptions_mono (context : Context) {earlier current : TheoremStatement}
     (before : earlier.unit < current.unit) :
@@ -1840,7 +1999,7 @@ public def Context.checkExact (context : Context) :
         | other@(_ :: _ :: _) => context.checkRule target checked steps other views
         | [] => (context.obligation target).checkDomains steps facts views
     let certificate :=
-      obligation.checkProof checkLeaf obligation.hypotheses obligation.goal [] obligation.proof
+      obligation.checkProof checkLeaf obligation.hypotheses obligation.goal [] [] obligation.proof
     checked := ⟨statement, certificate⟩ :: checked
   return checked.reverse.map fun ⟨statement, certificate⟩ =>
     ⟨context.obligation statement, certificate⟩

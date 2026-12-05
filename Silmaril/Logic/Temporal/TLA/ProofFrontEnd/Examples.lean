@@ -1973,6 +1973,177 @@ private def implication (body : String) : String :=
   | .stepNotInScope 2 1 "b" => true
   | _ => false
 
+-- A named `CASE P` (TLA+2 §7.4.2) is `ASSUME P PROVE G` for the current goal
+-- `G`. Its proof proves `G` with `P` as a further hypothesis, which only the
+-- step's own name cites. A QED whose usable facts are two such steps with
+-- complementary conditions proves `G`. A branch is never a formula fact.
+private def caseSteps := r#"
+---- MODULE CaseSteps ----
+CONSTANT C, D, E
+Id(p) == p
+ASSUME A == D = 1
+ASSUME R == E = 3
+THEOREM Zero == ASSUME H :: C = 0 PROVE E = 3 BY ONLY R
+THEOREM Other == ASSUME H :: C # 0 PROVE E = 3 BY ONLY R
+THEOREM NotZero == ASSUME H :: ~(C = 0) PROVE E = 3 BY ONLY R
+THEOREM Split == E = 3
+<1>1. CASE C = 0 BY <1>1, Zero
+<1>2. CASE C # 0 BY <1>2, Other
+<1> QED BY ONLY <1>1, <1>2
+THEOREM Negation == E = 3
+<1>1. CASE C = 0 BY <1>1, Zero
+<1>2. CASE ~(C = 0) BY <1>2, NotZero
+<1> QED BY ONLY <1>1, <1>2
+THEOREM Reversed == E = 3
+<1>1. CASE ~(C = 0) BY <1>1, NotZero
+<1>2. CASE C = 0 BY ONLY <1>2, Zero
+<1> QED BY ONLY <1>2, <1>1
+THEOREM Membership == E = 3
+<1>1. CASE C \in D BY ONLY R
+<1>2. CASE C \notin D BY ONLY R
+<1> QED BY ONLY <1>1, <1>2
+THEOREM Used == E = 3
+<1>1. CASE C = 0
+  <2> USE <1>1
+  <2> QED BY Zero
+<1>2. CASE C # 0
+  <2>1. E = 3 BY <1>2, Other
+  <2> QED BY ONLY <2>1
+<1> USE <1>1, <1>2
+<1> QED OBVIOUS
+THEOREM Unfolded == E = 3
+<1> USE DEF Id
+<1>1. CASE Id(C = 0) BY <1>1, Zero
+<1>2. CASE ~(C = 0) BY <1>2, NotZero
+<1> QED BY ONLY <1>1, <1>2
+THEOREM InStep == E = 3
+<1>1. E = 3
+  <2>1. CASE C = 0 BY <2>1, Zero
+  <2>2. CASE C # 0 BY <2>2, Other
+  <2> QED BY ONLY <2>1, <2>2
+<1> QED BY ONLY <1>1
+THEOREM AfterTake == \A x \in D : E = 3
+<1> TAKE x \in D
+<1>1. CASE x = C BY ONLY R
+<1>2. CASE x # C BY ONLY R
+<1> QED BY ONLY <1>1, <1>2
+THEOREM Missing == E = 3
+<1>1. CASE C = 0 BY <1>1, Zero
+<1>2. CASE C # 0
+<1> QED BY ONLY <1>1, <1>2
+THEOREM Incomplete == E = 3
+<1>1. CASE C = 0 BY <1>1, Zero
+<1>2. CASE C = 1 BY ONLY R
+<1> QED BY ONLY <1>1, <1>2
+THEOREM OneBranch == E = 3
+<1>1. CASE C = 0 BY <1>1, Zero
+<1> QED BY ONLY <1>1
+THEOREM Unconditional == E = 3
+<1>1. CASE C = 0 BY <1>1, Zero
+<1>2. E = 3 BY ONLY <1>1
+<1> QED BY ONLY <1>2
+THEOREM Uncited == E = 3
+<1>1. CASE C = 0 BY Zero
+<1>2. CASE C # 0 BY <1>2, Other
+<1> QED BY ONLY <1>1, <1>2
+THEOREM UseOnly == E = 3
+<1>1. CASE C = 0
+  <2> USE <1>1
+  <2> USE ONLY A
+  <2> QED BY Zero
+<1>2. CASE C # 0 BY <1>2, Other
+<1> QED BY ONLY <1>1, <1>2
+THEOREM Sibling == E = 3
+<1>1. CASE C = 0 BY <1>1, Zero
+<1>2. CASE C # 0 BY <1>1, Zero
+<1> QED BY ONLY <1>1, <1>2
+THEOREM After == C = 0
+<1>1. CASE C = 0 BY <1>1
+<1> QED OBVIOUS
+THEOREM Hidden == E = 3
+<1>1. CASE Id(C = 0) BY ONLY R
+<1>2. CASE ~(C = 0) BY ONLY R
+<1> QED BY ONLY <1>1, <1>2
+THEOREM NonBoolean == E = 3
+<1>1. CASE C BY ONLY R
+<1>2. CASE ~C BY ONLY R
+<1> QED BY ONLY <1>1, <1>2
+THEOREM Swapped == E = 3
+<1>1. CASE C = 0 BY ONLY R
+<1>2. CASE 0 # C BY ONLY R
+<1> QED BY ONLY <1>1, <1>2
+THEOREM Three == E = 3
+<1>1. CASE C = 0 BY ONLY R
+<1>2. CASE C = 1 BY ONLY R
+<1>3. CASE C \notin {0, 1} BY ONLY R
+<1> QED BY ONLY <1>1, <1>2, <1>3
+THEOREM ExtraFact == E = 3
+<1>1. CASE C = 0 BY ONLY R
+<1>2. CASE C # 0 BY ONLY R
+<1> QED BY <1>1, <1>2, A
+THEOREM Changed == C = 0 => E = 3
+<1>1. CASE D = 1 BY ONLY R
+<1>2. CASE D # 1 BY ONLY R
+<1> HAVE C = 0
+<1> QED BY ONLY <1>1, <1>2
+====
+"#
+
+#guard match prepare caseSteps with
+  | .ok context =>
+    decide (context.checkExact.map (fun ⟨o, cert⟩ => (o.unit, cert.isSome)) =
+      [(4, true), (5, true), (6, true), (7, true), (8, true), (9, true), (10, true), (11, true),
+       (12, true), (13, true), (14, true), (15, false), (16, false), (17, false), (18, false),
+       (19, false), (20, false), (21, false), (22, false), (23, false), (24, false), (25, false),
+       (26, false), (27, false), (28, false)]) &&
+    -- In its proof the step's name cites the condition, under `ONLY` as well.
+    -- After the step it cites the branch, which QED consumes.
+    (match context.theorems[3]? with
+      | some statement => match statement.proof with
+        | .caseOf _ a (.leaf (.byFacts false [.caseCondition b, .theoremDecl 4] []) _ _)
+            (.caseOf _ c (.leaf (.byFacts false [.caseCondition d, .theoremDecl 5] []) _ _)
+              (.leaf (.byFacts true [.branch e, .branch f] [])
+                ⟨[.branch e', .branch f'], []⟩ _)) =>
+          a == b && c == d && a == e && c == f && e == e' && f == f' && a != c
+        | _ => false
+      | none => false) &&
+    -- Without the citation the condition is not usable in the step's proof,
+    -- and `USE ONLY` drops it.
+    (match context.theorems[15]?, context.theorems[16]? with
+      | some uncited, some useOnly => match uncited.proof, useOnly.proof with
+        | .caseOf _ _ (.leaf _ ⟨[.theoremDecl 4], []⟩ _) _,
+          .caseOf _ _ (.leaf _ ⟨[.theoremDecl 4, .assumption 2], []⟩ _) _ => true
+        | _, _ => false
+      | _, _ => false) &&
+    decide ((context.theorems[11]?.map (·.proof)).any fun
+      | .caseOf _ _ _ (.caseOf _ _ (.leaf .missing _ _) _) => true
+      | _ => false)
+  | .error _ => false
+
+private def caseRejected (body : String) (test : Diagnostic → Bool) : Bool :=
+  rejected ("CONSTANT C, D\nVARIABLE v\nTHEOREM T == C = 0\n" ++ body) test
+
+-- Only a named step. Its condition is resolved where the step is written and
+-- has constant level.
+#guard caseRejected "<1> CASE C = 0 OBVIOUS\n<1> QED OBVIOUS" fun
+  | .unsupportedCase 2 => true
+  | _ => false
+#guard caseRejected "<1>1. CASE x = 0 OBVIOUS\n<1> QED OBVIOUS" unknownX
+#guard caseRejected "<1>1. CASE v = 0 OBVIOUS\n<1> QED OBVIOUS" fun
+  | .expectedConstant .. => true
+  | _ => false
+#guard caseRejected "<1>1. CASE C = 0 BY <1>1\n<1>1. CASE C # 0 OBVIOUS\n<1> QED BY <1>1" fun
+  | .duplicateStepLabel 2 1 "1" => true
+  | _ => false
+-- A later step is not in scope, and a step of a closed block is not either.
+#guard caseRejected "<1>1. CASE C = 0 BY <1>2\n<1>2. CASE C # 0 OBVIOUS\n<1> QED BY <1>1, <1>2" fun
+  | .stepNotInScope 2 1 "2" => true
+  | _ => false
+#guard caseRejected
+  "<1>1. C = 0\n  <2>1. CASE C = 0 BY <2>1\n  <2> QED BY <2>1\n<1> QED BY <2>1" fun
+  | .stepNotInScope 2 2 "1" => true
+  | _ => false
+
 end
 
 universe u
@@ -1988,7 +2159,7 @@ example {V : Type u} (obligation : Obligation) (model : Interpretation V)
 
 -- Certificate soundness, including DEF-checked leaves, leaves using USE context,
 -- label selections, WITNESS steps, SUFFICES ASSUME NEW steps, TAKE steps,
--- PICK steps and HAVE steps, uses only the standard axioms.
+-- PICK steps, HAVE steps and CASE splits, uses only the standard axioms.
 /--
 info: 'Silmaril.Logic.Temporal.TLA.ProofFrontEnd.Context.checkExact_sound' depends on axioms: [propext,
  Classical.choice,
