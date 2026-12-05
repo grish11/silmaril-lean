@@ -143,7 +143,18 @@ Unknown names, cyclic or unknown aliases, unreadable literals, `(@string …)` g
        those fields deleted.
 
    The checked lexer could not read annotations with nested groups or nested annotations.
-   #7772 extends it; this branch carries that commit.
+   #7772 extends it; this branch carries its commits. #7772 proves that every reading the
+   lexer gave before is unchanged (`sexpWatFullExec?_of_v0`) and pins the accepted and
+   rejected annotation forms.
+
+   **Scope.** This is a *lexical* relation: the rendering is a valid Core 3.0 token and
+   bracket structure, and its strings and identifiers denote what was rendered. It does
+   not show that the reading parses as a module, and it does not show which module it
+   would be. Because annotations are whitespace in Core 3.0, it cannot recover the hints;
+   it shows by design that they are absent. Whole-module parsing and metadata
+   reconstruction rest on items 4 and 5 below: golden bytes, and external readers
+   (`wax`, and `wasm-tools`, which rebuilds `branch_hint` but not the other hint
+   sections). They are not proved here.
 4. **Checked on complete modules: compiler output** (golden tests, not proofs).
    - `Wat.ModuleTests` holds four modules as `Text.Module` values: `text.wat`,
      `families.wat`, `module.wat`, and `boundary.wat` with its specialized and desugared
@@ -152,7 +163,7 @@ Unknown names, cyclic or unknown aliases, unreadable literals, `(@string …)` g
      (comment and blank lines dropped). That includes names, hints, `target_features`,
      import groups and `Declare_refs`.
    - `Wat.Tests` checks individual functions.
-5. **Not proved: reader soundness of whole modules.** `modules.py` has `wasm-tools`
+5. **Not proved: whole-module parsing and metadata reconstruction (external evidence only).** `modules.py` has `wasm-tools`
    1.262.0 read each plain rendering, validates it with explicit features, and compares
    the payload and custom sections with the reference binary. The payload agrees,
    up to implicit type numbering for `families`. `branch_hint` and `name` agree, except
