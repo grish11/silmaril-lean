@@ -68,13 +68,33 @@ slice), **open**.
 
 ## Bridges to existing models
 
-These are planned after the paper's own development is checked; none are claimed
-yet.
+The SC bridge is checked; the others are planned.
 
-* **SC.** A program order whose TSO-consistent order is a linearisation of `P`
-  (every write flushed immediately) should match the SC heap step
-  `Silmaril.Memory.SC.Step` of `Silmaril.X86.MemoryModel.Tso`'s word layer, and
-  Track A / TreeSC traces in `Silmaril.Logic.BrookesSC`.
+* **SC** (done for finite program orders and traces). [`Silmaril.X86.MemoryModel.SparcTsoSC`][sc-thms]
+  relates Def. 2.3 to the SC heap step `Silmaril.Memory.SC.Step` (re-exported by
+  `Silmaril.X86.MemoryModel.Tso`). The paper describes SC only informally (§1).
+  An `SCLinearization P es` lists the events of `P` in the order of an SC trace
+  `es` (`load ↦ x = v`, `store ↦ x := v`, `fence ↦ δ`, threads dropped) and
+  extends `<_P`.
+  * `tsoConsistent_iff_execution`: its position order is TSO-consistent from a total
+    heap `h` iff `es` has an SC execution from `h`. Axiom Vb never applies to an
+    order that extends `<_P` (`not_axVb`), so every read uses the latest write
+    (`execution_iff_readsLatest`).
+  * `exists_execution_of_tsoConsistent`: every strict total order that extends a
+    finite program order and is TSO-consistent from `h` comes from such a trace.
+  * `execution_of_tsoConsistent`: a partial initial state `σ` gives SC executions
+    from every total heap extending `σ`. `latestIs_final` describes the final heap.
+  * The §2.2 example is checked on both sides. The TSO-consistent order
+    `x=2<x:=2<x=3<x:=3`, which does not extend `<_P`, has no SC execution from any
+    heap, so TSO-consistent total orders and SC executions differ exactly by the
+    linearisation requirement.
+
+  Open: infinite program orders and executions; the `P_PO` denotation of §3.2
+  (`Cmd.ppo`), relating `Exec(p)` to SC runs of `p`; the two-thread `Concurrent`
+  interface (a linearisation of `ofList l ∥ ofList r` is a `shuffles l r` trace);
+  and Track A / TreeSC traces of `Silmaril.Logic.BrookesSC`, whose
+  `Concrete.Store.step` is a separate SC store with mutexes and per-cell value
+  types (not yet related). Neither the axioms nor `SC.Step` has read-modify-write.
 * **Operational FIFO TSO.** Per-thread FIFO buffers in
   `Silmaril.X86.MemoryModel.Tso.State` with `Flush` and `WeakStep` correspond to
   the paper's `split`-based buffer lists. The planned bridge relates linearisations
@@ -88,3 +108,4 @@ yet.
 [pomset-thms]: ../../Silmaril/Semantics/Pomset/Thms.lean
 [axioms-defs]: ../../Silmaril/Semantics/SparcTso/Axioms/Defs.lean
 [axioms-thms]: ../../Silmaril/Semantics/SparcTso/Axioms/Thms.lean
+[sc-thms]: ../../Silmaril/X86/MemoryModel/SparcTsoSC/Thms.lean
