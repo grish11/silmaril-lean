@@ -39,7 +39,11 @@ configurations in three modes:
 - binary, or its refusal where a guard stays open.
 
 `WAX_CANDIDATE_STRICT=1` enforces the Wax-WAT verdicts only; `WAX_CANDIDATE_STRICT=all`
-enforces all three. -/
+enforces all three. A refusal counts only with the mode's own diagnostic, the reference's
+`cannot be desugared to plain WebAssembly text` or `cannot be emitted to the WebAssembly
+binary format`. A crash, a missing output file, or any other failure fails a strict run.
+Setting the strict flag without a candidate is an error. The production lowering of
+statement guards on main is #8075. -/
 
 namespace Silmaril.Wasm.Wax.Full.Wat.CondTests
 
