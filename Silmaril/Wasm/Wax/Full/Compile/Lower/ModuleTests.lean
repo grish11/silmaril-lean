@@ -304,6 +304,19 @@ def exactG : Module Loc :=
 #guard (lowerModule exactG { features := [(.customDescriptors, true)] }).toOption.isSome
 #guard (lowerModule exactG).toOption.isNone
 
+/-! ### Repeated parameter names (`check_unique_param_names`)
+
+`fn f(x: i32, x: i32) -> i32 { x }` is rejected by `wax` v0.3.0 with "Several parameters
+have the same name 'x'", not lowered (#8013). -/
+
+#guard rejectsMentioning [fnE "f" [] [("x", .i32), ("x", .i32)] [.i32]]
+  "Several parameters have the same name 'x'."
+#guard rejectsMentioning [fnE "f" [] [("x", .i32), ("y", .i32), ("x", .i64)] [.i32]]
+  "Several parameters have the same name 'x'."
+#guard (lowerModule [fnE "f" [] [("x_1", .i32), ("x", .i32)] [.i32]]).toOption.isSome
+#guard rejectsMentioning [fld (.type_ [⟨(id "ft", ⟨.func (sig [("a", .i32), ("a", .i32)] []), none, true, none, none⟩), l⟩])]
+  "Several parameters have the same name 'a'."
+
 end
 
 end Silmaril.Wasm.Wax.Full.Lower.ModuleTests
