@@ -3,6 +3,7 @@ module
 public import Silmaril.Semantics.SparcTso.Execution.Defs
 import Silmaril.Proofs.Semantics.SparcTso.Execution.Basic
 import Silmaril.Proofs.Semantics.SparcTso.Execution.Examples
+import Silmaril.Proofs.Semantics.SparcTso.Execution.Chain
 
 /-!
 # SPARC TSO: laws and examples of executions
@@ -56,6 +57,17 @@ theorem lin_of_pairwise {P : Pomset.{u} (Act Loc Val)} (es : List P.E) (hnd : es
   Proofs.Semantics.SparcTso.Execution.lin_of_pairwise es hnd hall hpw
 
 variable [DecidableEq Loc]
+
+/-- The `⊇` half of Cor. 3.7 for chains: if `P` is the chain `e₁ < ⋯ < eₙ` (listed by
+`segs`, every event once) and `Λ = E₀;{e₁};E₁;⋯;{eₙ};Eₙ`, then
+`⟦E₀⟧* ◁ ⟦λ₁⟧ ◁ ⟦E₁⟧* ◁ ⋯ ◁ ⟦λₙ⟧ ◁ ⟦Eₙ⟧* ⊆ ⟦P⟧_Λ`. Built from `FP.seq` and `FP.act`.
+To be superseded by the footprint development's Cor. 3.7 (both inclusions). -/
+theorem FP.of_chain {P : Pomset.{u} (Act Loc Val)} (segs : List (P.E × List (Loc × Val)))
+    (hne : segs ≠ []) (hpw : (segs.map Prod.fst).Pairwise P.lt)
+    (hall : ∀ e, e ∈ segs.map Prod.fst) (E₀ : List (Loc × Val)) (s : Footstep Loc Val)
+    (hs : s ∈ seqFp (envFp E₀) (chainFp (segs.map fun p => (P.label p.1, p.2)))) :
+    FP P (chainEnv E₀ segs) s :=
+  Proofs.Semantics.SparcTso.Execution.chain_mem segs hne hpw hall E₀ s hs
 
 /-- Every location touched by an event of `P` has its buffer location in the
 requirement `σ` of every footstep `(σ, τ) ∈ ⟦P⟧_Λ`. -/

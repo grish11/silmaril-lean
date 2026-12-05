@@ -61,7 +61,7 @@ dependency), **open**.
 | # | Paper item | Lean | Status |
 | --- | --- | --- | --- |
 | X1 | `⟦P⟧⁰_Λ`, `Exec(P)`, `Exec(p)`, TSO executable | `zeroFp`, `Lin`, `BState.Sub`, `Exec`, `Executable`, `Cmd.exec`, `Cmd.Executable`, `FCmd.exec`, `Exec.mem_iff`, `Cmd.mem_exec_iff` | done |
-| X2 | Basic laws of executions; well-defined up to isomorphism | `Lin.gamma`, `Lin.finite`, `Lin.iso`, `Exec.iso`, `lin_of_pairwise`, `Exec.finite_events`, `Exec.finite`, `Exec.zeta`, `Exec.upd_snd`, `FP.buf_isSome`, `Exec.buf_eq_zero` | done |
+| X2 | Basic laws of executions; well-defined up to isomorphism; `⊇` of Cor. 3.7 for chains | `FP.of_chain`, `chainFp`, `chainEnv`, `Lin.gamma`, `Lin.finite`, `Lin.iso`, `Exec.iso`, `lin_of_pairwise`, `Exec.finite_events`, `Exec.finite`, `Exec.zeta`, `Exec.upd_snd`, `FP.buf_isSome`, `Exec.buf_eq_zero` | done |
 | X3 | Dekker fails under TSO: the second Dekker TSO pomset of §3.3 is executable from `x = y = 0` (with `Λ` such that `y=0 < y:=1`, `x=0 < x:=1`, by `Par` then `Seq`) | `ExecutionExamples.dekker₂`, `dekkerΛ`, `allAt`, `dekker_lin`, `dekker_fp`, `dekker_exec`, `dekker_executable`, `dekker_final` | done (pomset level) |
 | X4 | IRIW: the pomset `x̄:=1→x:=1 ∥ ȳ:=1→y:=1 ∥ x=1→y=0 ∥ y=1→x=0` is not executable | — | blocked: F13a |
 | X5 | Peterson: `x̄:=1→x:=1→x=2 ∥ x̄:=2→x:=2→x=1` is not executable | — | blocked: F13a |
@@ -86,12 +86,42 @@ They belong to the footprint development and are not reproved here.
   * Prop. 3.5 (SP shape, row F13, done) is not needed: both pomsets are
     parallel compositions of chains.
 
-  With these, the paper's arguments reduce to finite footstep computations:
-  * IRIW: the reader `y=1 → x=0` under `Λ₄` with `x:=1 <_{Λ₄} y:=1`.
-  * Peterson: `{([x:0],[x:2])} ◁ ⟦x=1⟧ = ∅`.
+  The litmus proofs need these in the following form. The names are placeholders
+  for whatever the footprint development publishes.
+  * *Component inversion.* Let `P` be finite and `D` a union of connected
+    components of `<_P`: no `D`-event is comparable with a non-`D` event, as in
+    `FP.par`. Then every `s ∈ FP P Λ s` arises from `FP.par` at that `D`:
+    `s = (σ₁ ∪ σ₂, τ₁ ∪ τ₂)`, where `(σ₁, τ₁)` and `(σ₂, τ₂)` are footsteps of
+    `P↾D` and `P↾¬D` under `Λ.filterMap (Slot.parProj D)` and its complement,
+    all four states satisfy `ζ`, and `σ₁ ⇑ σ₂`. The statement must hold for
+    *every* such `D`, not just the cut a given derivation happened to use.
+    IRIW's four threads would otherwise need re-association (`pomsetFp_par_assoc`
+    is on `main`).
+  * *Chain inversion.* Let `P` be linear, listed by `es` (`Pairwise P.lt`,
+    covering), and let `Λ = E₀;{e₁};E₁;⋯;{eₙ};Eₙ` with foreign writes `Eᵢ`. Then
+    `FP P Λ ⊆ ⟦E₀⟧* ◁ ⟦λ₁⟧ ◁ ⟦E₁⟧* ◁ ⋯ ◁ ⟦λₙ⟧ ◁ ⟦Eₙ⟧*`. This is the converse of
+    `FP.of_chain`. #7811 already gives the outer
+    `⟦E₀⟧* ◁ – ◁ ⟦E₁⟧*` (`pomsetFp_env`).
 
-  `Footprint.Thms` already provides `seqFp_read_buffered`, `mem_envFp_iff` and
-  Prop. 3.9 for those computations.
+  Given these, the remaining steps are finite set-level computations in this
+  module. They need nothing more from the footprint development:
+  * **Peterson.** Take `Λ ∈ Lin(P)`. By symmetry, `x:=1 <_Λ x:=2`. Component
+    inversion at `D` = the first row puts the foreign write `x:=1` before
+    `x:=2` in `Λ₂`. Chain inversion reduces to footsteps of
+    `⟦E₀⟧* ◁ ⟦x̄:=2⟧ ◁ ⟦E₁⟧* ◁ ⟦x:=2⟧ ◁ ⟦x=1⟧` with an empty-buffer requirement.
+    `ζ` forces `x̄:2₁`, so `x:=2` leaves `x:2, x̄:v₀`, and `⟦x=1⟧` then needs
+    `x:1` or `x̄:1ₙ₊₁`. Both contradict the `◁` side condition. This is the
+    paper's `{([x:0],[x:2])} ◁ ⟦x=1⟧ = ∅`, without fixing the initial value.
+  * **IRIW.** By symmetry, `x:=1 <_Λ y:=1`. Component inversion isolates the
+    fourth thread `y=1 → x=0` under `Λ₄`, whose foreign writes are `x:=1, y:=1`
+    in that order. The read `y=1` with an empty buffer must follow `y:=1`, hence
+    `x:=1`. The read `x=0` comes later still, with no buffered `x`, and
+    contradicts `x:1`.
+* **Exec interface stability.** `Exec`, `Lin`, `zeroFp`, `BState.Sub`,
+  `Cmd.exec`/`FCmd.exec` and the laws in `Execution.Thms` are the interface for
+  the FIFO/SC bridges and for §4. The litmus work adds theorems only; it does not
+  change these definitions. Any change goes through a separate pull request that
+  names those consumers.
 * **X7 (programs)** no longer waits on isomorphism invariance. Row F12a
   (`FP.iso_iff`, `Gamma.iso_iff`) is done, and `Exec.iso` transports executions
   along `Pomset.Iso`, so `Cmd.ptso`'s concrete `Sum`/`Subtype` carriers can be
@@ -103,9 +133,10 @@ They belong to the footprint development and are not reproved here.
   * For Peterson, rows X5 and X6 and a case analysis over `P_TSO(p)`.
 
 The positive Dekker example needs only the `⊇` half of Cor. 3.7 for chains. It is
-proved as the internal construction helper `Execution.chain_mem` (in
-`Proofs/…/Execution/Chain.lean`), which is not exported from the header. It
-should be replaced by the footprint development's Cor. 3.7 once that lands.
+published as `FP.of_chain` (with `chainFp`, `chainEnv`) in `Execution.Thms`, at the
+request of the FIFO bridge (#7800 discussion). It should be superseded by the
+footprint development's Cor. 3.7 once that lands; `FP.of_chain` then becomes a
+corollary with the same statement.
 
 ### §3.6 (row X8)
 

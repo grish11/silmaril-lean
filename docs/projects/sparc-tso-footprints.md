@@ -111,6 +111,24 @@ the pomset footprint relation, on `Silmaril.Semantics.Pomset`.
   A pomset with a footstep is finite (`FP.finite_events`), so the infinite case
   of `;` never meets footprints.
 
+## Environments and the final state
+
+* **Cor. 3.16** holds for every list `Λ`, not only `Λ ∈ Γ(P)`. `globalWrites Λ`
+  is `Λ↾A_w`. `FP.final_glob` gives `τ(x) = lastWrite (Λ↾A_w) x`, and
+  `FP.final_eq_lookup` states the same with the §3.3 `β` (`Buf.lookup`).
+* **`Par`'s `τ₁ ⇑ τ₂` premise is redundant.** The two `Par` environments keep
+  every global write (`globalWrites_parProj`), and the final buffers are empty.
+  `FP.par_of_zeta` is the rule without that premise. The interface of `FP` is
+  unchanged.
+* **Prop. 3.6 for one component.** `⟦P⟧_{E₀;Λ;E₁} = ⟦E₀⟧* ◁ ⟦P⟧_Λ ◁ ⟦E₁⟧*`
+  holds for every `Λ`, with no `Γ` hypothesis.
+* **Correction: Prop. 3.6 needs nonempty components.** `⟦∅⟧_Λ = ∅`
+  (`pomsetFp_empty`), while `([ ],[ ]) ∈ ⟦δ⟧_{[δ]}` (`unit_mem_skip`). Since
+  `δ = δ;∅`, the literal statement for `n = 2` fails when `P₂ = ∅`: its left
+  side is nonempty and its right side contains the factor `⟦∅⟧_{Λ₂} = ∅`. The
+  intended statement assumes every `Pᵢ` nonempty, as for the SP components the
+  paper applies it to.
+
 ## Coverage
 
 Numbers follow the v4 PDF, where definitions and results of §3 share one counter:
@@ -141,8 +159,10 @@ Status: **done** (checked, no `sorry`), **next**, **open**.
 | F9a | Cor. 3.16 for environment footprints: `τ(x) = β_L(x)` | `lastWrite_eq_lookup`, `envFp_final_eq_lookup` | done |
 | F12a | Invariance of `⟦P⟧_Λ` and `Γ(P)` under isomorphism and under re-association (stated in the paper without proof) | `Slot.map`, `FP.iso_iff`, `pomsetFp_iso`, `Gamma.iso_iff`, `pomsetFp_seq_assoc`, `pomsetFp_par_assoc` | done |
 | F13 | Prop. 3.5: only SP pomsets have footprints; they are also finite | `Pomset.SP`, `SP.of_iso`, `SP.seq_of`, `SP.par_of`, `SP.of_pomsetFp_nonempty`, `FP.sp`, `FP.finite_events` | done |
-| F13a | Prop. 3.6, Cor. 3.7, Prop. 3.8 for `⟦P⟧_Λ` | — | next |
-| F14 | Characteristic and differential; Props. 3.10, 3.11, Cor. 3.12, Lemma 3.13, Cor. 3.14, Prop. 3.15, Cor. 3.16 | — | open |
+| F13a | Prop. 3.6 for one component: `⟦P⟧_{E₀;Λ;E₁} = ⟦E₀⟧* ◁ ⟦P⟧_Λ ◁ ⟦E₁⟧*` | `pomsetFp_env_left`, `pomsetFp_env_right`, `pomsetFp_env`; `FP.mem` | done |
+| F13b | Prop. 3.6 for `n ≥ 2` (nonempty `Pᵢ`), Cor. 3.7, Prop. 3.8 for `⟦P⟧_Λ` | — | next |
+| F14a | Cor. 3.16: `τ↾Loc = β(Λ↾A_w)` for every footstep (no `Γ` hypothesis needed); the `Par` premise `τ₁ ⇑ τ₂` is derivable | `globalWrites`, `FP.final_glob`, `FP.final_eq_lookup`, `FP.compat_final`, `FP.par_of_zeta`, `globalWrites_parProj` | done |
+| F14 | Characteristic and differential; Props. 3.10, 3.11, Cor. 3.12, Lemma 3.13, Cor. 3.14, Prop. 3.15 | — | open |
 
 ## Notes and potential corrections
 

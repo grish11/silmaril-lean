@@ -11,9 +11,9 @@ A sufficient condition for membership in `⟦P⟧_Λ` when `P` is a chain
 footstep of `⟦E₀⟧* ◁ ⟦λ₁⟧ ◁ ⟦E₁⟧* ◁ ⋯ ◁ ⟦λₙ⟧ ◁ ⟦Eₙ⟧*` is in `⟦P⟧_Λ`, by repeated
 `Seq` splits off the first event.
 
-This is only the `⊇` half of Cor. 3.7, kept internal to the execution examples.
-The corollary itself (both inclusions, stated for `Γ(P)`) belongs to the footprint
-development and is not published here.
+This is only the `⊇` half of Cor. 3.7. It is restated publicly as `FP.of_chain` in
+`Execution.Thms` for downstream bridges. The corollary itself (both inclusions)
+belongs to the footprint development and should supersede it.
 -/
 
 @[expose] public section
@@ -25,16 +25,6 @@ open Silmaril.Semantics Silmaril.Semantics.SparcTso Pomset BState Footstep
 universe u v w
 
 variable {Loc : Type v} {Val : Type w} [DecidableEq Loc]
-
-/-- `⟦λ₁⟧ ◁ ⟦E₁⟧* ◁ ⋯ ◁ ⟦λₙ⟧ ◁ ⟦Eₙ⟧*`, right-nested, with unit `{([ ],[ ])}`. -/
-def chainFp : List (Act Loc Val × List (Loc × Val)) → Set (Footstep Loc Val)
-  | [] => unitFp
-  | (a, E) :: r => seqFp (seqFp a.footprint (envFp E)) (chainFp r)
-
-/-- The environment `E₀;{e₁};E₁;⋯;{eₙ};Eₙ`. -/
-def chainEnv {P : Pomset.{u} (Act Loc Val)} (E₀ : List (Loc × Val))
-    (segs : List (P.E × List (Loc × Val))) : List (Slot P) :=
-  E₀.map .inr ++ segs.flatMap fun p => .inl p.1 :: p.2.map .inr
 
 omit [DecidableEq Loc] in
 theorem mem_seqFp {A B : Set (Footstep Loc Val)} {s₁ s₂ : Footstep Loc Val} (h₁ : s₁ ∈ A)
