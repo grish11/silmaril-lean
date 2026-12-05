@@ -307,7 +307,7 @@ supply this witness by copying a name or other metadata. -/
 inductive FixedNativeIneligible where
   | generator
   | builtinFunction
-  | traceback | code | frame | method | slice
+  | traceback | code | frame | method | slice | cell
 
 def fixedNativeIneligible? : Value → Option FixedNativeIneligible
   | .stockBuiltin .generatorType => some .generator
@@ -317,6 +317,7 @@ def fixedNativeIneligible? : Value → Option FixedNativeIneligible
   | .stockBuiltin .frameType => some .frame
   | .stockBuiltin .methodType => some .method
   | .stockBuiltin .slice => some .slice
+  | .stockBuiltin .cellType => some .cell
   | _ => none
 
 def FixedNativeIneligible.typeName : FixedNativeIneligible → String
@@ -327,6 +328,7 @@ def FixedNativeIneligible.typeName : FixedNativeIneligible → String
   | .frame => "frame"
   | .method => "method"
   | .slice => "slice"
+  | .cell => "cell"
 
 /-- Build a protected local class from its already expanded bases. With a
 certified ineligible singleton, the stock namespace and body precede the
