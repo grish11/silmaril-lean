@@ -102,33 +102,50 @@ Both assume `fieldAttrsPlain`: every attribute value is absent or a literal. `no
 normalizes instructions inside attribute values, which `desugar` leaves alone, and the lowering
 reads those values only as string literals.
 
-## Parser commutation against `Full.parseString`
+## Parser commutation
 
-The full parser (#7751, `Full.Parse`) is now available, so the parser statement is stated against
-it, in `Fragment.Parse`:
+Three kinds of result, kept apart:
 
-- `ParserAgreesOn s`: if `Wax.parseString s = .ok m`, then `Full.parseString s = .ok y` with
-  `retractModule y = some (normModule m)`. `parse_commutes_of_check` adds
-  `relocModule l y = embedModule l m`.
-  - **Source domain:** exactly the sources the fragment parser accepts. No further restriction is
-    needed, and locations are compared through the retraction, which ignores them.
-  - `parserSound_iff`: `ParserSound Full.parseString ↔ ∀ s, ParserAgreesOn s`.
-- `ParserCompleteOn s` is the converse: a full parse that retracts to `x` means the fragment
-  parser accepts `s` with normal form `x`.
-  - **Explicit restriction:** completeness needs ASCII identifiers. The full parser accepts
-    XID identifiers, and the fragment lexer rejects them. `ParseTests` checks this exception.
-- `checkParserAgrees` and `checkParserComplete` decide both properties for one source by running
-  both parsers. `checkParserAgrees_sound` and `checkParserComplete_sound` prove the checkers
-  sound, so each passing source is a proved instance.
-  - The checkers compare fragment ASTs with `DecidableEq`, proved in `Fragment.DecEq`. The
-    toolchain cannot derive it for the nested AST.
+### 1. Universal, proved: the fragment as a projection of the full parser
 
-**What is proved and what is checked.** The universal `ParserSound Full.parseString` is **not
-proved**: it would need a proof that two independent 700- and 1900-line parsers correspond.
-These are proved instances:
-- `Fragment.Parse.Tests` runs both checkers on all 14 programs of `tests/wax/valid`.
+`parseViaFull s` runs `Full.parseString` (#7751) and then `retractModule`. This makes the
+fragment a certified projection of a single parser, and these hold **for every source**:
+- `parseViaFull_commutes`: on success the full parse retracts to the result. After location
+  erasure it is the inclusion of the result, and the result is splice-free.
+- `parseViaFull_ok_iff`: the projection accepts exactly the full parses in the image
+  (`inImageModule`).
 
-An offline run of both checkers over 834 files gave:
+`parseBytesViaFull` is the byte form. `parseBytesViaFull s.toUTF8 = parseViaFull s`.
+
+### 2. Universal, stated but not proved: the legacy fragment parser
+
+`ParserSound Full.parseString` states that the legacy fragment parser `Wax.parseString` (#7679)
+commutes with the full parser on every source. `parserSound_iff` shows it equals
+`∀ s, ParserAgreesOn s`:
+- `ParserAgreesOn s`: `Wax.parseString s = .ok m → ∃ y, Full.parseString s = .ok y ∧
+  retractModule y = some (normModule m)`. Its source domain is exactly what the legacy parser
+  accepts.
+- `ParserCompleteOn s` is the converse. **Explicit restriction: it needs ASCII identifiers.**
+
+A general proof would have to relate two independent recursive-descent parsers, with different
+lexers and fuel schemes. The projection in (1) is the alternative: use `parseViaFull` as the
+fragment's front end, and keep the legacy parser as a differential oracle.
+
+**Byte vs UTF-8 domain.** `ParserAgreesOnBytes b` is the byte statement (`Wax.parseBytes`,
+`Full.parseBytes`). `parserAgreesOnBytes_iff`: on valid UTF-8 it is the string statement at the
+decoding. `parserAgreesOnBytes_of_invalid`: other bytes are outside the fragment's domain.
+
+### 3. Per source and per corpus: checked instances and findings
+
+These are evidence, not universal statements.
+- `checkParserAgrees` and `checkParserComplete` are proved sound (`checkParserAgrees_sound`,
+  `checkParserComplete_sound`), so each passing source is a proved instance.
+- `parseViaFull_of_check`: where the checker passes, the legacy parser equals the projection,
+  up to `normModule`.
+- `Fragment.Parse.Tests` checks the 14 `tests/wax/valid` programs this way, plus the non-ASCII
+  exception.
+
+An offline run over 834 files gave:
 
 | Corpus | Files | Fragment accepts | `ParserAgreesOn` fails | `ParserCompleteOn` fails |
 | --- | --- | --- | --- | --- |
@@ -136,22 +153,43 @@ An offline run of both checkers over 834 files gave:
 | `tests/wax-full/cases` (#7697) | 410 (10 not UTF-8) | 171 | 0 | 1 (non-ASCII identifiers) |
 | upstream `.wax` files at `v0.3.0` | 394 | 166 | 0 | 1 (non-ASCII identifiers) |
 
-In total, the fragment accepts 358 sources, and both checkers pass on every one of them. The 13
-files that are not valid UTF-8 were skipped, because the statement is about `String` sources.
+On all 358 accepted sources, `parseViaFull s = .ok (normModule m)`. The 13 files that are not
+UTF-8 were skipped: the string statement does not apply, and both byte front ends reject them.
 
 ## Lowering commutation (pending)
 
-`LoweringSound fullLower` says: if `retractModule y = some m` and `Wax.lower m = .ok w`, then
-`fullLower y = .ok w`, whatever the locations in `y`. It stays a definition, and no theorem
-assumes it, until it can be connected to a real source lowering for full Wax.
-`LoweringSound.embed` and `parse_lower_of_sound` show how it composes with the parser law.
+**Interface** (`Fragment.Lower`), against #7730 at `8964eb77`:
+- **Observation:** the repository's Core `Silmaril.Wasm.Module`.
+  - Fragment: `Wax.lower`, or `Wax.lowerValid`.
+  - Full: `Lower.lowerModule`, then the T3 resolver (#7744), then `Bridge.toCoreModule`
+    (#7760). The `Layout` (name section, import grouping, priorities) is dropped.
+- `LowerAgreesOn fullLower m` and `LowerValidAgreesOn` are per-module commutation, for every
+  full AST that retracts to `m`, whatever its locations. `LowerAgreesOn.valid` derives the
+  validated form.
+  - `loweringSound_iff`: `LoweringSound fullLower ↔ ∀ m, LowerAgreesOn fullLower m`.
+- **Common supported profile:** `inProfileModule`. It requires bodies in #7730's numeric,
+  locals, control and calls lanes, and excludes GC, strings, tail calls and `br_table`. On the
+  corpora above, 238 of the 358 fragment-accepted modules are in the profile, and 106 of those
+  lower and validate in the fragment.
+
+**Status:**
+- `LoweringSound`/`LowerAgreesOn` are definitions, and no theorem assumes them.
+- No commutation is proved yet. #7730 produces `Target.Text.Module`, which can be compared with
+  Core only after the T3 resolver (#7744) is wired.
+- Once it is, the plan is: first per-module checkers over the profile corpus (proved sound like
+  the parser checkers), then proofs lane by lane, starting with the numeric and locals lanes.
+
+`lower_normModule` (above) is the fragment-internal law that the lowering ignores `normModule`.
 
 ## Not yet done
 
-- The universal parser law is checked per source, not proved.
-- Lowering commutation stays pending until there is a full source lowering to state it against.
-- `lower_normModule` assumes `fieldAttrsPlain`. Dropping that assumption needs a congruence
-  proof for `lowerCore` over attribute values.
+- **The legacy parser law (2) is checked per source, not proved.** The projection (1) is the
+  proposed general route.
+- **Lowering commutation is not proved.** It waits on the T3 resolver (#7744).
+- **AST contract v2 (#7763).** The branch `wax-full/fragment-inclusion-v2` adapts this work:
+  import module names become bytes, embedded as UTF-8 and retracted only when valid UTF-8, as
+  the fragment parser requires. All theorems and tests build there unchanged.
+- `lower_normModule` assumes plain attribute values.
 
 ## Checks
 

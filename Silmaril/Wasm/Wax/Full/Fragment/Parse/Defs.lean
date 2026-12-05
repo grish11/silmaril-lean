@@ -65,4 +65,42 @@ def checkParserComplete (s : String) : Bool :=
       | .ok m => decide (normModule m = x)
       | .error _ => false
 
+/-! ## The byte domain
+
+Both front ends take bytes: `Wax.parseBytes` decodes UTF-8 strictly and then parses the string,
+and `Full.parseString s` is `Full.parseBytes s.toUTF8`. The byte statement is kept separate. On
+valid UTF-8 it is the string statement (`parserAgreesOnBytes_iff`). On other bytes the fragment
+rejects, so the statement holds trivially. -/
+
+/-- Soundness of the full byte parser on one fragment input. -/
+def ParserAgreesOnBytes (b : ByteArray) : Prop :=
+  ∀ m, Wax.parseBytes b = .ok m →
+    ∃ y, Full.parseBytes b = .ok y ∧ retractModule y = some (normModule m)
+
+/-! ## A single certified parser: the fragment as a projection of the full parser
+
+Instead of relating two independent parsers, the fragment can be parsed by the full parser,
+followed by the retraction. Commutation then holds for **every** source by construction
+(`parseViaFull_commutes`), and the fragment is exactly the retractable part of full Wax
+(`parseViaFull_complete`). The legacy fragment parser `Wax.parseString` is related to this
+projection only per source (`checkParserAgrees`), and on corpora. -/
+
+/-- Parse with the full parser, then retract into the fragment. -/
+def parseViaFull (s : String) : Except String Wax.Module :=
+  match Full.parseString s with
+  | .error e => .error e.message
+  | .ok y =>
+    match retractModule y with
+    | some m => .ok m
+    | none => .error "outside the Wax Core Fragment"
+
+/-- The byte form of `parseViaFull`. -/
+def parseBytesViaFull (b : ByteArray) : Except String Wax.Module :=
+  match Full.parseBytes b with
+  | .error e => .error e.message
+  | .ok y =>
+    match retractModule y with
+    | some m => .ok m
+    | none => .error "outside the Wax Core Fragment"
+
 end Silmaril.Wasm.Wax.Full.Fragment

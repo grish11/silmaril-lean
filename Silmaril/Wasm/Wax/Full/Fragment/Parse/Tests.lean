@@ -27,6 +27,7 @@ fn add(x: i32, y: i32) -> i32 {
 "###
 #guard checkParserAgrees src_add
 #guard checkParserComplete src_add
+#guard (parseViaFull src_add).toBool
 #guard (Silmaril.Wasm.Wax.parseString src_add).isOk
 
 -- tests/wax/valid/aggregates.wax
@@ -49,6 +50,7 @@ fn f(r: &?pt) -> &?pt {
 "###
 #guard checkParserAgrees src_aggregates
 #guard checkParserComplete src_aggregates
+#guard (parseViaFull src_aggregates).toBool
 #guard (Silmaril.Wasm.Wax.parseString src_aggregates).isOk
 
 -- tests/wax/valid/branches.wax
@@ -77,6 +79,7 @@ fn h() 'fl: {
 "###
 #guard checkParserAgrees src_branches
 #guard checkParserComplete src_branches
+#guard (parseViaFull src_branches).toBool
 #guard (Silmaril.Wasm.Wax.parseString src_branches).isOk
 
 -- tests/wax/valid/control.wax
@@ -113,6 +116,7 @@ fn m() -> &point { {point| x: 1, y: 2}; }
 "###
 #guard checkParserAgrees src_control
 #guard checkParserComplete src_control
+#guard (parseViaFull src_control).toBool
 #guard (Silmaril.Wasm.Wax.parseString src_control).isOk
 
 -- tests/wax/valid/conversions.wax
@@ -124,6 +128,7 @@ def src_conversions : String := r###"fn f(a: f32, b: f64, c: i32, d: i64) {
 "###
 #guard checkParserAgrees src_conversions
 #guard checkParserComplete src_conversions
+#guard (parseViaFull src_conversions).toBool
 #guard (Silmaril.Wasm.Wax.parseString src_conversions).isOk
 
 -- tests/wax/valid/imports.wax
@@ -148,6 +153,7 @@ fn run(a: alias_t) {
 "###
 #guard checkParserAgrees src_imports
 #guard checkParserComplete src_imports
+#guard (parseViaFull src_imports).toBool
 #guard (Silmaril.Wasm.Wax.parseString src_imports).isOk
 
 -- tests/wax/valid/inference.wax
@@ -166,6 +172,7 @@ fn f(c: i32) -> i64 {
 "###
 #guard checkParserAgrees src_inference
 #guard checkParserComplete src_inference
+#guard (parseViaFull src_inference).toBool
 #guard (Silmaril.Wasm.Wax.parseString src_inference).isOk
 
 -- tests/wax/valid/list_sum.wax
@@ -183,6 +190,7 @@ fn sum(l: &?list) -> i32 {
 "###
 #guard checkParserAgrees src_list_sum
 #guard checkParserComplete src_list_sum
+#guard (parseViaFull src_list_sum).toBool
 #guard (Silmaril.Wasm.Wax.parseString src_list_sum).isOk
 
 -- tests/wax/valid/module_fields.wax
@@ -201,6 +209,7 @@ fn s() { log(1); }
 "###
 #guard checkParserAgrees src_module_fields
 #guard checkParserComplete src_module_fields
+#guard (parseViaFull src_module_fields).toBool
 #guard (Silmaril.Wasm.Wax.parseString src_module_fields).isOk
 
 -- tests/wax/valid/multivalue.wax
@@ -218,6 +227,7 @@ fn use_it() -> i32 {
 "###
 #guard checkParserAgrees src_multivalue
 #guard checkParserComplete src_multivalue
+#guard (parseViaFull src_multivalue).toBool
 #guard (Silmaril.Wasm.Wax.parseString src_multivalue).isOk
 
 -- tests/wax/valid/numeric.wax
@@ -237,6 +247,7 @@ fn arith(a: i64, b: i64) -> i64 {
 "###
 #guard checkParserAgrees src_numeric
 #guard checkParserComplete src_numeric
+#guard (parseViaFull src_numeric).toBool
 #guard (Silmaril.Wasm.Wax.parseString src_numeric).isOk
 
 -- tests/wax/valid/numeric2.wax
@@ -258,6 +269,7 @@ fn ints(x: i64) -> i64 {
 "###
 #guard checkParserAgrees src_numeric2
 #guard checkParserComplete src_numeric2
+#guard (parseViaFull src_numeric2).toBool
 #guard (Silmaril.Wasm.Wax.parseString src_numeric2).isOk
 
 -- tests/wax/valid/refs.wax
@@ -287,6 +299,7 @@ fn f(r: &?any, s: &?a, t: &?d) -> i32 {
 "###
 #guard checkParserAgrees src_refs
 #guard checkParserComplete src_refs
+#guard (parseViaFull src_refs).toBool
 #guard (Silmaril.Wasm.Wax.parseString src_refs).isOk
 
 -- tests/wax/valid/string_equal.wax
@@ -315,6 +328,7 @@ fn caml_string_equal(p1: &eq, p2: &eq) -> &eq {
 "###
 #guard checkParserAgrees src_string_equal
 #guard checkParserComplete src_string_equal
+#guard (parseViaFull src_string_equal).toBool
 #guard (Silmaril.Wasm.Wax.parseString src_string_equal).isOk
 
 /-- Completeness needs ASCII identifiers: the full parser accepts this, the fragment does not. -/
