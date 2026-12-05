@@ -164,7 +164,7 @@ Reference subtyping beyond equality belongs to the gc lane and is reported. -/
 def check (loc : Loc) (c : Cell) (expected : IValType) : ElabM Unit := do
   let ok ← match ← getT c, expected.typ with
     | .valtype t, e =>
-      if t.typ == e then pure true
+      if t.typ.same e then pure true
       else match t.typ, e with
         | .ref _, .ref _ => fail loc "reference subtyping is not elaborated yet (gc lane)"
         | _, _ => pure false

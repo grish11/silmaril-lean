@@ -54,6 +54,10 @@ partial def elabWith (cfg : Config) (i : Instr Loc) : ElabM TypedInstr := do
     let c ← typeUnOp op (← one a')
     return mk (.unOp op a') #[c]
   | .cast v typ => do
+    -- A lane may own a conversion of its own forms (the memory lane's narrow atomic
+    -- loads, the gc lane's reference casts); otherwise it is numeric.
+    for l in cfg.lanes do
+      if let some r ← l.run hooks i then return r
     let v' ← elabWith cfg v
     let c ← typeConversion loc (← one v') typ
     return mk (.cast v' typ) #[c]
@@ -122,12 +126,15 @@ end
 /-- A function: bind the named parameters, elaborate the statements in a fresh scope,
 and check the values they leave against the results. -/
 def elabFuncWith (cfg : Config) (params : List (Option Ident × ValType)) (results : List ValType)
-    (body : List (Instr Loc)) (loc : Loc) : ElabM (List TypedInstr) := withScope do
+    (body : List (Instr Loc)) (loc : Loc) (label : Option Label := none) :
+    ElabM (List TypedInstr) := withScope do
   for (n, t) in params do
     if let some n := n then bindLocal n.desc (← fresh (.valtype (← resolveValType n.loc t))) n.loc
   let rets ← results.mapM fun r => do fresh (.valtype (← resolveValType loc r))
   modify fun s => { s with returns := rets.toArray }
-  let (body', stack, reach) ← elabSeqWith cfg body
+  -- The body's label (`fn f() -> t 'f: { … }`) is a branch target delivering the results.
+  let ((body', stack, reach), _) ← withLabel (label.map (·.desc)) (some rets.toArray) do
+    elabSeqWith cfg body
   if reach then
     unless stack.size == results.length do
       fail loc s!"the body leaves {stack.size} values, the function returns {results.length}"

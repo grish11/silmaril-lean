@@ -36,7 +36,7 @@ def lanes : List ElabLane := config.lanes
 
 /-- Elaborate a function body with the registered lanes. -/
 def elabFunc (params : List (Option Ident × ValType)) (results : List ValType)
-    (body : List (Instr Loc)) (loc : Loc) : ElabM (List TypedInstr) :=
-  elabFuncWith config params results body loc
+    (body : List (Instr Loc)) (loc : Loc) (label : Option Label := none) : ElabM (List TypedInstr) :=
+  elabFuncWith config params results body loc label
 
 end Silmaril.Wasm.Wax.Full.Elab
