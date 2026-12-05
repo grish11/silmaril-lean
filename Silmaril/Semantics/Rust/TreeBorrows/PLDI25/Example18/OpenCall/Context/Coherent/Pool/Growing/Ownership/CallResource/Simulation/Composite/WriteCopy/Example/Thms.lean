@@ -61,6 +61,26 @@ theorem framed_pointer_sequence (names : Composite.Names) :
       (framedPosition .ready pointerStart) :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.WriteCopy.Example.framed_pointer_sequence names
 
+/-- Actual scheduled suffixes at the initialized pointer handoff are exactly
+the Activation suffixes consumed by the framed Iris simulation. -/
+theorem scheduled_pointer_suffix_iff {schedule : List Nat} {last : Example18.Pool} :
+    Concurrent.PoolSteps (Entry.Scheduled.Step (Program.denote table)) pointerStart schedule last ↔
+      Concurrent.PoolSteps (Activation.Step (Program.denote table)) pointerStart schedule last :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.WriteCopy.Example.scheduled_pointer_suffix_iff
+
+/-- The ready pool is the caller-frame fill of the pointer-call singleton. -/
+theorem ready_eq_framed_pointer :
+    Guarded.EmptyMain.ready = fillPool [callerFrame] 0 pointerStart :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.WriteCopy.Example.empty_ready_framed
+
+/-- A concrete Activation replay through the installed write-copy suffix lifts
+to the actual caller-framed pool. -/
+theorem framed_pointer_physical_run :
+    Concurrent.PoolSteps (Activation.Step (Program.denote table))
+      (fillPool [callerFrame] 0 pointerStart) [0, 0, 0, 0, 0, 0, 0]
+      (fillPool [callerFrame] 0 done) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.WriteCopy.Example.framed_pointer_physical_run
+
 /-- Finite return refinement for the installed writer, public copy, and close.
 The observed target value is quantified and the guarded postcondition derives
 that it is the literal zero. The source suffix comes from the same simulation,
