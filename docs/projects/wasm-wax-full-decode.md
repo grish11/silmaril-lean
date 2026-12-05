@@ -332,7 +332,7 @@ Three ingredients appear in the statements:
 | Imports | `rb_importDesc` covers exact function imports (`0x20`) and tags. `rb_importEntry` covers single, `0x7F` and `0x7E` entries, and `rb_importSection` the section. |
 | Declarations | `rb_functions`, `rb_table_noInit`, `rb_memories`, `rb_tags`, `rb_exports`, `rb_start`, and `rb_name` (in the proof module). |
 | Code | `rb_locals`: the writer coalesces local runs, and the reader expands them and reports the runs as maximal. |
-| Hint join | `detach_attach`: on a hint-free body (`HintFree.list`), detaching what `Target.attachHints` attached gives back the body and the hints, sorted by ordinal (`HintsSorted`). |
+| Hint join | `detach_attach`: on a hint-free body (`HintFree.list`), detaching what `Target.attachHints` attached gives back the body and the hints, sorted by ordinal (`HintsSorted`). `detachHints_hintFree`: the body `detachHints` returns is always hint-free, so decoded payload bodies never carry a `hinted` node (the T7 bridge's `NonRep.hint` cannot fire on decoder output). |
 
 The section framing above these payloads is proved by `splitModule_write`
 (`Sections.Thms`). The proofs use only `propext`, `Classical.choice` and `Quot.sound`.

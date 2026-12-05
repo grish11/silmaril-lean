@@ -152,6 +152,11 @@ theorem detach_attach {hs : List (Nat × Target.Hints Nat)} (hs_s : HintsSorted 
     (hb : HintFree.list b = true) (h : attachHints hs b = .ok b') : detachHints b' = (b, hs) :=
   Proofs.Wasm.Wax.Full.Compile.Binary.Decode.detach_attach hs_s hb h
 
+/-- The body `detachHints` returns is hint-free: decoded payload bodies never carry a
+`hinted` node (the bridge's `NonRep.hint` cannot fire on decoder output). -/
+theorem detachHints_hintFree (b : List BInstr) : HintFree.list (detachHints b).1 = true :=
+  Proofs.Wasm.Wax.Full.Compile.Binary.Decode.detachHints_hintFree b
+
 end
 
 end Silmaril.Wasm.Wax.Full.Binary.Decode

@@ -305,4 +305,67 @@ theorem detach_attach {hs : List (Nat × Hints Nat)} (hs_s : HintsSorted hs) {b 
       unfold detachHints
       rw [hj, range_all hall]
 
+mutual
+theorem detach_hintFree_instr : ∀ (i : BInstr) (n : Nat), HintFree.instr (detachInstr i n).1 = true
+  | .hinted _ j, n => by simp only [detachInstr]; exact detach_hintFree_instr j n
+  | .block l t b, n => by simp [detachInstr, HintFree.instr, detach_hintFree_list b (n + 1)]
+  | .loop l t b, n => by simp [detachInstr, HintFree.instr, detach_hintFree_list b (n + 1)]
+  | .tryTable l t cs b, n => by simp [detachInstr, HintFree.instr, detach_hintFree_list b (n + 1)]
+  | .if l t a e, n => by
+      simp [detachInstr, HintFree.instr, detach_hintFree_list a (n + 1),
+        detach_hintFree_list e (detachList a (n + 1)).2.1]
+  | .try l t b cs ca, n => by
+      simp [detachInstr, HintFree.instr, detach_hintFree_list b (n + 1),
+        detach_hintFree_catches cs (detachList b (n + 1)).2.1,
+        detach_hintFree_opt ca (detachCatches cs (detachList b (n + 1)).2.1).2.1]
+  | .unreachable, n | .nop, n | .throw _, n | .throwRef, n | .contNew _, n
+  | .contBind _ _, n | .suspend _, n | .resume _ _, n | .resumeThrow _ _ _, n
+  | .resumeThrowRef _ _, n | .switch _ _, n | .br _, n | .brIf _, n
+  | .brTable _ _, n | .brOnNull _, n | .brOnNonNull _, n | .brOnCast _ _ _, n
+  | .brOnCastFail _ _ _, n | .brOnCastDescEq _ _ _, n | .brOnCastDescEqFail _ _ _, n
+  | .return, n | .call _, n | .callRef _, n | .callIndirect _ _, n
+  | .returnCall _, n | .returnCallRef _, n | .returnCallIndirect _ _, n | .drop, n
+  | .select _, n | .localGet _, n | .localSet _, n | .localTee _, n
+  | .globalGet _, n | .globalSet _, n | .load _ _ _, n | .loadS _ _ _ _ _, n
+  | .store _ _ _, n | .storeS _ _ _ _, n | .atomic _ _ _, n | .atomicFence, n
+  | .memorySize _, n | .memoryGrow _, n | .memoryFill _, n | .memoryCopy _ _, n
+  | .memoryInit _ _, n | .dataDrop _, n | .tableGet _, n | .tableSet _, n
+  | .tableSize _, n | .tableGrow _, n | .tableFill _, n | .tableCopy _ _, n
+  | .tableInit _ _, n | .elemDrop _, n | .refNull _, n | .refFunc _, n
+  | .refIsNull, n | .refAsNonNull, n | .refEq, n | .refTest _, n | .refCast _, n
+  | .refCastDescEq _, n | .refGetDesc _, n | .structNew _, n
+  | .structNewDefault _, n | .structNewDesc _, n | .structNewDefaultDesc _, n
+  | .structGet _ _ _, n | .structSet _ _, n | .arrayNew _, n | .arrayNewDefault _, n
+  | .arrayNewFixed _ _, n | .arrayNewData _ _, n | .arrayNewElem _ _, n
+  | .arrayGet _ _, n | .arraySet _, n | .arrayLen, n | .arrayFill _, n
+  | .arrayCopy _ _, n | .arrayInitData _ _, n | .arrayInitElem _ _, n | .refI31, n
+  | .i31Get _, n | .const _, n | .binOp _, n | .unOp _, n | .add128, n
+  | .sub128, n | .mulWide _, n | .vecConst _, n | .vecUnOp _, n
+  | .vecBinOp _, n | .vecTest _, n | .vecShift _, n | .vecBitmask _, n
+  | .vecTernOp _, n | .vecBitselect, n | .vecLoad _ _ _, n | .vecStore _ _, n
+  | .vecLoadLane _ _ _ _, n | .vecStoreLane _ _ _ _, n | .vecLoadSplat _ _ _, n
+  | .vecExtract _ _ _, n | .vecReplace _ _, n | .vecSplat _, n | .vecShuffle _, n
+  | .i32WrapI64, n | .i64ExtendI32 _, n | .f32DemoteF64, n | .f64PromoteF32, n
+  | .externConvertAny, n | .anyConvertExtern, n => by simp [detachInstr, HintFree.instr]
+theorem detach_hintFree_list : ∀ (l : List BInstr) (n : Nat), HintFree.list (detachList l n).1 = true
+  | [], n => by simp [detachList, HintFree.list]
+  | i :: is, n => by
+      simp [detachList, HintFree.list, detach_hintFree_instr i n,
+        detach_hintFree_list is (detachInstr i n).2.1]
+theorem detach_hintFree_catches : ∀ (cs : List (Nat × List BInstr)) (n : Nat),
+    HintFree.catches (detachCatches cs n).1 = true
+  | [], n => by simp [detachCatches, HintFree.catches]
+  | (t, b) :: cs, n => by
+      simp [detachCatches, HintFree.catches, detach_hintFree_list b n,
+        detach_hintFree_catches cs (detachList b n).2.1]
+theorem detach_hintFree_opt : ∀ (o : Option (List BInstr)) (n : Nat),
+    HintFree.opt (detachOpt o n).1 = true
+  | none, n => by simp [detachOpt, HintFree.opt]
+  | some b, n => by simp [detachOpt, HintFree.opt, detach_hintFree_list b n]
+end
+
+/-- The body `detachHints` returns is hint-free. -/
+theorem detachHints_hintFree (b : List BInstr) : HintFree.list (detachHints b).1 = true := by
+  simp only [detachHints]; exact detach_hintFree_list b 0
+
 end Silmaril.Proofs.Wasm.Wax.Full.Compile.Binary.Decode
