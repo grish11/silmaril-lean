@@ -31,7 +31,7 @@ the checker's state.
 `DeclBot.Thms` proves that the checker is sound for it on the fragment `fragF3`. That
 fragment is `fragF2` plus unreachable code, the stack-polymorphic instructions
 `unreachable`, `br`, `br_table`, `return`, `return_call*`, `throw` and `throw_ref`,
-`br_on_null`, and `try_table` (closed under nesting).
+`br_on_null`, `try_table` and legacy `try` (closed under nesting).
 -/
 
 namespace Silmaril.Wasm.Wax.Full.Validate
@@ -90,6 +90,12 @@ inductive InstrB : Ctx → Init → BInstr → List Opd → List Opd → Init �
       (hc : ∀ c ∈ cs, CatchT C c) (hm : C.OMatchesL a' ps)
       (h : SeqOkB (C.withLabel rs) ι body (ps.map .val) rs ι') :
       InstrB C ι (.tryTable () bt cs body) a' (rs.map .val) ι
+  /-- Legacy `try`: the body, each `catch` (starting from its tag's parameters) and the
+  `catch_all` (starting empty) produce the results. -/
+  | «try» {C : Ctx} {ι bt body cs ca ps rs ι' a'} (hb : C.blockSig? bt = some (ps, rs))
+      (hm : C.OMatchesL a' ps) (h : SeqOkB (C.withLabel rs) ι body (ps.map .val) rs ι')
+      (hc : CatchesB C rs ι cs) (ha : CatchAllB C rs ι ca) :
+      InstrB C ι (.try () bt body cs ca) a' (rs.map .val) ι
   | brOnNullBot {C : Ctx} {ι l L a'} (hl : C.labels[l]? = some L) (hm : C.OMatchesL a' L)
       (o : Opd) (ho : o = .bot ∨ o = .botRef) :
       InstrB C ι (.brOnNull l) (a' ++ [o]) (L.map .val ++ [.botRef]) ι
@@ -114,6 +120,18 @@ inductive SeqOkB : Ctx → Init → List BInstr → List Opd → List BValType �
   | intro {C : Ctx} {ι is a c rs ι'} (h : SeqB C ι is a c ι') (hm : C.OMatchesL c rs) :
       SeqOkB C ι is a rs ι'
 
+/-- Legacy `catch` handlers, each from its exception tag's parameters. -/
+inductive CatchesB : Ctx → List BValType → Init → List (Nat × List BInstr) → Prop
+  | nil {C rs ι} : CatchesB C rs ι []
+  | cons {C rs ι t h cs ps ι'} (ht : C.tagType? t = some (ps, []))
+      (hh : SeqOkB (C.withLabel rs) ι h (ps.map .val) rs ι') (hr : CatchesB C rs ι cs) :
+      CatchesB C rs ι ((t, h) :: cs)
+
+/-- The legacy `catch_all` handler, from an empty stack. -/
+inductive CatchAllB : Ctx → List BValType → Init → Option (List BInstr) → Prop
+  | none {C rs ι} : CatchAllB C rs ι none
+  | some {C rs ι h ι'} (hh : SeqOkB (C.withLabel rs) ι h [] rs ι') : CatchAllB C rs ι (some h)
+
 end
 
 /-- A function body, with the bottom types. -/
@@ -134,11 +152,20 @@ def fragF3 : BInstr → Bool
   | .block _ _ b | .loop _ _ b => fragF3L b
   | .if _ _ t e => fragF3L t && fragF3L e
   | .tryTable _ _ _ b => fragF3L b
+  | .try _ _ b cs ca => fragF3L b && fragF3C cs && fragF3O ca
   | i => fragF3Flat i
 
 def fragF3L : List BInstr → Bool
   | [] => true
   | i :: is => fragF3 i && fragF3L is
+
+def fragF3C : List (Nat × List BInstr) → Bool
+  | [] => true
+  | (_, h) :: cs => fragF3L h && fragF3C cs
+
+def fragF3O : Option (List BInstr) → Bool
+  | none => true
+  | some h => fragF3L h
 end
 
 /-- `unreachable; select; ref.is_null`: valid with the bottom types, not in `SeqT`. -/

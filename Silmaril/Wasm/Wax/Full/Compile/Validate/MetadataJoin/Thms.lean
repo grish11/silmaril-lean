@@ -17,8 +17,10 @@ normal form of writer metadata) has. For such an entry, attaching and then detac
 back exactly the body and the hint list. The proof uses `checkMetadata_lossless` (T5) and
 `detach_attach`/`detachHints_hintFree` (decoder), without duplicating either.
 
-The remaining step is the byte-offset ↔ ordinal composition with `decodeModule`. It waits
-for the decoder's module-level readback theorem, which is in progress upstream.
+The remaining step is the byte-offset ↔ ordinal composition with `decodeModule`. It is
+stated below as `Task.metadataReadback`. It is an open obligation: the decoder's
+module-level readback theorem, in progress upstream, should discharge it. Nothing depends
+on it.
 -/
 
 namespace Silmaril.Wasm.Wax.Full.Validate
@@ -32,5 +34,13 @@ theorem checkMetadata_exact {o : Output} (h : checkMetadata o = .ok ()) :
   obtain ⟨c, hc, b, hb, hd, -⟩ := checkMetadata_lossless h e he
   have hfree : HintFree.list c.body = true := hd ▸ detachHints_hintFree b
   exact ⟨c, hc, b, hb, detach_attach hs hfree hb⟩
+
+/-- **Open obligation.** Writer bytes of an output with accepted metadata decode back to
+the decoder's normal form of that metadata. The normal form sorts hints by ordinal,
+drops empty records, and reduces frequencies to a byte; `Norm.code` is the decoder's.
+-/
+def Task.metadataReadback : Prop :=
+  ∀ (o : Output) (b : ByteArray), checkMetadata o = .ok () → Binary.outputBytes o = .ok b →
+    ∃ d, decodeModule b = .ok d ∧ d.output.metadata.code = Norm.code o.metadata.code
 
 end Silmaril.Wasm.Wax.Full.Validate

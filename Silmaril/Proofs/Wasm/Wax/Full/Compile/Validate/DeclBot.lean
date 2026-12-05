@@ -811,13 +811,13 @@ theorem finish_back {C : Ctx} {rs : List BValType} {s : St} (h : C.finish rs s =
     · cases h
 
 theorem body_back {C C' : Ctx} {ps rs : List BValType} {ι : Init} {body : List BInstr}
-    {k : BM St} {s : St} (hC : C'.sub = C.sub)
+    {β : Type} {k : BM β} {s : β} (hC : C'.sub = C.sub)
     (seq : ∀ {s'}, checkSeq C' (stOf ps ι) body = .ok s' → ∀ ys, Inst s' ys →
       ∃ xs, Inst (stOf ps ι) xs ∧ SeqB C' ι body xs ys s'.init)
     (h : (do
       let inner ← checkSeq C' (stOf ps ι) body
       Ctx.finish C rs inner
-      k : BM St) = .ok s) :
+      k : BM β) = .ok s) :
     (∃ ι', SeqOkB C' ι body (ps.map .val) rs ι') ∧ k = .ok s := by
   simp only [bind, Except.bind] at h
   cases h₂ : checkSeq C' (stOf ps ι) body with
@@ -833,6 +833,29 @@ theorem body_back {C C' : Ctx} {ps rs : List BValType} {ι : Init} {body : List 
       rw [inst_stOf hx] at ht
       have hm' : C'.OMatchesL ys rs := omatchesL_of_sub hC hm
       exact ⟨⟨s₂.init, ⟨ht, hm'⟩⟩, h⟩
+
+theorem try_sizeOf_le (l : Spelling.binary.Label) (bt : Option (BlockType Spelling.binary))
+    (body : List BInstr) (cs : List (Spelling.binary.Idx × List (Instr Spelling.binary)))
+    (ca : Option (List BInstr)) :
+    sizeOf (Instr.try (R := Spelling.binary) () none [] cs none) ≤
+      sizeOf (Instr.try (R := Spelling.binary) l bt body cs ca) := by
+  obtain rfl : l = () := rfl
+  simp only [Instr.try.sizeOf_spec]
+  have h₁ : sizeOf (none : Option (BlockType Spelling.binary)) ≤ sizeOf bt := by cases bt <;> simp
+  have h₂ : sizeOf ([] : List BInstr) ≤ sizeOf body := by cases body <;> simp <;> omega
+  have h₃ : sizeOf (none : Option (List BInstr)) ≤ sizeOf ca := by cases ca <;> simp
+  omega
+
+theorem finish_seqOk {C C' : Ctx} (hC : C'.sub = C.sub) {xs : List BValType} {ι : Init}
+    {body : List BInstr} {sh : St} {rs : List BValType}
+    (seq : ∀ {s'}, checkSeq C' (stOf xs ι) body = .ok s' → ∀ ys, Inst s' ys →
+      ∃ xs', Inst (stOf xs ι) xs' ∧ SeqB C' ι body xs' ys s'.init)
+    (h : checkSeq C' (stOf xs ι) body = .ok sh) (hfin : C.finish rs sh = .ok ()) :
+    SeqOkB C' ι body (xs.map .val) rs sh.init := by
+  obtain ⟨ys, hy, hm⟩ := finish_back hfin
+  obtain ⟨xs', hx, ht⟩ := seq h ys hy
+  rw [inst_stOf hx] at ht
+  exact ⟨ht, omatchesL_of_sub hC hm⟩
 
 mutual
 
@@ -933,6 +956,53 @@ theorem step_back (i : BInstr) (hf : fragF3 i = true) {C : Ctx} {s s' : St}
   case refAsNonNull => exact stepB_refAsNonNull h
   case brOnNull => exact stepB_brOnNull h
   case brTable => exact stepB_brTable h
+  case «try» l bt body cs ca =>
+    obtain rfl : l = () := rfl
+    simp only [fragF3, Bool.and_eq_true] at hf
+    simp only [checkInstr, bind, Except.bind] at h
+    cases hb : C.blockSig bt with
+    | error e => rw [hb] at h; cases h
+    | ok sig =>
+      obtain ⟨ps, rs⟩ := sig
+      rw [hb] at h; dsimp only at h
+      cases h₁ : C.popTs ps s with
+      | error e => rw [h₁] at h; cases h
+      | ok s₁ =>
+        rw [h₁] at h; dsimp only at h
+        obtain ⟨⟨ι', hok⟩, hk⟩ := body_back (C' := C.withLabel rs) (C := C) rfl
+          (fun h' => seq_back body hf.1.1 h') h
+        obtain ⟨u, hcs, hk⟩ := ebind_ok hk
+        have hc := catches_back cs hf.1.2 (by cases u; exact hcs)
+        have ha : CatchAllB C rs s₁.init ca ∧ s' = s₁.push rs := by
+          cases ca with
+          | none =>
+            simp only [pure, Except.pure, Except.ok.injEq] at hk
+            exact ⟨.none, hk.symm⟩
+          | some hh =>
+            dsimp only at hk
+            cases hs : checkSeq (C.withLabel rs) (stOf [] s₁.init) hh with
+            | error e =>
+              have : checkSeq (C.withLabel rs) { init := s₁.init } hh = .error e := hs
+              rw [this] at hk; cases hk
+            | ok sh =>
+              have : checkSeq (C.withLabel rs) { init := s₁.init } hh = .ok sh := hs
+              rw [this] at hk; dsimp only at hk
+              cases hfin : C.finish rs sh with
+              | error e => rw [hfin] at hk; cases hk
+              | ok u'' =>
+                rw [hfin] at hk; dsimp only at hk
+                simp only [pure, Except.pure, Except.ok.injEq] at hk
+                have hok₂ := finish_seqOk (C' := C.withLabel rs) (C := C) rfl
+                  (fun h' => seq_back hh (by simpa [fragF3O] using hf.2) h') hs hfin
+                exact ⟨.some (by simpa using hok₂), hk.symm⟩
+        obtain ⟨ha, rfl⟩ := ha
+        intro ys hy
+        obtain ⟨ys₁, rfl, hy₁⟩ := push_inst hy
+        obtain ⟨a', ha', hm, hin, -⟩ := popTs_back h₁ hy₁
+        refine ⟨ys₁, a', _, ha', rfl, ?_⟩
+        simp only [St.push, hin]
+        rw [hin] at hc ha
+        exact .try (blockSig_ok hb) hm (by simpa [stOf, hin] using hok) hc ha
   case tryTable l bt cs body =>
     obtain rfl : l = () := rfl
     simp only [checkInstr, bind, Except.bind] at h
@@ -964,7 +1034,29 @@ theorem step_back (i : BInstr) (hf : fragF3 i = true) {C : Ctx} {s s' : St}
     · exact stepB_select h
     · exact stepB_selectT h
   all_goals exfalso; simp_all [fragF3, fragF3Flat, fragF1, fragF0, inScope, plainScope]
-termination_by sizeOf i
+termination_by 2 * sizeOf i + 1
+decreasing_by
+  all_goals first
+    | decreasing_tactic
+    | (subst_vars; exact Nat.lt_succ_of_le (Nat.mul_le_mul_left 2 (try_sizeOf_le _ _ _ _ _)))
+
+theorem catches_back (cs : List (Spelling.binary.Idx × List (Instr Spelling.binary)))
+    (hf : fragF3C cs = true) {C : Ctx}
+    {rs : List BValType} {ι : Init} (h : checkCatches C rs ι cs = .ok ()) : CatchesB C rs ι cs := by
+  match cs, hf, h with
+  | [], _, _ => exact .nil
+  | (t, hh) :: cs, hf, h =>
+    simp only [fragF3C, Bool.and_eq_true] at hf
+    rw [checkCatches] at h
+    obtain ⟨ps, hps, h⟩ := ebind_ok h
+    have h' : (do
+        let inner ← checkSeq (C.withLabel rs) (stOf ps ι) hh
+        Ctx.finish C rs inner
+        checkCatches C rs ι cs) = .ok () := h
+    obtain ⟨⟨ι', hok⟩, hk⟩ := body_back (C' := C.withLabel rs) (C := C) rfl
+      (fun h'' => seq_back hh hf.1 h'') h'
+    exact .cons (exnTag_ok hps) hok (catches_back cs hf.2 hk)
+termination_by 2 * sizeOf (Instr.try (R := Spelling.binary) () none [] cs none)
 
 theorem seq_back (is : List BInstr) (hf : fragF3L is = true) {C : Ctx} {s s' : St}
     (h : checkSeq C s is = .ok s') :
@@ -984,7 +1076,7 @@ theorem seq_back (is : List BInstr) (hf : fragF3L is = true) {C : Ctx} {s s' : S
       obtain ⟨xs₁, hx₁, hr⟩ := seq_back is hf.2 h ys hy
       obtain ⟨pre, a, b, ha, rfl, hi⟩ := step_back i hf.1 h₁ xs₁ hx₁
       exact ⟨pre ++ a, ha, .cons hi hr⟩
-termination_by sizeOf is
+termination_by 2 * sizeOf is + 1
 
 end
 
