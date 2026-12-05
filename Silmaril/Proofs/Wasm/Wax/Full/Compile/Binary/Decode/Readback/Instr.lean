@@ -116,10 +116,28 @@ macro "readsN_tac" : tactic => `(tactic| (
     | (simp only [gcInstr, miscInstr])
     | (with_reducible exact readsN_pure _))))
 
+/-- The leaf instructions handled in this file: no immediates, index immediates, or a
+label table. -/
+@[expose] def basicLeaf : BInstr → Bool
+  | .unreachable | .nop | .return | .drop | .throwRef | .refIsNull | .refAsNonNull | .refEq
+  | .arrayLen | .refI31 | .add128 | .sub128 | .i32WrapI64 | .f32DemoteF64 | .f64PromoteF32
+  | .externConvertAny | .anyConvertExtern | .select none | .mulWide _ | .i64ExtendI32 _
+  | .i31Get _ | .throw _ | .br _ | .brIf _ | .brOnNull _ | .brOnNonNull _ | .call _ | .callRef _
+  | .returnCall _ | .returnCallRef _ | .localGet _ | .localSet _ | .localTee _ | .globalGet _
+  | .globalSet _ | .tableGet _ | .tableSet _ | .memorySize _ | .memoryGrow _ | .refFunc _
+  | .contNew _ | .suspend _ | .structNew _ | .structNewDefault _ | .arrayNew _
+  | .arrayNewDefault _ | .arraySet _ | .arrayFill _ | .refGetDesc _ | .structNewDesc _
+  | .structNewDefaultDesc _ | .dataDrop _ | .elemDrop _ | .tableSize _ | .tableGrow _
+  | .tableFill _ | .memoryFill _ | .arrayGet _ _ | .callIndirect _ _ | .returnCallIndirect _ _
+  | .contBind _ _ | .switch _ _ | .tableCopy _ _ | .tableInit _ _ | .memoryCopy _ _
+  | .memoryInit _ _ | .structGet _ _ _ | .structSet _ _ | .arrayNewFixed _ _ | .arrayNewData _ _
+  | .arrayNewElem _ _ | .arrayCopy _ _ | .arrayInitData _ _ | .arrayInitElem _ _
+  | .brTable _ _ => true
+  | _ => false
+
 set_option maxHeartbeats 4000000 in
-/-- Readback of the leaf instructions of the fragment. -/
-theorem rb_instr_leaf (i : BInstr) (hf : Fits.instr i)
-    (hs : (∀ l t b, i ≠ .block l t b) ∧ (∀ l t b, i ≠ .loop l t b) ∧ (∀ l t a e, i ≠ .if l t a e)) :
+/-- Readback of the basic leaf instructions. -/
+theorem rb_instr_leaf (i : BInstr) (hf : Fits.instr i) (hbasic : basicLeaf i = true) :
     InstrRB i := by
   cases i
   case unreachable  =>
@@ -382,7 +400,7 @@ theorem rb_instr_leaf (i : BInstr) (hf : Fits.instr i)
     | none =>
       exact rb_leaf 0x1B (imm := []) (by emits_tac) (by decide) fun s => by
         simp only [UInt8.reduceToNat, plainInstr]; readsN_tac
-    | some _ => simp [Fits.instr] at hf
+    | some _ => simp [basicLeaf] at hbasic
   case mulWide sg =>
     cases sg
     · exact rb_leaf 0xFC (imm := uleb 0x15) (by emits_tac) (by decide) fun s => by
@@ -419,9 +437,6 @@ theorem rb_instr_leaf (i : BInstr) (hf : Fits.instr i)
         fun s => by simp only [UInt8.reduceToNat, plainInstr]; readsN_tac
     · exact rb_leaf 0xFB (imm := uleb 0x0D ++ uleb x) (by emits_tac) (by decide)
         fun s => by simp only [UInt8.reduceToNat, plainInstr]; readsN_tac
-  case block l t b => exact absurd rfl (hs.1 l t b)
-  case loop l t b => exact absurd rfl (hs.2.1 l t b)
-  case «if» l t a e => exact absurd rfl (hs.2.2 l t a e)
   case brTable ls d =>
     obtain ⟨hl, hls, hd⟩ : ls.length < 2 ^ 32 ∧ (∀ l ∈ ls, l < 2 ^ 32) ∧ d < 2 ^ 32 := by
       simpa [Fits.instr] using hf
@@ -434,7 +449,7 @@ theorem rb_instr_leaf (i : BInstr) (hf : Fits.instr i)
       simp only [List.map_id] at rv
       exact readsN_bind (readsN_of_reads rv)
         (readsN_bind_nil (readsN_of_reads (reads_u32 _ hd)) (readsN_pure _))
-  all_goals simp [Fits.instr] at hf
+  all_goals simp [basicLeaf] at hbasic
 
 /-! ## Block types and sequences -/
 
@@ -606,88 +621,5 @@ theorem rb_if (ty : Option (BlockType Spelling.binary)) (t e : List BInstr)
       simp only [UInt8.reduceToNat, ↓reduceIte]
       refine readsN_bind_nil (readsN_body _ (reb j (by simp at hf ⊢; omega))) ?_
       simpa using readsN_pure _
-
-mutual
-/-- Instruction readback on the fragment `Fits.instr`. -/
-theorem rb_instr_fits : ∀ (i : BInstr), Fits.instr i → InstrRB i
-  | .block _ ty b, hf => by
-      obtain ⟨hty, hb⟩ : Fits.blockType ty ∧ Fits.instrs b := hf
-      exact rb_block ty b hty (rb_instrs_fits b hb)
-  | .loop _ ty b, hf => by
-      obtain ⟨hty, hb⟩ : Fits.blockType ty ∧ Fits.instrs b := hf
-      exact rb_loop ty b hty (rb_instrs_fits b hb)
-  | .if _ ty t e, hf => by
-      obtain ⟨hty, ht, he⟩ : Fits.blockType ty ∧ Fits.instrs t ∧ Fits.instrs e := hf
-      exact rb_if ty t e hty (rb_instrs_fits t ht) (rb_instrs_fits e he)
-  | .tryTable .., hf | .try .., hf | .hinted .., hf => by simp [Fits.instr] at hf
-  | .unreachable, hf | .nop, hf | .throw _, hf | .throwRef, hf | .contNew _, hf
-  | .contBind _ _, hf | .suspend _, hf | .resume _ _, hf | .resumeThrow _ _ _, hf
-  | .resumeThrowRef _ _, hf | .switch _ _, hf | .br _, hf | .brIf _, hf
-  | .brTable _ _, hf | .brOnNull _, hf | .brOnNonNull _, hf | .brOnCast _ _ _, hf
-  | .brOnCastFail _ _ _, hf | .brOnCastDescEq _ _ _, hf | .brOnCastDescEqFail _ _ _, hf
-  | .return, hf | .call _, hf | .callRef _, hf | .callIndirect _ _, hf
-  | .returnCall _, hf | .returnCallRef _, hf | .returnCallIndirect _ _, hf | .drop, hf
-  | .select _, hf | .localGet _, hf | .localSet _, hf | .localTee _, hf
-  | .globalGet _, hf | .globalSet _, hf | .load _ _ _, hf | .loadS _ _ _ _ _, hf
-  | .store _ _ _, hf | .storeS _ _ _ _, hf | .atomic _ _ _, hf | .atomicFence, hf
-  | .memorySize _, hf | .memoryGrow _, hf | .memoryFill _, hf | .memoryCopy _ _, hf
-  | .memoryInit _ _, hf | .dataDrop _, hf | .tableGet _, hf | .tableSet _, hf
-  | .tableSize _, hf | .tableGrow _, hf | .tableFill _, hf | .tableCopy _ _, hf
-  | .tableInit _ _, hf | .elemDrop _, hf | .refNull _, hf | .refFunc _, hf
-  | .refIsNull, hf | .refAsNonNull, hf | .refEq, hf | .refTest _, hf | .refCast _, hf
-  | .refCastDescEq _, hf | .refGetDesc _, hf | .structNew _, hf
-  | .structNewDefault _, hf | .structNewDesc _, hf | .structNewDefaultDesc _, hf
-  | .structGet _ _ _, hf | .structSet _ _, hf | .arrayNew _, hf | .arrayNewDefault _, hf
-  | .arrayNewFixed _ _, hf | .arrayNewData _ _, hf | .arrayNewElem _ _, hf
-  | .arrayGet _ _, hf | .arraySet _, hf | .arrayLen, hf | .arrayFill _, hf
-  | .arrayCopy _ _, hf | .arrayInitData _ _, hf | .arrayInitElem _ _, hf | .refI31, hf
-  | .i31Get _, hf | .const _, hf | .binOp _, hf | .unOp _, hf | .add128, hf
-  | .sub128, hf | .mulWide _, hf | .vecConst _, hf | .vecUnOp _, hf
-  | .vecBinOp _, hf | .vecTest _, hf | .vecShift _, hf | .vecBitmask _, hf
-  | .vecTernOp _, hf | .vecBitselect, hf | .vecLoad _ _ _, hf | .vecStore _ _, hf
-  | .vecLoadLane _ _ _ _, hf | .vecStoreLane _ _ _ _, hf | .vecLoadSplat _ _ _, hf
-  | .vecExtract _ _ _, hf | .vecReplace _ _, hf | .vecSplat _, hf | .vecShuffle _, hf
-  | .i32WrapI64, hf | .i64ExtendI32 _, hf | .f32DemoteF64, hf | .f64PromoteF32, hf
-  | .externConvertAny, hf | .anyConvertExtern, hf =>
-      rb_instr_leaf _ hf ⟨by simp, by simp, by simp⟩
-theorem rb_instrs_fits : ∀ (l : List BInstr), Fits.instrs l → ∀ i ∈ l, InstrRB i
-  | [], _ => by simp
-  | i :: is, hf => fun j hj =>
-      have hf' : Fits.instr i ∧ Fits.instrs is := hf
-      match List.mem_cons.mp hj with
-      | .inl h => h ▸ rb_instr_fits i hf'.1
-      | .inr h => rb_instrs_fits is hf'.2 j h
-end
-
-/-! ## Expressions -/
-
-/-- An expression of the fragment: the writer's `expr` bytes are read back by `expr`. -/
-theorem rb_expr (e : List BInstr) (hf : Fits.instrs e) :
-    ∃ bs, Emits (Binary.expr e) bs ∧ ReadsN expr bs e := by
-  obtain ⟨b, eb, rb⟩ := rb_seq e (rb_instrs_fits e hf) 0x0B rfl (by decide)
-  refine ⟨b ++ [0x0B], by simpa [Binary.expr] using emits_seq eb (emits_byte 0x0B), ?_⟩
-  intro c rest hh hp hc
-  have hlen : (b ++ [0x0B]).length ≤ c.bytes.size - c.pos := by
-    have := congrArg List.length hc
-    simp [Cursor.rest] at this; simp; omega
-  have hk : 3 * (b.length + 1) < 4 * (c.bytes.size - c.pos) + 4 - 1 := by simp at hlen; omega
-  obtain ⟨k, hk'⟩ : ∃ k, 4 * (c.bytes.size - c.pos) + 4 = k + 1 := ⟨_, (Nat.succ_pred_eq_of_pos (by omega)).symm⟩
-  have hb := readsN_body "end" (rb k (by omega)) c rest hh hp hc
-  simpa [expr, fuel, StateT.run, bind, StateT.bind, get, getThe, MonadStateOf.get, StateT.get,
-    pure, StateT.pure, Except.bind, Except.pure, hk'] using hb
-
-/-- An expression of the fragment decodes from its writer bytes with `exprOf` (no hint
-table). -/
-theorem exprOf_expr (e : List BInstr) (hf : Fits.instrs e) {o : Out}
-    (h : (Binary.expr e).run {} = .ok ((), o)) : exprOf ⟨o.bytes⟩ = .ok e := by
-  obtain ⟨bs, eb, rb⟩ := rb_expr e hf
-  have ho := eb {}
-  rw [h] at ho
-  cases ho
-  have := rb { bytes := ⟨bs.toArray⟩ } [] rfl (by simp) (by simp [Cursor.rest])
-  simp only [StateT.run] at this
-  simp [exprOf, run, checkHints, StateT.run, bind, StateT.bind, Except.bind, pure, StateT.pure,
-    Except.pure, this, get, getThe, MonadStateOf.get, StateT.get, forIn, ForIn.forIn]
-  simp [ByteArray.size]
 
 end Silmaril.Proofs.Wasm.Wax.Full.Compile.Binary.Decode
