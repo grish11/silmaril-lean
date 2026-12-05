@@ -19,7 +19,8 @@ What `checkModule m cd = .ok` gives:
   principal-completeness theorems of `Decl` apply to it.
 * `checkModule_bodies`: every function body in the fragment `fragF3` (`DeclBot`) is
   typed by the declarative judgement with bottom types (`BodyB`), in the function's
-  context.
+  context. `fragF3` contains every hint-free body (`fragF3L_of_noHint`), so
+  `checkModule_bodies_noHint` states this for every body of a hint-free payload.
 
 Also restated from `DeclBot`:
 
@@ -70,5 +71,28 @@ theorem checkModule_bodies {m : Module} {cd : Bool} (h : checkModule m cd = .ok)
       BodyB { moduleCtx m cd with locals := (ps ++ p.1.locals).toArray, returns := rs }
         ps.length p.1.body :=
   Proofs.Wasm.Wax.Full.Compile.Validate.checkModule_bodies h
+
+/-- Every body without `hinted` wrappers is in the fragment `fragF3`. That is every body
+of a payload: payload bodies are hint-free, and hints live in `Target.Metadata`. -/
+theorem fragF3L_of_noHint (is : List BInstr) (h : ∀ j ∈ preorderList is, isHintedNode j = false) :
+    fragF3L is = true :=
+  Proofs.Wasm.Wax.Full.Compile.Validate.fragF3L_of_noHint is h
+
+/-- **Soundness of the checker for hint-free bodies**, with no fragment restriction. -/
+theorem checkBody_sound_noHint {C : Ctx} {n : Nat} {body : List BInstr}
+    (hf : ∀ j ∈ preorderList body, isHintedNode j = false) (h : checkBody C n body = .ok ()) :
+    BodyB C n body :=
+  checkBody_sound (fragF3L_of_noHint body hf) h
+
+/-- **Every body of an accepted, hint-free module** is typed by the declarative judgement
+with bottom types, in its function's context. -/
+theorem checkModule_bodies_noHint {m : Module} {cd : Bool} (h : checkModule m cd = .ok)
+    (hf : ∀ c ∈ m.code, ∀ j ∈ preorderList c.body, isHintedNode j = false) :
+    ∀ p ∈ m.code.zipIdx, ∃ ps rs,
+      (moduleCtx m cd).funcType? m.functions[p.2]! = some (ps, rs) ∧
+      BodyB { moduleCtx m cd with locals := (ps ++ p.1.locals).toArray, returns := rs }
+        ps.length p.1.body :=
+  fun p hp => checkModule_bodies h p hp
+    (fragF3L_of_noHint _ (hf p.1 (List.mem_of_getElem? (List.mem_zipIdx_iff_getElem?.mp hp))))
 
 end Silmaril.Wasm.Wax.Full.Validate

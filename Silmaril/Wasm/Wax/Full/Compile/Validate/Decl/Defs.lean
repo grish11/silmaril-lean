@@ -95,10 +95,14 @@ inductive InstrT : Ctx → Init → BInstr → List BValType → List BValType �
   | refIsNull {C : Ctx} {ι} (r : RefType Nat) : InstrT C ι .refIsNull [.ref r] [.i32] ι
   | refAsNonNull {C : Ctx} {ι} (r : RefType Nat) :
       InstrT C ι .refAsNonNull [.ref r] [.ref ⟨false, r.typ⟩] ι
-  | externConvertAny {C : Ctx} {ι} (n : Bool) :
-      InstrT C ι .externConvertAny [.ref ⟨n, .any⟩] [.ref ⟨n, .extern⟩] ι
-  | anyConvertExtern {C : Ctx} {ι} (n : Bool) :
-      InstrT C ι .anyConvertExtern [.ref ⟨n, .extern⟩] [.ref ⟨n, .any⟩] ι
+  -- The conversions keep the operand's nullability: `[(ref null? ht)] → [(ref null? extern)]`
+  -- for `ht` in the `any` hierarchy (and dually).
+  | externConvertAny {C : Ctx} {ι} (r : RefType Nat)
+      (h : C.sub (.ref r) (.ref ⟨true, .any⟩) = true) :
+      InstrT C ι .externConvertAny [.ref r] [.ref ⟨r.nullable, .extern⟩] ι
+  | anyConvertExtern {C : Ctx} {ι} (r : RefType Nat)
+      (h : C.sub (.ref r) (.ref ⟨true, .extern⟩) = true) :
+      InstrT C ι .anyConvertExtern [.ref r] [.ref ⟨r.nullable, .any⟩] ι
   | refGetDesc {C : Ctx} {ι x d} (exact : Bool)
       (h : ∃ fs fin sup b, C.types[x]? = some ⟨.struct fs, sup, fin, some d, b⟩) :
       InstrT C ι (.refGetDesc x) [.ref ⟨true, if exact then .exact x else .type x⟩]

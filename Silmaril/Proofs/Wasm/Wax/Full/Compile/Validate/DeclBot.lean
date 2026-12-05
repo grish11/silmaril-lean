@@ -887,6 +887,184 @@ theorem stepB_brCast {C : Ctx} {s s' : St} {l : Nat} {r₁ r₂ : RefType Nat} {
           exact .lift (.brOnCastFail hl hcast (by simpa using hto))
             (omatchesL_append hm (b := [o]) ⟨hmo, trivial⟩) rfl
 
+/-! ## Conversions and descriptor reads and casts -/
+
+theorem stepB_externConvertAny {C : Ctx} {s s' : St}
+    (h : checkInstr C s .externConvertAny = .ok s') : StepB C s .externConvertAny s' := by
+  simp only [checkInstr, checkFlat, bind, Except.bind] at h
+  cases hpr : s.popRef with
+  | error e => rw [hpr] at h; cases h
+  | ok p =>
+    obtain ⟨r, s₁⟩ := p
+    rw [hpr] at h; dsimp only at h
+    intro ys hy
+    cases r with
+    | some r =>
+      dsimp only at h
+      by_cases hs : C.sub (.ref r) (.ref ⟨true, .any⟩) = true
+      · simp only [hs, ite_true, pure, Except.pure, Except.ok.injEq] at h; subst h
+        obtain ⟨ys₁, rfl, hy₁⟩ := push_inst hy
+        obtain ⟨o, ho, hin, -, hr, -⟩ := popRef_back hpr hy₁
+        obtain rfl := hr r rfl
+        refine ⟨ys₁, [.val (.ref r)], _, ho, rfl, ?_⟩
+        simp only [St.push, hin]
+        exact .lift (.externConvertAny r hs) ⟨.inl rfl, trivial⟩ rfl
+      · simp [hs, bad] at h
+    | none =>
+      dsimp only at h
+      simp only [pure, Except.pure, Except.ok.injEq] at h; subst h
+      obtain ⟨ys₁, rfl, hy₁⟩ := push_inst hy
+      obtain ⟨o, ho, hin, -, -, hn⟩ := popRef_back hpr hy₁
+      refine ⟨ys₁, [o], _, ho, rfl, ?_⟩
+      simp only [St.push, hin]
+      exact .externConvertAnyBot o (hn rfl)
+
+theorem stepB_anyConvertExtern {C : Ctx} {s s' : St}
+    (h : checkInstr C s .anyConvertExtern = .ok s') : StepB C s .anyConvertExtern s' := by
+  simp only [checkInstr, checkFlat, bind, Except.bind] at h
+  cases hpr : s.popRef with
+  | error e => rw [hpr] at h; cases h
+  | ok p =>
+    obtain ⟨r, s₁⟩ := p
+    rw [hpr] at h; dsimp only at h
+    intro ys hy
+    cases r with
+    | some r =>
+      dsimp only at h
+      by_cases hs : C.sub (.ref r) (.ref ⟨true, .extern⟩) = true
+      · simp only [hs, ite_true, pure, Except.pure, Except.ok.injEq] at h; subst h
+        obtain ⟨ys₁, rfl, hy₁⟩ := push_inst hy
+        obtain ⟨o, ho, hin, -, hr, -⟩ := popRef_back hpr hy₁
+        obtain rfl := hr r rfl
+        refine ⟨ys₁, [.val (.ref r)], _, ho, rfl, ?_⟩
+        simp only [St.push, hin]
+        exact .lift (.anyConvertExtern r hs) ⟨.inl rfl, trivial⟩ rfl
+      · simp [hs, bad] at h
+    | none =>
+      dsimp only at h
+      simp only [pure, Except.pure, Except.ok.injEq] at h; subst h
+      obtain ⟨ys₁, rfl, hy₁⟩ := push_inst hy
+      obtain ⟨o, ho, hin, -, -, hn⟩ := popRef_back hpr hy₁
+      refine ⟨ys₁, [o], _, ho, rfl, ?_⟩
+      simp only [St.push, hin]
+      exact .anyConvertExternBot o (hn rfl)
+
+theorem stepB_refGetDesc {C : Ctx} {s s' : St} {x : Nat}
+    (h : checkInstr C s (.refGetDesc x) = .ok s') : StepB C s (.refGetDesc x) s' := by
+  simp only [checkInstr, checkFlat] at h
+  split at h
+  · rename_i fs sup fin d b hx
+    simp only [bind, Except.bind] at h
+    cases hpr : s.popRef with
+    | error e => rw [hpr] at h; cases h
+    | ok p =>
+      obtain ⟨r, s₁⟩ := p
+      rw [hpr] at h; dsimp only at h
+      intro ys hy
+      cases r with
+      | none =>
+        simp only [pure, Except.pure, ite_true, Except.ok.injEq] at h; subst h
+        obtain ⟨ys₁, rfl, hy₁⟩ := push_inst hy
+        obtain ⟨o, ho, hin, -, -, hn⟩ := popRef_back hpr hy₁
+        refine ⟨ys₁, [o], _, ho, rfl, ?_⟩
+        simp only [St.push, hin]
+        refine .lift (.refGetDesc true ⟨fs, fin, sup, b, hx⟩) ⟨?_, trivial⟩ rfl
+        rcases hn rfl with rfl | rfl
+        · trivial
+        · exact ⟨_, rfl⟩
+      | some r =>
+        dsimp only at h
+        by_cases hs : C.sub (.ref r) (refNullTo x) = true
+        · simp only [hs, ite_true, pure, Except.pure, Except.ok.injEq] at h; subst h
+          obtain ⟨ys₁, rfl, hy₁⟩ := push_inst hy
+          obtain ⟨o, ho, hin, -, hr, -⟩ := popRef_back hpr hy₁
+          obtain rfl := hr r rfl
+          refine ⟨ys₁, [.val (.ref r)], _, ho, rfl, ?_⟩
+          simp only [St.push, hin]
+          refine .lift (.refGetDesc (C.sub (.ref r) (.ref ⟨true, .exact x⟩))
+            ⟨fs, fin, sup, b, hx⟩) ⟨.inr ?_, trivial⟩ rfl
+          cases he : C.sub (.ref r) (.ref ⟨true, .exact x⟩) <;> simp_all [refNullTo]
+        · simp [hs, bad] at h
+  · simp [bad] at h
+
+theorem stepB_refCastDescEq {C : Ctx} {s s' : St} {r : RefType Nat}
+    (h : checkInstr C s (.refCastDescEq r) = .ok s') : StepB C s (.refCastDescEq r) s' := by
+  simp only [checkInstr, checkFlat] at h
+  split at h
+  · rename_i t ht
+    obtain ⟨d, hd, h⟩ := ebind_ok h
+    obtain ⟨s₀, h₀, h⟩ := ebind_ok h
+    obtain ⟨s₁, h₁, h⟩ := ebind_ok h
+    simp only [pure, Except.pure, Except.ok.injEq] at h; subst h
+    intro ys hy
+    obtain ⟨ys₁, rfl, hy₁⟩ := push_inst hy
+    obtain ⟨o₁, ho₁, hm₁, hin₁, -⟩ := popT_back h₁ hy₁
+    obtain ⟨o₀, ho₀, hm₀, hin₀, -⟩ := popT_back h₀ ho₁
+    refine ⟨ys₁, [o₁, o₀], _, by simpa using ho₀, rfl, ?_⟩
+    simp only [St.push, hin₁, hin₀]
+    exact .lift (.refCastDescEq ht hd) ⟨hm₁, hm₀, trivial⟩ rfl
+  · simp [bad] at h
+
+/-- What a successful `brCast` establishes. -/
+theorem brCast_parts {C : Ctx} {s s' : St} {l : Nat} {r₁ r₂ : RefType Nat} {fail : Bool}
+    (h : C.brCast l r₁ r₂ fail s = .ok s') : C.castOk r₁ r₂ = true ∧ ∃ L tl s₀ s₁,
+      C.labels[l]? = some (L ++ [tl]) ∧
+      C.sub (.ref (if fail then Ctx.diff r₁ r₂ else r₂)) tl = true ∧
+      C.popT (.ref r₁) s = .ok s₀ ∧ C.popTs L s₀ = .ok s₁ ∧
+      s' = (s₁.push L).push [.ref (if fail then r₂ else Ctx.diff r₁ r₂)] := by
+  have hcast : C.castOk r₁ r₂ = true := by
+    cases hco : C.castOk r₁ r₂
+    · simp [Ctx.brCast, hco, bad, bind, Except.bind] at h
+    · rfl
+  simp only [Ctx.brCast, hcast, bind, Except.bind, pure, Except.pure] at h
+  refine ⟨hcast, ?_⟩
+  cases hlr : C.labelLastRef l with
+  | error e => rw [hlr] at h; cases h
+  | ok p =>
+    obtain ⟨L, tl⟩ := p
+    rw [hlr] at h; dsimp only at h
+    obtain ⟨hl, -⟩ := labelLastRef_ok hlr
+    have hto : C.sub (.ref (if fail then Ctx.diff r₁ r₂ else r₂)) tl = true := by
+      cases hs : C.sub (.ref (if fail then Ctx.diff r₁ r₂ else r₂)) tl
+      · simp [hs, bad] at h
+      · rfl
+    simp only [hto] at h
+    cases h₀ : C.popT (.ref r₁) s with
+    | error e => rw [h₀] at h; cases h
+    | ok s₀ =>
+      rw [h₀] at h; dsimp only at h
+      cases h₁ : C.popTs L s₀ with
+      | error e => rw [h₁] at h; cases h
+      | ok s₁ =>
+        rw [h₁] at h; simp only [ite_true, Except.ok.injEq] at h
+        exact ⟨L, tl, s₀, s₁, hl, hto, rfl, h₁, h.symm⟩
+
+theorem stepB_brOnCastDescEq {C : Ctx} {s s' : St} {l : Nat} {r₁ r₂ : RefType Nat}
+    {fail : Bool}
+    (h : (do let d ← C.descOperand r₂.typ; C.brCast l r₁ r₂ fail (← C.popT d s)) = .ok s') :
+    StepB C s (if fail then .brOnCastDescEqFail l r₁ r₂ else .brOnCastDescEq l r₁ r₂) s' := by
+  obtain ⟨d, hd, h⟩ := ebind_ok h
+  obtain ⟨sd, hsd, h⟩ := ebind_ok h
+  obtain ⟨hcast, L, tl, s₀, s₁, hl, hto, h₀, h₁, rfl⟩ := brCast_parts h
+  intro ys hy
+  obtain ⟨ys₂, rfl, hy₂⟩ := push_inst hy
+  obtain ⟨ys₁, rfl, hy₁⟩ := push_inst hy₂
+  obtain ⟨a', ha, hm, hin₁, -⟩ := popTs_back h₁ hy₁
+  obtain ⟨o, ho, hmo, hin₀, -⟩ := popT_back h₀ ha
+  obtain ⟨od, hod, hmd, hind, -⟩ := popT_back hsd ho
+  simp only [St.push, hin₁, hin₀, hind]
+  cases fail with
+  | false =>
+    refine ⟨ys₁, a' ++ [o, od], (L ++ [(ValType.ref (Ctx.diff r₁ r₂) : BValType)]).map .val,
+      by simpa using hod, by simp, ?_⟩
+    exact .lift (.brOnCastDescEq hl hcast (by simpa using hto) hd)
+      (omatchesL_append hm (b := [o, od]) ⟨hmo, hmd, trivial⟩) rfl
+  | true =>
+    refine ⟨ys₁, a' ++ [o, od], (L ++ [(ValType.ref r₂ : BValType)]).map .val,
+      by simpa using hod, by simp, ?_⟩
+    exact .lift (.brOnCastDescEqFail hl hcast (by simpa using hto) hd)
+      (omatchesL_append hm (b := [o, od]) ⟨hmo, hmd, trivial⟩) rfl
+
 /-! ## Blocks and sequences -/
 
 theorem omatchesL_withLabel {C : Ctx} {l : List BValType} :
@@ -1066,6 +1244,12 @@ theorem step_back (i : BInstr) (hf : fragF3 i = true) {C : Ctx} {s s' : St}
   case brOnNonNull => exact stepB_brOnNonNull h
   case brOnCast => exact stepB_brCast (fail := false) h
   case brOnCastFail => exact stepB_brCast (fail := true) h
+  case brOnCastDescEq => exact stepB_brOnCastDescEq (fail := false) h
+  case brOnCastDescEqFail => exact stepB_brOnCastDescEq (fail := true) h
+  case refCastDescEq => exact stepB_refCastDescEq h
+  case refGetDesc => exact stepB_refGetDesc h
+  case externConvertAny => exact stepB_externConvertAny h
+  case anyConvertExtern => exact stepB_anyConvertExtern h
   case «try» l bt body cs ca =>
     obtain rfl : l = () := rfl
     simp only [fragF3, Bool.and_eq_true] at hf
@@ -1272,5 +1456,54 @@ theorem botSelect_not_seqT (ys : List BValType) (ι' : Init) :
   · subst e; simp [isNumVec] at hn
   · have : w = .ref r := by simpa using e
     subst this; simp [isNumVec] at hn
+
+/-! ## Every hint-free body is in `fragF3` -/
+
+mutual
+
+theorem fragF3_of_noHint (i : BInstr) (h : ∀ j ∈ i.preorder, isHintedNode j = false) :
+    fragF3 i = true := by
+  cases i
+  case block l bt b => exact fragF3L_of_noHint b (fun j hj => h j (by simp [Instr.preorder, hj]))
+  case loop l bt b => exact fragF3L_of_noHint b (fun j hj => h j (by simp [Instr.preorder, hj]))
+  case «if» l bt t e =>
+    simp only [fragF3, Bool.and_eq_true]
+    exact ⟨fragF3L_of_noHint t (fun j hj => h j (by simp [Instr.preorder, hj])),
+      fragF3L_of_noHint e (fun j hj => h j (by simp [Instr.preorder, hj]))⟩
+  case tryTable l bt cs b =>
+    exact fragF3L_of_noHint b (fun j hj => h j (by simp [Instr.preorder, hj]))
+  case «try» l bt b cs ca =>
+    simp only [fragF3, Bool.and_eq_true]
+    exact ⟨⟨fragF3L_of_noHint b (fun j hj => h j (by simp [Instr.preorder, hj])),
+      fragF3C_of_noHint cs (fun j hj => h j (by simp [Instr.preorder, hj]))⟩,
+      fragF3O_of_noHint ca (fun j hj => h j (by simp [Instr.preorder, hj]))⟩
+  case hinted hs j => simp [Instr.preorder, isHintedNode] at h
+  all_goals rfl
+
+theorem fragF3L_of_noHint (is : List BInstr) (h : ∀ j ∈ preorderList is, isHintedNode j = false) :
+    fragF3L is = true := by
+  match is with
+  | [] => rfl
+  | i :: is =>
+    simp only [fragF3L, Bool.and_eq_true]
+    exact ⟨fragF3_of_noHint i (fun j hj => h j (by simp [preorderList, hj])),
+      fragF3L_of_noHint is (fun j hj => h j (by simp [preorderList, hj]))⟩
+
+theorem fragF3C_of_noHint (cs : List (Spelling.binary.Idx × List (Instr Spelling.binary)))
+    (h : ∀ j ∈ preorderCatches cs, isHintedNode j = false) : fragF3C cs = true := by
+  match cs with
+  | [] => rfl
+  | (_, b) :: cs =>
+    simp only [fragF3C, Bool.and_eq_true]
+    exact ⟨fragF3L_of_noHint b (fun j hj => h j (by simp [preorderCatches, hj])),
+      fragF3C_of_noHint cs (fun j hj => h j (by simp [preorderCatches, hj]))⟩
+
+theorem fragF3O_of_noHint (o : Option (List BInstr))
+    (h : ∀ j ∈ preorderOpt o, isHintedNode j = false) : fragF3O o = true := by
+  match o with
+  | none => rfl
+  | some b => exact fragF3L_of_noHint b (fun j hj => h j (by simp [preorderOpt, hj]))
+
+end
 
 end Silmaril.Proofs.Wasm.Wax.Full.Compile.Validate

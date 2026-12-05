@@ -31,8 +31,9 @@ the checker's state.
 `DeclBot.Thms` proves that the checker is sound for it on the fragment `fragF3`. That
 fragment is `fragF2` plus unreachable code, the stack-polymorphic instructions
 `unreachable`, `br`, `br_table`, `return`, `return_call*`, `throw` and `throw_ref`,
-`br_on_null`, `br_on_non_null`, `br_on_cast`, `br_on_cast_fail`, `try_table` and legacy
-`try` (closed under nesting).
+`br_on_null`, `br_on_non_null`, `br_on_cast*`, `br_on_cast_desc_eq*`, `ref.cast_desc_eq`,
+`ref.get_desc`, the extern/any conversions, `try_table` and legacy `try` (closed under
+nesting).
 -/
 
 namespace Silmaril.Wasm.Wax.Full.Validate
@@ -102,6 +103,11 @@ inductive InstrB : Ctx → Init → BInstr → List Opd → List Opd → Init �
   | brOnNonNullBot {C : Ctx} {ι l L t a'} (hl : C.labels[l]? = some (L ++ [t]))
       (ht : ∃ r, t = .ref r) (hm : C.OMatchesL a' L) (o : Opd) (ho : o = .bot ∨ o = .botRef) :
       InstrB C ι (.brOnNonNull l) (a' ++ [o]) (L.map .val) ι
+  /-- The conversions on a bottom operand give a non-null reference. -/
+  | externConvertAnyBot {C : Ctx} {ι} (o : Opd) (ho : o = .bot ∨ o = .botRef) :
+      InstrB C ι .externConvertAny [o] [.val (.ref ⟨false, .extern⟩)] ι
+  | anyConvertExternBot {C : Ctx} {ι} (o : Opd) (ho : o = .bot ∨ o = .botRef) :
+      InstrB C ι .anyConvertExtern [o] [.val (.ref ⟨false, .any⟩)] ι
   | brOnNullBot {C : Ctx} {ι l L a'} (hl : C.labels[l]? = some L) (hm : C.OMatchesL a' L)
       (o : Opd) (ho : o = .bot ∨ o = .botRef) :
       InstrB C ι (.brOnNull l) (a' ++ [o]) (L.map .val ++ [.botRef]) ι
@@ -151,7 +157,8 @@ def fragF3Flat (i : BInstr) : Bool :=
   fragF1 i || match i with
     | .unreachable | .br _ | .brTable .. | .return | .returnCall _ | .returnCallRef _
     | .returnCallIndirect .. | .throw _ | .throwRef | .brOnNull _ | .brOnNonNull _
-    | .brOnCast .. | .brOnCastFail .. => true
+    | .brOnCast .. | .brOnCastFail .. | .externConvertAny | .anyConvertExtern | .refGetDesc _
+    | .refCastDescEq _ | .brOnCastDescEq .. | .brOnCastDescEqFail .. => true
     | _ => false
 
 mutual
@@ -174,6 +181,11 @@ def fragF3O : Option (List BInstr) → Bool
   | none => true
   | some h => fragF3L h
 end
+
+/-- A `hinted` wrapper (advisory metadata kept inside a body). -/
+def isHintedNode : BInstr → Bool
+  | .hinted .. => true
+  | _ => false
 
 /-- `unreachable; select; ref.is_null`: valid with the bottom types, not in `SeqT`. -/
 def botSelectSeq : List BInstr := [.unreachable, .select none, .refIsNull]

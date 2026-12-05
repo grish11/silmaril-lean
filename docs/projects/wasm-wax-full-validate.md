@@ -178,9 +178,14 @@ On `fragF3` the checker is **sound** for it:
 - `checkBody_sound`: an accepted function body is typed (`BodyB`).
 
 `fragF3` is `fragF2` plus unreachable code, `unreachable`, `br`, `br_table`, `return`,
-`return_call*`, `throw`, `throw_ref`, `br_on_null`, `br_on_non_null`, `br_on_cast`,
-`br_on_cast_fail`, `try_table` and legacy `try` (handlers via `CatchesB`/`CatchAllB`),
-closed under nesting. `br_on_non_null` on a bottom operand has its own rule
+`return_call*`, `throw`, `throw_ref`, `br_on_null`, `br_on_non_null`, `br_on_cast*`,
+`br_on_cast_desc_eq*`, `ref.cast_desc_eq`, `ref.get_desc`, `extern.convert_any`,
+`any.convert_extern`, `try_table` and legacy `try` (handlers via `CatchesB`/`CatchAllB`),
+closed under nesting. Every instruction of the binary target is therefore in `fragF3`,
+except `hinted` wrappers, which are not payload syntax. `fragF3L_of_noHint` proves it: every
+body without `hinted` nodes is in `fragF3`. So `checkBody_sound_noHint` and
+`checkModule_bodies_noHint` give soundness with no fragment hypothesis, for every
+hint-free body and every body of a hint-free payload. `br_on_non_null` on a bottom operand has its own rule
 (`InstrB.brOnNonNullBot`): the label's last type only has to be a reference type.
 
 For `br_table`, the proof shows that every listed label checks the same top operands
@@ -214,10 +219,14 @@ To make the proofs possible, `checkCovered` is split into `checkTypes`, `checkDe
 - `Task.metadataReadback`: the writer's bytes of an output with accepted metadata decode
   to `Norm.code` of its metadata. This is the byte-offset step.
 
+The conversions keep the operand's nullability. `InstrT.externConvertAny r` types
+`[ref r] → [ref r.nullable extern]` for `r` below `(ref null any)`, which is the
+specification's rule with the nullability variable instantiated. A bottom operand gives
+a non-null result (`InstrB.externConvertAnyBot`, `anyConvertExternBot`), as the checker
+does.
+
 **Not proved yet:**
 - completeness on unreachable code;
-- the extern/any conversions, `ref.get_desc`, `ref.cast_desc_eq` and
-  `br_on_cast_desc_eq*`;
 - module-level completeness (`BodyB` ⇒ `checkModule`).
 
 ## Metadata, separate from validity
@@ -287,7 +296,7 @@ means: `coreDiff_excluded_iff`, `coreDiff_agreeValid` (which includes Core
 | Corpus | Malformed | Excluded | Unsupported | agreeValid | agreeInvalid | disagree |
 | --- | --- | --- | --- | --- | --- | --- |
 | Decompilation conformance corpus (118) | 8 | 16 | 0 | 92 | 2 | 0 |
-| Synthetic reachable/unreachable boundary bodies (29) | 0 | 0 | 0 | 15 | 14 | 0 |
+| Synthetic reachable/unreachable boundary bodies (35) | 0 | 0 | 0 | 19 | 16 | 0 |
 
 - **The 16 excluded modules** fall into four groups:
   - legacy exceptions: 2;
