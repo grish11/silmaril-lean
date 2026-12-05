@@ -345,7 +345,9 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
         | stringRemoveAffix => exact actionExcept _
         | stringSplit => exact stringSplitAtAction _ _ (some value) none
         | stringSplitLines => exact actionBind (actionExcept _) actionAllocate
-        | stringRender => exact actionExcept _
+        | stringRender kind =>
+          have rendered (heap : Heap) := actionExcept (Builtins.stringRenderIn heap kind value)
+          exact ⟨fun state bindings => (rendered state.heap).1 state bindings, fun state => (rendered state.heap).2 state⟩
         | stringJoin => exact stringJoinAtAction _ _
         | stringStrip => exact actionExcept _
         | stringPartition =>

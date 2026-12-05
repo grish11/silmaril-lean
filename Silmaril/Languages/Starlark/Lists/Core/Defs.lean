@@ -420,6 +420,9 @@ inductive Error where
   | formatSpec (specification : List UInt8)
   | formatConversion (conversion : List UInt8)
   | formatValue (value : Value) (quoted : Bool)
+  | renderListCycle (address : Address)
+  | renderDepthLimit
+  | renderWorkLimit
   | stringStripCutsetType (kind : StringStrip) (value : Value)
   | listValueNotFound (method : Builtin) (value : Value)
   | invalidIndexUTF8

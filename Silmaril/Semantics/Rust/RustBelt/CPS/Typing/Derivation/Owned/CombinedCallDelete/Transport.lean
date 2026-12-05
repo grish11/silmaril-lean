@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.Owned.CombinedCallDelete.Defs
 public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.OpenSort.Judgment.Layout.Inclusion.Defs
+public import Silmaril.Semantics.Rust.RustBelt.CPS.Typing.Derivation.OpenSort.Judgment.Layout.OwnerConversion.Example.Thms
 
 @[expose] public section
 
@@ -9,6 +10,9 @@ namespace Silmaril.Semantics.Rust.RustBelt.CPS.Typing.OwnedDerivation
 
 open Silmaril.Semantics.Rust.RustBelt.CPS.Typing.OpenSort
 open Silmaril.Semantics.Rust.RustBelt.CPS.Typing.OpenSort.LayoutBoxSubtypeExample
+open Iris
+
+variable {GF : BundledGFunctors} [TypeG GF]
 
 /-! `ExtractInputs` has no lifetime conversion, borrowing, or product-split
 constructor.  This relation selects the constructor-shaped fragment of
@@ -47,13 +51,36 @@ theorem BoxFrameShape.layout
 
 def packedUnitType : Ty Scope := Ty.sum (.cons (Ty.uninit 0) .nil)
 
-/-! The #7416 source payload is outside this bridge.  Its product/shared field
-does not have an `OpenOwnedLayout` witness and therefore cannot be silently
-transported into an owned `Contents` slot. -/
+/-! The #7416 source payload is outside this bridge. Its product/shared field
+does not have an OpenOwnedLayout witness and therefore cannot be silently
+transported into an owned Contents slot. The obstruction is the target index
+Layout, which has no lifetime-bearing shared-field constructor. It does not
+exclude the owned CoreType representation in OwnedDerivation. -/
 theorem subtype_payload_outside_owned_bridge :
     ¬ OpenOwnedLayout Scope sourceType (.sum [.unit]) := by
   intro payload
   cases payload
+
+/-- The payload retained by #7416 is a product with a shared integer at the
+long lifetime index. -/
+theorem source_payload_retains_shared_index :
+    sourceType = Ty.product (.cons (.var .here)
+      (.cons (.shared long .integer) .nil)) :=
+  rfl
+
+/-- The open layout conversion preserves evaluated allocation width at every
+supported type valuation. Equal width is not the obstruction. -/
+theorem source_target_width_preserved (env : Env GF Ambient) (width : Nat) :
+    (.sizeOf sourceType : LayoutWidth Scope).interp (atWidth env width) =
+      (.sizeOf targetType : LayoutWidth Scope).interp (atWidth env width) :=
+  LayoutBoxSubtypeExample.pointee_subtype.size_eq (atWidth env width)
+
+/-- The lifetime-indexed boxed product still has the #7416 layout extraction.
+The missing step is its conversion into ExtractInputs, whose owned bridge has
+no lifetime-bearing payload constructor. -/
+theorem source_layout_extraction :
+    LayoutExtract external locals (site.inputs signature) input frame :=
+  LayoutBoxSubtypeExample.extraction
 
 theorem packedUnitShape : BoxFrameShape external locals argumentPath packedUnitType packedUnitType
     (.sum [.unit]) (.sum [.unit])
