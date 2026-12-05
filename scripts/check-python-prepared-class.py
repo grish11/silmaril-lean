@@ -10,8 +10,9 @@ import runpy
 import sys
 
 LEAN = r'''
-open Core.Closure (Frame Function Failure LinkedClass CellId)
-open Core.Closure.Executor (CodeTable Preparation GlobalLookup)
+open Core.Closure (Frame Failure LinkedClass CellId)
+open Core.Closure.Executor (GlobalLookup)
+open Core.Closure.Executor.ClassNew (Input)
 open Core.Module.Dictionary (Entry NamespaceEntry Object)
 
 private def bridgeText (s : String) : Value := .text (Core.Text.ofString s)
@@ -30,16 +31,6 @@ private def orderedView (entries : List NamespaceEntry) : Json := toJson (entrie
 private def liveEntries (heap : Heap) (object : Object) : IO (List NamespaceEntry) :=
   (heap.namespaceDictionaryEntries? object).elim (throw (IO.userError "missing live dictionary")) pure
 
-/- Enter only an already-bound retained row, never a Python hook call. -/
-private def runBridgeRow (table : CodeTable) (globals : GlobalLookup) (heap : Heap)
-    (fn : Function) (arguments : List Value) : IO (Heap × Core.Closure.Result) := do
-  let .ok row := Core.Closure.Dispatch.resolve table fn.code | throw (IO.userError "missing row")
-  let .ok (heap, frame) := Core.Closure.Call.bindPositional row.parameters arguments (fn.freshFrame heap)
-    | throw (IO.userError "raw positional test frame")
-  let (_, state) := Core.Closure.Executor.runPrefixWith table globals .stock 4096 (.running heap frame row.body [])
-  let .finished after result := state | throw (IO.userError "raw row did not finish")
-  return (after, result)
-
 private def bridgeResult (label : String) (body newError before afterBody afterNew installed : Json) : IO Unit :=
   IO.println ("PY_REPLAY " ++ (Json.mkObj [("path", toJson label), ("data", Json.mkObj
     [("body_error", body), ("new_error", newError), ("before", before), ("after_body", afterBody),
@@ -57,15 +48,16 @@ private def compareBridge (label : String) (retained : Source.Module) (source : 
   let (_, state) := Run.runPrefix compiled.table 4096 (.ready (Seeded.callbackSession seed .empty) compiled.instructions)
   let .finished reached .normal := state | throw (IO.userError "retained prefix failed run")
   let some (.linkedClass metaclass) := reached.globals "M2" | throw (IO.userError "missing M2")
-  let (kwargs, heap) := reached.heap.materializeDictionary [(.text (Core.Text.ofString "x"), .int 5)]
-  let (object, heap) ← if profile == "fixture" then do
+  let (object, heap, newInput) ← if profile == "fixture" then do
     let some header := PreparedClass.checkHeader? source | throw (IO.userError "header profile rejected")
     let frame : Frame ⟨0, 0, 0⟩ := ⟨Fin.elim0, Fin.elim0, Fin.elim0⟩
-    let (_, outcome) := Core.Closure.Executor.ClassPrepare.run compiled.table reached.globals .stock frame header 4096 heap
+    let (_, outcome) := Core.Closure.Executor.ClassPrepare.run compiled.table reached.globals .stock frame header 4096 reached.heap
     let .reached after invocation object := outcome | throw (IO.userError "prepare did not return exact dict")
     unless invocation.binding.selected = metaclass do throw (IO.userError "wrong selected metaclass")
-    pure (object, after)
-  else pure (heap.materializeDictionary initial)
+    pure (object, after, some (Input.ofPrepared invocation object))
+  else
+    let (object, heap) := reached.heap.materializeDictionary initial
+    pure (object, heap, none)
   let before ← liveEntries heap object
   let globals : GlobalLookup := fun name =>
     if name == destination then some (.int 13)
@@ -98,16 +90,19 @@ private def compareBridge (label : String) (retained : Source.Module) (source : 
       throw (IO.userError "checked namespace alias write")
     return heap
   let after ← if profile == "copy_error" then store after "__qualname__" (.int 7) else pure after
-  let (afterNew, result) ← if profile == "fixture" then do
-    let some (.staticNew wrapper) := metaclass.hooks.find? (·.kind == .allocate) | throw (IO.userError "missing new")
-    runBridgeRow compiled.table globals after wrapper.wrapped.function
-      [.linkedClass metaclass, bridgeText destination, .tuple [], .dictionary object, .dictionary kwargs]
+  let (afterNew, result, collectorCount) : Heap × Core.Closure.Result × Nat ← if let some input := newInput then do
+    match Core.Closure.Executor.ClassNew.run compiled.table globals frame input 4096 after with
+    | (.enter (.function entered) :: _, .returned heap value .exactMetaclass) =>
+      let some (.staticNew wrapper) := metaclass.hooks.find? (·.kind == .allocate) | throw (IO.userError "missing new wrapper")
+      unless entered.code == wrapper.wrapped.function.code do throw (IO.userError "wrong function from slot")
+      pure (heap, .ok value, 1)
+    | _ => throw (IO.userError "live custom new did not return a class requiring init")
   else
     let call : Core.Closure.Executor.ExplicitTypeNew ⟨0, 0, 0⟩ :=
       ⟨.global "type", .global "M2", .global "name", .global "bases", .global "alias"⟩
     match call.evalWith .ordinary globals frame after with
-    | .ok value heap => pure (heap, .ok value)
-    | .error (.defined error) heap => pure (heap, .error error)
+    | .ok value heap => pure (heap, .ok value, 0)
+    | .error (.defined error) heap => pure (heap, .error error, 0)
     | .error _ _ => throw (IO.userError "unexpected copy refusal")
   let afterEntries ← liveEntries afterNew object
   let beforeJson := orderedView before
@@ -118,7 +113,7 @@ private def compareBridge (label : String) (retained : Source.Module) (source : 
     unless unchanged afterNew do throw (IO.userError "copy failure published or allocated")
     bridgeResult label Json.null (runtimeView error) beforeJson bodyJson newJson Json.null
   | .ok (.linkedClass installed) => do
-    unless unpublished afterNew && afterNew.next == heap.next + 1 do
+    unless unpublished afterNew && afterNew.next == heap.next + collectorCount + 1 do
       throw (IO.userError "expected one result allocation with no publication")
     let some copied := installed.copiedNamespace | throw (IO.userError "missing copied metadata")
     unless installed.metaclass == some metaclass.identity && !installed.attributes.any (fun (k, _) => k == "c") do
@@ -237,7 +232,7 @@ def main():
     assert marker
     prefix = 'section\nopen Source\nprivate def retainedPrefix' + tail.replace(' : Module ', ' : Source.Module ', 1) + '\nend\n'
     cases = {
-        'unchanged_prefix26_body_and_raw_new': (exact, 'C', {}, 'fixture'),
+        'unchanged_prefix26_body_and_live_new': (exact, 'C', {}, 'fixture'),
         'overwrite_order_and_local_lookup': ('\n\nclass K(metaclass=Audit):\n x = a\n a = 7\n y = a\n', 'K',
             {'__firstlineno__':123, 'a':1, '__name__':'local', '__static_attributes__':'old'}, 'normal'),
         'global_fallback_and_source_line': ('\n# offset\n\nclass K(metaclass=Audit):\n x = a\n', 'K', {}, 'normal'),
@@ -263,8 +258,9 @@ def main():
         snippets.append('section\nopen Source\n' + f'#eval compareBridge {quote(label)} retainedPrefix {located} '
                         f'{quote(name)} {quote(profile)} {entries}\nend\n')
     class_module = 'Silmaril.Languages.Python.Compile.ModuleEntry.Functions.PreparedClass.Defs'
-    preamble = replay['PREAMBLE'].replace('module\n', f'module\nimport {class_module}\n', 1)
-    preamble = preamble.replace('meta import Lean.Data.Json', f'meta import {class_module}\nmeta import Lean.Data.Json', 1)
+    slot_module = 'Silmaril.Languages.Python.Core.Closure.Executor.ClassNew.Defs'
+    preamble = replay['PREAMBLE'].replace('module\n', f'module\nimport {class_module}\nimport {slot_module}\n', 1)
+    preamble = preamble.replace('meta import Lean.Data.Json', f'meta import {class_module}\nmeta import {slot_module}\nmeta import Lean.Data.Json', 1)
     rows = replay['run_batch'](repo, preamble + common + LEAN + prefix, snippets)
     expected = json.loads(json.dumps(expected))
     assert rows.keys() == expected.keys()

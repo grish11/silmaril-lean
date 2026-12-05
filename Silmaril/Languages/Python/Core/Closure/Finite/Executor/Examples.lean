@@ -857,4 +857,37 @@ private def classPrepareHeader (keyword : String) : Closure.Executor.ClassPrepar
     | _ => false
   | _ => false
 
+private def classNewRef : CodeRef := ⟨3, ⟨4, 0, 0⟩⟩
+
+private def classNewRows : CodeRows := (∅ : CodeRows).insert classNewRef.key
+  ⟨⟨4, 0, 0⟩, {
+    parameters := ⟨[.local 0, .local 1, .local 2, .local 3], by decide⟩
+    body := .ret (.literal (.int 7)) }⟩
+
+private def classNewMeta : State :=
+  let plan := { metaclassPlan "M" (some "type") none with
+    hooks := [⟨.allocate, classNewRef, none, [], ["cls", "name", "bases", "space"]⟩] }
+  let before := preparation.allocate heap (.dictionaryData [])
+  .running ⟨before, frame⟩ (.defineClass output plan (.ret (.read output))) []
+
+#guard match runPrefixWith classNewRows typeGlobals .stock 12 classNewMeta with
+  | (_, .finished before (.ok (.linkedClass cls))) =>
+    match runClassNew classNewRows typeGlobals frame ⟨"C", cls, ⟨heap.next⟩, []⟩ 24 before with
+    | (.enter (.function fn) :: _, .returned after (.int 7) .foreignScalar) =>
+      fn.code == classNewRef && after.next == before.next
+    | _ => false
+  | _ => false
+
+-- A stale wrapper snapshot must not call code, even if its row remains linked.
+#guard match runPrefixWith classNewRows typeGlobals .stock 12 classNewMeta with
+  | (_, .finished before (.ok (.linkedClass cls))) =>
+    let updated := { cls with attributes := [("__new__", .int 7)] }
+    if within : cls.identity.address < before.next then
+      let shadowed := before.bind cls.identity (.linkedClass updated) within
+      match runClassNew classNewRows typeGlobals frame ⟨"C", cls, ⟨heap.next⟩, []⟩ 24 shadowed with
+      | ([], .failed after .unsupportedClass) => after.next == shadowed.next
+      | _ => false
+    else false
+  | _ => false
+
 end Silmaril.Languages.Python.Core.Closure.Finite.Executor
