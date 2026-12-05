@@ -2404,6 +2404,14 @@ The continuation cannot jump back to its own label.
     derivations, full reflection is expected to fail for signatures with
     product-valued pure primitives and a pure test. That argument is cited,
     not formalized. The case without pure sum-valued tests is open.
+    Equal observations of one-request loops invert to a step relation
+    ([`oneStep_inversion`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/FlatLetCase/Iter/Observe/Invert/Thms.lean)).
+    For a loop that makes exactly one visible request per step, equal
+    outcomes from two states give the same first request. For every reply
+    they also give the same exit, or continuation states with equal
+    outcomes. The proof cancels the leading event, and the pending first
+    request separates exits from continuations. Regression: the two parity
+    states of a flipping polling loop differ (`flip_states_differ`).
     Loop-free runs make boundedly many visible events
     ([`obs_embed_bounded`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/FlatLetCase/Iter/Observe/Bound/Thms.lean),
     at most `opCount` per outcome). So a program with unboundedly long
@@ -2481,6 +2489,21 @@ The continuation cannot jump back to its own label.
     inner block calls a primitive and jumps back to the outer block. Its
     native run equals that of `let y = f () in br 0 y` under every primitive
     (`region_effNested`), so their compiled programs have equal raw trees.
+    Full native regions also have an institution
+    ([`regionInst`, `encodeComorphism`](../../Silmaril/SSA/Isotope/Bridge/RegionIter/Institution/Thms.lean)).
+    Its sentences are equations between typed native regions (nested CFGs
+    included). Its models are the coherent region models of `ssaInst`, with
+    the same reduct, and the satisfaction condition is the existing
+    `denoteRegion_reduct`. `iterInst` has typed LetIter equations, in coherent
+    models whose LetIter denotation is typing-coherent; its satisfaction
+    condition uses `denote_relabel`. `encodeComorphism` translates sentences by
+    `encodeRegion` and models by forgetting LetIter coherence. Its
+    satisfaction (`encodeSat_iff`) is #7745's transport, model by model, for a
+    fixed `J` with central diagonals. Its naturality is the syntactic
+    commutation of compilation with instruction relabelling
+    (`encodeRegion_mapInstr`). Regression: `Example.nested_sat` derives the
+    nested cross-level equation through the corridor from LetIter soundness
+    and the certificate.
     Consequently ([`Table.nativeAgree_iff_iterAbortEquiv`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/Positional/Iter/Validity/Thms.lean))
     two cyclic tables agree natively in every repaired-class model exactly
     when their compiled loops are LetIter abort-equivalent (an equational

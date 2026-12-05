@@ -137,25 +137,6 @@ theorem reflects_seq {P Q : TPomset Loc Val} (hP : Reflects P) (hQ : Reflects Q)
 
 /-! ## ω-fold sequential composition -/
 
-/-- `omegaSeq` respects componentwise isomorphism. -/
-def omegaSeqCongr {Q Q' : ℕ → TPomset Loc Val} (e : ∀ n, Iso (Q n) (Q' n)) :
-    Iso (omegaSeq Q) (omegaSeq Q') where
-  toEquiv := ((Equiv.sigmaCongrRight fun n => (e n).toEquiv).subtypeEquiv fun a =>
-    forall₂_congr fun m _ => finite_iff_of_iso (e m))
-  lt_iff := by
-    rintro ⟨⟨n, a⟩, ha⟩ ⟨⟨m, b⟩, hb⟩
-    change omegaLt Q' ⟨n, (e n).toEquiv a⟩ ⟨m, (e m).toEquiv b⟩ ↔ omegaLt Q ⟨n, a⟩ ⟨m, b⟩
-    constructor
-    · rintro (h | ⟨rfl, h⟩)
-      · exact Or.inl h
-      · exact Or.inr ⟨rfl, ((e n).lt_iff a b).1 h⟩
-    · rintro (h | ⟨rfl, h⟩)
-      · exact Or.inl h
-      · exact Or.inr ⟨rfl, ((e n).lt_iff a b).2 h⟩
-  label_eq := by
-    rintro ⟨⟨n, a⟩, ha⟩
-    exact (e n).label_eq a
-
 /-- `U` commutes with ω-fold `;` when it preserves infiniteness of every component. -/
 def unbufferOmegaSeq {Q : ℕ → TPomset Loc Val} (hQ : ∀ n, Reflects (Q n)) :
     Iso (unbuffer (omegaSeq Q)) (omegaSeq fun n => unbuffer (Q n)) :=

@@ -32,6 +32,39 @@ percent_below = '%r' % near
 percent_at = 'x%s' % near
 brace_below = '{!r}'.format(near)
 brace_at = 'x{}'.format(near)
+
+empty_dict = repr({})
+d = {'z': [0], 1.0: ('old',), (raw,): {None: True}}
+initial_dict = repr(d)
+d[1] = -0.0
+changed_dict = str(d)
+removed = d.pop(1)
+deleted_dict = repr(d)
+d[1] = -0.0
+reinserted_dict = repr(d)
+aliases = [d, (d,)]
+def update_live():
+    d['z'][0] = 1e6
+    return d
+stock_reached_dict = repr([aliases, update_live()])
+percent_dict = '%s|%r' % (d, {False: ['雪']})
+percent_direct_dict = '%s' % d
+percent_named_dict = '%(item)r' % {'item': d}
+brace_dict = '{0}|{0!s}|{0!r}'.format(d)
+probe = {'x': 1}
+def mutate_probe(n):
+    probe['x'] = n
+brace_reached_dict = '{0}'.format(probe, mutate_probe(2))
+percent_reached_dict = '%s|%s' % (probe, mutate_probe(3))
+def grow():
+    d = {}
+    for i in range(11, -1, -1):
+        d[i] = i
+    return d
+rehash_dict = repr(grow())
+near_dict = {0: 'a'*65528}
+dict_below = '%r' % near_dict
+dict_at = 'x{!r}'.format(near_dict)
 "#
 
 private def manyA (n : Nat) : String := String.ofList (List.replicate n 'a')
@@ -44,7 +77,20 @@ public def aggregateFieldValues : List (String × ByteArray) :=
    ("named_brace", r#"("\xc3\"雪",)|("\xc3\"雪",)|("\xc3\"雪",)"#.toUTF8),
    ("raw_prefix", ⟨#[195] ++ r#"["雪"]"#.toUTF8.data⟩),
    ("percent_below", (aList 65531).toUTF8), ("percent_at", ("x" ++ aList 65531).toUTF8),
-   ("brace_below", (aList 65531).toUTF8), ("brace_at", ("x" ++ aList 65531).toUTF8)]
+   ("brace_below", (aList 65531).toUTF8), ("brace_at", ("x" ++ aList 65531).toUTF8)] ++
+  let d := r#"{"z": [1e+06], ("\xc3\"雪",): {None: True}, 1: -0.0}"#
+  let near := "{0: \"" ++ manyA 65528 ++ "\"}"
+  [("empty_dict", "{}"),
+   ("initial_dict", r#"{"z": [0], 1.0: ("old",), ("\xc3\"雪",): {None: True}}"#),
+   ("changed_dict", r#"{"z": [0], 1.0: -0.0, ("\xc3\"雪",): {None: True}}"#),
+   ("deleted_dict", r#"{"z": [0], ("\xc3\"雪",): {None: True}}"#),
+   ("reinserted_dict", r#"{"z": [0], ("\xc3\"雪",): {None: True}, 1: -0.0}"#),
+   ("stock_reached_dict", "[[" ++ d ++ ", (" ++ d ++ ",)], " ++ d ++ "]"),
+   ("percent_dict", d ++ "|{False: [\"雪\"]}"), ("percent_direct_dict", d), ("percent_named_dict", d),
+   ("brace_dict", String.intercalate "|" [d, d, d]),
+   ("brace_reached_dict", r#"{"x": 2}"#), ("percent_reached_dict", r#"{"x": 3}|None"#),
+   ("rehash_dict", "{11: 11, 10: 10, 9: 9, 8: 8, 7: 7, 6: 6, 5: 5, 4: 4, 3: 3, 2: 2, 1: 1, 0: 0}"),
+   ("dict_below", near), ("dict_at", "x" ++ near)].map fun (name, text) => (name, text.toUTF8)
 
 private def percent (template rhs : String) (before := "") : String :=
   setup ++ before ++ "out = note(1, '" ++ template ++ "') % note(2, " ++ rhs ++ ")\n"
@@ -74,11 +120,51 @@ public structure AggregateFieldFault where
 private def fault (name source : String) (error : Error) (go : Except String String) : AggregateFieldFault :=
   ⟨name, source, fun actual _ => actual == error, go⟩
 
-private def cycleFault (name source : String) (go : Except String String) : AggregateFieldFault :=
+private def cycleFault (name source : String) (go : Except String String)
+    (list := true) : AggregateFieldFault :=
   ⟨name, source, fun error reached =>
+    let bound := (reached.bindingValue (globalSlot "cycle")).toOption
     match error with
-    | .renderListCycle address => (reached.bindingValue (globalSlot "cycle")).toOption == some (.list address)
+    | .renderListCycle address => list && bound == some (.list address)
+    | .renderDictCycle address => !list && bound == some (.dict address)
     | _ => false, go⟩
+
+private def mixedDict := "cycle = {}\na = [(cycle,)]\ncycle[0] = a\n"
+private def mixedList := "cycle = []\nd = {0: (cycle,)}\ncycle.append(d)\n"
+private def largeDict := "{0: 'a'*65530}"
+private def largeDictText := "{0: \"" ++ manyA 65530 ++ "\"}"
+
+private def dictTreeText : Nat → String
+  | 0 => "0"
+  | n + 1 => let sub := dictTreeText n; "{0: " ++ sub ++ ", 1: " ++ sub ++ "}"
+
+private def dictionaryFaults : List AggregateFieldFault :=
+  [cycleFault "dict_self" (setup ++ "cycle = {}\ncycle[0] = cycle\nout = note(1, repr)(note(2, cycle))\n")
+     (.ok "{0: {...}}") false,
+   cycleFault "dict_via_list" (brace "{}" "[cycle]" mixedDict) (.ok "{0: [({...},)]}") false,
+   cycleFault "list_via_dict" (percent "%r" "cycle" mixedList) (.ok "[{0: ([...],)}]"),
+   cycleFault "dict_late_cycle" (brace "{}{}" ("[" ++ largeDict ++ ", cycle]") mixedDict)
+     (.ok (largeDictText ++ "{0: [({...},)]}")) false,
+   fault "dict_over" (percent "%s" largeDict) (.sequenceSizeLimit 65537) (.ok largeDictText),
+   fault "dict_percent_late" (percent "%s%q" ("(" ++ largeDict ++ ", 0)"))
+     (.percentUnknown 113) (.error "unknown conversion %q"),
+   fault "dict_brace_late" (brace "{0}{missing}" ("[" ++ largeDict ++ "]"))
+     (.formatMissingKeyword "missing".toUTF8.data.toList) (.error "format: keyword missing not found"),
+   fault "dict_depth" (percent "%s" "tree()" (tower 65 "{0: x}")) .renderDepthLimit
+     (.ok (String.join (List.replicate 65 "{0: ") ++ "0" ++ String.join (List.replicate 65 "}"))),
+   fault "dict_work" (brace "{!r}" "[tree()]" (tower 15 "{0: x, 1: x}")) .renderWorkLimit
+     (.ok (dictTreeText 15)),
+   fault "dict_quote_keys_values" (percent "%s" "[d, d, d]" "s = 'a'*65536\nd = {s: s}\n")
+     .renderWorkLimit (.ok (let q := "\"" ++ manyA 65536 ++ "\""
+                           "[" ++ String.intercalate ", " (List.replicate 3 ("{" ++ q ++ ": " ++ q ++ "}")) ++ "]")),
+   ⟨"dict_key_before_value", brace "{!s}" "[{(bad,): cycle}]" (mixedDict ++ "def bad():\n    pass\n"),
+     (fun error reached => match error with
+      | .formatValue value false => (reached.bindingValue (globalSlot "bad")).toOption == some value
+      | _ => false), .ok "{(<function bad>,): {0: [({...},)]}}"⟩,
+   ⟨"dict_entry_order", percent "%r" "{'z': bad, 'a': cycle}" (mixedDict ++ "bad = range(3)\n"),
+     (fun error reached => match error with
+      | .formatValue value true => (reached.bindingValue (globalSlot "bad")).toOption == some value
+      | _ => false), .ok r#"{"z": range(3), "a": {0: [({...},)]}}"#⟩]
 
 /-- The Go result is an independent expected byte string or an exact diagnostic.
 A successful Go result paired with a Lean fault is a checked-profile difference. -/
@@ -111,11 +197,10 @@ public def aggregateFieldFaults : List AggregateFieldFault :=
      (.formatSpec [52]) (.error "format spec features not supported in replacement fields: 4"),
    fault "percent_key_before_cycle" (percent "%(missing)r" "{'x': cycle}" cycle)
      (.percentMissingKey "missing".toUTF8.data.toList) (.error "key not found: missing"),
-   ⟨"percent_leaf", percent "%s" "[bad, cycle]" (cycle ++ "bad = {}\n"), (fun error reached =>
+   ⟨"percent_leaf", percent "%s" "[bad, cycle]" (cycle ++ "bad = range(3)\n"), (fun error reached =>
       match error with
-      | .formatValue (.dict address) false =>
-        (reached.bindingValue (globalSlot "bad")).toOption == some (.dict address)
-      | _ => false), .ok "[{}, [([...],)]]"⟩]
+      | .formatValue value false => (reached.bindingValue (globalSlot "bad")).toOption == some value
+      | _ => false), .ok "[range(3), [([...],)]]"⟩] ++ dictionaryFaults
 
 private def effects (value : Lists.Value) (heap : Heap) (frozen : Bool) (want : List Int) : Bool :=
   match value with
@@ -144,5 +229,13 @@ private def checkFault (item : AggregateFieldFault) : Bool := Id.run do
       state.iterators.isEmpty && aggregateFieldValues.all (fun (name, bytes) =>
         (published.exports.lookup name |>.bind Lists.Value.stringBytes?) == some bytes.data)
   | _ => false
+
+-- Malformed host references remain cell faults, even if the address is on
+-- the active path under the other container kind.
+open Functions.Builtins in
+#guard match stringRenderIn #[] .repr (.dict 0),
+    stringRenderIn #[⟨.list [.dict 0], false⟩] .str (.list 0) with
+  | .error (.danglingAddress 0), .error (.wrongCellKind 0) => true
+  | _, _ => false
 
 end Silmaril.Languages.Starlark.Frontend.Module

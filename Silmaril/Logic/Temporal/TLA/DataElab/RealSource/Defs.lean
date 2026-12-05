@@ -15,8 +15,9 @@ literals lower to the attested `/` applied to two natural numerals, following
 
 The Naturals and Integers identities of `+`, binary `-`, `*`, `<`, `>`,
 `\leq`, `\geq` and `-.` take the ordered-field operations on every real
-(Figs. 18.6–18.7). `Nat`, `Int`, `^`, `%`, `\div` and `..` keep their integer
-contracts.
+(Figs. 18.6–18.7). The Naturals `^` takes natural powers of every real base
+(Fig. 18.5b), with other exponents left to the policy. `Nat`, `Int`, `%`,
+`\div` and `..` keep their integer contracts.
 -/
 
 namespace Silmaril.Logic.Temporal.TLA.DataElab.RealSource
@@ -32,13 +33,13 @@ def realsId : ModuleId := "tlaplus/" ++ IntegerSource.revision ++ "/real-signatu
 
 inductive RealPrimitive where
   | reals | div
-  | add | sub | mul | neg | le | lt | ge | gt
+  | add | sub | mul | neg | le | lt | ge | gt | pow
   deriving DecidableEq, Repr
 
 def RealPrimitive.arity : RealPrimitive → Nat
   | .reals => 0
   | .neg => 1
-  | .div | .add | .sub | .mul | .le | .lt | .ge | .gt => 2
+  | .div | .add | .sub | .mul | .le | .lt | .ge | .gt | .pow => 2
 
 /-- Reals members in original source unit order, with arity and admitted interpretation. -/
 def members : List (Name × Nat × Option RealPrimitive) :=
@@ -57,8 +58,8 @@ def Operator.arity : Operator → Nat
   | .inl op => op.arity
   | .inr op => op.arity
 
-/-- Route the attested Naturals and Integers ordered-field operators to their
-real interpretations. Every other integer primitive is unchanged. -/
+/-- Route the attested Naturals and Integers ordered-field operators and `^` to
+their real interpretations. Every other integer primitive is unchanged. -/
 def lift : NumericPrimitive → Operator
   | .add => .inr .add
   | .sub => .inr .sub
@@ -68,6 +69,7 @@ def lift : NumericPrimitive → Operator
   | .lt => .inr .lt
   | .ge => .inr .ge
   | .gt => .inr .gt
+  | .pow => .inr .pow
   | op => .inl op
 
 def operatorAt : BindingId → Option Operator
@@ -146,6 +148,17 @@ public def lowerState (registry : CheckedRegistry) (maxDepth : Nat) (id : Bindin
     rintro _ _ a rfl
     exact Value.realNeg_real policy a
 
+/-- Natural powers of a real base, except `0 ^ 0`. -/
+@[expose] public noncomputable def realPower (policy : Unspecified.{u}) : Primitive Value.{u} 2 where
+  apply
+    | [a, b] => Value.realPow policy a b
+    | _ => Value.set SetData.empty
+  spec args result := ∀ (a : ℝ) (n : ℕ), args = [Value.real a, Value.integer n] →
+    (a ≠ 0 ∨ n ≠ 0) → result = Value.real (a ^ n)
+  sound := by
+    rintro _ _ a n rfl h
+    exact Value.realPow_real_natCast policy a n h
+
 @[expose] public def constantPrimitive (value : Value.{u}) : Primitive Value.{u} 0 where
   apply := fun _ => value
   spec := fun _ result => result = value
@@ -170,6 +183,7 @@ public def lowerState (registry : CheckedRegistry) (maxDepth : Nat) (id : Bindin
       (Value.realLt_real policy.numeric)
   | .gt => realBinary (fun x y => Value.realLt policy.numeric y x) (fun a b => Value.ofProp (b < a))
       (fun a b => Value.realLt_real policy.numeric b a)
+  | .pow => realPower policy.numeric
 
 @[expose] public noncomputable def interpretOperator (policy : Policy.{u}) (arity : Nat) :
     (op : Option Operator) → op.map Operator.arity = some arity → Primitive Value.{u} arity

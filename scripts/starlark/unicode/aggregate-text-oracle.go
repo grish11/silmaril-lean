@@ -75,7 +75,7 @@ func main() {
 		case "cycle_cross":
 			want = `[[[...]]]`
 		case "first_leaf":
-			want = `["` + strings.Repeat("a", 65534) + `", {}, [[...]]]`
+			want = `["` + strings.Repeat("a", 65534) + `", range(3), [[...]]]`
 		case "byte_limit":
 			want = `["` + strings.Repeat("a", 65533) + `"]`
 		case "depth_limit":

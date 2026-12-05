@@ -42,8 +42,8 @@ noncomputable def div (policy : Unspecified.{u}) (x y : Value.{u}) : Value.{u} :
 
 /-! ## Ordered-field operations
 
-*Specifying Systems* Fig. 18.6 defines `+`, `-`, `*` and `\leq` of Naturals as
-the ProtoReals operators of Fig. 18.5, on every real. `<` is `\leq` together
+*Specifying Systems* Fig. 18.6 defines `+`, `-`, `*`, `^` and `\leq` of
+Naturals as the ProtoReals operators of Fig. 18.5, on every real. `<` is `\leq` together
 with inequality, and Fig. 18.7 defines `-. a` as `0 - a`. These operations
 compute in `ℝ` on any two real operands, integral or not. On any other operand
 they take exactly the fixed-policy branch of the integer operations, with the
@@ -86,6 +86,20 @@ noncomputable def realLe (policy : Unspecified.{u}) (x y : Value.{u}) : Value.{u
 /-- Naturals `a < b == (a \leq b) /\ (a # b)`. -/
 noncomputable def realLt (policy : Unspecified.{u}) (x y : Value.{u}) : Value.{u} :=
   ofProp ((realLe policy x y).isTrue ∧ x ≠ y)
+
+/-- ProtoReals `a ^ b` at a real base and a natural exponent, excluding `0 ^ 0`.
+
+Fig. 18.5b's conjuncts `a^1 = a`, `a^(m+n) = a^m * a^n` (for `a # 0` and
+integers `m`, `n`) and `0^b = 0` (for `b > 0`) fix exactly these values;
+`0 ^ 0` lies outside the reference domain. Every other operand pair takes
+the integer power's policy branch, with the same tag and arguments: this
+includes negative and non-integral exponents, which the reference also
+describes but this operation does not interpret. -/
+noncomputable def realPow (policy : Unspecified.{u}) (x y : Value.{u}) : Value.{u} :=
+  match x.asReal, y.asInt with
+  | some a, some b =>
+    if 0 ≤ b ∧ (a ≠ 0 ∨ b ≠ 0) then real (a ^ b.toNat) else policy .pow [x, y]
+  | _, _ => policy .pow [x, y]
 
 end Value
 
