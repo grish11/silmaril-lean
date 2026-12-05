@@ -198,6 +198,38 @@ def fnE (n : String) (attrs : List Attribute) (ps : List (String × ValType) := 
   | .error m => m.endsWith "type mismatch"
   | .ok _ => false
 
+/-! ### Splices, the type-section check, and the reference's hash order -/
+
+def fieldT (n : String) (t : ValType) : Located (Ident × FieldType) := ⟨(id n, ⟨false, .value t⟩), l⟩
+def tyDef (n : String) (st : SubType) : Located (ModuleField Loc) := fld (.type_ [⟨(id n, st), l⟩])
+def structT (fs : List (Located (Ident × FieldType))) (sup : Option String := none) (final := true) : SubType :=
+  ⟨.struct fs, sup.map id, final, none, none⟩
+
+/-- `gc/subtyping`: `type square : shape = open { .., side: f64 }` inherits `kind`. -/
+def spliced : Module Loc :=
+  [tyDef "shape" (structT [fieldT "kind" .i32] (final := false)),
+   tyDef "square" (structT [spliceField l, fieldT "side" .f64] "shape")]
+
+#guard match expandSplices spliced with
+  | .ok [_, ⟨.type_ [⟨(_, { typ := .struct fs, .. }), _⟩], _⟩] => fs.map (·.desc.1.desc) == ["kind", "side"]
+  | _ => false
+#guard (lowerModule spliced).toOption.isSome
+def rejectsMentioning (m : Module Loc) (part : String) : Bool :=
+  match lowerModule m with
+  | .error e => (e.splitOn part).length > 1
+  | .ok _ => false
+
+#guard rejectsMentioning [tyDef "t" (structT [spliceField l])] "requires a supertype"
+
+-- A final supertype, or a subtype that drops a field, is rejected by the type-section check.
+#guard rejectsWith [tyDef "a" (structT [fieldT "x" .i32]), tyDef "b" (structT [fieldT "x" .i32] "a")]
+  "The type 'a' is final and cannot be extended; declare it 'open'."
+#guard rejectsWith [tyDef "a" (structT [fieldT "x" .i32] (final := false)), tyDef "b" (structT [] "a")]
+  "This type is not a valid subtype of 'a'."
+
+-- `custom-descriptors/exact-imports`: the reference emits `(elem declare func $g $k $h)`.
+#guard HashOrder.foldOrder ["g", "h", "k"] == ["g", "k", "h"]
+
 end
 
 end Silmaril.Wasm.Wax.Full.Lower.ModuleTests

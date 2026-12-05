@@ -22,7 +22,7 @@ private theorem leaf_eq {heap kind depth active value rest} (leaf : isRenderAggr
 private theorem step_eq {heap kind task rest out} (ran : RenderSteps heap kind task rest out) :
     renderTask heap kind task rest = out := by
   cases ran with
-  | emit | endFields | first | next | endEntries | firstEntry | nextEntry | tupleDepth => rfl
+  | emit | endFields | first | next | endEntries | firstEntry | nextEntry | tupleDepth | setDepth => rfl
   | cycle hit | dictCycle hit => simp [renderTask, hit]
   | listDepth miss | dictDepth miss => simp [renderTask, miss]
   | listMissing miss found | list miss found | dictMissing miss found | dict miss found =>
@@ -56,6 +56,13 @@ private theorem step_eq {heap kind task rest out} (ran : RenderSteps heap kind t
         | nil => exact (nonSingleton value rfl).elim
         | cons => rfl
     simp [renderTask, Heap.tupleFields, found, close]
+  | setMissing found | setMembers found => simp [renderTask, found]
+  | setKind found wrong =>
+    rename_i cell
+    rcases cell with ⟨contents, frozen⟩
+    cases contents with
+    | set members => exact (wrong members rfl).elim
+    | _ => simp [renderTask, found]
   | leaf base read | excluded base read =>
     rw [leaf_eq base, (rendersFormat_iff ..).mp read]
     rfl
@@ -131,6 +138,17 @@ private theorem step_run (heap : Heap) (kind : StringRender) (task : RenderTask)
               | nil => exact ⟨_, .singleton found⟩
               | cons => exact ⟨_, .tuple (by simp) found⟩
           | _ => exact ⟨_, .tupleKind found (by simp)⟩
+    | set address =>
+      cases depth with
+      | zero => exact ⟨_, .setDepth⟩
+      | succ =>
+        cases found : heap[address]? with
+        | none => exact ⟨_, .setMissing found⟩
+        | some cell =>
+          rcases cell with ⟨contents, frozen⟩
+          cases contents with
+          | set => exact ⟨_, .setMembers found⟩
+          | _ => exact ⟨_, .setKind found (by simp)⟩
     | _ => exact leaf rfl
 
 theorem aggregateRuns_iff (heap : Heap) (kind : StringRender) (fuel : Nat) (tasks : List RenderTask)
@@ -165,6 +183,18 @@ private theorem byteCount (pieces : List FormatPiece) :
   induction pieces with
   | nil => rfl
   | cons piece rest ih => simp [formatPiece_size_eq_length piece, ← ih]
+
+theorem setRuns_iff {heap : Heap} {kind : StringRender} {fuel depth : Nat} {active : List RenderAncestor}
+    {address : Address} {members : List Value} {frozen : Bool} {rest : List RenderTask}
+    {reversed : List FormatPiece} {out : Except Error (List FormatPiece)}
+    (live : heap[address]? = some ⟨.set members, frozen⟩) :
+    AggregateRuns heap kind (fuel + 1) (.visit (depth + 1) active (.set address) :: rest) reversed out ↔
+      AggregateRuns heap kind fuel (.fields depth active members true :: .emit (.bytes #[93, 41]) :: rest)
+        (.bytes #[115, 101, 116, 40, 91] :: reversed) out := by
+  rw [aggregateRuns_iff, aggregateRuns_iff]
+  have step := step_eq (RenderSteps.setMembers (kind := kind) (depth := depth) (active := active)
+    (rest := rest) live)
+  simp [scanAggregate, step]
 
 private theorem packs_iff (pieces : List FormatPiece) (out : Except Error Value) :
     AggregatePacks pieces out ↔ packAggregate pieces = out := by

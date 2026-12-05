@@ -3,6 +3,7 @@ module
 public import Silmaril.Wasm.Wax.Full.Compile.Lower.Registry.Defs
 public import Silmaril.Wasm.Wax.Full.Compile.Target.Walk.Defs
 public import Silmaril.Wasm.Wax.Full.Compile.Lower.Check.Defs
+public import Silmaril.Wasm.Wax.Full.Compile.Lower.HashOrder.Defs
 
 @[expose] public section
 
@@ -42,9 +43,11 @@ namespace Silmaril.Wasm.Wax.Full.Lower
 
 open Target Elab
 
-/-- Module options: `-X compact-import-section`. -/
+/-- Module options: `-X compact-import-section`, and the `-X` features the lanes read
+(`custom-descriptors`). -/
 structure ModuleOptions where
   compactImports : Bool := false
+  features : List (Full.Feature × Bool) := []
 
 /-- The function type a declaration refers to: its signature, or its named type. -/
 def funcSigOf (types : List (String × SubType)) (typ : Option Ident) (sign : Option FuncType) :
@@ -99,6 +102,9 @@ def collectEnv (fields : List (Located (ModuleField Loc))) : Except String (List
       if let .func typ sign _ := d.kind then
         let s ← funcSigOf types typ sign
         env := { env with functions := env.functions ++ [(d.id.desc, sigOf s)] }
+        -- An imported function with an inline signature also declares `<func:f>`.
+        if typ.isNone then
+          types := types ++ [(s!"<func:{d.id.desc}>", ⟨.func s, none, true, none, none⟩)]
       if let .global m t := d.kind then
         env := { env with globals := env.globals ++ [(d.id.desc, m, t)] }
       if let .tag typ sign := d.kind then
@@ -212,26 +218,85 @@ declared with an inline signature. -/
 def synthesizedFields (remap : String → String) (sigs : List (String × FuncType))
     (fields : List Text.ModuleField) : List Text.ModuleField :=
   let insns := fields.flatMap fieldInstrs
-  let referenced := (insns.flatMap typeRefs).eraseDups
+  -- Both lists come out in the reference's hash-table traversal order (`HashOrder`).
+  let referenced := HashOrder.foldOrder ((insns.flatMap typeRefs).filter (·.startsWith "<func:"))
   let extra := referenced.filterMap fun n =>
-    if !n.startsWith "<func:" then none else
     let f := ((n.drop 6).dropEnd 1).toString
     (sigs.lookup f).map fun sg =>
       Text.ModuleField.types #[(some n, { typ := .func (funcType remap sg), supertype := none, final := true })]
   -- `elem_declare`: functions used as values inside functions and not outside.
   let inFuncs := (fields.flatMap fun | .func _ _ _ b _ _ => refFuncs (preorderList b) | _ => []).eraseDups
   let outside := fields.flatMap fun | .global _ _ init _ => refFuncs (preorderList init) | _ => []
-  let declared := inFuncs.filter (!outside.contains ·)
+  let declared := (HashOrder.foldOrder inFuncs).filter (!outside.contains ·)
   let elem : List Text.ModuleField :=
     if declared.isEmpty then [] else
       [.elem none ⟨false, .func⟩ (declared.map fun f => [.refFunc (.id f)]) .declare]
   extra ++ elem
 
+/-- `expand_splices`: replace the leading `..` of a struct with its supertype's fields.
+Groups are expanded in source order, and members within a group too, so a parent is
+already expanded when a child inherits from it. A supertype later in the same group (or
+the type itself) contributes nothing: it is reported as unbound by the type-section
+check. -/
+def expandSplices (m : Module Loc) : Except String (Module Loc) := do
+  let mut done : List (String × SubType) := []
+  let mut out : Module Loc := []
+  for f in m do
+    match f.desc with
+    | .type_ r =>
+      let mut group : List (String × SubType) := []
+      let mut r' : RecType := []
+      for x in r do
+        let (n, st) := x.desc
+        let mut st := st
+        if let .struct (s :: delta) := st.typ then
+          if isSpliceField s then
+            let parent ← match st.supertype with
+              | none => throw s!"{s.loc.start}-{s.loc.stop}: `..` requires a supertype to inherit fields from (write `type t: super = \{ .., ... }`)."
+              | some sup =>
+                -- An earlier member of this group, else an earlier group.
+                match group.lookup sup.desc <|> (if r.any (·.desc.1.desc == sup.desc) then none
+                    else done.lookup sup.desc) with
+                | some { typ := .struct pf, .. } => pure pf
+                | some _ => throw s!"{sup.loc.start}-{sup.loc.stop}: `..` can only inherit fields from a struct supertype; '{sup.desc}' is not a struct."
+                | none => pure []
+            st := { st with typ := .struct (parent ++ delta) }
+        group := group ++ [(n.desc, st)]
+        r' := r' ++ [{ x with desc := (n, st) }]
+      done := done ++ group
+      out := out ++ [{ f with desc := .type_ r' }]
+    | _ => out := out ++ [f]
+  return out
+
+/-- An imported function declared with an inline signature. -/
+def importSig (d : ImportDecl) : List (String × FuncType) := match d.kind with
+  | .func none (some sg) _ => [(d.id.desc, sg)]
+  | _ => []
+
 /-- `module_`: elaborate and lower a whole module. -/
 def lowerModule (m : Module Loc) (opts : ModuleOptions := {}) : Except String Text.Module := do
+  let m ← expandSplices m
   Check.checkModule m
   let (types, env0) ← collectEnv m
-  let cfg := configFor (funcRefsOf m)
+  -- `-X custom-descriptors`, or a module that declares it (`apply_declared_features`).
+  let declared := m.any fun f => match f.desc with
+    | .moduleAnnotation attrs => attrs.any fun a =>
+        a.name == "feature" && (stringValue? a.value).any (fun r => r.toOption == some "custom-descriptors")
+    | _ => false
+  let cli := (opts.features.reverse.find? (·.1 == .customDescriptors)).map (·.2)
+  let cd := declared || cli.getD false
+  Check.checkFeatures m declared (cli == some false) cd
+  let cfg := configWith (funcRefsOf m) cd
+  -- The gc lowering reads the element-segment names and the `describes` clauses.
+  let L : GC.LEnv :=
+    { elems := env0.elems.map (·.1)
+      describes := types.filterMap fun (n, st) => st.describes.map fun d => (n, d.desc) }
+  let lanesL := Lower.lanesWith L
+  -- `struct_field_names`: the declared field names of each struct type.
+  let info : TypeInfo :=
+    { structFields := fun n => match types.lookup n with
+        | some { typ := .struct fs, .. } => some (fs.map (·.desc.1.desc))
+        | _ => none }
   let remap : String → String := id
   let mut env := env0
   let mut out : List Text.ModuleField := []
@@ -246,7 +311,7 @@ def lowerModule (m : Module Loc) (opts : ModuleOptions := {}) : Except String Te
       let s ← funcSigOf types typ sign
       let params := s.params.map (·.desc)
       let (typed, store) ← liftDiag (Elab.run env (elabFuncWith cfg params s.results body f.loc label))
-      let field ← lowerFunc ⟨store, {}⟩ n typ sign typed attrs label
+      let field ← lowerFuncWith lanesL ⟨store, info⟩ n typ sign typed attrs label
       let guarded ← guardedExportFields .func n.desc attrs
       out := out ++ [field] ++ startFields n.desc attrs ++ guarded
     | .global n mutable typ init attrs =>
@@ -259,7 +324,7 @@ def lowerModule (m : Module Loc) (opts : ModuleOptions := {}) : Except String Te
         let store := (← get).store
         if let .error e := Check.constant ⟨store, {}⟩ (env.globals.map fun (g, m, _) => (g, m)) i' then
           fail f.loc e
-        match ((lowerWith Lower.lanes i').run ⟨store, {}⟩).run {} with
+        match ((lowerWith lanesL i').run ⟨store, info⟩).run {} with
         | .ok (code, _) => pure ((typ.getD ity.toValType), code)
         | .error e => fail f.loc e
       env := { env with globals := env.globals ++ [(n.desc, mutable, ty)] }
@@ -303,9 +368,11 @@ def lowerModule (m : Module Loc) (opts : ModuleOptions := {}) : Except String Te
     | .data .. | .elem .. => throw "data and element segments are not lowered yet (module lane)"
     | .table .. => throw "tables are not lowered yet (module lane)"
     | .conditional .. => throw "conditional fields are not lowered yet (module lane)"
-  let sigs := m.filterMap fun f => match f.desc with
-    | .func n none (some sg) _ _ => some (n.desc, sg)
-    | _ => none
+  let sigs := m.flatMap fun f => match f.desc with
+    | .func n none (some sg) _ _ => [(n.desc, sg)]
+    | .import_ _ d => importSig d.desc
+    | .importGroup _ ds => ds.flatMap (importSig ·.desc)
+    | _ => []
   out := out ++ synthesizedFields remap sigs out
   return { name, fields := (← featureAnnotations m) ++ reorderImports out }
 

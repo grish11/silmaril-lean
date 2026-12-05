@@ -13,7 +13,7 @@ abbrev RenderNext := Except Error (List RenderTask × Option FormatPiece)
 
 /-- One independent observation of the ordered render plan. A suspended sibling
 retains its parent's ancestors. List elements and dictionary values extend
-that path; dictionary keys retain the incoming path. -/
+that path; dictionary keys, tuple elements and set members retain it. -/
 inductive RenderSteps (heap : Heap) (kind : StringRender) : RenderTask → List RenderTask → RenderNext → Prop where
   | emit {piece rest} : RenderSteps heap kind (.emit piece) rest (.ok (rest, some piece))
   | endFields {depth active first rest} :
@@ -77,6 +77,17 @@ inductive RenderSteps (heap : Heap) (kind : StringRender) : RenderTask → List 
       heap[address]? = some ⟨.tuple values key, frozen⟩ →
       RenderSteps heap kind (.visit (depth + 1) active (.tuple address)) rest
         (.ok (.fields depth active values true :: .emit (.byte 41) :: rest, some (.byte 40)))
+  | setDepth {active address rest} :
+      RenderSteps heap kind (.visit 0 active (.set address)) rest (.error .renderDepthLimit)
+  | setMissing {depth active address rest} : heap[address]? = none →
+      RenderSteps heap kind (.visit (depth + 1) active (.set address)) rest (.error (.danglingAddress address))
+  | setKind {depth active address rest cell} : heap[address]? = some cell →
+      (∀ members, cell.contents ≠ .set members) →
+      RenderSteps heap kind (.visit (depth + 1) active (.set address)) rest (.error (.wrongCellKind address))
+  | setMembers {depth active address rest members frozen} : heap[address]? = some ⟨.set members, frozen⟩ →
+      RenderSteps heap kind (.visit (depth + 1) active (.set address)) rest
+        (.ok (.fields depth active members true :: .emit (.bytes #[93, 41]) :: rest,
+          some (.bytes #[115, 101, 116, 40, 91])))
   | leaf {depth active value rest piece} : isRenderAggregate value = false →
       RendersFormat true value (.ok piece) →
       RenderSteps heap kind (.visit depth active value) rest (.ok (rest, some piece))

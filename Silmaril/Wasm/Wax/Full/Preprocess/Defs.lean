@@ -91,23 +91,39 @@ def parseVersion? (v : String) : Option (Nat × Nat × Nat) :=
     | _, _, _ => none
   | _ => none
 
-/-- `parse_define`: one `-D` argument, `name` or `name=value` (split at the first `=`). A bare
-name, or the value `true`, binds `true`; `false` binds `false`; a version `N.N.N` binds a
-version; anything else binds a string. The name must be a valid Wax identifier. -/
+/-- `parse_define`: one `-D` argument, `name` or `name=value` (split at the first `=`), as
+bytes. A bare name, or the value `true`, binds `true`; `false` binds `false`; a version `N.N.N`
+binds a version; anything else binds the value's bytes. The name must be a valid Wax identifier
+(so valid UTF-8). A value that is not valid UTF-8 is never a version or a boolean, since
+`int_of_string` accepts only ASCII. -/
+def parseDefineBytes (arg : List UInt8) : Except String (String × CondValue) :=
+  let eq : UInt8 := 0x3D
+  let (nameB, value) := match arg.idxOf? eq with
+    | some i => (arg.take i, some (arg.drop (i + 1)))
+    | none => (arg, none)
+  match String.fromUTF8? (ByteArray.mk nameB.toArray) with
+  | none => .error "the variable name is not a valid Wax identifier"
+  | some name =>
+    if name == "" then .error "empty variable name"
+    else if !Identifier.isValid name then
+      .error s!"'{name}' is not a valid variable name (a Wax identifier)"
+    else
+      let v : CondValue := match value with
+        | none => .bool true
+        | some vb =>
+          match String.fromUTF8? (ByteArray.mk vb.toArray) with
+          | some "true" => .bool true
+          | some "false" => .bool false
+          | some v =>
+            match parseVersion? v with
+            | some (a, b, c) => .version a b c
+            | none => .string vb
+          | none => .string vb
+      .ok (name, v)
+
+/-- `parseDefineBytes` on the UTF-8 encoding of a Lean string. -/
 def parseDefine (s : String) : Except String (String × CondValue) :=
-  let (name, value) := Feature.splitFirstEq s
-  if name == "" then .error "empty variable name"
-  else if !Identifier.isValid name then
-    .error s!"'{name}' is not a valid variable name (a Wax identifier)"
-  else
-    let v : CondValue := match value with
-      | none | some "true" => .bool true
-      | some "false" => .bool false
-      | some v =>
-        match parseVersion? v with
-        | some (a, b, c) => .version a b c
-        | none => .string v
-    .ok (name, v)
+  parseDefineBytes s.toUTF8.toList
 
 /-- `of_list` followed by `M.find_opt`: the last binding of a name wins. -/
 def lookupDefine (env : List (String × CondValue)) (x : String) : Option CondValue :=
@@ -151,7 +167,7 @@ def Cond.isLiteral : Cond → Bool
 def CondResult.ofBool (b : Bool) : CondResult := if b then .true_ else .false_
 
 /-- OCaml's structural `compare` on version triples (lexicographic). -/
-def compareVersion (a b : Nat × Nat × Nat) : Ordering :=
+def compareVersion (a b : Int × Int × Int) : Ordering :=
   (compare a.1 b.1).then ((compare a.2.1 b.2.1).then (compare a.2.2 b.2.2))
 
 /-- Negate a result (`neg` in `combine_bool`). -/
@@ -171,17 +187,19 @@ def combineBool (op : CmpOp) (ra rb : CondResult) : CondResult :=
 
 /-- `cmp_version`. -/
 def cmpVersion (env : List (String × CondValue)) (whole : Cond) (v : Located String)
-    (op : CmpOp) (ver : Nat × Nat × Nat) : CondM CondResult :=
+    (op : CmpOp) (ver : Int × Int × Int) : CondM CondResult :=
   match lookupDefine env v.desc with
-  | some (.version a b c) => pure (.ofBool (op.applyOrder (compareVersion (a, b, c) ver)))
+  | some (.version a b c) =>
+    pure (.ofBool (op.applyOrder (compareVersion ((a : Int), (b : Int), (c : Int)) ver)))
   | some (.bool _) | some (.string _) => do
     condReport s!"Variable ${v.desc} is not set to a version but compared with one here."
     pure (.residual whole)
   | none => pure (.residual whole)
 
-/-- `cmp_string`. String ordering is ill-formed and left residual. -/
+/-- `cmp_string`. String ordering is ill-formed and left residual. OCaml compares the bytes of
+the `-D` value with the bytes of the literal. -/
 def cmpString (env : List (String × CondValue)) (whole : Cond) (v : Located String)
-    (op : CmpOp) (s : String) : CondM CondResult :=
+    (op : CmpOp) (s : List UInt8) : CondM CondResult :=
   match lookupDefine env v.desc with
   | some (.string s') =>
     match op with
