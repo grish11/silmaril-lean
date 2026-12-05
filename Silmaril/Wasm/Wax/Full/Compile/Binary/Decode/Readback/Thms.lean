@@ -3,6 +3,7 @@ module
 public import Silmaril.Wasm.Wax.Full.Compile.Binary.Decode.Readback.Defs
 import Silmaril.Proofs.Wasm.Wax.Full.Compile.Binary.Decode.Readback.Module
 import Silmaril.Proofs.Wasm.Wax.Full.Compile.Binary.Decode.Readback.Join
+import Silmaril.Proofs.Wasm.Wax.Full.Compile.Binary.Decode.Readback.Instr
 
 public section
 
@@ -24,10 +25,17 @@ dependency order:
 5. **Hint join:** detaching the `hinted` nodes that `Target.attachHints` puts on a
    hint-free body gives the body and the (sorted) hints back.
 
-Not proved here: the instruction encoder/decoder pair (`expr`), so neither initializer
-expressions (tables, globals, element and data segments) nor function bodies, nor the
-`metadata.code.*` offset tables. Those are checked by tests (`Decode.Tests`,
-`Decode.Module.Tests`, the corpora); see `docs/projects/wasm-wax-full-decode.md`.
+6. **Instructions**, on the fragment `Fits.instr`: the control skeleton (`block`,
+   `loop`, `if`, at any depth) and every instruction whose immediates are indices, a
+   label table or nothing. Writer bytes start with a non-terminator and are read back by
+   `instr` (with fuel above three times their length) and, as an expression, by `expr`
+   and `exprOf` without a hint table.
+
+Not proved yet: the other instructions (memory and SIMD instructions, constants,
+numeric operators, casts, exception handlers, resume tables, typed `select`), and with
+them the `metadata.code.*` offset tables (decoding with a hint table). Those are checked
+by tests (`Decode.Tests`, `Decode.Module.Tests`, the corpora, the resolver goldens of
+`Wat.ModuleTests`); see `docs/projects/wasm-wax-full-decode.md`.
 -/
 
 namespace Silmaril.Wasm.Wax.Full.Binary.Decode
@@ -156,6 +164,26 @@ theorem detach_attach {hs : List (Nat × Target.Hints Nat)} (hs_s : HintsSorted 
 `hinted` node (the bridge's `NonRep.hint` cannot fire on decoder output). -/
 theorem detachHints_hintFree (b : List BInstr) : HintFree.list (detachHints b).1 = true :=
   Proofs.Wasm.Wax.Full.Compile.Binary.Decode.detachHints_hintFree b
+
+/-! ## Instructions (fragment) -/
+
+/-- Instruction readback on the fragment: the writer emits a byte string starting with a
+non-terminator, and `instr` reads it back with any fuel above three times its length. -/
+theorem rb_instr (i : BInstr) (hf : Fits.instr i) :
+    ∃ b bs, Emits (Binary.instr i) (b :: bs) ∧ isTerminator b.toNat = false ∧
+      ∀ fuel, 3 * (b :: bs).length < fuel → ReadsN (instr fuel) (b :: bs) i :=
+  Proofs.Wasm.Wax.Full.Compile.Binary.Decode.rb_instr_fits i hf
+
+/-- Expression readback on the fragment. -/
+theorem rb_expr (e : List BInstr) (hf : Fits.instrs e) :
+    ∃ bs, Emits (Binary.expr e) bs ∧ ReadsN expr bs e :=
+  Proofs.Wasm.Wax.Full.Compile.Binary.Decode.rb_expr e hf
+
+/-- The writer's bytes for an expression of the fragment decode back to it with
+`exprOf` (no hint table). -/
+theorem exprOf_expr (e : List BInstr) (hf : Fits.instrs e) {o : Out}
+    (h : (Binary.expr e).run {} = .ok ((), o)) : exprOf ⟨o.bytes⟩ = .ok e :=
+  Proofs.Wasm.Wax.Full.Compile.Binary.Decode.exprOf_expr e hf h
 
 end
 

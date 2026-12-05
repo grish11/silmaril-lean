@@ -181,6 +181,9 @@ theorem rb_refType (r : RefType Nat) (hf : Fits.refType r) :
 /-- A value type's first byte: a number type (`0x7B`–`0x7F`) or a reference type. -/
 def ValTypeByte (b : Nat) : Prop :=
   (0x7B ≤ b ∧ b ≤ 0x7F) ∨ b = 0x63 ∨ b = 0x64 ∨ (0x68 ≤ b ∧ b ≤ 0x75)
+theorem valTypeByte_range {b : Nat} (h : ValTypeByte b) : 0x63 ≤ b ∧ b ≤ 0x7F := by
+  unfold ValTypeByte at h; omega
+
 theorem rb_valType_after (v : BValType) (hf : Fits.valType v) :
     ∃ b bs, Emits (Binary.valType v) (b :: bs) ∧ ValTypeByte b.toNat ∧
       ∀ s, Reads (valTypeAfter s b.toNat) bs v := by
