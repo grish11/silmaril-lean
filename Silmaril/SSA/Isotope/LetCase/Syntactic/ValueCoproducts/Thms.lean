@@ -28,8 +28,14 @@ open Silmaril.Isotope.LetCase.LocallyNameless (Pure)
 
 variable {τ Φ ε : Type} [TypeFormers τ] [HasTy Φ τ] [HasEff Φ ε] (pe : ε)
 
-/-- The inclusion of values into computations. -/
-abbrev valueInclusion : Value τ Φ pe ⥤ Obj τ Φ pe := wideSubcategoryInclusion _
+/-- The inclusion of values into computations: the identity on objects and the
+underlying class on homs. It is reducible, so `(valueInclusion pe).obj X`
+is `X.obj` for rewriting. -/
+@[reducible, expose] def valueInclusion : Value τ Φ pe ⥤ Obj τ Φ pe where
+  obj X := X.obj
+  map f := f.hom
+  map_id _ := rfl
+  map_comp _ _ := rfl
 
 /-! ## Binary coproducts -/
 
