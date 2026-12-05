@@ -114,8 +114,10 @@ Status: **done** (checked, no `sorry`) or **open**.
 | 24 | Lemmas 4.2, 4.3 and Theorem 4.4 soundness of `T` ([soundness page](sparc-tso-soundness.md)) | 8, 19, 23, 23a | `Balancing.candOrder`, `candOrder_axO/L/S/F/J/V`, `TsoConsistent.iso`; conditional `soundness_of`, `soundness_ppo_of` | partial: candidate order, axioms O/L/S done, F/J/V from stated hypotheses; Vc step proved (`Task.readInitial_holds`); Lemmas 4.2, 4.3 and the flushing properties of `ω` open, so Thm 4.4 is not done |
 | 25 | `s(P,L)` (§4.2): printed generators, corrected generators, `U(s(P,L)) ≅ P`; printed form refuted by two checked witnesses | 8, 11, 23 | `Schedule.GenLit`, `Schedule.Gen`, `Schedule.SkipOp`, `Schedule.ident`, `Schedule.sched`, `Schedule.schedLt_irrefl`, `Schedule.schedLt_inl_iff`, `Schedule.unbuffer_sched`, `Schedule.LiteralSkip.literal_fails`, `Schedule.LiteralStore.literal_fails` | done (corrected) |
 | 25a | Lemma 4.5, corrected (rule 5 restricted, `SkipOp`, finite `P`, total `L`), with event identity | 25 | `Schedule.lemma_4_5`, `Schedule.lemma_4_5_lin` | done |
-| 25b | Lemma 4.6 `s(P,L) ∈ P_TSO(p)` | 13, 15, 25 | — | open |
-| 25c | Lemma 4.7 (footprints of `Λ ∈ Lin(P ∥ L₀)`) and Theorem 4.8 completeness of `T`; printed Thm 4.8 refuted (needs `SkipOp`) | 18, 19, 24, 25b | `Schedule.skipOp_candOrder`, `Schedule.LiteralSkip.literal_thm48_fails` | open (refutation done) |
+| 25b | Lemma 4.6 `s(P,L) ∈ P_TSO(p)`: sequencing invariant at a sequential cut done; per-clause membership open | 13, 15, 25 | `Schedule.Early`, `Schedule.First`, `Schedule.first_lt`, `Schedule.sched_iso_concat`; statement `Schedule.Task.lemma46` | partial |
+| 25c | Lemma 4.7 and Theorem 4.8 completeness of `T` (corrected: `SkipOp` orders), via the observable order shared with soundness | 18, 19, 24, 25b | `Schedule.Observed`; statements `Schedule.Task.lemma47` (`L₀ = []`), `Schedule.Task.completeSkipOp` | open |
+| 25d | Printed Theorem 4.8 refuted (checked, under the paper's well-balancedness assumption and the `ω` identification) | 24, 25 | `Schedule.skipOp_candOrder`, `Schedule.LiteralSkip.literal_thm48_fails` | done |
+| 25e | `SkipOp` preserved by extension, restriction and isomorphism; `δ`-normalisation of total TSO-consistent orders; completeness up to `δ` from 25c | 11, 25 | `Schedule.skipOp_mono`, `skipOp_induced`, `skipOp_iso`, `exists_skipOp`, `complete_mod_skip_of` | done (conditional on 25c for completeness) |
 
 ## §3.6 phased executions: readings and dependencies
 
@@ -253,28 +255,61 @@ Import `Silmaril.Semantics.SparcTso.Schedule.Thms`.
   * `lemma_4_5`, Lemma 4.5 corrected (finite `P`, total `L`): a linearisation `Λ` of
     `s(P,L)`, an enumeration `f`, and `T p p' ↔ f⁻¹(ident p) < f⁻¹(ident p')`. That is
     `Λ↾A_PO = L` with event identity kept.
-* **Why `SkipOp`, and Theorem 4.8 as printed.** In `LiteralSkip` every pomset
-  satisfying rules (i) and (iii) has `(0,δ) < (0,w) < (1,w)`, so no linearisation
-  restricts to `x := v <_L δ`. The same order refutes Theorem 4.8 as printed
-  (`LiteralSkip.literal_thm48_fails`). Under the identification that soundness
-  uses (`Balancing.candOrder`, row 24), every order read off a linearisation of a
-  well-balanced `P'` satisfies `SkipOp` (`skipOp_candOrder`): a `δ` stands for itself,
-  and an event above it stands for itself or for its global write `ω(b) > b`. So
-  `x := v <_L δ` is not in `T(δ → x := v)` for any `P' ∈ U⁻¹(δ → x := v)` and any `Λ`,
-  whatever the footprint. Completeness can hold only for orders that satisfy `SkipOp`.
-  Whether every TSO-consistent total order agrees with one that does, up to the
-  positions of `δ`, is open.
+* **Two separate refutations, both checked.**
+  * *The printed schedule* (rows 25, 25a). The two witnesses above give cycles of the
+    printed generators. They concern `s(P,L)` and Lemmas 4.5–4.6 as printed, not
+    Theorem 4.8.
+  * *The printed Theorem 4.8* (row 25d, `LiteralSkip.literal_thm48_fails`). It uses
+    the order `x := v <_L δ` of the first witness, but not the cycle. It reads
+    `Λ↾A_PO` through soundness's `Balancing.candOrder` (row 24): a read or `δ` stands
+    for itself, a buffer write `b` for `ω(b)`. It ranges over every `P'` with
+    `U(P') ≅ P` that has an `ω`, which is the paper's standing well-balancedness
+    assumption of §4, and over every `Λ ∈ Lin(P')`. Every such order satisfies
+    `SkipOp` (`skipOp_candOrder`), and `x := v <_L δ` does not, so it is not in
+    `T(P)`, whatever the footprint. The proof needs no footprint lemma. Not
+    formalised: the label-list reading for `P'` without an `ω`, which the paper
+    excludes.
+* **`δ`-normalisation** (row 25e). `SkipOp` is preserved by extension
+  (`skipOp_mono`, hence by Cor. 2.5), by restriction (`skipOp_induced`) and along
+  isomorphisms (`skipOp_iso`). `exists_skipOp`: every total order TSO-consistent with
+  a finite `P` from `σ` agrees, on all pairs of non-`δ` events, with a total order
+  TSO-consistent from `σ` that satisfies `SkipOp`. The proof re-places each `δ`
+  after the events that axioms L, F and J require below it and before its
+  `P`-successors. Each required event is already `L`-below every successor of the
+  `δ`, by axioms L, F and J. So the corrected end-to-end statement without `SkipOp`
+  is completeness up to `δ` positions: `complete_mod_skip_of` derives it from
+  `Task.completeSkipOp`. A quotient of pomsets by `δ` is not needed, since `δ`s
+  carry no values and the axioms O, V and S see only non-`δ` pairs.
+* **Observable order shared with soundness.** `Observed p P T` is the completeness
+  target: `T` is read off `Λ ∈ Lin(P')` for a finite `P' ∈ P_TSO(p)` with `U(P') ≅ P`,
+  through an `ω`, by `isoOrder e (ω.candOrder pos)`, and `⟦P'⟧^ζ_Λ ≠ ∅`. It reuses
+  soundness's `Balancing.candOrder`, `Gamma.pos` and `isoOrder`, and the execution
+  API's `Lin` and `zeroFp`, so both directions state `T(P)` with the same event
+  identity.
+* **Sequencing invariant** (towards Lemma 4.6). Take a sequential cut `D` of `P`, where
+  every write outside `D` has a non-write predecessor outside `D`. This is expected
+  for `P_PO` pomsets, where that predecessor is the assigned expression, but it is not
+  yet checked. A write `w ∈ D` is early when `L` puts
+  it before every non-write outside `D`. Then `(0,p)` for `p ∈ D` and `(1,w)` for
+  early `w` lie below everything else (`first_lt`), and
+  `s(P,L) ≅ s(P,L)↾First ; s(P,L)↾¬First` (`sched_iso_concat`). The second part is the
+  buffer-indexed schedule of `P↾¬D`: it starts with the late writes of `D` buffered
+  and flushes them. The proof uses axioms S and J and the totality of `L`. A late
+  write is comparable with all of `D`, by axiom J.
 * **Open, with the missing lemmas.**
-  * Lemma 4.6, `s(P,L) ∈ P_TSO(p)` up to `Iso`: this needs a buffer-indexed form, since
-    flushes of `c₁`'s writes may follow events of `c₂` in `c₁;c₂`. For
-    `P ∈ P_PO(c)`, buffers `β, β'`, and the flushes of `L` placed inside `c`, it
-    states the corresponding pomset of `P_T_β(c)` ending in `β'`. The planned proof is
-    by induction on `c`, with axiom J for `∥` and `SkipOp` for the `δ`s of expressions.
-  * Lemma 4.7 needs the read-off facts of Props. 3.10–3.16 (characteristic and
-    differential of footprints), which belong to the footprint row 19.
-  * Corrected Theorem 4.8 (`L` satisfying `SkipOp`) then follows from Lemmas 4.5–4.7,
-    with `T(P)` read through soundness's `Balancing.candOrder` (row 24). The `ω` of
-    `s(P,L)` is `(0,w) ↦ (1,w)`.
+  * Lemma 4.6 (`Task.lemma46`): by induction on `c`, show that each part of the cut
+    is a `P_T_β(c)` pomset. Here `β` is the late writes of earlier phrases in `L`
+    order (they are totally ordered by `P`, so FIFO order agrees with axiom S).
+    Missing: membership for the base clauses (flush points of `split`), `∥` (all
+    writes inside are early at the join, axiom J), and `if`/finite `while`, by
+    repeated cuts.
+  * For Theorem 4.8 from Lemmas 4.5–4.7: an `ω` for `s(P,L)`, `(0,w) ↦ (1,w)`. This
+    needs `(1,w) < (1,w') ↔ w <_P w'` (`schedLt_inr_iff`, missing). Also missing are
+    the transport of the Lemma 4.5 linearisation along `P' ≅ s(P,L)`, and the
+    computation of its `candOrder` as `T` from `lemma_4_5`.
+  * Lemma 4.7 (`Task.lemma47`, `L₀ = []`; the paper's induction needs general `L₀`):
+    the read-off facts of Props. 3.10–3.16 (row 19, owned by the footprint task),
+    reusing `FP`, `zeroFp` and `FP.final_glob`.
 
 ## Bridges to existing models
 
