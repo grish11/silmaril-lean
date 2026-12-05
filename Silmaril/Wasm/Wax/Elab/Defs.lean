@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Wasm.Wax.Syntax.Defs
+public import Silmaril.Wasm.Wax.Desugar.Defs
 public import Silmaril.Wasm.Modules
 public import Silmaril.Wasm.Text.ValuesExamplesLemmas
 
@@ -438,28 +438,6 @@ def orderFields (names : List String) (provided : List (String × Option Instr))
     | some (some e) => pure (n, e)
     | some none => pure (n, .get n)
     | none => fail s!"missing field '{n}'"
-
-/-- The reserved name of the loop label introduced by `while` (not a lexable label). -/
-def whileLoopLabel : String := "$loop"
-
-/-- `Ast_utils.lower_while`: `while` as a `loop` around an `if`. With both a label and a
-continue-expression the body is wrapped in a block carrying the label, so that a `br` to
-it runs the step; otherwise the label (or a fresh one) names the loop. -/
-def lowerWhile (lbl : Option String) (cond : Instr) (step : Option Instr) (body : List Instr) :
-    Instr :=
-  match step, lbl with
-  | some s, some l =>
-    .loop (some whileLoopLabel) (some ⟨[], []⟩)
-      [.if_ none (some ⟨[], []⟩) cond [.block (some l) (some ⟨[], []⟩) body, s,
-        .br whileLoopLabel none] none]
-  | _, _ =>
-    let l := lbl.getD whileLoopLabel
-    .loop (some l) (some ⟨[], []⟩)
-      [.if_ none (some ⟨[], []⟩) cond (body ++ step.toList ++ [.br l none]) none]
-
-/-- The documented meaning of `x op= e`: `x = x op e`. -/
-def compoundExpansion (x : String) (op : Binop) (v : Instr) : Instr :=
-  .set x none (.binop op (.get x) v)
 
 mutual
 
@@ -1044,8 +1022,8 @@ def importDecls (m : Module) : List (String × ImportDecl) :=
 end Elab
 
 open Elab in
-/-- **Lowering**: elaborate a Wax module to a Core 3.0 module. -/
-def lower (m : Module) : Except String Wasm.Module := do
+/-- Elaboration of a module (sugar is also handled directly, by the same rewrites). -/
+def lowerCore (m : Module) : Except String Wasm.Module := do
   let (types, aliases) ← collectTypes m
   let env0 : Env := { types := types, aliases := aliases }
   let prog : M Wasm.Module := do
@@ -1161,5 +1139,9 @@ def lower (m : Module) : Except String Wasm.Module := do
              globals := defGlobals, funcs := defFuncs, exports := exports, start := start }
   let (w, _) ← (prog.run env0).run {}
   return w
+
+/-- **Lowering**: desugar (`desugarModule`), then elaborate to a Core 3.0 module. -/
+def lower (m : Module) : Except String Wasm.Module :=
+  lowerCore (desugarModule m)
 
 end Silmaril.Wasm.Wax

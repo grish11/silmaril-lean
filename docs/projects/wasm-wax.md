@@ -27,10 +27,62 @@ and text formats.
 | AST | `Silmaril.Wasm.Wax.Syntax.Defs` | `ast.mli`'s `instr_desc` and `modulefield` restricted to the fragment below, same constructor names |
 | Lexer | `Silmaril.Wasm.Wax.Lex.Defs` | `lexer.ml` as longest match with sedlex tie-breaking; strict UTF-8 byte decoding (`decodeUtf8`) |
 | Parser | `Silmaril.Wasm.Wax.Parse.Defs` | `parser.mly` as precedence climbing with its `%left/%right/%nonassoc` table; `parseString`, `parseBytes` |
-| Lowering | `Silmaril.Wasm.Wax.Elab.Defs` | type-directed elaboration to `Silmaril.Wasm.Module` (`lower`) |
+| Sugar | `Silmaril.Wasm.Wax.Desugar.Defs` | `lowerWhile` (upstream `lower_while`), compound assignment, the normalizer `desugar` |
+| Lowering | `Silmaril.Wasm.Wax.Elab.Defs` | type-directed elaboration to `Silmaril.Wasm.Module`; `lower = lowerCore ∘ desugarModule` |
 | Outputs | `Silmaril.Wasm.Wax.Compile.Defs` | `toWasm` (certified encoder `Binaryen.Exe.encodeModule?`), `toWat` (`Tools.Print.printModule`, read back by the certified text parser), and their compositions with both parsers |
 | Driver | `tools/wax/WaxLean.lean` | `wax-lean INPUT.wax [-f wasm\|wat\|ast] [-o OUTPUT]` |
-| Tests | `Silmaril.Wasm.Wax.Tests`, `tests/wax/` | golden binaries from the reference compiler; accepted and rejected inputs; differential script |
+| Equivalence | `Silmaril.Wasm.Wax.Equiv.Defs`/`Thms` | sugar equivalence (`Step`, `SugarEq`, `ModuleSugarEq`) and its theorems |
+| Folding | `Silmaril.Wasm.Wax.Fold.Defs`/`Thms` | folded forests versus flat instruction sequences, `wasmArity` for Core instructions |
+| Output theorems | `Silmaril.Wasm.Wax.Compile.Thms` | parser agreement, binary and text soundness, commutation |
+| Tests | `Silmaril.Wasm.Wax.Tests`, `tests/wax/` | golden binaries from the reference compiler; accepted and rejected inputs; equivalence examples; differential script |
+
+## Theorems
+
+All are kernel-checked with only `propext`, `Classical.choice` and `Quot.sound`.
+
+| Statement | Meaning |
+| --- | --- |
+| `decodeUtf8_ok_iff`, `parseBytes_ok_iff`, `parseBytes_toUTF8`, `parseBytes_invalid`, `compileBytes_toUTF8`, `watOfBytes_toUTF8` | the byte parser is the string parser behind strict UTF-8: it accepts exactly UTF-8 images, and agrees with the string parser on them |
+| `toWasm_sound` | the binary encodes the lowered module in the SpecTec-transcribed binary grammar |
+| `toWasm_eq_iff` | two binaries are equal exactly when the lowered modules are (the binary map is injective on lowered modules) |
+| `toWat_sound`, `toWat_unique` | the WAT text (annotations removed) encodes the lowered module in the Core 3.0 text grammar, and no other module |
+| `toWat_toWasm` | the text and the binary encode the same module (the two outputs commute) |
+| `toWat_reparse` | re-assembling the text with the repository's `wasm-tools parse` gives a binary of the lowered module |
+| `Fold.flattenForest_injective`, `Fold.decode_flattenForest` | for any arity, postfix flattening is injective on well-formed folded forests, with `decode` as inverse |
+| `Fold.image_iff`, `Fold.decode_isSome_iff`, `Fold.flatten_decode` | the image of flattening is exactly the sequences passing the stack-height check `Stackable`, on which `decode` is a right inverse |
+| `Fold.moduleStackable_sound` | a module passing `moduleStackable` has every body equal to the flattening of a well-formed forest of Core instructions |
+| `desugar_of_sugarEq`, `not_sugarEq_of_desugar_ne` | sugar-equivalent programs have the same normal form |
+| `lower_of_moduleSugarEq` | sugar-equivalent modules lower to the same Core module |
+
+### The three equivalences
+
+* **Syntactic (sugar) equivalence**, `SugarEq`/`ModuleSugarEq`: the equivalence closure of
+  the two documented abbreviations applied at any position. It is defined without reference
+  to the lowering, and the lowering respects it.
+* **Lowering equivalence**: equality of lowered modules, equivalently of binaries
+  (`toWasm_eq_iff`). It is strictly coarser than sugar equivalence. The tests exhibit
+  programs with equal binaries that are not sugar-equivalent: renamed locals, literal
+  spellings (`16`/`0x10`), inferred versus written annotations, and unexported function
+  names. **The lowering is therefore not injective up to sugar equivalence**, and this
+  development does not claim it.
+* **Observational equivalence** (same behaviour when run): not formalized here. Wax's
+  default decompiler mode is checked by upstream on behaviour; this development has no
+  decompiler.
+
+Injectivity is proved where it holds: from the folded structure to the instruction stream
+(`Fold`), and from lowered modules to binaries (`toWasm_eq_iff`).
+
+## Gaps
+
+* The elaborator is executable and differential-tested, not proved. Two properties are
+  tested on the corpus but not proved for all programs: that every lowered body is
+  tree-shaped (`moduleStackable`), and that lowering agrees with the reference compiler.
+* The lexer and parser are tested, not proved against a grammar; there is no Wax printer
+  and no parse/print round trip.
+* There is no proof that every program is sugar-equivalent to its normal form (the
+  converse of `desugar_of_sugarEq`), nor a proof that `desugar` is idempotent.
+* Decompilation (Wasm/WAT to Wax), the formatter, trivia, source maps and the constructs
+  listed as unsupported above are not formalized.
 
 ### Coverage map (against `ast.mli` of `v0.3.0`)
 

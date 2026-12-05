@@ -97,6 +97,30 @@ def stackableOf (s : String) : Option Bool :=
 #guard (Fold.stackable (Fold.wasmArity {}) [.intConst .i32 1, .nop, .intConst .i32 2,
   .intBinOp .i32 .add] 0) == false
 
+/-! ## Equivalences
+
+`while` and compound assignment are abbreviations (`lower_of_moduleSugarEq`); the
+lowering also identifies programs that are not sugar-equivalent. -/
+
+def sameBinary (a b : String) : Bool :=
+  match compileString a, compileString b with
+  | .ok x, .ok y => x.toList == y.toList
+  | _, _ => false
+
+-- Sugar: `while` against its `lower_while` expansion, `+=` against `x = x + e`.
+#guard sameBinary "fn f(n: i32) { let i = 0; while i <s n : (i += 1) { nop; } }"
+  "fn f(n: i32) { let i = 0; 'l: loop { if i <s n { nop; i = i + 1; br 'l; } } }"
+-- Not sugar: renaming locals, literal spelling, inferred annotations.
+#guard sameBinary "fn f(x: i32) -> i32 { x; }" "fn f(y: i32) -> i32 { y; }"
+#guard sameBinary "fn f() -> i32 { 16; }" "fn f() -> i32 { 0x10; }"
+#guard sameBinary "fn f() -> i32 { let a = 1; a; }" "fn f() -> i32 { let a: i32 = 1; a; }"
+#guard sameBinary "fn f(c: i32) -> i32 { if c { 1; } else { 2; } }"
+  "fn f(c: i32) -> i32 { if c => i32 { 1; } else { 2; } }"
+-- The function's own name is not in the binary either (no `name` section).
+#guard sameBinary "fn f() {}" "fn g() {}"
+-- But exported names are.
+#guard !sameBinary "#[export] fn f() {}" "#[export] fn g() {}"
+
 /-! ## Lexical and syntactic boundaries -/
 
 -- Strict UTF-8: a stray byte, an overlong encoding, an encoded surrogate.
