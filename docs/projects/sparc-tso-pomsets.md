@@ -104,8 +104,9 @@ Status: **done** (checked, no `sorry`) or **open**.
 | 20 | TSO executions `Exec(P)`, `Exec(p)`; IRIW, Dekker, Peterson ([execution page](sparc-tso-executions.md)) | 15, 18 | `zeroFp`, `Lin`, `Exec`, `Cmd.exec`, `Exec.buf_eq_zero`, `ExecutionExamples.dekker_exec` | done (defs, Dekker pomset); IRIW, Peterson blocked on row 19 |
 | 21 | §3.5 fences as a command | 15 | `FCmd`, `FCmd.ofCmd`, `FCmd.pb/pt/ptso`, `FCmd.ofCmd_pt`, `FCmd.pt_fence`, `FCmd.pt_seq_fence_buf`, `FCmd.assign_skip_buffered` | done |
 | 22 | §3.6 phased executions `P_E(σ)` (literal coinductive and sequence readings) over an abstract finite `Exec`; termination axiom; `π₂`; correction: the literal reading admits `ω·2` pomsets without finite height | 3, 5a | `TerminationAxiom`, `Phased.PhasedFrom`, `Phased.PhasedSeq`, `Phased.proj`, `Pomset.flatten`, `Pomset.ofStream`, `phasedFrom_of_phasedSeq`, `phasedFrom_omegaTwo`, `not_finiteHeight_omegaTwo` | done |
-| 22a | §3.6 with the TSO `Exec` (sequence reading): items 1–3 of the proposition; `π₂(E)` satisfies the termination axiom | 20, 22 | `PhasedSeq.terminationAxiom/finite_iff_proj/isLinear/finiteHeight/validPhase/single`, `Exec.nonempty`, `tso_terminationAxiom`, `tso_finite_of_proj`, `tso_proj_finite`, `tso_single` | done |
-| 22b | §3.6 item 4 (a finite `E` composes to an execution of `P₁;…;Pₙ`, needs `Exec(P₁);Exec(P₂) ⊆ Exec(P₁;P₂)`); the termination counterexample for the literal reading | 20, 22a | — | open |
+| 22a | §3.6, sequence reading only (not all of §3.6), with the TSO `Exec`: items 1–3 of the proposition; `π₂(E)` satisfies the termination axiom | 20, 22 | `PhasedSeq.terminationAxiom/finite_iff_proj/isLinear/finiteHeight/validPhase/single`, `Exec.nonempty`, `tso_terminationAxiom`, `tso_finite_of_proj`, `tso_proj_finite`, `tso_single` | done |
+| 22b | §3.6 item 4, corrected (`σᵢ₊₁ = τᵢ`, final state `τₙ`): a finite chain with `π₂ ≅ P` has `P ≅ P₁;…;Pₙ` and `(σ₁, τₙ) ∈ Exec(P)`; `Exec(P₁);Exec(P₂) ⊆ Exec(P₁;P₂)` with no extra hypothesis | 20, 22a | `tso_item4`, `tso_listChain_next`, `Exec.seq_mem`, `Phased.seqList` | done |
+| 22c | §3.6 literal reading: a concrete TSO witness whose `π₂` violates the termination axiom | 20, 22 | — | open |
 | 23 | `U`; `U(P_TSO p) = P_PO p` up to `Iso`, finite and infinite | 13, 15 | `unbuffer`, `Cmd.unbuffer_pt`, `Cmd.exists_ptso_unbuffer`, `Cmd.unbuffer_ptso_iff`, `Cmd.finite_of_finite_unbuffer` | done |
 | 23a | Lemma 4.1 `ω` (well-balancedness), corrected to finite `P` | 15 | `Balancing`, `WellBalanced`, `Lemma41.wellBalanced_of_finite`; printed form refuted for infinite `P` by `Lemma41.exists_ptso_not_wellBalanced` | done (uniqueness of `ω` open) |
 | 24 | Lemmas 4.2, 4.3 and Theorem 4.4 soundness of `T` ([soundness page](sparc-tso-soundness.md)) | 8, 19, 23, 23a | `Balancing.candOrder`, `candOrder_axO/L/S/F/J/V`, `TsoConsistent.iso`; conditional `soundness_of`, `soundness_ppo_of` | partial: candidate order, axioms O/L/S done, F/J/V from stated hypotheses; Lemmas 4.2, 4.3, the Vc step and the flushing properties of `ω` open, so Thm 4.4 is not done |
@@ -133,8 +134,10 @@ For the sequence reading the paper's claims are proved: linearity, finite
 height, the termination axiom for `π₂(E)`, and, with the TSO `Exec`, items 1–3
 of the proposition (row 22a). With a write in `β` and infinitely many reads in
 `α`, the literal reading is expected to violate the termination axiom too; that
-counterexample and item 4 are row 22b. The paper's item 4 writes `(σ₁,P₁,τ₂)`
-for `(σ₁,P₁,τ₁)` (TeX line 983).
+counterexample is row 22c. Item 4 is row 22b. The paper's item 4 writes
+`(σ₁,P₁,τ₂)` for `(σ₁,P₁,τ₁)` (TeX line 983). It also writes `σᵢ₊₁ = [σᵢ|τᵢ]` and
+the final state `[σ₁|τ₁|…|τₙ]`. Each `τᵢ` is already a final state, so these are
+`τᵢ` and `τₙ`.
 
 ## Interface for §3.4 and the TSO bridge
 

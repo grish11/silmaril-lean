@@ -3,6 +3,7 @@ module
 public import Silmaril.Semantics.SparcTso.Phased.Thms
 public import Silmaril.Semantics.SparcTso.Execution.Defs
 import Silmaril.Proofs.Semantics.SparcTso.Phased.Tso
+import Silmaril.Proofs.Semantics.SparcTso.Phased.Item4
 
 /-!
 # SPARC TSO phased executions: the TSO instance (§3.6)
@@ -18,8 +19,15 @@ and the state update `BState.upd` (`TsoPhasedSeq`, the sequence reading). Write
 * Item 3: for `(σ, τ) ∈ Exec(P)`, `{(σ, P, τ)} ∈ P_E(P)` (`tso_single`).
 * `π₂(E)` satisfies the termination axiom (`tso_terminationAxiom`).
 
-Item 4 (finite phased executions compose to an execution of `P₁;…;Pₙ`) needs
-`Exec(P₁);Exec(P₂) ⊆ Exec(P₁;P₂)` and is not stated here.
+* Executions compose: `Exec(P₁);Exec(P₂) ⊆ Exec(P₁;P₂)` (`Exec.seq_mem`), derived
+  from `FP.seq`, the concatenation of linearisations and `(σ₁,τ₁) ◁ (σ₂,τ₂)`. Its
+  side condition `[σ₁|τ₁] ⇑ σ₂` holds because both states lie in the intermediate
+  state, so no extra hypothesis is needed.
+* Item 4, corrected: for a finite chain `{(σ₁,P₁,τ₁)};…;{(σₙ,Pₙ,τₙ)} ∈ P_E(P)`,
+  `P ≅ P₁;…;Pₙ`, `σᵢ₊₁ = τᵢ`, and `(σ₁, τₙ) ∈ Exec(P)` (`tso_item4`). The paper
+  writes `(σ₁,P₁,τ₂)` for the first phase and `σᵢ₊₁ = [σᵢ|τᵢ]` with final state
+  `[σ₁|τ₁|…|τₙ]`; since each `τᵢ` is a final state, `[σᵢ|τᵢ] = τᵢ` and the final
+  state is `τₙ`.
 -/
 
 public section
@@ -62,5 +70,25 @@ theorem tso_single {σ τ : BState Loc Val} {P : TPomset Loc Val} (h : (σ, τ) 
       Nonempty (Iso (Phased.proj (single.{0} (σ, P, τ))) P) :=
   ⟨Phased.PhasedSeq.single Exec BState.upd ((Phased.validPhase_exec_iff _).2 h),
     ⟨Phased.projSingle (σ, P, τ)⟩⟩
+
+/-- `Exec(P₁);Exec(P₂) ⊆ Exec(P₁;P₂)`. -/
+theorem Exec.seq_mem {P₁ P₂ : TPomset Loc Val} {σ σ' σ'' : BState Loc Val}
+    (h₁ : (σ, σ') ∈ Exec P₁) (h₂ : (σ', σ'') ∈ Exec P₂) : (σ, σ'') ∈ Exec (seq P₁ P₂) :=
+  Proofs.Semantics.SparcTso.Phased.exec_seq P₁ P₂ h₁ h₂
+
+/-- Consecutive TSO phases chain through final states: `σᵢ₊₁ = τᵢ`. -/
+theorem tso_listChain_next {σ : BState Loc Val} {t t' : Phased.Triple Loc Val (BState Loc Val)}
+    {ts : List (Phased.Triple Loc Val (BState Loc Val))}
+    (h : Phased.ListChain Exec BState.upd σ (t :: t' :: ts)) : t'.1 = t.2.2 :=
+  Proofs.Semantics.SparcTso.Phased.listChain_next h
+
+/-- Item 4 (corrected): a finite chain of TSO phases from `σ` with `π₂ ≅ P` has
+`P ≅ P₁;…;Pₙ` and `(σ, τₙ) ∈ Exec(P)`. -/
+theorem tso_item4 {σ : BState Loc Val} {ts : List (Phased.Triple Loc Val (BState Loc Val))}
+    {P : TPomset Loc Val} (h : Phased.ListChain Exec BState.upd σ ts)
+    (e : Iso (Phased.proj (ofList ts)) P) (hne : ts ≠ []) :
+    Nonempty (Iso P (Phased.seqList (ts.map fun t => t.2.1))) ∧
+      (σ, (ts.getLast hne).2.2) ∈ Exec P :=
+  Proofs.Semantics.SparcTso.Phased.item4 h e hne
 
 end Silmaril.Semantics.SparcTso
