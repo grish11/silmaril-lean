@@ -101,10 +101,34 @@ Status: **done** (checked, no `sorry`) or **open**.
 | 19 | Props. 3.5, 3.6, 3.10, 3.11, 3.15, Cors. 3.7, 3.12, 3.14, 3.16, Lemma 3.13 (SP shape, decomposition, characteristic, differential, read-off values) ([footprint page](sparc-tso-footprints.md)) | 18 | `SP.of_pomsetFp_nonempty` (Prop. 3.5), `FP.iso_iff` | partial (Prop. 3.5 done) |
 | 20 | TSO executions `Exec(P)`, `Exec(p)`; IRIW, Dekker, Peterson | 15, 18 | — | open |
 | 21 | §3.5 fences as a command | 15 | `FCmd`, `FCmd.ofCmd`, `FCmd.pb/pt/ptso`, `FCmd.ofCmd_pt`, `FCmd.pt_fence`, `FCmd.pt_seq_fence_buf`, `FCmd.assign_skip_buffered` | done |
-| 22 | §3.6 infinite executions, phased executions, termination axiom | 20 | — | open |
+| 22 | §3.6 phased executions `P_E(σ)` (literal coinductive and sequence readings) over an abstract finite `Exec`; termination axiom; `π₂`; correction: the literal reading admits `ω·2` pomsets without finite height | 3, 5a | `TerminationAxiom`, `Phased.PhasedFrom`, `Phased.PhasedSeq`, `Phased.proj`, `Pomset.flatten`, `Pomset.ofStream`, `phasedFrom_of_phasedSeq`, `phasedFrom_omegaTwo`, `not_finiteHeight_omegaTwo` | done |
+| 22a | §3.6 instantiated with the TSO `Exec` of row 20; Prop. on phased executions (items 1–4); `π₂(E)` satisfies the termination axiom (sequence reading) and the literal-reading counterexample | 20, 22 | — | open |
 | 23 | Lemma 4.1 well-balancedness; `U`; `U(P_TSO p) = P_PO p` | 13, 15 | — | open |
 | 24 | Lemmas 4.2, 4.3 and Theorem 4.4 soundness of `T` | 8, 19, 23 | — | open |
 | 25 | `s(P,L)`, Lemmas 4.5–4.7 and Theorem 4.8 completeness of `T` | 8, 19, 23 | — | open |
+
+## §3.6 phased executions: readings and dependencies
+
+`Silmaril.Semantics.SparcTso.Phased` states §3.6 over an abstract finite
+execution relation `Exec : TPomset → Set (S × S)` and update `upd : S → S → S`
+(the paper's `σ[τ]`). It depends only on the pomset API and `TPomset`. Row 22a
+instantiates it with the TSO executions `Exec(P)` of §3.4 (row 20, owned by a
+separate task) and `BState.upd`.
+
+The paper defines `P_E(σ)` coinductively and remarks that its pomsets are linear,
+have finite height and are series-parallel. Two readings are formalized:
+
+* `PhasedFrom`, the literal greatest fixed point with pomsets up to `Iso`;
+* `PhasedSeq`, a finite non-empty or ω-indexed chain of valid phases.
+
+`PhasedSeq` implies `PhasedFrom`. The converse fails: whenever an infinite chain
+`α` from `σ` exists, `α₀ α₁ … · β₀ β₁ …` (order type `ω·2`, with `β` arbitrary and
+not even required to be executions) is in the literal `P_E(σ)`, because unfolding
+never reaches `β`, and it violates the finite height property (both checked).
+With a write in `β` and infinitely many reads in `α`, its `π₂` is expected to
+violate the termination axiom that the paper derives for every `E ∈ P_E(σ)`, so
+that derivation should be read for the sequence reading. Checking both, with the
+TSO `Exec`, is row 22a.
 
 ## Interface for §3.4 and the TSO bridge
 
