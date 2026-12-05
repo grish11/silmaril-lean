@@ -164,14 +164,14 @@ theorem denote_pair_pack {Γ : Ctx ν τ} {n : Nat} {β : BoundCtx τ n} {a b : 
 /-! ## Binder steps (open) and the assembled induction -/
 
 /-- The `let₁` step of the packing induction. -/
-def Task.packLet₁ : Prop :=
+@[expose] def Task.packLet₁ : Prop :=
   ∀ {ν : Type} [DecidableEq ν] {Γ : Ctx ν τ} {n : Nat} {β : BoundCtx τ n} {a : Tm ν Φ n}
     {b : Tm ν Φ (n + 1)} {A B : τ} (ha : Derivation Φ Γ β a A) (hb : Derivation Φ Γ (β.snoc A) b B),
     denote J M ha = packHom pe ha → denote J M hb = packHom pe hb →
       denote J M (.let₁ ha hb) = packHom pe (.let₁ ha hb)
 
 /-- The `let₂` step of the packing induction. -/
-def Task.packLet₂ : Prop :=
+@[expose] def Task.packLet₂ : Prop :=
   ∀ {ν : Type} [DecidableEq ν] {Γ : Ctx ν τ} {n : Nat} {β : BoundCtx τ n} {a : Tm ν Φ n}
     {c : Tm ν Φ (n + 2)} {A B C : τ} (ha : Derivation Φ Γ β a (product A B))
     (hc : Derivation Φ Γ ((β.snoc A).snoc B) c C),
@@ -179,7 +179,7 @@ def Task.packLet₂ : Prop :=
       denote J M (.let₂ ha hc) = packHom pe (.let₂ ha hc)
 
 /-- The `case` step of the packing induction. -/
-def Task.packCase : Prop :=
+@[expose] def Task.packCase : Prop :=
   ∀ {ν : Type} [DecidableEq ν] {Γ : Ctx ν τ} {n : Nat} {β : BoundCtx τ n} {e : Tm ν Φ n}
     {l r : Tm ν Φ (n + 1)} {A B C : τ} (he : Derivation Φ Γ β e (coprod A B))
     (hl : Derivation Φ Γ (β.snoc A) l C) (hr : Derivation Φ Γ (β.snoc B) r C),

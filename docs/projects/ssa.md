@@ -3171,11 +3171,19 @@ The continuation cannot jump back to its own label.
        - the assembled induction, and `TypingCoherent`, conditional on the
          three binder steps `Task.packLet₁`, `Task.packLet₂` and
          `Task.packCase`.
-       Still needed for `TypingCoherent`: those three binder steps. Each
-       reduces to evaluating the extended environment paths at the repacked
-       environment (`assoc (pair x v)`, the `let₂` repacking, the inverse
-       distributor branch) and showing they agree pointwise with the lifted
-       outer paths. Then `substAll_congr` and `bsubst_substAll` finish.
+       Binder steps
+       ([`packLet₁`](../../Silmaril/SSA/Isotope/LetCase/Syntactic/PackingBinders/Thms.lean)):
+       - at the explicit extension `pair (fst x) (pair (snd x) v)`, a free
+         path is the old path at `x`, the newest bound path is `v`, and bound
+         path `j + 1` is the old path `j` at `x` (`ext_free`, `ext_bound_zero`,
+         `ext_bound_succ`);
+       - the reassociated pair given to a `let₁` body is that extension
+         (`repack_ext`), so `Task.packLet₁` holds (`packLet₁`).
+       Still needed for unconditional `TypingCoherent`: `Task.packCase` (each
+       branch is the `let₁` situation under the scrutinee binder) and
+       `Task.packLet₂`. The `envPairHom` repacking is the iterated extension
+       `ext (ext x (fst p)) (snd p)`, so the target is
+       `let₂ p (…) ~ bsubst [fst p, snd p]` by surjective pairing.
        Reflection is a separate statement, not a consequence of coherence: the
        unpacking round trip `t ~ pack t` read back through the environment
        (for closed `t` at `β = [A]`, `pack t` is `t` precomposed with the
