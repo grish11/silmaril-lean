@@ -138,6 +138,11 @@ theorem FiniteHeight.omegaSeq {Q : ℕ → Pomset.{u} L} (hQ : ∀ n, (Q n).Fini
 def ofListAppend (l₁ l₂ : List L) : Iso (ofList (l₁ ++ l₂)) (concat (ofList l₁) (ofList l₂)) :=
   Proofs.Semantics.Pomset.ofListAppend l₁ l₂
 
+/-- `Q 0; Q 1; … ≅ Q 0; (Q 1; Q 2; …)`, whether or not `Q 0` is finite. -/
+def omegaSeqUnfold (Q : ℕ → Pomset.{u} L) :
+    Iso (omegaSeq Q) (seq (Q 0) (omegaSeq fun n => Q (n + 1))) :=
+  Proofs.Semantics.Pomset.omegaSeqUnfold Q
+
 theorem isLinear_ofList (l : List L) : (ofList l).IsLinear :=
   Proofs.Semantics.Pomset.isLinear_ofList l
 
