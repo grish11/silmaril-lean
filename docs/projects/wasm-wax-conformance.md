@@ -157,8 +157,8 @@ that matches no case. The summary line counts `pass`, `xfail`, `fail`, `xpass` a
   module there is no reference output, so the `core`, `metadata` and `wat` checks are counted as
   `unchecked`, never as passed.
 - **The full Lean compiler** (`wax-full-lean`, `docs/projects/wasm-wax-full-lowering.md`, "The
-  full pipeline"): run `candidate --compiler .lake/build/bin/wax-full-lean --wat --unsupported
-  '^unsupported' --xfail tests/wax-full/xfail/wax-full-lean.txt`.
+  full pipeline"): run `candidate --compiler .lake/build/bin/wax-full-lean --wat --wat-arg=--desugar
+  --unsupported '^unsupported' --xfail tests/wax-full/xfail/wax-full-lean.txt`.
 - **The fragment compiler of draft PR #7679** (`wax-lean INPUT -o OUT [-f wat]`): it takes the same
   command line. It rejects the families outside its fragment, so its xfail list would name those
   cases. That list belongs with that work, not here.

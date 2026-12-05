@@ -124,20 +124,81 @@ def toWat (o : Options) (mode : Wat.Mode) (m : Module Loc) : Except Error String
   let t ← (Lower.lowerModule m (moduleOptions o)).mapError classify
   (Wat.renderModule mode t).mapError .encode
 
+/-! ## Unresolved conditionals as WAT
+
+Upstream types every configuration of a module whose conditionals `-D` leaves open, and
+prints the survivors as `(@if …)` in Wax WAT (`-f wat`). With `--desugar` (plain WAT)
+it refuses them. Here the configurations are enumerated: every truth assignment of the
+condition variables, each specialized (`Preprocess.specialize`) and type-checked through
+the whole lowering. The first failing configuration's error is the verdict. Only then is
+the unresolved module lowered, with its conditional fields as `moduleIf` (`Lower.Module`).
+
+Enumeration is exact when the conditions are boolean combinations of variables
+(`var`, `and`, `or`, `not`): any assignment is a configuration. A condition that compares
+a value (`target = "wasi"`, a version) would need upstream's solver to rule out
+impossible combinations, so it is reported as unsupported, as are more than 8 variables. -/
+
+/-- The variables of a boolean condition, or `none` when it compares values. -/
+partial def condVars : Cond → Option (List String)
+  | .var n => some [n.desc]
+  | .and cs | .or cs => (cs.mapM condVars).map List.flatten
+  | .not c => condVars c
+  | _ => none
+
+/-- The conditions a module leaves open at module level: conditional fields, at any
+depth, and the guards of attributes (`#[export = …, if(…)]`). -/
+partial def moduleConds (m : Module Loc) : List Cond :=
+  m.flatMap fun f =>
+    let guards (attrs : List Attribute) : List Cond := attrs.filterMap (·.guard.map (·.desc))
+    match f.desc with
+    | .conditional c th el => c :: moduleConds th.desc ++ ((el.map (moduleConds ·.desc)).getD [])
+    | .func _ _ _ _ a | .global _ _ _ _ a | .tag _ _ _ a | .memory _ _ _ _ _ _ a | .data _ _ _ a
+    | .table _ _ _ _ _ a | .elem _ _ _ _ a => guards a
+    | .import_ _ d => guards d.desc.attributes
+    | .importGroup _ ds => ds.flatMap (guards ·.desc.attributes)
+    | _ => []
+
+/-- `-D` bindings for the `k`-th truth assignment of `vars`. -/
+def assignment (vars : List String) (k : Nat) : List (String × CondValue) :=
+  vars.zipIdx.map fun (v, i) => (v, .bool (k / 2 ^ i % 2 == 1))
+
+/-- Type-check every configuration of `m`'s open conditionals. -/
+def checkConfigurations (o : Options) (m : Module Loc) : Except Error Unit := do
+  let conds := moduleConds m
+  if conds.isEmpty then return
+  let some vars := (conds.mapM condVars).map (·.flatten.eraseDups)
+    | throw (.unsupported "module" "conditions that compare values are not explored yet (module lane)")
+  if vars.length > 8 then
+    throw (.unsupported "module" s!"{vars.length} condition variables are more than the 8 explored (module lane)")
+  for k in [0:2 ^ vars.length] do
+    let mc ← (specialize (assignment vars k) m).mapError .specialize
+    discard <| (Lower.lowerModule mc (moduleOptions o)).mapError classify
+
 /-- **Wax bytes → WebAssembly binary.** -/
 def compile (o : Options) (src : ByteArray) : Except Error ByteArray := do
   let m ← (frontEnd o src).mapError fun
     | .parse e => .parse e
     | .specialize s => .specialize s
+  unless (moduleConds m).isEmpty do
+    -- Upstream types every configuration, then refuses to emit a module that still has
+    -- conditionals (`Conditional_in_binary`): a configuration's type error comes
+    -- first, and the refusal holds whatever the exploration covers.
+    match checkConfigurations o m with
+    | .error e@(.typing _) => throw e
+    | _ => throw (.resolve "Conditional annotations cannot be emitted to the WebAssembly binary format.")
   let out ← toOutput o m
   (Binary.outputBytes out).mapError .encode
 
-/-- **Wax bytes → WAT** (`-f wat`). `plain` is reassemblable WAT (`--desugar`); `wax`
-keeps the Wax WAT extensions. -/
+/-- **Wax bytes → WAT** (`-f wat`). `plain` is reassemblable WAT (`--desugar`), which
+refuses open conditionals; `wax` keeps the Wax WAT extensions, `(@if …)` included. -/
 def compileWat (o : Options) (mode : Wat.Mode) (src : ByteArray) : Except Error String := do
   let m ← (frontEnd o src).mapError fun
     | .parse e => .parse e
     | .specialize s => .specialize s
+  unless (moduleConds m).isEmpty do
+    if mode == .plain then
+      throw (.resolve "A conditional annotation cannot be desugared to plain WebAssembly text.")
+    checkConfigurations o m
   toWat o mode m
 
 /-- A decompiler's module: erase the width expectations, then compile. -/
