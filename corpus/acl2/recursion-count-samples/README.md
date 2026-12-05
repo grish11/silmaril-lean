@@ -47,12 +47,24 @@ The recursive IR does not need to change:
 - `Recursive.Body.apply` already takes any pure old-signature context.
 - The termination certificate checks every argument body on the branch path.
 
-`Translated/RecursiveArith` adds a lowering over `oldSignature`, which
-declares only BINARY-+. It adds two cases to the existing ones:
-- a quoted integer lowers to `.int`;
-- a BINARY-+ call is the context `.app plus [□, □]`, like CONS.
+The lowering is shared. In `Translated.Recursive`:
+- `Profile` fixes the old signature, whether quoted integers lower, and an
+  optional BINARY-+ symbol.
+- `oldTermWith`, `oldArgsWith` and `lowerBodyWith` keep the original case
+  order and add the two profile cases:
+  - a quoted integer is `.int` when the profile allows integers;
+  - a BINARY-+ call is `.app plus` as an old term and, in a body, the context
+    `.app plus [□, □]`, like CONS. This comes before the old-term fallback, so
+    a BINARY-+ call of two old terms is also a context.
 
-The existing `lowerBody` and its users are unchanged.
+The original names `oldTerm`, `oldArgs` and `lowerBody` are wrappers at the
+pure CDR-recursive profile, which has no integers and no BINARY-+.
+`Translated/Recursive/Thms` pins the behaviour:
+- the pure profile still rejects quoted integers and BINARY-+ calls;
+- a profile with them accepts them, with BINARY-+ as a body context.
+
+`Translated/RecursiveArith` is the profile over `oldSignature`, which
+declares only BINARY-+.
 
 ## What the Lean side proves
 
