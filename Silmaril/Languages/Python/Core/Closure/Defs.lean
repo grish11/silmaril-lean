@@ -164,7 +164,7 @@ inductive StockBuiltin where
   /-- Exact `PyCFunction_Type` identity, not a builtin function value. -/
   | builtinFunctionType
   /-- Ready `types` exports, not values or constructors of those types. -/
-  | tracebackType | codeType | frameType | methodType
+  | tracebackType | codeType | frameType | functionType | methodType
   /-- Exact builtin `PySlice_Type`; not a slice instance or constructor model. -/
   | slice
   /-- Exact `PyCell_Type`, not a constructor or an admissible base. -/
@@ -1286,7 +1286,19 @@ def StockBuiltin.nullaryInstantiationError? (builtin : StockBuiltin) : Option Ru
   match builtin with
   | .generatorType => some (noNew "generator")
   | .builtinFunctionType => some (noNew "builtin_function_or_method")
+  | .frameType => some (noNew "frame")
   | _ => none
+
+/-- Exact nullary failures of reached CPython 3.13.5 constructor wrappers.
+The argument parser rejects before any conversion or native instance allocation;
+this is not the metatype's missing-`tp_new` check. -/
+def StockBuiltin.nullarySignatureError? (builtin : StockBuiltin) : Option RuntimeError :=
+  let message := match builtin with
+    | .tracebackType => some "traceback() missing required argument 'tb_next' (pos 1)"
+    | .functionType => some "function() missing required argument 'code' (pos 1)"
+    | .methodType => some "method expected 2 arguments, got 0"
+    | _ => none
+  message.map fun text => .raisedInstance (.message .typeError (Core.Text.ofString text))
 
 /-- Native callable operations that read the heap without changing it. -/
 def NativeCallable.invokePure (heap : Heap) (arguments : List Value) : NativeCallable → Except Failure Value
@@ -1327,9 +1339,11 @@ def NativeCallable.invokePure (heap : Heap) (arguments : List Value) : NativeCal
   | .stockBuiltin .float => invokeStockFloat some arguments
   | .stockBuiltin .eval => invokeStockEval some arguments
   | .stockBuiltin builtin =>
-    match arguments, builtin.nullaryInstantiationError? with
-    | [], some error => .error (.defined error)
-    | _, _ => .error .unsupportedPreparedCall
+    match arguments with
+    | [] => match builtin.nullaryInstantiationError?.orElse (fun _ => builtin.nullarySignatureError?) with
+      | some error => .error (.defined error)
+      | none => .error .unsupportedPreparedCall
+    | _ :: _ => .error .unsupportedPreparedCall
   | .stockObject | .stockIsinstance | .stockList | .stockDict | .stockSet | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaises _ | .linkedClass _ | .linkedInstance _ | .boundMethod _ => .error .unsupportedPreparedCall
 
 def Value.truth (value : Value) (heap : Heap) : Bool :=

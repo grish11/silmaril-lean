@@ -74,7 +74,7 @@ inductive Builtin where
   | bytes
   | generatorType
   | builtinFunctionType
-  | tracebackType | codeType | frameType | methodType | cellType
+  | tracebackType | codeType | frameType | functionType | methodType | cellType
   | slice
   | ord
   | list

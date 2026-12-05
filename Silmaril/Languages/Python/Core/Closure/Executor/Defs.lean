@@ -530,6 +530,7 @@ def stockTypesExport? : String → Option StockBuiltin
   | "TracebackType" => some .tracebackType
   | "CodeType" => some .codeType
   | "FrameType" => some .frameType
+  | "FunctionType" => some .functionType
   | "MethodType" => some .methodType
   | "CellType" => some .cellType
   | _ => none
@@ -538,8 +539,8 @@ def stockTypesExport? : String → Option StockBuiltin
 def stockTypesClassIdentity? : Value → Option StockBuiltin
   | .stockBuiltin kind =>
     match kind with
-    | .generatorType | .builtinFunctionType | .tracebackType | .codeType | .frameType | .methodType
-    | .cellType => some kind
+    | .generatorType | .builtinFunctionType | .tracebackType | .codeType | .frameType
+    | .functionType | .methodType | .cellType => some kind
     | _ => none
   | _ => none
 

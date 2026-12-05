@@ -1485,10 +1485,10 @@ checks the unchanged `testclasses6.py` helper through line 5 and positive
 and negative calls using the exact helper. The default compiler requires
 an explicit import profile through line 7 and through the first call on
 line 9. With the checked stock `types` profile below, the first call reaches
-the helper but still refuses the native generator constructor. The Seeded runner
-permits the one-argument discarded call only for a live same-run function
-whose checked code starts with this boundary. The native `types` exports
-and closure-cell observation are not part of this extension.
+the helper and catches the generator class's native instantiation error in
+Ordinary. The Seeded runner permits the one-argument discarded call only
+for a live same-run function whose checked code starts with this boundary;
+it still refuses the fixture's native calls.
 
 ### Sole positional collector
 
@@ -2342,6 +2342,7 @@ class identities from CPython's `Lib/types.py`:
 | `TracebackType` | `PyTraceBack_Type` | `traceback` |
 | `CodeType` | `PyCode_Type` | `code` |
 | `FrameType` | `PyFrame_Type` | `frame` |
+| `FunctionType` | `PyFunction_Type` | `function` |
 | `MethodType` | `PyMethod_Type` | `method` |
 | `CellType` | `PyCell_Type` | `cell` |
 
@@ -2368,26 +2369,36 @@ seeds are unchanged.
 
 ### Checked nullary native class rejection
 
-The exact stock `PyGen_Type` and `PyCFunction_Type` tokens have metaclass
-`type` and no `tp_new` after readiness. For a checked nullary invocation,
+The exact stock `PyGen_Type`, `PyCFunction_Type` and `PyFrame_Type` tokens
+have metaclass `type` and no `tp_new` after readiness. For a checked nullary invocation,
 [`type_call`](https://github.com/python/cpython/blob/v3.13.5/Objects/typeobject.c#L1944-L1999)
 raises `TypeError: cannot create '<native name>' instances` before allocating
-an instance or invoking an initializer. Ordinary uses the same live callee
-and argument preparation as other calls, then delivers the defined error
-to the reached handler. An alias of the token behaves identically; rebinding
-the receiver to another value does not preserve the rejection. Raised
-errors do not write a call destination or enter a native body. Handler
-lookup and bare re-raise use the existing protected-call route.
+an instance or invoking an initializer. Other exact classes reach a
+constructor wrapper whose own signature rejects the empty call before
+argument conversion, its implementation body, or instantiation:
 
-With the explicit stock profile, unchanged `testclasses6.py` completes
-through line 10 and the same whole run stops at line 11, in `t()` on helper
-line 3. `TracebackType` has a signature-checked constructor, not a missing
-`tp_new`. `FrameType` shares the stock missing-`tp_new` behavior, but is
-beyond the first gap and is not part of this slice. The bounded route does
-not admit positional or keyword arguments, generator execution, or native
-instance allocation. The Seeded module adapter still refuses the fixture's
-native calls. `scripts/check-python-stock-types.py` compares exact hashed
-prefixes, aliases and rebinding, reached errors, and refusals.
+| Stock class | Reached validation | `TypeError` message |
+| --- | --- | --- |
+| `TracebackType` | [`tb_new`](https://github.com/python/cpython/blob/v3.13.5/Python/clinic/traceback.c.h#L22-L73) requires four arguments | `traceback() missing required argument 'tb_next' (pos 1)` |
+| `FunctionType` | [`func_new`](https://github.com/python/cpython/blob/v3.13.5/Objects/clinic/funcobject.c.h#L152-L203) requires `code` and `globals` | `function() missing required argument 'code' (pos 1)` |
+| `MethodType` | [`method_new`](https://github.com/python/cpython/blob/v3.13.5/Objects/clinic/classobject.c.h#L34-L53) requires two positional arguments | `method expected 2 arguments, got 0` |
+
+Ordinary resolves the live callee and prepares operands as for other calls,
+then delivers the defined error to the reached handler. Saved aliases retain
+identity; a different value with the same name does not select these rules.
+The failure does not settle the destination, allocate a native instance, or
+run an initializer. Live filter lookup and bare re-raise use the same
+protected-call route. Nonempty argument lists, keyword forms, other native
+constructors, and native instance allocation remain outside this profile.
+
+With the explicit stock manifest, unchanged `testclasses6.py` catches all
+six errors and completes through line 21. The whole run stops at line 22,
+in `t()` on helper line 3, with `unsupportedPreparedCall` for the observed
+`CellType`. Stock `cell()` instead allocates an empty cell and the helper
+then raises `AssertionError` on line 4. The Seeded fixture still stops at
+its first native call (line 9); the default compiler still requires a manifest.
+`scripts/check-python-stock-types.py` checks exact hashed prefixes, aliases
+and rebinding, reached effects, and refusals.
 
 ### Checked closure-tuple reads
 
@@ -2437,8 +2448,8 @@ With the explicit stock profile, both unchanged whole fixtures compile.
 `testclasses5.py` completes in Ordinary: it binds the observed class on
 line 23 and catches the singleton base error from line 24. Without the
 prepared stock manifest the whole source still fails compilation.
-`testclasses6.py` still stops before its line-21 observation, at the
-signature-checked traceback constructor on line 11. The scripts
+`testclasses6.py` now binds the observed canonical cell class on line 21;
+its allocation call on line 22 is outside the profile. The scripts
 `check-python-closure-observation.py` and
 `check-python-stock-types.py` compare identity, reached effects, index errors,
 and exact fixture prefixes against stock CPython 3.13.5.

@@ -1058,7 +1058,8 @@ def valueTypeName (heap : Heap) : Value → Option String
   | .stockBuiltin .int | .stockBuiltin .float | .stockBuiltin .tuple | .stockBuiltin .super | .stockBuiltin .range
   | .stockBuiltin .bytes | .stockBuiltin .generatorType | .stockBuiltin .builtinFunctionType
   | .stockBuiltin .tracebackType | .stockBuiltin .codeType | .stockBuiltin .frameType
-  | .stockBuiltin .methodType | .stockBuiltin .slice | .stockBuiltin .cellType => some "type"
+  | .stockBuiltin .functionType | .stockBuiltin .methodType | .stockBuiltin .slice
+  | .stockBuiltin .cellType => some "type"
   | .linkedInstance instanceValue => (instanceParts heap instanceValue).toOption.map
       fun (definition, _, _) => definition.name
   | .exceptionInstance exception => some (exceptionTypeName exception.classify)

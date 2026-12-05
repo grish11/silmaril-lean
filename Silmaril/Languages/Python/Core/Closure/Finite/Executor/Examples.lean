@@ -533,12 +533,13 @@ example (field : String) (fuel : Nat) :
 
 #guard ([("BuiltinFunctionType", .builtinFunctionType), ("BuiltinMethodType", .builtinFunctionType),
     ("TracebackType", .tracebackType), ("CodeType", .codeType), ("FrameType", .frameType),
-    ("MethodType", .methodType), ("CellType", .cellType)] : List (String × StockBuiltin)).all fun (field, expected) =>
+    ("FunctionType", .functionType), ("MethodType", .methodType),
+    ("CellType", .cellType)] : List (String × StockBuiltin)).all fun (field, expected) =>
   match runPrefix ∅ 12 (stockImport field) with
   | (_, .finished reached (.ok (.stockBuiltin actual))) => actual == expected && reached.next == heap.next
   | _ => false
 
-#guard match runPrefix ∅ 12 (stockImport "FunctionType") with
+#guard match runPrefix ∅ 12 (stockImport "LambdaType") with
   | (_, .faulted reached [] .unsupportedPreparedCall) => reached.next == heap.next
   | _ => false
 
@@ -1294,7 +1295,25 @@ example (builtin : StockBuiltin) (reraises : Bool) (fuel : Nat) :=
       final == Core.Text.ofString "cannot create 'builtin_function_or_method' instances"
   | _ => false
 
-#guard match runPrefix ∅ 8 (nativeRejectionStart .tracebackType false) with
+#guard
+  ([(.tracebackType, "traceback() missing required argument 'tb_next' (pos 1)"),
+    (.functionType, "function() missing required argument 'code' (pos 1)"),
+    (.methodType, "method expected 2 arguments, got 0")] : List (StockBuiltin × String)).all fun (kind, text) =>
+    match kind.nullaryInstantiationError?, runPrefix ∅ 8 (nativeRejectionStart kind true) with
+    | none, ([.resume (.error (.raisedInstance (.message .typeError first))),
+        .complete (.error (.raisedInstance (.message .typeError last)))],
+        .finished reached (.error (.raisedInstance (.message .typeError final)))) =>
+      reached.next == 0 && first == last && last == final && final == Core.Text.ofString text
+    | _, _ => false
+
+#guard match StockBuiltin.frameType.nullarySignatureError?, runPrefix ∅ 8 (nativeRejectionStart .frameType false) with
+  | none, ([.resume (.error (.raisedInstance (.message .typeError message))), .complete (.ok (.int 8))],
+      .finished reached (.ok (.int 8))) =>
+    reached.next == 0 && message == Core.Text.ofString "cannot create 'frame' instances"
+  | _, _ => false
+
+#guard [StockBuiltin.cellType, .codeType].all fun kind =>
+  match runPrefix ∅ 8 (nativeRejectionStart kind false) with
   | ([.fault .unsupportedPreparedCall], .faulted reached [_] .unsupportedPreparedCall) => reached.next == 0
   | _ => false
 
@@ -1302,7 +1321,7 @@ example (builtin : StockBuiltin) (reraises : Bool) (fuel : Nat) :=
 #guard
   let localFrame : Frame protectedLocalLayout := ⟨fun _ => none, Fin.elim0, Fin.elim0⟩
   let start := State.running ⟨HeapTable.empty, localFrame⟩
-    (.invoke (.literal (.stockBuiltin .generatorType)) [.dictionaryDisplay []] none) []
+    (.invoke (.literal (.stockBuiltin .tracebackType)) [.dictionaryDisplay []] none) []
   match runPrefix ∅ 8 start with
   | ([.fault .unsupportedPreparedCall], .faulted reached [] .unsupportedPreparedCall) =>
     reached.next == 1 && (reached.project.dictionaryEntries? ⟨0⟩).isSome
