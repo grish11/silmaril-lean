@@ -419,7 +419,7 @@ frontEnd (#7751, #7763) → Lower.lowerModule (#7730) → Resolve.module_ (#7744
   the candidate's `--unsupported '^unsupported'`.
 
 **Candidate run** (2026-12-05). The pipeline was built on the staging integration
-`wax/full-staging`: main plus the gc wiring with the gc lane's type-section check (#7868, #7749), #7763 and #7744. It was run against
+`wax/full-staging`: main plus the gc wiring with the gc lane's type-section check (#7868), the module fields (#7894), #7763 and #7744. It was run against
 the 410-case corpus (`docs/projects/wasm-wax-conformance.md`):
 
 ```sh
@@ -430,22 +430,27 @@ python3 -I tests/wax-full/harness.py candidate --compiler .lake/build/bin/wax-fu
 
 | | cases |
 | --- | --- |
-| tested (in profile) | 354 |
-| agree with the reference on every check | 342 |
-| expected failures, listed with reasons in `tests/wax-full/xfail/wax-full-lean.txt` | 12 |
-| unsupported, never counted as passing | 56 |
+| tested (in profile) | 381 |
+| agree with the reference on every check | 365 |
+| expected failures, listed with reasons in `tests/wax-full/xfail/wax-full-lean.txt` | 16 |
+| unsupported, never counted as passing | 29 |
 
-The 12 expected failures are all in T3/T4 (#7744):
-- 8 WAT round trips through the plain renderer;
-- 4 float literals that the resolver rejects and the reference accepts (an f64 overflow to
-  infinity, NaN payloads).
+The 16 expected failures are all `wat` checks or literals:
+- 8 WAT round trips through the plain renderer (#7744; #7883 shows they are declared WAT
+  limits);
+- 4 float literals that the resolver rejects and the reference accepts (fixed in #7883);
+- 4 data and element cases whose `family.toml` declares a WAT limit. The candidate's WAT
+  equals `wax -f wat --unfold` in each.
+
+The 3 unchecked results belong to a case where the reference crashed when it was
+recorded.
 
 The unsupported cases by owner:
-- **Module fields, 31:** tables, data and element segments, `#[if]` fields.
 - **Stack holes and block parameters, 14.**
 - **`br_table`, `dispatch` and `match`, 5.**
-- **Other lane gaps, 4.**
-- **Handlers, 2.**
+- **`#[if]` fields, 4.**
+- **The synthesized `<string>` type, 4.**
+- **Continuation ascriptions (handlers), 2.**
 
 No case is accepted that the reference rejects, and no emitted binary fails validation.
 The runs that exposed such cases led to:

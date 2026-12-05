@@ -16,3 +16,7 @@ literals/nan-zero-payload.wax accept T3 (#7744): Resolve rejects a literal the r
 literals/nan-payload-overflow.wax accept T3 (#7744): Resolve rejects a literal the reference accepts (f64 overflow to inf, nan payloads)
 stack-switching/resume_throw.wax wat T4 (#7744): plain WAT reassembles to different sections
 stack-switching/switch.wax wat T4 (#7744): plain WAT reassembles to different sections
+memory-data/declarations.wax wat declared wat limit (family.toml): the reference's WAT reassembles without its DataCount section; the candidate's WAT equals `wax -f wat --unfold`
+memory-data/numeric_run_leading.wax wat declared wat limit (family.toml): wasm-tools reads `(data $w (i32 1 2 3))` as an active offset; the candidate's WAT equals `wax -f wat --unfold`
+simd/data_v128.wax wat declared wat limit (family.toml): the reference's WAT reassembles without its DataCount section; the candidate's WAT equals `wax -f wat --unfold`
+tables-elem/call_indirect.wax wat declared wat limit (family.toml): implicit-table element form (flag 4) versus explicit (flag 6); the candidate's WAT equals `wax -f wat --unfold`
