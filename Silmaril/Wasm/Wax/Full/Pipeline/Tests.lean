@@ -28,8 +28,8 @@ def run (src : String) : String :=
 #guard run "#[export = \"add\"]\nfn add(x: i32, y: i32) -> i32 { x + y; }\n" ==
   "0061736d0100000001070160027f7f017f030201000707010361646400000a09010700200020016a0b0018046e616d6501060100036164640209010002000178010179"
 
--- A construct whose lane is not wired is reported as unsupported, naming its owner.
-#guard match compile {} "table ops: &?func [2];".toUTF8 with
+-- A construct not lowered yet is reported as unsupported, naming its owner.
+#guard match compile {} "#[if(debug)] { fn f() {} }".toUTF8 with
   | .error (.unsupported _ _) => true
   | _ => false
 
