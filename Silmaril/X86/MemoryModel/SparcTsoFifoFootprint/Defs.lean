@@ -2,6 +2,7 @@ module
 
 public import Silmaril.X86.MemoryModel.SparcTsoFifo.Defs
 public import Silmaril.Semantics.SparcTso.Footprint.Defs
+public import Silmaril.Semantics.SparcTso.Execution.Defs
 
 /-!
 # FIFO machine states as §3.4 buffered states: definitions
@@ -14,8 +15,10 @@ A single-action slice of the correspondence between the FIFO TSO machine
 * `encode m L` is the buffered state of one thread with memory `m` and FIFO buffer
   `L`: each `x` holds `m x`, and each `x̄` holds `v_n`, where `n = bufCount L x` is the
   number of buffered writes to `x` and `v` is the newest of them (`v₀` when `n = 0`).
-* `FpStep a σ σ'`: some footstep `(σ₀, τ) ∈ ⟦a⟧` has `σ₀ ⊆ σ` (graph inclusion,
-  the relation `BState.Sub` of the executions development) and `σ' = [σ|τ]`.
+* `FpStep a σ σ'`: some footstep `(σ₀, τ) ∈ ⟦a⟧` has `σ₀ ⊆ σ` (`BState.Sub`) and
+  `σ' = [σ|τ]`.
+* `encodeOn D m L` restricts `encode m L` to the locations in the finite set `D` (both
+  `x` and `x̄`), so that it lies in the paper's `Σ` of finite states, as `Exec` requires.
 
 `encode` forgets the order of buffered writes to different locations. `Thms.lean`
 shows the consequence: every machine action is a footprint step, the converse holds
@@ -51,6 +54,18 @@ def encode (m : Loc → Val) (L : Buf Loc Val) : BState Loc Val
 /-- A footprint step of `a`: a footstep of `⟦a⟧` whose requirement lies in `σ`,
 with effect `σ' = [σ|τ]`. -/
 def FpStep (σ : BState Loc Val) (a : Act Loc Val) (σ' : BState Loc Val) : Prop :=
-  ∃ s ∈ a.footprint, (∀ l c, s.1 l = some c → σ l = some c) ∧ σ' = upd σ s.2
+  ∃ s ∈ a.footprint, BState.Sub s.1 σ ∧ σ' = upd σ s.2
+
+/-- The location `x` of a cell `x` or `x̄`. -/
+def cellLoc : Locs Loc → Loc
+  | .glob x | .buf x => x
+
+/-- `σ` restricted to the cells of the locations in `D`. -/
+def restrictTo (D : Finset Loc) (σ : BState Loc Val) : BState Loc Val :=
+  fun l => if cellLoc l ∈ D then σ l else none
+
+/-- The thread's buffered state on the locations in `D`. -/
+def encodeOn (D : Finset Loc) (m : Loc → Val) (L : Buf Loc Val) : BState Loc Val :=
+  restrictTo D (encode m L)
 
 end Silmaril.X86.MemoryModel.SparcTsoFifo
