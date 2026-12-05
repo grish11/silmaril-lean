@@ -124,6 +124,19 @@ Two consecutive quote tokens are excluded, because `' '` is a character literal.
   non-ASCII text.
 * **Mismatches:** none found on the profile.
 
+### Parser agreement, proved on function signatures
+
+`Silmaril.Wasm.Wax.Full.Fragment.ParseGrammar.Thms` proves the legacy-parser law outright,
+not conditionally, on an independently defined grammar subset: modules of function
+signatures with scalar named parameters, at most one scalar result, and empty bodies.
+* `fragment_parse`: the legacy fragment parser returns exactly `fs.map SigFun.wax`.
+* `full_parse`: the full parser returns a module that retracts to the same module.
+* `parserAgreesOn_sigs`: hence the law holds on these sources.
+
+Both parsers are executed symbolically on the token streams that the lexing theorems
+characterize. Statements, operators, locals and literals inside bodies are the next
+grammar steps.
+
 ## Gaps
 
 * The elaborator is executable and differential-tested, not proved. Its outputs are
