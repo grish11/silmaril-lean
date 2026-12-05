@@ -1210,8 +1210,13 @@ public def probeInitial : List (Key × Option Data.Value) := keys.map fun key =>
 public def probeStore (chooseB : Bool) : List (Key × Option Data.Value) :=
   keys.map fun key => (key, postMinEnding chooseB key)
 
-public def probeGeneratedStore : List (Key × Option Data.Value) :=
-  keys.map fun key => (key, genFinal key)
+public def probeGeneratedOperations (inline : Bool) : List (Bytes × Response) :=
+  generatedOperations.map fun item => (frame inline item.argv, item.reply)
+
+public def probeGeneratedStore (chooseB : Bool) : List (Key × Option Data.Value) :=
+  keys.map fun key => (key,
+    if key == pool then postMinEnding chooseB key
+    else genFinal key)
 
 public def probeBoundaries (inline : Bool) : List (Bytes × Except String Data.Reply) :=
   allBoundaries.map fun (argv, _, reply) => (frame inline argv ++ readBytes inline, reply)
