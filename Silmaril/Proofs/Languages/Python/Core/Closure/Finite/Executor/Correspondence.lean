@@ -19,7 +19,7 @@ open Silmaril.Languages.Python.Core.Closure.Finite.Executor
 open Silmaril.Languages.Python.Core.Closure.Executor
   (Continuation Event GlobalLookup MetadataFailure MetadataField Stack Operand NameRead PreparedArgument Preparation LocalModuleRead loadedLocalModule? coldLoad
     evalCallIn evalCallWith evalPreparedCall evalPreparedWith prepareArguments prepareCall invokePrepared withHeap readHeap
-    callLinkedClass prepareLinkedClass initializerCaller evalClassWith afterClass
+    callLinkedClass prepareLinkedClass initializerCaller evalClassPartWith expandClassStar evalClassWith afterClass
     evalMutationWith commitMutationWith afterMutation applyHeapUpdateWith dictionaryWith readDictionaryWith
     linkedHasattrOperands? linkedHasattrWith applyIteratorAction invokeImmediate invokeStockExec invokeStockExecWith stockExecTarget
     prepareExecNamespace executeStockExecText runExecStatements prepareExecStatement checkExecSource ExecNamespace
@@ -455,8 +455,8 @@ private theorem invokePrepared_project (heap : HeapTable) (callee : Value) (argu
       | exact withHeap_project heap _
       | exact invokeImmediate_project heap _ _
 
-private theorem prepareArguments_project {α : Type}
-    {finite : α → EStateM Failure HeapTable Value} {ordinary : α → EStateM Failure Heap Value}
+private theorem prepareArguments_project {α β : Type}
+    {finite : α → EStateM Failure HeapTable β} {ordinary : α → EStateM Failure Heap β}
     (agrees : ∀ input heap, Try.mapReached HeapTable.project (finite input heap) = ordinary input heap.project)
     (inputs : List α) (heap : HeapTable) :
     Try.mapReached HeapTable.project (prepareArguments finite inputs heap) =
@@ -752,14 +752,38 @@ private theorem evalMutationWith_project {layout : Layout} (globals : GlobalLook
     apply commitMutationWith_project
   all_goals apply commitMutationWith_project
 
+private theorem evalClassPartWith_project {layout : Layout} (globals : GlobalLookup) (frame : Frame layout)
+    (part : Class.BasePart (Operand layout)) (heap : HeapTable) :
+    Try.mapReached HeapTable.project (evalClassPartWith preparation globals frame part heap) =
+      evalClassPartWith Preparation.ordinary globals frame part heap.project := by
+  cases part with
+  | tupleDisplay items => exact prepareArguments_project (evalWith_project globals frame) items heap
+  | single operand =>
+    simp only [evalClassPartWith]
+    have projected := evalWith_project globals frame operand heap
+    unfold Operand.prepareIn at projected
+    rw [← projected]
+    cases operand.evalWith preparation globals frame heap <;> rfl
+  | starred operand =>
+    simp only [evalClassPartWith]
+    have projected := evalWith_project globals frame operand heap
+    unfold Operand.prepareIn at projected
+    rw [← projected]
+    cases operand.evalWith preparation globals frame heap with
+    | error => rfl
+    | ok value reached =>
+      change Try.mapReached HeapTable.project (withHeap reached (expandClassStar reached.project value)) =
+        withHeap reached.project (expandClassStar reached.project value)
+      exact withHeap_project reached _
+
 private theorem evalClassWith_project {layout : Layout} (globals : GlobalLookup) (builder : Class.Builder)
     (frame : Frame layout) (plan : Class.Plan layout (Operand layout)) (heap : HeapTable) :
     Try.mapReached HeapTable.project (evalClassWith preparation globals builder frame plan heap) =
       evalClassWith Preparation.ordinary globals builder frame plan heap.project := by
-  simp only [evalClassWith, ← prepareArguments_project (evalWith_project globals frame)]
+  simp only [evalClassWith, ← prepareArguments_project (evalClassPartWith_project globals frame)]
   split
   · rfl
-  · cases prepareArguments (Operand.evalWith preparation globals frame) plan.bases heap with
+  · cases prepareArguments (evalClassPartWith preparation globals frame) plan.bases heap with
     | error => rfl
     | ok bases reached =>
       have projection : preparation.project reached = reached.project := rfl
@@ -768,7 +792,7 @@ private theorem evalClassWith_project {layout : Layout} (globals : GlobalLookup)
       cases builder with
       | stock =>
         simp only [projection, ordinaryProjection]
-        cases Class.buildFromBases globals reached.project frame plan bases with
+        cases Class.buildFromBases globals reached.project frame plan bases.flatten with
         | error => rfl
         | ok definition => simp [allocate_project]
       | _ => rfl
