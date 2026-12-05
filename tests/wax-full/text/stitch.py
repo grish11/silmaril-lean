@@ -119,15 +119,52 @@ EXPECT_GAP = {
         'unsupported (module): the combined output is invalid in a configuration (in a configuration '
         'of the conditionals: function 1: type mismatch) after each configuration type-checked on its '
         "own, with upstream's owner plan; the combined lowering is not shown to equal upstream's "
-        'stitched output (per-run stack and local state are not replayed), so this is not decided '
+        'stitched output (owner-specific rolling globals are not replayed), so this is not decided '
         '(module lane)'),
     "glob.wax": (
         'unsupported (module): the combined output is invalid in a configuration (in a configuration '
         'of the conditionals: function 0: type mismatch) after each configuration type-checked on its '
         "own, with upstream's owner plan; the combined lowering is not shown to equal upstream's "
-        'stitched output (per-run stack and local state are not replayed), so this is not decided '
+        'stitched output (owner-specific rolling globals are not replayed), so this is not decided '
         '(module lane)'),
 }
+
+# fixture -> (its variables, a substring of the reference's error, the candidate's exact
+# line): sources both compilers reject, without `-D` and under every assignment. Pinned
+# here: a statement-level conditional cannot reach a global initializer, so owner replay
+# (function bodies only) never applies to one. Bare `#[if]` there does not parse in
+# either compiler, and a block that holds one is not a constant expression.
+REJECTED = {
+    "global_init_bare.wax": (["p"], "Expecting 'import' or an identifier.",
+                             "error: 84-86: Expecting an attribute name."),
+    "global_init_block.wax": (["p"], "Only constant expressions are allowed here.",
+                              "error: 0-53: Only constant expressions are allowed here."),
+    "global_init_branch.wax": (["p", "q"], "Expecting 'import' or an identifier.",
+                               "error: 58-60: Expecting an attribute name."),
+}
+
+
+def check_rejected(wax, cand, fail):
+    for fx, (vars_, ref_text, cand_line) in REJECTED.items():
+        path = DIR + fx
+        with tempfile.TemporaryDirectory() as d:
+            for bits in [None] + list(itertools.product([False, True], repeat=len(vars_))):
+                defs = [] if bits is None else \
+                    [x for v, b in zip(vars_, bits) for x in ("-D", f"{v}={'true' if b else 'false'}")]
+                key = "no -D" if bits is None else ",".join(f"{v}={int(b)}" for v, b in zip(vars_, bits))
+                try:
+                    r = invoke("reference", wax, path, [*defs, "-f", "wat", "--unfold"], d, "rw", False)
+                    c = invoke("candidate", cand, path, [*defs, "-f", "wat"], d, "cw", True)
+                except Failure as e:
+                    fail(f"{fx} [{key}]: {e}")
+                    continue
+                if r.kind != "reject" or ref_text not in r.stderr:
+                    fail(f"{fx} [{key}]: expected the reference to reject with {ref_text!r}")
+                elif c.kind != "reject" or c.line != cand_line:
+                    fail(f"{fx} [{key}]: expected exactly {cand_line!r}, got {c.kind}: {c.line!r}")
+                else:
+                    print(f"{fx} [{key}]: both reject (pinned)")
+
 
 # (fixture, rho as "v=0,w=1") -> why both compilers reject that `-D` configuration. Any
 # other pair of rejections fails the run, so a supported fixture cannot silently turn
@@ -505,6 +542,7 @@ def main():
             check_fixture(fx, vars_, wax, wasm_tools, cand, fail, seen_noncommuting, seen_rejects)
         except Failure as e:
             fail(f"{fx}: {e}")
+    check_rejected(wax, cand, fail)
     limits(wax, wasm_tools, cand, fail)
     for k in set(REFERENCE_NONCOMMUTING) - seen_noncommuting:
         fail(f"{k}: REFERENCE_NONCOMMUTING entry not exercised")

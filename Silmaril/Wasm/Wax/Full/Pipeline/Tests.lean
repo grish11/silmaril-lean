@@ -325,7 +325,7 @@ def undecidedStitch (detail : String) (planned : Bool := true) : String :=
   "the combined output is invalid in a configuration (in a configuration of the conditionals: " ++
   detail ++ ") after each configuration type-checked on its own, " ++
   (if planned then "with upstream's owner plan; the combined lowering is not shown to equal " ++
-      "upstream's stitched output (per-run stack and local state are not replayed), so this is not decided"
+      "upstream's stitched output (owner-specific rolling globals are not replayed), so this is not decided"
    else "owner-run selection is not implemented, so this is not decided") ++ " (module lane)"
 def undecided {α : Type} (detail : String) (r : Except Error α) (planned : Bool := true) : Bool :=
   match r with
@@ -766,14 +766,15 @@ def stmtSrc' : String := "fn f(x: i32) -> i32 { #[if(p)] { x; } #[else] { 1; } }
   | .error msg => (msg.splitOn "no owner-run elaboration recorded for a branch").length == 2 &&
       (classify msg matches .unsupported "module" _)
   | .ok _ => false
--- The owner run's environment cannot be built: its selection keeps `g`, whose type `t` is
--- declared only in the branch it drops.
+-- The owner run's environment cannot be collected: run 1's selection keeps `g`, whose type
+-- `t` is declared only in the branch it drops. The failure names that run's environment.
 #guard match lowerWithOwners
     ("#[if(q)] { type t = fn() -> i32; }\nfn g: t { 1; }\n" ++ stmtSrc')
     { primary := fun _ => some true, owner := fun _ _ => some (fun _ => some true),
       ownerRun := fun k _ => if k.start == 0 then some 0 else some 1,
       runSelection := fun r _ => some (r == 0) } with
-  | .error _ => true
+  | .error msg => (msg.splitOn "not lowered yet: the environment of owner run 1 cannot be collected").length == 2 &&
+      (classify msg matches .unsupported "module" _)
   | .ok _ => false
 
 -- Owner replay end to end (`cond/owner/stack_eqtype.wax`): exits of equal height and
