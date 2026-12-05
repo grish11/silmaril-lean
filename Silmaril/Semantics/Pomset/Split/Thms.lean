@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Semantics.Pomset.Split.Defs
 import Silmaril.Proofs.Semantics.Pomset.Split
+public import Silmaril.Semantics.Pomset.Thms
 
 /-!
 # Pomsets: splits are compositions
@@ -64,6 +65,22 @@ def parLeft (P Q : Pomset.{u} L) : Iso ((par P Q).induced fun s => s.isLeft = tr
 
 def parRight (P Q : Pomset.{u} L) : Iso ((par P Q).induced fun s => ¬ s.isLeft = true) Q :=
   Proofs.Semantics.Pomset.Split.parRight P Q
+
+theorem concatLeft_symm_apply (P Q : Pomset.{u} L) (a : P.E) :
+    ((concatLeft P Q).symm.toEquiv a).1 = Sum.inl a := by
+  rw [Iso.symm_toEquiv]; rfl
+
+theorem concatRight_symm_apply (P Q : Pomset.{u} L) (b : Q.E) :
+    ((concatRight P Q).symm.toEquiv b).1 = Sum.inr b := by
+  rw [Iso.symm_toEquiv]; rfl
+
+theorem parLeft_symm_apply (P Q : Pomset.{u} L) (a : P.E) :
+    ((parLeft P Q).symm.toEquiv a).1 = Sum.inl a := by
+  rw [Iso.symm_toEquiv]; rfl
+
+theorem parRight_symm_apply (P Q : Pomset.{u} L) (b : Q.E) :
+    ((parRight P Q).symm.toEquiv b).1 = Sum.inr b := by
+  rw [Iso.symm_toEquiv]; rfl
 
 theorem isCut_concat (P Q : Pomset.{u} L) : IsCut (concat P Q) fun s => s.isLeft = true :=
   Proofs.Semantics.Pomset.Split.isCut_concat P Q
