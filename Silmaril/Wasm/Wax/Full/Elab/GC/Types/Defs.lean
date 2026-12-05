@@ -381,4 +381,91 @@ def refLub (T : TypeTable) (a b : RefType) : Option RefType :=
 /-- `diff_ref_type`: what remains of `a` once the values of `b` are removed. -/
 def diffRef (a b : RefType) : RefType := ⟨a.nullable && !b.nullable, a.typ⟩
 
+/-! ## Validity of the type section
+
+The checks upstream makes on declared types: `add_type` (descriptor clauses) and
+`check_type_definitions` (supertypes, continuation types), with `field_subtype`. The
+module lane calls `TypeTable.checkDefs` once the type table is built; it returns the
+first violation, as (type name, message). Messages follow upstream's. -/
+
+namespace TypeTable
+
+/-- `field_subtype`: same mutability; the storage type covariant, and also
+contravariant when mutable. -/
+def fieldSub (T : TypeTable) (f f' : FieldType) : Bool :=
+  let st (a b : StorageType) : Bool := match a, b with
+    | .packed p, .packed q => p == q
+    | .value u, .value v => T.valSub u v
+    | _, _ => false
+  f.mutable == f'.mutable && st f.typ f'.typ && (!f.mutable || st f'.typ f.typ)
+
+/-- The composite-type part of a valid declared subtype (`valid_subtype`). -/
+def compSub (T : TypeTable) : CompType → CompType → Bool
+  | .func f, .func f' =>
+    let ps := f.params.map (·.desc.2)
+    let ps' := f'.params.map (·.desc.2)
+    ps.length == ps'.length && f.results.length == f'.results.length &&
+      (ps.zip ps').all (fun (p, p') => T.valSub p' p) &&
+      (f.results.zip f'.results).all (fun (r, r') => T.valSub r r')
+  | .struct fs, .struct fs' =>
+    fs'.length ≤ fs.length && (fs.zip fs').all fun (a, b) => T.fieldSub a.desc.2 b.desc.2
+  | .array a, .array b => T.fieldSub a b
+  | .cont x, .cont y => T.heapSub (.type_ x) (.type_ y)
+  | _, _ => false
+
+/-- `optional_ref_subtype`: a descriptor (or described type) is present exactly when
+the supertype's is, and is a subtype of it. -/
+def optRefSub (T : TypeTable) : Option Ident → Option Ident → Bool
+  | none, none => true
+  | some a, some b => T.heapSub (.type_ a) (.type_ b)
+  | _, _ => false
+
+/-- The index of a declared name in the table. -/
+def indexOf (T : TypeTable) (n : String) : Option Nat := T.findIdx? (·.name == n)
+
+/-- The first violation of the type section's rules, if any. -/
+def checkDefs (T : TypeTable) : Option (String × String) := Id.run do
+  for (d, i) in T.zipIdx do
+    let s := d.sub
+    -- A supertype is declared before (`defined_before`).
+    if let some sup := s.supertype then
+      match T.indexOf sup.desc with
+      | some j => if j ≥ i then return some (d.name, s!"The type '{sup.desc}' is not bound.")
+      | none => return some (d.name, s!"The type '{sup.desc}' is not bound.")
+    -- Descriptor clauses (`add_type`).
+    if let some x := s.descriptor then
+      match T.lookup x.desc with
+      | some dx =>
+        if dx.group != d.group then return some (d.name, "The descriptor type must be in the same recursion group.")
+        if (dx.sub.describes.map (·.desc)) != some d.name then
+          return some (d.name, "The descriptor of this type does not describe it back.")
+        if dx.sub.final != s.final then
+          return some (d.name, "A type and its descriptor must both be 'open', or neither.")
+      | none => return some (d.name, s!"The type '{x.desc}' is not bound.")
+    if let some x := s.describes then
+      match T.lookup x.desc with
+      | some dx =>
+        if dx.group != d.group then return some (d.name, "The described type must be in the same recursion group.")
+        if dx.pos ≥ d.pos then return some (d.name, "A described type must be declared before its descriptor.")
+        if (dx.sub.descriptor.map (·.desc)) != some d.name then
+          return some (d.name, "The descriptor of this type does not describe it back.")
+      | none => return some (d.name, s!"The type '{x.desc}' is not bound.")
+    if (s.descriptor.isSome || s.describes.isSome) && !(s.typ matches .struct _) then
+      return some (d.name, "A descriptor type must be a struct type.")
+  for d in T do
+    let s := d.sub
+    -- A continuation type wraps a function type.
+    if let .cont x := s.typ then
+      unless T.isKind .func x.desc do return some (d.name, "Expected function type.")
+    if let some sup := s.supertype then
+      if let some ds := T.lookup sup.desc then
+        if ds.sub.final then
+          return some (d.name, s!"The type '{sup.desc}' is final and cannot be extended; declare it 'open'.")
+        unless T.compSub s.typ ds.sub.typ && T.optRefSub s.descriptor ds.sub.descriptor &&
+            T.optRefSub s.describes ds.sub.describes do
+          return some (d.name, s!"This type is not a valid subtype of '{sup.desc}'.")
+  return none
+
+end TypeTable
+
 end Silmaril.Wasm.Wax.Full.Elab.GC
