@@ -21,17 +21,17 @@
   "exit": 125
  },
  "data_active_nondefault_mem64.wax": {
-  "core_bytes": 49,
-  "core_sha256": "1a113c5e60fcd770e484dcc838bf87d19279a87d2c2e2f3349c0bb4e18a00df5",
+  "core_bytes": 84,
+  "core_sha256": "babe0d70fee640da530d0a5e674e35e4d98379deaec5245c8cca8cc581aaf234",
   "custom": [
    [
     "name",
-    "e1852957dff30967724ff0153b297aaec1d7cac6d99ff99f72e6c031474c105f"
+    "b848195f0919815eb9bf3691b7362f29409f1871b92a92d72dd2ff2b74e98281"
    ]
   ],
   "exit": 0,
   "validate": "ok",
-  "wat": "differs: section ids 12",
+  "wat": "ok",
   "wat_metadata": "ok",
   "wat_self": "ok",
   "wat_sugar": "ok",
@@ -55,17 +55,17 @@
   "wax_fmt": "ok"
  },
  "data_offset_const_exprs.wax": {
-  "core_bytes": 96,
-  "core_sha256": "f1b954e57ca2e83155d011a01dc675a6a07ca899850b306ab0ea964898afb24a",
+  "core_bytes": 131,
+  "core_sha256": "08e333939e2bb7d1ec6013d3f7d162d840b95d28c2d537ca157d921a5edcdc42",
   "custom": [
    [
     "name",
-    "45b404ca8f8b999531c178af397e447acf4404d203a929d34fb3791e378c2fab"
+    "f45ff6f05d12b640eee6b9d60599177ead7621de025db57552bc1304a9f9763d"
    ]
   ],
   "exit": 0,
   "validate": "ok",
-  "wat": "differs: section ids 12",
+  "wat": "ok",
   "wat_metadata": "ok",
   "wat_self": "ok",
   "wat_sugar": "ok",
