@@ -12,26 +12,39 @@ Upstream's typer accepts no annotation on a `data` or `elem` field. In `check_at
 commit `a7cd5b177c3b0a4bfcc9b492e4cc2fca5a280047`) these fields get
 `export_ok = start_ok = module_ok = import_ok = priority_ok = false`, so
 `check_attribute_list` reports every attribute they carry. This module is the same rule:
-`segmentAttrError?` gives the diagnostic `wax` v0.3.0 prints, or `none` for a segment
-without attributes.
+`segmentAttrError?` gives the attribute diagnostic `wax` v0.3.0 prints for a segment's
+attributes, or `none` for a segment without attributes.
 
-## Which diagnostic
+## Which diagnostic, among a segment's attributes
 
-Upstream reports one diagnostic per problem and prints the first by source position:
-* Attributes are checked in source order, so the first attribute decides.
-* Within one attribute, a known name with a malformed value reports the value first
-  (`The export annotation expects a string.`), then `The X annotation is not allowed
-  here.`; both are at the attribute's span, and the value error comes first.
-* An unknown name is `Unknown annotation 'x'.`
-* A guard on any name but `export`/`start` is also reported, but at its `if` keyword,
-  which follows the attribute's start. On a segment every attribute already has an error
-  at its start, so the guard's is never the one printed. The guard does not change the
-  verdict.
+This is about the attribute diagnostics of one segment, which is all this check decides.
+Upstream reports every attribute on a segment, and of these the first by source position
+is printed:
+* the first attribute in source order decides;
+* within it, a known name with a malformed value reports the value error first
+  (`The export annotation expects a string.`, `…expects no value.`, `…expects an integer
+  in the u32 range.`); both are at the attribute's span, and the value error is reported
+  first. Otherwise a known name is `The X annotation is not allowed here.`;
+* an unknown name is `Unknown annotation 'x'.`;
+* a guard on any name but `export`/`start` is also reported, but at its `if` keyword, after
+  the attribute's start, so it is never the one printed for a segment.
 
-Every case was checked against the `wax` v0.3.0 release binary, with and without `-D`
-(`tests/wax-full/cases/memory-data/reject_segment_attr_*.wax`,
-`tests/wax-full/cases/tables-elem/reject_segment_attr_*.wax`, and
-`Lower.SegmentAttrsTests`).
+Value shapes follow upstream's `int_literal` and `{desc = String _}`. These were checked
+against the release binary:
+* `4294967295`, `0xFFFF_FFFF` and `1_0` are in range;
+* `4294967296`, `0x1_0000_0000`, `18446744073709551615`, a literal past `u64`, `-1`, `-0`
+  and `1.5` are not;
+* a negated or numeric value is not a string.
+
+**Not decided here: the order against other errors in the module.** `Check.checkModule`
+raises some module-wide errors after its field loop: duplicate exports, more than one start
+function, more than one module name. A segment's attribute error, raised inside the loop,
+wins over those, wherever they are. Upstream prints the earliest by position, so with a
+duplicate export *before* the segment the two compilers print different messages; both
+reject. A function's attribute error behaves the same way on `main`, so this is
+`checkModule`'s existing order, not a property of this rule. Errors met in earlier fields'
+attributes, and type errors in function bodies, agree with upstream
+(`Lower.SegmentAttrsTests`).
 
 ## Scope
 
@@ -78,8 +91,9 @@ def attrError (a : Attribute) : String :=
     (valueError? a.name a.value).getD s!"The {a.name} annotation is not allowed here."
   else s!"Unknown annotation '{a.name}'."
 
-/-- The diagnostic `wax` v0.3.0 prints for the attributes of a `data` or `elem` field,
-or `none` when it has none. -/
+/-- The attribute diagnostic `wax` v0.3.0 prints for a `data` or `elem` field's own
+attributes (the first attribute's), or `none` when it has none. How it is ordered against
+other errors in the module is `Check.checkModule`'s business (see the module doc). -/
 def segmentAttrError? (attrs : List Attribute) : Option String :=
   attrs.head?.map attrError
 

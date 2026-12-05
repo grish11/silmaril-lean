@@ -21,7 +21,9 @@ the first diagnostic quoted here. The cases cover:
 * a segment inside a `#[if(a)]` field group;
 * each case with no `-D`, with `-D a=true` and with `-D a=false`.
 
-`SegmentAttrs.segmentAttrError?` is also checked directly.
+`SegmentAttrs.segmentAttrError?` is also checked directly. The messages are the attribute
+diagnostics of the segment; their order against other module errors is covered in the last
+section, with one known difference.
 -/
 
 namespace Silmaril.Wasm.Wax.Full.Lower.SegmentAttrsTests
@@ -206,6 +208,70 @@ def src_elem_unknown_if : String := "memory m: i32 [1];\ntable t: &?func [1];\nf
 #guard outcome [("a", .bool false)] src_elem_start == some "The start annotation is not allowed here."
 #guard outcome [("a", .bool false)] src_elem_unknown == some "Unknown annotation 'foo'."
 #guard outcome [("a", .bool false)] src_elem_unknown_if == some "Unknown annotation 'foo'."
+
+/-! ## Value boundaries and competing errors
+
+Each expectation is again the reference's outcome. Integer values follow upstream's
+`int_literal` (`u32`: up to `4294967295`, written in decimal, hex or with `_`); a negated or
+float value is not an integer, and a numeric value is not a string. Competing errors: an
+earlier field's attribute error, and a type error in a function body before or after the
+segment, agree with upstream.
+
+**Known difference, verdict only.** With a duplicate export, or a second start function,
+*before* the segment, upstream prints that module-wide error, the earliest by position.
+`Check.checkModule` raises those after its field loop, so ours prints the segment's
+attribute error. A function's attribute error behaves the same way on `main`. Both
+compilers reject, which is all the two guards below assert. -/
+
+def src2_prio_u32max : String := "memory m: i32 [1];\nfn f() {}\n#[priority = 4294967295] data d @ m[0] = \"ab\";\n"
+def src2_prio_u32max_hex : String := "memory m: i32 [1];\nfn f() {}\n#[priority = 0xFFFF_FFFF] data d @ m[0] = \"ab\";\n"
+def src2_prio_underscore : String := "memory m: i32 [1];\nfn f() {}\n#[priority = 1_0] data d @ m[0] = \"ab\";\n"
+def src2_prio_2p32 : String := "memory m: i32 [1];\nfn f() {}\n#[priority = 4294967296] data d @ m[0] = \"ab\";\n"
+def src2_prio_2p32_hex : String := "memory m: i32 [1];\nfn f() {}\n#[priority = 0x1_0000_0000] data d @ m[0] = \"ab\";\n"
+def src2_prio_u64max : String := "memory m: i32 [1];\nfn f() {}\n#[priority = 18446744073709551615] data d @ m[0] = \"ab\";\n"
+def src2_prio_past_u64 : String := "memory m: i32 [1];\nfn f() {}\n#[priority = 18446744073709551616] data d @ m[0] = \"ab\";\n"
+def src2_prio_neg : String := "memory m: i32 [1];\nfn f() {}\n#[priority = -1] data d @ m[0] = \"ab\";\n"
+def src2_prio_neg0 : String := "memory m: i32 [1];\nfn f() {}\n#[priority = -0] data d @ m[0] = \"ab\";\n"
+def src2_prio_float : String := "memory m: i32 [1];\nfn f() {}\n#[priority = 1.5] data d @ m[0] = \"ab\";\n"
+def src2_opt_neg : String := "memory m: i32 [1];\nfn f() {}\n#[optimization = -1] data d @ m[0] = \"ab\";\n"
+def src2_export_neg : String := "memory m: i32 [1];\nfn f() {}\n#[export = -1] data d @ m[0] = \"ab\";\n"
+def src2_start_neg : String := "memory m: i32 [1];\nfn f() {}\n#[start = -1] data d @ m[0] = \"ab\";\n"
+def src2_module_neg : String := "memory m: i32 [1];\nfn f() {}\n#[module = -1] data d @ m[0] = \"ab\";\n"
+def src2_unknown_neg : String := "memory m: i32 [1];\nfn f() {}\n#[foo = -1] data d @ m[0] = \"ab\";\n"
+def src2_compete_earlier_type_error : String := "memory m: i32 [1];\nfn f() {}\nfn g() -> i32 { 1.5; }\n#[foo] data d @ m[0] = \"ab\";\n"
+def src2_compete_later_type_error : String := "memory m: i32 [1];\nfn f() {}\n#[foo] data d @ m[0] = \"ab\";\nfn g() -> i32 { 1.5; }\n"
+def src2_compete_bad_offset_same_seg : String := "memory m: i32 [1];\nfn f() {}\n#[foo] data d @ m[1.5] = \"ab\";\n"
+def src2_compete_unknown_memory_same_seg : String := "memory m: i32 [1];\nfn f() {}\n#[foo] data d @ nomem[0] = \"ab\";\n"
+def src2_compete_earlier_func_attr : String := "memory m: i32 [1];\nfn f() {}\n#[bar] fn h() {}\n#[foo] data d @ m[0] = \"ab\";\n"
+def src2_compete_earlier_global_attr : String := "memory m: i32 [1];\nfn f() {}\n#[bar] let g: i32 = 0;\n#[foo] data d @ m[0] = \"ab\";\n"
+def src2_compete_dup_export_later : String := "memory m: i32 [1];\nfn f() {}\n#[foo] data d @ m[0] = \"ab\";\n#[export = \"x\"] fn a() {}\n#[export = \"x\"] fn b() {}\n"
+def src2_compete_dup_export_earlier : String := "memory m: i32 [1];\nfn f() {}\n#[export = \"x\"] fn a() {}\n#[export = \"x\"] fn b() {}\n#[foo] data d @ m[0] = \"ab\";\n"
+def src2_compete_two_starts_earlier : String := "memory m: i32 [1];\nfn f() {}\n#[start] fn a() {}\n#[start] fn b() {}\n#[foo] data d @ m[0] = \"ab\";\n"
+
+#guard outcome [] src2_prio_u32max == some "The priority annotation is not allowed here."
+#guard outcome [] src2_prio_u32max_hex == some "The priority annotation is not allowed here."
+#guard outcome [] src2_prio_underscore == some "The priority annotation is not allowed here."
+#guard outcome [] src2_prio_2p32 == some "The priority annotation expects an integer in the u32 range."
+#guard outcome [] src2_prio_2p32_hex == some "The priority annotation expects an integer in the u32 range."
+#guard outcome [] src2_prio_u64max == some "The priority annotation expects an integer in the u32 range."
+#guard outcome [] src2_prio_past_u64 == some "The priority annotation expects an integer in the u32 range."
+#guard outcome [] src2_prio_neg == some "The priority annotation expects an integer in the u32 range."
+#guard outcome [] src2_prio_neg0 == some "The priority annotation expects an integer in the u32 range."
+#guard outcome [] src2_prio_float == some "The priority annotation expects an integer in the u32 range."
+#guard outcome [] src2_opt_neg == some "The optimization annotation expects an integer in the u32 range."
+#guard outcome [] src2_export_neg == some "The export annotation expects a string."
+#guard outcome [] src2_start_neg == some "The start annotation expects no value."
+#guard outcome [] src2_module_neg == some "The module annotation expects a string."
+#guard outcome [] src2_unknown_neg == some "Unknown annotation 'foo'."
+#guard outcome [] src2_compete_earlier_type_error == some "Unknown annotation 'foo'."
+#guard outcome [] src2_compete_later_type_error == some "Unknown annotation 'foo'."
+#guard outcome [] src2_compete_bad_offset_same_seg == some "Unknown annotation 'foo'."
+#guard outcome [] src2_compete_unknown_memory_same_seg == some "Unknown annotation 'foo'."
+#guard outcome [] src2_compete_earlier_func_attr == some "Unknown annotation 'bar'."
+#guard outcome [] src2_compete_earlier_global_attr == some "Unknown annotation 'bar'."
+#guard outcome [] src2_compete_dup_export_later == some "Unknown annotation 'foo'."
+#guard (outcome [] src2_compete_dup_export_earlier).isSome
+#guard (outcome [] src2_compete_two_starts_earlier).isSome
 
 end
 
