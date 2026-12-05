@@ -39,8 +39,8 @@ registers) on the shared memory. What a thread does next, in this order:
 primitives at `X.prims` implement their specifications as single atomic steps; the library
 contracts `X.libs`. **Not modelled**: signals, `CLONE_CHILD_SETTID`, `clone` flag words other
 than `pthread_create`'s, the red zone below `rsp` across a primitive call (a primitive may
-not write it; nothing here says so), and exact read sets of `Str9FsXN` access lists (open
-Task `Task.x86Acc`; `Mt/X86/Acc` proves the write sets of `accOf` exact).
+not write it; nothing here says so). `Mt/X86/Acc` gives the access lists: `accOf` (exact write
+sets) and the fetch-aware `accOfF` (exact access lists, `EvLocal`: `Task.x86Acc`).
 -/
 
 @[expose] public section
