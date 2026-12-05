@@ -62,6 +62,12 @@ def showI : TInstr → String
   | .binOp (.f32 .mul) => "f32.mul" | .binOp (.i32 .shl) => "i32.shl"
   | .binOp (.i64 .shl) => "i64.shl" | .binOp (.i32 .sub) => "i32.sub"
   | .unOp (.f32 .neg) => "f32.neg" | .unOp (.i32 .eqz) => "i32.eqz"
+  | .binOp (.f32 .add) => "f32.add"
+  | .i32WrapI64 => "i32.wrap_i64" | .i64ExtendI32 .unsigned => "i64.extend_i32_u"
+  | .unOp (.i32 (.truncSat .f64 .signed)) => "i32.trunc_sat_f64_s"
+  | .unOp (.i64 (.trunc .f64 .unsigned)) => "i64.trunc_f64_u"
+  | .unOp (.f32 (.convert .i64 .signed)) => "f32.convert_i64_s"
+  | .f64PromoteF32 => "f64.promote_f32" | .unOp (.i64 (.extendS .w32)) => "i64.extend32_s"
   | .drop => "drop"
   | _ => "?"
 def showTy : TValType → String
@@ -98,6 +104,39 @@ def compile (name : String) (params : List (String × ValType)) (results : List 
 
 #guard compile "k" [] [.i64] [bin .shl (int "1") (int "40")] ==
   "i64.const 1 i64.const 40 i64.shl"
+
+/-! Conversions, against the reference WAT:
+```
+fn a(x: i64) -> i32 { x as i32; }        (i32.wrap_i64 (local.get $x))
+fn b(x: i32) -> i64 { x as i64_u; }      (i64.extend_i32_u (local.get $x))
+fn c(x: f64) -> i32 { x as i32_s; }      (i32.trunc_sat_f64_s (local.get $x))
+fn d(x: f64) -> i64 { x as i64_u_strict; } (i64.trunc_f64_u (local.get $x))
+fn e(x: i64) -> f32 { x as f32_s; }      (f32.convert_i64_s (local.get $x))
+fn f(x: f32) -> f64 { x as f64; }        (f64.promote_f32 (local.get $x))
+fn g() -> i64 { 1 as i64; }              (i64.const 1)
+fn h(x: i64) -> i64 { (x as i32) as i64_s; } (i64.extend32_s (local.get $x))
+fn k() -> f32 { (3 as f32) + 1.5; }      (f32.add (f32.const 3) (f32.const 1.5))
+fn m(x: i32) -> i32 { (x : i32); }       (local.get $x)
+```
+`fn bad(x: i32) -> i64 { x as i64; }` is rejected ("cannot be cast"). -/
+
+def cast (v : Instr Loc) (t : CastType) : Instr Loc := e (.cast v t)
+def x1 (t : ValType) (r : ValType) (c : CastType) : String := compile "x" [("x", t)] [r] [cast (get "x") c]
+
+#guard x1 .i64 .i32 (.valtype .i32) == "local.get $x i32.wrap_i64"
+#guard x1 .i32 .i64 (.signedtype .i64 .unsigned false) == "local.get $x i64.extend_i32_u"
+#guard x1 .f64 .i32 (.signedtype .i32 .signed false) == "local.get $x i32.trunc_sat_f64_s"
+#guard x1 .f64 .i64 (.signedtype .i64 .unsigned true) == "local.get $x i64.trunc_f64_u"
+#guard x1 .i64 .f32 (.signedtype .f32 .signed false) == "local.get $x f32.convert_i64_s"
+#guard x1 .f32 .f64 (.valtype .f64) == "local.get $x f64.promote_f32"
+#guard compile "g" [] [.i64] [cast (int "1") (.valtype .i64)] == "i64.const 1"
+#guard compile "h" [("x", .i64)] [.i64]
+    [cast (cast (get "x") (.valtype .i32)) (.signedtype .i64 .signed false)] ==
+  "local.get $x i64.extend32_s"
+#guard compile "k" [] [.f32] [bin .add (cast (int "3") (.valtype .f32)) (flt "1.5")] ==
+  "f32.const 3 f32.const 1.5 f32.add"
+#guard x1 .i32 .i32 (.ascribed .i32) == "local.get $x"
+#guard (x1 .i32 .i64 (.valtype .i64)).startsWith "elab error"
 
 -- Literal classification: `3000000000` is still a number (it fits u32), a literal past
 -- u32 is a large integer, and `1e39` does not fit f32.

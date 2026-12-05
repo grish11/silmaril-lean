@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Wasm.Wax.Full.Elab.Numeric.Defs
+public import Silmaril.Wasm.Wax.Full.Elab.Conversion.Defs
 
 @[expose] public section
 
@@ -11,8 +11,8 @@ The instruction dispatcher of the typer (`instruction` in `src/lib-wax/typing.ml
 commit `a7cd5b177c3b0a4bfcc9b492e4cc2fca5a280047`), restricted to the lanes implemented
 so far. Any other instruction is reported with the lane that owns it.
 
-* Numeric lane: literals (`Elab.Literal`), `char` (an `i32`), and the `binOp`/`unOp`
-  operators (`Elab.Numeric`).
+* Numeric lane: literals (`Elab.Literal`), `char` (an `i32`), the `binOp`/`unOp`
+  operators (`Elab.Numeric`), and numeric conversions and ascriptions (`Elab.Conversion`).
 * Locals lane (`type_variable_access`, `type_let`):
   - `get` of a local or global;
   - `set`, including the compound `x op= e`;
@@ -84,6 +84,10 @@ partial def elabInstr (i : Instr Loc) : ElabM TypedInstr := do
     let a' ← elabInstr a
     let c ← typeUnOp op (← one a')
     return mk (.unOp op a') #[c]
+  | .cast v typ => do
+    let v' ← elabInstr v
+    let c ← typeConversion loc (← one v') typ
+    return mk (.cast v' typ) #[c]
   | .get x => do
     match ← resolveVariable x with
     | .local_ l => return mk (.get x) #[← fresh (← getT l.cell)]

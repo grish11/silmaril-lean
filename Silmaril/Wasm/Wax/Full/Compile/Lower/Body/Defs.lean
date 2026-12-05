@@ -178,9 +178,52 @@ partial def lowerInstr (i : TypedInstr) : LowerM (List TInstr) := do
         stores := stores ++ [(Instr.localSet (.id w) : TInstr)]
       | none => stores := stores ++ [(Instr.drop : TInstr)]
     return cv ++ stores
+  | .cast v (.ascribed _) => lowerInstr v
+  | .cast v typ => do
+    -- `(e as i32) as i64_s` with `e : i64` is `i64.extend32_s` (no other spelling).
+    match v.desc, typ with
+    | .cast inner (.valtype .i32), .signedtype .i64 .signed _ =>
+      if t.valType? inner == some .i64 then
+        return (← lowerInstr inner) ++ [.unOp (.i64 (.extendS .w32))]
+      else defaultCast v typ
+    | _, _ => defaultCast v typ
   | .sequence is => return (← is.mapM lowerInstr).flatten
   | _ => throw "not lowered yet: the instruction's lane is not implemented"
 where
+  /-- `default_cast`, numeric part: the conversion instruction from the operand's type
+  to the target; the identity emits nothing. -/
+  defaultCast (v : TypedInstr) (typ : CastType) : LowerM (List TInstr) := do
+    let t ← read
+    let code ← lowerInstr v
+    match t.valType? i, t.valType? v with
+    | none, _ | _, none => return code
+    | some res, some inTy =>
+      let sg : Full.Signage → Target.Signage | .signed => .signed | .unsigned => .unsigned
+      let fk : ValType → Option FloatKind | .f32 => some .f32 | .f64 => some .f64 | _ => none
+      let ik : ValType → Option IntKind | .i32 => some .i32 | .i64 => some .i64 | _ => none
+      let instr : Option TInstr ← match typ with
+        | .signedtype n s strict =>
+          match inTy, n with
+          | .i32, .i64 => pure (some (.i64ExtendI32 (sg s)))
+          | src, .i32 | src, .i64 =>
+            match fk src with
+            | some f =>
+              let op : IntUnOp := if strict then .trunc f (sg s) else .truncSat f (sg s)
+              pure (some (.unOp (if n == .i32 then .i32 op else .i64 op)))
+            | none => throw "no conversion for this signed cast"
+          | src, .f32 | src, .f64 =>
+            match ik src with
+            | some k =>
+              let op : FloatUnOp := .convert k (sg s)
+              pure (some (.unOp (if n == .f32 then .f32 op else .f64 op)))
+            | none => throw "no conversion for this signed cast"
+        | _ =>
+          match inTy, res with
+          | .i64, .i32 => pure (some .i32WrapI64)
+          | .f64, .f32 => pure (some .f32DemoteF64)
+          | .f32, .f64 => pure (some .f64PromoteF32)
+          | a, b => if a == b then pure none else throw "no conversion for this cast"
+      return code ++ instr.toList
   negGeneral (ty : ValType) (ca : List TInstr) : LowerM (List TInstr) :=
     match ty with
     | .i32 => return [.const (.i32 "0")] ++ ca ++ [.binOp (.i32 .sub)]
