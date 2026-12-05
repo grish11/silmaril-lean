@@ -55,12 +55,47 @@ variable 2. Its input and checker come from the existing SAT library.
 [SAT example](../../Silmaril/Logic/Reduction/Examples.lean) ·
 [LRAT checker](../../Silmaril/Logic/SAT/LRAT/Thms.lean)
 
-A mixed bundle can use a sum of CNFs and arithmetic systems as the backend
-type, with validity and certificate checking defined by cases. The reduction
-proof must justify how all the obligations establish the source judgment,
-including any reasoning that connects the theories. The existing arithmetic
-checker can discharge infeasibility of supported systems.
-[Arithmetic checker](../../Silmaril/Logic/LinArith/Thms.lean)
+`DPLLT.Mixed` implements such a mixed bundle for typed ground UFLIA. A source carries a
+Boolean skeleton over a typed atom table and the clauses proposed to strengthen it.
+Its obligations have type `Lemma A ⊕ SAT.CNF`: one lemma per proposed clause, which is
+valid when the clause holds in every UFLIA model (`ValidClause`), and the exact skeleton CNF
+with every proposed clause appended, which is valid when it is unsatisfiable. A clause
+strengthens the skeleton only as an obligation. `SoundChecker.sum` checks each side with its
+own checker and certificate type. `Mixed.checker theory` pairs any lemma checker with the
+existing LRAT checker. The reduction's soundness is the existing
+`unsat_of_learned_unsat`.
+[Mixed obligations](../../Silmaril/Logic/Smt/DPLLT/Mixed/Thms.lean)
+
+There are two front ends. `Clausal` takes clauses over the atom table and reads them back
+as the UFLIA problem `recompose atoms clauses`. Its CNF is `DPLLT.abstract`, which the kernel
+evaluates. `Source` takes a nonclausal problem and clausifies it with
+`Clausification.skeleton`. The kernel cannot evaluate that CNF: Std's AIG cache hashes nodes
+with the opaque `mixHash`, so evaluation gets stuck before the graph size is known. Checks
+on this path are Boolean hypotheses that compiled code evaluates with `#guard`.
+
+`DPLLT.Arith` is the linear integer lemma checker. It reads the negation of a clause as
+signed comparisons `s ≤ t`, `s < t` and `s = t` over `Int`. These become `LinArith` rows,
+with strict and negated comparisons tightened by one over the integers. An accepted
+Farkas or integer split certificate (`LinArith.Integer`) proves the clause valid
+(`checkClause_sound`). Literals, `+`, `-` and scaling are interpreted. A `LeafKey` names
+other integer terms by variables, and it must be injective: equal names denote equal terms.
+Boolean atoms, Boolean UF applications, comparisons at other sorts, negated equalities and
+unnamed leaves are rejected. No atom is read as arithmetic unless it is a typed comparison.
+[Arithmetic lemmas](../../Silmaril/Logic/Smt/DPLLT/Arith/Thms.lean)
+
+In the example, `(x < y ∨ flag) ∧ (y < x + 1 ∨ flag) ∧ ¬flag` has a satisfiable Boolean
+erasure, so `erased_rejects` shows that no LRAT proof is accepted for it. The lemma
+`¬(x < y) ∨ ¬(y < x + 1)` holds over the integers but not over the rationals. The kernel
+checks its Farkas weights and an LRAT refutation of the strengthened CNF (`clausal_unsat`).
+Altered weights, an altered sign, a weaker lemma and a lemma that uses `flag` are all
+rejected. The same lemma closes the nonclausal skeleton under compiled checks
+(`problem_unsat_of_checks`).
+[Example](../../Silmaril/Logic/Smt/DPLLT/Mixed/Example/Thms.lean)
+
+Limits: the lemma certificates are supplied; nothing searches for them, and no solver is
+called. The kernel does not check the nonclausal front end. The `TLA+` and `SE`
+erasure path (`Resolution.Erasure`) has untyped atoms, which get no arithmetic reading.
+Connecting it would need a typed elaboration of those atoms, which is not done here.
 
 Theory erasure can treat theory atoms as Boolean variables. Show that every
 source countermodel gives an assignment satisfying an abstract counterexample
@@ -108,5 +143,6 @@ assignments, reconstruction requires a condition certifying that the
 assignment is realizable in the source theory.
 
 ```sh
-lake build --wfail +Silmaril.Logic.Reduction.Examples +Silmaril.ProofFormats.TLA.Erasure.Examples
+lake build --wfail +Silmaril.Logic.Reduction.Examples +Silmaril.ProofFormats.TLA.Erasure.Examples \
+  +Silmaril.Logic.Smt.DPLLT.Mixed.Example.Audits
 ```
