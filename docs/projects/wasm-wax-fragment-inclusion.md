@@ -16,6 +16,7 @@ the two ASTs with executable maps and proves how they fit together. Neither deve
 | `Silmaril.Proofs.Wasm.Wax.Full.FragmentParse` | proofs: parsed modules are in the domain |
 | `Silmaril.Wasm.Wax.Full.Fragment.Parse.{Defs,Thms,Tests}` | parser commutation against `Full.parseString` |
 | `Silmaril.Wasm.Wax.Full.Fragment.DecEq.{Defs,Thms}` | `DecidableEq` for the fragment AST |
+| `Silmaril.Wasm.Wax.Full.Fragment.LowerScalar.{Defs,Thms}` | lowering commutation on the scalar subprofile |
 
 ## API
 
@@ -192,6 +193,89 @@ UTF-8 were skipped: the string statement does not apply, and both byte front end
   the parser checkers), then proofs lane by lane, starting with the numeric and locals lanes.
 
 `lower_normModule` (above) is the fragment-internal law that the lowering ignores `normModule`.
+
+## From per-source checks to universal lowering commutation
+
+### The gap
+
+`checkSourceLower_sound` (#7846) states, for one source `s` on which the checker returned `true`:
+
+```
+Wax.parseString s = .ok m → Wax.lowerValid m = .ok w →
+  ∃ y, Full.parseString s = .ok y ∧ retractModule y = some (normModule m) ∧ fullLowerCore y = .ok w
+```
+
+The universal target, `LowerValidAgreesOn fullLowerCore m` for every `m` in a profile, is
+
+```
+∀ y, retractModule y = some m → Wax.lowerValid m = .ok w → fullLowerCore y = .ok w
+```
+
+They differ in four ways:
+1. **Quantification.** The checker covers one source whose run it decided. The universal
+   statement covers every module of the profile and every full AST that retracts to it, with
+   any locations, not only the parsed one.
+2. **Opacity.** It could not be proved at all: the full elaborator and lowering dispatchers
+   were `partial`, and so opaque to proofs. #7937 makes them total functions of explicit fuel
+   (`Elab.elabAt`, `Lower.lowerAt`). Each is one step taking the recursion as a parameter, and
+   behaviour is unchanged.
+3. **Stages.** `fullLowerCore` is `Lower.lowerModule` (typing, then lowering), `Resolve.module_`
+   and `Bridge.toCoreModule`. The fragment is `Elab.lowerCore` plus validation. A universal
+   proof must relate the stages: instruction selection, expression lowering, the typing of
+   the full elaborator, function and module assembly (index spaces, locals, types, exports),
+   and resolution.
+4. **Comparison.** The checker compares through the certified encoder. The universal statement
+   needs equality of Core modules, derived from the stage lemmas.
+
+### Proved now: the scalar subprofile (`Fragment.LowerScalar`, stacked on #7937)
+
+- **Instruction selection, every case** (`binop_commutes`, `plainCast_commutes`,
+  `signedCast_commutes`, `valType_commutes`): the fragment's operator, cast and type tables
+  agree with the full tables followed by `Resolve.plain` and the bridge, including on what
+  they reject.
+- **Expressions** (`scalarCode`): reads of scalar locals, binary operators on equal scalar
+  operand types, `!` on integers, `-` on non-literal operands. Both dispatchers are shown to
+  produce the specified Core code, by induction on fuel:
+  - `fragment_value_scalar` covers `Elab.value`;
+  - `full_lowerAt_scalar` covers `Lower.lowerAt`, with any lanes;
+  - `scalar_lowering_commutes` combines them at the production fuel.
+
+  The hypotheses are input-side only: `VarsAgree` and `LocalsAgree` for the local
+  environments, `TypedAs` (the full typed tree gives each node the expression's scalar type),
+  and nesting depth below the fuel. Neither output equality nor a checker's verdict is
+  assumed.
+
+### Exclusions of the scalar subprofile
+- **Literals.** The fragment's flexible-literal inference is not yet related to the full
+  elaborator's literal cells. The fragment's `intValue`/`fnCands` are not yet related to the
+  resolver's `intLit?`/`floatLitFast?`.
+- **Casts in expressions.** The tables are proved, but the full dispatcher offers casts to the
+  lanes first, and the full lowering fuses `(e as i32) as i64_s` (with `e : i64`) into
+  `i64.extend32_s`.
+  - Upstream `wax` 0.3.0 does the same fusion.
+  - The fragment emits `i32.wrap_i64` then `i64.extend_i32_s`, which has the same value with
+    different code. This is a fragment divergence from upstream, reported on #7764.
+  - So the expression theorem needs a fusion-free side condition there.
+- **Assignments and statements:** `set`, `tee`, `let` (local allocation), blocks, control flow
+  and calls.
+- **Globals,** reference types, the GC lane, strings and tail calls.
+
+### Next proof obligations
+1. **Typing agreement (E).** For `e` in the subprofile, `Elab.elabAt` on `embedInstr l e`
+   yields a tree `τ` and a store with `TypedAs T Γ e τ`. This needs invariants of the inference
+   store: fresh cells, `typeBinOp` and `getT` on settled scalar cells.
+2. **Locals.** `VarsAgree`/`LocalsAgree` at function entry: parameters through `elabFuncWith`,
+   the `Namespace` of `lowerFuncWith`, and the resolver's local space against the fragment's
+   indices. Then `let`/`set`/`tee`, with allocation order.
+3. **Literals,** for both the typing and the constant encoding.
+4. **Casts in expressions:** lane-decline hypotheses, and the fusion case.
+5. **Statements and control** (blocks, `if`, `loop`, `br`, `return`), then calls.
+6. **Module assembly** (`lowerModule` against `Elab.lowerCore`): type section, imports,
+   exports, start. Then `Resolve.module_` and `Bridge.toCoreModule`, which gives
+   `LowerValidAgreesOn` on the profile.
+
+The separate legacy-parser proof (universal `ParserSound` for `Wax.parseString`) is independent
+of these, and can follow.
 
 ## Not yet done
 
