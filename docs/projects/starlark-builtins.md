@@ -31,8 +31,8 @@ declaration-stack entry.
 | `bool` | Zero or one | Existing truth rules for all supported values. The zero-argument result is `False`. |
 | `len` | Exactly one | List, tuple or range length, dictionary entry count, or string and element-view byte length. Other represented types give a type error. |
 | `type` | Exactly one | A string naming the existing value tag, including `NoneType`, `function` and `builtin_function_or_method`. |
-| `repr` | Exactly one | Bounded quoted text for UTF-8 or raw Starlark strings and exact spellings for the admitted scalars. |
-| `str` | Exactly one | Passes existing Starlark strings through and shares the admitted scalar spellings with `repr`. |
+| `repr` | Exactly one | Bounded quoted string text, scalar spellings, and bounded acyclic list/tuple text. |
+| `str` | Exactly one | Passes existing Starlark strings through and shares scalar and list/tuple spellings with `repr`. |
 | `list` | Zero or one | Allocates a fresh mutable list. The optional iterable is a list, tuple, dictionary, range or string element view. |
 | `tuple` | Zero or one | Returns an immutable tuple over the same iterable domain. The internal tuple cell carries its structural key when hashable. |
 | `range` | One to three | Checks integer parameters in order, rejects a zero step, and returns an immutable range without allocating a heap cell. |
@@ -78,11 +78,42 @@ check on that identity path. A separate host control checks this on a
 transcoding rule remain outside the admitted domain.
 [Renderer and state theorems](../../Silmaril/Languages/Starlark/Functions/Builtins/StringRender/Thms.lean) · [UTF-8 quote theorem](../../Silmaril/Languages/Starlark/Functions/Builtins/StringQuote/Thms.lean)
 
-Collections including cycles, ranges, views and callables raise a typed
-operand fault in the checked profile. Pinned Go additionally renders these
-inputs. The same-source oracle checks Go's cyclic-list result and the shared
-scalar float result alongside the reached operand effects.
-[Source controls](../../Silmaril/Languages/Starlark/Frontend/Module/StringRenderChecks.lean) · [Oracle reproduction](../../scripts/starlark/unicode/README.md#stock-repr-and-str)
+[Scalar and call controls](../../Silmaril/Languages/Starlark/Frontend/Module/StringRenderChecks.lean) · [Oracle reproduction](../../scripts/starlark/unicode/README.md#stock-repr-and-str)
+
+### Acyclic list and tuple text
+
+Pinned Go's stock `repr` and `str` call the list/tuple's `String` method,
+which starts `writeValue` with an empty ancestor path. Lists use brackets;
+tuples use parentheses, with a comma before the closing parenthesis only
+for a singleton. Both join fields in order with `, ` and quote nested
+strings even under `str`. The scalar float spelling is unchanged. A list
+address on the active path marks a cycle, including through a tuple.
+Sibling references to the same list are not cycles: each renders the
+contents of that address in the reached heap. Go writes `[...]` for the
+reentered list; the checked slice rejects it with `renderListCycle`, not
+an abbreviated output. Tuples do not add a path entry in either renderer.
+[Pinned Go writer][go-write-value] · [Pinned list][go-list-string] · [Pinned tuple][go-tuple-string]
+
+Only `repr` and `str` admit these aggregate values. The renderer computes
+an ordered plan in the reached heap without changing it. It reuses the
+checked scalar and string quote rules, and visits children left to right.
+Unsupported leaf values (including dictionaries, ranges, views, and
+callables) give a typed fault at that leaf; no dictionary or set traversal
+is admitted. Reached address and kind errors are distinct. The checked
+profile allows 64 entering containers on a branch and 262,144 traversal
+tasks per call (visits, field continuations, and closing fragments).
+After a successful traversal it also limits the sum of quoted input bytes
+across occurrences to 262,144, then measures the exact output and checks
+the existing 65,536-byte cap before assembly. Call argument/arity faults
+still precede rendering, and reached leaf or cycle faults precede output
+preflight. Go does not impose these profile limits.
+
+Go percent `%s`/`%r` and brace default/`!s`/`!r` also use `writeValue` for
+aggregates. The checked field planners still reject aggregate operands.
+They need to incorporate the reached heap (for brace fields) and append
+the aggregate plan without running a standalone byte cap before later
+fields. Neither `print` nor string `%=` is added here.
+[Heap and reached-state agreement](../../Silmaril/Languages/Starlark/Functions/Builtins/StringRender/Aggregate/Thms.lean) · [Source controls](../../Silmaril/Languages/Starlark/Frontend/Module/AggregateTextChecks.lean) · [Oracle reproduction](../../scripts/starlark/unicode/README.md#acyclic-list-and-tuple-text)
 
 ## String percent formatting
 
@@ -268,8 +299,8 @@ result/reached-state agreements still apply with these float rules. No
 argument checks, first-fault priority, or output bounds changed. The
 source oracle also checks Go's `print`: `writeValue` shares the same float
 spelling, but keyword handling, separators and delivery through `Thread.Print`
-are outside the checked builtin profile. Recursive aggregate rendering and
-string `%=` are not admitted.
+are outside the checked builtin profile. [List and tuple text](#acyclic-list-and-tuple-text)
+is checked separately for the stock calls only; string `%=` remains outside.
 [Renderer and state theorems](../../Silmaril/Languages/Starlark/Functions/Builtins/StringRender/Thms.lean) · [Pinned print][go-print] · [Oracle reproduction](../../scripts/starlark/unicode/README.md#scalar-float-text)
 [Stock calls](#stock-repr-and-str) · [Format field order](#bound-string-format) · [Pinned Go repr][go-repr] · [Pinned Go str][go-str] · [Pinned Go format][go-string-format]
 
@@ -335,7 +366,7 @@ check. The shared renderer keeps the 65,536-byte preflight and preserves
 the full reached state on either exit.
 [Character and interpolation proofs](../../Silmaril/Languages/Starlark/Lists/PercentFormat/Thms.lean)
 
-Recursive aggregate rendering remains outside the checked profile.
+Aggregate percent operands remain outside the checked profile.
 
 ## Materializing ranges
 
@@ -1647,7 +1678,9 @@ git -C "$oracle" checkout --detach 4f4267fb140d1e8b91c9bce55cee2f809e8840dd
 [go-percent]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/eval.go#L1525-L1646
 
 [go-float-display]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/value.go#L435-L471
-[go-write-value]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/value.go#L1414-L1503
+[go-write-value]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/value.go#L1407-L1507
+[go-list-string]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/value.go#L985
+[go-tuple-string]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/value.go#L1166
 [go-print]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L798-L822
 [go-int-float]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/int.go#L207-L236
 [go-decimal-dispatch]: https://github.com/golang/go/blob/go1.25.14/src/strconv/ftoa.go#L106-L235

@@ -658,7 +658,11 @@ values when their names are unshadowed. Both accept one positional
 argument after ordinary call expansion. `repr` applies the same byte
 quoting as `!r`, and `str` preserves existing text and raw-string values.
 Both also admit integers, Booleans, `None`, and binary64 floats. Float
-text is the same lowercase shortest spelling as `%g`.
+text is the same lowercase shortest spelling as `%g`. Bounded, acyclic
+list and tuple operands render recursively from the reached heap,
+with both calls quoting nested strings. Aliases are read anew at
+each occurrence; a list on its active ancestor path faults. Aggregate
+percent and brace fields still reject these operands.
 [Dispatch, bounds and proof](starlark-builtins.md#stock-repr-and-str) · [Source controls](../../Silmaril/Languages/Starlark/Frontend/Module/StringRenderChecks.lean)
 
 ### Bound string format
