@@ -155,6 +155,33 @@ def initSrc (els : String) : String :=
 #guard match compile {} (initSrc "").toUTF8 with
   | .error (.typing _) => true
   | _ => false
+-- An initialization join through an outer open guard: the inner `#[if(b)]` join feeds
+-- the outer `#[if(a)]` join (each branch's own end state, never a nested sequence's).
+-- With both inner branches assigning, `r` is initialized after the outer guard;
+-- with the inner then-branch only, it is not, unless `-D b` keeps that branch (partial
+-- `-D`, outer guard still open). Verdicts and WAT as `wax` v0.3.0.
+def nestedInit (innerElse : String) : String :=
+  "type t = { v: i32 };\nfn f() -> i32 {\n    let r: &t;\n    #[if(a)] {\n" ++
+  "        #[if(b)] { r = {t| v: 1}; }" ++ innerElse ++ "\n    } #[else] {\n" ++
+  "        r = {t| v: 3};\n    }\n    r.v;\n}\n"
+#guard (compileWat {} .wax (nestedInit " #[else] { r = {t| v: 2}; }").toUTF8).toOption.isSome
+#guard match compileWat {} .wax (nestedInit "").toUTF8 with
+  | .error (.typing m) => (m.splitOn "has not been initialized").length == 2
+  | _ => false
+#guard (compileWat { defines := [("b", .bool true)] } .wax (nestedInit "").toUTF8).toOption.isSome
+#guard match compileWat { defines := [("b", .bool false)] } .wax (nestedInit "").toUTF8 with
+  | .error (.typing _) => true
+  | _ => false
+-- A `do` block's initialization ends with the block (Wasm local initialization), also
+-- inside a guard branch: rejected unless `-D a=false` selects the other branch.
+def blockInit : String :=
+  "type t = { v: i32 };\nfn f() -> i32 {\n    let r: &t;\n    #[if(a)] {\n" ++
+  "        do { r = {t| v: 1}; }\n    } #[else] {\n        r = {t| v: 3};\n    }\n    r.v;\n}\n"
+#guard match compileWat {} .wax blockInit.toUTF8 with
+  | .error (.typing _) => true
+  | _ => false
+#guard (compile { defines := [("a", .bool false)] } blockInit.toUTF8).toOption.isSome
+
 -- A configuration's type error, and a `let` inside a surviving branch, are rejections
 -- in every mode (upstream's `let_in_conditional`).
 #guard match compileWat {} .wax

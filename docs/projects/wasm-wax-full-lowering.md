@@ -696,12 +696,19 @@ Every verdict agrees with upstream in all three modes. Every `-f wat` output equ
 | a non-null local assigned in both branches, read after | the same | the same, byte-identical |
 | assigned only in the then-branch, read after | rejected in every mode: "The local variable 'r' has not been initialized." | the same rejection |
 | assigned in the then-branch, `return` in the else-branch, read after | rejected (upstream reports it in the `not a` configuration) | rejected |
+| nested: an inner `#[if(b)]`/`#[else]` both assigning, inside an open `#[if(a)]` whose else assigns | accepts, without `-D` and with each of `-D b`, `-D b=false`, `-D a`, `-D a=false` | accepts in all five; `-f wat` byte-identical; `-f wasm -D a=false` byte-identical |
+| nested, inner then-branch only | rejected without `-D`, and with `-D b=false` or `-D a`; accepts with `-D b` or `-D a=false` | the same in all three modes; accepted outputs byte-identical |
+| an assignment inside `do { }` within the outer then-branch | rejected (block-scoped initialization), except with `-D a=false` | the same; `-f wasm -D a=false` byte-identical |
+
+The nested rows check that each join reads its own branch's end state (`State.seqUninit`
+is written by the branch's own `seqWith` last), not a nested sequence's.
 
 Before this change, the first three rows reported "combined conditional lowering failed",
 because branches started from an empty stack and lost their initializations.
 
 The end-to-end guarded-call follow-up to #8064 is #8080's `WAX_CANDIDATE_STRICT=all`
-check of the text lane's `guarded-call.wax` and `nested-guard.wax` fixtures, in all
+check (harness revision `bc15a2cd`, run with the driver built from `main` at `14823d57`)
+of the text lane's `guarded-call.wax` and `nested-guard.wax` fixtures, in all
 three modes. With #8075:
 - the open guards are refused in plain WAT and binary, as the reference refuses them;
 - every resolved configuration matches the reference in all three modes;
