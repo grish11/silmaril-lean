@@ -2,6 +2,7 @@ module
 
 public import Silmaril.SSA.Isotope.LetCase.Syntactic.ValueFreyd.Thms
 public import Silmaril.SSA.Isotope.LetCase.Categorical.Defs
+public import Silmaril.SSA.Isotope.LetCase.Syntactic.Packing.Defs
 import Silmaril.Proofs.SSA.Isotope.LetCase.Syntactic.NativeModel
 
 /-! # The native type and instruction models
@@ -256,10 +257,6 @@ theorem denote_fv_pure {Γ : Ctx ν τ} {n : Nat} {β : BoundCtx τ n} {x : ν} 
 
 /-! ## Bound variables -/
 
-/-- The projection path to the `i`-th newest component of a nested bound context. -/
-@[expose] def boundLookupTm : {n : Nat} → Fin n → Tm Empty Φ 1
-  | _ + 1, i => Fin.cases sndTm (fun j => .let₁ fstTm (Tm.underBinder (boundLookupTm j))) i
-
 theorem boundLookupTm_hasType :
     {n : Nat} → (β : BoundCtx τ n) → (i : Fin n) →
       HasType Φ Γ₀ (.snoc .nil (boundObj M β).obj.ty) (boundLookupTm (Φ := Φ) i) (β.get i)
@@ -279,10 +276,6 @@ theorem boundLookup_hom :
         (valueInclusion pe).map (boundLookup M (β := β) j) = _
       rw [boundLookup_hom β j]
       rfl
-
-/-- The projection path to a bound variable from the whole environment. -/
-@[expose] def boundVarTm {n : Nat} (i : Fin n) : Tm Empty Φ 1 :=
-  .let₁ sndTm (Tm.underBinder (boundLookupTm i))
 
 /-- **A bound variable denotes its projection path.** -/
 theorem denote_bv {Γ : Ctx ν τ} {n : Nat} {β : BoundCtx τ n} {i : Fin n} :

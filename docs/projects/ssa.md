@@ -3158,16 +3158,24 @@ The continuation cannot jump back to its own label.
          environment to the selected branch. The inverse value distributor,
          after the coproduct comparisons, is the native inverse distributor
          (`denote_case`).
-       Still needed for `TypingCoherent`:
-       - the canonical packing `pack Γ β : Tm ν Φ n → Tm Empty Φ 1`, the
-         simultaneous substitution of the environment projection paths (bound
-         index `i` by `boundVarTm i`, a visible free name by its path through
-         the nested pairs of `Γ`; the empty context is `unit`), with typing
-         `HasType Γ β t A → HasType [env Γ β] (pack t) A`;
-       - `denote d = [pack t]` by induction on derivations, including the
-         binder forms `let₁`, `let₂` and `case`, whose bodies are packed for
-         the extended environment. `TypingCoherent` follows, since the right
-         side does not depend on `d`.
+       Packing
+       ([`denote_eq_pack_of`, `typingCoherent_of`](../../Silmaril/SSA/Isotope/LetCase/Syntactic/Packing/Thms.lean)):
+       - `pack Γ t` is `substAll` of the environment projection paths: bound
+         index `i` by `boundVarTm i`, and a free name by `fst x` followed by
+         its path through `Γ`. The empty context is `unit`, so every context
+         is represented. `pack_hasType`;
+       - `substAll` typing, pointwise congruence, and composition with
+         renaming and bound substitution;
+       - `denote d = [pack t]` steps for `fv`, `bv`, `op`, `unit`, `pair`,
+         `inl`, `inr` and `abort`;
+       - the assembled induction, and `TypingCoherent`, conditional on the
+         three binder steps `Task.packLet₁`, `Task.packLet₂` and
+         `Task.packCase`.
+       Still needed for `TypingCoherent`: those three binder steps. Each
+       reduces to evaluating the extended environment paths at the repacked
+       environment (`assoc (pair x v)`, the `let₂` repacking, the inverse
+       distributor branch) and showing they agree pointwise with the lifted
+       outer paths. Then `substAll_congr` and `bsubst_substAll` finish.
        Reflection is a separate statement, not a consequence of coherence: the
        unpacking round trip `t ~ pack t` read back through the environment
        (for closed `t` at `β = [A]`, `pack t` is `t` precomposed with the
