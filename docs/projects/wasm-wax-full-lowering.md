@@ -820,6 +820,24 @@ The full compiler does the same for module-level and statement-level conditional
     scopes, those are its run's rolling globals over all definitions; otherwise the
     running list, then the later ones. Replayed runs likewise see later globals.
 
+  **What the prepass does.** The first pass (`globalsOnly`) runs `lowerFields` over the
+  whole module, in source order, skipping only function bodies. Every other field is
+  lowered: globals, types, aliases, tables, memories and their data, segments, tags,
+  imports and conditionals. Each initializer, offset and segment item sees the globals
+  before it. The second pass lowers everything again, functions included; only the
+  first pass's globals (with their branch paths) carry over. Non-function fields are
+  therefore lowered twice, and the extra work is small.
+
+  The order of errors follows from this, and it is upstream's: upstream types every
+  non-function field's roots (rank 0) before any function body (rank 1). So an error in
+  a field root is reported before an error in a function body, even when the function
+  comes first in the source. `stitch.py` (`REJECTED`, `precedence_roots_1` to `_5`) pins
+  five cases against `wax` v0.3.0: a data offset, a global initializer, a struct
+  initializer and an element offset after a failing function, and a failing global
+  before one. In each, both compilers report the field root's error. Restricting the
+  prepass to globals alone would put the data and element errors after the function's,
+  against upstream, so the prepass keeps every non-function field.
+
   **Function visibility and initializer order are distinct rules.** Only function bodies
   see later globals. Initializers are unchanged and see only the globals before them,
   annotated or inferred: `const a: i32 = b;`, `const a: i32 = b + 1;` and `const a = b;`
@@ -834,6 +852,17 @@ The full compiler does the same for module-level and statement-level conditional
   - `later_global_inferred_guarded`: `g` inferred `i32` or `f64` per branch, defined
     after the function that reads it under the matching guard;
   - `later_global_same_name`: the same name and type in both branches.
+  - `later_global_differing_types`: `g: i64` under `p`, `i32` otherwise, defined after two
+    functions that each read `g` under the guard selecting its own type.
+
+  That last fixture exposed a replay flaw, now fixed. A run that is not lowered was
+  elaborated without the end-of-body check, so a trailing literal it owned (`0;` in
+  `f`'s `#[else]`, owned by the `not p` run) took `i32` instead of the function's `i64`.
+  Such a run is now checked to the end of its body when its path allows. Only a forced
+  run on an inconsistent path, such as `height`'s, falls back to the partial
+  elaboration (`tryCatch` restores the state before the attempt). In owner mode, a
+  function's rolling globals now use the imports its scope collected when it was
+  entered (`FieldCtx.scopeImports`), with no module-wide collection per function.
 
   **Replay covers function bodies only.** A statement-level conditional cannot reach a
   global initializer from Wax source in either compiler. A bare `#[if]` there does not
