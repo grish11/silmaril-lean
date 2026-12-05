@@ -1041,6 +1041,41 @@ example (base : Option (Closure.Executor.Operand protectedLocalLayout)) (catches
     reached.next == heap.next && reached.project.flatTupleContents? tuple == some items
   | _ => false
 
+private def generatorBaseStart (catches : Bool) (late : Class.Assignments protectedLocalLayout) : State :=
+  let (tuple, heap) := Dispatch.packPositionals HeapTable.empty (.mixed (.classRef .generator) [])
+  protectedLocalStart (some (.literal tuple)) catches true heap
+    ([("tag", .literal (.int 7)), ("copied", .namespaceName "tag")] ++ late)
+
+example (catches : Bool) (late : Class.Assignments protectedLocalLayout) :
+    let source := generatorBaseStart catches late
+    (advanceWith ∅ protectedLocalGlobals .stock source).map Transition.project =
+      Closure.Executor.advanceWith ((∅ : CodeRows).project) protectedLocalGlobals .stock source.project :=
+  advanceWith_project ∅ protectedLocalGlobals .stock _
+
+example (catches : Bool) (late : Class.Assignments protectedLocalLayout) (fuel : Nat) :
+    let source := generatorBaseStart catches late
+    let result := runPrefixWith ∅ protectedLocalGlobals .stock fuel source
+    (result.1, result.2.project) = Closure.Executor.runPrefixWith
+      ((∅ : CodeRows).project) protectedLocalGlobals .stock fuel source.project :=
+  runPrefixWith_project ∅ protectedLocalGlobals .stock fuel _
+
+#guard match runPrefixWith ∅ protectedLocalGlobals .stock 1 (generatorBaseStart false []) with
+  | ([], .delivering reached [] (.error (.raisedInstance (.message .typeError message)))) =>
+    message == Core.Text.ofString "type 'generator' is not an acceptable base type" && reached.next == 1
+  | _ => false
+
+#guard match runPrefixWith ∅ protectedLocalGlobals .stock 1
+    (generatorBaseStart false [("late", .namespaceName "missing")]) with
+  | ([], .delivering reached [] (.error (.nameError "missing"))) => reached.next == 1
+  | _ => false
+
+#guard match runPrefixWith ∅ protectedLocalGlobals .stock 8 (generatorBaseStart true []) with
+  | (_, .finished reached (.ok (.int 5))) =>
+    reached.next == 1 && match reached.project.contents 0 with
+    | some (.collectedTuple tuple) => reached.project.hasCollectedTuple tuple
+    | _ => false
+  | _ => false
+
 private def collectorBase : LinkedClass :=
   { identity := ⟨0⟩, name := "Base", moduleName := Core.Text.ofString "local_class", base := none,
     attributes := [] }
