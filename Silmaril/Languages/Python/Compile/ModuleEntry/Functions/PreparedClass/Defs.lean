@@ -1,7 +1,7 @@
 module
 
 public import Silmaril.Languages.Python.Source.Syntax.Defs
-public import Silmaril.Languages.Python.Core.Closure.Executor.ClassPrepare.Defs
+public import Silmaril.Languages.Python.Core.Closure.Executor.ClassStatement.Defs
 
 /-! # A separately checked module-level class body
 
@@ -38,7 +38,7 @@ undecorated profile. Pass and scalar assignments need no class cell and
 cannot contribute an entry to `__static_attributes__`. The header's
 keywords are not interpreted or evaluated by this phase. -/
 def check? : LocatedBody → Option Plan
-  | ⟨.classDef name [] body [] _, firstLine⟩ => do
+  | ⟨.classDef name [] body [] _ _, firstLine⟩ => do
     if firstLine == 0 || body.length > 32 then none else
       return ⟨name, firstLine, ← body? body⟩
   | _ => none
@@ -58,12 +58,21 @@ private def headerValue? : Source.Expr → Option (PreparedArgument ⟨0, 0, 0�
 expressions. It does not admit positional bases, stars, keyword expansions,
 decorators, or arbitrary calls. The body is checked independently. -/
 def checkHeader? : LocatedBody → Option (Header ⟨0, 0, 0⟩)
-  | ⟨.classDef name [] _ [] keywords, _⟩ => do
+  | ⟨.classDef name [] _ [] keywords _, _⟩ => do
     let checked ← keywords.mapM fun (key, expression) => do
       let name ← key
       return (name, ← headerValue? expression)
     let header : Header ⟨0, 0, 0⟩ := ⟨name, checked⟩
     if header.valid then some header else none
   | _ => none
+
+/-- Keep the existing singleton-metaclass profile disjoint; it is never
+retried as an active hook path after a reached failure. -/
+def checkStatement? (located : LocatedBody) : Option Core.Closure.Executor.ClassStatement.Plan := do
+  let header ← checkHeader? located
+  let body ← check? located
+  unless header.keywords.length > 1 && !Core.Closure.Class.reserved header.name do none
+  if body.assignments.any (fun (_, read) => match read with | .name "__debug__" => true | _ => false) then none else
+    return ⟨header, body⟩
 
 end Silmaril.Languages.Python.Compile.ModuleEntry.Functions.PreparedClass

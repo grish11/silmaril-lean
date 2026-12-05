@@ -1777,9 +1777,34 @@ assertion or an unsupported operation.
 prepare, body, new and **successful** init. It reaches `self.c = 3` and
 the following keyword assertion, and reads `c == 3` through the saved
 returned-class reference. The Lean test deliberately does not assign
-`C` or run the source `assert C.c == 3` as a module statement. The full
-class statement still rejects at line 26 in module entry; composing the
-phases and proving publication only after success remain separate.
+`C` or run the source `assert C.c == 3` as a module statement. The separate
+module-entry differential below checks that publication and assertion.
+
+#### Bounded module-entry publication
+
+The composed route checks an undecorated, empty-base class with an
+explicit `metaclass`, at least one forwarded named keyword, and a located
+prepared body. It does not retry the older singleton-metaclass route on
+failure. `ClassStatement.runWith` evaluates the header once, enters live
+prepare, runs the body on the exact returned dictionary, enters live new,
+and uses the returned object's checked init route. Each hook has a
+1,024-step budget; a fault or exhaustion is not a Python exception. The
+Ordinary and Finite constructions agree on the returned value or stop,
+reached heap and hook events (`runClassStatement_project`).
+
+Both module runners replay reached global writes before publication. Only
+success binds the actual result to the original destination. Failure adds
+no binding of its own, even if the hooks changed that destination or
+escaped references to the class and the original dictionary. With frame
+builtins, Seeded reads `__build_class__` from the captured dictionary; it
+does not fall back to a different builder. This route does not extend the
+existing layout, namespace, binding, attribute or slot profiles.
+
+`python3.13 -IB scripts/check-python-composed-class.py <corpus> <output>`
+compares Ordinary and Seeded with CPython 3.13.5 on unchanged, hash-checked
+`testclasses3.py` through `assert C.c == 3`, plus controls for phase order,
+failure, reached writes, escaped identities and refusal. The stock
+builder must be present; admission alone is not normal completion.
 
 The body reuses the checked stock operands. Equality against a flat
 `tuple` display reads the left name, then evaluates the display's items

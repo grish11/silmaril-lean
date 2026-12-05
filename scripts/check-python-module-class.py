@@ -435,7 +435,7 @@ def main():
         'testclasses1_full': ('stock', pins['testclasses1']),
         'starred_list_display_excluded': ('reject:A', 'class A(*[object]): pass\n'),
         **{f'testclasses{i}': (f'reject:{name}', pins[f'testclasses{i}'])
-           for i, name in [(3, 'C'), (7, 'A'), (8, 'A')]},
+           for i, name in [(7, 'A'), (8, 'A')]},
         **{f'testclasses3_line{n}': ('stock', hook_prefixes[n]) for n in (3, 4, 7, 10, 15, 16, 24)},
         'hooks_order_and_owner': ('stock', multi + '''HookAlias = M2
 class HookB(type):
