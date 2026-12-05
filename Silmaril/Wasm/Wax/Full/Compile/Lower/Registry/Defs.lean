@@ -5,6 +5,7 @@ public import Silmaril.Wasm.Wax.Full.Compile.Lower.Body.Defs
 public import Silmaril.Wasm.Wax.Full.Compile.Lower.Control.Defs
 public import Silmaril.Wasm.Wax.Full.Compile.Lower.Methods.Defs
 public import Silmaril.Wasm.Wax.Full.Compile.Lower.DirectCall.Defs
+public import Silmaril.Wasm.Wax.Full.Compile.Lower.Handlers.Defs
 
 @[expose] public section
 
@@ -19,7 +20,7 @@ order matches `Elab.Registry`, with the calls lane last. A lane written against 
 
 namespace Silmaril.Wasm.Wax.Full.Lower
 
-def lanes : List LowerLane := [Control.lane, Methods.lane, DirectCall.lane]
+def lanes : List LowerLane := [Control.lane, Methods.lane, Handlers.lane, DirectCall.lane]
 
 /-- Lower a function with the registered lanes. -/
 def lowerFunc (t : Typing) (name : Ident) (typ : Option Ident) (sign : Option FuncType)

@@ -52,7 +52,8 @@ def castNumeric (loc : Loc) (c : Cell) (target : ValType) : ElabM Bool := do
     | .i32, .i32 | .i64, .i32 | .i64, .i64 | .v128, .v128 => pure true
     | .ref _, _ => fail loc "a reference cannot be converted to a number"
     | _, _ => pure false
-  | .int8, _ | .int16, _ => fail loc "packed reads are converted by the memory and gc lanes"
+  -- A plain cast of a narrow packed read has no signedness (`cast`: rejected).
+  | .int8, _ | .int16, _ => pure false
   | .null, _ | .unknownRef, _ => fail loc "a reference cannot be converted to a number"
   | _, _ => pure false
 
@@ -72,7 +73,10 @@ def castSigned (loc : Loc) (c : Cell) (target : NumType) : ElabM Bool := do
     | .f32, .i32 | .f32, .i64 | .f64, .i32 | .f64, .i64 => pure true
     | .ref _, _ => fail loc "reference-to-integer conversions are elaborated by the gc lane"
     | _, _ => pure false
-  | .int8, _ | .int16, _ => fail loc "packed reads are converted by the memory and gc lanes"
+  -- A narrow packed read widens to `i32`/`i64` with a signedness (`signed_cast`); the
+  -- memory and gc lanes fuse it into the read when lowering.
+  | .int8, .i32 | .int8, .i64 | .int16, .i32 | .int16, .i64 => pure true
+  | .int8, _ | .int16, _ => pure false
   | .null, _ | .unknownRef, _ => fail loc "reference-to-integer conversions are elaborated by the gc lane"
   | _, _ => pure false
 

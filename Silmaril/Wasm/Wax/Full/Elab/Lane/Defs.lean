@@ -102,13 +102,13 @@ def joinCells (h : Hooks) (loc : Loc) (a b : Cell) : ElabM Cell := do
     | .valtype ⟨.ref _, _⟩ | .null | .unknownRef => true
     | _ => false
   if isRefish ta || isRefish tb then
-    if ta == tb then return a
+    if ta.same tb then return a
     match ← h.refs.join loc a b with
     | some c => return c
     | none => fail loc "joining reference types is elaborated by the gc lane"
   match ta, tb with
   | .valtype x, .valtype y =>
-    if x.typ == y.typ then pure a
+    if x.typ.same y.typ then pure a
     else fail loc "the branches of this construct have different types"
   | .unknown, _ => do mergeT a b tb; pure a
   | _, .unknown => do mergeT a b ta; pure a
