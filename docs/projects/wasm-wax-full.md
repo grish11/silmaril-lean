@@ -69,6 +69,64 @@ takes no feedback from the parser, so both accept the same inputs. When an input
 lexical error and an earlier syntax error, the two may report different errors. The accept or
 reject decision is the same.
 
+## C1 coverage matrix
+
+This matrix audits the C1 front end against the pinned Wax `v0.3.0` sources. “Established” means
+the implementation has a focused Lean check and a concrete reference fixture or differential
+corpus. “Oracle-inconclusive” records a case where `wax format` reaches a parser error before the
+lexer result can be observed. “Typer/decompiler” identifies AST constructors that the source
+parser does not build. “Unverified” is intentional and marks work that belongs to a later layer.
+The authoritative upstream references are [`lexer.ml`](https://github.com/ocsigen/wax/blob/a7cd5b177c3b0a4bfcc9b492e4cc2fca5a280047/src/lib-wax/lexer.ml),
+[`parser.mly`](https://github.com/ocsigen/wax/blob/a7cd5b177c3b0a4bfcc9b492e4cc2fca5a280047/src/lib-wax/parser.mly),
+[`ast.mli`](https://github.com/ocsigen/wax/blob/a7cd5b177c3b0a4bfcc9b492e4cc2fca5a280047/src/lib-wax/ast.mli),
+and the two [`cond_specialize.ml`](https://github.com/ocsigen/wax/blob/a7cd5b177c3b0a4bfcc9b492e4cc2fca5a280047/src/lib-wasm/cond_specialize.ml)
+and [`cond_specialize.ml`](https://github.com/ocsigen/wax/blob/a7cd5b177c3b0a4bfcc9b492e4cc2fca5a280047/src/lib-wax/cond_specialize.ml) files.
+
+### Lexer and UTF-8
+
+| Upstream rule or boundary | Lean implementation | Concrete evidence | Status |
+| --- | --- | --- | --- |
+| spaces and tabs, CR/LF/CRLF | `Full.Lex.ruleMatch` `.white`, `.newline` | `Lex.Tests` `toks` and `spans`; `tests/wax-full-frontend/differential.sh` parse corpus | established |
+| `//` line comments through newline or EOF | `.lineComment` | `Lex.Tests` comment guard; upstream `lexer.ml` `linecomment`; differential corpus | established |
+| nested `/* … */` comments | `Lex.comment` and `.blockComment` | `Lex.Tests` nested and unterminated-comment guards; `tests/wax-full/cases/utf8/comments-multibyte.wax` | established |
+| punctuation and keyword spellings, longest match and tie order | `Lex.fixedTokens`, `Lex.rules`, `Lex.best` | complete `fixedInventory` guard in `Lex.Tests`; upstream `%token` inventory in `parser.mly` | established |
+| decimal/hex integers and decimal/hex/`nan:0x` floats | `Lex.num`, `hexnum`, `int`, `decfloat`, `hexfloat`, `float` | `Lex.Tests` numeric guards; seeded mutation corpus in `tests/wax-full-frontend` | established |
+| coarse identifiers followed by XID validation | `Lex.idStart`, `Lex.idCont`, `Identifier.is_valid`, `invalidIdentChar` | `Lex.Tests` Unicode/XID guards; `tests/wax-full/cases/utf8/identifiers-unicode.wax`, `identifier-combining-start.wax` | established |
+| strings, character literals, `\\xHH` and `\\u{…}` | `Lex.string`, character branches in `Lex.step` | `Lex.Tests` escape and rejection guards; `tests/wax-full/cases/utf8/char-*` and `escape-*` | established |
+| strict RFC 3629 decoding, including malformed bytes in comments and strings | `decodeUtf8`, `Utf8.checkTwo/Three/Four` | `Lex.Tests` malformed-byte guards; `tests/wax-full/cases/utf8/baseline.json`; differential fragments | established |
+| parser-invalid source whose lexical stream is still defined | `Lex.lex` before `Parse.parseTokens` | `Lex.Tests` `fn f( {` and `a < b < c`; `tests/wax-full-frontend/README.md` lex-mode rule | established at lexer boundary |
+| binary rejects with a syntax error before exposing lexical acceptance | `tests/wax-full-frontend/compare.py` lex classification | all such files are counted as `unconstrained`; no oracle claim is made | oracle-inconclusive |
+| malformed UTF-8 plus an earlier lexical/parser error | `decodeUtf8` runs before token scanning | documented diagnostic-order divergence in `Lex.Defs`; acceptance remains checked | oracle-inconclusive diagnostics |
+
+### Grammar and AST forms
+
+The constructor inventory below remains the authoritative source-to-AST map. The focused parser
+guards in `Full.Parse.Tests` cover every source-built row, grouped by the grammar family that
+constructs it.
+
+| Grammar family | AST forms covered | Lean evidence | Status |
+| --- | --- | --- | --- |
+| precedence-climbing expressions | unary/binary operators, assignment, calls, paths, indexing, casts, tests, `select`, sequences | `Parse.Tests` precedence section and expression guards | established |
+| structured instructions | `block`, `loop`, `while`, `if`, `try*`, `dispatch`, `match`, branches, returns, throws | `Parse.Tests` blocks, control blocks, dispatch, statements sections | established |
+| aggregates and literals | structs, arrays, strings, chars, integers, floats, `null`, holes, descriptor forms | `Parse.Tests` literals/structs/arrays and casts sections | established |
+| annotations and conditionals | hints, `ifAnnotation`, attributes, field `conditional`, module annotations | `Parse.Tests` hints, conditional compilation, module-field guards; `FrontEnd.Tests` | established |
+| module fields | types, aliases, functions, globals, tags, memories, data, tables, elements, imports and import groups | `Parse.Tests` module-fields section and v2 byte-boundary guards | established |
+| `contNew`, `contBind`, `resume`, `resumeThrow`, `resumeThrowRef`, `switch` | constructors retained in `Full.Syntax` | explicitly marked typer/decompiler in the constructor inventory; decompiler metadata checked by `Syntax.Tests` | typer/decompiler, no parser fixture expected |
+| source-to-AST acceptance over the pinned corpus | all parser productions together | `tests/wax-full-frontend/differential.sh` parse mode over upstream, cram, decompiled and seeded-mutated inputs | established by differential evidence, not a proof |
+
+### Preprocessing and rejection boundaries
+
+| Boundary | Lean implementation | Concrete evidence | Status |
+| --- | --- | --- | --- |
+| `-D name`, booleans, versions and byte strings | `Preprocess.parseDefine`, `parseDefineBytes` | `Preprocess.Tests` parseDefine and byte-boundary sections | established |
+| version integer limits and hexadecimal wrap-around | `Parse.versionComponent?`, `Preprocess.ocamlIntOfString?` | `Parse.Tests` value-boundary guards against `wax format` 0.3.0 | established |
+| boolean, version and string condition evaluation | `Preprocess.evalCond` | `Preprocess.Tests` evaluator guards, including residual simplification | established |
+| field and statement `#[if]`/`#[else]` splicing, nested walks and guarded attributes | `Preprocess.specialize` | `Preprocess.Tests` specialization guards; `FrontEnd.Tests` driver cases | established |
+| malformed escapes, unterminated comments/strings, invalid XID and non-associative operators | `Lex.step`, `Parse.parseTokens` | `Lex.Tests` rejection guards; `Parse.Tests` rejection guards; UTF-8 corpus | established |
+| kind-mismatch diagnostics during specialization | `Preprocess.evalCond` and `specialize` return `.error` | `Preprocess.Tests` string-as-boolean/version mismatch guards; `FrontEnd.Tests` `debug=s` | established as acceptance/rejection, diagnostic presentation differs |
+| typing, name resolution, feature validation and lowering failures | outside C1 (`Full` parser/preprocessor stop before typing) | conformance and lowering suites cover later layers | unverified here by design |
+| universal parser soundness and universal preprocessing correctness | no theorem currently claims either | per-source/corpus differential evidence only | unverified |
+
 ### Parser notes
 
 `Full.Parse` is recursive descent with precedence climbing, and its module docstring lists how
