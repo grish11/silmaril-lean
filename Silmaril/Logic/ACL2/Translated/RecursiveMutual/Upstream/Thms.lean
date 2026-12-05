@@ -29,7 +29,8 @@ source equations (`lowerBodyWith_sound`) and guard closure across members (`lowe
 `reaches_guarded`).
 
 Model assumptions: ENDP, CAR, CDR, CONSP, NOT, EQ, LISTP and TRUE-LISTP are supplied object
-functions. SIL-EVENS and SIL-ODDS are guarded by their guard and interpreted by the admitted block.
+functions. The guards of ENDP, CAR and CDR are this fixture's exported guards (`guard_table`), and
+TRUE-LISTP and LISTP satisfy its exported bodies (`callee_bodies`). SIL-EVENS and SIL-ODDS are guarded by their guard and interpreted by the admitted block.
 The stuck names are declared only so that the edited clique lowers; they are given no semantics.
 
 The negative sample is an edited clique whose SIL-ODDS-STUCK calls SIL-EVENS-STUCK on X itself.
@@ -169,6 +170,62 @@ def guards : GuardTable signature where
       else true
     else true
 
+theorem ofBool_ne_nil (b : Bool) : Object.ofBool b ≠ Object.nil ↔ b = true := by
+  cases b <;> decide
+
+theorem equal_nil (x : Object) : x.equal Object.nil = Object.ofBool (decide (x = Object.nil)) := rfl
+
+theorem listGuard_iff (x : Object) :
+    listGuard x = true ↔
+      (if Object.ofBool x.consp = Object.nil then x.equal Object.nil else Object.ofBool x.consp) ≠
+        Object.nil := by
+  cases h : x.consp
+  · simp only [listGuard, h, Bool.false_or, equal_nil]
+    change _ ↔ (if Object.nil = Object.nil then _ else _) ≠ _
+    simp only [ite_true, ofBool_ne_nil]
+  · simp only [listGuard, h, Bool.true_or, true_iff]
+    change (if Object.truth = Object.nil then _ else Object.truth) ≠ Object.nil
+    simp
+
+/-- The supplied guards of ENDP, CAR and CDR are ACL2's guards from this fixture's export, lowered
+and evaluated under the same interpretation. -/
+theorem guard_table (x : Object) :
+    (guards.external ⟨endpName, rfl⟩ (fun _ => x) = true ↔
+      (lowered endpGuardFormals endpGuard rfl).eval interpretation (fun _ => x) ≠ Object.nil) ∧
+    (guards.external ⟨carName, rfl⟩ (fun _ => x) = true ↔
+      (lowered carGuardFormals carGuard rfl).eval interpretation (fun _ => x) ≠ Object.nil) ∧
+    (guards.external ⟨cdrName, rfl⟩ (fun _ => x) = true ↔
+      (lowered cdrGuardFormals cdrGuard rfl).eval interpretation (fun _ => x) ≠ Object.nil) := by
+  have endp : (lowered endpGuardFormals endpGuard rfl).eval interpretation (fun _ => x) =
+      (if Object.ofBool x.consp = Object.nil then x.equal Object.nil else Object.ofBool x.consp) := rfl
+  have car : (lowered carGuardFormals carGuard rfl).eval interpretation (fun _ => x) =
+      (if Object.ofBool x.consp = Object.nil then x.equal Object.nil else Object.truth) := rfl
+  have cdr : (lowered cdrGuardFormals cdrGuard rfl).eval interpretation (fun _ => x) =
+      (if Object.ofBool x.consp = Object.nil then x.equal Object.nil else Object.truth) := rfl
+  have car' : (if Object.ofBool x.consp = Object.nil then x.equal Object.nil else Object.truth) =
+      (if Object.ofBool x.consp = Object.nil then x.equal Object.nil else Object.ofBool x.consp) := by
+    cases h : x.consp <;> rfl
+  refine ⟨?_, ?_, ?_⟩
+  · rw [endp]; exact listGuard_iff x
+  · rw [car, car']; exact listGuard_iff x
+  · rw [cdr, car']; exact listGuard_iff x
+
+/-- The supplied TRUE-LISTP, the members' guard, and LISTP satisfy the exported logical bodies. -/
+theorem callee_bodies (x : Object) :
+    (lowered trueListpGuardFormals trueListpBody rfl).eval interpretation (fun _ => x) =
+        Object.ofBool x.trueListp ∧
+      (lowered listpGuardFormals listpBody rfl).eval interpretation (fun _ => x) =
+        Object.ofBool (listGuard x) := by
+  constructor
+  · change (if Object.ofBool x.consp = Object.nil then x.equal Object.nil
+      else Object.ofBool x.cdr.trueListp) = _
+    cases x <;> rfl
+  · change (if Object.ofBool x.consp = Object.nil then x.equal Object.nil
+      else Object.ofBool x.consp) = _
+    cases h : x.consp
+    · simp only [listGuard, h, Bool.false_or, equal_nil]; rfl
+    · simp only [listGuard, h, Bool.true_or]; rfl
+
 theorem laws :
     Translated.Recursive.Laws Translated.Recursive.listProfile interpretation oldModel.interpret where
   consp _ _ := rfl
@@ -221,9 +278,6 @@ theorem odds_equation (env : Fin oddsFormals.length → Object) :
     (fun state => terminates.interpret state) oddsLowered _ _
 
 /-! Both guard obligations. -/
-
-theorem ofBool_ne_nil (b : Bool) : Object.ofBool b ≠ Object.nil ↔ b = true := by
-  cases b <;> decide
 
 theorem trueListp_cases {x : Object} (h : x.trueListp = true) :
     x = Object.nil ∨ ∃ head tail, x = .cons head tail ∧ tail.trueListp = true := by

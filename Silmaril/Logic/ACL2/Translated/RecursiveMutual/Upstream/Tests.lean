@@ -6,6 +6,8 @@ namespace Silmaril.Logic.ACL2.Translated.RecursiveMutual.Upstream
 
 #print axioms accepted
 #print axioms terminates
+#print axioms guard_table
+#print axioms callee_bodies
 #print axioms memberLaw
 #print axioms evens_equation
 #print axioms odds_equation

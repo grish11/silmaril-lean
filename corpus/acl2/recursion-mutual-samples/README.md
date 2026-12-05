@@ -34,10 +34,13 @@ The samples also submit an edited copy of the block. In it,
 `SIL-ODDS-STUCK` calls `SIL-EVENS-STUCK` on `X` itself rather than on
 `(CDR X)`, so that cross call drops the decrease.
 
-ACL2 8.7 rejects the event: "No :MEASURE was supplied with the definition
-of SIL-ODDS-STUCK. Our heuristics for guessing one have not made any
-suggestions." Neither function is defined afterwards. The export records
-`(NIL NIL)` from `function-symbolp`.
+ACL2 8.7 rejects the event. Neither function is defined afterwards, and the
+export records `(NIL NIL)` from `function-symbolp`. That pair is the pinned
+evidence.
+
+The export run's transcript, which is not pinned, gives the reason: "No
+:MEASURE was supplied with the definition of SIL-ODDS-STUCK. Our heuristics
+for guessing one have not made any suggestions."
 
 The rejected event has no ACL2 translation. The generator quotes its bare
 `NIL`; every other form in it is already translated syntax.
@@ -133,9 +136,16 @@ certificate shape is not a claim about ACL2's measure heuristics.
 
 - ENDP, CAR, CDR, CONSP, NOT, EQ, LISTP and TRUE-LISTP are supplied object
   functions.
-- The guards of ENDP, CAR and CDR are taken as `(CONSP X) ∨ X = NIL`, the
-  exported guards' meaning. Unlike RecursiveGuards' `guard_table`, no
-  theorem here checks them against the export.
+  - The guards of ENDP, CAR and CDR are this fixture's exported guards
+    (`guard_table`): each is lowered and evaluated under the same
+    interpretation.
+  - TRUE-LISTP, the members' guard, and LISTP satisfy this fixture's
+    exported logical bodies (`callee_bodies`).
+  - These exported terms are byte-identical to the SIL-COPY fixture's, so
+    the proofs are SIL-COPY's, restated for this fixture.
+  - ENDP is `(not (consp x))`. Its exported body `(ATOM X)` is not checked
+    here, because ATOM is not in this signature; the pinned BINARY-APPEND
+    export checks that chain.
 - SIL-EVENS and SIL-ODDS are guarded by `(TRUE-LISTP X)` and interpreted by
   the admitted block.
 - The stuck names are declared only so that the edited bodies lower. They
@@ -144,8 +154,14 @@ certificate shape is not a claim about ACL2's measure heuristics.
 ### Not covered
 
 - **ACL2's clauses:** the exported guard-conjecture clauses are generated
-  but not checked against the interpretation. RecursiveGuards'
-  `copy_clauses` does that for SIL-COPY.
+  but not checked against the interpretation. Each member has three
+  clauses, textually identical to SIL-COPY's. The third, `(NOT (TRUE-LISTP X))
+  ∨ (ENDP X) ∨ (TRUE-LISTP (CDR X))`, is the cross call's guard.
+  SIL-COPY replays its clauses (`copy_clauses`) with `clauseHolds`, a
+  helper local to that example; there is no shared clause API. Replaying
+  them here would need that helper moved into a shared header or copied.
+  This change does neither; `evens_verified` and `odds_verified` check the
+  checker's own obligations instead.
 - **Full semantics:** a fully recursive guarded execution semantics is not
   defined.
 - **Larger blocks:** blocks with members of different arities or
