@@ -547,4 +547,46 @@ private def moduleClassGlobals : Closure.Executor.GlobalLookup
   | .error .unsupportedClass => true
   | _ => false
 
+private def typeGlobals : Closure.Executor.GlobalLookup
+  | "type" => some .stockTypeClass
+  | "TypeError" => some (.exceptionClass .typeError)
+  | "___assertRaises" => some (.assertRaisesHelper none)
+  | name => moduleClassGlobals name
+
+private def typeCall (bases : List (TupleItem callerLayout))
+    (entries : List Core.Module.Dictionary.Entry := []) (caught := false) : State :=
+  let assertion := if caught then some (.global "TypeError", .global "type") else none
+  let callee := if caught then "___assertRaises" else "type"
+  let plan : Closure.Executor.StockTypeCall callerLayout :=
+    ⟨.global callee, assertion, .literal (.text (Core.Text.ofString "Made")), .inl bases, .inl entries⟩
+  .running ⟨heap, frame⟩ (.storeGlobal "C" (.stockTypeCall plan) (.ret (.readGlobal "C"))) []
+
+private def moduleEntry : Core.Module.Dictionary.Entry :=
+  (.text (Core.Text.ofString "__module__"), .text (Core.Text.ofString "explicit"))
+
+#guard match runPrefixWith (∅ : CodeRows) typeGlobals .missing 8 (typeCall [.global "missing"]) with
+  | (_, .finished reached (.error (.nameError "missing"))) => reached.next == heap.next
+  | _ => false
+
+#guard match runPrefixWith (∅ : CodeRows) typeGlobals .missing 8
+    (typeCall [.global "object", .global "object"]) with
+  | (_, .finished reached (.error (.raisedInstance (.message .typeError message)))) =>
+    message == Core.Text.ofString "duplicate base class object" && reached.next == heap.next + 1 &&
+      reached.project.dictionaryEntries? ⟨heap.next⟩ == some [] &&
+      (match reached.project.lookupGlobal typeGlobals "C" with | some (.int 13) => true | _ => false)
+  | _ => false
+
+#guard match runPrefixWith (∅ : CodeRows) typeGlobals .missing 8 (typeCall [] [moduleEntry]) with
+  | (_, .finished reached (.ok (.linkedClass cls))) =>
+    reached.next == heap.next + 2 && reached.project.dictionaryEntries? ⟨heap.next⟩ == some [moduleEntry] &&
+      cls.identity.address == heap.next + 1 && cls.hierarchy == some ⟨[.object], .object, [.object]⟩
+  | _ => false
+
+-- The class itself was constructed before the helper raised AssertionError.
+#guard match runPrefixWith (∅ : CodeRows) typeGlobals .missing 8 (typeCall [] [moduleEntry] true) with
+  | (_, .finished reached (.error .assertionError)) =>
+    reached.next == heap.next + 2 &&
+      (match reached.project.lookupGlobal typeGlobals "C" with | some (.int 13) => true | _ => false)
+  | _ => false
+
 end Silmaril.Languages.Python.Core.Closure.Finite.Executor
