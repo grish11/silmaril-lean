@@ -211,6 +211,23 @@ theorem exprOf_expr_hints (e : List BInstr) (hf : HFits.instrs e) {o : Out}
     (h : (Binary.expr e).run {} = .ok ((), o)) : exprOf ⟨o.bytes⟩ o.hints = .ok e :=
   Proofs.Wasm.Wax.Full.Compile.Binary.Decode.exprOf_expr_hints e hf h
 
+/-- **Readback with any agreeing hint table.** The decoder sees a hint table only through
+`hintsAt`. So an expression of the hinted fragment decodes from its writer bytes, at
+origin `k`, with every table that holds the same hints at each offset as the writer's
+table moved `k` bytes on, whatever its order. `decodeBodies` uses this: it calls
+`exprOf` at the locals' length with the `HintTable` it built, and that table is not in
+the writer's order. -/
+theorem exprOf_expr_hints_agree (e : List BInstr) (hf : HFits.instrs e) {o : Out}
+    (h : (Binary.expr e).run {} = .ok ((), o)) (k : Nat) {H : Array (Nat × Target.Hints Nat)}
+    (hH : ∀ off, hintsAt off H.toList = hintsAt off (o.hints.toList.map fun x => (k + x.1, x.2))) :
+    exprOf ⟨o.bytes⟩ H k = .ok e :=
+  Proofs.Wasm.Wax.Full.Compile.Binary.Decode.exprOf_expr_hints_agree e hf h k hH
+
+/-- Permuting a hint table with distinct offsets changes no `hintsAt`. -/
+theorem hintsAt_perm {L L' : List (Nat × Target.Hints Nat)} (hp : L.Perm L')
+    (hd : (L.map (·.1)).Nodup) (off : Nat) : hintsAt off L = hintsAt off L' :=
+  Proofs.Wasm.Wax.Full.Compile.Binary.Decode.pick_perm hp hd off
+
 /-- **Offset → hint-node recovery.** Attach hints by ordinal to a hint-free body the writer
 accepts and write the hinted body: decoding the bytes with the writer's own hint table
 rebuilds the hinted body. -/

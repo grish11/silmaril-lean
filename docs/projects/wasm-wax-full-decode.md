@@ -355,12 +355,12 @@ The section framing above these payloads is proved by `splitModule_write`
 
 The feature and name bounds come from writer success. The proof (`Proofs/…/Readback/ModuleMetadata.lean`) composes the import-grouping laws, `rb_targetFeatures` and `readNameData_namePayload` with the custom-section walk and `placementIssues` at the `target_features` and `name` positions.
 
-**Hint offsets (proved separately).** `exprOf_attachHints` and `detach_exprOf_attachHints` decode against the writer's own hint table. They are not yet composed into a module theorem.
+**Hint offsets (proved separately).** `exprOf_attachHints` and `detach_exprOf_attachHints` decode against the writer's own hint table. `exprOf_expr_hints_agree` generalizes them to any table and any origin `k`: the decoder sees a table only through `hintsAt` (the hints at one offset, in table order), so any table with the same `hintsAt` at every offset as the writer's table moved `k` bytes on gives the same expression. For tables with distinct offsets, `hintsAt_perm` shows a permutation is such a table. None of this is composed into a module theorem yet.
 
 **Not proved yet:**
 - **The module theorem with code metadata:**
   - the writer's `metadata.code.*` sections, and the decoder's hint-section steps and `placementIssues` between the data count and code sections;
-  - `HintTable.read` on those sections: the table it builds per function is a permutation of the writer's hint entries (`HintTable.add` moves an offset to the end when a later section adds to it), while the `ReadsH` laws ask for the writer's order;
+  - `HintTable.read` on those sections: the table it builds per function is a permutation of the writer's hint entries (`HintTable.add` moves an offset to the end when a later section adds to it). That permutation still has to be connected to `exprOf_expr_hints_agree` (distinct offsets, and the same `hintsAt` as the writer's entries);
   - `decodeBodies` with those tables (origin at the end of the locals), and `cmeta = Norm.code o.metadata.code`.
 - **Several `hinted` wrappers on one instruction:** not covered, since `attachHints` never produces them.
 
