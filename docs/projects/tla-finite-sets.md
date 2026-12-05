@@ -66,6 +66,5 @@ on the four in-domain assertions.
 [Source fixture](../../Silmaril/Logic/Temporal/TLA/DataElab/FiniteSets/Fixtures/FiniteSetsSource.tla) · [Lean equations and audit](../../Silmaril/Logic/Temporal/TLA/DataElab/FiniteSets/Tests.lean) · [Pins and oracle](../../scripts/tla-finite-sets/check.py)
 
 Bag cardinality reuses finiteness for the domain of a positive-multiplicity
-graph and sums its multiplicities. [Bags gate](tla-bags.md) The mathematical
-helpers from TLC, including `@@`, remain separate source admissions and proof
-goals.
+graph and sums its multiplicities. [Bags gate](tla-bags.md) The TLC
+helpers `:>` and `@@` have their own gate. [TLC helper gate](tla-tlc.md)
