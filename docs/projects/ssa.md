@@ -3335,11 +3335,35 @@ The continuation cannot jump back to its own label.
          (`equiv_substAll`, `abortEquiv_substAll`). It preserves directed
          refinement when each primitive instance maps to a target instance
          (`refinement_substAll`).
+       Open reflection over the empty primitive theory
+       ([`open_abortEquiv_iff`, `open_order_iff`](../../Silmaril/SSA/Isotope/LetCase/Syntactic/OpenReflection/Thms.lean)),
+       for any name universe and any bound context:
+       - `NameResolved Γ`: every slot is named, and its name resolves in `Γ`
+         to that slot's type. Anonymous slots and names shadowed at a
+         different type fail it; shadowing at the same type passes (regression
+         `OpenExample`);
+       - the assembly `pair (ctxAssembleTm Γ) (boundAssembleTm n)` cancels every
+         free and bound projection path. The bound case transports the closed
+         cancellation along `equiv_substAll`. So `unpack (pack t) ≡ t` under
+         every binder (`unpack_pack`);
+       - packing preserves repaired equivalence over every context
+         (`pack_abortEquiv`, `denote_eq_of_abortEquiv`); over a name-resolved
+         context the transport back holds (`abortEquiv_of_pack`);
+       - **`denote da = denote db` iff `AbortEquiv pe Γ β a b A`**, and for the
+         empty primitive theory `denote da ≤ denote db` iff the same;
+       - regression: `x : unit`, bound `y : unit`,
+         `let z = x in (z, y)` against `(x, y)`, in both directions.
        Still needed:
-       - open terms over a nonempty name universe: an assembly term over a
-         name-resolved context (every slot named, each name resolving to its
-         own slot's type) and the open round trip; then the theory transport
-         to closed one-variable terms;
+       - nonempty primitive theories over open contexts. A closed instance is
+         read in `Γ` only through a typed pure interpretation, and an open
+         theory is packed instance by instance;
+       - erasing slots the terms never read. The packing factors through the
+         pure projection onto the resolved slots. This reflects equality only
+         when that projection is split, that is when each erased slot's type
+         has a closed pure inhabitant. An anonymous slot of type `empty` is
+         expected to make every denotation over the context equal, so it must
+         stay excluded. Unverified analysis, kept separate from the Elgot
+         question;
        - conservativity over the Elgot subclass (3 below), as a separate
          statement;
        - the remaining model hypotheses for the intended class (shared
