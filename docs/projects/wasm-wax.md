@@ -64,7 +64,9 @@ All are kernel-checked with only `propext`, `Classical.choice` and `Quot.sound`.
 ### The three equivalences
 
 * **Syntactic (sugar) equivalence**, `SugarEq`/`ModuleSugarEq`: the equivalence closure of
-  the two documented abbreviations applied at any position. It is defined without reference
+  three documented identifications, applied at any position: `while` (upstream
+  `lower_while`), compound assignment, and an empty block type `()` read as an omitted one
+  (`parser.mly`, `blocktype`). It is defined without reference
   to the lowering, and the lowering respects it.
 * **Lowering equivalence**: equality of lowered modules, equivalently of binaries
   (`toWasm_eq_iff`). It is strictly coarser than sugar equivalence. The tests exhibit
