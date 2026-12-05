@@ -661,8 +661,9 @@ Both also admit integers, Booleans, `None`, and binary64 floats. Float
 text is the same lowercase shortest spelling as `%g`. Bounded, acyclic
 list and tuple operands render recursively from the reached heap,
 with both calls quoting nested strings. Aliases are read anew at
-each occurrence; a list on its active ancestor path faults. Aggregate
-percent and brace fields still reject these operands.
+each occurrence; a list on its active ancestor path faults. Percent
+`%s`/`%r` and brace default/`!s`/`!r` use the same aggregate plans, checking
+quote-input and output size only after the full field scan succeeds.
 [Dispatch, bounds and proof](starlark-builtins.md#stock-repr-and-str) · [Source controls](../../Silmaril/Languages/Starlark/Frontend/Module/StringRenderChecks.lean)
 
 ### Bound string format
