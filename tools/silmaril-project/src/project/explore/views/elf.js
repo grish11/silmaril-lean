@@ -580,7 +580,10 @@ dl.sq-id dt { font-weight:600; } .sq-key { font-size:13px; }
     const os = SqlelfStatus.outcomeStatus(d, SQ_STD);
     h += `<h3>Outcome of <code>${esc(d.table)}</code></h3><p id="sq-outcome">${sqlelfMark(os, "this outcome")} ${esc(SqlelfStatus.outcomeText(d.outcome))}` +
       (os.theorems.length ? `: ${os.theorems.map(sqlelfThm).join(", ")}` : "") + "</p>" +
-      `<p class="muted">Computed by <code>${esc(d.projection)}</code>. Invalid bytes, unsupported files and overflow give no table; a table may have zero rows.</p>`;
+      `<p class="muted">Computed by <code>${esc(d.projection)}</code>. Invalid bytes, unsupported files and overflow give no table; a table may have zero rows.</p>` +
+      '<p class="note" id="sq-scope">These rows are what the Lean model evaluates to. A ✓ says a theorem states that the model gives exactly these cells for this rowid. ' +
+      "It does not say that an independently observed SQLELF run gives them. No upstream observation is part of this export, and a row shown here cannot carry ✗: " +
+      "a theorem refuting the model's own cells would contradict the model, and a refutation of different cells is listed as another claim without marking the row.</p>";
     if (d.outcome.kind === "table") {
       const cols = d.columns.map((c) => `<th title="declared type: none (affinity ${esc(c.affinity)})">${esc(c.name)}</th>`).join("");
       h += `<div class="tablebox"><table class="sq-table"><thead><tr><th>checked</th><th>rowid</th>${cols}<th>theorem</th></tr></thead><tbody>` +
@@ -594,7 +597,7 @@ dl.sq-id dt { font-weight:600; } .sq-key { font-size:13px; }
           return `<tr id="sq-row-${esc(r.rowid)}" data-mark="${st.mark}"><td class="sq-markcell">${sqlelfMark(st, what)}</td><td class="num">${esc(r.rowid)}</td>` +
             r.cells.map((c) => `<td>${sqlelfCell(c)}</td>`).join("") + `<td>${thm}${other}</td></tr>`;
         }).join("") + "</tbody></table></div>";
-      if (!d.rows.length) h += '<p class="note">The table is present and has zero rows.</p>';
+      if (!d.rows.length) h += '<p class="note" id="sq-empty">The table is present and has zero rows.</p>';
     }
     h += `<p class="sq-key">${["proved", "refuted", "warning", "none"].map((k) => `<span class="sq-mark sq-${k}" aria-hidden="true">${SqlelfStatus.MARKS[k].symbol || "–"}</span> ${esc(SqlelfStatus.MARKS[k].label)}: ${esc(SqlelfStatus.MARKS[k].text)}`).join("<br>")}</p>`;
     h += `<h3>Other SQLELF tables</h3><p id="sq-others">Not exported: ${d.otherTables.names.map((n) => `<code>${esc(n)}</code>`).join(", ")}. ` +

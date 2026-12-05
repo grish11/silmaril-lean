@@ -108,3 +108,24 @@ test("tooltips name the deciding theorem and its axioms", () => {
   assert.match(d, /Proves rowid 3: synthetic.row_3 \(axioms: propext, Lean.ofReduceBool\)/);
   assert.match(S.describe(S.rowStatus(page([]), page([]).rows[0], isStd), "rowid 3"), /No theorem states rowid 3/);
 });
+
+// FUTURE SEAM, SYNTHETIC FIXTURE. No such observation, theorem or bug exists, and sqlelf-pages does
+// not export observations. It shows that the marks already separate two kinds of row. A model row
+// carries the cells the Lean projection evaluates to. A candidate row would carry cells observed
+// independently, from an upstream SQLELF run on the same hashed artifact and path. A checked
+// refutation of exactly the candidate's cells marks the candidate ✗ and leaves the model row's ✓
+// alone. The exporter would have to bind the candidate to its observation record (artifact SHA-256,
+// path argument, tool versions, a digest of the record) before attaching evidence to it.
+test("seam: a refuted upstream candidate is ✗ while the model row stays ✓ (synthetic)", () => {
+  const model = { rowid: "3", cells, evidence: ["synthetic.model_row_3", "synthetic.candidate_row_3_refuted"] };
+  const candidate = { rowid: "3", cells: other, evidence: ["synthetic.model_row_3", "synthetic.candidate_row_3_refuted"],
+    observation: { source: "SYNTHETIC", sha256: "SYNTHETIC", path: "a.elf" } };
+  const p = { outcome: { kind: "table", rows: 1, rowids: ["3"] }, outcomeEvidence: [], rows: [model], theorems: [
+    thm("synthetic.model_row_3"),
+    thm("synthetic.candidate_row_3_refuted", { relation: "refutes", claim: { kind: "row", rowid: "3", cells: other } })] };
+  assert.equal(S.rowStatus(p, model, isStd).mark, "proved");
+  assert.equal(S.rowStatus(p, model, isStd).other.length, 1);       // listed under the model row, not marking it
+  assert.equal(S.rowStatus(p, candidate, isStd).mark, "refuted");   // the same function marks the candidate ✗
+  // No refutation means an unmarked candidate. A runtime failure or a missing theorem is never ✗.
+  assert.equal(S.rowStatus({ ...p, theorems: [thm("synthetic.model_row_3")] }, candidate, isStd).mark, "none");
+});

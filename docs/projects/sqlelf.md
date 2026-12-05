@@ -281,6 +281,30 @@ node tools/silmaril-project/tests/explore/sqlelf.mjs _site [SHOTS]   # browser, 
 rows, invalid, overflow and unsupported. It also checks that six malformed statements are
 rejected and that `--verify` catches six edits to the export.
 
+**What a ✓ attests, and why this export shows no ✗.** The displayed rows are the Lean model's own
+evaluation. A ✓ says a theorem states that `cellsAt? path F k` is exactly these cells, so the model
+evaluates to them. It does not say that an independently observed SQLELF run gives the same cells.
+`sqlelf-pages` stops on a refutation whose literal equals a displayed row, because that would
+contradict the native run. A refutation of different cells for the same rowid is exported as
+another claim about that rowid and never marks the displayed row. A ✗ therefore cannot appear on a
+row of this export, even though the renderer supports it.
+
+**The seam for showing a real disagreement (not built).** The smallest addition has three parts:
+
+1. A committed observation record for the same artifact: the upstream output, its SHA-256, the
+   artifact's SHA-256, the exact path argument, and the SQLELF and LIEF versions.
+2. `sqlelf-pages` checks that record against the artifact and exports its rows as *candidate*
+   rows next to the model rows. It attaches a theorem to a candidate only when the theorem's
+   literal equals that candidate's rowid and cells.
+3. A checked theorem `cellsAt? path F k ≠ some cs`, where `cs` is the candidate's cells.
+
+The view would then mark the candidate ✗ with the existing `SqlelfStatus.rowStatus`, while the
+model row keeps its ✓. A ✗ there means that the Lean model provably differs from that upstream
+observation. Either side may be wrong, so it is a disagreement, not a verdict on SQLELF. A runtime
+failure or a missing theorem still gives no mark. `sqlelf_status.test.mjs` exercises this with a
+labelled synthetic fixture. No such observation or bug exists today: the one upstream run below
+agrees with the model.
+
 Upstream parity on this file was checked by hand, not proved. The pinned SQLELF with LIEF 0.17.6
 (`pip install lief==0.17.6 git+https://github.com/fzakaria/sqlelf@b6546b0dbcbc6ff4d8f07f820ee563a0dcab6fcd`,
 Python 3.12) ran `sqlelf examples/project-formats/example-exec.elf --sql "select rowid, path, name,

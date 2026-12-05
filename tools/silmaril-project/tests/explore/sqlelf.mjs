@@ -86,7 +86,10 @@ try {
         symbol: tr.querySelector(".sq-mark")?.textContent || "" })),
       outcome: document.querySelector("#sq-outcome")?.textContent || "",
       outcomeMark: document.querySelector("#sq-outcome .sq-mark")?.textContent || "",
-      others: document.querySelector("#sq-others")?.textContent || "" }));
+      others: document.querySelector("#sq-others")?.textContent || "",
+      scope: document.querySelector("#sq-scope")?.textContent || "" }));
+    check(/what the Lean model evaluates to/.test(view.scope) && /does not say that an independently observed SQLELF run/.test(view.scope) && /cannot carry ✗/.test(view.scope),
+      `${t.slug}: the page says a ✓ attests the model's cells, not an upstream observation, and that model rows cannot carry ✗`);
     check(view.rows.length === d.rows.length, `${t.slug}: ${view.rows.length}/${d.rows.length} rows`);
     d.rows.forEach((r, i) => {
       const v = view.rows[i] || { cells: [] };
@@ -164,7 +167,7 @@ async function synthetic() {
       return p.evaluate(() => ({
         marks: [...document.querySelectorAll("table.sq-table tbody tr")].map((tr) => [tr.dataset.mark, tr.querySelector(".sq-mark").textContent, tr.querySelector(".sq-mark").getAttribute("aria-label")]),
         table: !!document.querySelector("table.sq-table"), outcome: document.querySelector("#sq-outcome").textContent,
-        outcomeMark: document.querySelector("#sq-outcome .sq-mark").textContent, note: document.querySelector("main .note")?.textContent || "" }));
+        outcomeMark: document.querySelector("#sq-outcome .sq-mark").textContent, note: document.querySelector("#sq-empty")?.textContent || "" }));
     };
     const m = await open("syn-marks");
     check(JSON.stringify(m.marks.map(([k, s]) => [k, s])) === JSON.stringify([["proved", "✓"], ["warning", "⚠"], ["refuted", "✗"], ["none", "–"]]),
