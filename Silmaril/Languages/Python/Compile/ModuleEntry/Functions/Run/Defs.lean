@@ -67,6 +67,7 @@ inductive Argument where
   | dictionaryNot (operand : DictionaryInput)
   | callDictionary (name : String) (entries : List Core.Module.Dictionary.Entry)
   | call (name : String) (arguments : List Core.Module.Functions.Operand)
+  | chainedNullary (factory : String)
   | callIndex (name : String) (argument key : Core.Module.Functions.Operand)
   | attribute (read : Attribute)
   | attributeCall (read : Attribute) (arguments : List Core.Module.Functions.Operand)
@@ -221,6 +222,7 @@ def callArgument? {scope : Scope} : CallArgument scope → Option Argument
   | .value (.tuple items) => some (.argumentTuple items)
   | .value operand => (callValue? operand).map .scalar
   | .call name _ operands => (operands.mapM callValue?).map (.call name)
+  | .chainedNullary factory _ => some (.chainedNullary factory)
   | .callIndex name _ argument key => return .callIndex name (← callValue? argument) (← callValue? key)
   | .attribute read => some (.attribute (lowerAttribute read))
   | .attributeCall read operands => (operands.mapM callValue?).map (.attributeCall (lowerAttribute read))
@@ -703,6 +705,9 @@ def Argument.emit {layout : Layout} (destination scratch : Fin layout.locals) (n
     .store (.local destination) (.dictionaryMembership negated key.lower receiver.lower) next
   | .call name arguments => .call (.local destination) (.readGlobal name)
       (arguments.map Core.Module.Functions.Operand.lower) next
+  | .chainedNullary factory =>
+    let saved := Slot.local destination
+    .call saved (.readGlobal factory) [] (.call saved (.read saved) [] next)
   | .callIndex name argument key =>
     let saved := Slot.local destination
     .call saved (.readGlobal name) [argument.lower] (.store saved (.sequenceIndex (.read saved) key.lower) next)

@@ -977,7 +977,7 @@ def observeArgument (space : Namespace) : Argument → Result × List CallEvent
     let event := observeDictionaryGet space .empty test
     (event.observation.result, [event])
   | .scalar operand => ((lowerCallOperand operand).eval space #v[], [])
-  | .attribute _ | .attributeCall .. | .callAttribute .. => (.error .unsupported, [])
+  | .chainedNullary _ | .attribute _ | .attributeCall .. | .callAttribute .. => (.error .unsupported, [])
   | .call name arguments =>
     let event := observeNamedCall space name arguments
     (event.observation.result, [event])
@@ -1194,6 +1194,8 @@ def observeArgumentIn (space : Namespace) (context : CallContext) (argument : Ar
           (invokeArgumentIn space { context with heap } allowEscaped callee [value])
         (outcome, calls ++ finalCalls, reached)
   | .call name arguments => observeNamedArgument space context allowEscaped name arguments
+  -- This assertion operand has no checked Seeded returned-callee bridge.
+  | .chainedNullary _ => (.error .unsupported, [], context.heap)
   | .callIndex name argument index =>
     let (result, calls, reached) := observeNamedArgument space context allowEscaped name [argument]
     let checked : Except ModuleFailure Value := do

@@ -775,6 +775,7 @@ inductive CallArgument (scope : Scope) where
   | callDictionary (name : Name) (reference : GlobalReference scope name)
       (entries : List Core.Module.Dictionary.Entry)
   | call (name : Name) (reference : GlobalReference scope name) (arguments : List (CallValue scope))
+  | chainedNullary (factory : Name) (reference : GlobalReference scope factory)
   | callIndex (name : Name) (reference : GlobalReference scope name) (argument key : CallValue scope)
   | attribute (read : AttributeRead scope)
   | attributeCall (read : AttributeRead scope) (arguments : List (CallValue scope))
@@ -1045,6 +1046,12 @@ inductive Translation (scope : Scope) :
       (lhs : ArgumentTranslation scope left call) (called : isEqualityCall receivers right call = true)
       (rhs : CallValueTranslation scope right operand) :
       Translation scope (.assert_ (.comparison left [(.eq, right)]) none) ⟨call, .equal operand⟩
+  | chainedEqual {left inner name right operand}
+      (outer : CallTargetExpression left inner []) (factory : CallExpression inner name [])
+      (reference : GlobalReference scope name) (numeric : (numericLiteral? right).isSome = true)
+      (rhs : CallValueTranslation scope right operand) :
+      Translation scope (.assert_ (.comparison left [(.eq, right)]) none)
+        ⟨.chainedNullary name reference, .equal operand⟩
   | classIs {left right call receivers}
       (lhs : ArgumentTranslation scope left call) (called : isClassCall receivers call = true)
       (rhs : GlobalReference scope right) :
@@ -1076,6 +1083,21 @@ def check (scope : Scope) (receivers : ModuleReceivers) :
     let call ← (lowerCallArgument scope receivers left).toOption
     if called : isCall call.val = true then
       return ⟨⟨call.val, .andBoolean right⟩, .andBoolean call.property called⟩
+    else none
+  | _ => none
+
+/-- At the module boundary, a two-stage nullary call can supply the left
+operand of a single numeric equality. Messages need a separate lazy arm. -/
+def checkChained (scope : Scope) :
+    (statement : Source.Stmt) → Option {plan // Translation scope statement plan}
+  | .assert_ (.comparison left [(.eq, right)]) none => do
+    let ⟨(inner, []), outer⟩ ← callTargetExpression? left | none
+    let ⟨(name, []), factory⟩ ← callExpression? inner | none
+    let reference ← globalReference? scope name
+    if numeric : (numericLiteral? right).isSome = true then
+      let operand ← (lowerCallValue scope right).toOption
+      return ⟨⟨.chainedNullary name reference, .equal operand.val⟩,
+        .chainedEqual outer factory reference numeric operand.property⟩
     else none
   | _ => none
 
@@ -2177,7 +2199,8 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
     else if let some test := textSliceGuard? tree.scope statement then
       let tail ← lowerPlan tree index rest receivers
       return ⟨.textSliceGuard test.val :: tail.val, .textSliceGuard test.property tail.property⟩
-    else if let some checked := CallAssertion.check tree.scope receivers statement then
+    else if let some checked := (CallAssertion.check tree.scope receivers statement).orElse
+        (fun _ => CallAssertion.checkChained tree.scope statement) then
       let tail ← lowerPlan tree index rest receivers
       return ⟨.assertCall checked.val :: tail.val, .assertCall checked.property tail.property⟩
     else if let some checked := ComparisonConjunction.check tree.scope receivers statement then
