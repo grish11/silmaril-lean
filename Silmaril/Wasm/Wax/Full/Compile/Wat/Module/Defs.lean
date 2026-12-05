@@ -151,6 +151,19 @@ def listLines (d : Nat) (head items : List String) : List Line :=
   if 2 * d + one.length ≤ margin then [⟨d, one⟩]
   else [⟨d, "(" ++ " ".intercalate head⟩] ++ items.map (⟨d + 1, ·⟩) ++ [⟨d, ")"⟩]
 
+/-- Whether a field holds instructions that upstream lays out one per line
+(`Vertical_block` in `output.ml`), directly or inside a nested conditional. -/
+def fieldVertical : ModuleField → Bool
+  | .func _ _ _ body _ _ => !body.isEmpty
+  | .global _ _ init _ => !init.isEmpty
+  | .table _ _ (.expr e) _ => !e.isEmpty
+  | .moduleIf _ th el => fieldsVertical th || (match el with | some fs => fieldsVertical fs | none => false)
+  | _ => false
+where
+  fieldsVertical : List ModuleField → Bool
+    | [] => false
+    | f :: fs => fieldVertical f || fieldsVertical fs
+
 /-- The lines of one module field at depth `d`. -/
 def fieldLines (mode : Mode) (d : Nat) : ModuleField → Except String (List Line)
   | .types r => pure (recLines d r)
@@ -220,7 +233,15 @@ def fieldLines (mode : Mode) (d : Nat) : ModuleField → Except String (List Lin
       let elseDocs ← match el with
         | none => pure []
         | some fs => do pure [Doc.list "@else" (← fieldDocs mode fs)]
-      pure ((Doc.list ("@if " ++ cond c) (thenDoc :: elseDocs)).topLines d)
+      let doc := Doc.list ("@if " ++ cond c) (thenDoc :: elseDocs)
+      -- upstream's `needs_vertical_layout`: a field whose instructions print one per line
+      -- (a function body, a global or table initializer) forces the top-level conditional
+      -- to break, however short.
+      if (th ++ el.getD []).any fieldVertical then
+        match doc with
+        | .list h is => pure (⟨d, "(" ++ h⟩ :: Doc.linesList (d + 1) is ++ [⟨d, ")"⟩])
+        | .atom a => pure [⟨d, a⟩]
+      else pure (doc.topLines d)
 where
   fieldDocs (mode : Mode) : List ModuleField → Except String (List Doc)
     | [] => pure []

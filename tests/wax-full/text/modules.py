@@ -307,16 +307,54 @@ GUARDS = [("callNone", "guarded-call.wax", [], False),
           ("nestA", "nested-guard.wax", ["-D", "a"], False),
           ("nestB", "nested-guard.wax", ["-D", "b"], False),
           ("nestNotA", "nested-guard.wax", ["-D", "a=false"], True),
-          ("nestANotB", "nested-guard.wax", ["-D", "a", "-D", "b=false"], True)]
+          ("nestANotB", "nested-guard.wax", ["-D", "a", "-D", "b=false"], True),
+          ("thenOnly", "then-only.wax", [], False)]
+
+
+def candidate_guard(candidate, path, defs, resolved, d, ref_wat, ref_plain, ref_bin):
+    """The candidate compiler's production lowering on one configuration, in three modes.
+    Verdicts: `same` (equal to the reference), `refused` (the candidate and the reference
+    both refuse), `unsupported` (the candidate reports the construct unsupported), or
+    `DIFFERS`."""
+    def outcome(r, out_file, compare):
+        if r.returncode != 0:
+            msg = r.stdout + r.stderr
+            if "unsupported" in msg:
+                return "unsupported"
+            return "refused" if compare is None else "DIFFERS"
+        if compare is None:
+            return "DIFFERS"  # the reference refuses, the candidate accepted
+        return "same" if compare(out_file) else "DIFFERS"
+
+    cw = subprocess.run([candidate, path, *defs, "-f", "wat", "-o", d + "/c.wat"],
+                        capture_output=True, text=True)
+    yield "wat", outcome(cw, d + "/c.wat",
+                         lambda f: strip_trivia(open(f).read()) == ref_wat)
+    cp = subprocess.run([candidate, path, *defs, "-f", "wat", "--desugar", "-o", d + "/c.plain.wat"],
+                        capture_output=True, text=True)
+    yield "plain", outcome(cp, d + "/c.plain.wat",
+                           (lambda f: strip_trivia(open(f).read()) == strip_trivia(ref_plain.stdout))
+                           if resolved else None)
+    cb = subprocess.run([candidate, path, *defs, "-o", d + "/c.wasm"], capture_output=True, text=True)
+    yield "binary", outcome(cb, d + "/c.wasm",
+                            (lambda f: open(f, "rb").read() == open(d + "/o.wasm", "rb").read())
+                            if resolved else None)
 
 
 def statement_guards(wax, candidate):
     """11. Statement-level guards (`Wat.CondTests`, constructed target IR): every
     expectation is the reference's output for its `-D` configuration. Where a guard stays
-    unresolved, the reference refuses `--desugar` and binary output. With
-    WAX_CANDIDATE=EXE, the candidate compiler's production lowering is compared on the same
-    configurations; that comparison is reported, and fails the run only with
-    WAX_CANDIDATE_STRICT=1."""
+    unresolved, the reference refuses `--desugar` and binary output.
+
+    With WAX_CANDIDATE=EXE, the candidate compiler's production lowering is compared with
+    the reference on the same configurations, in three modes:
+    - `wat`: the candidate's Wax WAT (`-f wat`) against `--unfold`;
+    - `plain`: `-f wat --desugar`, which must equal the reference's plain WAT where every
+      guard is resolved, and must be refused where a guard stays open;
+    - `binary`: the binary, which must equal the reference's bytes where every guard is
+      resolved, and must be refused where a guard stays open.
+    The comparison is reported. WAX_CANDIDATE_STRICT=1 makes only the `wat` verdicts fail
+    the run; WAX_CANDIDATE_STRICT=all makes all three fail it."""
     lean = open(COND_TESTS).read()
     ok = True
     for name, fx, defs, resolved in GUARDS:
@@ -337,14 +375,12 @@ def statement_guards(wax, candidate):
                 checks.append(("plain refused", des.returncode != 0))
                 checks.append(("binary refused", binr.returncode != 0))
             if candidate:
-                cw = subprocess.run([candidate, path, *defs, "-f", "wat", "-o", d + "/c.wat"],
-                                    capture_output=True, text=True)
-                cand = (strip_trivia(open(d + "/c.wat").read()) == got if cw.returncode == 0
-                        else "unsupported" if "unsupported" in cw.stdout + cw.stderr else False)
-                print(f"guards {name} candidate wat: "
-                      f"{'same' if cand is True else cand if cand else 'DIFFERS'}")
-                if os.environ.get("WAX_CANDIDATE_STRICT") == "1":
-                    ok &= cand is True
+                for what, verdict in candidate_guard(candidate, path, defs, resolved, d, got,
+                                                     des, binr):
+                    print(f"guards {name} candidate {what}: {verdict}")
+                    strict = os.environ.get("WAX_CANDIDATE_STRICT")
+                    if strict == "all" or (strict == "1" and what == "wat"):
+                        ok &= verdict in ("same", "refused")
         for what, good in checks:
             print(f"guards {name} {what} {'ok' if good else 'MISMATCH'}")
             ok &= good

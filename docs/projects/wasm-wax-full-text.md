@@ -190,9 +190,16 @@ reject it, as they reject `moduleIf`.
 
 `Wat.CondTests` checks statement-level guards on **constructed target IR**, not on production
 lowering: a guarded call, and a nested guard with no `-D`, partially specialized (`-D a`,
-`-D b`) and fully resolved. `modules.py` item 11 ties every expectation to `wax`, and with
+`-D b`) and fully resolved. `modules.py` item 11 ties every expectation to `wax`. With
 `WAX_CANDIDATE=EXE` it also reports what a candidate compiler's production lowering gives on
-the same configurations.
+the same configurations, in three modes:
+- **Wax WAT**;
+- **plain WAT**, which must be refused where a guard stays open and must equal the
+  reference's where every guard is resolved;
+- **binary**, refused in the same cases, otherwise equal to the reference's bytes.
+
+`WAX_CANDIDATE_STRICT=1` enforces only the Wax-WAT verdicts; `WAX_CANDIDATE_STRICT=all`
+enforces all three.
 
 At the module level:
 
