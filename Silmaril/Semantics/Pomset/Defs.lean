@@ -123,6 +123,10 @@ def concat (P Q : Pomset.{u} L) : Pomset.{u} L where
     cases a <;> cases b <;> cases c <;> simp [concatLt] <;> first | exact P.lt_trans | exact Q.lt_trans
   label := Sum.elim P.label Q.label
 
+/-- Order of an ω-indexed concatenation `Q 0; Q 1; …`. -/
+def omegaLt (Q : ℕ → Pomset.{u} L) : (Σ n, (Q n).E) → (Σ n, (Q n).E) → Prop
+  | ⟨n, a⟩, ⟨m, b⟩ => n < m ∨ ∃ h : n = m, (Q m).lt (h ▸ a) b
+
 /-- The sub-pomset on the events satisfying `S`, with the induced order. -/
 def induced (P : Pomset.{u} L) (S : P.E → Prop) : Pomset.{u} L where
   E := {e // S e}
@@ -135,6 +139,28 @@ def induced (P : Pomset.{u} L) (S : P.E → Prop) : Pomset.{u} L where
 concatenation otherwise. Right events survive only when `P`'s carrier is finite. -/
 def seq (P Q : Pomset.{u} L) : Pomset.{u} L :=
   (concat P Q).induced fun s => s.isLeft = true ∨ Finite P.E
+
+/-- Unconditional ω-concatenation `Q 0 · Q 1 · …`. -/
+def omegaConcat (Q : ℕ → Pomset.{u} L) : Pomset.{u} L where
+  E := Σ n, (Q n).E
+  lt := omegaLt Q
+  lt_irrefl := by
+    rintro ⟨n, a⟩ (h | ⟨h, h'⟩)
+    · exact Nat.lt_irrefl _ h
+    · exact (Q n).lt_irrefl a h'
+  lt_trans := by
+    rintro ⟨n, a⟩ ⟨m, b⟩ ⟨k, c⟩ (h₁ | ⟨rfl, h₁⟩) (h₂ | ⟨rfl, h₂⟩)
+    · exact Or.inl (Nat.lt_trans h₁ h₂)
+    · exact Or.inl h₁
+    · exact Or.inl h₂
+    · exact Or.inr ⟨rfl, (Q n).lt_trans h₁ h₂⟩
+  label a := (Q a.1).label a.2
+
+/-- ω-fold sequential composition `Q 0; Q 1; …`: as with `seq`, the events of `Q n`
+survive only when every earlier `Q m` is finite. Used for the infinite unrolling
+`I^ω` of `while` loops (§3.2). -/
+def omegaSeq (Q : ℕ → Pomset.{u} L) : Pomset.{u} L :=
+  (omegaConcat Q).induced fun a => ∀ m < a.1, Finite (Q m).E
 
 /-- Restriction `P↾L'` to the events labelled in `L'` (§3.2). -/
 def restrict (P : Pomset.{u} L) (L' : Set L) : Pomset.{u} L :=
