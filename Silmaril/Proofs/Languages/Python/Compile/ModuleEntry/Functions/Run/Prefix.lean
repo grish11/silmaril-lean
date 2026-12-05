@@ -17,6 +17,17 @@ theorem augAssign_missing_target (session : Core.Module.Functions.Session)
   simp [prepareAugmentedAssignment, Core.Module.Functions.Invocation.runPrefix, runPrefixWith, advanceWith,
     Operand.prepareIn, Operand.evalWith, readHeap, Preparation.ordinary, NameRead.evalIn, withHeap, fail, missing]
 
+theorem prepareStarredListAssertion_live (session : Core.Module.Functions.Session)
+    {callee spread : String} {selected : Core.Closure.Value} {object : Core.Closure.FlatList}
+    {contents : List Core.Module.TupleDispatch.Element}
+    (target : session.heap.lookupGlobal session.globals callee = some selected)
+    (argument : session.heap.lookupGlobal session.globals spread = some (.flatList object))
+    (live : session.heap.flatListContents? object = some contents) (bounded : contents.length ≤ 8) :
+    prepareStarredListAssertion session callee spread =
+      .ok (session.prepareCall .discard (.literal selected)
+        (contents.map fun item => .literal (Core.Closure.Value.ofTupleElement item))) := by
+  simp [prepareStarredListAssertion, target, argument, live, bounded]
+
 theorem lowerInstructions_scalarPrefix {scope : Source.Scope} (tree : Source.ScopeTree) (key : Nat)
     (actions : List (Compile.ModuleEntry.Action scope))
     (rest : List (Compile.ModuleEntry.Functions.Action scope)) :

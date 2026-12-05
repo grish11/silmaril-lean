@@ -693,6 +693,12 @@ theorem effect_savedDiscard {scope : Source.Scope} {space : Namespace} {context 
   Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.effect_savedDiscard
     integers bounded selected recorded notFixed resolved checked
 
+/-- The Ordinary starred assertion does not grant a Seeded entry route. -/
+theorem run_starredListAssertion_refused {scope : Source.Scope} (space : Namespace) (context : CallContext)
+    (callee spread : String) (rest : List (Instruction scope)) (lists : Core.Module.ListHeap) :
+    runInstructionsIn space context (.assertStarredListNone callee spread :: rest) lists =
+      ⟨space, .error .unsupported, [], context.heap, lists⟩ := rfl
+
 theorem run_publication {scope : Source.Scope} {space : Namespace} {context : CallContext}
     {name : String} {function : TopFunction} {rest : List (Instruction scope)}
     {definition : Core.Closure.Dispatch.Definition Core.Closure.Executor.Body function.ref.layout}

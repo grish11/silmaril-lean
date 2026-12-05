@@ -1127,6 +1127,29 @@ def checkChainedMessage (scope : Scope) :
 
 end CallAssertion
 
+/-- A single named spread in a message-free module assertion. The checker
+records the two global reads, not the type or contents of the spread. -/
+structure StarredListAssertion (scope : Scope) where
+  callee : Name
+  spread : Name
+  calleeReference : GlobalReference scope callee
+  spreadReference : GlobalReference scope spread
+
+inductive StarredListAssertion.Translation (scope : Scope) :
+    Source.Stmt → StarredListAssertion scope → Prop where
+  | checked {left callee spread} (call : CallExpression left callee [(.unpackIterable, .name spread)])
+      (target : GlobalReference scope callee) (argument : GlobalReference scope spread) :
+      Translation scope (.assert_ (.comparison left [(.is_, .none_)]) none) ⟨callee, spread, target, argument⟩
+
+def StarredListAssertion.check (scope : Scope) :
+    (statement : Source.Stmt) → Option {plan // Translation scope statement plan}
+  | .assert_ (.comparison left [(.is_, .none_)]) none => do
+    let ⟨(callee, [(.unpackIterable, .name spread)]), shape⟩ ← callExpression? left | none
+    let target ← globalReference? scope callee
+    let argument ← globalReference? scope spread
+    return ⟨⟨callee, spread, target, argument⟩, .checked shape target argument⟩
+  | _ => none
+
 namespace ComparisonConjunction
 
 inductive Check (scope : Scope) where
@@ -1803,6 +1826,7 @@ inductive Action (scope : Scope) where
   | tryCalls (plan : ExceptionalTry.Plan (ExceptionalTry.ProtectedStep scope))
   | assertCall (plan : CallAssertion.Plan (CallArgument scope) (CallValue scope))
   | assertChainedMessage (test : CallAssertion.Plan (CallArgument scope) (CallValue scope)) (message : Name)
+  | assertStarredListNone (test : StarredListAssertion scope)
   | bindText (name : Name) (reference : GlobalReference scope name) (value : Core.Text)
   | bindDictionary (name : Name) (reference : GlobalReference scope name)
       (display : List Core.Module.Dictionary.Entry)
@@ -1972,6 +1996,10 @@ inductive Translation (tree : ScopeTree) : Nat → List Source.Stmt → List (Ac
       (checked : CallAssertion.MessageTranslation tree.scope statement (test, message))
       (remaining : Translation tree index rest tail) :
       Translation tree index (statement :: rest) (.assertChainedMessage test message :: tail)
+  | assertStarredListNone {index statement rest test tail}
+      (checked : StarredListAssertion.Translation tree.scope statement test)
+      (remaining : Translation tree index rest tail) :
+      Translation tree index (statement :: rest) (.assertStarredListNone test :: tail)
   | assertIntegerBuiltin {index statement test rest tail}
       (checked : IntegerBuiltinTranslation tree.scope statement test)
       (remaining : Translation tree index rest tail) :
@@ -2249,6 +2277,9 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
         (fun _ => CallAssertion.checkChained tree.scope statement) then
       let tail ← lowerPlan tree index rest receivers
       return ⟨.assertCall checked.val :: tail.val, .assertCall checked.property tail.property⟩
+    else if let some checked := StarredListAssertion.check tree.scope statement then
+      let tail ← lowerPlan tree index rest receivers
+      return ⟨.assertStarredListNone checked.val :: tail.val, .assertStarredListNone checked.property tail.property⟩
     else if let some checked := CallAssertion.checkChainedMessage tree.scope statement then
       let tail ← lowerPlan tree index rest receivers
       return ⟨.assertChainedMessage checked.val.1 checked.val.2 :: tail.val,

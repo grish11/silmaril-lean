@@ -127,6 +127,7 @@ inductive Instruction (scope : Scope) where
   | tryCalls (plan : ExceptionalTry.Plan (TryStep scope))
   | assertCall (plan : CallAssertionPlan)
   | assertChainedMessage (test : CallAssertionPlan) (message : String)
+  | assertStarredListNone (callee spread : String)
   | bindText (name : String) (value : Core.Text)
   | bindDictionary (name : String) (display : List Core.Module.Dictionary.Entry)
   | bindComputedDictionary (name : String) (items : List Argument)
@@ -461,6 +462,9 @@ def lowerInstructions {scope : Scope} (tree : Source.ScopeTree) (next : Nat) (ac
     let some checked := lowerCallAssertion test | throw .callOperand
     let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.assertChainedMessage checked message :: instructions, blocks)
+  | .assertStarredListNone test :: rest => do
+    let (instructions, blocks) ← lowerInstructions tree next rest manifest
+    return (.assertStarredListNone test.callee test.spread :: instructions, blocks)
   | .assertIntegerBuiltin test :: rest => do
     let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.assertIntegerBuiltin test :: instructions, blocks)
@@ -934,6 +938,7 @@ inductive TryState (scope : Scope) where
 inductive AssertionStage where
   | condition (messageFactory : String)
   | message
+  | returnedNone
 
 inductive State (scope : Scope) where
   | ready (session : Session) (instructions : List (Instruction scope))
@@ -1155,8 +1160,8 @@ def operandFailure : Core.Closure.Failure → Completion
   | .unsupportedCallable => .executorFault .unsupportedCallable
   | .unsupportedClass => .executorFault .unsupportedClass
 
-/-- Start the message only after the comparison returns false. Both phases
-preserve their actual reached session and deliver errors before changing phase. -/
+/-- Preserve the actual reached session. Check a returned singleton or
+start a lazy message only after a successful call. -/
 def settleChainedAssertion {scope : Scope} (stage : AssertionStage) (rest : List (Instruction scope))
     (observation : Core.Module.Functions.Observation) : State scope :=
   let reached := observation.residual
@@ -1169,10 +1174,31 @@ def settleChainedAssertion {scope : Scope} (stage : AssertionStage) (rest : List
     | .condition _, .bool true => .ready reached rest
     | .condition factory, .bool false => .callingAssertion (prepareAssertionMessage reached factory) .message rest
     | .condition _, _ => .finished reached .scalarProfile
+    | .returnedNone, .none => .ready reached rest
+    | .returnedNone, _ => .finished reached .assertionError
     | .message, value =>
       match value.assertionArgument? reached.heap with
       | some instanceValue => .finished reached (.raised (.raisedInstance instanceValue))
       | none => .finished reached (.executorFault .unsupportedAssertionMessage)
+
+/-- Select the callee, read the live list, and supply its exact elements in
+order. Nothing dispatches until this bounded preparation succeeds. The
+transient CPython argument vector has no published tuple identity. -/
+def prepareStarredListAssertion (session : Session) (callee spread : String) : Except Completion Invocation :=
+  let read := session.heap.lookupGlobal session.globals
+  match read callee with
+  | none => .error (.raised (.nameError callee))
+  | some selected =>
+    match read spread with
+    | none => .error (.raised (.nameError spread))
+    | some (.flatList object) =>
+      match session.heap.flatListContents? object with
+      | some contents =>
+        if contents.length ≤ 8 then
+          .ok (session.prepareCall .discard (.literal selected) (contents.map fun item => .literal (Value.ofTupleElement item)))
+        else .error .scalarProfile
+      | none => .error .scalarProfile
+    | some _ => .error .scalarProfile
 
 def bindTuple (session : Session) (name : String) (items : List Core.Closure.GlobalTupleItem)
     (trackClosed : Bool := false) : Except Completion Session :=
@@ -1339,6 +1365,10 @@ def advance {scope : Scope} (table : CodeTable) : State scope → List Event × 
     | .assertCall plan => ([], .calling (prepareCallAssertion session plan) rest)
     | .assertChainedMessage test message =>
       ([], .callingAssertion (prepareChainedCondition session test) (.condition message) rest)
+    | .assertStarredListNone callee spread =>
+      ([], match prepareStarredListAssertion session callee spread with
+        | .ok invocation => .callingAssertion invocation .returnedNone rest
+        | .error error => .finished session error)
     | .nestedCall destination name arguments =>
       ([], .calling (prepareNestedCall session destination name arguments) rest)
     | .chainedCall destination factory inputs arguments =>
