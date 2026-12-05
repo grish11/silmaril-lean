@@ -3748,9 +3748,29 @@ The continuation cannot jump back to its own label.
            branch.
          In both, the forward direction is valid and derivable, and the
          reverse is neither.
+       A preorder on primitives
+       ([`refinement_iff_valid_pre`](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/Preorder/Thms.lean)):
+       - the setting is a signature `PSig K P src trg` whose fibre `P k` of
+         primitives `src k → trg k` carries any `Preorder`. Equivalences and
+         cycles are allowed. The axioms are `op ⟨k, p⟩ t ⊑ op ⟨k, q⟩ t` for
+         `p ≤ q`;
+       - a primitive answers with the own-labelled traces of every primitive
+         below it. The axioms hold by inclusion of downsets;
+       - readback at request heads:
+         - the left head's own pending tag gives `p ≤ q` and equal operands;
+         - its own labelled exchange recovers the right continuation at the
+           same reply, whichever lower alternative of the right head supplied
+           it;
+         - contexts are reduced to atomic ones as for `lo ⊑ hi`;
+       - refinement over the preorder theory is exactly run inclusion and
+         exactly ordered strong Elgot validity, at every bound context.
+         Moreover `op p x ⊑ op q x` iff `p ≤ q` at an inhabited operand type;
+       - regression: the chain `a ≤ b ≤ c` composes to `a ⊑ c` and the
+         reverse fails; `d` is incomparable both ways; the cycle `e ≤ f ≤ e`
+         has `e ≠ f`; a two-request program refines one way only.
        Still open:
-       - arbitrary directed theories: several inequalities, non-primitive
-         sides, or primitives of different types;
+       - directed theories with non-primitive sides, comparisons across
+         primitive types, free names, or mixed purity;
        - an iteration completion of the native ordered syntactic model, as
          an alternative route.
     4. LetSeq, through `Morphism.SeqCase.embed_refinement`, once 1 to 3
