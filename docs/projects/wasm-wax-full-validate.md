@@ -178,7 +178,8 @@ On `fragF3` the checker is **sound** for it:
 - `checkBody_sound`: an accepted function body is typed (`BodyB`).
 
 `fragF3` is `fragF2` plus unreachable code, `unreachable`, `br`, `br_table`, `return`,
-`return_call*`, `throw`, `throw_ref` and `br_on_null`, closed under nesting.
+`return_call*`, `throw`, `throw_ref`, `br_on_null`, `try_table` and legacy `try`
+(handlers via `CatchesB`/`CatchAllB`), closed under nesting.
 
 For `br_table`, the proof shows that every listed label checks the same top operands
 (`sTop`, padded with `bot` below a polymorphic stack's bottom). `InstrB.brTable` then
@@ -204,12 +205,17 @@ claim is tested on the fixtures, not proved.
 To make the proofs possible, `checkCovered` is split into `checkTypes`, `checkDecls` and
 `checkCodes`, with the same checks in the same order.
 
+**Open obligations, stated as propositions** (`Validate/Obligations`,
+`Validate/MetadataJoin`; nothing depends on them):
+- `Task.typeDefsWf`: type definitions passing their checks imply `Wf`. Assuming it,
+  `checkTypes_eq_of_typeDefsWf` shows the run-time `checkWf` never rejects.
+- `Task.metadataReadback`: the writer's bytes of an output with accepted metadata decode
+  to `Norm.code` of its metadata. This is the byte-offset step.
+
 **Not proved yet:**
-- that type definitions passing their checks imply `Wf` (a structural proof about
-  `canonTable`);
 - completeness on unreachable code;
-- legacy `try`, the remaining `br_on_*` instructions, the conversions and the
-  descriptor casts;
+- the remaining `br_on_*` instructions (`br_on_non_null`, `br_on_cast*`), the
+  conversions, `ref.get_desc` and the descriptor casts;
 - module-level completeness (`BodyB` ⇒ `checkModule`).
 
 ## Metadata, separate from validity

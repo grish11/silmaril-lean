@@ -72,6 +72,15 @@ example : SeqOkB tableCtx #[] [.unreachable, .brTable [0] 1] [] [] #[] :=
   checkSeq_finish_sound (C := tableCtx) (is := [.unreachable, .brTable [0] 1]) (xs := [])
     (ι := #[]) (rs := []) (s' := { stk := [], unr := true, init := #[] }) (by decide) rfl rfl
 
+/-- Legacy `try` with a `catch` (starting from the tag's `i32`) and a `catch_all`, typed
+with the bottom-type judgement from the checker's acceptance. -/
+def tryLegacy : List BInstr :=
+  [.try () (some (.valType .i32)) [.const (.i32 1)] [(0, [])] (some [.const (.i32 2)])]
+
+example : SeqOkB tryCtx #[] tryLegacy [] [.i32] #[] :=
+  checkSeq_finish_sound (C := tryCtx) (is := tryLegacy) (xs := []) (ι := #[]) (rs := [.i32])
+    (s' := { stk := [.val .i32], init := #[] }) (by decide) rfl rfl
+
 /-! ## Well-formed type environments -/
 
 meta section
