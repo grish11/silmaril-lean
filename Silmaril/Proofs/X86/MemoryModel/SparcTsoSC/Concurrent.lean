@@ -111,7 +111,7 @@ end Structural
 
 section Erase
 
-variable {P₁ P₂ : Pomset.{w} (Act Addr Val)}
+variable {Lab : Type*} {P₁ P₂ : Pomset.{w} Lab}
 
 /-- `(P₁ ∥ P₂) \ inl m ≅ (P₁ \ m) ∥ P₂`. -/
 def eraseLeft (m : P₁.E) :

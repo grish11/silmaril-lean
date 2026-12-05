@@ -19,7 +19,9 @@ changes which terms are compared. A `WITNESS` certificate combines certificates
 for the domain formula and the instance with the checked `instantiatesAt` rule.
 A `SUFFICES ASSUME NEW x \in S PROVE P` certificate combines a certificate of
 the goal from `\A x \in S : P` with one of the instance of `P` at a rigid
-constant that `freshIn` shows the context does not mention. -/
+constant that `freshIn` shows the context does not mention. A `TAKE x \in S`
+step on the goal `\A y \in S : P` builds the same certificate, with the goal
+as the assertion. -/
 public theorem ExactCertificate.sound {V : Type u} {obligation : Obligation}
     (certificate : ExactCertificate obligation) (model : Interpretation V) :
     obligation.Valid model :=

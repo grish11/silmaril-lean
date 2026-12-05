@@ -41,7 +41,7 @@ observations transfer (`obs_recover_dyn`), synchronised faults (`SyncFault`) are
 ## Toward reordering
 
 `Drf/Own/Dyn/Thms` also records the structural commutation facts of `tso` that a first-race
-reordering argument for `Task.drfScPrim` (`Drf/Sync`) rearranges runs with: flushing one's own
+reordering argument (`Drf/Reorder`) rearranges runs with: flushing one's own
 oldest entry does not change one's view (`view_flushAt_self`); flushing another thread's entry
 changes a view only on that entry's bytes (`view_flushAt_other`); flushes of different threads
 on disjoint bytes commute (`flushAt_comm`); a flush commutes with another thread's buffered

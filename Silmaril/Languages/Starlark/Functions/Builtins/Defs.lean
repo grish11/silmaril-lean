@@ -37,6 +37,7 @@ def typeName : Lists.Value → String
   | .list _ => "list"
   | .tuple _ => "tuple"
   | .dict _ => "dict"
+  | .set _ => "set"
   | .function _ => "function"
   | .builtin _ => "builtin_function_or_method"
 

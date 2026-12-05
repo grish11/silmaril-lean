@@ -36,12 +36,14 @@ inductive Expr (layout : Core.Closure.Layout) where
   | readStockClass (receiver : Expr layout)
   | instanceDictionary (receiver : Expr layout)
   | readAttribute (receiver : Expr layout) (field : Name)
+  | explicitTypeNew (receiver subtype name bases namespaceArg : Expr layout)
   | dictionaryDisplay (entries : List Core.Module.Dictionary.Entry)
   | stockObjectNe (left right : Expr layout)
   /-- Equality against an integer literal in a message-free assertion. -/
   | eqInt (left : Expr layout) (right : Int)
   | eqText (left : Expr layout) (right : Core.Text)
   | eqTuple (left : Expr layout) (right : List (TupleItem layout))
+  | eqNames (left right : Expr layout)
   | eqItemInt (receiver : Expr layout) (key : Core.Text) (right : Int)
   | dictLacks (key : Core.Text) (receiver : Expr layout)
   | add (left right : Expr layout)
@@ -96,6 +98,19 @@ mutual
         ExprTranslation scope (.attribute (.name name) "__class__") (.readStockClass receiver)
     | instanceDictionary {name receiver} (read : ExprTranslation scope (.name name) receiver) :
         ExprTranslation scope (.attribute (.name name) "__dict__") (.instanceDictionary receiver)
+    | explicitTypeNew {r m n b s receiver subtype name bases namespaceArg}
+        (read : ExprTranslation scope (.name r) receiver) (cls : ExprTranslation scope (.name m) subtype)
+        (nm : ExprTranslation scope (.name n) name) (parents : ExprTranslation scope (.name b) bases)
+        (space : ExprTranslation scope (.name s) namespaceArg) :
+        ExprTranslation scope (.call (.attribute (.name r) "__new__") [.name m, .name n, .name b, .name s])
+          (.explicitTypeNew receiver subtype name bases namespaceArg)
+    | explicitTypeNewWith {r m n b s receiver subtype name bases namespaceArg}
+        (read : ExprTranslation scope (.name r) receiver) (cls : ExprTranslation scope (.name m) subtype)
+        (nm : ExprTranslation scope (.name n) name) (parents : ExprTranslation scope (.name b) bases)
+        (space : ExprTranslation scope (.name s) namespaceArg) :
+        ExprTranslation scope (.callWith (.attribute (.name r) "__new__")
+          [(.positional, .name m), (.positional, .name n), (.positional, .name b), (.positional, .name s)])
+            (.explicitTypeNew receiver subtype name bases namespaceArg)
     | readAttribute {name receiver field} (read : ExprTranslation scope (.name name) receiver)
         (ordinary : Class.readable field = true) :
         ExprTranslation scope (.attribute (.name name) field) (.readAttribute receiver field)
@@ -105,6 +120,9 @@ mutual
     | eqTuple {name left items right} (read : ExprTranslation scope (.name name) left)
         (checked : TupleItemsTranslation scope items right) :
         ExprTranslation scope (.comparison (.name name) [(.eq, .tuple items)]) (.eqTuple left right)
+    | eqNames {left right lhs rhs} (first : ExprTranslation scope (.name left) lhs)
+        (second : ExprTranslation scope (.name right) rhs) :
+        ExprTranslation scope (.comparison (.name left) [(.eq, .name right)]) (.eqNames lhs rhs)
     | eqItemInt {name receiver points key right}
         (read : ExprTranslation scope (.name name) receiver) (decoded : Core.Text.ofPoints? points = some key) :
         ExprTranslation scope (.comparison (.subscript (.name name) (.text points)) [(.eq, .integer right)])
@@ -210,6 +228,10 @@ mutual
       let lhs ← lowerExprWith scope allowGlobals (.name left)
       let rhs ← lowerExprWith scope allowGlobals (.name right)
       return ⟨.stockObjectNe lhs.val rhs.val, .stockObjectNe lhs.property rhs.property⟩
+    | .comparison (.name left) [(.eq, .name right)] => do
+      let lhs ← lowerExprWith scope allowGlobals (.name left)
+      let rhs ← lowerExprWith scope allowGlobals (.name right)
+      return ⟨.eqNames lhs.val rhs.val, .eqNames lhs.property rhs.property⟩
     | .comparison (.name name) [(.eq, .tuple items)] => do
       let left ← lowerExprWith scope allowGlobals (.name name)
       let right ← lowerTupleItems scope allowGlobals items
@@ -275,6 +297,17 @@ end
 checked operands as other reached displays, not prebuilt objects. -/
 def lowerReturnExpr (scope : Scope) (allowGlobals : Bool) : (source : Source.Expr) →
     Except Error {target // ExprTranslation scope source target}
+  | .call (.attribute (.name r) "__new__") [.name m, .name n, .name b, .name s] => do
+    let read key := lowerExprWith scope allowGlobals (.name key)
+    let (r, m, n, b, s) ← (·, ·, ·, ·, ·) <$> read r <*> read m <*> read n <*> read b <*> read s
+    return ⟨.explicitTypeNew r.val m.val n.val b.val s.val,
+      .explicitTypeNew r.property m.property n.property b.property s.property⟩
+  | .callWith (.attribute (.name r) "__new__")
+      [(.positional, .name m), (.positional, .name n), (.positional, .name b), (.positional, .name s)] => do
+    let read key := lowerExprWith scope allowGlobals (.name key)
+    let (r, m, n, b, s) ← (·, ·, ·, ·, ·) <$> read r <*> read m <*> read n <*> read b <*> read s
+    return ⟨.explicitTypeNew r.val m.val n.val b.val s.val,
+      .explicitTypeNewWith r.property m.property n.property b.property s.property⟩
   | .tuple items => (lowerTupleItems scope allowGlobals items).map fun checked =>
       ⟨.tuple checked.val, .tuple checked.property⟩
   | .dictionary entries => lowerDictionaryArgument scope entries
@@ -345,14 +378,13 @@ def checkParameters (scope : Scope) (declaration : List Source.Parameter) :
     else throw (.scopeTree scope.context.path)
   else throw .parameterProfile
 
-/-- Lay out the two fixed formals and optional keyword-dict formal of a
-retained `__prepare__`. This is the bound frame layout, not a call binder:
-there is no executable entry into this hook in the checked class profile. -/
-def prepareFormals? (scope : Scope) (source : List Source.Parameter) :
+/-- Lay out the fixed formals and optional keyword-dict formal of one
+retained hook. This is not a call binder. -/
+def hookFormals? (arity : Nat) (scope : Scope) (source : List Source.Parameter) :
     Option (Parameters (frameLayout scope) × Option Name) := do
-  let first :: second :: tail := source | none
-  if !(fixed first && fixed second) then none else
-    let keywords ← match tail with
+  let positional := source.take arity
+  if positional.length != arity || !positional.all fixed then none else
+    let keywords ← match source.drop arity with
       | [] => some none
       | [rest] => match rest.kind with
         | .varKeyword => if rest.defaultValue.isNone && rest.annotation.isNone then some (some rest.name) else none
@@ -613,7 +645,7 @@ def classPlan? (parent child : Scope) (allowGlobals : Bool) (name : Name)
   if child.context.kind != .class_ || Class.reserved name then none else
     let base ← classBase? parent allowGlobals bases
     let assignments ← classAssignments? parent child body
-    return ⟨name, base.toList.map .single, assignments, none, none, none⟩
+    return ⟨name, base.toList.map .single, assignments, none, none, none, []⟩
 
 structure ClassMethodSource (source : List Source.Stmt) where
   before : List Source.Stmt

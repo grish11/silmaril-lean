@@ -1,0 +1,95 @@
+module
+
+public import Silmaril.Wasm.Binaryen.Toolkit.WatSyntaxTotal.Defs
+public import Silmaril.Wasm.Binaryen.Toolkit.WatSyntaxSound
+public import Silmaril.Wasm.Binaryen.Toolkit.WatRenderComplete
+import Silmaril.Proofs.Wasm.Binaryen.Toolkit.WatSyntaxTotal.Module
+
+/-! # Totality of canonical WAT syntax on `WatProfile`
+
+**Module/tree contract.** On every module of the profile (`WatSyntaxTotal/Defs.lean`),
+`Wat.moduleSyntax?` succeeds with a `WatDocument` (`moduleSyntax?_total`). Composed with the
+lexical layer (`renderWatDocument?_complete`) and the existing soundness theorem
+(`moduleSyntax?_sound`), the canonical renderer prints a text that encodes the module in the Core
+3.0 text grammar (`renderModule_complete`).
+
+The production lemmas below are the contract for the text-parser read-back (L2): each names a
+syntax builder, the profile condition it needs, and states that the builder succeeds with
+printable output. `Out o` and `OutL o` are "`o` is `some` of printable output".
+-/
+
+@[expose] public section
+
+namespace Silmaril.Wasm.Binaryen.Toolkit.Wat.Total
+
+open Silmaril Silmaril.Wasm Silmaril.Wasm.Text
+
+/-! ## Productions -/
+
+theorem valueSyntax?_total (t : ValType) : Out (valueSyntax? t) :=
+  Proofs.Wasm.Binaryen.Toolkit.WatSyntaxTotal.valueSyntax?_out t
+
+theorem refSyntax?_total (r : RefType) : Out (refSyntax? r) :=
+  Proofs.Wasm.Binaryen.Toolkit.WatSyntaxTotal.refSyntax?_out r
+
+theorem typeSyntax?_total {rt : RecType} (h : RecTypeOK rt) : Out (typeSyntax? rt) :=
+  Proofs.Wasm.Binaryen.Toolkit.WatSyntaxTotal.typeSyntax?_out h
+
+theorem instructionSyntax?_total {i : Instr} (h : Leaf i) : OutL (instructionSyntax? i) :=
+  Proofs.Wasm.Binaryen.Toolkit.WatSyntaxTotal.leaf_out h
+
+theorem constantSyntax?_total {e : Expr} (h : ConstOK e) : OutL (constantSyntax? e) :=
+  Proofs.Wasm.Binaryen.Toolkit.WatSyntaxTotal.constantSyntax?_out h
+
+/-- Instruction trees, in any context that resolves the module's function types. -/
+theorem instructionTreeAt?_total {m : Wasm.Module} {i : Instr} (h : InstrOK m i)
+    {I : Text.Core.IdCtx} (hI : CtxFor m I) :
+    OutL (instructionTreeAt? I i) :=
+  Proofs.Wasm.Binaryen.Toolkit.WatSyntaxTotal.treeAt?_out h hI
+
+theorem importSyntax?_total {m : Wasm.Module} {im : Import} (h : ImportOK m im) :
+    Out (importSyntax? (moduleContextAll m) im) :=
+  Proofs.Wasm.Binaryen.Toolkit.WatSyntaxTotal.importSyntax?_out
+    (Proofs.Wasm.Binaryen.Toolkit.WatSyntaxTotal.ctxFor_moduleContextAll m) h
+
+theorem functionSyntax?_total {m : Wasm.Module} {f : Func} (h : FuncOK m f) :
+    Out (functionSyntax? (moduleContextAll m) f) :=
+  Proofs.Wasm.Binaryen.Toolkit.WatSyntaxTotal.functionSyntax?_out
+    (Proofs.Wasm.Binaryen.Toolkit.WatSyntaxTotal.ctxFor_moduleContextAll m)
+    (Proofs.Wasm.Binaryen.Toolkit.WatSyntaxTotal.anon_moduleContextAll m) h
+
+theorem globalSyntax?_total {g : Global} (h : GlobalOK g) : Out (globalSyntax? g) :=
+  Proofs.Wasm.Binaryen.Toolkit.WatSyntaxTotal.globalSyntax?_out h
+
+theorem tableSyntax?_total {t : Table} (h : TableOK t) : Out (tableSyntax? t) :=
+  Proofs.Wasm.Binaryen.Toolkit.WatSyntaxTotal.tableSyntax?_out h
+
+theorem memorySyntax?_total (mt : MemoryType) : Out (memorySyntax? mt) :=
+  Proofs.Wasm.Binaryen.Toolkit.WatSyntaxTotal.memorySyntax?_out mt
+
+theorem dataSyntax?_total {d : Data} (h : DataOK d) : Out (dataSyntax? d) :=
+  Proofs.Wasm.Binaryen.Toolkit.WatSyntaxTotal.dataSyntax?_out h
+
+theorem elemSyntax?_total {e : Elem} (h : ElemOK e) : Out (elemSyntax? e) :=
+  Proofs.Wasm.Binaryen.Toolkit.WatSyntaxTotal.elemSyntax?_out h
+
+theorem exportSyntax?_total {e : Export} (h : NameOK e.name) : Out (exportSyntax? e) :=
+  Proofs.Wasm.Binaryen.Toolkit.WatSyntaxTotal.exportSyntax?_out h
+
+/-! ## Modules -/
+
+/-- **Totality and admissibility.** -/
+theorem moduleSyntax?_total {m : Wasm.Module} (h : WatProfile m) :
+    ∃ x, moduleSyntax? m = some x ∧ WatDocument x :=
+  Proofs.Wasm.Binaryen.Toolkit.WatSyntaxTotal.moduleSyntax?_out h
+
+/-- **End to end.** The canonical renderer prints every module of the profile, and the text
+encodes the module in the Core 3.0 text grammar. -/
+theorem renderModule_complete {m : Wasm.Module} (h : WatProfile m) :
+    ∃ x text, moduleSyntax? m = some x ∧ renderWatDocument? x = some text ∧
+      Text.Core.Encodes text m := by
+  obtain ⟨x, hx, hd⟩ := moduleSyntax?_total h
+  obtain ⟨text, ht, hlex⟩ := renderWatDocument?_complete hd
+  exact ⟨x, text, hx, ht, x, hlex, moduleSyntax?_sound hx⟩
+
+end Silmaril.Wasm.Binaryen.Toolkit.Wat.Total
