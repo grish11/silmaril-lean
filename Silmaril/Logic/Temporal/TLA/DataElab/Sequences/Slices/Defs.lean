@@ -4,15 +4,17 @@ public import Silmaril.Logic.Temporal.TLA.DataElab.Sequences.Defs
 import all Silmaril.Logic.Temporal.TLA.DataElab.Defs
 import all Silmaril.Logic.Temporal.TLA.DataElab.Endpoints.Defs
 
-/-! Source interpretation of the pinned Sequences `\o` and `SubSeq`.
+/-! Source interpretation of the pinned Sequences `\o` and `SubSeq`, and,
+in the mixed profile, `Append`, `Head` and `Tail`.
 
-Both operators, and the `Len` that `\o` calls, expand from their own parsed
-bodies in the pinned Sequences module. No Sequences declaration has a direct
-interpretation: only the pinned Naturals stubs are primitives, at their parsed
-declaration IDs. The other Sequences declarations are withheld here, so
-selecting `Seq`, `Append`, `Head` or `Tail` reports a missing primitive at its
-pinned ID, and `SelectSeq`, with its operator argument, an unsupported
-primitive signature. -/
+Every admitted operator, and the `Len` that `\o` and `Tail` call, expands
+from its own parsed body in the pinned Sequences module. No Sequences
+declaration has a direct interpretation: only the pinned Naturals stubs are
+primitives, at their parsed declaration IDs. The other Sequences
+declarations are withheld. In the slices profile, selecting `Seq`, `Append`,
+`Head` or `Tail` reports a missing primitive at its pinned ID; in the mixed
+profile only `Seq` does. In both, `SelectSeq`, with its operator argument,
+reports an unsupported primitive signature. -/
 
 namespace Silmaril.Logic.Temporal.TLA.DataElab.Sequences.Slices
 
@@ -26,10 +28,29 @@ local macro "resolve_numeric" : tactic => `(tactic|
 
 @[expose] public section
 
-/-- Unit indices of `Len`, `s \o t` and `SubSeq` in the pinned Sequences module. -/
+/-- Unit indices of `Len`, `s \o t`, `Append`, `Head`, `Tail` and `SubSeq` in
+the pinned Sequences module. -/
 def lenUnit : Nat := 2
 def concatUnit : Nat := 3
+def appendUnit : Nat := 4
+def headUnit : Nat := 5
+def tailUnit : Nat := 6
 def subSeqUnit : Nat := 7
+
+/-- Which pinned Sequences bodies expand. `slices` admits `Len`, `\o` and
+`SubSeq`; `mixed` also admits `Append`, `Head` and `Tail`. -/
+inductive Profile where
+  | slices
+  | mixed
+  deriving DecidableEq, Repr
+
+def Profile.units : Profile → List Nat
+  | .slices => [lenUnit, concatUnit, subSeqUnit]
+  | .mixed => [lenUnit, concatUnit, appendUnit, headUnit, tailUnit, subSeqUnit]
+
+/-- The pinned Sequences declarations that expand from their bodies in the profile. -/
+def Profile.admits (profile : Profile) (id : BindingId) : Bool :=
+  profile.units.any fun unit => id == .declared ⟨Sequences.sequencesId, [.unit unit]⟩
 
 /-- The caller attests that both trees came from the unedited standard sources
 at `Sequences.revision`. The source check script verifies the exact fixture bytes. -/
@@ -46,10 +67,8 @@ structure Checked where
 def signature : ExternalSignature := fun id =>
   (Sequences.parsedNumericAt id).map NumericPrimitive.arity
 
-/-- The Sequences declarations that expand from their pinned bodies. -/
-def admitted (id : BindingId) : Bool :=
-  [lenUnit, concatUnit, subSeqUnit].any fun unit => id == .declared ⟨Sequences.sequencesId, [.unit unit]⟩
-
+/-- The Sequences declarations that expand from their pinned bodies in the slices profile. -/
+def admitted (id : BindingId) : Bool := Profile.slices.admits id
 
 /-! ### Expanded body shapes
 
@@ -98,6 +117,29 @@ def subSeqTerm (key : Nat) (s m₁ n m₂ : Expr) : Expr :=
     (intervalTerm (.numeral 1) (plusTerm (.numeral 1) (minusTerm n m₁)))
     (.index rfl s (plusTerm (.witness key) (minusTerm m₂ (.numeral 1))))
 
+/-- `Append(s, e) == s \o <<e>>`: the pinned `\o` body with `t₁ = <<e₁>>` and
+`t₂ = <<e₂>>`. Its constructor keeps the `\o` site and binder. -/
+def appendTerm (key a b c d : Nat) (s₁ e₁ s₂ s₃ e₂ s₄ : Expr) : Expr :=
+  concatTerm key a b c d s₁ (.tuple rfl [e₁]) s₂ s₃ (.tuple rfl [e₂]) s₄
+
+/-- `Head(s) == s[1]`. -/
+def headTerm (s : Expr) : Expr := .index rfl s (.numeral 1)
+
+/-- The site of the function constructor in the single arm of the pinned `Tail` body. -/
+def tailArmSite : Site := (bodySite tailUnit).child (.arm 0) |>.child (.operand 1)
+
+/-- The arm `[i \in 1..(Len(s)-1) |-> s[i+1]]` of the pinned `Tail` body.
+`s₂` is the copy of `s` under `Len` and `s₃` the indexed one. -/
+def tailArmTerm (key slot : Nat) (s₂ s₃ : Expr) : Expr :=
+  .function rfl tailArmSite (.declared (tailArmSite.child (.bound 0) |>.child (.binder 0))) key
+    (intervalTerm (.numeral 1) (minusTerm (lenTerm slot s₂) (.numeral 1)))
+    (.index rfl s₃ (plusTerm (.witness key) (.numeral 1)))
+
+/-- `Tail(s) == CASE s # << >> -> [i \in 1..(Len(s)-1) |-> s[i+1]]`, with no
+OTHER. `s₁` is the guard's copy of `s`. -/
+def tailTerm (key slot : Nat) (s₁ s₂ s₃ : Expr) : Expr :=
+  .cases [(.eq true s₁ (.tuple rfl []), tailArmTerm key slot s₂ s₃)] none
+
 end
 
 public def resolve (standards : Standards) (inputs : Registry) (root : ModuleId) :
@@ -108,21 +150,29 @@ public def resolve (standards : Standards) (inputs : Registry) (root : ModuleId)
       inputs) root
   return ⟨registry⟩
 
-private def bindPrimitive (id : BindingId) : Bool :=
+private def bindPrimitive (profile : Profile) (id : BindingId) : Bool :=
   if let .declared site := id then
     -- Parsed Naturals bodies are tool stubs, and the unadmitted Sequences
-    -- declarations are outside this slice. Neither expands.
+    -- declarations are outside the profile. Neither expands.
     site.moduleId == Sequences.naturalsId ||
-      (site.moduleId == Sequences.sequencesId && !admitted id)
+      (site.moduleId == Sequences.sequencesId && !profile.admits id)
   else false
 
 /-- Select a closed state expression with the ordinary collection lowering.
-`Len`, `\o` and `SubSeq` expand from their pinned bodies. The other Sequences
-declarations and the unadmitted Naturals stubs fail at their pinned IDs. -/
-public def Checked.lowerState (checked : Checked) (maxDepth : Nat) (id : BindingId) :
+The profile's admitted Sequences declarations expand from their pinned
+bodies. The other Sequences declarations and the unadmitted Naturals stubs
+fail at their pinned IDs. The default is the slices profile.
+
+A qualified call such as `Q!SubSeq(s, m, n)` or `Q!\o(s, t)` goes through the
+checked INSTANCE replay: the resolved member names its home declaration, the
+instance's substitutions are prepared in the caller's frame, and the home
+body expands with the same admission and primitive tests as an unqualified
+call. -/
+public def Checked.lowerState (checked : Checked) (maxDepth : Nat) (id : BindingId)
+    (profile : Profile := .slices) :
     Except Endpoints.Diagnostic (CheckedExpr signature .collections) :=
   Endpoints.lowerStateIn checked.registry [] signature .collections maxDepth id
-    { parsedPrimitive := bindPrimitive }
+    { parsedPrimitive := bindPrimitive profile } (allowInstances := true)
 
 private noncomputable def interpret (policy : Policy.{u}) (arity : Nat) :
     (op : Option NumericPrimitive) → op.map NumericPrimitive.arity = some arity →

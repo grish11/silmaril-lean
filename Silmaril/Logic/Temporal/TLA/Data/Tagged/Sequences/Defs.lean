@@ -80,6 +80,11 @@ noncomputable def Value.subSeq (policy : Unspecified.{u}) (s : Value.{u}) (m n :
   .function (Graph.ofFn (SetData.intRange 1 (1 + (n - m))) fun i =>
     apply policy s (add policy i (sub policy (integer m) (integer 1))))
 
+/-- The arm of the pinned `Tail(s) == CASE s # << >> -> [i \in 1..(Len(s)-1) |-> s[i+1]]`
+at an integer length `n`. Like `Value.subSeq`, it is defined for every `s`. -/
+noncomputable def Value.tailBody (policy : Unspecified.{u}) (s : Value.{u}) (n : Int) : Value.{u} :=
+  .function (Graph.ofFn (SetData.intRange 1 (n - 1)) fun i => apply policy s (add policy i (integer 1)))
+
 /-- The prefix recurrence in `Sequences.SelectSeq`: start with the empty
 sequence and append the current element when the test holds. The fold visits
 the entries at keys `1` through `Len(s)` in order. -/

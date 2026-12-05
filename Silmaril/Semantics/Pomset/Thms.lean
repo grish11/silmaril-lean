@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Semantics.Pomset.Defs
 import Silmaril.Proofs.Semantics.Pomset.Basic
+import Silmaril.Proofs.Semantics.Pomset.Linearization
 
 /-!
 # Pomsets: laws
@@ -32,6 +33,9 @@ def refl (P : Pomset.{u} L) : Iso P P := Proofs.Semantics.Pomset.isoRefl P
 /-- Inverse isomorphism. -/
 def symm {P : Pomset.{u} L} {Q : Pomset.{w} L} (e : Iso P Q) : Iso Q P :=
   Proofs.Semantics.Pomset.isoSymm e
+
+theorem refl_toEquiv (P : Pomset.{u} L) : (Iso.refl P).toEquiv = Equiv.refl P.E :=
+  Equiv.ext fun _ => rfl
 
 theorem symm_toEquiv {P : Pomset.{u} L} {Q : Pomset.{w} L} (e : Iso P Q) :
     e.symm.toEquiv = e.toEquiv.symm :=
@@ -151,10 +155,88 @@ def omegaSeqUnfold (Q : ℕ → Pomset.{u} L) :
     Iso (omegaSeq Q) (seq (Q 0) (omegaSeq fun n => Q (n + 1))) :=
   Proofs.Semantics.Pomset.omegaSeqUnfold Q
 
+/-- ω-fold `;` respects componentwise isomorphism. -/
+def omegaSeqCongr {Q : ℕ → Pomset.{u} L} {Q' : ℕ → Pomset.{w} L} (e : ∀ n, Iso (Q n) (Q' n)) :
+    Iso (omegaSeq Q) (omegaSeq Q') :=
+  Proofs.Semantics.Pomset.omegaSeqCongr e
+
 theorem isLinear_ofList (l : List L) : (ofList l).IsLinear :=
   Proofs.Semantics.Pomset.isLinear_ofList l
 
 theorem finiteHeight_ofList (l : List L) : (ofList l).FiniteHeight :=
   Proofs.Semantics.Pomset.finiteHeight_ofList l
+
+/-! ### Linearisations
+
+`IsLinearization P Λ` is the paper's `Λ ∈ Lin(P)`. Linearisations transport along `Iso`,
+exist only for finite pomsets, and split along `;`: a linearisation of `P;Q` is one of
+`P` followed by one of `Q`, and conversely. Proofs are in
+`Silmaril.Proofs.Semantics.Pomset.Linearization`. -/
+
+namespace IsLinearization
+
+variable {α : Type v}
+
+theorem finite {P : Pomset.{u} α} {Λ : List α} (h : P.IsLinearization Λ) : Finite P.E :=
+  Proofs.Semantics.Pomset.Linearization.lin_finite h
+
+theorem of_iso {P : Pomset.{u} α} {Q : Pomset.{w} α} {Λ : List α}
+    (h : P.IsLinearization Λ) (e : Iso P Q) : Q.IsLinearization Λ :=
+  Proofs.Semantics.Pomset.Linearization.lin_of_iso h e
+
+/-- Every entry of a linearisation labels an event. -/
+theorem exists_label {P : Pomset.{u} α} {Λ : List α} (h : P.IsLinearization Λ) {a : α}
+    (ha : a ∈ Λ) : ∃ e, P.label e = a :=
+  Proofs.Semantics.Pomset.Linearization.lin_label_mem h ha
+
+/-- The only linearisation of a list pomset is the list. -/
+theorem eq_of_ofList {l Λ : List α} (h : (ofList l).IsLinearization Λ) : Λ = l :=
+  Proofs.Semantics.Pomset.Linearization.lin_ofList h
+
+/-- The only linearisation of `{a}` is `[a]`. -/
+theorem eq_of_single {a : α} {Λ : List α} (h : (single.{u} a).IsLinearization Λ) :
+    Λ = [a] :=
+  Proofs.Semantics.Pomset.Linearization.lin_single h
+
+/-- A linearisation of a concatenation splits into linearisations of its operands. -/
+theorem split_concat {P Q : Pomset.{u} α} {Λ : List α} (h : (concat P Q).IsLinearization Λ) :
+    ∃ Λ₁ Λ₂, Λ = Λ₁ ++ Λ₂ ∧ P.IsLinearization Λ₁ ∧ Q.IsLinearization Λ₂ :=
+  Proofs.Semantics.Pomset.Linearization.lin_concat h
+
+/-- A linearisation of `P;Q` is a linearisation of `P` followed by one of `Q`. -/
+theorem split_seq {P Q : Pomset.{u} α} {Λ : List α} (h : (seq P Q).IsLinearization Λ) :
+    ∃ Λ₁ Λ₂, Λ = Λ₁ ++ Λ₂ ∧ P.IsLinearization Λ₁ ∧ Q.IsLinearization Λ₂ :=
+  Proofs.Semantics.Pomset.Linearization.lin_seq h
+
+theorem concat_append {P Q : Pomset.{u} α} {Λ₁ Λ₂ : List α} (h₁ : P.IsLinearization Λ₁)
+    (h₂ : Q.IsLinearization Λ₂) : (concat P Q).IsLinearization (Λ₁ ++ Λ₂) :=
+  Proofs.Semantics.Pomset.Linearization.lin_concat_append h₁ h₂
+
+theorem seq_append {P Q : Pomset.{u} α} {Λ₁ Λ₂ : List α} (h₁ : P.IsLinearization Λ₁)
+    (h₂ : Q.IsLinearization Λ₂) : (seq P Q).IsLinearization (Λ₁ ++ Λ₂) :=
+  Proofs.Semantics.Pomset.Linearization.lin_seq_append h₁ h₂
+
+end IsLinearization
+
+/-- An infinite pomset has no linearisation. -/
+theorem not_isLinearization_of_infinite {α : Type v} {P : Pomset.{u} α} (hP : ¬ Finite P.E)
+    (Λ : List α) : ¬ P.IsLinearization Λ :=
+  Proofs.Semantics.Pomset.Linearization.not_lin_of_infinite hP Λ
+
+theorem isLinearization_ofList {α : Type v} (l : List α) : (ofList l).IsLinearization l :=
+  Proofs.Semantics.Pomset.Linearization.lin_ofList_self l
+
+theorem isLinearization_single {α : Type v} (a : α) : (single.{u} a).IsLinearization [a] :=
+  Proofs.Semantics.Pomset.Linearization.lin_single_self a
+
+/-- Every event label of `P;Q` is one of `P` or of `Q`. -/
+theorem seq_label_cases {α : Type v} {P Q : Pomset.{u} α} (e : (seq P Q).E) :
+    (∃ a, (seq P Q).label e = P.label a) ∨ ∃ b, (seq P Q).label e = Q.label b :=
+  Proofs.Semantics.Pomset.Linearization.seq_label e
+
+/-- Every event label of `P ∥ Q` is one of `P` or of `Q`. -/
+theorem par_label_cases {α : Type v} {P Q : Pomset.{u} α} (e : (par P Q).E) :
+    (∃ a, (par P Q).label e = P.label a) ∨ ∃ b, (par P Q).label e = Q.label b :=
+  Proofs.Semantics.Pomset.Linearization.par_label e
 
 end Silmaril.Semantics.Pomset

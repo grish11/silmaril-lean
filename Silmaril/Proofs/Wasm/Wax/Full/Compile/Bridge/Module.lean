@@ -30,138 +30,6 @@ theorem toCoreImport_eq_ok {t : Target.Import} {i : Silmaril.Wasm.Import} :
   · rintro ⟨e', rfl, he⟩; cases he; exact ⟨rfl, rfl, rfl⟩
   · rintro ⟨rfl, rfl, rfl⟩; exact ⟨e, rfl, rfl⟩
 
-theorem regroupImports_eq_ok : ∀ (sh : List ImportShape) (is : List Target.Import)
-    (es : List Target.ImportEntry), regroupImports sh is = .ok es ↔
-      es.flatMap Target.ImportEntry.flatten = is ∧ es.map ImportShape.of = sh := by
-  intro sh
-  induction sh with
-  | nil =>
-    intro is es
-    cases is <;> cases es <;> simp [regroupImports]
-  | cons s sh ih =>
-    intro is es
-    cases s with
-    | single =>
-      cases is with
-      | nil =>
-        cases es with
-        | nil => simp [regroupImports]
-        | cons e es =>
-          cases e <;> simp [regroupImports, ImportShape.of, Target.ImportEntry.flatten]
-      | cons i is =>
-        cases es with
-        | nil => simp [regroupImports]
-        | cons e es =>
-          cases e <;> simp [regroupImports, ImportShape.of, Target.ImportEntry.flatten, ih]
-          grind
-    | group1 m n =>
-      simp only [regroupImports]
-      split
-      · rename_i hc
-        obtain ⟨hlen, hall⟩ := hc
-        simp only [List.all_eq_true, beq_iff_eq] at hall
-        simp only [bind_eq_ok, ok_eq_ok, ih]
-        constructor
-        · rintro ⟨es', ⟨h1, h2⟩, rfl⟩
-          refine ⟨?_, by simp only [List.map_cons, ImportShape.of, List.length_map, hlen, h2]⟩
-          simp only [List.flatMap_cons, Target.ImportEntry.flatten, List.map_map, h1]
-          conv_rhs => rw [← List.take_append_drop n is]
-          congr 1
-          conv_rhs => rw [← List.map_id (is.take n)]
-          exact List.map_congr_left fun i hi => by have := hall i hi; cases i; simp_all
-        · rintro ⟨h1, h2⟩
-          cases es with
-          | nil => simp at h2
-          | cons e es =>
-            simp only [List.map_cons, List.cons.injEq] at h2
-            obtain ⟨he, rfl⟩ := h2
-            cases e with
-            | single => simp [ImportShape.of] at he
-            | group2 => simp [ImportShape.of] at he
-            | group1 m' items =>
-              simp only [ImportShape.of, ImportShape.group1.injEq] at he
-              obtain ⟨rfl, rfl⟩ := he
-              simp only [List.flatMap_cons, Target.ImportEntry.flatten] at h1
-              subst h1
-              refine ⟨es, ⟨?_, rfl⟩, ?_⟩
-              · simp
-              · simp only [List.take_left', List.length_map, List.map_map]
-                congr 2
-                conv_rhs => rw [← List.map_id items]
-                exact List.map_congr_left fun _ _ => rfl
-      · rename_i hc
-        simp only [error_ne_ok, false_iff, not_and]
-        intro h1 h2
-        apply hc
-        cases es with
-        | nil => simp at h2
-        | cons e es =>
-          simp only [List.map_cons, List.cons.injEq] at h2
-          obtain ⟨he, -⟩ := h2
-          cases e with
-          | single => simp [ImportShape.of] at he
-          | group2 => simp [ImportShape.of] at he
-          | group1 m' items =>
-            simp only [ImportShape.of, ImportShape.group1.injEq] at he
-            obtain ⟨rfl, rfl⟩ := he
-            simp only [List.flatMap_cons, Target.ImportEntry.flatten] at h1
-            subst h1
-            simp
-    | group2 m d n =>
-      simp only [regroupImports]
-      split
-      · rename_i hc
-        obtain ⟨hlen, hall⟩ := hc
-        simp only [List.all_eq_true, Bool.and_eq_true, beq_iff_eq] at hall
-        simp only [bind_eq_ok, ok_eq_ok, ih]
-        constructor
-        · rintro ⟨es', ⟨h1, h2⟩, rfl⟩
-          refine ⟨?_, by simp only [List.map_cons, ImportShape.of, List.length_map, hlen, h2]⟩
-          simp only [List.flatMap_cons, Target.ImportEntry.flatten, List.map_map, h1]
-          conv_rhs => rw [← List.take_append_drop n is]
-          congr 1
-          conv_rhs => rw [← List.map_id (is.take n)]
-          exact List.map_congr_left fun i hi => by have := hall i hi; cases i; simp_all
-        · rintro ⟨h1, h2⟩
-          cases es with
-          | nil => simp at h2
-          | cons e es =>
-            simp only [List.map_cons, List.cons.injEq] at h2
-            obtain ⟨he, rfl⟩ := h2
-            cases e with
-            | single => simp [ImportShape.of] at he
-            | group1 => simp [ImportShape.of] at he
-            | group2 m' d' names =>
-              simp only [ImportShape.of, ImportShape.group2.injEq] at he
-              obtain ⟨rfl, rfl, rfl⟩ := he
-              simp only [List.flatMap_cons, Target.ImportEntry.flatten] at h1
-              subst h1
-              refine ⟨es, ⟨?_, rfl⟩, ?_⟩
-              · simp
-              · simp only [List.take_left', List.length_map, List.map_map]
-                congr 2
-                conv_rhs => rw [← List.map_id names]
-                exact List.map_congr_left fun _ _ => rfl
-      · rename_i hc
-        simp only [error_ne_ok, false_iff, not_and]
-        intro h1 h2
-        apply hc
-        cases es with
-        | nil => simp at h2
-        | cons e es =>
-          simp only [List.map_cons, List.cons.injEq] at h2
-          obtain ⟨he, -⟩ := h2
-          cases e with
-          | single => simp [ImportShape.of] at he
-          | group1 => simp [ImportShape.of] at he
-          | group2 m' d' names =>
-            simp only [ImportShape.of, ImportShape.group2.injEq] at he
-            obtain ⟨rfl, rfl, rfl⟩ := he
-            simp only [List.flatMap_cons, Target.ImportEntry.flatten] at h1
-            subst h1
-            simp
-
-
 theorem toCoreExport_eq_ok {t : Target.Export} {e : Silmaril.Wasm.Export} :
     toCoreExport t = .ok e ↔ toTargetExport e = t := by
   obtain ⟨n, k, x⟩ := t
@@ -170,37 +38,33 @@ theorem toCoreExport_eq_ok {t : Target.Export} {e : Silmaril.Wasm.Export} :
     simp [toCoreExport, toTargetExport, toCoreIdx_eq_ok] <;> grind
 
 theorem toCoreFuncs_eq_ok : ∀ (ts : List Nat) (cs : List Target.Code)
-    (fs : List Silmaril.Wasm.Func) (ps : List (Option Target.Priority)),
-    toCoreFuncs ts cs = .ok (fs, ps) ↔ toTargetFuncs fs ps = .ok (ts, cs)
-  | [], [], fs, ps => by cases fs <;> cases ps <;> simp [toCoreFuncs, toTargetFuncs]
-  | [], _ :: _, fs, ps => by
-    cases fs <;> cases ps <;> simp [toCoreFuncs, toTargetFuncs]
-  | _ :: _, [], fs, ps => by
-    cases fs <;> cases ps <;> simp [toCoreFuncs, toTargetFuncs]
-  | t :: ts, c :: cs, fs, ps => by
-    obtain ⟨ls, b, p⟩ := c
+    (fs : List Silmaril.Wasm.Func), toCoreFuncs ts cs = .ok fs ↔ toTargetFuncs fs = .ok (ts, cs)
+  | [], [], fs => by cases fs <;> simp [toCoreFuncs, toTargetFuncs]
+  | [], _ :: _, fs => by
+    cases fs <;> simp [toCoreFuncs, toTargetFuncs]
+  | _ :: _, [], fs => by
+    cases fs <;> simp [toCoreFuncs, toTargetFuncs]
+  | t :: ts, c :: cs, fs => by
+    obtain ⟨ls, b⟩ := c
     have hl := mapRes_eq_ok (fun _ _ => toCoreVal_eq_ok) ls
     cases fs with
-    | nil => cases ps <;> simp [toCoreFuncs, toTargetFuncs]
+    | nil => simp [toCoreFuncs, toTargetFuncs]
     | cons f fs =>
-      cases ps with
-      | nil => simp [toCoreFuncs, toTargetFuncs]
-      | cons p' ps =>
-        obtain ⟨ty, ls', b'⟩ := f
-        simp only [toCoreFuncs, toTargetFuncs, bind_eq_ok, ok_eq_ok, toCoreIdx_eq_ok, hl,
-          toCoreInstrs_eq_ok]
-        constructor
-        · rintro ⟨ty', rfl, ls'', rfl, b'', hb, ⟨fs', ps'⟩, hr, he⟩
-          simp only [Prod.mk.injEq, List.cons.injEq] at he
-          obtain ⟨⟨hf, rfl⟩, rfl, rfl⟩ := he
-          cases hf
-          rw [toCoreFuncs_eq_ok] at hr
-          exact ⟨_, hb, _, hr, rfl⟩
-        · rintro ⟨b'', hb, ⟨ts', cs'⟩, hr, he⟩
-          simp only [Prod.mk.injEq, List.cons.injEq, Target.Code.mk.injEq] at he
-          obtain ⟨⟨rfl, rfl⟩, ⟨rfl, rfl, rfl⟩, rfl⟩ := he
-          rw [← toCoreFuncs_eq_ok] at hr
-          exact ⟨ty, rfl, ls', rfl, b', hb, _, hr, rfl⟩
+      obtain ⟨ty, ls', b'⟩ := f
+      simp only [toCoreFuncs, toTargetFuncs, bind_eq_ok, ok_eq_ok, toCoreIdx_eq_ok, hl,
+        toCoreInstrs_eq_ok]
+      constructor
+      · rintro ⟨ty', rfl, ls'', rfl, b'', hb, fs', hr, he⟩
+        simp only [List.cons.injEq] at he
+        obtain ⟨hf, rfl⟩ := he
+        cases hf
+        rw [toCoreFuncs_eq_ok] at hr
+        exact ⟨_, hb, _, hr, rfl⟩
+      · rintro ⟨b'', hb, ⟨ts', cs'⟩, hr, he⟩
+        simp only [Prod.mk.injEq, List.cons.injEq, Target.Code.mk.injEq] at he
+        obtain ⟨⟨rfl, rfl⟩, ⟨rfl, rfl⟩, rfl⟩ := he
+        rw [← toCoreFuncs_eq_ok] at hr
+        exact ⟨ty, rfl, ls', rfl, b', hb, _, hr, rfl⟩
 
 theorem tableHasDefaultInit_iff (t : Silmaril.Wasm.Table) :
     tableHasDefaultInit t = true ↔ t.init = [.refNull t.type.element.heap] := by
@@ -292,30 +156,28 @@ theorem toCoreModule_eq_ok (t : Target.Module) (m : Silmaril.Wasm.Module) (l : L
   have hEl := mapRes_iff (fun a b => (toCoreElem_eq_ok (t := a) (e := b)))
   have hDa := mapRes_iff (fun a b => (toCoreData_eq_ok (t := a) (d := b)))
   obtain ⟨types, imports, functions, tables, memories, tags, globals, exports, start, elem,
-    code, data, names, tf⟩ := t
+    code, data⟩ := t
   obtain ⟨mtypes, mimports, mtags, mglobals, mmemories, mtables, mfuncs, mdata, melems,
     mstart, mexports⟩ := m
-  obtain ⟨limports, ltables, lprio, lnames, ltf⟩ := l
+  obtain ⟨ltables⟩ := l
   simp only [toCoreModule, toTargetModule, bind_eq_ok, ok_eq_ok]
   constructor
-  · rintro ⟨ty, hty, im, him, ⟨fs, ps⟩, hfc, ⟨tbs, abs⟩, htb, mems, hmem, tgs, htg, gls, hgl,
+  · rintro ⟨ty, hty, im, him, fs, hfc, ⟨tbs, abs⟩, htb, mems, hmem, tgs, htg, gls, hgl,
       exs, hex, st, hst, els, hel, dts, hdt, he⟩
     simp only [Prod.mk.injEq, Silmaril.Wasm.Module.mk.injEq, Layout.mk.injEq] at he
-    obtain ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl⟩ := he
-    refine ⟨types, (hTy _ _).mp hty, imports,
-      (regroupImports_eq_ok _ _ _).mpr ⟨((hIm _ _).mp him).symm, rfl⟩, (functions, code),
-      (toCoreFuncs_eq_ok _ _ _ _).mp hfc, tables, (toCoreTables_eq_ok _ _ _).mp htb,
-      globals, (hGl _ _).mp hgl, elem, (hEl _ _).mp hel, data, (hDa _ _).mp hdt, ?_⟩
-    rw [(hMe _ _).mp hmem, (hTg _ _).mp htg, (hEx _ _).mp hex, (hSt _ _).mp hst]
-  · rintro ⟨ty, hty, im, him, ⟨fs, cs⟩, hfc, tbs, htb, gls, hgl, els, hel, dts, hdt, he⟩
+    obtain ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl⟩ := he
+    refine ⟨types, (hTy _ _).mp hty, (functions, code), (toCoreFuncs_eq_ok _ _ _).mp hfc,
+      tables, (toCoreTables_eq_ok _ _ _).mp htb, globals, (hGl _ _).mp hgl, elem,
+      (hEl _ _).mp hel, data, (hDa _ _).mp hdt, ?_⟩
+    rw [(hIm _ _).mp him, (hMe _ _).mp hmem, (hTg _ _).mp htg, (hEx _ _).mp hex,
+      (hSt _ _).mp hst]
+  · rintro ⟨ty, hty, ⟨fs, cs⟩, hfc, tbs, htb, gls, hgl, els, hel, dts, hdt, he⟩
     simp only [Target.Module.mk.injEq] at he
-    obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ := he
-    obtain ⟨hflat, hsh⟩ := (regroupImports_eq_ok _ _ _).mp him
-    refine ⟨mtypes, (hTy _ _).mpr hty, mimports, (hIm _ _).mpr hflat.symm, (mfuncs, lprio),
-      (toCoreFuncs_eq_ok _ _ _ _).mpr hfc, (mtables, ltables), (toCoreTables_eq_ok _ _ _).mpr htb,
+    obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ := he
+    exact ⟨mtypes, (hTy _ _).mpr hty, mimports, (hIm _ _).mpr rfl, mfuncs,
+      (toCoreFuncs_eq_ok _ _ _).mpr hfc, (mtables, ltables), (toCoreTables_eq_ok _ _ _).mpr htb,
       mmemories, (hMe _ _).mpr rfl, mtags, (hTg _ _).mpr rfl, mglobals, (hGl _ _).mpr hgl,
       mexports, (hEx _ _).mpr rfl, mstart, (hSt _ _).mpr rfl, melems, (hEl _ _).mpr hel,
-      mdata, (hDa _ _).mpr hdt, ?_⟩
-    simp [hsh]
+      mdata, (hDa _ _).mpr hdt, rfl⟩
 
 end Silmaril.Proofs.Wasm.Wax.Full.Compile.Bridge

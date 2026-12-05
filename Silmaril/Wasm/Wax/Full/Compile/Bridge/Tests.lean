@@ -1,11 +1,16 @@
 module
 
-import Silmaril.Wasm.Wax.Full.Compile.Bridge.Codec.Defs
+import Silmaril.Wasm.Wax.Full.Compile.Bridge.Codec.Thms
+import Silmaril.Wasm.Wax.Full.Compile.Bridge.Domain.Thms
+import Silmaril.Wasm.Wax.Full.Compile.Bridge.Proposals.Thms
+import Silmaril.Wasm.Wax.Full.Compile.Bridge.Encodes.Thms
 import Silmaril.Wasm.Wax.Full.Compile.Bridge.Validate.Thms
 import Silmaril.Wasm.Binaryen.Exe.Encode
 import Silmaril.Wasm.Binary.Core.CompactImportsDecode
 import Silmaril.Wasm.Tools.Print.Defs
 meta import Silmaril.Wasm.Wax.Full.Compile.Bridge.Codec.Defs
+meta import Silmaril.Wasm.Wax.Full.Compile.Bridge.Domain.Defs
+meta import Silmaril.Wasm.Wax.Full.Compile.Target.Proposals.Defs
 meta import Silmaril.Wasm.Wax.Full.Compile.Bridge.Validate.Thms
 meta import Silmaril.Wasm.Binaryen.Exe.Encode
 meta import Silmaril.Wasm.Binary.Core.CompactImportsDecode
@@ -20,10 +25,10 @@ meta import Silmaril.Wasm.Tools.Print.Defs
    exceptions, SIMD and relaxed SIMD, bulk memory, 64-bit memories, every element and
    data mode): again the same bytes as `Binaryen.Exe`, and the certified decoder reads
    them back (`encodeChecked`).
-3. **Layouts.** A target module with names, import groups, a written default table
-   initializer, compilation priorities and `target_features` projects to a Core module
-   and a layout that rebuild the same module (same writer bytes), and the compact-import
-   decoder reads its bytes as the projection.
+3. **Metadata and encoding.** A target output with names, compact-import groups, a
+   written default table initializer, compilation priorities and `target_features`: its
+   payload projects to a Core module and a layout that rebuild the same output bytes,
+   and the compact-import decoder reads those bytes as the projection.
 4. **Validator and text.** The certified validator accepts the projected modules, and
    `Tools.Print` prints them with a certified read-back.
 5. **Instructions.** Every opcode-only target instruction family, projected and embedded
@@ -125,7 +130,7 @@ def isOk {α ε : Type} : Except ε α → Bool
   | .ok _ => true
   | .error _ => false
 
-def bytesOf (r : Except String ByteArray) : List UInt8 :=
+def bytesOf {ε : Type} (r : Except ε ByteArray) : List UInt8 :=
   match r with
   | .ok b => b.data.toList
   | .error _ => []
@@ -145,7 +150,7 @@ def bytesOf (r : Except String ByteArray) : List UInt8 :=
 /- `encodeChecked` and `decodeTarget` round-trip through bytes. -/
 #guard match encodeCore sample with
   | .ok b => match decodeTarget b with
-    | .ok t => bytesOf (encodeChecked t) == b.data.toList
+    | .ok t => bytesOf (encodeChecked { payload := t }) == b.data.toList
     | .error _ => false
   | .error _ => false
 
@@ -158,7 +163,7 @@ module. -/
   | .ok b, .ok b' => b.data.toList == b' && !b'.isEmpty
   | _, _ => false
 #guard match toTarget rich with
-  | .ok t => isOk (encodeChecked t)
+  | .ok t => isOk (encodeChecked { payload := t })
   | .error _ => false
 
 /- Projection after embedding is the identity (`toCoreModule_toTarget`, run). -/
@@ -168,53 +173,72 @@ module. -/
     | .error _ => false
   | .error _ => false
 
-/-! ## 3. Layouts -/
+/-! ## 3. Metadata and encoding beside the bridge -/
 
 open Target in
-/- A target module in the Core subset with every kind of layout information. -/
-def withLayout : Target.Module where
-  types := [#[(none, { typ := .func ⟨#[], #[]⟩, supertype := none, final := true })]]
-  imports := [.group1 "env" [("a", .func false 0), ("b", .global ⟨false, .i32⟩)],
-    .single ⟨"js", "mem", .memory { min := 1, max := some 3 }⟩,
-    .group2 "env" (.func false 0) ["c", "d"]]
-  functions := [0, 0]
-  tables := [{ type := ⟨{ min := 1, max := none }, ⟨true, .func⟩⟩, init := some [.refNull .func] }]
-  code := [{ locals := [.i32, .i32, .f64], body := [.call 0, .nop], priority := some ⟨3, some 1⟩ },
-    { locals := [], body := [.globalGet 0, .drop] }]
-  exports := [⟨"run", .func, 4⟩]
-  names := { module := some "m", functions := [(4, "run"), (0, "a")], locals := [(4, [(0, "x")])] }
-  targetFeatures := [(0x2B, "bulk-memory")]
+def layoutTable : Target.Table :=
+  { type := ⟨{ min := 1, max := none }, ⟨true, .func⟩⟩, init := some [.refNull .func] }
 
-/- The projection and its layout rebuild a module with the same bytes. -/
-#guard match toCoreModule withLayout with
+def layoutNames : Target.Names :=
+  { module := some "m", functions := [(4, "run"), (0, "a")], locals := [(4, [(0, "x")])] }
+
+open Target in
+/- A target output whose payload is in the Core subset, with metadata (names, a
+compilation priority, `target_features`), compact-import grouping, and a written default
+table initializer. -/
+def withLayout : Target.Output where
+  payload := {
+    types := [#[(none, { typ := .func ⟨#[], #[]⟩, supertype := none, final := true })]]
+    imports := [⟨"env", "a", .func false 0⟩, ⟨"env", "b", .global ⟨false, .i32⟩⟩,
+      ⟨"js", "mem", .memory { min := 1, max := some 3 }⟩,
+      ⟨"env", "c", .func false 0⟩, ⟨"env", "d", .func false 0⟩]
+    functions := [0, 0]
+    tables := [layoutTable]
+    code := [{ locals := [.i32, .i32, .f64], body := [.call 0, .nop] },
+      { locals := [], body := [.globalGet 0, .drop] }]
+    exports := [⟨"run", .func, 4⟩] }
+  metadata := {
+    names := layoutNames
+    targetFeatures := [(0x2B, "bulk-memory")]
+    code := [(0, { priority := some ⟨3, some 1⟩ })] }
+  encoding := { importGroups := [.byModule 2, .single, .byModuleAndDesc 2] }
+
+/- The projection and its layout rebuild the payload; with the same metadata and
+encoding the output has the same bytes. -/
+#guard match toCoreModule withLayout.payload with
   | .ok (m, l) => match toTargetModule m l with
-    | .ok t => bytesOf (Full.Binary.moduleBytes t) == bytesOf (Full.Binary.moduleBytes withLayout)
-        && !(bytesOf (Full.Binary.moduleBytes withLayout)).isEmpty
+    | .ok t => bytesOf (Full.Binary.outputBytes { withLayout with payload := t }) ==
+          bytesOf (Full.Binary.outputBytes withLayout)
+        && !(bytesOf (Full.Binary.outputBytes withLayout)).isEmpty
     | .error _ => false
   | .error _ => false
 
-/- The layout records the groups, the written table initializer and the priorities. -/
-#guard match toCoreModule withLayout with
-  | .ok (m, l) => l.imports == [.group1 "env" 2, .single, .group2 "env" (.func false 0) 2]
-      && l.tableInit == [false] && l.priorities.map (·.isSome) == [true, false]
-      && m.imports.length == 5 && m.funcs.length == 2
+/- The layout records the written table initializer. -/
+#guard match toCoreModule withLayout.payload with
+  | .ok (m, l) => l.tableInit == [false] && m.imports.length == 5 && m.funcs.length == 2
   | .error _ => false
 
-/- The compact-import decoder reads the Wax writer's bytes as the Core projection; the
-name, priority and feature sections are custom sections it skips. -/
-#guard match toCoreModule withLayout, Full.Binary.moduleBytes withLayout with
+/- The compact-import decoder reads the output's bytes as the Core projection. Name,
+priority and feature sections are custom sections, which it skips. -/
+#guard match toCoreModule withLayout.payload, Full.Binary.outputBytes withLayout with
   | .ok (m, _), .ok b => match Binary.Core.CompactImports.Decode.decodeModule b with
     | .ok m' => moduleEq m m'
     | .error _ => false
   | _, _ => false
 
-/- The plain decoder does not read the compact import section, so `encodeChecked`
-reports it rather than passing it. -/
-#guard !isOk (encodeChecked withLayout)
+/- The output, with compact-import framing, is checked against the compact-import
+decoder. Names, hints and priorities, and `target_features` are custom sections and do not
+affect the check. -/
+#guard framing withLayout.encoding == .compactImports && isOk (encodeChecked withLayout)
+
+/- The same output written with single imports has core framing, and is checked against
+the certified decoder. -/
+#guard framing ({ withLayout with encoding := {} } : Target.Output).encoding == .core
+  && isOk (encodeChecked { withLayout with encoding := {} })
 
 /- With the plain layout, a default table initializer is not written (as Binaryen.Exe
 writes it); with `tableInit = [false]` it is, and both project to the same Core module. -/
-#guard match toCoreModule withLayout with
+#guard match toCoreModule withLayout.payload with
   | .ok (m, l) => match toTargetModule m { l with tableInit := [true] } with
     | .ok t => (t.tables.map (·.init.isNone)) == [true]
         && (match toCoreModule t with | .ok (m', _) => moduleEq m m' | .error _ => false)
@@ -223,7 +247,7 @@ writes it); with `tableInit = [false]` it is, and both project to the same Core 
 
 /-! ## 4. Validator and text -/
 
-#guard (validateCore? withLayout).isSome
+#guard (validateCore? withLayout.payload).isSome
 #guard match toTarget sample with
   | .ok t => (validateCore? t).isSome
   | .error _ => false
@@ -269,6 +293,9 @@ def targetInstrs : List BInstr :=
    .returnCallIndirect 1 2, .tableInit 1 2, .elemDrop 2, .memoryFill 1,
    .select (some [.ref ⟨true, .type 0⟩]), .externConvertAny, .anyConvertExtern, .refEq]
 
+/- The independent predicate holds of each of them. -/
+#guard targetInstrs.all inCore
+
 /- Every listed target instruction crosses, and crosses back to itself (same bytes). -/
 #guard targetInstrs.all fun t =>
   match toCoreInstr t with
@@ -281,8 +308,9 @@ def targetInstrs : List BInstr :=
 
 /-! ## 6. Rejections, by class -/
 
+/- A rejected instruction is outside the independent predicate too. -/
 def rejects (t : Target.BInstr) (p : NonRep → Bool) : Bool :=
-  match toCoreInstr t with
+  !inCore t && match toCoreInstr t with
   | .error e => p e
   | .ok _ => false
 
@@ -320,20 +348,66 @@ open Target in
 def namedFunc : Target.BSubType := { typ := .func ⟨#[], #[]⟩, supertype := none, final := true }
 def contType : Target.BSubType := { typ := .cont 0, supertype := none, final := true }
 
-/- Module-level rejections. -/
+/- Module-level rejections, by the projection and by the independent predicate. -/
+def rejectsModule (t : Target.Module) : Bool := !isOk (toCoreModule t) && !inCoreModule t
+
+#guard match toTarget sample, toTarget rich with
+  | .ok a, .ok b => inCoreModule a && inCoreModule b && inCoreModule withLayout.payload
+  | _, _ => false
+
 open Target in
-#guard !isOk (toCoreModule { imports := [.single ⟨"m", "f", .func true 0⟩] })
-  && !isOk (toCoreModule { memories := [{ min := 1, max := none, shared := true }] })
-  && !isOk (toCoreModule { memories := [{ min := 1, max := none, pageSizeLog2 := some 0 }] })
-  && !isOk (toCoreModule { data := [⟨⟨#[]⟩, .declare⟩] })
-  && !isOk (toCoreModule { functions := [0] })
-  && !isOk (toCoreModule { types := [#[(some "t", namedFunc)]] })
-  && !isOk (toCoreModule { types := [#[(none, contType)]] })
+#guard rejectsModule { imports := [⟨"m", "f", .func true 0⟩] }
+  && rejectsModule { memories := [{ min := 1, max := none, shared := true }] }
+  && rejectsModule { memories := [{ min := 1, max := none, pageSizeLog2 := some 0 }] }
+  && rejectsModule { data := [⟨⟨#[]⟩, .declare⟩] }
+  && rejectsModule { functions := [0] }
+  && rejectsModule { types := [#[(some "t", namedFunc)]] }
+  && rejectsModule { types := [#[(none, contType)]] }
+  && rejectsModule { code := [{ locals := [], body := [.hinted {} .nop] }], functions := [0] }
+
+/- Proposal features are rejected by `encodeChecked` as `nonRep`, not as framing or
+readback failures. -/
+#guard match encodeChecked { payload := { memories := [{ min := 1, max := none, shared := true }] } } with
+  | .error (.nonRep (.feature _)) => true
+  | _ => false
 
 /- Layouts that do not match the module are rejected. -/
 #guard !isOk (toTargetModule sample {})
-  && !isOk (toTargetModule sample { Layout.plain sample with imports := [.group1 "js" 1] })
-  && !isOk (toTargetModule rich { Layout.plain rich with tableInit := [true, true] })
+  && !isOk (toTargetModule rich { tableInit := [true, true] })
+
+/-! ## 7. The proposal guard and the representable domain -/
+
+/- Representable payloads use no proposal (`inCoreModule_proposals`, run). -/
+#guard match toTarget sample, toTarget rich with
+  | .ok a, .ok b => a.proposals.isEmpty && b.proposals.isEmpty
+      && withLayout.payload.proposals.isEmpty
+  | _, _ => false
+
+/- Payloads that use no proposal but are outside the shared domain, one per reason. -/
+def outsideNoProposal (t : Target.Module) : Bool := t.proposals.isEmpty && !inCoreModule t
+
+def bodyOf (b : List Target.BInstr) : Target.Module :=
+  { functions := [0], code := [{ locals := [], body := b }] }
+
+open Target in
+#guard outsideNoProposal (bodyOf [.br (2 ^ 32)])
+  && outsideNoProposal (bodyOf [.load 0 ⟨2 ^ 64, 4⟩ .i32])
+  && outsideNoProposal (bodyOf [.load 0 ⟨0, 3⟩ .i32])
+  && outsideNoProposal (bodyOf [.vecBinOp (.mul .i8x16)])
+  && outsideNoProposal (bodyOf [.vecConst ⟨#[1, 2]⟩])
+  && outsideNoProposal (bodyOf [.hinted { branch := some true } .nop])
+  && outsideNoProposal { types := [#[(some "t", namedFunc)]] }
+  && outsideNoProposal { data := [⟨⟨#[]⟩, .declare⟩] }
+  && outsideNoProposal { functions := [0] }
+
+/- An explicit page size, even the default 64 KiB, is outside the domain: only the
+custom-page-sizes flag `0x08` can encode it. (Whether `proposals` reports it is T2's
+choice, #7730; this check does not depend on it.) -/
+open Target in
+#guard !inCoreModule { memories := [{ min := 1, max := none, pageSizeLog2 := some 16 }] }
+
+/- And payloads that use a proposal are outside it too. -/
+#guard !(bodyOf [.atomicFence]).proposals.isEmpty && !inCoreModule (bodyOf [.atomicFence])
 
 end
 

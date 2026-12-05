@@ -103,9 +103,11 @@ ordinary level-checked collection lowering. `Len` (unit 2), `\o` (unit 3) and
 `SubSeq` (unit 7) expand from their own parsed bodies. No Sequences
 declaration has a direct interpretation: `Slices.signature` contains only the
 pinned Naturals stubs at their parsed IDs. `Seq`, `Append`, `Head`, `Tail` and
-`SelectSeq` are withheld in this profile and fail at their pinned IDs, as do
-unadmitted Naturals stubs such as `*`. The signature-only BoundedQueue profile
-and the direct `SelectSeq` adapter are unchanged.
+`SelectSeq` are withheld in this default `slices` profile and fail at their
+pinned IDs, as do unadmitted Naturals stubs such as `*`. The opt-in
+[mixed profile](#mixed-profile-append-head-and-tail) also admits `Append`,
+`Head` and `Tail`. The signature-only BoundedQueue profile and the direct
+`SelectSeq` adapter are unchanged.
 [Source selector](../../Silmaril/Logic/Temporal/TLA/DataElab/Sequences/Slices/Defs.lean)
 
 `concatTerm`, `subSeqTerm` and `lenTerm` name the expanded bodies with a
@@ -168,6 +170,150 @@ The out-of-domain results are statements about the fixed tagged policies,
 not about any particular value the reference assigns. The TLC rejections are
 tool behavior, not reference semantics. In particular `SubSeq(TRUE, 2, 1)` is
 `<< >>` in the reference body.
+
+### Qualified calls
+
+The same profile lowers qualified calls through a nullary named instance
+`Q == INSTANCE Sequences`, which may be LOCAL. The resolver gives each
+Sequences export a member ID owned by the caller's INSTANCE unit, with its
+pinned declaration as home. The LOCAL INSTANCE of Naturals inside Sequences
+contributes no member, so `Q!Nat` is an unknown name. A named instance
+binds no unqualified names: with only `Q`, a bare `SubSeq` is unknown, and a
+caller may declare its own `SubSeq` next to `Q!SubSeq`.
+
+`Checked.lowerState` passes qualified calls to the checked INSTANCE replay
+that the instance lowering already uses. Replay looks up the resolved member,
+prepares its substitutions in the caller's frame and calls the home binding
+with the caller's actuals. Sequences declares no constants or variables, so
+there are none to substitute here. The home then takes the unqualified path.
+`Len`, `\o` and `SubSeq` expand from their pinned bodies, and every other
+member fails at its pinned ID. Each actual is lowered in the caller's scope
+before the body is expanded. A caller name spelled like a formal or the body
+binder `i` therefore keeps its own binding. Calls are matched by resolved
+binding IDs and never by spelling.
+
+Pinned SANY accepts `Q!\o(s, t)` and rejects the infix form `s Q!\o t` with a
+parse error. The native parser rejects the infix form too. Qualified
+concatenation is the prefix call.
+[Pinned grammar](https://github.com/tlaplus/tlaplus/blob/bc1b506bdcad80bb518bf3776a9161c34ff0fc4c/tlatools/org.lamport.tlatools/javacc/tla%2B.jj)
+
+The [qualified fixture](../../Silmaril/Logic/Temporal/TLA/DataElab/Sequences/Slices/Fixtures/QualifiedSource.tla)
+extends only Naturals and defines `S` and `T` as in the unqualified fixture.
+The test module checks the following.
+
+- The plan targets the reserved Sequences identity and has no parameters or
+  substitutions. It has eight caller-owned members whose homes are units 1–8.
+- `Q!SubSeq(S, 2, 3)`, `Q!\o(S, T)`, `Q!SubSeq(Q!\o(S, T), 3, 4)` and
+  `Q!SubSeq(TRUE, 2, 1)` lower to the same terms as the unqualified
+  `SubSeq(S, 2, 3)`, `S \o T`, `SubSeq(S \o T, 3, 4)` and `SubSeq(TRUE, 2, 1)`.
+  `qualified_eq_unqualified` proves this by `rfl`, so the values follow from
+  the unqualified equations.
+- `Q!SubSeq(<<s, i, m>>, m, n) = <<i, m>>` holds, where the caller defines
+  `s`, `m`, `n` and `i`.
+- `Q!\o(Q!SubSeq(x, 1, 1), Q!SubSeq(x, 2, Q!Len(x))) = x` holds in every
+  state where `x` is a nonempty sequence.
+- `Q!Seq`, `Q!Append`, `Q!Head` and `Q!Tail` fail at their pinned IDs.
+  `Q!SelectSeq` fails with an unsupported primitive signature, and `*` in an
+  actual fails at its Naturals ID.
+- `Q!Nat` and `Q!Foo` are unknown names. `Q!SubSeq(<<1>>, 1)` is an arity
+  mismatch, and a bare `SubSeq` is unknown.
+- A caller's own `SubSeq` expands its own body and `Q!SubSeq` the pinned one.
+  A LOCAL `Q` lowers in its host, and a module that extends the host cannot
+  name `Q!SubSeq`.
+- A named instance of a module called `Sequences` under another identity
+  expands that module's bodies (`5` and `7`).
+
+The axiom audit covers these theorems. The reference check has pinned SANY
+accept the fixture, the LOCAL host and the caller's own `SubSeq`. SANY rejects
+`Q!Nat`, `Q!Foo`, the arity mismatch, the bare `SubSeq`, the infix form and
+the extender, as above. TLC checks `Middle`, `Joined`, `Spanning`, `Shadowed`
+and `StateSplit` from `x = <<1, 2>>`.
+
+The equivalence is proved for each fixture by `rfl` on the lowered terms.
+There is no general theorem about the lowering function yet. Parameterized
+instances `Q(a) == INSTANCE Sequences`, instances inside `LET`, nested
+qualification and qualified operator arguments are not part of this profile.
+
+### Mixed profile: Append, Head and Tail
+
+`Checked.lowerState` takes a `Profile`. The default `slices` profile is the
+one above. `mixed` also expands `Append` (unit 4), `Head` (unit 5) and `Tail`
+(unit 6) from their pinned bodies, with the same lowering, resolved-ID
+admission and checked INSTANCE replay:
+
+```tla
+Append(s, e) == s \o <<e>>
+Head(s) == s[1]
+Tail(s) == CASE s # << >> -> [i \in 1..(Len(s)-1) |-> s[i+1]]
+```
+
+`Seq` and `SelectSeq` stay withheld at their pinned IDs in both profiles, and
+so do the unadmitted Naturals stubs. The pinned bodies fix the fallbacks.
+`Head(s)` is the reference application `s[1]`, so `Head(<< >>)` takes the
+fixed application policy. `Tail`'s CASE has no OTHER, so `Tail(<< >>)` takes
+the model's no-witness choice. Any other operand takes the arm. Pinned TLC
+rejects both empty cases with "Attempted to apply Head (Tail) to the empty
+sequence". As in the out-of-domain table above, the Lean values are
+statements about the fixed policies, not values the reference assigns.
+[Pinned bodies](https://github.com/tlaplus/tlaplus/blob/bc1b506bdcad80bb518bf3776a9161c34ff0fc4c/tlatools/org.lamport.tlatools/src/tla2sany/StandardModules/Sequences.tla#L36-L46)
+
+`appendTerm`, `headTerm`, `tailArmTerm` and `tailTerm` name the expanded
+bodies, again with a separate term for each copy of an actual. `Append`
+reuses `concatTerm` with `<<e>>` as its second operand and keeps the `\o`
+constructor site.
+
+| Law | Statement |
+| --- | --- |
+| `tailBody_eq_subSeq` | The `Tail` arm at an integer length `n` is `SubSeq(s, 2, n)`, for every `s`. |
+| `tailBody_cons` | On a nonempty tuple `x :: xs` at its length, the arm is the tuple of `xs`. |
+| `denotes_appendTerm_tuple` | On a tuple operand, the expanded `Append(s, e)` is the tuple with `e`'s value appended. |
+| `eval_headTerm`, `denotes_headTerm_cons`, `denotes_headTerm_empty` | `Head(s)` is `s[1]` for every operand: the first element of a nonempty tuple, and the fixed application policy at `<< >>`. |
+| `eval_tailTerm`, `eval_tailArmTerm`, `denotes_tailTerm_cons`, `denotes_tailTerm_empty` | `Tail(s)` is the no-witness choice at `<< >>` and the arm otherwise. At an integer `Len` choice the arm is `tailBody`. A nonempty tuple loses its first element. |
+
+[Tagged laws](../../Silmaril/Logic/Temporal/TLA/Data/Tagged/Sequences/Thms.lean) ·
+[Source equations](../../Silmaril/Logic/Temporal/TLA/DataElab/Sequences/Slices/Thms.lean)
+
+The [mixed fixture](../../Silmaril/Logic/Temporal/TLA/DataElab/Sequences/Slices/Fixtures/MixedSource.tla)
+extends Naturals and Sequences, declares `Q == INSTANCE Sequences`, and
+reuses `S` and `T`. The test module proves the following over arbitrary
+tagged policies and valuations.
+
+- `Append(S, 40) = <<10, 20, 30, 40>>`, `Head(SubSeq(S \o T, 2, 4)) = 20`,
+  `Tail(SubSeq(S \o T, 2, 4)) = <<30, 40>>`,
+  `SubSeq(Append(S \o T, 60), 5, 6) = <<50, 60>>` and
+  `<<Head(S)>> \o Tail(S) = S`.
+- `Q!Head(Q!SubSeq(Q!\o(S, T), 2, 4))` and `Q!Tail(...)` lower by `rfl` to the
+  same terms as the unqualified calls.
+- For state variables `x` and `y`: `SubSeq(Append(x, y), 1, Len(x)) = x` and
+  `Head(SubSeq(Append(x, y), Len(x) + 1, Len(x) + 1)) = y` whenever `x` is a
+  sequence, for any `y`. `<<Head(x)>> \o Tail(x) = x` and
+  `Tail(Append(x, Head(x))) = SubSeq(x, 2, Len(x)) \o <<Head(x)>>` whenever
+  `x` is a nonempty sequence.
+- `Head(SubSeq(S, 2, 1))` is the application policy at `<< >>` and key `1`,
+  and `Tail(SubSeq(S, 2, 1))` is the no-witness choice.
+- The `slices` profile still rejects `Append`, `Head` and `Tail` in this
+  fixture at their pinned IDs. The mixed profile rejects `Seq`, `SelectSeq` and
+  `*` at theirs.
+- A caller's own `Head` beside `Q!Head` expands its own body, and redeclaring
+  `Head`, or `Append` in a `LET`, while extending Sequences conflicts at the
+  pinned origin. A module named `Sequences` under another identity keeps its
+  own `Append`, `Head` and qualified `Tail` (`5`, `6` and `7`).
+
+The axiom audit covers these results and laws: only `propext`,
+`Classical.choice` and `Quot.sound` appear. The reference check has pinned
+SANY accept the fixture and the caller-owned `Head`, and reject the two
+redeclarations. TLC checks the 11 equations above, including the qualified
+ones, from `x = <<1, 2>>, y = 3` while `Next` appends `y` up to length 4, and
+rejects both empty-operand definitions.
+
+The compositions are proved per fixture. There is no general theorem about
+the lowering function. `SelectSeq` does not compose with this profile: its
+pinned body is a recursive function definition, and the direct adapter lowers
+its operand without the Naturals stubs that the slice bodies call. Strings,
+richer INSTANCE forms and closed-form `Append` values on non-sequence
+operands are not covered.
+[Lean equations and audit](../../Silmaril/Logic/Temporal/TLA/DataElab/Sequences/Slices/MixedTests.lean) ·
+[Pins and oracle](../../scripts/tla-sequence-slices/check.py)
 
 ## Library identity and source check
 

@@ -36,11 +36,20 @@ premise of `Task.drfScSync` and the other new premise:
 
 `Task.drfScPrim` adds `PrimRead` and `PrimGhost` (every standard primitive keeps the ghost:
 `Drf/Sync/Thms`: `table_primGhost`; that they read only their footprints is expected but not
-proved here). It is **open**: nothing proves it, and no theorem assumes it. The countermodels
-show none of its four premises beyond `EvLocal` can be dropped (`drfSc_needs_syncLocal`,
-`drfSc_needs_primFp`, `drfScSync_needs_primRead`, `drfScSync_needs_primGhost`).
+proved here). The countermodels show none of its four premises beyond `EvLocal` can be dropped
+(`drfSc_needs_syncLocal`, `drfSc_needs_primFp`, `drfScSync_needs_primRead`,
+`drfScSync_needs_primGhost`). **It is false too** (`Drf/Sync/Counter`: `not_drfScPrim`),
+through a channel that involves no primitive:
 
-## The intended proof (not done)
+* **half-flushed plain reads**: one plain step with two store events leaves two store-buffer
+  entries, so between the two flushes the shared memory has the step half done, a memory no
+  SC-reachable configuration need have. `EvLocal` lets a plain step of another thread be
+  offered only on such a memory (its access list reads both bytes, and its outcome is a
+  function of them); it conflicts with the store step, but `Race` asks for both actions to be
+  offered in one SC-reachable configuration, and the reading one never is (`ty`). The premises
+  bound what an action reads, not *when it is offered*.
+
+## The intended proof, and where it breaks
 
 A first-race reordering of the TSO run, for drained endpoints only (not stepwise reflection,
 faults or progress). For a TSO configuration `c` reached from `C0.toTso`, the SC witness `A`
@@ -62,13 +71,16 @@ flushed, so `A` has `u` at the start of its block. The invariant relating `c` an
 A TSO step of thread `v` that touches no byte written by a pending block, and writes no byte
 read by one, is mirrored by the same step from `A` (`EvLocal`, `SyncLocal`, `PrimFp`,
 `PrimRead`); the
-first one that does not is the race. Running `u`'s block from `A` up to its first step that
+first one that does not is the race. `Drf/Reorder` proves the commutation this rests on
+(`step_flush_comm`, for every arm of `MtStep`) and the first case (`race_of_fresh_hit`,
+`fresh_flush_comm`, `fresh_single_sc`). Running `u`'s block from `A` up to its first step that
 conflicts with `v`'s action gives an SC-reachable configuration in which **both** actions are
 offered: `u`'s by replay, `v`'s because the replayed prefix writes nothing `v`'s action
 touches (`EvLocal`, `SyncLocal`; a library step touches every byte, so then the prefix is
 empty). A partially flushed step is executed in `A` with its remaining entries installed; a
-step of another thread reading those bytes must touch them (`PrimRead` for primitives), so it
-races with the step. A buffered step that reads the ghost replays after other threads' steps
+step of another thread reading those bytes must touch them (`PrimRead` for primitives), but
+it need not be offered on `A`'s memory, so it need not race with the step: **this is the step
+that fails** (`ty`). A buffered step that reads the ghost replays after other threads' steps
 because only library and `base` steps, which touch every byte, change the ghost
 (`PrimGhost`). A step that ends the process forces every pending block to run before it in
 `A`; it is a kernel step, which reads no byte outside `UOut.Touches`, or a library or `base`
@@ -138,8 +150,9 @@ def PrimGhost (P : PrimTable γ) : Prop :=
   ∀ p sp, P p = some sp → ∀ t args sh ret (sh2 : Sh γ), sp.post t args sh ret sh2 →
     sh2.g = sh.g
 
-/-- **Open: DRF-SC for the process model, corrected again.** `Task.drfScSync` with primitive
-outcomes that read only their footprints and keep the library ghost. -/
+/-- **DRF-SC for the process model, corrected again: false** (`Drf/Sync/Counter`:
+`not_drfScPrim`). `Task.drfScSync` with primitive outcomes that read only their footprints
+and keep the library ghost. -/
 def Task.drfScPrim : Prop :=
   ∀ {γ : Type} (U : UIsa γ) (P : PrimTable γ) (base : Base γ) (C0 : MtCfg U.St γ sc.S)
     (C : MtCfg U.St γ tso.S),

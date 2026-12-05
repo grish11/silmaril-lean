@@ -13,19 +13,20 @@ public import Silmaril.Wasm.Wax.Full.Compile.Bridge.Instr.Defs
 `Binary.Core.Decode.decode?`. `Target.Module` is the binary-instance module of the Wax
 0.3.0 target (`Full.Compile.Target.Module`).
 
-The target module records more than Core syntax can: how imports were grouped (the
-compact import section), whether a table's initializer was written, per-function
-compilation priorities, the `name` section and `target_features`. None of these change
-the module's Core meaning, and none are dropped: `Layout` carries them beside the Core
-module. The two conversions are
+The bridge works on the target **payload** (`Target.Module`). The two other parts of a
+`Target.Output` do not cross it and are kept beside it unchanged:
+`Target.Metadata` (names, `target_features`, hints and compilation priorities) and
+`Target.Encoding` (compact-import grouping, label names). Within the payload, the one
+thing Core syntax cannot record is whether a table's initializer is written. `Layout`
+carries it. The two conversions are
 
 * `toTargetModule : Wasm.Module → Layout → Res Target.Module`, and
 * `toCoreModule : Target.Module → Res (Wasm.Module × Layout)`,
 
-and `Bridge.Module.Thms` proves `toCoreModule t = .ok (m, l) ↔ toTargetModule m l = .ok t`:
-a target module is exactly a Core module together with its layout. `Layout.plain m` is
-the layout with no metadata (single imports, abbreviated default table initializers),
-which is what `toTarget` uses.
+and `Bridge.Module.Thms` proves `toCoreModule t = .ok (m, l) ↔ toTargetModule m l = .ok t`.
+So the two are exact inverses on the shared representable domain; they are not an
+equivalence of the whole target syntax. `Layout.plain m` writes a table initializer only
+when it is not the default, as `Binaryen.Exe` does; `toTarget` uses it.
 
 Beyond `Bridge.Instr`, the module-level non-representable cases are:
 
@@ -61,35 +62,6 @@ def toTargetImport (i : Wasm.Import) : Target.Import :=
 def toCoreImport (i : Target.Import) : Res Wasm.Import := do
   .ok ⟨i.module, i.name, ← toCoreExternType i.desc⟩
 
-/-- How one import entry was written: a plain import, or a compact-import-section group
-with its module name (and, for `group2`, its shared description) and its length. -/
-inductive ImportShape where
-  | single
-  | group1 (module : String) (count : Nat)
-  | group2 (module : String) (desc : Target.ImportDesc) (count : Nat)
-  deriving Repr, DecidableEq, Inhabited
-
-def ImportShape.of : Target.ImportEntry → ImportShape
-  | .single _ => .single
-  | .group1 m items => .group1 m items.length
-  | .group2 m d names => .group2 m d names.length
-
-/-- Rebuild import entries from flat imports and their shapes, checking that each group's
-members share its module name (and description). -/
-def regroupImports : List ImportShape → List Target.Import → Res (List Target.ImportEntry)
-  | [], [] => .ok []
-  | [], _ :: _ => .error (.layout "more imports than the import layout lists")
-  | .single :: sh, i :: is => do .ok (.single i :: (← regroupImports sh is))
-  | .single :: _, [] => .error (.layout "fewer imports than the import layout lists")
-  | .group1 m n :: sh, is =>
-    if (is.take n).length = n ∧ (is.take n).all (·.module == m) then do
-      .ok (.group1 m ((is.take n).map fun i => (i.name, i.desc)) :: (← regroupImports sh (is.drop n)))
-    else .error (.layout "an import group does not match its imports")
-  | .group2 m d n :: sh, is =>
-    if (is.take n).length = n ∧ (is.take n).all (fun i => i.module == m && i.desc == d) then do
-      .ok (.group2 m d ((is.take n).map (·.name)) :: (← regroupImports sh (is.drop n)))
-    else .error (.layout "an import group does not match its imports")
-
 def toTargetExport (e : Wasm.Export) : Target.Export :=
   match e.index with
   | .func i => ⟨e.name, .func, i.toNat⟩
@@ -110,26 +82,22 @@ def toCoreExport (e : Target.Export) : Res Wasm.Export := do
 /-! ## Definitions -/
 
 /-- Functions: Core keeps a function's type with its body, the target splits them into the
-function and code sections. `priorities` is the layout's per-function
-`metadata.code.compilation_priority` entry. -/
-def toTargetFuncs : List Wasm.Func → List (Option Target.Priority) →
-    Res (List Nat × List Target.Code)
-  | [], [] => .ok ([], [])
-  | f :: fs, p :: ps => do
-    let c : Target.Code := ⟨f.locals.map toTargetVal, ← toTargetInstrs f.body, p⟩
-    let r ← toTargetFuncs fs ps
+function and code sections. -/
+def toTargetFuncs : List Wasm.Func → Res (List Nat × List Target.Code)
+  | [] => .ok ([], [])
+  | f :: fs => do
+    let c : Target.Code := ⟨f.locals.map toTargetVal, ← toTargetInstrs f.body⟩
+    let r ← toTargetFuncs fs
     .ok (f.type.toNat :: r.1, c :: r.2)
-  | _, _ => .error (.layout "the priority list does not match the functions")
 
-def toCoreFuncs : List Nat → List Target.Code →
-    Res (List Wasm.Func × List (Option Target.Priority))
-  | [], [] => .ok ([], [])
+def toCoreFuncs : List Nat → List Target.Code → Res (List Wasm.Func)
+  | [], [] => .ok []
   | t :: ts, c :: cs => do
     let ty ← toCoreIdx "type index" t
     let ls ← mapRes toCoreVal c.locals
     let b ← toCoreInstrs c.body
     let r ← toCoreFuncs ts cs
-    .ok (⟨ty, ls, b⟩ :: r.1, c.priority :: r.2)
+    .ok (⟨ty, ls, b⟩ :: r)
   | _, _ => .error (.layout "the function and code sections differ in length")
 
 /-- A table whose initializer is the default one for its element type. -/
@@ -206,44 +174,35 @@ def toCoreData (d : Target.Data) : Res Wasm.Data := do
 
 /-! ## Modules -/
 
-/-- What a target module records beyond its Core module. -/
+/-- What a target payload records beyond its Core module: whether each table's
+initializer is written. (Names, `target_features` and code metadata are
+`Target.Metadata`; import grouping is `Target.Encoding`. Neither is part of the payload,
+so neither crosses the bridge: they stay beside it, unchanged.) -/
 structure Layout where
-  /-- One shape per import entry. -/
-  imports : List ImportShape := []
   /-- One flag per table: `true` when the table is written without an initializer. -/
   tableInit : List Bool := []
-  /-- One entry per defined function (`metadata.code.compilation_priority`). -/
-  priorities : List (Option Target.Priority) := []
-  /-- The `name` section. -/
-  names : Target.Names := {}
-  /-- The `target_features` section. -/
-  targetFeatures : List (UInt8 × String) := []
-  deriving Inhabited
+  deriving Repr, DecidableEq, Inhabited
 
-/-- The layout without metadata: every import single, a table's initializer written
-only when it is not the default, no priorities, names or features. -/
+/-- The layout that writes a table's initializer only when it is not the default. -/
 def Layout.plain (m : Wasm.Module) : Layout where
-  imports := m.imports.map fun _ => .single
   tableInit := m.tables.map tableHasDefaultInit
-  priorities := m.funcs.map fun _ => none
 
 def toTargetModule (m : Wasm.Module) (l : Layout) : Res Target.Module := do
   let types ← mapRes toTargetRec m.types
-  let imports ← regroupImports l.imports (m.imports.map toTargetImport)
-  let fc ← toTargetFuncs m.funcs l.priorities
+  let fc ← toTargetFuncs m.funcs
   let tables ← toTargetTables m.tables l.tableInit
   let globals ← mapRes toTargetGlobal m.globals
   let elem ← mapRes toTargetElem m.elems
   let data ← mapRes toTargetData m.data
-  .ok { types, imports, functions := fc.1, tables, memories := m.memories.map toTargetMem
-        tags := m.tags.map (·.toNat), globals, exports := m.exports.map toTargetExport
-        start := m.start.map (·.toNat), elem, code := fc.2, data, names := l.names
-        targetFeatures := l.targetFeatures }
+  .ok { types, imports := m.imports.map toTargetImport, functions := fc.1, tables,
+        memories := m.memories.map toTargetMem, tags := m.tags.map (·.toNat), globals,
+        exports := m.exports.map toTargetExport, start := m.start.map (·.toNat), elem,
+        code := fc.2, data }
 
 def toCoreModule (t : Target.Module) : Res (Wasm.Module × Layout) := do
   let types ← mapRes toCoreRec t.types
-  let imports ← mapRes toCoreImport (t.imports.flatMap Target.ImportEntry.flatten)
-  let fc ← toCoreFuncs t.functions t.code
+  let imports ← mapRes toCoreImport t.imports
+  let funcs ← toCoreFuncs t.functions t.code
   let tables ← toCoreTables t.tables
   let memories ← mapRes toCoreMem t.memories
   let tags ← mapRes (toCoreIdx "type index") t.tags
@@ -252,10 +211,8 @@ def toCoreModule (t : Target.Module) : Res (Wasm.Module × Layout) := do
   let start ← optRes (toCoreIdx "function index") t.start
   let elems ← mapRes toCoreElem t.elem
   let data ← mapRes toCoreData t.data
-  .ok ({ types, imports, tags, globals, memories, tables := tables.1, funcs := fc.1, data,
-         elems, start, exports },
-       { imports := t.imports.map ImportShape.of, tableInit := tables.2, priorities := fc.2,
-         names := t.names, targetFeatures := t.targetFeatures })
+  .ok ({ types, imports, tags, globals, memories, tables := tables.1, funcs, data, elems, start,
+         exports }, { tableInit := tables.2 })
 
 /-- Embed a Core module with no metadata. -/
 def toTarget (m : Wasm.Module) : Res Target.Module := toTargetModule m (Layout.plain m)

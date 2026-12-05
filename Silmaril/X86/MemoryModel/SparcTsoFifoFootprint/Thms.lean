@@ -1,0 +1,81 @@
+module
+
+public import Silmaril.X86.MemoryModel.SparcTsoFifoFootprint.Defs
+public import Silmaril.X86.MemoryModel.SparcTsoFifo.Thms
+import Silmaril.Proofs.X86.MemoryModel.SparcTsoFifoFootprint.Action
+
+/-!
+# FIFO machine actions as §3.4 footprint steps: theorems
+
+Single-action and single-thread slice of the correspondence between the FIFO TSO
+machine and the footprints of Kavanagh–Brookes (arXiv:1711.00931v4, §3.4). Proofs are in
+`Silmaril.Proofs.X86.MemoryModel.SparcTsoFifoFootprint.Action`.
+
+* **Soundness.** Every `ThreadStep` is an `FpStep` of the encoded states
+  (`fpStep_of_threadStep`), so every thread run is a run of footprint steps
+  (`fpRun_of_threadRun`, `fpRun_of_tagged`). Composed with the FIFO bridge,
+  linearisations of `P_T` pomsets give footprint runs (`fpRun_of_pt`).
+* **Converse.** For reads, buffer writes and `δ`, a footprint step from an encoded state
+  is a machine action with the encoded result (`threadStep_of_fpStep`). For global
+  writes it is not (`write_fpStep_not_threadStep`): the encoding keeps, per location,
+  the newest buffered value and the count, not the FIFO order across locations, so
+  only the pomset order can say that `(x, v)` is the oldest entry.
+
+Not yet: the membership `(σ, [σ|τ]) ∈ Exec(P)`. That needs the executions development
+(`Exec`, `Lin`) and the decomposition of `⟦P⟧_Λ` along a chain (the `Seq` rule for linear
+pomsets, Cor. 3.7); see #7794. `encode` is total, while `Exec` requires a finite initial
+state, so that step will also restrict `encode` to the locations of `P`.
+-/
+
+public section
+
+namespace Silmaril.X86.MemoryModel.SparcTsoFifo
+
+open Silmaril.Semantics.SparcTso BState
+open Silmaril.X86.MemoryModel.Tso (State Execution)
+
+universe u
+
+variable {Loc Val : Type u} [DecidableEq Loc]
+
+/-- Every machine action of one thread is a footprint step of the encoded states. -/
+theorem fpStep_of_threadStep {σ σ' : (Loc → Val) × Buf Loc Val} {a : Act Loc Val}
+    (h : ThreadStep σ a σ') : FpStep (encode σ.1 σ.2) a (encode σ'.1 σ'.2) :=
+  Proofs.X86.MemoryModel.SparcTsoFifoFootprint.fpStep_of_threadStep h
+
+theorem fpRun_of_threadRun {σ σ' : (Loc → Val) × Buf Loc Val} {Λ : List (Act Loc Val)}
+    (h : Execution ThreadStep σ Λ σ') : Execution FpStep (encode σ.1 σ.2) Λ (encode σ'.1 σ'.2) :=
+  Proofs.X86.MemoryModel.SparcTsoFifoFootprint.fpRun_of_threadRun h
+
+theorem fpRun_of_tagged {Tid : Type u} [DecidableEq Tid] {s s' : State Tid Loc Val} {t : Tid}
+    {Λ : List (Act Loc Val)} (h : Execution TStep s (tag t Λ) s') :
+    Execution FpStep (encode s.memory (s.buffer t)) Λ (encode s'.memory (s'.buffer t)) :=
+  Proofs.X86.MemoryModel.SparcTsoFifoFootprint.fpRun_of_tagged h
+
+/-- Denotation, machine and footprints: a linearisation of a `P_T` pomset of a command
+without `∥` whose unbuffered reads see memory is a run of footprint steps. -/
+theorem fpRun_of_pt {Tid : Type u} [DecidableEq Tid] {c : Cmd Loc Val} (hc : SingleThread c)
+    {L L' : Buf Loc Val} {P : TPomset Loc Val} (hP : (P, L') ∈ c.pt L)
+    {Λ : List (Act Loc Val)} (hΛ : P.IsLinearization Λ) {s : State Tid Loc Val} {t : Tid}
+    (hs : s.buffer t = L) (hr : ReadsShared s (tag t Λ)) :
+    Execution FpStep (encode s.memory L) Λ (encode (applyWrites s.memory Λ) L') :=
+  Proofs.X86.MemoryModel.SparcTsoFifoFootprint.fpRun_of_pt hc hP hΛ hs hr
+
+/-- Reads, buffer writes and `δ`: a footprint step from an encoded state is a machine
+action with the encoded result. -/
+theorem threadStep_of_fpStep {m : Loc → Val} {L : Buf Loc Val} {a : Act Loc Val}
+    {σ' : BState Loc Val} (ha : ∀ x v, a ≠ .write x v) (h : FpStep (encode m L) a σ') :
+    ∃ m' L', ThreadStep (m, L) a (m', L') ∧ σ' = encode m' L' :=
+  Proofs.X86.MemoryModel.SparcTsoFifoFootprint.threadStep_of_fpStep ha h
+
+/-- Global writes have no converse: the footprint of `x := 2` applies with `y := 1`
+buffered before it, where the machine can only flush `y := 1`. -/
+theorem write_fpStep_not_threadStep :
+    FpStep (encode (fun _ => 0) ([(true, 1), (false, 2)] : Buf Bool ℕ)) (.write false 2)
+        (upd (encode (fun _ => 0) [(true, 1), (false, 2)])
+          (union (gl false 2) (bf false (BEntry.mk 2 0)))) ∧
+      ¬ ∃ m' L', ThreadStep ((fun _ => 0), ([(true, 1), (false, 2)] : Buf Bool ℕ))
+        (.write false 2) (m', L') :=
+  Proofs.X86.MemoryModel.SparcTsoFifoFootprint.write_fpStep_not_threadStep
+
+end Silmaril.X86.MemoryModel.SparcTsoFifo
