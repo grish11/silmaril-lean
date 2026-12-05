@@ -23,7 +23,7 @@ machine and the footprints of Kavanagh–Brookes (arXiv:1711.00931v4, §3.4). Pr
   only the pomset order can say that `(x, v)` is the oldest entry.
 
 * **Executions, chain slice.** A run of footprint steps is one footstep of
-  `chainFp` (`chain_of_fpRun`), so by `FP.of_chain` and `lin_of_pairwise` a single-thread
+  `chainFp` (`chain_of_fpRun`), so by `Exec.of_chain` a single-thread
   machine run, from and to an empty buffer, of a chain pomset's events in order is an
   execution `(encodeOn D m [], encodeOn D m' []) ∈ Exec P`, for any finite `D` containing
   the locations of `P` (`mem_exec_of_threadRun`). From the denotation

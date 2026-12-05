@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Semantics.SparcTso.Buffered.Defs
+public import Mathlib.Order.RelIso.Basic
 
 /-!
 # SPARC TSO: well-balanced pomsets and the underlying program order `U`
@@ -17,6 +18,13 @@ Kavanagh–Brookes (arXiv:1711.00931v4) §4.1, before Lemma 4.2.
   the buffer writes of `P` to its global writes, stated with `Pomset.Iso` between
   `(P↾A_b)` relabelled by `Act.unbuffer` and `P↾A_w`, with `b <_P ω(b)` for every
   buffer write `b`. `WellBalanced P` asserts that one exists.
+* `BufPairing P L L'` is the same pairing for a pomset run from buffer `L` to
+  buffer `L'`. The sources are the entries of `L`, oldest first, then the buffer
+  writes of `P`. The targets are the global writes of `P`, then the entries of
+  `L'`. Both are ordered lexicographically: buffer positions by index, events by
+  `<_P`. A `BufPairing` is a relation isomorphism between them that preserves
+  `(location, value)` and puts each buffer write below its global write. With
+  `L = L' = []` it is a `Balancing`.
 
 Lemma 4.1 as printed claims an `ω` for every `P ∈ P_TSO(p)`, finite or not. The
 infinite unrolling `I^ω_L` returns the empty buffer whatever is still pending, so
@@ -43,6 +51,12 @@ def IsBufWrite : Act Loc Val → Prop
 instance : DecidablePred (IsBufWrite (Loc := Loc) (Val := Val)) := fun a => by
   cases a <;> unfold IsBufWrite <;> infer_instance
 
+/-- The `(location, value)` written by a global or buffer write. -/
+def entry : Act Loc Val → Option (Loc × Val)
+  | write x v => some (x, v)
+  | bufWrite x v => some (x, v)
+  | _ => none
+
 /-- `x̄ := v ↦ x := v`; all other labels are unchanged. -/
 def unbuffer : Act Loc Val → Act Loc Val
   | bufWrite x v => write x v
@@ -67,5 +81,40 @@ structure Balancing (P : TPomset Loc Val) where
 
 /-- `P` is well-balanced: some `ω` as in Lemma 4.1 exists. -/
 def WellBalanced (P : TPomset Loc Val) : Prop := Nonempty (Balancing P)
+
+namespace BufPairing
+
+/-- Events of `P` whose label satisfies `p`. -/
+abbrev Ev (P : TPomset Loc Val) (p : Act Loc Val → Prop) := {e : P.E // p (P.label e)}
+
+/-- The order of `P` on the events with labels in `p`. -/
+def evLt (P : TPomset Loc Val) (p : Act Loc Val → Prop) (a b : Ev P p) : Prop := P.lt a.1 b.1
+
+/-- The order of buffer positions `Fin n`. -/
+def idxLt (n : ℕ) (i j : Fin n) : Prop := i < j
+
+/-- Entries of the sources: the initial buffer, then the buffer writes. -/
+def srcEntry (L : Buf Loc Val) (P : TPomset Loc Val) :
+    Fin L.length ⊕ Ev P Act.IsBufWrite → Option (Loc × Val) :=
+  Sum.elim (fun i => some (L.get i)) fun b => (P.label b.1).entry
+
+/-- Entries of the targets: the global writes, then the final buffer. -/
+def tgtEntry (P : TPomset Loc Val) (L : Buf Loc Val) :
+    Ev P Act.IsWrite ⊕ Fin L.length → Option (Loc × Val) :=
+  Sum.elim (fun w => (P.label w.1).entry) fun j => some (L.get j)
+
+end BufPairing
+
+open BufPairing in
+/-- A FIFO pairing for `P` run from buffer `L` to buffer `L'`: the initial entries and
+buffer writes, in order, correspond to the global writes and final entries, in order. -/
+structure BufPairing (P : TPomset Loc Val) (L L' : Buf Loc Val) where
+  /-- The correspondence, an isomorphism of the two lexicographic orders. -/
+  f : Sum.Lex (idxLt L.length) (evLt P Act.IsBufWrite) ≃r
+    Sum.Lex (evLt P Act.IsWrite) (idxLt L'.length)
+  /-- Corresponding slots hold the same `(location, value)`. -/
+  entry_eq : ∀ s, tgtEntry P L' (f s) = srcEntry L P s
+  /-- A buffer write precedes its global write. -/
+  causal : ∀ b w, f (.inr b) = .inl w → P.lt b.1 w.1
 
 end Silmaril.Semantics.SparcTso

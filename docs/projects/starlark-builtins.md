@@ -133,8 +133,8 @@ keys and values, and both contribute to the quoted-input allowance. A key
 or value without checked text support remains a first reached fault.
 
 Go sets also use the table's insertion chain. The checked library has a
-[detached ordered storage model](#ordered-set-storage-prerequisite), but
-the checked runtime has no set values or set rendering.
+[storage and heap prerequisite](#ordered-set-storage-prerequisite), but
+no checked source constructor or set rendering.
 [Source and oracle controls](../../scripts/starlark/unicode/README.md#aggregate-interpolation-fields)
 
 ### Ordered set storage prerequisite
@@ -155,8 +155,29 @@ successor storage without editing the language state; the independent
 rules specify the linked member sequence, updates, faults, and exact
 reached-state behavior. The inherited hash/probe profile admits scalars
 and supported tuple keys, and admits supported text keys with a supplied
-hash seed. It does not add heap allocation, mutability/iterator checks,
-constructor and method calls, or rendering of sets.
+hash seed. The detached model does not mutate the runtime heap.
+
+The [host-only heap layer](../../Silmaril/Languages/Starlark/Lists/GoSet/Runtime/Thms.lean)
+projects omitted, list, or tuple operands from the reached state. Its
+seed-free scalar-key profile admits `None`, Booleans, integers, and floats.
+List, dictionary, set, and range keys fault as unhashable; other key
+families are outside this profile. It charges one step per input occurrence,
+even for a duplicate, and stops before reading key 1,025. It inserts into
+ordered storage and appends one fresh set cell only after success. That cell
+stores the live member projection, not a reconstructed bucket layout.
+All faults preserve the full reached state. Existing aliases share an
+address and freeze flag; distinct allocations do not. A guard-only check
+reads a correctly typed cell before checking frozen and active iteration,
+in that order. No code can edit a published set through the generic cell
+edit, and the new layer does not acquire a language iterator or expose
+methods, general set operators, or rendering.
+
+Pinned Go evaluates arguments before the constructor checks for keywords,
+then positional count, then whether the operand is iterable. It inserts
+members in yield order and stops on the first key fault. This slice begins
+with the already-prepared optional operand; neither the call nor an opt-in
+Lean source profile is wired yet.
+[Pinned constructor](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L998-L1015) · [Pinned call checks](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/unpack.go#L205-L235) · [Heap oracle](../../scripts/starlark/unicode/README.md#host-set-heap)
 
 `ExecFileOptions` with zero options rejects references to the Go universal
 `set`; `FileOptions{Set: true}` admits it, as does the pinned default of
