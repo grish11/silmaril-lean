@@ -2708,6 +2708,45 @@ The continuation cannot jump back to its own label.
     `br 0 (inl ()) ≤ br 0 (flip ())` holds in every model of the class
     satisfying the coin theory. The compiled programs are not related in the
     other direction, because the Kleisli `SetM` coin model refutes it.
+    Primitive theories need not be closed under substitution
+    ([`refinement_substClosure_iff`](../../Silmaril/SSA/Isotope/LetIter/Categorical/Ordered/Closure/Thms.lean)).
+    Refinement over the pure substitution closure of `R` (with
+    `AbortSequence`) is exactly ordered validity in the locally small class of
+    models of `R` itself. A lawful ordered model of `R` satisfies every
+    substitution instance by the categorical substitution lemma and monotone
+    composition.
+    Compiled LetCase refinement
+    ([`LetCase.Ordered.compiled_iff`](../../Silmaril/SSA/Isotope/LetCase/Ordered/Thms.lean)):
+    native LetCase `Refinement` over a theory `R` and LetCase abort sequencing
+    maps along `Morphism.CaseIter.embed` to LetIter refinement of the embedded
+    programs (`compiled_of_refinement`). That compiled refinement is exactly
+    ordered validity of the embedded derivations in the ordered strong Elgot
+    class of models of the embedded theory. Hence native LetCase refinement is
+    sound for that class (`valid_of_refinement`). The class is the Elgot
+    subclass read through the inclusion, not all ordered distributive Freyd
+    models. Note that main's native equational completeness
+    `Finite.Stop.abortEquiv_iff_valid_general` also uses the Elgot class:
+    `Reply.Valid` is `RepairedLocallySmallValidity` of the embedded
+    derivations. For the empty theory, native completeness relative to that
+    class follows from main's equational conservativity
+    (`Stop.abortEquiv_iff_valid_empty`).
+    Remaining gaps, in order:
+    1. LetCase equational soundness in distributive Freyd models without
+       `Iteration`, needed for ordered soundness in all ordered distributive
+       Freyd models with only monotone composition, whiskering and copairing.
+       Main has the continuation law `denote_bindLetCase` but no full soundness
+       theorem there.
+    2. Conservativity of compiled refinement over LetCase refinement for
+       nonempty theories, which is native completeness relative to the Elgot
+       class. Candidate routes: an ordered version of the pending-request
+       separator `prun`, or a free ordered LetCase syntactic category with an
+       Elgot completion.
+    3. Completeness for all ordered distributive Freyd models, from 1 and 2.
+    4. LetSeq, through `Morphism.SeqCase.embed_refinement`, once 1 to 3
+       hold for LetCase.
+    5. Acyclic native SSA regions over LetCase, through the acyclic encoders,
+       as #7929 does for LetIter. Operational reflection of flat RTL tables is
+       separate work.
     Consequently ([`Table.nativeAgree_iff_iterAbortEquiv`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/Positional/Iter/Validity/Thms.lean))
     two cyclic tables agree natively in every repaired-class model exactly
     when their compiled loops are LetIter abort-equivalent (an equational
