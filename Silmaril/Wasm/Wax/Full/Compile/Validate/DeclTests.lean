@@ -1,19 +1,19 @@
 module
 
 import Silmaril.Wasm.Wax.Full.Compile.Validate.Decl.Thms
-import Silmaril.Wasm.Wax.Full.Compile.Validate.Metadata.Defs
-meta import Silmaril.Wasm.Wax.Full.Compile.Validate.Metadata.Defs
+import Silmaril.Wasm.Wax.Full.Compile.Validate.SubLaws.Defs
+meta import Silmaril.Wasm.Wax.Full.Compile.Validate.SubLaws.Defs
 meta import Silmaril.Wasm.Wax.Full.Compile.Binary.ModuleTests
 
-/-! # Fixtures for the declarative judgement and the metadata checks
+/-! # Fixtures for the declarative judgement and well-formed type environments
 
 * **Declarative typing by computation.** `checkSeq_iff` turns a run of the checker into a
   `SeqT` derivation (the `example`s), and a rejection into the absence of any derivation
   with that result.
-* **Metadata.** The reference module of `tests/wax-full/encode/module.wat` has hints on
-  `br_if`, `call` and `call_ref`, and a compilation priority. Its metadata is accepted,
-  and every hint is placed by `Target.attachHints`. Each negative variant breaks one rule.
-  The payload's validity verdict is unchanged throughout.
+* **Well-formedness.** `checkWf` holds on the reference module and on modules with
+  equivalent recursion groups, and fails on a forward supertype.
+
+The metadata fixtures are in `MetadataTests`.
 -/
 
 namespace Silmaril.Wasm.Wax.Full.Validate.DeclTests
@@ -47,38 +47,25 @@ example (ys : List BValType) (ι' : Init) :
   rw [← checkSeq_iff (default_sub_refl wideCtx rfl) (by decide)]
   intro h; cases h
 
+/-! ## Well-formed type environments -/
+
 meta section
 
-def ok? (e : Except String Unit) : Bool := e.toBool
+-- The reference module's types are well formed, so its context satisfies `SubLaws`.
+#guard (TypeEnv.ofGroups Binary.ModuleTests.payload.types).checkWf
 
-open Binary.ModuleTests in
-def withMeta (hs : List (Nat × Hints Nat)) : Output :=
-  { fixture with metadata := { fixture.metadata with code := [(0, { hints := hs })] } }
+def pt : BRecType :=
+  #[(none, { typ := .struct #[(none, ⟨false, .value .i32⟩)], supertype := none, final := false })]
+def sub (s : Nat) : BRecType :=
+  #[(none, { typ := .struct #[(none, ⟨false, .value .i32⟩), (none, ⟨false, .value .i64⟩)],
+             supertype := some s, final := true })]
 
-#guard ok? (checkMetadata Binary.ModuleTests.fixture)
--- Every accepted hint is placed.
-#guard Binary.ModuleTests.fixture.metadata.code.all fun (k, cm) =>
-  match Binary.ModuleTests.payload.code[k]? with
-  | some c => (attachHints cm.hints c.body).toBool
-  | none => false
--- A branch hint on `call`, a call-target hint on a direct `call`.
-#guard !ok? (checkMetadata (withMeta [(15, { branch := some true })]))
-#guard !ok? (checkMetadata (withMeta [(15, { targets := some [(2, 50)] })]))
--- Call targets over 100 %, or naming an unknown function.
-#guard !ok? (checkMetadata (withMeta [(20, { targets := some [(2, 75), (0, 30)] })]))
-#guard !ok? (checkMetadata (withMeta [(20, { targets := some [(9, 10)] })]))
-#guard ok? (checkMetadata (withMeta [(20, { targets := some [(2, 75), (0, 25)] })]))
--- An ordinal past the end of the body, two hints at one ordinal.
-#guard !ok? (checkMetadata (withMeta [(99, { freq := some 3 })]))
-#guard !ok? (checkMetadata (withMeta [(4, { branch := some true }), (4, { freq := some 1 })]))
--- Metadata for a missing function, and a hint left inside the payload.
-#guard !ok? (checkMetadata { Binary.ModuleTests.fixture with
-  metadata := { code := [(7, {})] } })
-#guard !ok? (checkMetadata { Binary.ModuleTests.fixture with
-  payload := { Binary.ModuleTests.payload with
-    code := [⟨[], [.hinted { branch := some true } (.brIf 0)]⟩] } })
--- The validity verdict ignores the metadata.
-#guard match (checkOutput (withMeta [(99, {})])).validity with | .ok => true | _ => false
+-- Two equivalent groups, each with a subtype: coherent.
+#guard (TypeEnv.ofGroups [pt, pt, sub 0, sub 1]).checkWf
+-- A supertype declared later is not well formed.
+#guard !(TypeEnv.ofGroups [sub 1, pt]).checkWf
+-- Subtyping through an equivalent supertype, and transitively.
+#guard (TypeEnv.ofGroups [pt, pt, sub 0]).defSub 2 1
 
 end
 

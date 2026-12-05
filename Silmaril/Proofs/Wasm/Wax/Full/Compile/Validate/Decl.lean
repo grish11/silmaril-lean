@@ -445,6 +445,394 @@ theorem checkSeq_complete {is : List BInstr} (hf : ∀ i ∈ is, fragF0 i = true
 
 end Complete
 
+/-! ## Structured control: soundness on `fragF2` -/
+
+theorem blockSig_ok {C : Ctx} {bt : Option (BlockType Spelling.binary)} {sig : Sig}
+    (h : C.blockSig bt = .ok sig) : C.blockSig? bt = some sig := by
+  rcases bt with _ | ⟨x⟩ | ⟨t⟩
+  · cases h; rfl
+  · simp only [Ctx.blockSig, Ctx.blockSig?] at *
+    split at h
+    · cases h; assumption
+    · cases h
+  · simp only [Ctx.blockSig, Ctx.blockSig?] at *
+    split at h
+    · cases h; simp_all
+    · cases h
+
+theorem finish_sound {C : Ctx} {rs ys : List BValType} {ι : Init}
+    (h : C.finish rs (stOf ys ι) = .ok ()) : C.MatchesL ys rs := by
+  simp only [Ctx.finish, bind, Except.bind] at h
+  cases h₁ : C.popTs rs (stOf ys ι) with
+  | error e => simp [h₁] at h
+  | ok s₁ =>
+    simp only [h₁] at h
+    obtain ⟨pre, a', rfl, hs, rfl⟩ := popTs_sound h₁
+    cases pre with
+    | nil => simpa using subs_matchesL hs
+    | cons p pre => simp [stOf, vals, bad] at h
+
+theorem fragF1_of_fragF2 {i : BInstr} (h : fragF2 i = true)
+    (hb : ∀ l bt b, i ≠ .block l bt b) (hl : ∀ l bt b, i ≠ .loop l bt b)
+    (hi : ∀ l bt t e, i ≠ .if l bt t e) : fragF1 i = true := by
+  cases i <;> simp_all [fragF2]
+
+/-- The body of a block: the checker runs it from the block's parameters, checks its
+results, then continues with `k`. -/
+theorem block_body_sound {C : Ctx} {ps rs : List BValType} {ι : Init}
+    {body : List BInstr} {k : BM St} {s : St}
+    (seq : ∀ {s}, checkSeq C (stOf ps ι) body = .ok s →
+      ∃ ys ι', s = stOf ys ι' ∧ SeqT C ι body ps ys ι')
+    (h : (do
+      let inner ← checkSeq C (stOf ps ι) body
+      Ctx.finish C rs inner
+      k : BM St) = .ok s) :
+    (∃ ι', SeqOk C ι body ps rs ι') ∧ k = .ok s := by
+  simp only [bind, Except.bind] at h
+  cases h₂ : checkSeq C (stOf ps ι) body with
+  | error err => rw [h₂] at h; cases h
+  | ok s₂ =>
+    rw [h₂] at h
+    obtain ⟨ys, ι'', rfl, ht⟩ := seq h₂
+    dsimp only at h
+    cases h₃ : C.finish rs (stOf ys ι'') with
+    | error err => rw [h₃] at h; cases h
+    | ok u =>
+      rw [h₃] at h
+      exact ⟨⟨ι'', ⟨ht, finish_sound h₃⟩⟩, h⟩
+
+mutual
+
+theorem step_sound2 (i : BInstr) (hf : fragF2 i = true) {C : Ctx} {xs : List BValType}
+    {ι : Init} {s : St} (h : checkInstr C (stOf xs ι) i = .ok s) : StepT C ι i xs s := by
+  cases i
+  case block l bt body =>
+    obtain rfl : l = () := rfl
+    simp only [checkInstr, bind, Except.bind] at h
+    cases hb : C.blockSig bt with
+    | error e => simp [hb] at h
+    | ok sig =>
+      obtain ⟨ps, rs⟩ := sig
+      simp only [hb] at h
+      cases h₁ : C.popTs ps (stOf xs ι) with
+      | error e => simp [h₁] at h
+      | ok s₁ =>
+        simp only [h₁] at h
+        obtain ⟨pre, a', rfl, hs, rfl⟩ := popTs_sound h₁
+        obtain ⟨⟨ι', hok⟩, hk⟩ := block_body_sound
+          (fun h => seq_sound2 body (by simpa [fragF2] using hf) h) h
+        cases hk
+        exact ⟨pre, ps, a', rs, ι, .block (blockSig_ok hb) hok, subs_matchesL hs, rfl,
+          push_stOf _ _ _⟩
+  case loop l bt body =>
+    obtain rfl : l = () := rfl
+    simp only [checkInstr, bind, Except.bind] at h
+    cases hb : C.blockSig bt with
+    | error e => simp [hb] at h
+    | ok sig =>
+      obtain ⟨ps, rs⟩ := sig
+      simp only [hb] at h
+      cases h₁ : C.popTs ps (stOf xs ι) with
+      | error e => simp [h₁] at h
+      | ok s₁ =>
+        simp only [h₁] at h
+        obtain ⟨pre, a', rfl, hs, rfl⟩ := popTs_sound h₁
+        obtain ⟨⟨ι', hok⟩, hk⟩ := block_body_sound
+          (fun h => seq_sound2 body (by simpa [fragF2] using hf) h) h
+        cases hk
+        exact ⟨pre, ps, a', rs, ι, .loop (blockSig_ok hb) hok, subs_matchesL hs, rfl,
+          push_stOf _ _ _⟩
+  case «if» l bt t e =>
+    obtain rfl : l = () := rfl
+    simp only [fragF2, Bool.and_eq_true] at hf
+    simp only [checkInstr, bind, Except.bind] at h
+    cases hb : C.blockSig bt with
+    | error e => simp [hb] at h
+    | ok sig =>
+      obtain ⟨ps, rs⟩ := sig
+      simp only [hb] at h
+      cases h₀ : C.popT .i32 (stOf xs ι) with
+      | error e => simp [h₀] at h
+      | ok s₀ =>
+        simp only [h₀] at h
+        obtain ⟨pre₀, c, rfl, hc, rfl⟩ := popT_sound h₀
+        cases h₁ : C.popTs ps (stOf pre₀ ι) with
+        | error e => simp [h₁] at h
+        | ok s₁ =>
+          simp only [h₁] at h
+          obtain ⟨pre, a', rfl, hs, rfl⟩ := popTs_sound h₁
+          obtain ⟨⟨ι₁, hok₁⟩, hk⟩ := block_body_sound
+            (fun h => seq_sound2 t hf.1 h) h
+          obtain ⟨⟨ι₂, hok₂⟩, hk⟩ := block_body_sound
+            (fun h => seq_sound2 e hf.2 h) hk
+          cases hk
+          exact ⟨pre, ps ++ [.i32], a' ++ [c], rs, ι, by exact .if (blockSig_ok hb) hok₁ hok₂,
+            matchesL_append (subs_matchesL hs) ⟨.inr hc, trivial⟩, by simp, push_stOf _ _ _⟩
+  all_goals
+    first
+    | exact step_sound (by simpa [fragF2] using hf) h
+    | (exfalso; simp_all [fragF2, fragF1, fragF0, inScope, plainScope])
+termination_by sizeOf i
+
+theorem seq_sound2 (is : List BInstr) (hf : fragF2L is = true) {C : Ctx}
+    {xs : List BValType} {ι : Init} {s : St} (h : checkSeq C (stOf xs ι) is = .ok s) :
+    ∃ ys ι', s = stOf ys ι' ∧ SeqT C ι is xs ys ι' := by
+  match is, hf, h with
+  | [], _, h => rw [checkSeq] at h; cases h; exact ⟨xs, ι, rfl, .nil⟩
+  | i :: is, hf, h =>
+    simp only [fragF2L, Bool.and_eq_true] at hf
+    rw [checkSeq_cons] at h
+    cases h₁ : checkInstr C (stOf xs ι) i with
+    | error e => simp [h₁, bind, Except.bind] at h
+    | ok s₁ =>
+      simp only [h₁, bind, Except.bind] at h
+      obtain ⟨pre, a, a', b, ι₁, hi, hm, rfl, rfl⟩ := step_sound2 i hf.1 h₁
+      obtain ⟨ys, ι', rfl, hr⟩ := seq_sound2 is hf.2 h
+      exact ⟨ys, ι', rfl, .cons hi hm hr⟩
+termination_by sizeOf is
+
+end
+
+/-! ## Principal results on `fragF1` -/
+
+section Principal
+
+variable {C : Ctx} (L : C.SubLaws)
+include L
+
+omit L in
+theorem matchesL_append_inv : ∀ {xs₀ pre a : List BValType}, C.MatchesL xs₀ (pre ++ a) →
+    ∃ pre₀ a₀, xs₀ = pre₀ ++ a₀ ∧ C.MatchesL pre₀ pre ∧ C.MatchesL a₀ a
+  | xs₀, [], a, h => ⟨[], xs₀, rfl, by cases xs₀ <;> trivial, h⟩
+  | u :: xs₀, _ :: pre, a, ⟨hu, h⟩ => by
+    obtain ⟨pre₀, a₀, rfl, h₁, h₂⟩ := matchesL_append_inv h
+    exact ⟨u :: pre₀, a₀, rfl, ⟨hu, h₁⟩, h₂⟩
+  | [], _ :: _, _, h => h.elim
+
+theorem matches_trans {u v t : BValType} (h₁ : C.Matches u v) (h₂ : C.Matches v t) :
+    C.Matches u t := by
+  rcases h₁ with rfl | h₁
+  · exact h₂
+  · rcases h₂ with rfl | h₂
+    · exact .inr h₁
+    · exact .inr (L.trans _ _ _ h₁ h₂)
+
+theorem matchesL_trans : ∀ {as bs cs : List BValType}, C.MatchesL as bs → C.MatchesL bs cs →
+    C.MatchesL as cs
+  | [], [], [], _, _ => trivial
+  | _ :: _, _ :: _, _ :: _, ⟨h₁, h₂⟩, ⟨h₃, h₄⟩ =>
+    ⟨matches_trans L h₁ h₃, matchesL_trans h₂ h₄⟩
+  | [], [], _ :: _, _, h | [], _ :: _, _, h, _ | _ :: _, [], _, h, _
+  | _ :: _, _ :: _, [], _, h => h.elim
+
+omit L in
+theorem matchesL_length : ∀ {as bs : List BValType}, C.MatchesL as bs → as.length = bs.length
+  | [], [], _ => rfl
+  | _ :: _, _ :: _, ⟨_, h⟩ => by simp [matchesL_length h]
+  | [], _ :: _, h | _ :: _, [], h => h.elim
+
+/-- One step from a more precise stack: the checker accepts and its result is at least as
+precise as the declarative one. -/
+theorem step_principal {i : BInstr} (hf : fragF1 i = true) {ι ι' : Init}
+    {a a₀ b pre₀ : List BValType} (hi : InstrT C ι i a b ι') (hm : C.MatchesL a₀ a) :
+    ∃ b₀, checkInstr C (stOf (pre₀ ++ a₀) ι) i = .ok (stOf (pre₀ ++ b₀) ι') ∧
+      C.MatchesL b₀ b := by
+  cases hi with
+  | ext h =>
+    exact ⟨_, by rw [checkInstr_ext (inScope_iff.mpr (hasType_inScope h)),
+      instrType?_eq_some_iff.mpr h]; exact apply_complete L.refl hm, matchesL_refl C _⟩
+  | plain hs h =>
+    exact ⟨_, by rw [checkInstr_plain hs, h]; exact apply_complete L.refl hm, matchesL_refl C _⟩
+  | nop => exact ⟨[], step_complete L.refl (by simp [fragF0]) .nop hm, trivial⟩
+  | drop t => exact ⟨[], step_complete L.refl (by simp [fragF0]) (.drop t) hm, trivial⟩
+  | localGet h hi => exact ⟨_, step_complete L.refl (by simp [fragF0]) (.localGet h hi) hm, matchesL_refl C _⟩
+  | localSet h => exact ⟨[], step_complete L.refl (by simp [fragF0]) (.localSet h) hm, trivial⟩
+  | localTee h => exact ⟨_, step_complete L.refl (by simp [fragF0]) (.localTee h) hm, matchesL_refl C _⟩
+  | brIf hl => exact ⟨_, step_complete L.refl (by simp [fragF0]) (.brIf hl) hm, matchesL_refl C _⟩
+  | refIsNull r =>
+    obtain ⟨u, rfl, hu⟩ := matchesL_single_inv hm
+    obtain ⟨r₀, rfl⟩ : ∃ r₀, u = .ref r₀ := by
+      rcases hu with rfl | hu
+      · exact ⟨r, rfl⟩
+      · exact L.refKind _ _ hu
+    refine ⟨[.i32], ?_, matchesL_refl C _⟩
+    simp only [checkInstr, checkFlat, bind, Except.bind]
+    rw [show (stOf (pre₀ ++ [.ref r₀]) ι).popRef = .ok (some r₀, stOf pre₀ ι) by
+      simp [St.popRef, pop_stOf_snoc, bind, Except.bind, pure, Except.pure]]
+    simp [pure, Except.pure, push_stOf]
+  | refAsNonNull r =>
+    obtain ⟨u, rfl, hu⟩ := matchesL_single_inv hm
+    obtain ⟨r₀, rfl⟩ : ∃ r₀, u = .ref r₀ := by
+      rcases hu with rfl | hu
+      · exact ⟨r, rfl⟩
+      · exact L.refKind _ _ hu
+    refine ⟨[.ref ⟨false, r₀.typ⟩], ?_, ⟨?_, trivial⟩⟩
+    · simp only [checkInstr, checkFlat, bind, Except.bind]
+      rw [show (stOf (pre₀ ++ [.ref r₀]) ι).popRef = .ok (some r₀, stOf pre₀ ι) by
+        simp [St.popRef, pop_stOf_snoc, bind, Except.bind, pure, Except.pure]]
+      simp [pure, Except.pure, push_stOf]
+    · rcases hu with hu | hu
+      · cases hu; exact .inl rfl
+      · exact .inr (L.nonNull _ _ hu)
+  | select t hn =>
+    obtain ⟨a₁, c, rfl, h₁, hc⟩ := matchesL_snoc_inv (L := [t, t]) hm
+    obtain ⟨a₂, v, rfl, h₂, hv⟩ := matchesL_snoc_inv (L := [t]) h₁
+    obtain ⟨u, rfl, hu⟩ := matchesL_single_inv h₂
+    have e : ∀ {w}, C.Matches w t → w = t := fun {w} h => by
+      rcases h with rfl | h
+      · rfl
+      · exact L.numInv _ _ hn h
+    have ec : c = .i32 := by
+      rcases hc with rfl | hc
+      · rfl
+      · exact L.numInv _ _ rfl hc
+    rw [e hu, e hv, ec]
+    refine ⟨[t], ?_, matchesL_refl C _⟩
+    have h₃ : C.popT .i32 (stOf (pre₀ ++ [t] ++ [t] ++ [.i32]) ι) = .ok (stOf (pre₀ ++ [t] ++ [t]) ι) :=
+      popT_complete L.refl (.inl rfl)
+    simp only [checkInstr, checkFlat, bind, Except.bind]
+    rw [show pre₀ ++ ([t] ++ [t] ++ [.i32]) = pre₀ ++ [t] ++ [t] ++ [.i32] by simp, h₃]
+    simp only [pop_stOf_snoc, hn, beq_self_eq_true, Bool.and_self, ite_true, pure, Except.pure]
+    rw [push_stOf]
+  | selectT t hv =>
+    obtain ⟨a₁, c, rfl, h₁, hc⟩ := matchesL_snoc_inv (L := [t, t]) hm
+    obtain ⟨a₂, v, rfl, h₂, hv'⟩ := matchesL_snoc_inv (L := [t]) h₁
+    obtain ⟨u, rfl, hu⟩ := matchesL_single_inv h₂
+    refine ⟨[t], ?_, matchesL_refl C _⟩
+    have h₃ : C.popT .i32 (stOf (pre₀ ++ [u] ++ [v] ++ [c]) ι) = .ok (stOf (pre₀ ++ [u] ++ [v]) ι) :=
+      popT_complete L.refl hc
+    have h₄ : C.popT t (stOf (pre₀ ++ [u] ++ [v]) ι) = .ok (stOf (pre₀ ++ [u]) ι) :=
+      popT_complete L.refl hv'
+    have h₅ : C.popT t (stOf (pre₀ ++ [u]) ι) = .ok (stOf pre₀ ι) := popT_complete L.refl hu
+    simp only [checkInstr, checkFlat, bind, Except.bind, hv]
+    rw [show pre₀ ++ ([u] ++ [v] ++ [c]) = pre₀ ++ [u] ++ [v] ++ [c] by simp, h₃]
+    dsimp only
+    rw [h₄]; dsimp only; rw [h₅]; dsimp only
+    simp only [pure, Except.pure, push_stOf, ite_true]
+  | _ => simp [fragF1, fragF0, inScope, plainScope] at hf
+
+/-- **Principal-result completeness** on `fragF1`. If `is` has type `xs → ys` and the
+checker starts from a stack `xs₀` that matches `xs`, it accepts and ends in a stack `ys₀`
+that matches `ys`. -/
+theorem checkSeq_principal {is : List BInstr} (hf : ∀ i ∈ is, fragF1 i = true)
+    {ι ι' : Init} {xs ys xs₀ : List BValType} (h : SeqT C ι is xs ys ι')
+    (h₀ : C.MatchesL xs₀ xs) :
+    ∃ ys₀, checkSeq C (stOf xs₀ ι) is = .ok (stOf ys₀ ι') ∧ C.MatchesL ys₀ ys := by
+  induction is generalizing xs xs₀ ι with
+  | nil => cases h; exact ⟨xs₀, by rw [checkSeq]; rfl, h₀⟩
+  | cons i is ih =>
+    cases h with
+    | cons hi hm hr =>
+      obtain ⟨pre₀, a₀, rfl, hp, ha⟩ := matchesL_append_inv h₀
+      obtain ⟨b₀, hs, hb⟩ :=
+        step_principal L (hf i (List.mem_cons_self ..)) hi (matchesL_trans L ha hm)
+      rw [checkSeq_cons, hs]
+      exact ih (fun j hj => hf j (List.mem_cons_of_mem _ hj)) hr (matchesL_append hp hb)
+
+theorem finish_complete {rs ys : List BValType} {ι : Init} (h : C.MatchesL ys rs) :
+    C.finish rs (stOf ys ι) = .ok () := by
+  have := popTs_complete L.refl (pre := []) (ι := ι) h
+  simp only [List.nil_append] at this
+  unfold Ctx.finish; simp only [bind, Except.bind]; rw [this]
+  simp [stOf, vals, pure, Except.pure]
+
+omit L in
+theorem blockSig_of {bt : Option (BlockType Spelling.binary)} {sig : Sig}
+    (h : C.blockSig? bt = some sig) : C.blockSig bt = .ok sig := by
+  rcases bt with _ | ⟨x⟩ | ⟨t⟩
+  · cases h; rfl
+  · simp only [Ctx.blockSig, Ctx.blockSig?] at *; rw [h]; rfl
+  · simp only [Ctx.blockSig, Ctx.blockSig?] at *
+    split at h
+    · cases h; simp_all; rfl
+    · cases h
+
+end Principal
+
+theorem subLaws_withLabel {C : Ctx} (L : C.SubLaws) (ls : List BValType) :
+    (C.withLabel ls).SubLaws := ⟨L.1, L.2, L.3, L.4, L.5⟩
+
+theorem matchesL_withLabel {C : Ctx} {l : List BValType} :
+    ∀ {xs ys : List BValType}, (C.withLabel l).MatchesL xs ys → C.MatchesL xs ys
+  | [], [], _ => trivial
+  | _ :: _, _ :: _, ⟨h₁, h₂⟩ => ⟨h₁, matchesL_withLabel h₂⟩
+  | [], _ :: _, h | _ :: _, [], h => h.elim
+
+theorem stOf_init (ps pre : List BValType) (ι : Init) :
+    ({ stk := List.map Opd.val ps.reverse, init := (stOf pre ι).init } : St) = stOf ps ι := rfl
+
+/-- A block body run from its parameters: accepted, with results matching the block's. -/
+theorem body_principal {C : Ctx} (L : C.SubLaws) (lbl : List BValType) {ps rs : List BValType}
+    {ι ι' : Init} {body : List BInstr}
+    (seq : ∀ {ys}, SeqT (C.withLabel lbl) ι body ps ys ι' →
+      ∃ ys₀, checkSeq (C.withLabel lbl) (stOf ps ι) body = .ok (stOf ys₀ ι') ∧
+        (C.withLabel lbl).MatchesL ys₀ ys)
+    (h : SeqOk (C.withLabel lbl) ι body ps rs ι') :
+    ∃ ys₀, checkSeq (C.withLabel lbl) (stOf ps ι) body = .ok (stOf ys₀ ι') ∧
+      C.finish rs (stOf ys₀ ι') = .ok () := by
+  obtain ⟨ht, hm⟩ := h
+  obtain ⟨ys₀, hc, hy⟩ := seq ht
+  exact ⟨ys₀, hc, finish_complete L (matchesL_withLabel (matchesL_trans (subLaws_withLabel L lbl) hy hm))⟩
+
+mutual
+
+theorem step_principal2 {C : Ctx} (L : C.SubLaws) {i : BInstr} (hf : fragF2 i = true)
+    {ι ι' : Init} {a a₀ b pre₀ : List BValType} (hi : InstrT C ι i a b ι')
+    (hm : C.MatchesL a₀ a) :
+    ∃ b₀, checkInstr C (stOf (pre₀ ++ a₀) ι) i = .ok (stOf (pre₀ ++ b₀) ι') ∧
+      C.MatchesL b₀ b := by
+  by_cases h1 : fragF1 i = true
+  · exact step_principal L h1 hi hm
+  cases hi
+  case block hb hok =>
+    obtain ⟨ys₀, hc, hfin⟩ := body_principal L _
+      (fun ht => seq_principal2 (subLaws_withLabel L _) (by simpa [fragF2] using hf) ht
+        (matchesL_refl _ _)) hok
+    refine ⟨_, ?_, matchesL_refl C _⟩
+    simp only [checkInstr, bind, Except.bind, blockSig_of hb, popTs_complete L.refl hm]
+    simp only [stOf_init, hc, hfin, pure, Except.pure, push_stOf]
+  case loop hb hok =>
+    obtain ⟨ys₀, hc, hfin⟩ := body_principal L _
+      (fun ht => seq_principal2 (subLaws_withLabel L _) (by simpa [fragF2] using hf) ht
+        (matchesL_refl _ _)) hok
+    refine ⟨_, ?_, matchesL_refl C _⟩
+    simp only [checkInstr, bind, Except.bind, blockSig_of hb, popTs_complete L.refl hm]
+    simp only [stOf_init, hc, hfin, pure, Except.pure, push_stOf]
+  case «if» hb hok₁ hok₂ =>
+    simp only [fragF2, Bool.and_eq_true] at hf
+    obtain ⟨a₁, c, rfl, h₁, hc⟩ := matchesL_snoc_inv hm
+    obtain ⟨ys₁, hc₁, hfin₁⟩ := body_principal L _
+      (fun ht => seq_principal2 (subLaws_withLabel L _) hf.1 ht (matchesL_refl _ _)) hok₁
+    obtain ⟨ys₂, hc₂, hfin₂⟩ := body_principal L _
+      (fun ht => seq_principal2 (subLaws_withLabel L _) hf.2 ht (matchesL_refl _ _)) hok₂
+    refine ⟨_, ?_, matchesL_refl C _⟩
+    simp only [checkInstr, bind, Except.bind, blockSig_of hb]
+    rw [← List.append_assoc, popT_complete L.refl hc]
+    simp only [popTs_complete L.refl h₁, stOf_init, hc₁, hfin₁, hc₂, hfin₂, pure, Except.pure,
+      push_stOf]
+  case ext h => exact absurd (by simp [fragF1, fragF0, inScope_iff.mpr (hasType_inScope h)]) h1
+  case plain hs _ => exact absurd (by simp [fragF1, fragF0, hs]) h1
+  all_goals simp_all [fragF2, fragF1, fragF0, inScope, plainScope]
+termination_by sizeOf i
+
+theorem seq_principal2 {C : Ctx} (L : C.SubLaws) {is : List BInstr} (hf : fragF2L is = true)
+    {ι ι' : Init} {xs ys xs₀ : List BValType} (h : SeqT C ι is xs ys ι')
+    (h₀ : C.MatchesL xs₀ xs) :
+    ∃ ys₀, checkSeq C (stOf xs₀ ι) is = .ok (stOf ys₀ ι') ∧ C.MatchesL ys₀ ys := by
+  match is, hf, h with
+  | [], _, h => cases h; exact ⟨xs₀, by rw [checkSeq]; rfl, h₀⟩
+  | i :: is, hf, h =>
+    simp only [fragF2L, Bool.and_eq_true] at hf
+    cases h with
+    | cons hi hm hr =>
+      obtain ⟨pre₀, a₀, rfl, hp, ha⟩ := matchesL_append_inv h₀
+      obtain ⟨b₀, hs, hb⟩ := step_principal2 L hf.1 hi (matchesL_trans L ha hm)
+      rw [checkSeq_cons, hs]
+      exact seq_principal2 L hf.2 hr (matchesL_append hp hb)
+termination_by sizeOf is
+
+end
+
 /-! ## The conditions are needed -/
 
 theorem irrefl_seqT : SeqT irreflCtx #[false] irreflSeq [] [] #[true] := by
@@ -466,5 +854,35 @@ theorem eqAny_seqT :
 theorem eqAny_principal :
     checkSeq eqAnyCtx (stOf [.ref ⟨true, .eq⟩] #[]) [.refAsNonNull] =
       .ok (stOf [.ref ⟨false, .eq⟩] #[]) := rfl
+
+/-! ## Exact statements -/
+
+theorem checkSeq_ok_iff {C : Ctx} (L : C.SubLaws) {is : List BInstr}
+    (hf : fragF2L is = true) {ι : Init} {xs : List BValType} :
+    (∃ s, checkSeq C (stOf xs ι) is = .ok s) ↔ ∃ ys ι', SeqT C ι is xs ys ι' := by
+  constructor
+  · rintro ⟨s, h⟩
+    obtain ⟨ys, ι', -, ht⟩ := seq_sound2 is hf h
+    exact ⟨ys, ι', ht⟩
+  · rintro ⟨ys, ι', ht⟩
+    obtain ⟨ys₀, h, -⟩ := seq_principal2 L hf ht (matchesL_refl C xs)
+    exact ⟨_, h⟩
+
+theorem checkSeq_iff {C : Ctx} (hrefl : ∀ t, C.sub t t = true) {is : List BInstr}
+    (hf : ∀ i ∈ is, fragF0 i = true) {ι ι' : Init} {xs ys : List BValType} :
+    checkSeq C (stOf xs ι) is = .ok (stOf ys ι') ↔ SeqT C ι is xs ys ι' := by
+  refine ⟨fun h => ?_, checkSeq_complete hrefl hf⟩
+  obtain ⟨ys', ι'', he, ht⟩ :=
+    checkSeq_sound (fun i hi => by simp [fragF1, hf i hi]) h
+  obtain ⟨rfl, rfl⟩ := stOf_inj he; exact ht
+
+theorem exact_fails_F1 :
+    (∀ t, eqAnyCtx.sub t t = true) ∧
+    SeqT eqAnyCtx #[] [.refAsNonNull] [.ref ⟨true, .eq⟩] [.ref ⟨false, .any⟩] #[] ∧
+    checkSeq eqAnyCtx (stOf [.ref ⟨true, .eq⟩] #[]) [.refAsNonNull] ≠
+      .ok (stOf [.ref ⟨false, .any⟩] #[]) := by
+  refine ⟨eqAnyCtx_refl, eqAny_seqT, ?_⟩
+  rw [eqAny_principal]
+  intro h; cases h
 
 end Silmaril.Proofs.Wasm.Wax.Full.Compile.Validate

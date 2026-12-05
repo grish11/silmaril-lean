@@ -115,30 +115,56 @@ not mention `checkSeq`, checker states or the polymorphic-stack algorithm.
 * **`SeqOk`.** A block body, with result subsumption.
 * **`BodyT`.** A function body.
 
-How `Decl.Thms` relates checker acceptance to the judgement, on straight-line code from a
-reachable stack:
+How `Decl.Thms` relates checker acceptance to the judgement, from a reachable stack:
 
 | Fragment | Result | Condition |
 | --- | --- | --- |
-| `fragF1`: fixed-type, `nop`, `drop`, `select`, `local.*`, `br_if`, `ref.is_null`, `ref.as_non_null` | sound (`checkSeq_sound`) | none |
-| `fragF0`: `fragF1` without `select`, `ref.is_null`, `ref.as_non_null` | complete, same result (`checkSeq_complete`); exact (`checkSeq_iff`) | `C.sub` reflexive |
+| `fragF2`: fixed-type, `nop`, `drop`, `select`, `local.*`, `br_if`, `ref.is_null`, `ref.as_non_null`, closed under `block`, `loop`, `if` | sound (`checkSeq_sound_structured`) | none |
+| `fragF2` | principal-result complete: accepted from any matching stack, and the result matches (`checkSeq_principal`) | `C.SubLaws` |
+| `fragF2` | accepted ⇔ some declarative type (`checkSeq_ok_iff`) | `C.SubLaws` |
+| `fragF0`: the fixed-type part | exact: same result (`checkSeq_iff`) | `C.sub` reflexive |
 
-Both conditions are shown to be necessary:
-- `complete_needs_refl`: a typed `fragF0` sequence that the checker rejects when `sub` is
-  not reflexive.
-- `exact_fails_F1`: `ref.as_non_null` gets a declarative supertype that the checker does
-  not return; the checker returns the principal type.
+`C.SubLaws` asks five things of `C.sub`:
+- it is reflexive;
+- it is transitive;
+- removing nullability is monotone;
+- only references lie below a reference type;
+- numeric and vector types have no proper subtypes.
 
-Completeness on `fragF1` therefore has to be stated up to subtyping of the result stack.
-It needs a transitive `sub` that is stable under removing nullability. That is open.
+The conditions cannot be dropped:
+- `complete_needs_refl`: a typed sequence the checker rejects when `sub` is not reflexive;
+- `exact_fails_F1`: `ref.as_non_null` gets a declarative supertype, while the checker
+  returns the principal type. Completeness is therefore stated up to matching.
 
-For a module context, `C.sub` is `TypeEnv.valSub`. That relation is reflexive on every
-type whose indices are in range, which validity requires. A version of completeness with
-reflexivity restricted to the types that occur is part of the next increment.
+### Validity-scoped laws (`SubLaws`)
 
-Not related yet: unreachable code, the stack-polymorphic instructions, the remaining
-`br_on_*`, the conversions and descriptor casts, structured control, and module
-composition. Their rules are in `InstrT` already.
+`TypeEnv.Wf` asks four things of a type environment:
+- every type has a canonical class;
+- supertypes are declared earlier;
+- a supertype has the same kind;
+- equivalent types have the same kind and equivalent supertypes (coherence).
+
+`checkWf` decides it (`checkWf_iff`). Under `Wf`:
+- defined-type subtyping is transitive (`defSub_trans`, through supertype chains transported
+  along equivalence);
+- heap-type and value matching are transitive (`heapSub_trans`, `valSub_trans`), with
+  exact types, `cont`/`nocont` and the abstract hierarchies;
+- a module context satisfies `SubLaws` (`moduleCtx_subLaws`);
+- principal completeness holds on module contexts (`checkSeq_principal_module`).
+
+**One change to #7705's code.** `moduleCtx` now uses the reflexive closure of `valSub`
+(`TypeEnv.closure`). Matching is reflexive in the specification, while `valSub` alone is
+reflexive only on in-range indices. No valid module depends on the difference, because its
+type, local, block-type and immediate checks reject out-of-range indices. Every module
+fixture keeps its verdict.
+
+**Not proved yet:**
+- that every module `checkTypes` accepts is `Wf`, which `canonTable` is built to ensure. It
+  is checked per module by `checkWf` and holds on the fixtures;
+- unreachable code and the stack-polymorphic instructions;
+- `try_table` and legacy `try`;
+- the remaining `br_on_*` instructions, the conversions and the descriptor casts;
+- module composition (`BodyT` against `checkModule`).
 
 ## Metadata, separate from validity
 
@@ -150,9 +176,15 @@ composition. Their rules are in `InstrT` already.
 
 It also keeps hints structurally lossless:
 - payload bodies carry no `hinted` nodes;
-- every hint names an existing instruction ordinal, at most once, so `attachHints` places
-  all of them (tested);
+- hint ordinals are distinct and within the body;
 - metadata entries name existing functions, at most once.
+
+`checkMetadata_lossless` proves what acceptance guarantees. For every entry, `attachHints`
+succeeds, and `detachHints` gives back the hint-free body and exactly the same
+`(ordinal, hint)` pairs. This is the ordinal convention of `Target.Walk` and `Target.Join`.
+Composing it with the binary writer's and the decoder's byte-offset convention (#7691,
+#7724) is pending, because the decoder attaches hints by offset and exposes no ordinals
+yet.
 
 `checkOutput` returns the validity verdict and the metadata verdict side by side.
 `checkOutput_validity_metadata` and `checkOutput_validity_encoding` prove that neither the
@@ -175,7 +207,7 @@ yet; → delegated.
 | Legacy `try`/`catch`/`catch_all` | ✓ | `rethrow` and `delegate` are not in the target syntax. |
 | Constant expressions | ✓ | Extended constants, GC allocation, conversions, immutable earlier globals. |
 | Module structure: imports, tables, globals, segments, exports, start | ✓ | |
-| Declarative typing of sequences, with soundness and completeness of `checkSeq` | ◐ | Straight-line fragments proved (see above); polymorphic stack, structured control and modules next. |
+| Declarative typing of sequences, with soundness and completeness of `checkSeq` | ◐ | Structured code without unreachable code is proved (see above). The polymorphic stack, `try*` and modules are next. |
 | Agreement with `Validation.Check.validate?` on proposal-free modules | → | T7. |
 | `metadata.code.*` hints (placement, `call_targets` ≤ 100 %, ordinals) | ✓ | `checkMetadata`, kept separate from validity. |
 | Implementation limits (counts and sizes) | ✗ | |

@@ -218,6 +218,35 @@ def fragF1 (i : BInstr) : Bool :=
   | .select _ | .refIsNull | .refAsNonNull => true
   | _ => false
 
+mutual
+/-- `fragF1` closed under `block`, `loop` and `if`: structured code without unreachable
+code. -/
+def fragF2 : BInstr → Bool
+  | .block _ _ b | .loop _ _ b => fragF2L b
+  | .if _ _ t e => fragF2L t && fragF2L e
+  | i => fragF1 i
+
+def fragF2L : List BInstr → Bool
+  | [] => true
+  | i :: is => fragF2 i && fragF2L is
+end
+
+/-! ## Conditions on the subtyping relation -/
+
+/-- The properties of `C.sub` under which the checker returns principal results
+(`Decl.Thms`: `checkSeq_principal`). They hold for the subtyping of a module context
+(`Decl.Module`). -/
+structure Ctx.SubLaws (C : Ctx) : Prop where
+  refl : ∀ t, C.sub t t = true
+  trans : ∀ a b c, C.sub a b = true → C.sub b c = true → C.sub a c = true
+  /-- Removing nullability is monotone. -/
+  nonNull : ∀ r s : RefType Nat, C.sub (.ref r) (.ref s) = true →
+    C.sub (.ref ⟨false, r.typ⟩) (.ref ⟨false, s.typ⟩) = true
+  /-- Only references are below a reference type. -/
+  refKind : ∀ u (r : RefType Nat), C.sub u (.ref r) = true → ∃ r', u = .ref r'
+  /-- Numeric and vector types have no proper subtypes. -/
+  numInv : ∀ u t, isNumVec t = true → C.sub u t = true → u = t
+
 /-! ## Witnesses for the conditions of `Decl.Thms` -/
 
 /-- A context whose `sub` relates nothing, not even a type to itself. -/

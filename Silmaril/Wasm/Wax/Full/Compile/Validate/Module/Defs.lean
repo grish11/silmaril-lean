@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Wasm.Wax.Full.Compile.Validate.Body.Defs
 public import Silmaril.Wasm.Wax.Full.Compile.Validate.Types.Defs
+public import Silmaril.Wasm.Wax.Full.Compile.Validate.SubLaws.Defs
 public import Silmaril.Wasm.Wax.Full.Compile.Target.Layout.Defs
 public import Silmaril.Wasm.Wax.Full.Compile.Target.Proposals.Defs
 
@@ -13,7 +14,11 @@ Validation of a whole `Target.Module` (the payload of the shared target shape), 
 mix of Core and extension constructs it uses.
 
 * `moduleCtx` builds the validation context from the shared index layout
-  (`Target.Layout`):
+  (`Target.Layout`). Its subtyping is the reflexive closure of `TypeEnv.valSub`.
+  Matching is reflexive in the specification, and `valSub` alone is reflexive only on
+  types whose indices are in range. Every type the checker compares is in range once the
+  module's types, locals and immediates pass their checks. The closure makes reflexivity
+  hold outright, and with it the laws of `Decl` (`SubLaws.Thms`). The context provides:
   - type environment, with canonical rec-group equivalence and the subtyping of
     `Validate.Subtype`;
   - functions, tables, memories, globals and tags, imports first;
@@ -138,7 +143,8 @@ def moduleCtx (m : Module) (cd : Bool) : Ctx :=
   let E := TypeEnv.ofGroups m.types
   let importExact : List Bool := m.flatImports.filterMap fun i =>
     match i.desc with | .func e _ => some e | _ => none
-  { types := E.types, canon := E.canon, sub := E.valSub, exactAlloc := cd,
+  { types := E.types, canon := E.canon, sub := E.closure,
+    exactAlloc := cd,
     memories := m.memoryTypes.toArray, tags := m.tagTypes.toArray,
     funcs := m.funcTypes.toArray,
     funcExact := (importExact.map (cd && ·) ++ m.functions.map fun _ => cd).toArray,

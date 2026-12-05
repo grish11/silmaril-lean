@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Wasm.Wax.Full.Compile.Validate.Module.Defs
+public import Silmaril.Wasm.Wax.Full.Compile.Target.Join.Defs
 
 @[expose] public section
 
@@ -55,6 +56,10 @@ def isHinted : BInstr → Bool
   | .hinted .. => true
   | _ => false
 
+/-- The hints of `hs` at ordinals `n, …, n + k - 1`, in ordinal order. -/
+def hintsIn (hs : List (Nat × Hints Nat)) (n k : Nat) : List (Nat × Hints Nat) :=
+  (List.range' n k).filterMap fun j => (hintAt hs j).map (j, ·)
+
 /-- Check one hint record on the instruction it decorates. -/
 def checkHint (nFuncs : Nat) (i : BInstr) (h : Hints Nat) : Except String Unit := do
   if h.branch.isSome && !branchHintTarget i then
@@ -67,27 +72,34 @@ def checkHint (nFuncs : Nat) (i : BInstr) (h : Hints Nat) : Except String Unit :
     unless ts.all (·.1 < nFuncs) do throw "a call target names an unknown function"
     unless (ts.map (·.2)).sum ≤ 100 do throw "the call-target frequencies add up to more than 100%"
 
+/-- Check each hint against the instruction at its ordinal. -/
+def checkHintsAt (nFuncs : Nat) (instrs : List BInstr) : List (Nat × Hints Nat) → Except String Unit
+  | [] => .ok ()
+  | (n, h) :: rest =>
+    match instrs[n]? with
+    | some i => do checkHint nFuncs i h; checkHintsAt nFuncs instrs rest
+    | none => .error "a hint's instruction ordinal is past the end of the body"
+
 /-- Check one function's metadata against its hint-free body. -/
 def checkCodeMetadata (nFuncs : Nat) (body : List BInstr) (cm : CodeMetadata) :
-    Except String Unit := do
-  let instrs := preorderList body
-  unless (cm.hints.map (·.1)).Nodup do throw "two hints share an instruction ordinal"
-  for (n, h) in cm.hints do
-    match instrs[n]? with
-    | some i => checkHint nFuncs i h
-    | none => throw "a hint's instruction ordinal is past the end of the body"
+    Except String Unit :=
+  if (cm.hints.map (·.1)).Nodup then checkHintsAt nFuncs (preorderList body) cm.hints
+  else .error "two hints share an instruction ordinal"
+
+/-- Check each metadata entry against the payload's code. -/
+def checkEntries (m : Module) : List (Nat × CodeMetadata) → Except String Unit
+  | [] => .ok ()
+  | (k, cm) :: rest =>
+    match m.code[k]? with
+    | some c => do checkCodeMetadata m.funcTypes.length c.body cm; checkEntries m rest
+    | none => .error "metadata for an unknown function"
 
 /-- Check the metadata of an output against its payload. -/
-def checkMetadata (o : Output) : Except String Unit := do
-  let m := o.payload
-  unless m.code.all (fun c => (preorderList c.body).all (!isHinted ·)) do
-    throw "a payload body carries a hint; hints belong to the metadata"
-  unless (o.metadata.code.map (·.1)).Nodup do throw "two metadata entries for one function"
-  let nFuncs := m.funcTypes.length
-  for (k, cm) in o.metadata.code do
-    match m.code[k]? with
-    | some c => checkCodeMetadata nFuncs c.body cm
-    | none => throw "metadata for an unknown function"
+def checkMetadata (o : Output) : Except String Unit :=
+  if !o.payload.code.all (fun c => (preorderList c.body).all (!isHinted ·)) then
+    .error "a payload body carries a hint; hints belong to the metadata"
+  else if !(o.metadata.code.map (·.1)).Nodup then .error "two metadata entries for one function"
+  else checkEntries o.payload o.metadata.code
 
 /-- Validity of the payload and well-formedness of the metadata, as two verdicts. -/
 structure OutputVerdict where
