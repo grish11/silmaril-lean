@@ -98,6 +98,66 @@ theorem.
   offsets and function exports. The reference compiler adds the declarations itself
   (`declare_refs.ml`), so a payload with an undeclared `ref.func` is invalid here.
 
+## Declarative typing (follow-up to #7705)
+
+`Decl` defines an inductive typing judgement that is independent of the checker. It does
+not mention `checkSeq`, checker states or the polymorphic-stack algorithm.
+
+* **`InstrT C ι i a b ι'`.** Instruction `i` consumes `a` and produces `b`, with the
+  locals-initialization effect `ι → ι'`.
+  - Fixed-type instructions take their type from the per-instruction tables (`HasType`,
+    `plainType?`).
+  - Stack-dependent, polymorphic and structured instructions (`block`, `loop`, `if`,
+    `try_table`, legacy `try`) have their own rules, with type variables, as in the
+    specification.
+* **`SeqT`.** Composition with a frame and operand subsumption, where matching is the
+  reflexive closure of `C.sub`.
+* **`SeqOk`.** A block body, with result subsumption.
+* **`BodyT`.** A function body.
+
+How `Decl.Thms` relates checker acceptance to the judgement, on straight-line code from a
+reachable stack:
+
+| Fragment | Result | Condition |
+| --- | --- | --- |
+| `fragF1`: fixed-type, `nop`, `drop`, `select`, `local.*`, `br_if`, `ref.is_null`, `ref.as_non_null` | sound (`checkSeq_sound`) | none |
+| `fragF0`: `fragF1` without `select`, `ref.is_null`, `ref.as_non_null` | complete, same result (`checkSeq_complete`); exact (`checkSeq_iff`) | `C.sub` reflexive |
+
+Both conditions are shown to be necessary:
+- `complete_needs_refl`: a typed `fragF0` sequence that the checker rejects when `sub` is
+  not reflexive.
+- `exact_fails_F1`: `ref.as_non_null` gets a declarative supertype that the checker does
+  not return; the checker returns the principal type.
+
+Completeness on `fragF1` therefore has to be stated up to subtyping of the result stack.
+It needs a transitive `sub` that is stable under removing nullability. That is open.
+
+For a module context, `C.sub` is `TypeEnv.valSub`. That relation is reflexive on every
+type whose indices are in range, which validity requires. A version of completeness with
+reflexivity restricted to the types that occur is part of the next increment.
+
+Not related yet: unreachable code, the stack-polymorphic instructions, the remaining
+`br_on_*`, the conversions and descriptor casts, structured control, and module
+composition. Their rules are in `InstrT` already.
+
+## Metadata, separate from validity
+
+`Metadata.checkMetadata` checks `Target.Metadata` against the payload, with upstream's
+`check_hints` rules:
+- branch hints go on conditional branches;
+- instruction frequencies go on calls or control instructions, and fit a byte;
+- call targets go on indirect calls, name existing functions, and add up to at most 100%.
+
+It also keeps hints structurally lossless:
+- payload bodies carry no `hinted` nodes;
+- every hint names an existing instruction ordinal, at most once, so `attachHints` places
+  all of them (tested);
+- metadata entries name existing functions, at most once.
+
+`checkOutput` returns the validity verdict and the metadata verdict side by side.
+`checkOutput_validity_metadata` and `checkOutput_validity_encoding` prove that neither the
+metadata nor the encoding choices affect validity.
+
 ## Gap table
 
 Legend: ✓ checked here, with a decision theorem for building blocks; ◐ partial; ✗ not
@@ -115,9 +175,9 @@ yet; → delegated.
 | Legacy `try`/`catch`/`catch_all` | ✓ | `rethrow` and `delegate` are not in the target syntax. |
 | Constant expressions | ✓ | Extended constants, GC allocation, conversions, immutable earlier globals. |
 | Module structure: imports, tables, globals, segments, exports, start | ✓ | |
-| Declarative typing of sequences, with soundness and completeness of `checkSeq` | ✗ | Next increment. |
+| Declarative typing of sequences, with soundness and completeness of `checkSeq` | ◐ | Straight-line fragments proved (see above); polymorphic stack, structured control and modules next. |
 | Agreement with `Validation.Check.validate?` on proposal-free modules | → | T7. |
-| `metadata.code.*` hints (offsets, `call_targets` ≤ 100 %) | ✗ | Metadata, not payload: validation does not depend on it. Belongs with T2's writer. |
+| `metadata.code.*` hints (placement, `call_targets` ≤ 100 %, ordinals) | ✓ | `checkMetadata`, kept separate from validity. |
 | Implementation limits (counts and sizes) | ✗ | |
 
 ## Integration prerequisites
