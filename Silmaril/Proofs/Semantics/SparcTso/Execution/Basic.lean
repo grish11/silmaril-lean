@@ -216,4 +216,13 @@ theorem exec_buf {P : Pomset.{u} (Act Loc Val)} {r : BState Loc Val × BState Lo
   obtain ⟨c, hc⟩ := Option.isSome_iff_exists.1 this
   rw [hsub _ _ hc, hz x c hc]
 
+theorem validPhase_iff (t : Phased.Triple Loc Val (BState Loc Val)) :
+    Phased.ValidPhase Exec t ↔ (t.1, t.2.2) ∈ Exec t.2.1 :=
+  ⟨fun h => h.2, fun h => ⟨exec_finite_events h, h⟩⟩
+
+theorem chain_next {σ : BState Loc Val} {t : ℕ → Phased.Triple Loc Val (BState Loc Val)}
+    (h : Phased.Chain Exec BState.upd σ t) (i : ℕ) : (t (i + 1)).1 = (t i).2.2 := by
+  rw [(h.2 i).2]
+  exact exec_upd (h.2 i).1.2
+
 end Silmaril.Proofs.Semantics.SparcTso.Execution

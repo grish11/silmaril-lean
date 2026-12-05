@@ -3,6 +3,7 @@ module
 public import Silmaril.Semantics.SparcTso.PomsetFootprint.Defs
 public import Silmaril.Semantics.SparcTso.Buffered.Defs
 public import Silmaril.Semantics.SparcTso.Fence.Defs
+public import Silmaril.Semantics.SparcTso.Phased.Defs
 
 /-!
 # SPARC TSO: executions of pomsets and programs
@@ -28,8 +29,9 @@ Representation choices, each checked against the v4 TeX:
 * **Finite pomsets only.** The paper defines `Exec(P)` for finite `P` and treats
   infinite pomsets separately (§3.6). `Lin(P)` is empty for infinite `P`, so
   `Exec P = ∅` there (`Exec.finite_events`); this is *not* the paper's notion of
-  infinite execution, which is the separate phased machinery of §3.6 (not
-  formalized here). Likewise `Cmd.exec p` collects the executions of the finite
+  infinite execution, which is the separate phased machinery of §3.6
+  (`Silmaril.Semantics.SparcTso.Phased`, instantiated here as `TsoPhasedFrom`
+  and `TsoPhasedSeq`). Likewise `Cmd.exec p` collects the executions of the finite
   TSO pomsets of `p` only.
 -/
 
@@ -76,6 +78,16 @@ def Cmd.Executable (p : Cmd Loc Val) : Prop := p.exec.Nonempty
 /-- `Exec(p)` for programs with fences (§3.5): `⋃_{P ∈ P_TSO(p)} Exec(P)`. -/
 def FCmd.exec (p : FCmd Loc Val) : Set (BState Loc Val × BState Loc Val) :=
   {r | ∃ P ∈ p.ptso, r ∈ Exec P}
+
+/-- §3.6 instantiated with the TSO executions: `E ∈ P_E(σ)`, in the literal
+coinductive reading `Phased.PhasedFrom`, with `S = Σ` and the update `[σ|τ]`. -/
+abbrev TsoPhasedFrom (σ : BState Loc Val) (E : Phased.EPomset Loc Val (BState Loc Val)) : Prop :=
+  Phased.PhasedFrom Exec BState.upd σ E
+
+/-- §3.6 instantiated with the TSO executions, in the sequence reading
+`Phased.PhasedSeq` (finite or ω-indexed chains of phases). -/
+abbrev TsoPhasedSeq (σ : BState Loc Val) (E : Phased.EPomset Loc Val (BState Loc Val)) : Prop :=
+  Phased.PhasedSeq Exec BState.upd σ E
 
 /-- The location an action touches, if any (`none` for `δ`). -/
 def Act.loc : Act Loc Val → Option Loc

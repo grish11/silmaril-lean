@@ -107,6 +107,19 @@ theorem Exec.buf_eq_zero {P : Pomset.{u} (Act Loc Val)} {r : BState Loc Val × B
 theorem Cmd.mem_exec_iff {p : Cmd Loc Val} {r : BState Loc Val × BState Loc Val} :
     r ∈ p.exec ↔ ∃ P ∈ p.ptso, r ∈ Exec P := Iff.rfl
 
+/-- For the TSO executions the finiteness part of a valid §3.6 phase is
+automatic. -/
+theorem Phased.validPhase_exec_iff (t : Phased.Triple Loc Val (BState Loc Val)) :
+    Phased.ValidPhase Exec t ↔ (t.1, t.2.2) ∈ Exec t.2.1 :=
+  Proofs.Semantics.SparcTso.Execution.validPhase_iff t
+
+/-- In a chain of TSO execution phases, the next phase starts exactly at the
+previous final state: the paper's `[σ|τ]` is `τ` (`Exec.upd_snd`). -/
+theorem Phased.chain_exec_next {σ : BState Loc Val}
+    {t : ℕ → Phased.Triple Loc Val (BState Loc Val)}
+    (h : Phased.Chain Exec BState.upd σ t) (i : ℕ) : (t (i + 1)).1 = (t i).2.2 :=
+  Proofs.Semantics.SparcTso.Execution.chain_next h i
+
 namespace ExecutionExamples
 
 /-- `dekkerΛ ∈ Lin(dekker₂)`. -/

@@ -10,7 +10,7 @@ archive SHA-256
 892–936 (executions and examples) and 948–985 (§3.6).
 
 The overall paper tracker is [sparc-tso-pomsets.md](sparc-tso-pomsets.md)
-(rows 20 and 22 point here). Footprints are on
+(rows 20 and 22a point here). Footprints are on
 [sparc-tso-footprints.md](sparc-tso-footprints.md). Import
 `Silmaril.Semantics.SparcTso.Execution.Thms`.
 [Definitions][defs] · [Theorems][thms]
@@ -67,7 +67,7 @@ dependency), **open**.
 | X5 | Peterson: `x̄:=1→x:=1→x=2 ∥ x̄:=2→x:=2→x=1` is not executable | — | blocked: F13a |
 | X6 | Peterson reduction: `x̄:=v → x=v' → x:=v` in a command's TSO pomset forces `v = v'` | — | open (§3.3 only) |
 | X7 | Program-level statements: `Exec(dekker) ∋ (σ₀, σ)` with `z = w = 1`; IRIW and Peterson for the programs | — | open: `δ` handling, `P_TSO` membership; Peterson also X5, X6 |
-| X8 | §3.6 execution pomsets `P_E(σ)`, `π₂`, phased executions `P_E(P)`, termination axiom, the four-part proposition | — | open (plan below) |
+| X8 | §3.6 phased executions instantiated with `Exec` | `TsoPhasedFrom`, `TsoPhasedSeq`, `Phased.validPhase_exec_iff`, `Phased.chain_exec_next` | done (instantiation); items 1–4 open |
 
 Not in scope here: soundness and completeness (§4).
 
@@ -107,29 +107,28 @@ proved as the internal construction helper `Execution.chain_mem` (in
 `Proofs/…/Execution/Chain.lean`), which is not exported from the header. It
 should be replaced by the footprint development's Cor. 3.7 once that lands.
 
-### Plan for §3.6 (row X8)
+### §3.6 (row X8)
 
-The paper defines `P_E(σ)` coinductively, as pomsets of triples
-`(σ, P, τ)` with `(σ, τ) ∈ Exec(P)`. Unfolding the two clauses, these are exactly
-the linear pomsets of finitely many or ω many phases in which each phase starts
-from the update of the previous one. The planned module
-`Silmaril.Semantics.SparcTso.Execution.Phased` keeps this separate from `Exec`:
+The phased executions of §3.6 are formalized over an abstract finite execution
+relation in `Silmaril.Semantics.SparcTso.Phased` (tracker row 22). That module
+keeps the paper's coinductive `P_E(σ)` (`Phased.PhasedFrom`) separate from the
+sequence reading (`Phased.PhasedSeq`), with `List` chains for finite executions
+and `ℕ →` chains for infinite ones. Its correction is that the literal reading
+admits `ω·2` pomsets without finite height. This PR instantiates it with the
+TSO executions:
 
-* A phase is a triple `(σ, P, τ)` with `(σ, τ) ∈ Exec(P)`.
-* A finite phased execution is a non-empty `List` of phases with
-  `σᵢ₊₁ = [σᵢ|τᵢ]`. By `Exec.upd_snd`, `[σᵢ|τᵢ] = τᵢ`.
-* An infinite phased execution is a sequence `ℕ → phase` with the same chaining.
-  It is not a `List`.
-* `π₂` is the finite `Pomset.seq` composition of the phases, or `Pomset.omegaSeq`
-  for an infinite execution. A phased execution of `P` satisfies `π₂(E) ≅ P`
-  (`Pomset.Iso`).
-* The coinductive `P_E(σ)` is proved equal to the union of the two cases. This
-  shows that the explicit representation is not a replacement of the paper's
-  infinite notion.
-* The proposition's items 1 and 2 (finite `P` iff finite `E`) and the
-  termination-axiom claim follow from `FiniteHeight`/finiteness of `omegaSeq`.
-* Items 3 and 4 need `Exec(P₁) ; Exec(P₂) ⊆ Exec(P₁;P₂)`. That inclusion needs
-  `Lin` of a concatenation and, for `Pomset.seq` carriers, `Exec.iso`.
+* `TsoPhasedFrom σ E` is `Phased.PhasedFrom Exec BState.upd σ E`.
+* `TsoPhasedSeq σ E` is `Phased.PhasedSeq Exec BState.upd σ E`.
+* `Phased.validPhase_exec_iff`: the finiteness requirement on a phase is
+  automatic for `Exec`.
+* `Phased.chain_exec_next`: in a chain, each phase starts at the previous final
+  state, because `[σ|τ] = τ` for executions (`Exec.upd_snd`).
+
+Still open (tracker row 22a):
+* The proposition's items 1–4. Items 3 and 4 need
+  `Exec(P₁) ; Exec(P₂) ⊆ Exec(P₁;P₂)`, that is, `Lin` of a concatenation and
+  the `Seq` rule, transported along `Exec.iso`.
+* The termination-axiom claim for the TSO instance.
 
 ## Notes, corrections and disambiguations
 
