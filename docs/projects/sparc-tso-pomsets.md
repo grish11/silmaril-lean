@@ -275,6 +275,15 @@ open.
     operational reading of `Cmd`, and `exec_tag_iff` states what it must produce.
     The footprint-validated executions `Exec(P)` of §3.4 are not yet related to
     `ReadsShared`.
+  * Footprints, single-action slice ([theorems][fifo-fp-thms]). `encode m L` reads
+    a thread's memory and buffer as a §3.4 buffered state (`x̄ : v_n` with `v` the
+    newest of `n` buffered writes to `x`). Every machine action is a footprint step
+    (`fpStep_of_threadStep`), so linearisations of `P_T` pomsets give runs of
+    footprint steps (`fpRun_of_pt`). The converse holds for reads, buffer writes and
+    `δ` (`threadStep_of_fpStep`), and fails for global writes
+    (`write_fpStep_not_threadStep`): the footprint keeps no FIFO order across
+    locations. Open: membership in `Exec(P)` (#7800), which needs the chain
+    decomposition of `⟦P⟧_Λ` (Cor. 3.7) and a finite restriction of `encode`.
   * Not covered: fences (`FCmd` of §3.5 is not bridged), locked RMW and byte-granular `XState`,
     and infinite executions.
 * **Axiomatic x86-TSO.** `Silmaril.X86.MemoryModel.Axiomatic` uses `rf`/`co`
@@ -291,3 +300,4 @@ open.
 [sc-ppo]: ../../Silmaril/X86/MemoryModel/SparcTsoSC/ProgramOrder/Thms.lean
 [fifo-defs]: ../../Silmaril/X86/MemoryModel/SparcTsoFifo/Defs.lean
 [fifo-thms]: ../../Silmaril/X86/MemoryModel/SparcTsoFifo/Thms.lean
+[fifo-fp-thms]: ../../Silmaril/X86/MemoryModel/SparcTsoFifoFootprint/Thms.lean
