@@ -28,6 +28,33 @@ theorem afterCall_project
     (afterCall left env plan result).map project = afterCall right (project env) plan result :=
   Proofs.Languages.Python.Core.Closure.Try.afterCall_project eval reads heaps write env plan result
 
+theorem afterStore_project
+    (eval : ∀ env input, mapReached project (left.eval env input) = right.eval (project env) input)
+    (reads : ∀ env, left.readName env = right.readName (project env))
+    (heaps : ∀ env, left.heap env = right.heap (project env))
+    (write : ∀ env slot value, (left.write env slot value).map project = right.write (project env) slot value)
+    (slot : Slot layout) (plan : Plan layout operand read) (result : EStateM.Result Failure first Value) :
+    (afterStore left slot plan result).map project = afterStore right slot plan (mapReached project result) :=
+  Proofs.Languages.Python.Core.Closure.Try.afterStore_project eval reads heaps write slot plan result
+
+theorem afterStore_success (ops : Operations layout first operand read) (slot : Slot layout)
+    (plan : Plan layout operand read) (value : Value) (reached bound : first)
+    (write : ops.write reached slot value = .ok bound) :
+    afterStore ops slot plan (.ok value reached) = run ops bound plan := by
+  simp [afterStore, write]
+
+theorem afterStore_fault (ops : Operations layout first operand read) (slot : Slot layout)
+    (plan : Plan layout operand read) (reached : first) (failure : Failure)
+    (outside : ∀ error, failure ≠ .defined error) :
+    afterStore ops slot plan (.error failure reached) = ⟨reached, .error failure⟩ := by
+  cases failure <;> simp_all [afterStore, settle]
+
+theorem afterStore_selected (ops : Operations layout first operand read) (slot : Slot layout)
+    (plan : Plan layout operand read) (reached : first) (pending : RuntimeError) (actions : List (Action layout operand))
+    (selected : selectHandler (ops.readName reached) pending.classify plan.handlers = .ok (some actions)) :
+    afterStore ops slot plan (.error (.defined pending) reached) = runSuite ops (some pending) reached actions := by
+  simp only [afterStore, settle, selected]
+
 theorem storeAttribute_rhs_failure
     (ops : Operations layout first operand read) (active : Option RuntimeError)
     (before reached : first) (receiver source : operand) (name : String) (failure : Failure)

@@ -60,6 +60,12 @@ structure Plan (layout : Layout) (operand : Type) where
   prepareKeywords : Option String := none
   hooks : List (HookStep layout) := []
 
+/-- A method-free local class with at most one unexpanded base. -/
+structure FixedPlan (layout : Layout) (operand : Type) where
+  name : String
+  base : Option operand
+  assignments : Assignments layout
+
 def reserved (name : String) : Bool := name.startsWith "__"
 
 def readable (name : String) : Bool := !reserved name || name == "__call__"
