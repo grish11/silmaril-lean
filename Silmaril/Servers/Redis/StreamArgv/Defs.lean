@@ -135,12 +135,13 @@ def read (key token : Bytes) (payload : List Bytes) (noMkstream : Bool) : Except
 
 def decodeArgs : List Bytes → Option (Except Error Request)
   | key :: token :: payload =>
-    if (milliseconds? token).isSome then some (read key token payload false)
-    else if Keyword token "NOMKSTREAM" then
+    if Keyword token "NOMKSTREAM" then
       match payload with
       | token :: payload =>
         if (milliseconds? token).isSome then some (read key token payload true) else none
       | _ => none
+    else if (id? token).isSome then none
+    else if (milliseconds? token).isSome then some (read key token payload false)
     else none
   | _ => none
 
@@ -153,7 +154,7 @@ inductive Spec : List Bytes → Request → Prop where
         (.generated key ms (field, value) fields false)
   | nomkstream {key modifier token field value rest ms fields} :
       Keyword modifier "NOMKSTREAM" → milliseconds? modifier = none →
-      id? token = none → milliseconds? token = some ms →
+      milliseconds? token = some ms →
       StringArgv.Grammar.Pairs rest fields →
       payloadSize (field :: value :: rest) ≤ maxEntryBytes →
       Spec (key :: modifier :: token :: field :: value :: rest)

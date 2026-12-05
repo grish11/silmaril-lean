@@ -6,6 +6,7 @@ import Silmaril.Servers.Redis.StreamArgv.Thms
 import Silmaril.Proofs.Servers.Redis.WireHistory.Streams.Bridge
 import Silmaril.Servers.Redis.WireHistory.Thms
 import Silmaril.Servers.Redis.WireHistory.SortedSets.Thms
+import Silmaril.Proofs.Servers.Redis.StreamArgv.Generated
 
 public section
 
@@ -56,6 +57,17 @@ theorem inherited_unselected {argv : List Bytes} {request : SortedSets.Request}
 theorem decode_iff (argv : List Bytes) (request : Request) :
     decode argv = .ok request ↔ Parses argv request :=
   Proofs.Servers.Redis.WireHistory.Streams.decode_iff argv request
+
+theorem decodeGenerated_spec {argv : List Bytes} {request : StreamArgv.Request}
+    (parsed : StreamArgv.Generated.Spec argv request) :
+    decodeGenerated (ListArgv.ascii "XADD" :: argv) = .ok (.inr request) := by
+  have selected : StreamArgv.name? (foldName (ListArgv.ascii "XADD")) = some .xadd := by
+    rfl
+  have selectedDecode : StreamArgv.decodeWithGenerated (ListArgv.ascii "XADD" :: argv) =
+      some (.ok request) := by
+    simp [StreamArgv.decodeWithGenerated, StreamArgv.decodeXaddWithGenerated,
+      selected, Silmaril.Proofs.Servers.Redis.StreamArgv.Generated.decode_of_spec parsed]
+  simp [decodeGenerated, routeWith, selectedDecode, Except.map, Except.mapError]
 
 /-- Complete frames retain their exact suffix on both admission and argv rejection. -/
 theorem decodeFrame_iff (bytes rest : Bytes) (result : Except Error Request) :

@@ -28,6 +28,9 @@ abbrev decodeLog := WireHistory.decodeLogWith decode
 abbrev Decodes := WireHistory.DecodesWith Parses
 abbrev complete := WireHistory.completeWith (Resp := Response) decode
 
+abbrev decodeFrameGenerated := WireHistory.decodeFrameWith decodeGenerated
+abbrev decodeLogGenerated := WireHistory.decodeLogWith decodeGenerated
+
 def observedStep (limits : Limits) : State.Atomic Data.Store Request Response :=
   Data.Sequential.sumAtomic (SortedSets.observedStep limits) (State.Atomic.ofFun StreamArgv.Request.step)
 
