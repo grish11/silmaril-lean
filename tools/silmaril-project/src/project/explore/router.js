@@ -42,7 +42,7 @@ async function route(initial = false) {
   const hash = location.hash, db = be, main = $("#main");
   if (db.changed?.()) { window.explore.hash = hash; return; }
   disposeRoute();
-  const tok = ++routeTok;
+  const tok = ++routeTok, paint = ExplorerShards.token;
   const parts = hash.replace(/^#\/?/, "").split("/");
   const corpusOnly = corpusOnlyNavigation();
   const requested = VIEWS.get(parts[0]);
@@ -60,14 +60,20 @@ async function route(initial = false) {
     let r = await view.render(arg, routeCtx(tok, be, arg));
     if (tok !== routeTok) return;
     if (typeof r === "string") r = { html: r };
-    previous = [...main.childNodes];
+    const preview = main.querySelector(":scope > [data-shard-view]");
+    previous = [...main.childNodes].filter(node => node !== preview);
     main.innerHTML = r.html;
     if (r.dispose) disposers.push(r.dispose);
     if (view.id !== "graph") window.scrollTo(0, 0);
-    if (r.init) await r.init();
+    if (r.init) {
+      if (preview && hash === location.hash) main.prepend(preview);
+      await r.init();
+    }
+    if (tok === routeTok) ExplorerShards.finish(paint);
     if (db.changed?.()) throw db.changed();
   } catch (e) {
     if (tok !== routeTok || e instanceof Superseded) return;
+    ExplorerShards.finish(paint);
     if (e instanceof SourceChanged) {
       if (initial) throw e;
       if (previous) main.replaceChildren(...previous);
@@ -80,7 +86,7 @@ async function route(initial = false) {
     }
   }
 }
-window.addEventListener("hashchange", () => route());
+window.addEventListener("hashchange", () => { ExplorerShards.paint(); route(); });
 // Event handlers of a superseded route may still be awaiting a query: their rejection is expected.
 window.addEventListener("unhandledrejection", (e) => { if (e.reason instanceof Superseded) e.preventDefault(); });
 

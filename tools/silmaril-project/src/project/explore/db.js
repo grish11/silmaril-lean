@@ -1,4 +1,20 @@
 // ---------- loading ----------
+// Keep the pinned SQL and graph libraries off the first-data critical path. Inserting
+// classic scripts with async=false preserves the dependency order of cytoscape-dagre.
+let runtimeReady;
+function loadRuntime() {
+  return runtimeReady ??= Promise.all([...document.querySelectorAll("script[data-runtime-src]")].map(config =>
+    new Promise(resolve => {
+      const script = document.createElement("script");
+      script.async = false;
+      script.integrity = config.integrity;
+      script.crossOrigin = config.crossOrigin;
+      script.src = config.dataset.runtimeSrc;
+      // Each backend handles its own missing dependency, including fallback to sql.js.
+      script.onload = script.onerror = resolve;
+      document.head.append(script);
+    })));
+}
 function isSqlite(buf) { return buf.length >= 16 && new TextDecoder().decode(buf.slice(0, 15)) === "SQLite format 3"; }
 // Worker and WASM assets are verified before they are run from same-origin blobs.
 async function sriAsset(url, integrity) {
@@ -190,6 +206,7 @@ async function openWithRetry(label, make, tok) {
     } catch (e) {
       if (tok !== openTok || e instanceof Superseded) return false;
       if (!(e instanceof SourceChanged) || attempt === backoff.length) throw e;
+      ExplorerShards.disable();
       $("#main").innerHTML = `<div id="msg">Opening ${esc(label)}…</div>`;
       await new Promise(resolve => setTimeout(resolve, backoff[attempt] + Math.random() * 200));
     }
@@ -198,6 +215,7 @@ async function openWithRetry(label, make, tok) {
 }
 // Open what `make()` returns under `label`; false when a later attempt superseded this one.
 async function openSource(label, make) {
+  ExplorerShards.disable();
   const tok = ++openTok;
   disposeRoute();
   routeTok++;   // the current view stops here: its late queries are superseded
@@ -205,6 +223,8 @@ async function openSource(label, make) {
   $("#snapshot-update")?.remove();
   $("#main").innerHTML = `<div id="msg">Opening ${esc(label)}…</div>`;
   try {
+    await loadRuntime();
+    if (tok !== openTok) return false;
     return await openWithRetry(label, make, tok);
   } catch (e) {
     if (tok !== openTok || e instanceof Superseded) return false;
@@ -225,6 +245,7 @@ function noteChanged(e) {
   showSnapshotUpdate();
 }
 function showSnapshotUpdate(duringOpen = false) {
+  ExplorerShards.disable();
   if ($("#snapshot-update")) return;
   const banner = document.createElement("div");
   banner.id = "snapshot-update";
@@ -270,6 +291,13 @@ async function boot() {
   $("#main").innerHTML = `<div id="msg">${pickHelp(`<p>No database could be opened from:</p><ul>${tried.join("")}</ul>`)}</div>`;
   wireFilePickers($("#main"));
   wireTooLarge($("#main"));
+  // Keep the source picker available for deep routes. A valid static collection
+  // remains navigable even when the default site's SQLite worker cannot open.
+  if (ExplorerShards.manifest) {
+    source.problem = "Live SQLite unavailable";
+    renderSource();
+    ExplorerShards.paint();
+  }
 }
 // A database too large to read whole by default: the reader may still ask for it.
 // A database that opened but whose first queries fail: SQLite's own words, and what they mean.
@@ -288,6 +316,7 @@ function wireTooLarge(root) {
   });
 }
 async function useDb(b, label, tok) {
+  if (label !== DB_META?.url || b.size !== DB_META?.size || b.mode.includes("differs")) ExplorerShards.disable();
   if (be && be.close) try { be.close(); } catch (e) { /* ignore */ }
   be = b;
   if (b.profile) window.explore.vfsProfile = b.profile;
