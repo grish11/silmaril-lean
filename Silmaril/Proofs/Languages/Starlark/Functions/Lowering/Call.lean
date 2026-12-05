@@ -280,6 +280,16 @@ private theorem setClearAction (address : Address) : FrameAction (GoSet.clearAt 
     unfold GoSet.clearAt
     split <;> first | exact ⟨rfl, rfl⟩ | exact (setEditAction address GoSet.planClear).2 state
 
+private theorem setPopAction (address : Address) : FrameAction (GoSet.popAt address) := by
+  have returns (first : Value) := actionBind (setEditAction address GoSet.planPop) (fun _ => actionPure first)
+  constructor
+  · intro state bindings
+    simp only [GoSet.popAt, rebind]
+    split <;> first | rfl | exact (returns _).1 state bindings
+  · intro state
+    unfold GoSet.popAt
+    split <;> first | exact ⟨rfl, rfl⟩ | exact (returns _).2 state
+
 private theorem builtinAction (id : Builtin) (actual : Actual) :
     FrameAction (Builtins.invoke id actual) := by
   have truthAction (value : Value) : FrameAction (Iteration.truth value) := by
@@ -311,6 +321,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
       | tuple => exact actionAllocateTuple _
       | set => exact setAllocateAction none
       | setClear => exact setClearAction _
+      | setPop => exact setPopAction _
       | listClear => exact actionBind (editListAction _ _) fun () => actionPure _
       | listPop => exact popListAtAction _ none
       | dictClear => exact actionBind (editAction _ _) fun () => actionPure _
@@ -397,7 +408,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
         | dictSetDefault => exact setDefaultAtAction _ _ _
         | dictUpdate => exact updateCallAction _ _
         | stringFormat => exact formatAtAction _ _
-        | setClear | listClear | dictClear | dictPopItem | dictSnapshot | listInsert | stringReplace
+        | setClear | setPop | listClear | dictClear | dictPopItem | dictSnapshot | listInsert | stringReplace
         | stringIsSpace | stringCharacter | stringCase | stringCaseConversion | stringElems =>
           exact actionThrow _
 

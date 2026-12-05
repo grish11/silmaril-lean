@@ -124,6 +124,7 @@ inductive Builtin where
   | setDiscard (receiver : Address)
   | setRemove (receiver : Address)
   | setClear (receiver : Address)
+  | setPop (receiver : Address)
   | listAppend (receiver : Address)
   | listExtend (receiver : Address)
   | listClear (receiver : Address)
@@ -175,7 +176,7 @@ def Builtin.name : Builtin → String
   | .listExtend _ => "extend"
   | .listClear _ | .dictClear _ => "clear"
   | .dictGet _ => "get"
-  | .listPop _ | .dictPop _ => "pop"
+  | .listPop _ | .dictPop _ | .setPop _ => "pop"
   | .listInsert _ => "insert"
   | .listRemove _ => "remove"
   | .listIndex _ => "index"
@@ -270,7 +271,7 @@ def Value.stringBytes? : Value → Option (Array UInt8)
 def Value.address? : Value → Option Address
   | .list address | .tuple address | .dict address | .set address | .function address => some address
   | .builtin (.setAdd receiver) | .builtin (.setDiscard receiver)
-  | .builtin (.setRemove receiver) | .builtin (.setClear receiver) => some receiver
+  | .builtin (.setRemove receiver) | .builtin (.setClear receiver) | .builtin (.setPop receiver) => some receiver
   | .builtin (.listAppend receiver) | .builtin (.listExtend receiver)
   | .builtin (.listClear receiver) | .builtin (.dictGet receiver)
   | .builtin (.listPop receiver) | .builtin (.listInsert receiver)
@@ -442,6 +443,7 @@ inductive Error where
   | setKeyProfile (value : Value)
   | setWorkLimit
   | setRemoveMissing
+  | setPopEmpty
   | setTruthUnsupported
   | stringStripCutsetType (kind : StringStrip) (value : Value)
   | listValueNotFound (method : Builtin) (value : Value)
@@ -595,7 +597,7 @@ def State.keyOf (state : State) (value : Value) : Except Error Key :=
     | some _ => .error (.wrongCellKind address)
   | .list _ | .dict _ | .set _ | .range _ | .stringElems _ => .error (.unhashableKey value)
   | .function address => .ok [.function address]
-  | .builtin (.setAdd _) | .builtin (.setDiscard _) | .builtin (.setRemove _) | .builtin (.setClear _)
+  | .builtin (.setAdd _) | .builtin (.setDiscard _) | .builtin (.setRemove _) | .builtin (.setClear _) | .builtin (.setPop _)
   | .builtin (.listAppend _) | .builtin (.listExtend _)
   | .builtin (.listClear _) | .builtin (.listPop _) | .builtin (.listInsert _) | .builtin (.dictGet _)
   | .builtin (.listRemove _) | .builtin (.listIndex _)
@@ -716,6 +718,7 @@ def Attribute.bind : Attribute → Value → Option Builtin
   | .get, .dict address => some (.dictGet address)
   | .pop, .list address => some (.listPop address)
   | .pop, .dict address => some (.dictPop address)
+  | .pop, .set address => some (.setPop address)
   | .insert, .list address => some (.listInsert address)
   | .remove, .list address => some (.listRemove address)
   | .remove, .set address => some (.setRemove address)
