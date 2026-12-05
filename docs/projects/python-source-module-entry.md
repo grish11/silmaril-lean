@@ -2343,6 +2343,7 @@ class identities from CPython's `Lib/types.py`:
 | `CodeType` | `PyCode_Type` | `code` |
 | `FrameType` | `PyFrame_Type` | `frame` |
 | `MethodType` | `PyMethod_Type` | `method` |
+| `CellType` | `PyCell_Type` | `cell` |
 
 These are classes with metaclass `type`, not native instance values or
 substitute constructors. A same-named local module still uses its own
@@ -2357,7 +2358,7 @@ out of profile.
 The exact imports through line 7 of both `testclasses5.py` and
 `testclasses6.py` complete. In Ordinary with `Seeded.stockSliceSeed`, #5
 completes through line 16 and through the subsequent function definition
-on line 21. Each native class token reaches the collector and the helper
+on line 21. At lines 10–16 each native class token reaches the collector and the helper
 catches the ineligible-base error after the body, without publishing `A`
 or reaching its assertion. Bare `slice` comes from normal live
 module-global/builtin lookup, not from the `types` manifest. The opt-in
@@ -2388,11 +2389,31 @@ This follows CPython 3.13.5's [`compiler_make_closure`](https://github.com/pytho
 and the read-only [`func_closure` member](https://github.com/python/cpython/blob/v3.13.5/Objects/funcobject.c#L567-L582).
 Exact `int`, `bool` and `None` receivers give `AttributeError`; other
 unmodeled receivers and invalid tuple witnesses are profile failures.
-The Seeded module adapter does not expose closure tuple values. Neither
-tuple indexing with a cell result nor `cell.__class__` is supported yet.
-Thus the two original whole fixtures still reject at
-`CellType = a().__closure__[0].__class__` (lines 23 and 21 respectively),
-independently of the earlier #6 runtime cutoff. This does not model
-`CellType` invocation, cell construction, or native inheritance.
-`scripts/check-python-closure-observation.py` compares capture order,
-identity and reached effects against stock CPython 3.13.5.
+Ordinary can also bind `f.__closure__[index]`,
+`factory().__closure__[index]`, or either expression followed by
+`.__class__`. It uses the existing checked index operand profile, including
+live name reads, and the stock tuple rule for signed indices, Boolean
+indices, negative normalization, and bounds and overflow errors. A name
+bound to a checked closure tuple can use the existing sequence subscript
+path. The closure attribute is read before the index expression; a returned
+`None` still lets the index expression run before subscription fails. An
+index error never reaches the class read or replaces the destination.
+
+A successful index returns the original captured cell address, not the value
+stored in it. The exact class read only checks that the cell is live; an
+unbound cell has the same class as a bound one. The resulting token is the
+canonical `PyCell_Type`, also produced by the explicitly provisioned stock
+`types.CellType` export ([`Lib/types.py`](https://github.com/python/cpython/blob/v3.13.5/Lib/types.py#L19-L24),
+[`tuplesubscript`](https://github.com/python/cpython/blob/v3.13.5/Objects/tupleobject.c#L765-L775),
+[`object_get_class`](https://github.com/python/cpython/blob/v3.13.5/Objects/typeobject.c#L6304-L6308)).
+The Seeded module adapter still refuses the closure observation instruction.
+Arbitrary index calls, slice indices, cell content observations, cell
+construction, and using this token as a native base are outside the profile.
+
+With the explicit stock profile, both unchanged whole fixtures compile.
+`testclasses5.py` binds the class on line 23 and stops in the protected class
+construction triggered by line 24; `testclasses6.py` still stops at the
+native generator invocation triggered by line 9, before its line-21
+observation. The scripts `check-python-closure-observation.py` and
+`check-python-stock-types.py` compare identity, reached effects, index errors,
+and exact fixture prefixes against stock CPython 3.13.5.

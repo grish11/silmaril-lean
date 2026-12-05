@@ -86,6 +86,35 @@ example : (runPrefix (∅ : CodeRows) 4 readCreatedTuple).2.project =
   | (_, .faulted reached [] .invalidClosureTuple) => reached.next == 0
   | _ => false
 
+private def observeCreatedCell (key : Value) : State :=
+  .running ⟨heap, frame⟩
+    (.storeGlobal "marker" (.literal (.int 7))
+      (.store output (.closure ref (fun _ => .owned 0))
+        (.store output (.closureIndex (.readAttribute (.slot output) "__closure__") (.literal key))
+          (.storeGlobal "class" (.readStockClass (.slot output)) (.ret (.read output)))))) []
+
+#guard match runPrefix ∅ 12 (observeCreatedCell (.int (-1))) with
+  | (_, .finished reached (.ok (.closureCell cell))) =>
+    cell == ⟨0⟩ && reached.next == 2 &&
+      (match reached.project.lookup cell with | some none => true | _ => false) &&
+      match reached.project.lookupGlobal Closure.Executor.emptyGlobals "class" with
+      | some (.stockBuiltin .cellType) => true
+      | _ => false
+  | _ => false
+
+#guard match runPrefix ∅ 12 (observeCreatedCell (.bool true)) with
+  | (_, .finished reached (.error (.raisedInstance (.message .indexError message)))) =>
+    message == Core.Text.ofString "tuple index out of range" && reached.next == 2 &&
+      let lookup := reached.project.lookupGlobal Closure.Executor.emptyGlobals
+      (lookup "class").isNone && match lookup "marker" with | some (.int 7) => true | _ => false
+  | _ => false
+
+example (key : Value) := runPrefix_project ∅ 12 (observeCreatedCell key)
+
+#guard match Closure.Executor.readClosureIndex withClosureTuple.project (.closureTuple ⟨0⟩) (.int 0) with
+  | .error .invalidClosureTuple => true
+  | _ => false
+
 private def residual : HeapTable := heap.bind ⟨0⟩ (.int 7) (by decide)
 private def result : Result := .error (.unboundLocal 1)
 private def table : CodeRows := code (.read (.local 1))
@@ -504,12 +533,12 @@ example (field : String) (fuel : Nat) :
 
 #guard ([("BuiltinFunctionType", .builtinFunctionType), ("BuiltinMethodType", .builtinFunctionType),
     ("TracebackType", .tracebackType), ("CodeType", .codeType), ("FrameType", .frameType),
-    ("MethodType", .methodType)] : List (String × StockBuiltin)).all fun (field, expected) =>
+    ("MethodType", .methodType), ("CellType", .cellType)] : List (String × StockBuiltin)).all fun (field, expected) =>
   match runPrefix ∅ 12 (stockImport field) with
   | (_, .finished reached (.ok (.stockBuiltin actual))) => actual == expected && reached.next == heap.next
   | _ => false
 
-#guard match runPrefix ∅ 12 (stockImport "CellType") with
+#guard match runPrefix ∅ 12 (stockImport "FunctionType") with
   | (_, .faulted reached [] .unsupportedPreparedCall) => reached.next == heap.next
   | _ => false
 

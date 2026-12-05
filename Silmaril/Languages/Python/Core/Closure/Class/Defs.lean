@@ -200,13 +200,14 @@ def readStockClass (heap : Heap) : Value → Except Failure Value
   | value => value.readStockClass heap
 
 inductive ExactClassKey where
-  | object | int | float | linked (identity : CellId)
+  | object | int | float | cell | linked (identity : CellId)
   deriving DecidableEq
 
 def exactClassKey? (heap : Heap) : Value → Option ExactClassKey
   | .stockObjectClass => some .object
   | .stockBuiltin .int => some .int
   | .stockBuiltin .float => some .float
+  | .stockBuiltin .cellType => some .cell
   | .linkedClass cls =>
     if cls.metaclass.isNone && Heap.liveClass heap cls then some (.linked cls.identity) else none
   | _ => none
@@ -1031,6 +1032,7 @@ def valueTypeName (heap : Heap) : Value → Option String
   | .assertRaisesHelper _ => some "function"
   | .tuple _ | .functionTuple .. | .tupleObject _ | .collectedTuple _ | .exceptionTypeTuple _ => some "tuple"
   | .closureTuple identity => (heap.closureCells? identity).map (fun _ => "tuple")
+  | .closureCell identity => if identity.address < heap.next then some "cell" else none
   | .closureTupleData _ => none
   | .updateSequence sequence => some (match sequence.kind with | .list => "list" | .tuple => "tuple")
   | .dictionary _ => some "dict"
@@ -1054,7 +1056,7 @@ def valueTypeName (heap : Heap) : Value → Option String
   | .stockBuiltin .int | .stockBuiltin .float | .stockBuiltin .tuple | .stockBuiltin .super | .stockBuiltin .range
   | .stockBuiltin .bytes | .stockBuiltin .generatorType | .stockBuiltin .builtinFunctionType
   | .stockBuiltin .tracebackType | .stockBuiltin .codeType | .stockBuiltin .frameType
-  | .stockBuiltin .methodType | .stockBuiltin .slice => some "type"
+  | .stockBuiltin .methodType | .stockBuiltin .slice | .stockBuiltin .cellType => some "type"
   | .linkedInstance instanceValue => (instanceParts heap instanceValue).toOption.map
       fun (definition, _, _) => definition.name
   | .exceptionInstance exception => some (exceptionTypeName exception.classify)

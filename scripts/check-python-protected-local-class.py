@@ -206,7 +206,7 @@ def main():
         outer()
     '''
     cases = {
-        'unchanged_pin': (exact, 'expressionProfile'),
+        'unchanged_pin': (exact, 'localModulesRequired'),
         'exact_helper_prefix': (first, 0),
         'unstarred_control_executes_assertion': (first.replace('class A(* t)', 'class A') + 'helper()\n', (1, 'ordinary')),
         'fixed_base_live_alias_and_fresh_result': (ok, 3),

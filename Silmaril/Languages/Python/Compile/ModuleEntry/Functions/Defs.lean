@@ -458,6 +458,43 @@ def closureReceiver? (scope : Scope) : (source : Source.Expr) →
     return ⟨⟨name, reference, .callWith⟩, rfl⟩
   | _ => none
 
+/-- The source certificate retains the actual index expression. The class
+projection, if requested, runs only after subscription has returned a cell. -/
+inductive ClosureObservation (scope : Scope) where
+  | tuple (receiver : ClosureReceiver scope)
+  | indexed (receiver : ClosureReceiver scope) (input : Source.Expr) (key : CallValue scope)
+      (checked : CallValueTranslation scope input key) (exactClass : Bool)
+
+def ClosureObservation.source {scope : Scope} : ClosureObservation scope → Source.Expr
+  | .tuple receiver => receiver.source
+  | .indexed receiver input _ _ exactClass =>
+    let element := Source.Expr.subscript receiver.source input
+    if exactClass then .attribute element "__class__" else element
+
+def closureObservation? (scope : Scope) : (source : Source.Expr) →
+    Option {read : ClosureObservation scope // read.source = source}
+  | .attribute (.subscript tuple input) "__class__" => do
+    let ⟨receiver, same⟩ ← closureReceiver? scope tuple
+    let key ← (lowerCallValue scope input).toOption
+    return ⟨.indexed receiver input key.val key.property true, by simp [ClosureObservation.source, same]⟩
+  | .subscript tuple input => do
+    let ⟨receiver, same⟩ ← closureReceiver? scope tuple
+    let key ← (lowerCallValue scope input).toOption
+    return ⟨.indexed receiver input key.val key.property false, by simp [ClosureObservation.source, same]⟩
+  | source => do
+    let ⟨receiver, same⟩ ← closureReceiver? scope source
+    return ⟨.tuple receiver, same⟩
+
+structure ClosureBinding (scope : Scope) (statement : Source.Stmt) where
+  name : Name
+  read : ClosureObservation scope
+  binding : Binding statement name read.source
+
+def closureBinding? (scope : Scope) (statement : Source.Stmt) : Option (ClosureBinding scope statement) := do
+  let ⟨(name, source), binding⟩ ← binding? statement
+  let ⟨read, same⟩ ← closureObservation? scope source
+  return ⟨name, read, same.symm ▸ binding⟩
+
 inductive AttributeReceiver (scope : Scope) where
   | global (name : Name) (reference : GlobalReference scope name)
   | display (source : List (Option Source.Expr × Source.Expr)) (entries : List Core.Module.Dictionary.Entry)
@@ -1760,7 +1797,7 @@ inductive Action (scope : Scope) where
   | bindSetAlgebra (name : Name) (reference : GlobalReference scope name) (operator : SetOperator)
       (left right : SetOperand scope)
   | bindAttribute (name : Name) (reference : GlobalReference scope name) (read : AttributeRead scope)
-  | bindClosure (name : Name) (reference : GlobalReference scope name) (receiver : ClosureReceiver scope)
+  | bindClosure (name : Name) (reference : GlobalReference scope name) (receiver : ClosureObservation scope)
   | attributeCall (destination : Destination scope) (read : AttributeRead scope) (arguments : List (CallArgument scope))
 
 def Action.conjunct {scope : Scope} : ComparisonConjunction.Check scope → Action scope
@@ -2211,6 +2248,11 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
     else if let some checked := flatListAction? tree.scope receivers.instances statement then
       let tail ← lowerPlan tree index rest receivers
       return ⟨.flatList checked.val :: tail.val, .flatList checked.property tail.property⟩
+    else if let some checked := closureBinding? tree.scope statement then
+      let some reference := globalReference? tree.scope checked.name | throw (.unresolvedGlobal checked.name)
+      let tail ← lowerPlan tree index rest receivers
+      return ⟨.bindClosure checked.name reference checked.read :: tail.val,
+        .bindClosure checked.binding tail.property⟩
     else if let some checked := sequenceReadStatement? tree.scope statement then
       let tail ← lowerPlan tree index rest receivers
       return ⟨.sequenceRead checked.val.1 checked.val.2 :: tail.val, .sequenceRead checked.property tail.property⟩
@@ -2255,10 +2297,6 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
         return ⟨.nestedCall destination.val name reference operands.val :: tail.val,
           .nestedCall site destination.property operands.property tail.property⟩
     else if let some ⟨(name, .attribute receiver field), binding⟩ := binding? statement then
-      if let some ⟨read, same⟩ := closureReceiver? tree.scope (.attribute receiver field) then
-        let some reference := globalReference? tree.scope name | throw (.unresolvedGlobal name)
-        let tail ← lowerPlan tree index rest receivers
-        return ⟨.bindClosure name reference read :: tail.val, .bindClosure (same.symm ▸ binding) tail.property⟩
       let some ⟨read, same⟩ := attributeRead? tree.scope (receivers.instances ++ receivers.localModules) (.attribute receiver field)
         | throw (.scalar .expressionProfile)
       let some reference := globalReference? tree.scope name | throw (.unresolvedGlobal name)

@@ -97,6 +97,7 @@ inductive Operand (layout : Layout) where
   | intDivMod (op : IntDivModOp) (numerator divisor : Int)
   | dictionaryGet (test : Core.Module.Dictionary.Get)
   | sequenceIndex (receiver index : Operand layout)
+  | closureIndex (receiver index : Operand layout)
   | checkUnpack (source : NameRead layout) (expected : Nat)
   | textIndex (receiver : Core.Text) (index : Int)
   | textPartition (reverse : Bool) (receiver : Core.Text) (separator : Operand layout)
@@ -329,7 +330,7 @@ def readMetadata (field : MetadataField) (table : CodeTable) : Value → Except 
       match field.select definition with
       | some names => .ok names
       | none => .error (field.unavailable fn.code definition)
-  | .closureTuple _ | .closureTupleData _
+  | .closureTuple _ | .closureCell _ | .closureTupleData _
   | .localModule _ | .int _ | .bool _ | .none | .float64 _ | .text _ | .bytes _ | .exceptionClass _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .flatListData .. | .nestedListData .. | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ | .exceptionInstance _ | .tuple _ | .functionTuple .. | .tupleObject _ | .collectedTuple _
   | .tupleIterator _ | .listIterator _ | .tupleIteratorData _ | .listIteratorData _ => .error .nonFunction
   | .dictionary _ | .dictionaryData _ | .namespaceDictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _
@@ -530,13 +531,15 @@ def stockTypesExport? : String → Option StockBuiltin
   | "CodeType" => some .codeType
   | "FrameType" => some .frameType
   | "MethodType" => some .methodType
+  | "CellType" => some .cellType
   | _ => none
 
 /-- The exact stock class tokens admitted by the checked qualified identity read. -/
 def stockTypesClassIdentity? : Value → Option StockBuiltin
   | .stockBuiltin kind =>
     match kind with
-    | .generatorType | .builtinFunctionType | .tracebackType | .codeType | .frameType | .methodType => some kind
+    | .generatorType | .builtinFunctionType | .tracebackType | .codeType | .frameType | .methodType
+    | .cellType => some kind
     | _ => none
   | _ => none
 
@@ -1708,11 +1711,25 @@ def readSequenceIndex (heap : Heap) (receiver index : Value) : Except Failure Va
     | throw (sequenceIndexError s!"{kind} index out of range")
   return value
 
+/-- Subscribe to the reached singleton tuple, or report the capture-free
+case after index evaluation. A returned cell carries only the live address. -/
+def readClosureIndex (heap : Heap) (receiver index : Value) : Except Failure Value := do
+  let identity ← match receiver with
+    | .closureTuple identity => pure identity
+    | .none => throw (.defined (Class.typeError "'NoneType' object is not subscriptable"))
+    | _ => throw .unsupportedPreparedCall
+  let some [cell] := heap.closureCells? identity | throw .invalidClosureTuple
+  let position ← checkedSequenceIndex "tuple" index
+  let some member := Core.Module.sequenceItem? [cell] position
+    | throw (sequenceIndexError "tuple index out of range")
+  return .closureCell member
+
 /-- Checked subscription uses the live exact dictionary payload, or the
 existing signed sequence index. Both operands have already been evaluated. -/
 def readItemIndex (heap : Heap) (receiver index : Value) : Except Failure Value :=
   match receiver with
   | .dictionary object => readBoundDictionary some heap object .getItem [index]
+  | .closureTuple _ => readClosureIndex heap receiver index
   | _ => readSequenceIndex heap receiver index
 
 def prepareItemStore (heap : Heap) (receiver key source : Value) : Except Failure Class.HeapUpdate :=
@@ -1825,6 +1842,10 @@ def Operand.evalWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (
     let target ← receiver.evalWith ops globals frame
     let key ← index.evalWith ops globals frame
     readHeap ops (fun heap => readItemIndex heap target key)
+  | .closureIndex receiver index => do
+    let target ← receiver.evalWith ops globals frame
+    let key ← index.evalWith ops globals frame
+    readHeap ops (fun heap => readClosureIndex heap target key)
   | .checkUnpack source expected => readHeap ops (fun heap => checkUnpackIn globals heap frame source expected)
   | .textIndex receiver index => fun heap => withHeap heap (readTextIndex receiver index)
   | .textPartition reverse receiver separator => do
@@ -2480,6 +2501,13 @@ inductive EvaluatesIn (globals : GlobalLookup) (frame : Frame layout) :
           let key ← index.evalWith Preparation.ordinary globals frame
           readHeap Preparation.ordinary (fun reached => readItemIndex reached target key) :
             EStateM Failure Heap Value) heap)
+  | closureIndex (heap : Heap) (receiver index : Operand layout) :
+      EvaluatesIn globals frame heap (.closureIndex receiver index)
+        ((do
+          let target ← receiver.evalWith Preparation.ordinary globals frame
+          let key ← index.evalWith Preparation.ordinary globals frame
+          readHeap Preparation.ordinary (fun reached => readClosureIndex reached target key) :
+            EStateM Failure Heap Value) heap)
   | setAlgebra (heap : Heap) (op : Core.Module.StockSet.Algebra) (left right : NameRead layout) :
       EvaluatesIn globals frame heap (.setAlgebra op left right)
         (applyStockSet .ordinary heap (evalSetAlgebraIn globals heap frame op left right))
@@ -2588,6 +2616,8 @@ inductive Rejects (table : CodeTable) (arguments : List Value) (heap : Heap) :
       Rejects table arguments heap (.collectedTuple object) (.call (.defined .notCallable))
   | closureTuple (identity : CellId) :
       Rejects table arguments heap (.closureTuple identity) (.call (.defined .notCallable))
+  | closureCell (identity : CellId) :
+      Rejects table arguments heap (.closureCell identity) (.call (.defined .notCallable))
   | closureTupleData (cells : List CellId) :
       Rejects table arguments heap (.closureTupleData cells) (.call (.defined .notCallable))
   | nonCallableDictionary (object : Core.Module.Dictionary.Object) :
