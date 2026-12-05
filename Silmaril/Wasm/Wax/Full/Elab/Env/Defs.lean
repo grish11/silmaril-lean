@@ -78,6 +78,11 @@ structure ModuleEnv where
   /-- With owner scopes (`Lower.OwnerScopes`): the decisions of the run whose environment
   this is, by conditional span (`none`: not reached, or no owner mode). -/
   selection : Loc → Option Bool := fun _ => none
+  /-- With owner replay (`Config.replay`): the run whose environment this is. -/
+  run : Nat := 0
+  /-- With owner replay: whether this is the run whose elaboration is lowered (the run
+  owning the function's scope, replayed last). -/
+  replayFinal : Bool := true
   deriving Inhabited
 
 /-- A local: its cell and where it was declared. -/
@@ -124,6 +129,12 @@ structure State where
   `seqWith` restores them (a statement-level `#[if]` keeps what every branch
   initialized). -/
   seqUninit : List Cell := []
+  /-- With owner replay: the typed content of each statement-level branch, recorded by
+  the run that owns it, by the `#[if]` instruction's span and the side. -/
+  replayed : List ((Loc × Bool) × List TypedInstr) := []
+  /-- With owner replay: how many unselected sides an earlier-replayed run left without
+  their owner's recording (a placeholder; never lowered, never recorded inside). -/
+  unfilled : Nat := 0
   deriving Inhabited
 
 abbrev ElabM := ReaderT ModuleEnv (StateT State (Except Diag))

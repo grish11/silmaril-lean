@@ -5,6 +5,7 @@ public import Silmaril.Wasm.Wax.Full.Compile.Target.Walk.Defs
 public import Silmaril.Wasm.Wax.Full.Compile.Lower.Check.Defs
 public import Silmaril.Wasm.Wax.Full.Compile.Lower.HashOrder.Defs
 public import Silmaril.Wasm.Wax.Full.Compile.Lower.Segments.Defs
+public import Silmaril.Wasm.Wax.Full.Conditions.Defs
 
 @[expose] public section
 
@@ -61,6 +62,10 @@ run that owns it. -/
 structure OwnerScopes where
   primary : Selection
   owner : Loc → Bool → Option Selection
+  /-- The run owning each branch (run 0 is the primary run). -/
+  ownerRun : Loc → Bool → Option Nat := fun _ _ => none
+  /-- Each run's selection. -/
+  runSelection : Nat → Selection := fun _ _ => none
 
 /-- Module options: `-X compact-import-section`, and the `-X` features the lanes read
 (`custom-descriptors`). -/
@@ -548,6 +553,9 @@ structure FieldCtx where
   selection : Selection := fun _ => none
   /-- The field-level branches enclosing the fields being lowered, outermost first. -/
   path : List (Loc × Bool) := []
+  /-- With owner scopes, the run owning the current scope (0, the primary run, outside
+  every branch). -/
+  run : Nat := 0
 
 /-- The state of the field loop. -/
 structure FieldState where
@@ -572,7 +580,41 @@ partial def lowerFields (C : FieldCtx) (fields : List (Located (ModuleField Loc)
     | .func n typ sign (label, body) attrs =>
       let s ← funcSigOf st.env.types typ sign
       let params := s.params.map (·.desc)
-      let (typed, store) ← liftDiag (Elab.run st.env (elabFuncWith C.cfg params s.results body f.loc label))
+      -- Owner replay: with owner scopes, a body holding statement-level conditionals is
+      -- elaborated once per run that owns one of its branches, and last by the run owning
+      -- this scope, each in its own environment and along its own path; every branch is
+      -- taken from its owner run's elaboration (`Elab.Config.replay`). Runs are replayed
+      -- in decreasing order: a nested branch's owner is never earlier than its enclosing
+      -- branch's, and this scope's run is the earliest to reach the body.
+      let items := body.flatMap Conditions.instrItems
+      let (typed, store) ← match C.opts.owners with
+        | some os =>
+          if items.isEmpty then liftDiag (Elab.run st.env (elabFuncWith C.cfg params s.results body f.loc label))
+          else do
+            let owners := ((Conditions.branches items).filterMap fun (k, side) => os.ownerRun k side).eraseDups
+            let others := (owners.filter (· != C.run)).mergeSort (· ≥ ·)
+            let mut envs : List (Nat × ModuleEnv) := []
+            for r in others do
+              let sel := os.runSelection r
+              let (_, e) ← collectEnv (flattenSelected sel C.module_)
+              let er : ModuleEnv := { e with globals := st.env.globals, selection := sel, run := r, replayFinal := false }
+              envs := envs ++ [(r, er)]
+            envs := envs ++ [(C.run, { st.env with run := C.run, replayFinal := true })]
+            let cfgR := { C.cfg with replay := some os.ownerRun }
+            liftDiag (Elab.run st.env do
+              -- Each run starts from the function's entry state; only the inference
+              -- store and the recordings carry over.
+              let entry ← get
+              let mut result := []
+              for (r, e) in envs do
+                let now ← get
+                set { entry with store := now.store, replayed := now.replayed, unfilled := now.unfilled }
+                let b ← withReader (fun _ => e) <|
+                  if r == C.run then elabFuncWith cfgR params s.results body f.loc label
+                  else elabFuncPartial cfgR params s.results body f.loc label
+                if r == C.run then result := b
+              pure result)
+        | none => liftDiag (Elab.run st.env (elabFuncWith C.cfg params s.results body f.loc label))
       let field ← lowerFuncWith C.lanes ⟨store, C.info⟩ n typ sign typed attrs label
       let guarded ← guardedExportFields .func n.desc attrs
       st := { st with out := st.out ++ [field] ++ startFields n.desc attrs ++ guarded }
@@ -675,7 +717,8 @@ partial def lowerFields (C : FieldCtx) (fields : List (Located (ModuleField Loc)
       -- (`Pipeline.checkStitchedCommuting`).
       let inBranch (env : ModuleEnv) (sel : Selection) (side : Bool) : FieldCtx :=
         { C with inBranch := true, info := typeInfo env.types, selection := sel
-                 path := C.path ++ [(f.loc, side)] }
+                 path := C.path ++ [(f.loc, side)]
+                 run := ((C.opts.owners.bind (·.ownerRun f.loc side)).getD C.run) }
       -- With owner scopes, the globals a run's selection holds: its imported globals,
       -- then the globals defined so far on the branches it takes (not the enclosing
       -- run's running list).
@@ -727,18 +770,9 @@ def lowerModule (m : Module Loc) (opts : ModuleOptions := {}) : Except String Te
   let cli := (opts.features.reverse.find? (·.1 == .customDescriptors)).map (·.2)
   let cd := customDescriptorsOn m opts
   Check.checkFeatures m declared (cli == some false) cd
-  let cfg0 := configWith (funcRefsOf flat cd) cd
-  -- With owner scopes, a statement-level `#[if]`'s branches are elaborated in their owner
-  -- runs' environments, as the field-level ones are lowered.
-  let ownerEnv (os : OwnerScopes) (k : Loc) (side : Bool) : Except String ModuleEnv :=
-    match os.owner k side with
-    | none => .error "not lowered yet: a statement branch without an owner run (module lane)"
-    | some sel => match collectEnv (flattenSelected sel m) with
-      | .ok (_, e) => .ok { e with selection := sel }
-      | .error e => .error s!"not lowered yet: the owner run's environment for a statement branch: {e} (module lane)"
-  let cfg := match opts.owners with
-    | some os => { cfg0 with branchEnv := some (ownerEnv os) }
-    | none => cfg0
+  -- With owner scopes, statement-level `#[if]`s are elaborated by owner replay (in the
+  -- `.func` case of `lowerFields`).
+  let cfg := configWith (funcRefsOf flat cd) cd
   -- The gc lowering reads the element-segment names and the `describes` clauses.
   let L : GC.LEnv :=
     { elems := env0.elems.map (·.1)

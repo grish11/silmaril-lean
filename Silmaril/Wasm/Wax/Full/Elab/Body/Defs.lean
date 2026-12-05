@@ -179,54 +179,73 @@ def elabDescWith (cfg : Config) (ei : Instr Loc → ElabM TypedInstr)
     --   it (a missing `#[else]` initializes nothing);
     -- * labels and the inference store are shared: branches to outer labels and type
     --   constraints from either branch hold afterwards.
-    -- The stack after the statement is the falling-through exits' stacks, joined (a
-    -- single falling-through exit is taken as is). When two falling-through exits have
-    -- unequal heights: in owner mode, the exit of the side the current run selects
-    -- (`ModuleEnv.selection`); otherwise, or when the run does not reach the statement,
-    -- not lowered yet. Equal heights with different types are joined (`joinCells`),
-    -- which fails for incompatible types: branches are not typed per owner run here.
+    -- With owner replay (`Config.replay`), the case above: each run takes its own side.
+    -- Otherwise, the stack after the statement is the falling-through exits' stacks,
+    -- joined (a single falling-through exit is taken as is); falling-through exits of
+    -- unequal heights are not lowered yet, and equal heights with incompatible types
+    -- fail the join.
+    if let some ownerRun := cfg.replay then
+      -- Owner replay: this run elaborates its own side only, from its own path's stack,
+      -- locals and initialization state, as upstream types each run.
+      let env ← read
+      let some d := env.selection loc
+        | fail loc "not lowered yet: a run replays past a conditional it does not reach (module lane)"
+      let start ← get
+      let entry := start.blockArgs
+      modify fun s => { s with blockArgs := #[] }
+      let chosen := if d then some th else el
+      let unfilled0 := start.unfilled
+      let (chosen', cells, reach, uninit) ← match chosen with
+        | some b => do
+          let (b', sb, rb) ← hooks.elabSeqFrom entry none b.desc
+          pure (some (⟨b', b.loc⟩ : Located (List TypedInstr)), sb, rb, (← get).seqUninit)
+        | none => pure (none, entry, true, start.uninit)
+      -- Recorded only when complete: no placeholder was left inside it.
+      if let some b' := chosen' then
+        if ownerRun loc d == some env.run && (← get).unfilled == unfilled0 then
+          modify fun s => { s with replayed := ((loc, d), b'.desc) :: s.replayed }
+      -- The other side is its owner run's recording. Inside a recorded branch, that owner
+      -- is replayed before this run. Elsewhere, a run replayed before the final one may
+      -- find no recording yet; it leaves a placeholder, which it never records or lowers.
+      -- The final run (the one lowered) requires every recording.
+      let recorded (b : Located (List (Instr Loc))) (side : Bool) : ElabM (Located (List TypedInstr)) := do
+        match (← get).replayed.lookup (loc, side) with
+        | some ts => pure ⟨ts, b.loc⟩
+        | none =>
+          if env.replayFinal then
+            fail loc "not lowered yet: no owner-run elaboration recorded for a branch (module lane)"
+          else do
+            modify fun s => { s with unfilled := s.unfilled + 1 }
+            pure ⟨[], b.loc⟩
+      let th' ← match d, chosen' with
+        | true, some b' => pure b'
+        | _, _ => recorded th true
+      let el' ← match d, el with
+        | false, _ => pure chosen'
+        | true, some b => some <$> recorded b false
+        | true, none => pure none
+      modify fun s => { s with reachable := start.reachable && reach, uninit }
+      return mk (.ifAnnotation c th' el') cells
     let start ← get
     let entry := start.blockArgs
     modify fun s => { s with blockArgs := #[] }
     let initializedBy (after : List Cell) : List Cell := start.uninit.filter (· ∉ after)
-    -- With owner scopes, each branch in its owner run's module environment.
-    let inOwner {α : Type} (side : Bool) (k : ElabM α) : ElabM α :=
-      match cfg.branchEnv with
-      | none => k
-      | some envOf => match envOf loc side with
-        | .ok e => withReader (fun cur => { e with globals := cur.globals }) k
-        | .error msg => fail loc msg
-    let (th', st, rt) ← inOwner true (hooks.elabSeqFrom entry none th.desc)
+    let (th', st, rt) ← hooks.elabSeqFrom entry none th.desc
     let thInit := initializedBy (← get).seqUninit
     modify fun s => { s with reachable := start.reachable }
     let el' ← el.mapM fun b => do
-      let (b', sb, rb) ← inOwner false (hooks.elabSeqFrom entry none b.desc)
+      let (b', sb, rb) ← hooks.elabSeqFrom entry none b.desc
       pure ((⟨b', b.loc⟩ : Located (List TypedInstr)), sb, rb, initializedBy (← get).seqUninit)
     -- The exits that fall through, each with the locals it initialized.
     let exits : List (Array Cell × List Cell) := (if rt then [(st, thInit)] else []) ++
       (match el' with
        | some (_, sb, rb, ini) => if rb then [(sb, ini)] else []
        | none => [(entry, [])])
-    -- With owner scopes, a run types the code after the statement along its own path, as
-    -- upstream does. Consulted only when two falling-through exits have unequal heights;
-    -- a side that does not fall through is not among the exits, so it never reaches
-    -- here (with one falling-through exit, that exit is taken as before).
-    let sel := (← read).selection loc
-    let selected : Option (Array Cell) :=
-      if cfg.branchEnv.isNone then none else
-      match sel with
-      | some true => if rt then some st else none
-      | some false => match el' with
-        | some (_, sb, rb, _) => if rb then some sb else none
-        | none => some entry
-      | none => none
     let cells ← match exits with
       | [] => pure #[]
       | (e, _) :: rest =>
         if rest.any (·.1.size != e.size) then
-          match selected with
-          | some s => pure s
-          | none => fail loc "not lowered yet: the branches of a conditional statement leave stacks of different heights (module lane)"
+          fail loc "not lowered yet: the branches of a conditional statement leave stacks of different heights (module lane)"
         else rest.foldlM (fun acc (e', _) => do
           let mut out := #[]
           for (a, b) in acc.toList.zip e'.toList do out := out.push (← joinCells hooks loc a b)
@@ -317,6 +336,24 @@ where
     i.info.cells.isEmpty && match i.desc with
       | .block _ t _ | .loop _ t _ | .if_ _ t _ _ _ => t.params.isEmpty && t.results.isEmpty
       | _ => false
+
+/-- Owner replay's elaboration of a body by a run that is not lowered (`Config.replay`):
+`elabFuncWith` without its end-of-body check. Such a run only supplies the branches it
+owns; a forced run (upstream's Phase B, an inconsistent path) may end with any stack, as
+upstream types it. `elabFuncWith` itself is unchanged, and the lowered run uses it. -/
+def elabFuncPartial (cfg : Config) (params : List (Option Ident × ValType)) (results : List ValType)
+    (body : List (Instr Loc)) (loc : Loc) (label : Option Label := none) :
+    ElabM (List TypedInstr) := withScope do
+  for (n, t) in params do
+    if let some n := n then bindLocal n.desc (← fresh (.valtype (← resolveValType n.loc t))) n.loc
+  let rets ← results.mapM fun r => do fresh (.valtype (← resolveValType loc r))
+  modify fun s => { s with returns := rets.toArray }
+  let single ← match results with
+    | [r] => some <$> resolveValType loc r
+    | _ => pure none
+  let ((body', _, _), _) ← withLabel (label.map (·.desc)) (some rets.toArray) do
+    (mkHooks cfg).elabSeqAt single body
+  return body'
 
 /-- Run an elaboration from an empty function state. -/
 def run {α : Type} (env : ModuleEnv) (k : ElabM α) : Except Diag (α × Store) :=

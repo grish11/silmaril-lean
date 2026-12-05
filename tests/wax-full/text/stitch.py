@@ -108,25 +108,6 @@ EXPECT_UNSUPPORTED = {
         "unsupported (module): the combined output, built with upstream's owner plan, differs in a "
         "configuration from that configuration's own lowering; the acceptance guard compares with "
         'isolated lowerings, not owner runs, so it is not accepted (module lane)'),
-    # Per-run stack replay is not implemented. A consumer owned by the non-primary run
-    # (`#[if(not(a))]`) needs that run's entry stack (an `i64`; upstream emits `i64.add`),
-    # but is elaborated from the primary path's (two `i32`s).
-    "stack_consumer.wax": (
-        'unsupported (module): the combined output is invalid in a configuration (in a configuration '
-        'of the conditionals: function 0: type mismatch) after each configuration type-checked on its '
-        "own, with upstream's owner plan; the combined lowering is not shown to equal upstream's "
-        'stitched output (per-run stack and local state are not replayed), so this is not decided '
-        '(module lane)'),
-    # Equal heights, different types (`i32` under `a`, `i64` otherwise): the exits are
-    # joined, which fails; upstream types each run on its own (`i32.add` / `i64.add`).
-    "stack_eqtype.wax": (
-        "unsupported (module): combined conditional lowering failed after each configuration "
-        "type-checked: 27-61: the branches of this construct have different types (module lane)"),
-    # Exits of equal height and different types (`i32` / `i64`), each consumed by a
-    # branch its own run owns: the join fails; per-run entry replay is not implemented.
-    "stack_eqtype_consume.wax": (
-        'unsupported (module): combined conditional lowering failed after each configuration '
-        'type-checked: 34-68: the branches of this construct have different types (module lane)'),
 }
 
 # fixture -> the candidate's exact diagnostic line without `-D`, where the reference

@@ -749,28 +749,39 @@ def planLowered (src : String) : Option String := do
      "runs, so it is not accepted (module lane)")
   | _ => false
 
--- Fail-closed owner scopes (`Elab.Config.branchEnv`): in owner mode a statement branch
--- whose lookup fails is reported, never elaborated in the enclosing environment.
+-- Fail-closed owner replay (`Elab.Config.replay`): a body is elaborated per run, and
+-- every failure to supply a branch is reported, never filled from another run's path.
 def lowerWithOwners (src : String) (os : Lower.OwnerScopes) : Except String Bool := do
   let m ← match frontEndString {} src with | .ok m => pure m | .error _ => throw "parse"
   discard <| Lower.lowerModule m { owners := some os }
   return true
--- No owner run for the statement branch.
-#guard match lowerWithOwners "fn f(x: i32) -> i32 { #[if(p)] { x; } #[else] { 1; } }\n"
-    { primary := fun _ => none, owner := fun _ _ => none } with
-  | .error msg => (msg.splitOn "a statement branch without an owner run").length == 2 &&
+def stmtSrc' : String := "fn f(x: i32) -> i32 { #[if(p)] { x; } #[else] { 1; } }\n"
+-- The lowered run reaches a statement it has no decision for.
+#guard match lowerWithOwners stmtSrc' { primary := fun _ => none, owner := fun _ _ => none } with
+  | .error msg => (msg.splitOn "a run replays past a conditional it does not reach").length == 2 &&
       (classify msg matches .unsupported "module" _)
   | .ok _ => false
--- The owner run's environment cannot be built: the statement branch's owner selection
--- keeps `g`, whose type `t` is declared only in the branch it drops (the field-level
--- conditional, at offset 0, gets a well-formed selection).
-#guard match lowerWithOwners
-    ("#[if(q)] { type t = fn() -> i32; }\nfn g: t { 1; }\n" ++
-     "fn f(x: i32) -> i32 { #[if(p)] { x; } #[else] { 1; } }\n")
-    { primary := fun _ => some true,
-      owner := fun k _ => if k.start == 0 then some (fun _ => some true) else some (fun _ => some false) } with
-  | .error msg => (msg.splitOn "the owner run's environment for a statement branch").length == 2
+-- The lowered run takes the then-branch, but no run recorded the else-branch.
+#guard match lowerWithOwners stmtSrc' { primary := fun _ => some true, owner := fun _ _ => none } with
+  | .error msg => (msg.splitOn "no owner-run elaboration recorded for a branch").length == 2 &&
+      (classify msg matches .unsupported "module" _)
   | .ok _ => false
+-- The owner run's environment cannot be built: its selection keeps `g`, whose type `t` is
+-- declared only in the branch it drops.
+#guard match lowerWithOwners
+    ("#[if(q)] { type t = fn() -> i32; }\nfn g: t { 1; }\n" ++ stmtSrc')
+    { primary := fun _ => some true, owner := fun _ _ => some (fun _ => some true),
+      ownerRun := fun k _ => if k.start == 0 then some 0 else some 1,
+      runSelection := fun r _ => some (r == 0) } with
+  | .error _ => true
+  | .ok _ => false
+
+-- Owner replay end to end (`cond/owner/stack_eqtype.wax`): exits of equal height and
+-- types `i32` / `i64`, each consumed by a branch its own run owns. Each run elaborates
+-- its own side, so the consumers are `i32.add` and `i64.add`, as `wax` v0.3.0 prints.
+#guard (compileWat {} .wax ("fn f(x: i32, z: i64) {\n    #[if(a)] { x; }\n    #[else] { z; }\n" ++
+  "    #[if(a)] { _ = _ + 1; }\n    #[else] { _ = _ + 2; }\n}\n").toUTF8).toOption.map
+  (fun w => (w.splitOn "i32.const 1 i32.add").length == 2 && (w.splitOn "i64.const 2 i64.add").length == 2) == some true
 
 -- Completeness inside a dead branch (`cond/owner/dead_nested.wax`): run 0 takes the
 -- outer else; forced run 1 the dead outer then-branch and the inner else; forced run 2,
