@@ -606,12 +606,11 @@ annotation cannot be desugared to plain WebAssembly text."), and in binary it re
 them too (`Conditional_in_binary`).
 
 The full compiler does the same for module-level and statement-level conditionals:
-- **Typing.** `Pipeline.checkConfigurations` enumerates every truth assignment of the
-  condition variables, specializes the module with each (`Preprocess.specialize`), and
-  runs the whole lowering on it. The first failure is the verdict. This is exact for
-  conditions built from variables with `and`, `or` and `not`, where every assignment is
-  a configuration. A condition comparing values would need upstream's solver to rule out
-  impossible combinations, so it is reported as unsupported.
+- **Typing.** `Pipeline.checkConfigurations` enumerates the configurations
+  (`Conditions`, below), applies each by rewriting every open condition to its value and
+  specializing (`Preprocess.specialize`), and runs the whole lowering on it. Identical
+  specializations run once, and the first failure is the verdict. An ill-formed
+  condition is upstream's error.
 - **Lowering.** `Lower.lowerModule` lowers a `#[if]` field to `Text.ModuleField.moduleIf`
   with each branch lowered in turn (`Lower.lowerFields`). The module-wide environment is
   the union of the branches' declarations, so a name declared differently in two places
@@ -626,10 +625,65 @@ The driver follows the reference's command line: `-f wat` is Wax WAT, and `-f wa
 --desugar` is plain WAT. The conformance run compares plain WAT, so it passes
 `--wat-arg=--desugar`.
 
+**The configuration model** (`Conditions`) follows upstream's `Cond_solver`
+(`src/lib-wasm/cond_solver.ml`) and its exhaustive `Cond_plan`. The atoms are:
+- **boolean variables**;
+- **string variables** compared by `=`/`!=` with constants (an equality theory: a value
+  equals at most one constant, or none);
+- **version variables** compared by any order with constants (a linear-order theory
+  that knows only the constants' order, so it is dense);
+- `=`/`!=` between two boolean sub-conditions (`iff`/`xor`).
+
+Anything else is ill-formed and rejected with upstream's message: an ordered string
+comparison, a variable used at two kinds, a literal as a condition, or another
+comparison.
+
+A configuration assigns each variable a **region**:
+- a boolean: its value;
+- a string: one of its constants, or "other";
+- a version with `n` distinct constants: one of `2n + 1` regions (each constant, the gap
+  below each, the gap above the last).
+
+Every atom's value depends only on the regions, and the theories are per variable, so
+every combination of regions is a consistent configuration upstream, and every upstream
+configuration is one. Gaps with no integer inside (`v > (1, 0, 0) && v < (1, 0, 1)`), and
+the region below `(0, 0, 0)`, are configurations upstream explores, and so are they here.
+No `-D` value is needed: the configuration rewrites each condition to `.and []` or
+`.or []`.
+
+The model replaces the previous truth-assignment enumeration with its 8-variable cap.
+One direction is checked (`Conditions.Thms`):
+- `version_region_complete`: every version value lies in a region of
+  `versionRegions cs` that compares with every constant as the value does;
+- `string_region_complete`: the same for strings and equality.
+
+So the enumeration misses no assignment of values. The converse, that upstream also
+explores every combination (including integer-free gaps, since its `Leq` theory is
+dense), rests on the theories' definitions and on the differential below.
+
+**Value conditions, compared with `wax` v0.3.0** in `-f wat`, `--desugar` and `-f wasm`:
+
+| module | `wax` v0.3.0 | full compiler |
+| --- | --- | --- |
+| `target = "wasi"` / `target = "web"` guards | `-f wat` accepts | accepts, byte-identical (also with `-D target=wasi`) |
+| a call to `f` defined only under those two | rejected (unbound when neither) | rejected |
+| `target = "wasi"` / `target != "wasi"`, the second ill-typed | rejected | rejected |
+| `v >= (5, 1, 0)` / `v < (5, 1, 0)`; `v = (2, 0, 0)` / `!=` with a call | accepts | accepts, byte-identical |
+| an ill-typed branch under `v > (1, 0, 0) && v < (1, 0, 1)` (no integer inside) | rejected | rejected |
+| under `v < (0, 0, 0)` | rejected | rejected |
+| under `all(debug, target = "wasi", v >= (2, 0, 0))` | rejected | rejected |
+| `-D` resolving some variables (`debug`, `debug=false`, `target=wasi`, `target=web`, `v=1.2.3`, `v=1.2.2`) of a mixed module | the verdicts of each | the same verdicts |
+| a statement guard `v >= (1, 0, 0)` | accepts | accepts, byte-identical |
+| `target` used as a string and a boolean | "Variable $target is used with inconsistent types." | the same error |
+| `target < "wasi"` | "Strings can only be compared with = or <> in a condition." | the same error |
+| 10 independent guards, the last ill-typed (1024 configurations) | rejected | rejected |
+| 13 independent guards (8192) | accepts with a truncated-coverage warning | **unsupported** (resource exit) |
+| `target = "wasi"` nesting `target = "web"` (inconsistent path), ill-typed inside | accepts | **unsupported** (combined lowering) |
+
 **Scope.** This is a subset of the conditional-compilation work, not the closure of C2.
 These forms are reported as unsupported, never approximated:
-- conditions that compare values (`target = "wasi"`, versions);
-- more than 8 condition variables (the cap stays);
+- more than 4096 configurations, a resource exit (upstream truncates its exploration
+  at 4096 runs and warns);
 - a statement-level `#[if]` whose branches leave different numbers of values, or a
   value-leaving branch without `#[else]`;
 - a name declared differently in two branches;

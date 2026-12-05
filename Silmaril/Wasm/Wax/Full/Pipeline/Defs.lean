@@ -6,6 +6,7 @@ public import Silmaril.Wasm.Wax.Full.Compile.Text.Resolve.Module.Defs
 public import Silmaril.Wasm.Wax.Full.Compile.Wat.Module.Defs
 public import Silmaril.Wasm.Wax.Full.Compile.Binary.Module.Defs
 public import Silmaril.Wasm.Wax.Full.Compile.Validate.Module.Defs
+public import Silmaril.Wasm.Wax.Full.Conditions.Defs
 
 @[expose] public section
 
@@ -128,22 +129,17 @@ def toWat (o : Options) (mode : Wat.Mode) (m : Module Loc) : Except Error String
 
 Upstream types every configuration of a module whose conditionals `-D` leaves open, and
 prints the survivors as `(@if …)` in Wax WAT (`-f wat`). With `--desugar` (plain WAT)
-it refuses them. Here the configurations are enumerated: every truth assignment of the
-condition variables, each specialized (`Preprocess.specialize`) and type-checked through
-the whole lowering. The first failing configuration's error is the verdict. Only then is
-the unresolved module lowered, with its conditional fields as `moduleIf` (`Lower.Module`).
-
-Enumeration is exact when the conditions are boolean combinations of variables
-(`var`, `and`, `or`, `not`): any assignment is a configuration. A condition that compares
-a value (`target = "wasi"`, a version) would need upstream's solver to rule out
-impossible combinations, so it is reported as unsupported, as are more than 8 variables. -/
-
-/-- The variables of a boolean condition, or `none` when it compares values. -/
-partial def condVars : Cond → Option (List String)
-  | .var n => some [n.desc]
-  | .and cs | .or cs => (cs.mapM condVars).map List.flatten
-  | .not c => condVars c
-  | _ => none
+it refuses them. Here the configurations are enumerated (`Conditions`): every
+combination of the condition variables' regions, which are exactly upstream's
+consistent configurations (booleans; strings by equality with their constants; versions
+in the dense order of their constants). Each is applied by rewriting every open
+condition to its value and specializing (`Preprocess.specialize`), then type-checked
+through the whole lowering, identical specializations once. The first failing
+configuration's error is the verdict. An ill-formed condition (a variable at two kinds,
+an ordered string comparison, …) is upstream's error. More than 4096 combinations is a
+resource exit, reported as unsupported (upstream truncates its exploration there).
+Only then is the unresolved module lowered, with its conditionals as `moduleIf` and
+`Instr.ifAnnotation`. -/
 
 /-- The conditions a module leaves open at module level: conditional fields, at any
 depth, and the guards of attributes (`#[export = …, if(…)]`). -/
@@ -248,10 +244,6 @@ partial def bodyConds (m : Module Loc) : List (Cond × Bool) :=
     | .conditional _ th el => bodyConds th.desc ++ ((el.map (bodyConds ·.desc)).getD [])
     | _ => []
 
-/-- `-D` bindings for the `k`-th truth assignment of `vars`. -/
-def assignment (vars : List String) (k : Nat) : List (String × CondValue) :=
-  vars.zipIdx.map fun (v, i) => (v, .bool (k / 2 ^ i % 2 == 1))
-
 /-- Every condition a module leaves open: module-level and statement-level. -/
 def openConds (m : Module Loc) : List Cond := moduleConds m ++ (bodyConds m).map (·.1)
 
@@ -262,12 +254,17 @@ def checkConfigurations (o : Options) (m : Module Loc) : Except Error Unit := do
     throw (.typing "A let binding is not allowed inside a conditional annotation; declare the local before the conditional.")
   let conds := openConds m
   if conds.isEmpty then return
-  let some vars := (conds.mapM condVars).map (·.flatten.eraseDups)
-    | throw (.unsupported "module" "conditions that compare values are not explored yet (module lane)")
-  if vars.length > 8 then
-    throw (.unsupported "module" s!"{vars.length} condition variables are more than the 8 explored (module lane)")
-  for k in [0:2 ^ vars.length] do
-    let mc ← (specialize (assignment vars k) m).mapError .specialize
+  let vars ← (conds.foldlM Conditions.scan []).mapError .typing
+  let configs ← match Conditions.configurations vars with
+    | .ok cs => pure cs
+    | .error n => throw (.unsupported "module"
+        s!"{n} condition configurations exceed the 4096 upstream explores (module lane)")
+  let mut seen : List (Module Loc) := []
+  for ρ in configs do
+    -- A non-empty environment makes `specialize` evaluate the now constant conditions.
+    let mc ← (specialize [("<configuration>", .bool true)] (Conditions.apply vars ρ m)).mapError .specialize
+    if seen.contains mc then continue
+    seen := mc :: seen
     discard <| (Lower.lowerModule mc (moduleOptions o)).mapError classify
 
 /-- **Wax bytes → WebAssembly binary.** -/
