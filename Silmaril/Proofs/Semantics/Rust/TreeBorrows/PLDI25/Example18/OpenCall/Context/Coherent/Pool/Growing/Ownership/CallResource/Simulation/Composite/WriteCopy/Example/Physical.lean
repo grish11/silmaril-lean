@@ -25,7 +25,7 @@ attribute [local instance] lexOrd
 
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.WriteCopy
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded
-open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.EmptyMain (address writerTag rootTag protector written protectedState protectedTags payload)
+open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.EmptyMain (address writerTag rootTag protector written protectedState protectedTags payload publicArg)
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.External.Frame (Let fillPool)
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.WriteCopy.Example
 
@@ -77,6 +77,24 @@ theorem dispatch_iff {i : Nat} {next : Example18.Pool} :
     exact ⟨by rw [applied]; rfl, rfl⟩
   · rintro ⟨rfl, rfl⟩
     exact prim_iff.mpr ⟨function.apply (.val []), ⟨[], _, _, rfl, rfl,
+      Or.inl (.pure (.callPS rfl))⟩, by rw [applied]; rfl⟩
+
+theorem pointer_dispatch_iff {i : Nat} {next : Example18.Pool} :
+    Concurrent.PoolStep (Activation.Step (Program.denote table)) pointerStart i next ↔
+      i = 0 ∧ next = atStore := by
+  apply known_state
+  intro out after
+  have applied : function.apply publicArg = writeCode := by
+    simp [OpenCall.Function.apply, function, writeCode, OpenCall.seq, copyCode, copyLet, closeCode, Expr.subst]
+  constructor
+  · intro step
+    obtain ⟨_, head, rfl⟩ := prim_iff.mp step
+    obtain ⟨fn, lookup, rfl, rfl⟩ := Callee.call_inv head
+    have found : Program.denote table "f" = some function := rfl
+    cases Option.some.inj (lookup.symm.trans found)
+    exact ⟨by rw [applied]; rfl, rfl⟩
+  · rintro ⟨rfl, rfl⟩
+    exact prim_iff.mpr ⟨function.apply publicArg, ⟨[], _, _, rfl, rfl,
       Or.inl (.pure (.callPS rfl))⟩, by rw [applied]; rfl⟩
 
 theorem store_iff {i : Nat} {next : Example18.Pool} :

@@ -356,6 +356,62 @@ theorem guarded_sequence (names : Composite.Names) :
   inext
   iapply store_sim
 
+theorem pointer_guarded_sequence (names : Composite.Names) :
+    ⊢ simulation (GF := GF) names (position .ready pointerStart) := by
+  iapply (paired_code (names := names) .ready pointer_dispatch_iff rfl rfl)
+  inext
+  iapply store_sim
+
+private theorem pointer_frame_resource (names : Composite.Names) :
+    ResourceFrame [callerFrame] [callerFrame] (world (GF := GF) names)
+      (localResources names) :=
+  ⟨fun _ => .rfl, fun _ => .rfl⟩
+
+omit [CallResource.Resource GF] [HeapView.Resource GF] [Program.Resource GF] [Taint.Resource GF] in
+private theorem pointer_frame_projection (names : Composite.Names) (p : Position Phase) :
+    post (GF := GF) names p ⊢
+      framedPost names (fillPosition [callerFrame] [callerFrame] p) := by
+  iunfold post
+  iintro input
+  icases input with ⟨%facts, results, #caller⟩
+  iunfold framedPost
+  rcases facts with ⟨slotEq, targetEq, sourceEq, wfT, wfS, dead⟩
+  iframe results caller
+  ipureintro
+  have targetFilled :
+      (fillPosition [callerFrame] [callerFrame] p).target =
+        fillPool [callerFrame] 0 done := by
+    dsimp only [fillPosition, Position.after]
+    rw [targetEq]
+    rw [slotEq]
+  have sourceFilled :
+      (fillPosition [callerFrame] [callerFrame] p).source =
+        fillPool [callerFrame] 0 done := by
+    dsimp only [fillPosition, Position.after]
+    rw [sourceEq]
+    rw [slotEq]
+  exact ⟨slotEq, targetFilled, sourceFilled, wfT, wfS, dead⟩
+
+private theorem pointer_canonical : Canonical pointerStart 0 := by
+  intro code found
+  simp [pointerStart, Example.singleton] at found
+  cases found
+  rfl
+
+theorem framed_pointer_sequence (names : Composite.Names) :
+    ⊢ Sim (Activation.Step (Program.denote table)) (Activation.Step (Program.denote table))
+      (world (GF := GF) names) (localResources names) (framedPost names)
+      (framedPosition .ready pointerStart) := by
+  have transported := Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.External.Frame.transport (target := Program.denote table)
+    (source := Program.denote table) (innerPost := post (GF := GF) names)
+    (outerPost := framedPost names) (pointer_frame_resource (GF := GF) names)
+    (fun p => pointer_frame_projection names p)
+  dsimp only [framedPosition]
+  iapply transported
+  · ipureintro
+    exact pointer_canonical
+  · exact pointer_guarded_sequence names
+
 theorem scheduled_prologue :
     Concurrent.PoolSteps (Entry.Scheduled.Step (Guarded.EmptyMain.program 0))
         Guarded.EmptyMain.start (List.replicate 9 0) Guarded.EmptyMain.ready ∧
