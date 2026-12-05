@@ -15,9 +15,9 @@ that uses one takes it as a hypothesis.
   environment. It is proved in `Obligations.Thms` (`typeDefsWf_holds`): three fields by
   `typeDefs_wf_parts`, and coherence (`Task.canonCoherent`) by `canonCoherent_holds`.
   So the run-time `checkWf` in `checkTypes` never rejects (`checkTypes_eq_checkTypeDefs`).
-* The metadata byte-offset obligation is `Task.metadataReadback`. It is stated in
-  `Validate/MetadataJoin`, beside the decoder interface it mentions, so that the
-  validator does not import the decoder.
+* The metadata byte-offset obligation is `Task.metadataReadback`. It is stated and proved
+  (`metadataReadback`) in `Validate/MetadataJoin`, beside the decoder interface it
+  mentions, so that the validator does not import the decoder.
 -/
 
 namespace Silmaril.Wasm.Wax.Full.Validate

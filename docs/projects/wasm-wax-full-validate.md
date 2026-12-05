@@ -229,8 +229,10 @@ To make the proofs possible, `checkCovered` is split into `checkTypes`, `checkDe
     (`checkGroups`/`checkMembers`/`checkTypeDef`, `canonStep`) to make these proofs
     possible. They make the same checks in the same order, and every fixture keeps its
     verdict.
-- Open: `Task.metadataReadback`: the writer's bytes of an output with accepted metadata decode
-  to `Norm.code` of its metadata. This is the byte-offset step.
+- Proved: `Task.metadataReadback` (`metadataReadback`). The writer's bytes of an output with
+  accepted metadata decode to `Norm.code` of its metadata. This is the byte-offset step. The
+  remaining hypotheses are encoding bounds: `Fits.module`, `MetadataFits` (the `u32` call
+  targets, target payload size and priorities) and the import-group bounds.
 
 The conversions keep the operand's nullability. `InstrT.externConvertAny r` types
 `[ref r] → [ref r.nullable extern]` for `r` below `(ref null any)`, which is the
@@ -269,9 +271,10 @@ decoder's `detach_exprOf_attachHints` (#7945). For an accepted, sorted entry who
 fits the writer, attaching, encoding, reading back with the writer's hint table, and
 detaching returns exactly the body and the hints. A hint table read back from the
 `metadata.code.*` sections equals the writer's only up to permutation, so the
-module-level step remains `Task.metadataReadback`. Still pending is the byte-offset step through
-`decodeModule`: it needs the decoder's module-level readback theorem, which is in
-progress.
+module-level step is `Task.metadataReadback`. `metadataReadback` proves it from the decoder's
+`decodeModule_outputBytes_code`. `checkMetadata` supplies the code-metadata premises, and
+writer invariance under dropping empty hint records (`outputBytes_dropEmptyHints`) removes
+the need for a non-empty-record premise.
 
 `checkOutput` returns the validity verdict and the metadata verdict side by side.
 `checkOutput_validity_metadata` and `checkOutput_validity_encoding` prove that neither the
