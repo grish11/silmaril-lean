@@ -421,66 +421,174 @@ frontEnd (#7751, #7763) → Lower.lowerModule (#7730) → Resolve.module_ (#7744
 - The driver prints `unsupported (OWNER): …` or `error: …`. Only the former matches
   the candidate's `--unsupported '^unsupported'`.
 
-**Candidate run** (2026-12-05), on main at `27f5b738` (all of the pipeline, lanes and
-fixes merged), against the 410-case corpus (`docs/projects/wasm-wax-conformance.md`) and
-the pinned reference `wax` v0.3.0 release binary:
+## C2 evidence: the full compiler against the reference
+
+This section is the durable record of the full compiler's conformance evidence. It owns
+the candidate's results. The corpus, the harness and the reference records belong to
+the conformance lane (`docs/projects/wasm-wax-conformance.md`), which this section does
+not restate.
+
+### What was run
+
+- **Candidate:** `main` at `104d577bbf` (2026-12-05), which includes the pipeline
+  (#7861), the lanes and every fix up to #8031, #7992 and #8042.
+- **Toolchain:** `leanprover/lean4:nightly-2026-11-05` (`lean-toolchain`).
+- **Reference:** `wax` v0.3.0, the release binary `wax-linux-x86_64` of `ocsigen/wax`
+  (commit `a7cd5b17`). Its SHA-256 is
+  `b30db250acb3f50f38e46177120fe43de22a296fd263f8cef61681987dd7c9ed`, pinned in
+  `tests/wax-full/harness.py` and installed by `python3 -I tests/wax-full/harness.py fetch`.
+- **Validator and WAT reader:** `wasm-tools` 1.262.0 (`e22db44da`), SHA-256
+  `fe6a056dc03269b06f53e0cff926101c17d4f4ea37fbaa077d049c0d18acb211`, installed by
+  `tools/wasm-tools/tests/fetch-pins.sh wasm-tools`.
+- **Corpus:** the 410 cases on `main` (18 families: 196 expect accept, 212 expect reject,
+  2 recorded reference crashes). A supplementary run used `main` plus the 6 cases of the
+  open corpus PR #7999.
 
 ```sh
-lake build wax-full-lean
+lake build --wfail wax-full-lean
 python3 -I tests/wax-full/harness.py candidate --compiler .lake/build/bin/wax-full-lean --wat \
   --unsupported '^unsupported' --xfail tests/wax-full/xfail/wax-full-lean.txt
+# metadata compared byte for byte instead of by presence:
+python3 -I tests/wax-full/harness.py candidate --compiler .lake/build/bin/wax-full-lean \
+  --strict-metadata --unsupported '^unsupported' --xfail tests/wax-full/xfail/wax-full-lean.txt
 ```
 
-| | cases |
-| --- | --- |
-| tested (in profile) | 410 |
-| agree with the reference on every check | 389 |
-| expected failures, listed with reasons in `tests/wax-full/xfail/wax-full-lean.txt` | 21 |
-| unsupported, never counted as passing | 0 |
+### Results
 
-The 21 expected failures are all `wat` checks of cases whose `family.toml` declares a
-WAT limit: the reference's own WAT fails the same reassembly check. In 18 of them the
-candidate's WAT equals `wax -f wat --unfold`, ignoring comment and blank lines. In the
-other three it differs only in layout or comments:
-- `tables-elem/call_indirect`: the reference wraps the long `elem` and `func` lines;
-- `lexical/module-name-empty`: the reference keeps a source comment and breaks the module
-  line;
-- `lexical/comment-only`: the candidate prints nothing, and the reference prints only the
-  source comments.
+| run | result |
+| --- | --- |
+| `main`, 410 cases, `--wat` | `pass=1174 xfail=21 fail=0 xpass=0 unchecked=3 unsupported-cases=0` |
+| `main`, `--strict-metadata` | 196 of 196 metadata checks pass (all hint sections byte-identical, 9 cases carry them), 0 fail |
+| `main` + #7999, 416 cases, `--wat` | `pass=1192 xfail=21 fail=0 xpass=0 unchecked=3 unsupported-cases=0` |
+
+The `--strict-metadata` run omits `--wat`, so it reports the 21 `wat` entries of the
+expected-failure file as stale and exits 1. Its `fail` count is 0.
+
+Every case is tested, and none is unsupported. The harness counts 389 cases as agreeing
+on all their checks. That count includes `memory-data/crash_drop_block_segment`, whose
+comparisons are unchecked (below), so **388 cases are fully compared and agree**. 21 have
+an expected `wat` failure, and 1 has unchecked comparisons.
+
+Each check, from the profile (`--profile-out`):
+
+| check | what it compares | pass | expected failure | unchecked |
+| --- | --- | --- | --- | --- |
+| `accept` | the verdict (reject cases are judged on this alone) | 410 | 0 | 0 |
+| `core` | SHA-256 of the binary's non-custom sections against the reference's | 196 | 0 | 1 |
+| `metadata` | hint custom sections present (and, with `--strict-metadata`, byte-identical) | 196 | 0 | 1 |
+| `validate` | `wasm-tools validate` on the candidate's binary | 197 | 0 | 0 |
+| `wat` | the candidate's `-f wat`, parsed by `wasm-tools parse`, reassembles to the candidate's own core sections | 175 | 21 | 1 |
+
+### Binary and IR validation versus WAT reassembly
+
+These are separate claims and are reported separately.
+
+- **Bytes and IR.** The pipeline runs the target validator (`Validate.checkModule`, T5)
+  on the resolved IR before writing any bytes. In this run it rejected no payload and
+  found none outside its scope. Independently, every binary the candidate wrote for an
+  accept-path case was checked with `wasm-tools validate --features all`: 197 of 197
+  are valid. The `core` check then compares those bytes with the reference's (196
+  equal; one reference crash).
+- **WAT.** The candidate's `-f wat` output (the plain profile) was read back with
+  `wasm-tools parse`, and the result was validated with `--features all`. 190 of 197
+  parse and validate. 175 also reassemble to exactly the candidate's binary (the `wat`
+  check), and one more, the reference-crash case, is valid but has no `wat` comparison.
+  14 are valid but reassemble to other sections, and 7 do not parse. All 21 are cases
+  where the reference's own WAT fails the same way (below). WAT agreement is a
+  statement about text that `wasm-tools` reads back. It says nothing beyond the binary
+  check about semantics.
+
+Independent validation by feature family (accept-path cases; `--features all`):
+
+| family | binaries valid | WAT parses and validates |
+| --- | --- | --- |
+| conditional | 15/15 | 15/15 |
+| control | 12/12 | 12/12 |
+| custom-descriptors | 7/7 | 7/7 |
+| exceptions | 11/11 | 11/11 |
+| functions | 11/11 | 11/11 |
+| gc | 13/13 | 13/13 |
+| hints-metadata | 10/10 | 10/10 |
+| lexical | 10/10 | 8/10 |
+| literals | 15/15 | 11/15 |
+| locals-globals | 10/10 | 10/10 |
+| memory-data | 13/13 | 12/13 |
+| operators | 13/13 | 13/13 |
+| simd | 11/11 | 11/11 |
+| stack-switching | 9/9 | 9/9 |
+| strings | 12/12 | 12/12 |
+| tables-elem | 12/12 | 12/12 |
+| threads-wide | 7/7 | 7/7 |
+| utf8 | 6/6 | 6/6 |
+| **total** | **197/197** | **190/197** |
+
+### Every expected failure and unchecked result
+
+All 21 expected failures (`tests/wax-full/xfail/wax-full-lean.txt`) are `wat` checks.
+Each case's `family.toml` declares a WAT limit: the reference's own WAT fails the same
+reassembly check. In every one the candidate's binary agrees with the reference's
+(`core`). None is a candidate defect. The candidate's WAT was compared with
+`wax -f wat --unfold`, with the case's arguments, ignoring comment and blank lines.
+
+| case | how the WAT fails | cause | candidate WAT vs reference |
+| --- | --- | --- | --- |
+| `exceptions/tag_decls`, `tag_result`, `try_void_propagate`, `structured_try`, `try_fallthrough`, `throw_ref`, `try_table_branch`, `try_legacy` | reassembles to other sections | implicit type numbering: the reference numbers function types before tag types, `wasm-tools` in text order | identical |
+| `stack-switching/resume_throw`, `switch` | reassembles to other sections | the same numbering | identical |
+| `memory-data/declarations`, `simd/data_v128` | reassembles to other sections | the reference emits a DataCount section, `wasm-tools` only when code needs it | identical |
+| `functions/compact_imports_shared` | reassembles to other sections | the binary uses the shared-type compact import group (`0x7E`); its WAT reads back as per-item groups (`0x7F`) | identical |
+| `tables-elem/call_indirect` | reassembles to other sections | element segment flag 4 (reference) vs 6 (`wasm-tools`) | same tokens; the reference wraps long lines |
+| `literals/float-f64-overflow`, `int-huge-to-f64-overflow`, `nan-zero-payload`, `nan-payload-overflow` | does not parse | an out-of-range float constant printed unchanged | identical |
+| `memory-data/numeric_run_leading` | does not parse | `(data $w (i32 1 2 3))` read as an active offset | identical |
+| `lexical/comment-only` | does not parse | an empty module | the candidate prints nothing; the reference prints only comments |
+| `lexical/module-name-empty` | does not parse | the identifier `$""` | same tokens; the reference keeps a comment and breaks a line |
 
 The 3 unchecked results are the `core`, `metadata` and `wat` checks of
-`memory-data/crash_drop_block_segment`. The reference crashes on it (an assertion at
-`to_wasm.ml` line 223, exit 125), so there is no reference output to compare. Its intended
-outcome is accept. The candidate accepts it, and its binary passes `wasm-tools validate`.
+`memory-data/crash_drop_block_segment`. The reference fails an assertion on it
+(`to_wasm.ml` line 223, exit 125), so there is no reference output. Its intended outcome
+is accept. The candidate accepts it, and its binary passes `wasm-tools validate`. The
+other recorded crash, `locals-globals/crash_let_untyped`, has intended outcome reject.
+The candidate rejects it, and that is its only check.
 
-No case is unsupported: every case of the corpus is in the profile.
+### Public entry points and their tests
 
-Unresolved conditionals (`#[if]` that `-D` leaves open) are not lowered yet. For binary
-output the reference always rejects them (`Conditional_in_binary`, after typing every
-configuration), so the pipeline gives that rejection. As WAT they are reported as
-unsupported.
+| entry point | input | tested by |
+| --- | --- | --- |
+| `Pipeline.compile` | Wax source bytes → binary | the whole corpus run (through `wax-full-lean`), and `Pipeline.Tests` (a byte-golden module, rejections, conditionals, validation, repeated parameter names on all six declaration paths) |
+| `Pipeline.compileWat` | source bytes → WAT | the corpus `wat` check (plain mode), and `Pipeline.Tests` (wax mode, unresolved conditional) |
+| `frontEndString` / `frontEnd` | a string or bytes → `Module Loc` | `Pipeline.Tests` (validation guard, `compileDecomp` guard) |
+| `Pipeline.compileDecomp` | a decompiler's `Module DecompInfo` → binary | `Pipeline.Tests`: a module carrying width claims compiles to the same bytes as its source |
+| `Lower.lowerModule` | the AST → the text module | `Lower.ModuleTests`, `BodyTests` and the lane tests |
 
-No case is accepted that the reference rejects. Every binary the run emits passes the
-target validator, and none is out of its scope.
+### Gaps
 
-**What this run claims, and what it does not.** It is a differential test on a
-410-case corpus, not a proof and not full coverage of upstream. Each case is compared on
-the checks the harness defines: the accept/reject verdict, the core sections of the
-binary, metadata, validation, and WAT reassembly. A case agreeing does not mean every
-module of its family agrees. Constructs that no case exercises are untested. Known
-examples:
-- conditionals left unresolved by `-D`, emitted as WAT (`(@if …)`): reported as
-  unsupported, and no case asks for them;
-- the reference's error messages: compared only as a verdict, never as text.
+These are the known real gaps, not expected failures counted as passes:
+1. **Unresolved conditionals as WAT.** `#[if]` left open by `-D` is not lowered. Binary
+   output gives the reference's rejection. `-f wat` reports `unsupported (module)`,
+   where the reference prints `(@if …)`. No corpus case asks for it.
+2. **Error messages are compared as verdicts only.** Matching messages and locations are
+   tested for a few rules, such as repeated parameter names, but not in general.
+3. **Corpus scope.** Agreement is on these cases and these checks. Constructs no case
+   exercises are untested, and a family that agrees does not mean every module of that
+   family agrees. #7999 adds 6 cases, all of which agree.
+4. **WAT readable only as the reference's is.** In 7 cases the candidate prints WAT that
+   `wasm-tools` cannot parse, exactly as the reference does. This is parity with the
+   reference, not with the WAT specification.
+5. **Not a proof.** The relation between the pipeline and upstream is tested, not proved.
+   Its stages carry their own theorems: emission checks (`Emit`), the resolver's
+   type-use lemmas, and the decoder and validator theorems of T5.
 
-Earlier runs did expose such disagreements, and fixing them led to:
+Earlier runs exposed disagreements that are now fixed:
 - `Lower.Check`;
 - the custom-descriptors gate;
-- the type-section check (`Elab.GC.TypeTable.checkDefs`) after `..` splices are expanded;
-- the reference's hash-table order for the declarative element segment;
+- the type-section check after splice expansion;
+- the reference's hash order for `elem declare`;
 - uninitialized non-null locals;
 - `br_if` with values;
-- typing a function's final divergent block.
+- divergent final blocks;
+- trailing values in check position;
+- exact references to defined functions;
+- recursion groups;
+- repeated parameter names.
 
 ## Target gap analysis: Silmaril's Wasm stack
 
