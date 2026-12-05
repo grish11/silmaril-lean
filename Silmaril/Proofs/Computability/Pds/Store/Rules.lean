@@ -874,6 +874,22 @@ theorem ruleRuns_of_fits (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ N
     omega
   exact ⟨j, w', cands, by omega, hrun, hmem, hle, hcan⟩
 
+/-- **What the round does with the driver's store.** Inserting the records the driver leaves into
+the frozen table gives `Saturation.satStep`'s edge set, member for member — so the store is the
+round's input, not merely something shaped like it.
+
+The union loop `satStep_run` performs wants those records on the candidate stack with the table
+on the store stack; the driver leaves them the other way round, with the table still framed. That
+exchange — two region transfers — is the handoff, and it is **not** built here. -/
+theorem driver_insertAll_satStep (states : List (Nat ⊕ Nat)) (sys : System Nat Nat)
+    (A : Automaton (Nat ⊕ Nat) Nat) (cands : List (Edge (Nat ⊕ Nat) Nat))
+    (hc : ∀ e, e ∈ cands ↔ e ∈ Saturation.satCandidates states sys A)
+    (x : Edge (Nat ⊕ Nat) Nat) :
+    x ∈ insertAll cands A.edges ↔ x ∈ (Saturation.satStep states sys A).edges := by
+  rw [insertAll_mem, Saturation.satStep]
+  show _ ↔ x ∈ Saturation.satCandidates states sys A ∪ A.edges
+  rw [List.mem_union_iff, hc]
+
 end Silmaril.Proofs.Computability.Pds.Store
 
 end

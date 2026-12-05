@@ -1987,4 +1987,47 @@ example : candStepBound 11 3 4 = 75 := by decide
 
 example : candFinishBound 4 9 = 17 := by decide
 
+/-! ## The counted rule list, driven
+
+The same machine, one level up: a whole system's rules run in turn against **one** frozen edge
+store, with the records each rule proposes prepended to an accumulator the frame carries. The
+input is the canonical counted encoding — `Encode.encListWith Encode.encRule` — with nothing
+between one rule's bytes and the next: what ends a rule is its own target count.
+
+What the driver halts with is the round's candidate store: every edge
+`Saturation.satCandidates` proposes for the system, in the order the turns wrote them (the last
+rule first), with duplicates kept, since suppressing them is the union's job. -/
+
+/-- A rule with one target, whose single obligation set is also one of `lr2`'s: two different
+rules of the same system proposing the **same** candidate edge. -/
+def lrB : Rule Nat Nat := ⟨1, 0, [⟨1, [1]⟩]⟩
+
+/-- The entry: the declaration records, the frozen edge store, and the canonically encoded
+counted rule list, with a trailer below it. The store stack is empty — the accumulator starts
+empty, and each rule's own identity accumulator is written by the machine. -/
+def rdentry (sts : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat) (sys : System Nat Nat)
+    (trailer : List WSym) : TM2.Cfg wAlph WLbl WSt :=
+  wcfg .dv0 wStart (wska [] [] [] []
+    (stateStore sts ++ WSym.ssep :: (edgeStore A.edges ++ WSym.ssep
+      :: ((encListWith encRule sys.rules).map WSym.tok ++ WSym.ssep :: trailer)))
+    [] [] [] [] [])
+
+/-- The records the driver should leave: each rule's own, in the order the turns write them. -/
+def rdexp (sts : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat) (sys : System Nat Nat) :
+    List (Edge (Nat ⊕ Nat) Nat) :=
+  sys.rules.reverse.flatMap fun r => xcexp sts A r
+
+/-- What we observe at the halt: the candidate store on the store stack, the declaration records
+and the frozen edge store back in the frame with the list's count exhausted, the trailer
+untouched, and every borrowed stack empty. -/
+def rdobs (sts : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat) (sys : System Nat Nat)
+    (trailer : List WSym) (n : Nat) : Option (Bool × Bool × Bool × Bool) :=
+  (runSteps wProgram n (rdentry sts A sys trailer)).map fun c =>
+    (c.l.isNone, c.stk WStk.str == edgeStore (rdexp sts A sys),
+      c.stk WStk.cand == stateStore sts ++ WSym.ssep :: (edgeStore A.edges ++ WSym.ssep
+        :: (WSym.tok Tok.s :: trailer)),
+      c.stk WStk.key == [] && c.stk WStk.kbk == [] && c.stk WStk.sbk == []
+        && c.stk WStk.cbk == [] && c.stk WStk.out == [] && c.stk WStk.obk == []
+        && c.stk WStk.npre == [] && c.stk WStk.pbk == [])
+
 end Silmaril.Computability.Pds.Store.Examples
