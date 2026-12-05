@@ -533,11 +533,19 @@ def ownerInner : String :=
 def ownerInconsistent : String :=
   "#[if(all(p, not(p)))] { fn h() -> i64 { 1; } }\n#[else] { fn h() -> i32 { 1; } }\n" ++
   "#[export = \"f\"]\nfn f() -> i32 { h() + 1; }\n"
--- Siblings and the inner branch have statement-level conditionals, which the owner plan
--- does not model: unsupported.
+-- Siblings and the inner branch have statement-level conditionals (upstream's `Body`
+-- items). With them in the owner plan, each statement branch is elaborated in its owner
+-- run's environment: `i64.add` under `$p`, `i32.add` under its complement, as upstream
+-- (the same Wax WAT tokens, in order; `stitch.py`: `siblings.wax`, `inner.wax`).
+#guard (compileWat {} .wax ownerSiblings.toUTF8).toOption == some
+  ("(@if $p\n  (@then (func $h (result i64) i64.const 1))\n  (@else (func $h (result i32) i32.const 1))\n)\n" ++
+   "(func $f (export \"f\")\n  (@if $p\n    (@then call $h i64.const 1 i64.add drop)\n" ++
+   "    (@else call $h i32.const 1 i32.add drop))\n)\n")
+#guard (compileWat {} .wax ownerInner.toUTF8).toOption == some
+  ("(@if $p\n  (@then (func $h (result i64) i64.const 1))\n  (@else (func $h (result i32) i32.const 1))\n)\n" ++
+   "(@if $q\n  (@then\n    (func $f (export \"f\")\n      (@if (not $p) (@then call $h i32.const 1 i32.add drop))))\n)\n")
 #guard [ownerSiblings, ownerInner].all fun src =>
-  [({} : Options), { defines := [("q", .bool true)] }].all fun o =>
-    unsupportedModule (compileWat o .wax src.toUTF8)
+  (compileWat { defines := [("q", .bool true)] } .wax src.toUTF8).toOption.isSome
 -- The inconsistent then-branch: the primary run takes the else branch (`h: i32`) for
 -- `f`, and a forced run owns the dead then-branch, as upstream (the same Wax WAT tokens,
 -- in order, `stitch.py`: `inconsistent.wax`).
@@ -666,6 +674,33 @@ def planOf (src : String) : Option (Nat × List Nat) := do
 -- Nested: the inner then-branch under `not(p)` is owned by the run that first takes
 -- the outer then-branch with `not p` satisfiable inside it.
 #guard planOf "#[if(q)] { #[if(not(p))] { fn g() {} } #[else] { fn g() {} } }\n" == some (2, [0, 0, 1])
+-- `Body` items: the statement-level `#[if(p)]`/`#[else]` in `f` (correlated siblings) is
+-- decided after the field-level conditionals, with the same assumption: run 0 (`p`)
+-- owns both then-branches, run 1 (`not p`) both else-branches.
+#guard planOf ownerSiblings == some (2, [0, 1, 0, 1])
+-- Fail-closed owner scopes (`Elab.Config.branchEnv`): in owner mode a statement branch
+-- whose lookup fails is reported, never elaborated in the enclosing environment.
+def lowerWithOwners (src : String) (os : Lower.OwnerScopes) : Except String Bool := do
+  let m ← match frontEndString {} src with | .ok m => pure m | .error _ => throw "parse"
+  discard <| Lower.lowerModule m { owners := some os }
+  return true
+-- No owner run for the statement branch.
+#guard match lowerWithOwners "fn f(x: i32) -> i32 { #[if(p)] { x; } #[else] { 1; } }\n"
+    { primary := fun _ => none, owner := fun _ _ => none } with
+  | .error msg => (msg.splitOn "a statement branch without an owner run").length == 2 &&
+      (classify msg matches .unsupported "module" _)
+  | .ok _ => false
+-- The owner run's environment cannot be built: the statement branch's owner selection
+-- keeps `g`, whose type `t` is declared only in the branch it drops (the field-level
+-- conditional, at offset 0, gets a well-formed selection).
+#guard match lowerWithOwners
+    ("#[if(q)] { type t = fn() -> i32; }\nfn g: t { 1; }\n" ++
+     "fn f(x: i32) -> i32 { #[if(p)] { x; } #[else] { 1; } }\n")
+    { primary := fun _ => some true,
+      owner := fun k _ => if k.start == 0 then some (fun _ => some true) else some (fun _ => some false) } with
+  | .error msg => (msg.splitOn "the owner run's environment for a statement branch").length == 2
+  | .ok _ => false
+
 -- Completeness inside a dead branch (`cond/owner/dead_nested.wax`): run 0 takes the
 -- outer else; forced run 1 the dead outer then-branch and the inner else; forced run 2,
 -- replaying run 1, the inner then-branch. Every branch has an owner.
