@@ -15,6 +15,10 @@ or below the budget. Larger products use the pruned search. The outcome cap and
 search budget return the existing `Conditions.Exit` errors, so a hard case cannot
 be reported as successful coverage.
 
+Duplicate variable names use the existing enumerator. Its lookup semantics can
+shadow an earlier binding, which is outside the unique-name assumption needed by
+the pruning traversal.
+
 The next integration step belongs to owner task `b06e2003`. Its Pipeline change
 should replace the direct `Conditions.configurations` call with
 `Conditions.boundedConfigurations`, while retaining the current diagnostic

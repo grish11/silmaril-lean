@@ -15,6 +15,21 @@ private def boolConds (n : Nat) : List Cond :=
 private def conjunction (n : Nat) : Cond := .and (boolConds n)
 private def hardCond : Cond := .cmp .eq (conjunction 3) (.or (boolConds 3))
 
+private def stringVars : Vars :=
+  [("target", { kind := .string, strings := ["wasi".toUTF8.toList, "web".toUTF8.toList] })]
+private def stringConds : List Cond :=
+  [.cmp .eq (.var (.noLoc "target")) (.string (.noLoc "wasi".toUTF8.toList)),
+   .cmp .ne (.string (.noLoc "web".toUTF8.toList)) (.var (.noLoc "target"))]
+
+private def versionVars : Vars :=
+  [("v", { kind := .version, versions := [(1, 0, 0), (2, 0, 0)] })]
+private def versionConds : List Cond :=
+  [.cmp .lt (.var (.noLoc "v")) (.version 2 0 0),
+   .cmp .gt (.version 1 0 0) (.var (.noLoc "v"))]
+
+private def duplicateVars : Vars :=
+  [("p", { kind := .bool }), ("p", { kind := .bool })]
+
 private def smallVars : Vars :=
   [("p", { kind := .bool }), ("q", { kind := .bool })]
 
@@ -24,13 +39,13 @@ private def mixedConds : List Cond :=
 
 -- The fallback agrees with exhaustive ordered representative selection on mixed
 -- positive, negative, equality, and overlapping guards.
-#guard match boundedConfigurations smallVars mixedConds,
+#guard match prunedConfigurations smallVars mixedConds,
     configurations smallVars mixedConds with
   | .ok a, .ok b => a == b
   | _, _ => false
 
 
-#guard match boundedConfigurations smallVars [v "p", v "q"] with
+#guard match prunedConfigurations smallVars [v "p", v "q"] with
   | .ok cs => cs == [[("p", .bool false), ("q", .bool false)],
       [("p", .bool true), ("q", .bool false)],
       [("p", .bool false), ("q", .bool true)],
@@ -46,6 +61,11 @@ private def mixedConds : List Cond :=
 -- its full region product exceeds the old enumeration budget.
 #guard match boundedConfigurations (boolVars 19) [conjunction 19] with
   | .ok cs => cs.length == 2
+  | _ => false
+#guard match boundedConfigurations (boolVars 19) [conjunction 19] with
+  | .ok [first, second] =>
+      first == ((boolVars 19).map fun (x, _) => (x, Region.bool false)) &&
+      second == ((boolVars 19).map fun (x, _) => (x, Region.bool true))
   | _ => false
 #guard match configurations (boolVars 19) [conjunction 19] with
   | .error (.budget n) => n == 524288
@@ -66,5 +86,40 @@ private def mixedConds : List Cond :=
 #guard match boundedConfigurations (boolVars 3) [hardCond] 4096 4 with
   | .error (.budget n) => n == 8
   | _ => false
+
+-- Duplicate names are routed through the old enumerator because lookup and
+-- mixed-radix assignments no longer describe a single binding.
+private def sameConfigs (a b : Except Exit (List Config)) : Bool :=
+  match a, b with
+  | .ok a, .ok b => a == b
+  | .error (.budget a), .error (.budget b) => a == b
+  | .error (.cap a), .error (.cap b) => a == b
+  | _, _ => false
+
+#guard sameConfigs (prunedConfigurations duplicateVars [v "p"])
+    (configurations duplicateVars [v "p"])
+
+-- String and version literal orientations keep every distinct region in the
+-- same order as exhaustive enumeration.
+#guard sameConfigs (prunedConfigurations stringVars stringConds)
+    (configurations stringVars stringConds)
+#guard sameConfigs (prunedConfigurations versionVars versionConds)
+    (configurations versionVars versionConds)
+
+-- On complete configurations, partial evaluation agrees with the exact
+-- evaluator for both value-condition families.
+#guard match configurations stringVars stringConds, configurations versionVars versionConds with
+  | .ok ss, .ok vs =>
+      ss.all fun ρ => stringConds.all fun c => evalPartial ρ c == .known (eval stringVars ρ c) &&
+      vs.all fun ρ => versionConds.all fun c => evalPartial ρ c == .known (eval versionVars ρ c)
+  | _, _ => false
+
+#guard match configurations stringVars stringConds, configurations versionVars versionConds with
+  | .ok ss, .ok vs =>
+      (ss.all fun ρ => stringConds.all fun c =>
+        evalPartial ρ c == evalPartial (ρ ++ [("unused", .bool true)]) c) &&
+      (vs.all fun ρ => versionConds.all fun c =>
+        evalPartial ρ c == evalPartial (ρ ++ [("unused", .bool true)]) c)
+  | _, _ => false
 
 end Silmaril.Wasm.Wax.Full.Conditions.Tests

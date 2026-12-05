@@ -129,55 +129,62 @@ structure SearchState where
   out : Array Config
   leaves : Nat
 
+def hasDuplicateNames : Vars → Bool
+  | [] => false
+  | (x, _) :: rest => rest.any (·.1 == x) || hasDuplicateNames rest
+
 def fixedOutcomes (conds : List Cond) (ρ : Config) : Option (List Bool) :=
   let values := conds.map (evalPartial ρ)
   if values.all Partial.isKnown then some (values.map Partial.value!) else none
 
-def remember (conds : List Cond) (cap : Nat) (ρ : Config) (st : SearchState) : Except Exit SearchState :=
-  let v := conds.map (eval [] ρ)
+def remember (vs : Vars) (conds : List Cond) (cap : Nat) (ρ : Config) (st : SearchState) : Except Exit SearchState :=
+  let v := conds.map (eval vs ρ)
   if st.seen.contains v then .ok st
   else
     let seen := st.seen.insert v
     let out := st.out.push ρ
     if out.size > cap then .error (.cap out.size) else .ok { st with seen, out }
 
-partial def visit (conds : List Cond) (cap budget : Nat)
+partial def visit (vs : Vars) (conds : List Cond) (cap budget : Nat)
     (vars : List (String × VarInfo)) (ρ : Config) (st : SearchState) : Except Exit SearchState :=
   match fixedOutcomes conds ρ with
   | some _ =>
     let ρ := fillFirst vars ρ
     let leaves := st.leaves + 1
     if leaves > budget then .error (.budget leaves)
-    else remember conds cap ρ { st with leaves }
+    else remember vs conds cap ρ { st with leaves }
   | none =>
     match vars with
     | [] =>
       let leaves := st.leaves + 1
       if leaves > budget then .error (.budget leaves)
-      else remember conds cap ρ { st with leaves }
-    | (x, i) :: rest => visitRegions conds cap budget x rest (regions i) ρ st
+      else remember vs conds cap ρ { st with leaves }
+    | (x, i) :: rest => visitRegions vs conds cap budget x rest (regions i) ρ st
 where
-  visitRegions (conds : List Cond) (cap budget : Nat)
+  visitRegions (vs : Vars) (conds : List Cond) (cap budget : Nat)
       (x : String) (rest : List (String × VarInfo)) (rs : List Region)
       (ρ : Config) (st : SearchState) : Except Exit SearchState :=
     match rs with
     | [] => .ok st
     | r :: rs =>
-      match visit conds cap budget rest ((x, r) :: ρ) st with
+      match visit vs conds cap budget rest ((x, r) :: ρ) st with
       | .error e => .error e
-      | .ok st => visitRegions conds cap budget x rest rs ρ st
+      | .ok st => visitRegions vs conds cap budget x rest rs ρ st
 
 /-- Exact configuration representatives with short-circuit pruning.
 
 The first representative for each outcome vector is the same earliest mixed-radix
 configuration selected by `configurations`. The search may avoid visiting the rest of a
 subtree once all outcomes are fixed. `budget` bounds representatives examined, while `cap`
-bounds distinct outcome vectors.
+bounds distinct outcome vectors. Vars with duplicate names use the existing enumerator because
+the evaluator's lookup semantics would otherwise differ from the assignment traversal.
 -/
 def prunedConfigurations (vs : Vars) (conds : List Cond) (cap : Nat := 4096)
     (budget : Nat := 262144) : Except Exit (List Config) := Id.run do
   let n := vs.foldl (fun acc (_, i) => acc * (regions i).length) 1
-  match visit conds cap budget vs.reverse [] { seen := {}, out := #[], leaves := 0 } with
+  if hasDuplicateNames vs then
+    return configurations vs conds cap budget
+  match visit vs conds cap budget vs.reverse [] { seen := {}, out := #[], leaves := 0 } with
   | .ok st => return .ok st.out.toList
   | .error (.budget _) => return .error (.budget n)
   | .error e => return .error e
