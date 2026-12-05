@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Computability.Pds.Store.Thms
+public import Silmaril.Computability.Pds.Store.Bounds.Defs
 public import Silmaril.Computability.Pds.Encode.Thms
 public import Silmaril.Computability.Pds.Saturation.Thms
 import Silmaril.Proofs.Computability.Pds.Store
@@ -14,36 +14,39 @@ open Silmaril.Computability.Pds.Encode
 open Silmaril.Computability.Pds.Saturation
 open Silmaril.Computability.Pds.Store
 
-/-- A unary input-length cap for the canonical state and letter regions. -/
-def CanonicalSizeCap (states : List (Nat ⊕ Nat)) (letters : List Nat) (L : Nat) : Prop :=
-  states.length ≤ L ∧ letters.length ≤ L ∧
-    (∀ q ∈ states, (encState q).length ≤ L) ∧
-    (∀ γ ∈ letters, (encNat γ).length ≤ L)
+/-- A sum of per-element lengths, each at most `L`. -/
+theorem sum_map_le_length_mul {α : Type} (T : List α) (L : Nat) {f : α → Nat}
+    (h : ∀ a ∈ T, f a ≤ L) : (T.map f).sum ≤ T.length * L := by
+  induction T with
+  | nil => simp
+  | cons a T ih =>
+    have ha := h a (List.mem_cons_self ..)
+    have hT := ih fun x hx => h x (List.mem_cons_of_mem a hx)
+    simp only [List.map_cons, List.sum_cons, List.length_cons, Nat.succ_mul]
+    omega
 
-/-- Every canonical candidate edge has a record whose token length is quadratic in the
-input-region cap. The `+ 1` terms are the unary list terminators. -/
+/-- Every canonical candidate edge has a record of at most `(L + 1) * (L + 2)` tokens: a source
+and a letter of at most `L` tokens each, a unary count of at most `L + 1` tokens, and at most `L`
+targets of at most `L` tokens each. -/
 theorem candidate_record_length_le (states : List (Nat ⊕ Nat)) (letters : List Nat) (L : Nat)
     (hcap : CanonicalSizeCap states letters L)
     {e : Edge (Nat ⊕ Nat) Nat}
     (he : e ∈ Saturation.candidateEdges states letters) :
-    (encEdge e).length ≤ (L + 1) ^ 2 := by
-  rcases hcap with ⟨hstates, hletters, hq, hγ⟩
-  rw [Saturation.candidateEdges] at he
-  simp only [List.mem_flatMap, List.mem_map, List.mem_sublists] at he
+    (encEdge e).length ≤ (L + 1) * (L + 2) := by
+  obtain ⟨hstates, -, hq, hγ⟩ := hcap
+  simp only [Saturation.candidateEdges, List.mem_flatMap, List.mem_map,
+    List.mem_sublists] at he
   obtain ⟨q, hqmem, γ, hγmem, T, hT, rfl⟩ := he
-  have hq' := hq q hqmem
-  have hγ' := hγ γ hγmem
-  have hTlen : T.length ≤ states.length := hT.length_le
-  have hsum : (T.map encState).map List.length |>.sum ≤ T.length * L := by
-    calc
-      (T.map encState).map List.length |>.sum
-          ≤ (T.map fun _ : Nat ⊕ Nat => L) |>.sum := by
-            apply List.sum_le_sum
-            intro x hx
-            exact hq x (hT.subset hx)
-      _ = T.length * L := by simp [List.sum_const_zero, Nat.mul_comm]
-  simp only [encEdge, List.length_append, Encode.length_encListWith,
-    List.length_map, List.length_flatMap, Encode.length_encState] at *
+  have hsum : (T.map fun a => (encState a).length).sum ≤ T.length * L :=
+    sum_map_le_length_mul T L fun a ha => hq a (hT.subset ha)
+  have hTlen : T.length ≤ L := hT.length_le.trans hstates
+  have h1 := hq q hqmem
+  have h2 := hγ γ hγmem
+  have h3 : T.length * L ≤ L * L := Nat.mul_le_mul_right _ hTlen
+  have h4 : (L + 1) * (L + 2) = L * L + 3 * L + 2 := by
+    simp only [Nat.add_mul, Nat.mul_add]
+    omega
+  simp only [encEdge, List.length_append, length_encListWith]
   omega
 
 /-- The serialized table length is bounded by the number of canonical edges times one
@@ -54,19 +57,40 @@ theorem edgeStore_length_le_of_subset (states : List (Nat ⊕ Nat)) (letters : L
     (hnd : es.Nodup)
     (hes : ∀ e ∈ es, e ∈ Saturation.candidateEdges states letters) :
     (edgeStore es).length ≤
-      (states.length * (letters.length * 2 ^ states.length)) * ((L + 1) ^ 2 + 1) := by
+      (states.length * (letters.length * 2 ^ states.length)) * ((L + 1) * (L + 2) + 1) := by
   have hcount : es.length ≤ states.length * (letters.length * 2 ^ states.length) :=
-    Saturation.length_edges_le hnd hes
-  have hrec : ∀ e ∈ es, (encEdge e).length ≤ (L + 1) ^ 2 := by
-    intro e he
-    exact candidate_record_length_le states letters L hcap (hes e he)
-  have hstore := storeSyms_length_le ((L + 1) ^ 2 + 1) (es.map encEdge) (by
+    Saturation.length_edges_le (A := ⟨es, []⟩) hnd hes
+  have hstore := storeSyms_length_le ((L + 1) * (L + 2)) (es.map encEdge) (by
     intro r hr
     obtain ⟨e, he, rfl⟩ := List.mem_map.1 hr
-    simpa [recSyms] using hrec e he)
-  rw [edgeStore_eq] at hstore
-  simp only [List.length_map] at hstore
-  omega
+    exact candidate_record_length_le states letters L hcap (hes e he))
+  rw [← edgeStore_eq, List.length_map] at hstore
+  exact hstore.trans (Nat.mul_le_mul_right _ hcount)
+
+/-- One round stays inside the candidate universe, through the public saturation interface. -/
+theorem satStep_subset_universe {states : List (Nat ⊕ Nat)} {letters : List Nat}
+    {sys : System Nat Nat} {B : Automaton (Nat ⊕ Nat) Nat}
+    (hB : ∀ e ∈ B.edges, e ∈ Saturation.candidateEdges states letters)
+    (hsource : ∀ r ∈ sys.rules, (Sum.inl r.source : Nat ⊕ Nat) ∈ states)
+    (hpop : ∀ r ∈ sys.rules, r.pop ∈ letters) :
+    ∀ e ∈ (Saturation.satStep states sys B).edges,
+      e ∈ Saturation.candidateEdges states letters := by
+  intro e he
+  rcases List.mem_union_iff.1 he with he | he
+  · obtain ⟨r, hr, parts, -, rfl⟩ := Saturation.mem_satCandidates_iff.1 he
+    exact Saturation.mem_candidateEdges (hsource r hr) (hpop r hr) Saturation.canon_sublist
+  · exact hB e he
+
+/-- Every round count stays inside the candidate universe. -/
+theorem saturate_subset_universe {states : List (Nat ⊕ Nat)} {letters : List Nat}
+    {sys : System Nat Nat} {A : Automaton (Nat ⊕ Nat) Nat}
+    (hA : ∀ e ∈ A.edges, e ∈ Saturation.candidateEdges states letters)
+    (hsource : ∀ r ∈ sys.rules, (Sum.inl r.source : Nat ⊕ Nat) ∈ states)
+    (hpop : ∀ r ∈ sys.rules, r.pop ∈ letters) :
+    ∀ n, ∀ e ∈ (Saturation.saturate states sys A n).edges,
+      e ∈ Saturation.candidateEdges states letters
+  | 0 => hA
+  | n + 1 => satStep_subset_universe (saturate_subset_universe hA hsource hpop n) hsource hpop
 
 /-- The canonical universe bounds every table reached by saturation, including the table
 length that must be carried into a round or the word-and-acceptance phase. -/
@@ -78,51 +102,19 @@ theorem saturate_edgeStore_length_le (states : List (Nat ⊕ Nat)) (letters : Li
     (hsource : ∀ r ∈ sys.rules, (Sum.inl r.source : Nat ⊕ Nat) ∈ states)
     (hpop : ∀ r ∈ sys.rules, r.pop ∈ letters) :
     (edgeStore (Saturation.saturate states sys A n).edges).length ≤
-      (states.length * (letters.length * 2 ^ states.length)) * ((L + 1) ^ 2 + 1) := by
-  apply edgeStore_length_le_of_subset states letters L hcap
-    (Saturation.saturate_nodup hnd n)
-  exact Saturation.saturate_subset_candidateEdges huniv hsource hpop n
+      (states.length * (letters.length * 2 ^ states.length)) * ((L + 1) * (L + 2) + 1) :=
+  edgeStore_length_le_of_subset states letters L hcap (Saturation.saturate_nodup hnd n)
+    (saturate_subset_universe huniv hsource hpop n)
 
-/-- A concrete table invariant for the existing prepared-query machine. It supplies the
-`TB` premise from the canonical regions and records the two remaining per-table obligations
-that the existing round and word theorems still require. -/
-def PreparedTableInvariant (states : List (Nat ⊕ Nat)) (letters : List Nat)
-    (sys : System Nat Nat) (A : Automaton (Nat ⊕ Nat) Nat) (L : Nat) : Prop :=
-  CanonicalSizeCap states letters L ∧
-  A.edges.Nodup ∧
-  (∀ e ∈ A.edges, e ∈ Saturation.candidateEdges states letters) ∧
-  (∀ r ∈ sys.rules, (Sum.inl r.source : Nat ⊕ Nat) ∈ states) ∧
-  (∀ r ∈ sys.rules, r.pop ∈ letters)
-
-/-- The table cap required by `query_machine` follows from the finite canonical universe. -/
+/-- The table cap required by `query_machine` follows from the finite canonical universe, for
+every round count. -/
 theorem prepared_table_cap (states : List (Nat ⊕ Nat)) (letters : List Nat)
     (sys : System Nat Nat) (A : Automaton (Nat ⊕ Nat) Nat) (L : Nat)
     (h : PreparedTableInvariant states letters sys A L) :
     ∀ n, (edgeStore (Saturation.saturate states sys A n).edges).length ≤
-      (states.length * (letters.length * 2 ^ states.length)) * ((L + 1) ^ 2 + 1) := by
-  intro n
-  exact saturate_edgeStore_length_le states letters sys A L n h.1 h.2.1 h.2.2.1 h.2.2.2.1 h.2.2.2.2
-
-/-- The remaining uniform-cap interface. `roundRuns_of_satRound` and `wordAccepts_of_caps`
-need machine-specific hypotheses over every canonical table. This predicate records those
-premises without hiding the finite table invariant or claiming a raw-query validator. -/
-def PreparedRunCaps (states : List (Nat ⊕ Nat)) (letters : List Nat)
-    (sys : System Nat Nat) (A : Automaton (Nat ⊕ Nat) Nat) (L RD JW : Nat) : Prop :=
-  ∀ B, PreparedTableInvariant states letters sys B L →
-    roundRuns states sys RD
-      (states.length * (letters.length * 2 ^ states.length) * ((L + 1) ^ 2 + 1))
-      [] B ∧
-    wordAccepts states (Sum.inl 0) [] [] JW B
-
-/-- The finite-universe proof closes `TB`. Closing `RD` and `JW` requires the machine-specific
-rule and word hypotheses represented by `PreparedRunCaps`, which remain an explicit follow-up
-obligation for the prepared-run theorem. -/
-theorem prepared_caps_table (states : List (Nat ⊕ Nat)) (letters : List Nat)
-    (sys : System Nat Nat) (A : Automaton (Nat ⊕ Nat) Nat) (L RD JW : Nat)
-    (h : PreparedTableInvariant states letters sys L) (hc : PreparedRunCaps states letters sys A L RD JW) :
-    (states.length * (letters.length * 2 ^ states.length) * ((L + 1) ^ 2 + 1) : Nat) ≤
-      states.length * (letters.length * 2 ^ states.length) * ((L + 1) ^ 2 + 1) := by
-  exact Nat.le_refl _
+      (states.length * (letters.length * 2 ^ states.length)) * ((L + 1) * (L + 2) + 1) :=
+  fun n => saturate_edgeStore_length_le states letters sys A L n h.1 h.2.1 h.2.2.1 h.2.2.2.1
+    h.2.2.2.2
 
 end Silmaril.Proofs.Computability.Pds.Store
 
