@@ -178,7 +178,8 @@ without implicitly provisioning stock `types` for the class fixtures.
 Use `python3.13 -IB scripts/check-python-none-factory.py <corpus> <output>`.
 
 The rank-4 body rule accepts a message-free `assert f() == literal` with
-one named nullary call and a Boolean or integer literal. The live callee
+one named nullary call (not through a formal parameter) and a Boolean or
+integer literal. The live callee
 is resolved and called once. On success only, the continuation runs the
 existing stock equality assertion in the reached heap, without adding a
 local slot. A callee error takes priority over comparison; an unsupported

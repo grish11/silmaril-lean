@@ -102,6 +102,7 @@ def main():
         'rebound_noncallable': 'def h():\n def b(): return 0\n b = 7\n assert b() == False\nc = 17\nc = h()\nafter = 9\n',
         'missing_global_callee': 'def h():\n assert missing() == False\nc = 17\nc = h()\nafter = 9\n',
         'refuse_message': 'def h():\n def b(): return 0\n assert b() == False, "message"\nh()\n',
+        'refuse_formal_callee': 'def h(seed): assert seed() == 5\n',
         'refuse_nonnullary': 'def h():\n def b(x): return x\n assert b(0) == False\nh()\n',
         'refuse_right_call': 'def h():\n def b(): return 0\n assert False == b()\nh()\n',
         'refuse_non_numeric_literal': 'def h():\n def b(): return 0\n assert b() == "text"\nh()\n',

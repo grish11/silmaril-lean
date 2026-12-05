@@ -816,6 +816,7 @@ inductive Translation : (tree : ScopeTree) → Nat → List Source.Stmt →
       Translation tree index (.assert_ source none :: rest) (.assert target next)
   | assertCallEqual {tree index source name callee expected rest next}
       (shape : callEquality? source = some (name, expected))
+      (notFormal : tree.scope.context.parameters.contains name = false)
       (read : ExprTranslation tree.scope (.name name) callee)
       (tail : Translation tree index rest next) :
       Translation tree index (.assert_ source none :: rest) (.assertCallEqual callee expected next)
@@ -991,10 +992,13 @@ private def lowerOrdinaryBody (tree : ScopeTree) (allowGlobals : Bool)
   | .assert_ test none :: rest => do
     if shape : (callEquality? test).isSome then
       let pair := (callEquality? test).get shape
-      let callee ← lowerExprWith tree.scope allowGlobals (.name pair.1)
-      let tail ← lowerOrdinaryBody tree allowGlobals ordinary childIndex rest
-      return ⟨.assertCallEqual callee.val pair.2 tail.val,
-        .assertCallEqual (Option.some_get shape).symm callee.property tail.property⟩
+      -- Calls through dynamically supplied formals stay outside this profile.
+      if notFormal : tree.scope.context.parameters.contains pair.1 = false then
+        let callee ← lowerExprWith tree.scope allowGlobals (.name pair.1)
+        let tail ← lowerOrdinaryBody tree allowGlobals ordinary childIndex rest
+        return ⟨.assertCallEqual callee.val pair.2 tail.val,
+          .assertCallEqual (Option.some_get shape).symm notFormal callee.property tail.property⟩
+      else throw .expressionShape
     else if let some ⟨(function, name, expected), shape⟩ := freeVarsTest? test then
       let read ← lowerExprWith tree.scope allowGlobals (.name function)
       let tail ← lowerOrdinaryBody tree allowGlobals ordinary childIndex rest
