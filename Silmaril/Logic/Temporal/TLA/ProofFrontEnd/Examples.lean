@@ -1603,6 +1603,221 @@ private def unsupportedTake : Diagnostic → Bool
   | .unsupportedWitness 2 => true
   | _ => false
 
+-- `PICK x \in S : P` (TLA+2 §7.4.5): the step's proof proves `\E x \in S : P`
+-- without `x` in scope. The rest of the block keeps the current goal, with a
+-- fresh constant for `x` whose domain formula and body are further hypotheses.
+-- The certificate is a checked existential elimination.
+private def pickSteps := r#"
+---- MODULE PickSteps ----
+CONSTANT C, D, E
+Dom == D
+ASSUME A == C = 1
+THEOREM Vacuous == ASSUME H :: \E x \in D : C = 1 PROVE C = 1
+<1> PICK x \in D : C = 1
+  BY Vacuous!H
+<1> QED OBVIOUS
+THEOREM Witnessed == ASSUME H :: 1 \in D, K :: 1 = C PROVE \E y \in D : y = C
+<1> PICK x \in D : x = C
+  <2> USE Witnessed!H
+  <2> WITNESS 1 \in D
+  <2> QED BY ONLY Witnessed!K
+<1> WITNESS x \in D
+<1> QED OBVIOUS
+THEOREM Cited == ASSUME H :: \E z \in D : z = C PROVE \E y \in D : y = C
+<1> PICK x \in D : x = C
+  BY Cited!H
+<1>a. x = C OBVIOUS
+<1> WITNESS x \in D
+<1> QED BY <1>a
+THEOREM OnlyDomain == ASSUME H :: \E x \in D : x = C PROVE \E y \in D : y \in D
+<1> PICK x \in D : x = C
+  BY OnlyDomain!H
+<1> WITNESS x \in D
+<1> QED BY ONLY DEF Dom
+THEOREM Nested == ASSUME H :: \E x \in D : x = C, K :: \E y \in E : y = C
+  PROVE \E z \in E : z = C
+<1> PICK x \in D : x = C
+  BY Nested!H
+<1> PICK y \in E : y = C
+  BY Nested!K
+<1> WITNESS y \in E
+<1> QED OBVIOUS
+THEOREM AfterTake == ASSUME H :: \E x \in E : x = C PROVE \A z \in D : \E y \in E : y = C
+<1> TAKE z \in D
+<1> PICK x \in E : x = C
+  BY AfterTake!H
+<1> WITNESS x \in E
+<1> QED OBVIOUS
+THEOREM InStep == ASSUME H :: \E x \in D : C = 1 PROVE C = 1
+<1>a. C = 1
+  <2> PICK x \in D : C = 1
+    BY InStep!H
+  <2> QED OBVIOUS
+<1> QED BY <1>a
+THEOREM EmptyJustified == ASSUME H :: \E x \in {} : C = 1 PROVE C = 1
+<1> PICK x \in {} : C = 1
+  BY EmptyJustified!H
+<1> QED OBVIOUS
+THEOREM Missing == ASSUME H :: \E x \in D : C = 1 PROVE C = 1
+<1> PICK x \in D : C = 1
+<1> QED OBVIOUS
+THEOREM NoEvidence == C = 1
+<1> PICK x \in D : C = 1
+  OBVIOUS
+<1> QED OBVIOUS
+THEOREM WrongEvidence == ASSUME H :: \E x \in D : x = E PROVE \E y \in D : y = C
+<1> PICK x \in D : x = C
+  BY WrongEvidence!H
+<1> WITNESS x \in D
+<1> QED OBVIOUS
+THEOREM OtherDomain == ASSUME H :: \E x \in E : x = C PROVE \E y \in D : y = C
+<1> PICK x \in D : x = C
+  BY OtherDomain!H
+<1> WITNESS x \in D
+<1> QED OBVIOUS
+THEOREM EmptyDomain == C = 1
+<1> PICK x \in {} : C = 1
+  OBVIOUS
+<1> QED OBVIOUS
+THEOREM MissingQed == ASSUME H :: \E x \in D : C = 1 PROVE C = 1
+<1> PICK x \in D : C = 1
+  BY MissingQed!H
+<1> QED
+THEOREM WrongBody == ASSUME H :: \E x \in D : x = C PROVE \E y \in D : y = E
+<1> PICK x \in D : x = C
+  BY WrongBody!H
+<1> WITNESS x \in D
+<1> QED OBVIOUS
+THEOREM OnlyBody == ASSUME H :: \E x \in D : x = C PROVE \E y \in D : y = C
+<1> PICK x \in D : x = C
+  BY OnlyBody!H
+<1> WITNESS x \in D
+<1> QED BY ONLY DEF Dom
+THEOREM Existential == ASSUME H :: \E x \in D : x = C PROVE \E x \in D : x = C
+<1> PICK x \in D : x = C
+  BY Existential!H
+<1> QED OBVIOUS
+THEOREM NonBoolean == ASSUME H :: \E x \in D : C PROVE C
+<1> PICK x \in D : C
+  BY NonBoolean!H
+<1> QED OBVIOUS
+THEOREM ExtraFact == ASSUME H :: \E x \in D : E = 2 PROVE E = 2
+<1> PICK x \in D : E = 2
+  BY ExtraFact!H
+<1> USE A
+<1> QED OBVIOUS
+====
+"#
+
+#guard match prepare pickSteps with
+  | .ok context =>
+    decide (context.checkExact.map (fun ⟨o, cert⟩ => (o.unit, cert.isSome)) =
+      [(3, true), (4, true), (5, true), (6, true), (7, true), (8, true), (9, true), (10, true),
+       (11, false), (12, false), (13, false), (14, false), (15, false), (16, false), (17, false),
+       (18, false), (19, false), (20, false), (21, false)]) &&
+    -- The body is usable after the step, before the domain formula, and the
+    -- existential is not.
+    decide ((context.theorems.head?.map (·.usable)) = some ⟨[.picked 5, .domain 5], []⟩) &&
+    decide ((context.theorems.head?.map (·.proofSteps.length)) = some 0) &&
+    decide ((context.theorems[2]?.map (·.proofSteps.map (·.label))) = some ["a"]) &&
+    -- `ONLY` drops the body and keeps the domain formula.
+    decide ((context.theorems[3]?.map (·.usable)) = some ⟨[.domain 31], [1]⟩) &&
+    decide ((context.theorems[13]?.map (·.sourceProof)) = some .missing)
+  | .error _ => false
+
+-- The domain formula and the body are usable in subproofs of later steps, and
+-- a step's proof can itself use `PICK`.
+#guard match prepare (source r#"
+CONSTANT C, D
+THEOREM T == ASSUME H :: \E x \in D : x = C PROVE \E y \in D : y = C
+<1> PICK x \in D : x = C
+  BY T!H
+<1>a. x \in D
+  <2>a. x \in D OBVIOUS
+  <2> QED BY <2>a
+<1>b. x = C OBVIOUS
+<1>c. \E y \in D : y = C
+  <2> PICK z \in D : z = C
+    BY T!H
+  <2> WITNESS z \in D
+  <2> QED OBVIOUS
+<1> QED BY <1>c
+"#) with
+  | .ok context => context.theorems.all (·.checkExact.isSome)
+  | .error _ => false
+
+-- The same name in two theorems, and a goal whose binder shares the name.
+#guard match prepare (source ("CONSTANT C, D\n" ++
+    "THEOREM T == ASSUME H :: \\E x \\in D : C = 1 PROVE C = 1\n" ++
+    "<1> PICK x \\in D : C = 1\n  BY T!H\n<1> QED OBVIOUS\n" ++
+    "THEOREM U == ASSUME H :: \\E x \\in D : C = 1 PROVE \\E x \\in D : C = 1\n" ++
+    "<1> PICK x \\in D : C = 1\n  BY U!H\n<1> QED BY U!H")) with
+  | .ok context => context.theorems.all (·.checkExact.isSome)
+  | .error _ => false
+
+-- `booleanValued` holds for formulas and fails on a declaration, whose value
+-- may hold without being the true value.
+#guard booleanValued (signature := noPrimitives)
+  (.junction .conjunction [.not (.eq false (.rigid eigen) (.numeral 1)), .boolean true])
+#guard !booleanValued (signature := noPrimitives) (.rigid eigen)
+#guard !booleanValued (signature := noPrimitives) (.logic .and (.boolean true) (.witness 0))
+
+private def pickRejected (body : String) (test : Diagnostic → Bool) : Bool :=
+  rejected ("CONSTANT C, D\nVARIABLE v\n" ++ body) test
+
+private def unsupportedPick : Diagnostic → Bool
+  | .unsupportedPick 2 => true
+  | _ => false
+
+private def picked (body : String) : String :=
+  "THEOREM T == ASSUME H :: \\E x \\in D : x = C PROVE C = C\n" ++ body
+
+-- The constant is not declared in the step's proof, before the step, after the
+-- block, in a later theorem or in its own domain, and it cannot reuse a name
+-- in scope.
+#guard pickRejected (picked ("<1> PICK x \\in D : x = C\n  <2>a. x = C OBVIOUS\n" ++
+  "  <2> QED BY T!H\n<1> QED OBVIOUS")) unknownX
+#guard pickRejected (picked ("<1>a. x = C OBVIOUS\n<1> PICK x \\in D : x = C\n  BY T!H\n" ++
+  "<1> QED OBVIOUS")) unknownX
+#guard pickRejected (picked ("<1>a. C = C\n  <2> PICK x \\in D : x = C\n    BY T!H\n" ++
+  "  <2> QED OBVIOUS\n<1>b. x = C OBVIOUS\n<1> QED BY <1>a")) unknownX
+#guard pickRejected (picked ("<1> PICK x \\in D : x = C\n  BY T!H\n<1> QED OBVIOUS\n" ++
+  "THEOREM U == x = C")) unknownX
+#guard pickRejected (picked "<1> PICK x \\in x : x = C\n  BY T!H\n<1> QED OBVIOUS") unknownX
+#guard pickRejected (picked "<1> PICK C \\in D : C = C\n  BY T!H\n<1> QED OBVIOUS") conflicting
+#guard pickRejected (picked ("<1> PICK x \\in D : x = C\n  BY T!H\n" ++
+  "<1> PICK x \\in D : x = C\n  BY T!H\n<1> QED OBVIOUS")) conflicting
+#guard pickRejected ("THEOREM T == \\A x \\in D : C = C\n" ++
+  "<1> SUFFICES ASSUME NEW x \\in D PROVE C = C\n  OBVIOUS\n" ++
+  "<1> PICK x \\in D : x = C\n  OBVIOUS\n<1> QED OBVIOUS") conflicting
+#guard pickRejected ("THEOREM T == \\A x \\in D : C = C\n<1> TAKE x \\in D\n" ++
+  "<1> PICK x \\in D : x = C\n  OBVIOUS\n<1> QED OBVIOUS") conflicting
+#guard pickRejected (picked ("<1> PICK x \\in D : x = C\n  BY T!H\n" ++
+  "<1>a. \\E x \\in D : x = C OBVIOUS\n<1> QED OBVIOUS")) conflicting
+#guard pickRejected (picked ("<1> PICK x \\in D : \\E x \\in D : x = C\n  BY T!H\n" ++
+  "<1> QED OBVIOUS")) conflicting
+-- After `PICK x`, a `WITNESS x` on a goal whose binder is also `x` is rejected.
+#guard pickRejected ("THEOREM T == ASSUME H :: \\E x \\in D : x = C PROVE \\E x \\in D : x = C\n" ++
+  "<1> PICK x \\in D : x = C\n  BY T!H\n<1> WITNESS x \\in D\n<1> QED OBVIOUS") conflicting
+-- The domain and the body have constant level.
+#guard pickRejected (picked "<1> PICK x \\in v : x = C\n  BY T!H\n<1> QED OBVIOUS") fun
+  | .expectedConstant .. => true
+  | _ => false
+#guard pickRejected (picked "<1> PICK x \\in D : x = v\n  BY T!H\n<1> QED OBVIOUS") fun
+  | .expectedConstant .. => true
+  | _ => false
+
+-- Only an unnamed step with one bounded identifier.
+#guard pickRejected (picked "<1>a. PICK x \\in D : x = C\n  BY T!H\n<1> QED OBVIOUS")
+  unsupportedPick
+#guard pickRejected (picked "<1> PICK x : x = C\n  BY T!H\n<1> QED OBVIOUS") unsupportedPick
+#guard pickRejected (picked "<1> PICK x, y \\in D : x = y\n  BY T!H\n<1> QED OBVIOUS")
+  unsupportedPick
+#guard pickRejected (picked "<1> PICK x \\in D, y \\in D : x = y\n  BY T!H\n<1> QED OBVIOUS")
+  unsupportedPick
+#guard pickRejected (picked "<1> PICK <<x, y>> \\in D : x = y\n  BY T!H\n<1> QED OBVIOUS")
+  unsupportedPick
+
 end
 
 universe u
@@ -1617,8 +1832,8 @@ example {V : Type u} (obligation : Obligation) (model : Interpretation V)
   rfl
 
 -- Certificate soundness, including DEF-checked leaves, leaves using USE context,
--- label selections, WITNESS steps, SUFFICES ASSUME NEW steps and TAKE steps, uses
--- only the standard axioms.
+-- label selections, WITNESS steps, SUFFICES ASSUME NEW steps, TAKE steps and
+-- PICK steps, uses only the standard axioms.
 /--
 info: 'Silmaril.Logic.Temporal.TLA.ProofFrontEnd.Context.checkExact_sound' depends on axioms: [propext,
  Classical.choice,

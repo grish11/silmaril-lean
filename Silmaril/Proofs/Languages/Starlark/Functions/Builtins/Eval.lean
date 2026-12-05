@@ -1,5 +1,6 @@
 module
 
+import Silmaril.Languages.Starlark.Lists.GoSet.Runtime.Thms
 public import Silmaril.Languages.Starlark.Functions.Builtins.Operational.Defs
 import Silmaril.Languages.Starlark.Lists.Iteration.Thms
 import Silmaril.Languages.Starlark.Binary64.Thms
@@ -201,6 +202,14 @@ private theorem clearEdits (state : State) (address : Address) (out : Outcome Un
       editList address (fun _ => .ok []) state = out :=
   listEdits_iff_editList state address (fun _ _ => eq_comm) out
 
+theorem set_error_preserves {state final : State} {args : Actual} {error : Error}
+    (ran : Invokes state .set args (.error error final)) : final = state := by
+  cases ran with
+  | setEmpty allocated | setOne allocated => cases allocated <;> rfl
+  | keyword | extra => rfl
+  | missing arity | unaryMissing arity => simp [minArity] at arity
+  | unaryExtra arity => simp [maxArity] at arity
+
 theorem invoke_eq_of_invokes {state : State} {id : Builtin} {args : Actual} {out : Outcome Value}
     (h : Invokes state id args out) : invoke id args state = out := by
   cases h with
@@ -251,6 +260,7 @@ theorem invoke_eq_of_invokes {state : State} {id : Builtin} {args : Actual} {out
   | stringReplace ran | stringReplaceLimited ran => exact (stringReplaces_iff_stringReplaceAt ..).mp ran
   | stringSplitDefault ran | stringSplitSeparator ran | stringSplitLimited ran =>
     exact (stringSplits_iff_stringSplitAt ..).mp ran
+  | setEmpty ran | setOne ran => exact (GoSet.Runtime.allocates_iff ..).mp ran
   | stringRender ran => exact stringRenderInAt_eq_of_renders state ran
   | stringJoin ran => exact (stringJoins_iff_stringJoinAt ..).mp ran
   | stringIsSpace ran => exact (stringSpaceTests_iff_stringIsSpace ..).mp ran
@@ -294,6 +304,7 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
       | bool => exact .emptyBool
       | list => exact .emptyList
       | tuple => exact .emptyTuple
+      | set => exact .setEmpty ((GoSet.Runtime.allocates_iff ..).mpr rfl)
       | listClear =>
         simp only [invoke, clearAt, runBind]
         exact .listClear ((clearEdits ..).mpr rfl)
@@ -407,6 +418,7 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
           change Invokes state .tuple ⟨[value], []⟩ ((items .tuple value >>= allocateTuple) state)
           rw [runBind]
           exact .tuple (reads_items .tuple state value)
+        | set => exact .setOne ((GoSet.Runtime.allocates_iff ..).mpr rfl)
         | range => exact .rangeOne
         | any => exact .any (quantifies_quantify .any true state value)
         | all => exact .all (quantifies_quantify .all false state value)

@@ -6,7 +6,7 @@ public section
 
 namespace Silmaril.Languages.Starlark.Modules.Resolve.Assignment
 
-open Functions.Lowering.Resolve (Context)
+open Functions.Lowering.Resolve (Context Profile)
 open Functions.Comprehensions (AssignmentPattern Expression)
 
 local notation "SourceOperand" => Functions.Lowering.Resolve.SourceExpr
@@ -20,8 +20,8 @@ structure LexicalBlock where
   enclosing : List String := []
   globals : List String := []
 
-@[expose] def LexicalBlock.context (block : LexicalBlock) : Context :=
-  ⟨block.owned ++ block.enclosing, block.globals⟩
+@[expose] def LexicalBlock.context (block : LexicalBlock) (profile : Profile := {}) : Context :=
+  ⟨block.owned ++ block.enclosing, block.globals, profile⟩
 
 inductive ScalarName : String → Starlark.Value → Prop where
   | none : ScalarName "None" .none

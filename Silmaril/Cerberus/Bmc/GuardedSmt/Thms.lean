@@ -10,6 +10,10 @@ namespace Silmaril.Cerberus.Bmc.GuardedSmt
 open Silmaril.Logic.Smt
 open FiniteGuarded
 
+/-- The Boolean SMT recurrence agrees entrywise with CAT's matrix closure. -/
+theorem boolWarshall_eq_plus {n : Nat} (r : Cat.Matrix n) :
+    boolWarshall r = r.plus := Proofs.boolWarshall_eq_plus r
+
 /-- The generated SMT term tests nonempty reachability along edges whose endpoints
 are active. Only local evaluations of the input activity and edge terms are assumed. -/
 theorem eval_iff_transGen {n : Nat} {Γ : List (String × Ty)} {ρ : Model}

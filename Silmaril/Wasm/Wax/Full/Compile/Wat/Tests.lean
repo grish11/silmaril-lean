@@ -476,7 +476,25 @@ def resolveErr (env : Env) (is : List TInstr) : String :=
 #guard resolveErr (tEnv []) [.callIndirect (n 0) (some (v "ft"), some (sig [] []))] ==
   "inline signature does not match type 0"
 #guard resolveErr (tEnv []) [i32c "4294967296"] == "not an i32 literal: 4294967296"
-#guard resolveErr (tEnv []) [f32c "1e39"] == "not a floating-point literal: 1e39"
+#guard resolveErr (tEnv []) [f32c "one"] == "not a floating-point literal: one"
+
+/-! Literals the text format rejects but the reference compiler accepts (corpus cases
+`literals/{float-f64-overflow,int-huge-to-f64-overflow,nan-zero-payload,nan-payload-overflow}`):
+the reference's binary has `f64.const inf` (`44 000000000000f07f`) for each. -/
+def constBytes (c : TConst) : String :=
+  match resolveBody (tEnv []) (TypeUses.ofTypes 3 []) [.const c] with
+  | .ok (bs, _) => encode bs
+  | .error e => "error: " ++ e
+
+#guard constBytes (.f64 "1.8e308") == "44000000000000f07f"
+#guard constBytes (.f64 ("0x1" ++ String.join (List.replicate 64 "_0000"))) == "44000000000000f07f"
+#guard constBytes (.f64 "nan:0x0") == "44000000000000f07f"
+#guard constBytes (.f64 "nan:0x10_0000_0000_0000") == "44000000000000f07f"
+#guard constBytes (.f64 "-1.8e308") == "44000000000000f0ff"
+#guard constBytes (.f32 "1e39") == "430000807f"
+-- In range, the text format's reader decides, as before.
+#guard constBytes (.f64 "nan:0x8000000000001") == "44010000000000f87f"
+#guard constBytes (.f64 "-2.5") == "4400000000000004c0"
 #guard resolveErr { tEnv [] with aliases := [("a", .alias "b"), ("b", .alias "a")] }
     [.select (some [.alias "a"])] == "type alias $b is cyclic"
 #guard render [.unOp (.i32 (.extendS .w32))] == "error: no such instruction: scalar unary operator"

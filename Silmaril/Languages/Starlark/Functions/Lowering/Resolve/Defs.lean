@@ -25,11 +25,17 @@ inductive SourceExpr where
   | negate (operand : SourceExpr)
   | scalarOp (op : Lists.ScalarOp) (operands : List SourceExpr)
 
+/-- Opt-ins for checked universal names. The default admits no stock `set`. -/
+structure Profile where
+  set : Bool := false
+  deriving DecidableEq, Repr
+
 /-- Names from the caller's already collected lexical scope. A nearer
 captured binding can be supplied under the name and scope it has in this frame. -/
 structure Context where
   locals : List String := []
   globals : List String := []
+  profile : Profile := {}
 
 inductive Error where
   | lexical (error : StaticError)
@@ -48,7 +54,7 @@ abbrev Tracked := StateT (List Binding) (Except Error)
     | .ok (.bound binding) => .ok (.atom (.read (.bound binding)), some binding)
     | .ok (.predeclared value) => .ok (.atom (.read (.predeclared value)), none)
     | .error error =>
-      match Lists.Builtin.resolve name with
+      match (if context.profile.set && name == "set" then some .set else Lists.Builtin.resolve name) with
       | some builtin => .ok (.atom (.builtin builtin), none)
       | none => .error (.lexical error)
 
