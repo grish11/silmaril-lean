@@ -26,7 +26,7 @@ blocks.
 
 Limits: the termination and model results need a `CdrSize` for the carrier, since certificates
 check CDR decreases only. Worlds have no guard table. A block over `W.signature` must be built for
-that world; this module does not move a block to a later world.
+that world; `Recursive/Transport` (`Block.mapOld`) moves a block to a larger signature.
 -/
 
 namespace Silmaril.Logic.ACL2.Recursive
