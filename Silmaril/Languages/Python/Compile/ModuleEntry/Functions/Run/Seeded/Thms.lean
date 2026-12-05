@@ -779,8 +779,30 @@ theorem protectedArityFailure_project (space : Namespace) (context : CallContext
       context.table 2
     prepareProtectedArityFailure? space context name arguments = some (.raised (.runtime error), heap) ∧
       (ordinary.1, ordinary.2.state) = ([.complete (.error error)], .finished heap (.error error)) :=
-  Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.protectedArityFailure_project space context
-    checked prepared recorded integers resolved fixed noDefaults positive bounded mismatch live
+  Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.protectedArityFailure_withinProfile_project
+    space context checked prepared recorded integers resolved fixed noDefaults (Or.inl positive) bounded mismatch live
+
+/-- The checked nullary mismatch uses the same pre-entry binder failure on
+both sides, and Ordinary's only event is terminal. -/
+theorem protectedNullaryArityFailure_project (space : Namespace) (context : CallContext)
+    {name : String} {arguments : List Core.Module.Functions.Operand} {closure : Function}
+    {argument : Int} {heap : Heap}
+    {definition : Core.Closure.Dispatch.Definition Core.Closure.Executor.Body closure.code.layout}
+    (checked : protectedArityOperands arguments = true)
+    (prepared : prepareProtectedArityInputs (callbackSession space context.heap) name arguments =
+      .ok (.function closure, [.int argument]) heap)
+    (recorded : closure ∈ context.published)
+    (resolved : Core.Closure.Dispatch.resolve context.table closure.code = .ok definition)
+    (fixed : definition.collectPositionals = false) (noDefaults : definition.savedPositionals = none)
+    (nullary : definition.parameters.slots.length = 0)
+    (live : Core.Closure.Call.firstDangling closure heap = none) :
+    let error := Core.Closure.RuntimeError.positionalArity 0 1
+    let ordinary := ((callbackSession space context.heap).prepareCall .discard (.readGlobal name) arguments).runPrefix
+      context.table 2
+    prepareProtectedArityFailure? space context name arguments = some (.raised (.runtime error), heap) ∧
+      (ordinary.1, ordinary.2.state) = ([.complete (.error error)], .finished heap (.error error)) :=
+  Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.protectedNullaryArityFailure_project
+    space context checked prepared recorded resolved fixed noDefaults nullary live
 
 theorem matchHandler_arityStock_project (space : Namespace) (heap : Heap)
     (expected actual : Nat) (filter : String) (kind : Option Core.Closure.ExceptionClass)
