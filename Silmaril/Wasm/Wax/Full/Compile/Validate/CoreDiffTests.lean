@@ -21,7 +21,9 @@ Two corpora go through `decodeCheck` (decoder, then `checkModule`) and `coreDiff
   - The metadata verdict is `ok` on every decodable module, kept apart from validity.
 * **Synthetic Core-profile bodies** around the reachable/unreachable boundary. They cover
   dead code, `select` at the bottom type, `br`, `br_table` arity, `try_table` labels,
-  `return`, locals, and `ref.func` declarations. Each has a pinned class.
+  `return`, locals, `ref.func` declarations, `br_on_non_null` (including on the bottom
+  type) and `br_on_cast`/`br_on_cast_fail` (label matching, nullability of the failure
+  type). Each has a pinned class.
 
 This is evidence on these inputs only. No theorem states that the two validators agree.
 -/
@@ -155,7 +157,26 @@ def cases : List (String × List BInstr × String) := [
     "agreeInvalid"),
   ("local.set then get", [i32c 3, .localSet 0, .localGet 0], "agreeValid"),
   ("return early", [i32c 1, .return, .drop], "agreeValid"),
-  ("return wrong type", [i64c 1, .return], "agreeInvalid")]
+  ("return wrong type", [i64c 1, .return], "agreeInvalid"),
+  ("br_on_non_null", [.block () (some (.valType (.ref ⟨false, .func⟩)))
+      [.refNull .func, .brOnNonNull 0, .unreachable], .drop, i32c 0], "agreeValid"),
+  ("br_on_non_null to a numeric label", [.block () (some (.valType .i32))
+      [i32c 1, .refNull .func, .brOnNonNull 0, .drop, i32c 0]], "agreeInvalid"),
+  ("br_on_non_null on the bottom type", [.block () (some (.valType (.ref ⟨false, .func⟩)))
+      [.unreachable, .brOnNonNull 0, .unreachable], .drop, i32c 0], "agreeValid"),
+  ("br_on_cast", [.block () (some (.valType (.ref ⟨false, .i31⟩)))
+      [.refNull .any, .brOnCast 0 ⟨true, .any⟩ ⟨false, .i31⟩, .drop, i32c 0, .refI31],
+      .drop, i32c 0], "agreeValid"),
+  ("br_on_cast to a mismatched label", [.block () (some (.valType (.ref ⟨false, .i31⟩)))
+      [.refNull .any, .brOnCast 0 ⟨true, .any⟩ ⟨false, .eq⟩, .drop, i32c 0, .refI31],
+      .drop, i32c 0], "agreeInvalid"),
+  ("br_on_cast_fail", [.block () (some (.valType (.ref ⟨true, .any⟩)))
+      [.refNull .any, .brOnCastFail 0 ⟨true, .any⟩ ⟨false, .i31⟩, .drop, .refNull .any],
+      .drop, i32c 0], "agreeValid"),
+  ("br_on_cast_fail: the failure keeps nullability", [.block ()
+      (some (.valType (.ref ⟨false, .any⟩)))
+      [.refNull .any, .brOnCastFail 0 ⟨true, .any⟩ ⟨false, .i31⟩, .drop, .unreachable],
+      .drop, i32c 0], "agreeInvalid")]
 
 #guard cases.all fun (_, b, want) => (coreDiff (oneFn b)).tag == want
 
