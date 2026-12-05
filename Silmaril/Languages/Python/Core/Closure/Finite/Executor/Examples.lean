@@ -481,4 +481,33 @@ private def coldImport (writes : ColdPackage.Bindings) : State :=
       .write .child "y" 5, .publishChild, .readChild "y" 5, .write .parent "y" 5, .check .parent "y" 5]
   | _ => false
 
+private def moduleClass (base : Option (Closure.Executor.Operand callerLayout))
+    (read : Class.Read callerLayout) : State :=
+  let plan : Class.Plan callerLayout (Closure.Executor.Operand callerLayout) :=
+    ⟨"C", base, [("x", read), ("y", .namespaceName "x")], none⟩
+  .running ⟨heap, frame⟩ (.defineClass (.local 0) plan
+    (.storeGlobal "C" (.read (.local 0))
+      (.storeGlobal "Alias" (.readGlobal "C")
+        (.assert (.classObservation (.same "Alias" "C")) (.ret (.readGlobal "C")))))) []
+
+private def moduleClassGlobals : Closure.Executor.GlobalLookup
+  | "__name__" => some (.text (Core.Text.ofString "example"))
+  | "C" => some (.int 13)
+  | "seed" => some (.int 7)
+  | _ => none
+
+#guard match runPrefixWith (∅ : CodeRows) moduleClassGlobals .stock 12
+    (moduleClass none (.namespaceName "seed")) with
+  | (_, .finished reached (.ok (.linkedClass cls))) =>
+    cls.identity.address == heap.next && reached.next == heap.next + 1 &&
+      cls.attributes.lookup "y" == some (.int 7)
+  | _ => false
+
+#guard match runPrefixWith (∅ : CodeRows) moduleClassGlobals .stock 12
+    (moduleClass (some (.literal (.int 1))) (.namespaceName "missing")) with
+  | (_, .finished reached (.error (.nameError "missing"))) =>
+    reached.next == heap.next &&
+      (match reached.project.lookupGlobal moduleClassGlobals "C" with | some (.int 13) => true | _ => false)
+  | _ => false
+
 end Silmaril.Languages.Python.Core.Closure.Finite.Executor

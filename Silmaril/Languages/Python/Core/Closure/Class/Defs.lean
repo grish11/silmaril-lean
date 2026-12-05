@@ -192,6 +192,67 @@ def checkedLineage (heap : Heap) (definition : LinkedClass) : Except Failure (Li
   if Heap.liveClass heap definition then lineage heap heap.next definition
   else .error .unsupportedClass
 
+/-- Module checks project exact linked-class fields; they do not materialize
+identity-bearing tuples or expose a mapping proxy. -/
+inductive Observation where
+  | truth (receiver : String)
+  | same (left right : String)
+  | equalField (receiver field : String) (expected : Core.Module.TupleDispatch.Element)
+  | noneField (receiver field : String)
+  | lineage (receiver : String) (mro : Bool) (expected : List String)
+
+def readObservedClass (globals : String → Option Value) (heap : Heap) (name : String) : Except Failure LinkedClass := do
+  let some value := heap.lookupGlobal globals name | throw (.defined (.nameError name))
+  let .linkedClass definition := value | throw .unsupportedClass
+  if Heap.liveClass heap definition then return definition else throw .unsupportedClass
+
+def observeScalarField (heap : Heap) (definition : LinkedClass) (field : String) :
+    Except Failure Core.Module.TupleDispatch.Element :=
+  match field with
+  | "__name__" => .ok (.text (Core.Text.ofString definition.name))
+  | "__module__" => .ok (.text definition.moduleName)
+  | "__doc__" => .ok (.scalar .none)
+  | _ => do
+    unless !reserved field && field != "mro" do throw .unsupportedClass
+    let select (entry : LinkedClass) : Option (Except Failure Core.Module.TupleDispatch.Element) :=
+      if entry.method.any (·.1 == field) then some (.error .unsupportedClass)
+      else (entry.attributes.lookup field).map Except.ok
+    let value ← lookupMember heap select heap.next definition
+    if let some observed := value then observed
+    else if definition.name.toUTF8.size > 100 then throw .unsupportedClass
+    else throw (.defined (.raisedInstance (.message .attributeError
+      (Core.Text.ofString s!"type object '{definition.name}' has no attribute '{field}'"))))
+
+def resolveObservedIdentity (globals : String → Option Value) (heap : Heap) (name : String) :
+    Except Failure (Option CellId) := do
+  let some value := heap.lookupGlobal globals name | throw (.defined (.nameError name))
+  match value with
+  | .stockObjectClass => return none
+  | .linkedClass definition =>
+    if Heap.liveClass heap definition then return some definition.identity else throw .unsupportedClass
+  | _ => throw .unsupportedClass
+
+def Observation.eval (globals : String → Option Value) (heap : Heap) : Observation → Except Failure Value
+  | .truth receiver => (readObservedClass globals heap receiver).map fun _ => .bool true
+  | .same left right => do
+    let first ← readObservedClass globals heap left
+    let second ← readObservedClass globals heap right
+    return .bool (first.identity == second.identity)
+  | .equalField receiver field expected => do
+    let definition ← readObservedClass globals heap receiver
+    return .bool ((← observeScalarField heap definition field).equal expected)
+  | .noneField receiver field => do
+    let definition ← readObservedClass globals heap receiver
+    return .bool (match ← observeScalarField heap definition field with | .scalar .none => true | _ => false)
+  | .lineage receiver mro expected => do
+    let definition ← readObservedClass globals heap receiver
+    let identities ← if mro then do
+      let ancestry ← checkedLineage heap definition
+      pure (ancestry.map some ++ [none])
+    else pure [definition.base]
+    let actual ← expected.mapM (resolveObservedIdentity globals heap)
+    return .bool (identities == actual)
+
 def linkedInstanceLineage (heap : Heap) (instanceValue : LinkedInstance) : Except Failure (List CellId) := do
   let (definition, _, _) ← instanceParts heap instanceValue
   checkedLineage heap definition
