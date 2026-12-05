@@ -76,10 +76,17 @@ example : ¬ block.MembersFreshIn collidingWorld.signature := fun fresh => by
   have collision := fresh (k := 1) evensSelf.property
   contradiction
 
+-- The colliding world names no theorems, so only the function-name requirement fails there.
+example (name : Name) : collidingWorld.theoremAt name = none := rfl
+
 def theoremWorld : World := prefixWorld.addTheorem oddsName ⟨rfl, rfl⟩ ⟨0, .truth⟩ .truth
 
 example : ¬ blockAfter.TheoremNamesFresh theoremWorld := fun fresh => by
   have collision := fresh (k := 1) oddsSelf.property
   contradiction
+
+-- The theorem world keeps `prefixWorld`'s signature, where the members are fresh, so only the
+-- theorem-name requirement fails there.
+example : block.MembersFreshIn theoremWorld.signature := membersFresh
 
 end Silmaril.Logic.ACL2.Translated.RecursiveMutual.Upstream

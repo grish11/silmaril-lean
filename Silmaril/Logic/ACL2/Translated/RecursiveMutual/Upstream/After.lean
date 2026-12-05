@@ -66,6 +66,8 @@ theorem membersFresh : block.MembersFreshIn prefixWorld.signature := by
 
 def blockAfter : Recursive.Block prefixWorld.signature := block.mapOld toPrefix membersFresh
 
+/-- The moved block with #8162's measure argument and CDR certificate. Acceptance is re-checked on
+the moved bodies by evaluation (`rfl`); no theorem transports certificates along `mapOld`. -/
 def admittedAfter : Recursive.AdmittedBlock prefixWorld where
   block := blockAfter
   fresh _ := rfl

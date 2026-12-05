@@ -293,6 +293,11 @@ are left unchanged.
   condition.
 - **Induced arrow:** `Block.mapOldHom` includes the old block's signature in
   the moved block's.
+- **Relation to AppendToNil:** `ProofFormats/ACL2/AppendToNil/Defs.lean`
+  has a private `mapOld` whose definition is clause-for-clause the same. It
+  predates this module and is not refactored here. It builds its moved block
+  inline, with its own freshness proof and no commuting theorems, and proves
+  the moved block's termination directly.
 
 Commuting theorems:
 - **Terms and equations:** `Body.toTerm_mapOld` and `Block.equation_mapOld`.
@@ -331,9 +336,11 @@ Commuting theorems:
   restricts to the initial object model, using `Book.expand` for the
   preceding book.
 - **Collision tests:** two examples in `Tests.lean` refuse a collision rather
-  than resolve it.
-  - A preceding definition named SIL-EVENS breaks `MembersFreshIn`.
-  - A preceding theorem named SIL-ODDS breaks `TheoremNamesFresh`.
+  than resolve it. Each isolates one requirement.
+  - A preceding definition named SIL-EVENS breaks `MembersFreshIn`. That
+    world names no theorems.
+  - A preceding theorem named SIL-ODDS breaks `TheoremNamesFresh`. That
+    world's signature is `prefixWorld`'s, where `membersFresh` still holds.
 
 ### Weakening, not calling earlier definitions
 
