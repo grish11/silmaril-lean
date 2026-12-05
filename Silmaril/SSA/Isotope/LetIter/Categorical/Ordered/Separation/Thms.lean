@@ -30,11 +30,9 @@ the following.
 
 Scope: with no primitive refinements, ordered validity is equational
 validity, so this completeness says nothing about strict refinements.
-Completeness for a nonempty primitive theory `R` remains open. It needs a
-separating ordered syntactic model: the repaired syntactic strong Elgot Freyd
-category, ordered by refinement over `R` and `AbortSequence`, with
-`Ordered.Laws` (monotone composition, left whiskering, copairing and
-iteration) for that order, and reflection of its order back to derivations.
+For nonempty primitive theories closed under pure substitution, see
+`Syntactic.refinement_iff_repairedOrderedValidity`. There the repaired
+syntactic model, ordered by refinement, separates at the signature universe.
 -/
 
 public section

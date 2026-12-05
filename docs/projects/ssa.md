@@ -2634,10 +2634,26 @@ The continuation cannot jump back to its own label.
     (`abortEquiv_iff_orderedValidity_empty`), via the discrete order
     (`discreteLaws`) and the existing syntactic completeness. This case is
     degenerate: ordered validity with no primitive refinements is equational
-    validity. Open: completeness for a nonempty primitive theory. It needs the
-    repaired syntactic strong Elgot Freyd category, ordered by refinement over
-    the theory and `AbortSequence`, with `Ordered.Laws` for that order and
-    reflection of the order to derivations.
+    validity.
+    For nonempty primitive theories closed under pure substitution, the
+    repaired syntactic model is a separating ordered model
+    ([`refinement_iff_repairedOrderedValidity`](../../Silmaril/SSA/Isotope/LetIter/Categorical/Syntactic/AbortSequence/Ordered/Thms.lean)).
+    Its quotient homs carry the preorder `repairedOrder pe R`: repaired
+    refinement of representatives, well defined since `AbortEquiv` is
+    contained in it. All four `Ordered.Laws` hold (`repairedOrder_laws`), from
+    the `let₁`, `let₂`, `case` and `iter` congruences applied to the actual
+    syntactic operations. The order reflects back to derivations
+    (`repairedDenoteInSyntax_le_iff`) through packing and unpacking of the
+    bound context. Hence refinement over `R` and `AbortSequence` is exactly
+    ordered validity in the coherent model class at the signature universe
+    (the class of `RepairedCategoricalValidity`).
+    For the coin theory the free order is strict
+    ([`OrderedExample.not_flip_le_inl`](../../Silmaril/SSA/Isotope/LetIter/Categorical/Syntactic/AbortSequence/Ordered/Example/Thms.lean)).
+    The composition and packing renamings need the theory to be closed under
+    pure substitution (`SubstClosed`). Open: the same iff for the locally small
+    `Type 1` class (`RepairedLocallySmallValidity`, which contains Kleisli
+    `SetM`). That needs the order and laws carried along the existing `ULift`
+    model lift, whose lemmas are private to their proof module.
     Consequently ([`Table.nativeAgree_iff_iterAbortEquiv`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/Positional/Iter/Validity/Thms.lean))
     two cyclic tables agree natively in every repaired-class model exactly
     when their compiled loops are LetIter abort-equivalent (an equational
