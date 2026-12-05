@@ -587,6 +587,30 @@ lake env lean -DautoImplicit=false -DwarningAsError=true --run \
 )
 ```
 
+### Bound `set.difference`
+
+Compare unchanged sources with `Set: true`: reverse operands, test equal
+keys with distinct representatives, assert stable receiver survivors,
+exercise self-difference and a fresh copy with an empty operand, and check
+active/frozen inputs, saved aliases, prior effects and the 1,024-member
+boundary. Wider list probes distinguish a clone of an empty receiver
+(including one previously cleared) from a clone drained by this call.
+Host probes verify exact surviving NaN/signed-zero words, guards and wider
+Go inputs; checked host cases cover typed, malformed and oversized inputs.
+
+```bash
+lake build --wfail +Silmaril.Languages.Starlark.Frontend.Module.SetDifferenceChecks \
+  +Silmaril.Languages.Starlark.Lists.GoSet.Difference.Thms \
+  +Silmaril.Languages.Starlark.Frontend.Module.Thms
+set_difference_dir="$starlark_unicode_check/set-difference"
+lake env lean -DautoImplicit=false -DwarningAsError=true --run \
+  scripts/starlark/unicode/SetDifferenceFixtures.lean "$set_difference_dir"
+(
+  cd "$starlark_unicode_check/oracle"
+  GOTOOLCHAIN=local go run "$starlark_repo/scripts/starlark/unicode/set-difference-oracle.go" "$set_difference_dir"
+)
+```
+
 ### Ordered set text
 
 The same UTF-8 sources run in Lean and pinned Go with the stock constructor
