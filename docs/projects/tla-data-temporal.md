@@ -393,6 +393,133 @@ opposite values `WrongBound` and `WrongPulled`.
 python3 -I tests/semantics/tla-temporal-source/check.py --sany --tlc --tlapm
 ```
 
+## WF under INSTANCE
+
+With `weakFairReplay := true`, `lowerFormula` admits `WF_e(A)` in a body replayed
+through a module-level INSTANCE. It lowers to `Form.weakFairFrom p obs binds q homeObs`.
+Without the flag, level replay still rejects WF with `instanceImplicitBinding`, as
+before, whether or not `enabledReplay` is set. The flag does not admit `SF`,
+`\cdot`, `-+->`, `\AA` or a direct ENABLED, and other selectors do not take it.
+[Denotation](../../Silmaril/Logic/Temporal/TLA/DataElab/Temporal/Semantics.lean) ·
+[Lowering](../../Silmaril/Logic/Temporal/TLA/DataElab/Temporal/Defs.lean) ·
+[Level opt-in](../../Silmaril/Logic/Temporal/TLA/Resolution/Levels/Defs.lean)
+
+| Reference | Rule |
+| --- | --- |
+| *Specifying Systems* §16.2.4, [p. 314](https://lamport.azurewebsites.net/tla/book-21-07-04.pdf#page=332) | `WF_e(A) ≜ □◇¬(ENABLED ⟨A⟩_e) ∨ □◇⟨A⟩_e`, with `⟨A⟩_e ≜ A ∧ (e' ≠ e)`. Chapter 8, [p. 97](https://lamport.azurewebsites.net/tla/book-21-07-04.pdf#page=115), shows the equivalent forms (8.7)–(8.9). |
+| §17.8, [pp. 335–337](https://lamport.azurewebsites.net/tla/book-21-07-04.pdf#page=353) | Instantiation distributes over priming, `□` and the Boolean operators, but not over ENABLED. Therefore it does not distribute over WF or SF, which are defined from ENABLED. The primed home variables in `ENABLED ⟨A⟩_e`, including those in `e'`, become bound symbols `$q` before substitution. |
+
+So `I!WF_e(A)` is `□◇¬I!(ENABLED ⟨A⟩_e) ∨ □◇⟨Ā⟩_ē`, where `Ā` and `ē` are `A`
+and `e` with every home variable substituted. With `f` the host-to-home state map
+of the [ENABLED section](#enabled-under-instance):
+
+- an actual step is a host step `s → t` with `A(f s, f t)` and `e(f t) ≠ e(f s)`;
+- the enabledness test is `∃ u ∈ home states : A(f s, u) ∧ e(u) ≠ e(f s)`.
+
+The tempting reading `WF_ē(Ā)` takes the same steps but tests
+`∃ t ∈ host states : A(f s, f t) ∧ e(f t) ≠ e(f s)`.
+
+The core definitions reuse the original fairness semantics. `Formula.weakFairWhen A f
+enabled` is `WF_f(A)` with its enabledness test supplied, and `weakFair A f` is
+`weakFairWhen A f (A.angle f).enabled` by `rfl` (`weakFair_eq_weakFairWhen`).
+`Formula.weakFairFrom g A f` is `weakFairWhen (A.comap g) (f ∘ g)` with the test
+`(A.angle f).enabled (g s)`. Through the identity map it is `weakFair A f`
+(`weakFairFrom_id`). WF of the pullback is `weakFairWhen` with the test
+`((A.angle f).comap g).enabled` (`weakFair_comap`, by `rfl`). The laws are:
+
+- `holds_weakFairWhen` and `holds_weakFairFrom` restate (8.9).
+- `weakFair_comap_of_weakFairFrom` is the general implication from the reference
+  reading to the pullback.
+- `weakFairFrom_iff_of_range` gives equality when every image with an `⟨A⟩_f`
+  successor also has an image successor, and `weakFairFrom_iff_of_surjective`
+  covers a surjective `g`.
+- `weakFairFrom_diagonal` shows that the hypothesis cannot be dropped. Along
+  `c ↦ (c, c)` and `⟨u' = (TRUE, FALSE)⟩_id`, the reference reading fails on every
+  Boolean behavior and the pullback holds on every one.
+
+[Core definitions](../../Silmaril/Logic/Temporal/TLA/Defs.lean) ·
+[Laws](../../Silmaril/Logic/Temporal/TLA/Thms.lean) ·
+[Proofs](../../Silmaril/Proofs/Logic/Temporal/TLA/Temporal.lean)
+
+The lowering lowers the action and subscript twice:
+
+- `p` and `obs` use the ordinary substituting replay, so they read actual host steps;
+- `q` and `homeObs` use the bound frame of a replayed ENABLED, in which each home
+  variable reads its own coordinate.
+
+`binds` keeps the replacements. Its test is the replayed ENABLED of `⟨q⟩_homeObs`
+(`toFormulaIn_weakFairFrom`). This keeps the subscript exact: `e'` is read at the
+bound successor in the test, and at the host successor in the steps. The lowering
+does not assume that `p` is `q` read through `substituteState binds`.
+`toFormulaIn_weakFairFrom_of_agree` turns that agreement into
+`Formula.weakFairFrom`, but only as a hypothesis, which the fixture proves for
+each parsed definition. The ENABLED section's premises apply to the test:
+state-level replacements, distinct coordinates and one level. A replayed WF
+whose operand contains ENABLED is refused: without `enabledReplay` at the level
+check, and with it by the lowering, since the bound copy `q` would nest a
+replayed ENABLED.
+[Laws](../../Silmaril/Logic/Temporal/TLA/DataElab/Temporal/Thms.lean)
+
+The fixture parses `FairHost.tla`, which instantiates `FairHome.tla` with the
+diagonal `I(a)` and the onto `J` of the ENABLED fixture. The home module defines
+`Split == x' = TRUE /\ y' = FALSE`, `Fair == WF_<<x, y>>(Split)` and
+`FairX == WF_x(Split)`. Over the Boolean carrier, for every behavior:
+
+| Host definition | Lowered, by `rfl` | Kernel-checked value |
+| --- | --- | --- |
+| `Bound == I(z)!Fair` | `weakFairFrom` with steps `⟨z' = TRUE /\ z' = FALSE⟩_<<z, z>>`, binds `[(x, z), (y, z)]` and home `⟨Split⟩_<<x, y>>` | `FALSE` (`bound_never`). The home test is TRUE at every image and no host step takes it. |
+| `Pulled == WF_<<z, z>>(I(z)!Split)` | `fairness .weak` with the same steps and subscript | `TRUE` (`pulled_all`). It is never enabled. |
+| `BoundX == I(z)!FairX` | the same, with subscripts `<<z>>` and `<<x>>` | `TRUE` iff `z` is infinitely often `TRUE` (`boundX_iff`). The test needs `TRUE # z`. |
+| `Onto == J!Fair`, `OntoPulled == WF_<<z, w>>(J!Split)` | binds `[(x, z), (y, w)]` | equal (`onto_iff`, by `weakFairFrom_iff_of_range`) |
+
+`bound_formula` and `pulled_formula` identify the lowered formulas with
+`Formula.weakFairFrom` and with WF of the pullback along the diagonal.
+`bound_imp_pulled` instantiates the general implication, and
+`pulled_and_not_bound` refutes `I!WF_e(A) = WF_ē(Ā)` on every behavior.
+
+The controls cover each opt-in:
+
+- Without `weakFairReplay`, `Bound`, `Pulled` and `Onto` are rejected at the home WF,
+  with or without `enabledReplay`.
+- `SF` (`FairStrongHost.tla`) is rejected with both flags set.
+- With the flag set, replay of `\cdot`, `-+->`, `\AA` and a direct ENABLED is still
+  rejected, and so is ENABLED inside a replayed WF operand, with or without
+  `enabledReplay`.
+
+All 24 core, entry-point and fixture declarations pass a transitive axiom audit.
+[Lean fixture](../../tests/semantics/tla-temporal-source/FairnessReplay.lean) ·
+[Sources and controls](../../tests/semantics/tla-temporal-source/fairness)
+
+Pinned SANY accepts both hosts, with level 2 for `Split` and level 3 for every WF,
+replayed or not.
+
+Pinned TLC checks `TlcFair.tla` against a spec that allows every step. These hold:
+
+- `~I(z)!Fair` and `WF_<<z, z>>(I(z)!Split)`;
+- both implications between `I(z)!FairX` and `[]<>(z = TRUE)`;
+- both implications between `J!Fair` and `WF_<<z, w>>(J!Split)`.
+
+It reports a violation of the property `I(z)!Fair`. The pinned TLC cannot check
+a temporal `<=>`, so each equivalence is checked as two implications.
+
+Pinned TLAPS `1.6.0-pre` proves the replayed test `I(z)!CanSplit`, `~ENABLED
+<<I(z)!Split>>_<<z, z>>`, `~I(z)!Fair` and `WF_<<z, z>>(I(z)!Split)` with
+`ExpandENABLED` and `PTL`. It leaves the opposite values unproved. Its obligations
+show the §17.8 expansion of `I!Fair(a)`:
+`<>[]ENABLED(LAMBDA y_1, x_1 : x_1 = TRUE /\ y_1 = FALSE /\ ~(x_1 = a /\ y_1 = a))
+=> []<><<I!Split(a)>>_<<a, a>>`. Each primed home variable gets its own bound
+successor, including inside the subscript, while the step disjunct is substituted.
+[TLC probe](../../tests/semantics/tla-temporal-source/fairness/tlc) ·
+[TLAPS probe](../../tests/semantics/tla-temporal-source/fairness/tlaps)
+
+Not claimed:
+
+- SF under replay. It needs `□◇` replaced by `◇□` in the test, with laws of its
+  own, so it stays rejected.
+- WF as an operator argument, or inside nested instances beyond the tested frames.
+- Home operator parameters with primed actuals.
+- Refinement across WF.
+
 ## Intact LiveHourClock
 
 The fixture uses the pinned parser revision and checks all four downloaded
