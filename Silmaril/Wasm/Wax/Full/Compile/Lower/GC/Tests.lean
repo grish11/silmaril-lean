@@ -371,8 +371,38 @@ def xy : Instr Loc := e (.struct none [(id "x", some (int "1")), (id "y", some (
 #guard rejects [("e", aref .func)] [aref .func]
     [e (.cast (get "e") (.functype false ⟨[], []⟩))]
   "not elaborated yet: a cast to an inline function type needs a synthesized type (module lane)"
-#guard rejects [] [] [e (.string none [97])]
-  "not elaborated yet: a string literal lowers to the text instance's `String` node and the synthesized `<string>` type, which this target does not have"
+
+/-! ## String literals (`str.wax`; `str.wat` is its desugared form, through the binary)
+
+A string is an `array.new_fixed` of its bytes (an `i8` array) or of its UTF-16 code
+units (an `i16` array). An untyped string, or one naming a type equal to the default
+`<string>` (`[mut i8]`, final, alone in its group), is built with the **last** such
+declared type, as upstream's desugaring picks it (`$b2` below). -/
+
+def strRecs : List RecType := [
+  def1 "bytes" (.array ⟨true, .packed .i8⟩), def1 "b2" (.array ⟨true, .packed .i8⟩),
+  def1 "ws" (.array ⟨true, .packed .i16⟩), def1 "chars" (.array ⟨false, .packed .i8⟩),
+  def1 "ints" (.array ⟨true, .value .i32⟩)]
+def GT : GCEnv := { types := TypeTable.ofRecTypes strRecs }
+def str (t : Option String) (bytes : List UInt8) : Instr Loc := e (.string (t.map (⟨·, l⟩)) bytes)
+
+#guard compile [] [tref "bytes"] [str none [97, 98]] (G := GT) ==
+  "i32.const 97; i32.const 98; array.new_fixed $b2 2"
+-- `"hé😀"` in UTF-8, built as UTF-16 code units (a surrogate pair for the emoji).
+#guard compile [] [tref "ws"] [str (some "ws") [104, 0xC3, 0xA9, 0xF0, 0x9F, 0x98, 0x80]] (G := GT) ==
+  "i32.const 104; i32.const 233; i32.const 55357; i32.const 56832; array.new_fixed $ws 4"
+#guard compile [] [tref "chars"] [str (some "chars") [120]] (G := GT) == "i32.const 120; array.new_fixed $chars 1"
+#guard compile [] [tref "bytes"] [str (some "bytes") [120]] (G := GT) == "i32.const 120; array.new_fixed $b2 1"
+#guard compile [] [tref "ws"] [str none [122]] (G := GT) == "i32.const 122; array.new_fixed $ws 1"
+#guard compile [] [tref "chars"] [str none [113]] (G := GT) == "i32.const 113; array.new_fixed $chars 1"
+-- A string literal can only build an [i8] or [i16] array.
+#guard rejects [] [tref "ints"] [str (some "ints") [120]] "a string builds an array of i8 or i16" (G := GT)
+-- A string building an [i16] array must be a valid Unicode string.
+#guard rejects [] [tref "ws"] [str (some "ws") [0xFF]] "this string is not valid Unicode" (G := GT)
+-- Upstream synthesizes `<string>` when no such type is declared; that is the module lane's.
+#guard rejects [] [] [e (.let_ [(none, none)] (some (str none [120])))]
+  "not elaborated yet: this string needs the synthesized `<string>` type, which the module lane declares"
+  (G := { types := TypeTable.ofRecTypes [def1 "ints" (.array ⟨true, .value .i32⟩)] })
 
 /-! ## Segment-backed allocation and the array methods (`seg.wax`, `seg.wat`) -/
 

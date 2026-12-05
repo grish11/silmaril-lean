@@ -123,7 +123,7 @@ and the residual `diff(rt₁, t)`.
 | `br_on_cast_desc_eq*` | open: control lane, with `descriptorTarget` from here |
 | casts to an inline function type `&fn(…)` | open, reported: needs a type synthesized by the module lane |
 | continuation ascriptions `e as &k` | open, reported: handlers lane |
-| string literals | open, reported. Upstream lowers them to the WAT-only `String` node at a synthesized `<string>` type; the text target here has neither. |
+| string literals `"…"`, `t#"…"` | done, lowered to `array.new_fixed` as upstream's `desugar.ml` does (bytes for `i8`, UTF-16 code units for `i16`; an untyped string uses the last declared `[mut i8]` default type). Open, reported: an untyped string when no such type is declared, which needs the module lane to synthesize `<string>`. |
 | `tab[i]` on a table | memory lane |
 
 ### Type equality
@@ -214,9 +214,10 @@ These are deliberate:
 - **The six `br_on_cast*` source and target immediates** of `boc.wax`.
 - **The four reference joins** of `join.wax`, plus the `&extern` join the reference
   compiler rejects.
-- **42 rejections**, each one the reference compiler also rejects. Its diagnostic is
+- **44 rejections**, each one the reference compiler also rejects. Its diagnostic is
   quoted next to each.
-- **2 constructs reported as unimplemented.**
+- **String literals** of `str.wax`, compared with its desugared form through the binary (`str.wat`), plus two rejections.
+- **Unimplemented constructs are reported:** the inline `&fn(…)` cast and the synthesized `<string>` type.
 - **The 10 type-equality verdicts** of `iso.expected`.
 - **Ownership checks:** `arrayMethod?` and `elab?` leave a non-gc call or cast to the
   next lane, with the state unchanged.

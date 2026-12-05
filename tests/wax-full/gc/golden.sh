@@ -19,5 +19,9 @@ for f in gc iso seg desc boc join; do
   diff -u "$here/$f.wat" "$tmp"
   python3 -I "$here/unfold.py" "$tmp"
 done
+# Strings: compared after desugaring (`array.new_fixed`), through the binary.
+"$wax" "$here/str.wax" -f wasm -o "$tmp.wasm"
+"$wax" "$tmp.wasm" -f wat | diff -u "$here/str.wat" -
+rm -f "$tmp.wasm"
 "$here/iso.sh" "$wax" | diff -u "$here/iso.expected" -
 rm -f "$tmp"

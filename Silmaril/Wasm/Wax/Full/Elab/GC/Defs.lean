@@ -44,8 +44,10 @@ a hook for the calls lane); and the reference part of `br_on_cast*`
 Not handled here (each is reported, never accepted):
 * casts to an inline function type `&fn(…)` (they need a synthesized type, which the
   module lane mints) and continuation ascriptions `e as &k` (handlers lane);
-* string literals (they lower to the text instance's `String` node, which the
-  target does not have, at a synthesized `<string>` type);
+* an untyped string literal in a module that declares no `[mut i8]` default string
+  type (upstream synthesizes `<string>`; that is a module field, the module lane's).
+  Other strings are lowered here to `array.new_fixed`, as `desugar.ml` does, since
+  the text target has no `String` node;
 * table receivers `tab[i]` (the memory lane, which the dispatcher consults first).
 -/
 
@@ -210,6 +212,32 @@ def checkSegment (G : GCEnv) (seg : Ident) (f : FieldType) (loc : Loc) : ElabM U
   | _ =>
     unless G.datas.contains seg.desc do fail seg.loc s!"the data segment `{seg.desc}` is not bound"
 
+/-- Whether a declared type is the default string type `<string>` up to equality: a
+final `(array (mut i8))` with no supertype or descriptor, alone in its group. -/
+def isDefaultString (T : TypeTable) (n : String) : Bool :=
+  match T.lookup n with
+  | some d => T.groupSize d.group == 1 && d.sub.final && d.sub.supertype.isNone &&
+      d.sub.descriptor.isNone && d.sub.describes.isNone &&
+      match d.sub.typ with
+      | .array ⟨true, .packed .i8⟩ => true
+      | _ => false
+  | none => false
+
+/-- The declared type an untyped string is built with: the last default string type
+(`desugar.ml` keeps the last one). -/
+def defaultString (T : TypeTable) : Option String :=
+  (T.filter (isDefaultString T ·.name)).getLast?.map (·.name)
+
+/-- UTF-16 code units of a UTF-8 byte string (`Unicode.utf16_code_units`). -/
+def utf16Units (bytes : List UInt8) : Option (List Nat) :=
+  let ba := ByteArray.mk bytes.toArray
+  if h : ba.IsValidUTF8 then
+    some ((String.fromUTF8 ba h).toList.flatMap fun c =>
+      let v := c.toNat
+      if v < 0x10000 then [v]
+      else let w := v - 0x10000; [0xD800 + w / 0x400, 0xDC00 + w % 0x400])
+  else none
+
 mutual
 
 /-- Elaborate `i` where a value of type `e` is expected (`typed_check`): a construction
@@ -282,6 +310,24 @@ partial def construct? (G : GCEnv) (recur : Recur) (expected : Option IValType) 
     let decl ← lookupStruct G x
     unless decl.all (fieldHasDefault ·.2) do fail loc "a field of this type has no default value"
     return node i (.structDefaultDesc d') #[← constructionResult G loc x expected]
+  | .string ty bytes => some do
+    -- `String` of `check_instruction`, then `desugar.ml`'s `string_expr`: the
+    -- literal becomes `array.new_fixed` of its encoded elements.
+    let name ← match (ty <|> expectedName expected).filter (!isDefaultString G.types ·.desc) with
+      | some n => pure n
+      | none => match defaultString G.types with
+        | some d => pure ⟨d, loc⟩
+        | none => fail loc "not elaborated yet: this string needs the synthesized `<string>` type, which the module lane declares"
+    let f ← lookupArray G name
+    let units ← match f.typ with
+      | .packed .i8 => pure (bytes.map (·.toNat))
+      | .packed .i16 => match utf16Units bytes with
+        | some us => pure us
+        | none => fail loc "this string is not valid Unicode"
+      | .value _ => fail loc "a string builds an array of i8 or i16"
+    let elems ← units.mapM fun u => do
+      return (.mk (.int (toString u)) ⟨#[← fresh (vt .i32)], loc⟩ {} : TypedInstr)
+    return node i (.arrayFixed (some name) elems) #[← constructionResult G loc name expected]
   | .arraySegment ty seg off len => some do
     let name ← resolveName ty expected loc "array"
     let f ← lookupArray G name
@@ -443,8 +489,7 @@ partial def claim? (G : GCEnv) (recur : Recur) (i : Instr Loc) : Option (ElabM T
     let r ← descriptorTarget G loc (← single d') nullable
     unless ← castable G (← single v') r do fail v.info "this value cannot be cast to the target type"
     return node i (.castDesc v' nullable d') #[← fresh (vt (.ref r))]
-  | .string .. => some do
-    fail loc "not elaborated yet: a string literal lowers to the text instance's `String` node and the synthesized `<string>` type, which this target does not have"
+  | .string _ _ => none
   | _ => none
 
 /-- Elaborate a gc construct; `none`, with the state untouched, for an instruction the
