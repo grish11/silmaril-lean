@@ -34,6 +34,21 @@ structure IValType where
   alias : Option String := none
   deriving DecidableEq, Repr, Inhabited
 
+/-- A heap or value type with its identifiers' locations erased: types are compared
+modulo where their names were written. -/
+def _root_.Silmaril.Wasm.Wax.Full.HeapType.noLoc : HeapType → HeapType
+  | .type_ x => .type_ ⟨x.desc, ⟨0, 0⟩⟩
+  | .exact x => .exact ⟨x.desc, ⟨0, 0⟩⟩
+  | h => h
+
+def _root_.Silmaril.Wasm.Wax.Full.ValType.noLoc : ValType → ValType
+  | .ref r => .ref ⟨r.nullable, r.typ.noLoc⟩
+  | .alias a => .alias ⟨a.desc, ⟨0, 0⟩⟩
+  | t => t
+
+/-- Equality of value types up to the locations of their identifiers. -/
+def _root_.Silmaril.Wasm.Wax.Full.ValType.same (a b : ValType) : Bool := a.noLoc == b.noLoc
+
 /-- The type as written for a declaration: the alias when the value was declared with
 one (so a local inferred from it is declared with the alias), else the type. -/
 def IValType.toValType (t : IValType) : ValType :=
@@ -112,6 +127,11 @@ def i32 : IValType := ⟨.i32, none⟩
 def i64 : IValType := ⟨.i64, none⟩
 def f32 : IValType := ⟨.f32, none⟩
 def f64 : IValType := ⟨.f64, none⟩
+
+/-- Equality of inferred types up to identifier locations. -/
+def InferredType.same : InferredType → InferredType → Bool
+  | .valtype a, .valtype b => a.typ.same b.typ
+  | a, b => a == b
 
 /-- The type a flexible literal takes when nothing constrains it; `none` for a type
 with no value (unknown, error, a still-collecting block). -/

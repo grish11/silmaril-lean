@@ -266,7 +266,7 @@ def sqEnv : ModuleEnv := { functions := [("sq", ⟨[.f64], [.f64]⟩)] }
 #guard (compile "bad" [] [] [int "1"]).startsWith "elab error"
 #guard (compile "bad" [] [.i32] [get "nope"]).startsWith "elab error"
 -- An instruction of an unimplemented lane is reported with its lane.
-#guard compile "bad" [] [] [e (.throwRef (int "1"))] == "elab error: not elaborated yet: owned by the handlers lane"
+#guard compile "bad" [] [] [e (.structDefault none)] == "elab error: not elaborated yet: owned by the gc lane"
 
 end
 

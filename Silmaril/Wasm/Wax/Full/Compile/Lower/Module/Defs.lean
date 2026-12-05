@@ -155,7 +155,7 @@ def lowerModule (m : Module Loc) (opts : ModuleOptions := {}) : Except String Te
     | .func n typ sign (label, body) attrs =>
       let s ← funcSigOf types typ sign
       let params := s.params.map (·.desc)
-      let (typed, store) ← liftDiag (Elab.run env (elabFunc params s.results body f.loc))
+      let (typed, store) ← liftDiag (Elab.run env (elabFunc params s.results body f.loc label))
       let field ← lowerFunc ⟨store, {}⟩ n typ sign typed attrs label
       let guarded ← guardedExportFields .func n.desc attrs
       out := out ++ [field] ++ startFields n.desc attrs ++ guarded

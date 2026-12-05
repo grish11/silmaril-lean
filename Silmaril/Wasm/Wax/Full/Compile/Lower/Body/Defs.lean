@@ -135,6 +135,10 @@ partial def lowerDesc (lanes : List LowerLane) (i : TypedInstr) : LowerM (List T
     return cv ++ stores
   | .cast v (.ascribed _) => lowerWith lanes v
   | .cast v typ => do
+    -- A lane may own the conversion (the memory lane's fused narrow loads, the gc lane's
+    -- reference casts); otherwise the numeric table below applies.
+    for l in lanes do
+      if let some r ← l.run hooks i then return r
     -- `(e as i32) as i64_s` with `e : i64` is `i64.extend32_s` (no other spelling).
     match v.desc, typ with
     | .cast inner (.valtype .i32), .signedtype .i64 .signed _ =>
