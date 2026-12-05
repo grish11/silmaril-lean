@@ -41,6 +41,9 @@ inductive Expr (layout : Core.Closure.Layout) where
   /-- Equality against an integer literal in a message-free assertion. -/
   | eqInt (left : Expr layout) (right : Int)
   | eqText (left : Expr layout) (right : Core.Text)
+  | eqTuple (left : Expr layout) (right : List (TupleItem layout))
+  | eqItemInt (receiver : Expr layout) (key : Core.Text) (right : Int)
+  | dictLacks (key : Core.Text) (receiver : Expr layout)
   | add (left right : Expr layout)
   | mul (left right : Expr layout)
   | tuple (items : List (TupleItem layout))
@@ -99,6 +102,16 @@ mutual
     | stockObjectNe {left right lhs rhs} (first : ExprTranslation scope (.name left) lhs)
         (second : ExprTranslation scope (.name right) rhs) :
         ExprTranslation scope (.comparison (.name left) [(.ne, .name right)]) (.stockObjectNe lhs rhs)
+    | eqTuple {name left items right} (read : ExprTranslation scope (.name name) left)
+        (checked : TupleItemsTranslation scope items right) :
+        ExprTranslation scope (.comparison (.name name) [(.eq, .tuple items)]) (.eqTuple left right)
+    | eqItemInt {name receiver points key right}
+        (read : ExprTranslation scope (.name name) receiver) (decoded : Core.Text.ofPoints? points = some key) :
+        ExprTranslation scope (.comparison (.subscript (.name name) (.text points)) [(.eq, .integer right)])
+          (.eqItemInt receiver key right)
+    | dictLacks {name receiver points key}
+        (read : ExprTranslation scope (.name name) receiver) (decoded : Core.Text.ofPoints? points = some key) :
+        ExprTranslation scope (.comparison (.text points) [(.notIn, .name name)]) (.dictLacks key receiver)
     | add {left right lhs rhs} (leftTranslation : ExprTranslation scope left lhs)
         (rightTranslation : ExprTranslation scope right rhs) :
         ExprTranslation scope (.binary .add left right) (.add lhs rhs)
@@ -144,6 +157,22 @@ def lowerNameRead (scope : Scope) (allowGlobals : Bool) (name : Name) :
     .ok ⟨.global name, .global (.declared declared.2)⟩
   else (lowerSlot scope name).map fun slot => ⟨.read slot.val, .read slot.property⟩
 
+def lowerTupleItem (scope : Scope) (allowGlobals : Bool) : (item : Source.Expr) →
+    Except Error {operand // TupleItemTranslation scope item operand}
+  | .integer value => .ok ⟨.literal (.int value), .integer value⟩
+  | .boolean value => .ok ⟨.literal (.bool value), .boolean value⟩
+  | .none_ => .ok ⟨.literal .none, .none_⟩
+  | .name name => lowerNameRead scope allowGlobals name
+  | _ => .error .expressionShape
+
+def lowerTupleItems (scope : Scope) (allowGlobals : Bool) : (items : List Source.Expr) →
+    Except Error {operands // TupleItemsTranslation scope items operands}
+  | [] => .ok ⟨[], .nil⟩
+  | head :: tail => do
+    let first ← lowerTupleItem scope allowGlobals head
+    let remaining ← lowerTupleItems scope allowGlobals tail
+    return ⟨first.val :: remaining.val, .cons first.property remaining.property⟩
+
 def lowerDictionaryArgument (scope : Scope) (entries : List (Option Source.Expr × Source.Expr)) :
     Except Error {target // ExprTranslation scope (.dictionary entries) target} :=
   match checked : entries.mapM Compile.ModuleEntry.Functions.Dictionary.entry? with
@@ -181,6 +210,20 @@ mutual
       let lhs ← lowerExprWith scope allowGlobals (.name left)
       let rhs ← lowerExprWith scope allowGlobals (.name right)
       return ⟨.stockObjectNe lhs.val rhs.val, .stockObjectNe lhs.property rhs.property⟩
+    | .comparison (.name name) [(.eq, .tuple items)] => do
+      let left ← lowerExprWith scope allowGlobals (.name name)
+      let right ← lowerTupleItems scope allowGlobals items
+      return ⟨.eqTuple left.val right.val, .eqTuple left.property right.property⟩
+    | .comparison (.subscript (.name name) (.text points)) [(.eq, .integer right)] => do
+      let receiver ← lowerExprWith scope allowGlobals (.name name)
+      match decoded : Core.Text.ofPoints? points with
+      | none => throw .expressionShape
+      | some key => return ⟨.eqItemInt receiver.val key right, .eqItemInt receiver.property decoded⟩
+    | .comparison (.text points) [(.notIn, .name name)] => do
+      let receiver ← lowerExprWith scope allowGlobals (.name name)
+      match decoded : Core.Text.ofPoints? points with
+      | none => throw .expressionShape
+      | some key => return ⟨.dictLacks key receiver.val, .dictLacks receiver.property decoded⟩
     | .binary .add left right => do
       let lhs ← lowerExprWith scope allowGlobals left
       let rhs ← lowerExprWith scope allowGlobals right
@@ -228,28 +271,13 @@ mutual
   termination_by sources => sizeOf sources
 end
 
-def lowerTupleItem (scope : Scope) (allowGlobals : Bool) : (item : Source.Expr) →
-    Except Error {operand // TupleItemTranslation scope item operand}
-  | .integer value => .ok ⟨.literal (.int value), .integer value⟩
-  | .boolean value => .ok ⟨.literal (.bool value), .boolean value⟩
-  | .none_ => .ok ⟨.literal .none, .none_⟩
-  | .name name => lowerNameRead scope allowGlobals name
-  | _ => .error .expressionShape
-
-def lowerTupleItems (scope : Scope) (allowGlobals : Bool) : (items : List Source.Expr) →
-    Except Error {operands // TupleItemsTranslation scope items operands}
-  | [] => .ok ⟨[], .nil⟩
-  | head :: tail => do
-    let first ← lowerTupleItem scope allowGlobals head
-    let remaining ← lowerTupleItems scope allowGlobals tail
-    return ⟨first.val :: remaining.val, .cons first.property remaining.property⟩
-
-/-- Tuple syntax is admitted at return sites. The ordinary operand checker
-continues to govern assignments and call arguments. -/
+/-- Tuple and scalar dictionary displays at return sites use the same
+checked operands as other reached displays, not prebuilt objects. -/
 def lowerReturnExpr (scope : Scope) (allowGlobals : Bool) : (source : Source.Expr) →
     Except Error {target // ExprTranslation scope source target}
   | .tuple items => (lowerTupleItems scope allowGlobals items).map fun checked =>
       ⟨.tuple checked.val, .tuple checked.property⟩
+  | .dictionary entries => lowerDictionaryArgument scope entries
   | source => lowerExprWith scope allowGlobals source
 
 def lowerExpr (scope : Scope) := lowerExprWith scope false
