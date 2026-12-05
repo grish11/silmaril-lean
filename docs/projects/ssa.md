@@ -2788,12 +2788,30 @@ The continuation cannot jump back to its own label.
        every hom preorder satisfying `FreydLaws` (monotone composition,
        whiskering and copairing). On the Elgot subclass the direct
        denotation agrees with the embedded one (`Embedded.denote_derivation`).
-    2. Conservativity of compiled refinement over LetCase refinement for
-       nonempty theories, which is native completeness relative to the Elgot
-       class. Candidate routes: an ordered version of the pending-request
-       separator `prun`, or a free ordered LetCase syntactic category with an
-       Elgot completion.
-    3. Completeness for all ordered distributive Freyd models, from 1 and 2.
+    2. Native completeness for all ordered distributive Freyd models, for
+       nonempty substitution-closed theories. This needs a native separating
+       syntactic model. First slice
+       ([`LetCase.Syntactic`](../../Silmaril/SSA/Isotope/LetCase/Syntactic/Thms.lean)):
+       - the native LetCase syntactic category: one-variable LetCase terms
+         modulo repaired `AbortEquiv`, built from LetCase syntax only;
+       - a refinement preorder on its actual quotient homs;
+       - monotone composition for substitution-closed theories (`comp_mono`);
+       - reflection of one-variable representatives (`mk_eq_iff`,
+         `mk_le_iff`);
+       - a strict coin refinement in it
+         ([`CoinExample`](../../Silmaril/SSA/Isotope/LetCase/Syntactic/Example/Thms.lean)).
+       Still needed: the premonoidal tensor with monotone whiskering;
+       coproducts with monotone copairing; the value category and Freyd
+       functor; the type and instruction models and the denotation of
+       derivations; reflection at arbitrary contexts; and the model
+       hypotheses (coherence, shared comparisons, central unit, pure
+       primitives, smallness for the intended class).
+    3. Conservativity of compiled refinement over LetCase refinement, which is
+       native completeness relative to the Elgot subclass. This is a separate
+       statement from 2: completeness for the direct distributive Freyd class
+       does not by itself give completeness relative to the smaller Elgot
+       subclass. Candidate routes: an ordered version of the pending-request
+       separator `prun`, or an Elgot completion of the native syntactic model.
     4. LetSeq, through `Morphism.SeqCase.embed_refinement`, once 1 to 3
        hold for LetCase.
     5. Acyclic native SSA regions over LetCase, through the acyclic encoders,
