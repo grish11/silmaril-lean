@@ -667,9 +667,10 @@ argument after ordinary call expansion. `repr` applies the same byte
 quoting as `!r`, and `str` preserves existing text and raw-string values.
 Both also admit integers, Booleans, `None`, and binary64 floats. Float
 text is the same lowercase shortest spelling as `%g`. Bounded, acyclic
-list, tuple, and dictionary operands render recursively from the reached
-heap. Dictionary entries retain insertion order and use the stored key's
-spelling. Both calls quote nested strings, including keys. Aliases render
+list, tuple, dictionary, and set operands render recursively from the reached
+heap. Dictionaries and sets retain the order and spelling of stored keys
+or members. Source construction of sets is still [opt-in](starlark-builtins.md#opt-in-set-constructor).
+Both calls quote nested strings, including keys. Aliases render
 at each occurrence; a list or dictionary on its active ancestor path
 faults, including through another container kind. Percent
 `%s`/`%r` and brace default/`!s`/`!r` use the same aggregate plans, checking
