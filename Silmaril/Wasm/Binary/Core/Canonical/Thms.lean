@@ -13,7 +13,7 @@ public import Silmaril.Wasm.Binaryen.Exe.EncodeSound
 * `canonical?_of_encodes`: every binary that encodes `m` (custom sections, LEB128 widths and
   optional encoding forms notwithstanding) has the canonical form `encodeModule? m`; the
   canonical form depends on the module only.
-* `canonical?_canonical?`: canonical binaries are fixed points.
+* `canonical?_canonical?`, `canonical?_idem`: canonical binaries are fixed points.
 * `canonical?_eq_iff`: two binaries have the same canonical form exactly when they decode to
   the same module.
 -/
@@ -57,6 +57,12 @@ theorem canonical?_canonical? {m : Wasm.Module} {bs : List UInt8}
     (he : Binaryen.Exe.encodeModule? m = .ok bs) (hmax : WithinLocalsLimit m) :
     canonical? ⟨bs.toArray⟩ = some bs :=
   canonical?_eq_some_iff.mpr ⟨m, decode?_encodeModule? he hmax, he⟩
+
+/-- `canonical?` is idempotent. -/
+theorem canonical?_idem {b : ByteArray} {bs : List UInt8} (h : canonical? b = some bs) :
+    canonical? ⟨bs.toArray⟩ = some bs := by
+  obtain ⟨m, d, e⟩ := canonical?_eq_some_iff.mp h
+  exact canonical?_canonical? e (decode?_withinLocalsLimit d)
 
 /-- Equal canonical forms exactly for equal decoded modules. -/
 theorem canonical?_eq_iff {b₁ b₂ : ByteArray} {c₁ c₂ : List UInt8}
