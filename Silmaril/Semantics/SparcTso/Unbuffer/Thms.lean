@@ -27,7 +27,8 @@ Kavanagh–Brookes (arXiv:1711.00931v4) §4.1. Proofs are in
   This includes flushes, fork/join, `;` with a finite left operand and finite loop
   unrollings. A finite pomset never comes from `I^ω`. The pairing itself is public
   (`Cmd.bufPairing_of_finite`), and `Lemma41.finite_ptso` packages what §4.2–4.3
-  use.
+  use. As the paper remarks, the `ω` of a finite `P` is unique
+  (`Lemma41.balancing_unique`).
 * As printed, Lemma 4.1 fails for infinite pomsets. `I^ω_L(b,c)` pairs every
   infinite unrolling with the empty buffer, so writes still buffered when the loop
   starts are dropped. `x := v; while true do skip` has an infinite `P_TSO` pomset
@@ -104,17 +105,20 @@ def unbufferIso {P Q : TPomset Loc Val} (e : Iso P Q) : Iso (unbuffer P) (unbuff
 /-- Lemma 4.1 with buffers: a finite `P_T_L(e)` pomset ending with `L'` carries a pairing. -/
 theorem VExp.bufPairing_of_finite (e : VExp Loc Val) {L L' : Buf Loc Val} {P : TPomset Loc Val}
     {v : Val} (h : (P, v, L') ∈ e.pt L) (hf : Finite P.E) : Nonempty (BufPairing P L L') :=
-  Proofs.Semantics.SparcTso.Unbuffer.vexp_pt_pairing e h hf
+  let ⟨g, _⟩ := Proofs.Semantics.SparcTso.Unbuffer.vexp_pt_pairing e h hf
+  ⟨g⟩
 
 /-- Lemma 4.1 with buffers: a finite `P_T_L(b)` pomset ending with `L'` carries a pairing. -/
 theorem BExp.bufPairing_of_finite (b : BExp Loc Val) {L L' : Buf Loc Val} {P : TPomset Loc Val}
     {t : Bool} (h : (P, t, L') ∈ b.pt L) (hf : Finite P.E) : Nonempty (BufPairing P L L') :=
-  Proofs.Semantics.SparcTso.Unbuffer.bexp_pt_pairing b h hf
+  let ⟨g, _⟩ := Proofs.Semantics.SparcTso.Unbuffer.bexp_pt_pairing b h hf
+  ⟨g⟩
 
 /-- Lemma 4.1 with buffers: a finite `P_T_L(c)` pomset ending with `L'` carries a pairing. -/
 theorem Cmd.bufPairing_of_finite (c : Cmd Loc Val) {L L' : Buf Loc Val} {P : TPomset Loc Val}
     (h : (P, L') ∈ c.pt L) (hf : Finite P.E) : Nonempty (BufPairing P L L') :=
-  Proofs.Semantics.SparcTso.Unbuffer.cmd_pt_pairing c h hf
+  let ⟨g, _⟩ := Proofs.Semantics.SparcTso.Unbuffer.cmd_pt_pairing c h hf
+  ⟨g⟩
 
 omit [DecidableEq Loc] in
 /-- A pairing from and to the empty buffer is an `ω`. -/
@@ -159,6 +163,11 @@ theorem WellBalanced.of_iso {P Q : TPomset Loc Val} (e : Iso P Q) (h : WellBalan
 theorem Lemma41.wellBalanced_of_finite {p : Cmd Loc Val} {P : TPomset Loc Val}
     (h : P ∈ p.ptso) (hf : Finite P.E) : WellBalanced P :=
   Proofs.Semantics.SparcTso.Unbuffer.wellBalanced_of_finite p h hf
+
+/-- The `ω` of a finite `P ∈ P_TSO(p)` is unique (the remark after Lemma 4.1). -/
+theorem Lemma41.balancing_unique {p : Cmd Loc Val} {P : TPomset Loc Val} (h : P ∈ p.ptso)
+    (hf : Finite P.E) (ω ω' : Balancing P) : ω.equiv = ω'.equiv :=
+  Proofs.Semantics.SparcTso.Unbuffer.balancing_unique p h hf ω ω'
 
 /-- What §4's soundness and completeness proofs use about a finite `P ∈ P_TSO(p)`:
 it has an `ω`, and its underlying program order is a finite `P_PO(p)` pomset. -/
