@@ -1012,6 +1012,93 @@ theorem settleCallAssertion_scalarSuccess (space : Namespace) (context : CallCon
       (⟨checked.map (fun _ => none), calls, none⟩, heap) := by
   cases left <;> cases right <;> rfl
 
+/-- Keeping a write overlay between phases has the same live reads as
+Ordinary phase settlement, even when a later write shadows an earlier one. -/
+theorem chainedLookup_overlay (session : Core.Module.Functions.Session) (heap : Heap)
+    (newer : List (String × Core.Closure.Value)) (name : String) :
+    ({ heap with globalWrites := newer ++ heap.globalWrites } : Heap).lookupGlobal session.globals name =
+      ({ heap with globalWrites := newer } : Heap).lookupGlobal
+        (Core.Module.Functions.reachedSession session.globals heap session.lists session.classBuilder).globals name := by
+  simp [Heap.lookupGlobal, Core.Module.Functions.reachedSession, Option.or_assoc]
+
+/-- The reached lookup uses the same overlay as an Ordinary global read. -/
+theorem invokeChainedFactory_checked {space : Namespace} {context : CallContext}
+    {name : String} {factory : Function}
+    (live : context.heap.lookupGlobal (callbackSession space context.heap).globals name = some (.function factory))
+    (admitted : context.acceptsFactory factory 0 = true) :
+    invokeChainedFactory space context name = observeFactory space (ordinaryCall space context factory []) := by
+  simp [invokeChainedFactory, live, admitted]
+
+/-- The second call uses the very descriptor and heap returned by the first.
+Its Ordinary binder observes the nullary call with no change of namespace. -/
+theorem observeChainedNullaryIn_returned {space : Namespace} {context : CallContext}
+    {name : String} {factory callee : Function} {heap : Heap}
+    (live : context.heap.lookupGlobal (callbackSession space context.heap).globals name = some (.function factory))
+    (admitted : context.acceptsFactory factory 0 = true)
+    (returned : ordinaryCall space context factory [] = .finished heap (.ok (.function callee))) :
+    observeChainedNullaryIn space context name =
+      let (value, calls, reached) := reachedArgument (name ++ "()") space
+        (ordinaryCall space { context with heap } callee [])
+      (value, ⟨name, ⟨.ok (.function callee), none⟩⟩ :: calls, reached) := by
+  simp [observeChainedNullaryIn, invokeChainedFactory_checked live admitted, returned,
+    observeFactory, observeDirectCall, argumentObservation, seededValue, Except.map, Except.mapError]
+
+/-- The immediate callee uses the exact nullary executor path previously
+used for an escaped argument, but the live receipt authorizes it locally. -/
+theorem reachedArgument_agreesEscaped {space : Namespace} {context : CallContext}
+    {name : String} {callee : Function}
+    (admitted : context.acceptsEscapedArgument callee 0 = true)
+    (state : Core.Closure.Executor.State)
+    (execution : ordinaryCall space context callee [] = state) :
+    let (result, calls, heap) := reachedArgument name space state
+    (result.map seededValue, calls, heap) =
+      argumentObservation name (invokeArgumentIn space context true (.function callee) []) := by
+  simp only [← execution, invokeArgumentIn, admitted, Bool.true_and, ite_true]
+  generalize ordinaryCall space context callee [] = reached
+  cases reached with | finished _ result => cases result <;> rfl | _ => rfl
+
+/-- Failures in the condition do not look up the message factory. -/
+theorem settleChainedMessageIn_error (space : Namespace) (context : CallContext)
+    (expected : Core.Closure.Value) (message : String) (error : ModuleFailure)
+    (calls : List CallEvent) (heap : Heap) :
+    settleChainedMessageIn space context expected message (.error error, calls, heap) =
+      (⟨.error error, calls, none⟩, heap) := rfl
+
+theorem settleChainedMessageIn_true (space : Namespace) (context : CallContext)
+    (value expected : Core.Closure.Value) (message : String) (calls : List CallEvent) (heap : Heap)
+    (compared : value.compareScalar expected = .ok (.bool true)) :
+    settleChainedMessageIn space context expected message (.ok value, calls, heap) =
+      (⟨.ok none, calls, none⟩, heap) := by simp [settleChainedMessageIn, compared]
+
+theorem settleChainedMessageIn_false (space : Namespace) (context : CallContext)
+    (value expected : Core.Closure.Value) (message : String) (calls : List CallEvent) (heap : Heap)
+    (compared : value.compareScalar expected = .ok (.bool false)) :
+    settleChainedMessageIn space context expected message (.ok value, calls, heap) =
+      settleReachedMessage calls (observeChainedNullaryIn space { context with heap } message) := by
+  simp [settleChainedMessageIn, compared]
+
+theorem effect_chainedNumericMessage {scope : Source.Scope} (space : Namespace) (context : CallContext)
+    (name message : String) (expected : Core.Closure.Value) (numeric : expected.asInt?.isSome = true) :
+    effect space context (.assertChainedMessage (scope := scope) ⟨.chainedNullary name, .equal (.literal expected)⟩ message) =
+      finishGlobalWrites space (settleChainedMessageIn space context expected message
+        (observeChainedNullaryIn space context name)) := by
+  simp [effect, observeChainedMessageIn, numeric]
+
+theorem settleReachedMessage_error (prior later : List CallEvent) (error : ModuleFailure) (heap : Heap) :
+    settleReachedMessage prior (.error error, later, heap) =
+      (⟨.error error, prior ++ later, none⟩, heap) := rfl
+
+/-- Both runners classify the same reached argument, including an explicit
+None and an actual live object, without formatting the payload. -/
+theorem reachedMessageFailure_ordinary {scope : Source.Scope} (session : Core.Module.Functions.Session)
+    (value : Core.Closure.Value) (rest : List (Instruction scope)) :
+    (match Run.settleChainedAssertion .message rest ⟨.returned value, session⟩ with
+      | .finished _ (.raised error) => some (ModuleFailure.raised (.runtime error))
+      | .finished _ (.executorFault fault) => some (.directCallFault fault)
+      | _ => none) = some (reachedMessageFailure value session.heap) := by
+  cases payload : value.assertionArgument? session.heap <;>
+    simp [Run.settleChainedAssertion, reachedMessageFailure, payload]
+
 theorem invokePublishedArgument_admitted {space : Namespace} {context : CallContext}
     {closure : Function} {operands : List Core.Module.Functions.Operand} {values : List Value}
     (published : closure ∈ context.published) (bounded : factoryOperands values = some operands) :

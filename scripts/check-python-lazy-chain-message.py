@@ -47,14 +47,23 @@ private def summarize (name : String) (source : Source.Module) : IO Unit := do
       let (events, state) := runPrefix compiled.table 4096 (.ready (Seeded.callbackSession .empty .empty) compiled.instructions)
       let .finished session completion := state | throw (IO.userError "prefix exhausted")
       let seeded := Seeded.run .empty compiled
+      let seededSession := Seeded.callbackSession seeded.residual seeded.heap
+      let cutoff := Seeded.run .empty compiled .empty 0
+      let seededError := match seeded.completion with
+        | .ok () => Json.null
+        | .error (.raised (.runtime error)) => diagnostic seededSession (.raised error)
+        | .error (.raised (.assertionError .empty)) => assertionArgs seededSession (.empty .assertionError)
+        | .error failure => toJson (reprStr failure)
       let entered := events.filterMap fun
         | .enter (.function function) => some function.code.key
         | _ => none
       let conditions := Json.mkObj [("error", diagnostic session completion), ("entries", toJson entered),
         ("bindings", bindings session.globals), ("heap", reachedHeap session.heap),
-        ("seeded_error", toJson (reprStr seeded.completion)), ("seeded_heap", reachedHeap seeded.heap),
-        ("seeded_bindings", bindings fun name => (seeded.residual.lookupGlobal name).bind Seeded.ordinaryValue?),
-        ("seeded_calls", toJson (seeded.calls.map fun call => call.callee))]
+        ("seeded_error", seededError), ("seeded_heap", reachedHeap seeded.heap),
+        ("seeded_bindings", bindings seededSession.globals),
+        ("seeded_calls", toJson (seeded.calls.map fun call => (call.callee, call.observation.result.isOk))),
+        ("seeded_returns", toJson (seeded.calls.map fun call => reprStr call.observation.result)),
+        ("seeded_zero", toJson (reprStr cutoff.completion, cutoff.heap.next, cutoff.calls.length))]
       pure conditions
   IO.println ("PY_REPLAY " ++ (Json.mkObj [("path", toJson name), ("data", row)]).compress)
 '''
@@ -140,18 +149,26 @@ def main():
         'pin_false_control': cases['pin_8'].replace('== 6', '== 7'),
         'skip_missing': FACTORY + true.replace('why()', 'missing()'),
         'skip_live_message': FACTORY + 'payload = 25\n' + true,
+        'skip_unknown_shape': FACTORY + 'def opaque(): return 17\nwhy = opaque\n' + true,
         'false_missing_message': FACTORY + false.replace('why()', 'missing()'),
         'false_bad_factory': FACTORY + 'why = 7\n' + false,
         'false_noncallable_result': FACTORY.replace('return reason', 'return 7') + false,
         'false_missing_result_read': FACTORY + false,
         'false_factory_error': FACTORY.replace('return reason', 'return absent') + false,
         'condition_factory_error': FACTORY.replace('return result', 'return absent') + false,
+        'condition_factory_reached_error': FACTORY.replace('needle = 6', 'needle = absent') + false,
+        'message_factory_reached_error': FACTORY.replace('weight = 8', 'weight = absent') + false,
+        'message_returned_arity': FACTORY.replace('def reason():', 'def reason(arg):') + false,
         'condition_result_error': FACTORY.replace('return needle', 'return absent') + false,
         'condition_compare_fault': FACTORY.replace('return needle', 'return test') + 'payload = False\n' + false,
         'message_result_fault': ('def relay(value): return value\nf = relay(3 / 2)\n' +
                                  FACTORY.replace('return payload', 'return weight + f') + false),
         'unsupported_payload': FACTORY.replace('return payload', 'return test') + false,
         'no_argument': FACTORY + 'assert test()() == 7\nafter = 9\n',
+        'plain_no_argument': 'marker = 0\nassert False\nafter = 9\n',
+        'borrow_does_not_publish': FACTORY.replace('def test():\n global marker', 'def test():\n global marker, c')
+            .replace(' return result', ' c = result\n return result') +
+            'assert test()() == 6, missing()()\nassert c() == 6\nafter = 9\n',
         'literal_call_message_refused': FACTORY + 'assert test()() == 6, why()\n',
         'literal_text_message_refused': FACTORY + 'assert test()() == 6, "unused"\n',
         'nonliteral_rhs_refused': FACTORY + 'assert test()() == marker, why()()\n',
@@ -192,6 +209,9 @@ def main():
             if name in ('false_bad_factory', 'false_noncallable_result'):
                 assert error == ['TypeError', "'int' object is not callable"]
                 error = 'Silmaril.Languages.Python.Core.Closure.RuntimeError.notCallable'
+            elif name == 'message_returned_arity':
+                assert error == ['TypeError', "why.<locals>.reason() missing 1 required positional argument: 'arg'"]
+                error = 'Silmaril.Languages.Python.Core.Closure.RuntimeError.positionalArity 1 0'
             elif name in ('condition_compare_fault', 'message_result_fault'):
                 fault = 'unsupportedEqualityOperands' if name.startswith('condition') else 'unsupportedFloatOperand'
                 assert row['error'].endswith(f'.{fault})'), row
@@ -204,19 +224,64 @@ def main():
             if name != 'condition_compare_fault':
                 for key, value in expected['bindings'].items():
                     assert row['bindings'][key] == value, (name, key, row, expected)
-        if name in ('pin_1', 'pin_5', 'pin_6', 'pin_7'):
-            assert row['seeded_error'] == 'Except.ok ()'
+        factory, returned = ['test', True], ['test()', True]
+        message, actual = ['why', True], ['why()', True]
+        out_of_profile = {'no_argument': (0, []), 'condition_factory_error': (0, [['test', False]]),
+                          'false_factory_error': (3, [factory, returned, ['why', False]]),
+                          'false_noncallable_result': (3, [factory, returned, ['why', False]]),
+                          'borrow_does_not_publish': (3, [factory, returned, ['c', False]])}
+        if name in out_of_profile:
+            marker, receipts = out_of_profile[name]
+            assert row['seeded_error'].endswith('.unsupported'), (name, row)
+            assert row['seeded_bindings']['marker'] == marker and row['seeded_bindings']['after'] is None
+            assert row['seeded_calls'] == receipts, (name, row)
+            if marker == 0:
+                assert row['seeded_heap'] == [], row
+            else:
+                assert row['seeded_heap'] == [6, {'tuple': [0]}], row
+            continue
+        special = {
+            'plain_no_argument': [],
+            'condition_factory_reached_error': [['test', False]],
+            'condition_result_error': [factory, ['test()', False]],
+            'condition_compare_fault': [factory, returned],
+            'false_missing_message': [factory, returned, ['missing', False]],
+            'false_bad_factory': [factory, returned, ['why', False]],
+            'false_missing_result_read': [factory, returned, message, ['why()', False]],
+            'message_returned_arity': [factory, returned, message, ['why()', False]],
+            'message_factory_reached_error': [factory, returned, ['why', False]],
+            'message_result_fault': [['relay', True], factory, returned, message],
+            'live_message_factory': [factory, returned, message, actual],
+        }
+        if name.startswith('pin_'):
+            receipts = [['a', True], ['a()', True]] * (2 if name == 'pin_false_control' else int(name == 'pin_8'))
+        elif name.startswith('skip_'):
+            receipts = [factory, returned]
         else:
-            assert row['seeded_error'].endswith('.unsupported)'), (name, row)
-            assert row['seeded_calls'] == (['relay'] if name == 'message_result_fault' else []), (name, row)
-            assert row['seeded_bindings']['marker'] == (0 if 'marker = 0' in cases[name] else None)
-            assert row['seeded_bindings']['after'] is None
+            receipts = special.get(name, [factory, returned, message, actual])
+        assert row['seeded_calls'] == receipts, (name, row)
+        if name in ('condition_compare_fault', 'message_result_fault', 'unsupported_payload'):
+            fault = {'condition_compare_fault': 'unsupportedEqualityOperands',
+                     'message_result_fault': 'unsupportedFloatOperand',
+                     'unsupported_payload': 'unsupportedAssertionMessage'}[name]
+            assert row['seeded_error'].endswith(f'.{fault})'), (name, row)
+        else:
+            assert row['seeded_error'] == row['error'], (name, row)
+        assert row['seeded_heap'] == row['heap'] and row['seeded_bindings'] == row['bindings'], (name, row)
     true_entries = rows['pin_8']['entries']
     assert len(true_entries) == 2 and true_entries[0] != true_entries[1]
     assert rows['pin_false_control']['entries'] == true_entries * 2
     assert rows['pin_8']['heap'] == [6, {'tuple': [0]}]
+    pin_returns = rows['pin_8']['seeded_returns']
+    assert 'captures := #v[{ address := 0 }]' in pin_returns[0] and 'closureTuple := some { address := 1 }' in pin_returns[0]
+    assert pin_returns[1].endswith('.int 6)')
+    zero, (allocations, receipts) = rows['pin_8']['seeded_zero']
+    assert zero.endswith('.directCallFuelExhausted)') and allocations == receipts == 0
     assert rows['pin_false_control']['heap'] == [6, {'tuple': [0]}, 6, {'tuple': [2]}]
     assert rows['payload_none']['error']['args'] == [['NoneType', None]] and rows['no_argument']['error']['args'] == []
+    assert rows['payload_none']['seeded_error']['args'] == [['NoneType', None]]
+    assert rows['plain_no_argument']['seeded_error']['args'] == []
+    assert rows['borrow_does_not_publish']['seeded_bindings']['c'] == 'function'
     assert rows['payload_dict']['error']['args'] == [['dict', True]]
     assert rows['payload_integer']['heap'] == rows['live_message_factory']['heap'] == [6, {'tuple': [0]}, 8, {'tuple': [2]}]
     assert rows['false_missing_result_read']['heap'] == rows['payload_integer']['heap']
