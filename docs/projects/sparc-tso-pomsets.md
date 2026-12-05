@@ -308,7 +308,7 @@ open.
     locations.
   * Executions, chain slice. `encodeOn D` restricts `encode` to a finite set of
     locations. A single-thread machine run from and to an empty buffer of a chain
-    pomset's events is in `Exec(P)` (`mem_exec_of_threadRun`, via `FP.of_chain`), and
+    pomset's events is in `Exec(P)` (`mem_exec_of_threadRun`, via `Exec.of_chain`), and
     linear `P_TSO` pomsets of commands without `∥` execute under `ReadsShared`
     (`mem_exec_of_ptso`; checked for `x := 1`, `store_mem_exec`). Open: non-linear
     pomsets (expression fork/join, `∥`), and any converse from `Exec(P)` to machine
