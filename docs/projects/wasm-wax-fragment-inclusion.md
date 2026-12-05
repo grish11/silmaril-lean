@@ -17,6 +17,7 @@ the two ASTs with executable maps and proves how they fit together. Neither deve
 | `Silmaril.Wasm.Wax.Full.Fragment.Parse.{Defs,Thms,Tests}` | parser commutation against `Full.parseString` |
 | `Silmaril.Wasm.Wax.Full.Fragment.DecEq.{Defs,Thms}` | `DecidableEq` for the fragment AST |
 | `Silmaril.Wasm.Wax.Full.Fragment.LowerScalar.{Defs,Thms}` | lowering commutation on the scalar subprofile |
+| `Silmaril.Wasm.Wax.Full.Fragment.LowerScalar.Typing.{Defs,Thms}` | the full elaborator's synthesis invariant, typing agreement |
 
 ## API
 
@@ -247,32 +248,51 @@ They differ in four ways:
 
 ### Exclusions of the scalar subprofile
 - **Literals.** The fragment's flexible-literal inference is not yet related to the full
-  elaborator's literal cells. The fragment's `intValue`/`fnCands` are not yet related to the
-  resolver's `intLit?`/`floatLitFast?`.
+  elaborator's literal cells. The encoding agreement is in progress in #7968.
 - **Casts in expressions.** The tables are proved, but the full dispatcher offers casts to the
   lanes first, and the full lowering fuses `(e as i32) as i64_s` (with `e : i64`) into
   `i64.extend32_s`.
   - Upstream `wax` 0.3.0 does the same fusion.
-  - The fragment emits `i32.wrap_i64` then `i64.extend_i32_s`, which has the same value with
-    different code. This is a fragment divergence from upstream, reported on #7764.
-  - So the expression theorem needs a fusion-free side condition there.
+  - The fragment used to emit `i32.wrap_i64` then `i64.extend_i32_s`. That divergence was
+    reported on #7764 and fixed by the fragment owner in #7953.
+  - Casts stay excluded until the lane-decline hypothesis and the fused case are proved.
 - **Assignments and statements:** `set`, `tee`, `let` (local allocation), blocks, control flow
   and calls.
 - **Globals,** reference types, the GC lane, strings and tail calls.
 
+### Proved next: typing agreement from the production elaborator (`Fragment.LowerScalar.Typing`)
+
+- **Union-find store** (`store_make_get_old`, `store_make_get_new`, `store_merge_get`): these
+  hold for every `Elab.Store`, with no well-formedness hypothesis. A pigeonhole argument on the
+  walk shows `find` always reaches a root within the store's size.
+- **Synthesis invariant** (`elabAt_scalar_settled`): for a scalar expression `e` and a scope
+  satisfying `EnvOk`, `Elab.elabAt` on `embedInstr l e` returns a `Settled` tree and changes only
+  the store.
+  - Every node carries one cell settled at its scalar type.
+  - The resulting store frames the old one: no settled cell changes type.
+  - The proof follows the real `typeBinOp`, `checkNum`, `checkInt`, `checkFloat` and
+    `typeUnOp` on settled cells, including their class merges.
+- `settled_typedAs` turns that tree into `TypedAs` at the resulting store.
+- `scalar_elab_lowering_commutes` composes this with #7949: the fragment's code equals the
+  resolved code of full elaboration followed by full lowering. Typing agreement is no longer a
+  hypothesis.
+
 ### Next proof obligations
-1. **Typing agreement (E).** For `e` in the subprofile, `Elab.elabAt` on `embedInstr l e`
-   yields a tree `τ` and a store with `TypedAs T Γ e τ`. This needs invariants of the inference
-   store: fresh cells, `typeBinOp` and `getT` on settled scalar cells.
-2. **Locals.** `VarsAgree`/`LocalsAgree` at function entry: parameters through `elabFuncWith`,
-   the `Namespace` of `lowerFuncWith`, and the resolver's local space against the fragment's
-   indices. Then `let`/`set`/`tee`, with allocation order.
-3. **Literals,** for both the typing and the constant encoding.
-4. **Casts in expressions:** lane-decline hypotheses, and the fusion case.
+1. **Store monotonicity across a function.** `TypedAs` is established at the store after `e`.
+   Later statements must keep `e`'s cells settled, which `Frame` captures for the operations
+   proved here. Extending this to every operation of the rest of the body, including literal
+   settling, `check` and block joins, is needed before the function's final typing can be used.
+2. **Locals.** Establish `EnvOk`/`VarsAgree`/`LocalsAgree` at function entry: parameters in
+   `elabFuncWith`, the `Namespace` in `lowerFuncWith`, and the resolver's local space. Then
+   `let`/`set`/`tee`, with allocation order.
+3. **Literals.** The encoding layer is #7968 (fragment owner): `int_agrees`, `neg_int_agrees`,
+   `float_agrees`. Still needed: literal typing (flexible literals and the elaborator's literal
+   cells), and adding literal nodes to `scalarCode`, `Settled` and both dispatcher proofs.
+4. **Casts in expressions.** The fragment now fuses `(e as i32) as i64_s` as upstream does
+   (#7953). Still needed: a lane-decline hypothesis for the full dispatcher's cast offer, and the
+   fused case.
 5. **Statements and control** (blocks, `if`, `loop`, `br`, `return`), then calls.
-6. **Module assembly** (`lowerModule` against `Elab.lowerCore`): type section, imports,
-   exports, start. Then `Resolve.module_` and `Bridge.toCoreModule`, which gives
-   `LowerValidAgreesOn` on the profile.
+6. **Module assembly, resolution and the bridge,** giving `LowerValidAgreesOn` on the profile.
 
 The separate legacy-parser proof (universal `ParserSound` for `Wax.parseString`) is independent
 of these, and can follow.
