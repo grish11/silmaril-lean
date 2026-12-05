@@ -5,8 +5,8 @@ reads the names a Wasm binary carries and turns them into Wax identifiers. It ha
 
 | Stage | Module | State |
 | --- | --- | --- |
-| `name` custom section reader | `Silmaril.Wasm.Binary.Names` (`Defs`, `Thms`, `Tests`) | this change |
-| Identifier selection and freshening | `Silmaril.Wasm.Wax.Full.Decompile.Names.Alloc` | next |
+| `name` custom section reader | `Silmaril.Wasm.Binary.Names` (`Defs`, `Thms`, `Tests`) | landed |
+| Identifier selection and freshening | `Silmaril.Wasm.Wax.Full.Decompile.Names.Alloc` (`Defs`, `Thms`, `Tests`) | this change |
 
 The reader is Wasm-generic, so it lives with the binary format. Names are optional metadata next to the decoded module: the
 verified Core decoder (`Binary.Core.decode?`), validation and `Decompile.Input` are not
@@ -79,29 +79,68 @@ together with their soundness lemmas. Completeness and the section walk of
 including ones confirming that `decode?` still accepts modules with broken `name`
 sections).
 
-## Allocation (next)
+## Allocation
 
-Planned interface, for the main decompilation lane to review. It is policy-parametric
-because `Identifier.isValid` arrives with the full syntax layer
-([#7688](https://github.com/hiloopai/silmaril-lean/pull/7688)):
+```lean
+structure Policy where
+  valid : String → Bool
+  valid_suffix : ∀ s n, valid s = true → valid (s ++ "_" ++ toString n) = true
+inductive Kind | regular | type | label          -- reserved: keywords / + type names / none
+structure Request where source : Option String; exports : List String
+def assign (P : Policy) (k : Kind) (avoid : List String) (default : String)
+    (reqs : List Request) : List String           -- entry i names index i
+def indexOf? : List String → String → Option Nat
+def LabelStack.push (P : Policy) : LabelStack → Option String → String × LabelStack
+def LabelStack.depth? : LabelStack → String → Option Nat
+```
 
-- A namespace has a kind with upstream's reserved words: `regular` (Wax keywords),
-  `type` (keywords and built-in type names) or `label` (none). As upstream, functions,
-  globals, memories, tables, data and element segments share one namespace, while types,
-  tags, each function's locals and each struct's fields get their own. Locals also avoid
-  the module names the body references, and a label avoids every enclosing label.
-- Candidates are, in order: the `name` section entry, made usable as upstream's
-  `sanitize_identifier` does; then an export name; then a deterministic default (`f`, `g`,
-  `t`, `x`, `l`, …). A candidate is used if it is a valid Wax identifier (Unicode XID per
-  the full syntax contract), is not reserved, and is not taken. Otherwise the least free
-  `c_n` is used.
-- Planned theorems: every output is a valid identifier, not reserved, not avoided; outputs
-  within a namespace are pairwise distinct; the index ↦ name map has a left inverse
-  (index recoverability); and a usable, first-claimed source name is kept exactly.
+- **Candidate**, as in upstream's `Sequence.register'`: a valid source name, even a
+  reserved one, which then gets a suffix; else the first export if it is valid and not
+  reserved; else the default (`f`, `g`, `t`, `x`, …).
+- **Labels** go through `sanitize`, upstream's `sanitize_identifier` (`label$1` becomes
+  `label_1`, `0_bytes` becomes `_0_bytes`, and `a--b` or any non-ASCII name falls back to
+  `l`). Each label is freshened against the enclosing labels.
+- **Freshening** keeps a free candidate. A taken one becomes the least free `c_n` with
+  `n ≥ 2`; upstream's counter gives `x`, `x_2`, `x_3`, … in the same way. The taken set is
+  the kind's reserved words (`waxKeywords`, plus `waxTypeNames` for types), then `avoid`,
+  then earlier names.
+- **Namespaces** follow upstream's `convert`. Functions, globals, memories, tables and data
+  and element segments share one `assign` call (the caller concatenates the requests).
+  Types are `.type`. Tags, each function's locals and each struct's fields have their
+  own. A function's locals pass the module names its body references as `avoid`.
+- **Policy.** `Policy.ascii` (ASCII Wax identifiers) is proved here. The Wax policy will
+  use `Full.Identifier.isValid`, with Unicode `XID_Start`/`XID_Continue` as in the full
+  syntax contract ([#7688](https://github.com/hiloopai/silmaril-lean/pull/7688)). It
+  needs only `valid_suffix`, which holds because `_` and ASCII digits are identifier
+  characters.
+
+### Guarantees (`Silmaril/Wasm/Wax/Full/Decompile/Names/Alloc/Thms.lean`), for every policy
+
+- `length_assign`, `assign_nodup`, `assign_fresh`, `assign_valid` (for a valid default):
+  there is one name per index, and the names are pairwise distinct, neither reserved nor
+  avoided, and valid.
+- `indexOf?_assign`, `getElem?_of_indexOf?`: index recovery. Since names are distinct,
+  `indexOf?` is a left inverse of `i ↦ names[i]`, and it only answers with the index that
+  has the name.
+- `assign_getElem_of_fresh`: a candidate that is free when its turn comes is kept exactly.
+- `freshen_not_mem`: freshening always succeeds. The suffixes `c_2 … c_{L+2}` are distinct
+  because decimal notation is injective.
+- `push_fresh`, `push_nodup`, `push_valid`, `depth?_getElem`: label names differ from every
+  enclosing label, so a branch depth is recovered from the name.
+
+### Limits
+
+- Exact source names are not preserved in general. A name can be invalid, a keyword or a
+  clash, and the names are only as faithful as the `name` section.
+- Names are given in request order. Upstream first claims local source names; a caller
+  gets the same effect by ordering the requests.
+- `allocate` keeps the taken names in a list, so it is quadratic. A hash-set
+  implementation proved equal can replace it if large modules need it.
 
 ## Checks
 
 ```sh
-lake build --wfail Silmaril.Wasm.Binary.Names.Thms \
-  Silmaril.Wasm.Binary.Names.Tests
+lake build --wfail Silmaril.Wasm.Binary.Names.Thms Silmaril.Wasm.Binary.Names.Tests \
+  Silmaril.Wasm.Wax.Full.Decompile.Names.Alloc.Thms \
+  Silmaril.Wasm.Wax.Full.Decompile.Names.Alloc.Tests
 ```
