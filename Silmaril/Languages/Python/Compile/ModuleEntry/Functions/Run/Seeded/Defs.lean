@@ -1674,6 +1674,30 @@ def observeNativeModuleBody (space : Namespace) (context : CallContext)
 
 abbrev observeLocalImport := observeNativeModuleBody
 
+def classStatementBuilder (space : Namespace) (context : CallContext) : Core.Closure.Class.Builder :=
+  match context.frameBuiltins with
+  | none => classBuilder space
+  | some object =>
+    match context.heap.namespaceDictionaryEntries? object with
+    | none => .unsupported
+    | some entries =>
+      match Core.Module.Dictionary.namespaceLookup entries (Core.Closure.Class.attributeKey "__build_class__") with
+      | none => .missing
+      | some .buildClass => .stock
+      | some (.atom _) => .nonCallable
+      | some _ => .unsupported
+
+def observeClassStatement (space : Namespace) (context : CallContext)
+    (plan : Core.Closure.Executor.ClassStatement.Plan) : Effect × Heap :=
+  let session := callbackSession space context.heap
+  let result := (Core.Closure.Executor.ClassStatement.run context.table session.globals
+    (classStatementBuilder space context) plan Core.Closure.Executor.ClassStatement.hookFuel context.heap).2
+  match result with
+  | .ok value heap => (⟨.ok (some (plan.destination, seededValue value)), [], none⟩, heap)
+  | .error (.rejected _ (.defined error)) heap =>
+    (⟨.error (.ofCall (callbackError (applyGlobalWrites space heap) error)), [], none⟩, heap)
+  | .error _ heap => (⟨.error .unsupported, [], none⟩, heap)
+
 def observeModuleEvaluation (space : Namespace) (heap : Heap) (action : ModuleEvaluation) :
     Effect × Heap :=
   let globals name := (space.lookupGlobal name).bind ordinaryValue?
@@ -1797,6 +1821,7 @@ def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruct
     (lists : ListHeap := .empty) : Effect × Heap :=
   match instruction with
   | .localImport body | .classBody body => finishGlobalWrites space (observeNativeModuleBody space context body)
+  | .preparedClass plan => finishGlobalWrites space (observeClassStatement space context plan)
   | .scalar action => (⟨scalarBinding space context.heap action, [], none⟩, context.heap)
   | .exceptionalTry plan =>
     let outcome := runExceptionalTry space plan context.heap

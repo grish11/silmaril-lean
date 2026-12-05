@@ -44,7 +44,7 @@ theorem ordinaryChild {tree : Source.ScopeTree} {start : Nat} {source : List Sou
       · simpa [Source.ScopeTree.atPath, found] using located
       · simpa only [path, List.append_assoc, List.singleton_append] using emitted
     · exact nextOrdinary later
-  | @defineClassMethod tree start name bases body rest child method slot plan after parameters code next _
+  | @defineClassMethod tree start name bases body _ rest child method slot plan after parameters code next _
       found methodFound definition methodPath _ _ _ _ _ _ inner tail childOrdinary nextOrdinary =>
     simp only [Code.childPaths, List.mem_cons, List.mem_append] at member
     rcases member with direct | nested | later
@@ -113,7 +113,7 @@ theorem childPaths {tree : Source.ScopeTree} {start : Nat} {source : List Source
       exact ⟨start, suffix, Nat.le_refl _, located⟩
     · obtain ⟨index, suffix, later, located⟩ := laterPath tailMember
       exact ⟨index, suffix, Nat.le_of_lt later, located⟩
-  | @defineClassMethod tree start name bases body rest child method slot plan after parameters code next _
+  | @defineClassMethod tree start name bases body _ rest child method slot plan after parameters code next _
       _ _ _ methodPath _ _ _ _ _ _ _ _ inner tail =>
     let parent := tree.scope.context.path
     have nestedPath {nested : Source.BlockPath} (member : nested ∈ code.childPaths) :
