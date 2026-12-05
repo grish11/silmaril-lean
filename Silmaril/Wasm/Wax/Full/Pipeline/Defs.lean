@@ -366,9 +366,9 @@ def eraseVal : ValType → ValType
 def eraseFunc (t : FuncType) : FuncType :=
   { params := t.params.map fun p => .noLoc (none, eraseVal p.desc.2), results := t.results.map eraseVal }
 
-/-- What a use of a declaration is typed by, with locations erased, or `none` where it is
-not compared (type definitions, imports, a global whose type is inferred): such a
-declaration is never treated as interchangeable with another of the same name. -/
+/-- A declaration's header, with locations erased: the part a use is expected to be typed
+by. `none` where it is not compared (type definitions, imports, a global whose type is
+inferred): such a duplicate always counts as distinguished. -/
 def declHeader : ModuleField Loc → Option String
   | .func _ t s _ _ => some s!"func {repr (t.map (·.desc))} {repr (s.map eraseFunc)}"
   | .tag _ t s _ => some s!"tag {repr (t.map (·.desc))} {repr (s.map eraseFunc)}"
@@ -394,9 +394,10 @@ partial def declarations (m : Module Loc) : List (String × Option String) :=
     | .conditional _ th el => declarations th.desc ++ ((el.map (declarations ·.desc)).getD [])
     | _ => []
 
-/-- Whether some name is declared more than once with declarations a use could tell
-apart: different headers, or a declaration `declHeader` does not compare. Declarations
-with one header type every use alike, whichever is selected. -/
+/-- Whether some name is declared more than once with different headers, or with a
+declaration `declHeader` does not compare. An unproved acceptance filter for
+`heuristicAdmits`: nothing shows that declarations sharing a header type every use
+alike, so `lowerConditional` accepts only through `commutesWithConfigurations` as well. -/
 def distinguishedDuplicate (m : Module Loc) : Bool :=
   let ds := declarations m
   ds.any fun (n, h) =>

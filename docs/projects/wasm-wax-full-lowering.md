@@ -639,11 +639,13 @@ The full compiler does the same for module-level and statement-level conditional
   - **A valid combined output is not a correctness claim.** It is accepted only when two
     further checks pass:
     1. a syntactic heuristic (`Pipeline.heuristicAdmits`, not a checked criterion) admits
-       it. It admits a module where no name is declared twice with declarations a use
-       could tell apart (`distinguishedDuplicate`, comparing `declHeader`s with
-       locations erased; type definitions, imports and globals with an inferred type are
-       never compared), or a single top-level conditional with no nested or
-       statement-level conditional and a then-branch some configuration selects;
+       it. It admits a module where no name is declared twice with different headers
+       (`distinguishedDuplicate`, comparing `declHeader`s with locations erased; type
+       definitions, imports and globals with an inferred type are never compared), or a
+       single top-level conditional with no nested or statement-level conditional and a
+       then-branch some configuration selects. Header equality is an **unproved
+       acceptance filter**, not a guarantee that a use is typed alike whichever
+       declaration is selected;
     2. the explicit acceptance guard (`Pipeline.commutesWithConfigurations`) holds: in
        every configuration, the combined output with its `(@if …)` resolved encodes to
        the same binary as that configuration's own isolated lowering, up to the
@@ -757,9 +759,15 @@ source put the definitions before the imports in every branch.
   not, and the guarded global's `(@if …)` is broken across lines. That belongs to the
   text printer, not to reordering.
 
-Across the earlier conditional fixtures, every output both compilers accept (267 runs)
-has the same token multiset as upstream's, up to comments, blank lines and the elem
-`(item …)` abbreviation. That is evidence, not a proof of equal output.
+Across the earlier conditional fixtures, the fully resolved outputs were compared in
+order. These are the `--desugar` outputs, one for every assignment of each fixture's
+boolean variables. All 184 runs both compilers accept print the same module after
+`wasm-tools parse | wasm-tools print`, an order-preserving normalization of folding and
+layout; an empty output counts as `(module)`. Unresolved Wax WAT is compared in order
+only by `stitch.py`: each compiler's output is resolved per assignment, then normalized
+the same way. The nested reorder token sequence above is a separate, ordered result.
+Token multisets, which an earlier version of this section cited, ignore order and are
+not evidence of equal output.
 
 **The configuration model** (`Conditions`) follows upstream's `Cond_solver`
 (`src/lib-wasm/cond_solver.ml`) and its exhaustive `Cond_plan`. The atoms are:
@@ -885,8 +893,8 @@ those. `Pipeline.Tests` therefore checks the combined lowering **without** the g
   is a selection that differs from upstream's and still validates.
 - For correlated siblings, the combined output fails to commute only under
   `p = false`, the source of the false rejection.
-- Every module the gate admits that was tried (nested reorder, interchangeable
-  duplicates) commutes in every assignment.
+- Every module the gate admits that was tried (nested reorder, duplicates with one
+  header) commutes in every assignment.
 
 Target validation is not weakened to accept these. Closing them needs elaboration that
 follows upstream's owner runs: per-path elaboration state, or owner-run provenance for
@@ -927,7 +935,7 @@ row of each kind):
 | **single conditional, outside use**: `memory m: i64` under `p`, `i32` under else, then `fn f() -> i32 { m.size(); }` | none; `-D p`; `-D p=false` | reference: rejects except with `-D p=false` | the same (decisive: the `p` configuration fails on its own) |
 | **branch-local memories**: each branch declares `m` and a `g` using `m.size()` | none; `-D p`; `-D p=false` | reference: `-f wat` accepts; `--desugar` refuses without `-D` | the same |
 | **silent selection**: inconsistent then `h() -> &?any`, else `h() -> &?eq`, `fn f() { let y = h(); }` | none; `-D q` | reference: accepts, `(local $y eqref)` | Lean: **unsupported** (before: accepted with `(local $y anyref)`, which validates in every configuration) |
-| **interchangeable duplicates**: `h() -> i32` under `a` and under `not(a)`, statement guards in `f` | none; `-D a`; `-D a=false` | accepts | accepts; same tokens up to folding |
+| **duplicates with one header**: `h() -> i32` under `a` and under `not(a)`, statement guards in `f` | none; `-D a`; `-D a=false` | accepts | accepts; `stitch.py`: resolved per assignment and normalized in order, equal to upstream's |
 
 The last row is the remaining divergence, reported separately for each side:
 - **Reference:** accepts in `-f wat`, and refuses in the other two modes.

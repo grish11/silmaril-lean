@@ -551,8 +551,9 @@ def memoryBranches : String :=
 #guard [({} : Options), { defines := [("q", .bool true)] }].all fun o => unsupportedModule
   (compileWat o .wax ("#[if(all(p, not(p)))] { fn h() -> &?any { null; } }\n" ++
     "#[else] { fn h() -> &?eq { null; } }\n#[export = \"f\"]\nfn f() { let y = h(); }\n").toUTF8)
--- Declarations sharing one header are interchangeable: any selection types a use alike.
--- (Accepted by `wax` v0.3.0, with the same tokens up to folding.)
+-- Duplicates sharing one header pass the header filter (an unproved acceptance filter)
+-- and the commutation guard, and are accepted. `wax` v0.3.0 accepts too; `stitch.py`
+-- (`interchangeable.wax`) compares the outputs in order, resolved per assignment.
 #guard (compileWat {} .wax ("#[if(a)] { fn h() -> i32 { 1; } }\n#[if(not(a))] { fn h() -> i32 { 2; } }\n" ++
   "#[export = \"f\"]\nfn f() -> i32 { #[if(a)] { h(); } #[else] { h() + 1; } }\n").toUTF8).toOption.isSome
 
