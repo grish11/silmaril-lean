@@ -261,10 +261,11 @@ where
       | _ => none
 
 /-- Type-check every configuration of `m`'s open conditionals, returning the variables and
-the configurations. A `let` directly inside a surviving statement-level branch is
+each configuration with its own isolated lowering (the specialized module lowered on its
+own, as `-D` would). A `let` directly inside a surviving statement-level branch is
 rejected first, as upstream rejects it. -/
 def checkConfigurations (o : Options) (m : Module Loc) :
-    Except Error (Conditions.Vars × List Conditions.Config) := do
+    Except Error (Conditions.Vars × List (Conditions.Config × Text.Module)) := do
   if let some msg := annotationInConditional m then throw (.typing msg)
   if (bodyConds m).any (·.2) then
     throw (.typing "A let binding is not allowed inside a conditional annotation; declare the local before the conditional.")
@@ -277,14 +278,19 @@ def checkConfigurations (o : Options) (m : Module Loc) :
         s!"{n} region combinations exceed the enumeration budget of 262144 (resource exit, module lane)")
     | .error (.cap n) => throw (.unsupported "module"
         s!"more than 4096 distinct guard outcomes ({n} found before stopping); not explored (resource exit, module lane)")
-  let mut seen : List (Module Loc) := []
+  let mut seen : List (Module Loc × Text.Module) := []
+  let mut out : List (Conditions.Config × Text.Module) := []
   for ρ in configs do
     -- A non-empty environment makes `specialize` evaluate the now constant conditions.
     let mc ← (specialize [("<configuration>", .bool true)] (Conditions.apply vars ρ m)).mapError .specialize
-    if seen.contains mc then continue
-    seen := mc :: seen
-    discard <| (Lower.lowerModule mc (moduleOptions o)).mapError classify
-  return (vars, configs)
+    let t ← match seen.lookup mc with
+      | some t => pure t
+      | none => do
+        let t ← (Lower.lowerModule mc (moduleOptions o)).mapError classify
+        seen := (mc, t) :: seen
+        pure t
+    out := out ++ [(ρ, t)]
+  return (vars, out)
 
 /-! ## The stitched output, validated per configuration
 
@@ -397,18 +403,17 @@ def distinguishedDuplicate (m : Module Loc) : Bool :=
     let hs := (ds.filter (·.1 == n)).map (·.2)
     hs.length > 1 && (hs.any (·.isNone) || hs.any (· != h))
 
-/-- Whether the combined lowering is known to stitch as upstream does, so that its
-failure in a configuration is upstream's rejection. Upstream lowers each branch in the
-run that owns it and the code outside branches in the primary run (`Cond_plan`); the
-combined lowering here approximates that with branch scopes and a then-first union
-(`Lower.branchScope`). The two agree when no name is declared twice with declarations a use could tell apart
-(`distinguishedDuplicate`), or when the only
-conditional field is a single top-level one whose then-branch the primary run takes
-(its condition holds in some configuration) and there is no statement-level
-conditional: the code outside it is then typed with the then-branch's declarations, and
-each branch with its own. Otherwise (correlated sibling guards, statement guards in
-shared code, an inconsistent then-branch) the stitching may differ from upstream's. -/
-def stitchingMatches (m : Module Loc) (vars : Conditions.Vars) (configs : List Conditions.Config) : Bool :=
+/-- A syntactic **heuristic** admitting the combined lowering's stitching, not a checked
+criterion. Upstream lowers each branch in the run that owns it and the code outside
+branches in the primary run (`Cond_plan`); the combined lowering approximates that with
+branch scopes and a then-first union (`Lower.branchScope`). The heuristic admits a module
+where no name is declared twice with declarations a use could tell apart
+(`distinguishedDuplicate`), or where the only conditional field is a single top-level one
+whose then-branch some configuration selects, with no nested or statement-level
+conditional. Neither shows that the owner environments are upstream's: `branchScope`,
+for one, does not shadow imports. So it never makes a failure decisive, and a module it
+admits is accepted only through `commutesWithConfigurations` as well. -/
+def heuristicAdmits (m : Module Loc) (vars : Conditions.Vars) (configs : List Conditions.Config) : Bool :=
   if !distinguishedDuplicate m then true else
   let conditionals := m.filterMap fun f => match f.desc with
     | .conditional c th el => some (c, th, el)
@@ -421,10 +426,49 @@ def stitchingMatches (m : Module Loc) (vars : Conditions.Vars) (configs : List C
       configs.any (Conditions.eval vars · c)
   | _ => false
 
-/-- A module with open conditionals: every configuration type-checked, the combined
-lowering, and that output validated in every configuration. -/
+/-- The explicit acceptance guard: in every configuration, the combined output with its
+`(@if …)` resolved (`specializeText`) encodes to the same binary as that configuration's
+own isolated lowering, up to the declarative element segment, which upstream omits from
+a module with conditionals and emits for a specialized one. Binaries are compared, not
+texts, so equivalent spellings agree (a guarded export is a separate `(export …)` field
+in the combined output and inline in an isolated one). A configuration where they
+differ is one where the combined lowering selected other declarations than an isolated
+lowering does. The guard does not show equality with upstream's stitched output: that
+also needs upstream's to commute the same way, which `tests/wax-full/text/stitch.py`
+checks on its fixtures but nothing proves in general. -/
+def commutesWithConfigurations (o : Options) (vars : Conditions.Vars)
+    (lowered : List (Conditions.Config × Text.Module)) (t : Text.Module) : Bool :=
+  let undeclared (m : Text.Module) : Text.Module :=
+    { m with fields := m.fields.filter fun | .elem _ _ _ .declare => false | _ => true }
+  let bytes (m : Text.Module) : Option ByteArray := do
+    let out ← (Resolve.module_ (resolveOptions o) m).toOption
+    (Binary.outputBytes out).toOption
+  lowered.all fun (ρ, tρ) =>
+    match bytes (specializeText (fun c => Conditions.eval vars ρ (ofTextCond c)) t),
+        bytes (undeclared tρ) with
+    | some a, some b => a.data == b.data
+    | _, _ => false
+
+/-- How an undecided invalid combined output is reported. Upstream may reject such a
+module with a type error (its own stitched output invalid) before any refusal to emit
+it, so in plain WAT and binary this stays unsupported rather than becoming the refusal. -/
+def stitchedInvalid : String := "the combined output is invalid in a configuration"
+
+/-- Whether `lowerConditional`'s error must be reported as such in plain WAT and binary,
+before the refusal to emit open conditionals: a configuration's type error, which is
+upstream's too, or an undecided invalid combined output. -/
+def reportedBeforeRefusal : Error → Bool
+  | .typing _ => true
+  | .unsupported "module" msg => msg.startsWith stitchedInvalid
+  | _ => false
+
+/-- A module with open conditionals: every configuration type-checked on its own (the
+only source of rejections), then the combined lowering, accepted only when it is
+validated in every configuration, admitted by the heuristic, and commutes with every
+configuration's isolated lowering; otherwise unsupported, with the reason. -/
 def lowerConditional (o : Options) (m : Module Loc) : Except Error Text.Module := do
-  let (vars, configs) ← checkConfigurations o m
+  let (vars, lowered) ← checkConfigurations o m
+  let configs := lowered.map (·.1)
   -- Every configuration is well typed, but the combined lowering elaborates all
   -- branches over the union of their declarations. Its failure proves nothing about
   -- where the fault is: the observed case is a branch contradictory guards make
@@ -436,22 +480,22 @@ def lowerConditional (o : Options) (m : Module Loc) : Except Error Text.Module :
       | .typing msg => throw (.unsupported "module"
           s!"combined conditional lowering failed after each configuration type-checked: {msg} (module lane)")
       | e => throw e
-  -- The stitched output is upstream's, and its rejection upstream's, only when this
-  -- stitching is known to be upstream's (`stitchingMatches`). Otherwise neither outcome
-  -- is decided: a failure may be a wrong rejection, and a pass may still select a
-  -- different branch's declaration than upstream's owner runs (a subtype result, say,
-  -- giving a local a different type), so the output could differ.
-  let agrees := stitchingMatches m vars configs
+  -- Every rejection has come from a configuration typed on its own. The combined output
+  -- is a different object: its failure in a configuration may come from a declaration
+  -- selected otherwise than upstream's owner runs select it, so it is never decisive.
   match checkStitched o m vars configs t with
-  | .error (.typing msg) =>
-    if agrees then throw (.typing msg)
-    else throw (.unsupported "module"
-      s!"the combined output is invalid in a configuration ({msg}), and its stitching may differ from upstream's owner runs; not decided (module lane)")
+  | .error (.typing msg) => throw (.unsupported "module"
+      s!"{stitchedInvalid} ({msg}) after each configuration type-checked on its own; owner-run selection is not implemented, so this is not decided (module lane)")
   | .error e => throw e
-  | .ok () =>
-    unless agrees do
-      throw (.unsupported "module"
-        "a name is declared in several conditional branches, and the declaration each use selects may differ from upstream's owner runs; owner-run selection is not implemented (module lane)")
+  | .ok () => pure ()
+  -- A valid combined output is not a correctness claim either: the heuristic must admit
+  -- it, and it must commute with every configuration's isolated lowering.
+  unless heuristicAdmits m vars configs do
+    throw (.unsupported "module"
+      "a name is declared in several conditional branches, and the declaration each use selects may differ from upstream's owner runs; owner-run selection is not implemented (module lane)")
+  unless commutesWithConfigurations o vars lowered t do
+    throw (.unsupported "module"
+      "the combined output, resolved in a configuration, differs from that configuration's own lowering; owner-run selection is not implemented (module lane)")
   return t
 
 /-- **Wax bytes → WebAssembly binary.** -/
@@ -464,8 +508,9 @@ def compile (o : Options) (src : ByteArray) : Except Error ByteArray := do
     -- that still has conditionals (`Conditional_in_binary`): an error in a
     -- configuration comes first, and the refusal holds whatever the exploration covers.
     match lowerConditional o m with
-    | .error e@(.typing _) => throw e
-    | _ => throw (.resolve "Conditional annotations cannot be emitted to the WebAssembly binary format.")
+    | .error e => if reportedBeforeRefusal e then throw e else
+        throw (.resolve "Conditional annotations cannot be emitted to the WebAssembly binary format.")
+    | .ok _ => throw (.resolve "Conditional annotations cannot be emitted to the WebAssembly binary format.")
   let out ← toOutput o m
   (Binary.outputBytes out).mapError .encode
 
@@ -479,8 +524,9 @@ def compileWat (o : Options) (mode : Wat.Mode) (src : ByteArray) : Except Error 
   if mode == .plain then
     -- As in binary, an error in a configuration comes before the refusal.
     match lowerConditional o m with
-    | .error e@(.typing _) => throw e
-    | _ => throw (.resolve "A conditional annotation cannot be desugared to plain WebAssembly text.")
+    | .error e => if reportedBeforeRefusal e then throw e else
+        throw (.resolve "A conditional annotation cannot be desugared to plain WebAssembly text.")
+    | .ok _ => throw (.resolve "A conditional annotation cannot be desugared to plain WebAssembly text.")
   let t ← lowerConditional o m
   (Wat.renderModule mode t).mapError .encode
 

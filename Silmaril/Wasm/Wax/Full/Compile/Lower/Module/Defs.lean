@@ -477,7 +477,10 @@ def typeInfo (types : List (String × SubType)) : TypeInfo :=
 /-- A branch's own declarations first: its type definitions (and their recursion
 groups), aliases, function signatures, tags, memories, tables and element segments
 shadow those of other branches while it is lowered. This approximates upstream's owner
-runs; `Pipeline.stitchingMatches` decides when the approximation is exact. -/
+runs. It does not shadow imported declarations (globals are scoped by lowering order
+instead), so an import in one branch can lose to another branch's definition of the
+same name. `Pipeline.lowerConditional`
+never treats it as exact (`Pipeline.heuristicAdmits`, `Pipeline.commutesWithConfigurations`). -/
 def branchScope (types : List (String × SubType)) (fs : List (Located (ModuleField Loc)))
     (env : ModuleEnv) : Except String ModuleEnv := do
   let groups := fs.filterMap fun f => match f.desc with | .type_ r => some r | _ => none
