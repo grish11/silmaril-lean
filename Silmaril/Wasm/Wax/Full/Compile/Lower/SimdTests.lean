@@ -67,7 +67,7 @@ before the integrator's lanes (control, calls). -/
 def elabLanes : List ElabLane := Elab.Simd.lane :: Elab.lanes
 def lowerLanes : List LowerLane := Lower.Simd.lane :: Lower.lanes
 
-def elabT (i : Instr Loc) : ElabM TypedInstr := Elab.elabWith elabLanes i
+def elabT (i : Instr Loc) : ElabM TypedInstr := Elab.elabWith { lanes := elabLanes } i
 def lowerT (i : TypedInstr) : LowerM (List TInstr) := Lower.lowerWith lowerLanes i
 
 def elabFuncT (params : List (String × ValType)) (results : List ValType)
@@ -579,22 +579,22 @@ checked by `tests/wax-full/simd/check.sh`). -/
 
 /-! ## Lane order in the shared dispatcher
 
-The SIMD lane registered **after** the integrator's lanes (control, calls). Today's calls
-lane takes only direct calls and the numeric methods, whose names are disjoint from the
-vector ops (`Thms.names_disjoint`), so the order does not matter yet. It will once the
+The SIMD lane registered **after** the integrator's lanes (control, numeric methods, the
+interim direct calls). The numeric methods' names are disjoint from the vector ops
+(`Thms.names_disjoint`), so the order does not matter yet. It will once the
 calls lane of #7746 (which takes every method call nobody claimed) is registered: the SIMD
 lane must then come before it. -/
 
 def elabLate (params : List (String × ValType)) (body : Instr Loc) : String :=
   match Elab.run {} (do
       for (n, t) in params do bindLocal n (← fresh (.valtype ⟨t, none⟩)) l
-      Elab.elabWith (Elab.lanes ++ [Elab.Simd.lane]) body) with
+      Elab.elabWith { lanes := Elab.lanes ++ [Elab.Simd.lane] } body) with
   | .ok _ => "ok"
   | .error d => d.message
 
 #guard elabLate [v] (call (get "v") "add_i32x4" [get "v"]) == "ok"
 #guard elabLate [] (v128 "i32x4" [int "1", int "2", int "3", int "4"]) == "ok"
--- A scalar numeric method is still the calls lane's, in either order.
+-- A scalar numeric method is still the numeric lane's (`Elab.Methods`), in either order.
 #guard elabLate [("x", .f32)] (call (get "x") "sqrt" []) == "ok"
 #guard elabLate [] (v128 "foo" []) == "There is no 'v128::foo' intrinsic."
 
