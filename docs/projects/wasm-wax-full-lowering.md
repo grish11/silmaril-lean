@@ -815,7 +815,9 @@ The full compiler does the same for module-level and statement-level conditional
   (`REJECTED`) pins three such sources: the reference's error and the candidate's exact
   line, without `-D` and under every assignment. Should one reach the lowering in owner
   mode, it is reported ("a conditional in a global initializer under owner scopes"),
-  never elaborated across runs. An owner run's environment that cannot be collected is
+  never elaborated across runs. `Pipeline.Tests` reaches that guard directly by
+  lowering the parsed `do`-block source under owner scopes. The guard fires there; the
+  same AST lowered without owner scopes gets the constant-expression rejection. An owner run's environment that cannot be collected is
   reported naming the run ("the environment of owner run N cannot be collected"), and
   `Pipeline.Tests` pins that message.
 

@@ -792,6 +792,22 @@ def stmtSrc' : String := "fn f(x: i32) -> i32 { #[if(p)] { x; } #[else] { 1; } }
   some ("(@if $p\n  (@then (global $g i64 i64.const 1))\n  (@else (global $g i32 i32.const 2))\n)\n" ++
     "(func $f (export \"f\") (result i32)\n  (@if $p (@then i32.const 0) (@else global.get $g i32.const 1 i32.add))\n)\n")
 
+-- The owner-mode guard for a conditional in a global initializer, reached directly: the
+-- `do` block parses (only typing rejects it, "Only constant expressions are allowed
+-- here", in both compilers), so the parsed AST is lowered under owner scopes. The guard
+-- fires before any elaboration; without owner scopes the same AST reaches the
+-- constant-expression check instead. The supported domain is unchanged.
+def globalInitBlock : String := "const g: i32 = do { #[if(p)] { 1; } #[else] { 2; } };\n"
+#guard match lowerWithOwners globalInitBlock { primary := fun _ => some true, owner := fun _ _ => none } with
+  | .error msg => (msg.splitOn "not lowered yet: a conditional in a global initializer under owner scopes").length == 2 &&
+      (classify msg matches .unsupported "module" _)
+  | .ok _ => false
+#guard match frontEndString {} globalInitBlock with
+  | .ok m => match Lower.lowerModule m {} with
+    | .error msg => (msg.splitOn "Only constant expressions are allowed here").length == 2
+    | .ok _ => false
+  | .error _ => false
+
 -- Completeness inside a dead branch (`cond/owner/dead_nested.wax`): run 0 takes the
 -- outer else; forced run 1 the dead outer then-branch and the inner else; forced run 2,
 -- replaying run 1, the inner then-branch. Every branch has an owner.
