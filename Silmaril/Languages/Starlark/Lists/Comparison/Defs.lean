@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Languages.Starlark.Lists.Defs
+public import Init.Data.String.Search
 
 @[expose] public section
 
@@ -31,10 +32,14 @@ def SequenceKind.locate : Value → Option (SequenceKind × Address)
 inductive MembershipTarget where
   | sequence (kind : SequenceKind) (address : Address)
   | dictionary (address : Address)
+  | string (text : String)
+  | range (span : RangeValue)
   | unsupported
 
 def MembershipTarget.ofValue : Value → MembershipTarget
   | .dict address => .dictionary address
+  | .string text => .string text
+  | .range span => .range span
   | value =>
     match SequenceKind.locate value with
     | some (kind, address) => .sequence kind address
@@ -55,6 +60,7 @@ def SequenceKind.elements (kind : SequenceKind) (heap : Heap) (address : Address
 inductive Pair where
   | scalars (left right : Starlark.Value)
   | strings (left right : String)
+  | byteStrings (left right : Array UInt8)
   | sequences (kind : SequenceKind) (left right : Address)
   | dictionaries (left right : Address)
   | different
@@ -63,6 +69,8 @@ inductive Pair where
 def Pair.ofValues : Value → Value → Pair
   | .scalar a, .scalar b => .scalars a b
   | .string a, .string b => .strings a b
+  | .rawString a, .rawString b => .byteStrings a.bytes b.bytes
+  | .stringElems a, .stringElems b => .byteStrings a b
   | .tuple a, .tuple b => .sequences .tuple a b
   | .list a, .list b => .sequences .list a b
   | .dict a, .dict b => .dictionaries a b
@@ -76,6 +84,17 @@ def Pair.ofValues : Value → Value → Pair
   | .dict _, .string _ | .string _, .dict _
   | .dict _, .list _ | .list _, .dict _
   | .dict _, .tuple _ | .tuple _, .dict _ => .different
+  | .rawString _, .scalar _ | .scalar _, .rawString _
+  | .rawString _, .string _ | .string _, .rawString _
+  | .rawString _, .list _ | .list _, .rawString _
+  | .rawString _, .tuple _ | .tuple _, .rawString _
+  | .rawString _, .dict _ | .dict _, .rawString _
+  | .rawString _, .stringElems _ | .stringElems _, .rawString _
+  | .stringElems _, .scalar _ | .scalar _, .stringElems _
+  | .stringElems _, .string _ | .string _, .stringElems _
+  | .stringElems _, .list _ | .list _, .stringElems _
+  | .stringElems _, .tuple _ | .tuple _, .stringElems _
+  | .stringElems _, .dict _ | .dict _, .stringElems _ => .different
   | _, _ => .unsupported
 
 /-- The Boolean read by scalar `==`, including exact mixed numeric comparison. -/
@@ -134,6 +153,7 @@ def equalAt (heap : Heap) : Nat → Value → Value → Except Error Bool
     match Pair.ofValues left right with
     | .scalars a b => .ok (scalarEqual a b)
     | .strings a b => .ok (decide (a = b))
+    | .byteStrings a b => .ok (decide (a = b))
     | .different => .ok false
     | .unsupported => .error (.comparisonType left right)
     | .sequences kind a b => do
@@ -155,15 +175,67 @@ def probeKeys (heap : Heap) (depth : Nat) (key : Value) (candidates : List Entry
     Except Error (Option Entry) :=
   probe (fun entry => equalAt heap depth key entry.key) candidates
 
-/-- Sequences test their elements in order. Dictionaries test key presence
-and retain the checked lookup error. -/
+def stringContains (text : String) : Value → Except Error Bool
+  | .string needle => .ok (text.contains needle)
+  | needle => .error (.stringMembershipNeedle needle)
+
+/-- Range members are integers. A binary64 needle can match only by exact
+numeric equality with such an integer. -/
+def rangeContains (span : RangeValue) : Value → Except Error Bool
+  | .scalar (.int value) => .ok (span.contains value)
+  | .scalar (.float bits) => .ok ((Binary64.decode bits).exactInt?.any span.contains)
+  | needle => .error (.rangeMembershipNeedle needle)
+
+/-- Lists and tuples scan their elements. Dictionaries retain checked key
+errors. Strings and ranges use their value-level membership operations. -/
 def containsAt (heap : Heap) (depth : Nat) (needle target : Value) : Except Error Bool :=
   match MembershipTarget.ofValue target with
   | .sequence kind address => do
     let fields ← kind.elements heap address
     scan (fun field => equalAt heap depth field needle) true fields
   | .dictionary address => Option.isSome <$> lookupDictionary heap address needle
+  | .string text => stringContains text needle
+  | .range span => rangeContains span needle
   | .unsupported => .error (.membershipTarget target)
+
+/-- Scalar order shares the exact numeric and Boolean comparator. Strings
+use lexicographic order in the well-formed UTF-8 profile. -/
+def ordered (op : OrderOp) (left right : Value) : Except Error Bool :=
+  match left, right with
+  | .scalar a, .scalar b =>
+    match a.orderedCompare b with
+    | some order => .ok (op.test order)
+    | none => .error (.comparisonType left right)
+  | .string a, .string b => .ok (op.test (compare a b))
+  | .rawString a, .rawString b => .ok (op.test (compare a.bytes.toList b.bytes.toList))
+  | .rawString a, .string b => .ok (op.test (compare a.bytes.toList b.toUTF8.data.toList))
+  | .string a, .rawString b => .ok (op.test (compare a.toUTF8.data.toList b.bytes.toList))
+  | _, _ => .error (.comparisonType left right)
+
+/-- Check equality along the common prefix. Only the first unequal pair uses
+the requested ordering. If all paired fields are equal, length decides. -/
+def lexicographic {α : Type} (op : OrderOp) (equal order : α → α → Except Error Bool) :
+    List α → List α → Except Error Bool
+  | [], [] => .ok (op.test .eq)
+  | [], _ :: _ => .ok (op.test .lt)
+  | _ :: _, [] => .ok (op.test .gt)
+  | x :: xs, y :: ys =>
+    match equal x y with
+    | .error error => .error error
+    | .ok false => order x y
+    | .ok true => lexicographic op equal order xs ys
+
+/-- Each field comparison, whether equality or ordering, uses one less
+level than its containing sequence. Siblings use the same smaller budget. -/
+def orderedAt (heap : Heap) (op : OrderOp) : Nat → Value → Value → Except Error Bool
+  | 0, _, _ => .error .comparisonDepth
+  | depth + 1, left, right =>
+    match Pair.ofValues left right with
+    | .sequences kind a b => do
+      let xs ← kind.elements heap a
+      let ys ← kind.elements heap b
+      lexicographic op (equalAt heap depth) (orderedAt heap op depth) xs ys
+    | _ => ordered op left right
 
 def evaluate (heap : Heap) (op : ComparisonOp) (left right : Value) : Except Error Bool :=
   match op with
@@ -171,6 +243,7 @@ def evaluate (heap : Heap) (op : ComparisonOp) (left right : Value) : Except Err
   | .ne => (! ·) <$> equalAt heap defaultDepth left right
   | .mem => containsAt heap defaultDepth left right
   | .notMem => (! ·) <$> containsAt heap defaultDepth left right
+  | .ordered op => orderedAt heap op defaultDepth left right
 
 def finish (out : Except Error Bool) : Meaning Value :=
   fromExcept (out.map fun flag => .scalar (.bool flag))

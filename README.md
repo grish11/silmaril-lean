@@ -68,6 +68,9 @@ them, writes a canonical SQLite database and a static page that explores it. The
 silmaril's own project is published from `main` at
 <https://hiloopai.github.io/silmaril-lean/> (`.github/workflows/pages.yml`).
 
+The [email guide](Silmaril/Formats/Email/README.md) covers whole .eml readings,
+MIME content trees and verified mailbox queries.
+
 ## Check and explore
 
 `make check` compiles every included Lean library module, builds the tools and
@@ -98,6 +101,7 @@ longer proofs under `Silmaril/Proofs/`.
   `sha256-cli` filter and `sha256sum-min`, a libc-free reimplementation of GNU
   coreutils 9.4 `sha256sum`, each proved end to end from its executable bytes
 - [Library design](docs/design.md) and [contributing rules](AGENTS.md)
+- [Silmaril conventions](docs/conventions/README.md): standard choices for bytes, parsers, and numbers
 - [Bibliography and artifact hashes](references.bib)
 
 ## Coming next

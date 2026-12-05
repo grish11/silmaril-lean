@@ -1,20 +1,25 @@
 module
 
 meta import Lean.Elab.Tactic.Cbv
+import all Init.Data.Array.BinSearch
 import all Silmaril.Languages.Rust.Frontend.Items
 import all Silmaril.Languages.Rust.Grammar.Attribute
 import all Silmaril.Languages.Rust.Grammar.Defs
+import all Silmaril.Languages.Rust.Grammar.Generics
 import all Silmaril.Languages.Rust.Grammar.Items
 import all Silmaril.Languages.Rust.Grammar.ItemSequence
 import all Silmaril.Languages.Rust.Grammar.MacroInvocation
 import all Silmaril.Languages.Rust.Grammar.ModuleBody.Defs
 import Silmaril.Languages.Rust.Grammar.ModuleBody.Thms
+import Silmaril.Languages.Rust.Grammar.TupleStruct.Thms
+import all Silmaril.Languages.Rust.Frontend.Defs
 import all Silmaril.Languages.Rust.Grammar.Parser
 import all Silmaril.Languages.Rust.Grammar.SimplePath
 import all Silmaril.Languages.Rust.Grammar.Visibility.Defs
 import Silmaril.Languages.Rust.Grammar.Visibility.Thms
 import all Silmaril.Languages.Rust.Token.Group
 import all Silmaril.Languages.Rust.Token.Lex
+import all Silmaril.Languages.Rust.Token.UnicodeXid
 meta import Silmaril.Languages.Rust.Frontend.Items
 
 /-! # General item AST and diagnostic regressions from source -/
@@ -41,6 +46,79 @@ private def bareAttr (start : Nat) (spelling : String) (inner : Bool := false) :
     if inner then .inner ⟨start + 1, bracket⟩ else .outer,
     ⟨bracket, bracket + 1⟩, ⟨bracket + 2, bracket + 3⟩, none,
     attrPath ⟨bracket + 1, bracket + 2⟩ spelling, .bare⟩
+
+private def tupleStruct : StructItem :=
+  ⟨⟨12, 54⟩, ⟨12, 18⟩, name 19 20 "T", .tuple ⟨20, 21⟩ ⟨52, 53⟩
+    [⟨⟨[bareAttr 21 "a"], some (.restricted ⟨26, 29⟩ ⟨29, 30⟩ .crate ⟨30, 35⟩ ⟨35, 36⟩)⟩,
+        ⟨⟨37, 39⟩, .path ⟨37, 39⟩ (name 37 39 "u8") [], some ⟨39, 40⟩⟩⟩,
+      ⟨⟨[], some (.pub ⟨41, 44⟩)⟩,
+        ⟨⟨45, 51⟩, .tuple ⟨45, 51⟩ ⟨45, 46⟩ [.path ⟨46, 49⟩ (name 46 49 "u16") []]
+          [⟨49, 50⟩] ⟨50, 51⟩, some ⟨51, 52⟩⟩⟩] ⟨53, 54⟩⟩
+
+example : parseItemFile "mod m { pub struct T(#[a] pub(crate) u8, pub (u16,),); struct N {} struct U; }" =
+    .ok ⟨⟨0, 78⟩, [], [⟨⟨[], none⟩, .modItem ⟨⟨0, 78⟩, ⟨0, 3⟩, name 4 5 "m",
+      .inline ⟨6, 7⟩ ⟨77, 78⟩ []
+        [⟨⟨[], some (.pub ⟨8, 11⟩)⟩, .structItem tupleStruct⟩,
+          ⟨⟨[], none⟩, .structItem ⟨⟨55, 66⟩, ⟨55, 61⟩, name 62 63 "N", .named ⟨64, 65⟩ ⟨65, 66⟩ []⟩⟩,
+          ⟨⟨[], none⟩, .structItem ⟨⟨67, 76⟩, ⟨67, 73⟩, name 74 75 "U", .unit ⟨75, 76⟩⟩⟩]⟩⟩]⟩ := by cbv
+
+private def simpleTupleTail : List TokenTree :=
+  [.leaf ⟨15, 18⟩ (.word "fn")]
+
+private def simpleTupleTrees : List TokenTree :=
+  [.leaf ⟨0, 6⟩ (.word "struct"), .leaf ⟨7, 8⟩ (.word "S"),
+    .group .paren ⟨8, 9⟩ ⟨11, 12⟩ [.leaf ⟨9, 11⟩ (.word "u8")],
+    .leaf ⟨12, 13⟩ (.punct ';' .alone)] ++ simpleTupleTail
+
+private def simpleTuple : StructItem :=
+  ⟨⟨0, 13⟩, ⟨0, 6⟩, name 7 8 "S", .tuple ⟨8, 9⟩ ⟨11, 12⟩
+    [⟨⟨[], none⟩, ⟨⟨9, 11⟩, .path ⟨9, 11⟩ (name 9 11 "u8") [], none⟩⟩] ⟨12, 13⟩⟩
+
+private theorem simpleTupleDerivation : Grammar.TupleStructPrefix
+    (fun eof ts v suffix => Grammar.parseIdentPrefix eof ts = .ok (v, suffix))
+    (fun eof ts v suffix => Grammar.parseTupleFieldDecorationPrefix eof ts = .ok (v, suffix))
+    (fun eof ts v suffix => Grammar.parseTyPrefix eof ts = .ok (v, suffix))
+    18 simpleTupleTrees simpleTuple simpleTupleTail := by
+  apply Grammar.TupleStructPrefix.tuple
+    (input := simpleTupleTrees.drop 1) (keyword := ⟨0, 6⟩) (semi := ⟨12, 13⟩)
+    (children := [.leaf ⟨9, 11⟩ (.word "u8")])
+  · cbv
+  · apply Grammar.TupleFields.cons (fuel := 0) (tail := .empty)
+    apply Grammar.TupleFieldPrefix.field (ending := .eof) (value := .path ⟨9, 11⟩ (name 9 11 "u8") [])
+    all_goals cbv
+
+example : Grammar.parseTupleStructPrefix 18 simpleTupleTrees = .ok (simpleTuple, simpleTupleTail) :=
+  Grammar.parseTupleStructPrefix_iff.mpr simpleTupleDerivation
+
+example : Grammar.parseItemPrefix 18 simpleTupleTrees =
+    .ok (⟨⟨[], none⟩, .structItem simpleTuple⟩, simpleTupleTail) :=
+  Grammar.parseItemPrefix_of_tupleStruct (by cbv) simpleTupleDerivation
+
+example : (Item.structItem simpleTuple).span = ⟨0, 13⟩ := rfl
+
+example : parseItemFile "struct Z();" =
+    .ok ⟨⟨0, 11⟩, [], [⟨⟨[], none⟩,
+      .structItem ⟨⟨0, 11⟩, ⟨0, 6⟩, name 7 8 "Z", .tuple ⟨8, 9⟩ ⟨9, 10⟩ [] ⟨10, 11⟩⟩⟩]⟩ := by cbv
+
+example : (parseFile "struct Z();").isOk = false := by cbv
+example : (parseItemFile "fn f() { struct Z(); }").isOk = false := by cbv
+
+-- The closing parenthesis, following item, and enclosing module EOF give
+-- different failure locations. None may be silently eaten as a terminator.
+example : (["struct T(u8 u8);", "struct T(pub);", "struct T(u8)  ",
+    "struct T(u8) struct U;", "mod m { struct T() }"].map fun source =>
+      (parseItemFile source).mapError (fun d => (d.phase, d.code, d.span))) =
+    [.error (.parse, .expected, ⟨12, 14⟩), .error (.parse, .expected, ⟨12, 12⟩),
+     .error (.parse, .expected, ⟨14, 14⟩), .error (.parse, .expected, ⟨13, 19⟩),
+     .error (.parse, .expected, ⟨19, 19⟩)] := by cbv
+
+example : (parseItemFile "r#struct!();").isOk = true := by cbv
+example : (Grammar.parseTupleStructPrefix 13
+    [.leaf ⟨0, 8⟩ (.word "r#struct"), .leaf ⟨9, 10⟩ (.word "T"),
+      .group .paren ⟨10, 11⟩ ⟨11, 12⟩ [], .leaf ⟨12, 13⟩ (.punct ';' .alone)]).isOk = false := by cbv
+
+#print axioms Grammar.parseTupleStructPrefix_iff
+#print axioms Grammar.parseItemPrefix_of_tupleStruct
 
 private def mixedSource :=
   "/*é*/ //! crate\n#![a]\n/// record\n#[b(x)]\npub(crate) struct r#gen {\n" ++
@@ -248,10 +326,72 @@ example : itemPrefix "r#mod!{} mod m;" = .ok
       [.leaf ⟨9, 12⟩ (.word "mod"), .leaf ⟨13, 14⟩ (.word "m"),
         .leaf ⟨14, 15⟩ (.punct ';' .alone)]) := by cbv
 
+-- The final word in this payload falls outside the macro rule grammar.
+private def bracketDefinition : MacroRulesItem :=
+  ⟨⟨7, 56⟩, ⟨7, 18⟩, ⟨19, 20⟩, name 21 29 "東京" true,
+    ⟨.bracket, ⟨30, 31⟩, ⟨53, 54⟩,
+      [.group .paren ⟨31, 32⟩ ⟨39, 40⟩
+         [.leaf ⟨32, 33⟩ (.punct '$' .alone), .leaf ⟨33, 34⟩ (.word "x"),
+          .leaf ⟨34, 35⟩ (.punct ':' .alone), .leaf ⟨35, 39⟩ (.word "expr")],
+       .leaf ⟨41, 42⟩ (.punct '=' .joint), .leaf ⟨42, 43⟩ (.punct '>' .alone),
+       .group .brace ⟨44, 45⟩ ⟨47, 48⟩
+         [.leaf ⟨45, 46⟩ (.punct '$' .alone), .leaf ⟨46, 47⟩ (.word "x")],
+       .leaf ⟨48, 49⟩ (.punct ';' .alone), .leaf ⟨50, 53⟩ (.word "odd")]⟩,
+    some ⟨55, 56⟩⟩
+
+set_option maxRecDepth 4096 in
+example : itemPrefix "/*λ*/ macro_rules ! r#東京 [($x:expr) => {$x}; odd] ; struct Next;" = .ok
+    (⟨⟨[], none⟩, .macroRulesItem bracketDefinition⟩,
+      [.leaf ⟨57, 63⟩ (.word "struct"), .leaf ⟨64, 68⟩ (.word "Next"),
+       .leaf ⟨68, 69⟩ (.punct ';' .alone)]) := by cbv
+
+example : (Item.macroRulesItem bracketDefinition).span = ⟨7, 56⟩ := rfl
+
+#guard match parseItemFile "#![x] #[y] macro_rules! m {} macro_rules!{}" with
+  | .ok ⟨_, [_], [⟨⟨[_], none⟩, .macroRulesItem _⟩, ⟨⟨[], none⟩, .macroItem _⟩]⟩ => true
+  | _ => false
+
+example : itemPrefix "macro_rules! m {}; tail![];" = .ok
+    (⟨⟨[], none⟩, .macroRulesItem
+      ⟨⟨0, 17⟩, ⟨0, 11⟩, ⟨11, 12⟩, name 13 14 "m", ⟨.brace, ⟨15, 16⟩, ⟨16, 17⟩, []⟩, none⟩⟩,
+      [.leaf ⟨17, 18⟩ (.punct ';' .alone), .leaf ⟨19, 23⟩ (.word "tail"),
+       .leaf ⟨23, 24⟩ (.punct '!' .alone), .group .bracket ⟨24, 25⟩ ⟨25, 26⟩ [],
+       .leaf ⟨26, 27⟩ (.punct ';' .alone)]) := by cbv
+
+example : parseItemFile ("mod a { #![x] mod b { /// doc\n#[y] " ++
+      "macro_rules! union(() => {}); macro_rules!{} } struct S; }") = .ok
+    ⟨⟨0, 93⟩, [], [⟨⟨[], none⟩, .modItem ⟨⟨0, 93⟩, ⟨0, 3⟩, name 4 5 "a",
+      .inline ⟨6, 7⟩ ⟨92, 93⟩ [bareAttr 8 "x" true]
+        [⟨⟨[], none⟩, .modItem ⟨⟨14, 81⟩, ⟨14, 17⟩, name 18 19 "b",
+          .inline ⟨20, 21⟩ ⟨80, 81⟩ []
+            [⟨⟨[docAttr ⟨22, 29⟩ .outer "\" doc\"", bareAttr 30 "y"], none⟩, .macroRulesItem
+              ⟨⟨35, 64⟩, ⟨35, 46⟩, ⟨46, 47⟩, name 48 53 "union",
+                ⟨.paren, ⟨53, 54⟩, ⟨62, 63⟩, [.group .paren ⟨54, 55⟩ ⟨55, 56⟩ [],
+                  .leaf ⟨57, 58⟩ (.punct '=' .joint), .leaf ⟨58, 59⟩ (.punct '>' .alone),
+                  .group .brace ⟨60, 61⟩ ⟨61, 62⟩ []]⟩, some ⟨63, 64⟩⟩⟩,
+             ⟨⟨[], none⟩, .macroItem ⟨⟨⟨65, 79⟩, ⟨⟨65, 76⟩, none, ⟨⟨65, 76⟩, "macro_rules"⟩, []⟩,
+               ⟨76, 77⟩, ⟨.brace, ⟨77, 78⟩, ⟨78, 79⟩, []⟩⟩, none⟩⟩]⟩⟩,
+         ⟨⟨[], none⟩, .structItem ⟨⟨82, 91⟩, ⟨82, 88⟩, name 89 90 "S", .unit ⟨90, 91⟩⟩⟩]⟩⟩]⟩ := by cbv
+
 private def issue {α : Type} (result : Except Diagnostic α) : Option (Phase × ErrorCode × Span) :=
   match result with
   | .ok _ => none
   | .error d => some (d.phase, d.code, d.span)
+
+example : issue (parseItemFile "macro_rules! m {};") = some (.parse, .expected, ⟨17, 18⟩) := by cbv
+example : issue (itemPrefix "macro_rules! m () /*λ*/") = some (.parse, .expected, ⟨24, 24⟩) := by cbv
+example : issue (itemPrefix "macro_rules! m [] struct S;") = some (.parse, .expected, ⟨18, 24⟩) := by cbv
+example : issue (itemPrefix "macro_rules! m {") = some (.group, .unclosedGroup, ⟨16, 16⟩) := by cbv
+example : issue (itemPrefix "macro_rules! m [}") = some (.group, .mismatchedClose, ⟨16, 17⟩) := by cbv
+example : issue (itemPrefix "macro_rules! r#self {}") = some (.lex, .invalidLexeme, ⟨13, 19⟩) := by cbv
+example : issue (parseItemFile "pub macro_rules! m {}") = some (.parse, .unsupported, ⟨0, 3⟩) := by cbv
+example : issue (parseItemFile "pub(crate) macro_rules! m {}") = some (.parse, .unsupported, ⟨0, 10⟩) := by cbv
+example : issue (parseItemFile "pub(in crate) macro_rules! m {}") = some (.parse, .unsupported, ⟨0, 13⟩) := by cbv
+example : issue (parseItemFile "mod a { macro_rules! m () } ;") = some (.parse, .expected, ⟨26, 26⟩) := by cbv
+example : issue (parseItemFile "mod a { macro_rules! m } struct Tail;") = some (.parse, .expected, ⟨23, 23⟩) := by cbv
+example : issue (parseItemFile "mod a { macro_rules! m {}; }") = some (.parse, .expected, ⟨25, 26⟩) := by cbv
+example : issue (parseItemFile "mod a { macro_rules! m {} #![a] }") =
+    some (.parse, .unsupported, ⟨26, 31⟩) := by cbv
 
 example : issue (parseItemFile "struct S; #![a]") = some (.parse, .unsupported, ⟨10, 15⟩) := by cbv
 example : issue (parseItemFile "#[a] #![b] struct S;") = some (.parse, .unsupported, ⟨5, 10⟩) := by cbv
@@ -274,8 +414,6 @@ example : issue (parseItemFile "use a::b") = some (.parse, .expected, ⟨8, 8⟩
 example : issue (parseItemFile "enum E { A B }") = some (.parse, .expected, ⟨11, 12⟩) := by cbv
 example : issue (parseItemFile "enum E { A,, }") = some (.parse, .expected, ⟨11, 12⟩) := by cbv
 example : issue (parseItemFile "enum E { , }") = some (.parse, .expected, ⟨9, 10⟩) := by cbv
-example : issue (parseItemFile "enum E<T> { A }") = some (.parse, .unsupported, ⟨6, 7⟩) := by cbv
-example : issue (parseItemFile "enum E where T: X { A }") = some (.parse, .unsupported, ⟨7, 12⟩) := by cbv
 example : issue (parseItemFile "enum E { A = 1 }") = some (.parse, .unsupported, ⟨11, 12⟩) := by cbv
 example : issue (parseItemFile "enum E { A() = 1 }") = some (.parse, .unsupported, ⟨13, 14⟩) := by cbv
 example : issue (parseItemFile "enum E { A { x T } }") = some (.parse, .expected, ⟨15, 16⟩) := by cbv
@@ -312,7 +450,6 @@ example : issue (parseItemFile "crate: :m!();") = some (.parse, .expected, ⟨5,
 example : issue (parseItemFile "gen!();") = some (.parse, .expected, ⟨0, 3⟩) := by cbv
 example : issue (parseItemFile "Self::m!();") = some (.parse, .expected, ⟨0, 4⟩) := by cbv
 example : issue (parseItemFile "fn!();") = some (.parse, .expected, ⟨2, 3⟩) := by cbv
-example : issue (parseItemFile "macro_rules! m {}") = some (.parse, .expected, ⟨13, 14⟩) := by cbv
 example : issue (parseItemFile "macro m() {}") = some (.parse, .expected, ⟨0, 5⟩) := by cbv
 example : issue (parseItemFile "struct S { m!() }") = some (.parse, .expected, ⟨12, 13⟩) := by cbv
 example : issue (parseItemFile "fn f() { m!(); }") = some (.parse, .expected, ⟨10, 11⟩) := by cbv

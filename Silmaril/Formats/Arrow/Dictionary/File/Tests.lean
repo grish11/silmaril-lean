@@ -2,6 +2,7 @@ module
 
 import Silmaril.Data.IncludeBytes
 import Silmaril.Formats.Arrow.Dictionary.File.Defs
+import Silmaril.Formats.Arrow.Dictionary.File.Delta.SchemaOnly.Defs
 
 namespace Silmaril.Formats.Arrow.Dictionary.File.Tests
 
@@ -16,9 +17,16 @@ private def emptyBytes : ByteArray :=
 private def deltaBytes : ByteArray :=
   include_bytes "../../../../../tests/formats/arrow-ipc/dictionary/file-delta.arrow"
 
+private def multiDeltaBytes : ByteArray :=
+  include_bytes "../../../../../tests/formats/arrow-ipc/dictionary/file-multi-delta.arrow"
+
+private def schemaOnlyBytes : ByteArray :=
+  include_bytes "../../../../../tests/formats/arrow-ipc/dictionary/file-schema-only.arrow"
+
 public def fixtures : List (String × ByteArray) :=
   [("dictionary/file-base.arrow", baseBytes), ("dictionary/file-empty.arrow", emptyBytes),
-    ("dictionary/file-delta.arrow", deltaBytes)]
+    ("dictionary/file-delta.arrow", deltaBytes), ("dictionary/file-multi-delta.arrow", multiDeltaBytes),
+    ("dictionary/file-schema-only.arrow", schemaOnlyBytes)]
 
 private def packed (bytes : ByteArray) : KBytes :=
   .leaf bytes.size (KBytes.leVal bytes.data.toList)
@@ -76,6 +84,178 @@ private def updateAsRecord (input : KBytes) : KBytes :=
   let records := input.slice 920 24 ++ input.slice 1000 24 ++ input.slice 944 24
   footer.slice 0 1152 ++ .leaf 8 (3 * 2^32) ++ records ++ .leaf 4 352 ++
     input.slice (input.len - 6) 6
+
+private def swapDescriptors (input : KBytes) (first second : Nat) : KBytes :=
+  let bytes := input.slice 0 first ++ input.slice second 24 ++
+    input.slice (first + 24) (second - first - 24) ++ input.slice first 24 ++
+    input.slice (second + 24) (input.len - second - 24)
+  packed bytes.toByteArray
+
+/-- Insert an aligned, explicit signed ID in the first delta table, advancing
+its RecordBatch reference and all later footer block offsets by eight bytes. -/
+private def wrongDeltaId (input : KBytes) : KBytes :=
+  let inserted := input.slice 0 736 ++ .leaf 8 0xffffffffffffffff ++ input.slice 736 (input.len - 736)
+  let metadata := patch (patch (patch (patch inserted 668 4 184) 716 2 22) 718 2 12) 732 4 24
+  patch (patch (patch (patch metadata 1592 4 192) 1608 8 1048) 1504 8 888) 1528 8 1248
+
+private def openDeltaIndex (input : KBytes) (limits : Delta.Limits := {}) : IO (Delta.Index limits input) :=
+  match Delta.readIndex limits input with
+  | .ok index => pure index
+  | .error error => throw (IO.userError s!"delta dictionary file index: {repr error}")
+
+private def expectDeltaErrorFrom {α : Type} (label : String) (expected : Delta.OpenError)
+    (result : Except Delta.OpenError α) : IO Unit :=
+  match result with
+  | .error actual => check s!"{label}: expected {repr expected}, got {repr actual}" (actual == expected)
+  | .ok _ => throw (IO.userError s!"{label}: unexpectedly accepted")
+
+private def expectDeltaError (label : String) (input : KBytes) (expected : Delta.OpenError)
+    (limits : Delta.Limits := {}) : IO Unit := do
+  expectDeltaErrorFrom label expected (Delta.readIndex limits input)
+  unless expected == .file (.footer (.unsupported .dictionary)) do
+    expectDeltaErrorFrom s!"{label} with schema-only admission" expected (Delta.readIndexOrSchemaOnly limits input)
+
+private def openWithSchemaOnly (input : KBytes) (limits : Delta.Limits := {}) :
+    IO (Delta.IndexOrSchemaOnly limits input) :=
+  match Delta.readIndexOrSchemaOnly limits input with
+  | .ok index => pure index
+  | .error error => throw (IO.userError s!"dictionary file or schema-only index: {repr error}")
+
+private def expectSchemaOnlyError (label : String) (input : KBytes) (expected : OpenError)
+    (limits : Delta.Limits := {}) : IO Unit :=
+  expectDeltaErrorFrom label (.file expected) (Delta.readIndexOrSchemaOnly limits input)
+
+/-- Retain only the empty record at byte 568 of the base fixture. Move its
+descriptor to slot zero and clear the dictionary vector. -/
+private def emptyRecordWithoutBase (base : KBytes) : KBytes :=
+  let bytes := base.slice 0 176 ++ base.slice 568 120 ++ base.slice 856 (base.len - 856)
+  let footer := patch (patch bytes 340 4 1) 420 4 0
+  patch (patch (patch footer 344 8 176) 352 4 120) 360 8 0
+
+private def runSchemaOnly : IO Unit := do
+  let input := packed schemaOnlyBytes
+  let limits : Delta.Limits := {
+    file.ipc := { metadataBytes := 172, bodyBytes := 0, rows := 0, batches := 0 }
+    file.wireBytes := 366, file.entries := 0, file.totalRows := 0
+    deltas := 0, dictionaryBytes := 0, dictionaryWork := 0 }
+  let opened ← openWithSchemaOnly input limits
+  let .schemaOnly index := opened | throw (IO.userError "schema-only file fabricated a base")
+  check "PyArrow schema, zero footer descriptor counts, and EOS extents"
+    (opened.field == ⟨"label", true, 0, true⟩ && index.schemaEnd == 176 &&
+      index.span.start == 184 && index.span.length == 172 && input.len == 366 &&
+      input.read 12 4 == 160 && input.read 176 8 == 0xffffffff &&
+      input.read 212 4 == 12 && input.read 216 4 == 4 &&
+      input.read 220 4 == 0 && input.read 224 4 == 0)
+  check "schema-only observation contains no dictionary cells or batches"
+    (opened.dictionary.isNone && opened.observe == ⟨[], none⟩)
+  for ordinal in [0, 1, 100] do
+    check s!"schema-only lookup {ordinal}" ((opened.readBatchAt ordinal).toOption == some none)
+  let absentVectors ← openWithSchemaOnly (patch (patch input 196 2 0) 198 2 0) limits
+  check "omitted footer vectors also denote zero descriptors"
+    (absentVectors.dictionary.isNone && absentVectors.observe == opened.observe)
+  expectOpenError "strict file index requires a base" input (.footer (.unsupported .dictionary))
+  expectDeltaError "delta file index requires a base" input (.file (.footer (.unsupported .dictionary)))
+  let emptyBase ← openWithSchemaOnly (packed emptyBytes)
+  check "a present empty base is distinct from no base" (emptyBase.dictionary == some #[])
+
+  let emptyRecord := emptyRecordWithoutBase (packed baseBytes)
+  expectSchemaOnlyError "even a zero-row record requires a base" emptyRecord
+    (.block (.record 0) 176 .missingDictionary)
+  expectSchemaOnlyError "record count cap still applies without a base" emptyRecord
+    (.footer (.limit .batches)) { file.ipc.batches := 0 }
+  expectSchemaOnlyError "record descriptor extent still applies without a base"
+    (patch emptyRecord 344 8 (2^63)) (.footer (.malformed .flatbuffer))
+  expectSchemaOnlyError "schema-only dictionary vector extent" (patch input 224 4 0xffffffff)
+    (.footer (.malformed .flatbuffer))
+  expectSchemaOnlyError "schema-only record vector extent" (patch input 220 4 0xffffffff)
+    (.footer (.malformed .flatbuffer))
+  expectSchemaOnlyError "schema-only wire cap" input .wireLimit { limits with file.wireBytes := 365 }
+  expectSchemaOnlyError "schema-only footer byte cap" input (.footer (.limit .metadataBytes))
+    { limits with file.ipc.metadataBytes := 171 }
+  expectSchemaOnlyError "schema-only message byte cap" (patch input 12 4 176)
+    (.schema (.limit .metadataBytes)) limits
+  expectSchemaOnlyError "embedded schema and footer must agree" (patch input 116 1 0x58)
+    (.schema (.malformed .schemaOrder))
+  expectSchemaOnlyError "schema-only continuation marker" (patch input 176 4 0)
+    (.eos 176 (.malformed .continuation))
+  expectSchemaOnlyError "schema-only EOS cannot be a message" (patch input 180 4 8)
+    (.eos 176 (.malformed .trailingBytes))
+  let extra := input.slice 0 184 ++ .leaf 8 0 ++ input.slice 184 (input.len - 184)
+  expectSchemaOnlyError "unlisted bytes before footer" extra (.eos 176 (.malformed .trailingBytes))
+  IO.println "Arrow IPC V5 schema-only dictionary files: zero descriptors, absent lookups and localized refusals passed"
+
+private def runDeltas : IO Unit := do
+  let multi := packed multiDeltaBytes
+  let limits : Delta.Limits := {
+    file.entries := 5, file.totalRows := 9, deltas := 2, dictionaryBytes := 72, dictionaryWork := 11 }
+  let index ← openDeltaIndex multi limits
+  let batches : List Stream.Batch :=
+    [⟨[some 0, none, some 1], [some "é", none, some ""]⟩, ⟨[], []⟩,
+      ⟨[some 2, some 3, some 0], [some "雪", none, some "é"]⟩,
+      ⟨[some 4, some 2, some 1], [some "😀", some "雪", some ""]⟩]
+  check "exact multi-delta footer order and final dictionary"
+    (index.footer.base == ⟨176, 176, 24⟩ && index.footer.deltas == [⟨664, 184, 32⟩, ⟨1040, 184, 16⟩] &&
+      index.dictionary.toList == [some "é", some "", some "雪", none, some "😀"])
+  for n in [3, 0, 4, 2, 1] do
+    check s!"delta dictionary file lookup {n}" ((index.readBatchAt n).toOption == some batches[n]?)
+  check "delta dictionary file observation" (index.observe == ⟨batches, none⟩)
+  let withSchemaOnly ← openWithSchemaOnly multi limits
+  check "schema-only admission preserves multi-delta lookup"
+    (withSchemaOnly.dictionary == some index.dictionary && withSchemaOnly.observe == index.observe &&
+      (withSchemaOnly.readBatchAt 3).toOption == some batches[3]?)
+  let baseOnly ← openDeltaIndex (packed baseBytes) { deltas := 0 }
+  check "delta profile admits a base alone" (baseOnly.observe == ⟨expected, none⟩)
+  expectOpenError "strict reader refuses two deltas" multi (.footer (.unsupported .dictionary))
+
+  let reordered ← openDeltaIndex (swapDescriptors multi 1576 1600) { limits with dictionaryWork := 10 }
+  check "dictionary footer order can differ from physical order"
+    (reordered.dictionary.toList == [some "é", some "", some "😀", some "雪", none] &&
+      (reordered.readBatchAt 2).toOption == some (some ⟨[some 2, some 3, some 0], [some "😀", some "雪", some "é"]⟩))
+  let forward ← openDeltaIndex (patch multi 528 4 4)
+  check "first record can look up an entry from the last delta"
+    ((forward.readBatchAt 0).toOption == some (some ⟨[some 4, none, some 1], [some "😀", none, some ""]⟩))
+  let malformed ← openDeltaIndex (patch multi 1024 4 0xffffffff)
+  let failure : BatchError := ⟨880, .negativeIndex 0 (-1)⟩
+  let .error indexedFailure := malformed.readBatchAt 2
+    | throw (IO.userError "malformed delta-profile record unexpectedly decoded")
+  check "first record failure retains the empty batch and its ordinal"
+    (malformed.observe == ⟨batches.take 2, some failure⟩ && indexedFailure == failure &&
+      (malformed.readBatchAt 3).toOption == some batches[3]?)
+
+  expectDeltaError "missing base descriptor" (patch multi 1548 4 0) (.file (.footer (.unsupported .dictionary)))
+  expectSchemaOnlyError "clearing the dictionary count leaves indexed records" (patch multi 1548 4 0)
+    (.block (.record 0) 376 .missingDictionary)
+  expectDeltaError "delta precedes base in footer" (swapDescriptors multi 1552 1576)
+    (.dictionary 0 664 .deltaWithoutBase)
+  expectDeltaError "a later full dictionary is a replacement" (patch multi 1107 1 0)
+    (.dictionary 2 1040 (.message .replacement))
+  expectDeltaError "wrong signed dictionary ID" (wrongDeltaId multi)
+    (.dictionary 1 664 (.message (.wrongId 0 (-1))))
+  expectDeltaError "record names a dictionary slot" (swapDescriptors multi 1496 1576)
+    (.dictionary 1 880 (.message .missingDictionary))
+  expectDeltaError "record descriptors must remain ordered" (swapDescriptors multi 1448 1472)
+    (.file (.descriptor (.record 0) 544 (.malformed .batchLayout)))
+  expectDeltaError "gap before delta" (patch multi 1600 8 1048)
+    (.dictionary 2 1048 (.descriptor (.malformed .batchLayout)))
+  expectDeltaError "delta descriptor metadata extent" (patch (patch multi 1608 4 192) 1616 8 8)
+    (.dictionary 2 1040 (.descriptor (.malformed .metadataLength)))
+  expectDeltaError "delta message body extent" (patch multi 1080 8 8)
+    (.dictionary 2 1040 (.descriptor (.malformed .bodyLength)))
+  expectDeltaError "delta count cap" multi (.file (.footer (.limit .batches))) { limits with deltas := 1 }
+  expectDeltaError "delta per-message body byte cap" multi
+    (.dictionary 1 664 (.message (.body (.limit .bodyBytes)))) { limits with file.ipc.bodyBytes := 31 }
+  let badBase := patch multi 368 1 255
+  expectDeltaError "dictionary decode reports the original frame" badBase
+    (.dictionary 0 176 (.message (.column (.malformed .invalidUtf8)))) limits
+  expectDeltaError "cumulative dictionary bytes cap checked before body decode" badBase
+    (.dictionary 2 1040 .dictionaryBytesLimit) { limits with dictionaryBytes := 71 }
+  expectDeltaError "cumulative entry cap checked before body decode" badBase
+    (.dictionary 2 1040 (.message .entryLimit)) { limits with file.entries := 4 }
+  expectDeltaError "cumulative dictionary work cap checked before body decode" badBase
+    (.dictionary 2 1040 .dictionaryWorkLimit) { limits with dictionaryWork := 10 }
+  expectDeltaError "aggregate row cap" multi (.file (.block (.record 3) 1240 .rowLimit))
+    { limits with file.totalRows := 8 }
+  IO.println "Arrow IPC V5 dictionary file deltas: footer order, final lookup, frame extents and preflight caps passed"
 
 public def run : IO Unit := do
   let base := packed baseBytes
@@ -144,5 +324,7 @@ public def run : IO Unit := do
     { ipc.rows := 5 }
   expectOpenError "aggregate row cap" base (.block (.record 2) 688 .rowLimit) { totalRows := 8 }
   IO.println "Arrow IPC V5 dictionary files: typed lookup, ordered prefix, descriptors and budgets passed"
+  runDeltas
+  runSchemaOnly
 
 end Silmaril.Formats.Arrow.Dictionary.File.Tests

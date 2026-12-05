@@ -414,6 +414,10 @@ for empty-CFG elimination and constructor-valued entry branches. Soundness
 for the full rewrite theory and its syntactic initial model remain open.
 [Ghalayini and Krishnaswami, *The Denotational Semantics of SSA*, §5](https://arxiv.org/abs/2411.09347)
 
+The [categorical reflection verdict](ssa-categorical-reflection.md) gives the
+typed witnesses for the default LambdaSSA and LetIter equations and the scope
+of the repaired LetIter completeness theorem.
+
 λSSA Kleisli agreement (`Silmaril.SSA.Isotope.LambdaSSA.Kleisli.Thms`).
 The direct monadic denotation threads a typed product of variable values
 and returns a typed destination from the label context. The graph comparison
@@ -775,6 +779,1634 @@ The continuation cannot jump back to its own label.
   ordered exit interface.
   [Witness and model obstruction](../../Silmaril/SSA/Isotope/Bridge/Acyclic/Positional/Capture/Institution/Rewrite/Thms.lean) ·
   [Existing independence proof](../../Silmaril/SSA/Isotope/LetIter/Categorical/Empty/Thms.lean)
+- The opt-in empty-sequencing repair `AbortEquiv false` is complete for
+  exact LetCase over `Ty α` at every primitive signature and every bound
+  context (`Stop.abortEquiv_iff_valid_general`). Argument and reply types are
+  arbitrary, so replies may contain atoms or be empty. The free context is
+  empty and every primitive is effectful. The model class is the compatible
+  distributive Freyd class `Reply.Valid` of the native finite-interface
+  reflection (`Structural.Finite.equiv_iff_valid`), which covers only inhabited
+  interfaces and native `Equiv false`.
+  - Atoms are kept as typed bound variables. A request's continuation is
+    split by the outer shape of the reply: a sum chooses a branch, a product
+    combines, unit has no atoms, empty has no shape, and an atom is one fresh
+    slot. `Stop.Shape.extend` appends a shape's atom slots, and
+    `Stop.Shape.symbol` reads its value from them. `Stop.normalize` replays a
+    term to a symbolic return, or to a request with a head for every reply
+    shape. Empty elimination is sequenced after its scrutinee first. A request
+    with an empty reply keeps its operation and typed body; no reply is
+    assumed, and its continuation has a single class (`Stop.empty_continuation`).
+  - `Stop.abortEquiv_shape_ext` recovers repaired equality at a slot of any
+    type from equality at every shape. For a product whose components both
+    contain atoms, the left component is bound again as the newest slot after
+    the right one is decomposed, and its old slot stays unused.
+  - The separating model records completed exchanges in order and also reports
+    each request as pending. Atoms denote natural numbers. It lives in `Type`,
+    so it belongs to the locally small class (`Stop.prun_of_valid`). In an
+    environment where distinct atom slots carry distinct numbers, evaluation of
+    symbolic values is injective. Each reply shape is tested with numbers
+    above all earlier ones. At an atomic context the canonical environment
+    therefore separates (`Stop.abortEquiv_iff_prun_of_atomic`).
+  - Every other context is reduced to atomic ones, by induction on the number
+    of slots that are not atoms. Such a slot is moved to the newest position by
+    an exact typed exchange with a checked inverse. Shape extensionality then
+    replaces it by the atoms of each shape. Runs of the separator follow the
+    exchange and the shape opening by reading environments back
+    (`Stop.abortEquiv_iff_prun_general`). The layered statements of the
+    previous slices remain as corollaries.
+  - `Stop.valid_iff_letIter` identifies `Reply.Valid` with repaired LetIter
+    equality of the embedded terms, at every signature. Completeness is
+    therefore exactly conservativity of repaired LetIter over repaired LetCase,
+    and `Stop.abortEquiv_of_letIter_general` proves it with the empty free
+    context.
+  - Examples: `Example.halt_ne` separates two halting requests, and
+    `halt_sequenced` and `halt_continuation` are the repaired equations at such
+    a request. `Example.use_ne` separates two atom variables of the same sort.
+    `Example.consume_ne` separates consuming a fresh reply atom from consuming
+    the input atom. `Example.consume_components_ne` separates the two atoms of
+    a pair slot, in a context that is not layered.
+
+  Native `Equiv false` stays incomplete here (`Reply.EmptyBoundary`).
+  Declared-pure primitives are covered below only when they return unit.
+  [Repaired reflection](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/Thms.lean) ·
+  [Examples](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/Example/Thms.lean)
+- Declared-pure primitives that return unit, at the empty free context. The
+  setting is any effect type `ε` with `HasEff Φ ε` and any purity test `pe`.
+  `Stop.Pure.PureUnit pe` requires every `f` with `IsPure pe f` to have result
+  type unit. Arguments, effectful primitives and bound contexts are
+  unrestricted. `Stop.Pure.ValidAt pe` is the unchanged repaired LetIter class
+  `RepairedLocallySmallValidity pe` of the embedded derivations.
+  `abortEquiv_iff_validAt` proves `AbortEquiv pe` equals it.
+  - Natively, each declared-pure call `op f a` equals `let₁ a ()`
+    (`erase_equiv`). The only purity premise used is `letBeta` on the call.
+  - `pureModel pe` answers declared-pure unit calls with `pure ()`, with no
+    request and no log entry. Every other call is a pending request, as in
+    `pendingModel`. The model lies in the class (`prunP_of_validAt`) and
+    agrees with `pendingModel` on terms without declared-pure calls
+    (`prunP_eq_prun`).
+  - Completeness erases both sides and applies the all-effectful reflection.
+    It then transports the result with `abortEquiv_of_allTrue`: equations of
+    the all-effectful signature hold at every purity test.
+  - Declared-pure results other than unit are not covered. The class
+    interprets them as pure arrows, which are functions in `Type`, and no
+    separating interpretation is constructed. A declared-pure call from unit
+    to empty has no `Type` interpretation, but needs none:
+    `equiv_of_pure_unit_empty` makes every pair of typed terms natively equal.
+  - In `Pure.Example`, `note` takes an atom and is declared pure, and `stop b`
+    halts. Noting the atom is natively `()` (`note_abortEquiv`), and the model
+    answers it with `pure ()` (`prunP_note`). `halt_not_validAt` still
+    separates the two halting requests.
+  [Pure-unit reflection](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/Pure/Thms.lean) ·
+  [Pure note example](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/Pure/Example/Thms.lean)
+- Declared-pure primitives that return atoms, at the empty free context and an
+  atomic bound context. `Stop.PureAtom.PureAtomic pe` requires every
+  declared-pure result to be an atom; arguments may have any type. Validity
+  is still the unchanged `Stop.Pure.ValidAt pe`.
+  - `Free` is the free value algebra: constructor trees whose atom leaves are
+    input variables or nodes `app f x`, one for each declared-pure call, with
+    a symbolic argument. `normal_form` proves natively, by `Equiv pe`, that
+    every pure term equals such a value. Duplicated and discarded pure calls
+    replay by `letBeta`.
+  - In the code model, atoms are codes. Input slots are `Code.input i`, and a
+    declared-pure call answers at once with `Code.app f (encode x)`. It is
+    neither pending nor logged (`crun_free`). Every other call is a pending
+    request. The model lies in the class (`crun_of_validAt`), and at the
+    canonical inputs codes determine symbolic values (`eval_injective`).
+  - Separation: `validAt_free_iff` shows two symbolic values are valid-equal
+    exactly when they are equal. Hence `equiv_iff_validAt`: on pure terms,
+    validity is the historic native equality.
+    - Pure results are observed by effectful consumers:
+      `validAt_request_iff` shows an effectful request with two pure
+      arguments is valid-equal exactly when the arguments are natively
+      equal.
+  - Not covered: effectful requests followed by further pure computation in
+    general, non-atomic bound contexts, and declared-pure results that are
+    neither atoms nor unit. Request replies range over all codes, so a reply
+    may equal an application code; this slice does not need them to be
+    distinct.
+  - In `PureAtom.Example`, `succ` and `join` are declared pure and `send` is a
+    request. Binding `succ a` once and joining it with itself replays to
+    `join (succ a) (succ a)`. Sending `succ a` differs from sending `a`, and
+    `join` observes the order of its arguments.
+  [Pure atom reflection](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/Thms.lean) ·
+  [Pure atom example](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/Example/Thms.lean)
+- Mixed continuations with declared-pure atom results, at the empty free
+  context and an atomic bound context. Terms are arbitrary: a request's reply
+  may feed declared-pure calls whose results later requests consume.
+  `PureAtom.Mixed.abortEquiv_iff_validAt` proves `AbortEquiv pe` equals the
+  unchanged `Stop.Pure.ValidAt pe` under `PureAtomic pe`.
+  - `Mixed.normalize` replays every term natively to a head `PHead`. A head is
+    a `Free` return, or an effectful request with a `Free` argument and one
+    head per reply shape. Declared-pure calls become application nodes and
+    are never requests.
+  - `abortEquiv_of_crun` separates heads in the code model of `PureAtom`.
+    - Inputs are `Code.input k` with distinct tags below a bound.
+    - Each reply shape receives fresh input tags at and above that bound.
+      These are distinct from the earlier inputs and, by constructor, from
+      every application code.
+    - Continuations are compared at those replies and reassembled by
+      `shape_ext_at`, shape extensionality at any purity test. Its
+      structural equations call no primitive and are transported from the
+      all-effectful signature.
+  - Not covered: non-atomic bound contexts, named free contexts, and
+    declared-pure results other than atoms.
+  - In `Mixed.Example`, `ask` replies with an atom, `succ` is declared pure
+    and `send` consumes an atom.
+    - Binding `succ` of the reply before sending it replays natively
+      (`askBindSend_abortEquiv`).
+    - Sending `succ` of the reply is separated from sending `succ` of the
+      original input (`reply_ne_input`).
+  [Mixed reflection](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/Mixed/Thms.lean) ·
+  [Reply versus input](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/Mixed/Example/Thms.lean)
+- Declared-pure atom results at every bound context, with the empty free
+  context. `PureAtom.General.abortEquiv_iff_validAt` proves `AbortEquiv pe`
+  equals `Stop.Pure.ValidAt pe` under `PureAtomic pe`. Atom-free or layered
+  contexts are not required.
+  - The proof follows the #6781 induction on the number of non-atom slots.
+    It exchanges a non-atom slot to the newest position and splits it with
+    `shape_ext_at`. It then reads the code-model environment back across the
+    renaming and the shape opening (`crun_rename_pull`, `crun_open_pull`).
+    Atomic contexts are the base case.
+  - Named free contexts: `NamedValidAt pe` is the repaired named LetIter
+    validity at `pe`, and `AmbientAt pe` compares `Stop.Named.closeTm`
+    closings at `pe`. `namedValidAt_iff_ambientAt` proves they agree at every
+    name type, free context and bound context. At the all-effectful test
+    `false` they are the existing `NamedValid` and `Ambient`
+    (`namedValidAt_false_iff`, `ambientAt_false_iff`).
+  - In `General.Example`, the context holds one pair of atoms, so it is
+    neither atomic nor layered. After splitting the pair and asking, sending
+    `succ` of the reply is separated from sending `succ` of the second
+    component (`reply_ne_second`).
+  - Not covered: declared-pure results other than atoms, and combining them
+    with unit results.
+  [General reflection](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/General/Thms.lean) ·
+  [Pair context](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/General/Example/Thms.lean)
+- Declared-pure results generated from atoms, unit and products, with the
+  empty free context. `PureAtom.PureProduct pe` covers the unit fragment
+  (`pureProduct_of_unit`) and the atom fragment (`pureProduct_of_atomic`),
+  and allows them to be mixed with product results.
+  `Product.abortEquiv_iff_validAt` proves `AbortEquiv pe` equals the
+  unchanged `Stop.Pure.ValidAt pe` at every bound context;
+  `Product.namedValidAt_iff_ambientAt` is the named form.
+  - An atom leaf of a declared-pure call is `Free.app f hf prod a p x`. It is
+    tagged by the operator, the typed projection path `p : LeafPath` and the
+    symbolic argument. Its term projects the call along `p` with nested
+    `let₂`. Unit components carry no leaf. Atom results use the path `here`.
+    The existing `PureAtom`, `Mixed` and `General` statements are unchanged;
+    only their example values now pass the path.
+  - Native replay: `pair_split` proves a pure product is the pair of its
+    projections. `call_equiv` assembles a declared-pure call from its
+    projected leaves, using letBeta on pure terms, unit eta, product eta and
+    product beta.
+  - The code model returns, deterministically and never as a request, the
+    product whose atom at path `p` is `Code.app f (pathTag p x)`. Atom results
+    keep the code `Code.app f x`.
+  - Sum and empty pure results are not covered.
+  - In `Product.Example`, `split : atom → atom × (unit × atom)` and
+    `note : atom → unit` are declared pure in one signature.
+    - Sending the first atom of `split a` is separated from sending its last
+      atom (`leaf_ne`).
+    - Noting an atom and discarding the unit result is erased natively
+      (`note_erased`).
+  [Product reflection](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/Product/Thms.lean) ·
+  [Product and unit example](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/Product/Example/Thms.lean)
+- Declared-pure sum results: separators and query reuse only, with no
+  reflection yet. `PureAtom.PureSum pe` allows declared-pure results generated
+  from atoms, unit, products and sums. A single interpretation of a pure call
+  fixes one branch for every query, and fresh nondeterministic replies are
+  not pure. The separators therefore form a family of branch oracles
+  `o : Φ → Code Φ → Bool`.
+  - In `oracleModel pe o`, a declared-pure call returns, deterministically
+    and never as a request, a value built from the operator and the tagged
+    argument code. Sum nodes follow `o`. Equal queries get equal answers.
+    `Sum.orun_of_validAt` proves every oracle model is in the unchanged class
+    at `pe`.
+  - Native query reuse: `Sum.case_known` proves that inside the left branch
+    of a case on a sum slot, the slot equals `inl` of the payload, and dually
+    on the right. It is proved by splitting the slot on both sides,
+    reducing, and using that the substitution is idempotent.
+  - In `Sum.Example`, `test : atom → unit + unit` is declared pure.
+    - Asking `test a` again in its own left branch is natively redundant
+      (`twice_equiv`), and the runs agree in every oracle model
+      (`twice_consistent`).
+    - The `left` oracle runs the single query like its left branch and the
+      `right` oracle like its right branch (`once_left`, `once_right`).
+    - So the family, and no single oracle, separates the query from each
+      branch (`once_ne_send`, `once_ne_halt`).
+  - Not proved: reflection for sum results. That needs request normal forms
+    in which pure sum queries become decision nodes, together with
+    separation of distinct decision trees by the oracle family. The generic
+    LetIter free model already gives validity as LetIter equality of the
+    embedded terms. Completeness is therefore exactly conservativity of the
+    LetCase-to-LetIter inclusion, which these separators would establish; no
+    syntactic retraction from LetIter back to LetCase is available.
+    Empty results are not covered.
+  [Oracle separators and reuse](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/Sum/Thms.lean) ·
+  [Repeated query](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/Sum/Example/Thms.lean)
+- Finite Boolean pure query trees: a first fragment of sum reflection. A
+  Boolean query is a pure term of type `unit + unit`. A raw tree
+  (`PureAtom.Bool.QTree.raw`) cases on query terms and ends in leaves.
+  - Natively, truth tables reflect at any purity test.
+    - `bool_ext` is extensionality for one Boolean slot, via `shape_ext_at`.
+    - `truth_table` extends it to `k` slots.
+    - `tree_reflect` proves raw trees over pure queries are natively equal
+      when their selected leaves agree under every assignment. The slot body
+      evaluates to the selected leaf under literals, and the pure queries are
+      substituted into the slots.
+    - The equations `query_interchange`, `query_constant` and `query_repeat`
+      are instances.
+  - Assignments: distinct keys, i.e. pairs of operator and argument code, can
+    be answered independently by one branch oracle (`realize`). Aliased keys
+    cannot be answered differently (`not_realize_alias`).
+  - End to end (`symTree_iff`): with `PureSum pe`, an atomic bound context,
+    queries on symbolic constructor arguments with distinct keys at the
+    canonical inputs, and symbolic-value leaves, validity of raw trees is
+    native equality.
+  - In `Bool.Example`, `test` is asked on two atoms.
+    - The two test orders are natively equal (`swap_equiv`).
+    - Branching on either key alone is separated (`first_ne_second`).
+    - Aliased keys are rejected (`alias_rejected`).
+  - Residual:
+    - query arguments that depend on earlier answers;
+    - leaves that make requests or further queries, whose per-assignment
+      equality would need leaf reflection inside the oracle models;
+    - sum results other than `unit + unit`, and general sum reflection.
+  [Boolean query trees](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/Bool/Thms.lean) ·
+  [Two queries](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/Bool/Example/Thms.lean)
+- Boolean query trees with effectful leaves. A native leaf
+  (`Bool.NativeLeaf`) calls no declared-pure primitive. It may perform
+  requests and continue on their replies.
+  - `Bool.leaf_reflect`: native terms whose runs agree in one oracle model, at
+    the canonical inputs of an atomic context, are natively equal at `pe`.
+    - Such a term runs identically in every oracle model and in the code
+      model of the all-effectful signature (`orun_eq_crun_allTrue`).
+    - There every call is a pending request, and replies get fresh input
+      tags. The mixed reflection `PureAtom.Mixed.abortEquiv_of_crun` applies,
+      and the result transports to `pe` by `Stop.Pure.abortEquiv_of_allTrue`.
+    - No pure call is logged.
+  - `Bool.leafTree_iff`: with `PureSum pe`, an atomic bound context, queries
+    on symbolic constructor arguments with distinct keys, and native leaves,
+    validity of raw trees is native equality. Each assignment is realized by
+    one oracle, which is fixed for the whole run.
+  - In `Bool.Native.Example`, the leaves send an atom, or ask for an atom and
+    send the reply.
+    - A redundant outer query with identical effectful subtrees is removed
+      natively (`bothKeys_equiv`).
+    - Swapping which branch makes the reply-dependent request is separated
+      (`reply_ne_plain`).
+  - Residual:
+    - query keys whose arguments depend on earlier answers or replies;
+    - leaves that call declared-pure primitives, which would need the leaf
+      reflection at `pe` rather than at the all-effectful signature;
+    - sum results other than `unit + unit`, and general sum reflection.
+  [Effectful leaves](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/Bool/Native/Thms.lean) ·
+  [Request leaves](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/Bool/Native/Example/Thms.lean)
+- Adaptive Boolean queries. An adaptive program binds a pure Boolean answer
+  and computes a later query's argument from it, as in
+  `let b = test a in test (case b x y)`. A fixed-key tree, by contrast,
+  already writes each node as a query on a fixed key.
+  - `Bool.let_expand` (Shannon expansion): a let-bound pure Boolean query
+    equals a case on the query, with the bound answer replaced by a literal in
+    each branch. It follows from Boolean slot extensionality, case on a
+    literal, and letBeta.
+  - Under a literal, a dependent argument evaluates natively to a fixed
+    symbolic key. Repeated expansion therefore replays an adaptive program to
+    a fixed-key tree. Paths that reach the same key share one answer, merged
+    by `tree_reflect`.
+  - `Bool.replay_iff`: terms that natively replay to fixed-key trees with
+    native leaves and distinct keys are valid-equal exactly when natively
+    equal.
+  - In `Bool.Adaptive.Example`, `adaptive` asks `b = test a`, then
+    `test (if b then x else y)`, and on a negative answer `test x`.
+    - It replays to a fixed-key tree on `test a`, `test x`, `test y`
+      (`adaptive_replay`).
+    - The key `test x`, reached twice on one path, keeps one answer
+      (`shared_key`).
+    - `adaptive_iff` and `adaptive_valid` follow.
+  - The expansion of a concrete adaptive program is a checked proof per
+    program; no generic adaptive-program syntax or compiler is given.
+  - Residual: arguments depending on effectful replies; sum results other
+    than `unit + unit`; and general sum reflection.
+  [Adaptive queries](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/Bool/Adaptive/Thms.lean) ·
+  [Switching argument](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/Bool/Adaptive/Example/Thms.lean)
+- A cofactor compiler for an adaptive Boolean surface grammar. `Bool.AProg`
+  programs have `h` typed Boolean history slots and the constructors:
+  - `leaf`: a query-free native leaf;
+  - `query f arg k`: a declared-pure Boolean primitive on an `AExpr` argument,
+    i.e. a symbolic constructor or `sel j l r` selecting by a prior bit;
+  - `branch j l r`: a case on a prior bit.
+
+  `AProg.term` reads a program back as native `let₁` and `case` syntax.
+  `AProg.compile` grounds each argument under the literal history and looks
+  the key up in an explicit table. `AProg.Covered` states the lookup is exact
+  on every path.
+  - `Bool.decode`: under any covered literal history, the readback with the
+    history substituted natively equals the compiled fixed-key tree. The proof
+    is by induction on the program with `let_expand`, `case_lit` and pure
+    typed substitution. It is uniform, and no per-program replay is supplied.
+  - `Bool.replay` is the empty-history case, and `Bool.surface_iff` follows
+    from `replay_iff` for distinct keys.
+  - In `Bool.Surface.Example`, the adaptive program of the previous entry is
+    written in the grammar as `switching`.
+    - It compiles to the cofactored tree, with the repeated `test x` interned
+      to one index (`switching_compile`, by `rfl`).
+    - `staged` compiles to the merged tree.
+    - Their native equality and validity follow from the generic replay
+      (`switching_equiv_staged`, `switching_valid_staged`).
+  - Limits:
+    - the key table and coverage are explicit inputs rather than computed;
+    - leaves depend on the history only through `branch`;
+    - arguments depending on effectful replies, sums other than `unit + unit`,
+      and general sum reflection are not covered.
+  [Cofactor compiler](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/Bool/Surface/Thms.lean) ·
+  [Compiled programs](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/Bool/Surface/Example/Thms.lean)
+- Table-free completeness for the adaptive Boolean grammar.
+  `Bool.surface_iff_auto` proves that, for `PureSum pe` and an atomic context,
+  any two `AProg` programs are valid-equal exactly when natively equal. No
+  key table or coverage hypothesis is supplied.
+  - `keyTable P Q` is the list of reachable grounded keys of both programs
+    (`AProg.keyList`) with duplicates removed. Repeated keys on one path,
+    across paths or across programs share one entry. Coverage is proved from
+    list membership (`covered_of_subset`).
+  - `Bool.key_identity`: equal keys, meaning the same operator and argument
+    code at the canonical inputs, are the same typed query. The proof
+    substitutes the operator equality and uses injectivity of encoding, of
+    symbolic evaluation and of `Free.ofSymbol`.
+  - A top-level program with no reachable query is a leaf, and leaf
+    reflection handles it.
+  - Deduplication uses classical decidable equality on keys, so the table
+    exists but is not an evaluator.
+  - In `Bool.Auto.Example`:
+    - the adaptive and staged programs are compared without a table
+      (`switching_iff_staged`);
+    - `twice` asks `test x` twice on one path and is natively and validly
+      equal to `once` (`twice_valid_once`);
+    - a query-free program is covered by `plain_iff`.
+  - Grammar limits are unchanged: `sym`/`sel` arguments, leaves dependent on
+    the history only through `branch`, and no dependence on effectful replies.
+  [Table-free completeness](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/Bool/Auto/Thms.lean) ·
+  [Duplicate and zero queries](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/Bool/Auto/Example/Thms.lean)
+- Product-calling leaves in signatures with pure sums. `PureAtom.ProdCalls pe t`
+  states that every declared-pure call in `t` has a product-generated result.
+  It is a condition on the term; the signature may still declare pure sums
+  (`PureSum pe`).
+  - `oracleValue_prod`: at product-generated types, the branch-oracle answer
+    equals the code-model answer at every depth. The oracle now threads its
+    position tag outermost step first (`oracleTagged`), as `pathTag` does;
+    before, the two agreed only at depth one. Boolean decisions are unchanged.
+  - `abortEquiv_mono`: repaired equations transport along any inclusion of
+    declared-pure primitives between two purity instances.
+  - `prod_leaf_reflect`: product-calling terms whose runs agree in one oracle
+    model, at the canonical inputs of an atomic context, are natively equal at
+    `pe`.
+    - Such a term runs exactly as in the code model of the restricted instance
+      `restrictEff pe`, whose pure primitives are the product-result ones.
+    - That instance satisfies the product condition for the whole signature,
+      so the existing mixed reflection applies, and `abortEquiv_mono` brings
+      its equations back.
+    - No signature-wide product condition is assumed and no pure call is
+      logged.
+  - `Bool.prodTree_iff` lifts this to Boolean query trees with
+    product-calling leaves.
+  - In `ProdCalls.Example`, `test` (a pure Boolean query) and
+    `split : atom → atom × atom` (pure) appear in one signature. It satisfies
+    `PureSum` but not the product condition.
+    - Leaves split an atom and send a component.
+    - Exchanging them is separated (`swap_ne`).
+    - A constant query is removed natively (`constant_equiv`).
+  - Still not covered: leaves calling pure primitives with sum results, sum
+    payloads, and queries depending on effectful replies.
+  [Product-calling leaves](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/ProdCalls/Thms.lean) ·
+  [Split leaves](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/ProdCalls/Example/Thms.lean)
+- One declared-pure sum query with arbitrary payloads. Under `PureSum pe`,
+  `SumPayload.sumCase_iff` covers a case on a declared-pure call returning
+  `A + B` at a fixed symbolic argument. `SumPayload.letQuery_iff` covers a
+  let-binding of any such call whose result is not product-generated. The
+  continuations must satisfy `ProdCalls`, but `A` and `B` and the bound context
+  are arbitrary. These are complete for repaired validity.
+  - A choice model (`choiceModel pe ch`) answers such a call with
+    `ch f (encode x)`, a function of the query, so it is admissible
+    (`SumPayload.choice_pure`, `SumPayload.mrun_of_validAt`). Product-result
+    pure calls keep their code-model answers, and pure calls are never
+    logged.
+  - Pinning the one query to any value of its result type is admissible.
+    Validity therefore fixes each continuation at every payload and every
+    environment, with no freshness or distinctness assumption on payloads.
+  - On product-calling terms a choice model is the restricted code model.
+    `SumPayload.branch_reflect` therefore reuses the mixed reflection at
+    arbitrary bound contexts and `abortEquiv_mono`.
+  - In `SumPayload.Example`, `find : atom → atom + unit` is pure and `send` is
+    a request. Sending the found payload is separated from sending the input
+    (`payload_ne_input`): a choice answers `find (input 0)` with
+    `inl (input 1)`.
+  - Still missing:
+    - reflection when a continuation calls another declared-pure primitive
+      with a non-product result (sequenced or nested sum queries, and Boolean
+      query trees whose leaves consume payloads). This needs the pinned
+      choices of several queries to be synchronised with a normal form for
+      their native interchange.
+    - query arguments that are not fixed symbolic values;
+    - queries depending on effectful replies.
+  [One sum query](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/SumPayload/Thms.lean) ·
+  [Atom payload lookup](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/SumPayload/Example/Thms.lean)
+- A finite list of fixed declared-pure queries with arbitrary payloads.
+  `MultiQuery.queries_iff` covers `bindQueries q body`: bind each fixed query
+  of the list `q` (operator and symbolic argument over `Δ`) by `let`, then run
+  a `ProdCalls` body. Under `PureSum pe`, for pairwise distinct queries with
+  non-product results bound in the same order on both sides, it is complete for
+  repaired validity.
+  - Separated reflection (`MultiQuery.reflect_separated`, from
+    `MixedProofs.abortEquiv_of_crun_separated`): product-calling terms equal in
+    some choice model at every environment whose atom slots carry pairwise
+    distinct codes (`Separated`) are natively equal. The arbitrary-context
+    mixed reflection needs only such environments: its canonical inputs are
+    separated, and shape read-back along injective renamings preserves
+    separation.
+  - Simultaneous pinning (`MultiQuery.pinned_runs`): one admissible choice
+    answers queries with pairwise distinct keys (operator and argument code)
+    with arbitrary values. Equal keys get one answer.
+  - Distinct symbolic queries may alias at some inputs, for example `find x`
+    and `find y` when `x = y`. The proof only uses separated inputs, where
+    distinct symbolic arguments have distinct codes.
+  - Native equations for adjacent pure bindings: `MultiQuery.let_swap`
+    exchanges independent bindings and `MultiQuery.let_dup` merges a
+    repeated one. A list with repeated or reordered queries is rewritten
+    with them by hand.
+  - In `MultiQuery.Example`, `find : atom → atom + unit` is pure and `send` is
+    a request, over atoms `x` and `y`. With `find x` then `find y`:
+    - sending the two found payloads in either order is separated
+      (`order_ne`);
+    - sending one payload or the other is separated (`distinct_ne`);
+    - the lookups commute natively (`swap_equiv`).
+    With `find x` bound twice, either answer gives natively equal programs
+    (`shared_equiv`).
+  - Still missing:
+    - an automatic normal form for lists with repeated or reordered queries;
+    - query arguments that mention earlier answers (adaptive keys);
+    - queries inside bodies or under case branches;
+    - queries depending on effectful replies.
+  [Query lists](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/MultiQuery/Thms.lean) ·
+  [Two lookups](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/MultiQuery/Example/Thms.lean)
+- Two programs binding different lists of fixed declared-pure queries.
+  `QueryReplay.lists_iff` covers programs binding lists `q` and `q'`, which
+  may differ in order, repeat queries, or contain queries the other lacks,
+  each followed by a `ProdCalls` body. Under `PureSum pe` with non-product
+  results, they are valid-equal exactly when natively equal.
+  - `QueryReplay.bind_beta`: binding pure queries is natively the
+    substitution `querySubst` of each answer by its query term, one
+    `letBeta` per binding.
+  - `QueryReplay.replay`: if `K (σ i) = q i`, binding `q` replays to binding
+    `K` with the body renamed by the typed selection `selectSlots K σ`. Both
+    sides reduce to the same substitution. This covers unused-binding
+    removal, duplication and reordering without explicit swaps.
+  - `QueryReplay.common_keys` deduplicates the two lists classically into a
+    list of distinct queries. Both programs replay to it, validity transfers
+    along the replays, and `MultiQuery.queries_iff` applies. No global
+    non-aliasing of inputs is assumed.
+  - In `QueryReplay.Example`, `find x, find y` is compared with
+    `find y, find x, find x`:
+    - `complete` instantiates `lists_iff` for these two lists;
+    - `replay_AB` is a native replay that reads the second copy of `find x`;
+    - `hetero_order_ne` separates the in-order and reversed sends across the
+      two lists;
+    - `unused_equiv` removes an unused binding of `find y`.
+  - Still missing: adaptive keys that mention earlier answers, queries inside
+    bodies or under case branches, and queries depending on effectful
+    replies.
+  [Query replay](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/QueryReplay/Thms.lean) ·
+  [Reordered lookups](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/QueryReplay/Example/Thms.lean)
+- Fixed queries keyed on the reply of a shared request.
+  `ReplyQuery.request_lists_iff` covers two programs that share one
+  effectful request head `let r = g(a)`, with symbolic argument `a` and an
+  arbitrary reply. Each then binds its own list of fixed declared-pure
+  queries with non-product results, whose arguments may use `r`, and runs a
+  `ProdCalls` body. They are valid-equal exactly when natively equal.
+  - `ChoiceRuns pe d e` says `d` and `e` have equal runs in every admissible
+    choice model at every separated environment. Validity implies it
+    (`ReplyQuery.choiceRuns_of_validAt`). `ReplyQuery.lists_reflect_runs`
+    reflects fixed lists from `ChoiceRuns` alone.
+  - `ReplyQuery.head_cancel`: from `ChoiceRuns` of the two request-headed
+    programs, each model gives equal continuation runs in that same model at
+    every reply. The choice is fixed for the whole run; no continuation
+    validity is inferred from a single model. Separation is read back to the
+    context before the request. The lemma iterates over several shared
+    heads.
+  - In `ReplyQuery.Example`, `ask : unit → atom` and `send` are requests and
+    `find : atom → atom + unit` is pure.
+    - `reply_ne_input` separates `ask(); find(r)` from `ask(); find(x)`, each
+      followed by sending the found payload.
+    - `complete` instantiates the theorem for `find` lists.
+    - `complete_two_asks` cancels two shared `ask` heads.
+  - Still missing:
+    - requests after the first query;
+    - different request heads on the two sides;
+    - query arguments that mention earlier query answers;
+    - queries inside bodies or under case branches.
+  [Reply-keyed queries](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/ReplyQuery/Thms.lean) ·
+  [Looking up a reply](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/ReplyQuery/Example/Thms.lean)
+- One pure query on each side of a shared request. `Interleave.let_comm`
+  commutes a pure binding natively past any term that does not use its
+  answer, with the continuation's two newest slots exchanged. The term may be
+  an effectful request.
+  - `Interleave.interleave_normal` replays an interleaved program
+    `x ← p; r ← g(a); y ← s; body` to its request-first form
+    `r ← g(a); [p⁺, s]; body'`. The request argument is over `Δ`, and the
+    late key may use `r` but not `x`.
+  - `Interleave.interleave_iff`: two such programs with the same request and
+    product-calling bodies are valid-equal exactly when natively equal. Both
+    replay to request-first form, and `ReplyQuery.request_lists_iff` applies
+    with one choice model for the whole run. A late key duplicating the early
+    one is a duplicate in the request-first list.
+  - In `Interleave.Example`, `find(x); ask(); find(r)` sending the late
+    payload is separated from sending the early payload (`late_ne_early`).
+    With the late key `find(x)` the two sends are natively equal
+    (`dup_equiv`).
+  - Scope: exactly one early and one late query. Longer lists around the
+    request, several requests, and keys mentioning earlier query answers are
+    still missing.
+  [Interleaved queries](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/Interleave/Thms.lean) ·
+  [Lookups around a request](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/Interleave/Example/Thms.lean)
+- Query blocks of any length around a shared request.
+  - `Blocks.blocks_normal` covers an early block `q` over `Δ`, a request
+    `g(a)` with `a` over `Δ`, and a late block `s` over `Δ.snoc R`. Either
+    block may be empty. The program is natively equal to
+    `r ← g(a); bindQueries K (body.rename (blockSlots K σq σs))` for any `K`
+    containing the weakened early queries and the late queries.
+  - The proof is uniform by substitution: `bind_beta` per block, the early
+    substitution pushed through the request and the late block
+    (`bind_bsubst`), and `bind_beta` for `K`.
+  - `Blocks.blocks_iff`: two programs with the same request and their own
+    blocks are valid-equal exactly when natively equal. The blocks may have
+    different lengths, be empty, or repeat keys within or across the request.
+    Both replay to one duplicate-free `K`, and `request_lists_iff` applies.
+  - In `Blocks.Example`, `find(x); ask(); find(r)` is compared with
+    `ask(); find(r); find(x)`:
+    - the reply-keyed payload is natively equal across the schedules
+      (`reply_equiv`), and so is the moved input-keyed payload
+      (`input_equiv`);
+    - the reply-keyed payload is separated from the input-keyed one
+      (`reply_ne_input`).
+  - Excluded: request arguments or keys that use an earlier pure answer, and
+    several requests.
+  [Query blocks](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/Blocks/Thms.lean) ·
+  [Blocks of different lengths](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/Blocks/Example/Thms.lean)
+- Query blocks along a shared spine of requests. A `Spine Φ Δ` is a finite
+  sequence of requests whose arguments may use earlier replies. A
+  `Sched Φ sp` places one fixed query block before each request and one after
+  the last. Each block's keys are over the replies available at its position.
+  - `Spine.spine_normal`: a schedule is natively its spine followed by any
+    list `K` locating every block query, with the body read along
+    `sch.slots`. The proof is one induction on the schedule that pushes a
+    reply-preserving typed substitution through every block and request.
+  - `Spine.spine_cancel`: the spine heads cancel one by one in a single
+    admissible choice model.
+  - `Spine.spine_iff`: two schedules over the same effectful spine, with
+    product-calling bodies, are valid-equal exactly when natively equal.
+  - In `Spine.Example`, the spine is `ask(); relay(r₀)`:
+    - `find(x)` scheduled before `ask` or between the requests gives natively
+      equal programs (`x_equiv`);
+    - the payload of `find(r₁)`, keyed on the relayed reply, is separated
+      from that of `find(x)` (`r_ne_x`).
+  - Excluded:
+    - request arguments or keys that use a pure answer;
+    - different spines on the two sides;
+    - requests or pure queries inside the body.
+  [Request spines](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/Spine/Thms.lean) ·
+  [Two requests](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/Spine/Example/Thms.lean)
+- Spine alignment without a given shared spine. `SpineAlign.spine_align`
+  covers two schedules over possibly different effectful spines with pure
+  product-calling leaves. If they are valid-equal, their spines are equal.
+  It assumes a separated input environment and that every reply type of the
+  first spine is inhabited.
+  - The proof fixes one admissible choice model and one separated input.
+  - A return against a pending request is impossible: only the request has an
+    error outcome with an empty log.
+  - Equal pending requests have the same operator and argument value. Separated
+    symbolic-key injectivity then gives the same symbolic argument.
+  - Only then is the head cancelled, at a reply chosen so that the reply
+    context stays separated.
+  - Without inhabited replies the result fails: after an empty reply, later
+    requests are unobservable.
+  - `SpineAlign.spines_iff` combines alignment with `Spine.spine_iff`.
+  - In `SpineAlign.Example`, `ask()` is separated from `ask(); relay(r₀)`
+    (`length_ne`), and `ask(); relay(r₀)` from `ask(); relay(x)` (`arg_ne`).
+  - Excluded:
+    - bodies that make requests or bind queries;
+    - request arguments or keys that use a pure answer;
+    - spines whose replies are not all inhabited.
+  [Spine alignment](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/SpineAlign/Thms.lean) ·
+  [Different spines](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/SpineAlign/Example/Thms.lean)
+- Spines with empty replies, without inhabitance hypotheses.
+  - `DeadReply.dead_collapse`: in a context with no environment of the
+    separating model, typed terms are natively equal. The mixed reflection
+    applies with a vacuous premise.
+  - `DeadReply.separated_or_dead`: a context either has a separated
+    environment or none at all.
+  - `DeadReply.agree_of_validAt` is the reachable-prefix theorem. Valid-equal
+    schedules with pure leaves issue the same requests until both end or until
+    a shared request with an empty reply type (`Spine.Agree`).
+  - `DeadReply.spines_iff_dead`: completeness for such schedules over any
+    effectful spines. A dead input collapses; otherwise agreeing heads match
+    by request congruence, dead suffixes collapse, and a common end reflects.
+    An empty reply is not a missing request: the shared request stays
+    observable.
+  - In `DeadReply.Example`, with `halt : atom → empty`:
+    - `ask(); halt(r₀); relay(r₀)` and `ask(); halt(r₀)` are natively equal
+      (`dead_equiv`);
+    - changing the last observable request to `halt(x)` separates
+      (`dead_arg_ne`);
+    - an empty input slot collapses everything (`initial_dead`).
+  - Excluded: bodies that make requests or bind queries, and request arguments
+    or keys that use a pure answer.
+  [Dead replies](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/DeadReply/Thms.lean) ·
+  [Empty-reply example](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/DeadReply/Example/Thms.lean)
+- Queries keyed on a sum payload. `AdaptiveSum.sumCase_lists_iff` covers
+  `case f(arg) of inl a ⇒ bindQueries ql bl | inr b ⇒ bindQueries qr br`.
+  Branch keys may use the payload. Branch queries must not use `f`, must have
+  non-product results, and bodies must be product-calling. Such programs are
+  valid-equal exactly when natively equal.
+  - To test a branch at payload `v`, an admissible choice is overridden at the
+    evaluated key of `f(arg)` to answer `v`.
+  - The branches avoid `f`, so their runs are unchanged by an explicit choice
+    agreement (`mrun_congr_avoid`). `lists_reflect_runs` then applies.
+  - In `AdaptiveSum.Example`, `case find(x) of inl a ⇒ look(a)` sending
+    `look`'s payload is separated from sending `find`'s (`looked_ne_found`).
+  - Limits:
+    - branch queries reusing `f` could alias the prefix key and are excluded;
+    - only one adaptive layer is covered.
+  [Payload-keyed queries](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/AdaptiveSum/Thms.lean) ·
+  [Looking up a payload](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/AdaptiveSum/Example/Thms.lean)
+- Payload-keyed queries reusing the prefix operator.
+  - `AdaptiveAlias.sumCase_keys_iff`: branch queries may reuse `f` at any
+    typed key other than the weakened prefix key `branchKey f arg`.
+    - At a separated branch environment distinct typed keys have distinct
+      codes. This includes `f(payload)` against `f(arg)`, which alias
+      elsewhere.
+    - So overriding one admissible choice at the evaluated prefix key leaves
+      every branch answer unchanged (`pin_agree_key`).
+  - `AdaptiveAlias.alias_collapse`: an exactly repeated prefix query at the
+    head of its left branch is natively the known injection `inl a`, by
+    `letBeta` and `case_known`.
+  - In `AdaptiveAlias.Example`:
+    - sending `find(a)`'s payload is separated from sending `a`
+      (`second_ne_first`);
+    - repeating `find(x)` and sending its payload is natively equal to
+      sending `a` (`again_equiv`).
+  - Scope:
+    - repeats are collapsed only at the head of the left branch;
+    - general mixed lists and further adaptive layers are not assembled.
+  [Reusing the prefix operator](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/AdaptiveAlias/Thms.lean) ·
+  [Looking up again](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/AdaptiveAlias/Example/Thms.lean)
+- One adaptive layer with arbitrary mixed branch lists.
+  `AdaptiveMixed.sumCase_mixed_iff` covers both branches of both programs.
+  Their lists may contain payload-keyed queries, reuse `f`, and repeat the
+  prefix key exactly at any positions. Each branch is normalized natively:
+  - `bind_beta` turns the list into one substitution;
+  - every exact repeat becomes the payload injection (`alias_collapse`,
+    `AdaptiveMixed.alias_collapse_inr`, both by `case_known`);
+  - the rest is read along the typed slot map `subSlots` into a filtered
+    duplicate-free list.
+  `sumCase_keys_iff` then applies.
+  - In `AdaptiveMixed.Example`, a repeat of `find(x)` after `find(a)`:
+    - returning both answers equals returning `(find(a), inl a)`
+      (`repeat_equiv`);
+    - a right-branch repeat equals `inr u` (`repeat_right_equiv`);
+    - returning both answers is separated from returning `find(a)` twice
+      (`both_ne_twice`).
+  - Multiple adaptive layers still need a path-indexed compatible pin
+    environment and nested-injection collapse.
+  [Mixed branch lists](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/AdaptiveMixed/Thms.lean) ·
+  [Repeated lookup](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/AdaptiveMixed/Example/Thms.lean)
+- Shared trees of pure sum queries. `SumTree.tree_iff` covers a shared finite
+  tree of cases on fixed declared-pure sum queries. Internal keys may use
+  ancestor payloads and reuse operators. Each program has its own leaf query
+  lists and product-calling bodies. Valid equality then equals native
+  equality, provided node and leaf keys avoid their ancestors' weakened keys.
+  - The proof is a finite-depth induction. Its premise is equal runs in every
+    admissible choice compatible with the path.
+  - At each separated leaf environment, the path pins (ancestor keys at
+    restricted environments, extracted payloads) are folded into any
+    admissible choice. Distinct codes keep earlier pins (`build`).
+  - Key agreement returns to the original model (`leaf_agree`), and
+    `lists_reflect_runs` reflects each leaf.
+  - In `SumTree.Example`, `case find(x) of inl a ⇒ case find(a) of inl b ⇒ …`
+    sending `b` is separated from sending `a` (`inner_ne_outer`).
+  - Excluded:
+    - trees that differ between the programs;
+    - exact ancestor repeats (leaf repeats are covered by `tree_repeats_iff`
+      below);
+    - effectful requests inside trees, including request arguments that depend
+      on pure payloads.
+  [Sum trees](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/SumTree/Thms.lean) ·
+  [Nested lookups](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/SumTree/Example/Thms.lean)
+- Leaf repeats in shared sum trees. `SumTree.tree_repeats_iff` extends
+  `tree_iff`: leaf lists may exactly repeat any ancestor key, weakened to the
+  leaf, at any positions, mixed with new payload-keyed keys (`LeafOK`). Node
+  keys must still avoid their ancestors' keys (`KeysOK`).
+  - `SumTree.tree_normalize` is the native step. A typed known-key list maps
+    each weakened ancestor key to its payload injection. At each node the
+    whole subtree is the instantiation of a hole form, whose hole slot is
+    threaded through every descendant branch. `case_known` fills the hole
+    with the injection under the node's own case (`collapse_hole_left`,
+    `collapse_hole_right`).
+  - Each leaf then drops its known entries by a typed filter/slot
+    substitution. `tree_iff` applies to the normalized fills, and validity
+    transfers by soundness.
+  - In `TreeRepeat.Example`, `leaf₁` of the nested `find` tree runs
+    `find(x); find(b); find(a)`. Sending the left payload of the `find(x)`
+    answer is natively sending `a`, and the same for `find(a)` and `b`.
+    The two programs remain separated.
+  - Internal nodes that exactly repeat an ancestor key are handled by
+    `tree_prune_iff` below.
+  [Leaf repeats](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/TreeRepeat/Thms.lean) ·
+  [Repeated nested lookups](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/TreeRepeat/Example/Thms.lean)
+- Node repeats in shared sum trees. `SumTree.tree_prune_iff` drops the
+  last key condition: node and leaf keys may exactly repeat ancestor keys.
+  It needs only declared-pure node operators (`NodesPure`) and `LeafOK`
+  leaves.
+  - `SumTree.tree_prune` picks one pruned tree, before any fill, whose node
+    keys avoid their ancestors' keys. Every fill is natively a fill of it.
+  - Each round reads every node scrutinee that repeats an ancestor key as
+    the payload injection. A hole form threads a slot through every
+    descendant branch, and `case_known` fills it only under the ancestor's
+    own case.
+  - A node now casing on `inl a` or `inr a` is replaced by its known branch
+    (case and let beta). That branch is renamed by the typed contraction
+    sending its payload slot to `a` (`term_rename`).
+  - Rounds repeat while the tree shrinks, since contraction can create new
+    repeats. Then `tree_repeats_iff` applies.
+  - In `TreePrune.Example`, `case find(x) of inl a ⇒ case find(x) of inl a'
+    ⇒ case find(a') of …`:
+    - the unreachable `inr` branch of the repeat is irrelevant
+      (`dead_irrelevant`, `dead_valid`);
+    - sending `a'` is natively sending `a` (`payload_reused`).
+  [Node repeats](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/TreePrune/Thms.lean) ·
+  [Internal repeat](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/TreePrune/Example/Thms.lean)
+- Shared control trees of pure cases and requests. `ControlTree.tree_iff`
+  joins the sum-tree and request fragments. A shared finite tree may
+  interleave, in any order:
+  - cases on fixed declared-pure sum queries;
+  - effectful requests whose replies stay bound.
+
+  Request arguments may use earlier payloads and replies, and later keys may
+  use replies. Each program has its own leaf query lists and product-calling
+  bodies.
+  - Case keys still avoid their ancestors' keys, and leaf queries avoid the
+    path's case keys.
+  - The induction extends `SumTree`'s. A request adds a `TreePath.req` step,
+    which installs no pin and only weakens keys. In the same compatible
+    model, the shared pending request is cancelled at the child's own reply
+    (`pending_cancel`), so no reply type has to be inhabited. Native request
+    congruence rebuilds the node. Leaves reuse the pin fold and leaf
+    agreement.
+  - In `ControlTree.Example`, in `case find(x) of inl a ⇒ r ← relay(a); case
+    find(r) of inl b ⇒ …`, sending `b` is separated from sending `r`
+    (`payload_ne_reply`).
+  - Open: requests inside leaf query lists. Exact repeats and different
+    test trees are handled below.
+  [Control trees](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/ControlTree/Thms.lean) ·
+  [Request between lookups](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/ControlTree/Example/Thms.lean)
+- Exact repeats in control trees. `ControlTree.tree_repeats_iff` and
+  `ControlTree.tree_prune_iff` port the pure-tree normalizations across
+  requests. Case keys and leaf queries may repeat ancestor case keys across
+  any number of requests, given `OpsOK` (pure cases, effectful requests) and
+  `LeafOK`.
+  - Known keys and case holes are weakened through each reply binder.
+    Requests are never pinned, erased, commuted or duplicated.
+  - Contracting a repeated case renames every request argument below it by
+    the same typed contraction. `ControlTree.tree_prune` picks one pruned
+    tree before any fill.
+  - In `ControlNormal.Example`, `case find(x) of inl a ⇒ r ← relay(a); case
+    find(x) of inl a' ⇒ case find(r) of …`:
+    - the dead repeat branch is irrelevant;
+    - sending `a'` is natively sending `a`;
+    - sending `b` stays separated from sending `r`.
+  - The pure-tree theorems are kept as they are. Deriving them from these
+    would need a back-embedding of request-free control trees.
+  [Control-tree repeats](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/ControlNormal/Thms.lean) ·
+  [Repeat after a request](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/ControlNormal/Example/Thms.lean)
+- Two different trees of fixed pure tests. `TestTree.tests_iff` compares
+  programs whose test trees differ in:
+  - order;
+  - the subset of tests along each path;
+  - stopping points.
+
+  Tests are fixed declared-pure sum queries over the segment input. Leaves
+  are product-calling bodies that may use their payloads and make requests.
+  - `TestTree.shared_basis` replays both trees natively into one basis, the
+    union of their keys. Each test becomes a case on its key's answer
+    variable. Substituting the answers gives back the program exactly, so
+    `bind_beta` applies. Leaves are only renamed, so effects stay in place.
+    `lists_iff` then compares the hoisted programs.
+  - `TestTree.case_insert` is native case insertion for a pure test whose
+    branches ignore the payload.
+  - In `TestTree.Example`, `find(x)` and `look(x)` are tested in opposite
+    orders, each order omitting a test on one path. Sending the `find`
+    payload is separated from sending the `look` payload.
+  - Open:
+    - keys on earlier payloads;
+    - requests between tests;
+    - a native commutation lemma for independent pure tests, which would
+      give positive opposite-order equalities directly;
+    - different request spines below a shared pure branching (via
+      `spines_iff`).
+  [Different test trees](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/TestTree/Thms.lean) ·
+  [Opposite orders](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/TestTree/Example/Thms.lean)
+- Different terminal spines below a shared control tree.
+  `ControlTree.spine_iff` compares two programs that share a path-distinct
+  control tree. At each leaf, each program has its own terminal spine of
+  requests (operators, counts and arguments differ freely, using payloads
+  and replies) and a pure product-calling body. No reply type has to be
+  inhabited.
+  - The induction premise is equal runs in admissible models compatible with
+    the path, at separated environments, not unconditional validity.
+  - At a leaf with a separated environment, the path pins are folded into a
+    model. In that model, `align_agree` compares the pending or returned
+    heads and arguments, so the spines agree up to their end or an empty
+    reply. A leaf with no environment collapses natively.
+  - Reflection follows the agreement:
+    - each shared request extends the path by an unpinned `req` step;
+    - empty replies collapse the two suffixes natively;
+    - matching ends transfer runs by leaf agreement away from the pins.
+  - In `ControlSpine.Example`, after `case find(x) of inl a`:
+    - spines that differ after an empty-reply `ping(a)` coincide;
+    - changing `send(x)` to `send(a)` separates.
+  - Open:
+    - query blocks scheduled inside terminal spines;
+    - bodies that make requests;
+    - different prefix trees.
+  [Terminal spines](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/ControlSpine/Thms.lean) ·
+  [Spines after a lookup](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/ControlSpine/Example/Thms.lean)
+- Scheduled terminal spines below a shared control tree.
+  `ControlTree.sched_iff` lets each terminal spine carry its own schedule of
+  pure query blocks. Block keys may use matched payloads and available
+  replies, never earlier block answers.
+  - Each schedule is replayed natively to request-first form
+    (`spine_normal`), and the path premise moves with it.
+  - Path-compatible alignment and request cancellation then reach the common
+    live end. Pin agreement plus `lists_reflect_runs` reflects the two
+    different lists. An empty reply collapses the suffixes natively, with no
+    condition on unreachable parts.
+  - Leaf block queries must avoid the weakened path keys
+    (`SchedLeaf.Avoids`), so one admissible model serves both the prefix and
+    the terminal queries.
+  - In `ControlSched.Example`, after `case find(x) of inl a`:
+    - moving `look(a)` across `r ← relay(a)` (before the reply-keyed
+      `find(r)`) gives native equality;
+    - sending `r` vs `a` after the same lookups separates.
+  - Next for different pure-test orders inside effectful segments:
+    - hoist each segment's tests (`TestTree.shared_basis`) into a `Sched`
+      block right after the segment's request, over the replies available
+      there;
+    - prove a typed replay for bodies that are case trees on answer
+      variables segmented by requests;
+    - then apply `sched_iff`.
+
+    The missing piece is that native replay, not a new reflection.
+  - Open:
+    - block queries repeating a prefix key (documented avoidance);
+    - bodies that make requests;
+    - different prefix trees.
+  [Scheduled spines](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/ControlSched/Thms.lean) ·
+  [Scheduled spines after a lookup](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/ControlSched/Example/Thms.lean)
+- Different test trees as terminal segments. `ControlTree.test_iff` places
+  different-order test trees below an arbitrary shared, path-distinct mixed
+  control tree. Each program's tests are over the leaf's entry context, so
+  they may use earlier payloads and replies; they may be reordered, omitted
+  and stopped differently. Bodies are product-calling and may make requests.
+  - The two trees are replayed into one union basis at the leaf
+    (`TestTree.shared_basis`), segment-locally, so prefix requests are never
+    moved.
+  - The path premise moves to the replayed programs. Pin agreement, with the
+    keys avoiding the weakened prefix case keys, makes it hold in every
+    admissible model, and `lists_reflect_runs` reflects.
+  - In `ControlTest.Example`, after `case find(x) of inl a ⇒ r ← relay(a)`:
+    - opposite orders of `find(r)` and `look(a)` with the same observable
+      result are natively equal;
+    - sending the `find(r)` payload versus the `look(a)` payload separates.
+  - Open:
+    - tests straddling different or branch-dependent requests;
+    - exact repeats of prefix keys among the tests;
+    - different prefix trees.
+  [Terminal test trees](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/ControlTest/Thms.lean) ·
+  [Opposite orders after a request](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/ControlTest/Example/Thms.lean)
+- Reordering pure tests with arbitrary continuations. `case_commute` is the
+  native commutation of two independent declared-pure sum tests. The
+  residual continuations are arbitrary well-typed terms, with any requests,
+  and only their two payload slots are swapped.
+  - The proof uses a hole form for the inner scrutinee. `letBeta`,
+    `caseEta` and `bindLetCase` split on the known payload, then case and
+    let beta select the residual. No residual agreement is assumed.
+  - `twoTests_commute` moves spine leaves across the two orders
+    (`swapFill`, `SpineLeaf.rename`). `commute_iff` gives completeness for
+    two keys in either order, each program with its own payload-dependent
+    terminal request spines, through `ControlTree.spine_iff`.
+  - In `TestCommute.Example`, `find(x)` and `look(x)` are tested in either
+    order before `send`:
+    - the same payload-dependent program in both orders is natively equal;
+    - changing the reachable argument from `a` to `b` separates.
+  - Next: tests between different requests are not hoisted. The explicit
+    full case basis is below (`basis_replay`).
+  [Commuting tests](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/TestCommute/Thms.lean) ·
+  [Either order before a request](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/TestCommute/Example/Thms.lean)
+- An explicit basis for different test trees. `basis_replay` replays a test
+  tree with arbitrary well-typed residuals into the full case basis
+  `basisTree B` of a duplicate-free key list `B` covering it. This tree tests
+  every key in order on every path and depends on `B` only.
+  - The basis cases are inserted around the whole program by repeated
+    `case_insert`.
+  - One control-tree pruning round then specializes each copy. Every
+    original test repeats a basis ancestor, and is read via `case_known`
+    under that ancestor's case. Case beta and a typed contraction select the
+    residual. The pruned tree is exactly `basisTree B`.
+  - Spine residuals stay spine leaves (`basis_replay_spine`).
+    `basis_keysOK` proves the basis path-distinct.
+  - `basis_iff` gives completeness for two test trees with different
+    orders, omitted tests and stopping points, each with its own
+    payload-dependent terminal spines.
+  - In `TestBasis.Example`, three keys are tested in different orders, and
+    one tree omits tests:
+    - sending different selected payloads separates;
+    - an omitted test is natively equal.
+  - Open:
+    - keys on earlier payloads;
+    - tests between different requests.
+  [Explicit basis](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/TestBasis/Thms.lean) ·
+  [Three lookups](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/TestBasis/Example/Thms.lean)
+- Different test segments around a request. `twoseg_iff` compares two
+  independently given programs. Each is a first segment of fixed pure tests,
+  then at every leaf its own request (with an argument on selected
+  payloads), then a second segment of fixed pure tests over the reply,
+  ending in terminal request spines.
+  - The first segments are replayed into one common basis, with request
+    residuals carried through every renaming.
+  - At each basis leaf, under the path premise, the pending request heads are
+    compared and the symbolic argument recovered. The request is cancelled at
+    the child's reply, under an unpinned path step.
+  - The second segments are compared on the child context
+    (`basis_path_reflect`, a path-compatible common-basis reflection). No
+    query is hoisted through the request.
+  - Second-segment keys must mention the reply, so they avoid every pin. No
+    nonaliasing or reply inhabitance is assumed.
+  - In `TwoSeg.Example`:
+    - different test orders before and after a reachable `relay(a)`, with
+      the reply-keyed `find(r)` afterwards, are natively equal;
+    - relaying `a` versus `x` separates.
+  - Open:
+    - tests across branch-dependent requests.
+    Finite depth beyond two is below.
+  [Two segments](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/TwoSeg/Thms.lean) ·
+  [Tests around a request](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/TwoSeg/Example/Thms.lean)
+- Test segments around requests, to any finite depth. `deep_iff` compares
+  two independently given programs of the same depth `k`: test trees whose
+  leaves (kit `segKit pe k`) are, at depth `k + 1`, a request followed by
+  its own next segment of fixed pure tests over the reply, and at depth `0`,
+  terminal request spines.
+  - The proof is by induction on `k`, over a residual kit that is lawful
+    (renaming commutes with terms and `ok`) and reflects below any path.
+  - Common-basis replay carries a segment's residuals through insertion,
+    contraction and pruning as residuals of the same kit.
+  - At each reachable basis leaf, request heads are compared and cancelled
+    in one compatible admissible choice, then the next segment is compared
+    at the child context. Empty leaves collapse natively.
+  - Keys after a request must mention its reply (`UsesTop`), preserved by
+    renaming.
+  - Restrictions: equal depth (a synchronized cut: every path issues
+    exactly `k` segment requests, so requests are only compared with
+    requests and terminal spines may issue requests), and fixed tests per
+    segment (no adaptive payload-keyed tests within a segment). Equal depth
+    is lifted below.
+  - In `DeepSeg.Example`, three segments around two reachable requests
+    `relay(a)` and `relay(b)`:
+    - different test orders in segments 1 and 2 are natively equal;
+    - relaying `b` versus `r₁` at the second request separates.
+  [Any depth](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/DeepSeg/Thms.lean) ·
+  [Three segments](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/DeepSeg/Example/Thms.lean)
+- Segments that may return or request, at different depths. `ragged_iff`
+  compares two independently given programs with their own bounds. After
+  each fixed-test segment, each branch either returns (a pure
+  product-calling body, whose run returns without any request) or issues
+  one request and runs its next segment (`raggedKit pe k`).
+  - There is no synchronized cut. Terminal request spines are unrolled into
+    request steps with empty segments (`unroll`), so no effectful terminal
+    grammar remains.
+  - The proof is by induction on the bound, reusing the lawful residual
+    replay at each segment. At a reachable basis leaf, in one compatible
+    admissible choice, a return is a value and a request is pending
+    (`cross_ret_req`). Matching requests are cancelled across the reply.
+    Lifting to a larger bound keeps bodies and derivations.
+  - A context without environment collapses natively. An empty reply
+    collapses only the continuation; the request stays observable.
+  - Remaining restrictions: fixed tests per segment (no adaptive
+    payload-keyed tests within a segment), and phase freshness (keys after a
+    request mention its reply, `UsesTop`; relaxed below).
+  - In `Ragged.Example`, with tests in different orders:
+    - after a shared `halt(a)` with an empty reply, a bound-2 program
+      issuing `relay(x)` and a bound-1 program returning are natively equal;
+    - returning where the other requests `halt(a)` separates.
+  [Ragged depth](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/Ragged/Thms.lean) ·
+  [Depths after an empty reply](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/Ragged/Example/Thms.lean)
+- Ranked test phases: later keys over earlier slots. `phase_iff` extends
+  `ragged_iff`: a segment after a request may test keys over earlier slots
+  only, without mentioning the latest reply, under a rank `rk` on
+  operations shared by both programs. Keys at depth `d` have
+  `RankOK rk d`: rank at most `d`, and rank exactly `d` or mentioning the
+  latest reply.
+  - The reflection checks a path invariant: every pin on the reflected path
+    has rank at most the depth. Common-basis extension keeps it, including
+    tests that only one program has. So each continuation avoids every
+    resulting basis pin.
+  - `RankOK` survives renaming and contraction (`rankOK_up`). With `rk = 0`
+    it is `UsesTop` (`rankOK_zero`).
+  - Not covered: adaptive within-segment keys; later keys equal to earlier
+    pins of the same rank (no whole-program repeat pruning through
+    requests); avoidance beyond the rank discipline.
+  - In `Phase.Example`, after `relay(a)` the next segment tests `look(x)`,
+    which does not mention the reply. It passes the rank condition but not
+    `UsesTop`:
+    - adding `peek(x)` before the request is natively equal;
+    - sending the later payload `b` versus `a` separates.
+  [Ranked phases](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/Phase/Thms.lean) ·
+  [A later test over an earlier slot](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/Phase/Example/Thms.lean)
+- Recalling a pure key after a request: a native replay step across one
+  typed intervening request. Under `case e of inl x ⇒ …`, a later test of
+  the same pure key, weakened across the reply binder of `r ← g(a)`, is
+  natively its `inl` branch, renamed by a typed contraction onto `x`. The
+  request and the outer `inr` branch stay in place. The `inr` side is
+  symmetric (`recall_left`, `recall_right`).
+  - For request steps of any lawful kit (`step_recall_left`/`right`), the
+    next segment becomes its kept subtree. Residuals, including their
+    request arguments, are renamed through the contraction and stay `ok`
+    (`step_recall_ok_left`/`right`).
+  - The equality holds for the enclosing case that binds the key, not for
+    the open leaf.
+  - In `Recall.Example`:
+    - re-testing `find(x)` after `relay(a)` is natively sending `a`;
+    - a `peek(x)` tested only after the request is natively the program
+      testing it before, as a common basis would insert;
+    - both programs get completeness against any `raggedKit` program,
+      through these native equalities;
+    - sending the recalled payload versus `a` separates.
+  - Open:
+    - rank-free comparison of two arbitrary segment trees with repeats,
+      which needs this step along every common-basis path, at any position
+      and request depth (one request level is done below);
+    - adaptive keys.
+  [Recall](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/Recall/Thms.lean) ·
+  [Recalling after a request](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/Recall/Example/Thms.lean)
+- Rank-free completeness across one request. `seg2_iff_spine` and
+  `seg2_iff_ret` compare two programs whose first segments' leaves return,
+  or issue one request followed by a later segment of any pure tests,
+  ending in spines or returns (`oneKit`). Later keys may repeat earlier
+  keys, including keys only the other program tested, at any position.
+  - Both first segments are replayed into their union basis.
+  - The basis, request leaves and later segments are flattened into one
+    control tree and pruned once natively (`round_equiv`); requests stay
+    in place. `spec` reads the result back per later segment. Repeats of
+    pins, including repeats below fresh later cases, are specialized at
+    their tags by typed contraction, with residuals renamed lawfully.
+  - Every surviving later key avoids every pin of its path (`spec_avoid`),
+    so the second common-basis reflection applies at each reachable basis
+    leaf.
+  - In `SegSpec.Example`, a repeat of `find(x)` below the fresh case
+    `peek(r)`, and a repeat of a basis-added `look(x)`, get completeness;
+    their payloads are observed by a later `send`.
+  - Open: more than one request boundary (the pass is applied at one
+    level); adaptive keys.
+  [One request](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/SegSpec/Thms.lean) ·
+  [Repeated keys after a request](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/SegSpec/Example/Thms.lean)
+- Recall at any depth below a case. `DeepRecallProofs.tree_recall_left`
+  and `tree_recall_right`: under a case on a pure key, the whole
+  continuation control tree, through any number of intervening cases and
+  request binders, is natively its pruning with the key known, by
+  `nodeP_left`, `termP_termQ` and `termQ_rnd`. Requests stay in place.
+  `seg_recall_left` and `seg_recall_right` read a request followed by a
+  later test tree back through `spec`, so a repeat anywhere in that tree is
+  specialized.
+  - In `DeepRecall.Example`, with three segments around two requests, a
+    `look(x)` tested only in the third segment repeats a key that the
+    second-segment common basis pins only after the first request. The
+    program is natively equal to the program testing it in the second
+    segment, gets completeness against ranked-phase programs, and its
+    later payload is observed.
+  - Rank-free completeness at any depth is below (`ctl_iff`). Adaptive
+    keys remain separate.
+  [Deeper repeat](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/DeepRecall/Example/Thms.lean)
+- Rank-free completeness at any depth. `ctl_iff` compares two
+  independently given control trees: fixed pure case tests and effectful
+  requests in any finite interleaving, ending in returns. The trees may
+  differ arbitrarily, including repeated keys, keys over earlier slots and
+  stopping depths. No freshness, rank or avoidance condition is assumed.
+  - The induction (`ClosureProofs.main`) runs under a typed path closure:
+    the enclosing cases with their other branches, the reply binders, and
+    the pins with their known values. Equal runs at every admissible
+    choice compatible with the path give native equality of the two
+    closed programs.
+  - Under the closure, a subtree is natively its pruning at the closure's
+    known keys (`PCtx.read`, `PCtx.prune`), and native closure equality
+    transfers runs to the hole (`PCtx.desc`).
+  - When neither tree prunes, one tree's case key is inserted around the
+    other (`node_case`), and the children are compared under the extended
+    closure. The new pin is known there even if only one side tested it.
+  - Matching requests are compared and cancelled. A return against a
+    request differs. Empty contexts collapse, keeping the request above.
+  - In `Closure.Example`, a `look(x)` tested only after a second request,
+    against a program testing it before, gets completeness directly;
+    the two programs are natively equal, and changing the later payload
+    separates.
+  - Case keys are symbols over the current context, so payload-dependent
+    keys within a segment, and keys over atom components of an earlier pair
+    reply or the atom payload of an earlier sum reply, are covered. Keys
+    that are not symbols remain open.
+  [Any depth](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/Closure/Thms.lean) ·
+  [Two requests](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/Closure/Example/Thms.lean)
+- Compiling loop-free LetCase syntax. `Frag` is a syntax-directed fragment
+  of typed LetCase terms: returns (pure, product-calling terms, including
+  pure query blocks), `case f(s)` on a pure sum-valued call with a symbolic
+  argument, `let r = g(s)` for an effectful request, and pure `let`s read by
+  beta. `compile` turns every typed fragment term into a typed control tree
+  with pure cases, effectful requests and returns, up to native equality.
+  `frag_iff` then gives `AbortEquiv ↔ ValidAt` on the syntax itself.
+  - `frag_tree`, `fragKit_*`, `tree_iff`: the test-tree programs of
+    `Ragged`, `Phase`, `DeepSeg` and `SegSpec` are in the fragment, so any
+    two of them compare, across kits and depths.
+  - "Adaptive" keys: a key `look(a)` over the payload `a` of an earlier
+    case in the same segment is a symbolic key, and is covered
+    (`Frag.Example`).
+  - Sequencing: `let x = m in k` with a bound computation `m` (`Comp`:
+    cases, requests, pure and nested lets, symbolic returns) and any
+    fragment continuation. `bind_tree` pushes the compiled continuation
+    through `m` by `bindLetCase` and `bindLet`, and substitutes the returned
+    symbol at each return. A case on a built injection and a `let₂` of a
+    pair literal reduce by beta. In `Frag.Bind`, a let-bound case whose
+    branch issues `relay(a)` feeds `send`. It gets completeness directly,
+    equals its normal form natively, and a wrong argument or order
+    separates.
+  - Where the restriction comes from: keys and request arguments are
+    symbols, so `Comp` returns must be symbols to keep them symbolic after
+    substitution.
+  - Product replies: `ControlTree.pair g a htrg t` is a request whose reply
+    is a pair, bound as its two components, `let (x, y) = g(a) in t`. In
+    the source, `Frag.pairReq` (`let (x, y) = g(s) in k`), `Frag.reqSplit`
+    (`r ← g(s); let (x, y) = r in k`, by `bindPair`) and `Comp.pairReq`
+    (inside a bound computation, by `bindLetPair`) compile to it, so either
+    atom component can key a later pure case or argue a later request.
+    - In `ctl_iff`, two pair requests with the same head are cancelled at
+      the reply made of the two component slots of every separated
+      environment below (`pair_child`), and the closure re-prunes below
+      them. A request binding a product reply whole, against the same
+      request destructured, is rewritten natively by reply eta
+      (`reply_eta`: `pairEta`, `bindLetPair`, `letBeta`) before comparison.
+    - The older shared-tree reflections (`ctl_reflect`, `test_reflect`,
+      `spine_reflect`, `sched_reflect`, `req_reflect`, the kit
+      reflections) and the pruning machinery handle the new node by the
+      same cancellation and `let₂` congruence.
+    - In `Frag.Pair`, `fetch(x)` replies `(a, b)`; `a` keys `look(a)`, and
+      `b` or `a` is sent on the two branches. Three spellings are in the
+      fragment and natively equal; sending `a` instead of `b` separates at
+      the reply `(input 5, input 7)` with `look(input 5) = inl`. A reply
+      returned whole against the same reply destructured and rebuilt gets
+      completeness through reply eta.
+  - Sum replies: `ControlTree.sum g a htrg l r` is a request whose reply is
+    a sum, inspected once, `case g(a) of inl x ⇒ l | inr y ⇒ r`, with both
+    branches kept. It is a deterministic observation of the fresh reply,
+    not a pure query: no key is pinned, and the request stays before all
+    reply-dependent work. In the source, `Frag.sumReq` (`case g(s) of …`),
+    `Frag.reqCase` (`r ← g(s); case r of …`, by `bindCase`) and
+    `Comp.sumReq` (by `bindLetCase`) compile to it.
+    - In `ctl_iff`, two sum requests with the same head are compared in one
+      admissible choice; each branch is compared under its own closure step
+      (which keeps the other branch), with the pending request cancelled at
+      that branch's tagged reply `inl x` or `inr y` (`sum_left`,
+      `sum_right`). A reply bound whole against the same reply inspected is
+      rewritten by `sum_reply_eta` (`caseEta`, `bindLetCase`, `letBeta`),
+      the continuation read with the reply as `inl x` and `inr y`. An empty
+      summand makes only its branch context dead, so only that continuation
+      collapses; the request is still observed.
+    - The older shared-tree reflections and the pruning machinery handle
+      the sum node by the same per-branch cancellation and case congruence.
+    - In `Frag.Sum`, `poll(x)` replies `inl a` or `inr b`; `a` keys
+      `look(a)` and is sent, `b` is sent. The `case` and `r ← …; case r`
+      spellings, and a bound-computation spelling, are natively equal.
+      Sending `x` instead of the payload separates on each tag, at the
+      replies `inl (input 5)` and `inr (input 7)`. With
+      `stop : atom → atom + empty`, programs differing only on the empty
+      branch are equal, while dropping `stop(x)` separates.
+  - Replies of any finite shape (`ShapeReply`): `shape_iff` compares two
+    programs `r ← g(a); t` and `r ← g'(a'); u` whose continuations are in
+    the fragment at every outer shape of the reply type (`ShapeFrag`, a
+    syntactic condition; finitely many shapes, none for an empty reply).
+    The continuation may inspect the reply at any depth, key tests with its
+    nested atoms, and use or rebuild the whole reply. The heads are aligned
+    by their pending request; `shape_cancel` cancels it at each shape's
+    value at every separated environment of the shape's context, pinning no
+    pure operator; each shape is compared by `ClosureProofs.main`; the
+    continuations are reassembled by `shape_ext_at`. In
+    `ShapeReply.Example`, a `(atom × atom) + atom` reply is inspected two
+    levels deep, its nested atom keys `look`, and the whole reply is passed
+    to `keep`; this equals passing the rebuilt reply, and keeping
+    `inl (a, a)` instead separates at `inl (input 5, input 7)`. With an
+    empty reply, continuations collapse but the request is observed.
+  - Typed shape dispatch (`ShapeClosure`): `Shape.disp R Γ k` rebuilds a
+    term over a slot of type `R` from per-shape continuations, by native
+    inspections only. `disp_eta` proves every typed term is natively the
+    dispatch of its own shape openings, so shape extensionality is
+    constructive (`disp_ext`). Reification (`disp_reify`:
+    `s.open (disp k) ≡ k s`, natively, for any typed family, including the
+    rebinding layout of pair shapes) and substitution naturality
+    (`ShapeDispProofs.disp_bsubst`: substitution into the old context
+    commutes with dispatch, extended under the reply slot and each shape's
+    fresh atoms) are proved.
+  - Shape requests under a shared mixed prefix (`MixedPrefix`):
+    `prefix_shape_iff` compares two programs sharing a prefix of pinned pure
+    case tests and requests (whole, pair and sum replies), each continuing
+    with a request and a dispatch to control trees at every reply shape. The
+    requests' operator and argument are recovered from validity. The proof
+    adds a closure step `PCtx.shapeS` recording one chosen shape and keeping
+    every other branch; it is a fill congruence (dispatch congruence),
+    descends by cancelling the request at the shape's value and reifying the
+    dispatch (`disp_reify`), and reads the prefix's pins into the chosen
+    branch through the request and the dispatch (`disp_bsubst`, one pin at a
+    time). The dispatches are exchanged one shape at a time
+    (`ClosureProofs.shape_step`), each shape compared by
+    `ClosureProofs.main`; a reply type without shapes leaves the request
+    observable. In `MixedPrefix.Example`, after the pin `look(x) = inl y`
+    and the request `z ← ping(y)`, `fetch(z)` replies `(atom × atom) + atom`;
+    re-testing `look(x)` in the `inl (a, b)` branch is natively pruned
+    under the prefix (not in the open branch), and keeping `a` instead of
+    `b` separates by descent to the branch.
+  - Shape trees (`ShapeTree`): a uniform tree of returns, pure tests on
+    symbolic keys, and one effectful request node `r ← g(a); disp r` whose
+    reply, of any finite type, is dispatched by outer shape, with a subtree
+    per shape (whole, pair, sum and nested replies alike; none for an empty
+    reply). `tree_iff` is rank-free completeness for two independently given
+    shape trees with requests at any depth, any test order and depth, and
+    different request heads: the heads are aligned from the runs. The proof
+    (`ShapeTreeProofs.main`) runs top-down under the path closure, by
+    induction on the number of tests and requests (a request counts one more
+    than the sum over its shapes): a test on a pinned key is replaced by its
+    known branch (`prune_node`, via `known_subst`), a fresh test is inserted
+    around the other program, a return against a request is observed, and
+    two aligned requests are compared shape by shape under `PCtx.shapeS`
+    (`shape_step_t`). `src_iff` lifts this to source terms with a `ShapeSrc`
+    witness (requests whose continuation is a witness at every shape
+    opening, plus the beta steps for built injections and pairs), compiled by
+    `disp_eta`. In `ShapeTree.Example`, `fetch(x)` replies
+    `(atom × atom) + atom`; `look(a)` on a nested component is pinned, a
+    second request `fetch(b)` follows, and re-testing `look(a)` in its branch
+    is natively pruned; keeping `b'` instead of `a'` separates, and
+    `halt(x)` with an empty reply is observed.
+  - Sequencing with shape requests (`ShapeTree.Bind`): `ShapeSrc` is now
+    typed (`ShapeSrc pe Γ C t`) and has `let x = m in k`, where `m` is a
+    returning computation (`ShapeComp`: tests, requests with replies of any
+    shape, nested sequencing and beta steps, ending in symbols such as pairs
+    and injections built from nested payloads) and `k` is a witness at every
+    shape of the bound value. `ShapeTreeProofs.graft` is a typed monadic
+    bind: `let x = m in k` is natively a shape tree with `k` placed at the
+    returning leaves of `m`, each returned symbol read through its shape
+    (`symShape`, `symRen`), after `bindLetCase`/`bindLet` move the `let` past
+    the tests and requests and `disp_eta` carries it into each reply shape.
+    `src_iff` covers these terms with no supplied tree or equality. In
+    `ShapeTree.Bind.Example`, `m` sends `fetch(y)` with a pinned payload,
+    inspects the reply two levels deep and returns `inl b`; `k` sends the
+    returned atom or keys `look` with it. The program is natively its
+    inlined spelling, and keeping `a` instead of `b` separates.
+  - Aborts with shape requests (`ShapeTree.Abort`): `ShapeSrc.abort` and
+    `ShapeComp.abort` take a computation of type `empty` (now including a
+    bare effectful request `g(a)`, `ShapeComp.op`); `abort m` is read as
+    `let x = m in abort x` by the repaired empty-sequencing rule and grafted
+    with the vacuous openings of `empty`, keeping `m`'s effects.
+    `ShapeSrc.dead` and `ShapeComp.dead` admit any typed term over a context
+    with an `empty` slot, compiled to `abort x` by `dead_collapse`. In the
+    example, `abort halt(x)` is natively `let r = halt(x) in abort r` and
+    `let r = halt(x) in keep(x)`, differs from `()`, and differs from
+    `abort stop(x)`; a dead `inr e ⇒ abort e` branch after a request with
+    reply `atom + empty` needs no witness.
+  - Bound pure sum results (`ShapeTree.PureBind`): `ShapeSrc.pureBind` and
+    `ShapeComp.pureBind` bind `b = f(s)` for a declared-pure `f` with result
+    `A + B`, `A` and `B` atoms or unit (`Simple`), with the continuation a
+    witness at every shape of the result. `pure_node` compiles it to the
+    ordinary test node on the key `f(s)` (dispatch eta, `sum_eta`,
+    `caseBeta`); later calls of `f(s)` are the same pinned key, so no new
+    pure choice is made and no effect moves. In the example,
+    `let b = isOn(x) in r ← ping(x); s ← send(b); case isOn(x) of …` is
+    natively the same with `case b`, and sending `b` differs from sending
+    `inl ()`.
+  - Repeated pure calls (`ShapeSrc.pureReuse`, `ShapeComp.pureReuse`): in
+    `let b = f(s) in K[f(s)]` with `f` declared pure, the repeated call is
+    natively `b` (`pure_reuse`, by `letBeta` on both sides), anywhere in the
+    continuation, e.g. as a request argument after effects. This does not
+    cover compound pure payloads.
+  - Symbolic pins (proof-level, `ShapeTreeProofs.SCtx`): a closure separate
+    from the legacy `PCtx`, whose variable-injection pins (`ShapeK`) the
+    control-tree pruning (`rnd`, `termQ_rnd`, `keysOK_of_size`) still relies
+    on. An `SCtx` is a path of requests and pins
+    `case f(a) of inl p ⇒ dispatch p at s ⇒ K[s] | inr _ ⇒ R`, where the
+    payload `p : A` of a declared-pure `f` is opened at a shape `s` and every
+    other shape and the other summand are carried. `known_subst` reads any
+    later call `f(a)` whose key, transported through the later requests and
+    shape extensions, is a known pin: it is replaced by the reconstructed
+    whole tagged symbol `inl (s.symbol)` in the same branch, without a new
+    query. `desc` descends from validity of the filled programs to equal
+    runs at a separated environment and any admissible choice compatible
+    with the path (`compat`). Pins exist on both tags (`pinL`, `pinR`).
+    Realization (`ShapeTree.Pin.Leaf`): along a `Fresh` path, where each
+    pin's typed key is not already known to its prefix, any admissible
+    choice is patched at a separated environment into a compatible one
+    (`build`, `realize`): distinct typed keys have distinct codes there, and
+    each pin is a `pinChoice` update. A repeated key is read with its known
+    value instead. Returns are reflected generically (`ret_reflect`) from
+    any realizable compatibility predicate, since product-calling bodies do
+    not consult the choice, giving the leaf cases `leaf_leaf` and `leaf_req`
+    under symbolic pins.
+  - Uniformly dispatched trees (`ShapeTree.Disp`): a `DispTree` test
+    `case f(arg) of inl x ⇒ dispatch x | inr y ⇒ dispatch y` dispatches
+    both payloads of a declared-pure call by shape, one child per shape of
+    each summand, so payloads of any finite type (pairs, nested sums) are
+    inspected; requests are shape-dispatched as in `ShapeTree`.
+    `DispTree.disp_iff` is completeness for two independently given such
+    trees, by strong induction on the number of tests and requests over all
+    finite children, under `SCtx`. A test with an unknown typed key is
+    inserted around the other program by pure-case eta (`eta_insert`) and
+    compared shape by shape (`chain`) under fresh `pinL`/`pinR` steps, with
+    run premises by one-step descent (`step_pinL`, `step_pinR`). A test with
+    a known key is pruned: its known value is an injection of a shape symbol
+    renamed into the current context (`kn_val`), and the test is natively
+    that shape's child, renamed (`disp_at`, via `disp_reify_sub` at the
+    renaming `relocR`). Requests are compared after their heads agree at a
+    realized environment (`step_req`), and returns by `leaf_leaf`/`leaf_req`.
+    A repeated key is never pinned again, so all pins stay fresh.
+    `ShapeTree.Disp.Example` instantiates it for a pair payload re-tested
+    after a request.
+  - Source terms with compound pure payloads (`ShapeTree.Disp.Src`):
+    `DispSrc`/`DispComp` are `ShapeSrc`/`ShapeComp` with `case f(s) of …`
+    on summands of any finite type, given a witness at every shape opening
+    of each payload, and `let q = f(s) in k` for any sum result, given a
+    witness at every shape opening of `q`, so `k` may inspect `q` or use it
+    whole (an opening reads it as the reconstructed tagged shape value).
+    Only typing and opening witnesses are supplied. `DispSrc.dispSrc_iff`
+    is completeness: each node compiles to one `DispTree` node (`test_of`
+    by `disp_eta`/`disp_congr`; `pure_test` by `disp_eta`, `sum_eta` and
+    reading the dispatch on the known injection; `graft` for sequencing),
+    and the trees are compared by `disp_iff`. `ShapeTree.Disp.Src.Example`,
+    over `look(x) : (atom × atom) + (atom + unit)`: sending the bound whole
+    result after a request is natively its per-tag reconstruction;
+    re-testing the call after the request is natively testing the bound
+    result; two independently given programs are complete; keeping the
+    other pair component separates semantically and natively.
+  - Pure atom and product outputs as request arguments
+    (`ShapeTree.FreeReq`, `ShapeTree.Disp.FreeArg`): request arguments of
+    `SCtx`, `DispTree` and `DispSrc` are no longer only symbols but
+    canonical symbolic values (`Free`): constructors over variables and
+    atom projections of declared-pure calls whose result is generated from
+    atoms, unit and products (`Free.app`), e.g. `send(hash(x))`,
+    `send(hash(hash(x)))` or `send(let (a, b) = pairOf(x) in a)`. Such
+    calls are neither requests nor choices: in every choice model they
+    return their application codes (`mrun_free`). A pure bind
+    `y ← hash(x); k` is a `beta` step. Two requests are compared at an
+    input environment, whose atom slots hold distinct `Code.input`
+    generators (`input_env`), where symbolic values are injective
+    (`free_eval_injective`); slot separation alone does not suffice, since a
+    slot may hold an application code (`collide_not_injective`).
+  - Pure dispatch keys on pure outputs (`ShapeTree.Disp.FreeKey`): test keys
+    of `SCtx`, `DispTree` and `DispSrc` (`case f(a) …`, `let q = f(a) in …`)
+    are calls on canonical symbolic values too, e.g. `case test(hash(x))`.
+    Known keys are typed `Free` queries, read exactly and renamed through
+    pin and reply shapes. Realizing the pins (`SCtx.build`, `realize`) needs
+    distinct keys to have distinct codes, which holds at separated input
+    environments but not at every separated one; so the internal reflection
+    goal (`SGoal`) and one-step descents assume `Separated ∧ InputEnv`
+    (preserved by shape weakenings, `inputEnv_pull`), returns are reflected
+    from input environments (`branch_reflect_inputs`, via
+    `MixedProofs.abortEquiv_of_crun_inputs`), and descent through the
+    closure (`SCtx.desc`) stays general. `disp_iff`, `dispSrc_iff` and
+    `ValidAt` are unchanged. The example shows source completeness for
+    `case test(hash(x))` against `let q = test(hash(x)) in case q …`, known-key
+    pruning after an intervening request, and two distinct keys that are
+    realized at input environments but collide at a separated one.
+  - Destructuring a product-valued pure call (`ShapeTree.Disp.PureLet2`):
+    `DispSrc.pureLet₂` covers `let (a, b) = f(v) in k` with `f` declared
+    pure and `ProdTy`; the caller gives the typing of `k` and a witness for
+    `k` at the call's projections (`Free.call`, `Free.unpair`).
+    Compilation is `let₂_call`: the call is its canonical value
+    (`SplitProofs.call_equiv`), then `pairBeta` and `letBeta`; no new law.
+    The example uses the projections in a pure test key and a later request
+    argument, proves native equality with the explicit projections,
+    separates swapped projections, and applies completeness.
+  - Sum-valued pure calls nested in arguments and keys
+    (`ShapeTree.Disp.SumArg`): `DispSrc.unbeta` lifts any pure subterm to a
+    `let` (`letBeta`), so `send(s(x))` and `case test2(s(x)) of …` become
+    `pureBind` witnesses inspected at every shape of the result. Such calls
+    are neither symbolic values nor effects. The per-shape witnesses of the
+    bound form are written by hand there.
+  - Derivation-directed compilation (`ShapeTree.Disp.ANF`): `PExpr` (pure
+    argument expressions: variables, unit, nested declared-pure calls) and
+    `AProg` (returns, pure binds, product destructurings, requests with any
+    reply type, pure tests with any payload types over such expressions)
+    give one structural witness per node, none indexed by shapes.
+    `ANFProofs.compile` compiles every `AProg` program under every symbolic
+    assignment of its context (substitution under binders explicit) by
+    recursion on the witness: `cps` binds each pure argument to its
+    canonical value, product-generated calls by `call_equiv` and every
+    other pure call (a sum, or a product containing sums such as
+    `atom × (atom + unit)`) by a whole-shape dispatch `DispTree.ptest`
+    (`ptest_value`), and requests and tests enumerate their reply and
+    payload shapes. `AProg.aprog_iff` is completeness at atomic contexts,
+    assuming only `PureSum` (pure targets are sum-generated, so `empty`
+    stays excluded from them). In the comparator a fresh `ptest` key is
+    pinned to the whole shape symbol (`SCtx.pin`, realized by one patched
+    choice value, not per-component choices), and a repeated key is pruned
+    by reading that symbol (`known_subst`, `pin_localS`). `PExpr` covers every typing
+    rule of pure terms (pairs, injections, `let`, `let₂`, `case`, `abort`
+    and calls); `cps` sequences subterms left to right
+    (`hole_assoc`: `let (F[a]) in k ≡ let a in let F in k`, by `letBeta`
+    and `bindLet`), and `PExpr.of_typed` builds the witness from an ordinary
+    typing derivation, so `PExpr.pure_iff` compares any two typed pure terms.
+    `EExpr` adds requests in sequenced positions (call arguments, `let`
+    bound terms, `let₂`/`case` scrutinees, `case` branches); `ecps` rewrites
+    each former by its own core law first (`bindOp`, `bindLet`, `bindPair`,
+    `bindCase`), so requests run in evaluation order, then substitutes only
+    canonical values; requests are dispatched by reply shape (`req_value`),
+    and an empty reply type disables the continuation. `EExpr.of_typed` and
+    `EExpr.eff_iff` give completeness from ordinary typings at every bound
+    context, provided constructor and `abort` arguments are pure
+    (`CtorPure`; lifted below). Compound input slots are opened at their shapes by induction
+    on their number (`ANFProofs.eff_reflect_count`: exchange, then
+    `shape_ext_at`; an `empty` slot has no shapes). `CtorPure` is stable
+    under pure substitution (`CtorPure.bsubst`), and runs move to each opened
+    term along the opening (`mrun_open_pull`); `ValidAt` itself is used only
+    at the original context. `ANF.Effect` shows `k1(k2(x))` natively equal
+    to `let y = k2(x) in k1(y)` and separated from `k2(k1(x))`. `ANF.Slots`
+    compares the two orders under `let₂` of a product slot and two levels
+    of `case` on a nested-sum slot (separated, natively, by substitution),
+    and equates them at an `empty` slot. Constructor arguments need no
+    premise either: `pair_seq` (`pairEta` read backwards, then `pairBeta`,
+    which has no purity premise) and `inl_seq`/`inr_seq` (`caseEta` read
+    backwards, then `caseBetaL`/`caseBetaR`) sequence them natively, and
+    `abort_seq` is the repaired empty-sequencing rule. `ctorLift` applies
+    them everywhere, so `EExpr.typed_iff` is completeness for any two typed
+    terms at any bound context. `ANF.Pair` shows `(k1(x), k2(x))` natively
+    sequenced left to right and separated from the swapped order.
+    `ANF.Shaped` uses `p : atom → atom × (unit + atom)`: re-querying `p(x)`
+    after a request is natively the first answer (`retest_equiv`, from the
+    comparator with a run premise checked by evaluation), and forwarding
+    the nested payload separates from forwarding the other component.
+    Outward acyclic ΛSSA (`Bridge.Acyclic.Native.Typed`):
+    `Endpoint.ValidAt pe` compares native region arrows in the model class
+    of `Stop.Pure.ValidAt pe` restricted to coherent region witnesses (the
+    restriction of the existing `Endpoint.Valid`, which is the case without
+    declared-pure primitives, `validAt_iff_valid`). Soundness from repaired
+    validity of the compiled LetCase holds at any purity test by model
+    inclusion (`validAt_of_code`, via `denote_code` and `denote_caseIter`).
+    At every purity test, every admissible choice model is a coherent
+    Kleisli model (`kleisli_region_coherent_any`: the existing atom-carrier
+    erasure argument, run with every primitive annotated effectful, since
+    region coherence does not involve the annotation), so endpoint validity
+    gives equal compiled runs (`choiceRuns_of_validAt`), and
+    `EExpr.abortEquiv_of_choiceRuns` reflects them: under `PureInhabited pe`,
+    endpoint validity at `pe` is exactly `AbortEquiv pe` of the compiled
+    terms and exactly repaired validity of the compiled derivations
+    (`validAt_iff_abortEquiv`, `validAt_iff_compiledValidAt`). Without
+    declared-pure primitives this is the existing `Endpoint.Valid`
+    (`valid_iff_abortEquiv`, `Code.endpoint_valid_iff`) at every input
+    context; `PureFreeExample` uses an `empty` input, which is not structural,
+    where `k(())` and `let y = k(()) in k(y)` (a one-block CFG) are valid.
+    Ranked flat tables (`Bridge.Acyclic.Native.Typed.Flat`): a typed table
+    whose entry reaches only ranked rows (`entryCheck`; unreachable rows,
+    even cyclic ones, are not inspected) is written as the endpoint of its
+    reachable expansion (`entryEndpoint`). The compiled LetCase runs as the
+    original erased flat program at every raw primitive interpretation
+    (`entryEndpoint_tree`), and in the categorical class endpoint validity
+    is `AbortEquiv` of the compiled terms (`entryEndpoint_validAt_iff`); the
+    two domains are separate statements (raw reflection, restricted to
+    choice-induced primitives, is below), and no completeness for reachable
+    cycles is claimed. `FlatExample` uses rows
+    with a nonzero entry label and an unreachable self-loop. The typed
+    observation criterion `entryEndpoint_validAt_iff_choiceRuns` states
+    endpoint validity as equal runs of the compiled derivations in the
+    admissible choice models (`ChoiceRuns`), and `entryEndpoint_valid_iff`
+    specializes to the existing `Endpoint.Valid` without declared-pure
+    primitives. Raw finite-history reflection (`PureAtom.RawChoice`): `choicePrimitive pe
+    ch` is the raw primitive of a choice model (`prim_pure`,
+    `prim_effectful`); `obs` reads typed finite histories of raw trees as
+    `CObs` records them, pending calls included (`obs_request_bind`); by
+    induction on LetCase derivations the erased term's histories are the
+    choice-model run's outcomes (`run_obs`). For flat entries,
+    `entryEndpoint_validAt_iff_obs` states endpoint validity as equality of
+    the typed finite histories of the original erased flat programs (packed
+    exits) under every choice-induced primitive at encoded separated
+    environments, and equal packed raw trees there give validity
+    (`entryEndpoint_validAt_of_tree_eq`). Its converse is false for this
+    raw representation (`Flat.Boundary`): `br exit (k ())` and
+    `let _ = k () in br exit ()` with `k : unit → unit` are valid, but their
+    packed raw trees differ under every choice, since the raw continuation
+    accepts the malformed reply `inl ()`. Open: unconstrained raw
+    interpretations (not models of `ValidAt`) and reachable cycles.
+    Loops certified by finite unfolding (`ANF.Unfold`): two LetIter
+    programs, each related by a native LetIter equation (finitely many
+    `fixpoint` unfoldings with the residual loop in a dead branch) to the
+    embedding of a finite LetCase term, are valid in the repaired class
+    exactly when those terms are `AbortEquiv` (`unfold_validAt_iff`).
+    `LoopExample`: a loop iterating twice and one iterating once are valid,
+    and loops exiting with swapped requests are not. Not covered: loops
+    without such a certificate.
+    `TypedExample` applies this to the `ANF.Shaped` programs written as
+    ΛSSA (`retest` binds its request by a one-block CFG). The comparator
+    needs only inhabited pure results (`PureInhabited`, implied by
+    `PureSum`): its pins are realized from one total choice (`inhChoice`),
+    so `EExpr.typed_iff`, the DispTree comparator and the ΛSSA bridge accept
+    results with avoidable `empty`. `ANF.Inhabited` uses
+    `g : atom → (atom × empty) + atom`: its dead `inl` branch equals `abort`
+    of the payload, and its `inr` payload is observed. Not covered: loops.
+    `ShapeTree.Pin.Example` is a fixed regression: under
+    `pick(x) = inl (a, b)` and after `r ← get(x)`, re-testing `pick(x)` is
+    natively `keep(b)`; re-testing `pick(r)`, on a reply that may alias `x`,
+    is a different key and separates. Testing `pick(x)` again makes its
+    `inr` side dead; pinning it again to `inr` is a collision that no choice
+    realizes, while a fresh pin of `pick(r)` is realizable.
+  - Compound input slots (`ShapeTree.Open`): `OpenPair` is a witness for
+    comparing two source terms whose context has compound slots: at chosen
+    non-atom slots, both terms are exchanged (`exchangeFun`, now in the
+    header `Stop.Exchange`) and opened at every shape, until both are
+    `ShapeSrc` witnesses. `pair_iff` is completeness for such pairs. Runs,
+    not validity, are transported: validity gives equal runs in every
+    admissible choice model, and runs of openings at separated environments
+    are runs of the originals read back through the shape and the exchange
+    (`mrun_open_pull`); compound slots hold shape values and get no codes of
+    their own. In `ShapeTree.Open.Example`, an earlier `p : atom × atom` is
+    destructured with a later `y` present, `b` keys `look` and `a` is kept;
+    keeping `b` instead separates. A slot of type `empty` is opened with no
+    shapes.
+  - Still blocking full loop-free LetCase:
+    - derivation-directed compilation covers ordinary typed terms with
+      requests in sequenced positions, but not effects inside constructor
+      arguments (no core sequencing law) or non-atomic roots; the general
+      `DispSrc` still needs per-shape witnesses;
+    - `ShapeSrc` subterms (atom-summand tests without shape openings) are
+      not embedded in `DispSrc`;
+    - the older `ControlTree`/`Frag`/`Comp` fragment is not yet ported to
+      shape trees (`ShapeComp` covers computations with symbolic returns);
+    - non-symbol keys or arguments: nested calls;
+    - `abort` on terms of type `empty` other than computations (`ShapeComp`)
+      or in live contexts;
+    - compound input slots opened differently by the two terms (`OpenPair`
+      opens the same slots for both);
+    - loops.
+  [Fragment](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/Frag/Thms.lean) ·
+  [Payload-dependent key](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/Frag/Example/Thms.lean) ·
+  [Let-bound case](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/Frag/Bind/Thms.lean) ·
+  [Product reply](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/Frag/Pair/Thms.lean) ·
+  [Sum reply](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/Frag/Sum/Thms.lean) ·
+  [Any reply shape](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/ShapeReply/Thms.lean) ·
+  [Nested reply](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/ShapeReply/Example/Thms.lean) ·
+  [Shape dispatch](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/ShapeClosure/Thms.lean) ·
+  [Shape under a prefix](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/MixedPrefix/Thms.lean) ·
+  [Pinned re-test after a shape request](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/MixedPrefix/Example/Thms.lean) ·
+  [Shape trees](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/ShapeTree/Thms.lean) ·
+  [Nested shape requests](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/ShapeTree/Example/Thms.lean) ·
+  [Let-bound shape computation](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/ShapeTree/Bind/Thms.lean) ·
+  [Aborts on empty replies](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/ShapeTree/Abort/Thms.lean) ·
+  [Bound Boolean pure result](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/ShapeTree/PureBind/Thms.lean) ·
+  [Compound input slots](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/ShapeTree/Open/Thms.lean) ·
+  [Earlier compound input](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/ShapeTree/Open/Example/Thms.lean) ·
+  [Pinned compound payload](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/ShapeTree/Pin/Example/Thms.lean) ·
+  [Dispatched tests](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/ShapeTree/Disp/Thms.lean) ·
+  [Dispatched pair re-test](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/ShapeTree/Disp/Example/Thms.lean) ·
+  [Compound pure sources](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/ShapeTree/Disp/Src/Thms.lean) ·
+  [Nested sum-of-product source](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/ShapeTree/Disp/Src/Example/Thms.lean) ·
+  [Pure outputs as request arguments](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/ShapeTree/Disp/FreeArg/Thms.lean) ·
+  [Dispatch keys on pure outputs](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/ShapeTree/Disp/FreeKey/Thms.lean) ·
+  [Destructured pure product](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/ShapeTree/Disp/PureLet2/Thms.lean) ·
+  [Nested sum-valued pure calls](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/ShapeTree/Disp/SumArg/Thms.lean) ·
+  [Derivation-directed ANF](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/ShapeTree/Disp/ANF/Thms.lean) ·
+  [ANF over nested pure arguments](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/ShapeTree/Disp/ANF/Example/Thms.lean) ·
+  [Requests in argument positions](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/PureAtom/ShapeTree/Disp/ANF/Effect/Thms.lean)
+- Named free contexts, over any name type, are handled through closing; every
+  primitive is still effectful. `Stop.Named.NamedValid` is the existing named
+  LetIter validity `RepairedNamedLocallySmallValidity` of the embedded
+  derivations. Its models are typing coherent for the name type and see every
+  slot of the free context, including anonymous and shadowed slots.
+  - `Stop.Named.closeTm` moves the free slots behind the bound context, as the
+    LetIter closing does. It commutes with the inclusion into LetIter
+    (`embed_closeTm`) and preserves exact typing.
+  - `Stop.Named.Ambient` compares closings by the existing repaired LetCase
+    relation at the full closed context. `namedValid_iff_ambient` proves
+    named validity equals this ambient relation, at every name type, free
+    context, bound context and signature over `Ty α`. The proof uses that the
+    named and closed model classes coincide, then repaired LetIter
+    completeness and `Stop.abortEquiv_iff_valid_general`. `ambientSetoid` is
+    the corresponding quotient on exactly typed terms.
+  - Native repaired equations at the named context are sound
+    (`namedValid_of_abortEquiv`) and migrate into the ambient relation. They
+    are strictly finer when a slot is hidden. In
+    `Named.Example.hiddenCtx` the name `()` reaches an atom and the newest slot
+    is anonymous and empty. `inl ()` and `inr ()` are valid there
+    (`hidden_empty_valid`) but not natively related
+    (`hidden_empty_not_abortEquiv`). Native completeness at contexts where
+    every slot is visible would need a LetCase reopening of closed equations,
+    which is not proved here.
+  [Named reflection](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/Named/Thms.lean) ·
+  [Hidden empty slot](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/Named/Example/Thms.lean)
 - At a fixed finite structural primitive signature and structural older
   context, the native LetCase equation classes at literal packed inputs
   form a category. The typed input variable is the identity and the typed

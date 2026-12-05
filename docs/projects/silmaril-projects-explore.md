@@ -232,15 +232,16 @@ queried with `sqlite3`:
 
 - edges by parent, child and kind; `summary(verdict, summary)`; `problems(detached, name)`;
   `objects(kind)` (a narrow index for counts by kind);
-- reverse lookups by problem, value, CID and format (`answers(problem)`,
+- reverse lookups by declaration, problem, value, CID and format (`problems(decl, name)`, `answers(problem)`,
   `problem_inputs(value)`, `value_sources(cid)`, `formats(base)` and so on).
 
 `write_db` checks that the built file has exactly these indexes. They make the file about 30%
 larger (9.97 MB instead of 7.52 MB on the large project measured below).
 
 `--httpvfs` tunes the file using `PRAGMA page_size` (`--page-size`, 4096 by default),
-`journal_mode = DELETE`, and `VACUUM`. This controls the database layout. The browser
-chooses its transport block size when it opens the file.
+`journal_mode = DELETE`, and `VACUUM`. It also runs `ANALYZE edges` so SQLite can
+estimate how many rows match an edge kind and choose selective indexes for registry joins.
+The browser chooses its transport block size when it opens the file.
 
 sql.js-httpvfs supports fixed-size server files through `serverMode: "chunked"`.
 The explorer describes a single server file and requests byte ranges within it.
@@ -314,6 +315,11 @@ requests add latency.
   - a value's sources (CID, format, obligation and its verdict) and the problems over it;
   - a format's laws, families, derived formats and values;
   - an artifact's paths, tool facts, and the values and problems that read it.
+- **WAST:** the commands of the spec test suite slice of [wasm-wast.md](wasm-wast.md), one row
+  per command: the input, the expected outcome, the interpreter's observation, the claim (row
+  and strength), its answer in the open database, the reason a command is unsupported or
+  undetermined (with counts) and the oracle's result. It reads `wast/report.json` and
+  `wast/oracle.json` next to the page (`python3 -I tools/wasm-wast/gen.py site DIR`).
 - **SQL:** a free-form query box with example queries. Results link every cell that names a
   known problem, value, format or artifact.
 

@@ -32,6 +32,7 @@ def nameRead? {layout : Layout} : (source : Body.Expr layout) →
 inductive OperandTranslation {layout : Layout} : Body.Expr layout → Operand layout → Prop where
   | none : OperandTranslation .none (.literal .none)
   | integer (value : Int) : OperandTranslation (.integer value) (.literal (.int value))
+  | text (value : Core.Text) : OperandTranslation (.text value) (.literal (.text value))
   | boolean (value : Bool) : OperandTranslation (.boolean value) (.literal (.bool value))
   | read (slot : Core.Closure.Slot layout) : OperandTranslation (.read slot) (.read slot)
   | tuple (items : List (Core.Closure.TupleItem layout)) : OperandTranslation (.tuple items) (.tuple items)
@@ -40,6 +41,8 @@ inductive OperandTranslation {layout : Layout} : Body.Expr layout → Operand la
       OperandTranslation (.readStockClass source) (.readStockClass receiver)
   | instanceDictionary {source receiver} (read : NameReadTranslation source receiver) :
       OperandTranslation (.instanceDictionary source) (.instanceDictionary receiver)
+  | readAttribute {source receiver field} (read : NameReadTranslation source receiver) :
+      OperandTranslation (.readAttribute source field) (.readAttribute receiver field)
   | dictionaryDisplay (entries : List Core.Module.Dictionary.Entry) :
       OperandTranslation (.dictionaryDisplay entries) (.dictionaryDisplay entries)
   | stockObjectNe {left right lhs rhs}
@@ -60,6 +63,7 @@ def operand? {layout : Layout} : (source : Body.Expr layout) →
   | .tuple items => some ⟨.tuple items, .tuple items⟩
   | .none => some ⟨.literal .none, .none⟩
   | .integer value => some ⟨.literal (.int value), .integer value⟩
+  | .text value => some ⟨.literal (.text value), .text value⟩
   | .boolean value => some ⟨.literal (.bool value), .boolean value⟩
   | .read slot => some ⟨.read slot, .read slot⟩
   | .globalName name => some ⟨.readGlobal name, .globalName name⟩
@@ -67,6 +71,8 @@ def operand? {layout : Layout} : (source : Body.Expr layout) →
     (nameRead? source).map fun receiver => ⟨.readStockClass receiver.val, .readStockClass receiver.property⟩
   | .instanceDictionary source =>
     (nameRead? source).map fun receiver => ⟨.instanceDictionary receiver.val, .instanceDictionary receiver.property⟩
+  | .readAttribute source field =>
+    (nameRead? source).map fun receiver => ⟨.readAttribute receiver.val field, .readAttribute receiver.property⟩
   | .dictionaryDisplay entries => some ⟨.dictionaryDisplay entries, .dictionaryDisplay entries⟩
   | .stockObjectNe left right => do
     let lhs ← nameRead? left
@@ -237,7 +243,28 @@ def classPlan? {layout : Layout} (source : Class.Plan layout (Body.Expr layout))
   let base ← match source.base with
     | none => some none
     | some base => (argument? base).map (some ∘ Subtype.val)
-  return ⟨source.name, base, source.assignments⟩
+  return ⟨source.name, base, source.assignments, source.method⟩
+
+def mutation? {layout : Layout} :
+    Class.Mutation (Body.Expr layout) → Option (Class.Mutation (Operand layout))
+  | .storeAttribute receiver field source => do
+    let value ← argument? source
+    let target ← argument? receiver
+    return .storeAttribute target.val field value.val
+  | .replaceDictionary receiver source => do
+    let value ← argument? source
+    let target ← argument? receiver
+    return .replaceDictionary target.val value.val
+  | .deleteDictionary receiver => (argument? receiver).map fun target => .deleteDictionary target.val
+  | .storeItem receiver key source => do
+    let value ← argument? source
+    let target ← argument? receiver
+    let index ← argument? key
+    return .storeItem target.val index.val value.val
+  | .deleteItem receiver key => do
+    let target ← argument? receiver
+    let index ← argument? key
+    return .deleteItem target.val index.val
 
 inductive Translation {layout : Layout} :
     Link.Code layout → Core.Closure.Executor.Body layout → Prop where
@@ -268,11 +295,17 @@ inductive Translation {layout : Layout} :
       (calleeTranslation : OperandTranslation callee function)
       (argumentTranslation : ArgumentsTranslation arguments operands) (tail : Translation rest next) :
       Translation (.discardCall callee arguments rest) (.callTo .discard function operands next)
-  | defineClass {slot source plan rest next} (checked : classPlan? source = some plan)
+  | defineClass {slot source plan method rest next} (checked : classPlan? source = some plan)
       (tail : Translation rest next) :
-      Translation (.defineClass slot source rest) (.defineClass slot plan next)
+      Translation (.defineClass slot source method rest) (.defineClass slot plan next)
+  | mutate {source target rest next} (checked : mutation? source = some target)
+      (tail : Translation rest next) :
+      Translation (.mutate source rest) (.mutate target next)
   | tryExcept {source target rest next} (plan : TryPlanTranslation source target) (tail : Translation rest next) :
       Translation (.tryExcept source rest) (.tryExcept target next)
+  | assignGlobal {name source target rest next}
+      (value : OperandTranslation source target) (tail : Translation rest next) :
+      Translation (.assignGlobal name source rest) (.storeGlobal name target next)
   | assign {slot source target rest next}
       (value : OperandTranslation source target) (tail : Translation rest next) :
       Translation (.assign slot source rest) (.store slot target next)
@@ -327,16 +360,26 @@ def lowerCode {layout : Layout} : (code : Link.Code layout) →
     let tail ← lowerCode rest
     return ⟨.callTo .discard function.val operands.val tail.val,
       .discardCall function.property operands.property tail.property⟩
-  | .defineClass slot source rest => do
+  | .defineClass slot source _ rest => do
     match checked : classPlan? source with
     | none => none
     | some plan =>
       let tail ← lowerCode rest
       return ⟨.defineClass slot plan tail.val, .defineClass checked tail.property⟩
+  | .mutate source rest => do
+    match checked : mutation? source with
+    | none => none
+    | some mutation =>
+      let tail ← lowerCode rest
+      return ⟨.mutate mutation tail.val, .mutate checked tail.property⟩
   | .tryExcept source rest => do
     let plan ← tryPlan? source
     let tail ← lowerCode rest
     return ⟨.tryExcept plan.val tail.val, .tryExcept plan.property tail.property⟩
+  | .assignGlobal name expression rest => do
+    let operand ← operand? expression
+    let tail ← lowerCode rest
+    return ⟨.storeGlobal name operand.val tail.val, .assignGlobal operand.property tail.property⟩
   | .assign slot (.call callee arguments) rest => do
     let function ← operand? callee
     let operands ← arguments? arguments

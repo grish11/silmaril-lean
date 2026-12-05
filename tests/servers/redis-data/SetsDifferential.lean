@@ -2,10 +2,12 @@ module
 
 import Lean.Data.Json.FromToJson
 import Lean.Data.Json.Parser
+import Silmaril.Servers.Redis.Data.Arrays.Defs
 import Silmaril.Servers.Redis.Data.Hash.Defs
 import Silmaril.Servers.Redis.Data.Lists.Defs
 import Silmaril.Servers.Redis.Data.Sets.Defs
 meta import Silmaril.Servers.Redis.Data.Hash.Defs
+meta import Silmaril.Servers.Redis.Data.Arrays.Defs
 meta import Silmaril.Servers.Redis.Data.Lists.Defs
 meta import Silmaril.Servers.Redis.Data.Sets.Defs
 
@@ -50,6 +52,8 @@ private def jsonReply : Reply → Json
   | .integer value => toJson value
   | .array items => toJson (items.attach.map fun ⟨item, _⟩ => jsonReply item)
   | .nullArray => Json.mkObj [("nullArray", .bool true)]
+  | .status text => .str text
+  | .score value => Json.mkObj [("binary64", toJson value.bits.toNat)]
 
 private def jsonError : Error → String
   | .wrongType => "WRONGTYPE Operation against a key holding the wrong kind of value"
@@ -71,6 +75,15 @@ private def jsonValue : Option Value → Json
   | some (.hash value) => Json.mkObj [("hash", toJson (value.entries.map fun (field, item) =>
       [jsonBytes field, jsonBytes item]))]
   | some (.memberSet value) => Json.mkObj [("set", toJson (value.members.map jsonBytes))]
+  | some (.sortedSet zset) => Json.mkObj [("sortedSet", toJson (zset.entries.map fun entry =>
+      [Json.mkObj [("bulk", jsonBytes entry.member)],
+       Json.mkObj [("binary64", toJson entry.score.bits.toNat)]]))]
+  | some (.array array) => Json.mkObj [("array", toJson (array.entries.map fun (index, slot) =>
+      [toJson index, jsonBytes slot]))]
+  | some (.stream stream) => Json.mkObj [
+      ("stream", toJson (stream.entries.map fun entry =>
+        (entry.id.token, entry.fields.map fun (field, value) => (jsonBytes field, jsonBytes value)))),
+      ("lastGenerated", .str stream.lastGenerated.token)]
 
 private def a : Key := [0, 255]
 private def b : Key := []
@@ -89,12 +102,14 @@ private inductive Request where
   | base (args : List Bytes) (command : Command)
   | lists (args : List Bytes) (command : Lists.Command)
   | hash (args : List Bytes) (command : Hash.Command)
+  | arrays (args : List Bytes) (command : Arrays.Command)
   | sets (command : Sets.Command)
 
 private def Request.argv : Request → List Bytes
   | .base args _ => args
   | .lists args _ => args
   | .hash args _ => args
+  | .arrays args _ => args
   | .sets command => setArgs command
 
 private def commands : List Request :=
@@ -154,7 +169,10 @@ private def commands : List Request :=
    .base [bytes "DEL", b, b] (.del b [b]),
    .sets (.sadd b one []),
    .base [bytes "SET", b, one] (.set b one),
-   .sets (.smembers b)]
+   .sets (.smembers b),
+   .arrays [bytes "ARMSET", missing, number 2, [], number (upper + 1), binary]
+     (.armset missing 2 [] [(upper + 1, binary)]),
+   .sets (.scard missing), .sets (.sadd missing binary [])]
 
 private def keys : List Key := [a, b, dest, wrong, listKey, hashKey, missing]
 
@@ -171,6 +189,10 @@ private def replay (choices : List (List Bytes)) : IO Unit := do
         | .ok (.exact reply, next) => pure (some (.ok reply, next))
         | .error reason => pure (some (.error reason, store))
         | .ok _ => throw (IO.userError "mixed set fixtures require exact hash replies")
+      | .arrays _ command =>
+        match Arrays.step store command with
+        | (.ok reply, next) => pure (some (.ok reply, next))
+        | (.error reason, _) => throw (IO.userError s!"array setup failed: {repr reason}")
       | .sets command => pure (Sets.stepWith store command choice)
     let some (reply, next) := result
       | throw (IO.userError s!"inadmissible choice {repr choice} for {repr request.argv}")

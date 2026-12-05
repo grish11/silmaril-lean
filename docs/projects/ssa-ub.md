@@ -1576,6 +1576,18 @@ verdict supplies failure of satisfaction in a model whose state carrier is
 the computed finite cutoff. Failed exact readback still returns unknown.
 [Dispatcher refinement sentences][ssa-ub-packet-dispatch-institution]
 
+The decorated sentence rooms form an institution over the existing
+fixed-type instruction signature category. A morphism preserves each
+opcode's operand, reply and effect types. It relabels native atoms under
+overlay feedback and label substitution. Its deterministic model reduct
+keeps the caller and store carrier and precomposes all three primitive
+relations. The two capture decoders and all ordered exit positions are
+preserved. Equality of the state-indexed observations proves satisfaction
+in both directions, including the fresh-top observation. The model class
+is the same typed deterministic graph class used by the cutoff. The
+forwarding comparison to the installed native room uses identity decoders.
+[Decorated LambdaSSA institution][ssa-ub-decorated-institution]
+
 `OrderedLiveOut.PacketDispatch.admit?` extends exact named readback to a
 Bit case on the decoded block parameter. A leading typed literal assignment
 supplies one Bit through the existing `rawWithLiterals` interpretation,
@@ -1786,6 +1798,99 @@ ordered exit in both programs. The third field separates the ordinary
 returns, and selecting that exit as UB hides the difference.
 [Original named tree handling][ssa-ub-named-dispatch-handled]
 
+`Admission.observe_versionedRaw` compares the actual lexical
+`runSSA` tree after packet-local versioning with the original mutable
+tree at the version-zero store. It uses the same primitive trees,
+including their continuations at every typed reply, and keeps the full
+exit packet produced by the attached live-out reads.
+
+For admitted ordered Bit dispatchers, `Checked.observeVersioned_eq_handled`
+applies the same typed handler, constructor decoder and exit selection
+to those trees. Ordinary returns retain the original exit number,
+ordered tuple and final handler state. Fault and divergence observations
+also agree, and a selected return becomes UB at the shared observation
+boundary. With the caller Bit bound at version zero, the resulting
+observation agrees with the installed coded entry. Acceptance and the
+cutoff countermodel for the same sentence therefore transport to the
+two actual generated SSA runners. The state-changing poll regression
+checks the third-field distinction and selected-exit UB at those runners.
+[Versioned named observations][ssa-ub-named-dispatch-versioned]
+
+The opcode corridor acts on these same versioned observations. At
+matching version-zero seeds, running the actual output of a literal RTL
+rename under the target typed handler agrees pointwise with running the
+original generated SSA under the reduct. This holds on both endpoints of
+the existing satisfaction square. Identity and composition of the
+observations follow from the literal laws for the generated tables and
+the transported literal interpretations. A known rejection retains its
+caller and initial state on the original cutoff and uses the inverse
+opcode rebind to separate the renamed SSA pair. The poll/flip regression
+checks the state change and ordered third-field distinction, and also
+compares two successive literal renames with their composite.
+[Versioned opcode corridor][ssa-ub-named-dispatch-versioned-opcodes]
+
+`admitLexical?` also checks a supplied named lexical SSA table directly
+with `SSA.admit`, then reconstructs the same exact numbered Bit
+dispatcher. The source supplies the argument-plus-unit block packets
+and writes the unit-plus-Bits exit packets in the declared field order.
+The recognized rows can request typed replies, transfer packets, branch
+on a decoded Bit, or return explicit ordered Bit fields. Exact
+reconstruction checks decoder uses and label numbering independently of
+typing. A branch on a local literal in the regression passes typing
+and fails reconstruction of the required packet discriminator.
+
+At the agreeing caller binding, `LexicalChecked.observe_codedEntry`
+equates the actual handled lexical runner with the decorated packed
+entry, including selected UB. The shared product result gives acceptance
+or a separating handler and initial state at the supplied caller.
+The handwritten cyclic regression joins a polling edge and a backedge
+at one block argument, revisits the block with a changed Bit, and
+returns an ordered pair of live-outs after changing handler state.
+This is the block-argument form of φ in the packet-local grammar.
+[Independent named SSA admission][ssa-ub-named-dispatch-independent-ssa]
+
+`compareLexicalCallers?` feeds two independent admissions into the same
+all-caller product and seed checks as named RTL. The maximum of the two
+existing reachable-pair cutoffs supplies the finite state carrier.
+Acceptance is equivalent to agreement of both caller seeds at both
+endpoints and satisfaction of the decorated packed sentence at both
+caller Bits for every supported deterministic handler on that cutoff.
+Rejection yields a caller, handler and initial state that falsify
+satisfaction and separate the actual handled lexical runners.
+A missing admission or invalid seed yields unknown, including when
+the other caller already gives a separating observation. The literal
+lexical regression reaches a differing second live-out only through
+the left caller's polling branch.
+[Whole-input lexical comparison][ssa-ub-named-dispatch-lexical-callers]
+
+`compareHandledCallers?` accepts either admission at each endpoint of
+the directed comparison. The endpoints share the constructor Bit input,
+numbered labels, packet layout, literal interpretation, and ordered
+output type. The RTL side projects a supplied register list and the
+lexical SSA side returns the same arity in its written packet.
+Both routes use the same seed gate and maximum caller cutoff.
+Their exact observation equations transport a positive verdict to the
+actual handled runners. A rejection gives a typed model and initial
+state on the shared cutoff that refute the packed sentence and
+separate those same runners. The mixed polling regression checks
+a second-field mismatch and the two directions when the mutable
+endpoint's differing exit is selected as UB.
+[Mixed named RTL and lexical SSA comparison][ssa-ub-named-dispatch-mixed]
+
+For opcode bijections at the same typed reply interface,
+`LexicalChecked.renameOpcode` derives the exact numbered readback of
+the literal renamed SSA table from its lexical certificate. The mixed
+translation uses that path for SSA and the existing literal compiler
+translation for RTL. At agreeing caller seeds, the renamed handled
+runners under the inverse-rebound handler give the original decorated
+observations, including the ordered live-out tuple and final state on
+returns. The existing sentence satisfaction square thus applies in
+either orientation. An original shared-checker rejection transports
+its caller and initial state on the original cutoff. The poll/flip
+regression checks the renamed lexical backedge and both directions
+with the mutable return selected as UB.
+[Opcode transport for mixed endpoints][ssa-ub-named-dispatch-mixed-opcode]
+
 ## Coverage and gaps
 
 | Language | Refinement and institutions in the repository | UB construction and remaining hypotheses |
@@ -1963,6 +2068,12 @@ lake build --wfail +Silmaril.SSA.Isotope.Institution.UndefinedBehaviour.LambdaSS
 [ssa-ub-named-ordered-liveout-silent]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Thms.lean
 [ssa-ub-named-ordered-identity]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Identity/Thms.lean
 [ssa-ub-open-guarded-silent]: ../../Silmaril/SSA/Isotope/Institution/UndefinedBehaviour/LambdaSSA/Overlay/Shape/Separation/DependentRequestTree/Native/OpenOperands/Step/Silent/Thms.lean
+[ssa-ub-named-dispatch-mixed]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Dispatch/LiveOutList/Callers/Institution/Handled/Mixed/Thms.lean
+[ssa-ub-named-dispatch-mixed-opcode]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Dispatch/LiveOutList/Callers/Institution/Opcode/Mixed/Thms.lean
+[ssa-ub-named-dispatch-lexical-callers]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Dispatch/LiveOutList/Callers/Institution/Handled/NamedSSA/Callers/Thms.lean
+[ssa-ub-named-dispatch-independent-ssa]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Dispatch/LiveOutList/Callers/Institution/Handled/NamedSSA/Thms.lean
+[ssa-ub-named-dispatch-versioned-opcodes]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Dispatch/LiveOutList/Callers/Institution/Opcode/Versioned/Thms.lean
+[ssa-ub-named-dispatch-versioned]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Dispatch/LiveOutList/Callers/Institution/Handled/Versioned/Thms.lean
 [ssa-ub-named-dispatch-handled]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Dispatch/LiveOutList/Callers/Institution/Handled/Thms.lean
 [ssa-ub-named-dispatch-opcode-composition]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Dispatch/LiveOutList/Callers/Institution/Opcode/Composition/Thms.lean
 [ssa-ub-named-dispatch-opcode-compilation]: ../../Silmaril/SSA/Isotope/Bridge/NamedFlat/ITree/Entry/LiveOut/PacketLocal/Guarded/FixedCarrier/Payload/Ordered/Silent/Dispatch/LiveOutList/Callers/Institution/Opcode/Compilation/Thms.lean
@@ -1977,6 +2088,7 @@ lake build --wfail +Silmaril.SSA.Isotope.Institution.UndefinedBehaviour.LambdaSS
 [ssa-ub-packet-dispatch]: ../../Silmaril/SSA/Isotope/Institution/UndefinedBehaviour/LambdaSSA/Overlay/Shape/Separation/DependentRequestTree/Native/OpenOperands/Step/Silent/Dispatch/Thms.lean
 [ssa-ub-packet-dispatch-product]: ../../Silmaril/SSA/Isotope/Institution/UndefinedBehaviour/LambdaSSA/Overlay/Shape/Separation/DependentRequestTree/Native/OpenOperands/Step/Silent/Dispatch/Product/Thms.lean
 [ssa-ub-packet-dispatch-institution]: ../../Silmaril/SSA/Isotope/Institution/UndefinedBehaviour/LambdaSSA/Overlay/Shape/Separation/DependentRequestTree/Native/OpenOperands/Step/Silent/Dispatch/Product/Institution/Thms.lean
+[ssa-ub-decorated-institution]: ../../Silmaril/SSA/Isotope/Institution/UndefinedBehaviour/LambdaSSA/Overlay/Institution/Thms.lean
 [ssa-ub-open-ranks]: ../../Silmaril/SSA/Isotope/Bridge/Acyclic/Positional/Rank/Thms.lean
 [ssa-ub-cyclic-native-checker]: ../../Silmaril/SSA/Isotope/Institution/UndefinedBehaviour/LambdaSSA/Overlay/Shape/Category/Iteration/Finite/CFG/Dependent/Native/Thms.lean
 

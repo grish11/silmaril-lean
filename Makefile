@@ -34,15 +34,37 @@ CERBERUS_TARGETS := CerberusTests cerb-lean ail-lean core-lean core-elab cfront 
 # The C compiler's executables (docs/projects/ccomp.md).
 CCOMP_TARGETS := ccomp ccomp-legacy ccomp-verified csem decompile
 CHECK_TARGETS ?= sqlite_file_format_compatibility sqlite_lean sqlite_image_lean Silmaril SilmarilSpecTec SilmarilSpecTecMeta SilmarilWasiWit SilmarilWasmProject SilmarilLogicGraphData ProjectSelfTest wasm-pages elf-pages wasm-region-map $(WASM_TOOLS) wasm-shell-lean $(CERBERUS_TARGETS) SysVTvExample CompilesToExamples cexplorer-export $(CCOMP_TARGETS)
+MULTIPART_JSONL_TARGETS := MultipartJsonlPages MultipartJsonlConcordance \
+	+Silmaril.Formats.Multipart.Jsonl.Concordance.Thms \
+	+Silmaril.Formats.Multipart.Jsonl.Concordance.Capture
+CHECK_TARGETS += $(MULTIPART_JSONL_TARGETS)
+# Redis typed choice-trace proofs and executable fixture.
+CHECK_TARGETS += +Silmaril.Servers.Redis.Trace.Typed.Thms
+CHECK_TARGETS += +Silmaril.Formats.Email.Eml.Audits
 CHECK_TARGETS += sqlite-result-csv-regression +Silmaril.Formats.Sqlite.ResultInterop.Csv.Checks
 CHECK_TARGETS += sqlite-result-parquet-regression +Silmaril.Formats.Sqlite.ResultInterop.Parquet.Checks
+CHECK_TARGETS += sqlite-result-text-regression +Silmaril.Formats.Sqlite.ResultInterop.Utf8.Checks
+CHECK_TARGETS += sqlite-result-text-parquet-regression +Silmaril.Formats.Sqlite.ResultInterop.Utf8.Parquet.Checks
+CHECK_TARGETS += sqlite-projection-parquet-regression +Silmaril.Formats.Sqlite.ResultInterop.Utf8.Parquet.Projection.Checks
 CHECK_TARGETS += +Silmaril.X86.PureLeaf.Thms +Silmaril.X86.PureLeaf.CFG.Thms sqlite-pure-propose
 CHECK_TARGETS += +Silmaril.Proofs.Semantics.ModuleTranslation.Link.Checks \
 	+Silmaril.Proofs.Elf.Link.Translation.Checks
 CHECK_TARGETS += +Silmaril.Elf.Corpus.SqliteJulianDay.Thms
-CHECK_TARGETS += +Silmaril.Elf.Corpus.SqliteJulianDay.Bag.Thms +Silmaril.Elf.Corpus.SqliteJulianDay.Bag.Call.Thms
+CHECK_TARGETS += +Silmaril.Elf.Corpus.SqliteJulianDay.Bag.Thms
+SQLITE_SOURCE_SPEC_TARGETS := +Silmaril.Compiler.C.PureSpec.Sqlite.Thms \
+	+Silmaril.Semantics.FunctionBag.Spec.Thms +Silmaril.Elf.Corpus.SqliteJulianDay.Bag.Call.Thms
+CHECK_TARGETS += $(SQLITE_SOURCE_SPEC_TARGETS)
+SQLITE_NAMED_BAG_TARGET := +Silmaril.Semantics.FunctionBag.Spec.Typed.Defs
+CHECK_TARGETS += $(SQLITE_NAMED_BAG_TARGET)
+SQLITE_TIMEOUT_SOURCE_TARGET := +Silmaril.Compiler.C.PureSpec.Sqlite.Timeout.Thms
+CHECK_TARGETS += $(SQLITE_TIMEOUT_SOURCE_TARGET)
+SQLITE_DIAGNOSTIC_PREDICATE_TARGETS := +Silmaril.Elf.Corpus.SqliteDiagnosticPredicates.Thms \
+	+Silmaril.Compiler.C.PureSpec.Sqlite.DiagnosticPredicates.Thms
+CHECK_TARGETS += $(SQLITE_DIAGNOSTIC_PREDICATE_TARGETS)
 CHECK_TARGETS += +Silmaril.Elf.Corpus.SqliteTranslationRecord.Checks
 CHECK_TARGETS += +Silmaril.Elf.LeafBundle.Thms +Silmaril.Elf.LeafBundle.Dasl.Thms
+CHECK_TARGETS += +Silmaril.Elf.LeafBundle.Canonical.Checks
+CHECK_TARGETS += +Silmaril.Elf.Corpus.SqliteAssembly.Checks +Silmaril.Elf.Corpus.SqliteAssembly.MultiLineChecks
 SQLITE_LEMON_ACTIONS_TARGET := +Silmaril.Formats.Sqlite.Grammar.Lemon.Pinned.Actions.Thms
 SQLITE_LEMON_LOGICAL_TARGET := +Silmaril.Formats.Sqlite.Grammar.Lemon.Normalized.Logical.Thms
 SQLITE_LEMON_LOOKAHEAD_TARGET := +Silmaril.Formats.Sqlite.Grammar.Lemon.Pinned.Lookahead.Thms
@@ -75,6 +97,10 @@ CHECK_TARGETS += +Silmaril.Logic.ACL2.Dependencies.Defs
 CHECK_TARGETS += +Silmaril.Logic.ACL2.X86Step.Tests
 CHECK_TARGETS += +Silmaril.Logic.ACL2.X86Run.WithStep.Tests
 CHECK_TARGETS += +Silmaril.Logic.ACL2.X86Run.WithStep.Frontier.Tests
+CHECK_TARGETS += +Silmaril.Logic.ACL2.X86Run.Status.Timestamp.Tests
+CHECK_TARGETS += +Silmaril.Logic.ACL2.X86Run.Status.PeripheralWrite.Tests
+CHECK_TARGETS += +Silmaril.Logic.ACL2.X86Run.Status.PeripheralClock.Tests
+CHECK_TARGETS += +Silmaril.Logic.ACL2.X86Run.WithStep.SegmentInterval.Tests
 CHECK_TARGETS += +Silmaril.Languages.DateTime.Tests
 
 CHECK_TARGETS += PeggyInstitutionTests PeggySortMapTests
@@ -89,6 +115,10 @@ CHECK_TARGETS += +Silmaril.Proofs.SSA.Isotope.BrookesLetParIter.Divergence.Nativ
 CHECK_TARGETS += +Silmaril.Proofs.SSA.Isotope.BrookesLetParIter.Divergence.Native.Renaming.Axioms
 CHECK_TARGETS += +Silmaril.Proofs.SSA.Isotope.BrookesLetParIter.Divergence.Native.ComparisonAxioms
 CHECK_TARGETS += DatetimeFalsehoodClockTests
+CHECK_TARGETS += +Silmaril.Formats.Tokenization.Institution.Thms
+CHECK_TARGETS += +Silmaril.Formats.Tokenization.Institution.Examples
+CHECK_TARGETS += +Silmaril.Formats.Tokenization.Category.Thms
+CHECK_TARGETS += +Silmaril.Formats.Tokenization.Examples.SExpr
 
 SQLITE_LEMON_SOURCE_TARGET := +Silmaril.Formats.Sqlite.Grammar.Lemon.Pinned.Thms
 SQLITE_LEMON_TARGETS += $(SQLITE_LEMON_SOURCE_TARGET)
@@ -99,6 +129,7 @@ SQLITE_LEMON_TARGETS += +Silmaril.Formats.Sqlite.Grammar.Lemon.Emitted.SourceLoo
 	+Silmaril.Formats.Lemon.Semantics.Execution.SourceLoop.Thms
 SQLITE_LEMON_TARGETS += +Silmaril.Formats.Lemon.Semantics.Execution.SourceLoop.Acceptance.Thms
 SQLITE_LEMON_TARGETS += +Silmaril.Formats.Sqlite.Grammar.Lemon.Emitted.SourceLoop.Acceptance.Thms
+SQLITE_LEMON_TARGETS += +Silmaril.Formats.Sqlite.Grammar.Lemon.Emitted.GrammarSource.Thms
 
 # Files Lake never reads. Source gates and standalone tool checks are separate.
 SCOPE_EXCLUDE := 'docs/**' '**/*.md' 'scripts/**' 'apps/**' 'problems/**' 'specs/wasm/**' \
@@ -109,7 +140,8 @@ SCOPE_EXCLUDE := 'docs/**' '**/*.md' 'scripts/**' 'apps/**' 'problems/**' 'specs
 
 # Inputs of standalone check recipes that no Lake target reads. A change to them selects
 # every target, so the recipe that consumes them runs.
-SCOPE_FULL := tests/formats/sqlite-split-leaf corpus/elf/sqlite/x86_64
+SCOPE_FULL := tests/formats/sqlite-split-leaf corpus/elf/sqlite/x86_64 \
+	scripts/multipart-jsonl tools/multipart-jsonl
 
 # Print CHECK_TARGETS, narrowed to what the change from BASE can affect when BASE is set.
 scope:
@@ -143,11 +175,16 @@ CHECK_TARGETS += +Silmaril.Formats.Parquet.FlatScan.Thms parquet-flat-scan-regre
 CHECK_TARGETS += +Silmaril.Formats.Parquet.Timestamp.Leaf.Lz4Raw.Required.Thms parquet-timestamp-required-lz4-regression
 CHECK_TARGETS += +Silmaril.Formats.Parquet.Timestamp.Leaf.Lz4Raw.Dictionary.V1.Thms parquet-timestamp-lz4-dictionary-regression
 CHECK_TARGETS += +Silmaril.Formats.Parquet.Timestamp.Leaf.Lz4Raw.Dictionary.V2.Thms parquet-timestamp-lz4-dictionary-v2-regression
+CHECK_TARGETS += +Silmaril.Formats.Parquet.Timestamp.Leaf.Lz4Raw.Dictionary.V1.Required.Thms parquet-timestamp-required-lz4-dictionary-v1-regression
+CHECK_TARGETS += +Silmaril.Formats.Parquet.Timestamp.Leaf.Lz4Raw.Dictionary.V2.Required.Thms parquet-timestamp-required-lz4-dictionary-v2-regression
+CHECK_TARGETS += +Silmaril.Formats.Parquet.Timestamp.Leaf.MixedCodec.V2.WithLz4Raw.Thms parquet-timestamp-mixed-codec-v2-lz4-regression
+CHECK_TARGETS += +Silmaril.Formats.Parquet.Timestamp.Leaf.MixedCodec.V2.WithLz4Raw.WithPlain.Thms parquet-timestamp-mixed-lz4-plain-regression
 CHECK_TARGETS += +Silmaril.SSA.MLIR.Arith.ModuleTranslation.Checks
 CHECK_TARGETS += +Silmaril.SSA.LambdaRTL.ModuleTranslation.Checks
 CHECK_TARGETS += +Silmaril.Semantics.RelationSandwich.Checks
 CHECK_TARGETS += +Silmaril.Computability.CappedSpace.BinaryCountdown.Examples
 CHECK_TARGETS += +Silmaril.Computability.CappedSpace.CountdownHandoff.Examples
+CHECK_TARGETS += +Silmaril.Computability.CappedSpace.CountdownDriver.Examples
 CHECK_TARGETS += +Silmaril.Computability.CappedSpace.Examples
 CHECK_TARGETS += +Silmaril.Computability.CappedSpace.TapeWindow.Examples
 CHECK_TARGETS += +Silmaril.Computability.CappedSpace.VisitedCells.Examples
@@ -156,11 +193,17 @@ CHECK_TARGETS += +Silmaril.Semantics.TranslationCeiling.Thms +Silmaril.Logic.Ins
 CHECK_TARGETS += +Silmaril.Elf.Corpus.SqliteLeaves.TranslationCeiling.Checks
 CHECK_TARGETS += +Silmaril.Proofs.Semantics.PureCallEvidence.Examples
 CHECK_TARGETS += +Silmaril.Logic.ACL2.X86Run.Thms
+CHECK_TARGETS += +Silmaril.Logic.ACL2.X86Run.WithStep.CachedAddressResult.Tests
+CHECK_TARGETS += +Silmaril.Logic.ACL2.X86Run.WithStep.CacheLookup.Tests
+CHECK_TARGETS += +Silmaril.Logic.ACL2.X86Run.WithStep.CacheKeyBinder.Tests
+CHECK_TARGETS += +Silmaril.Logic.ACL2.X86Run.WithStep.TranslationKeyInputs.Tests
 CHECK_TARGETS += +Silmaril.Logic.ACL2.X86Run.Standard.Tests
+CHECK_TARGETS += +Silmaril.Logic.ACL2.X86Run.WithStep.AddressModeDispatch.Tests
 CHECK_TARGETS += +Silmaril.Logic.ACL2.X86Run.Status.Tests
 CHECK_TARGETS += +Silmaril.Logic.ACL2.X86Run.Status.RecordTests
 CHECK_TARGETS += +Silmaril.Logic.ACL2.X86Run.Status.EnvironmentTests
 CHECK_TARGETS += +Silmaril.Logic.ACL2.X86Run.Status.TlbTests
+CHECK_TARGETS += +Silmaril.Logic.ACL2.X86Run.WithStep.LongModeCandidate.Tests
 CHECK_TARGETS += +Silmaril.Logic.ACL2.Standard.Pure.Tests
 CHECK_TARGETS += +Silmaril.Logic.ACL2.Standard.BitSelection.Tests
 CHECK_TARGETS += +Silmaril.Logic.ACL2.Standard.FixedWidth.Tests
@@ -183,15 +226,31 @@ PROOF_SOLVER_TARGETS := +Silmaril.Logic.Institution.Specification.Examples \
 	+Silmaril.Logic.Smt.NelsonOppen.Audits \
 	+Silmaril.Logic.LinArith.Integer.Examples +Silmaril.Logic.LinArith.Integer.Audits
 CHECK_TARGETS += $(PROOF_SOLVER_TARGETS)
+CHECK_TARGETS += +Silmaril.Formats.Tokenization.MonadicThms +Silmaril.Formats.Tokenization.StatefulThms
+CHECK_TARGETS += +Silmaril.Formats.Tokenization.MonadicPolyThms +Silmaril.Formats.Tokenization.StatefulRelThms
 
 .PHONY: check-proof-solvers
 check-proof-solvers:
 	$(MAKE) check CHECK_TARGETS='$(PROOF_SOLVER_TARGETS)'
 
+SQLITE_SEAM_CHECK_TARGETS := \
+	+Silmaril.Elf.Corpus.SqliteRead.Checks \
+	+Silmaril.Elf.Corpus.SqliteMutex.Checks \
+	+Silmaril.Machine.SQLite.CommandProcessor.Checks \
+	+Silmaril.Machine.SQLite.CommandProcessor.Execute.Checks \
+	+Silmaril.Elf.BindEq.Thms
+CHECK_TARGETS += $(SQLITE_SEAM_CHECK_TARGETS)
+
+.PHONY: check-sqlite-seams
+check-sqlite-seams:
+	$(MAKE) check CHECK_TARGETS='$(SQLITE_SEAM_CHECK_TARGETS)'
+
 # The release suites run when CHECK_TARGETS holds the executables. A change scoped to a library
 # that wasm-opt imports puts only wasm-opt in scope, so the other release binaries are built first.
 RELEASE_BINARIES := wasm-opt wasm-as wasm-dis wasm-merge wasm-shell wasm-ctor-eval wasm-metadce wasm-shell-lean
 
+# The prove handoff supplies a second makefile after a strict build of CHECK_TARGETS.
+check: private override CHECK_BUILD_TARGETS = $(CHECK_TARGETS)
 check:
 	scripts/check-layout.sh
 	$(PYTHON) -B tests/acl2/check_dependencies.py
@@ -200,6 +259,9 @@ check:
 	$(PYTHON) -I tools/acl2-x86isa/check_closure_dependencies.py
 	$(PYTHON) -I tests/acl2/check_closure_dependencies.py
 	$(PYTHON) -I tests/acl2/check_logical_schema.py
+	$(if $(filter +Silmaril.Logic.ACL2.X86Run.WithStep.SegmentInterval.Tests,$(CHECK_TARGETS)), \
+		$(PYTHON) -I tools/acl2-x86isa/check_segment_interval.py && \
+		$(PYTHON) -I tests/acl2/check_segment_interval.py)
 	$(PYTHON) -B tools/acl2-x86isa/check_step.py
 	$(PYTHON) -B tests/acl2/check_x86_step.py
 	$(PYTHON) -I scripts/check-wasm-spec.py
@@ -208,14 +270,35 @@ check:
 	$(PYTHON) -I scripts/check-wasm-sim.py
 	$(PYTHON) -B tools/acl2-x86isa/check_x86_run.py --compare
 	$(PYTHON) -B tests/acl2/check_x86_run.py
+	$(if $(filter +Silmaril.Logic.ACL2.X86Run.WithStep.CachedAddressResult.Tests,$(CHECK_TARGETS)), \
+		$(PYTHON) -I tools/acl2-x86isa/check_cached_address_result.py && \
+		$(PYTHON) -I tests/acl2/check_cached_address_result.py)
+	$(if $(filter +Silmaril.Logic.ACL2.X86Run.WithStep.CacheLookup.Tests,$(CHECK_TARGETS)), \
+		$(PYTHON) -I tools/acl2-x86isa/check_cache_lookup.py && \
+		$(PYTHON) -I tests/acl2/check_cache_lookup.py)
+	$(if $(filter +Silmaril.Logic.ACL2.X86Run.WithStep.CacheKeyBinder.Tests,$(CHECK_TARGETS)), \
+		$(PYTHON) -I tools/acl2-x86isa/check_cache_key_binder.py && \
+		$(PYTHON) -I tests/acl2/check_cache_key_binder.py)
+	$(if $(filter +Silmaril.Logic.ACL2.X86Run.WithStep.TranslationKeyInputs.Tests,$(CHECK_TARGETS)), \
+		$(PYTHON) -I tools/acl2-x86isa/check_translation_key_inputs.py && \
+		$(PYTHON) -I tests/acl2/check_translation_key_inputs.py)
 	$(PYTHON) -B tools/acl2-x86isa/check_status_accessors.py --compare
 	$(PYTHON) -B tests/acl2/check_status_accessors.py
+	$(if $(filter +Silmaril.Logic.ACL2.X86Run.WithStep.AddressModeDispatch.Tests,$(CHECK_TARGETS)), \
+		$(PYTHON) -I tools/acl2-x86isa/check_address_mode_dispatch.py && \
+		$(PYTHON) -I tests/acl2/check_address_mode_dispatch.py)
 	$(PYTHON) -B tools/acl2-x86isa/check_object_order.py --compare
 	$(PYTHON) -B tests/acl2/check_object_order.py
 	$(PYTHON) -B tools/acl2-x86isa/check_environment.py --compare
 	$(PYTHON) -B tests/acl2/check_environment.py
 	$(PYTHON) -B tools/acl2-x86isa/check_tlb.py --compare
 	$(PYTHON) -B tests/acl2/check_tlb.py
+	$(if $(filter +Silmaril.Logic.ACL2.X86Run.Status.TlbKey.Tests,$(CHECK_TARGETS)), \
+		$(PYTHON) -I tools/acl2-x86isa/check_tlb_key.py && \
+		$(PYTHON) -I tests/acl2/check_tlb_key.py)
+	$(if $(filter +Silmaril.Logic.ACL2.X86Run.WithStep.LongModeCandidate.Tests,$(CHECK_TARGETS)), \
+		$(PYTHON) -I tools/acl2-x86isa/check_long_mode_candidate.py && \
+		$(PYTHON) -I tests/acl2/check_long_mode_candidate.py)
 	$(PYTHON) -B tools/acl2-x86isa/check_pure_helpers.py --compare
 	$(PYTHON) -B tests/acl2/check_pure_helpers.py
 	$(PYTHON) -I tests/logic/acl2/check_bit_selection.py
@@ -227,13 +310,14 @@ check:
 	$(if $(filter cexplorer-export CompilesToExamples,$(CHECK_TARGETS)),,$(MAKE) compiler-explorer-unit-check)
 	@if [ -n "$(LAKE_CACHE_RECORD)" ]; then \
 		cov-lake-cache build --repository hiloopai/silmaril-lean --record "$(LAKE_CACHE_RECORD)" -- $(CHECK_TARGETS); \
-	elif [ -n "$(strip $(CHECK_TARGETS))" ]; then \
-		$(LAKE) build --wfail $(CHECK_TARGETS); \
+	elif [ -n "$(strip $(CHECK_BUILD_TARGETS))" ]; then \
+		$(LAKE) build --wfail $(CHECK_BUILD_TARGETS); \
 	fi
 	$(if $(filter CerberusTests,$(CHECK_TARGETS)),$(LAKE) build --wfail ci_cjson_array_size_context ci_cjson_array_item_context ci_cjson_array_item_machine)
 	$(MAKE) check-prebuild
 	$(MAKE) -j$(CHECK_JOBS) $(CHECK_GROUPS)
 	$(if $(filter SilmarilLogicGraphData,$(CHECK_TARGETS)),$(MAKE) logic-graph-check)
+	$(if $(filter MultipartJsonlPages MultipartJsonlConcordance +MultipartJsonlExample.% +Silmaril.Formats.Multipart.%,$(CHECK_TARGETS)),$(MAKE) multipart-jsonl-check)
 
 # The checks that read the completed build run as groups, CHECK_JOBS at a time. Each group keeps
 # its lines in order and owns its outputs. logic-graph-check edits a records file and rebuilds
@@ -277,6 +361,8 @@ check-runtime-core:
 	$(MAKE) process-gates
 	$(if $(filter Silmaril +Silmaril.Servers.Redis.Trace.% +Silmaril.Proofs.Servers.Redis.Trace,$(CHECK_TARGETS)),\
 		$(LAKE) env lean -DautoImplicit=false -DwarningAsError=true --run tools/redis-trace/Demo.lean)
+	$(if $(filter Silmaril +Silmaril.Servers.Redis.Trace.Typed.% +Silmaril.Proofs.Servers.Redis.Trace.Typed,$(CHECK_TARGETS)),\
+		$(LAKE) env lean -DautoImplicit=false -DwarningAsError=true --run tools/redis-trace/TypedDemo.lean)
 	examples/layout/gen-lean.sh --check
 	$(if $(filter Silmaril +Silmaril.Numeric.TimeZone.% +Silmaril.Proofs.Numeric.TimeZone.%,$(CHECK_TARGETS)),$(LAKE) build --wfail +Silmaril.Numeric.TimeZone.Thms +Silmaril.Numeric.TimeZone.Named.Thms +Silmaril.Numeric.TimeZone.Database.Thms && $(LAKE) env lean -DautoImplicit=false -DwarningAsError=true tests/numeric/datetime-falsehoods/Policy.lean)
 	$(if $(filter Silmaril +Silmaril.Numeric.TimeZone.% +Silmaril.Proofs.Numeric.TimeZone.% +Silmaril.Formats.TZif.LocalTypes.% +Silmaril.Formats.TZif.Defs,$(CHECK_TARGETS)),$(LAKE) build --wfail +Silmaril.Numeric.TimeZone.Policy.Thms +Silmaril.Formats.TZif.LocalTypes.Defs +Silmaril.Data.IncludeBytes && $(LAKE) env lean -DautoImplicit=false -DwarningAsError=true tests/numeric/daylight-saving/Regression.lean)
@@ -295,6 +381,8 @@ check-runtime-core:
 	$(if $(filter arrow_ipc_metadata_tests,$(CHECK_TARGETS)),$(MAKE) arrow-ipc-metadata-check)
 	$(if $(filter Silmaril +Silmaril.Logic.Temporal.TLA.Surface.Parser.%,$(CHECK_TARGETS)),LAKE="$(LAKE)" $(PYTHON) -I tests/semantics/tla-parser/check.py)
 	$(if $(filter Silmaril +Silmaril.Logic.Temporal.TLA.DataElab.Collections.%,$(CHECK_TARGETS)),LAKE="$(LAKE)" $(PYTHON) -I tests/semantics/tla-collection-binders/check.py)
+	$(if $(filter Silmaril +Silmaril.Logic.Temporal.TLA.DataElab.IntegerSource.% \
+		+Silmaril.Logic.Temporal.TLA.DataElab.Tagged.% +Silmaril.Logic.Temporal.TLA.Data.Tagged.Scalars.%,$(CHECK_TARGETS)),LAKE="$(LAKE)" $(PYTHON) -I tests/semantics/tla-integer-source/check.py)
 	$(if $(filter Silmaril +Silmaril.Logic.Temporal.TLA.DataElab.NamedFunctions.%,$(CHECK_TARGETS)),LAKE="$(LAKE)" $(PYTHON) -I tests/semantics/tla-named-functions/check.py)
 	$(if $(filter Silmaril +Silmaril.Logic.Temporal.TLA.DataElab.Sequences.% +Silmaril.Logic.Temporal.TLA.Data.Tagged.Sequences.% \
 		+Silmaril.Logic.Temporal.TLA.DataElab.Temporal.%,$(CHECK_TARGETS)),LAKE="$(LAKE)" $(PYTHON) -I tests/semantics/tla-sequence-source/check.py)
@@ -318,6 +406,9 @@ check-runtime-core:
 	$(if $(filter sqlite_file_format_compatibility,$(CHECK_TARGETS)),bash tests/formats/sqlite-tranche/run.sh)
 	$(if $(filter sqlite-result-csv-regression,$(CHECK_TARGETS)),.lake/build/bin/sqlite-result-csv-regression)
 	$(if $(filter sqlite-result-parquet-regression,$(CHECK_TARGETS)),.lake/build/bin/sqlite-result-parquet-regression)
+	$(if $(filter sqlite-result-text-regression,$(CHECK_TARGETS)),.lake/build/bin/sqlite-result-text-regression)
+	$(if $(filter sqlite-result-text-parquet-regression,$(CHECK_TARGETS)),.lake/build/bin/sqlite-result-text-parquet-regression)
+	$(if $(filter sqlite-projection-parquet-regression,$(CHECK_TARGETS)),.lake/build/bin/sqlite-projection-parquet-regression)
 	$(if $(filter messagepack-timestamp-regression,$(CHECK_TARGETS)),.lake/build/bin/messagepack-timestamp-regression)
 	$(if $(filter Silmaril +Silmaril.Formats.DatetimeInterop.% +Silmaril.Proofs.Formats.DatetimeInterop.% +Silmaril.Formats.Cbor.Temporal.% +Silmaril.Formats.DateInterop.%,$(CHECK_TARGETS)),$(MAKE) datetime-interop-check)
 	$(if $(filter parquet-physical-writer-regression,$(CHECK_TARGETS)),(ulimit -s 8192 && .lake/build/bin/parquet-physical-writer-regression))
@@ -327,6 +418,10 @@ check-runtime-core:
 	$(if $(filter parquet-timestamp-required-lz4-regression,$(CHECK_TARGETS)),.lake/build/bin/parquet-timestamp-required-lz4-regression)
 	$(if $(filter parquet-timestamp-lz4-dictionary-regression,$(CHECK_TARGETS)),.lake/build/bin/parquet-timestamp-lz4-dictionary-regression)
 	$(if $(filter parquet-timestamp-lz4-dictionary-v2-regression,$(CHECK_TARGETS)),.lake/build/bin/parquet-timestamp-lz4-dictionary-v2-regression)
+	$(if $(filter parquet-timestamp-required-lz4-dictionary-v1-regression,$(CHECK_TARGETS)),.lake/build/bin/parquet-timestamp-required-lz4-dictionary-v1-regression)
+	$(if $(filter parquet-timestamp-required-lz4-dictionary-v2-regression,$(CHECK_TARGETS)),.lake/build/bin/parquet-timestamp-required-lz4-dictionary-v2-regression)
+	$(if $(filter parquet-timestamp-mixed-codec-v2-lz4-regression,$(CHECK_TARGETS)),.lake/build/bin/parquet-timestamp-mixed-codec-v2-lz4-regression)
+	$(if $(filter parquet-timestamp-mixed-lz4-plain-regression,$(CHECK_TARGETS)),.lake/build/bin/parquet-timestamp-mixed-lz4-plain-regression)
 	$(if $(filter Silmaril +Silmaril.SSA.RVSDG.NestedTheta.Isomorphism.% +Silmaril.Proofs.SSA.RVSDG.NestedTheta.Isomorphism.% +Silmaril.SSA.RVSDG.NestedTheta.Partial.Isomorphism.% +Silmaril.Proofs.SSA.RVSDG.NestedTheta.Partial.Isomorphism.%,$(CHECK_TARGETS)),$(LAKE) build --wfail +Silmaril.SSA.RVSDG.NestedTheta.Partial.Isomorphism.Thms +Silmaril.SSA.RVSDG.NestedTheta.Isomorphism.Terms.Thms && $(LAKE) env lean -DautoImplicit=false -DwarningAsError=true tests/ssa/RVSDGNestedThetaIsomorphism.lean)
 	$(if $(filter Silmaril +Silmaril.SSA.RVSDG.NestedTheta.Petri.Isomorphism.% +Silmaril.Proofs.SSA.RVSDG.NestedTheta.Petri.Isomorphism.%,$(CHECK_TARGETS)),$(LAKE) build --wfail +Silmaril.SSA.RVSDG.NestedTheta.Petri.Isomorphism.Thms && $(LAKE) env lean -DautoImplicit=false -DwarningAsError=true tests/ssa/RVSDGNestedPetriIsomorphism.lean)
 	$(if $(filter sqlite_lean,$(CHECK_TARGETS)),$(LAKE) build --wfail +Silmaril.Cli.Spec.LeanSqliteShell.Thms && $(PYTHON) -I tests/formats/sqlite-shell/check.py)
@@ -341,6 +436,7 @@ check-runtime-core:
 	$(if $(filter Silmaril,$(CHECK_TARGETS)),$(LAKE) env lean -DwarningAsError=true --run examples/containers/Stage2.lean)
 	$(if $(filter Silmaril +Silmaril.ProofFormats.DaslSyntax.Database.Examples.Thms,$(CHECK_TARGETS)),$(LAKE) env lean -DwarningAsError=true tests/formats/DaslDatabase.lean)
 	$(if $(filter Silmaril +Silmaril.Formats.Dasl.IndexSequence.Thms,$(CHECK_TARGETS)),$(LAKE) env lean -DwarningAsError=true --run tests/formats/DaslIndexSequence.lean)
+	$(if $(filter Silmaril +Silmaril.Formats.Tokenization.MonadicThms +Silmaril.Formats.Tokenization.StatefulThms +Silmaril.Formats.Tokenization.MonadicPolyThms +Silmaril.Formats.Tokenization.StatefulRelThms +Silmaril.Proofs.Formats.Tokenization.%,$(CHECK_TARGETS)),$(LAKE) build --wfail +Silmaril.Formats.Tokenization.MonadicThms +Silmaril.Formats.Tokenization.StatefulThms +Silmaril.Formats.Tokenization.MonadicPolyThms +Silmaril.Formats.Tokenization.StatefulRelThms && $(LAKE) env lean -DwarningAsError=true --run tests/formats/TokenizationMonadic.lean)
 	$(if $(filter Silmaril +Silmaril.Wasm.V1.Intrinsic.Scalar.Thms,$(CHECK_TARGETS)),$(LAKE) env lean -DwarningAsError=true tests/wasm/profiles/V1Intrinsic.lean)
 	$(if $(filter Silmaril +Silmaril.Wasm.Lime1.Execution.Callout +Silmaril.Wasm.Lime1.Execution.Instantiation +Silmaril.Wasm.Lime1.ToCore,$(CHECK_TARGETS)),$(LAKE) build --wfail +Silmaril.Wasm.Lime1.Execution.Callout +Silmaril.Wasm.Lime1.Execution.Instantiation +Silmaril.Wasm.Lime1.ToCore && $(LAKE) env lean -DwarningAsError=true tests/wasm/profiles/LimeFloat.lean)
 	$(if $(filter Silmaril +Silmaril.Wasm.Validation.Generic.Thms,$(CHECK_TARGETS)),$(LAKE) env lean -DwarningAsError=true tests/wasm/inductive-generic/Regression.lean)
@@ -549,9 +645,18 @@ check-integrations-python-functions:
 
 # Native SQLite, Wasm, release, ELF and compiler explorer suites.
 check-integrations-tools:
+	$(if $(filter Silmaril $(SQLITE_SOURCE_SPEC_TARGETS),$(CHECK_TARGETS)),\
+		$(LAKE) build --wfail $(SQLITE_SOURCE_SPEC_TARGETS) && LAKE="$(LAKE)" bash examples/sqlite-source-spec/check.sh --lean)
+	$(if $(filter Silmaril $(SQLITE_NAMED_BAG_TARGET),$(CHECK_TARGETS)),\
+		LAKE="$(LAKE)" bash examples/sqlite-named-bag/check.sh)
+	$(if $(filter Silmaril $(SQLITE_TIMEOUT_SOURCE_TARGET),$(CHECK_TARGETS)),\
+		$(LAKE) build --wfail $(SQLITE_TIMEOUT_SOURCE_TARGET) +Silmaril.Elf.LeafBundle.Canonical.Checks && LAKE="$(LAKE)" bash examples/sqlite-source-spec/check-timeout.sh --lean)
+	$(if $(filter Silmaril $(SQLITE_DIAGNOSTIC_PREDICATE_TARGETS),$(CHECK_TARGETS)),\
+		LAKE="$(LAKE)" $(PYTHON) -I -B tools/sqlite-diagnostic-predicates/replay.py --lean-only)
 	$(if $(filter Silmaril +Silmaril.X86.PureLeaf.Thms +Silmaril.X86.PureLeaf.CFG.Thms sqlite-pure-propose,$(CHECK_TARGETS)),LAKE="$(LAKE)" $(PYTHON) -I tools/sqlite-pure-leaf/check.py)
 	$(if $(filter Silmaril +Silmaril.Elf.LeafBundle.Thms,$(CHECK_TARGETS)),LAKE="$(LAKE)" $(PYTHON) -IB tools/sqlite-leaf-bundle/check.py)
 	$(if $(filter Silmaril +Silmaril.Elf.LeafBundle.Dasl.%,$(CHECK_TARGETS)),LAKE="$(LAKE)" $(PYTHON) -IB tools/sqlite-leaf-bundle/dasl.py --linked-only --out .lake/sqlite-leaf-bundle/dasl-check)
+	$(if $(filter Silmaril +Silmaril.Elf.LeafBundle.Canonical.%,$(CHECK_TARGETS)),LAKE="$(LAKE)" $(PYTHON) -IB tools/sqlite-canonical-pure/replay.py)
 	$(if $(filter Silmaril +Silmaril.Elf.Corpus.SqliteTranslationRecord.%,$(CHECK_TARGETS)),$(PYTHON) -I scripts/check-sqlite-translation-record.py)
 	$(if $(filter sqlite-lemon-tables $(SQLITE_LEMON_CONTROL),$(CHECK_TARGETS)),\
 	  $(LAKE) build --wfail sqlite-lemon-tables && bash tools/sqlite-lemon/check.sh --push,\
@@ -573,6 +678,8 @@ check-integrations-tools:
 	$(if $(filter elf-pages,$(CHECK_TARGETS)),$(MAKE) elf-check)
 	$(if $(filter cexplorer-export CompilesToExamples,$(CHECK_TARGETS)),$(MAKE) compiler-explorer-check)
 	$(if $(filter Silmaril +Silmaril.SSA.RVSDG.LambdaSSA.Theta.% +Silmaril.Proofs.SSA.RVSDG.LambdaSSA.Theta.%,$(CHECK_TARGETS)),$(LAKE) build --wfail +Silmaril.SSA.RVSDG.LambdaSSA.Theta.Categorical.Thms +Silmaril.Raw.SSA.Isotope.LetIter.Semantics.Categorical.Kleisli && $(LAKE) env lean -DautoImplicit=false -DwarningAsError=true tests/ssa/RVSDGLambdaSSATheta.lean)
+	$(if $(filter Silmaril +Silmaril.Formats.JsonDemo.KParser.Defs +Silmaril.Formats.JsonDemo.KLexer.Defs,$(CHECK_TARGETS)),$(LAKE) env lean -DautoImplicit=false -DwarningAsError=true benchmarks/json-kernel-bench/JsonFixture.lean)
+	$(if $(filter Silmaril +Silmaril.Formats.JsonDemo.KParser.Defs +Silmaril.Formats.JsonDemo.KLexer.Defs,$(CHECK_TARGETS)),$(PYTHON) -I benchmarks/json-kernel-bench/bench.py 5 10 20)
 
 .PHONY: sqlite-lemon-check
 sqlite-lemon-check:
@@ -588,6 +695,10 @@ lean-ndjson-check:
 # (docs/projects/compiler-explorer.md).
 compiler-explorer-check:
 	$(MAKE) -j2 compiler-explorer-unit-check compiler-explorer-evidence-check
+
+.PHONY: compact-c-check
+compact-c-check:
+	LAKE="$(LAKE)" bash tools/compiler-explorer/compact-check.sh
 
 compiler-explorer-evidence-check:
 	LAKE="$(LAKE)" PYTHON="$(PYTHON)" tools/compiler-explorer/check.sh
@@ -606,6 +717,12 @@ compiler-explorer-serve:
 # rebuilds its loader incrementally (docs/projects/logic-graph.md).
 logic-graph-check:
 	LAKE="$(LAKE)" scripts/logic-graph/test-incremental.sh
+
+.PHONY: multipart-jsonl-check
+multipart-jsonl-check:
+	$(LAKE) build --wfail --no-cache $(MULTIPART_JSONL_TARGETS)
+	LAKE="$(LAKE)" $(PYTHON) -I scripts/multipart-jsonl/check.py
+	LAKE="$(LAKE)" $(PYTHON) -I scripts/multipart-jsonl/check-emitter.py
 
 # The ELF reader's pinned files, generated modules and explorer data (docs/projects/elf-reader.md).
 ELF_PINNED := $(foreach n,HelloGcc HelloClang Sha256sum ZlibChecksums ZlibLibz GlibcLibm GlibcLibc,\
@@ -800,6 +917,7 @@ help:
 	@echo 'make project-tool   Build sil project (Cargo) and stage it in build/bin'
 	@echo 'make project-registry  Run the sil project checks that need no Lean: init, lock, lint'
 	@echo 'make compiler-explorer-serve  Browse compiler fixtures locally (127.0.0.1:8765)'
+	@echo 'make compact-c-check  Check the compact C codecs, examples and selected proof modules'
 	@echo 'make project-check  Run the sil project self-test: init, lock, lint, dump, check, explore'
 	@echo 'make acceptor-report  Run the Wasm acceptor suites under Wasmtime and write tools/wasm-acceptor-harness/report.json'
 	@echo 'make pages    Write the explorer page and its database to _site (needs the project libraries built)'

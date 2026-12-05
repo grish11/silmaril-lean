@@ -46,7 +46,7 @@ theorem acquireAction (value : Value) : FrameAction (Iteration.acquireIterator v
   | list => exact actionMap _ (actionMap _ (actionList _))
   | tuple => exact actionMap _ (actionMap _ (actionTuple _))
   | dict => exact actionMap _ (actionMap _ (actionDict _))
-  | range => exact actionPure _
+  | range | stringElems => exact actionPure _
   | _ => exact actionMap _ (actionThrow _)
 
 theorem actionAllocate (xs : List Value) : FrameAction (allocate xs) :=
@@ -83,7 +83,7 @@ private theorem readSequenceAction (values : List Value) (index : Value) :
 theorem indexAction (receiver index : Value) : FrameAction (readIndex receiver index) := by
   cases receiver with
   | scalar | builtin | function => exact actionThrow _
-  | string | range => exact actionExcept _
+  | string | rawString | stringElems | range => exact actionExcept _
   | list => exact actionBind (actionList _) (readSequenceAction · index)
   | tuple => exact actionBind (actionTuple _) (readSequenceAction · index)
   | dict address =>
@@ -126,7 +126,55 @@ theorem comparisonAction (op : ComparisonOp) (left right : Value) :
   · intro state
     exact (actionExcept _).2 state
 
-private theorem editAction (address : Address) (edit : Contents → Except Error Contents) :
+private theorem concatenateAction {elements : Address → Meaning (List Value)}
+    {pack : List Value → Meaning Value}
+    (readAction : ∀ address, FrameAction (elements address))
+    (packAction : ∀ fields, FrameAction (pack fields)) (left right : Address) :
+    FrameAction (concatenateContainers elements pack left right) := by
+  unfold concatenateContainers
+  exact actionBind (readAction left) fun _ =>
+    actionBind (readAction right) fun _ => actionBind (actionExcept _) fun () => packAction _
+
+private theorem repeatAction {elements : Address → Meaning (List Value)}
+    {pack : List Value → Meaning Value}
+    (readAction : ∀ address, FrameAction (elements address))
+    (packAction : ∀ fields, FrameAction (pack fields)) (address : Address) (count : Int) :
+    FrameAction (repeatContainer elements pack address count) := by
+  unfold repeatContainer
+  exact actionBind (readAction address) fun _ => actionBind (actionExcept _) fun _ => packAction _
+
+private theorem selectAction (selector : Attribute) (values : List Value) :
+    FrameAction (selector.select values) := by
+  rcases values with _ | ⟨value, _ | ⟨_, _⟩⟩
+  · exact actionThrow _
+  · rw [Attribute.select]
+    cases selector.bind value
+    · exact actionThrow _
+    · exact actionPure _
+  · exact actionThrow _
+
+private theorem percentAction (template : Array UInt8) (rhs : Value) :
+    FrameAction (percentAt template rhs) := by
+  constructor
+  · intro state bindings
+    exact (actionExcept (percentQuery state.heap template rhs)).1 state bindings
+  · intro state
+    exact (actionExcept (percentQuery state.heap template rhs)).2 state
+
+theorem scalarOpAction (op : ScalarOp) (operands : List Value) : FrameAction (op.apply operands) := by
+  unfold ScalarOp.apply
+  split <;> first
+  | exact selectAction _ _
+  | exact percentAction _ _
+  | exact actionExcept _
+  | exact actionBind (actionExcept _) fun _ => actionPure _
+  | exact actionBind (actionDict _) fun _ => actionBind (actionDict _) fun _ => actionAllocateDict _
+  | exact concatenateAction actionList actionAllocate _ _
+  | exact concatenateAction actionTuple actionAllocateTuple _ _
+  | exact repeatAction actionList actionAllocate _ _
+  | exact repeatAction actionTuple actionAllocateTuple _ _
+
+theorem editAction (address : Address) (edit : Contents → Except Error Contents) :
     FrameAction (editCell address edit) := by
   unfold editCell
   have getScope : KeepsScope (getCell address) := by
@@ -158,6 +206,54 @@ private theorem editAction (address : Address) (edit : Contents → Except Error
         · exact ⟨rfl, rfl⟩
         · split <;> exact ⟨rfl, rfl⟩
 
+private theorem keyedEditAction (address : Address) (key : Value)
+    (update : Key → List Entry → List Entry) :
+    FrameAction (fun state => editCell address (fun
+      | .dict rows => do
+        let code ← state.keyOf key
+        return .dict (update code rows)
+      | _ => .error (.wrongCellKind address)) state) := by
+  let edit (state : State) : Contents → Except Error Contents
+    | .dict rows => do
+      let code ← state.keyOf key
+      return .dict (update code rows)
+    | _ => .error (.wrongCellKind address)
+  change FrameAction (fun state => editCell address (edit state) state)
+  constructor
+  · intro state bindings
+    have same : edit (rebind state bindings) = edit state := by
+      funext contents
+      cases contents <;> simp [edit, key_rebind]
+    change editCell address (edit (rebind state bindings)) (rebind state bindings) =
+      mapFrame (rebind · bindings) (editCell address (edit state) state)
+    rw [same]
+    exact (editAction address (edit state)).1 state bindings
+  · intro state
+    exact (editAction address (edit state)).2 state
+
+theorem eraseDictAction (address : Address) (key : Value) : FrameAction (eraseDict address key) :=
+  keyedEditAction address key eraseEntry
+
+theorem writeDictAction (address : Address) (key value : Value) : FrameAction (writeDict address key value) :=
+  keyedEditAction address key fun code => putEntry ⟨key, code, value⟩
+
+theorem editListAction (address : Address) (edit : List Value → Except Error (List Value)) :
+    FrameAction (editList address edit) :=
+  editAction address _
+
+theorem extendListAction (address : Address) (source : Value) :
+    FrameAction (Iteration.extendList address source) := by
+  constructor
+  · intro state bindings
+    have same : Iteration.extension (rebind state bindings) source = Iteration.extension state source := by
+      funext fields
+      simp only [Iteration.extension, (acquireAction source).1 state bindings]
+      cases Iteration.acquireIterator source state <;> rfl
+    simp only [Iteration.extendList, same]
+    exact (editListAction address (Iteration.extension state source)).1 state bindings
+  · intro state
+    exact (editListAction address (Iteration.extension state source)).2 state
+
 theorem writeIndexScope (receiver index value : Value) : KeepsScope (writeIndex receiver index value) := by
   cases receiver with
   | list address =>
@@ -181,7 +277,7 @@ theorem actionInsertDisplayEntry (receiver key value : Value) :
       actionBind (addEntry entries key value) fun extended => editAction address (fun _ => .ok (.dict extended))
   | _ => exact actionThrow _
 
-private theorem appendAction (address : Address) (value : Value) :
+theorem appendAction (address : Address) (value : Value) :
     FrameAction (appendAt address value) := by
   unfold appendAt updateCell
   apply actionBind
@@ -209,6 +305,7 @@ theorem atomScope {α : Type} {code : Code α} (safe : AtomSafe code) :
     exact scopeBind a fun receiver =>
       scopeBind b fun index => (indexAction receiver index).2
   | slice _ ih => exact scopeBind ih fun operands => (sliceAction operands).2
+  | scalarOp _ ih => exact scopeBind ih fun operands => (scalarOpAction _ operands).2
   | compare _ _ left right =>
     exact scopeBind left fun a => scopeBind right fun b => (comparisonAction _ a b).2
   | append h₁ h₂ a b =>
@@ -275,6 +372,10 @@ theorem atomTransport {α : Type} {code : Code α} (safe : AtomSafe code)
     apply transportBind (ih same)
     intro operands u _
     exact (sliceAction operands).1 u t.bindings
+  | scalarOp _ ih =>
+    apply transportBind (ih same)
+    intro operands u _
+    exact (scalarOpAction _ operands).1 u t.bindings
   | compare safeLeft _ left right =>
     apply transportBind (left same)
     intro a next ran

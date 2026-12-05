@@ -19,19 +19,120 @@ open Core.Closure (CodeRef Frame Heap Layout RuntimeError Slot Value)
 open Core.Closure.Executor (Body CodeTable Event)
 open Core.Module.Functions (Invocation Session TopFunction)
 
+structure Attribute where
+  receiver : DictionaryInput
+  field : String
+
+def Attribute.lower {layout : Layout} (read : Attribute) : Core.Closure.Executor.Operand layout :=
+  match read.receiver with
+  | .global name => .readAttribute (.global name) read.field
+  | .display entries => .readReceiverAttribute (.dictionaryDisplay entries) read.field
+
+def Attribute.prepareIn (heap : Heap) (globals : Core.Closure.Executor.GlobalLookup) (read : Attribute) :
+    EStateM.Result Core.Closure.Failure Heap Value :=
+  read.lower.prepareIn globals heap (layout := ⟨0, 0, 0⟩) ⟨Fin.elim0, Fin.elim0, Fin.elim0⟩
+
+def readGlobalAttribute (heap : Heap) (globals : Core.Closure.Executor.GlobalLookup) (receiver field : String) :
+    Except Core.Closure.Failure Value :=
+  Core.Closure.Executor.preparationResult (Attribute.prepareIn heap globals ⟨.global receiver, field⟩)
+
+def Attribute.name (read : Attribute) : String :=
+  let receiver := match read.receiver with
+    | .global name => name
+    | .display _ => "dict"
+  receiver ++ "." ++ read.field
+
+def lowerAttribute {scope : Scope} (read : AttributeRead scope) : Attribute :=
+  let receiver := match read.receiver with
+    | .global name _ => DictionaryInput.global name
+    | .display _ entries _ => DictionaryInput.display entries
+  ⟨receiver, read.field⟩
+
+inductive SetSide where
+  | display (items : List (Core.Module.Dictionary.UpdateItem Core.Closure.GlobalTupleItem))
+  | scalar (operand : Core.Module.Functions.Operand)
+  | call (name : String) (arguments : List Core.Module.Functions.Operand)
+  | attributeCall (read : Attribute) (arguments : List Core.Module.Functions.Operand)
+
 inductive Argument where
   | scalar (operand : Core.Module.Functions.Operand)
   | dictionaryGet (test : Core.Module.Dictionary.Get)
   | dictionaryDisplay (entries : List Core.Module.Dictionary.Entry)
+  | flatListDisplay (items : List Core.Closure.GlobalTupleItem)
+  | setAlgebra (operator : SetOperator) (left right : SetSide)
+  | setDisplay (items : List (Core.Module.Dictionary.UpdateItem Core.Closure.GlobalTupleItem))
+  | updateSequence (value : Core.Module.Dictionary.UpdateSequence Core.Closure.GlobalTupleItem)
+  | argumentTuple (items : List Core.Closure.GlobalTupleItem)
+  | dictionaryMembership (negated : Bool) (key receiver : Core.Module.Functions.Operand)
+  | dictionaryNot (operand : DictionaryInput)
+  | callDictionary (name : String) (entries : List Core.Module.Dictionary.Entry)
   | call (name : String) (arguments : List Core.Module.Functions.Operand)
+  | callIndex (name : String) (argument key : Core.Module.Functions.Operand)
+  | attribute (read : Attribute)
+  | attributeCall (read : Attribute) (arguments : List Core.Module.Functions.Operand)
+  | callAttribute (name : String) (read : Attribute) (arguments : List Core.Module.Functions.Operand)
+
+inductive SequenceInput where
+  | global (name : String)
+  | list (items : List Core.Closure.GlobalTupleItem)
+  | nestedList (items : List (Core.Closure.ListDisplayItem Core.Closure.GlobalTupleItem))
+  | tuple (items : List Core.Closure.GlobalTupleItem)
+
+def SequenceInput.lower {layout : Layout} : SequenceInput → Core.Closure.Executor.Operand layout
+  | .global name => .readGlobal name
+  | .list items => .flatListDisplay (items.map Core.Closure.GlobalTupleItem.lower)
+  | .nestedList items => .nestedListDisplay (items.map (Core.Closure.ListDisplayItem.map Core.Closure.GlobalTupleItem.lower))
+  | .tuple items => .tuple (items.map Core.Closure.GlobalTupleItem.lower)
+
+abbrev ModuleOperand := Core.Closure.Executor.Operand ⟨0, 0, 0⟩
+
+structure ModuleEvaluation where
+  destination : Core.Module.Functions.Destination
+  operand : ModuleOperand
+
+structure SequenceIndex where
+  receiver : SequenceInput
+  index : Core.Module.Functions.Operand
+
+def SequenceIndex.lower {layout : Layout} (read : SequenceIndex) : Core.Closure.Executor.Operand layout :=
+  .sequenceIndex read.receiver.lower read.index.lower
+
+abbrev CallAssertionPlan := CallAssertion.Plan Argument Core.Module.Functions.Operand
+
+abbrev LocalImportBody := Body ⟨1, 0, 0⟩
+
+inductive TryStep (scope : Scope) where
+  | localImport (body : LocalImportBody)
+  | plain (step : ExceptionalTry.Step scope)
+  | assertContext (test : ExceptionalTry.ContextTest scope)
+  | sequenceRead (destination : Core.Module.Functions.Destination) (read : SequenceIndex)
+  | evaluateList (action : ModuleEvaluation)
+  | itemMutation (operation : ItemMutation Argument)
+  | sequenceUnpack (plan : SequenceUnpack Argument)
+  | textAssertion (plan : TextAssertion.Plan)
+  | enter (plan : ExceptionalTry.Plan (TryStep scope))
+  | reraise
+  | assertCall (plan : CallAssertionPlan)
+  | flat (destination : Core.Module.Functions.Destination) (name : String) (arguments : List Core.Module.Functions.Operand)
+  | nested (destination : Core.Module.Functions.Destination) (name : String) (arguments : List Argument)
 
 inductive Instruction (scope : Scope) where
+  | localImport (body : LocalImportBody)
   | scalar (action : ModuleEntry.Action scope)
+  | augAssign (name : String) (operator : Core.Closure.IntegerAugment) (right : Argument) (trackTuple : Bool := false)
   | exceptionalTry (plan : ExceptionalTry.Plan (ExceptionalTry.Step scope))
+  | tryCalls (plan : ExceptionalTry.Plan (TryStep scope))
+  | assertCall (plan : CallAssertionPlan)
   | bindText (name : String) (value : Core.Text)
   | bindDictionary (name : String) (display : List Core.Module.Dictionary.Entry)
+  | bindComputedDictionary (name : String) (items : List Argument)
   | readDictionary (name : String) (test : Core.Module.Dictionary.Get)
   | clearDictionary (destination : Option String) (call : Core.Module.Dictionary.Clear)
+  | itemMutation (operation : ItemMutation Argument)
+  | sequenceUnpack (plan : SequenceUnpack Argument)
+  | textAssertion (plan : TextAssertion.Plan)
+  | sequenceRead (destination : Core.Module.Functions.Destination) (read : SequenceIndex)
+  | evaluateList (action : ModuleEvaluation)
   | bindTuple (name : String) (items : List Core.Closure.GlobalTupleItem) (trackClosed : Bool := false)
   | assertNot (condition : Operand scope)
   | assertIntegerBuiltin (test : IntegerBuiltinTest scope)
@@ -50,6 +151,11 @@ inductive Instruction (scope : Scope) where
   /-- The source plan places this call immediately after the matching publication. -/
   | adjacentKeywordDiscard (name : String) (value : Int)
   | nestedCall (destination : Core.Module.Functions.Destination) (name : String) (arguments : List Argument)
+  | chainedCall (destination : Core.Module.Functions.Destination) (factory : String)
+      (inputs : List Core.Module.Functions.Operand) (arguments : List Argument)
+  | bindSetAlgebra (name : String) (operator : SetOperator) (left right : SetSide)
+  | bindAttribute (name : String) (read : Attribute)
+  | attributeCall (destination : Core.Module.Functions.Destination) (read : Attribute) (arguments : List Argument)
 
 abbrev Instruction.assertSequenceLength {scope : Scope} (test : SequenceLengthTest scope) : Instruction scope :=
   .assertIntegerBuiltin test.toIntegerBuiltin
@@ -59,6 +165,8 @@ inductive CompileError where
   | incomingCaptures (path : Source.BlockPath)
   | functionBody (error : Compile.Closure.Run.Error)
   | callOperand
+  | localModulesRequired
+  | localImportProfile
   deriving Repr
 
 def callOperand? {scope : Scope} : Operand scope → Option Core.Module.Functions.Operand
@@ -83,17 +191,153 @@ def callValue? {scope : Scope} : CallValue scope → Option Core.Module.Function
   | .text value => some (.literal (.text value))
   | .textSlice receiver bounds => some (.textSlice receiver bounds)
 
-def callArgument? {scope : Scope} : CallArgument scope → Option Argument
-  | .dictionaryGet test => some (.dictionaryGet test)
-  | .dictionaryDisplay entries => some (.dictionaryDisplay entries)
+def lowerSetSide {scope : Scope} : SetOperand scope → Option SetSide
+  | .display items => some (.display items)
   | .value (.scalar .none_) => some (.scalar (.literal .none))
   | .value operand => (callValue? operand).map .scalar
   | .call name _ operands => (operands.mapM callValue?).map (.call name)
+  | .attributeCall read operands => (operands.mapM callValue?).map (.attributeCall (lowerAttribute read))
+
+def callArgument? {scope : Scope} : CallArgument scope → Option Argument
+  | .dictionaryGet test => some (.dictionaryGet test)
+  | .dictionaryDisplay entries => some (.dictionaryDisplay entries)
+  | .flatListDisplay items => some (.flatListDisplay items)
+  | .setAlgebra op left right => return .setAlgebra op (← lowerSetSide left) (← lowerSetSide right)
+  | .setDisplay items => some (.setDisplay items)
+  | .updateSequence value => some (.updateSequence value)
+  | .dictionaryNot operand => some (.dictionaryNot operand)
+  | .callDictionary name _ entries => some (.callDictionary name entries)
+  | .dictionaryMembership negated key receiver => do
+    let first ← match key with
+      | .scalar .none_ => some (.literal .none)
+      | _ => callValue? key
+    let second ← callValue? receiver
+    return .dictionaryMembership negated first second
+  | .value (.scalar .none_) => some (.scalar (.literal .none))
+  | .value (.tuple items) => some (.argumentTuple items)
+  | .value operand => (callValue? operand).map .scalar
+  | .call name _ operands => (operands.mapM callValue?).map (.call name)
+  | .callIndex name _ argument key => return .callIndex name (← callValue? argument) (← callValue? key)
+  | .attribute read => some (.attribute (lowerAttribute read))
+  | .attributeCall read operands => (operands.mapM callValue?).map (.attributeCall (lowerAttribute read))
+  | .callAttribute name _ read operands =>
+    (operands.mapM callValue?).map (.callAttribute name (lowerAttribute read))
 
 def destination {scope : Scope} : Functions.Destination scope → Core.Module.Functions.Destination
   | .discard => .discard
   | .store name _ => .bindGlobal name
   | .assertion => .assert
+
+def lowerCallAssertion {scope : Scope}
+    (plan : CallAssertion.Plan (CallArgument scope) (CallValue scope)) : Option CallAssertionPlan := do
+  let call ← callArgument? plan.call
+  let test ← match plan.test with
+    | .equal (.scalar .none_) => some (.equal (.literal .none))
+    | .equal operand => (callValue? operand).map CallAssertion.Test.equal
+    | .dictionaryEqual operand => (callArgument? operand).map CallAssertion.Test.dictionaryEqual
+    | .andBoolean value => some (.andBoolean value)
+  return ⟨call, test⟩
+
+def lowerSequenceInput {scope : Scope} : SequenceReceiver scope → SequenceInput
+  | .global name _ => .global name
+  | .list items => .list items
+  | .nestedList items => .nestedList items
+  | .tuple items => .tuple items
+
+def listOperand? {scope : Scope} : CallValue scope → Option Core.Module.Functions.Operand
+  | .scalar .none_ => some (.literal .none)
+  | value => callValue? value
+
+def lowerSequenceIndex {scope : Scope} (read : SequenceRead scope) : Option SequenceIndex := do
+  return ⟨lowerSequenceInput read.receiver, ← listOperand? read.index⟩
+
+def lowerFlatListAction {scope : Scope} : FlatListAction scope → Option ModuleEvaluation
+  | .bind name _ display => some ⟨.bindGlobal name, (lowerSequenceInput display).lower⟩
+  | .equal left right => some ⟨.assert, .flatListEqual (lowerSequenceInput left).lower (lowerSequenceInput right).lower⟩
+  | .call target method receiver _ argument => do
+    let operand ← match argument with
+      | .value value => (listOperand? value).map Core.Module.Functions.Operand.lower
+      | .display display => some (lowerSequenceInput display).lower
+    return ⟨destination target, .flatListCall method (.readGlobal receiver) operand⟩
+
+def localModuleOperand (manifest : LocalModules.Manifest) (path : List String) (bindLeaf : Bool) :
+    Core.Closure.Executor.Operand ⟨1, 0, 0⟩ :=
+  match path with
+  | [parent, child] =>
+    let fullName := parent ++ "." ++ child
+    .localModuleRead (.resolveChild
+      ⟨parent, fullName, (manifest.entry? parent).map (fun entry => (entry.value, entry.package)),
+        manifest.resolve fullName⟩ bindLeaf)
+  | _ =>
+    let name := String.intercalate "." path
+    match manifest.cold with
+    | some plan =>
+      if plan.parentName == name then .localModuleRead (.resolveCold plan)
+      else .localModuleRead (.resolve name none)
+    | none => .localModuleRead (.resolve name (manifest.resolve name))
+
+def lowerLocalImport (manifest : Option LocalModules.Manifest)
+    (statement : LocalModules.Statement) : Except CompileError LocalImportBody := do
+  let some manifest := manifest | throw .localModulesRequired
+  let saved : Slot ⟨1, 0, 0⟩ := .local 0
+  let resolve := localModuleOperand manifest
+  let read (ref : LocalModules.Reference) : Core.Closure.Executor.LocalModulePath ⟨1, 0, 0⟩ :=
+    ⟨.global ref.receiver, ref.fields⟩
+  let finish : LocalImportBody := .ret (.literal .none)
+  let bind (member name : String) (fromImport : Bool) (next : LocalImportBody) :=
+    Body.storeGlobal name (.localModuleRead (.member (.slot saved) member fromImport)) next
+  let underColdParent (path : List String) := manifest.cold.any fun plan => path.head? == some plan.parentName
+  match statement with
+  | .importModule path bound leaf =>
+    if path.length != 1 && underColdParent path then throw .localImportProfile
+    return .storeGlobal bound (resolve path leaf) finish
+  | .importMembers path bindings =>
+    if underColdParent path || ((manifest.entry? (String.intercalate "." path)).any (·.package)) then
+      throw .localImportProfile
+    let stores := bindings.foldr
+      (fun binding next => bind binding.member (binding.alias.getD binding.member) true next) finish
+    return .store saved (resolve path true) stores
+  | .importStar path =>
+    if underColdParent path then throw .localImportProfile
+    let names ← match manifest.entry? (String.intercalate "." path) with
+      | none => pure []
+      | some entry => entry.all.elim (.error .localImportProfile) .ok
+    return .store saved (resolve path true) (names.foldr (fun name => bind name name false) finish)
+  | .assertMember ref expected =>
+    return .assert (.stockEquality false (.localModuleRead (.path (read ref)))
+      (.literal (Value.ofTupleElement expected))) finish
+  | .assertIdentity left right negated =>
+    return .assert (.localModuleRead (.identity (read left) (read right) negated)) finish
+  | .discardName name => return .ret (.readGlobal name)
+
+def lowerTryStep {scope : Scope} (manifest : Option LocalModules.Manifest) : ExceptionalTry.CallStep scope → Except CompileError (TryStep scope)
+  | .localImport statement => (lowerLocalImport manifest statement).map .localImport
+  | .plain step => .ok (.plain step)
+  | .assertContext test => .ok (.assertContext test)
+  | .sequenceRead target read =>
+    (lowerSequenceIndex read).elim (.error .callOperand) fun code =>
+      .ok (.sequenceRead (destination target) code)
+  | .flatList action =>
+    (lowerFlatListAction action).elim (.error .callOperand) (fun code => .ok (.evaluateList code))
+  | .textAssertion plan => .ok (.textAssertion plan)
+  | .sequenceUnpack plan => do
+    let some source := callArgument? plan.source | throw .callOperand
+    return .sequenceUnpack ⟨plan.names, source⟩
+  | .itemMutation operation => do
+    let some checked := operation.mapM callArgument? | throw .callOperand
+    return .itemMutation checked
+  | .reraise => .ok .reraise
+  | .assertCall plan => (lowerCallAssertion plan).elim (.error .callOperand) (fun code => .ok (.assertCall code))
+  | .flat target name _ operands =>
+    (operands.mapM callOperand?).elim (.error .callOperand) fun arguments =>
+      .ok (.flat (destination target) name arguments)
+  | .nested target name _ operands =>
+    (operands.mapM callArgument?).elim (.error .callOperand) fun arguments =>
+      .ok (.nested (destination target) name arguments)
+
+def lowerProtectedStep {scope : Scope} (manifest : Option LocalModules.Manifest) : ExceptionalTry.ProtectedStep scope → Except CompileError (TryStep scope)
+  | .leaf step => lowerTryStep manifest step
+  | .enter plan => (plan.mapM (lowerTryStep manifest)).map .enter
 
 /-- The literal belongs to the function's linked entry. The zero-positional
 binder must succeed before this store initializes the keyword-only local. -/
@@ -102,77 +346,135 @@ def initializeKeywordDefault {layout : Layout} (code : Compile.Closure.Body.Code
   | none => code
   | some (slot, value) => .assign (.local slot) (.integer value) code
 
-def lowerInstructions {scope : Scope} (tree : Source.ScopeTree) (next : Nat) : List (Functions.Action scope) →
-    Except CompileError (List (Instruction scope) × List Compile.Closure.Link.Block)
+def lowerInstructions {scope : Scope} (tree : Source.ScopeTree) (next : Nat) (actions : List (Functions.Action scope))
+    (manifest : Option LocalModules.Manifest := none) :
+    Except CompileError (List (Instruction scope) × List Compile.Closure.Link.Block) :=
+  match actions with
   | [] => .ok ([], [])
+  | .localImport statement :: rest => do
+    let body ← lowerLocalImport manifest statement
+    let (instructions, blocks) ← lowerInstructions tree next rest manifest
+    return (.localImport body :: instructions, blocks)
   | .scalar action :: rest => do
-    let (instructions, blocks) ← lowerInstructions tree next rest
+    let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.scalar action :: instructions, blocks)
+  | .augAssign name _ op right :: rest => do
+    let some operand := callArgument? right | throw .callOperand
+    let (instructions, blocks) ← lowerInstructions tree next rest manifest
+    return (.augAssign name op operand :: instructions, blocks)
   | .exceptionalTry plan :: rest => do
-    let (instructions, blocks) ← lowerInstructions tree next rest
+    let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.exceptionalTry plan :: instructions, blocks)
+  | .tryCalls plan :: rest => do
+    let lowered ← plan.mapM (lowerProtectedStep manifest)
+    let (instructions, blocks) ← lowerInstructions tree next rest manifest
+    return (.tryCalls lowered :: instructions, blocks)
   | .bindText name _ value :: rest => do
-    let (instructions, blocks) ← lowerInstructions tree next rest
+    let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.bindText name value :: instructions, blocks)
   | .bindDictionary name _ display :: rest => do
-    let (instructions, blocks) ← lowerInstructions tree next rest
+    let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.bindDictionary name display :: instructions, blocks)
+  | .bindComputedDictionary name _ items :: rest => do
+    let some prepared := items.mapM callArgument? | throw .callOperand
+    let (instructions, blocks) ← lowerInstructions tree next rest manifest
+    return (.bindComputedDictionary name prepared :: instructions, blocks)
   | .readDictionary name _ test :: rest => do
-    let (instructions, blocks) ← lowerInstructions tree next rest
+    let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.readDictionary name test :: instructions, blocks)
   | .clearDictionary destination call :: rest => do
-    let (instructions, blocks) ← lowerInstructions tree next rest
+    let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.clearDictionary destination call :: instructions, blocks)
+  | .flatList action :: rest => do
+    let some code := lowerFlatListAction action | throw .callOperand
+    let (instructions, blocks) ← lowerInstructions tree next rest manifest
+    return (.evaluateList code :: instructions, blocks)
+  | .sequenceRead target read :: rest => do
+    let some code := lowerSequenceIndex read | throw .callOperand
+    let (instructions, blocks) ← lowerInstructions tree next rest manifest
+    return (.sequenceRead (destination target) code :: instructions, blocks)
+  | .textAssertion plan :: rest => do
+    let (instructions, blocks) ← lowerInstructions tree next rest manifest
+    return (.textAssertion plan :: instructions, blocks)
+  | .sequenceUnpack plan :: rest => do
+    let some source := callArgument? plan.source | throw .callOperand
+    let (instructions, blocks) ← lowerInstructions tree next rest manifest
+    return (.sequenceUnpack ⟨plan.names, source⟩ :: instructions, blocks)
+  | .itemMutation operation :: rest => do
+    let some checked := operation.mapM callArgument? | throw .callOperand
+    let (instructions, blocks) ← lowerInstructions tree next rest manifest
+    return (.itemMutation checked :: instructions, blocks)
   | .bindTuple name _ items :: rest => do
-    let (instructions, blocks) ← lowerInstructions tree next rest
+    let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.bindTuple name items :: instructions, blocks)
   | .assertNot condition :: rest => do
-    let (instructions, blocks) ← lowerInstructions tree next rest
+    let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.assertNot condition :: instructions, blocks)
+  | .assertCall plan :: rest => do
+    let some checked := lowerCallAssertion plan | throw .callOperand
+    let (instructions, blocks) ← lowerInstructions tree next rest manifest
+    return (.assertCall checked :: instructions, blocks)
   | .assertIntegerBuiltin test :: rest => do
-    let (instructions, blocks) ← lowerInstructions tree next rest
+    let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.assertIntegerBuiltin test :: instructions, blocks)
   | .assertBoolIdentity test :: rest => do
-    let (instructions, blocks) ← lowerInstructions tree next rest
+    let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.assertBoolIdentity test :: instructions, blocks)
   | .assertListConstruction test :: rest => do
-    let (instructions, blocks) ← lowerInstructions tree next rest
+    let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.assertListConstruction test :: instructions, blocks)
   | .assertTupleChain test :: rest => do
-    let (instructions, blocks) ← lowerInstructions tree next rest
+    let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.assertTupleChain test :: instructions, blocks)
   | .textSliceGuard test :: rest => do
-    let (instructions, blocks) ← lowerInstructions tree next rest
+    let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.textSliceGuard test :: instructions, blocks)
   | .assertVarNames receiver _ needle :: rest => do
-    let (instructions, blocks) ← lowerInstructions tree next rest
+    let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.assertVarNames receiver needle :: instructions, blocks)
   | .call target name _ operands :: rest => do
     let some arguments := operands.mapM callOperand? | throw .callOperand
-    let (instructions, blocks) ← lowerInstructions tree next rest
+    let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.call (destination target) name arguments :: instructions, blocks)
   | .callTupleIdentity target name _ test :: rest => do
-    let (instructions, blocks) ← lowerInstructions tree next rest
+    let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.callTupleIdentity (destination target) name test :: instructions, blocks)
   | .callTupleFromListDisplay target name _ contents arguments :: rest => do
     let some outer := arguments.mapM (fun rest => (rest.mapM callArgument?).map (name, ·)) | throw .callOperand
-    let (instructions, blocks) ← lowerInstructions tree next rest
+    let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.callTupleFromListDisplay (destination target) contents outer :: instructions, blocks)
   | .callListDisplay target name _ display :: rest => do
-    let (instructions, blocks) ← lowerInstructions tree next rest
+    let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.callListDisplay (destination target) name display :: instructions, blocks)
   | .adjacentKeywordDiscard name _ value :: rest => do
-    let (instructions, blocks) ← lowerInstructions tree next rest
+    let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.adjacentKeywordDiscard name value :: instructions, blocks)
   | .nestedCall target name _ operands :: rest => do
     let some arguments := operands.mapM callArgument? | throw .callOperand
-    let (instructions, blocks) ← lowerInstructions tree next rest
+    let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.nestedCall (destination target) name arguments :: instructions, blocks)
+  | .chainedCall target factory _ inputs operands :: rest => do
+    let some first := inputs.mapM callValue? | throw .callOperand
+    let some arguments := operands.mapM callArgument? | throw .callOperand
+    let (instructions, blocks) ← lowerInstructions tree next rest manifest
+    return (.chainedCall (destination target) factory first arguments :: instructions, blocks)
+  | .bindSetAlgebra name _ op left right :: rest => do
+    let some lhs := lowerSetSide left | throw .callOperand
+    let some rhs := lowerSetSide right | throw .callOperand
+    let (instructions, blocks) ← lowerInstructions tree next rest manifest
+    return (.bindSetAlgebra name op lhs rhs :: instructions, blocks)
+  | .bindAttribute name _ read :: rest => do
+    let (instructions, blocks) ← lowerInstructions tree next rest manifest
+    return (.bindAttribute name (lowerAttribute read) :: instructions, blocks)
+  | .attributeCall target read operands :: rest => do
+    let some arguments := operands.mapM callArgument? | throw .callOperand
+    let (instructions, blocks) ← lowerInstructions tree next rest manifest
+    return (.attributeCall (destination target) (lowerAttribute read) arguments :: instructions, blocks)
   | .define name _ child parameters code keywordDefault :: rest => do
     let layout := frameLayout child.scope
     if captures : layout.captures = 0 then
       let nested := Compile.Closure.Link.linkBody (next + 1) tree (initializeKeywordDefault code keywordDefault)
-      let (instructions, blocks) ← lowerInstructions tree (next + 1 + nested.children.length) rest
+      let (instructions, blocks) ← lowerInstructions tree (next + 1 + nested.children.length) rest manifest
       let root : Compile.Closure.Link.Block :=
         ⟨child.scope.context.path, ⟨layout, { parameters, body := nested.code }⟩⟩
       let profiled := match keywordDefault with
@@ -192,6 +494,7 @@ def retainTupleOrigins {scope : Scope} (instructions : List (Instruction scope))
   if instructions.any Instruction.observesTupleIdentity then
     instructions.map fun
       | .bindTuple name items _ => .bindTuple name items true
+      | .augAssign name op right _ => .augAssign name op right true
       | instruction => instruction
   else instructions
 
@@ -205,12 +508,24 @@ structure Compiled (source : Source.Module) where
 def Compiled.table {source : Source.Module} (compiled : Compiled source) : CodeTable :=
   fun key => compiled.entries[key]?
 
-def compile (source : Source.Module) : Except CompileError (Compiled source) := do
+/-- Recover an unbound-name diagnostic at the indicated failing code key.
+Only linked ordinary function scopes with matching layouts participate. -/
+def Compiled.unboundException? {source : Source.Module} (compiled : Compiled source)
+    (key : Nat) (error : RuntimeError) : Option Core.Closure.ExceptionInstance := do
+  let block ← compiled.linked[key]?
+  let scope ← Compile.Closure.Link.blockScope? compiled.checked.tree block
+  Compile.Closure.unboundException? scope.val error
+
+def compileWithLocalModules (source : Source.Module) (manifest : Option LocalModules.Manifest) :
+    Except CompileError (Compiled source) := do
   let checked ← (Functions.check source).mapError .source
-  let (instructions, blocks) ← lowerInstructions checked.tree 0 checked.actions
+  let (instructions, blocks) ← lowerInstructions checked.tree 0 checked.actions manifest
   let linked := Compile.Closure.VarNames.attach checked.tree blocks
   let table ← (Compile.Closure.Run.lowerTable linked).mapError .functionBody
   return ⟨checked, retainTupleOrigins instructions, linked, table.val, table.property⟩
+
+def compile (source : Source.Module) : Except CompileError (Compiled source) :=
+  compileWithLocalModules source none
 
 def embed : Core.Module.Value → Value
   | .int value => .int value
@@ -234,10 +549,10 @@ inductive Completion where
 def tupleBinding (session : Session) : Option Core.Module.TupleDispatch.TypeBinding :=
   (session.globals "tuple").map fun
     | .none => .noneValue
-    | .int _ | .bool _ | .float64 _ | .text _ | .tuple _ | .tupleObject _
-    | .exceptionInstance _ | .dictionary _ | .dictionaryData _ | .stockObject _ => .nonCallable
-    | .linkedInstance _ => .nonCallable
-    | .exceptionClass _ | .function _ | .linkedClass _ | .stockObjectClass | .stockTypeClass | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .stockHasattr => .outsideProfile
+    | .localModule _ | .int _ | .bool _ | .float64 _ | .text _ | .bytes _ | .tuple _ | .functionTuple .. | .tupleObject _
+    | .exceptionInstance _ | .dictionary _ | .dictionaryData _ | .namespaceDictionaryData _ | .linkedInstanceData .. | .stockObject _ => .nonCallable
+    | .linkedInstance _ | .tupleIterator _ | .listIterator _ | .tupleIteratorData _ | .listIteratorData _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .flatListData .. | .nestedListData .. | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ => .nonCallable
+    | .exceptionClass _ | .function _ | .linkedClass _ | .boundMethod _ | .stockObjectClass | .stockTypeClass | .assertEqualHelper | .assertIsHelper | .assertIsNotHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockBuiltin _ | .stockStrClass | .stockBoolClass | .stockListClass | .stockDictClass | .stockSetClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => .outsideProfile
 
 def tupleLookup (session : Session) : TupleChain.Lookup :=
   ⟨fun _ => tupleBinding session, fun name => (session.globals name).map TupleChain.Compared.ofClosure⟩
@@ -292,31 +607,244 @@ decreasing_by
     | have smaller := Core.Module.Identity.sizeOf_operand_lt link.property
       omega
 
-def Argument.emit {layout : Layout} (destination : Fin layout.locals) (next : Body layout) :
+def lowerDictionaryInput {layout : Layout} : DictionaryInput → Core.Closure.Executor.Operand layout
+  | .global name => .readGlobal name
+  | .display entries => .dictionaryDisplay entries
+
+def lowerSetDisplay {layout : Layout}
+    (items : List (Core.Module.Dictionary.UpdateItem Core.Closure.GlobalTupleItem)) :
+    Core.Closure.Executor.Operand layout :=
+  .setDisplay (Id.run (items.mapM (Core.Module.Dictionary.UpdateItem.mapM
+    (pure ∘ Core.Closure.GlobalTupleItem.lower))))
+
+def SetSide.emit {layout : Layout} (destination : Slot layout) (next : Body layout) : SetSide → Body layout
+  | .display items => .store destination (lowerSetDisplay items) next
+  | .scalar operand => .store destination operand.lower next
+  | .call name arguments =>
+    .call destination (.readGlobal name) (arguments.map Core.Module.Functions.Operand.lower) next
+  | .attributeCall read arguments =>
+    .call destination read.lower (arguments.map Core.Module.Functions.Operand.lower) next
+
+def emitSetAlgebra {layout : Layout} (left right : Slot layout) (op : SetOperator)
+    (lhs rhs : SetSide) (next : Core.Closure.Executor.Operand layout → Body layout) : Body layout :=
+  lhs.emit left (rhs.emit right (next (.setAlgebra op (.slot left) (.slot right))))
+
+def Argument.emit {layout : Layout} (destination scratch : Fin layout.locals) (next : Body layout) :
     Argument → Body layout
   | .scalar operand => .store (.local destination) operand.lower next
   | .dictionaryGet test => .store (.local destination) (.dictionaryGet test) next
   | .dictionaryDisplay entries => .storeDictionary destination entries next
+  | .flatListDisplay items =>
+    .store (.local destination) (.flatListDisplay (items.map Core.Closure.GlobalTupleItem.lower)) next
+  | .setAlgebra op lhs rhs =>
+    emitSetAlgebra (.local destination) (.local scratch) op lhs rhs (fun operand =>
+      .store (.local destination) operand next)
+  | .setDisplay items => .store (.local destination) (lowerSetDisplay items) next
+  | .updateSequence value =>
+    let lowered := Id.run (value.mapM (pure ∘ Core.Closure.GlobalTupleItem.lower))
+    .store (.local destination) (.updateSequence lowered) next
+  | .argumentTuple items => .store (.local destination) (.argumentTuple (items.map Core.Closure.GlobalTupleItem.lower)) next
+  | .dictionaryNot operand => .store (.local destination) (.stockNot (lowerDictionaryInput operand)) next
+  | .callDictionary name entries =>
+    .call (.local destination) (.readGlobal name) [.dictionaryDisplay entries] next
+  | .dictionaryMembership negated key receiver =>
+    .store (.local destination) (.dictionaryMembership negated key.lower receiver.lower) next
   | .call name arguments => .call (.local destination) (.readGlobal name)
       (arguments.map Core.Module.Functions.Operand.lower) next
+  | .callIndex name argument key =>
+    let saved := Slot.local destination
+    .call saved (.readGlobal name) [argument.lower] (.store saved (.sequenceIndex (.read saved) key.lower) next)
+  | .attribute read => .store (.local destination) read.lower next
+  | .attributeCall read arguments => .call (.local destination) read.lower
+      (arguments.map Core.Module.Functions.Operand.lower) next
+
+  | .callAttribute name read arguments =>
+    .store (.local destination) (.readGlobal name) <|
+      .call (.local scratch) read.lower (arguments.map Core.Module.Functions.Operand.lower) <|
+        .call (.local destination) (.read (.local destination)) [.read (.local scratch)] next
+
+def prepareLocalImport (session : Session) (body : LocalImportBody) : Invocation :=
+  let frame : Frame ⟨1, 0, 0⟩ := ⟨fun _ => none, Fin.elim0, Fin.elim0⟩
+  ⟨session.globals, .discard, .running session.heap frame body [], session.lists, session.classBuilder⟩
+
+def prepareModuleEvaluation (session : Session) (action : ModuleEvaluation) : Invocation :=
+  let frame : Frame ⟨0, 0, 0⟩ := ⟨Fin.elim0, Fin.elim0, Fin.elim0⟩
+  ⟨session.globals, action.destination, .running session.heap frame (.ret action.operand) [],
+    session.lists, session.classBuilder⟩
+
+/-- Save the target value before starting the RHS. The result is published
+by the module invocation only after the arithmetic returns. -/
+def prepareAugmentedAssignment (session : Session) (name : String) (op : Core.Closure.IntegerAugment)
+    (right : Argument) (trackTuple : Bool := false) : Invocation :=
+  let layout : Layout := ⟨3, 0, 0⟩
+  let left : Slot layout := .local 0
+  let rhs : Fin layout.locals := 1
+  let finish := Body.ret (.augment op left (.local rhs))
+  let evaluate := match trackTuple, right with
+    | true, .argumentTuple items => Body.store (.local rhs)
+        (.trackedTuple (items.map Core.Closure.GlobalTupleItem.lower) (!(items.any Core.Closure.GlobalTupleItem.isRead))) finish
+    | _, _ => right.emit rhs 2 finish
+  let body := Body.store left (.readGlobal name) evaluate
+  let frame : Frame layout := ⟨fun _ => none, Fin.elim0, Fin.elim0⟩
+  ⟨session.globals, .bindGlobal name, .running session.heap frame body [], session.lists, session.classBuilder⟩
+
+def prepareTextAssertion (session : Session) : TextAssertion.Plan → Invocation
+  | .discard call => prepareModuleEvaluation session ⟨.discard, call⟩
+  | .assertion test none => prepareModuleEvaluation session ⟨.assert, TextAssertion.checkedTruth test⟩
+  | .assertion test (some message) =>
+    let frame : Frame ⟨0, 0, 0⟩ := ⟨Fin.elim0, Fin.elim0, Fin.elim0⟩
+    let body := Body.tryExcept ⟨[.assert (TextAssertion.checkedTruth test) (some message)], [], []⟩
+      (.ret (.literal .none))
+    ⟨session.globals, .discard, .running session.heap frame body [], session.lists, session.classBuilder⟩
+
+def prepareSequenceRead (session : Session) (destination : Core.Module.Functions.Destination)
+    (read : SequenceIndex) : Invocation :=
+  prepareModuleEvaluation session ⟨destination, read.lower⟩
+
+def prepareSetBinding (session : Session) (name : String) (op : SetOperator)
+    (left right : SetSide) : Invocation :=
+  let layout : Layout := ⟨2, 0, 0⟩
+  let frame : Frame layout := ⟨fun _ => none, Fin.elim0, Fin.elim0⟩
+  let body := emitSetAlgebra (.local ⟨0, by decide⟩) (.local ⟨1, by decide⟩) op left right Body.ret
+  ⟨session.globals, .bindGlobal name, .running session.heap frame body [], session.lists, session.classBuilder⟩
+
+/-- Evaluate the display expressions into private slots before constructing the
+dictionary. The destination is bound only when the invocation returns. -/
+def prepareComputedDictionary (session : Session) (name : String) (items : List Argument) : Invocation :=
+  let layout : Layout := ⟨items.length + 1, 0, 0⟩
+  let scratch : Fin layout.locals := ⟨0, Nat.zero_lt_succ _⟩
+  let slots : List (Fin layout.locals) := (List.finRange items.length).map fun i =>
+    ⟨i.val + 1, Nat.add_lt_add_right i.isLt 1⟩
+  let result := Body.ret (.computedDictionary (slots.map fun slot => .slot (.local slot)))
+  let body := (slots.zip items).foldr (fun (slot, item) next => item.emit slot scratch next) result
+  let frame : Frame layout := ⟨fun _ => none, Fin.elim0, Fin.elim0⟩
+  ⟨session.globals, .bindGlobal name, .running session.heap frame body [], session.lists, session.classBuilder⟩
+
+/-- Evaluate each operand into a private slot before running the existing
+indexed mutation against the reached heap. -/
+def prepareItemMutation (session : Session) (operation : ItemMutation Argument) : Invocation :=
+  let layout : Layout := ⟨4, 0, 0⟩
+  let source : Fin layout.locals := ⟨0, by decide⟩
+  let receiver : Fin layout.locals := ⟨1, by decide⟩
+  let key : Fin layout.locals := ⟨2, by decide⟩
+  let scratch : Fin layout.locals := ⟨3, by decide⟩
+  let read (slot : Fin layout.locals) : Core.Closure.Executor.Operand layout := .read (.local slot)
+  let finish (prepared : ItemMutation (Core.Closure.Executor.Operand layout)) : Body layout :=
+    .mutate prepared.native (.ret (.literal .none))
+  let body := match operation with
+    | .store value target index =>
+      let store := finish (.store (read source) (read receiver) (read key))
+      value.emit source scratch (target.emit receiver scratch (index.emit key scratch store))
+    | .delete target index =>
+      target.emit receiver scratch (index.emit key scratch (finish (.delete (read receiver) (read key))))
+  let frame : Frame layout := ⟨fun _ => none, Fin.elim0, Fin.elim0⟩
+  ⟨session.globals, .discard, .running session.heap frame body [], session.lists, session.classBuilder⟩
+
+/-- Validate the saved sequence before any destination write. The remaining
+stores only read that exact sequence and update the module namespace. -/
+def prepareUnpack (session : Session) (plan : SequenceUnpack Argument) : Invocation :=
+  let layout : Layout := ⟨2, 0, 0⟩
+  let source : Fin layout.locals := ⟨0, by decide⟩
+  let scratch : Fin layout.locals := ⟨1, by decide⟩
+  let saved := Slot.local source
+  let stores := plan.names.zipIdx.foldr (fun (name, index) next =>
+    Body.storeGlobal name (.sequenceIndex (.read saved) (.literal (.int (Int.ofNat index)))) next)
+    (.ret (.literal .none))
+  let body := plan.source.emit source scratch (.store saved (.checkUnpack (.slot saved) plan.names.length) stores)
+  let frame : Frame layout := ⟨fun _ => none, Fin.elim0, Fin.elim0⟩
+  ⟨session.globals, .discard, .running session.heap frame body [], session.lists, session.classBuilder⟩
+
+/-- Save the left operand before evaluating the right operand in the reached
+heap. The literal conjunction reuses the saved left operand's truth value. -/
+def prepareCallAssertion (session : Session) (plan : CallAssertionPlan) : Invocation :=
+  let layout : Layout := ⟨3, 0, 0⟩
+  let left : Fin layout.locals := ⟨0, by decide⟩
+  let right : Fin layout.locals := ⟨1, by decide⟩
+  let scratch : Fin layout.locals := ⟨2, by decide⟩
+  let lhs := Core.Closure.Executor.NameRead.slot (.local left)
+  let rhs := Core.Closure.Executor.NameRead.slot (.local right)
+  let tail := match plan.test with
+    | .equal operand => Body.store (.local right) operand.lower (.ret (.scalarEquality lhs rhs))
+    | .dictionaryEqual operand => operand.emit right scratch (.ret (.dictionaryEquality lhs rhs))
+    | .andBoolean true => .ret (.read (.local left))
+    | .andBoolean false => .ret (.literal (.bool false))
+  let frame : Frame layout := ⟨fun _ => none, Fin.elim0, Fin.elim0⟩
+  ⟨session.globals, .assert, .running session.heap frame (plan.call.emit left scratch tail) [],
+    session.lists, session.classBuilder⟩
 
 /-- Save the outer callable first and evaluate each argument once in source
 order. The scratch slots are private to this frame and use no shared cells. -/
-def prepareNestedCall (session : Session) (destination : Core.Module.Functions.Destination)
-    (name : String) (arguments : List Argument) : Invocation :=
+def prepareNestedCallWith (session : Session) (destination : Core.Module.Functions.Destination)
+    (arguments : List Argument)
+    (prepare : {layout : Layout} → Slot layout → Body layout → Body layout) : Invocation :=
   let layout : Layout := ⟨arguments.length + 2, 0, 0⟩
   let callee : Slot layout := .local ⟨0, by change 0 < arguments.length + 2; omega⟩
-  let result : Slot layout := .local ⟨1, by change 1 < arguments.length + 2; omega⟩
+  let scratch : Fin layout.locals := ⟨1, by change 1 < arguments.length + 2; omega⟩
+  let result : Slot layout := .local scratch
   let slots : List (Fin layout.locals) := (List.finRange arguments.length).map fun i =>
     ⟨i.val + 2, Nat.add_lt_add_right i.isLt 2⟩
   let invoke := Body.call result (.read callee) (slots.map fun slot => .read (.local slot)) (.ret (.read result))
-  let body := (slots.zip arguments).foldr (fun (slot, argument) next => argument.emit slot next) invoke
+  let body := (slots.zip arguments).foldr (fun (slot, argument) next => argument.emit slot scratch next) invoke
   let frame : Frame layout := ⟨fun _ => none, Fin.elim0, Fin.elim0⟩
-  ⟨session.globals, destination, .running session.heap frame (.store callee (.readGlobal name) body) [], session.lists, session.classBuilder⟩
+  ⟨session.globals, destination, .running session.heap frame (prepare callee body) [],
+    session.lists, session.classBuilder⟩
+
+def prepareNestedCall (session : Session) (destination : Core.Module.Functions.Destination)
+    (name : String) (arguments : List Argument) : Invocation :=
+  prepareNestedCallWith session destination arguments fun callee body => .store callee (.readGlobal name) body
+
+/-- Finish the factory call into the private callee slot before any outer operands. -/
+def prepareChainedCall (session : Session) (destination : Core.Module.Functions.Destination)
+    (factory : String) (inputs : List Core.Module.Functions.Operand) (arguments : List Argument) : Invocation :=
+  prepareNestedCallWith session destination arguments fun callee body =>
+    .call callee (.readGlobal factory) (inputs.map Core.Module.Functions.Operand.lower) body
+
+/-- A nullary stock bound call on a live exhausted iterator raises a fresh
+exception before the rest of the assertion is evaluated. This witness is
+usable only in the inactive protected module suite. -/
+def directExhaustion (heap : Heap) (globals : Core.Closure.Executor.GlobalLookup)
+    (plan : CallAssertionPlan) : Bool :=
+  match plan.call with
+  | .attributeCall ⟨.global receiver, field⟩ [] =>
+    match readGlobalAttribute heap globals receiver field with
+    | .ok (.boundIteratorNext identity) =>
+      Core.Closure.Iterator.remaining? heap identity == some []
+    | _ => false
+  | _ => false
+
+/-- The native error and the reached stock-call witness must both agree.
+Other failures keep their original payload and heap. -/
+def recordFreshStop (fresh : Bool) (heap : Heap) : RuntimeError → RuntimeError × Heap
+  | error@(.raisedInstance (.empty .stopIteration)) =>
+    if fresh then Core.Closure.Exception.unchainedStopIteration heap else (error, heap)
+  | error => (error, heap)
+
+def readContextIdentity {scope : Scope} (heap : Heap) (globals : Core.Closure.Executor.GlobalLookup)
+    (test : ExceptionalTry.ContextTest scope) : Except Core.Closure.Failure Bool := do
+  let actual ← Core.Module.Identity.project (fun v => v.scalar?.bind Core.Module.Value.singleton?)
+    .unsupportedExceptionContext (readGlobalAttribute heap globals test.receiver Core.Closure.Exception.contextAttribute)
+  Core.Module.Identity.scan actual [(test.operator, fun _ => .ok .none_)]
+
+inductive TryPhase (scope : Scope) where
+  | body (handlers : List (ExceptionalTry.Arm (TryStep scope))) (otherwise cleanup : List (TryStep scope))
+  | arm (cleanup : List (TryStep scope)) (target : Option String) (active : Option Completion)
+  | cleanup (pending : Completion)
+  | resume (inner : TryPhase scope) (remaining : List (TryStep scope)) (outer : TryPhase scope)
+
+def TryPhase.inactiveBody {scope : Scope} : TryPhase scope → Bool
+  | .body .. => true
+  | .resume inner _ _ => inner.inactiveBody
+  | _ => false
+
+inductive TryState (scope : Scope) where
+  | suite (session : Session) (steps : List (TryStep scope)) (phase : TryPhase scope)
+  | calling (invocation : Invocation) (steps : List (TryStep scope)) (phase : TryPhase scope) (freshStop : Bool)
+  | done (session : Session) (completion : Completion)
 
 inductive State (scope : Scope) where
   | ready (session : Session) (instructions : List (Instruction scope))
   | calling (invocation : Invocation) (remaining : List (Instruction scope))
+  | trying (progress : TryState scope) (remaining : List (Instruction scope))
   | finished (session : Session) (completion : Completion)
 
 def checkAssertion {scope : Scope} (session : Session) (operand : Operand scope)
@@ -338,10 +866,16 @@ def Completion.isPythonError : Completion → Bool
   | .raised _ | .assertionError => true
   | _ => false
 
+def TryPhase.active? {scope : Scope} : TryPhase scope → Option Completion
+  | .arm _ _ active => active
+  | .cleanup pending => if pending.isPythonError then some pending else none
+  | .body .. => none
+  | .resume inner _ outer => inner.active?.orElse fun _ => outer.active?
+
 def raiseValue : Value → ExceptionalTry.RaiseValue
   | .exceptionClass kind => .stockClass kind
   | .exceptionInstance value => .exceptionInstance value
-  | .function _ | .linkedClass _ | .stockObjectClass | .stockTypeClass | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .stockHasattr => .otherCallable
+  | .function _ | .linkedClass _ | .boundMethod _ | .stockObjectClass | .stockTypeClass | .assertEqualHelper | .assertIsHelper | .assertIsNotHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockBuiltin _ | .stockStrClass | .stockBoolClass | .stockListClass | .stockDictClass | .stockSetClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => .otherCallable
   | _ => .nonCallable
 
 def raiseText? : Value → Option Core.Text
@@ -350,7 +884,7 @@ def raiseText? : Value → Option Core.Text
 
 def exceptionalStep {scope : Scope} (session : Session) : ExceptionalTry.Step scope → Except Completion Session
   | .scalar action => scalarStep session action
-  | .raiseName operand => .error (.raised (operand.error session.globals raiseValue))
+  | .raiseName operand => .error ((operand.checkedError session.globals raiseValue).elim .scalarProfile .raised)
   | .raiseCall call => .error ((call.error session.globals raiseValue raiseText?).elim .scalarProfile .raised)
   | .raiseInactive => .error (.raised .noActiveException)
 
@@ -380,6 +914,84 @@ def handlerOperations : ExceptionalTry.HandlerOperations Session Completion :=
 def runExceptionalTry {scope : Scope} (session : Session) (plan : ExceptionalTry.Plan (ExceptionalTry.Step scope)) :
     ExceptionalTry.Outcome Session Completion :=
   ExceptionalTry.run (ExceptionalTry.runSuite exceptionalStep) Completion.isPythonError handlerOperations session plan
+
+def tryCleanup {scope : Scope} (session : Session) (completion : Completion)
+    (cleanup : List (TryStep scope)) : TryState scope :=
+  if !cleanup.isEmpty && (completion == .normal || completion.isPythonError) then
+    .suite session cleanup (.cleanup completion)
+  else .done session completion
+
+def finishTrySuite {scope : Scope} (session : Session) (completion : Completion) : TryPhase scope → TryState scope
+  | .body handlers otherwise cleanup =>
+    if completion == .normal then .suite session otherwise (.arm cleanup none none)
+    else if completion.isPythonError then
+      match ExceptionalTry.selectHandler matchHandler session completion handlers with
+      | .ok none => tryCleanup session completion cleanup
+      | .error failure => tryCleanup session failure cleanup
+      | .ok (some selected) =>
+        let bound := selected.target.elim (.ok session) fun name => bindCaught session name completion
+        match bound with
+        | .ok before => .suite before selected.body (.arm cleanup selected.target (some completion))
+        | .error failure => tryCleanup session failure cleanup
+    else .done session completion
+  | .arm cleanup target _ => tryCleanup (target.elim session session.unbindGlobal) completion cleanup
+  | .cleanup pending => .done session (if completion == .normal then pending else completion)
+  | .resume inner rest outer =>
+    match finishTrySuite session completion inner with
+    | .suite reached steps phase => .suite reached steps (.resume phase rest outer)
+    | .calling invocation steps phase fresh => .calling invocation steps (.resume phase rest outer) fresh
+    | .done reached .normal => .suite reached rest outer
+    | .done reached failed => finishTrySuite reached failed outer
+
+def advanceTry {scope : Scope} (table : CodeTable) : TryState scope → List Event × TryState scope
+  | .done session completion => ([], .done session completion)
+  | .suite session [] phase => ([], finishTrySuite session .normal phase)
+  | .suite session (step :: rest) phase =>
+    match step with
+    | .localImport body =>
+      ([], .calling (prepareLocalImport session body) rest phase false)
+    | .plain action =>
+      ([], match exceptionalStep session action with
+        | .ok reached => .suite reached rest phase
+        | .error failure => finishTrySuite session failure phase)
+    | .assertContext test =>
+      ([], match readContextIdentity session.heap session.globals test with
+        | .ok true => .suite session rest phase
+        | .ok false => finishTrySuite session .assertionError phase
+        | .error (.defined error) => finishTrySuite session (.raised error) phase
+        | .error _ => finishTrySuite session (.executorFault .unsupportedExceptionContext) phase)
+    | .sequenceRead destination read =>
+      ([], .calling (prepareSequenceRead session destination read) rest phase false)
+    | .evaluateList action =>
+      ([], .calling (prepareModuleEvaluation session action) rest phase false)
+    | .textAssertion plan =>
+      ([], .calling (prepareTextAssertion session plan) rest phase false)
+    | .sequenceUnpack plan =>
+      ([], .calling (prepareUnpack session plan) rest phase false)
+    | .itemMutation operation =>
+      ([], .calling (prepareItemMutation session operation) rest phase false)
+    | .enter plan =>
+      ([], .suite session plan.body (.resume (.body plan.handlers plan.otherwise plan.cleanup) rest phase))
+    | .reraise =>
+      ([], finishTrySuite session (phase.active?.getD (.raised .noActiveException)) phase)
+    | .assertCall plan =>
+      let fresh := phase.inactiveBody && phase.active?.isNone && directExhaustion session.heap session.globals plan
+      ([], .calling (prepareCallAssertion session plan) rest phase fresh)
+    | .flat destination name arguments =>
+      ([], .calling (session.prepareCall destination (.readGlobal name) arguments) rest phase false)
+    | .nested destination name arguments =>
+      ([], .calling (prepareNestedCall session destination name arguments) rest phase false)
+  | .calling invocation rest phase fresh =>
+    let (events, reached) := invocation.runPrefix table 1
+    (events, match reached.finish? with
+      | none => .calling reached rest phase fresh
+      | some observed => match observed.completion with
+        | .returned _ => .suite observed.residual rest phase
+        | .raised error =>
+          let (raised, heap) := recordFreshStop fresh observed.residual.heap error
+          finishTrySuite { observed.residual with heap } (.raised raised) phase
+        | .assertionError => finishTrySuite observed.residual .assertionError phase
+        | .fault fault => finishTrySuite observed.residual (.executorFault fault) phase)
 
 inductive VarNamesFailure where
   | unsupportedReceiver
@@ -437,7 +1049,9 @@ def operandFailure : Core.Closure.Failure → Completion
   | .unsupportedStockClassReceiver => .executorFault .unsupportedStockClassReceiver
   | .unsupportedEqualityOperands => .executorFault .unsupportedEqualityOperands
   | .unsupportedStockComparisonOperands => .executorFault .unsupportedStockComparisonOperands
+  | .unsupportedAugmentedAssignment => .executorFault .unsupportedAugmentedAssignment
   | .unsupportedPreparedCall => .executorFault .unsupportedPreparedCall
+  | .unsupportedExceptionContext => .executorFault .unsupportedExceptionContext
   | .unsupportedHandlerFilter => .executorFault .unsupportedHandlerFilter
   | .unsupportedStockAttributeStore => .executorFault .unsupportedStockAttributeStore
   | .unsupportedAssertionMessage => .executorFault .unsupportedAssertionMessage
@@ -481,38 +1095,59 @@ def readListItem (session : Session) (name : String) : Except Completion Core.Mo
   let some scalar := scalar? value | throw .scalarProfile
   return scalar
 
+def usesLiveList (display : ListDisplay.Display) (callee : Value) : Bool :=
+  !display.negated && (match callee with
+    | .stockIterator .iter => true
+    | _ => false)
+
 def advanceListDisplayCall {scope : Scope} (session : Session) (destination : Core.Module.Functions.Destination)
     (name : String) (display : ListDisplay.Display) (rest : List (Instruction scope)) : State scope :=
   match session.globals name with
   | none => .finished session (.raised (.nameError name))
   | some callee =>
-    let (result, lists) := display.prepare (readListItem session) session.lists
-    let reached := { session with lists }
-    match result with
-    | .error error => .finished reached error
-    | .ok object =>
-      if display.negated then
-        .calling (reached.prepareCall destination (.literal callee) [.literal (.bool object.contents.isEmpty)]) rest
-      else
-        .finished reached (match callee with
-          | .exceptionClass _ | .function _ => .scalarProfile
-          | _ => .raised .notCallable)
+    if usesLiveList display callee then
+      let invocation := prepareNestedCallWith session destination [.flatListDisplay display.liveItems]
+        fun slot body => .store slot (.literal callee) body
+      .calling invocation rest
+    else
+      let (result, lists) := display.prepare (readListItem session) session.lists
+      let reached := { session with lists }
+      match result with
+      | .error error => .finished reached error
+      | .ok object =>
+        if display.negated then
+          .calling (reached.prepareCall destination (.literal callee) [.literal (.bool object.contents.isEmpty)]) rest
+        else
+          .finished reached (match callee with
+            | .exceptionClass _ | .function _ => .scalarProfile
+            | _ => .raised .notCallable)
 
 def advance {scope : Scope} (table : CodeTable) : State scope → List Event × State scope
   | .finished session completion => ([], .finished session completion)
   | .ready session [] => ([], .finished session .normal)
   | .ready session (instruction :: rest) =>
     match instruction with
+    | .localImport body => ([], .calling (prepareLocalImport session body) rest)
     | .scalar action => ([], match scalarStep session action with
       | .ok reached => .ready reached rest
       | .error error => .finished session error)
+    | .augAssign name op right trackTuple => ([], .calling (prepareAugmentedAssignment session name op right trackTuple) rest)
     | .exceptionalTry plan =>
       let outcome := runExceptionalTry session plan
       ([], match outcome.completion with
         | .ok () => .ready outcome.reached rest
         | .error error => .finished outcome.reached error)
+    | .tryCalls plan =>
+      ([], .trying (.suite session plan.body (.body plan.handlers plan.otherwise plan.cleanup)) rest)
     | .bindText name value => ([], .ready (session.bindGlobal name (.text value)) rest)
     | .bindDictionary name display => ([], .ready (bindDictionary session name display) rest)
+    | .textAssertion plan => ([], .calling (prepareTextAssertion session plan) rest)
+    | .sequenceUnpack plan => ([], .calling (prepareUnpack session plan) rest)
+    | .itemMutation operation => ([], .calling (prepareItemMutation session operation) rest)
+    | .evaluateList action => ([], .calling (prepareModuleEvaluation session action) rest)
+    | .sequenceRead destination read => ([], .calling (prepareSequenceRead session destination read) rest)
+    | .bindComputedDictionary name items =>
+      ([], .calling (prepareComputedDictionary session name items) rest)
     | .readDictionary name test => ([], match Core.Closure.evalDictionaryGet session.heap session.globals test with
       | .ok value => .ready (session.bindGlobal name value) rest
       | .error error => .finished session (operandFailure error))
@@ -564,8 +1199,27 @@ def advance {scope : Scope} (table : CodeTable) : State scope → List Event × 
       ([], advanceListDisplayCall session destination name display rest)
     | .adjacentKeywordDiscard name value =>
       ([], .calling (session.prepareCall .discard (.readGlobal name) [.literal (.int value)]) rest)
+    | .assertCall plan => ([], .calling (prepareCallAssertion session plan) rest)
     | .nestedCall destination name arguments =>
       ([], .calling (prepareNestedCall session destination name arguments) rest)
+    | .chainedCall destination factory inputs arguments =>
+      ([], .calling (prepareChainedCall session destination factory inputs arguments) rest)
+    | .bindSetAlgebra name op left right =>
+      ([], .calling (prepareSetBinding session name op left right) rest)
+    | .bindAttribute name read =>
+      ([], match read.prepareIn session.heap session.globals with
+      | .ok value heap => .ready ({ session with heap }.bindGlobal name value) rest
+      | .error failure heap => .finished { session with heap } (operandFailure failure))
+    | .attributeCall destination read arguments =>
+      let invocation := prepareNestedCallWith session destination arguments fun callee body =>
+        .store callee read.lower body
+      ([], .calling invocation rest)
+  | .trying progress rest =>
+    let (events, reached) := advanceTry table progress
+    (events, match reached with
+      | .done session .normal => .ready session rest
+      | .done session failure => .finished session failure
+      | current => .trying current rest)
   | .calling invocation rest =>
     let (log, residual) := invocation.runPrefix table 1
     (log, match residual.finish? with

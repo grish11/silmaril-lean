@@ -91,9 +91,11 @@ private def jsonReply : Reply → Json
   | .ok => .str "OK"
   | .null => .null
   | .nullArray => Json.mkObj [("nullArray", .bool true)]
+  | .status text => .str text
   | .bulk value => Json.mkObj [("bulk", jsonBytes value)]
   | .integer value => toJson value
   | .array items => toJson (items.attach.map fun ⟨item, _⟩ => jsonReply item)
+  | .score value => Json.mkObj [("binary64", toJson value.bits.toNat)]
 
 private def jsonResponse : Response → Json
   | .ok reply => jsonReply reply
@@ -108,6 +110,15 @@ private def jsonValue : Option Value → Json
   | some (.hash hash) =>
     Json.mkObj [("hash", toJson (hash.entries.map fun (f, v) => [jsonBytes f, jsonBytes v]))]
   | some (.memberSet set) => Json.mkObj [("set", toJson (set.members.map jsonBytes))]
+  | some (.sortedSet zset) => Json.mkObj [("sortedSet", toJson (zset.entries.map fun entry =>
+      [Json.mkObj [("bulk", jsonBytes entry.member)],
+       Json.mkObj [("binary64", toJson entry.score.bits.toNat)]]))]
+  | some (.array array) => Json.mkObj [("array", toJson (array.entries.map fun (index, slot) =>
+      [toJson index, jsonBytes slot]))]
+  | some (.stream stream) => Json.mkObj [
+      ("stream", toJson (stream.entries.map fun entry =>
+        (entry.id.token, entry.fields.map fun (field, value) => (jsonBytes field, jsonBytes value)))),
+      ("lastGenerated", .str stream.lastGenerated.token)]
 
 public def main : IO Unit := do
   let mut store := Store.empty

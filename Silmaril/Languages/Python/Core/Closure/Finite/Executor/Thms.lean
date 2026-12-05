@@ -10,6 +10,15 @@ namespace Silmaril.Languages.Python.Core.Closure.Finite.Executor
 open Closure.Executor (Event GlobalLookup)
 open Semantics.Operational
 
+/-- The explicit frame witness, result and reached writes agree in the two
+heap presentations, including source errors after builtin insertion. -/
+theorem invokeStockExecWith_project (heap : HeapTable) (callerBuiltins : Option Core.Module.Dictionary.Object)
+    (arguments : List Value) :
+    Try.mapReached HeapTable.project
+        (Closure.Executor.invokeStockExecWith preparation heap callerBuiltins some arguments) =
+      Closure.Executor.invokeStockExecWith .ordinary heap.project callerBuiltins some arguments :=
+  Proofs.Languages.Python.Core.Closure.Finite.Executor.invokeStockExecWith_project heap callerBuiltins arguments
+
 theorem advanceWith_project (rows : CodeRows) (globals : GlobalLookup) (builder : Class.Builder)
     (source : State) :
     (advanceWith rows globals builder source).map Transition.project =

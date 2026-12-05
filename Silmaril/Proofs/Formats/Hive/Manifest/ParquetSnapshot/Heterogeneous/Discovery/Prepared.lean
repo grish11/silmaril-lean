@@ -23,16 +23,16 @@ variable {bytes : String → Bytes} {listing : List String}
 
 private theorem groupsFinish_eof (physical : Parquet.FlatProjection.Events.Checked)
     (limits : Parquet.FlatProjection.Events.Limits) (groups : List Nat)
-    (certified : groupsFinish physical limits groups = true) :
+    (certified : Parquet.Reader.groupsFinish (physical.readGroup limits) groups = true) :
     (physical.traceGroups limits groups).termination = .eos := by
   induction groups with
   | nil => rfl
   | cons group rest ih =>
     cases decoded : physical.readGroup limits group with
-    | error cause => simp [groupsFinish, decoded] at certified
+    | error cause => simp [Parquet.Reader.groupsFinish, decoded] at certified
     | ok batch =>
-      have tail : groupsFinish physical limits rest = true := by
-        simpa [groupsFinish, decoded] using certified
+      have tail : Parquet.Reader.groupsFinish (physical.readGroup limits) rest = true := by
+        simpa [Parquet.Reader.groupsFinish, decoded] using certified
       simp [Parquet.FlatProjection.Events.Checked.traceGroups, decoded, ih tail]
 
 private theorem termination_cast {s t : Scan.Schema String Kind} (same : s = t)
@@ -61,10 +61,9 @@ private theorem file_observation (file : Captured schema options limits maxCheck
   cases result : file.result with
   | error cause => simp [Captured.trace, result]
   | ok bound =>
-    by_cases skip : (file.eof && (decision bound.partition.cells == some false &&
-        predicate bound.partition.cells == some false)) = true
+    by_cases skip : canSkipWithEOF file.eof (decision bound.partition.cells) (predicate bound.partition.cells) = true
     · have flags := skip
-      simp only [Bool.and_eq_true, beq_iff_eq] at flags
+      simp only [canSkipWithEOF, Bool.and_eq_true, beq_iff_eq] at flags
       have certified : certify limits maxCheckGroups (.ok bound) = true :=
         (congrArg (certify limits maxCheckGroups) result).symm.trans (file.verified.trans flags.1)
       have eof := certify_eof bound certified

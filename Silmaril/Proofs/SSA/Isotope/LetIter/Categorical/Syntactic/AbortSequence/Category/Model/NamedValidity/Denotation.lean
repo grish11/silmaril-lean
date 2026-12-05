@@ -5,6 +5,7 @@ import Silmaril.Proofs.SSA.Isotope.LetIter.Categorical.Syntactic.AbortSequence.C
 import Silmaril.SSA.Isotope.LetIter.Categorical.Context.Naturality.Thms
 import Silmaril.SSA.Isotope.LetIter.Categorical.AbortSequence.Thms
 import Silmaril.SSA.Isotope.LetIter.Categorical.Syntactic.AbortSequence.Category.Model.LocallySmallValidity.Thms
+import Silmaril.SSA.Isotope.LetIter.Categorical.Coherence.FreeContext.Thms
 
 open Silmaril.Isotope.LetIter.LocallyNameless (Tm Derivation HasType AbortEquiv)
 open CategoryTheory CategoryTheory.Limits
@@ -257,6 +258,53 @@ public theorem typingCoherent_named_of_closing
   intro Δ n β t A d e
   exact (denote_eq_iff_closed J M d e).mpr (closed (closeDerivation d) (closeDerivation e))
 
+/-- View a judgment in the empty free context over `Empty` as one in the empty
+free context over `ν`. The environment object is the same. -/
+private def weakenDerivation :
+    {n : Nat} → {β : BoundCtx τ n} → {t : Tm Empty Φ n} → {A : τ} →
+      Derivation Φ (Ctx.nil : Ctx Empty τ) β t A →
+      Derivation Φ (Ctx.nil : Ctx ν τ) β (weakenNames t) A
+  | _, _, _, _, .fv (x := x) _ => x.elim
+  | _, _, _, _, .bv => .bv
+  | _, _, _, _, .op d => .op (weakenDerivation d)
+  | _, _, _, _, .let₁ d e => .let₁ (weakenDerivation d) (weakenDerivation e)
+  | _, _, _, _, .unit => .unit
+  | _, _, _, _, .pair d e => .pair (weakenDerivation d) (weakenDerivation e)
+  | _, _, _, _, .let₂ d e => .let₂ (weakenDerivation d) (weakenDerivation e)
+  | _, _, _, _, .inl d => .inl (weakenDerivation d)
+  | _, _, _, _, .inr d => .inr (weakenDerivation d)
+  | _, _, _, _, .case d e f =>
+    .case (weakenDerivation d) (weakenDerivation e) (weakenDerivation f)
+  | _, _, _, _, .abort d => .abort (weakenDerivation d)
+  | _, _, _, _, .iter d e => .iter (weakenDerivation d) (weakenDerivation e)
+
+omit [DecidableEq ν] in
+private theorem denote_weakenDerivation [DecidableEq ν]
+    {n : Nat} {β : BoundCtx τ n} {t : Tm Empty Φ n} {A : τ}
+    (d : Derivation Φ (Ctx.nil : Ctx Empty τ) β t A) :
+    denote J M (weakenDerivation (ν := ν) d) = denote J M d := by
+  induction d with
+  | @fv _ _ x _ _ => exact x.elim
+  | bv => rfl
+  | unit => rfl
+  | op _ ih | inl _ ih | inr _ ih | abort _ ih =>
+    simp only [weakenDerivation, denote, ih]
+  | pair _ _ iha ihb => simp only [weakenDerivation, denote, iha, ihb]
+  | let₁ _ _ iha ihb | let₂ _ _ iha ihb | iter _ _ iha ihb =>
+    simp only [weakenDerivation, denote, iha, ihb]
+    rfl
+  | case _ _ _ ihe ihl ihr =>
+    simp only [weakenDerivation, denote, ihe, ihl, ihr]
+    rfl
+
+/-- Coherence for one name type gives coherence for anonymous contexts. -/
+public theorem typingCoherent_empty_of_named
+    (named : TypingCoherent (ν := ν) J M Φ) :
+    TypingCoherent (ν := Empty) J M Φ :=
+  typingCoherent_empty_of_nil J M fun d e => by
+    rw [← denote_weakenDerivation (ν := ν) J M d, ← denote_weakenDerivation (ν := ν) J M e]
+    exact named _ _
+
 end Denotation
 
 section BoundValidity
@@ -273,6 +321,22 @@ private theorem namedAbortEquiv_of_closedValidity
     AbortEquiv pe Γ β a b A :=
   ReopeningProofs.reopen_abortEquiv pe visible da.toHasType db.toHasType
     ((abortEquiv_iff_repairedLocallySmallValidity pe (closeDerivation da) (closeDerivation db)).mpr h)
+
+/-- Closing preserves repaired equations at every named context. Hidden slots
+are allowed: the proof goes through validity, not through reopening. -/
+public theorem closeTm_abortEquiv
+    {n : Nat} {β : BoundCtx τ₀ n} {a b : Tm ν Φ₀ n} {A : τ₀}
+    (ha : HasType Φ₀ Γ β a A) (hb : HasType Φ₀ Γ β b A) (h : AbortEquiv pe Γ β a b A) :
+    AbortEquiv pe (Ctx.nil : Ctx Empty τ₀) (prepend (freeSlots Γ) β)
+      (closeTm Γ a) (closeTm Γ b) A := by
+  obtain ⟨da⟩ := Derivation.ofHasType ha
+  obtain ⟨db⟩ := Derivation.ofHasType hb
+  refine (abortEquiv_iff_repairedLocallySmallValidity pe (closeDerivation da)
+    (closeDerivation db)).mpr ?_
+  intro V C _ _ _ _ _ _ _ _ _ _ _ _ J _ _ M _ coherent shared pureInstr
+  exact (denote_eq_iff_closed J M da db).mp
+    (denote_abortEquiv_of_coherent_shared_tensor J M
+      (typingCoherent_named_of_closing J M coherent) shared pureInstr h da db)
 
 public theorem abortEquiv_iff_repairedNamedLocallySmallValidity (visible : AllSlotsVisible Γ)
     {n : Nat} {β : BoundCtx τ₀ n} {a b : Tm ν Φ₀ n} {A : τ₀}

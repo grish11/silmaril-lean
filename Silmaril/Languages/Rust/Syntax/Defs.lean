@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Languages.Rust.Source.Defs
+public import Silmaril.Languages.Rust.Syntax.ExternBlock.Defs
 
 /-!
 # Rust 2024 source AST
@@ -16,26 +16,22 @@ The constructors also support hand-built examples for downstream adapters.
 
 namespace Silmaril.Languages.Rust
 
-/-- An identifier occurrence. `text` excludes the optional `r#` prefix,
-`raw` records its presence and `span` includes it. -/
-structure Ident where
-  span : Span
-  text : String
-  raw : Bool
-  deriving DecidableEq, Repr
-
-/-- A lifetime occurrence. `text` excludes the leading apostrophe,
-which is included in `span`. -/
-structure Lifetime where
-  span : Span
+/-- An unresolved loop label or jump target. `text` is verbatim after the
+apostrophe, including any `r#` marker. -/
+structure Label where
+  apostropheSpan : Span
+  nameSpan : Span
   text : String
   deriving DecidableEq, Repr
 
-/-- A source `mut` marker. The immutable case denotes a shared reference
-when used in a borrow expression or reference type. -/
-inductive Mutability where
-  | immutable
-  | mutable
+/-- The label range including the apostrophe. -/
+def Label.span (label : Label) : Span :=
+  ⟨label.apostropheSpan.startByte, label.nameSpan.endByte⟩
+
+/-- A loop label declaration includes its written colon. -/
+structure LoopLabel where
+  name : Label
+  colonSpan : Span
   deriving DecidableEq, Repr
 
 /-- A named binding occurrence. The span starts at `mut` when present. -/
@@ -45,48 +41,31 @@ structure Binder where
   mutability : Mutability
   deriving DecidableEq, Repr
 
-/-- A written angle argument clause. `turbofish` records the preceding `::`
-when present. `commas` contains all comma spans in order, including a trailing
-comma when written. A segment can carry an explicit clause with zero arguments. -/
-structure PathArguments (α : Type) where
-  turbofish : Option Span
-  openAngle : Span
-  args : List α
-  commas : List Span
-  closeAngle : Span
+/-- A source pattern in the wildcard, identifier and tuple-struct fragment.
+A bare name can resolve as a binding or a path. A tuple-struct head is a single
+identifier as written. The comma spans include any trailing comma. -/
+inductive Pattern where
+  | wildcard (span : Span)
+  | ident (name : Ident)
+  | mutIdent (mutSpan : Span) (name : Ident)
+  | tupleStruct (head : Ident) (openParen : Span) (fields : List Pattern)
+      (commas : List Span) (closeParen : Span)
   deriving Repr
 
-/-- An identifier segment with its optional written generic clause. -/
-structure PathSegment (α : Type) where
-  name : Ident
-  arguments : Option (PathArguments α)
-  deriving Repr
+/-- The pattern range from its first to its last significant token. -/
+def Pattern.span : Pattern → Span
+  | .wildcard span => span
+  | .ident name => name.span
+  | .mutIdent mutSpan name => ⟨mutSpan.startByte, name.span.endByte⟩
+  | .tupleStruct head _ _ _ closeParen => ⟨head.span.startByte, closeParen.endByte⟩
 
-/-- A following segment and the `::` connector immediately before it. -/
-structure PathStep (α : Type) where
-  separator : Span
-  segment : PathSegment α
-  deriving Repr
-
-/-- An unresolved path with at least two identifier segments in source order. -/
-structure MultiSegmentPath (α : Type) where
-  first : PathSegment α
-  second : PathStep α
-  rest : List (PathStep α)
-  deriving Repr
-
-/-- An unresolved source type. A single identifier path retains its ordered
-type arguments. A reference without a written lifetime carries `none`. -/
-inductive Ty where
-  | path (span : Span) (name : Ident) (args : List Ty)
-  | unit (span : Span)
-  | ref (span : Span) (lifetime : Option Lifetime) (mutability : Mutability) (pointee : Ty)
-  | multiPath (span : Span) (path : MultiSegmentPath Ty)
-  deriving Repr
-
-/-- The source range of the type occurrence. -/
-def Ty.span : Ty → Span
-  | .path span .. | .unit span | .ref span .. | .multiPath span .. => span
+/-- The numeric literal forms represented by `Expr.numericLit`. -/
+inductive NumericLiteralKind where
+  | binary
+  | octal
+  | hexadecimal
+  | decimalFloat
+  deriving DecidableEq, Repr
 
 mutual
 
@@ -108,13 +87,45 @@ inductive Expr where
   | methodCall (span : Span) (receiver : Expr) (dotSpan : Span) (method : Ident)
       (typeArgs : Option (Span × List Ty)) (argsSpan : Span) (args : List Expr)
   | multiPath (span : Span) (path : MultiSegmentPath Ty)
+  | sourcePath (path : SourcePath Ty)
+  | qualifiedPath (path : QualifiedPath Ty)
+  /-- A written `&raw const` or `&raw mut` prefix and its unresolved operand.
+  The whole span runs from the ampersand through the end of the operand. -/
+  | rawBorrow (span ampSpan rawSpan qualifierSpan : Span) (mutability : Mutability)
+      (operand : Expr)
+  /-- An unsuffixed base-prefixed integer or decimal float with its exact
+  token spelling and byte range. Decimal integer tokens use `natLit`. -/
+  | numericLit (span : Span) (kind : NumericLiteralKind) (spelling : String)
+  | loopExpr (span : Span) (label : Option LoopLabel) (keywordSpan openBrace closeBrace : Span)
+      (body : Block)
+  | breakExpr (span keywordSpan : Span) (target : Label) (value : Option Expr)
+  | continueExpr (span keywordSpan : Span) (target : Label)
+  | whileExpr (span : Span) (label : Option LoopLabel) (keywordSpan : Span) (condition : Expr)
+      (openBrace closeBrace : Span) (body : Block)
+  /-- The pattern is one unmodified identifier, with its original spelling and span. -/
+  | forExpr (span : Span) (label : Option LoopLabel) (keywordSpan : Span) (pattern : Ident)
+      (inSpan : Span) (iterator : Expr) (openBrace closeBrace : Span) (body : Block)
+  | unlabeledBreak (span keywordSpan : Span) (value : Option Expr)
+  | unlabeledContinue (keywordSpan : Span)
+  | whileLet (span : Span) (label : Option LoopLabel) (whileSpan letSpan : Span)
+      (pattern : Pattern) (equalsSpan : Span) (scrutinee : Expr) (openBrace closeBrace : Span)
+      (body : Block)
+  /-- A `for` with a wildcard, mutable binding or tuple-struct pattern.
+  Bare identifiers use `forExpr`. -/
+  | forPattern (span : Span) (label : Option LoopLabel) (keywordSpan : Span) (pattern : Pattern)
+      (inSpan : Span) (iterator : Expr) (openBrace closeBrace : Span) (body : Block)
 
-/-- A statement with a written semicolon. A `let` may omit its type annotation
-and has an initializer in this fragment. -/
+/-- A statement in the source fragment. Each `let` has an initializer. Named
+bindings can carry a type annotation. An extern item ends at its closing brace. -/
 inductive Stmt where
   | letBind (span : Span) (binder : Binder) (annotation : Option Ty) (init : Expr)
   | exprSemi (span : Span) (expr : Expr)
   | empty (span : Span)
+  /-- An initialized wildcard or tuple-struct pattern. A bare name or
+  `mut name` uses `letBind`. -/
+  | letPattern (span letSpan : Span) (pattern : Pattern) (equalsSpan : Span) (init : Expr)
+      (semiSpan : Span)
+  | externBlock (outerAttrs : List Attribute) (block : ExternBlock)
 
 /-- A brace-delimited block. An absent tail and an explicit unit tail are
 distinct, and expression statements retain their terminating semicolon. -/
@@ -138,12 +149,18 @@ def Block.tail : Block → Option Expr
 /-- The source range of the expression occurrence. -/
 def Expr.span : Expr → Span
   | .path span .. | .unit span | .natLit span .. | .paren span .. | .borrow span ..
-  | .deref span .. | .assign span .. | .call span .. | .methodCall span .. | .multiPath span .. => span
+  | .deref span .. | .assign span .. | .call span .. | .methodCall span .. | .multiPath span ..
+  | .rawBorrow span .. | .numericLit span .. | .loopExpr span ..
+  | .breakExpr span .. | .continueExpr span .. | .unlabeledBreak span .. | .unlabeledContinue span
+  | .whileExpr span .. | .forExpr span .. | .whileLet span .. | .forPattern span .. => span
+  | .sourcePath source => source.span
+  | .qualifiedPath qualified => qualified.span
   | .block body => body.span
 
-/-- The statement range including its semicolon. -/
+/-- The statement range, including a written terminator and excluding item outer attributes. -/
 def Stmt.span : Stmt → Span
-  | .letBind span .. | .exprSemi span .. | .empty span => span
+  | .letBind span .. | .exprSemi span .. | .empty span | .letPattern span .. => span
+  | .externBlock _ block => block.span
 
 /-- A function parameter with a named binder and explicit type. -/
 structure Param where

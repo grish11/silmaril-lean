@@ -154,6 +154,18 @@ private def lowerBuiltin (site : Site) (name : Name) (args : List (Term signatur
   | .symbol .infix "\\union", [l, r] =>
     if enabled : fragment = .collections then pure (.setUnion enabled l r)
     else fail site (.unsupportedBuiltin (.builtin name))
+  | .symbol .infix "\\intersect", [l, r] =>
+    if enabled : fragment = .collections then pure (.setInter enabled l r)
+    else fail site (.unsupportedBuiltin (.builtin name))
+  | .symbol .infix "\\", [l, r] =>
+    if enabled : fragment = .collections then pure (.setDiff enabled l r)
+    else fail site (.unsupportedBuiltin (.builtin name))
+  | .symbol .infix "\\subseteq", [l, r] =>
+    if enabled : fragment = .collections then pure (.subsetEq enabled l r)
+    else fail site (.unsupportedBuiltin (.builtin name))
+  | .symbol .prefix "SUBSET", [operand] =>
+    if enabled : fragment = .collections then pure (.powerset enabled operand)
+    else fail site (.unsupportedBuiltin (.builtin name))
   | .symbol .prefix "UNION", [operand] =>
     if enabled : fragment = .collections then pure (.sUnion enabled operand)
     else fail site (.unsupportedBuiltin (.builtin name))
@@ -544,8 +556,9 @@ private def definitionBody (registry : CheckedRegistry) (id : BindingId) :
 
 private def lowerBody (registry : CheckedRegistry) (signature : ExternalSignature)
     (fragment : Fragment) (allowPrime : Bool) (maxDepth : Nat) (home : Site) (body : Surface.Expr)
-    (allowInstances : Bool := false) : Except Diagnostic (CheckedExpr signature fragment) := do
-  let (term, _) ← (lower registry fragment allowPrime allowInstances maxDepth [] [] (home.child .body)
+    (allowInstances : Bool := false) (profile : Lowering signature fragment := {}) :
+    Except Diagnostic (CheckedExpr signature fragment) := do
+  let (term, _) ← (lowerWith registry fragment profile allowPrime allowInstances maxDepth [] [] (home.child .body)
     (.expression body)).run 0
   if valid : term.isWellFormed [] = true then
     return ⟨term, valid⟩

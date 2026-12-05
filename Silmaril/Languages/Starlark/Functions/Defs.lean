@@ -28,7 +28,8 @@ inductive Body where
   returned value. Target writes are outside the RHS scope. -/
   | assignTargetScoped (target : LoopTarget) (rhs : Body)
   | setIndexExpr (receiver subscript rhs : Lowering.Expr)
-  | addIndexExpr (receiver subscript rhs : Lowering.Expr)
+  | augmentIndexExpr (op : AugmentedOp) (receiver subscript rhs : Lowering.Expr)
+  | augmentNameExpr (op : AugmentedOp) (target : Binding) (rhs : Lowering.Expr)
   /-- Add two saved values using the integer augmented-assignment profile. -/
   | assignIntegerAdd (target left right : Binding)
   | evalExpr (value : Lowering.Expr)
@@ -137,6 +138,8 @@ def prepare (program : Program) (available : List DeclarationId) (arguments : Ar
     prepareExpanded program available actual callee
   | [] => throw .notCallable
 
+abbrev Body.addIndexExpr := Body.augmentIndexExpr .add
+
 def Body.validateIn (inLoop : Bool) : Body → Except CallStaticError Unit
   | .seq first rest => do
     first.validateIn inLoop
@@ -157,12 +160,13 @@ def Body.validateIn (inLoop : Bool) : Body → Except CallStaticError Unit
   | .breakLoop => if inLoop then pure () else throw .breakOutsideLoop
   | .continueLoop => if inLoop then pure () else throw .continueOutsideLoop
   | .call _ _ arguments => arguments.validate
-  | .returnExpr value | .assignExpr _ value | .assignTargetExpr _ value | .evalExpr value => value.validateCalls
+  | .returnExpr value | .assignExpr _ value | .assignTargetExpr _ value | .evalExpr value
+  | .augmentNameExpr _ _ value => value.validateCalls
   | .setIndexExpr receiver subscript rhs => do
     rhs.validateCalls
     receiver.validateCalls
     subscript.validateCalls
-  | .addIndexExpr receiver subscript rhs => do
+  | .augmentIndexExpr _ receiver subscript rhs => do
     receiver.validateCalls
     subscript.validateCalls
     rhs.validateCalls
@@ -204,6 +208,40 @@ def applyIntegerAdd (left right : Lists.Value) : Except Error Lists.Value :=
     ((Starlark.applyBinary .add (.int lhs) (.int rhs)).map Lists.Value.scalar).mapError fun _ =>
       .integerAddType left right
   | _, _ => .error (.integerAddType left right)
+
+/-- Give ordinary scalar errors their assignment tags in the reached state. -/
+def applyScalarAugmented (op : AugmentedOp) (left right : Lists.Value) : Meaning Lists.Value :=
+  fun state => match Lists.ScalarOp.evalBinary op.binaryOp [left, right] with
+    | .ok value => .ok (.scalar value) state
+    | .error (.binaryType _) =>
+      .error (if op = .add then .integerAddType left right else .augmentedType op left right) state
+    | .error error => .error (.augmentedArithmetic error) state
+
+/-- Direct `+=` concatenates immutable sequences with the ordinary bounds.
+A list on the left retains the in-place cursor extension path. -/
+def applyIndexedAdd : Lists.Value → Lists.Value → Meaning Lists.Value
+  | left@(.string _), right@(.string _) | left@(.tuple _), right@(.tuple _) =>
+    Lists.ScalarOp.apply (.binary .add) [left, right]
+  | .list address, right@(.list _) | .list address, right@(.tuple _)
+  | .list address, right@(.dict _) | .list address, right@(.range _)
+  | .list address, right@(.stringElems _) => fun state =>
+    Outcome.resume (Iteration.extendList address right state) fun () => pure (.list address)
+  | left, right => applyScalarAugmented .add left right
+
+/-- The shared operation for direct name and indexed augmentation. Immutable
+sequence results use the checked ordinary operations. List addition and
+dictionary union have their own in-place cases. -/
+def applyAugmented : AugmentedOp → Lists.Value → Lists.Value → Meaning Lists.Value
+  | .add, left, right => applyIndexedAdd left right
+  | .mul, left@(.string _), right@(.scalar (.int _))
+  | .mul, left@(.scalar (.int _)), right@(.string _)
+  | .mul, left@(.tuple _), right@(.scalar (.int _))
+  | .mul, left@(.scalar (.int _)), right@(.tuple _) =>
+    Lists.ScalarOp.apply (.binary .mul) [left, right]
+  | .bitOr, .dict left, .dict right => unionDictInPlace left right
+  | op, left, right => applyScalarAugmented op left right
+
+abbrev applyIndexedAugment := applyAugmented
 
 def assignIntegerAdd (target left right : Binding) : Meaning Flow := do
   let left ← fun state : State => state.read (.bound left)

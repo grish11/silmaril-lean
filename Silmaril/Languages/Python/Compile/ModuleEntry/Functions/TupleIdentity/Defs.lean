@@ -56,18 +56,19 @@ inductive Identity where
 fresh allocation stores its payload. A closed origin stores its descriptor. -/
 def identify (heap : Heap) : Value → Option Identity
   | .tuple [] | .tupleObject ⟨none, []⟩ => some .empty
-  | .tupleObject (descriptor@⟨some address, first :: rest⟩) =>
-    match heap.lookup ⟨address⟩ with
-    | some (some (.tuple stored)) => if stored = first :: rest then some (.allocated address) else none
-    | some (some (.tupleObject saved)) => if saved = descriptor then some (.origin address) else none
-    | _ => none
+  | .tupleObject (descriptor@⟨some address, _ :: _⟩) =>
+    (heap.tupleWitness? descriptor).map fun
+      | .allocated => .allocated address
+      | .origin => .origin address
   | _ => none
 
 /-- A saved origin proves only positive identity. Separate origin
 allocations may describe one CPython object. -/
 def Identity.sameObject : Identity → Identity → Option Bool
   | .origin first, .origin second => if first = second then some true else none
-  | .origin _, _ | _, .origin _ => none
+  | .origin first, .allocated second | .allocated second, .origin first =>
+    if first = second then none else some false
+  | .origin _, .empty | .empty, .origin _ => some false
   | first, second => some (decide (first = second))
 
 /-- Repeated reads of the same binding have one object even when the tuple

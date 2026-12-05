@@ -8,6 +8,15 @@ namespace Silmaril.Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run
 open Silmaril.Languages.Python
 open Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run
 
+open Core.Closure.Executor in
+theorem augAssign_missing_target (session : Core.Module.Functions.Session)
+    (table : CodeTable) (name : String) (op : Core.Closure.IntegerAugment) (right : Argument)
+    (trackTuple : Bool) (missing : session.heap.lookupGlobal session.globals name = none) :
+    ((prepareAugmentedAssignment session name op right trackTuple).runPrefix table 1).2.state =
+      .delivering session.heap [] (.error (.nameError name)) := by
+  simp [prepareAugmentedAssignment, Core.Module.Functions.Invocation.runPrefix, runPrefixWith, advanceWith,
+    Operand.prepareIn, Operand.evalWith, readHeap, Preparation.ordinary, NameRead.evalIn, withHeap, fail, missing]
+
 theorem lowerInstructions_scalarPrefix {scope : Source.Scope} (tree : Source.ScopeTree) (key : Nat)
     (actions : List (Compile.ModuleEntry.Action scope))
     (rest : List (Compile.ModuleEntry.Functions.Action scope)) :
@@ -35,6 +44,6 @@ theorem runPrefix_append {scope : Source.Scope} (table : Core.Closure.Executor.C
     cases initial with
     | finished => cases second <;> simp [runPrefix]
     | ready => simp [runPrefix, Nat.succ_add, advanceIH, List.append_assoc]
-    | calling => simp [runPrefix, Nat.succ_add, advanceIH, List.append_assoc]
+    | calling | trying => simp [runPrefix, Nat.succ_add, advanceIH, List.append_assoc]
 
 end Silmaril.Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run

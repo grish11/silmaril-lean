@@ -165,7 +165,7 @@ open Silmaril.Languages.Starlark.Lists in
 private theorem fixed_read_index (receiver index : Value) : Fixed (readIndex receiver index) := by
   cases receiver with
   | scalar | function | builtin => intro state; rfl
-  | string | range => exact fixed_from_except _
+  | string | rawString | stringElems | range => exact fixed_from_except _
   | list | tuple =>
     apply fixed_bind (fixed_project _ _)
     intro elements

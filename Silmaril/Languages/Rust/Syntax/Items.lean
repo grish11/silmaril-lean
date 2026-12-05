@@ -4,30 +4,15 @@ public import Silmaril.Languages.Rust.Attribute.Defs
 public import Silmaril.Languages.Rust.Grammar.MacroInvocation
 public import Silmaril.Languages.Rust.Syntax.AssociatedFunction.Defs
 public import Silmaril.Languages.Rust.Syntax.Defs
+public import Silmaril.Languages.Rust.Syntax.ExternBlock
+public import Silmaril.Languages.Rust.Syntax.Generics
+public import Silmaril.Languages.Rust.Syntax.Visibility.Defs
 
 /-! # Source syntax for the general item fragment -/
-
--- Keep the existing equality instance for Visibility with the explicit path form.
-open Silmaril.Languages.Rust in
-deriving instance DecidableEq for SimplePathSegment, SimplePathStep, SimplePath
 
 @[expose] public section
 
 namespace Silmaril.Languages.Rust
-
-/-- The three keywords in shorthand visibility restrictions. -/
-inductive VisibilityScope where
-  | crate
-  | self
-  | super
-  deriving DecidableEq, Repr
-
-/-- Written visibility. Its absence is represented by `none` in the decoration. -/
-inductive Visibility where
-  | pub (pubSpan : Span)
-  | restricted (pubSpan openSpan : Span) (scope : VisibilityScope) (scopeSpan closeSpan : Span)
-  | restrictedIn (pubSpan openSpan inSpan : Span) (path : SimplePath) (closeSpan : Span)
-  deriving DecidableEq, Repr
 
 /-- Prefix shared by items, enum variants, and fields. Attributes are in source order. -/
 structure ItemDecoration where
@@ -51,13 +36,24 @@ structure StructField where
   commaSpan : Option Span
   deriving Repr
 
-/-- The two admitted struct forms. Braces are retained even for an empty field list. -/
+/-- An unnamed field shared by structs and enum variants. Its span covers
+its type; decoration and the following comma are separate. -/
+structure TupleField where
+  span : Span
+  ty : Ty
+  commaSpan : Option Span
+  deriving Repr
+
+/-- The admitted nongeneric struct forms. Empty braces, empty parentheses and
+an unadorned semicolon remain distinct. -/
 inductive StructBody where
   | named (openSpan closeSpan : Span) (fields : List (Decorated StructField))
   | unit (semiSpan : Span)
+  | tuple (openSpan closeSpan : Span) (fields : List (Decorated TupleField)) (semiSpan : Span)
   deriving Repr
 
-/-- A struct declaration, from `struct` through its closing brace or semicolon. -/
+/-- A struct with neither a generic parameter list nor a `where` clause, from
+`struct` through its closing brace or semicolon. -/
 structure StructItem where
   span : Span
   keywordSpan : Span
@@ -65,11 +61,28 @@ structure StructItem where
   body : StructBody
   deriving Repr
 
-/-- An unnamed field. The span covers its type and the following comma is separate. -/
-structure TupleField where
+/-- A named-field struct with a written generic parameter list, a `where`
+clause, or both. Its span runs from `struct` through the closing brace. -/
+structure GenericStructItem where
   span : Span
-  ty : Ty
-  commaSpan : Option Span
+  keywordSpan : Span
+  name : Ident
+  generics : Option GenericParams
+  whereClause : Option WhereClause
+  openSpan : Span
+  closeSpan : Span
+  fields : List (Decorated StructField)
+  deriving Repr
+
+/-- A unit struct with a written generic parameter list, a `where` clause, or
+both. Its span runs from `struct` through its mandatory semicolon. -/
+structure GenericUnitStructItem where
+  span : Span
+  keywordSpan : Span
+  name : Ident
+  generics : Option GenericParams
+  whereClause : Option WhereClause
+  semiSpan : Span
   deriving Repr
 
 /-- Parentheses and braces distinguish empty tuple and named variants from a unit variant. -/
@@ -87,7 +100,8 @@ structure EnumVariant where
   commaSpan : Option Span
   deriving Repr
 
-/-- An enum declaration from `enum` through its closing brace. -/
+/-- An enum with neither a generic parameter list nor a `where` clause, from
+`enum` through its closing brace. -/
 structure EnumItem where
   span : Span
   keywordSpan : Span
@@ -95,6 +109,43 @@ structure EnumItem where
   openSpan : Span
   closeSpan : Span
   variants : List (Decorated EnumVariant)
+  deriving Repr
+
+/-- An enum with a written generic parameter list, a `where` clause, or both.
+Its span runs from `enum` through the closing brace. -/
+structure GenericEnumItem where
+  span : Span
+  keywordSpan : Span
+  name : Ident
+  generics : Option GenericParams
+  whereClause : Option WhereClause
+  openSpan : Span
+  closeSpan : Span
+  variants : List (Decorated EnumVariant)
+  deriving Repr
+
+/-- A union declaration from `union` through its closing brace. The written
+field list may be empty at the syntax stage. -/
+structure UnionItem where
+  span : Span
+  keywordSpan : Span
+  name : Ident
+  openSpan : Span
+  closeSpan : Span
+  fields : List (Decorated StructField)
+  deriving Repr
+
+/-- A brace-bodied union with a written generic parameter list, a `where`
+clause, or both. The span runs from `union` through the closing brace. -/
+structure GenericUnionItem where
+  span : Span
+  keywordSpan : Span
+  name : Ident
+  generics : Option GenericParams
+  whereClause : Option WhereClause
+  openSpan : Span
+  closeSpan : Span
+  fields : List (Decorated StructField)
   deriving Repr
 
 /-- The written rename target, including the anonymous `_` target. -/
@@ -187,6 +238,17 @@ structure MacroItem where
 def MacroItem.span (item : MacroItem) : Span :=
   ⟨item.invocation.span.startByte, item.semiSpan.elim item.invocation.span.endByte Span.endByte⟩
 
+/-- A named `macro_rules!` definition with its opaque grouped payload. The
+span starts at `macro_rules` and ends at the closing brace or required semicolon. -/
+structure MacroRulesItem where
+  span : Span
+  keywordSpan : Span
+  bangSpan : Span
+  name : Ident
+  payload : MacroPayload
+  semiSpan : Option Span
+  deriving Repr
+
 /-- The braced body shared by traits and implementations, with leading inner
 attributes and decorated associated functions in source order. -/
 structure AssociatedBody where
@@ -209,11 +271,70 @@ structure ImplItem where
   selfTy : Ty
   body : AssociatedBody
 
+/-- A brace-bodied inherent implementation with written angle parameters, a
+`where` clause, or both. `selfTy` retains the shared type path and its tokens. -/
+structure GenericImplItem where
+  span : Span
+  keywordSpan : Span
+  generics : Option GenericParams
+  selfTy : GenericSpelling Ty
+  whereClause : Option WhereClause
+  body : AssociatedBody
+
+/-- From `impl` through the last written header token, before the body. -/
+def GenericImplItem.headerSpan (item : GenericImplItem) : Span :=
+  ⟨item.keywordSpan.startByte, (item.whereClause.elim item.selfTy.ast.span WhereClause.span).endByte⟩
+
+/-- A brace-bodied positive trait implementation with written angle parameters,
+a `where` clause, or both. Each path retains its shared AST and grouped spelling. -/
+structure GenericTraitImplItem where
+  span : Span
+  keywordSpan : Span
+  generics : Option GenericParams
+  traitPath : GenericSpelling Ty
+  forSpan : Span
+  selfTy : GenericSpelling Ty
+  whereClause : Option WhereClause
+  body : AssociatedBody
+
+/-- From `impl` through the last written header token, before the body. -/
+def GenericTraitImplItem.headerSpan (item : GenericTraitImplItem) : Span :=
+  ⟨item.keywordSpan.startByte, (item.whereClause.elim item.selfTy.ast.span WhereClause.span).endByte⟩
+
+/-- The trait path and written `for` of a clause-free impl with path arguments. -/
+structure ParameterizedImplTrait where
+  path : GenericSpelling (SourcePath Ty)
+  forSpan : Span
+
+/-- A brace-bodied inherent or positive trait impl with no header clauses and
+at least one written angle argument group on an outer path segment. The paths
+retain their angle delimiters, argument ASTs, and original grouped spelling. -/
+structure ParameterizedImplItem where
+  span : Span
+  keywordSpan : Span
+  traitRef : Option ParameterizedImplTrait
+  selfTy : GenericSpelling (SourcePath Ty)
+  body : AssociatedBody
+
+/-- From `impl` through the end of the self type, before the body. -/
+def ParameterizedImplItem.headerSpan (item : ParameterizedImplItem) : Span :=
+  ⟨item.keywordSpan.startByte, item.selfTy.ast.span.endByte⟩
+
 /-- An ordinary trait declaration from `trait` through the closing brace. -/
 structure TraitItem where
   span : Span
   keywordSpan : Span
   name : Ident
+  body : AssociatedBody
+
+/-- A brace-bodied trait with a written generic parameter list, `where` clause,
+or both. Explicitly empty clauses retain their spans. -/
+structure GenericTraitItem where
+  span : Span
+  keywordSpan : Span
+  name : Ident
+  generics : Option GenericParams
+  whereClause : Option WhereClause
   body : AssociatedBody
 
 /-- Items admitted at file scope and inside inline modules. -/
@@ -227,6 +348,17 @@ inductive Item where
   | useTreeItem (item : UseTreeItem)
   | implItem (item : ImplItem)
   | traitItem (item : TraitItem)
+  | macroRulesItem (item : MacroRulesItem)
+  | unionItem (item : UnionItem)
+  | genericStructItem (item : GenericStructItem)
+  | genericEnumItem (item : GenericEnumItem)
+  | externBlock (item : ExternBlock)
+  | genericTraitItem (item : GenericTraitItem)
+  | genericImplItem (item : GenericImplItem)
+  | genericTraitImplItem (item : GenericTraitImplItem)
+  | parameterizedImplItem (item : ParameterizedImplItem)
+  | genericUnitStructItem (item : GenericUnitStructItem)
+  | genericUnionItem (item : GenericUnionItem)
 
 def Item.span : Item → Span
   | .fnItem item => item.span
@@ -238,6 +370,17 @@ def Item.span : Item → Span
   | .useTreeItem item => item.span
   | .implItem item => item.span
   | .traitItem item => item.span
+  | .macroRulesItem item => item.span
+  | .unionItem item => item.span
+  | .genericStructItem item => item.span
+  | .genericEnumItem item => item.span
+  | .externBlock item => item.span
+  | .genericTraitItem item => item.span
+  | .genericImplItem item => item.span
+  | .genericTraitImplItem item => item.span
+  | .parameterizedImplItem item => item.span
+  | .genericUnitStructItem item => item.span
+  | .genericUnionItem item => item.span
 
 /-- A complete source file. Its span includes trivia. Inner attributes precede
 every item and all lists retain source order. -/

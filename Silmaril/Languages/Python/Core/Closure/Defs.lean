@@ -2,7 +2,11 @@ module
 
 public import Silmaril.Languages.Python.Core.Binary64.Defs
 public import Silmaril.Languages.Python.Core.Module.Dictionary.Defs
+public import Silmaril.Languages.Python.Core.Module.ListObject.Defs
+public import Silmaril.Languages.Python.Core.Module.StockSet.Defs
 public import Silmaril.Languages.Python.Core.Text.Defs
+public import Silmaril.Languages.Python.Core.EvalText.Defs
+public import Mathlib.Data.Int.Bitwise
 
 /-! # Slot and cell interfaces for lowered Python closures -/
 
@@ -67,6 +71,10 @@ inductive ExceptionClass where
   | exception
   | assertionError
   | attributeError
+  | keyError
+  | indexError
+  | importError
+  | moduleNotFoundError
   | nameError
   | unboundLocalError
   | typeError
@@ -74,27 +82,89 @@ inductive ExceptionClass where
   | zeroDivisionError
   | overflowError
   | runtimeError
+  | syntaxError
+  | stopIteration
   deriving DecidableEq, Repr
 
 /-- The ancestry relation of the represented stock classes. -/
 def ExceptionClass.catches (expected actual : ExceptionClass) : Prop :=
-  expected = .exception ∨ expected = actual ∨ (expected = .nameError ∧ actual = .unboundLocalError)
+  expected = .exception ∨ expected = actual ∨ (expected = .nameError ∧ actual = .unboundLocalError) ∨
+    (expected = .importError ∧ actual = .moduleNotFoundError)
 
 instance (expected actual : ExceptionClass) : Decidable (expected.catches actual) := by
   unfold ExceptionClass.catches
   infer_instance
+
+def matchingExceptionClass (expected : List ExceptionClass) (actual : ExceptionClass) :
+    Option ExceptionClass :=
+  expected.find? fun kind => decide (kind.catches actual)
+
+/-- Canonical class tokens admitted by the checked stock-class comparison. -/
+inductive StockClass where
+  | object
+  | list
+  deriving DecidableEq, Repr
+
+/-- Additional stock builtin identities used by checked calls. -/
+inductive StockBuiltin where
+  | int
+  | float
+  | tuple
+  | issubclass
+  | len
+  | eval
+  | exec
+  | super
+  | range
+  /-- Lookup can select the stock print callable before operand preparation.
+  Its stream effects are outside the checked invocation profile. -/
+  | print
+  | bytes
+  deriving DecidableEq, Repr
 
 /-- Exact stock exception payloads for the checked raise forms. -/
 inductive ExceptionInstance where
   | empty (kind : ExceptionClass)
   | text (message : Core.Text)
   | message (kind : ExceptionClass) (value : Core.Text)
+  /-- Invalid syntax in eval's single-line text. Filename is <string>,
+  line and end line are 1, and the end offset is one past the semicolon. -/
+  | invalidEvalSyntax (text : Core.Text) (offset : Nat)
+  /-- An AssertionError whose sole argument is a pair of exact strings. -/
+  | assertionTextPair (left right : Core.Text)
+  /-- The pinned truth helper retains the live dictionary as its sole argument. -/
+  | assertionDictionary (receiver : Core.Module.Dictionary.Object)
+  | assertionBooleanPair (left right : Bool)
+  | assertionNumericPair (left right : Core.Binary64.NumericOperand)
+  | assertionListPair (left right : CellId)
+  | assertionStockClassPair (left right : StockClass)
+  | assertionSetPair (left right : CellId)
+  /-- The pinned membership assertion retains the key and live receiver. -/
+  | assertionDictionaryPair (key : Core.Module.Dictionary.Atom) (receiver : Core.Module.Dictionary.Object)
+  /-- A fresh tuple-iterator exception with a witnessed absent context. The
+  live heap slot is required to observe that context. -/
+  | unchainedStopIteration (identity : CellId)
   deriving DecidableEq, Repr
 
 def ExceptionInstance.classify : ExceptionInstance → ExceptionClass
   | .empty kind => kind
   | .text _ => .exception
   | .message kind _ => kind
+  | .invalidEvalSyntax .. => .syntaxError
+  | .assertionTextPair .. | .assertionDictionary .. | .assertionBooleanPair .. | .assertionNumericPair ..
+  | .assertionListPair .. | .assertionStockClassPair .. | .assertionSetPair .. | .assertionDictionaryPair .. =>
+    .assertionError
+  | .unchainedStopIteration _ => .stopIteration
+
+/-- Exact BaseException string conversion for empty payloads and a single
+string argument. KeyError and tuple arguments require Python repr. -/
+def ExceptionInstance.stockStr? : ExceptionInstance → Option Core.Text
+  | .empty _ | .unchainedStopIteration _ => some (Core.Text.ofString "")
+  | .text payload => some payload
+  | .invalidEvalSyntax .. => some (Core.Text.ofString "invalid syntax (<string>, line 1)")
+  | .message .keyError _ | .assertionTextPair .. | .assertionDictionary ..
+  | .assertionBooleanPair .. | .assertionNumericPair .. | .assertionListPair .. | .assertionStockClassPair .. | .assertionSetPair .. | .assertionDictionaryPair .. => none
+  | .message _ payload => some payload
 
 /-- Immutable class data for the ordinary linked class profile. The heap
 contains the same value at its identity while references can be copied. -/
@@ -104,64 +174,210 @@ structure LinkedClass where
   moduleName : Core.Text
   base : Option CellId
   attributes : List (String × Core.Module.TupleDispatch.Element)
+  method : Option (String × Function) := none
   deriving DecidableEq, Repr
 
+/-- A copied instance reference carries only its stable identity and class. -/
 structure LinkedInstance where
   identity : CellId
   classId : CellId
-  dictionary : Core.Module.Dictionary.Object
+  deriving DecidableEq, Repr
+
+/-- A linked instance method retains the receiver selected at lookup and the
+function's original capture cells. -/
+structure BoundMethod where
+  receiver : LinkedInstance
+  function : Function
+  deriving DecidableEq, Repr
+
+inductive IteratorOperation where
+  | iter
+  | next
+  deriving DecidableEq, Repr
+
+inductive FlatListMethod where
+  | append
+  | extend
+
+abbrev FlatList := Core.Module.ListObjectOf Core.Module.TupleDispatch.Element
+
+/-- Items of an admitted list display with flat child displays. -/
+inductive ListDisplayItem (α : Type) where
+  | item (value : α)
+  | child (items : List α)
+
+def ListDisplayItem.map {α β : Type} (lower : α → β) : ListDisplayItem α → ListDisplayItem β
+  | .item value => .item (lower value)
+  | .child items => .child (items.map lower)
+
+inductive ListMember where
+  | atom (value : Core.Module.TupleDispatch.Element)
+  | list (reference : FlatList)
+  deriving DecidableEq, Repr
+
+def ListMember.atom? : ListMember → Option Core.Module.TupleDispatch.Element
+  | .atom value => some value
+  | .list _ => none
+
+/-- Keep the reached list identity and position until the first exhausted read. -/
+inductive ListIteratorCursor where
+  | active (receiver : FlatList) (index : Nat)
+  | exhausted
+  deriving DecidableEq, Repr
+
+/-- One immutable, preinitialized module in an explicitly supplied manifest.
+Unique names in that manifest distinguish module identities. A source run
+uses a single manifest throughout. -/
+structure LocalModule where
+  name : String
+  origin : String
+  exports : List (String × Core.Module.Dictionary.Atom)
   deriving DecidableEq, Repr
 
 inductive Value where
+  | localModule (value : LocalModule)
   | none
   | int (value : Int)
   | bool (value : Bool)
   | float64 (value : Silmaril.Numeric.Ieee754.F64.Finite)
   | text (value : Core.Text)
+  | bytes (contents : List UInt8)
   | exceptionClass (kind : ExceptionClass)
+  | exceptionTypeTuple (classes : List ExceptionClass)
   | exceptionInstance (value : ExceptionInstance)
   | function (value : Function)
   | tuple (items : List Core.Module.TupleDispatch.Element)
+  /-- A nonempty homogeneous tuple retains each already evaluated callable. -/
+  | functionTuple (first : Function) (rest : List Function)
   | tupleObject (object : Core.Module.TupleDispatch.Object)
   | dictionary (object : Core.Module.Dictionary.Object)
   | dictionaryData (entries : List Core.Module.Dictionary.Entry)
+  | namespaceDictionaryData (entries : List Core.Module.Dictionary.NamespaceEntry)
+  | flatList (object : FlatList)
+  /-- A mutated slot validates the original witness and stores current contents. -/
+  | flatListData (origin : FlatList) (contents : List Core.Module.TupleDispatch.Element)
+  | nestedListData (origin : FlatList) (contents : List ListMember)
+  | dictionaryView (identity : CellId)
+  | dictionaryViewData (kind : Core.Module.Dictionary.ViewKind) (receiver : Core.Module.Dictionary.Object)
+  | stockSet (identity : CellId)
+  | stockSetData (members : List Core.Module.StockSet.Member)
+  | updateSequence (value : Core.Module.Dictionary.UpdateSequence Core.Module.Dictionary.Atom)
   | stockObjectClass
   | stockTypeClass
   | stockObject (identity : CellId)
   | linkedClass (value : LinkedClass)
   | linkedInstance (value : LinkedInstance)
+  | boundMethod (value : BoundMethod)
+  /-- Stored only at the instance's identity. No dictionary denotes a lazy empty namespace. -/
+  | linkedInstanceData (instanceValue : LinkedInstance) (dictionary : Option Core.Module.Dictionary.Object)
   | assertEqualHelper
+  | assertIsHelper
+  | assertIsNotHelper
+  | assertRaisesHelper (onReturn : Option String)
   | assertTrueHelper
   | assertFalseHelper
+  | assertFailHelper
   | stockHasattr
+  | stockIsinstance
+  | stockBuiltin (builtin : StockBuiltin)
+  | stockStrClass
+  | stockBoolClass
+  | stockListClass
+  | stockDictClass
+  | stockSetClass
+  | assertInHelper
+  | assertNotInHelper
+  | stockIterator (operation : IteratorOperation)
+  | boundIteratorNext (receiver : CellId)
+  | boundDictionary (method : Core.Module.Dictionary.Method) (receiver : Core.Module.Dictionary.Object)
+  | tupleIterator (identity : CellId)
+  | listIterator (identity : CellId)
+  /-- Stored at the iterator's address. An exhausted cursor retains no receiver. -/
+  | listIteratorData (cursor : ListIteratorCursor)
+  /-- Remaining items, stored only in the iterator's heap slot. -/
+  | tupleIteratorData (remaining : List Core.Module.TupleDispatch.Element)
   deriving Repr
 
 inductive NativeCallable where
   | linkedClass (value : LinkedClass)
+  | linkedInstance (value : LinkedInstance)
+  | boundMethod (value : BoundMethod)
   | stockObject
   | stockType
   | assertEqual
+  | assertIs
+  | assertIsNot
+  | assertRaises (onReturn : Option String)
   | assertTrue
   | assertFalse
+  | assertFail
   | stockHasattr
+  | stockIsinstance
+  | stockBuiltin (builtin : StockBuiltin)
+  | stockStr
+  | stockBool
+  | stockList
+  | stockDict
+  | stockSet
+  | assertIn
+  | assertNotIn
+  | stockIterator (operation : IteratorOperation)
+  | boundIteratorNext (receiver : CellId)
+  | boundDictionary (method : Core.Module.Dictionary.Method) (receiver : Core.Module.Dictionary.Object)
 
 def NativeCallable.value : NativeCallable → Value
   | .linkedClass value => .linkedClass value
+  | .linkedInstance value => .linkedInstance value
+  | .boundMethod value => .boundMethod value
   | .stockObject => .stockObjectClass
   | .stockType => .stockTypeClass
   | .assertEqual => .assertEqualHelper
+  | .assertIs => .assertIsHelper
+  | .assertIsNot => .assertIsNotHelper
+  | .assertRaises onReturn => .assertRaisesHelper onReturn
   | .assertTrue => .assertTrueHelper
   | .assertFalse => .assertFalseHelper
+  | .assertFail => .assertFailHelper
   | .stockHasattr => .stockHasattr
+  | .stockIsinstance => .stockIsinstance
+  | .stockBuiltin builtin => .stockBuiltin builtin
+  | .stockStr => .stockStrClass
+  | .stockBool => .stockBoolClass
+  | .stockList => .stockListClass
+  | .stockDict => .stockDictClass
+  | .stockSet => .stockSetClass
+  | .assertIn => .assertInHelper
+  | .assertNotIn => .assertNotInHelper
+  | .stockIterator operation => .stockIterator operation
+  | .boundIteratorNext receiver => .boundIteratorNext receiver
+  | .boundDictionary method receiver => .boundDictionary method receiver
 
 def Value.nativeCallable? : Value → Option NativeCallable
   | .linkedClass value => some (.linkedClass value)
+  | .linkedInstance value => some (.linkedInstance value)
+  | .boundMethod value => some (.boundMethod value)
   | .stockObjectClass => some .stockObject
   | .stockTypeClass => some .stockType
   | .assertEqualHelper => some .assertEqual
+  | .assertIsHelper => some .assertIs
+  | .assertIsNotHelper => some .assertIsNot
+  | .assertRaisesHelper onReturn => some (.assertRaises onReturn)
   | .assertTrueHelper => some .assertTrue
   | .assertFalseHelper => some .assertFalse
+  | .assertFailHelper => some .assertFail
   | .stockHasattr => some .stockHasattr
+  | .stockIsinstance => some .stockIsinstance
+  | .stockBuiltin builtin => some (.stockBuiltin builtin)
+  | .stockStrClass => some .stockStr
+  | .stockBoolClass => some .stockBool
+  | .stockListClass => some .stockList
+  | .stockDictClass => some .stockDict
+  | .stockSetClass => some .stockSet
+  | .assertInHelper => some .assertIn
+  | .assertNotInHelper => some .assertNotIn
+  | .stockIterator operation => some (.stockIterator operation)
+  | .boundIteratorNext receiver => some (.boundIteratorNext receiver)
+  | .boundDictionary method receiver => some (.boundDictionary method receiver)
   | _ => Option.none
 
 @[match_pattern] abbrev Value.stockException : Value := .exceptionClass .exception
@@ -170,8 +386,9 @@ def Value.scalar? : Value → Option Core.Module.Value
   | .int value => some (.int value)
   | .bool value => some (.bool value)
   | .none => some .none
-  | .float64 _ | .text _ | .exceptionClass _ | .exceptionInstance _ | .function _ | .tuple _ | .tupleObject _
-  | .dictionary _ | .dictionaryData _ | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .stockHasattr => Option.none
+  | .localModule _ | .tupleIterator _ | .listIterator _ | .tupleIteratorData _ | .listIteratorData _ => Option.none
+  | .float64 _ | .text _ | .bytes _ | .exceptionClass _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .flatListData .. | .nestedListData .. | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ | .exceptionInstance _ | .function _ | .tuple _ | .functionTuple .. | .tupleObject _
+  | .dictionary _ | .dictionaryData _ | .namespaceDictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertIsHelper | .assertIsNotHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockBuiltin _ | .stockStrClass | .stockBoolClass | .stockListClass | .stockDictClass | .stockSetClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => Option.none
 
 def Value.ofScalar : Core.Module.Value → Value
   | .int value => .int value
@@ -181,6 +398,24 @@ def Value.ofScalar : Core.Module.Value → Value
 def Value.tupleElement? : Value → Option Core.Module.TupleDispatch.Element
   | .text value => some (.text value)
   | value => value.scalar?.map .scalar
+
+def Value.function? : Value → Option Function
+  | .function value => some value
+  | _ => Option.none
+
+def Value.functionTuple? : List Value → Option Value
+  | .function first :: rest => (rest.mapM Value.function?).map (.functionTuple first)
+  | _ => Option.none
+
+def Value.exceptionClass? : Value → Option ExceptionClass
+  | .exceptionClass kind => some kind
+  | _ => Option.none
+
+def Value.exceptionTargets? : Value → Option (List ExceptionClass)
+  | .exceptionClass kind => some [kind]
+  | .exceptionTypeTuple classes => some classes
+  | .tuple [] => some []
+  | _ => Option.none
 
 def Value.dictionaryRead : Value → Core.Module.Dictionary.ReadValue
   | .dictionary object => .object object
@@ -247,6 +482,7 @@ inductive RuntimeError where
   | unequalIntegers (left right : Int)
   | unequalDictionaries (left right : List Core.Module.Dictionary.Entry)
   | missingBuildClass
+  | missingDictionaryKey (key : Core.Module.Dictionary.Atom)
   | raisedInstance (value : ExceptionInstance)
   | invalidRaiseOperand
   | invalidHandlerClass
@@ -262,6 +498,7 @@ inductive RuntimeError where
   | .assertionError | .assertionBoolean _ | .unequalIntegers .. | .unequalDictionaries .. => .assertionError
   | .unboundLocal _ | .unboundOwned _ => .unboundLocalError
   | .unboundCapture _ | .nameError _ | .missingBuildClass => .nameError
+  | .missingDictionaryKey _ => .keyError
   | .positionalArity .. | .typeArity _ | .integerAttributeName | .notCallable | .additionTypeError | .multiplicationTypeError
   | .tupleArgumentNotIterable | .invalidHandlerClass | .invalidRaiseOperand => .typeError
   | .zeroSliceStep => .valueError
@@ -270,11 +507,12 @@ inductive RuntimeError where
   | .raisedInstance instanceValue => instanceValue.classify
   | .noActiveException => .runtimeError
 
-/-- The target binding can retain an explicit instance or an empty assertion.
-Other runtime errors require their exception object payload to be modeled. -/
+/-- Materialize a handler target when the exact stock payload is known. -/
 def RuntimeError.handlerInstance? : RuntimeError → Option ExceptionInstance
   | .raisedInstance value => some value
   | .assertionError => some (.empty .assertionError)
+  | .noActiveException => some (.message .runtimeError (Core.Text.ofString "No active exception to reraise"))
+  | .nameError name => some (.message .nameError (Core.Text.ofString s!"name '{name}' is not defined"))
   | _ => none
 
 /-- Invalid runtime references are distinct from defined Python exceptions. -/
@@ -287,7 +525,9 @@ inductive Failure where
   | unsupportedStockClassReceiver
   | unsupportedEqualityOperands
   | unsupportedStockComparisonOperands
+  | unsupportedAugmentedAssignment
   | unsupportedPreparedCall
+  | unsupportedExceptionContext
   | unsupportedHandlerFilter
   | unsupportedStockAttributeStore
   | unsupportedAssertionMessage
@@ -295,13 +535,22 @@ inductive Failure where
   | unsupportedClass
   deriving DecidableEq, Repr
 
+/-- Construct a checked tuple after all positional item reads succeed. -/
+def Value.preparedTuple (values : List Value) : Except Failure Value :=
+  match values.mapM Value.tupleElement? with
+  | some items => .ok (.tuple items)
+  | Option.none =>
+    (values.mapM Value.exceptionClass?).elim (.error .unsupportedTupleElement)
+      (fun classes => .ok (.exceptionTypeTuple classes))
+
 /-- Integer-like values in the closed closure value profile. -/
 def Value.asInt? : Value → Option Int
   | .int value => some value
   | .bool false => some 0
   | .bool true => some 1
-  | .none | .float64 _ | .text _ | .exceptionClass _ | .exceptionInstance _ | .function _ | .tuple _ | .tupleObject _
-  | .dictionary _ | .dictionaryData _ | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .stockHasattr => Option.none
+  | .localModule _ | .tupleIterator _ | .listIterator _ | .tupleIteratorData _ | .listIteratorData _ => Option.none
+  | .none | .float64 _ | .text _ | .bytes _ | .exceptionClass _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .flatListData .. | .nestedListData .. | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ | .exceptionInstance _ | .function _ | .tuple _ | .functionTuple .. | .tupleObject _
+  | .dictionary _ | .dictionaryData _ | .namespaceDictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertIsHelper | .assertIsNotHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockBuiltin _ | .stockStrClass | .stockBoolClass | .stockListClass | .stockDictClass | .stockSetClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => Option.none
 
 /-- Integer equality is checked before a comparison can consume a float. -/
 def Value.equalInt : Value → Int → Except Failure Value
@@ -309,10 +558,18 @@ def Value.equalInt : Value → Int → Except Failure Value
   | .int value, right => .ok (.bool (decide (value = right)))
   | .bool false, right => .ok (.bool (decide (0 = right)))
   | .bool true, right => .ok (.bool (decide (1 = right)))
-  | .none, _ | .text _, _ | .exceptionClass _, _ | .exceptionInstance _, _ | .function _, _ | .tuple _, _ | .tupleObject _, _
-  | .dictionary _, _ | .dictionaryData _, _ | .stockObjectClass, _ | .stockTypeClass, _
-  | .stockObject _, _ | .linkedClass _, _ | .linkedInstance _, _
-  | .assertEqualHelper, _ | .assertTrueHelper, _ | .assertFalseHelper, _ | .stockHasattr, _ => .ok (.bool false)
+  | .localModule _, _ | .none, _ | .text _, _ | .bytes _, _ | .exceptionClass _, _ | .exceptionTypeTuple _, _ | .updateSequence _, _ | .flatList _, _ | .flatListData .., _ | .nestedListData .., _ | .dictionaryView _, _ | .dictionaryViewData .., _ | .stockSet _, _ | .stockSetData _, _ | .exceptionInstance _, _ | .function _, _ | .tuple _, _ | .functionTuple .., _ | .tupleObject _, _
+  | .dictionary _, _ | .dictionaryData _, _ | .namespaceDictionaryData _, _ | .stockObjectClass, _ | .stockTypeClass, _
+  | .stockObject _, _ | .linkedClass _, _ | .linkedInstance _, _ | .boundMethod _, _ | .linkedInstanceData .., _
+  | .assertEqualHelper, _ | .assertIsHelper, _ | .assertIsNotHelper, _ | .assertTrueHelper, _ | .assertFalseHelper, _ | .assertFailHelper, _ | .stockHasattr, _ | .stockIsinstance, _ | .stockBuiltin _, _ | .stockStrClass, _ | .stockBoolClass, _ | .stockListClass, _ | .stockDictClass, _ | .stockSetClass, _ | .assertInHelper, _ | .assertNotInHelper, _
+  | .stockIterator _, _ | .boundIteratorNext _, _ | .boundDictionary .., _ | .assertRaisesHelper _, _ | .tupleIterator _, _ | .listIterator _, _ | .tupleIteratorData _, _ | .listIteratorData _, _ => .ok (.bool false)
+
+/-- Equality reuses the exact flat scalar and text comparison. Evaluate the
+two operands before checking their representations. -/
+def Value.compareScalar (left right : Value) : Except Failure Value := do
+  let some first := left.tupleElement? | throw .unsupportedEqualityOperands
+  let some second := right.tupleElement? | throw .unsupportedEqualityOperands
+  return .bool (first.equal second)
 
 inductive IntegerOp where
   | add
@@ -357,6 +614,44 @@ def trueDivideInt (numerator divisor : Int) : Except RuntimeError Silmaril.Numer
     | .zeroDivisionError => .arithmetic .zeroDivisionError
     | .overflowError => .overflowError
 
+/-- Arithmetic used by an augmented assignment after both exact integer
+operands have been saved. The divisor and shift errors retain their stock payloads. -/
+inductive IntegerAugment where
+  | add | sub | mul | trueDiv | floorDiv | modulo | pow
+  | bitAnd | bitOr | bitXor | shiftLeft | shiftRight
+
+def IntegerAugment.eval (op : IntegerAugment) (left right : Value) : Except Failure Value := do
+  let .int lhs := left | throw .unsupportedAugmentedAssignment
+  let .int rhs := right | throw .unsupportedAugmentedAssignment
+  match op with
+  | .add => return .int (IntegerOp.add.eval lhs rhs)
+  | .sub => return .int (lhs - rhs)
+  | .mul => return .int (IntegerOp.mul.eval lhs rhs)
+  | .trueDiv =>
+    (trueDivideInt lhs rhs).map .float64 |>.mapError fun
+      | .arithmetic .zeroDivisionError => error .zeroDivisionError "division by zero"
+      | .overflowError => error .overflowError "integer division result too large for a float"
+      | other => .defined other
+  | .floorDiv => divide .floorDiv "integer division or modulo by zero" lhs rhs
+  | .modulo => divide .modulo "integer modulo by zero" lhs rhs
+  | .bitAnd => return .int (Int.land lhs rhs)
+  | .bitOr => return .int (Int.lor lhs rhs)
+  | .bitXor => return .int (Int.xor lhs rhs)
+  | .pow =>
+    unless 0 ≤ rhs ∧ (lhs.natAbs.log2 + 1) * rhs.toNat ≤ 4096 do throw .unsupportedAugmentedAssignment
+    return .int (lhs ^ rhs.toNat)
+  | .shiftLeft | .shiftRight =>
+    if rhs < 0 then throw (error .valueError "negative shift count")
+    unless rhs ≤ 4096 do throw .unsupportedAugmentedAssignment
+    return .int (match op with
+      | .shiftLeft => lhs <<< rhs.toNat
+      | _ => lhs >>> rhs.toNat)
+where
+  error (cls : ExceptionClass) (message : String) : Failure :=
+    .defined (.raisedInstance (.message cls (Core.Text.ofString message)))
+  divide (op : IntDivModOp) (message : String) (lhs rhs : Int) : Except Failure Value :=
+    (op.eval lhs rhs).map .int |>.mapError fun _ => error .zeroDivisionError message
+
 def floatDivisionResult
     (result : Except Core.Binary64.FloatDivisionError Silmaril.Numeric.Ieee754.F64.Finite) :
     Except Failure Silmaril.Numeric.Ieee754.F64.Finite :=
@@ -396,18 +691,30 @@ def floatMul (operands : Core.Binary64.FloatOperands) : Except Failure Value :=
 structure Heap where
   next : Nat
   contents : Nat → Option Value
+  /-- Writes in the current module invocation, newest first. They share
+  the reached state across frames without occupying heap addresses. -/
+  globalWrites : List (String × Value)
 
-def Heap.empty : Heap := ⟨0, fun _ => none⟩
+def Heap.empty : Heap := ⟨0, fun _ => none, []⟩
+
+def Heap.writeGlobal (heap : Heap) (name : String) (value : Value) : Heap :=
+  { heap with globalWrites := (name, value) :: heap.globalWrites }
+
+def Heap.clearGlobalWrites (heap : Heap) : Heap := { heap with globalWrites := [] }
+
+def Heap.lookupGlobal (heap : Heap) (base : String → Option Value) (name : String) : Option Value :=
+  (heap.globalWrites.findSome? fun (key, value) => if name = key then some value else none).orElse (fun _ => base name)
 
 def Heap.lookup (heap : Heap) (identity : CellId) : Option (Option Value) :=
   if identity.address < heap.next then some (heap.contents identity.address) else none
 
 def Heap.reserve (heap : Heap) (count : Nat) : Heap :=
-  ⟨heap.next + count, fun address => if address < heap.next then heap.contents address else none⟩
+  { heap with next := heap.next + count, contents := fun address =>
+      if address < heap.next then heap.contents address else none }
 
 def Heap.write (heap : Heap) (identity : CellId) (value : Value) : Option Heap :=
   if identity.address < heap.next then
-    some ⟨heap.next, fun address => if address = identity.address then some value else heap.contents address⟩
+    some { heap with contents := fun address => if address = identity.address then some value else heap.contents address }
   else none
 
 /-- Append one initialized slot using the same monotone frontier as
@@ -463,6 +770,143 @@ def Heap.dictionaryEntries? (heap : Heap) (object : Core.Module.Dictionary.Objec
   | some (some (.dictionaryData entries)) => some entries
   | _ => none
 
+/-- Namespace lookup accepts both exact dictionary storage profiles.
+Scalar-only operations still require the existing atom representation. -/
+def Heap.namespaceDictionaryEntries? (heap : Heap) (object : Core.Module.Dictionary.Object) :
+    Option (List Core.Module.Dictionary.NamespaceEntry) :=
+  match heap.lookup ⟨object.address⟩ with
+  | some (some (.namespaceDictionaryData entries)) => some entries
+  | some (some (.dictionaryData entries)) => some (entries.map fun (key, value) => (key, .atom value))
+  | _ => none
+
+def Heap.readNamespaceValue (heap : Heap) : Core.Module.Dictionary.NamespaceValue → Except Failure Value
+  | .atom value => .ok (Value.ofTupleElement value)
+  | .dictionary object => .ok (.dictionary object)
+  | .linkedClass address =>
+    match heap.lookup ⟨address⟩ with
+    | some (some (.linkedClass definition)) =>
+      if definition.identity.address = address then .ok (.linkedClass definition)
+      else .error .unsupportedClass
+    | _ => .error .unsupportedClass
+  | .buildClass => .error .unsupportedClass
+
+/-- Keep the scalar-only heap representation whenever all values fit it. -/
+def namespaceDictionaryData (entries : List Core.Module.Dictionary.NamespaceEntry) : Value :=
+  match entries.mapM (fun (key, value) => (value.atom?).map (key, ·)) with
+  | some entries => .dictionaryData entries
+  | none => .namespaceDictionaryData entries
+
+/-- Validate the original allocation witness and read the current flat list.
+Aliased names keep the same witness after a write. -/
+def Heap.flatListContents? (heap : Heap) (object : FlatList) :
+    Option (List Core.Module.TupleDispatch.Element) :=
+  match heap.lookup ⟨object.address⟩ with
+  | some (some (.flatList stored)) =>
+    if stored = object then some stored.contents else none
+  | some (some (.flatListData origin contents)) =>
+    if origin = object then some contents else none
+  | _ => none
+
+/-- Read current list contents without replacing a saved child reference by
+a snapshot. Mutations keep the original allocation witness at the same address. -/
+def Heap.listMembers? (heap : Heap) (object : FlatList) : Option (List ListMember) :=
+  match heap.lookup ⟨object.address⟩ with
+  | some (some (.nestedListData origin contents)) =>
+    if origin = object then some contents else none
+  | _ => (heap.flatListContents? object).map (List.map .atom)
+
+def ListMember.value : ListMember → Value
+  | .atom item => Value.ofTupleElement item
+  | .list child => .flatList child
+
+def listData (origin : FlatList) (members : List ListMember) : Value :=
+  match members.mapM ListMember.atom? with
+  | some atoms => .flatListData origin atoms
+  | none => .nestedListData origin members
+
+def Heap.dictionaryView? (heap : Heap) (identity : CellId) :
+    Option (Core.Module.Dictionary.ViewKind × Core.Module.Dictionary.Object) :=
+  match heap.lookup identity with
+  | some (some (.dictionaryViewData kind receiver)) => some (kind, receiver)
+  | _ => none
+
+/-- A view stores its kind and receiver. Its elements come from the
+dictionary entries in the reached heap. -/
+def Heap.dictionaryViewMembers? (heap : Heap) (identity : CellId) :
+    Option (List Core.Module.StockSet.Member) := do
+  let (kind, receiver) ← heap.dictionaryView? identity
+  let entries ← heap.dictionaryEntries? receiver
+  return entries.map fun (key, value) =>
+    match kind with
+    | .keys => .atom key
+    | .values => .atom value
+    | .items => .tuple [key, value]
+
+/-- Keys and items views have set equality over the current entries. -/
+def Heap.dictionarySetMembers? (heap : Heap) (identity : CellId) :
+    Option (List Core.Module.StockSet.Member) := do
+  let (kind, _) ← heap.dictionaryView? identity
+  match kind with
+  | .keys | .items => heap.dictionaryViewMembers? identity
+  | .values => none
+
+def Heap.stockSetMembers? (heap : Heap) (identity : CellId) :
+    Option (List Core.Module.StockSet.Member) :=
+  match heap.lookup identity with
+  | some (some (.stockSetData members)) => some members
+  | _ => none
+
+/-- Validate the live handle before testing emptiness. -/
+def Heap.dictionaryTruth? (heap : Heap) (object : Core.Module.Dictionary.Object) : Option Bool :=
+  ((heap.dictionaryEntries? object).map (!·.isEmpty)).orElse fun _ =>
+    (heap.namespaceDictionaryEntries? object).map (!·.isEmpty)
+
+def Value.checkedStockTruth (heap : Heap) : Value → Except Failure Bool
+  | .dictionary object =>
+    (heap.dictionaryTruth? object).elim (.error .unsupportedDictionaryOperand) .ok
+  | .text contents => .ok contents.truth
+  | .bytes contents => .ok (!contents.isEmpty)
+  | value => (value.scalar?.map Core.Module.Value.truth).elim (.error .unsupportedPreparedCall) .ok
+
+def invokeStockBool {Input : Type} (heap : Heap) (project : Input → Option Value)
+    (arguments : List Input) : Except Failure Value :=
+  match arguments with
+  | [] => .ok (.bool false)
+  | [input] =>
+    match project input with
+    | some value => (value.checkedStockTruth heap).map .bool
+    | none => .error .unsupportedPreparedCall
+  | _ =>
+    .error (.defined (.raisedInstance (.message .typeError
+      (Core.Text.ofString s!"bool expected at most 1 argument, got {arguments.length}"))))
+
+/-- Membership uses the same flat-key projection and equality as indexed
+reads and writes. A live exact dictionary key has a defined TypeError. -/
+def Heap.dictionaryMembership (heap : Heap) (object : Core.Module.Dictionary.Object)
+    (key : Value) : Except Failure (Core.Module.Dictionary.Atom × Bool) := do
+  let some entries := heap.dictionaryEntries? object | throw .unsupportedDictionaryOperand
+  match key.tupleElement? with
+  | some atom => return (atom, (Core.Module.Dictionary.lookup entries atom).isSome)
+  | none =>
+    match key with
+    | .dictionary keyObject =>
+      if (heap.dictionaryEntries? keyObject).isSome then
+        throw (.defined (.raisedInstance (.message .typeError (Core.Text.ofString "unhashable type: 'dict'"))))
+      else throw .unsupportedDictionaryOperand
+    | _ => throw .unsupportedDictionaryOperand
+
+def evalDictionaryMembership (heap : Heap) (negated : Bool) (key receiver : Value) :
+    Except Failure Value := do
+  let .dictionary object := receiver | throw .unsupportedDictionaryOperand
+  let (_, found) ← heap.dictionaryMembership object key
+  return .bool (found != negated)
+
+def assertDictionaryMembership (heap : Heap) (expected : Bool)
+    (key : Value) (object : Core.Module.Dictionary.Object) : Except Failure Value := do
+  let (atom, found) ← heap.dictionaryMembership object key
+  if found = expected then return .none
+  else throw (.defined (.raisedInstance (.assertionDictionaryPair atom object)))
+
 /-- Compare the live dictionary payloads through the common dictionary rule. -/
 def Heap.compareDictionaries (heap : Heap) (left right : Core.Module.Dictionary.Object) :
     Except Failure Unit :=
@@ -479,34 +923,103 @@ def assertEqualIntegers (left right : Int) : Except RuntimeError Unit :=
 
 def assertEqualStockClass : Except RuntimeError Unit := .ok ()
 
+def Value.stockClass? : Value → Option StockClass
+  | .stockObjectClass => some .object
+  | .stockListClass => some .list
+  | _ => Option.none
+
+def assertEqualStockClasses (left right : StockClass) : Except Failure Value :=
+  if left = right then .ok .none
+  else .error (.defined (.raisedInstance (.assertionStockClassPair left right)))
+
+/-- Compare reached children by identity or by their live flat contents.
+Comparisons between distinct deeper children are outside this profile. -/
+def Heap.listMemberEqual (heap : Heap) : ListMember → ListMember → Except Failure Bool
+  | .atom lhs, .atom rhs => .ok (lhs.equal rhs)
+  | .list lhs, .list rhs => do
+    if lhs = rhs then
+      if (heap.listMembers? lhs).isSome then return true else throw .unsupportedEqualityOperands
+    let some left := heap.flatListContents? lhs | throw .unsupportedEqualityOperands
+    let some right := heap.flatListContents? rhs | throw .unsupportedEqualityOperands
+    return left.isEqv right Core.Module.TupleDispatch.Element.equal
+  | _, _ => .ok false
+
+def Heap.compareListMembers (heap : Heap) : List ListMember → List ListMember → Except Failure Bool
+  | [], [] => .ok true
+  | left :: ls, right :: rs => do
+    if ← heap.listMemberEqual left right then heap.compareListMembers ls rs else pure false
+  | _, _ => .ok false
+
+def Heap.listEqual (heap : Heap) (left right : FlatList) : Except Failure Bool := do
+  let some lhs := heap.listMembers? left | throw .unsupportedEqualityOperands
+  let some rhs := heap.listMembers? right | throw .unsupportedEqualityOperands
+  if left = right then return true
+  if lhs.length != rhs.length then return false
+  heap.compareListMembers lhs rhs
+
+def Heap.compareFlatLists (heap : Heap) (left right : FlatList) : Except Failure Unit := do
+  if ← heap.listEqual left right then return ()
+  else throw (.defined (.raisedInstance (.assertionListPair ⟨left.address⟩ ⟨right.address⟩)))
+
+def assertEqualSetMembers (left right : CellId)
+    (first second : Option (List Core.Module.StockSet.Member)) : Except Failure Value := do
+  let some lhs := first | throw .unsupportedEqualityOperands
+  let some rhs := second | throw .unsupportedEqualityOperands
+  if Core.Module.StockSet.equalContents lhs rhs then return .none
+  else throw (.defined (.raisedInstance (.assertionSetPair left right)))
+
+def assertEqualNumeric (left right : Core.Binary64.NumericOperand) : Except Failure Value :=
+  if left.equal right then .ok .none
+  else .error (.defined (.raisedInstance (.assertionNumericPair left right)))
+
 def invokeAssertEqual (heap : Heap) (arguments : List Value) : Except Failure Value :=
   match arguments with
   | [.int left, .int right] =>
     (assertEqualIntegers left right).map (fun _ => Value.none) |>.mapError .defined
+  | [.float64 left, .float64 right] => assertEqualNumeric (.float64 left) (.float64 right)
+  | [.float64 left, .int right] => assertEqualNumeric (.float64 left) (.integer right)
+  | [.int left, .float64 right] => assertEqualNumeric (.integer left) (.float64 right)
   | [.dictionary left, .dictionary right] => (heap.compareDictionaries left right).map fun _ => .none
-  | [.stockObjectClass, .stockObjectClass] =>
-    assertEqualStockClass.map (fun _ => Value.none) |>.mapError .defined
-  | [_, _] => .error .unsupportedEqualityOperands
+  | [.flatList left, .flatList right] => (heap.compareFlatLists left right).map fun _ => .none
+  | [.stockSet left, .stockSet right] =>
+    assertEqualSetMembers left right (heap.stockSetMembers? left) (heap.stockSetMembers? right)
+  | [.dictionaryView left, .stockSet right] =>
+    assertEqualSetMembers left right (heap.dictionarySetMembers? left) (heap.stockSetMembers? right)
+  | [.stockSet left, .dictionaryView right] =>
+    assertEqualSetMembers left right (heap.stockSetMembers? left) (heap.dictionarySetMembers? right)
+  | [left, right] =>
+    match left.stockClass?, right.stockClass? with
+    | some lhs, some rhs => assertEqualStockClasses lhs rhs
+    | _, _ => .error .unsupportedEqualityOperands
   | _ => .error (.defined (.positionalArity 2 arguments.length))
 
 /-- The pinned truth helpers use the Boolean itself as their assertion payload. -/
 def assertBoolean (expected value : Bool) : Except RuntimeError Unit :=
   if value = expected then .ok () else .error (.assertionBoolean value)
 
-def invokeAssertBoolean (expected : Bool) (arguments : List Value) : Except Failure Value :=
+def invokeAssertBoolean (heap : Heap) (expected : Bool) (arguments : List Value) : Except Failure Value :=
   match arguments with
   | [.bool value] => (assertBoolean expected value).map (fun _ => Value.none) |>.mapError .defined
+  | [.dictionary object] => do
+    let truth ← (Value.dictionary object).checkedStockTruth heap
+    if truth = expected then return .none
+    else throw (.defined (.raisedInstance (.assertionDictionary object)))
   | [_] => .error .unsupportedPreparedCall
   | _ => .error (.defined (.positionalArity 1 arguments.length))
 
-/-- The unary stock type query recognizes a live exact object. The three
-argument constructor and other unary receivers are outside this profile. -/
-def invokeStockType {Input : Type} (heap : Heap) (objectIdentity : Input → Option CellId)
+/-- The unary stock query recognizes a live exact object or flat list.
+The three argument constructor is outside this profile. -/
+def invokeStockType {Input : Type} (heap : Heap) (project : Input → Option Value)
     (arguments : List Input) : Except Failure Value :=
   match arguments with
   | [value] =>
-    if (objectIdentity value).any heap.hasStockObject then .ok .stockObjectClass
-    else .error .unsupportedPreparedCall
+    match project value with
+    | some (.stockObject identity) =>
+      if heap.hasStockObject identity then .ok .stockObjectClass else .error .unsupportedPreparedCall
+    | some (.flatList object) =>
+      if (heap.listMembers? object).isSome then .ok .stockListClass else .error .unsupportedPreparedCall
+    | some (.bytes _) => .ok (.stockBuiltin .bytes)
+    | _ => .error .unsupportedPreparedCall
   | [_, _, _] => .error .unsupportedPreparedCall
   | _ => .error (.defined (.typeArity arguments.length))
 
@@ -546,16 +1059,109 @@ def invokeStockHasattr (heap : Heap) (arguments : List Value) : Except Failure V
   | [_, _] => .error .unsupportedPreparedCall
   | _ => .error (.defined (.positionalArity 2 arguments.length))
 
-/-- Prepared operands can invoke a native callable only if its entire
-checked transition leaves the heap unchanged. -/
+def assertFailError (message : Core.Text) : RuntimeError :=
+  .raisedInstance (.message .assertionError message)
+
+/-- The checked stock string conversion is shared by the closure and seeded paths. -/
+def Value.stockStr? : Value → Option Core.Text
+  | .int value => Core.Text.decimal? value
+  | .bool value => some (Core.Text.ofString (if value then "True" else "False"))
+  | .text value => some value
+  | .none => some (Core.Text.ofString "None")
+  | .exceptionInstance value => value.stockStr?
+  | _ => Option.none
+
+def assertTextContains (needle haystack : Core.Text) : Except RuntimeError Unit :=
+  if needle.points <:+: haystack.points then .ok ()
+  else .error (.raisedInstance (.assertionTextPair needle haystack))
+
+/-- The Boolean encodings are exact. This profile observes float values
+and cross-type identity without assigning a float object identity. -/
+def floatOfBool (value : Bool) : Silmaril.Numeric.Ieee754.F64.Finite :=
+  if value then ⟨Silmaril.Numeric.Ieee754.F64.one, by decide⟩
+  else ⟨Silmaril.Numeric.Ieee754.F64.zero, by decide⟩
+
+def invokeStockFloat {Input : Type} (project : Input → Option Value) :
+    List Input → Except Failure Value
+  | [] => .ok (.float64 (floatOfBool false))
+  | [input] =>
+    match project input with
+    | some (.bool value) => .ok (.float64 (floatOfBool value))
+    | some .none => .error (.defined (.raisedInstance (.message .typeError
+        (Core.Text.ofString "float() argument must be a string or a real number, not 'NoneType'"))))
+    | _ => .error .unsupportedPreparedCall
+  | arguments => .error (.defined (.raisedInstance (.message .typeError
+      (Core.Text.ofString s!"float expected at most 1 argument, got {arguments.length}"))))
+
+/-- Distinct exact tags suffice for these identity tests, even when the
+objects compare equal numerically. -/
+def invokeAssertIsNot : List Value → Except Failure Value
+  | [.float64 _, .bool _] | [.bool _, .float64 _]
+  | [.int _, .bool _] | [.bool _, .int _] => .ok .none
+  | _ => .error .unsupportedPreparedCall
+
+/-- Evaluate one already-prepared input in the closed text profile. The
+admitted text has no namespace reads or writes. -/
+def invokeStockEval {Input : Type} (project : Input → Option Value)
+    (arguments : List Input) : Except Failure Value :=
+  let typeError (message : String) := Failure.defined
+    (.raisedInstance (.message .typeError (Core.Text.ofString message)))
+  match arguments with
+  | [] => .error (typeError "eval() takes at least 1 positional argument (0 given)")
+  | [source] =>
+    match project source with
+    | some (.text text) =>
+      match Core.EvalText.check text with
+      | some (.integer value) => .ok (.int (Int.ofNat value))
+      | some (.invalidSemicolon line offset) => .error (.defined (.raisedInstance (.invalidEvalSyntax line offset)))
+      | none => .error .unsupportedPreparedCall
+    | some (.int _) | some (.bool _) | some (.float64 _) | some .none =>
+      .error (typeError "eval() arg 1 must be a string, bytes or code object")
+    | _ => .error .unsupportedPreparedCall
+  | _ =>
+    if arguments.length > 3 then
+      .error (typeError s!"eval() takes at most 3 arguments ({arguments.length} given)")
+    else .error .unsupportedPreparedCall
+
+/-- Native callable operations that read the heap without changing it. -/
 def NativeCallable.invokePure (heap : Heap) (arguments : List Value) : NativeCallable → Except Failure Value
-  | .stockType =>
-    invokeStockType heap (fun | .stockObject identity => some identity | _ => none) arguments
+  | .stockType => invokeStockType heap some arguments
   | .assertEqual => invokeAssertEqual heap arguments
-  | .assertTrue => invokeAssertBoolean true arguments
-  | .assertFalse => invokeAssertBoolean false arguments
+  | .assertIs =>
+    match arguments with
+    | [.none, .none] => .ok .none
+    | [.bool left, .bool right] =>
+      if left = right then .ok .none
+      else .error (.defined (.raisedInstance (.assertionBooleanPair left right)))
+    | _ => .error .unsupportedPreparedCall
+  | .assertIsNot => invokeAssertIsNot arguments
+  | .assertTrue => invokeAssertBoolean heap true arguments
+  | .assertFalse => invokeAssertBoolean heap false arguments
+  | .assertFail =>
+    match arguments with
+    | [] => .error (.defined (assertFailError (Core.Text.ofString "")))
+    | [.text message] => .error (.defined (assertFailError message))
+    | _ => .error .unsupportedPreparedCall
   | .stockHasattr => invokeStockHasattr heap arguments
-  | .stockObject | .linkedClass _ => .error .unsupportedPreparedCall
+  | .stockBool => invokeStockBool heap some arguments
+  | .stockStr =>
+    match arguments with
+    | [] => .ok (.text (Core.Text.ofString ""))
+    | [value] => value.stockStr?.elim (.error .unsupportedPreparedCall) (fun text => .ok (.text text))
+    | _ => .error .unsupportedPreparedCall
+  | .assertIn =>
+    match arguments with
+    | [key, .dictionary object] => assertDictionaryMembership heap true key object
+    | [.text needle, .text haystack] =>
+      (assertTextContains needle haystack).map (fun _ => Value.none) |>.mapError .defined
+    | _ => .error .unsupportedPreparedCall
+  | .assertNotIn =>
+    match arguments with
+    | [key, .dictionary object] => assertDictionaryMembership heap false key object
+    | _ => .error .unsupportedPreparedCall
+  | .stockBuiltin .float => invokeStockFloat some arguments
+  | .stockBuiltin .eval => invokeStockEval some arguments
+  | .stockObject | .stockIsinstance | .stockBuiltin _ | .stockList | .stockDict | .stockSet | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaises _ | .linkedClass _ | .linkedInstance _ | .boundMethod _ => .error .unsupportedPreparedCall
 
 def Value.truth (value : Value) (heap : Heap) : Bool :=
   match value with
@@ -564,12 +1170,21 @@ def Value.truth (value : Value) (heap : Heap) : Bool :=
   | .bool value => value
   | .float64 value => !value.val.isZero
   | .text value => value.truth
-  | .exceptionClass _ | .exceptionInstance _ | .function _ | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _
-  | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .stockHasattr => true
+  | .bytes contents => !contents.isEmpty
+  | .localModule _ | .exceptionClass _ | .exceptionInstance _ | .function _ | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _
+  | .boundMethod _ | .assertEqualHelper | .assertIsHelper | .assertIsNotHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockBuiltin _ | .stockStrClass | .stockBoolClass | .stockListClass | .stockDictClass | .stockSetClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => true
   | .tuple items => !items.isEmpty
+  | .functionTuple .. => true
   | .tupleObject object => !object.contents.isEmpty
-  | .dictionary object => (heap.dictionaryEntries? object).any (!·.isEmpty)
-  | .dictionaryData .. => false
+  | .dictionary object => (heap.dictionaryTruth? object).getD false
+  | .tupleIterator _ | .listIterator _ => true
+  | .exceptionTypeTuple classes => !classes.isEmpty
+  | .updateSequence value => !value.items.isEmpty
+  | .flatList object => (heap.listMembers? object).any (!·.isEmpty)
+  | .flatListData .. | .nestedListData .. => false
+  | .dictionaryView identity => (heap.dictionaryViewMembers? identity).any (!·.isEmpty)
+  | .stockSet identity => (heap.stockSetMembers? identity).any (!·.isEmpty)
+  | .dictionaryViewData .. | .stockSetData _ | .dictionaryData .. | .namespaceDictionaryData _ | .linkedInstanceData .. | .tupleIteratorData _ | .listIteratorData _ => false
 
 def dictionaryFailure : Core.Module.Dictionary.Failure → Failure
   | .missingName name => .defined (.nameError name)
@@ -586,6 +1201,29 @@ def clearDictionary (heap : Heap) (globals : String → Option Core.Module.Dicti
   let object ← call.prepare globals heap.dictionaryEntries?
   let some reached := heap.write ⟨object.address⟩ (.dictionaryData []) | throw .unsupported
   return reached
+
+inductive TupleWitness where
+  | allocated
+  | origin
+  deriving DecidableEq
+
+/-- Validate the contents of a nonempty tuple descriptor against either
+kind of slot used by module tuple preparation. -/
+def Heap.tupleWitness? (heap : Heap) : Core.Module.TupleDispatch.Object → Option TupleWitness
+  | descriptor@⟨some address, first :: rest⟩ =>
+    match heap.lookup ⟨address⟩ with
+    | some (some (.tuple stored)) => if stored = first :: rest then some .allocated else none
+    | some (some (.tupleObject saved)) => if saved = descriptor then some .origin else none
+    | _ => none
+  | _ => none
+
+/-- Read exact flat tuple contents. Heap-backed descriptors require their
+witness, and the canonical empty tuple needs no allocation. -/
+def Heap.flatTupleContents? (heap : Heap) : Value → Option (List Core.Module.TupleDispatch.Element)
+  | .tuple contents => some contents
+  | .tupleObject ⟨none, []⟩ => some []
+  | .tupleObject object => (heap.tupleWitness? object).map fun _ => object.contents
+  | _ => none
 
 /-- Save a positive witness for the evaluated constant. Its heap slot
 records the descriptor itself, so it is distinct from a fresh-object slot

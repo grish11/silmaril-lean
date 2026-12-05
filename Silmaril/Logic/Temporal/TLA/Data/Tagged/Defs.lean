@@ -74,6 +74,12 @@ def SetData.union (s t : SetData.{u}) : SetData.{u} := ⟨s.codes ∪ t.codes⟩
 def SetData.sep (s : SetData.{u}) (p : Value.{u} → Prop) : SetData.{u} :=
   ⟨s.codes.sep (fun x => p ⟨x⟩)⟩
 
+def SetData.inter (s t : SetData.{u}) : SetData.{u} :=
+  s.sep (fun x => t.mem x)
+
+def SetData.diff (s t : SetData.{u}) : SetData.{u} :=
+  s.sep (fun x => ¬ t.mem x)
+
 noncomputable def SetData.image (s : SetData.{u}) (f : Value.{u} → Value.{u}) : SetData.{u} :=
   ⟨ZFSet.range (fun x : s.codes => (f ⟨x.val⟩).code)⟩
 
@@ -87,6 +93,7 @@ noncomputable def SetData.powerset (s : SetData.{u}) : SetData.{u} :=
 /-- Operations that can use a model-fixed interpretation on unspecified inputs. -/
 inductive Operation where
   | add | sub | modulo | le | interval | domain | apply | update
+  | intNeg | mul | pow | quotient
   deriving DecidableEq
 
 /-- Fix one policy across valuations and steps. It receives the operation and its operands. -/

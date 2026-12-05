@@ -7,8 +7,16 @@ order from `0`. An instruction gives a write digit, `L` or `R`, and an uppercase
 target letter. `Table.parse` preserves `---` and written instructions in the
 AST. `Table.elaborate` checks rectangular dimensions and write-symbol bounds and
 returns a machine indexed by finite state and symbol types. `Program.parse`
-combines both stages. The format uses 1–26 states and 1–10 symbols and accepts
-no whitespace. [Paper, §2](https://arxiv.org/html/2509.12337v2#S2)
+combines both stages. The wiki's standard text format uses 1–25 ordinary
+states and 1–10 symbols, with contiguous labels. The legacy parser accepts
+1–26 rows and 1–10 columns with no whitespace. In a 26-row table, `Z` is an
+ordinary state. `---` is then the available spelling for an undefined entry.
+[Wiki, Standard text format](https://wiki.bbchallenge.org/wiki/Turing_machine#Standard_text_format)
+· [Ligocki, Standard TM Text Format](https://www.sligocki.com/2022/10/09/standard-tm-format.html)
+· [Paper, §2](https://arxiv.org/html/2509.12337v2#S2)
+
+The [bbchallenge Cryptids catalogue](bbchallenge-cryptids.md) pins the wiki’s
+literal tables, source variants, and observation conventions.
 
 The [BLC halting bridges](blc-turing-bridge.md) relate blank-tape halting
 of finite tables to full β-normalization of closed binary lambda words.
@@ -19,8 +27,11 @@ instruction with an out-of-range uppercase target both denote an undefined
 transition. The latter keeps its write and move fields in the AST. Attempting
 an undefined transition counts as one step and preserves the last state, head
 position and tape. A missing first transition therefore gives a first-halt
-count of one. The source uses the legacy target letter to indicate a known
-halting entry. The parser treats it as a halt marker regardless of reachability.
+count of one. This agrees with the wiki's shift count when an explicit halt
+transition takes one final step. The wiki's explicit halt can write and move,
+so final head position, tape contents and ones score can differ. The parser
+treats the halt marker the same way regardless of reachability.
+[Wiki, Busy Beaver convention](https://wiki.bbchallenge.org/wiki/Turing_machine)
 
 `Machine.runFor` returns either the configuration reached after the supplied
 fuel or the last configuration together with unused fuel. `Machine.runFrom`
@@ -46,6 +57,43 @@ lake build --wfail +Silmaril.Computability.BusyBeaver.Examples
 The examples check both halt spellings, the six-step BB(2) champion, the
 paper's two champion table formats, a write followed by left and right moves,
 and malformed input. [BB(2) shift champions](https://wiki.bbchallenge.org/wiki/BB(2)#Champions)
+
+## Indexed text for arbitrary dimensions
+
+Import `Silmaril.Computability.BusyBeaver.IndexedText.Defs` for `IndexedText.parse`,
+`IndexedText.print` and `IndexedText.fromLegacy`. The indexed text reuses the
+catalogue's delimited format with dimensions inferred from the text. There is
+one LF-terminated row per state and one cell per read symbol. Both orders start
+at zero. Cells are separated by one ASCII space. A cell is `---` or
+`write:move:target`, with uppercase `L` or `R` and unsigned ASCII decimal
+indices. Write indices must be smaller than the row width and targets smaller
+than the row count. The first state and the blank symbol are both zero.
+[Catalogue decoder](bbchallenge-cryptids.md#reading-and-running-the-literals)
+
+The parser rejects empty or ragged tables, absent final LF, extra whitespace,
+leading zeroes in multi-digit numbers, and out-of-range indices. `---` is the
+only stop entry in `IndexedText.parse`, using the final undefined attempt
+convention. The catalogue's dimensioned `IndexedTable.parse` also accepts an
+explicitly declared terminal index for source tables with physical halt
+actions. `IndexedText.fromLegacy` delegates to `Program.parse`, then prints its
+elaborated table. Thus the champion's `1RZ` and `---` spellings both translate
+to `---` in the same output cell.
+
+`IndexedText.Thms` proves `IndexedText.parse_print` and `IndexedText.print_parse`
+for the entire typed table and the exact input string, respectively.
+`IndexedText.parse_fromLegacy` preserves the elaborated legacy program or
+its parse error. `IndexedText.encode_parse_print_decode` connects the text
+round trip to `TableCode.normalize`. For AND and OR, parse the operands,
+apply `Program.haltAnd` or `Program.haltOr`, and print the resulting program.
+The same round trip covers the compiler's enlarged states and symbols.
+
+```sh
+lake build --wfail +Silmaril.Computability.BusyBeaver.IndexedText.Examples \
+  +Silmaril.Computability.BusyBeaver.Cryptids.Examples
+```
+
+The indexed examples include a blank-tape run that visits state 283, returns
+to read symbol 10, and stops on attempt three.
 
 ## Radius-one cellular automaton
 
@@ -84,6 +132,17 @@ round, left first. A halted source keeps its stacks and is skipped in later
 rounds. In particular, OR can detect a halt on either side while the other
 machine runs forever.
 
+Import `Silmaril.Computability.BusyBeaver.Composition.Notation.Defs` to call
+`Program.composeParsed gate left right` on compact literals. It returns the
+first parse error, or a typed single-tape program. `Composition.Notation.Thms`
+provides `Program.composeParsed_eq`, which identifies the result after two
+successful parses, and `TableCode.encode_compose_halts`, which gives the AND
+and OR laws on the canonical encodings of both operands and the result. The
+round-scheduler examples use the BB(2) shift champion `1RB1LB_1LA1RZ`, the
+two-step halt `1RB---_1RZ---`, and the cycler `1RB1RB_0LA---` from blank tape.
+Smaller compact literals exercise the generated single-tape tables directly.
+[Wiki, BB(2)](https://wiki.bbchallenge.org/wiki/BB(2))
+
 The compiler represents each source tape by two Mathlib TM2 stacks and keeps
 the scanned symbols in finite control. It uses Mathlib's checked TM2-to-TM1 and
 TM1-to-TM0 translations, enumerates their finite control support, and indexes
@@ -110,12 +169,17 @@ The TM2-to-TM0 part of this proof transports halting. A quantitative
 round-to-single-tape bound is a separate refinement.
 
 `Program` is an arbitrary-dimension indexed AST. `Program.rows` materializes
-its finite entries in row order. A table fits the legacy
-notation exactly when it has at most 26 states and 10 symbols. Within those
-limits, every undefined entry can be written canonically as `---`. The
-compiled alphabet includes a marker bit and all four stack tracks, so even
-one-symbol operands exceed the legacy alphabet limit in the generated table.
-The uniform coding below covers the arbitrary dimensions used by these constructors.
+its finite entries in row order. Direct compact serialization of a typed table
+requires at most 26 states and 10 symbols for the legacy parser, or 25 ordinary
+states and 10 symbols for the wiki format. Within the dimension limits, writing
+each undefined cell as `---` represents the same typed table. Elaborating a
+literal discards the spelling and write/move fields of a halt marker, so this
+representation is many-to-one. The Lean round-trip theorem below concerns
+`TableCode`, and `IndexedText` supplies the arbitrary-dimension text round trip.
+The compiled alphabet includes a marker bit and four stack tracks.
+Even the checked one-symbol AND example generates 33 symbol indices, beyond
+both compact dimension limits. Indexed text and the uniform code cover these
+enlarged outputs.
 
 ```sh
 lake build --wfail +Silmaril.Computability.BusyBeaver.Composition.Examples
@@ -128,7 +192,10 @@ Mathlib `Primcodable` type. Its data are the two dimension maxima and a list
 of transition rows. Missing cells mean undefined transitions. The decoder
 reduces written symbols and targets modulo the dimensions. An exact
 row-by-row encoding of a typed `Program` decodes back to that program.
-Canonicalization is primitive recursive.
+`TableCode.decode_encode` states that round trip, and
+`TableCode.normalize_decode` states that normalization preserves the decoded
+program. `TableCode.halts_encode` specializes the round trip to blank-tape
+halting. Canonicalization is primitive recursive.
 
 `TableCode.evaluate_partrec` checks the positive semidecision procedure. A
 primitive recursive runner evaluates any code at any finite fuel. Unbounded
@@ -147,17 +214,59 @@ table and a computability certificate for the reduction. [Pinned Mathlib
 Partrec-to-TM2 compiler](https://github.com/leanprover/downstream-lean4/blob/569134c2fc750d92baa85d50cd925a7e20a93dd2/mathlib4/Mathlib/Computability/TuringMachine/ToPartrec.lean)
 
 Import `Silmaril.Encoding.Godel.BusyBeaver.Thms` for
-`no_code_halting_not` and `no_computable_halting_not`. The first forbids a
+`no_code_halting_not`, `no_canonical_code_halting_not` and
+`no_computable_halting_not`. The first forbids a
 total computable transformation on codes that exchanges halting and
-nonhalting. The second states the result for typed `Program` transformers
-with a total computable realization on canonical codes. Both quantify over
-arbitrary dimensions. The legacy exchange format has at most 26 states
-and 10 symbols and describes a finite family of tables. [Effective halting
-reduction API](https://github.com/hiloopai/silmaril-lean/pull/5937)
+nonhalting. Normalization gives the second theorem by extending a proposed
+complement from canonical inputs to all uniform codes. The third states the
+result for typed `Program` transformers with a total computable realization
+on canonical codes. These theorems concern blank-tape halting over arbitrary
+dimensions. The formal computability hypothesis is on `TableCode` functions.
+The indexed string results establish a canonical codec and semantic agreement.
+[Effective halting reduction API](https://github.com/hiloopai/silmaril-lean/pull/5937)
+
+For a fixed pair of positive dimensions, `Maximum.Thms` gives a finite
+first-halt bound via `le_timeMaximum_of_mem`. A finite set of dimensions,
+including the wiki's 25-by-10 cap or the legacy parser's 26-by-10 cap, admits
+one constant fuel bound by taking the largest of those maxima. With such a
+constant, `Machine.haltWithin_realizes` gives a total halting test on the
+bounded class. A literal NOT exists in principle by returning `0RA` on a
+halting input and `---` on a divergent input. For AND and OR one can apply the
+same test to both inputs and return the appropriate fixed witness. This
+existence argument leaves the value of the fuel bound unspecified. A uniform
+procedure producing valid bounds as both caps vary would decide blank-tape
+halting on arbitrary typed tables.
 
 ```sh
 lake build --wfail +Silmaril.Encoding.Godel.BusyBeaver.Thms \
   +Silmaril.Computability.BusyBeaver.Uniform.Examples
+```
+
+## Executable Partrec compilation
+
+Import `Silmaril.Computability.BusyBeaver.Partrec.Thms` for
+`PartrecCompiler.compile : Nat.Partrec.Code × Nat → TableCode` and
+`PartrecCompiler.compile_halts`. The compiler lowers each supplied numerical
+code to Mathlib's list-code language and checks agreement on singleton
+inputs. `PartrecCompiler.compileList` runs the pinned TM2 → TM1 → TM0
+compiler on that list code and computes the control and alphabet lists.
+The row builder caches destination indices and is proved equal to the
+reusable `TableCode.TM0Body.ofLists` extractor. The uniform loader installs
+the supplied input from a blank tape. The table halts exactly when the
+source evaluation is defined.
+
+The table can have arbitrary positive dimensions. The compiler enumerates a
+full transition grid and does no state or alphabet minimization. A table
+fits the legacy exchange format only if it satisfies that format's dimension
+and transition constraints.
+
+The example compiles `zero` on input `0` and writes the full `TableCode` as
+JSON. The output has 343 states and 1,251 symbols. The bounded evaluator
+finds its first undefined instruction on attempt 31.
+
+```sh
+lake build --wfail +Silmaril.Computability.BusyBeaver.Partrec.Examples
+lake env lean --run examples/busy-beaver/CompileZero.lean zero.json
 ```
 
 ## Exact time maximum

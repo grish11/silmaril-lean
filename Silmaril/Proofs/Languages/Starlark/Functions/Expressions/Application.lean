@@ -20,7 +20,7 @@ private theorem expandStar_eq {state : State} {star : Option Value} {out : Outco
   | dict address =>
     cases read : dictEntries address state <;>
       simp [expandStar, Functor.map, EStateM.map, Outcome.resume, read] <;> rfl
-  | range yields =>
+  | range yields | stringElems yields =>
     exact congrArg (fun values => EStateM.Result.ok values state) ((cursorCollects_iff_collect _ _).mp yields)
   | @invalid value unsupported => cases value <;> simp_all [Builtins.IsCollection] <;> rfl
   | _ => rfl
@@ -35,6 +35,7 @@ private theorem expandsStar_denote (state : State) (star : Option Value) :
     | tuple address => exact .tuple address
     | dict address => exact (expandStar_eq (.dict address)).symm ▸ .dict address
     | range => exact .range ((cursorCollects_iff_collect _ _).mpr rfl)
+    | stringElems => exact .stringElems ((cursorCollects_iff_collect _ _).mpr rfl)
     | _ => exact .invalid (by simp [Builtins.IsCollection])
 
 theorem expandsStar_iff_expandStar (state : State) (star : Option Value) (out : Outcome (List Value)) :

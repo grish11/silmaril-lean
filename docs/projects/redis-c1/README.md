@@ -23,8 +23,118 @@ documentation, image and module identities are in [reference.json](reference.jso
 - [Standalone direct-channel Pub/Sub](pubsub.md) describes the experimental
   decoded RESP2/RESP3 model, its proof boundary and pinned multi-client probe.
   [Coverage shard](pubsub-coverage.toml)
+- [Standalone pattern Pub/Sub](pattern-pubsub.md) extends the direct profile
+  with decoded pattern subscriptions, a pinned byte-glob subset and delivery
+  counting across both kinds. [Coverage shard](pattern-pubsub-coverage.toml)
+- [Experimental hash-field deadlines](experimental/hash-field-deadlines.md)
+  covers the decoded deadline family for one listpack hash.
+- [Experimental counted hash commands with field deadlines](experimental/counted-hash-deadlines.md)
+  covers HGETEX PERSIST/PXAT and HSETEX KEEPTTL/PXAT on listpack hashes.
+  [Evidence shard](experimental/counted-hash-deadlines.toml)
 - [Experimental atomic EVAL effects](experimental/atomic-script.md) links the
   decoded Lean model and the pinned standalone source and runtime checks.
+- [Experimental stable-slot Cluster routing](experimental/stable-cluster.md)
+  covers the decoded five-command core on a fixed owner map, with proofs
+  and three-primary routing probes.
+- [Experimental single-slot migration](experimental/slot-migration.md)
+  extends that core with ASK, one-shot ASKING and TRYAGAIN during a legacy
+  slot migration.
+- [Experimental typed admissible histories](experimental/admissible-histories.md)
+  connect completed client histories to exact serial replies and ending stores.
+  [Evidence shard](experimental/admissible-histories.toml)
+- [Experimental binary string wire histories](experimental/wire-string-histories.md)
+  replay framed string, list, hash, and set operations on one typed store.
+  [Evidence shard](experimental/wire-string-histories.toml)
+- [Experimental clean framed EXEC with strings](experimental/wire-string-exec.md)
+  replays the mixed framed router's commands as singletons and clean EXEC batches.
+  [Evidence shard](experimental/wire-string-exec.toml)
+- [Experimental clean typed EXEC](experimental/typed-exec.md) runs admitted
+  transaction FIFOs as whole actions in completed histories.
+  [Evidence shard](experimental/typed-exec.toml)
+- The experimental typed choice-trace VM replays completed HGETALL and counted SPOP calls
+  with explicit reply-order and sampling witnesses. [Profile](experimental/typed-choice-trace.md) ·
+  [Evidence shard](experimental/typed-choice-trace.toml)
+- **[Experimental Stage B1 clocked data store and key expiry](experimental/clocked-store.md)**
+  ([PR #6803](https://github.com/hiloopai/silmaril-lean/pull/6803), merged) lifts key
+  deadlines onto all seven `Data.Value` constructors with retained vs. logical
+  state, explicit clamped advances, reply-free active samples, the nine expiry
+  forms, an admitted typed data-handler subset, and a one-way bridge from legacy
+  `Lifetime.Database`.
+- **[Experimental Stage B2 clocked wire argv, unbatched replay, and clean EXEC](experimental/clocked-replay.md)**
+  (runtime controls
+  [PR #6809](https://github.com/hiloopai/silmaril-lean/pull/6809),
+  [B2A #6810](https://github.com/hiloopai/silmaril-lean/pull/6810), and
+  [B2B #6813](https://github.com/hiloopai/silmaril-lean/pull/6813), all merged
+  on `main`)
+  adds byte argv decoding (`ClockedArgv`, 22 names including `SUBSTR` mapped to
+  `GETRANGE`), unbatched clocked histories (`WireHistory.Clocked`), an 8-form
+  persistent `Foundation` projection (excluding `SUBSTR`), and clean
+  `MULTI`/`EXEC` FIFO replay sharing one outer snapshot (`WireExec.Clocked`).
+- **[Experimental Stage B3 multi-database clocked sessions and framed clean EXEC](experimental/clocked-session.md)**
+  ([B3A #6822](https://github.com/hiloopai/silmaril-lean/pull/6822) and
+  [B3B #6825](https://github.com/hiloopai/silmaril-lean/pull/6825), both merged
+  on `main`)
+  adds multi-DB standalone-primary clocked sessions (`ClockedSession`) with one
+  global millisecond snapshot, connection-local `SELECT`, explicit `(db, key)`
+  samples, exact DB0 B2A/B2B and persistent legacy `Session` overlaps
+  (`ClockedSession.Overlap`), and bounded framed replay with clean
+  `MULTI`/`EXEC` (`ClockedSession.Wire`).
+- **[Experimental Stage B4 reusable clocked multi-database transactions](experimental/clocked-transaction.md)**
+  ([PR #6837](https://github.com/hiloopai/silmaril-lean/pull/6837), merged on
+  `main`)
+  adds repeated per-client `MULTI`/`EXEC`/`DISCARD`/dirty-abort lifecycles over
+  `ClockedSession.Server`, separating bounded frame/argv exclusions from
+  dispatch rejections, bad-arity `EXEC` immediate precedence, and admitted
+  handler errors, with exact B3 clean (`5 ≤ limits.maxBulkLen`) and fixed-clock
+  persistent legacy `SessionTransaction` overlaps (`ClockedTransaction`,
+  `ClockedTransaction.Wire`, `ClockedTransaction.Overlap`).
+- **[Final coverage reconciliation (post-#6615 / #6647 / #6792)](reconciliation.md)**
+  reconciles this pinned `8.12.0` baseline against `main` (`13a1241e2a`; last
+  Redis merge `#6792` at `a463eb1677`), separating formal models (**150 / 468**,
+  including standalone `#6783` `PFCOUNT`/`PFMERGE`, plus `#6788` HLL histogram
+  and `#6791` generated `XADD` IDs), raw argv parsers (**125** = **113** wired
+  + **12** unwired), wire framing/drivers, typed histories/clean `EXEC`
+  (**111** unbatched / **113** clean `EXEC` incl. `MULTI`/`EXEC` across all 14
+  sequential shards via `WireHistory.SortedAdd`/`WireExec.SortedAdd`), runnable
+  VMs, finite empirical checks, unproved C refinement (**0 / 150**), and the
+  clocked `Data.Store` key-expiry + session staging (Stage B1 now in
+  [experimental/clocked-store.md](experimental/clocked-store.md)).
+- [Experimental architecture, composition, and coverage guide](experimental/architecture-and-coverage.md)
+  traces binary framing through typed handlers to client histories and compares
+  consistency and composition boundaries (historical snapshot at `a5d72da9e`;
+  use [reconciliation.md](reconciliation.md) for current counts and slices).
+- [Experimental framed argv grammars](experimental/string-argv.md):
+  [list-argv](experimental/list-argv.md), [hash-argv](experimental/hash-argv.md),
+  [set-argv](experimental/set-argv.md), and [string-argv](experimental/string-argv.md)
+  (19 binary string forms); composed in
+  [mixed wire histories](experimental/wire-admissible-histories.md),
+  [binary string wire histories](experimental/wire-string-histories.md),
+  [clean framed EXEC](experimental/wire-exec.md),
+  [clean framed EXEC with strings](experimental/wire-string-exec.md),
+  [foundation wire replay](experimental/wire-foundation.md),
+  [keyspace wire replay](experimental/wire-keyspace.md),
+  [dense bitmap wire replay](experimental/wire-bitmaps.md),
+  [BITPOS and BITOP wire replay](experimental/wire-bitmaps-extended.md),
+  [sorted-set wire replay](experimental/wire-sorted-sets.md),
+  [bounded stream wire replay (explicit IDs, exact XTRIM, trimmed XADD and NOMKSTREAM exact-trim XADD)](experimental/wire-streams.md),
+  [sparse-array wire replay](experimental/wire-arrays.md),
+  [cumulative hash wire replay](experimental/wire-hashes.md),
+  [packed-bitfield wire replay](experimental/wire-packed-bitfields.md),
+  [bounded PFADD wire replay](experimental/wire-hyperloglog.md),
+  [bounded LCS wire replay](experimental/wire-lcs.md),
+  [sorted-set score reads](experimental/wire-sorted-scores.md),
+  [exact ZCOUNT replay](experimental/wire-sorted-count.md), and
+  [exact integer ZADD replay](experimental/wire-sorted-add.md).
+- Sequential `Data.Store` binding shards (14 reconciled by
+  [reconcile_sequential.py](experimental/reconcile_sequential.py)):
+  [foundation](data-bindings.toml), [strings](data-bindings-strings.toml),
+  [lists](data-bindings-lists.toml), [hash](data-bindings-hash.toml),
+  [counted hash](data-bindings-hash-counted.toml), [sets](data-bindings-sets.toml),
+  [sorted sets](sorted-set-bindings.toml), [sparse arrays](data-bindings-arrays.toml),
+  [streams](data-bindings-streams.toml), [keyspace](data-bindings-keyspace.toml),
+  [dense bitmaps](data-bindings-bitmaps.toml),
+  [packed bitfields](data-bindings-packed-bitfields.toml),
+  [LCS](lcs.md), and [HyperLogLog](data-bindings-hyperloglog.toml).
 
 ## Inventory scope
 
@@ -58,9 +168,9 @@ such as `CLUSTER MIGRATION STATUS` within their registry entry.
 - **Deployment modes.** Sentinel has 22 entries absent from server modes.
   The two core registry sets for standalone and cluster are identical.
   Cluster admissibility, replication roles, loading, ACLs and protected
-  commands are runtime guards. The cluster probes boot a single node without
-  peers or slots. Replication, failover, routing, persistence and event traces
-  are obligations in the coverage ledger. [Command dispatch][dispatch] · [Cluster routing][cluster]
+  commands are runtime guards. The inventory probes boot a single Cluster node
+  without peers or slots. The coverage ledger records the remaining obligations
+  for replication, failover, routing, persistence and event traces. [Command dispatch][dispatch] · [Cluster routing][cluster]
 
 Rows use lowercase names with `|` for registered subcommands.
 `reported_name` preserves differing `COMMAND INFO` spelling. A row's

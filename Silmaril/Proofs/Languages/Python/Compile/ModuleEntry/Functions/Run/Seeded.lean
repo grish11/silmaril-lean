@@ -50,7 +50,8 @@ theorem observeNestedCallIn_instance {space : Namespace} {context : CallContext}
     cases result <;> simp [Core.Module.SeededCall.invoke_assertTrue_true,
       Core.Module.SeededCall.invoke_assertTrue_false]
   cases result <;>
-    simp [observeNestedCallIn, observeRemainingCallIn, observeArgumentsIn, observeArgumentIn, argumentObservation,
+    simp [observeNestedCallIn, observeRemainingCallIn, observeArgumentsIn, observeArgumentIn, observeNamedArgument,
+      argumentObservation,
       resolved, helper, invokeArgumentIn, invokeNestedTarget, invokeDescriptor, acceptObservation,
       acceptCall, testedObservation, assertionObservation, Except.bind, Except.map, Except.mapError,
       ModuleFailure.ofCall]
@@ -73,7 +74,8 @@ theorem observeNestedCallIn_innerPreparationError {space : Namespace} {context :
       .error error) :
     observeNestedCallIn space context .discard outer [.call inner operands] =
       (⟨.error (.ofCall error), [⟨inner, ⟨.error error, none⟩⟩], none⟩, context.heap) := by
-  simp [observeNestedCallIn, observeRemainingCallIn, observeArgumentsIn, observeArgumentIn, argumentObservation,
+  simp [observeNestedCallIn, observeRemainingCallIn, observeArgumentsIn, observeArgumentIn, observeNamedArgument,
+    argumentObservation,
     outerFound, failed, Except.mapError]
 
 theorem evalDictionaryGet_agrees (space : Namespace) (heap : Core.Closure.Heap)
@@ -247,19 +249,23 @@ theorem preserves_builtins {scope : Languages.Python.Source.Scope} (space : Name
   induction instructions generalizing space context lists with
   | nil => rfl
   | cons instruction rest ih =>
-    have reached : ((effectWithLists space context instruction lists).1.1.reachedNamespace space).builtins =
-        space.builtins := by
-      simp only [Effect.reachedNamespace]
-      split <;> rfl
-    cases selected : (effectWithLists space context instruction lists).1.1.binding with
-    | error error => simpa [runInstructionsIn, selected] using reached
-    | ok binding =>
-      cases binding with
-      | none => simpa [runInstructionsIn, selected, ih, applyBinding] using reached
-      | some assignment =>
-        obtain ⟨name, value⟩ := assignment
-        simpa [runInstructionsIn, selected, ih, applyBinding, Namespace.bind_preserves_builtins] using reached
-
+    cases instruction <;> simp only [runInstructionsIn]
+    case tryCalls plan =>
+      split <;> simp [ih, TryReached.namespaceIn]
+    all_goals
+      split
+      · simp [Effect.reachedNamespace]
+        split <;> rfl
+      · rw [ih]
+        rename_i binding _
+        cases binding with
+        | none =>
+          simp [Effect.reachedNamespace]
+          split <;> rfl
+        | some pair =>
+          obtain ⟨name, value⟩ := pair
+          simp [Effect.reachedNamespace, Namespace.bind_preserves_builtins]
+          split <;> rfl
 
 theorem run_directDiscard {scope : Source.Scope} {space : Namespace} {context : CallContext}
     {name : String} {closure : Function} {rest : List (Instruction scope)}
@@ -269,15 +275,15 @@ theorem run_directDiscard {scope : Source.Scope} {space : Namespace} {context : 
       let invocation := callbackInvocation space context.heap closure
       match (invocation.runPrefix context.table context.fuel).2.state with
       | .finished heap (.ok value) =>
-        let tail := runInstructionsIn space { context with heap } rest
+        let tail := runInstructionsIn (applyGlobalWrites space heap) { context with heap := heap.clearGlobalWrites } rest
         { tail with calls := ⟨name, ⟨.ok (seededValue value), none⟩⟩ :: tail.calls }
       | .finished heap (.error error) =>
-        let failure := callbackError space error
-        ⟨space, .error (.ofCall failure), [⟨name, ⟨.error failure, none⟩⟩], heap, Core.Module.ListHeap.empty⟩
-      | .faulted heap _ fault => ⟨space, .error (.directCallFault fault), [], heap, Core.Module.ListHeap.empty⟩
+        let failure := callbackError (applyGlobalWrites space heap) error
+        ⟨applyGlobalWrites space heap, .error (.ofCall failure), [⟨name, ⟨.error failure, none⟩⟩], heap.clearGlobalWrites, Core.Module.ListHeap.empty⟩
+      | .faulted heap _ fault => ⟨applyGlobalWrites space heap, .error (.directCallFault fault), [], heap.clearGlobalWrites, Core.Module.ListHeap.empty⟩
       | .running heap .. | .delivering heap .. | .receiving heap .. =>
-        ⟨space, .error .directCallFuelExhausted, [], heap, Core.Module.ListHeap.empty⟩ := by
-  simp [runInstructionsIn, effectWithLists, effect, Core.Module.SeededCall.resolveCall,
+        ⟨applyGlobalWrites space heap, .error .directCallFuelExhausted, [], heap.clearGlobalWrites, Core.Module.ListHeap.empty⟩ := by
+  simp [runInstructionsIn, effectWithLists, effect, observeFlatCallIn, Core.Module.SeededCall.resolveCall,
     Core.Module.SeededCall.Operand.eval, found, Core.Module.SeededCall.Operand.evalList,
     Except.bind, Except.map, invokeFlatCall, admitted]
   generalize (callbackInvocation space context.heap closure |>.runPrefix context.table context.fuel).2.state =
@@ -291,8 +297,8 @@ theorem run_directDiscard_unsupported {scope : Source.Scope} {space : Namespace}
     (found : space.lookupGlobal name = some (.function closure))
     (rejected : context.acceptsPublishedCall closure = false) :
     runInstructionsIn space context (.call .discard name [] :: rest) =
-      ⟨space, .error .unsupported, [⟨name, ⟨.error .unsupported, none⟩⟩], context.heap, Core.Module.ListHeap.empty⟩ := by
-  simp [runInstructionsIn, effectWithLists, effect, Core.Module.SeededCall.resolveCall,
+      ⟨applyGlobalWrites space context.heap, .error .unsupported, [⟨name, ⟨.error .unsupported, none⟩⟩], context.heap.clearGlobalWrites, Core.Module.ListHeap.empty⟩ := by
+  simp [runInstructionsIn, effectWithLists, effect, finishGlobalWrites, applyGlobalWrites, observeFlatCallIn, Core.Module.SeededCall.resolveCall,
     Core.Module.SeededCall.Operand.eval, found, Core.Module.SeededCall.Operand.evalList,
     Except.bind, Except.map, Except.mapError, invokeFlatCall, rejected, acceptObservation, ModuleFailure.ofCall]
 
@@ -350,13 +356,15 @@ theorem run_factory_unrecorded {scope : Source.Scope} {space : Namespace} {conte
       (arguments.map lowerCallOperand) = .ok (.function closure, values))
     (unpublished : closure ∉ context.published) (unescaped : closure ∉ context.escaped) :
     runInstructionsIn space context (.call (.bindGlobal target) name arguments :: rest) =
-      ⟨space, .error .unsupported, [⟨name, ⟨.error .unsupported, none⟩⟩], context.heap, Core.Module.ListHeap.empty⟩ := by
+      ⟨applyGlobalWrites space context.heap, .error .unsupported, [⟨name, ⟨.error .unsupported, none⟩⟩], context.heap.clearGlobalWrites, Core.Module.ListHeap.empty⟩ := by
   have denied (arity : Nat) : context.acceptsFactory closure arity = false := by
     simp [CallContext.acceptsFactory, CallContext.acceptsCallFrom, unpublished, unescaped]
   have deniedTuple (arity : Nat) : context.acceptsTupleResult closure arity = false := by
     simp [CallContext.acceptsTupleResult, CallContext.acceptsPublishedCall, CallContext.acceptsCallFrom, unpublished]
+  have deniedClass : context.classFactoryOrigin closure = .other := by
+    simp [CallContext.classFactoryOrigin, unpublished]
   cases operands : factoryOperands values <;>
-    simp [runInstructionsIn, effectWithLists, effect, resolved, invokeFlatCall, operands, denied, deniedTuple,
+    simp [runInstructionsIn, effectWithLists, effect, finishGlobalWrites, applyGlobalWrites, observeFlatCallIn, resolved, invokeFlatCall, operands, denied, deniedTuple, deniedClass,
       invokePublishedFloat, unpublished, acceptObservation, ModuleFailure.ofCall, Except.bind, Except.mapError]
 
 theorem run_factory {scope : Source.Scope} {space : Namespace} {context : CallContext}
@@ -369,18 +377,18 @@ theorem run_factory {scope : Source.Scope} {space : Namespace} {context : CallCo
     runInstructionsIn space context (.call (.bindGlobal target) name arguments :: rest) =
       match ordinaryCall space context closure operands with
       | .finished heap (.ok (.function result)) =>
-        let tail := runInstructionsIn (space.bindGlobal target (.function result))
-          { context with heap, escaped := result :: context.escaped } rest
+        let tail := runInstructionsIn ((applyGlobalWrites space heap).bindGlobal target (.function result))
+          { context with heap := heap.clearGlobalWrites, escaped := result :: context.escaped } rest
         { tail with calls := ⟨name, ⟨.ok (.function result), none⟩⟩ :: tail.calls }
       | .finished heap (.ok _) =>
-        ⟨space, .error .unsupported, [⟨name, ⟨.error .unsupported, none⟩⟩], heap, Core.Module.ListHeap.empty⟩
+        ⟨applyGlobalWrites space heap, .error .unsupported, [⟨name, ⟨.error .unsupported, none⟩⟩], heap.clearGlobalWrites, Core.Module.ListHeap.empty⟩
       | .finished heap (.error error) =>
-        let failure := callbackError space error
-        ⟨space, .error (.ofCall failure), [⟨name, ⟨.error failure, none⟩⟩], heap, Core.Module.ListHeap.empty⟩
-      | .faulted heap _ fault => ⟨space, .error (.directCallFault fault), [], heap, Core.Module.ListHeap.empty⟩
+        let failure := callbackError (applyGlobalWrites space heap) error
+        ⟨applyGlobalWrites space heap, .error (.ofCall failure), [⟨name, ⟨.error failure, none⟩⟩], heap.clearGlobalWrites, Core.Module.ListHeap.empty⟩
+      | .faulted heap _ fault => ⟨applyGlobalWrites space heap, .error (.directCallFault fault), [], heap.clearGlobalWrites, Core.Module.ListHeap.empty⟩
       | .running heap .. | .delivering heap .. | .receiving heap .. =>
-        ⟨space, .error .directCallFuelExhausted, [], heap, Core.Module.ListHeap.empty⟩ := by
-  simp only [runInstructionsIn, effectWithLists, effect, resolved, invokeFlatCall, profile, admitted, ite_true]
+        ⟨applyGlobalWrites space heap, .error .directCallFuelExhausted, [], heap.clearGlobalWrites, Core.Module.ListHeap.empty⟩ := by
+  simp only [runInstructionsIn, effectWithLists, effect, observeFlatCallIn, resolved, invokeFlatCall, profile, admitted, ite_true]
   generalize ordinaryCall space context closure operands = state
   cases state with
   | finished heap result =>
@@ -388,6 +396,26 @@ theorem run_factory {scope : Source.Scope} {space : Namespace} {context : CallCo
     | ok value => cases value <;> rfl
     | error error => rfl
   | _ => rfl
+
+theorem run_class_factory {scope : Source.Scope} {space : Namespace} {context : CallContext}
+    {name target : String} {closure : Function} {arguments operands : List Core.Module.Functions.Operand}
+    {values : List Value} {rest : List (Instruction scope)} {heap : Core.Closure.Heap}
+    {definition : Core.Closure.LinkedClass}
+    (resolved : Core.Module.SeededCall.resolveCall space #v[] (.global name)
+      (arguments.map lowerCallOperand) = .ok (.function closure, values))
+    (profile : factoryOperands values = some operands)
+    (noClosure : context.acceptsFactory closure operands.length = false)
+    (noTuple : context.acceptsTupleResult closure operands.length = false)
+    (origin : context.classFactoryOrigin closure = .classValue)
+    (finished : ordinaryCall space context closure operands = .finished heap (.ok (.linkedClass definition)))
+    (live : (Core.Closure.Class.checkedLineage heap definition).isOk = true) :
+    runInstructionsIn space context (.call (.bindGlobal target) name arguments :: rest) =
+      let tail := runInstructionsIn ((applyGlobalWrites space heap).bindGlobal target (.linkedClass definition))
+        { context with heap := heap.clearGlobalWrites } rest
+      { tail with calls := ⟨name, ⟨.ok (.linkedClass definition), none⟩⟩ :: tail.calls } := by
+  simp only [runInstructionsIn, effectWithLists, effect, observeFlatCallIn, resolved, invokeFlatCall, profile, noClosure,
+    noTuple, Bool.false_eq_true, ite_false, origin, finished, observeClassFactory, live, ite_true]
+  rfl
 
 theorem run_adjacentKeywordDiscard {scope : Source.Scope} {space : Namespace} {context : CallContext}
     {name : String} {closure : Function} {value : Int} {rest : List (Instruction scope)}
@@ -398,14 +426,14 @@ theorem run_adjacentKeywordDiscard {scope : Source.Scope} {space : Namespace} {c
         (.literal (.function closure)) [.literal (.int value)]
       match (invocation.runPrefix context.table context.fuel).2.state with
       | .finished heap (.ok result) =>
-        let tail := runInstructionsIn space { context with heap } rest
+        let tail := runInstructionsIn (applyGlobalWrites space heap) { context with heap := heap.clearGlobalWrites } rest
         { tail with calls := ⟨name, ⟨.ok (seededValue result), none⟩⟩ :: tail.calls }
       | .finished heap (.error error) =>
-        let failure := callbackError space error
-        ⟨space, .error (.ofCall failure), [⟨name, ⟨.error failure, none⟩⟩], heap, Core.Module.ListHeap.empty⟩
-      | .faulted heap _ fault => ⟨space, .error (.directCallFault fault), [], heap, Core.Module.ListHeap.empty⟩
+        let failure := callbackError (applyGlobalWrites space heap) error
+        ⟨applyGlobalWrites space heap, .error (.ofCall failure), [⟨name, ⟨.error failure, none⟩⟩], heap.clearGlobalWrites, Core.Module.ListHeap.empty⟩
+      | .faulted heap _ fault => ⟨applyGlobalWrites space heap, .error (.directCallFault fault), [], heap.clearGlobalWrites, Core.Module.ListHeap.empty⟩
       | .running heap .. | .delivering heap .. | .receiving heap .. =>
-        ⟨space, .error .directCallFuelExhausted, [], heap, Core.Module.ListHeap.empty⟩ :=
+        ⟨applyGlobalWrites space heap, .error .directCallFuelExhausted, [], heap.clearGlobalWrites, Core.Module.ListHeap.empty⟩ :=
   by
     simp [runInstructionsIn, effectWithLists, effect, invokeAdjacentKeywordDiscard, found, admitted]
     generalize (((callbackSession space context.heap).prepareCall .discard

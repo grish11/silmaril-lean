@@ -11,6 +11,17 @@ import Silmaril.Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.Prefix
 public section
 namespace Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run
 
+/-- Missing target lookup faults in the first native step, before the
+RHS can enter a call or change the heap. -/
+theorem augAssign_missing_target (session : Core.Module.Functions.Session)
+    (table : Core.Closure.Executor.CodeTable) (name : String) (op : Core.Closure.IntegerAugment)
+    (right : Argument) (missing : session.heap.lookupGlobal session.globals name = none)
+    (trackTuple : Bool := false) :
+    ((prepareAugmentedAssignment session name op right trackTuple).runPrefix table 1).2.state =
+      .delivering session.heap [] (.error (.nameError name)) :=
+  Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.augAssign_missing_target
+    session table name op right trackTuple missing
+
 theorem callOperand_numericArgument (scope : Source.Scope) (result : NumericArgument.Result) :
     callOperand? (result.operand scope) = some (.literal (match result with
       | .integer value => .int value
@@ -42,7 +53,8 @@ theorem advanceListDisplayCall_negated {scope : Source.Scope}
     advanceListDisplayCall session destination name ⟨items, true⟩ rest =
       .calling ({ session with lists := (session.lists.allocate contents).2 }.prepareCall
         destination (.literal callee) [.literal (.bool contents.isEmpty)]) rest := by
-  simp [advanceListDisplayCall, resolved, ListDisplay.Display.prepare, evaluated, Core.Module.ListHeap.allocate]
+  simp [advanceListDisplayCall, usesLiveList, resolved, ListDisplay.Display.prepare,
+    evaluated, Core.Module.ListHeap.allocate]
 
 theorem retainTupleOrigins_unobserved {scope : Source.Scope} (instructions : List (Instruction scope))
     (unobserved : instructions.any Instruction.observesTupleIdentity = false) :
@@ -113,14 +125,15 @@ theorem advance_bindDictionary {scope : Source.Scope} (table : Core.Closure.Exec
 
 theorem prepareNestedCall_missing {session : Core.Module.Functions.Session}
     (table : Core.Closure.Executor.CodeTable) (destination : Core.Module.Functions.Destination)
-    (name : String) (arguments : List Argument) (missing : session.globals name = none) :
+    (name : String) (arguments : List Argument)
+    (missing : session.heap.lookupGlobal session.globals name = none) :
     let invocation := prepareNestedCall session destination name arguments
     Core.Closure.Executor.advanceIn table invocation.globals invocation.state =
       some (none, .delivering session.heap [] (.error (.nameError name))) := by
-  simp [prepareNestedCall, Core.Closure.Executor.advanceIn, Core.Closure.Executor.advanceWith,
+  simp [prepareNestedCall, prepareNestedCallWith, Core.Closure.Executor.advanceIn, Core.Closure.Executor.advanceWith,
     Core.Closure.Executor.Operand.prepareIn,
     Core.Closure.Executor.Operand.evalWith, Core.Closure.Executor.readHeap,
-    Core.Closure.Executor.NameRead.evalIn, Core.Closure.Executor.withHeap, Core.Closure.Executor.fail, missing]
+    Core.Closure.Executor.Preparation.ordinary, Core.Closure.Executor.NameRead.evalIn, Core.Closure.Executor.withHeap, Core.Closure.Executor.fail, missing]
 
 theorem advance_clearDictionary_ok {scope : Source.Scope} (table : Core.Closure.Executor.CodeTable)
     {session : Core.Module.Functions.Session} {target : Option String} {call : Core.Module.Dictionary.Clear}

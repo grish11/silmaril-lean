@@ -2,11 +2,14 @@
 lean:
   - 'Silmaril/**'
   - '*.lean'
+  - 'benchmarks/**'
   - 'tools/**'
+  - 'tests/tools/lean-hdd/**'
   - 'tests/calculi/blc_turing/**'
   - 'tests/calculi/duoidal/**'
   - 'tests/languages/python/source-scope/check_intake.py'
   - 'tests/semantics/tla-acp-source-acceptance/**'
+  - 'tests/semantics/tla-integer-source/**'
   - 'tests/semantics/tla-temporal-source/**'
   - 'tests/formats/arrow-ipc/**'
   - 'tests/numeric/datetime-falsehoods/Zone.lean'
@@ -46,6 +49,7 @@ environments:
   - '.github/**'
 
 rust:
+  - 'tools/trace-archive/**'
   - 'tools/wiki-cas/**'
   - 'tools/silmaril-project/**'
   # the Wasmtime acceptor harness, its suites and the component bytes they run
@@ -79,4 +83,14 @@ project:
   - 'examples/sysv-tv/**'
   - 'tools/silmaril-project/**'
   - 'Makefile'
+  - '.github/**'
+
+# What the WAST oracle job reads: the generator, its committed report, oracle record and
+# regression scripts, and the pins of the spec suite, wasm-tools and wasmtime.
+wast-oracle:
+  - 'tools/wasm-wast/**'
+  - 'examples/wasm-wast/**'
+  - 'tools/wasm-tools/tests/pins.sh'
+  - 'tools/wasm-tools/tests/fetch-pins.sh'
+  - 'tools/wasm-jco/tests/pins.sh'
   - '.github/**'
