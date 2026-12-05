@@ -116,7 +116,7 @@ documentation, image and module identities are in [reference.json](reference.jso
   [dense bitmap wire replay](experimental/wire-bitmaps.md),
   [BITPOS and BITOP wire replay](experimental/wire-bitmaps-extended.md),
   [sorted-set wire replay](experimental/wire-sorted-sets.md),
-  [bounded stream wire replay (explicit IDs, exact XTRIM, trimmed XADD and NOMKSTREAM exact-trim XADD)](experimental/wire-streams.md),
+  [bounded stream wire replay (explicit IDs, exact XTRIM, trimmed XADD, bare and both-order NOMKSTREAM)](experimental/wire-streams.md),
   [sparse-array wire replay](experimental/wire-arrays.md),
   [cumulative hash wire replay](experimental/wire-hashes.md),
   [packed-bitfield wire replay](experimental/wire-packed-bitfields.md),
