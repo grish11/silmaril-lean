@@ -190,6 +190,9 @@ structure LinkedClass where
   hierarchy : Option ClassHierarchy := none
   /-- `none` is exact stock `type`; a linked identity is distinct from the base. -/
   metaclass : Option CellId := none
+  /-- Signature metadata for the retained, non-invocable `__prepare__` binding.
+  Its function identity is at this class's one definition site. -/
+  prepareKeywords : Option String := none
   deriving DecidableEq, Repr
 
 /-- A copied instance reference carries only its stable identity and class. -/

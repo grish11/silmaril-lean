@@ -4,6 +4,8 @@
 import argparse
 import ast
 import builtins
+import dis
+import inspect
 import hashlib
 import json
 from pathlib import Path
@@ -20,7 +22,7 @@ PINS = {
     'testclasses9': '7492f493143c479e04adb23eb6405b4d1be6af8d23f8ab519e3b14e497a98abb',
     'testbools8': '7c7c858aff9404e9d49fbb471abcec1c5f13956a59f0efe41050f3c4e473e758',
 }
-NAMES = ['saved', 'M', 'N', 'A', 'alias', 'B', 'C', 'D', 'before', 'after', 'x', 'y']
+NAMES = ['saved', 'M', 'N', 'M2', 'HookB', 'HookAlias', 'A', 'alias', 'B', 'C', 'D', 'before', 'after', 'marker', 'x', 'y']
 
 LEAN = r'''
 open Core.Closure (ClassIdentity ClassHierarchy Heap RuntimeError ExceptionInstance Value)
@@ -54,14 +56,26 @@ private def hierarchyView (hierarchy : ClassHierarchy) : Json :=
   Json.mkObj [("bases", toJson (hierarchy.bases.map identity)),
     ("best", identity hierarchy.bestBase), ("tail", toJson (hierarchy.mro.map identity))]
 
-private def snapshot (heap : Heap) (lookup : String → Option Value) (names : List String) (error : Json) : Json :=
+private def prepareView (table : Core.Closure.Executor.CodeTable) (cls : Core.Closure.LinkedClass) : Json := Id.run do
+  let some ("__prepare__", fn) := cls.method | return Json.null
+  let some row := table fn.code.key | return toJson "missing code row"
+  if row.layout != fn.code.layout then return toJson "wrong layout"
+  let body := match row.definition.body with
+    | .assert (.eqText (.slot _) value) (.ret (.literal .none)) => "assert_text:" ++ text value
+    | .ret (.readGlobal name) => "read_global:" ++ name
+    | _ => "other"
+  return Json.mkObj [("code", toJson fn.code.key), ("formals", toJson row.definition.parameters.slots.length),
+    ("keywords", toJson cls.prepareKeywords), ("captures", toJson fn.captures.size), ("body", toJson body)]
+
+private def snapshot (table : Core.Closure.Executor.CodeTable) (heap : Heap) (lookup : String → Option Value)
+    (names : List String) (error : Json) : Json :=
   let binding : Option Value → Json
     | some (.int n) => toJson n
     | some (.linkedClass cls) => Json.mkObj [("id", toJson cls.identity.address), ("name", toJson cls.name),
         ("module", toJson (text cls.moduleName)), ("base", toJson (cls.base.map fun c => c.address)),
         ("hierarchy", cls.hierarchy.elim Json.null hierarchyView),
         ("method", toJson (cls.method.map Prod.fst)),
-        ("meta", identity (cls.metaclass.elim .type .linked)),
+        ("meta", identity (cls.metaclass.elim .type .linked)), ("prepare", prepareView table cls),
         ("fields", Json.mkObj (cls.attributes.map fun (key, field) =>
           (key, match field with | .int n => toJson n | _ => toJson (reprStr field))))]
     | _ => Json.null
@@ -99,7 +113,7 @@ private def compareClass (label mode : String) (source : Source.Module) (names :
               | .raised value => runtimeView value
               | .assertionError => errorView (.empty .assertionError)
               | other => toJson (reprStr other)
-            pure (snapshot reached.heap reached.globals names error)
+            pure (snapshot compiled.table reached.heap reached.globals names error)
           | _ => throw (IO.userError "ordinary step budget")
         let reached := Seeded.run space compiled
         let error := match reached.completion with
@@ -107,7 +121,7 @@ private def compareClass (label mode : String) (source : Source.Module) (names :
           | .error (.raised (.runtime value)) => runtimeView value
           | .error (.raised value) => value.handlerInstance?.elim (toJson (reprStr value)) errorView
           | .error other => toJson (reprStr other)
-        let seeded := snapshot reached.heap (fun n => (reached.residual.lookupGlobal n).bind Seeded.ordinaryValue?) names error
+        let seeded := snapshot compiled.table reached.heap (fun n => (reached.residual.lookupGlobal n).bind Seeded.ordinaryValue?) names error
         pure (Json.mkObj [("ordinary", ordinary), ("seeded", seeded)])
   IO.println ("PY_REPLAY " ++ (Json.mkObj [("path", toJson label), ("data", result)]).compress)
 '''
@@ -132,6 +146,7 @@ def oracle(source, mode, extra_cells=0):
     if mode == 'exec':
         return {'exec_normal': error is None}
     ids = {}
+    function_ids = {}
     roots = {object: 'object', type: 'type', int: 'int', list: 'list'}
 
     def identity(value):
@@ -142,9 +157,22 @@ def oracle(source, mode, extra_cells=0):
             return value if type(value) is int else None
         address = identity(value)
         vector = len(value.__bases__) > 1 or value.__bases__ == (type,) or type(value) is not type
+        prepare = None
+        if '__prepare__' in vars(value):
+            fn = vars(value)['__prepare__']
+            assert inspect.isfunction(fn) and value.__prepare__ is fn and fn.__globals__ is env
+            parameters = inspect.signature(fn).parameters
+            keywords = next((k for k, v in parameters.items() if v.kind is v.VAR_KEYWORD), None)
+            instructions = list(dis.get_instructions(fn))
+            global_read = next((ins.argval for ins in instructions if ins.opname == 'LOAD_GLOBAL'), None)
+            constant = next((ins.argval for ins in instructions if ins.opname == 'LOAD_CONST'
+                             and isinstance(ins.argval, str)), None)
+            body = f'read_global:{global_read}' if global_read else f'assert_text:{constant}' if constant else 'other'
+            prepare = dict(code=function_ids.setdefault(fn, len(function_ids)), formals=len(parameters),
+                           keywords=keywords, captures=len(fn.__code__.co_freevars), body=body)
         return {'id': address, 'name': value.__name__, 'module': value.__module__,
                 'base': None if vector or value.__base__ is object else identity(value.__base__),
-                'meta': identity(type(value)),
+                'meta': identity(type(value)), 'prepare': prepare,
                 'hierarchy': {'bases': [identity(b) for b in value.__bases__], 'best': identity(value.__base__),
                               'tail': [identity(b) for b in value.__mro__[1:]]} if vector else None,
                 'method': next((k for k, v in vars(value).items() if type(v) is type(oracle)), None),
@@ -173,6 +201,18 @@ def main():
     type_prefix = pins['testclasses2'].splitlines(keepends=True)[0]
     assert hashlib.sha256(type_prefix.encode('ascii')).hexdigest() == (
         '99a29db4d24c7c9536acf8a1443204c2d03d4f1a191a1860aafbdf1a4a687883')
+    hook_prefixes = {n: ''.join(pins['testclasses3'].splitlines(keepends=True)[:n]) for n in (3, 4, 7, 24)}
+    for n, digest in {
+        3: '31b3c0cebda759899a323e0411f69372fee0ff73756ae33e34d4a5fecd773e7f',
+        4: '6ccfdf775b7f0b5d496f0a76723785ea69b4d6bcc16f64cfa7a613c190953118',
+        7: '6975e4de70198e2edd609bd69e79545f3402b012e4fe06275c4fd7efde748f45',
+        24: '0affa341dfdff17bb67a2da3e57a20014b7fbb44f37cf58e0c30f010659b3f8f',
+    }.items():
+        assert hashlib.sha256(hook_prefixes[n].encode('ascii')).hexdigest() == digest
+    prepare = '''class M2(type):
+ def __prepare__(name, bases): return marker
+'''
+    stop = '# unsupported hook use\n'
     paired = 'class A: pass\nclass B(int, A): pass\n'
     cases = {
         'testbools8': ('stock', pins['testbools8']),
@@ -183,6 +223,32 @@ def main():
         'starred_list_display_excluded': ('reject:A', 'class A(*[object]): pass\n'),
         **{f'testclasses{i}': (f'reject:{name}', pins[f'testclasses{i}'])
            for i, name in [(3, 'M2'), (7, 'A'), (8, 'A')]},
+        'testclasses3_line3': ('stock', hook_prefixes[3]),
+        **{f'testclasses3_line{n}': ('reject:M2', hook_prefixes[n]) for n in (4, 7, 24)},
+        'prepare_live_link': ('stock', '''marker = 3
+class M2(type):
+ marker = 4
+ def __prepare__(name, bases): return marker
+ before = marker
+HookAlias = M2
+class HookB(type):
+ def __prepare__(name, bases): return marker
+marker = 7
+assert HookAlias is M2
+assert M2.__mro__ == (M2, type, object)
+'''),
+        'prepare_header_failure': ('no_type', 'M2 = 13\n' + prepare.replace(' def', ' x = body_missing\n def')),
+        'prepare_implicit_name_failure': ('no_name', 'M2 = 13\n' + prepare.replace(' def', ' x = body_missing\n def')),
+        'prepare_body_before': ('stock', 'M2 = 13\n' + prepare.replace(' def', ' x = body_missing\n def')),
+        'prepare_body_after': ('stock', 'M2 = 13\n' + prepare + ' x = body_missing\n'),
+        'prepare_live_base_alias': ('type_alias', 'type = 7\n' + prepare.replace('(type)', '(type_alias)')),
+        'prepare_hook_refused': ('hookcutoff', hook_prefixes[3] + 'C = 13\n' + stop +
+                                 'class C(metaclass=M2): x = body_missing\n'),
+        'prepare_call_refused': ('hookcutoff', hook_prefixes[3] + 'C = 13\n' + stop + 'C = M2()\n'),
+        'prepare_deeper_type_refused': ('hookcutoff', hook_prefixes[3] + 'C = 13\n' + stop + 'class C(M2): pass\n'),
+        'prepare_defaults_rejected': ('reject:M2', prepare.replace('name, bases', 'name, bases=()')),
+        'prepare_decorator_rejected': ('reject:M2', prepare.replace(' def', ' @staticmethod\n def')),
+        'new_slot_rejected': ('reject:M2', prepare.replace('__prepare__', '__new__')),
         'testclasses2': ('stock', pins['testclasses2']),
         'testclasses2_metaclass_prefix': ('stock', type_prefix),
         'type_metadata': ('stock', '''class M(type): pass
@@ -405,9 +471,12 @@ after = 7
                                             'method_no_class_fallback', 'initializer_effect_before_error'})
             if label == 'separate_method_code_keys':
                 extra_cells = 4
-            expected[label] = oracle(source, mode, extra_cells)
+            if mode == 'hookcutoff':
+                expected[label] = {'prefix': oracle(source.split(stop)[0], 'stock'), 'stock': oracle(source, 'stock')}
+            else:
+                expected[label] = oracle(source, mode, extra_cells)
         else:
-            # The full pins succeed in stock CPython; the class support here is deliberately narrower.
+            # The full pins and the audited prefixes succeed on stock CPython.
             env = {'__name__': '__main__'}
             exec(compile(source, label, 'exec'), env)
             expected[label] = {'normal': True}
@@ -432,12 +501,18 @@ after = 7
                 residual = observed[runner]
                 assert residual['bindings'] == bindings and residual['cells'] == cells, residual
                 assert isinstance(residual['error'], str) and 'unsupported' in residual['error'], residual
+        elif cases[label][0] == 'hookcutoff':
+            for runner in ('ordinary', 'seeded'):
+                residual = dict(observed[runner])
+                error = residual.pop('error')
+                assert isinstance(error, str) and 'unsupported' in error, (label, error)
+                assert residual == {k: v for k, v in expected[label]['prefix'].items() if k != 'error'}, (label, residual)
         elif cases[label][0] == 'exec':
             assert observed == expected[label] == {'exec_normal': True}, observed
         else:
             assert observed == {runner: expected[label] for runner in ('ordinary', 'seeded')}, (label, observed, expected[label])
     count = sum(mode in ('stock', 'no_name', 'no_builder', 'no_type', 'type_alias') for mode, _ in cases.values())
-    cutoffs = sum(mode.startswith(('reject:', 'cutoff:')) for mode, _ in cases.values())
+    cutoffs = sum(mode.startswith(('reject:', 'cutoff:', 'hookcutoff')) for mode, _ in cases.values())
     print(f'passed: {2 * count} Ordinary/Seeded observations, unchanged bounded exec, and {cutoffs} cutoffs')
 
 

@@ -110,6 +110,11 @@ def sameBinary (a b : String) : Bool :=
 -- Sugar: `while` against its `lower_while` expansion, `+=` against `x = x + e`.
 #guard sameBinary "fn f(n: i32) { let i = 0; while i <s n : (i += 1) { nop; } }"
   "fn f(n: i32) { let i = 0; 'l: loop { if i <s n { nop; i = i + 1; br 'l; } } }"
+-- An empty block type `()` is the omitted one.
+#guard sameBinary "fn f() -> i32 { do () { 1 } }" "fn f() -> i32 { do { 1 } }"
+#guard sameBinary "fn f(c: i32) -> i32 { if c => () { 1; } else { 2; } }"
+  "fn f(c: i32) -> i32 { if c { 1; } else { 2; } }"
+#guard sameBinary "fn f() -> i32 { loop () { 4; } }" "fn f() -> i32 { loop { 4; } }"
 -- Not sugar: renaming locals, literal spelling, inferred annotations.
 #guard sameBinary "fn f(x: i32) -> i32 { x; }" "fn f(y: i32) -> i32 { y; }"
 #guard sameBinary "fn f() -> i32 { 16; }" "fn f() -> i32 { 0x10; }"

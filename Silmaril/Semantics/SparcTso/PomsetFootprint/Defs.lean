@@ -1,0 +1,147 @@
+module
+
+public import Silmaril.Semantics.SparcTso.Footprint.Defs
+
+/-!
+# SPARC TSO: footprints of pomsets
+
+Kavanagh–Brookes (arXiv:1711.00931v4) §3.4, global-write environments `Γ(P)` and
+Def. 3.4, the footprint `⟦P⟧_Λ` of a pomset `P` under `Λ ∈ Γ(P)`.
+
+Representation choices:
+
+* **Environments keep event identity.** The paper identifies `P` with its image
+  in `Λ ∈ Γ(P) = ⋃_{L ∈ Ls} Lin(P ∥ L)`, and the `Par` rule deletes actions *of
+  `P₂`*, which label lists cannot express when `P₁` and `P₂` share labels. An
+  environment is therefore a list of `Slot P`: an event `inl e` of `P` or a
+  foreign global write `inr (x, v)`. `Gamma P` holds when every event occurs exactly
+  once and the list respects `<_P`. This is a linearisation of `P ∥ L`, with `L`
+  the foreign writes in their order.
+* **`P = P₁;P₂` and `P = P₁ ∥ P₂` up to isomorphism.** The rules split `P` by a
+  predicate `D` on its events, with `P₁ = P↾D` and `P₂ = P↾¬D` (`Pomset.induced`).
+  For `Seq`, every `D`-event precedes every other event. For `Par`, no
+  `D`-event is comparable with another event. These are exactly the
+  decompositions of `P` as a sequential or parallel composition up to
+  isomorphism. Only finite pomsets have environments, so the paper's
+  infinite-left case of `;` does not arise.
+* **`Seq`.** `Λ = Λ₁;Λ₂`, where the events of `Λ₁` lie in `D` and those of
+  `Λ₂` do not. Each `Λᵢ` is moved to `Slot Pᵢ`, and foreign writes are kept
+  where they stand.
+* **`Act`.** The `Act` rule's environment is `Λ₁;{λ};Λ₂` with foreign writes
+  `Λ₁, Λ₂ ∈ Ls`.
+* **`Par`, disclosed reading.** `Λᵢ` keeps `Pᵢ`'s events and turns the *global
+  writes* of the other component into foreign writes. It deletes the other
+  component's reads, buffer writes **and `δ` actions**. The paper deletes only
+  reads and buffer writes, but then any `δ` of the other side would leave
+  `Λᵢ ∉ Γ(Pᵢ)`, since `Ls = lists(A_w)`. The rule also requires `τ₁ ⇑ τ₂`, so that
+  `τ₁ ∪ τ₂` is a state, as in Prop. 3.8.
+-/
+
+@[expose] public section
+
+namespace Silmaril.Semantics.SparcTso
+
+universe u u' v w
+
+open Pomset BState Footstep
+
+variable {Loc : Type v} {Val : Type w}
+
+/-- Positions of a global-write environment for `P`: an event of `P` or a foreign
+global write `x := v`. -/
+abbrev Slot (P : Pomset.{u} (Act Loc Val)) := P.E ⊕ (Loc × Val)
+
+namespace Slot
+
+variable {P : Pomset.{u} (Act Loc Val)}
+
+/-- The action at a position. -/
+def label : Slot P → Act Loc Val
+  | .inl e => P.label e
+  | .inr (x, v) => .write x v
+
+/-- Positions of the sub-pomset `P↾D` as positions of `P`. -/
+def lift (D : P.E → Prop) : Slot (P.induced D) → Slot P
+  | .inl e => .inl e.1
+  | .inr w => .inr w
+
+open Classical in
+/-- The `Par` projection onto `P↾D`: keep `D`-events; the other component's global
+writes become foreign writes and its other actions are deleted. -/
+noncomputable def parProj (D : P.E → Prop) : Slot P → Option (Slot (P.induced D))
+  | .inl e =>
+    if h : D e then some (.inl ⟨e, h⟩)
+    else match P.label e with
+      | .write x v => some (.inr (x, v))
+      | _ => none
+  | .inr w => some (.inr w)
+
+/-- Positions transported along an isomorphism `P ≅ Q`. -/
+def map {Q : Pomset.{u'} (Act Loc Val)} (e : Iso P Q) : Slot P → Slot Q :=
+  Sum.map e.toEquiv id
+
+end Slot
+
+/-- `Λ ∈ Γ(P)`: every event of `P` occurs exactly once in `Λ`, in an order extending `<_P`;
+the remaining entries are foreign global writes. -/
+def Gamma (P : Pomset.{u} (Act Loc Val)) (Λ : List (Slot P)) : Prop :=
+  (∀ e, ∃! i : Fin Λ.length, Λ.get i = .inl e) ∧
+    ∀ (i j : Fin Λ.length) (a b : P.E), Λ.get i = .inl a → Λ.get j = .inl b → P.lt a b → i < j
+
+variable [DecidableEq Loc]
+
+/-- Def. 3.4: `FP P Λ s` holds when `s ∈ ⟦P⟧_Λ`, the least family closed under:
+
+* `Act`: if `P = {λ}` and `Λ = Λ₁;P;Λ₂` with `Λ₁, Λ₂ ∈ Ls`, then
+  `⟦P⟧_Λ ⊇ ⟦Λ₁⟧* ◁ ⟦λ⟧ ◁ ⟦Λ₂⟧*`. (The paper writes `=`. `Act` is the only rule
+  that applies to a one-event pomset, which `FP.single_iff` checks.)
+* `Seq`: if `P = P₁;P₂` and `Λ = Λ₁;Λ₂`, then `⟦P₁⟧_{Λ₁} ◁ ⟦P₂⟧_{Λ₂} ⊆ ⟦P⟧_Λ`.
+* `Par`: if `P = P₁ ∥ P₂`, with `Λᵢ` as described in the module docstring,
+  `(σᵢ,τᵢ) ∈ ⟦Pᵢ⟧_{Λᵢ}`, `ζ(σᵢ)`, `ζ(τᵢ)`, `σ₁ ⇑ σ₂` and `τ₁ ⇑ τ₂`, then
+  `(σ₁ ∪ σ₂, τ₁ ∪ τ₂) ∈ ⟦P⟧_Λ`. -/
+inductive FP : (P : Pomset.{u} (Act Loc Val)) → List (Slot P) → Footstep Loc Val → Prop
+  | act (P : Pomset.{u} (Act Loc Val)) (e : P.E) (he : ∀ e', e' = e)
+      (L₁ L₂ : List (Loc × Val)) (s : Footstep Loc Val)
+      (hs : s ∈ seqFp (seqFp (envFp L₁) (P.label e).footprint) (envFp L₂)) :
+      FP P (L₁.map .inr ++ .inl e :: L₂.map .inr) s
+  | seq (P : Pomset.{u} (Act Loc Val)) (D : P.E → Prop)
+      (hD : ∀ a b, D a → ¬ D b → P.lt a b)
+      (Λ₁ : List (Slot (P.induced D))) (Λ₂ : List (Slot (P.induced fun e => ¬ D e)))
+      (s₁ s₂ : Footstep Loc Val)
+      (h₁ : FP (P.induced D) Λ₁ s₁) (h₂ : FP (P.induced fun e => ¬ D e) Λ₂ s₂)
+      (ok : SeqOk s₁ s₂) :
+      FP P (Λ₁.map (Slot.lift D) ++ Λ₂.map (Slot.lift _)) (s₁.seq s₂)
+  | par (P : Pomset.{u} (Act Loc Val)) (D : P.E → Prop)
+      (hD : ∀ a b, D a → ¬ D b → ¬ P.lt a b ∧ ¬ P.lt b a)
+      (Λ : List (Slot P)) (s₁ s₂ : Footstep Loc Val)
+      (h₁ : FP (P.induced D) (Λ.filterMap (Slot.parProj D)) s₁)
+      (h₂ : FP (P.induced fun e => ¬ D e) (Λ.filterMap (Slot.parProj _)) s₂)
+      (z₁ : Zeta s₁.1) (z₁' : Zeta s₁.2) (z₂ : Zeta s₂.1) (z₂' : Zeta s₂.2)
+      (c : Compat s₁.1 s₂.1) (c' : Compat s₁.2 s₂.2) :
+      FP P Λ (union s₁.1 s₂.1, union s₁.2 s₂.2)
+
+/-- The footprint `⟦P⟧_Λ`. -/
+def pomsetFp (P : Pomset.{u} (Act Loc Val)) (Λ : List (Slot P)) : Set (Footstep Loc Val) :=
+  {s | FP P Λ s}
+
+namespace PomsetFootprintExamples
+
+/-- `x̄:=1 → x:=1`, with events `0 : x̄:=1` and `1 : x:=1`. -/
+abbrev flushPomset : Pomset.{0} (Act Unit ℕ) where
+  E := Fin 2
+  lt a b := a.val < b.val
+  lt_irrefl _ := Nat.lt_irrefl _
+  lt_trans := Nat.lt_trans
+  label := ![.bufWrite () 1, .write () 1]
+
+/-- `δ ∥ δ`, with events `false` and `true` and no order. -/
+abbrev skipPar : Pomset.{0} (Act Unit ℕ) where
+  E := Bool
+  lt _ _ := False
+  lt_irrefl _ h := h
+  lt_trans h _ := h
+  label _ := .skip
+
+end PomsetFootprintExamples
+
+end Silmaril.Semantics.SparcTso

@@ -113,6 +113,7 @@ inductive Operand (layout : Layout) where
   | floatSub (operands : Core.Binary64.FloatOperands)
   | floatMul (operands : Core.Binary64.FloatOperands)
   | eqInt (left : NameRead layout) (right : Int)
+  | eqText (left : NameRead layout) (right : Core.Text)
   | scalarEquality (left right : NameRead layout)
   | dictionaryEquality (left right : NameRead layout)
   | binaryInt (op : IntegerOp) (left right : Operand layout)
@@ -1699,6 +1700,7 @@ def Operand.evalWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (
   | .floatSub operands => fun heap => withHeap heap (Closure.floatSub operands)
   | .floatMul operands => fun heap => withHeap heap (Closure.floatMul operands)
   | .eqInt left right => readHeap ops fun heap => (left.evalIn globals heap frame).bind (·.equalInt right)
+  | .eqText left right => readHeap ops fun heap => (left.evalIn globals heap frame).bind (·.compareScalar (.text right))
   | .scalarEquality left right => readHeap ops fun heap => do
     let first ← left.evalIn globals heap frame
     let second ← right.evalIn globals heap frame
@@ -2164,6 +2166,9 @@ inductive EvaluatesIn (globals : GlobalLookup) (frame : Frame layout) :
   | eqInt (heap : Heap) (left : NameRead layout) (right : Int) :
       EvaluatesIn globals frame heap (.eqInt left right)
         (withHeap heap ((left.evalIn globals heap frame).bind (·.equalInt right)))
+  | eqText (heap : Heap) (left : NameRead layout) (right : Core.Text) :
+      EvaluatesIn globals frame heap (.eqText left right)
+        (withHeap heap ((left.evalIn globals heap frame).bind (·.compareScalar (.text right))))
   | scalarEquality (heap : Heap) (left right : NameRead layout) :
       EvaluatesIn globals frame heap (.scalarEquality left right)
         (withHeap heap (do
