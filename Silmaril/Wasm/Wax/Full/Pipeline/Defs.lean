@@ -438,6 +438,15 @@ def referenceScopes (os : Lower.OwnerScopes) (r : Nat) : Lower.OwnerScopes :=
     partialRef := true
     topRun := r }
 
+/-- The plan's owners in the canonical order of `Provenance.ownerSequence`, walked over the
+plan's own items from the source (`Conditions.items`: field-level conditionals, and the
+statement-level ones of each body, in source order), not over the lowering's output. -/
+partial def planOwners (os : Lower.OwnerScopes) (is : List Conditions.Item) : List (Option Nat) :=
+  is.flatMap fun
+    | .cond k _ th el => os.ownerRun k true :: planOwners os th ++
+        ((el.map fun e => os.ownerRun k false :: planOwners os e).getD [])
+    | .body _ b => planOwners os b
+
 /-- The largest plan whose runs' references are lowered for the owner-run parity check;
 beyond it the parity is not checked (the isolated guard decides). -/
 def parityRunBound : Nat := 256
@@ -452,6 +461,10 @@ def ownerParity (o : Options) (m : Module Loc) (os : Lower.OwnerScopes) (t : Tex
     (prov : List Provenance.Piece) (complete : Bool) : Except String (Except String Unit) := do
   unless complete do throw "the provenance does not account for every emitted field"
   if os.runs > parityRunBound then throw s!"{os.runs} runs exceed the parity bound of {parityRunBound}"
+  -- The labels are anchored to the plan: the owners the provenance records, in canonical
+  -- order, must be the plan's, walked independently over its source items.
+  unless Provenance.ownerSequence prov == planOwners os (Conditions.items m) do
+    return .error "the provenance's owners differ from the plan's owners for the same conditionals"
   let mut refs : List (Nat × Provenance.Reference) := []
   let mut name0 : Option String := none
   for r in [0:os.runs] do

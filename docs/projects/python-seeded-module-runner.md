@@ -249,8 +249,7 @@ checked Seeded and Ordinary preparations use the same invocation on the
 projected reached session. Seeded keeps its normal write readback and
 issues a receipt only on a settled invocation. Thus exact prefixes 5 and
 6 of `testfunctions1.py` complete in Seeded with one receipt and no extra
-allocation. Its first protected discard still refuses, retaining that
-receipt. No protected permission or provisioning changed.
+allocation.
 
 Run `scripts/check-python-starred-list-assertion.py` with CPython 3.13.5,
 `--corpus <programs>` and `--output <json>`.
@@ -265,8 +264,19 @@ CPython formats the live function's `__module__` and `__qualname__`, which
 this profile does not model. Binding a handler target for this structured
 error remains unsupported; an unbound handler or bare re-raise uses the
 existing machine. Unsupported iterables, bad list witnesses, and unmodeled
-scalar-spread receivers are refusals, not catchable errors. No Seeded
-permission or stock exception provisioning was added. Run
+scalar-spread receivers are refusals, not catchable errors.
+
+Seeded shares only the failed scalar preparation for a resolved same-run
+published fixed-signature function, not successful iterable preparation or
+any linked-body entry. Saved defaults and collectors are excluded. The
+structured error carries the selected function and actual scalar; no call
+receipt is added. The existing handler machinery sees reached writes and
+looks up the actual filter, which remains unprovisioned by default. Thus
+`testfunctions1.py`'s default Seeded run retains the first receipt and
+raises `NameError` at `TypeError`. With just the stock class supplied
+explicitly it handles the first error (`x = 3`) and then refuses the
+separate three-actual positional call. Ordinary still finishes with
+`x = 4` in that explicit control. No stock provisioning changed. Run
 `scripts/check-python-protected-starred-discard.py` with the same flags.
 
 The rank-4 body rule accepts a message-free `assert f() == literal` with

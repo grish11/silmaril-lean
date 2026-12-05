@@ -126,6 +126,7 @@ inductive Builtin where
   | setClear (receiver : Address)
   | setPop (receiver : Address)
   | setUnion (receiver : Address)
+  | setIntersection (receiver : Address)
   | listAppend (receiver : Address)
   | listExtend (receiver : Address)
   | listClear (receiver : Address)
@@ -174,6 +175,7 @@ def Builtin.name : Builtin → String
   | .setRemove _ => "remove"
   | .setClear _ => "clear"
   | .setUnion _ => "union"
+  | .setIntersection _ => "intersection"
   | .listAppend _ => "append"
   | .listExtend _ => "extend"
   | .listClear _ | .dictClear _ => "clear"
@@ -274,7 +276,7 @@ def Value.address? : Value → Option Address
   | .list address | .tuple address | .dict address | .set address | .function address => some address
   | .builtin (.setAdd receiver) | .builtin (.setDiscard receiver)
   | .builtin (.setRemove receiver) | .builtin (.setClear receiver) | .builtin (.setPop receiver)
-  | .builtin (.setUnion receiver) => some receiver
+  | .builtin (.setUnion receiver) | .builtin (.setIntersection receiver) => some receiver
   | .builtin (.listAppend receiver) | .builtin (.listExtend receiver)
   | .builtin (.listClear receiver) | .builtin (.dictGet receiver)
   | .builtin (.listPop receiver) | .builtin (.listInsert receiver)
@@ -448,6 +450,7 @@ inductive Error where
   | setRemoveMissing
   | setPopEmpty
   | setUnionOperand (value : Value)
+  | setIntersectionOperand (value : Value)
   | setTruthUnsupported
   | stringStripCutsetType (kind : StringStrip) (value : Value)
   | listValueNotFound (method : Builtin) (value : Value)
@@ -602,7 +605,7 @@ def State.keyOf (state : State) (value : Value) : Except Error Key :=
   | .list _ | .dict _ | .set _ | .range _ | .stringElems _ => .error (.unhashableKey value)
   | .function address => .ok [.function address]
   | .builtin (.setAdd _) | .builtin (.setDiscard _) | .builtin (.setRemove _) | .builtin (.setClear _) | .builtin (.setPop _)
-  | .builtin (.setUnion _)
+  | .builtin (.setUnion _) | .builtin (.setIntersection _)
   | .builtin (.listAppend _) | .builtin (.listExtend _)
   | .builtin (.listClear _) | .builtin (.listPop _) | .builtin (.listInsert _) | .builtin (.dictGet _)
   | .builtin (.listRemove _) | .builtin (.listIndex _)
@@ -699,7 +702,7 @@ def fromExcept {α : Type} : Except Error α → Meaning α
 
 /-- Stock attributes admitted by the checked heap language. -/
 inductive Attribute where
-  | append | extend | clear | get | pop | insert | remove | index | popitem | setdefault | update | add | discard | union
+  | append | extend | clear | get | pop | insert | remove | index | popitem | setdefault | update | add | discard | union | intersection
   | snapshot (kind : DictSnapshot)
   | affix (kind : StringAffix)
   | removeAffix (kind : StringAffix)
@@ -716,6 +719,7 @@ def Attribute.bind : Attribute → Value → Option Builtin
   | .add, .set address => some (.setAdd address)
   | .discard, .set address => some (.setDiscard address)
   | .union, .set address => some (.setUnion address)
+  | .intersection, .set address => some (.setIntersection address)
   | .append, .list address => some (.listAppend address)
   | .extend, .list address => some (.listExtend address)
   | .clear, .list address => some (.listClear address)
@@ -761,6 +765,7 @@ def Attribute.name : Attribute → String
   | .add => "add"
   | .discard => "discard"
   | .union => "union"
+  | .intersection => "intersection"
   | .append => "append"
   | .extend => "extend"
   | .clear => "clear"
@@ -795,7 +800,7 @@ def Attribute.name : Attribute → String
 def Attribute.resolve (name : String) : Option Attribute :=
   let selectors : List Attribute :=
     [.append, .extend, .clear, .get, .pop, .insert, .remove, .index, .popitem, .setdefault, .update, .add, .discard,
-     .union, .snapshot .keys, .snapshot .values, .snapshot .items, .affix .prefix, .affix .suffix,
+     .union, .intersection, .snapshot .keys, .snapshot .values, .snapshot .items, .affix .prefix, .affix .suffix,
      .find, .rfind, .rindex, .count, .partition .first, .partition .last,
      .removeAffix .prefix, .removeAffix .suffix, .replace, .split .left, .split .right,
      .strip .both, .strip .left, .strip .right, .splitlines, .join, .format, .isspace, .elems,

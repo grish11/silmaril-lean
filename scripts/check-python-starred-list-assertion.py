@@ -101,7 +101,8 @@ def main():
         row = rows[label]
         assert stock[label]['error'] is None and row['error'] == ['NameError', "name 'TypeError' is not defined"], (label, row)
         assert row['entries'] == [0] and row['heap'] == row['seeded_heap'] == ['outside observations'], (label, row)
-        assert row['seeded_error'].endswith('.ModuleFailure.unsupported') and row['seeded_calls'] == [['a', True]], (label, row)
+        assert row['seeded_error'] == row['error'] and row['seeded_calls'] == [['a', True]], (label, row)
+        assert row['seeded_bindings'] == row['bindings'], (label, row)
     assert stock['pin_5']['entries'] == [['a', {'x': 1, 'y': 2}]]
     for label, row in rows.items():
         expected = stock[label]

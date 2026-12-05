@@ -826,6 +826,18 @@ def parityOf (src : String) (tamper : List Provenance.Piece → List Provenance.
     | ps => ps) with
   | some (.ok (.error _)) => true
   | _ => false
+-- The labels are anchored to the plan independently: a provenance whose side owner differs
+-- from the plan's fails before any reference is consulted.
+#guard match parityOf primaryThen (tamper := fun
+    | [.cond (_, ps) e, rest] => [.cond (some 1, ps) e, rest]
+    | ps => ps) with
+  | some (.ok (.error m)) => m == "the provenance's owners differ from the plan's owners for the same conditionals"
+  | _ => false
+#guard match parityOf ownerSiblings (tamper := fun
+    | [c, .func r [.node (_, t) e]] => [c, .func r [.node (some 1, t) e]]
+    | ps => ps) with
+  | some (.ok (.error m)) => m == "the provenance's owners differ from the plan's owners for the same conditionals"
+  | _ => false
 -- Incomplete provenance, or more runs than `parityRunBound`: not checked (the isolated
 -- guard decides).
 #guard match parityOf primaryThen (complete? := some false) with

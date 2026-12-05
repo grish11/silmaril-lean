@@ -61,6 +61,20 @@ inductive Piece where
   | hole
   deriving Inhabited, Repr, BEq
 
+/-- The owners a provenance records, in a canonical order: for each conditional (field
+level or statement level), its then-side owner, the owners inside it, then its else-side
+owner and the owners inside that; leaves contribute nothing. Compared with the same walk
+over the plan's own items (`Pipeline.planOwners`), it anchors the labels to the plan. -/
+partial def ownerSequence (ps : List Piece) : List (Option Nat) :=
+  ps.flatMap fun
+    | .cond (o, t) e => o :: ownerSequence t ++ ((e.map fun (eo, es) => eo :: ownerSequence es).getD [])
+    | .func _ nodes => stmtOwners nodes
+    | _ => []
+where
+  stmtOwners (ns : List StmtNode) : List (Option Nat) :=
+    ns.flatMap fun
+      | .node (o, t) e => o :: stmtOwners t ++ ((e.map fun (eo, es) => eo :: stmtOwners es).getD [])
+
 /-- A run's reference lowering: its fields and their provenance. -/
 abbrev Reference := List Text.ModuleField × List Piece
 
@@ -168,7 +182,14 @@ partial def checkStmts (refs : Refs) (at_ : String) (i : Nat) (address : List (N
       let (rfs, rps) ← refs o
       let (some rf, some rp) := (rfs[i]?, rps[i]?) | throw s!"{where_}: run {o}'s reference has no field here"
       let .func _ rnodes := rp | throw s!"{where_}: run {o}'s reference has no function piece here"
-      let (rcontent, rown, _) ← navigate s!"{where_} in run {o}'s reference" o (← body? where_ rf) rnodes addr
+      let rbody ← body? where_ rf
+      -- Sibling alignment: the owner's reference has the same statement conditionals at
+      -- this level as the combined output, so the ordinal addresses the same node.
+      let rparent ← if address.isEmpty then pure rbody else
+        (·.1) <$> navigate s!"{where_} in run {o}'s reference" o rbody rnodes address
+      unless (levelNodes rparent).length == ln.length do
+        throw s!"{where_}: run {o}'s reference has {(levelNodes rparent).length} statement conditionals at this level, the combined output {ln.length}"
+      let (rcontent, rown, _) ← navigate s!"{where_} in run {o}'s reference" o rbody rnodes addr
       unless rown == some o do throw s!"{where_}: run {o}'s reference did not lower this side itself"
       unless (← renderSeq (maskBranches content)) == (← renderSeq (maskBranches rcontent)) do
         throw s!"{where_}: differs from run {o}'s reference"

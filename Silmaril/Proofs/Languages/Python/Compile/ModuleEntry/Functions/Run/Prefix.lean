@@ -38,6 +38,7 @@ theorem prepareProtectedStarredDiscard_scalar (session : Core.Module.Functions.S
     prepareProtectedStarredDiscard session table name (.inr value) =
       .error (.raised (.starredArgumentNotIterable closure value)) := by
   cases value <;> simp [prepareProtectedStarredDiscard, prepareStarredCall, protectedStarredNonList,
+    protectedStarredNonListWith,
     target, embed, Core.Closure.Value.scalar?, resolved]
 
 theorem lowerInstructions_scalarPrefix {scope : Source.Scope} (tree : Source.ScopeTree) (key : Nat)

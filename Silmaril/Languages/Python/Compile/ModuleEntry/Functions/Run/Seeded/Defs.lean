@@ -2002,6 +2002,32 @@ def settleTryCall (before : TryReached) (space : Namespace) (recordEscape : Bool
     let escaped := if recordTuple then item.returnedFunctions ++ escaped else escaped
     ⟨{ rest with globals := (applyBinding reached binding).moduleGlobals, escaped }, .ok ()⟩
 
+def protectedStarredSignature {layout : Core.Closure.Layout}
+    (definition : Core.Closure.Dispatch.Definition Core.Closure.Executor.Body layout) : Bool :=
+  !definition.collectPositionals && definition.savedPositionals.isNone
+
+/-- Only the pre-entry scalar failure is shared. In particular neither an
+iterable spread nor a linked body is dispatched by this bridge. -/
+def protectedStarredFailure (space : Namespace) (context : CallContext) (callee : String)
+    (spread : Sum String Core.Module.Value) : ModuleFailure :=
+  match readStarredName space context.heap callee with
+  | .error failure => failure
+  | .ok selected =>
+    let readSpread := spread.elim (readStarredName space context.heap) (fun actual => .ok (some (embed actual)))
+    match readSpread with
+    | .error failure => failure
+    | .ok actual =>
+      match selected, actual with
+      | some (.function closure), some argument =>
+        if closure ∈ context.published then
+          match protectedStarredNonListWith context.table protectedStarredSignature (.function closure) argument with
+          | .raised error => .raised (.runtime error)
+          | .codeFault (.missingCode key) => .directCallFault (.missingCode key)
+          | .codeFault (.layoutMismatch expected actual) => .directCallFault (.layoutMismatch expected actual)
+          | _ => .unsupported
+        else .unsupported
+      | _, _ => .unsupported
+
 def tryCallStep {scope : Scope} (space : Namespace) (context : CallContext)
     (enter : TryReached → Option ModuleFailure → ExceptionalTry.Plan (TryStep scope) →
       ExceptionalTry.Outcome TryReached ModuleFailure)
@@ -2050,7 +2076,9 @@ def tryCallStep {scope : Scope} (space : Namespace) (context : CallContext)
       let (raised, reached) := recordFreshStop (inactiveBody && active.isNone && directExhaustion before.heap globals plan) heap error
       settleTryCall before current false { item with binding := .error (.raised (.runtime raised)) } reached
     | _ => settleTryCall before current false item heap
-  | .starredDiscard .. => ⟨before, .error .unsupported⟩
+  | .starredDiscard callee spread =>
+    let failure := protectedStarredFailure current context callee spread
+    settleTryCall before current false ⟨.error failure, [], none⟩ before.heap
   | .flat destination name arguments =>
     let (item, heap) := observeFlatCallIn current context destination name arguments
     settleTryCall before current true item heap

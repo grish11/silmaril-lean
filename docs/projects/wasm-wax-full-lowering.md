@@ -1185,6 +1185,14 @@ precedence unchanged.
   not lowered), the top level the run's. The lowered run is checked to the end of its
   body, as in the combined lowering. A placeholder takes the place of a statement side
   that has no recording.
+- **Labels anchored to the plan.** Before any reference is consulted, the owners the
+  provenance records (`Provenance.ownerSequence`, in a canonical order: each
+  conditional's then-owner, the owners inside it, then its else-owner and those inside
+  that) must equal the plan's owners walked independently over the plan's own source
+  items (`planOwners` over `Conditions.items`: field-level conditionals and each body's
+  statement-level ones, in source order). The labels are therefore not trusted from the
+  lowering's output alone; a provenance with a side owner other than the plan's fails
+  (`Pipeline.Tests`, field-level and statement-level).
 - **Hardened checks** (`checkOwnerParity`).
   - Every side present in the combined output is checked against its owner's reference
     even when it is empty: the owner must have lowered that side itself, with the same
@@ -1192,6 +1200,9 @@ precedence unchanged.
     (`descend`).
   - Statement navigation requires the reference to have selected every ancestor on the
     path.
+  - Sibling alignment: before navigating to a statement side, the owner's reference must
+    have the same number of statement conditionals as the combined output at that
+    side's parent level, so the ordinal names the same node.
   - `Pipeline.Provenance.Tests` pins empty, foreign and ancestor cases.
   - `Pipeline.Tests` pins the plan-derived labels at the integration boundary: the
     provenance of `primary_then`, of each of its run references, and of `siblings`.
