@@ -3,6 +3,7 @@ module
 public import Silmaril.Languages.Starlark.Lists.GoSet.Remove.Operational.Defs
 import Silmaril.Languages.Starlark.Lists.GoSet.Discard.Thms
 import Silmaril.Languages.Starlark.Lists.GoSet.Runtime.Thms
+import Silmaril.Languages.Starlark.Lists.GoSet.Snapshot.Thms
 
 public section
 
@@ -47,14 +48,6 @@ theorem removeAt_missing {state : State} {address : Address} {key : Value} {memb
     (plan : PlansDiscard members key (.ok none)) : removeAt address key state = .error .setRemoveMissing state :=
   (removes_iff ..).mp (.fault (.live cell) inactive (.missing plan))
 
-private theorem validated_bound {fuel : Nat} {members : List Value} {codes : List ScalarKey}
-    (valid : Snapshot.CodesMembers fuel members (.ok codes)) : members.length ≤ fuel := by
-  induction members generalizing fuel codes with
-  | nil => simp
-  | cons first rest ih =>
-    cases valid with
-    | cons _ checked => simpa using Nat.succ_le_succ (ih checked)
-
 theorem removeAt_hit_alias {state : State} {address : Address} {key : Value} {members next : List Value}
     (cell : state.heap[address]? = some ⟨.set members, false⟩) (inactive : address ∉ state.iterators)
     (plan : PlansDiscard members key (.ok (some next))) :
@@ -71,6 +64,6 @@ theorem removeAt_hit_alias {state : State} {address : Address} {key : Value} {me
     discardAt_remove_alias cell inactive plan
   refine ⟨final, remove.trans (discard.symm.trans ran), ran, shorter, ?_, read, others, size, bindings, slots, iterators⟩
   cases plan with
-  | result _ stored _ => exact validated_bound stored
+  | result _ stored _ => exact Snapshot.codesMembers_bound stored
 
 end Silmaril.Proofs.Languages.Starlark.Lists.GoSet

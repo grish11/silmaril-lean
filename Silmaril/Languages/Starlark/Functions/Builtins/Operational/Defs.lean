@@ -21,6 +21,7 @@ public import Silmaril.Languages.Starlark.Functions.Builtins.StringStrip.Operati
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringWhitespace.Operational.Defs
 public import Silmaril.Languages.Starlark.Lists.GoSet.Add.Operational.Defs
 public import Silmaril.Languages.Starlark.Lists.GoSet.Remove.Operational.Defs
+public import Silmaril.Languages.Starlark.Lists.GoSet.Clear.Operational.Defs
 public import Silmaril.Languages.Starlark.Lists.Iteration.Operational.Defs
 public import Silmaril.Languages.Starlark.Lists.Operational.Defs
 
@@ -475,6 +476,8 @@ inductive Invokes (state : State) : Builtin → Actual → Outcome Lists.Value �
       GoSet.Adds state address key out → Invokes state (.setAdd address) ⟨[key], []⟩ out
   | setDiscard {address : Address} {key : Lists.Value} {out : Outcome Lists.Value} :
       GoSet.Discards state address key out → Invokes state (.setDiscard address) ⟨[key], []⟩ out
+  | setClear {address : Address} {out : Outcome Lists.Value} :
+      GoSet.Clears state address out → Invokes state (.setClear address) ⟨[], []⟩ out
   | setRemove {address : Address} {key : Lists.Value} {out : Outcome Lists.Value} :
       GoSet.Removes state address key out → Invokes state (.setRemove address) ⟨[key], []⟩ out
   | listAppend {address : Address} {value : Lists.Value} {out : Outcome Lists.Value} :

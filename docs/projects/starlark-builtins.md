@@ -264,9 +264,9 @@ retires the remaining iterators on return or error. A frozen table can be
 iterated without counting a mutable guard.
 [Pinned set](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/value.go#L1229-L1238) · [Hash-table guard](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/hashtable.go#L330-L340) · [Iterator](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/hashtable.go#L393-L418) · [Compiler](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/internal/compile/compile.go#L1174-L1195) · [Interpreter](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/interp.go#L397-L425) · [Deferred cleanup](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/interp.go#L105-L112)
 
-The checked snapshot is safe to traverse: frozen sets reject edits, and
-`set.add`, `set.discard`, and `set.remove` reject edits to any set with an
-active address guard.
+The checked snapshot is safe to traverse: no method can edit a frozen set
+or a set with an active address guard. An empty `set.clear` can succeed
+under either guard, but it never writes.
 Unfrozen acquisitions install one address guard
 per loop; nested aliases own separate cursors and duplicate guards. A
 frozen acquisition installs no guard. `acquiresSet_iff` gives exact typed
@@ -290,7 +290,7 @@ The opt-in still affects only stock `set` name resolution.
 A saved method and other aliases see the same cell; exporting the method
 also freezes its receiver. The opt-in flag still only gates resolution of
 the stock `set` name. `.add` on a non-set receiver is a missing attribute;
-the checked set method surface is `add`, `discard`, and `remove`.
+the checked set method surface is `add`, `discard`, `remove`, and `clear`.
 
 The ordinary call path evaluates the callee and then the admitted arguments
 and spreads. Their faults win over builtin checks. `add` rejects keywords,
@@ -386,6 +386,46 @@ bound and same-cell update. `removeAt_preserves_discard_fault` and
 `removeAt_missing` separate all earlier faults from a validated miss.
 Stock constructor options and admitted key families are unchanged.
 [Rules and proof](../../Silmaril/Languages/Starlark/Lists/GoSet/Remove/Thms.lean) · [Same-source oracle](../../scripts/starlark/unicode/README.md#bound-setremove)
+
+### Bound `set.clear`
+
+The `.clear` selector still dispatches to the existing list and dictionary
+methods on those receivers. On a set it binds the actual address, so aliases
+and saved methods share the same reached cell. After ordinary callee and
+argument evaluation and admitted spread expansion, reject keywords, then
+require zero positional values. These checks apply even to an empty set.
+
+The pinned Go wrapper then checks `Len()`: a bound call on an empty set
+returns `None` without checking mutability, even if empty and frozen or
+actively iterated. This is not the contract of Go's host `Set.Clear`.
+For nonempty sets, Go checks frozen before active iteration, then clears
+in place and returns `None`.
+[Pinned method](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L2214-L2225) · [Guard and clear](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/hashtable.go#L330-L354)
+
+The checked method first reads the typed receiver. An empty snapshot is a
+no-op with the exact same state, independent of the guards. A nonempty
+snapshot takes the ordinary frozen/active guard path, then validates at most
+1,024 scalar members before replacing only that cell with an empty set.
+It refuses malformed or larger host snapshots even though Go can clear its
+wider tables without inspecting keys. This is a checked profile bound, not a
+Go bucket or timing bound. Every fault preserves the reached state, including
+effects from the receiver and arguments. Clearing again is a no-op; iteration,
+membership, rendering and subsequent additions see the surviving address
+and start from an empty member sequence.
+
+Go resets bucket contents (including overflow links), the insertion chain,
+and the length; the initialized primary allocation is retained. The checked
+heap does not expose bucket allocation or history. One observable difference
+outside the scalar profile is Go's `remove([])` after clearing a once-populated
+table (hash fault) versus clearing a virgin table (miss); both remain explicit
+unhashable-key refusals in the checked profile. No key, constructor, or
+iterable boundary is widened.
+
+`clears_iff` gives exact outcome and state agreement; `clearAt_empty` and
+`clearAt_nonempty_alias` establish empty success, same-cell replacement,
+frame and idempotence. The guard rules and call correspondence establish
+priority and argument effect preservation.
+[Rules and proof](../../Silmaril/Languages/Starlark/Lists/GoSet/Clear/Thms.lean) · [Same-source oracle](../../scripts/starlark/unicode/README.md#bound-setclear)
 
 ### Ordered set text
 

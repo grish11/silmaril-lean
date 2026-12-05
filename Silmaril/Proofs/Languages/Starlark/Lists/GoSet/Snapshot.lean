@@ -117,4 +117,12 @@ theorem contains_iff (heap : Heap) (address : Address) (key : Value) (out : Exce
         | ok codes => simpa [contains, read, q, r, bind, Except.bind] using
             Contains.result obs coded (r ▸ scan) decide_eq_true_iff
 
+theorem codesMembers_bound {fuel : Nat} {members : List Value} {codes : List ScalarKey}
+    (valid : CodesMembers fuel members (.ok codes)) : members.length ≤ fuel := by
+  induction members generalizing fuel codes with
+  | nil => simp
+  | cons first rest ih =>
+    cases valid with
+    | cons _ checked => simpa using Nat.succ_le_succ (ih checked)
+
 end Silmaril.Proofs.Languages.Starlark.Lists.GoSet.Snapshot

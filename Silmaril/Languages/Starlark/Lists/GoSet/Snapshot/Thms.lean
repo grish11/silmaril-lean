@@ -23,6 +23,10 @@ theorem codesMembers_iff (fuel : Nat) (members : List Value) (out : Except Error
     CodesMembers fuel members out ↔ memberCodes fuel members = out :=
   Proofs.Languages.Starlark.Lists.GoSet.Snapshot.codesMembers_iff fuel members out
 
+theorem codesMembers_bound {fuel : Nat} {members : List Value} {codes : List ScalarKey}
+    (valid : CodesMembers fuel members (.ok codes)) : members.length ≤ fuel :=
+  Proofs.Languages.Starlark.Lists.GoSet.Snapshot.codesMembers_bound valid
+
 theorem contains_iff (heap : Heap) (address : Address) (key : Value) (out : Except Error Bool) :
     Contains heap address key out ↔ contains heap address key = out :=
   Proofs.Languages.Starlark.Lists.GoSet.Snapshot.contains_iff heap address key out
