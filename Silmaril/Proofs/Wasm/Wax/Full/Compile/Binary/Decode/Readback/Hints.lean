@@ -47,8 +47,8 @@ open Silmaril.Wasm.Wax.Full
   H.filter fun e => decide (lo ≤ e.1) && decide (e.1 < hi)
 
 /-- The hints at offset `off`, in table order (what `takeHints off` collects). -/
-@[expose] def pick (off : Nat) (H : List (Nat × Hints Nat)) : List (Hints Nat) :=
-  H.filterMap fun (o, h) => if o = off then some h else none
+@[expose, reducible] def pick (off : Nat) (H : List (Nat × Hints Nat)) : List (Hints Nat) :=
+  hintsAt off H
 
 @[simp] theorem shiftH_nil (p : Nat) : shiftH p [] = [] := rfl
 
@@ -120,7 +120,7 @@ theorem pick_window (H : List (Nat × Hints Nat)) {off lo hi : Nat} (h₁ : lo �
   | nil => rfl
   | cons e H ih =>
     obtain ⟨o, x⟩ := e
-    simp only [window, pick, List.filter_cons] at ih ⊢
+    simp only [window, pick, hintsAt, List.filter_cons] at ih ⊢
     by_cases ho : o = off
     · subst ho; simp [h₁, h₂, ih]
     · by_cases hw : lo ≤ o ∧ o < hi
@@ -131,17 +131,20 @@ theorem pick_window (H : List (Nat × Hints Nat)) {off lo hi : Nat} (h₁ : lo �
 
 theorem pick_out {off : Nat} {L : List (Nat × Hints Nat)} (h : ∀ e ∈ L, e.1 ≠ off) :
     pick off L = [] := by
-  simp only [pick, List.filterMap_eq_nil_iff]
+  simp only [pick, hintsAt, List.filterMap_eq_nil_iff]
   intro e he; obtain ⟨o, x⟩ := e; simp [h _ he]
 
 /-! ## Reading with a hint table -/
 
 /-- `d` reads exactly `bs` and returns `a` from the cursors that carry the hint table `H` and
-stand at hint offset `p`; it attaches hints at the offsets `ms`, in this order, and leaves
+stand at hint offset `p`. A cursor's table need only agree with `H` offset by offset
+(`pick`): its order, and so any permutation of a table with distinct offsets, does not
+matter. `d` attaches hints at the offsets `ms`, in this order, and leaves
 the rest of the cursor unchanged. -/
 @[expose] def ReadsH {α : Type} (H : Array (Nat × Hints Nat)) (p : Nat) (d : Dec α)
     (bs : List UInt8) (a : α) (ms : List Nat) : Prop :=
-  ∀ (c : Cursor) (rest : List UInt8), c.hints = H → c.origin + c.pos = p →
+  ∀ (c : Cursor) (rest : List UInt8), (∀ off, pick off c.hints.toList = pick off H.toList) →
+    c.origin + c.pos = p →
     c.pos ≤ c.bytes.size → c.rest = bs ++ rest →
     d.run c = .ok (a, { c with pos := c.pos + bs.length, matched := c.matched ++ ms.toArray })
 
@@ -185,7 +188,7 @@ theorem readsH_takeHints {α : Type} {H : Array (Nat × Hints Nat)} {p : Nat}
       ((if ws = [] then [] else [p]) ++ ms) := by
   intro c rest hh ho hp hc
   have hw' : (c.hints.toList.filterMap fun (o, h) => if o = c.origin + c.pos then some h else none)
-      = ws := by rw [hh, ho]; exact hw
+      = ws := by rw [← hw, ← ho, ← hh]; rfl
   by_cases hn : ws = []
   · have := h c.pos c rest hh ho hp hc
     simp only [hn, ↓reduceIte, List.nil_append]
@@ -306,7 +309,7 @@ theorem pick_entry {H : Array (Nat × Hints Nat)} {p n : Nat} {w : Option (Hints
   | some h =>
     simp only [entryOpt, Option.toList_some, List.map_cons, List.map_nil, List.cons_append,
       List.nil_append, shiftH_cons, Nat.add_zero]
-    simp only [pick, List.filterMap_cons, ↓reduceIte] at hout ⊢
+    simp only [pick, hintsAt, List.filterMap_cons, ↓reduceIte] at hout ⊢
     rw [hout]
 
 theorem ms_entry (w : Option (Hints Nat)) (p : Nat) (M : List Nat) :
@@ -847,26 +850,82 @@ theorem checkHints_ok (c : Cursor) (h : ∀ x ∈ c.hints.toList, x.1 ∈ c.matc
     have hm : o ∈ c.matched := Array.mem_def.mpr (h _ hx)
     simp [StateT.run, hm, StateT.pure, pure, Except.pure]
 
-/-- An expression of the hinted fragment decodes from its writer bytes with the writer's own
-hint table: `exprOf` rebuilds every `hinted` node and leaves no hint unmatched. -/
-theorem exprOf_expr_hints (e : List BInstr) (hf : HFits.instrs e) {o : Out}
-    (h : (Binary.expr e).run {} = .ok ((), o)) : exprOf ⟨o.bytes⟩ o.hints = .ok e := by
+theorem pick_ne_nil_of_mem {L : List (Nat × Hints Nat)} {x : Nat × Hints Nat} (hx : x ∈ L) :
+    pick x.1 L ≠ [] := by
+  simp only [pick, hintsAt, ne_eq, List.filterMap_eq_nil_iff, not_forall]
+  exact ⟨x, hx, by simp⟩
+
+theorem exists_of_pick_ne_nil {L : List (Nat × Hints Nat)} {off : Nat} (h : pick off L ≠ []) :
+    ∃ y ∈ L, y.1 = off := by
+  simp only [pick, hintsAt, ne_eq, List.filterMap_eq_nil_iff, not_forall] at h
+  obtain ⟨⟨o, x⟩, hy, hs⟩ := h
+  by_cases ho : o = off
+  · exact ⟨(o, x), hy, ho⟩
+  · simp [ho] at hs
+
+/-- **Readback with any agreeing hint table.** An expression of the hinted fragment decodes
+from its writer bytes, at origin `k`, with any hint table that agrees offset by offset
+(`pick`) with the writer's table moved `k` bytes on. The table's order does not matter: see
+`pick_perm` for permutations of tables with distinct offsets. -/
+theorem exprOf_expr_hints_agree (e : List BInstr) (hf : HFits.instrs e) {o : Out}
+    (h : (Binary.expr e).run {} = .ok ((), o)) (k : Nat) {H : Array (Nat × Hints Nat)}
+    (hH : ∀ off, pick off H.toList = pick off (shiftH k o.hints.toList)) :
+    exprOf ⟨o.bytes⟩ H k = .ok e := by
   obtain ⟨bs, E, eb, hE, rb⟩ := rbh_expr e hf
   have ho := eb {}
   rw [h] at ho
   cases ho
-  simp only [List.size_toArray, List.length_nil, shiftH_zero,
-    Array.empty_append] at *
-  have hw : window E 0 (0 + bs.length) = shiftH 0 E := by
-    rw [shiftH_zero, Nat.zero_add]; exact window_in fun x hx => ⟨Nat.zero_le _, hE x hx⟩
-  have hrd := rb E.toArray 0 (by simpa using hw)
-    { bytes := ⟨bs.toArray⟩, hints := E.toArray } [] rfl (by simp) (by simp) (by simp [Cursor.rest])
-  have hck := checkHints_ok (Cursor.mk ⟨bs.toArray⟩ bs.length 0 E.toArray
-    (E.map fun x => x.1).toArray) (fun x hx => List.mem_map.mpr ⟨x, hx, rfl⟩)
+  simp only [List.size_toArray, List.length_nil, shiftH_zero, Array.empty_append] at *
+  have hw : window (shiftH k E).toArray.toList k (k + bs.length) = shiftH k E := by
+    simpa using window_shiftH_in (q := k) hE (Nat.le_refl _) (Nat.le_refl _)
+  have hrd := rb (shiftH k E).toArray k hw
+    { bytes := ⟨bs.toArray⟩, hints := H, origin := k } [] (by simpa using hH) (by simp)
+    (by simp) (by simp [Cursor.rest])
+  have hck := checkHints_ok (Cursor.mk ⟨bs.toArray⟩ bs.length k H
+    (E.map fun x => k + x.1).toArray) (fun x hx => by
+      have hn := pick_ne_nil_of_mem hx
+      rw [hH] at hn
+      obtain ⟨y, hy, hyx⟩ := exists_of_pick_ne_nil hn
+      obtain ⟨y', hy', rfl⟩ := mem_shiftH hy
+      exact List.mem_map.mpr ⟨y', hy', hyx⟩)
   simp only [StateT.run] at hrd hck
   simp [exprOf, run, StateT.run, bind, StateT.bind, Except.bind, hrd, pure, StateT.pure,
     Except.pure, ByteArray.size]
   rw [hck]; simp
+
+/-- An expression of the hinted fragment decodes from its writer bytes with the writer's own
+hint table: `exprOf` rebuilds every `hinted` node and leaves no hint unmatched. -/
+theorem exprOf_expr_hints (e : List BInstr) (hf : HFits.instrs e) {o : Out}
+    (h : (Binary.expr e).run {} = .ok ((), o)) : exprOf ⟨o.bytes⟩ o.hints = .ok e :=
+  exprOf_expr_hints_agree e hf h 0 (fun _ => by simp)
+
+/-- Permuting a table whose offsets are distinct leaves every `pick` unchanged. -/
+theorem pick_perm {L L' : List (Nat × Hints Nat)} (hp : L.Perm L') (hd : (L.map (·.1)).Nodup)
+    (off : Nat) : pick off L = pick off L' := by
+  have hpp : (pick off L).Perm (pick off L') := hp.filterMap _
+  have hle : ∀ M : List (Nat × Hints Nat), (M.map (·.1)).Nodup → (pick off M).length ≤ 1 := by
+    intro M hM
+    induction M with
+    | nil => simp [pick, hintsAt]
+    | cons x M ih =>
+      obtain ⟨o, h⟩ := x
+      simp only [List.map_cons, List.nodup_cons] at hM
+      by_cases ho : o = off
+      · subst ho
+        have : pick o M = [] := pick_out fun y hy hyo =>
+          hM.1 (List.mem_map.mpr ⟨y, hy, hyo⟩)
+        have e : pick o ((o, h) :: M) = h :: pick o M := by simp [pick, hintsAt]
+        rw [e, this]; simp
+      · simpa [pick, hintsAt, ho] using ih hM.2
+  have h1 := hle L hd
+  have h2 : (pick off L').length ≤ 1 := hpp.length_eq ▸ h1
+  match hx : pick off L, hy : pick off L' with
+  | [], [] => rfl
+  | [a], [b] => rw [hx, hy] at hpp; simpa using hpp
+  | [], _ :: _ => rw [hx, hy] at hpp; exact absurd hpp.length_eq (by simp)
+  | _ :: _, [] => rw [hx, hy] at hpp; exact absurd hpp.length_eq (by simp)
+  | _ :: _ :: _, _ => rw [hx] at h1; simp at h1
+  | [_], _ :: _ :: _ => rw [hy] at h2; simp at h2
 
 /-! ## The shape `attachHints` produces -/
 

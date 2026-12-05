@@ -167,6 +167,12 @@ end
 /-- Hints sorted by strictly increasing ordinal (the order `Target.detachHints` produces). -/
 def HintsSorted (hs : List (Nat × Target.Hints Nat)) : Prop := hs.Pairwise fun a b => a.1 < b.1
 
+/-- The hints a table holds at body offset `off`, in table order: what the decoder's
+`takeHints off` collects. Two tables with the same `hintsAt` at every offset are
+indistinguishable to the decoder. -/
+def hintsAt (off : Nat) (H : List (Nat × Target.Hints Nat)) : List (Target.Hints Nat) :=
+  H.filterMap fun (o, h) => if o = off then some h else none
+
 /-! ## Instructions: the writer's acceptance conditions -/
 
 def Fits.blockType : Option (Target.BlockType Target.Spelling.binary) → Prop
