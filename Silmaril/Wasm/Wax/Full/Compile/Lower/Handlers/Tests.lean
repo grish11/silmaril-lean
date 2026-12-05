@@ -83,9 +83,9 @@ which must stay last because it takes every method call nobody claimed as a
 struct-field call. -/
 def elabCfg (refSub : Option (RefType → RefType → Bool) := none) : Elab.Config :=
   { Elab.config with
-    lanes := [Elab.Control.lane, Elab.Methods.lane, Handlers.laneWith refSub, Elab.DirectCall.lane] }
+    lanes := [Elab.Control.lane, Elab.Methods.lane, Handlers.laneWith refSub, Elab.Calls.lane] }
 def lowerLanes : List LowerLane :=
-  [Lower.Control.lane, Lower.Methods.lane, Handlers.lane, Lower.DirectCall.lane]
+  [Lower.Control.lane, Lower.Methods.lane, Handlers.lane, Lower.Calls.lane]
 
 /-! ## A WAT printer for the instructions these tests produce -/
 

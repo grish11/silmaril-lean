@@ -122,6 +122,6 @@ def elabLane (h : Hooks) (i : Instr Loc) : ElabM (Option TypedInstr) := do
     return some <| mk (.while_ l c' step' ⟨b', body.loc⟩) #[]
   | _ => return none
 
-def lane : ElabLane := { name := "control", run := elabLane }
+def lane : ElabLane := ⟨"control", elabLane⟩
 
 end Silmaril.Wasm.Wax.Full.Elab.Control

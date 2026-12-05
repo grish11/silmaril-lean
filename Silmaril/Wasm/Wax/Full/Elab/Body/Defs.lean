@@ -134,8 +134,8 @@ partial def elabWith (cfg : Config) (i : Instr Loc) : ElabM TypedInstr := do
 elaborate it and check it against the expected type. -/
 partial def elabCheckedWith (cfg : Config) (e : IValType) (i : Instr Loc) : ElabM TypedInstr := do
   let hooks := mkHooks cfg
-  for l in cfg.lanes do
-    if let some r ← l.runChecked hooks e i then return r
+  for ck in cfg.checked do
+    if let some r ← ck hooks e i then return r
   let i' ← elabWith cfg i
   checkWith hooks i.info (← one i') e
   return i'

@@ -101,9 +101,6 @@ structure ElabLane where
   name : String
   /-- Elaborate an owned instruction, or decline with `none` without changing state. -/
   run : Hooks → Instr Loc → ElabM (Option TypedInstr)
-  /-- Elaborate an owned instruction in check position against an expected type, or
-  decline. A lane without a check mode leaves the default. -/
-  runChecked : Hooks → IValType → Instr Loc → ElabM (Option TypedInstr) := fun _ _ _ => pure none
 
 /-- `val_lub` of two values: equal types join; flexible numbers unify as the arithmetic
 operators do; references are joined by `RefOps.join`. Returns the joined value's cell:
@@ -213,11 +210,14 @@ def seqWith (recur : Instr Loc → ElabM TypedInstr) (body : List (Instr Loc)) :
 /-- A lane written against the `elab? (recur) i` signature. -/
 def ElabLane.ofRecur (name : String)
     (f : (Instr Loc → ElabM TypedInstr) → Instr Loc → ElabM (Option TypedInstr)) : ElabLane :=
-  { name, run := fun h i => f h.elabInstr i }
+  ⟨name, fun h i => f h.elabInstr i⟩
 
 /-- What the dispatcher runs with: the lanes in order, and the reference operations. -/
 structure Config where
   lanes : List ElabLane := []
   refs : RefOps := {}
+  /-- Check modes (`check_instruction`) of the lanes that have one: elaborate an owned
+  instruction against an expected type, or decline. -/
+  checked : List (Hooks → IValType → Instr Loc → ElabM (Option TypedInstr)) := []
 
 end Silmaril.Wasm.Wax.Full.Elab

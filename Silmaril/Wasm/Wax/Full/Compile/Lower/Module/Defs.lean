@@ -139,9 +139,23 @@ def reorderImports (fs : List Text.ModuleField) : List Text.ModuleField :=
     (seenDef || isDefiningField f, need || (seenDef && isImportField f))) (false, false)).2
   if needs then fs.filter isImportField ++ fs.filter (!isImportField ·) else fs
 
+/-- `register_function`: each function's reference type name (declared, or the
+synthesized `<func:f>` of an inline signature) and whether references to it are exact. -/
+def funcRefsOf (fields : List (Located (ModuleField Loc))) : List (String × String × Bool) :=
+  fields.flatMap fun f => match f.desc with
+    | .func n typ _ _ _ => [(n.desc, (typ.map (·.desc)).getD s!"<func:{n.desc}>", false)]
+    | .import_ _ d => imp d.desc
+    | .importGroup _ ds => ds.flatMap (imp ·.desc)
+    | _ => []
+where
+  imp (d : ImportDecl) : List (String × String × Bool) := match d.kind with
+    | .func typ _ exact => [(d.id.desc, (typ.map (·.desc)).getD s!"<func:{d.id.desc}>", exact)]
+    | _ => []
+
 /-- `module_`: elaborate and lower a whole module. -/
 def lowerModule (m : Module Loc) (opts : ModuleOptions := {}) : Except String Text.Module := do
   let (types, env0) ← collectEnv m
+  let cfg := configFor (funcRefsOf m)
   let remap : String → String := id
   let mut env := env0
   let mut out : List Text.ModuleField := []
@@ -155,16 +169,16 @@ def lowerModule (m : Module Loc) (opts : ModuleOptions := {}) : Except String Te
     | .func n typ sign (label, body) attrs =>
       let s ← funcSigOf types typ sign
       let params := s.params.map (·.desc)
-      let (typed, store) ← liftDiag (Elab.run env (elabFunc params s.results body f.loc label))
+      let (typed, store) ← liftDiag (Elab.run env (elabFuncWith cfg params s.results body f.loc label))
       let field ← lowerFunc ⟨store, {}⟩ n typ sign typed attrs label
       let guarded ← guardedExportFields .func n.desc attrs
       out := out ++ [field] ++ startFields n.desc attrs ++ guarded
     | .global n mutable typ init attrs =>
       let ((ty, code), _) ← liftDiag <| Elab.run env do
-        let i' ← elabWith Elab.config init
+        let i' ← elabWith cfg init
         let c ← one i'
         let ity ← match typ with
-          | some t => do let it ← resolveValType f.loc t; checkWith (mkHooks Elab.config) f.loc c it; pure it
+          | some t => do let it ← resolveValType f.loc t; checkWith (mkHooks cfg) f.loc c it; pure it
           | none => resolveOmitted f.loc c
         let store := (← get).store
         match ((lowerWith Lower.lanes i').run ⟨store, {}⟩).run {} with

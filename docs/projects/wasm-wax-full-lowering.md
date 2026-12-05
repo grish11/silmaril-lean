@@ -274,8 +274,8 @@ Elaboration:
   - `eq : Loc → Cell → Cell → ElabM (Option Cell)`, `==`/`!=` on references
     (`ref.eq`). The core calls it before the numeric operator rules.
 - `Hooks.elabChecked e i` elaborates in check position (`check_instruction`). It is used
-  for a single annotated `let` and for `x = e`. Lanes with a check mode provide
-  `ElabLane.runChecked`, for example the gc lane naming an omitted struct type from the
+  for a single annotated `let` and for `x = e`. Lanes with a check mode are listed in
+  `Config.checked`, for example the gc lane naming an omitted struct type from the
   expected type. Otherwise the instruction is elaborated, then checked.
 - A `cast`, and in the lowering a `binOp` whose left operand is a reference, are offered
   to the lanes before the core's numeric rules. This covers the memory lane's fused

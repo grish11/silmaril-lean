@@ -477,7 +477,7 @@ dispatcher (here Body, which has no gc lane). -/
 -- The calls lane declines them, so the dispatcher can offer the `call` node to the
 -- lane that owns it.
 def declined (callee : Instr Loc) : Bool :=
-  (Elab.Calls.elab? (Elab.Calls.envOf moduleEnv) ⟨fun j => fail j.info "", fun _ => fail l "", {}⟩
+  (Elab.Calls.elab? (Elab.Calls.envOf moduleEnv) { elabInstr := fun j => fail j.info "", elabSeq := fun _ => fail l "" }
     (call callee [])).isNone &&
     !Lower.Calls.owns callee
 #guard declined (path "v128" "bitselect")
