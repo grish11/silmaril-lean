@@ -219,11 +219,12 @@ def fragF1 (i : BInstr) : Bool :=
   | _ => false
 
 mutual
-/-- `fragF1` closed under `block`, `loop` and `if`: structured code without unreachable
-code. -/
+/-- `fragF1` closed under `block`, `loop`, `if` and `try_table`: structured code without
+unreachable code. -/
 def fragF2 : BInstr → Bool
   | .block _ _ b | .loop _ _ b => fragF2L b
   | .if _ _ t e => fragF2L t && fragF2L e
+  | .tryTable _ _ _ b => fragF2L b
   | i => fragF1 i
 
 def fragF2L : List BInstr → Bool

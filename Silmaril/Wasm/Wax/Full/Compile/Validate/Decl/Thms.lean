@@ -13,7 +13,7 @@ definitions. This module relates them on straight-line code from a reachable sta
 | Fragment | Direction | Condition | Theorem |
 | --- | --- | --- | --- |
 | `fragF1`: fixed-type (`HasType`, `plainType?`), `nop`, `drop`, `select`, `local.*`, `br_if`, `ref.is_null`, `ref.as_non_null` | sound: acceptance ⇒ `SeqT` | none | `checkSeq_sound` |
-| `fragF2`: `fragF1` closed under `block`, `loop`, `if` | sound | none | `checkSeq_sound_structured` |
+| `fragF2`: `fragF1` closed under `block`, `loop`, `if`, `try_table` | sound | none | `checkSeq_sound_structured` |
 | `fragF2` | principal-result complete: accepted from any matching stack, result matches | `C.SubLaws` | `checkSeq_principal` |
 | `fragF2` | acceptance ⇔ some declarative type | `C.SubLaws` | `checkSeq_ok_iff` |
 | `fragF0`: `fragF1` without `select`, `ref.is_null`, `ref.as_non_null` | complete: `SeqT` ⇒ acceptance with the same result | `C.sub` reflexive | `checkSeq_complete` |
@@ -39,7 +39,7 @@ Both conditions are necessary:
 
 Not covered yet:
 - unreachable code (the polymorphic stack) and the stack-polymorphic instructions;
-- `try_table` and legacy `try`;
+- legacy `try` (`try_table` is in `fragF2`);
 - the other `br_on_*` instructions, the conversions and the descriptor casts.
 
 Those rules are in `SeqT` already; the theorems relating them to the checker are the next

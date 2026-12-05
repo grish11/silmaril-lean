@@ -2,7 +2,9 @@ module
 
 import Silmaril.Wasm.Wax.Full.Compile.Validate.Decl.Thms
 import Silmaril.Wasm.Wax.Full.Compile.Validate.SubLaws.Defs
+import Silmaril.Wasm.Wax.Full.Compile.Validate.Link.Thms
 meta import Silmaril.Wasm.Wax.Full.Compile.Validate.SubLaws.Defs
+import Silmaril.Wasm.Wax.Full.Compile.Validate.Link.Thms
 meta import Silmaril.Wasm.Wax.Full.Compile.Binary.ModuleTests
 
 /-! # Fixtures for the declarative judgement and well-formed type environments
@@ -46,6 +48,29 @@ example (ys : List BValType) (ι' : Init) :
     ¬ SeqT wideCtx #[true, true, true, true] [.localGet 0, .add128] [] ys ι' := by
   rw [← checkSeq_iff (default_sub_refl wideCtx rfl) (by decide)]
   intro h; cases h
+
+/-! ## `try_table` and `br_table` -/
+
+/-- One label `[i32]`, tag 0 of type `[i32] → []`. -/
+def tryCtx : Ctx :=
+  { types := #[{ typ := .func ⟨#[(none, .i32)], #[]⟩, supertype := none, final := true }],
+    tags := #[0], labels := [[.i32]] }
+
+/-- A `try_table` whose `catch` delivers the tag's `i32` to the outer label is typed in
+`SeqT` (reachable, structured) by running the checker. -/
+example : ∃ ys ι', SeqT tryCtx #[] [.tryTable () none [.catch 0 0] [.nop]] [] ys ι' :=
+  (checkSeq_ok_iff ⟨fun _ => by simp [tryCtx], fun a b c h₁ h₂ => by simp_all [tryCtx],
+    fun r s h => by simp_all [tryCtx], fun u r h => by simp_all [tryCtx],
+    fun u t _ h => by simp_all [tryCtx]⟩ (by decide)).mp ⟨_, rfl⟩
+
+/-- A `br_table` whose labels have different types is still typed with the bottom types
+when its operand is `bot`: after `unreachable`, the checker accepts it, so `SeqOkB`
+holds. -/
+def tableCtx : Ctx := { tryCtx with labels := [[.i32], [.f32]] }
+
+example : SeqOkB tableCtx #[] [.unreachable, .brTable [0] 1] [] [] #[] :=
+  checkSeq_finish_sound (C := tableCtx) (is := [.unreachable, .brTable [0] 1]) (xs := [])
+    (ι := #[]) (rs := []) (s' := { stk := [], unr := true, init := #[] }) (by decide) rfl rfl
 
 /-! ## Well-formed type environments -/
 
