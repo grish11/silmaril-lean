@@ -60,11 +60,17 @@ structure Plan (layout : Layout) (operand : Type) where
   prepareKeywords : Option String := none
   hooks : List (HookStep layout) := []
 
-/-- A method-free local class with at most one unexpanded base. -/
+/-- A method-free local class with at most one header operand. A starred
+operand must expand to at most one base in the stock builder route. -/
 structure FixedPlan (layout : Layout) (operand : Type) where
   name : String
   base : Option operand
   assignments : Assignments layout
+  expandBase : Bool := false
+
+def FixedPlan.parts {layout : Layout} {operand : Type} (plan : FixedPlan layout operand) :
+    List (BasePart operand) :=
+  plan.base.toList.map fun value => if plan.expandBase then .starred value else .single value
 
 def reserved (name : String) : Bool := name.startsWith "__"
 
