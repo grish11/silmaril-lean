@@ -1,0 +1,103 @@
+# ACL2 8.7 verified guards of a list recursion
+
+`acl2-8.7.json` was written by stock ACL2 8.7 at commit
+`bc6f4f49e81a0711214a8d91f0d06e0e084d2204` (tree
+`66d80ea68f664b931f8982b607fe2305f3cec0e4`), built with SBCL 2.5.2.
+It used the existing `export_bit_selection.export` driver.
+
+## The samples
+
+`tests/logic/acl2/recursion-guard-samples.lsp` admits two definitions with
+the same body:
+
+```lisp
+(if (endp x) 'nil (cons (car x) (f (cdr x))))
+```
+
+- `SIL-COPY`, with guard `(TRUE-LISTP X)` and `:verify-guards t`, is
+  admitted with measure `(ACL2-COUNT X)` and is `:common-lisp-compliant`.
+- `SIL-COPY-WEAK`, with guard `(LISTP X)` and `:verify-guards nil`, is
+  admitted as `:ideal`. ACL2 then rejects `(verify-guards sil-copy-weak)`,
+  and the function stays `:ideal`.
+
+The export records, for each definition:
+- formals, measure, guard and translated body;
+- symbol class;
+- ACL2's guard conjecture after `:limited` simplification.
+
+For `SIL-COPY` that conjecture has three clauses:
+- the ENDP guard;
+- the CAR and CDR guards on the CONSP branch;
+- the recursive call's guard `(TRUE-LISTP (CDR X))`.
+
+For `SIL-COPY-WEAK` it has one clause,
+`(LISTP X) ∧ ¬(ENDP X) → (LISTP (CDR X))`, which ACL2 cannot prove.
+
+The export also records the guards and logical bodies of ENDP, CAR, CDR,
+TRUE-LISTP and LISTP.
+
+The fixture is pinned by SHA-256
+`51600f0b64aa655da0b4004727a5a34c486a65cf8f36b403b9a1481e48230819`.
+Two exports were byte-identical.
+
+## What the Lean side proves
+
+`Translated/RecursiveGuards` connects the guard layer to recursive
+admission:
+
+- `SelfCall` states the two model assumptions for a definition's own symbol:
+  - its guard is the definition's guard;
+  - it is interpreted by the admitted total function.
+- `guarded_agrees`: verified guards give guarded execution equal to the
+  admitted value.
+- `nested_agrees`: the same holds at every recursive call that passed its
+  guard check.
+
+For the samples (`RecursiveGuards/Upstream`):
+
+- **Admission:** `SIL-COPY` is admitted by the existing recursive admission,
+  `copyTotal`. That uses `Translated.Recursive.lowerBody`, the CDR
+  certificate for ACL2-COUNT and `OrdinalAdmission`.
+- **Equation:** the checked translated body, with the self-call answered by
+  `copyTotal`, equals `copyTotal` (`copy_equation`).
+- **Guard verification:** `copy_verified` checks the guard obligations along
+  both branches.
+- **Agreement:** from a proper list, guarded execution returns the admitted
+  value (`copy_guarded`, `copy_nested`).
+- **ACL2's clauses:** all three guard clauses for SIL-COPY hold at every
+  argument under the same interpretation (`copy_clauses`).
+- **Rejection:** for `SIL-COPY-WEAK`, `(1 . 2)` satisfies `(LISTP X)`, but
+  its obligations fail and `Verified` is false. ACL2's own guard clause is
+  false at that point too (`weak_rejected`, `weak_clause`).
+
+Model assumptions:
+
+- ENDP, CAR, CDR, CONSP, NOT, EQ, LISTP and TRUE-LISTP are supplied object
+  functions.
+  - The guards of ENDP, CAR and CDR are ACL2's exported guards
+    (`guard_table`).
+  - TRUE-LISTP and LISTP satisfy ACL2's exported bodies (`callee_bodies`).
+  - ENDP is `(not (consp x))`, as its exported body `(ATOM X)` gives. The
+    pinned BINARY-APPEND export checks that chain.
+- SIL-COPY's symbol is guarded by its guard and interpreted by `copyTotal`
+  (`copyCall`).
+- SIL-COPY-WEAK's symbol is also interpreted by `copyTotal`. The rejection
+  does not depend on that value.
+
+Not covered:
+- mutual recursion;
+- arithmetic in recursive bodies: `lowerBody` lowers only CONS contexts, so a
+  count such as `(+ 1 (f (cdr x)))` needs an extension;
+- recursive functions of more than one argument.
+
+## Reproduce
+
+Follow `corpus/acl2/bstar-samples/README.md` to build `saved_acl2` and
+certify `std/util/bstar`, then run:
+
+```sh
+python3 -B tests/logic/acl2/export_recursion_guards.py "$work/acl2" "$work/recursion-guards.json"
+cmp "$work/recursion-guards.json" corpus/acl2/recursion-guard-samples/acl2-8.7.json
+python3 -I tests/logic/acl2/check_recursion_guards.py
+lake build --wfail +Silmaril.Logic.ACL2.Translated.RecursiveGuards.Upstream.Tests
+```
