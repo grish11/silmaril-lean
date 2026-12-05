@@ -34,7 +34,7 @@ open Silmaril.Languages.Python.Core.Closure.Executor renaming advanceWith → co
   fail → coreFail, failDispatch → coreFailDispatch, failMetadata → coreFailMetadata, resumeStore → coreResumeStore,
   enter → coreEnter, runPrefixIn → coreRunPrefix, runPrefixWith → coreRunPrefixWith, stepIn_iff → coreStepIff,
   callStockObject → coreCallStockObject, invokeNative → coreInvokeNative, receiveInitializer → coreReceiveInitializer,
-  receiveIntNew → coreReceiveIntNew,
+  receiveIntNew → coreReceiveIntNew, invoke → coreInvoke, receive → coreReceive,
   afterTry → coreAfterTry, tryOperations → coreTryOperations,
   State → CoreState, Body → CoreBody
 open Semantics.Operational
@@ -1033,6 +1033,28 @@ private theorem afterTry_project {layout : Layout} (outcome : Try.Outcome (Snaps
   | ok result => cases result; rfl
   | error failure => exact fail_project environment.heap stack failure
 
+private theorem invoke_project {layout : Layout} (rows : CodeRows) (globals : GlobalLookup)
+    (environment : Snapshot layout) (callee : Operand layout) (arguments : List (Operand layout))
+    (continuation : Continuation layout) (stack : Stack) :
+    (invoke rows globals environment callee arguments continuation stack).project =
+      coreInvoke rows.project globals environment.heap.project environment.frame callee arguments continuation stack := by
+  simp only [invoke, coreInvoke, ← evalCallWith_project]
+  cases evalCallWith preparation globals environment.frame callee arguments environment.heap with
+  | error failure reached => exact fail_project reached stack failure
+  | ok inputs reached =>
+    obtain ⟨value, values⟩ := inputs
+    let caller : Call.Saved Continuation := ⟨_, environment.frame, continuation⟩
+    cases native : value.nativeCallable? with
+    | some call =>
+      simpa [Try.mapReached, native] using invokeNative_project rows reached caller stack values call
+    | none =>
+      simp only [Try.mapReached, native]
+      have agrees := Dispatch.dispatch_project rows value values reached caller stack
+      rw [← agrees]
+      cases Dispatch.dispatch rows value values reached caller stack with
+      | ok active => exact congrArg (fun state => (some (Event.enter value), state)) (enter_project active)
+      | error failure => exact failDispatch_project reached stack failure
+
 theorem advanceWith_project (rows : CodeRows) (globals : GlobalLookup) (builder : Class.Builder) (source : State) :
     (advanceWith rows globals builder source).map Transition.project = coreAdvanceWith rows.project globals builder source.project := by
   cases source with
@@ -1095,49 +1117,45 @@ theorem advanceWith_project (rows : CodeRows) (globals : GlobalLookup) (builder 
         (right := coreTryOperations globals)
         (try_eval_project globals) (fun _ => rfl) (fun _ => rfl) Snapshot.write_project]
       rfl
+    | tryCall callee plan next =>
+      exact congrArg some (invoke_project rows globals environment callee [] none
+        (Silmaril.Languages.Python.Core.Closure.Executor.protectedCaller environment.frame plan next :: stack))
     | invoke callee arguments continuation =>
-      simp only [advanceWith, coreAdvanceWith, State.project, Option.map_some, ← evalCallWith_project]
-      cases evalCallWith preparation globals environment.frame callee arguments environment.heap with
-      | error failure reached => exact congrArg some (fail_project reached stack failure)
-      | ok inputs reached =>
-        obtain ⟨value, values⟩ := inputs
-        let caller : Call.Saved Continuation := ⟨_, environment.frame, continuation⟩
-        cases native : value.nativeCallable? with
-        | some call =>
-          simpa [Try.mapReached, native] using congrArg some (invokeNative_project rows reached caller stack values call)
-        | none =>
-          simp only [Try.mapReached, native]
-          have agrees := Dispatch.dispatch_project rows value values reached caller stack
-          rw [← agrees]
-          cases Dispatch.dispatch rows value values reached caller stack with
-          | ok active => exact congrArg (fun state => some (some (Event.enter value), state)) (enter_project active)
-          | error failure => exact congrArg some (failDispatch_project reached stack failure)
+      exact congrArg some (invoke_project rows globals environment callee arguments continuation stack)
   | delivering heap stack result => cases stack <;> rfl
   | receiving heap caller stack result =>
-    cases result with
-    | ok value =>
-      cases continuation : caller.continuation with
-      | none => simp [advanceWith, coreAdvanceWith, State.project, continuation, Transition.project]
-      | some resume =>
-        obtain ⟨destination, body⟩ := resume
-        cases destination with
-        | store slot =>
-          simpa only [advanceWith, coreAdvanceWith, State.project, Option.map_some, continuation] using
-            congrArg some (resumeStore_project ⟨heap, caller.frame⟩ slot value body stack)
-        | discard =>
-          simp [advanceWith, coreAdvanceWith, State.project, continuation, Transition.project]
-        | initializer instanceValue destination =>
-          simp only [advanceWith, coreAdvanceWith, State.project, continuation, Option.map_some,
-            receiveInitializer, coreReceiveInitializer]
+    simp only [advanceWith, coreAdvanceWith, State.project, Option.map_some, resumeCall, coreReceive]
+    cases continuation : caller.continuation with
+    | none => cases result <;> rfl
+    | some resume =>
+      obtain ⟨destination, body⟩ := resume
+      cases destination with
+      | protectedCall plan =>
+        rw [afterTry_project, Try.afterCall_project (left := tryOperations globals)
+          (right := coreTryOperations globals)
+          (try_eval_project globals) (fun _ => rfl) (fun _ => rfl) Snapshot.write_project]
+        rfl
+      | store slot =>
+        cases result with
+        | ok value => exact congrArg some (resumeStore_project ⟨heap, caller.frame⟩ slot value body stack)
+        | error => rfl
+      | discard => cases result <;> rfl
+      | initializer instanceValue destination =>
+        cases result with
+        | error => rfl
+        | ok value =>
+          simp only [receiveInitializer, coreReceiveInitializer]
           cases Class.finishInitializer heap.project instanceValue value with
           | ok => rfl
           | error failure => exact congrArg some (fail_project heap stack failure)
-        | intNew destination =>
-          simp only [advanceWith, coreAdvanceWith, State.project, continuation, Option.map_some, coreReceiveIntNew]
+      | intNew destination =>
+        cases result with
+        | error => rfl
+        | ok value =>
+          simp only [coreReceiveIntNew]
           cases finishIntNew value with
           | ok => rfl
           | error failure => exact congrArg some (fail_project heap stack failure)
-    | error failure => rfl
   | finished heap result => rfl
   | faulted heap stack failure => rfl
 

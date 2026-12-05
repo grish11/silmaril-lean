@@ -351,6 +351,9 @@ inductive Translation {layout : Layout} :
       Translation (.mutate source rest) (.mutate target next)
   | tryExcept {source target rest next} (plan : TryPlanTranslation source target) (tail : Translation rest next) :
       Translation (.tryExcept source rest) (.tryExcept target next)
+  | tryCall {callee loaded source target rest next} (operand : OperandTranslation callee loaded)
+      (plan : TryPlanTranslation source target) (tail : Translation rest next) :
+      Translation (.tryCall callee source rest) (.tryCall loaded target next)
   | assignGlobal {name source target rest next}
       (value : OperandTranslation source target) (tail : Translation rest next) :
       Translation (.assignGlobal name source rest) (.storeGlobal name target next)
@@ -424,6 +427,11 @@ def lowerCode {layout : Layout} : (code : Link.Code layout) →
     let plan ← tryPlan? source
     let tail ← lowerCode rest
     return ⟨.tryExcept plan.val tail.val, .tryExcept plan.property tail.property⟩
+  | .tryCall callee source rest => do
+    let operand ← operand? callee
+    let plan ← tryPlan? source
+    let tail ← lowerCode rest
+    return ⟨.tryCall operand.val plan.val tail.val, .tryCall operand.property plan.property tail.property⟩
   | .assignGlobal name expression rest => do
     let operand ← operand? expression
     let tail ← lowerCode rest

@@ -357,6 +357,7 @@ inductive Code : Core.Closure.Layout → Type where
       (body : Code methodLayout) (next : Code layout) : Code layout
   | mutate {layout} (mutation : Class.Mutation (Expr layout)) (next : Code layout) : Code layout
   | tryExcept {layout} (plan : TryPlan layout) (next : Code layout) : Code layout
+  | tryCall {layout} (callee : Expr layout) (plan : TryPlan layout) (next : Code layout) : Code layout
   | assignGlobal {layout} (name : Name) (value : Expr layout) (next : Code layout) : Code layout
   | assign {layout} (destination : Slot layout) (value : Expr layout) (next : Code layout) : Code layout
   | closure {layout} (destination : Slot layout) (path : BlockPath) (childLayout : Core.Closure.Layout)
@@ -373,7 +374,7 @@ def Code.childPaths {layout : Core.Closure.Layout} : Code layout → List BlockP
   | .ret _ => []
   | .assign _ _ next | .assignGlobal _ _ next | .assert _ next | .assertFreeVars _ _ _ next
   | .assertCellVars _ _ next | .assertCodeNames _ _ next | .discardCall _ _ next
-  | .tryExcept _ next | .defineClass _ _ next | .mutate _ next => next.childPaths
+  | .tryExcept _ next | .tryCall _ _ next | .defineClass _ _ next | .mutate _ next => next.childPaths
   | .closure _ path _ _ _ child next | .defineClassMethod _ _ _ _ path _ _ _ child next =>
     path :: (child.childPaths ++ next.childPaths)
   | .returnClosure path _ _ _ child _ => path :: child.childPaths
@@ -800,6 +801,13 @@ inductive Translation : (tree : ScopeTree) → Nat → List Source.Stmt →
       (protectedSuite : TrySuite tree.scope body first) (checkedHandlers : TryHandlers tree.scope handlers arms)
       (normalSuite : TrySuite tree.scope otherwise normal) (tail : Translation tree index rest next) :
       Translation tree index (.try_ body handlers otherwise [] :: rest) (.tryExcept ⟨first, arms, normal⟩ next)
+  | tryCall {tree index source callee body handlers otherwise first arms normal rest next}
+      (hasHandlers : handlers.isEmpty = false)
+      (prepared : ExprTranslation tree.scope source (.call callee []))
+      (protectedSuite : TrySuite tree.scope body first) (checkedHandlers : TryHandlers tree.scope handlers arms)
+      (normalSuite : TrySuite tree.scope otherwise normal) (tail : Translation tree index rest next) :
+      Translation tree index (.try_ (.expression source :: body) handlers otherwise [] :: rest)
+        (.tryCall callee ⟨first, arms, normal⟩ next)
   | pass {tree index rest next} (tail : Translation tree index rest next) :
       Translation tree index (.pass :: rest) next
   | nonlocal {tree index names rest next} (tail : Translation tree index rest next) :
@@ -936,6 +944,16 @@ private def lowerOrdinaryBody (tree : ScopeTree) (allowGlobals : Bool)
         | throw .bodyShape
       let tail ← lowerOrdinaryBody tree allowGlobals ordinary childIndex rest
       return ⟨.discardCall callee arguments tail.val, .discardCall named prepared tail.property⟩
+    else throw .bodyShape
+  | .try_ (.expression source :: body) handlers otherwise [] :: rest => do
+    if hasHandlers : handlers.isEmpty = false then
+      let ⟨.call callee [], prepared⟩ ← lowerExprWith tree.scope allowGlobals source | throw .bodyShape
+      let first ← trySuite tree.scope allowGlobals body
+      let arms ← tryHandlers tree.scope allowGlobals handlers
+      let normal ← trySuite tree.scope allowGlobals otherwise
+      let tail ← lowerOrdinaryBody tree allowGlobals ordinary childIndex rest
+      return ⟨.tryCall callee ⟨first.val, arms.val, normal.val⟩ tail.val,
+        .tryCall hasHandlers prepared first.property arms.property normal.property tail.property⟩
     else throw .bodyShape
   | .try_ body handlers otherwise [] :: rest => do
     if hasHandlers : handlers.isEmpty = false then

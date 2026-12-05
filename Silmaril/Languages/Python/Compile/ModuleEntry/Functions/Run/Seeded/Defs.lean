@@ -822,6 +822,15 @@ def invokeLinkedInstance (space : Namespace) (context : CallContext)
     Except ModuleFailure CallObservation × Heap :=
   invokeOrdinaryValue space context (.linkedInstance instanceValue) values
 
+/-- A one-argument discarded call may enter a live published function
+whose code begins at a protected call. Do not admit arbitrary one-argument
+callbacks, external functions, or an unchecked code row. -/
+def CallContext.acceptsProtectedDiscard (context : CallContext) (closure : Function) : Bool :=
+  context.acceptsPublishedCall closure 1 &&
+    match Core.Closure.Dispatch.resolve context.table closure.code with
+    | .ok definition => match definition.body with | .tryCall .. => true | _ => false
+    | .error _ => false
+
 /-- Dispatch an already resolved flat call. Factory binding uses the current
 run's recorded descriptors and the bounded fixed integer argument profile. -/
 def invokeFlatCall (space : Namespace) (context : CallContext)
@@ -852,7 +861,12 @@ def invokeFlatCall (space : Namespace) (context : CallContext)
   | _, .linkedClass definition, values => invokeOrdinaryValue space context (.linkedClass definition) values
   | _, .linkedInstance instanceValue, values => invokeLinkedInstance space context instanceValue values
   | _, .boundMethod method, values => invokeOrdinaryValue space context (.boundMethod method) values
-  | _, .function closure, [.float64 value] => invokePublishedFloat space context closure [.float64 value]
+  | .discard, .function closure, [value] =>
+    if context.acceptsProtectedDiscard closure then
+      invokeOrdinaryValue space context (.function closure) [value]
+    else if let .float64 number := value then invokePublishedFloat space context closure [.float64 number]
+    else invokeCall space context (.function closure) [value]
+  | .assert, .function closure, [.float64 value] => invokePublishedFloat space context closure [.float64 value]
   | _, _, _ => invokeCall space context callee arguments
 
 /-- The adjacent source guard establishes the name-to-slot mapping. Read the

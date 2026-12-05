@@ -1469,8 +1469,26 @@ assertion evaluates the message only if its condition is false. Exact text
 becomes the single `AssertionError` argument. A reached message evaluation
 error propagates as the completion.
 
-Entered calls inside these suites, handler targets, nested try, cleanup,
-and exception chaining are outside the profile.
+A protected suite may begin with one discarded nullary call to a named
+callee. It uses the same live dispatcher as a call outside `try`; class
+identity, allocation and initializer routing are unchanged. The saved
+boundary receives either a successful result, after which the remaining
+protected statements run, or a Python exception, which skips those
+statements and resolves the filters in the reached heap. A machine fault
+or a fuel cutoff cannot be caught. The call boundary is included in
+Ordinary/Finite step and prefix correspondence. Other calls inside the
+suites, handler targets, nested try, cleanup, and exception chaining
+remain outside the profile.
+
+`python3.13 -IB scripts/check-python-protected-call.py <corpus> <output>`
+checks the unchanged `testclasses6.py` helper through line 5 and positive
+and negative calls using the exact helper. The import-only prefix through
+line 7 needs a local-module manifest; adding the unchanged line-9 call
+is rejected at the argument attribute expression. The Seeded runner
+permits the one-argument discarded call only for a live same-run function
+whose checked code starts with this boundary. `testclasses5.py` still
+stops at its variadic helper signature. The native `types` exports and
+closure-cell observation are not part of this extension.
 
 ### Module class statements
 

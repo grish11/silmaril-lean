@@ -503,22 +503,23 @@ theorem advance_of_step {builder : Class.Builder} {source target : State} {label
   | assertCodeNamesTrue eval => simp [advanceWith, eval]
   | assertCodeNamesFalse eval => simp [advanceWith, eval]
   | assertCodeNamesError eval => simp [advanceWith, eval]
-  | tryExcept | defineClass | mutate => rfl
+  | tryExcept | tryCall | defineClass | mutate => rfl
   | call evaluated entered =>
     have native := dispatch_not_native entered
-    simp [advanceWith, inputs_eq evaluated, native, Dispatch.dispatch_iff.mpr entered]
+    simp [advanceWith, invoke, inputs_eq evaluated, native, Dispatch.dispatch_iff.mpr entered]
   | @nativeCall _ _ _ _ _ _ _ _ _ native evaluated =>
-    cases native <;> simp [advanceWith, inputs_eq evaluated, NativeCallable.value, Value.nativeCallable?]
-  | callError evaluated => simp [advanceWith, inputs_eq evaluated]
+    cases native <;> simp [advanceWith, invoke, inputs_eq evaluated, NativeCallable.value, Value.nativeCallable?]
+  | callError evaluated => simp [advanceWith, invoke, inputs_eq evaluated]
   | rejected evaluated reject =>
     have native := reject_not_native reject
-    simp [advanceWith, inputs_eq evaluated, native, rejected_eq reject]
+    simp [advanceWith, invoke, inputs_eq evaluated, native, rejected_eq reject]
   | complete heap result => rfl
   | resume heap caller stack result => rfl
-  | receive destination wrote => simp [advanceWith, destination, store_eq wrote]
-  | receiveDiscard destination => simp [advanceWith, destination]
-  | receiveReturn continuation => simp [advanceWith, continuation]
-  | receiveInitializer destination | receiveIntNew destination => simp [advanceWith, destination]
+  | receive destination wrote => simp [advanceWith, Executor.receive, destination, store_eq wrote]
+  | receiveDiscard destination => simp [advanceWith, Executor.receive, destination]
+  | receiveReturn continuation => simp [advanceWith, Executor.receive, continuation]
+  | receiveInitializer destination | receiveIntNew destination | receiveProtected destination =>
+    simp [advanceWith, Executor.receive, destination]
   | receiveError heap caller stack error => rfl
 
 theorem step_of_advance {builder : Class.Builder} {source : State} {transition : Transition}
@@ -618,10 +619,14 @@ theorem step_of_advance {builder : Class.Builder} {source : State} {transition :
       simp only [advanceWith, Option.some.injEq] at advanced
       subst transition
       exact StepWith.tryExcept
+    | tryCall callee plan next =>
+      simp only [advanceWith, Option.some.injEq] at advanced
+      subst transition
+      exact StepWith.tryCall
     | invoke callee arguments continuation =>
       cases evaluated : evalCallIn globals heap frame callee arguments with
       | error error reached =>
-        simp only [advanceWith, evaluated, Option.some.injEq] at advanced
+        simp only [advanceWith, invoke, evaluated, Option.some.injEq] at advanced
         subst transition
         exact .callError (evaluated ▸ inputs_rule callee arguments)
       | ok inputs reached =>
@@ -631,17 +636,17 @@ theorem step_of_advance {builder : Class.Builder} {source : State} {transition :
           have same : value = call.value := by
             cases call <;> cases value <;> simp_all [Value.nativeCallable?, NativeCallable.value]
           subst value
-          simp only [advanceWith, evaluated, native, Option.some.injEq] at advanced
+          simp only [advanceWith, invoke, evaluated, native, Option.some.injEq] at advanced
           subst transition
           exact .nativeCall (evaluated ▸ inputs_rule callee arguments)
         | none =>
           cases dispatched : Dispatch.dispatch table value values reached ⟨_, frame, continuation⟩ stack with
           | error failure =>
-            simp only [advanceWith, evaluated, native, dispatched, Option.some.injEq] at advanced
+            simp only [advanceWith, invoke, evaluated, native, dispatched, Option.some.injEq] at advanced
             subst transition
             exact .rejected (evaluated ▸ inputs_rule callee arguments) (rejected_rule native dispatched)
           | ok active =>
-            simp only [advanceWith, evaluated, native, dispatched, Option.some.injEq] at advanced
+            simp only [advanceWith, invoke, evaluated, native, dispatched, Option.some.injEq] at advanced
             subst transition
             exact .call (evaluated ▸ inputs_rule callee arguments) (Dispatch.dispatch_iff.mp dispatched)
   | delivering heap stack result =>
@@ -659,28 +664,32 @@ theorem step_of_advance {builder : Class.Builder} {source : State} {transition :
     | ok value =>
       cases continuation : caller.continuation with
       | none =>
-        simp only [advanceWith, continuation, Option.some.injEq] at advanced
+        simp only [advanceWith, Executor.receive, continuation, Option.some.injEq] at advanced
         subst transition
         exact .receiveReturn continuation
       | some resume =>
         obtain ⟨destination, body⟩ := resume
         cases destination with
         | store slot =>
-          simp only [advanceWith, continuation, Option.some.injEq] at advanced
+          simp only [advanceWith, Executor.receive, continuation, Option.some.injEq] at advanced
           subst transition
           exact .receive continuation (store_rule slot value body stack)
         | discard =>
-          simp only [advanceWith, continuation, Option.some.injEq] at advanced
+          simp only [advanceWith, Executor.receive, continuation, Option.some.injEq] at advanced
           subst transition
           exact .receiveDiscard continuation
         | initializer instanceValue destination =>
-          simp only [advanceWith, continuation, Option.some.injEq] at advanced
+          simp only [advanceWith, Executor.receive, continuation, Option.some.injEq] at advanced
           subst transition
           exact .receiveInitializer continuation
         | intNew destination =>
-          simp only [advanceWith, continuation, Option.some.injEq] at advanced
+          simp only [advanceWith, Executor.receive, continuation, Option.some.injEq] at advanced
           subst transition
           exact .receiveIntNew continuation
+        | protectedCall plan =>
+          simp only [advanceWith, Executor.receive, continuation, Option.some.injEq] at advanced
+          subst transition
+          exact .receiveProtected continuation
     | error error =>
       simp only [advanceWith, Option.some.injEq] at advanced
       subst transition

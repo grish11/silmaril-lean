@@ -131,6 +131,8 @@ theorem lower_complete {layout : Layout} {source : Link.Code layout}
     rename_i plan selected
     exact Option.some.inj (selected.symm.trans checked)
   | tryExcept plan _ remaining => simp [lowerCode, try_plan_complete plan, remaining]
+  | tryCall operand plan _ remaining =>
+    simp [lowerCode, operand_complete operand, try_plan_complete plan, remaining]
   | assignGlobal value _ remaining => simp [lowerCode, operand_complete value, remaining]
   | assign value _ remaining =>
     have complete := operand_complete value
