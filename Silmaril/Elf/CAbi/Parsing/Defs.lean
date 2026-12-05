@@ -33,15 +33,64 @@ structure Decoder (α : Type) where
 
 namespace Decoder
 
-/-- The unsigned little-endian natural represented by exactly `width` bytes. -/
-def natLE (width : Nat) : Decoder Nat where
+/-- Lift a total fixed-width function on `ByteVec` into a `Decoder`. -/
+def total {α : Type} (width : Nat) (decode : ByteVec width → α) : Decoder α where
   width := width
-  decode := fun bytes => some bytes.toNat
+  decode bytes := some (decode bytes)
+
+/-- A decoder is total when every exact-width byte vector decodes to a value. -/
+def IsTotal {α : Type} (d : Decoder α) : Prop :=
+  ∀ bytes : ByteVec d.width, (d.decode bytes).isSome = true
+
+/-- The identity decoder returning the exact-width raw byte vector. -/
+def bytes (width : Nat) : Decoder (ByteVec width) :=
+  total width id
+
+/-- The unsigned little-endian natural represented by exactly `width` bytes. -/
+def natLE (width : Nat) : Decoder Nat :=
+  total width BitVec.toNat
+
+/-- Fixed-width raw little-endian scalar decoders with zero-copy `BitVec` conversions. -/
+def u8 : Decoder UInt8 := total 1 UInt8.ofBitVec
+def u16LE : Decoder UInt16 := total 2 UInt16.ofBitVec
+def u32LE : Decoder UInt32 := total 4 UInt32.ofBitVec
+def u64LE : Decoder UInt64 := total 8 UInt64.ofBitVec
+def i64LE : Decoder Int64 := total 8 Int64.ofBitVec
+
+/-- Transform a decoded value without introducing profile failure. -/
+def map {α β : Type} (d : Decoder α) (f : α → β) : Decoder β where
+  width := d.width
+  decode bytes := (d.decode bytes).map f
 
 /-- Apply a partial validation or transformation after a successful decode. -/
 def map? {α β : Type} (d : Decoder α) (validate : α → Option β) : Decoder β where
   width := d.width
   decode bytes := (d.decode bytes).bind validate
+
+/-- Reject decoded values that fail a boolean profile check with `Error.invalid`. -/
+def guard {α : Type} (d : Decoder α) (p : α → Bool) : Decoder α :=
+  d.map? fun value => if p value then some value else none
+
+/-- Validate a decidable profile predicate and return the refined subtype. -/
+def refine {α : Type} (d : Decoder α) (P : α → Prop) [DecidablePred P] :
+    Decoder { value : α // P value } :=
+  d.map? fun value => if h : P value then some ⟨value, h⟩ else none
+
+/-- Sequentially compose two fixed-width decoders via direct `ByteVec` slices. -/
+def pair {α β : Type} (d₁ : Decoder α) (d₂ : Decoder β) : Decoder (α × β) where
+  width := d₁.width + d₂.width
+  decode bytes :=
+    let left := ByteVec.slice bytes ⟨0, d₁.width⟩ (by
+      simp [Span.Relative.Fits])
+    let right := ByteVec.slice bytes ⟨d₁.width, d₂.width⟩ (by
+      simp [Span.Relative.Fits])
+    match d₁.decode left, d₂.decode right with
+    | some a, some b => some (a, b)
+    | _, _ => none
+
+/-- Sequentially compose two fixed-width decoders and combine their decoded values. -/
+def seqWith {α β γ : Type} (d₁ : Decoder α) (d₂ : Decoder β) (f : α → β → γ) : Decoder γ :=
+  (d₁.pair d₂).map fun (a, b) => f a b
 
 /-- Run the decoder on bytes already known to have its exact width. -/
 def apply {α : Type} (d : Decoder α) (bytes : ByteVec d.width) : Except Error α :=
@@ -95,16 +144,16 @@ def decodePrefixList {α : Type} (d : Decoder α) (input : List UInt8) :
   else
     .error (.tooShort input.length d.width)
 
-/-- Decode a prefix of a byte array and return the untouched suffix. -/
+/-- Decode a prefix of a byte array and return the untouched suffix. Only the
+`d.width`-byte prefix is extracted for decoding; the full input is never converted to a list. -/
 def decodePrefixByteArray {α : Type} (d : Decoder α) (input : ByteArray) :
     Except Error (α × ByteArray) :=
   if h : d.width ≤ input.size then
     let headBytes := input.extract 0 d.width
-    let tailBytes := input.extract d.width input.size
     have headLength : headBytes.size = d.width := by
       simp [headBytes, ByteArray.size_extract, Nat.min_eq_left h]
     match d.decode (ByteVec.ofByteArray d.width headBytes headLength) with
-    | some value => .ok (value, tailBytes)
+    | some value => .ok (value, input.extract d.width input.size)
     | none => .error .invalid
   else
     .error (.tooShort input.size d.width)
