@@ -36,6 +36,12 @@ structure CheckedFormula (signature : ExternalSignature) (fragment : Fragment :=
   private mk ::
   form : Form signature fragment
 
+/-- A definition whose body is `F -+-> G`, each operand lowered as a formula. -/
+structure CheckedGuarantee (signature : ExternalSignature) (fragment : Fragment := .core) where
+  private mk ::
+  assumption : Form signature fragment
+  guarantee : Form signature fragment
+
 universe u
 
 variable {V : Type u} {signature : ExternalSignature} {fragment : Fragment}
@@ -51,6 +57,12 @@ variable {V : Type u} {signature : ExternalSignature} {fragment : Fragment}
 @[expose] noncomputable def CheckedFormula.toFormula (p : CheckedFormula signature fragment)
     (I : Interpretation V signature fragment) (ρ : RigidEnv V) : Formula (State V) :=
   p.form.toFormula I ρ
+
+/-- `F -+-> G` (book §16.2.4) over behaviors of full valuations: the prefix
+extensions range over every behavior of `State V`. -/
+@[expose] noncomputable def CheckedGuarantee.Sat (p : CheckedGuarantee signature fragment)
+    (I : Interpretation V signature fragment) (ρ : RigidEnv V) : Behavior (State V) → Prop :=
+  guarantees (p.assumption.toFormula I ρ).Sat (p.guarantee.toFormula I ρ).Sat
 
 end
 
@@ -344,6 +356,20 @@ public def lowerFormula (registry : CheckedRegistry) (externalLevels : Levels.Ex
   let (ctx, site, body) ← select registry externalLevels signature id
   return ⟨← lowerForm (signature := signature) { ctx with allowInstances := true, composition } {}
     maxDepth site body⟩
+
+/-- Select a definition whose body is the resolved built-in `F -+-> G` and lower
+each operand as a formula, as `lowerFormula` would. The guarantee is admitted only
+there: elsewhere, including under INSTANCE replay, `-+->` stays unsupported. -/
+public def lowerGuarantee (registry : CheckedRegistry) (externalLevels : Levels.ExternalLevels)
+    (signature : ExternalSignature) (maxDepth : Nat) (id : BindingId) (fragment : Fragment := .core)
+    (composition : Bool := false) :
+    Except Diagnostic (CheckedGuarantee signature fragment) := do
+  let (ctx, site, body) ← select registry externalLevels signature id
+  let ctx := { ctx with allowInstances := true, composition }
+  let .infix .guarantees left right := body | throw (.unsupportedFormula site)
+  unless ctx.target site == some (.builtin (.symbol .infix "-+->")) do throw (.unsupportedFormula site)
+  let lower := lowerForm (signature := signature) (fragment := fragment) ctx {} maxDepth
+  return ⟨← lower (site.child (.operand 0)) left, ← lower (site.child (.operand 1)) right⟩
 
 private def statementBody (registry : CheckedRegistry) (site : Site) :
     Except Diagnostic Surface.Expr := do

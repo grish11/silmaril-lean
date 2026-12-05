@@ -217,8 +217,8 @@ profile. The
 instancee and its EXTENDS closure require parsed source. Replay checks
 flexible existential bodies at their home sites and requires a non-action
 operand. Captured data terms keep their resolved coordinate under the
-existential. ENABLED, action composition, fairness and flexible universal
-quantification remain outside replay.
+existential. ENABLED, action composition, guarantees, fairness and flexible
+universal quantification remain outside replay.
 [Temporal denotation](tla-instance-denotation.md#temporal-formulas)
 
 ```sh
