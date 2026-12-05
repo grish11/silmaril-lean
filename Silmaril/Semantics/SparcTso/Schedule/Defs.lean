@@ -122,6 +122,19 @@ before every non-write outside `D`. Late writes are flushed after the cut. -/
 def Early (D : P.E → Prop) (w : P.E) : Prop :=
   ∀ q, ¬ D q → ¬ (P.label q).IsWrite → T w q
 
+/-- Every global write of `P` has a non-write `P`-predecessor: the assigned
+expression. True of every `P_PO` pomset (`Thms.lean`). -/
+def Guarded (P : TPomset Loc Val) : Prop :=
+  ∀ q, (P.label q).IsWrite → ∃ q', ¬ (P.label q').IsWrite ∧ P.lt q' q
+
+/-- The guard condition of the sequencing invariant at a cut `D`: every write outside
+`D` has a non-write predecessor outside `D`. -/
+def CutGuarded (D : P.E → Prop) : Prop :=
+  ∀ q, ¬ D q → (P.label q).IsWrite → ∃ q', ¬ D q' ∧ ¬ (P.label q').IsWrite ∧ P.lt q' q
+
+/-- The cut of `P₁;P₂` between its parts: the left events. -/
+def leftCut {P₁ P₂ : TPomset Loc Val} (e : (Pomset.seq P₁ P₂).E) : Prop := e.1.isLeft = true
+
 /-- The first part of `s(P,L)` at a sequential cut `D`: `(0,p)` for `p ∈ D` and
 `(1,w)` for early `w ∈ D`. The second part, its complement, is the buffer-indexed
 schedule of `P↾¬D` from the buffer of late writes. -/
@@ -155,6 +168,13 @@ def Observed (p : Cmd Loc Val) (P : TPomset Loc Val) (T : P.E → P.E → Prop) 
     (zeroFp P' Λ).Nonempty ∧ ∀ a b, isoOrder e (ω.candOrder hΛ.1.pos) a b ↔ T a b
 
 end Observed
+
+/-- Buffer-indexed membership: `Q` is, up to isomorphism, a pomset of `P_T_β(c)` that
+ends with buffer `β'`. Lemma 4.6 is `PtIn p [] [] s(P,L)`. The parts of `s(P,L)` at
+a sequential cut are checked against `PtIn` with the buffer of late writes between
+them. -/
+def PtIn [DecidableEq Loc] (c : Cmd Loc Val) (β β' : Buf Loc Val) (Q : TPomset Loc Val) : Prop :=
+  ∃ P', (P', β') ∈ c.pt β ∧ Nonempty (Iso P' Q)
 
 namespace Task
 
