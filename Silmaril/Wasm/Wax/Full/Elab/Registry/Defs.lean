@@ -42,7 +42,7 @@ def configWith (funcRefs : List (String × String × Bool)) (customDescriptors :
   lanes := [Control.lane, Methods.lane, Memory.lane, Simd.lane, GC.lane customDescriptors,
     Handlers.laneWith (customDescriptors := customDescriptors), Calls.laneWith funcRefs]
   refs := GC.refOps customDescriptors
-  checked := [Control.checked, GC.checkedMode customDescriptors]
+  checked := [Control.checked, GC.checkedMode customDescriptors, Handlers.checked]
 
 def config : Config := configWith []
 
