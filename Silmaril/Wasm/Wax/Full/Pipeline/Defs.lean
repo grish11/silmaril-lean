@@ -341,33 +341,72 @@ def checkStitched (o : Options) (m : Module Loc) (vars : Conditions.Vars)
     | .invalid msg => throw (.typing s!"in a configuration of the conditionals: {msg}")
     | .outOfScope msg => throw (.unsupported "T5" s!"not validated: {msg}")
 
-/-- The names a module declares (functions, globals, tags, memories, tables, segments,
-types and aliases, imported ones included), with conditional branches flattened. -/
-partial def declaredNames (m : Module Loc) : List String :=
+/-- A heap type with its source locations erased. -/
+def eraseHeap : HeapType → HeapType
+  | .type_ i => .type_ (.noLoc i.desc)
+  | .exact i => .exact (.noLoc i.desc)
+  | h => h
+
+/-- A value type with its source locations erased. -/
+def eraseVal : ValType → ValType
+  | .ref r => .ref { r with typ := eraseHeap r.typ }
+  | .alias n => .alias (.noLoc n.desc)
+  | t => t
+
+/-- A function type with locations and parameter names erased: what a use is typed by. -/
+def eraseFunc (t : FuncType) : FuncType :=
+  { params := t.params.map fun p => .noLoc (none, eraseVal p.desc.2), results := t.results.map eraseVal }
+
+/-- What a use of a declaration is typed by, with locations erased, or `none` where it is
+not compared (type definitions, imports, a global whose type is inferred): such a
+declaration is never treated as interchangeable with another of the same name. -/
+def declHeader : ModuleField Loc → Option String
+  | .func _ t s _ _ => some s!"func {repr (t.map (·.desc))} {repr (s.map eraseFunc)}"
+  | .tag _ t s _ => some s!"tag {repr (t.map (·.desc))} {repr (s.map eraseFunc)}"
+  | .global _ mu (some t) _ _ => some s!"global {mu} {repr (eraseVal t)}"
+  | .memory _ a _ p sh _ _ => some s!"memory {repr a} {repr p} {sh}"
+  | .table _ a r _ _ _ => some s!"table {repr a} {repr (eraseVal (.ref r))}"
+  | .elem _ r _ _ _ => some s!"elem {repr (eraseVal (.ref r))}"
+  | .data .. => some "data"
+  | .typeAlias _ t => some s!"alias {repr (eraseVal t)}"
+  | _ => none
+
+/-- The declarations a module makes (functions, globals, tags, memories, tables,
+segments, types and aliases, imported ones included), each with its `declHeader`, with
+conditional branches flattened. -/
+partial def declarations (m : Module Loc) : List (String × Option String) :=
   m.flatMap fun f => match f.desc with
-    | .func n .. | .global n .. | .tag n .. | .memory n .. | .table n .. | .elem n .. => [n.desc]
-    | .data (some n) .. => [n.desc]
-    | .typeAlias n _ => [n.desc]
-    | .type_ r => r.map (·.desc.1.desc)
-    | .import_ _ d => [d.desc.id.desc]
-    | .importGroup _ ds => ds.map (·.desc.id.desc)
-    | .conditional _ th el => declaredNames th.desc ++ ((el.map (declaredNames ·.desc)).getD [])
+    | .func n .. | .global n .. | .tag n .. | .memory n .. | .table n .. | .elem n ..
+    | .typeAlias n _ => [(n.desc, declHeader f.desc)]
+    | .data (some n) .. => [(n.desc, declHeader f.desc)]
+    | .type_ r => r.map ((·.desc.1.desc, none))
+    | .import_ _ d => [(d.desc.id.desc, none)]
+    | .importGroup _ ds => ds.map ((·.desc.id.desc, none))
+    | .conditional _ th el => declarations th.desc ++ ((el.map (declarations ·.desc)).getD [])
     | _ => []
+
+/-- Whether some name is declared more than once with declarations a use could tell
+apart: different headers, or a declaration `declHeader` does not compare. Declarations
+with one header type every use alike, whichever is selected. -/
+def distinguishedDuplicate (m : Module Loc) : Bool :=
+  let ds := declarations m
+  ds.any fun (n, h) =>
+    let hs := (ds.filter (·.1 == n)).map (·.2)
+    hs.length > 1 && (hs.any (·.isNone) || hs.any (· != h))
 
 /-- Whether the combined lowering is known to stitch as upstream does, so that its
 failure in a configuration is upstream's rejection. Upstream lowers each branch in the
 run that owns it and the code outside branches in the primary run (`Cond_plan`); the
 combined lowering here approximates that with branch scopes and a then-first union
-(`Lower.branchScope`). The two agree when no name is declared twice, or when the only
+(`Lower.branchScope`). The two agree when no name is declared twice with declarations a use could tell apart
+(`distinguishedDuplicate`), or when the only
 conditional field is a single top-level one whose then-branch the primary run takes
 (its condition holds in some configuration) and there is no statement-level
 conditional: the code outside it is then typed with the then-branch's declarations, and
 each branch with its own. Otherwise (correlated sibling guards, statement guards in
 shared code, an inconsistent then-branch) the stitching may differ from upstream's. -/
 def stitchingMatches (m : Module Loc) (vars : Conditions.Vars) (configs : List Conditions.Config) : Bool :=
-  let names := declaredNames m
-  let dup := names.any fun n => (names.filter (· == n)).length > 1
-  if !dup then true else
+  if !distinguishedDuplicate m then true else
   let conditionals := m.filterMap fun f => match f.desc with
     | .conditional c th el => some (c, th, el)
     | _ => none
@@ -394,14 +433,22 @@ def lowerConditional (o : Options) (m : Module Loc) : Except Error Text.Module :
       | .typing msg => throw (.unsupported "module"
           s!"combined conditional lowering failed after each configuration type-checked: {msg} (module lane)")
       | e => throw e
-  -- A configuration where the stitched output is invalid is upstream's rejection only
-  -- when this stitching is known to be upstream's (`stitchingMatches`).
+  -- The stitched output is upstream's, and its rejection upstream's, only when this
+  -- stitching is known to be upstream's (`stitchingMatches`). Otherwise neither outcome
+  -- is decided: a failure may be a wrong rejection, and a pass may still select a
+  -- different branch's declaration than upstream's owner runs (a subtype result, say,
+  -- giving a local a different type), so the output could differ.
+  let agrees := stitchingMatches m vars configs
   match checkStitched o m vars configs t with
   | .error (.typing msg) =>
-    if stitchingMatches m vars configs then throw (.typing msg)
+    if agrees then throw (.typing msg)
     else throw (.unsupported "module"
       s!"the combined output is invalid in a configuration ({msg}), and its stitching may differ from upstream's owner runs; not decided (module lane)")
-  | r => r
+  | .error e => throw e
+  | .ok () =>
+    unless agrees do
+      throw (.unsupported "module"
+        "a name is declared in several conditional branches, and the declaration each use selects may differ from upstream's owner runs; owner-run selection is not implemented (module lane)")
   return t
 
 /-- **Wax bytes → WebAssembly binary.** -/
