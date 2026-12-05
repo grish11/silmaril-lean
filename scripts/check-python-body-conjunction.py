@@ -139,10 +139,13 @@ def main():
             if label.startswith('refuse_'):
                 refused(label, 'bodyShape' if label == 'refuse_message' else 'expressionShape')
                 continue
-            if label in ('testfunctions1_5', 'testfunctions1_19'):
-                refused(label, 'expressionProfile')
+            if label == 'testfunctions1_19':
+                refused(label, 'statementProfile')
                 assert stock[label]['error'] is None
                 continue
+            if label == 'testfunctions1_5':
+                assert row['seeded_error'].endswith('.ModuleFailure.unsupported'), (label, row)
+                assert row['seeded_calls'] == [] and row['seeded_heap'] == row['heap'], (label, row)
             if label in ('testfunctions5_1', 'testfunctions5_10'):
                 refused(label, 'parameterProfile')
                 assert stock[label]['error'] is None
@@ -152,7 +155,7 @@ def main():
             if expected['x'] == 1.5:
                 expected['x'] = 'outside observations'  # finite float in the module binding
             assert row['bindings'] == expected, (label, row, expected)
-            assert row['heap'] == (['outside observations'] if label == 'testfunctions1_4' else []), (label, row)
+            assert row['heap'] == (['outside observations'] if label in ('testfunctions1_4', 'testfunctions1_5') else []), (label, row)
             if label in ('fault_second', 'read_fault_reached'):
                 assert stock[label]['error'] == ['AssertionError', '']
                 assert row['error'].endswith('.Fault.unsupportedFloatOperand)'), (label, row)

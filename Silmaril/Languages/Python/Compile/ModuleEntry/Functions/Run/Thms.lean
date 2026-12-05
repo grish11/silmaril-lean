@@ -61,6 +61,55 @@ theorem prepareAssertionMessage_project (session : Core.Module.Functions.Session
     (finite.1, finite.2.project) = (ordinary.1, ordinary.2.state) :=
   Core.Closure.Finite.Executor.runPrefixWith_project rows session.globals session.classBuilder fuel _
 
+theorem prepareStarredListAssertion_live (session : Core.Module.Functions.Session)
+    {callee spread : String} {selected : Core.Closure.Value} {object : Core.Closure.FlatList}
+    {contents : List Core.Module.TupleDispatch.Element}
+    (target : session.heap.lookupGlobal session.globals callee = some selected)
+    (argument : session.heap.lookupGlobal session.globals spread = some (.flatList object))
+    (live : session.heap.flatListContents? object = some contents) (bounded : contents.length ≤ 8) :
+    prepareStarredListAssertion session callee spread =
+      .ok (session.prepareCall .discard (.literal selected)
+        (contents.map fun item => .literal (Core.Closure.Value.ofTupleElement item))) :=
+  Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.prepareStarredListAssertion_live
+    session target argument live bounded
+
+theorem prepareStarredListAssertion_missingCallee (session : Core.Module.Functions.Session) {callee spread : String}
+    (missing : session.heap.lookupGlobal session.globals callee = none) :
+    prepareStarredListAssertion session callee spread = .error (.raised (.nameError callee)) := by
+  simp [prepareStarredListAssertion, missing]
+
+theorem prepareStarredListAssertion_missingSpread (session : Core.Module.Functions.Session)
+    {callee spread : String} {selected : Core.Closure.Value}
+    (target : session.heap.lookupGlobal session.globals callee = some selected)
+    (missing : session.heap.lookupGlobal session.globals spread = none) :
+    prepareStarredListAssertion session callee spread = .error (.raised (.nameError spread)) := by
+  simp [prepareStarredListAssertion, target, missing]
+
+/-- After live-list preparation, the Ordinary call with the actual values
+runs the same labelled prefix as its finite caller and binder. -/
+theorem starredListInvocation_project (session : Core.Module.Functions.Session)
+    (heap : Core.Closure.Finite.HeapTable) (rows : Core.Closure.Finite.Executor.CodeRows)
+    (fuel : Nat) (selected : Core.Closure.Value) (contents : List Core.Module.TupleDispatch.Element) :
+    let frame : Core.Closure.Frame ⟨1, 0, 0⟩ := ⟨fun _ => none, Fin.elim0, Fin.elim0⟩
+    let result : Core.Closure.Slot ⟨1, 0, 0⟩ := .local 0
+    let actuals := contents.map fun item => Core.Module.Functions.Operand.literal (Core.Closure.Value.ofTupleElement item)
+    let body : Core.Closure.Executor.Body ⟨1, 0, 0⟩ :=
+      .call result (.literal selected) (actuals.map Core.Module.Functions.Operand.lower) (.ret (.read result))
+    let finite := Core.Closure.Finite.Executor.runPrefixWith rows session.globals session.classBuilder fuel
+      (.running ⟨heap, frame⟩ body [])
+    let ordinary := (({ session with heap := heap.project }).prepareCall .discard (.literal selected) actuals).runPrefix rows.project fuel
+    (finite.1, finite.2.project) = (ordinary.1, ordinary.2.state) :=
+  Core.Closure.Finite.Executor.runPrefixWith_project rows session.globals session.classBuilder fuel _
+
+theorem settleStarredListAssertion_none {scope : Source.Scope} (session : Core.Module.Functions.Session)
+    (rest : List (Instruction scope)) :
+    settleChainedAssertion .returnedNone rest ⟨.returned .none, session⟩ = .ready session rest := rfl
+
+theorem settleStarredListAssertion_other {scope : Source.Scope} (session : Core.Module.Functions.Session)
+    (rest : List (Instruction scope)) (value : Core.Closure.Value) (other : value ≠ .none) :
+    settleChainedAssertion .returnedNone rest ⟨.returned value, session⟩ = .finished session .assertionError := by
+  cases value <;> simp_all [settleChainedAssertion]
+
 theorem settleChainedAssertion_true {scope : Source.Scope} (session : Core.Module.Functions.Session)
     (factory : String) (rest : List (Instruction scope)) :
     settleChainedAssertion (.condition factory) rest ⟨.returned (.bool true), session⟩ =

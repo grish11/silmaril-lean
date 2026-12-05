@@ -167,6 +167,15 @@ factory path for the lambda input.
 | 3 | `nesting-plus-free-ref-to-global.py` assigns a declared global in an outer factory. | The checked writes reach the one module namespace from both factory calls. The byte-exact pin completes in both supplied helper placements, and the empty reference reaches the missing helper after the writes. |
 | 4 | `testfunctions8.py` compares named call results in assertions. `testscope1.py` immediately calls a returned closure inside an assertion. | Both complete normally in CPython. `testfunctions8.py` now completes unchanged in Ordinary: `h` evaluates `assert b() == False` on line 7, and the existing module assertion path handles lines 10 and 12. Seeded now also completes the unchanged file. It binds `c` on line 9 and uses the live escaped closure for the flat nullary calls in the Boolean and integer equality assertions on lines 10 and 12. `testscope1.py` now completes unchanged in Ordinary and in the tested Seeded profiles. Its line 8 uses a checked nullary factory and the actual returned callee; Seeded does not resolve or run the message on a true comparison. |
 | 5 | `testfunctions11.py` omits two trailing literal positional defaults after six supplied values. | The unchanged file now completes in Ordinary and all tested Seeded profiles, as in CPython. Line 1 lowers its three comparisons as ordered assertions; line 3 enters with `[1, 2, 3, 4, 5, 6, 4, 5]`. Seeded uses a separate checked publication ledger and the same Ordinary suffix binder for a flat discarded call. Larger default and unpacking rows also require tuple, mapping or exception semantics. |
+| 6 | `testfunctions1.py` first spreads a live list in `assert a(* z) is None`. | The byte-exact prefix through line 4 was already runnable; line 5 previously failed `expressionProfile`. The prefix through line 5 now runs in Ordinary. Seeded refuses at the assertion before any call receipt. The first syntactically complete protected prefix (through line 11) and the whole pin still refuse `statementProfile`, starting at the first `try` containing `a(* 5)`. |
+
+Rank 6 extends the completed 1–5 inventory with the fixed-signature
+positional preparation gap, not a new binder. The sibling
+`testfunctions5.py` first refuses its line-1 keyword-only declaration
+(`functionBody parameterProfile`); `testfunctions3.py` first refuses its
+second protected suite, which calls `c(x=5)`; and `testfunctions2.py`
+first refuses its variadic function body (line 2). These are separate
+from the live-list prerequisite.
 
 The byte-exact `original/lambda-py/python-reference/scope/lambda3.py` pin
 (SHA-256 `09f22efd6315699efa72133e67a35340cb7385c2d8b99dbc665400ba6d65dc37`)
@@ -215,11 +224,23 @@ rule. The emitter chains existing assertion continuations; only a true
 comparison reaches the next operand. False delivers the empty
 `AssertionError`, while a reached exception or executor fault keeps its
 original failure and effects. The ordinary and finite executors are unchanged.
-The byte-exact `testfunctions1.py` now passes its definition prefix but still
-refuses its starred assertion at line 5. `testfunctions5.py` still refuses
-its keyword-only parameter profile. Check the exact prefixes and paired
-controls with `scripts/check-python-body-conjunction.py` (CPython 3.13.5,
+Check the exact prefixes and paired controls with
+`scripts/check-python-body-conjunction.py` (CPython 3.13.5,
 `--corpus <programs>` and `--output <json>`).
+
+The rank-6 rule checks only `assert callee(*spread) is None` with two named
+global reads and no message, mixing, or keywords. Ordinary saves the
+live callee before reading `spread`, validates the exact list reference
+against the reached heap, and passes up to eight current flat elements
+in order to the existing invocation. Aliases see item writes; neither a
+new tuple identity nor an arity or callability decision is introduced
+before expansion. Only the actual `None` result succeeds; reached
+exceptions and faults precede the assertion check. Non-list, non-flat,
+and out-of-bound spreads remain model refusals, even where CPython
+would expand an iterable or raise `TypeError` on a noniterable.
+The protected call and Seeded invocation have no new permission.
+Run `scripts/check-python-starred-list-assertion.py` with CPython 3.13.5,
+`--corpus <programs>` and `--output <json>`.
 
 The rank-4 body rule accepts a message-free `assert f() == literal` with
 one named nullary call (not through a formal parameter) and a Boolean or

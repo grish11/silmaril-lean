@@ -2074,6 +2074,7 @@ def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruct
       (⟨.ok (some (name, seededValue value)), [], none⟩, reached)
   | .assertNot operand => (assertOperand space operand false context.heap, context.heap)
   | .assertCall plan => finishGlobalWrites space (observeCallAssertionIn space context plan true)
+  | .assertStarredListNone .. => (⟨.error .unsupported, [], none⟩, context.heap)
   | .assertChainedMessage test message => finishGlobalWrites space (observeChainedMessageIn space context test message)
   | .assertIntegerBuiltin test => (assertIntegerBuiltin space test, context.heap)
   | .assertBoolIdentity test => (assertBoolIdentity space test, context.heap)
