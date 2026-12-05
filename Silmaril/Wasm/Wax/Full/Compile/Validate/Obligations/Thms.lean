@@ -14,9 +14,9 @@ open Target
 /-- With `Task.typeDefsWf`, the run-time `checkWf` in `checkTypes` never rejects: the
 type section check is exactly the definition check. -/
 theorem checkTypes_eq_of_typeDefsWf (T : Task.typeDefsWf) (gs : List BRecType) :
-    checkTypes gs = checkTypeDefs gs := by
+    checkTypes gs = checkTypeDefs (gs.map eraseRec) := by
   unfold checkTypes
-  cases h : checkTypeDefs gs with
+  cases h : checkTypeDefs (gs.map eraseRec) with
   | error e => rfl
   | ok u =>
     cases u

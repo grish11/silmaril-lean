@@ -98,6 +98,24 @@ def canonTable (gs : List BRecType) : Array (Nat × Nat) := Id.run do
     for p in List.range n do tbl := tbl.push (gid, p)
   return tbl
 
+/-! ## Binder names
+
+Parameter, field and type names in the type section are annotations: no typing rule
+reads them. The validator erases them where it reads the type section. `TypeEnv.ofGroups`
+and `checkTypes` work on `eraseRec`, so no verdict depends on a name
+(`Names.Thms`: `checkModule_eraseTypes`). This is the decoder's `Norm.recType`.
+-/
+
+/-- Erase the parameter and field names of a subtype. -/
+def eraseSub (s : BSubType) : BSubType :=
+  { s with typ := match s.typ with
+      | .func f => .func ⟨f.params.map fun p => (none, p.2), f.results⟩
+      | .struct fs => .struct (fs.map fun p => (none, p.2))
+      | c => c }
+
+/-- Erase every name of a recursion group. -/
+def eraseRec (t : BRecType) : BRecType := t.map fun p => (none, eraseSub p.2)
+
 /-- The defined types of a module and their canonical classes. -/
 structure TypeEnv where
   types : Array BSubType := #[]
@@ -105,6 +123,7 @@ structure TypeEnv where
 
 /-- Build the environment from the type section. -/
 def TypeEnv.ofGroups (gs : List BRecType) : TypeEnv :=
+  let gs := gs.map eraseRec
   { types := (gs.flatMap fun g => g.toList.map (·.2)).toArray, canon := canonTable gs }
 
 namespace TypeEnv

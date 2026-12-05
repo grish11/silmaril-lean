@@ -130,9 +130,12 @@ environment (`TypeEnv.Wf`, decided by `checkWf`). The second check makes every t
 that assumes `Wf` hold for every accepted module. It is meant never to fail once the
 definitions pass, and `checkWf` holds on every fixture, but that is not proved yet. -/
 def checkTypes (gs : List BRecType) : Except String Unit := do
-  checkTypeDefs gs
+  checkTypeDefs (gs.map eraseRec)
   unless (TypeEnv.ofGroups gs).checkWf do
     throw "the type section's canonical classes are not coherent"
+
+/-- Erase every binder name of a module's types (`eraseRec`). -/
+def eraseTypes (m : Module) : Module := { m with types := m.types.map eraseRec }
 
 /-! ## Context -/
 
