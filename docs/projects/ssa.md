@@ -2661,6 +2661,21 @@ The continuation cannot jump back to its own label.
     laws and the order on denotations are preserved. Only the completeness
     statement is exported from the lift's proof module; its local instances
     stay local.
+    Native region inequalities follow
+    ([`compiledRefinement_iff_orderedRegionValidity`](../../Silmaril/SSA/Isotope/Bridge/RegionIter/Order/Complete/Thms.lean)).
+    Take exactly typed native λSSA regions `r`, `r'` (full syntax, free type
+    codes, same bound context and exit family) and a primitive theory `R` on
+    LetIter terms closed under pure substitution. Then compiled refinement,
+    the LetIter `Refinement` over `R` and `AbortSequence` between
+    `encodeRegion r` and `encodeRegion r'`, holds exactly when
+    `denoteRegion r ≤ denoteRegion r'` in every model of the same locally
+    small ordered class in which `R` holds (`OrderedRegionValidity`). This
+    composes the iff above with #7827. The syntactic side is refinement of the
+    compiled programs, not an independent rewrite system on native regions.
+    Regression ([`CompleteExample`](../../Silmaril/SSA/Isotope/Bridge/RegionIter/Order/Complete/Example/Thms.lean)):
+    `br 0 (inl ()) ≤ br 0 (flip ())` holds in every model of the class
+    satisfying the coin theory. The compiled programs are not related in the
+    other direction, because the Kleisli `SetM` coin model refutes it.
     Consequently ([`Table.nativeAgree_iff_iterAbortEquiv`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/Positional/Iter/Validity/Thms.lean))
     two cyclic tables agree natively in every repaired-class model exactly
     when their compiled loops are LetIter abort-equivalent (an equational
