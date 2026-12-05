@@ -41,9 +41,11 @@ For a fixed primitive table `P`, base relation `base` and thread id `tid`:
 `MtModel.single` **restricts** a model to executions with one thread. It does not
 **decompose** an arbitrary many-thread run into single-thread runs. That needs a theory of
 interference: a thread-modular logic (`Mt/Csl/Proc`, stated over `sc`) or race freedom
-(`Mt/Drf/Proc`, open as `Task.drfSc`). No projection of that kind is claimed here; the one
-many-thread statement here (`Mt/Single/Thms`: `csl_reflect`) is conditional on the reflection
-hypotheses `Reflects`.
+(`Mt/Drf/Proc`). No projection of that kind is claimed here; the one many-thread statement
+here (`Mt/Single/Thms`: `csl_reflect`) is conditional on step and fault reflection
+(`Reflects`) for the relation it is given. That hypothesis is stronger than, and not implied
+by, `Task.drfSc`, which only recovers drained end states; along `CfgRel id scTso` it fails
+even for race-free programs, since that relation needs empty store buffers.
 
 ## The one-thread SC class (`SoloSc`)
 
@@ -71,6 +73,9 @@ Instances (`Mt/Single/Thms`):
   mapping list (`PreRegions`; the standard table `Prim.table` qualifies, `PreRegions.table`).
   The relation (`TsoOne`) says that the single-threaded memory is `tid`'s **view**, the backing
   memory overlaid with `tid`'s store buffer, and that every other buffer is empty.
+* `SoloSc.x86Tso`: the x86 ISA with extracted access lists, `⟨mtX X.withAcc, tso⟩`, for every
+  environment `X` and `PreRegions` table; `ScOk` is `Mt/X86/Acc`'s `plainOk_scOk`.
+  `x86_tso_safe_of_solo` specialises it to the standard primitives `Prim.table`.
 
 With one thread, TSO's buffering is invisible: safety of the single-threaded process gives
 safety of the one-thread TSO process (`tso_safe_of_solo`), the converse of `Mt/Refine`'s

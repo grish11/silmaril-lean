@@ -64,15 +64,20 @@ permissive multithreaded model back to the single-threaded process.
 
 ## Open (not stated as tasks here)
 
-* Reflection along `scTso` (a TSO fault comes from an SC fault, and TSO runs are matched by SC
-  runs) is false in general and is the DRF-SC theorem `Task.drfSc` under `RaceFree`; with it,
-  `Csl/Proc`'s thread-modular SC adequacy would transfer to TSO through `safe_reflect`.
+* Reflection along `scTso` (`Reflects` for `CfgRel id scTso`: every TSO step and fault from a
+  related pair is matched on the SC side) is false in general, and stays false for race-free
+  programs: `ScTsoR` asks for empty buffers, which one buffered store breaks. It is **not**
+  `Task.drfSc` (`Drf/Proc`), which only asks that a TSO run ending with every buffer drained
+  ends in a configuration SC reaches; it says nothing about faults or undrained
+  configurations. Transferring `Csl/Proc`'s SC adequacy to TSO through `safe_reflect` needs
+  `Reflects` for some other relation (one that installs buffered writes, for example).
 * `Mt/Single` packages these arrows as a category of models with functors to transition
   systems: the single-threaded process (through the ISA), the multithreaded process, and its
   restriction to singleton executions, plus the class of models whose one-thread restriction
   is the single-threaded SC process (instances `sc`, and `tso` under `ScOk`). Decomposing runs
   of more than one thread is a different statement: it needs interference or race-freedom
-  hypotheses (`Csl/Proc` over `sc`; reflection, i.e. `Task.drfSc`, for `tso`).
+  hypotheses (`Csl/Proc` over `sc`; for `tso`, step and fault reflection along a suitable
+  relation, which is stronger than `Task.drfSc`'s drained end-state statement).
 -/
 
 @[expose] public section
