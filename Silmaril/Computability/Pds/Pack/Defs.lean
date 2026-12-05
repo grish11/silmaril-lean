@@ -44,9 +44,17 @@ The writer only ever runs on an echo the grammar's fields accepted. Odd, truncat
 malformed bits are rejected **inside** the field that reads them, by #7500's own rejection
 theorems, carried over to this machine by the wiring's `runs_halted`.
 
-**Not claimed.** The rule list, the edges, the finals, the queried state and the stack word are
-not packed here; the program continues into the grammar's own rule-list reader and nothing is
-proved about what it does there. No validity check (`Checker.valid`) is run, and no frame is
+## The rule region
+
+The second tranche continues from the rule list's entry. #7500's rule list — rules on `c0`,
+targets on `c1`, replacement words on `c2` — exits to `tokStmt`, a plain token writer: the
+region `Store.genFrame` reads for the rules is the counted canonical rule list token for token
+(`ruleRegion`), with no separators and no marks, so the echo is written back pair for token and
+the count is kept. Control then reaches the edge list's entry.
+
+**Not claimed.** The edges, the finals, the queried state and the stack word are not packed
+here; the program continues into the grammar's own edge-list reader and nothing is proved about
+what it does there. No validity check (`Checker.valid`) is run, and no frame is
 assembled on one stack.
 -/
 
@@ -69,10 +77,12 @@ inductive Dst where
   | decl
   /-- The letter records, `letterStore q.letters`. -/
   | letr
+  /-- The rule region, `(encListWith encRule q.rules).map WSym.tok`. -/
+  | rule
   deriving DecidableEq, Repr
 
 instance : Fintype Dst where
-  elems := {.decl, .letr}
+  elems := {.decl, .letr, .rule}
   complete := by intro x; cases x <;> simp
 
 /-- The packer's stacks: the grammar's, and the record stacks. -/
@@ -89,23 +99,26 @@ inductive PLbl where
   | cv (d : Dst)
   /-- The prefix stripper on `d`. -/
   | sp (d : Dst)
+  /-- The rule region's token writer. -/
+  | tk
   deriving DecidableEq, Repr
 
 instance : Fintype PLbl where
   elems := (Finset.univ.image PLbl.q) ∪ (Finset.univ.image PLbl.cv) ∪
-    (Finset.univ.image PLbl.sp)
+    (Finset.univ.image PLbl.sp) ∪ {PLbl.tk}
   complete := by
     intro x
     cases x with
     | q l =>
       simp only [Finset.mem_union, Finset.mem_image]
-      exact Or.inl (Or.inl ⟨l, by simp⟩)
+      exact Or.inl (Or.inl (Or.inl ⟨l, by simp⟩))
     | cv d =>
       simp only [Finset.mem_union, Finset.mem_image]
-      exact Or.inl (Or.inr ⟨d, by simp⟩)
+      exact Or.inl (Or.inl (Or.inr ⟨d, by simp⟩))
     | sp d =>
       simp only [Finset.mem_union, Finset.mem_image]
-      exact Or.inr ⟨d, by simp⟩
+      exact Or.inl (Or.inr ⟨d, by simp⟩)
+    | tk => simp
 
 /-- The configuration with the grammar's stacks as `Grammar.cfg` has them and records `E`. -/
 def pcfg (s : St) (l : PLbl) (bs o : List Bool) (cs : Ctr → List Unit)
@@ -125,6 +138,19 @@ the first and fourth regions of `Store.genFrame`. -/
 def recs (states : List (Nat ⊕ Nat)) (letters : List Nat) : Dst → List WSym
   | .decl => stateStore states
   | .letr => letterStore letters
+  | .rule => []
+
+/-- **The rule region**, exactly as `Store.genFrame` (and so `Raw.preparedRegions`) lays it
+out: the counted canonical rule list, token for token, with no separator and no mark. -/
+def ruleRegion (rules : List (Rule Nat Nat)) : List WSym :=
+  (encListWith encRule rules).map WSym.tok
+
+/-- **The records the second tranche adds**: the rule region next to the first tranche's. -/
+def recs3 (states : List (Nat ⊕ Nat)) (letters : List Nat) (rules : List (Rule Nat Nat)) :
+    Dst → List WSym
+  | .decl => stateStore states
+  | .letr => letterStore letters
+  | .rule => ruleRegion rules
 
 /-! ## The grammar's statements, re-routed -/
 
@@ -133,12 +159,14 @@ list's entry after the letters. -/
 def spCont : Dst → PLbl
   | .decl => .q (.lst .letters .l1)
   | .letr => .q (.lst .rules .l1)
+  | .rule => .q (.lst .edges .l1)
 
 /-- **The grammar's statement at each label**: `queryProgram`, relabelled into `PLbl`, with
 the two list loops exiting to the record writer. -/
 def qStmt : QLbl → TM2.Stmt alph PLbl St
   | .lst .states .loop => loopCtr .c0 (.q (lstElem .states)) (.cv .decl)
   | .lst .letters .loop => loopCtr .c0 (.q (lstElem .letters)) (.cv .letr)
+  | .lst .rules .loop => loopCtr .c0 (.q (lstElem .rules)) .tk
   | l => relabel PLbl.q (queryProgram l)
 
 /-- The grammar's side of the packer, **halting** where the packer does its own work: the
@@ -196,11 +224,27 @@ def spStmt (d : Dst) : TM2.Stmt palph PLbl St :=
         (.pop (.inr d) (fun _ _ => .start) (.goto fun _ => spCont d))
         .halt))
 
+/-- **The plain token writer**: the same echo, one pair a transition, but each token pushed
+alone — no separator — because the region it writes is a token string, not a record store.
+`self` is its own label and `cont` where it goes when the echo is exhausted. -/
+def tokStmt (d : Dst) (self cont : PLbl) : TM2.Stmt palph PLbl St :=
+  let next : TM2.Stmt palph PLbl St := .load (fun _ => .start) (.goto fun _ => self)
+  popEcho .accept
+    (.branch (fun s => s == .accept) (.load (fun _ => .start) (.goto fun _ => cont))
+      (.branch (fun s => s == .got false)
+        (popEcho .reject
+          (.branch (fun s => s == .got false) (pushRec d (.tok .u) next)
+            (.branch (fun s => s == .got true) (pushRec d (.tok .l) next) .halt)))
+        (popEcho .reject
+          (.branch (fun s => s == .got false) (pushRec d (.tok .s) next)
+            (.branch (fun s => s == .got true) (pushRec d (.tok .r) next) .halt)))))
+
 /-- **The packer.** -/
 def packProgram : PLbl → TM2.Stmt palph PLbl St
   | .q l => extStmt _ (qStmt l)
   | .cv d => cvStmt d
   | .sp d => spStmt d
+  | .tk => tokStmt .rule .tk (.q (.lst .edges .l1))
 
 /-- The packer's entry: the grammar's own, the declaration list. -/
 def packEntry : PLbl := .q (.lst .states .l1)
@@ -250,6 +294,46 @@ def writeCost (T n : Nat) : Nat := T + 1 + (n + 1)
 def packCost (states : List (Nat ⊕ Nat)) (letters : List Nat) : Nat :=
   costListB costStateB states + writeCost (encListWith encState states).length states.length
     + (costListB costNum letters + writeCost (encListWith encNat letters).length letters.length)
+
+/-- A rule's replacement-word entry, read by #7500's number kernel on counter `c2`. -/
+def fPPush : Field PLbl Nat := unaryF (.q (.num .pu .p1)) (.q (.lst .push .loop))
+
+/-- A rule target: its location and its counted replacement word. -/
+def fPTarget : Field PLbl TargetTuple :=
+  prodF (unaryF (.q (.num .lc .p1)) (.q (.lst .push .l1)))
+    (listF fPPush .c2 (.q (.lst .push .l1)) (.q (.lst .targets .loop)))
+
+/-- A rule: its source, its popped letter and its counted target list on counter `c1`. -/
+def fPRule : Field PLbl RuleTuple :=
+  prodF (unaryF (.q (.num .rs .p1)) (.q (.num .rp .p1)))
+    (prodF (unaryF (.q (.num .rp .p1)) (.q (.lst .targets .l1)))
+      (listF fPTarget .c1 (.q (.lst .targets .l1)) (.q (.lst .rules .loop))))
+
+/-- **The rule list**, exiting to the token writer. -/
+def fPRules : Field PLbl (List RuleTuple) := listF fPRule .c0 (.q (.lst .rules .l1)) .tk
+
+/-- What the rule tranche reads. -/
+def specRules : List Bool → Option (List RuleTuple × List Bool) := fPRules.spec
+
+/-- **The rule tranche's exact transitions**: #7500's charge for the list, then one writer
+transition per token and one for the exhausted echo. -/
+def ruleCost (rs : List RuleTuple) : Nat :=
+  fPRules.cost rs + ((encListWith encRule (rs.map toRule)).length + 1)
+
+/-- The rule a query declares, as the tuple the grammar reads. -/
+def ruleTuple (r : Rule Nat Nat) : RuleTuple :=
+  (r.source, (r.pop, r.targets.map fun t => (t.location, t.push)))
+
+/-- What both tranches read: the declarations, the letters and the rules. -/
+def specHead3 : List Bool →
+    Option (((List (Nat ⊕ Nat) × List Nat) × List RuleTuple) × List Bool) :=
+  prodSpec specHead specRules
+
+/-- **What a query's encoding holds after its rules**: the edges, the finals, the queried state
+and the stack word — the bits the second tranche leaves unread. -/
+def edgeTailToks (q : Query) : List Tok :=
+  encListWith encEdge q.edges ++ encListWith encState q.final ++ encState q.queryState ++
+    encListWith encNat q.stack
 
 /-- **What a query's encoding holds after its declarations and letters**: the rule list, the
 edges, the finals, the queried state and the stack word — the bits the tranche leaves unread. -/
