@@ -1533,10 +1533,16 @@ is rejected only after the base read and any expansion. The starred
 name is read once at the header position. The existing exact-tuple
 expander reads the reached tuple without consuming or replacing it. A
 known non-iterable scalar fails before the body with the stock expansion
-`TypeError`. Other iterables are not run. With a stock builder, only
-zero or one extracted base is admitted; a longer tuple faults rather
-than simulating a native layout conflict. A supported scalar *member*
-can instead fail during the metaclass call after the body. A successful
+`TypeError`. Other iterables are not run. The stock builder can construct
+with zero or one extracted base. With exactly two bases, the protected
+route recognizes only the exact ready, base-eligible `int` and `float`
+class tokens with metaclass `type`. It runs the same private body before
+comparing their solid roots. In either order, those two incomparable
+roots raise `TypeError: multiple bases have instance lay-out conflict`.
+A matching root does not imply successful construction: that route
+stops before MRO checks. Other tokens, metaclasses, and wider tuples
+remain outside this profile. A supported scalar *member* in the single-base
+route can instead fail during the metaclass call after the body. A successful
 build writes the local and then executes the protected suffix. Failure leaves any old
 local binding intact, does not run the suffix or `else`, and passes the
 actual defined error to the existing same-frame filter logic. Handler
@@ -1557,12 +1563,13 @@ In Ordinary, separate calls to that exact helper with no arguments
 reach its `AssertionError`, and one supported scalar can reach the caught
 metaclass error. An independent singleton linked-class control uses the
 same builder as a fixed named base and preserves the original base's
-identity. The exact helper called separately as `helper(int, float)` now
-packs both live class tokens and reaches the wider-header refusal at
-line 3, before the out-of-profile class body or any local publication.
-Stock Python instead reaches a native layout conflict and catches its
-`TypeError`. Wider protected headers and native layout selection remain
-outside the checked slice.
+identity. The unchanged helper called separately as `helper(int, float)`
+or `helper(float, int)` packs both live class tokens, runs the class
+body, catches the exact stock layout error, and does not reach the
+protected assertion or publish the class locally. A reached body error
+preempts the layout error. The paired controls test the caught path,
+exact re-raise, live alias lookup, old local preservation, and refusal
+of duplicate/MRO, other layout and other metaclass routes.
 
 ### Module class statements
 

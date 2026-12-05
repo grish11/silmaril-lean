@@ -923,13 +923,10 @@ private theorem evalFixedClassWith_project {layout : Layout} (globals : GlobalLo
         have projection : preparation.project reached = reached.project := rfl
         have ordinaryProjection : Preparation.ordinary.project reached.project = reached.project := rfl
         simp only [Try.mapReached, projection, ordinaryProjection]
-        by_cases wide : bases.flatten.length > 1
-        · simp only [ite_eq_left wide]
-        · simp only [ite_eq_right wide]
-          cases Class.build (reached.project.lookupGlobal globals) reached.project frame plan.name
-              bases.flatten.head? plan.assignments with
-          | error => rfl
-          | ok definition => simp [allocate_project]
+        cases Class.buildFixed (reached.project.lookupGlobal globals) reached.project frame plan.name
+            bases.flatten plan.assignments with
+        | error => rfl
+        | ok definition => simp [allocate_project]
       | _ => rfl
 
 private theorem evalCallWith_project {layout : Layout} (globals : GlobalLookup) (frame : Frame layout)

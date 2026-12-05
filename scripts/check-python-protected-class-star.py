@@ -64,6 +64,16 @@ def main():
     # Only the frozen contiguous prefixes below are legacy staging results.
     # Invoking the helper without the intervening import is an independent control.
     helper = prefixes[5]
+    pack = 'def pack(*values): return values\n'
+    def with_items(args, body=build, prefix=''):
+        return prefix + pack + f'items = pack({args})\n' + body
+    reraise = build.replace('        saved = A\n    else:', '        raise\n    else:')
+    body_priority = reraise.replace('y = x', 'y = x\n            z = body_missing')
+    distinct_metaclasses = '''class Meta(type): pass
+class Other(type): pass
+class Left(metaclass=Meta): pass
+class Right(metaclass=Other): pass
+'''
     cases = {
         'exact_helper': (helper, '', 'both'),
         'exact_import': (prefixes[7], 'localModulesRequired', 'both'),
@@ -73,7 +83,28 @@ def main():
         'helper_empty_reaches_assert': (helper + 'helper()\n', '', 'ordinary'),
         'helper_scalar_catches_metaclass_error': (helper + 'helper(7)\n', '', 'ordinary'),
         'helper_two_scalars_do_not_fabricate_conflict': (helper + 'helper(7, 8)\n', 'unsupportedClass', 'ordinary'),
-        'helper_class_references_reach_wider_header_refusal': (helper + 'helper(int, float)\n', 'unsupportedClass', 'ordinary'),
+        'helper_stock_layout_conflict_is_caught': (helper + 'helper(int, float)\n', '', 'ordinary'),
+        'helper_reverse_layout_conflict_is_caught': (helper + 'helper(float, int)\n', '', 'ordinary'),
+        'layout_conflict_preserves_old_local': (with_items('int, float'), '', 'ordinary'),
+        'layout_conflict_exact_reraise': (with_items('int, float', reraise), '', 'ordinary'),
+        'layout_conflict_reverse_exact_reraise': (with_items('float, int', reraise), '', 'ordinary'),
+        'aliased_native_tokens_not_spelling': (with_items('saved_left, saved_right', reraise,
+            'saved_left = int\nsaved_right = float\nint = object\nfloat = object\n'), '', 'ordinary'),
+        'layout_conflict_reads_live_filter': (with_items('int, float', build, 'TypeError = NameError\n'), '', 'ordinary'),
+        'body_name_error_precedes_layout': (with_items('int, float', body_priority), '', 'ordinary'),
+        'body_name_error_precedes_unmodeled_duplicate': (with_items('int, int', body_priority), '', 'ordinary'),
+        'missing_builder_precedes_layout': (with_items('int, float', body_priority), '', 'ordinary_missing'),
+        'noncallable_builder_precedes_layout': (with_items('int, float',
+            build.replace('y = x', 'y = body_missing')), '', 'ordinary_noncallable'),
+        'layout_duplicate_mro_refused': (with_items('int, int'), 'unsupportedClass', 'ordinary'),
+        'layout_rebound_compatible_refused': (with_items('float, int', build, 'int = object\n'), 'unsupportedClass', 'ordinary'),
+        'layout_ineligible_native_refused': (with_items('bool, float'), 'unsupportedClass', 'ordinary'),
+        'layout_wider_conflict_refused': (with_items('int, float, object'), 'unsupportedClass', 'ordinary'),
+        'layout_metaclass_not_inferred_from_values': (with_items('Left, Right', body_priority,
+            distinct_metaclasses), 'unsupportedClass', 'ordinary'),
+        'explicit_layout_metaclass_refused': (with_items('int, float',
+            build.replace('A(*items)', 'A(*items, metaclass=type)')), 'bodyShape', 'ordinary'),
+        'single_class_base_still_publishes': (with_items('object'), '', 'ordinary'),
         'live_tuple_alias_not_rebound_original': ('items = ()\nheld = items\nitems = 4\n' + build.replace('*items', '*held') +
             'alias = destination\nmake()\nsecond = destination\n', '', 'both'),
         'reached_empty_tuple_binds_local': ('items = ()\n' + build, '', 'both'),
@@ -103,7 +134,8 @@ def main():
     }
     stock, snippets = {}, []
     for index, (label, (source, _, profile)) in enumerate(cases.items()):
-        environment = profile if profile in ('missing', 'noncallable') else 'stock'
+        mode = profile.removeprefix('ordinary_')
+        environment = mode if mode in ('missing', 'noncallable') else 'stock'
         stock[label] = local['stock'](source, environment)
         _, marker, tail = emitter['emit'](ast.parse(source), source).partition('public def pythonSource')
         assert marker
@@ -127,6 +159,13 @@ second = keep(4)
     snippets.append('section\nopen Source\nprivate def star_identity' +
                     tail.replace(' : Module ', ' : Source.Module ', 1) +
                     f'\n#eval restCheck "{label}" star_identity\nend\n')
+    for label in ('helper_stock_layout_conflict_is_caught', 'helper_reverse_layout_conflict_is_caught'):
+        assert stock[label]['error'] is None, stock[label]
+    for label in ('layout_duplicate_mro_refused', 'layout_ineligible_native_refused', 'layout_wider_conflict_refused'):
+        assert stock[label]['error'] is None and stock[label]['bindings']['destination'] == 17, stock[label]
+    assert stock['layout_rebound_compatible_refused']['bindings']['destination']['base'] == 'float'
+    stock_metaclass_error = stock['layout_metaclass_not_inferred_from_values']['error']
+    assert stock_metaclass_error[0] == 'TypeError' and stock_metaclass_error[1].startswith('metaclass conflict:')
     rows = replay['run_batch'](repo, replay['PREAMBLE'] + common + local['LEAN'] + rest['LEAN'], snippets)
     assert rows.keys() == stock.keys()
     for label, row in rows.items():
@@ -139,7 +178,7 @@ second = keep(4)
             assert expected in row.get('rejected', ''), (label, row, expected)
             assert stock[label]['error'] is None or label not in ('exact_import', 'exact_full', 'exact_first_call')
             continue
-        for runner in (('ordinary',) if profile == 'ordinary' else ('ordinary', 'seeded')):
+        for runner in (('ordinary',) if profile.startswith('ordinary') else ('ordinary', 'seeded')):
             observed = dict(row[runner])
             cells = observed.pop('cells')
             if expected:
@@ -147,19 +186,28 @@ second = keep(4)
                 assert observed['bindings']['A'] == stock[label]['bindings']['A'], (label, runner, row)
                 if label.endswith('is_fault') or label == 'wider_tuple_is_fault_not_handler':
                     assert observed['bindings']['marker'] == 7 and observed['bindings']['destination'] == 42
-                if label in ('helper_class_references_reach_wider_header_refusal',
-                             'helper_two_scalars_do_not_fabricate_conflict'):
-                    assert cells == 1, (label, runner, row)
+                if label == 'helper_two_scalars_do_not_fabricate_conflict' or label.startswith('layout_'):
+                    assert cells == (5 if label == 'layout_metaclass_not_inferred_from_values' else 1), (label, row)
+                if label.startswith('layout_'):
+                    assert observed['bindings']['marker'] == 7 and observed['bindings']['destination'] == 42, row
             else:
                 assert observed == stock[label], (label, runner, observed, stock[label])
                 if label == 'exact_helper':
                     assert cells == 0
+                if label == 'single_class_base_still_publishes':
+                    assert cells == 2 and observed['bindings']['destination']['base'] == 'object', row
+                if label.startswith(('helper_stock_layout', 'helper_reverse_layout', 'layout_conflict',
+                                     'aliased_native', 'body_name_error_', 'missing_builder_precedes_layout',
+                                     'noncallable_builder_precedes_layout')):
+                    assert cells == 1, (label, row)
+                if label.startswith(('layout_conflict_exact', 'layout_conflict_reverse', 'aliased_native')):
+                    assert observed['error'] == ['TypeError', 'multiple bases have instance lay-out conflict'], row
                 if label == 'live_tuple_alias_not_rebound_original':
                     assert observed['same'][:2] == [False, True] and cells == 2, (runner, row)
     args.output.write_text(json.dumps(dict(stock=stock, lean=rows, pin_sha256=PIN,
         prefix_hashes=PREFIXES),
         indent=2, sort_keys=True) + '\n')
-    print(f'passed: {len(rows)} starred header, exact prefix, effect, identity and refusal comparisons')
+    print(f'passed: {len(rows)} starred header, native layout, exact prefix, priority and refusal comparisons')
 
 
 if __name__ == '__main__':
