@@ -118,11 +118,17 @@ private def bindPrimitive (id : BindingId) : Bool :=
 
 /-- Select a closed state expression with the ordinary collection lowering.
 `Len`, `\o` and `SubSeq` expand from their pinned bodies. The other Sequences
-declarations and the unadmitted Naturals stubs fail at their pinned IDs. -/
+declarations and the unadmitted Naturals stubs fail at their pinned IDs.
+
+A qualified call such as `Q!SubSeq(s, m, n)` or `Q!\o(s, t)` goes through the
+checked INSTANCE replay: the resolved member names its home declaration, the
+instance's substitutions are prepared in the caller's frame, and the home
+body expands with the same admission and primitive tests as an unqualified
+call. -/
 public def Checked.lowerState (checked : Checked) (maxDepth : Nat) (id : BindingId) :
     Except Endpoints.Diagnostic (CheckedExpr signature .collections) :=
   Endpoints.lowerStateIn checked.registry [] signature .collections maxDepth id
-    { parsedPrimitive := bindPrimitive }
+    { parsedPrimitive := bindPrimitive } (allowInstances := true)
 
 private noncomputable def interpret (policy : Policy.{u}) (arity : Nat) :
     (op : Option NumericPrimitive) → op.map NumericPrimitive.arity = some arity →

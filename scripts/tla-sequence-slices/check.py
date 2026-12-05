@@ -38,6 +38,54 @@ SHADOWS = {
     "ShadowLet": "Probe == LET a \\o b == a IN <<1>> \\o <<2>>\n",
 }
 
+# Qualified calls through `Q == INSTANCE Sequences`. TLC checks these invariants
+# of QualifiedSource from `x = <<1, 2>>`.
+QUALIFIED_INVARIANTS = ("Middle", "Joined", "Spanning", "Shadowed", "StateSplit")
+# Pinned SANY rejects these qualified forms. The Lean resolver reports the same
+# unknown names and arity mismatch. Pinned SANY's grammar has no infix form
+# `s Q!\o t`, which it rejects as a parse error.
+QUALIFIED_REJECTIONS = {
+    "QualifiedLocalExport": ("P == Q!Nat\n", "Unknown operator: `Q!Nat'"),
+    "QualifiedMissing": ("P == Q!Foo\n", "Unknown operator: `Q!Foo'"),
+    "QualifiedArity": ("P == Q!SubSeq(<<1>>, 1)\n", "The operator Q!SubSeq requires 3 arguments"),
+    "QualifiedIsolated": ("P == SubSeq(<<1>>, 1, 1)\n", "Unknown operator: `SubSeq'"),
+    "QualifiedInfix": ("P == <<1>> Q!\\o <<2>>\n", "***Parse Error***"),
+}
+
+
+def sany(classes, work, name):
+    return subprocess.run(
+        ["java", "-cp", classes, "tla2sany.SANY", "-error-codes", f"{name}.tla"],
+        cwd=work, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=30,
+    )
+
+
+def check_qualified_sany(classes, work):
+    (work / "QualifiedHost.tla").write_text(
+        "---- MODULE QualifiedHost ----\nEXTENDS Naturals\nLOCAL Q == INSTANCE Sequences\n"
+        "Hosted == Q!SubSeq(<<1>>, 1, 1)\n====\n", encoding="utf-8")
+    (work / "QualifiedOwned.tla").write_text(
+        "---- MODULE QualifiedOwned ----\nEXTENDS Naturals\nQ == INSTANCE Sequences\n"
+        "SubSeq(s, m, n) == 7\nOwn == SubSeq(<<1>>, 1, 1)\nPinned == Q!SubSeq(<<1>>, 1, 1)\n====\n",
+        encoding="utf-8")
+    for name in ("QualifiedSource", "QualifiedHost", "QualifiedOwned"):
+        result = sany(classes, work, name)
+        if result.returncode != 0 or f"Semantic processing of module {name}" not in result.stdout:
+            raise RuntimeError(f"Unexpected SANY result for {name}:\n{result.stdout}")
+    print("Pinned SANY accepted QualifiedSource, QualifiedHost and QualifiedOwned", flush=True)
+    rejections = {
+        **{name: (f"---- MODULE {name} ----\nEXTENDS Naturals\nQ == INSTANCE Sequences\n{body}====\n",
+                  message) for name, (body, message) in QUALIFIED_REJECTIONS.items()},
+        "QualifiedExtender": ("---- MODULE QualifiedExtender ----\nEXTENDS QualifiedHost\n"
+                              "P == Q!SubSeq(<<1>>, 1, 1)\n====\n", "Unknown operator: `Q!SubSeq'"),
+    }
+    for name, (text, message) in rejections.items():
+        (work / f"{name}.tla").write_text(text, encoding="utf-8")
+        result = sany(classes, work, name)
+        if result.returncode == 0 or message not in result.stdout:
+            raise RuntimeError(f"SANY accepted {name}:\n{result.stdout}")
+    print("Pinned SANY rejected " + ", ".join(rejections), flush=True)
+
 
 def tlc(jar, work, module, invariants):
     (work / f"{module}.cfg").write_text(
@@ -68,6 +116,7 @@ def check_reference(staging, work):
         if result.returncode == 0 or "already defined or declared" not in result.stdout:
             raise RuntimeError(f"SANY accepted {name}:\n{result.stdout}")
     print("Pinned SANY rejected the redeclarations " + ", ".join(SHADOWS), flush=True)
+    check_qualified_sany(classes, work)
     upstream = Path(classes).parent
     # Ant's distribution includes an optional test class tree.
     (upstream / "test-class").mkdir(exist_ok=True)
@@ -79,6 +128,11 @@ def check_reference(staging, work):
         print("Pinned TLC checked " + ", ".join(INVARIANTS), flush=True)
     else:
         raise RuntimeError(f"Unexpected TLC result:\n{result.stdout}")
+    result = tlc(jar, work, "QualifiedSource", QUALIFIED_INVARIANTS)
+    if result.returncode == 0 and "Model checking completed. No error has been found." in result.stdout:
+        print("Pinned TLC checked QualifiedSource " + ", ".join(QUALIFIED_INVARIANTS), flush=True)
+    else:
+        raise RuntimeError(f"Unexpected TLC result for QualifiedSource:\n{result.stdout}")
     for name, message in ERRORS.items():
         module = f"Slices{name}"
         (work / f"{module}.tla").write_text(
@@ -111,7 +165,8 @@ def main():
             work = Path(directory)
             for name in STANDARD:
                 shutil.copyfile(FIXTURES / "standard" / f"{name}.tla", work / f"{name}.tla")
-            shutil.copyfile(FIXTURES / "SlicesSource.tla", work / "SlicesSource.tla")
+            for name in ("SlicesSource", "QualifiedSource"):
+                shutil.copyfile(FIXTURES / f"{name}.tla", work / f"{name}.tla")
             check_reference(staging, work)
 
 

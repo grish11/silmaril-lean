@@ -22,10 +22,17 @@ private theorem leaf_eq {heap kind depth active value rest} (leaf : isRenderAggr
 private theorem step_eq {heap kind task rest out} (ran : RenderSteps heap kind task rest out) :
     renderTask heap kind task rest = out := by
   cases ran with
-  | emit | endFields | first | next | tupleDepth => rfl
-  | cycle hit => simp [renderTask, hit]
-  | listDepth miss => simp [renderTask, miss]
-  | listMissing miss found | list miss found => simp [renderTask, miss, found]
+  | emit | endFields | first | next | endEntries | firstEntry | nextEntry | tupleDepth => rfl
+  | cycle hit | dictCycle hit => simp [renderTask, hit]
+  | listDepth miss | dictDepth miss => simp [renderTask, miss]
+  | listMissing miss found | list miss found | dictMissing miss found | dict miss found =>
+    simp [renderTask, miss, found]
+  | dictKind miss found wrong =>
+    rename_i cell
+    rcases cell with ⟨contents, frozen⟩
+    cases contents with
+    | dict entries => exact (wrong entries rfl).elim
+    | _ => simp [renderTask, miss, found]
   | listKind miss found wrong =>
     rename_i cell
     rcases cell with ⟨contents, frozen⟩
@@ -67,6 +74,13 @@ private theorem step_run (heap : Heap) (kind : StringRender) (task : RenderTask)
       cases first
       · exact ⟨_, .next⟩
       · exact ⟨_, .first⟩
+  | entries depth active address entries first =>
+    cases entries with
+    | nil => exact ⟨_, .endEntries⟩
+    | cons =>
+      cases first
+      · exact ⟨_, .nextEntry⟩
+      · exact ⟨_, .firstEntry⟩
   | visit depth active value =>
     have leaf (base : isRenderAggregate value = false) :
         ∃ out, RenderSteps heap kind (.visit depth active value) rest out := by
@@ -74,8 +88,21 @@ private theorem step_run (heap : Heap) (kind : StringRender) (task : RenderTask)
       | ok => exact ⟨_, .leaf base ((rendersFormat_iff ..).mpr read)⟩
       | error => exact ⟨_, .excluded base ((rendersFormat_iff ..).mpr read)⟩
     cases value with
+    | dict address =>
+      by_cases hit : RenderAncestor.dict address ∈ active
+      · exact ⟨_, .dictCycle hit⟩
+      cases depth with
+      | zero => exact ⟨_, .dictDepth hit⟩
+      | succ =>
+        cases found : heap[address]? with
+        | none => exact ⟨_, .dictMissing hit found⟩
+        | some cell =>
+          rcases cell with ⟨contents, frozen⟩
+          cases contents with
+          | dict => exact ⟨_, .dict hit found⟩
+          | _ => exact ⟨_, .dictKind hit found (by simp)⟩
     | list address =>
-      by_cases hit : address ∈ active
+      by_cases hit : RenderAncestor.list address ∈ active
       · exact ⟨_, .cycle hit⟩
       cases depth with
       | zero => exact ⟨_, .listDepth hit⟩

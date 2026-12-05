@@ -75,6 +75,9 @@ structure RefOps where
   accepts (settling the value), `some false` rejects, `none` leaves it to `Env.check`
   (equal types, `null`, unknown references). -/
   sub : Loc → Cell → IValType → ElabM (Option Bool) := fun _ _ _ => pure none
+  /-- `==`/`!=` when an operand is a reference (`ref.eq`): the result cell, or `none` if
+  the gc lane is not wired. -/
+  eq : Loc → Cell → Cell → ElabM (Option Cell) := fun _ _ _ => pure none
 
 /-- The shared dispatcher, as seen by a lane. -/
 structure Hooks where
@@ -85,6 +88,13 @@ structure Hooks where
   elabSeq : List (Instr Loc) → ElabM (List TypedInstr × Array Cell × Bool)
   /-- The reference operations (gc lane). -/
   refs : RefOps := {}
+  /-- Elaborate in check position against an expected type (`check_instruction`): a lane
+  may use the expected type (for example to name an omitted struct type); otherwise the
+  instruction is elaborated and then checked with `checkWith`. -/
+  elabChecked : IValType → Instr Loc → ElabM TypedInstr := fun _ _ => throw ⟨⟨0, 0⟩, "elabChecked not wired"⟩
+
+instance : Inhabited Hooks :=
+  ⟨{ elabInstr := fun _ => throw default, elabSeq := fun _ => throw default }⟩
 
 /-- A lane of the elaborator. -/
 structure ElabLane where
@@ -206,5 +216,8 @@ def ElabLane.ofRecur (name : String)
 structure Config where
   lanes : List ElabLane := []
   refs : RefOps := {}
+  /-- Check modes (`check_instruction`) of the lanes that have one: elaborate an owned
+  instruction against an expected type, or decline. -/
+  checked : List (Hooks → IValType → Instr Loc → ElabM (Option TypedInstr)) := []
 
 end Silmaril.Wasm.Wax.Full.Elab
