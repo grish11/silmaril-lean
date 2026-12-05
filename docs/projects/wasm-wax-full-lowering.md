@@ -614,12 +614,26 @@ The full compiler does the same for module-level and statement-level conditional
 - **Lowering.** `Lower.lowerModule` lowers a `#[if]` field to `Text.ModuleField.moduleIf`
   with each branch lowered in turn (`Lower.lowerFields`). The module-wide environment is
   the union of the branches' declarations, with each branch lowered in its own scope
-  (`branchScope`, its declarations first). The code after a conditional sees the
-  then-branch's first, as upstream's primary run does. The stitched output is then
-  validated in every configuration (`Pipeline.checkStitched`: its `(@if …)` resolved,
-  then `Resolve.module_` and `Validate.checkModule`), as upstream validates its stitched
-  output. So code outside the branches that depends on a declaration the branches make
-  differently is rejected where upstream rejects it. As upstream does for such modules, no declarative
+  (`branchScope`: its types, aliases, functions, tags, memories, tables and element
+  segments first). The code after a conditional sees the then-branch's first.
+  This is a **heuristic**, not upstream's algorithm. Upstream (`Cond_plan`) lowers the
+  module in runs: a primary run preferring then-branches whose guards are satisfiable,
+  then owner runs, each branch's code taken from the run that owns it, then stitches the
+  results. Our scope starts from the flattened union and prefers immediate declarations,
+  which can type code differently from the owner run. Examples: correlated sibling
+  guards, an inner branch whose declaration was selected by an earlier condition, or a
+  primary run that skips an inconsistent then-branch.
+  The stitched output is then validated in every configuration
+  (`Pipeline.checkStitched`: its `(@if …)` resolved, then `Resolve.module_` and
+  `Validate.checkModule`), as upstream validates its stitched output. A failure is a
+  **decisive** rejection only where our stitching provably matches upstream's choice
+  (`Pipeline.stitchingMatches`). That holds when no name is declared twice, or when
+  there is a single top-level conditional with no nested conditionals, no conditional in
+  a function body, and a configuration selecting its then-branch. Otherwise the module is
+  **unsupported** ("its stitching may differ from upstream's owner runs"). Owner-run
+  selection is not implemented. So code outside the branches that depends on a
+  declaration the branches make differently is rejected where upstream rejects it, in
+  the decisive case. As upstream does for such modules, no declarative
   element segment is emitted. Type definitions and imports may sit in branches: a
   branch's types shadow the others' while it is lowered, and imports are reordered as
   upstream's `reorder_imports` does (`Lower.reorderGuarded`). When an import follows a
@@ -732,6 +746,11 @@ row of each kind):
 | the same | `a=true`, `b=true` | accepts | accepts; `-f wat` byte-identical, `-f wasm` byte-identical |
 | two separate `#[if(a)]` fields, the second using the first's `g` | none | `-f wat` accepts; the others refuse | the same, `-f wat` byte-identical |
 | **contradictory guards**: `#[if(a)] { #[if(not(a))] { ill-typed } }`, `#[if(all(a, not(a)))] { ill-typed }`, and a mix with a well-typed sibling | none | reference: `-f wat` **accepts** and prints the ill-typed function as written; `--desugar` and `-f wasm` refuse | Lean: `-f wat` **unsupported** ("combined conditional lowering failed after each configuration type-checked"); `--desugar` and `-f wasm` refuse as upstream |
+| **owner stitching, correlated siblings**: `h` returns `i64` under `p` and `i32` under else; `f` has `#[if(p)] { _ = h() + 1; } #[else] { _ = h() + 1; }` | none; `-D q` | reference: `-f wat` **accepts** | Lean: `-f wat` **unsupported** (the stitched output fails in a configuration and the stitching is not known to match; before this change, a wrong rejection) |
+| **owner stitching, inner branch**: the same `h`, with `#[if(q)] { fn f() { #[if(not(p))] { _ = h() + 1; } } }` | none; `-D q` | reference: `-f wat` **accepts** | Lean: **unsupported** (before: a wrong rejection) |
+| **inconsistent primary then-branch**: `#[if(all(p, not(p)))]` `h: i64`, else `h: i32`, then `h() + 1` returned as `i32` | none; `-D q` | reference: `-f wat` **accepts** (the primary run takes the else branch) | Lean: **unsupported** |
+| **single conditional, outside use**: `memory m: i64` under `p`, `i32` under else, then `fn f() -> i32 { m.size(); }` | none; `-D p`; `-D p=false` | reference: rejects except with `-D p=false` | the same (decisive: the stitching matches) |
+| **branch-local memories**: each branch declares `m` and a `g` using `m.size()` | none; `-D p`; `-D p=false` | reference: `-f wat` accepts; `--desugar` refuses without `-D` | the same |
 
 The last row is the remaining divergence, reported separately for each side:
 - **Reference:** accepts in `-f wat`, and refuses in the other two modes.
