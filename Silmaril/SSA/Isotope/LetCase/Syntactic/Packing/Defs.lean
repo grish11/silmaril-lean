@@ -6,8 +6,8 @@ public import Silmaril.SSA.Isotope.LetCase.Syntactic.Values.Defs
 
 `substAll ρ σ t` replaces every free name `x` of `t` by `ρ x` and every bound
 index `i` by `σ i`. It is the simultaneous substitution of a whole
-environment, landing in closed terms (`Tm Empty`). Under a binder the
-substitutions are lifted.
+environment, landing in terms over any name universe; packing lands in closed
+terms (`Tm Empty`). Under a binder the substitutions are lifted.
 
 `pack Γ t` substitutes the projection paths of a packed environment variable
 `x : ctx Γ × bound β`:
@@ -28,9 +28,10 @@ open Silmaril.Isotope.LetCase.LocallyNameless
 
 variable {τ Φ : Type} [TypeFormers τ] [HasTy Φ τ]
 
-/-- Simultaneous substitution of free names and bound indices into closed terms. -/
-def substAll {ν : Type} : {n m : Nat} → (ν → Tm Empty Φ m) → (Fin n → Tm Empty Φ m) →
-    Tm ν Φ n → Tm Empty Φ m
+/-- Simultaneous substitution of free names and bound indices, into terms over
+another name universe. -/
+def substAll {ν ν' : Type} : {n m : Nat} → (ν → Tm ν' Φ m) → (Fin n → Tm ν' Φ m) →
+    Tm ν Φ n → Tm ν' Φ m
   | _, _, ρ, _, .fv x => ρ x
   | _, _, _, σ, .bv i => σ i
   | _, _, ρ, σ, .op f a => .op f (substAll ρ σ a)
