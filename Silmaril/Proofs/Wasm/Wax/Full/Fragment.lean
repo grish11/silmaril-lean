@@ -217,6 +217,17 @@ theorem embedImportDecl_norm (l : Loc) (d : Wax.ImportDecl) :
     embedImportDecl l (normImportDecl d) = embedImportDecl l d := by
   simp [embedImportDecl, normImportDecl, Function.comp_def, embedAttribute_norm]
 
+theorem moduleText_moduleBytes (m : String) : moduleText (moduleBytes m) = some m := by
+  have : (⟨(moduleBytes m).toArray⟩ : ByteArray) = m.toUTF8 := by simp [moduleBytes]
+  simp [moduleText, this, String.fromUTF8?, m.isValidUTF8]
+
+theorem moduleBytes_of_moduleText {b : List UInt8} {m : String} (h : moduleText b = some m) :
+    moduleBytes m = b := by
+  simp only [moduleText, String.fromUTF8?] at h
+  split at h
+  · cases h; simp [moduleBytes]
+  · cases h
+
 theorem retractField_embed (l : Loc) (f : Wax.Field) (h : fieldSpliceFree f = true) :
     retractField (embedField l f) = some (normField f) := by
   cases f with
@@ -233,9 +244,10 @@ theorem retractField_embed (l : Loc) (f : Wax.Field) (h : fieldSpliceFree f = tr
   | global x m t init as =>
     simp [retractField, embedField, normField, retractInstr_embed,
       retractAttributes_embed', retractOptValType_embed, ident]
-  | import_ m d => simp [retractField, embedField, normField, retractImportDecl_embed]
+  | import_ m d =>
+    simp [retractField, embedField, normField, retractImportDecl_embed, moduleText_moduleBytes]
   | importGroup m ds =>
-    simp [retractField, embedField, normField,
+    simp [retractField, embedField, normField, moduleText_moduleBytes,
       mapM_map_of ds fun d _ => retractImportDecl_embed l d]
 
 theorem embedField_norm (l : Loc) (f : Wax.Field) :
