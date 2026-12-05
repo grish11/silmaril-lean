@@ -102,6 +102,10 @@ partial def elabWith (cfg : Config) (i : Instr Loc) : ElabM TypedInstr := do
       | _ => fail x.loc "a local's type is not settled"
     | _ => fail x.loc "only a local can be teed"
   | .let_ pats none => do
+    -- A binding with neither a type nor an initializer has no type (upstream crashes on
+    -- it; the intended outcome is a rejection).
+    if pats.any (fun (n, t) => n.isSome && t.isNone) then
+      fail loc "A `let` without an initializer needs a type annotation."
     for (n, t) in pats do
       if let (some n, some t) := (n, t) then
         let ity ← resolveValType n.loc t
@@ -168,7 +172,24 @@ def elabFuncWith (cfg : Config) (params : List (Option Ident × ValType)) (resul
     unless stack.size == results.length do
       fail loc s!"the body leaves {stack.size} values, the function returns {results.length}"
     checkValues (mkHooks cfg) loc stack rets.toArray
-  return body'
+    return body'
+  -- The end is unreachable. If the last statement is a block whose results were inferred
+  -- and that no branch leaves (it ends in `return`, `unreachable`, …), WebAssembly still
+  -- types its end: it takes the function's results, as upstream infers them from the
+  -- context (`loop { return e; }` as the body's value is `loop (result i32)`).
+  match body'.reverse with
+  | last :: rest =>
+    if divergentInferred last && !rets.isEmpty then
+      let typed : TypedInstr := .mk last.desc ⟨rets.toArray, last.info.loc⟩ last.hints
+      return (typed :: rest).reverse
+    else return body'
+  | [] => return body'
+where
+  /-- A block, loop or `if` with omitted results that delivered none. -/
+  divergentInferred (i : TypedInstr) : Bool :=
+    i.info.cells.isEmpty && match i.desc with
+      | .block _ t _ | .loop _ t _ | .if_ _ t _ _ _ => t.params.isEmpty && t.results.isEmpty
+      | _ => false
 
 /-- Run an elaboration from an empty function state. -/
 def run {α : Type} (env : ModuleEnv) (k : ElabM α) : Except Diag (α × Store) :=
