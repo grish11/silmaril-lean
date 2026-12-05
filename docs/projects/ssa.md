@@ -2972,8 +2972,14 @@ The continuation cannot jump back to its own label.
        - `freydLaws`: for a substitution-closed theory, the refinement preorder
          satisfies LetCase's `FreydLaws` (monotone composition, left
          whiskering and chosen copairing).
+       Braiding
+       ([`symmetricPremonoidalCategory`](../../Silmaril/SSA/Isotope/LetCase/Syntactic/Braiding/Thms.lean)):
+       - the pure swap `let₂ x (pair x₀ x₁)`, self-inverse;
+       - natural in each argument separately for arbitrary arrows, with no
+         interchange of two arbitrary arrows;
+       - both hexagons and centrality;
+       - a checked `SymmetricPremonoidalCategory` instance.
        Still needed:
-       - the braiding;
        - the distributor;
        - the value category and Freyd functor;
        - the type and instruction models and the denotation of derivations;
