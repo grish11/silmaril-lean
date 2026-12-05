@@ -2986,8 +2986,21 @@ The continuation cannot jump back to its own label.
          interchange of two arbitrary arrows;
        - both hexagons and centrality;
        - a checked `SymmetricPremonoidalCategory` instance.
+       Left distributor
+       ([`distributivePremonoidalCategory`](../../Silmaril/SSA/Isotope/LetCase/Syntactic/Distributor/Thms.lean)):
+       - `nativeDistributor`: the copairing of the whiskered injections, with
+         the pure inverse `let₂ x (case x₀ (inl (pair x₂ x₀)) (inr (pair x₂ x₀)))`
+         by case and pairing;
+       - Mathlib's canonical `DistributiveTensor.leftHom` on the chosen
+         coproducts is the native distributor conjugated by the coproduct
+         comparisons (`leftHom_eq`), so it is invertible;
+       - checked `DistributiveTensor` and `DistributivePremonoidalCategory`
+         instances.
+       The interface has no nullary obligation (`X ⊗ 0 ≅ 0`). Its initial
+       object is the native `empty`. Preservation of finite coproducts,
+       including the initial object, is a field of `DistributiveFreydCategory`
+       on the Freyd functor.
        Still needed:
-       - the distributor;
        - the value category and Freyd functor;
        - the type and instruction models and the denotation of derivations;
        - reflection at arbitrary contexts;
