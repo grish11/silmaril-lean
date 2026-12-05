@@ -18,7 +18,8 @@ binds the primed home variables. So `I!WF_e(A)` reads the actual host steps of
 The fixture reads `fairness/FairHome.tla` through `fairness/FairHost.tla`.
 `I(a) == INSTANCE FairHome WITH x <- a, y <- a` applied to `z` maps the host
 state onto the diagonal `x = y`, which is not surjective; `J` maps `x <- z` and
-`y <- w`. The opt-in `weakFairReplay` lowering produces `Form.weakFairFrom`. -/
+`y <- w`. The opt-in `weakFairReplay` lowering produces `Form.fairnessFrom .weak`.
+`StrongFairnessReplay.lean` covers `SF`. -/
 
 namespace Silmaril.Logic.Temporal.TLA.SourceAcceptance.FairnessReplay
 
@@ -100,11 +101,12 @@ private partial def quotePred : Predicate signature → Elab.Term.TermElabM Lean
 private def quoteForm : Form signature → Elab.Term.TermElabM Lean.Expr
   | .fairness .weak p obs => do
     Meta.mkAppM ``Form.fairness #[mkConst ``Surface.Fairness.weak, ← quotePred p, ← quoteObservation obs]
-  | .weakFairFrom p obs binds q homeObs => do
+  | .fairnessFrom .weak p obs binds q homeObs => do
     let entryType ← Meta.mkAppM ``Prod #[mkConst ``BindingId, scopedType]
     let entries ← binds.mapM fun (id, e) => do Meta.mkAppM ``Prod.mk #[toExpr id, ← quoteChecked e]
-    Meta.mkAppM ``Form.weakFairFrom #[← quotePred p, ← quoteObservation obs,
-      ← Meta.mkListLit entryType entries, ← quotePred q, ← quoteObservation homeObs]
+    Meta.mkAppM ``Form.fairnessFrom #[mkConst ``Surface.Fairness.weak, ← quotePred p,
+      ← quoteObservation obs, ← Meta.mkListLit entryType entries, ← quotePred q,
+      ← quoteObservation homeObs]
   | _ => throwError "unexpected fixture formula"
 
 private def emitHost (name : String) : Elab.Term.TermElabM Lean.Expr := do
@@ -146,7 +148,7 @@ run_cmd do
           formulaIn registry name (weakFairReplay := false) (enabledReplay := enabledReplay)
         | throwError "{name} lowered without the WF replay opt-in"
       unless origin = home do throwError "unexpected replay origin {reprStr origin}"
-  -- SF is outside the slice, with or without the opt-ins.
+  -- SF needs its own opt-in (`StrongFairnessReplay.lean`); the WF and ENABLED ones do not admit it.
   let strong ← pair "fairness/FairStrongHost.tla" "FairStrongHost" "fairness/FairStrong.tla" "FairStrong"
   let .error (.levels ⟨_, .instanceReplay origin (.unsupported .instanceImplicitBinding)⟩) ←
       formulaIn strong "Bound" (enabledReplay := true)
@@ -207,11 +209,11 @@ private noncomputable def product : List (BindingId × ScopedExpr signature) := 
 
 /-- Both readings take the same actual steps, `⟨z' = TRUE /\ z' = FALSE⟩_<<z, z>>`.
 Only the replayed WF tests the home `⟨Split⟩_<<x, y>>` over home coordinates. -/
-theorem bound_eq : bound = .weakFairFrom hostSplit [read z, read z] diagonal split [read x, read y] := rfl
+theorem bound_eq : bound = .fairnessFrom .weak hostSplit [read z, read z] diagonal split [read x, read y] := rfl
 theorem pulled_eq : pulled = .fairness .weak hostSplit [read z, read z] := rfl
 /-- The subscript is replayed too: `x` at the host step, `x` at the bound successor. -/
-theorem boundX_eq : boundX = .weakFairFrom hostSplit [read z] diagonal split [read x] := rfl
-theorem onto_eq : onto = .weakFairFrom ontoSplit [read z, read w] product split [read x, read y] := rfl
+theorem boundX_eq : boundX = .fairnessFrom .weak hostSplit [read z] diagonal split [read x] := rfl
+theorem onto_eq : onto = .fairnessFrom .weak ontoSplit [read z, read w] product split [read x, read y] := rfl
 theorem ontoPulled_eq : ontoPulled = .fairness .weak ontoSplit [read z, read w] := rfl
 
 private def booleans : Booleans Bool := ⟨true, false, (· = true), rfl, by decide, fun _ _ => false⟩

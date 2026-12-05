@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check parsed flexible quantification, action composition, guarantees, ENABLED and WF under INSTANCE, LiveHourClock and pinned cache theorems."""
+"""Check parsed flexible quantification, action composition, guarantees, ENABLED, WF and SF under INSTANCE, LiveHourClock and pinned cache theorems."""
 
 import argparse
 import os
@@ -71,6 +71,12 @@ FAIRNESS = HERE / "fairness"
 FAIRNESS_HOST_LEVELS = {"Bound": 3, "Pulled": 3, "BoundX": 3, "Onto": 3, "OntoPulled": 3}
 FAIRNESS_HOME_LEVELS = {"Split": 2, "Fair": 3, "FairX": 3}
 FAIRNESS_STRONG_LEVELS = {"Bound": 3}
+# Pinned SANY levels of the SF replay fixture: every SF and WF is a temporal formula.
+STRONG_HOST_LEVELS = {
+    "Bound": 3, "Pulled": 3, "StrongGuarded": 3, "WeakGuarded": 3, "GuardedPulled": 3, "Onto": 3,
+    "OntoPulled": 3,
+}
+STRONG_HOME_LEVELS = {"Split": 2, "Guarded": 2, "Strong": 3, "StrongGuarded": 3, "WeakGuarded": 3}
 # Pinned TLC: on every behavior of a spec that allows every step, the replayed WF
 # fails, WF of the pullback holds, and the subscript and onto controls agree.
 # TLC cannot check a temporal `<=>`, so each equivalence is two implications.
@@ -79,6 +85,17 @@ TLC_FAIRNESS_VIOLATED = "Temporal property Bound was violated."
 TLAPS_FAIRNESS = {
     "BoundEnabled": True, "NotPulledEnabled": True, "WrongBoundEnabled": False,
     "WrongPulledEnabled": False, "NotBound": True, "Pulled": True, "WrongBound": False,
+}
+# Pinned TLC on the SF replay fixture: the replayed SF fails on every behavior and a
+# behavior alternating z satisfies the replayed WF of Guarded but not its replayed SF.
+TLC_STRONG_VIOLATED = {
+    "TlcStrongBound": "Temporal property Bound was violated.",
+    "TlcStrongSeparate": "Temporal property WeakStrong was violated.",
+}
+TLAPS_STRONG = {
+    "NotBound": True, "Pulled": True, "WrongBound": False, "GuardedEnabled": True,
+    "WrongGuardedEnabled": False, "StrongGuarded": True, "WeakGuarded": True, "Separation": True,
+    "WrongWeakStrong": False,
 }
 
 
@@ -134,32 +151,33 @@ def check_enabled_sany(classes, work):
 
 
 def check_fairness_sany(classes, work):
-    """Compare the WF replay fixture with the pinned semantic frontend."""
+    """Compare the WF and SF replay fixtures with the pinned semantic frontend."""
     java = ["java", "-cp", os.pathsep.join([str(work), classes])]
 
     def run(*args):
         subprocess.run([*java, *args], cwd=FAIRNESS, check=True)
 
-    run("SanySyntax", "FairHost.tla", "accept", "FairStrongHost.tla", "accept")
+    run("SanySyntax", "FairHost.tla", "accept", "FairStrongHost.tla", "accept", "StrongHost.tla", "accept")
     for module, levels in (("FairHost", FAIRNESS_HOST_LEVELS), ("FairHome", FAIRNESS_HOME_LEVELS),
-                           ("FairStrongHost", FAIRNESS_STRONG_LEVELS)):
+                           ("FairStrongHost", FAIRNESS_STRONG_LEVELS), ("StrongHost", STRONG_HOST_LEVELS),
+                           ("StrongHome", STRONG_HOME_LEVELS)):
         run("SanyComposition", "accept", f"{module}.tla", *[str(item) for pair in levels.items() for item in pair])
-    print("Pinned SANY verdicts passed for the WF replay fixture", flush=True)
+    print("Pinned SANY verdicts passed for the WF and SF replay fixtures", flush=True)
 
 
 def check_fairness_tlc(classes, work):
-    """Run the pinned TLC on the WF replay properties."""
+    """Run the pinned TLC on the WF and SF replay properties."""
     lib = Path(classes).parent / "lib"
     path = os.pathsep.join([classes, *sorted(str(jar) for jar in lib.rglob("*.jar"))])
     probe = work / "fairness-tlc"
     probe.mkdir()
-    for source in (FAIRNESS / "FairHome.tla", *sorted((FAIRNESS / "tlc").iterdir())):
+    for source in (FAIRNESS / "FairHome.tla", FAIRNESS / "StrongHome.tla", *sorted((FAIRNESS / "tlc").iterdir())):
         shutil.copy(source, probe)
 
-    def run(config):
+    def run(config, module="TlcFair"):
         return subprocess.run(
             ["java", "-cp", path, "tlc2.TLC", "-workers", "1", "-metadir", str(probe / config),
-             "-config", f"{config}.cfg", "TlcFair.tla"],
+             "-config", f"{config}.cfg", f"{module}.tla"],
             cwd=probe, capture_output=True, text=True)
 
     result = run("TlcFair")
@@ -168,7 +186,14 @@ def check_fairness_tlc(classes, work):
     result = run("TlcBound")
     if result.returncode == 0 or TLC_FAIRNESS_VIOLATED not in result.stdout:
         raise RuntimeError(f"unexpected TLC verdict for TlcBound:\n{result.stdout}{result.stderr}")
-    print("Pinned TLC agrees with the WF replay reference values", flush=True)
+    result = run("TlcStrong", "TlcStrong")
+    if result.returncode != 0 or "No error has been found." not in result.stdout:
+        raise RuntimeError(f"unexpected TLC verdict for TlcStrong:\n{result.stdout}{result.stderr}")
+    for config, violation in TLC_STRONG_VIOLATED.items():
+        result = run(config, "TlcStrong")
+        if result.returncode == 0 or violation not in result.stdout:
+            raise RuntimeError(f"unexpected TLC verdict for {config}:\n{result.stdout}{result.stderr}")
+    print("Pinned TLC agrees with the WF and SF replay reference values", flush=True)
 
 
 def check_enabled_tlc(classes, work):
@@ -221,29 +246,32 @@ def check_enabled_tlapm(staging, work, tlapm):
 
 
 def check_fairness_tlapm(staging, work, tlapm):
-    """Run the pinned TLAPS on the WF replay theorems."""
+    """Run the pinned TLAPS on the WF and SF replay theorems."""
     theorems = runpy.run_path(str(HERE.parent / "tla-instance-theorems" / "check.py"))
     if tlapm is None:
         tlapm = theorems["install_tlapm"](staging, work)
-    probe = work / "fairness-tlaps"
-    probe.mkdir()
-    for source in (FAIRNESS / "FairHome.tla", *sorted((FAIRNESS / "tlaps").iterdir())):
-        shutil.copy(source, probe)
-    result = subprocess.run(
-        [str(tlapm), "--cleanfp", "--nofp", "--toolbox", "0", "0", "-I", str(probe), "TlapsFair.tla"],
-        cwd=probe, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=600)
-    lines, closed = theorems["obligation_verdicts"](result.stdout)
-    source = (probe / "TlapsFair.tla").read_text(encoding="utf-8").splitlines()
-    headers = [index + 1 for index, text in enumerate(source) if text.startswith("THEOREM ")]
-    for theorem, proved in TLAPS_FAIRNESS.items():
-        # A theorem's proof spans the lines up to the next theorem or the module end.
-        start = next(index + 1 for index, text in enumerate(source) if text.startswith(f"THEOREM {theorem} =="))
-        end = next((header for header in headers if header > start), len(source))
-        obligations = [identifier for identifier, at in lines.items() if start < at < end]
-        actual = bool(obligations) and all(closed[identifier] for identifier in obligations)
-        if actual != proved:
-            raise RuntimeError(f"unexpected TLAPS verdict for {theorem}:\n{result.stdout}")
-    print(f"Pinned TLAPS verdicts passed for {len(TLAPS_FAIRNESS)} WF replay theorems", flush=True)
+    for name, home, verdicts in (("TlapsFair", "FairHome", TLAPS_FAIRNESS),
+                                 ("TlapsStrong", "StrongHome", TLAPS_STRONG)):
+        probe = work / f"{name}-probe"
+        probe.mkdir()
+        for source in (FAIRNESS / f"{home}.tla", *sorted((FAIRNESS / "tlaps").iterdir())):
+            shutil.copy(source, probe)
+        result = subprocess.run(
+            [str(tlapm), "--cleanfp", "--nofp", "--toolbox", "0", "0", "-I", str(probe), f"{name}.tla"],
+            cwd=probe, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=600)
+        lines, closed = theorems["obligation_verdicts"](result.stdout)
+        source = (probe / f"{name}.tla").read_text(encoding="utf-8").splitlines()
+        headers = [index + 1 for index, text in enumerate(source) if text.startswith("THEOREM ")]
+        for theorem, proved in verdicts.items():
+            # A theorem's proof spans the lines up to the next theorem or the module end.
+            start = next(index + 1 for index, text in enumerate(source)
+                         if text.startswith(f"THEOREM {theorem} =="))
+            end = next((header for header in headers if header > start), len(source))
+            obligations = [identifier for identifier, at in lines.items() if start < at < end]
+            actual = bool(obligations) and all(closed[identifier] for identifier in obligations)
+            if actual != proved:
+                raise RuntimeError(f"unexpected TLAPS verdict for {name} {theorem}:\n{result.stdout}")
+        print(f"Pinned TLAPS verdicts passed for {len(verdicts)} {name} theorems", flush=True)
 
 
 def check_guarantees_tlc(classes, work):
@@ -276,8 +304,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sany", action="store_true", help="also run the pinned SANY composition and guarantee checks")
     parser.add_argument("--tlc", action="store_true",
-                        help="also run the pinned TLC composition, guarantee, ENABLED and WF replay probes")
-    parser.add_argument("--tlapm", action="store_true", help="also run the pinned TLAPS ENABLED and WF replay theorems")
+                        help="also run the pinned TLC composition, guarantee, ENABLED, WF and SF replay probes")
+    parser.add_argument("--tlapm", action="store_true", help="also run the pinned TLAPS ENABLED, WF and SF replay theorems")
     parser.add_argument("--tlapm-binary", type=Path,
                         help="an installed tlapm from the pinned archive, instead of downloading it")
     args = parser.parse_args()
@@ -314,7 +342,8 @@ def main():
         cwd=ROOT,
         check=True,
     )
-    for fixture in ("Flexible", "ActionComposition", "Guarantees", "EnabledReplay", "FairnessReplay"):
+    for fixture in ("Flexible", "ActionComposition", "Guarantees", "EnabledReplay", "FairnessReplay",
+                    "StrongFairnessReplay"):
         subprocess.run(
             [lake, "env", "lean", "-DautoImplicit=false", "-DwarningAsError=true",
              str(HERE / f"{fixture}.lean")],

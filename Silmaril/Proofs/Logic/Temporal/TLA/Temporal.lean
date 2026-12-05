@@ -108,15 +108,23 @@ theorem weakFair_comap_of_weakFairFrom {g : S → W} {A : Action W} {f : StateEx
   exact (holds_weakFairFrom g A f σ n).1 h
     ⟨i, hi, fun j hj => let ⟨t, ht⟩ := he j hj; ⟨g t, ht⟩⟩
 
+/-- The replayed test and the pulled-back test agree at every state under the
+range hypothesis. Both fairness replays share it. -/
+theorem enabled_iff_of_range {g : S → W} {A : Action W} {f : StateExpr W V}
+    (range : ∀ s u, A.angle f (g s) u → ∃ t, A.angle f (g s) (g t)) (s : S) :
+    (A.angle f).enabled (g s) ↔ ((A.angle f).comap g).enabled s :=
+  ⟨fun ⟨u, hu⟩ => range s u hu, fun ⟨t, ht⟩ => ⟨g t, ht⟩⟩
+
+theorem weakFairFrom_eq_of_range {g : S → W} {A : Action W} {f : StateExpr W V}
+    (range : ∀ s u, A.angle f (g s) u → ∃ t, A.angle f (g s) (g t)) :
+    Formula.weakFairFrom g A f = Formula.weakFair (A.comap g) fun s => f (g s) :=
+  congrArg (Formula.weakFairWhen _ _) (funext fun s => propext (enabled_iff_of_range range s))
+
 theorem weakFairFrom_iff_of_range {g : S → W} {A : Action W} {f : StateExpr W V}
     (range : ∀ s u, A.angle f (g s) u → ∃ t, A.angle f (g s) (g t)) (σ : Behavior S) (n : Nat) :
     (Formula.weakFairFrom g A f).Holds σ n ↔
       (Formula.weakFair (A.comap g) fun s => f (g s)).Holds σ n := by
-  refine ⟨weakFair_comap_of_weakFairFrom, fun h => ?_⟩
-  rw [holds_weakFairFrom]
-  rintro ⟨i, hi, he⟩
-  exact (holds_weakFair _ _ σ n).1 h
-    ⟨i, hi, fun j hj => let ⟨u, hu⟩ := he j hj; range _ u hu⟩
+  rw [weakFairFrom_eq_of_range range]
 
 theorem weakFairFrom_diagonal (σ : Behavior Bool) :
     ¬ (Formula.weakFairFrom (fun c : Bool => (c, c)) (fun (_ u : Bool × Bool) => u = (true, false))
@@ -134,6 +142,46 @@ theorem weakFairFrom_diagonal (σ : Behavior Bool) :
   · refine (holds_weakFair _ _ σ 0).2 fun ⟨i, _, he⟩ => ?_
     obtain ⟨_, step, _⟩ := he i (Nat.le_refl _)
     exact (never _ true step).2.elim
+
+theorem holds_strongFairWhen (A : Action S) (f : StateExpr S V) (enabled : StatePred S)
+    (σ : Behavior S) (n : Nat) :
+    (Formula.strongFairWhen A f enabled).Holds σ n ↔
+      ((∀ i, n ≤ i → ∃ j, i ≤ j ∧ enabled (σ j)) →
+        ∀ i, n ≤ i → ∃ j, i ≤ j ∧ A.angle f (σ j) (σ (j + 1))) := by
+  classical
+  simp only [Formula.strongFairWhen, holds_disj, Formula.Holds, holds_eventuallyAngle,
+    holds_eventually]
+  rw [or_comm, Classical.or_iff_not_imp_left]
+  simp only [not_exists, not_and, Classical.not_forall, exists_prop, Classical.not_not]
+
+theorem holds_strongFairFrom (g : S → W) (A : Action W) (f : StateExpr W V) (σ : Behavior S)
+    (n : Nat) :
+    (Formula.strongFairFrom g A f).Holds σ n ↔
+      ((∀ i, n ≤ i → ∃ j, i ≤ j ∧ (A.angle f).enabled (g (σ j))) →
+        ∀ i, n ≤ i → ∃ j, i ≤ j ∧ A.angle f (g (σ j)) (g (σ (j + 1)))) :=
+  holds_strongFairWhen _ _ _ σ n
+
+theorem strongFairWhen_implies_weakFairWhen {A : Action S} {f : StateExpr S V}
+    {enabled : StatePred S} {σ : Behavior S} {n : Nat}
+    (h : (Formula.strongFairWhen A f enabled).Holds σ n) :
+    (Formula.weakFairWhen A f enabled).Holds σ n := by
+  rw [holds_weakFairWhen]
+  rintro ⟨i, _, he⟩
+  exact (holds_strongFairWhen A f enabled σ n).1 h fun k _ =>
+    ⟨max i k, Nat.le_max_right _ _, he _ (Nat.le_max_left _ _)⟩
+
+theorem strongFair_comap_of_strongFairFrom {g : S → W} {A : Action W} {f : StateExpr W V}
+    {σ : Behavior S} {n : Nat} (h : (Formula.strongFairFrom g A f).Holds σ n) :
+    (Formula.strongFair (A.comap g) fun s => f (g s)).Holds σ n := by
+  rw [holds_strongFair]
+  intro he
+  exact (holds_strongFairFrom g A f σ n).1 h fun i hi =>
+    let ⟨j, hj, t, ht⟩ := he i hi; ⟨j, hj, g t, ht⟩
+
+theorem strongFairFrom_eq_of_range {g : S → W} {A : Action W} {f : StateExpr W V}
+    (range : ∀ s u, A.angle f (g s) u → ∃ t, A.angle f (g s) (g t)) :
+    Formula.strongFairFrom g A f = Formula.strongFair (A.comap g) fun s => f (g s) :=
+  congrArg (Formula.strongFairWhen _ _) (funext fun s => propext (enabled_iff_of_range range s))
 
 theorem strongFair_implies_weakFair (A : Action S) (f : StateExpr S V)
     (σ : Behavior S) (n : Nat) :

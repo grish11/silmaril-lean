@@ -220,10 +220,12 @@ profile. The
 instancee and its EXTENDS closure require parsed source. Replay checks
 flexible existential bodies at their home sites and requires a non-action
 operand. Captured data terms keep their resolved coordinate under the
-existential. Action composition, guarantees, SF and flexible universal
-quantification remain outside replay. ENABLED and WF replay only behind opt-ins
+existential. Action composition, guarantees and flexible universal
+quantification remain outside replay. ENABLED, WF and SF replay only behind
+separate opt-ins
 ([ENABLED under INSTANCE](tla-data-temporal.md#enabled-under-instance),
-[WF under INSTANCE](tla-data-temporal.md#wf-under-instance)).
+[WF under INSTANCE](tla-data-temporal.md#wf-under-instance),
+[SF under INSTANCE](tla-data-temporal.md#sf-under-instance)).
 [Temporal denotation](tla-instance-denotation.md#temporal-formulas)
 
 ```sh

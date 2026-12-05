@@ -171,6 +171,21 @@ def strongFair {V : Type u} (A : Action S) (f : StateExpr S V) : Formula S :=
   let disabled := Formula.state fun s => ¬ (A.angle f).enabled s
   disj (.always (eventuallyAngle A f)) (eventually (.always disabled))
 
+/-- `SF_f(A)` with the enabledness test of `⟨A⟩_f` supplied as a state predicate:
+repeatedly take an angle step or eventually fail the test forever. `strongFair A f`
+is the case `(A.angle f).enabled` (`Formula.strongFair_eq_strongFairWhen`). It
+differs from `weakFairWhen` only in the cadence of the failed test. -/
+def strongFairWhen {V : Type u} (A : Action S) (f : StateExpr S V) (enabled : StatePred S) :
+    Formula S :=
+  disj (.always (eventuallyAngle A f)) (eventually (.always (.state fun s => ¬ enabled s)))
+
+/-- `I!SF_f(A)` (book §§16.2.4, 17.8), the strong counterpart of `weakFairFrom`:
+the same actual host steps and the same replayed `ENABLED ⟨A⟩_f` test, whose
+successor ranges over the whole home space at `g s`, with the SF cadence. -/
+def strongFairFrom {W : Type w} {V : Type u} (g : S → W) (A : Action W) (f : StateExpr W V) :
+    Formula S :=
+  strongFairWhen (A.comap g) (fun s => f (g s)) fun s => (A.angle f).enabled (g s)
+
 /-- The usual `Init ∧ □[Next]_f ∧ Live` shape. Supply a conjunction of fairness clauses
 for `Live`, or the constantly true state predicate for a safety-only spec. -/
 def spec {V : Type u} (init : StatePred S) (next : Action S) (f : StateExpr S V)
