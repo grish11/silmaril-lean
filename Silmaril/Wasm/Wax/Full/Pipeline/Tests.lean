@@ -706,6 +706,40 @@ def planOf (src : String) : Option (Nat × List Nat) := do
 -- along its own path (`cond/owner/height*.wax` in `stitch.py`).
 #guard (compileWat {} .wax "fn f(x: i32) -> i32 {\n    #[if(a)] { x; }\n    #[if(not(a))] { 3; }\n}\n".toUTF8).toOption ==
   some "(func $f (param $x i32) (result i32)\n  (@if $a (@then local.get $x))\n  (@if (not $a) (@then i32.const 3))\n)\n"
+-- The end-of-body retry is narrowed to Phase B's forced runs (`OwnerScopes.forced`). In
+-- `height`, Phase A has run 0 only (`a`); the `not(a)` then-branch is reached by forced
+-- run 1, which replays `a` and so leaves two values: it alone may skip the end check.
+-- With no run marked forced, the same failure is the lowering's error (fail closed).
+def heightSrc : String := "fn f(x: i32) -> i32 {\n    #[if(a)] { x; }\n    #[if(not(a))] { 3; }\n}\n"
+def scopesOf (src : String) : Option (Module Loc × Lower.OwnerScopes) := do
+  let m ← (frontEndString {} src).toOption
+  let conds := openConds m
+  let vars ← (conds.foldlM Conditions.scan []).toOption
+  let configs ← (Conditions.configurations vars conds).toOption
+  let os ← (ownerScopes? m vars configs).toOption.join
+  pure (m, os)
+#guard (scopesOf heightSrc).map (fun (_, os) => (os.runs, os.forced 0, os.forced 1)) == some (2, false, true)
+#guard match scopesOf heightSrc with
+  | some (m, os) => (Lower.lowerModule m { owners := some os }).toOption.isSome &&
+      match Lower.lowerModule m { owners := some { os with forced := fun _ => false } } with
+      | .error msg => msg == "0-68: the body leaves 2 values, the function returns 1"
+      | .ok _ => false
+  | none => false
+-- A Phase A run is not retried. Here run 1 (`not a`, a world) leaves `x` and `7`, and
+-- upstream rejects the module ("This value remains on the stack"). The broad retry
+-- (every run treated as forced) used to lower it anyway. Now the combined lowering fails
+-- with run 1's error, and the pipeline's rejection is unchanged.
+def phaseAEndSrc : String := "fn f(x: i32) -> i32 {\n    x;\n    #[if(a)] { _ + 1; } #[else] { _; 7; }\n}\n"
+#guard match scopesOf phaseAEndSrc with
+  | some (m, os) => !(os.forced 1) &&
+      (Lower.lowerModule m { owners := some { os with forced := fun _ => true } }).toOption.isSome &&
+      match Lower.lowerModule m { owners := some os } with
+      | .error msg => msg == "0-72: the body leaves 2 values, the function returns 1"
+      | .ok _ => false
+  | none => false
+#guard match compileWat {} .wax phaseAEndSrc.toUTF8 with
+  | .error (.typing m) => m == "0-72: the body leaves 2 values, the function returns 1"
+  | _ => false
 -- Outside the plan (a string condition), differing heights stay unsupported, exactly.
 #guard match compileWat {} .wax "fn f(x: i32) -> i32 {\n    #[if(t = \"x\")] { x; }\n    #[if(t != \"x\")] { 3; }\n}\n".toUTF8 with
   | .error (.unsupported "module" m) =>
@@ -739,6 +773,8 @@ def planLowered (src : String) : Option String := do
   let t ← (Lower.lowerModule m { owners := some os }).toOption
   (Wat.renderModule .wax t).toOption
 #guard firstConfigSelects primaryThen == some false
+-- `primary_then` has no forced run: both runs are Phase A worlds.
+#guard (scopesOf primaryThen).map (fun (_, os) => (os.runs, (List.range os.runs).any os.forced)) == some (2, false)
 #guard (planLowered primaryThen).map (·.splitOn "(local $y anyref)" |>.length) == some 2
 -- With owner-run parity (below), the pipeline accepts it, with the primary run's
 -- `anyref`, as upstream's stitched output.

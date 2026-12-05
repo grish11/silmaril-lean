@@ -75,6 +75,9 @@ structure OwnerScopes where
   partialRef : Bool := false
   /-- The run owning the top level (0, the primary run, for a combined lowering). -/
   topRun : Nat := 0
+  /-- Phase B's forced runs (`Conditions.Plan.forced`): the only runs whose replayed body
+  may fail its end-of-body check. None by default, so a failure fails closed. -/
+  forced : Nat → Bool := fun _ => false
 
 /-- Module options: `-X compact-import-section`, and the `-X` features the lanes read
 (`custom-descriptors`). -/
@@ -689,14 +692,16 @@ partial def lowerFields (C : FieldCtx) (fields : List (Located (ModuleField Loc)
                   -- The lowered run is checked to the end of its body, also in a partial
                   -- reference: its own path is complete, and the end types its values (a
                   -- trailing literal takes the function's result type). A run that is not
-                  -- lowered is checked to the end too, when its path allows: only a
-                  -- forced run on an inconsistent path (upstream's Phase B) may fail
-                  -- there, and is then elaborated without the end-of-body check
-                  -- (`tryCatch` on this state monad restores the state before the try).
+                  -- lowered is checked to the end too. Only a forced run (upstream's Phase
+                  -- B, `os.forced`), whose path may be inconsistent, is retried on failure
+                  -- without the end-of-body check (`tryCatch` on this state monad restores
+                  -- the state before the try). Any other run's failure, a Phase A run's
+                  -- included, is the lowering's error: it fails closed.
                   let b ← withReader (fun _ => e) <|
-                    if r == C.run then elabFuncWith cfgR params s.results body f.loc label
-                    else tryCatch (elabFuncWith cfgR params s.results body f.loc label)
-                      fun _ => elabFuncPartial cfgR params s.results body f.loc label
+                    if r != C.run && os.forced r then
+                      tryCatch (elabFuncWith cfgR params s.results body f.loc label)
+                        fun _ => elabFuncPartial cfgR params s.results body f.loc label
+                    else elabFuncWith cfgR params s.results body f.loc label
                   if r == C.run then result := b
                 pure result)
           | none => liftDiag (Elab.run fenv (elabFuncWith C.cfg params s.results body f.loc label))
