@@ -2890,12 +2890,17 @@ The continuation cannot jump back to its own label.
        - left whiskering is a functor (`whiskerLeftHom_id`,
          `whiskerLeftHom_comp`, by native `letBeta`, `pairEta`, `pairBeta`,
          `bindLet`, `bindLetPair`);
-       - right whiskering preserves identities;
+       - right whiskering is a functor too (`whiskerRightHom_comp`, by the
+         mirrored calculation, with no braiding);
        - both are monotone for substitution-closed theories (`whiskerLeft_mono`
          is the `FreydLaws` whiskering law).
+       Unitors
+       ([`leftUnitor`, `rightUnitor`](../../Silmaril/SSA/Isotope/LetCase/Syntactic/Unitors/Thms.lean)):
+       - isomorphisms on the quotient homs (`pair () x` and `let₂ x x₀`, and
+         the mirror);
+       - natural against whiskering by arbitrary arrows.
        Still needed:
-       - right whiskering preserving composition;
-       - the unitors and associator with naturality, pentagon and triangle;
+       - the associator, with naturality, pentagon and triangle;
        - centrality and braiding;
        - the distributor;
        - the value category and Freyd functor;
