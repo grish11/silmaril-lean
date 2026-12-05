@@ -1057,6 +1057,180 @@ private def labelled := "F(c) == \\A x \\in {0, 1} : lab(x) :: x = c\n"
   | .unsupportedCitation 3 => true
   | _ => false
 
+-- `WITNESS e \in S` on the goal `\E x \in S : P` (TLA+2 §7.5.6). The domain
+-- formula is an `OBVIOUS` leaf over the usable facts, and the rest of the block
+-- proves the instance of `P` at `e`. The instance is lowered from
+-- `LET x == e IN P`, so `e` resolves outside the binder and is not captured.
+-- The folded domains must agree, and the domain formula does not become usable,
+-- as in tlapm.
+private def witnessSteps := r#"
+---- MODULE WitnessSteps ----
+CONSTANT C, D, E
+Id(p) == p
+Dom == D
+P(a) == \E y \in D : y = a
+ASSUME A == 1 \in D
+THEOREM Positive == ASSUME H :: 1 \in D, K :: C = 1 PROVE \E x \in D : C = x
+<1> USE Positive!H
+<1> WITNESS 1 \in D
+<1> QED BY ONLY Positive!K
+THEOREM FromAssumption == ASSUME K :: C = 1 PROVE \E x \in D : C = x
+<1> USE A
+<1> WITNESS 1 \in D
+<1> QED BY ONLY FromAssumption!K
+THEOREM NoDomain == ASSUME H :: 1 \in D, K :: C = 1 PROVE \E x \in D : C = x
+<1> WITNESS 1 \in D
+<1> QED BY ONLY NoDomain!K
+THEOREM Invalid == ASSUME H :: 1 \in D, K :: C = 1 PROVE \E x \in D : C = x
+<1> USE Invalid!H
+<1> WITNESS 2 \in D
+<1> QED BY ONLY Invalid!K
+THEOREM WrongInstance == ASSUME H :: 1 \in D, K :: C = 1 PROVE \E x \in D : C = x
+<1> USE WrongInstance!H
+<1> WITNESS 1 \in D
+<1> QED BY ONLY WrongInstance!H
+THEOREM OtherDomain == ASSUME H :: 1 \in E, K :: C = 1 PROVE \E x \in D : C = x
+<1> USE OtherDomain!H
+<1> WITNESS 1 \in E
+<1> QED BY ONLY OtherDomain!K
+THEOREM HiddenDomain == ASSUME H :: 1 \in D, K :: C = 1 PROVE \E x \in Dom : C = x
+<1> USE HiddenDomain!H
+<1> WITNESS 1 \in D
+<1> QED BY ONLY HiddenDomain!K
+THEOREM UsableDomain == ASSUME H :: 1 \in D, K :: C = 1 PROVE \E x \in Dom : C = x
+<1> USE UsableDomain!H DEF Dom
+<1> WITNESS 1 \in D
+<1> QED BY ONLY UsableDomain!K
+THEOREM DomainFact == \E x \in D : x \in D
+<1> USE A
+<1> WITNESS 1 \in D
+<1> HIDE A
+<1> QED OBVIOUS
+THEOREM Actual == ASSUME H :: 1 \in D, K :: \E z \in D : z = 1 PROVE \E y \in D : P(y)
+<1> USE Actual!H
+<1> WITNESS 1 \in D
+<1> QED BY ONLY Actual!K DEF P
+THEOREM Captured == ASSUME H :: 1 \in D, K :: \E z \in D : z = z PROVE \E y \in D : P(y)
+<1> USE Captured!H
+<1> WITNESS 1 \in D
+<1> QED BY ONLY Captured!K DEF P
+THEOREM Inner == ASSUME H :: 1 \in D, K :: \E z \in {0, 1} : z = 1
+  PROVE \E x \in D : \E z \in {0, 1} : z = x
+<1> USE Inner!H
+<1> WITNESS 1 \in D
+<1> QED BY ONLY Inner!K
+THEOREM Dependent == ASSUME H :: 1 \in D, K :: \A z \in {1} : z = C
+  PROVE \E x \in D : \A z \in {x} : z = C
+<1> USE Dependent!H
+<1> WITNESS 1 \in D
+<1> QED BY ONLY Dependent!K
+THEOREM InStep == ASSUME H :: 1 \in D, K :: C = 1 PROVE \E x \in D : C = x
+<1>a. \E x \in D : C = x
+  <2> USE InStep!H
+  <2> WITNESS 1 \in D
+  <2> QED BY ONLY InStep!K
+<1> QED BY ONLY <1>a
+THEOREM HiddenWitness == ASSUME H :: 1 \in D, K :: C = 1 PROVE \E x \in D : C = x
+<1> USE HiddenWitness!H
+<1> WITNESS Id(1) \in D
+<1> QED BY ONLY HiddenWitness!K
+THEOREM UsableWitness == ASSUME H :: 1 \in D, K :: C = 1 PROVE \E x \in D : C = x
+<1> USE UsableWitness!H DEF Id
+<1> WITNESS Id(1) \in D
+<1> QED BY ONLY UsableWitness!K
+THEOREM ExtraFact == ASSUME H :: 1 \in D, K :: C = 1 PROVE \E x \in D : C = x
+<1> USE ExtraFact!H
+<1> WITNESS 1 \in D
+<1> QED BY ExtraFact!K
+====
+"#
+
+#guard match prepare witnessSteps with
+  | .ok context =>
+    decide (context.checkExact.map (fun ⟨o, cert⟩ => (o.unit, cert.isSome)) =
+      [(5, true), (6, true), (7, false), (8, false), (9, false), (10, false), (11, false),
+       (12, true), (13, false), (14, true), (15, false), (16, true), (17, true), (18, true),
+       (19, false), (20, true), (21, false)]) &&
+    decide ((context.theorems.head?.map (·.sourceProof)) =
+      some (.byFacts true [.hypothesis "K"])) &&
+    decide ((context.theorems.head?.map (·.proofSteps.length)) = some 0) &&
+    (context.theorems.head?.any (·.checkExact.isSome))
+  | .error _ => false
+
+-- The example in the proof guide.
+#guard match prepare r#"
+---- MODULE Witness ----
+CONSTANT C, D
+P(a) == \E y \in D : y = a
+THEOREM Witness == ASSUME H :: 1 \in D, K :: C = 1 PROVE \E x \in D : C = x
+<1> USE Witness!H
+<1> WITNESS 1 \in D
+<1> QED BY ONLY Witness!K
+THEOREM Captured == ASSUME H :: 1 \in D, K :: \E z \in D : z = z
+  PROVE \E y \in D : P(y)
+<1> USE Captured!H
+<1> WITNESS 1 \in D
+<1> QED BY ONLY Captured!K DEF P
+====
+"# with
+  | .ok context => decide (context.checkExact.map (·.2.isSome) = [true, false])
+  | .error _ => false
+
+private def witnessRejected (body : String) (test : Diagnostic → Bool) : Bool :=
+  rejected ("CONSTANT C, D\nVARIABLE v\n" ++ body) test
+
+private def witnessOf (goal witness : String) (hypothesis := "1 \\in D") : String :=
+  s!"THEOREM T == ASSUME H :: {hypothesis} PROVE {goal}\n<1> USE T!H\n<1> WITNESS {witness}\n<1> QED OBVIOUS"
+
+-- The witness resolves where the step is written: not the bound `x`, a
+-- `LET`-local name or a later definition.
+#guard witnessRejected (witnessOf "\\E x \\in D : x = C" "x \\in D") fun
+  | .resolution _ => true
+  | _ => false
+#guard witnessRejected (witnessOf "\\E x \\in D : LET c == 1 IN x = c" "c \\in D") fun
+  | .resolution _ => true
+  | _ => false
+#guard witnessRejected (witnessOf "\\E x \\in D : x = C" "Later \\in D" ++ "\nLater == 1") fun
+  | .resolution _ => true
+  | _ => false
+-- The witness has constant level.
+#guard witnessRejected (witnessOf "\\E x \\in D : x = x" "v \\in D" "v \\in D") fun
+  | .expectedConstant .. => true
+  | _ => false
+
+-- Only `e \in S` for a goal written as one bounded `\E` with one identifier.
+#guard witnessRejected (witnessOf "\\E x \\in D : x = x" "1") fun
+  | .unsupportedWitness 2 => true
+  | _ => false
+#guard witnessRejected (witnessOf "\\E x : x = x" "1 \\in D") fun
+  | .unsupportedWitness 2 => true
+  | _ => false
+#guard witnessRejected (witnessOf "\\E x : x = x" "1") fun
+  | .unsupportedWitness 2 => true
+  | _ => false
+#guard witnessRejected (witnessOf "\\E x, y \\in D : x = y" "1 \\in D, 1 \\in D") fun
+  | .unsupportedWitness 2 => true
+  | _ => false
+#guard witnessRejected (witnessOf "\\E x \\in D : x = x" "1 \\notin D") fun
+  | .unsupportedWitness 2 => true
+  | _ => false
+#guard witnessRejected (witnessOf "\\A x \\in D : x = x" "1 \\in D") fun
+  | .unsupportedWitness 2 => true
+  | _ => false
+#guard witnessRejected ("Ex == \\E x \\in D : x = x\n" ++ witnessOf "Ex" "1 \\in D") fun
+  | .unsupportedWitness 3 => true
+  | _ => false
+-- A second `WITNESS` sees the instance `LET x == e IN P`, not an `\E`.
+#guard witnessRejected ("THEOREM T == ASSUME H :: 1 \\in D PROVE \\E x \\in D : \\E y \\in D : x = y\n" ++
+    "<1> USE T!H\n<1> WITNESS 1 \\in D\n<1> WITNESS 1 \\in D\n<1> QED OBVIOUS") fun
+  | .unsupportedWitness 2 => true
+  | _ => false
+-- Named `WITNESS` steps are outside the profile.
+#guard witnessRejected ("THEOREM T == ASSUME H :: 1 \\in D PROVE \\E x \\in D : x = x\n" ++
+    "<1> USE T!H\n<1>a. WITNESS 1 \\in D\n<1> QED OBVIOUS") fun
+  | .unsupportedProof 2 => true
+  | _ => false
+
 end
 
 universe u
@@ -1070,8 +1244,8 @@ example {V : Type u} (obligation : Obligation) (model : Interpretation V)
   rw [goal]
   rfl
 
--- Certificate soundness, including DEF-checked leaves, leaves using USE context
--- and label selections, uses only the standard axioms.
+-- Certificate soundness, including DEF-checked leaves, leaves using USE context,
+-- label selections and WITNESS steps, uses only the standard axioms.
 /--
 info: 'Silmaril.Logic.Temporal.TLA.ProofFrontEnd.Context.checkExact_sound' depends on axioms: [propext,
  Classical.choice,
