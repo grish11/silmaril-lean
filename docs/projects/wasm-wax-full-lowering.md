@@ -133,21 +133,41 @@ that the certified stack can carry (T7). The language options of the reference c
 | `Full.Compile.Target.Join.Defs` | `attachHints`, `detachHints` |
 | `Full.Compile.Target.Proposals.Defs` | `Proposal`, `Module.proposals` |
 | `Full.Compile.Target.Layout.{Defs,Thms}` | Index spaces: `typeList`/`type?`/`funcType?`, `funcTypes`/`tableTypes`/`memoryTypes`/`globalTypes`/`tagTypes`, `importCount`, `numFuncImports`, `spaceSize`, `localTypes`, `indicesInRange`. Proved: defined functions follow the imported ones (`funcTypes_drop`). |
-| `Full.Compile.Target.Normalize.{Defs,Thms}` | `Module.normalize` drops the names stored inside types and any `hinted` nodes. `Output.normalized` is the required payload. Proved: imports, exports, the function index space, and the number of types and bodies are kept. |
+| `Full.Compile.Target.Normalize.{Defs,Thms}` | The **metadata-erased view**, which is opt-in. `Module.eraseMetadata` drops names stored inside types and `hinted` nodes. `Output.eraseMetadata` also drops all metadata and encoding choices. Proved: imports, exports, the function index space, and the type and body counts are kept. |
 | `Full.Compile.Binary.Module.Defs` | `outputBytes : Output → Except String ByteArray`, and `moduleBytes` (the payload alone) |
-| `Full.Compile.Emit.Defs` | `emit checks o` runs the `TargetCheck`s on the payload (`structural`, `proposals allowed`; T5 and T7 plug in here). It returns an `Emitted` that carries `outputBytes o = .ok wasm`. `payloadBytes` writes the required payload. |
+| `Full.Compile.Emit.{Defs,Thms}` | `emit checks o` runs the supplied `TargetCheck`s on the payload, then writes the binary. `emit_ok` proves that a success passed every supplied check and that its bytes are `outputBytes o`. The available checks are `structural` (indices in range, one body per function) and `proposals allowed`. Neither is validation, so `emit []` or `emit [.structural]` guarantees no validity. T5 and T7 plug in as further checks. `erasedBytes` writes the metadata-erased view. |
 
 Evidence (`Binary.ModuleTests`):
 - The fixture, written in this shape with three ordinal-keyed hints and two import groups,
   is byte-identical to the reference compiler's binary.
-- Its payload bytes contain no custom section and pass `wasm-tools validate --features all`.
-  Their printed form equals the reference binary after `wasm-tools strip -a`, except that
-  imports are ungrouped.
+- The bytes of its metadata-erased view contain no custom section and pass
+  `wasm-tools validate --features all`. Their printed form equals the reference binary
+  after `wasm-tools strip -a`, except that imports are ungrouped.
+- Structural comparison is lossless. Dropping one branch hint, or the compilation
+  priority, changes the binary.
 - Moving hints from metadata onto instructions and back loses nothing.
 - `proposals` of the fixture is `[threads, customDescriptors, customPageSizes]`.
 - The writer rejects each of the malformed outputs listed above.
 
-## Round-trip normalization
+## Round-trip relations
+
+Three relations are kept separate:
+
+1. **Structural equality** is equality of `Target.Output`. It is lossless: payload,
+   metadata (names, `target_features`, branch and compilation hints) and encoding choices
+   all count. It is the default for round trips. Representable hints must survive.
+   Decompilation must not drop them, and the writer emits them, checked against the
+   reference compiler for all four hint sections.
+2. **The metadata-erased view** (`Output.eraseMetadata`, `erasedBytes`) is an explicit,
+   opt-in projection.
+3. **Parity with upstream's translation** is the table below. Upstream's export, element,
+   local, call and cast rewrites are **not** absorbed into either relation. The plan is
+   to reproduce modules exactly in our decompiler, using the lowering's policies.
+   Where that is impossible, each rewrite gets its own law, guarded by the domain where
+   it holds. Examples: a local permutation with its renaming, or `call_indirect` versus
+   `table.get` + `call_ref` on a table whose element type matches the call type.
+
+## Round-trip normalization (measured upstream behaviour)
 
 `tests/wax-full/roundtrip/normalize.sh` measures what a Wasm → Wax → Wasm round trip
 through the reference compiler changes. It runs on both fixtures, and both recompiled
@@ -167,7 +187,9 @@ binaries validate. The script prints the full diff, and the diff after
 | `table.get t; call_ref $ft` fused into `call_indirect t (type $ft)` | abstract module. Same results; null trap vs uninitialized-element trap | module |
 | `ref.cast_desc_eq (ref null $obj)` refined to `(ref null (exact $obj))` (the descriptor operand is exact) | abstract module, more precise static type | families |
 
-Only the first five rows are covered by `Output.normalized`. The rest change the abstract module.
+The first three rows are metadata, which the erased view drops. The next two are encoding
+choices, which `Encoding` records. The rest change the abstract module and are covered by
+no relation here.
 A round-trip theorem must allow them, as an index or local permutation or a proved
 instruction equivalence, or the decompiler must avoid them. Those choices belong to the
 decompilation track.
