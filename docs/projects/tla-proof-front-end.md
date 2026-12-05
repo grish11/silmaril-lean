@@ -18,9 +18,9 @@ lists the outermost assertions before QED. Each assertion has its own
   Each admitted hypothesis and goal must have constant level and lower in the
   existing core data profile without external primitives. Definitions and
   declarations use the existing resolver and level checks. Module composition,
-  `NEW`, boxed forms, nested `ASSUME … PROVE` hypotheses and general expression
-  labels are outside this profile. `USE` and `HIDE` are admitted in the subset
-  described below.
+  `NEW`, boxed forms and nested `ASSUME … PROVE` hypotheses are outside this
+  profile. `USE`, `HIDE`, labels in operator definitions and single label
+  selections are admitted in the subset described below.
   [Semantic coverage baseline](tla-semantic-coverage.md) ·
   [Data lowering](tla-data-elab.md)
 - For expression statements the projection uses the equivalent nullary
@@ -74,6 +74,24 @@ lists the outermost assertions before QED. Each assertion has its own
   Hiding a name that is not usable has no effect. A directive makes known facts
   usable. It adds no premise.
   [TLA+ Version 2, §§7.2.1, 7.5.3](https://lamport.azurewebsites.net/tla/tla2-guide.pdf#page=22)
+- A label `lab(x, y) :: e` can appear in the body of a top-level operator
+  definition `F(p) == …` with an identifier head, including a `LOCAL` one.
+  As in the TLA+2 fine print, its parameters must be distinct and exactly the
+  identifiers bound between the label and its containing label, or the start
+  of the body. The formals of `F` are not label parameters. Labels with the same
+  containing label, or none, must have different names. An expression
+  `F(A)!lab(B, C)` names `e` with `A` for `p` and `B`, `C` for the label's
+  parameters in their written order. It can appear in a definition after `F`,
+  a theorem or assumption, a hypothesis or a step assertion. `lab` must have
+  no containing label, and the numbers of arguments must match. A forward or
+  self selection, a nested label, a hypothesis label such as `T!H`, a label of
+  a constant and a wrong arity are rejected. So are labels in statements, in
+  `LET`, `LAMBDA` or `EXCEPT`, in arguments of action or temporal operators
+  such as prime and `ENABLED`, and in non-identifier definitions. Chained
+  (`F!l1!l2`), positional, structural and argument selectors are outside the
+  profile. A selection is not a fact and cannot be named in `BY`, `USE` or
+  `DEF`.
+  [TLA+ Version 2, §6.1](https://lamport.azurewebsites.net/tla/tla2-guide.pdf#page=12)
 - `OBVIOUS` and every `BY` leaf use the leaf's own facts followed by the
   usable facts it does not cite. `BY ONLY` leaves out the usable facts.
   The leaf's `DEF` names and the usable definitions are unfolded, under
@@ -180,6 +198,18 @@ formulas from declarations.
   the expanded terms. Only the expanded equality enters `ExactCertificate`,
   so soundness does not depend on the views. They only restrict which facts
   a leaf may use. Usable definitions from `USE … DEF` expand in the same way.
+- **Label selection.** The projection adds, after `F`, a definition
+  `F!lab(p, x, y) == e` that source cannot name, and removes labels from the
+  body of `F`. A selection becomes a call of that definition. The existing
+  resolver resolves its actuals where the selection is written, and the
+  lowerer substitutes them by binding identity with fresh binder slots. A
+  binder in `e` therefore cannot capture a variable of an actual, and an
+  actual that names a caller binder with the name of a formal or label
+  parameter keeps the caller's binder. A selection always expands, even when
+  `F` is hidden. Source definitions inside `e` stay folded unless the leaf
+  can use them. The checker, its matcher and the certificates are unchanged.
+  Soundness does not depend on how a selection is projected: certificates
+  relate the lowered terms, whatever source produced them.
 - **Usable context.** `USE`, `HIDE` and `ONLY` only choose the facts and
   definitions offered to the checks above. Every certificate still names an
   in-scope assumption or hypothesis, a certified step, or a certified earlier
@@ -264,6 +294,33 @@ THEOREM Only == E = 2 BY ONLY A, One
 ====
 ```
 
+In `LabelSelection`, `F(C)!lab(1)` is `1 = C` and certifies from `H`
+without `DEF F`. `Inner` stays unresolved because `Id` inside the selected
+expression is hidden. `Order` passes the actuals in the label's parameter
+order `lab(y, x)`. In `Shadowed`, the caller's `c` is the actual and is not
+replaced by the formal's actual `2`. In `Actual`, the actual `y` is not
+captured by the selected expression's `\E y`, and `Captured` stays unresolved.
+
+```tla
+---- MODULE LabelSelection ----
+CONSTANT C, D
+Id(p) == p
+F(c) == \A x \in {0, 1} : lab(x) :: x = c
+THEOREM Selected == ASSUME H :: 1 = C PROVE F(C)!lab(1) BY Selected!H
+G(c) == \A x \in {0, 1} : lab(x) :: Id(x) = c
+THEOREM Inner == ASSUME H :: 1 = C PROVE G(C)!lab(1) BY Inner!H
+Swap(c) == \A x, y \in {0, 1} : lab(y, x) :: x = c /\ y = D
+THEOREM Order == ASSUME H :: 0 = C /\ 1 = D PROVE Swap(C)!lab(1, 0) BY Order!H
+THEOREM Shadowed == ASSUME H :: \A c \in {0, 1} : c = 2
+  PROVE \A c \in {0, 1} : F(2)!lab(c) BY Shadowed!H
+Ex(a) == \A x \in {0, 1} : lab(x) :: \E y \in D : y = x
+THEOREM Actual == ASSUME H :: \A y \in {0, 1} : \E z \in D : z = y
+  PROVE \A y \in {0, 1} : Ex(C)!lab(y) BY Actual!H
+THEOREM Captured == ASSUME H :: \A y \in {0, 1} : \E z \in D : z = z
+  PROVE \A y \in {0, 1} : Ex(C)!lab(y) BY Captured!H
+====
+```
+
 The soundness theorem covers these exact rules over the landed data
 denotation. General source proof checking, TLAPS correspondence and
 whole-module validity are outside the contract.
@@ -305,6 +362,21 @@ effect from their position, and a usable certified rule is applied unless
 `ONLY` drops it. Forward, private and current steps, the theorem being
 proved, later or `LET`-local definitions and hypotheses outside their proof
 are rejected at the directive.
+The label regression module has 21 theorems. It certifies selections in goals,
+hypotheses, steps and a rule's premise and conclusion. It covers `DEF` of the
+owner and of an inner definition, `USE … DEF` and `HIDE DEF` inside the
+selected expression, an outer label with a nested one, an operator argument,
+parameter order, a shadowing caller binder and the capture pair. Wrong
+actuals, reversed order, hidden inner definitions and the captured reading
+stay unresolved. Other regressions show that labels are transparent in an
+unfolded definition, that labels under different containing labels can share
+a name, and that a labelled domain and a `LOCAL` definition's label can be
+selected. They reject missing, extra, formal, repeated and outer-scope label
+parameters, duplicate labels, wrong arities, actuals that are bound only at
+the label, forward, self, nested, hypothesis and constant selections, labels
+in statements, `LET`, `LAMBDA`, `EXCEPT`, prime, `ENABLED` and infix
+definitions, chained and positional selectors, and selections in `BY` and
+`DEF`.
 The same module proves an example of separately supplied Lean evidence.
 [Regressions](../../Silmaril/Logic/Temporal/TLA/ProofFrontEnd/Examples.lean)
 
@@ -343,6 +415,24 @@ accept `USE` of the current step, of the theorem being proved, of `T!H`
 outside its proof, of a formula and in a named step, and SANY accepts
 `USE MODULE M`. TLAPS reports a parse error for `USE MODULE M`. The profile
 rejects all of those forms.
+For the label regression module
+(SHA-256 `d6579859f076f616f052d3d90f2ad086ebe5dcfaa7169569ff68982f112f97a5`,
+the text of `labelSelection` in the regressions with a final newline), SANY
+v1.7.4 accepts the source. The same TLAPS proves every leaf of the 14
+theorems this profile certifies, including `Selected` without `DEF F`. It
+fails on the 7 leaves the profile leaves unresolved: `WrongActual`, `Inner`, `Reversed`, `ShadowedWrong`,
+`Captured`, `ArgumentHidden` and the QED of `UsableHidden`. In tlapm, label
+selections are always expanded while the definitions inside them keep their
+usability. SANY accepts the transparency module with the shared inner name,
+the labelled domain and the `LOCAL` definition, and TLAPS proves its four
+theorems, which the profile certifies. SANY rejects missing, extra, formal,
+repeated and outer-scope label parameters, duplicate sibling labels, wrong
+label and operator arities, forward and self selections, a nested label named
+without its containing label, a label in a `LET` definition, labels in
+`EXCEPT`, a selection from a constant and `DEF F!lab`. It accepts labels under
+prime, `ENABLED`, `LAMBDA` and in a `LET` body, labels in theorem statements
+and infix definitions, `T!H` as an expression, chained and positional selectors
+and selections in `BY`. The profile rejects all of those forms.
 The
 `tla2tools.jar` SHA-256 is
 `936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88`.
