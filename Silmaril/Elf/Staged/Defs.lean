@@ -141,6 +141,11 @@ def _root_.Silmaril.Elf.File.layout (A : File) : Layout :=
 def _root_.Silmaril.Elf.File.loader (A : File) : Loader :=
   ⟨A.dynamic, A.interp, A.needed, A.soname, A.runpath⟩
 
+/-- The section bodies of a parse, one per section, in order: what `File.layout` forgets.
+`File.layout`, `File.bodies` and `File.loader` split a parse with no loss
+(`Staged.assemble_split`, in `Staged.Split.Thms`). -/
+def _root_.Silmaril.Elf.File.bodies (A : File) : List Body := A.sections.map (·.body)
+
 /-- A layout, bodies (one per section, in order) and a loader view, as a parse. -/
 def Layout.assemble (L : Layout) (bodies : List Body) (ld : Loader) : File :=
   ⟨L.header, L.phdrs, L.sections.zipWith (fun s b => ⟨s.header, s.name, b⟩) bodies,
@@ -163,21 +168,33 @@ def Layout.section? (L : Layout) (n : String) : Option Sec :=
 def Layout.segmentOf (L : Layout) (s : Span) : Option ProgramHeader :=
   L.phdrs.find? fun ph => ph.kind == PT_LOAD && decide ((phSpan ph).Contains s.off s.len)
 
-/-- The virtual address of file offset `o`, through the `PT_LOAD` that maps it. -/
+/-- The virtual address of file offset `o`, through the first `PT_LOAD` whose file bytes contain
+it. Caveat: when two `PT_LOAD`s share file bytes (a page mapped twice, as `ld -z noseparate-code`
+lays out), this is the first one's address, so it need not invert `offsetOf`
+(`Staged.vaddrOf_offsetOf_overlap`); it does when the loads are disjoint in the file
+(`Layout.LoadsDisjoint`, `Staged.vaddrOf_offsetOf`). -/
 def Layout.vaddrOf (L : Layout) (o : Nat) : Option Nat :=
   (L.segmentOf ⟨o, 1⟩).map fun ph => o - ph.offset + ph.virtualAddress
 
-/-- The file offset of virtual address `v`, through the `PT_LOAD` that maps it from the file. -/
+/-- The file offset of virtual address `v`, through the first `PT_LOAD` that maps it from the
+file (`none` past `p_filesz`, as in `.bss`). The same function as `File.vToOff` and the loader's
+`DynElf.Elf.vToOff` (`Staged.offsetOf_layout`, `Bridge.vToOff_dynInfoOf`). -/
 def Layout.offsetOf (L : Layout) (v : Nat) : Option Nat :=
   (L.phdrs.find? fun ph => ph.kind == PT_LOAD && decide (ph.virtualAddress ≤ v) &&
     decide (v < ph.virtualAddress + ph.fileSize)).map fun ph => v - ph.virtualAddress + ph.offset
+
+/-- The `PT_LOAD` segments of a layout occupy pairwise disjoint file bytes. -/
+def Layout.LoadsDisjoint (L : Layout) : Prop :=
+  ∀ p ∈ L.phdrs, ∀ q ∈ L.phdrs, p.kind = PT_LOAD → q.kind = PT_LOAD → p ≠ q →
+    p.offset + p.fileSize ≤ q.offset ∨ q.offset + q.fileSize ≤ p.offset
 
 /-- A window of a span: `len` bytes at `o`, if inside it. -/
 def Span.window (s : Span) (o len : Nat) : Option Span :=
   if s.Contains o len then some ⟨o, len⟩ else none
 
 /-- **Every span of the layout lies in a file of `len` bytes**: the header tables, every
-section's bytes and every segment's file bytes. -/
+section's bytes and every segment's file bytes. The table sizes use the fixed ELF64 entry sizes
+(56, 64), which `Parse.phdrs` and `Parse.shdrs` require of a parsed layout's header. -/
 def Layout.boundsOk (L : Layout) (len : Nat) : Bool :=
   let h := L.header
   decide (h.programOffset + 56 * h.programCount ≤ len) &&
