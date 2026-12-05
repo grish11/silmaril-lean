@@ -8,6 +8,7 @@ import Silmaril.Proofs.Wasm.Wax.Full.Conditions.Outcomes
 import Silmaril.Proofs.Wasm.Wax.Full.Conditions.Complete
 import Silmaril.Proofs.Wasm.Wax.Full.Conditions.Partial
 import Silmaril.Proofs.Wasm.Wax.Full.Conditions.Bridge
+import Silmaril.Proofs.Wasm.Wax.Full.Conditions.Resolve
 
 public section
 
@@ -273,5 +274,21 @@ theorem frontEnd_representative {o : Options} {b : ByteArray} {m : Module Loc} {
       (specialize [("<configuration>", .bool true)] (apply vs ρ m)).mapError .specialize := by
   obtain ⟨ρ, hρ, h⟩ := specialize_representative hscan hA henv hu hconf
   exact ⟨ρ, hρ, by rw [← h]; simp only [frontEnd, hparse]; rfl⟩
+
+/-! # A full assignment resolves every condition
+
+Under a full `-D` assignment of the scanned variables, specialization leaves no open
+condition, where it walks every collected one (`occUnwalkedModule m = []`): every
+conditional field, statement `#[if]` and attribute guard folds to a constant and is spliced
+or dropped. So the front end hands the lowering a module without conditionals
+(`DashD.Thms`). Outside that domain a condition specialization does not walk stays, and
+`collect` still finds it. -/
+
+/-- Specialization under a full assignment of the scanned variables leaves no open
+condition. -/
+theorem specialize_full_resolves {m m' : Module Loc} {vs : Vars} {env : List (String × CondValue)}
+    (hscan : (collect m).foldlM scan [] = .ok vs) (hA : Assigns vs env) (henv : env ≠ [])
+    (hu : occUnwalkedModule m = []) (hs : specialize env m = .ok m') : collect m' = [] :=
+  Proofs.Wasm.Wax.Full.Conditions.Resolve.specialize_full_resolves env hscan hA henv hu hs
 
 end Silmaril.Wasm.Wax.Full.Conditions
