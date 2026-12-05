@@ -352,6 +352,12 @@ def lowerInstructions {scope : Scope} (tree : Source.ScopeTree) (next : Nat) (ac
     Except CompileError (List (Instruction scope) × List Compile.Closure.Link.Block) :=
   match actions with
   | [] => .ok ([], [])
+  | .methodClassBody body :: rest => do
+    let linked := Compile.Closure.Link.linkBody next tree body
+    let some lowered := Compile.Closure.Run.lowerCode linked.code
+      | throw (.functionBody (.bodyProfile tree.scope.context.path))
+    let (instructions, blocks) ← lowerInstructions tree (next + linked.children.length) rest manifest
+    return (.classBody lowered.val :: instructions, linked.children ++ blocks)
   | .classBody body :: rest => do
     let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.classBody body :: instructions, blocks)

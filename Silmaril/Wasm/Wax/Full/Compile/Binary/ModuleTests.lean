@@ -138,13 +138,13 @@ partial def sectionIds (b : ByteArray) : List Nat :=
 #guard (outputBytes fixture).toOption.map sectionIds ==
   some [1, 2, 3, 4, 5, 13, 6, 7, 8, 9, 12, 0, 0, 0, 0, 10, 11, 0]
 
--- The required payload keeps every standard section and no custom section.
-#guard (Full.payloadBytes fixture).toOption.map sectionIds ==
+-- The metadata-erased view keeps every standard section and no custom section.
+#guard (Full.erasedBytes fixture).toOption.map sectionIds ==
   some [1, 2, 3, 4, 5, 13, 6, 7, 8, 9, 12, 10, 11]
 
--- Metadata and encoding choices do not reach the payload bytes.
-#guard (Full.payloadBytes fixture).toOption.map (·.toList) ==
-  (Full.payloadBytes { payload := payload, metadata := { targetFeatures := [(43, "x")] } }).toOption.map (·.toList)
+-- Metadata and encoding choices do not reach the erased view's bytes.
+#guard (Full.erasedBytes fixture).toOption.map (·.toList) ==
+  (Full.erasedBytes { payload := payload, metadata := { targetFeatures := [(43, "x")] } }).toOption.map (·.toList)
 
 -- An out-of-range export is not emitted.
 #guard (Full.emit [Full.TargetCheck.structural]

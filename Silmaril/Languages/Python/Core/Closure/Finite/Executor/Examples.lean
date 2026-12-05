@@ -481,10 +481,10 @@ private def coldImport (writes : ColdPackage.Bindings) : State :=
       .write .child "y" 5, .publishChild, .readChild "y" 5, .write .parent "y" 5, .check .parent "y" 5]
   | _ => false
 
-private def moduleClass (bases : List (Closure.Executor.Operand callerLayout))
+private def moduleClass (bases : List (Class.BasePart (Closure.Executor.Operand callerLayout)))
     (read : Class.Read callerLayout) : State :=
   let plan : Class.Plan callerLayout (Closure.Executor.Operand callerLayout) :=
-    ⟨"C", bases, [("x", read), ("y", .namespaceName "x")], none⟩
+    ⟨"C", bases, [("x", read), ("y", .namespaceName "x")], none, none, none⟩
   .running ⟨heap, frame⟩ (.defineClass (.local 0) plan
     (.storeGlobal "C" (.read (.local 0))
       (.storeGlobal "Alias" (.readGlobal "C")
@@ -507,24 +507,213 @@ private def moduleClassGlobals : Closure.Executor.GlobalLookup
   | _ => false
 
 #guard match runPrefixWith (∅ : CodeRows) moduleClassGlobals .stock 12
-    (moduleClass [.literal (.int 1)] (.namespaceName "missing")) with
+    (moduleClass [.single (.literal (.int 1))] (.namespaceName "missing")) with
   | (_, .finished reached (.error (.nameError "missing"))) =>
     reached.next == heap.next &&
       (match reached.project.lookupGlobal moduleClassGlobals "C" with | some (.int 13) => true | _ => false)
   | _ => false
 
 #guard match runPrefixWith (∅ : CodeRows) moduleClassGlobals .stock 12
-    (moduleClass [.readGlobal "int", .readGlobal "object"] (.namespaceName "seed")) with
+    (moduleClass [.tupleDisplay [.readGlobal "int", .readGlobal "object"]] (.namespaceName "seed")) with
   | (_, .finished reached (.ok (.linkedClass cls))) =>
     reached.next == heap.next + 1 &&
-      cls.pair == some ⟨.int, .object, .int, [.int, .object]⟩ && cls.attributes.lookup "y" == some (.int 7)
+      cls.hierarchy == some ⟨[.int, .object], .int, [.int, .object]⟩ && cls.attributes.lookup "y" == some (.int 7)
   | _ => false
 
 #guard match runPrefixWith (∅ : CodeRows) moduleClassGlobals .stock 12
-    (moduleClass [.readGlobal "int", .readGlobal "list"] (.namespaceName "seed")) with
+    (moduleClass [.single (.readGlobal "int"), .tupleDisplay [.readGlobal "list"]] (.namespaceName "seed")) with
   | (_, .finished reached (.error (.raisedInstance (.message .typeError message)))) =>
     message == Core.Text.ofString "multiple bases have instance lay-out conflict" && reached.next == heap.next &&
       (match reached.project.lookupGlobal moduleClassGlobals "C" with | some (.int 13) => true | _ => false)
+  | _ => false
+
+-- An allocation in a reached tuple item survives; the later missing read
+-- prevents expansion of the tail and prevents the destination store.
+#guard match runPrefixWith (∅ : CodeRows) moduleClassGlobals .stock 12
+    (moduleClass [.tupleDisplay [.preparedCall (.global "object") [], .readGlobal "missing"],
+      .single (.preparedCall (.global "object") [])] (.namespaceName "seed")) with
+  | (_, .finished reached (.error (.nameError "missing"))) =>
+    reached.next == heap.next + 1 &&
+      (match reached.project.lookupGlobal moduleClassGlobals "C" with | some (.int 13) => true | _ => false)
+  | _ => false
+
+-- A matching live heap token alone is insufficient: inconsistent stored
+-- MRO metadata cannot be reused as the ancestry of a new class.
+#guard
+  let definition : LinkedClass := ⟨⟨0⟩, "Bad", Core.Text.ofString "example", none, [], none,
+    some ⟨[.int, .object], .int, [.object, .int]⟩, none, none⟩
+  let (_, reached) := Closure.Heap.empty.allocate (.linkedClass definition)
+  match Class.vectorBase reached (.linkedClass definition) with
+  | .error .unsupportedClass => true
+  | _ => false
+
+private def typeGlobals : Closure.Executor.GlobalLookup
+  | "type" => some .stockTypeClass
+  | "TypeError" => some (.exceptionClass .typeError)
+  | "___assertRaises" => some (.assertRaisesHelper none)
+  | name => moduleClassGlobals name
+
+private def metaclassPlan (name : String) (base explicit : Option String) :
+    Class.Plan callerLayout (Closure.Executor.Operand callerLayout) :=
+  ⟨name, base.toList.map (fun key => .single (.readGlobal key)), [], none, explicit.map (.readGlobal ·), none⟩
+
+#guard
+  let start : State := .running ⟨heap, frame⟩ (.defineClass (.local 0) (metaclassPlan "M" (some "type") none)
+    (.storeGlobal "M" (.read (.local 0)) (.defineClass (.local 0) (metaclassPlan "C" none (some "M"))
+      (.ret (.read (.local 0)))))) []
+  match runPrefixWith (∅ : CodeRows) typeGlobals .stock 12 start with
+  | (_, .finished reached (.ok (.linkedClass cls))) =>
+    reached.next == heap.next + 2 && cls.identity.address == heap.next + 1 &&
+      cls.metaclass == some ⟨heap.next⟩ && cls.hierarchy == some ⟨[.object], .object, [.object]⟩ &&
+      (match reached.project.lookupGlobal typeGlobals "M" with
+       | some (.linkedClass m) => Class.passiveMetaclass reached.project m && m.hierarchy == some Class.typeHierarchy
+       | _ => false)
+  | _ => false
+
+-- A forged namespace entry cannot be skipped, even at a matching live identity.
+#guard
+  let cls : LinkedClass := ⟨⟨0⟩, "M", Core.Text.ofString "example", none,
+    [("__prepare__", .int 1)], none, some Class.typeHierarchy, none, none⟩
+  let (_, reached) := Closure.Heap.empty.allocate (.linkedClass cls)
+  match Class.requestedMetaclass reached (some (.linkedClass cls)) with
+  | .error .unsupportedClass => true
+  | _ => false
+
+private def typeCall (bases : List (TupleItem callerLayout))
+    (entries : List Core.Module.Dictionary.Entry := []) (caught := false) : State :=
+  let assertion := if caught then some (.global "TypeError", .global "type") else none
+  let callee := if caught then "___assertRaises" else "type"
+  let plan : Closure.Executor.StockTypeCall callerLayout :=
+    ⟨.global callee, assertion, .literal (.text (Core.Text.ofString "Made")), .inl bases, .inl entries⟩
+  .running ⟨heap, frame⟩ (.storeGlobal "C" (.stockTypeCall plan) (.ret (.readGlobal "C"))) []
+
+private def moduleEntry : Core.Module.Dictionary.Entry :=
+  (.text (Core.Text.ofString "__module__"), .text (Core.Text.ofString "explicit"))
+
+#guard match runPrefixWith (∅ : CodeRows) typeGlobals .missing 8 (typeCall [.global "missing"]) with
+  | (_, .finished reached (.error (.nameError "missing"))) => reached.next == heap.next
+  | _ => false
+
+#guard match runPrefixWith (∅ : CodeRows) typeGlobals .missing 8
+    (typeCall [.global "object", .global "object"]) with
+  | (_, .finished reached (.error (.raisedInstance (.message .typeError message)))) =>
+    message == Core.Text.ofString "duplicate base class object" && reached.next == heap.next + 1 &&
+      reached.project.dictionaryEntries? ⟨heap.next⟩ == some [] &&
+      (match reached.project.lookupGlobal typeGlobals "C" with | some (.int 13) => true | _ => false)
+  | _ => false
+
+#guard match runPrefixWith (∅ : CodeRows) typeGlobals .missing 8 (typeCall [] [moduleEntry]) with
+  | (_, .finished reached (.ok (.linkedClass cls))) =>
+    reached.next == heap.next + 2 && reached.project.dictionaryEntries? ⟨heap.next⟩ == some [moduleEntry] &&
+      cls.identity.address == heap.next + 1 && cls.hierarchy == some ⟨[.object], .object, [.object]⟩
+  | _ => false
+
+-- The class itself was constructed before the helper raised AssertionError.
+#guard match runPrefixWith (∅ : CodeRows) typeGlobals .missing 8 (typeCall [] [moduleEntry] true) with
+  | (_, .finished reached (.error .assertionError)) =>
+    reached.next == heap.next + 2 &&
+      (match reached.project.lookupGlobal typeGlobals "C" with | some (.int 13) => true | _ => false)
+  | _ => false
+
+private def initRef : CodeRef := ⟨0, olderLayout⟩
+
+private def initRows : CodeRows := (∅ : CodeRows).insert initRef.key
+  ⟨olderLayout, { parameters := ⟨[.local 0], by decide⟩, body := .ret (.readGlobal "seed") }⟩
+
+private def moduleInitializer : State :=
+  let method : Class.Method callerLayout := ⟨"__init__", initRef, Fin.elim0⟩
+  let plan : Class.Plan callerLayout (Closure.Executor.Operand callerLayout) :=
+    ⟨"A", [], [("seed", .literal .none)], some (method, []), none, none⟩
+  .running ⟨heap, frame⟩ (.defineClass output plan
+    (.storeGlobal "A" (.read output)
+      (.call output (.readGlobal "A") [] (.storeGlobal "C" (.read output) rest)))) []
+
+example (fuel : Nat) :
+    let reached := runPrefixWith initRows moduleClassGlobals .stock fuel moduleInitializer
+    (reached.1, reached.2.project) = Closure.Executor.runPrefixWith initRows.project
+      moduleClassGlobals .stock fuel moduleInitializer.project :=
+  runPrefixWith_project initRows moduleClassGlobals .stock fuel moduleInitializer
+
+#guard match runPrefixWith initRows moduleClassGlobals .stock 20 moduleInitializer with
+  | (_, .finished reached (.error (.raisedInstance (.message .typeError message)))) =>
+    let read := reached.project.lookupGlobal moduleClassGlobals
+    message == Core.Text.ofString "__init__() should return None, not 'int'" &&
+      reached.next == heap.next + 3 &&
+      (match read "A", read "C", reached.project.lookup ⟨heap.next + 1⟩ with
+        | some (.linkedClass cls), some (.int 13),
+            some (some (.linkedInstanceData instanceValue (some dictionary))) =>
+          cls.identity == instanceValue.classId && cls.attributes.lookup "seed" == some .none &&
+            reached.project.dictionaryEntries? dictionary == some []
+        | _, _, _ => false)
+  | _ => false
+
+private def prepareLayout : Layout := ⟨3, 0, 0⟩
+private def prepareRef : CodeRef := ⟨0, prepareLayout⟩
+private def prepareRows : CodeRows := (∅ : CodeRows).insert prepareRef.key
+  ⟨prepareLayout, {
+    parameters := ⟨[.local ⟨0, by decide⟩, .local ⟨1, by decide⟩, .local ⟨2, by decide⟩], by decide⟩
+    body := .ret (.readGlobal "seed") }⟩
+
+private def retainPrepare : State :=
+  let method : Class.Method callerLayout := ⟨"__prepare__", prepareRef, Fin.elim0⟩
+  let plan := { metaclassPlan "M" (some "type") none with
+    method := some (method, [])
+    prepareKeywords := some "kwargs" }
+  .running ⟨heap, frame⟩ (.defineClass output plan (.ret (.read output))) []
+
+example (fuel : Nat) :
+    let reached := runPrefixWith prepareRows typeGlobals .stock fuel retainPrepare
+    (reached.1, reached.2.project) = Closure.Executor.runPrefixWith prepareRows.project
+      typeGlobals .stock fuel retainPrepare.project :=
+  runPrefixWith_project prepareRows typeGlobals .stock fuel retainPrepare
+
+#guard match runPrefixWith prepareRows typeGlobals .stock 12 retainPrepare with
+  | (_, .finished reached (.ok (.linkedClass cls))) =>
+    reached.next == heap.next + 1 && cls.hierarchy == some Class.typeHierarchy &&
+      cls.prepareKeywords == some "kwargs" &&
+      cls.method.any (fun (name, fn) => name == "__prepare__" && fn.code == prepareRef) &&
+      !Class.passiveMetaclass reached.project cls &&
+      (match Class.requestedMetaclass reached.project (some (.linkedClass cls)),
+          Class.initializer reached.project cls with
+       | .error .unsupportedClass, .error .unsupportedClass => true
+       | _, _ => false)
+  | _ => false
+
+private def prepareBody : Closure.Executor.Body prepareLayout :=
+  let bases := Closure.Executor.Operand.read (.local ⟨1, by decide⟩)
+  let kwargs := Closure.Executor.Operand.read (.local ⟨2, by decide⟩)
+  let text name := Closure.Executor.Operand.literal (.text (Core.Text.ofString name))
+  .assert (.stockEquality false bases (.tuple []))
+    (.assert (.stockEquality false (.sequenceIndex kwargs (text "x")) (.literal (.int 5)))
+      (.assert (.dictionaryMembership true (text "metaclass") kwargs)
+        (.ret (.dictionaryDisplay [(.text (Core.Text.ofString "a"), .int 1)]))))
+
+private def boundPrepare (bases kwargs : Value) : State :=
+  let input := (HeapTable.empty.reserve 1).bind ⟨0⟩
+    (.dictionaryData [(.text (Core.Text.ofString "x"), .int 5)]) (by decide)
+  let frame : Frame prepareLayout := ⟨fun index => some (if index.val == 1 then bases else kwargs),
+    Fin.elim0, Fin.elim0⟩
+  .running ⟨input, frame⟩ prepareBody []
+
+example (fuel : Nat) (bases kwargs : Value) :
+    let reached := runPrefixWith (∅ : CodeRows) typeGlobals .stock fuel (boundPrepare bases kwargs)
+    (reached.1, reached.2.project) = Closure.Executor.runPrefixWith (∅ : CodeRows).project
+      typeGlobals .stock fuel (boundPrepare bases kwargs).project :=
+  runPrefixWith_project (∅ : CodeRows) typeGlobals .stock fuel (boundPrepare bases kwargs)
+
+#guard match runPrefixWith (∅ : CodeRows) typeGlobals .stock 12 (boundPrepare (.tuple []) (.dictionary ⟨0⟩)) with
+  | (_, .finished reached (.ok (.dictionary object))) =>
+    reached.next == 2 && object.address == 1 &&
+      reached.project.dictionaryEntries? object == some [(.text (Core.Text.ofString "a"), .int 1)]
+  | _ => false
+
+-- A false tuple test precedes all dictionary checks, even on a stale handle.
+#guard match runPrefixWith (∅ : CodeRows) typeGlobals .stock 12 (boundPrepare (.tuple [.int 1]) (.dictionary ⟨42⟩)) with
+  | (_, .finished reached (.error .assertionError)) => reached.next == 1
+  | _ => false
+
+#guard match runPrefixWith (∅ : CodeRows) typeGlobals .stock 12 (boundPrepare (.tuple []) (.dictionary ⟨42⟩)) with
+  | (_, .faulted reached _ .unsupportedDictionaryOperand) => reached.next == 1
   | _ => false
 
 end Silmaril.Languages.Python.Core.Closure.Finite.Executor

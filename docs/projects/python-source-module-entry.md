@@ -1476,19 +1476,29 @@ and exception chaining are outside the profile.
 
 The module-level profile uses the same native class operation for a method-free
 body of at most 32 statements (`pass`, literal assignments, or simple name
-reads). It takes no base, one reached name/scalar base, or two explicit
-base names. Reads proceed left to right after resolving the builtin
-builder. For the pair, each reached value must be exact stock `object`,
-`int`, `list`, or a live, method-free single-inheritance chain rooted at
-`object`. These admitted classes all use stock `type`; a class with slots,
-custom metaclass/hooks, an unrepresented layout, or an existing pair is
-not a checked base. The zero/single-base path keeps its previous supported
-bases and scalar non-type failures.
+reads). The module grammar admits up to three base parts. A part is a
+name, a checked scalar literal, or `*` followed by one of those operands
+or an exact tuple display of up to three of them. It evaluates each part
+once, left to right after resolving the builtin builder. A starred display
+is private to the class header; it does not publish a tuple of class values.
+A reached starred value can use the checked exact-tuple view. A supported
+non-iterable scalar fails immediately, before reading subsequent parts.
 
-The class body runs before `type` checks layout and MRO. For a pair, the
-builder chooses the first base on the winning solid-layout path, rejects
-incomparable native layouts and duplicate identities, and runs C3 on both
-base linearizations and the ordered direct pair, rejecting a conflict.
+Only after expansion does the stock builder examine the bases. The
+expanded vector is bounded to three bases; zero or one base keeps the
+previous checks. The two- and three-base paths support exact stock
+`object`, `int`, and `list`, plain linked object chains, and live pairs
+whose direct bases are in that plain profile. The last case re-settles the
+parent's layout and C3 from its live earlier bases and checks both against
+the stored metadata. It does not admit arbitrarily recursive multi-base
+graphs or use a three-base class as a further base. The checked types all
+have stock `type` as metaclass; a mix with checked scalar instances fails
+metaclass selection before the body.
+
+The body runs before layout or MRO settlement. The builder chooses the
+first base on the winning solid-layout path, rejects incomparable native
+layouts and duplicate identities, and runs C3 on the parent linearizations
+and the ordered direct vector, rejecting a conflict.
 Successful construction stores a new class in the module **after** its body
 and base settlement. Failure leaves the earlier binding in place. Ordinary
 and Seeded run this native body; Finite projects ordered base preparation,
@@ -1499,18 +1509,150 @@ scalar namespace members, `__doc__ is None`, `__module__`, `__name__`, and
 ordered identity assertions for `__bases__` and `__mro__`. Those assertions
 do not expose general class tuples or tuple identity. Inherited scalar
 lookup follows the checked MRO but stops if it would have to look in a
-native `int` or `list` namespace. Instance construction and using a pair
-as a base are excluded. The byte-exact prefix of `testclasses1.py` now
-passes through line 14, including `class B(int, A)` and its two identity
-assertions. The **whole fixture remains rejected** at line 16,
-`class C(B, * (int, A))`: it needs starred expansion, a three-base vector,
-and a previously paired base. Unchanged `testbools8.py` still runs with
-explicit stock seeds. `testclasses4.py` keeps its separate bounded `exec`
-path and obtains `__module__` from the supplied builtins mapping. Methods,
-decorators, class mutation, and general descriptor access remain excluded.
+native `int` or `list` namespace. Instance construction for multi-base
+classes is excluded. The whole unchanged `testclasses1.py` runs with
+explicit stock seeds: `class C(B, * (int, A))` keeps `(B, int, A)` as its
+direct bases, selects `B` for layout, and has MRO `(C, B, int, A, object)`.
+Unchanged `testbools8.py` still runs with explicit stock seeds.
+`testclasses4.py` keeps its separate bounded `exec` path and obtains
+`__module__` from the supplied builtins mapping. Arbitrary iterables, custom
+`__mro_entries__`, decorators, class mutation, and general descriptor
+access remain excluded.
 
 ```sh
 python3.13 -IB scripts/check-python-module-class.py /path/to/pinned/rigorous /tmp/module-class.json
+```
+
+### A single method in a module class
+
+A class with no base expression, or one named `object` resolved at run
+time, can contain one undecorated ordinary method or `__init__`. Scalar
+class assignments before and after it still use the reached class
+namespace. The linker assigns the method an ordinary code reference;
+class construction creates its zero-capture function at the definition
+site. Calls use the existing function frame and linked initializer path.
+A name read by the method sees the current module globals and builtins,
+not the ordinary class namespace. A late class-body failure does not
+publish the class, and a scalar assignment can replace a method under
+the same non-reserved name.
+
+Only fixed positional parameters without defaults or annotations are
+admitted. CPython evaluates defaults from left to right in the class
+namespace at definition time, before later class assignments; using the
+module lookup there (or evaluating defaults in the eventual method
+frame) would be incorrect. This profile rejects those definitions; it
+also rejects nested scopes, captures, and references to `__class__` or
+`super` that could require an implicit class cell. There is no added
+metaclass, `__new__`, or descriptor dispatch.
+
+Unchanged `testclasses9.py` runs with a stock builder and `TypeError`
+binding. Its initializer returns an integer; the existing initializer
+check raises `TypeError: __init__() should return None, not 'int'`. The
+allocated instance and its dictionary survive in the modeled heap,
+without publishing the call's destination. `testclasses7.py` and
+`testclasses8.py` require `int` subclasses whose `__new__` returns a
+non-instance and thereby skips `__init__`.
+
+### Direct no-hook `type` subclasses
+
+The module path checks a method-free, empty namespace body over the
+live stock `type` base, including when that value is reached through an
+alias. The resulting class has stock `type` layout, direct base `type`, and
+MRO `(result, type, object)`. Class identity and selected metaclass
+identity are stored separately. Metadata checks can compare `__class__`,
+`__base__`, `__bases__` and `__mro__` without exposing a general tuple of
+classes or running descriptor dispatch.
+
+For an object-layout class with zero or one checked base, the optional
+single `metaclass=Name` operand is read after the base. The winner is
+stock `type` or a live direct child with no methods or custom namespace
+entries. A child wins over stock `type` in either order; distinct children
+conflict before the body. The heap-backed base chain and its earlier
+metaclass links are rechecked. The winner inherits stock namespace
+preparation and type construction unchanged: the class body reads the
+reached `__name__` and performs only checked scalar assignments, then
+layout and MRO settle before allocation and publication. No custom
+namespace or hook is substituted with an ordinary dictionary or a no-op.
+
+Unchanged `testclasses2.py` completes with stock bindings. `M` is an
+instance of `type`, while `A` and `B` are instances of `M` even though `B`
+explicitly requests `type`. This does not admit the hooks in
+`testclasses3.py`, deeper `type` ancestry, multiple or starred bases with
+explicit metaclass keywords, multi-base inheritance through a selected
+child metaclass, class mutation, calls to the resulting metaclass or
+classes with a linked metaclass, or the general metaclass protocol.
+
+### Retained `__prepare__` definition on a direct `type` subclass
+
+Constructing the metaclass and using it are distinct. A module class over
+one live stock `type` name can define a single undecorated `__prepare__`
+with two fixed formals and an optional final `**kwargs` formal. The method
+has a checked ordinary code row, zero captures, no annotations or defaults,
+and no implicit class cell. The compiler retains the keyword-dict formal
+without installing any argument binder for that hook. The function code
+retains module-global reads, not values copied from the class namespace.
+Checked scalar class writes can precede or follow the definition; the class
+is allocated and published only after the body and layout settle.
+
+A live retained method is not a passive metaclass. Selecting it for a
+class, using it as a deeper `type` base, or calling the resulting
+metaclass remains unsupported. The method is not exposed as a general
+callable or descriptor, and neither its body nor stock `__prepare__`
+is run in its place. This admits the byte-exact prefix of
+`testclasses3.py` through the end of `__prepare__` (line 7). The next
+method starts at line 9 (`__new__`); the first longer complete prefix
+through line 10 and the full fixture still reject at `M2`. Multiple
+hooks, `__new__` wrapping/slots, custom keyword dispatch and prepared
+mappings remain unsupported.
+
+The body reuses the checked stock operands. Equality against a flat
+`tuple` display reads the left name, then evaluates the display's items
+in order, then compares the reached exact tuples. A text-key item test
+reads the receiver and performs checked subscription before comparing
+its result to the integer literal. The text-key absence test requires a
+live exact dictionary, not a general mapping. False assertions stop the
+body; a missing key is a `KeyError`, not a false comparison. A return of
+a checked scalar dictionary display allocates a fresh dictionary only
+when reached. These rules do not bind keyword arguments or call a hook;
+internal tests supply already-bound ordinary frames to the linked code.
+
+### Checked three-argument stock `type`
+
+A module can evaluate `type(name, bases, namespace)` as a discarded call,
+store its result in a simple name, or pass it to the seeded
+`___assertRaises(expected, type, name, bases, namespace)` helper. The
+callee and arguments are reached in source order. Names and scalar
+literals are allowed; a final dictionary display allocates only after the
+preceding reads succeed. A bases tuple display is private to the call; it
+does not expose a general tuple of class objects. A reached exact scalar
+tuple can also supply bases. The live callable must be the exact stock
+identity (or, at the outer helper site, the checked helper); a syntactic
+name is not a builtin binding. One-argument `type` queries retain their
+separate path.
+
+The constructor accepts at most three checked bases, defaults empty bases
+to `object`, and uses the stock metaclass selection, layout and C3 checks
+above. It validates the name after layout selection but before duplicate
+and C3 checks. The live namespace must be empty or contain just an explicit
+text `__module__`. An empty namespace suffices to report the checked
+constructor errors, but successful creation requires explicit `__module__`:
+CPython's implicit lookup uses the module dictionary, **not** the combined
+globals/builtins lookup used for ordinary operand reads. No class is
+published on failure. Argument allocations survive, and a class built
+successfully before a helper raises `AssertionError` is retained in the
+modeled heap, without a module binding. Custom metaclasses, entry hooks,
+other namespaces, surrogate names, and unsupported ancestry stay outside
+the checked profile rather than becoming Python exceptions.
+
+This completes the unchanged `test_mro_disagreement_type.py` under the
+explicit stock recipes with the legacy assertion helper. The final C3
+error reports the blocked heads `HorizontalGrid, VerticalGrid`, not the
+direct input `HVGrid, VHGrid`. The four fixed recipes still lack the
+class builder. The differential also runs each constructor error uncaught
+so the exact class and message are checked independently of the helper.
+
+```sh
+python3.13 -IB scripts/check-python-stock-type.py /path/to/pinned/rigorous /tmp/stock-type.json
 ```
 
 ### Linked classes inside functions

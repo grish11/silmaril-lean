@@ -1,0 +1,113 @@
+module
+
+public import Silmaril.Logic.Temporal.TLA.DataElab.RealSource.Defs
+public import Silmaril.Logic.Temporal.TLA.DataElab.Tagged.Thms
+import all Silmaril.Logic.Temporal.TLA.DataElab.RealSource.Defs
+import Silmaril.Proofs.Logic.Temporal.TLA.DataElab.RealSource
+
+/-! Laws of the exact-decimal source profile. -/
+
+public section
+
+namespace Silmaril.Logic.Temporal.TLA.DataElab.RealSource
+
+open Resolution Data.Tagged
+open DataElab.Tagged (NumericPrimitive Policy)
+
+universe u
+
+variable (policy : Policy.{u})
+
+theorem external_integer_apply {id : BindingId} {op : NumericPrimitive} {arity : Nat}
+    (found : operatorAt id = some (.inl op)) (admitted : signature id = some arity)
+    (args : List Value.{u}) :
+    (external policy id arity admitted).apply args = (policy.primitive op).apply args := by
+  revert admitted
+  unfold external signature
+  rw [found]
+  exact fun admitted => by cases Option.some.inj admitted; rfl
+
+theorem external_real_apply {id : BindingId} {op : RealPrimitive} {arity : Nat}
+    (found : operatorAt id = some (.inr op)) (admitted : signature id = some arity)
+    (args : List Value.{u}) :
+    (external policy id arity admitted).apply args = (op.interpret policy).apply args := by
+  revert admitted
+  unfold external signature
+  rw [found]
+  exact fun admitted => by cases Option.some.inj admitted; rfl
+
+@[simp] theorem div_apply (x y : Value.{u}) :
+    (RealPrimitive.interpret policy .div).apply [x, y] = Value.div policy.numeric x y := rfl
+
+@[simp] theorem reals_apply :
+    (RealPrimitive.interpret policy .reals).apply [] = Value.set SetData.reals := rfl
+
+theorem operatorAt_div : operatorAt divId = some (.inr .div) := by decide
+
+@[simp] theorem add_apply (x y : Value.{u}) :
+    (RealPrimitive.interpret policy .add).apply [x, y] = Value.realAdd policy.numeric x y := rfl
+
+@[simp] theorem sub_apply (x y : Value.{u}) :
+    (RealPrimitive.interpret policy .sub).apply [x, y] = Value.realSub policy.numeric x y := rfl
+
+@[simp] theorem mul_apply (x y : Value.{u}) :
+    (RealPrimitive.interpret policy .mul).apply [x, y] = Value.realMul policy.numeric x y := rfl
+
+@[simp] theorem neg_apply (x : Value.{u}) :
+    (RealPrimitive.interpret policy .neg).apply [x] = Value.realNeg policy.numeric x := rfl
+
+@[simp] theorem le_apply (x y : Value.{u}) :
+    (RealPrimitive.interpret policy .le).apply [x, y] = Value.realLe policy.numeric x y := rfl
+
+@[simp] theorem ge_apply (x y : Value.{u}) :
+    (RealPrimitive.interpret policy .ge).apply [x, y] = Value.realLe policy.numeric y x := rfl
+
+@[simp] theorem lt_apply (x y : Value.{u}) :
+    (RealPrimitive.interpret policy .lt).apply [x, y] = Value.realLt policy.numeric x y := rfl
+
+@[simp] theorem gt_apply (x y : Value.{u}) :
+    (RealPrimitive.interpret policy .gt).apply [x, y] = Value.realLt policy.numeric y x := rfl
+
+@[simp] theorem pow_apply (x y : Value.{u}) :
+    (RealPrimitive.interpret policy .pow).apply [x, y] = Value.realPow policy.numeric x y := rfl
+
+/-- Outside the pinned Reals module, the table is the integer profile's table
+with the ordered-field operators routed to their real interpretations. -/
+theorem operatorAt_of_integer {id : BindingId} {op : NumericPrimitive}
+    (found : IntegerSource.operatorAt id = some op) : operatorAt id = some (lift op) :=
+  Proofs.operatorAt_of_integer found
+
+/-- Integer conservativity of the whole profile. At every attested Naturals or
+Integers identity, including `^`, the real profile returns the integer
+profile's value on arguments that are each a tagged integer or not a real. In particular a
+non-real operand reaches the same fixed policy call. -/
+theorem external_conservative {id : BindingId} {arity : Nat}
+    (admitted : signature id = some arity)
+    (admitted' : IntegerSource.signature id = some arity) (args : List Value.{u})
+    (integral : ∀ x ∈ args, ∀ a, x.asReal = some a → x.asInt.isSome) :
+    (external policy id arity admitted).apply args =
+      (IntegerSource.external policy id arity admitted').apply args :=
+  Proofs.external_conservative policy admitted admitted' args integral
+
+theorem decimalTerm?_isSome {whole : Nat} {digits : List Char} :
+    (decimalTerm? whole digits).isSome ↔ Data.Tagged.Decimal.valid digits := by
+  unfold decimalTerm?
+  split <;> simp_all
+
+/-- Exact decimal denotation: an admitted literal evaluates to the real
+`c₁⋯cₘd₁⋯dₙ / 10ⁿ` under every tagged policy and valuation. -/
+theorem eval_decimalTerm {whole : Nat} {digits : List Char} {term : Term signature}
+    (h : decimalTerm? whole digits = some term) (valuation : Valuation Value.{u})
+    (witnesses : Nat → Value.{u}) :
+    term.eval policy.operations policy.booleans (external policy) valuation witnesses =
+      Value.decimal whole digits := by
+  unfold decimalTerm? at h
+  split at h
+  · cases h
+    simp only [Term.eval, Term.evalList, Policy.numeral_eq]
+    rw [external_real_apply policy operatorAt_div, div_apply,
+      Value.decimal_eq_div policy.numeric]
+    rfl
+  · cases h
+
+end Silmaril.Logic.Temporal.TLA.DataElab.RealSource
