@@ -54,11 +54,16 @@ which is Wasm stack order. A `tryCatch` keeps the source entry types of each arm
 These are reported as errors, never accepted:
 * A block parameter on a `try` (`try (i32) -> i32 { … }`). Block parameters belong to the
   control lane. Upstream reports a parameterized block in expression position.
-* An omitted result type whose body leaves values (`trytable_inference`,
-  `trycatch_inference`, `try_inference`). Block-result inference belongs to the control
-  lane.
+* An omitted result type on a structured `try` whose body or arms leave values
+  (`trycatch_inference`). An omitted result on `try_table` and legacy `try` is inferred
+  (`trytable_inference`, `try_inference`) with the control lane's primitives: the label
+  collects what branches and catches deliver, and `joinExits` joins those with every
+  reachable completion. The upstream decompiler relies on this: it writes
+  `'h: do { try { … } catch [t -> 'h] … }` and `try_legacy { … } catch { … }` without
+  result types.
 * Subtyping between two different declared types (`&t₁ ≤ &t₂`), and between a declared
-  non-continuation type and an abstract type. Both need the gc lane's type table.
+  non-continuation type and an abstract type, unless the wiring passes the gc lane's
+  relation as `Env.sharedRefSub`. Both need the gc lane's type table.
 * Upstream fills the omitted result of an operand that is a block construct from the type
   its consumer expects (`annotate_omitted_blocks`). Here such a block is elaborated as
   written.
@@ -85,6 +90,10 @@ structure Env where
   conts : List (String × ContInfo) := []
   /-- `-X custom-descriptors`. Under it, `cont.new` and `cont.bind` yield exact references. -/
   customDescriptors : Bool := false
+  /-- The shared reference subtyping (the gc lane's `TypeTable.refSub`, `ref_subtype`).
+  When it is absent, the lane decides only what `refSub` below decides and reports the
+  rest as a gc-lane gap. -/
+  sharedRefSub : Option (RefType → RefType → Bool) := none
   deriving Inhabited
 
 /-- The dispatcher's callbacks. -/
@@ -161,9 +170,10 @@ def resolveAll (loc : Loc) (ts : List ValType) : ElabM (Array IValType) :=
 /-- `val_subtype` on resolved value types. -/
 def valSub (env : Env) (loc : Loc) (a b : IValType) : ElabM Bool :=
   match a.typ, b.typ with
-  | .ref ra, .ref rb => match refSub (isCont env) ra rb with
-    | some r => pure r
-    | none => fail loc s!"subtyping `{showVal a.typ} ≤ {showVal b.typ}` between declared types is not elaborated yet (gc lane)"
+  | .ref ra, .ref rb => match env.sharedRefSub, refSub (isCont env) ra rb with
+    | some f, _ => pure (f ra rb)
+    | none, some r => pure r
+    | none, none => fail loc s!"subtyping `{showVal a.typ} ≤ {showVal b.typ}` between declared types is not elaborated yet (gc lane)"
   | .ref _, _ | _, .ref _ => pure false
   | x, y => pure (x == y)
 
@@ -235,8 +245,8 @@ def branchTarget (l : Label) : ElabM (Array IValType) := do
 (upstream `block`), with the label pushed by the caller. As in the control lane, values
 are stacked only while the code is reachable, and an unreachable end is not checked.
 Returns whether the end is reachable. -/
-def elabSeq (env : Env) (h : Hooks) (loc : Loc) (params results : Array IValType)
-    (body : List (Instr Loc)) : ElabM (List TypedInstr × Bool) := withScope do
+def elabSeqOpen (h : Hooks) (params : Array IValType) (body : List (Instr Loc)) :
+    ElabM (List TypedInstr × Array Cell × Bool) := withScope do
   modify fun s => { s with reachable := true }
   let mut stack ← freshAll params
   let mut out := #[]
@@ -244,14 +254,34 @@ def elabSeq (env : Env) (h : Hooks) (loc : Loc) (params results : Array IValType
     let i' ← h.instr i
     out := out.push i'
     if (← get).reachable then stack := stack ++ i'.info.cells
-  let reach := (← get).reachable
-  if reach then
-    if stack.size > results.size then fail loc "This value remains on the stack."
-    if stack.size < results.size then
-      fail loc s!"Expecting {results.size} returned value(s) from the stack, but there are {stack.size}."
-    for (c, r) in stack.toList.zip results.toList do
-      checkSub env loc c r
-  return (out.toList, reach)
+  return (out.toList, stack, (← get).reachable)
+
+/-- The values left at a block's end against its results. -/
+def checkStack (env : Env) (loc : Loc) (stack : Array Cell) (results : Array IValType)
+    (overflow : String := "This value remains on the stack.") : ElabM Unit := do
+  if stack.size > results.size then fail loc overflow
+  if stack.size < results.size then
+    fail loc s!"Expecting {results.size} returned value(s) from the stack, but there are {stack.size}."
+  for (c, r) in stack.toList.zip results.toList do
+    checkSub env loc c r
+
+def elabSeq (env : Env) (h : Hooks) (loc : Loc) (params results : Array IValType)
+    (body : List (Instr Loc)) (overflow : String := "This value remains on the stack.") :
+    ElabM (List TypedInstr × Bool) := do
+  let (out, stack, reach) ← elabSeqOpen h params body
+  if reach then checkStack env loc stack results overflow
+  return (out, reach)
+
+/-- Run `k` with `label` in scope while the block's result is inferred: branches and
+catches to it are collected (`LabelInfo.collected`). Returns the label's final state. -/
+def withInferredLabel {α : Type} (label : Option Label) (k : ElabM α) : ElabM (α × LabelInfo) := do
+  modify fun s => { s with labels := ⟨label.map (·.desc), none, [], false⟩ :: s.labels }
+  let r ← k
+  let info := match (← get).labels with
+    | i :: _ => i
+    | [] => ⟨none, none, [], false⟩
+  modify fun s => { s with labels := s.labels.tail }
+  return (r, info)
 
 def setReachable (b : Bool) : ElabM Unit := modify fun s => { s with reachable := b }
 
@@ -504,6 +534,14 @@ def elab? (env : Env) (h : Hooks) (i : Instr Loc) : Option (ElabM TypedInstr) :=
     return mk (.throwRef v') #[]
   | .tryTable label typ catches blk => some do
     noParams loc typ
+    if typ.results.isEmpty then
+      -- `trytable_inference`: the result joins the reachable fall-through and every
+      -- branch to the label, as an unannotated `do` does (control lane).
+      let ((body, stack, reach), info) ← withInferredLabel label (elabSeqOpen h #[] blk.desc)
+      checkCatches env catches
+      let res ← joinExits loc ((if reach then [stack] else []) ++ info.collected)
+      setReachable (reach || info.taken)
+      return mk (.tryTable label typ catches ⟨body, blk.loc⟩) res
     let rs ← resolveAll loc typ.results
     let ((body, reach), taken) ← withLabel label rs (elabSeq env h blk.loc #[] rs blk.desc)
     checkCatches env catches
@@ -511,6 +549,29 @@ def elab? (env : Env) (h : Hooks) (i : Instr Loc) : Option (ElabM TypedInstr) :=
     return mk (.tryTable label typ catches ⟨body, blk.loc⟩) (← freshAll rs)
   | .try_ label typ blk catches catchAll => some do
     noParams loc typ
+    if typ.results.isEmpty then
+      -- `try_inference`: the body and every handler are exits of the try.
+      let (((body, catches', catchAll'), exits, out), info) ← withInferredLabel label do
+        let (body, stack, reach) ← elabSeqOpen h #[] blk.desc
+        let mut exits : List (Array Cell) := if reach then [stack] else []
+        let mut out := reach
+        let mut catches' := #[]
+        for (tag, b) in catches do
+          let ps ← resolveAll tag.loc (← exnPayload env tag)
+          let (b', st, r) ← elabSeqOpen h ps b.desc
+          if r then exits := exits ++ [st]
+          out := out || r
+          catches' := catches'.push (tag, (⟨b', b.loc⟩ : Located (List TypedInstr)))
+        let mut catchAll' := none
+        if let some b := catchAll then
+          let (b', st, r) ← elabSeqOpen h #[] b.desc
+          if r then exits := exits ++ [st]
+          out := out || r
+          catchAll' := some (⟨b', b.loc⟩ : Located (List TypedInstr))
+        return ((body, catches'.toList, catchAll'), exits, out)
+      let res ← joinExits loc (exits ++ info.collected)
+      setReachable (out || info.taken)
+      return mk (.try_ label typ ⟨body, blk.loc⟩ catches' catchAll') res
     let rs ← resolveAll loc typ.results
     let ((body, reach), taken) ← withLabel label rs (elabSeq env h blk.loc #[] rs blk.desc)
     let mut out := reach || taken
@@ -530,7 +591,12 @@ def elab? (env : Env) (h : Hooks) (i : Instr Loc) : Option (ElabM TypedInstr) :=
   | .tryCatch label typ blk arms => some do
     noParams loc typ
     let rs ← resolveAll loc typ.results
-    let ((body, reach), taken) ← withLabel label rs (elabSeq env h blk.loc #[] rs blk.desc)
+    -- An omitted result whose body or arms leave values would be inferred upstream
+    -- (`trycatch_inference`); that is a boundary of this compiler, not a Wax rule.
+    let overflow := if typ.results.isEmpty then
+        "not elaborated yet: inferring the result of a structured `try` (trycatch_inference); annotate it"
+      else "This value remains on the stack."
+    let ((body, reach), taken) ← withLabel label rs (elabSeq env h blk.loc #[] rs blk.desc overflow)
     let entries ← arms.mapM (armEntry env)
     -- The try's end is reached by the body's completion, a branch to its label, or the
     -- last arm's completion (each other arm completes into the next one's entry).
@@ -543,7 +609,7 @@ def elab? (env : Env) (h : Hooks) (i : Instr Loc) : Option (ElabM TypedInstr) :=
       let exits ← match entries[k + 1]? with
         | some e => resolveAll b.loc e
         | none => pure rs
-      let ((b', r), t) ← withLabel label rs (elabSeq env h b.loc params exits b.desc)
+      let ((b', r), t) ← withLabel label rs (elabSeq env h b.loc params exits b.desc (if entries[k + 1]?.isNone then overflow else "This value remains on the stack."))
       out := out || t || (r && k + 1 == arms.length)
       arms' := arms'.push (TryCatchArm.mk tag ref entry ⟨b', b.loc⟩)
     setReachable out

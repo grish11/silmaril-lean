@@ -191,14 +191,14 @@ def lower? (i : TypedInstr) : Option (LowerM (List TInstr)) :=
     let remap := (← read).info.remap
     let lbl ← labelFn
     let body ← lowerBody h label blk.desc
-    return [.tryTable (label.map (·.desc)) (blockType remap typ)
+    return [.tryTable (label.map (·.desc)) (← blockTypeOf typ i)
       (catches.map (lowerCatch remap lbl)) body]
   | .try_ label typ blk catches catchAll => some do
     let remap := (← read).info.remap
     let body ← lowerBody h label blk.desc
     let catches' ← catches.mapM fun (t, b) => do return (index remap t, ← lowerBody h label b.desc)
     let catchAll' ← catchAll.mapM fun b => lowerBody h label b.desc
-    return [.try (label.map (·.desc)) (blockType remap typ) body catches' catchAll']
+    return [.try (label.map (·.desc)) (← blockTypeOf typ i) body catches' catchAll']
   | .tryCatch label typ blk arms => some (lowerTryCatch h label typ blk.desc arms)
   | .throw tag args => some do
     return (← lowerOps h args) ++ [.throw (index (← read).info.remap tag)]

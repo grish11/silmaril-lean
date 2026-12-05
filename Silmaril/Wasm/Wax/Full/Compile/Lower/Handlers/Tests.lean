@@ -68,17 +68,27 @@ def henv : Handlers.Env where
     ("k2", ⟨"fsw", sig [ref "k2"] [.i32]⟩)]
 
 /-- The local dispatcher. -/
-partial def dispatch (i : Instr Loc) : ElabM TypedInstr :=
-  match Handlers.elab? henv ⟨dispatch⟩ i with
+partial def dispatchWith (env : Handlers.Env) (i : Instr Loc) : ElabM TypedInstr :=
+  let dispatch := dispatchWith env
+  match Handlers.elab? env ⟨dispatch⟩ i with
   | some k => k
   | none => match i.desc with
     | .block label typ b => do
+      if typ.results.isEmpty then
+        -- An unannotated `do` infers its result, as the control lane's `elabBlock` does.
+        let ((b', stack, reach), info) ←
+          Handlers.withInferredLabel label (Handlers.elabSeqOpen ⟨dispatch⟩ #[] b.desc)
+        let res ← joinExits l ((if reach then [stack] else []) ++ info.collected)
+        Handlers.setReachable (reach || info.taken)
+        return .mk (.block label typ ⟨b', b.loc⟩) ⟨res, i.info⟩ i.hints
       let rs ← Handlers.resolveAll l typ.results
       let ((b', reach), taken) ←
-        Handlers.withLabel label rs (Handlers.elabSeq henv ⟨dispatch⟩ b.loc #[] rs b.desc)
+        Handlers.withLabel label rs (Handlers.elabSeq env ⟨dispatch⟩ b.loc #[] rs b.desc)
       Handlers.setReachable (reach || taken)
       return .mk (.block label typ ⟨b', b.loc⟩) ⟨← Handlers.freshAll rs, i.info⟩ i.hints
     | _ => Elab.elabInstr i
+
+def dispatch : Instr Loc → ElabM TypedInstr := dispatchWith henv
 
 partial def lowerD (i : TypedInstr) : LowerM (List TInstr) :=
   match Handlers.lower? ⟨lowerD⟩ i with
@@ -86,7 +96,7 @@ partial def lowerD (i : TypedInstr) : LowerM (List TInstr) :=
   | none => match i.desc with
     | .block label typ b => do
       let body ← Handlers.lowerBody ⟨lowerD⟩ label b.desc
-      return [.block (label.map (·.desc)) (blockType (← read).info.remap typ) body]
+      return [.block (label.map (·.desc)) (← blockTypeOf typ i) body]
     | _ => Lower.lowerInstr i
 
 /-! ## A WAT printer for the instructions these tests produce -/
@@ -139,12 +149,12 @@ partial def lines : TInstr → List String
 
 /-- Elaborate and lower one function, and print it as upstream does (unfolded). -/
 def compile (name : String) (params : List (String × ValType)) (results : List ValType)
-    (body : List (Instr Loc)) : String :=
+    (body : List (Instr Loc)) (env : Handlers.Env := henv) : String :=
   let prog : ElabM (List TypedInstr) := withScope do
     for (n, t) in params do
       bindLocal n (← fresh (.valtype (← resolveValType l t))) l
     let rs ← Handlers.resolveAll l results
-    return (← Handlers.elabSeq henv ⟨dispatch⟩ l #[] rs body).1
+    return (← Handlers.elabSeq env ⟨dispatchWith env⟩ l #[] rs body).1
   match Elab.run {} prog with
   | .error d => "elab error: " ++ d.message
   | .ok (typed, store) =>
@@ -395,12 +405,214 @@ Numbered as in `tests/wax-full/handlers/rejects.txt`; the reference compiler rej
 -- 25. A structured `try` arm cannot catch a tag with results.
 #guard elabError <| compile "a" [] [] [e (.tryCatch none (ft []) (blk [e .nop]) [arm (some "yield") false []])]
 
-/-! ## What the lane reports as not implemented -/
+/-! ## Decompiler-facing: every catch and handler kind survives Wasm → Wax → Wasm
 
--- Block-result inference (control lane): an unannotated `try` that leaves a value. Upstream
--- infers `i32` here in expression position; in statement position it rejects it too.
+`tests/wax-full/handlers/decompile/kinds.wat` uses each kind once: `catch`, `catch_ref`,
+`catch_all`, `catch_all_ref`, legacy `try` with a `catch` and a `catch_all`, `throw_ref`,
+and `resume`, `resume_throw` and `resume_throw_ref` with `on t -> 'l` and
+`on t -> switch` handlers. The reference decompiler (`wax kinds.wat -f wax`) gives
+`kinds.wax`. Each function below is that Wax, built as an AST in the same shape: results
+are omitted where the decompiler omits them, so `do` blocks and the legacy `try` infer
+them. The lane compiles each one back to exactly the original WAT. The one name change is
+upstream's: `catch` is a keyword, so the function is renamed `catch_2`.
+`tests/wax-full/handlers/check.sh` regenerates both files and diffs them. -/
+
+#guard compile "catch_2" [("x", .i32)] [.i32]
+    [do_ (some "h") [] [tryT none [] [throw "myexn" [get "x"]] [.catch (id "myexn") (id "h")], int "0"]] == golden "
+(func $catch_2 (param $x i32) (result i32)
+  block $h (result i32)
+    try_table
+      (catch $myexn $h)
+      local.get $x
+      throw $myexn
+    end
+    i32.const 0
+  end
+)"
+
+#guard compile "catch_ref" [("x", .i32)] [.i32, exn]
+    [do_ (some "h") [.i32, exn] [tryT none [] [throw "myexn" [get "x"]] [.catchRef (id "myexn") (id "h")], throw "e0" []]] == golden "
+(func $catch_ref (param $x i32) (result i32 (ref exn))
+  block $h (result i32 (ref exn))
+    try_table
+      (catch_ref $myexn $h)
+      local.get $x
+      throw $myexn
+    end
+    throw $e0
+  end
+)"
+
+#guard compile "catch_all" [("x", .i32)] [.i32]
+    [do_ (some "h") [] [tryT none [] [throw "e0" []] [.catchAll (id "h")], throw "e0" []], int "1"] == golden "
+(func $catch_all (param $x i32) (result i32)
+  block $h
+    try_table
+      (catch_all $h)
+      throw $e0
+    end
+    throw $e0
+  end
+  i32.const 1
+)"
+
+#guard compile "catch_all_ref" [] [exn]
+    [do_ (some "h") [] [tryT none [] [throw "e0" []] [.catchAllRef (id "h")], throw "e0" []]] == golden "
+(func $catch_all_ref (result (ref exn))
+  block $h (result (ref exn))
+    try_table
+      (catch_all_ref $h)
+      throw $e0
+    end
+    throw $e0
+  end
+)"
+
+#guard compile "legacy" [("k", .i32)] [.i32]
+    [e (.try_ none (ft []) (blk [get "k"]) [(id "myexn", blk []), (id "e0", blk [int "1"])] (some (blk [int "0"])))] == golden "
+(func $legacy (param $k i32) (result i32)
+  try (result i32)
+    local.get $k
+  catch $myexn
+  catch $e0
+    i32.const 1
+  catch_all
+    i32.const 0
+  end
+)"
+
+#guard compile "rethrow" [("e", exn)] []
+    [e (.throwRef (get "e"))] == golden "
+(func $rethrow (param $e (ref exn))
+  local.get $e
+  throw_ref
+)"
+
+#guard compile "on_label" [("c", ref "k0")] [.i32, ref "k1"]
+    [do_ (some "h") [.i32, ref "k1"] [on (meth (get "c") "resume" []) [.onLabel (id "yield") (id "h")], throw "e0" []]] == golden "
+(func $on_label (param $c (ref $k0)) (result i32 (ref $k1))
+  block $h (result i32 (ref $k1))
+    local.get $c
+    resume $k0 (on $yield $h)
+    throw $e0
+  end
+)"
+
+#guard compile "on_switch" [("c", ref "k0")] [.i32]
+    [on (meth (get "c") "resume" []) [.onSwitch (id "sw")]] == golden "
+(func $on_switch (param $c (ref $k0)) (result i32)
+  local.get $c
+  resume $k0 (on $sw switch)
+)"
+
+#guard compile "rt_on" [("c", ref "k0")] [.i32, ref "k1"]
+    [do_ (some "h") [.i32, ref "k1"] [on (meth (get "c") "resume_throw" [e (.call (get "myexn") [int "3"])]) [.onLabel (id "yield") (id "h")], throw "e0" []]] == golden "
+(func $rt_on (param $c (ref $k0)) (result i32 (ref $k1))
+  block $h (result i32 (ref $k1))
+    i32.const 3
+    local.get $c
+    resume_throw $k0 $myexn (on $yield $h)
+    throw $e0
+  end
+)"
+
+#guard compile "rtr_on" [("c", ref "k0"), ("e", nexn)] [.i32]
+    [on (meth (get "c") "resume_throw_ref" [get "e"]) [.onSwitch (id "sw")]] == golden "
+(func $rtr_on (param $c (ref $k0)) (param $e exnref) (result i32)
+  local.get $e
+  local.get $c
+  resume_throw_ref $k0 (on $sw switch)
+)"
+
+/-! ## Divergence: trailing, and dead code after a `throw`
+
+`throw` and `throw_ref` are statements in Wax (upstream's grammar rejects them inside an
+expression), so divergence nested in an expression arises only through a block operand
+(`1 + 'h: do i32 { throw_ref e; }`). That case needs the shared dispatcher, which recurses
+through every lane, and is checked once the wiring lands. Here: values left before a
+`throw` are dropped, code after it is not stacked, and a handler diverges. The goldens are
+from `wax` v0.3.0 (`tests/wax-full/handlers/divergence.wax`). -/
+
+#guard compile "trailing" [("x", .i32)] [.i32] [do_ (some "h") [.i32] [get "x", throw "e0" []]] ==
+  golden "
+(func $trailing (param $x i32) (result i32)
+  block $h (result i32)
+    local.get $x
+    throw $e0
+  end
+)"
+#guard compile "dead" [("x", .i32)] [.i32] [do_ (some "h") [.i32] [throw "e0" [], get "x"]] ==
+  golden "
+(func $dead (param $x i32) (result i32)
+  block $h (result i32)
+    throw $e0
+    local.get $x
+  end
+)"
+#guard compile "handler_diverges" [("k", .i32)] [.i32]
+    [e (.try_ none (ft [.i32]) (blk [get "k"]) [(id "myexn", blk [throw "e0" []])] none)] == golden "
+(func $handler_diverges (param $k i32) (result i32)
+  try (result i32)
+    local.get $k
+  catch $myexn
+    throw $e0
+  end
+)"
+
+/-! ## Compiler boundaries versus upstream language restrictions
+
+The 25 rejected bodies above are **upstream language restrictions**: `wax` v0.3.0 rejects
+each one too, with the same message except case 23. The bodies below are **compiler
+boundaries**: upstream accepts each one (`tests/wax-full/handlers/boundaries.txt`, checked
+by `check.sh`), and this lane reports it as not implemented, naming the lane or the
+missing input. None of them is accepted with a different meaning. -/
+
+/-- Continuation `k1o` over an open function type `ft1o` with a subtype `ft1s`. -/
+def henvSub : Handlers.Env := { henv with conts := ("k1o", ⟨"ft1o", sig [.i32] [.i32]⟩) :: henv.conts }
+
+/-- What the gc lane's `TypeTable.refSub` answers for `type ft1s : ft1o = …`. -/
+def subOracle (a b : RefType) : Bool :=
+  (!a.nullable || b.nullable) && match a.typ, b.typ with
+    | .type_ x, .type_ y => x.desc == y.desc || (x.desc == "ft1s" && y.desc == "ft1o")
+    | _, _ => false
+
+-- B1. Block parameters on a `try` (control and locals lanes: block parameters, holes).
+#guard compile "a" [("x", .i32)] [.i32] [get "x",
+    e (.tryTable none ⟨[⟨(none, .i32), l⟩], [.i32]⟩ [] (blk [e (.binOp ⟨.add, l⟩ (e .hole) (int "1"))]))] ==
+  "elab error: a `try` with block parameters is not elaborated yet (control lane)"
+-- B2. Inferring the result of a structured `try` (`trycatch_inference`).
+#guard compile "a" [("k", .i32)] [.i32]
+    [e (.tryCatch none (ft []) (blk [get "k"]) [arm (some "e0") false [int "0"]])] ==
+  "elab error: not elaborated yet: inferring the result of a structured `try` (trycatch_inference); annotate it"
+-- B3. Subtyping between declared types, without the gc lane's relation…
+#guard compile "a" [("f", ref "ft1s")] [ref "k1o"] [path "k1o" "new" [get "f"]] (env := henvSub) ==
+  "elab error: subtyping `&ft1s ≤ &?ft1o` between declared types is not elaborated yet (gc lane)"
+-- …and with it, as the wiring passes it (`sharedRefSub := some G.types.refSub`).
+#guard compile "a" [("f", ref "ft1s")] [ref "k1o"] [path "k1o" "new" [get "f"]]
+    (env := { henvSub with sharedRefSub := some subOracle }) == golden "
+(func $a (param $f (ref $ft1s)) (result (ref $k1o))
+  local.get $f
+  cont.new $k1o
+)"
+-- The shared relation is authoritative: it can also reject what the local one accepts.
+#guard compile "a" [("c", ref "k0")] [.i32] [meth (get "c") "resume" []]
+    (env := { henv with sharedRefSub := some fun _ _ => false }) ==
+  "elab error: This expression has type '&k0' but is expected to have type '&?k0'."
+
+
+/-! ## Inference and remaining gaps -/
+
+-- An unannotated `try_table` infers its result (`i32` here). Left unused in a function
+-- without results it is rejected, as upstream rejects it (`fn a(x: i32) { try { x; } catch []; }`).
 #guard compile "a" [("x", .i32)] [] [tryT none [] [get "x"] []] ==
   "elab error: This value remains on the stack."
+-- Used, it is the function's result, and lowers with the inferred block type.
+#guard compile "a" [("x", .i32)] [.i32] [tryT none [] [get "x"] []] == golden "
+(func $a (param $x i32) (result i32)
+  try_table (result i32)
+    local.get $x
+  end
+)"
 -- Subtyping between two declared non-continuation types (gc lane). Case 23 above is
 -- rejected this way, not with upstream's type error.
 #guard compile "a" [("f", ref "ft0")] [ref "k1"] [path "k1" "new" [get "f"]] ==
