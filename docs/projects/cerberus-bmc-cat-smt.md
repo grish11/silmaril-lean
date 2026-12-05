@@ -6,7 +6,9 @@ The compiler uses the same dependency-order name resolution and endpoint prepara
 
 The [public theorems](../../Silmaril/Cerberus/Bmc/CatSmt/Thms.lean) compare terms to `Cat.Env`. `eval_compileChecks` preserves the ordered results and binding/name errors. `script_holds_iff` compares a model's assertion satisfaction to `Program.evalChecks` when the input terms interpret that environment. `script_sat_iff` is restricted to compatible environment/model pairs, assuming every declaration-sort-respecting model interprets the input terms. Arbitrary `Cat.Env` values need not be representable by a given input-term choice, and compatible environments need not come from bounded C execution witnesses. The latter correspondence, UB and report extraction, Preexec, and upstream solver correspondence are outside this seam.
 
-The [regression](../../Silmaril/Cerberus/Bmc/CatSmt/Tests.lean) compiles all five ordinary checks from the pinned RC11 AST. In a two-event candidate with program order from a read to a write, the generated script is satisfiable with a symbolic reverse RF cell disabled and rejects every model with it enabled. With the cell enabled, `coh` and `sb_rf` fail. This fixture checks the encoding, not C execution feasibility.
+[`Program.run_checks`](../../Silmaril/Cerberus/Bmc/Cat/Thms.lean) also projects a successful report's labelled checks to `Program.evalChecks`; diagnostic failures need not yield a report.
+
+The [regression](../../Silmaril/Cerberus/Bmc/CatSmt/Tests.lean) compiles all five ordinary checks from the pinned RC11 AST. Its only declared symbol is a Boolean reverse RF cell, so every well-sorted model decodes to one of two finite candidates. The generated script is satisfiable; appending an assertion of that same RF cell makes it unsatisfiable, since enabling it makes `coh` and `sb_rf` fail. This fixture checks the encoding, not C execution feasibility.
 
 ```sh
 lake build --wfail +Silmaril.Cerberus.Bmc.CatSmt.Tests \

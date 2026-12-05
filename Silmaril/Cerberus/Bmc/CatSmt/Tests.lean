@@ -8,6 +8,7 @@ namespace Silmaril.Cerberus.Bmc.CatSmt.Tests
 open Cat Silmaril.Logic.Smt
 
 private def decls : List (String × Ty) := [("back.rf", .bool)]
+private def backRf : Term := .var "back.rf"
 
 private def eventSet (s : BaseSet) (i : Fin 2) : Bool :=
   (s == .r && i == 0) || (s == .w && i == 1)
@@ -26,10 +27,11 @@ private def candidate (rf : Bool) : Env 2 where
 private def inputs : Inputs 2 where
   active _ := .bool true
   set s i := .bool (eventSet s i)
-  rel r a b := if (r == .rf && a == 1 && b == 0) then .var "back.rf" else .bool (edges false r a b)
+  rel r a b := if (r == .rf && a == 1 && b == 0) then backRf else .bool (edges false r a b)
 
 private def terms : List Term := (compileChecks RC11.program inputs).toOption.getD []
 private def fixture : Script := script decls terms
+private def forcedBackRf : Script := script decls (terms ++ [backRf])
 
 private theorem compiled : compileChecks RC11.program inputs = .ok terms := by rfl
 
@@ -59,16 +61,40 @@ private theorem pass : RC11.program.evalChecks (candidate false) =
 private theorem reject : RC11.program.evalChecks (candidate true) =
     .ok [false, true, true, true, false] := by rfl
 
+private theorem readBool (ρ : Model) (hs : (decls.all fun d => (ρ d.1).hasSort d.2) = true) :
+    ∃ rf, ρ "back.rf" = .bool rf := by
+  simp [decls] at hs
+  cases hv : ρ "back.rf" with
+  | bool b => exact ⟨b, rfl⟩
+  | int _ | bv _ _ => simp [hv, Val.hasSort] at hs
+
+private theorem total (ρ : Model) (hs : (decls.all fun d => (ρ d.1).hasSort d.2) = true) :
+    ∃ η, Interprets decls ρ inputs η := by
+  obtain ⟨rf, h⟩ := readBool ρ hs
+  exact ⟨candidate rf, interprets ρ rf h⟩
+
 example : fixture.Sat := by
   let ρ : Model := fun _ => .bool false
-  exact ⟨ρ, (script_holds_iff (interprets ρ false rfl) compiled).mpr
-    ⟨rfl, _, pass, rfl⟩⟩
+  exact (script_sat_iff compiled total).mpr
+    ⟨candidate false, ρ, interprets ρ false rfl, rfl, _, pass, rfl⟩
 
-example {ρ : Model} (hr : ρ "back.rf" = .bool true) : ¬ fixture.Holds ρ := by
-  intro h
-  obtain ⟨_, bs, hb, hall⟩ := (script_holds_iff (interprets ρ true hr) compiled).mp h
+-- The same generated assertions, plus the symbolic cell itself as an assertion.
+example : ¬ forcedBackRf.Sat := by
+  rintro ⟨ρ, hs, h⟩
+  have ha : forcedBackRf.asserts = fixture.asserts ++ [backRf] := by
+    simp [forcedBackRf, fixture, script, Script.asserts, List.filterMap_append, List.filterMap_map,
+      Function.comp_def]
+  have hd : forcedBackRf.decls = decls := by
+    simp [forcedBackRf, script, Script.decls, List.filterMap_append, List.filterMap_map, Function.comp_def]
+  rw [hd, ha, List.all_append, Bool.and_eq_true] at h
+  rw [hd] at hs
+  obtain ⟨rf, hv⟩ := readBool ρ hs
+  have hr : rf = true := by simpa [backRf, Term.eval, decls, hv] using h.2
+  subst rf
+  have hm : fixture.Holds ρ := ⟨hs, h.1⟩
+  obtain ⟨_, bs, hb, hall⟩ := (script_holds_iff (interprets ρ true hv) compiled).mp hm
   rw [reject] at hb
   cases hb
-  contradiction
+  exact Bool.noConfusion hall
 
 end Silmaril.Cerberus.Bmc.CatSmt.Tests
