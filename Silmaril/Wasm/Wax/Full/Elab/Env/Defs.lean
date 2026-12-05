@@ -117,6 +117,10 @@ structure State where
   /-- The values a statement-level block with parameters took off the stack, for the
   block to check against its parameter types. -/
   blockArgs : Array Cell := #[]
+  /-- The uninitialized locals at the end of the last statement sequence, before
+  `seqWith` restores them (a statement-level `#[if]` keeps what every branch
+  initialized). -/
+  seqUninit : List Cell := []
   deriving Inhabited
 
 abbrev ElabM := ReaderT ModuleEnv (StateT State (Except Diag))

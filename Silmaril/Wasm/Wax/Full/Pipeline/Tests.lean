@@ -137,6 +137,24 @@ def stmtSrc : String :=
 -- (@else i32.const 2))`, as the reference prints it).
 #guard (compileWat {} .wax "fn f(x: i32) -> i32 {\n    #[if(a)]\n    { x; }\n    #[else]\n    { 2; }\n}\n".toUTF8).toOption ==
   some "(func $f (param $x i32) (result i32)\n  (@if $a (@then local.get $x) (@else i32.const 2))\n)\n"
+-- What a branch starts from. The stack: a live value before the guard is a branch's `_`
+-- (upstream inlines the chosen branch), and without `#[else]` it passes through.
+#guard (compileWat {} .wax "fn f(x: i32) -> i32 {\n    x;\n    #[if(a)] { _ + 1; }\n}\n".toUTF8).toOption ==
+  some "(func $f (param $x i32) (result i32)\n  local.get $x\n  (@if $a (@then i32.const 1 i32.add))\n)\n"
+#guard (compileWat {} .wax
+    "fn f(x: i32) -> i32 {\n    x;\n    #[if(a)] { _ + 1; } #[else] { _ * 2; }\n}\n".toUTF8).toOption.isSome
+-- Definite initialization: a local initialized in both branches is initialized after
+-- the guard; initialized in one branch only, reading it is a rejection (as upstream, in
+-- every mode).
+def initSrc (els : String) : String :=
+  "type t = { v: i32 };\nfn f() -> i32 {\n    let r: &t;\n    #[if(a)] { r = {t| v: 1}; }" ++ els ++ "\n    r.v;\n}\n"
+#guard (compileWat {} .wax (initSrc " #[else] { r = {t| v: 2}; }").toUTF8).toOption.isSome
+#guard [compileWat {} .wax (initSrc "").toUTF8, compileWat {} .plain (initSrc "").toUTF8].all fun
+  | .error (.typing m) => (m.splitOn "The local variable 'r' has not been initialized.").length == 2
+  | _ => false
+#guard match compile {} (initSrc "").toUTF8 with
+  | .error (.typing _) => true
+  | _ => false
 -- A configuration's type error, and a `let` inside a surviving branch, are rejections
 -- in every mode (upstream's `let_in_conditional`).
 #guard match compileWat {} .wax
