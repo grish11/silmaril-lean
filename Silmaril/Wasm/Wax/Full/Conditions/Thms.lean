@@ -3,6 +3,7 @@ module
 public import Silmaril.Wasm.Wax.Full.Conditions.Defs
 import Silmaril.Proofs.Wasm.Wax.Full.Conditions
 import Silmaril.Proofs.Wasm.Wax.Full.Conditions.Outcomes
+import Silmaril.Proofs.Wasm.Wax.Full.Conditions.Complete
 
 public section
 
@@ -56,10 +57,8 @@ are the functions the pipeline runs):
   budget exit fires exactly when there are more combinations than the budget; the cap
   exit only after `cap + 1` combinations with pairwise distinct outcome vectors.
 
-Not claimed here: that the combinations cover every assignment of values (that is the
-atom-level completeness above, plus an unproved step from atoms to whole conditions,
-since `eval` is `partial`); that the representative count equals upstream's run count;
-or that the exits are where upstream truncates. -/
+Not claimed here: that the representative count equals upstream's run count, or that
+the exits are where upstream truncates. Completeness for whole conditions is below. -/
 
 /-- `collect` lists exactly the conditions `occModule` specifies, in that order. -/
 theorem collect_eq_occModule (m : Module Loc) : collect m = occModule m :=
@@ -120,5 +119,51 @@ theorem apply_representative (vs : Vars) (m : Module Loc) (cap budget : Nat) (cs
     (h : configurations vs (collect m) cap budget = .ok cs) (k : Nat) (hk : k < combinations vs) :
     ∃ ρ ∈ cs, apply vs (decode vs k) m = apply vs ρ m :=
   Proofs.Wasm.Wax.Full.Conditions.Outcomes.apply_representative vs m cap budget cs h k hk
+
+/-! # Whole conditions: every full assignment is a kept configuration
+
+The atom-level completeness above lifts to whole conditions, against `Preprocess`'s
+evaluator (the one `-D` uses), with `eval` structurally total:
+
+* `wellFormed_of_scan`: the conditions `Pipeline` scans (`conds.foldlM scan []`) are
+  `WellFormed` against the variables it collects.
+* `eval_complete`: for a `-D` assignment giving each variable of `vs` a value of its kind
+  (`Assigns`), some numbered combination makes the evaluator fold every well-formed
+  condition, without a diagnostic, to that combination's `eval`.
+* `configurations_complete`: with a successful exploration, that combination can be a
+  kept representative, for all the scanned conditions at once.
+* `eval_congr`: `eval` reads only the regions of the condition's variables (the
+  interface a sound partial evaluation, such as a pruned search's, is stated against).
+
+Not covered: partial assignments (`-D` leaving some variable unset), which leave
+residual conditions; and the converse, that every combination is realized by values
+(false for a version gap with no integer triple, which upstream's dense `Leq` theory
+still explores). -/
+
+/-- The conditions `Pipeline` scans are well-formed against the variables it collects. -/
+theorem wellFormed_of_scan {conds : List Cond} {vs : Vars} (h : conds.foldlM scan [] = .ok vs) :
+    ∀ c ∈ conds, WellFormed vs c :=
+  Proofs.Wasm.Wax.Full.Conditions.Complete.wellFormed_of_scan h
+
+/-- Every full assignment agrees, on every well-formed condition, with a numbered
+combination: the `-D` evaluator folds the condition to its `eval`, without diagnostic. -/
+theorem eval_complete {vs : Vars} {env : List (String × CondValue)} (hA : Assigns vs env) :
+    ∃ k < combinations vs, ∀ c, WellFormed vs c →
+      evalCond env c = .ok (.ofBool (eval vs (decode vs k) c)) :=
+  Proofs.Wasm.Wax.Full.Conditions.Complete.eval_complete hA
+
+/-- **Completeness of a successful exploration**: every full assignment of the scanned
+variables agrees with one kept configuration on all the scanned conditions. -/
+theorem configurations_complete {conds : List Cond} {vs : Vars} {cap budget : Nat}
+    {cs : List Config} {env : List (String × CondValue)}
+    (hscan : conds.foldlM scan [] = .ok vs) (hA : Assigns vs env)
+    (hconf : configurations vs conds cap budget = .ok cs) :
+    ∃ ρ ∈ cs, ∀ c ∈ conds, evalCond env c = .ok (.ofBool (eval vs ρ c)) :=
+  Proofs.Wasm.Wax.Full.Conditions.Complete.configurations_complete_evalCond hscan hA hconf
+
+/-- `eval` reads only the regions of the condition's variables. -/
+theorem eval_congr (vs : Vars) (ρ ρ' : Config) (c : Cond)
+    (h : ∀ x ∈ condVars c, ρ.lookup x = ρ'.lookup x) : eval vs ρ c = eval vs ρ' c :=
+  Proofs.Wasm.Wax.Full.Conditions.Complete.eval_congr vs ρ ρ' c h
 
 end Silmaril.Wasm.Wax.Full.Conditions

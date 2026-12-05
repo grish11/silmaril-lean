@@ -27,9 +27,11 @@ A configuration here is a **region** per variable: a truth value; for a string, 
 its constants or "other"; for a version, one of the `2n + 1` regions of the dense order
 its `n` distinct constants cut (each constant, the gap just below each, above them all).
 
-What is checked, at the level of atoms (`Conditions.Thms`): every value of a variable
-lies in one of its regions, which compares with every constant as the value does. So the
-region combinations cover every assignment of values, and a gap with no integer inside
+What is checked (`Conditions.Thms`): at the level of atoms, every value of a variable
+lies in one of its regions, which compares with every constant as the value does; for
+whole conditions, every full `-D` assignment of the scanned variables agrees with some
+region combination (and, after a successful exploration, with a kept one) on every
+scanned condition, as `Preprocess`'s evaluator computes it. A gap with no integer inside
 is covered without a `-D` value for it.
 
 What is argued, not checked: that every combination is also consistent for upstream's
@@ -91,10 +93,13 @@ def isLiteral : Cond → Bool
   | .version .. | .string _ => true
   | _ => false
 
+mutual
+
 /-- `to_bdd` as a well-formedness pass: the variables, their kinds and constants. -/
-partial def scan (vs : Vars) : Cond → Except String Vars
+def scan (vs : Vars) : Cond → Except String Vars
   | .var v => use vs v.desc .bool
-  | .and l | .or l => l.foldlM scan vs
+  | .and l => scanList vs l
+  | .or l => scanList vs l
   | .not c => scan vs c
   | .string _ | .version .. => .error "This condition should be a boolean."
   | .cmp op a b =>
@@ -110,6 +115,13 @@ partial def scan (vs : Vars) : Cond → Except String Vars
     | _, _ =>
       if (op == .eq || op == .ne) && !isLiteral a && !isLiteral b then do scan (← scan vs a) b
       else .error "This comparison in a condition is not supported."
+
+/-- `scan` over a list, left to right (`List.foldlM scan`). -/
+def scanList (vs : Vars) : List Cond → Except String Vars
+  | [] => .ok vs
+  | c :: cs => do scanList (← scan vs c) cs
+
+end
 
 /-! ## Regions -/
 
@@ -159,11 +171,13 @@ abbrev Config := List (String × Region)
 
 def cmpBool (op : CmpOp) (a b : Bool) : Bool := if op == .eq then a == b else a != b
 
+mutual
+
 /-- A condition's value in a configuration (well-formed conditions; `scan` first). -/
-partial def eval (vs : Vars) (ρ : Config) : Cond → Bool
+def eval (vs : Vars) (ρ : Config) : Cond → Bool
   | .var v => match ρ.lookup v.desc with | some (.bool b) => b | _ => false
-  | .and l => l.all (eval vs ρ)
-  | .or l => l.any (eval vs ρ)
+  | .and l => evalAll vs ρ l
+  | .or l => evalAny vs ρ l
   | .not c => !eval vs ρ c
   | .string _ | .version .. => false
   | .cmp op a b =>
@@ -183,6 +197,79 @@ partial def eval (vs : Vars) (ρ : Config) : Cond → Bool
     | .version x1 y1 z1, .version x2 y2 z2 => op.applyOrder (compareVersion (x1, y1, z1) (x2, y2, z2))
     | .string s1, .string s2 => if op == .eq then s1.desc == s2.desc else s1.desc != s2.desc
     | _, _ => cmpBool op (eval vs ρ a) (eval vs ρ b)
+
+/-- `l.all (eval vs ρ)`. -/
+def evalAll (vs : Vars) (ρ : Config) : List Cond → Bool
+  | [] => true
+  | c :: cs => eval vs ρ c && evalAll vs ρ cs
+
+/-- `l.any (eval vs ρ)`. -/
+def evalAny (vs : Vars) (ρ : Config) : List Cond → Bool
+  | [] => false
+  | c :: cs => eval vs ρ c || evalAny vs ρ cs
+
+end
+
+mutual
+
+/-- The variables a condition reads, in order (with repetitions). -/
+def condVars : Cond → List String
+  | .var v => [v.desc]
+  | .and l => condVarsList l
+  | .or l => condVarsList l
+  | .not c => condVars c
+  | .string _ | .version .. => []
+  | .cmp _ a b => condVars a ++ condVars b
+
+def condVarsList : List Cond → List String
+  | [] => []
+  | c :: cs => condVars c ++ condVarsList cs
+
+end
+
+/-! ## Well-formed conditions and full assignments
+
+`WellFormed vs c` says what `scan` checks of `c`, against the variables `vs` it
+collected: every variable has the kind it is used at, and every constant it is compared
+with is among the constants recorded for it. `Assigns vs env` says a `-D` environment
+gives every variable of `vs` a value of its kind. These are the hypotheses of the
+whole-condition completeness theorems (`Conditions.Thms`). -/
+
+/-- A conditional-compilation value's kind. -/
+def kindOf : CondValue → Kind
+  | .bool _ => .bool
+  | .string _ => .string
+  | .version .. => .version
+
+inductive WellFormed (vs : Vars) : Cond → Prop where
+  | var {v : Located String} {i : VarInfo} :
+      vs.lookup v.desc = some i → i.kind = .bool → WellFormed vs (.var v)
+  | and {l : List Cond} : (∀ c ∈ l, WellFormed vs c) → WellFormed vs (.and l)
+  | or {l : List Cond} : (∀ c ∈ l, WellFormed vs c) → WellFormed vs (.or l)
+  | not {c : Cond} : WellFormed vs c → WellFormed vs (.not c)
+  | verL {op : CmpOp} {v : Located String} {x y z : Int} {i : VarInfo} :
+      vs.lookup v.desc = some i → i.kind = .version → (x, y, z) ∈ i.versions →
+      WellFormed vs (.cmp op (.var v) (.version x y z))
+  | verR {op : CmpOp} {v : Located String} {x y z : Int} {i : VarInfo} :
+      vs.lookup v.desc = some i → i.kind = .version → (x, y, z) ∈ i.versions →
+      WellFormed vs (.cmp op (.version x y z) (.var v))
+  | strL {op : CmpOp} {v : Located String} {s : Located (List UInt8)} {i : VarInfo} :
+      (op = .eq ∨ op = .ne) → vs.lookup v.desc = some i → i.kind = .string →
+      s.desc ∈ i.strings → WellFormed vs (.cmp op (.var v) (.string s))
+  | strR {op : CmpOp} {v : Located String} {s : Located (List UInt8)} {i : VarInfo} :
+      (op = .eq ∨ op = .ne) → vs.lookup v.desc = some i → i.kind = .string →
+      s.desc ∈ i.strings → WellFormed vs (.cmp op (.string s) (.var v))
+  | verVer {op : CmpOp} {x1 y1 z1 x2 y2 z2 : Int} :
+      WellFormed vs (.cmp op (.version x1 y1 z1) (.version x2 y2 z2))
+  | strStr {op : CmpOp} {s1 s2 : Located (List UInt8)} :
+      (op = .eq ∨ op = .ne) → WellFormed vs (.cmp op (.string s1) (.string s2))
+  | bool {op : CmpOp} {a b : Cond} :
+      (op = .eq ∨ op = .ne) → isLiteral a = false → isLiteral b = false →
+      WellFormed vs a → WellFormed vs b → WellFormed vs (.cmp op a b)
+
+/-- A `-D` environment gives every variable of `vs` a value of its kind. -/
+def Assigns (vs : Vars) (env : List (String × CondValue)) : Prop :=
+  ∀ x i, vs.lookup x = some i → ∃ v, lookupDefine env x = some v ∧ kindOf v = i.kind
 
 /-- Why the exploration stopped. -/
 inductive Exit where
