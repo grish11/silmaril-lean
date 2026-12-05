@@ -137,30 +137,30 @@ private def remember (conds : List Cond) (cap : Nat) (ρ : Config) (st : SearchS
     let out := st.out.push ρ
     if out.size > cap then .error (.cap out.size) else .ok { st with seen, out }
 
-private partial def visitRegions (conds : List Cond) (cap budget : Nat)
-    (x : String) (rest : List (String × VarInfo)) (rs : List Region)
-    (ρ : Config) (st : SearchState) : Except Exit SearchState :=
-  match rs with
-  | [] => .ok st
-  | r :: rs =>
-    let st ← visit conds cap budget rest ((x, r) :: ρ) st
-    visitRegions conds cap budget x rest rs ρ st
-where
-  visit (conds : List Cond) (cap budget : Nat) (vars : List (String × VarInfo))
-      (ρ : Config) (st : SearchState) : Except Exit SearchState :=
-    match fixedOutcomes conds ρ with
-    | some _ =>
-      let ρ := fillFirst vars ρ
+private partial def visit (conds : List Cond) (cap budget : Nat)
+    (vars : List (String × VarInfo)) (ρ : Config) (st : SearchState) : Except Exit SearchState :=
+  match fixedOutcomes conds ρ with
+  | some _ =>
+    let ρ := fillFirst vars ρ
+    let leaves := st.leaves + 1
+    if leaves > budget then .error (.budget leaves)
+    else remember conds cap ρ { st with leaves }
+  | none =>
+    match vars with
+    | [] =>
       let leaves := st.leaves + 1
       if leaves > budget then .error (.budget leaves)
       else remember conds cap ρ { st with leaves }
-    | none =>
-      match vars with
-      | [] =>
-        let leaves := st.leaves + 1
-        if leaves > budget then .error (.budget leaves)
-        else remember conds cap ρ { st with leaves }
-      | (x, i) :: rest => visitRegions conds cap budget x rest (regions i) ρ st
+    | (x, i) :: rest => visitRegions conds cap budget x rest (regions i) ρ st
+where
+  visitRegions (conds : List Cond) (cap budget : Nat)
+      (x : String) (rest : List (String × VarInfo)) (rs : List Region)
+      (ρ : Config) (st : SearchState) : Except Exit SearchState :=
+    match rs with
+    | [] => .ok st
+    | r :: rs =>
+      let st ← visit conds cap budget rest ((x, r) :: ρ) st
+      visitRegions conds cap budget x rest rs ρ st
 
 /-- Exact configuration representatives with short-circuit pruning.
 
