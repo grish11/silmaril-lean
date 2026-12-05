@@ -80,6 +80,50 @@ For the samples (`RecursiveGuards/Upstream`):
   its obligations fail and `Verified` is false. ACL2's own guard clause is
   false at that point too (`weak_rejected`, `weak_clause`).
 
+## Guarded recursion end to end
+
+### Activations
+
+`Recursive/Activation` names the recursive calls that the admitted
+interpretation evaluates. `Block.Activates state next` says `next` is a
+call on the taken branches of `state`'s body: the calls that `Body.evalWith`
+evaluates and `Body.CallsSatisfy` quantifies over. `Block.Reaches` is its
+reflexive-transitive closure. There is no second evaluator.
+
+Two generic theorems:
+- **`reaches_guarded`:** guard closure by induction. If each guarded call's
+  body sends the guard to its activations, every activation reached from a
+  guarded call is guarded.
+- **`activates_wellFounded`:** no chain of activations is infinite, by the
+  existing termination witness.
+
+### SIL-COPY
+
+- **`copy_step`:** a guarded activation sends `(TRUE-LISTP X)` to its
+  activation on `(cdr x)`. It is derived from the checked guard obligation
+  (`copy_verified`), not assumed.
+- **`copy_activations`:** from a guarded initial call, every activation is
+  guarded. Its guarded execution of the body returns the admitted value,
+  which is that activation's admitted interpretation.
+- **`copy_activations_wf`:** no chain of SIL-COPY activations is infinite.
+- **`weak_activation_unguarded`:** under SIL-COPY-WEAK's own lowered body,
+  `(1 . 2)` satisfies `(LISTP X)`, but its activation at `2` does not.
+
+### Remaining interface gap
+
+The one-step premise is proved per definition, from the computed shape of
+the checked obligation. A generic version would need one more lemma
+alongside `Translated.Recursive.lowerBodyWith_sound`.
+
+Under the profile laws and the member law, with the self symbol guarded by
+the definition's guard, it would state: if `lowerBodyWith P members c` is
+`some b` and the checked obligation `obligation M G env c` holds, then
+`b.CallsSatisfy (objectModel P.old interp) env` holds for that guard.
+
+That lemma would follow `lowerBodyWith_sound`'s case structure, with
+obligations in place of values. Until it exists, each definition discharges
+its step from its own obligation.
+
 Model assumptions:
 
 - ENDP, CAR, CDR, CONSP, NOT, EQ, LISTP and TRUE-LISTP are supplied object
