@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Semantics.SparcTso.Laws.Defs
 import Silmaril.Proofs.Semantics.SparcTso.Laws.Cmd
+import Silmaril.Proofs.Semantics.SparcTso.Laws.Skip
 
 /-!
 # SPARC TSO: laws of parallel programming (§3.3.1)
@@ -16,6 +17,13 @@ identification of pomsets up to isomorphism (`CmdEquiv`):
 
 They rest on `P_T(c₁;c₂) ≈ P_T(c₁) ⊳ P_T(c₂)` (`pt_seq`): flushing twice is flushing
 once up to isomorphism.
+
+The unit laws `skip;c ≡ c ≡ c;skip` need `δ`-identification as well
+(`CmdEquivSkip.skip_seq`, `CmdEquivSkip.seq_skip`): `P_B_L(skip) = {({δ}, L)}` adds an
+event. They fail up to isomorphism alone: `skip;skip` has a two-event pomset from
+the empty buffer and `skip` only one-event ones (`not_cmdEquiv_skip_skip`). Every
+`P_T` pomset of a command is non-empty (`Cmd.pt_nonempty`), as `δ`-identification
+requires.
 
 `skip ∥ c ≢ c`, as the paper notes, already for `c = (x := v)` and even up to
 `δ`-identification: `x := v` can end with its write still buffered, while every
@@ -76,5 +84,23 @@ theorem not_cmdEquiv_skip_par (x : Loc) (v : Val) :
 theorem not_cmdEquivSkip_skip_par (x : Loc) (v : Val) :
     ¬ CmdEquivSkip (Cmd.par .skip (Cmd.assign x (.val v))) (Cmd.assign x (.val v)) := fun h =>
   Proofs.Semantics.SparcTso.Laws.not_setSimSkip_skip_par x v (h []).2
+
+/-- Every `P_T` pomset of a command has an event. -/
+theorem Cmd.pt_nonempty (c : Cmd Loc Val) {L : Buf Loc Val} {q : TPomset Loc Val × Buf Loc Val}
+    (h : q ∈ c.pt L) : Nonempty q.1.E :=
+  Proofs.Semantics.SparcTso.Laws.cmd_pt_nonempty c h
+
+/-- `skip;c ≡ c` up to `δ`-identification. -/
+theorem CmdEquivSkip.skip_seq (c : Cmd Loc Val) : CmdEquivSkip (Cmd.seq .skip c) c := fun L =>
+  ⟨Proofs.Semantics.SparcTso.Laws.skip_seq_sim c L, Proofs.Semantics.SparcTso.Laws.sim_skip_seq c L⟩
+
+/-- `c;skip ≡ c` up to `δ`-identification. -/
+theorem CmdEquivSkip.seq_skip (c : Cmd Loc Val) : CmdEquivSkip (Cmd.seq c .skip) c := fun L =>
+  ⟨Proofs.Semantics.SparcTso.Laws.seq_skip_sim c L, Proofs.Semantics.SparcTso.Laws.sim_seq_skip c L⟩
+
+/-- `skip;skip ≢ skip` up to isomorphism alone, so the unit laws need `δ`-identification. -/
+theorem not_cmdEquiv_skip_skip :
+    ¬ CmdEquiv (Cmd.seq .skip .skip : Cmd Loc Val) (Cmd.skip : Cmd Loc Val) := fun h =>
+  Proofs.Semantics.SparcTso.Laws.not_setSim_skip_skip (h []).1
 
 end Silmaril.Semantics.SparcTso

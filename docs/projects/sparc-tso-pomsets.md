@@ -51,8 +51,9 @@ the buffered TSO denotation.
   `SkipEquiv`; it is not claimed transitive because `SkipEquiv` is not. The
   associativity, commutativity and `if` laws hold for `CmdEquiv`. The unit laws
   for `skip` and the `while` unfolding add a `δ` (`P_B_L(skip) = {({δ}, L)}`, and
-  the unfolded `else skip` branch), so they are to be stated up to
-  `δ`-identification; they are not formalized yet.
+  the unfolded `else skip` branch). The unit laws are proved for `CmdEquivSkip`
+  and shown to fail for `CmdEquiv` (`skip;skip` has a two-event pomset where
+  `skip` has only one-event ones). The `while` unfolding is not formalized yet.
   `skip ∥ c ≢ c` is checked under both readings.
 * Global states. The paper's `Σ_PO = Loc ⇀_fin V` are finite partial maps; the
   initial state `σ` of `TsoConsistent` is an arbitrary `Loc → Option Val`. Every
@@ -88,7 +89,8 @@ Status: **done** (checked, no `sorry`) or **open**.
 | 15a | Interface laws: eq. (3.1) for `β`, `split` and `P_T` membership, `P_B ⊆ P_T` up to `Iso`, buffered reads (Vb), fork/join empty buffers | 15 | `Buf.lookup_snoc/append`, `Buf.split_iff`, `mem_flushAround(Cmd)`, `exists_flushAround(Cmd)_of_pb`, `VExp.read_sees_pending`, `Cmd.par_pb_buf` | done |
 | 15b | §3.3 example `P_T_L(x)` for `L = [x:=3, y:=2]`; TSO pomset of `x := 1` | 15 | `Example33.*` | done |
 | 16 | §3.3.1 laws needing only isomorphism: `;` assoc., `∥` comm./assoc., `if` distributes over `;`; `skip ∥ c ≢ c` | 15 | `CmdEquiv`, `CmdEquiv.seq_assoc/par_comm/par_assoc/ite_seq`, `Cmd.pt_seq_kequiv`, `not_cmdEquiv_skip_par`, `not_cmdEquivSkip_skip_par` | done |
-| 16a | §3.3.1 `skip;c ≡ c ≡ c;skip` and `while` unfolding (these also need `δ`-identification) | 14, 15 | `CmdEquivSkip` (relation only) | open |
+| 16a | §3.3.1 `skip;c ≡ c ≡ c;skip`: hold up to `δ`-identification, fail up to isomorphism alone | 14, 15 | `CmdEquivSkip.skip_seq/seq_skip`, `not_cmdEquiv_skip_skip`, `Cmd.pt_nonempty`; `δ`-deletion calculus `deletesSkips_seq/concat/iso_left/iso_right` | done |
+| 16b | §3.3.1 `while b do c ≡ if b then (c; while b do c) else skip` | 14, 15 | — | open |
 | 17 | §3.4 buffered states `Σ`, `≈`, footprints of actions, `◁`, `⟦Λ⟧*`, `ζ`, Prop. 3.8 `∥`, Prop. 3.9 ([footprint page](sparc-tso-footprints.md)) | 7 | `BState`, `BEntry`, `Act.footprint`, `seqFp`, `envFp`, `BState.Zeta`, `parFp`, `seqFp_assoc`, `mem_envFp_iff` | done |
 | 18 | Def. 3.4 footprint `⟦P⟧_Λ` (Act/Seq/Par), `Γ(P)` ([footprint page](sparc-tso-footprints.md)) | 6, 17 | `Gamma`, `FP`, `pomsetFp`, `pomsetFp_single` | done |
 | 19 | Props. 3.5, 3.6, 3.10, 3.11, 3.15, Cors. 3.7, 3.12, 3.14, 3.16, Lemma 3.13 (SP shape, decomposition, characteristic, differential, read-off values) | 18 | — | open |
