@@ -746,4 +746,41 @@ example (fuel : Nat) (late : Class.Assignments callerLayout) :
     reached.next == heap.next && (match reached.project.lookupGlobal typeGlobals "C" with | some (.int 13) => true | _ => false)
   | _ => false
 
+private def directNewGlobals : Closure.Executor.GlobalLookup
+  | "name" => some (.text (Core.Text.ofString "K"))
+  | "bases" => some (.tuple [])
+  | "namespace" => some (.dictionary ⟨heap.next⟩)
+  | other => typeGlobals other
+
+private def directNewStart (receiver : String) : State :=
+  let plan := { metaclassPlan "M" (some "type") none with
+    hooks := [⟨.allocate, prepareRef, none, []⟩, ⟨.initialize, prepareRef, none, []⟩] }
+  let key (s : String) : Core.Module.Dictionary.Atom := .text (Core.Text.ofString s)
+  let input := preparation.allocate heap (.dictionaryData
+    [(key "__module__", key "from_input"), (key "a", .int 7)])
+  let call : Closure.Executor.ExplicitTypeNew callerLayout :=
+    ⟨.global receiver, .global "M", .global "name", .global "bases", .global "namespace"⟩
+  .running ⟨input, frame⟩ (.defineClass output plan
+    (.storeGlobal "M" (.read output) (.ret (.explicitTypeNew call)))) []
+
+example (fuel : Nat) (receiver : String) :
+    let reached := runPrefixWith (∅ : CodeRows) directNewGlobals .stock fuel (directNewStart receiver)
+    (reached.1, reached.2.project) = Closure.Executor.runPrefixWith (∅ : CodeRows).project
+      directNewGlobals .stock fuel (directNewStart receiver).project :=
+  runPrefixWith_project (∅ : CodeRows) directNewGlobals .stock fuel (directNewStart receiver)
+
+#guard match runPrefixWith (∅ : CodeRows) directNewGlobals .stock 12 (directNewStart "type") with
+  | (_, .finished reached (.ok (.linkedClass cls))) =>
+    cls.identity.address == heap.next + 2 && reached.next == heap.next + 3 &&
+      cls.metaclass == some ⟨heap.next + 1⟩ && cls.attributes.lookup "a" == some (.int 7) &&
+      cls.moduleName == Core.Text.ofString "from_input" &&
+      (match Class.actualMetaclassAt reached.project cls ⟨heap.next + 1⟩ with
+       | .ok metaClass => !Class.passiveMetaclass reached.project metaClass
+       | _ => false)
+  | _ => false
+
+#guard match runPrefixWith (∅ : CodeRows) directNewGlobals .stock 12 (directNewStart "absent") with
+  | (_, .finished reached (.error (.nameError "absent"))) => reached.next == heap.next + 2
+  | _ => false
+
 end Silmaril.Languages.Python.Core.Closure.Finite.Executor
