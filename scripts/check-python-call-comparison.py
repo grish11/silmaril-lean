@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Check a named nullary call on the left of a function-body assertion."""
+"""Check a named nullary assertion call and the same-run Seeded factory boundary."""
 import argparse
 import ast
 import hashlib
@@ -20,7 +20,7 @@ PREFIXES = {
     11: 'b2afc8e04acbf8e23975fba209d49855768ee74d680b3e6a79723e95303b3ad3',
     12: 'af71d2be68c19305fb779474a7e42f63d04690877a4fbe494937cafcd1614a69',
 }
-NAMES = ('x', 'h', 'c', 'marker', 'after')
+NAMES = ('x', 'h', 'c', 'marker', 'after', 'seen')
 LEAN = r'''
 open Core.Closure (Heap Value)
 
@@ -32,8 +32,16 @@ private def describe (value : Value) : Json :=
   | _ => toJson ("outside observations" : String)
 
 private def bindings (lookup : String → Option Value) : Json :=
-  Json.mkObj (["x", "h", "c", "marker", "after"].map fun name =>
+  Json.mkObj (["x", "h", "c", "marker", "after", "seen"].map fun name =>
     (name, (lookup name).elim Json.null describe))
+
+private def functionObservations (lookup : String → Option Value) : Json :=
+  let descriptor : Option Value → Json
+    | some (.function fn) => Json.mkObj [("code", toJson fn.code.key),
+        ("captures", toJson (fn.captures.toList.map Core.Closure.CellId.address)),
+        ("tuple", toJson (fn.closureTuple.map Core.Closure.CellId.address))]
+    | _ => Json.null
+  Json.mkObj [("c", descriptor (lookup "c")), ("seen", descriptor (lookup "seen"))]
 
 private def reachedHeap (heap : Heap) : Json :=
   toJson ((List.range heap.next).map fun address =>
@@ -43,39 +51,54 @@ private def reachedHeap (heap : Heap) : Json :=
     | some none => toJson ("empty" : String)
     | none => toJson ("missing" : String))
 
-private def ordinary {source : Source.Module} (compiled : Compiled source) : IO Json := do
-  let (_, state) := runPrefix compiled.table 4096 (.ready (Seeded.callbackSession .empty .empty) compiled.instructions)
+private def ordinary {source : Source.Module} (compiled : Compiled source)
+    (space : Core.Module.SeededCall.Namespace) : IO Json := do
+  let (_, state) := runPrefix compiled.table 4096 (.ready (Seeded.callbackSession space .empty) compiled.instructions)
   let .finished reached completed := state | throw (IO.userError "ordinary prefix exhausted")
   let error := match completed with
     | .normal => Json.null
     | .raised error => runtimeView error
     | .assertionError => errorView (.empty .assertionError)
     | fault => toJson (reprStr fault)
-  return Json.mkObj [("bindings", bindings reached.globals), ("error", error), ("heap", reachedHeap reached.heap)]
+  return Json.mkObj [("bindings", bindings reached.globals), ("error", error), ("heap", reachedHeap reached.heap),
+    ("functions", functionObservations reached.globals)]
 
 private def observe (label : String) (source : Source.Module) : IO Unit := do
   let data : Json ← match compile source with
     | .error error => pure (Json.mkObj [("rejected", toJson (reprStr error))])
     | .ok compiled => do
-      let ran ← ordinary compiled
-      let seeded := Seeded.run .empty compiled
-      pure (Json.mkObj [("ordinary", ran), ("seeded", toJson (reprStr seeded.completion)),
-        ("seeded_bindings", bindings (fun name => (seeded.residual.lookupGlobal name).bind Seeded.ordinaryValue?)),
-        ("seeded_heap", reachedHeap seeded.heap), ("seeded_calls", toJson (seeded.calls.map fun call => (call.callee, call.observation.result.isOk)))])
+      let space := if label == "returned_callable_with_helper" then Seeded.legacySeed .builtin else .empty
+      let ran ← ordinary compiled space
+      let seeded := Seeded.run space compiled
+      let lookup := fun name => (seeded.residual.lookupGlobal name).bind Seeded.ordinaryValue?
+      let error := match seeded.completion with
+        | .ok () => Json.null
+        | .error (.raised (.runtime error)) => runtimeView error
+        | .error (.raised error) => error.handlerInstance?.elim (toJson (reprStr error)) errorView
+        | .error fault => toJson (reprStr fault)
+      pure (Json.mkObj [("ordinary", ran), ("seeded_error", error), ("seeded_bindings", bindings lookup),
+        ("seeded_functions", functionObservations lookup), ("seeded_heap", reachedHeap seeded.heap),
+        ("seeded_calls", toJson (seeded.calls.map fun call => (call.callee, call.observation.result.isOk)))])
   IO.println ("PY_REPLAY " ++ (Json.mkObj [("path", toJson label), ("data", data)]).compress)
 '''
 
 
-def stock(source):
-    env = {}
+def stock(source, helper=False):
+    def equal(left, right):
+        assert type(left) is type(right) is int and left == right
+
+    env = {'___assertEqual': equal} if helper else {}
     try:
         exec(compile(source, '<call equality>', 'exec', optimize=0), env)
     except (NameError, TypeError, AssertionError, UnboundLocalError) as error:
         result = [type(error).__name__, str(error)]
     else:
         result = None
+    seen = env.get('seen')
     return dict(error=result, bindings={k: 'function' if isinstance(env.get(k), types.FunctionType) else env.get(k)
-                                        for k in NAMES})
+                                        for k in NAMES},
+                same_function=seen is not None and seen is env.get('c'),
+                captures=[cell.cell_contents for cell in seen.__closure__] if seen else [])
 
 
 def main():
@@ -89,10 +112,15 @@ def main():
     assert raw == prefixes[12]
     assert {n: hashlib.sha256(data).hexdigest() for n, data in prefixes.items()} == PREFIXES
     cases = {f'pin_{n}': p.decode('ascii') for n, p in prefixes.items()}
-    effects = ('marker = 0\nc = 17\ndef h():\n y = 2\n def b():\n  global marker\n'
-               '  marker = marker + 1\n  return %s\n assert b() == 2\n return b\nc = h()\nafter = 9\n')
+    effects = ('marker = 0\nc = 17\ndef h():\n global seen\n y = 2\n def b():\n  global marker\n'
+               '  marker = marker + 1\n  return %s\n seen = b\n assert b() == 2\n return b\nc = h()\nafter = 9\n')
     cases.update({
         'capture_and_one_call': effects % 'y',
+        'returned_callable_with_helper': effects % 'y' + '___assertEqual(c(), 2)\n',
+        'saved_factory_alias': (effects % 'y').replace('c = h()\n', 'saved = h\nh = 42\nc = saved()\n'),
+        'missing_factory_before_input': (effects % 'y').replace('c = h()\n', 'c = missing(operand)\n'),
+        'missing_input_before_dispatch': (effects % 'y').replace('c = h()\n', 'c = h(operand)\n'),
+        'same_spelled_non_factory': (effects % 'y').replace('c = h()\n', 'def h():\n def b(): return 2\n assert b() == 2\n return 5\nc = h()\n'),
         'reached_write_before_assertion': (effects % 'y').replace('b() == 2', 'b() == False'),
         'callee_error_before_comparison': effects % 'y + missing',
         'boolean_int_equality': 'def h():\n def b(): return 0\n assert b() == False\n return b\nc = h()\n',
@@ -107,7 +135,7 @@ def main():
         'refuse_right_call': 'def h():\n def b(): return 0\n assert False == b()\nh()\n',
         'refuse_non_numeric_literal': 'def h():\n def b(): return 0\n assert b() == "text"\nh()\n',
         'refuse_chain': 'def h():\n def b(): return 0\n assert b() == False == 0\nh()\n',
-        'refuse_dynamic_comparison': 'def a(): return 0\ndef h():\n def b(): return a\n assert b() == 2\nh()\n',
+        'refuse_dynamic_comparison': 'def a(): return 0\ndef h():\n def b(): return a\n assert b() == 2\n return b\nc = h()\n',
     })
     repo = Path(__file__).resolve().parents[1]
     replay = runpy.run_path(str(repo / 'scripts/replay-python-legacy.py'))
@@ -121,7 +149,10 @@ def main():
                         f'\n#eval observe "{label}" src{i}\nend\n')
     rows = replay['run_batch'](repo, replay['PREAMBLE'] + common + LEAN, snippets)
     assert rows.keys() == cases.keys()
-    reference = {label: stock(source) for label, source in cases.items()}
+    reference = {label: stock(source, label == 'returned_callable_with_helper') for label, source in cases.items()}
+    captured = {'capture_and_one_call', 'reached_write_before_assertion', 'callee_error_before_comparison',
+                'saved_factory_alias', 'returned_callable_with_helper'}
+    checked_factory = captured | {'boolean_int_equality', 'missing_factory_before_input', 'missing_input_before_dispatch'}
     for label, row in rows.items():
         expected = reference[label]
         if label.startswith('refuse_') and label != 'refuse_dynamic_comparison':
@@ -132,21 +163,33 @@ def main():
         if label == 'refuse_dynamic_comparison':
             assert expected['error'] == ['AssertionError', '']
             assert result['error'].endswith('.unsupportedEqualityOperands)'), row
+            assert row['seeded_error'].endswith('.unsupportedEqualityOperands)'), row
+            assert row['seeded_bindings'] == expected['bindings'] and row['seeded_calls'] == [], row
             continue
         error = expected['error']
         if label == 'rebound_noncallable':
             assert error == ['TypeError', "'int' object is not callable"]
             error = 'Silmaril.Languages.Python.Core.Closure.RuntimeError.notCallable'
         assert result['error'] == error and result['bindings'] == expected['bindings'], (label, row, expected)
-        expected_heap = [2, {'tuple': [0]}] if label in ('capture_and_one_call', 'reached_write_before_assertion',
-                                                        'callee_error_before_comparison') else []
+        expected_heap = [2, {'tuple': [0]}] if label in captured else []
         assert result['heap'] == expected_heap, (label, row)
-        if label in ('pin_1', 'pin_6', 'pin_7', 'pin_8'):
-            assert row['seeded'] == 'Except.ok ()' and row['seeded_bindings'] == expected['bindings'], row
-        if label in ('pin_9', 'pin_10', 'pin_11', 'pin_12'):
-            assert row['seeded'].endswith('.unsupported)'), row
-            assert row['seeded_bindings'] == reference['pin_8']['bindings'], row
-            assert not row['seeded_heap'] and row['seeded_calls'] == [['h', False]], row
+        if label in checked_factory or label in ('pin_1', 'pin_6', 'pin_7', 'pin_8', 'pin_9'):
+            assert row['seeded_error'] == expected['error'] and row['seeded_bindings'] == expected['bindings'], row
+            assert row['seeded_heap'] == expected_heap and row['seeded_functions'] == result['functions'], row
+        if label in captured:
+            functions = row['seeded_functions']
+            assert expected['captures'] == [2] and functions['seen']['captures'] == [0] and functions['seen']['tuple'] == 1
+            assert (functions['c'] == functions['seen']) is expected['same_function'], row
+        if label in ('pin_10', 'pin_11', 'pin_12'):
+            assert row['seeded_error'].endswith('.unsupported'), row
+            assert row['seeded_bindings'] == reference['pin_9']['bindings'], row
+            assert not row['seeded_heap'] and row['seeded_calls'] == [['h', True], ['c', False]], row
+        if label in ('global_callable_rebind', 'saved_local_alias', 'rebound_noncallable',
+                     'missing_global_callee', 'same_spelled_non_factory'):
+            assert row['seeded_error'].endswith('.unsupported') and row['seeded_calls'] == [['h', False]], row
+            assert row['seeded_bindings']['c'] == (17 if 'c = 17' in cases[label] else None), row
+            assert row['seeded_heap'] == [], row
+    assert rows['returned_callable_with_helper']['seeded_calls'] == [['h', True], ['c', True], ['___assertEqual', True]]
     assert reference['pin_12']['error'] is None
     args.output.write_text(json.dumps(dict(pin=PIN, prefixes=PREFIXES, lean=rows, stock=reference), indent=2) + '\n')
     print(f'passed: {len(cases)} call-result equality, reached-effect, refusal, and exact prefix checks')

@@ -818,6 +818,40 @@ theorem acceptsFactory_returnClosure {context : CallContext} {closure : Function
   simp [CallContext.acceptsFactory, CallContext.acceptsCallFrom, recorded, resolved, slots,
     factoryCode, body, returnsClosure]
 
+/-- The successful comparison does not invalidate the recorded private local. -/
+theorem returnsClosure_assertStoredClosure {layout : Core.Closure.Layout}
+    {forwards : Core.Closure.CodeRef → Bool} {locals : Fin layout.locals → Option Core.Closure.CodeRef}
+    {slot : Fin layout.locals} {ref : Core.Closure.CodeRef}
+    {captures : Fin ref.layout.captures → Core.Closure.CaptureSlot layout}
+    {expected : Core.Closure.Value} (numeric : expected.asInt?.isSome = true) :
+    returnsClosure forwards (.store (.local slot) (.closure ref captures)
+      (.callTo (.assertEqual expected) (.read (.local slot)) [] (.ret (.read (.local slot))))) locals = true := by
+  simp [returnsClosure, numeric]
+
+theorem returnsClosure_assertUntracked {layout : Core.Closure.Layout}
+    {forwards : Core.Closure.CodeRef → Bool} {locals : Fin layout.locals → Option Core.Closure.CodeRef}
+    {slot : Fin layout.locals} {expected : Core.Closure.Value} {rest : Core.Closure.Executor.Body layout}
+    (untracked : locals slot = none) :
+    returnsClosure forwards (.callTo (.assertEqual expected) (.read (.local slot)) [] rest) locals = false := by
+  simp [returnsClosure, untracked]
+
+/-- The assertion contributes a witness to the existing Ordinary factory
+handoff. Its reached effects and success-only binding are covered by `run_factory`. -/
+theorem acceptsFactory_assertStoredClosure {context : CallContext} {closure : Function} {arity : Nat}
+    {definition : Core.Closure.Dispatch.Definition Core.Closure.Executor.Body closure.code.layout}
+    {slot : Fin closure.code.layout.locals} {ref : Core.Closure.CodeRef}
+    {captures : Fin ref.layout.captures → Core.Closure.CaptureSlot closure.code.layout}
+    {expected : Core.Closure.Value}
+    (recorded : closure ∈ context.published ++ context.escaped)
+    (resolved : Core.Closure.Dispatch.resolve context.table closure.code = .ok definition)
+    (slots : definition.parameters.slots.length = arity)
+    (numeric : expected.asInt?.isSome = true)
+    (body : definition.body = .store (.local slot) (.closure ref captures)
+      (.callTo (.assertEqual expected) (.read (.local slot)) [] (.ret (.read (.local slot))))) :
+    context.acceptsFactory closure arity = true := by
+  simp [CallContext.acceptsFactory, CallContext.acceptsCallFrom, recorded, resolved, slots,
+    factoryCode, body, returnsClosure_assertStoredClosure numeric]
+
 theorem acceptsFactory_returnClosureCall {context : CallContext} {closure : Function} {arity : Nat}
     {definition : Core.Closure.Dispatch.Definition Core.Closure.Executor.Body closure.code.layout}
     {ref : Core.Closure.CodeRef} {captures : Fin ref.layout.captures → Core.Closure.CaptureSlot closure.code.layout}
