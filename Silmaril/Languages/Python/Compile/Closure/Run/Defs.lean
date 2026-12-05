@@ -45,6 +45,12 @@ inductive OperandTranslation {layout : Layout} : Body.Expr layout → Operand la
       OperandTranslation (.readAttribute source field) (.readAttribute receiver field)
   | dictionaryDisplay (entries : List Core.Module.Dictionary.Entry) :
       OperandTranslation (.dictionaryDisplay entries) (.dictionaryDisplay entries)
+  | explicitTypeNew {source cls name bases space receiver subtype typeName baseTuple namespaceArg}
+      (r : NameReadTranslation source receiver) (m : NameReadTranslation cls subtype)
+      (n : NameReadTranslation name typeName) (b : NameReadTranslation bases baseTuple)
+      (s : NameReadTranslation space namespaceArg) :
+      OperandTranslation (.explicitTypeNew source cls name bases space)
+        (.explicitTypeNew ⟨receiver, subtype, typeName, baseTuple, namespaceArg⟩)
   | stockObjectNe {left right lhs rhs}
       (first : NameReadTranslation left lhs) (second : NameReadTranslation right rhs) :
       OperandTranslation (.stockObjectNe left right) (.stockObjectNe lhs rhs)
@@ -87,6 +93,14 @@ def operand? {layout : Layout} : (source : Body.Expr layout) →
   | .readAttribute source field =>
     (nameRead? source).map fun receiver => ⟨.readAttribute receiver.val field, .readAttribute receiver.property⟩
   | .dictionaryDisplay entries => some ⟨.dictionaryDisplay entries, .dictionaryDisplay entries⟩
+  | .explicitTypeNew source cls name bases space => do
+    let r ← nameRead? source
+    let m ← nameRead? cls
+    let n ← nameRead? name
+    let b ← nameRead? bases
+    let s ← nameRead? space
+    return ⟨.explicitTypeNew ⟨r.val, m.val, n.val, b.val, s.val⟩,
+      .explicitTypeNew r.property m.property n.property b.property s.property⟩
   | .stockObjectNe left right => do
     let lhs ← nameRead? left
     let rhs ← nameRead? right

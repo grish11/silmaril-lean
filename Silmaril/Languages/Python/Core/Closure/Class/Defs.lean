@@ -335,6 +335,19 @@ def passiveMetaclass (heap : Heap) (cls : LinkedClass) : Bool :=
   Heap.liveClass heap cls && cls.base.isNone && cls.method.isNone && cls.metaclass.isNone &&
     cls.prepareKeywords.isNone && cls.hooks.isEmpty && cls.attributes.isEmpty && cls.hierarchy == some typeHierarchy
 
+/-- An explicitly selected stock `type.__new__` can use this subtype
+without dispatching its own allocation or initialization hooks. Scalar
+attributes are excluded here, notably any `mro` override. -/
+def directTypeNewSubtype (heap : Heap) (cls : LinkedClass) : Bool :=
+  Heap.liveClass heap cls && cls.base.isNone && cls.metaclass.isNone && cls.attributes.isEmpty &&
+    cls.method.all (fun method => method.1 == "__prepare__") && cls.hierarchy == some typeHierarchy
+
+/-- Observing the actual metaclass does not authorize using its slots. -/
+def actualMetaclassAt (heap : Heap) (cls : LinkedClass) (id : CellId) : Except Failure LinkedClass := do
+  let selected ← checkedParent heap cls id
+  unless directTypeNewSubtype heap selected do throw .unsupportedClass
+  return selected
+
 def metaclassAt (heap : Heap) (cls : LinkedClass) (id : CellId) : Except Failure LinkedClass := do
   let selected ← checkedParent heap cls id
   unless passiveMetaclass heap selected do throw .unsupportedClass
@@ -479,8 +492,8 @@ def buildFromBases {layout : Layout} {α : Type} (globals : String → Option Va
 runs, and an empty base vector implies `object`. Successful publication
 requires explicit text `__module__` metadata: inferring it would require a
 module-only lookup distinct from the executor's globals/builtins lookup. -/
-def buildStockType (heap : Heap) (name : Core.Text) (bases : List Value)
-    (moduleName : Option Core.Text) : Except Failure LinkedClass := do
+def settleStockType (heap : Heap) (name : Core.Text) (bases : List Value) :
+    Except Failure (String × ClassHierarchy) := do
   unless bases.length ≤ 3 do throw .unsupportedClass
   let first :: rest ← selectVector heap (if bases.isEmpty then [.stockObjectClass] else bases) true
     | throw .unsupportedClass
@@ -491,8 +504,23 @@ def buildStockType (heap : Heap) (name : Core.Text) (bases : List Value)
     throw (.defined (.raisedInstance (.message .valueError
       (Core.Text.ofString "type name must not contain null characters"))))
   let (hierarchy, _) ← settleMro heap best first rest
+  return (String.fromUTF8Lossy ⟨utf8.toArray⟩, hierarchy)
+
+def buildStockType (heap : Heap) (name : Core.Text) (bases : List Value)
+    (moduleName : Option Core.Text) : Except Failure LinkedClass := do
+  let (name, hierarchy) ← settleStockType heap name bases
   let some moduleName := moduleName | throw .unsupportedClass
-  return ⟨⟨heap.next⟩, String.fromUTF8Lossy ⟨utf8.toArray⟩, moduleName, none, [], none, some hierarchy, none, none, []⟩
+  return ⟨⟨heap.next⟩, name, moduleName, none, [], none, some hierarchy, none, none, []⟩
+
+/-- Copy the checked scalar namespace into the result; the original dictionary
+is not mutated or installed as the class dictionary. Existing C3 is used
+only with its validated stock-metaclass bases, so there is no different
+winning metaclass to delegate to or custom `__init_subclass__` to invoke. -/
+def buildExplicitTypeNew (heap : Heap) (name : Core.Text) (bases : List Value)
+    (metaclass : Option CellId) (moduleName : Core.Text) (fields : Fields) : Except Failure LinkedClass := do
+  unless !bases.any scalarBaseInstance && fields.all (fun (key, _) => !reserved key) do throw .unsupportedClass
+  let (name, hierarchy) ← settleStockType heap name bases
+  return ⟨⟨heap.next⟩, name, moduleName, none, fields, none, some hierarchy, metaclass, none, []⟩
 
 /-- Legacy instance and method operations cannot treat a base vector as a
 single-inheritance record. -/
@@ -593,7 +621,7 @@ def Observation.eval (globals : String → Option Value) (heap : Heap) : Observa
     let identity ← if metaclass then
         match cls.metaclass with
         | none => pure .type
-        | some id => (metaclassAt heap cls id).map fun selected => .linked selected.identity
+        | some id => (actualMetaclassAt heap cls id).map fun selected => .linked selected.identity
       else
         pure (cls.hierarchy.elim (cls.base.elim .object .linked) (·.bestBase))
     return .bool (identity == (← resolveObservedIdentity globals heap expected))
@@ -852,7 +880,7 @@ def valueTypeName (heap : Heap) : Value → Option String
     if Heap.liveClass heap cls then
       match cls.metaclass with
       | none => some "type"
-      | some id => (metaclassAt heap cls id).toOption.map (·.name)
+      | some id => (actualMetaclassAt heap cls id).toOption.map (·.name)
     else none
   | .stockObjectClass | .stockTypeClass | .stockStrClass | .stockBoolClass | .stockListClass
   | .stockDictClass | .stockSetClass | .exceptionClass _

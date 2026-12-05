@@ -36,6 +36,7 @@ inductive Expr (layout : Core.Closure.Layout) where
   | readStockClass (receiver : Expr layout)
   | instanceDictionary (receiver : Expr layout)
   | readAttribute (receiver : Expr layout) (field : Name)
+  | explicitTypeNew (receiver subtype name bases namespaceArg : Expr layout)
   | dictionaryDisplay (entries : List Core.Module.Dictionary.Entry)
   | stockObjectNe (left right : Expr layout)
   /-- Equality against an integer literal in a message-free assertion. -/
@@ -97,6 +98,19 @@ mutual
         ExprTranslation scope (.attribute (.name name) "__class__") (.readStockClass receiver)
     | instanceDictionary {name receiver} (read : ExprTranslation scope (.name name) receiver) :
         ExprTranslation scope (.attribute (.name name) "__dict__") (.instanceDictionary receiver)
+    | explicitTypeNew {r m n b s receiver subtype name bases namespaceArg}
+        (read : ExprTranslation scope (.name r) receiver) (cls : ExprTranslation scope (.name m) subtype)
+        (nm : ExprTranslation scope (.name n) name) (parents : ExprTranslation scope (.name b) bases)
+        (space : ExprTranslation scope (.name s) namespaceArg) :
+        ExprTranslation scope (.call (.attribute (.name r) "__new__") [.name m, .name n, .name b, .name s])
+          (.explicitTypeNew receiver subtype name bases namespaceArg)
+    | explicitTypeNewWith {r m n b s receiver subtype name bases namespaceArg}
+        (read : ExprTranslation scope (.name r) receiver) (cls : ExprTranslation scope (.name m) subtype)
+        (nm : ExprTranslation scope (.name n) name) (parents : ExprTranslation scope (.name b) bases)
+        (space : ExprTranslation scope (.name s) namespaceArg) :
+        ExprTranslation scope (.callWith (.attribute (.name r) "__new__")
+          [(.positional, .name m), (.positional, .name n), (.positional, .name b), (.positional, .name s)])
+            (.explicitTypeNew receiver subtype name bases namespaceArg)
     | readAttribute {name receiver field} (read : ExprTranslation scope (.name name) receiver)
         (ordinary : Class.readable field = true) :
         ExprTranslation scope (.attribute (.name name) field) (.readAttribute receiver field)
@@ -283,6 +297,17 @@ end
 checked operands as other reached displays, not prebuilt objects. -/
 def lowerReturnExpr (scope : Scope) (allowGlobals : Bool) : (source : Source.Expr) →
     Except Error {target // ExprTranslation scope source target}
+  | .call (.attribute (.name r) "__new__") [.name m, .name n, .name b, .name s] => do
+    let read key := lowerExprWith scope allowGlobals (.name key)
+    let (r, m, n, b, s) ← (·, ·, ·, ·, ·) <$> read r <*> read m <*> read n <*> read b <*> read s
+    return ⟨.explicitTypeNew r.val m.val n.val b.val s.val,
+      .explicitTypeNew r.property m.property n.property b.property s.property⟩
+  | .callWith (.attribute (.name r) "__new__")
+      [(.positional, .name m), (.positional, .name n), (.positional, .name b), (.positional, .name s)] => do
+    let read key := lowerExprWith scope allowGlobals (.name key)
+    let (r, m, n, b, s) ← (·, ·, ·, ·, ·) <$> read r <*> read m <*> read n <*> read b <*> read s
+    return ⟨.explicitTypeNew r.val m.val n.val b.val s.val,
+      .explicitTypeNewWith r.property m.property n.property b.property s.property⟩
   | .tuple items => (lowerTupleItems scope allowGlobals items).map fun checked =>
       ⟨.tuple checked.val, .tuple checked.property⟩
   | .dictionary entries => lowerDictionaryArgument scope entries

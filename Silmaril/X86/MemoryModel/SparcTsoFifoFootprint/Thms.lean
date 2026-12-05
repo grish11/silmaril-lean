@@ -2,7 +2,8 @@ module
 
 public import Silmaril.X86.MemoryModel.SparcTsoFifoFootprint.Defs
 public import Silmaril.X86.MemoryModel.SparcTsoFifo.Thms
-import Silmaril.Proofs.X86.MemoryModel.SparcTsoFifoFootprint.Action
+import Silmaril.Proofs.X86.MemoryModel.SparcTsoFifoFootprint.Exec
+public import Silmaril.Semantics.SparcTso.Execution.Defs
 
 /-!
 # FIFO machine actions as §3.4 footprint steps: theorems
@@ -21,10 +22,21 @@ machine and the footprints of Kavanagh–Brookes (arXiv:1711.00931v4, §3.4). Pr
   the newest buffered value and the count, not the FIFO order across locations, so
   only the pomset order can say that `(x, v)` is the oldest entry.
 
-Not yet: the membership `(σ, [σ|τ]) ∈ Exec(P)`. That needs the executions development
-(`Exec`, `Lin`) and the decomposition of `⟦P⟧_Λ` along a chain (the `Seq` rule for linear
-pomsets, Cor. 3.7); see #7794. `encode` is total, while `Exec` requires a finite initial
-state, so that step will also restrict `encode` to the locations of `P`.
+* **Executions, chain slice.** A run of footprint steps is one footstep of
+  `chainFp` (`chain_of_fpRun`), so by `FP.of_chain` and `lin_of_pairwise` a single-thread
+  machine run, from and to an empty buffer, of a chain pomset's events in order is an
+  execution `(encodeOn D m [], encodeOn D m' []) ∈ Exec P`, for any finite `D` containing
+  the locations of `P` (`mem_exec_of_threadRun`). From the denotation
+  (`mem_exec_of_ptso`): a *linear* `P_TSO` pomset of a command without `∥`, with a
+  nonempty linearisation `Λ`, executes from memory `m` to `applyWrites m Λ` under the
+  explicit shared-read hypothesis `ReadsShared`. The FIFO discipline is derived
+  (`Cmd.pt_bufSound`), not assumed. Checked instance: `x := 1` (`store_mem_exec`).
+
+Assumptions and limits, stated in the hypotheses: one thread; empty buffers at both ends
+(as `Exec` requires); linear pomsets only (expressions with binary operators fork, so their
+pomsets are not chains); `ReadsShared` for reads that find nothing buffered. No converse
+from `Exec(P)` to machine runs is claimed: by `write_fpStep_not_threadStep` the compressed
+buffer state cannot justify one step by step.
 -/
 
 public section
@@ -77,5 +89,37 @@ theorem write_fpStep_not_threadStep :
       ¬ ∃ m' L', ThreadStep ((fun _ => 0), ([(true, 1), (false, 2)] : Buf Bool ℕ))
         (.write false 2) (m', L') :=
   Proofs.X86.MemoryModel.SparcTsoFifoFootprint.write_fpStep_not_threadStep
+
+/-- A run of footprint steps is one footstep of the chain footprint of its actions. -/
+theorem chain_of_fpRun {σ σ' : BState Loc Val} {Λ : List (Act Loc Val)}
+    (h : Execution FpStep σ Λ σ') :
+    ∃ s ∈ chainFp (Λ.map (·, [])), BState.Sub s.1 σ ∧ σ' = upd σ s.2 :=
+  Proofs.X86.MemoryModel.SparcTsoFifoFootprint.chain_of_fpRun h
+
+/-- A single-thread machine run, from and to an empty buffer, of a chain pomset's events
+in order is an execution, on any finite set of locations containing those of `P`. -/
+theorem mem_exec_of_threadRun {P : TPomset Loc Val} (es : List P.E) (hne : es ≠ [])
+    (hpw : es.Pairwise P.lt) (hall : ∀ e, e ∈ es) {m m' : Loc → Val}
+    (h : Execution ThreadStep (m, []) (es.map P.label) (m', [])) (D : Finset Loc)
+    (hD : ∀ e x, (P.label e).loc = some x → x ∈ D) :
+    (encodeOn D m [], encodeOn D m' []) ∈ Exec P :=
+  Proofs.X86.MemoryModel.SparcTsoFifoFootprint.mem_exec_of_threadRun es hne hpw hall h D hD
+
+/-- From the denotation to `Exec(P)`, for linear `P_TSO` pomsets of commands without `∥`,
+under the shared-read hypothesis. -/
+theorem mem_exec_of_ptso {c : Cmd Loc Val} (hc : SingleThread c) {P : TPomset Loc Val}
+    (hP : P ∈ c.ptso) (hlin : P.IsLinear) {Λ : List (Act Loc Val)} (hΛ : P.IsLinearization Λ)
+    (hne : Λ ≠ []) (m : Loc → Val)
+    (hr : ReadsShared (⟨m, fun _ => []⟩ : State PUnit.{u + 1} Loc Val) (tag PUnit.unit Λ))
+    (D : Finset Loc) (hD : ∀ e x, (P.label e).loc = some x → x ∈ D) :
+    (encodeOn D m [], encodeOn D (applyWrites m Λ) []) ∈ Exec P :=
+  Proofs.X86.MemoryModel.SparcTsoFifoFootprint.mem_exec_of_ptso hc hP hlin hΛ hne m hr D hD
+
+/-- `δ → x̄:=1 → x:=1`, the `P_TSO` pomset of `x := 1`, executes from `x = 0` to `x = 1`. -/
+theorem Examples.store_mem_exec :
+    (encodeOn Finset.univ (fun _ => 0) [],
+      encodeOn Finset.univ (Function.update (fun _ => (0 : ℤ)) false 1) []) ∈
+      Exec Examples.storePomset :=
+  Proofs.X86.MemoryModel.SparcTsoFifoFootprint.store_mem_exec
 
 end Silmaril.X86.MemoryModel.SparcTsoFifo

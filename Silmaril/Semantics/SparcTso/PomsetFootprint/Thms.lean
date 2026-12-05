@@ -8,7 +8,9 @@ import Silmaril.Proofs.Semantics.SparcTso.PomsetFootprint.Shape
 import Silmaril.Proofs.Semantics.SparcTso.PomsetFootprint.Final
 import Silmaril.Proofs.Semantics.SparcTso.PomsetFootprint.EnvRight
 import Silmaril.Proofs.Semantics.SparcTso.PomsetFootprint.Cut
+import Silmaril.Proofs.Semantics.SparcTso.PomsetFootprint.Lin
 public import Silmaril.Semantics.Pomset.Split.Thms
+import Mathlib.Tactic.FinCases
 public import Silmaril.Semantics.Pomset.Thms
 
 /-!
@@ -39,6 +41,9 @@ Kavanagh–Brookes (arXiv:1711.00931v4) §3.4, Def. 3.4.
   (`pomsetFp_cut`), and for nonempty `P₁`, `P₂`
   `⟦P₁·P₂⟧_{E₀;Λ₁;E₁;Λ₂;E₂} = ⟦E₀⟧* ◁ ⟦P₁⟧_{Λ₁} ◁ ⟦E₁⟧* ◁ ⟦P₂⟧_{Λ₂} ◁ ⟦E₂⟧*`
   (`pomsetFp_concat_env`).
+* Cor. 3.7: for a chain `e₁ < ⋯ < eₙ` (`n ≥ 1`),
+  `⟦·⟧_{E₀;{e₁};E₁;⋯;{eₙ};Eₙ} = ⟦E₀⟧* ◁ ⟦λ₁⟧ ◁ ⟦E₁⟧* ◁ ⋯ ◁ ⟦λₙ⟧ ◁ ⟦Eₙ⟧*`
+  (`FPR.lin` inside an ambient pomset, `pomsetFp_lin` for a whole linear pomset).
 * Regressions: a buffered write and its flush, by `Seq`, and `δ ∥ δ`, by `Par`.
 
 Proofs are in `Silmaril.Proofs.Semantics.SparcTso.PomsetFootprint`.
@@ -258,6 +263,26 @@ theorem pomsetFp_concat_env (P₁ P₂ : Pomset.{u} (Act Loc Val)) [Nonempty P�
   rw [hl, pomsetFp_env, pomsetFp_concat, pomsetFp_env_right]
   simp only [seqFp_assoc]
 
+/-- Cor. 3.7 for a chain of events making up `P↾S`. -/
+theorem FPR.lin {P : Pomset.{u} (Act Loc Val)} (es : List (P.E × List (Loc × Val)))
+    (S : P.E → Prop) (hne : es ≠ []) (hchain : (es.map Prod.fst).Pairwise P.lt)
+    (hS : ∀ a, S a ↔ a ∈ es.map Prod.fst) (E₀ : List (Loc × Val)) (s : Footstep Loc Val) :
+    FPR P S (E₀.map .inr ++ linEnv es) s ↔
+      s ∈ seqFp (envFp E₀) (linFp (es.map fun p => (P.label p.1, p.2))) :=
+  Proofs.Semantics.SparcTso.PomsetFootprint.fpr_lin es S hne hchain hS E₀ s
+
+/-- Cor. 3.7: if the events of `P` form the chain `e₁ < ⋯ < eₙ` (`n ≥ 1`), then
+`⟦P⟧_{E₀;{e₁};E₁;⋯;{eₙ};Eₙ} = ⟦E₀⟧* ◁ ⟦λ₁⟧ ◁ ⟦E₁⟧* ◁ ⋯ ◁ ⟦λₙ⟧ ◁ ⟦Eₙ⟧*`. -/
+theorem pomsetFp_lin {P : Pomset.{u} (Act Loc Val)} (es : List (P.E × List (Loc × Val)))
+    (hne : es ≠ []) (hchain : (es.map Prod.fst).Pairwise P.lt)
+    (hall : ∀ a, a ∈ es.map Prod.fst) (E₀ : List (Loc × Val)) :
+    pomsetFp P (E₀.map .inr ++ linEnv es) =
+      seqFp (envFp E₀) (linFp (es.map fun p => (P.label p.1, p.2))) := by
+  ext s
+  change FP P _ s ↔ _
+  rw [FP.iff_fpr_top]
+  exact FPR.lin es _ hne hchain (fun a => ⟨fun _ => hall a, fun _ => trivial⟩) E₀ s
+
 namespace PomsetFootprintExamples
 
 /-- `[x̄:=1, x:=1] ∈ Γ(x̄:=1 → x:=1)`. -/
@@ -273,6 +298,13 @@ theorem flush_mem :
 /-- `([ ], [ ]) ∈ ⟦δ ∥ δ⟧_{[δ, δ]}`: the `Par` rule deletes the other component's `δ`. -/
 theorem skipPar_mem : FP skipPar [.inl false, .inl true] (BState.empty, BState.empty) :=
   Proofs.Semantics.SparcTso.PomsetFootprint.skipPar_mem
+
+/-- Cor. 3.7 on `x̄:=1 → x:=1`: `⟦·⟧_{[x̄:=1, x:=1]} = ⟦x̄:=1⟧ ◁ ⟦x:=1⟧` (with units). -/
+theorem flush_lin : pomsetFp flushPomset [.inl (0 : Fin 2), .inl (1 : Fin 2)] =
+    seqFp (envFp []) (linFp [(.bufWrite () 1, []), (.write () 1, [])]) :=
+  pomsetFp_lin (P := flushPomset) [((0 : Fin 2), []), ((1 : Fin 2), [])]
+    (List.cons_ne_nil _ _) (List.pairwise_pair.2 (show (0 : ℕ) < 1 by omega))
+    (fun (a : Fin 2) => by fin_cases a <;> simp) []
 
 end PomsetFootprintExamples
 
