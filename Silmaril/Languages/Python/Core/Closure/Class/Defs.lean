@@ -306,7 +306,7 @@ supply this witness by copying a name or other metadata. -/
 inductive FixedNativeIneligible where
   | generator
   | builtinFunction
-  | traceback | code | frame | method
+  | traceback | code | frame | method | slice
 
 def fixedNativeIneligible? : Value → Option FixedNativeIneligible
   | .stockBuiltin .generatorType => some .generator
@@ -315,6 +315,7 @@ def fixedNativeIneligible? : Value → Option FixedNativeIneligible
   | .stockBuiltin .codeType => some .code
   | .stockBuiltin .frameType => some .frame
   | .stockBuiltin .methodType => some .method
+  | .stockBuiltin .slice => some .slice
   | _ => none
 
 def FixedNativeIneligible.typeName : FixedNativeIneligible → String
@@ -324,6 +325,7 @@ def FixedNativeIneligible.typeName : FixedNativeIneligible → String
   | .code => "code"
   | .frame => "frame"
   | .method => "method"
+  | .slice => "slice"
 
 /-- Build a protected local class from its already expanded bases. With a
 certified ineligible singleton, the stock namespace and body precede the
@@ -1050,7 +1052,7 @@ def valueTypeName (heap : Heap) : Value → Option String
   | .stockBuiltin .int | .stockBuiltin .float | .stockBuiltin .tuple | .stockBuiltin .super | .stockBuiltin .range
   | .stockBuiltin .bytes | .stockBuiltin .generatorType | .stockBuiltin .builtinFunctionType
   | .stockBuiltin .tracebackType | .stockBuiltin .codeType | .stockBuiltin .frameType
-  | .stockBuiltin .methodType => some "type"
+  | .stockBuiltin .methodType | .stockBuiltin .slice => some "type"
   | .linkedInstance instanceValue => (instanceParts heap instanceValue).toOption.map
       fun (definition, _, _) => definition.name
   | .exceptionInstance exception => some (exceptionTypeName exception.classify)

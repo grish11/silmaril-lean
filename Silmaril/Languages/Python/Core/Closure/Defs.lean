@@ -162,6 +162,8 @@ inductive StockBuiltin where
   | builtinFunctionType
   /-- Ready `types` exports, not values or constructors of those types. -/
   | tracebackType | codeType | frameType | methodType
+  /-- Exact builtin `PySlice_Type`; not a slice instance or constructor model. -/
+  | slice
   deriving DecidableEq, Repr
 
 /-- Exact stock exception payloads for the checked raise forms. -/
@@ -331,7 +333,7 @@ carry only their identity, not a copy of their attributes or hooks. -/
 inductive ClassReference where
   | linked (identity : CellId)
   | object | type | int | float | str | bool | list | dict | set | tuple | bytes | range | super
-  | generator | builtinFunction | traceback | code | frame | method
+  | generator | builtinFunction | traceback | code | frame | method | slice
   | exception (kind : ExceptionClass)
   deriving DecidableEq, Repr
 

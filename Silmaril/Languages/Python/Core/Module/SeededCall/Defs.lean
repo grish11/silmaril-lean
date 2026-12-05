@@ -75,6 +75,7 @@ inductive Builtin where
   | generatorType
   | builtinFunctionType
   | tracebackType | codeType | frameType | methodType
+  | slice
   | ord
   | list
   | dict
