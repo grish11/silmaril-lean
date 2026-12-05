@@ -213,10 +213,15 @@ open.
     denotation allows any `v`. Store buffering is a tagged machine run (no
     pomset involved) and reproduces `store_buffering_allowed` through
     `concurrent_of_tagged`.
+  * Scope. These results are operational soundness of the denotation: every
+    linearisation of a `P_T` pomset is a run of the machine, subject to
+    `ReadsShared`. The command-level converse is not claimed: that every machine
+    run of a command is a linearisation of one of its pomsets. It needs an
+    operational reading of `Cmd`, and `exec_tag_iff` states what it must produce.
+    The footprint-validated executions `Exec(P)` of §3.4 are not yet related to
+    `ReadsShared`.
   * Not covered: fences (no `Cmd` clause), locked RMW and byte-granular `XState`,
-    infinite executions, and the converse from machine runs of a command to its
-    pomsets. That converse needs an operational reading of `Cmd`;
-    `exec_tag_iff` states what it must produce.
+    and infinite executions.
 * **Axiomatic x86-TSO.** `Silmaril.X86.MemoryModel.Axiomatic` uses `rf`/`co`
   candidates; relating it to Def. 2.3 is open.
 
