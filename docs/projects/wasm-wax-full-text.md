@@ -100,7 +100,13 @@ clause.
 
 Constants are read through the repository's literal readers
 `Tools.Wast.Json.{intLit?, natLit?, floatLitFast?}`. These are sound for the spec's
-`Text.IN`, `Text.UN` and `Text.FN`.
+`Text.IN`, `Text.UN` and `Text.FN`. Where `floatLitFast?` rejects a float literal that the reference
+compiler accepts in Wax source, the resolver follows the reference
+(`Resolve.referenceFloatBits?`, after `Number_parsing`). A finite magnitude beyond the
+format's range becomes infinity, and a NaN payload is masked to the significand, so
+`nan:0x0` and an over-wide payload become infinity. The renderer prints such literals
+unchanged, as the reference does. Their WAT is then outside the text format: `wasm-tools`
+and the reference's own reader reject it, as the corpus records.
 
 Compared with upstream, resolution is stricter in two places:
 - a name bound twice in one space is an error;
