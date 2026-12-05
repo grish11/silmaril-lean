@@ -995,11 +995,97 @@ example (base : Option (Closure.Executor.Operand protectedLocalLayout)) (catches
 
 #guard
   let items : List Core.Module.TupleDispatch.Element := [.int 4, .int 5]
-  let (tuple, heap) := Dispatch.packPositionals HeapTable.empty items
+  let (tuple, heap) := Dispatch.packPositionals HeapTable.empty (.flat items)
   match runPrefixWith ∅ protectedLocalGlobals .stock 8
       (protectedLocalStart (some (.literal tuple)) true true heap) with
   | ([.fault .unsupportedClass], .faulted reached [] .unsupportedClass) =>
     reached.next == heap.next && reached.project.flatTupleContents? tuple == some items
   | _ => false
+
+private def collectorBase : LinkedClass :=
+  { identity := ⟨0⟩, name := "Base", moduleName := Core.Text.ofString "local_class", base := none,
+    attributes := [] }
+
+private def collectorCode : CodeRef := ⟨98, protectedLocalLayout⟩
+
+private def collectorRows : CodeRows :=
+  (∅ : CodeRows).insert collectorCode.key ⟨protectedLocalLayout, {
+    parameters := ⟨[.local 0], by decide⟩
+    body := .tryClass 0 ⟨"Kid", some (.read (.local 0)), [], true⟩
+      ⟨[], [⟨none, []⟩], []⟩ (.ret (.read (.local 0)))
+    collectPositionals := true }⟩
+
+private def collectorStart (arguments : List Value) (current : HeapTable) : State :=
+  let before : Frame protectedLocalLayout := ⟨fun _ => none, Fin.elim0, Fin.elim0⟩
+  .running ⟨current, before⟩ (.call (.local 0) (.closure collectorCode Fin.elim0)
+    (arguments.map Closure.Executor.Operand.literal) (.ret (.read (.local 0)))) []
+
+example (arguments : List Value) (current : HeapTable) :
+    (advanceWith collectorRows protectedLocalGlobals .stock (collectorStart arguments current)).map
+      Transition.project = Closure.Executor.advanceWith collectorRows.project protectedLocalGlobals
+        .stock (collectorStart arguments current).project :=
+  advanceWith_project collectorRows protectedLocalGlobals .stock _
+
+example (arguments : List Value) (current : HeapTable) (fuel : Nat) :
+    let start := collectorStart arguments current
+    let result := runPrefixWith collectorRows protectedLocalGlobals .stock fuel start
+    (result.1, result.2.project) = Closure.Executor.runPrefixWith collectorRows.project
+      protectedLocalGlobals .stock fuel start.project :=
+  runPrefixWith_project collectorRows protectedLocalGlobals .stock fuel _
+
+#guard
+  let base := collectorBase
+  let current := (HeapTable.empty.reserve 1).bind base.identity (.linkedClass base) (by decide)
+  match runPrefixWith collectorRows protectedLocalGlobals .stock 16
+    (collectorStart [.linkedClass base] current) with
+  | (_, .finished reached (.ok (.linkedClass child))) =>
+    reached.next == 3 && child.base == some base.identity &&
+    match reached.project.lookup ⟨1⟩ with
+    | some (some (.collectedTuple tuple)) =>
+      tuple.identity.address == 1 && tuple.first == .classRef (.linked base.identity) && tuple.rest.isEmpty
+    | _ => false
+  | _ => false
+
+#guard
+  match runPrefixWith collectorRows protectedLocalGlobals .stock 16
+    (collectorStart [.stockBuiltin .int, .stockBuiltin .float] HeapTable.empty) with
+  | ([.enter _, .fault .unsupportedClass], .faulted reached _ .unsupportedClass) =>
+    reached.next == 1 && match reached.project.lookup ⟨0⟩ with
+    | some (some (.collectedTuple tuple)) =>
+      tuple.first == .classRef .int && tuple.rest == [.classRef .float]
+    | _ => false
+  | _ => false
+
+#guard
+  match runPrefixWith collectorRows protectedLocalGlobals .stock 16
+    (collectorStart [.linkedClass collectorBase] HeapTable.empty) with
+  | ([.fault .unsupportedTupleElement], .faulted reached [] .unsupportedTupleElement) => reached.next == 0
+  | _ => false
+
+#guard
+  let base := collectorBase
+  let current := (HeapTable.empty.reserve 1).bind base.identity (.linkedClass base) (by decide)
+  let mismatched := { base with name := "other" }
+  match runPrefixWith collectorRows protectedLocalGlobals .stock 16
+    (collectorStart [.linkedClass mismatched] current) with
+  | ([.fault .unsupportedTupleElement], .faulted reached [] .unsupportedTupleElement) => reached.next == 1
+  | _ => false
+
+#guard
+  let copy : CopiedClassNamespace := ⟨Core.Text.ofString "Base", [], []⟩
+  let base := { collectorBase with copiedNamespace := some copy }
+  let current := (HeapTable.empty.reserve 1).bind base.identity (.linkedClass base) (by decide)
+  let items := Closure.Dispatch.Positionals.mixed (.classRef (.linked base.identity))
+    [.scalar (.bool false), .classRef (.linked base.identity)]
+  let (value, packed) := Dispatch.packPositionals current items
+  let live := { base with copiedNamespace := some { copy with ownedWrites := [("tag", .int 7)] } }
+  match packed.write base.identity (.linkedClass live), value with
+  | some reached, .collectedTuple tuple =>
+    match Closure.Dispatch.readCollectedTuple reached.project tuple with
+    | some [.linkedClass first, .bool false, .linkedClass last] =>
+      reached.next == 2 && first.identity == base.identity && last.identity == base.identity &&
+        Class.ownedField first "tag" == some (.int 7) && Class.ownedField last "tag" == some (.int 7)
+    | _ => false
+  | _, _ => false
 
 end Silmaril.Languages.Python.Core.Closure.Finite.Executor

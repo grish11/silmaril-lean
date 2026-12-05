@@ -327,7 +327,7 @@ def readMetadata (field : MetadataField) (table : CodeTable) : Value → Except 
       match field.select definition with
       | some names => .ok names
       | none => .error (field.unavailable fn.code definition)
-  | .localModule _ | .int _ | .bool _ | .none | .float64 _ | .text _ | .bytes _ | .exceptionClass _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .flatListData .. | .nestedListData .. | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ | .exceptionInstance _ | .tuple _ | .functionTuple .. | .tupleObject _
+  | .localModule _ | .int _ | .bool _ | .none | .float64 _ | .text _ | .bytes _ | .exceptionClass _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .flatListData .. | .nestedListData .. | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ | .exceptionInstance _ | .tuple _ | .functionTuple .. | .tupleObject _ | .collectedTuple _
   | .tupleIterator _ | .listIterator _ | .tupleIteratorData _ | .listIteratorData _ => .error .nonFunction
   | .dictionary _ | .dictionaryData _ | .namespaceDictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _
   | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertIsHelper | .assertIsNotHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockBuiltin _ | .stockStrClass | .stockBoolClass | .stockListClass | .stockDictClass | .stockSetClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => .error .nonFunction
@@ -1878,6 +1878,8 @@ def evalCallIn (globals : GlobalLookup) (heap : Heap) (frame : Frame layout) (ca
   evalCallWith Preparation.ordinary globals frame callee arguments heap
 
 def expandClassStar (heap : Heap) (value : Value) : Except Failure (List Value) := do
+  if let .collectedTuple tuple := value then
+    return ← (Dispatch.readCollectedTuple heap tuple).elim (.error .unsupportedClass) .ok
   if let some ("tuple", items) := sequenceValues? heap value then return items
   if let some name := nonIterableSetOperandName? value then
     throw (.defined (Class.typeError s!"Value after * must be an iterable, not {name}"))
@@ -2518,6 +2520,8 @@ inductive Rejects (table : CodeTable) (arguments : List Value) (heap : Heap) :
       Rejects table arguments heap (.functionTuple first rest) (.call (.defined .notCallable))
   | nonCallableTupleObject (object : Core.Module.TupleDispatch.Object) :
       Rejects table arguments heap (.tupleObject object) (.call (.defined .notCallable))
+  | collectedTuple {object} :
+      Rejects table arguments heap (.collectedTuple object) (.call (.defined .notCallable))
   | nonCallableDictionary (object : Core.Module.Dictionary.Object) :
       Rejects table arguments heap (.dictionary object) (.call (.defined .notCallable))
   | nonCallableInstance (value : ExceptionInstance) :

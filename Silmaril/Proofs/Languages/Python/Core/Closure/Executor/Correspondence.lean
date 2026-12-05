@@ -292,6 +292,7 @@ private theorem rejected_eq (rejected : Rejects table args heap callee failure) 
   | nonCallableDictionaryView _ | nonCallableStockSet _ | dictionaryViewData _ _ | stockSetData _ => rfl
   | nonCallableFlatListData _ _ | nonCallableNestedListData _ _ => rfl
   | nonCallableFlatList items | nonCallableUpdateSequence items | nonCallableExceptionTuple items | nonCallableTuple items | nonCallableTupleObject items | nonCallableDictionary items | dictionaryData items | namespaceDictionaryData items => rfl
+  | collectedTuple => rfl
   | linkedInstanceData _ _ | nonCallableIterator _ | tupleIteratorData _ | nonCallableListIterator _ | listIteratorData _ => rfl
   | unsupportedCallable kind | nonCallableInstance value | nonCallableStockObject value => rfl
   | missing fn absent => simp [Dispatch.dispatch, Dispatch.resolve_missing absent]
@@ -378,6 +379,10 @@ private theorem rejected_rule (native : callee.nativeCallable? = none)
     simp [Dispatch.dispatch] at rejected
     subst failure
     exact .nonCallableTupleObject object
+  | collectedTuple _ =>
+    simp [Dispatch.dispatch] at rejected
+    subst failure
+    exact .collectedTuple
   | dictionary object =>
     simp [Dispatch.dispatch] at rejected
     subst failure

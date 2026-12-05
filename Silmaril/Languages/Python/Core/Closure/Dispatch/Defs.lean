@@ -65,10 +65,82 @@ structure Active (Body Continuation : Layout → Type) where
   definition : Definition Body layout
   entered : Call.Entered Continuation layout
 
-/-- At most sixteen exact scalar arguments are supported by this collector.
-The whole tuple domain is checked before allocating any tuple or frame. -/
+def classReference? (heap : Heap) : Value → Option ClassReference
+  | .linkedClass definition => (heap.liveClassDefinition definition).map fun _ => .linked definition.identity
+  | .stockObjectClass => some .object
+  | .stockTypeClass => some .type
+  | .stockBuiltin .int => some .int
+  | .stockBuiltin .float => some .float
+  | .stockStrClass => some .str
+  | .stockBoolClass => some .bool
+  | .stockListClass => some .list
+  | .stockDictClass => some .dict
+  | .stockSetClass => some .set
+  | .stockBuiltin .tuple => some .tuple
+  | .stockBuiltin .bytes => some .bytes
+  | .stockBuiltin .range => some .range
+  | .stockBuiltin .super => some .super
+  | .exceptionClass kind => some (.exception kind)
+  | _ => none
+
+def readClassReference (heap : Heap) : ClassReference → Option Value
+  | .linked identity =>
+    match heap.lookup identity with
+    | some (some (.linkedClass live)) => if live.identity == identity then some (.linkedClass live) else none
+    | _ => none
+  | .object => some .stockObjectClass
+  | .type => some .stockTypeClass
+  | .int => some (.stockBuiltin .int)
+  | .float => some (.stockBuiltin .float)
+  | .str => some .stockStrClass
+  | .bool => some .stockBoolClass
+  | .list => some .stockListClass
+  | .dict => some .stockDictClass
+  | .set => some .stockSetClass
+  | .tuple => some (.stockBuiltin .tuple)
+  | .bytes => some (.stockBuiltin .bytes)
+  | .range => some (.stockBuiltin .range)
+  | .super => some (.stockBuiltin .super)
+  | .exception kind => some (.exceptionClass kind)
+
+def readCollectedTuple (heap : Heap) (tuple : CollectedTuple) : Option (List Value) :=
+  if heap.hasCollectedTuple tuple then
+    (tuple.first :: tuple.rest).mapM fun
+      | .scalar scalar => some (Value.ofScalar scalar)
+      | .classRef reference => readClassReference heap reference
+  else none
+
+inductive Positionals where
+  | flat (contents : List Core.Module.TupleDispatch.Element)
+  | mixed (first : CollectedElement) (rest : List CollectedElement)
+
+/-- Keep the flat path (including the canonical empty tuple) unchanged.
+Validate all other leaves in the reached heap before packing once. -/
+def Positionals.check? (heap : Heap) (arguments : List Value) : Option Positionals :=
+  match arguments.mapM Value.scalar? with
+  | some scalars => some (.flat (scalars.map .scalar))
+  | none => do
+    let first :: rest ← arguments.mapM (fun value =>
+      (value.scalar?.map CollectedElement.scalar).orElse fun _ =>
+        (classReference? heap value).map CollectedElement.classRef) | none
+    return .mixed first rest
+
+/-- The returned value and the single heap payload, if any. -/
+def Positionals.pack (next : Nat) : Positionals → Value × Option Value
+  | .flat [] => (.tuple [], none)
+  | .flat (first :: rest) => (.tupleObject ⟨some next, first :: rest⟩, some (.tuple (first :: rest)))
+  | .mixed first rest =>
+    let value := Value.collectedTuple ⟨⟨next⟩, first, rest⟩
+    (value, some value)
+
+def packPositionals (heap : Heap) (items : Positionals) : Value × Heap :=
+  let (tuple, payload) := items.pack heap.next
+  (tuple, payload.elim heap fun value => (heap.allocate value).2)
+
+/-- At most sixteen exact scalar or checked class arguments. No tuple or
+frame is allocated until all already evaluated arguments pass this check. -/
 def prepareInputs {H : Type} (project : H → Heap)
-    (pack : H → List Core.Module.TupleDispatch.Element → Value × H)
+    (pack : H → Positionals → Value × H)
     (fn : Function) (definition : Definition Body fn.code.layout) (arguments : List Value)
     (heap : H) : Except Closure.Failure (List Value × H) :=
   match Call.firstDangling fn (project heap) with
@@ -76,17 +148,17 @@ def prepareInputs {H : Type} (project : H → Heap)
   | none =>
     if definition.collectPositionals then
       if definition.parameters.slots.length == 1 && decide (arguments.length ≤ 16) then
-        match arguments.mapM Value.scalar? with
+        match Positionals.check? (project heap) arguments with
         | none => .error .unsupportedTupleElement
-        | some scalars =>
-          let (tuple, reached) := pack heap (scalars.map .scalar)
+        | some items =>
+          let (tuple, reached) := pack heap items
           .ok ([tuple], reached)
       else .error .unsupportedPreparedCall
     else .ok (arguments, heap)
 
 def bindDefinition (fn : Function) (definition : Definition Body fn.code.layout)
     (arguments : List Value) (heap : Heap) : Except Closure.Failure (Call.Environment fn.code.layout) :=
-  match prepareInputs id Heap.materializeFreshTuple fn definition arguments heap with
+  match prepareInputs id packPositionals fn definition arguments heap with
   | .error failure => .error failure
   | .ok (supplied, reached) => Call.bindPositional definition.parameters supplied (fn.freshFrame reached)
 
@@ -96,7 +168,7 @@ def dispatch (table : CodeTable Body) (callee : Value) (arguments : List Value)
     (heap : Heap) (caller : Call.Saved Continuation) (stack : List (Call.Saved Continuation)) :
     Except Failure (Active Body Continuation) :=
   match callee with
-  | .localModule _ | .none | .int _ | .bool _ | .float64 _ | .text _ | .bytes _ | .exceptionInstance _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .flatListData .. | .nestedListData .. | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ | .tuple _ | .functionTuple .. | .tupleObject _
+  | .localModule _ | .none | .int _ | .bool _ | .float64 _ | .text _ | .bytes _ | .exceptionInstance _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .flatListData .. | .nestedListData .. | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ | .tuple _ | .functionTuple .. | .tupleObject _ | .collectedTuple _
   | .dictionary _ | .dictionaryData _ | .namespaceDictionaryData _ | .linkedInstanceData .. | .stockObject _ | .linkedInstance _ | .tupleIterator _ | .listIterator _ | .tupleIteratorData _ | .listIteratorData _ => .error (.call (.defined .notCallable))
   | .exceptionClass _ | .linkedClass _ | .boundMethod _ | .stockObjectClass | .stockTypeClass | .assertEqualHelper | .assertIsHelper | .assertIsNotHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockBuiltin _ | .stockStrClass | .stockBoolClass | .stockListClass | .stockDictClass | .stockSetClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => .error (.call .unsupportedCallable)
   | .function fn =>
@@ -115,7 +187,7 @@ inductive Dispatches (table : CodeTable Body) (arguments : List Value) (heap : H
   | function {fn : Function} {definition : Definition Body fn.code.layout}
       {environment : Call.Environment fn.code.layout} {supplied : List Value} {reached : Heap}
       (code : Resolves table fn.code definition)
-      (prepared : prepareInputs id Heap.materializeFreshTuple fn definition arguments heap = .ok (supplied, reached))
+      (prepared : prepareInputs id packPositionals fn definition arguments heap = .ok (supplied, reached))
       (arity : supplied.length = definition.parameters.slots.length)
       (writes : Call.Writes (definition.parameters.slots.zip supplied) (fn.freshFrame reached) environment) :
       Dispatches table arguments heap caller stack (.function fn)
