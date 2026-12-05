@@ -1783,14 +1783,18 @@ def evalClassWith {H : Type} (ops : Preparation H) (globals : GlobalLookup)
     match prepareArguments (evalClassPartWith ops globals frame) plan.bases heap with
     | .error failure reached => .error failure reached
     | .ok bases reached =>
-      match builder with
-      | .nonCallable => .error (.defined .notCallable) reached
-      | .unsupported => .error .unsupportedClass reached
-      | .missing => .error (.defined .missingBuildClass) reached
-      | .stock =>
-        match Class.buildFromBases globals (ops.project reached) frame plan bases.flatten with
-        | .ok definition => .ok (.linkedClass definition) (ops.allocate reached (.linkedClass definition))
-        | .error failure => .error failure reached
+      match prepareArguments (Operand.evalWith ops globals frame) plan.metaclass.toList reached with
+      | .error failure after => .error failure after
+      | .ok metaclass after =>
+        match builder with
+        | .nonCallable => .error (.defined .notCallable) after
+        | .unsupported => .error .unsupportedClass after
+        | .missing => .error (.defined .missingBuildClass) after
+        | .stock =>
+          let heap := ops.project after
+          match Class.buildFromBases (heap.lookupGlobal globals) heap frame plan bases.flatten metaclass.head? with
+          | .ok definition => .ok (.linkedClass definition) (ops.allocate after (.linkedClass definition))
+          | .error failure => .error failure after
 
 def commitMutationWith {H : Type} (ops : Preparation H)
     (update : Heap → Except Failure Class.HeapUpdate) : EStateM Failure H Unit := fun heap =>

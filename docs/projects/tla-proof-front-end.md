@@ -20,7 +20,8 @@ lists the outermost assertions before QED. Each assertion has its own
   declarations use the existing resolver and level checks. Module composition,
   `NEW`, boxed forms and nested `ASSUME … PROVE` hypotheses are outside this
   profile. `USE`, `HIDE`, labels in operator definitions and single label
-  selections are admitted in the subset described below.
+  selections are admitted in the subset described below, as are unnamed
+  `WITNESS` steps with one bounded witness.
   [Semantic coverage baseline](tla-semantic-coverage.md) ·
   [Data lowering](tla-data-elab.md)
 - For expression statements the projection uses the equivalent nullary
@@ -108,7 +109,8 @@ lists the outermost assertions before QED. Each assertion has its own
   `QED` with a leaf proof. An assertion can itself have a proof block. The
   surface parser allows up to 99 blocks followed by a leaf on a path.
   Assertions use explicit
-  numeric headers such as `<1>a.`. A child block's level must exceed its
+  numeric headers such as `<1>a.`. A block can also contain unnamed `USE`,
+  `HIDE` and `WITNESS` steps. A child block's level must exceed its
   parent's. QED may carry a fresh numeric label or be anonymous.
   Headers and references use canonical decimal spelling and levels below
   SANY's integer limit of `2^31`. Unnamed assertions, non-formula steps,
@@ -210,6 +212,11 @@ formulas from declarations.
   can use them. The checker, its matcher and the certificates are unchanged.
   Soundness does not depend on how a selection is projected: certificates
   relate the lowered terms, whatever source produced them.
+- **Witness steps.** `ExactCertificate.witness` proves `\E x \in S : P` from
+  a certificate for `e \in S` and one for an instance of `P`, when
+  `instantiatesAt` checks that the instance is `P` with `e` for `x`. The
+  check is proved sound in Lean: the instance evaluates like `P` with `x`
+  bound to the value of `e`. See [WITNESS steps](#witness-steps).
 - **Usable context.** `USE`, `HIDE` and `ONLY` only choose the facts and
   definitions offered to the checks above. Every certificate still names an
   in-scope assumption or hypothesis, a certified step, or a certified earlier
@@ -329,6 +336,72 @@ The TLA+ Version 2 guide cited here is dated 11 December 2018, with PDF
 SHA-256 `ace1b572ff0c80965de6db654dae69847ec63debe11c595c428d7367ea194951`.
 [Reference PDF](https://lamport.azurewebsites.net/tla/tla2-guide.pdf)
 
+## WITNESS steps
+
+TLA+2 §7.5.6 lets `WITNESS e \in S` prove a current goal `\E x \in S : P`.
+The domain formula `e \in S` must be easily provable from the usable facts,
+and the instance of `P` at `e` becomes the goal. The profile admits an
+unnamed `<n> WITNESS e \in S` step whose current goal, after label
+rewriting, is written as one bounded `\E` with one identifier. The current
+goal is the theorem's goal or, in a subproof, its assertion.
+[TLA+ Version 2, §7.5.6](https://lamport.azurewebsites.net/tla/tla2-guide.pdf#page=32)
+
+- **Scope.** The projection adds `e \in S` and `LET x == e IN P` as generated
+  expression definitions in the statement's scope. The resolver therefore
+  resolves `e` where the step is written, outside the binder. The bound `x`,
+  a `LET`-local name of `P` and a later definition are not in scope and fail
+  with a resolution diagnostic. The lowerer substitutes `e` by binding
+  identity with fresh binder slots, so a binder in `P` or in an unfolded
+  definition cannot capture a name in `e`. Both formulas must lower at
+  constant level, so a `VARIABLE` witness is rejected.
+- **Domain.** The domain formula is an implicit `OBVIOUS` leaf over the
+  facts and definitions usable at the step. It certifies like any other leaf,
+  for example from a usable module assumption or a hypothesis made usable by
+  `USE`. The folded goal domain and the folded `S` of the step must agree, so
+  a hidden definition such as `Dom == D` must be usable when the step writes
+  `D`. The domain formula then does not become usable. tlapm proves it inside
+  the generated `SUFFICES` proof, which differs from the guide's text.
+- **Instance.** The rest of the block, including its QED, proves the
+  instance. Its leaves use the instance as their goal. Every assertion and QED
+  must still certify.
+- **Rule.** Both checkers combine the domain and instance
+  certificates when the lowered goal is `\E` with slot `s`, domain `S` and
+  body `P`, and the lowered domain formula is `e \in S`. `instantiatesAt s e`
+  first requires `e` to be witness-free. It then compares the instance with `P`
+  and relates their binder slots. Each occurrence of `s` in `P` must be `e`.
+  The fragment is rigid declarations, numerals, Boolean literals, `BOOLEAN`,
+  equality, membership, negation, binary connectives, junction lists, set
+  enumerations and bounded or unbounded `\A`/`\E`. In `e` it has no binders.
+  A failed check leaves the theorem unresolved. The soundness proof shows that
+  the instance evaluates like `P` with `s` bound to the value of `e`, so
+  the domain and the instance give an element of `S` that satisfies `P`.
+- **Limits.** `WITNESS` without `\in`, with `\notin`, with several
+  expressions, on an unbounded or non-existential goal, on a goal named by a
+  definition, a second `WITNESS` on the instance, and a named `WITNESS` step
+  fail with `unsupportedWitness`, or `unsupportedProof` for the named step.
+  A domain that differs from the goal's stays unresolved, where tlapm would
+  require `T \subseteq S`.
+
+In `Witness`, `USE` makes `H` usable for the domain formula `1 \in D`, and
+`K` proves the instance `C = 1`. `Captured` stays unresolved, because `P(1)`
+is `\E y \in D : y = 1`, not the captured reading.
+
+```tla
+---- MODULE Witness ----
+CONSTANT C, D
+P(a) == \E y \in D : y = a
+THEOREM Witness == ASSUME H :: 1 \in D, K :: C = 1 PROVE \E x \in D : C = x
+<1> USE Witness!H
+<1> WITNESS 1 \in D
+<1> QED BY ONLY Witness!K
+THEOREM Captured == ASSUME H :: 1 \in D, K :: \E z \in D : z = z
+  PROVE \E y \in D : P(y)
+<1> USE Captured!H
+<1> WITNESS 1 \in D
+<1> QED BY ONLY Captured!K DEF P
+====
+```
+
 ## Verification
 
 ```sh
@@ -377,6 +450,16 @@ the label, forward, self, nested, hypothesis and constant selections, labels
 in statements, `LET`, `LAMBDA`, `EXCEPT`, prime, `ENABLED` and infix
 definitions, chained and positional selectors, and selections in `BY` and
 `DEF`.
+The witness regression module has 17 theorems. It certifies a domain formula
+from a hypothesis or a module assumption, a hidden goal domain made usable,
+a hidden witness definition made usable, a step in a subproof, a body with
+its own binder, a binder whose domain mentions `x`, and an instance through
+`DEF P` that does not capture. Missing usable domain facts, an invalid
+witness, a wrong instance, another domain, a hidden goal domain, use of the
+domain formula after the step, the captured reading, a hidden witness
+definition and an extra usable fact stay unresolved. Other regressions
+reject a bound, `LET`-local, later or `VARIABLE` witness and the unsupported
+shapes listed above.
 The same module proves an example of separately supplied Lean evidence.
 [Regressions](../../Silmaril/Logic/Temporal/TLA/ProofFrontEnd/Examples.lean)
 
@@ -433,6 +516,23 @@ without its containing label, a label in a `LET` definition, labels in
 prime, `ENABLED`, `LAMBDA` and in a `LET` body, labels in theorem statements
 and infix definitions, `T!H` as an expression, chained and positional selectors
 and selections in `BY`. The profile rejects all of those forms.
+For the witness regression module (SHA-256
+`6e9a7cc496cddbe10e2e6b0904f97e5ef8bfe08dd8971a4a786095bd466dbc4c`, the
+text of `witnessSteps` in the regressions with a final newline), SANY v1.7.4
+accepts the source. The same TLAPS proves the 8 theorems this profile
+certifies. It fails on 7 of the 9 the profile leaves unresolved: `Invalid`,
+`WrongInstance`, `OtherDomain`, `HiddenDomain`, `DomainFact`, `Captured` and
+`HiddenWitness`. For `OtherDomain` and `HiddenDomain` it fails on the
+generated `E \subseteq D` and `D \subseteq Dom`. In `Invalid`, it proves
+`2 \in D` inside the generated `SUFFICES` proof, where the goal `C = 2` and
+`C = 1` are contradictory, and fails on QED. It proves `NoDomain`, because
+tlapm uses the theorem's hypotheses by default, and `ExtraFact`, which
+combines two usable facts. See `Witness` in `Proof.Simplify` at the pinned
+commit. The rejection regressions use `CONSTANT C, D` and `VARIABLE v`. SANY
+rejects the bound, `LET`-local and later witnesses. It accepts the others.
+TLAPS proves the `VARIABLE`, unbounded, two-name, second `WITNESS` and named
+step forms. It fails on `WITNESS 1`, `\notin`, a universal goal and a goal
+named by a hidden definition. The profile rejects all of those forms.
 The
 `tla2tools.jar` SHA-256 is
 `936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88`.

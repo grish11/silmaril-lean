@@ -192,7 +192,9 @@ globs = [
   "Silmaril.Proofs.Compiler.+", "Silmaril.Raw.Cerberus.+", "Silmaril.Raw.Compiler.+",
   # Servers as specifications: traces, the server institution and its instances
   # (docs/projects/http-servers.md).
-  "Silmaril.Servers.+", "Silmaril.Proofs.Servers.+"
+  "Silmaril.Servers.+", "Silmaril.Proofs.Servers.+",
+  # Full Wax lowering and target integration (docs/projects/wasm-wax-full-lowering.md).
+  "Silmaril.Wasm.Wax.Full.Compile.+", "Silmaril.Proofs.Wasm.Wax.Full.Compile.+"
 ]
 
 # The SpecTec trees. Their reading modules (`spectec_import`, `spectec_check_stream`,

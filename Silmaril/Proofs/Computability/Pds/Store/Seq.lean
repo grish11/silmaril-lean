@@ -1283,13 +1283,16 @@ theorem step_gdp_nil (w : WSt) (s : WStk → List WSym) (h : s .cand = []) :
   rfl
 
 theorem step_gdp_other (w : WSt) (s : WStk → List WSym) (x : WSym) (xs : List WSym)
-    (h : s .cand = x :: xs) (hx : x ≠ WSym.rmark) :
+    (h : s .cand = x :: xs) (hx : x ≠ WSym.rmark) (hx2 : x ≠ WSym.zmark) :
     TM2.step wProgram (wcfg .gdp w s) = some (wcfg .g19 { w with sym := some x } s) := by
   show some (TM2.stepAux (wProgram .gdp) w s) = _
   have hb : ((some x == some WSym.rmark) = false) := by
     simp only [beq_eq_false_iff_ne, ne_eq, Option.some.injEq]
     exact hx
-  simp only [wProgram, TM2.stepAux, h, List.head?_cons, List.tail_cons, hb,
+  have hb2 : ((some x == some WSym.zmark) = false) := by
+    simp only [beq_eq_false_iff_ne, ne_eq, Option.some.injEq]
+    exact hx2
+  simp only [wProgram, TM2.stepAux, h, List.head?_cons, List.tail_cons, hb, hb2,
     Option.isNone_some, Bool.cond_false, Option.getD_some, Function.update_idem,
     Function.update_self]
   rw [← h, upd_id]
@@ -1308,7 +1311,7 @@ theorem step_gdp_rmark (w : WSt) (s : WStk → List WSym) (xs : List WSym)
   rfl
 
 theorem wordFinish_run (sms tbl prev outer : List WSym) (w : WSt)
-    (houter : ∀ x ∈ outer.head?, x ≠ WSym.rmark) :
+    (houter : ∀ x ∈ outer.head?, x ≠ WSym.rmark ∧ x ≠ WSym.zmark) :
     ∃ (w' : WSt),
       RunsTo wProgram (2 * sms.length + tbl.length + 6)
         (wcfg .g18 w (wska [] sms.reverse prev sms.reverse outer [] [] tbl.reverse [] []))
@@ -1322,7 +1325,8 @@ theorem wordFinish_run (sms tbl prev outer : List WSym) (w : WSt)
     cases outer with
     | nil => exact ⟨_, step_gdp_nil _ _ (wska_at_cand ..)⟩
     | cons x xs =>
-      exact ⟨_, step_gdp_other _ _ x xs (wska_at_cand ..) (houter x (by simp))⟩
+      exact ⟨_, step_gdp_other _ _ x xs (wska_at_cand ..) (houter x (by simp)).1
+        (houter x (by simp)).2⟩
   have h1 := xfer_run (src := WStk.obk) (dst := WStk.cand) (self := WLbl.g19)
     (cont := WLbl.g20) (upd := fun w => { w with sym := none }) rfl (by decide) tbl.reverse wd
     (wska [] [] prev sms.reverse outer [] [] tbl.reverse [] []) rfl
@@ -1676,7 +1680,7 @@ theorem word_machine (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) 
     (NT ST SS KQ WG STL ME SLM SQ K LT SP SW : Nat) (cs : List Nat)
     (stores : List (List (List Bool))) (tab : Obligation.Table (Nat ⊕ Nat))
     (outer : List WSym) (w : WSt)
-    (houter : ∀ x ∈ outer.head?, x ≠ WSym.rmark)
+    (houter : ∀ x ∈ outer.head?, x ≠ WSym.rmark ∧ x ≠ WSym.zmark)
     (hW : ∀ r ∈ A.edges.map encEdge, r.length ≤ WG)
     (hKQ : ∀ p ∈ states, (encState p).length ≤ KQ)
     (hlenS : stores.length = states.length)
@@ -1730,7 +1734,7 @@ word — pointwise, in any order, which is `LayerDen`. -/
 theorem word_leadTable (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
     (NT ST SS KQ WG STL ME SLM SQ K LT SP SW : Nat) (word : List Nat)
     (stores : List (List (List Bool))) (outer : List WSym) (w : WSt)
-    (houter : ∀ x ∈ outer.head?, x ≠ WSym.rmark)
+    (houter : ∀ x ∈ outer.head?, x ≠ WSym.rmark ∧ x ≠ WSym.zmark)
     (hW : ∀ r ∈ A.edges.map encEdge, r.length ≤ WG)
     (hKQ : ∀ p ∈ states, (encState p).length ≤ KQ)
     (hlenS : stores.length = states.length)

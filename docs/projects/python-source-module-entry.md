@@ -1549,11 +1549,38 @@ Unchanged `testclasses9.py` runs with a stock builder and `TypeError`
 binding. Its initializer returns an integer; the existing initializer
 check raises `TypeError: __init__() should return None, not 'int'`. The
 allocated instance and its dictionary survive in the modeled heap,
-without publishing the call's destination. `testclasses2.py` still
-requires `type` as a base and an explicit metaclass keyword;
-`testclasses3.py` requires a `type` subclass with metaclass hooks; and
-`testclasses7.py` and `testclasses8.py` require `int` subclasses whose
-`__new__` returns a non-instance and thereby skips `__init__`.
+without publishing the call's destination. `testclasses7.py` and
+`testclasses8.py` require `int` subclasses whose `__new__` returns a
+non-instance and thereby skips `__init__`.
+
+### Direct no-hook `type` subclasses
+
+The module path checks a method-free, empty namespace body over the
+live stock `type` base, including when that value is reached through an
+alias. The resulting class has stock `type` layout, direct base `type`, and
+MRO `(result, type, object)`. Class identity and selected metaclass
+identity are stored separately. Metadata checks can compare `__class__`,
+`__base__`, `__bases__` and `__mro__` without exposing a general tuple of
+classes or running descriptor dispatch.
+
+For an object-layout class with zero or one checked base, the optional
+single `metaclass=Name` operand is read after the base. The winner is
+stock `type` or a live direct child with no methods or custom namespace
+entries. A child wins over stock `type` in either order; distinct children
+conflict before the body. The heap-backed base chain and its earlier
+metaclass links are rechecked. The winner inherits stock namespace
+preparation and type construction unchanged: the class body reads the
+reached `__name__` and performs only checked scalar assignments, then
+layout and MRO settle before allocation and publication. No custom
+namespace or hook is substituted with an ordinary dictionary or a no-op.
+
+Unchanged `testclasses2.py` completes with stock bindings. `M` is an
+instance of `type`, while `A` and `B` are instances of `M` even though `B`
+explicitly requests `type`. This does not admit the hooks in
+`testclasses3.py`, deeper `type` ancestry, multiple or starred bases with
+explicit metaclass keywords, multi-base inheritance through a selected
+child metaclass, class mutation, calls to the resulting metaclass or
+classes with a linked metaclass, or the general metaclass protocol.
 
 ### Checked three-argument stock `type`
 
