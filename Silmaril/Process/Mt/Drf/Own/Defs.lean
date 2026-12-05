@@ -74,14 +74,12 @@ These are the parametric names for what exact access extraction (`Task.x86Acc`,
 
 ## What remains for `Task.drfSc`
 
-Static ownership forbids transferring a byte between threads (handing a buffer over through a
-lock), which `Drf`'s `Cert` allows. The next obligation is the dynamic version: replace `own`
-by an invariant `R : MtCfg U.St γ sc.S → Owner → Prop` preserved by SC steps, under which
-ownership is taken from a thread only at its own synchronising steps (as `Drf.Cert.sync`), and
-show `Abs` is still a backward simulation. `AbsMem` and the flush and memory-replacement
-lemmas carry over unchanged; only the `owned` clause must follow the transfer. `Task.drfSc`
-itself, from `RaceFree` (no simultaneously enabled conflicting actions), needs in addition a
-first-race reordering argument, since `RaceFree` provides no ownership witness.
+`Task.drfSc` is false as stated (`Drf/Sync/Counter`); `Drf/Sync`'s `Task.drfScSync` is the
+corrected statement. Dynamic ownership, handed over at the giving thread's synchronising
+steps, is `Drf/Own/Dyn` (`DDisc`, `drfSc_dyn`), with an actual release/acquire transfer in
+`Drf/Own/Dyn/Example`. `Task.drfScSync` itself, from `RaceFree` (no simultaneously enabled
+conflicting actions), needs in addition a first-race reordering argument, since `RaceFree`
+provides no ownership witness.
 -/
 
 @[expose] public section

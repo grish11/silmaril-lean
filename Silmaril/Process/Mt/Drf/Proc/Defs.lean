@@ -126,7 +126,8 @@ def MtCfg.Drained {σ : Type} (C : MtCfg σ γ tso.S) : Prop := ∀ t, C.ms.buf 
 /-- A TSO configuration as an SC one (its shared memory). -/
 def MtCfg.ofTso {σ : Type} (C : MtCfg σ γ tso.S) : MtCfg σ γ sc.S := { C with ms := C.ms.mem }
 
-/-- **Open: DRF-SC for the process model.** -/
+/-- **DRF-SC for the process model, as first stated: false.** `Drf/Sync/Counter` refutes it
+(`not_drfSc`); `Drf/Sync`'s `Task.drfScSync` adds the missing premises. -/
 def Task.drfSc : Prop :=
   ∀ {γ : Type} (U : UIsa γ) (P : PrimTable γ) (base : Base γ) (C0 : MtCfg U.St γ sc.S)
     (C : MtCfg U.St γ tso.S),
