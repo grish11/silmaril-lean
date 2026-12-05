@@ -8,6 +8,7 @@ import Silmaril.Proofs.Computability.Pds.Store.Seq
 import Silmaril.Proofs.Computability.Pds.Store.Base
 import Silmaril.Proofs.Computability.Pds.Store.Cands
 import Silmaril.Proofs.Computability.Pds.Store.Rules
+import Silmaril.Proofs.Computability.Pds.Store.Iter
 
 public section
 
@@ -3305,7 +3306,7 @@ theorem roundTransfer_run (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ 
           (WSym.xmark :: (cp ++ WSym.ssep :: trailer)) [] []
           (edgeStore A.edges).reverse cst.reverse []))
         (wcfg .loop w' (wska [] [] (edgeStore A.edges) []
-          (cst ++ WSym.ssep :: (stateStore states ++ WSym.ssep
+          (cst ++ WSym.ssep :: WSym.imark :: (stateStore states ++ WSym.ssep
             :: (cp ++ WSym.ssep :: WSym.xmark :: trailer))) [] [] [] [] [])) :=
   Proofs.Computability.Pds.Store.roundTransfer_run states A cst cp trailer w hcp
 
@@ -3356,11 +3357,13 @@ theorem satRound_machine (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ N
             :: ((encListWith encRule sys.rules).map WSym.tok
               ++ (WSym.ssep :: WSym.xmark :: trailer)))) [] [] [] [] []))
         (wcfg .over w' (wsk [] [] (edgeStore es) []
-          (stateStore states ++ WSym.ssep :: ((encListWith encRule sys.rules).map WSym.tok
-            ++ WSym.ssep :: WSym.xmark :: trailer)) [])) ∧
+          (WSym.imark :: (stateStore states ++ WSym.ssep
+            :: ((encListWith encRule sys.rules).map WSym.tok
+              ++ WSym.ssep :: WSym.xmark :: trailer))) [])) ∧
       (∀ x, x ∈ es ↔ x ∈ (Saturation.satStep states sys A).edges) ∧
       (A.edges.Nodup → es.Nodup) ∧
-      (∀ e, e ∈ cands ↔ e ∈ Saturation.satCandidates states sys A) :=
+      (∀ e, e ∈ cands ↔ e ∈ Saturation.satCandidates states sys A) ∧
+      es = insertAll cands A.edges :=
   Proofs.Computability.Pds.Store.satRound_machine states A sys RB SC HD W trailer w hrule hHD
     hes hcs hstates hroots
 
@@ -3404,6 +3407,194 @@ theorem satRoundBound_def (SM SL RS CT SC HD AC RB K CP W NE NC : Nat) :
     satRoundBound SM SL RS CT SC HD AC RB K CP W NE NC
       = ruleListSetupBound SM SL RS CT + ruleListLoopBound SM SL RS CT SC HD AC RB K
         + roundTransferBound SM SL AC CP + unionBound W NE NC := rfl
+
+/-! ## The bounded iteration
+
+A round leaves its table on the store stack and, in the frame, the declaration records, the
+system's own canonically encoded rule list, the round's mark, the carried count and the trailer —
+the next round's entry with only the table region missing. The iteration's turn closes that gap:
+it moves the round's table **into** the frame in order, keeps the one encoded rule list, and reads
+one unit of the carried count to decide whether another round follows.
+
+The count is supplied **encoded**, as data on the frame. Generating it from the raw input is a
+different obligation and is not discharged here. -/
+
+/-- **Another round**: the round's table moved from the store stack into the frame in order, the
+rule list and the declarations handed back, and the count one unit shorter — the round entry
+again, with the store stack empty. -/
+theorem iterStep_run (states : List (Nat ⊕ Nat)) (sys : System Nat Nat) (m : Nat)
+    (tbl trailer : List WSym) (w : WSt) :
+    ∃ (j : Nat) (w' : WSt),
+      j ≤ iterDigBound (stateStore states).length
+            ((encListWith encRule sys.rules).map WSym.tok).length
+          + iterStepBound (stateStore states).length
+              ((encListWith encRule sys.rules).map WSym.tok).length tbl.length ∧
+      RunsTo wProgram j
+        (wcfg .it0 w (wsk [] [] tbl []
+          (iterFrame states sys ((encNat (m + 1)).map WSym.tok) trailer) []))
+        (wcfg .dv0 w' (wska [] [] [] []
+          (iterEntry states sys tbl ((encNat m).map WSym.tok) trailer) [] [] [] [] [])) :=
+  Proofs.Computability.Pds.Store.iterStep_run states sys m tbl trailer w
+
+/-- **The count spent**: the frame handed back exactly as it came, and the machine halts with the
+last round's table on the store stack. -/
+theorem iterStop_run (states : List (Nat ⊕ Nat)) (sys : System Nat Nat)
+    (tbl trailer : List WSym) (w : WSt) :
+    ∃ (j : Nat) (w' : WSt),
+      j ≤ iterDigBound (stateStore states).length
+            ((encListWith encRule sys.rules).map WSym.tok).length
+          + iterStopBound (stateStore states).length
+              ((encListWith encRule sys.rules).map WSym.tok).length ∧
+      RunsTo wProgram j
+        (wcfg .it0 w (wsk [] [] tbl []
+          (iterFrame states sys ((encNat 0).map WSym.tok) trailer) []))
+        (whlt w' (wsk [] [] tbl []
+          (iterFrame states sys ((encNat 0).map WSym.tok) trailer) [])) :=
+  Proofs.Computability.Pds.Store.iterStop_run states sys tbl trailer w
+
+/-- **One round's run, from the round theorem**: how a caller discharges `roundRuns` for a table,
+with the round's charge and the table's record bound supplied as caps for the candidate lists the
+round can produce. -/
+theorem roundRuns_of_satRound (states : List (Nat ⊕ Nat)) (sys : System Nat Nat)
+    (B : Automaton (Nat ⊕ Nat) Nat) (RB SC HD W RD TB : Nat) (trailer : List WSym)
+    (hrule : ∀ r ∈ sys.rules, ruleRuns states B RB SC r)
+    (hHD : ∀ r ∈ sys.rules, ((encNat r.source ++ encNat r.pop).map WSym.tok).length ≤ HD)
+    (hesW : ∀ x ∈ B.edges, (encEdge x).length ≤ W)
+    (hcs : ∀ r ∈ sys.rules, ∀ T ∈ Obligation.ruleSets states B r,
+      (encEdge ⟨Sum.inl r.source, r.pop, T⟩).length ≤ W)
+    (hstates : ∀ e ∈ B.edges, ∀ q ∈ e.targets, q ∈ states)
+    (hroots : ∀ r ∈ sys.rules, ∀ tg ∈ r.targets,
+      (Sum.inl tg.location : Nat ⊕ Nat) ∈ states)
+    (hnd : B.edges.Nodup)
+    (hRD : ∀ cs : List (Edge (Nat ⊕ Nat) Nat),
+      (∀ e, e ∈ cs ↔ e ∈ Saturation.satCandidates states sys B) →
+      satRoundBound (stateStore states).length (edgeStore B.edges).length
+          ((sys.rules.flatMap encRule).map WSym.tok).length sys.rules.length SC HD
+          (sys.rules.length * SC) RB sys.rules.length
+          ((encListWith encRule sys.rules).map WSym.tok).length W B.edges.length cs.length
+        ≤ RD)
+    (hTB : ∀ cs : List (Edge (Nat ⊕ Nat) Nat),
+      (∀ e, e ∈ cs ↔ e ∈ Saturation.satCandidates states sys B) →
+      (edgeStore (insertAll cs B.edges)).length ≤ TB) :
+    roundRuns states sys RD TB trailer B :=
+  Proofs.Computability.Pds.Store.roundRuns_of_satRound states sys B RB SC HD W RD TB trailer
+    hrule hHD hesW hcs hstates hroots hnd hRD hTB
+
+/-- **The bounded iteration.** For an arbitrary carried count, the machine runs exactly that many
+rounds — each against the table the previous one left, read from the frame as its own snapshot —
+and halts with the last round's table on the store stack and the frame, the one encoded rule list
+and the trailer handed back exactly as they came. What it leaves denotes
+`Saturation.saturate states sys A k`, member for member, duplicate-free and inside the uniform
+record bound `TB`.
+
+`RD` is one round's charge and `TB` the bound on the intermediate tables; both are uniform over
+the rounds, which is what `roundRuns` being assumed for every table the iteration reaches
+means. -/
+theorem satIter_machine (states : List (Nat ⊕ Nat)) (sys : System Nat Nat)
+    (A : Automaton (Nat ⊕ Nat) Nat) (RD TB k : Nat) (trailer : List WSym) (w : WSt)
+    (P : Automaton (Nat ⊕ Nat) Nat → Prop)
+    (hruns : ∀ B, P B → roundRuns states sys RD TB trailer B)
+    (hclosed : ∀ (B : Automaton (Nat ⊕ Nat) Nat) (es : List (Edge (Nat ⊕ Nat) Nat)), P B →
+      (∀ x, x ∈ es ↔ x ∈ (Saturation.satStep states sys B).edges) → es.Nodup →
+      (edgeStore es).length ≤ TB → P ⟨es, B.final⟩)
+    (hA : P A) (hnd : A.edges.Nodup) (hTB : (edgeStore A.edges).length ≤ TB) :
+    ∃ (j : Nat) (w' : WSt) (es : List (Edge (Nat ⊕ Nat) Nat)),
+      j ≤ satIterBound (stateStore states).length
+            ((encListWith encRule sys.rules).map WSym.tok).length TB RD k ∧
+      RunsTo wProgram j
+        (wcfg .it0 w (wsk [] [] (edgeStore A.edges) []
+          (iterFrame states sys ((encNat k).map WSym.tok) trailer) []))
+        (whlt w' (wsk [] [] (edgeStore es) []
+          (iterFrame states sys ((encNat 0).map WSym.tok) trailer) [])) ∧
+      (∀ x, x ∈ es ↔ x ∈ (Saturation.saturate states sys A k).edges) ∧
+      es.Nodup ∧ (edgeStore es).length ≤ TB :=
+  Proofs.Computability.Pds.Store.satIter_machine states sys A RD TB k trailer w P hruns hclosed
+    hA hnd hTB
+
+/-- **And a sufficient count needs no stability test.** If the rounds have stopped changing the
+table by round `k` — which is what a fixed sufficient bound buys — then what the machine leaves
+holds every edge of **every** later round: another round adds nothing.
+
+This is a conditional statement about `Saturation.saturate`. It assumes the stability; it does not
+decide it, and it is not a reachability or acceptance claim. -/
+theorem satIter_fixed (states : List (Nat ⊕ Nat)) (sys : System Nat Nat)
+    (A : Automaton (Nat ⊕ Nat) Nat) (k : Nat) (es : List (Edge (Nat ⊕ Nat) Nat))
+    (hes : ∀ x, x ∈ es ↔ x ∈ (Saturation.saturate states sys A k).edges)
+    (hstable : ∀ x ∈ (Saturation.satStep states sys (Saturation.saturate states sys A k)).edges,
+      x ∈ (Saturation.saturate states sys A k).edges) :
+    ∀ (n : Nat) (x : Edge (Nat ⊕ Nat) Nat),
+      x ∈ (Saturation.saturate states sys A (k + n)).edges → x ∈ es :=
+  Proofs.Computability.Pds.Store.satIter_fixed states sys A k es hes hstable
+
+/-- **At the finite-universe bound, what the machine leaves is the fixed point.** The edge
+universe over the declared states and the system's letters is finite, and
+`Saturation.satClosed_saturate_of_le` says every round at or past
+`|states| · (|letters| · 2 ^ |states|)` is saturated for the system. Carry that many rounds and
+the table the machine halts with denotes a `Saturation.SatClosed` automaton, member for member —
+no stability test needed, which is what a valid fixed bound buys.
+
+This bounds **rounds**. It is not a time bound, not a reachability claim and not a
+complexity-class claim: the fuel is still supplied encoded, and the work inside a round is charged
+separately by `RD`. -/
+theorem satIter_satClosed (states : List (Nat ⊕ Nat)) (letters : List Nat)
+    (sys : System Nat Nat) (A : Automaton (Nat ⊕ Nat) Nat) (RD TB K : Nat)
+    (trailer : List WSym) (w : WSt) (P : Automaton (Nat ⊕ Nat) Nat → Prop)
+    (hruns : ∀ B, P B → roundRuns states sys RD TB trailer B)
+    (hclosed : ∀ (B : Automaton (Nat ⊕ Nat) Nat) (es : List (Edge (Nat ⊕ Nat) Nat)), P B →
+      (∀ x, x ∈ es ↔ x ∈ (Saturation.satStep states sys B).edges) → es.Nodup →
+      (edgeStore es).length ≤ TB → P ⟨es, B.final⟩)
+    (hA : P A) (hnd : A.edges.Nodup) (hTB : (edgeStore A.edges).length ≤ TB)
+    (huniv : ∀ e ∈ A.edges, e ∈ Saturation.candidateEdges states letters)
+    (hsource : ∀ r ∈ sys.rules, (Sum.inl r.source : Nat ⊕ Nat) ∈ states)
+    (hpop : ∀ r ∈ sys.rules, r.pop ∈ letters)
+    (hroots : ∀ r ∈ sys.rules, ∀ tg ∈ r.targets,
+      (Sum.inl tg.location : Nat ⊕ Nat) ∈ states)
+    (hK : states.length * (letters.length * 2 ^ states.length) ≤ K) :
+    ∃ (j : Nat) (w' : WSt) (es : List (Edge (Nat ⊕ Nat) Nat)),
+      j ≤ satIterBound (stateStore states).length
+            ((encListWith encRule sys.rules).map WSym.tok).length TB RD K ∧
+      RunsTo wProgram j
+        (wcfg .it0 w (wsk [] [] (edgeStore A.edges) []
+          (iterFrame states sys ((encNat K).map WSym.tok) trailer) []))
+        (whlt w' (wsk [] [] (edgeStore es) []
+          (iterFrame states sys ((encNat 0).map WSym.tok) trailer) [])) ∧
+      (∀ x, x ∈ es ↔ x ∈ (Saturation.saturate states sys A K).edges) ∧
+      Saturation.SatClosed sys (Saturation.saturate states sys A K) ∧
+      es.Nodup ∧ (edgeStore es).length ≤ TB :=
+  Proofs.Computability.Pds.Store.satIter_satClosed states letters sys A RD TB K trailer w P
+    hruns hclosed hA hnd hTB huniv hsource hpop hroots hK
+
+theorem iterDigBound_def (SM CP : Nat) : iterDigBound SM CP = SM + CP + 4 := rfl
+
+theorem iterStepBound_def (SM CP TB : Nat) :
+    iterStepBound SM CP TB = SM + CP + 2 * TB + 7 := rfl
+
+theorem iterStopBound_def (SM CP : Nat) : iterStopBound SM CP = SM + CP + 5 := rfl
+
+theorem satIterBound_def (SM CP TB RD K : Nat) :
+    satIterBound SM CP TB RD K
+      = K * (iterDigBound SM CP + iterStepBound SM CP TB + RD + 1)
+        + (iterDigBound SM CP + iterStopBound SM CP) := rfl
+
+/-! ### What the iteration does not do
+
+`satIter_machine` runs **exactly the rounds the carried count carries**, and `satIter_fixed` says
+what a sufficient count buys. What is still not built, named:
+
+1. **The count, from the raw input.** The fuel is supplied encoded, as data on the frame. A
+   machine that *computes* the finite-universe round count from the system and the state list is
+   not written; `satIter_satClosed` takes it as a hypothesis (`hK`) and the distinction is
+   deliberate — `satIter_machine` claims only as many rounds as it is given.
+2. **Deciding stability.** Comparing two tables on the machine is not built, and it is not
+   needed: `satIter_satClosed` reaches `Saturation.SatClosed` at the finite-universe count, which
+   is what a valid fixed sufficient bound buys. `satIter_fixed` is the general form, conditional
+   on stability it does not decide.
+3. **Acceptance.** The tabulated check on the fixed point is
+   [`Checker.valid_reach_iff`](../../../docs/projects/pds-encoded-checker.md)'s business, and
+   nothing here decides it.
+
+None of 1–3 is built, and nothing claims them. No fixed point is computed, no full reachability
+and no complexity-class claim. -/
 
 /-! ### What the round does not do
 

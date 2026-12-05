@@ -251,7 +251,35 @@ theorem length_edges_le {A : Automaton S Γ} {states : List S} {letters : List �
   rw [← length_candidateEdges states letters]
   exact hnodup.length_le_of_subset hsub
 
+
+/-! ## Edge membership is all a round reads
+
+`Automaton.Leads` mentions the automaton only through `e ∈ A.edges`, so two tables with the same
+edge **members** lead to the same obligation sets and propose the same candidates. That is what
+makes one round's output usable as the next round's input: a machine that inserts the candidates
+one record at a time leaves a table that is member-equal to `satStep`'s, not equal to it. -/
+
+omit [DecidableEq S] [DecidableEq Γ] in
+theorem leads_edges_congr {B C : Automaton S Γ} (h : ∀ x, x ∈ B.edges ↔ x ∈ C.edges) :
+    ∀ (w : List Γ) (q : S) (T : List S), B.Leads q w T → C.Leads q w T := by
+  intro w
+  induction w with
+  | nil =>
+    intro q T hL
+    rw [leads_nil_iff] at hL
+    subst hL
+    exact .nil
+  | cons γ w ih =>
+    intro q T hL
+    cases hL with
+    | cons e he hsrc hlet hparts =>
+      refine Automaton.Leads.cons e ((h e).1 he) hsrc hlet ?_
+      rw [leadsEach_iff_forall₂] at hparts ⊢
+      exact hparts.imp (fun a b hab => ih a b hab)
+
 end Executable
+
+
 
 /-! ## The saturation round -/
 
@@ -521,6 +549,72 @@ theorem satClosed_saturate_of_le {states : List (P ⊕ X)} {letters : List Γ}
   exact satClosed_of_satStep_subset (targets_states_saturate hA hsource hpop k) hroots hsub
 
 end Saturation
+
+section Congr
+
+variable {P : Type u} {X : Type u}
+variable [DecidableEq P] [DecidableEq X] [DecidableEq Γ]
+
+/-- **The candidates a round proposes depend only on the table's members.** -/
+theorem satCandidates_mem_congr {states : List (P ⊕ X)} {s : System P Γ}
+    {B C : Automaton (P ⊕ X) Γ} (h : ∀ x, x ∈ B.edges ↔ x ∈ C.edges)
+    (e : Edge (P ⊕ X) Γ) :
+    e ∈ satCandidates states s B ↔ e ∈ satCandidates states s C := by
+  rw [mem_satCandidates_iff, mem_satCandidates_iff]
+  constructor
+  · rintro ⟨r, hr, parts, hp, he⟩
+    exact ⟨r, hr, parts, hp.imp (fun a b hab => leads_edges_congr h _ _ _ hab), he⟩
+  · rintro ⟨r, hr, parts, hp, he⟩
+    exact ⟨r, hr, parts, hp.imp
+      (fun a b hab => leads_edges_congr (fun x => (h x).symm) _ _ _ hab), he⟩
+
+/-- **And so does one round's table.** -/
+theorem satStep_mem_congr {states : List (P ⊕ X)} {s : System P Γ}
+    {B C : Automaton (P ⊕ X) Γ} (h : ∀ x, x ∈ B.edges ↔ x ∈ C.edges)
+    (x : Edge (P ⊕ X) Γ) :
+    x ∈ (satStep states s B).edges ↔ x ∈ (satStep states s C).edges := by
+  show x ∈ satCandidates states s B ∪ B.edges ↔ x ∈ satCandidates states s C ∪ C.edges
+  rw [List.mem_union_iff, List.mem_union_iff, satCandidates_mem_congr h x, h x]
+
+/-- **And so do any number of rounds.** -/
+theorem saturate_mem_congr {states : List (P ⊕ X)} {s : System P Γ} :
+    ∀ (n : Nat) {B C : Automaton (P ⊕ X) Γ}, (∀ x, x ∈ B.edges ↔ x ∈ C.edges) →
+      ∀ x, x ∈ (saturate states s B n).edges ↔ x ∈ (saturate states s C n).edges := by
+  intro n
+  induction n with
+  | zero => intro B C h x; exact h x
+  | succ n ih =>
+    intro B C h x
+    exact satStep_mem_congr (fun y => ih h y) x
+
+/-- **One round, then the rest**: the machine runs a round and iterates on what it leaves, which
+is the same automaton as iterating and then rounding. -/
+theorem saturate_succ_shift {states : List (P ⊕ X)} {s : System P Γ} :
+    ∀ (n : Nat) (A : Automaton (P ⊕ X) Γ),
+      saturate states s A (n + 1) = saturate states s (satStep states s A) n := by
+  intro n
+  induction n with
+  | zero => intro A; rfl
+  | succ n ih =>
+    intro A
+    show satStep states s (saturate states s A (n + 1)) = _
+    rw [ih A]
+    rfl
+
+/-- **Rounds compose**: `k + n` rounds are `n` rounds on what `k` rounds leave. -/
+theorem saturate_add {states : List (P ⊕ X)} {s : System P Γ} :
+    ∀ (n k : Nat) (A : Automaton (P ⊕ X) Γ),
+      saturate states s A (k + n) = saturate states s (saturate states s A k) n := by
+  intro n
+  induction n with
+  | zero => intro k A; rfl
+  | succ n ih =>
+    intro k A
+    show satStep states s (saturate states s A (k + n)) = _
+    rw [ih k A]
+    rfl
+
+end Congr
 
 /-! ## The correctness direction: reachability implies acceptance -/
 

@@ -129,6 +129,49 @@ theorem mem_satCandidates_iff {states : List (P ⊕ X)} {s : System P Γ}
         e = ⟨Sum.inl r.source, r.pop, canon states parts.flatten⟩ :=
   Proofs.Computability.Pds.Saturation.mem_satCandidates_iff
 
+/-! ### Edge membership is all a round reads
+
+`Automaton.Leads` mentions the automaton only through `e ∈ A.edges`, so two tables with the same
+edge **members** propose the same candidates and leave the same round. That is what makes one
+round's output usable as the next round's input: a machine that inserts the candidates one record
+at a time leaves a table that is member-equal to `satStep`'s, not equal to it. -/
+
+omit [DecidableEq Γ] in
+theorem leads_edges_congr {B C : Automaton S Γ} (h : ∀ x, x ∈ B.edges ↔ x ∈ C.edges)
+    (w : List Γ) (q : S) (T : List S) (hL : B.Leads q w T) : C.Leads q w T :=
+  Proofs.Computability.Pds.Saturation.leads_edges_congr h w q T hL
+
+theorem satCandidates_mem_congr {states : List (P ⊕ X)} {s : System P Γ}
+    {B C : Automaton (P ⊕ X) Γ} (h : ∀ x, x ∈ B.edges ↔ x ∈ C.edges)
+    (e : Edge (P ⊕ X) Γ) :
+    e ∈ satCandidates states s B ↔ e ∈ satCandidates states s C :=
+  Proofs.Computability.Pds.Saturation.satCandidates_mem_congr h e
+
+theorem satStep_mem_congr {states : List (P ⊕ X)} {s : System P Γ}
+    {B C : Automaton (P ⊕ X) Γ} (h : ∀ x, x ∈ B.edges ↔ x ∈ C.edges)
+    (x : Edge (P ⊕ X) Γ) :
+    x ∈ (satStep states s B).edges ↔ x ∈ (satStep states s C).edges :=
+  Proofs.Computability.Pds.Saturation.satStep_mem_congr h x
+
+theorem saturate_mem_congr {states : List (P ⊕ X)} {s : System P Γ} (n : Nat)
+    {B C : Automaton (P ⊕ X) Γ} (h : ∀ x, x ∈ B.edges ↔ x ∈ C.edges)
+    (x : Edge (P ⊕ X) Γ) :
+    x ∈ (saturate states s B n).edges ↔ x ∈ (saturate states s C n).edges :=
+  Proofs.Computability.Pds.Saturation.saturate_mem_congr n h x
+
+/-- **Rounds compose**: `k + n` rounds are `n` rounds on what `k` rounds leave. -/
+theorem saturate_add {states : List (P ⊕ X)} {s : System P Γ} (n k : Nat)
+    (A : Automaton (P ⊕ X) Γ) :
+    saturate states s A (k + n) = saturate states s (saturate states s A k) n :=
+  Proofs.Computability.Pds.Saturation.saturate_add n k A
+
+/-- **One round, then the rest**: rounding and then iterating is iterating and then rounding, so
+a machine that runs a round and loops on what it leaves computes `saturate`. -/
+theorem saturate_succ_shift {states : List (P ⊕ X)} {s : System P Γ} (n : Nat)
+    (A : Automaton (P ⊕ X) Γ) :
+    saturate states s A (n + 1) = saturate states s (satStep states s A) n :=
+  Proofs.Computability.Pds.Saturation.saturate_succ_shift n A
+
 /-- **The empty branch set, explicitly.** A rule with no targets contributes an edge with an
 empty obligation set, which accepts whatever follows — matching the rule's own vacuous
 reachability. -/

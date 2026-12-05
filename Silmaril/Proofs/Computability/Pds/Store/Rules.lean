@@ -1139,7 +1139,7 @@ theorem roundTransfer_run (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ 
           (WSym.xmark :: (cp ++ WSym.ssep :: trailer)) [] []
           (edgeStore A.edges).reverse cst.reverse []))
         (wcfg .loop w' (wska [] [] (edgeStore A.edges) []
-          (cst ++ WSym.ssep :: (stateStore states ++ WSym.ssep
+          (cst ++ WSym.ssep :: WSym.imark :: (stateStore states ++ WSym.ssep
             :: (cp ++ WSym.ssep :: WSym.xmark :: trailer))) [] [] [] [] [])) := by
   have h0 := step_dfm_round w
     (wska [] [WSym.tok Tok.s] [] (stateStore states).reverse
@@ -1194,8 +1194,8 @@ theorem roundTransfer_run (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ 
       (WSym.ssep :: (cp ++ WSym.ssep :: WSym.xmark :: trailer)) [] []
       (edgeStore A.edges).reverse cst.reverse []) rfl
   simp only [wska_at_cand, wska_sbk, wska_cand, List.reverse_reverse] at h8
-  have h9 := step_pushc (k := WStk.cand) (x := WSym.ssep) (L := WLbl.rn8) (L' := WLbl.rn9) rfl
-    w8
+  have h9 := step_push2 (k := WStk.cand) (x := WSym.imark) (y := WSym.ssep) (L := WLbl.rn8)
+    (L' := WLbl.rn9) rfl w8
     (wska [] [] [] []
       (stateStore states ++ WSym.ssep :: (cp ++ WSym.ssep :: WSym.xmark :: trailer)) [] []
       (edgeStore A.edges).reverse cst.reverse [])
@@ -1203,7 +1203,7 @@ theorem roundTransfer_run (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ 
   obtain ⟨w10, h10⟩ := xfer_cfg (src := WStk.npre) (dst := WStk.cand) (self := WLbl.rn9)
     (cont := WLbl.rn10) (upd := fun w => { w with sym := none }) rfl (by decide) cst.reverse w8
     (wska [] [] [] []
-      (WSym.ssep :: (stateStore states ++ WSym.ssep
+      (WSym.ssep :: WSym.imark :: (stateStore states ++ WSym.ssep
         :: (cp ++ WSym.ssep :: WSym.xmark :: trailer))) [] []
       (edgeStore A.edges).reverse cst.reverse []) rfl
   simp only [wska_at_cand, wska_npre, wska_cand, List.reverse_reverse] at h10
@@ -1211,7 +1211,7 @@ theorem roundTransfer_run (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ 
     (cont := WLbl.loop) (upd := fun w => { w with sym := none }) rfl (by decide)
     (edgeStore A.edges).reverse w10
     (wska [] [] [] []
-      (cst ++ WSym.ssep :: (stateStore states ++ WSym.ssep
+      (cst ++ WSym.ssep :: WSym.imark :: (stateStore states ++ WSym.ssep
         :: (cp ++ WSym.ssep :: WSym.xmark :: trailer))) [] []
       (edgeStore A.edges).reverse [] []) rfl
   simp only [wska_at_str, wska_obk, wska_str, List.reverse_reverse, List.append_nil] at h11
@@ -1291,11 +1291,13 @@ theorem satRound_machine (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ N
             :: ((encListWith encRule sys.rules).map WSym.tok
               ++ (WSym.ssep :: WSym.xmark :: trailer)))) [] [] [] [] []))
         (wcfg .over w' (wsk [] [] (edgeStore es) []
-          (stateStore states ++ WSym.ssep :: ((encListWith encRule sys.rules).map WSym.tok
-            ++ WSym.ssep :: WSym.xmark :: trailer)) [])) ∧
+          (WSym.imark :: (stateStore states ++ WSym.ssep
+            :: ((encListWith encRule sys.rules).map WSym.tok
+              ++ WSym.ssep :: WSym.xmark :: trailer))) [])) ∧
       (∀ x, x ∈ es ↔ x ∈ (Saturation.satStep states sys A).edges) ∧
       (A.edges.Nodup → es.Nodup) ∧
-      (∀ e, e ∈ cands ↔ e ∈ Saturation.satCandidates states sys A) := by
+      (∀ e, e ∈ cands ↔ e ∈ Saturation.satCandidates states sys A) ∧
+      es = insertAll cands A.edges := by
   obtain ⟨j1, w1, cands, hj1, h1, hmem, hcan, hsz⟩ :=
     ruleList_prefix states A sys RB SC HD WSym.xmark trailer w hrule hHD
   have hmemsat : ∀ e, e ∈ cands ↔ e ∈ Saturation.satCandidates states sys A :=
@@ -1304,14 +1306,15 @@ theorem satRound_machine (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ N
     ((encListWith encRule sys.rules).map WSym.tok) trailer w1
     (map_tok_ne_mark _ WSym.ssep (by intro t hc; exact absurd hc (by simp)))
   obtain ⟨j3, w3, hj3, h3⟩ := union_edges_tail W cands A.edges
-    (stateStore states ++ WSym.ssep :: ((encListWith encRule sys.rules).map WSym.tok
-      ++ WSym.ssep :: WSym.xmark :: trailer)) w2 hes
+    (WSym.imark :: (stateStore states ++ WSym.ssep
+      :: ((encListWith encRule sys.rules).map WSym.tok
+        ++ WSym.ssep :: WSym.xmark :: trailer))) w2 hes
     (by
       intro x hx
       obtain ⟨r, hr, T, hT, hxe⟩ := hmem x |>.1 hx
       rw [hxe]
       exact hcs r hr T hT)
-  refine ⟨j1 + (j2 + j3), w3, insertAll cands A.edges, cands, ?_, ?_, ?_, ?_, hmemsat⟩
+  refine ⟨j1 + (j2 + j3), w3, insertAll cands A.edges, cands, ?_, ?_, ?_, ?_, hmemsat, rfl⟩
   · have hmono : roundTransferBound (stateStore states).length (edgeStore A.edges).length
           (edgeStore cands).length ((encListWith encRule sys.rules).map WSym.tok).length
         ≤ roundTransferBound (stateStore states).length (edgeStore A.edges).length

@@ -130,11 +130,15 @@ inductive WSym where
   driver's finish reads it and hands the candidate records and the frozen snapshot to the union
   loop — one whole saturation round — instead of halting. -/
   | xmark
+  /-- **The iteration's own mark**, written above the frame the round's transfer rebuilds: the
+  union loop's exit reads it and the round's table is carried back to the round entry, one unit of
+  the carried count spent, instead of the exit halting. -/
+  | imark
   deriving DecidableEq, Repr
 
 instance : Fintype WSym where
   elems := {.sep, .ssep, .esep, .kmark, .qmark, .dmark, .bmark, .gmark, .tmark, .smark,
-    .lmark, .wmark, .nmark, .jmark, .rmark, .amark, .omark, .hmark, .pmark, .xmark, .tok .u,
+    .lmark, .wmark, .nmark, .jmark, .rmark, .amark, .omark, .hmark, .pmark, .xmark, .imark, .tok .u,
     .tok .s, .tok .l, .tok .r}
   complete := by
     intro x
@@ -159,6 +163,7 @@ instance : Fintype WSym where
     | hmark => simp
     | pmark => simp
     | xmark => simp
+    | imark => simp
     | tok t => cases t <;> simp
 
 instance : Inhabited WSym := ⟨.sep⟩
@@ -947,6 +952,39 @@ inductive WLbl where
   /-- and the frozen snapshot laid on the store stack, where it becomes the round's mutable
   table. -/
   | rn10
+  /-- **The iteration's own turn**: the declaration records parked, -/
+  | it0
+  /-- the system's rule list parked, -/
+  | it1
+  /-- the round's mark dropped, -/
+  | it2
+  /-- and one unit of the carried count read — spent, another round follows; the count's
+  terminator, and the iteration stops. -/
+  | it3
+  /-- **Another round**: the round's mark and the frame's own separator written back, -/
+  | it4
+  /-- the rule list back, -/
+  | it5
+  /-- the table region's separator, -/
+  | it6
+  /-- the round's table turned around -/
+  | it7
+  /-- and laid in the frame **in order**, where the next round reads it as its snapshot, -/
+  | it8
+  /-- the declarations' separator, -/
+  | it9
+  /-- and the declaration records back: the round entry again, with the store stack empty. -/
+  | it10
+  /-- **The count spent**: the round's mark and the frame's separator written back, -/
+  | ith0
+  /-- the rule list back, -/
+  | ith1
+  /-- the declarations' separator, -/
+  | ith2
+  /-- the declaration records back, -/
+  | ith3
+  /-- and the machine halts, the last round's table on the store stack. -/
+  | ith4
   /-- **A rule is done**: the declaration records parked, -/
   | dr0
   /-- the frozen table parked, -/
@@ -1035,7 +1073,9 @@ instance : Fintype WLbl where
     .lh3, .lh4, .lh5, .n11a, .n11b, .n11c, .lhd, .cq0, .cq1, .cq2, .cq3, .cq4, .cq5, .cq6,
     .cq7, .cs0, .cs1, .ce1, .ce2, .ce3, .ce4, .ce5, .ce6, .ce6b, .ce7, .ce8, .ce9, .csf,
     .csf2, .csf3, .dv0, .dv1, .ds2, .ds3, .ds4, .ds5, .ds6, .ds7, .ds8, .ds9, .ds10, .ds11,
-    .dfm, .rn0, .rn1, .rn2, .rn3, .rn4, .rn5, .rn6, .rn7, .rn8, .rn9, .rn10, .dr0, .dr1, .dr2, .dr3, .dr4, .dv2, .dv3, .dv4, .dv5, .dv6,
+    .dfm, .rn0, .rn1, .rn2, .rn3, .rn4, .rn5, .rn6, .rn7, .rn8, .rn9, .rn10, .it0, .it1,
+    .it2, .it3, .it4, .it5, .it6, .it7, .it8, .it9, .it10, .ith0, .ith1, .ith2, .ith3, .ith4,
+    .dr0, .dr1, .dr2, .dr3, .dr4, .dv2, .dv3, .dv4, .dv5, .dv6,
     .dv7, .dv8, .dv9, .dv10, .dv11, .dv12, .dv13, .dv14, .df0, .df1, .df2, .df3, .df4, .df5,
     .df6, .df7, .df8, .df9, .df10, .df11}
   complete := by intro x; cases x <;> decide
@@ -1389,8 +1429,10 @@ def wProgram : WLbl → TM2.Stmt wAlph WLbl WSt
                 (TM2.Stmt.goto fun _ => .c4)
                 (TM2.Stmt.branch (fun w => w.sym == some .omark)
                   (TM2.Stmt.goto fun _ => .lpz)
-                  (TM2.Stmt.push .cand (fun w => w.sym.getD .ssep)
-                    (TM2.Stmt.goto fun _ => .f1))))))))
+                  (TM2.Stmt.branch (fun w => w.sym == some .imark)
+                    (TM2.Stmt.goto fun _ => .it0)
+                    (TM2.Stmt.push .cand (fun w => w.sym.getD .ssep)
+                      (TM2.Stmt.goto fun _ => .f1)))))))))
   | .f1 => xfer .str .cbk .f1 .f2 (fun w => { w with sym := none })
   | .f2 => xfer .cbk .out .f2 .f3 (fun w => { w with sym := none })
   | .f3 => scanStore .cand .cbk .f3 .f3b
@@ -1954,9 +1996,31 @@ def wProgram : WLbl → TM2.Stmt wAlph WLbl WSt
   | .rn5 => xfer .cbk .cand .rn5 .rn6 (fun w => { w with sym := none })
   | .rn6 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .rn7)
   | .rn7 => xfer .sbk .cand .rn7 .rn8 (fun w => { w with sym := none })
-  | .rn8 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .rn9)
+  | .rn8 => TM2.Stmt.push .cand (fun _ => .imark)
+      (TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .rn9))
   | .rn9 => xfer .npre .cand .rn9 .rn10 (fun w => { w with sym := none })
   | .rn10 => xfer .obk .str .rn10 .loop (fun w => { w with sym := none })
+  | .it0 => scanStore .cand .sbk .it0 .it1
+  | .it1 => scanStore .cand .cbk .it1 .it2
+  | .it2 => TM2.Stmt.pop .cand (fun w v => { w with sym := v }) (TM2.Stmt.goto fun _ => .it3)
+  | .it3 => TM2.Stmt.pop .cand (fun w v => { w with sym := v })
+      (TM2.Stmt.branch (fun w => w.sym == some (.tok .u))
+        (TM2.Stmt.goto fun _ => .it4)
+        (TM2.Stmt.push .cand (fun w => w.sym.getD (.tok .s)) (TM2.Stmt.goto fun _ => .ith0)))
+  | .it4 => TM2.Stmt.push .cand (fun _ => .xmark)
+      (TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .it5))
+  | .it5 => xfer .cbk .cand .it5 .it6 (fun w => { w with sym := none })
+  | .it6 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .it7)
+  | .it7 => xfer .str .npre .it7 .it8 (fun w => { w with sym := none })
+  | .it8 => xfer .npre .cand .it8 .it9 (fun w => { w with sym := none })
+  | .it9 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .it10)
+  | .it10 => xfer .sbk .cand .it10 .dv0 (fun w => { w with sym := none })
+  | .ith0 => TM2.Stmt.push .cand (fun _ => .xmark)
+      (TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .ith1))
+  | .ith1 => xfer .cbk .cand .ith1 .ith2 (fun w => { w with sym := none })
+  | .ith2 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .ith3)
+  | .ith3 => xfer .sbk .cand .ith3 .ith4 (fun w => { w with sym := none })
+  | .ith4 => TM2.Stmt.halt
   | .dr0 => scanStore .cand .sbk .dr0 .dr1
   | .dr1 => scanStore .cand .obk .dr1 .dr2
   | .dr2 => dropNum .cand .dr2 .dr3
@@ -2716,6 +2780,41 @@ def satRoundBound (SM SL RS CT SC HD AC RB K CP W NE NC : Nat) : Nat :=
   ruleListSetupBound SM SL RS CT + ruleListLoopBound SM SL RS CT SC HD AC RB K
     + roundTransferBound SM SL AC CP + unionBound W NE NC
 
+/-- **The frame a round of the iteration starts from**: the declaration records, the table it
+reads as its snapshot, the system's own canonically encoded counted rule list, the round's mark,
+the carried count and the trailer. `CP` below is the rule list's length. -/
+def iterEntry (states : List (Nat ⊕ Nat)) (sys : System Nat Nat) (tbl fuel trailer : List WSym) :
+    List WSym :=
+  stateStore states ++ WSym.ssep :: (tbl ++ WSym.ssep
+    :: ((encListWith encRule sys.rules).map WSym.tok ++ WSym.ssep :: WSym.xmark
+      :: (fuel ++ WSym.ssep :: trailer)))
+
+/-- **And the frame between rounds**, with the table on the store stack instead of in it: what
+the union loop's exit leaves and what the iteration's turn reads. -/
+def iterFrame (states : List (Nat ⊕ Nat)) (sys : System Nat Nat) (fuel trailer : List WSym) :
+    List WSym :=
+  stateStore states ++ WSym.ssep :: ((encListWith encRule sys.rules).map WSym.tok
+    ++ WSym.ssep :: WSym.xmark :: (fuel ++ WSym.ssep :: trailer))
+
+/-- **The iteration's own dig**: the declarations and the rule list parked, the round's mark
+dropped and one symbol of the carried count read. -/
+def iterDigBound (SM CP : Nat) : Nat := SM + CP + 4
+
+/-- **One more round**: the frame rebuilt with the round's table laid in it **in order**, where
+the next round reads it as its snapshot. `TB` is the table's own store. -/
+def iterStepBound (SM CP TB : Nat) : Nat := SM + CP + 2 * TB + 7
+
+/-- **The count spent**: the frame handed back, the last round's table left on the store
+stack. -/
+def iterStopBound (SM CP : Nat) : Nat := SM + CP + 5
+
+/-- **The bounded iteration**: one dig, one rebuild, one whole round and the union loop's own
+dispatch per unit of the carried count, then the count found spent. `RD` is one round's charge,
+uniform over the tables the rounds produce. -/
+def satIterBound (SM CP TB RD K : Nat) : Nat :=
+  K * (iterDigBound SM CP + iterStepBound SM CP TB + RD + 1)
+    + (iterDigBound SM CP + iterStopBound SM CP)
+
 /-- **What one rule's run is charged against**, stated once so that a whole list of rules can be
 run under a single hypothesis: every cap the per-rule machinery needs, for every target of the
 rule. This is exactly `ruleCandidates_machine`'s own hypothesis. -/
@@ -2765,5 +2864,27 @@ def ruleRuns (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat) (RB
       (edgeStore cands).length ≤ SC ∧
       (∀ e ∈ cands, e.source = Sum.inl r.source ∧ e.letter = r.pop
         ∧ ∃ T, e.targets = Saturation.canon states T)
+
+/-- **What the iteration asks of one round**: from the frame a round starts in — the declaration
+records, this table as its snapshot, the system's own counted rule list, the round's mark, the
+carried count and the trailer — the machine reaches the union loop's exit within `RD` transitions
+and leaves a table that is `Saturation.satStep`'s, member for member, duplicate-free and inside
+`TB` symbols, with the frame handed back and the iteration's own mark on top of it.
+
+This is `satRound_machine`'s own conclusion, named so that the iteration's induction can take it
+as a hypothesis for **every** table its rounds produce — which is what makes the charge `RD` and
+the record bound `TB` uniform over the rounds. -/
+def roundRuns (states : List (Nat ⊕ Nat)) (sys : System Nat Nat) (RD TB : Nat)
+    (trailer : List WSym) (B : Automaton (Nat ⊕ Nat) Nat) : Prop :=
+  ∀ (fuel : List WSym) (w : WSt),
+    ∃ (j : Nat) (w' : WSt) (es : List (Edge (Nat ⊕ Nat) Nat)),
+      j ≤ RD ∧
+      RunsTo wProgram j
+        (wcfg .dv0 w (wska [] [] [] []
+          (iterEntry states sys (edgeStore B.edges) fuel trailer) [] [] [] [] []))
+        (wcfg .over w' (wsk [] [] (edgeStore es) []
+          (WSym.imark :: iterFrame states sys fuel trailer) [])) ∧
+      (∀ x, x ∈ es ↔ x ∈ (Saturation.satStep states sys B).edges) ∧
+      es.Nodup ∧ (edgeStore es).length ≤ TB
 
 end Silmaril.Computability.Pds.Store
