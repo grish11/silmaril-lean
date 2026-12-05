@@ -10,7 +10,9 @@ A constant or state predicate is also a formula. A raw action is rejected
 in a formula position. `lowerStatement` selects an anonymous, proof-free
 theorem expression at its resolved module-unit site. Each selector uses
 the core data fragment by default and also accepts `.collections` with the
-matching collection interpretation.
+matching collection interpretation. `lowerState`, `lowerAction` and
+`lowerFormula` also take `composition := true` to admit
+[action composition](#action-composition).
 [Entry points](../../Silmaril/Logic/Temporal/TLA/DataElab/Temporal/Defs.lean) ·
 [Level checking](tla-expression-levels.md)
 
@@ -32,6 +34,7 @@ and the same rigid valuation.
 | Observations | A DataElab state expression or an inline flat tuple of such expressions. The evaluator compares their values position by position at the two endpoints. It rejects a retained prime even when a primitive level signature masks that operand's contribution. |
 | `UNCHANGED e`, `[A]_e`, `<<A>>_e` | Observation equality, disjunction with equality, and conjunction with inequality, respectively. A square step can change coordinates outside its observation. |
 | `ENABLED A` | Exists a successor flexible valuation satisfying the action at the current state. The witness ranges over the whole carrier at each coordinate. It is independent of any next state in a behavior. |
+| `A \cdot B` (opt-in) | Exists one intermediate flexible valuation that ends an `A` step from the source and starts a `B` step to the target. The witness ranges over the whole carrier at each coordinate, as for ENABLED. |
 | Temporal Boolean composition | Negation, conjunction, disjunction, implication, equivalence and junction lists. State children contribute their truth at the current instant. |
 | `[]F`, `<>F`, `F ~> G` | Standalone always, eventually and leads-to. The matching action forms are `[][A]_e` and `<><<A>>_e`. |
 | Rigid `\A` and `\E` | A temporal body may bind one or more ordinary names, with or without domains. Each witness ranges over the interpretation's value carrier and stays fixed throughout the body, including visits to later suffixes. |
@@ -107,7 +110,7 @@ binders. Lifting modal forms through parameterized calls, LET, value
 constructors or IF is a further slice. Below temporal level, quantifiers
 use the selected data fragment. Tuple patterns in temporal binders are outside
 this source profile. Other boundaries include temporal primitives, action
-composition, guarantees and checking source proofs.
+composition outside nullary aliases, guarantees and checking source proofs.
 This is a mathematical semantics with a source admission check.
 There is no general source adequacy or finite model-checking claim.
 
@@ -115,6 +118,79 @@ Value-level tuple constructors require the collection fragment. The pinned
 BoundedQueue fixture uses that fragment to check its source assumption,
 specification and temporal safety statement.
 [BoundedQueue source contract](tla-sequences.md#library-identity-and-source-check)
+
+## Action composition
+
+With `composition := true`, the resolved built-in `\cdot`, spelled in ASCII
+or as `⋅`, lowers to `Predicate.compose`. Both operands are lowered as
+actions, so constant, state and action operands are admitted.
+Its denotation is the core `Action.compose`. A pair `(s, t)` satisfies
+`A \cdot B` iff one intermediate state `m` satisfies `A(s, m)` and `B(m, t)`
+(Specifying Systems §16.2.3). `Temporal.compose_iff` states this for a selected
+definition. `actionIn_compose` states it for any selected state space
+with a reader into flexible valuations. `Action.enabled_compose` unfolds
+`ENABLED (A \cdot B)`.
+[Core relation](../../Silmaril/Logic/Temporal/TLA/Defs.lean) ·
+[Denotation](../../Silmaril/Logic/Temporal/TLA/DataElab/Temporal/Semantics.lean) ·
+[Laws](../../Silmaril/Logic/Temporal/TLA/DataElab/Temporal/Thms.lean) ·
+[Specifying Systems §16.2.3](https://lamport.azurewebsites.net/tla/book-21-07-04.pdf#page=330)
+
+The premises of this slice are:
+
+- **Full-state witness.** The intermediate state is a total valuation of
+  every flexible declaration over the interpretation's carrier, like the
+  ENABLED successor. Neither operand frames the coordinates it does not
+  mention. Under a flexible binder, the witness ranges over the extended
+  product space, not over the image of its projection.
+- **Operand truth.** Each operand contributes through the interpretation's
+  Boolean test, as for ENABLED.
+- **INSTANCE replay.** Level replay of an instancee rejects `\cdot` with
+  `instanceImplicitBinding`, as it rejects ENABLED. Lowering also refuses it
+  on a replay path. The intermediate state is bound, so substitution does
+  not distribute over `\cdot`. Pinned SANY accepts the replayed host, so this
+  is a deliberate gap.
+- **Substitution.** Operands reach nullary definitions at their home sites.
+  A `\cdot` inside a parameterized operator body, a LET definition or an IF
+  or CASE arm still reaches data lowering. That lowering rejects it as
+  an unsupported built-in.
+- **Opt-in.** Without the flag, the same definition fails with
+  `unsupportedBuiltin` for `\cdot`. The default `.core` resolver profile
+  rejects `\cdot` as `actionOrTemporal`.
+
+The fixture parses `ActionComposition.tla`. `Chain == Set \cdot Copy` with
+`Set == x' = TRUE` and `Copy == y' = x /\ x' = x` holds iff the target has
+`x` and `y` both `TRUE`, from any source. `Copy` reads `x` at the intermediate
+state, and a single `Copy` step from `x = FALSE` would leave `y = FALSE`.
+`Mismatch == Left \cdot Right`, with `Left` setting `x' = TRUE` and `Right`
+requiring `x = FALSE`, never holds. Separate witnesses for its two steps
+exist whenever the target has `y = TRUE`. `Set \cdot (y' = y)` relates every
+pair of states, and `TRUE \cdot TRUE` has action level and holds on every
+pair. `ENABLED (Set \cdot Copy)` holds in every state, and the bracketed
+`Spec` reduces to its initial and step conditions. The lowered terms are
+`Predicate.compose` of each operand's own lowered body, and `⋅` lowers to
+the same term as `\cdot`. Controls cover the missing opt-in, selection as a
+state predicate or a bare formula, and constant operands. They also cover a
+temporal operand, a primed composition, `UNCHANGED` and `[]` of a composition,
+and INSTANCE replay. Every theorem passes a transitive axiom audit.
+[Lean fixture](../../tests/semantics/tla-temporal-source/ActionComposition.lean) ·
+[Sources and controls](../../tests/semantics/tla-temporal-source/composition)
+
+Pinned SANY gives `\cdot` level 2 with operand ceilings 2 and weights 0. It
+matches all 11 fixture levels, including `CanChain` at 1 and `Spec` at 3.
+SANY rejects the temporal-operand, primed and `UNCHANGED` controls because an
+argument exceeds the operator's maximum level. It rejects `[]` of a
+composition as an action not of form `[A]_v`. Pinned TLC stops on the
+composed next-state relation with "The current version of TLC does not
+support action composition". Its experimental `tlc2.tool.impl.Tool.cdot`
+property is unused here. The TLC source marks it incomplete and notes that
+substitution does not distribute over `\cdot`, so there is no TLC agreement
+claim.
+[SANY level table](https://github.com/tlaplus/tlaplus/blob/bc1b506bdcad80bb518bf3776a9161c34ff0fc4c/tlatools/org.lamport.tlatools/src/tla2sany/semantic/BuiltInOperators.java#L111) ·
+[TLC](https://github.com/tlaplus/tlaplus/blob/bc1b506bdcad80bb518bf3776a9161c34ff0fc4c/tlatools/org.lamport.tlatools/src/tlc2/tool/impl/Tool.java#L1488-L1531)
+
+```sh
+python3 -I tests/semantics/tla-temporal-source/check.py --sany --tlc
+```
 
 ## Intact LiveHourClock
 

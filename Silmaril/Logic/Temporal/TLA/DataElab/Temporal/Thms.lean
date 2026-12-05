@@ -29,6 +29,20 @@ theorem angle_iff :
 theorem enabled_iff : p.enabled.toStatePred I ρ s ↔ ∃ t, p.toAction I ρ s t :=
   I.booleans.holds_ofProp _
 
+/-- `p \cdot q` holds iff one intermediate valuation of every flexible
+declaration ends a `p` step and starts a `q` step. -/
+theorem compose_iff (q : Predicate signature fragment) :
+    (p.compose q).toAction I ρ s t ↔ ∃ m, p.toAction I ρ s m ∧ q.toAction I ρ m t :=
+  I.booleans.holds_ofProp _
+
+/-- In any selected state space, including one extended by hidden coordinates,
+the intermediate state ranges over that whole space rather than the image of `read`. -/
+theorem actionIn_compose {S : Type u} (q : Predicate signature fragment) (witnesses : Witnesses V)
+    (read : S → State V) (s t : S) :
+    (p.compose q).actionIn I ρ witnesses read s t ↔
+      (p.actionIn I ρ witnesses read).compose (q.actionIn I ρ witnesses read) s t :=
+  I.booleans.holds_ofProp _
+
 theorem CheckedFormula.sat_stutterInvariant (formula : CheckedFormula signature fragment) :
     StutterInvariant (formula.toFormula I ρ).Sat :=
   (formula.toFormula I ρ).sat_stutterInvariant
