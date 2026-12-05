@@ -61,7 +61,7 @@ dependency), **open**.
 | # | Paper item | Lean | Status |
 | --- | --- | --- | --- |
 | X1 | `⟦P⟧⁰_Λ`, `Exec(P)`, `Exec(p)`, TSO executable | `zeroFp`, `Lin`, `BState.Sub`, `Exec`, `Executable`, `Cmd.exec`, `Cmd.Executable`, `FCmd.exec`, `Exec.mem_iff`, `Cmd.mem_exec_iff` | done |
-| X2 | Basic laws of executions; well-defined up to isomorphism | `Lin.gamma`, `Lin.finite`, `Lin.iso`, `Exec.iso`, `lin_of_pairwise`, `Exec.finite_events`, `Exec.finite`, `Exec.zeta`, `Exec.upd_snd`, `FP.buf_isSome`, `Exec.buf_eq_zero` | done |
+| X2 | Basic laws of executions; well-defined up to isomorphism; `⊇` of Cor. 3.7 for chains; composition along `;` | `Exec.seq`, `Exec.concat`, `FP.concat`, `Lin.concat`, `Lin.iff_pairwise`, `Exec.of_chain`, `FP.of_chain`, `chainFp`, `chainEnv`, `Lin.gamma`, `Lin.finite`, `Lin.iso`, `Exec.iso`, `lin_of_pairwise`, `Exec.finite_events`, `Exec.finite`, `Exec.zeta`, `Exec.upd_snd`, `FP.buf_isSome`, `Exec.buf_eq_zero` | done |
 | X3 | Dekker fails under TSO: the second Dekker TSO pomset of §3.3 is executable from `x = y = 0` (with `Λ` such that `y=0 < y:=1`, `x=0 < x:=1`, by `Par` then `Seq`) | `ExecutionExamples.dekker₂`, `dekkerΛ`, `allAt`, `dekker_lin`, `dekker_fp`, `dekker_exec`, `dekker_executable`, `dekker_final` | done (pomset level) |
 | X4 | IRIW: the pomset `x̄:=1→x:=1 ∥ ȳ:=1→y:=1 ∥ x=1→y=0 ∥ y=1→x=0` is not executable | — | blocked: F13a |
 | X5 | Peterson: `x̄:=1→x:=1→x=2 ∥ x̄:=2→x:=2→x=1` is not executable | — | blocked: F13a |
@@ -100,7 +100,7 @@ They belong to the footprint development and are not reproved here.
   * *Chain inversion.* Let `P` be linear, listed by `es` (`Pairwise P.lt`,
     covering), and let `Λ = E₀;{e₁};E₁;⋯;{eₙ};Eₙ` with foreign writes `Eᵢ`. Then
     `FP P Λ ⊆ ⟦E₀⟧* ◁ ⟦λ₁⟧ ◁ ⟦E₁⟧* ◁ ⋯ ◁ ⟦λₙ⟧ ◁ ⟦Eₙ⟧*`. This is the converse of
-    the internal `Execution.chain_mem`. #7811 already gives the outer
+    `FP.of_chain`. #7811 already gives the outer
     `⟦E₀⟧* ◁ – ◁ ⟦E₁⟧*` (`pomsetFp_env`).
 
   Given these, the remaining steps are finite set-level computations in this
@@ -133,9 +133,10 @@ They belong to the footprint development and are not reproved here.
   * For Peterson, rows X5 and X6 and a case analysis over `P_TSO(p)`.
 
 The positive Dekker example needs only the `⊇` half of Cor. 3.7 for chains. It is
-proved as the internal construction helper `Execution.chain_mem` (in
-`Proofs/…/Execution/Chain.lean`), which is not exported from the header. It
-should be replaced by the footprint development's Cor. 3.7 once that lands.
+published as `FP.of_chain` (with `chainFp`, `chainEnv`) in `Execution.Thms`, at the
+request of the FIFO bridge (#7800 discussion). It should be superseded by the
+footprint development's Cor. 3.7 once that lands; `FP.of_chain` then becomes a
+corollary with the same statement.
 
 ### §3.6 (row X8)
 
@@ -155,9 +156,8 @@ TSO executions:
   state, because `[σ|τ] = τ` for executions (`Exec.upd_snd`).
 
 Still open (tracker row 22a):
-* The proposition's items 1–4. Items 3 and 4 need
-  `Exec(P₁) ; Exec(P₂) ⊆ Exec(P₁;P₂)`, that is, `Lin` of a concatenation and
-  the `Seq` rule, transported along `Exec.iso`.
+* The proposition's items 1–4 (631837aa, #7826). The composition step that
+  item 4 needs, `Exec(P₁) ; Exec(P₂) ⊆ Exec(P₁;P₂)`, is `Exec.seq` here.
 * The termination-axiom claim for the TSO instance.
 
 ## Notes, corrections and disambiguations

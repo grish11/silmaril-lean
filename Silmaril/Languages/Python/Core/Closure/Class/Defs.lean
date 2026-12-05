@@ -40,6 +40,12 @@ def BasePart.mapM {α β : Type} {m : Type → Type} [Monad m] (f : α → m β)
   | .starred value => .starred <$> f value
   | .tupleDisplay items => .tupleDisplay <$> items.mapM f
 
+structure HookStep (layout : Layout) where
+  kind : HookKind
+  ref : CodeRef
+  keywordCollector : Option String
+  after : Assignments layout
+
 structure Plan (layout : Layout) (operand : Type) where
   name : String
   bases : List (BasePart operand)
@@ -49,6 +55,7 @@ structure Plan (layout : Layout) (operand : Type) where
   /-- The formal bound to the keyword dict when a retained `__prepare__`
   is eventually supported by a hook call adapter. Not a positional input. -/
   prepareKeywords : Option String := none
+  hooks : List (HookStep layout) := []
 
 def reserved (name : String) : Bool := name.startsWith "__"
 
@@ -111,7 +118,8 @@ three-argument call fails after the body. Other metaclasses are outside it. -/
 def selectBase (heap : Heap) : Option Value → Except Failure Base
   | none | some .stockObjectClass => .ok .object
   | some (.linkedClass definition) =>
-    if definition.hierarchy.isNone && definition.metaclass.isNone && Heap.liveClass heap definition then
+    if definition.hierarchy.isNone && definition.metaclass.isNone && definition.hooks.isEmpty &&
+        Heap.liveClass heap definition then
       .ok (.linked definition.identity)
     else .error .unsupportedClass
   | some .none => .ok (.rejects (typeError "NoneType takes no arguments"))
@@ -141,8 +149,8 @@ def build {layout : Layout} (globals : String → Option Value) (heap : Heap) (f
       pure (after, if (after.lookup checked.name).isSome then none else method)
   match selected with
   | .rejects error => throw (.defined error)
-  | .object => return ⟨⟨heap.next⟩, name, moduleName, none, fields, method, none, none, none⟩
-  | .linked identity => return ⟨⟨heap.next⟩, name, moduleName, some identity, fields, method, none, none, none⟩
+  | .object => return ⟨⟨heap.next⟩, name, moduleName, none, fields, method, none, none, none, []⟩
+  | .linked identity => return ⟨⟨heap.next⟩, name, moduleName, some identity, fields, method, none, none, none, []⟩
 
 def instanceParts (heap : Heap) (instanceValue : LinkedInstance) :
     Except Failure (LinkedClass × Option Core.Module.Dictionary.Object × List Core.Module.Dictionary.Entry) := do
@@ -191,6 +199,7 @@ def plainAncestry (heap : Heap) : Nat → LinkedClass → Except Failure (List C
   | 0, _ => .error .unsupportedClass
   | fuel + 1, definition => do
     unless definition.hierarchy.isNone && definition.method.isNone && definition.metaclass.isNone &&
+        definition.hooks.isEmpty &&
         definition.attributes.all (fun (name, _) => !reserved name) do throw .unsupportedClass
     let tail ← match definition.base with
       | none => pure [.object]
@@ -282,6 +291,7 @@ def vectorBase (heap : Heap) (value : Value) : Except Failure BaseInfo := do
   let .linkedClass definition := value | plainBase heap value
   let some stored := definition.hierarchy | plainBase heap value
   unless Heap.liveClass heap definition && definition.base.isNone && definition.method.isNone &&
+      definition.hooks.isEmpty &&
       definition.metaclass.isNone && definition.attributes.all (fun (name, _) => !reserved name) do throw .unsupportedClass
   let [first, second] := stored.bases | throw .unsupportedClass
   let left ← recheckPlainBase heap definition first
@@ -313,7 +323,7 @@ def buildVector {layout : Layout} (globals : String → Option Value) (heap : He
   let .text moduleName := value | throw .unsupportedClass
   let fields ← runBody globals heap frame assignments
   let (hierarchy, _) ← settleHierarchy heap first rest
-  return ⟨⟨heap.next⟩, name, moduleName, none, fields, none, some hierarchy, none, none⟩
+  return ⟨⟨heap.next⟩, name, moduleName, none, fields, none, some hierarchy, none, none, []⟩
 
 def typeBase : BaseInfo := ⟨.type, .type, [.type, .object]⟩
 
@@ -323,7 +333,7 @@ def typeHierarchy : ClassHierarchy := ⟨[.type], .type, [.type, .object]⟩
 members inherits stock prepare, new, init and call unchanged. -/
 def passiveMetaclass (heap : Heap) (cls : LinkedClass) : Bool :=
   Heap.liveClass heap cls && cls.base.isNone && cls.method.isNone && cls.metaclass.isNone &&
-    cls.prepareKeywords.isNone && cls.attributes.isEmpty && cls.hierarchy == some typeHierarchy
+    cls.prepareKeywords.isNone && cls.hooks.isEmpty && cls.attributes.isEmpty && cls.hierarchy == some typeHierarchy
 
 def metaclassAt (heap : Heap) (cls : LinkedClass) (id : CellId) : Except Failure LinkedClass := do
   let selected ← checkedParent heap cls id
@@ -348,7 +358,7 @@ def delegatingBase (heap : Heap) : Nat → Value → Except Failure (BaseInfo ×
     | none => return (← plainBase heap (.linkedClass cls), none)
     | some id =>
       let _ ← metaclassAt heap cls id
-      unless Heap.liveClass heap cls && cls.base.isNone && cls.method.isNone &&
+      unless Heap.liveClass heap cls && cls.base.isNone && cls.method.isNone && cls.hooks.isEmpty &&
           cls.attributes.all (fun (key, _) => !reserved key) do throw .unsupportedClass
       let some stored := cls.hierarchy | throw .unsupportedClass
       let [root] := stored.bases | throw .unsupportedClass
@@ -398,10 +408,46 @@ def buildDelegating {layout : Layout} {α : Type} (globals : String → Option V
       pure (fields, method)
   let (hierarchy, _) ← settleHierarchy heap base []
   match base.identity, winner with
-  | .object, none => return ⟨⟨heap.next⟩, plan.name, moduleName, none, fields, none, none, none, none⟩
-  | .linked id, none => return ⟨⟨heap.next⟩, plan.name, moduleName, some id, fields, none, none, none, none⟩
+  | .object, none => return ⟨⟨heap.next⟩, plan.name, moduleName, none, fields, none, none, none, none, []⟩
+  | .linked id, none => return ⟨⟨heap.next⟩, plan.name, moduleName, some id, fields, none, none, none, none, []⟩
   | _, _ => return ⟨⟨heap.next⟩, plan.name, moduleName, none, fields, method, some hierarchy, winner,
-      plan.prepareKeywords⟩
+      plan.prepareKeywords, []⟩
+
+/-- Materialize the raw function at its definition point. Scalar statements
+between definitions use the same reached class fields, and cannot read or
+replace a reserved hook. No body is called and no namespace can escape. -/
+def retainHooks {layout : Layout} (globals : String → Option Value) (heap : Heap) (frame : Frame layout) :
+    List (HookStep layout) → Fields → Except Failure (Fields × List (HookKind × RetainedFunction))
+  | [], fields => .ok (fields, [])
+  | hook :: rest, fields => do
+    unless hook.after.all (fun (name, _) => !reserved name) do throw .unsupportedClass
+    if empty : hook.ref.layout.captures = 0 then
+      let fn := frame.closure hook.ref (fun i => Fin.elim0 (empty ▸ i))
+      let after ← runBody globals heap frame hook.after fields
+      let (final, tail) ← retainHooks globals heap frame rest after
+      return (final, (hook.kind, ⟨fn, hook.keywordCollector⟩) :: tail)
+    else throw .unsupportedClass
+
+def installHook (owner : CellId) : HookKind × RetainedFunction → HookBinding
+  | (.prepare, fn) => .prepare fn
+  | (.allocate, fn) => .staticNew ⟨owner, fn⟩
+  | (.initialize, fn) => .initialize fn
+
+/-- Stock type construction replaces raw `__new__` with the owner's
+staticmethod wrapper after the body. The other bindings remain ordinary. -/
+def buildHooks {layout : Layout} {α : Type} (globals : String → Option Value) (heap : Heap)
+    (frame : Frame layout) (plan : Plan layout α) : Except Failure LinkedClass := do
+  unless plan.method.isNone && plan.prepareKeywords.isNone &&
+      decide ((plan.hooks.map HookStep.kind).Nodup) &&
+      plan.assignments.all (fun (name, _) => !reserved name) do throw .unsupportedClass
+  let some moduleValue := globals "__name__" | throw (.defined (.nameError "__name__"))
+  let .text moduleName := moduleValue | throw .unsupportedClass
+  let before ← runBody globals heap frame plan.assignments
+  let (fields, raw) ← retainHooks globals heap frame plan.hooks before
+  let owner : CellId := ⟨heap.next⟩
+  let installed := raw.map (installHook owner)
+  let (hierarchy, _) ← settleHierarchy heap typeBase []
+  return ⟨owner, plan.name, moduleName, none, fields, none, some hierarchy, none, none, installed⟩
 
 def needsMetaclassSelection : Value → Bool
   | .stockTypeClass => true
@@ -411,7 +457,11 @@ def needsMetaclassSelection : Value → Bool
 def buildFromBases {layout : Layout} {α : Type} (globals : String → Option Value) (heap : Heap)
     (frame : Frame layout) (plan : Plan layout α) (bases : List Value)
     (explicit : Option Value := none) : Except Failure LinkedClass :=
-  if explicit.isSome || bases.any needsMetaclassSelection || plan.method.any (fun (method, _) =>
+  if !plan.hooks.isEmpty then
+    match bases, explicit with
+    | [.stockTypeClass], none => buildHooks globals heap frame plan
+    | _, _ => .error .unsupportedClass
+  else if explicit.isSome || bases.any needsMetaclassSelection || plan.method.any (fun (method, _) =>
       method.name == "__prepare__") || plan.prepareKeywords.isSome then
     match bases with
     | [] => buildDelegating globals heap frame plan .stockObjectClass explicit
@@ -442,7 +492,7 @@ def buildStockType (heap : Heap) (name : Core.Text) (bases : List Value)
       (Core.Text.ofString "type name must not contain null characters"))))
   let (hierarchy, _) ← settleMro heap best first rest
   let some moduleName := moduleName | throw .unsupportedClass
-  return ⟨⟨heap.next⟩, String.fromUTF8Lossy ⟨utf8.toArray⟩, moduleName, none, [], none, some hierarchy, none, none⟩
+  return ⟨⟨heap.next⟩, String.fromUTF8Lossy ⟨utf8.toArray⟩, moduleName, none, [], none, some hierarchy, none, none, []⟩
 
 /-- Legacy instance and method operations cannot treat a base vector as a
 single-inheritance record. -/
@@ -450,7 +500,7 @@ def lookupMember {α : Type} (heap : Heap) (select : LinkedClass → Option α) 
     Nat → LinkedClass → Except Failure (Option α)
   | 0, _ => .error .unsupportedClass
   | fuel + 1, definition =>
-    if definition.hierarchy.isSome then .error .unsupportedClass else
+    if definition.hierarchy.isSome || !definition.hooks.isEmpty then .error .unsupportedClass else
     match select definition, definition.base with
     | some value, _ => .ok (some value)
     | none, none => .ok none
@@ -462,7 +512,7 @@ has no linked heap identity. -/
 def lineage (heap : Heap) : Nat → LinkedClass → Except Failure (List CellId)
   | 0, _ => .error .unsupportedClass
   | fuel + 1, definition =>
-    if definition.hierarchy.isSome then .error .unsupportedClass else
+    if definition.hierarchy.isSome || !definition.hooks.isEmpty then .error .unsupportedClass else
     match definition.base with
     | none => .ok [definition.identity]
     | some base => do

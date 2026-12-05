@@ -42,6 +42,7 @@ inductive Expr (layout : Core.Closure.Layout) where
   | eqInt (left : Expr layout) (right : Int)
   | eqText (left : Expr layout) (right : Core.Text)
   | eqTuple (left : Expr layout) (right : List (TupleItem layout))
+  | eqNames (left right : Expr layout)
   | eqItemInt (receiver : Expr layout) (key : Core.Text) (right : Int)
   | dictLacks (key : Core.Text) (receiver : Expr layout)
   | add (left right : Expr layout)
@@ -105,6 +106,9 @@ mutual
     | eqTuple {name left items right} (read : ExprTranslation scope (.name name) left)
         (checked : TupleItemsTranslation scope items right) :
         ExprTranslation scope (.comparison (.name name) [(.eq, .tuple items)]) (.eqTuple left right)
+    | eqNames {left right lhs rhs} (first : ExprTranslation scope (.name left) lhs)
+        (second : ExprTranslation scope (.name right) rhs) :
+        ExprTranslation scope (.comparison (.name left) [(.eq, .name right)]) (.eqNames lhs rhs)
     | eqItemInt {name receiver points key right}
         (read : ExprTranslation scope (.name name) receiver) (decoded : Core.Text.ofPoints? points = some key) :
         ExprTranslation scope (.comparison (.subscript (.name name) (.text points)) [(.eq, .integer right)])
@@ -210,6 +214,10 @@ mutual
       let lhs ← lowerExprWith scope allowGlobals (.name left)
       let rhs ← lowerExprWith scope allowGlobals (.name right)
       return ⟨.stockObjectNe lhs.val rhs.val, .stockObjectNe lhs.property rhs.property⟩
+    | .comparison (.name left) [(.eq, .name right)] => do
+      let lhs ← lowerExprWith scope allowGlobals (.name left)
+      let rhs ← lowerExprWith scope allowGlobals (.name right)
+      return ⟨.eqNames lhs.val rhs.val, .eqNames lhs.property rhs.property⟩
     | .comparison (.name name) [(.eq, .tuple items)] => do
       let left ← lowerExprWith scope allowGlobals (.name name)
       let right ← lowerTupleItems scope allowGlobals items
@@ -345,14 +353,13 @@ def checkParameters (scope : Scope) (declaration : List Source.Parameter) :
     else throw (.scopeTree scope.context.path)
   else throw .parameterProfile
 
-/-- Lay out the two fixed formals and optional keyword-dict formal of a
-retained `__prepare__`. This is the bound frame layout, not a call binder:
-there is no executable entry into this hook in the checked class profile. -/
-def prepareFormals? (scope : Scope) (source : List Source.Parameter) :
+/-- Lay out the fixed formals and optional keyword-dict formal of one
+retained hook. This is not a call binder. -/
+def hookFormals? (arity : Nat) (scope : Scope) (source : List Source.Parameter) :
     Option (Parameters (frameLayout scope) × Option Name) := do
-  let first :: second :: tail := source | none
-  if !(fixed first && fixed second) then none else
-    let keywords ← match tail with
+  let positional := source.take arity
+  if positional.length != arity || !positional.all fixed then none else
+    let keywords ← match source.drop arity with
       | [] => some none
       | [rest] => match rest.kind with
         | .varKeyword => if rest.defaultValue.isNone && rest.annotation.isNone then some (some rest.name) else none
@@ -613,7 +620,7 @@ def classPlan? (parent child : Scope) (allowGlobals : Bool) (name : Name)
   if child.context.kind != .class_ || Class.reserved name then none else
     let base ← classBase? parent allowGlobals bases
     let assignments ← classAssignments? parent child body
-    return ⟨name, base.toList.map .single, assignments, none, none, none⟩
+    return ⟨name, base.toList.map .single, assignments, none, none, none, []⟩
 
 structure ClassMethodSource (source : List Source.Stmt) where
   before : List Source.Stmt

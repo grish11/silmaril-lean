@@ -1504,6 +1504,11 @@ def callTextPartition (heap : Heap) (receiver : Core.Text) (reverse : Bool)
 
 def compareStockFlatEquality (heap : Heap) (left right : Value) : Except Failure Bool :=
   match left, right with
+  | .linkedClass first, .linkedClass second =>
+    if first.metaclass.isNone && second.metaclass.isNone &&
+        Class.Heap.liveClass heap first && Class.Heap.liveClass heap second then
+      .ok (first.identity == second.identity)
+    else .error .unsupportedEqualityOperands
   | .float64 first, .float64 second => .ok (Core.Binary64.equal first second)
   | .float64 floating, other | other, .float64 floating =>
     match other.asInt? with

@@ -4,7 +4,7 @@ public import Silmaril.Process.Mt.Drf.Sync.Counter.Defs
 import Silmaril.Proofs.Process.Mt.Drf.Sync.Counter
 
 /-!
-# Countermodels to `Task.drfSc` and `Task.drfScSync`: results
+# Countermodels to `Task.drfSc`, `Task.drfScSync` and `Task.drfScPrim`: results
 
 PROVED (standard axioms; proofs in `Silmaril/Proofs/Process/Mt/Drf/Sync/Counter.lean`), for
 both variants `v` of the store-buffering process of `Drf/Sync/Counter/Defs`:
@@ -35,6 +35,14 @@ and the ghost process `gx` of `Drf/Sync/Counter/Defs`:
   (`GhostFree`); its primitive reads outside its footprint (`tx_not_primRead`);
 * `drfScSync_needs_primGhost`: `gx`'s primitive reads only its footprint (`PrimRead`); it sets
   the ghost (`gx_not_primGhost`), which a plain step reads (`gx_not_ghostFree`).
+
+`Task.drfScPrim` is false too. For the torn plain-read process `ty`:
+
+* `ty_evLocal`, `ty_syncLocal`, `ty_primFp`, `ty_primRead`, `ty_primGhost`, `ty_ghostFree`,
+  `ty_raceFree`: it meets every premise of `Task.drfScPrim` (and `GhostFree`);
+* **`ty_counter`**: a TSO run of `ty` ends, drained, with thread `2` past a plain step that saw
+  thread `1`'s two-store step half flushed; no SC run reaches it (`ty_not_sc`);
+* **`not_drfScPrim`**: `Task.drfScPrim` is false (`drfScPrim_counter` bundles the premises).
 -/
 
 @[expose] public section
@@ -188,5 +196,54 @@ theorem drfScSync_needs_primGhost : EvLocal gx ∧ SyncLocal gx gxP ∧ PrimFp g
       ¬ MtReach gx sc gxP (Base.none Nat) gxC0 c.ofTso :=
   ⟨gx_evLocal, gx_syncLocal, gx_primFp, gx_primRead, gx_not_primGhost, gx_not_ghostFree,
     gx_raceFree, gx_counter⟩
+
+/-! ## The torn plain read -/
+
+theorem ty_evLocal : EvLocal ty := Silmaril.Proofs.Process.Mt.Sync.Counter.ty_evLocal
+
+theorem ty_syncLocal : SyncLocal ty tyP := Silmaril.Proofs.Process.Mt.Sync.Counter.ty_syncLocal
+
+theorem ty_primFp : PrimFp tyP := Silmaril.Proofs.Process.Mt.Sync.Counter.ty_primFp
+
+theorem ty_primRead : PrimRead tyP := Silmaril.Proofs.Process.Mt.Sync.Counter.ty_primRead
+
+theorem ty_primGhost : PrimGhost tyP := Silmaril.Proofs.Process.Mt.Sync.Counter.ty_primGhost
+
+theorem ty_ghostFree : GhostFree ty := Silmaril.Proofs.Process.Mt.Sync.Counter.ty_ghostFree
+
+theorem ty_raceFree : RaceFree ty tyP (Base.none Unit) cxC0 :=
+  Silmaril.Proofs.Process.Mt.Sync.Counter.ty_raceFree
+
+/-- **A drained TSO endpoint** in which thread `2`'s plain step saw thread `1`'s step half
+done. -/
+theorem ty_tso : ∃ c, MtReach ty tso tyP (Base.none Unit) cxC0.toTso c ∧ c.Drained ∧
+    c.th 2 = some { st := .run (2 : Nat) } :=
+  Silmaril.Proofs.Process.Mt.Sync.Counter.ty_tso
+
+/-- **No SC run** moves thread `2`: its only step needs a half-written memory. -/
+theorem ty_not_sc : ¬ ∃ C, MtReach ty sc tyP (Base.none Unit) cxC0 C ∧
+    C.th 2 = some { st := .run (2 : Nat) } :=
+  Silmaril.Proofs.Process.Mt.Sync.Counter.ty_not_sc
+
+theorem ty_counter : ∃ c, MtReach ty tso tyP (Base.none Unit) cxC0.toTso c ∧ c.Drained ∧
+    ¬ MtReach ty sc tyP (Base.none Unit) cxC0 c.ofTso :=
+  let ⟨c, hc, hd, h2⟩ := ty_tso; ⟨c, hc, hd, fun h => ty_not_sc ⟨_, h, h2⟩⟩
+
+/-- **`Task.drfScPrim` is false.** -/
+theorem not_drfScPrim : ¬ Task.drfScPrim := fun h =>
+  let ⟨c, hc, hd, hn⟩ := ty_counter
+  hn (h ty tyP (Base.none Unit) cxC0 c ty_evLocal ty_syncLocal ty_primFp ty_primRead
+    ty_primGhost ty_raceFree hc hd)
+
+/-- **Every premise of `Task.drfScPrim`, and `GhostFree`, with a drained TSO endpoint SC does
+not reach**: no primitive is involved; the conflict is between two plain steps, and the
+reading one is offered only on a half-written memory, which no SC-reachable configuration
+has. -/
+theorem drfScPrim_counter : EvLocal ty ∧ SyncLocal ty tyP ∧ PrimFp tyP ∧ PrimRead tyP ∧
+    PrimGhost tyP ∧ GhostFree ty ∧ RaceFree ty tyP (Base.none Unit) cxC0 ∧
+    ∃ c, MtReach ty tso tyP (Base.none Unit) cxC0.toTso c ∧ c.Drained ∧
+      ¬ MtReach ty sc tyP (Base.none Unit) cxC0 c.ofTso :=
+  ⟨ty_evLocal, ty_syncLocal, ty_primFp, ty_primRead, ty_primGhost, ty_ghostFree, ty_raceFree,
+    ty_counter⟩
 
 end Silmaril.Process.Mt.Sync.Counter

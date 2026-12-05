@@ -2412,6 +2412,23 @@ The continuation cannot jump back to its own label.
     outcomes. The proof cancels the leading event, and the pending first
     request separates exits from continuations. Regression: the two parity
     states of a flipping polling loop differ (`flip_states_differ`).
+    In a sharply scoped fragment the quotient is constructed rather than
+    supplied
+    ([`iter_abortEquiv_of_obsRuns_oneStep`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/FlatLetCase/Iter/Observe/Quotient/Thms.lean)).
+    The fragment: a fully visible signature, closed programs, enumeration
+    states, and loop-free bodies making exactly one visible request per step.
+    There, equal raw observations of two loops give LetIter `AbortEquiv`
+    (`abortEquiv_iff_obsRuns_oneStep`). The construction:
+    - the loops are combined into one loop on `S + S'`;
+    - `repC` picks a canonical representative of each class of equal
+      outcomes;
+    - the state maps and the dispatcher are pure case trees (`realize`)
+      built from `repC`;
+    - by inversion, the uniformity squares hold observationally.
+    Regression: a polling loop and a parity-tracking one, equated from
+    semantic whole-run equality (`parity_poll_abortEquiv`). Out of scope:
+    regrouped steps, pure tests, captured variables and non-enumeration
+    states.
     Loop-free runs make boundedly many visible events
     ([`obs_embed_bounded`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/FlatLetCase/Iter/Observe/Bound/Thms.lean),
     at most `opCount` per outcome). So a program with unboundedly long
@@ -2504,6 +2521,27 @@ The continuation cannot jump back to its own label.
     (`encodeRegion_mapInstr`). Regression: `Example.nested_sat` derives the
     nested cross-level equation through the corridor from LetIter soundness
     and the certificate.
+    Refinement transfers too, model by model
+    ([`denoteRegion_le_iff`](../../Silmaril/SSA/Isotope/Bridge/RegionIter/Order/Thms.lean)).
+    In a computation category with hom preorders and monotone composition
+    (the hypothesis form of `LetParIter.Refinement`), native region arrows
+    are ordered exactly when the arrows of their compiled programs are. The
+    transports are monotone and order-reflecting via `inv (J.map contextMap)`
+    and `encSum`. Quantifying over all such orders collapses refinement to
+    equality (`le_forall_orders_iff`), so a refinement class must fix the
+    order. Soundness of syntactic LetIter refinement for these orders remains
+    open: it needs monotone whiskering, case and `contextualLoop`, which main
+    does not provide for strong Elgot Freyd models.
+    Syntactic LetIter refinement is sound in ordered strong Elgot Freyd models
+    ([`Ordered.denote_le_of_refinement`](../../Silmaril/SSA/Isotope/LetIter/Categorical/Ordered/Thms.lean)).
+    `Ordered.Laws` fixes the four semantic premises: monotone composition,
+    monotone left whiskering, monotone copairing and monotone categorical
+    iteration. Monotonicity of `extend`, `bind`, `pair`, `caseWithContext` and
+    `contextualLoop` is derived from these, not assumed. Equational soundness
+    comes from the existing `denote_equiv_of_coherent_shared_tensor`.
+    Through #7827 this gives `denoteRegion_le_of_refinement`: a refinement
+    between compiled programs orders the original native regions.
+    Completeness is not claimed.
     Consequently ([`Table.nativeAgree_iff_iterAbortEquiv`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/Positional/Iter/Validity/Thms.lean))
     two cyclic tables agree natively in every repaired-class model exactly
     when their compiled loops are LetIter abort-equivalent (an equational
