@@ -76,7 +76,7 @@ jobs:
       - name: Dump, check and write the database and the page, on prove
         run: |
           hiloop-prove run --build Silmaril --build SilmarilLogicGraphData --build ProjectSelfTest --build SysVTvExample \
-            --build CompilesToExamples --build wasm-pages --build elf-pages --out pages-site.tar.gz -- \
+            --build CompilesToExamples --build wasm-pages --build elf-pages --build sqlelf-pages --out pages-site.tar.gz -- \
             env -u CARGO_TARGET_DIR make pages-archive PAGES_SOURCE_REV="$GITHUB_SHA"
           tar -xzf pages-site.tar.gz
           chmod +x _site/.silmaril-project-bin
@@ -111,7 +111,7 @@ jobs:
           - group: languages
             tests: wasm_acceptors acceptor_runs wasm_languages languages attention
           - group: corpus-compiler
-            tests: elf logic formal corpus compiler compiler_artifacts containers
+            tests: elf sqlelf logic formal corpus compiler compiler_artifacts containers
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 15
