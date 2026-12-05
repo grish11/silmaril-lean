@@ -19,13 +19,13 @@ open Silmaril.Languages.Python.Core.Closure.Finite.Executor
 open Silmaril.Languages.Python.Core.Closure.Executor
   (Continuation Event GlobalLookup MetadataFailure MetadataField Stack Operand NameRead PreparedArgument Preparation LocalModuleRead loadedLocalModule? coldLoad
     evalCallIn evalCallWith evalPreparedCall evalPreparedWith prepareArguments prepareCall invokePrepared withHeap readHeap
-    callLinkedClass prepareLinkedClass initializerCaller evalClassWith afterClass
+    callLinkedClass prepareLinkedClass initializerCaller evalClassPartWith expandClassStar evalClassWith afterClass
     evalMutationWith commitMutationWith afterMutation applyHeapUpdateWith dictionaryWith readDictionaryWith
     linkedHasattrOperands? linkedHasattrWith applyIteratorAction invokeImmediate invokeStockExec invokeStockExecWith stockExecTarget
     prepareExecNamespace executeStockExecText runExecStatements prepareExecStatement checkExecSource ExecNamespace
     allocateReference applyDictionaryDisplay prepareDictionaryView invokeDictionaryView applyStockSet prepareStockSet invokeStockSet
     allocateFlatList applyFlatList invokeStockList invokeStockDict clearBoundDictionary prepareBoundDictionaryClear updateBoundDictionary prepareBoundDictionaryUpdate updateDictionaryPairs prepareDictionaryPair invokeBoundDictionary settleNativeExpectation
-    expectNativeException checkFlatListReceiver prepareFlatListCall commitFlatListCall
+    expectNativeException StockTypeCall checkFlatListReceiver prepareFlatListCall commitFlatListCall
     allocateTrackedTuple evalAugmentWith evalTrackedTupleWith prepareAugment AugmentResult
     allocateListMembers applyListDisplay evalNestedListDisplayWith evalListDisplayItemWith prepareListMember)
 open Silmaril.Languages.Python.Core.Closure.Executor renaming advanceWith → coreAdvanceWith, advanceIn → coreAdvance,
@@ -312,6 +312,38 @@ private theorem settleNativeExpectation_project {α : Type} (expected : List Exc
       · simp only [settleNativeExpectation, ite_eq_right accepted, Try.mapReached]
     | _ => rfl
 
+private theorem stockTypeConstructor_project (heap : HeapTable) (callee : Value)
+    (input : StockTypeCall.Inputs) (space : Value) :
+    Try.mapReached HeapTable.project (StockTypeCall.runConstructor preparation heap callee input space) =
+      StockTypeCall.runConstructor Preparation.ordinary heap.project callee input space := by
+  simp only [StockTypeCall.runConstructor, preparation, Preparation.ordinary, id_eq]
+  split
+  · rfl
+  · exact congrArg (EStateM.Result.ok (ε := Failure) _) (allocate_project heap _)
+
+private theorem stockTypeDispatch_project (heap : HeapTable) (input : StockTypeCall.Inputs) (space : Value) :
+    Try.mapReached HeapTable.project (StockTypeCall.dispatch preparation heap input space) =
+      StockTypeCall.dispatch Preparation.ordinary heap.project input space := by
+  unfold StockTypeCall.dispatch
+  split
+  · exact stockTypeConstructor_project heap _ _ _
+  · split
+    · rw [settleNativeExpectation_project, stockTypeConstructor_project]
+    · rfl
+    · rfl
+
+private theorem stockTypeCall_project {layout : Layout} (globals : GlobalLookup) (heap : HeapTable)
+    (frame : Frame layout) (call : StockTypeCall layout) :
+    Try.mapReached HeapTable.project (call.evalWith preparation globals frame heap) =
+      call.evalWith Preparation.ordinary globals frame heap.project := by
+  simp only [StockTypeCall.evalWith, show preparation.project heap = heap.project from rfl,
+    show Preparation.ordinary.project heap.project = heap.project from rfl]
+  split
+  · rfl
+  · split
+    · exact stockTypeDispatch_project heap _ _
+    · rw [stockTypeDispatch_project, allocate_project]
+
 private theorem expectNativeException_project (heap : HeapTable) (onReturn : Option String) (arguments : List Value) :
     Try.mapReached HeapTable.project (expectNativeException preparation heap onReturn arguments) =
       expectNativeException Preparation.ordinary heap.project onReturn arguments := by
@@ -455,8 +487,8 @@ private theorem invokePrepared_project (heap : HeapTable) (callee : Value) (argu
       | exact withHeap_project heap _
       | exact invokeImmediate_project heap _ _
 
-private theorem prepareArguments_project {α : Type}
-    {finite : α → EStateM Failure HeapTable Value} {ordinary : α → EStateM Failure Heap Value}
+private theorem prepareArguments_project {α β : Type}
+    {finite : α → EStateM Failure HeapTable β} {ordinary : α → EStateM Failure Heap β}
     (agrees : ∀ input heap, Try.mapReached HeapTable.project (finite input heap) = ordinary input heap.project)
     (inputs : List α) (heap : HeapTable) :
     Try.mapReached HeapTable.project (prepareArguments finite inputs heap) =
@@ -649,6 +681,7 @@ private theorem evalWith_project {layout : Layout} (globals : GlobalLookup) (fra
     | error => rfl
     | ok _ reached => exact withHeap_project reached _
   | classObservation _ => exact withHeap_project heap _
+  | stockTypeCall call => exact stockTypeCall_project globals heap frame call
   | localModuleRead operation =>
     cases operation with
     | resolveChild link bindLeaf =>
@@ -752,14 +785,38 @@ private theorem evalMutationWith_project {layout : Layout} (globals : GlobalLook
     apply commitMutationWith_project
   all_goals apply commitMutationWith_project
 
+private theorem evalClassPartWith_project {layout : Layout} (globals : GlobalLookup) (frame : Frame layout)
+    (part : Class.BasePart (Operand layout)) (heap : HeapTable) :
+    Try.mapReached HeapTable.project (evalClassPartWith preparation globals frame part heap) =
+      evalClassPartWith Preparation.ordinary globals frame part heap.project := by
+  cases part with
+  | tupleDisplay items => exact prepareArguments_project (evalWith_project globals frame) items heap
+  | single operand =>
+    simp only [evalClassPartWith]
+    have projected := evalWith_project globals frame operand heap
+    unfold Operand.prepareIn at projected
+    rw [← projected]
+    cases operand.evalWith preparation globals frame heap <;> rfl
+  | starred operand =>
+    simp only [evalClassPartWith]
+    have projected := evalWith_project globals frame operand heap
+    unfold Operand.prepareIn at projected
+    rw [← projected]
+    cases operand.evalWith preparation globals frame heap with
+    | error => rfl
+    | ok value reached =>
+      change Try.mapReached HeapTable.project (withHeap reached (expandClassStar reached.project value)) =
+        withHeap reached.project (expandClassStar reached.project value)
+      exact withHeap_project reached _
+
 private theorem evalClassWith_project {layout : Layout} (globals : GlobalLookup) (builder : Class.Builder)
     (frame : Frame layout) (plan : Class.Plan layout (Operand layout)) (heap : HeapTable) :
     Try.mapReached HeapTable.project (evalClassWith preparation globals builder frame plan heap) =
       evalClassWith Preparation.ordinary globals builder frame plan heap.project := by
-  simp only [evalClassWith, ← prepareArguments_project (evalWith_project globals frame)]
+  simp only [evalClassWith, ← prepareArguments_project (evalClassPartWith_project globals frame)]
   split
   · rfl
-  · cases prepareArguments (Operand.evalWith preparation globals frame) plan.bases heap with
+  · cases prepareArguments (evalClassPartWith preparation globals frame) plan.bases heap with
     | error => rfl
     | ok bases reached =>
       have projection : preparation.project reached = reached.project := rfl
@@ -768,7 +825,7 @@ private theorem evalClassWith_project {layout : Layout} (globals : GlobalLookup)
       cases builder with
       | stock =>
         simp only [projection, ordinaryProjection]
-        cases Class.buildFromBases globals reached.project frame plan bases with
+        cases Class.buildFromBases globals reached.project frame plan bases.flatten with
         | error => rfl
         | ok definition => simp [allocate_project]
       | _ => rfl

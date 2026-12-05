@@ -166,15 +166,14 @@ def ExceptionInstance.stockStr? : ExceptionInstance → Option Core.Text
   | .assertionBooleanPair .. | .assertionNumericPair .. | .assertionListPair .. | .assertionStockClassPair .. | .assertionSetPair .. | .assertionDictionaryPair .. => none
   | .message _ payload => some payload
 
-/-- Identities of the roots and heap-linked classes in the checked base pair. -/
+/-- Identities of the roots and heap-linked classes in a checked base vector. -/
 inductive ClassIdentity where
   | object | int | list | linked (identity : CellId)
   deriving DecidableEq, Repr
 
-/-- Checked direct bases and the C3 tail (not including the new class). -/
-structure ClassPair where
-  left : ClassIdentity
-  right : ClassIdentity
+/-- Checked direct bases, winning layout base and C3 tail (without the new class). -/
+structure ClassHierarchy where
+  bases : List ClassIdentity
   bestBase : ClassIdentity
   mro : List ClassIdentity
   deriving DecidableEq, Repr
@@ -188,7 +187,7 @@ structure LinkedClass where
   base : Option CellId
   attributes : List (String × Core.Module.TupleDispatch.Element)
   method : Option (String × Function) := none
-  pair : Option ClassPair := none
+  hierarchy : Option ClassHierarchy := none
   deriving DecidableEq, Repr
 
 /-- A copied instance reference carries only its stable identity and class. -/

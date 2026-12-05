@@ -67,7 +67,18 @@ inductive LocalModuleRead (layout : Layout) where
   | path (read : LocalModulePath layout)
   | identity (left right : LocalModulePath layout) (negated : Bool)
 
+/-- The tuple display is private to this call, not a general tuple of classes.
+`assertion` records the two operands preceding the constructor's three inputs
+when the stock assertion helper is the outer callable. -/
+structure StockTypeCall (layout : Layout) where
+  callee : NameRead layout
+  assertion : Option (NameRead layout × NameRead layout)
+  name : TupleItem layout
+  bases : Sum (List (TupleItem layout)) (TupleItem layout)
+  namespaceArg : Sum (List Core.Module.Dictionary.Entry) (TupleItem layout)
+
 inductive Operand (layout : Layout) where
+  | stockTypeCall (call : StockTypeCall layout)
   | localModuleRead (operation : LocalModuleRead layout)
   | classObservation (operation : Class.Observation)
   | literal (value : Value)
@@ -1270,8 +1281,8 @@ def PreparedArgument.operand : PreparedArgument layout → Operand layout
 
 /-- Resolve the callee before any arguments, and invoke it only after all
 arguments have succeeded. Any error carries the heap reached at that point. -/
-def prepareArguments {H α : Type} (eval : α → EStateM Failure H Value) :
-    List α → EStateM Failure H (List Value)
+def prepareArguments {H α β : Type} (eval : α → EStateM Failure H β) :
+    List α → EStateM Failure H (List β)
   | [] => fun heap => .ok [] heap
   | input :: rest => fun heap =>
     match eval input heap with
@@ -1360,6 +1371,97 @@ def sequenceValues? (heap : Heap) : Value → Option (String × List Value)
   | .flatList object => (heap.listMembers? object).map fun items => ("list", items.map ListMember.value)
   | .functionTuple first rest => some ("tuple", (first :: rest).map Value.function)
   | value => (heap.flatTupleContents? value).map fun items => ("tuple", items.map Value.ofTupleElement)
+
+structure StockTypeCall.Inputs where
+  callee : Value
+  assertion : Option (Value × Value)
+  name : Value
+  bases : Sum (List Value) Value
+  namespaceArg : Sum (List Core.Module.Dictionary.Entry) Value
+
+/-- Only pure reads and literals can precede the optional final dictionary
+allocation. Even when the saved callable is wrong, read every reached input. -/
+def StockTypeCall.inputs (globals : GlobalLookup) (heap : Heap) (frame : Frame layout)
+    (call : StockTypeCall layout) : Except Failure StockTypeCall.Inputs := do
+  let callee ← call.callee.evalIn globals heap frame
+  let assertion ← call.assertion.mapM fun (expected, target) => do
+    let kind ← expected.evalIn globals heap frame
+    let saved ← target.evalIn globals heap frame
+    return (kind, saved)
+  let read := TupleItem.evalIn globals heap frame
+  let name ← read call.name
+  let bases ← match call.bases with
+    | .inl items => (items.mapM read).map Sum.inl
+    | .inr source => (read source).map Sum.inr
+  let namespaceArg ← match call.namespaceArg with
+    | .inl entries => pure (.inl entries)
+    | .inr source => (read source).map Sum.inr
+  return ⟨callee, assertion, name, bases, namespaceArg⟩
+
+def stockTypeArgError (heap : Heap) (index : Nat) (expected : String)
+    (actual : Value) : Failure :=
+  if Class.scalarNonClass actual then
+    match Class.valueTypeName heap actual with
+    | some name => .defined (Class.typeError s!"type.__new__() argument {index} must be {expected}, not {name}")
+    | none => .unsupportedPreparedCall
+  else .unsupportedPreparedCall
+
+def stockTypeWrongCallee (heap : Heap) (value : Value) : Failure :=
+  if Class.scalarNonClass value then
+    match Class.valueTypeName heap value with
+    | some name => .defined (Class.typeError s!"'{name}' object is not callable")
+    | none => .unsupportedPreparedCall
+  else .unsupportedPreparedCall
+
+def StockTypeCall.construct (heap : Heap) (callee name : Value)
+    (bases : Sum (List Value) Value) (namespaceArg : Value) : Except Failure LinkedClass := do
+  let .stockTypeClass := callee | throw (stockTypeWrongCallee heap callee)
+  let .text nameText := name | throw (stockTypeArgError heap 1 "str" name)
+  let members ← match bases with
+    | .inl values => pure values
+    | .inr source =>
+      match sequenceValues? heap source with
+      | some ("tuple", values) => pure values
+      | some (kind, _) => throw (.defined (Class.typeError s!"type.__new__() argument 2 must be tuple, not {kind}"))
+      | none => throw (stockTypeArgError heap 2 "tuple" source)
+  let .dictionary object := namespaceArg | throw (stockTypeArgError heap 3 "dict" namespaceArg)
+  let moduleName ← match heap.dictionaryEntries? object with
+    | some [] => pure none
+    | some [(.text key, .text value)] =>
+      if key == Core.Text.ofString "__module__" then pure (some value) else throw .unsupportedPreparedCall
+    | _ => throw .unsupportedPreparedCall
+  Class.buildStockType heap nameText members moduleName
+
+def StockTypeCall.runConstructor {H : Type} (ops : Preparation H) (heap : H)
+    (callee : Value) (input : StockTypeCall.Inputs) (namespaceArg : Value) :
+    EStateM.Result Failure H Value :=
+  match StockTypeCall.construct (ops.project heap) callee input.name input.bases namespaceArg with
+  | .error failure => .error failure heap
+  | .ok definition =>
+    let value := Value.linkedClass definition
+    .ok value (ops.allocate heap value)
+
+def StockTypeCall.dispatch {H : Type} (ops : Preparation H) (heap : H) (input : StockTypeCall.Inputs) (namespaceArg : Value) : EStateM.Result Failure H Value :=
+  match input.assertion with
+  | none => StockTypeCall.runConstructor ops heap input.callee input namespaceArg
+  | some (expected, callee) =>
+    match input.callee, expected.exceptionTargets? with
+    | .assertRaisesHelper onReturn, some classes =>
+      settleNativeExpectation classes onReturn
+        (StockTypeCall.runConstructor ops heap callee input namespaceArg)
+    | .assertRaisesHelper _, none => .error .unsupportedPreparedCall heap
+    | other, _ => .error (stockTypeWrongCallee (ops.project heap) other) heap
+
+def StockTypeCall.evalWith {H : Type} (ops : Preparation H) (globals : GlobalLookup)
+    (frame : Frame layout) (call : StockTypeCall layout) (heap : H) : EStateM.Result Failure H Value :=
+  match call.inputs globals (ops.project heap) frame with
+  | .error failure => .error failure heap
+  | .ok input =>
+    match input.namespaceArg with
+    | .inr value => StockTypeCall.dispatch ops heap input value
+    | .inl entries =>
+      let object := Value.dictionary ⟨(ops.project heap).next⟩
+      StockTypeCall.dispatch ops (ops.allocate heap (.dictionaryData (Core.Module.Dictionary.build entries))) input object
 
 /-- Exact list or tuple unpacking checks arity before any name is stored.
 Fail with the stock diagnostic for supported non-iterable primitives. -/
@@ -1573,6 +1675,7 @@ def Operand.evalWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (
   | .instanceDictionary receiver => readDictionaryWith ops globals frame receiver
   | .localModuleRead operation => fun heap => operation.prepareWith ops globals frame heap
   | .classObservation operation => readHeap ops (operation.eval globals)
+  | .stockTypeCall call => call.evalWith ops globals frame
   | .readAttribute receiver field => readHeap ops fun heap =>
     (receiver.evalIn globals heap frame).bind (fun value => readValueAttribute heap value field)
   | .readReceiverAttribute receiver field => do
@@ -1649,6 +1752,27 @@ def evalCallIn (globals : GlobalLookup) (heap : Heap) (frame : Frame layout) (ca
     (arguments : List (Operand layout)) : EStateM.Result Failure Heap (Value × List Value) :=
   evalCallWith Preparation.ordinary globals frame callee arguments heap
 
+def expandClassStar (heap : Heap) (value : Value) : Except Failure (List Value) := do
+  if let some ("tuple", items) := sequenceValues? heap value then return items
+  if let some name := nonIterableSetOperandName? value then
+    throw (.defined (Class.typeError s!"Value after * must be an iterable, not {name}"))
+  throw .unsupportedClass
+
+/-- A tuple display exposed only to this `*` is an exact, private sequence.
+Evaluate all its items before continuing, without publishing a general tuple
+of class values. Expansion does not inspect a member's metaclass. -/
+def evalClassPartWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (frame : Frame layout) :
+    Class.BasePart (Operand layout) → EStateM Failure H (List Value)
+  | .single value => fun heap =>
+    match value.evalWith ops globals frame heap with
+    | .ok item reached => .ok [item] reached
+    | .error failure reached => .error failure reached
+  | .starred value => fun heap =>
+    match value.evalWith ops globals frame heap with
+    | .ok item reached => withHeap reached (expandClassStar (ops.project reached) item)
+    | .error failure reached => .error failure reached
+  | .tupleDisplay items => prepareArguments (Operand.evalWith ops globals frame) items
+
 /-- Resolve the builtin before evaluating the ordered base operands. Validation
 of the captured callable follows base preparation, including any allocation. -/
 def evalClassWith {H : Type} (ops : Preparation H) (globals : GlobalLookup)
@@ -1656,7 +1780,7 @@ def evalClassWith {H : Type} (ops : Preparation H) (globals : GlobalLookup)
     EStateM Failure H Value := fun heap =>
   if builder == .missing then .error (.defined .missingBuildClass) heap
   else
-    match prepareArguments (Operand.evalWith ops globals frame) plan.bases heap with
+    match prepareArguments (evalClassPartWith ops globals frame) plan.bases heap with
     | .error failure reached => .error failure reached
     | .ok bases reached =>
       match builder with
@@ -1664,7 +1788,7 @@ def evalClassWith {H : Type} (ops : Preparation H) (globals : GlobalLookup)
       | .unsupported => .error .unsupportedClass reached
       | .missing => .error (.defined .missingBuildClass) reached
       | .stock =>
-        match Class.buildFromBases globals (ops.project reached) frame plan bases with
+        match Class.buildFromBases globals (ops.project reached) frame plan bases.flatten with
         | .ok definition => .ok (.linkedClass definition) (ops.allocate reached (.linkedClass definition))
         | .error failure => .error failure reached
 
@@ -1987,6 +2111,9 @@ inductive EvaluatesIn (globals : GlobalLookup) (frame : Frame layout) :
   | classObservation (heap : Heap) (operation : Class.Observation) :
       EvaluatesIn globals frame heap (.classObservation operation)
         (withHeap heap (operation.eval globals heap))
+  | stockTypeCall (heap : Heap) (call : StockTypeCall layout) :
+      EvaluatesIn globals frame heap (.stockTypeCall call)
+        (call.evalWith Preparation.ordinary globals frame heap)
   | readAttribute (heap : Heap) (receiver : NameRead layout) (field : String) :
       EvaluatesIn globals frame heap (.readAttribute receiver field)
         (withHeap heap ((receiver.evalIn globals heap frame).bind fun value => readValueAttribute heap value field))

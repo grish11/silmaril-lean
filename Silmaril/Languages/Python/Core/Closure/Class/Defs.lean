@@ -30,9 +30,19 @@ structure Method (layout : Layout) where
 
 abbrev Assignments (layout : Layout) := List (String × Read layout)
 
+inductive BasePart (operand : Type) where
+  | single (value : operand)
+  | starred (value : operand)
+  | tupleDisplay (items : List operand)
+
+def BasePart.mapM {α β : Type} {m : Type → Type} [Monad m] (f : α → m β) : BasePart α → m (BasePart β)
+  | .single value => .single <$> f value
+  | .starred value => .starred <$> f value
+  | .tupleDisplay items => .tupleDisplay <$> items.mapM f
+
 structure Plan (layout : Layout) (operand : Type) where
   name : String
-  bases : List operand
+  bases : List (BasePart operand)
   assignments : Assignments layout
   method : Option (Method layout × Assignments layout) := none
 
@@ -93,7 +103,7 @@ three-argument call fails after the body. Other metaclasses are outside it. -/
 def selectBase (heap : Heap) : Option Value → Except Failure Base
   | none | some .stockObjectClass => .ok .object
   | some (.linkedClass definition) =>
-    if definition.pair.isNone && Heap.liveClass heap definition then .ok (.linked definition.identity)
+    if definition.hierarchy.isNone && Heap.liveClass heap definition then .ok (.linked definition.identity)
     else .error .unsupportedClass
   | some .none => .ok (.rejects (typeError "NoneType takes no arguments"))
   | some (.int _) => .ok (.rejects (typeError "int expected at most 2 arguments, got 3"))
@@ -167,11 +177,11 @@ def checkedParent (heap : Heap) (definition : LinkedClass) (base : CellId) : Exc
   return parent
 
 /-- Check the complete legacy base chain before using it as input to C3.
-Only plain object-shaped heap classes can enter the pair profile. -/
+Plain object-shaped heap classes have the `object` solid layout root. -/
 def plainAncestry (heap : Heap) : Nat → LinkedClass → Except Failure (List ClassIdentity)
   | 0, _ => .error .unsupportedClass
   | fuel + 1, definition => do
-    unless definition.pair.isNone && definition.method.isNone &&
+    unless definition.hierarchy.isNone && definition.method.isNone &&
         definition.attributes.all (fun (name, _) => !reserved name) do throw .unsupportedClass
     let tail ← match definition.base with
       | none => pure [.object]
@@ -182,12 +192,12 @@ def plainAncestry (heap : Heap) : Nat → LinkedClass → Except Failure (List C
 Their solid layouts are the object root, or the two incomparable native
 roots for `int` and `list`. Python-defined object-shaped classes do not
 change that root; class hooks, slots, and other type layouts are excluded. -/
-structure PairBase where
+structure BaseInfo where
   identity : ClassIdentity
   solid : ClassIdentity
   mro : List ClassIdentity
 
-def pairBase (heap : Heap) : Value → Except Failure PairBase
+def plainBase (heap : Heap) : Value → Except Failure BaseInfo
   | .stockObjectClass => .ok ⟨.object, .object, [.object]⟩
   | .stockBuiltin .int => .ok ⟨.int, .int, [.int, .object]⟩
   | .stockListClass => .ok ⟨.list, .list, [.list, .object]⟩
@@ -196,9 +206,9 @@ def pairBase (heap : Heap) : Value → Except Failure PairBase
     return ⟨.linked definition.identity, .object, ← plainAncestry heap heap.next definition⟩
   | _ => .error .unsupportedClass
 
-def bestBase (left right : PairBase) : Except Failure ClassIdentity :=
-  if left.solid == right.solid || right.solid == .object then .ok left.identity
-  else if left.solid == .object then .ok right.identity
+def bestBase (left right : BaseInfo) : Except Failure BaseInfo :=
+  if left.solid == right.solid || right.solid == .object then .ok left
+  else if left.solid == .object then .ok right
   else .error (.defined (typeError "multiple bases have instance lay-out conflict"))
 
 /-- Pick the first remaining head absent from every tail. Fuel can be the
@@ -220,44 +230,117 @@ def identityName (heap : Heap) : ClassIdentity → Except Failure String
     let some (some (.linkedClass definition)) := heap.lookup id | throw .unsupportedClass
     return definition.name
 
-def buildPair {layout : Layout} (globals : String → Option Value) (heap : Heap) (frame : Frame layout)
-    (name : String) (first second : Value) (assignments : Assignments layout) : Except Failure LinkedClass := do
-  let left ← pairBase heap first
-  let right ← pairBase heap second
-  let some value := globals "__name__" | throw (.defined (.nameError "__name__"))
-  let .text moduleName := value | throw .unsupportedClass
-  let fields ← runBody globals heap frame assignments
-  let best ← bestBase left right
-  if left.identity == right.identity then
-    let duplicate ← identityName heap left.identity
+def firstDuplicate : List ClassIdentity → Option ClassIdentity
+  | [] => none
+  | head :: tail => if tail.contains head then some head else firstDuplicate tail
+
+/-- Check identities before merging the ordered direct vector and parent MROs. -/
+def settleMro (heap : Heap) (best first : BaseInfo) (rest : List BaseInfo) :
+    Except Failure (ClassHierarchy × ClassIdentity) := do
+  let direct := (first :: rest).map BaseInfo.identity
+  if let some repeated := firstDuplicate direct then
+    let duplicate ← identityName heap repeated
     throw (.defined (typeError s!"duplicate base class {duplicate}"))
-  let inputs := [left.mro, right.mro, [left.identity, right.identity]]
-  match mergeMro (left.mro.length + right.mro.length + 2) inputs with
-  | .ok mro => return ⟨⟨heap.next⟩, name, moduleName, none, fields, none,
-      some ⟨left.identity, right.identity, best, mro⟩⟩
+  let inputs := (first :: rest).map BaseInfo.mro ++ [direct]
+  match mergeMro (inputs.foldl (fun size row => size + row.length) 0) inputs with
+  | .ok mro => return (⟨direct, best.identity, mro⟩, best.solid)
   | .error blocked =>
     let names ← blocked.mapM (identityName heap)
     let message := "Cannot create a consistent method resolution order (MRO) for bases " ++ String.intercalate ", " names
     if names.isEmpty || message.toUTF8.size >= 1000 then throw .unsupportedClass
     else throw (.defined (typeError message))
 
+/-- Stock `type` settlement selects the best layout before merging the MRO. -/
+def settleHierarchy (heap : Heap) (first : BaseInfo) (rest : List BaseInfo) :
+    Except Failure (ClassHierarchy × ClassIdentity) := do
+  let best ← rest.foldlM bestBase first
+  settleMro heap best first rest
+
+def recheckPlainBase (heap : Heap) (child : LinkedClass) : ClassIdentity → Except Failure BaseInfo
+  | .object => plainBase heap .stockObjectClass
+  | .int => plainBase heap (.stockBuiltin .int)
+  | .list => plainBase heap .stockListClass
+  | .linked id => do
+    let parent ← checkedParent heap child id
+    plainBase heap (.linkedClass parent)
+
+/-- Reuse a live pair only if its direct bases are plain and the stored
+layout and MRO agree with fresh settlement. This is one bounded layer of
+multi-base ancestry, not recursive reuse of arbitrary graphs. -/
+def vectorBase (heap : Heap) (value : Value) : Except Failure BaseInfo := do
+  let .linkedClass definition := value | plainBase heap value
+  let some stored := definition.hierarchy | plainBase heap value
+  unless Heap.liveClass heap definition && definition.base.isNone && definition.method.isNone &&
+      definition.attributes.all (fun (name, _) => !reserved name) do throw .unsupportedClass
+  let [first, second] := stored.bases | throw .unsupportedClass
+  let left ← recheckPlainBase heap definition first
+  let right ← recheckPlainBase heap definition second
+  let (checked, solid) ← (settleHierarchy heap left [right]).mapError fun _ => .unsupportedClass
+  unless checked = stored do throw .unsupportedClass
+  return ⟨.linked definition.identity, solid, .linked definition.identity :: stored.mro⟩
+
+/-- These exact scalar instances have no `__mro_entries__`; their classes
+are incomparable with `type` in metaclass selection. No arbitrary non-type
+base or mixed scalar-only metaclass invocation is modeled here. -/
+def scalarBaseInstance : Value → Bool
+  | .int _ | .bool _ | .float64 _ | .none => true
+  | _ => false
+
+def selectVector (heap : Heap) (bases : List Value) (explicitType : Bool := false) :
+    Except Failure (List BaseInfo) := do
+  let selected ← bases.mapM fun base =>
+    if scalarBaseInstance base then pure none else (vectorBase heap base).map some
+  let types := selected.filterMap id
+  if types.length == bases.length then return types
+  else if types.isEmpty && !explicitType then throw .unsupportedClass
+  else throw (.defined (typeError ("metaclass conflict: the metaclass of a derived class must be a " ++
+    "(non-strict) subclass of the metaclasses of all its bases")))
+
+def buildVector {layout : Layout} (globals : String → Option Value) (heap : Heap) (frame : Frame layout)
+    (name : String) (bases : List Value) (assignments : Assignments layout) : Except Failure LinkedClass := do
+  let first :: rest ← selectVector heap bases | throw .unsupportedClass
+  let some value := globals "__name__" | throw (.defined (.nameError "__name__"))
+  let .text moduleName := value | throw .unsupportedClass
+  let fields ← runBody globals heap frame assignments
+  let (hierarchy, _) ← settleHierarchy heap first rest
+  return ⟨⟨heap.next⟩, name, moduleName, none, fields, none, some hierarchy⟩
+
 def buildFromBases {layout : Layout} {α : Type} (globals : String → Option Value) (heap : Heap)
     (frame : Frame layout) (plan : Plan layout α) (bases : List Value) : Except Failure LinkedClass :=
   match bases with
   | [] => build globals heap frame plan.name none plan.assignments plan.method
   | [only] => build globals heap frame plan.name (some only) plan.assignments plan.method
-  | [first, second] =>
-    if plan.method.isNone then buildPair globals heap frame plan.name first second plan.assignments
+  | [_, _] | [_, _, _] =>
+    if plan.method.isNone then buildVector globals heap frame plan.name bases plan.assignments
     else .error .unsupportedClass
   | _ => .error .unsupportedClass
 
-/-- Legacy instance and method operations cannot treat a pair as a
+/-- Settle an exact stock three-argument `type` request. No class body
+runs, and an empty base vector implies `object`. Successful publication
+requires explicit text `__module__` metadata: inferring it would require a
+module-only lookup distinct from the executor's globals/builtins lookup. -/
+def buildStockType (heap : Heap) (name : Core.Text) (bases : List Value)
+    (moduleName : Option Core.Text) : Except Failure LinkedClass := do
+  unless bases.length ≤ 3 do throw .unsupportedClass
+  let first :: rest ← selectVector heap (if bases.isEmpty then [.stockObjectClass] else bases) true
+    | throw .unsupportedClass
+  -- best_base precedes type_new_set_name, which precedes duplicate checks and C3.
+  let best ← rest.foldlM bestBase first
+  let some utf8 := name.utf8Bytes? | throw .unsupportedClass
+  if name.points.contains 0 then
+    throw (.defined (.raisedInstance (.message .valueError
+      (Core.Text.ofString "type name must not contain null characters"))))
+  let (hierarchy, _) ← settleMro heap best first rest
+  let some moduleName := moduleName | throw .unsupportedClass
+  return ⟨⟨heap.next⟩, String.fromUTF8Lossy ⟨utf8.toArray⟩, moduleName, none, [], none, some hierarchy⟩
+
+/-- Legacy instance and method operations cannot treat a base vector as a
 single-inheritance record. -/
 def lookupMember {α : Type} (heap : Heap) (select : LinkedClass → Option α) :
     Nat → LinkedClass → Except Failure (Option α)
   | 0, _ => .error .unsupportedClass
   | fuel + 1, definition =>
-    if definition.pair.isSome then .error .unsupportedClass else
+    if definition.hierarchy.isSome then .error .unsupportedClass else
     match select definition, definition.base with
     | some value, _ => .ok (some value)
     | none, none => .ok none
@@ -269,7 +352,7 @@ has no linked heap identity. -/
 def lineage (heap : Heap) : Nat → LinkedClass → Except Failure (List CellId)
   | 0, _ => .error .unsupportedClass
   | fuel + 1, definition =>
-    if definition.pair.isSome then .error .unsupportedClass else
+    if definition.hierarchy.isSome then .error .unsupportedClass else
     match definition.base with
     | none => .ok [definition.identity]
     | some base => do
@@ -295,14 +378,14 @@ def readObservedClass (globals : String → Option Value) (heap : Heap) (name : 
   let .linkedClass definition := value | throw .unsupportedClass
   if Heap.liveClass heap definition then return definition else throw .unsupportedClass
 
-def observePairField (heap : Heap) (definition : LinkedClass) (field : String) :
+def observeMroField (heap : Heap) (definition : LinkedClass) (field : String) :
     List ClassIdentity → Except Failure (Option Core.Module.TupleDispatch.Element)
   | [] => .ok none
-  | .object :: rest => observePairField heap definition field rest
+  | .object :: rest => observeMroField heap definition field rest
   | .linked id :: rest => do
     let cls ← checkedParent heap definition id
     if let some value := cls.attributes.lookup field then return some value
-    else observePairField heap definition field rest
+    else observeMroField heap definition field rest
   | _ => .error .unsupportedClass -- Stock native descriptor lookup is not modeled.
 
 def observeScalarField (heap : Heap) (definition : LinkedClass) (field : String) :
@@ -316,11 +399,11 @@ def observeScalarField (heap : Heap) (definition : LinkedClass) (field : String)
     let select (entry : LinkedClass) : Option (Except Failure Core.Module.TupleDispatch.Element) :=
       if entry.method.any (·.1 == field) then some (.error .unsupportedClass)
       else (entry.attributes.lookup field).map Except.ok
-    let value ← match definition.pair with
+    let value ← match definition.hierarchy with
       | none => lookupMember heap select heap.next definition
-      | some pair =>
+      | some hierarchy =>
         if let some own := definition.attributes.lookup field then pure (some (.ok own))
-        else (observePairField heap definition field pair.mro).map (Option.map Except.ok)
+        else (observeMroField heap definition field hierarchy.mro).map (Option.map Except.ok)
     if let some observed := value then observed
     else if definition.name.toUTF8.size > 100 then throw .unsupportedClass
     else throw (.defined (.raisedInstance (.message .attributeError
@@ -351,8 +434,8 @@ def Observation.eval (globals : String → Option Value) (heap : Heap) : Observa
     return .bool (match ← observeScalarField heap definition field with | .scalar .none => true | _ => false)
   | .lineage receiver mro expected => do
     let definition ← readObservedClass globals heap receiver
-    let identities ← match definition.pair with
-      | some pair => pure (if mro then .linked definition.identity :: pair.mro else [pair.left, pair.right])
+    let identities ← match definition.hierarchy with
+      | some hierarchy => pure (if mro then .linked definition.identity :: hierarchy.mro else hierarchy.bases)
       | none =>
         if mro then do
           let ancestry ← checkedLineage heap definition
