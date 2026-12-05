@@ -61,6 +61,20 @@ inductive Piece where
   | hole
   deriving Inhabited, Repr, BEq
 
+/-- The owners a provenance records, in a canonical order: for each conditional (field
+level or statement level), its then-side owner, the owners inside it, then its else-side
+owner and the owners inside that; leaves contribute nothing. Compared with the same walk
+over the plan's own items (`Pipeline.planOwners`), it anchors the labels to the plan. -/
+partial def ownerSequence (ps : List Piece) : List (Option Nat) :=
+  ps.flatMap fun
+    | .cond (o, t) e => o :: ownerSequence t ++ ((e.map fun (eo, es) => eo :: ownerSequence es).getD [])
+    | .func _ nodes => stmtOwners nodes
+    | _ => []
+where
+  stmtOwners (ns : List StmtNode) : List (Option Nat) :=
+    ns.flatMap fun
+      | .node (o, t) e => o :: stmtOwners t ++ ((e.map fun (eo, es) => eo :: stmtOwners es).getD [])
+
 /-- A run's reference lowering: its fields and their provenance. -/
 abbrev Reference := List Text.ModuleField × List Piece
 
