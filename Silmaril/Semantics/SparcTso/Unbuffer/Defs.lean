@@ -117,4 +117,12 @@ structure BufPairing (P : TPomset Loc Val) (L L' : Buf Loc Val) where
   /-- A buffer write precedes its global write. -/
   causal : ∀ b w, f (.inr b) = .inl w → P.lt b.1 w.1
 
+/-- The conditions of Lemma 4.1 in v4, on a bijection `ω` from the buffer writes to the
+global writes: it is an order isomorphism, `ω(x̄ := v) = (y := w)` implies `y = x` and
+`w = v`, and `b <_P ω(b)`. -/
+def IsOmegaV4 (P : TPomset Loc Val)
+    (ω : BufPairing.Ev P Act.IsBufWrite ≃ BufPairing.Ev P Act.IsWrite) : Prop :=
+  (∀ b x v y u, P.label b.1 = .bufWrite x v → P.label (ω b).1 = .write y u → y = x ∧ u = v) ∧
+    (∀ a b, P.lt (ω a).1 (ω b).1 ↔ P.lt a.1 b.1) ∧ ∀ b, P.lt b.1 (ω b).1
+
 end Silmaril.Semantics.SparcTso

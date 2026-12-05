@@ -5,6 +5,7 @@ public import Silmaril.Semantics.SparcTso.Buffered.Thms
 import Silmaril.Proofs.Semantics.SparcTso.Unbuffer.Recovery
 import Silmaril.Proofs.Semantics.SparcTso.Unbuffer.Counterexample
 import Silmaril.Proofs.Semantics.SparcTso.Unbuffer.Lemma41
+import Silmaril.Proofs.Semantics.SparcTso.Unbuffer.Omega
 
 /-!
 # SPARC TSO: recovering `P_PO` from `P_TSO` by `U`
@@ -188,5 +189,33 @@ theorem Lemma41.exists_ptso_not_wellBalanced (x : Loc) (v : Val) :
     fun hf => Proofs.Semantics.SparcTso.Unbuffer.witness_not_wellBalanced x v
       (wellBalanced_of_finite (Proofs.Semantics.SparcTso.Unbuffer.witness_mem x v) hf),
     Proofs.Semantics.SparcTso.Unbuffer.witness_not_wellBalanced x v⟩
+
+/-! ### Lemma 4.1 in the words of v4 -/
+
+omit [DecidableEq Loc] in
+/-- The bijections with the v4 properties are exactly the maps of `Balancing`s. -/
+theorem isOmegaV4_iff {P : TPomset Loc Val}
+    (ω : BufPairing.Ev P Act.IsBufWrite ≃ BufPairing.Ev P Act.IsWrite) :
+    IsOmegaV4 P ω ↔ ∃ β : Balancing P, β.equiv = ω := by
+  constructor
+  · rintro ⟨hlab, hlt, hc⟩
+    exact ⟨Proofs.Semantics.SparcTso.Unbuffer.balancingOfV4 ω hlab hlt hc, rfl⟩
+  · rintro ⟨β, rfl⟩
+    exact ⟨Proofs.Semantics.SparcTso.Unbuffer.balancing_v4_label β, β.lt_equiv_iff,
+      β.lt_equiv⟩
+
+/-- Corrected Lemma 4.1, as worded in v4: a finite `P ∈ P_TSO(p)` has an `ω`. -/
+theorem Lemma41.exists_isOmegaV4 {p : Cmd Loc Val} {P : TPomset Loc Val} (h : P ∈ p.ptso)
+    (hf : Finite P.E) : ∃ ω, IsOmegaV4 P ω :=
+  let ⟨β⟩ := wellBalanced_of_finite h hf
+  ⟨β.equiv, (isOmegaV4_iff _).2 ⟨β, rfl⟩⟩
+
+/-- The remark after Lemma 4.1, as worded in v4: that `ω` is unique. -/
+theorem Lemma41.isOmegaV4_unique {p : Cmd Loc Val} {P : TPomset Loc Val} (h : P ∈ p.ptso)
+    (hf : Finite P.E) {ω ω' : BufPairing.Ev P Act.IsBufWrite ≃ BufPairing.Ev P Act.IsWrite}
+    (hω : IsOmegaV4 P ω) (hω' : IsOmegaV4 P ω') : ω = ω' := by
+  obtain ⟨β, rfl⟩ := (isOmegaV4_iff ω).1 hω
+  obtain ⟨β', rfl⟩ := (isOmegaV4_iff ω').1 hω'
+  exact balancing_unique h hf β β'
 
 end Silmaril.Semantics.SparcTso
