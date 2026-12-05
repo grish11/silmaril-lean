@@ -51,11 +51,25 @@ namespace Silmaril.Wasm.Wax.Full.Lower
 
 open Target Elab
 
+/-- A run's selection: the side it takes at each conditional it reaches, by the
+conditional field's source span (`none`: not reached). -/
+abbrev Selection := Loc → Option Bool
+
+/-- Owner-run scopes (`Conditions.Plan`, upstream's `Cond_plan`): the primary run's
+selection, for the code outside every branch, and for each branch the selection of the
+run that owns it. -/
+structure OwnerScopes where
+  primary : Selection
+  owner : Loc → Bool → Option Selection
+
 /-- Module options: `-X compact-import-section`, and the `-X` features the lanes read
 (`custom-descriptors`). -/
 structure ModuleOptions where
   compactImports : Bool := false
   features : List (Full.Feature × Bool) := []
+  /-- When set, each branch is typed in its owner run's environment and the code outside
+  branches in the primary run's, instead of the union with `branchScope`. -/
+  owners : Option OwnerScopes := none
 
 /-- The function type a declaration refers to: its signature, or its named type. -/
 def funcSigOf (types : List (String × SubType)) (typ : Option Ident) (sign : Option FuncType) :
@@ -465,6 +479,17 @@ partial def flattenConditionals (fs : List (Located (ModuleField Loc))) : List (
     | .conditional _ th el => flattenConditionals th.desc ++ ((el.map (flattenConditionals ·.desc)).getD [])
     | _ => [f]
 
+/-- The fields a run's selection keeps: each conditional it reaches replaced by the
+selected branch's fields, one it does not reach dropped. -/
+partial def flattenSelected (sel : Selection) (fs : List (Located (ModuleField Loc))) :
+    List (Located (ModuleField Loc)) :=
+  fs.flatMap fun f => match f.desc with
+    | .conditional _ th el => match sel f.loc with
+      | some true => flattenSelected sel th.desc
+      | some false => ((el.map (flattenSelected sel ·.desc)).getD [])
+      | none => []
+    | _ => [f]
+
 def hasConditionalField (m : Module Loc) : Bool :=
   m.any fun f => f.desc matches .conditional ..
 
@@ -517,6 +542,10 @@ structure FieldCtx where
   opts : ModuleOptions
   /-- Inside a conditional branch. -/
   inBranch : Bool := false
+  /-- With owner scopes: the whole module, and the selection of the run whose
+  environment is in effect. -/
+  module_ : List (Located (ModuleField Loc)) := []
+  selection : Selection := fun _ => none
 
 /-- The state of the field loop. -/
 structure FieldState where
@@ -638,15 +667,31 @@ partial def lowerFields (C : FieldCtx) (fields : List (Located (ModuleField Loc)
       -- the then-branch's first, as upstream's primary run prefers then-branches; the
       -- pipeline then validates that stitched output in every configuration
       -- (`Pipeline.checkStitched`).
-      let inBranch (env : ModuleEnv) : FieldCtx := { C with inBranch := true, info := typeInfo env.types }
-      let envT ← branchScope st.env.types th.desc st.env
-      let stT ← lowerFields (inBranch envT) th.desc { st with out := [], env := envT }
+      let inBranch (env : ModuleEnv) (sel : Selection) : FieldCtx :=
+        { C with inBranch := true, info := typeInfo env.types, selection := sel }
+      -- With owner scopes, a branch is typed in its owner run's environment (the
+      -- declarations of the branches that run selects), keeping the globals so far.
+      let scope (side : Bool) (fs : List (Located (ModuleField Loc))) :
+          Except String (ModuleEnv × Selection) := do
+        match C.opts.owners.bind (·.owner f.loc side) with
+        | some sel =>
+          let (_, env) ← collectEnv (flattenSelected sel C.module_)
+          pure ({ env with globals := st.env.globals }, sel)
+        | none => pure (← branchScope st.env.types fs st.env, C.selection)
+      let (envT, selT) ← scope true th.desc
+      let stT ← lowerFields (inBranch envT selT) th.desc { st with out := [], env := envT }
       let stE ← el.mapM fun e => do
-        let envE ← branchScope st.env.types e.desc st.env
-        lowerFields (inBranch envE) e.desc { st with out := [], env := envE }
+        let (envE, selE) ← scope false e.desc
+        lowerFields (inBranch envE selE) e.desc { st with out := [], env := envE }
       let newGlobals (s : FieldState) := s.env.globals.drop st.env.globals.length
+      -- The code after the conditional sees the globals of the side the current run
+      -- selects (with owner scopes), or of both sides.
+      let after := match C.opts.owners, C.selection f.loc with
+        | some _, some true => newGlobals stT
+        | some _, some false => (stE.map newGlobals).getD []
+        | _, _ => newGlobals stT ++ ((stE.map newGlobals).getD [])
       st := { st with
-        env := { st.env with globals := st.env.globals ++ newGlobals stT ++ ((stE.map newGlobals).getD []) }
+        env := { st.env with globals := st.env.globals ++ after }
         out := st.out ++ [.moduleIf (cond c) stT.out (stE.map (·.out))] }
   return st
 
@@ -671,8 +716,15 @@ def lowerModule (m : Module Loc) (opts : ModuleOptions := {}) : Except String Te
   -- `struct_field_names`: the declared field names of each struct type.
   let info : TypeInfo := typeInfo types
   let remap : String → String := id
-  let C : FieldCtx := { types, env0, cfg, lanes := lanesL, info, opts }
-  let st ← lowerFields C m { env := env0 }
+  -- With owner scopes, the code outside every branch is typed in the primary run's
+  -- environment: the declarations of the branches it selects.
+  let (envOut, selOut) ← match opts.owners with
+    | some os => do
+      let (_, e) ← collectEnv (flattenSelected os.primary m)
+      pure (e, os.primary)
+    | none => pure (env0, fun _ => none)
+  let C : FieldCtx := { types, env0, cfg, lanes := lanesL, info, opts, module_ := m, selection := selOut }
+  let st ← lowerFields C m { env := envOut }
   let mut out := st.out
   let sigs := flat.flatMap fun f => match f.desc with
     | .func n none (some sg) _ _ => [(n.desc, sg)]

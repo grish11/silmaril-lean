@@ -450,6 +450,18 @@ def commutesWithConfigurations (o : Options) (vars : Conditions.Vars)
     | some a, some b => a.data == b.data
     | _, _ => false
 
+/-- Owner scopes from upstream's plan (`Conditions.plan`), where it is modelled: every
+variable boolean, no statement-level conditional, a field-level one, and fewer than
+upstream's 4096 runs. -/
+def ownerScopes? (m : Module Loc) (vars : Conditions.Vars) (configs : List Conditions.Config) :
+    Option Lower.OwnerScopes :=
+  let is := Conditions.items m
+  if is.isEmpty || !(bodyConds m).isEmpty || !(vars.all (·.2.kind == .bool)) then none else
+  let p := Conditions.plan vars configs is
+  if p.truncated then none else
+  some { primary := p.selection 0
+         owner := fun k side => (p.owner k side).map p.selection }
+
 /-- How an undecided invalid combined output is reported. Upstream may reject such a
 module with a type error (its own stitched output invalid) before any refusal to emit
 it, so in plain WAT and binary this stays unsupported rather than becoming the refusal. -/
@@ -475,7 +487,8 @@ def lowerConditional (o : Options) (m : Module Loc) : Except Error Text.Module :
   -- where the fault is: the observed case is a branch contradictory guards make
   -- unreachable (`#[if(a)] { #[if(not(a))] { … } }`), but the union context could also
   -- lose a guard-dependent binding or type. So it is never a verdict here.
-  let t ← match Lower.lowerModule m (moduleOptions o) with
+  let owners := ownerScopes? m vars configs
+  let t ← match Lower.lowerModule m { moduleOptions o with owners } with
     | .ok t => pure t
     | .error msg => match classify msg with
       | .typing msg => throw (.unsupported "module"
@@ -491,7 +504,9 @@ def lowerConditional (o : Options) (m : Module Loc) : Except Error Text.Module :
   | .ok () => pure ()
   -- A valid combined output is not a correctness claim either: the heuristic must admit
   -- it, and it must commute with every configuration's isolated lowering.
-  unless heuristicAdmits m vars configs do
+  -- With the owner plan, each branch was typed in its owner run's environment and the
+  -- code outside in the primary run's, as upstream does; the heuristic is not needed.
+  unless owners.isSome || heuristicAdmits m vars configs do
     throw (.unsupported "module"
       "a name is declared in several conditional branches, and the declaration each use selects may differ from upstream's owner runs; owner-run selection is not implemented (module lane)")
   unless commutesWithConfigurations o vars lowered t do
