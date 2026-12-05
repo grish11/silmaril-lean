@@ -8,8 +8,8 @@ public import Silmaril.Wasm.Wax.Full.Compile.Target.Module.Defs
 
 The index layout of `Target.Module`, shared by the writer, the lowering and
 decompilation (reading a binary back into Wax needs the same tables). Each index space
-numbers its imports first, in import order across groups (`ImportEntry.flatten`), then
-its definitions. Type indices number the members of the recursion groups in order.
+numbers its imports first, then its definitions; the payload keeps imports flat, in
+index order. Type indices number the members of the recursion groups in order.
 
 Every lookup returns `none` for an index out of range, so a consumer cannot read past a
 space by accident.
@@ -17,9 +17,8 @@ space by accident.
 
 namespace Silmaril.Wasm.Wax.Full.Target
 
-/-- The imports in index order, groups expanded. -/
-def Module.flatImports (m : Module) : List Import :=
-  m.imports.flatMap ImportEntry.flatten
+/-- The imports in index order. -/
+abbrev Module.flatImports (m : Module) : List Import := m.imports
 
 /-- The defined types in index order (recursion groups expanded). -/
 def Module.typeList (m : Module) : List BSubType :=
@@ -90,6 +89,10 @@ def Module.localTypes (m : Module) (k : Nat) : Option (List BValType) := do
   let t ← m.functions[k]?
   let f ← m.funcType? t
   pure (f.params.toList.map (·.2) ++ c.locals)
+
+/-- The number of imported functions: defined functions are numbered after them. -/
+def Module.numFuncImports (m : Module) : Nat :=
+  (m.imports.filter fun i => match i.desc with | .func .. => true | _ => false).length
 
 /-- Whether every index of a kind used by the module's exports, start function,
 imports and function declarations is in range. A structural precondition only; it is

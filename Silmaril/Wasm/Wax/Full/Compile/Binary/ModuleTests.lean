@@ -40,18 +40,30 @@ def single (c : BCompType) : BRecType := #[(none, { typ := c, supertype := none,
 def gI32 : BGlobalType := ⟨false, .i32⟩
 def bytesOf (s : String) : ByteArray := s.toUTF8
 
-def fixture : Module where
+def fBody : List BInstr :=
+  [.block () none [.loop () none [
+     lg 0, .unOp (.i32 .eqz), .brIf 1,
+     lg 1, lg 0, .binOp (.i32 .add), .localSet 1,
+     lg 0, i32c 1, .binOp (.i32 .sub), .localSet 0, .br 0]],
+   i32c 0, .call 0, .drop,
+   lg 1, i32c 0, .tableGet 1, .callRef 0]
+
+/-- Hints of `$f`, by instruction ordinal: `br_if` is the 5th instruction in pre-order,
+`call` the 16th, `call_ref` the 21st. -/
+def fHints : List (Nat × Hints Nat) :=
+  [(4, { branch := some false }), (15, { freq := some 35 }), (20, { targets := some [(2, 75)] })]
+
+def payload : Module where
   types := [
-    #[(some "ft", { typ := funcT [.i32] [.i32], supertype := none, final := true }),
-      (some "node", { typ := .struct #[(some "val", ⟨false, .value .i32⟩),
-                                       (some "next", ⟨false, .value (.ref ⟨true, .type 1⟩)⟩)],
-                      supertype := none, final := false })],
+    #[(none, { typ := funcT [.i32] [.i32], supertype := none, final := true }),
+      (none, { typ := .struct #[(none, ⟨false, .value .i32⟩),
+                                (none, ⟨false, .value (.ref ⟨true, .type 1⟩)⟩)],
+               supertype := none, final := false })],
     single (funcT [] []), single (funcT [.i32] []), single (funcT [.i64] [])]
   imports := [
-    .single ⟨"env", "g", .func true 0⟩,
-    .group1 "env" [("a", .global gI32), ("b", .global gI32)],
-    .group1 "lib" [("x", .func false 2), ("y", .memory { min := 1, max := none })],
-    .single ⟨"tags", "e", .tag 3⟩]
+    ⟨"env", "g", .func true 0⟩, ⟨"env", "a", .global gI32⟩, ⟨"env", "b", .global gI32⟩,
+    ⟨"lib", "x", .func false 2⟩, ⟨"lib", "y", .memory { min := 1, max := none }⟩,
+    ⟨"tags", "e", .tag 3⟩]
   functions := [0, 2]
   tables := [
     { type := ⟨{ min := 2, max := none }, ⟨true, .func⟩⟩ },
@@ -68,15 +80,7 @@ def fixture : Module where
     { type := ⟨false, .func⟩, init := [[.refFunc 3]], mode := .declare },
     { type := ⟨true, .type 0⟩, init := [[.refFunc 2]], mode := .active 1 [i32c 0] }]
   code := [
-    { locals := [.i32, .i32, .i64]
-      priority := some { compilation := 3, optimization := some 127 }
-      body := [
-        .block () none [.loop () none [
-          lg 0, .unOp (.i32 .eqz), .hinted { branch := some false } (.brIf 1),
-          lg 1, lg 0, .binOp (.i32 .add), .localSet 1,
-          lg 0, i32c 1, .binOp (.i32 .sub), .localSet 0, .br 0]],
-        i32c 0, .hinted { freq := some 35 } (.call 0), .drop,
-        lg 1, i32c 0, .tableGet 1, .hinted { targets := some [(2, 75)] } (.callRef 0)] },
+    { locals := [.i32, .i32, .i64], body := fBody },
     { locals := []
       body := [.globalGet 0, .globalGet 1, .binOp (.i32 .add), .globalSet 2, .call 1,
                i32c 0, i32c 0, i32c 2, .memoryInit 1 1, .dataDrop 1, .elemDrop 1] }]
@@ -84,6 +88,9 @@ def fixture : Module where
     { init := bytesOf "hi", mode := .active 1 [i32c 8] },
     { init := ⟨#[0, 1]⟩, mode := .passive },
     { init := bytesOf "z", mode := .active 2 [i32c 0] }]
+
+def metadata : Metadata where
+  code := [(0, { hints := fHints, priority := some { compilation := 3, optimization := some 127 } })]
   names := {
     module := some "m"
     functions := [(0, "g"), (1, "x"), (2, "f"), (3, "init")]
@@ -98,11 +105,16 @@ def fixture : Module where
     fields := [(1, [(0, "val"), (1, "next")])]
     tags := [(0, "e"), (1, "t2")] }
 
-#guard (moduleBytes fixture).toOption.map (hex ·.toList) == some
+def fixture : Output where
+  payload := payload
+  metadata := metadata
+  encoding := { importGroups := [.single, .byModule 2, .byModule 2, .single] }
+
+#guard (outputBytes fixture).toOption.map (hex ·.toList) == some
   "0061736d01000000011c044e0260017f017f50005f027f0063010060000060017f0060017e0002310403656e760167200003656e76007e037f000201610162036c6962007f02017800020179020001047461677301650400030303020002040d02700002400063000001d0000b050802030104088020000d030100040607017f0141c0000b071003036d656d02010166000202743204010801030920040041000b020200057002d2020bd0700b03000103060141000b630001d2020b0c01030020196d657461646174612e636f64652e6272616e63685f68696e740102010c0100001f186d657461646174612e636f64652e696e7374725f6672657101020122012300221a6d657461646174612e636f64652e63616c6c5f746172676574730102012b02024b002a226d657461646174612e636f64652e636f6d70696c6174696f6e5f7072696f726974790102010002037f0a4c022e02027f017e024003402000450d01200120006a2101200041016b21000c000b0b410010001a20014100250114000b1b00230023016a24021001410041004102fc080101fc0901fc0d010b0b1403020141080b02686901020001020241000b017a00a601046e616d650002016d0110040001670101780201660304696e6974021301020400016e01036163630203746d70030177030f01020200036f75740105616761696e040e030002667401046e6f6465020176050802000174010274720611030002796d01036d656d0205736d616c6c070b030001610101620202676c08040101017009090200026430010264310a0e010102000376616c01046e6578740b080200016501027432"
 
 -- A name map binding an index twice and a declarative data segment are rejected.
-#guard (moduleBytes { names := { functions := [(0, "a"), (0, "b")] } }).toOption.isNone
+#guard (outputBytes { payload := {}, metadata := { names := { functions := [(0, "a"), (0, "b")] } } }).toOption.isNone
 #guard (moduleBytes { data := [{ init := ⟨#[]⟩, mode := .declare }] }).toOption.isNone
 
 /-- The top-level section ids of a binary. -/
@@ -119,26 +131,55 @@ partial def sectionIds (b : ByteArray) : List Nat :=
 
 -- The fixture passes the structural check, and its emitted bytes are the writer's.
 #guard match Full.emit [Full.TargetCheck.structural] fixture with
-  | .ok e => e.wasm.toList == ((moduleBytes fixture).toOption.map (·.toList)).getD []
+  | .ok e => e.wasm.toList == ((outputBytes fixture).toOption.map (·.toList)).getD []
   | .error _ => false
 
 -- The reference output has the hint sections before the code and `name` last.
-#guard (moduleBytes fixture).toOption.map sectionIds ==
+#guard (outputBytes fixture).toOption.map sectionIds ==
   some [1, 2, 3, 4, 5, 13, 6, 7, 8, 9, 12, 0, 0, 0, 0, 10, 11, 0]
 
 -- The required payload keeps every standard section and no custom section.
 #guard (Full.payloadBytes fixture).toOption.map sectionIds ==
   some [1, 2, 3, 4, 5, 13, 6, 7, 8, 9, 12, 10, 11]
 
--- Names, features, hints and import grouping do not reach the payload.
+-- Metadata and encoding choices do not reach the payload bytes.
 #guard (Full.payloadBytes fixture).toOption.map (·.toList) ==
-  (Full.payloadBytes { fixture with
-    names := {}, targetFeatures := [(43, "x")],
-    imports := fixture.flatImports.map .single }).toOption.map (·.toList)
+  (Full.payloadBytes { payload := payload, metadata := { targetFeatures := [(43, "x")] } }).toOption.map (·.toList)
 
 -- An out-of-range export is not emitted.
 #guard (Full.emit [Full.TargetCheck.structural]
-  { fixture with exports := [⟨"bad", .func, 9⟩] }).toOption.isNone
+  { fixture with payload := { payload with exports := [⟨"bad", .func, 9⟩] } }).toOption.isNone
+
+-- The payload uses three post-3.0 proposals; the module would not be emitted with
+-- custom descriptors disabled.
+#guard payload.proposals == [.threads, .customDescriptors, .customPageSizes]
+#guard (Full.emit [Full.TargetCheck.proposals (· != .customDescriptors)] fixture).toOption.isNone
+
+-- Hints move between metadata and instructions without loss.
+#guard match attachHints fHints fBody with
+  | .ok b => (detachHints b).2.map (·.1) == fHints.map (·.1) &&
+      (detachHints b).1.length == fBody.length && hasHints b
+  | .error _ => false
+
+-- Hints are metadata: a hinted payload, a hint past the end of the body, an import
+-- group mixing modules and a group of differing descriptions are all rejected.
+def hintedPayload : Output :=
+  { payload := { payload with
+      code := [{ locals := [], body := [.hinted { branch := some true } .nop] }]
+      functions := [1] } }
+def lateHint : Output :=
+  { payload := payload
+    metadata := { code := [(0, { hints := [(21, { branch := some true })] })] } }
+def mixedGroup : Output :=
+  { payload := payload, encoding := { importGroups := [.byModule 4] } }
+def unsharedGroup : Output :=
+  { payload := payload
+    encoding := { importGroups := [.single, .byModuleAndDesc 2, .byModuleAndDesc 2] } }
+
+#guard (outputBytes hintedPayload).toOption.isNone
+#guard (outputBytes lateHint).toOption.isNone
+#guard (outputBytes mixedGroup).toOption.isNone
+#guard (outputBytes unsharedGroup).toOption.isNone
 
 end
 

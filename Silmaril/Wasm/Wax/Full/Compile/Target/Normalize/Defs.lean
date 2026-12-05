@@ -1,74 +1,50 @@
 module
 
 public import Silmaril.Wasm.Wax.Full.Compile.Target.Layout.Defs
+public import Silmaril.Wasm.Wax.Full.Compile.Target.Join.Defs
 
 @[expose] public section
 
-/-! # Target normalization: metadata and required payload
+/-! # Target normalization: the required payload
 
-Round trips through Wax (Wasm → Wax → Wasm) change emitted output in two kinds of
-ways. `docs/projects/wasm-wax-full-lowering.md` ("Round-trip normalization") records the
-measured cases. This module states the first kind as functions on `Target.Module`, so
-that round-trip statements can be made up to them:
+An `Output` separates the semantic payload (`Module`) from `Metadata` and `Encoding`
+(`Target.Module.Defs`). Two cases remain where the payload itself can carry
+non-semantic content, and `Module.normalize` removes both:
+* names inside the types (field, parameter and type names, the role of upstream's
+  annotated arrays), which belong to the `name` section;
+* `hinted` wrappers in bodies, which belong to `CodeMetadata.hints`.
 
-* **Metadata.** It has no effect on validation or execution: the `name` section,
-  `target_features`, and the advisory code metadata. That metadata is the
-  branch-hinting and compilation-hints proposals' `metadata.code.*` entries, i.e.
-  `hinted` wrappers and function compilation priorities. `eraseMetadata` drops all of it.
-* **Encoding choices** with the same abstract module. Import grouping (the
-  compact-import-section groups) changes bytes but not the flattened import list.
-  `ungroupImports` writes every import as a `single`. The element-segment flag byte and
-  the signed-writer indices are already a writer choice, not part of `Module`.
-
-The second kind is not handled here: rewrites that change the abstract module while
-preserving behaviour. Examples are local reordering, dropped declarative segments, the
-`table.get`/`call_ref` ↔ `call_indirect` fusion, and refined cast targets. Each needs its
-own semantic argument.
+`Output.normalized` is the normalized payload. Round trips (Wasm → Wax → Wasm) are compared on
+it. `docs/projects/wasm-wax-full-lowering.md` ("Round-trip normalization") records the
+measured changes of the reference compiler and which of them the payload absorbs.
 -/
 
 namespace Silmaril.Wasm.Wax.Full.Target
 
-mutual
+def FuncType.eraseNames {ι α : Type} (f : FuncType ι α) : FuncType ι α :=
+  { f with params := f.params.map fun (_, t) => (none, t) }
 
-/-- Remove every `hinted` wrapper. -/
-def Instr.eraseHints {R : Spelling} : Instr R → Instr R
-  | .hinted _ i => i.eraseHints
-  | .block l t b => .block l t (eraseHintsList b)
-  | .loop l t b => .loop l t (eraseHintsList b)
-  | .if l t a b => .if l t (eraseHintsList a) (eraseHintsList b)
-  | .tryTable l t cs b => .tryTable l t cs (eraseHintsList b)
-  | .try l t b cs ca => .try l t (eraseHintsList b) (eraseHintsCatches cs) (eraseHintsOpt ca)
-  | i => i
+def CompType.eraseNames {ι α : Type} : CompType ι α → CompType ι α
+  | .func f => .func f.eraseNames
+  | .struct fs => .struct (fs.map fun (_, t) => (none, t))
+  | c => c
 
-def eraseHintsList {R : Spelling} : List (Instr R) → List (Instr R)
-  | [] => []
-  | i :: is => i.eraseHints :: eraseHintsList is
+/-- Drop the names stored inside a recursion group. -/
+def RecType.eraseNames (g : BRecType) : BRecType :=
+  g.map fun (_, s) => (none, { s with typ := s.typ.eraseNames })
 
-def eraseHintsCatches {R : Spelling} :
-    List (R.Idx × List (Instr R)) → List (R.Idx × List (Instr R))
-  | [] => []
-  | (t, b) :: cs => (t, eraseHintsList b) :: eraseHintsCatches cs
+/-- Remove `hinted` wrappers from an expression. -/
+def eraseHints (e : List BInstr) : List BInstr := (detachHints e).1
 
-def eraseHintsOpt {R : Spelling} : Option (List (Instr R)) → Option (List (Instr R))
-  | none => none
-  | some b => some (eraseHintsList b)
-
-end
-
-/-- Drop names, target features, hints and compilation priorities. -/
-def Module.eraseMetadata (m : Module) : Module :=
+/-- The payload with type-embedded names and instruction hints removed. -/
+def Module.normalize (m : Module) : Module :=
   { m with
-    names := {}
-    targetFeatures := []
-    code := m.code.map fun c => { c with body := eraseHintsList c.body, priority := none } }
+    types := m.types.map RecType.eraseNames
+    tables := m.tables.map fun t => { t with init := t.init.map eraseHints }
+    globals := m.globals.map fun g => { g with init := eraseHints g.init }
+    code := m.code.map fun c => { c with body := eraseHints c.body } }
 
-/-- Write every import as a `single`, in the same order. -/
-def Module.ungroupImports (m : Module) : Module :=
-  { m with imports := m.flatImports.map .single }
-
-/-- The required payload: the module up to metadata and import grouping. Two outputs
-with the same payload are the same module for validation and execution. -/
-def Module.payload (m : Module) : Module :=
-  m.eraseMetadata.ungroupImports
+/-- The required payload of an output. -/
+def Output.normalized (o : Output) : Module := o.payload.normalize
 
 end Silmaril.Wasm.Wax.Full.Target

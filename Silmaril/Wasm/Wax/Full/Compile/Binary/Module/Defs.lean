@@ -1,7 +1,8 @@
 module
 
 public import Silmaril.Wasm.Wax.Full.Compile.Binary.Encode.Defs
-public import Silmaril.Wasm.Wax.Full.Compile.Target.Module.Defs
+public import Silmaril.Wasm.Wax.Full.Compile.Target.Layout.Defs
+public import Silmaril.Wasm.Wax.Full.Compile.Target.Join.Defs
 
 @[expose] public section
 
@@ -22,10 +23,16 @@ import type indices) with its signed writer `sint`. For an index in `[64, 128)` 
 a two-byte, non-minimal but valid `u32` (`Leb.Thms` proves that the unsigned reading of
 `sleb n` is `n`); the writer does the same to keep byte equality with the reference.
 
-The import section keeps the entries' grouping and, like upstream's
-`shared_type_groups`, writes a `group1` whose items share one description with the
-`group2` encoding. Hints are collected per function body, with offsets from the start
-of the body (its locals vector included), and emitted in increasing order.
+The writer reads an `Output` (payload, metadata, encoding; `Target.Module.Defs`):
+* Imports are grouped as `Encoding.importGroups` says. The writer checks that each
+  group's imports share their module name (and, for `byModuleAndDesc`, their
+  description). Like upstream's `shared_type_groups`, it writes a `byModule` group of
+  at least two imports that share one description with the shared-description encoding.
+* The payload's bodies must be hint-free; a `hinted` node in the payload is an error.
+  Hints come from `Metadata.code` by instruction ordinal. They are attached
+  (`Target.Join`) and recorded at their opcode's offset from the start of the body,
+  locals vector included, as upstream does.
+* Names come from `Metadata.names`; names stored inside the types are not written.
 -/
 
 namespace Silmaril.Wasm.Wax.Full.Binary
@@ -63,19 +70,51 @@ def importDesc : ImportDesc → Enc Unit
   | .global g => do byte 0x03; globalType g
   | .tag t => do byte 0x04; byte 0x00; sIdx t "type index"
 
-/-- `shared_type_groups`: a `group1` of at least two items with one shared description
-is written as a `group2`. -/
-def sharedTypeGroup : ImportEntry → ImportEntry
-  | .group1 m items@((_, d₀) :: _ :: _) =>
-      if items.all (·.2 == d₀) then .group2 m d₀ (items.map (·.1)) else .group1 m items
-  | e => e
+/-- One written import entry: a single import, or a group's module name and items. -/
+inductive ImportEntry where
+  | single (i : Import)
+  | byModule (module : String) (items : List (String × ImportDesc))
+  | byModuleAndDesc (module : String) (desc : ImportDesc) (names : List String)
+
+/-- A group of `n` imports from the front of the list, checked to share a module. -/
+def importGroup (n : Nat) (is : List Import) : Enc (String × List Import) := do
+  let grp := is.take n
+  unless n ≠ 0 && grp.length == n do fail "an import group runs past the import list"
+  let m := (grp.head?.map (·.module)).getD ""
+  unless grp.all (·.module == m) do fail "an import group mixes module names"
+  pure (m, grp)
+
+/-- Split the import list as the encoding says, checking that groups are homogeneous.
+A `byModule` group of at least two imports with one shared description is written
+with the shared-description encoding (upstream `shared_type_groups`). -/
+def importEntries : List ImportGroup → List Import → Enc (List ImportEntry)
+  | _, [] => pure []
+  | [], i :: is => do return .single i :: (← importEntries [] is)
+  | .single :: gs, i :: is => do return .single i :: (← importEntries gs is)
+  | .byModule n :: gs, is => do
+      let (m, grp) ← importGroup n is
+      let rest ← importEntries gs (is.drop n)
+      match grp with
+      | i₀ :: _ :: _ =>
+        if grp.all (·.desc == i₀.desc) then
+          return .byModuleAndDesc m i₀.desc (grp.map (·.name)) :: rest
+        else return .byModule m (grp.map fun i => (i.name, i.desc)) :: rest
+      | _ => return .byModule m (grp.map fun i => (i.name, i.desc)) :: rest
+  | .byModuleAndDesc n :: gs, is => do
+      let (m, grp) ← importGroup n is
+      let rest ← importEntries gs (is.drop n)
+      let d₀ := (grp.head?.map (·.desc)).getD default
+      unless grp.all (·.desc == d₀) do fail "an import group's descriptions differ"
+      return .byModuleAndDesc m d₀ (grp.map (·.name)) :: rest
+termination_by gs is => gs.length + is.length
+decreasing_by all_goals simp_all <;> omega
 
 def importEntry : ImportEntry → Enc Unit
   | .single i => do name i.module; name i.name; importDesc i.desc
-  | .group1 m items => do
+  | .byModule m items => do
       name m; name ""; byte 0x7F
       vec (fun (n, d) => do name n; importDesc d) items
-  | .group2 m d names => do
+  | .byModuleAndDesc m d names => do
       name m; name ""; byte 0x7E; importDesc d; vec name names
 
 /-- The function indices of an element list made only of `ref.func`. -/
@@ -121,7 +160,7 @@ def coalesceLocals : List BValType → List (Nat × BValType)
     | (n, t') :: rest => if t == t' then (n + 1, t) :: rest else (1, t) :: (n, t') :: rest
     | [] => [(1, t)]
 
-/-- One function body: its byte string and its hints, by body offset. -/
+/-- One function body: its byte string and the hints met, by body offset. -/
 def codeBody (c : Code) : Enc Out :=
   sub do
     vec (fun (n, t) => do u32 n "local count"; valType t) (coalesceLocals c.locals)
@@ -194,15 +233,18 @@ def nameSection (n : Names) (labels : Bool) : Enc Unit := do
     nameSubsection 0x0B n.tags
   unless o.bytes.isEmpty do customSection "name" (bytes o.bytes.toList)
 
-/-- Writer options (upstream `~label_names`). -/
-structure Options where
-  labelNames : Bool := true
+/-- Whether an expression contains a `hinted` node. -/
+def hasHints (e : List BInstr) : Bool :=
+  (preorderList e).any fun | .hinted .. => true | _ => false
 
-/-- `module_`: the whole binary. -/
-def module (m : Module) (opts : Options := {}) : Enc Unit := do
+/-- `module_`: the whole binary of an output. -/
+def output (o : Output) : Enc Unit := do
+  let m := o.payload
+  let md := o.metadata
   bytes [0x00, 0x61, 0x73, 0x6D, 0x01, 0x00, 0x00, 0x00]
   unless m.types.isEmpty do sect 1 (vec recType m.types)
-  unless m.imports.isEmpty do sect 2 (vec (importEntry ∘ sharedTypeGroup) m.imports)
+  unless m.imports.isEmpty do
+    sect 2 (vec importEntry (← importEntries o.encoding.importGroups m.imports))
   unless m.functions.isEmpty do sect 3 (vec (sIdx · "type index") m.functions)
   unless m.tables.isEmpty do
     sect 4 (vec (fun t => match t.init with
@@ -218,10 +260,16 @@ def module (m : Module) (opts : Options := {}) : Enc Unit := do
   if let some s := m.start then sect 8 (sIdx s "function index")
   unless m.elem.isEmpty do sect 9 (vec elemSegment m.elem)
   unless m.data.isEmpty do sect 12 (u32 m.data.length "data count")
+  if md.code.any (·.1 ≥ m.code.length) then fail "code metadata for a function without a body"
   unless m.code.isEmpty do
     let base := m.numFuncImports
-    let bodies ← m.code.mapM codeBody
-    let indexed := (m.code.zip bodies).zipIdx.map fun ((c, o), k) => (base + k, c, o)
+    let cmd (k : Nat) : CodeMetadata := ((md.code.find? (·.1 == k)).map (·.2)).getD {}
+    let bodies ← m.code.zipIdx.mapM fun (c, k) => do
+      if hasHints c.body then fail "the payload's bodies must be hint-free; hints are metadata"
+      match attachHints (cmd k).hints c.body with
+      | .ok b => codeBody { c with body := b }
+      | .error e => fail e
+    let indexed := bodies.zipIdx.map fun (o, k) => (base + k, cmd k, o)
     let entries (f : Hints Nat → Option (List UInt8)) : HintEntries :=
       indexed.filterMap fun (fi, _, o) =>
         match hintPayloads o.hints.toList f with
@@ -234,12 +282,15 @@ def module (m : Module) (opts : Options := {}) : Enc Unit := do
       (indexed.filterMap fun (fi, c, _) => c.priority.map fun p => (fi, [(0, priorityPayload p)]))
     sect 10 (vec (fun (o : Out) => do u32 o.bytes.size "body size"; bytes o.bytes.toList) bodies)
   unless m.data.isEmpty do sect 11 (vec dataSegment m.data)
-  unless m.targetFeatures.isEmpty do
-    customSection "target_features" (vec (fun (p, n) => do bytes [p]; name n) m.targetFeatures)
-  nameSection m.names opts.labelNames
+  unless md.targetFeatures.isEmpty do
+    customSection "target_features" (vec (fun (p, n) => do bytes [p]; name n) md.targetFeatures)
+  nameSection md.names o.encoding.labelNames
 
-/-- The binary of a module. -/
-def moduleBytes (m : Module) (opts : Options := {}) : Except String ByteArray :=
-  (run (module m opts)).map fun o => ⟨o.bytes⟩
+/-- The binary of an output. -/
+def outputBytes (o : Output) : Except String ByteArray :=
+  (run (output o)).map fun r => ⟨r.bytes⟩
+
+/-- The binary of a payload alone: no metadata, every import written alone. -/
+def moduleBytes (m : Module) : Except String ByteArray := outputBytes { payload := m }
 
 end Silmaril.Wasm.Wax.Full.Binary

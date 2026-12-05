@@ -90,23 +90,61 @@ What the script does:
 Branch-hint offsets in the binary count from the start of the function body, including the
 locals vector. The tests check that convention.
 
-## Shared interfaces (for lowering and decompilation)
+## Target module shape (T2, shared contract)
 
-Lowering (Wax → target) and decompilation (bytes → Wax, task `Decompile`/`Render`)
-share these modules:
+All four tracks use the same target IR:
+- lowering (Wax → target);
+- extension validation (T5);
+- the extended-target byte reader;
+- decompilation (bytes → Wax).
+
+`Target.Output` has three separate parts:
+
+| Part | Type | Contents | Affects validation or execution |
+| --- | --- | --- | --- |
+| Semantic payload | `Target.Module` | The type section with its recursion groups. Imports as a flat list, in index order. Every index space and segment. Code as locals plus a **hint-free** body. | yes |
+| Metadata | `Target.Metadata` | The `name` maps; `target_features` entries; per defined function, hints keyed by **instruction ordinal** (pre-order position, `Target.Walk`) and the compilation priority | no |
+| Encoding | `Target.Encoding` | The grouping of the import list under the compact-import-section proposal; whether label names are written | no; it changes bytes only |
+
+Upstream (`Ast.Binary`) mixes the three:
+- import groups are entries of the import list;
+- hints sit on instruction records, keyed by byte offset in the binary;
+- names sit in annotated type arrays.
+
+Here, ordinals stand in for byte offsets, and `Target.Join` (`attachHints`/`detachHints`)
+converts between metadata hints and instruction-level `hinted` nodes. The writer rejects a
+payload that contains `hinted` nodes, a hint whose ordinal is past the end of its body, and
+an import group whose imports do not share their module (or description).
+
+**Feature flags.** `Target.Proposals` computes, from the payload alone, which post-3.0
+proposals a module uses: threads, stack switching, wide arithmetic, custom descriptors,
+custom page sizes, legacy exceptions. A module with none is in the Core 3.0 + SIMD subset
+that the certified stack can carry (T7). The language options of the reference compiler
+(`-X`) are the AST track's `Full.Options.Feature`. Of those:
+- `custom-descriptors` maps to `TargetCheck.proposals`;
+- `compact-import-section` maps to `Encoding.importGroups`.
 
 | Module | Interface |
 | --- | --- |
-| `Full.Compile.Target.{Types,Instr,Module}.Defs` | The target syntax. The binary instance is `Spelling.binary`; the text instance is `Spelling.text` (`Target.Text.Defs`). |
-| `Full.Compile.Target.Layout.{Defs,Thms}` | Index spaces: `flatImports`, `typeList`/`type?`/`funcType?`, `funcTypes`/`tableTypes`/`memoryTypes`/`globalTypes`/`tagTypes`, `importCount`, `spaceSize`, `localTypes`, and `indicesInRange`. Proved: defined functions follow the imported ones (`funcTypes_drop`), and the writer's import count is the layout's. |
-| `Full.Compile.Target.Normalize.{Defs,Thms}` | `eraseMetadata` (names, `target_features`, hints, priorities), `ungroupImports`, and `payload` (both). Proved: the payload keeps the import list, the type list and the function index space, and `ungroupImports` is idempotent. |
-| `Full.Compile.Emit.Defs` | `emit checks m`. It runs a list of `TargetCheck`s and returns an `Emitted` whose bytes carry the writer's equation (`moduleBytes m opts = .ok wasm`); a failing check is an error. `payloadBytes` returns the bytes of the payload. |
+| `Full.Compile.Target.{Types,Instr}.Defs` | Target types and instructions. The binary instance is `Spelling.binary`; the text instance is `Spelling.text` (`Target.Text.Defs`). |
+| `Full.Compile.Target.Module.Defs` | `Module`, `Metadata`, `Encoding`, `Output` |
+| `Full.Compile.Target.Walk.Defs` | `preorderList`: instruction ordinals |
+| `Full.Compile.Target.Join.Defs` | `attachHints`, `detachHints` |
+| `Full.Compile.Target.Proposals.Defs` | `Proposal`, `Module.proposals` |
+| `Full.Compile.Target.Layout.{Defs,Thms}` | Index spaces: `typeList`/`type?`/`funcType?`, `funcTypes`/`tableTypes`/`memoryTypes`/`globalTypes`/`tagTypes`, `importCount`, `numFuncImports`, `spaceSize`, `localTypes`, `indicesInRange`. Proved: defined functions follow the imported ones (`funcTypes_drop`). |
+| `Full.Compile.Target.Normalize.{Defs,Thms}` | `Module.normalize` drops the names stored inside types and any `hinted` nodes. `Output.normalized` is the required payload. Proved: imports, exports, the function index space, and the number of types and bodies are kept. |
+| `Full.Compile.Binary.Module.Defs` | `outputBytes : Output → Except String ByteArray`, and `moduleBytes` (the payload alone) |
+| `Full.Compile.Emit.Defs` | `emit checks o` runs the `TargetCheck`s on the payload (`structural`, `proposals allowed`; T5 and T7 plug in here). It returns an `Emitted` that carries `outputBytes o = .ok wasm`. `payloadBytes` writes the required payload. |
 
-A decompiler should produce or consume `Target.Module`, read indices through `Layout`, and
-state round trips up to `payload`. The tests show that `payloadBytes` of the module
-fixture has no custom sections and passes `wasm-tools validate --features all`. Its
-printed form matches `wasm-tools strip -a` of the reference binary except for import
-grouping, which the payload flattens.
+Evidence (`Binary.ModuleTests`):
+- The fixture, written in this shape with three ordinal-keyed hints and two import groups,
+  is byte-identical to the reference compiler's binary.
+- Its payload bytes contain no custom section and pass `wasm-tools validate --features all`.
+  Their printed form equals the reference binary after `wasm-tools strip -a`, except that
+  imports are ungrouped.
+- Moving hints from metadata onto instructions and back loses nothing.
+- `proposals` of the fixture is `[threads, customDescriptors, customPageSizes]`.
+- The writer rejects each of the malformed outputs listed above.
 
 ## Round-trip normalization
 
@@ -120,7 +158,7 @@ binaries validate. The script prints the full diff, and the diff after
 | Names synthesized for unnamed types, parameters, fields, elements, data (`$t_2`, `$x`, `$f`, `$e`, `$d`) | metadata (`name`) | both |
 | `target_features` section added for the enabled features | metadata | both |
 | Hint payload offsets shift with the code; hint values kept | metadata (`metadata.code.*`) | module |
-| Imports regrouped (`env` `g` joins the `env` group; the flattened list is unchanged) | encoding (`ungroupImports`) | module |
+| Imports regrouped (`env` `g` joins the `env` group; the flattened list is unchanged) | encoding (`Encoding.importGroups`) | module |
 | Element segment 0 written with expressions and an explicit table (flag `0x06`) instead of the compact index list (`0x00`) | encoding | module |
 | Export order changed (`mem` after `f`) | abstract module, observable in the order of exports | module |
 | Declarative element segment dropped; later element indices renumbered | abstract module, needs an index remapping | module |
@@ -128,7 +166,7 @@ binaries validate. The script prints the full diff, and the diff after
 | `table.get t; call_ref $ft` fused into `call_indirect t (type $ft)` | abstract module. Same results; null trap vs uninitialized-element trap | module |
 | `ref.cast_desc_eq (ref null $obj)` refined to `(ref null (exact $obj))` (the descriptor operand is exact) | abstract module, more precise static type | families |
 
-Only the first five rows are covered by `payload`. The rest change the abstract module.
+Only the first five rows are covered by `Output.normalized`. The rest change the abstract module.
 A round-trip theorem must allow them, as an index or local permutation or a proved
 instruction equivalence, or the decompiler must avoid them. Those choices belong to the
 decompilation track.
@@ -172,7 +210,7 @@ The tracks are separable. Each one owns its own modules.
 | Track | Scope | Depends on | Upstream |
 | --- | --- | --- | --- |
 | T1 ✓ | Target syntax, opcode tables, instruction encoder (this change) | — | `ast.mli`, `atomics.ml`, `wasm_output.ml` `Encoder` |
-| T2 ✓ | Module writer. Covers: sections 1–13; data count; imports (including compact groups and exact function imports, `0x20`); the `name` section with extended subsections; `metadata.code.{branch_hint,instr_freq,call_targets,compilation_priority}` sections. | T1 | `wasm_output.ml` `module_`, `hints.ml` |
+| T2 ✓ | Target module shape (payload, metadata, encoding) and the module writer. Covers: sections 1–13; data count; imports (including compact groups and exact function imports, `0x20`); the `name` section with extended subsections; `metadata.code.{branch_hint,instr_freq,call_targets,compilation_priority}` sections. | T1 | `wasm_output.ml` `module_`, `hints.ml` |
 | T3 | Text instance and resolver (`Spelling.text`): name resolution, implicit type uses, alias expansion, desugaring of `String`/`Char` | T1 | `text_to_binary.ml`, `resolve.ml`, `desugar.ml` |
 | T4 | WAT printer for the text instance, flat and folded | T3 | `output.ml`, `folding.ml` |
 | T5 | Target validator for the families Silmaril cannot validate: stack switching, wide arithmetic, threads, descriptors, page sizes | T1 | `validation.ml` |
