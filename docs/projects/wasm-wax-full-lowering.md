@@ -652,6 +652,51 @@ The full compiler does the same for module-level and statement-level conditional
   `.plain` and binary output give upstream's refusals, after the configurations are
   type-checked, so a configuration's type error comes first, as upstream reports it.
 
+**Module-wide annotations and segments.** The evidence comes in three parts, kept apart
+because they show different things.
+
+1. **Non-conditional segment ordering (a fix, not branch coverage).** Data and element
+   segments, and a memory's data, are lowered in source order with the globals declared
+   so far, as upstream types them. The following are compared with `wax` v0.3.0, with
+   `-f wasm` byte-identical:
+   - a top-level `data d @ m[g]` before `const g` is rejected ("The variable 'g' is not
+     bound."), which the full compiler used to accept;
+   - an earlier imported global (`import "env" const base: i32;`) or defined global is
+     accepted, as an offset at top level and in a branch.
+2. **Segments in unresolved branches.** These were run without `-D`, and with `-D p` and
+   `-D p=false`, in all three modes. The source has an imported and a defined global
+   before the segments, branch `data` with an `#[else]`, and a guarded `elem` using the
+   defined global.
+   - Every verdict agrees, and every accepted `-f wasm` output is byte-identical.
+   - The WAT differences are layout only: the flat global initializer and the elem
+     `(item …)` form.
+   - A global defined in the branch before the segment is in scope. One defined after
+     it is unbound in every mode, except with `-D p=false`, which drops the branch.
+3. **`#![module]` and `#![feature]` in a branch.** The check
+   (`Pipeline.annotationInConditional`, upstream's misplacement scan in
+   `apply_declared_features`) runs on the module **after** `-D` specialization, as
+   upstream's does. It is not a check on the source as written:
+   - A branch `-D` selects is spliced into the top level, so its annotation is a
+     top-level one and applies. The module name is used (`(module $x …)`), and a feature
+     name is resolved ("Unknown feature 'stack-switching'").
+   - A dropped branch is gone.
+   - With contradictory guards (`#[if(p)] { #[if(not(p))] { … } }`), a fully resolved
+     outer guard drops the inner branch (accepted with `-D p` and with `-D p=false`).
+     Left open, the misplacement is reported, also with only an unrelated variable
+     defined.
+   - With nested guards and only `-D p`, the inner `#[if(q)]` stays open and is
+     reported. `-D p -D q` applies the name.
+   - Within a run, the misplacement is reported before any configuration is typed, so
+     it comes before a type error elsewhere, earlier or later in the source. That holds
+     in `-f wat` and `-f wasm`.
+
+   Eight sources were run with six `-D` settings in two modes (96 runs), all agreeing
+   with `wax` v0.3.0. Accepted outputs are byte-identical.
+
+These sweeps do not exercise owner-run selection, so they say nothing about the
+diagnostics or outputs of modules whose stitching may differ from upstream's. Those stay
+unsupported and open (see the lowering paragraph above).
+
 The driver follows the reference's command line: `-f wat` is Wax WAT, and `-f wat
 --desugar` is plain WAT. The conformance run compares plain WAT, so it passes
 `--wat-arg=--desugar`.

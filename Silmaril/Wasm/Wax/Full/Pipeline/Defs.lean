@@ -240,7 +240,10 @@ configuration (`Conditions.mapModuleM`). -/
 def openConds (m : Module Loc) : List Cond := Conditions.collect m
 
 /-- A module-wide annotation inside a conditional field, as upstream reports it
-(`feature_declaration_in_conditional`, `module_name_in_conditional`). -/
+(`feature_declaration_in_conditional`, `module_name_in_conditional`, from
+`apply_declared_features`). It is applied to the module after `-D` specialization, as
+upstream's is: a branch `-D` selects has been spliced into the top level, where its
+annotation applies, and a dropped one is gone; only conditionals left open count. -/
 partial def annotationInConditional (m : Module Loc) : Option String :=
   m.findSome? fun f => match f.desc with
     | .conditional _ th el => inBranch th.desc <|> (el.bind (inBranch ·.desc))
