@@ -20,3 +20,8 @@ memory-data/declarations.wax wat declared wat limit (family.toml): the reference
 memory-data/numeric_run_leading.wax wat declared wat limit (family.toml): wasm-tools reads `(data $w (i32 1 2 3))` as an active offset; the candidate's WAT equals `wax -f wat --unfold`
 simd/data_v128.wax wat declared wat limit (family.toml): the reference's WAT reassembles without its DataCount section; the candidate's WAT equals `wax -f wat --unfold`
 tables-elem/call_indirect.wax wat declared wat limit (family.toml): implicit-table element form (flag 4) versus explicit (flag 6); the candidate's WAT equals `wax -f wat --unfold`
+exceptions/structured_try.wax wat declared wat limit (family.toml): the reference's WAT reassembles to other sections too; the candidate's WAT equals `wax -f wat --unfold`
+exceptions/try_fallthrough.wax wat declared wat limit (family.toml): the reference's WAT reassembles to other sections too; the candidate's WAT equals `wax -f wat --unfold`
+exceptions/throw_ref.wax wat declared wat limit (family.toml): the reference's WAT reassembles to other sections too; the candidate's WAT equals `wax -f wat --unfold`
+exceptions/try_table_branch.wax wat declared wat limit (family.toml): the reference's WAT reassembles to other sections too; the candidate's WAT equals `wax -f wat --unfold`
+exceptions/try_legacy.wax wat declared wat limit (family.toml): wasm-tools cannot parse the folded legacy form the reference prints; the candidate's WAT equals `wax -f wat --unfold`
