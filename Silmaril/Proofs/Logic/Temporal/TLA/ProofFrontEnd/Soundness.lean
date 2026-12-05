@@ -459,6 +459,33 @@ private theorem booleanValuedList_eval : (terms : List (Term signature)) →
       booleanValuedList_eval xs valued.2 valuation w target⟩
 end
 
+/-- One of two complementary conditions is true in every valuation. -/
+private theorem complementary_eval {first second : Term signature}
+    (covered : Complementary first second) (valuation : Valuation V) (w : Nat → V) target :
+    first.eval ops B external valuation w target = B.trueValue ∨
+      second.eval ops B external valuation w target = B.trueValue := by
+  induction covered with
+  | equality negated left right =>
+    simp only [Term.eval]
+    by_cases same : left.eval ops B external valuation w target =
+        right.eval ops B external valuation w target <;>
+      cases negated <;> simp [same]
+  | membership negated element set =>
+    simp only [Term.eval]
+    by_cases member : (Operations.base ops).mem (element.eval ops B external valuation w target)
+        (set.eval ops B external valuation w target) <;>
+      cases negated <;> simp [member]
+  | negation condition boolean =>
+    rcases booleanValued_eval ops B external condition boolean valuation w target with
+      isTrue | isFalse
+    · exact Or.inl isTrue
+    · refine Or.inr ?_
+      have isBoolean := booleanValued_eval ops B external condition boolean valuation w target
+      simp only [Term.eval]
+      rw [ite_eq_left isBoolean, isFalse]
+      simp [B.not_holds_false]
+  | symm _ covered => exact covered.symm
+
 end BooleanValued
 
 /-- A fresh proposition holds at a valuation iff it holds after changing the
@@ -646,6 +673,27 @@ public theorem exact_sound {V : Type u} {obligation : Obligation}
     · -- A false antecedent makes the implication true.
       rw [isFalse]
       simp [Logic.eval]
+  | caseSplit first second _ _ _ _ covered provedFirst provedSecond =>
+    intro valuation assumptions hypotheses
+    unfold Obligation.Valid at provedFirst provedSecond
+    simp only [Obligation.withContext_assumptions, Obligation.withContext_hypotheses,
+      Obligation.withContext_goal] at provedFirst provedSecond
+    rcases complementary_eval model.operations model.booleans _ covered valuation
+      (fun _ => (Operations.base (fragment := .core) model.operations).enum [])
+      valuation.flexible with isFirst | isSecond
+    -- The step's condition is a further hypothesis only of its own certificate.
+    · exact provedFirst valuation assumptions fun hypothesis member => by
+        rcases List.mem_append.mp member with member | member
+        · exact hypotheses hypothesis member
+        rw [List.mem_singleton] at member
+        subst member
+        exact isFirst
+    · exact provedSecond valuation assumptions fun hypothesis member => by
+        rcases List.mem_append.mp member with member | member
+        · exact hypotheses hypothesis member
+        rw [List.mem_singleton] at member
+        subst member
+        exact isSecond
   | witness membership instantiated _ _ slot element domain body goalEq membershipEq instantiates
       provedDomain provedInstance =>
     intro valuation assumptions hypotheses

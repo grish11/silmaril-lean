@@ -372,8 +372,11 @@ pattern and ordered binder occurrences for every admitted target, and
 `forIn_localNames` connects them to the enclosing block layout. The
 agreement equates native execution with denotation on the exact outcome
 and state. The iterable evaluates once. The cursor delivers list and
-tuple elements, dictionary keys in insertion order, or lazy range
-values. For each item, each sequence node checks its arity before writing
+tuple elements, dictionary keys in insertion order, lazy range values,
+or members of a [bounded reached set snapshot](starlark-builtins.md#bounded-set-iteration).
+Set acquisition is also shared by comprehension clauses, but not by
+unpacking the set itself, spreads, or iterable builtins. For each item,
+each sequence node checks its arity before writing
 its children left to right. A failed outer node leaves all target slots
 alone for that iteration. A failed nested node keeps writes by its
 earlier siblings, skips the rest of the target and the loop suite, and

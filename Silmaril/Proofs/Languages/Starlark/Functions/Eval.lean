@@ -15,7 +15,7 @@ open Silmaril.Languages.Starlark (Binding)
 open Silmaril.Languages.Starlark.Functions
 open Silmaril.Languages.Starlark.Lists
 open Silmaril.Languages.Starlark.Lists.Iteration
-  (Flow Runs Cursor LoopTarget runs_iff_denoteSuite truth acquireIterator enterIterator denoteCursor denoteForIn
+  (Flow Runs Cursor LoopTarget runs_iff_denoteSuite truth acquireForIn enterIterator denoteCursor denoteForIn
     cursor_eq_of_runs cursor_runs_denote bindTarget bindsTarget_iff_bindTarget)
 
 private theorem branch_apply (program : Program) (available : List DeclarationId)
@@ -222,7 +222,7 @@ theorem exec_denote (program : Program) (available : List DeclarationId) (body :
     rw [denoteBody]
     unfold denoteForIn
     have evaluated := (eval_iff_denote iterable state _).mpr rfl
-    cases h : Outcome.resume (denote iterable state) acquireIterator with
+    cases h : Outcome.resume (denote iterable state) acquireForIn with
     | error error next => exact .forError evaluated h
     | ok source next =>
       obtain ⟨guard, cursor⟩ := source
@@ -234,7 +234,7 @@ theorem exec_denote (program : Program) (available : List DeclarationId) (body :
       (denoteForIn target (denoteBody program available body)
         (Lowering.denoteExprWith program available execute iterable state))
     unfold denoteForIn
-    cases h : Outcome.resume (Lowering.denoteExprWith program available execute iterable state) acquireIterator with
+    cases h : Outcome.resume (Lowering.denoteExprWith program available execute iterable state) acquireForIn with
     | error error next => exact .forInExprError (exprRun iterable state) h
     | ok source next =>
       obtain ⟨guard, cursor⟩ := source

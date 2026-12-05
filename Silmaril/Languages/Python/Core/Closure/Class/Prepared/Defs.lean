@@ -101,6 +101,6 @@ def copyForNew (heap : Heap) (name : Core.Text) (bases : List Value)
     | other =>
       let some kind := Class.valueTypeName heap (Value.ofTupleElement other) | throw .unsupportedPreparedCall
       throw (.defined (Class.typeError s!"type __qualname__ must be a str, not {kind}"))
-  return { cls with copiedNamespace := some ⟨qualname, entries.filter (fun (label, _) => label != key "__qualname__")⟩ }
+  return { cls with copiedNamespace := some ⟨qualname, entries.filter (fun (label, _) => label != key "__qualname__"), []⟩ }
 
 end Silmaril.Languages.Python.Core.Closure.Class.Prepared
