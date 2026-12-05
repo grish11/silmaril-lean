@@ -74,7 +74,10 @@ partial def elabWith (cfg : Config) (i : Instr Loc) : ElabM TypedInstr := do
     return mk (.cast v' typ) #[c]
   | .get x => do
     match ← resolveVariable x with
-    | .local_ l => return mk (.get x) #[← fresh (← getT l.cell)]
+    | .local_ l =>
+      if (← get).uninit.contains l.cell then
+        fail x.loc s!"The local variable '{x.desc}' has not been initialized."
+      return mk (.get x) #[← fresh (← getT l.cell)]
     | .global _ t => return mk (.get x) #[← fresh (.valtype (← resolveValType x.loc t))]
     -- A function used as a value (`ref.func`) belongs to the gc lane.
     | .func _ => offer
@@ -87,6 +90,9 @@ partial def elabWith (cfg : Config) (i : Instr Loc) : ElabM TypedInstr := do
       | .func _ => fail x.loc s!"cannot assign to function `{x.desc}`"
     let v' ← if op.isNone then hooks.elabChecked target v else elabWith cfg v
     let cv ← one v'
+    -- The local is initialized once its value is computed.
+    if let .local_ l ← resolveVariable x then
+      if op.isNone then modify fun s => { s with uninit := s.uninit.erase l.cell }
     match op with
     | none => checkWith hooks v.info cv target
     | some o => do
@@ -97,7 +103,9 @@ partial def elabWith (cfg : Config) (i : Instr Loc) : ElabM TypedInstr := do
   | .tee x v => do
     let v' ← elabWith cfg v
     match ← resolveVariable x with
-    | .local_ l => match ← getT l.cell with
+    | .local_ l => do
+      modify fun s => { s with uninit := s.uninit.erase l.cell }
+      match ← getT l.cell with
       | .valtype t => do checkWith hooks v.info (← one v') t; return mk (.tee x v') #[← fresh (.valtype t)]
       | _ => fail x.loc "a local's type is not settled"
     | _ => fail x.loc "only a local can be teed"
@@ -109,7 +117,11 @@ partial def elabWith (cfg : Config) (i : Instr Loc) : ElabM TypedInstr := do
     for (n, t) in pats do
       if let (some n, some t) := (n, t) then
         let ity ← resolveValType n.loc t
-        bindLocal n.desc (← fresh (.valtype ity)) n.loc
+        let c ← fresh (.valtype ity)
+        bindLocal n.desc c n.loc
+        -- A non-null reference has no default: it must be assigned before it is read.
+        if let .ref ⟨false, _⟩ := ity.typ then
+          modify fun s => { s with uninit := c :: s.uninit }
     return mk (.let_ pats none) #[]
   | .let_ pats (some v) => do
     -- A single annotated binding elaborates its initializer in check position.
