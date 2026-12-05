@@ -978,7 +978,7 @@ A fake `wasm-tools` checks that a successful but empty or whitespace-only
 `wasm-tools print` is a normalization failure. These tests need no pinned binary.
 Where the pinned `wasm-tools` is fetched, a real normalization error (an invalid
 module) is checked too. The results:
-- **The reference commutes on all 34 assignments** of the fourteen fixtures it accepts
+- **The reference commutes on all 36 assignments** of the fifteen fixtures it accepts
   without `-D`: its stitched output, resolved, equals its `-D` compile. This is an
   observation on these fixtures, not a property of Wax or of upstream in general. `REFERENCE_NONCOMMUTING`, where a non-commuting
   pair would be listed with its reason, is empty, and the script fails on an unlisted or
