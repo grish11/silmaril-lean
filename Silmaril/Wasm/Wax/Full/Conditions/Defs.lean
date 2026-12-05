@@ -755,6 +755,58 @@ end
 /-- The occurrences of a module's conditions, in source order. -/
 def occModule (m : Module Loc) : List Cond := occLocatedFields m
 
+/-! ## Where `collect` and `-D` specialization walk differently
+
+`Preprocess.specialize` (upstream's `Cond_specialize`) does not walk attribute values, data
+and element segments (offsets, initializers, attributes), memory data offsets or table
+initializers, all of which `mapModuleM` visits; and it walks the guards of a module
+annotation's attributes, which `mapModuleM` does not. `occUnwalkedModule m` lists the
+conditions in those positions. The bridge between `apply` and `-D` (`Conditions.Thms`)
+holds where it is empty. Each nonempty case found is rejected by upstream for another
+reason (attributes on data and element segments are not allowed; offsets and
+initializers must be constant, which a block holding a statement `#[if]` is not; an
+annotation's value must be a literal; a module annotation has no guard), but that is
+checked by examples, not proved. -/
+
+/-- The conditions in an attribute list's values. -/
+def occAttrValues (as : List Attribute) : List Cond := as.flatMap (occOptInstr ·.value)
+
+/-- The guards of a module annotation's attributes. -/
+def occAttrGuards (as : List Attribute) : List Cond := as.flatMap fun a => (a.guard.map (·.desc)).toList
+
+mutual
+
+def occUnwalkedField : ModuleField Loc → List Cond
+  | .func _ _ _ _ a => occAttrValues a
+  | .global _ _ _ _ a => occAttrValues a
+  | .tag _ _ _ a => occAttrValues a
+  | .memory _ _ _ _ _ d a => occMemData d ++ occAttrValues a
+  | .data _ md _ a => occDataMode md ++ occAttrs a
+  | .table _ _ _ _ i a => occOptInstr i ++ occAttrValues a
+  | .elem _ _ md i a => occElemMode md ++ occInstrs i ++ occAttrs a
+  | .import_ _ d => occAttrValues d.desc.attributes
+  | .importGroup _ ds => ds.flatMap (occAttrValues ·.desc.attributes)
+  | .moduleAnnotation a => occAttrGuards a
+  | .conditional _ th el => occUnwalkedFieldBlock th ++ occUnwalkedOptFieldBlock el
+  | .type_ _ => []
+  | .typeAlias _ _ => []
+
+def occUnwalkedLocatedFields : List (Located (ModuleField Loc)) → List Cond
+  | [] => []
+  | ⟨f, _⟩ :: fs => occUnwalkedField f ++ occUnwalkedLocatedFields fs
+
+def occUnwalkedFieldBlock : Located (List (Located (ModuleField Loc))) → List Cond
+  | ⟨fs, _⟩ => occUnwalkedLocatedFields fs
+
+def occUnwalkedOptFieldBlock : Option (Located (List (Located (ModuleField Loc)))) → List Cond
+  | none => []
+  | some b => occUnwalkedFieldBlock b
+
+end
+
+/-- The conditions where `collect` and `-D` specialization walk differently. -/
+def occUnwalkedModule (m : Module Loc) : List Cond := occUnwalkedLocatedFields m
+
 
 /-- The direct sub-instructions of an instruction: operands and bodies, in source order
 (the positions `InstrDesc.mapInfo` maps). -/
