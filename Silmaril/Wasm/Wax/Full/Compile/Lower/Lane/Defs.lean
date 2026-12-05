@@ -135,10 +135,13 @@ def inside {α : Type} (l : Option String) (k : LowerM α) : LowerM α := do
 inferred (`blocktype`: none, one value type, or an inline type use). -/
 def blockTypeOf (typ : FuncType) (i : TypedInstr) : LowerM (Option (BlockType Spelling.text)) := do
   let t ← read
-  if !typ.params.isEmpty || !typ.results.isEmpty then return blockType t.info.remap typ
+  if !typ.results.isEmpty then return blockType t.info.remap typ
   let rs := (t.types i.info).toList
   if rs.any (·.isNone) then throw "a block result has no type"
   let rs := rs.filterMap id |>.map Typing.unpack
+  -- Omitted results are the inferred ones; parameters are always declared.
+  if !typ.params.isEmpty then
+    return blockType t.info.remap { typ with results := rs }
   match rs with
   | [] => return none
   | [r] => return some (.valType (valType t.info.remap r))

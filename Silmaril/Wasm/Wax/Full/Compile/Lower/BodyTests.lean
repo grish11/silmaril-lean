@@ -292,6 +292,25 @@ def sqEnv : ModuleEnv := { functions := [("sq", ⟨[.f64], [.f64]⟩)] }
 #guard (compile "bad" [] [.i32] [let1 "x" (some .i64) (int "1"), get "x"]).startsWith "elab error"
 #guard (compile "bad" [] [] [int "1"]).startsWith "elab error"
 #guard (compile "bad" [] [.i32] [get "nope"]).startsWith "elab error"
+-- Holes take the values earlier statements left, the first hole the deepest
+-- (`locals-globals/holes`: `a; b; _ - _;`).
+def hole : Instr Loc := e .hole
+#guard compile "f" [("a", .i32), ("b", .i32)] [.i32] [get "a", get "b", bin .sub hole hole] ==
+  "local.get $a local.get $b i32.sub"
+-- An instruction emitted before a hole would sit above its value.
+#guard compile "f" [("a", .i32), ("b", .i32)] [.i32] [get "a", bin .sub (get "b") hole] ==
+  "elab error: This expression occurs before a hole `_`."
+#guard compile "f" [] [.i32] [bin .add hole (int "1")] ==
+  "elab error: Expecting 1 value(s) from the stack, but there are 0."
+-- After `unreachable` the stack is polymorphic: a hole takes a fresh value.
+#guard (compile "f" [] [.i32] [e .unreachable, bin .mul hole (int "2")]).startsWith "unreachable"
+-- A block with parameters takes them off the stack (`control/block_params`).
+-- (`showI` prints the block's type use as `(type …)` and `i32.mul` as `?`.)
+#guard compile "f" [("a", .i32), ("b", .i32)] [.i32]
+    [get "a", get "b", e (.block none ⟨[⟨(none, .i32), l⟩, ⟨(none, .i32), l⟩], [.i32]⟩ ⟨[bin .add hole hole], l⟩),
+     bin .mul hole (int "2")] ==
+  "local.get $a local.get $b block (type …) i32.add end i32.const 2 ?"
+
 -- An instruction of an unimplemented lane is reported with its lane.
 #guard compile "bad" [] [] [e (.brTable [lab "a"] (int "0"))] == "elab error: not elaborated yet: owned by the control lane"
 

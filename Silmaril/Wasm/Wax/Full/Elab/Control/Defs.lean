@@ -31,6 +31,22 @@ def declaredResults (loc : Loc) (typ : FuncType) (expected : Option IValType) : 
   | [], some e => do return [← fresh (.valtype e)]
   | rs, _ => rs.mapM fun r => do fresh (.valtype (← resolveValType loc r))
 
+/-- A block's parameters: the arguments its statement took off the stack
+(`Elab.seqWith`), checked against the declared parameter types. The body starts with
+values of those types on its stack. -/
+def takeArgs (h : Hooks) (loc : Loc) (typ : FuncType) : ElabM (Array Cell) := do
+  if typ.params.isEmpty then return #[]
+  let args := (← get).blockArgs
+  modify fun s => { s with blockArgs := #[] }
+  unless args.size == typ.params.length do
+    fail loc "a block with parameters takes its arguments off the stack; it cannot be used as an operand"
+  let mut entry := #[]
+  for (a, p) in args.toList.zip typ.params do
+    let t ← resolveValType p.loc p.desc.2
+    checkWith h p.loc a t
+    entry := entry.push (← fresh (.valtype t))
+  return entry
+
 /-- The single result type a block body's trailing value is checked against. -/
 def singleResult (declared : List Cell) : ElabM (Option IValType) := do
   match declared with
@@ -45,13 +61,14 @@ loop's label continues the loop and carries no values. -/
 def elabBlock (h : Hooks) (l : Option Label) (typ : FuncType) (isLoop : Bool) (body : List (Instr Loc))
     (expected : Option IValType := none) :
     ElabM (List TypedInstr × Array Cell) := do
-  unless typ.params.isEmpty do fail (l.map (·.loc) |>.getD ⟨0, 0⟩) "block parameters need stack holes (locals lane)"
   let loc := (l.map (·.loc)).getD ⟨0, 0⟩
+  let entry ← takeArgs h loc typ
   let declared ← declaredResults loc typ expected
+  -- A branch to a loop's label carries its parameters.
   let targets : Option (Array Cell) :=
-    if isLoop then some #[] else if declared.isEmpty then none else some declared.toArray
+    if isLoop then some entry else if declared.isEmpty then none else some declared.toArray
   modify fun s => { s with labels := ⟨l.map (·.desc), targets, [], false⟩ :: s.labels }
-  let (body', stack, reach) ← h.elabSeqAt (← singleResult declared) body
+  let (body', stack, reach) ← h.elabSeqFrom entry (← singleResult declared) body
   let info ← match (← get).labels with
     | i :: _ => pure i
     | [] => fail loc "label stack underflow"
@@ -110,19 +127,20 @@ def elabLane (h : Hooks) (i : Instr Loc) (expected : Option IValType := none) :
     let (body', res) ← elabBlock h l typ true body.desc expected
     return some <| mk (.loop l typ ⟨body', body.loc⟩) res
   | .if_ l typ c t e => do
+    let entry ← takeArgs h loc typ
     let c' ← h.elabInstr c
     checkWith h c.info (← one c') i32
-    unless typ.params.isEmpty do fail loc "block parameters need stack holes (locals lane)"
     let declared ← declaredResults loc typ expected
     let single ← singleResult declared
     let info : LabelInfo := ⟨l.map (·.desc), if declared.isEmpty then none else some declared.toArray, [], false⟩
     let saved ← get
     modify fun s => { s with labels := info :: s.labels }
-    let (t', st, rt) ← h.elabSeqAt single t.desc
+    let (t', st, rt) ← h.elabSeqFrom entry single t.desc
     modify fun s => { s with reachable := true }
     let (e', se, re) ← match e with
-      | some e => do let (x, y, z) ← h.elabSeqAt single e.desc; pure (some ⟨x, e.loc⟩, y, z)
-      | none => pure (none, #[], true)
+      | some e => do let (x, y, z) ← h.elabSeqFrom entry single e.desc; pure (some ⟨x, e.loc⟩, y, z)
+      -- Without `else`, the parameters pass through as the results.
+      | none => pure (none, entry, true)
     let info ← match (← get).labels with
       | i :: _ => pure i
       | [] => fail loc "label stack underflow"
