@@ -1598,11 +1598,23 @@ A live retained method is not a passive metaclass. Selecting it for a
 class, using it as a deeper `type` base, or calling the resulting
 metaclass remains unsupported. The method is not exposed as a general
 callable or descriptor, and neither its body nor stock `__prepare__`
-is run in its place. This admits the byte-exact first valid prefix of
-`testclasses3.py` (lines 1–3). The next line, `assert bases == ()`, is
-outside this function-body profile; the whole pin still rejects at the
-`M2` declaration. Multiple hooks, `__new__` wrapping/slots, custom
-keyword dispatch and prepared mappings remain unsupported.
+is run in its place. This admits the byte-exact prefix of
+`testclasses3.py` through the end of `__prepare__` (line 7). The next
+method starts at line 9 (`__new__`); the first longer complete prefix
+through line 10 and the full fixture still reject at `M2`. Multiple
+hooks, `__new__` wrapping/slots, custom keyword dispatch and prepared
+mappings remain unsupported.
+
+The body reuses the checked stock operands. Equality against a flat
+`tuple` display reads the left name, then evaluates the display's items
+in order, then compares the reached exact tuples. A text-key item test
+reads the receiver and performs checked subscription before comparing
+its result to the integer literal. The text-key absence test requires a
+live exact dictionary, not a general mapping. False assertions stop the
+body; a missing key is a `KeyError`, not a false comparison. A return of
+a checked scalar dictionary display allocates a fresh dictionary only
+when reached. These rules do not bind keyword arguments or call a hook;
+internal tests supply already-bound ordinary frames to the linked code.
 
 ### Checked three-argument stock `type`
 

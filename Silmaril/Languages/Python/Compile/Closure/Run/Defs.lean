@@ -48,6 +48,13 @@ inductive OperandTranslation {layout : Layout} : Body.Expr layout → Operand la
   | stockObjectNe {left right lhs rhs}
       (first : NameReadTranslation left lhs) (second : NameReadTranslation right rhs) :
       OperandTranslation (.stockObjectNe left right) (.stockObjectNe lhs rhs)
+  | eqTuple {source receiver items} (read : NameReadTranslation source receiver) :
+      OperandTranslation (.eqTuple source items) (.stockEquality false receiver.operand (.tuple items))
+  | eqItemInt {source receiver key right} (read : NameReadTranslation source receiver) :
+      OperandTranslation (.eqItemInt source key right)
+        (.stockEquality false (.sequenceIndex receiver.operand (.literal (.text key))) (.literal (.int right)))
+  | dictLacks {source receiver key} (read : NameReadTranslation source receiver) :
+      OperandTranslation (.dictLacks key source) (.dictionaryMembership true (.literal (.text key)) receiver.operand)
   | eqTextSlot (slot : Core.Closure.Slot layout) (right : Core.Text) :
       OperandTranslation (.eqText (.read slot) right) (.eqText (.slot slot) right)
   | eqTextGlobal (name : Source.Name) (right : Core.Text) :
@@ -82,6 +89,13 @@ def operand? {layout : Layout} : (source : Body.Expr layout) →
     let lhs ← nameRead? left
     let rhs ← nameRead? right
     return ⟨.stockObjectNe lhs.val rhs.val, .stockObjectNe lhs.property rhs.property⟩
+  | .eqTuple source items => (nameRead? source).map fun read =>
+      ⟨.stockEquality false read.val.operand (.tuple items), .eqTuple read.property⟩
+  | .eqItemInt source key right => (nameRead? source).map fun read =>
+      ⟨.stockEquality false (.sequenceIndex read.val.operand (.literal (.text key))) (.literal (.int right)),
+        .eqItemInt read.property⟩
+  | .dictLacks key source => (nameRead? source).map fun read =>
+      ⟨.dictionaryMembership true (.literal (.text key)) read.val.operand, .dictLacks read.property⟩
   | .eqText (.read slot) right => some ⟨.eqText (.slot slot) right, .eqTextSlot slot right⟩
   | .eqText (.globalName name) right => some ⟨.eqText (.global name) right, .eqTextGlobal name right⟩
   | .eqInt (.read slot) right => some ⟨.eqInt (.slot slot) right, .eqIntSlot slot right⟩

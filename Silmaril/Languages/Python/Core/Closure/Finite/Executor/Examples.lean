@@ -679,4 +679,41 @@ example (fuel : Nat) :
        | _, _ => false)
   | _ => false
 
+private def prepareBody : Closure.Executor.Body prepareLayout :=
+  let bases := Closure.Executor.Operand.read (.local ⟨1, by decide⟩)
+  let kwargs := Closure.Executor.Operand.read (.local ⟨2, by decide⟩)
+  let text name := Closure.Executor.Operand.literal (.text (Core.Text.ofString name))
+  .assert (.stockEquality false bases (.tuple []))
+    (.assert (.stockEquality false (.sequenceIndex kwargs (text "x")) (.literal (.int 5)))
+      (.assert (.dictionaryMembership true (text "metaclass") kwargs)
+        (.ret (.dictionaryDisplay [(.text (Core.Text.ofString "a"), .int 1)]))))
+
+private def boundPrepare (bases kwargs : Value) : State :=
+  let input := (HeapTable.empty.reserve 1).bind ⟨0⟩
+    (.dictionaryData [(.text (Core.Text.ofString "x"), .int 5)]) (by decide)
+  let frame : Frame prepareLayout := ⟨fun index => some (if index.val == 1 then bases else kwargs),
+    Fin.elim0, Fin.elim0⟩
+  .running ⟨input, frame⟩ prepareBody []
+
+example (fuel : Nat) (bases kwargs : Value) :
+    let reached := runPrefixWith (∅ : CodeRows) typeGlobals .stock fuel (boundPrepare bases kwargs)
+    (reached.1, reached.2.project) = Closure.Executor.runPrefixWith (∅ : CodeRows).project
+      typeGlobals .stock fuel (boundPrepare bases kwargs).project :=
+  runPrefixWith_project (∅ : CodeRows) typeGlobals .stock fuel (boundPrepare bases kwargs)
+
+#guard match runPrefixWith (∅ : CodeRows) typeGlobals .stock 12 (boundPrepare (.tuple []) (.dictionary ⟨0⟩)) with
+  | (_, .finished reached (.ok (.dictionary object))) =>
+    reached.next == 2 && object.address == 1 &&
+      reached.project.dictionaryEntries? object == some [(.text (Core.Text.ofString "a"), .int 1)]
+  | _ => false
+
+-- A false tuple test precedes all dictionary checks, even on a stale handle.
+#guard match runPrefixWith (∅ : CodeRows) typeGlobals .stock 12 (boundPrepare (.tuple [.int 1]) (.dictionary ⟨42⟩)) with
+  | (_, .finished reached (.error .assertionError)) => reached.next == 1
+  | _ => false
+
+#guard match runPrefixWith (∅ : CodeRows) typeGlobals .stock 12 (boundPrepare (.tuple []) (.dictionary ⟨42⟩)) with
+  | (_, .faulted reached _ .unsupportedDictionaryOperand) => reached.next == 1
+  | _ => false
+
 end Silmaril.Languages.Python.Core.Closure.Finite.Executor
