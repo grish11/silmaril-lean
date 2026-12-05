@@ -247,11 +247,30 @@ partial def bodyConds (m : Module Loc) : List (Cond × Bool) :=
 /-- Every condition a module leaves open: module-level and statement-level. -/
 def openConds (m : Module Loc) : List Cond := moduleConds m ++ (bodyConds m).map (·.1)
 
+/-- A module-wide annotation inside a conditional field, as upstream reports it
+(`feature_declaration_in_conditional`, `module_name_in_conditional`). -/
+partial def annotationInConditional (m : Module Loc) : Option String :=
+  m.findSome? fun f => match f.desc with
+    | .conditional _ th el => inBranch th.desc <|> (el.bind (inBranch ·.desc))
+    | _ => none
+where
+  inBranch (fs : Module Loc) : Option String :=
+    fs.findSome? fun f => match f.desc with
+      | .moduleAnnotation attrs => attrs.findSome? fun a =>
+        if a.name == "feature" then
+          some "A '#![feature = \"…\"]' declaration states a fact about the whole module and must appear at the top level, not inside a conditional."
+        else if a.name == "module" then
+          some "A '#![module = \"…\"]' name annotation applies to the whole module and must appear at the top level, not inside a conditional."
+        else none
+      | .conditional _ th el => inBranch th.desc <|> (el.bind (inBranch ·.desc))
+      | _ => none
+
 /-- Type-check every configuration of `m`'s open conditionals, returning the variables and
 the configurations. A `let` directly inside a surviving statement-level branch is
 rejected first, as upstream rejects it. -/
 def checkConfigurations (o : Options) (m : Module Loc) :
     Except Error (Conditions.Vars × List Conditions.Config) := do
+  if let some msg := annotationInConditional m then throw (.typing msg)
   if (bodyConds m).any (·.2) then
     throw (.typing "A let binding is not allowed inside a conditional annotation; declare the local before the conditional.")
   let conds := openConds m

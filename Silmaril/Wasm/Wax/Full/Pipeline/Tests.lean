@@ -304,6 +304,25 @@ def hSrc (t1 t2 : String) (use : String) : String :=
     "#[export = \"f\"]\nfn f() { k(); }\n").toUTF8 with
   | .ok w => w.startsWith "(@if $p (@then (func $k)) (@else (import \"env\" \"k\" (func $k))))"
   | .error _ => false
+-- Segments inside branches (`wax` v0.3.0: the same WAT, byte for byte), typed in order.
+#guard (compileWat {} .wax ("memory m: i32 [1];\n#[if(p)]\n{ data d1 @ m[0] = \"ab\"; }\n" ++
+  "#[else]\n{ data d1 @ m[0] = \"cd\"; }\n").toUTF8).toOption ==
+  some ("(memory $m 1)\n(@if $p\n  (@then (data $d1 (memory $m) (i32.const 0) \"ab\"))\n" ++
+    "  (@else (data $d1 (memory $m) (i32.const 0) \"cd\"))\n)\n")
+#guard (compileWat {} .wax "#[if(p)]\n{ memory m: i32 { data _ @ [0x20000] = \"end\"; } }\n".toUTF8).toOption ==
+  some "(@if $p (@then (memory $m 3) (data (memory $m) (i32.const 0x20000) \"end\")))\n"
+-- A segment offset sees only the globals declared before it, as upstream: a later
+-- global is unbound, with or without a conditional.
+#guard ["memory m: i32 [1];\ndata d1 @ m[g] = \"ab\";\nconst g: i32 = 4;\n",
+        "memory m: i32 [1];\n#[if(p)]\n{ data d1 @ m[g] = \"ab\"; }\nconst g: i32 = 4;\n"].all fun src =>
+  match compileWat {} .wax src.toUTF8 with
+  | .error (.typing _) => true
+  | _ => false
+-- A module-wide annotation inside a branch is upstream's error, in every mode.
+#guard [compileWat {} .wax "#[if(p)]\n{ #![module = \"x\"] }\nfn f() {}\n".toUTF8,
+        compileWat {} .plain "#[if(p)]\n{ #![feature = \"custom-descriptors\"] }\nfn f() {}\n".toUTF8].all fun
+  | .error (.typing m) => (m.splitOn "must appear at the top level, not inside a conditional").length == 2
+  | _ => false
 -- A global declared with different types per branch, used inside each branch: accepted.
 #guard (compileWat {} .wax ("#[if(p)]\n{ const g: i64 = 1; fn u() -> i64 { g; } }\n" ++
   "#[else]\n{ const g: i32 = 1; fn u() -> i32 { g; } }\n").toUTF8).toOption.isSome
