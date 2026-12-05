@@ -4,6 +4,7 @@ public import Silmaril.Wasm.Wax.Parse.Defs
 public import Silmaril.Wasm.Wax.Elab.Defs
 public import Silmaril.Wasm.Binaryen.Exe.Encode
 public import Silmaril.Wasm.Tools.Print.Defs
+public import Silmaril.Wasm.Validation.Check.Validate
 
 @[expose] public section
 
@@ -11,7 +12,10 @@ public import Silmaril.Wasm.Tools.Print.Defs
 
 The executable maps of the Wax development, all reusing existing repository components:
 
-* `toWasm : Wax.Module → Except String ByteArray` lowers (`Wax.lower`) and encodes with the
+* `lowerValid` lowers (`Wax.lower`) and keeps the result only if the repository's sound
+  validator `Validation.validate?` accepts it, so a type error the elaborator does not detect
+  is still a rejection, never an invalid output.
+* `toWasm : Wax.Module → Except String ByteArray` lowers (`lowerValid`) and encodes with the
   certified binary encoder `Binaryen.Exe.encodeModule?` (sound for `Binary.Core.Encodes`).
 * `toWat : Wax.Module → Except String String` prints those bytes with the `wasm-tools print`
   port `Tools.Print.printModule`, which reads its text back through the certified text
@@ -30,9 +34,16 @@ def encodeLowered (w : Wasm.Module) : Except String ByteArray := do
   let bs ← Binaryen.Exe.encodeModule? w
   return ⟨bs.toArray⟩
 
+/-- Lowering followed by validation (`Validation.validate?`, sound for `ModuleOk`). -/
+def lowerValid (m : Module) : Except String Wasm.Module := do
+  let w ← lower m
+  match Validation.validate? w with
+  | some _ => return w
+  | none => throw "type error: the lowered module does not validate"
+
 /-- **AST → WebAssembly binary.** -/
 def toWasm (m : Module) : Except String ByteArray := do
-  encodeLowered (← lower m)
+  encodeLowered (← lowerValid m)
 
 /-- The certified WAT text of a binary, in `wasm-tools print`'s layout. -/
 def watOfWasm (b : ByteArray) (fold : Bool := false) : Except String String := do

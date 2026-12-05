@@ -44,9 +44,9 @@ def elabBlock (h : Hooks) (l : Option Label) (typ : FuncType) (isLoop : Bool) (b
   modify fun s => { s with labels := s.labels.tail, reachable := reachOut }
   if declared.isEmpty then
     let exits := (if reach then [stack] else []) ++ (if isLoop then [] else info.collected)
-    return (body', ← joinExits loc exits)
+    return (body', ← joinExits h loc exits)
   else
-    if reach then checkValues loc stack declared.toArray
+    if reach then checkValues h loc stack declared.toArray
     return (body', declared.toArray)
 
 
@@ -58,27 +58,27 @@ def elabLane (h : Hooks) (i : Instr Loc) : ElabM (Option TypedInstr) := do
   | .return_ v => do
     let v' ← v.mapM h.elabInstr
     let vals := (v'.map (·.info.cells)).getD #[]
-    checkValues loc vals (← get).returns
+    checkValues h loc vals (← get).returns
     markUnreachable
     return some <| mk (.return_ v') #[]
   | .br l v => do
     let v' ← v.mapM h.elabInstr
-    deliver loc l ((v'.map (·.info.cells)).getD #[])
+    deliver h loc l ((v'.map (·.info.cells)).getD #[])
     markUnreachable
     return some <| mk (.br l v') #[]
   | .brIf l c => do
     let c' ← h.elabInstr c
-    check c.info (← one c') i32
-    deliver loc l #[]
+    checkWith h c.info (← one c') i32
+    deliver h loc l #[]
     return some <| mk (.brIf l c') #[]
   | .select c a b => do
     let a' ← h.elabInstr a
     let b' ← h.elabInstr b
     let c' ← h.elabInstr c
-    check c.info (← one c') i32
+    checkWith h c.info (← one c') i32
     let ca ← one a'
-    joinCells loc ca (← one b')
-    return some <| mk (.select c' a' b') #[ca]
+    let r ← joinCells h loc ca (← one b')
+    return some <| mk (.select c' a' b') #[r]
   | .block l typ body => do
     let (body', res) ← elabBlock h l typ false body.desc
     return some <| mk (.block l typ ⟨body', body.loc⟩) res
@@ -87,7 +87,7 @@ def elabLane (h : Hooks) (i : Instr Loc) : ElabM (Option TypedInstr) := do
     return some <| mk (.loop l typ ⟨body', body.loc⟩) res
   | .if_ l typ c t e => do
     let c' ← h.elabInstr c
-    check c.info (← one c') i32
+    checkWith h c.info (← one c') i32
     unless typ.params.isEmpty do fail loc "block parameters need stack holes (locals lane)"
     let declared ← typ.results.mapM fun r => do fresh (.valtype (← resolveValType loc r))
     let info : LabelInfo := ⟨l.map (·.desc), if declared.isEmpty then none else some declared.toArray, [], false⟩
@@ -104,15 +104,15 @@ def elabLane (h : Hooks) (i : Instr Loc) : ElabM (Option TypedInstr) := do
     modify fun s => { s with labels := s.labels.tail, locals := saved.locals, reachable := rt || re || info.taken }
     let res ← if declared.isEmpty then do
         let exits := (if rt then [st] else []) ++ (if re then [se] else []) ++ info.collected
-        joinExits loc exits
+        joinExits h loc exits
       else do
-        if rt then checkValues loc st declared.toArray
-        if re then checkValues loc se declared.toArray
+        if rt then checkValues h loc st declared.toArray
+        if re then checkValues h loc se declared.toArray
         pure declared.toArray
     return some <| mk (.if_ l typ c' ⟨t', t.loc⟩ e') res
   | .while_ l c step body => do
     let c' ← h.elabInstr c
-    check c.info (← one c') i32
+    checkWith h c.info (← one c') i32
     let saved ← get
     modify fun s => { s with labels := ⟨l.map (·.desc), some #[], [], false⟩ :: s.labels }
     let (b', sb, rb) ← h.elabSeq body.desc

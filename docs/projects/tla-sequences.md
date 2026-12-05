@@ -58,6 +58,117 @@ this profile.
 [Checked adapter](../../Silmaril/Logic/Temporal/TLA/DataElab/Sequences/SelectSeq/Defs.lean) ·
 [Native parsed fixtures and axiom audit](../../tests/semantics/tla-sequence-source/SelectSeq.lean)
 
+## Concatenation and SubSeq
+
+The pinned bodies are:
+
+```tla
+Len(s) == CHOOSE n \in Nat : DOMAIN s = 1..n
+s \o t == [i \in 1..(Len(s) + Len(t)) |-> IF i \leq Len(s) THEN s[i]
+                                                           ELSE t[i-Len(s)]]
+SubSeq(s, m, n) == [i \in 1..(1+n-m) |-> s[i+m-1]]
+```
+
+TLA+ gives infix `-` a higher precedence than `+`, so the parsed `SubSeq`
+bound is `1 + (n - m)` and the index is `i + (m - 1)`. *Specifying Systems*
+§18.1 describes `SubSeq(s, m, n)` as `<<s[m], ..., s[n]>>`.
+[Reference §18.1](https://lamport.azurewebsites.net/tla/book-21-07-04.pdf#page=357) ·
+[Pinned bodies](https://github.com/tlaplus/tlaplus/blob/bc1b506bdcad80bb518bf3776a9161c34ff0fc4c/tlatools/org.lamport.tlatools/src/tla2sany/StandardModules/Sequences.tla#L25-L51)
+
+### Mathematical equations
+
+`Value.lenChoice`, `Value.concatBody` and `Value.subSeq` transcribe the three
+bodies on tagged values. They take the fixed numeric policy and, for `Len`,
+the model's choice.
+
+| Law | Statement |
+| --- | --- |
+| `lenChoice_tuple` | On a tuple, the `Len` choice is the tuple length for every choice policy. |
+| `lenChoice_of_no_length` | When no `1..n` equals `DOMAIN s`, `Len(s)` is the shared no-witness choice. |
+| `concatBody_tuple` | At the two tuple lengths, the `\o` body is the tuple of `xs ++ ys`. |
+| `subSeq_of_lt` | `SubSeq(s, m, n) = << >>` for every `s` whenever `n < m`, including `n = m - 1`. |
+| `subSeq_tuple` | For `1 ≤ m ≤ n + 1 ≤ Len(s) + 1`, the result is the list slice `(xs.drop (m - 1)).take (n + 1 - m)`. |
+| `subSeq_prefix`, `subSeq_suffix`, `subSeq_whole` | `SubSeq(s, 1, k)`, `SubSeq(s, k + 1, Len(s))` and `SubSeq(s, 1, Len(s)) = s` for `0 ≤ k ≤ Len(s)`. |
+| `concatBody_subSeq_adjacent` | Adjacent slices at any split point concatenate back to `s`. |
+| `apply_subSeq`, `apply_subSeq_outside` | Position `i` of the result is `s[i + m - 1]`. At a source index outside `1..Len(s)` that is the fixed application policy. |
+
+[Definitions](../../Silmaril/Logic/Temporal/TLA/Data/Tagged/Sequences/Defs.lean) ·
+[Laws](../../Silmaril/Logic/Temporal/TLA/Data/Tagged/Sequences/Thms.lean)
+
+### Source profile
+
+`Sequences.Slices.resolve` takes the parsed pinned `Naturals` and `Sequences`
+trees under their reserved module identities. `Checked.lowerState` uses the
+ordinary level-checked collection lowering. `Len` (unit 2), `\o` (unit 3) and
+`SubSeq` (unit 7) expand from their own parsed bodies. No Sequences
+declaration has a direct interpretation: `Slices.signature` contains only the
+pinned Naturals stubs at their parsed IDs. `Seq`, `Append`, `Head`, `Tail` and
+`SelectSeq` are withheld in this profile and fail at their pinned IDs, as do
+unadmitted Naturals stubs such as `*`. The signature-only BoundedQueue profile
+and the direct `SelectSeq` adapter are unchanged.
+[Source selector](../../Silmaril/Logic/Temporal/TLA/DataElab/Sequences/Slices/Defs.lean)
+
+`concatTerm`, `subSeqTerm` and `lenTerm` name the expanded bodies with a
+separate term for each copy of an actual. `eval_concatTerm` and
+`eval_subSeqTerm` evaluate them whenever each copy denotes the same value
+under every witness assignment, so they compose over nested expansions.
+`eval_subSeqTerm` holds for any first operand and integer bounds.
+[Source equations](../../Silmaril/Logic/Temporal/TLA/DataElab/Sequences/Slices/Thms.lean)
+
+### Fixture and checks
+
+The fixture defines `S == <<10, 20, 30>>` and `T == <<40, 50>>`. The Lean test
+module checks the pinned declaration IDs and arities and the `LOCAL INSTANCE`
+visibility. It quotes the lowered terms and proves their values over
+arbitrary tagged policies and valuations.
+
+- `S \o T = <<10, 20, 30, 40, 50>>`, `<< >> \o T = T`, `S \o << >> = S` and
+  `(S \o T) \o <<60>> = S \o (T \o <<60>>)`.
+- `SubSeq(S, 2, 3) = <<20, 30>>`, `SubSeq(S, 1, 3) = S` and `SubSeq(S, 2, 2) = <<20>>`.
+- `SubSeq(S, 1, 0)`, `SubSeq(S, 4, 3)` and `SubSeq(S, 3, 1)` are `<< >>`.
+- `SubSeq(S, 1, 1) \o SubSeq(S, 2, 3) = S` and `SubSeq(S \o T, 3, 4) = <<30, 40>>`.
+- `SubSeq(x, 1, 1) \o SubSeq(x, 2, Len(x)) = x` for the state variable `x`
+  in every state where `x` is a nonempty sequence.
+- A module that redeclares `SubSeq` at top level, or `\o` in a `LET`, while
+  extending Sequences fails resolution with a conflict at the pinned origin.
+  A module named `Sequences` under another identity keeps its own `\o` and
+  `SubSeq` bodies. A caller entry cannot replace the reserved module.
+
+The test module audits the transitive axioms of these results and of the
+public laws: only `propext`, `Classical.choice` and `Quot.sound` appear.
+
+```sh
+python3 -I scripts/tla-sequence-slices/check.py
+python3 -I scripts/tla-sequence-slices/check.py --reference
+```
+
+The script verifies the standards' SHA-256 pins and builds the test module
+with `--wfail`. The optional Java check builds SANY and TLC from the pinned
+archive. SANY accepts both standards and the fixture and rejects the two
+redeclarations ("already defined or declared"). TLC, which overrides `\o`,
+`SubSeq` and `Len` in `tlc2.module.Sequences`, checks the 12 constant
+equations above and the state split from `x = <<1, 2>>`.
+[Source fixture](../../Silmaril/Logic/Temporal/TLA/DataElab/Sequences/Slices/Fixtures/SlicesSource.tla) ·
+[Lean equations and audit](../../Silmaril/Logic/Temporal/TLA/DataElab/Sequences/Slices/Tests.lean) ·
+[Pins and oracle](../../scripts/tla-sequence-slices/check.py) ·
+[Pinned TLC overrides](https://github.com/tlaplus/tlaplus/blob/bc1b506bdcad80bb518bf3776a9161c34ff0fc4c/tlatools/org.lamport.tlatools/src/tlc2/module/Sequences.java#L147-L326)
+
+### Reference, TLC and fixed policies
+
+| Case | Reference body | Lean source path | Pinned TLC |
+| --- | --- | --- | --- |
+| `n < m`, any `s`, e.g. `SubSeq(TRUE, 2, 1)` | `<< >>`: the domain `1..(1+n-m)` is empty and `s` is never applied. | `<< >>` (`subSeq_of_lt`) | `<< >>` when `s` is a sequence. Error for `TRUE`: the first argument of SubSeq should be a sequence. |
+| `m < 1` with `m ≤ n`, e.g. `SubSeq(S, 0, 1)` | Length `n - m + 1`. `s[0]` is unspecified. | Length 2. Position 1 is `numeric .apply [S, 0]` and position 2 is `10`. | Error: the second argument must be in the domain of the first. |
+| `n > Len(s)` with `m ≤ n`, e.g. `SubSeq(S, 3, 4)` | Length 2. `s[4]` is unspecified. | Position 1 is `30` and position 2 is `numeric .apply [S, 4]`. | Error: the third argument must be in the domain of the first. |
+| Non-sequence operand of `\o`, e.g. `S \o TRUE` | `Len(TRUE)` is an unspecified choice, so the result is unspecified. | Goes through the body's own `DOMAIN`, choice, `+`, `..` and constructor policies. With policies whose results are not integers or sets, it is `collection (.function (numeric .interval [1, numeric .add [3, noWitness]]))`. | Error: `t \o s` when s is not a sequence. |
+| Non-integer `m` or `n` | Unspecified arithmetic. | The fixed numeric policy, through `eval_subSeqTerm`'s integer premises. Not separately tested. | Error per the pinned override: the argument should be a natural number. Not tested. |
+| Strings | `"ab" \o "c"` is a character sequence. | Not covered: the `STRING`/character model is separate work. | TLC concatenates and slices its string values. Not tested. |
+
+The out-of-domain results are statements about the fixed tagged policies,
+not about any particular value the reference assigns. The TLC rejections are
+tool behavior, not reference semantics. In particular `SubSeq(TRUE, 2, 1)` is
+`<< >>` in the reference body.
+
 ## Library identity and source check
 
 The adapter uses separate revision-qualified identities for `Sequences` and
@@ -125,7 +236,8 @@ step conjuncts. Lean proves satisfaction of the denoted theorem under the
 premises above. The source proof steps, including `PROOF OMITTED`, are
 outside the check, as are queue liveness theorems. The sequence signature
 admits `Head`, which the queue does not call. Concatenation, `SubSeq` and
-recursion remain outside the first-order profile.
+recursion remain outside this signature profile; the first two have the
+[parsed-body profile](#concatenation-and-subseq).
 [BoundedQueue source](../../tests/semantics/tla-parser/BoundedQueue.tla) ·
 [Lean fixture](../../tests/semantics/tla-sequence-source/BoundedQueue.lean) ·
 [Temporal bridge](tla-data-temporal.md)
