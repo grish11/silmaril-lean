@@ -42,7 +42,8 @@ configurations in three modes:
 enforces all three. A refusal counts only with the mode's own diagnostic, the reference's
 `cannot be desugared to plain WebAssembly text` or `cannot be emitted to the WebAssembly
 binary format`. A crash, a missing output file, or any other failure fails a strict run.
-Setting the strict flag without a candidate is an error. The production lowering of
+Setting the strict flag without a candidate, or to a value other than `1` or `all`
+(including the empty string), is an error. The production lowering of
 statement guards on main is #8075. -/
 
 namespace Silmaril.Wasm.Wax.Full.Wat.CondTests

@@ -323,13 +323,23 @@ REFUSAL = {"plain": "cannot be desugared to plain WebAssembly text",
            "binary": "cannot be emitted to the WebAssembly binary format"}
 
 
+def read_text(path):
+    with open(path) as f:
+        return f.read()
+
+
+def read_bytes(path):
+    with open(path, "rb") as f:
+        return f.read()
+
+
 def refusal_ok(r, mode):
     """A process result is the expected refusal: a normal nonzero exit (not a signal) whose
     output carries the mode's diagnostic."""
     return r.returncode > 0 and REFUSAL[mode] in r.stdout + r.stderr
 
 
-def candidate_guard(candidate, path, defs, resolved, d, ref_wat, ref_bin):
+def candidate_guard(candidate, path, defs, resolved, d, ref_wat, ref_plain, ref_wasm):
     """The candidate compiler's production lowering on one configuration, in three modes.
     Verdicts:
     - `same`: exit 0 and the promised output equals the reference's;
@@ -339,7 +349,11 @@ def candidate_guard(candidate, path, defs, resolved, d, ref_wat, ref_bin):
     - `CRASHED (signal N)`;
     - `MISSING OUTPUT`: exit 0 without the promised file;
     - `DIFFERS (…)`: anything else, including a refusal with another diagnostic, or an
-      acceptance where the reference refuses."""
+      acceptance where the reference refuses.
+
+    `ref_wat` and `ref_plain` are the reference's Wax and plain WAT (comment and blank lines
+    dropped), and `ref_wasm` the path of its binary; `ref_plain` and `ref_wasm` are only
+    read when every guard is resolved."""
     def outcome(mode, r, out_file, compare):
         msg = r.stdout + r.stderr
         if r.returncode < 0:
@@ -359,24 +373,24 @@ def candidate_guard(candidate, path, defs, resolved, d, ref_wat, ref_bin):
     cw = subprocess.run([candidate, path, *defs, "-f", "wat", "-o", d + "/c.wat"],
                         capture_output=True, text=True)
     yield "wat", outcome("wat", cw, d + "/c.wat",
-                         lambda f: strip_trivia(open(f).read()) == ref_wat)
+                         lambda f: strip_trivia(read_text(f)) == ref_wat)
     cp = subprocess.run([candidate, path, *defs, "-f", "wat", "--desugar", "-o", d + "/c.plain.wat"],
                         capture_output=True, text=True)
     yield "plain", outcome("plain", cp, d + "/c.plain.wat",
-                           (lambda f: strip_trivia(open(f).read()) == strip_trivia(ref_bin[0].stdout))
+                           (lambda f: strip_trivia(read_text(f)) == ref_plain)
                            if resolved else None)
     cb = subprocess.run([candidate, path, *defs, "-o", d + "/c.wasm"], capture_output=True, text=True)
     yield "binary", outcome("binary", cb, d + "/c.wasm",
-                            (lambda f: open(f, "rb").read() == open(d + "/o.wasm", "rb").read())
+                            (lambda f: read_bytes(f) == read_bytes(ref_wasm))
                             if resolved else None)
 
 
 def strict_mode():
-    """WAX_CANDIDATE_STRICT: unset, `1` (Wax WAT verdicts) or `all` (all three modes). It is
-    an error without WAX_CANDIDATE, or with any other value: a strict run must not pass by
-    skipping the candidate."""
+    """WAX_CANDIDATE_STRICT: unset, `1` (Wax WAT verdicts) or `all` (all three modes). Any
+    other value, including the empty string, is an error, and so is a strict flag without
+    WAX_CANDIDATE: a strict run must not pass by skipping the candidate."""
     strict = os.environ.get("WAX_CANDIDATE_STRICT")
-    if strict is None or strict == "":
+    if strict is None:
         return None
     if strict not in ("1", "all"):
         raise SystemExit(f"WAX_CANDIDATE_STRICT must be 1 or all, not {strict!r}")
@@ -426,7 +440,7 @@ def statement_guards(wax, candidate):
                 checks.append(("binary refused", refusal_ok(binr, "binary")))
             if candidate:
                 for what, verdict in candidate_guard(candidate, path, defs, resolved, d, got,
-                                                     (des, binr)):
+                                                     strip_trivia(des.stdout), d + "/o.wasm"):
                     print(f"guards {name} candidate {what}: {verdict}")
                     if strict == "all" or (strict == "1" and what == "wat"):
                         ok &= verdict in ("same", "refused")
