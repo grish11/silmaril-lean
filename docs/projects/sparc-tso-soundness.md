@@ -15,8 +15,8 @@ It depends on `U` and `Balancing` (Lemma 4.1's `ω`, rows 23–23a), on the poms
 footprints `FP` and `Gamma` (rows 17–18), and on `Lin` from the executions (row 20).
 
 **Status: partial.** Theorem 4.4 is *not* proved. `soundness_of` and
-`soundness_ppo_of` are conditional on the four open obligations below, and are not
-full soundness.
+`soundness_ppo_of` are conditional on the three open obligations below
+(`Task.ptsoFlushed`, `Task.lemma42`, `Task.lemma43`), and are not full soundness.
 
 ## The candidate order
 
@@ -48,7 +48,7 @@ The paper identifies the entries of `Λ↾A_PO` with the events of `U(P')`: a re
 | Theorem 4.4 | `soundness_of`, `soundness_ppo_of` | conditional on the tasks below |
 | Lemma 4.2 (restricted to `x̄`) | `Task.lemma42` | open |
 | Lemma 4.3 | `Task.lemma43` | open |
-| Vc step (paper: Prop. 3.15) | `Task.readInitial` | open |
+| Vc step (paper: Prop. 3.15), for the actual footprint `FP` | `Task.readInitial_holds` (induction on `FP`, with `FP.final_glob` and the frame lemma `buf_final_none`) | done |
 | Flushing properties of an `ω` for finite `P_TSO` pomsets (existence of `ω` is `Lemma41.wellBalanced_of_finite`) | `Task.ptsoFlushed` | open |
 
 All checked results use only `propext`, `Classical.choice` and `Quot.sound`.
@@ -76,8 +76,10 @@ All checked results use only `propext`, `Classical.choice` and `Quot.sound`.
   write of `P`) that lands in `P` is `<_P`-comparable with every event above the
   source; a buffer write below two incomparable events of `P` is flushed in `P`
   below both; and one incomparable to an event below some `c` is flushed below `c`.
-* **`Task.lemma42`, `Task.lemma43`, `Task.readInitial`.** These are footprint facts
-  about `(σ,τ) ∈ ⟦P⟧^ζ_Λ`. The paper proves Lemmas 4.2 and 4.3 from the
+* **`Task.lemma42`, `Task.lemma43`.** These are footprint facts
+  about `(σ,τ) ∈ ⟦P⟧^ζ_Λ`. Unlike the Vc step, they need the buffer count at the
+  read, i.e. the differential law `τ[x̄] = σ[x̄] + b_x − g_x` (Prop. 3.11) for the
+  part of the derivation before the read. The paper proves Lemmas 4.2 and 4.3 from the
   characteristic and differential (Props. 3.10, 3.11, Cor. 3.12, Lemma 3.13) after
   reducing to linear `P` (Props. 3.6, 3.8).
 
