@@ -3,6 +3,7 @@ module
 public import Silmaril.Wasm.Wax.Full.Compile.Binary.Decode.Readback.Defs
 import Silmaril.Proofs.Wasm.Wax.Full.Compile.Binary.Decode.Readback.Module
 import Silmaril.Proofs.Wasm.Wax.Full.Compile.Binary.Decode.Readback.Join
+import Silmaril.Proofs.Wasm.Wax.Full.Compile.Binary.Decode.Readback.JoinNorm
 import Silmaril.Proofs.Wasm.Wax.Full.Compile.Binary.Decode.Readback.InstrAll
 import Silmaril.Proofs.Wasm.Wax.Full.Compile.Binary.Decode.Readback.Hints
 import Silmaril.Proofs.Wasm.Wax.Full.Compile.Binary.Decode.Readback.Sections
@@ -252,6 +253,20 @@ theorem detach_exprOf_attachHints {hs : List (Nat × Target.Hints Nat)} (hs_s : 
     (ho : (Binary.expr b').run {} = .ok ((), o)) :
     ∃ d, exprOf ⟨o.bytes⟩ o.hints = .ok d ∧ detachHints d = (b, hs) :=
   Proofs.Wasm.Wax.Full.Compile.Binary.Decode.detach_exprOf_attachHints hs_s hb h ho
+
+/-- Hints with distinct ordinals attach as their sorted form `sortByIdx` does: `attachHints`
+sees them only through `hintAt` and the multiset of ordinals. -/
+theorem attachHints_sortByIdx {hs : List (Nat × Target.Hints Nat)} (hd : (hs.map (·.1)).Nodup)
+    (b : List BInstr) : attachHints hs b = attachHints (sortByIdx hs) b :=
+  Proofs.Wasm.Wax.Full.Compile.Binary.Decode.attachHints_sortByIdx hd b
+
+/-- **The hint join on unsorted hints.** Attaching hints with distinct ordinals, in any
+order, to a hint-free body and detaching them gives the body and the hints sorted by
+ordinal: the order `Norm.code` uses. -/
+theorem detach_attach_sortByIdx {hs : List (Nat × Target.Hints Nat)} (hd : (hs.map (·.1)).Nodup)
+    {b b' : List BInstr} (hb : HintFree.list b = true) (h : attachHints hs b = .ok b') :
+    detachHints b' = (b, sortByIdx hs) :=
+  Proofs.Wasm.Wax.Full.Compile.Binary.Decode.detach_attach_sortByIdx hd hb h
 
 /-! ## Expression-bearing section entries -/
 
