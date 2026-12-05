@@ -121,9 +121,9 @@ def dupAt (src : String) (msg : String) : Bool :=
   "type ft = fn(a: i32, b: i32) -> i32;\nfn f(a: i32, b: i32) -> i32 { a; }\n").toUTF8).toOption.isSome
 #guard (compile {} "type ft = fn(i32, i32) -> i32;\ntag t(i32, i32);\n".toUTF8).toOption.isSome
 
--- The decompiler's entry point (`compileDecomp`): a `Module DecompInfo` carrying width
--- claims compiles to the same bytes as the source it came from, once the claims are
--- erased (contract v2).
+-- A synthetic annotation-erasure regression for `compileDecomp`, not a decompiler round
+-- trip: a parsed module is given a width claim on every node, and once the claims are
+-- erased (contract v2) it compiles to the same bytes as its source.
 def addSrc : String := "#[export = \"add\"]\nfn add(x: i32, y: i32) -> i32 { x + y; }\n"
 #guard match frontEndString {} addSrc with
   | .ok m =>
