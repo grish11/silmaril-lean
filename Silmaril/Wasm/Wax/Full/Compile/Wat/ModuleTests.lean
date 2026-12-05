@@ -7,6 +7,12 @@ meta import Silmaril.Wasm.Wax.Full.Compile.Wat.Module.Defs
 meta import Silmaril.Wasm.Wax.Full.Compile.Text.Resolve.Module.Defs
 meta import Silmaril.Wasm.Wax.Full.Compile.Binary.Module.Defs
 meta import Silmaril.Wasm.Wax.Full.Compile.Wat.Tests
+import Silmaril.Wasm.Wax.Full.Compile.Wat.Image.Defs
+import Silmaril.Wasm.Wax.Full.Compile.Wat.Plain.Defs
+meta import Silmaril.Wasm.Wax.Full.Compile.Wat.Plain.Defs
+import Silmaril.Wasm.Wax.Full.Compile.Text.Hints.Defs
+meta import Silmaril.Wasm.Wax.Full.Compile.Wat.Image.Defs
+meta import Silmaril.Wasm.Wax.Full.Compile.Text.Hints.Defs
 
 namespace Silmaril.Wasm.Wax.Full.Wat.ModuleTests
 
@@ -815,6 +821,43 @@ def familiesPlain : String := r#"(rec (type $ft (func (param i32) (result i32)))
 
 def familiesHex : String := r#"0061736d0100000001580d4e0260017f017f5d005f027f0178005e7e014e024d055f017f004c045f0164000060016401017f60047e7e7e7e027e7e60017f017f6001646205016304600263036e017f6000017f60017f017c6000027f640160017f00030b0a00060708090a0b080c0804040170000105060203010204010d05020008000e090501030001000023196d657461646174612e636f64652e6272616e63685f68696e740109020501010a01000af7020a040020000b1b00020d41072000e301010000000f0b1a1ad200e0011a4101e2000b22002000200120022003fc1320022003fc141a1a20002001fc151a1a20002001fc160b340020004101fe1e02001a200042014202fe4d01081a20004103fe190000fe030020004101fe0002001a20004100427ffe0102000b140041012000fb2004fb22041ad0712000fb24040b390041014102fb0002fb0302011a20004100427bfb0e0342014202fb0803021a02646c2001fb1801006e6c1a4100fb1c0b1a2001fb166cfb1e0b1c00027f1f4001000100410408010b000b067f410107011941020b6a0b6100fd0c010000000200000003000000040000004200fd00440110fdae01430000c03ffd134300000040fd134300004040fd13fd8502fd0d001102130415061708190a1b0c1d0e1ffd1603fd0c0000000000000000fffffffffffffffffda3016a0b1a0020004400000000000004c0fc02ad3e0204420332400100b90b1300024020000d000b2000047f41010541020b0b00e201046e616d6501520a000269640109737769746368696e67020477696465030761746f6d696373040b64657363726970746f727305026763060a657863657074696f6e73070473696d6408076e756d65726963090568696e7473022707010100016b03010001700401000176050200016101016f0701000170080100017009010001700315040101000168050100016c06010001630901000162041b06000266740102637402027074030361727204036f626a050276740505010002746206090200016d01036d36340a090102020001780101790b0d0200057969656c64010365786e"#
 
+def boundaryWax : String := r#"(type $bytes (array (mut i8)))
+(@string $greeting "hi")
+(@if (and $debug (not $release))
+  (@then (func $log (export "log") (result i32) i32.const 1))
+  (@else (func $log (export "log") (result i32) i32.const 0))
+)
+(func $main (export "main") (result i32)
+  call $log
+)
+"#
+
+def specializedWax : String := r#"(type $bytes (array (mut i8)))
+(@string $greeting "hi")
+(func $log (export "log") (result i32)
+  i32.const 1
+)
+(func $main (export "main") (result i32)
+  call $log
+)
+"#
+
+def desugaredPlain : String := r#"(type $bytes (array (mut i8)))
+(global $greeting (ref $bytes)
+  i32.const 104
+  i32.const 105
+  array.new_fixed $bytes 2
+)
+(func $log (export "log") (result i32)
+  i32.const 1
+)
+(func $main (export "main") (result i32)
+  call $log
+)
+"#
+
+def desugaredHex : String := r#"0061736d010000000108025e78016000017f0303020101060f0164000041e80041e900fb0800020b070e02036c6f670000046d61696e00010a0b02040041010b040010000b002a046e616d65010c0200036c6f6701046d61696e04080100056279746573070b0100086772656574696e67"#
+
 /-! ## `tests/wax-full/text/text.wat` as a whole module -/
 
 def textModule : Target.Text.Module where
@@ -942,6 +985,114 @@ def familiesModule : Target.Text.Module where
 #guard renderM .wax familiesModule == familiesWax
 #guard renderM .plain familiesModule == familiesPlain
 #guard bytesM {} familiesModule == familiesHex
+
+/-! ## The Core 3.0 lexical image of complete renderings
+
+For each module, `imageOf` reads the rendering with the formal lexer
+(`Formats.SExpEncoding.Wat.sexpWatFullExec?`, sound for `sexpWat .core3` by
+`Image.Thms.coreReading_sound`). The checks below show:
+1. every plain rendering has a reading;
+2. the reading ignores hints: stripping every hint and priority changes the text but not
+   the reading;
+3. a wax-mode rendering that uses an alias reads differently from the plain one. Under
+   the Core 3.0 grammar, `(local $tmp (@type $int))` reads as `(local $tmp)`; a Wax
+   extension is not Core WAT. -/
+
+def image (mode : Mode) (m : Target.Text.Module) : Option Reading :=
+  match imageOf mode m with
+  | .ok r => r
+  | .error _ => none
+
+def fixtures : List Target.Text.Module := [textModule, familiesModule, moduleModule]
+
+#guard fixtures.all fun m => (image .plain m).isSome
+#guard fixtures.all fun m => image .plain m == image .plain (Hints.stripHints m)
+#guard fixtures.all fun m => renderM .plain m != renderM .plain (Hints.stripHints m)
+#guard (image .wax textModule).isSome && image .wax textModule != image .plain textModule
+#guard image .wax moduleModule == image .plain moduleModule
+
+/-! ## Reader requirements of the plain renderings
+
+None of the three fixtures is plain Core 3.0 WAT. `text` needs a reader of three hint
+annotations. `families` needs five post-3.0 proposals and branch hints. `module` needs
+threads, custom descriptors and custom page sizes, the compact-import syntax, and all
+four hint annotations. -/
+
+def name : Proposal → String
+  | .threads => "threads" | .stackSwitching => "stack-switching"
+  | .wideArithmetic => "wide-arithmetic" | .customDescriptors => "custom-descriptors"
+  | .customPageSizes => "custom-page-sizes" | .legacyExceptions => "legacy-exceptions"
+
+def profile (opts : Options) (m : Target.Text.Module) : String :=
+  match plainProfile opts m with
+  | .ok p => s!"{p.proposals.map name} {p.compactImportSyntax} {p.annotations}"
+  | .error e => "error: " ++ e
+
+#guard profile {} textModule ==
+  "[] false [metadata.code.instr_freq, metadata.code.call_targets, metadata.code.branch_hint]"
+#guard profile {} familiesModule ==
+  "[threads, stack-switching, wide-arithmetic, custom-descriptors, legacy-exceptions] false " ++
+  "[metadata.code.branch_hint]"
+#guard profile { compactImports := true } moduleModule ==
+  "[threads, custom-descriptors, custom-page-sizes] true " ++
+  "[metadata.code.branch_hint, metadata.code.instr_freq, metadata.code.call_targets, " ++
+  "metadata.code.compilation_priority]"
+
+/-! ## The `(@string …)` / `(@if …)` boundary (`tests/wax-full/text/boundary.wat`)
+
+The module-level Wax extensions `(@string $g "…")` and `(@if c (@then …) (@else …))` are
+printed in wax mode exactly as upstream prints them. Plain mode and the resolver reject
+them, at the first one met. Upstream does the same for `(@if …)`: `--desugar` and binary
+output both require `-D` to resolve it first. Upstream compiles `(@string …)`, while this
+resolver rejects it: that is the remaining gap. The fixtures are:
+- `boundaryModule`: the source.
+- `specializedModule`: what `-D debug -D release=false` leaves. The `(@if …)` is gone and
+  the `(@string …)` survives specialization.
+- `desugaredModule`: what `--desugar` then leaves. The string is a global built by
+  `array.new_fixed` over its bytes, which this resolver compiles byte-identically to
+  upstream's binary of the source.
+
+Under the Core 3.0 lexical grammar both extensions are annotations, so a standard
+reader drops them without error. The Core reading of the wax-mode rendering equals that
+of the module with those fields deleted. `modules.py` shows the consequence for
+`wasm-tools`: the rendering fails to parse, because `$main` calls `$log`, which only the
+`(@if …)` defines. -/
+
+def logFn (k : String) : ModuleField := fn "log" (none, some (sig [] [.i32])) [i32c k] [] ["log"]
+def mainFn : ModuleField := fn "main" (none, some (sig [] [.i32])) [.call (v "log")] [] ["main"]
+def bytesT : ModuleField := .types (sub1 "bytes" (.array ⟨true, .packed .i8⟩))
+def greeting : ModuleField := .stringGlobal "greeting" none ["hi"]
+def debugIf : ModuleField :=
+  .moduleIf (.and [.var "debug", .not (.var "release")]) [logFn "1"] (some [logFn "0"])
+
+def boundaryModule : Target.Text.Module where
+  fields := [bytesT, greeting, debugIf, mainFn]
+def specializedModule : Target.Text.Module where
+  fields := [bytesT, greeting, logFn "1", mainFn]
+def desugaredModule : Target.Text.Module where
+  fields := [bytesT,
+    .global (some "greeting") ⟨false, .ref (ref false (.type (v "bytes")))⟩
+      [i32c "104", i32c "105", .arrayNewFixed (v "bytes") 2] [],
+    logFn "1", mainFn]
+
+#guard renderM .wax boundaryModule == boundaryWax
+#guard renderM .wax specializedModule == specializedWax
+#guard renderM .plain desugaredModule == desugaredPlain
+#guard bytesM {} desugaredModule == desugaredHex
+-- The specialized, desugared module is plain Core 3.0 WAT: no proposal, no annotation.
+#guard (plainProfile {} desugaredModule).toOption.map (·.isCore) == some true
+-- Rejections: plain mode and the resolver stop at the first extension.
+#guard renderM .plain boundaryModule == "error: (@string …) has no plain WAT form; desugar it first"
+#guard renderM .plain { fields := [bytesT, debugIf, mainFn] } ==
+  "error: (@if …) has no plain WAT form; specialize it first"
+#guard bytesM {} boundaryModule == "error: (@string …) globals are not supported by this resolver"
+#guard bytesM {} { fields := [bytesT, debugIf, mainFn] } ==
+  "error: conditional annotations cannot be emitted to the binary format"
+-- The remaining gap: `(@string …)` survives specialization, and upstream compiles it.
+#guard bytesM {} specializedModule == "error: (@string …) globals are not supported by this resolver"
+-- A Core 3.0 reader drops both extensions silently.
+#guard (image .wax boundaryModule).isSome &&
+  image .wax boundaryModule == image .wax { fields := [bytesT, mainFn] }
 
 end
 

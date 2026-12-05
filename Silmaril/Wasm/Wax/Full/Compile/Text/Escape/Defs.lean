@@ -1,5 +1,7 @@
 module
 
+public import Silmaril.Formats.SExp.EncodingWatDefs
+
 @[expose] public section
 
 /-! # Wax full lowering: WAT strings and identifiers
@@ -26,10 +28,9 @@ are not a WAT lexer, and no statement here concerns another reader.
 
 namespace Silmaril.Wasm.Wax.Full.Escape
 
-/-- WAT `idchar`: ASCII letters and digits and the listed punctuation. -/
-def isIdChar (c : Char) : Bool :=
-  ('0' ≤ c && c ≤ '9') || ('A' ≤ c && c ≤ 'Z') || ('a' ≤ c && c ≤ 'z') ||
-  "!#$%&'*+-./:<=>?@\\^_`|~".toList.contains c
+/-- WAT `idchar`: ASCII letters and digits and the listed punctuation. This is the
+formal lexical grammar's `Tidchar` (`Formats.SExpEncoding.Wat.IsIdChar`), decided. -/
+def isIdChar (c : Char) : Bool := decide (Silmaril.Formats.SExpEncoding.Wat.IsIdChar c)
 
 /-- `Lexer.is_valid_identifier`: a non-empty run of `idchar`s. -/
 def isValidIdentifier (s : String) : Bool :=
