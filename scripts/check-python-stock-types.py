@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Compare the prepared CPython 3.13.5 types profile with stock Python."""
+"""Compare prepared types and protected generator bases with CPython 3.13.5."""
 import argparse
 import ast
+import builtins
 import hashlib
 import json
 from pathlib import Path
@@ -41,6 +42,7 @@ LEAN = r'''
 private def stockTypesValue (heap : Heap) : Value → Json
   | .localModule value => toJson (if value == Core.Closure.LocalModule.stockTypes3135 then "stock types" else "local types")
   | .stockBuiltin .generatorType => toJson "generator class"
+  | .linkedClass cls => toJson cls.name
   | .collectedTuple tuple => match Core.Closure.Dispatch.readCollectedTuple heap tuple with
     | some [.stockBuiltin .generatorType] => toJson "one generator class"
     | _ => toJson "other collected tuple"
@@ -62,9 +64,15 @@ private def stockTypesCheck (label mode : String) (source shadow : Source.Module
   let result ← match compileWithLocalModules source manifest with
     | .error error => pure (Json.mkObj [("rejected", toJson (reprStr error))])
     | .ok compiled => do
-      let space := Seeded.linkedClassSeed ⟨[], [("object", .stockObjectClass), ("int", .builtin .int),
-        ("float", .builtin .float), ("TypeError", .exceptionClass .typeError),
-        ("AttributeError", .exceptionClass .attributeError)]⟩ (Core.Text.ofString "__main__")
+      let base : Core.Module.SeededCall.Namespace := ⟨[], [("object", .stockObjectClass),
+        ("type", .stockTypeClass), ("int", .builtin .int), ("float", .builtin .float),
+        ("bool", .builtin .bool), ("NameError", .exceptionClass .nameError),
+        ("TypeError", .exceptionClass .typeError), ("AttributeError", .exceptionClass .attributeError)]⟩
+      let stock := Seeded.linkedClassSeed base (Core.Text.ofString "__main__")
+      let space := if mode == "missing" then { stock with builtins := base.builtins }
+        else if mode == "noncallable" then { stock with builtins := ("__build_class__", .int 0) :: base.builtins }
+        else if mode == "no_module_name" then { stock with moduleGlobals := stock.moduleGlobals.filter (·.1 != "__name__") }
+        else stock
       let (_, state) := Run.runPrefix compiled.table 4096
         (.ready (Seeded.callbackSession space .empty) compiled.instructions)
       let .finished reached completion := state | throw (IO.userError (label ++ ": unsettled"))
@@ -98,7 +106,16 @@ def observe(source, profile):
                        'print(space["selected"])\n')
             selected = int(subprocess.check_output([sys.executable, '-IBS', '-c', snippet], text=True))
         return dict(error=None, bindings=dict.fromkeys(NAMES) | {'held': 'local types', 'selected': selected})
-    space = {'__name__': '__main__'}
+    table = dict(vars(builtins))
+    if profile == 'missing':
+        del table['__build_class__']
+    elif profile == 'noncallable':
+        table['__build_class__'] = 0
+    if profile == 'no_module_name':
+        del table['__name__']
+    space = {'__builtins__': table}
+    if profile != 'no_module_name':
+        space['__name__'] = '__main__'
     error = None
     try:
         exec(compile(source, '<types profile>', 'exec'), space)
@@ -111,6 +128,8 @@ def observe(source, profile):
             return 'generator class'
         if type(value) is tuple and len(value) == 1 and value[0] is types.GeneratorType:
             return 'one generator class'
+        if type(value) is type and value.__module__ == '__main__':
+            return value.__name__
         if type(value) is object:
             return 'object instance'
         return value if type(value) in (int, type(None)) else 'other'
@@ -174,6 +193,52 @@ def main():
         'direct_child_refused': ('import types.unknown\n', 'stock', 'localImportProfile', 'compile', 0),
         'default_does_not_choose_stock_provenance': (held, 'none', 'localModulesRequired', 'compile', 0),
     }
+    generator = held + 'selected = held.GeneratorType\n'
+    local_class = '''def make():
+ global marker, entered
+ A = 17
+ marker = 7
+ phase = 7
+ try:
+  class A(selected):
+   x = 3
+   y = x
+  saved = A
+ except TypeError:
+  assert A == 17
+  saved = A
+ else:
+  phase = 8
+ entered = saved
+ marker = phase
+make()
+'''
+    reraise = local_class.replace('  saved = A\n else:', '  raise\n else:')
+    body_failure = reraise.replace('y = x', 'y = missing_body')
+    starred = reraise.replace('A(selected)', 'A(*items)')
+    cases.update({
+        'base_caught_without_publication': (generator + local_class, 'stock', *normal),
+        'base_reraise_exact': (generator + reraise, 'stock', *normal),
+        'base_body_error_wins': (generator + body_failure, 'stock', *normal),
+        'base_missing_module_name_wins': (generator + body_failure, 'no_module_name', *normal),
+        'base_missing_builder_wins_over_missing_header': (reraise, 'missing', *normal),
+        'base_noncallable_builder_wins_over_body': (generator + body_failure, 'noncallable', *normal),
+        'base_header_error_wins_over_noncallable_builder': (body_failure, 'noncallable', *normal),
+        'base_expansion_error_wins_over_noncallable_builder': ('items = 4\n' + starred, 'noncallable', *normal),
+        'base_reached_filter_does_not_match': (generator + 'TypeError = NameError\n' + reraise, 'stock', *normal),
+        'base_invalid_filter_replaces_pending_error': (generator + 'TypeError = 4\n' + reraise, 'stock', *normal),
+        'base_starred_saved_alias_after_rebind': (generator + pack + 'items = pack(selected)\nretained = items\n'
+            'items = 4\nselected = 19\nheld = 23\n' + starred.replace('*items', '*retained'), 'stock', None, 'ordinary', 1),
+        'base_shadowed_with_same_spelling_is_eligible': (generator + 'class generator: pass\nselected = generator\n' +
+            local_class, 'stock', None, 'both', 2),
+        'base_unverified_ineligible_type_refused': ('selected = bool\n' + local_class, 'stock', 'unsupportedClass', 'both', 0),
+        'base_pair_left_generator_refused': (generator + pack + 'items = pack(selected, object)\n' + starred,
+            'stock', 'unsupportedClass', 'ordinary', 1),
+        'base_pair_right_generator_refused': (generator + pack + 'items = pack(object, selected)\n' + starred,
+            'stock', 'unsupportedClass', 'ordinary', 1),
+        'base_explicit_metaclass_refused': (generator + local_class.replace('A(selected)', 'A(selected, metaclass=type)'),
+            'stock', 'bodyShape', 'compile', 0),
+    })
     for number, sha in PINS.items():
         raw = (args.corpus / f'tests/python/programs/original/k-python/programs/testclasses{number}.py').read_bytes()
         assert hashlib.sha256(raw).hexdigest() == sha
@@ -186,8 +251,10 @@ def main():
                 expected, runner, cells = None, 'ordinary', 1
             elif end == {5: 23, 6: 21}[number]:
                 expected, runner, cells = 'expressionProfile', 'compile', 0
+            elif number == 5 and end == 10:
+                expected, runner, cells = None, 'ordinary', 2
             else:
-                expected, runner, cells = (('unsupportedClass', 'ordinary', 2) if number == 5
+                expected, runner, cells = (('unsupportedPreparedCall', 'ordinary', 2) if number == 5
                                            else ('unsupportedPreparedCall', 'both', 0))
             cases[f'pin_{number}_through_{end}'] = (prefix.decode('ascii'), 'stock', expected, runner, cells)
         cases[f'pin_{number}_whole'] = (raw.decode('ascii'), 'stock', 'expressionProfile', 'compile', 0)
@@ -205,6 +272,7 @@ def main():
             assert 'rejected' in row and (expected == 'reject' or expected in row['rejected']), (label, row, expected)
             continue
         for kind in ('ordinary', 'seeded') if runner == 'both' else ('ordinary',):
+            assert kind in row, (label, kind, row)
             result = dict(row[kind])
             assert result.pop('cells') == cells, (label, kind, row)
             if expected:
@@ -215,13 +283,32 @@ def main():
                     assert result['bindings']['types'] == 'stock types', (label, kind, row)
                 if label == 'unmodeled_existing_export_is_not_missing':
                     assert result['bindings']['selected'] == 17, row
+                if label.startswith('base_'):
+                    assert result['bindings']['marker'] == 7 and result['bindings']['entered'] is None, row
             else:
-                assert result == stock[label], (label, kind, result, stock[label])
+                reference = stock[label]
+                if label == 'base_noncallable_builder_wins_over_body':
+                    # The existing builder profile retains the defined notCallable tag.
+                    assert stock[label]['error'] == ['TypeError', "'int' object is not callable"]
+                    reference = dict(reference, error='Silmaril.Languages.Python.Core.Closure.RuntimeError.notCallable')
+                if label == 'base_invalid_filter_replaces_pending_error':
+                    assert stock[label]['error'] == ['TypeError', 'catching classes that do not inherit from BaseException is not allowed']
+                    reference = dict(reference, error='Silmaril.Languages.Python.Core.Closure.RuntimeError.invalidHandlerClass')
+                assert result == reference, (label, kind, result, reference)
+    exact = ['TypeError', "type 'generator' is not an acceptable base type"]
+    for label in ('base_reraise_exact', 'base_starred_saved_alias_after_rebind', 'base_reached_filter_does_not_match'):
+        assert stock[label]['error'] == exact, stock[label]
+    assert stock['base_caught_without_publication']['bindings']['entered'] == 17
+    assert stock['base_caught_without_publication']['bindings']['marker'] == 7
+    assert stock['base_shadowed_with_same_spelling_is_eligible']['bindings']['marker'] == 8
+    assert stock['base_body_error_wins']['error'] == ['NameError', "name 'missing_body' is not defined"]
+    assert stock['base_missing_module_name_wins']['error'] == ['NameError', "name '__name__' is not defined"]
+    assert stock['base_shadowed_with_same_spelling_is_eligible']['bindings']['entered'] == 'A'
     assert stock['pin_5_whole']['error'] is None
     assert stock['pin_6_whole']['error'] == ['AssertionError', '']
     args.output.write_text(json.dumps(dict(stock=stock, lean=rows, pins=PINS, prefixes=PREFIXES),
                                       indent=2, sort_keys=True) + '\n')
-    print(f'passed: {len(rows)} stock types provenance, identity, live lookup, exact prefix and refusal comparisons')
+    print(f'passed: {len(rows)} stock types provenance, identity, live lookup, generator base phase and exact prefix comparisons')
 
 
 if __name__ == '__main__':

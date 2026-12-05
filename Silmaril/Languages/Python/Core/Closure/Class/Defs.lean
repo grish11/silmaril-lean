@@ -300,14 +300,18 @@ def fixedNativeSolid? : Value → Option FixedNativeSolid
   | .stockBuiltin .float => some .float
   | _ => none
 
-/-- Build a protected local class from its already expanded bases. For two
-certified native bases, stock namespace acquisition and the body precede
-layout selection. A compatible layout is not permission to run MRO or
-allocate a class; this branch implements only the layout failure. -/
+/-- Build a protected local class from its already expanded bases. In the
+singleton `PyGen_Type` case, the exact ready type selects stock `type` (no
+MRO-entry replacement); after the plain body, `best_base` rejects its unset
+`Py_TPFLAGS_BASETYPE`. For two certified native bases the body likewise
+precedes layout selection. Neither failure route runs MRO or allocates. -/
 def buildFixed {layout : Layout} (globals : String → Option Value) (heap : Heap) (frame : Frame layout)
     (name : String) (bases : List Value) (assignments : Assignments layout) : Except Failure LinkedClass :=
   match bases with
   | [] => build globals heap frame name none assignments
+  | [.stockBuiltin .generatorType] => do
+    let _ ← runPlainBody globals heap frame assignments
+    throw (.defined (typeError "type 'generator' is not an acceptable base type"))
   | [base] => build globals heap frame name (some base) assignments
   | [first, second] => do
     let some left := fixedNativeSolid? first | throw .unsupportedClass

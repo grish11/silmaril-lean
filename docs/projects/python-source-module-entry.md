@@ -1522,10 +1522,9 @@ and no `finally`. The destination is an ordinary function local, not an
 owned cell, a nonlocal or a global. The plain class has no base, one
 named base, or one starred name with an exact tuple value, and a
 method-free body of up to 32 `pass` or checked scalar/name-read
-assignment statements. Its body runs in a fresh
-namespace through the single-base builder. Methods, decorators,
-keywords, additional or computed bases, general class body effects and
-native layout selection are outside this profile. The source adapter
+assignment statements. Its body runs in a fresh namespace. Methods,
+decorators, keywords, additional or computed header operands, and general
+class body effects are outside this profile. The source adapter
 rejects generic class and function declarations rather than erasing
 unsupported type parameters.
 
@@ -1535,7 +1534,13 @@ name is read once at the header position. The existing exact-tuple
 expander reads the reached tuple without consuming or replacing it. A
 known non-iterable scalar fails before the body with the stock expansion
 `TypeError`. Other iterables are not run. The stock builder can construct
-with zero or one extracted base. With exactly two bases, the protected
+with zero or one supported extracted base. The exact singleton `PyGen_Type`
+token selects stock `type`. Its lack of `Py_TPFLAGS_BASETYPE` produces
+`TypeError: type 'generator' is not an acceptable base type` in
+`best_base`, after the body and before MRO or class allocation. The exact
+token is required: a linked class named `generator` does not take this
+route, and other ineligible classes and any vector mixing `PyGen_Type`
+with other bases are refused. With exactly two bases, the protected
 route recognizes only the exact ready, base-eligible `int` and `float`
 class tokens with metaclass `type`. It runs the same private body before
 comparing their solid roots. In either order, those two incomparable
@@ -1557,9 +1562,9 @@ scripts/check-python-protected-class-star.py <corpus> <output>` checks
 exact `testclasses5.py` prefixes against CPython 3.13.5, plus independent
 calls and refusals. The unchanged five-line helper definition now links
 and completes. The contiguous prefixes through lines 7, 9, and 10 still
-require an explicit import profile. The checked stock `types` profile below
-lets Ordinary reach the line-10 call and its unsupported native base.
-In Ordinary, separate calls to that exact helper with no arguments
+require an explicit import profile. With the checked stock `types` profile
+below, Ordinary completes the exact line-10 prefix by catching the stock
+ineligible-base error. In Ordinary, separate calls to that exact helper with no arguments
 reach its `AssertionError`, and one supported scalar can reach the caught
 metaclass error. An independent singleton linked-class control uses the
 same builder as a fixed named base and preserves the original base's
@@ -2331,15 +2336,19 @@ canonical `PyGen_Type` token under `GeneratorType`. It is the class named
 constructor. A same-named local module still uses its own checked exports.
 The audited deleted `_g` export raises the stock `AttributeError`; other
 stock members, including lazy exports, are refused rather than reported
-missing. Generator allocation, inheritance, metadata, and arbitrary
-member lookup are not added by retaining this class token.
+missing. The protected local builder handles only the singleton generator
+base rejection described above. Native calls, generator allocation, other
+class construction routes, metadata, and arbitrary member lookup remain
+out of profile.
 
 The exact imports through line 7 of both `testclasses5.py` and
-`testclasses6.py` complete. In Ordinary, #5 through line 9 completes;
-line 10 passes the live class to the collector, then refuses the native
-base at the protected header on line 3. #6 through line 9 reaches the
-protected `t()` on line 3 and refuses native invocation. These faults
-are not catchable Python exceptions. The full fixtures still reject
+`testclasses6.py` complete. In Ordinary, #5 completes through line 10:
+the generator token reaches the collector, the body runs, and the helper
+catches the ineligible-base error without publishing `A` or reaching its
+assertion. Line 11 next stops on the unmodeled `types.BuiltinFunctionType`
+read, before dispatch. #6 through line 9 reaches the protected `t()` on
+line 3 and refuses native invocation. Neither profile fault is a catchable
+Python exception. The full fixtures still reject
 compilation at the later `CellType = a().__closure__[0].__class__` step
 (lines 23 and 21 respectively). `scripts/check-python-stock-types.py`
 compares exact hashed prefixes, aliases and rebinding, reached errors,
