@@ -50,21 +50,85 @@ inductive FactRef where
   | hypothesis (label : Surface.Ident)
   | theoremDecl (unit : Nat)
   | step (name : StepName)
+  /-- The assertion of the unnamed `SUFFICES` step whose formula is projected
+  unit `unit`. It is usable only in that step's proof. -/
+  | sufficient (unit : Nat)
+  /-- The domain formula `x \in S` of `NEW x \in S` in the `SUFFICES` step
+  whose formula is projected unit `unit`. It is usable in the rest of the block,
+  under `ONLY` as well. -/
+  | domain (unit : Nat)
   deriving DecidableEq, Repr
 
-/-- The status of a source proof leaf after scope checking. -/
+/-- The label of the local hypothesis that holds a `SUFFICES` assertion in the
+step's proof. It contains a colon, so source cannot name it. -/
+def sufficesLabel (unit : Nat) : Surface.Ident := s!"suffices:{unit}"
+
+/-- The label of the local hypothesis that holds the domain formula of a
+`NEW x \in S` in the rest of the block. -/
+def newLabel (unit : Nat) : Surface.Ident := s!"new:{unit}"
+
+/-- The status of a source proof leaf after scope checking. `defs` lists the
+source units of the operator definitions named by `DEF`, in citation order. -/
 inductive Unresolved where
   | missing
   | omitted
   | obvious
-  | byFacts (only : Bool) (facts : List FactRef)
+  | byFacts (only : Bool) (facts : List FactRef) (defs : List Nat := [])
   deriving DecidableEq, Repr
+
+/-- A cited fact's formula and, for a cited `ASSUME … PROVE` theorem, its
+hypotheses in order. -/
+structure CitationView (signature : DataElab.ExternalSignature) where
+  conclusion : Option (Term signature)
+  premises : List (Option (Term signature))
+
+/-- The formulas a `BY` leaf can compare, lowered with every source operator
+definition outside the leaf's `DEF` list kept as an external application.
+Statement names and `LET` definitions still expand. A view is absent when the
+kept operator cannot be an external application, for example when it takes an
+operator argument. These views only restrict which facts are usable. They are
+not evidence for the denoted judgment. -/
+structure LeafViews where
+  signature : DataElab.ExternalSignature
+  goal : Option (Term signature)
+  citations : List (CitationView signature)
+
+/-- The views of a leaf without citations. -/
+def LeafViews.empty : LeafViews := ⟨noPrimitives, none, []⟩
+
+/-- The facts and source operator definitions a `BY` or `OBVIOUS` leaf may
+use. `facts` lists the leaf's own citations, followed by the facts that `USE`
+made usable in its scope and that the leaf does not cite. `BY ONLY` leaves out
+the second group. `defs` lists the source units of the definitions named by the
+leaf's `DEF` and of those `USE … DEF` made usable, which `BY ONLY` keeps. These
+are names of known facts and definitions, not new premises. -/
+structure Usable where
+  facts : List FactRef
+  defs : List Nat
+  deriving DecidableEq, Repr
+
+/-- Nothing usable, as for a missing or `OMITTED` proof. -/
+def Usable.empty : Usable := ⟨[], []⟩
 
 /-- A sequence of formula assertions with their own proofs, ending in a leaf.
 For a sequence of assertions, the final leaf is the proof of QED. -/
 inductive FormulaProof where
-  | leaf (status : Unresolved)
+  | leaf (status : Unresolved) (usable : Usable) (views : LeafViews)
   | step (name : StepName) (goal : Proposition) (proof rest : FormulaProof)
+  /-- `WITNESS e \in S` on the current goal `\E x \in S : P`. `domain` is the
+  implicit `OBVIOUS` proof of `membership`, which is `e \in S`, from the usable
+  facts. `shape` holds the folded current goal and membership, which must have
+  the same domain. The rest of the block proves `instantiated`, the instance of
+  `P` at `e`. -/
+  | witness (membership : Proposition) (domain : FormulaProof) (shape : LeafViews)
+      (instantiated : Proposition) (rest : FormulaProof)
+  /-- `SUFFICES ASSUME NEW x \in S PROVE P` with projected unit `unit`.
+  `justification` proves the current goal with `sufficient`, which is
+  `\A x \in S : P`, as a further hypothesis. The rest of the block proves
+  `reduced`, which is `P` with a fresh constant for `x`, with `membership`, the
+  domain formula for that constant, as a further hypothesis. -/
+  | suffices (sufficient : Proposition) (justification : FormulaProof)
+      (membership reduced : Proposition) (unit : Nat) (rest : FormulaProof)
 
 structure FormulaStep where
   label : Surface.Ident
@@ -72,16 +136,26 @@ structure FormulaStep where
   proof : FormulaProof
 
 def FormulaProof.conclusion : FormulaProof → Unresolved
-  | .leaf status => status
-  | .step _ _ _ rest => rest.conclusion
+  | .leaf status _ _ => status
+  | .step _ _ _ rest | .witness _ _ _ _ rest | .suffices _ _ _ _ _ rest => rest.conclusion
+
+/-- What the flat proof leaf or the QED leaf may use. -/
+def FormulaProof.usable : FormulaProof → Usable
+  | .leaf _ usable _ => usable
+  | .step _ _ _ rest | .witness _ _ _ _ rest | .suffices _ _ _ _ _ rest => rest.usable
 
 def FormulaProof.steps : FormulaProof → List FormulaStep
-  | .leaf _ => []
+  | .leaf .. => []
   | .step name goal proof rest => ⟨name.label, goal, proof⟩ :: rest.steps
+  | .witness _ _ _ _ rest | .suffices _ _ _ _ _ rest => rest.steps
 
 /-- The flat proof leaf or the QED leaf of this assertion. -/
 def FormulaStep.sourceProof (step : FormulaStep) : Unresolved :=
   step.proof.conclusion
+
+/-- What the flat proof leaf or the QED leaf of this assertion may use. -/
+def FormulaStep.usable (step : FormulaStep) : Usable :=
+  step.proof.usable
 
 structure TheoremStatement where
   private mk ::
@@ -104,6 +178,10 @@ structure Context where
 def Obligation.sourceProof (obligation : Obligation) : Unresolved :=
   obligation.proof.conclusion
 
+/-- What the flat proof leaf or the QED leaf of this theorem may use. -/
+def Obligation.usable (obligation : Obligation) : Usable :=
+  obligation.proof.usable
+
 /-- The outermost assertions before QED. -/
 def Obligation.proofSteps (obligation : Obligation) : List FormulaStep :=
   obligation.proof.steps
@@ -121,6 +199,26 @@ def Obligation.assumptions (obligation : Obligation) : List Assumption :=
 /-- A premise-checking goal with the same module and local context. -/
 def Obligation.withGoal (obligation : Obligation) (goal : Proposition) : Obligation :=
   ⟨{ obligation.toTheoremStatement with goal }, obligation.moduleAssumptions⟩
+
+/-- The same module context with other local hypotheses and another goal. -/
+def Obligation.withContext (obligation : Obligation) (hypotheses : List LocalHypothesis)
+    (goal : Proposition) : Obligation :=
+  ⟨{ obligation.toTheoremStatement with hypotheses, goal }, obligation.moduleAssumptions⟩
+
+@[simp] theorem Obligation.withContext_assumptions (obligation : Obligation)
+    (hypotheses : List LocalHypothesis) (goal : Proposition) :
+    (obligation.withContext hypotheses goal).assumptions = obligation.assumptions := by
+  rfl
+
+@[simp] theorem Obligation.withContext_hypotheses (obligation : Obligation)
+    (hypotheses : List LocalHypothesis) (goal : Proposition) :
+    (obligation.withContext hypotheses goal).hypotheses = hypotheses := by
+  rfl
+
+@[simp] theorem Obligation.withContext_goal (obligation : Obligation)
+    (hypotheses : List LocalHypothesis) (goal : Proposition) :
+    (obligation.withContext hypotheses goal).goal = goal := by
+  rfl
 
 /-- A theorem judgment under its preceding module assumptions and local hypotheses,
 for every valuation in the chosen data interpretation. -/
@@ -144,6 +242,142 @@ structure SuppliedEvidence {V : Type u} (obligation : Obligation)
     (model : Interpretation V) : Prop where
   valid : obligation.Valid model
 
+/-! ### Witness instantiation
+
+`WITNESS e \in S` (TLA+2 §7.5.6) replaces a goal `\E x \in S : P` with the
+instance of `P` at `e`. The instance is lowered separately, so its binder slots
+need not be the goal's. `instantiatesAt` checks that the instance
+evaluates like the body with the goal's slot set to the value of `e`. It covers
+a small fragment, and `e` must be witness-free. -/
+
+/-- Both junctions are conjunctions or both are disjunctions. -/
+@[expose] def sameJunction : Surface.Junction → Surface.Junction → Bool
+  | .conjunction, .conjunction | .disjunction, .disjunction => true
+  | _, _ => false
+
+/-- Both quantifiers are existential or both are universal. -/
+@[expose] def sameQuantifier : Surface.Quantifier → Surface.Quantifier → Bool
+  | .exists, .exists | .forall, .forall => true
+  | _, _ => false
+
+mutual
+/-- The same witness-free term built from rigid declarations, numerals,
+Booleans, `BOOLEAN`, equality, membership, negation, binary connectives,
+junction lists and set enumerations. -/
+@[expose] def closedMatch {signature : DataElab.ExternalSignature} :
+    (left right : Term signature) → Bool
+  | .rigid x, .rigid y => decide (x = y)
+  | .numeral x, .numeral y => decide (x = y)
+  | .boolean x, .boolean y => x == y
+  | .booleanSet, .booleanSet => true
+  | .eq n l r, .eq m l' r' => n == m && closedMatch l l' && closedMatch r r'
+  | .mem n l r, .mem m l' r' => n == m && closedMatch l l' && closedMatch r r'
+  | .not x, .not y => closedMatch x y
+  | .logic op l r, .logic op' l' r' => decide (op = op') && closedMatch l l' && closedMatch r r'
+  | .junction kind xs, .junction kind' ys => sameJunction kind kind' && closedMatchList xs ys
+  | .enum xs, .enum ys => closedMatchList xs ys
+  | _, _ => false
+
+@[expose] def closedMatchList {signature : DataElab.ExternalSignature} :
+    (left right : List (Term signature)) → Bool
+  | [], [] => true
+  | x :: xs, y :: ys => closedMatch x y && closedMatchList xs ys
+  | _, _ => false
+end
+
+mutual
+/-- `instantiated` is `body` with `element` for the witness `slot`. `pairs` relates
+the instance's binder slots to the body's, newest first. A body binder cannot
+reuse `slot`, and each occurrence of `slot` must be `element` itself. The
+fragment is that of `closedMatch` with witnesses and bounded or unbounded
+`\A`/`\E`. -/
+@[expose] def instantiates {signature : DataElab.ExternalSignature} (slot : Nat)
+    (element : Term signature) (pairs : List (Nat × Nat))
+    (instantiated body : Term signature) : Bool :=
+  match body, instantiated with
+  | .witness b, inst =>
+    if b = slot then closedMatch inst element
+    else match inst with
+      | .witness a => (pairs.find? (·.2 == b)).any (·.1 == a)
+      | _ => false
+  | .rigid y, .rigid x => decide (x = y)
+  | .numeral y, .numeral x => decide (x = y)
+  | .boolean y, .boolean x => x == y
+  | .booleanSet, .booleanSet => true
+  | .eq m l' r', .eq n l r =>
+    n == m && instantiates slot element pairs l l' && instantiates slot element pairs r r'
+  | .mem m l' r', .mem n l r =>
+    n == m && instantiates slot element pairs l l' && instantiates slot element pairs r r'
+  | .not y, .not x => instantiates slot element pairs x y
+  | .logic op' l' r', .logic op l r =>
+    decide (op = op') && instantiates slot element pairs l l' &&
+      instantiates slot element pairs r r'
+  | .junction kind' ys, .junction kind xs =>
+    sameJunction kind kind' && instantiatesList slot element pairs xs ys
+  | .enum ys, .enum xs => instantiatesList slot element pairs xs ys
+  | .quant kind' b bound' body', .quant kind a bound inner =>
+    sameQuantifier kind kind' && b != slot &&
+      instantiatesBound slot element pairs bound bound' &&
+      instantiates slot element
+        ((a, b) :: pairs.filter (fun pair => pair.1 != a && pair.2 != b)) inner body'
+  | _, _ => false
+
+@[expose] def instantiatesList {signature : DataElab.ExternalSignature} (slot : Nat)
+    (element : Term signature) (pairs : List (Nat × Nat)) :
+    (instances bodies : List (Term signature)) → Bool
+  | [], [] => true
+  | x :: xs, y :: ys =>
+    instantiates slot element pairs x y && instantiatesList slot element pairs xs ys
+  | _, _ => false
+
+@[expose] def instantiatesBound {signature : DataElab.ExternalSignature} (slot : Nat)
+    (element : Term signature) (pairs : List (Nat × Nat)) :
+    (instantiated body : Option (Term signature)) → Bool
+  | none, none => true
+  | some x, some y => instantiates slot element pairs x y
+  | _, _ => false
+end
+
+/-- `instantiated` is `body` with the witness-free `element` for `slot`. -/
+@[expose] def instantiatesAt {signature : DataElab.ExternalSignature} (slot : Nat)
+    (element instantiated body : Term signature) : Bool :=
+  closedMatch element element && instantiates slot element [] instantiated body
+
+/-! ### Fresh constants
+
+`SUFFICES ASSUME NEW x \in S PROVE P` (TLA+2 §7.4.4) declares `x` for the rest
+of the block. The checker treats `x` as an eigenvariable: a rigid declaration
+that the enclosing context does not mention. `freshIn` checks this on a
+fragment of expanded terms and answers `false` outside it. -/
+
+mutual
+/-- The term does not mention the rigid declaration `id`. The fragment is
+declarations, witnesses, literals, prime, equality, membership, negation,
+connectives, junctions, `IF`, enumerations, set filters and images, `CHOOSE`
+and `\A`/`\E`. -/
+@[expose] def freshIn {signature : DataElab.ExternalSignature} (id : BindingId) :
+    Term signature → Bool
+  | .rigid x => decide (x ≠ id)
+  | .flexible _ | .witness _ | .numeral _ | .boolean _ | .booleanSet => true
+  | .prime _ x | .not x => freshIn id x
+  | .eq _ l r | .mem _ l r | .logic _ l r => freshIn id l && freshIn id r
+  | .ite c y n => freshIn id c && freshIn id y && freshIn id n
+  | .junction _ xs | .enum xs => freshInList id xs
+  | .filter _ bound body | .image _ bound body => freshIn id bound && freshIn id body
+  | .quant _ _ bound body | .choose _ bound body => freshInBound id bound && freshIn id body
+  | _ => false
+
+@[expose] def freshInList {signature : DataElab.ExternalSignature} (id : BindingId) :
+    List (Term signature) → Bool
+  | [] => true
+  | x :: xs => freshIn id x && freshInList id xs
+
+@[expose] def freshInBound {signature : DataElab.ExternalSignature} (id : BindingId) :
+    Option (Term signature) → Bool
+  | none => true
+  | some x => freshIn id x
+end
+
 /-- Exact reuse of in-scope facts and independently certified theorems. -/
 inductive ExactCertificate : Obligation → Type where
   | assumption {obligation : Obligation} (premise : Assumption)
@@ -165,6 +399,42 @@ inductive ExactCertificate : Obligation → Type where
   | step {obligation : Obligation} (goal : Proposition)
       (certificate : ExactCertificate (obligation.withGoal goal))
       (termEq : goal.term = obligation.goal.term) : ExactCertificate obligation
+  /-- `WITNESS e \in S` for the goal `\E x \in S : P`: certificates for the
+  domain formula `e \in S` and for the instance of `P` at `e`, in the same
+  context. -/
+  | witness {obligation : Obligation} (membership instantiated : Proposition)
+      (domainCertificate : ExactCertificate (obligation.withGoal membership))
+      (instanceCertificate : ExactCertificate (obligation.withGoal instantiated))
+      (slot : Nat) (element domain body : Term noPrimitives)
+      (goalEq : obligation.goal.term = .quant .exists slot (some domain) body)
+      (membershipEq : membership.term = .mem false element domain)
+      (instantiates : instantiatesAt slot element instantiated.term body = true) :
+      ExactCertificate obligation
+  /-- A certificate in a context with fewer local hypotheses. -/
+  | weaken {obligation : Obligation} (smaller : Obligation) (certificate : ExactCertificate smaller)
+      (sameAssumptions : smaller.assumptions = obligation.assumptions)
+      (fewer : smaller.hypotheses ⊆ obligation.hypotheses)
+      (termEq : smaller.goal.term = obligation.goal.term) : ExactCertificate obligation
+  /-- `SUFFICES ASSUME NEW x \in S PROVE P`. `justification` proves the goal from
+  `sufficient`, which is `\A x \in S : P`. `reducedCertificate` proves `reduced`
+  from `membership`, which is `c \in S` for a rigid declaration `c`. `reduced`
+  must be `P` with `c` for `x`, and `c` must be fresh: neither the module
+  assumptions, the local hypotheses nor `sufficient` mention it. -/
+  | suffices {obligation : Obligation} (sufficient membership reduced : Proposition)
+      (sufficientLabel domainLabel : Option Surface.Ident)
+      (justification : ExactCertificate (obligation.withContext
+        (obligation.hypotheses ++ [⟨sufficientLabel, sufficient⟩]) obligation.goal))
+      (reducedCertificate : ExactCertificate (obligation.withContext
+        (obligation.hypotheses ++ [⟨domainLabel, membership⟩]) reduced))
+      (eigen : BindingId) (slot : Nat) (domain body : Term noPrimitives)
+      (sufficientEq : sufficient.term = .quant .forall slot (some domain) body)
+      (membershipEq : membership.term = .mem false (.rigid eigen) domain)
+      (instantiates : instantiatesAt slot (.rigid eigen) reduced.term body = true)
+      (freshSufficient : freshIn eigen sufficient.term = true)
+      (freshAssumptions : ∀ fact ∈ obligation.assumptions, freshIn eigen fact.proposition.term = true)
+      (freshHypotheses : ∀ hypothesis ∈ obligation.hypotheses,
+        freshIn eigen hypothesis.proposition.term = true) :
+      ExactCertificate obligation
 
 inductive Diagnostic where
   | parse (error : Surface.Parser.Diagnostic)
@@ -179,7 +449,30 @@ inductive Diagnostic where
   | duplicateStepLabel (unit level : Nat) (label : Surface.Ident)
   | factNotInScope (unit : Nat) (name : Surface.Ident)
   | hypothesisNotInScope (unit : Nat) (owner label : Surface.Ident)
+  /-- `DEF` must name a source operator definition declared before the citing theorem. -/
+  | definitionNotInScope (unit : Nat) (name : Surface.Ident)
   | stepNotInScope (unit level : Nat) (label : Surface.Ident)
+  /-- A label outside the body of a top-level identifier operator definition, or
+  inside `LET`, `LAMBDA`, `EXCEPT` or an argument of an action or temporal operator. -/
+  | unsupportedLabel (unit : Nat) (label : Surface.Ident)
+  /-- A label's parameters must be distinct and be exactly the identifiers bound
+  between it and its containing label, or the start of the definition body. -/
+  | labelParameters (unit : Nat) (label : Surface.Ident)
+  /-- Labels with the same containing label, or none, need different names. -/
+  | duplicateLabel (unit : Nat) (label : Surface.Ident)
+  /-- `F!lab` must name a label without a containing label in the definition of
+  an operator `F` declared earlier at the top level. -/
+  | labelNotInScope (unit : Nat) (owner label : Surface.Ident)
+  /-- `F(a, …)!lab(b, …)` must give `F` and `lab` their numbers of parameters. -/
+  | selectionArity (unit : Nat) (owner label : Surface.Ident)
+  /-- Chained, positional, structural and argument selectors. -/
+  | unsupportedSelector (unit : Nat)
+  /-- An unnamed `WITNESS e \in S` for a current goal written `\E x \in S : P`,
+  with one bound identifier, is the only admitted `WITNESS` step. -/
+  | unsupportedWitness (unit : Nat)
+  /-- An unnamed `SUFFICES ASSUME NEW x \in S PROVE P`, with one bounded
+  `NEW` constant and no other hypothesis, is the only admitted `SUFFICES` step. -/
+  | unsupportedSuffices (unit : Nat)
   | resolution (error : Resolution.Diagnostic)
   | levels (error : Levels.Diagnostic)
   | missingLevel (site : Site)
@@ -198,6 +491,15 @@ private inductive StatementKind (α : Type) where
 private inductive ProofPlan where
   | leaf (source : Option Proof)
   | step (name : StepName) (goal : Nat) (proof rest : ProofPlan)
+  /-- An unnamed `USE` or `HIDE` step. It affects the rest of its block. -/
+  | directive (value : Directive) (rest : ProofPlan)
+  /-- An unnamed `WITNESS e \in S` step with the projected units of `e \in S`
+  and of the instantiated goal, which the rest of the block proves. -/
+  | witness (membership instantiated : Nat) (rest : ProofPlan)
+  /-- An unnamed `SUFFICES ASSUME NEW x \in S PROVE P` step with the projected
+  units of `\A x \in S : P`, of the domain formula and of the reduced goal, the
+  step's proof and the rest of the block. -/
+  | suffices (sufficient membership reduced : Nat) (proof rest : ProofPlan)
 
 private structure StatementPlan where
   unit : Nat
@@ -210,29 +512,249 @@ private structure StatementPlan where
 private def expressionUnit (index : Nat) (name : Option Ident) (body : Expr) : ModuleUnit :=
   .definition (.operator .ordinary (.ident (name.getD s!"proof:{index}") []) body)
 
+/-! ### Labelled subexpressions
+
+TLA+2 §6.1: `F(A)!lab(B)` names the expression labelled `lab(x) :: e` in the
+definition of `F(p)`, with `A` substituted for `p` and `B` for `x`. The
+projection adds, after `F`, a generated definition `F!lab(p, x) == e`, whose
+name contains `!` and so cannot be written in source. A selection becomes a
+call of that definition. The resolver then resolves the actuals in the
+caller's scope, and the lowerer substitutes them by binding identity. Labels
+are otherwise transparent, so they are removed from the body of `F`. -/
+
+/-- An outermost label of a top-level operator definition. -/
+private structure LabelDef where
+  owner : Ident
+  name : Ident
+  ownerArity : Nat
+  parameters : List Ident
+
+private def LabelDef.generated (label : LabelDef) : Ident := s!"{label.owner}!{label.name}"
+
+/-- Where a label may appear. `bound` lists the identifiers bound since the
+containing label, or since the start of the definition body. -/
+private structure LabelPosition where
+  admitted : Bool
+  outermost : Bool := true
+  bound : List Ident := []
+
+/-- The names of the labels with the current containing label, and the
+outermost labels found so far, newest first, with their parameters and bodies. -/
+private abbrev LabelM := StateT (List Ident × List (Ident × List Ident × Expr)) (Except Diagnostic)
+
+private instance : Inhabited (LabelM Expr) := ⟨pure .oldValue⟩
+
+private def boundNames : BoundNames → List Ident
+  | .names names | .tuple names => names
+
+private def patternNames : BoundPattern → List Ident
+  | .ident name => [name]
+  | .tuple names => names
+
+/-- Remove labels and rewrite selections. A label is admitted only where
+`position.admitted` holds; arguments of action and temporal operators, `LET`,
+`LAMBDA` and `EXCEPT` updates turn it off. -/
+private partial def rewriteLabels (unit : Nat) (labels : List LabelDef)
+    (position : LabelPosition) (expr : Expr) : LabelM Expr := do
+  let go := rewriteLabels unit labels position
+  let closed := rewriteLabels unit labels { position with admitted := false }
+  let under (names : List Ident) :=
+    rewriteLabels unit labels { position with bound := position.bound ++ names }
+  let arg : OpArg → LabelM OpArg
+    | .expr value => return .expr (← go value)
+    | .lambda parameters body => return .lambda parameters (← closed body)
+    | .symbolic op => return .symbolic op
+  let bounds (groups : List Bound) : LabelM (List Bound) :=
+    groups.mapM fun group => return { group with domain := ← go group.domain }
+  let definition : Definition → LabelM Definition
+    | .operator visibility head body => return .operator visibility head (← closed body)
+    | .function visibility name groups body => do
+      let groups ← groups.mapM fun group => return { group with domain := ← closed group.domain }
+      return .function visibility name groups (← closed body)
+    | other => return other
+  match expr with
+  | .ref (.operator name) args selectors => do
+    let args ← args.mapM arg
+    match name, selectors with
+    | _, [] => return .ref (.operator name) args []
+    | .ident owner, [.named (.ident label) labelArgs] =>
+      let some selected := labels.find? (fun l => l.owner == owner && l.name == label)
+        | throw (.labelNotInScope unit owner label)
+      unless args.length == selected.ownerArity &&
+          labelArgs.length == selected.parameters.length do
+        throw (.selectionArity unit owner label)
+      return .ref (.operator (.ident selected.generated)) (args ++ (← labelArgs.mapM arg)) []
+    | _, _ => throw (.unsupportedSelector unit)
+  | .ref .. | .literal _ | .oldValue => return expr
+  | .prefix op value =>
+    match op with
+    | .enabled | .unchanged | .always | .eventually => return .prefix op (← closed value)
+    | _ => return .prefix op (← go value)
+  | .infix op left right =>
+    match op with
+    | .compose | .leadsTo | .guarantees => return .infix op (← closed left) (← closed right)
+    | .symbol _ => return .infix op (← go left) (← go right)
+  | .postfix op value =>
+    match op with
+    | .prime => return .postfix op (← closed value)
+    | .symbol _ => return .postfix op (← go value)
+  | .cartesian factors => return .cartesian (← factors.mapM go)
+  | .junction kind items => return .junction kind (← items.mapM go)
+  | .ifThenElse condition yes no => return .ifThenElse (← go condition) (← go yes) (← go no)
+  | .cases arms other =>
+    return .cases (← arms.mapM fun arm => return ⟨← go arm.condition, ← go arm.result⟩)
+      (← other.mapM go)
+  | .letIn declarations body =>
+    let declarations ← declarations.mapM fun
+      | .definition value => return .definition (← definition value)
+      | other => return other
+    return .letIn declarations (← closed body)
+  | .rigidQuant quantifier (.unbounded names) body =>
+    return .rigidQuant quantifier (.unbounded names) (← under names body)
+  | .rigidQuant quantifier (.bounded groups) body =>
+    return .rigidQuant quantifier (.bounded (← bounds groups))
+      (← under (groups.flatMap (boundNames ·.names)) body)
+  | .temporalQuant quantifier names body => return .temporalQuant quantifier names (← closed body)
+  | .choose pattern domain predicate =>
+    return .choose pattern (← domain.mapM go) (← under (patternNames pattern) predicate)
+  | .setFilter pattern domain predicate =>
+    return .setFilter pattern (← go domain) (← under (patternNames pattern) predicate)
+  | .setMap body groups =>
+    return .setMap (← under (groups.flatMap (boundNames ·.names)) body) (← bounds groups)
+  | .function groups body =>
+    return .function (← bounds groups) (← under (groups.flatMap (boundNames ·.names)) body)
+  | .setEnum items => return .setEnum (← items.mapM go)
+  | .tuple items => return .tuple (← items.mapM go)
+  | .functionSet domain range => return .functionSet (← go domain) (← go range)
+  | .index fn args => return .index (← go fn) (← args.mapM go)
+  | .record fields => return .record (← fields.mapM fun field => return { field with value := ← go field.value })
+  | .recordSet fields =>
+    return .recordSet (← fields.mapM fun field => return { field with value := ← go field.value })
+  | .field record name => return .field (← go record) name
+  | .except base updates =>
+    let updates ← updates.mapM fun update => do
+      let path ← update.path.mapM fun
+        | .index args => return .index (← args.mapM closed)
+        | component => return component
+      return ⟨path, ← closed update.value⟩
+    return .except (← go base) updates
+  | .action kind body subscript => return .action kind (← closed body) (← closed subscript)
+  | .fairness kind subscript action => return .fairness kind (← closed subscript) (← closed action)
+  | .labeled ⟨label, parameters⟩ body => do
+    unless position.admitted do throw (.unsupportedLabel unit label)
+    -- TLA+2 §6.1 fine print: distinct parameters, exactly the bound identifiers
+    -- introduced since the containing label.
+    unless parameters.Nodup && parameters.all position.bound.contains &&
+        position.bound.all parameters.contains do
+      throw (.labelParameters unit label)
+    let (siblings, found) ← get
+    if siblings.contains label then throw (.duplicateLabel unit label)
+    set (([] : List Ident), found)
+    let body ← rewriteLabels unit labels { admitted := true, outermost := false } body
+    let (_, found) ← get
+    set (label :: siblings, if position.outermost then (label, parameters, body) :: found else found)
+    return body
+
+/-- Rewrite the selections in a statement or step expression. Labels in
+statements are outside the profile. -/
+private def rewriteStatement (unit : Nat) (labels : List LabelDef) (expr : Expr) :
+    Except Diagnostic Expr :=
+  (rewriteLabels unit labels { admitted := false } expr).run' ([], [])
+
+/-- The goal after `WITNESS e \in S` on the goal `\E x \in S : P`, as
+`LET x == e IN P`. The resolver resolves `e` in the scope of the goal, outside
+the binder, and the lowerer substitutes it by binding identity, so a binder in
+`P` cannot capture a name in `e`. Returns `e \in S` and the instance. Only a
+goal written as one bounded `\E` with one identifier is admitted. -/
+private def witnessGoal (unit : Nat) (goal : Expr) : List Expr →
+    Except Diagnostic (Expr × Expr)
+  | [membership@(.infix (.symbol "\\in") element _)] =>
+    match goal with
+    | .rigidQuant .exists (.bounded [⟨.names [name], _⟩]) body =>
+      return (membership,
+        .letIn [.definition (.operator .ordinary (.ident name []) element)] body)
+    | _ => throw (.unsupportedWitness unit)
+  | _ => throw (.unsupportedWitness unit)
+
+/-- The units of `SUFFICES ASSUME NEW x \in S PROVE P` projected at `index`:
+a generated constant `new:index` for `x`, the assertion `\A x \in S : P`, the
+domain formula `new:index \in S` and the reduced goal `LET x == new:index IN P`.
+Source cannot name the constant, so it is visible only where the projection
+adds `LET x == new:index`, which is the rest of the block. Returns the units,
+the reduced goal before wrapping, and the wrapper for the rest of the block. -/
+private def sufficesUnits (unit index : Nat) (rewrite : Expr → Except Diagnostic Expr)
+    (wrap : Expr → Expr) : Statement → Except Diagnostic (List ModuleUnit × Expr × (Expr → Expr))
+  | .assumeProve .plain [.newBoundConstant name domain] .plain body => do
+    let domain ← rewrite domain
+    let body ← rewrite body
+    let constant : Ident := s!"new:{index}"
+    let eigen : Expr := .ref (.operator (.ident constant)) [] []
+    let inner := fun (expr : Expr) =>
+      Expr.letIn [.definition (.operator .ordinary (.ident name []) eigen)] expr
+    return ([.constants [.ident constant 0],
+      expressionUnit (index + 1) none
+        (wrap (.rigidQuant .forall (.bounded [⟨.names [name], domain⟩]) body)),
+      expressionUnit (index + 2) none (wrap (.infix (.symbol "\\in") eigen domain)),
+      expressionUnit (index + 3) none (wrap (inner body))], body, wrap ∘ inner)
+  | _ => throw (.unsupportedSuffices unit)
+
 mutual
-private def projectProof (unit : Nat) (prefixUnits : Array ModuleUnit) (proof : Option Proof) :
+/-- `wrap` adds the `LET` definitions of the `NEW` constants in scope to each
+projected expression. -/
+private def projectProof (rewrite : Expr → Except Diagnostic Expr) (wrap : Expr → Expr)
+    (unit : Nat) (goal : Expr) (prefixUnits : Array ModuleUnit) (proof : Option Proof) :
     Except Diagnostic (Array ModuleUnit × ProofPlan) := do
   let some (.steps steps qedLabel qed) := proof | return (prefixUnits, .leaf proof)
   let some { label := ⟨.explicit level, _⟩, .. } := steps.head?
     | throw (.unsupportedProof unit)
   -- SANY reads proof levels as signed Java integers.
   unless level < 2 ^ 31 do throw (.unsupportedProof unit)
-  projectSteps unit level qedLabel qed [] prefixUnits steps
+  projectSteps rewrite wrap unit level qedLabel qed goal [] prefixUnits steps
 termination_by sizeOf proof
 
-private def projectSteps (unit level : Nat) (qedLabel : StepLabel) (qed : Option Proof)
+/-- `goal` is the current goal of the block, after label rewriting and before
+wrapping. -/
+private def projectSteps (rewrite : Expr → Except Diagnostic Expr) (wrap : Expr → Expr)
+    (unit level : Nat) (qedLabel : StepLabel) (qed : Option Proof) (goal : Expr)
     (labels : List Ident) (projected : Array ModuleUnit) (steps : List ProofStep) :
     Except Diagnostic (Array ModuleUnit × ProofPlan) := do
   match steps with
-  | ⟨⟨.explicit stepLevel, some label⟩, .assert (.expr goal) proof⟩ :: rest =>
+  | ⟨⟨.explicit stepLevel, some label⟩, .assert (.expr asserted) proof⟩ :: rest =>
     unless stepLevel == level do throw (.unsupportedProof unit)
     if labels.contains label then
       throw (.duplicateStepLabel unit level label)
     let index := projected.size
-    let (withProof, plan) ← projectProof unit (projected.push (expressionUnit index none goal)) proof
-    let (withRest, tail) ← projectSteps unit level qedLabel qed (label :: labels) withProof rest
+    let asserted ← rewrite asserted
+    let (withProof, plan) ← projectProof rewrite wrap unit asserted
+      (projected.push (expressionUnit index none (wrap asserted))) proof
+    let (withRest, tail) ←
+      projectSteps rewrite wrap unit level qedLabel qed goal (label :: labels) withProof rest
     return (withRest, .step ⟨level, label⟩ index plan tail)
+  | ⟨⟨.explicit stepLevel, none⟩, .directive directive⟩ :: rest =>
+    unless stepLevel == level do throw (.unsupportedProof unit)
+    let (withRest, tail) ←
+      projectSteps rewrite wrap unit level qedLabel qed goal labels projected rest
+    return (withRest, .directive directive tail)
+  | ⟨⟨.explicit stepLevel, none⟩, .witness values⟩ :: rest =>
+    unless stepLevel == level do throw (.unsupportedProof unit)
+    let (membership, instantiated) ← witnessGoal unit goal (← values.mapM rewrite)
+    let index := projected.size
+    let withUnits := (projected.push (expressionUnit index none (wrap membership))).push
+      (expressionUnit (index + 1) none (wrap instantiated))
+    let (withRest, tail) ←
+      projectSteps rewrite wrap unit level qedLabel qed instantiated labels withUnits rest
+    return (withRest, .witness index (index + 1) tail)
+  | ⟨⟨.explicit stepLevel, none⟩, .suffices statement proof⟩ :: rest =>
+    unless stepLevel == level do throw (.unsupportedProof unit)
+    let index := projected.size
+    let (units, reduced, inner) ← sufficesUnits unit index rewrite wrap statement
+    -- TLA+2 §7.4.4: the step's proof proves the current goal, outside the
+    -- scope of `x`. The rest of the block proves the reduced goal.
+    let (withProof, plan) ← projectProof rewrite wrap unit goal (projected ++ units.toArray) proof
+    let (withRest, tail) ←
+      projectSteps rewrite inner unit level qedLabel qed reduced labels withProof rest
+    return (withRest, .suffices (index + 1) (index + 2) (index + 3) plan tail)
+  | ⟨⟨.explicit _, some _⟩, .suffices .. ⟩ :: _ => throw (.unsupportedSuffices unit)
   | [] =>
     match qedLabel with
     | ⟨.explicit qedLevel, name⟩ =>
@@ -247,14 +769,27 @@ private def projectSteps (unit level : Nat) (qedLabel : StepLabel) (qed : Option
 termination_by sizeOf steps
 end
 
+/-- A source operator definition: its name, source unit and projected unit. -/
+private structure SourceDefinition where
+  name : Option Ident
+  unit : Nat
+  projected : Nat
+
 /-- Project expressions to nullary definitions for the existing resolver and lowerer.
-Local hypotheses and step goals get fresh private-to-the-projection names. -/
+Local hypotheses and step goals get fresh private-to-the-projection names.
+Each outermost label of an operator definition adds a generated definition
+right after it, and selections of earlier labels become calls of those
+definitions. Module-level `USE` and `HIDE` are returned with their source units. -/
 private def project (source : Surface.Module) :
-    Except Diagnostic (Surface.Module × List StatementPlan) := do
+    Except Diagnostic (Surface.Module × List StatementPlan × List SourceDefinition ×
+      List (Nat × Directive)) := do
   unless source.extendsModules.isEmpty do throw .imports
   let mut projected := #[]
   let mut plans := []
+  let mut definitions := []
+  let mut directives := []
   let mut names : List Ident := []
+  let mut labels : List LabelDef := []
   for (unit, index) in source.units.zipIdx do
     let (kind, name, hypotheses, goal) :
         StatementKind (Option Proof) × Option Ident × List (Option Ident × Expr) × Expr ← match unit with
@@ -271,25 +806,45 @@ private def project (source : Surface.Module) :
             | _ => throw (.unsupportedStatement index)
           pure (.theoremDecl proof, name, hypotheses, goal)
         | _ => throw (.unsupportedStatement index)
-      | .constants _ | .variables _ | .definition (.operator ..) =>
+      | .definition (.operator visibility head body) =>
+        let name := match head with
+          | .ident name _ => some name
+          | _ => none
+        -- Only identifier definitions have selectable labels.
+        let (body, _, found) ← (rewriteLabels index labels { admitted := name.isSome } body).run ([], [])
+        definitions := ⟨name, index, projected.size⟩ :: definitions
+        projected := projected.push (.definition (.operator visibility head body))
+        if let .ident owner parameters := head then
+          for (label, labelParameters, selected) in found.reverse do
+            let entry : LabelDef := ⟨owner, label, parameters.length, labelParameters⟩
+            projected := projected.push (.definition (.operator .ordinary
+              (.ident entry.generated (parameters ++ labelParameters.map (.ident · 0))) selected))
+            labels := entry :: labels
+        continue
+      | .constants _ | .variables _ =>
         projected := projected.push unit
+        continue
+      | .directive directive =>
+        directives := (index, directive) :: directives
         continue
       | _ => throw (.unsupportedUnit index)
     if let some name := name then
       if names.contains name then throw (.nameConflict index name)
       names := name :: names
     let mut locals := []
-    let mut labels := []
+    let mut hypothesisLabels := []
+    let rewrite := rewriteStatement index labels
     for (label, hypothesis) in hypotheses do
       if let some label := label then
-        if labels.contains label then throw (.duplicateHypothesisLabel index label)
-        labels := label :: labels
+        if hypothesisLabels.contains label then throw (.duplicateHypothesisLabel index label)
+        hypothesisLabels := label :: hypothesisLabels
       locals := (projected.size, label) :: locals
-      projected := projected.push (expressionUnit projected.size none hypothesis)
+      projected := projected.push (expressionUnit projected.size none (← rewrite hypothesis))
+    let goal ← rewrite goal
     let (kind, withSteps) : StatementKind ProofPlan × Array ModuleUnit ← match kind with
       | .assumption => pure (.assumption, projected)
       | .theoremDecl proof => do
-        let (withSteps, plan) ← projectProof index projected proof
+        let (withSteps, plan) ← projectProof rewrite id index goal projected proof
         pure (.theoremDecl plan, withSteps)
     projected := withSteps
     let goalIndex := projected.size
@@ -297,33 +852,115 @@ private def project (source : Surface.Module) :
     projected := projected.push (expressionUnit goalIndex
       (if hypotheses.isEmpty then name else none) goal)
     plans := ⟨index, kind, name, goalIndex, locals.reverse⟩ :: plans
-  return ({ source with units := projected.toList }, plans.reverse)
+  return ({ source with units := projected.toList }, plans.reverse, definitions.reverse,
+    directives.reverse)
 
-private def resolveLeaf (unit : Nat) (name : Option Ident) (hypotheses : List LocalHypothesis)
-    (known : List (Ident × FactRef)) (visible : List StepName) :
-    Option Proof → Except Diagnostic Unresolved
-  | none => pure .missing
-  | some .omitted => pure .omitted
-  | some .obvious => pure .obvious
-  | some (.steps ..) => throw (.unsupportedProof unit)
+/-- A fact citation with the projected units of its formula and, for a theorem,
+its hypotheses. -/
+private abbrev CitedFact := FactRef × Nat × List Nat
+
+/-- The names a proof can cite at one point: earlier module facts, the owning
+theorem's labelled hypotheses, visible steps and earlier source definitions. -/
+private structure Names where
+  unit : Nat
+  owner : Option Ident
+  hypotheses : List (Nat × Option Ident)
+  known : List (Ident × CitedFact)
+  definitions : List (Ident × Nat × Nat)
+  visible : List (StepName × Nat)
+
+/-- Resolve a fact name used in `BY`, `USE` or `HIDE`. Formulas, selectors and
+`MODULE` names are outside the profile. -/
+private def Names.fact (names : Names) : Citation → Except Diagnostic CitedFact
+  | .expr (.ref (.operator (.ident cited)) [] []) =>
+    match names.known.lookup cited with
+    | some fact => pure fact
+    | none => throw (.factNotInScope names.unit cited)
+  | .expr (.ref (.operator (.ident owner)) [] [.named (.ident label) []]) =>
+    match names.hypotheses.find? (·.2 == some label) with
+    | some (index, _) =>
+      if names.owner == some owner then pure (.hypothesis label, index, [])
+      else throw (.hypothesisNotInScope names.unit owner label)
+    | none => throw (.hypothesisNotInScope names.unit owner label)
+  | .expr (.ref (.step ⟨.explicit citedLevel, label⟩) [] []) =>
+    let cited : StepName := ⟨citedLevel, label⟩
+    match names.visible.lookup cited with
+    | some index => pure (.step cited, index, [])
+    | none => throw (.stepNotInScope names.unit citedLevel label)
+  | _ => throw (.unsupportedCitation names.unit)
+
+/-- Resolve a `DEF` name to its source and projected units. Only operator
+definitions declared before the citing statement are in this list, so formals,
+`LET` definitions, labels and statement names are rejected. -/
+private def Names.definition (names : Names) : Citation → Except Diagnostic (Nat × Nat)
+  | .expr (.ref (.operator (.ident cited)) [] []) =>
+    match names.definitions.lookup cited with
+    | some definition => pure definition
+    | none => throw (.definitionNotInScope names.unit cited)
+  | _ => throw (.unsupportedCitation names.unit)
+
+/-- The facts and definitions made usable by `USE` and not hidden since. Facts
+are known facts resolved at the directive. Definitions are pairs of source and
+projected units. -/
+private structure Scope where
+  facts : List CitedFact := []
+  defs : List (Nat × Nat) := []
+  /-- Domain formulas of `NEW` declarations in scope. As in TLA+2 §§7.3, 7.5.3
+  they stay usable under `ONLY` and cannot be hidden. -/
+  domains : List CitedFact := []
+
+/-- Apply a `USE` or `HIDE` directive. `USE ONLY` first drops the usable facts
+but keeps the usable definitions. Hiding a name that is not usable has no
+effect. Each name must resolve where the directive appears. `HIDE` cannot
+name a hypothesis. -/
+private def Scope.apply (scope : Scope) (names : Names) (directive : Directive) :
+    Except Diagnostic Scope := do
+  let citations := match directive with
+    | .use _ citations | .hide citations => citations
+  if citations.facts.isEmpty && citations.defs.isEmpty then throw (.unsupportedCitation names.unit)
+  let facts ← citations.facts.mapM names.fact
+  let defs ← citations.defs.mapM names.definition
+  match directive with
+  | .use only _ =>
+    let kept := if only then [] else scope.facts
+    return {
+      facts := facts.foldl (fun usable fact =>
+        if usable.any (·.1 == fact.1) then usable else usable ++ [fact]) kept
+      defs := (scope.defs ++ defs).eraseDups
+      domains := scope.domains }
+  | .hide _ =>
+    -- SANY accepts only theorem, assumption and step names as hidden facts.
+    if facts.any (fun fact => fact.1 matches .hypothesis _) then
+      throw (.unsupportedCitation names.unit)
+    return {
+      facts := scope.facts.filter fun fact => !facts.any (·.1 == fact.1)
+      defs := scope.defs.filter fun definition => !defs.contains definition
+      domains := scope.domains }
+
+private def resolveLeaf (names : Names) (scope : Scope)
+    (views : List Nat → List (Nat × List Nat) → LeafViews) :
+    Option Proof → Except Diagnostic (Unresolved × Usable × LeafViews)
+  | none => pure (.missing, .empty, .empty)
+  | some .omitted => pure (.omitted, .empty, .empty)
+  | some .obvious =>
+    let defs := scope.defs.eraseDups
+    let facts := scope.facts ++ scope.domains
+    pure (.obvious, ⟨facts.map (·.1), defs.map (·.1)⟩,
+      views (defs.map (·.2)) (facts.map (·.2)))
+  | some (.steps ..) => throw (.unsupportedProof names.unit)
   | some (.byFacts only citations) => do
-    unless citations.defs.isEmpty && !citations.facts.isEmpty do
-      throw (.unsupportedCitation unit)
-    let facts ← citations.facts.mapM fun
-      | .expr (.ref (.operator (.ident cited)) [] []) =>
-        match known.lookup cited with
-        | some fact => pure fact
-        | none => throw (.factNotInScope unit cited)
-      | .expr (.ref (.operator (.ident owner)) [] [.named (.ident label) []]) =>
-        if name == some owner && hypotheses.any (·.label == some label) then
-          pure (.hypothesis label)
-        else throw (.hypothesisNotInScope unit owner label)
-      | .expr (.ref (.step ⟨.explicit citedLevel, label⟩) [] []) =>
-        let cited : StepName := ⟨citedLevel, label⟩
-        if visible.contains cited then pure (.step cited)
-        else throw (.stepNotInScope unit citedLevel label)
-      | _ => throw (.unsupportedCitation unit)
-    return .byFacts only facts
+    if citations.facts.isEmpty && citations.defs.isEmpty then
+      throw (.unsupportedCitation names.unit)
+    let cited ← citations.facts.mapM names.fact
+    let listed := (← citations.defs.mapM names.definition).eraseDups
+    -- `ONLY` drops the facts made usable by `USE`, but not the usable definitions.
+    let implicit := if only then [] else
+      scope.facts.filter fun fact => !cited.any (·.1 == fact.1)
+    -- Domain formulas come last, so that dropping them keeps the positions of the other facts.
+    let facts := cited ++ implicit ++ scope.domains
+    let defs := (listed ++ scope.defs).eraseDups
+    return (.byFacts only (cited.map (·.1)) (listed.map (·.1)),
+      ⟨facts.map (·.1), defs.map (·.1)⟩, views (defs.map (·.2)) (facts.map (·.2)))
 
 private def lower (registry : CheckedRegistry) (levels : Levels.CheckedLevels)
     (maxDepth index : Nat) : Except Diagnostic Proposition := do
@@ -333,15 +970,64 @@ private def lower (registry : CheckedRegistry) (levels : Levels.CheckedLevels)
   unless level.result.floor = .constant do throw (.expectedConstant site level.result.floor)
   (DataElab.lowerDefinition registry noPrimitives maxDepth id).mapError .lowering
 
+/-- Views of a leaf's goal and citations. Every source operator definition is
+admitted as an external declaration at its arity, and the ones outside `defs`
+are kept folded. -/
+private def leafViews (registry : CheckedRegistry) (maxDepth : Nat) (definitions : List Nat)
+    (goal : Nat) (defs : List Nat) (cited : List (Nat × List Nat)) : LeafViews :=
+  let id := fun (index : Nat) => BindingId.declared ⟨registry.root, [.unit index]⟩
+  let foldable := definitions.map id
+  let signature : DataElab.ExternalSignature := fun target =>
+    if foldable.contains target then
+      (registry.findBinding target).map (·.slots.length)
+    else none
+  let kept := fun target => foldable.contains target && !(defs.map id).contains target
+  let view := fun (index : Nat) =>
+    ((DataElab.lowerDefinitionKeeping registry signature maxDepth kept (id index)).toOption.map
+      (·.term) : Option (Term signature))
+  ⟨signature, view goal, cited.map fun (conclusion, premises) =>
+    ⟨view conclusion, premises.map view⟩⟩
+
+/-- Scope a proof. A child proof starts from the enclosing block's visible
+steps and usable scope at its assertion. Its own steps and directives do not
+reach the following steps, which continue from the enclosing state. -/
 private def resolveProof (lowerGoal : Nat → Except Diagnostic Proposition)
-    (scopeLeaf : List StepName → Option Proof → Except Diagnostic Unresolved)
-    (visible : List StepName) : ProofPlan → Except Diagnostic FormulaProof
-  | .leaf source => return .leaf (← scopeLeaf visible source)
+    (names : List (StepName × Nat) → Names)
+    (views : Nat → List Nat → List (Nat × List Nat) → LeafViews)
+    (goal : Nat) (visible : List (StepName × Nat)) (scope : Scope) :
+    ProofPlan → Except Diagnostic FormulaProof
+  | .leaf source => do
+    let (status, usable, leafViews) ← resolveLeaf (names visible) scope (views goal) source
+    return .leaf status usable leafViews
   | .step name index proof rest => do
-    let goal ← lowerGoal index
-    let child ← resolveProof lowerGoal scopeLeaf visible proof
-    let tail ← resolveProof lowerGoal scopeLeaf (name :: visible) rest
-    return .step name goal child tail
+    let asserted ← lowerGoal index
+    let child ← resolveProof lowerGoal names views index visible scope proof
+    let tail ← resolveProof lowerGoal names views goal ((name, index) :: visible) scope rest
+    return .step name asserted child tail
+  | .directive directive rest => do
+    resolveProof lowerGoal names views goal visible (← scope.apply (names visible) directive) rest
+  | .witness membership instantiated rest => do
+    -- TLA+2 §7.5.6: the domain formula must follow from the usable facts, as
+    -- an `OBVIOUS` leaf. As in tlapm, it does not become usable afterwards.
+    let domainFormula ← lowerGoal membership
+    let instantiatedGoal ← lowerGoal instantiated
+    let (status, usable, leafViews) ←
+      resolveLeaf (names visible) scope (views membership) (some .obvious)
+    let shape := views goal (scope.defs.eraseDups.map (·.2)) [(membership, [])]
+    let tail ← resolveProof lowerGoal names views instantiated visible scope rest
+    return .witness domainFormula (.leaf status usable leafViews) shape instantiatedGoal tail
+  | .suffices sufficient membership reduced proof rest => do
+    -- TLA+2 §7.4.4: the assertion is usable in the step's proof. After it, the
+    -- domain formula of `NEW x \in S` is usable and `P` is the goal. tlapm
+    -- (`Proof.Gen`, `Suffices`) does the same.
+    let sufficientFormula ← lowerGoal sufficient
+    let domainFormula ← lowerGoal membership
+    let reducedGoal ← lowerGoal reduced
+    let justification ← resolveProof lowerGoal names views goal visible
+      { scope with facts := scope.facts ++ [(.sufficient sufficient, sufficient, [])] } proof
+    let tail ← resolveProof lowerGoal names views reduced visible
+      { scope with domains := scope.domains ++ [(.domain sufficient, membership, [])] } rest
+    return .suffices sufficientFormula justification domainFormula reducedGoal sufficient tail
 
 -- The parser converts numeric levels to Nat. SANY resolves a padded reference
 -- such as <01>a differently from <1>a, so require canonical spellings here.
@@ -356,59 +1042,158 @@ private def checkLevelSpellings (source : String) : Except Diagnostic Unit := do
 is scoped here and can be passed to the separate exact checker. -/
 public def prepare (source : String) (maxDepth : Nat := 64) : Except Diagnostic Context := do
   let parsed ← (Surface.Parser.parseModule source).mapError .parse
-  let (projected, plans) ← project parsed
+  let (projected, plans, definitions, directives) ← project parsed
   if plans.any (fun plan => match plan.kind with
-      | .theoremDecl (.step ..) => true
-      | _ => false) then
+      | .theoremDecl (.leaf _) | .assumption => false
+      | _ => true) then
     checkLevelSpellings source
   let registry ← (Resolution.resolveWith .levelSyntax
     [(parsed.name, .parsed projected [])] parsed.name).mapError .resolution
   let levels ← (Levels.check registry).mapError .levels
-  let mut known := []
-  let mut assumptions := []
-  let mut theorems := []
+  let views := leafViews registry maxDepth (definitions.map (·.projected))
+  let definitionsBefore (unit : Nat) : List (Ident × Nat × Nat) :=
+    definitions.filterMap fun definition => do
+      let name ← definition.name
+      if definition.unit < unit then some (name, definition.unit, definition.projected) else none
+  let mut known : List (Ident × CitedFact) := []
+  let mut assumptions : List Assumption := []
+  let mut theorems : List TheoremStatement := []
+  -- Module-level directives apply to the following statements in source order.
+  let mut moduleScope : Scope := {}
+  let mut pending : List (Nat × Directive) := directives
   for plan in plans do
+    for (unit, directive) in pending.takeWhile (·.1 < plan.unit) do
+      moduleScope ←
+        moduleScope.apply ⟨unit, none, [], known, definitionsBefore unit, []⟩ directive
+    pending := pending.dropWhile (·.1 < plan.unit)
     if let some name := plan.name then
       if !plan.hypotheses.isEmpty &&
           ((registry.moduleAt parsed.name).bind (·.bindingAt (.ident name))).isSome then
         throw (.nameConflict plan.unit name)
     let goal ← lower registry levels maxDepth plan.goal
-    let fact ← match plan.kind with
+    let fact : CitedFact ← match plan.kind with
       | .assumption =>
         assumptions := ⟨plan.unit, plan.name, goal⟩ :: assumptions
-        pure (.assumption plan.unit)
+        pure (.assumption plan.unit, plan.goal, [])
       | .theoremDecl proof =>
         let hypotheses ← plan.hypotheses.mapM fun (index, label) => do
           return ⟨label, ← lower registry levels maxDepth index⟩
-        let proof ← resolveProof (lower registry levels maxDepth)
-          (resolveLeaf plan.unit plan.name hypotheses known) [] proof
+        let names := fun visible =>
+          ({ unit := plan.unit, owner := plan.name, hypotheses := plan.hypotheses, known,
+             definitions := definitionsBefore plan.unit, visible } : Names)
+        let proof ← resolveProof (lower registry levels maxDepth) names views
+          plan.goal [] moduleScope proof
         theorems := ⟨plan.unit, plan.name, hypotheses, goal, proof⟩ :: theorems
-        pure (.theoremDecl plan.unit)
+        pure (.theoremDecl plan.unit, plan.goal, plan.hypotheses.map (·.1))
     if let some name := plan.name then
       known := (name, fact) :: known
+  -- Directives after the last statement affect nothing, but their names must resolve.
+  for (unit, directive) in pending do
+    moduleScope ← moduleScope.apply ⟨unit, none, [], known, definitionsBefore unit, []⟩ directive
   return ⟨assumptions.reverse, theorems.reverse⟩
 
-/-- Compare a small fragment of expanded expressions. Every successful match
-contains an equality of the actual evaluated terms. -/
-private def matchTerm (left right : Term noPrimitives) : Option (PLift (left = right)) :=
-  match left, right with
+private def matchQuantifier : (left right : Surface.Quantifier) → Option (PLift (left = right))
+  | .exists, .exists | .forall, .forall => some ⟨rfl⟩
+  | _, _ => none
+
+private def matchJunction : (left right : Surface.Junction) → Option (PLift (left = right))
+  | .conjunction, .conjunction | .disjunction, .disjunction => some ⟨rfl⟩
+  | _, _ => none
+
+mutual
+/-- Compare a fragment of expanded expressions. Every successful match
+contains an equality of the actual terms. Witness slots are compared exactly,
+so bound occurrences must refer to the same binder. -/
+private def matchTerm {signature : DataElab.ExternalSignature} :
+    (left right : Term signature) → Option (PLift (left = right))
   | .rigid x, .rigid y => if h : x = y then some ⟨congrArg Term.rigid h⟩ else none
+  | .witness x, .witness y => if h : x = y then some ⟨congrArg Term.witness h⟩ else none
   | .numeral x, .numeral y => if h : x = y then some ⟨congrArg Term.numeral h⟩ else none
   | .boolean x, .boolean y => if h : x = y then some ⟨congrArg Term.boolean h⟩ else none
+  | .booleanSet, .booleanSet => some ⟨rfl⟩
   | .eq n l r, .eq m l' r' => do
     if hn : n = m then
       let ⟨hl⟩ ← matchTerm l l'
       let ⟨hr⟩ ← matchTerm r r'
-      return ⟨by
-        cases hn
-        cases hl
-        cases hr
-        rfl⟩
+      return ⟨by subst hn hl hr; rfl⟩
+    else none
+  | .mem n l r, .mem m l' r' => do
+    if hn : n = m then
+      let ⟨hl⟩ ← matchTerm l l'
+      let ⟨hr⟩ ← matchTerm r r'
+      return ⟨by subst hn hl hr; rfl⟩
+    else none
+  | .not x, .not y => do
+    let ⟨h⟩ ← matchTerm x y
+    return ⟨by subst h; rfl⟩
+  | .logic op l r, .logic op' l' r' => do
+    if hop : op = op' then
+      let ⟨hl⟩ ← matchTerm l l'
+      let ⟨hr⟩ ← matchTerm r r'
+      return ⟨by subst hop hl hr; rfl⟩
+    else none
+  | .junction kind xs, .junction kind' ys => do
+    let ⟨hk⟩ ← matchJunction kind kind'
+    let ⟨h⟩ ← matchTerms xs ys
+    return ⟨by subst hk h; rfl⟩
+  | .enum xs, .enum ys => do
+    let ⟨h⟩ ← matchTerms xs ys
+    return ⟨by subst h; rfl⟩
+  | .quant kind slot bound body, .quant kind' slot' bound' body' => do
+    let ⟨hk⟩ ← matchQuantifier kind kind'
+    if hs : slot = slot' then
+      let ⟨hb⟩ ← matchBound bound bound'
+      let ⟨h⟩ ← matchTerm body body'
+      return ⟨by subst hk hs hb h; rfl⟩
+    else none
+  | .external id arity _ args, .external id' arity' _ args' => do
+    if hid : id = id' then
+      if ha : arity = arity' then
+        let ⟨h⟩ ← matchTerms args args'
+        return ⟨by subst hid ha h; rfl⟩
+      else none
     else none
   | _, _ => none
 
+private def matchBound {signature : DataElab.ExternalSignature} :
+    (left right : Option (Term signature)) → Option (PLift (left = right))
+  | none, none => some ⟨rfl⟩
+  | some x, some y => do
+    let ⟨h⟩ ← matchTerm x y
+    return ⟨by subst h; rfl⟩
+  | _, _ => none
+
+private def matchTerms {signature : DataElab.ExternalSignature} :
+    (left right : List (Term signature)) → Option (PLift (left = right))
+  | [], [] => some ⟨rfl⟩
+  | x :: xs, y :: ys => do
+    let ⟨h⟩ ← matchTerm x y
+    let ⟨t⟩ ← matchTerms xs ys
+    return ⟨by subst h t; rfl⟩
+  | _, _ => none
+end
+
+/-- Two present views with the same folded syntax. -/
+private def LeafViews.agree (views : LeafViews) :
+    Option (Term views.signature) → Option (Term views.signature) → Bool
+  | some left, some right => (matchTerm left right).isSome
+  | _, _ => false
+
+private def LeafViews.conclusion (views : LeafViews) (index : Nat) : Option (Term views.signature) :=
+  (views.citations[index]?).bind (·.conclusion)
+
+private def LeafViews.premise (views : LeafViews) (index premise : Nat) :
+    Option (Term views.signature) :=
+  ((views.citations[index]?).bind (·.premises[premise]?)).join
+
 private abbrev CertifiedStep (obligation : Obligation) :=
   StepName × ((goal : Proposition) × ExactCertificate (obligation.withGoal goal))
+
+private def Obligation.checkHypothesis (obligation : Obligation) (label : Surface.Ident) :
+    Option (ExactCertificate obligation) := do
+  let ⟨premise, inScope⟩ ← obligation.hypotheses.attach.find? (·.val.label == some label)
+  let ⟨termEq⟩ ← matchTerm premise.proposition.term obligation.goal.term
+  return .hypothesis premise inScope termEq
 
 private def Obligation.checkFact (obligation : Obligation)
     (steps : List (CertifiedStep obligation)) :
@@ -417,34 +1202,143 @@ private def Obligation.checkFact (obligation : Obligation)
     let ⟨premise, inScope⟩ ← obligation.assumptions.attach.find? (·.val.unit == unit)
     let ⟨termEq⟩ ← matchTerm premise.proposition.term obligation.goal.term
     return .assumption premise inScope termEq
-  | .hypothesis label => do
-    let ⟨premise, inScope⟩ ← obligation.hypotheses.attach.find? (·.val.label == some label)
-    let ⟨termEq⟩ ← matchTerm premise.proposition.term obligation.goal.term
-    return .hypothesis premise inScope termEq
+  | .hypothesis label => obligation.checkHypothesis label
+  | .sufficient unit => obligation.checkHypothesis (sufficesLabel unit)
+  | .domain unit => obligation.checkHypothesis (newLabel unit)
   | .theoremDecl _ => none
   | .step name => do
     let some (_, ⟨goal, certificate⟩) := steps.find? (·.1 == name) | none
     let ⟨termEq⟩ ← matchTerm goal.term obligation.goal.term
     return .step goal certificate termEq
 
-private def Obligation.checkProof (obligation : Obligation)
-    (checkLeaf : (goal : Proposition) → List (CertifiedStep obligation) → List FactRef →
-      Option (ExactCertificate (obligation.withGoal goal)))
-    (goal : Proposition) (checked : List (CertifiedStep obligation)) :
-    FormulaProof → Option (ExactCertificate (obligation.withGoal goal))
-  | .leaf (.byFacts _ facts) => checkLeaf goal checked facts
-  | .leaf _ => none
-  | .step name asserted proof rest => do
-    let certificate ← obligation.checkProof checkLeaf asserted checked proof
-    -- A child returns evidence for its assertion, and its local steps go out of scope.
-    obligation.checkProof checkLeaf goal ((name, ⟨asserted, certificate⟩) :: checked) rest
+/-- The folded current goal `\E x \in S : P` and the folded membership `e \in T`
+have the same domain, with only the usable definitions unfolded. -/
+private def LeafViews.sameDomain (views : LeafViews) : Bool :=
+  match views.goal, views.conclusion 0 with
+  | some (.quant .exists _ (some domain) _), some (.mem false _ domain') =>
+    (matchTerm domain domain').isSome
+  | _, _ => false
 
-/-- Check exact single citations of module assumptions, local hypotheses and
-earlier certified steps visible in the current proof block. -/
+/-- Combine the certificates of a `WITNESS e \in S` step for the goal
+`\E x \in S : P`: the membership must be `e \in S` with the goal's domain, and
+the instance must be `P` with `e` for `x`. -/
+private def Obligation.witnessCertificate (obligation : Obligation)
+    (membership instantiated : Proposition) (shape : LeafViews)
+    (domainCertificate : ExactCertificate (obligation.withGoal membership))
+    (instanceCertificate : ExactCertificate (obligation.withGoal instantiated)) :
+    Option (ExactCertificate obligation) :=
+  match goalEq : obligation.goal.term, membershipEq : membership.term with
+  | .quant .exists slot (some domain) body, .mem false element domain' => do
+    unless shape.sameDomain do none
+    let ⟨sameDomain⟩ ← matchTerm domain' domain
+    if instantiates : instantiatesAt slot element instantiated.term body = true then
+      return .witness membership instantiated domainCertificate instanceCertificate slot element
+        domain body goalEq (sameDomain ▸ membershipEq) instantiates
+    else none
+  | _, _ => none
+
+/-- Combine the certificates of `SUFFICES ASSUME NEW x \in S PROVE P`. The
+assertion must be `\A x \in S : P` and the domain formula `c \in S` for a
+rigid declaration `c` that the assertion, the module assumptions and the
+local hypotheses do not mention. The reduced goal must be `P` with `c` for `x`. -/
+private def Obligation.sufficesCertificate (obligation : Obligation)
+    (sufficient membership reduced : Proposition) (unit : Nat)
+    (justification : ExactCertificate (obligation.withContext
+      (obligation.hypotheses ++ [⟨some (sufficesLabel unit), sufficient⟩]) obligation.goal))
+    (reducedCertificate : ExactCertificate (obligation.withContext
+      (obligation.hypotheses ++ [⟨some (newLabel unit), membership⟩]) reduced)) :
+    Option (ExactCertificate obligation) :=
+  match sufficientEq : sufficient.term, membershipEq : membership.term with
+  | .quant .forall slot (some domain) body, .mem false (.rigid eigen) domain' => do
+    let ⟨sameDomain⟩ ← matchTerm domain' domain
+    if instantiates : instantiatesAt slot (.rigid eigen) reduced.term body = true then
+      if freshSufficient : freshIn eigen sufficient.term = true then
+        if freshAssumptions :
+            obligation.assumptions.all (freshIn eigen ·.proposition.term) = true then
+          if freshHypotheses :
+              obligation.hypotheses.all (freshIn eigen ·.proposition.term) = true then
+            return .suffices sufficient membership reduced _ _ justification reducedCertificate
+              eigen slot domain body sufficientEq (sameDomain ▸ membershipEq) instantiates
+              freshSufficient (List.all_eq_true.mp freshAssumptions)
+              (List.all_eq_true.mp freshHypotheses)
+          else none
+        else none
+      else none
+    else none
+  | _, _ => none
+
+/-- Certified steps remain citable with more local hypotheses. -/
+private def liftSteps {obligation : Obligation} {hypotheses : List LocalHypothesis}
+    {goal goal' : Proposition} (extra : LocalHypothesis)
+    (steps : List (CertifiedStep (obligation.withContext hypotheses goal))) :
+    List (CertifiedStep (obligation.withContext (hypotheses ++ [extra]) goal')) :=
+  steps.map fun (name, ⟨asserted, certificate⟩) =>
+    (name, ⟨asserted, .weaken _ certificate rfl (List.subset_append_left _ _) rfl⟩)
+
+/-- Check a proof of `goal` under the local `hypotheses`, which are the
+theorem's own followed by those of enclosing `SUFFICES` steps. -/
+private def Obligation.checkProof (obligation : Obligation)
+    (checkLeaf : (hypotheses : List LocalHypothesis) → (goal : Proposition) →
+      List (CertifiedStep (obligation.withContext hypotheses goal)) → List FactRef →
+      LeafViews → Option (ExactCertificate (obligation.withContext hypotheses goal)))
+    (hypotheses : List LocalHypothesis) (goal : Proposition)
+    (checked : List (CertifiedStep (obligation.withContext hypotheses goal))) :
+    FormulaProof → Option (ExactCertificate (obligation.withContext hypotheses goal))
+  | .leaf (.byFacts ..) usable views | .leaf .obvious usable views =>
+    checkLeaf hypotheses goal checked usable.facts views
+  | .leaf .. => none
+  | .step name asserted proof rest => do
+    let certificate ← obligation.checkProof checkLeaf hypotheses asserted checked proof
+    -- A child returns evidence for its assertion, and its local steps go out of scope.
+    obligation.checkProof checkLeaf hypotheses goal
+      ((name, ⟨asserted, certificate⟩) :: checked) rest
+  | .witness membership domain shape instantiated rest => do
+    let domainCertificate ← obligation.checkProof checkLeaf hypotheses membership checked domain
+    let instanceCertificate ←
+      obligation.checkProof checkLeaf hypotheses instantiated checked rest
+    (obligation.withContext hypotheses goal).witnessCertificate membership instantiated shape
+      domainCertificate instanceCertificate
+  | .suffices sufficient justification membership reduced unit rest => do
+    let assumed : LocalHypothesis := ⟨some (sufficesLabel unit), sufficient⟩
+    let declared : LocalHypothesis := ⟨some (newLabel unit), membership⟩
+    let justified ← obligation.checkProof checkLeaf (hypotheses ++ [assumed]) goal
+      (liftSteps assumed checked) justification
+    let proved ← obligation.checkProof checkLeaf (hypotheses ++ [declared]) reduced
+      (liftSteps declared checked) rest
+    (obligation.withContext hypotheses goal).sufficesCertificate sufficient membership reduced
+      unit justified proved
+
+/-- The usable facts other than domain formulas of `NEW` declarations. Domain
+formulas are usable at every leaf in their scope and come last, so the other
+facts keep their positions. The exact checks consult domain formulas only
+when no other fact is usable. -/
+private def otherFacts (facts : List FactRef) : List FactRef :=
+  facts.filter fun fact => !(fact matches .domain _)
+
+/-- A leaf whose only usable facts are domain formulas certifies from one of
+them whose folded view agrees with the goal. -/
+private def Obligation.checkDomains (obligation : Obligation)
+    (steps : List (CertifiedStep obligation)) (facts : List FactRef) (views : LeafViews) :
+    Option (ExactCertificate obligation) :=
+  facts.zipIdx.findSome? fun (fact, position) =>
+    if views.agree (views.conclusion position) views.goal then obligation.checkFact steps fact
+    else none
+
+/-- Check leaves whose single usable fact is a module assumption, a local
+hypothesis or an earlier certified step visible in the current proof block.
+The usable facts are the leaf's citations and, except under `BY ONLY`, the
+facts `USE` made usable. The fact must also match the goal with only the
+usable definitions unfolded. A leaf without such facts can use one domain
+formula of a `NEW` declaration in scope, and a `SUFFICES` step combines the
+certificates of its proof and of the rest of its block. -/
 public def Obligation.checkExact (obligation : Obligation) : Option (ExactCertificate obligation) :=
-  obligation.checkProof (fun goal steps facts => match facts with
-    | [fact] => (obligation.withGoal goal).checkFact steps fact
-    | _ => none) obligation.goal [] obligation.proof
+  obligation.checkProof (fun hypotheses goal steps facts views => match otherFacts facts with
+    | [] => (obligation.withContext hypotheses goal).checkDomains steps facts views
+    | [fact] =>
+      if views.agree (views.conclusion 0) views.goal then
+        (obligation.withContext hypotheses goal).checkFact steps fact
+      else none
+    | _ => none) obligation.hypotheses obligation.goal [] obligation.proof
 
 private theorem Context.assumptions_mono (context : Context) {earlier current : TheoremStatement}
     (before : earlier.unit < current.unit) :
@@ -479,48 +1373,73 @@ private def Context.checkTheorem (context : Context) (statement : TheoremStateme
 
 private def Context.checkRule (context : Context) (statement : TheoremStatement)
     (checked : List (CheckedTheorem context))
-    (steps : List (CertifiedStep (context.obligation statement))) (facts : List FactRef) :
+    (steps : List (CertifiedStep (context.obligation statement))) (facts : List FactRef)
+    (views : LeafViews) :
     Option (ExactCertificate (context.obligation statement)) := do
-  let units := facts.filterMap fun
-    | .theoremDecl unit => some unit
+  let units := facts.zipIdx.filterMap fun
+    | (.theoremDecl unit, position) => some (unit, position)
     | _ => none
-  let cited ← units.mapM (findCertified checked)
-  let (formulas, rules) := cited.partition (·.1.hypotheses.isEmpty)
-  let [⟨earlier, certificate⟩] := rules | none
+  let cited : List (Nat × CertifiedTheorem context) ← units.mapM fun (unit, position) => do
+    return (position, ← findCertified checked unit)
+  let (formulas, rules) := cited.partition (·.2.1.hypotheses.isEmpty)
+  let [(position, ⟨earlier, certificate⟩)] := rules | none
+  unless views.agree (views.conclusion position) views.goal do none
   if before : earlier.unit < statement.unit then
     let ⟨termEq⟩ ← matchTerm earlier.goal.term statement.goal.term
-    let checkPremise (hypothesis : LocalHypothesis) :
+    -- A premise is usable when its folded view matches a cited fact's view.
+    let checkPremise (hypothesis : LocalHypothesis) (index : Nat) :
         Option (ExactCertificate ((context.obligation statement).withGoal hypothesis.proposition)) := by
       let target := { statement with goal := hypothesis.proposition }
       change Option (ExactCertificate (context.obligation target))
-      exact (facts.findSome? ((context.obligation target).checkFact steps)).orElse fun _ =>
-        formulas.findSome? (context.checkTheorem target)
-    if covered : earlier.hypotheses.all (fun hypothesis => (checkPremise hypothesis).isSome) then
+      let premise := views.premise position index
+      let sameHypothesis := (earlier.hypotheses[index]?).any fun listed =>
+        (matchTerm listed.proposition.term hypothesis.proposition.term).isSome
+      exact if sameHypothesis then
+        (facts.zipIdx.findSome? fun (fact, cited) =>
+          if views.agree (views.conclusion cited) premise then
+            (context.obligation target).checkFact steps fact
+          else none).orElse fun _ =>
+        formulas.findSome? fun (cited, formula) =>
+          if views.agree (views.conclusion cited) premise then context.checkTheorem target formula
+          else none
+      else none
+    let search := fun (hypothesis : LocalHypothesis) =>
+      (List.range earlier.hypotheses.length).findSome? (checkPremise hypothesis)
+    if covered : earlier.hypotheses.all (fun hypothesis => (search hypothesis).isSome) then
       return .applyRule (context.obligation earlier) certificate before
         (context.assumptions_mono before)
         (fun hypothesis member =>
-          (checkPremise hypothesis).get (List.all_eq_true.mp covered hypothesis member))
+          (search hypothesis).get (List.all_eq_true.mp covered hypothesis member))
         termEq
     else none
   else none
 
 /-- Check obligations in declaration order and proof steps in proof order.
-A multi-fact leaf can apply one certified rule with explicitly cited premises. -/
+A leaf with several usable facts can apply one certified rule whose premises
+those facts cover. Every comparison must also hold between the leaf's folded
+views, so a source definition is unfolded only when the leaf names it in `DEF`
+or a `USE … DEF` in scope made it usable. -/
 public def Context.checkExact (context : Context) :
     List ((obligation : Obligation) × Option (ExactCertificate obligation)) := Id.run do
   let mut checked : List (CheckedTheorem context) := []
   for statement in context.statements do
     let obligation := context.obligation statement
-    let checkLeaf := fun goal steps facts => by
-      let target := { statement with goal }
+    let checkLeaf := fun hypotheses goal steps facts (views : LeafViews) => by
+      let target := { statement with hypotheses, goal }
       change Option (ExactCertificate (context.obligation target))
-      exact match facts with
-        | [.theoremDecl unit] => do
-          context.checkTheorem target (← findCertified checked unit)
-        | [fact] => (context.obligation target).checkFact steps fact
-        | _ :: _ :: _ => context.checkRule target checked steps facts
-        | [] => none
-    let certificate := obligation.checkProof checkLeaf obligation.goal [] obligation.proof
+      exact match otherFacts facts with
+        | [.theoremDecl unit] =>
+          if views.agree (views.conclusion 0) views.goal then do
+            context.checkTheorem target (← findCertified checked unit)
+          else none
+        | [fact] =>
+          if views.agree (views.conclusion 0) views.goal then
+            (context.obligation target).checkFact steps fact
+          else none
+        | other@(_ :: _ :: _) => context.checkRule target checked steps other views
+        | [] => (context.obligation target).checkDomains steps facts views
+    let certificate :=
+      obligation.checkProof checkLeaf obligation.hypotheses obligation.goal [] obligation.proof
     checked := ⟨statement, certificate⟩ :: checked
   return checked.reverse.map fun ⟨statement, certificate⟩ =>
     ⟨context.obligation statement, certificate⟩

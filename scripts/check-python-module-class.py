@@ -4,6 +4,8 @@
 import argparse
 import ast
 import builtins
+import dis
+import inspect
 import hashlib
 import json
 from pathlib import Path
@@ -20,10 +22,10 @@ PINS = {
     'testclasses9': '7492f493143c479e04adb23eb6405b4d1be6af8d23f8ab519e3b14e497a98abb',
     'testbools8': '7c7c858aff9404e9d49fbb471abcec1c5f13956a59f0efe41050f3c4e473e758',
 }
-NAMES = ['saved', 'A', 'alias', 'B', 'C', 'D', 'before', 'after', 'x', 'y']
+NAMES = ['saved', 'M', 'N', 'M2', 'HookB', 'HookAlias', 'A', 'alias', 'B', 'C', 'D', 'before', 'after', 'marker', 'x', 'y']
 
 LEAN = r'''
-open Core.Closure (ClassIdentity ClassPair Heap RuntimeError ExceptionInstance Value)
+open Core.Closure (ClassIdentity ClassHierarchy Heap RuntimeError ExceptionInstance Value)
 open Core.Module.SeededCall (Namespace)
 
 private def text (value : Core.Text) : String :=
@@ -33,6 +35,7 @@ private def errorView (value : ExceptionInstance) : Json :=
   let kind := match value.classify with
     | .attributeError => "AttributeError"
     | .assertionError => "AssertionError"
+    | .keyError => "KeyError"
     | .nameError => "NameError"
     | .typeError => "TypeError"
     | kind => reprStr kind
@@ -41,24 +44,40 @@ private def errorView (value : ExceptionInstance) : Json :=
 private def runtimeView (value : RuntimeError) : Json :=
   match value with
   | .missingBuildClass => toJson ("NameError", "__build_class__ not found")
+  | .missingDictionaryKey (.text key) => toJson ("KeyError", text key)
   | _ => value.handlerInstance?.elim (toJson (reprStr value)) errorView
 
 private def identity : ClassIdentity → Json
   | .object => toJson "object"
+  | .type => toJson "type"
   | .int => toJson "int"
   | .list => toJson "list"
   | .linked id => toJson id.address
 
-private def pairView (pair : ClassPair) : Json :=
-  Json.mkObj [("bases", toJson [identity pair.left, identity pair.right]),
-    ("best", identity pair.bestBase), ("tail", toJson (pair.mro.map identity))]
+private def hierarchyView (hierarchy : ClassHierarchy) : Json :=
+  Json.mkObj [("bases", toJson (hierarchy.bases.map identity)),
+    ("best", identity hierarchy.bestBase), ("tail", toJson (hierarchy.mro.map identity))]
 
-private def snapshot (heap : Heap) (lookup : String → Option Value) (names : List String) (error : Json) : Json :=
+private def prepareView (table : Core.Closure.Executor.CodeTable) (cls : Core.Closure.LinkedClass) : Json := Id.run do
+  let some ("__prepare__", fn) := cls.method | return Json.null
+  let some row := table fn.code.key | return toJson "missing code row"
+  if row.layout != fn.code.layout then return toJson "wrong layout"
+  let body := match row.definition.body with
+    | .assert (.eqText (.slot _) value) _ => "assert_text:" ++ text value
+    | .ret (.readGlobal name) => "read_global:" ++ name
+    | _ => "other"
+  return Json.mkObj [("code", toJson fn.code.key), ("formals", toJson row.definition.parameters.slots.length),
+    ("keywords", toJson cls.prepareKeywords), ("captures", toJson fn.captures.size), ("body", toJson body)]
+
+private def snapshot (table : Core.Closure.Executor.CodeTable) (heap : Heap) (lookup : String → Option Value)
+    (names : List String) (error : Json) : Json :=
   let binding : Option Value → Json
     | some (.int n) => toJson n
     | some (.linkedClass cls) => Json.mkObj [("id", toJson cls.identity.address), ("name", toJson cls.name),
         ("module", toJson (text cls.moduleName)), ("base", toJson (cls.base.map fun c => c.address)),
-        ("pair", cls.pair.elim Json.null pairView),
+        ("hierarchy", cls.hierarchy.elim Json.null hierarchyView),
+        ("method", toJson (cls.method.map Prod.fst)),
+        ("meta", identity (cls.metaclass.elim .type .linked)), ("prepare", prepareView table cls),
         ("fields", Json.mkObj (cls.attributes.map fun (key, field) =>
           (key, match field with | .int n => toJson n | _ => toJson (reprStr field))))]
     | _ => Json.null
@@ -70,11 +89,14 @@ private def compareClass (label mode : String) (source : Source.Module) (names :
     | .error error => pure (Json.mkObj [("rejected", toJson (reprStr error))])
     | .ok compiled => do
       let base : Namespace := ⟨[], [("object", .stockObjectClass), ("exec", .builtin .exec),
-        ("int", .builtin .int), ("list", .builtin .list)]⟩
+        ("int", .builtin .int), ("list", .builtin .list), ("type", .stockTypeClass),
+        ("TypeError", .exceptionClass .typeError)]⟩
       let stock := Seeded.linkedClassSeed base (Core.Text.ofString "__main__")
       let space := if mode == "no_builder" then
           { stock with builtins := base.builtins }
         else if mode == "no_name" then { stock with moduleGlobals := [] }
+        else if mode == "no_type" then { stock with builtins := stock.builtins.filter (·.1 != "type") }
+        else if mode == "type_alias" then stock.bindGlobal "type_alias" .stockTypeClass
         else stock
       if mode == "exec" then
         let key name : Core.Module.Dictionary.Atom := .text (Core.Text.ofString name)
@@ -93,7 +115,7 @@ private def compareClass (label mode : String) (source : Source.Module) (names :
               | .raised value => runtimeView value
               | .assertionError => errorView (.empty .assertionError)
               | other => toJson (reprStr other)
-            pure (snapshot reached.heap reached.globals names error)
+            pure (snapshot compiled.table reached.heap reached.globals names error)
           | _ => throw (IO.userError "ordinary step budget")
         let reached := Seeded.run space compiled
         let error := match reached.completion with
@@ -101,19 +123,70 @@ private def compareClass (label mode : String) (source : Source.Module) (names :
           | .error (.raised (.runtime value)) => runtimeView value
           | .error (.raised value) => value.handlerInstance?.elim (toJson (reprStr value)) errorView
           | .error other => toJson (reprStr other)
-        let seeded := snapshot reached.heap (fun n => (reached.residual.lookupGlobal n).bind Seeded.ordinaryValue?) names error
+        let seeded := snapshot compiled.table reached.heap (fun n => (reached.residual.lookupGlobal n).bind Seeded.ordinaryValue?) names error
         pure (Json.mkObj [("ordinary", ordinary), ("seeded", seeded)])
+  IO.println ("PY_REPLAY " ++ (Json.mkObj [("path", toJson label), ("data", result)]).compress)
+
+/- Enter the retained code at a frame boundary, not through M2, a descriptor,
+   __build_class__, or a signature binder. `kwargs` is already a live dict. -/
+private def comparePrepareBody (label : String) (source : Source.Module) (name : String) (bases : List Int)
+    (keywords : List (String × Int)) : IO Unit := do
+  let .ok compiled := compile source | throw (IO.userError "body: compile")
+  let space := Seeded.linkedClassSeed ⟨[], [("type", .stockTypeClass)]⟩ (Core.Text.ofString "__main__")
+  let (_, state) := Run.runPrefix compiled.table 4096 (.ready (Seeded.callbackSession space .empty) compiled.instructions)
+  let .finished reached .normal := state | throw (IO.userError "body: class definition")
+  let some (.linkedClass cls) := reached.globals "M2" | throw (IO.userError "body: M2 binding")
+  let some ("__prepare__", fn) := cls.method | throw (IO.userError "body: retained method")
+  let .ok row := Core.Closure.Dispatch.resolve compiled.table fn.code | throw (IO.userError "body: lookup row")
+  let (kwargs, heap) := reached.heap.materializeDictionary (keywords.map fun (key, value) =>
+    (.text (Core.Text.ofString key), .int value))
+  let (bases, heap) := heap.materializeFreshTuple (bases.map .int)
+  let inputs : List Value := [.text (Core.Text.ofString name), bases, .dictionary kwargs]
+  let run (before : Heap) : IO (Heap × Core.Closure.Result) := do
+    let .ok (heap, frame) := Core.Closure.Call.bindPositional row.parameters inputs (fn.freshFrame before)
+      | throw (IO.userError "body: preselected formals")
+    let (_, state) := Core.Closure.Executor.runPrefixWith compiled.table reached.globals .stock 4096
+      (.running heap frame row.body [])
+    let .finished after result := state | throw (IO.userError s!"body: no defined completion in {label}")
+    pure (after, result)
+  let (after, first) ← run heap
+  let (last, second) ← run after
+  let view (result : Core.Closure.Result) : Json × Json := match result with
+    | .error error => (runtimeView error, Json.null)
+    | .ok .none => (Json.null, Json.null)
+    | .ok (.dictionary object) => (Json.null,
+        (last.dictionaryEntries? object).elim (toJson "stale") (fun entries =>
+          Json.mkObj (entries.map fun
+            | (.text key, .int value) => (text key, toJson value)
+            | _ => ("unsupported test entry", Json.null))))
+    | .ok value => (Json.null, toJson (reprStr value))
+  let marker (heap : Heap) := match heap.lookupGlobal reached.globals "marker" with
+    | some (.int value) => toJson value
+    | _ => Json.null
+  let viewRun (before after : Heap) (value : Core.Closure.Result) :=
+    let (error, result) := view value
+    Json.mkObj [("error", error), ("result", result), ("allocated", toJson (after.next - before.next)),
+      ("marker", marker after)]
+  let fresh := match first, second with
+    | .ok (.dictionary a), .ok (.dictionary b) => a != kwargs && b != kwargs && a != b
+    | _, _ => false
+  let result := Json.mkObj [("runs", toJson [viewRun heap after first, viewRun after last second]),
+    ("fresh", toJson fresh)]
   IO.println ("PY_REPLAY " ++ (Json.mkObj [("path", toJson label), ("data", result)]).compress)
 '''
 
 
-def oracle(source, mode):
+def oracle(source, mode, extra_cells=0):
     namespace = dict(vars(builtins))
     env = {'__builtins__': namespace, '__name__': '__main__'}
     if mode == 'no_builder':
         del namespace['__build_class__']
     if mode == 'no_name':
         del namespace['__name__'], env['__name__']
+    if mode == 'no_type':
+        del namespace['type']
+    if mode == 'type_alias':
+        env['type_alias'] = type
     error = None
     try:
         exec(compile(source, '<fixture>', 'exec'), env)
@@ -122,7 +195,8 @@ def oracle(source, mode):
     if mode == 'exec':
         return {'exec_normal': error is None}
     ids = {}
-    roots = {object: 'object', int: 'int', list: 'list'}
+    function_ids = {}
+    roots = {object: 'object', type: 'type', int: 'int', list: 'list'}
 
     def identity(value):
         return roots[value] if value in roots else ids.setdefault(value, len(ids))
@@ -131,14 +205,48 @@ def oracle(source, mode):
         if not isinstance(value, type):
             return value if type(value) is int else None
         address = identity(value)
-        pair = len(value.__bases__) == 2
+        vector = len(value.__bases__) > 1 or value.__bases__ == (type,) or type(value) is not type
+        prepare = None
+        if '__prepare__' in vars(value):
+            fn = vars(value)['__prepare__']
+            assert inspect.isfunction(fn) and value.__prepare__ is fn and fn.__globals__ is env
+            parameters = inspect.signature(fn).parameters
+            keywords = next((k for k, v in parameters.items() if v.kind is v.VAR_KEYWORD), None)
+            instructions = list(dis.get_instructions(fn))
+            global_read = next((ins.argval for ins in instructions if ins.opname == 'LOAD_GLOBAL'), None)
+            constant = next((ins.argval for ins in instructions if ins.opname == 'LOAD_CONST'
+                             and isinstance(ins.argval, str)), None)
+            body = f'read_global:{global_read}' if global_read else f'assert_text:{constant}' if constant else 'other'
+            prepare = dict(code=function_ids.setdefault(fn, len(function_ids)), formals=len(parameters),
+                           keywords=keywords, captures=len(fn.__code__.co_freevars), body=body)
         return {'id': address, 'name': value.__name__, 'module': value.__module__,
-                'base': None if pair or value.__base__ is object else identity(value.__base__),
-                'pair': {'bases': [identity(b) for b in value.__bases__], 'best': identity(value.__base__),
-                         'tail': [identity(b) for b in value.__mro__[1:]]} if pair else None,
-                'fields': {k: v for k, v in vars(value).items() if not k.startswith('__')}}
+                'base': None if vector or value.__base__ is object else identity(value.__base__),
+                'meta': identity(type(value)), 'prepare': prepare,
+                'hierarchy': {'bases': [identity(b) for b in value.__bases__], 'best': identity(value.__base__),
+                              'tail': [identity(b) for b in value.__mro__[1:]]} if vector else None,
+                'method': next((k for k, v in vars(value).items() if type(v) is type(oracle)), None),
+                'fields': {k: v for k, v in vars(value).items()
+                           if not k.startswith('__') and type(v) is not type(oracle)}}
     bindings = {name: view(env.get(name)) for name in NAMES}
-    return dict(bindings=bindings, cells=len(ids), error=error)
+    return dict(bindings=bindings, cells=len(ids) + extra_cells, error=error)
+
+
+def oracle_body(source, name, bases, keywords):
+    env = {'__name__': '__main__'}
+    exec(compile(source, '<prepare>', 'exec'), env)
+    # CPython binds normally here. Compare only the body after binding,
+    # including the reached return, exception and global writes.
+    hook = vars(env['M2'])['__prepare__']
+    views, results = [], []
+    for _ in range(2):
+        error, result = None, None
+        try:
+            result = hook(name, tuple(bases), **keywords)
+        except Exception as exc:
+            error = [type(exc).__name__, exc.args[0] if isinstance(exc, KeyError) else str(exc)]
+        views.append(dict(error=error, result=result, marker=env.get('marker'), allocated=int(type(result) is dict)))
+        results.append(result)
+    return dict(runs=views, fresh=all(type(obj) is dict for obj in results) and results[0] is not results[1])
 
 
 def main():
@@ -157,14 +265,175 @@ def main():
         source = (corpus / (name + '.py')).read_bytes()
         assert hashlib.sha256(source).hexdigest() == digest
         pins[name] = source.decode('ascii')
+    type_prefix = pins['testclasses2'].splitlines(keepends=True)[0]
+    assert hashlib.sha256(type_prefix.encode('ascii')).hexdigest() == (
+        '99a29db4d24c7c9536acf8a1443204c2d03d4f1a191a1860aafbdf1a4a687883')
+    hook_prefixes = {n: ''.join(pins['testclasses3'].splitlines(keepends=True)[:n]) for n in (3, 4, 7, 10, 24)}
+    for n, digest in {
+        3: '31b3c0cebda759899a323e0411f69372fee0ff73756ae33e34d4a5fecd773e7f',
+        4: '6ccfdf775b7f0b5d496f0a76723785ea69b4d6bcc16f64cfa7a613c190953118',
+        7: '6975e4de70198e2edd609bd69e79545f3402b012e4fe06275c4fd7efde748f45',
+        10: 'fa8c17a778c50be1e372ef7075884eaadd6f47c093f2303b3194dbbc1619c281',
+        24: '0affa341dfdff17bb67a2da3e57a20014b7fbb44f37cf58e0c30f010659b3f8f',
+    }.items():
+        assert hashlib.sha256(hook_prefixes[n].encode('ascii')).hexdigest() == digest
+    prepare = '''class M2(type):
+ def __prepare__(name, bases): return marker
+'''
+    stop = '# unsupported hook use\n'
+    paired = 'class A: pass\nclass B(int, A): pass\n'
     cases = {
         'testbools8': ('stock', pins['testbools8']),
         'testclasses4': ('exec', pins['testclasses4']),
         'testclasses1_A_prefix': ('stock', pins['testclasses1'].split('class B(', 1)[0]),
         'testclasses1_B_prefix': ('stock', pins['testclasses1'].split('class C(', 1)[0]),
-        'testclasses1_full': ('reject:C', pins['testclasses1']),
+        'testclasses1_full': ('stock', pins['testclasses1']),
+        'starred_list_display_excluded': ('reject:A', 'class A(*[object]): pass\n'),
         **{f'testclasses{i}': (f'reject:{name}', pins[f'testclasses{i}'])
-           for i, name in [(2, 'A'), (3, 'M2'), (7, 'A'), (8, 'A'), (9, 'A')]},
+           for i, name in [(3, 'M2'), (7, 'A'), (8, 'A')]},
+        **{f'testclasses3_line{n}': ('stock', hook_prefixes[n]) for n in (3, 4, 7)},
+        **{f'testclasses3_line{n}': ('reject:M2', hook_prefixes[n]) for n in (10, 24)},
+        'prepare_starred_assertion_rejected': ('reject:M2', prepare.replace('return marker', 'assert bases == (*xs,)')),
+        'prepare_mapping_unpack_rejected': ('reject:M2', prepare.replace('return marker', 'return {**marker}')),
+        'prepare_computed_return_rejected': ('reject:M2', prepare.replace('return marker', 'return {"a": name}')),
+        'prepare_live_link': ('stock', '''marker = 3
+class M2(type):
+ marker = 4
+ def __prepare__(name, bases): return marker
+ before = marker
+HookAlias = M2
+class HookB(type):
+ def __prepare__(name, bases): return marker
+marker = 7
+assert HookAlias is M2
+assert M2.__mro__ == (M2, type, object)
+'''),
+        'prepare_header_failure': ('no_type', 'M2 = 13\n' + prepare.replace(' def', ' x = body_missing\n def')),
+        'prepare_implicit_name_failure': ('no_name', 'M2 = 13\n' + prepare.replace(' def', ' x = body_missing\n def')),
+        'prepare_body_before': ('stock', 'M2 = 13\n' + prepare.replace(' def', ' x = body_missing\n def')),
+        'prepare_body_after': ('stock', 'M2 = 13\n' + prepare + ' x = body_missing\n'),
+        'prepare_live_base_alias': ('type_alias', 'type = 7\n' + prepare.replace('(type)', '(type_alias)')),
+        'prepare_hook_refused': ('hookcutoff', hook_prefixes[3] + 'C = 13\n' + stop +
+                                 'class C(metaclass=M2): x = body_missing\n'),
+        'prepare_call_refused': ('hookcutoff', hook_prefixes[3] + 'C = 13\n' + stop + 'C = M2()\n'),
+        'prepare_deeper_type_refused': ('hookcutoff', hook_prefixes[3] + 'C = 13\n' + stop + 'class C(M2): pass\n'),
+        'prepare_defaults_rejected': ('reject:M2', prepare.replace('name, bases', 'name, bases=()')),
+        'prepare_decorator_rejected': ('reject:M2', prepare.replace(' def', ' @staticmethod\n def')),
+        'new_slot_rejected': ('reject:M2', prepare.replace('__prepare__', '__new__')),
+        'testclasses2': ('stock', pins['testclasses2']),
+        'testclasses2_metaclass_prefix': ('stock', type_prefix),
+        'type_metadata': ('stock', '''class M(type): pass
+assert M.__class__ is type
+assert M.__base__ is type
+assert M.__bases__ == (type,)
+assert M.__mro__ == (M, type, object)
+class A(metaclass=M): x = 5
+assert A.__class__ is M
+assert A.__base__ is object
+assert A.x == 5
+class B(A): pass
+assert B.__class__ is M
+assert B.__base__ is A
+assert B.__mro__ == (B, A, object)
+class C(B, metaclass=M): pass
+assert C.__class__ is M
+assert C.__mro__ == (C, B, A, object)
+'''),
+        'type_alias': ('type_alias', '''type = 7
+class M(type_alias): pass
+assert M.__class__ is type_alias
+assert M.__bases__ == (type_alias,)
+'''),
+        'type_not_replaced_with_object': ('stock', '''class M(type): pass
+class N(type): pass
+class A(metaclass=M): pass
+assert A.__class__ is N
+'''),
+        'type_missing': ('no_type', 'C = 13\nclass C(type): pass\n'),
+        'type_shadow': ('stock', 'type = 7\nC = 13\nclass C(type): pass\n'),
+        'type_shadow_runs_body_first': ('stock', 'type = 7\nC = 13\nclass C(type): x = body_missing\n'),
+        'type_module_name': ('no_name', 'C = 13\nclass C(type): pass\n'),
+        'type_builder_first': ('no_builder', 'class C(base_missing, metaclass=meta_missing): pass\n'),
+        'type_base_before_keyword': ('stock', 'class C(base_missing, metaclass=meta_missing): pass\n'),
+        'type_keyword_before_body': ('stock', '''class M(type): pass
+class A(metaclass=M): pass
+C = 13
+class C(A, metaclass=meta_missing): x = body_missing
+'''),
+        'type_conflict_before_body': ('stock', '''class M(type): pass
+class N(type): pass
+class A(metaclass=M): pass
+C = 13
+class C(A, metaclass=N): x = body_missing
+'''),
+        'type_body_before_publication': ('stock', '''class M(type): pass
+class A(metaclass=M): pass
+C = 13
+class C(A, metaclass=type): x = body_missing
+'''),
+        'type_custom_namespace': ('cutoff:M', 'class M(type): marker = 1\n'),
+        'type_hierarchy_outside_profile': ('cutoff:N', 'class M(type): pass\nclass N(M): pass\n'),
+        'testclasses9': ('stock', pins['testclasses9']),
+        'init_exact_error': ('stock', pins['testclasses9'].split('try:', 1)[0] + 'after = 13\nafter = A()\n'),
+        'method_late_global': ('stock', '''x = 17
+class A(object):
+  x = 4
+  def __init__(self): assert x == 29
+  y = x
+x = 29
+A()
+after = 7
+'''),
+        'method_no_class_fallback': ('stock', '''class A:
+  x = 4
+  def __init__(self): assert x == 4
+after = 13
+after = A()
+'''),
+        'initializer_effect_before_error': ('stock', '''before = 2
+after = 13
+class A:
+  def __init__(self):
+    global before
+    before = 7
+    return 5
+after = A()
+'''),
+        'separate_method_code_keys': ('stock', '''class A:
+  def __init__(self):
+    global before
+    before = 7
+class B:
+  def __init__(self):
+    global after
+    after = 9
+A()
+B()
+'''),
+        'method_overwritten': ('stock', '''class A:
+  def f(self): return 5
+  f = 13
+assert A.f == 13
+'''),
+        'method_class_failure_no_publish': ('stock', '''A = 13
+class A:
+  def f(self): return 7
+  y = missing
+'''),
+        'method_defaults_cutoff': ('reject:A', '''x = 17
+class A:
+  x = 4
+  def f(self, a=x, b=5): return a
+  x = 9
+'''),
+        'method_class_cell_cutoff': ('reject:A', 'class A:\n  def f(self): return __class__\n'),
+        'method_super_cell_cutoff': ('reject:A', 'class A:\n  def f(self): return super()\n'),
+        'method_nested_closure_cutoff': ('reject:A', '''class A:
+  def f(self):
+    x = 4
+    def inner(): return x
+    return inner
+'''),
         'live_namespace_and_identity': ('stock', '''before = 3
 __build_class__ = 16
 class A:
@@ -220,13 +489,88 @@ assert B.__mro__ == (B, list, A, object)
         'pair_mro_conflict': ('stock', 'class A: pass\nclass B(A): pass\nD = 13\nclass D(A, B): pass\nafter = 7\n'),
         'pair_body_before_mro': ('stock', 'class A: pass\nclass B(A): pass\nD = 13\nclass D(A, B):\n  x = body_missing\nafter = 7\n'),
         'pair_duplicate_alias': ('stock', 'class A: pass\nalias = A\nD = 13\nclass D(A, alias): pass\nafter = 7\n'),
+        'starred_reached_alias': ('stock', paired + '''alias = B
+before = 7
+class B(alias, *(int,), A):
+  x = before
+assert B.__bases__ == (alias, int, A)
+assert B.__mro__ == (B, alias, int, A, object)
+assert B.x == 7
+'''),
+        'starred_reached_empty_tuple': ('stock', paired + '''spread = ()
+class C(B, *spread, int): pass
+assert C.__bases__ == (B, int)
+assert C.__mro__ == (C, B, int, A, object)
+'''),
+        'starred_expansion_before_later_read': ('stock', paired +
+            'C = 13\nclass C(B, *1, later_missing): pass\nafter = 7\n'),
+        'starred_items_before_validation': ('stock', paired +
+            'C = 13\nclass C(B, *(1, inner_missing), later_missing): pass\nafter = 7\n'),
+        'starred_later_read_before_validation': ('stock', paired +
+            'C = 13\nclass C(B, *(1,), later_missing): pass\nafter = 7\n'),
+        'starred_metaclass_before_body': ('stock', paired +
+            'C = 13\nclass C(B, *(int, 1)):\n  x = body_missing\nafter = 7\n'),
+        'starred_layout': ('stock', paired + 'C = 13\nclass C(B, *(list, A)): pass\nafter = 7\n'),
+        'starred_body_before_layout': ('stock', paired +
+            'C = 13\nclass C(B, *(list, A)):\n  x = body_missing\nafter = 7\n'),
+        'starred_duplicate_alias': ('stock', paired +
+            'alias = B\nC = 13\nclass C(B, *(int, alias)): pass\nafter = 7\n'),
+        'starred_layout_before_duplicate': ('stock', paired +
+            'C = 13\nclass C(B, *(list, B)): pass\nafter = 7\n'),
+        'starred_c3': ('stock', paired + 'C = 13\nclass C(A, *(B, int)): pass\nafter = 7\n'),
+        'starred_body_before_c3': ('stock', paired +
+            'C = 13\nclass C(A, *(B, int)):\n  x = body_missing\nafter = 7\n'),
+        'starred_list_layout_reuse': ('stock', '''class A: pass
+class B(list, A): pass
+class C(B, *(list, A)): pass
+assert C.__bases__ == (B, list, A)
+assert C.__mro__ == (C, B, list, A, object)
+'''),
+        'starred_two_parent_mros_conflict': ('stock', '''class A: pass
+class B: pass
+class C(A, B): pass
+class D(B, A): pass
+class C(C, *(D,)): pass
+after = 7
+'''),
+    }
+    effect_body = '''marker = 0
+left = 1
+class M2(type):
+ def __prepare__(name, bases, **kwargs):
+  global marker
+  marker = 1
+  assert bases == (left, right)
+  marker = 2
+  return {"a": 1}
+'''
+    bodies = {
+        'body_line4': (hook_prefixes[4], 'C', [], {}),
+        'body_line4_false': (hook_prefixes[4], 'C', [1], {}),
+        'body_line7_fresh': (hook_prefixes[7], 'C', [], {'x': 5}),
+        'body_name_before_tuple': (hook_prefixes[7], 'no', [1], {}),
+        'body_tuple_before_key': (hook_prefixes[7], 'C', [1], {}),
+        'body_missing_key': (hook_prefixes[7], 'C', [], {}),
+        'body_false_item': (hook_prefixes[7], 'C', [], {'x': 6}),
+        'body_present_metaclass': (hook_prefixes[7], 'C', [], {'x': 5, 'metaclass': 1}),
+        'body_tuple_display_reads_before_compare': (effect_body, 'C', [99], {}),
+        'body_effect_then_false': (effect_body + 'right = 2\n', 'C', [99, 2], {}),
+        'body_effect_then_fresh_return': (effect_body + 'right = 2\n', 'C', [1, 2], {}),
     }
     snippets, expected = [], {}
     for i, (label, (mode, source)) in enumerate(cases.items()):
         if not mode.startswith('reject:'):
-            expected[label] = oracle(source, mode)
+            # A reached instance uses two modeled cells (instance and dictionary).
+            extra_cells = 2 * int(label in {'testclasses9', 'init_exact_error', 'method_late_global',
+                                            'method_no_class_fallback', 'initializer_effect_before_error'})
+            if label == 'separate_method_code_keys':
+                extra_cells = 4
+            if mode == 'hookcutoff':
+                expected[label] = {'prefix': oracle(source.split(stop)[0], 'stock'), 'stock': oracle(source, 'stock')}
+            else:
+                expected[label] = oracle(source, mode, extra_cells)
         else:
-            # The full pins succeed in stock CPython; the class support here is deliberately narrower.
+            # The full pins and the audited prefixes succeed on stock CPython.
             env = {'__name__': '__main__'}
             exec(compile(source, label, 'exec'), env)
             expected[label] = {'normal': True}
@@ -235,19 +579,46 @@ assert B.__mro__ == (B, list, A, object)
         names = emitter['lean_list'](map(quote, NAMES))
         snippets.append(f'section\nopen Source\nprivate def program_{i}' + tail.replace(' : Module ', ' : Source.Module ', 1)
                         + f'#eval compareClass {quote(label)} {quote(mode)} program_{i} {names}\nend\n')
+    for i, (label, (source, name, bases, keywords)) in enumerate(bodies.items()):
+        expected[label] = oracle_body(source, name, bases, keywords)
+        _, marker, tail = emitter['emit'](ast.parse(source, feature_version=(3, 7)), source).partition('public def pythonSource')
+        assert marker
+        bindings = emitter['lean_list'](f'({quote(key)}, {value})' for key, value in keywords.items())
+        operands = emitter['lean_list'](str(n) for n in bases)
+        snippets.append(f'section\nopen Source\nprivate def body_{i}' + tail.replace(' : Module ', ' : Source.Module ', 1)
+                        + f'#eval comparePrepareBody {quote(label)} body_{i} {quote(name)} {operands} {bindings}\nend\n')
     rows = replay['run_batch'](repo, replay['PREAMBLE'] + LEAN, snippets)
     args.output.write_text(json.dumps(dict(cpython=expected, lean=rows, pins=PINS), indent=2, sort_keys=True) + '\n')
-    assert rows.keys() == cases.keys()
+    assert rows.keys() == cases.keys() | bodies.keys()
     for label, observed in rows.items():
-        if cases[label][0].startswith('reject:'):
+        if label in bodies:
+            assert observed == expected[label], (label, observed, expected[label])
+        elif cases[label][0].startswith('reject:'):
             name = cases[label][0].split(':')[1]
             assert f'.moduleClassProfile "{name}"' in observed.get('rejected', ''), (label, observed)
+        elif cases[label][0].startswith('cutoff:'):
+            name = cases[label][0].split(':')[1]
+            assert expected[label]['bindings'][name]['name'] == name and expected[label]['error'] is None
+            bindings = dict(expected[label]['bindings'], **{name: None})
+            cells = expected[label]['cells'] - 1
+            for runner in ('ordinary', 'seeded'):
+                residual = observed[runner]
+                assert residual['bindings'] == bindings and residual['cells'] == cells, residual
+                assert isinstance(residual['error'], str) and 'unsupported' in residual['error'], residual
+        elif cases[label][0] == 'hookcutoff':
+            for runner in ('ordinary', 'seeded'):
+                residual = dict(observed[runner])
+                error = residual.pop('error')
+                assert isinstance(error, str) and 'unsupported' in error, (label, error)
+                assert residual == {k: v for k, v in expected[label]['prefix'].items() if k != 'error'}, (label, residual)
         elif cases[label][0] == 'exec':
             assert observed == expected[label] == {'exec_normal': True}, observed
         else:
             assert observed == {runner: expected[label] for runner in ('ordinary', 'seeded')}, (label, observed, expected[label])
-    count = sum(mode not in ('exec',) and not mode.startswith('reject:') for mode, _ in cases.values())
-    print(f'passed: {2 * count} Ordinary/Seeded observations, unchanged bounded exec, and six rejection cutoffs')
+    count = sum(mode in ('stock', 'no_name', 'no_builder', 'no_type', 'type_alias') for mode, _ in cases.values())
+    cutoffs = sum(mode.startswith(('reject:', 'cutoff:', 'hookcutoff')) for mode, _ in cases.values())
+    print(f'passed: {2 * count} Ordinary/Seeded observations, unchanged bounded exec, and {cutoffs} cutoffs')
+    print(f'passed: {2 * len(bodies)} retained-code body runs with already-bound ordinary frames')
 
 
 if __name__ == '__main__':

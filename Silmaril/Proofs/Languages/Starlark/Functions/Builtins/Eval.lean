@@ -19,7 +19,7 @@ import Silmaril.Languages.Starlark.Functions.Builtins.StringFormat.Thms
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringJoin
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringPartition
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringRemoveAffix
-import Silmaril.Languages.Starlark.Functions.Builtins.StringRender.Thms
+import Silmaril.Languages.Starlark.Functions.Builtins.StringRender.Aggregate.Thms
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringReplace
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringSplit
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringSplitLines
@@ -251,7 +251,7 @@ theorem invoke_eq_of_invokes {state : State} {id : Builtin} {args : Actual} {out
   | stringReplace ran | stringReplaceLimited ran => exact (stringReplaces_iff_stringReplaceAt ..).mp ran
   | stringSplitDefault ran | stringSplitSeparator ran | stringSplitLimited ran =>
     exact (stringSplits_iff_stringSplitAt ..).mp ran
-  | stringRender ran => exact stringRenderAt_eq_of_renders state ran
+  | stringRender ran => exact stringRenderInAt_eq_of_renders state ran
   | stringJoin ran => exact (stringJoins_iff_stringJoinAt ..).mp ran
   | stringIsSpace ran => exact (stringSpaceTests_iff_stringIsSpace ..).mp ran
   | stringCharacter ran => exact (stringCharacterTests_iff_stringHasCharacterClass ..).mp ran
@@ -420,7 +420,7 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
         | stringSearch => exact .stringSearch ((stringSearches_iff_stringSearchAt ..).mpr rfl)
         | stringPartition => exact .stringPartition ((stringPartitions_iff_stringPartitionAt ..).mpr rfl)
         | stringSplit => exact .stringSplitSeparator ((stringSplits_iff_stringSplitAt ..).mpr rfl)
-        | stringRender => exact .stringRender ((stringRenders_iff ..).mpr rfl)
+        | stringRender => exact .stringRender ((heapStringRenders_iff ..).mpr rfl)
         | stringJoin => exact .stringJoin ((stringJoins_iff_stringJoinAt ..).mpr rfl)
         | stringSplitLines => exact .stringSplitLinesKeepEnds ((stringSplitLines_iff_stringSplitLinesAt ..).mpr rfl)
         | stringStrip => exact .stringStripCutset ((stringStrips_iff_stringStripAt ..).mpr rfl)
