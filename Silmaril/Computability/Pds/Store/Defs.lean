@@ -2590,16 +2590,43 @@ rebuilt with the next rule's identity accumulator written as the records go back
 rules still to run, `CT` the count, `SC` the records just written and `HD` the spent rule's head.
 -/
 def ruleListStepBound (SM SL RS CT SC HD : Nat) : Nat :=
-  2 * SM + 2 * SL + 2 * RS + 2 * CT + 2 * SC + HD + 13
+  2 * SM + 2 * SL + 2 * RS + 2 * CT + 2 * SC + HD + 17
+
+/-- **The driver's entry**: the declaration records and the frozen table parked and the rules
+moved aside, with no spent rule to drop. -/
+def ruleListEntryBound (SM SL RS : Nat) : Nat := SM + SL + RS + 4
 
 /-- **The list spent**: the last records prepended, the whole accumulator laid on the store stack,
-and the frame handed back. `AC` is the accumulator. -/
-def ruleListFinishBound (SM SL AC SC CT : Nat) : Nat :=
-  SM + SL + 2 * AC + 2 * SC + 2 * CT + 10
+and the frame handed back. `AC` is the accumulator, `SC` the records last written. -/
+def ruleListFinishBound (SM SL AC SC : Nat) : Nat :=
+  SM + SL + 2 * AC + 2 * SC + 14
 
 /-- **The whole rule list**: one turn a rule — the driver's own frame work and that rule's whole
 run, charged at `RB` — then the list found spent. -/
 def ruleListBound (SM SL RS CT SC HD AC RB K : Nat) : Nat :=
-  K * (ruleListStepBound SM SL RS CT SC HD + RB) + ruleListFinishBound SM SL AC SC CT
+  K * (ruleListStepBound SM SL RS CT SC HD + RB) + ruleListFinishBound SM SL AC SC
+
+/-- **What one rule's run is charged against**, stated once so that a whole list of rules can be
+run under a single hypothesis: every cap the per-rule machinery needs, for every target of the
+rule. This is exactly `ruleCandidates_machine`'s own hypothesis. -/
+def ruleFits (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
+    (NT ST SS KQ WG STL ME SLM SQ K LT SW LEN LOC LS : Nat) (r : Rule Nat Nat) : Prop :=
+  ∀ tg ∈ r.targets, (Sum.inl tg.location : Nat ⊕ Nat) ∈ states
+    ∧ (encNat tg.location).length ≤ LOC
+    ∧ tg.push.length ≤ LEN
+    ∧ ((tg.push.flatMap encNat).map WSym.tok).length ≤ LS
+    ∧ (letterStore tg.push.reverse).length ≤ SW
+    ∧ (∀ γ ∈ tg.push, (encNat γ).length ≤ LT
+      ∧ (∀ q ∈ states, (edgeHead q γ).length ≤ WG ∧ (encState q).length ≤ KQ
+          ∧ (storeSyms (genRecs (edgeHead q γ) [] (A.edges.map encEdge)).reverse).length ≤ STL
+          ∧ (Obligation.edgesFrom A q γ).length ≤ ME
+          ∧ (storeSyms ((edgeMasks states A q γ).map maskToks)).length ≤ SLM
+          ∧ (∀ e ∈ Obligation.edgesFrom A q γ, e.targets.length ≤ NT
+              ∧ (encListWith encState e.targets).length ≤ ST
+              ∧ (stateStore e.targets).length ≤ SS))
+      ∧ (maskSeqSyms (states.map fun q => edgeMasks states A q γ)).length ≤ SQ
+      ∧ (∀ q ∈ states, ∀ e ∈ Obligation.edgesFrom A q γ,
+          e.targets = Saturation.canon states e.targets)
+      ∧ (∀ q ∈ states, (Obligation.edgesFrom A q γ).length ≤ K))
 
 end Silmaril.Computability.Pds.Store
