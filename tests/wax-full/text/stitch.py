@@ -81,6 +81,7 @@ FIXTURES = {
     "height_consume.wax": ["a"],
     "height_later.wax": ["a"],
     "height_nested.wax": ["a", "b"],
+    "primary_then.wax": ["p"],
 }
 
 # fixture -> why the candidate's unresolved Wax WAT may differ from the reference's
@@ -91,6 +92,14 @@ UNRESOLVED_TOKEN_EXCEPTIONS = {
 
 # fixture -> the candidate's exact diagnostic line without `-D` (the reference accepts).
 EXPECT_UNSUPPORTED = {
+    # Upstream's primary run prefers the satisfiable then-branch, so `f` types `y` as
+    # `anyref`; the owner plan does the same, but the acceptance guard compares with the
+    # isolated `p = false` lowering (`eqref`) and refuses. Upstream does not commute
+    # here (`REFERENCE_NONCOMMUTING`): the guard is conservative where upstream's
+    # stitched output differs from its own specialization.
+    "primary_then.wax": (
+        "unsupported (module): the combined output, resolved in a configuration, differs from that "
+        "configuration's own lowering; owner-run selection is not implemented (module lane)"),
 }
 
 # fixture -> the candidate's exact diagnostic line without `-D`, where the reference
@@ -117,6 +126,9 @@ EXPECT_BOTH_REJECT = {
 # (fixture, rho as "v=0,w=1") -> why the reference's stitched output, resolved under rho,
 # differs from its own `-D rho` compile.
 REFERENCE_NONCOMMUTING = {
+    ("primary_then.wax", "p=0"): (
+        "the primary run (then-first) types `f`'s `y` as `anyref`; the `-D p=false` compile "
+        "types it as `eqref`"),
 }
 
 

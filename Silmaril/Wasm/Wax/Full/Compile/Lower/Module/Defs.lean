@@ -467,7 +467,7 @@ A module whose `#[if]` fields are left unresolved by `-D` lowers to a text modul
 branch is lowered in its own scope, its declarations first (`branchScope`); the code
 after a conditional sees the then-branch's declarations first, as upstream's primary
 run. A name may be declared differently in two branches: the pipeline validates the
-stitched output in every configuration (`Pipeline.checkStitched`). Reported, never
+stitched output in every configuration (`Pipeline.checkStitchedCommuting`). Reported, never
 approximated:
 * data and element segments, memories with data, and module annotations inside a branch.
 Typing each configuration is the pipeline's job (`Pipeline.compileWat`); the lowering
@@ -505,7 +505,7 @@ shadow those of other branches while it is lowered. This approximates upstream's
 runs. It does not shadow imported declarations (globals are scoped by lowering order
 instead), so an import in one branch can lose to another branch's definition of the
 same name. `Pipeline.lowerConditional`
-never treats it as exact (`Pipeline.heuristicAdmits`, `Pipeline.commutesWithConfigurations`). -/
+never treats it as exact (`Pipeline.heuristicAdmits`, `Pipeline.checkStitchedCommuting`). -/
 def branchScope (types : List (String × SubType)) (fs : List (Located (ModuleField Loc)))
     (env : ModuleEnv) : Except String ModuleEnv := do
   let groups := fs.filterMap fun f => match f.desc with | .type_ r => some r | _ => none
@@ -672,7 +672,7 @@ partial def lowerFields (C : FieldCtx) (fields : List (Located (ModuleField Loc)
       -- it upstream (`Cond_plan`). The code after it sees both branches' declarations,
       -- the then-branch's first, as upstream's primary run prefers then-branches; the
       -- pipeline then validates that stitched output in every configuration
-      -- (`Pipeline.checkStitched`).
+      -- (`Pipeline.checkStitchedCommuting`).
       let inBranch (env : ModuleEnv) (sel : Selection) (side : Bool) : FieldCtx :=
         { C with inBranch := true, info := typeInfo env.types, selection := sel
                  path := C.path ++ [(f.loc, side)] }
