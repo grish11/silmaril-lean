@@ -5,16 +5,19 @@ name: Explorer on GitHub Pages
 # at https://hiloopai.github.io/silmaril-lean/. Everything in it comes from this public
 # repository: record names, Lean module and declaration names, docs, CIDs and verdicts.
 #
-# Main's CI run starts it (ci.yml `publications`) once that run's jobs are done, so it does not
-# share the prove worker with CI's checks; it also runs by hand. CI starts it by workflow_dispatch:
-# hiloop's prove service admits a GitHub OIDC token only for the events `pull_request`, `push`,
-# `merge_group`, `workflow_dispatch` and `schedule` (authz `githubOidc.events`; `workflow_run` runs
-# with the base repository's privileges on input a fork can control, so it is never admitted, and
-# a `workflow_run` run got HTTP 401 from /v1/prove/sessions). The build on prove restores what
-# main's CI already published and builds the rest with --wfail, and `make pages` runs the full
-# project check, so a broken main fails here too. Repository settings: Pages, source "GitHub
-# Actions".
+# It runs on every push to main, and by hand. It cannot be a `workflow_run` of CI: hiloop's prove
+# service admits a GitHub OIDC token only for the events `pull_request`, `push`, `merge_group`,
+# `workflow_dispatch` and `schedule` (authz `githubOidc.events`; `workflow_run` runs with the base
+# repository's privileges on input a fork can control, so it is never admitted, and a
+# `workflow_run` run got HTTP 401 from /v1/prove/sessions). The build on prove restores what main's
+# CI already published and builds the rest with --wfail, and `make pages` runs the full project
+# check, so a broken main fails here too. Repository settings: Pages, source "GitHub Actions".
+# It stays on `push`, beside CI, unlike the Lake pool: hiloop authz admits the Hosted CAS publish
+# token (publish-cas-staging) only for a `push` to main from this file (services/authz/src/github.rs
+# `release_publisher`), and a workflow_dispatch run got HTTP 401 there.
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -155,10 +158,8 @@ jobs:
           if-no-files-found: ignore
 
   publish-cas-staging:
-    # Allow staging validation while the existing browser-test failures on main are fixed.
-    # Main's runs, which its CI run starts by workflow_dispatch (ci.yml `publications`).
-    needs: [build]
-    if: github.ref == 'refs/heads/main' && github.repository == 'hiloopai/silmaril-lean'
+    needs: [build, browser-tests]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'hiloopai/silmaril-lean'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -195,6 +196,72 @@ jobs:
       - name: Smoke-test the Hosted CAS site
         env:
           SITE_URL: https://silmaril.staging.hiloop.ai
+        run: |
+          smoke_test() {
+            local path status
+            for path in / /explore-sw.js /_docs/projects/README.md; do
+              status=$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' "$SITE_URL$path") || return 1
+              if [ "$status" != 200 ]; then
+                echo "$path returned HTTP $status"
+                return 1
+              fi
+            done
+            status=$(curl -sS --max-time 15 -D "$RUNNER_TEMP/cas-headers" -o "$RUNNER_TEMP/cas-range" \
+              -w '%{http_code}' -r 0-99 -H 'Accept-Encoding: identity' "$SITE_URL/project.sqlite") || return 1
+            if [ "$status" != 206 ] || ! grep -Eqi '^content-range: bytes 0-99/[0-9]+[[:space:]]*$' "$RUNNER_TEMP/cas-headers"; then
+              echo "/project.sqlite did not return the requested range (HTTP $status)"
+              return 1
+            fi
+            head -c 16 "$RUNNER_TEMP/cas-range" | cmp - <(printf 'SQLite format 3\0')
+          }
+          # Give the gateway's cached ref time to refresh, then retry briefly.
+          sleep 6
+          for attempt in 1 2 3 4 5; do
+            if smoke_test; then exit 0; fi
+            if [ "$attempt" != 5 ]; then sleep 3; fi
+          done
+          exit 1
+        shell: bash
+
+  publish-cas-production:
+    needs: [build, browser-tests]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'hiloopai/silmaril-lean'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: github-pages
+          path: ${{ runner.temp }}/pages
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: silmaril-project-bin
+          path: ${{ runner.temp }}/bin
+      - name: Pack and publish the Explorer to Hosted CAS
+        env:
+          CAS_NAMESPACE: https://otel.hiloop.ai/agent-traces/v1/cas/namespaces/c-production-76de7011ca8c4e98addcf7dd120e14a0
+        run: |
+          mkdir -p "$RUNNER_TEMP/site"
+          tar -xf "$RUNNER_TEMP/pages/artifact.tar" -C "$RUNNER_TEMP/site"
+          project="$RUNNER_TEMP/bin/silmaril-project"
+          chmod +x "$project"
+          store="dir:$RUNNER_TEMP/cas-store"
+          SITE_CID=$("$project" cas pack-site --dir "$RUNNER_TEMP/site" --store "$store" --xorb-threshold 4194304)
+
+          token=$(curl -fsS --get --data-urlencode 'audience=https://cas.hiloop.ai' \
+            -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL" \
+            | jq -er '.value | select(type == "string" and length > 0)')
+          echo "::add-mask::$token"
+          export SIL_CAS_TOKEN="$token"
+          "$project" cas publish-site "$SITE_CID" --store "$store" \
+            --endpoint "$CAS_NAMESPACE" --ref-url "$CAS_NAMESPACE/refs/site" --cas-current
+        shell: bash
+      - name: Smoke-test the Hosted CAS site
+        env:
+          SITE_URL: https://silmaril.autoresearch.inc
         run: |
           smoke_test() {
             local path status
