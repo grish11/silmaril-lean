@@ -7,6 +7,8 @@ public import Silmaril.Wasm.Wax.Full.Relocate.Defs
 import Silmaril.Proofs.Wasm.Wax.Full.Fragment
 import Silmaril.Proofs.Wasm.Wax.Full.FragmentImage
 import Silmaril.Proofs.Wasm.Wax.Full.FragmentParse
+import Silmaril.Proofs.Wasm.Wax.Full.FragmentLower
+public import Silmaril.Wasm.Wax.Compile.Defs
 
 @[expose] public section
 
@@ -193,6 +195,22 @@ return it. -/
 theorem retractModule_splice_name (l : Loc) :
     let m : Wax.Module := [.types [⟨"t", none, true, .struct [("..", ⟨false, .i8⟩)]⟩]]
     spliceFree m = false ∧ retractModule (embedModule l m) = none := ⟨rfl, rfl⟩
+
+/-! ## The fragment lowering and `normModule`
+
+Since #7764 the fragment's `desugar` applies the same identification of `()` with an omitted
+block type, so lowering does not see `normModule`. Attribute values are normalized by
+`normModule`, while `desugar` leaves them alone, so the law assumes every attribute value is
+absent or a literal (`fieldAttrsPlain`). The lowering reads attribute values only as string
+literals. -/
+
+theorem lower_normModule {m : Wax.Module} (h : m.all fieldAttrsPlain = true) :
+    Wax.lower (normModule m) = Wax.lower m :=
+  Proofs.lower_norm m h
+
+theorem lowerValid_normModule {m : Wax.Module} (h : m.all fieldAttrsPlain = true) :
+    Wax.lowerValid (normModule m) = Wax.lowerValid m := by
+  unfold Wax.lowerValid; rw [lower_normModule h]
 
 /-! ## Parser and lowering commutation (stated for the full layer)
 

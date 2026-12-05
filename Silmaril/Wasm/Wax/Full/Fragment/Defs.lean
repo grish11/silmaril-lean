@@ -336,6 +336,20 @@ def normField : Wax.Field → Wax.Field
   | .importGroup m ds => .importGroup m (ds.map normImportDecl)
   | f@(.types _) | f@(.typeAlias _ _) => f
 
+/-- An attribute whose value is absent or a literal, so it contains no block. The lowering reads
+attribute values only as string literals. -/
+def attrPlain (a : Wax.Attribute) : Bool :=
+  match a.value with
+  | none | some (.string _ _) | some (.int _) | some (.float _) | some (.char _) => true
+  | some _ => false
+
+/-- Every attribute of a field (and of its imports) is `attrPlain`. -/
+def fieldAttrsPlain : Wax.Field → Bool
+  | .func _ _ _ _ _ as | .global _ _ _ _ as => as.all attrPlain
+  | .import_ _ d => d.attributes.all attrPlain
+  | .importGroup _ ds => ds.all fun d => d.attributes.all attrPlain
+  | .types _ | .typeAlias _ _ => true
+
 /-- The fragment-side normal form: `normBlockType` everywhere. -/
 def normModule (m : Wax.Module) : Wax.Module := m.map normField
 

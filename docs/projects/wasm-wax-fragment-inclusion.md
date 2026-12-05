@@ -93,11 +93,14 @@ and `typing.ml` infers results whenever they are empty. The fragment elaborator 
 results for `()`. As a result, `fn f() -> i32 { do () { 1 } }` is accepted by the `wax` 0.3.0
 release binary, with output byte-identical to `do { 1 }`, and rejected by `wax-lean`.
 `normModule` is the identification that upstream makes. Lowering statements therefore use
-`Wax.lower (normModule m)`. The mismatch was reported on #7679. The fragment owner has
-published a fix on `wax/core-empty-blocktype` (to land after #7679): `desugar` now applies the
-same `normBlockType` identification. With that fix, `Wax.lower m = Wax.lower (normModule m)`
-should be provable. That law stays pending until the fix is merged and the law is checked
-against it. The statements here do not depend on it.
+`Wax.lower (normModule m)`. The mismatch was reported on #7679 and fixed in #7764 (merged): `desugar` now applies the same
+`normBlockType` identification. Against that implementation:
+- `lower_normModule` proves `Wax.lower (normModule m) = Wax.lower m`;
+- `lowerValid_normModule` proves the same for the validated lowering behind `toWasm`/`toWat`.
+
+Both assume `fieldAttrsPlain`: every attribute value is absent or a literal. `normModule` also
+normalizes instructions inside attribute values, which `desugar` leaves alone, and the lowering
+reads those values only as string literals.
 
 ## Parser commutation against `Full.parseString`
 
@@ -147,7 +150,8 @@ assumes it, until it can be connected to a real source lowering for full Wax.
 
 - The universal parser law is checked per source, not proved.
 - Lowering commutation stays pending until there is a full source lowering to state it against.
-- `Wax.lower m = Wax.lower (normModule m)` waits for the `wax/core-empty-blocktype` fix to land.
+- `lower_normModule` assumes `fieldAttrsPlain`. Dropping that assumption needs a congruence
+  proof for `lowerCore` over attribute values.
 
 ## Checks
 
