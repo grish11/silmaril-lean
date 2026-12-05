@@ -18,8 +18,9 @@ satisfies `Fits.module`, the following holds of the writer's bytes. They decode,
 
 Two things are not covered:
 
-* **Outputs with metadata.** The decoder's module theorem does not cover them yet. Their
-  hint part is `Task.metadataReadback` (`Validate/MetadataJoin`).
+* **Outputs with metadata.** This theorem does not cover them. Their hint part is
+  `metadataReadback` (`Validate/MetadataJoin`), proved from the decoder's module theorem
+  `decodeModule_outputBytes_code`.
 * **Name independence** is proved (`Names.Thms`, `checkModule_eraseTypes`), and the
   decoder's normalization `Norm.recType` is exactly the validator's `eraseRec`
   (`norm_recType_eq`). So `decodeCheck_outputBytes_payload` states the direct
