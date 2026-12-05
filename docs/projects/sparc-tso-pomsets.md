@@ -20,40 +20,51 @@ program-order denotation.
   their laws hold up to `Iso`.
 * `Pomset.seq` is the paper's sequential composition. It is the left operand when
   that operand is infinite and the concatenation otherwise. `Pomset.concat` is
-  the unconditional concatenation.
+  the unconditional concatenation. The two have separate laws: `concatAssoc`,
+  `concatEmpty` and `emptyConcat` hold for all operands, while `seqAssoc`,
+  `seqEmpty`, `emptySeq` and `seqCongr` are proved for `seq` by splitting on
+  finiteness of the left operands. `seq` and `concat` agree only on a finite
+  left operand (`seqOfFinite`).
 * Nothing assumes finiteness except where the paper does. The finite height
   property is stated over each event's predecessor set.
 * Language operators are semantic: `VExp.bin f`, `BExp.rel r` and `BExp.conn f`
   carry the function they apply to operand values, standing for the paper's
   open-ended `e₁ ⊙ e₂`. `while` is the constructor `Cmd.whileDo`.
-* The `δ`-identification of program orders is not built into `P_PO`; the sets
-  contain concrete pomsets and are meant up to `Iso`.
-* Deviation: global states are arbitrary partial functions `Loc → Option Val`,
-  not finite ones. Axiom Vc reads only the location being read.
+* The `δ`-identification of program orders is the explicit relation
+  `SkipEquiv`, not a quotient built into `P_PO`; the sets contain concrete
+  pomsets and are meant up to `Iso`. As in the paper's wording, it requires a
+  non-empty common `δ`-deletion, so `∅` is related to nothing, itself included.
+  Its transitivity is not claimed.
+* Global states. The paper's `Σ_PO = Loc ⇀_fin V` are finite partial maps; the
+  initial state `σ` of `TsoConsistent` is an arbitrary `Loc → Option Val`. Every
+  finite map is one, and axiom Vc reads `σ` only at the location being read, so
+  the axioms do not use finiteness. No result here assumes or proves that a
+  state is finite. The same convention is planned for the buffered states `Σ`
+  of §3.4, whose finiteness the paper also assumes.
 
 ## Coverage and dependencies
 
-Status: **done** (checked, no `sorry`), **next** (planned for the following
-slice), **open**.
+Status: **done** (checked, no `sorry`) or **open**.
 
 | # | Paper item | Depends on | Lean | Status |
 | --- | --- | --- | --- | --- |
 | 1 | Def. 2.1 pomset; identification up to isomorphism | — | `Pomset`, `Pomset.Iso`, `Iso.refl/symm/trans` | done |
 | 2 | Lower closure, `∥`, `≤`, finite height, linear pomsets | 1 | `lowerClosure`, `Incomparable`, `le`, `FiniteHeight`, `IsLinear` | done |
 | 3 | §3.2 sequential and parallel composition, `∅`, restriction, deletion | 1 | `seq`, `concat`, `par`, `empty`, `single`, `restrict`, `delete`, `induced`, `relabel` | done |
-| 4 | Laws used implicitly: `∥` comm/assoc/unit, `;` assoc/unit, congruence | 3 | `parComm`, `parAssoc`, `parEmpty`, `emptyPar`, `parCongr`, `concatAssoc`, `concatEmpty`, `emptyConcat`, `concatCongr`, `seqOfFinite`, `seqOfInfinite` | done |
+| 4 | Laws used implicitly: `∥` comm/assoc/unit; concatenation assoc/unit; congruence | 3 | `parComm`, `parAssoc`, `parEmpty`, `emptyPar`, `parCongr`, `concatAssoc`, `concatEmpty`, `emptyConcat`, `concatCongr` | done |
+| 4a | `;` versus concatenation; `;` assoc/unit/congruence for finite and infinite operands | 3 | `seqOfFinite`, `seqOfInfinite`, `seqAssoc`, `seqEmpty`, `emptySeq`, `seqCongr` | done |
 | 5 | Finite height preserved by compositions | 2, 3 | `FiniteHeight.of_iso/par/concat/seq/induced/omegaSeq` | done |
 | 5a | ω-fold sequential composition (for `I^ω`) | 3 | `omegaConcat`, `omegaSeq` | done |
 | 6 | Lists as linear pomsets; linearisations `Lin(P)` | 1 | `ofList`, `isLinear_ofList`, `IsLinearization` | done (defs) |
 | 7 | Actions `A_w`, `A_r`, `δ`, `A_b`; Def. 2.2 program order | 2 | `SparcTso.Act`, `Act.IsPo`, `ProgramOrder` | done |
 | 8 | Def. 2.3 TSO-consistency, axioms O, Va, Vb, Vc, L, S, F, J | 2, 7 | `AxO` … `AxJ`, `TsoConsistent`, `TsoConsistentSome` | done |
 | 9 | §2.2 example `(x:=2→x=2) ∥ (x:=3→x=3)` | 8 | `Example22.tso`, `tso_not_extends`, `lin_extends`, `lin_not_tso` | done |
-| 10 | Prop. 2.4 one-step extension of a TSO-consistent order | 8 | — | next |
-| 11 | Cor. 2.5 finite program orders extend to total TSO-consistent orders | 10 | — | next |
+| 10 | Prop. 2.4 one-step extension of a TSO-consistent order | 8 | — | open |
+| 11 | Cor. 2.5 finite program orders extend to total TSO-consistent orders | 10 | — | open |
 | 12 | §3.1 language: `VExp`, `BExp`, `Cmd` | — | `VExp`, `BExp`, `Cmd` | done |
 | 13 | §3.2 program-order denotation `P_PO` (expressions, commands, `while` with `I^ω`) | 3, 12 | `VExp.ppo`, `BExp.ppo`, `BExp.ppoAt`, `unrollPo`, `unrollOmegaPo`, `Cmd.ppo` | done |
 | 13a | `P_PO(c)` pomsets are program orders (Def. 2.2) | 7, 13 | `Cmd.ppo_programOrder`, `VExp.ppo_programOrder`, `BExp.ppo_programOrder` | done |
-| 14 | `δ`-identification of program orders | 3 | — | open |
+| 14 | `δ`-identification of program orders and its stated examples | 3 | `DeletesSkips`, `SkipEquiv`, `SkipEquiv.symm/refl/of_iso/skip_seq/skip_par/not_empty_right/not_skip_seq_empty` | done |
 | 15 | §3.3 buffers `β`, `split`, `⊳` (`seqit`), `P_B`, `P_T`, `P_TSO` | 3, 6, 12 | — | open |
 | 16 | §3.3.1 laws of parallel programming (`skip;c ≡ c`, assoc., `if`/`while` unfolding) | 15 | — | open |
 | 17 | §3.4 buffered states `Σ`, `≈`, footprints of actions, `⨾`, `⟦Λ⟧*`, `ζ` | 6 | — | open |

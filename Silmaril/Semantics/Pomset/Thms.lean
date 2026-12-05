@@ -8,9 +8,10 @@ import Silmaril.Proofs.Semantics.Pomset.Basic
 
 The identities the paper uses implicitly when it identifies pomsets up to
 isomorphism (arXiv:1711.00931v4, §3.2): parallel composition is commutative and
-associative with unit `∅`, concatenation is associative with unit `∅`, both are
-congruences for `Iso`, and sequential composition is concatenation on a finite
-left operand and the left operand itself otherwise. The finite height property
+associative with unit `∅`; concatenation is associative with unit `∅`; sequential
+composition is concatenation on a finite left operand and the left operand itself
+otherwise, and is separately proved associative with unit `∅` in both cases; all
+three are congruences for `Iso`. The finite height property
 is preserved by every composition. Proofs are in
 `Silmaril.Proofs.Semantics.Pomset.Basic`.
 -/
@@ -83,6 +84,31 @@ def seqOfFinite (P Q : Pomset.{u} L) (h : Finite P.E) : Iso (seq P Q) (concat P 
 /-- On an infinite left operand, `P;Q` is `P`. -/
 def seqOfInfinite (P Q : Pomset.{u} L) (h : ¬ Finite P.E) : Iso (seq P Q) P :=
   Proofs.Semantics.Pomset.seqOfInfinite P Q h
+
+/-! ### Laws of `seq`
+
+Unlike `concat`, `seq` drops its right operand when the left one is infinite; these
+laws hold in both cases. -/
+
+theorem finite_iff_of_iso {P : Pomset.{u} L} {Q : Pomset.{w} L} (e : Iso P Q) :
+    Finite P.E ↔ Finite Q.E :=
+  Proofs.Semantics.Pomset.finite_iff_of_iso e
+
+/-- Sequential composition respects isomorphism. -/
+noncomputable def seqCongr {P P' Q Q' : Pomset.{u} L} (e : Iso P P') (f : Iso Q Q') :
+    Iso (seq P Q) (seq P' Q') :=
+  Proofs.Semantics.Pomset.seqCongr e f
+
+/-- `P;∅ ≅ P`, for finite and infinite `P`. -/
+noncomputable def seqEmpty (P : Pomset.{u} L) : Iso (seq P empty) P :=
+  Proofs.Semantics.Pomset.seqEmpty P
+
+/-- `∅;P ≅ P`. -/
+def emptySeq (P : Pomset.{u} L) : Iso (seq empty P) P := Proofs.Semantics.Pomset.emptySeq P
+
+/-- `(P;Q);R ≅ P;(Q;R)`, for finite and infinite operands. -/
+noncomputable def seqAssoc (P Q R : Pomset.{u} L) : Iso (seq (seq P Q) R) (seq P (seq Q R)) :=
+  Proofs.Semantics.Pomset.seqAssoc P Q R
 
 theorem FiniteHeight.of_iso {P : Pomset.{u} L} {Q : Pomset.{w} L} (e : Iso P Q)
     (h : P.FiniteHeight) : Q.FiniteHeight :=

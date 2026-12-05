@@ -178,6 +178,66 @@ def seqOfInfinite (P Q : Pomset.{u} L) (h : ¬ Finite P.E) : Iso (seq P Q) P whe
       · simp at ha
       · exact (h ha).elim
 
+/-! ## Laws of sequential composition
+
+`seq` is not unconditionally `concat`: when the left operand is infinite it drops the
+right operand. The laws below hold up to `Iso` by splitting on finiteness. -/
+
+theorem finite_iff_of_iso {P : Pomset.{u} L} {Q : Pomset.{w} L} (e : Iso P Q) :
+    Finite P.E ↔ Finite Q.E :=
+  ⟨fun _ => Finite.of_equiv _ e.toEquiv, fun _ => Finite.of_equiv _ e.toEquiv.symm⟩
+
+instance finite_empty : Finite (empty.{u} (L := L)).E := inferInstanceAs (Finite PEmpty)
+
+theorem not_finite_concat_right {P Q : Pomset.{u} L} (h : ¬ Finite Q.E) :
+    ¬ Finite (concat P Q).E := fun hf =>
+  h (@Finite.of_injective _ _ hf (Sum.inr : Q.E → P.E ⊕ Q.E) Sum.inr_injective)
+
+theorem finite_concat {P Q : Pomset.{u} L} (hP : Finite P.E) (hQ : Finite Q.E) :
+    Finite (concat P Q).E := inferInstanceAs (Finite (P.E ⊕ Q.E))
+
+open Classical in
+noncomputable def seqCongr {P P' Q Q' : Pomset.{u} L} (e : Iso P P') (f : Iso Q Q') :
+    Iso (seq P Q) (seq P' Q') :=
+  if h : Finite P.E then
+    isoTrans (seqOfFinite P Q h)
+      (isoTrans (concatCongr e f) (isoSymm (seqOfFinite P' Q' ((finite_iff_of_iso e).1 h))))
+  else
+    isoTrans (seqOfInfinite P Q h)
+      (isoTrans e (isoSymm (seqOfInfinite P' Q' (fun h' => h ((finite_iff_of_iso e).2 h')))))
+
+open Classical in
+noncomputable def seqEmpty (P : Pomset.{u} L) : Iso (seq P empty) P :=
+  if h : Finite P.E then isoTrans (seqOfFinite P empty h) (concatEmpty P)
+  else seqOfInfinite P empty h
+
+def emptySeq (P : Pomset.{u} L) : Iso (seq empty P) P :=
+  isoTrans (seqOfFinite empty P inferInstance) (emptyConcat P)
+
+open Classical in
+noncomputable def seqAssoc (P Q R : Pomset.{u} L) : Iso (seq (seq P Q) R) (seq P (seq Q R)) :=
+  if hP : Finite P.E then
+    if hQ : Finite Q.E then
+      have hPQ : Finite (seq P Q).E :=
+        (finite_iff_of_iso (seqOfFinite P Q hP)).2 (finite_concat hP hQ)
+      isoTrans (seqOfFinite _ R hPQ)
+        (isoTrans (concatCongr (seqOfFinite P Q hP) (isoRefl R))
+          (isoTrans (concatAssoc P Q R)
+            (isoTrans (concatCongr (isoRefl P) (isoSymm (seqOfFinite Q R hQ)))
+              (isoSymm (seqOfFinite P _ hP)))))
+    else
+      have hPQ : ¬ Finite (seq P Q).E := fun hf =>
+        not_finite_concat_right hQ ((finite_iff_of_iso (seqOfFinite P Q hP)).1 hf)
+      isoTrans (seqOfInfinite _ R hPQ)
+        (isoTrans (seqOfFinite P Q hP)
+          (isoTrans (concatCongr (isoRefl P) (isoSymm (seqOfInfinite Q R hQ)))
+            (isoSymm (seqOfFinite P _ hP))))
+  else
+    have hPQ : ¬ Finite (seq P Q).E := fun hf =>
+      hP ((finite_iff_of_iso (seqOfInfinite P Q hP)).1 hf)
+    isoTrans (seqOfInfinite _ R hPQ)
+      (isoTrans (seqOfInfinite P Q hP) (isoSymm (seqOfInfinite P _ hP)))
+
 /-! ## Finite height and linearity -/
 
 theorem finiteHeight_of_iso {P : Pomset.{u} L} {Q : Pomset.{w} L} (e : Iso P Q)
