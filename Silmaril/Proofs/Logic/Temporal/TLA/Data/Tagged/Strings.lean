@@ -81,4 +81,28 @@ theorem string_eq_integer_tuple_iff {s : String} {ns : List Int} :
   · rintro ⟨rfl, rfl⟩
     rfl
 
+/-- In-domain `SubSeq` of a decoded string is the decoded substring. -/
+theorem subSeq_string (policy : Unspecified.{u}) (s : String) {m n : Int} (lo : 1 ≤ m)
+    (hi : n ≤ s.length) (ordered : m ≤ n + 1) :
+    Value.subSeq policy (Value.string s) m n =
+      Value.string (String.ofList ((s.toList.drop (m - 1).toNat).take (n + 1 - m).toNat)) := by
+  rw [Value.string, Value.subSeq_tuple policy _ lo (by rw [List.length_map, String.length_toList]; exact hi)
+    ordered]
+  simp [Value.string, List.map_drop, List.map_take]
+
+theorem concatBody_string (policy : Unspecified.{u}) (s t : String) :
+    Value.concatBody policy (Value.string s) (Value.string t) s.length t.length =
+      Value.string (s ++ t) := by
+  have := Value.concatBody_tuple policy (s.toList.map Value.character) (t.toList.map Value.character)
+  simpa [Value.string, String.toList_append, String.length_toList] using this
+
+theorem tuple_integer_not_mem_strings {r : Repertoire} (xs ys : List Value.{u}) (n : Int) :
+    ¬ (SetData.strings r).mem (Value.tuple (xs ++ Value.integer n :: ys)) := by
+  rw [mem_strings]
+  rintro ⟨s, h, -⟩
+  have hn : Value.integer n ∈ s.toList.map Value.character := by
+    rw [string_eq_tuple_iff.mp h]; simp
+  obtain ⟨c, -, hc⟩ := List.mem_map.mp hn
+  exact character_ne_integer c n hc
+
 end Silmaril.Logic.Temporal.TLA.Data.Tagged.StringProofs

@@ -62,6 +62,25 @@ theorem SetData.string_mem_strings_iff_firstOutside {r : Repertoire} {s : String
 theorem SetData.empty_string_mem_strings (r : Repertoire) : (strings r).mem (Value.string.{u} "") :=
   string_mem_strings.mpr (by simp)
 
+/-- `Seq(Char)` is closed under concatenation of decoded strings. -/
+theorem SetData.append_mem_strings {r : Repertoire} {s t : String}
+    (hs : (strings r).mem (Value.string.{u} s)) (ht : (strings r).mem (Value.string.{u} t)) :
+    (strings r).mem (Value.string.{u} (s ++ t)) := by
+  simp only [string_mem_strings, String.toList_append, List.mem_append] at *
+  exact fun c h => h.elim (hs c) (ht c)
+
+/-- Every contiguous substring of a member is a member. -/
+theorem SetData.substring_mem_strings {r : Repertoire} {s : String}
+    (hs : (strings r).mem (Value.string.{u} s)) (a b : Nat) :
+    (strings r).mem (Value.string.{u} (String.ofList ((s.toList.drop a).take b))) :=
+  string_mem_strings.mpr fun c hc => string_mem_strings.mp hs c
+    (List.mem_of_mem_drop (List.mem_of_mem_take (by simpa using hc)))
+
+/-- A tuple with an integer position, such as `"ab" \o <<1>>`, is in no `STRING`. -/
+theorem SetData.tuple_integer_not_mem_strings {r : Repertoire} (xs ys : List Value.{u}) (n : Int) :
+    ¬ (strings r).mem (Value.tuple (xs ++ Value.integer n :: ys)) :=
+  StringProofs.tuple_integer_not_mem_strings xs ys n
+
 namespace Value
 
 /-- `STRING` is the reference `Seq(Char)`. -/
@@ -84,6 +103,27 @@ theorem string_eq_integer_tuple_iff {s : String} {ns : List Int} :
 @[simp] theorem len_string (invalid : SequencePolicy.{u}) (s : String) :
     len invalid (string s) = integer s.length := by
   rw [string, len_tuple, List.length_map, String.length_toList]
+
+/-! The pinned `Len`, `\o` and `SubSeq` bodies on decoded strings. These are
+the reference values: a string is a tuple of characters (§16.1.10). -/
+
+/-- The pinned `Len` choice of a decoded string is its character count. -/
+@[simp] theorem lenChoice_string (policy : Unspecified.{u}) (choice : Data.ChoicePolicy Value.{u})
+    (s : String) : lenChoice policy choice (string s) = integer s.length := by
+  rw [string, lenChoice_tuple, List.length_map, String.length_toList]
+
+/-- The pinned `\o` body on two decoded strings is the decoded concatenation. -/
+theorem concatBody_string (policy : Unspecified.{u}) (s t : String) :
+    concatBody policy (string s) (string t) s.length t.length = string (s ++ t) :=
+  StringProofs.concatBody_string policy s t
+
+/-- In-domain `SubSeq`, `1 ≤ m ≤ n + 1 ≤ Len(s) + 1`, of a decoded string is
+the decoded substring of `n + 1 - m` characters from position `m`. -/
+theorem subSeq_string (policy : Unspecified.{u}) (s : String) {m n : Int} (lo : 1 ≤ m)
+    (hi : n ≤ s.length) (ordered : m ≤ n + 1) :
+    subSeq policy (string s) m n =
+      string (String.ofList ((s.toList.drop (m - 1).toNat).take (n + 1 - m).toNat)) :=
+  StringProofs.subSeq_string policy s lo hi ordered
 
 end Value
 
