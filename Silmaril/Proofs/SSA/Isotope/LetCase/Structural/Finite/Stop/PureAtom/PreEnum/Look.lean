@@ -7,6 +7,9 @@ public import Silmaril.Proofs.SSA.Isotope.LetCase.Syntactic.OpenReflection
 
 /-! # Proofs: looking up a typed truth table
 
+The entry type `O` of a table is any type; `tabTyOf O A` is the table type.
+`ETy.tabTy Out A` is the case `O = Out.ty`.
+
 Signature-independent facts about enumeration literals, table terms, entry
 projections and the lookup `look A x`:
 - substitution and lifting: literals are closed, `look` commutes with
@@ -100,7 +103,7 @@ end Syntax
 
 section Typing
 
-variable {Out : ETy}
+variable {O : Ty α}
 
 theorem lit_typed {n : Nat} {β : BoundCtx (Ty α) n} {A : ETy} (p : A.Idx) :
     HasType Φ Γ₀ β (lit p) (A.ty (α := α)) := by
@@ -110,13 +113,13 @@ theorem lit_typed {n : Nat} {β : BoundCtx (Ty α) n} {A : ETy} (p : A.Idx) :
   | inr p ih => exact .inr ih
 
 theorem tableTm_typed {n : Nat} {β : BoundCtx (Ty α) n} : (A : ETy) →
-    {f : A.Idx → Tm Empty Φ n} → (∀ p, HasType Φ Γ₀ β (f p) (Out.ty (α := α))) →
-    HasType Φ Γ₀ β (tableTm A f) (tabTy (α := α) Out A)
+    {f : A.Idx → Tm Empty Φ n} → (∀ p, HasType Φ Γ₀ β (f p) O) →
+    HasType Φ Γ₀ β (tableTm A f) (tabTyOf O A)
   | .one, _, h => h .here
   | .sum A B, _, h => .pair (tableTm_typed A (fun p => h (.inl p))) (tableTm_typed B (fun p => h (.inr p)))
 
 theorem proj_typed {n : Nat} {β : BoundCtx (Ty α) n} {A : ETy} (p : A.Idx) {y : Tm Empty Φ n}
-    (h : HasType Φ Γ₀ β y (tabTy (α := α) Out A)) : HasType Φ Γ₀ β (proj p y) (Out.ty (α := α)) := by
+    (h : HasType Φ Γ₀ β y (tabTyOf O A)) : HasType Φ Γ₀ β (proj p y) O := by
   induction p generalizing y with
   | here => exact h
   | inl p ih => exact ih (.let₂ h .bv)
@@ -124,8 +127,8 @@ theorem proj_typed {n : Nat} {β : BoundCtx (Ty α) n} {A : ETy} (p : A.Idx) {y 
 
 /-- `look A x` has the entry type. -/
 theorem look_typed : (A : ETy) → {n : Nat} → {γ : BoundCtx (Ty α) (n + 1)} →
-    {x : Tm Empty Φ (n + 1)} → HasType Φ Γ₀ γ x (tabTy (α := α) Out A) →
-    γ.get 0 = A.ty → HasType Φ Γ₀ γ (look A x) (Out.ty (α := α))
+    {x : Tm Empty Φ (n + 1)} → HasType Φ Γ₀ γ x (tabTyOf O A) →
+    γ.get 0 = A.ty → HasType Φ Γ₀ γ (look A x) O
   | .one, _, _, _, hx, _ => hx
   | .sum A B, _, γ, x, hx, h0 => by
     have hy : HasType Φ Γ₀ γ (.bv 0) (ETy.ty (α := α) (.sum A B)) := h0 ▸ .bv
@@ -135,7 +138,7 @@ end Typing
 
 section Equiv
 
-variable {ε : Type} [HasEff Φ ε] {pe : ε} {Out : ETy}
+variable {ε : Type} [HasEff Φ ε] {pe : ε} {O : Ty α}
 
 omit [HasTy Φ (Ty α)] in
 theorem lit_pure {n : Nat} {A : ETy} (p : A.Idx) : Pure pe (lit p : Tm Empty Φ n) := by
@@ -152,8 +155,8 @@ theorem tableTm_pure {n : Nat} : (A : ETy) → {f : A.Idx → Tm Empty Φ n} →
 
 /-- Entry projection is a congruence. -/
 theorem proj_congr {n : Nat} {β : BoundCtx (Ty α) n} {A : ETy} (p : A.Idx) {y y' : Tm Empty Φ n}
-    (h : Equiv pe Γ₀ β y y' (tabTy (α := α) Out A)) :
-    Equiv pe Γ₀ β (proj p y) (proj p y') (Out.ty (α := α)) := by
+    (h : Equiv pe Γ₀ β y y' (tabTyOf O A)) :
+    Equiv pe Γ₀ β (proj p y) (proj p y') O := by
   induction p generalizing y y' with
   | here => exact h
   | inl p ih => exact ih (.let₂ h (.refl .bv))
@@ -162,19 +165,19 @@ theorem proj_congr {n : Nat} {β : BoundCtx (Ty α) n} {A : ETy} (p : A.Idx) {y 
 /-- **The entry of a pure table term at `p` is the term given for `p`.** -/
 theorem proj_table {n : Nat} {β : BoundCtx (Ty α) n} : {A : ETy} → (p : A.Idx) →
     {f : A.Idx → Tm Empty Φ n} → (∀ q, Pure pe (f q)) →
-    (∀ q, HasType Φ Γ₀ β (f q) (Out.ty (α := α))) →
-    Equiv pe Γ₀ β (proj p (tableTm A f)) (f p) (Out.ty (α := α))
+    (∀ q, HasType Φ Γ₀ β (f q) O) →
+    Equiv pe Γ₀ β (proj p (tableTm A f)) (f p) O
   | .one, .here, _, _, hf => .refl (hf .here)
   | .sum A B, .inl p, f, hp, hf => by
     have fst := Syntactic.OpenReflectionProofs.fst_pair pe
-      (tableTm_typed (Out := Out) A (fun q => hf (.inl q)))
-      (tableTm_typed (Out := Out) B (fun q => hf (.inr q)))
+      (tableTm_typed (O := O) A (fun q => hf (.inl q)))
+      (tableTm_typed (O := O) B (fun q => hf (.inr q)))
       (tableTm_pure A (fun q => hp (.inl q))) (tableTm_pure B (fun q => hp (.inr q)))
     exact (proj_congr p fst).trans (proj_table p (fun q => hp (.inl q)) (fun q => hf (.inl q)))
   | .sum A B, .inr p, f, hp, hf => by
     have snd := Syntactic.OpenReflectionProofs.snd_pair pe
-      (tableTm_typed (Out := Out) A (fun q => hf (.inl q)))
-      (tableTm_typed (Out := Out) B (fun q => hf (.inr q)))
+      (tableTm_typed (O := O) A (fun q => hf (.inl q)))
+      (tableTm_typed (O := O) B (fun q => hf (.inr q)))
       (tableTm_pure A (fun q => hp (.inl q))) (tableTm_pure B (fun q => hp (.inr q)))
     exact (proj_congr p snd).trans (proj_table p (fun q => hp (.inr q)) (fun q => hf (.inr q)))
 
@@ -201,20 +204,20 @@ theorem branch_instantiate {n : Nat} {A : ETy} (F : Tm Empty Φ (n + 1))
 input, then `F ≡ look A x`, derivably at any purity test. -/
 theorem look_equiv : (A : ETy) → {m : Nat} → {γ : BoundCtx (Ty α) m} →
     {F : Tm Empty Φ (m + 1)} → {x : Tm Empty Φ m} →
-    HasType Φ Γ₀ (γ.snoc A.ty) F (Out.ty (α := α)) → HasType Φ Γ₀ γ x (tabTy (α := α) Out A) →
-    (∀ p : A.Idx, Equiv pe Γ₀ γ (proj p x) (F.instantiate (lit p)) (Out.ty (α := α))) →
-    Equiv pe Γ₀ (γ.snoc A.ty) F (look A x.lift) (Out.ty (α := α))
+    HasType Φ Γ₀ (γ.snoc A.ty) F O → HasType Φ Γ₀ γ x (tabTyOf O A) →
+    (∀ p : A.Idx, Equiv pe Γ₀ γ (proj p x) (F.instantiate (lit p)) O) →
+    Equiv pe Γ₀ (γ.snoc A.ty) F (look A x.lift) O
   | .one, _, _, F, x, hF, _, hx => by
     have unit := Stop.Pure.PureProofs.equiv_of_allTrue (pe := pe) (unit_replay hF)
     exact unit.trans ((hx .here).symm.lift)
   | .sum A B, _, γ, F, x, hF, hxT, hx => by
     have split := Stop.Pure.PureProofs.equiv_of_allTrue (pe := pe) (split_slot hF)
-    have hL : HasType Φ Γ₀ (γ.snoc A.ty) (specialize F (.inl (.bv 0))) (Out.ty (α := α)) :=
+    have hL : HasType Φ Γ₀ (γ.snoc A.ty) (specialize F (.inl (.bv 0))) O :=
       hF.bsubst (fun i => by
         cases i using Fin.cases with
         | zero => exact .inl .bv
         | succ j => exact .bv)
-    have hR : HasType Φ Γ₀ (γ.snoc B.ty) (specialize F (.inr (.bv 0))) (Out.ty (α := α)) :=
+    have hR : HasType Φ Γ₀ (γ.snoc B.ty) (specialize F (.inr (.bv 0))) O :=
       hF.bsubst (fun i => by
         cases i using Fin.cases with
         | zero => exact .inr .bv
