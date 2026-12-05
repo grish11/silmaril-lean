@@ -163,6 +163,35 @@ def funcValue : Module Loc := [
   "(type $<func:id> (func (param $x i32) (result i32)))",
   "(elem declare func $id)"]
 
+/-! Module-level checks: each module below is rejected by `wax` v0.3.0 with the quoted
+message, and by `lowerModule` with the same one (corpus `tests/wax-full/cases`). -/
+
+def rejectsWith (m : Module Loc) (msg : String) : Bool :=
+  match lowerModule m with
+  | .error e => e == msg
+  | .ok _ => false
+
+def fnE (n : String) (attrs : List Attribute) (ps : List (String × ValType) := []) (rs : List ValType := []) :
+    Located (ModuleField Loc) :=
+  fld (.func (id n) none (some (sig ps rs)) (none, rs.map fun _ => int "0") attrs)
+
+#guard rejectsWith [fnE "a" [attr "export" (str "f")], fnE "b" [attr "export" (str "f")]]
+  "There is already an export of name 'f'"
+#guard rejectsWith [fnE "a" [attr "start"], fnE "b" [attr "start"]]
+  "A module can have at most one start function"
+#guard rejectsWith [fnE "init" [attr "start"] [("x", .i32)]]
+  "The start function must have no parameters and no results"
+#guard rejectsWith [fnE "f" [attr "optimization" (int "3")]]
+  "The '#[optimization]' attribute needs a '#[priority = n]'."
+#guard rejectsWith [fnE "f" [attr "likely"]] "Unknown annotation 'likely'."
+#guard rejectsWith [fld (.typeAlias (id "i32") .i64)] "'i32' is a reserved built-in type name."
+#guard rejectsWith [fld (.memory (id "m") .i32 (some (2, some 1)) none false [] [])]
+  "maximum size should be larger than the minimal size"
+#guard rejectsWith [fld (.memory (id "m") .i32 (some (1, none)) none true [] [])]
+  "A shared memory must have a maximum size"
+#guard rejectsWith [fnE "g" [] [] [.i32], fld (.global (id "k") false (some .i32) (e (.call (get "g") [])) [])]
+  "0-0: Only constant expressions are allowed here."
+
 -- An unsupported field is reported, not dropped; a type error names its location.
 #guard ((lowerModule (demo ++ [fld (.data none .passive [] [])])).toOption).isNone
 #guard match lowerModule [fld (.func (id "f") none (some (sig [] [.i32])) (none, [flt "1.5"]) [])] with

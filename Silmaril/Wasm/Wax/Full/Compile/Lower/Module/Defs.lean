@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Wasm.Wax.Full.Compile.Lower.Registry.Defs
 public import Silmaril.Wasm.Wax.Full.Compile.Target.Walk.Defs
+public import Silmaril.Wasm.Wax.Full.Compile.Lower.Check.Defs
 
 @[expose] public section
 
@@ -228,6 +229,7 @@ def synthesizedFields (remap : String → String) (sigs : List (String × FuncTy
 
 /-- `module_`: elaborate and lower a whole module. -/
 def lowerModule (m : Module Loc) (opts : ModuleOptions := {}) : Except String Text.Module := do
+  Check.checkModule m
   let (types, env0) ← collectEnv m
   let cfg := configFor (funcRefsOf m)
   let remap : String → String := id
@@ -255,6 +257,8 @@ def lowerModule (m : Module Loc) (opts : ModuleOptions := {}) : Except String Te
           | some t => do let it ← resolveValType f.loc t; checkWith (mkHooks cfg) f.loc c it; pure it
           | none => resolveOmitted f.loc c
         let store := (← get).store
+        if let .error e := Check.constant ⟨store, {}⟩ (env.globals.map fun (g, m, _) => (g, m)) i' then
+          fail f.loc e
         match ((lowerWith Lower.lanes i').run ⟨store, {}⟩).run {} with
         | .ok (code, _) => pure ((typ.getD ity.toValType), code)
         | .error e => fail f.loc e
