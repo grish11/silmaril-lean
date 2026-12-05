@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Wasm.Wax.Full.Compile.Wat.Render.Defs
 public import Silmaril.Wasm.Wax.Full.Compile.Text.Aliases.Defs
+public import Silmaril.Wasm.Wax.Full.Compile.Text.DeclareRefs.Defs
 
 @[expose] public section
 
@@ -15,8 +16,9 @@ public import Silmaril.Wasm.Wax.Full.Compile.Text.Aliases.Defs
 There are two output modes:
 * `Mode.wax` prints what upstream prints, Wax extensions included: `(@type $a)` uses and
   definitions, `(@feature …)`, `(@string …)` and `(@if …)`.
-* `Mode.plain` prints standard WAT, with no Wax-only syntax. Aliases are expanded
-  (`Aliases.expand`). `(@feature …)` is dropped; it changes only the `target_features`
+* `Mode.plain` prints standard WAT, with no Wax-only syntax, as `wax --desugar` does.
+  Aliases are expanded (`Aliases.expand`), and functions referenced only from bodies are
+  declared (`Resolve.declareRefs`), which strict reference validation requires. `(@feature …)` is dropped; it changes only the `target_features`
   custom section. `(@string …)` and `(@if …)`, which plain WAT cannot express without
   resolving them, are errors. The `(@metadata.code.…)` annotations are kept: they are the
   branch-hinting and compilation-hints proposals' own text format, which standard
@@ -220,7 +222,7 @@ where
 
 /-- `prepare`: a module in the given mode, each line ended by a newline. -/
 def renderModule (mode : Mode) (m : Target.Text.Module) : Except String String := do
-  let m ← if mode = .plain then Aliases.expand m else pure m
+  let m ← if mode = .plain then Aliases.expand (Resolve.declareRefs m) else pure m
   let ls ← match m.name with
     | none => (m.fields.mapM (fieldLines mode 0)).map List.flatten
     | some n => do
