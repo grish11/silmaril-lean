@@ -2407,13 +2407,18 @@ canonical `PyCell_Type`, also produced by the explicitly provisioned stock
 [`tuplesubscript`](https://github.com/python/cpython/blob/v3.13.5/Objects/tupleobject.c#L765-L775),
 [`object_get_class`](https://github.com/python/cpython/blob/v3.13.5/Objects/typeobject.c#L6304-L6308)).
 The Seeded module adapter still refuses the closure observation instruction.
-Arbitrary index calls, slice indices, cell content observations, cell
-construction, and using this token as a native base are outside the profile.
+Arbitrary index calls, slice indices, cell content observations, and cell
+construction are outside the profile. In the protected local class route,
+a singleton holding this exact token has stock metaclass `type` but lacks
+`Py_TPFLAGS_BASETYPE`. After the body, `best_base` rejects it with
+`TypeError: type 'cell' is not an acceptable base type`, before allocation
+or publication. This does not admit mixed base vectors or other builders.
 
 With the explicit stock profile, both unchanged whole fixtures compile.
-`testclasses5.py` binds the class on line 23 and stops in the protected class
-construction triggered by line 24; `testclasses6.py` still stops at the
-native generator invocation triggered by line 9, before its line-21
-observation. The scripts `check-python-closure-observation.py` and
+`testclasses5.py` completes in Ordinary: it binds the observed class on
+line 23 and catches the singleton base error from line 24. Without the
+prepared stock manifest the whole source still fails compilation.
+`testclasses6.py` still stops at the native generator invocation triggered
+by line 9, before its line-21 observation. The scripts `check-python-closure-observation.py` and
 `check-python-stock-types.py` compare identity, reached effects, index errors,
 and exact fixture prefixes against stock CPython 3.13.5.

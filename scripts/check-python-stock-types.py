@@ -119,6 +119,19 @@ private def stockTypesCheck (label mode : String) (source shadow : Source.Module
         | .raised value => runtimeView value
         | .assertionError => errorView (.empty .assertionError)
         | other => toJson (reprStr other)
+      if label == "pin_5_whole" then
+        unless (reached.globals "A").isNone do throw (IO.userError "published rejected local class")
+        let heap := reached.heap
+        let tags := (List.range heap.next).map heap.contents
+        unless tags.countP (fun | some (.closureTupleData [_]) => true | _ => false) == 1 &&
+            tags.countP (fun | some (.collectedTuple _) => true | _ => false) == 9 &&
+            !(tags.any (fun | some (.linkedClass _) => true | _ => false)) do
+          throw (IO.userError "unexpected closure, collector or class allocation")
+        match heap.contents (heap.next - 1) with
+        | some (.collectedTuple tuple) =>
+          unless heap.hasCollectedTuple tuple && tuple.first == .classRef .cell && tuple.rest.isEmpty do
+            throw (IO.userError "final collector did not retain the exact cell class")
+        | _ => throw (IO.userError "missing final collector")
       let ordinary := stockTypesView label reached.heap reached.globals error
       let seeded := Seeded.run space compiled
       let error := match seeded.completion with
@@ -177,7 +190,7 @@ def observe(source, profile, label):
     result = dict(error=error, bindings={name: view(space.get(name)) for name in NAMES})
     if label.endswith('starred_keeps_collector_alias'):
         export = label.split('_', 1)[0]
-        cls = {'builtin': types.BuiltinFunctionType, 'slice': slice}.get(export)
+        cls = {'builtin': types.BuiltinFunctionType, 'slice': slice, 'cell': types.CellType}.get(export)
         if cls is None:
             cls = getattr(types, export)
         assert all(type(space[name]) is tuple and space[name][0] is cls for name in ('items', 'retained', 'selected'))
@@ -388,6 +401,32 @@ make()
             'def keep(first, second): return second\nselected = keep(switch(), slice)\n',
             'stock', None, 'ordinary', 0),
     })
+    observed_cell = '''def factory():
+ x = 5
+ def capture(): return x
+ return capture
+selected = factory().__closure__[0].__class__
+'''
+    replace_filter = reraise.removesuffix('make()\n') + 'TypeError = NameError\nmake()\n'
+    cases.update({
+        'cell_observed_caught_without_publication': (observed_cell + local_class, 'stock', None, 'ordinary', 2),
+        'cell_observed_reraise_exact': (observed_cell + reraise, 'stock', None, 'ordinary', 2),
+        'cell_observed_body_error_wins': (observed_cell + body_failure, 'stock', None, 'ordinary', 2),
+        'cell_observed_module_name_error_wins': (observed_cell + body_failure, 'no_module_name', None, 'ordinary', 2),
+        'cell_observed_filter_lookup_is_live': (observed_cell + replace_filter, 'stock', None, 'ordinary', 2),
+        'cell_observed_invalid_filter_is_live': (observed_cell + replace_filter.replace('TypeError = NameError', 'TypeError = 4'),
+            'stock', None, 'ordinary', 2),
+        'cell_starred_keeps_collector_alias': (observed_cell + pack + 'items = pack(selected)\nretained = items\n'
+            'selected = pack(selected)\n' + starred.replace('*items', '*retained').replace('  raise\n', '  saved = A\n'),
+            'stock', None, 'ordinary', 4),
+        'cell_saved_class_alias_survives_rebinding': (observed_cell + pack + 'old = selected\nclass cell: pass\n'
+            'selected = cell\nitems = pack(old)\n' + starred, 'stock', None, 'ordinary', 4),
+        'cell_same_spelling_is_eligible': (observed_cell + 'class cell: pass\nselected = cell\n' + local_class,
+            'stock', None, 'ordinary', 4),
+        'cell_token_from_export_also_rejected': (held + 'selected = held.CellType\n' + reraise, 'stock', *normal),
+        'cell_mixed_vector_refused': (observed_cell + pack + 'items = pack(selected, object)\n' + starred,
+            'stock', 'unsupportedClass', 'ordinary', 3),
+    })
     for number, sha in PINS.items():
         raw = (args.corpus / f'tests/python/programs/original/k-python/programs/testclasses{number}.py').read_bytes()
         assert hashlib.sha256(raw).hexdigest() == sha
@@ -409,11 +448,13 @@ make()
             cases[f'pin_{number}_through_{end}'] = (prefix.decode('ascii'), 'stock', expected, runner, cells)
             if number == 5 and end == 16:
                 cases['pin_5_through_16_no_slice'] = (prefix.decode('ascii'), 'no_slice', None, 'ordinary', 7)
-        expected, runner, cells = ('unsupportedClass', 'ordinary', 11) if number == 5 else (
+        expected, runner, cells = (None, 'ordinary', 11) if number == 5 else (
             'unsupportedPreparedCall', 'both', 0)
         cases[f'pin_{number}_whole'] = (raw.decode('ascii'), 'stock', expected, runner, cells)
         cases[f'pin_{number}_whole_without_profile'] = (raw.decode('ascii'), 'none',
             'localModulesRequired', 'compile', 0)
+        if number == 5:
+            cases['pin_5_whole_no_slice'] = (raw.decode('ascii'), 'no_slice', None, 'ordinary', 7)
     stock, snippets = {}, []
     for index, (label, (source, profile, _, _, _)) in enumerate(cases.items()):
         stock[label] = observe(source, profile, label)
@@ -437,7 +478,7 @@ make()
                     fault.endswith('.ModuleFailure.unsupported'))), (label, kind, row, expected)
                 if label.startswith('pin_'):
                     assert result['bindings']['types'] == 'stock types', (label, kind, row)
-                    assert result['bindings']['CellType'] == ('cell class' if label == 'pin_5_whole' else None), row
+                    assert result['bindings']['CellType'] is None, row
                 if label == 'unmodeled_existing_export_is_not_missing':
                     assert result['bindings']['selected'] == 17, row
                 if label.startswith(('base_', 'builtin_mixed_')) or label.endswith('_mixed_vector_refused'):
@@ -448,7 +489,7 @@ make()
                     # The existing builder profile retains the defined notCallable tag.
                     assert stock[label]['error'] == ['TypeError', "'int' object is not callable"]
                     reference = dict(reference, error='Silmaril.Languages.Python.Core.Closure.RuntimeError.notCallable')
-                if label == 'base_invalid_filter_replaces_pending_error':
+                if label in ('base_invalid_filter_replaces_pending_error', 'cell_observed_invalid_filter_is_live'):
                     assert stock[label]['error'] == ['TypeError', 'catching classes that do not inherit from BaseException is not allowed']
                     reference = dict(reference, error='Silmaril.Languages.Python.Core.Closure.RuntimeError.invalidHandlerClass')
                 assert result == reference, (label, kind, result, reference)
@@ -494,8 +535,20 @@ make()
         assert stock[label]['bindings']['entered'] == 17 and stock[label]['bindings']['marker'] == 7
     assert stock['slice_constructor_refused']['error'] is None
     assert stock['pin_5_through_16_no_slice']['error'] == ['NameError', "name 'slice' is not defined"]
+    assert stock['pin_5_whole_no_slice'] == stock['pin_5_through_16_no_slice']
     assert stock['pin_5_through_23']['bindings']['CellType'] == 'cell class'
-    assert stock['pin_5_whole']['error'] is None
+    cell_error = ['TypeError', "type 'cell' is not an acceptable base type"]
+    for label in ('cell_observed_reraise_exact', 'cell_observed_filter_lookup_is_live',
+                  'cell_token_from_export_also_rejected', 'cell_saved_class_alias_survives_rebinding'):
+        assert stock[label]['error'] == cell_error and stock[label]['bindings']['marker'] == 7
+    assert stock['cell_observed_body_error_wins']['error'] == ['NameError', "name 'missing_body' is not defined"]
+    assert stock['cell_observed_module_name_error_wins']['error'] == ['NameError', "name '__name__' is not defined"]
+    for label in ('cell_observed_caught_without_publication', 'cell_starred_keeps_collector_alias'):
+        assert stock[label]['bindings']['entered'] == 17 and stock[label]['bindings']['marker'] == 7
+    assert stock['cell_starred_keeps_collector_alias']['tuple_identity'] == [True, False]
+    assert stock['cell_same_spelling_is_eligible']['bindings']['entered'] == 'A'
+    assert stock['cell_same_spelling_is_eligible']['bindings']['marker'] == 8
+    assert stock['pin_5_whole']['error'] is None and stock['pin_5_whole']['bindings']['CellType'] == 'cell class'
     assert stock['pin_6_whole']['error'] == ['AssertionError', '']
     args.output.write_text(json.dumps(dict(stock=stock, lean=rows, pins=PINS, prefixes=PREFIXES),
                                       indent=2, sort_keys=True) + '\n')
