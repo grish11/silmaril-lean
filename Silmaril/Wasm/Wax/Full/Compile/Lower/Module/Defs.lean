@@ -91,6 +91,9 @@ def importDesc (remap : String → String) (d : ImportDecl) : Text.ImportDesc ×
   | .memory a l p sh => (.memory (limitsOf a l p sh), .memory)
   | .table a rt l => (.table ⟨limitsOf a l none false, refType remap rt⟩, .table)
 
+/-- The synthesized `<string>` type: `(array (mut i8))`, final. -/
+def stringType : SubType := ⟨.array ⟨true, .packed .i8⟩, none, true, none, none⟩
+
 /-- The module-wide environment of a module, in source order. Global types that need
 inference are filled in by `lowerModule` as it goes. -/
 def collectEnv (fields : List (Located (ModuleField Loc))) : Except String (List (String × SubType) × ModuleEnv) := do
@@ -138,6 +141,13 @@ def collectEnv (fields : List (Located (ModuleField Loc))) : Except String (List
     | .elem n rt _ _ _ => env := { env with elems := env.elems ++ [(n.desc, rt)] }
     | .data (some n) _ _ _ => env := { env with datas := env.datas ++ [n.desc] }
     | _ => pure ()
+  -- `<string>`: the type of an untyped string literal, a final `(array (mut i8))` alone
+  -- in its group, synthesized only when no declared type is one (the gc lane builds
+  -- strings with the last such type).
+  let groups := fields.filterMap fun f => match f.desc with | .type_ r => some r | _ => none
+  let declared := Elab.GC.TypeTable.ofRecTypes groups
+  unless declared.any (Elab.GC.isDefaultString declared ·.name) do
+    types := types ++ [("<string>", stringType)]
   return (types, { env with types })
 
 def liftDiag {α : Type} (e : Except Diag α) : Except String α :=
@@ -231,8 +241,12 @@ def synthesizedFields (remap : String → String) (sigs : List (String × FuncTy
     (fields : List Text.ModuleField) : List Text.ModuleField :=
   let insns := fields.flatMap fieldInstrs
   -- Both lists come out in the reference's hash-table traversal order (`HashOrder`).
-  let referenced := HashOrder.foldOrder ((insns.flatMap typeRefs).filter (·.startsWith "<func:"))
+  let referenced := HashOrder.foldOrder ((insns.flatMap typeRefs).filter
+    fun n => n.startsWith "<func:" || n == "<string>")
   let extra := referenced.filterMap fun n =>
+    if n == "<string>" then
+      some (.types #[(some n, { typ := .array (fieldType remap ⟨true, .packed .i8⟩), supertype := none, final := true })])
+    else
     let f := ((n.drop 6).dropEnd 1).toString
     (sigs.lookup f).map fun sg =>
       Text.ModuleField.types #[(some n, { typ := .func (funcType remap sg), supertype := none, final := true })]
@@ -403,11 +417,15 @@ def lowerModule (m : Module Loc) (opts : ModuleOptions := {}) : Except String Te
       out := out ++ [field] ++ startFields n.desc attrs ++ guarded
     | .global n mutable typ init attrs =>
       let ((ty, code), _) ← liftDiag <| Elab.run env do
-        let i' ← elabWith cfg init
-        let c ← one i'
-        let ity ← match typ with
-          | some t => do let it ← resolveValType f.loc t; checkWith (mkHooks cfg) f.loc c it; pure it
-          | none => resolveOmitted f.loc c
+        -- An annotated global's initializer is typed in check position against the
+        -- annotation, as a `let` binding's is.
+        let (i', ity) ← match typ with
+          | some t => do
+            let it ← resolveValType f.loc t
+            pure (← elabCheckedWith cfg it init, it)
+          | none => do
+            let i' ← elabWith cfg init
+            pure (i', ← resolveOmitted f.loc (← one i'))
         let store := (← get).store
         if let .error e := Check.constant ⟨store, {}⟩ (env.globals.map fun (g, m, _) => (g, m)) i' then
           fail f.loc e

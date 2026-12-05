@@ -23,6 +23,7 @@ along finite `;` and along `∥` of closed pairings.
 namespace Silmaril.Proofs.Semantics.SparcTso.Unbuffer
 
 open Silmaril.Semantics Silmaril.Semantics.SparcTso Silmaril.Semantics.Pomset
+open Silmaril.Semantics.SparcTso.BufPairing
 
 universe v w
 
@@ -71,21 +72,18 @@ def liftRelCongr {r : α → α → Prop} {r' : α' → α' → Prop} {s : β �
   ⟨Equiv.sumCongr e₁.toEquiv e₂.toEquiv, by
     rintro (a | a) (b | b) <;> simp [e₁.map_rel_iff, e₂.map_rel_iff]⟩
 
-/-- The order of `Fin n`. -/
-def finLt (n : ℕ) (i j : Fin n) : Prop := i < j
-
 /-- `Fin m ⊕ₗ Fin n ≃r Fin (m + n)`. -/
-def finAppend (m n : ℕ) : Sum.Lex (finLt m) (finLt n) ≃r finLt (m + n) :=
+def finAppend (m n : ℕ) : Sum.Lex (idxLt m) (idxLt n) ≃r idxLt (m + n) :=
   ⟨finSumFinEquiv, by
-    unfold finLt
+    unfold idxLt
     rintro (a | a) (b | b) <;>
       simp only [finSumFinEquiv_apply_left, finSumFinEquiv_apply_right, Sum.lex_inl_inl,
         Sum.lex_inr_inr, Fin.lt_def, Fin.val_castAdd, Fin.val_natAdd] <;>
       simp [Sum.Lex.sep] <;> omega⟩
 
 /-- `Fin m ≃r Fin n` for `m = n`. -/
-def finCast {m n : ℕ} (h : m = n) : finLt m ≃r finLt n :=
-  ⟨finCongr h, by unfold finLt; intro a b; simp only [Fin.lt_def, finCongr_apply, Fin.val_cast]⟩
+def finCast {m n : ℕ} (h : m = n) : idxLt m ≃r idxLt n :=
+  ⟨finCongr h, by unfold idxLt; intro a b; simp only [Fin.lt_def, finCongr_apply, Fin.val_cast]⟩
 
 @[simp] theorem finAppend_apply (m n : ℕ) (x : Fin m ⊕ Fin n) :
     finAppend m n x = finSumFinEquiv x := rfl
@@ -111,44 +109,20 @@ end Rel
 
 /-! ## Slots -/
 
-/-- The `(location, value)` written by a global or buffer write. -/
-def entry : Act Loc Val → Option (Loc × Val)
-  | .write x v => some (x, v)
-  | .bufWrite x v => some (x, v)
-  | _ => none
-
-/-- Events of `P` whose label satisfies `p`. -/
-abbrev Ev (P : TPomset Loc Val) (p : Act Loc Val → Prop) := {e : P.E // p (P.label e)}
-
-/-- The order of `P` on the events with labels in `p`. -/
-def ltOn (P : TPomset Loc Val) (p : Act Loc Val → Prop) (a b : Ev P p) : Prop := P.lt a.1 b.1
-
 /-- Buffer writes. -/
 abbrev BW (P : TPomset Loc Val) := Ev P Act.IsBufWrite
 
 /-- Global writes. -/
 abbrev GW (P : TPomset Loc Val) := Ev P Act.IsWrite
 
-/-- Entries of the sources: initial buffer, then buffer writes. -/
-def srcEntry (L : Buf Loc Val) (P : TPomset Loc Val) : Fin L.length ⊕ BW P → Option (Loc × Val) :=
-  Sum.elim (fun i => some (L.get i)) fun b => entry (P.label b.1)
-
-/-- Entries of the targets: global writes, then final buffer. -/
-def tgtEntry (P : TPomset Loc Val) (L : Buf Loc Val) : GW P ⊕ Fin L.length → Option (Loc × Val) :=
-  Sum.elim (fun w => entry (P.label w.1)) fun j => some (L.get j)
-
-/-- The pairing of sources with targets. -/
-structure Pairing (P : TPomset Loc Val) (L L' : Buf Loc Val) where
-  f : Sum.Lex (finLt L.length) (ltOn P Act.IsBufWrite) ≃r
-    Sum.Lex (ltOn P Act.IsWrite) (finLt L'.length)
-  entry_eq : ∀ s, tgtEntry P L' (f s) = srcEntry L P s
-  causal : ∀ b w, f (.inr b) = .inl w → P.lt b.1 w.1
+/-- Pairings, as in the header. -/
+abbrev Pairing (P : TPomset Loc Val) (L L' : Buf Loc Val) := BufPairing P L L'
 
 /-! ## Moving events along maps of pomsets -/
 
 /-- An isomorphism restricts to the events with labels in `p`. -/
 def evIso {P Q : TPomset Loc Val} (e : Iso P Q) (p : Act Loc Val → Prop) :
-    ltOn P p ≃r ltOn Q p :=
+    evLt P p ≃r evLt Q p :=
   ⟨e.toEquiv.subtypeEquiv fun a => by rw [e.label_eq], fun {a b} => e.lt_iff a.1 b.1⟩
 
 @[simp] theorem evIso_val {P Q : TPomset Loc Val} (e : Iso P Q) (p : Act Loc Val → Prop)
@@ -164,7 +138,7 @@ def Pairing.ofIso {P Q : TPomset Loc Val} {L L' : Buf Loc Val} (e : Iso P Q)
     (h.f.trans (RelIso.sumLexCongr (evIso e _) (RelIso.refl _)))
   entry_eq s := by
     have hs : ∀ t, tgtEntry Q L'
-        (RelIso.sumLexCongr (evIso e _) (RelIso.refl (finLt L'.length)) t) =
+        (RelIso.sumLexCongr (evIso e _) (RelIso.refl (idxLt L'.length)) t) =
         tgtEntry P L' t := by
       rintro (t | t)
       · simp [tgtEntry, e.label_eq]
@@ -205,22 +179,22 @@ def Pairing.single {a : Act Loc Val} (hw : ¬ a.IsWrite) (hb : ¬ a.IsBufWrite) 
     causal := fun b => isEmptyElim b }
 
 /-- The single buffer write. -/
-def bwSingle (x : Loc) (v : Val) : ltOn (Pomset.single (.bufWrite x v)) Act.IsBufWrite ≃r finLt 1 :=
+def bwSingle (x : Loc) (v : Val) : evLt (Pomset.single (.bufWrite x v)) Act.IsBufWrite ≃r idxLt 1 :=
   ⟨⟨fun _ => 0, fun _ => ⟨PUnit.unit, trivial⟩, fun _ => rfl, fun i => Subsingleton.elim _ _⟩,
-    fun {_ _} => by simp [finLt, ltOn, Pomset.single]⟩
+    fun {_ _} => by simp [idxLt, evLt, Pomset.single]⟩
 
 /-- A buffer write `x̄ := v` appends `x := v` to the buffer. -/
 def Pairing.bufWrite (x : Loc) (v : Val) (L : Buf Loc Val) :
     Pairing (Pomset.single (.bufWrite x v)) L (L ++ [(x, v)]) :=
   haveI := isEmpty_ev_single (a := Act.bufWrite x v) (p := Act.IsWrite) fun h => h
-  { f := (RelIso.sumLexCongr (RelIso.refl (finLt L.length)) (bwSingle x v)).trans <|
+  { f := (RelIso.sumLexCongr (RelIso.refl (idxLt L.length)) (bwSingle x v)).trans <|
       (finAppend L.length 1).trans <| (finCast (by simp)).trans (RelIso.emptySumLex _ _).symm
     entry_eq := by
       rintro (i | b)
       · simp [srcEntry, tgtEntry, List.getElem_append_left]
       · simp only [RelIso.trans_apply, sumLexCongr_inr, finAppend_apply, finCast_apply,
           emptySumLex_symm_apply', srcEntry, tgtEntry, Sum.elim_inr, finSumFinEquiv_apply_right]
-        simp [bwSingle, entry, Pomset.single]
+        simp [bwSingle, Act.entry, Pomset.single]
     causal := fun _ w => isEmptyElim w }
 
 /-- Positions of a flushed buffer. -/
@@ -242,7 +216,7 @@ theorem buf_lt_iff (L : Buf Loc Val) (a b : (Buf.pomset L).E) :
   rfl
 
 /-- The global writes of a flushed buffer, in order. -/
-def bufGW (L : Buf Loc Val) : ltOn (Buf.pomset L) Act.IsWrite ≃r finLt L.length :=
+def bufGW (L : Buf Loc Val) : evLt (Buf.pomset L) Act.IsWrite ≃r idxLt L.length :=
   ⟨(Equiv.subtypeUnivEquiv fun i => by rw [buf_label]; trivial).trans (bufEquiv L),
     fun {a b} => (buf_lt_iff L a.1 b.1).symm⟩
 
@@ -266,7 +240,7 @@ def Pairing.flush (L₁ L₂ : Buf Loc Val) : Pairing (Buf.pomset L₁) (L₁ ++
             have := congrArg Fin.val (finSumFinEquiv.symm_apply_eq.1 h)
             simpa using this
           simp only [sumLexCongr_inl, srcEntry, tgtEntry, Sum.elim_inl, bufGW_symm_val,
-            bufEquiv_label, entry]
+            bufEquiv_label, Act.entry]
           simp [hi, List.getElem_append_left]
         · have hi : (i : ℕ) = L₁.length + a := by
             have := congrArg Fin.val (finSumFinEquiv.symm_apply_eq.1 h)
@@ -303,7 +277,7 @@ def evSum (P Q : TPomset Loc Val) (p : Act Loc Val → Prop) :
 
 /-- Events of a concatenation, split by side. -/
 def evConcat (P Q : TPomset Loc Val) (p : Act Loc Val → Prop) :
-    ltOn (concat P Q) p ≃r Sum.Lex (ltOn P p) (ltOn Q p) :=
+    evLt (concat P Q) p ≃r Sum.Lex (evLt P p) (evLt Q p) :=
   ⟨evSum P Q p, fun {a b} => by
     rcases a with ⟨a | a, ha⟩ <;> rcases b with ⟨b | b, hb⟩
     exacts [Sum.lex_inl_inl, ⟨fun _ => trivial, fun _ => Sum.Lex.sep _ _⟩,
@@ -311,7 +285,7 @@ def evConcat (P Q : TPomset Loc Val) (p : Act Loc Val → Prop) :
 
 /-- Events of a parallel composition, split by side. -/
 def evPar (P Q : TPomset Loc Val) (p : Act Loc Val → Prop) :
-    ltOn (par P Q) p ≃r Sum.LiftRel (ltOn P p) (ltOn Q p) :=
+    evLt (par P Q) p ≃r Sum.LiftRel (evLt P p) (evLt Q p) :=
   ⟨evSum P Q p, fun {a b} => by
     rcases a with ⟨a | a, ha⟩ <;> rcases b with ⟨b | b, hb⟩
     exacts [Sum.liftRel_inl_inl, ⟨fun h => (Sum.not_liftRel_inl_inr h).elim, False.elim⟩,
@@ -361,31 +335,31 @@ def Pairing.concat {P Q : TPomset Loc Val} {L M C : Buf Loc Val} (hP : Pairing P
   entry_eq s := by
     -- entries of the intermediate slot types
     let E3 : (GW P ⊕ Fin M.length) ⊕ BW Q → Option (Loc × Val) :=
-      Sum.elim (tgtEntry P M) fun b => entry (Q.label b.1)
+      Sum.elim (tgtEntry P M) fun b => Act.entry (Q.label b.1)
     let E4 : GW P ⊕ (Fin M.length ⊕ BW Q) → Option (Loc × Val) :=
-      Sum.elim (fun w => entry (P.label w.1)) (srcEntry M Q)
+      Sum.elim (fun w => Act.entry (P.label w.1)) (srcEntry M Q)
     let E5 : GW P ⊕ (GW Q ⊕ Fin C.length) → Option (Loc × Val) :=
-      Sum.elim (fun w => entry (P.label w.1)) (tgtEntry Q C)
-    have h3 : ∀ x, E3 (RelIso.sumLexCongr hP.f (RelIso.refl (ltOn Q Act.IsBufWrite)) x) =
-        Sum.elim (srcEntry L P) (fun b => entry (Q.label b.1)) x := by
+      Sum.elim (fun w => Act.entry (P.label w.1)) (tgtEntry Q C)
+    have h3 : ∀ x, E3 (RelIso.sumLexCongr hP.f (RelIso.refl (evLt Q Act.IsBufWrite)) x) =
+        Sum.elim (srcEntry L P) (fun b => Act.entry (Q.label b.1)) x := by
       rintro (x | x)
       · exact hP.entry_eq x
       · rfl
-    have h4 : ∀ x, E4 (lexAssoc (ltOn P Act.IsWrite) (finLt M.length) (ltOn Q Act.IsBufWrite) x) =
+    have h4 : ∀ x, E4 (lexAssoc (evLt P Act.IsWrite) (idxLt M.length) (evLt Q Act.IsBufWrite) x) =
         E3 x := by
       rintro ((x | x) | x) <;> rfl
-    have h5 : ∀ x, E5 (RelIso.sumLexCongr (RelIso.refl (ltOn P Act.IsWrite)) hQ.f x) = E4 x := by
+    have h5 : ∀ x, E5 (RelIso.sumLexCongr (RelIso.refl (evLt P Act.IsWrite)) hQ.f x) = E4 x := by
       rintro (x | x)
       · rfl
       · exact hQ.entry_eq x
     have h7 : ∀ x, tgtEntry (Pomset.concat P Q) C
-        (RelIso.sumLexCongr (evConcat P Q _).symm (RelIso.refl (finLt C.length))
-          ((lexAssoc (ltOn P Act.IsWrite) (ltOn Q Act.IsWrite) (finLt C.length)).symm x)) =
+        (RelIso.sumLexCongr (evConcat P Q _).symm (RelIso.refl (idxLt C.length))
+          ((lexAssoc (evLt P Act.IsWrite) (evLt Q Act.IsWrite) (idxLt C.length)).symm x)) =
         E5 x := by
       rintro (x | x | x) <;> rfl
-    have h1 : ∀ x, Sum.elim (srcEntry L P) (fun b => entry (Q.label b.1))
-        ((lexAssoc (finLt L.length) (ltOn P Act.IsBufWrite) (ltOn Q Act.IsBufWrite)).symm
-          (RelIso.sumLexCongr (RelIso.refl (finLt L.length)) (evConcat P Q _) x)) =
+    have h1 : ∀ x, Sum.elim (srcEntry L P) (fun b => Act.entry (Q.label b.1))
+        ((lexAssoc (idxLt L.length) (evLt P Act.IsBufWrite) (evLt Q Act.IsBufWrite)).symm
+          (RelIso.sumLexCongr (RelIso.refl (idxLt L.length)) (evConcat P Q _) x)) =
         srcEntry L (Pomset.concat P Q) x := by
       rintro (x | ⟨x | x, hx⟩) <;> rfl
     simp only [RelIso.trans_apply]
@@ -428,7 +402,7 @@ instance isEmpty_fin_nil : IsEmpty (Fin ([] : Buf Loc Val).length) :=
 /-- A pairing from and to the empty buffer is an isomorphism of buffer writes with
 global writes. -/
 def Pairing.closed {P : TPomset Loc Val} (h : Pairing P [] []) :
-    ltOn P Act.IsBufWrite ≃r ltOn P Act.IsWrite :=
+    evLt P Act.IsBufWrite ≃r evLt P Act.IsWrite :=
   (RelIso.emptySumLex _ _).symm.trans (h.f.trans (RelIso.sumLexEmpty _ _))
 
 theorem Pairing.f_inr {P : TPomset Loc Val} (h : Pairing P [] []) (b : BW P) :
@@ -438,7 +412,7 @@ theorem Pairing.f_inr {P : TPomset Loc Val} (h : Pairing P [] []) (b : BW P) :
   · exact isEmptyElim j
 
 theorem Pairing.closed_entry {P : TPomset Loc Val} (h : Pairing P [] []) (b : BW P) :
-    entry (P.label (h.closed b).1) = entry (P.label b.1) := by
+    Act.entry (P.label (h.closed b).1) = Act.entry (P.label b.1) := by
   have := h.entry_eq (.inr b)
   rw [h.f_inr] at this
   exact this
@@ -448,8 +422,8 @@ theorem Pairing.closed_lt {P : TPomset Loc Val} (h : Pairing P [] []) (b : BW P)
   h.causal _ _ (h.f_inr b)
 
 /-- A closed pairing from an isomorphism of buffer writes with global writes. -/
-def Pairing.ofClosed {P : TPomset Loc Val} (g : ltOn P Act.IsBufWrite ≃r ltOn P Act.IsWrite)
-    (he : ∀ b, entry (P.label (g b).1) = entry (P.label b.1)) (hc : ∀ b, P.lt b.1 (g b).1) :
+def Pairing.ofClosed {P : TPomset Loc Val} (g : evLt P Act.IsBufWrite ≃r evLt P Act.IsWrite)
+    (he : ∀ b, Act.entry (P.label (g b).1) = Act.entry (P.label b.1)) (hc : ∀ b, P.lt b.1 (g b).1) :
     Pairing P [] [] where
   f := (RelIso.emptySumLex _ _).trans (g.trans (RelIso.sumLexEmpty _ _).symm)
   entry_eq := by
@@ -476,8 +450,8 @@ def Pairing.par {P Q : TPomset Loc Val} (hP : Pairing P [] []) (hQ : Pairing Q [
       · exact hQ.closed_lt ⟨b, hb⟩)
 
 theorem eq_unbuffer_of_entry {a b : Act Loc Val} (ha : a.IsWrite) (hb : b.IsBufWrite)
-    (h : entry a = entry b) : a = b.unbuffer := by
-  cases a <;> cases b <;> simp_all [entry, Act.unbuffer, Act.IsWrite, Act.IsBufWrite]
+    (h : Act.entry a = Act.entry b) : a = b.unbuffer := by
+  cases a <;> cases b <;> simp_all [Act.entry, Act.unbuffer, Act.IsWrite, Act.IsBufWrite]
 
 /-- A closed pairing is Lemma 4.1's `ω`. -/
 def Pairing.balancing {P : TPomset Loc Val} (h : Pairing P [] []) : Balancing P where

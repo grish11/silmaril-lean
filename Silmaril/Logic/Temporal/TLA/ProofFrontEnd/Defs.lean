@@ -54,9 +54,15 @@ inductive FactRef where
   unit `unit`. It is usable only in that step's proof. -/
   | sufficient (unit : Nat)
   /-- The domain formula `x \in S` of `NEW x \in S` in the `SUFFICES` step
-  whose formula is projected unit `unit`. It is usable in the rest of the block,
-  under `ONLY` as well. -/
+  whose formula is projected unit `unit`, or of the `TAKE x \in S` step whose
+  domain formula is projected unit `unit`. It is usable in the rest of the
+  block, under `ONLY` as well. For a `PICK x \in S : P` step, `unit` is the
+  projected unit of `\E x \in S : P`. -/
   | domain (unit : Nat)
+  /-- The body `P` of the unnamed `PICK x \in S : P` step whose existential
+  `\E x \in S : P` is projected unit `unit`, at the picked constant. It is
+  usable in the rest of the block, except under `ONLY`. -/
+  | picked (unit : Nat)
   deriving DecidableEq, Repr
 
 /-- The label of the local hypothesis that holds a `SUFFICES` assertion in the
@@ -66,6 +72,10 @@ def sufficesLabel (unit : Nat) : Surface.Ident := s!"suffices:{unit}"
 /-- The label of the local hypothesis that holds the domain formula of a
 `NEW x \in S` in the rest of the block. -/
 def newLabel (unit : Nat) : Surface.Ident := s!"new:{unit}"
+
+/-- The label of the local hypothesis that holds the body of a `PICK` step at
+the picked constant in the rest of the block. -/
+def pickLabel (unit : Nat) : Surface.Ident := s!"pick:{unit}"
 
 /-- The status of a source proof leaf after scope checking. `defs` lists the
 source units of the operator definitions named by `DEF`, in citation order. -/
@@ -129,6 +139,21 @@ inductive FormulaProof where
   domain formula for that constant, as a further hypothesis. -/
   | suffices (sufficient : Proposition) (justification : FormulaProof)
       (membership reduced : Proposition) (unit : Nat) (rest : FormulaProof)
+  /-- `TAKE x \in S` on the current goal `\A y \in T : P`, with projected unit
+  `unit` for `membership`, the domain formula of a fresh constant for `x`.
+  `shape` holds the folded current goal and membership, which must have the
+  same domain. The rest of the block proves `reduced`, which is `P` with that
+  constant for `y`, with `membership` as a further hypothesis. -/
+  | take (membership : Proposition) (shape : LeafViews) (reduced : Proposition) (unit : Nat)
+      (rest : FormulaProof)
+  /-- `PICK x \in S : P` with projected unit `unit` for `existential`, which is
+  `\E x \in S : P`. `justification` proves `existential` in the current
+  context. The rest of the block proves the unchanged current goal with
+  `membership`, the domain formula of a fresh constant for `x`, and
+  `instantiated`, which is `P` with that constant for `x`, as further
+  hypotheses. -/
+  | pick (existential : Proposition) (justification : FormulaProof)
+      (membership instantiated : Proposition) (unit : Nat) (rest : FormulaProof)
 
 structure FormulaStep where
   label : Surface.Ident
@@ -137,17 +162,20 @@ structure FormulaStep where
 
 def FormulaProof.conclusion : FormulaProof → Unresolved
   | .leaf status _ _ => status
-  | .step _ _ _ rest | .witness _ _ _ _ rest | .suffices _ _ _ _ _ rest => rest.conclusion
+  | .step _ _ _ rest | .witness _ _ _ _ rest | .suffices _ _ _ _ _ rest | .take _ _ _ _ rest
+  | .pick _ _ _ _ _ rest => rest.conclusion
 
 /-- What the flat proof leaf or the QED leaf may use. -/
 def FormulaProof.usable : FormulaProof → Usable
   | .leaf _ usable _ => usable
-  | .step _ _ _ rest | .witness _ _ _ _ rest | .suffices _ _ _ _ _ rest => rest.usable
+  | .step _ _ _ rest | .witness _ _ _ _ rest | .suffices _ _ _ _ _ rest | .take _ _ _ _ rest
+  | .pick _ _ _ _ _ rest => rest.usable
 
 def FormulaProof.steps : FormulaProof → List FormulaStep
   | .leaf .. => []
   | .step name goal proof rest => ⟨name.label, goal, proof⟩ :: rest.steps
-  | .witness _ _ _ _ rest | .suffices _ _ _ _ _ rest => rest.steps
+  | .witness _ _ _ _ rest | .suffices _ _ _ _ _ rest | .take _ _ _ _ rest
+  | .pick _ _ _ _ _ rest => rest.steps
 
 /-- The flat proof leaf or the QED leaf of this assertion. -/
 def FormulaStep.sourceProof (step : FormulaStep) : Unresolved :=
@@ -378,6 +406,31 @@ and `\A`/`\E`. -/
   | some x => freshIn id x
 end
 
+/-! ### Boolean-valued bodies
+
+A `PICK` step turns the body `P` of its justified `\E x \in S : P` into a
+hypothesis. The existential only says that `P` *holds* at some element, while a
+hypothesis must evaluate to the true value. The two agree when `P` denotes a
+Boolean value, which `booleanValued` checks on a fragment of expanded terms. -/
+
+mutual
+/-- The term evaluates to a Boolean value in every valuation. The fragment is
+Boolean literals, equality, membership and `\A`/`\E`, closed under negation,
+binary connectives and junction lists. -/
+@[expose] def booleanValued {signature : DataElab.ExternalSignature} :
+    Term signature → Bool
+  | .boolean _ | .eq .. | .mem .. | .quant .. => true
+  | .not x => booleanValued x
+  | .logic _ l r => booleanValued l && booleanValued r
+  | .junction _ xs => booleanValuedList xs
+  | _ => false
+
+@[expose] def booleanValuedList {signature : DataElab.ExternalSignature} :
+    List (Term signature) → Bool
+  | [] => true
+  | x :: xs => booleanValued x && booleanValuedList xs
+end
+
 /-- Exact reuse of in-scope facts and independently certified theorems. -/
 inductive ExactCertificate : Obligation → Type where
   | assumption {obligation : Obligation} (premise : Assumption)
@@ -435,6 +488,30 @@ inductive ExactCertificate : Obligation → Type where
       (freshHypotheses : ∀ hypothesis ∈ obligation.hypotheses,
         freshIn eigen hypothesis.proposition.term = true) :
       ExactCertificate obligation
+  /-- `PICK x \in S : P`, by existential elimination. `justification` proves
+  `existential`, which is `\E x \in S : P`, in the same context.
+  `restCertificate` proves the goal from `membership`, which is `c \in S` for a
+  rigid declaration `c`, and `instantiated`, which must be `P` with `c` for
+  `x`. `c` must be fresh: neither the module assumptions, the local hypotheses,
+  `existential` nor the goal mention it. `P` must be Boolean-valued, so that
+  it holding at an element makes the instance true. -/
+  | pick {obligation : Obligation} (existential membership instantiated : Proposition)
+      (domainLabel bodyLabel : Option Surface.Ident)
+      (justification : ExactCertificate (obligation.withGoal existential))
+      (restCertificate : ExactCertificate (obligation.withContext
+        (obligation.hypotheses ++ [⟨domainLabel, membership⟩, ⟨bodyLabel, instantiated⟩])
+        obligation.goal))
+      (eigen : BindingId) (slot : Nat) (domain body : Term noPrimitives)
+      (existentialEq : existential.term = .quant .exists slot (some domain) body)
+      (membershipEq : membership.term = .mem false (.rigid eigen) domain)
+      (instantiates : instantiatesAt slot (.rigid eigen) instantiated.term body = true)
+      (booleanBody : booleanValued body = true)
+      (freshExistential : freshIn eigen existential.term = true)
+      (freshGoal : freshIn eigen obligation.goal.term = true)
+      (freshAssumptions : ∀ fact ∈ obligation.assumptions, freshIn eigen fact.proposition.term = true)
+      (freshHypotheses : ∀ hypothesis ∈ obligation.hypotheses,
+        freshIn eigen hypothesis.proposition.term = true) :
+      ExactCertificate obligation
 
 inductive Diagnostic where
   | parse (error : Surface.Parser.Diagnostic)
@@ -473,6 +550,13 @@ inductive Diagnostic where
   /-- An unnamed `SUFFICES ASSUME NEW x \in S PROVE P`, with one bounded
   `NEW` constant and no other hypothesis, is the only admitted `SUFFICES` step. -/
   | unsupportedSuffices (unit : Nat)
+  /-- An unnamed `TAKE x \in S`, with one bounded identifier, on a current goal
+  written `\A y \in T : P`, with one bound identifier, is the only admitted
+  `TAKE` step. -/
+  | unsupportedTake (unit : Nat)
+  /-- An unnamed `PICK x \in S : P`, with one bounded identifier, is the only
+  admitted `PICK` step. -/
+  | unsupportedPick (unit : Nat)
   | resolution (error : Resolution.Diagnostic)
   | levels (error : Levels.Diagnostic)
   | missingLevel (site : Site)
@@ -500,6 +584,13 @@ private inductive ProofPlan where
   units of `\A x \in S : P`, of the domain formula and of the reduced goal, the
   step's proof and the rest of the block. -/
   | suffices (sufficient membership reduced : Nat) (proof rest : ProofPlan)
+  /-- An unnamed `TAKE x \in S` step with the projected units of the domain
+  formula and of the reduced goal, and the rest of the block. -/
+  | take (membership reduced : Nat) (rest : ProofPlan)
+  /-- An unnamed `PICK x \in S : P` step with the projected units of
+  `\E x \in S : P`, of the domain formula and of the instance of `P` at the
+  picked constant, the step's proof and the rest of the block. -/
+  | pick (existential membership instantiated : Nat) (proof rest : ProofPlan)
 
 private structure StatementPlan where
   unit : Nat
@@ -698,9 +789,67 @@ private def sufficesUnits (unit index : Nat) (rewrite : Expr → Except Diagnost
       expressionUnit (index + 3) none (wrap (inner body))], body, wrap ∘ inner)
   | _ => throw (.unsupportedSuffices unit)
 
+/-- The units of `TAKE x \in S` on the current goal `\A y \in T : P`, projected
+at `index`: a generated constant `new:index` for `x`, the domain formula
+`new:index \in S` and the reduced goal `LET y == new:index IN P`. The reduced
+goal keeps the goal's own bound name, so `x` and `y` may differ and a binder
+`x` in `P` is not captured. The rest of the block is projected inside
+`LET x == new:index`. A fourth unit, `LET x == new:index IN x`, resolves `x`
+there even when the rest of the block is empty, so a name already in scope
+fails with `conflictingName`. Returns the units, the current goal of the rest
+of the block, which is `P` when `x` is `y` and otherwise `LET y == x IN P`, and
+the wrapper for the rest of the block. -/
+private def takeUnits (unit index : Nat) (rewrite : Expr → Except Diagnostic Expr)
+    (wrap : Expr → Expr) (goal : Expr) :
+    RigidBinders → Except Diagnostic (List ModuleUnit × Expr × (Expr → Expr))
+  | .bounded [⟨.names [name], domain⟩] =>
+    match goal with
+    | .rigidQuant .forall (.bounded [⟨.names [bound], _⟩]) body => do
+      let domain ← rewrite domain
+      let constant : Ident := s!"new:{index}"
+      let named := fun (x : Ident) => Expr.ref (.operator (.ident x)) [] []
+      let define := fun (x : Ident) (value expr : Expr) =>
+        Expr.letIn [.definition (.operator .ordinary (.ident x []) value)] expr
+      let eigen := named constant
+      let current := if name == bound then body else define bound (named name) body
+      return ([.constants [.ident constant 0],
+        expressionUnit (index + 1) none (wrap (.infix (.symbol "\\in") eigen domain)),
+        expressionUnit (index + 2) none (wrap (define bound eigen body)),
+        expressionUnit (index + 3) none (wrap (define name eigen (named name)))],
+        current, wrap ∘ define name eigen)
+    | _ => throw (.unsupportedTake unit)
+  | _ => throw (.unsupportedTake unit)
+
+/-- The units of `PICK x \in S : P` projected at `index`: a generated constant
+`new:index` for `x`, the existential `\E x \in S : P`, the domain formula
+`new:index \in S` and the instance `LET x == new:index IN P`. The step's proof
+proves the existential outside the scope of `x`, so `x` is bound only by the
+existential there. The rest of the block is projected inside
+`LET x == new:index`, so `x` names the constant there and nowhere else. As in
+SANY, the existential's binder fails with `conflictingName` when `x` is
+already declared, and so does a later binder of `x` in the rest of the block.
+Returns the units, the existential before wrapping, and the wrapper for the
+rest of the block. -/
+private def pickUnits (unit index : Nat) (rewrite : Expr → Except Diagnostic Expr)
+    (wrap : Expr → Expr) :
+    RigidBinders → Expr → Except Diagnostic (List ModuleUnit × Expr × (Expr → Expr))
+  | .bounded [⟨.names [name], domain⟩], predicate => do
+    let domain ← rewrite domain
+    let body ← rewrite predicate
+    let constant : Ident := s!"new:{index}"
+    let eigen : Expr := .ref (.operator (.ident constant)) [] []
+    let inner := fun (expr : Expr) =>
+      Expr.letIn [.definition (.operator .ordinary (.ident name []) eigen)] expr
+    let existential : Expr := .rigidQuant .exists (.bounded [⟨.names [name], domain⟩]) body
+    return ([.constants [.ident constant 0],
+      expressionUnit (index + 1) none (wrap existential),
+      expressionUnit (index + 2) none (wrap (.infix (.symbol "\\in") eigen domain)),
+      expressionUnit (index + 3) none (wrap (inner body))], existential, wrap ∘ inner)
+  | _, _ => throw (.unsupportedPick unit)
+
 mutual
-/-- `wrap` adds the `LET` definitions of the `NEW` constants in scope to each
-projected expression. -/
+/-- `wrap` adds the `LET` definitions of the `NEW` and `TAKE` constants in
+scope to each projected expression. -/
 private def projectProof (rewrite : Expr → Except Diagnostic Expr) (wrap : Expr → Expr)
     (unit : Nat) (goal : Expr) (prefixUnits : Array ModuleUnit) (proof : Option Proof) :
     Except Diagnostic (Array ModuleUnit × ProofPlan) := do
@@ -755,6 +904,31 @@ private def projectSteps (rewrite : Expr → Except Diagnostic Expr) (wrap : Exp
       projectSteps rewrite inner unit level qedLabel qed reduced labels withProof rest
     return (withRest, .suffices (index + 1) (index + 2) (index + 3) plan tail)
   | ⟨⟨.explicit _, some _⟩, .suffices .. ⟩ :: _ => throw (.unsupportedSuffices unit)
+  | ⟨⟨.explicit stepLevel, none⟩, .take binders⟩ :: rest =>
+    unless stepLevel == level do throw (.unsupportedProof unit)
+    let index := projected.size
+    -- TLA+2 §7.5.5: `TAKE x \in S` is `SUFFICES ASSUME NEW CONSTANT x \in S
+    -- PROVE P` whose proof may use only the domain formula. The rest of the
+    -- block proves `P` with `x` declared.
+    let (units, current, inner) ← takeUnits unit index rewrite wrap goal binders
+    let (withRest, tail) ←
+      projectSteps rewrite inner unit level qedLabel qed current labels
+        (projected ++ units.toArray) rest
+    return (withRest, .take (index + 1) (index + 2) tail)
+  | ⟨⟨.explicit _, some _⟩, .take ..⟩ :: _ => throw (.unsupportedTake unit)
+  | ⟨⟨.explicit stepLevel, none⟩, .pick binders predicate proof⟩ :: rest =>
+    unless stepLevel == level do throw (.unsupportedProof unit)
+    let index := projected.size
+    let (units, existential, inner) ← pickUnits unit index rewrite wrap binders predicate
+    -- TLA+2 §7.4.5: the step's proof proves `\E x \in S : P` in the state
+    -- before the step, so `x` is not declared there. The rest of the block
+    -- keeps the current goal, with `x` declared.
+    let (withProof, plan) ←
+      projectProof rewrite wrap unit existential (projected ++ units.toArray) proof
+    let (withRest, tail) ←
+      projectSteps rewrite inner unit level qedLabel qed goal labels withProof rest
+    return (withRest, .pick (index + 1) (index + 2) (index + 3) plan tail)
+  | ⟨⟨.explicit _, some _⟩, .pick ..⟩ :: _ => throw (.unsupportedPick unit)
   | [] =>
     match qedLabel with
     | ⟨.explicit qedLevel, name⟩ =>
@@ -908,6 +1082,10 @@ private structure Scope where
   /-- Domain formulas of `NEW` declarations in scope. As in TLA+2 §§7.3, 7.5.3
   they stay usable under `ONLY` and cannot be hidden. -/
   domains : List CitedFact := []
+  /-- Bodies of unnamed `PICK` steps in scope. As in TLA+2 §7.4.5 they are
+  usable, and `ONLY` drops them. Source cannot name them, so they cannot be
+  hidden or cited. -/
+  picked : List CitedFact := []
 
 /-- Apply a `USE` or `HIDE` directive. `USE ONLY` first drops the usable facts
 but keeps the usable definitions. Hiding a name that is not usable has no
@@ -927,7 +1105,8 @@ private def Scope.apply (scope : Scope) (names : Names) (directive : Directive) 
       facts := facts.foldl (fun usable fact =>
         if usable.any (·.1 == fact.1) then usable else usable ++ [fact]) kept
       defs := (scope.defs ++ defs).eraseDups
-      domains := scope.domains }
+      domains := scope.domains
+      picked := if only then [] else scope.picked }
   | .hide _ =>
     -- SANY accepts only theorem, assumption and step names as hidden facts.
     if facts.any (fun fact => fact.1 matches .hypothesis _) then
@@ -935,7 +1114,8 @@ private def Scope.apply (scope : Scope) (names : Names) (directive : Directive) 
     return {
       facts := scope.facts.filter fun fact => !facts.any (·.1 == fact.1)
       defs := scope.defs.filter fun definition => !defs.contains definition
-      domains := scope.domains }
+      domains := scope.domains
+      picked := scope.picked }
 
 private def resolveLeaf (names : Names) (scope : Scope)
     (views : List Nat → List (Nat × List Nat) → LeafViews) :
@@ -944,7 +1124,7 @@ private def resolveLeaf (names : Names) (scope : Scope)
   | some .omitted => pure (.omitted, .empty, .empty)
   | some .obvious =>
     let defs := scope.defs.eraseDups
-    let facts := scope.facts ++ scope.domains
+    let facts := scope.facts ++ scope.picked ++ scope.domains
     pure (.obvious, ⟨facts.map (·.1), defs.map (·.1)⟩,
       views (defs.map (·.2)) (facts.map (·.2)))
   | some (.steps ..) => throw (.unsupportedProof names.unit)
@@ -956,8 +1136,10 @@ private def resolveLeaf (names : Names) (scope : Scope)
     -- `ONLY` drops the facts made usable by `USE`, but not the usable definitions.
     let implicit := if only then [] else
       scope.facts.filter fun fact => !cited.any (·.1 == fact.1)
-    -- Domain formulas come last, so that dropping them keeps the positions of the other facts.
-    let facts := cited ++ implicit ++ scope.domains
+    -- `PICK` bodies and domain formulas come last, so that dropping them keeps
+    -- the positions of the other facts.
+    let picked := if only then [] else scope.picked
+    let facts := cited ++ implicit ++ picked ++ scope.domains
     let defs := (listed ++ scope.defs).eraseDups
     return (.byFacts only (cited.map (·.1)) (listed.map (·.1)),
       ⟨facts.map (·.1), defs.map (·.1)⟩, views (defs.map (·.2)) (facts.map (·.2)))
@@ -1028,6 +1210,33 @@ private def resolveProof (lowerGoal : Nat → Except Diagnostic Proposition)
     let tail ← resolveProof lowerGoal names views reduced visible
       { scope with domains := scope.domains ++ [(.domain sufficient, membership, [])] } rest
     return .suffices sufficientFormula justification domainFormula reducedGoal sufficient tail
+  | .take membership reduced rest => do
+    -- TLA+2 §7.5.5 and tlapm (`Proof.Simplify`, `Take`): the domain formula is
+    -- known and usable in the rest of the block, under `ONLY` as well, and the
+    -- reduced goal is the current goal there.
+    let domainFormula ← lowerGoal membership
+    let reducedGoal ← lowerGoal reduced
+    let shape := views goal (scope.defs.eraseDups.map (·.2)) [(membership, [])]
+    let tail ← resolveProof lowerGoal names views reduced visible
+      { scope with domains := scope.domains ++ [(.domain membership, membership, [])] } rest
+    return .take domainFormula shape reducedGoal membership tail
+  | .pick existential membership instantiated proof rest => do
+    -- TLA+2 §7.4.5 and tlapm (`Proof.Simplify`, `Pick`): the step's proof
+    -- proves `\E x \in S : P` from the state before the step. In the rest of
+    -- the block the domain formula is known and usable, under `ONLY` as well,
+    -- and the body of the unnamed step is known and usable except under
+    -- `ONLY`. The current goal is unchanged, and the existential itself does
+    -- not become usable.
+    let existentialFormula ← lowerGoal existential
+    let domainFormula ← lowerGoal membership
+    let instantiatedFormula ← lowerGoal instantiated
+    let justification ← resolveProof lowerGoal names views existential visible scope proof
+    let tail ← resolveProof lowerGoal names views goal visible
+      { scope with
+        domains := scope.domains ++ [(.domain existential, membership, [])]
+        picked := scope.picked ++ [(.picked existential, instantiated, [])] } rest
+    return .pick existentialFormula justification domainFormula instantiatedFormula existential
+      tail
 
 -- The parser converts numeric levels to Nat. SANY resolves a padded reference
 -- such as <01>a differently from <1>a, so require canonical spellings here.
@@ -1205,18 +1414,20 @@ private def Obligation.checkFact (obligation : Obligation)
   | .hypothesis label => obligation.checkHypothesis label
   | .sufficient unit => obligation.checkHypothesis (sufficesLabel unit)
   | .domain unit => obligation.checkHypothesis (newLabel unit)
+  | .picked unit => obligation.checkHypothesis (pickLabel unit)
   | .theoremDecl _ => none
   | .step name => do
     let some (_, ⟨goal, certificate⟩) := steps.find? (·.1 == name) | none
     let ⟨termEq⟩ ← matchTerm goal.term obligation.goal.term
     return .step goal certificate termEq
 
-/-- The folded current goal `\E x \in S : P` and the folded membership `e \in T`
-have the same domain, with only the usable definitions unfolded. -/
-private def LeafViews.sameDomain (views : LeafViews) : Bool :=
+/-- The folded current goal, a bounded quantifier of kind `kind` over `S`, and
+the folded membership `e \in T` have the same domain, with only the usable
+definitions unfolded. -/
+private def LeafViews.sameDomain (views : LeafViews) (kind : Surface.Quantifier) : Bool :=
   match views.goal, views.conclusion 0 with
-  | some (.quant .exists _ (some domain) _), some (.mem false _ domain') =>
-    (matchTerm domain domain').isSome
+  | some (.quant kind' _ (some domain) _), some (.mem false _ domain') =>
+    sameQuantifier kind kind' && (matchTerm domain domain').isSome
   | _, _ => false
 
 /-- Combine the certificates of a `WITNESS e \in S` step for the goal
@@ -1229,7 +1440,7 @@ private def Obligation.witnessCertificate (obligation : Obligation)
     Option (ExactCertificate obligation) :=
   match goalEq : obligation.goal.term, membershipEq : membership.term with
   | .quant .exists slot (some domain) body, .mem false element domain' => do
-    unless shape.sameDomain do none
+    unless shape.sameDomain .exists do none
     let ⟨sameDomain⟩ ← matchTerm domain' domain
     if instantiates : instantiatesAt slot element instantiated.term body = true then
       return .witness membership instantiated domainCertificate instanceCertificate slot element
@@ -1267,11 +1478,49 @@ private def Obligation.sufficesCertificate (obligation : Obligation)
     else none
   | _, _ => none
 
+/-- `TAKE x \in S` justifies the current goal by itself: its implicit `BY ONLY`
+proof of the current goal from `SUFFICES ASSUME NEW x \in S PROVE P` is the
+assertion itself, which here is the current goal. -/
+private def Obligation.takeJustification (obligation : Obligation) (unit : Nat) :
+    ExactCertificate (obligation.withContext
+      (obligation.hypotheses ++ [⟨some (sufficesLabel unit), obligation.goal⟩]) obligation.goal) :=
+  .hypothesis ⟨some (sufficesLabel unit), obligation.goal⟩
+    (List.mem_append_right _ (List.mem_singleton_self _)) rfl
+
+/-- Combine the certificates of `PICK x \in S : P` by existential elimination.
+The justified formula must be `\E x \in S : P` and the domain formula
+`c \in S` for a rigid declaration `c` that the existential, the goal, the
+module assumptions and the local hypotheses do not mention. The instance must
+be `P` with `c` for `x`, and `P` must be Boolean-valued. -/
+private def Obligation.pickCertificate (obligation : Obligation)
+    (existential membership instantiated : Proposition) (unit : Nat)
+    (justification : ExactCertificate (obligation.withGoal existential))
+    (restCertificate : ExactCertificate (obligation.withContext
+      (obligation.hypotheses ++ [⟨some (newLabel unit), membership⟩,
+        ⟨some (pickLabel unit), instantiated⟩]) obligation.goal)) :
+    Option (ExactCertificate obligation) :=
+  match existentialEq : existential.term, membershipEq : membership.term with
+  | .quant .exists slot (some domain) body, .mem false (.rigid eigen) domain' => do
+    let ⟨sameDomain⟩ ← matchTerm domain' domain
+    if checks : instantiatesAt slot (.rigid eigen) instantiated.term body = true ∧
+        booleanValued body = true ∧ freshIn eigen existential.term = true ∧
+        freshIn eigen obligation.goal.term = true ∧
+        obligation.assumptions.all (freshIn eigen ·.proposition.term) = true ∧
+        obligation.hypotheses.all (freshIn eigen ·.proposition.term) = true then
+      let ⟨instantiates, booleanBody, freshExistential, freshGoal, freshAssumptions,
+        freshHypotheses⟩ := checks
+      return .pick existential membership instantiated _ _ justification restCertificate
+        eigen slot domain body existentialEq (sameDomain ▸ membershipEq) instantiates
+        booleanBody freshExistential freshGoal (List.all_eq_true.mp freshAssumptions)
+        (List.all_eq_true.mp freshHypotheses)
+    else none
+  | _, _ => none
+
 /-- Certified steps remain citable with more local hypotheses. -/
 private def liftSteps {obligation : Obligation} {hypotheses : List LocalHypothesis}
-    {goal goal' : Proposition} (extra : LocalHypothesis)
+    {goal goal' : Proposition} (extra : List LocalHypothesis)
     (steps : List (CertifiedStep (obligation.withContext hypotheses goal))) :
-    List (CertifiedStep (obligation.withContext (hypotheses ++ [extra]) goal')) :=
+    List (CertifiedStep (obligation.withContext (hypotheses ++ extra) goal')) :=
   steps.map fun (name, ⟨asserted, certificate⟩) =>
     (name, ⟨asserted, .weaken _ certificate rfl (List.subset_append_left _ _) rfl⟩)
 
@@ -1302,21 +1551,42 @@ private def Obligation.checkProof (obligation : Obligation)
     let assumed : LocalHypothesis := ⟨some (sufficesLabel unit), sufficient⟩
     let declared : LocalHypothesis := ⟨some (newLabel unit), membership⟩
     let justified ← obligation.checkProof checkLeaf (hypotheses ++ [assumed]) goal
-      (liftSteps assumed checked) justification
+      (liftSteps [assumed] checked) justification
     let proved ← obligation.checkProof checkLeaf (hypotheses ++ [declared]) reduced
-      (liftSteps declared checked) rest
+      (liftSteps [declared] checked) rest
     (obligation.withContext hypotheses goal).sufficesCertificate sufficient membership reduced
       unit justified proved
+  | .take membership shape reduced unit rest => do
+    -- Only the goal's own domain, compared in the folded views and in the
+    -- expanded terms by `sufficesCertificate`.
+    unless shape.sameDomain .forall do none
+    let declared : LocalHypothesis := ⟨some (newLabel unit), membership⟩
+    let proved ← obligation.checkProof checkLeaf (hypotheses ++ [declared]) reduced
+      (liftSteps [declared] checked) rest
+    let current := obligation.withContext hypotheses goal
+    current.sufficesCertificate goal membership reduced unit (current.takeJustification unit)
+      proved
+  | .pick existential justification membership instantiated unit rest => do
+    -- The step's proof proves the existential in the current context. The rest
+    -- of the block proves the unchanged goal with the domain formula and the
+    -- body at the picked constant.
+    let justified ← obligation.checkProof checkLeaf hypotheses existential checked justification
+    let declared : LocalHypothesis := ⟨some (newLabel unit), membership⟩
+    let picked : LocalHypothesis := ⟨some (pickLabel unit), instantiated⟩
+    let proved ← obligation.checkProof checkLeaf (hypotheses ++ [declared, picked]) goal
+      (liftSteps [declared, picked] checked) rest
+    (obligation.withContext hypotheses goal).pickCertificate existential membership instantiated
+      unit justified proved
 
-/-- The usable facts other than domain formulas of `NEW` declarations. Domain
-formulas are usable at every leaf in their scope and come last, so the other
-facts keep their positions. The exact checks consult domain formulas only
-when no other fact is usable. -/
+/-- The usable facts other than domain formulas of `NEW`, `TAKE` and `PICK`
+declarations and bodies of `PICK` steps. Those are usable at the leaves in
+their scope and come last, so the other facts keep their positions. The exact
+checks consult them only when no other fact is usable. -/
 private def otherFacts (facts : List FactRef) : List FactRef :=
-  facts.filter fun fact => !(fact matches .domain _)
+  facts.filter fun fact => !(fact matches .domain _ || fact matches .picked _)
 
-/-- A leaf whose only usable facts are domain formulas certifies from one of
-them whose folded view agrees with the goal. -/
+/-- A leaf whose only usable facts are domain formulas and `PICK` bodies
+certifies from one of them whose folded view agrees with the goal. -/
 private def Obligation.checkDomains (obligation : Obligation)
     (steps : List (CertifiedStep obligation)) (facts : List FactRef) (views : LeafViews) :
     Option (ExactCertificate obligation) :=
@@ -1329,8 +1599,12 @@ hypothesis or an earlier certified step visible in the current proof block.
 The usable facts are the leaf's citations and, except under `BY ONLY`, the
 facts `USE` made usable. The fact must also match the goal with only the
 usable definitions unfolded. A leaf without such facts can use one domain
-formula of a `NEW` declaration in scope, and a `SUFFICES` step combines the
-certificates of its proof and of the rest of its block. -/
+formula of a `NEW`, `TAKE` or `PICK` declaration in scope, or one body of a
+`PICK` step. A `SUFFICES` step combines the certificates of its proof and of
+the rest of its block, and a `TAKE` step applies the same rule with the current
+goal as the assertion. A `PICK` step combines the certificate of its proof of
+the existential with that of the rest of its block by existential
+elimination. -/
 public def Obligation.checkExact (obligation : Obligation) : Option (ExactCertificate obligation) :=
   obligation.checkProof (fun hypotheses goal steps facts views => match otherFacts facts with
     | [] => (obligation.withContext hypotheses goal).checkDomains steps facts views

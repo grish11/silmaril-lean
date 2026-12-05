@@ -19,6 +19,7 @@ public import Silmaril.Languages.Starlark.Functions.Builtins.StringSplit.Operati
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringSplitLines.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringStrip.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringWhitespace.Operational.Defs
+public import Silmaril.Languages.Starlark.Lists.GoSet.Runtime.Operational.Defs
 public import Silmaril.Languages.Starlark.Lists.Iteration.Operational.Defs
 public import Silmaril.Languages.Starlark.Lists.Operational.Defs
 
@@ -291,6 +292,10 @@ inductive ListInserts (state : State) (address : Address) (index value : Lists.V
 /-- Built-in calls on expanded arguments, with independent arity, type and
 store premises. Collection allocation reuses the shared heap primitives. -/
 inductive Invokes (state : State) : Builtin → Actual → Outcome Lists.Value → Prop where
+  | setEmpty {out : Outcome Lists.Value} : GoSet.Runtime.Allocates state none out →
+      Invokes state .set ⟨[], []⟩ out
+  | setOne {operand : Lists.Value} {out : Outcome Lists.Value} :
+      GoSet.Runtime.Allocates state (some operand) out → Invokes state .set ⟨[operand], []⟩ out
   | keyword {id : Builtin} {values : List Lists.Value} {name : String}
       {value : Lists.Value} {rest : List (String × Lists.Value)} :
       (∀ address, id ≠ .dictUpdate address) → (∀ template, id ≠ .stringFormat template) →

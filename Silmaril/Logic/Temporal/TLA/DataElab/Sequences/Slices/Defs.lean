@@ -158,6 +158,13 @@ private def bindPrimitive (profile : Profile) (id : BindingId) : Bool :=
       (site.moduleId == Sequences.sequencesId && !profile.admits id)
   else false
 
+/-- The lowering's primitive test in the profile: the parsed Naturals stubs and
+the profile's withheld Sequences declarations stay primitive applications, so
+they lower against `signature` or fail at their pinned IDs. Admitted
+Sequences declarations and caller operators expand from their bodies. -/
+public def Profile.keepsPrimitive (profile : Profile) (id : BindingId) : Bool :=
+  bindPrimitive profile id
+
 /-- Select a closed state expression with the ordinary collection lowering.
 The profile's admitted Sequences declarations expand from their pinned
 bodies. The other Sequences declarations and the unadmitted Naturals stubs

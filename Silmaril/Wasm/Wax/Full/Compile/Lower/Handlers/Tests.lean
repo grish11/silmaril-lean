@@ -21,7 +21,7 @@ with `Handlers.lane` registered in front of the published lanes (`Elab.lanes`,
 the control lane's, and handler constructs nest under any construct the dispatcher
 recurses through.
 
-The rejected bodies are the 25 bodies of `tests/wax-full/handlers/rejects.txt`, each of
+The rejected bodies are the 26 bodies of `tests/wax-full/handlers/rejects.txt` (the 26th is tested with the operands), each of
 which the reference compiler rejects too. The last block of tests checks that what the
 lane does not implement is reported as such.
 -/
@@ -77,15 +77,16 @@ def menv : ModuleEnv where
 /-- The lane's view of it. -/
 def henv : Handlers.Env := Handlers.Env.ofModule menv
 
-/-- The registered lanes with the handlers lane in its slot (lane interface v2): after
-control and the method lanes, before the calls lane (here the interim `DirectCall`),
-which must stay last because it takes every method call nobody claimed as a
-struct-field call. -/
-def elabCfg (refSub : Option (RefType → RefType → Bool) := none) : Elab.Config :=
+/-- The registered lanes (`Elab.Registry`, `Lower.Registry`), where the handlers lane sits
+after control and the method lanes and before the calls slot. Only the reference relation
+varies between tests. -/
+def elabCfg (refSub : Option (RefType → RefType → Bool) := none) (noGC : Bool := false) :
+    Elab.Config :=
   { Elab.config with
-    lanes := [Elab.Control.lane, Elab.Methods.lane, Handlers.laneWith refSub, Elab.Calls.lane] }
-def lowerLanes : List LowerLane :=
-  [Lower.Control.lane, Lower.Methods.lane, Handlers.lane, Lower.Calls.lane]
+    refs := if noGC then {} else Elab.config.refs
+    checked := Elab.config.checked ++ [Handlers.checked]
+    lanes := Elab.config.lanes.map fun ln => if ln.name == "handlers" then Handlers.laneWith refSub else ln }
+def lowerLanes : List LowerLane := Lower.lanes
 
 /-! ## A WAT printer for the instructions these tests produce -/
 
@@ -123,6 +124,7 @@ partial def lines : TInstr → List String
       ((ca.map fun h => "catch_all" :: h.flatMap lines).getD []) ++ ["end"]
   | .throw t => ["throw " ++ showIdx t]
   | .throwRef => ["throw_ref"]
+  | .return => ["return"]
   | .br x => ["br " ++ showIdx x]
   | .contNew t => ["cont.new " ++ showIdx t]
   | .contBind a b => [s!"cont.bind {showIdx a} {showIdx b}"]
@@ -141,15 +143,10 @@ partial def lines : TInstr → List String
 `Lower.lowerFuncWith`), and print it as upstream does (unfolded). -/
 def compile (name : String) (params : List (String × ValType)) (results : List ValType)
     (body : List (Instr Loc)) (mod : ModuleEnv := menv)
-    (refSub : Option (RefType → RefType → Bool) := none) (label : Option String := none) : String :=
+    (refSub : Option (RefType → RefType → Bool) := none) (label : Option String := none)
+    (noGC : Bool := false) : String :=
   let ps : List (Option Ident × ValType) := params.map fun (n, t) => (some (id n), t)
-  -- `elabFuncWith` takes no body label yet; push it as a block label carrying the results.
-  let prog : ElabM (List TypedInstr) := do
-    if let some f := label then
-      let rs ← Handlers.freshAll (← Handlers.resolveAll l results)
-      modify fun st => { st with labels := [⟨some f, some rs, [], false⟩] }
-    Elab.elabFuncWith (elabCfg refSub) ps results body l
-  match Elab.run mod prog with
+  match Elab.run mod (Elab.elabFuncWith (elabCfg refSub noGC) ps results body l (label.map id)) with
   | .error d => "elab error: " ++ d.message
   | .ok (typed, store) =>
     let sign : FuncType := ⟨ps.map (⟨·, l⟩), results⟩
@@ -595,17 +592,156 @@ These need the dispatcher's recursion through the core and the other lanes. Gold
   i32.const 1
   i32.add
 )"
--- Registration order: the published lanes all decline a continuation method, so even
--- registered last the handlers lane takes it. Once #7746's calls lane is registered it
--- takes unclaimed method calls as struct-field calls, so handlers must come before it.
-#guard (match Elab.run menv (Elab.elabFuncWith { Elab.config with lanes := Elab.lanes ++ [Elab.Handlers.lane] }
-      [(some (id "c"), ref "k0")] [.i32] [meth (get "c") "resume" []] l) with
-    | .ok ([.mk (.resume ⟨"k0", _⟩ [] _) _ _], _) => true
-    | _ => false)
+-- Registration order: the handlers lane comes before the calls slot (the last lane), which
+-- takes unclaimed method calls as struct-field calls.
+#guard let ns := Elab.config.lanes.map (·.name)
+  ns.contains "handlers" && ns.idxOf "handlers" + 1 < ns.length
+#guard let ns := Lower.lanes.map (·.name)
+  ns.contains "handlers" && ns.idxOf "handlers" + 1 < ns.length
+
+/-! ## Check position: an omitted `try` result takes the expected type
+
+`check_instruction`: an annotated `let` checks its initializer against the annotation, and
+the lane's check mode (`Handlers.checked`) gives an unannotated `try` that type, as
+upstream's `annotate_omitted_block` does. This is what gives a `try` whose every branch
+diverges its result type. Goldens from `wax` v0.3.0 (`tests/wax-full/handlers/checked.wax`).
+A trailing statement of a function body is not yet elaborated in check position by
+`elabFuncWith` (the same gap as the `if` case found by #7846), so there these forms still
+get an empty block type. -/
+
+#guard compile "ctt" [("k", .i32)] [.i32]
+    [e (.let_ [(some (id "y"), some .i32)] (some (tryT none [] [e (.return_ (some (int "1")))] []))),
+     get "y"] == golden "
+(func $ctt (param $k i32) (result i32)
+  (local $y i32)
+  try_table (result i32)
+    i32.const 1
+    return
+  end
+  local.set $y
+  local.get $y
+)"
+#guard compile "ctl" [("k", .i32)] [.i32]
+    [e (.let_ [(some (id "y"), some .i32)] (some (e (.try_ none (ft [])
+      (blk [e (.return_ (some (int "1")))]) [] (some (blk [e (.return_ (some (int "2")))])))))),
+     get "y"] == golden "
+(func $ctl (param $k i32) (result i32)
+  (local $y i32)
+  try (result i32)
+    i32.const 1
+    return
+  catch_all
+    i32.const 2
+    return
+  end
+  local.set $y
+  local.get $y
+)"
+#guard compile "ctc" [("k", .i32)] [.i32]
+    [e (.let_ [(some (id "y"), some .i32)] (some (e (.tryCatch none (ft [])
+      (blk [e (.return_ (some (int "1")))]) [arm none false [e (.return_ (some (int "2")))]])))),
+     get "y"] == golden "
+(func $ctc (param $k i32) (result i32)
+  (local $y i32)
+  block $join (result i32)
+    block $catch
+      try_table (result i32)
+        (catch_all $catch)
+        i32.const 1
+        return
+      end
+      br $join
+    end
+    i32.const 2
+    return
+  end
+  local.set $y
+  local.get $y
+)"
+-- A structured `try` whose arms leave values: in check position its result is known, so
+-- the `trycatch_inference` boundary (B2 below) does not arise.
+#guard compile "ctv" [("k", .i32)] [.i32]
+    [e (.let_ [(some (id "y"), some .i32)] (some (e (.tryCatch none (ft [])
+      (blk [get "k"]) [arm (some "e0") false [int "0"]])))),
+     get "y"] == golden "
+(func $ctv (param $k i32) (result i32)
+  (local $y i32)
+  block $join (result i32)
+    block $catch
+      try_table (result i32)
+        (catch $e0 $catch)
+        local.get $k
+      end
+      br $join
+    end
+    i32.const 0
+  end
+  local.set $y
+  local.get $y
+)"
+
+/-! ## Operands: `annotate_omitted_blocks`
+
+An unannotated block-construct operand of `suspend`, the resume family, `switch` or
+`k::bind` takes the type its consumer expects (through `Hooks.elabChecked` and the lane's
+check mode), as upstream fills it. `throw` does not: upstream rejects an unannotated
+diverging `try` payload, and so does the lane. Goldens from `wax` v0.3.0
+(`tests/wax-full/handlers/operands.wax`). -/
+
+#guard compile "op_resume" [("c", ref "k1")] [.i32]
+    [meth (get "c") "resume" [e (.try_ none (ft []) (blk [e (.return_ (some (int "0")))]) [] (some (blk [e (.return_ (some (int "1")))])))]] == golden "
+(func $op_resume (param $c (ref $k1)) (result i32)
+  try (result i32)
+    i32.const 0
+    return
+  catch_all
+    i32.const 1
+    return
+  end
+  local.get $c
+  resume $k1
+)"
+
+#guard compile "op_suspend" [] [.i32]
+    [e (.suspend (id "yield") [tryT none [] [e (.return_ (some (int "2")))] []])] == golden "
+(func $op_suspend (result i32)
+  try_table (result i32)
+    i32.const 2
+    return
+  end
+  suspend $yield
+)"
+
+#guard compile "op_bind" [("c", ref "k1"), ("d", ref "k0")] [ref "k0"]
+    [path "k0" "bind" [tryT none [] [e (.return_ (some (get "d")))] [], get "c"]] == golden "
+(func $op_bind (param $c (ref $k1)) (param $d (ref $k0)) (result (ref $k0))
+  try_table (result i32)
+    local.get $d
+    return
+  end
+  local.get $c
+  cont.bind $k1 $k0
+)"
+
+#guard compile "op_rthrow" [("c", ref "k0")] [.i32]
+    [meth (get "c") "resume_throw" [e (.call (get "myexn") [tryT none [] [e (.return_ (some (int "3")))] []])]] == golden "
+(func $op_rthrow (param $c (ref $k0)) (result i32)
+  try_table (result i32)
+    i32.const 3
+    return
+  end
+  local.get $c
+  resume_throw $k0 $myexn
+)"
+
+-- `throw` takes its payload as written (upstream: "This instruction expects 1 operand(s)
+-- but 0 was/were provided.").
+#guard compile "op_throw" [("k", .i32)] [] [throw "myexn" [tryT none [] [e (.return_ none)] []]] ==
+  "elab error: This instruction expects 1 operand(s) but 0 was/were provided."
 
 /-! ## Compiler boundaries versus upstream language restrictions
 
-The 25 rejected bodies above are **upstream language restrictions**: `wax` v0.3.0 rejects
+The 26 rejected bodies (25 above, `op_throw` with the operands) are **upstream language restrictions**: `wax` v0.3.0 rejects
 each one too, with the same message except case 23. The bodies below are **compiler
 boundaries**: upstream accepts each one (`tests/wax-full/handlers/boundaries.txt`, checked
 by `check.sh`), and this lane reports it as not implemented, naming the lane or the
@@ -630,13 +766,12 @@ def subOracle (a b : RefType) : Bool :=
 #guard compile "a" [("k", .i32)] [.i32]
     [e (.tryCatch none (ft []) (blk [get "k"]) [arm (some "e0") false [int "0"]])] ==
   "elab error: not elaborated yet: inferring the result of a structured `try` (trycatch_inference); annotate it"
--- B3. Subtyping between declared types, without the gc lane's relation…
--- (With the gc lane wired, its `RefOps.sub` decides it: accepted, as upstream does.)
-#guard compile "a" [("f", ref "ft1s")] [ref "k1o"] [path "k1o" "new" [get "f"]] (mod := menvSub) == golden "
-(func $a (param $f (ref $ft1s)) (result (ref $k1o))
-  local.get $f
-  cont.new $k1o
-)"
+-- B3. Subtyping between declared types, without the gc lane's relation (`noGC`: no
+-- `RefOps` and no `sharedRefSub`). Once the registry wires `refs := GC.refOps`, the lane
+-- asks it first and this body is accepted with upstream's WAT (checked locally against
+-- #7749 @ `b0d290b`)…
+#guard compile "a" [("f", ref "ft1s")] [ref "k1o"] [path "k1o" "new" [get "f"]] (mod := menvSub) (noGC := true) ==
+  "elab error: subtyping `&ft1s ≤ &?ft1o` between declared types is not elaborated yet (gc lane)"
 -- …and with it, as the wiring passes it (`sharedRefSub := some G.types.refSub`).
 #guard compile "a" [("f", ref "ft1s")] [ref "k1o"] [path "k1o" "new" [get "f"]]
     (mod := menvSub) (refSub := some subOracle) == golden "
@@ -644,14 +779,11 @@ def subOracle (a b : RefType) : Bool :=
   local.get $f
   cont.new $k1o
 )"
--- The gc lane's `RefOps.sub` is consulted before `sharedRefSub`, so with gc wired an
--- overriding `sharedRefSub` no longer decides `&k0 ≤ &?k0`: it is accepted.
+-- The shared relation is authoritative over the local one: it can also reject what the
+-- local one accepts. (`Hooks.refs`, when wired, is asked before it.)
 #guard compile "a" [("c", ref "k0")] [.i32] [meth (get "c") "resume" []]
-    (refSub := some fun _ _ => false) == golden "
-(func $a (param $c (ref $k0)) (result i32)
-  local.get $c
-  resume $k0
-)"
+    (refSub := some fun _ _ => false) (noGC := true) ==
+  "elab error: This expression has type '&k0' but is expected to have type '&?k0'."
 
 
 /-! ## Inference and remaining gaps -/
@@ -669,9 +801,8 @@ def subOracle (a b : RefType) : Bool :=
 )"
 -- Subtyping between two declared non-continuation types (gc lane). Case 23 above is
 -- rejected this way, not with upstream's type error.
--- (With the gc lane wired, this is upstream's type error.)
-#guard compile "a" [("f", ref "ft0")] [ref "k1"] [path "k1" "new" [get "f"]] ==
-  "elab error: This expression has type '&ft0' but is expected to have type '&?ft1'."
+#guard compile "a" [("f", ref "ft0")] [ref "k1"] [path "k1" "new" [get "f"]] (noGC := true) ==
+  "elab error: subtyping `&ft0 ≤ &?ft1` between declared types is not elaborated yet (gc lane)"
 -- A continuation type is only below `cont`: decided here, without the gc lane.
 #guard compile "a" [("c", ref "k0")] [.i32] [meth (get "c") "resume_throw_ref" [get "c"]] ==
   "elab error: This expression has type '&k0' but is expected to have type '&?exn'."

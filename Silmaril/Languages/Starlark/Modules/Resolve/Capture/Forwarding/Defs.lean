@@ -41,7 +41,7 @@ inductive Chain where
   .define chain.name (.required chain.parameters) chain.body
 
 @[expose] def parentContext (globals : List String) (outer : List (List String)) : BlockContext :=
-  ⟨⟨outer.flatten, globals⟩, .local⟩
+  ⟨⟨outer.flatten, globals, {}⟩, .local⟩
 
 /-- Acceptance evidence at the mixed body boundary. Capture selection is
 specified separately by the declarative emission relation. -/
