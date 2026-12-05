@@ -189,34 +189,67 @@ private def comparePrepareBody (label : String) (source : Source.Module) (name :
 
 /- Only a raw code-row test. `argument` is a supplied ordinary dictionary,
    not a class construction namespace. No staticmethod lookup or slot runs. -/
-private def compareNewRow (label : String) (source : Source.Module) (receiver : String) : IO Unit := do
+private def compareNewRow (label : String) (source : Source.Module) (receiver profile : String) : IO Unit := do
   let .ok compiled := compile source | throw (IO.userError "new row: compile")
-  let space := Seeded.linkedClassSeed ⟨[], [("type", .stockTypeClass)]⟩ (Core.Text.ofString "__main__")
+  let space := Seeded.linkedClassSeed ⟨[], [("type", .stockTypeClass), ("stock_alias", .stockTypeClass),
+    ("object", .stockObjectClass)]⟩ (Core.Text.ofString "__main__")
   let (_, state) := Run.runPrefix compiled.table 4096 (.ready (Seeded.callbackSession space .empty) compiled.instructions)
   let .finished reached .normal := state | throw (IO.userError "new row: class definition")
   let some (.linkedClass cls) := reached.globals "M2" | throw (IO.userError "new row: M2 binding")
   let some (.staticNew wrapper) := cls.hooks.find? (·.kind == .allocate) | throw (IO.userError "new row: wrapper")
-  let some value := reached.globals receiver | throw (IO.userError "new row: receiver")
+  let some value := reached.globals receiver | throw (IO.userError s!"new row: receiver {receiver}")
   let fn := wrapper.wrapped.function
   let .ok row := Core.Closure.Dispatch.resolve compiled.table fn.code | throw (IO.userError "new row: lookup")
   let key (s : String) : Core.Module.Dictionary.Atom := .text (Core.Text.ofString s)
-  let (argument, heap) := reached.heap.materializeDictionary [(key "a", .int 1)]
+  let namespaceEntries := [(key "a", .int 1)] ++
+    (if profile == "legacy" || profile == "no_module" then [] else [(key "__module__", .text (Core.Text.ofString "copied"))]) ++
+    (if profile == "reserved" then [(key "__classcell__", .int 7)] else [])
+  let (argument, heap) := reached.heap.materializeDictionary namespaceEntries
   let (kwargs, heap) := heap.materializeDictionary [(key "x", .int 5)]
-  let inputs := [value, .text (Core.Text.ofString "C"), .tuple [], .dictionary argument, .dictionary kwargs]
+  let name := if profile == "bad_name" then Value.int 7 else .text (Core.Text.ofString "C")
+  let bases := if profile == "bad_bases" || profile == "bad_name" then Value.int 41 else .tuple []
+  let namespaceArg := if profile == "bad_dict" then Value.int 7 else .dictionary argument
+  let inputs := [value, name, bases, namespaceArg, .dictionary kwargs]
   let .ok (heap, frame) := Core.Closure.Call.bindPositional row.parameters inputs (fn.freshFrame heap)
     | throw (IO.userError "new row: formals")
   let (_, state) := Core.Closure.Executor.runPrefixWith compiled.table reached.globals .stock 4096
     (.running heap frame row.body [])
-  let .finished after result := state | throw (IO.userError "new row: completion")
-  let error := match result with
-    | .ok .none => Json.null
-    | .error error => runtimeView error
-    | .ok value => toJson (reprStr value)
+  let (after, error, cls) ← match state with
+    | .finished h (.error error) => pure (h, runtimeView error, none)
+    | .finished h (.ok .none) => pure (h, Json.null, none)
+    | .finished h (.ok (.linkedClass created)) => pure (h, Json.null, some created)
+    | .faulted h _ _ => pure (h, toJson "profile refusal", none)
+    | _ => throw (IO.userError "new row: completion")
+  let atomJson : Core.Module.Dictionary.Atom → Json
+    | .int i => toJson i
+    | .text s => toJson (text s)
+    | _ => toJson "unexpected atom"
+  let atomKey : Core.Module.Dictionary.Atom → String
+    | .text s => text s
+    | _ => "unexpected key"
   let fields := (after.dictionaryEntries? argument).elim Json.null fun entries =>
-    Json.mkObj (entries.map fun
-      | (.text key, .int v) => (text key, toJson v)
-      | _ => ("unexpected", Json.null))
-  let result := Json.mkObj [("error", error), ("argument", fields), ("allocated", toJson (after.next - heap.next))]
+    Json.mkObj (entries.map fun (k, v) => (atomKey k, atomJson v))
+  let classView ← match cls with
+    | none => pure Json.null
+    | some created => do
+      let metaclassName ← match created.metaclass with
+        | none => pure "type"
+        | some id => do
+          let .ok actual := Core.Closure.Class.actualMetaclassAt after created id |
+            throw (IO.userError "new row: metaclass observation")
+          let .linkedClass expected := value | throw (IO.userError "new row: linked metaclass expected")
+          unless actual = expected do throw (IO.userError "new row: metaclass identity")
+          pure actual.name
+      let .ok update := Core.Closure.Executor.prepareItemStore after (.dictionary argument)
+        (.text (Core.Text.ofString "a")) (.int 19) | throw (IO.userError "new row: mutate original")
+      let .ok _ mutated := Core.Closure.Executor.applyHeapUpdateWith .ordinary after update |
+        throw (IO.userError "new row: mutation commit")
+      unless Core.Closure.Class.Heap.liveClass mutated created do throw (IO.userError "new row: copy lifetime")
+      pure (Json.mkObj [("meta", toJson metaclassName), ("name", toJson created.name),
+        ("module", toJson (text created.moduleName)), ("hierarchy", created.hierarchy.elim Json.null hierarchyView),
+        ("fields_after_input_mutation", Json.mkObj (created.attributes.map fun (k,v) => (k, atomJson v)))])
+  let result := Json.mkObj [("error", error), ("argument", fields), ("allocated", toJson (after.next - heap.next)),
+    ("class", classView)]
   IO.println ("PY_REPLAY " ++ (Json.mkObj [("path", toJson label), ("data", result)]).compress)
 '''
 
@@ -313,18 +346,41 @@ def oracle_body(source, name, bases, keywords):
     return dict(runs=views, fresh=all(type(obj) is dict for obj in results) and results[0] is not results[1])
 
 
-def oracle_new_row(source, receiver):
-    env = {'__name__': '__main__'}
+def oracle_new_row(source, receiver, profile):
+    env = {'__name__': '__main__', 'stock_alias': type, 'object': object, 'type': type}
     exec(compile(source, '<new row>', 'exec'), env)
     wrapper = vars(env['M2'])['__new__']
     assert type(wrapper) is staticmethod
     argument = {'a': 1}
-    error = None
+    if profile not in ('legacy', 'no_module'):
+        argument['__module__'] = 'copied'
+    if profile == 'reserved':
+        argument['__classcell__'] = 7
+    name = 7 if profile == 'bad_name' else 'C'
+    bases = 41 if profile in ('bad_bases', 'bad_name') else ()
+    error, cls = None, None
     try:
-        assert wrapper.__func__(env[receiver], 'C', (), argument, x=5) is None
+        cls = wrapper.__func__(env[receiver], name, bases, 7 if profile == 'bad_dict' else argument, x=5)
     except Exception as exc:
         error = [type(exc).__name__, str(exc)]
-    return dict(error=error, argument=argument, allocated=0)
+    before_mutation = argument.copy()
+    argument['a'] = 19
+    class_view = None
+    if cls is not None:
+        assert type(cls) is env[receiver]
+        assert cls.__bases__ == (object,) and cls.__base__ is object and cls.__mro__ == (cls, object)
+        class_view = dict(meta=type(cls).__name__, name=cls.__name__, module=cls.__module__,
+                          hierarchy=dict(bases=['object'], best='object', tail=['object']),
+                          fields_after_input_mutation={k:v for k,v in vars(cls).items() if not k.startswith('__')})
+    if profile in ('reserved', 'no_module', 'rebound'):
+        if profile == 'no_module':
+            assert error is None and class_view['module'] == '__main__'
+        elif profile == 'reserved':
+            assert error == ['TypeError', "__classcell__ must be a nonlocal cell, not <class 'int'>"]
+        else:
+            assert error and error[0] == 'TypeError'
+        error, cls, class_view = 'profile refusal', None, None
+    return {'error':error, 'argument':before_mutation, 'allocated':int(cls is not None), 'class':class_view}
 
 
 def main():
@@ -379,9 +435,8 @@ def main():
         'testclasses1_full': ('stock', pins['testclasses1']),
         'starred_list_display_excluded': ('reject:A', 'class A(*[object]): pass\n'),
         **{f'testclasses{i}': (f'reject:{name}', pins[f'testclasses{i}'])
-           for i, name in [(3, 'M2'), (7, 'A'), (8, 'A')]},
-        **{f'testclasses3_line{n}': ('stock', hook_prefixes[n]) for n in (3, 4, 7, 10, 15)},
-        **{f'testclasses3_line{n}': ('reject:M2', hook_prefixes[n]) for n in (16, 24)},
+           for i, name in [(3, 'C'), (7, 'A'), (8, 'A')]},
+        **{f'testclasses3_line{n}': ('stock', hook_prefixes[n]) for n in (3, 4, 7, 10, 15, 16, 24)},
         'hooks_order_and_owner': ('stock', multi + '''HookAlias = M2
 class HookB(type):
  def __new__(cls, name, bases, space): pass
@@ -661,11 +716,32 @@ class M2(type):
         'body_effect_then_false': (effect_body + 'right = 2\n', 'C', [99, 2], {}),
         'body_effect_then_fresh_return': (effect_body + 'right = 2\n', 'C', [1, 2], {}),
     }
+    direct = '''class M2(type):
+ def __new__(cls, name, bases, space, **kw):
+  space["b"] = 2
+  return stock_alias.__new__(cls, name, bases, space)
+ def __init__(self, name, bases, space): assert False
+'''
     new_rows = {
-        'new_row_match': (hook_prefixes[15], 'M2'),
-        'new_row_alias': (hook_prefixes[15] + 'HookAlias = M2\n', 'HookAlias'),
-        'new_row_other_class': (hook_prefixes[15] + 'class HookB(type): pass\n', 'HookB'),
-        'new_row_write_then_failure': (hook_prefixes[15] + '    assert False\n', 'M2'),
+        'new_row_match': (hook_prefixes[15], 'M2', 'legacy'),
+        'new_row_alias': (hook_prefixes[15] + 'HookAlias = M2\n', 'HookAlias', 'legacy'),
+        'new_row_other_class': (hook_prefixes[15] + 'class HookB(type): pass\n', 'HookB', 'legacy'),
+        'new_row_write_then_failure': (hook_prefixes[15] + '    assert False\n', 'M2', 'legacy'),
+        'explicit_new_exact_row': (hook_prefixes[16], 'M2', 'scalar'),
+        'explicit_new_no_implicit_init': (hook_prefixes[24], 'M2', 'scalar'),
+        'explicit_new_alias': (direct + 'HookAlias = M2\n', 'HookAlias', 'scalar'),
+        'explicit_new_stock_meta': (direct, 'type', 'scalar'),
+        'explicit_new_exact_non_type': (direct + 'HookAlias = 7\n', 'HookAlias', 'bad_name'),
+        'explicit_new_not_subtype': (direct, 'object', 'bad_name'),
+        'explicit_new_name_then_bases': (direct, 'M2', 'bad_name'),
+        'explicit_new_bad_bases': (direct, 'M2', 'bad_bases'),
+        'explicit_new_bad_dict': (direct.replace('  space["b"] = 2\n', ''), 'M2', 'bad_dict'),
+        'explicit_new_missing_receiver_first': (direct.replace('stock_alias.__new__(cls, name', 'missing_receiver.__new__(missing_cls, name'), 'M2', 'scalar'),
+        'explicit_new_missing_arg_before_subtype': (direct.replace('bases, space)\n', 'bases, missing_space)\n', 1), 'object', 'scalar'),
+        'explicit_new_first_missing_arg': (direct.replace('__new__(cls, name, bases, space)\n', '__new__(first, second, bases, space)\n'), 'M2', 'scalar'),
+        'explicit_new_missing_module_refusal': (direct, 'M2', 'no_module'),
+        'explicit_new_reserved_namespace_refusal': (direct, 'M2', 'reserved'),
+        'explicit_new_rebound_receiver_refusal': (direct.replace('stock_alias.__new__', 'type.__new__') + 'type = object\n', 'M2', 'rebound'),
     }
     snippets, expected = [], {}
     for i, (label, (mode, source)) in enumerate(cases.items()):
@@ -697,12 +773,12 @@ class M2(type):
         operands = emitter['lean_list'](str(n) for n in bases)
         snippets.append(f'section\nopen Source\nprivate def body_{i}' + tail.replace(' : Module ', ' : Source.Module ', 1)
                         + f'#eval comparePrepareBody {quote(label)} body_{i} {quote(name)} {operands} {bindings}\nend\n')
-    for i, (label, (source, receiver)) in enumerate(new_rows.items()):
-        expected[label] = oracle_new_row(source, receiver)
+    for i, (label, (source, receiver, profile)) in enumerate(new_rows.items()):
+        expected[label] = oracle_new_row(source, receiver, profile)
         _, marker, tail = emitter['emit'](ast.parse(source, feature_version=(3, 7)), source).partition('public def pythonSource')
         assert marker
         snippets.append(f'section\nopen Source\nprivate def new_body_{i}' + tail.replace(' : Module ', ' : Source.Module ', 1)
-                        + f'#eval compareNewRow {quote(label)} new_body_{i} {quote(receiver)}\nend\n')
+                        + f'#eval compareNewRow {quote(label)} new_body_{i} {quote(receiver)} {quote(profile)}\nend\n')
     rows = replay['run_batch'](repo, replay['PREAMBLE'] + LEAN, snippets)
     args.output.write_text(json.dumps(dict(cpython=expected, lean=rows, pins=PINS), indent=2, sort_keys=True) + '\n')
     assert rows.keys() == cases.keys() | bodies.keys() | new_rows.keys()
