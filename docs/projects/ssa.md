@@ -3353,10 +3353,27 @@ The continuation cannot jump back to its own label.
          empty primitive theory `denote da ≤ denote db` iff the same;
        - regression: `x : unit`, bound `y : unit`,
          `let z = x in (z, y)` against `(x, y)`, in both directions.
+       Primitive theories over open syntax
+       ([`open_refinement_iff`, `packed_refinement_iff`](../../Silmaril/SSA/Isotope/LetCase/Syntactic/OpenTheory/Thms.lean)),
+       over a name-resolved context:
+       - pullback `OpenInstance pe R Γ`: an instance of the closed theory `R` is
+         read in `Γ` only through a typed pure interpretation of its bound
+         variables. Over closed syntax it is `R` itself
+         (`openInstance_nil_iff`);
+       - **for substitution-closed `R`, `denote da ≤ denote db` iff
+         `Refinement pe Γ (openTheory pe R Γ) β a b A`**. Soundness needs no
+         hypothesis on `Γ`;
+       - pushforward `PackedInstance Γ R'`: an open theory is packed instance by
+         instance and closed under substitution. Refinement over `R'` is
+         contained in refinement over the pullback of that closure
+         (`refinement_packed`), so the native model validates `R'`
+         (`native_validates_open`). Completeness is for this saturation
+         (`packed_refinement_iff`);
+       - regression: the coin axiom under the binder `let z = x in _`, and the
+         open instance `inl x ⊑ flip x`.
        Still needed:
-       - nonempty primitive theories over open contexts. A closed instance is
-         read in `Γ` only through a typed pure interpretation, and an open
-         theory is packed instance by instance;
+       - validity in all models for open syntax (the closed `ModelValid`
+         analogue);
        - erasing slots the terms never read. The packing factors through the
          pure projection onto the resolved slots. This reflects equality only
          when that projection is split, that is when each erased slot's type
