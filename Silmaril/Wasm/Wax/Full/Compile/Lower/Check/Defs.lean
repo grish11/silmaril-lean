@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Wasm.Wax.Full.Compile.Lower.Attributes.Defs
 public import Silmaril.Wasm.Wax.Full.Elab.Typed.Defs
+public import Silmaril.Wasm.Wax.Full.Elab.GC.Types.Defs
 public import Silmaril.Wasm.Wax.Full.Options.Defs
 
 @[expose] public section
@@ -158,11 +159,6 @@ def checkModule (m : Module Loc) : Except String Unit := do
       for x in r do
         if reservedTypeNames.contains x.desc.1.desc then
           throw s!"'{x.desc.1.desc}' is a reserved built-in type name."
-        -- Subtype and descriptor validity is the gc lane's type-section check. Until that
-        -- lane is wired, such a declaration is reported rather than emitted unchecked.
-        let st := x.desc.2
-        if st.supertype.isSome || st.descriptor.isSome || st.describes.isSome then
-          throw "declared subtyping and descriptor clauses are not implemented yet: their validity is checked by the gc lane (gc lane)"
         if let .cont k := x.desc.2.typ then
           match types.lookup k.desc with
           | some { typ := .func _, .. } => pure ()
@@ -216,6 +212,10 @@ def checkModule (m : Module Loc) : Except String Unit := do
     | [] => none
     | x :: xs => if xs.contains x then some x else dup xs
   if let some x := dup exportsSeen then throw s!"There is already an export of name '{x}'"
+  -- The type section's rules (supertypes, finality, descriptor pairing), checked by the
+  -- gc lane on the declared recursion groups.
+  let groups := m.filterMap fun f => match f.desc with | .type_ r => some r | _ => none
+  if let some (_, msg) := GC.TypeTable.checkDefs (GC.TypeTable.ofRecTypes groups) then throw msg
 
 /-- `constant_instruction`: whether an initializer is a constant expression. `globals`
 gives each global's mutability; a name that is not a global is a function (`ref.func`). -/
