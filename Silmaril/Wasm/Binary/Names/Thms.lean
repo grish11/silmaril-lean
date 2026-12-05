@@ -1,7 +1,7 @@
 module
 
-public import Silmaril.Wasm.Wax.Full.Decompile.Names.Section.Defs
-import Silmaril.Proofs.Wasm.Wax.Full.Decompile.Names.Section
+public import Silmaril.Wasm.Binary.Names.Defs
+import Silmaril.Proofs.Wasm.Binary.Names
 
 @[expose] public section
 
@@ -18,23 +18,23 @@ These are soundness statements. Completeness (the grammar's payloads read with n
 is checked on fixtures in `Tests.lean`, not proved.
 -/
 
-namespace Silmaril.Wasm.Wax.Full.Decompile.Names
+namespace Silmaril.Wasm.Binary.Names
 
 open Silmaril.Wasm.Binary
 
 /-- Every kept subsection is well formed, and the kept ids strictly increase. -/
 theorem readNameData_good {p : ByteArray} {r : Report} (h : readNameData p = .ok r) :
     r.entries.Pairwise (fun a b => a.1 < b.1) ∧ ∀ e ∈ r.entries, ∃ b, Subsection b e :=
-  Proofs.Wasm.Wax.Full.Decompile.Names.Section.readNameData_good h
+  Proofs.Wasm.Binary.Names.readNameData_good h
 
 /-- With no issues, the payload is the `NameData` of the kept subsections. -/
 theorem readNameData_clean {p : ByteArray} {r : Report} (h : readNameData p = .ok r)
     (hi : r.issues = []) : NameData p.data.toList r.entries :=
-  Proofs.Wasm.Wax.Full.Decompile.Names.Section.readNameData_clean h hi
+  Proofs.Wasm.Binary.Names.readNameData_clean h hi
 
 /-- A `standard` report is a Core 3.0 `name` section payload. -/
 theorem readNameData_standard {p : ByteArray} {r : Report} (h : readNameData p = .ok r)
     (hc : r.conformance = .standard) : StandardNameData p.data.toList r.entries :=
-  Proofs.Wasm.Wax.Full.Decompile.Names.Section.readNameData_standard h hc
+  Proofs.Wasm.Binary.Names.readNameData_standard h hc
 
-end Silmaril.Wasm.Wax.Full.Decompile.Names
+end Silmaril.Wasm.Binary.Names

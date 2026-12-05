@@ -1,15 +1,14 @@
 # Wax decompiler: names
 
 This part of the [Wax decompiler](https://github.com/hiloopai/silmaril-lean/pull/7689)
-reads the names a Wasm binary carries and turns them into Wax identifiers. It lives under
-`Silmaril.Wasm.Wax.Full.Decompile.Names` and has two stages:
+reads the names a Wasm binary carries and turns them into Wax identifiers. It has two stages:
 
 | Stage | Module | State |
 | --- | --- | --- |
-| `name` custom section reader | `Names.Section` (`Defs`, `Thms`, `Tests`) | this change |
-| Identifier selection and freshening | `Names.Alloc` | next |
+| `name` custom section reader | `Silmaril.Wasm.Binary.Names` (`Defs`, `Thms`, `Tests`) | this change |
+| Identifier selection and freshening | `Silmaril.Wasm.Wax.Full.Decompile.Names.Alloc` | next |
 
-The reader is Wasm-generic. Names are optional metadata next to the decoded module: the
+The reader is Wasm-generic, so it lives with the binary format. Names are optional metadata next to the decoded module: the
 verified Core decoder (`Binary.Core.decode?`), validation and `Decompile.Input` are not
 changed, a broken `name` section never makes a module fail, and module equality never
 depends on names. Exact source-name preservation is not claimed: a name that is not a
@@ -25,7 +24,7 @@ and ocsigen/wax `v0.3.0` (commit `a7cd5b177c3b0a4bfcc9b492e4cc2fca5a280047`):
 ## Reader
 
 ```lean
-namespace Silmaril.Wasm.Wax.Full.Decompile.Names
+namespace Silmaril.Wasm.Binary.Names
 def readNameData : ByteArray → Except String Report        -- one name-section payload
 def readModuleNames : ByteArray → Except String ModuleNames -- a whole module's bytes
 def Report.names : Report → NameSection
@@ -64,7 +63,7 @@ framing is broken, which `decode?` also rejects) and reads the first custom sect
 a non-custom section is still read (`notLast`), since the spec only says it *should* come
 last. If its subsection framing is broken, there are no names (`malformedNameSection`).
 
-### Guarantees (`Names/Section/Thms.lean`)
+### Guarantees (`Silmaril/Wasm/Binary/Names/Thms.lean`)
 
 - `readNameData_good`: every kept subsection is a well-formed `Subsection` of its id's
   shape, and the kept ids strictly increase. So each name map has distinct, increasing
@@ -103,6 +102,6 @@ because `Identifier.isValid` arrives with the full syntax layer
 ## Checks
 
 ```sh
-lake build --wfail Silmaril.Wasm.Wax.Full.Decompile.Names.Section.Thms \
-  Silmaril.Wasm.Wax.Full.Decompile.Names.Section.Tests
+lake build --wfail Silmaril.Wasm.Binary.Names.Thms \
+  Silmaril.Wasm.Binary.Names.Tests
 ```

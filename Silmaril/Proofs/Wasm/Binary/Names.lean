@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Wasm.Wax.Full.Decompile.Names.Section.Defs
+public import Silmaril.Wasm.Binary.Names.Defs
 public import Silmaril.Wasm.Binary.Core.DecodeSound
 
 @[expose] public section
@@ -11,10 +11,10 @@ Soundness of each reader against its grammar production, then the invariant of t
 subsection loop: issues only accumulate, the entries kept stay well formed and in
 increasing order of id, and a run that adds no issue reads exactly `Subsections`. -/
 
-namespace Silmaril.Proofs.Wasm.Wax.Full.Decompile.Names.Section
+namespace Silmaril.Proofs.Wasm.Binary.Names
 
 open Silmaril.Wasm.Binary Silmaril.Wasm.Binary.Core.Decode
-open Silmaril.Wasm.Wax.Full.Decompile.Names
+open Silmaril.Wasm.Binary.Names
 
 theorem readNameAssoc_sound : Sound NameAssoc readNameAssoc := by
   intro c a c' h
@@ -274,4 +274,4 @@ theorem readNameData_standard {p : ByteArray} {r : Report} (h : readNameData p =
     · cases hc
   · cases hc
 
-end Silmaril.Proofs.Wasm.Wax.Full.Decompile.Names.Section
+end Silmaril.Proofs.Wasm.Binary.Names

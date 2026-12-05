@@ -49,7 +49,7 @@ inside the `name` section, keeps the *last* occurrence of a repeated subsection,
 subsections in any order, and drops empty names.
 -/
 
-namespace Silmaril.Wasm.Wax.Full.Decompile.Names
+namespace Silmaril.Wasm.Binary.Names
 
 open Silmaril.Wasm.Binary Silmaril.Wasm.Binary.Core.Decode
 
@@ -377,4 +377,4 @@ def readModuleNames (bytes : ByteArray) : Except String ModuleNames :=
         | .ok r => .ok { report := some r, issues := order ++ extra }
         | .error e => .ok { report := none, issues := order ++ [.malformedNameSection off e] ++ extra }
 
-end Silmaril.Wasm.Wax.Full.Decompile.Names
+end Silmaril.Wasm.Binary.Names

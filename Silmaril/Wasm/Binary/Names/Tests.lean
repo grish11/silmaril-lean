@@ -1,14 +1,14 @@
 module
 
-import Silmaril.Wasm.Wax.Full.Decompile.Names.Section.Defs
-meta import Silmaril.Wasm.Wax.Full.Decompile.Names.Section.Defs
+import Silmaril.Wasm.Binary.Names.Defs
+meta import Silmaril.Wasm.Binary.Names.Defs
 
 /-! # Fixtures for the `name` section reader
 
 Each payload is hand-assembled; the comments say what it contains. `sub id bytes` frames a
 subsection with a one-byte size, and `nm s` is a name (length, then UTF-8). -/
 
-namespace Silmaril.Wasm.Wax.Full.Decompile.Names.Tests
+namespace Silmaril.Wasm.Binary.Names.Tests
 
 meta section
 
@@ -171,4 +171,4 @@ def coreOk (bytes : List UInt8) : Bool := (Binary.Core.decode? ‚ü®bytes.toArray‚
 
 end
 
-end Silmaril.Wasm.Wax.Full.Decompile.Names.Tests
+end Silmaril.Wasm.Binary.Names.Tests
