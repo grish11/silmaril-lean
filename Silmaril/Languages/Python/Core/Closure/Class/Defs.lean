@@ -45,6 +45,7 @@ structure HookStep (layout : Layout) where
   ref : CodeRef
   keywordCollector : Option String
   after : Assignments layout
+  keywordFormals : List String := []
 
 structure Plan (layout : Layout) (operand : Type) where
   name : String
@@ -438,7 +439,7 @@ def retainHooks {layout : Layout} (globals : String → Option Value) (heap : He
       let fn := frame.closure hook.ref (fun i => Fin.elim0 (empty ▸ i))
       let after ← runBody globals heap frame hook.after fields
       let (final, tail) ← retainHooks globals heap frame rest after
-      return (final, (hook.kind, ⟨fn, hook.keywordCollector⟩) :: tail)
+      return (final, (hook.kind, ⟨fn, hook.keywordCollector, hook.keywordFormals⟩) :: tail)
     else throw .unsupportedClass
 
 def installHook (owner : CellId) : HookKind × RetainedFunction → HookBinding

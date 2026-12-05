@@ -79,6 +79,9 @@ def HookKind.name : HookKind → String
 structure RetainedFunction where
   function : Function
   keywordCollector : Option String
+  /-- Only positional-or-keyword names, in declaration order. A keyword
+  matching one of these would bind an already supplied positional slot. -/
+  keywordFormals : List String := []
   deriving DecidableEq, Repr
 
 /-- The private staticmethod wrapper has the identity of this owner's sole
