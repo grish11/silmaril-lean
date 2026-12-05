@@ -3464,10 +3464,24 @@ The continuation cannot jump back to its own label.
        - regression: the coin axiom under a binder, and the single closed
          instance `y ⊢ inl y ⊑ flip y` holding at the free name `x` in every
          model of it.
+       Open primitive theories against all lawful models
+       ([`packed_refinement_iff_modelValid`](../../Silmaril/SSA/Isotope/LetCase/Syntactic/OpenTheoryCompleteness/Thms.lean)):
+       - semantic packing comparison: in every lawful model each projection
+         path of `pack Γ` denotes the read it encodes, through the model's
+         iterated product comparisons. This covers the projections, their
+         sequencing
+         ([`denote_fst`, `denote_seq`](../../Silmaril/SSA/Isotope/LetCase/Categorical/Projection/Thms.lean)),
+         and the recursion of `ctxLookup` and `boundLookup`. So a model of the
+         open theory `R'` satisfies its packed instances, with no hypothesis on
+         `Γ`;
+       - over a name-resolved `Γ`, the converse holds by unpacking, so the
+         models of the packed instances are exactly the models of `R'`;
+       - **`Refinement (openTheory (SubstClosure (PackedInstance Γ R')) Γ) ↔
+         OpenTheoryModelValid R'`**, quantifying over models of `R'` itself.
+         Completeness is for the saturated relation;
+       - regression: the open instance `inl x ⊑ flip x` holds under a binder
+         in every model of it.
        Still needed:
-       - all-model validity for arbitrary **open** primitive theories over
-         names. Models of `R'` must satisfy the packed instances, which needs
-         the semantic packing comparison at the packed environment;
        - erasing slots the terms never read. The packing factors through the
          pure projection onto the resolved slots. This reflects equality only
          when that projection is split, that is when each erased slot's type
