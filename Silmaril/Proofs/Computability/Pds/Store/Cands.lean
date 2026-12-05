@@ -274,6 +274,443 @@ theorem csWalk_run :
         List.reverse_nil, List.nil_append, List.append_assoc, List.cons_append,
         List.singleton_append] using hchain
 
+/-! ## The pieces one record needs -/
+
+theorem maskSyms_no_sep (m : List Bool) : ∀ x ∈ maskSyms m, x ≠ WSym.sep := by
+  intro x hx
+  rw [maskSyms, List.mem_map] at hx
+  obtain ⟨t, _, ht⟩ := hx
+  rw [← ht]
+  exact fun hc => by simp at hc
+
+theorem maskSyms_eq_map (m : List Bool) : maskSyms m = (maskToks m).map WSym.tok := rfl
+
+theorem maskOf_length_le : ∀ (states : List (Nat ⊕ Nat)) (m : List Bool),
+    (maskOf states m).length ≤ states.length := by
+  intro states
+  induction states with
+  | nil => intro m; simp [maskOf]
+  | cons q qs ih =>
+    intro m
+    cases m with
+    | nil => simp [maskOf]
+    | cons b bs =>
+      cases b with
+      | true =>
+        simp only [maskOf, ite_true, List.length_cons]
+        exact Nat.succ_le_succ (ih bs)
+      | false =>
+        simp only [maskOf, Bool.false_eq_true, reduceIte, List.length_cons]
+        exact Nat.le_succ_of_le (ih bs)
+
+theorem maskOf_flatMap_length_le : ∀ (states : List (Nat ⊕ Nat)) (m : List Bool),
+    (((maskOf states m).flatMap encState).map WSym.tok).length ≤ (stateStore states).length := by
+  intro states
+  induction states with
+  | nil => intro m; simp [maskOf, stateStore, storeSyms]
+  | cons q qs ih =>
+    intro m
+    have hlen : (stateStore (q :: qs)).length
+        = ((encState q).map WSym.tok).length + 1 + (stateStore qs).length := by
+      rw [stateStore_cons', List.length_append, List.length_cons]
+      omega
+    cases m with
+    | nil =>
+      simp only [maskOf, List.flatMap_nil, List.map_nil, List.length_nil]
+      omega
+    | cons b bs =>
+      have hih := ih bs
+      cases b with
+      | true =>
+        simp only [maskOf, ite_true, List.flatMap_cons, List.map_append, List.length_append,
+          hlen]
+        have : ((encState q).map WSym.tok).length = ((encState q).map WSym.tok).length := rfl
+        omega
+      | false =>
+        simp only [maskOf, Bool.false_eq_true, reduceIte, hlen]
+        omega
+
+
+/-! ## One candidate record
+
+The mask's walk leaves the selected declarations on the output backup and one unit of the count
+per selected position; what the record needs is exactly those, below the prefix the setup kept and
+above the record's own separator. -/
+
+/-- **What one record is**: the prefix, the target list's own unary count, the selected
+declarations' encodings, and the separator — which is `Encode.encEdge` of the edge the round
+proposes, serialized as the candidate store's records are. -/
+theorem candRec_syms (source pop : Nat) (T : List (Nat ⊕ Nat)) :
+    recSyms (encEdge ⟨Sum.inl source, pop, T⟩)
+      = candPrefix source pop ++ (List.replicate T.length (WSym.tok Tok.u)
+          ++ WSym.tok Tok.s :: ((T.flatMap encState).map WSym.tok ++ [WSym.sep])) := by
+  simp only [recSyms, encEdge, encListWith, encNat, candPrefix, List.map_append,
+    List.map_replicate, List.map_cons, List.map_nil, List.append_assoc, List.cons_append,
+    List.nil_append]
+
+theorem step_ce5 (w : WSt) (s : WStk → List WSym) :
+    TM2.step wProgram (wcfg .ce5 w s)
+      = some (wcfg .ce6 w (Function.update s .out (WSym.tok Tok.s :: s .out))) := by
+  show some (TM2.stepAux (wProgram .ce5) w s) = _
+  simp only [wProgram, TM2.stepAux]
+  rfl
+
+theorem step_ce7 (w : WSt) (s : WStk → List WSym) :
+    TM2.step wProgram (wcfg .ce7 w s)
+      = some (wcfg .ce8 w (Function.update s .out (WSym.sep :: s .out))) := by
+  show some (TM2.stepAux (wProgram .ce7) w s) = _
+  simp only [wProgram, TM2.stepAux]
+  rfl
+
+/-- **One mask, one record.** The mask is taken off the store and laid out in declaration order,
+walked against the declaration records — which come back exactly as they were — and the record is
+written to the output: the kept prefix, the count of the selected positions, those declarations in
+declaration order, and the separator. The prefix is kept for the next mask. -/
+theorem candRec_run (states : List (Nat ⊕ Nat)) (source pop : Nat) (m : List Bool)
+    (strRest ou rest : List WSym) (w : WSt) (hlen : m.length = states.length) :
+    ∃ (j : Nat) (w' : WSt),
+      j ≤ candStepBound (stateStore states).length states.length
+            (candPrefix source pop).length ∧
+      RunsTo wProgram j
+        (wcfg .cs0 w (wska [] (candPrefix source pop) (maskSyms m ++ WSym.sep :: strRest) []
+          (stateStore states ++ WSym.ssep :: rest) [] ou [] [] []))
+        (wcfg .cs0 w' (wska [] (candPrefix source pop) strRest []
+          (stateStore states ++ WSym.ssep :: rest) []
+          ((recSyms (encEdge ⟨Sum.inl source, pop, maskOf states m⟩)).reverse ++ ou)
+          [] [] [])) := by
+  -- the next mask, laid out in declaration order
+  obtain ⟨w0, h0⟩ := scanRecG_run (src := WStk.str) (dst := WStk.sbk) (self := WLbl.cs0)
+    (cont := WLbl.cs1) (done := WLbl.csf) rfl (by decide) (maskToks m) strRest w
+    (wska [] (candPrefix source pop) (maskSyms m ++ WSym.sep :: strRest) []
+      (stateStore states ++ WSym.ssep :: rest) [] ou [] [] []) rfl
+  simp only [wska_at_sbk, wska_str, wska_sbk, List.append_nil] at h0
+  have h1 := xfer_run (src := WStk.sbk) (dst := WStk.key) (self := WLbl.cs1)
+    (cont := WLbl.ce1) (upd := fun w => { w with sym := none }) rfl (by decide)
+    (maskSyms m).reverse w0
+    (wska [] (candPrefix source pop) strRest (maskSyms m).reverse
+      (stateStore states ++ WSym.ssep :: rest) [] ou [] [] []) rfl
+  simp only [wska_at_key, wska_sbk, wska_key, List.reverse_reverse, List.length_reverse,
+    List.append_nil] at h1
+  -- the declarations weighed against it
+  obtain ⟨w2, h2⟩ := csWalk_run states m (candPrefix source pop) strRest []
+    [] ou [] [] [] (WSym.ssep :: rest) { sym := none, eq := w0.eq, hit := w0.hit }
+    (by rw [hlen])
+  simp only [List.append_nil] at h2
+  -- and the record written
+  have h3 := xfer2_run (src := WStk.kbk) (d1 := WStk.out) (d2 := WStk.pbk) (self := WLbl.ce3)
+    (cont := WLbl.ce4) (upd := fun w => { w with sym := none }) rfl (by decide) (by decide)
+    (by decide) (candPrefix source pop) w2
+    (wska [] (candPrefix source pop) strRest [] (WSym.ssep :: rest)
+      (stateStore states).reverse ou
+      (((maskOf states m).flatMap encState).map WSym.tok).reverse
+      (List.replicate (maskOf states m).length (WSym.tok Tok.u)) []) rfl
+  simp only [wska_at_out, wska_at_pbk, wska_kbk, wska_out, wska_pbk, List.append_nil] at h3
+  have h4 := xfer_run (src := WStk.npre) (dst := WStk.out) (self := WLbl.ce4)
+    (cont := WLbl.ce5) (upd := fun w => { w with sym := none }) rfl (by decide)
+    (List.replicate (maskOf states m).length (WSym.tok Tok.u))
+    { sym := none, eq := w2.eq, hit := w2.hit }
+    (wska [] [] strRest [] (WSym.ssep :: rest) (stateStore states).reverse
+      ((candPrefix source pop).reverse ++ ou)
+      (((maskOf states m).flatMap encState).map WSym.tok).reverse
+      (List.replicate (maskOf states m).length (WSym.tok Tok.u))
+      (candPrefix source pop).reverse) rfl
+  simp only [wska_at_out, wska_npre, wska_out, List.length_replicate,
+    List.reverse_replicate] at h4
+  have h5 := step_ce5 { sym := none, eq := w2.eq, hit := w2.hit }
+    (wska [] [] strRest [] (WSym.ssep :: rest) (stateStore states).reverse
+      (List.replicate (maskOf states m).length (WSym.tok Tok.u)
+        ++ ((candPrefix source pop).reverse ++ ou))
+      (((maskOf states m).flatMap encState).map WSym.tok).reverse []
+      (candPrefix source pop).reverse)
+  simp only [wska_at_out, wska_out] at h5
+  have h6 := xfer_run (src := WStk.obk) (dst := WStk.npre) (self := WLbl.ce6)
+    (cont := WLbl.ce6b) (upd := fun w => { w with sym := none }) rfl (by decide)
+    (((maskOf states m).flatMap encState).map WSym.tok).reverse
+    { sym := none, eq := w2.eq, hit := w2.hit }
+    (wska [] [] strRest [] (WSym.ssep :: rest) (stateStore states).reverse
+      (WSym.tok Tok.s :: (List.replicate (maskOf states m).length (WSym.tok Tok.u)
+        ++ ((candPrefix source pop).reverse ++ ou)))
+      (((maskOf states m).flatMap encState).map WSym.tok).reverse []
+      (candPrefix source pop).reverse) rfl
+  simp only [wska_at_npre, wska_obk, wska_npre, List.reverse_reverse, List.length_reverse,
+    List.append_nil] at h6
+  have h6b := xfer_run (src := WStk.npre) (dst := WStk.out) (self := WLbl.ce6b)
+    (cont := WLbl.ce7) (upd := fun w => { w with sym := none }) rfl (by decide)
+    (((maskOf states m).flatMap encState).map WSym.tok)
+    { sym := none, eq := w2.eq, hit := w2.hit }
+    (wska [] [] strRest [] (WSym.ssep :: rest) (stateStore states).reverse
+      (WSym.tok Tok.s :: (List.replicate (maskOf states m).length (WSym.tok Tok.u)
+        ++ ((candPrefix source pop).reverse ++ ou))) []
+      (((maskOf states m).flatMap encState).map WSym.tok)
+      (candPrefix source pop).reverse) rfl
+  simp only [wska_at_out, wska_npre, wska_out] at h6b
+  have h7 := step_ce7 { sym := none, eq := w2.eq, hit := w2.hit }
+    (wska [] [] strRest [] (WSym.ssep :: rest) (stateStore states).reverse
+      ((((maskOf states m).flatMap encState).map WSym.tok).reverse
+        ++ WSym.tok Tok.s :: (List.replicate (maskOf states m).length (WSym.tok Tok.u)
+          ++ ((candPrefix source pop).reverse ++ ou))) [] []
+      (candPrefix source pop).reverse)
+  simp only [wska_at_out, wska_out] at h7
+  have h8 := xfer_run (src := WStk.pbk) (dst := WStk.kbk) (self := WLbl.ce8)
+    (cont := WLbl.ce9) (upd := fun w => { w with sym := none }) rfl (by decide)
+    (candPrefix source pop).reverse { sym := none, eq := w2.eq, hit := w2.hit }
+    (wska [] [] strRest [] (WSym.ssep :: rest) (stateStore states).reverse
+      (WSym.sep :: ((((maskOf states m).flatMap encState).map WSym.tok).reverse
+        ++ WSym.tok Tok.s :: (List.replicate (maskOf states m).length (WSym.tok Tok.u)
+          ++ ((candPrefix source pop).reverse ++ ou)))) [] []
+      (candPrefix source pop).reverse) rfl
+  simp only [wska_at_kbk, wska_pbk, wska_kbk, List.reverse_reverse, List.length_reverse,
+    List.append_nil] at h8
+  have h9 := xfer_run (src := WStk.cbk) (dst := WStk.cand) (self := WLbl.ce9)
+    (cont := WLbl.cs0) (upd := fun w => { w with sym := none }) rfl (by decide)
+    (stateStore states).reverse { sym := none, eq := w2.eq, hit := w2.hit }
+    (wska [] (candPrefix source pop) strRest [] (WSym.ssep :: rest)
+      (stateStore states).reverse
+      (WSym.sep :: ((((maskOf states m).flatMap encState).map WSym.tok).reverse
+        ++ WSym.tok Tok.s :: (List.replicate (maskOf states m).length (WSym.tok Tok.u)
+          ++ ((candPrefix source pop).reverse ++ ou)))) [] [] []) rfl
+  simp only [wska_at_cand, wska_cbk, wska_cand, List.reverse_reverse,
+    List.length_reverse] at h9
+  have hrec : (recSyms (encEdge ⟨Sum.inl source, pop, maskOf states m⟩)).reverse ++ ou
+      = WSym.sep :: ((((maskOf states m).flatMap encState).map WSym.tok).reverse
+        ++ WSym.tok Tok.s :: (List.replicate (maskOf states m).length (WSym.tok Tok.u)
+          ++ ((candPrefix source pop).reverse ++ ou))) := by
+    rw [candRec_syms]
+    simp only [List.reverse_append, List.reverse_cons, List.reverse_replicate,
+      List.reverse_nil, List.nil_append, List.append_assoc, List.cons_append]
+  have c0 := RunsTo.trans h0 h1
+  have c1 := RunsTo.trans c0 h2
+  have c2 := RunsTo.trans c1 h3
+  have c3 := RunsTo.trans c2 h4
+  have c4 := RunsTo.trans c3 (RunsTo.one h5)
+  have c5 := RunsTo.trans (RunsTo.trans c4 h6) h6b
+  have c6 := RunsTo.trans c5 (RunsTo.one h7)
+  have c7 := RunsTo.trans c6 h8
+  have hchain := RunsTo.trans c7 h9
+  rw [← hrec] at hchain
+  refine ⟨_, _, ?_, hchain⟩
+  have hml : (maskSyms m).length = states.length := by
+    rw [maskSyms, List.length_map, maskToks, List.length_map, hlen]
+  have hmt : (maskToks m).length = states.length := by
+    rw [maskToks, List.length_map, hlen]
+  have hsel : (((maskOf states m).flatMap encState).map WSym.tok).length
+      ≤ (stateStore states).length := maskOf_flatMap_length_le states m
+  have hcnt : (maskOf states m).length ≤ states.length := maskOf_length_le states m
+  simp only [candStepBound, hml]
+  omega
+
+theorem step_cq5 (w : WSt) (s : WStk → List WSym) :
+    TM2.step wProgram (wcfg .cq5 w s)
+      = some (wcfg .cq6 w (Function.update s .kbk (WSym.tok Tok.l :: s .kbk))) := by
+  show some (TM2.stepAux (wProgram .cq5) w s) = _
+  simp only [wProgram, TM2.stepAux]
+  rfl
+
+theorem candPrefix_eq (source pop : Nat) :
+    candPrefix source pop
+      = WSym.tok Tok.l :: (encNat source ++ encNat pop).map WSym.tok := by
+  simp only [candPrefix, encState, List.map_append, List.map_cons, List.cons_append]
+
+/-! ## Every mask, the setup and the finish -/
+
+theorem candEdges_cons (states : List (Nat ⊕ Nat)) (source pop : Nat) (m : List Bool)
+    (ms : List (List Bool)) :
+    edgeStore (candEdges states source pop (m :: ms))
+      = recSyms (encEdge ⟨Sum.inl source, pop, maskOf states m⟩)
+          ++ edgeStore (candEdges states source pop ms) := by
+  rw [candEdges, candEdges, List.map_cons, edgeStore, edgeStore, List.map_cons, storeSyms_cons]
+
+theorem maskStore_cons (m : List Bool) (ms : List (List Bool)) :
+    storeSyms ((m :: ms).map maskToks)
+      = maskSyms m ++ WSym.sep :: storeSyms (ms.map maskToks) := by
+  rw [List.map_cons, storeSyms_cons, recSyms, maskSyms, List.append_assoc, List.singleton_append]
+
+/-- **One record a mask**, in the order the masks stand in: the records pile up on the output
+backup, so that one pass lays them on the store stack in that same order. -/
+theorem candLoop_run (states : List (Nat ⊕ Nat)) (source pop : Nat) :
+    ∀ (ms : List (List Bool)) (ou rest : List WSym) (w : WSt),
+      (∀ m ∈ ms, m.length = states.length) →
+      ∃ (j : Nat) (w' : WSt),
+        j ≤ ms.length * candStepBound (stateStore states).length states.length
+              (candPrefix source pop).length ∧
+        RunsTo wProgram j
+          (wcfg .cs0 w (wska [] (candPrefix source pop) (storeSyms (ms.map maskToks)) []
+            (stateStore states ++ WSym.ssep :: rest) [] ou [] [] []))
+          (wcfg .cs0 w' (wska [] (candPrefix source pop) [] []
+            (stateStore states ++ WSym.ssep :: rest) []
+            ((edgeStore (candEdges states source pop ms)).reverse ++ ou) [] [] [])) := by
+  intro ms
+  induction ms with
+  | nil =>
+    intro ou rest w _
+    refine ⟨0, w, Nat.zero_le _, ?_⟩
+    have hs : storeSyms ((([] : List (List Bool))).map maskToks) = [] := by
+      rw [List.map_nil, storeSyms, List.flatMap_nil]
+    have he : (edgeStore (candEdges states source pop [])).reverse = [] := by
+      rw [candEdges, List.map_nil, edgeStore, List.map_nil, storeSyms, List.flatMap_nil,
+        List.reverse_nil]
+    rw [hs, he, List.nil_append]
+    exact RunsTo.refl wProgram _
+  | cons m ms ih =>
+    intro ou rest w hms
+    obtain ⟨j1, w1, hj1, h1⟩ := candRec_run states source pop m
+      (storeSyms (ms.map maskToks)) ou rest w (hms m (List.mem_cons_self ..))
+    obtain ⟨j2, w2, hj2, h2⟩ := ih
+      ((recSyms (encEdge ⟨Sum.inl source, pop, maskOf states m⟩)).reverse ++ ou) rest w1
+      (fun m' hm' => hms m' (List.mem_cons_of_mem m hm'))
+    refine ⟨j1 + j2, w2, ?_, ?_⟩
+    · simp only [List.length_cons, Nat.succ_mul]
+      omega
+    · rw [maskStore_cons, candEdges_cons, List.reverse_append, List.append_assoc]
+      exact RunsTo.trans h1 h2
+
+/-- **The setup**: the declaration records and the frozen table parked, the rule's source and the
+symbol it pops taken off the head and put straight back — and kept, with the control tag above
+them, as the prefix every candidate record starts with. The frame comes out exactly as it went
+in. -/
+theorem candSetup_run (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
+    (source pop : Nat) (st trailer : List WSym) (w : WSt) :
+    ∃ (j : Nat) (w' : WSt),
+      j ≤ candSetupBound (stateStore states).length (edgeStore A.edges).length
+            (candPrefix source pop).length ∧
+      RunsTo wProgram j
+        (wcfg .cq0 w (wska [] [] st []
+          (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ WSym.ssep
+            :: ((encNat source ++ encNat pop).map WSym.tok
+              ++ (WSym.tok Tok.s :: trailer)))) [] [] [] [] []))
+        (wcfg .cs0 w' (wska [] (candPrefix source pop) st []
+          (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ WSym.ssep
+            :: ((encNat source ++ encNat pop).map WSym.tok
+              ++ (WSym.tok Tok.s :: trailer)))) [] [] [] [] [])) := by
+  have hsplit : (encNat source ++ encNat pop).map WSym.tok ++ (WSym.tok Tok.s :: trailer)
+      = (encNat source).map WSym.tok
+          ++ ((encNat pop).map WSym.tok ++ (WSym.tok Tok.s :: trailer)) := by
+    simp only [List.map_append, List.append_assoc]
+  rw [hsplit]
+  obtain ⟨w0, h0⟩ := scanStore_run (src := WStk.cand) (dst := WStk.sbk) (self := WLbl.cq0)
+    (cont := WLbl.cq1) rfl (by decide) (stateStore states) (storeSyms_no_ssep _)
+    (edgeStore A.edges ++ WSym.ssep :: ((encNat source).map WSym.tok
+      ++ ((encNat pop).map WSym.tok ++ (WSym.tok Tok.s :: trailer)))) w
+    (wska [] [] st []
+      (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ WSym.ssep
+        :: ((encNat source).map WSym.tok
+          ++ ((encNat pop).map WSym.tok ++ (WSym.tok Tok.s :: trailer)))))
+      [] [] [] [] []) rfl
+  simp only [wska_at_sbk, wska_cand, wska_sbk, List.append_nil] at h0
+  obtain ⟨w1, h1⟩ := scanStore_run (src := WStk.cand) (dst := WStk.obk) (self := WLbl.cq1)
+    (cont := WLbl.cq2) rfl (by decide) (edgeStore A.edges) (storeSyms_no_ssep _)
+    ((encNat source).map WSym.tok ++ ((encNat pop).map WSym.tok
+      ++ (WSym.tok Tok.s :: trailer))) w0
+    (wska [] [] st (stateStore states).reverse
+      (edgeStore A.edges ++ WSym.ssep :: ((encNat source).map WSym.tok
+        ++ ((encNat pop).map WSym.tok ++ (WSym.tok Tok.s :: trailer)))) [] [] [] [] []) rfl
+  simp only [wska_at_obk, wska_cand, wska_obk, List.append_nil] at h1
+  obtain ⟨w2, h2⟩ := moveNum_run (src := WStk.cand) (dst := WStk.cbk) (self := WLbl.cq2)
+    (cont := WLbl.cq3) rfl (by decide) source _ w1
+    (wska [] [] st (stateStore states).reverse
+      ((encNat source).map WSym.tok
+        ++ ((encNat pop).map WSym.tok ++ (WSym.tok Tok.s :: trailer))) [] []
+      (edgeStore A.edges).reverse [] []) rfl
+  simp only [wska_at_cbk, wska_cand, wska_cbk, List.append_nil] at h2
+  obtain ⟨w3, h3⟩ := moveNum_run (src := WStk.cand) (dst := WStk.cbk) (self := WLbl.cq3)
+    (cont := WLbl.cq4) rfl (by decide) pop _ w2
+    (wska [] [] st (stateStore states).reverse
+      ((encNat pop).map WSym.tok ++ (WSym.tok Tok.s :: trailer))
+      ((encNat source).map WSym.tok).reverse [] (edgeStore A.edges).reverse [] []) rfl
+  simp only [wska_at_cbk, wska_cand, wska_cbk] at h3
+  rw [headSyms_rev] at h3
+  have h4 := xfer2_run (src := WStk.cbk) (d1 := WStk.cand) (d2 := WStk.kbk) (self := WLbl.cq4)
+    (cont := WLbl.cq5) (upd := fun w => { w with sym := none }) rfl (by decide) (by decide)
+    (by decide) ((encNat source ++ encNat pop).map WSym.tok).reverse w3
+    (wska [] [] st (stateStore states).reverse (WSym.tok Tok.s :: trailer)
+      ((encNat source ++ encNat pop).map WSym.tok).reverse [] (edgeStore A.edges).reverse
+      [] []) rfl
+  simp only [wska_at_cand, wska_at_kbk, wska_cbk, wska_cand, wska_kbk, List.reverse_reverse,
+    List.length_reverse, List.append_nil] at h4
+  have h5 := step_cq5 { sym := none, eq := w3.eq, hit := w3.hit }
+    (wska [] ((encNat source ++ encNat pop).map WSym.tok) st (stateStore states).reverse
+      ((encNat source ++ encNat pop).map WSym.tok ++ (WSym.tok Tok.s :: trailer)) [] []
+      (edgeStore A.edges).reverse [] [])
+  simp only [wska_at_kbk, wska_kbk, ← candPrefix_eq] at h5
+  have h6 := step_pushc (k := WStk.cand) (x := WSym.ssep) (L := WLbl.cq6) (L' := WLbl.cq7) rfl
+    { sym := none, eq := w3.eq, hit := w3.hit }
+    (wska [] (candPrefix source pop) st (stateStore states).reverse
+      ((encNat source ++ encNat pop).map WSym.tok ++ (WSym.tok Tok.s :: trailer)) [] []
+      (edgeStore A.edges).reverse [] [])
+  simp only [wska_at_cand, wska_cand] at h6
+  have h7 := xfer_run (src := WStk.obk) (dst := WStk.cand) (self := WLbl.cq7)
+    (cont := WLbl.cq8) (upd := fun w => { w with sym := none }) rfl (by decide)
+    (edgeStore A.edges).reverse { sym := none, eq := w3.eq, hit := w3.hit }
+    (wska [] (candPrefix source pop) st (stateStore states).reverse
+      (WSym.ssep :: ((encNat source ++ encNat pop).map WSym.tok
+        ++ (WSym.tok Tok.s :: trailer))) [] [] (edgeStore A.edges).reverse [] []) rfl
+  simp only [wska_at_cand, wska_obk, wska_cand, List.reverse_reverse,
+    List.length_reverse] at h7
+  have h8 := step_pushc (k := WStk.cand) (x := WSym.ssep) (L := WLbl.cq8) (L' := WLbl.cq9) rfl
+    { sym := none, eq := w3.eq, hit := w3.hit }
+    (wska [] (candPrefix source pop) st (stateStore states).reverse
+      (edgeStore A.edges ++ WSym.ssep :: ((encNat source ++ encNat pop).map WSym.tok
+        ++ (WSym.tok Tok.s :: trailer))) [] [] [] [] [])
+  simp only [wska_at_cand, wska_cand] at h8
+  have h9 := xfer_run (src := WStk.sbk) (dst := WStk.cand) (self := WLbl.cq9)
+    (cont := WLbl.cs0) (upd := fun w => { w with sym := none }) rfl (by decide)
+    (stateStore states).reverse { sym := none, eq := w3.eq, hit := w3.hit }
+    (wska [] (candPrefix source pop) st (stateStore states).reverse
+      (WSym.ssep :: (edgeStore A.edges ++ WSym.ssep
+        :: ((encNat source ++ encNat pop).map WSym.tok ++ (WSym.tok Tok.s :: trailer))))
+      [] [] [] [] []) rfl
+  simp only [wska_at_cand, wska_sbk, wska_cand, List.reverse_reverse,
+    List.length_reverse] at h9
+  have c0 := RunsTo.trans h0 h1
+  have c1 := RunsTo.trans c0 h2
+  have c2 := RunsTo.trans c1 h3
+  have c3 := RunsTo.trans c2 h4
+  have c4 := RunsTo.trans c3 (RunsTo.one h5)
+  have c5 := RunsTo.trans c4 (RunsTo.one h6)
+  have c6 := RunsTo.trans c5 h7
+  have c7 := RunsTo.trans c6 (RunsTo.one h8)
+  have hchain := RunsTo.trans c7 h9
+  rw [hsplit] at hchain
+  refine ⟨_, _, ?_, hchain⟩
+  have hpf : (candPrefix source pop).length
+      = ((encNat source ++ encNat pop).map WSym.tok).length + 1 := by
+    simp only [candPrefix, encState, List.length_map, List.length_append, List.length_cons]
+    omega
+  have hsp : ((encNat source ++ encNat pop).map WSym.tok).length = source + pop + 2 := by
+    simp only [List.length_map, List.length_append, encNat, List.length_replicate,
+      List.length_singleton]
+    omega
+  simp only [candSetupBound, hpf, hsp]
+  omega
+
+/-- **The masks are spent**: the kept prefix dropped and the records laid on the store stack, in
+the order they were written. -/
+theorem candFinish_run (cands pf frame : List WSym) (w : WSt) :
+    ∃ (j : Nat) (w' : WSt),
+      j ≤ candFinishBound pf.length cands.length ∧
+      RunsTo wProgram j
+        (wcfg .cs0 w (wska [] pf [] [] frame [] cands.reverse [] [] []))
+        (whlt w' (wska [] [] cands [] frame [] [] [] [] [])) := by
+  have h0 := step_scanRec_nil (src := WStk.str) (dst := WStk.sbk) (self := WLbl.cs0)
+    (cont := WLbl.cs1) (done := WLbl.csf) (L := WLbl.cs0) rfl w
+    (wska [] pf [] [] frame [] cands.reverse [] [] []) (wska_at_str ..)
+  have h1 := drain_run (src := WStk.kbk) (self := WLbl.csf) (cont := WLbl.csf2) rfl pf
+    { w with sym := none } (wska [] pf [] [] frame [] cands.reverse [] [] []) rfl
+  simp only [wska_kbk] at h1
+  have h2 := xfer_run (src := WStk.out) (dst := WStk.str) (self := WLbl.csf2)
+    (cont := WLbl.csf3) (upd := fun w => { w with sym := none }) rfl (by decide)
+    cands.reverse { sym := none, eq := w.eq, hit := w.hit }
+    (wska [] [] [] [] frame [] cands.reverse [] [] []) rfl
+  simp only [wska_at_str, wska_out, wska_str, List.append_nil, List.reverse_reverse,
+    List.length_reverse] at h2
+  have h3 := step_hlt (L := WLbl.csf3) rfl { sym := none, eq := w.eq, hit := w.hit }
+    (wska [] [] cands [] frame [] [] [] [] [])
+  have hchain := RunsTo.trans (RunsTo.trans (RunsTo.trans (RunsTo.one h0) h1) h2)
+    (RunsTo.one h3)
+  refine ⟨_, _, ?_, hchain⟩
+  simp only [candFinishBound]
+  omega
+
 end Silmaril.Proofs.Computability.Pds.Store
 
 end

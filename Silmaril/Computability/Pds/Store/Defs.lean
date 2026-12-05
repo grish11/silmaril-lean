@@ -871,8 +871,10 @@ inductive WLbl where
   | ce4
   /-- its terminator, -/
   | ce5
-  /-- the selected declarations, in declaration order, -/
+  /-- the selected declarations turned around, -/
   | ce6
+  /-- and written in declaration order, -/
+  | ce6b
   /-- the record's own separator, -/
   | ce7
   /-- the prefix kept for the next record, -/
@@ -910,7 +912,7 @@ instance : Fintype WLbl where
     .rt14, .rt15, .rt16, .rt17, .ac0, .ac1, .ac2, .ac3, .ac4, .lpz, .lpz2, .lp0, .lp1, .lp2,
     .lp3, .lp4, .lp5, .lp6, .lp7, .lp8, .lp9, .lp10, .lp11, .lp12, .lp13, .lh0, .lh1, .lh2,
     .lh3, .lh4, .lh5, .n11a, .n11b, .n11c, .lhd, .cq0, .cq1, .cq2, .cq3, .cq4, .cq5, .cq6,
-    .cq7, .cq8, .cq9, .cs0, .cs1, .ce1, .ce2, .ce3, .ce4, .ce5, .ce6, .ce7, .ce8, .ce9, .csf,
+    .cq7, .cq8, .cq9, .cs0, .cs1, .ce1, .ce2, .ce3, .ce4, .ce5, .ce6, .ce6b, .ce7, .ce8, .ce9, .csf,
     .csf2, .csf3}
   complete := by intro x; cases x <;> decide
 
@@ -1788,7 +1790,8 @@ def wProgram : WLbl → TM2.Stmt wAlph WLbl WSt
   | .ce3 => xfer2 .kbk .out .pbk .ce3 .ce4 (fun w => { w with sym := none })
   | .ce4 => xfer .npre .out .ce4 .ce5 (fun w => { w with sym := none })
   | .ce5 => TM2.Stmt.push .out (fun _ => .tok .s) (TM2.Stmt.goto fun _ => .ce6)
-  | .ce6 => xfer .obk .out .ce6 .ce7 (fun w => { w with sym := none })
+  | .ce6 => xfer .obk .npre .ce6 .ce6b (fun w => { w with sym := none })
+  | .ce6b => xfer .npre .out .ce6b .ce7 (fun w => { w with sym := none })
   | .ce7 => TM2.Stmt.push .out (fun _ => .sep) (TM2.Stmt.goto fun _ => .ce8)
   | .ce8 => xfer .pbk .kbk .ce8 .ce9 (fun w => { w with sym := none })
   | .ce9 => xfer .cbk .cand .ce9 .cs0 (fun w => { w with sym := none })
@@ -2436,16 +2439,21 @@ def candSetupBound (SM SL PF : Nat) : Nat := 2 * SM + 2 * SL + 2 * PF + 8
 declarations walked against it — one transition a bit and one a declaration symbol, the selected
 ones copied out and counted — and the record written: the prefix (once out, once kept), the target
 count, the selected declarations and the separators. The selected declarations' tokens are charged at the whole declaration store, which bounds them. -/
-def candStepBound (SM W PF : Nat) : Nat := 3 * SM + 4 * W + 2 * PF + 10
+def candStepBound (SM W PF : Nat) : Nat := 4 * SM + 4 * W + 2 * PF + 11
 
 /-- **The masks spent**: the kept prefix dropped and the candidate records laid on the store
 stack. `SC` is the candidate store's symbols. -/
-def candFinishBound (PF SC : Nat) : Nat := PF + SC + 3
+def candFinishBound (PF SC : Nat) : Nat := PF + SC + 4
 
 /-- **The whole serialization**: the setup, one record a mask, and the finish. `NB` bounds the
 masks — the canonical cap does, at `2 ^ W`. -/
 def candBound (SM SL W PF SC NB : Nat) : Nat :=
   candSetupBound SM SL PF + NB * candStepBound SM W PF + candFinishBound PF SC
+
+/-- **The prefix every candidate record of one rule starts with**: the rule's source, tagged as a
+control state, and the symbol it pops. The serializer keeps it and writes it once a mask. -/
+def candPrefix (source pop : Nat) : List WSym :=
+  (encState (Sum.inl source) ++ encNat pop).map WSym.tok
 
 /-- **The candidate edges one rule's fold proposes**: one edge per mask of the fold's output, with
 the rule's source tagged as a control state, the symbol it pops, and the declarations the mask
