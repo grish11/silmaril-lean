@@ -31,18 +31,24 @@ def okSame (a b : Except String (Module Loc)) : Bool := match a, b with
   | .ok x, .ok y => x == y && reprStr x == reprStr y
   | _, _ => false
 
-def parse (src : String) : Module Loc := (parseString src).toOption.getD []
+/-- Parse, with a parse failure as an error (so no fixture can pass on a parse regression). -/
+def parse (src : String) : Except String (Module Loc) :=
+  (parseString src).mapError fun e => s!"parse error: {e.message}"
 
 def seq (src : String) (e₁ e₂ : List (String × CondValue)) : Except String (Module Loc) :=
-  specialize e₁ (parse src) >>= specialize e₂
+  parse src >>= specialize e₁ >>= specialize e₂
 
 def comp (src : String) (e₁ e₂ : List (String × CondValue)) : Except String (Module Loc) :=
-  specialize (e₁ ++ e₂) (parse src)
+  parse src >>= specialize (e₁ ++ e₂)
 
-/-- The two-step law, with both sides successful, and idempotence of the first step. -/
+/-- The two-step law, with both sides successful, and idempotence of the first step. A
+parse failure makes it false. -/
 def law (src : String) (e₁ e₂ : List (String × CondValue)) : Bool :=
-  okSame (seq src e₁ e₂) (comp src e₁ e₂) &&
-    okSame (specialize e₁ (parse src) >>= specialize e₁) (specialize e₁ (parse src))
+  match parse src with
+  | .error _ => false
+  | .ok m =>
+    okSame (seq src e₁ e₂) (comp src e₁ e₂) &&
+      okSame (specialize e₁ m >>= specialize e₁) (specialize e₁ m)
 
 /-- A condition's shape, in source syntax (variables by name). -/
 partial def shape : Cond → String
@@ -82,10 +88,13 @@ def src3 : String :=
 #guard law src2 [] [("v", .version 2 0 0)]
 #guard law src2 [("v", .version 2 0 0)] []
 
+-- A source that does not parse makes `law` false (no vacuous pass).
+#guard !law "#[if(all(a, b" [("a", B true)] [("b", B true)]
+
 -- The residual guard shrinks: `all(a, b, c)` → `all(b, c)` → `c`.
 def src4 : String := "#[if(all(a, b, c))] { fn f() {} }\n"
-#guard openShapes (Except.ok (parse src4)) == some ["all(a, b, c)"]
-#guard openShapes (specialize [("a", B true)] (parse src4)) == some ["all(b, c)"]
+#guard openShapes (parse src4) == some ["all(a, b, c)"]
+#guard openShapes (parse src4 >>= specialize [("a", B true)]) == some ["all(b, c)"]
 #guard openShapes (seq src4 [("a", B true)] [("b", B true)]) == some ["c"]
 #guard openShapes (comp src4 [("a", B true)] [("b", B true)]) == some ["c"]
 
@@ -97,7 +106,8 @@ def src4 : String := "#[if(all(a, b, c))] { fn f() {} }\n"
 -- fails with the kind diagnostic, the combined pass succeeds.
 def src5 : String := "#[if(any(a, t = \"x\"))] { fn f() {} }\n"
 #guard match seq src5 [("t", B true)] [("a", B true)], comp src5 [("t", B true)] [("a", B true)] with
-  | .error msg, .ok _ => (msg.splitOn "is not set to a string").length == 2
+  | .error msg, .ok _ => (msg.splitOn "is not set to a string").length == 2 &&
+      (msg.splitOn "parse error").length == 1
   | _, _ => false
 
 /-! ## The evaluator itself: one witness per dropped hypothesis of `evalCond_compose` -/
