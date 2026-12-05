@@ -42,7 +42,7 @@ theorem openTheory_pack (hR : SubstClosed pe R) {Γ : Ctx ν τ} {n m : Nat} {β
   rcases h with h | h
   · left
     cases h with
-    | interp h₀ hσ hp =>
+    | interp h₀ _ _ hσ hp =>
       rw [substAll_substAll, substAll_substAll, substAll_empty, substAll_empty]
       exact hR ⟨fun i => s.hasType pe (hσ i), fun i => pure_substAll pe (hp i) s.free_pure s.bound_pure⟩ h₀
   · exact .inr (abortSequence_substAll pe s h)
@@ -50,13 +50,14 @@ theorem openTheory_pack (hR : SubstClosed pe R) {Γ : Ctx ν τ} {n m : Nat} {β
 /-- Unpacking a closed instance gives its typed pure interpretation. -/
 theorem theory_unpack {Γ : Ctx ν τ} {k m : Nat} {β₀ : BoundCtx τ k} {δ : BoundCtx τ m}
     {a b : Tm Empty Φ k} {A : τ} {ρ : Empty → Tm ν Φ m} {σ : Fin k → Tm ν Φ m}
-    (s : PureEnvSubst pe Γ₀ Γ β₀ δ ρ σ) (h : theory R β₀ a b A) :
+    (s : PureEnvSubst pe Γ₀ Γ β₀ δ ρ σ) (h : theory R β₀ a b A)
+    (ha : HasType Φ Γ₀ β₀ a A) (hb : HasType Φ Γ₀ β₀ b A) :
     openTheory pe R Γ δ (substAll ρ σ a) (substAll ρ σ b) A := by
   rcases h with h | h
   · left
     rw [PackingProofs.substAll_ext (ρ' := fun x => x.elim) (fun x => x.elim) (fun _ => rfl) a,
       PackingProofs.substAll_ext (ρ' := fun x => x.elim) (fun x => x.elim) (fun _ => rfl) b]
-    exact .interp h s.bound_typed s.bound_pure
+    exact .interp h ha hb s.bound_typed s.bound_pure
   · exact .inr (abortSequence_substAll pe s h)
 
 /-- Packing preserves open refinement, over any free context. -/
@@ -71,21 +72,23 @@ theorem refinement_of_pack {Γ : Ctx ν τ} (hΓ : NameResolved Γ) {n : Nat} {�
     (h : Refinement pe Γ₀ (theory R) (.snoc .nil (envObj M Γ β).obj.ty) (pack Γ a) (pack Γ b) A) :
     Refinement pe Γ (openTheory pe R Γ) β a b A := by
   have h' : Refinement pe Γ (openTheory pe R Γ) β (unpack Γ n (pack Γ a)) (unpack Γ n (pack Γ b)) A :=
-    refinement_substAll pe (fun s h => theory_unpack (R := R) pe s h) h (unpack_subst pe hΓ β)
+    refinement_substAll_typed pe (fun s h ha hb => theory_unpack (R := R) pe s h ha hb) h
+      (unpack_subst pe hΓ β)
   exact (Refinement.equiv (unpack_pack pe hΓ ha).symm).trans
     (h'.trans (Refinement.equiv (unpack_pack pe hΓ hb)))
 
-/-- Over closed syntax, the pullback of a substitution-closed theory is the theory. -/
+/-- Over closed syntax, the pullback of a substitution-closed theory is its typed instances. -/
 theorem openInstance_nil_iff (hR : SubstClosed pe R) {n : Nat} {β : BoundCtx τ n}
-    {a b : Tm Empty Φ n} {A : τ} : OpenInstance pe R Γ₀ β a b A ↔ R β a b A := by
+    {a b : Tm Empty Φ n} {A : τ} :
+    OpenInstance pe R Γ₀ β a b A ↔ R β a b A ∧ HasType Φ Γ₀ β a A ∧ HasType Φ Γ₀ β b A := by
   constructor
   · intro h
     cases h with
-    | interp h₀ hσ hp =>
+    | interp h₀ ha hb hσ hp =>
       rw [substAll_empty, substAll_empty]
-      exact hR ⟨hσ, hp⟩ h₀
-  · intro h
-    have h' := OpenInstance.interp (pe := pe) (Γ := Γ₀) (β := β) (σ := Tm.bv) h
+      exact ⟨hR ⟨hσ, hp⟩ h₀, HasType.bsubst hσ ha, HasType.bsubst hσ hb⟩
+  · intro ⟨h, ha, hb⟩
+    have h' := OpenInstance.interp (pe := pe) (Γ := Γ₀) (β := β) (σ := Tm.bv) h ha hb
       (fun _ => .bv) (fun _ => .bv)
     rwa [substAll_empty, substAll_empty, Tm.bsubst_id, Tm.bsubst_id] at h'
 
@@ -101,7 +104,7 @@ theorem packed_unpack {Γ : Ctx ν τ} (hΓ : NameResolved Γ) {R' : TypedRelati
       ((BoundCtx.nil.snoc (product (ctxProd Γ) (boundProd β))).get i) := fun i =>
     Fin.cases (OpenReflectionProofs.openAssemble_hasType hΓ β) (fun j => j.elim0) i
   have hi := OpenInstance.interp (pe := pe) (Γ := Γ) (σ := fun _ => openAssembleTm Γ n)
-    (SubstClosure.base (pe := pe) (PackedInstance.pack h ha hb) hpa hpb) hE
+    (SubstClosure.base (pe := pe) (PackedInstance.pack h ha hb) hpa hpb) hpa hpb hE
     (fun _ => OpenReflectionProofs.openAssemble_pure pe Γ n)
   have hua := (unpack_subst pe hΓ β).hasType pe (pack_hasType pe ha)
   have hub := (unpack_subst pe hΓ β).hasType pe (pack_hasType pe hb)

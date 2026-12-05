@@ -20,7 +20,8 @@ its algebra and its typed transport:
   from any free context `Γ` to any free context `Γ'`.
 - `refinement_substAll`: it preserves directed refinement whenever the
   primitive theory is mapped into the target theory along every
-  `PureEnvSubst`; `abortSequence_substAll` and `abortEquiv_substAll` are the
+  `PureEnvSubst` (`refinement_substAll_typed`: only typed instances need
+  mapping); `abortSequence_substAll` and `abortEquiv_substAll` are the
   instance for LetCase abort sequencing.
 
 The source and target name universes are independent, so this transports
@@ -122,6 +123,19 @@ theorem refinement_substAll {Γ : Ctx ν τ} {Γ' : Ctx ν' τ} {R : TypedRelati
     (h : Refinement pe Γ R β a b A) (s : PureEnvSubst pe Γ Γ' β δ ρ σ) :
     Refinement pe Γ' R' δ (substAll ρ σ a) (substAll ρ σ b) A :=
   EnvSubstProofs.refinement_substAll pe hR h s
+
+/-- The same, when only the well-typed primitive instances are mapped. -/
+theorem refinement_substAll_typed {Γ : Ctx ν τ} {Γ' : Ctx ν' τ} {R : TypedRelation ν Φ τ}
+    {R' : TypedRelation ν' Φ τ}
+    (hR : ∀ {n m : Nat} {β : BoundCtx τ n} {δ : BoundCtx τ m} {a b : Tm ν Φ n} {A : τ}
+      {ρ : ν → Tm ν' Φ m} {σ : Fin n → Tm ν' Φ m},
+      PureEnvSubst pe Γ Γ' β δ ρ σ → R β a b A → HasType Φ Γ β a A → HasType Φ Γ β b A →
+        R' δ (substAll ρ σ a) (substAll ρ σ b) A)
+    {n m : Nat} {β : BoundCtx τ n} {δ : BoundCtx τ m} {a b : Tm ν Φ n} {A : τ}
+    {ρ : ν → Tm ν' Φ m} {σ : Fin n → Tm ν' Φ m}
+    (h : Refinement pe Γ R β a b A) (s : PureEnvSubst pe Γ Γ' β δ ρ σ) :
+    Refinement pe Γ' R' δ (substAll ρ σ a) (substAll ρ σ b) A :=
+  EnvSubstProofs.refinement_substAll_typed pe hR h s
 
 /-- Abort sequencing is stable under typed pure environment substitution. -/
 theorem abortSequence_substAll {Γ : Ctx ν τ} {Γ' : Ctx ν' τ} {n m : Nat} {β : BoundCtx τ n}

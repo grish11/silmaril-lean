@@ -17,8 +17,8 @@ context:
   variables (`OpenInstance`). Soundness (`open_denote_le_of_refinement`) needs
   no hypothesis on `Γ`.
 - `openInstance_nil_iff`: over closed syntax the pullback of a
-  substitution-closed `R` is `R` itself, so the closed reflection is the
-  special case `Γ = nil`.
+  substitution-closed `R` is its well-typed instances, so the closed
+  reflection is the special case `Γ = nil`.
 - **Open theories.** An open theory `R'` over names is encoded by packing its
   typed instances (`PackedInstance Γ R'`) and closing under pure substitution.
   Every refinement over `R'` (with abort sequencing) is a refinement over the
@@ -70,9 +70,10 @@ theorem open_refinement_iff (hR : SubstClosed pe R) {Γ : Ctx ν τ} (hΓ : Name
   rw [denote_eq_pack, denote_eq_pack] at h
   exact OpenTheoryProofs.refinement_of_pack pe hΓ da.toHasType db.toHasType h
 
-/-- Over closed syntax, the pullback of a substitution-closed theory is the theory. -/
+/-- Over closed syntax, the pullback of a substitution-closed theory is its typed instances. -/
 theorem openInstance_nil_iff (hR : SubstClosed pe R) {n : Nat} {β : BoundCtx τ n}
-    {a b : Tm Empty Φ n} {A : τ} : OpenInstance pe R Γ₀ β a b A ↔ R β a b A :=
+    {a b : Tm Empty Φ n} {A : τ} :
+    OpenInstance pe R Γ₀ β a b A ↔ R β a b A ∧ HasType Φ Γ₀ β a A ∧ HasType Φ Γ₀ β b A :=
   OpenTheoryProofs.openInstance_nil_iff pe hR
 
 /-- Refinement over an open theory is refinement over the pullback of the

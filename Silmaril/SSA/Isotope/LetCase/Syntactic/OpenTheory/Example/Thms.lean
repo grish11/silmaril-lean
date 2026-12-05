@@ -38,6 +38,7 @@ theorem inl_le_flip_open :
     (.let₁ (Refinement.refl (.fv rfl))
       (.primitive (Or.inl (.interp (σ := Fin.elim0)
         (show caseFlip .nil (.inl .unit) (.op .flip .unit) C2 from ⟨rfl, rfl, rfl⟩)
+        (.inl .unit) (.op .unit)
         (fun i => i.elim0) (fun i => i.elim0))) (.inl .unit) (.op .unit)))
 
 theorem inlX_le_flipX :

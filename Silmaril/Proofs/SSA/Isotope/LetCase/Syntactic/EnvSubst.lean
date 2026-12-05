@@ -322,11 +322,12 @@ theorem equiv_substAll {Γ : Ctx ν τ} {Γ' : Ctx ν' τ} {n : Nat} {β : Bound
 
 /-- **Typed pure environment substitution preserves directed refinement**, when
 the primitive theory is mapped into the target theory. -/
-theorem refinement_substAll {Γ : Ctx ν τ} {Γ' : Ctx ν' τ} {R : TypedRelation ν Φ τ}
+theorem refinement_substAll_typed {Γ : Ctx ν τ} {Γ' : Ctx ν' τ} {R : TypedRelation ν Φ τ}
     {R' : TypedRelation ν' Φ τ}
     (hR : ∀ {n m : Nat} {β : BoundCtx τ n} {δ : BoundCtx τ m} {a b : Tm ν Φ n} {A : τ}
       {ρ : ν → Tm ν' Φ m} {σ : Fin n → Tm ν' Φ m},
-      PureEnvSubst pe Γ Γ' β δ ρ σ → R β a b A → R' δ (substAll ρ σ a) (substAll ρ σ b) A)
+      PureEnvSubst pe Γ Γ' β δ ρ σ → R β a b A → HasType Φ Γ β a A → HasType Φ Γ β b A →
+        R' δ (substAll ρ σ a) (substAll ρ σ b) A)
     {n : Nat} {β : BoundCtx τ n} {a b : Tm ν Φ n} {A : τ} (h : Refinement pe Γ R β a b A) :
     ∀ {m : Nat} {δ : BoundCtx τ m} {ρ : ν → Tm ν' Φ m} {σ : Fin n → Tm ν' Φ m},
       PureEnvSubst pe Γ Γ' β δ ρ σ →
@@ -334,7 +335,8 @@ theorem refinement_substAll {Γ : Ctx ν τ} {Γ' : Ctx ν' τ} {R : TypedRelati
   induction h with
   | equiv h => intro _ _ _ _ s; exact .equiv (equiv_substAll pe h s)
   | primitive h ha hb =>
-      intro _ _ _ _ s; exact .primitive (hR s h) (envSubst_hasType pe s ha) (envSubst_hasType pe s hb)
+      intro _ _ _ _ s
+      exact .primitive (hR s h ha hb) (envSubst_hasType pe s ha) (envSubst_hasType pe s hb)
   | trans _ _ ih ik => intro _ _ _ _ s; exact .trans (ih s) (ik s)
   | op _ ih => intro _ _ _ _ s; exact .op (ih s)
   | let₁ _ _ iha ihb => intro _ _ _ _ s; exact .let₁ (iha s) (ihb (envSubst_up pe s _))
@@ -345,6 +347,17 @@ theorem refinement_substAll {Γ : Ctx ν τ} {Γ' : Ctx ν' τ} {R : TypedRelati
   | case _ _ _ ihe ihl ihr =>
       intro _ _ _ _ s; exact .case (ihe s) (ihl (envSubst_up pe s _)) (ihr (envSubst_up pe s _))
   | abort _ ih => intro _ _ _ _ s; exact .abort (ih s)
+
+theorem refinement_substAll {Γ : Ctx ν τ} {Γ' : Ctx ν' τ} {R : TypedRelation ν Φ τ}
+    {R' : TypedRelation ν' Φ τ}
+    (hR : ∀ {n m : Nat} {β : BoundCtx τ n} {δ : BoundCtx τ m} {a b : Tm ν Φ n} {A : τ}
+      {ρ : ν → Tm ν' Φ m} {σ : Fin n → Tm ν' Φ m},
+      PureEnvSubst pe Γ Γ' β δ ρ σ → R β a b A → R' δ (substAll ρ σ a) (substAll ρ σ b) A)
+    {n : Nat} {β : BoundCtx τ n} {a b : Tm ν Φ n} {A : τ} (h : Refinement pe Γ R β a b A) :
+    ∀ {m : Nat} {δ : BoundCtx τ m} {ρ : ν → Tm ν' Φ m} {σ : Fin n → Tm ν' Φ m},
+      PureEnvSubst pe Γ Γ' β δ ρ σ →
+        Refinement pe Γ' R' δ (substAll ρ σ a) (substAll ρ σ b) A :=
+  refinement_substAll_typed pe (fun s h _ _ => hR s h) h
 
 /-- Abort sequencing is stable under typed pure environment substitution. -/
 theorem abortSequence_substAll {Γ : Ctx ν τ} {Γ' : Ctx ν' τ} {n m : Nat} {β : BoundCtx τ n}
