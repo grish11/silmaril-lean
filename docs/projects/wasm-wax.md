@@ -1,4 +1,11 @@
-# Wax
+# Wax Core Fragment
+
+The **Wax Core Fragment** is a named subset of Wax `v0.3.0`; it is not the full language.
+It lives in the `Silmaril.Wasm.Wax` namespace (modules `Silmaril.Wasm.Wax.{Syntax,Lex,Parse,
+Desugar,Elab,Compile,Fold,Equiv}` and `Silmaril.Proofs.Wasm.Wax.*`). Full-language work
+belongs under `Silmaril.Wasm.Wax.Full`. Once the full syntax lands, a checked inclusion
+`Wax Core Fragment → Wax.Full` (AST embedding, commuting with parsing and lowering) relates
+the two. That inclusion is not yet present.
 
 [Wax](https://ocsigen.org/wax/) is a Rust-like syntax for WebAssembly by Jérôme Vouillon,
 announced in [Wax: A User-Friendly Syntax for WebAssembly](https://tarides.com/blog/2026-11-26-wax/)
@@ -107,6 +114,20 @@ instruction selection on this fragment (see the module documentation of
 `Silmaril.Wasm.Wax.Elab.Defs`). It is not a complete type checker: inputs that the
 reference rejects for typing reasons outside the checks listed there may be lowered to
 modules that fail Wasm validation.
+
+## Stable API
+
+The fragment's stable entry points are:
+
+* syntax: `Wax.Module`, `Wax.Field`, `Wax.Instr`;
+* parsers: `Wax.parseString`, `Wax.parseBytes`, `Wax.decodeUtf8`;
+* lowering: `Wax.lower`, `Wax.lowerCore`, `Wax.desugar`, `Wax.desugarModule`;
+* outputs: `Wax.toWasm`, `Wax.toWat`, `Wax.compileString`, `Wax.compileBytes`,
+  `Wax.watOfString`, `Wax.watOfBytes`;
+* relations: `Wax.SugarEq`, `Wax.ModuleSugarEq`, and the `Wax.Fold` development.
+
+Full-language modules should not `open Silmaril.Wasm.Wax` unqualified, because these short
+names (`Instr`, `Module`, `lower`) belong to the fragment.
 
 ## Checks
 
