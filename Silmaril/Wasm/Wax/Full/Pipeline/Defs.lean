@@ -299,12 +299,15 @@ def compileWat (o : Options) (mode : Wat.Mode) (src : ByteArray) : Except Error 
     | .error e@(.typing _) => throw e
     | _ => throw (.resolve "A conditional annotation cannot be desugared to plain WebAssembly text.")
   checkConfigurations o m
-  -- Every configuration is well typed, but the lowering elaborates every branch,
-  -- including one no configuration reaches (`#[if(a)] { #[if(not(a))] { … } }`).
-  -- Upstream prints such a branch as it is; an error there is not a verdict here.
+  -- Every configuration is well typed, but the combined lowering elaborates all
+  -- branches over the union of their declarations. Its failure proves nothing about
+  -- where the fault is: the observed case is a branch contradictory guards make
+  -- unreachable (`#[if(a)] { #[if(not(a))] { … } }`), but the union context could also
+  -- lose a guard-dependent binding or type. So it is never a verdict here.
   match toWat o mode m with
   | .error (.typing msg) =>
-    throw (.unsupported "module" s!"a branch no configuration reaches is not lowered yet: {msg} (module lane)")
+    throw (.unsupported "module"
+      s!"combined conditional lowering failed after each configuration type-checked: {msg} (module lane)")
   | r => r
 
 /-- A decompiler's module: erase the width expectations, then compile. -/

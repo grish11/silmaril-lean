@@ -635,7 +635,8 @@ These forms are reported as unsupported, never approximated:
 - a name declared differently in two branches;
 - types, imports, segments or module annotations inside a branch;
 - an import after a definition;
-- a branch that no configuration reaches but that fails to lower (below).
+- a module whose combined conditional lowering fails after each configuration
+  type-checked (below; observed with contradictory guards).
 
 **Diagnostic precedence and reachability**, differential-checked against `wax` v0.3.0 in
 all three modes: `-f wat`, `-f wat --desugar` and `-f wasm` (`Pipeline.Tests` pins one
@@ -652,20 +653,27 @@ row of each kind):
 | `#[if(any(a, b))] { fn g }` and an unguarded `h` calling `g` | none, `a=false`, `b=false` | unbound `g` | unbound `g` |
 | the same | `a=true`, `b=true` | accepts | accepts; `-f wat` byte-identical, `-f wasm` byte-identical |
 | two separate `#[if(a)]` fields, the second using the first's `g` | none | `-f wat` accepts; the others refuse | the same, `-f wat` byte-identical |
-| **unreachable**: `#[if(a)] { #[if(not(a))] { ill-typed } }`, `#[if(all(a, not(a)))] { ill-typed }`, and a mix with a well-typed sibling | none | `-f wat` **accepts** and prints the ill-typed function as written; `--desugar` and `-f wasm` refuse | `-f wat` **unsupported**; `--desugar` and `-f wasm` refuse as upstream |
+| **contradictory guards**: `#[if(a)] { #[if(not(a))] { ill-typed } }`, `#[if(all(a, not(a)))] { ill-typed }`, and a mix with a well-typed sibling | none | reference: `-f wat` **accepts** and prints the ill-typed function as written; `--desugar` and `-f wasm` refuse | Lean: `-f wat` **unsupported** ("combined conditional lowering failed after each configuration type-checked"); `--desugar` and `-f wasm` refuse as upstream |
 
-The last row is the remaining divergence. Every configuration type-checks, so this is
-not a rejection: the verdict matches upstream's in the two refusing modes. The lowering,
-however, elaborates every branch, including one no configuration reaches, and cannot
-lower an ill-typed one. For `-f wat` it therefore reports the module as unsupported
-rather than printing what upstream prints.
+The last row is the remaining divergence, reported separately for each side:
+- **Reference:** accepts in `-f wat`, and refuses in the other two modes.
+- **Lean:** unsupported in `-f wat`, and refuses in the other two modes.
+
+Every configuration type-checks, so the module is not rejected. The combined lowering,
+which elaborates all branches over the union of their declarations, then fails.
+
+That failure is reported conservatively, as "combined conditional lowering failed after
+each configuration type-checked". It does not by itself prove that the failing location
+is unreachable. Contradictory guards are only the observed cause, and the union context
+could also lose a guard-dependent binding or type. The location is not tracked.
 
 **Users of `-f wat`.** Nothing in CI runs `wax-full-lean`. The `wax-conformance`
 workflow runs the reference with `--wat-arg=--desugar`. Every documented candidate
 command for `wax-full-lean` passes `--wat-arg=--desugar`: the lowering doc, the
 conformance doc, the expected-failure file header and the driver docstring.
 
-**Statement-level `#[if]`**, differential-checked the same way. The fixtures are:
+**Statement-level `#[if]`** (#8075, on #8064's `Instr.ifAnnotation`),
+differential-checked the same way. The fixtures are:
 - a guarded call;
 - nested guards with an `#[else]`, under no `-D` and under `-D a`, `-D b`, `-D a=false`,
   `-D b=false`, and `-D a -D b=false`;
@@ -677,6 +685,14 @@ conformance doc, the expected-failure file header and the driver docstring.
 
 Every verdict agrees with upstream in all three modes. Every `-f wat` output equals
 `wax -f wat --unfold`, ignoring comment lines.
+
+The end-to-end guarded-call follow-up to #8064 is #8080's `WAX_CANDIDATE_STRICT=all`
+check of the text lane's `guarded-call.wax` and `nested-guard.wax` fixtures, in all
+three modes. With #8075:
+- the open guards are refused in plain WAT and binary, as the reference refuses them;
+- every resolved configuration matches the reference in all three modes;
+- one Wax-WAT layout difference remains, the indentation of an inner `(@if …)`, which
+  is the text lane's (#8071).
 
 With #8064's compact conditional layout, two module-level outputs that used to be
 byte-identical now differ in layout only: a then-only `(@if …)` around one function
