@@ -3,6 +3,7 @@ module
 public import Silmaril.Wasm.Wax.Full.Compile.Lower.Registry.Defs
 public import Silmaril.Wasm.Wax.Full.Compile.Target.Walk.Defs
 public import Silmaril.Wasm.Wax.Full.Compile.Lower.Check.Defs
+public import Silmaril.Wasm.Wax.Full.Compile.Lower.HashOrder.Defs
 
 @[expose] public section
 
@@ -217,20 +218,55 @@ declared with an inline signature. -/
 def synthesizedFields (remap : String → String) (sigs : List (String × FuncType))
     (fields : List Text.ModuleField) : List Text.ModuleField :=
   let insns := fields.flatMap fieldInstrs
-  let referenced := (insns.flatMap typeRefs).eraseDups
+  -- Both lists come out in the reference's hash-table traversal order (`HashOrder`).
+  let referenced := HashOrder.foldOrder ((insns.flatMap typeRefs).filter (·.startsWith "<func:"))
   let extra := referenced.filterMap fun n =>
-    if !n.startsWith "<func:" then none else
     let f := ((n.drop 6).dropEnd 1).toString
     (sigs.lookup f).map fun sg =>
       Text.ModuleField.types #[(some n, { typ := .func (funcType remap sg), supertype := none, final := true })]
   -- `elem_declare`: functions used as values inside functions and not outside.
   let inFuncs := (fields.flatMap fun | .func _ _ _ b _ _ => refFuncs (preorderList b) | _ => []).eraseDups
   let outside := fields.flatMap fun | .global _ _ init _ => refFuncs (preorderList init) | _ => []
-  let declared := inFuncs.filter (!outside.contains ·)
+  let declared := (HashOrder.foldOrder inFuncs).filter (!outside.contains ·)
   let elem : List Text.ModuleField :=
     if declared.isEmpty then [] else
       [.elem none ⟨false, .func⟩ (declared.map fun f => [.refFunc (.id f)]) .declare]
   extra ++ elem
+
+/-- `expand_splices`: replace the leading `..` of a struct with its supertype's fields.
+Groups are expanded in source order, and members within a group too, so a parent is
+already expanded when a child inherits from it. A supertype later in the same group (or
+the type itself) contributes nothing: it is reported as unbound by the type-section
+check. -/
+def expandSplices (m : Module Loc) : Except String (Module Loc) := do
+  let mut done : List (String × SubType) := []
+  let mut out : Module Loc := []
+  for f in m do
+    match f.desc with
+    | .type_ r =>
+      let mut group : List (String × SubType) := []
+      let mut r' : RecType := []
+      for x in r do
+        let (n, st) := x.desc
+        let mut st := st
+        if let .struct (s :: delta) := st.typ then
+          if isSpliceField s then
+            let parent ← match st.supertype with
+              | none => throw s!"{s.loc.start}-{s.loc.stop}: `..` requires a supertype to inherit fields from (write `type t: super = \{ .., ... }`)."
+              | some sup =>
+                -- An earlier member of this group, else an earlier group.
+                match group.lookup sup.desc <|> (if r.any (·.desc.1.desc == sup.desc) then none
+                    else done.lookup sup.desc) with
+                | some { typ := .struct pf, .. } => pure pf
+                | some _ => throw s!"{sup.loc.start}-{sup.loc.stop}: `..` can only inherit fields from a struct supertype; '{sup.desc}' is not a struct."
+                | none => pure []
+            st := { st with typ := .struct (parent ++ delta) }
+        group := group ++ [(n.desc, st)]
+        r' := r' ++ [{ x with desc := (n, st) }]
+      done := done ++ group
+      out := out ++ [{ f with desc := .type_ r' }]
+    | _ => out := out ++ [f]
+  return out
 
 /-- An imported function declared with an inline signature. -/
 def importSig (d : ImportDecl) : List (String × FuncType) := match d.kind with
@@ -239,6 +275,7 @@ def importSig (d : ImportDecl) : List (String × FuncType) := match d.kind with
 
 /-- `module_`: elaborate and lower a whole module. -/
 def lowerModule (m : Module Loc) (opts : ModuleOptions := {}) : Except String Text.Module := do
+  let m ← expandSplices m
   Check.checkModule m
   let (types, env0) ← collectEnv m
   -- `-X custom-descriptors`, or a module that declares it (`apply_declared_features`).
