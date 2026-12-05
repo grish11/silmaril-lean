@@ -1129,12 +1129,42 @@ precedence unchanged.
   - a differing function outside its conditionals;
   - a missing nested node.
 
-**Not yet wired.** The lowering does not emit provenance or per-run reference lowerings
-yet, and the pipeline still uses the isolated guard; no guard is replaced until this
-checker's hardening has passed CI. That comes in the second part, which
-will also cover: excluding import reordering and differing synthesized fields from the
-domain; a still-invalid configuration keeping its precedence; and promoting
-`primary_then` only on exact pinned-upstream stitched parity.
+**Wired** (`Pipeline.lowerConditional`, owner mode only).
+- **Provenance from the lowering.** `Lower.lowerModuleProv` returns the combined output
+  with its provenance:
+  - field-level sides with their plan owners;
+  - functions with their statement nodes, built from the plan's own statement items;
+  - every other emitted field as a `leaf` of its scope's run;
+  - features and synthesized fields as the top level's run.
+
+  It also says whether the provenance is **complete**. It is not when `reorderGuarded`
+  changed the field order, or when a field was emitted as a conditional the plan does
+  not own (an attribute guard's `(@if …)` export, `then-only.wax`).
+- **References.** Each run's reference is the module lowered with `referenceScopes`
+  (`partialRef`): the run's chosen sides lowered by it, every other side a hole (empty,
+  not lowered), the top level the run's. The lowered run is checked to the end of its
+  body, as in the combined lowering. A placeholder takes the place of a statement side
+  that has no recording.
+- **Decision.** Every enumerated configuration is first validated, unchanged, and keeps
+  its invalidity and error precedence. Then:
+  - provenance complete, every reference lowered (at most `parityRunBound`, 256 runs)
+    and `checkOwnerParity` passing: accepted;
+  - a parity failure: unsupported ("does not match its owner runs: …"), even where
+    isolated equality would hold;
+  - otherwise (incomplete provenance, too many runs, or a reference that cannot be
+    lowered, such as a forced run on an inconsistent path): the isolated guard decides
+    as before, so incomplete provenance never accepts by parity.
+- **`primary_then`** is accepted with the primary run's `anyref`. `stitch.py` shows
+  exact parity with upstream's stitched output: its unresolved tokens in order, and its
+  resolved stitched output per assignment, including `p = false`, where upstream's own
+  `-D p=false` output (`eqref`) differs. That stays its `REFERENCE_NONCOMMUTING` entry.
+  `EXPECT_UNSUPPORTED` is now empty.
+- **Regression.** Against `main`, 885 runs change only `primary_then` and its copy, with
+  no wrong verdicts. `Pipeline.Tests` pins:
+  - parity passing for `primary_then`;
+  - a tampered provenance failing it;
+  - incomplete provenance and too many runs as not checked;
+  - the reordered and attribute-guard shapes as incomplete.
 
 **Stitched selection against specialization** (`tests/wax-full/text/stitch.py`, run by
 `make check` with the pinned reference and `wasm-tools`). It runs thirty small

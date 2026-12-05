@@ -446,5 +446,8 @@ structure Config where
   statement-level `#[if]` only the selected side is elaborated, recorded when the run
   owns it (`State.replayed`), and the other side is the recording its owner made. -/
   replay : Option (Loc → Bool → Option Nat) := none
+  /-- Owner replay for a partial reference lowering (`Pipeline.Provenance`): a side with
+  no recording is a hole (an empty placeholder) even in the lowered run. -/
+  replayPartial : Bool := false
 
 end Silmaril.Wasm.Wax.Full.Elab

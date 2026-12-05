@@ -212,7 +212,7 @@ def elabDescWith (cfg : Config) (ei : Instr Loc → ElabM TypedInstr)
         match (← get).replayed.lookup (loc, side) with
         | some ts => pure ⟨ts, b.loc⟩
         | none =>
-          if env.replayFinal then
+          if env.replayFinal && !cfg.replayPartial then
             fail loc "not lowered yet: no owner-run elaboration recorded for a branch (module lane)"
           else do
             modify fun s => { s with unfilled := s.unfilled + 1 }

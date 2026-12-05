@@ -422,7 +422,39 @@ def ownerScopes? (m : Module Loc) (vars : Conditions.Vars) (configs : List Condi
   return some { primary := p.selection 0
                 owner := fun k side => (p.owner k side).map p.selection
                 ownerRun := p.owner
-                runSelection := p.selection }
+                runSelection := p.selection
+                runs := p.runs }
+
+/-- The scopes of run `r`'s partial reference lowering (`Pipeline.Provenance`): every
+side `r` selects is lowered by `r`, every other side is a hole, and the top level is
+`r`'s. -/
+def referenceScopes (os : Lower.OwnerScopes) (r : Nat) : Lower.OwnerScopes :=
+  let sel := os.runSelection r
+  { primary := sel
+    owner := fun k side => if sel k == some side then some sel else none
+    ownerRun := fun k side => if sel k == some side then some r else none
+    runSelection := fun _ => sel
+    runs := os.runs
+    partialRef := true
+    topRun := r }
+
+/-- The largest plan whose runs' references are lowered for the owner-run parity check;
+beyond it the parity is not checked (the isolated guard decides). -/
+def parityRunBound : Nat := 256
+
+/-- Owner-run parity of the combined output `t` (provenance `prov`, `complete` when it
+accounts for every field), or `none` when it cannot be checked completely: provenance
+incomplete, more runs than `parityRunBound`, or a reference that cannot be lowered or
+whose own provenance is incomplete. -/
+def ownerParity (o : Options) (m : Module Loc) (os : Lower.OwnerScopes) (t : Text.Module)
+    (prov : List Provenance.Piece) (complete : Bool) : Option (Except String Unit) := do
+  if !complete || os.runs > parityRunBound then none
+  let mut refs : List (Nat × Provenance.Reference) := []
+  for r in [0:os.runs] do
+    let (tr, pr, ok) ← (Lower.lowerModuleProv m { moduleOptions o with owners := some (referenceScopes os r) }).toOption
+    if !ok then none
+    refs := refs ++ [(r, (tr.fields, pr))]
+  return Provenance.checkOwnerParity (fun r => List.lookup r refs) t.fields prov
 
 /-- How an undecided invalid combined output is reported. Upstream may reject such a
 module with a type error (its own stitched output invalid) before any refusal to emit
@@ -450,8 +482,8 @@ def lowerConditional (o : Options) (m : Module Loc) : Except Error Text.Module :
   -- unreachable (`#[if(a)] { #[if(not(a))] { … } }`), but the union context could also
   -- lose a guard-dependent binding or type. So it is never a verdict here.
   let owners ← ownerScopes? m vars configs
-  let t ← match Lower.lowerModule m { moduleOptions o with owners } with
-    | .ok t => pure t
+  let (t, prov, complete) ← match Lower.lowerModuleProv m { moduleOptions o with owners } with
+    | .ok r => pure r
     | .error msg => match classify msg with
       | .typing msg => throw (.unsupported "module"
           s!"combined conditional lowering failed after each configuration type-checked: {msg} (module lane)")
@@ -471,6 +503,17 @@ def lowerConditional (o : Options) (m : Module Loc) : Except Error Text.Module :
         s!"{stitchedInvalid} ({msg}) after each configuration type-checked on its own, {undecidedReason} (module lane)")
     | .error e => throw e
     | .ok b => pure b
+  -- With the owner plan and complete provenance, acceptance is owner-run parity: every
+  -- piece equals the same piece of its owner run's reference lowering
+  -- (`Pipeline.Provenance`), in place of isolated-`-D` byte equality. A mismatch refuses
+  -- the module even where isolated equality would hold. Where the parity cannot be
+  -- checked completely, the isolated guard below decides, as before.
+  if let some os := owners then
+    match ownerParity o m os t prov complete with
+    | some (.ok ()) => return t
+    | some (.error msg) => throw (.unsupported "module"
+        s!"the combined output, built with upstream's owner plan, does not match its owner runs: {msg} (module lane)")
+    | none => pure ()
   -- A valid combined output is not a correctness claim either: the heuristic must admit
   -- it, and it must commute with every configuration's isolated lowering.
   -- With the owner plan, each branch was typed in its owner run's environment and the

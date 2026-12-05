@@ -6,6 +6,7 @@ public import Silmaril.Wasm.Wax.Full.Compile.Lower.Check.Defs
 public import Silmaril.Wasm.Wax.Full.Compile.Lower.HashOrder.Defs
 public import Silmaril.Wasm.Wax.Full.Compile.Lower.Segments.Defs
 public import Silmaril.Wasm.Wax.Full.Conditions.Defs
+public import Silmaril.Wasm.Wax.Full.Pipeline.Provenance.Defs
 
 @[expose] public section
 
@@ -66,6 +67,13 @@ structure OwnerScopes where
   ownerRun : Loc → Bool → Option Nat := fun _ _ => none
   /-- Each run's selection. -/
   runSelection : Nat → Selection := fun _ _ => none
+  /-- How many runs the plan has. -/
+  runs : Nat := 0
+  /-- A run's partial reference lowering (`Pipeline.Provenance`): a side the scopes give
+  no owner is a hole (left empty, not lowered), not an error. -/
+  partialRef : Bool := false
+  /-- The run owning the top level (0, the primary run, for a combined lowering). -/
+  topRun : Nat := 0
 
 /-- Module options: `-X compact-import-section`, and the `-X` features the lanes read
 (`custom-descriptors`). -/
@@ -554,6 +562,15 @@ def ownerGlobalsOf (module_ : List (Located (ModuleField Loc))) (sel : Selection
   let (_, e) ← collectEnv (flattenSelected sel module_)
   pure (rollingGlobals e.globals sel defined)
 
+/-- The provenance of the statement-level conditionals of a body, from the plan's own
+items: each side's owner run and its nested nodes. -/
+partial def stmtNodes (ownerRun : Loc → Bool → Option Nat) (is : List Conditions.Item) :
+    List Pipeline.Provenance.StmtNode :=
+  is.filterMap fun
+    | .cond k _ th el => some (.node (ownerRun k true, stmtNodes ownerRun th)
+        (el.map fun e => (ownerRun k false, stmtNodes ownerRun e)))
+    | .body .. => none
+
 /-- The fixed context of the field loop. -/
 structure FieldCtx where
   types : List (String × SubType)
@@ -590,6 +607,13 @@ structure FieldState where
   /-- Every global defined so far, in any branch, with the branches enclosing it: with
   owner scopes, a scope sees those its run's selection takes (`ownerGlobals`). -/
   defined : List ((String × Bool × ValType) × List (Loc × Bool)) := []
+  /-- With owner scopes, the provenance of `out`, one piece per field
+  (`Pipeline.Provenance`). -/
+  prov : List Pipeline.Provenance.Piece := []
+  /-- Whether `prov` accounts for every emitted piece: false once a field is emitted as a
+  conditional the plan does not own (an attribute guard's `(@if …)` export), which the
+  parity check does not cover. -/
+  provComplete : Bool := true
 
 /-- The fields of `module_`, in order; a conditional lowers each branch in turn. -/
 partial def lowerFields (C : FieldCtx) (fields : List (Located (ModuleField Loc))) (st0 : FieldState) :
@@ -597,6 +621,7 @@ partial def lowerFields (C : FieldCtx) (fields : List (Located (ModuleField Loc)
   let remap : String → String := id
   let mut st := st0
   for f in fields do
+    let n0 := st.out.length
     match f.desc with
     | .type_ r =>
       let rt ← recType remap r
@@ -642,7 +667,7 @@ partial def lowerFields (C : FieldCtx) (fields : List (Located (ModuleField Loc)
                                                selection := sel, run := r, replayFinal := false }
                 envs := envs ++ [(r, er)]
               envs := envs ++ [(C.run, { fenv with run := C.run, replayFinal := true })]
-              let cfgR := { C.cfg with replay := some os.ownerRun }
+              let cfgR := { C.cfg with replay := some os.ownerRun, replayPartial := os.partialRef }
               liftDiag (Elab.run fenv do
                 -- Each run starts from the function's entry state; only the inference
                 -- store and the recordings carry over.
@@ -652,7 +677,9 @@ partial def lowerFields (C : FieldCtx) (fields : List (Located (ModuleField Loc)
                   let now ← get
                   set { entry with store := now.store, replayed := now.replayed, unfilled := now.unfilled }
                   let b ← withReader (fun _ => e) <|
-                    if r == C.run then elabFuncWith cfgR params s.results body f.loc label
+                    -- The lowered run is checked to the end of its body, also in a partial
+                  -- reference: its own path is complete, and the end types its values.
+                  if r == C.run then elabFuncWith cfgR params s.results body f.loc label
                     else elabFuncPartial cfgR params s.results body f.loc label
                   if r == C.run then result := b
                 pure result)
@@ -782,11 +809,18 @@ partial def lowerFields (C : FieldCtx) (fields : List (Located (ModuleField Loc)
           -- checks the plan is complete; this is the lowering's own guard).
           | none => throw s!"{f.loc.start}-{f.loc.stop}: not lowered yet: a branch without an owner run (module lane)"
         | none => pure (← branchScope st.env.types fs st.env, C.selection)
-      let (envT, selT) ← scope true th.desc
-      let stT ← lowerFields (inBranch envT selT true) th.desc { st with out := [], env := envT }
+      -- A partial reference lowering leaves a side off its run's path as a hole.
+      let isHole (side : Bool) : Bool := match C.opts.owners with
+        | some os => os.partialRef && (os.owner f.loc side).isNone
+        | none => false
+      let stT ← if isHole true then pure { st with out := [], prov := [] } else do
+        let (envT, selT) ← scope true th.desc
+        lowerFields (inBranch envT selT true) th.desc { st with out := [], prov := [], env := envT }
       let stE ← el.mapM fun e => do
+        if isHole false then pure { st with out := [], prov := [] } else do
         let (envE, selE) ← scope false e.desc
-        lowerFields (inBranch envE selE false) e.desc { st with out := [], env := envE }
+        lowerFields (inBranch envE selE false) e.desc { st with out := [], prov := [], env := envE }
+      let own (side : Bool) : Option Nat := C.opts.owners.bind (·.ownerRun f.loc side)
       let newGlobals (s : FieldState) := s.env.globals.drop st.env.globals.length
       let newDefined (s : FieldState) := s.defined.drop st.defined.length
       let defined := st.defined ++ newDefined stT ++ ((stE.map newDefined).getD [])
@@ -798,11 +832,33 @@ partial def lowerFields (C : FieldCtx) (fields : List (Located (ModuleField Loc)
       st := { st with
         env := { st.env with globals }
         defined
-        out := st.out ++ [.moduleIf (cond c) stT.out (stE.map (·.out))] }
+        out := st.out ++ [.moduleIf (cond c) stT.out (stE.map (·.out))]
+        prov := st.prov ++ [.cond (own true, stT.prov) (stE.map fun s => (own false, s.prov))]
+        provComplete := st.provComplete && stT.provComplete && ((stE.map (·.provComplete)).getD true) }
+    -- Provenance: a conditional records its own piece; any other field, one piece per
+    -- field it emitted, owned by this scope's run (a function's own field with its
+    -- statement-level conditionals, from the plan's items).
+    unless f.desc matches .conditional .. do
+      let added := st.out.length - n0
+      let ownerRun : Loc → Bool → Option Nat := match C.opts.owners with
+        | some os => os.ownerRun
+        | none => fun _ _ => none
+      let pieces : List Pipeline.Provenance.Piece := match f.desc with
+        | .func _ _ _ (_, body) _ =>
+          if added == 0 then [] else
+          .func C.run (stmtNodes ownerRun (body.flatMap Conditions.instrItems)) ::
+            List.replicate (added - 1) (.leaf C.run)
+        | _ => List.replicate added (.leaf C.run)
+      let emitted := st.out.drop n0
+      st := { st with prov := st.prov ++ pieces
+                      provComplete := st.provComplete && !(emitted.any (· matches .moduleIf ..)) }
   return st
 
-/-- `module_`: elaborate and lower a whole module. -/
-def lowerModule (m : Module Loc) (opts : ModuleOptions := {}) : Except String Text.Module := do
+/-- `lowerModule` with its provenance (`Pipeline.Provenance`, one piece per field) and
+whether that provenance is complete: false when `reorderGuarded` changed the field order
+(its moved imports are not accounted for). -/
+def lowerModuleProv (m : Module Loc) (opts : ModuleOptions := {}) :
+    Except String (Text.Module × List Pipeline.Provenance.Piece × Bool) := do
   let m ← expandSplices m
   Check.checkModule m
   -- Declarations inside conditional branches belong to the module-wide environment.
@@ -831,7 +887,8 @@ def lowerModule (m : Module Loc) (opts : ModuleOptions := {}) : Except String Te
       let (_, e) ← collectEnv (flattenSelected os.primary m)
       pure ({ e with selection := os.primary }, os.primary)
     | none => pure (env0, fun _ => none)
-  let C : FieldCtx := { types, env0, cfg, lanes := lanesL, info, opts, module_ := m, selection := selOut }
+  let C : FieldCtx := { types, env0, cfg, lanes := lanesL, info, opts, module_ := m, selection := selOut,
+                        run := (opts.owners.map (·.topRun)).getD 0 }
   -- Two passes, as upstream types every global before any function body: the first
   -- types the globals only (in order, each initializer seeing the globals before it);
   -- the second lowers everything, a function body seeing all of them.
@@ -845,7 +902,23 @@ def lowerModule (m : Module Loc) (opts : ModuleOptions := {}) : Except String Te
     | .importGroup _ ds => ds.flatMap (importSig ·.desc)
     | _ => []
   -- Upstream emits no declarative element segment for a module with conditionals.
-  out := out ++ synthesizedFields remap sigs out (declare := !conditional)
-  return { name := st.name, fields := (← featureAnnotations m) ++ reorderGuarded out }
+  let synth := synthesizedFields remap sigs out (declare := !conditional)
+  out := out ++ synth
+  let feats ← featureAnnotations m
+  let reordered := reorderGuarded out
+  -- Provenance is complete only when the order is unchanged; features and synthesized
+  -- fields belong to the top level's run.
+  let sameOrder := reordered.length == out.length &&
+    (reordered.zip out).all fun (a, b) =>
+      (Wat.renderModule .wax { fields := [a] }).toOption == (Wat.renderModule .wax { fields := [b] }).toOption
+  let top := C.run
+  let prov := feats.map (fun _ => Pipeline.Provenance.Piece.leaf top) ++ st.prov ++
+    synth.map (fun _ => Pipeline.Provenance.Piece.leaf top)
+  return ({ name := st.name, fields := feats ++ reordered }, prov,
+    sameOrder && st.provComplete && prov.length == feats.length + out.length)
+
+/-- `module_`: elaborate and lower a whole module. -/
+def lowerModule (m : Module Loc) (opts : ModuleOptions := {}) : Except String Text.Module :=
+  (lowerModuleProv m opts).map (·.1)
 
 end Silmaril.Wasm.Wax.Full.Lower
