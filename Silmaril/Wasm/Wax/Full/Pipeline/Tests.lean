@@ -257,12 +257,32 @@ def manySrc (n : Nat) (bad : Bool) : String :=
 
 -- A value condition alone is explored like a boolean one.
 #guard (compileWat {} .wax "#[if(target = \"wasi\")]\n{ fn f() {} }\n".toUTF8).toOption.isSome
--- Reported, not approximated: a name declared differently per branch
--- (`conditional/alias-narrow`, without its `-D`).
-#guard match compileWat {} .wax
-    "#[if(p)]\n{ type word = i64; }\n#[else]\n{ type word = i32; }\nfn f(n: word) -> word { n; }\n".toUTF8 with
-  | .error (.unsupported "module" _) => true
+-- Names declared differently per branch (`conditional/alias-narrow` without its `-D`):
+-- each branch keeps its own, and the shared code, lowered once, is validated in every
+-- configuration, as upstream validates its stitched output.
+#guard (compileWat {} .wax
+    "#[if(p)]\n{ type word = i64; }\n#[else]\n{ type word = i32; }\nfn f(n: word) -> word { n; }\n".toUTF8).toOption.isSome
+def hSrc (t1 t2 : String) (use : String) : String :=
+  s!"#[if(p)]\n\{ fn h() -> {t1} \{ 1; } }\n#[else]\n\{ fn h() -> {t2} \{ 1; } }\n#[export = \"f\"]\nfn f() -> i32 \{ {use} }\n"
+-- Same signature: accepted.
+#guard (compileWat {} .wax (hSrc "i32" "i32" "h();").toUTF8).toOption.isSome
+-- Different signatures, used outside the branches: valid in the primary configuration
+-- only, so rejected in every mode ("Type mismatch …, reachable when not $p" upstream).
+#guard [compileWat {} .wax (hSrc "i64" "i32" "let x = h(); 0;").toUTF8,
+        compileWat {} .plain (hSrc "i64" "i32" "let x = h(); 0;").toUTF8].all fun
+  | .error (.typing m) => m.startsWith "in a configuration of the conditionals"
   | _ => false
+#guard match compile {} (hSrc "i64" "i32" "let x = h(); 0;").toUTF8 with
+  | .error (.typing _) => true
+  | _ => false
+-- An alias standing for different types under a literal of that alias: rejected.
+#guard match compileWat {} .wax
+    "#[if(p)]\n{ type word = i64; }\n#[else]\n{ type word = i32; }\nfn f(n: word) -> word { n + 1; }\n".toUTF8 with
+  | .error (.typing _) => true
+  | _ => false
+-- A global declared with different types per branch, used inside each branch: accepted.
+#guard (compileWat {} .wax ("#[if(p)]\n{ const g: i64 = 1; fn u() -> i64 { g; } }\n" ++
+  "#[else]\n{ const g: i32 = 1; fn u() -> i32 { g; } }\n").toUTF8).toOption.isSome
 -- With `-D`, the conditional is resolved before lowering.
 #guard match compile { defines := [("debug", .bool true)] } "#[if(debug)] { fn f() {} }".toUTF8 with
   | .ok _ => true
