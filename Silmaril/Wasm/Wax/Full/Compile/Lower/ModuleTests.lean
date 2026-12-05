@@ -230,6 +230,45 @@ def rejectsMentioning (m : Module Loc) (part : String) : Bool :=
 -- `custom-descriptors/exact-imports`: the reference emits `(elem declare func $g $k $h)`.
 #guard HashOrder.foldOrder ["g", "h", "k"] == ["g", "k", "h"]
 
+/-! ### Memories, data and element segments, tables -/
+
+def run8 (vs : List String) : DataElem := .run (.packed .i8) (vs.map (⟨·, l⟩))
+
+-- `memory m { 70000: "ab" }` derives two 64 KiB pages; the data follows the memory.
+#guard match lowerModule [fld (.memory (id "m") .i32 none none false
+    [⟨some (id "d"), int "70000", [.string [97, 98]]⟩] [])] with
+  | .ok { fields := [.memory _ lim none [], .data (some "d") [.str b] (.active (.id "m") [_])], .. } =>
+    lim.min == 2 && b.toList == [97, 98]
+  | _ => false
+#guard deriveMinPages none [(some "0", [.string [0]])] == 1
+#guard deriveMinPages (some 0) [(some "0x10", [run8 ["1", "2"]])] == 18
+
+-- Data runs are range-checked like the reference's `Misc.is_int8`.
+#guard rejectsMentioning [fld (.memory (id "m") .i32 none none false [] []),
+  fld (.data none (.active (id "m") (int "0")) [run8 ["256"]] [])] "out of range for the data run's element type i8"
+#guard rejectsMentioning [fld (.data none (.active (id "nope") (int "0")) [] [])] "The memory 'nope' is not bound."
+
+def funcRef : RefType := ⟨true, .func⟩
+def externRef : RefType := ⟨true, .extern⟩
+
+-- A non-nullable table needs an initializer; an element segment must fit its table.
+#guard rejectsWith [fld (.table (id "t") .i32 ⟨false, .func⟩ (some (1, none)) none [])]
+  "A table with a non-nullable element type must have an initializer."
+#guard rejectsMentioning [fld (.table (id "t") .i32 funcRef (some (1, none)) none []),
+  fld (.elem (id "e") externRef (.active (id "t") (int "0")) [e .null] [])]
+  "the element segment's type is not a subtype of the table element type"
+
+-- A function referenced by an element segment is not declared again: `elem_declare`
+-- lists the functions referenced only inside function bodies.
+#guard match lowerModule [fnE "f" [], fnE "g" [],
+    fld (.func (id "h") none (some (sig [] [])) (none, [e (.let_ [(none, none)] (some (get "f"))), e (.let_ [(none, none)] (some (get "g")))]) []),
+    fld (.table (id "t") .i32 funcRef (some (2, none)) none []),
+    fld (.elem (id "e") funcRef (.active (id "t") (int "0")) [get "f"] [])] with
+  | .ok m => m.fields.any fun
+      | .elem none _ [[.refFunc (.id "g")]] .declare => true
+      | _ => false
+  | .error _ => false
+
 end
 
 end Silmaril.Wasm.Wax.Full.Lower.ModuleTests

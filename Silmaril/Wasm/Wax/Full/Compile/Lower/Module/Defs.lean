@@ -340,6 +340,14 @@ def segmentFields (env : ModuleEnv) (cfg : Config) (lanes : List LowerLane) (inf
       | .passive => pure .passive
       | .active tab off => do
         let a? := (env.tables.lookup tab.desc).map (·.1)
+        -- The segment's type must be a subtype of the table's (Wasm validation).
+        if let some (_, trt) := env.tables.lookup tab.desc then
+          let (ok, _) ← liftDiag <| Elab.run env do
+            let c ← fresh (.valtype (← resolveValType f.loc (.ref rt)))
+            let t ← resolveValType f.loc (.ref trt)
+            return (← cfg.refs.sub f.loc c t) != some false
+          unless ok do
+            throw s!"{locPrefix f.loc}Type mismatch: the element segment's type is not a subtype of the table element type."
         pure (Text.ElemMode.active (.id tab.desc) (← offsetIn "table" tab a? off))
     let init ← init.mapM (constExpr env cfg lanes info (.ref rt))
     return [.elem (some n.desc) (refType id rt) init mode]
