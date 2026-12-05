@@ -694,8 +694,6 @@ These forms are reported as unsupported, never approximated:
   at 4096 runs and warns);
 - a statement-level `#[if]` whose branches leave different numbers of values, or a
   value-leaving branch without `#[else]`;
-- data and element segments, memories with data, or module annotations inside a
-  branch;
 - a module whose combined conditional lowering fails after each configuration
   type-checked (below; observed with contradictory guards).
 

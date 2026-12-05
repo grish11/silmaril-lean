@@ -39,8 +39,8 @@ The environment is built in source order:
 * functions and imports are visible everywhere;
 * a global is visible to the globals after it and to every function body;
 * a table initializer sees only the imported globals;
-* segment offsets and element initializers see every global. They are typed after all
-  the globals (upstream's `After`), and their fields keep their source position.
+* segment offsets and element initializers see the globals declared before them, as
+  upstream (a later global is unbound); they are typed in source order.
 
 Segment offsets, element initializers and table initializers are constant expressions,
 checked against the expected type: the address type for an offset, the element type
@@ -511,15 +511,11 @@ structure FieldState where
   env : ModuleEnv
   out : List Text.ModuleField := []
   name : Option String := none
-  /-- Segments, typed after the loop, with the position of `out` they belong at. -/
-  pending : Array (Nat × Located (ModuleField Loc)) := #[]
 
 /-- The fields of `module_`, in order; a conditional lowers each branch in turn. -/
 partial def lowerFields (C : FieldCtx) (fields : List (Located (ModuleField Loc))) (st0 : FieldState) :
     Except String FieldState := do
   let remap : String → String := id
-  let notInBranch (what : String) : Except String Unit :=
-    if C.inBranch then throw s!"{what} inside a conditional branch are not lowered yet (module lane)" else pure ()
   let mut st := st0
   for f in fields do
     match f.desc with
@@ -561,7 +557,6 @@ partial def lowerFields (C : FieldCtx) (fields : List (Located (ModuleField Loc)
       st := { st with out := st.out ++ [.tag (some n.desc) (typ.map (index remap), sign.map (funcType remap))
         (← exports n.desc attrs)] ++ guarded }
     | .memory n a l p sh data attrs =>
-      unless data.isEmpty do notInBranch "memories with data"
       -- Without limits, the minimum covers the data at literal offsets.
       let limits := match l with
         | some _ => limitsOf a l p sh
@@ -570,7 +565,8 @@ partial def lowerFields (C : FieldCtx) (fields : List (Located (ModuleField Loc)
             addressType := addrType a, pageSizeLog2 := p, shared := sh }
       let guarded ← guardedExportFields .memory n.desc attrs
       st := { st with out := st.out ++ [.memory (some n.desc) limits none (← exports n.desc attrs)] ++ guarded }
-      st := { st with pending := st.pending.push (st.out.length, f) }
+      -- Its data segments follow it, typed with the globals declared so far.
+      st := { st with out := st.out ++ (← segmentFields st.env C.cfg C.lanes C.info f) }
     | .table n a rt l init attrs =>
       checkTableLimits a l
       if init.isNone && !rt.nullable then
@@ -584,8 +580,9 @@ partial def lowerFields (C : FieldCtx) (fields : List (Located (ModuleField Loc)
       st := { st with out := st.out ++ [.table (some n.desc) ⟨limitsOf a l none false, refType remap rt⟩ init
         (← exports n.desc attrs)] ++ guarded }
     | .data .. | .elem .. =>
-      notInBranch "data and element segments"
-      st := { st with pending := st.pending.push (st.out.length, f) }
+      -- Typed in order: offsets and initializers see the globals declared before them,
+      -- as upstream (a later global is unbound).
+      st := { st with out := st.out ++ (← segmentFields st.env C.cfg C.lanes C.info f) }
     | .import_ md d =>
       let (desc, kind) := importDesc remap d.desc
       let imp : Text.ModuleField :=
@@ -613,8 +610,15 @@ partial def lowerFields (C : FieldCtx) (fields : List (Located (ModuleField Loc)
             (← guardedExportFields kind d.desc.id.desc d.desc.attributes)
         st := { st with out := st.out ++ imps ++ sibs }
     | .moduleAnnotation attrs =>
-      notInBranch "module annotations"
-      if st.name.isNone then st := { st with name := ← moduleName attrs }
+      -- A module-wide fact cannot sit in a branch (upstream's
+      -- `feature_declaration_in_conditional`, `module_name_in_conditional`).
+      if C.inBranch then
+        for a in attrs do
+          if a.name == "feature" then
+            throw "A '#![feature = \"…\"]' declaration states a fact about the whole module and must appear at the top level, not inside a conditional."
+          if a.name == "module" then
+            throw "A '#![module = \"…\"]' name annotation applies to the whole module and must appear at the top level, not inside a conditional."
+      else if st.name.isNone then st := { st with name := ← moduleName attrs }
     | .conditional c th el =>
       -- `Module_if_annotation`. Each branch is lowered in its own scope, from the state
       -- before the conditional, with its own declarations first, as its owner run types
@@ -624,10 +628,10 @@ partial def lowerFields (C : FieldCtx) (fields : List (Located (ModuleField Loc)
       -- (`Pipeline.checkStitched`).
       let inBranch (env : ModuleEnv) : FieldCtx := { C with inBranch := true, info := typeInfo env.types }
       let envT ← branchScope st.env.types th.desc st.env
-      let stT ← lowerFields (inBranch envT) th.desc { st with out := [], pending := #[], env := envT }
+      let stT ← lowerFields (inBranch envT) th.desc { st with out := [], env := envT }
       let stE ← el.mapM fun e => do
         let envE ← branchScope st.env.types e.desc st.env
-        lowerFields (inBranch envE) e.desc { st with out := [], pending := #[], env := envE }
+        lowerFields (inBranch envE) e.desc { st with out := [], env := envE }
       let newGlobals (s : FieldState) := s.env.globals.drop st.env.globals.length
       st := { st with
         env := { st.env with globals := st.env.globals ++ newGlobals stT ++ ((stE.map newGlobals).getD []) }
@@ -657,12 +661,7 @@ def lowerModule (m : Module Loc) (opts : ModuleOptions := {}) : Except String Te
   let remap : String → String := id
   let C : FieldCtx := { types, env0, cfg, lanes := lanesL, info, opts }
   let st ← lowerFields C m { env := env0 }
-  let env := st.env
   let mut out := st.out
-  -- Insert the segments at their positions, last first so earlier positions hold.
-  for (pos, f) in st.pending.reverse do
-    let segs ← segmentFields env cfg lanesL info f
-    out := out.take pos ++ segs ++ out.drop pos
   let sigs := flat.flatMap fun f => match f.desc with
     | .func n none (some sg) _ _ => [(n.desc, sg)]
     | .import_ _ d => importSig d.desc
