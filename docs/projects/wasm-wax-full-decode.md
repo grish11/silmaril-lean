@@ -162,25 +162,157 @@ lake build --wfail Silmaril.Wasm.Wax.Full.Compile.Binary.Decode.Ops.Thms \
     Silmaril/Wasm/Wax/Full/Compile/Binary/Decode/Corpus/Data.lean
   ```
 
+## Whole-module decoding
+
+`Decode.Module.decodeModule` reads a binary into the shared module shape `Target.Output`
+of pull request #7704 (payload, metadata, encoding). Next to the `Output`, it returns:
+
+- `layout`: every section's id and, for a custom section, its name, in input order;
+- `extras`: custom sections kept verbatim, with their offsets;
+- `outside`: input the shape cannot hold;
+- `normalized`: input the shape holds, but that the writer would write differently.
+
+It is structural only. The checks it makes are the ones the binary format makes. It
+does not import the target validator (#7705); validation is a separate step.
+
+| Module | Contents |
+| --- | --- |
+| `Decode.Sections.{Defs,Thms}` | Header check and section framing (`splitModule`), on byte lists. Proved readback laws (below). |
+| `Decode.Module.Defs` | Payload decoders for sections 1–13, the section policy, code metadata, `decodeModule`. |
+| `Decode.Module.Tests` | The writer's golden module (upstream bytes) and its single-section mutations, with exact offsets. |
+| `Decode.Module.Corpus.{Data,Tests}` | The independent corpus of #7729: 118 modules. |
+
+### Section policy
+
+- **Order.** Non-custom sections may appear at most once each, in the order 1, 2, 3, 4,
+  5, 13, 6, 7, 8, 9, 12, 10, 11. A misplaced or repeated section is `sectionOrder id
+  previous`. An id above 13 is `unknownSection`.
+- **Exact sizes.** A payload must be consumed exactly (`sectionSizeMismatch id size
+  consumed`). A payload that runs past the end of the module is `sectionOverrun`.
+- **Cross-section checks.** Function and code counts must agree
+  (`functionCodeMismatch`), and the data count must match the data section
+  (`dataCountMismatch`). A data count that is absent while there is data, or present
+  without data, is a `normalized` entry, because the writer always writes it exactly
+  when there is data.
+- **`name`.** Read with the repository's `Binary.Names.readNameData` (#7707), not a
+  reader of its own.
+  - Broken subsection framing is the error `nameSection`.
+  - Each subsection that reader skips is reported as `outside nameIssue`.
+  - A second `name` section is kept in `extras` and reported.
+- **`target_features`.** Read into `Metadata.targetFeatures`. A repeated section is
+  concatenated, as upstream does, and reported.
+- **Hints.** The `metadata.code.{branch_hint,instr_freq,call_targets,compilation_priority}`
+  sections are read into `Metadata.code`. Body offsets are matched to instruction
+  starts, then converted to the shape's instruction ordinals with `Target.detachHints`.
+  Errors:
+  - a hint section after the code section: `metadataAfterCode`, as upstream;
+  - a function without a body: `hintFunction`;
+  - an offset inside an instruction: `hintOffset function offset`, at the module
+    offset of that byte;
+  - a section repeated, or an offset repeated within one section: `duplicateHint`.
+
+  Hints from different sections at one offset merge.
+  - Reported in `outside`: a payload tail past the value, which is dropped under the
+    proposals' extension rule, and a priority at a nonzero offset.
+  - Reported in `normalized`: a branch byte other than 0 or 1.
+- **Other custom sections** (producers, `sourceMappingURL`, unknown names) are kept
+  verbatim in `extras` with their offset and position, and reported in `outside`.
+  None is dropped silently.
+- **Placement.** The writer puts `name` last, `target_features` after the last
+  non-custom section, and the hint sections just before code, in its order. A
+  metadata section anywhere else is reported as `normalized placement`.
+- **Other normalizations reported:**
+  - empty sections;
+  - local declarations not in maximal runs;
+  - a `0x7F` import group with a shared description, which the writer writes as `0x7E`;
+  - element-segment flags other than the writer's choice;
+  - data flag 2 on memory 0.
+
+  Inside instructions and types, normalizations are not reported: non-minimal LEB128
+  and the long forms are listed in the instruction decoder's normalization section
+  above.
+- **Outside the target syntax.** Legacy `delegate` and `rethrow` are the errors
+  `delegate` and `outsideTarget "rethrow"`, as upstream rejects both. An empty compact
+  import group is dropped and reported.
+- **Implementation limit.** At most `maxLocals` (50 000) locals per function, the same
+  limit as the Core decoder. Above that the error is `tooManyLocals`, where upstream
+  allows up to 2³²−1.
+
+### Encoding choices
+
+The decoder fills `Encoding.importGroups` so that the writer reproduces the input's
+groups:
+
+- a `0x7F` group of `n` imports becomes `byModule n`;
+- a `0x7E` group of two or more becomes `byModule n` (the writer turns a shared-description
+  `byModule` back into `0x7E`);
+- a `0x7E` group of one becomes `byModuleAndDesc 1`.
+
+`labelNames` is left at `true`.
+
+### Proved: the section-layer readback law (`Decode.Sections.Thms`)
+
+- `uleb?_uleb`: the bounded reader inverts `uleb`.
+- `splitSections_frames`: concatenated frames split back into exactly their ids and
+  payloads.
+- `sect_ok`: a successful `sect id c` appends `frame (id, bytes of c)`.
+- `splitModule_write`: a module written as the header followed by `sect`s, which is
+  how `Binary.output` writes every section, splits back into exactly the ids and
+  contents its section encoders produced. Custom sections are included.
+
+The payload layer is checked rather than proved, by the tests below.
+
+### Checked
+
+- **Golden module.** The writer's golden module is the reference compiler's bytes for
+  `tests/wax-full/encode/module.wat`. It decodes with:
+  - metadata equal to the fixture's: names, hints at ordinals 4, 15 and 20, and the
+    compilation priority;
+  - encoding equal to the fixture's: import groups;
+  - bodies that are hint-free;
+  - no flags.
+
+  It re-encodes byte for byte, and its exact layout is pinned.
+- **Mutations.** Single-section changes of the golden module check every policy above,
+  with exact module offsets:
+  - a hint inside `br_if`'s immediate, at module offset 342 + 13;
+  - a hint section after code, at 382;
+  - a misplaced tag section, at 114;
+  - a trailing byte in the memory section, at 119;
+  - a truncated `name` section;
+  - an unknown custom section kept at offset 8;
+  - a `name` section moved first, which reads the same names;
+  - `target_features` twice, and in its canonical place;
+  - import groups.
+- **Independent corpus (#7729).** The corpus has 118 modules: its 20 byte-written
+  binaries, checked against their recorded SHA-256, and its 98 `.wat` cases compiled
+  with the pinned wasm-tools 1.262.0 (`tests/wax-full/decode/module_corpus.py`).
+  - 8 are rejected with the exact pinned error and offset: 6 malformed binaries, plus
+    `delegate` and `rethrow`.
+  - The 2 well-formed but invalid modules decode.
+  - All 110 decodable modules reach a writer fixpoint.
+  - 94 come back byte for byte. The other 16 are pinned with their flags:
+    - unknown, producers and `sourceMappingURL` sections, kept in `extras`;
+    - `name` placed first;
+    - empty sections;
+    - split local runs;
+    - an element flag choice;
+    - an absent data count;
+    - the four `padded_*` cases, whose non-minimal LEB128 is normalized without a flag.
+
 ## Integration prerequisites
 
-1. **T1 (#7691) must merge first.** This branch is stacked on
-   `wax/full-target-encoder` and imports only its public headers: `Target.*`,
+1. **T1 (#7691) must merge first,** then #7704 (module shape) and #7724 (instruction
+   decoder). The module decoder is stacked on all three. It imports only their public
+   headers: `Target.*`,
    `Binary.Encode.Defs` and `Binary.Leb.Defs`. If T1 renames constructors or opcode
    table functions, `Decode.Ops` follows.
-2. **T2 module shape (next increment).** The section reader and module glue will be
-   built on T2's module record once it is published. That covers:
-   - the section order;
-   - the data count section;
-   - imports, including compact groups `0x7F`/`0x7E` and exact function imports
-     `0x20`;
-   - tables with initializer expressions;
-   - the `metadata.code.*` sections that produce the hint tables this decoder
-     consumes.
-
-   No module record is defined here, to avoid competing with T2. The type, limits,
-   global, table and `expr` readers are the pieces that glue will use.
-3. **Name section.** It is parsed by the separate name reader, never by this decoder.
+2. **T2 module shape (#7704).** The module decoder targets `Target.Output` as #7704
+   publishes it, along with `Target.detachHints` and `Module.numFuncImports`. It also
+   uses the writer's `funcIndices?` to report element-flag normalization. If #7704
+   changes the `Output` record, `Decode.Module` follows.
+3. **Name section.** It is parsed by `Binary.Names.readNameData` (#7707), which is on
+   `main`; this decoder only maps its result into `Target.Names`.
 4. **LEB128 readback proof.** `readU`/`readS` use the algorithm of
    `Binary.Core.Decode.readU`/`readS`, whose soundness against the `UN`/`SN` grammar is
    proved in `Binary/Core/Decode/Leb.lean`. The generic law that they read back the

@@ -29,6 +29,9 @@ private theorem boolStages_reverse {n : Nat} (ks : List (Fin n)) (r : Matrix n) 
       funext a b
       exact (tabulate_apply ((r.closeThrough ks).through k) a b).symm
 
+theorem boolWarshall_eq_plus {n : Nat} (r : Matrix n) :
+    boolWarshall r = r.plus := boolStages_reverse (vertices n) r
+
 theorem eval_iff_transGen {n : Nat} {Γ : List (String × Ty)} {ρ : Model}
     (active : Fin n → Term) (edge : TermMatrix n)
     (activity : Fin n → Bool) (edges : BoolMatrix n)
@@ -37,8 +40,7 @@ theorem eval_iff_transGen {n : Nat} {Γ : List (String × Ty)} {ρ : Model}
     (warshallTerms (baseTerms active edge) a b).eval Γ ρ = some (.bool true) ↔
       Relation.TransGen (relation activity edges) a b := by
   rw [eval_warshall (baseTerms active edge) _ (eval_baseTerms active edge activity edges ha he),
-    boolWarshall, boolStages_reverse]
-  change (some (Val.bool (Matrix.plus (guardedBase activity edges) a b)) = some (.bool true)) ↔ _
+    boolWarshall_eq_plus]
   have hrel : Matrix.Holds (guardedBase activity edges) = relation activity edges := by
     funext i j
     apply propext
