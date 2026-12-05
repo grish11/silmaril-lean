@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Logic.Temporal.TLA.Smt.Integer.Defs
+public import Silmaril.Logic.Temporal.TLA.LeafScope.Defs
 
 /-! # A scoped `BY ONLY` leaf of an integer TLA+ theorem
 
@@ -19,10 +20,11 @@ formulas the leaf may assume. For `BY ONLY` it consists of
 * the domain formula `c \in S` of each `NEW c \in S` of `T`, which stays usable under `ONLY`.
 
 Unlabelled hypotheses, uncited hypotheses and assumptions, and unnamed assumptions are not
-usable. This follows TLA+2 §§7.2.2, 7.3 and 7.4.1, as `ProofFrontEnd` already does: the
-hypotheses of a named theorem are usable only by citation, `ONLY` drops everything except
-the cited facts, and declaration domains survive `ONLY` (tlapm's `Forget` at the pinned
-commit hides facts, not declaration domains).
+usable. This follows TLA+2 §§7.2.2, 7.3 and 7.4.1: the hypotheses of a named theorem are
+usable only by citation, `ONLY` drops everything except the cited facts, and declaration
+domains survive `ONLY` (tlapm's `Forget` at the pinned commit hides facts, not declaration
+domains). The rules are not restated here: the origins, citations, retention and unique
+resolution are those of `LeafScope`, which `ProofFrontEnd` applies to the same citations.
 
 `Integer.context`, which assigns sorts, reads only the obligation it is given. `obligation`
 passes it the usable fact context, so a constant typed only by an uncited `x \in Int` has no
@@ -42,20 +44,9 @@ namespace Silmaril.Logic.Temporal.TLA.Smt.Integer.Leaf
 
 open Resolution DataElab DataElab.Tagged
 open Data.Tagged (Value)
+open LeafScope (Origin Citation)
 
 universe u
-
-/-- How a fact of a theorem's context can become usable at a `BY ONLY` leaf. -/
-inductive Origin where
-  /-- The domain formula of `NEW c \in S`: usable under `ONLY`. -/
-  | domain
-  /-- A hypothesis of the theorem, with its label if it has one. Usable when cited as
-  `T!label`. -/
-  | hypothesis (label : Option String)
-  /-- A module `ASSUME` preceding the theorem, with its name if it has one. Usable when
-  cited by name. -/
-  | assumption (name : Option String)
-  deriving DecidableEq, Repr
 
 /-- A formula of a theorem's context and how it can be used. -/
 structure Fact where
@@ -74,31 +65,16 @@ structure Statement where
 /-- The theorem's judgment: every fact of its context is a premise. -/
 def Statement.obligation (s : Statement) : Obligation := ⟨s.facts.map (·.term), s.goal⟩
 
-/-- A citation of a `BY ONLY` leaf. -/
-inductive Citation where
-  /-- `owner!label`, a labelled hypothesis of the theorem `owner`. -/
-  | hypothesis (owner label : String)
-  /-- A named module assumption. -/
-  | assumption (name : String)
-  deriving DecidableEq, Repr
-
-/-- The citation names this fact of the statement. -/
-def Citation.names (s : Statement) : Citation → Fact → Bool
-  | .hypothesis owner label, f => owner == s.name && f.origin == .hypothesis (some label)
-  | .assumption name, f => f.origin == .assumption (some name)
-
 /-- A `BY ONLY` leaf that proves the goal of `statement` from `citations`. -/
 structure ByOnly where
   statement : Statement
   citations : List Citation
   deriving Repr
 
-/-- A fact is usable when it is a declaration domain or a cited fact. -/
-def ByOnly.isUsable (leaf : ByOnly) (f : Fact) : Bool :=
-  f.origin == .domain || leaf.citations.any (·.names leaf.statement f)
-
-/-- The usable fact context, in source order. -/
-def ByOnly.usable (leaf : ByOnly) : List Fact := leaf.statement.facts.filter leaf.isUsable
+/-- The usable fact context, in source order: the shared `BY ONLY` rule
+(`LeafScope.usableFacts`) keeps the declaration domains and the cited facts. -/
+def ByOnly.usable (leaf : ByOnly) : List Fact :=
+  LeafScope.usableFacts (·.origin) true leaf.statement.name leaf.citations leaf.statement.facts
 
 inductive Error where
   /-- The citation names no fact, for example a missing label or a hypothesis of another
@@ -110,13 +86,12 @@ inductive Error where
   | encoding (error : Integer.Error)
   deriving DecidableEq, Repr
 
-/-- Each citation names exactly one fact. -/
+/-- Each citation names exactly one fact (`LeafScope.checkCitations`). -/
 def ByOnly.check (leaf : ByOnly) : Except Error Unit :=
-  leaf.citations.forM fun c =>
-    match (leaf.statement.facts.filter (c.names leaf.statement)).length with
-    | 1 => .ok ()
-    | 0 => .error (.unresolved c)
-    | _ => .error (.ambiguous c)
+  (LeafScope.checkCitations (·.origin) leaf.statement.name leaf.citations
+    leaf.statement.facts).mapError fun
+    | .unresolved c => .unresolved c
+    | .ambiguous c => .ambiguous c
 
 /-- The leaf's obligation: the usable fact context and the theorem's goal. -/
 def ByOnly.obligation (leaf : ByOnly) : Except Error Obligation := do

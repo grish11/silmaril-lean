@@ -136,7 +136,8 @@ policy. `mixedReduction` composes this with `clausifiedReduction` above, and
 `ASSUME NEW x \in Int, NEW y \in Int, NEW flag \in BOOLEAN, x < y \/ flag, y < x + 1 \/ flag
 PROVE flag` is proved this way (`gap`). `TLA.Smt.Integer.Leaf` certifies a parsed `BY ONLY`
 leaf instead: it selects the cited facts and `NEW` domains before typing, and binds the
-certificates to that obligation (`Leaf.Certificate.valid_of_lrat`).
+certificates to that obligation (`Leaf.Certificate.valid_of_lrat`). The selection rules are `TLA.LeafScope`, which
+`ProofFrontEnd` also uses.
 [Typed encoding](../../Silmaril/Logic/Temporal/TLA/Smt/Integer/Thms.lean)
 · [Parsed example](../../Silmaril/ProofFormats/TLA/Integer/Examples.lean)
 · [TLA+ details](tla-alethe.md#typed-integer-obligations)

@@ -1,0 +1,201 @@
+module
+
+public import Silmaril.Logic.Temporal.TLA.Surface.Defs
+
+/-! # Scoping the facts of a TLA+ proof leaf
+
+The rules that decide which facts a TLA+ proof leaf may use, shared by every client that reads
+leaves from source: the exact `ProofFrontEnd` and the solver-backed adapters such as the typed
+integer `BY ONLY` leaf (`Smt.Integer.Leaf`). The rules take no term language and no syntax
+beyond fact names, so a new backend reuses them instead of writing its own.
+
+* **Citation names** (`Name`). A fact citation in `BY`, `USE` or `HIDE` is an identifier `f`, a
+  qualified name `P!…!Q` (a hypothesis `T!lab`, or a theorem imported through an `INSTANCE`
+  namespace) or a step `<n>l` (TLA+2 §7.2). `Name.ofCitation` reads exactly these shapes.
+  Formulas, arguments, structural selectors, `MODULE` names and `<*>`-relative steps are
+  `none`, and every client refuses them.
+* **Hypothesis identity** (`citesHypothesis`). `T!lab` names a hypothesis only when `T` is the
+  theorem whose proof contains the leaf and the hypothesis carries the label `lab`. The
+  hypotheses of another theorem are private to its proof (TLA+2 §7.2.2), and an unlabelled
+  hypothesis cannot be cited.
+* **Retention** (`Retention`, `usable`). The domain formula of a `NEW`, `TAKE` or `PICK`
+  declaration stays usable at every leaf in its scope, under `ONLY` as well (TLA+2 §§7.3,
+  7.5.3; tlapm's `Forget` hides facts, not declaration domains). A fact the leaf must cite
+  (a hypothesis of a named theorem, a module assumption in a `BY ONLY` leaf) is usable only
+  when cited. A fact made usable by the context (`USE`, the body of an unnamed `PICK`) is
+  usable unless the leaf says `ONLY`.
+* **Unique resolution** (`lookupUnique`). A citation must name exactly one fact, so that a
+  misspelt name is an error rather than a silently smaller context, and a duplicated name is
+  an error rather than a silent choice.
+* **Selection.** `select` lists a leaf's facts in citation order, then the retained context
+  (used by `ProofFrontEnd`, whose exact checker reads facts by position). `usableFacts` keeps a
+  theorem's own context in source order (used by the integer leaf). Both apply `usable`.
+
+What a client still decides: how it lowers formulas, which proof forms it reads, and which
+evidence it accepts. Selecting facts never adds a premise: `usableFacts` is a sublist of the
+context and `select` draws only from the cited facts and the scope it is given (`Thms`).
+-/
+
+@[expose] public section
+
+namespace Silmaril.Logic.Temporal.TLA.LeafScope
+
+open Surface (Ident)
+
+/-! ## Citation names -/
+
+/-- What a fact citation names, before resolution. -/
+inductive Name where
+  /-- `f`: a theorem, an assumption or another named fact. -/
+  | ident (name : Ident)
+  /-- `head!first!…`: a hypothesis `T!lab`, or a theorem through `INSTANCE` namespaces. -/
+  | qualified (head first : Ident) (rest : List Ident)
+  /-- `<level>label`, at an explicit level. -/
+  | step (level : Nat) (label : Ident)
+  deriving DecidableEq, Repr
+
+/-- Read a fact citation. Every other shape is outside every profile. -/
+def Name.ofCitation : Surface.Citation → Option Name
+  | .expr (.ref (.operator (.ident head)) [] selectors) => do
+    let path ← selectors.mapM fun
+      | .named (.ident segment) [] => some segment
+      | _ => none
+    match path with
+    | [] => some (.ident head)
+    | first :: rest => some (.qualified head first rest)
+  | .expr (.ref (.step ⟨.explicit level, label⟩) [] []) => some (.step level label)
+  | _ => none
+
+/-! ## Hypothesis identity -/
+
+/-- `owner!label` names a hypothesis labelled `hypothesisLabel` of the theorem `theoremName`
+whose proof contains the leaf. -/
+def citesHypothesis (theoremName : Option Ident) (owner label : Ident)
+    (hypothesisLabel : Option Ident) : Bool :=
+  theoremName == some owner && hypothesisLabel == some label
+
+/-! ## Retention -/
+
+/-- How an uncited fact of a leaf's scope stays usable. -/
+inductive Retention where
+  /-- The domain formula of a `NEW`, `TAKE` or `PICK` declaration: usable, under `ONLY` too. -/
+  | declaration
+  /-- Usable only when the leaf cites it. -/
+  | citation
+  /-- Made usable by the context (`USE`, an unnamed step): usable unless `ONLY`. -/
+  | context
+  deriving DecidableEq, Repr
+
+/-- An uncited fact with this retention is usable at a leaf, with or without `ONLY`. -/
+def Retention.keeps (only : Bool) : Retention → Bool
+  | .declaration => true
+  | .citation => false
+  | .context => !only
+
+/-- A fact is usable at a leaf when the leaf cites it or its retention keeps it. -/
+def usable (only cited : Bool) (retention : Retention) : Bool :=
+  cited || retention.keeps only
+
+/-! ## Unique resolution -/
+
+/-- The result of resolving a citation against a list of facts. -/
+inductive Lookup (α : Type) where
+  | found (fact : α)
+  | missing
+  | ambiguous
+  deriving DecidableEq, Repr
+
+/-- The only fact satisfying `names`. -/
+def lookupUnique {α : Type} (names : α → Bool) (facts : List α) : Lookup α :=
+  match facts.filter names with
+  | [fact] => .found fact
+  | [] => .missing
+  | _ :: _ :: _ => .ambiguous
+
+/-! ## Selection in citation order -/
+
+/-- The facts of a leaf: its citations in order, then the facts of `scope` that it does not
+cite and that their retention keeps, in scope order. `key` identifies a fact. -/
+def select {α κ : Type} [BEq κ] (key : α → κ) (only : Bool) (cited : List α)
+    (scope : List (α × Retention)) : List α :=
+  cited ++ (scope.filter fun (fact, retention) =>
+    retention.keeps only && !cited.any (key · == key fact)).map (·.1)
+
+/-! ## A theorem's own context
+
+A leaf of a named theorem `T` that reads only `T`'s context: the domain formulas of its `NEW`
+declarations, its hypotheses and the module assumptions before it. A backend tags each fact
+of its own representation with an `Origin` and reuses `usableFacts` and `checkCitations`. -/
+
+/-- Where a fact of a theorem's context comes from. -/
+inductive Origin where
+  /-- The domain formula of `NEW c \in S` of the theorem. -/
+  | domain
+  /-- A hypothesis of the theorem, with its label if it has one. -/
+  | hypothesis (label : Option Ident)
+  /-- A module `ASSUME` preceding the theorem, with its name if it has one. -/
+  | assumption (name : Option Ident)
+  deriving DecidableEq, Repr
+
+/-- Hypotheses and assumptions must be cited. Domains are kept. -/
+def Origin.retention : Origin → Retention
+  | .domain => .declaration
+  | .hypothesis _ | .assumption _ => .citation
+
+/-- A citation of a fact of the theorem's own context. -/
+inductive Citation where
+  /-- `owner!label`. -/
+  | hypothesis (owner label : Ident)
+  /-- A named module assumption. -/
+  | assumption (name : Ident)
+  deriving DecidableEq, Repr
+
+/-- The citation names a fact with this origin in the context of the theorem `theoremName`. -/
+def Citation.names (theoremName : Ident) : Citation → Origin → Bool
+  | .hypothesis owner label, .hypothesis hypothesisLabel =>
+    citesHypothesis (some theoremName) owner label hypothesisLabel
+  | .assumption name, .assumption assumed => assumed == some name
+  | _, _ => false
+
+/-- Why a citation name is not a `Citation`. -/
+inductive NameRefusal where
+  /-- A theorem, which a leaf of another theorem cannot use as a fact of its own context. -/
+  | theoremCitation (name : Ident)
+  /-- A step, an `INSTANCE` path or another qualified name. -/
+  | unsupported
+  deriving DecidableEq, Repr
+
+/-- Classify a citation name. `theorems` lists the theorems named before the cited one. -/
+def Citation.ofName (theorems : List Ident) : Name → Except NameRefusal Citation
+  | .ident name => if theorems.contains name then .error (.theoremCitation name)
+    else .ok (.assumption name)
+  | .qualified owner label [] => .ok (.hypothesis owner label)
+  | .qualified .. | .step .. => .error .unsupported
+
+/-- Whether some citation names the origin. -/
+def cites (theoremName : Ident) (citations : List Citation) (origin : Origin) : Bool :=
+  citations.any (·.names theoremName origin)
+
+/-- The facts of a theorem's context that a leaf with these citations may use, in source
+order. -/
+def usableFacts {α : Type} (origin : α → Origin) (only : Bool) (theoremName : Ident)
+    (citations : List Citation) (facts : List α) : List α :=
+  facts.filter fun fact =>
+    usable only (cites theoremName citations (origin fact)) (origin fact).retention
+
+/-- A citation that does not name exactly one fact. -/
+inductive CitationError where
+  | unresolved (citation : Citation)
+  | ambiguous (citation : Citation)
+  deriving DecidableEq, Repr
+
+/-- Each citation names exactly one fact of the context. -/
+def checkCitations {α : Type} (origin : α → Origin) (theoremName : Ident)
+    (citations : List Citation) (facts : List α) : Except CitationError Unit :=
+  citations.forM fun citation =>
+    match lookupUnique (citation.names theoremName ∘ origin) facts with
+    | .found _ => .ok ()
+    | .missing => .error (.unresolved citation)
+    | .ambiguous => .error (.ambiguous citation)
+
+end Silmaril.Logic.Temporal.TLA.LeafScope
