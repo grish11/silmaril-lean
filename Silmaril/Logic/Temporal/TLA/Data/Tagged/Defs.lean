@@ -26,6 +26,8 @@ structure SetData where
 
 inductive Kind where
   | set | integer | boolean | function | character
+  /-- A real number that is not an integer. Integral reals use the integer tag. -/
+  | real
   deriving DecidableEq
 
 def Kind.index : Kind → Nat
@@ -34,6 +36,7 @@ def Kind.index : Kind → Nat
   | .boolean => 2
   | .function => 3
   | .character => 4
+  | .real => 5
 
 /-- Natural-number codes used inside tags and scalar payloads. -/
 def natCode : Nat → ZFSet.{u}
@@ -93,7 +96,7 @@ noncomputable def SetData.powerset (s : SetData.{u}) : SetData.{u} :=
 /-- Operations that can use a model-fixed interpretation on unspecified inputs. -/
 inductive Operation where
   | add | sub | modulo | le | interval | domain | apply | update
-  | intNeg | mul | pow | quotient
+  | intNeg | mul | pow | quotient | div
   deriving DecidableEq
 
 /-- Fix one policy across valuations and steps. It receives the operation and its operands. -/
