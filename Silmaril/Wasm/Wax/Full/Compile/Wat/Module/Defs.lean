@@ -112,7 +112,7 @@ def cmpOp : CmpOp → String
 
 def cond : Cond → String
   | .var v => idSpelling v
-  | .string s => quote s
+  | .string s => quoteBytes ⟨s.toArray⟩
   | .version a b c => paren [toString a, toString b, toString c]
   | .and cs => paren ("and" :: cs.map cond)
   | .or cs => paren ("or" :: cs.map cond)
