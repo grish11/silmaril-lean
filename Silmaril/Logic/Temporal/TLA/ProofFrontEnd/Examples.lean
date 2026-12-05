@@ -1818,6 +1818,161 @@ private def picked (body : String) : String :=
 #guard pickRejected (picked "<1> PICK <<x, y>> \\in D : x = y\n  BY T!H\n<1> QED OBVIOUS")
   unsupportedPick
 
+-- `HAVE F` (TLA+2 §7.5.4) on the current goal `H => G`: the implicit `BY ONLY`
+-- proof proves `F` from `H`, and the rest of the block proves `G` with `F` as a
+-- further hypothesis. The rule discharges both, so `F` is never assumed.
+private def haveSteps := r#"
+---- MODULE HaveSteps ----
+CONSTANT C, D, E
+Id(p) == p
+ASSUME A == E = 2
+ASSUME R == E = 3
+THEOREM Rule == ASSUME H :: C = 0 PROVE E = 3 BY ONLY R
+THEOREM Rule2 == ASSUME H :: C = 0, K :: D = 1 PROVE E = 3 BY ONLY R
+THEOREM Used == C = 0 => C = 0
+<1> HAVE C = 0
+<1> QED OBVIOUS
+THEOREM Later == C = 0 => C = 0
+<1> HAVE C = 0
+<1>a. C = 0 OBVIOUS
+<1> QED BY ONLY <1>a
+THEOREM Applied == C = 0 => E = 3
+<1> HAVE C = 0
+<1> QED BY Rule
+THEOREM Twice == C = 0 => (D = 1 => E = 3)
+<1> HAVE C = 0
+<1> HAVE D = 1
+<1> QED BY Rule2
+THEOREM Unfolded == Id(C = 0) => C = 0
+<1> USE DEF Id
+<1> HAVE C = 0
+<1> QED OBVIOUS
+THEOREM Binders == (\E x \in D : x = C) => \E x \in D : x = C
+<1> HAVE \E z \in D : z = C
+<1> QED OBVIOUS
+THEOREM Nested == C = 0 => C = 0
+<1> HAVE C = 0
+<1>a. C = 0
+  <2>a. C = 0 OBVIOUS
+  <2> QED BY ONLY <2>a
+<1> QED BY ONLY <1>a
+THEOREM InStep == D = 1 => D = 1
+<1>a. D = 1 => D = 1
+  <2> HAVE D = 1
+  <2> QED OBVIOUS
+<1> QED BY <1>a
+THEOREM AfterTake == \A x \in D : (x = C => x = C)
+<1> TAKE x \in D
+<1> HAVE x = C
+<1> QED OBVIOUS
+THEOREM Wrong == C = 0 => C = 0
+<1> HAVE D = 1
+<1> QED OBVIOUS
+THEOREM FromUse == D = 1 => E = 2
+<1> USE A
+<1> HAVE E = 2
+<1> QED BY ONLY A
+THEOREM MissingQed == C = 0 => C = 0
+<1> HAVE C = 0
+<1> QED
+THEOREM OnlyFact == C = 0 => C = 0
+<1> HAVE C = 0
+<1> QED BY ONLY DEF Id
+THEOREM UseOnly == C = 0 => C = 0
+<1> HAVE C = 0
+<1> USE ONLY A
+<1> QED OBVIOUS
+THEOREM OutOfScope == C = 0 => C = 0
+<1>a. C = 0 => C = 0
+  <2> HAVE C = 0
+  <2> QED OBVIOUS
+<1>b. C = 0 OBVIOUS
+<1> QED BY ONLY <1>a
+THEOREM Antecedent == Id(C = 0) => Id(C = 0)
+<1> USE DEF Id
+<1> HAVE C = 0
+<1> HIDE DEF Id
+<1> QED OBVIOUS
+THEOREM Conjunct == C = 0 /\ D = 1 => C = 0
+<1> HAVE C = 0
+<1> QED OBVIOUS
+THEOREM NonBoolean == C => C
+<1> HAVE C
+<1> QED OBVIOUS
+THEOREM ExtraFact == C = 0 => C = 0
+<1> HAVE C = 0
+<1> USE A
+<1> QED OBVIOUS
+====
+"#
+
+#guard match prepare haveSteps with
+  | .ok context =>
+    decide (context.checkExact.map (fun ⟨o, cert⟩ => (o.unit, cert.isSome)) =
+      [(4, true), (5, true), (6, true), (7, true), (8, true), (9, true), (10, true), (11, true),
+       (12, true), (13, true), (14, true), (15, false), (16, false), (17, false), (18, false),
+       (19, false), (20, false), (21, false), (22, false), (23, false), (24, false)]) &&
+    -- The implicit proof can use only the antecedent. After the step the fact
+    -- is usable and the antecedent is not.
+    (match context.theorems[2]? with
+      | some statement => match statement.proof with
+        | .have _ _ (.leaf (.byFacts true [.antecedent a]) ⟨[.antecedent b], []⟩ _) _ c
+            (.leaf .obvious ⟨[.had d], []⟩ _) => a == b && b == c && c == d
+        | _ => false
+      | none => false) &&
+    -- `ONLY` drops the fact, and after `HIDE DEF` only the fact is usable.
+    decide ((context.theorems[14]?.map (·.usable)) = some ⟨[], [1]⟩) &&
+    (match context.theorems[17]?.map (·.usable) with
+      | some (Usable.mk [.had _] []) => true
+      | _ => false) &&
+    decide ((context.theorems[13]?.map (·.sourceProof)) = some .missing)
+  | .error _ => false
+
+private def haveRejected (body : String) (test : Diagnostic → Bool) : Bool :=
+  rejected ("CONSTANT C, D\nVARIABLE v\n" ++ body) test
+
+private def unsupportedHave : Diagnostic → Bool
+  | .unsupportedHave 2 => true
+  | _ => false
+
+private def implication (body : String) : String :=
+  "THEOREM T == C = 0 => C = 0\n" ++ body
+
+-- Only an unnamed step on a current goal written `H => G`. A second `HAVE`
+-- sees the goal `G`, and a goal named by a definition is not written `H => G`.
+#guard haveRejected (implication "<1>a. HAVE C = 0\n<1> QED OBVIOUS") unsupportedHave
+#guard haveRejected ("THEOREM T == C = 0\n<1> HAVE C = 0\n<1> QED OBVIOUS") unsupportedHave
+#guard haveRejected (implication "<1> HAVE C = 0\n<1> HAVE C = 0\n<1> QED OBVIOUS")
+  unsupportedHave
+#guard haveRejected ("THEOREM T == \\A x \\in D : (x = C => x = C)\n" ++
+  "<1> HAVE C = 0\n<1> QED OBVIOUS") unsupportedHave
+#guard haveRejected ("Imp == C = 0 => C = 0\nTHEOREM T == Imp\n<1> HAVE C = 0\n<1> QED OBVIOUS")
+  fun
+  | .unsupportedHave 3 => true
+  | _ => false
+-- As in SANY, a `HAVE` step takes no proof.
+#guard haveRejected (implication "<1> HAVE C = 0\n  OBVIOUS\n<1> QED OBVIOUS") fun
+  | .parse _ => true
+  | _ => false
+-- The formula is resolved where the step is written and has constant level.
+#guard haveRejected (implication "<1> HAVE x = 0\n<1> QED OBVIOUS") unknownX
+#guard haveRejected (implication "<1> HAVE v = 0\n<1> QED OBVIOUS") fun
+  | .expectedConstant .. => true
+  | _ => false
+-- The step has no name to cite, a step cannot cite itself from inside its
+-- proof, and a later step is not in scope.
+#guard haveRejected (implication "<1> HAVE C = 0\n<1> QED BY <1>a") fun
+  | .stepNotInScope 2 1 "a" => true
+  | _ => false
+#guard haveRejected (implication ("<1>a. C = 0 => C = 0\n  <2> HAVE C = 0\n  <2> QED BY <1>a\n" ++
+  "<1> QED BY <1>a")) fun
+  | .stepNotInScope 2 1 "a" => true
+  | _ => false
+#guard haveRejected (implication ("<1> HAVE C = 0\n<1>a. C = 0 BY <1>b\n<1>b. C = 0 OBVIOUS\n" ++
+  "<1> QED BY ONLY <1>b")) fun
+  | .stepNotInScope 2 1 "b" => true
+  | _ => false
+
 end
 
 universe u
@@ -1832,8 +1987,8 @@ example {V : Type u} (obligation : Obligation) (model : Interpretation V)
   rfl
 
 -- Certificate soundness, including DEF-checked leaves, leaves using USE context,
--- label selections, WITNESS steps, SUFFICES ASSUME NEW steps, TAKE steps and
--- PICK steps, uses only the standard axioms.
+-- label selections, WITNESS steps, SUFFICES ASSUME NEW steps, TAKE steps,
+-- PICK steps and HAVE steps, uses only the standard axioms.
 /--
 info: 'Silmaril.Logic.Temporal.TLA.ProofFrontEnd.Context.checkExact_sound' depends on axioms: [propext,
  Classical.choice,

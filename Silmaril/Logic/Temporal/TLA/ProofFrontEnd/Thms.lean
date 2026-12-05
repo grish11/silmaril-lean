@@ -24,7 +24,9 @@ step on the goal `\A y \in S : P` builds the same certificate, with the goal
 as the assertion. A `PICK x \in S : P` certificate eliminates a certified
 `\E x \in S : P`: the rest of the block proves the goal with `c \in S` and the
 instance of the Boolean-valued `P` at a rigid constant `c` that `freshIn` shows
-neither the existential, the goal nor the context mentions. -/
+neither the existential, the goal nor the context mentions. A `HAVE F`
+certificate on the goal `H => G` combines a certificate of `F` from `H` with one
+of `G` from `F`, for a Boolean-valued `H`. -/
 public theorem ExactCertificate.sound {V : Type u} {obligation : Obligation}
     (certificate : ExactCertificate obligation) (model : Interpretation V) :
     obligation.Valid model :=

@@ -23,8 +23,9 @@ lists the outermost assertions before QED. Each assertion has its own
   definitions and single label selections are admitted in the subset
   described below, as are unnamed `WITNESS` steps with one bounded witness
   and unnamed `SUFFICES ASSUME NEW x \in S PROVE P` steps, unnamed
-  `TAKE x \in S` steps on a goal written `\A y \in S : P`, and unnamed
-  `PICK x \in S : P` steps.
+  `TAKE x \in S` steps on a goal written `\A y \in S : P`, unnamed
+  `PICK x \in S : P` steps, and unnamed `HAVE F` steps on a goal written
+  `H => G`.
   [Semantic coverage baseline](tla-semantic-coverage.md) ·
   [Data lowering](tla-data-elab.md)
 - For expression statements the projection uses the equivalent nullary
@@ -113,7 +114,7 @@ lists the outermost assertions before QED. Each assertion has its own
   surface parser allows up to 99 blocks followed by a leaf on a path.
   Assertions use explicit
   numeric headers such as `<1>a.`. A block can also contain unnamed `USE`,
-  `HIDE`, `WITNESS`, `SUFFICES ASSUME NEW`, `TAKE` and `PICK` steps. A child block's level must exceed its
+  `HIDE`, `WITNESS`, `SUFFICES ASSUME NEW`, `TAKE`, `PICK` and `HAVE` steps. A child block's level must exceed its
   parent's. QED may carry a fresh numeric label or be anonymous.
   Headers and references use canonical decimal spelling and levels below
   SANY's integer limit of `2^31`. Unnamed assertions, non-formula steps,
@@ -239,6 +240,12 @@ formulas from declarations.
   assumptions and the local hypotheses, and `P` to be Boolean-valued. Lean
   proves the rule sound by giving `c` the value the existential provides. See
   [PICK steps](#pick-steps).
+- **HAVE steps.** `ExactCertificate.have` proves the current goal `H => G`
+  from a certificate of `F` with `H` as a further hypothesis and a
+  certificate of `G` with `F` as a further hypothesis. The checker requires
+  `H` to be Boolean-valued and compares the separately lowered `H` and `G`
+  with the goal's parts up to binder slots. Lean proves the rule sound by
+  cases on the value of `H`. See [HAVE steps](#have-steps).
 - **Usable context.** `USE`, `HIDE` and `ONLY` only choose the facts and
   definitions offered to the checks above. Every certificate still names an
   in-scope assumption or hypothesis, a certified step, or a certified earlier
@@ -684,6 +691,113 @@ THEOREM OtherDomain == ASSUME H :: \E x \in E : x = C PROVE \E y \in D : y = C
 ====
 ```
 
+## HAVE steps
+
+TLA+2 §7.5.4 lists `HAVE F` among the steps that take no proof. For it to be
+correct, the current goal must be written `H => G`, and `H => F` must be an
+obvious consequence of the known facts and usable definitions. The step is
+then equivalent to `SUFFICES ASSUME F PROVE G` with a `BY ONLY` proof that may
+use only `ASSUME F PROVE G`. In the rest of the block, `G` is the goal and `F`
+is known, and usable because the step is unnamed. `H` is not added. tlapm at the
+pinned commit generates the same `SUFFICES` (`Have` in `Proof.Simplify`). Its
+own proof is `BY ONLY` the step fact, and a goal that is not an implication is
+an error. The obligation that proof generates is `(F => G) => (H => G)`, which
+holds when `F` follows from `H`, and also when `G` already follows from `H`.
+[TLA+ Version 2, §7.5.4](https://lamport.azurewebsites.net/tla/tla2-guide.pdf#page=30) ·
+[tlapm `Proof.Simplify`](https://github.com/tlaplus/tlapm/blob/f0757214c0dc34f8a5ad952481c294853738c09d/src/proof/p_simplify.ml#L192-L222)
+
+The profile admits an unnamed `<n> HAVE F` whose current goal, after label
+rewriting, is written as one `H => G`. The current goal is the theorem's goal,
+a subproof's assertion or the goal left by an earlier step, such as `TAKE`.
+
+- **Scope.** The projection adds `H`, `F` and `G` as generated expression
+  definitions, with the `NEW`, `TAKE` and `PICK` constants in scope. `F` is
+  resolved where the step is written. An undeclared name fails with
+  `unknownName`, and `F` must lower at constant level. The rest of the block,
+  including its subproofs, proves `G`. A step's facts end with its block, as
+  for every other step, so a `HAVE` in a subproof does not reach the enclosing
+  block.
+- **Justification.** The implicit proof is a `BY ONLY` leaf for `F` under the
+  further local hypothesis `H`. It lists `FactRef.antecedent` first, then the
+  domain formulas in scope. The usable definitions stay usable. As with every
+  leaf, the exact checks compare folded views and expanded terms. `F` must
+  therefore be `H` itself, up to the usable definitions. Facts made usable by
+  `USE` and the theorem's hypotheses are not usable there, as under tlapm's
+  `BY ONLY`.
+- **Contexts.** The rest of the block proves `G` with `F` as a further local
+  hypothesis, listed as `FactRef.had` among the facts made usable by `USE`. It
+  can be the single usable fact of a leaf, or cover a premise of a cited
+  rule. `BY ONLY` and `USE ONLY` drop it. Source cannot name it, so it cannot be
+  cited or hidden. `H` is not usable after the step. Certified steps before
+  the `HAVE` stay citable after it.
+- **Rule.** `ExactCertificate.have` combines the certificate of `F` from `H`
+  with the certificate of `G` from `F`. It requires:
+  - the current goal to be `.logic .implies left right`;
+  - the separately lowered copies of `H` and `G` to pass `instantiatesAt` at
+    the empty set against `left` and `right`, for a slot above every binder
+    slot in either. Lowering numbers binder slots per definition, so `G`'s
+    binders in `H => G` follow `H`'s, while the copy of `G` numbers them from
+    zero. The check relates binders pairwise and the empty set is the value of
+    every unbound witness, so each copy evaluates like its part of the goal;
+  - `booleanValued left`.
+
+  For a valuation that satisfies the context, `H` is the true or the false
+  value. If it is true, the justification gives `F` and the rest gives `G`, so
+  the implication is true. If it is false, the implication is true. Without
+  `booleanValued`, a non-Boolean `H` would leave the implication to the
+  interpretation. `F` is a local hypothesis only of the rest certificate,
+  which the rule discharges with the justification. It is never a module
+  assumption or a hypothesis of the enclosing context. The axioms are still
+  `propext`, `Classical.choice` and `Quot.sound`.
+- **Limits.** A named `HAVE`, a `HAVE` on a goal that is not written `H => G`
+  (including a goal named by a definition and the goal `G` of an earlier
+  `HAVE` when `G` is not itself an implication) fail with `unsupportedHave`.
+  As in SANY, a proof attached to `HAVE` is a parse error. `F` must be `H` up to
+  the usable definitions: the checker has no conjunction elimination or other
+  inference, so `HAVE C = 0` on `C = 0 /\ D = 1 => G` stays unresolved. An `H`
+  outside `booleanValued`, a `G` or `H` outside the `instantiatesAt` fragment,
+  and leaves with several usable facts and no rule stay unresolved. `CASE`,
+  `SUFFICES` other than `SUFFICES ASSUME NEW x \in S PROVE P`, `PICK` and
+  `TAKE` forms other than those above, and `DEFINE` and `INSTANCE` steps stay
+  outside the profile.
+
+In `Used`, the fact `C = 0` proves the remaining goal. `Applied` uses it to
+cover the premise of the certified rule `Rule`, and `Twice` uses two `HAVE`
+steps for the two premises of `Rule2`. `Wrong` asserts a fact that `H` does
+not give and stays unresolved. `OnlyFact` drops the fact with `BY ONLY`, and
+`OutOfScope` uses a fact from a closed subproof. Both stay unresolved.
+
+```tla
+---- MODULE Have ----
+CONSTANT C, D, E
+ASSUME R == E = 3
+THEOREM Rule == ASSUME H :: C = 0 PROVE E = 3 BY ONLY R
+THEOREM Rule2 == ASSUME H :: C = 0, K :: D = 1 PROVE E = 3 BY ONLY R
+THEOREM Used == C = 0 => C = 0
+<1> HAVE C = 0
+<1> QED OBVIOUS
+THEOREM Applied == C = 0 => E = 3
+<1> HAVE C = 0
+<1> QED BY Rule
+THEOREM Twice == C = 0 => (D = 1 => E = 3)
+<1> HAVE C = 0
+<1> HAVE D = 1
+<1> QED BY Rule2
+THEOREM Wrong == C = 0 => C = 0
+<1> HAVE D = 1
+<1> QED OBVIOUS
+THEOREM OnlyFact == C = 0 => C = 0
+<1> HAVE C = 0
+<1> QED BY ONLY R
+THEOREM OutOfScope == C = 0 => C = 0
+<1>a. C = 0 => C = 0
+  <2> HAVE C = 0
+  <2> QED OBVIOUS
+<1>b. C = 0 OBVIOUS
+<1> QED BY ONLY <1>a
+====
+```
+
 ## Verification
 
 ```sh
@@ -786,6 +900,23 @@ and in its own domain, a declared name, a second `PICK x`, `PICK x` after
 on a goal bound by `x`, `VARIABLE` domains and bodies, and the unsupported
 shapes. `#guard`s check `booleanValued` on a formula, a declaration and a
 connective over a witness.
+The `HAVE` regression module has 21 theorems, including the two rules it
+cites. It certifies a fact used by QED, by a later step cited under
+`BY ONLY`, and for the premise of a cited rule, two `HAVE` steps for a rule's
+two premises, a fact equal to the antecedent through `USE DEF`, binders in
+both the antecedent and the remaining goal, which the copy of `G` numbers
+differently, a fact used in a subproof of a later step, a `HAVE` in a
+subproof, and a `HAVE` after `TAKE`. A fact that the antecedent does not give,
+a fact that only a usable `USE` fact gives, a missing QED proof, the fact
+under `BY ONLY` and after `USE ONLY`, a fact from a closed subproof, the
+antecedent after the step, one conjunct of the antecedent, a non-Boolean
+antecedent and an extra usable fact stay unresolved. A `#guard` checks that
+the implicit proof can use only the antecedent and that QED can use only the
+fact. Other regressions reject a named `HAVE`, a goal that is not written
+`H => G`, a second `HAVE` on a goal that is no longer an implication, a goal
+named by a definition, an attached proof, an undeclared name, a `VARIABLE`
+fact, and citations of a `HAVE` step, of the current step from its own proof
+and of a later step.
 The same module proves an example of separately supplied Lean evidence.
 [Regressions](../../Silmaril/Logic/Temporal/TLA/ProofFrontEnd/Examples.lean)
 
@@ -919,6 +1050,28 @@ named, unbounded, two-name, two-group and `WITNESS x` forms. It fails on the
 step's proof of the `VARIABLE`-domain and `VARIABLE`-body forms, which do
 not follow from `H`, and stops with an internal error on the tuple form. The
 profile rejects all of those forms.
+For the `HAVE` regression module (SHA-256
+`afc53cf5ff810c7e8180a44342e39fb96724e1a3ff744d22ec9a7bb87b17b361`, the
+text of `haveSteps` in the regressions after its first line break), SANY
+v1.7.4 accepts the source. The same TLAPS proves the 11 theorems this profile
+certifies, including the two rules. It fails on 6 of the 10 the profile leaves
+unresolved: on QED of `Wrong`, `OnlyFact`, `UseOnly` and `Antecedent`, on
+`<1>b` of `OutOfScope`, and on the `HAVE` step of `FromUse`. There its
+generated `BY ONLY` proof cannot use `A`. `Wrong` passes the `HAVE` step,
+because the generated `(D = 1 => C = 0) => (C = 0 => C = 0)` holds, and fails
+on QED. It reports a missing proof for `MissingQed`. It proves `Conjunct`,
+`NonBoolean`, where its Boolean reading of `C` applies, and `ExtraFact`, which
+combines two usable facts. The rejection regressions use `CONSTANT C, D` and
+`VARIABLE v`. SANY reports the undeclared `x`, the cited `<1>a` of an unnamed
+`HAVE` and the later `<1>b` as unknown operators. It reports a proof attached
+to `HAVE` as a proof of a step that does not take one. It accepts the named,
+non-implication, second-`HAVE`, universal, defined-goal, `VARIABLE` and
+self-citation forms. TLAPS fails on the `HAVE` step for the non-implication,
+second-`HAVE`, universal and defined goals. For the named step it fails on QED,
+because a named step's fact is not usable. It fails on QED of the `VARIABLE`
+form, which does not give `C = 0`. It proves the self-citation, where `<1>a`
+denotes the assumptions of the step inside its proof. The profile rejects all
+of those forms.
 The
 `tla2tools.jar` SHA-256 is
 `936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88`.
