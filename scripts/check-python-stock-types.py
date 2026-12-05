@@ -25,6 +25,10 @@ PREFIXES = {
         10: '1925aff47a2710c18466233bc4ff764c5cbd468a063b2341c9488ace2cbea4ae',
         11: 'b81572cc833b9cd9e991326233643efc7d598e4d8ccd8c93bddc0b516521d500',
         12: 'bdadc6218b9c4e4e263941bd266657271001eb9b47b46caa0ad42960061811e1',
+        13: 'b5971e8a116c865324b46ccc087148169734c3a5ba47c9acdbea696e44f59f0c',
+        14: 'f3c4aeb9ffdd3b25deb9807e6427b1a4e00f7d5e22b6a557981fe52489838d75',
+        15: 'a123a5c27ed849def72bf9356e5c7b3fbdbf9b59c5e96b22baae3f526d4e879b',
+        16: 'e780fc11e37fe15e48df7af210f711e13a9db8e00862569d579ab4704bcdb032',
         21: '22cdcfe1be3afbf5e4ed4151afd6a8845c8aff618e594c98a1e144b98840a627',
         23: '2c4de840a185f67451718360c5766d6549fcb0221b206ec999f820bac3e75f94',
     },
@@ -37,17 +41,34 @@ PREFIXES = {
         21: '293be3b13f8b36122289265e2c18a8a97acc0f5b39f548a93aa31e5e48b521ae',
     },
 }
-SHADOW = 'GeneratorType = 19\nBuiltinFunctionType = 31\nBuiltinMethodType = 41\n'
+NATIVE_EXPORTS = {
+    'TracebackType': 'traceback', 'CodeType': 'code', 'FrameType': 'frame', 'MethodType': 'method',
+}
+STOCK_IDENTITIES = {
+    types.GeneratorType: 'generator class', types.BuiltinFunctionType: 'builtin function class',
+    **{getattr(types, export): f'{name} class' for export, name in NATIVE_EXPORTS.items()},
+}
+SHADOW = ('GeneratorType = 19\nBuiltinFunctionType = 31\nBuiltinMethodType = 41\n' +
+          ''.join(f'{export} = {50 + i}\n' for i, export in enumerate(NATIVE_EXPORTS)))
 NAMES = ['types', 'held', 'again', 'selected', 'marker', 'entered']
 LEAN = r'''
+private def stockClassLabel : Core.Closure.StockBuiltin → String
+  | .generatorType => "generator class"
+  | .builtinFunctionType => "builtin function class"
+  | .tracebackType => "traceback class"
+  | .codeType => "code class"
+  | .frameType => "frame class"
+  | .methodType => "method class"
+  | _ => "other"
+
 private def stockTypesValue (heap : Heap) : Value → Json
   | .localModule value => toJson (if value == Core.Closure.LocalModule.stockTypes3135 then "stock types" else "local types")
-  | .stockBuiltin .generatorType => toJson "generator class"
-  | .stockBuiltin .builtinFunctionType => toJson "builtin function class"
+  | .stockBuiltin kind => toJson (stockClassLabel kind)
   | .linkedClass cls => toJson cls.name
   | .collectedTuple tuple => match Core.Closure.Dispatch.readCollectedTuple heap tuple with
-    | some [.stockBuiltin .generatorType] => toJson "one generator class"
-    | some [.stockBuiltin .builtinFunctionType] => toJson "one builtin function class"
+    | some [.stockBuiltin kind] =>
+      let label := stockClassLabel kind
+      toJson (if label == "other" then "other collected tuple" else "one " ++ label)
     | _ => toJson "other collected tuple"
   | .stockObject _ => toJson "object instance"
   | .int n => toJson n
@@ -59,7 +80,7 @@ private def stockTypesView (label : String) (heap : Heap) (lookup : String → O
     let .collectedTuple a ← lookup left | none
     let .collectedTuple b ← lookup right | none
     if heap.hasCollectedTuple a && heap.hasCollectedTuple b then some (a.identity == b.identity) else none
-  let identity := if label == "builtin_starred_keeps_collector_alias" then
+  let identity := if label.endsWith "starred_keeps_collector_alias" then
     [("tuple_identity", toJson [sameTuple "items" "retained", sameTuple "items" "selected"])] else []
   Json.mkObj ([("cells", toJson heap.next), ("error", error), ("bindings", Json.mkObj
     (saved.map fun name => (name, (lookup name).elim Json.null (stockTypesValue heap))))] ++ identity)
@@ -133,24 +154,21 @@ def observe(source, profile, label):
     def view(value):
         if value is types:
             return 'stock types'
-        if value is types.GeneratorType:
-            return 'generator class'
-        if value is types.BuiltinFunctionType:
-            return 'builtin function class'
-        if type(value) is tuple and len(value) == 1:
-            if value[0] is types.GeneratorType:
-                return 'one generator class'
-            if value[0] is types.BuiltinFunctionType:
-                return 'one builtin function class'
+        for cls, name in STOCK_IDENTITIES.items():
+            if value is cls:
+                return name
+            if type(value) is tuple and len(value) == 1 and value[0] is cls:
+                return 'one ' + name
         if type(value) is type and value.__module__ == '__main__':
             return value.__name__
         if type(value) is object:
             return 'object instance'
         return value if type(value) in (int, type(None)) else 'other'
     result = dict(error=error, bindings={name: view(space.get(name)) for name in NAMES})
-    if label == 'builtin_starred_keeps_collector_alias':
-        assert all(type(space[name]) is tuple and space[name][0] is types.BuiltinFunctionType
-                   for name in ('items', 'retained', 'selected'))
+    if label.endswith('starred_keeps_collector_alias'):
+        export = label.split('_', 1)[0]
+        cls = types.BuiltinFunctionType if export == 'builtin' else getattr(types, export)
+        assert all(type(space[name]) is tuple and space[name][0] is cls for name in ('items', 'retained', 'selected'))
         result['tuple_identity'] = [space['items'] is space['retained'], space['items'] is space['selected']]
     return result
 
@@ -191,7 +209,7 @@ def main():
             'stock', None, 'ordinary', 0),
         'generator_reaches_collector': (held + pack + 'selected = pack(held.GeneratorType)\n', 'stock', None, 'ordinary', 1),
         'proved_deleted_member': (held + 'selected = 17\nselected = held._g\n', 'stock', *normal),
-        'unmodeled_existing_export_is_not_missing': (held + 'selected = 17\nselected = held.TracebackType\n',
+        'unmodeled_existing_export_is_not_missing': (held + 'selected = 17\nselected = held.CellType\n',
             'stock', 'unsupportedPreparedCall', 'both', 0),
         'unmodeled_lazy_export': (held + 'selected = held.CapsuleType\n', 'stock', 'unsupportedPreparedCall', 'both', 0),
         'missing_callee_beats_member_error': (held + 'absent(held._g)\n', 'stock', *normal),
@@ -292,6 +310,36 @@ make()
         'builtin_mixed_ineligible_pair_refused': (builtin + pack + 'items = pack(held.GeneratorType, selected)\n' + starred,
             'stock', 'unsupportedClass', 'ordinary', 1),
     })
+    cases['earlier_argument_rebinds_later_native_receiver'] = (held + 'import types as again\nshadow = object()\n'
+        'def switch():\n global again, marker\n again = shadow\n marker = 7\n return 0\n'
+        'def keep(x, y): return y\nselected = held.TracebackType\nselected = keep(switch(), again.MethodType)\n',
+        'stock', None, 'ordinary', 1)
+    for export, name in NATIVE_EXPORTS.items():
+        token = held + f'selected = held.{export}\n'
+        cases.update({
+            f'{export}_alias_identity': (held + 'import types as again\n' +
+                f'assert held.{export} is again.{export}\nassert held.{export} is not again.BuiltinMethodType\n'
+                f'selected = again.{export}\n', 'stock', *normal),
+            f'{export}_saved_module_alias': (held + 'import types as again\nheld = 23\n' +
+                f'selected = again.{export}\n', 'stock', *normal),
+            f'{export}_rebinding_error_before_dispatch': (token + retain + 'held = object()\n' +
+                f'selected = retain(held.{export})\n', 'stock', None, 'both', 1),
+            f'{export}_shadow_has_own_export': (held + f'selected = held.{export}\n', 'shadow', *normal),
+            f'{export}_singleton_caught': (token + local_class, 'stock', *normal),
+            f'{export}_reraise_exact': (token + reraise, 'stock', *normal),
+            f'{export}_late_body_error': (token + body_failure, 'stock', *normal),
+            f'{export}_live_filter': (token + 'TypeError = NameError\n' + reraise, 'stock', *normal),
+            f'{export}_starred_keeps_collector_alias': (held + pack + f'selected = pack(held.{export})\n'
+                'items = selected\nretained = items\n' + f'selected = pack(held.{export})\nheld = 23\n' +
+                starred.replace('*items', '*retained').replace('  raise\n', '  saved = A\n'),
+                'stock', None, 'ordinary', 2),
+            f'{export}_same_spelling_eligible': (token + f'class {name}: pass\nselected = {name}\n' +
+                local_class, 'stock', None, 'both', 2),
+            f'{export}_constructor_refused': (token + 'selected()\n', 'stock', 'unsupportedPreparedCall', 'ordinary', 0),
+            f'{export}_mixed_vector_refused': (token + pack + 'items = pack(selected, object)\n' + starred,
+                'stock', 'unsupportedClass', 'ordinary', 1),
+            f'{export}_module_class_refused': (token + 'class Child(selected): pass\n', 'stock', 'unsupportedClass', 'both', 0),
+        })
     for number, sha in PINS.items():
         raw = (args.corpus / f'tests/python/programs/original/k-python/programs/testclasses{number}.py').read_bytes()
         assert hashlib.sha256(raw).hexdigest() == sha
@@ -304,11 +352,12 @@ make()
                 expected, runner, cells = None, 'ordinary', 1
             elif end == {5: 23, 6: 21}[number]:
                 expected, runner, cells = 'expressionProfile', 'compile', 0
-            elif number == 5 and end in (10, 11):
+            elif number == 5 and 10 <= end <= 15:
                 expected, runner, cells = None, 'ordinary', end - 8
+            elif number == 5:
+                expected, runner, cells = 'unprovisioned_slice', 'ordinary', 7
             else:
-                expected, runner, cells = (('unsupportedPreparedCall', 'ordinary', 3) if number == 5
-                                           else ('unsupportedPreparedCall', 'both', 0))
+                expected, runner, cells = 'unsupportedPreparedCall', 'both', 0
             cases[f'pin_{number}_through_{end}'] = (prefix.decode('ascii'), 'stock', expected, runner, cells)
         cases[f'pin_{number}_whole'] = (raw.decode('ascii'), 'stock', 'expressionProfile', 'compile', 0)
     stock, snippets = {}, []
@@ -328,7 +377,10 @@ make()
             assert kind in row, (label, kind, row)
             result = dict(row[kind])
             assert result.pop('cells') == cells, (label, kind, row)
-            if expected:
+            if expected == 'unprovisioned_slice':
+                assert stock[label]['error'] is None, stock[label]
+                assert result == dict(stock[label], error=['NameError', "name 'slice' is not defined"]), row
+            elif expected:
                 fault = result.pop('error')
                 assert isinstance(fault, str) and (expected in fault or (kind == 'seeded' and
                     fault.endswith('.ModuleFailure.unsupported'))), (label, kind, row, expected)
@@ -336,7 +388,7 @@ make()
                     assert result['bindings']['types'] == 'stock types', (label, kind, row)
                 if label == 'unmodeled_existing_export_is_not_missing':
                     assert result['bindings']['selected'] == 17, row
-                if label.startswith(('base_', 'builtin_mixed_')):
+                if label.startswith(('base_', 'builtin_mixed_')) or label.endswith('_mixed_vector_refused'):
                     assert result['bindings']['marker'] == 7 and result['bindings']['entered'] is None, row
             else:
                 reference = stock[label]
@@ -366,6 +418,19 @@ make()
     assert stock['builtin_shadowed_with_same_spelling_is_eligible']['bindings']['entered'] == 'A'
     assert stock['builtin_shadowed_with_same_spelling_is_eligible']['bindings']['marker'] == 8
     assert stock['builtin_constructor_refused']['error'] == ['TypeError', "cannot create 'builtin_function_or_method' instances"]
+    for export, name in NATIVE_EXPORTS.items():
+        error = ['TypeError', f"type '{name}' is not an acceptable base type"]
+        assert stock[f'{export}_reraise_exact']['error'] == stock[f'{export}_live_filter']['error'] == error
+        assert stock[f'{export}_late_body_error']['error'] == ['NameError', "name 'missing_body' is not defined"]
+        stopped = stock[f'{export}_rebinding_error_before_dispatch']
+        assert stopped['error'] == ['AttributeError', f"'object' object has no attribute '{export}'"]
+        assert stopped['bindings']['entered'] is None and stopped['bindings']['selected'] == f'{name} class'
+        assert stock[f'{export}_same_spelling_eligible']['bindings']['entered'] == 'A'
+        assert stock[f'{export}_same_spelling_eligible']['bindings']['marker'] == 8
+        assert stock[f'{export}_starred_keeps_collector_alias']['tuple_identity'] == [True, False]
+        for label in ('singleton_caught', 'starred_keeps_collector_alias'):
+            assert stock[f'{export}_{label}']['bindings']['entered'] == 17
+            assert stock[f'{export}_{label}']['bindings']['marker'] == 7
     assert stock['pin_5_whole']['error'] is None
     assert stock['pin_6_whole']['error'] == ['AssertionError', '']
     args.output.write_text(json.dumps(dict(stock=stock, lean=rows, pins=PINS, prefixes=PREFIXES),
