@@ -809,6 +809,22 @@ end
 /-- The conditions where `collect` and `-D` specialization walk differently. -/
 def occUnwalkedModule (m : Module Loc) : List Cond := occUnwalkedLocatedFields m
 
+/-- Modules whose only conditions are the guards of conditional fields (at any nesting):
+every other field holds no condition, and a module annotation has no guarded attribute.
+Each guard is `WellFormed`. The domain of the two-step specialization law
+(`Conditions.Thms.specialize_compose_fields`). -/
+inductive FieldGuards (vs : Vars) : List (Located (ModuleField Loc)) → Prop where
+  | nil : FieldGuards vs []
+  | plain {f : ModuleField Loc} {loc : Loc} {rest : List (Located (ModuleField Loc))} :
+      (∀ c th el, f ≠ .conditional c th el) → occField f = [] → occUnwalkedField f = [] →
+      FieldGuards vs rest → FieldGuards vs (⟨f, loc⟩ :: rest)
+  | cond {c : Cond} {th : Located (List (Located (ModuleField Loc)))}
+      {el : Option (Located (List (Located (ModuleField Loc))))} {loc : Loc}
+      {rest : List (Located (ModuleField Loc))} :
+      WellFormed vs c → FieldGuards vs th.desc → (∀ b ∈ el, FieldGuards vs b.desc) →
+      FieldGuards vs rest → FieldGuards vs (⟨.conditional c th el, loc⟩ :: rest)
+
+
 
 /-- The direct sub-instructions of an instruction: operands and bodies, in source order
 (the positions `InstrDesc.mapInfo` maps). -/
@@ -1065,5 +1081,17 @@ def Plan.selection (p : Plan) (r : Nat) (k : Loc) : Option Bool := p.decisions.l
 
 /-- The run owning a branch. -/
 def Plan.owner (p : Plan) (k : Loc) (side : Bool) : Option Nat := p.owners.lookup (k, side)
+
+/-- An example member of `FieldGuards`: `#[if(a)] { #[if(b)] { fn f() {} } #[else]
+{ fn g() {} } }`, with source locations (`Conditions.Thms.exModule_fieldGuards`). -/
+def exModule : Module Loc :=
+  let plain (n : String) (l : Loc) : Located (ModuleField Loc) :=
+    ⟨.func ⟨n, l⟩ none none (none, []) [], l⟩
+  [⟨.conditional (.var ⟨"a", ⟨5, 6⟩⟩)
+      ⟨[⟨.conditional (.var ⟨"b", ⟨16, 17⟩⟩) ⟨[plain "f" ⟨21, 31⟩], ⟨19, 33⟩⟩
+          (some ⟨[plain "g" ⟨44, 54⟩], ⟨42, 56⟩⟩), ⟨11, 56⟩⟩], ⟨9, 58⟩⟩ none, ⟨0, 58⟩⟩]
+
+/-- The variables of `exModule`. -/
+def exVars : Vars := [("a", { kind := .bool }), ("b", { kind := .bool })]
 
 end Silmaril.Wasm.Wax.Full.Conditions

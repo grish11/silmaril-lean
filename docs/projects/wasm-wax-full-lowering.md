@@ -1374,9 +1374,11 @@ agreement on fixtures only (`.wax` and `.plain` WAT, and binary bytes).
 equals the evaluator under `e₁` followed, on a residual condition, by `e₂`, for disjoint
 bindings of the scanned variables' kinds and well-formed conditions; no diagnostic
 arises. An overlap and a wrong-kind binding under a short-circuit are witnesses against
-the law (`Conditions.Defines.Tests`). The same law for whole modules
-(`specialize e₂ ∘ specialize e₁ = specialize (e₁ ++ e₂)`) and idempotence of `specialize`
-are checked there on fixtures, not proved. Guards on a module annotation's attributes are not visited, so
+the law (`Conditions.Defines.Tests`). For whole modules,
+`specialize_compose_fields` proves `specialize e₂ ∘ specialize e₁ = specialize (e₁ ++ e₂)`
+at exact `Module Loc` equality on modules whose only conditions are field-level guards
+(`FieldGuards`); statement-level and attribute guards, and idempotence of `specialize`, are
+checked on fixtures only (`Conditions.Defines.Tests`). Guards on a module annotation's attributes are not visited, so
 `apply` leaves them unchanged. No source can write one: upstream's inner-attribute
 grammar (`parser.mly` 877–883) has no guard, `Parse` matches it, and both reject
 `#![module = "m", if(a)]` (`Conditions.Traversal.Tests`). Instruction-hint guards are
