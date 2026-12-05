@@ -395,7 +395,7 @@ THEOREM T == ASSUME H :: TRUE PROVE TRUE BY ONLY Rule, Rule!H
   | _ => false
 
 #guard rejected "THEOREM T == ASSUME TRUE PROVE H :: TRUE BY T!H" fun
-  | .resolution _ => true
+  | .unsupportedLabel 0 "H" => true
   | _ => false
 
 #guard rejected "THEOREM T == ASSUME H :: TRUE PROVE TRUE BY T!H\nTHEOREM U == TRUE BY T!H" fun
@@ -876,6 +876,187 @@ THEOREM T == TRUE
   | .lowering ⟨_, .unsupported .tuple⟩ => true
   | _ => false
 
+-- TLA+2 §6.1: `F(A)!lab(B)` names the labelled expression with `A` and `B`
+-- substituted for the parameters of `F` and of the label. The selection always
+-- expands, while definitions inside the selected expression stay hidden unless
+-- named, as in TLAPS. Actuals resolve where the selection is written.
+private def labelSelection := r#"
+---- MODULE LabelSelection ----
+CONSTANT C, D
+Id(p) == p
+F(c) == \A x \in {0, 1} : lab(x) :: x = c
+THEOREM Selected == ASSUME H :: 1 = C PROVE F(C)!lab(1) BY Selected!H
+THEOREM WrongActual == ASSUME H :: 0 = C PROVE F(C)!lab(1) BY WrongActual!H
+THEOREM InHypothesis == ASSUME H :: F(C)!lab(1) PROVE 1 = C BY InHypothesis!H
+THEOREM WithDef == ASSUME H :: 1 = C PROVE F(C)!lab(1) BY WithDef!H DEF F
+G(c) == \A x \in {0, 1} : lab(x) :: Id(x) = c
+THEOREM Inner == ASSUME H :: 1 = C PROVE G(C)!lab(1) BY Inner!H
+THEOREM InnerDef == ASSUME H :: 1 = C PROVE G(C)!lab(1) BY InnerDef!H DEF Id
+Swap(c) == \A x, y \in {0, 1} : lab(y, x) :: x = c /\ y = D
+THEOREM Order == ASSUME H :: 0 = C /\ 1 = D PROVE Swap(C)!lab(1, 0) BY Order!H
+THEOREM Reversed == ASSUME H :: 1 = C /\ 0 = D PROVE Swap(C)!lab(1, 0) BY Reversed!H
+THEOREM Shadowed == ASSUME H :: \A c \in {0, 1} : c = 2
+  PROVE \A c \in {0, 1} : F(2)!lab(c) BY Shadowed!H
+THEOREM ShadowedWrong == ASSUME H :: \A c \in {0, 1} : 2 = 2
+  PROVE \A c \in {0, 1} : F(2)!lab(c) BY ShadowedWrong!H
+THEOREM SameName == ASSUME H :: \A x \in {0, 1} : x = C
+  PROVE \A x \in {0, 1} : F(C)!lab(x) BY SameName!H
+Ex(a) == \A x \in {0, 1} : lab(x) :: \E y \in D : y = x
+THEOREM Actual == ASSUME H :: \A y \in {0, 1} : \E z \in D : z = y
+  PROVE \A y \in {0, 1} : Ex(C)!lab(y) BY Actual!H
+THEOREM Captured == ASSUME H :: \A y \in {0, 1} : \E z \in D : z = z
+  PROVE \A y \in {0, 1} : Ex(C)!lab(y) BY Captured!H
+N(c) == \A x \in {0, 1} : outer(x) :: \A y \in {0, 1} : inner(y) :: x = y /\ c = c
+THEOREM Nested == ASSUME H :: \A y \in {0, 1} : 1 = y /\ C = C PROVE N(C)!outer(1) BY Nested!H
+Ap(Op(_), c) == \A x \in {0, 1} : lab(x) :: Op(x) = c
+THEOREM Argument == ASSUME H :: 1 = C PROVE Ap(Id, C)!lab(1) BY Argument!H DEF Id
+THEOREM ArgumentHidden == ASSUME H :: 1 = C PROVE Ap(Id, C)!lab(1) BY ArgumentHidden!H
+THEOREM Steps == ASSUME H :: 1 = C PROVE F(C)!lab(1)
+<1>a. F(C)!lab(1) BY Steps!H
+<1> QED BY <1>a
+THEOREM Rule == ASSUME P :: F(C)!lab(1) PROVE F(C)!lab(1) BY Rule!P
+THEOREM Apply == ASSUME K :: 1 = C PROVE 1 = C BY Rule, Apply!K
+THEOREM Usable == ASSUME H :: 1 = C PROVE G(C)!lab(1)
+<1> USE Usable!H DEF Id
+<1> QED OBVIOUS
+THEOREM UsableHidden == ASSUME H :: 1 = C PROVE G(C)!lab(1)
+<1> USE UsableHidden!H DEF Id
+<1> HIDE DEF Id
+<1> QED OBVIOUS
+====
+"#
+
+#guard match prepare labelSelection with
+  | .ok context =>
+    decide (context.checkExact.map (fun ⟨o, cert⟩ => (o.unit, cert.isSome)) =
+      [(3, true), (4, false), (5, true), (6, true), (8, false), (9, true), (11, true),
+       (12, false), (13, true), (14, false), (15, true), (17, true), (18, false), (20, true),
+       (22, true), (23, false), (24, true), (25, true), (26, true), (27, true), (28, false)]) &&
+    decide (context.theorems.map (·.hypotheses.length) = List.replicate 21 1) &&
+    decide ((context.theorems.drop 16).head?.map (·.proofSteps.map (·.sourceProof)) =
+      some [.byFacts false [.hypothesis "H"]])
+  | .error _ => false
+
+-- Labels are transparent where they are not selected. Labels under different
+-- containing labels may share a name, a domain can be labelled, and a LOCAL
+-- definition's labels can be selected in its module.
+#guard match prepare (source r#"
+CONSTANT C
+F == (a :: (l :: TRUE)) /\ (b :: (l :: C = 0))
+THEOREM T == ASSUME H :: TRUE /\ C = 0 PROVE F BY T!H DEF F
+THEOREM Second == ASSUME H :: C = 0 PROVE F!b BY Second!H
+Domain == \A x \in (lab :: {0, 1}) : x = x
+THEOREM U == ASSUME H :: {0, 1} = {0, 1} PROVE Domain!lab = {0, 1} BY U!H
+LOCAL L(c) == \A x \in {0, 1} : lab(x) :: x = c
+THEOREM V == ASSUME H :: 1 = C PROVE L(C)!lab(1) BY V!H
+"#) with
+  | .ok context => decide (context.checkExact.map (·.2.isSome) = [true, true, true, true])
+  | .error _ => false
+
+private def labelRejected (body : String) (test : Diagnostic → Bool) : Bool :=
+  rejected ("CONSTANT C\nVARIABLE v\n" ++ body) test
+
+-- Label parameters are exactly the identifiers bound since the containing label.
+#guard labelRejected "F(c) == \\A x \\in {0, 1} : lab :: x = c" fun
+  | .labelParameters 2 "lab" => true
+  | _ => false
+#guard labelRejected "F(c) == \\A x \\in {0, 1} : lab(x, y) :: x = c" fun
+  | .labelParameters 2 "lab" => true
+  | _ => false
+#guard labelRejected "F(c) == \\A x \\in {0, 1} : lab(x, c) :: x = c" fun
+  | .labelParameters 2 "lab" => true
+  | _ => false
+#guard labelRejected "F == \\A x \\in {0, 1} : lab(x, x) :: x = 0" fun
+  | .labelParameters 2 "lab" => true
+  | _ => false
+#guard labelRejected "F == \\A x \\in {0, 1} : l1(x) :: \\A y \\in {0, 1} : l2(x, y) :: x = y" fun
+  | .labelParameters 2 "l2" => true
+  | _ => false
+#guard labelRejected "F == (l :: TRUE) /\\ (l :: FALSE)" fun
+  | .duplicateLabel 2 "l" => true
+  | _ => false
+
+-- A selection gives the definition and the label their numbers of parameters.
+private def labelled := "F(c) == \\A x \\in {0, 1} : lab(x) :: x = c\n"
+#guard labelRejected (labelled ++ "G == F(C)!lab") fun
+  | .selectionArity 3 "F" "lab" => true
+  | _ => false
+#guard labelRejected (labelled ++ "G == F(C)!lab(1, 2)") fun
+  | .selectionArity 3 "F" "lab" => true
+  | _ => false
+#guard labelRejected (labelled ++ "G == F!lab(1)") fun
+  | .selectionArity 3 "F" "lab" => true
+  | _ => false
+
+-- Actuals resolve in the caller's scope, not in the scope of the label.
+#guard labelRejected (labelled ++ "THEOREM T == F(C)!lab(x)") fun
+  | .resolution _ => true
+  | _ => false
+#guard labelRejected (labelled ++ "THEOREM T == F(1)!lab(c)") fun
+  | .resolution _ => true
+  | _ => false
+
+-- Forward, self, nested, statement and hypothesis labels cannot be selected.
+#guard labelRejected ("G == F(C)!lab(1)\n" ++ labelled) fun
+  | .labelNotInScope 2 "F" "lab" => true
+  | _ => false
+#guard labelRejected "F(c) == \\A x \\in {0, 1} : lab(x) :: x = c /\\ F(c)!lab(x)" fun
+  | .labelNotInScope 2 "F" "lab" => true
+  | _ => false
+#guard labelRejected "F == lab1 :: (TRUE /\\ lab2 :: TRUE)\nG == F!lab2" fun
+  | .labelNotInScope 3 "F" "lab2" => true
+  | _ => false
+#guard labelRejected "THEOREM T == ASSUME H :: C = 0 PROVE C = 0\nG == T!H" fun
+  | .labelNotInScope 3 "T" "H" => true
+  | _ => false
+#guard labelRejected "THEOREM T == ASSUME H :: C = 0 PROVE T!H BY T!H" fun
+  | .labelNotInScope 2 "T" "H" => true
+  | _ => false
+#guard labelRejected "G == C!lab" fun
+  | .labelNotInScope 2 "C" "lab" => true
+  | _ => false
+
+-- Labels in statements, LET, LAMBDA, EXCEPT, action or temporal arguments and
+-- non-identifier definitions are outside the profile.
+#guard labelRejected "THEOREM T == \\A x \\in {0, 1} : lab(x) :: x = x" fun
+  | .unsupportedLabel 2 "lab" => true
+  | _ => false
+#guard labelRejected "F == LET Q == 1 IN lab :: Q = 1" fun
+  | .unsupportedLabel 2 "lab" => true
+  | _ => false
+#guard labelRejected "F == LET Q == lab :: TRUE IN Q" fun
+  | .unsupportedLabel 2 "lab" => true
+  | _ => false
+#guard labelRejected "Ap(Op(_)) == Op(1)\nF == Ap(LAMBDA z : lab(z) :: z = 1)" fun
+  | .unsupportedLabel 3 "lab" => true
+  | _ => false
+#guard labelRejected "F(f) == [f EXCEPT ![1] = lab :: @]" fun
+  | .unsupportedLabel 2 "lab" => true
+  | _ => false
+#guard labelRejected "F(c) == (lab :: v = c)'" fun
+  | .unsupportedLabel 2 "lab" => true
+  | _ => false
+#guard labelRejected "F(c) == ENABLED (lab :: v' = c)" fun
+  | .unsupportedLabel 2 "lab" => true
+  | _ => false
+#guard labelRejected "a ++ b == lab :: a = b" fun
+  | .unsupportedLabel 2 "lab" => true
+  | _ => false
+
+-- Chained and positional selectors, selections as facts and in DEF are outside the profile.
+#guard labelRejected "F == lab1 :: (TRUE /\\ lab2 :: TRUE)\nG == F!lab1!lab2" fun
+  | .unsupportedSelector 3 => true
+  | _ => false
+#guard labelRejected "F(c) == c = 1 /\\ c = 2\nG == F(1)!1" fun
+  | .unsupportedSelector 3 => true
+  | _ => false
+#guard labelRejected (labelled ++ "THEOREM T == ASSUME H :: 1 = C PROVE F(C)!lab(1) BY F(C)!lab(1)") fun
+  | .unsupportedCitation 3 => true
+  | _ => false
+#guard labelRejected (labelled ++ "THEOREM T == ASSUME H :: 1 = C PROVE F(C)!lab(1) BY T!H DEF F!lab") fun
+  | .unsupportedCitation 3 => true
+  | _ => false
+
 end
 
 universe u
@@ -889,8 +1070,8 @@ example {V : Type u} (obligation : Obligation) (model : Interpretation V)
   rw [goal]
   rfl
 
--- Certificate soundness, including DEF-checked leaves and leaves using USE context,
--- uses only the standard axioms.
+-- Certificate soundness, including DEF-checked leaves, leaves using USE context
+-- and label selections, uses only the standard axioms.
 /--
 info: 'Silmaril.Logic.Temporal.TLA.ProofFrontEnd.Context.checkExact_sound' depends on axioms: [propext,
  Classical.choice,
