@@ -65,7 +65,7 @@ def f():
         'unchanged_6': (source[6], 'expressionProfile'),
         'unchanged_6_through_definition': (helper, ''),
         'unchanged_6_through_import': (until_import, 'localModulesRequired'),
-        'unchanged_6_through_first_call': (until_call, 'expressionProfile'),
+        'unchanged_6_through_first_call': (until_call, 'localModulesRequired'),
         'exact_helper_catches_pre_entry_type_error': (helper + 'helper(0)\nmarker = 7\n', ''),
         'exact_helper_does_not_catch_success_assertion': (helper + 'destination = 3\nhelper(object)\nmarker = 7\n', ''),
         'exact_helper_class_alias_enters_init': (helper + route + 'helper(Alias)\n', ''),

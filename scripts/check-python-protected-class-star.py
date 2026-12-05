@@ -78,7 +78,7 @@ class Right(metaclass=Other): pass
         'exact_helper': (helper, '', 'both'),
         'exact_import': (prefixes[7], 'localModulesRequired', 'both'),
         'exact_first_call': (prefixes[9], 'localModulesRequired', 'both'),
-        'exact_qualified_argument': (prefixes[10], 'expressionProfile', 'both'),
+        'exact_qualified_argument': (prefixes[10], 'localModulesRequired', 'both'),
         'exact_full': (exact, 'expressionProfile', 'both'),
         'helper_empty_reaches_assert': (helper + 'helper()\n', '', 'ordinary'),
         'helper_scalar_catches_metaclass_error': (helper + 'helper(7)\n', '', 'ordinary'),

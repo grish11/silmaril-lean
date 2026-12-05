@@ -397,7 +397,7 @@ private def earlierDictionary : Closure.Executor.Operand callerLayout :=
   | _ => false
 
 private def partialImport : State :=
-  let moduleValue : LocalModule := ⟨"sample", "/manifest/sample.py", [("x", .int 5)]⟩
+  let moduleValue : LocalModule := ⟨"sample", "/manifest/sample.py", [("x", .int 5)], .local⟩
   let saved : Slot callerLayout := .local 0
   let read field := Closure.Executor.Operand.localModuleRead (.member (.slot saved) field true)
   .running ⟨heap, frame⟩
@@ -415,8 +415,8 @@ private def partialImport : State :=
   | _ => false
 
 private def childImport : State :=
-  let parent : LocalModule := ⟨"package", "/manifest/package/__init__.py", []⟩
-  let child : LocalModule := ⟨"package.leaf", "/manifest/package/leaf.py", [("x", .int 5)]⟩
+  let parent : LocalModule := ⟨"package", "/manifest/package/__init__.py", [], .local⟩
+  let child : LocalModule := ⟨"package.leaf", "/manifest/package/leaf.py", [("x", .int 5)], .local⟩
   let link : Closure.Executor.LocalModuleChild :=
     ⟨"package", "package.leaf", some (parent, true), some child⟩
   let missing : Closure.Executor.LocalModuleChild :=
@@ -437,6 +437,44 @@ private def childImport : State :=
         | .ok (.localModule left), some (.localModule right) => left == right
         | _, _ => false) &&
       (lookup "unreached").isNone && reached.next == heap.next + 1
+  | _ => false
+
+private def stockImport (field : String) : State :=
+  let resolve := Closure.Executor.Operand.localModuleRead (.resolve "types" (some LocalModule.stockTypes3135))
+  let read name member := Closure.Executor.Operand.readAttribute (.global name) member
+  .running ⟨heap, frame⟩ (.storeGlobal "held" resolve (.storeGlobal "again" resolve
+    (.storeGlobal "selected" (read "held" "GeneratorType")
+      (.storeGlobal "selected" (read "again" field) (.ret (.readGlobal "selected")))))) []
+
+example (field : String) :
+    (advance ∅ (stockImport field)).map Transition.project =
+      Closure.Executor.advance ((∅ : CodeRows).project) (stockImport field).project :=
+  advance_project ∅ (stockImport field)
+
+example (field : String) (fuel : Nat) :
+    let reached := runPrefix ∅ fuel (stockImport field)
+    (reached.1, reached.2.project) =
+      Closure.Executor.runPrefix ((∅ : CodeRows).project) fuel (stockImport field).project :=
+  runPrefix_project ∅ fuel (stockImport field)
+
+#guard match runPrefix ∅ 12 (stockImport "GeneratorType") with
+  | (_, .finished reached (.ok (.stockBuiltin .generatorType))) =>
+    let lookup := reached.project.lookupGlobal Closure.Executor.emptyGlobals
+    reached.next == heap.next && match lookup "held", lookup "again" with
+    | some (.localModule lhs), some (.localModule rhs) => lhs == rhs && lhs == LocalModule.stockTypes3135
+    | _, _ => false
+  | _ => false
+
+#guard match runPrefix ∅ 12 (stockImport "_g") with
+  | (_, .finished reached (.error (.raisedInstance (.message .attributeError message)))) =>
+    message == Core.Text.ofString "module 'types' has no attribute '_g'" && reached.next == heap.next &&
+      match reached.project.lookupGlobal Closure.Executor.emptyGlobals "selected" with
+      | some (.stockBuiltin .generatorType) => true
+      | _ => false
+  | _ => false
+
+#guard match runPrefix ∅ 12 (stockImport "BuiltinFunctionType") with
+  | (_, .faulted reached [] .unsupportedPreparedCall) => reached.next == heap.next
   | _ => false
 
 private def coldPlan (writes : ColdPackage.Bindings) : ColdPackage.Plan :=
