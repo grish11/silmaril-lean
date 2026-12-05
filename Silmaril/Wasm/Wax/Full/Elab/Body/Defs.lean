@@ -159,7 +159,8 @@ partial def elabCheckedWith (cfg : Config) (e : IValType) (i : Instr Loc) : Elab
 /-- The hooks of this dispatcher. -/
 partial def mkHooks (cfg : Config) : Hooks :=
   { elabInstr := elabWith cfg, elabSeq := elabSeqWith cfg, refs := cfg.refs
-    elabChecked := elabCheckedWith cfg }
+    elabChecked := elabCheckedWith cfg
+    elabSeqAt := fun r body => seqWith (elabWith cfg) body (r.map (·, elabCheckedWith cfg)) }
 
 /-- A statement sequence in a fresh scope, with this dispatcher (`seqWith`). -/
 partial def elabSeqWith (cfg : Config) (body : List (Instr Loc)) :
@@ -178,8 +179,12 @@ def elabFuncWith (cfg : Config) (params : List (Option Ident × ValType)) (resul
   let rets ← results.mapM fun r => do fresh (.valtype (← resolveValType loc r))
   modify fun s => { s with returns := rets.toArray }
   -- The body's label (`fn f() -> t 'f: { … }`) is a branch target delivering the results.
+  -- A single result is the expected type of a trailing construction or block.
+  let single ← match results with
+    | [r] => some <$> resolveValType loc r
+    | _ => pure none
   let ((body', stack, reach), _) ← withLabel (label.map (·.desc)) (some rets.toArray) do
-    elabSeqWith cfg body
+    (mkHooks cfg).elabSeqAt single body
   if reach then
     unless stack.size == results.length do
       fail loc s!"the body leaves {stack.size} values, the function returns {results.length}"

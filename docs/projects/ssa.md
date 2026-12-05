@@ -2458,10 +2458,31 @@ The continuation cannot jump back to its own label.
     is on the continuation tag a phase chooses, and no pure test is moved
     between phases; the phases form a chain, so silent cycles between
     phases are not represented (loops inside one phase are allowed); no
-    finiteness of state is needed. Composing with the constructed quotient
-    to equate two batched programs from whole-run observations would also
-    need the split bodies in its finite one-request fragment; that is not
-    stated.
+    finiteness of state is needed.
+    Batched one-request phase chains reflect from whole-run observations
+    ([`PChain.batched_abortEquiv_iff_obsRuns`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/FlatLetCase/Iter/Observe/Chain/Thms.lean)).
+    A `PChain` lists closed, loop-free LetCase phases with their exact
+    derivations and explicit intermediate types; it embeds as a #7888
+    chain. Its hypotheses are:
+    - the phase witness: in every choice model, each phase's run from every
+      input is one visible request followed by a pure exit-or-next result
+      (`PhaseOneStep`);
+    - the loop state and every intermediate type are enumeration types;
+    - the signature is fully visible.
+
+    Under these hypotheses, two batched loops are `AbortEquiv` exactly when
+    their raw observations agree, even with different chain lengths, and no
+    maps are supplied. The split body is explicit LetCase code. Its
+    one-request run is derived from the phase witnesses through the tag
+    re-injections and the pure dispatch on the state tag (`split_oneStep`),
+    not assumed. Observations move across phase splitting by soundness, and
+    #7831's constructed quotient equates the split loops. Excluded:
+    declared-pure primitives, silent (request-free) phases or transitions,
+    captures, non-enumeration states, and bodies that are not a chain of
+    one-request phases. General finite-state cyclic CFGs are not claimed.
+    Regression: polling up to three times per iteration equals polling once
+    (`three_one_poll_abortEquiv`). Its whole-run equality is computed by
+    Elgot uniformity on the split loop.
     Loop-free runs make boundedly many visible events
     ([`obs_embed_bounded`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/FlatLetCase/Iter/Observe/Bound/Thms.lean),
     at most `opCount` per outcome). So a program with unboundedly long
@@ -2613,10 +2634,26 @@ The continuation cannot jump back to its own label.
     (`abortEquiv_iff_orderedValidity_empty`), via the discrete order
     (`discreteLaws`) and the existing syntactic completeness. This case is
     degenerate: ordered validity with no primitive refinements is equational
-    validity. Open: completeness for a nonempty primitive theory. It needs the
-    repaired syntactic strong Elgot Freyd category, ordered by refinement over
-    the theory and `AbortSequence`, with `Ordered.Laws` for that order and
-    reflection of the order to derivations.
+    validity.
+    For nonempty primitive theories closed under pure substitution, the
+    repaired syntactic model is a separating ordered model
+    ([`refinement_iff_repairedOrderedValidity`](../../Silmaril/SSA/Isotope/LetIter/Categorical/Syntactic/AbortSequence/Ordered/Thms.lean)).
+    Its quotient homs carry the preorder `repairedOrder pe R`: repaired
+    refinement of representatives, well defined since `AbortEquiv` is
+    contained in it. All four `Ordered.Laws` hold (`repairedOrder_laws`), from
+    the `let₁`, `let₂`, `case` and `iter` congruences applied to the actual
+    syntactic operations. The order reflects back to derivations
+    (`repairedDenoteInSyntax_le_iff`) through packing and unpacking of the
+    bound context. Hence refinement over `R` and `AbortSequence` is exactly
+    ordered validity in the coherent model class at the signature universe
+    (the class of `RepairedCategoricalValidity`).
+    For the coin theory the free order is strict
+    ([`OrderedExample.not_flip_le_inl`](../../Silmaril/SSA/Isotope/LetIter/Categorical/Syntactic/AbortSequence/Ordered/Example/Thms.lean)).
+    The composition and packing renamings need the theory to be closed under
+    pure substitution (`SubstClosed`). Open: the same iff for the locally small
+    `Type 1` class (`RepairedLocallySmallValidity`, which contains Kleisli
+    `SetM`). That needs the order and laws carried along the existing `ULift`
+    model lift, whose lemmas are private to their proof module.
     Consequently ([`Table.nativeAgree_iff_iterAbortEquiv`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/Positional/Iter/Validity/Thms.lean))
     two cyclic tables agree natively in every repaired-class model exactly
     when their compiled loops are LetIter abort-equivalent (an equational
