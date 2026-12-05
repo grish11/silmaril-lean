@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Compare checked closure-tuple reads and their reached effects with CPython 3.13.5."""
+"""Compare checked closure tuple, cell and class observations with CPython 3.13.5."""
 import argparse
 import ast
 import json
@@ -20,6 +20,7 @@ private def checkClosureRead (label : String) (source : Source.Module) : IO Unit
       let .finished reached completion := state | throw (IO.userError "unsettled closure read")
       let error := match completion with
         | .normal => Json.null
+        | .raised (.raisedInstance (.message .indexError message)) => toJson ("IndexError", text message)
         | .raised value => runtimeView value
         | other => toJson (reprStr other)
       let names := ["t0", "t1", "t2", "t3", "marker", "after"]
@@ -29,12 +30,15 @@ private def checkClosureRead (label : String) (source : Source.Module) : IO Unit
         | some .none => Json.null
         | some (.int n) => toJson n
         | some (.closureTuple _) => toJson "tuple"
+        | some (.closureCell _) => toJson "cell"
+        | some (.stockBuiltin .cellType) => toJson "type:cell"
         | _ => toJson "unexpected"
       let tuples ← (values.filterMap fun | some (.closureTuple id) => some id | _ => none).mapM fun id => do
         let some members := reached.heap.closureCells? id | throw (IO.userError "invalid closure tuple")
         return (id, members)
       let ids := tuples.map Prod.fst
-      let cells := tuples.flatMap Prod.snd
+      let cells := tuples.flatMap Prod.snd ++
+        (values.filterMap fun | some (.closureCell cell) => some cell | _ => none)
       let shares := fun addresses => toJson (addresses.map (fun address => addresses.map (· == address)))
       let contents := cells.map (fun cell => binding ((reached.heap.lookup cell).join))
       let allocations := (List.range reached.heap.next).countP fun n =>
@@ -146,9 +150,75 @@ after = 1
     'wrong_arity': ('def make(x): return x\nt0 = make().__closure__\nafter = 1\n', 0),
     'none_is_not_a_function': ('f = None\nt0 = f.__closure__\n', 0),
 }
+UNBOUND = '''def factory():
+ def read(): return x
+ try:
+  assert False
+  x = 9
+ except: pass
+ return read
+'''
+CASES.update({
+    'index_and_class': (FACTORY + '''f = factory()
+t0 = f.__closure__
+t1 = t0[-1]
+t2 = f.__closure__[False]
+t3 = f.__closure__[0].__class__
+''', 1),
+    'unbound_cell_class': (UNBOUND + '''f = factory()
+t0 = f.__closure__
+t1 = f.__closure__[0]
+t2 = f.__closure__[-1].__class__
+t3 = factory().__closure__[0]
+''', 2),
+    'forwarded_identity_across_different_tuples': (FORWARDED + '''maker = outer()
+t0 = maker.__closure__
+t1 = maker().__closure__[0]
+t2 = maker().__closure__[-1]
+t3 = maker().__closure__[0].__class__
+''', 4),
+    'factory_rebinds_index_before_read': ('''marker = 3
+key = 1
+def make():
+ global key, marker
+ marker = marker + 1
+ key = 0
+ x = 5
+ def read(): return x
+ return read
+t0 = make().__closure__[key].__class__
+after = 1
+''', 1),
+    'bad_attribute_blocks_index': ('t0 = 17\ndef make():\n global marker\n marker = 7\n return 3\n'
+                                   't0 = make().__closure__[missing].__class__\nafter = 1\n', 0),
+    'broken_factory_blocks_attribute_and_index': ('t0 = 17\ndef make():\n global marker\n marker = 7\n'
+                                                   ' return absent\nt0 = make().__closure__[missing].__class__\n', 0),
+    'none_still_evaluates_index': ('def plain(): return 1\nt0 = 17\nt0 = plain.__closure__[missing].__class__\n', 0),
+    'none_not_subscriptable': ('def plain(): return 1\nt0 = 17\nt0 = plain.__closure__[0].__class__\n', 0),
+    'same_cell_after_nonlocal_write': ('''def make():
+ x = 3
+ def read():
+  nonlocal x
+  x = 19
+  return x
+ return read
+f = make()
+t0 = f.__closure__[0]
+marker = f()
+t1 = f.__closure__[-1]
+t2 = f.__closure__[0].__class__
+''', 1),
+})
+for label, key in dict(positive='1', negative='-2', truth='True', none='None', text="'0'", decimal='0.0',
+                       large='9223372036854775808', min_signed='-9223372036854775808',
+                       small='-9223372036854775809', missing='missing').items():
+    CASES[f'singleton_bad_index_{label}'] = (FACTORY + 't0 = 17\n' +
+        f't0 = factory().__closure__[{key}].__class__\nafter = 1\n', 1)
+
 REFUSALS = {
-    'index_is_separate': FACTORY + 't0 = factory().__closure__[0]\n',
-    'class_is_separate': FACTORY + 't0 = factory().__closure__[0].__class__\n',
+    'cell_contents_not_observed': FACTORY + 't0 = factory().__closure__[0].cell_contents\n',
+    'closure_slicing_unsupported': FACTORY + 't0 = factory().__closure__[:]\n',
+    'index_call_out_of_profile': FACTORY + 'def index(): return 0\nt0 = factory().__closure__[index()].__class__\n',
     'arbitrary_call_arguments': FACTORY + 't0 = factory(marker=1).__closure__\n',
 }
 
@@ -162,7 +232,7 @@ def stock(source):
         error = [type(exc).__name__, str(exc)]
     values = [ns.get(name, 'missing') for name in NAMES]
     tuples = [t for t in values if type(t) is tuple]
-    cells = [cell for t in tuples for cell in t]
+    cells = [cell for t in tuples for cell in t] + [c for c in values if type(c) is types.CellType]
     contents = []
     for cell in cells:
         assert type(cell) is types.CellType
@@ -177,8 +247,8 @@ def stock(source):
             return 'tuple'
         if type(value) is types.CellType:
             return 'cell'
-        if type(value) is type:
-            return f'type:{value.__name__}'
+        if value is types.CellType:
+            return 'type:cell'
         return value
     return dict(error=error, bindings=list(map(binding, values)), tuple_identity=identity(tuples),
                 cell_identity=identity(cells), contents=contents)
@@ -204,8 +274,8 @@ def main():
     rows = replay['run_batch'](repo, replay['PREAMBLE'] + common + LEAN, snippets)
     references = {label: stock(source) for label, source in sources.items()}
     assert rows.keys() == sources.keys()
-    assert references['index_is_separate']['bindings'][0] == 'cell'
-    assert references['class_is_separate']['bindings'][0] == 'type:cell'
+    assert references['index_and_class']['bindings'][:4] == ['tuple', 'cell', 'cell', 'type:cell']
+    assert references['unbound_cell_class']['contents'] == ['missing'] * 3
     for label, row in rows.items():
         if label in REFUSALS:
             assert 'expressionProfile' in row['rejected'], (label, row)

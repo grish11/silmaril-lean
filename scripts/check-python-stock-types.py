@@ -46,12 +46,12 @@ NATIVE_EXPORTS = {
 }
 STOCK_IDENTITIES = {
     types.GeneratorType: 'generator class', types.BuiltinFunctionType: 'builtin function class',
-    slice: 'slice class',
+    slice: 'slice class', types.CellType: 'cell class',
     **{getattr(types, export): f'{name} class' for export, name in NATIVE_EXPORTS.items()},
 }
 SHADOW = ('GeneratorType = 19\nBuiltinFunctionType = 31\nBuiltinMethodType = 41\n' +
-          ''.join(f'{export} = {50 + i}\n' for i, export in enumerate(NATIVE_EXPORTS)))
-NAMES = ['types', 'held', 'again', 'selected', 'marker', 'entered']
+          ''.join(f'{export} = {50 + i}\n' for i, export in enumerate(NATIVE_EXPORTS)) + 'CellType = 91\n')
+NAMES = ['types', 'held', 'again', 'selected', 'marker', 'entered', 'CellType']
 LEAN = r'''
 private def stockClassLabel : Core.Closure.StockBuiltin → String
   | .generatorType => "generator class"
@@ -61,6 +61,7 @@ private def stockClassLabel : Core.Closure.StockBuiltin → String
   | .frameType => "frame class"
   | .methodType => "method class"
   | .slice => "slice class"
+  | .cellType => "cell class"
   | _ => "other"
 
 private def stockTypesValue (heap : Heap) : Value → Json
@@ -77,7 +78,7 @@ private def stockTypesValue (heap : Heap) : Value → Json
   | _ => toJson "other"
 
 private def stockTypesView (label : String) (heap : Heap) (lookup : String → Option Value) (error : Json) : Json :=
-  let saved := ["types", "held", "again", "selected", "marker", "entered"]
+  let saved := ["types", "held", "again", "selected", "marker", "entered", "CellType"]
   let sameTuple (left right : String) : Option Bool := do
     let .collectedTuple a ← lookup left | none
     let .collectedTuple b ← lookup right | none
@@ -220,8 +221,15 @@ def main():
             'stock', None, 'ordinary', 0),
         'generator_reaches_collector': (held + pack + 'selected = pack(held.GeneratorType)\n', 'stock', None, 'ordinary', 1),
         'proved_deleted_member': (held + 'selected = 17\nselected = held._g\n', 'stock', *normal),
-        'unmodeled_existing_export_is_not_missing': (held + 'selected = 17\nselected = held.CellType\n',
+        'unmodeled_existing_export_is_not_missing': (held + 'selected = 17\nselected = held.FunctionType\n',
             'stock', 'unsupportedPreparedCall', 'both', 0),
+        'cell_export_is_canonical': (held + 'import types as again\nassert held.CellType is again.CellType\n'
+            'assert held.CellType is not again.GeneratorType\nselected = held.CellType\n', 'stock', *normal),
+        'cell_export_requires_provenance': (held + 'selected = held.CellType\n', 'shadow', *normal),
+        'cell_constructor_still_refused': (held + 'selected = held.CellType\nselected()\n',
+            'stock', 'unsupportedPreparedCall', 'ordinary', 0),
+        'cell_inheritance_still_refused': (held + 'selected = held.CellType\nclass Child(selected): pass\n',
+            'stock', 'unsupportedClass', 'both', 0),
         'unmodeled_lazy_export': (held + 'selected = held.CapsuleType\n', 'stock', 'unsupportedPreparedCall', 'both', 0),
         'missing_callee_beats_member_error': (held + 'absent(held._g)\n', 'stock', *normal),
         'member_error_beats_noncallable': (held + 'bad = 3\nbad(held._g)\n', 'stock', *normal),
@@ -390,8 +398,8 @@ make()
                 expected, runner, cells = normal
             elif number == 5 and end == 9:
                 expected, runner, cells = None, 'ordinary', 1
-            elif end == {5: 23, 6: 21}[number]:
-                expected, runner, cells = 'expressionProfile', 'compile', 0
+            elif number == 5 and end == 23:
+                expected, runner, cells = None, 'ordinary', 10
             elif number == 5 and 10 <= end <= 16:
                 expected, runner, cells = None, 'ordinary', end - 8
             elif number == 5:
@@ -401,7 +409,11 @@ make()
             cases[f'pin_{number}_through_{end}'] = (prefix.decode('ascii'), 'stock', expected, runner, cells)
             if number == 5 and end == 16:
                 cases['pin_5_through_16_no_slice'] = (prefix.decode('ascii'), 'no_slice', None, 'ordinary', 7)
-        cases[f'pin_{number}_whole'] = (raw.decode('ascii'), 'stock', 'expressionProfile', 'compile', 0)
+        expected, runner, cells = ('unsupportedClass', 'ordinary', 11) if number == 5 else (
+            'unsupportedPreparedCall', 'both', 0)
+        cases[f'pin_{number}_whole'] = (raw.decode('ascii'), 'stock', expected, runner, cells)
+        cases[f'pin_{number}_whole_without_profile'] = (raw.decode('ascii'), 'none',
+            'localModulesRequired', 'compile', 0)
     stock, snippets = {}, []
     for index, (label, (source, profile, _, _, _)) in enumerate(cases.items()):
         stock[label] = observe(source, profile, label)
@@ -425,6 +437,7 @@ make()
                     fault.endswith('.ModuleFailure.unsupported'))), (label, kind, row, expected)
                 if label.startswith('pin_'):
                     assert result['bindings']['types'] == 'stock types', (label, kind, row)
+                    assert result['bindings']['CellType'] == ('cell class' if label == 'pin_5_whole' else None), row
                 if label == 'unmodeled_existing_export_is_not_missing':
                     assert result['bindings']['selected'] == 17, row
                 if label.startswith(('base_', 'builtin_mixed_')) or label.endswith('_mixed_vector_refused'):
@@ -481,6 +494,7 @@ make()
         assert stock[label]['bindings']['entered'] == 17 and stock[label]['bindings']['marker'] == 7
     assert stock['slice_constructor_refused']['error'] is None
     assert stock['pin_5_through_16_no_slice']['error'] == ['NameError', "name 'slice' is not defined"]
+    assert stock['pin_5_through_23']['bindings']['CellType'] == 'cell class'
     assert stock['pin_5_whole']['error'] is None
     assert stock['pin_6_whole']['error'] == ['AssertionError', '']
     args.output.write_text(json.dumps(dict(stock=stock, lean=rows, pins=PINS, prefixes=PREFIXES),

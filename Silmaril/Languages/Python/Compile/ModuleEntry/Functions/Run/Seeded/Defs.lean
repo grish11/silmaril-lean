@@ -197,6 +197,7 @@ def truth (value : Value) (heap : Heap := .empty) : Bool :=
   | .tupleObject object => !object.contents.isEmpty
   | .collectedTuple _ => true
   | .closureTuple identity => (heap.closureCells? identity).isSome
+  | .closureCell identity => decide (identity.address < heap.next)
   | .closureTupleData _ => false
   | .dictionary object => (Core.Closure.Value.dictionary object).truth heap
   | .dictionaryViewData .. | .stockSetData _ | .nestedListData .. | .dictionaryData _ | .namespaceDictionaryData _ | .linkedInstanceData .. | .tupleIteratorData _ | .listIteratorData _ => false
@@ -264,6 +265,7 @@ def ordinaryValue? : Value → Option Core.Closure.Value
   | .tupleObject object => some (.tupleObject object)
   | .collectedTuple object => some (.collectedTuple object)
   | .closureTuple identity => some (.closureTuple identity)
+  | .closureCell identity => some (.closureCell identity)
   | .closureTupleData cells => some (.closureTupleData cells)
   | .dictionary object => some (.dictionary object)
   | .dictionaryData entries => some (.dictionaryData entries)
@@ -316,6 +318,7 @@ def ordinaryValue? : Value → Option Core.Closure.Value
   | .builtin .frameType => some (.stockBuiltin .frameType)
   | .builtin .methodType => some (.stockBuiltin .methodType)
   | .builtin .slice => some (.stockBuiltin .slice)
+  | .builtin .cellType => some (.stockBuiltin .cellType)
   | .builtin .int => some (.stockBuiltin .int)
   | .builtin .float => some (.stockBuiltin .float)
   | .builtin .tuple => some (.stockBuiltin .tuple)
@@ -346,6 +349,7 @@ def seededStockBuiltin : Core.Closure.StockBuiltin → Core.Module.SeededCall.Bu
   | .frameType => .frameType
   | .methodType => .methodType
   | .slice => .slice
+  | .cellType => .cellType
 
 def seededValue : Core.Closure.Value → Value
   | .localModule value => .localModule value
@@ -375,6 +379,7 @@ def seededValue : Core.Closure.Value → Value
   | .tupleObject object => .tupleObject object
   | .collectedTuple object => .collectedTuple object
   | .closureTuple identity => .closureTuple identity
+  | .closureCell identity => .closureCell identity
   | .closureTupleData cells => .closureTupleData cells
   | .dictionary object => .dictionary object
   | .dictionaryData entries => .dictionaryData entries
@@ -739,7 +744,8 @@ def observeFactory (space : Namespace) (state : Core.Closure.Executor.State) :
   | .finished heap (.ok (.float64 _)) | .finished heap (.ok (.exceptionClass _))
   | .finished heap (.ok (.exceptionInstance _)) | .finished heap (.ok (.exceptionTypeTuple _)) | .finished heap (.ok (.updateSequence _))
   | .finished heap (.ok (.functionTuple ..))
-  | .finished heap (.ok (.closureTuple _)) | .finished heap (.ok (.closureTupleData _))
+  | .finished heap (.ok (.closureTuple _)) | .finished heap (.ok (.closureCell _))
+  | .finished heap (.ok (.closureTupleData _))
   | .finished heap (.ok (.localModule _)) | .finished heap (.ok (.bytes _))
   | .finished heap (.ok (.text _)) | .finished heap (.ok (.tuple _)) | .finished heap (.ok (.tupleObject _)) | .finished heap (.ok (.collectedTuple _))
   | .finished heap (.ok (.flatListData ..)) | .finished heap (.ok (.nestedListData ..))
@@ -1377,7 +1383,7 @@ def readSequenceLength (space : Namespace) (length : Nat) : Except Failure Int :
   | none => .error (.raised (.runtime (.nameError "len")))
   | some (.builtin .len) => .ok (Int.ofNat length)
   | some (.int _) | some (.bool _) | some (.float64 _) | some (.text _) | some .none | some (.returnedTuple _)
-  | some (.closureTuple _) | some (.closureTupleData _)
+  | some (.closureTuple _) | some (.closureCell _) | some (.closureTupleData _)
   | some (.tupleObject _) | some (.collectedTuple _) | some (.exceptionInstance _) | some (.dictionary _) | some (.dictionaryData _) | some (.namespaceDictionaryData _) | some (.linkedInstanceData ..)
   | some (.stockObject _) =>
     .error (.raised (.runtime .notCallable))
@@ -1458,7 +1464,7 @@ def constructList (space : Namespace) (heap : ListHeap) (argument : ListConstruc
       let (object, updated) := reached.allocate contents
       (.ok object, updated)
     | .int _ | .bool _ | .float64 _ | .text _ | .none | .listObject _ | .returnedTuple _
-    | .closureTuple _ | .closureTupleData _
+    | .closureTuple _ | .closureCell _ | .closureTupleData _
     | .tupleObject _ | .exceptionInstance _ | .dictionary _ | .dictionaryData _ | .namespaceDictionaryData _ | .linkedInstanceData .. | .stockObject _ | .collectedTuple _ =>
       (.error (.raised (.runtime .notCallable)), reached)
     | _ => (.error .unsupported, reached)
@@ -1500,7 +1506,7 @@ def tupleBinding (space : Namespace) : Option Core.Module.TupleDispatch.TypeBind
     | .builtin .tuple => .stockTuple
     | .none => .noneValue
     | .localModule _ | .int _ | .bool _ | .float64 _ | .text _ | .bytes _ | .returnedTuple _ | .functionTuple .. | .listObject _ | .flatList _ | .nestedListData ..
-    | .closureTuple _ | .closureTupleData _
+    | .closureTuple _ | .closureCell _ | .closureTupleData _
     | .tupleObject _ | .collectedTuple _ | .exceptionInstance _ | .dictionary _ | .dictionaryData _ | .namespaceDictionaryData _ | .linkedInstanceData .. | .stockObject _ | .linkedInstance _
     | .tupleIterator _ | .listIterator _ | .tupleIteratorData _ | .listIteratorData _ | .exceptionTypeTuple _ | .updateSequence _ | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ => .nonCallable
     | .exceptionClass _ | .helper _ | .builtin _ | .function _ | .boundMethod _ | .boundIteratorNext _ | .boundDictionary .. | .stockObjectClass | .stockTypeClass | .linkedClass _ => .outsideProfile
@@ -1642,7 +1648,7 @@ def exceptionalStep {scope : Scope} (heap : Heap) (space : Namespace) : Exceptio
 def handlerClass : Value → ExceptionalTry.HandlerClass
   | .exceptionClass kind => .stock kind
   | .returnedTuple _ | .functionTuple .. | .tupleObject _ | .collectedTuple _
-  | .closureTuple _ | .closureTupleData _ => .outsideProfile
+  | .closureTuple _ | .closureCell _ | .closureTupleData _ => .outsideProfile
   | _ => .invalid
 
 def matchHandler (space : Namespace) (error : ModuleFailure) (name : String) : Except ModuleFailure Bool :=

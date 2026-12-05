@@ -87,6 +87,7 @@ def classReference? (heap : Heap) : Value → Option ClassReference
   | .stockBuiltin .frameType => some .frame
   | .stockBuiltin .methodType => some .method
   | .stockBuiltin .slice => some .slice
+  | .stockBuiltin .cellType => some .cell
   | .exceptionClass kind => some (.exception kind)
   | _ => none
 
@@ -115,6 +116,7 @@ def readClassReference (heap : Heap) : ClassReference → Option Value
   | .frame => some (.stockBuiltin .frameType)
   | .method => some (.stockBuiltin .methodType)
   | .slice => some (.stockBuiltin .slice)
+  | .cell => some (.stockBuiltin .cellType)
   | .exception kind => some (.exceptionClass kind)
 
 def readCollectedTuple (heap : Heap) (tuple : CollectedTuple) : Option (List Value) :=
@@ -182,7 +184,7 @@ def dispatch (table : CodeTable Body) (callee : Value) (arguments : List Value)
     (heap : Heap) (caller : Call.Saved Continuation) (stack : List (Call.Saved Continuation)) :
     Except Failure (Active Body Continuation) :=
   match callee with
-  | .closureTuple _ | .closureTupleData _
+  | .closureTuple _ | .closureCell _ | .closureTupleData _
   | .localModule _ | .none | .int _ | .bool _ | .float64 _ | .text _ | .bytes _ | .exceptionInstance _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .flatListData .. | .nestedListData .. | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ | .tuple _ | .functionTuple .. | .tupleObject _ | .collectedTuple _
   | .dictionary _ | .dictionaryData _ | .namespaceDictionaryData _ | .linkedInstanceData .. | .stockObject _ | .linkedInstance _ | .tupleIterator _ | .listIterator _ | .tupleIteratorData _ | .listIteratorData _ => .error (.call (.defined .notCallable))
   | .exceptionClass _ | .linkedClass _ | .boundMethod _ | .stockObjectClass | .stockTypeClass | .assertEqualHelper | .assertIsHelper | .assertIsNotHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockBuiltin _ | .stockStrClass | .stockBoolClass | .stockListClass | .stockDictClass | .stockSetClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => .error (.call .unsupportedCallable)

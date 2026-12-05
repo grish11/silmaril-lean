@@ -167,6 +167,8 @@ inductive StockBuiltin where
   | tracebackType | codeType | frameType | methodType
   /-- Exact builtin `PySlice_Type`; not a slice instance or constructor model. -/
   | slice
+  /-- Exact `PyCell_Type`, not a constructor or an admissible base. -/
+  | cellType
   deriving DecidableEq, Repr
 
 /-- Exact stock exception payloads for the checked raise forms. -/
@@ -336,7 +338,7 @@ carry only their identity, not a copy of their attributes or hooks. -/
 inductive ClassReference where
   | linked (identity : CellId)
   | object | type | int | float | str | bool | list | dict | set | tuple | bytes | range | super
-  | generator | builtinFunction | traceback | code | frame | method | slice
+  | generator | builtinFunction | traceback | code | frame | method | slice | cell
   | exception (kind : ExceptionClass)
   deriving DecidableEq, Repr
 
@@ -371,6 +373,8 @@ inductive Value where
   | tupleObject (object : Core.Module.TupleDispatch.Object)
   | collectedTuple (object : CollectedTuple)
   | closureTuple (identity : CellId)
+  /-- Identity obtained by checked indexing, independent of the cell payload. -/
+  | closureCell (identity : CellId)
   /-- The immutable ordered cell addresses at a closure tuple's own slot. -/
   | closureTupleData (cells : List CellId)
   | dictionary (object : Core.Module.Dictionary.Object)
@@ -509,7 +513,7 @@ def Value.scalar? : Value → Option Core.Module.Value
   | .int value => some (.int value)
   | .bool value => some (.bool value)
   | .none => some .none
-  | .closureTuple _ | .closureTupleData _ => Option.none
+  | .closureTuple _ | .closureCell _ | .closureTupleData _ => Option.none
   | .localModule _ | .tupleIterator _ | .listIterator _ | .tupleIteratorData _ | .listIteratorData _ => Option.none
   | .float64 _ | .text _ | .bytes _ | .exceptionClass _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .flatListData .. | .nestedListData .. | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ | .exceptionInstance _ | .function _ | .tuple _ | .functionTuple .. | .tupleObject _ | .collectedTuple _
   | .dictionary _ | .dictionaryData _ | .namespaceDictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertIsHelper | .assertIsNotHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockBuiltin _ | .stockStrClass | .stockBoolClass | .stockListClass | .stockDictClass | .stockSetClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => Option.none
@@ -674,7 +678,7 @@ def Value.asInt? : Value → Option Int
   | .int value => some value
   | .bool false => some 0
   | .bool true => some 1
-  | .closureTuple _ | .closureTupleData _ => Option.none
+  | .closureTuple _ | .closureCell _ | .closureTupleData _ => Option.none
   | .localModule _ | .tupleIterator _ | .listIterator _ | .tupleIteratorData _ | .listIteratorData _ => Option.none
   | .none | .float64 _ | .text _ | .bytes _ | .exceptionClass _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .flatListData .. | .nestedListData .. | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ | .exceptionInstance _ | .function _ | .tuple _ | .functionTuple .. | .tupleObject _ | .collectedTuple _
   | .dictionary _ | .dictionaryData _ | .namespaceDictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertIsHelper | .assertIsNotHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockBuiltin _ | .stockStrClass | .stockBoolClass | .stockListClass | .stockDictClass | .stockSetClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => Option.none
@@ -685,7 +689,7 @@ def Value.equalInt : Value → Int → Except Failure Value
   | .int value, right => .ok (.bool (decide (value = right)))
   | .bool false, right => .ok (.bool (decide (0 = right)))
   | .bool true, right => .ok (.bool (decide (1 = right)))
-  | .closureTuple _, _ | .closureTupleData _, _
+  | .closureTuple _, _ | .closureCell _, _ | .closureTupleData _, _
   | .localModule _, _ | .none, _ | .text _, _ | .bytes _, _ | .exceptionClass _, _ | .exceptionTypeTuple _, _ | .updateSequence _, _ | .flatList _, _ | .flatListData .., _ | .nestedListData .., _ | .dictionaryView _, _ | .dictionaryViewData .., _ | .stockSet _, _ | .stockSetData _, _ | .exceptionInstance _, _ | .function _, _ | .tuple _, _ | .functionTuple .., _ | .tupleObject _, _ | .collectedTuple _, _
   | .dictionary _, _ | .dictionaryData _, _ | .namespaceDictionaryData _, _ | .stockObjectClass, _ | .stockTypeClass, _
   | .stockObject _, _ | .linkedClass _, _ | .linkedInstance _, _ | .boundMethod _, _ | .linkedInstanceData .., _
@@ -870,7 +874,7 @@ def Heap.liveClassDefinition (heap : Heap) (definition : LinkedClass) : Option L
 An allocated but unbound cell is still an exact member. -/
 def Heap.closureCells? (heap : Heap) (identity : CellId) : Option (List CellId) := do
   let some (some (.closureTupleData cells)) := heap.lookup identity | none
-  if !cells.isEmpty && cells.all (fun cell => (heap.lookup cell).isSome) then some cells else none
+  if !cells.isEmpty && cells.all (fun cell => decide (cell.address < heap.next)) then some cells else none
 
 def Heap.hasCollectedTuple (heap : Heap) (tuple : CollectedTuple) : Bool :=
   match heap.lookup tuple.identity with
@@ -882,10 +886,12 @@ def Heap.hasStockObject (heap : Heap) (identity : CellId) : Bool :=
   | some (some (.stockObject stored)) => decide (identity = stored)
   | _ => false
 
-/-- This attribute read is defined for the exact stock instance witness. -/
+/-- Only the exact stock instance and captured-cell witnesses are admitted. -/
 def Value.readStockClass (heap : Heap) : Value → Except Failure Value
   | .stockObject identity =>
     if heap.hasStockObject identity then .ok .stockObjectClass else .error .unsupportedStockClassReceiver
+  | .closureCell identity =>
+    if identity.address < heap.next then .ok (.stockBuiltin .cellType) else .error .invalidClosureTuple
   | _ => .error .unsupportedStockClassReceiver
 
 /-- Default inequality for two live exact stock instances. Subclass and
@@ -1326,6 +1332,7 @@ def Value.truth (value : Value) (heap : Heap) : Bool :=
   | .tupleObject object => !object.contents.isEmpty
   | .collectedTuple _ => true
   | .closureTuple identity => (heap.closureCells? identity).isSome
+  | .closureCell identity => decide (identity.address < heap.next)
   | .closureTupleData _ => false
   | .dictionary object => (heap.dictionaryTruth? object).getD false
   | .tupleIterator _ | .listIterator _ => true

@@ -724,6 +724,7 @@ private theorem evalWith_project {layout : Layout} (globals : GlobalLookup) (fra
           exact ihRight reached
   | stockEquality _ left right ihLeft ihRight
   | sequenceIndex left right ihLeft ihRight
+  | closureIndex left right ihLeft ihRight
   | flatListEqual left right ihLeft ihRight
   | binaryInt op left right ihLeft ihRight
   | dictionaryMembership op left right ihLeft ihRight =>

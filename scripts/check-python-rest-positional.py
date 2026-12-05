@@ -162,7 +162,7 @@ def main():
  return saved
 '''
     cases = {
-        'whole_pin': (source, 'expressionProfile'),
+        'whole_pin': (source, 'localModulesRequired'),
         'unchanged_helper_prefix': (prefix, 0),
         'local_class_in_try_without_star': (prefix.replace('class A(* t)', 'class A'), 0),
         'starred_local_base_without_try': ('def helper(*t):\n class A(*t): pass\n', 'bodyShape'),
