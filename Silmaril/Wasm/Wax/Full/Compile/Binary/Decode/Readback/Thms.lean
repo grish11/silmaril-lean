@@ -223,6 +223,15 @@ theorem exprOf_expr_hints_agree (e : List BInstr) (hf : HFits.instrs e) {o : Out
     exprOf ⟨o.bytes⟩ H k = .ok e :=
   Proofs.Wasm.Wax.Full.Compile.Binary.Decode.exprOf_expr_hints_agree e hf h k hH
 
+/-- The writer's hint table for a body with hints attached by ordinal lists strictly
+increasing offsets, all inside the body's bytes. So its offsets are distinct, which the
+decoder's hint sections require (`duplicateHint`). -/
+theorem attachHints_hints_sorted {hs : List (Nat × Target.Hints Nat)} {b b' : List BInstr}
+    (hb : Fits.instrs b) (h : attachHints hs b = .ok b') {o : Out}
+    (ho : (Binary.expr b').run {} = .ok ((), o)) :
+    o.hints.toList.Pairwise (fun a b => a.1 < b.1) ∧ ∀ x ∈ o.hints.toList, x.1 < o.bytes.size :=
+  Proofs.Wasm.Wax.Full.Compile.Binary.Decode.attachHints_hints_sorted hb h ho
+
 /-- Permuting a hint table with distinct offsets changes no `hintsAt`. -/
 theorem hintsAt_perm {L L' : List (Nat × Target.Hints Nat)} (hp : L.Perm L')
     (hd : (L.map (·.1)).Nodup) (off : Nat) : hintsAt off L = hintsAt off L' :=
