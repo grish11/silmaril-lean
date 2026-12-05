@@ -243,7 +243,7 @@ To implement a lane:
 | memory: memory and table methods, loads and stores, atomics, SIMD memory accesses, `atomic::fence` | #7748 (1e11e4e7) | memory worker | `type_mem_method_call`, `type_atomic_method_call`, `type_*_mgmt_call` |
 | SIMD values: vector-op methods, `v128::…` | #7783 | memory worker | `type_simd_*`, `simd.ml` |
 | handlers: exceptions, stack switching, `k::new`/`k::bind` | #7747 (a97b0e07) | handlers worker | `type_exception`, `type_stack_switching` |
-| module fields: data and element segments, tables, conditional fields, the declarative segment for `ref.func` | in progress | integrator | `module_` |
+| module fields: data and element segments, tables, conditional fields, the declarative segment for `ref.func` | done; statement-level `#[if]` open (see "Unresolved conditionals") | integrator | `module_` |
 
 **Ownership of shared shapes**
 - **`br_on_*` belong to the gc lane.** They are reference instructions, and the label
@@ -447,7 +447,7 @@ not restate.
 ```sh
 lake build --wfail wax-full-lean
 python3 -I tests/wax-full/harness.py candidate --compiler .lake/build/bin/wax-full-lean --wat \
-  --unsupported '^unsupported' --xfail tests/wax-full/xfail/wax-full-lean.txt
+  --wat-arg=--desugar --unsupported '^unsupported' --xfail tests/wax-full/xfail/wax-full-lean.txt
 # metadata compared byte for byte instead of by presence:
 python3 -I tests/wax-full/harness.py candidate --compiler .lake/build/bin/wax-full-lean \
   --strict-metadata --unsupported '^unsupported' --xfail tests/wax-full/xfail/wax-full-lean.txt
@@ -489,7 +489,7 @@ These are separate claims and are reported separately.
   accept-path case was checked with `wasm-tools validate --features all`: 197 of 197
   are valid. The `core` check then compares those bytes with the reference's (196
   equal; one reference crash).
-- **WAT.** The candidate's `-f wat` output (the plain profile) was read back with
+- **WAT.** The candidate's `-f wat --desugar` output (plain WAT) was read back with
   `wasm-tools parse`, and the result was validated with `--features all`. 190 of 197
   parse and validate. 175 also reassemble to exactly the candidate's binary (the `wat`
   check), and one more, the reference-crash case, is valid but has no `wat` comparison.
@@ -554,7 +554,7 @@ The candidate rejects it, and that is its only check.
 | entry point | input | tested by |
 | --- | --- | --- |
 | `Pipeline.compile` | Wax source bytes → binary | the whole corpus run (through `wax-full-lean`), and `Pipeline.Tests` (a byte-golden module, rejections, conditionals, validation, repeated parameter names on all six declaration paths) |
-| `Pipeline.compileWat` | source bytes → WAT | the corpus `wat` check (plain mode), and `Pipeline.Tests` (wax mode, unresolved conditional) |
+| `Pipeline.compileWat` | source bytes → WAT | the corpus `wat` check (plain mode, `--desugar`), and `Pipeline.Tests` (wax mode: unresolved conditionals and guarded exports, compared with the reference) |
 | `frontEndString` / `frontEnd` | a string or bytes → `Module Loc` | `Pipeline.Tests` (validation guard, `compileDecomp` guard) |
 | `Pipeline.compileDecomp` | a decompiler's `Module DecompInfo` → binary | `Pipeline.Tests`: a module carrying width claims compiles to the same bytes as its source |
 | `Lower.lowerModule` | the AST → the text module | `Lower.ModuleTests`, `BodyTests` and the lane tests |
@@ -562,9 +562,18 @@ The candidate rejects it, and that is its only check.
 ### Gaps
 
 These are the known real gaps, not expected failures counted as passes:
-1. **Unresolved conditionals as WAT.** `#[if]` left open by `-D` is not lowered. Binary
-   output gives the reference's rejection. `-f wat` reports `unsupported (module)`,
-   where the reference prints `(@if …)`. No corpus case asks for it.
+1. **Unresolved conditionals, partly.** Module-level `#[if]` fields and guarded
+   attributes left open by `-D` print as `(@if …)` in Wax WAT, after every configuration
+   is type-checked ("Unresolved conditionals" below). Still reported as unsupported:
+   - statement-level `#[if]` in bodies, which needs an instruction-level conditional in
+     the shared target IR;
+   - conditions that compare values (`target = "wasi"`, versions);
+   - more than 8 condition variables;
+   - a name declared differently in two branches;
+   - types, imports, segments or module annotations inside a branch.
+
+   No corpus case asks for these; `Pipeline.Tests` pins the supported forms against the
+   reference.
 2. **Error messages are compared as verdicts only.** Matching messages and locations are
    tested for a few rules, such as repeated parameter names, but not in general.
 3. **Corpus scope.** Agreement is on these cases and these checks. Constructs no case
@@ -589,6 +598,61 @@ Earlier runs exposed disagreements that are now fixed:
 - exact references to defined functions;
 - recursion groups;
 - repeated parameter names.
+
+## Unresolved conditionals
+
+Upstream (`wax` v0.3.0) treats a `#[if]` that `-D` leaves open in three ways. It types
+every configuration, reporting an error with the configuration it is reachable in
+("Hint: reachable when debug"). With `-f wat` it prints the survivors as Wax WAT
+`(@if $c (@then …) (@else …))`. With `-f wat --desugar` it refuses them ("A conditional
+annotation cannot be desugared to plain WebAssembly text."), and in binary it refuses
+them too (`Conditional_in_binary`).
+
+The full compiler does the same for module-level conditionals:
+- **Typing.** `Pipeline.checkConfigurations` enumerates every truth assignment of the
+  condition variables, specializes the module with each (`Preprocess.specialize`), and
+  runs the whole lowering on it. The first failure is the verdict. This is exact for
+  conditions built from variables with `and`, `or` and `not`, where every assignment is
+  a configuration. A condition comparing values would need upstream's solver to rule out
+  impossible combinations, so it is reported as unsupported.
+- **Lowering.** `Lower.lowerModule` lowers a `#[if]` field to `Text.ModuleField.moduleIf`
+  with each branch lowered in turn (`Lower.lowerFields`). The module-wide environment is
+  the union of the branches' declarations, so a name declared differently in two places
+  is reported (`consistentDecls`). As upstream does for such modules, no declarative
+  element segment is emitted, and imports are not reordered: an import after a
+  definition is reported.
+- **Printing.** `Pipeline.compileWat .wax` prints `(@if …)` through #7744's renderer.
+  `.plain` and binary output give upstream's refusals.
+
+The driver follows the reference's command line: `-f wat` is Wax WAT, and `-f wat
+--desugar` is plain WAT. The conformance run compares plain WAT, so it passes
+`--wat-arg=--desugar`.
+
+**API impact.**
+- **Unchanged:** `Pipeline.compile`, `compileWat` and `compileDecomp` keep their
+  signatures. `compileWat .plain` now refuses an open conditional, and `.wax` prints it.
+- **Lowering:** `Lower.lowerModule` accepts conditional fields. The loop is now
+  `Lower.lowerFields` (`FieldCtx`/`FieldState`), and `synthesizedFields` gains a
+  `declare` flag.
+- **Driver:** `wax-full-lean -f wat` now prints Wax WAT, and `--desugar` selects plain
+  WAT.
+- **Statement-level `#[if]`** would need an instruction-level conditional in the shared
+  target IR (`Target.Instr`, used by the text and binary instances). That change belongs
+  to the text-target lane and is not made here.
+
+**Compared with `wax` v0.3.0**, beyond the corpus:
+
+| module | `wax` v0.3.0 | full compiler |
+| --- | --- | --- |
+| two-branch `fn size`, unresolved, `-f wat` | `(@if $debug (@then …) (@else …))` | the same text, byte for byte (`--unfold` layout) |
+| the same, `-f wasm` | "Conditional annotations cannot be emitted…" | the same refusal |
+| the same, `--desugar` | "A conditional annotation cannot be desugared…" | the same refusal |
+| `-D debug` given | the then-branch, no `(@if)` | the same |
+| a type error only under `debug` | rejected, "reachable when debug" | rejected (message differs) |
+| `conditional/unbound-guarded` without `-D` | rejected, unbound `g`, "reachable when not debug" | rejected |
+| `conditional/items-else` without `-D` | `(@if …)` with a global and functions per branch | the same tokens; long branches are laid out on one line (#7744's renderer) |
+| `conditional/export-guard` without `-D` | `(@if (not $bootstrap) (@then (export …)))` | the same tokens; the short clause is broken over lines |
+| `conditional/alias-narrow` without `-D` | an alias defined differently per branch | unsupported |
 
 ## Target gap analysis: Silmaril's Wasm stack
 

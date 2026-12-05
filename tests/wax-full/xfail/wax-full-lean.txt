@@ -1,7 +1,7 @@
 # Expected failures of the full Lean compiler (wax-full-lean) run as a candidate:
 #   lake build wax-full-lean
 #   python3 -I tests/wax-full/harness.py candidate --compiler .lake/build/bin/wax-full-lean \
-#     --wat --unsupported '^unsupported' --xfail tests/wax-full/xfail/wax-full-lean.txt
+#     --wat --wat-arg=--desugar --unsupported '^unsupported' --xfail tests/wax-full/xfail/wax-full-lean.txt
 # One line per failing check: CASE CHECK REASON. Unsupported cases are not listed: the driver
 # reports them as `unsupported (OWNER): …`, and the harness counts them separately.
 exceptions/tag_decls.wax wat declared wat limit (family.toml): the reference's WAT reassembles to other sections too; the candidate's WAT equals `wax -f wat --unfold`

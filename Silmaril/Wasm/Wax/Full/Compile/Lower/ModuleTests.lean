@@ -192,8 +192,15 @@ def fnE (n : String) (attrs : List Attribute) (ps : List (String × ValType) := 
 #guard rejectsWith [fnE "g" [] [] [.i32], fld (.global (id "k") false (some .i32) (e (.call (get "g") [])) [])]
   "0-0: Only constant expressions are allowed here."
 
--- An unsupported field is reported, not dropped; a type error names its location.
-#guard ((lowerModule (demo ++ [fld (.conditional (.and []) ⟨[], l⟩ none)])).toOption).isNone
+-- A conditional field lowers to `moduleIf`; one whose branches declare a name
+-- differently is reported, not dropped. A type error names its location.
+#guard match lowerModule (demo ++ [fld (.conditional (.var ⟨"d", l⟩) ⟨[], l⟩ none)]) with
+  | .ok m => m.fields.any fun | .moduleIf (.var "d") [] none => true | _ => false
+  | .error _ => false
+#guard match lowerModule [fld (.conditional (.var ⟨"d", l⟩)
+    ⟨[fld (.typeAlias (id "w") .i64)], l⟩ (some ⟨[fld (.typeAlias (id "w") .i32)], l⟩))] with
+  | .error m => (m.splitOn "declared differently in two branches").length > 1
+  | .ok _ => false
 #guard match lowerModule [fld (.func (id "f") none (some (sig [] [.i32])) (none, [flt "1.5"]) [])] with
   | .error m => m.endsWith "type mismatch"
   | .ok _ => false

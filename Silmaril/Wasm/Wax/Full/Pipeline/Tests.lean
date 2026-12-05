@@ -28,12 +28,55 @@ def run (src : String) : String :=
 #guard run "#[export = \"add\"]\nfn add(x: i32, y: i32) -> i32 { x + y; }\n" ==
   "0061736d0100000001070160027f7f017f030201000707010361646400000a09010700200020016a0b0018046e616d6501060100036164640209010002000178010179"
 
--- An unresolved conditional cannot be emitted in binary: the reference's rejection
--- (`conditional/unresolved-binary`). As WAT it is not lowered yet, so it is unsupported.
-#guard match compile {} "#[if(debug)] { fn f() {} }".toUTF8 with
+/-! ### Unresolved conditionals
+
+Each case was compared with `wax` v0.3.0: `-f wasm`, `-f wat --unfold` (the layout
+`Wat.Mode.wax` prints) and `-f wat --desugar`. -/
+
+def sizeSrc : String :=
+  "#[if(debug)]\n{\n    #[export = \"size\"]\n    fn size() -> i32 { 16; }\n}\n#[else]\n{\n" ++
+  "    #[export = \"size\"]\n    fn size() -> i32 { 20; }\n}\nfn other() -> i32 { 1; }\n"
+
+-- Binary output is refused (`Conditional_in_binary`, `conditional/unresolved-binary`).
+#guard match compile {} sizeSrc.toUTF8 with
   | .error (.resolve m) => m == "Conditional annotations cannot be emitted to the WebAssembly binary format."
   | _ => false
-#guard match compileWat {} .wax "#[if(debug)] { fn f() {} }".toUTF8 with
+-- Wax WAT keeps them as `(@if …)`, byte for byte as the reference prints them.
+#guard (compileWat {} .wax sizeSrc.toUTF8).toOption == some
+  ("(@if $debug\n  (@then (func $size (export \"size\") (result i32) i32.const 16))\n" ++
+   "  (@else (func $size (export \"size\") (result i32) i32.const 20))\n)\n" ++
+   "(func $other (result i32)\n  i32.const 1\n)\n")
+-- Plain WAT (`--desugar`) refuses them.
+#guard match compileWat {} .plain sizeSrc.toUTF8 with
+  | .error (.resolve m) => m == "A conditional annotation cannot be desugared to plain WebAssembly text."
+  | _ => false
+-- A guarded export is a conditional too: `(@if (not $bootstrap) …)`.
+#guard match compileWat {} .wax
+    "#[export]\n#[export = \"add_alias\", if(not(bootstrap))]\nfn add(x: i32, y: i32) -> i32 { x + y; }\n".toUTF8 with
+  | .ok w => (w.splitOn "(@if (not $bootstrap)").length == 2
+  | .error _ => false
+-- Every configuration is type-checked: an error in one branch rejects the module, in
+-- WAT and in binary (`wax` reports it "reachable when debug").
+def badBranch : String := "#[if(debug)]\n{\n    fn helper() -> i32 { 1.5; }\n}\n"
+#guard match compileWat {} .wax badBranch.toUTF8 with
+  | .error (.typing _) => true
+  | _ => false
+#guard match compile {} badBranch.toUTF8 with
+  | .error (.typing _) => true
+  | _ => false
+-- A name defined under `debug` is unbound in the configuration without it
+-- (`conditional/unbound-guarded`, without its `-D`).
+#guard match compileWat {} .wax
+    "#[if(debug)]\n{\n    fn g() -> i32 { 1; }\n}\n#[export = \"h\"]\nfn h() -> i32 { g(); }\n".toUTF8 with
+  | .error (.typing _) => true
+  | _ => false
+-- Reported, not approximated: a condition comparing a value, and a name declared
+-- differently per branch (`conditional/alias-narrow`, without its `-D`).
+#guard match compileWat {} .wax "#[if(target = \"wasi\")]\n{ fn f() {} }\n".toUTF8 with
+  | .error (.unsupported "module" _) => true
+  | _ => false
+#guard match compileWat {} .wax
+    "#[if(p)]\n{ type word = i64; }\n#[else]\n{ type word = i32; }\nfn f(n: word) -> word { n; }\n".toUTF8 with
   | .error (.unsupported "module" _) => true
   | _ => false
 -- With `-D`, the conditional is resolved before lowering.
