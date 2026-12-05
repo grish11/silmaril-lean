@@ -30,6 +30,12 @@ def Reads {α : Type} (d : Dec α) (bs : List UInt8) (a : α) : Prop :=
   ∀ (c : Cursor) (rest : List UInt8), c.pos ≤ c.bytes.size → c.rest = bs ++ rest →
     d.run c = .ok (a, { c with pos := c.pos + bs.length })
 
+/-- `Reads`, from the cursors that carry no hints to attach (instruction sequences
+decoded without a hint table). -/
+def ReadsN {α : Type} (d : Dec α) (bs : List UInt8) (a : α) : Prop :=
+  ∀ (c : Cursor) (rest : List UInt8), c.hints = #[] → c.pos ≤ c.bytes.size →
+    c.rest = bs ++ rest → d.run c = .ok (a, { c with pos := c.pos + bs.length })
+
 /-- `e` appends exactly `bs` and leaves the hints alone. -/
 def Emits (e : Enc Unit) (bs : List UInt8) : Prop :=
   ∀ s : Out, e.run s = .ok ((), { s with bytes := s.bytes ++ bs.toArray })
@@ -160,5 +166,45 @@ end
 
 /-- Hints sorted by strictly increasing ordinal (the order `Target.detachHints` produces). -/
 def HintsSorted (hs : List (Nat × Target.Hints Nat)) : Prop := hs.Pairwise fun a b => a.1 < b.1
+
+/-! ## Instructions: the proved fragment -/
+
+def Fits.blockType : Option (Target.BlockType Target.Spelling.binary) → Prop
+  | none => True
+  | some (.valType v) => Fits.valType v
+  | some (.typeUse t) => t < 2 ^ 32
+
+mutual
+/-- The instructions whose readback is proved (`Readback.Thms`), with the writer's
+bounds: the control skeleton (`block`, `loop`, `if` with any bodies) and the
+instructions whose immediates are indices, a label table, or nothing. Every other
+constructor (memory and SIMD instructions, constants, numeric operators, casts,
+exception handlers, resume tables, typed `select`) and `hinted` is outside the fragment
+for now (`False`). -/
+def Fits.instr : Target.BInstr → Prop
+  | .block _ ty b | .loop _ ty b => Fits.blockType ty ∧ Fits.instrs b
+  | .if _ ty t e => Fits.blockType ty ∧ Fits.instrs t ∧ Fits.instrs e
+  | .unreachable | .nop | .return | .drop | .throwRef | .refIsNull | .refAsNonNull | .refEq
+  | .arrayLen | .refI31 | .add128 | .sub128 | .i32WrapI64 | .f32DemoteF64 | .f64PromoteF32
+  | .externConvertAny | .anyConvertExtern | .select none | .mulWide _ | .i64ExtendI32 _
+  | .i31Get _ => True
+  | .throw x | .br x | .brIf x | .brOnNull x | .brOnNonNull x | .call x | .callRef x
+  | .returnCall x | .returnCallRef x | .localGet x | .localSet x | .localTee x | .globalGet x
+  | .globalSet x | .tableGet x | .tableSet x | .memorySize x | .memoryGrow x | .refFunc x
+  | .contNew x | .suspend x | .structNew x | .structNewDefault x | .arrayNew x
+  | .arrayNewDefault x | .arraySet x | .arrayFill x | .refGetDesc x | .structNewDesc x
+  | .structNewDefaultDesc x | .dataDrop x | .elemDrop x | .tableSize x | .tableGrow x
+  | .tableFill x | .memoryFill x | .arrayGet _ x => x < 2 ^ 32
+  | .callIndirect x y | .returnCallIndirect x y | .contBind x y | .switch x y | .tableCopy x y
+  | .tableInit x y | .memoryCopy x y | .memoryInit x y | .structGet _ x y | .structSet x y
+  | .arrayNewFixed x y | .arrayNewData x y | .arrayNewElem x y | .arrayCopy x y
+  | .arrayInitData x y | .arrayInitElem x y => x < 2 ^ 32 ∧ y < 2 ^ 32
+  | .brTable ls d => ls.length < 2 ^ 32 ∧ (∀ l ∈ ls, l < 2 ^ 32) ∧ d < 2 ^ 32
+  | _ => False
+/-- Every instruction of a sequence is in the fragment. -/
+def Fits.instrs : List Target.BInstr → Prop
+  | [] => True
+  | i :: is => Fits.instr i ∧ Fits.instrs is
+end
 
 end Silmaril.Wasm.Wax.Full.Binary.Decode

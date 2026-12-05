@@ -13,6 +13,8 @@ meta import Silmaril.Wasm.Wax.Full.Compile.Wat.Plain.Defs
 import Silmaril.Wasm.Wax.Full.Compile.Text.Hints.Defs
 meta import Silmaril.Wasm.Wax.Full.Compile.Wat.Image.Defs
 meta import Silmaril.Wasm.Wax.Full.Compile.Text.Hints.Defs
+import Silmaril.Wasm.Wax.Full.Compile.Binary.Decode.Module.Defs
+meta import Silmaril.Wasm.Wax.Full.Compile.Binary.Decode.Module.Defs
 
 namespace Silmaril.Wasm.Wax.Full.Wat.ModuleTests
 
@@ -1093,6 +1095,34 @@ def desugaredModule : Target.Text.Module where
 -- A Core 3.0 reader drops both extensions silently.
 #guard (image .wax boundaryModule).isSome &&
   image .wax boundaryModule == image .wax { fields := [bytesT, mainFn] }
+
+/-! ## Read back by the binary decoder
+
+Each byte golden above, decoded again with `Binary.Decode.decodeModule`: the bytes are
+byte-identical under `Decoded.reencode`, nothing is outside the shape, normalized or
+kept aside; the metadata and encoding are the resolver's up to the decoder's normal form
+(`Norm.metadata`, `Norm.encoding`); and the payload writes the same bytes as the
+resolver's (the writer ignores type names, the only payload field the decoder erases). -/
+
+def readsBack (opts : Options) (m : Target.Text.Module) : Bool :=
+  match module_ opts m with
+  | .error _ => false
+  | .ok o => match Binary.outputBytes o with
+    | .error _ => false
+    | .ok b => match Binary.Decode.decodeModule b with
+      | .error _ => false
+      | .ok d =>
+        d.outside.isEmpty && d.normalized.isEmpty && d.extras.isEmpty &&
+        d.reencode.toOption.map (·.data) == some b.data &&
+        d.output.metadata == Binary.Decode.Norm.metadata o &&
+        d.output.encoding == Binary.Decode.Norm.encoding o.payload.imports.length o.encoding &&
+        (Binary.moduleBytes d.output.payload).toOption.map (·.data) ==
+          (Binary.moduleBytes o.payload).toOption.map (·.data)
+
+#guard readsBack {} textModule
+#guard readsBack { compactImports := true } moduleModule
+#guard readsBack {} familiesModule
+#guard readsBack {} desugaredModule
 
 end
 

@@ -1,0 +1,22 @@
+module
+
+public import Silmaril.Languages.Starlark.Lists.GoSet.Snapshot.Operational.Defs
+import Silmaril.Proofs.Languages.Starlark.Lists.GoSet.Snapshot
+
+public section
+
+namespace Silmaril.Languages.Starlark.Lists.GoSet.Runtime
+
+theorem snapshot_observes_iff (heap : Heap) (address : Address) (out : Except Error (List Value × Bool)) :
+    Observes heap address out ↔ readCell heap address = out :=
+  Proofs.Languages.Starlark.Lists.GoSet.Snapshot.observes_iff heap address out
+
+end Silmaril.Languages.Starlark.Lists.GoSet.Runtime
+
+namespace Silmaril.Languages.Starlark.Lists.GoSet.Snapshot
+
+theorem contains_iff (heap : Heap) (address : Address) (key : Value) (out : Except Error Bool) :
+    Contains heap address key out ↔ contains heap address key = out :=
+  Proofs.Languages.Starlark.Lists.GoSet.Snapshot.contains_iff heap address key out
+
+end Silmaril.Languages.Starlark.Lists.GoSet.Snapshot

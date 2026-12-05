@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Languages.Starlark.Lists.Comparison.Defs
+public import Silmaril.Languages.Starlark.Lists.GoSet.Snapshot.Operational.Defs
 public import Silmaril.Languages.Starlark.Comparison.Operational.Defs
 
 @[expose] public section
@@ -122,6 +123,9 @@ inductive ContainsAt (heap : Heap) (depth : Nat) (needle target : Value) : Excep
   | dictionary {address : Address} {out : Except Error (Option Entry)} :
       MembershipTarget.ofValue target = .dictionary address → DictionaryLookup heap address needle out →
       ContainsAt heap depth needle target (Option.isSome <$> out)
+  | set {address : Address} {out : Except Error Bool} :
+      MembershipTarget.ofValue target = .set address → GoSet.Snapshot.Contains heap address needle out →
+      ContainsAt heap depth needle target out
   | string {text : String} : MembershipTarget.ofValue target = .string text →
       ContainsAt heap depth needle target (stringContains text needle)
   | range {span : RangeValue} : MembershipTarget.ofValue target = .range span →

@@ -1,0 +1,211 @@
+# Wax fragment inclusion: the Wax Core Fragment inside full Wax
+
+The **Wax Core Fragment** ([wasm-wax.md](wasm-wax.md), namespace `Silmaril.Wasm.Wax`) is a
+named subset of Wax 0.3.0 ([ocsigen/wax](https://github.com/ocsigen/wax) tag `v0.3.0`, commit
+`a7cd5b177c3b0a4bfcc9b492e4cc2fca5a280047`). Full Wax ([wasm-wax-full.md](wasm-wax-full.md),
+namespace `Silmaril.Wasm.Wax.Full`) transcribes the whole parsed AST. This project relates
+the two ASTs with executable maps and proves how they fit together. Neither development is changed.
+
+| Module | Contents |
+| --- | --- |
+| `Silmaril.Wasm.Wax.Full.Fragment.Defs` | `embedModule`, `retractModule`, `normModule`, `spliceFree`, `inImageModule` |
+| `Silmaril.Wasm.Wax.Full.Relocate.{Defs,Thms}` | `relocModule`, `SameUpToLoc` (from #7759) |
+| `Silmaril.Wasm.Wax.Full.Fragment.Thms` | theorems, witnesses, `ParserSound`, `LoweringSound` |
+| `Silmaril.Proofs.Wasm.Wax.Full.Fragment` | proofs: retraction after inclusion |
+| `Silmaril.Proofs.Wasm.Wax.Full.FragmentImage` | proofs: the full-side image |
+| `Silmaril.Proofs.Wasm.Wax.Full.FragmentParse` | proofs: parsed modules are in the domain |
+| `Silmaril.Wasm.Wax.Full.Fragment.Parse.{Defs,Thms,Tests}` | parser commutation against `Full.parseString` |
+| `Silmaril.Wasm.Wax.Full.Fragment.DecEq.{Defs,Thms}` | `DecidableEq` for the fragment AST |
+
+## API
+
+```lean
+namespace Silmaril.Wasm.Wax.Full.Fragment
+def embedModule (l : Loc) : Wax.Module → Full.Module Loc          -- total inclusion
+def retractModule : Full.Module Loc → Option Wax.Module            -- partial retraction
+def normModule : Wax.Module → Wax.Module                           -- `do () {…}` ↦ `do {…}`
+def spliceFree : Wax.Module → Bool                                 -- no struct field named `..`
+def inImageModule : Full.Module Loc → Bool                         -- the image, on the full side
+def relocModule (l : Loc) : Full.Module Loc → Full.Module Loc     -- every location becomes `l`
+-- and per syntax class: embedInstr/retractInstr, embedValType/retractValType, …
+```
+
+## Theorems
+
+Every theorem holds for every location `l`. The fragment-side hypotheses are stated exactly
+as they appear in Lean:
+
+- `retractModule_embedModule` (hypothesis `spliceFree m`):
+  `retractModule (embedModule l m) = some (normModule m)`.
+- `embedModule_normModule` (no hypothesis): `embedModule l (normModule m) = embedModule l m`.
+- `embedModule_eq_iff` (hypotheses `spliceFree a` **and** `spliceFree b`): two modules have the
+  same image iff they have the same normal form. `embedModule_injective_of_norm` (both
+  `spliceFree` hypotheses, plus `normModule a = a` and `normModule b = b`) is the exact
+  injection on normal forms.
+- `normModule_normModule` (hypothesis `spliceFree m`): the normalization is idempotent.
+- `spliceFree_of_parseString` and `spliceFree_of_parseBytes`: **every module the fragment
+  parser accepts is splice-free.** The lexer emits an identifier token only when its first
+  character is a letter or `_`, and struct type fields are named only by identifier tokens.
+  So every `spliceFree` hypothesis above holds on parsed input, as in
+  `retractModule_embedModule_of_parseString`.
+
+The image, specified on the full side without running the retraction:
+
+- `inImageModule_iff`: `inImageModule y ↔ ∃ m, spliceFree m ∧ relocModule l y = embedModule l m`.
+  This is the image up to locations. `relocModule` replaces every location in the full AST
+  (all constructors, not only the fragment's) with `l`.
+- `range_embedModule_iff`: `(∃ m, spliceFree m ∧ embedModule l m = y) ↔ inImageModule y ∧
+  relocModule l y = y`. This is the exact image at one location.
+- `retractModule_isSome`: the retraction succeeds exactly when `inImageModule` holds.
+  `relocModule_of_retractModule` and `spliceFree_of_retractModule` describe what it returns.
+- `inImageModule_relocModule`: `inImageModule` does not depend on locations.
+- The instruction-level versions are `retractInstr_embedInstr` and `embedInstr_normInstr`.
+
+These give `retract ∘ embed = id` on normal forms. A future category of Wax subsets needs
+exactly this identity law for its inclusions; no category is defined here.
+
+## How each difference is handled
+
+| Difference | Inclusion | Retraction |
+| --- | --- | --- |
+| Source locations (`Loc`, `Located`, `Instr.mk` info, `Attribute.span`) | the given `l` everywhere | ignored |
+| Hints | `{}` | rejects any hint |
+| Attribute guard `#[…, if(c)]` | `none` | rejects a guard |
+| `exact` function import | `false` | rejects `true` |
+| `descriptor`/`describes` | `none` | rejects either |
+| Omitted block type | the empty function type, as upstream `blocktype` does | empty ↦ `none` |
+| Block parameter names | unnamed, as upstream `block_param_type` does | rejects names |
+| `br_table` default label | appended to the list, as upstream does | last element; rejects `[]` |
+| Function label | `(label, body)` pair | split |
+| Sugar (`while`, `x op= e`, `{x}` punning, `_ = e`) and value-type aliases | same constructor, not expanded | same constructor |
+| Literal spelling (`int`, `float`, string bytes) | kept as written | kept |
+| Struct field named `..` | outside the domain (`spliceFree`) | rejects splices |
+| Constructors outside the fragment (memories, tables, tags, exceptions, SIMD, stack switching, `match`, `dispatch`, paths, labelled arguments, descriptors, conditional compilation) | not in the image | `none` |
+
+Witnesses in `Thms.lean` check each rejection. One, `embed_block_omitted_eq_empty` with
+`block_omitted_ne_empty`, shows the one place where the inclusion is not injective.
+
+## Explicit `()` block type: incompatibility and fix
+
+The fragment AST distinguishes `do { … }` (`none`) from `do () { … }` (`some ⟨[], []⟩`).
+Upstream does not: `parser.mly` line 474 maps an omitted block type to the empty function type,
+and `typing.ml` infers results whenever they are empty. The fragment elaborator declares no
+results for `()`. As a result, `fn f() -> i32 { do () { 1 } }` is accepted by the `wax` 0.3.0
+release binary, with output byte-identical to `do { 1 }`, and rejected by `wax-lean`.
+`normModule` is the identification that upstream makes. Lowering statements therefore use
+`Wax.lower (normModule m)`. The mismatch was reported on #7679 and fixed in #7764 (merged): `desugar` now applies the same
+`normBlockType` identification. Against that implementation:
+- `lower_normModule` proves `Wax.lower (normModule m) = Wax.lower m`;
+- `lowerValid_normModule` proves the same for the validated lowering behind `toWasm`/`toWat`.
+
+Both assume `fieldAttrsPlain`: every attribute value is absent or a literal. `normModule` also
+normalizes instructions inside attribute values, which `desugar` leaves alone, and the lowering
+reads those values only as string literals.
+
+## Parser commutation
+
+Three kinds of result, kept apart:
+
+### 1. Universal, proved: the fragment as a projection of the full parser
+
+`parseViaFull s` runs `Full.parseString` (#7751) and then `retractModule`. This makes the
+fragment a certified projection of a single parser, and these hold **for every source**:
+- `parseViaFull_commutes`: on success the full parse retracts to the result. After location
+  erasure it is the inclusion of the result, and the result is splice-free.
+- `parseViaFull_ok_iff`: the projection accepts exactly the full parses in the image
+  (`inImageModule`).
+
+`parseBytesViaFull` is the byte form. `parseBytesViaFull s.toUTF8 = parseViaFull s`.
+
+### 2. Universal, stated but not proved: the legacy fragment parser
+
+`ParserSound Full.parseString` states that the legacy fragment parser `Wax.parseString` (#7679)
+commutes with the full parser on every source. `parserSound_iff` shows it equals
+`∀ s, ParserAgreesOn s`:
+- `ParserAgreesOn s`: `Wax.parseString s = .ok m → ∃ y, Full.parseString s = .ok y ∧
+  retractModule y = some (normModule m)`. Its source domain is exactly what the legacy parser
+  accepts.
+- `ParserCompleteOn s` is the converse. **Explicit restriction: it needs ASCII identifiers.**
+
+A general proof would have to relate two independent recursive-descent parsers, with different
+lexers and fuel schemes. The projection in (1) is the alternative: use `parseViaFull` as the
+fragment's front end, and keep the legacy parser as a differential oracle.
+
+**Byte vs UTF-8 domain.** `ParserAgreesOnBytes b` is the byte statement (`Wax.parseBytes`,
+`Full.parseBytes`). `parserAgreesOnBytes_iff`: on valid UTF-8 it is the string statement at the
+decoding. `parserAgreesOnBytes_of_invalid`: other bytes are outside the fragment's domain.
+
+### 3. Per source and per corpus: checked instances and findings
+
+These are evidence, not universal statements.
+- `checkParserAgrees` and `checkParserComplete` are proved sound (`checkParserAgrees_sound`,
+  `checkParserComplete_sound`), so each passing source is a proved instance.
+- `parseViaFull_of_check`: where the checker passes, the legacy parser equals the projection,
+  up to `normModule`.
+- `Fragment.Parse.Tests` checks the 14 `tests/wax/valid` programs this way, plus the non-ASCII
+  exception.
+
+An offline run over 834 files gave:
+
+| Corpus | Files | Fragment accepts | `ParserAgreesOn` fails | `ParserCompleteOn` fails |
+| --- | --- | --- | --- | --- |
+| `tests/wax` (valid and invalid) | 30 (3 not UTF-8) | 21 | 0 | 0 |
+| `tests/wax-full/cases` (#7697) | 410 (10 not UTF-8) | 171 | 0 | 1 (non-ASCII identifiers) |
+| upstream `.wax` files at `v0.3.0` | 394 | 166 | 0 | 1 (non-ASCII identifiers) |
+
+On all 358 accepted sources, `parseViaFull s = .ok (normModule m)`. The 13 files that are not
+UTF-8 were skipped: the string statement does not apply, and both byte front ends reject them.
+
+## Lowering commutation (pending)
+
+**Interface** (`Fragment.Lower`), against #7730 at `8964eb77`:
+- **Observation:** the repository's Core `Silmaril.Wasm.Module`.
+  - Fragment: `Wax.lower`, or `Wax.lowerValid`.
+  - Full: `Lower.lowerModule`, then the T3 resolver (#7744), then `Bridge.toCoreModule`
+    (#7760). The `Layout` (name section, import grouping, priorities) is dropped.
+- `LowerAgreesOn fullLower m` and `LowerValidAgreesOn` are per-module commutation, for every
+  full AST that retracts to `m`, whatever its locations. `LowerAgreesOn.valid` derives the
+  validated form.
+  - `loweringSound_iff`: `LoweringSound fullLower ↔ ∀ m, LowerAgreesOn fullLower m`.
+- **Confirmed by #7730** ([comment](https://github.com/hiloopai/silmaril-lean/pull/7730#issuecomment-7435663697)):
+  - `Lower.lowerModule (m : Module Loc) (opts : ModuleOptions := {}) : Except String Text.Module`
+    is stable. A change will be announced on #7730 with a compatibility alias.
+  - The default options flatten import blocks (`compactImports := false`). Fragment modules
+    declare no `#![feature]`, so they get no feature annotations. The default `Encoding` is left
+    to the resolver.
+  - Lane locations for the proofs:
+    - numeric and locals: `Elab.Body`, `Elab.Methods`, `Lower.Body`, `Lower.Methods`;
+    - control: `Elab.Control`, `Lower.Control`;
+    - calls: the interim `Elab.DirectCall`/`Lower.DirectCall`, until the calls lane (#7746)
+      replaces them. A proof over calls must therefore go through the registry's
+      `config`/`lanes`, not through a specific calls module.
+- **Common supported profile:** `inProfileModule`. It requires bodies in #7730's numeric,
+  locals, control and calls lanes, and excludes GC, strings, tail calls and `br_table`. On the
+  corpora above, 238 of the 358 fragment-accepted modules are in the profile, and 106 of those
+  lower and validate in the fragment.
+
+**Status:**
+- `LoweringSound`/`LowerAgreesOn` are definitions, and no theorem assumes them.
+- No commutation is proved yet. #7730 produces `Target.Text.Module`, which can be compared with
+  Core only after the T3 resolver (#7744) is wired.
+- Once it is, the plan is: first per-module checkers over the profile corpus (proved sound like
+  the parser checkers), then proofs lane by lane, starting with the numeric and locals lanes.
+
+`lower_normModule` (above) is the fragment-internal law that the lowering ignores `normModule`.
+
+## Not yet done
+
+- **The legacy parser law (2) is checked per source, not proved.** The projection (1) is the
+  proposed general route.
+- **Lowering commutation is not proved.** It waits on the T3 resolver (#7744).
+- **AST contract v2 (#7763)** is followed: import module names are bytes, embedded as UTF-8
+  (`moduleBytes`) and retracted only when valid UTF-8 (`moduleText`), as the fragment parser
+  requires.
+- `lower_normModule` assumes plain attribute values.
+
+## Checks
+
+```sh
+lake build --wfail Silmaril.Wasm.Wax.Full.Fragment.Thms
+bash scripts/check-layout.sh
+```

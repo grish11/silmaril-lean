@@ -1696,13 +1696,42 @@ result and reached state.
 
 `python3.13 -IB scripts/check-python-class-prepare.py <corpus> <output>`
 compares this phase with stock CPython 3.13.5 on the hash-verified prefix
-through line 26 and focused controls. The separate
-`check-python-prepared-class.py` differential feeds the real returned
-namespace into the checked body and then enters the retained `__new__`
-row with an already-bound test frame. The actual class statement on
-line 26 is still outside module-entry admission. Completing it requires
-connecting the phases and implementing live custom `__new__`/`__init__`
-dispatch, failure-aware publication, and the later class attribute write.
+through line 26 and focused controls.
+
+#### Live custom `__new__` up to its return
+
+After the empty-base class body succeeds, `ClassNew.run` takes the saved
+selection, class name, original ordered forwarded keywords and the same
+live namespace dictionary. It revalidates the selected direct stock-`type`
+subclass against the reached heap; a global rebind cannot change the
+selection, and stale or shadowed class metadata is refused. The admitted
+slot is the owner's retained `staticmethod` wrapping the original
+ordinary function. The descriptor gives no bound receiver; the stock
+allocation slot itself prepends the selected metaclass once. Name, empty
+bases and the namespace follow. As for prepare, the checked binder
+handles fixed positions, positional-only names, collisions, and a fresh
+scalar keyword collector where declared. The ordinary executor enters
+the resulting function, whose explicit `type.__new__` expression, if
+reached, uses the separate checked stock operation. The original
+namespace is neither substituted nor copied by the slot; stock
+`type.__new__` still copies it when it constructs the class.
+
+The boundary preserves the hook result and reached state. It recognizes
+a live class with the exact selected metaclass as eligible for init, and a
+known stock scalar as foreign. Other result types are returned with
+unchecked init routing. No init, fallback lookup, arbitrary descriptor
+replacement, or publication is performed, even for a foreign return.
+`runClassNew_project` relates the finite and ordinary runs including
+failures, returned values and event logs.
+
+`check-python-prepared-class.py` stages the byte-exact fixture prefix
+through live prepare, body and live custom new. The returned class needs
+init; it does not yet have `c`. `check-python-class-new.py` checks focused
+slot, failure, alias and refusal controls. The full statement still
+rejects at line 26: module entry does not compose these phases, and the
+next dispatch boundary is the returned object's `tp_init` with the same
+name, bases, dictionary and original keywords. The retained init body
+must support `self.c = 3` and finish successfully before publication.
 
 The body reuses the checked stock operands. Equality against a flat
 `tuple` display reads the left name, then evaluates the display's items
