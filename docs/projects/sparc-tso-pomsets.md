@@ -80,7 +80,7 @@ Status: **done** (checked, no `sorry`) or **open**.
 | 15b | §3.3 example `P_T_L(x)` for `L = [x:=3, y:=2]`; TSO pomset of `x := 1` | 15 | `Example33.*` | done |
 | 16 | §3.3.1 laws of parallel programming (`skip;c ≡ c`, assoc., `if`/`while` unfolding) | 15 | — | open |
 | 17 | §3.4 buffered states `Σ`, `≈`, footprints of actions, `◁`, `⟦Λ⟧*`, `ζ`, Prop. 3.8 `∥`, Prop. 3.9 ([footprint page](sparc-tso-footprints.md)) | 7 | `BState`, `BEntry`, `Act.footprint`, `seqFp`, `envFp`, `BState.Zeta`, `parFp`, `seqFp_assoc`, `mem_envFp_iff` | done |
-| 18 | Def. 3.4 footprint `⟦P⟧_Λ` (Act/Seq/Par), `Γ(P)` ([footprint page](sparc-tso-footprints.md)) | 6, 17 | — | next |
+| 18 | Def. 3.4 footprint `⟦P⟧_Λ` (Act/Seq/Par), `Γ(P)` ([footprint page](sparc-tso-footprints.md)) | 6, 17 | `Gamma`, `FP`, `pomsetFp`, `pomsetFp_single` | done |
 | 19 | Props. 3.5, 3.6, 3.10, 3.11, 3.15, Cors. 3.7, 3.12, 3.14, 3.16, Lemma 3.13 (SP shape, decomposition, characteristic, differential, read-off values) | 18 | — | open |
 | 20 | TSO executions `Exec(P)`, `Exec(p)`; IRIW, Dekker, Peterson | 15, 18 | — | open |
 | 21 | §3.5 fences as a command | 15 | — | open |
