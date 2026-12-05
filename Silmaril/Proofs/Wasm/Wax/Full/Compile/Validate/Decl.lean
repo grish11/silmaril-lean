@@ -445,6 +445,78 @@ theorem checkSeq_complete {is : List BInstr} (hf : ∀ i ∈ is, fragF0 i = true
 
 end Complete
 
+theorem ebind_ok {α β : Type} {x : Except String α} {f : α → Except String β} {b : β}
+    (h : (x >>= f) = .ok b) : ∃ a, x = .ok a ∧ f a = .ok b := by
+  cases hx : x with
+  | error e => rw [hx] at h; cases h
+  | ok a => rw [hx] at h; exact ⟨a, rfl, h⟩
+
+/-! ## `try_table` catch clauses -/
+
+theorem exnTag_ok {C : Ctx} {t : Nat} {ps : List BValType} (h : C.exnTag t = .ok ps) :
+    C.tagType? t = some (ps, []) := by
+  simp only [Ctx.exnTag] at h
+  split at h
+  · cases h; assumption
+  · simp [bad] at h
+  · simp [bad] at h
+
+theorem matchLabel_ok {C : Ctx} {ts : List BValType} {l : Nat} (h : C.matchLabel ts l = .ok ()) :
+    ∃ L, C.labels[l]? = some L ∧ C.subs ts L = true := by
+  unfold Ctx.matchLabel at h
+  obtain ⟨L, hL, h⟩ := ebind_ok h
+  have hlab : C.labels[l]? = some L := by
+    simp only [Ctx.label] at hL; split at hL <;> simp_all [bad, pure, Except.pure]
+  refine ⟨L, hlab, ?_⟩
+  cases hs : C.subs ts L
+  · simp [hs, bad] at h
+  · rfl
+
+theorem checkCatch_sound {C : Ctx} {c : Catch Spelling.binary} (h : C.checkCatch c = .ok ()) :
+    CatchT C c := by
+  cases c with
+  | «catch» t l =>
+    obtain ⟨ps, hp, h⟩ := ebind_ok h
+    obtain ⟨L, hL, hm⟩ := matchLabel_ok h
+    exact .catch (exnTag_ok hp) hL hm
+  | catchRef t l =>
+    obtain ⟨ps, hp, h⟩ := ebind_ok h
+    obtain ⟨L, hL, hm⟩ := matchLabel_ok h
+    exact .catchRef (exnTag_ok hp) hL hm
+  | catchAll l =>
+    obtain ⟨L, hL, hm⟩ := matchLabel_ok h
+    exact .catchAll hL hm
+  | catchAllRef l =>
+    obtain ⟨L, hL, hm⟩ := matchLabel_ok h
+    exact .catchAllRef hL hm
+
+theorem forM_catches {C : Ctx} : ∀ {cs : List (Catch Spelling.binary)},
+    cs.forM C.checkCatch = .ok () → ∀ c ∈ cs, CatchT C c
+  | [], _, _, hc => by cases hc
+  | c :: cs, h, c', hc => by
+    obtain ⟨u, h₁, h⟩ := ebind_ok (show (C.checkCatch c >>= fun _ => cs.forM C.checkCatch) = .ok () from h)
+    rcases List.mem_cons.mp hc with rfl | hc
+    · exact checkCatch_sound (by cases u; exact h₁)
+    · exact forM_catches h c' hc
+
+theorem checkCatch_complete {C : Ctx} {c : Catch Spelling.binary} (h : CatchT C c) :
+    C.checkCatch c = .ok () := by
+  cases h with
+  | «catch» ht hl hm | catchRef ht hl hm =>
+    simp [Ctx.checkCatch, Ctx.exnTag, Ctx.matchLabel, Ctx.label, ht, hl, hm, bind, Except.bind,
+      pure, Except.pure]
+  | catchAll hl hm | catchAllRef hl hm =>
+    simp [Ctx.checkCatch, Ctx.matchLabel, Ctx.label, hl, hm, bind, Except.bind, pure,
+      Except.pure]
+
+theorem forM_catches_complete {C : Ctx} : ∀ {cs : List (Catch Spelling.binary)},
+    (∀ c ∈ cs, CatchT C c) → cs.forM C.checkCatch = .ok ()
+  | [], _ => rfl
+  | c :: cs, h => by
+    show (C.checkCatch c >>= fun _ => cs.forM C.checkCatch) = .ok ()
+    rw [checkCatch_complete (h c (by simp)), forM_catches_complete (fun c' hc => h c' (by simp [hc]))]
+    rfl
+
 /-! ## Structured control: soundness on `fragF2` -/
 
 theorem blockSig_ok {C : Ctx} {bt : Option (BlockType Spelling.binary)} {sig : Sig}
@@ -471,11 +543,6 @@ theorem finish_sound {C : Ctx} {rs ys : List BValType} {ι : Init}
     cases pre with
     | nil => simpa using subs_matchesL hs
     | cons p pre => simp [stOf, vals, bad] at h
-
-theorem fragF1_of_fragF2 {i : BInstr} (h : fragF2 i = true)
-    (hb : ∀ l bt b, i ≠ .block l bt b) (hl : ∀ l bt b, i ≠ .loop l bt b)
-    (hi : ∀ l bt t e, i ≠ .if l bt t e) : fragF1 i = true := by
-  cases i <;> simp_all [fragF2]
 
 /-- The body of a block: the checker runs it from the block's parameters, checks its
 results, then continues with `k`. -/
@@ -542,6 +609,29 @@ theorem step_sound2 (i : BInstr) (hf : fragF2 i = true) {C : Ctx} {xs : List BVa
         cases hk
         exact ⟨pre, ps, a', rs, ι, .loop (blockSig_ok hb) hok, subs_matchesL hs, rfl,
           push_stOf _ _ _⟩
+  case tryTable l bt cs body =>
+    obtain rfl : l = () := rfl
+    simp only [checkInstr, bind, Except.bind] at h
+    cases hb : C.blockSig bt with
+    | error e => simp [hb] at h
+    | ok sig =>
+      obtain ⟨ps, rs⟩ := sig
+      simp only [hb] at h
+      cases hc : cs.forM C.checkCatch with
+      | error e => rw [hc] at h; cases h
+      | ok u =>
+        rw [hc] at h; dsimp only at h
+        cases h₁ : C.popTs ps (stOf xs ι) with
+        | error e => simp [h₁] at h
+        | ok s₁ =>
+          simp only [h₁] at h
+          obtain ⟨pre, a', rfl, hs, rfl⟩ := popTs_sound h₁
+          obtain ⟨⟨ι', hok⟩, hk⟩ := block_body_sound
+            (fun h => seq_sound2 body (by simpa [fragF2] using hf) h) h
+          cases hk
+          exact ⟨pre, ps, a', rs, ι,
+            .tryTable (blockSig_ok hb) (forM_catches (by cases u; exact hc)) hok,
+            subs_matchesL hs, rfl, push_stOf _ _ _⟩
   case «if» l bt t e =>
     obtain rfl : l = () := rfl
     simp only [fragF2, Bool.and_eq_true] at hf
@@ -798,6 +888,14 @@ theorem step_principal2 {C : Ctx} (L : C.SubLaws) {i : BInstr} (hf : fragF2 i = 
     refine ⟨_, ?_, matchesL_refl C _⟩
     simp only [checkInstr, bind, Except.bind, blockSig_of hb, popTs_complete L.refl hm]
     simp only [stOf_init, hc, hfin, pure, Except.pure, push_stOf]
+  case tryTable hc hb hok =>
+    obtain ⟨ys₀, hcs, hfin⟩ := body_principal L _
+      (fun ht => seq_principal2 (subLaws_withLabel L _) (by simpa [fragF2] using hf) ht
+        (matchesL_refl _ _)) hok
+    refine ⟨_, ?_, matchesL_refl C _⟩
+    simp only [checkInstr, bind, Except.bind, blockSig_of hb, forM_catches_complete hc,
+      popTs_complete L.refl hm]
+    simp only [stOf_init, hcs, hfin, pure, Except.pure, push_stOf]
   case «if» hb hok₁ hok₂ =>
     simp only [fragF2, Bool.and_eq_true] at hf
     obtain ⟨a₁, c, rfl, h₁, hc⟩ := matchesL_snoc_inv hm

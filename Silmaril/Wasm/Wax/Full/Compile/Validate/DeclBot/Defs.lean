@@ -30,8 +30,8 @@ the checker's state.
 
 `DeclBot.Thms` proves that the checker is sound for it on the fragment `fragF3`. That
 fragment is `fragF2` plus unreachable code, the stack-polymorphic instructions
-`unreachable`, `br`, `return`, `return_call*`, `throw` and `throw_ref`, and `br_on_null`.
-`br_table` has its rule here (`InstrB.brTable`), but its soundness proof is pending.
+`unreachable`, `br`, `br_table`, `return`, `return_call*`, `throw` and `throw_ref`,
+`br_on_null`, and `try_table` (closed under nesting).
 -/
 
 namespace Silmaril.Wasm.Wax.Full.Validate
@@ -83,8 +83,13 @@ inductive InstrB : Ctx → Init → BInstr → List Opd → List Opd → Init �
   /-- `br_table` over operand types that match every label (with `bot`, labels of
   different types can share an operand). -/
   | brTable {C : Ctx} {ι ls d a'} (hl : ∀ l ∈ d :: ls, ∃ L, C.labels[l]? = some L ∧ C.OMatchesL a' L)
-      (c : Opd) (hc : C.OMatches c .i32) (b' : List Opd) :
-      InstrB C ι (.brTable ls d) (a' ++ [c]) b' ι
+      (c : Opd) (hc : C.OMatches c .i32) (pre b' : List Opd) :
+      InstrB C ι (.brTable ls d) (pre ++ a' ++ [c]) b' ι
+  /-- `try_table`: the catch clauses are checked against the enclosing labels. -/
+  | tryTable {C : Ctx} {ι bt cs body ps rs ι' a'} (hb : C.blockSig? bt = some (ps, rs))
+      (hc : ∀ c ∈ cs, CatchT C c) (hm : C.OMatchesL a' ps)
+      (h : SeqOkB (C.withLabel rs) ι body (ps.map .val) rs ι') :
+      InstrB C ι (.tryTable () bt cs body) a' (rs.map .val) ι
   | brOnNullBot {C : Ctx} {ι l L a'} (hl : C.labels[l]? = some L) (hm : C.OMatchesL a' L)
       (o : Opd) (ho : o = .bot ∨ o = .botRef) :
       InstrB C ι (.brOnNull l) (a' ++ [o]) (L.map .val ++ [.botRef]) ι
@@ -120,7 +125,7 @@ def BodyB (C : Ctx) (nParams : Nat) (body : List BInstr) : Prop :=
 `br_on_null`, closed under `block`, `loop` and `if`. -/
 def fragF3Flat (i : BInstr) : Bool :=
   fragF1 i || match i with
-    | .unreachable | .br _ | .return | .returnCall _ | .returnCallRef _
+    | .unreachable | .br _ | .brTable .. | .return | .returnCall _ | .returnCallRef _
     | .returnCallIndirect .. | .throw _ | .throwRef | .brOnNull _ => true
     | _ => false
 
@@ -128,6 +133,7 @@ mutual
 def fragF3 : BInstr → Bool
   | .block _ _ b | .loop _ _ b => fragF3L b
   | .if _ _ t e => fragF3L t && fragF3L e
+  | .tryTable _ _ _ b => fragF3L b
   | i => fragF3Flat i
 
 def fragF3L : List BInstr → Bool

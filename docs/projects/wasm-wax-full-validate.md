@@ -119,7 +119,7 @@ How `Decl.Thms` relates checker acceptance to the judgement, from a reachable st
 
 | Fragment | Result | Condition |
 | --- | --- | --- |
-| `fragF2`: fixed-type, `nop`, `drop`, `select`, `local.*`, `br_if`, `ref.is_null`, `ref.as_non_null`, closed under `block`, `loop`, `if` | sound (`checkSeq_sound_structured`) | none |
+| `fragF2`: fixed-type, `nop`, `drop`, `select`, `local.*`, `br_if`, `ref.is_null`, `ref.as_non_null`, closed under `block`, `loop`, `if`, `try_table` | sound (`checkSeq_sound_structured`) | none |
 | `fragF2` | principal-result complete: accepted from any matching stack, and the result matches (`checkSeq_principal`) | `C.SubLaws` |
 | `fragF2` | accepted ⇔ some declarative type (`checkSeq_ok_iff`) | `C.SubLaws` |
 | `fragF0`: the fixed-type part | exact: same result (`checkSeq_iff`) | `C.sub` reflexive |
@@ -177,8 +177,15 @@ On `fragF3` the checker is **sound** for it:
 - `checkSeq_finish_sound`: a block body accepted from a reachable stack is typed;
 - `checkBody_sound`: an accepted function body is typed (`BodyB`).
 
-`fragF3` is `fragF2` plus unreachable code, `unreachable`, `br`, `return`, `return_call*`,
-`throw`, `throw_ref` and `br_on_null`. The proof runs backwards: every operand-type stack
+`fragF3` is `fragF2` plus unreachable code, `unreachable`, `br`, `br_table`, `return`,
+`return_call*`, `throw`, `throw_ref` and `br_on_null`, closed under nesting.
+
+For `br_table`, the proof shows that every listed label checks the same top operands
+(`sTop`, padded with `bot` below a polymorphic stack's bottom). `InstrB.brTable` then
+types those operands once, against every label. With bottom operands, labels of different
+types can share them (a `DeclTests` example). For `try_table`, every catch clause the
+checker accepts satisfies `CatchT` (`checkCatch_sound`), and conversely
+(`checkCatch_complete`). The proof runs backwards: every operand-type stack
 that the checker's result state stands for is reached from one its input state stands for.
 A polymorphic state stands for any prefix below its operands.
 
@@ -201,8 +208,8 @@ To make the proofs possible, `checkCovered` is split into `checkTypes`, `checkDe
 - that type definitions passing their checks imply `Wf` (a structural proof about
   `canonTable`);
 - completeness on unreachable code;
-- `br_table`, `try_table`, legacy `try`, the remaining `br_on_*` instructions, the
-  conversions and the descriptor casts;
+- legacy `try`, the remaining `br_on_*` instructions, the conversions and the
+  descriptor casts;
 - module-level completeness (`BodyB` ⇒ `checkModule`).
 
 ## Metadata, separate from validity
@@ -309,7 +316,7 @@ yet; → delegated.
 | Legacy `try`/`catch`/`catch_all` | ✓ | `rethrow` and `delegate` are not in the target syntax. |
 | Constant expressions | ✓ | Extended constants, GC allocation, conversions, immutable earlier globals. |
 | Module structure: imports, tables, globals, segments, exports, start | ✓ | |
-| Declarative typing of sequences, with soundness and completeness of `checkSeq` | ◐ | Structured code: sound and principal-complete. With unreachable code and the bottom types: sound, linked to `checkModule`. Completeness there, `br_table` and `try*` are next. |
+| Declarative typing of sequences, with soundness and completeness of `checkSeq` | ◐ | Structured code, including `try_table`: sound and principal-complete. With unreachable code and the bottom types, including `br_table`: sound, linked to `checkModule`. Completeness on unreachable code and legacy `try` are next. |
 | Agreement with `Validation.Check.validate?` on the common profile | ◐ | Checked differential (`CoreDiff`), with 0 disagreements on 140 modules; no theorem. |
 | `metadata.code.*` hints (placement, `call_targets` ≤ 100 %, ordinals) | ✓ | `checkMetadata`, kept separate from validity. |
 | Implementation limits (counts and sizes) | ✗ | |

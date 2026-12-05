@@ -632,6 +632,154 @@ theorem stepB_brOnNull {C : Ctx} {s s' : St} {l : Nat}
           simp only [St.pushOpd, St.push, hin₂, hin₁]
           exact .brOnNullBot hl hm o (hn rfl)
 
+/-! ## `br_table`: every label sees the same operands -/
+
+def sDrop1 (s : St) : St :=
+  match s.stk with
+  | _ :: r => { s with stk := r }
+  | [] => s
+
+def sHead (s : St) : Opd :=
+  match s.stk with
+  | o :: _ => o
+  | [] => .bot
+
+def sDropN (s : St) : Nat → St
+  | 0 => s
+  | k + 1 => sDrop1 (sDropN s k)
+
+/-- The top `k` operands, bottom first, with `bot` below a polymorphic stack's bottom. -/
+def sTop (s : St) : Nat → List Opd
+  | 0 => []
+  | k + 1 => sHead (sDropN s k) :: sTop s k
+
+theorem pop_eq {s s₁ : St} {o : Opd} (h : s.pop = .ok (o, s₁)) : o = sHead s ∧ s₁ = sDrop1 s := by
+  simp only [St.pop] at h
+  split at h
+  · rename_i o' r hs
+    cases h; simp [sHead, sDrop1, hs]
+  · rename_i hs
+    split at h
+    · cases h; simp [sHead, sDrop1, hs]
+    · cases h
+
+theorem popT_eq {C : Ctx} {t : BValType} {s s₁ : St} (h : C.popT t s = .ok s₁) :
+    s₁ = sDrop1 s ∧ C.OMatches (sHead s) t := by
+  simp only [Ctx.popT, bind, Except.bind] at h
+  cases hp : s.pop with
+  | error e => rw [hp] at h; cases h
+  | ok p =>
+    obtain ⟨o, s₂⟩ := p
+    obtain ⟨rfl, rfl⟩ := pop_eq hp
+    rw [hp] at h
+    cases ho : sHead s with
+    | bot => rw [ho] at h; simp only [pure, Except.pure, Except.ok.injEq] at h
+             exact ⟨h.symm, trivial⟩
+    | botRef =>
+      rw [ho] at h
+      cases t with
+      | ref r => simp only [pure, Except.pure, Except.ok.injEq] at h; exact ⟨h.symm, ⟨_, rfl⟩⟩
+      | _ => simp [bad] at h
+    | val u =>
+      rw [ho] at h
+      by_cases hs : C.sub u t = true
+      · simp only [hs, ite_true, pure, Except.pure, Except.ok.injEq] at h
+        exact ⟨h.symm, .inr hs⟩
+      · simp [hs, bad] at h
+
+theorem popTs_eq {C : Ctx} : ∀ {ts : List BValType} {s s₁ : St}, C.popTs ts s = .ok s₁ →
+    s₁ = sDropN s ts.length ∧ C.OMatchesL (sTop s ts.length) ts
+  | [], s, s₁, h => by
+    simp only [Ctx.popTs, List.foldr_nil] at h; cases h; exact ⟨rfl, trivial⟩
+  | t :: ts, s, s₁, h => by
+    rw [popTs_cons] at h
+    cases h₁ : C.popTs ts s with
+    | error e => rw [h₁] at h; cases h
+    | ok s₂ =>
+      rw [h₁] at h
+      obtain ⟨rfl, hm⟩ := popTs_eq h₁
+      obtain ⟨rfl, ht⟩ := popT_eq h
+      exact ⟨rfl, ht, hm⟩
+
+theorem popT_head {C : Ctx} {t : BValType} {s s₁ : St} (h : C.popT t s = .ok s₁) {xs : List Opd}
+    (hi : Inst s₁ xs) : Inst s (xs ++ [sHead s]) := by
+  have hs₁ := (popT_eq h).1
+  simp only [Ctx.popT, bind, Except.bind] at h
+  cases hp : s.pop with
+  | error e => rw [hp] at h; cases h
+  | ok p =>
+    obtain ⟨o', s₂⟩ := p
+    obtain ⟨rfl, rfl⟩ := pop_eq hp
+    rw [hs₁] at hi
+    exact (pop_back hp hi).1
+
+theorem popTs_top {C : Ctx} : ∀ {ts : List BValType} {s s₁ : St}, C.popTs ts s = .ok s₁ →
+    ∀ {xs : List Opd}, Inst s₁ xs → Inst s (xs ++ sTop s ts.length)
+  | [], s, s₁, h, xs, hi => by
+    simp only [Ctx.popTs, List.foldr_nil] at h; cases h; simpa [sTop] using hi
+  | t :: ts, s, s₁, h, xs, hi => by
+    rw [popTs_cons] at h
+    cases h₁ : C.popTs ts s with
+    | error e => rw [h₁] at h; cases h
+    | ok s₂ =>
+      rw [h₁] at h
+      have h₂ := popT_head h hi
+      have h₃ := popTs_top h₁ h₂
+      rw [(popTs_eq h₁).1] at h₃
+      simpa [sTop] using h₃
+
+/-- The arity loop of `br_table`: every listed label exists, has the default's arity, and
+its operand types can be popped. -/
+theorem brTable_loop {C : Ctx} {s₀ : St} {Ld : List BValType} :
+    ∀ {ls : List Nat} {u : PUnit},
+      (forIn ls PUnit.unit fun l (_ : PUnit) => do
+          let L ← C.label l
+          if (L.length != Ld.length) = true then do
+              bad "br_table labels differ in arity"
+              let _ ← C.popTs L s₀
+              pure (ForInStep.yield PUnit.unit)
+            else do
+              let _ ← C.popTs L s₀
+              pure (ForInStep.yield PUnit.unit) : BM PUnit) = .ok u →
+      ∀ l ∈ ls, ∃ L s₂, C.labels[l]? = some L ∧ L.length = Ld.length ∧ C.popTs L s₀ = .ok s₂
+  | [], _, _, l, hl => by cases hl
+  | l :: ls, u, h, l', hl' => by
+    rw [List.forIn_cons] at h
+    obtain ⟨r, hr, h⟩ := ebind_ok h
+    obtain ⟨L, hL, hr⟩ := ebind_ok hr
+    have hlab : C.labels[l]? = some L := by
+      simp only [Ctx.label] at hL; split at hL <;> simp_all [bad, pure, Except.pure]
+    split at hr
+    · obtain ⟨_, he, -⟩ := ebind_ok hr; cases he
+    · rename_i hlen
+      obtain ⟨s₂, hp, hr⟩ := ebind_ok hr
+      simp only [pure, Except.pure, Except.ok.injEq] at hr; subst hr
+      rcases List.mem_cons.mp hl' with rfl | hl'
+      · exact ⟨L, s₂, hlab, by simpa using hlen, hp⟩
+      · exact brTable_loop h l' hl'
+
+theorem stepB_brTable {C : Ctx} {s s' : St} {ls : List Nat} {d : Nat}
+    (h : checkInstr C s (.brTable ls d) = .ok s') : StepB C s (.brTable ls d) s' := by
+  simp only [checkInstr, checkFlat] at h
+  obtain ⟨s₀, h₀, h⟩ := ebind_ok h
+  obtain ⟨Ld, hLd, h⟩ := ebind_ok h
+  have hd : C.labels[d]? = some Ld := by
+    simp only [Ctx.label] at hLd; split at hLd <;> simp_all [bad, pure, Except.pure]
+  obtain ⟨u, hloop, h⟩ := ebind_ok h
+  obtain ⟨s₁, h₁, h⟩ := ebind_ok h
+  simp only [pure, Except.pure, Except.ok.injEq] at h; subst h
+  intro ys _
+  obtain ⟨_, -, -, hin₁, -⟩ := popTs_back h₁ (inst_self s₁)
+  obtain ⟨_, -, -, hin₀, -⟩ := popT_back h₀ (inst_self s₀)
+  have hx := popT_head h₀ (popTs_top h₁ (inst_self s₁))
+  refine ⟨[], s₁.stk.reverse ++ sTop s₀ Ld.length ++ [sHead s], ys, by simpa using hx, by simp, ?_⟩
+  rw [show s₁.kill.init = s.init by simp only [St.kill]; rw [hin₁, hin₀]]
+  refine .brTable (fun l hl => ?_) (sHead s) (popT_eq h₀).2 s₁.stk.reverse ys
+  rcases List.mem_cons.mp hl with rfl | hl
+  · exact ⟨Ld, hd, (popTs_eq h₁).2⟩
+  · obtain ⟨L, s₂, hL, hlen, hp⟩ := brTable_loop hloop l hl
+    exact ⟨L, hL, by rw [← hlen]; exact (popTs_eq hp).2⟩
+
 /-! ## Blocks and sequences -/
 
 theorem omatchesL_withLabel {C : Ctx} {l : List BValType} :
@@ -784,6 +932,33 @@ theorem step_back (i : BInstr) (hf : fragF3 i = true) {C : Ctx} {s s' : St}
   case refIsNull => exact stepB_refIsNull h
   case refAsNonNull => exact stepB_refAsNonNull h
   case brOnNull => exact stepB_brOnNull h
+  case brTable => exact stepB_brTable h
+  case tryTable l bt cs body =>
+    obtain rfl : l = () := rfl
+    simp only [checkInstr, bind, Except.bind] at h
+    cases hb : C.blockSig bt with
+    | error e => rw [hb] at h; cases h
+    | ok sig =>
+      obtain ⟨ps, rs⟩ := sig
+      rw [hb] at h; dsimp only at h
+      cases hc : cs.forM C.checkCatch with
+      | error e => rw [hc] at h; cases h
+      | ok u =>
+        rw [hc] at h; dsimp only at h
+        cases h₁ : C.popTs ps s with
+        | error e => rw [h₁] at h; cases h
+        | ok s₁ =>
+          rw [h₁] at h; dsimp only at h
+          obtain ⟨⟨ι', hok⟩, hk⟩ := body_back (C' := C.withLabel rs) (C := C) rfl
+            (fun h' => seq_back body (by simpa [fragF3] using hf) h') h
+          simp only [pure, Except.pure, Except.ok.injEq] at hk; subst hk
+          intro ys hy
+          obtain ⟨ys₁, rfl, hy₁⟩ := push_inst hy
+          obtain ⟨a', ha, hm, hin, -⟩ := popTs_back h₁ hy₁
+          refine ⟨ys₁, a', _, ha, rfl, ?_⟩
+          simp only [St.push, hin]
+          exact .tryTable (blockSig_ok hb) (forM_catches (by cases u; exact hc)) hm
+            (by simpa [stOf, hin] using hok)
   case select o =>
     cases o
     · exact stepB_select h
