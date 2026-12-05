@@ -25,3 +25,18 @@ should replace the direct `Conditions.configurations` call with
 mapping. The owner plan can continue to consume the returned representatives
 because satisfiability and outcome-vector deduplication remain exact. The
 representative order is preserved for isolated per-configuration lowering.
+
+`Conditions.PrunedGuarantees` is a separate composition contract. Its
+`FixedSound` assumption says that a suffix whose outcomes are fixed has one
+outcome for every completion. `prune_sound` and `prune_first` justify emitting
+the suffix's first mixed-radix configuration. `work_le_exhaustive` bounds the
+number of searched blocks by the exhaustive leaf count. `FirstUniqueVectors`
+states the parity target explicitly. When both searches finish, their first
+unique outcome vectors must be equal in this order.
+
+The exhaustive path rejects a product above its region-combination budget before
+searching. The pruned path can accept that product when fixed suffixes reduce
+search work, and returns a budget exit when the number of searched blocks exceeds
+its budget. The distinct-outcome cap remains the same. The contract is
+parameterized over fixed-outcome soundness and does not define or totalize
+`evalPartial`.
