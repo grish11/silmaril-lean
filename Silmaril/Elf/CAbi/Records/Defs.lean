@@ -50,6 +50,14 @@ structure Elf64_Nhdr where
   n_type : UInt32
   deriving DecidableEq, Repr
 
+/-- A raw `Elf64_Dyn`, 16 bytes: the signed `Elf64_Sxword d_tag`, then the 8-byte union
+`d_un` of `Elf64_Xword d_val` and `Elf64_Addr d_ptr`. The union is kept as its raw storage;
+`d_val` and `d_ptr` are the two readings, selected by the tag. -/
+structure Elf64_Dyn where
+  d_tag : Int64
+  d_un : UInt64
+  deriving DecidableEq, Repr
+
 namespace Wire
 
 /-- A leaf holding the low `width` bytes of a little-endian field. -/
@@ -139,6 +147,19 @@ def decode (bytes : Bytes) (offset : Nat := 0) : Option Elf64_Nhdr := do
   pure { n_namesz, n_descsz, n_type }
 
 end Elf64_Nhdr
+
+namespace Elf64_Dyn
+
+def byteSize : Nat := 16
+
+def encode (value : Elf64_Dyn) : Bytes := Wire.i64 value.d_tag ++ Wire.u64 value.d_un
+
+def decode (bytes : Bytes) (offset : Nat := 0) : Option Elf64_Dyn := do
+  let d_tag ← Wire.readI64 bytes offset
+  let d_un ← Wire.readU64 bytes (offset + 8)
+  pure { d_tag, d_un }
+
+end Elf64_Dyn
 
 /-- Symbol binding values with generic ABI semantics. -/
 inductive SymbolBinding where
@@ -256,7 +277,8 @@ structure NotePayload where
   /-- Bytes between the name and descriptor, retained even when nonzero. -/
   namePadding : Bytes
   descriptor : Bytes
-  /-- Bytes after the descriptor before the next 4-byte-aligned note. -/
+  /-- Bytes after the descriptor before the next aligned note (4-byte in `WellFormed` and
+  `decodeAligned4`; the declared alignment in `WellFormedAt` and `decodeAligned`). -/
   descriptorPadding : Bytes
 
 /-- Number of padding bytes in the four-byte profile shown in elf(5). -/
@@ -296,6 +318,75 @@ def NotePayload.decodeAligned4 (bytes : Bytes) (offset : Nat := 0) :
           descriptor := bytes.slice descStart header.n_descsz.toNat
           descriptorPadding := bytes.slice descEnd descPad }, next)
 
+/-- The note alignment a container declares. Linux and binutils accept 4 and 8 for ELF64
+notes, both with the 12-byte `Elf64_Nhdr`. The value comes from the enclosing section's
+`sh_addralign` or segment's `p_align`; it is not a property of the note bytes, and nothing
+here infers it. -/
+inductive NoteAlign where
+  | four
+  | eight
+  deriving DecidableEq, Repr
+
+def NoteAlign.bytes : NoteAlign → Nat
+  | .four => 4
+  | .eight => 8
+
+/-- binutils' reading of a declared alignment (`readelf`'s `process_notes_at`): values below
+4 are treated as 4, 4 and 8 are accepted, and any other value is rejected. -/
+def NoteAlign.ofDeclared (align : Nat) : Option NoteAlign :=
+  if align < 4 ∨ align = 4 then some .four
+  else if align = 8 then some .eight
+  else none
+
+/-- Bytes needed to round `position` up to a multiple of `align`. -/
+def alignPadding (align : NoteAlign) (position : Nat) : Nat :=
+  (align.bytes - position % align.bytes) % align.bytes
+
+/-- The descriptor's offset from the start of the note: binutils'
+`ELF_NOTE_DESC_OFFSET (namesz, align)`, the header and name rounded up to `align`. -/
+def noteDescOffset (align : NoteAlign) (namesz : Nat) : Nat :=
+  Elf64_Nhdr.byteSize + namesz + alignPadding align (Elf64_Nhdr.byteSize + namesz)
+
+/-- The next note's offset from the start of this one: binutils'
+`ELF_NOTE_NEXT_OFFSET (namesz, descsz, align)`. -/
+def noteNextOffset (align : NoteAlign) (namesz descsz : Nat) : Nat :=
+  noteDescOffset align namesz + descsz +
+    alignPadding align (noteDescOffset align namesz + descsz)
+
+/-- Lengths and paddings agree with the header under the declared alignment. Padding is
+measured from the start of the note, which the container places at an aligned offset; for
+`.four` this is `WellFormed` (`NotePayload.wellFormedAt_four` in `Thms`). -/
+def NotePayload.WellFormedAt (align : NoteAlign) (payload : NotePayload) : Prop :=
+  payload.name.len = payload.header.n_namesz.toNat ∧
+  payload.descriptor.len = payload.header.n_descsz.toNat ∧
+  payload.namePadding.len = alignPadding align (Elf64_Nhdr.byteSize + payload.name.len) ∧
+  payload.descriptorPadding.len =
+    alignPadding align (noteDescOffset align payload.name.len + payload.descriptor.len)
+
+instance (align : NoteAlign) (payload : NotePayload) : Decidable (payload.WellFormedAt align) := by
+  unfold NotePayload.WellFormedAt
+  infer_instance
+
+/-- Decode one note under a declared alignment. The caller supplies a buffer bounded to the
+note area and an `offset` at which the container's alignment holds. The returned offset is
+buffer-relative. `decodeAligned .four` is `decodeAligned4` (`decodeAligned_four` in `Thms`). -/
+def NotePayload.decodeAligned (align : NoteAlign) (bytes : Bytes) (offset : Nat := 0) :
+    Option (NotePayload × Nat) := do
+  let header ← Elf64_Nhdr.decode bytes offset
+  let namesz := header.n_namesz.toNat
+  let descsz := header.n_descsz.toNat
+  let nameStart := offset + Elf64_Nhdr.byteSize
+  let nameEnd := nameStart + namesz
+  let descStart := offset + noteDescOffset align namesz
+  let descEnd := descStart + descsz
+  let next := offset + noteNextOffset align namesz descsz
+  guard (next ≤ bytes.len)
+  pure ({ header
+          name := bytes.slice nameStart namesz
+          namePadding := bytes.slice nameEnd (descStart - nameEnd)
+          descriptor := bytes.slice descStart descsz
+          descriptorPadding := bytes.slice descEnd (next - descEnd) }, next)
+
 /-- The physical bytes of the header, payload and padding. -/
 def NotePayload.encode (payload : NotePayload) : Bytes :=
   payload.header.encode ++ payload.name ++ payload.namePadding ++ payload.descriptor ++
@@ -317,5 +408,8 @@ def Elf64_Rel.tableEntry (bytes : Bytes) (base byteLength index : Nat) : Option 
 
 def Elf64_Rela.tableEntry (bytes : Bytes) (base byteLength index : Nat) : Option Elf64_Rela :=
   readTableEntry (fun b o => Elf64_Rela.decode b o) Elf64_Rela.byteSize bytes base byteLength index
+
+def Elf64_Dyn.tableEntry (bytes : Bytes) (base byteLength index : Nat) : Option Elf64_Dyn :=
+  readTableEntry (fun b o => Elf64_Dyn.decode b o) Elf64_Dyn.byteSize bytes base byteLength index
 
 end Silmaril.Elf.CAbi.Records
