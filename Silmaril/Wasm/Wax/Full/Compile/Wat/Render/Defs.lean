@@ -550,17 +550,30 @@ def instrLines (d : Nat) : TInstr → Except String (List Line)
       pure (annots.map (⟨d, ·⟩) ++ (← instrLines d i))
     | _ => do pure (fillLines d (annots ++ items (← plain i)))
   | .ifAnnotation c th el => do
-    -- `If_annotation` in `output.ml`: each branch's instructions as compact items.
-    let thenDoc := Doc.list "@then" ((← instrsLines 0 th).map (Doc.atom ·.text))
+    -- `If_annotation` in `output.ml`: each branch's instructions as compact items, a
+    -- nested conditional as a nested compact list.
+    let thenDoc := Doc.list "@then" (← instrsDocs th)
     let elseDocs ← match el with
       | none => pure []
-      | some b => do pure [Doc.list "@else" ((← instrsLines 0 b).map (Doc.atom ·.text))]
+      | some b => do pure [Doc.list "@else" (← instrsDocs b)]
     pure ((Doc.list ("@if " ++ cond c) (thenDoc :: elseDocs)).lines d)
   | i => do pure (fillLines d (items (← plain i)))
 
 def instrsLines (d : Nat) : List TInstr → Except String (List Line)
   | [] => pure []
   | i :: is => do pure ((← instrLines d i) ++ (← instrsLines d is))
+
+/-- Instructions as compact items of a conditional branch: an instruction line is an
+atom; a nested conditional is a list, laid out by `Doc.lines`. -/
+def instrsDocs : List TInstr → Except String (List Doc)
+  | [] => pure []
+  | .ifAnnotation c th el :: is => do
+    let thenDoc := Doc.list "@then" (← instrsDocs th)
+    let elseDocs ← match el with
+      | none => pure []
+      | some b => do pure [Doc.list "@else" (← instrsDocs b)]
+    pure (Doc.list ("@if " ++ cond c) (thenDoc :: elseDocs) :: (← instrsDocs is))
+  | i :: is => do pure (((← instrLines 0 i).map (Doc.atom ·.text)) ++ (← instrsDocs is))
 
 def legacyCatchLines (d : Nat) : List (TIdx × List TInstr) → Except String (List Line)
   | [] => pure []
