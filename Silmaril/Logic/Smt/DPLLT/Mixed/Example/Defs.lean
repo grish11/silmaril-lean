@@ -11,8 +11,9 @@ The typed ground problem over integer constants `x`, `y` and a Boolean constant 
   `(x < y ∨ flag) ∧ (y < x + 1 ∨ flag) ∧ ¬flag`.
 
 It is stated twice: as `clausal`, three clauses over the atom table `x < y`, `flag`,
-`y < x + 1`, and as `problem`, the nonclausal assertion list that `Clausification.skeleton`
-clausifies. In both, the plain Boolean erasure is satisfiable, with both comparisons true and
+`y < x + 1`, and as `problem`, the nonclausal assertion list. The nonclausal list is clausified
+by `Clausification.Direct.encode` (kernel-evaluated) and by `Clausification.skeleton` (compiled
+only). In each, the plain Boolean erasure is satisfiable, with both comparisons true and
 `flag` false.
 
 The lemma `¬(x < y) ∨ ¬(y < x + 1)` needs integrality: `x = 0, y = 1/2` satisfies both
@@ -98,5 +99,24 @@ def weights : Arith.Certificate := .farkas [1, 1]
 
 /-- One RUP step deriving the empty clause from `¬flag`, the two clauses and the lemma. -/
 def refutation : List SAT.LRAT.Step := [.add 5 [] [3, 1, 2, 4]]
+
+/-! ## Direct clausification of `problem` -/
+
+/-- The direct encoding of `problem`, numbered as in `atoms`: variables `1, 2, 3` are `x < y`,
+`flag`, `y < x + 1`; variables `4` and `5` name the two disjunctions. Clauses `1`–`3` define
+gate `4`, clause `4` asserts it; clauses `5`–`8` do the same for gate `5`; clause `9` is `¬flag`. -/
+def directCnf : SAT.CNF :=
+  [[-4, 1, 2], [4, -1], [4, -2], [4], [-5, 3, 2], [5, -3], [5, -2], [5], [-2]]
+
+/-- One RUP step: `¬flag` (9) and gate `4` (4) give `x < y` (1); gate `5` (8) gives `y < x + 1` (5);
+the lemma (10) is then falsified. -/
+def directRefutation : List SAT.LRAT.Step := [.add 11 [] [9, 4, 1, 8, 5, 10]]
+
+/-- `y < x + 2`: the changed source replaces the second comparison with this one. -/
+def withinTwo : Formula :=
+  .app .lt (Fin.cases y fun _ => .app .add (Fin.cases x fun _ => Uflia.Term.integer 2))
+
+/-- The changed source: `y < x + 2` is consistent with `x < y` over the integers. -/
+def changed : Uflia.Problem signature := [mkOr below flag, mkOr withinTwo flag, mkNot flag]
 
 end Silmaril.Logic.Smt.DPLLT.Mixed.Example

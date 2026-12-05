@@ -228,6 +228,7 @@ PROOF_SOLVER_TARGETS := +Silmaril.Logic.Institution.Specification.Examples \
 	+Silmaril.Logic.Smt.DPLLT.Clausification.Adapter.Tests +Silmaril.Logic.Smt.DPLLT.Clausification.Uflia.Tests \
 	+Silmaril.Logic.Smt.DPLLT.Clausification.Adapter.Uflia.Examples \
 	+Silmaril.Logic.Smt.DPLLT.Clausification.Adapter.Uflia.Audits \
+	+Silmaril.Logic.Smt.DPLLT.Clausification.Direct.Tests +Silmaril.Logic.Smt.DPLLT.Mixed.Example.Audits \
 	+Silmaril.Logic.Smt.NelsonOppen +Silmaril.Logic.Smt.NelsonOppen.Examples \
 	+Silmaril.Logic.Smt.NelsonOppen.Audits \
 	+Silmaril.Logic.LinArith.Integer.Examples +Silmaril.Logic.LinArith.Integer.Audits
