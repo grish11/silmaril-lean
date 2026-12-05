@@ -149,4 +149,61 @@ theorem iriw_reader {x y : Loc} (hxy : x ≠ y) {a b c : Val} (hac : a ≠ c)
       (by simp [Footstep.seq, b₀.1, b₀.2, hyx.2.1, hyx.2.2, b₁.1, b₁.2, bf])
     cases this
 
+/-- The second read `x=c` of a reader `y=b → x=c` (`x ≠ y`), from an empty-buffer
+requirement, sees the last write to `x` in the environment before it, or requires
+`x : c` initially if that environment does not write `x`. -/
+theorem second_read {x y : Loc} (hxy : x ≠ y) {b c : Val} (E₀ E₁ E₂ : List (Loc × Val))
+    {s : Footstep Loc Val}
+    (hs : s ∈ seqFp (envFp E₀) (chainFp [(.read y b, E₁), (.read x c, E₂)]))
+    (hz : Zeta s.1) :
+    lastWrite (E₀ ++ E₁) x = some c ∨
+      (lastWrite (E₀ ++ E₁) x = none ∧ s.1 (.glob x) = some c) := by
+  simp only [chainFp] at hs
+  obtain ⟨s₀, h₀, t, ⟨X, ⟨ry, hry, e₁, he₁, -, rfl⟩, c', ⟨Y, ⟨rx, hrx, e₂, -, -, rfl⟩, u, hu,
+    -, rfl⟩, okX, rfl⟩, ok, rfl⟩ := hs
+  obtain rfl := unit_eq hu
+  have b₀ := envFp_buf h₀ x
+  have b₁ := envFp_buf he₁ x
+  obtain ⟨g₀, d₀⟩ := envFp_glob h₀ x
+  obtain ⟨g₁, d₁⟩ := envFp_glob he₁ x
+  have hyx : ry.1 (.glob x) = none ∧ ry.1 (.buf x) = none ∧ ry.2 = empty := by
+    rcases hry with rfl | ⟨k, rfl⟩ <;> simp [gl, bf, hxy]
+  rw [lastWrite_append]
+  rcases hrx with rfl | ⟨k, rfl⟩
+  · cases l₁ : lastWrite E₁ x with
+    | some v =>
+      left
+      have := compat_at okX (l := .glob x) (p := v) (q := c)
+        (by simp [Footstep.seq, hyx.2.2, g₁, l₁]) (by simp [Footstep.seq, gl, bf])
+      simp [this]
+    | none =>
+      have e₁x : e₁.1 (.glob x) = none := by
+        cases h : e₁.1 (.glob x) with
+        | none => rfl
+        | some _ =>
+          have := d₁.1 (by simp [h])
+          rw [← lastWrite_isSome, l₁] at this
+          cases this
+      cases l₀ : lastWrite E₀ x with
+      | some v =>
+        left
+        have := compat_at ok (l := .glob x) (p := v) (q := c)
+          (by simp [g₀, l₀])
+          (by simp [Footstep.seq, hyx.1, hyx.2.2, e₁x, g₁, l₁, gl, bf])
+        simp [this]
+      | none =>
+        right
+        have e₀x : s₀.1 (.glob x) = none := by
+          cases h : s₀.1 (.glob x) with
+          | none => rfl
+          | some _ =>
+            have := d₀.1 (by simp [h])
+            rw [← lastWrite_isSome, l₀] at this
+            cases this
+        refine ⟨rfl, ?_⟩
+        simp [Footstep.seq, e₀x, g₀, l₀, hyx.1, hyx.2.2, e₁x, g₁, l₁, gl, bf]
+  · have := hz x (BEntry.mk c (k + 1))
+      (by simp [Footstep.seq, b₀.1, b₀.2, hyx.2.1, hyx.2.2, b₁.1, b₁.2, bf])
+    cases this
+
 end Silmaril.Proofs.Semantics.SparcTso.Litmus
