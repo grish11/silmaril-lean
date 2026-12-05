@@ -8,7 +8,8 @@ import Silmaril.Proofs.SSA.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreTe
 Scope: closed syntax over `PreTest.TSig`, an **atomic** bound context `Γ`, and two
 terms, each given by its **own** request/test tree, a `Skel` read on its left
 side only (`T.term true`, `U.term true`):
-- requests `let x = r_p(x_i) in …` on an operand slot, with atom replies;
+- requests `let x = r_p(v) in …` on a typed `PreProd` symbolic operand `v` (a
+  slot, tuple, injection or pure generator application), with atom replies;
 - tests `case test(x) of inl _ => … | inr _ => …` of an available atom slot of
   the test sort, an input or an earlier reply;
 - leaves that are **symbolic values** (`VLeaf`): pure, test-free and
@@ -29,7 +30,8 @@ Method (`PreTestProofs.tree_read`, by induction on the total size):
   branches are compared; untouched tests stay where they are;
 - when neither tree exposes a test, both frontiers are requests or values. Two
   requests are **reflected**: the left request's pending tag occurs on the right
-  only at the same key and operand slot, with `p ≤ p'`; the continuations are
+  only at the same key and the same symbolic operand (equal codes at a separated
+  environment give equal symbolic values), with `p ≤ p'`; the continuations are
   read at a fresh canonical reply code. A request against a value contradicts
   the runs, and two values are read back by `PreProd`.
 

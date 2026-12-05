@@ -8,9 +8,9 @@ import Silmaril.Proofs.SSA.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreTe
 
 Scope: closed syntax over `PreTest.TSig`, an **atomic** bound context `Γ`, and two
 terms with a common skeleton `S : Skel Γ A` (`S.left`, `S.right`):
-- requests with the same key `k` and operand slot, and possibly different
-  ordered labels `p` (left) and `q` (right); each reply is an atom
-  (`trg k = a`), bound as a new slot;
+- requests with the same key `k` and symbolic operand `v` (a typed `PreProd`
+  symbolic value), and possibly different ordered labels `p` (left) and `q`
+  (right); each reply is an atom (`trg k = a`), bound as a new slot;
 - tests `case test(x) of inl _ => L | inr _ => R` of any available atom slot of
   the test sort: an input, **or the reply of any earlier request**. Tests and
   requests interleave in any finite pattern; a test decides which later

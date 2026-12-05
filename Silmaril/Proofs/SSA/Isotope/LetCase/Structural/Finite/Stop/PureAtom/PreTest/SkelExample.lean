@@ -29,19 +29,19 @@ local notation "Ref" => Refinement TEff.pure Γ₀ (Ordered.caseTheory T) Δ₁
 /-- Pruning the repeated test of `x` removes the unreachable leaf. -/
 theorem skel_pruned (l₁ l₁' l₂ l₂' : Lv) (inner : SK Γ₂) (s : Bool) :
     Equiv TEff.pure Γ₀ Δ₁ ((skel l₁ l₁' l₂ l₂' inner).term s)
-      ((Skel.req () l₁ l₁' 0 rfl () rfl (.test 0 rfl
-        ((Skel.req () l₂ l₂' 0 rfl () rfl inner).pruneSlot 0 true)
+      ((Skel.req () l₁ l₁' (.var 0 () rfl) () rfl (.test 0 rfl
+        ((Skel.req () l₂ l₂' (.var 0 () rfl) () rfl inner).pruneSlot 0 true)
         ((lf 0 0 rfl rfl : SK Γ₁).pruneSlot 0 false)) : SK Δ₁).term s) N := by
   have hv : HasType Sig Γ₀ Δ₁ (.bv 0) N := .bv
   exact .let₁ (.refl (.op (f := r (bif s then l₁ else l₁')) hv))
-    (test_prune (Γ := Γ₁) 0 rfl (Skel.req () l₂ l₂' 0 rfl () rfl inner : SK Γ₁) (lf 0 0 rfl rfl) s)
+    (test_prune (Γ := Γ₁) 0 rfl (Skel.req () l₂ l₂' (.var 0 () rfl) () rfl inner : SK Γ₁) (lf 0 0 rfl rfl) s)
 
 /-- **The unreachable branch is not compared**: with ordered labels, the left term
 refines the right one, although the unreachable leaves `x` and `y` are unrelated. -/
 theorem good_ref {l₁ l₁' l₂ l₂' : Lv} (h₁ : l₁ ≤ l₁') (h₂ : l₂ ≤ l₂') :
     Ref (skel l₁ l₁' l₂ l₂' good).left (skel l₁ l₁' l₂ l₂' good).right N := by
-  have mono : (Skel.req () l₁ l₁' 0 rfl () rfl (.test 0 rfl
-      ((Skel.req () l₂ l₂' 0 rfl () rfl good).pruneSlot 0 true)
+  have mono : (Skel.req () l₁ l₁' (.var 0 () rfl) () rfl (.test 0 rfl
+      ((Skel.req () l₂ l₂' (.var 0 () rfl) () rfl good).pruneSlot 0 true)
       ((lf 0 0 rfl rfl : SK Γ₁).pruneSlot 0 false)) : SK Δ₁).Mono := by
     simp [Skel.Mono, Skel.pruneSlot, good, lf]
     exact ⟨h₁, h₂⟩
