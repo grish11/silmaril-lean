@@ -17,6 +17,8 @@ A single-action slice of the correspondence between the FIFO TSO machine
   number of buffered writes to `x` and `v` is the newest of them (`v₀` when `n = 0`).
 * `FpStep a σ σ'`: some footstep `(σ₀, τ) ∈ ⟦a⟧` has `σ₀ ⊆ σ` (`BState.Sub`) and
   `σ' = [σ|τ]`.
+* `tagEvents t₁ t₂ τ` runs an event order `τ` of `P₁ ∥ P₂` with `P₁` on thread `t₁` and
+  `P₂` on thread `t₂`.
 * `encodeOn D m L` restricts `encode m L` to the locations in the finite set `D` (both
   `x` and `x̄`), so that it lies in the paper's `Σ` of finite states, as `Exec` requires.
 
@@ -67,5 +69,11 @@ def restrictTo (D : Finset Loc) (σ : BState Loc Val) : BState Loc Val :=
 /-- The thread's buffered state on the locations in `D`. -/
 def encodeOn (D : Finset Loc) (m : Loc → Val) (L : Buf Loc Val) : BState Loc Val :=
   restrictTo D (encode m L)
+
+/-- The machine trace of an event order `τ` of `P₁ ∥ P₂`: `P₁`'s events on thread `t₁`,
+`P₂`'s on thread `t₂`. -/
+def tagEvents {Tid : Type u} {P₁ P₂ : TPomset Loc Val} (t₁ t₂ : Tid) (τ : List (P₁.E ⊕ P₂.E)) :
+    List (Tid × Act Loc Val) :=
+  τ.map (Sum.elim (fun a => (t₁, P₁.label a)) fun b => (t₂, P₂.label b))
 
 end Silmaril.X86.MemoryModel.SparcTsoFifo

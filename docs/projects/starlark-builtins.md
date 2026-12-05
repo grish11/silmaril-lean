@@ -132,9 +132,8 @@ rather than Go's `{...}`. The depth and traversal budgets also apply to
 keys and values, and both contribute to the quoted-input allowance. A key
 or value without checked text support remains a first reached fault.
 
-Go sets also use the table's insertion chain. The checked library has a
-[storage and heap prerequisite](#ordered-set-storage-prerequisite), but
-no checked source constructor or set rendering.
+Go sets also use the table's insertion chain. The checked library has an
+[opt-in constructor](#opt-in-set-constructor), but no set rendering.
 [Source and oracle controls](../../scripts/starlark/unicode/README.md#aggregate-interpolation-fields)
 
 ### Ordered set storage prerequisite
@@ -157,7 +156,7 @@ reached-state behavior. The inherited hash/probe profile admits scalars
 and supported tuple keys, and admits supported text keys with a supplied
 hash seed. The detached model does not mutate the runtime heap.
 
-The [host-only heap layer](../../Silmaril/Languages/Starlark/Lists/GoSet/Runtime/Thms.lean)
+The [heap allocator](../../Silmaril/Languages/Starlark/Lists/GoSet/Runtime/Thms.lean)
 projects omitted, list, or tuple operands from the reached state. Its
 seed-free scalar-key profile admits `None`, Booleans, integers, and floats.
 List, dictionary, set, and range keys fault as unhashable; other key
@@ -172,17 +171,38 @@ in that order. No code can edit a published set through the generic cell
 edit, and the new layer does not acquire a language iterator or expose
 methods, general set operators, or rendering.
 
-Pinned Go evaluates arguments before the constructor checks for keywords,
-then positional count, then whether the operand is iterable. It inserts
-members in yield order and stops on the first key fault. This slice begins
-with the already-prepared optional operand; neither the call nor an opt-in
-Lean source profile is wired yet.
-[Pinned constructor](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L998-L1015) · [Pinned call checks](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/unpack.go#L205-L235) · [Heap oracle](../../scripts/starlark/unicode/README.md#host-set-heap)
+[Storage rules and proofs](../../Silmaril/Languages/Starlark/Lists/GoSet/Thms.lean) · [Storage oracle](../../scripts/starlark/unicode/README.md#ordered-set-storage) · [Heap oracle](../../scripts/starlark/unicode/README.md#host-set-heap)
 
-`ExecFileOptions` with zero options rejects references to the Go universal
-`set`; `FileOptions{Set: true}` admits it, as does the pinned default of
-legacy `ExecFile`. The checked frontend still has no universal `set`.
-[Pinned resolver](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/resolve/resolve.go#L438-L447) · [Storage rules and proofs](../../Silmaril/Languages/Starlark/Lists/GoSet/Thms.lean) · [Oracle reproduction](../../scripts/starlark/unicode/README.md#ordered-set-storage)
+### Opt-in set constructor
+
+`Frontend.Module.runUtf8 source (profile := { set := true })` admits the
+stock `set` value; the default still rejects an unbound `set`. The flag
+only affects the universal lookup after lexical resolution rules out a
+shadowing binding. The builtin can be aliased and called through that alias.
+This matches the gate of pinned modern Go's `ExecFileOptions` with
+`FileOptions{Set: true}` (legacy `ExecFile` has a different default).
+[Pinned resolver](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/resolve/resolve.go#L438-L447)
+
+The ordinary call rules evaluate the callee and admitted argument expressions
+in order and expand admitted spreads before builtin dispatch. The constructor
+then rejects the first keyword, checks for at most one positional operand,
+and only then projects it from the reached heap. An earlier argument fault
+wins over these checks. The independent `Invokes` rules compose with the
+ordered argument and expansion rules and the heap allocator's `Allocates`
+judgment; `invokes_iff_invoke` includes the full result and state, and
+`invoke_set_error_preserves` rules out any edit by a failed constructor.
+The module returns the restored residual state without publication on error.
+[Pinned constructor](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L998-L1015) · [Pinned call checks](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/unpack.go#L205-L235)
+
+Only omitted, list and tuple constructor operands, the scalar-key profile,
+and at most 1,024 input occurrences are checked. Go accepts additional
+iterables and keys and has no such occurrence bound. The differential
+oracle executes unchanged source under both implementations and compares
+**individual ordered members** through host observation, not whole-set
+text or language iteration. It uses Go's partial globals only to observe
+effects on an error, not as a Lean publication model. Set mutation, language
+iteration, operators, and rendering are outside this profile.
+[Source and oracle controls](../../scripts/starlark/unicode/README.md#opt-in-source-set-constructor)
 
 ### Aggregate interpolation fields
 

@@ -252,6 +252,15 @@ private theorem formatAtAction (template : Array UInt8) (actual : Actual) :
   have rendered (heap : Heap) := actionExcept (Builtins.formatQuery heap template actual)
   exact ⟨fun state bindings => (rendered state.heap).1 state bindings, fun state => (rendered state.heap).2 state⟩
 
+private theorem setAllocateAction (operand : Option Value) : FrameAction (GoSet.Runtime.allocate operand) := by
+  constructor
+  · intro state bindings
+    simp only [GoSet.Runtime.allocate, rebind]
+    split <;> rfl
+  · intro state
+    unfold GoSet.Runtime.allocate
+    split <;> exact ⟨rfl, rfl⟩
+
 private theorem builtinAction (id : Builtin) (actual : Actual) :
     FrameAction (Builtins.invoke id actual) := by
   have truthAction (value : Value) : FrameAction (Iteration.truth value) := by
@@ -281,6 +290,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
       | bool => exact actionPure _
       | list => exact actionAllocate _
       | tuple => exact actionAllocateTuple _
+      | set => exact setAllocateAction none
       | listClear => exact actionBind (editListAction _ _) fun () => actionPure _
       | listPop => exact popListAtAction _ none
       | dictClear => exact actionBind (editAction _ _) fun () => actionPure _
@@ -336,6 +346,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
         | type => exact actionPure _
         | list => exact actionBind (itemsAction _ _) actionAllocate
         | tuple => exact actionBind (itemsAction _ _) actionAllocateTuple
+        | set => exact setAllocateAction (some value)
         | range => exact actionExcept _
         | abs =>
           cases value with

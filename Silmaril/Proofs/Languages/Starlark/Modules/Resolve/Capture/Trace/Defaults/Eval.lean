@@ -65,7 +65,7 @@ theorem evaluated_length {globals : List String} {state final : State}
 
 private theorem defaults_step {globals : List String} {defined : List PlainPositionalDefault}
     (accepted : ∀ item ∈ defined, Initializer globals item.source)
-    (translated : ∀ item ∈ defined, resolveTracked ⟨[], globals⟩ item.source = .ok (item.value, item.reads))
+    (translated : ∀ item ∈ defined, resolveTracked ⟨[], globals, {}⟩ item.source = .ok (item.value, item.reads))
     (state : State) :
     ∃ out, Evaluates globals state (defined.map PlainPositionalDefault.source)
       (defined.map PlainPositionalDefault.value) out ∧
@@ -100,13 +100,13 @@ theorem evaluates_from_source {globals : List String} {source : List (String × 
     (admitted : ∀ item ∈ source, Initializer globals item.2) :
     ∃ defined : List PlainPositionalDefault,
       defined.map (fun item => (item.name, item.source)) = source ∧
-      (∀ item ∈ defined, resolveTracked ⟨[], globals⟩ item.source = .ok (item.value, item.reads)) ∧
+      (∀ item ∈ defined, resolveTracked ⟨[], globals, {}⟩ item.source = .ok (item.value, item.reads)) ∧
       ∀ state, ∃ out, Evaluates globals state (source.map Prod.snd)
         (defined.map PlainPositionalDefault.value) out ∧
         (∀ value next, out = .ok value next → Preserves state next) := by
   have static : ∃ defined : List PlainPositionalDefault,
       defined.map (fun item => (item.name, item.source)) = source ∧
-      (∀ item ∈ defined, resolveTracked ⟨[], globals⟩ item.source = .ok (item.value, item.reads)) := by
+      (∀ item ∈ defined, resolveTracked ⟨[], globals, {}⟩ item.source = .ok (item.value, item.reads)) := by
     induction source with
     | nil => exact ⟨[], rfl, by simp⟩
     | cons head rest ih =>

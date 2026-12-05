@@ -1635,14 +1635,44 @@ Custom base metaclasses, general tuples of classes, missing module lookup,
 reserved keys other than `__module__`, descriptors and broader attribute
 lookup or call binding remain outside this profile.
 
-The hash-verified `testclasses3.py` prefix now retains the explicit return
+The hash-verified `testclasses3.py` prefix retains the explicit return
 on line 16 and all three definitions through line 24. The full fixture
-still rejects at `class C(metaclass=M2, x=5)`. Internal raw-body tests use
-caller-supplied scalar dictionaries, not the fixture's prepared namespace.
-That actual namespace also has `__qualname__`, `__firstlineno__` and
-`__static_attributes__ = ()`; it is not a supported input to the checked
-call. Prepared namespace construction and custom hook/keyword dispatch
-remain separate prerequisites.
+still rejects at `class C(metaclass=M2, x=5)`.
+
+#### Body phase on a reached prepared dictionary
+
+`PreparedClass.check?` checks the body of a located, direct module-level
+class with no decorators or base operands. `source_ast.py` supplies the
+actual declaration line, and the declaration name is the qualname in
+this profile. Only `pass` and at most 32 scalar assignments are supported;
+there are no methods, cells, computed expressions or annotations. This
+phase does not evaluate header keywords or acquire a namespace.
+
+Given an already reached exact dictionary, the body reads `__name__`
+from it before consulting globals. It writes `__module__`, `__qualname__`
+and `__firstlineno__` before the body, and `__static_attributes__ = ()`
+only after normal completion. It writes into the same dictionary, keeping
+key order on replacement and retaining reached writes on failure. The
+empty stock tuple can coexist with checked scalar subscript writes on this
+namespace. Reference-bearing exec dictionaries and general mappings are
+outside the profile.
+
+The explicit stock `type.__new__` path accepts this metadata-bearing
+namespace with empty bases. The checked copy retains `__firstlineno__`
+and the empty tuple, moves `__qualname__` to separate class metadata,
+and leaves the original ordered dictionary unchanged and live. This is
+not a mapping-proxy API or a model of all type-generated attributes.
+No destination is published by either phase.
+
+`python3.13 -IB scripts/check-python-prepared-class.py <corpus> <output>`
+compares the hash-verified prefix through line 26 in stock CPython 3.13.5
+with the separated body and raw rows in Lean. The Lean test enters the
+retained `__prepare__` and `__new__` code with already-bound frames and
+uses the same reached dictionary throughout; it does not implement their
+calls. The next cutoff is still the actual class statement on line 26:
+header keyword processing and the live `__prepare__` invocation/binding
+must precede the body. Custom new/init dispatch, publication through the
+class statement, and the later class attribute write are not enabled.
 
 The body reuses the checked stock operands. Equality against a flat
 `tuple` display reads the left name, then evaluates the display's items
