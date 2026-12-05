@@ -1076,13 +1076,19 @@ def prepareStarredCall (session : Session) (callee : String) (spread : Sum Strin
 
 /-- For an actual resolved function, exact int/bool/None have no iteration
 protocol. Keep the structured error instead of inventing a live qualname. -/
-def protectedStarredNonList (table : CodeTable) (selected argument : Value) : Completion :=
+def protectedStarredNonListWith (table : CodeTable)
+    (eligible : ∀ {layout}, Core.Closure.Dispatch.Definition Core.Closure.Executor.Body layout → Bool)
+    (selected argument : Value) : Completion :=
   match selected, argument.scalar? with
   | .function closure, some scalar =>
     match Core.Closure.Dispatch.resolve table closure.code with
-    | .ok _ => .raised (.starredArgumentNotIterable closure scalar)
+    | .ok definition =>
+      if eligible definition then .raised (.starredArgumentNotIterable closure scalar) else .scalarProfile
     | .error fault => .codeFault fault
   | _, _ => .scalarProfile
+
+def protectedStarredNonList (table : CodeTable) (selected argument : Value) : Completion :=
+  protectedStarredNonListWith table (fun _ => true) selected argument
 
 def prepareProtectedStarredDiscard (session : Session) (table : CodeTable) (callee : String)
     (spread : Sum String Core.Module.Value) : Except Completion Invocation :=
