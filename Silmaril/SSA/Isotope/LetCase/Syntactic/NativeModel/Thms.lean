@@ -20,15 +20,19 @@ For the native distributive Freyd category `valueInclusion pe`
   cases:
   - `extend_mk` and `bind_mk`: `extend` and `bind` on classes are the
     classes of `let₁ a (pair x₁ x₀)` and `let₁ a (let₁ (pair x₁ x₀) g)`;
-  - `denote_unit`, `denote_op`, `denote_inl`, `denote_inr`, `denote_abort`
-    and `denote_let₁`;
+  - `pair_mk`: sequential pairing of classes is the class of `pair a b`, for
+    arbitrary (possibly effectful) `a` and `b`, run left to right;
+  - `denote_unit`, `denote_op`, `denote_inl`, `denote_inr`, `denote_abort`,
+    `denote_let₁`, `denote_pair` and `denote_let₂`. For `let₂`,
+    `map_envPairHom` identifies the environment repacking with the native
+    associator, then the whiskered inverse associator;
   - `denote_bv`: a bound variable denotes the class of its projection path
     `boundVarTm`;
   - `denote_fv_pure`: a free variable denotes a pure class.
 
 Not yet proved, and needed for `TypingCoherent` and the reflection bridge:
-the `pair`, `let₂` and `case` derivation cases, which need the distributor and
-the inverse coproduct comparison of `J`, and the canonical packing theorem
+the `case` derivation case, which needs the inverse value distributor and the
+inverse coproduct comparison of `J`, and the canonical packing theorem
 `denote d = [pack t]` for every derivation, with its free-context packing.
 -/
 
@@ -117,6 +121,25 @@ theorem bind_mk {R A B : Value τ Φ pe} (a : Carrier Φ R.obj.ty A.obj.ty)
   rw [extend_mk]
   exact Quotient.sound (Refinement.equiv (NativeModelProofs.bind_term pe a.2 g.2))
 
+/-- **Sequential pairing on classes is the class of `pair a b`.** -/
+theorem pair_mk {R A B : Value τ Φ pe} (a : Carrier Φ R.obj.ty A.obj.ty)
+    (b : Carrier Φ R.obj.ty B.obj.ty) :
+    LetIter.ProofRelevant.Semantics.Categorical.pair (valueInclusion pe)
+        (Quotient.mk _ a : R.obj ⟶ A.obj) (Quotient.mk _ b : R.obj ⟶ B.obj) =
+      Quotient.mk _ ⟨.pair a.1 b.1, .pair a.2 b.2⟩ := by
+  change extend (valueInclusion pe) (Quotient.mk _ a : R.obj ⟶ A.obj) ≫
+    (extend (valueInclusion pe) (Quotient.mk _ ⟨.let₁ fstTm (Tm.underBinder b.1),
+        .let₁ fstTm_hasType (HasType.underBinder b.2)⟩ : (R ⊗ A).obj ⟶ B.obj) ≫
+      (valueInclusion pe).map (CartesianMonoidalCategory.lift
+        (CartesianMonoidalCategory.fst (R ⊗ A) B ≫ CartesianMonoidalCategory.snd R A)
+        (CartesianMonoidalCategory.snd (R ⊗ A) B))) = _
+  have h₂ := extend_mk pe (R := R ⊗ A) (A := B)
+    ⟨.let₁ fstTm (Tm.underBinder b.1), .let₁ fstTm_hasType (HasType.underBinder b.2)⟩
+  rw [extend_mk]
+  erw [h₂]
+  rw [lift_eq_liftValue]
+  exact Quotient.sound (Refinement.equiv (NativeModelProofs.pair_term pe a.2 b.2))
+
 /-! ## Atomic derivation cases -/
 
 variable {ν : Type} [DecidableEq ν]
@@ -183,6 +206,47 @@ theorem denote_let₁ {Γ : Ctx ν τ} {n : Nat} {β : BoundCtx τ n} {a : Tm ν
   change _ = LetIter.ProofRelevant.Semantics.Categorical.bind J (denote J M ha)
     ((α_ (ctxObj M Γ).obj (boundObj M β).obj ((nativeTypeModel (τ := τ) (Φ := Φ) pe).obj A).obj).hom ≫ denote J M hb)
   rw [associator_comparison]
+  rfl
+
+theorem denote_pair {Γ : Ctx ν τ} {n : Nat} {β : BoundCtx τ n} {a b : Tm ν Φ n} {A B : τ}
+    (ha : Derivation Φ Γ β a A) (hb : Derivation Φ Γ β b B) :
+    denote J M (.pair ha hb) =
+      LetIter.ProofRelevant.Semantics.Categorical.pair J (denote J M ha) (denote J M hb) := by
+  change _ ≫ (valueInclusion pe).map (Iso.refl _).inv = _
+  rw [Iso.refl_inv, CategoryTheory.Functor.map_id, Category.comp_id]
+
+theorem associator_inv_comparison (X Y Z : Value τ Φ pe) :
+    (α_ X.obj Y.obj Z.obj).inv = (valueInclusion pe).map (α_ X Y Z).inv := by
+  refine Iso.inv_ext ?_
+  rw [associator_comparison]
+  exact congrArg InducedWideCategory.Hom.hom (α_ X Y Z).hom_inv_id
+
+omit [DecidableEq ν] in
+/-- The environment repacking of `let₂` is the native associator, then the
+whiskered inverse associator. -/
+theorem map_envPairHom {Γ : Ctx ν τ} {n : Nat} (β : BoundCtx τ n) (A B : τ) :
+    (valueInclusion pe).map (LetIter.Semantics.Categorical.envPairHom M Γ β A B) =
+      (α_ (ctxObj M Γ).obj (boundObj M β).obj (nativeObj pe A ⊗ nativeObj pe B).obj).hom ≫
+        (ctxObj M Γ).obj ◁
+          (α_ (boundObj M β).obj (nativeObj pe A).obj (nativeObj pe B).obj).inv := by
+  rw [associator_comparison, associator_inv_comparison]
+  exact congrArg (_ ≫ ·) (whiskerLeft_comparison pe _ _).symm
+
+theorem denote_let₂ {Γ : Ctx ν τ} {n : Nat} {β : BoundCtx τ n} {a : Tm ν Φ n}
+    {c : Tm ν Φ (n + 2)} {A B C : τ} (ha : Derivation Φ Γ β a (product A B))
+    (hc : Derivation Φ Γ ((β.snoc A).snoc B) c C) :
+    denote J M (.let₂ ha hc) =
+      LetIter.ProofRelevant.Semantics.Categorical.bind J (denote J M ha)
+        ((valueInclusion pe).map (LetIter.Semantics.Categorical.envPairHom M Γ β A B) ≫
+          denote J M hc) := by
+  rw [denote]
+  have h : (valueInclusion pe).map (𝟙 (LetIter.Semantics.Categorical.envObj
+      (nativeTypeModel (τ := τ) (Φ := Φ) pe) Γ β) ⊗ₘ
+        ((nativeTypeModel (τ := τ) (Φ := Φ) pe).productIso A B).hom) = 𝟙 _ := by
+    rw [← CategoryTheory.Functor.map_id]
+    exact congrArg _ (MonoidalCategory.id_tensorHom_id _ _)
+  rw [h]
+  erw [Category.id_comp]
   rfl
 
 theorem denote_fv_pure {Γ : Ctx ν τ} {n : Nat} {β : BoundCtx τ n} {x : ν} {A : τ}
