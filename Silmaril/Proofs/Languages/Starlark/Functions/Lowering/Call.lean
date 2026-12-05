@@ -290,6 +290,15 @@ private theorem setPopAction (address : Address) : FrameAction (GoSet.popAt addr
     unfold GoSet.popAt
     split <;> first | exact ⟨rfl, rfl⟩ | exact (returns _).2 state
 
+private theorem setUnionAction (address : Address) (operand : Option Value) : FrameAction (GoSet.unionAt address operand) := by
+  constructor
+  · intro state bindings
+    simp only [GoSet.unionAt, rebind]
+    split <;> rfl
+  · intro state
+    unfold GoSet.unionAt
+    split <;> exact ⟨rfl, rfl⟩
+
 private theorem builtinAction (id : Builtin) (actual : Actual) :
     FrameAction (Builtins.invoke id actual) := by
   have truthAction (value : Value) : FrameAction (Iteration.truth value) := by
@@ -322,6 +331,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
       | set => exact setAllocateAction none
       | setClear => exact setClearAction _
       | setPop => exact setPopAction _
+      | setUnion => exact setUnionAction _ none
       | listClear => exact actionBind (editListAction _ _) fun () => actionPure _
       | listPop => exact popListAtAction _ none
       | dictClear => exact actionBind (editAction _ _) fun () => actionPure _
@@ -385,6 +395,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
           | _ => exact actionThrow _
         | any | all => exact quantifyAction _ _ _
         | setAdd | setDiscard | setRemove => exact setEditAction _ _
+        | setUnion => exact setUnionAction _ (some _)
         | listAppend => exact appendAction _ _
         | listExtend => exact extendAtAction _ _
         | listPop => exact popListAtAction _ (some value)

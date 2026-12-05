@@ -6,6 +6,7 @@ import Silmaril.Languages.Starlark.Lists.GoSet.Discard.Thms
 import Silmaril.Languages.Starlark.Lists.GoSet.Remove.Thms
 import Silmaril.Languages.Starlark.Lists.GoSet.Clear.Thms
 import Silmaril.Languages.Starlark.Lists.GoSet.Pop.Thms
+import Silmaril.Languages.Starlark.Lists.GoSet.Union.Thms
 public import Silmaril.Languages.Starlark.Functions.Builtins.Operational.Defs
 import Silmaril.Languages.Starlark.Lists.Iteration.Thms
 import Silmaril.Languages.Starlark.Binary64.Thms
@@ -256,6 +257,7 @@ theorem invoke_eq_of_invokes {state : State} {id : Builtin} {args : Actual} {out
   | setRemove ran => exact (GoSet.removes_iff ..).mp ran
   | setClear ran => exact (GoSet.clears_iff ..).mp ran
   | setPop ran => exact (GoSet.pops_iff ..).mp ran
+  | setUnionZero ran | setUnionOne ran => exact (GoSet.unions_iff ..).mp ran
   | listAppend ran => exact (appends_iff_appendAt ..).mp ran
   | listExtend ran => exact (extends_iff_extendAt ..).mp ran
   | listPopLast ran | listPopAt ran => exact (listPops_iff_popListAt ..).mp ran
@@ -317,6 +319,7 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
       | set => exact .setEmpty ((GoSet.Runtime.allocates_iff ..).mpr rfl)
       | setClear => exact .setClear ((GoSet.clears_iff ..).mpr rfl)
       | setPop => exact .setPop ((GoSet.pops_iff ..).mpr rfl)
+      | setUnion => exact .setUnionZero ((GoSet.unions_iff ..).mpr rfl)
       | listClear =>
         simp only [invoke, clearAt, runBind]
         exact .listClear ((clearEdits ..).mpr rfl)
@@ -431,6 +434,7 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
           rw [runBind]
           exact .tuple (reads_items .tuple state value)
         | set => exact .setOne ((GoSet.Runtime.allocates_iff ..).mpr rfl)
+        | setUnion => exact .setUnionOne ((GoSet.unions_iff ..).mpr rfl)
         | range => exact .rangeOne
         | any => exact .any (quantifies_quantify .any true state value)
         | all => exact .all (quantifies_quantify .all false state value)
