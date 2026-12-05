@@ -89,15 +89,6 @@ EXPECT_UNSUPPORTED = {
     # guards): not lowered by the combined lowering.
     "height.wax": (
         'unsupported (module): 26-41: not lowered yet: the branches of a conditional statement leave stacks of different heights (module lane)'),
-    # Owner-run plan not modelled: statement-level conditionals (#8128, #8133).
-    "siblings.wax": (
-        "unsupported (module): the combined output is invalid in a configuration (in a configuration of "
-        "the conditionals: function 1: type mismatch) after each configuration type-checked on its own; "
-        "owner-run selection is not implemented, so this is not decided (module lane)"),
-    "inner.wax": (
-        "unsupported (module): the combined output is invalid in a configuration (in a configuration of "
-        "the conditionals: function 1: type mismatch) after each configuration type-checked on its own; "
-        "owner-run selection is not implemented, so this is not decided (module lane)"),
 }
 
 # fixture -> the candidate's exact diagnostic line without `-D`, where the reference

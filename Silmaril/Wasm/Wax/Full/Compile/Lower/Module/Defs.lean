@@ -711,7 +711,13 @@ def lowerModule (m : Module Loc) (opts : ModuleOptions := {}) : Except String Te
   let cli := (opts.features.reverse.find? (·.1 == .customDescriptors)).map (·.2)
   let cd := customDescriptorsOn m opts
   Check.checkFeatures m declared (cli == some false) cd
-  let cfg := configWith (funcRefsOf flat cd) cd
+  let cfg0 := configWith (funcRefsOf flat cd) cd
+  -- With owner scopes, a statement-level `#[if]`'s branches are elaborated in their owner
+  -- runs' environments, as the field-level ones are lowered.
+  let cfg := match opts.owners with
+    | some os => { cfg0 with branchEnv := fun k side =>
+        (os.owner k side).bind fun sel => ((collectEnv (flattenSelected sel m)).toOption.map (·.2)) }
+    | none => cfg0
   -- The gc lowering reads the element-segment names and the `describes` clauses.
   let L : GC.LEnv :=
     { elems := env0.elems.map (·.1)

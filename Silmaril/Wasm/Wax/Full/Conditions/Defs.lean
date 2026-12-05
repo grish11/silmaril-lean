@@ -368,6 +368,77 @@ def constCond (b : Bool) : Cond := if b then .and [] else .or []
 def apply (vs : Vars) (ρ : Config) (m : Module Loc) : Module Loc :=
   mapModule (fun c => constCond (eval vs ρ c)) m
 
+/-- The direct sub-instructions of an instruction: operands and bodies, in source order
+(the positions `InstrDesc.mapInfo` maps). -/
+def instrChildren : InstrDesc Loc → List (Instr Loc)
+  | .block _ _ x2 => x2.desc
+  | .loop _ _ x2 => x2.desc
+  | .while_ _ x1 x2 x3 => [x1] ++ x2.toList ++ x3.desc
+  | .if_ _ _ x2 x3 x4 => [x2] ++ x3.desc ++ (((x4).map (·.desc)).getD [])
+  | .tryTable _ _ _ x3 => x3.desc
+  | .try_ _ _ x2 x3 x4 => x2.desc ++ x3.flatMap (·.2.desc) ++ (((x4).map (·.desc)).getD [])
+  | .tryCatch _ _ x2 x3 => x2.desc ++ x3.flatMap (fun | .mk _ _ _ b => b.desc)
+  | .unreachable => []
+  | .nop => []
+  | .hole => []
+  | .null => []
+  | .get _ => []
+  | .path _ _ => []
+  | .set _ _ x2 => [x2]
+  | .tee _ x1 => [x1]
+  | .call x0 x1 => [x0] ++ x1
+  | .tailCall x0 x1 => [x0] ++ x1
+  | .labelled _ x1 => [x1]
+  | .char _ => []
+  | .string _ _ => []
+  | .int _ => []
+  | .float _ => []
+  | .cast x0 _ => [x0]
+  | .castDesc x0 _ x2 => [x0] ++ [x2]
+  | .test x0 _ => [x0]
+  | .nonNull x0 => [x0]
+  | .struct _ x1 => x1.filterMap (·.2)
+  | .structDefault _ => []
+  | .structDesc x0 x1 => [x0] ++ x1.filterMap (·.2)
+  | .structDefaultDesc x0 => [x0]
+  | .structGet x0 _ => [x0]
+  | .getDescriptor x0 => [x0]
+  | .structSet x0 _ x2 => [x0] ++ [x2]
+  | .array _ x1 x2 => [x1] ++ [x2]
+  | .arrayDefault _ x1 => [x1]
+  | .arrayFixed _ x1 => x1
+  | .arraySegment _ _ x2 x3 => [x2] ++ [x3]
+  | .arrayGet x0 x1 => [x0] ++ [x1]
+  | .arraySet x0 x1 x2 => [x0] ++ [x1] ++ [x2]
+  | .binOp _ x1 x2 => [x1] ++ [x2]
+  | .unOp _ x1 => [x1]
+  | .let_ _ x1 => x1.toList
+  | .br _ x1 => x1.toList
+  | .brIf _ x1 => [x1]
+  | .brTable _ x1 => [x1]
+  | .dispatch x0 _ _ x3 => [x0] ++ x3.flatMap (·.2.desc)
+  | .match_ x0 x1 x2 => [x0] ++ x1.flatMap (·.2.desc) ++ x2.desc
+  | .brOnNull _ x1 => [x1]
+  | .brOnNonNull _ x1 => [x1]
+  | .brOnCast _ _ x2 => [x2]
+  | .brOnCastFail _ _ x2 => [x2]
+  | .brOnCastDescEq _ _ x2 x3 => [x2] ++ [x3]
+  | .brOnCastDescEqFail _ _ x2 x3 => [x2] ++ [x3]
+  | .throw _ x1 => x1
+  | .throwRef x0 => [x0]
+  | .contNew _ x1 => [x1]
+  | .contBind _ _ x2 => x2
+  | .suspend _ x1 => x1
+  | .resume _ _ x2 => x2
+  | .resumeThrow _ _ _ x3 => x3
+  | .resumeThrowRef _ _ x2 => x2
+  | .switch _ _ x2 => x2
+  | .on x0 _ => [x0]
+  | .return_ x0 => x0.toList
+  | .sequence x0 => x0
+  | .select x0 x1 x2 => [x0] ++ [x1] ++ [x2]
+  | .ifAnnotation _ x1 x2 => x1.desc ++ (((x2).map (·.desc)).getD [])
+
 /-! ## The owner plan
 
 Upstream's `Cond_plan` (`src/lib-wasm/cond_plan.ml`), over a module's field-level
@@ -398,21 +469,42 @@ B's forced runs are not counted. The plan does the same. -/
 /-- A field-level conditional and the conditionals directly in its branches. -/
 inductive Item where
   | cond (key : Loc) (c : Cond) (then_ : List Item) (else_ : Option (List Item))
+  /-- A body holding statement-level conditionals (upstream's `Body`): rank 0 for an
+  initializer, 1 for a function body. -/
+  | body (rank : Nat) (items : List Item)
   deriving Inhabited
 
-/-- The shape of a module's field-level conditionals, in order. -/
-partial def items (m : Module Loc) : List Item :=
-  m.filterMap fun f => match f.desc with
-    | .conditional c th el => some (.cond f.loc c (items th.desc) (el.map (items ·.desc)))
-    | _ => none
+/-- The statement-level conditionals in an instruction, in source order
+(`instrChildren`), each keyed by its `#[if]` instruction's span. -/
+partial def instrItems (i : Instr Loc) : List Item :=
+  match i with
+  | .mk (.ifAnnotation c th el) loc _ =>
+    [.cond loc c (th.desc.flatMap instrItems) (el.map (·.desc.flatMap instrItems))]
+  | .mk d _ _ => (instrChildren d).flatMap instrItems
 
-/-- The conditionals directly in a list of items. -/
-def direct (is : List Item) : List Loc := is.map fun | .cond k .. => k
+/-- The shape of a module's conditionals, in order (`Typing.plan_shape`): field-level
+conditionals with their nested ones, and the bodies holding statement-level ones, a
+global's initializer at rank 0 and a function body at rank 1. Other initializers
+(tables, segments) are not included; `Pipeline` uses the plan only where they hold no
+conditional. -/
+partial def items (m : Module Loc) : List Item :=
+  m.flatMap fun f => match f.desc with
+    | .conditional c th el => [.cond f.loc c (items th.desc) (el.map (items ·.desc))]
+    | .func _ _ _ (_, body) _ =>
+      match body.flatMap instrItems with | [] => [] | is => [.body 1 is]
+    | .global _ _ _ init _ =>
+      match instrItems init with | [] => [] | is => [.body 0 is]
+    | _ => []
+
+/-- The conditionals directly in a list of items, through the bodies it holds. -/
+partial def direct (is : List Item) : List Loc :=
+  is.flatMap fun | .cond k .. => [k] | .body _ b => direct b
 
 /-- Every branch, outermost first (`branches`). -/
 partial def branches (is : List Item) : List (Loc × Bool) :=
   is.flatMap fun
     | .cond k _ th el => ((k, true) :: branches th) ++ ((el.map fun e => (k, false) :: branches e).getD [])
+    | .body _ b => branches b
 
 /-- A run's assumption: the decisions it made, as literals. -/
 abbrev Literals := List (Cond × Bool)
@@ -446,10 +538,14 @@ def claim (r : Nat) (k : Loc) (side : Bool) (inside : List Item) : PlanM Unit :=
     else { st with owners := st.owners ++ [((k, side), r)]
                    nodeOwner := (direct inside).map (·, r) ++ st.nodeOwner }
 
-/-- One run over `is` from assumption `asm`; `decide k asm c hasElse` picks a side. -/
-partial def walk (r : Nat) (decide : Loc → Literals → Cond → Bool → PlanM Bool)
-    (asm : Literals) (is : List Item) : PlanM Literals := do
+/-- The conditionals of `is` a run reaches, in stream order: each decided by
+`decide k asm c hasElse`, its selected branch entered; the bodies met are collected,
+not entered (`conds`). -/
+partial def conds (r : Nat) (decide : Loc → Literals → Cond → Bool → PlanM Bool)
+    (asm : Literals) (bodies : List (Nat × List Item)) (is : List Item) :
+    PlanM (Literals × List (Nat × List Item)) := do
   let mut asm := asm
+  let mut bodies := bodies
   for it in is do
     match it with
     | .cond k c th el =>
@@ -459,7 +555,19 @@ partial def walk (r : Nat) (decide : Loc → Literals → Cond → Bool → Plan
       let inside := if d then some th else el
       if let some ins := inside then
         claim r k d ins
-        asm ← walk r decide asm ins
+        (asm, bodies) ← conds r decide asm bodies ins
+    | .body rank b => bodies := bodies ++ [(rank, b)]
+  return (asm, bodies)
+
+/-- One run (`walk`): the conditionals it reaches, then the bodies it collected, by
+rank (stable), with the same assumption. -/
+partial def walk (r : Nat) (decide : Loc → Literals → Cond → Bool → PlanM Bool)
+    (asm : Literals) (is : List Item) : PlanM Literals := do
+  let (asm, bodies) ← conds r decide asm [] is
+  let sorted := (bodies.filter (·.1 == 0)) ++ (bodies.filter (·.1 != 0))
+  let mut asm := asm
+  for (_, b) in sorted do
+    asm := (← conds r decide asm [] b).1
   return asm
 
 /-- `Cond_plan.make` (a covering plan) over `is`. -/

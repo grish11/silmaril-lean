@@ -142,76 +142,8 @@ truncates its own exploration.
 Only then is the unresolved module lowered, with its conditionals as `moduleIf` and
 `Instr.ifAnnotation`. -/
 
-/-- The direct sub-instructions of an instruction: operands and bodies, in source order
-(the positions `InstrDesc.mapInfo` maps). -/
-def instrChildren : InstrDesc Loc → List (Instr Loc)
-  | .block _ _ x2 => x2.desc
-  | .loop _ _ x2 => x2.desc
-  | .while_ _ x1 x2 x3 => [x1] ++ x2.toList ++ x3.desc
-  | .if_ _ _ x2 x3 x4 => [x2] ++ x3.desc ++ (((x4).map (·.desc)).getD [])
-  | .tryTable _ _ _ x3 => x3.desc
-  | .try_ _ _ x2 x3 x4 => x2.desc ++ x3.flatMap (·.2.desc) ++ (((x4).map (·.desc)).getD [])
-  | .tryCatch _ _ x2 x3 => x2.desc ++ x3.flatMap (fun | .mk _ _ _ b => b.desc)
-  | .unreachable => []
-  | .nop => []
-  | .hole => []
-  | .null => []
-  | .get _ => []
-  | .path _ _ => []
-  | .set _ _ x2 => [x2]
-  | .tee _ x1 => [x1]
-  | .call x0 x1 => [x0] ++ x1
-  | .tailCall x0 x1 => [x0] ++ x1
-  | .labelled _ x1 => [x1]
-  | .char _ => []
-  | .string _ _ => []
-  | .int _ => []
-  | .float _ => []
-  | .cast x0 _ => [x0]
-  | .castDesc x0 _ x2 => [x0] ++ [x2]
-  | .test x0 _ => [x0]
-  | .nonNull x0 => [x0]
-  | .struct _ x1 => x1.filterMap (·.2)
-  | .structDefault _ => []
-  | .structDesc x0 x1 => [x0] ++ x1.filterMap (·.2)
-  | .structDefaultDesc x0 => [x0]
-  | .structGet x0 _ => [x0]
-  | .getDescriptor x0 => [x0]
-  | .structSet x0 _ x2 => [x0] ++ [x2]
-  | .array _ x1 x2 => [x1] ++ [x2]
-  | .arrayDefault _ x1 => [x1]
-  | .arrayFixed _ x1 => x1
-  | .arraySegment _ _ x2 x3 => [x2] ++ [x3]
-  | .arrayGet x0 x1 => [x0] ++ [x1]
-  | .arraySet x0 x1 x2 => [x0] ++ [x1] ++ [x2]
-  | .binOp _ x1 x2 => [x1] ++ [x2]
-  | .unOp _ x1 => [x1]
-  | .let_ _ x1 => x1.toList
-  | .br _ x1 => x1.toList
-  | .brIf _ x1 => [x1]
-  | .brTable _ x1 => [x1]
-  | .dispatch x0 _ _ x3 => [x0] ++ x3.flatMap (·.2.desc)
-  | .match_ x0 x1 x2 => [x0] ++ x1.flatMap (·.2.desc) ++ x2.desc
-  | .brOnNull _ x1 => [x1]
-  | .brOnNonNull _ x1 => [x1]
-  | .brOnCast _ _ x2 => [x2]
-  | .brOnCastFail _ _ x2 => [x2]
-  | .brOnCastDescEq _ _ x2 x3 => [x2] ++ [x3]
-  | .brOnCastDescEqFail _ _ x2 x3 => [x2] ++ [x3]
-  | .throw _ x1 => x1
-  | .throwRef x0 => [x0]
-  | .contNew _ x1 => [x1]
-  | .contBind _ _ x2 => x2
-  | .suspend _ x1 => x1
-  | .resume _ _ x2 => x2
-  | .resumeThrow _ _ _ x3 => x3
-  | .resumeThrowRef _ _ x2 => x2
-  | .switch _ _ x2 => x2
-  | .on x0 _ => [x0]
-  | .return_ x0 => x0.toList
-  | .sequence x0 => x0
-  | .select x0 x1 x2 => [x0] ++ [x1] ++ [x2]
-  | .ifAnnotation _ x1 x2 => x1.desc ++ (((x2).map (·.desc)).getD [])
+/-- `Conditions.instrChildren`, where the owner plan also reads it. -/
+abbrev instrChildren : InstrDesc Loc → List (Instr Loc) := Conditions.instrChildren
 
 
 /-- The statement-level conditionals `-D` leaves open, at any depth: each condition, and
@@ -450,15 +382,29 @@ def commutesWithConfigurations (o : Options) (vars : Conditions.Vars)
     | some a, some b => a.data == b.data
     | _, _ => false
 
+/-- Whether a statement-level conditional sits in an initializer the owner plan does not
+model: a table's, a segment's (offsets and items) or a memory's data. -/
+partial def condsInOtherInitializers (m : Module Loc) : Bool :=
+  let has (i : Instr Loc) : Bool := !(Conditions.instrItems i).isEmpty
+  m.any fun f => match f.desc with
+    | .table _ _ _ _ (some i) _ => has i
+    | .elem _ _ md is _ => is.any has || (match md with | .active _ o => has o | _ => false)
+    | .data _ (.active _ o) _ _ => has o
+    | .memory _ _ _ _ _ d _ => d.any (has ·.offset)
+    | .conditional _ th el => condsInOtherInitializers th.desc ||
+        ((el.map (condsInOtherInitializers ·.desc)).getD false)
+    | _ => false
+
 /-- Owner scopes from upstream's plan (`Conditions.plan`), where it is modelled: every
-variable boolean, no statement-level conditional, a field-level one, and Phase A within
-upstream's 4096-run limit (`none` otherwise; the heuristic path then applies). Where it is
+variable boolean, conditionals only at field level, in function bodies and in global
+initializers (`condsInOtherInitializers`), and Phase A within upstream's 4096-run limit
+(`none` otherwise; the heuristic path then applies). Where it is
 modelled, the plan must be complete: every branch has an owner run. A branch without one
 is reported, never lowered in another scope. -/
 def ownerScopes? (m : Module Loc) (vars : Conditions.Vars) (configs : List Conditions.Config) :
     Except Error (Option Lower.OwnerScopes) := do
   let is := Conditions.items m
-  if is.isEmpty || !(bodyConds m).isEmpty || !(vars.all (·.2.kind == .bool)) then return none
+  if is.isEmpty || condsInOtherInitializers m || !(vars.all (·.2.kind == .bool)) then return none
   let p := Conditions.plan vars configs is
   if p.truncated then return none
   let unowned := (Conditions.branches is).filter fun (k, side) => (p.owner k side).isNone

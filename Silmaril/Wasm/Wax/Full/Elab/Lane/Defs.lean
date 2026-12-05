@@ -440,5 +440,10 @@ structure Config where
   /-- Check modes (`check_instruction`) of the lanes that have one: elaborate an owned
   instruction against an expected type, or decline. -/
   checked : List (Hooks → IValType → Instr Loc → ElabM (Option TypedInstr)) := []
+  /-- With owner scopes (`Lower.OwnerScopes`): the module environment of the run owning
+  each branch of a statement-level `#[if]`, by the instruction's span and the side. A
+  branch is elaborated in it, keeping the enclosing environment's globals; `none`
+  elaborates in the enclosing environment. -/
+  branchEnv : Loc → Bool → Option ModuleEnv := fun _ _ => none
 
 end Silmaril.Wasm.Wax.Full.Elab

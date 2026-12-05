@@ -185,11 +185,16 @@ def elabDescWith (cfg : Config) (ei : Instr Loc → ElabM TypedInstr)
     let entry := start.blockArgs
     modify fun s => { s with blockArgs := #[] }
     let initializedBy (after : List Cell) : List Cell := start.uninit.filter (· ∉ after)
-    let (th', st, rt) ← hooks.elabSeqFrom entry none th.desc
+    -- With owner scopes, each branch in its owner run's module environment.
+    let inOwner {α : Type} (side : Bool) (k : ElabM α) : ElabM α :=
+      match cfg.branchEnv loc side with
+      | some e => withReader (fun cur => { e with globals := cur.globals }) k
+      | none => k
+    let (th', st, rt) ← inOwner true (hooks.elabSeqFrom entry none th.desc)
     let thInit := initializedBy (← get).seqUninit
     modify fun s => { s with reachable := start.reachable }
     let el' ← el.mapM fun b => do
-      let (b', sb, rb) ← hooks.elabSeqFrom entry none b.desc
+      let (b', sb, rb) ← inOwner false (hooks.elabSeqFrom entry none b.desc)
       pure ((⟨b', b.loc⟩ : Located (List TypedInstr)), sb, rb, initializedBy (← get).seqUninit)
     -- The exits that fall through, each with the locals it initialized.
     let exits : List (Array Cell × List Cell) := (if rt then [(st, thInit)] else []) ++
