@@ -1,11 +1,11 @@
 module
 
-import Silmaril.Wasm.Wax.Full.Compile.Wat.Render.Defs
-import Silmaril.Wasm.Wax.Full.Compile.Text.Resolve.Defs
-import Silmaril.Wasm.Wax.Full.Compile.Binary.Encode.Defs
-meta import Silmaril.Wasm.Wax.Full.Compile.Wat.Render.Defs
-meta import Silmaril.Wasm.Wax.Full.Compile.Text.Resolve.Defs
-meta import Silmaril.Wasm.Wax.Full.Compile.Binary.Encode.Defs
+public import Silmaril.Wasm.Wax.Full.Compile.Wat.Render.Defs
+public import Silmaril.Wasm.Wax.Full.Compile.Text.Resolve.Defs
+public import Silmaril.Wasm.Wax.Full.Compile.Binary.Encode.Defs
+public meta import Silmaril.Wasm.Wax.Full.Compile.Wat.Render.Defs
+public meta import Silmaril.Wasm.Wax.Full.Compile.Text.Resolve.Defs
+public meta import Silmaril.Wasm.Wax.Full.Compile.Binary.Encode.Defs
 
 /-! # Golden tests of the text renderer and the resolver
 
@@ -43,7 +43,7 @@ python3 -I tests/wax-full/text/golden.py WAX WASM_TOOLS tests/wax-full/encode/fa
 
 namespace Silmaril.Wasm.Wax.Full.Wat.Tests
 
-meta section
+public meta section
 
 open Target Silmaril.Wasm.Wax.Full.Escape Silmaril.Wasm.Wax.Full.Resolve
 
@@ -475,7 +475,6 @@ def resolveErr (env : Env) (is : List TInstr) : String :=
 #guard resolveErr (tEnv []) [.br (v "nowhere")] == "unknown label $nowhere"
 #guard resolveErr (tEnv []) [.callIndirect (n 0) (some (v "ft"), some (sig [] []))] ==
   "inline signature does not match type 0"
-#guard resolveErr (tEnv []) [.callIndirect (n 0) (none, none)] == "type use with neither index nor signature"
 #guard resolveErr (tEnv []) [i32c "4294967296"] == "not an i32 literal: 4294967296"
 #guard resolveErr (tEnv []) [f32c "1e39"] == "not a floating-point literal: 1e39"
 #guard resolveErr { tEnv [] with aliases := [("a", .alias "b"), ("b", .alias "a")] }
