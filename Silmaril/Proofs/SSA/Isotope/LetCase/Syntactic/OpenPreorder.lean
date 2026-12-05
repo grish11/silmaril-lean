@@ -52,13 +52,12 @@ variable {V C : Type 1} [Category.{0} V] [Category.{0} C]
   [HasFiniteCoproducts V] [HasFiniteCoproducts C]
   [DistributiveTensor V] [DistributivePremonoidalCategory C]
   [Iteration C] [ElgotCategory C] (J : V ⥤ C) [StrongElgotFreydCategory J]
-  (M : TypeModel (Ty α) V) [InstructionModel J M (PSig K P src trg)]
+  (M : TypeModel (Ty α) V) {Φ : Type} [HasTy Φ (Ty α)] [InstructionModel J M Φ]
 
-omit [∀ k, Preorder (P k)] in
 /-- Closed LetIter coherence gives closed LetCase coherence. -/
 theorem coherent_closed
-    (coh₀ : LetIter.Semantics.Categorical.TypingCoherent (ν := Empty) J M Σ') :
-    TypingCoherent J M Empty Σ' := fun d d' => by
+    (coh₀ : LetIter.Semantics.Categorical.TypingCoherent (ν := Empty) J M Φ) :
+    TypingCoherent J M Empty Φ := fun d d' => by
   rw [← Semantics.Categorical.Embedded.denote_derivation J M d,
     ← Semantics.Categorical.Embedded.denote_derivation J M d']
   exact coh₀ _ _
@@ -69,7 +68,7 @@ noncomputable def packSection (Γ : Ctx ν (Ty α)) {n : Nat} (β : BoundCtx (Ty
   ((ctxIso M Γ).inv ⊗ₘ (boundIso M β).inv) ≫ (M.productIso _ _).inv ≫
     lift (toUnit _) (lift (toUnit _) (𝟙 _))
 
-omit [DecidableEq ν] [SymmetricCategory V] [DistributiveTensor V] in
+omit [DecidableEq ν] [SymmetricCategory V] [DistributiveTensor V] [HasTy Φ (Ty α)] in
 theorem packSection_packMap (Γ : Ctx ν (Ty α)) {n : Nat} (β : BoundCtx (Ty α) n) :
     packSection M Γ β ≫ packMap M Γ β = 𝟙 _ := by
   simp only [packSection, packMap, boundVar, LetIter.Semantics.Categorical.boundLookup,
@@ -77,27 +76,25 @@ theorem packSection_packMap (Γ : Ctx ν (Ty α)) {n : Nat} (β : BoundCtx (Ty �
   simp [MonoidalCategory.tensorHom_comp_tensorHom]
   rfl
 
-omit [∀ k, Preorder (P k)] in
 /-- The packed derivations of an open derivation. -/
-theorem pack_comparison (coh₀ : TypingCoherent J M Empty Σ') {Γ : Ctx ν (Ty α)} {n : Nat}
-    {β : BoundCtx (Ty α) n} {t : Tm ν Σ' n} {A : Ty α} (d : Derivation Σ' Γ β t A) :
-    ∃ dp : Derivation Σ' Γ₀ (BoundCtx.nil.snoc (product (ctxProd Γ) (boundProd β))) (pack Γ t) A,
+theorem pack_comparison (coh₀ : TypingCoherent J M Empty Φ) {Γ : Ctx ν (Ty α)} {n : Nat}
+    {β : BoundCtx (Ty α) n} {t : Tm ν Φ n} {A : Ty α} (d : Derivation Φ Γ β t A) :
+    ∃ dp : Derivation Φ Γ₀ (BoundCtx.nil.snoc (product (ctxProd Γ) (boundProd β))) (pack Γ t) A,
       denote J M dp = J.map (packMap M Γ β) ≫ denote J M d := by
   let dρ : ∀ {x : ν} {B : Ty α}, Γ.lookup x = some B →
-      Derivation Σ' Γ₀ (BoundCtx.nil.snoc (product (ctxProd Γ) (boundProd β))) (freeVarTm Γ x) B :=
+      Derivation Φ Γ₀ (BoundCtx.nil.snoc (product (ctxProd Γ) (boundProd β))) (freeVarTm Γ x) B :=
     fun hx => Classical.choice (Derivation.ofHasType
       (.let₁ fstTm_hasType (HasType.underBinder (OpenReflectionProofs.ctxPathTm_hasType' hx))))
   let dσ : DerivSubst (Γ := Γ₀) β (BoundCtx.nil.snoc (product (ctxProd Γ) (boundProd β)))
-      (boundVarTm (Φ := Σ')) :=
+      (boundVarTm (Φ := Φ)) :=
     fun i => Classical.choice (Derivation.ofHasType
       (.let₁ sndTm_hasType (HasType.underBinder (NativeReflectionProofs.boundLookupTm_hasType' β i))))
   exact ⟨d.substAll dρ dσ, Semantics.Categorical.denote_substAll_along J M d dρ dσ _
     (fun hx => freeVar_denote J M coh₀ β hx _) (fun i => boundVar_denote J M coh₀ Γ β i _)⟩
 
-omit [∀ k, Preorder (P k)] in
 /-- **Closed coherence gives coherence at every free context**: the packing
 comparison is a split epimorphism. -/
-theorem coherent_open (coh₀ : TypingCoherent J M Empty Σ') : TypingCoherent J M ν Σ' := by
+theorem coherent_open (coh₀ : TypingCoherent J M Empty Φ) : TypingCoherent J M ν Φ := by
   intro Γ n β t A d d'
   obtain ⟨dp, hp⟩ := pack_comparison J M coh₀ d
   obtain ⟨dp', hp'⟩ := pack_comparison J M coh₀ d'
@@ -109,12 +106,38 @@ theorem coherent_open (coh₀ : TypingCoherent J M Empty Σ') : TypingCoherent J
 
 variable [∀ X Y : C, Preorder (X ⟶ Y)]
 
-omit [SymmetricCategory V] [DistributiveTensor V] in
+omit [SymmetricCategory V] [DistributiveTensor V] [HasTy Φ (Ty α)] in
 /-- Reading the only variable of a one-slot context is a split epimorphism. -/
 theorem bv0_section (X : Ty α) :
     lift (toUnit (M.obj X)) (lift (toUnit (M.obj X)) (𝟙 (M.obj X))) ≫
       boundVar M (Γ := Γ₀) (β := BoundCtx.nil.snoc X) 0 = 𝟙 _ :=
   (lift_snd_assoc _ _ _).trans (lift_snd _ _)
+
+/-- **An open inequality packs to the closed one.** -/
+theorem pack_le (L : LetIter.Semantics.Categorical.Ordered.Laws C)
+    (coh₀ : TypingCoherent J M Empty Φ) {Γ : Ctx ν (Ty α)} {n : Nat} {β : BoundCtx (Ty α) n}
+    {a b : Tm ν Φ n} {A : Ty α} (da : Derivation Φ Γ β a A) (db : Derivation Φ Γ β b A)
+    (hle : denote J M da ≤ denote J M db)
+    (dpa : Derivation Φ Γ₀ (BoundCtx.nil.snoc (product (ctxProd Γ) (boundProd β))) (pack Γ a) A)
+    (dpb : Derivation Φ Γ₀ (BoundCtx.nil.snoc (product (ctxProd Γ) (boundProd β))) (pack Γ b) A) :
+    denote J M dpa ≤ denote J M dpb := by
+  obtain ⟨da', ea⟩ := pack_comparison J M coh₀ da
+  obtain ⟨db', eb⟩ := pack_comparison J M coh₀ db
+  rw [coh₀ dpa da', coh₀ dpb db', ea, eb]
+  exact L.comp_mono le_rfl hle
+
+end Semantic
+
+section SemanticPre
+
+variable {V C : Type 1} [Category.{0} V] [Category.{0} C]
+  [CartesianMonoidalCategory V] [SymmetricCategory V]
+  [PremonoidalCategory C] [SymmetricPremonoidalCategory C]
+  [HasFiniteCoproducts V] [HasFiniteCoproducts C]
+  [DistributiveTensor V] [DistributivePremonoidalCategory C]
+  [Iteration C] [ElgotCategory C] (J : V ⥤ C) [StrongElgotFreydCategory J]
+  (M : TypeModel (Ty α) V) [InstructionModel J M (PSig K P src trg)]
+  [∀ X Y : C, Preorder (X ⟶ Y)]
 
 /-- **A model of the closed preorder axioms satisfies the direct open axioms.** -/
 theorem open_axioms_of_closed (L : LetIter.Semantics.Categorical.Ordered.Laws C)
@@ -153,21 +176,7 @@ theorem open_axioms_of_closed (L : LetIter.Semantics.Categorical.Ordered.Laws C)
       simpa only [← Category.assoc, ← J.map_comp, bv0_section, J.map_id, Category.id_comp] using this
     exact L.comp_mono le_rfl hI
 
-omit [∀ k, Preorder (P k)] in
-/-- **An open inequality packs to the closed one.** -/
-theorem pack_le (L : LetIter.Semantics.Categorical.Ordered.Laws C)
-    (coh₀ : TypingCoherent J M Empty Σ') {Γ : Ctx ν (Ty α)} {n : Nat} {β : BoundCtx (Ty α) n}
-    {a b : Tm ν Σ' n} {A : Ty α} (da : Derivation Σ' Γ β a A) (db : Derivation Σ' Γ β b A)
-    (hle : denote J M da ≤ denote J M db)
-    (dpa : Derivation Σ' Γ₀ (BoundCtx.nil.snoc (product (ctxProd Γ) (boundProd β))) (pack Γ a) A)
-    (dpb : Derivation Σ' Γ₀ (BoundCtx.nil.snoc (product (ctxProd Γ) (boundProd β))) (pack Γ b) A) :
-    denote J M dpa ≤ denote J M dpb := by
-  obtain ⟨da', ea⟩ := pack_comparison J M coh₀ da
-  obtain ⟨db', eb⟩ := pack_comparison J M coh₀ db
-  rw [coh₀ dpa da', coh₀ dpb db', ea, eb]
-  exact L.comp_mono le_rfl hle
-
-end Semantic
+end SemanticPre
 
 /-! ## Soundness and completeness -/
 
