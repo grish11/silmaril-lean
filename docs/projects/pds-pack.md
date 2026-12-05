@@ -195,12 +195,11 @@ continuation of #7500's grammar:
 | stack word | `.lst .stack .loop` exits to `.tw` | `tok_run`, as for the rules, because the region is the counted token list itself | `wordSyms q.stack` |
 | finish | `.done` | `finishTo .ok`: #7500's complete-input check, continuing to `ok` instead of halting | — |
 
-`ok` is the **syntax-success** label. It halts in `accept` one transition later.
+`ok` is the **syntax-success** label. Since the assembly tranche, it is also where the assembly starts.
 
 | theorem | statement |
 | --- | --- |
 | `pack_full_run` | for **any** `bs` with `rawQuery bs = some q`: exactly `fullCost q` transitions from the initial configuration on `bs` (`packer_full_run`: from `Turing.initList packer bs`) to `ok`. Every region is on its record stack (`recsAll q`), the input is exhausted, and the echo, counters, scratch and accumulator are empty |
-| `pack_full_accept` | then `accept`, one transition later |
 | `pack_full_reject` | for **any** `bs` with `rawQuery bs = none`: `reject` within `4 · |bs| + 7` transitions. This covers odd bits, truncation inside any field, a missing field, malformed tags or numbers, and bits left over after a complete query |
 | `specAll_rawQuery` | the converse direction: a complete read is exactly a string `rawQuery` accepts, and it denotes the query `rawQuery` returns |
 | `pack_full_rawFrame` | **under `rawFrame`'s validity premise**: the frame `rawFrame` packs is `frameOf (recsAll q) trailer`, the regions the machine wrote, and `frameOf_recsAll` identifies that with `Store.queryFrame` |
@@ -212,30 +211,63 @@ kernel regression runs both cases.
 
 | input | result |
 | --- | --- |
-| a valid query with finals `[inr 0, inl 1]`, queried state `inl 1`, word `[1, 0, 1]` (140 raw bits) | `ok` at exactly **293** = `fullCost`, `accept` at 294; all nine record stacks equal `recsAll` (scratch and accumulator empty), input and echo empty; finals, root and word spelled out; `rawFrame bF trailer = some (frameOf (recsAll qF) trailer)` |
+| a valid query with finals `[inr 0, inl 1]`, queried state `inl 1`, word `[1, 0, 1]` (140 raw bits) | `ok` at exactly **293** = `fullCost`; all nine record stacks equal `recsAll` (scratch and accumulator empty), input and echo empty; finals, root and word spelled out; `rawFrame bF trailer = some (frameOf (recsAll qF) trailer)` |
 | the invalid `qE` (complete syntax) | `ok`, regions as read; `rawFrame` is `none` |
 | cut at 103 (inside the finals), 116 (queried state missing), 117 (odd, inside it), 122 (word missing), 128 (inside the word) | `reject` at 223, 251, 252, 261, 267 |
 | one bit short / one token short | `reject` at 281 / 280 |
 | trailing `s` token, trailing extra count field, trailing odd bit | everything read, then `reject` at 293 by the complete-input check |
 | empty input | `reject` at 1 |
 
-### The next continuation: physical frame assembly
+## Physical assembly (fifth tranche)
 
-The follow-up starts from the configuration `pcfg .start .ok [] [] noCtr (recsAll q)`. It
-replaces `ok`'s halting statement with an assembly phase that builds
-`frameOf (recsAll q) trailer`, which is `Store.queryFrame` (`frameOf_recsAll`), on **one** record
-stack. The regions go on from last to first: `fin`, `root`, `word`, `letr`, `rule`, `edge`, then
-`decl`, with `ssep`, `zmark` and `vmark` pushed between them as `frameOf` places them. Each
-region moves in two `xfer_run`s, region to `tmp` and then `tmp` to the frame, so its order
-survives. Every region is `Plain`, but `xfer_run` needs a `Plain` source, so the marks are
-pushed directly. Handing that stack to `wProgram`'s frame stack is a relabeling between
-`palph`/`Dst` and `wAlph`/`WStk`. It needs the same kind of proved wiring that `Wire` gives
-the grammar.
+`ok` is reached only after the complete-input check succeeds, so a rejecting run never reaches
+the assembly. From `ok`, the assembly builds `frameOf (recsAll q) trailer` on the record stack
+`frame`; `frameOf_recsAll` shows this is `Store.queryFrame`. The frame is built from the bottom
+up:
+
+| label | what it does |
+| --- | --- |
+| `ok` | pushes the first `ssep` above the trailer |
+| `.a1 d` | `xfer_run`: region `d` reversed onto `tmp` |
+| `.a2 d` | `xfer_run`: `tmp` reversed again onto the frame, so region `d` keeps its order; then `asmNext d` pushes the marks `frameOf` puts above it and starts the next region |
+| `hand` | **the handoff**: the frame is assembled and every other stack is empty; it halts in `accept` |
+
+The regions go in the order `fin`, `root`, `word`, `letr`, `rule`, `edge`, `decl`. The marks are
+`ssep` above `fin`, `zmark ssep` above `root`, `vmark ssep` above `word`, and `ssep` above
+`letr`, `rule` and `edge`. `asmState R F m` names the configuration after any prefix of the
+moves, and `move_run` is one region.
+
+| theorem | statement |
+| --- | --- |
+| `asm_run` | for any regions of `Plain` symbols: exactly `asmCost R` transitions from `ok` to `hand`, with `frameOf R F` on the frame stack |
+| `assemble_run` | for a query's regions and any trailer already on the frame stack: `hand`, with `queryFrame … trailer` on the frame stack and **every other stack empty** (`handE`) |
+| `pack_assemble`, `packer_assemble` | for **any** raw `bs` with `rawQuery bs = some q`: one exact run of `fullCost q + asmCost (recsAll q)` transitions from the initial configuration (or `Turing.initList packer bs`) to the handoff |
+| `pack_assemble_accept` | one more transition halts in `accept` with the frame in place |
+| `pack_assemble_le` | **uniformly linear in `bs.length`**: at most `5 · |bs| + 24` transitions, and `2 · |frame| ≤ |bs| + 12` (the seven regions hold three fewer symbols than the encoding has tokens, `regionSum_le`) |
+| `pack_full_reject` | unchanged: whenever `rawQuery bs = none`, `reject` within `4 · |bs| + 7`, before any assembly |
+
+There is still no validity premise. A syntactically complete invalid query is assembled too, as
+the `queryFrame` of its fields as read.
+
+| input | result |
+| --- | --- |
+| the valid 140-bit query (two edges, a rule with replacement words, two finals, a three-letter stack word) | `hand` at exactly **442** = `fullCost + asmCost`; the frame stack equals `queryFrame` symbol for symbol (76 symbols, spelled out) and equals `rawFrame`'s frame; every other stack is empty |
+| the invalid `qE` | `hand`, its frame is `queryFrame` of the fields as read; `rawFrame` refuses it |
+| trailing bits / a cut inside the word | `reject` at 293 / 267, frame stack empty |
+
+### The next continuation: handing the frame to `wProgram`
+
+The handoff configuration is `pcfg .start .hand [] [] noCtr (handE (queryFrame … []))`: one
+`WSym` stack and nothing else. `query_machine` starts from `wska [] [] [] [] (queryFrame … trailer)
+[] [] [] [] []` over `wProgram`'s own stacks and labels. Joining the two needs a proved
+shared-stack embedding, from `palph`/`Dst`'s `frame` stack onto `WStk`'s fifth stack, plus a
+label union. That join belongs in a separate integration module, which has to agree on the
+interface with the semantic validator work in progress in `Clause`/`Represent`. It is not built
+here.
 
 ## Not claimed
 
-Every region is packed, and the run ends at `ok`. No
-`Checker.valid` check runs on the machine. The records sit on seven separate stacks and are not
-assembled into `queryFrame` on one stack. The packer is not composed with the store machine
-`wProgram`, whose alphabet and stacks are different. A complete-query entry and exit is the next
-tranche. No reachability or complexity claim is made.
+Every region is packed and assembled into `queryFrame` on one stack, and the run ends at the
+handoff. No `Checker.valid` check runs on the machine. The packer is not composed with the store
+machine `wProgram`, whose alphabet and stacks are different. No reachability or complexity claim
+is made.

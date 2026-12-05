@@ -432,14 +432,11 @@ example : recsAll qF .root = [.tok .l, .tok .u, .tok .s, .sep] := by decide
 example : recsAll qF .word = ([.u, .u, .u, .s, .u, .s, .s, .u, .s] : List Tok).map WSym.tok := by
   decide
 
-/-- The theorem and its acceptance, instantiated on the raw bits. -/
+/-- The theorem, instantiated on the raw bits. -/
 example : RunsTo packProgram 293 (pcfg .start packEntry bF [] noCtr noRec)
     (pcfg .start .ok [] [] noCtr (recsAll qF)) :=
   pack_full_run (rawQuery_encQuery qF)
 
-example : RunsTo packProgram 294 (pcfg .start packEntry bF [] noCtr noRec)
-    (phlt .accept [] [] noCtr (recsAll qF)) :=
-  pack_full_accept (rawQuery_encQuery qF)
 
 /-- **#7936's frame is the regions the machine wrote**, in `queryFrame`'s layout. -/
 example : rawFrame bF Raw.Examples.trailer = some (frameOf (recsAll qF) Raw.Examples.trailer) := by
@@ -488,6 +485,75 @@ example : probeAll [] = some (1, none, .reject) := by decide
 
 /-- The rejection bound, on the longest of these. -/
 example : 293 ≤ 4 * (bF ++ tokensBits [.u, .s]).length + 7 := by decide
+
+/-! ## Physical assembly
+
+The same raw bits driven past syntax success to the handoff: the frame stack, compared symbol
+for symbol with `Store.queryFrame` — nonempty edges, rules with replacement words, finals and a
+three-letter stack word — and every other stack empty. -/
+
+/-- Step until the machine halts or reaches the handoff. -/
+def driveHand : Nat → Nat → TM2.Cfg palph PLbl St → Option (Nat × TM2.Cfg palph PLbl St)
+  | 0, _, _ => none
+  | fuel + 1, k, c =>
+      if c.l = none ∨ c.l = some .hand then some (k, c)
+      else (TM2.step packProgram c).bind (driveHand fuel (k + 1))
+
+/-- Where the machine stops, its frame stack, and whether every other stack is empty. -/
+def atHand (bs : List Bool) : Option (Nat × Option PLbl × List WSym × Bool) :=
+  (driveHand 2000 0 (pcfg .start packEntry bs [] noCtr noRec)).map fun p =>
+    (p.1, p.2.l, p.2.stk (.inr .frame),
+      [Dst.decl, .letr, .rule, .edge, .fin, .root, .word, .tmp, .acc].all
+        (fun d => p.2.stk (.inr d) == []) &&
+      p.2.stk (.inl .inp) == [] && p.2.stk (.inl .out) == [])
+
+example : fullCost qF + asmCost (recsAll qF) = 442 := by decide
+
+/-- **The physical frame is `queryFrame`**, reached in exactly the proved number of
+transitions, with every other stack empty. -/
+example : atHand bF = some (442, some .hand,
+    queryFrame qF.states qF.system qF.automaton qF.letters qF.queryState qF.stack [], true) := by
+  decide
+
+/-- The frame, spelled out: 76 symbols from 140 bits. -/
+example : (queryFrame qF.states qF.system qF.automaton qF.letters qF.queryState qF.stack
+    []).length = 76 := by decide
+
+example : queryFrame qF.states qF.system qF.automaton qF.letters qF.queryState qF.stack [] =
+    [.tok .l, .tok .s, .sep, .tok .l, .tok .u, .tok .s, .sep, .tok .r, .tok .s, .sep, .ssep,
+      .tok .l, .tok .s, .tok .s, .tok .u, .tok .s, .tok .r, .tok .s, .sep,
+      .tok .l, .tok .u, .tok .s, .tok .u, .tok .s, .tok .s, .sep, .ssep,
+      .tok .u, .tok .s, .tok .s, .tok .s, .tok .u, .tok .u, .tok .s, .tok .u, .tok .s, .tok .u,
+      .tok .u, .tok .s, .tok .s, .tok .u, .tok .s, .tok .s, .tok .s, .ssep,
+      .tok .s, .sep, .tok .u, .tok .s, .sep, .ssep, .vmark,
+      .tok .u, .tok .u, .tok .u, .tok .s, .tok .u, .tok .s, .tok .s, .tok .u, .tok .s, .ssep,
+      .zmark, .tok .l, .tok .u, .tok .s, .sep, .ssep,
+      .tok .r, .tok .s, .sep, .tok .l, .tok .u, .tok .s, .sep, .ssep] := by decide
+
+/-- And it is the frame #7936's `rawFrame` packs. -/
+example : rawFrame bF [] = (atHand bF).map fun h => h.2.2.1 := by decide
+
+/-- The theorems, instantiated: the run, its bounds. -/
+example : RunsTo packProgram 442 (pcfg .start packEntry bF [] noCtr noRec)
+    (pcfg .start .hand [] [] noCtr (handE (queryFrame qF.states qF.system qF.automaton
+      qF.letters qF.queryState qF.stack []))) :=
+  pack_assemble (rawQuery_encQuery qF)
+
+example : 442 ≤ 5 * bF.length + 24 ∧ 2 * 76 ≤ bF.length + 12 := by decide
+
+/-- Syntax only: the invalid `qE` is assembled too — its frame is `queryFrame` of the edges as
+read — while `rawFrame` refuses it. -/
+example : (atHand bE).map (fun h => (h.2.1, h.2.2.1, h.2.2.2)) = some (some .hand,
+    queryFrame qE.states qE.system qE.automaton qE.letters qE.queryState qE.stack [], true) := by
+  decide
+
+/-- Rejection is unaffected: trailing and truncated inputs still halt in `reject` before any
+assembly. -/
+example : (atHand (bF ++ [false, true])).map (fun h => (h.1, h.2.1)) = some (293, none) := by
+  decide
+
+example : (atHand (bF.take 128)).map (fun h => (h.1, h.2.1, h.2.2.1))
+    = some (267, none, []) := by decide
 
 end Silmaril.Computability.Pds.Pack.Examples
 

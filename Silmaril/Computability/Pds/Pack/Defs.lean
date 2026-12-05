@@ -68,11 +68,18 @@ phase.
 The fourth tranche packs the finals (the record writer and stripper, as for the declarations),
 the queried state (the same writer, `cvGen`, with no stripper — one state has no count) and the
 stack word (the token writer, as for the rules), then runs #7500's complete-input check,
-continuing (`finishTo`) to the syntax-success label `ok`, which halts in `accept`.
+continuing (`finishTo`) to the syntax-success label `ok`.
+
+## Physical assembly
+
+From `ok` — reached only when the input is exhausted — the regions are moved onto one record
+stack, `frame`, bottom up: each region reversed onto scratch and reversed again onto the frame
+(`xferStmt`, labels `a1`, `a2`), the marks `frameOf` places pushed between them (`asmNext`), so
+the frame stack ends holding `Store.queryFrame` and every other stack is empty at the handoff
+label `hand`, which halts in `accept`.
 
 **Not claimed.** No validity check (`Checker.valid`) is run: a syntactically complete but
-invalid query reaches `ok` too. The regions sit on separate record stacks; assembling them
-into one `queryFrame` stack and handing it to `wProgram` are separate phases.
+invalid query is assembled too. Handing the frame to `wProgram` is a separate phase.
 -/
 
 @[expose] public section
@@ -108,10 +115,12 @@ inductive Dst where
   | root
   /-- The stack word, `wordSyms q.stack`. -/
   | word
+  /-- **The assembled frame**: `queryFrame`, on one stack. -/
+  | frame
   deriving DecidableEq, Repr
 
 instance : Fintype Dst where
-  elems := {.decl, .letr, .rule, .tmp, .acc, .edge, .fin, .root, .word}
+  elems := {.decl, .letr, .rule, .tmp, .acc, .edge, .fin, .root, .word, .frame}
   complete := by intro x; cases x <;> simp
 
 /-- The packer's stacks: the grammar's, and the record stacks. -/
@@ -144,24 +153,37 @@ inductive PLbl where
   | tw
   /-- **Syntax success**: every field read and written, the input exhausted. -/
   | ok
+  /-- Assembly: a region, reversed, onto scratch. -/
+  | a1 (d : Dst)
+  /-- Assembly: scratch, reversed again, onto the frame. -/
+  | a2 (d : Dst)
+  /-- **The handoff**: the frame assembled, every other stack empty. -/
+  | hand
   deriving DecidableEq, Repr
 
 instance : Fintype PLbl where
   elems := (Finset.univ.image PLbl.q) ∪ (Finset.univ.image PLbl.cv) ∪
-    (Finset.univ.image PLbl.sp) ∪ {PLbl.tk, PLbl.ez, PLbl.ew, PLbl.ex, PLbl.ef,
-      PLbl.cr, PLbl.tw, PLbl.ok}
+    (Finset.univ.image PLbl.sp) ∪ (Finset.univ.image PLbl.a1) ∪ (Finset.univ.image PLbl.a2) ∪
+    {PLbl.tk, PLbl.ez, PLbl.ew, PLbl.ex, PLbl.ef, PLbl.cr, PLbl.tw, PLbl.ok, PLbl.hand}
   complete := by
     intro x
     cases x with
     | q l =>
       simp only [Finset.mem_union, Finset.mem_image]
-      exact Or.inl (Or.inl (Or.inl ⟨l, by simp⟩))
+      exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inl ⟨l, by simp⟩))))
     | cv d =>
       simp only [Finset.mem_union, Finset.mem_image]
-      exact Or.inl (Or.inl (Or.inr ⟨d, by simp⟩))
+      exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inr ⟨d, by simp⟩))))
     | sp d =>
       simp only [Finset.mem_union, Finset.mem_image]
+      exact Or.inl (Or.inl (Or.inl (Or.inr ⟨d, by simp⟩)))
+    | a1 d =>
+      simp only [Finset.mem_union, Finset.mem_image]
+      exact Or.inl (Or.inl (Or.inr ⟨d, by simp⟩))
+    | a2 d =>
+      simp only [Finset.mem_union, Finset.mem_image]
       exact Or.inl (Or.inr ⟨d, by simp⟩)
+    | hand => simp
     | tk => simp
     | ez => simp
     | ew => simp
@@ -356,6 +378,20 @@ def xferStmt (src dst : Dst) (self : PLbl) (fin : TM2.Stmt palph PLbl St) :
     (.branch (fun s => s == .reject) fin
       (.push (.inr dst) stSym (.load (fun _ => .start) (.goto fun _ => self))))
 
+/-- Go to the assembly of region `d`. -/
+def goA1 (d : Dst) : TM2.Stmt palph PLbl St := .load (fun _ => .start) (.goto fun _ => .a1 d)
+
+/-- **What follows a region onto the frame**: the marks `frameOf` places above it, then the
+next region — the frame is built bottom up, from the finals to the declarations. -/
+def asmNext : Dst → TM2.Stmt palph PLbl St
+  | .fin => pushRec .frame .ssep (goA1 .root)
+  | .root => pushRec .frame .zmark (pushRec .frame .ssep (goA1 .word))
+  | .word => pushRec .frame .vmark (pushRec .frame .ssep (goA1 .letr))
+  | .letr => pushRec .frame .ssep (goA1 .rule)
+  | .rule => pushRec .frame .ssep (goA1 .edge)
+  | .edge => pushRec .frame .ssep (goA1 .decl)
+  | _ => .load (fun _ => .start) (.goto fun _ => .hand)
+
 /-- **The packer.** -/
 def packProgram : PLbl → TM2.Stmt palph PLbl St
   | .q l => extStmt _ (qStmt l)
@@ -370,7 +406,10 @@ def packProgram : PLbl → TM2.Stmt palph PLbl St
       (.load (fun _ => .start) (.goto fun _ => .q (.lst .final .l1)))
   | .cr => cvGen .root .cr (.q (.lst .stack .l1))
   | .tw => tokStmt .word .tw (.q .done)
-  | .ok => .load (fun _ => .accept) .halt
+  | .ok => pushRec .frame .ssep (goA1 .fin)
+  | .a1 d => xferStmt d .tmp (.a1 d) (.load (fun _ => .start) (.goto fun _ => .a2 d))
+  | .a2 d => xferStmt .tmp .frame (.a2 d) (asmNext d)
+  | .hand => .load (fun _ => .accept) .halt
 
 /-- The packer's entry: the grammar's own, the declaration list. -/
 def packEntry : PLbl := .q (.lst .states .l1)
@@ -570,6 +609,26 @@ def queryOf (t : ((((List (Nat ⊕ Nat) × List Nat) × List RuleTuple) × List 
   final := t.2.1
   queryState := t.2.2.1
   stack := t.2.2.2
+
+/-- The seven regions of the prepared frame. -/
+def regionD : Dst → Bool
+  | .decl | .letr | .rule | .edge | .fin | .root | .word => true
+  | _ => false
+
+/-- **The assembly's state**: the frame stack holds `F`, the regions not yet moved (`m d =
+false`) hold `R`, everything else is empty. -/
+def asmState (R : Dst → List WSym) (F : List WSym) (m : Dst → Bool) : Dst → List WSym :=
+  fun d => if d = .frame then F else if regionD d && !m d then R d else []
+
+/-- The assembly's exact transitions: the first mark, then two transfers and one transition
+of each region's exhausted source, per region. -/
+def asmCost (R : Dst → List WSym) : Nat :=
+  1 + ((2 * (R .fin).length + 2) + (2 * (R .root).length + 2) + (2 * (R .word).length + 2)
+    + (2 * (R .letr).length + 2) + (2 * (R .rule).length + 2) + (2 * (R .edge).length + 2)
+    + (2 * (R .decl).length + 2))
+
+/-- **The handoff's stacks**: the frame, and nothing else. -/
+def handE (F : List WSym) : Dst → List WSym := Function.update noRec .frame F
 
 /-- **What a query's encoding holds after its rules**: the edges, the finals, the queried state
 and the stack word — the bits the second tranche leaves unread. -/
