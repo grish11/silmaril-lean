@@ -121,6 +121,7 @@ inductive Builtin where
   | bool | len | type | list | tuple | range | abs | any | all | set
   | stringRender (kind : StringRender)
   | setAdd (receiver : Address)
+  | setDiscard (receiver : Address)
   | listAppend (receiver : Address)
   | listExtend (receiver : Address)
   | listClear (receiver : Address)
@@ -165,6 +166,7 @@ def Builtin.name : Builtin → String
   | .all => "all"
   | .stringRender kind => kind.name
   | .setAdd _ => "add"
+  | .setDiscard _ => "discard"
   | .listAppend _ => "append"
   | .listExtend _ => "extend"
   | .listClear _ | .dictClear _ => "clear"
@@ -263,7 +265,8 @@ def Value.stringBytes? : Value → Option (Array UInt8)
 /-- The heap edge followed when a value is published or frozen. -/
 def Value.address? : Value → Option Address
   | .list address | .tuple address | .dict address | .set address | .function address => some address
-  | .builtin (.setAdd receiver) | .builtin (.listAppend receiver) | .builtin (.listExtend receiver)
+  | .builtin (.setAdd receiver) | .builtin (.setDiscard receiver) => some receiver
+  | .builtin (.listAppend receiver) | .builtin (.listExtend receiver)
   | .builtin (.listClear receiver) | .builtin (.dictGet receiver)
   | .builtin (.listPop receiver) | .builtin (.listInsert receiver)
   | .builtin (.listRemove receiver) | .builtin (.listIndex receiver)
@@ -586,7 +589,8 @@ def State.keyOf (state : State) (value : Value) : Except Error Key :=
     | some _ => .error (.wrongCellKind address)
   | .list _ | .dict _ | .set _ | .range _ | .stringElems _ => .error (.unhashableKey value)
   | .function address => .ok [.function address]
-  | .builtin (.setAdd _) | .builtin (.listAppend _) | .builtin (.listExtend _)
+  | .builtin (.setAdd _) | .builtin (.setDiscard _)
+  | .builtin (.listAppend _) | .builtin (.listExtend _)
   | .builtin (.listClear _) | .builtin (.listPop _) | .builtin (.listInsert _) | .builtin (.dictGet _)
   | .builtin (.listRemove _) | .builtin (.listIndex _)
   | .builtin (.dictClear _) | .builtin (.dictSnapshot _ _) | .builtin (.dictPop _)
@@ -682,7 +686,7 @@ def fromExcept {α : Type} : Except Error α → Meaning α
 
 /-- Stock attributes admitted by the checked heap language. -/
 inductive Attribute where
-  | append | extend | clear | get | pop | insert | remove | index | popitem | setdefault | update | add
+  | append | extend | clear | get | pop | insert | remove | index | popitem | setdefault | update | add | discard
   | snapshot (kind : DictSnapshot)
   | affix (kind : StringAffix)
   | removeAffix (kind : StringAffix)
@@ -697,6 +701,7 @@ inductive Attribute where
 
 def Attribute.bind : Attribute → Value → Option Builtin
   | .add, .set address => some (.setAdd address)
+  | .discard, .set address => some (.setDiscard address)
   | .append, .list address => some (.listAppend address)
   | .extend, .list address => some (.listExtend address)
   | .clear, .list address => some (.listClear address)
@@ -737,6 +742,7 @@ def Attribute.bind : Attribute → Value → Option Builtin
 
 def Attribute.name : Attribute → String
   | .add => "add"
+  | .discard => "discard"
   | .append => "append"
   | .extend => "extend"
   | .clear => "clear"
@@ -770,7 +776,7 @@ def Attribute.name : Attribute → String
 
 def Attribute.resolve (name : String) : Option Attribute :=
   let selectors : List Attribute :=
-    [.append, .extend, .clear, .get, .pop, .insert, .remove, .index, .popitem, .setdefault, .update, .add,
+    [.append, .extend, .clear, .get, .pop, .insert, .remove, .index, .popitem, .setdefault, .update, .add, .discard,
      .snapshot .keys, .snapshot .values, .snapshot .items, .affix .prefix, .affix .suffix,
      .find, .rfind, .rindex, .count, .partition .first, .partition .last,
      .removeAffix .prefix, .removeAffix .suffix, .replace, .split .left, .split .right,

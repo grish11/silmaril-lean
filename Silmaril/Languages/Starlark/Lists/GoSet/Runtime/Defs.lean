@@ -62,4 +62,14 @@ def guardMutable (address : Address) : Meaning Unit := fun state =>
   | .ok _ => .ok () state
   | .error error => .error error state
 
+/-- Apply a guarded ordered snapshot edit. A refusal or no-op never writes;
+a replacement publishes only at the originally bound receiver address. -/
+def editMembers (address : Address) (plan : List Value → Except Error (Option (List Value))) : Meaning Value :=
+  fun state =>
+    match (guardedMembers state.heap state.iterators address).bind plan with
+    | .error error => .error error state
+    | .ok none => .ok (.scalar .none) state
+    | .ok (some members) =>
+      .ok (.scalar .none) { state with heap := state.heap.setIfInBounds address ⟨.set members, false⟩ }
+
 end Silmaril.Languages.Starlark.Lists.GoSet.Runtime

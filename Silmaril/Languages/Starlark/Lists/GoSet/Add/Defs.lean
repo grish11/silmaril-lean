@@ -16,11 +16,7 @@ def planAdd (members : List Value) (key : Value) : Except Error (Option (List Va
   else .error .setWorkLimit
 
 /-- Insert without allocating a new cell. Faults and duplicates do not write. -/
-def addAt (address : Address) (key : Value) : Meaning Value := fun state =>
-  match (Runtime.guardedMembers state.heap state.iterators address).bind (fun members => planAdd members key) with
-  | .error error => .error error state
-  | .ok none => .ok (.scalar .none) state
-  | .ok (some members) =>
-    .ok (.scalar .none) { state with heap := state.heap.setIfInBounds address ⟨.set members, false⟩ }
+def addAt (address : Address) (key : Value) : Meaning Value :=
+  Runtime.editMembers address (fun members => planAdd members key)
 
 end Silmaril.Languages.Starlark.Lists.GoSet
