@@ -17,8 +17,9 @@ On the native LetCase syntactic category (one-variable terms modulo repaired
 - `leftUnitor_naturality`, `rightUnitor_naturality`: naturality against left
   and right whiskering, for arbitrary (possibly effectful) arrows.
 
-Not yet proved, needed for a premonoidal structure:
-- the associator, with naturality in each argument, pentagon and triangle;
+The associator, its naturality, the triangle and the pentagon are in
+`LetCase.Syntactic.Associator`. Not yet proved, needed for a premonoidal
+structure:
 - centrality of the unitors and associator;
 - the braiding;
 - the distributor;

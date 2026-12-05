@@ -2949,8 +2949,24 @@ The continuation cannot jump back to its own label.
        - isomorphisms on the quotient homs (`pair () x` and `let₂ x x₀`, and
          the mirror);
        - natural against whiskering by arbitrary arrows.
+       Associator
+       ([`associator`](../../Silmaril/SSA/Isotope/LetCase/Syntactic/Associator/Thms.lean)):
+       - an isomorphism `(X ⊗ Y) ⊗ Z ≅ X ⊗ (Y ⊗ Z)` from nested `let₂`
+         destructuring and `pair`;
+       - natural in each argument separately, for arbitrary arrows
+         (`associator_naturality_left`, `_middle`, `_right`); no interchange
+         of two arbitrary arrows is used;
+       - `triangle` and `pentagon`.
+       Every proof normalizes both sides to the same nested destructuring of the
+       input, using pure `letBeta`, `pairBeta`, `pairEta`, `bindLet` and
+       `bindLetPair`. No new syntax rule or iteration is involved. With the
+       whiskering and unitor results, every `PremonoidalCategory` field has a
+       native counterpart except:
+       - `associator_central`, `leftUnitor_central`, `rightUnitor_central`;
+       - the instance packaging itself.
+       Centrality needs a pure structural map to commute past an effectful arrow
+       on the other component, which no proof here does.
        Still needed:
-       - the associator, with naturality, pentagon and triangle;
        - centrality and braiding;
        - the distributor;
        - the value category and Freyd functor;
