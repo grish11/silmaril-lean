@@ -18,8 +18,9 @@ lists the outermost assertions before QED. Each assertion has its own
   Each admitted hypothesis and goal must have constant level and lower in the
   existing core data profile without external primitives. Definitions and
   declarations use the existing resolver and level checks. Module composition,
-  proof directives, `NEW`, boxed forms, nested
-  `ASSUME … PROVE` hypotheses and general expression labels are outside this profile.
+  `NEW`, boxed forms, nested `ASSUME … PROVE` hypotheses and general expression
+  labels are outside this profile. `USE` and `HIDE` are admitted in the subset
+  described below.
   [Semantic coverage baseline](tla-semantic-coverage.md) ·
   [Data lowering](tla-data-elab.md)
 - For expression statements the projection uses the equivalent nullary
@@ -53,10 +54,38 @@ lists the outermost assertions before QED. Each assertion has its own
   parameter, a constant, a statement name, a label or a selector is rejected
   at the citing theorem with `definitionNotInScope` or
   `unsupportedCitation`. Statement names used as formulas are always
-  expanded, as before. `USE`, `HIDE` and their implicit facts are outside
-  the profile.
+  expanded, as before. A `BY` leaf may list only definitions, as in
+  `BY DEF Id`.
   [TLA+ Version 2, §§7.2–7.3](https://lamport.azurewebsites.net/tla/tla2-guide.pdf#page=22) ·
   [TLAPS tactics and definitions](https://proofs.tlapl.us/doc/web/content/Documentation/Tutorial/Tactics.html)
+- `USE` and `HIDE` change the usable facts and usable definitions, as in
+  TLA+2 §§7.2.1, 7.5.3. They appear as module units or as unnamed steps
+  such as `<1> USE H DEF Id` at the level of their block. A fact must be a
+  name the same position could cite in `BY`: an earlier module assumption or
+  theorem, a visible step, or in the owning proof a labelled hypothesis
+  `T!H`. A definition must be a name the same position could list in `DEF`.
+  Each name resolves where the directive appears. A missing, later, private
+  or current step and the theorem being proved fail there with the scope
+  diagnostics above. A module unit affects the following statements. A step
+  affects the rest of its block, including the proofs of later steps. A
+  child proof starts from its parent's usable state at its assertion. Its
+  directives end with the child. `USE ONLY` makes only its own facts usable
+  and adds its definitions. `HIDE` removes names from the usable sets.
+  Hiding a name that is not usable has no effect. A directive makes known facts
+  usable. It adds no premise.
+  [TLA+ Version 2, §§7.2.1, 7.5.3](https://lamport.azurewebsites.net/tla/tla2-guide.pdf#page=22)
+- `OBVIOUS` and every `BY` leaf use the leaf's own facts followed by the
+  usable facts it does not cite. `BY ONLY` leaves out the usable facts.
+  The leaf's `DEF` names and the usable definitions are unfolded, under
+  `ONLY` as well. `Obligation.usable` and `FormulaStep.usable` record those
+  facts and the source units of those definitions for each QED or flat leaf.
+  Formula facts, `MODULE` names, named directive steps, empty directives
+  and `HIDE` of a hypothesis are rejected. In the reference, the hypotheses
+  of an unnamed theorem and the assertions of unnamed steps are usable by
+  default. Every step in this profile is named. Unlike the reference, an
+  unnamed theorem's hypotheses are never usable here, so its leaves stay
+  unresolved. No fact is usable without `USE` or a citation.
+  [TLA+ Version 2, §7.3](https://lamport.azurewebsites.net/tla/tla2-guide.pdf#page=25)
 - Each proof block contains one or more named formula assertions and ends in
   `QED` with a leaf proof. An assertion can itself have a proof block. The
   surface parser allows up to 99 blocks followed by a leaf on a path.
@@ -83,14 +112,16 @@ interpretation, if the preceding module assumptions and the local hypotheses
 evaluate to that interpretation's true value, so does the goal. All
 expressions share the same data operations, Boolean policy and valuation.
 This is the semantic judgment for the extracted obligation. The source
-checker retains the `ONLY` flag and uses only explicitly listed facts as
-direct evidence for either `BY` or `BY ONLY`. In the reference, preceding
-module assumptions and theorems are known and none are usable by default.
-The expression hypotheses of a named theorem and earlier visible assertions
-are known within the proof. This checker uses a labelled assertion only when
-the current leaf cites it and the assertion's proof has already been certified.
+checker retains the `ONLY` flag. For a `BY` leaf, the direct evidence is the
+cited facts followed by the facts made usable by `USE`. For `BY ONLY` it is
+the cited facts alone. In the reference, preceding module assumptions and
+theorems are known and none are usable by default. The expression hypotheses
+of a named theorem and earlier visible assertions are known within the proof.
+This checker uses a labelled assertion only when the current leaf cites it or
+a `USE` in scope names it, and the assertion's proof has already been certified.
 `BY ONLY` restricts usable facts to the cited facts and known domain
-formulas. This profile has no domain formulas from declarations.
+formulas, and keeps the usable definitions. This profile has no domain
+formulas from declarations.
 [*Specifying Systems*, §§17.5.6–17.6](https://lamport.azurewebsites.net/tla/book-21-07-04.pdf#page=352) ·
 [TLA+ Version 2, §§7.2–7.3](https://lamport.azurewebsites.net/tla/tla2-guide.pdf#page=22) ·
 [TLA+ Version 2, §8.2](https://lamport.azurewebsites.net/tla/tla2-guide.pdf#page=38)
@@ -98,18 +129,18 @@ formulas. This profile has no domain formulas from declarations.
 ## Evidence
 
 - **Unresolved.** Preparation records missing proofs, `OMITTED`, `OBVIOUS`
-  and well-scoped `BY` or `BY ONLY` leaves. Every assertion and QED must earn
+  and well-scoped `BY` or `BY ONLY` leaves with their usable facts and
+  definitions. Missing and `OMITTED` leaves are never certified. Every assertion and QED must earn
   a certificate to complete a hierarchical proof, including in subproofs.
   An unresolved assertion blocks certification even if QED leaves it uncited.
   Rejected parse, scope or unsupported forms produce a diagnostic.
-- **Exact reuse.** `Obligation.checkExact` checks a single module assumption
-  or local hypothesis or a certified earlier step cited by `BY` or `BY ONLY`
-  at each leaf. `Context.checkExact` also checks single citations of earlier
+- **Exact reuse.** `Obligation.checkExact` checks a leaf whose single usable
+  fact is a module assumption, a local hypothesis or a certified earlier step. `Context.checkExact` also checks single citations of earlier
   named formula theorems. It processes obligations in declaration order and
   assertions in proof order.
-- **Rule application.** A `BY` or `BY ONLY` leaf can cite one
-  earlier certified `ASSUME … PROVE` theorem and facts that match every
-  local premise. The other citations may be preceding named module
+- **Rule application.** A leaf whose usable facts include one
+  earlier certified `ASSUME … PROVE` theorem can apply it when the other usable
+  facts match every local premise. The other citations may be preceding named module
   assumptions, labelled hypotheses of the current theorem, and certified
   earlier formula theorems or assertions. A matching fact can discharge multiple
   identical premises. The rule conclusion must match the current goal.
@@ -117,7 +148,7 @@ formulas. This profile has no domain formulas from declarations.
   that the reused certificate's module assumptions remain in scope. Those
   assumptions travel with the certificate, including under `ONLY`. To
   discharge a rule's local premise directly with a module assumption or a
-  local hypothesis, the current leaf must cite it. Assertion certificates
+  local hypothesis, it must be usable at the current leaf. Assertion certificates
   share the enclosing theorem's module assumptions and local hypotheses.
 - **Term matching.** Exact reuse compares expanded typed data terms. The
   matcher covers rigid declaration identities, numerals, Boolean literals,
@@ -131,8 +162,10 @@ formulas. This profile has no domain formulas from declarations.
   citations of that assertion. `ExactCertificate.sound` gives the semantic
   judgment in every data interpretation. Both checker entry points expose a
   `checkExact_sound` theorem. A failed match, an uncovered premise or a theorem
-  citation without a certificate leaves the proof unresolved. Multiple
-  citations require exactly one conditional rule.
+  citation without a certificate leaves the proof unresolved. Several usable
+  facts require exactly one conditional rule. The search is unchanged, so
+  making an extra fact usable can leave a leaf unresolved that certifies
+  without it. `HIDE` or `ONLY` removes the extra fact.
 - **Definition use.** `prepare` stores `LeafViews` with each leaf: its goal,
   its cited formulas and the hypotheses of a cited rule, lowered by
   `DataElab.lowerDefinitionKeeping`. In those views every source operator
@@ -146,7 +179,11 @@ formulas. This profile has no domain formulas from declarations.
   comparison the checker makes must succeed both on the folded views and on
   the expanded terms. Only the expanded equality enters `ExactCertificate`,
   so soundness does not depend on the views. They only restrict which facts
-  a leaf may use.
+  a leaf may use. Usable definitions from `USE … DEF` expand in the same way.
+- **Usable context.** `USE`, `HIDE` and `ONLY` only choose the facts and
+  definitions offered to the checks above. Every certificate still names an
+  in-scope assumption or hypothesis, a certified step, or a certified earlier
+  theorem. Soundness does not depend on these directives.
 - **Supplied.** A Lean caller can separately furnish `SuppliedEvidence` for
   `Obligation.Valid`. Its proof is scoped to the supplied interpretation and
   does not change the source proof status.
@@ -195,6 +232,38 @@ THEOREM Captured == ASSUME H :: \A y \in {0, 1} : \E z \in {0, 1} : z = z
 ====
 ```
 
+In `Steps`, `USE` makes `H` and `Id` usable and `OBVIOUS` certifies.
+`Hidden` hides the usable fact and stays unresolved. In `Nested`, the child
+proof of `<1>a` certifies from its own `USE A`. That `USE` does not reach QED,
+which stays unresolved. The module-level `USE Rule` supplies the certified
+rule to `Applied`. `Only` drops it and stays unresolved.
+
+```tla
+---- MODULE UsableContext ----
+CONSTANT C, D, E
+Id(p) == p
+ASSUME A == C = 0
+ASSUME One == D = 1
+ASSUME Result == E = 2
+THEOREM Steps == ASSUME H :: C = 0 PROVE Id(C = 0)
+<1> USE Steps!H DEF Id
+<1> QED OBVIOUS
+THEOREM Hidden == Id(C = 0)
+<1> USE A DEF Id
+<1> HIDE A
+<1> QED OBVIOUS
+THEOREM Nested == C = 0
+<1>a. C = 0
+  <2> USE A
+  <2> QED OBVIOUS
+<1> QED OBVIOUS
+THEOREM Rule == ASSUME H :: C = 0, K :: D = 1 PROVE E = 2 BY ONLY Result
+USE Rule
+THEOREM Applied == E = 2 BY A, One
+THEOREM Only == E = 2 BY ONLY A, One
+====
+```
+
 The soundness theorem covers these exact rules over the landed data
 denotation. General source proof checking, TLAPS correspondence and
 whole-module validity are outside the contract.
@@ -223,9 +292,19 @@ The definition regressions certify `Id(TRUE)` from `H :: TRUE` with
 conclusion, and reject a wrong actual or the wrong `DEF` list. A nested
 `Twice(q) == Id(Id(q))` needs both `DEF Twice, Id`, and `Call(Id, TRUE)`
 needs both `Call` and its operator argument. The capture pair, a step leaf
-with `DEF`, and the out-of-scope `DEF` and `USE` rejections are in the same
+with `DEF`, and the out-of-scope `DEF` rejections are in the same
 module, which also fixes the axiom closure of both `checkExact_sound`
 theorems with `#guard_msgs`.
+The usable-context regressions certify `OBVIOUS`, `BY DEF Id` and
+`BY ONLY H` leaves from `USE`. The matching `HIDE` of a fact or a
+definition, `BY ONLY` and `USE ONLY` leave them unresolved. A cited hidden
+fact certifies again. They check that a child's `USE` or `HIDE` reaches
+neither its siblings nor QED, nor the next theorem. They also check that a
+parent's `USE` reaches two levels down. Module-level `USE` and `HIDE` take
+effect from their position, and a usable certified rule is applied unless
+`ONLY` drops it. Forward, private and current steps, the theorem being
+proved, later or `LET`-local definitions and hypotheses outside their proof
+are rejected at the directive.
 The same module proves an example of separately supplied Lean evidence.
 [Regressions](../../Silmaril/Logic/Temporal/TLA/ProofFrontEnd/Examples.lean)
 
@@ -246,7 +325,25 @@ name, a formal parameter, a constant, a label and `T!H`, in each case
 because the DEF entry does not describe a defined operator. It accepts
 `DEF` of an assumption or theorem name, including the theorem being
 proved. This profile rejects those forms, because it always expands
-statement names. The
+statement names.
+For the four usable-context regression modules, SANY v1.7.4 accepts the
+source. TLAPS `1.6.0-pre` at
+[`f0757214c0dc34f8a5ad952481c294853738c09d`](https://github.com/tlaplus/tlapm/tree/f0757214c0dc34f8a5ad952481c294853738c09d)
+(x86-64 Linux archive SHA-256
+`48bf961665547bb6789b73a494a5b1d692003c59cce3a8a8ee0e5171c59e1314`)
+proves every leaf this profile certifies. It fails on every leaf the profile
+leaves unresolved except `Extra`, whose two usable facts TLAPS combines.
+That includes each `HIDE`, `BY ONLY` and `USE ONLY` negative, the QED after a
+nested `USE` and the sibling of that block. In TLAPS, `BY ONLY` hides facts
+but not definitions, `USE ONLY` hides earlier usable facts, and a directive's
+effect ends with its block. See `By`, `Use` and `Hide` in `Proof.Simplify`
+and `Proof.Gen` at that commit. SANY rejects a forward, private, missing or
+later name in a directive, `HIDE T!H`, and an empty `USE`. SANY and TLAPS
+accept `USE` of the current step, of the theorem being proved, of `T!H`
+outside its proof, of a formula and in a named step, and SANY accepts
+`USE MODULE M`. TLAPS reports a parse error for `USE MODULE M`. The profile
+rejects all of those forms.
+The
 `tla2tools.jar` SHA-256 is
 `936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88`.
 [SANY distribution](https://github.com/tlaplus/tlaplus/releases/tag/v1.7.4)

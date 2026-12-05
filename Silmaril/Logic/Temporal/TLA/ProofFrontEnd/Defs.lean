@@ -81,10 +81,24 @@ structure LeafViews where
 /-- The views of a leaf without citations. -/
 def LeafViews.empty : LeafViews := ⟨noPrimitives, none, []⟩
 
+/-- The facts and source operator definitions a `BY` or `OBVIOUS` leaf may
+use. `facts` lists the leaf's own citations, followed by the facts that `USE`
+made usable in its scope and that the leaf does not cite. `BY ONLY` leaves out
+the second group. `defs` lists the source units of the definitions named by the
+leaf's `DEF` and of those `USE … DEF` made usable, which `BY ONLY` keeps. These
+are names of known facts and definitions, not new premises. -/
+structure Usable where
+  facts : List FactRef
+  defs : List Nat
+  deriving DecidableEq, Repr
+
+/-- Nothing usable, as for a missing or `OMITTED` proof. -/
+def Usable.empty : Usable := ⟨[], []⟩
+
 /-- A sequence of formula assertions with their own proofs, ending in a leaf.
 For a sequence of assertions, the final leaf is the proof of QED. -/
 inductive FormulaProof where
-  | leaf (status : Unresolved) (views : LeafViews)
+  | leaf (status : Unresolved) (usable : Usable) (views : LeafViews)
   | step (name : StepName) (goal : Proposition) (proof rest : FormulaProof)
 
 structure FormulaStep where
@@ -93,8 +107,13 @@ structure FormulaStep where
   proof : FormulaProof
 
 def FormulaProof.conclusion : FormulaProof → Unresolved
-  | .leaf status _ => status
+  | .leaf status _ _ => status
   | .step _ _ _ rest => rest.conclusion
+
+/-- What the flat proof leaf or the QED leaf may use. -/
+def FormulaProof.usable : FormulaProof → Usable
+  | .leaf _ usable _ => usable
+  | .step _ _ _ rest => rest.usable
 
 def FormulaProof.steps : FormulaProof → List FormulaStep
   | .leaf .. => []
@@ -103,6 +122,10 @@ def FormulaProof.steps : FormulaProof → List FormulaStep
 /-- The flat proof leaf or the QED leaf of this assertion. -/
 def FormulaStep.sourceProof (step : FormulaStep) : Unresolved :=
   step.proof.conclusion
+
+/-- What the flat proof leaf or the QED leaf of this assertion may use. -/
+def FormulaStep.usable (step : FormulaStep) : Usable :=
+  step.proof.usable
 
 structure TheoremStatement where
   private mk ::
@@ -124,6 +147,10 @@ structure Context where
 /-- The flat proof leaf or the QED leaf of this theorem. -/
 def Obligation.sourceProof (obligation : Obligation) : Unresolved :=
   obligation.proof.conclusion
+
+/-- What the flat proof leaf or the QED leaf of this theorem may use. -/
+def Obligation.usable (obligation : Obligation) : Usable :=
+  obligation.proof.usable
 
 /-- The outermost assertions before QED. -/
 def Obligation.proofSteps (obligation : Obligation) : List FormulaStep :=
@@ -221,6 +248,8 @@ private inductive StatementKind (α : Type) where
 private inductive ProofPlan where
   | leaf (source : Option Proof)
   | step (name : StepName) (goal : Nat) (proof rest : ProofPlan)
+  /-- An unnamed `USE` or `HIDE` step. It affects the rest of its block. -/
+  | directive (value : Directive) (rest : ProofPlan)
 
 private structure StatementPlan where
   unit : Nat
@@ -256,6 +285,10 @@ private def projectSteps (unit level : Nat) (qedLabel : StepLabel) (qed : Option
     let (withProof, plan) ← projectProof unit (projected.push (expressionUnit index none goal)) proof
     let (withRest, tail) ← projectSteps unit level qedLabel qed (label :: labels) withProof rest
     return (withRest, .step ⟨level, label⟩ index plan tail)
+  | ⟨⟨.explicit stepLevel, none⟩, .directive directive⟩ :: rest =>
+    unless stepLevel == level do throw (.unsupportedProof unit)
+    let (withRest, tail) ← projectSteps unit level qedLabel qed labels projected rest
+    return (withRest, .directive directive tail)
   | [] =>
     match qedLabel with
     | ⟨.explicit qedLevel, name⟩ =>
@@ -277,13 +310,16 @@ private structure SourceDefinition where
   projected : Nat
 
 /-- Project expressions to nullary definitions for the existing resolver and lowerer.
-Local hypotheses and step goals get fresh private-to-the-projection names. -/
+Local hypotheses and step goals get fresh private-to-the-projection names.
+Module-level `USE` and `HIDE` are returned with their source units. -/
 private def project (source : Surface.Module) :
-    Except Diagnostic (Surface.Module × List StatementPlan × List SourceDefinition) := do
+    Except Diagnostic (Surface.Module × List StatementPlan × List SourceDefinition ×
+      List (Nat × Directive)) := do
   unless source.extendsModules.isEmpty do throw .imports
   let mut projected := #[]
   let mut plans := []
   let mut definitions := []
+  let mut directives := []
   let mut names : List Ident := []
   for (unit, index) in source.units.zipIdx do
     let (kind, name, hypotheses, goal) :
@@ -311,6 +347,9 @@ private def project (source : Surface.Module) :
       | .constants _ | .variables _ =>
         projected := projected.push unit
         continue
+      | .directive directive =>
+        directives := (index, directive) :: directives
+        continue
       | _ => throw (.unsupportedUnit index)
     if let some name := name then
       if names.contains name then throw (.nameConflict index name)
@@ -334,50 +373,108 @@ private def project (source : Surface.Module) :
     projected := projected.push (expressionUnit goalIndex
       (if hypotheses.isEmpty then name else none) goal)
     plans := ⟨index, kind, name, goalIndex, locals.reverse⟩ :: plans
-  return ({ source with units := projected.toList }, plans.reverse, definitions.reverse)
+  return ({ source with units := projected.toList }, plans.reverse, definitions.reverse,
+    directives.reverse)
 
 /-- A fact citation with the projected units of its formula and, for a theorem,
 its hypotheses. -/
 private abbrev CitedFact := FactRef × Nat × List Nat
 
-private def resolveLeaf (unit : Nat) (name : Option Ident) (hypotheses : List (Nat × Option Ident))
-    (known : List (Ident × CitedFact)) (definitions : List (Ident × Nat × Nat))
-    (views : List Nat → List (Nat × List Nat) → LeafViews) (visible : List (StepName × Nat)) :
-    Option Proof → Except Diagnostic (Unresolved × LeafViews)
-  | none => pure (.missing, .empty)
-  | some .omitted => pure (.omitted, .empty)
-  | some .obvious => pure (.obvious, .empty)
-  | some (.steps ..) => throw (.unsupportedProof unit)
+/-- The names a proof can cite at one point: earlier module facts, the owning
+theorem's labelled hypotheses, visible steps and earlier source definitions. -/
+private structure Names where
+  unit : Nat
+  owner : Option Ident
+  hypotheses : List (Nat × Option Ident)
+  known : List (Ident × CitedFact)
+  definitions : List (Ident × Nat × Nat)
+  visible : List (StepName × Nat)
+
+/-- Resolve a fact name used in `BY`, `USE` or `HIDE`. Formulas, selectors and
+`MODULE` names are outside the profile. -/
+private def Names.fact (names : Names) : Citation → Except Diagnostic CitedFact
+  | .expr (.ref (.operator (.ident cited)) [] []) =>
+    match names.known.lookup cited with
+    | some fact => pure fact
+    | none => throw (.factNotInScope names.unit cited)
+  | .expr (.ref (.operator (.ident owner)) [] [.named (.ident label) []]) =>
+    match names.hypotheses.find? (·.2 == some label) with
+    | some (index, _) =>
+      if names.owner == some owner then pure (.hypothesis label, index, [])
+      else throw (.hypothesisNotInScope names.unit owner label)
+    | none => throw (.hypothesisNotInScope names.unit owner label)
+  | .expr (.ref (.step ⟨.explicit citedLevel, label⟩) [] []) =>
+    let cited : StepName := ⟨citedLevel, label⟩
+    match names.visible.lookup cited with
+    | some index => pure (.step cited, index, [])
+    | none => throw (.stepNotInScope names.unit citedLevel label)
+  | _ => throw (.unsupportedCitation names.unit)
+
+/-- Resolve a `DEF` name to its source and projected units. Only operator
+definitions declared before the citing statement are in this list, so formals,
+`LET` definitions, labels and statement names are rejected. -/
+private def Names.definition (names : Names) : Citation → Except Diagnostic (Nat × Nat)
+  | .expr (.ref (.operator (.ident cited)) [] []) =>
+    match names.definitions.lookup cited with
+    | some definition => pure definition
+    | none => throw (.definitionNotInScope names.unit cited)
+  | _ => throw (.unsupportedCitation names.unit)
+
+/-- The facts and definitions made usable by `USE` and not hidden since. Facts
+are known facts resolved at the directive. Definitions are pairs of source and
+projected units. -/
+private structure Scope where
+  facts : List CitedFact := []
+  defs : List (Nat × Nat) := []
+
+/-- Apply a `USE` or `HIDE` directive. `USE ONLY` first drops the usable facts
+but keeps the usable definitions. Hiding a name that is not usable has no
+effect. Each name must resolve where the directive appears. `HIDE` cannot
+name a hypothesis. -/
+private def Scope.apply (scope : Scope) (names : Names) (directive : Directive) :
+    Except Diagnostic Scope := do
+  let citations := match directive with
+    | .use _ citations | .hide citations => citations
+  if citations.facts.isEmpty && citations.defs.isEmpty then throw (.unsupportedCitation names.unit)
+  let facts ← citations.facts.mapM names.fact
+  let defs ← citations.defs.mapM names.definition
+  match directive with
+  | .use only _ =>
+    let kept := if only then [] else scope.facts
+    return {
+      facts := facts.foldl (fun usable fact =>
+        if usable.any (·.1 == fact.1) then usable else usable ++ [fact]) kept
+      defs := (scope.defs ++ defs).eraseDups }
+  | .hide _ =>
+    -- SANY accepts only theorem, assumption and step names as hidden facts.
+    if facts.any (fun fact => fact.1 matches .hypothesis _) then
+      throw (.unsupportedCitation names.unit)
+    return {
+      facts := scope.facts.filter fun fact => !facts.any (·.1 == fact.1)
+      defs := scope.defs.filter fun definition => !defs.contains definition }
+
+private def resolveLeaf (names : Names) (scope : Scope)
+    (views : List Nat → List (Nat × List Nat) → LeafViews) :
+    Option Proof → Except Diagnostic (Unresolved × Usable × LeafViews)
+  | none => pure (.missing, .empty, .empty)
+  | some .omitted => pure (.omitted, .empty, .empty)
+  | some .obvious =>
+    let defs := scope.defs.eraseDups
+    pure (.obvious, ⟨scope.facts.map (·.1), defs.map (·.1)⟩,
+      views (defs.map (·.2)) (scope.facts.map (·.2)))
+  | some (.steps ..) => throw (.unsupportedProof names.unit)
   | some (.byFacts only citations) => do
-    if citations.facts.isEmpty then throw (.unsupportedCitation unit)
-    let facts : List CitedFact ← citations.facts.mapM fun
-      | .expr (.ref (.operator (.ident cited)) [] []) =>
-        match known.lookup cited with
-        | some fact => pure fact
-        | none => throw (.factNotInScope unit cited)
-      | .expr (.ref (.operator (.ident owner)) [] [.named (.ident label) []]) =>
-        match hypotheses.find? (·.2 == some label) with
-        | some (index, _) =>
-          if name == some owner then pure (.hypothesis label, index, [])
-          else throw (.hypothesisNotInScope unit owner label)
-        | none => throw (.hypothesisNotInScope unit owner label)
-      | .expr (.ref (.step ⟨.explicit citedLevel, label⟩) [] []) =>
-        let cited : StepName := ⟨citedLevel, label⟩
-        match visible.lookup cited with
-        | some index => pure (.step cited, index, [])
-        | none => throw (.stepNotInScope unit citedLevel label)
-      | _ => throw (.unsupportedCitation unit)
-    -- Only operator definitions declared before this theorem can be unfolded.
-    -- Formals, LET definitions, labels and statement names are not in this list.
-    let defs ← citations.defs.mapM fun
-      | .expr (.ref (.operator (.ident cited)) [] []) =>
-        match definitions.lookup cited with
-        | some (sourceUnit, projected) => pure (sourceUnit, projected)
-        | none => throw (.definitionNotInScope unit cited)
-      | _ => throw (.unsupportedCitation unit)
-    let defs := defs.eraseDups
-    return (.byFacts only (facts.map (·.1)) (defs.map (·.1)),
-      views (defs.map (·.2)) (facts.map (·.2)))
+    if citations.facts.isEmpty && citations.defs.isEmpty then
+      throw (.unsupportedCitation names.unit)
+    let cited ← citations.facts.mapM names.fact
+    let listed := (← citations.defs.mapM names.definition).eraseDups
+    -- `ONLY` drops the facts made usable by `USE`, but not the usable definitions.
+    let implicit := if only then [] else
+      scope.facts.filter fun fact => !cited.any (·.1 == fact.1)
+    let facts := cited ++ implicit
+    let defs := (listed ++ scope.defs).eraseDups
+    return (.byFacts only (cited.map (·.1)) (listed.map (·.1)),
+      ⟨facts.map (·.1), defs.map (·.1)⟩, views (defs.map (·.2)) (facts.map (·.2)))
 
 private def lower (registry : CheckedRegistry) (levels : Levels.CheckedLevels)
     (maxDepth index : Nat) : Except Diagnostic Proposition := do
@@ -405,18 +502,24 @@ private def leafViews (registry : CheckedRegistry) (maxDepth : Nat) (definitions
   ⟨signature, view goal, cited.map fun (conclusion, premises) =>
     ⟨view conclusion, premises.map view⟩⟩
 
+/-- Scope a proof. A child proof starts from the enclosing block's visible
+steps and usable scope at its assertion. Its own steps and directives do not
+reach the following steps, which continue from the enclosing state. -/
 private def resolveProof (lowerGoal : Nat → Except Diagnostic Proposition)
-    (scopeLeaf : Nat → List (StepName × Nat) → Option Proof →
-      Except Diagnostic (Unresolved × LeafViews))
-    (goal : Nat) (visible : List (StepName × Nat)) : ProofPlan → Except Diagnostic FormulaProof
+    (names : List (StepName × Nat) → Names)
+    (views : Nat → List Nat → List (Nat × List Nat) → LeafViews)
+    (goal : Nat) (visible : List (StepName × Nat)) (scope : Scope) :
+    ProofPlan → Except Diagnostic FormulaProof
   | .leaf source => do
-    let (status, views) ← scopeLeaf goal visible source
-    return .leaf status views
+    let (status, usable, leafViews) ← resolveLeaf (names visible) scope (views goal) source
+    return .leaf status usable leafViews
   | .step name index proof rest => do
     let asserted ← lowerGoal index
-    let child ← resolveProof lowerGoal scopeLeaf index visible proof
-    let tail ← resolveProof lowerGoal scopeLeaf goal ((name, index) :: visible) rest
+    let child ← resolveProof lowerGoal names views index visible scope proof
+    let tail ← resolveProof lowerGoal names views goal ((name, index) :: visible) scope rest
     return .step name asserted child tail
+  | .directive directive rest => do
+    resolveProof lowerGoal names views goal visible (← scope.apply (names visible) directive) rest
 
 -- The parser converts numeric levels to Nat. SANY resolves a padded reference
 -- such as <01>a differently from <1>a, so require canonical spellings here.
@@ -431,19 +534,30 @@ private def checkLevelSpellings (source : String) : Except Diagnostic Unit := do
 is scoped here and can be passed to the separate exact checker. -/
 public def prepare (source : String) (maxDepth : Nat := 64) : Except Diagnostic Context := do
   let parsed ← (Surface.Parser.parseModule source).mapError .parse
-  let (projected, plans, definitions) ← project parsed
+  let (projected, plans, definitions, directives) ← project parsed
   if plans.any (fun plan => match plan.kind with
-      | .theoremDecl (.step ..) => true
-      | _ => false) then
+      | .theoremDecl (.leaf _) | .assumption => false
+      | _ => true) then
     checkLevelSpellings source
   let registry ← (Resolution.resolveWith .levelSyntax
     [(parsed.name, .parsed projected [])] parsed.name).mapError .resolution
   let levels ← (Levels.check registry).mapError .levels
   let views := leafViews registry maxDepth (definitions.map (·.projected))
-  let mut known := []
-  let mut assumptions := []
-  let mut theorems := []
+  let definitionsBefore (unit : Nat) : List (Ident × Nat × Nat) :=
+    definitions.filterMap fun definition => do
+      let name ← definition.name
+      if definition.unit < unit then some (name, definition.unit, definition.projected) else none
+  let mut known : List (Ident × CitedFact) := []
+  let mut assumptions : List Assumption := []
+  let mut theorems : List TheoremStatement := []
+  -- Module-level directives apply to the following statements in source order.
+  let mut moduleScope : Scope := {}
+  let mut pending : List (Nat × Directive) := directives
   for plan in plans do
+    for (unit, directive) in pending.takeWhile (·.1 < plan.unit) do
+      moduleScope ←
+        moduleScope.apply ⟨unit, none, [], known, definitionsBefore unit, []⟩ directive
+    pending := pending.dropWhile (·.1 < plan.unit)
     if let some name := plan.name then
       if !plan.hypotheses.isEmpty &&
           ((registry.moduleAt parsed.name).bind (·.bindingAt (.ident name))).isSome then
@@ -456,17 +570,18 @@ public def prepare (source : String) (maxDepth : Nat := 64) : Except Diagnostic 
       | .theoremDecl proof =>
         let hypotheses ← plan.hypotheses.mapM fun (index, label) => do
           return ⟨label, ← lower registry levels maxDepth index⟩
-        let inScope := definitions.filterMap fun definition => do
-          let name ← definition.name
-          if definition.unit < plan.unit then some (name, definition.unit, definition.projected)
-          else none
-        let proof ← resolveProof (lower registry levels maxDepth)
-          (fun goal => resolveLeaf plan.unit plan.name plan.hypotheses known inScope (views goal))
-          plan.goal [] proof
+        let names := fun visible =>
+          ({ unit := plan.unit, owner := plan.name, hypotheses := plan.hypotheses, known,
+             definitions := definitionsBefore plan.unit, visible } : Names)
+        let proof ← resolveProof (lower registry levels maxDepth) names views
+          plan.goal [] moduleScope proof
         theorems := ⟨plan.unit, plan.name, hypotheses, goal, proof⟩ :: theorems
         pure (.theoremDecl plan.unit, plan.goal, plan.hypotheses.map (·.1))
     if let some name := plan.name then
       known := (name, fact) :: known
+  -- Directives after the last statement affect nothing, but their names must resolve.
+  for (unit, directive) in pending do
+    moduleScope ← moduleScope.apply ⟨unit, none, [], known, definitionsBefore unit, []⟩ directive
   return ⟨assumptions.reverse, theorems.reverse⟩
 
 private def matchQuantifier : (left right : Surface.Quantifier) → Option (PLift (left = right))
@@ -588,16 +703,19 @@ private def Obligation.checkProof (obligation : Obligation)
       LeafViews → Option (ExactCertificate (obligation.withGoal goal)))
     (goal : Proposition) (checked : List (CertifiedStep obligation)) :
     FormulaProof → Option (ExactCertificate (obligation.withGoal goal))
-  | .leaf (.byFacts _ facts _) views => checkLeaf goal checked facts views
+  | .leaf (.byFacts ..) usable views | .leaf .obvious usable views =>
+    checkLeaf goal checked usable.facts views
   | .leaf .. => none
   | .step name asserted proof rest => do
     let certificate ← obligation.checkProof checkLeaf asserted checked proof
     -- A child returns evidence for its assertion, and its local steps go out of scope.
     obligation.checkProof checkLeaf goal ((name, ⟨asserted, certificate⟩) :: checked) rest
 
-/-- Check exact single citations of module assumptions, local hypotheses and
-earlier certified steps visible in the current proof block. The cited formula
-must also match the goal with only the leaf's `DEF` definitions unfolded. -/
+/-- Check leaves whose single usable fact is a module assumption, a local
+hypothesis or an earlier certified step visible in the current proof block.
+The usable facts are the leaf's citations and, except under `BY ONLY`, the
+facts `USE` made usable. The fact must also match the goal with only the
+usable definitions unfolded. -/
 public def Obligation.checkExact (obligation : Obligation) : Option (ExactCertificate obligation) :=
   obligation.checkProof (fun goal steps facts views => match facts with
     | [fact] =>
@@ -681,9 +799,10 @@ private def Context.checkRule (context : Context) (statement : TheoremStatement)
   else none
 
 /-- Check obligations in declaration order and proof steps in proof order.
-A multi-fact leaf can apply one certified rule with explicitly cited premises.
-Every comparison must also hold between the leaf's folded views, so a source
-definition is unfolded only when the leaf names it in `DEF`. -/
+A leaf with several usable facts can apply one certified rule whose premises
+those facts cover. Every comparison must also hold between the leaf's folded
+views, so a source definition is unfolded only when the leaf names it in `DEF`
+or a `USE … DEF` in scope made it usable. -/
 public def Context.checkExact (context : Context) :
     List ((obligation : Obligation) × Option (ExactCertificate obligation)) := Id.run do
   let mut checked : List (CheckedTheorem context) := []
