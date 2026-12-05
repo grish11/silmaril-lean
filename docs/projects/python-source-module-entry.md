@@ -2352,8 +2352,9 @@ checked exports.
 The audited deleted `_g` export raises the stock `AttributeError`; other
 stock members, including lazy exports, are refused rather than reported
 missing. The protected local builder handles only the audited ineligible
-singletons. Native class construction, live tracebacks, code, frames or
-method objects, metadata, and arbitrary member lookup remain out of profile.
+singletons. Live tracebacks, code, frames or method objects, metadata, and
+arbitrary member lookup remain out of profile. Native class construction is
+limited to the exact nullary cell case below.
 
 The exact imports through line 7 of both `testclasses5.py` and
 `testclasses6.py` complete. In Ordinary with `Seeded.stockSliceSeed`, #5
@@ -2388,17 +2389,34 @@ then delivers the defined error to the reached handler. Saved aliases retain
 identity; a different value with the same name does not select these rules.
 The failure does not settle the destination, allocate a native instance, or
 run an initializer. Live filter lookup and bare re-raise use the same
-protected-call route. Nonempty argument lists, keyword forms, other native
-constructors, and native instance allocation remain outside this profile.
+protected-call route. Nonempty argument lists, keyword forms, and other
+native constructors remain outside this profile.
 
-With the explicit stock manifest, unchanged `testclasses6.py` catches all
-six errors and completes through line 21. The whole run stops at line 22,
-in `t()` on helper line 3, with `unsupportedPreparedCall` for the observed
-`CellType`. Stock `cell()` instead allocates an empty cell and the helper
-then raises `AssertionError` on line 4. The Seeded fixture still stops at
-its first native call (line 9); the default compiler still requires a manifest.
-`scripts/check-python-stock-types.py` checks exact hashed prefixes, aliases
-and rebinding, reached effects, and refusals.
+### Checked nullary empty-cell construction
+
+For a checked nullary invocation of the exact `PyCell_Type` token, Ordinary
+returns a fresh cell reference with no payload. It reserves one unbound slot
+at the heap frontier; it does not store Python `None`, reuse a captured cell,
+or modify closure tuples. This follows CPython 3.13.5
+[`cell_new` and `PyCell_New`](https://github.com/python/cpython/blob/v3.13.5/Objects/cellobject.c#L9-L50):
+zero arguments leave the initial C pointer NULL, and `PyCell_New` allocates
+a new exact cell. There is no initializer. The same call path settles a
+successful binding or discards the value, preserving the reached allocation
+if later code raises. The monotone heap models the reached allocation, not
+when CPython reclaims a discarded object. Nonempty calls are out of profile,
+including `cell(None)`, which in CPython stores `None`. Keyword calls, direct
+`__new__`, and cell contents reads and writes are not added.
+
+With the explicit stock manifest, unchanged `testclasses6.py` catches the
+six `TypeError`s and completes through line 21. On line 22 `t()` succeeds
+on helper line 3, then helper line 4 raises `AssertionError` with no message.
+The live `except TypeError` does not match. This whole run agrees with
+CPython's terminal exception and preserves the earlier `CellType` binding;
+it is not normal completion. The Seeded fixture still stops at its first
+native call (line 9), and its direct native-call adapter is not expanded.
+Default compilation still requires the manifest. `scripts/check-python-stock-types.py`
+checks exact hashed prefixes, aliases and rebinding, reached allocations,
+terminal exceptions, and refusals.
 
 ### Checked closure-tuple reads
 
@@ -2437,8 +2455,8 @@ canonical `PyCell_Type`, also produced by the explicitly provisioned stock
 [`tuplesubscript`](https://github.com/python/cpython/blob/v3.13.5/Objects/tupleobject.c#L765-L775),
 [`object_get_class`](https://github.com/python/cpython/blob/v3.13.5/Objects/typeobject.c#L6304-L6308)).
 The Seeded module adapter still refuses the closure observation instruction.
-Arbitrary index calls, slice indices, cell content observations, and cell
-construction are outside the profile. In the protected local class route,
+Arbitrary index calls, slice indices, and cell content observations are
+outside the profile. In the protected local class route,
 a singleton holding this exact token has stock metaclass `type` but lacks
 `Py_TPFLAGS_BASETYPE`. After the body, `best_base` rejects it with
 `TypeError: type 'cell' is not an acceptable base type`, before allocation
@@ -2448,8 +2466,9 @@ With the explicit stock profile, both unchanged whole fixtures compile.
 `testclasses5.py` completes in Ordinary: it binds the observed class on
 line 23 and catches the singleton base error from line 24. Without the
 prepared stock manifest the whole source still fails compilation.
-`testclasses6.py` now binds the observed canonical cell class on line 21;
-its allocation call on line 22 is outside the profile. The scripts
+`testclasses6.py` binds the observed canonical cell class on line 21;
+its line-22 call allocates a separate empty cell before the helper's
+terminal assertion. The scripts
 `check-python-closure-observation.py` and
 `check-python-stock-types.py` compare identity, reached effects, index errors,
 and exact fixture prefixes against stock CPython 3.13.5.

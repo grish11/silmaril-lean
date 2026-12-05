@@ -87,6 +87,7 @@ def enter (active : Dispatch.Active Closure.Executor.Body Closure.Executor.Conti
 def preparation : Closure.Executor.Preparation HeapTable where
   project := HeapTable.project
   allocate heap value := (heap.reserve 1).bind ⟨heap.next⟩ value (Nat.lt_succ_self heap.next)
+  reserveEmpty heap := heap.reserve 1
   write := HeapTable.write
   callStockObject heap
     | 0 =>

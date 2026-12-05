@@ -1312,8 +1312,30 @@ example (builtin : StockBuiltin) (reraises : Bool) (fuel : Nat) :=
     reached.next == 0 && message == Core.Text.ofString "cannot create 'frame' instances"
   | _, _ => false
 
-#guard [StockBuiltin.cellType, .codeType].all fun kind =>
-  match runPrefix ∅ 8 (nativeRejectionStart kind false) with
+#guard match runPrefix ∅ 8 (nativeRejectionStart .cellType false) with
+  | ([.resume (.ok (.closureCell identity)), .complete (.error .assertionError)],
+      .finished reached (.error .assertionError)) =>
+    identity.address == 0 && reached.next == 1 &&
+      match reached.project.lookup identity with | some none => true | _ => false
+  | _ => false
+
+#guard
+  let captured := (HeapTable.empty.reserve 1).bind ⟨0⟩ (.int 5) (by decide)
+  let localFrame : Frame protectedLocalLayout := ⟨fun _ => none, Fin.elim0, Fin.elim0⟩
+  let target : Closure.Executor.Operand protectedLocalLayout := .literal (.stockBuiltin .cellType)
+  let start := State.running ⟨captured, localFrame⟩
+    (.invoke target [] (some (.store (.local 0),
+      .invoke target [] (some (.discard, .ret (.read (.local 0))))))) []
+  match runPrefix ∅ 12 start with
+  | (_, .finished reached (.ok (.closureCell first))) =>
+    first.address == 1 && reached.next == 3 &&
+      match reached.project.lookup ⟨0⟩, reached.project.lookup first, reached.project.lookup ⟨2⟩ with
+      | some (some (.int 5)), some none, some none => true
+      | _, _, _ => false
+  | _ => false
+
+#guard
+  match runPrefix ∅ 8 (nativeRejectionStart .codeType false) with
   | ([.fault .unsupportedPreparedCall], .faulted reached [_] .unsupportedPreparedCall) => reached.next == 0
   | _ => false
 
@@ -1321,7 +1343,7 @@ example (builtin : StockBuiltin) (reraises : Bool) (fuel : Nat) :=
 #guard
   let localFrame : Frame protectedLocalLayout := ⟨fun _ => none, Fin.elim0, Fin.elim0⟩
   let start := State.running ⟨HeapTable.empty, localFrame⟩
-    (.invoke (.literal (.stockBuiltin .tracebackType)) [.dictionaryDisplay []] none) []
+    (.invoke (.literal (.stockBuiltin .cellType)) [.dictionaryDisplay []] none) []
   match runPrefix ∅ 8 start with
   | ([.fault .unsupportedPreparedCall], .faulted reached [] .unsupportedPreparedCall) =>
     reached.next == 1 && (reached.project.dictionaryEntries? ⟨0⟩).isSome

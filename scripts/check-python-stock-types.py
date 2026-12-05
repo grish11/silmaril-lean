@@ -82,6 +82,11 @@ private def stockTypesValue (heap : Heap) : Value → Json
   | .localModule value => toJson (if value == Core.Closure.LocalModule.stockTypes3135 then "stock types" else "local types")
   | .stockBuiltin kind => toJson (stockClassLabel kind)
   | .linkedClass cls => toJson cls.name
+  | .closureCell identity =>
+    toJson (match heap.lookup identity with
+      | some none => "empty cell"
+      | some (some _) => "bound cell"
+      | none => "invalid cell")
   | .collectedTuple tuple => match Core.Closure.Dispatch.readCollectedTuple heap tuple with
     | some [.stockBuiltin kind] =>
       let label := stockClassLabel kind
@@ -97,8 +102,16 @@ private def stockTypesView (label : String) (heap : Heap) (lookup : String → O
     let .collectedTuple a ← lookup left | none
     let .collectedTuple b ← lookup right | none
     if heap.hasCollectedTuple a && heap.hasCollectedTuple b then some (a.identity == b.identity) else none
+  let sameCell (left right : String) : Option Bool := do
+    let .closureCell a ← lookup left | none
+    let .closureCell b ← lookup right | none
+    if (heap.lookup a).isSome && (heap.lookup b).isSome then some (a == b) else none
   let identity := if label.endsWith "starred_keeps_collector_alias" then
-    [("tuple_identity", toJson [sameTuple "items" "retained", sameTuple "items" "selected"])] else []
+    [("tuple_identity", toJson [sameTuple "items" "retained", sameTuple "items" "selected"])]
+    else if label == "empty_cell_fresh_addresses" then
+      [("cell_identity", toJson [sameCell "selected" "entered", sameCell "selected" "again",
+        sameCell "selected" "marker", sameCell "again" "marker"])]
+    else []
   Json.mkObj ([("cells", toJson heap.next), ("error", error), ("bindings", Json.mkObj
     (saved.map fun name => (name, (lookup name).elim Json.null (stockTypesValue heap))))] ++ identity)
 
@@ -118,6 +131,7 @@ private def stockTypesCheck (label mode : String) (source shadow : Source.Module
       let base : Core.Module.SeededCall.Namespace := ⟨[], [("object", .stockObjectClass),
         ("type", .stockTypeClass), ("int", .builtin .int), ("float", .builtin .float),
         ("bool", .builtin .bool), ("NameError", .exceptionClass .nameError),
+        ("AssertionError", .exceptionClass .assertionError),
         ("TypeError", .exceptionClass .typeError), ("AttributeError", .exceptionClass .attributeError)]⟩
       let base := if mode == "no_slice" then base else Seeded.stockSliceSeed base
       let stock := Seeded.linkedClassSeed base (Core.Text.ofString "__main__")
@@ -150,20 +164,30 @@ private def stockTypesCheck (label mode : String) (source shadow : Source.Module
         let caught := events.filterMap fun
           | .resume (.error (.raisedInstance (.message .typeError message))) => some (text message)
           | _ => none
-        let stopped := events.countP fun | .fault .unsupportedPreparedCall => true | _ => false
+        let stopped := events.countP fun | .fault _ => true | _ => false
         let total := match label with
           | "pin_6_through_9" => 1 | "pin_6_through_10" => 2 | "pin_6_through_11" => 3
           | "pin_6_through_12" => 4 | "pin_6_through_13" => 5 | _ => 6
         let messages := ["cannot create 'generator' instances", "cannot create 'builtin_function_or_method' instances",
           "traceback() missing required argument 'tb_next' (pos 1)", "cannot create 'frame' instances",
           "function() missing required argument 'code' (pos 1)", "method expected 2 arguments, got 0"]
-        unless caught == messages.take total && stopped == (if label == "pin_6_whole" then 1 else 0) do
+        unless caught == messages.take total && stopped == 0 do
           throw (IO.userError (label ++ ": unexpected native call trace"))
         if label == "pin_6_whole" || label == "pin_6_through_21" then
           let heap := reached.heap
           let some cells := heap.closureCells? ⟨1⟩ | throw (IO.userError "missing closure tuple")
-          unless cells.map (·.address) == [0] && heap.next == 2 do
-            throw (IO.userError "expected just the earlier captured cell and its tuple")
+          let whole := label == "pin_6_whole"
+          unless cells.map (·.address) == [0] && heap.next == (if whole then 3 else 2) do
+            throw (IO.userError "unexpected captured cell, tuple or new empty cell")
+          match heap.lookup ⟨0⟩, reached.globals "CellType" with
+          | some (some (.int 5)), some (.stockBuiltin .cellType) => pure ()
+          | _, _ => throw (IO.userError "changed captured state or canonical cell class")
+          if whole then
+            match heap.lookup ⟨2⟩, events.reverse with
+            | some none, .complete (.error .assertionError) :: .resume (.error .assertionError) ::
+                .resume (.ok (.closureCell fresh)) :: _ =>
+              unless fresh.address == 2 do throw (IO.userError "cell constructor returned a different reference")
+            | _, _ => throw (IO.userError "expected a fresh empty cell return followed by the helper assertion")
       let ordinary := stockTypesView label reached.heap reached.globals error
       let seeded := Seeded.run space compiled
       let error := match seeded.completion with
@@ -218,6 +242,13 @@ def observe(source, profile, label):
             return value.__name__
         if type(value) is object:
             return 'object instance'
+        if type(value) is types.CellType:
+            try:
+                value.cell_contents
+            except ValueError as exc:
+                assert str(exc) == 'Cell is empty'
+                return 'empty cell'
+            return 'bound cell'
         return value if type(value) in (int, type(None)) else 'other'
     result = dict(error=error, bindings={name: view(space.get(name)) for name in NAMES})
     if label.endswith('starred_keeps_collector_alias'):
@@ -227,6 +258,10 @@ def observe(source, profile, label):
             cls = getattr(types, export)
         assert all(type(space[name]) is tuple and space[name][0] is cls for name in ('items', 'retained', 'selected'))
         result['tuple_identity'] = [space['items'] is space['retained'], space['items'] is space['selected']]
+    if label == 'empty_cell_fresh_addresses':
+        result['cell_identity'] = [space[left] is space[right] for left, right in (
+            ('selected', 'entered'), ('selected', 'again'), ('selected', 'marker'), ('again', 'marker'))]
+        assert result['cell_identity'] == [True, False, False, False] and space['marker'].cell_contents == 5
     return result
 
 
@@ -271,8 +306,8 @@ def main():
         'cell_export_is_canonical': (held + 'import types as again\nassert held.CellType is again.CellType\n'
             'assert held.CellType is not again.GeneratorType\nselected = held.CellType\n', 'stock', *normal),
         'cell_export_requires_provenance': (held + 'selected = held.CellType\n', 'shadow', *normal),
-        'cell_constructor_still_refused': (held + 'selected = held.CellType\nselected()\n',
-            'stock', 'unsupportedPreparedCall', 'ordinary', 0),
+        'cell_constructor_discard_succeeds': (held + 'selected = held.CellType\nselected()\n',
+            'stock', None, 'ordinary', 1),
         'cell_inheritance_still_refused': (held + 'selected = held.CellType\nclass Child(selected): pass\n',
             'stock', 'unsupportedClass', 'both', 0),
         'unmodeled_lazy_export': (held + 'selected = held.CapsuleType\n', 'stock', 'unsupportedPreparedCall', 'both', 0),
@@ -500,7 +535,7 @@ probe(selected)
             ' marker = 7\n return 4\nselected(swap())\n', 'stock', 'unsupportedPreparedCall', 'ordinary', 0),
         'native_keyword_call_out_of_profile': (generator + 'selected(extra=4)\n', 'stock', 'reject', 'compile', 0),
         'cell_call_is_not_a_signature_rejection': (held + 'selected = held.CellType\n' + protected,
-            'stock', 'unsupportedPreparedCall', 'ordinary', 0),
+            'stock', None, 'ordinary', 1),
         'code_call_out_of_profile': (held + 'selected = held.CodeType\n' + protected,
             'stock', 'unsupportedPreparedCall', 'ordinary', 0),
         'shadow_FunctionType_keeps_own_export': (held + 'selected = held.FunctionType\n', 'shadow', *normal),
@@ -518,6 +553,40 @@ probe(selected)
             'stock', None, 'ordinary', 0),
         'same_spelled_user_traceback_class_is_callable': (held + 'selected = held.TracebackType\n'
             'class traceback: pass\nselected = traceback\nselected()\n', 'stock', None, 'ordinary', 3),
+    })
+    cell_call = held + 'CellType = held.CellType\n'
+    capture = ('def factory():\n x = 5\n def get(): return x\n return get\ngetter = factory()\n'
+               'marker = getter.__closure__[0]\nCellType = getter.__closure__[0].__class__\n')
+    protected_cell = protected.replace('probe(selected)', 'probe(CellType)').replace('except TypeError:', 'except Filter:')
+    def with_cell_filter(filter_value):
+        return protected_cell.replace('probe(CellType)\n', f'Filter = {filter_value}\nprobe(CellType)\n')
+    cases.update({
+        'empty_cell_fresh_addresses': (capture + 'selected = CellType()\nagain = CellType()\nentered = selected\n',
+            'stock', None, 'ordinary', 4),
+        'empty_cell_successful_binding': (cell_call + 'selected = CellType()\n', 'stock', None, 'ordinary', 1),
+        'empty_cell_binding_survives_later_error': (cell_call + 'selected = CellType()\n' + with_cell_filter('TypeError'),
+            'stock', None, 'ordinary', 2),
+        'empty_cell_filter_is_live': (cell_call + with_cell_filter('AssertionError'), 'stock', None, 'ordinary', 1),
+        'empty_cell_filter_invalid': (cell_call + with_cell_filter('4'), 'stock', None, 'ordinary', 1),
+        'empty_cell_filter_lookup_error': (cell_call + protected_cell, 'stock', None, 'ordinary', 1),
+        'empty_cell_reraise_assertion': (cell_call + with_cell_filter('AssertionError').replace('saved = 8', 'raise'),
+            'stock', None, 'ordinary', 1),
+        'empty_cell_saved_callee_survives_rebind': (cell_call + 'alias = CellType\nCellType = 7\nselected = alias()\n',
+            'stock', None, 'ordinary', 1),
+        'empty_cell_rebound_callee_is_not_stock': (cell_call + 'def cell(): return 17\nCellType = cell\nselected = CellType()\n',
+            'stock', None, 'ordinary', 0),
+        'empty_cell_same_spelled_class_is_not_stock': (cell_call + 'class cell: pass\nCellType = cell\nCellType()\n',
+            'stock', None, 'ordinary', 3),
+        'empty_cell_native_operand_error_first': (cell_call + 'selected = 17\nselected = CellType(missing)\n',
+            'stock', None, 'ordinary', 0),
+        'empty_cell_literal_none_outside_compiler': (cell_call + 'selected = CellType(None)\n',
+            'stock', 'callOperand', 'compile', 0),
+        'empty_cell_nonempty_refused': (cell_call + 'payload = None\nselected = 17\nselected = CellType(payload)\n',
+            'stock', 'unsupportedPreparedCall', 'ordinary', 0),
+        'empty_cell_operand_effect_before_refusal': (cell_call + 'selected = 17\ndef swap():\n'
+            ' global CellType, marker\n CellType = 4\n marker = 7\n return 4\nselected = CellType(swap())\n',
+            'stock', 'unsupportedPreparedCall', 'ordinary', 0),
+        'empty_cell_keyword_refused': (cell_call + 'selected = CellType(contents=None)\n', 'stock', 'reject', 'compile', 0),
     })
     for export in ('TracebackType', 'FrameType', 'FunctionType', 'MethodType'):
         select = held + f'selected = held.{export}\n'
@@ -553,8 +622,7 @@ probe(selected)
             cases[f'pin_{number}_through_{end}'] = (prefix.decode('ascii'), 'stock', expected, runner, cells)
             if number == 5 and end == 16:
                 cases['pin_5_through_16_no_slice'] = (prefix.decode('ascii'), 'no_slice', None, 'ordinary', 7)
-        expected, runner, cells = (None, 'ordinary', 11) if number == 5 else (
-            'unsupportedPreparedCall', 'ordinary', 2)
+        expected, runner, cells = None, 'ordinary', 11 if number == 5 else 3
         cases[f'pin_{number}_whole'] = (raw.decode('ascii'), 'stock', expected, runner, cells)
         cases[f'pin_{number}_whole_without_profile'] = (raw.decode('ascii'), 'none',
             'localModulesRequired', 'compile', 0)
@@ -570,6 +638,9 @@ probe(selected)
     assert rows.keys() == cases.keys()
     for label, row in rows.items():
         _, _, expected, runner, cells = cases[label]
+        if label in ('cell_constructor_discard_succeeds', 'empty_cell_successful_binding'):
+            assert row['seeded']['error'].endswith('.ModuleFailure.unsupported'), row
+            assert row['seeded']['cells'] == 0, row
         if label.startswith('pin_6_') and label not in (
                 'pin_6_through_5', 'pin_6_through_7', 'pin_6_whole_without_profile'):
             assert row['seeded']['error'].endswith('.ModuleFailure.unsupported'), row
@@ -593,7 +664,11 @@ probe(selected)
                     assert result['bindings']['selected'] == 17, row
                 if label in ('native_positional_effect_before_refusal', 'traceback_positional_effect_before_refusal'):
                     assert result['bindings']['marker'] == 7 and result['bindings']['selected'] == 4, row
-                if label in ('cell_call_is_not_a_signature_rejection', 'code_call_out_of_profile'):
+                if label in ('empty_cell_nonempty_refused', 'empty_cell_operand_effect_before_refusal'):
+                    assert result['bindings']['selected'] == 17, row
+                if label == 'empty_cell_operand_effect_before_refusal':
+                    assert result['bindings']['CellType'] == 4 and result['bindings']['marker'] == 7, row
+                if label == 'code_call_out_of_profile':
                     assert result['bindings']['marker'] == 7 and result['bindings']['entered'] is None, row
                 if label.startswith(('base_', 'builtin_mixed_')) or label.endswith('_mixed_vector_refused'):
                     assert result['bindings']['marker'] == 7 and result['bindings']['entered'] is None, row
@@ -639,6 +714,13 @@ probe(selected)
     assert stock['native_saved_destination_on_error']['bindings']['entered'] == 17
     assert stock['native_missing_operand_wins']['error'] == ['NameError', "name 'missing' is not defined"]
     assert stock['cell_call_is_not_a_signature_rejection']['error'] == ['AssertionError', '']
+    assert stock['empty_cell_binding_survives_later_error']['bindings']['selected'] == 'empty cell'
+    assert stock['empty_cell_binding_survives_later_error']['error'] == ['AssertionError', '']
+    assert stock['empty_cell_reraise_assertion']['error'] == ['AssertionError', '']
+    assert stock['empty_cell_filter_is_live']['bindings']['entered'] == 8
+    assert stock['empty_cell_filter_lookup_error']['error'] == ['NameError', "name 'Filter' is not defined"]
+    assert stock['empty_cell_native_operand_error_first']['error'] == ['NameError', "name 'missing' is not defined"]
+    assert stock['empty_cell_nonempty_refused']['bindings']['selected'] == 'bound cell'
     assert stock['traceback_lookup_beats_operand']['error'] == ['NameError', "name 'unknown' is not defined"]
     for export in ('TracebackType', 'FrameType', 'FunctionType', 'MethodType'):
         prefix = f'nullary_{export}_'
