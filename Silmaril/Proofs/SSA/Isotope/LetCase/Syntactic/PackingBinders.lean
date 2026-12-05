@@ -381,4 +381,130 @@ theorem case_repack {C D A B T : τ} {pl pr : Tm Empty Φ 1}
   have br' := br.trans (let_onNewest pe hQ hpQ hpr)
   exact k1.trans (k3.trans (k4.trans (LocallyNameless.Equiv.case (.refl .bv) bl' br')))
 
+/-! ## The `let₂` repacking -/
+
+/-- The repacked environment of a `let₂` body: `pair (fst x) (pair (pair (snd x) (fst p)) (snd p))`. -/
+abbrev let₂EnvTm : Tm Empty Φ 2 :=
+  .pair (.let₂ (.bv 1) (.bv 1))
+    (.pair (.pair (.let₂ (.bv 1) (.bv 0)) (.let₂ (.bv 0) (.bv 1))) (.let₂ (.bv 0) (.bv 0)))
+
+/-- It is the twice-iterated extension `ext (ext x (fst p)) (snd p)`. -/
+theorem let₂Env_ext {C D A B : τ} :
+    Eqv pe Γ₀ ((BoundCtx.nil.snoc (product C D)).snoc (product A B))
+      (extTm (extTm (.bv 1) (.let₂ (.bv 0) (.bv 1))) (.let₂ (.bv 0) (.bv 0)))
+      (let₂EnvTm (Φ := Φ)) (product C (product (product D A) B)) := by
+  let β₂ := (BoundCtx.nil.snoc (product C D)).snoc (product A B)
+  have hx : HasType Φ Γ₀ β₂ (.bv 1) (product C D) := .bv (ι := 1)
+  have hf : HasType Φ Γ₀ β₂ (.let₂ (.bv 0) (.bv 1)) A := .let₂ .bv (.bv (ι := 1))
+  have hs : HasType Φ Γ₀ β₂ (.let₂ (.bv 0) (.bv 0)) B := .let₂ .bv .bv
+  have h₁ := fst_extTm pe hx hf .bv (.let₂ .bv .bv)
+  have h₂ := snd_extTm pe hx hf .bv (.let₂ .bv .bv)
+  exact .pair h₁ (.pair h₂ (.refl hs))
+
+/-- **The `let₂` repacking**: the body runs on `let₂EnvTm`. -/
+theorem let₂_repack {C D A B T : τ} {pc : Tm Empty Φ 1}
+    (hpc : HasType Φ Γ₀ (.snoc .nil (product C (product (product D A) B))) pc T) :
+    Eqv pe Γ₀ ((BoundCtx.nil.snoc (product C D)).snoc (product A B))
+      (.let₁ (.pair (.bv 1) (.bv 0)) (Tm.underBinder (Tm.underBinder
+        (.let₁ (.let₁ assocTm (Tm.underBinder (leftTm assocInvTm))) (Tm.underBinder pc)))))
+      (Tm.bsubst (fun _ => let₂EnvTm) pc) T := by
+  let E := product C D
+  let β₂ := (BoundCtx.nil.snoc E).snoc (product A B)
+  have hP : HasType Φ Γ₀ β₂ (.pair (.bv 1) (.bv 0)) (product E (product A B)) :=
+    .pair (.bv (ι := 1)) .bv
+  have hR : HasType Φ Γ₀ (.snoc .nil (product E (product A B)))
+      (.let₁ assocTm (Tm.underBinder (leftTm assocInvTm))) (product C (product (product D A) B)) :=
+    .let₁ assocTm_hasType (HasType.underBinder (leftTm_hasType assocInvTm_hasType))
+  have hX := HasType.let₁ hR (HasType.underBinder hpc)
+  have k1 := LocallyNameless.Equiv.ax (pureEff := pe) (.structural (.letBeta (.pair .bv .bv)))
+    (.let₁ hP (HasType.underBinder (HasType.underBinder hX)))
+    (HasType.instantiate (HasType.underBinder (HasType.underBinder hX)) hP)
+  rw [instantiate_underBinder_underBinder, Tm.bsubst_let₁, bsubst_upSub_underBinder,
+    Tm.bsubst_let₁, bsubst_upSub_underBinder] at k1
+  -- the repacking term is the pure pair `let₂EnvTm`
+  have hx : HasType Φ Γ₀ β₂ (.bv 1) E := .bv (ι := 1)
+  have hp : HasType Φ Γ₀ β₂ (.bv 0) (product A B) := .bv
+  have hext := extTm_hasType hx hp
+  have r1 := LocallyNameless.Equiv.let₁ (repackBv_ext pe (Φ := Φ) (β := β₂) 1 (C := C) (D := D)
+    (A := product A B) rfl rfl) (.refl (onNewest_hasType (β := β₂) (leftTm_hasType (Z := C)
+      (assocInvTm_hasType (X := D) (Y := A) (Z := B)))))
+  have r2 := let_onNewest pe hext (extTm_pure pe .bv .bv)
+    (leftTm_hasType (Z := C) (assocInvTm_hasType (Φ := Φ) (X := D) (Y := A) (Z := B)))
+  rw [WhiskerProofs.bsubst_leftTm] at r2
+  have hsx : HasType Φ Γ₀ β₂ (.let₂ (.bv 1) (.bv 0)) D := .let₂ hx .bv
+  have hb : HasType Φ Γ₀ β₂ (.pair (.let₂ (.bv 1) (.bv 0)) (.bv 0)) (product D (product A B)) :=
+    .pair hsx hp
+  have r3 := WhiskerProofs.left_on_pair pe (Z := C) (assocInvTm_hasType (Φ := Φ) (X := D) (Y := A) (Z := B))
+    (.let₂ hx (.bv (ι := 1))) hb (.let₂ .bv .bv) (.pair (.let₂ .bv .bv) .bv)
+  -- the inverse associator on `pair (snd x) p`
+  have hc4 : HasType Φ Γ₀ ((β₂.snoc D).snoc (product A B))
+      (.let₂ (.bv 0) (.pair (.pair (.bv 3) (.bv 1)) (.bv 0))) (product (product D A) B) :=
+    .let₂ .bv (.pair (.pair (.bv (ι := 3)) (.bv (ι := 1))) .bv)
+  have r4 : Eqv pe Γ₀ β₂ (Tm.bsubst (fun _ => (.pair (.let₂ (.bv 1) (.bv 0)) (.bv 0) : Tm Empty Φ 2))
+        assocInvTm)
+      (.let₂ (.bv 0) (.pair (.pair (.let₂ (.bv 3) (.bv 0)) (.bv 1)) (.bv 0)))
+      (product (product D A) B) :=
+    pair_subst pe hsx hp hc4 (.let₂ .bv .bv) .bv
+  have hS : HasType Φ Γ₀ ((β₂.snoc A).snoc B)
+      (.pair (.pair (.let₂ (.bv 3) (.bv 0)) (.bv 1)) (.bv 0)) (product (product D A) B) :=
+    .pair (.pair (.let₂ (.bv (ι := 3)) .bv) (.bv (ι := 1))) .bv
+  have r5 := LocallyNameless.Equiv.let₂ (surjective_pairing_bv pe (Φ := Φ) (β := β₂) 0 (C := A) (D := B) rfl)
+    (.refl hS)
+  have hf : HasType Φ Γ₀ β₂ (.let₂ (.bv 0) (.bv 1)) A := .let₂ hp (.bv (ι := 1))
+  have hs : HasType Φ Γ₀ β₂ (.let₂ (.bv 0) (.bv 0)) B := .let₂ hp .bv
+  have r6 : Eqv pe Γ₀ β₂ (.let₂ (.pair (.let₂ (.bv 0) (.bv 1)) (.let₂ (.bv 0) (.bv 0)))
+        (.pair (.pair (.let₂ (.bv 3) (.bv 0)) (.bv 1)) (.bv 0)) : Tm Empty Φ 2)
+      (.pair (.pair (.let₂ (.bv 1) (.bv 0)) (.let₂ (.bv 0) (.bv 1))) (.let₂ (.bv 0) (.bv 0)))
+      (product (product D A) B) :=
+    pair_subst pe hf hs hS (.let₂ .bv .bv) (.let₂ .bv .bv)
+  have hW3 : HasType Φ Γ₀ (β₂.snoc (product (product D A) B)) (.pair (.let₂ (.bv 2) (.bv 1)) (.bv 0))
+      (product C (product (product D A) B)) := .pair (.let₂ (.bv (ι := 2)) (.bv (ι := 1))) .bv
+  have hIn : HasType Φ Γ₀ β₂
+      (.pair (.pair (.let₂ (.bv 1) (.bv 0)) (.let₂ (.bv 0) (.bv 1))) (.let₂ (.bv 0) (.bv 0)))
+      (product (product D A) B) := .pair (.pair hsx hf) hs
+  have r7 : Eqv pe Γ₀ β₂
+      (.let₁ (.pair (.pair (.let₂ (.bv 1) (.bv 0)) (.let₂ (.bv 0) (.bv 1))) (.let₂ (.bv 0) (.bv 0)))
+        (.pair (.let₂ (.bv 2) (.bv 1)) (.bv 0)) : Tm Empty Φ 2)
+      (let₂EnvTm (Φ := Φ)) (product C (product (product D A) B)) :=
+    .ax (.structural (.letBeta (.pair (.pair (.let₂ .bv .bv) (.let₂ .bv .bv)) (.let₂ .bv .bv))))
+      (.let₁ hIn hW3) (.pair (.let₂ hx (.bv (ι := 1))) hIn)
+  have head := (LocallyNameless.Equiv.let₁ (r4.trans (r5.trans r6)) (.refl hW3)).trans r7
+  have hRp : Eqv pe Γ₀ β₂
+      (.let₁ (repackBvTm (Φ := Φ) (n := 1) 1) (onNewest (leftTm assocInvTm)))
+      (let₂EnvTm (Φ := Φ)) (product C (product (product D A) B)) :=
+    r1.trans (r2.trans (r3.trans head))
+  have hW : HasType Φ Γ₀ β₂ (let₂EnvTm (Φ := Φ)) (product C (product (product D A) B)) :=
+    .pair (.let₂ hx (.bv (ι := 1))) hIn
+  exact k1.trans ((LocallyNameless.Equiv.let₁ hRp (.refl (onNewest_hasType hpc))).trans
+    (let_onNewest pe hW (.pair (.let₂ .bv .bv) (.pair (.pair (.let₂ .bv .bv) (.let₂ .bv .bv))
+      (.let₂ .bv .bv))) hpc))
+
+/-- Destructuring the newest pair variable is the double instantiation with its
+projections. -/
+theorem let₂_unpack {C D A B T : τ} {Z : Tm Empty Φ 4}
+    (hZ : HasType Φ Γ₀ ((((BoundCtx.nil.snoc (product C D)).snoc (product A B)).snoc A).snoc B) Z T) :
+    Eqv pe Γ₀ ((BoundCtx.nil.snoc (product C D)).snoc (product A B)) (.let₂ (.bv 0) Z)
+      (Tm.instantiate (Tm.instantiate Z (Tm.lift (.let₂ (.bv 0) (.bv 0)))) (.let₂ (.bv 0) (.bv 1))) T :=
+  (LocallyNameless.Equiv.let₂ (surjective_pairing_bv pe (Φ := Φ) 0 (C := A) (D := B) rfl) (.refl hZ)).trans
+    (pair_subst pe (.let₂ .bv (.bv (ι := 1))) (.let₂ .bv .bv) hZ (.let₂ .bv .bv) (.let₂ .bv .bv))
+
+/-- The old paths after the `let₂` unpacking are their lifts. -/
+theorem unpack_lift_lift (T : Tm Empty Φ 1) :
+    Tm.instantiate (Tm.instantiate (Tm.underTwoBinders (Tm.lift (Tm.lift T)))
+        (Tm.lift (.let₂ (.bv 0) (.bv 0)))) (.let₂ (.bv 0) (.bv 1)) = Tm.lift T := by
+  rw [Tm.instantiate, Tm.instantiate, Tm.underTwoBinders, Tm.lift, Tm.lift, Tm.lift,
+    Tm.rename_comp, Tm.rename_comp, Tm.bsubst_rename, Tm.bsubst_comp]
+  exact (Tm.bsubst_congr (fun i => Fin.cases rfl (fun j => j.elim0) i) T).trans
+    (Tm.bsubst_bv_eq_rename Fin.succ T)
+
+theorem inst_inst_underTwoBinders_substAll {ν : Type} {n : Nat} (ρ : ν → Tm Empty Φ 3)
+    (σ : Fin n → Tm Empty Φ 3) (t : Tm ν Φ n) (X : Tm Empty Φ 3) (Y : Tm Empty Φ 2) :
+    Tm.instantiate (Tm.instantiate (Tm.underTwoBinders (substAll ρ σ t)) X) Y =
+      substAll (fun x => Tm.instantiate (Tm.instantiate (Tm.underTwoBinders (ρ x)) X) Y)
+        (fun i => Tm.instantiate (Tm.instantiate (Tm.underTwoBinders (σ i)) X) Y) t := by
+  rw [Tm.underTwoBinders, PackingProofs.rename_substAll]
+  simp only [Tm.instantiate]
+  rw [PackingProofs.bsubst_substAll, PackingProofs.bsubst_substAll]
+  rfl
+
 end Silmaril.Isotope.LetCase.Syntactic.PackingBinderProofs

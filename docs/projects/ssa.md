@@ -3181,20 +3181,26 @@ The continuation cannot jump back to its own label.
          (`repack_ext`), so `Task.packLet₁` holds (`packLet₁`);
        - after the native inverse distributor, each `case` branch is the `let₁`
          situation under the scrutinee binder (`case_repack`, `branch_pack`,
-         `bindCase`), so `Task.packCase` holds (`packCase`).
-       Still needed for unconditional `TypingCoherent`: `Task.packLet₂`. The `envPairHom` repacking is the iterated extension
-       `ext (ext x (fst p)) (snd p)`, so the target is
-       `let₂ p (…) ~ bsubst [fst p, snd p]` by surjective pairing.
+         `bindCase`), so `Task.packCase` holds (`packCase`);
+       - the actual `envPairHom` repacking of a `let₂` body is the
+         twice-iterated extension `ext (ext x (fst p)) (snd p)`
+         (`let₂_repack`, `let₂Env_ext`); the target `let₂ (pack a) …` is
+         matched by `bindPair` and surjective pairing on `p`, so
+         `Task.packLet₂` holds (`packLet₂`).
+       **`denote d = [pack t]` for every derivation (`denote_eq_pack`), and
+       `TypingCoherent` for the native model (`typingCoherent`), hold
+       unconditionally.**
        Reflection is a separate statement, not a consequence of coherence: the
        unpacking round trip `t ~ pack t` read back through the environment
        (for closed `t` at `β = [A]`, `pack t` is `t` precomposed with the
        pure isomorphism `A ≅ unit ⊗ (unit ⊗ A)`), so that model satisfaction
        of `t ≤ u` is `classLe` on `t`, `u`.
        Still needed:
-       - the denotation of derivations (above);
-       - reflection at arbitrary contexts;
-       - the model hypotheses (coherence, shared comparisons, central unit,
-         pure primitives, smallness for the intended class).
+       - reflection at arbitrary contexts: the syntactic unpacking of `pack`,
+         relating the model's satisfaction to `classLe`;
+       - the remaining model hypotheses (shared comparisons, pure primitives,
+         smallness for the intended class). Typing coherence and the central
+         unit are proved for this model.
     3. Conservativity of compiled refinement over LetCase refinement, which is
        native completeness relative to the Elgot subclass. This is a separate
        statement from 2: completeness for the direct distributive Freyd class
