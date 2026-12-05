@@ -780,6 +780,113 @@ theorem stepB_brTable {C : Ctx} {s s' : St} {ls : List Nat} {d : Nat}
   · obtain ⟨L, s₂, hL, hlen, hp⟩ := brTable_loop hloop l hl
     exact ⟨L, hL, by rw [← hlen]; exact (popTs_eq hp).2⟩
 
+/-! ## `br_on_non_null` and the branching casts -/
+
+theorem label_ok {C : Ctx} {l : Nat} {L : List BValType} (h : C.label l = .ok L) :
+    C.labels[l]? = some L := by
+  simp only [Ctx.label] at h; split at h <;> simp_all [bad, pure, Except.pure]
+
+theorem labelLastRef_ok {C : Ctx} {l : Nat} {L : List BValType} {t : BValType}
+    (h : C.labelLastRef l = .ok (L, t)) : C.labels[l]? = some (L ++ [t]) ∧ ∃ r, t = .ref r := by
+  unfold Ctx.labelLastRef at h
+  obtain ⟨ts, hts, h⟩ := ebind_ok h
+  split at h
+  · rename_i t' r hl
+    simp only [pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at h
+    obtain ⟨rfl, rfl⟩ := h
+    refine ⟨?_, r, rfl⟩
+    rw [label_ok hts]
+    rcases List.eq_nil_or_concat ts with rfl | ⟨L', b, rfl⟩
+    · simp at hl
+    · simp_all
+  · simp [bad] at h
+
+theorem stepB_brOnNonNull {C : Ctx} {s s' : St} {l : Nat}
+    (h : checkInstr C s (.brOnNonNull l) = .ok s') : StepB C s (.brOnNonNull l) s' := by
+  simp only [checkInstr, checkFlat, bind, Except.bind] at h
+  cases hlr : C.labelLastRef l with
+  | error e => rw [hlr] at h; cases h
+  | ok p =>
+    obtain ⟨L, tl⟩ := p
+    rw [hlr] at h; dsimp only at h
+    obtain ⟨hl, ⟨rt, rfl⟩⟩ := labelLastRef_ok hlr
+    cases hpr : s.popRef with
+    | error e => rw [hpr] at h; cases h
+    | ok p =>
+      obtain ⟨r, s₁⟩ := p
+      rw [hpr] at h; dsimp only at h
+      -- the check on a known operand
+      have hsub : ∀ r', r = some r' → C.sub (.ref ⟨false, r'.typ⟩) (.ref rt) = true := by
+        intro r' hr; subst hr; dsimp only at h
+        split at h
+        · assumption
+        · simp [bad] at h
+      have h' : (C.popTs L s₁ >>= fun s₂ => pure (s₂.push L) : BM St) = .ok s' := by
+        cases r with
+        | none => exact h
+        | some r' =>
+          dsimp only at h; split at h
+          · exact h
+          · simp [bad] at h
+      obtain ⟨s₂, h₂, h⟩ := ebind_ok h'
+      simp only [pure, Except.pure, Except.ok.injEq] at h; subst h
+      intro ys hy
+      obtain ⟨ys₁, rfl, hy₁⟩ := push_inst hy
+      obtain ⟨a', ha, hm, hin₂, -⟩ := popTs_back h₂ hy₁
+      obtain ⟨o, ho, hin₁, -, hs, hn⟩ := popRef_back hpr ha
+      refine ⟨ys₁, a' ++ [o], L.map .val, by simpa using ho, rfl, ?_⟩
+      simp only [St.push, hin₂, hin₁]
+      cases r with
+      | some r =>
+        obtain rfl := hs r rfl
+        exact .lift (.brOnNonNull hl r (hsub r rfl)) (omatchesL_append hm ⟨.inl rfl, trivial⟩) rfl
+      | none => exact .brOnNonNullBot hl ⟨rt, rfl⟩ hm o (hn rfl)
+
+theorem stepB_brCast {C : Ctx} {s s' : St} {l : Nat} {r₁ r₂ : RefType Nat} {fail : Bool}
+    (h : C.brCast l r₁ r₂ fail s = .ok s') :
+    StepB C s (if fail then .brOnCastFail l r₁ r₂ else .brOnCast l r₁ r₂) s' := by
+  have hcast : C.castOk r₁ r₂ = true := by
+    cases hco : C.castOk r₁ r₂
+    · simp [Ctx.brCast, hco, bad, bind, Except.bind] at h
+    · rfl
+  simp only [Ctx.brCast, hcast, bind, Except.bind, pure, Except.pure] at h
+  cases hlr : C.labelLastRef l with
+  | error e => rw [hlr] at h; cases h
+  | ok p =>
+    obtain ⟨L, tl⟩ := p
+    rw [hlr] at h; dsimp only at h
+    obtain ⟨hl, -⟩ := labelLastRef_ok hlr
+    have hto : C.sub (.ref (if fail then Ctx.diff r₁ r₂ else r₂)) tl = true := by
+      cases hs : C.sub (.ref (if fail then Ctx.diff r₁ r₂ else r₂)) tl
+      · simp [hs, bad] at h
+      · rfl
+    simp only [hto] at h
+    cases h₀ : C.popT (.ref r₁) s with
+    | error e => rw [h₀] at h; cases h
+    | ok s₀ =>
+      rw [h₀] at h; dsimp only at h
+      cases h₁ : C.popTs L s₀ with
+      | error e => rw [h₁] at h; cases h
+      | ok s₁ =>
+        rw [h₁] at h; simp only [ite_true, Except.ok.injEq] at h; subst h
+        intro ys hy
+        obtain ⟨ys₂, rfl, hy₂⟩ := push_inst hy
+        obtain ⟨ys₁, rfl, hy₁⟩ := push_inst hy₂
+        obtain ⟨a', ha, hm, hin₁, -⟩ := popTs_back h₁ hy₁
+        obtain ⟨o, ho, hmo, hin₀, -⟩ := popT_back h₀ ha
+        simp only [St.push, hin₁, hin₀]
+        cases fail with
+        | false =>
+          refine ⟨ys₁, a' ++ [o], (L ++ [(ValType.ref (Ctx.diff r₁ r₂) : BValType)]).map .val,
+            by simpa using ho, by simp, ?_⟩
+          exact .lift (.brOnCast hl hcast (by simpa using hto))
+            (omatchesL_append hm (b := [o]) ⟨hmo, trivial⟩) rfl
+        | true =>
+          refine ⟨ys₁, a' ++ [o], (L ++ [(ValType.ref r₂ : BValType)]).map .val,
+            by simpa using ho, by simp, ?_⟩
+          exact .lift (.brOnCastFail hl hcast (by simpa using hto))
+            (omatchesL_append hm (b := [o]) ⟨hmo, trivial⟩) rfl
+
 /-! ## Blocks and sequences -/
 
 theorem omatchesL_withLabel {C : Ctx} {l : List BValType} :
@@ -956,6 +1063,9 @@ theorem step_back (i : BInstr) (hf : fragF3 i = true) {C : Ctx} {s s' : St}
   case refAsNonNull => exact stepB_refAsNonNull h
   case brOnNull => exact stepB_brOnNull h
   case brTable => exact stepB_brTable h
+  case brOnNonNull => exact stepB_brOnNonNull h
+  case brOnCast => exact stepB_brCast (fail := false) h
+  case brOnCastFail => exact stepB_brCast (fail := true) h
   case «try» l bt body cs ca =>
     obtain rfl : l = () := rfl
     simp only [fragF3, Bool.and_eq_true] at hf

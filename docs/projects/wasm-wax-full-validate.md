@@ -178,8 +178,10 @@ On `fragF3` the checker is **sound** for it:
 - `checkBody_sound`: an accepted function body is typed (`BodyB`).
 
 `fragF3` is `fragF2` plus unreachable code, `unreachable`, `br`, `br_table`, `return`,
-`return_call*`, `throw`, `throw_ref`, `br_on_null`, `try_table` and legacy `try`
-(handlers via `CatchesB`/`CatchAllB`), closed under nesting.
+`return_call*`, `throw`, `throw_ref`, `br_on_null`, `br_on_non_null`, `br_on_cast`,
+`br_on_cast_fail`, `try_table` and legacy `try` (handlers via `CatchesB`/`CatchAllB`),
+closed under nesting. `br_on_non_null` on a bottom operand has its own rule
+(`InstrB.brOnNonNullBot`): the label's last type only has to be a reference type.
 
 For `br_table`, the proof shows that every listed label checks the same top operands
 (`sTop`, padded with `bot` below a polymorphic stack's bottom). `InstrB.brTable` then
@@ -214,8 +216,8 @@ To make the proofs possible, `checkCovered` is split into `checkTypes`, `checkDe
 
 **Not proved yet:**
 - completeness on unreachable code;
-- the remaining `br_on_*` instructions (`br_on_non_null`, `br_on_cast*`), the
-  conversions, `ref.get_desc` and the descriptor casts;
+- the extern/any conversions, `ref.get_desc`, `ref.cast_desc_eq` and
+  `br_on_cast_desc_eq*`;
 - module-level completeness (`BodyB` ⇒ `checkModule`).
 
 ## Metadata, separate from validity
@@ -285,7 +287,7 @@ means: `coreDiff_excluded_iff`, `coreDiff_agreeValid` (which includes Core
 | Corpus | Malformed | Excluded | Unsupported | agreeValid | agreeInvalid | disagree |
 | --- | --- | --- | --- | --- | --- | --- |
 | Decompilation conformance corpus (118) | 8 | 16 | 0 | 92 | 2 | 0 |
-| Synthetic reachable/unreachable boundary bodies (22) | 0 | 0 | 0 | 11 | 11 | 0 |
+| Synthetic reachable/unreachable boundary bodies (29) | 0 | 0 | 0 | 15 | 14 | 0 |
 
 - **The 16 excluded modules** fall into four groups:
   - legacy exceptions: 2;

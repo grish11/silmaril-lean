@@ -31,7 +31,8 @@ the checker's state.
 `DeclBot.Thms` proves that the checker is sound for it on the fragment `fragF3`. That
 fragment is `fragF2` plus unreachable code, the stack-polymorphic instructions
 `unreachable`, `br`, `br_table`, `return`, `return_call*`, `throw` and `throw_ref`,
-`br_on_null`, `try_table` and legacy `try` (closed under nesting).
+`br_on_null`, `br_on_non_null`, `br_on_cast`, `br_on_cast_fail`, `try_table` and legacy
+`try` (closed under nesting).
 -/
 
 namespace Silmaril.Wasm.Wax.Full.Validate
@@ -96,6 +97,11 @@ inductive InstrB : Ctx → Init → BInstr → List Opd → List Opd → Init �
       (hm : C.OMatchesL a' ps) (h : SeqOkB (C.withLabel rs) ι body (ps.map .val) rs ι')
       (hc : CatchesB C rs ι cs) (ha : CatchAllB C rs ι ca) :
       InstrB C ι (.try () bt body cs ca) a' (rs.map .val) ι
+  /-- `br_on_non_null` with a bottom operand: the label's last type is a reference type,
+  which the bottom reference matches. -/
+  | brOnNonNullBot {C : Ctx} {ι l L t a'} (hl : C.labels[l]? = some (L ++ [t]))
+      (ht : ∃ r, t = .ref r) (hm : C.OMatchesL a' L) (o : Opd) (ho : o = .bot ∨ o = .botRef) :
+      InstrB C ι (.brOnNonNull l) (a' ++ [o]) (L.map .val) ι
   | brOnNullBot {C : Ctx} {ι l L a'} (hl : C.labels[l]? = some L) (hm : C.OMatchesL a' L)
       (o : Opd) (ho : o = .bot ∨ o = .botRef) :
       InstrB C ι (.brOnNull l) (a' ++ [o]) (L.map .val ++ [.botRef]) ι
@@ -144,7 +150,8 @@ def BodyB (C : Ctx) (nParams : Nat) (body : List BInstr) : Prop :=
 def fragF3Flat (i : BInstr) : Bool :=
   fragF1 i || match i with
     | .unreachable | .br _ | .brTable .. | .return | .returnCall _ | .returnCallRef _
-    | .returnCallIndirect .. | .throw _ | .throwRef | .brOnNull _ => true
+    | .returnCallIndirect .. | .throw _ | .throwRef | .brOnNull _ | .brOnNonNull _
+    | .brOnCast .. | .brOnCastFail .. => true
     | _ => false
 
 mutual

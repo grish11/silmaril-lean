@@ -81,6 +81,14 @@ example : SeqOkB tryCtx #[] tryLegacy [] [.i32] #[] :=
   checkSeq_finish_sound (C := tryCtx) (is := tryLegacy) (xs := []) (ι := #[]) (rs := [.i32])
     (s' := { stk := [.val .i32], init := #[] }) (by decide) rfl rfl
 
+/-- `br_on_non_null` on a bottom operand, to a label `[(ref func)]`: typed with the bottom
+types from the checker's acceptance. -/
+def nonNullCtx : Ctx := { labels := [[.ref ⟨false, .func⟩]] }
+
+example : SeqOkB nonNullCtx #[] [.unreachable, .brOnNonNull 0] [] [] #[] :=
+  checkSeq_finish_sound (C := nonNullCtx) (is := [.unreachable, .brOnNonNull 0]) (xs := [])
+    (ι := #[]) (rs := []) (s' := { stk := [], unr := true, init := #[] }) (by decide) rfl rfl
+
 /-! ## Well-formed type environments -/
 
 meta section
