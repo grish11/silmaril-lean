@@ -13,7 +13,10 @@ abbreviations of other Wax syntax:
   an `if` on the condition that ends with a branch back to the loop; with both a label and
   a continue-expression, the body is wrapped in a block carrying the label, so that a branch
   to it (a `continue`) still runs the step;
-* compound assignment (language guide, "Assignment"): `x op= e` is `x = x op e`.
+* compound assignment (language guide, "Assignment"): `x op= e` is `x = x op e`;
+* an explicitly empty block type `()` is an omitted one (`parser.mly`, `blocktype`: an
+  absent type defaults to `{params = [||]; results = [||]}`, so upstream's AST cannot tell
+  them apart and the typer infers both).
 
 `desugar` rewrites every occurrence, bottom-up, and the lowering elaborates the desugared
 module (`Wax.lower = lowerCore ∘ desugarModule`).
@@ -29,25 +32,32 @@ def lowerWhile (lbl : Option String) (cond : Instr) (step : Option Instr) (body 
     Instr :=
   match step, lbl with
   | some s, some l =>
-    .loop (some whileLoopLabel) (some ⟨[], []⟩)
-      [.if_ none (some ⟨[], []⟩) cond [.block (some l) (some ⟨[], []⟩) body, s,
+    .loop (some whileLoopLabel) none
+      [.if_ none none cond [.block (some l) none body, s,
         .br whileLoopLabel none] none]
   | _, _ =>
     let l := lbl.getD whileLoopLabel
-    .loop (some l) (some ⟨[], []⟩)
-      [.if_ none (some ⟨[], []⟩) cond (body ++ step.toList ++ [.br l none]) none]
+    .loop (some l) none
+      [.if_ none none cond (body ++ step.toList ++ [.br l none]) none]
 
 /-- The documented meaning of `x op= e`: `x = x op e`. -/
 def compoundExpansion (x : String) (op : Binop) (v : Instr) : Instr :=
   .set x none (.binop op (.get x) v)
 
+/-- `()` as a block type is the omitted block type. -/
+def normBlockType : Option BlockType → Option BlockType
+  | some ⟨[], []⟩ => none
+  | t => t
+
+@[simp] theorem normBlockType_none : normBlockType none = none := rfl
+
 mutual
 /-- Rewrite every `while` and compound assignment, bottom-up. -/
 def desugar : Instr → Instr
-  | .block l t b => .block l t (desugarList b)
-  | .loop l t b => .loop l t (desugarList b)
+  | .block l t b => .block l (normBlockType t) (desugarList b)
+  | .loop l t b => .loop l (normBlockType t) (desugarList b)
   | .while_ l c s b => lowerWhile l (desugar c) (desugarOpt s) (desugarList b)
-  | .if_ l t c a e => .if_ l t (desugar c) (desugarList a) (desugarOptList e)
+  | .if_ l t c a e => .if_ l (normBlockType t) (desugar c) (desugarList a) (desugarOptList e)
   | .set x none v => .set x none (desugar v)
   | .set x (some op) v => compoundExpansion x op (desugar v)
   | .tee x v => .tee x (desugar v)

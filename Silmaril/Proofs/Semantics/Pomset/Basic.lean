@@ -5,6 +5,7 @@ public import Mathlib.Logic.Equiv.Sum
 public import Mathlib.Basic.Finite.Sum
 public import Mathlib.Data.Fintype.Card
 public import Mathlib.Basic.Finite.Sigma
+public import Mathlib.Logic.Equiv.Fin.Basic
 
 /-!
 # Pomsets: proofs of the algebraic laws
@@ -177,6 +178,46 @@ def seqOfInfinite (P Q : Pomset.{u} L) (h : ¬ Finite P.E) : Iso (seq P Q) P whe
     · rcases ha with ha | ha
       · simp at ha
       · exact (h ha).elim
+
+/-! ## Lists -/
+
+/-- Positions of `l₁ ++ l₂` split into positions of `l₁` and of `l₂`. -/
+def appendPos (l₁ l₂ : List L) : Fin (l₁ ++ l₂).length ≃ Fin l₁.length ⊕ Fin l₂.length :=
+  (finCongr (List.length_append)).trans finSumFinEquiv.symm
+
+theorem appendPos_symm_inl (l₁ l₂ : List L) (a : Fin l₁.length) :
+    ((appendPos l₁ l₂).symm (.inl a)).val = a.val := by
+  simp [appendPos]
+
+theorem appendPos_symm_inr (l₁ l₂ : List L) (b : Fin l₂.length) :
+    ((appendPos l₁ l₂).symm (.inr b)).val = l₁.length + b.val := by
+  simp [appendPos]
+
+theorem appendPos_lt (l₁ l₂ : List L) (i j : Fin (l₁ ++ l₂).length) :
+    concatLt (ofList l₁) (ofList l₂) (appendPos l₁ l₂ i) (appendPos l₁ l₂ j) ↔ i < j := by
+  obtain ⟨s, rfl⟩ := (appendPos l₁ l₂).symm.surjective i
+  obtain ⟨t, rfl⟩ := (appendPos l₁ l₂).symm.surjective j
+  rw [Equiv.apply_symm_apply, Equiv.apply_symm_apply, Fin.lt_def]
+  rcases s with a | a <;> rcases t with b | b <;>
+    simp only [concatLt, ofList, Fin.lt_def, appendPos_symm_inl, appendPos_symm_inr, true_iff,
+      false_iff] <;> omega
+
+theorem appendPos_label (l₁ l₂ : List L) (i : Fin (l₁ ++ l₂).length) :
+    Sum.elim (ofList l₁).label (ofList l₂).label (appendPos l₁ l₂ i) = (l₁ ++ l₂).get i := by
+  obtain ⟨s, rfl⟩ := (appendPos l₁ l₂).symm.surjective i
+  rw [Equiv.apply_symm_apply]
+  rcases s with a | b
+  · simp only [List.get_eq_getElem, appendPos_symm_inl]
+    exact (List.getElem_append_left a.2).symm
+  · simp only [List.get_eq_getElem, appendPos_symm_inr]
+    rw [List.getElem_append_right (by omega)]
+    simp [ofList]
+
+/-- `ofList (l₁ ++ l₂) ≅ ofList l₁ · ofList l₂`. -/
+def ofListAppend (l₁ l₂ : List L) : Iso (ofList (l₁ ++ l₂)) (concat (ofList l₁) (ofList l₂)) where
+  toEquiv := appendPos l₁ l₂
+  lt_iff i j := appendPos_lt l₁ l₂ i j
+  label_eq i := appendPos_label l₁ l₂ i
 
 /-! ## Laws of sequential composition
 
