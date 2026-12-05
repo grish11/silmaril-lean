@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Check the Sequences `\\o`/`SubSeq`, mixed `Append`/`Head`/`Tail` and mixed `SelectSeq` source
-denotations and optionally the pinned Java tools."""
+denotations, the direct `SelectSeq` adapter's Naturals stub rejection, and optionally the
+pinned Java tools."""
 
 import argparse
 import os
@@ -98,6 +99,54 @@ SELECT_REJECTIONS = {
                            "Expected arity 1 but found operator of arity 2"),
     "SelectArity": ("P == SelectSeq(<<1>>)\n", "The operator SelectSeq requires 2 arguments"),
 }
+
+
+# Pinned Naturals tool stubs and the empty-signature SelectSeq.check. TLC
+# interprets SelectSeqStubs from `x = 0`. The Lean adapter rejects Direct, Named,
+# Sum, Through and Product at their stubs rather than expanding them, so the
+# DirectNotStub reading `e = 25` never arises; it keeps Equal and Headed.
+STUB_INVARIANTS = {
+    "EqualValue": "Equal = <<25, 25>>",
+    "HeadedValue": "Headed = <<25>>",
+    "DirectValue": "Direct = <<30>>",
+    "DirectNotStub": "Direct # <<25>>",
+    "NamedValue": "Named = Direct",
+    "SumValue": "Sum = <<25>>",
+    "ThroughValue": "Through = <<25>>",
+    "ProductValue": "Product = <<25>>",
+}
+# A caller's own `>`, in a module that does not extend Naturals, is its own
+# definition in TLC as in the Lean adapter.
+OWN_GT_INVARIANTS = {"OwnValue": "Own = <<25>>"}
+# Extending Naturals, a module cannot redeclare `>`, so `>` there is always the
+# pinned operator.
+STUB_SHADOW = "a > b == a = b\n"
+
+
+def check_select_stubs(classes, jar, work):
+    for name in ("SelectSeqStubs", "SelectSeqOwnGt"):
+        result = sany(classes, work, name)
+        if result.returncode != 0 or f"Semantic processing of module {name}" not in result.stdout:
+            raise RuntimeError(f"Unexpected SANY result for {name}:\n{result.stdout}")
+    print("Pinned SANY accepted SelectSeqStubs and SelectSeqOwnGt", flush=True)
+    (work / "StubShadow.tla").write_text(
+        f"---- MODULE StubShadow ----\nEXTENDS Naturals, Sequences\n{STUB_SHADOW}====\n",
+        encoding="utf-8")
+    result = sany(classes, work, "StubShadow")
+    if result.returncode == 0 or "already defined or declared" not in result.stdout:
+        raise RuntimeError(f"SANY accepted StubShadow:\n{result.stdout}")
+    print("Pinned SANY rejected the redeclaration StubShadow", flush=True)
+    for base, invariants in (("SelectSeqStubs", STUB_INVARIANTS), ("SelectSeqOwnGt", OWN_GT_INVARIANTS)):
+        module = f"{base}Values"
+        (work / f"{module}.tla").write_text(
+            f"---- MODULE {module} ----\nEXTENDS {base}\n"
+            + "".join(f"{name} == {body}\n" for name, body in invariants.items()) + "====\n",
+            encoding="utf-8")
+        result = tlc(jar, work, module, tuple(invariants))
+        if result.returncode == 0 and "Model checking completed. No error has been found." in result.stdout:
+            print(f"Pinned TLC checked {base} " + ", ".join(invariants), flush=True)
+        else:
+            raise RuntimeError(f"Unexpected TLC result for {base}:\n{result.stdout}")
 
 
 def check_select_seq(classes, jar, work):
@@ -255,6 +304,7 @@ def check_reference(staging, work):
         print(f"Pinned TLC rejected {name} ({message})", flush=True)
     check_mixed(classes, jar, work)
     check_select_seq(classes, jar, work)
+    check_select_stubs(classes, jar, work)
 
 
 def main():
@@ -280,7 +330,8 @@ def main():
             work = Path(directory)
             for name in STANDARD:
                 shutil.copyfile(FIXTURES / "standard" / f"{name}.tla", work / f"{name}.tla")
-            for name in ("SlicesSource", "QualifiedSource", "MixedSource", "SelectSeqSource"):
+            for name in ("SlicesSource", "QualifiedSource", "MixedSource", "SelectSeqSource",
+                         "SelectSeqStubs", "SelectSeqOwnGt"):
                 shutil.copyfile(FIXTURES / f"{name}.tla", work / f"{name}.tla")
             check_reference(staging, work)
 
