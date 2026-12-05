@@ -151,7 +151,7 @@ def Cond.isLiteral : Cond → Bool
 def CondResult.ofBool (b : Bool) : CondResult := if b then .true_ else .false_
 
 /-- OCaml's structural `compare` on version triples (lexicographic). -/
-def compareVersion (a b : Nat × Nat × Nat) : Ordering :=
+def compareVersion (a b : Int × Int × Int) : Ordering :=
   (compare a.1 b.1).then ((compare a.2.1 b.2.1).then (compare a.2.2 b.2.2))
 
 /-- Negate a result (`neg` in `combine_bool`). -/
@@ -171,22 +171,24 @@ def combineBool (op : CmpOp) (ra rb : CondResult) : CondResult :=
 
 /-- `cmp_version`. -/
 def cmpVersion (env : List (String × CondValue)) (whole : Cond) (v : Located String)
-    (op : CmpOp) (ver : Nat × Nat × Nat) : CondM CondResult :=
+    (op : CmpOp) (ver : Int × Int × Int) : CondM CondResult :=
   match lookupDefine env v.desc with
-  | some (.version a b c) => pure (.ofBool (op.applyOrder (compareVersion (a, b, c) ver)))
+  | some (.version a b c) =>
+    pure (.ofBool (op.applyOrder (compareVersion ((a : Int), (b : Int), (c : Int)) ver)))
   | some (.bool _) | some (.string _) => do
     condReport s!"Variable ${v.desc} is not set to a version but compared with one here."
     pure (.residual whole)
   | none => pure (.residual whole)
 
-/-- `cmp_string`. String ordering is ill-formed and left residual. -/
+/-- `cmp_string`. String ordering is ill-formed and left residual. OCaml compares the bytes:
+the `-D` value's UTF-8 encoding against the literal's bytes. -/
 def cmpString (env : List (String × CondValue)) (whole : Cond) (v : Located String)
-    (op : CmpOp) (s : String) : CondM CondResult :=
+    (op : CmpOp) (s : List UInt8) : CondM CondResult :=
   match lookupDefine env v.desc with
   | some (.string s') =>
     match op with
-    | .eq => pure (.ofBool (s' == s))
-    | .ne => pure (.ofBool (s' != s))
+    | .eq => pure (.ofBool (s'.toUTF8.toList == s))
+    | .ne => pure (.ofBool (s'.toUTF8.toList != s))
     | _ => pure (.residual whole)
   | some (.bool _) | some (.version ..) => do
     condReport s!"Variable ${v.desc} is not set to a string but compared with one here."
@@ -303,7 +305,7 @@ def specInstrs (env : List (String × CondValue)) : List (Instr Loc) → SpecM (
 
 /-- `sinstr`. -/
 def specInstr (env : List (String × CondValue)) : Instr Loc → SpecM (List (Instr Loc))
-  | .mk (.ifAnnotation cond thenBody elseBody) info hints => do
+  | .mk (.ifAnnotation cond thenBody elseBody) info hints ex => do
     match ← specEval env cond with
     | .true_ => specBodyInstrs env thenBody
     | .false_ =>
@@ -313,18 +315,18 @@ def specInstr (env : List (String × CondValue)) : Instr Loc → SpecM (List (In
     | .residual cond => do
       let t ← specBody env thenBody
       let e ← specBodyOpt env elseBody
-      pure [.mk (.ifAnnotation cond t e) info hints]
-  | .mk desc info hints => do
+      pure [.mk (.ifAnnotation cond t e) info hints ex]
+  | .mk desc info hints ex => do
     let d ← specDesc env desc
-    pure [.mk d info hints]
+    pure [.mk d info hints ex]
 
 /-- `sone`: an expression position, where a statement-level conditional cannot appear. -/
 def specOne (env : List (String × CondValue)) : Instr Loc → SpecM (Instr Loc)
-  | .mk (.ifAnnotation ..) _ _ =>
+  | .mk (.ifAnnotation ..) _ _ _ =>
     throw "internal error: a conditional annotation in an expression position"
-  | .mk desc info hints => do
+  | .mk desc info hints ex => do
     let d ← specDesc env desc
-    pure (.mk d info hints)
+    pure (.mk d info hints ex)
 
 /-- `Option.map sone`. -/
 def specOneOpt (env : List (String × CondValue)) :

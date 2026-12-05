@@ -27,11 +27,13 @@ Representation choices, all chosen so that nothing the parser produces is lost:
   numbers are recomputable from the source and are not stored.
 * An instruction is parameterized by its `info` like upstream `'info instr`: the parser
   produces `Instr Loc`; a typer may refill `info`.
-* OCaml `array`s are `List`s. Literals keep their source text (`Int`, `Float`, data runs);
-  string literals are byte lists, since a `\xNN` escape may produce non-UTF-8 bytes.
-* Omitted on purpose: the decompiler-only `expected : expectation` field of `instr`. The parser
-  always sets it to `Unset` and nothing in the source language reads it (`ast.mli` says so);
-  it records Wasm-to-Wax decompilation claims, which are out of scope.
+* OCaml `array`s are `List`s. Literals keep their source text (`Int`, `Float`, data runs).
+* Every upstream constructor and field is present, so the decompiler and renderer can use this
+  AST too. That includes the decompiler's `expected : expectation` claim (always `unset` in
+  parsed source) and the constructors only the typer or decompiler builds. Synthesized nodes
+  are located at `Loc.dummy`.
+* String-valued literals (string literals, import module names, condition strings) keep their
+  raw bytes, and condition version components are OCaml `int`s.
 -/
 
 namespace Silmaril.Wasm.Wax.Full
@@ -44,11 +46,22 @@ structure Loc where
   stop : Nat
   deriving DecidableEq, Repr, Inhabited
 
+/-- `Wax_utils.Ast.dummy_loc`, the location of a synthesized node (the decompiler's `no_loc`).
+Upstream uses `Lexing.dummy_pos` (offset `-1`); here it is the impossible span `[1, 0)`, which no
+parsed node has (`isDummy`). -/
+def Loc.dummy : Loc := ⟨1, 0⟩
+
+/-- Whether a location is `Loc.dummy`-like: a synthesized node with no source span. -/
+def Loc.isDummy (l : Loc) : Bool := l.stop < l.start
+
 /-- `('desc, location) annotated`. -/
 structure Located (α : Type) where
   desc : α
   loc : Loc
   deriving DecidableEq, BEq, Repr, Inhabited
+
+/-- `no_loc`: a synthesized located node. -/
+def Located.noLoc {α : Type} (desc : α) : Located α := ⟨desc, Loc.dummy⟩
 
 /-- `ident`: an identifier with its source location. -/
 abbrev Ident := Located String
@@ -150,12 +163,12 @@ inductive CmpOp where
   deriving DecidableEq, Repr, Inhabited
 
 /-- `cond`: a conditional-compilation condition (`#[if(...)]`). Version components are OCaml
-native integers; a component that does not fit is a syntax error, so they are natural numbers
-below `2^62` here. -/
+native integers (`int_of_string`): 63-bit two's complement, so a hexadecimal component in
+`[2^62, 2^63)` wraps to a negative value. String values are the literal's bytes. -/
 inductive Cond where
   | var (name : Located String)
-  | string (value : Located String)
-  | version (major minor patch : Nat)
+  | string (value : Located (List UInt8))
+  | version (major minor patch : Int)
   | and (conds : List Cond)
   | or (conds : List Cond)
   | not (cond : Cond)
@@ -235,6 +248,16 @@ inductive OnClause where
 inductive MatchPattern where
   | matchCast (bind : Option Ident) (typ : RefType)
   | matchNull
+  deriving DecidableEq, Repr, Inhabited
+
+/-- `expectation`: what the producer of a node states about the type of the value it produces.
+The parser always sets `unset`; the Wasm-to-Wax decompiler (`From_wasm`) records `recorded t`
+from the opcode a node was decompiled from, or `contextual` when it deliberately makes no claim.
+The typer's width check compares its inferred type against `recorded`. -/
+inductive Expectation where
+  | unset
+  | contextual
+  | recorded (typ : ValType)
   deriving DecidableEq, Repr, Inhabited
 
 /-! ## Instructions -/
@@ -332,10 +355,10 @@ inductive InstrDesc (ι : Type) where
   | ifAnnotation (cond : Cond) (thenBody : Located (List (Instr ι)))
       (elseBody : Option (Located (List (Instr ι))))
 
-/-- `'info instr`: a description, its `info` (the source location after parsing) and its
-hints. -/
+/-- `'info instr`: a description, its `info` (the source location after parsing), its hints and
+the decompiler's `expected` claim. -/
 inductive Instr (ι : Type) where
-  | mk (desc : InstrDesc ι) (info : ι) (hints : Hints)
+  | mk (desc : InstrDesc ι) (info : ι) (hints : Hints) (expected : Expectation)
 
 /-- `'info trycatch_arm`. `tag = none` is the trailing catch-all; `types` is empty as parsed. -/
 inductive TryCatchArm (ι : Type) where
@@ -350,15 +373,25 @@ namespace Instr
 
 /-- The instruction's description. -/
 def desc {ι} : Instr ι → InstrDesc ι
-  | .mk d _ _ => d
+  | .mk d _ _ _ => d
 
 /-- The instruction's `info`. -/
 def info {ι} : Instr ι → ι
-  | .mk _ i _ => i
+  | .mk _ i _ _ => i
 
 /-- The instruction's hints. -/
 def hints {ι} : Instr ι → Hints
-  | .mk _ _ h => h
+  | .mk _ _ h _ => h
+
+/-- The instruction's `expected` claim (`unset` for parsed source). -/
+def expected {ι} : Instr ι → Expectation
+  | .mk _ _ _ e => e
+
+/-- An instruction as the parser builds it (`with_loc`): no hints, `expected = unset`. -/
+def ofDesc {ι} (desc : InstrDesc ι) (info : ι) : Instr ι := .mk desc info {} .unset
+
+/-- `no_loc_instr`: a synthesized instruction with no source location and no hints. -/
+def noLoc (desc : InstrDesc Loc) : Instr Loc := ofDesc desc Loc.dummy
 
 end Instr
 
@@ -445,8 +478,8 @@ inductive ModuleField (ι : Type) where
       (init : Option (Instr ι)) (attributes : List Attribute)
   | elem (name : Ident) (reftype : RefType) (mode : ElemMode ι) (init : List (Instr ι))
       (attributes : List Attribute)
-  | import_ (module_ : Located String) (decl : Located ImportDecl)
-  | importGroup (module_ : Located String) (decls : List (Located ImportDecl))
+  | import_ (module_ : Located (List UInt8)) (decl : Located ImportDecl)
+  | importGroup (module_ : Located (List UInt8)) (decls : List (Located ImportDecl))
   /-- A module-level inner attribute `#![name = e]`. -/
   | moduleAnnotation (attributes : List Attribute)
   /-- A field-level `#[if(c)] { … } #[else] { … }` group. -/

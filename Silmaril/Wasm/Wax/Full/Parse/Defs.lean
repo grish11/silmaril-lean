@@ -73,12 +73,13 @@ def u64OfIntLiteral? (s : String) : Option UInt64 := do
   if v < 2 ^ 64 then some v.toUInt64 else none
 
 /-- OCaml's `int_of_string_opt` on an `INT` token, as used by `int_of_version_component`:
-a decimal literal must be at most `max_int = 2^62 - 1`. A hexadecimal literal up to `2^63 - 1`
-is accepted upstream but wraps to a negative `int` from `2^62` on; those components are not
-representable in `Cond.version` (natural numbers) and are rejected here. -/
-def versionComponent? (s : String) : Option Nat := do
+a decimal literal must be at most `max_int = 2^62 - 1`; a hexadecimal literal may go up to
+`2^63 - 1` and wraps to a negative `int` (63-bit two's complement) from `2^62` on. -/
+def versionComponent? (s : String) : Option Int := do
   let v ← intTokenValue s
-  if v < 2 ^ 62 then some v else none
+  if (s.startsWith "0x" || s.startsWith "0X") then
+    if v < 2 ^ 62 then some (v : Int) else if v < 2 ^ 63 then some ((v : Int) - 2 ^ 63) else none
+  else if v < 2 ^ 62 then some (v : Int) else none
 
 /-- The nearest binary64 value to the positive rational `num / den` (round half to even), with
 overflow to infinity and gradual underflow. -/
@@ -729,16 +730,16 @@ def hinted (aloc : Loc) (setters : List HintSetter) (i : Instr Loc) :
     Except ParseError (Instr Loc) :=
   setters.foldlM (init := i) fun i h =>
     match i with
-    | .mk d info hs =>
+    | .mk d info hs ex =>
       match h with
       | .branch b =>
-        if isBranchHintTarget d then .ok (.mk d info { hs with branch := some ⟨b, aloc⟩ })
+        if isBranchHintTarget d then .ok (.mk d info { hs with branch := some ⟨b, aloc⟩ } ex)
         else .error ⟨aloc, "A branch hint may only prefix a conditional branch (if, br_if, or br_on_*)."⟩
       | .freq f =>
-        if isFreqTarget d then .ok (.mk d info { hs with freq := some ⟨f, aloc⟩ })
+        if isFreqTarget d then .ok (.mk d info { hs with freq := some ⟨f, aloc⟩ } ex)
         else .error ⟨aloc, "A frequency hint may only prefix a call or a control instruction."⟩
       | .targets l =>
-        if isTargetsTarget d then .ok (.mk d info { hs with targets := some ⟨l, aloc⟩ })
+        if isTargetsTarget d then .ok (.mk d info { hs with targets := some ⟨l, aloc⟩ } ex)
         else .error ⟨aloc, "A call-target hint may only prefix a call."⟩
 
 /-- `annotation_ratio`: a finite `float_of_string`. -/
@@ -782,9 +783,9 @@ where
     | .plain i :: rest, acc => go rest (i :: acc)
     | .if_ loc c t :: .else_ eloc e :: rest, acc =>
       go rest (.mk (.ifAnnotation c { t with loc := loc } (some { e with loc := eloc }))
-        ⟨loc.start, eloc.stop⟩ {} :: acc)
+        ⟨loc.start, eloc.stop⟩ {} .unset :: acc)
     | .if_ loc c t :: rest, acc =>
-      go rest (.mk (.ifAnnotation c { t with loc := loc } none) loc {} :: acc)
+      go rest (.mk (.ifAnnotation c { t with loc := loc } none) loc {} .unset :: acc)
     | .else_ loc _ :: _, _ =>
       .error ⟨loc, "An '#[else]' must directly follow an '#[if(...)]' group."⟩
 
@@ -818,7 +819,7 @@ def liftE {α} (e : Except ParseError α) : P α :=
   | .error err => throw err
 
 /-- An instruction without hints. -/
-def mkI (d : InstrDesc Loc) (l : Loc) : Instr Loc := .mk d l {}
+def mkI (d : InstrDesc Loc) (l : Loc) : Instr Loc := .ofDesc d l
 
 section
 variable (ts : Array LToken)
@@ -1278,10 +1279,10 @@ def cond : Nat → P Cond
           let _ ← advance ts
           let lt ← peekAt ts 0
           match lt.tok with
-          | .string bs => let _ ← advance ts; return .cmp op v (.string ⟨bytesToString bs, lt.loc⟩)
+          | .string bs => let _ ← advance ts; return .cmp op v (.string ⟨bs, lt.loc⟩)
           | .lparen =>
             let _ ← advance ts
-            let comp : P Nat := do
+            let comp : P Int := do
               let it ← peekAt ts 0
               match it.tok with
               | .int x =>
@@ -1549,7 +1550,7 @@ def statement : Nat → P (Instr Loc)
       let _ ← advance ts
       let (e, k) ← expr n 0 false
       match k, e with
-      | .call, .mk (.call f args) _ _ => done (.tailCall f args)
+      | .call, .mk (.call f args) _ _ _ => done (.tailCall f args)
       | _, _ => failHere ts "Expecting '(' and the arguments of the tail call."
     | _, _ => plainStatement n
 
@@ -1862,8 +1863,8 @@ def moduleField : Nat → P RawField
     | .import_, _, _ =>
       let _ ← advance ts
       let mt ← peekAt ts 0
-      let m : Located String ← match mt.tok with
-        | .string bs => do let _ ← advance ts; pure ⟨bytesToString bs, mt.loc⟩
+      let m : Located (List UInt8) ← match mt.tok with
+        | .string bs => do let _ ← advance ts; pure ⟨bs, mt.loc⟩
         | _ => failHere ts "Expecting a module name."
       if (← accept ts .lbrace) then
         let mut ds : Array (Located ImportDecl) := #[]

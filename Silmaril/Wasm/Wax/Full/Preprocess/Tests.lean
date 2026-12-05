@@ -25,7 +25,7 @@ private instance {ε α : Type} [BEq ε] [BEq α] : BEq (Except ε α) where
 def L {α : Type} (x : α) : Located α := ⟨x, ⟨0, 0⟩⟩
 
 /-- An unhinted instruction at a dummy location. -/
-def I (d : InstrDesc Loc) : Instr Loc := .mk d ⟨0, 0⟩ {}
+def I (d : InstrDesc Loc) : Instr Loc := .ofDesc d ⟨0, 0⟩
 
 /-- A condition variable. -/
 def v (x : String) : Cond := .var (L x)
@@ -103,13 +103,13 @@ def evErr (env : List (String × CondValue)) (c : Cond) : Bool :=
 #guard evErr [("v", .bool true)] (.cmp .ge (v "v") (.version 1 0 0))
 
 -- Strings: equality folds, ordering stays residual.
-#guard ev [("os", .string "linux")] (.cmp .eq (v "os") (.string (L "linux"))) == some .true_
-#guard ev [("os", .string "mac")] (.cmp .ne (.string (L "linux")) (v "os")) == some .true_
-#guard ev [("os", .string "mac")] (.cmp .lt (v "os") (.string (L "z"))) ==
-  some (.residual (.cmp .lt (v "os") (.string (L "z"))))
-#guard ev [] (.cmp .lt (.string (L "a")) (.string (L "b"))) ==
-  some (.residual (.cmp .lt (.string (L "a")) (.string (L "b"))))
-#guard evErr [("os", .version 1 0 0)] (.cmp .eq (v "os") (.string (L "linux")))
+#guard ev [("os", .string "linux")] (.cmp .eq (v "os") (.string (L "linux".toUTF8.toList))) == some .true_
+#guard ev [("os", .string "mac")] (.cmp .ne (.string (L "linux".toUTF8.toList)) (v "os")) == some .true_
+#guard ev [("os", .string "mac")] (.cmp .lt (v "os") (.string (L "z".toUTF8.toList))) ==
+  some (.residual (.cmp .lt (v "os") (.string (L "z".toUTF8.toList))))
+#guard ev [] (.cmp .lt (.string (L "a".toUTF8.toList)) (.string (L "b".toUTF8.toList))) ==
+  some (.residual (.cmp .lt (.string (L "a".toUTF8.toList)) (.string (L "b".toUTF8.toList))))
+#guard evErr [("os", .version 1 0 0)] (.cmp .eq (v "os") (.string (L "linux".toUTF8.toList)))
 
 -- `=`/`!=` between boolean sub-conditions (`combine_bool`).
 #guard ev [("a", .bool true)] (.cmp .eq (v "a") (v "b")) == some (.residual (v "b"))
@@ -120,8 +120,8 @@ def evErr (env : List (String × CondValue)) (c : Cond) : Bool :=
   some (.residual (.cmp .lt (v "a") (v "b")))
 #guard ev [] (.cmp .eq (v "a") (.version 1 0 0)) ==
   some (.residual (.cmp .eq (v "a") (.version 1 0 0)))
-#guard ev [] (.cmp .eq (.string (L "s")) (.version 1 0 0)) ==
-  some (.residual (.cmp .eq (.string (L "s")) (.version 1 0 0)))
+#guard ev [] (.cmp .eq (.string (L "s".toUTF8.toList)) (.version 1 0 0)) ==
+  some (.residual (.cmp .eq (.string (L "s".toUTF8.toList)) (.version 1 0 0)))
 
 /-! ## Splicing
 
@@ -152,7 +152,7 @@ def ifAnn (c : Cond) (t : List (Instr Loc)) (e : Option (List (Instr Loc))) : In
   I (.ifAnnotation c (L t) (e.map L))
 
 def verGe : Cond := .cmp .ge (v "version") (.version 1 2 3)
-def osLinux : Cond := .cmp .eq (v "os") (.string (L "linux"))
+def osLinux : Cond := .cmp .eq (v "os") (.string (L "linux".toUTF8.toList))
 
 def sample : Module Loc :=
   [ L (.conditional (v "debug") (L [fn "dbg" []]) (some (L [fn "nodbg" []]))),
