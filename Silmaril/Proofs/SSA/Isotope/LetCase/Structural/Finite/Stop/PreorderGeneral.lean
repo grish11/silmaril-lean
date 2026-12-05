@@ -220,4 +220,20 @@ theorem op_refines_iff_proof {k : K} {p q : P k} (x : Val α (src k)) :
   · intro hpq
     exact .primitive (Or.inl ⟨k, p, q, .bv 0, hpq, rfl, rfl⟩) (.op .bv) (.op .bv)
 
+/-- **Head criterion**: if a closed request on `⟨k, p⟩` refines one on `⟨k, q⟩`
+at the same closed operand, then `p ≤ q`. -/
+theorem head_le_of_refinement_proof {k : K} {p q : P k} {A : Ty α}
+    (a : Symbol (.nil : BoundCtx (Ty α) 0) (src k)) {k₁ l₁ : Tm Empty Σ' 1}
+    (dk : Derivation Σ' Γ₀ (BoundCtx.nil.snoc (trg k)) k₁ A)
+    (dl : Derivation Σ' Γ₀ (BoundCtx.nil.snoc (trg k)) l₁ A)
+    (h : Refinement false Γ₀ Q .nil (.let₁ (.op ⟨k, p⟩ a.term) k₁) (.let₁ (.op ⟨k, q⟩ a.term) l₁) A) :
+    p ≤ q := by
+  have hin := orun_le_of_refinement (.let₁ (.op (f := (⟨k, p⟩ : Σ')) a.derivation) dk)
+    (.let₁ (.op (f := (⟨k, q⟩ : Σ')) a.derivation) dl) h (fun i => i.elim0)
+  obtain ⟨c, hc, p', hp', hcall⟩ := request_one_pre (hin (request_tag_pre ⟨k, p⟩ a dk _))
+  obtain rfl := (Except.error.inj hc).symm
+  obtain ⟨hsig, _⟩ := Call.mk.inj hcall
+  obtain ⟨_, hpp⟩ := PSig.mk.inj hsig
+  exact (eq_of_heq hpp) ▸ hp'
+
 end Silmaril.Isotope.LetCase.Structural.Finite.Stop

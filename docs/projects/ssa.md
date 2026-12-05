@@ -3768,9 +3768,27 @@ The continuation cannot jump back to its own label.
        - regression: the chain `a ≤ b ≤ c` composes to `a ⊑ c` and the
          reverse fails; `d` is incomparable both ways; the cycle `e ≤ f ≤ e`
          has `e ≠ f`; a two-request program refines one way only.
+       Free names
+       ([`open_refinement_iff_elgot`](../../Silmaril/SSA/Isotope/LetCase/Syntactic/OpenPreorder/Thms.lean)):
+       - the model class is exactly the closed one. In a strong Elgot model
+         the embedded LetIter denotation is the direct LetCase one, and the
+         LetIter order laws give the LetCase ones;
+       - closed typing coherence gives coherence at every free context, since
+         the #8130 packing comparison is a split epimorphism;
+       - models of the closed preorder axioms satisfy the direct open axioms;
+       - open inequalities pack to closed ones. #8164's closed
+         conservativity and #8114's unpacking then give completeness;
+       - over a name-resolved free context, open refinement over the direct
+         axioms `op ⟨k, p⟩ t ⊑ op ⟨k, q⟩ t` is exactly open ordered strong
+         Elgot validity. Soundness holds at every free context. The pullback
+         of the closed axioms and the direct open axioms generate the same
+         refinement (`pullback_iff_direct`);
+       - regression: free `x`, a binder and the chain `a ≤ b ≤ c`; the
+         reverse fails after closing at `x = ()`.
        Still open:
        - directed theories with non-primitive sides, comparisons across
-         primitive types, free names, or mixed purity;
+         primitive types, or mixed purity;
+       - free contexts with anonymous or ill-resolved slots, for completeness;
        - an iteration completion of the native ordered syntactic model, as
          an alternative route.
     4. LetSeq, through `Morphism.SeqCase.embed_refinement`, once 1 to 3
