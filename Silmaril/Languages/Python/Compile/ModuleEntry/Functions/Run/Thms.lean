@@ -6,6 +6,7 @@ public import Silmaril.Languages.Python.Core.Module.Functions.Thms
 public import Silmaril.Languages.Python.Core.Module.TupleDispatch.Thms
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.TupleIdentity.Thms
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.TextSlice.Thms
+public import Silmaril.Languages.Python.Core.Closure.Finite.Executor.Thms
 import Silmaril.Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.Prefix
 
 public section
@@ -27,6 +28,23 @@ theorem settleClassStatement_success {scope : Source.Scope} (session : Core.Modu
     settleClassStatement session destination rest (.ok value heap) =
       .ready ((Core.Module.Functions.reachedSession session.globals heap session.lists session.classBuilder).bindGlobal
         destination value) rest := rfl
+
+/-- Both calls and the equality continuation have the ordinary finite
+prefix projection, using only private slots for the intermediate values. -/
+theorem prepareChainedAssertion_project (session : Core.Module.Functions.Session)
+    (heap : Core.Closure.Finite.HeapTable) (rows : Core.Closure.Finite.Executor.CodeRows)
+    (fuel : Nat) (factory : String) (expected : Core.Module.Functions.Operand) :
+    let frame : Core.Closure.Frame ⟨3, 0, 0⟩ := ⟨fun _ => none, Fin.elim0, Fin.elim0⟩
+    let left : Core.Closure.Slot ⟨3, 0, 0⟩ := .local 0
+    let right : Core.Closure.Slot ⟨3, 0, 0⟩ := .local 1
+    let body : Core.Closure.Executor.Body ⟨3, 0, 0⟩ := .call left (.readGlobal factory) [] <|
+      .call left (.read left) [] <| .store right expected.lower (.ret (.scalarEquality (.slot left) (.slot right)))
+    let finite := Core.Closure.Finite.Executor.runPrefixWith rows session.globals session.classBuilder fuel
+      (.running ⟨heap, frame⟩ body [])
+    let ordinary := (prepareCallAssertion { session with heap := heap.project }
+      ⟨.chainedNullary factory, .equal expected⟩).runPrefix rows.project fuel
+    (finite.1, finite.2.project) = (ordinary.1, ordinary.2.state) :=
+  Core.Closure.Finite.Executor.runPrefixWith_project rows session.globals session.classBuilder fuel _
 
 /-- Missing target lookup faults in the first native step, before the
 RHS can enter a call or change the heap. -/
