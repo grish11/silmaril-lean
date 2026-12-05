@@ -4,18 +4,33 @@ public import Silmaril.Wasm.Wax.Full.Compile.Target.Instr.Defs
 
 @[expose] public section
 
-/-! # Wax full lowering: binary module syntax
+/-! # Wax full lowering: target module shape
 
-The module of the binary instance, transcribed from `Ast.Binary` in `src/lib-wasm/ast.mli`
-of [ocsigen/wax](https://github.com/ocsigen/wax/blob/a7cd5b177c3b0a4bfcc9b492e4cc2fca5a280047/src/lib-wasm/ast.mli)
-(commit `a7cd5b177c3b0a4bfcc9b492e4cc2fca5a280047`): imports, including the
-compact-import-section groups and exact function imports (custom descriptors), the
-index spaces, code with its per-function compilation priority, the extended `name`
-section (module, function, local, label, type, table, memory, global, element, data,
-field and tag names) and the `target_features` custom section.
+The target of the full Wax lowering is a module with three separate parts. The same
+shape is shared by the lowering, the extension validator, the byte reader and the
+decompiler.
 
-Name maps are association lists; the writer sorts them by index, as upstream's `IntMap`
-bindings are, and rejects a map that binds an index twice.
+* `Module` is the **semantic payload**: everything validation and execution depend on.
+  It holds the type section with its recursion groups (type identity depends on them),
+  the flat import list in index order, and every index space and segment. Its function
+  bodies carry no hints. Field, parameter and type names inside the types are `none`;
+  names belong to the metadata.
+* `Metadata` holds what an engine may ignore:
+  - the `name` section;
+  - the `target_features` custom section;
+  - per function, the advisory code metadata of the branch-hinting and
+    compilation-hints proposals. Hints are keyed by **instruction ordinal**, the
+    position of the instruction in the pre-order walk of the body; encoding turns that
+    into upstream's byte offset.
+* `Encoding` holds choices that change bytes but not the module. The only one is how
+  consecutive imports are grouped by the compact-import-section proposal. Label names
+  can also be omitted.
+
+Transcribed from `Ast.Binary` in `src/lib-wasm/ast.mli` of
+[ocsigen/wax](https://github.com/ocsigen/wax/blob/a7cd5b177c3b0a4bfcc9b492e4cc2fca5a280047/src/lib-wasm/ast.mli)
+(commit `a7cd5b177c3b0a4bfcc9b492e4cc2fca5a280047`). Upstream keeps all three parts in
+one record: `import_entry` groups, `names`, `target_features`, and hints on instruction
+records. `Target.Join` converts between this shape and upstream's.
 -/
 
 namespace Silmaril.Wasm.Wax.Full.Target
@@ -40,14 +55,6 @@ structure Import where
   module : String
   name : String
   desc : ImportDesc
-  deriving Repr, DecidableEq, Inhabited
-
-/-- `import_entry`: a plain import or a compact-import-section group (one module name;
-`group2` also shares one description). -/
-inductive ImportEntry where
-  | single (i : Import)
-  | group1 (module : String) (items : List (String × ImportDesc))
-  | group2 (module : String) (desc : ImportDesc) (names : List String)
   deriving Repr, DecidableEq, Inhabited
 
 /-- `table`: a table type and an optional initializer expression. -/
@@ -80,18 +87,34 @@ structure Elem where
   init : List (List BInstr)
   mode : SegmentMode
 
-/-- `code`. -/
+/-- `code`: the declared locals and the hint-free body. -/
 structure Code where
   locals : List BValType
   body : List BInstr
-  priority : Option Priority := none
 
 /-- `data`. `declare` is not a data mode; the writer rejects it. -/
 structure Data where
   init : ByteArray
   mode : SegmentMode
 
-/-- `names`: the `name` section's maps (`indirect` maps are per outer index). -/
+/-- The semantic payload of a binary module. -/
+structure Module where
+  types : List BRecType := []
+  imports : List Import := []
+  functions : List Nat := []
+  tables : List Table := []
+  memories : List Limits := []
+  tags : List Nat := []
+  globals : List Global := []
+  exports : List Export := []
+  start : Option Nat := none
+  elem : List Elem := []
+  code : List Code := []
+  data : List Data := []
+
+/-! ## Metadata -/
+
+/-- `names`: the `name` section's maps. An `indirect` map is keyed by an outer index. -/
 structure Names where
   module : Option String := none
   functions : List (Nat × String) := []
@@ -105,35 +128,49 @@ structure Names where
   memories : List (Nat × String) := []
   data : List (Nat × String) := []
   elem : List (Nat × String) := []
-  deriving Inhabited
+  deriving Repr, DecidableEq, Inhabited
 
-/-- `module_` of the binary instance. -/
-structure Module where
-  types : List BRecType := []
-  imports : List ImportEntry := []
-  functions : List Nat := []
-  tables : List Table := []
-  memories : List Limits := []
-  tags : List Nat := []
-  globals : List Global := []
-  exports : List Export := []
-  start : Option Nat := none
-  elem : List Elem := []
-  code : List Code := []
-  data : List Data := []
+/-- The advisory code metadata of one defined function. -/
+structure CodeMetadata where
+  /-- Hints, keyed by instruction ordinal (pre-order position in the body). -/
+  hints : List (Nat × Hints Nat) := []
+  /-- `metadata.code.compilation_priority`. -/
+  priority : Option Priority := none
+  deriving Repr, DecidableEq, Inhabited
+
+/-- What an engine may ignore. -/
+structure Metadata where
   names : Names := {}
   /-- `target_features` entries: a prefix byte (`+` or `-`) and a feature name. -/
   targetFeatures : List (UInt8 × String) := []
+  /-- Per defined function, by its position in `Module.code`. -/
+  code : List (Nat × CodeMetadata) := []
+  deriving Repr, DecidableEq, Inhabited
 
-/-- `flatten_binary_imports`. -/
-def ImportEntry.flatten : ImportEntry → List Import
-  | .single i => [i]
-  | .group1 m items => items.map fun (n, d) => ⟨m, n, d⟩
-  | .group2 m d names => names.map fun n => ⟨m, n, d⟩
+/-! ## Encoding choices -/
 
-/-- The number of imported functions: defined functions are numbered after them. -/
-def Module.numFuncImports (m : Module) : Nat :=
-  ((m.imports.flatMap ImportEntry.flatten).filter fun i =>
-    match i.desc with | .func .. => true | _ => false).length
+/-- How a run of consecutive imports is written (compact-import-section proposal):
+alone, as a group sharing the module name (`0x7F`), or as a group sharing the module
+name and the description (`0x7E`). The writer checks that a group's imports do share
+them. -/
+inductive ImportGroup where
+  | single
+  | byModule (count : Nat)
+  | byModuleAndDesc (count : Nat)
+  deriving Repr, DecidableEq, Inhabited
+
+structure Encoding where
+  /-- The grouping of the import list, in order. `[]` writes every import alone; a
+  shorter list leaves the remaining imports alone. -/
+  importGroups : List ImportGroup := []
+  /-- Write the label-name subsection (upstream `~label_names`). -/
+  labelNames : Bool := true
+  deriving Repr, DecidableEq, Inhabited
+
+/-- A module with its metadata and encoding choices: everything the writer reads. -/
+structure Output where
+  payload : Module
+  metadata : Metadata := {}
+  encoding : Encoding := {}
 
 end Silmaril.Wasm.Wax.Full.Target
