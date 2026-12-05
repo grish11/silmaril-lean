@@ -188,4 +188,45 @@ theorem guards_iff (state : State) (address : Address) (out : Outcome Unit) :
       · exact ⟨_, .active (found ▸ read) active⟩
       · exact ⟨_, .ready (found ▸ read) active⟩
 
+private theorem guarded_error {state : State} {address : Address} {error : Error} :
+    Guards state address (.error error state) ↔
+      guardedMembers state.heap state.iterators address = .error error := by
+  rw [guards_iff, guardMutable]
+  cases guardedMembers state.heap state.iterators address <;> simp
+
+private theorem guarded_ready {state : State} {address : Address} {members : List Value}
+    (read : Observes state.heap address (.ok (members, false))) (inactive : address ∉ state.iterators) :
+    guardedMembers state.heap state.iterators address = .ok members := by
+  simp [guardedMembers, (observes_iff ..).mp read, inactive]
+
+theorem editsMembers_iff (state : State) (address : Address)
+    (plan : List Value → Except Error (Option (List Value)))
+    (plans : List Value → Except Error (Option (List Value)) → Prop)
+    (agree : ∀ members result, plans members result ↔ plan members = result) (out : Outcome Value) :
+    EditsMembers state address plans out ↔ editMembers address plan state = out := by
+  have sound {out} (h : EditsMembers state address plans out) : editMembers address plan state = out := by
+    cases h with
+    | guarded guard => simp [editMembers, guarded_error.mp guard, Except.bind]
+    | fault read inactive runs | unchanged read inactive runs | replace read inactive runs =>
+      simp [editMembers, guarded_ready read inactive, (agree ..).mp runs, Except.bind]
+  refine ⟨sound, fun equal => ?_⟩
+  suffices ∃ result, EditsMembers state address plans result by
+    obtain ⟨_, ran⟩ := this
+    exact ((sound ran).symm.trans equal) ▸ ran
+  cases read : readCell state.heap address with
+  | error error => exact ⟨_, .guarded (error := error) (guarded_error.mpr (by simp [guardedMembers, read]))⟩
+  | ok pair =>
+    rcases pair with ⟨members, _ | _⟩
+    · by_cases active : address ∈ state.iterators
+      · exact ⟨_, .guarded (error := .activeIteration address)
+          (guarded_error.mpr (by simp [guardedMembers, read, active]))⟩
+      · have observed := (observes_iff ..).mpr read
+        cases planned : plan members with
+        | error => exact ⟨_, .fault observed active ((agree ..).mpr planned)⟩
+        | ok next =>
+          cases next with
+          | none => exact ⟨_, .unchanged observed active ((agree ..).mpr planned)⟩
+          | some => exact ⟨_, .replace observed active ((agree ..).mpr planned)⟩
+    · exact ⟨_, .guarded (error := .frozen address) (guarded_error.mpr (by simp [guardedMembers, read]))⟩
+
 end Silmaril.Proofs.Languages.Starlark.Lists.GoSet.Runtime

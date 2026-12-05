@@ -37,4 +37,12 @@ theorem guards_iff (state : State) (address : Address) (out : Outcome Unit) :
     Guards state address out ↔ guardMutable address state = out :=
   Proofs.Languages.Starlark.Lists.GoSet.Runtime.guards_iff state address out
 
+/-- Compose a guarded receiver edit with an independently specified plan. -/
+theorem editsMembers_iff (state : State) (address : Address)
+    (plan : List Value → Except Error (Option (List Value)))
+    (plans : List Value → Except Error (Option (List Value)) → Prop)
+    (agree : ∀ members result, plans members result ↔ plan members = result) (out : Outcome Value) :
+    EditsMembers state address plans out ↔ editMembers address plan state = out :=
+  Proofs.Languages.Starlark.Lists.GoSet.Runtime.editsMembers_iff state address plan plans agree out
+
 end Silmaril.Languages.Starlark.Lists.GoSet.Runtime

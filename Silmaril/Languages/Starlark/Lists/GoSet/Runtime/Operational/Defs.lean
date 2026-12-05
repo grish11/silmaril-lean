@@ -67,4 +67,17 @@ inductive Guards (state : State) (address : Address) : Outcome Unit → Prop whe
   | ready {values} : Observes state.heap address (.ok (values, false)) → address ∉ state.iterators →
       Guards state address (.ok () state)
 
+/-- A plan runs only for a typed, mutable receiver and describes an ordered
+replacement, a no-op, or a fault. Only replacement writes the reached heap. -/
+inductive EditsMembers (state : State) (address : Address)
+    (plans : List Value → Except Error (Option (List Value)) → Prop) : Outcome Value → Prop where
+  | guarded {error} : Guards state address (.error error state) → EditsMembers state address plans (.error error state)
+  | fault {members error} : Observes state.heap address (.ok (members, false)) → address ∉ state.iterators →
+      plans members (.error error) → EditsMembers state address plans (.error error state)
+  | unchanged {members} : Observes state.heap address (.ok (members, false)) → address ∉ state.iterators →
+      plans members (.ok none) → EditsMembers state address plans (.ok (.scalar .none) state)
+  | replace {members next} : Observes state.heap address (.ok (members, false)) → address ∉ state.iterators →
+      plans members (.ok (some next)) → EditsMembers state address plans
+        (.ok (.scalar .none) { state with heap := state.heap.setIfInBounds address ⟨.set next, false⟩ })
+
 end Silmaril.Languages.Starlark.Lists.GoSet.Runtime

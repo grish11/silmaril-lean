@@ -265,7 +265,7 @@ iterated without counting a mutable guard.
 [Pinned set](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/value.go#L1229-L1238) · [Hash-table guard](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/hashtable.go#L330-L340) · [Iterator](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/hashtable.go#L393-L418) · [Compiler](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/internal/compile/compile.go#L1174-L1195) · [Interpreter](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/interp.go#L397-L425) · [Deferred cleanup](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/interp.go#L105-L112)
 
 The checked snapshot is safe to traverse: frozen sets reject edits, and
-`set.add` rejects edits to any set with an active address guard.
+`set.add` and `set.discard` reject edits to any set with an active address guard.
 Unfrozen acquisitions install one address guard
 per loop; nested aliases own separate cursors and duplicate guards. A
 frozen acquisition installs no guard. `acquiresSet_iff` gives exact typed
@@ -289,7 +289,7 @@ The opt-in still affects only stock `set` name resolution.
 A saved method and other aliases see the same cell; exporting the method
 also freezes its receiver. The opt-in flag still only gates resolution of
 the stock `set` name. `.add` on a non-set receiver is a missing attribute;
-other set methods are outside this slice.
+only `add` and `discard` are checked set methods.
 
 The ordinary call path evaluates the callee and then the admitted arguments
 and spreads. Their faults win over builtin checks. `add` rejects keywords,
@@ -321,6 +321,38 @@ proves the frame and bound. The existing builtin, expression and module
 correspondences account for argument effects and module nonpublication.
 
 [Go method table and binding](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L143-L165) · [Go `set_add`](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L2190-L2213) · [Rules and proof](../../Silmaril/Languages/Starlark/Lists/GoSet/Add/Thms.lean) · [Same-source oracle](../../scripts/starlark/unicode/README.md#bound-setadd)
+
+### Bound `set.discard`
+
+`target.discard` binds the receiver address, just like `set.add`. Ordinary
+callee and argument evaluation and admitted spreads happen first. The
+method rejects keywords, then requires one positional value. At the reached
+receiver it checks kind, frozen state, and active iteration, in that order,
+before the query or any stored key, even for an absent key.
+
+The pinned Go method is in `setMethods`. It checks mutability with the
+verb `delete from`, then calls `Has` (hashing even on an empty set). A
+miss returns `None` without calling `Delete`. A hit calls `Delete`, which
+unlinks only the matched row from the insertion chain, then returns `None`.
+[Pinned method](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L2289-L2311) · [Pinned deletion and guard](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/hashtable.go#L285-L340)
+
+The checked path uses the same scalar codes and 1,024-member whole-snapshot
+validation as membership. Later malformed members still fault after an early
+hit; key 1,025 is not read. A hit removes the original equal-code member,
+leaving the prefix and suffix unchanged and updating only the same heap
+address. A miss returns `None` with no write, including at capacity.
+Re-adding a removed key appends a new representative at the tail. No fault
+writes or rolls back earlier callee or argument effects. Lists, dictionaries,
+sets and ranges remain unhashable; other non-scalar keys are explicitly
+outside the checked profile. The bound is not a Go limit.
+
+`planDiscard_removes_one` proves the exact survivor order and the deleted
+representative. `planDiscard_contains` composes with the existing scalar
+lookup agreement; `discards_iff`, `discardAt_absent`, and
+`discardAt_remove_alias` give the reached-state agreement and frame. Both
+methods share the guarded snapshot edit. Neither exposes buckets, other
+set methods or operators, or new iterable consumers.
+[Rules and proof](../../Silmaril/Languages/Starlark/Lists/GoSet/Discard/Thms.lean) · [Same-source oracle](../../scripts/starlark/unicode/README.md#bound-setdiscard)
 
 ### Ordered set text
 

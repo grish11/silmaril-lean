@@ -261,13 +261,14 @@ private theorem setAllocateAction (operand : Option Value) : FrameAction (GoSet.
     unfold GoSet.Runtime.allocate
     split <;> exact ⟨rfl, rfl⟩
 
-private theorem setAddAction (address : Address) (key : Value) : FrameAction (GoSet.addAt address key) := by
+private theorem setEditAction (address : Address) (plan : List Value → Except Error (Option (List Value))) :
+    FrameAction (GoSet.Runtime.editMembers address plan) := by
   constructor
   · intro state bindings
-    simp only [GoSet.addAt, rebind]
+    simp only [GoSet.Runtime.editMembers, rebind]
     split <;> rfl
   · intro state
-    unfold GoSet.addAt
+    unfold GoSet.Runtime.editMembers
     split <;> exact ⟨rfl, rfl⟩
 
 private theorem builtinAction (id : Builtin) (actual : Actual) :
@@ -362,7 +363,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
           | scalar v => cases v <;> first | exact actionPure _ | exact actionThrow _
           | _ => exact actionThrow _
         | any | all => exact quantifyAction _ _ _
-        | setAdd => exact setAddAction _ _
+        | setAdd | setDiscard => exact setEditAction _ _
         | listAppend => exact appendAction _ _
         | listExtend => exact extendAtAction _ _
         | listPop => exact popListAtAction _ (some value)

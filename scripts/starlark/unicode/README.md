@@ -437,6 +437,32 @@ lake env lean -DautoImplicit=false -DwarningAsError=true --run \
 )
 ```
 
+### Bound `set.discard`
+
+Compare unchanged UTF-8 sources with `Set: true`: hit and absent `None`,
+first/middle/last removal in a grown set, numeric aliases, retained survivor
+order, re-add at the tail, alias and method identity, empty and full-capacity
+sets, and iteration, comprehensions and rendering after edits. Shared faults
+cover callee and argument order, wrong arity, keywords, unhashable keys even
+on empty sets, and active/frozen priority even on a miss. A nested argument
+edit persists on a later argument fault. Go's partial globals only witness
+reached effects. Text/tuple queries and malformed/oversized host snapshots
+are checked-only refusals; freezing while a Go host iterator is active is
+not part of the checked source profile.
+
+```bash
+lake build --wfail +Silmaril.Languages.Starlark.Frontend.Module.SetDiscardChecks \
+  +Silmaril.Languages.Starlark.Lists.GoSet.Discard.Thms \
+  +Silmaril.Languages.Starlark.Frontend.Module.Thms
+set_discard_dir="$starlark_unicode_check/set-discard"
+lake env lean -DautoImplicit=false -DwarningAsError=true --run \
+  scripts/starlark/unicode/SetDiscardFixtures.lean "$set_discard_dir"
+(
+  cd "$starlark_unicode_check/oracle"
+  GOTOOLCHAIN=local go run "$starlark_repo/scripts/starlark/unicode/set-discard-oracle.go" "$set_discard_dir"
+)
+```
+
 ### Ordered set text
 
 The same UTF-8 sources run in Lean and pinned Go with the stock constructor
