@@ -330,6 +330,13 @@ def blockParams : InstrDesc Loc → Nat
     t.params.length
   | _ => 0
 
+/-- The values a statement takes off a stack of `height` values: a block's parameters,
+or, for a statement-level `#[if]`, the whole stack. The `#[if]` is transparent to the
+stack: its branches run on what the statements before it left (upstream inlines the
+chosen branch). -/
+def statementArgs (height : Nat) (d : InstrDesc Loc) : Nat :=
+  if d matches .ifAnnotation .. then height else blockParams d
+
 /-- `count_holes`. -/
 def countHoles (i : Instr Loc) : Nat := ((holeEvents i).filter (·.1)).length
 
@@ -390,7 +397,7 @@ def seqWith (recur : Instr Loc → ElabM TypedInstr) (body : List (Instr Loc))
         stack := #[]
     let locs := (holeEvents j).filterMap fun (b, l) => if b then some l else none
     -- A block with parameters takes its arguments off the stack, below its holes'.
-    let p := blockParams j.desc
+    let p := statementArgs stack.size j.desc
     let mut args : Array Cell := #[]
     if p > 0 then
       if stack.size ≥ p then
@@ -417,7 +424,8 @@ def seqWith (recur : Instr Loc → ElabM TypedInstr) (body : List (Instr Loc))
   let reach := (← get).reachable
   modify fun s => { s with holes := savedHoles, blockArgs := #[] }
   -- Locals initialized inside the sequence count as uninitialized again after it.
-  modify fun s => { s with locals := saved, uninit := savedUninit ++ s.uninit.filter (· ∉ savedUninit) }
+  modify fun s => { s with locals := saved, seqUninit := s.uninit
+                           uninit := savedUninit ++ s.uninit.filter (· ∉ savedUninit) }
   return (out.toList, stack, reach)
 
 /-- A lane written against the `elab? (recur) i` signature. -/

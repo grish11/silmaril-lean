@@ -207,7 +207,7 @@ theorem seqAt_scalar_settled (fr : List (String × String × Bool)) (cd : Bool) 
     intro j e k esDone acc σ0 r σ1 hR hI hf
     obtain ⟨l, c, k', rfl, he, hn⟩ := hR
     have hc : countHoles (embedInstr l e) = 0 := countHoles_scalar l he
-    have hb : blockParams (embedInstr l e).desc = 0 := by
+    have hb : statementArgs acc.2.size (embedInstr l e).desc = 0 := by
       rcases Proofs.Checked.scalar_shape he with ⟨x, rfl⟩ | ⟨o, a, b, rfl⟩ | ⟨o, a, rfl⟩ <;> rfl
     simp only [hc, hb, gt_iff_lt, Nat.lt_irrefl, ite_false, Nat.sub_zero, Array.extract_size,
       Array.extract_size_left, Array.toList_empty, List.zip_nil_right] at hf

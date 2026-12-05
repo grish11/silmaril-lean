@@ -343,10 +343,10 @@ def blkL (n : String) (rs : List ValType) (b : List (Instr Loc)) : Instr Loc :=
 #guard Control.freshMatchLabels ["arm", "default"] 2 == ["arm1", "arm_1", "default1"]
 
 -- A statement-level `#[if]` left open is elaborated (each branch in turn) and lowered to
--- `Instr.ifAnnotation`; branches leaving different numbers of values are reported.
+-- `Instr.ifAnnotation`; branches leaving stacks of different heights are reported.
 #guard !(compile "c" [] [] [e (.ifAnnotation (.var ⟨"d", l⟩) (body [e .nop]) none)]).startsWith "elab error"
 #guard compile "c" [] [] [e (.ifAnnotation (.var ⟨"d", l⟩) (body [int "1"]) none)] ==
-  "elab error: not lowered yet: the branches of a conditional statement leave different numbers of values (module lane)"
+  "elab error: not lowered yet: the branches of a conditional statement leave stacks of different heights (module lane)"
 
 end
 

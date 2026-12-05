@@ -686,13 +686,29 @@ differential-checked the same way. The fixtures are:
 Every verdict agrees with upstream in all three modes. Every `-f wat` output equals
 `wax -f wat --unfold`, ignoring comment lines.
 
+**Stack and initialization across a statement guard**, differential-checked against
+`wax` v0.3.0 in `-f wat`, `--desugar` and `-f wasm`:
+
+| module | `wax` v0.3.0 | full compiler |
+| --- | --- | --- |
+| `x; #[if(a)] { _ + 1; }`: a live value consumed by the branch, passed through otherwise | `-f wat` accepts; the others refuse | `-f wat` byte-identical; the others refuse |
+| `x; #[if(a)] { _ + 1; } #[else] { _ * 2; }`, and two live values with `_ + _` / `_ - _` | the same | the same, byte-identical |
+| a non-null local assigned in both branches, read after | the same | the same, byte-identical |
+| assigned only in the then-branch, read after | rejected in every mode: "The local variable 'r' has not been initialized." | the same rejection |
+| assigned in the then-branch, `return` in the else-branch, read after | rejected (upstream reports it in the `not a` configuration) | rejected |
+
+Before this change, the first three rows reported "combined conditional lowering failed",
+because branches started from an empty stack and lost their initializations.
+
 The end-to-end guarded-call follow-up to #8064 is #8080's `WAX_CANDIDATE_STRICT=all`
 check of the text lane's `guarded-call.wax` and `nested-guard.wax` fixtures, in all
 three modes. With #8075:
 - the open guards are refused in plain WAT and binary, as the reference refuses them;
 - every resolved configuration matches the reference in all three modes;
-- one Wax-WAT layout difference remains, the indentation of an inner `(@if …)`, which
-  is the text lane's (#8071).
+- one Wax-WAT layout difference remains, kept separate as the text lane's (#8071): a
+  then-only module-level `(@if …)` (`then-only.wax`) is printed on one line, where
+  upstream breaks it after the condition. Re-run with the stack and initialization
+  change below, `nestNone` is now `same`.
 
 With #8064's compact conditional layout, two module-level outputs that used to be
 byte-identical now differ in layout only: a then-only `(@if …)` around one function
@@ -713,14 +729,22 @@ evidence.
 - **Driver:** `wax-full-lean -f wat` now prints Wax WAT, and `--desugar` selects plain
   WAT.
 - **Statement-level `#[if]`** lowers to the target's instruction-level conditional,
-  `Instr.ifAnnotation` (#8064, text-only: `Spelling.binary.Cond = Empty`). The
-  elaborator types each branch in turn from the same state, in its own scope
-  (`Elab.elabDescWith`). Its end is reachable when some branch falls through, or when
-  there is no `#[else]`. The values the reachable branches leave are the statement's,
-  joined across branches; branches that disagree on their count are reported. A `let`
-  directly inside
-  a surviving branch is rejected first, with upstream's message. Statement conditions
-  join the enumerated configurations (`Pipeline.bodyConds`).
+  `Instr.ifAnnotation` (#8064, text-only: `Spelling.binary.Cond = Empty`). A `let`
+  directly inside a surviving branch is rejected first, with upstream's message.
+  Statement conditions join the enumerated configurations (`Pipeline.bodyConds`). For
+  the combined lowering, the elaborator (`Elab.elabDescWith`) types each branch in turn.
+
+  What each branch starts from, and what it shares with the other branches:
+
+  | state | treatment |
+  | --- | --- |
+  | operand stack | isolated, from the same entry. `seqWith` hands the whole stack the statements before the guard left to the statement (`statementArgs`), and each branch starts from it, so a branch's `_` takes a live value, as upstream inlines the chosen branch. Without `#[else]` the stack passes through. Afterwards the stack is the branches' exit stacks, joined; differing heights are reported. |
+  | reachability | isolated: reset to the entry's before each branch. Afterwards it is reachable when some branch falls through, or there is no `#[else]`. |
+  | local scopes | isolated: each branch has its own (`seqWith` restores them). |
+  | definite initialization | isolated, from the same entry. Afterwards a local is initialized when every branch that falls through initialized it; a missing `#[else]` initializes nothing. `seqWith` records each branch's final state in `State.seqUninit`. |
+  | holes and block arguments | isolated: `seqWith` saves and restores them. |
+  | labels | shared: branches to outer labels from either branch count. |
+  | the inference store | shared: a type constraint from either branch holds afterwards. Each configuration is still typed on its own. |
 
 **Compared with `wax` v0.3.0**, beyond the corpus:
 
