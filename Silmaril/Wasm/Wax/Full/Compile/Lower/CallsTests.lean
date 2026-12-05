@@ -4,6 +4,8 @@ import Silmaril.Wasm.Wax.Full.Compile.Lower.Registry.Defs
 import Silmaril.Wasm.Wax.Full.Compile.Lower.Calls.Defs
 meta import Silmaril.Wasm.Wax.Full.Compile.Lower.Registry.Defs
 meta import Silmaril.Wasm.Wax.Full.Compile.Lower.Calls.Defs
+import Silmaril.Wasm.Wax.Full.Compile.Text.Resolve.Module.Defs
+meta import Silmaril.Wasm.Wax.Full.Compile.Text.Resolve.Module.Defs
 
 /-! # Tests of the calls lane, end to end
 
@@ -378,9 +380,9 @@ signature takes the first structurally equal type, or a new one. Reference binar
 | `g(7)`, `g: &ft2` | `$ft2` | `call_ref 1` |
 | `(u[i] as &fn(i64) -> i32)(7)` | `(param i64) (result i32)` | `call_indirect 0 (type 3)` (appended) |
 
-The lowering produces exactly the text type uses of the middle column. The binary
-column is pinned by `reference.sh`. A Lean check of the resolved indices needs the
-text resolver (T3), which is not on this stack yet.
+The lowering produces exactly the text type uses of the middle column; the section
+"Explicit type uses keep their binary index" below resolves them with the T3 resolver
+and checks the binary column.
 -/
 
 #guard compile [("i", .i32)] [.i32] [call (castTo (ref "ft2") (tabGet "u" (var "i"))) [int "7"]] ==
@@ -591,6 +593,71 @@ def withGc := compileCfg { lanes := elabLanes, refs := widening, checked := [nul
 -- `apply2(null, 2)`: `null` is elaborated against the parameter `&?ft`.
 #guard withGc [] [.i32] [call (var "apply2") [e .null, int "2"]] ==
   "ref.null $ft i32.const 2 call $apply2"
+
+/-! ## Explicit type uses keep their binary index (T3 resolver)
+
+`tests/wax-full/calls/indices.wax`, lowered function by function with the registered
+lanes, assembled into a text module with its two types and two tables, and resolved to
+the binary instance (`Resolve.module_`, T3). `ft` and `ft2` are structurally equal
+(`fn(i32) -> i32`), each in its own recursion group.
+
+The `call_indirect`/`call_ref` immediates must equal the reference binary's
+(`indices.expected.binary.txt`, `wasm-tools print` after `strip -a`):
+
+| Function | Text type use | Binary |
+| --- | --- | --- |
+| `n1`: `(u[i] as &ft2)(7)` | `(type $ft2)` | `call_indirect 0 (type 1)` |
+| `n2`: `(u[i] as &fn(i32) -> i32)(7)` | inline | `call_indirect 0 (type 0)`: the first equal type |
+| `n3`: `t2[i](7)` | `(type $ft2)` | `call_indirect 1 (type 1)` |
+| `n4`: `g(7)`, `g: &ft2` | `$ft2` | `call_ref 1` |
+| `n5`: `(u[i] as &fn(i64) -> i32)(7)` | inline | `call_indirect 0 (type 3)`: appended after `n4`'s signature (type 2) |
+
+The named uses keep the index of the type they name even though an equal type comes
+first; this is `Resolve.typeUse_explicit` applied to the lowering's output.
+-/
+
+def ftDecl (name : String) : Text.ModuleField :=
+  .types #[(some name, { typ := .func ⟨#[(some "x", .i32)], #[.i32]⟩, supertype := none, final := true })]
+
+def idxEnv : ModuleEnv :=
+  { moduleEnv with
+    tables := [("u", .i32, ⟨true, .func⟩), ("t2", .i32, ⟨true, .type_ (id "ft2")⟩)] }
+
+/-- Elaborate and lower one function to a module field. -/
+def lowerFn (name : String) (params : List (String × ValType)) (results : List ValType)
+    (body : List (Instr Loc)) : Except String Text.ModuleField := do
+  let ps := params.map fun (n, t) => (some (id n), t)
+  let sign : FuncType := ⟨ps.map fun p => ⟨p, l⟩, results⟩
+  match Elab.run idxEnv (elabFuncWith { lanes := elabLanes } ps results body l) with
+  | .error d => .error d.message
+  | .ok (typed, store) => lowerFuncWith lowerLanes ⟨store, {}⟩ (id name) none (some sign) typed []
+
+def fns : List (Except String Text.ModuleField) :=
+  [ lowerFn "n1" [("i", .i32)] [.i32] [call (castTo (ref "ft2") (tabGet "u" (var "i"))) [int "7"]],
+    lowerFn "n2" [("i", .i32)] [.i32] [call (castFn [.i32] [.i32] (tabGet "u" (var "i"))) [int "7"]],
+    lowerFn "n3" [("i", .i32)] [.i32] [call (tabGet "t2" (var "i")) [int "7"]],
+    lowerFn "n4" [("g", ref "ft2")] [.i32] [call (var "g") [int "7"]],
+    lowerFn "n5" [("i", .i32)] [.i32] [call (castFn [.i64] [.i32] (tabGet "u" (var "i"))) [int "7"]] ]
+
+def textModule : Except String Text.Module := do
+  let fs ← fns.mapM (fun x => x)
+  return { fields := [ftDecl "ft", ftDecl "ft2",
+    .table (some "u") ⟨⟨4, none, .i32, none, false⟩, ⟨true, .func⟩⟩ .default [],
+    .table (some "t2") ⟨⟨4, none, .i32, none, false⟩, ⟨true, .type (.id "ft2")⟩⟩ .default []] ++ fs }
+
+/-- The call immediates of each resolved body, rendered as `wasm-tools` prints them. -/
+def callImmediates : Except String (List String) := do
+  let out ← Resolve.module_ {} (← textModule)
+  return out.payload.code.flatMap fun c => c.body.filterMap fun
+    | .callIndirect 0 t => some s!"call_indirect (type {t})"
+    | .callIndirect tab t => some s!"call_indirect {tab} (type {t})"
+    | .callRef t => some s!"call_ref {t}"
+    | _ => none
+
+-- `indices.expected.binary.txt`, line for line.
+#guard callImmediates == .ok
+  ["call_indirect (type 1)", "call_indirect (type 0)", "call_indirect 1 (type 1)", "call_ref 1",
+   "call_indirect (type 3)"]
 
 end
 

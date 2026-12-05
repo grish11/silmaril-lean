@@ -230,7 +230,23 @@ theorem split_par {P Q : Pomset.{u} α} {Λ : List α} (h : (par P Q).IsLineariz
       Q.IsLinearization (τ.filterMap Sum.getRight?) :=
   Proofs.Semantics.Pomset.Linearization.lin_par h
 
+/-- Conversely to `split_par`: an interleaving of a linearisation of `P` with one of `Q`
+is a linearisation of `P ∥ Q`. -/
+theorem par_of_split {P Q : Pomset.{u} α} (τ : List (α ⊕ α))
+    (hl : P.IsLinearization (τ.filterMap Sum.getLeft?))
+    (hr : Q.IsLinearization (τ.filterMap Sum.getRight?)) :
+    (par P Q).IsLinearization (τ.map (Sum.elim id id)) :=
+  Proofs.Semantics.Pomset.Linearization.par_of_split τ hl hr
+
 end IsLinearization
+
+/-- The linearisations of `P ∥ Q` are exactly the interleavings of linearisations of `P`
+and of `Q`. -/
+theorem isLinearization_par_iff {α : Type v} {P Q : Pomset.{u} α} {Λ : List α} :
+    (par P Q).IsLinearization Λ ↔ ∃ τ : List (α ⊕ α), Λ = τ.map (Sum.elim id id) ∧
+      P.IsLinearization (τ.filterMap Sum.getLeft?) ∧
+      Q.IsLinearization (τ.filterMap Sum.getRight?) :=
+  ⟨IsLinearization.split_par, fun ⟨τ, h, hl, hr⟩ => h ▸ IsLinearization.par_of_split τ hl hr⟩
 
 /-- An infinite pomset has no linearisation. -/
 theorem not_isLinearization_of_infinite {α : Type v} {P : Pomset.{u} α} (hP : ¬ Finite P.E)
