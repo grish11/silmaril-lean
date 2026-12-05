@@ -158,13 +158,52 @@ reflexive only on in-range indices. No valid module depends on the difference, b
 type, local, block-type and immediate checks reject out-of-range indices. Every module
 fixture keeps its verdict.
 
+### Unreachable code and the bottom types (`DeclBot`)
+
+WebAssembly 3.0 types unreachable code with a bottom value type. So
+`unreachable; select; ref.is_null` is valid: `select` at the bottom type gives the bottom
+type, which is below every reference type. The checker, upstream and the specification's
+algorithm all accept it. `SeqT` has no bottom type and rejects it (`botSelect_not_seqT`).
+
+`DeclBot` is the declarative judgement with bottom types:
+- operand types are `Opd` (`val t`, `bot`, `botRef`);
+- `InstrB` lifts every `InstrT` rule with operand matching;
+- stack-polymorphic rules may produce any operand types;
+- dedicated rules propagate bottom operands through `select`, `ref.as_non_null` and
+  `br_on_null`;
+- structured rules use `SeqOkB` bodies.
+
+On `fragF3` the checker is **sound** for it:
+- `checkSeq_finish_sound`: a block body accepted from a reachable stack is typed;
+- `checkBody_sound`: an accepted function body is typed (`BodyB`).
+
+`fragF3` is `fragF2` plus unreachable code, `unreachable`, `br`, `return`, `return_call*`,
+`throw`, `throw_ref` and `br_on_null`. The proof runs backwards: every operand-type stack
+that the checker's result state stands for is reached from one its input state stands for.
+A polymorphic state stands for any prefix below its operands.
+
+### Module verdict and body judgements (`Link`)
+
+`checkModule m cd = .ok` gives three things:
+- `checkModule_wf`: the type environment is well formed;
+- `checkModule_subLaws`: the context satisfies the subtyping laws;
+- `checkModule_bodies`: every body in `fragF3` satisfies `BodyB` in its function's context.
+
+To make the first one hold, `checkTypes` now ends with `checkWf`. Every theorem that
+assumes `Wf` therefore holds for every accepted module. `checkWf` is meant never to reject
+a module whose type definitions pass, because `canonTable` builds coherent classes. That
+claim is tested on the fixtures, not proved.
+
+To make the proofs possible, `checkCovered` is split into `checkTypes`, `checkDecls` and
+`checkCodes`, with the same checks in the same order.
+
 **Not proved yet:**
-- that every module `checkTypes` accepts is `Wf`, which `canonTable` is built to ensure. It
-  is checked per module by `checkWf` and holds on the fixtures;
-- unreachable code and the stack-polymorphic instructions;
-- `try_table` and legacy `try`;
-- the remaining `br_on_*` instructions, the conversions and the descriptor casts;
-- module composition (`BodyT` against `checkModule`).
+- that type definitions passing their checks imply `Wf` (a structural proof about
+  `canonTable`);
+- completeness on unreachable code;
+- `br_table`, `try_table`, legacy `try`, the remaining `br_on_*` instructions, the
+  conversions and the descriptor casts;
+- module-level completeness (`BodyB` ⇒ `checkModule`).
 
 ## Metadata, separate from validity
 
@@ -207,7 +246,7 @@ yet; → delegated.
 | Legacy `try`/`catch`/`catch_all` | ✓ | `rethrow` and `delegate` are not in the target syntax. |
 | Constant expressions | ✓ | Extended constants, GC allocation, conversions, immutable earlier globals. |
 | Module structure: imports, tables, globals, segments, exports, start | ✓ | |
-| Declarative typing of sequences, with soundness and completeness of `checkSeq` | ◐ | Structured code without unreachable code is proved (see above). The polymorphic stack, `try*` and modules are next. |
+| Declarative typing of sequences, with soundness and completeness of `checkSeq` | ◐ | Structured code: sound and principal-complete. With unreachable code and the bottom types: sound, linked to `checkModule`. Completeness there, `br_table` and `try*` are next. |
 | Agreement with `Validation.Check.validate?` on proposal-free modules | → | T7. |
 | `metadata.code.*` hints (placement, `call_targets` ≤ 100 %, ordinals) | ✓ | `checkMetadata`, kept separate from validity. |
 | Implementation limits (counts and sizes) | ✗ | |

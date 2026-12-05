@@ -101,8 +101,8 @@ def coreSuperOk (E : TypeEnv) (s t : BSubType) : Bool :=
   | .cont _, .cont _ => true
   | _, _ => false
 
-/-- Check the type section. -/
-def checkTypes (gs : List BRecType) : Except String Unit := do
+/-- Check the type definitions, group by group. -/
+def checkTypeDefs (gs : List BRecType) : Except String Unit := do
   let E := TypeEnv.ofGroups gs
   let mut base := 0
   for g in gs do
@@ -124,6 +124,15 @@ def checkTypes (gs : List BRecType) : Except String Unit := do
     unless checkRecGroupDescriptors base subs do
       throw s!"invalid descriptor clauses in the recursion group at {base}"
     base := base + n
+
+/-- Check the type section: the definitions, then the well-formedness of the type
+environment (`TypeEnv.Wf`, decided by `checkWf`). The second check makes every theorem
+that assumes `Wf` hold for every accepted module. It is meant never to fail once the
+definitions pass, and `checkWf` holds on every fixture, but that is not proved yet. -/
+def checkTypes (gs : List BRecType) : Except String Unit := do
+  checkTypeDefs gs
+  unless (TypeEnv.ofGroups gs).checkWf do
+    throw "the type section's canonical classes are not coherent"
 
 /-! ## Context -/
 
@@ -197,10 +206,22 @@ def checkImport (C : Ctx) : ImportDesc → Except String Unit
   | .global g => unless C.valOk g.typ do throw "invalid global type"
   | .tag t => if (C.funcType? t).isSome then pure () else throw "tag of a non-function type"
 
-/-- The checks after the scope pre-pass. -/
-def checkCovered (m : Module) (cd : Bool) : Except String Unit := do
-  checkTypes m.types
-  let C := moduleCtx m cd
+/-- Check one function body in the module context `C`. -/
+def checkCode (m : Module) (C : Ctx) (c : Code) (k : Nat) : Except String Unit := do
+  let some (ps, rs) := C.funcType? m.functions[k]! | throw "unknown function type"
+  unless c.locals.all C.valOk do throw "invalid local type"
+  match checkBody { C with locals := (ps ++ c.locals).toArray, returns := rs } ps.length c.body with
+  | .ok () => pure ()
+  | .error (.invalid msg) => throw s!"function {m.importCount .func + k}: {msg}"
+  | .error (.outOfScope msg) => throw msg
+
+/-- Check every function body. -/
+def checkCodes (m : Module) (C : Ctx) : List (Code × Nat) → Except String Unit
+  | [] => .ok ()
+  | (c, k) :: rest => do checkCode m C c k; checkCodes m C rest
+
+/-- Imports, declarations, segments, exports and the start function. -/
+def checkDecls (m : Module) (C : Ctx) : Except String Unit := do
   for i in m.flatImports do checkImport C i.desc
   for t in m.functions do
     unless (C.funcType? t).isSome do throw "a function's type is not a function type"
@@ -243,13 +264,12 @@ def checkCovered (m : Module) (cd : Bool) : Except String Unit := do
   unless (m.exports.map (·.name)).Nodup do throw "duplicate export name"
   if let some f := m.start then
     unless C.funcSig? f == some ([], []) do throw "the start function must have type [] → []"
-  for (c, k) in m.code.zipIdx do
-    let some (ps, rs) := C.funcType? m.functions[k]! | throw "unknown function type"
-    unless c.locals.all C.valOk do throw "invalid local type"
-    match checkBody { C with locals := (ps ++ c.locals).toArray, returns := rs } ps.length c.body with
-    | .ok () => pure ()
-    | .error (.invalid msg) => throw s!"function {m.importCount .func + k}: {msg}"
-    | .error (.outOfScope msg) => throw msg
+
+/-- The checks after the scope pre-pass. -/
+def checkCovered (m : Module) (cd : Bool) : Except String Unit := do
+  checkTypes m.types
+  checkDecls m (moduleCtx m cd)
+  checkCodes m (moduleCtx m cd) m.code.zipIdx
 
 /-- Validate a module. `cd` enables custom descriptors (upstream `-X custom-descriptors`);
 without it a module that uses that proposal is invalid. -/
