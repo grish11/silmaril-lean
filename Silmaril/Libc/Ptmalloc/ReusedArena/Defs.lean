@@ -21,15 +21,17 @@ out: ...
 
 This module outlines only that scan, from the loaded cursor to the `out:` label. Each shared
 access is an explicit request of a finite typed tree (`Tree`), and the program is the control
-graph of four blocks (`Pc`) that are exactly the blocks of the pinned Ubuntu
+graph of four blocks (`Pc`) that correspond to the blocks of the pinned Ubuntu
 2.39-0ubuntu8.9 code, where `reused_arena` is inlined into `arena_get2`
-(`Silmaril.Libc.Ptmalloc.ReusedArena.Pinned`):
+(`Silmaril.Libc.Ptmalloc.ReusedArena.Pinned`). Only `step` is binary-validated
+(`Pinned.Thms.step_refines`); the other three correspond by inspection of the disassembly:
 
 * `head` (`0xaa445`): `trylock (cur)`; acquired leaves at `out:`, otherwise `step`.
 * `step` (`0xaa56b`): `n ← next (cur)`, then a fresh `c ← cursor`; `n ≠ c` loops to `head`
-  with `cur := n`, otherwise `avoid` with `cur := n`. The pinned code reloads `next_to_use`
-  on every test (the `lock cmpxchg` before it is a compiler barrier), so the stop point is a
-  value read concurrently, not the value the scan started from. The IR follows the binary.
+  with `cur := n`, otherwise `avoid` with `cur := n`. The C condition
+  `result != next_to_use` reads `next_to_use` on every test, and so does the pinned code (the
+  `lock cmpxchg` before it is a compiler barrier, so the load is not hoisted): the stop point is
+  a value read concurrently, not the value the scan started from. The IR does the same.
 * `avoid` (`0xaa57f`): if `cur = avoid` then `cur := next (cur)`.
 * `wait` (`0xaa588`): blocking `lock (cur)`, then leave at `out:`.
 
