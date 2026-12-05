@@ -25,7 +25,7 @@ open Silmaril.Languages.Python.Core.Closure.Executor
     prepareExecNamespace executeStockExecText runExecStatements prepareExecStatement checkExecSource ExecNamespace
     allocateReference applyDictionaryDisplay prepareDictionaryView invokeDictionaryView applyStockSet prepareStockSet invokeStockSet
     allocateFlatList applyFlatList invokeStockList invokeStockDict clearBoundDictionary prepareBoundDictionaryClear updateBoundDictionary prepareBoundDictionaryUpdate updateDictionaryPairs prepareDictionaryPair invokeBoundDictionary settleNativeExpectation
-    expectNativeException StockTypeCall checkFlatListReceiver prepareFlatListCall commitFlatListCall
+    expectNativeException StockTypeCall ExplicitTypeNew checkFlatListReceiver prepareFlatListCall commitFlatListCall
     allocateTrackedTuple evalAugmentWith evalTrackedTupleWith prepareAugment AugmentResult
     allocateListMembers applyListDisplay evalNestedListDisplayWith evalListDisplayItemWith prepareListMember)
 open Silmaril.Languages.Python.Core.Closure.Executor renaming advanceWith → coreAdvanceWith, advanceIn → coreAdvance,
@@ -331,6 +331,15 @@ private theorem stockTypeDispatch_project (heap : HeapTable) (input : StockTypeC
     · rw [settleNativeExpectation_project, stockTypeConstructor_project]
     · rfl
     · rfl
+
+private theorem explicitTypeNew_project {layout : Layout} (globals : GlobalLookup) (heap : HeapTable)
+    (frame : Frame layout) (call : ExplicitTypeNew layout) :
+    Try.mapReached HeapTable.project (call.evalWith preparation globals frame heap) =
+      call.evalWith Preparation.ordinary globals frame heap.project := by
+  simp only [ExplicitTypeNew.evalWith, preparation, Preparation.ordinary, id_eq]
+  split
+  · rfl
+  · exact congrArg (EStateM.Result.ok (ε := Failure) _) (allocate_project heap _)
 
 private theorem stockTypeCall_project {layout : Layout} (globals : GlobalLookup) (heap : HeapTable)
     (frame : Frame layout) (call : StockTypeCall layout) :
@@ -681,6 +690,7 @@ private theorem evalWith_project {layout : Layout} (globals : GlobalLookup) (fra
     | error => rfl
     | ok _ reached => exact withHeap_project reached _
   | classObservation _ => exact withHeap_project heap _
+  | explicitTypeNew call => exact explicitTypeNew_project globals heap frame call
   | stockTypeCall call => exact stockTypeCall_project globals heap frame call
   | localModuleRead operation =>
     cases operation with

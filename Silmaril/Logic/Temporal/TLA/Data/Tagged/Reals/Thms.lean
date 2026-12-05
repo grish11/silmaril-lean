@@ -196,15 +196,26 @@ theorem realLe_bad_left {x y : Value.{u}} (h : x.asReal = none) (hne : x ≠ y) 
     realLe policy x y = policy .le [x, y] := by
   simp [realLe, h, hne]
 
-/-! ### Natural powers of reals
+/-! ### Integer powers of reals
 
-`realPow` interprets `a ^ n` for a real `a` and a natural `n`, except `0 ^ 0`.
-Negative and non-integral exponents keep the integer power's policy branch. -/
+`realPow` interprets `a ^ b` for a real `a` and an integer `b` when `a ≠ 0`
+or `b > 0`. `0 ^ b` with `b ≤ 0` and non-integral exponents keep the integer
+power's policy branch. -/
 
-/-- Denotation: Mathlib's monoid power of a real base at a natural exponent. -/
+/-- Denotation: Mathlib's integer power of a real base. -/
+@[simp] theorem realPow_real_intCast (a : ℝ) (b : ℤ) (h : a ≠ 0 ∨ 0 < b) :
+    realPow policy (real a) (integer b) = real (a ^ b) := by
+  simp [realPow, h]
+
+/-- Natural exponents: Mathlib's monoid power. -/
 @[simp] theorem realPow_real_natCast (a : ℝ) (n : ℕ) (h : a ≠ 0 ∨ n ≠ 0) :
     realPow policy (real a) (integer n) = real (a ^ n) := by
-  simp [realPow, h]
+  rw [realPow_real_intCast policy a n (h.imp_right fun h => by omega), zpow_natCast]
+
+/-- Negative exponents: the reciprocal of a natural power of a nonzero base. -/
+theorem realPow_real_neg_natCast {a : ℝ} (h : a ≠ 0) (n : ℕ) :
+    realPow policy (real a) (integer (-(n : ℤ))) = real (a ^ n)⁻¹ := by
+  rw [realPow_real_intCast policy a _ (.inl h), zpow_neg, zpow_natCast]
 
 /-- Zero exponent: `a ^ 0` is the integer `1` for every nonzero real `a`. -/
 theorem realPow_real_zero {a : ℝ} (h : a ≠ 0) : realPow policy (real a) (integer 0) = integer 1 := by
@@ -226,6 +237,11 @@ theorem realPow_zero_zero :
     realPow policy (integer 0) (integer 0) = policy .pow [integer 0, integer 0] := by
   simp [realPow]
 
+/-- `0 ^ b` with `b < 0` is outside the reference domain and keeps the fixed policy. -/
+theorem realPow_zero_neg {b : ℤ} (h : b < 0) :
+    realPow policy (integer 0) (integer b) = policy .pow [integer 0, integer b] := by
+  simp [realPow, not_lt.mpr h.le]
+
 /-- A step of the natural-power recursion, through the real product. -/
 theorem realPow_succ (a : ℝ) (n : ℕ) (h : a ≠ 0 ∨ n ≠ 0) :
     realPow policy (real a) (integer (n + 1 : ℕ)) =
@@ -233,19 +249,33 @@ theorem realPow_succ (a : ℝ) (n : ℕ) (h : a ≠ 0 ∨ n ≠ 0) :
   rw [realPow_real_natCast policy a _ (.inr n.succ_ne_zero), realPow_real_natCast policy a n h,
     realMul_real, pow_succ]
 
-/-- Integer coherence: unless the base is a non-integral real, `realPow` is
-the integer profile's `pow`, including its policy calls. -/
-theorem realPow_eq_pow {x y : Value.{u}} (h : ∀ a, x.asReal = some a → x.asInt.isSome) :
-    realPow policy x y = pow policy x y := RealProofs.realPow_eq_pow policy h
+/-- The reciprocal law: for a nonzero base, `a ^ (-b)` is `1 / a ^ b`, through
+the real division. -/
+theorem realPow_neg (a : ℝ) (h : a ≠ 0) (b : ℤ) :
+    realPow policy (real a) (integer (-b)) =
+      div policy (integer 1) (realPow policy (real a) (integer b)) := by
+  rw [realPow_real_intCast policy a _ (.inl h), realPow_real_intCast policy a _ (.inl h),
+    ← real_intCast 1, Int.cast_one, div_real policy _ _ (zpow_ne_zero b h), zpow_neg, one_div]
+
+/-- Integer coherence: unless the base is a non-integral real, or a nonzero
+base meets a negative exponent, `realPow` is the integer profile's `pow`,
+including its policy calls. -/
+theorem realPow_eq_pow {x y : Value.{u}} (h : ∀ a, x.asReal = some a → x.asInt.isSome)
+    (hneg : ∀ a (b : ℤ), x.asReal = some a → y = integer b → b < 0 → a = 0) :
+    realPow policy x y = pow policy x y := RealProofs.realPow_eq_pow policy h hneg
 
 @[simp] theorem realPow_integer (a b : ℤ) (h : 0 ≤ b ∧ (a ≠ 0 ∨ b ≠ 0)) :
     realPow policy (integer a) (integer b) = integer (a ^ b.toNat) := by
-  rw [realPow_eq_pow policy (by simp), pow_integer policy a b h]
+  rw [realPow_eq_pow policy (by simp) (fun _ c _ hc hlt => by have := integer_injective hc; omega),
+    pow_integer policy a b h]
 
-/-- A negative exponent keeps the fixed policy on every base. -/
-theorem realPow_neg_exponent (x : Value.{u}) {b : ℤ} (h : b < 0) :
-    realPow policy x (integer b) = policy .pow [x, integer b] := by
-  cases hx : x.asReal <;> simp [realPow, hx, not_le.mpr h]
+/-- Where the profiles differ: a nonzero integer base with a negative exponent
+is the real `a ^ b`, while the integer profile's `pow` calls the policy. -/
+theorem realPow_integer_neg {a b : ℤ} (ha : a ≠ 0) (hb : b < 0) :
+    realPow policy (integer a) (integer b) = real ((a : ℝ) ^ b) ∧
+      pow policy (integer a) (integer b) = policy .pow [integer a, integer b] := by
+  refine ⟨?_, pow_unspecified policy a b (by omega)⟩
+  rw [← real_intCast a, realPow_real_intCast policy _ _ (.inl (by exact_mod_cast ha))]
 
 theorem realPow_bad_left {x y : Value.{u}} (h : x.asReal = none) :
     realPow policy x y = policy .pow [x, y] := by

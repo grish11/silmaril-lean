@@ -209,6 +209,16 @@ theorem concatBody_subSeq_adjacent (xs : List Value.{u}) {k : Nat} (h : k ≤ xs
   rwa [List.length_take_of_le h, List.length_drop, List.take_append_drop, ← subSeq_prefix policy xs h,
     ← subSeq_suffix policy xs h] at this
 
+/-- The `Tail` arm at an integer length is `SubSeq(s, 2, n)`, for every `s`. -/
+theorem tailBody_eq_subSeq (s : Value.{u}) (n : Int) : tailBody policy s n = subSeq policy s 2 n := by
+  simp only [tailBody, subSeq, sub_integer, show (1 : Int) + (n - 2) = n - 1 by omega]
+  rfl
+
+/-- On a nonempty tuple at its length, the `Tail` arm drops the first element. -/
+theorem tailBody_cons (x : Value.{u}) (xs : List Value.{u}) :
+    tailBody policy (tuple (x :: xs)) (x :: xs).length = tuple xs := by
+  simpa using tailBody_eq_subSeq policy _ _ ▸ subSeq_suffix policy (x :: xs) (k := 1) (by simp)
+
 end Value
 
 end Silmaril.Logic.Temporal.TLA.Data.Tagged

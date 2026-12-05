@@ -34,4 +34,10 @@ FractionalExponent == 4 ^ 0.5
 ZeroFractional == 0 ^ 0.5
 BadPower == TRUE ^ 2
 NegativeBase == (-0.5) ^ 3 = -0.125
+FractionalReciprocal == 2.5 ^ (-2) = 0.16
+NegativeBaseReciprocal == (-2) ^ (-3) = -0.125
+IntegralReciprocal == (-0.5) ^ (-3)
+ZeroNegative == 0.0 ^ (-2)
+NegativeFractional == 4 ^ (-0.5)
+IntegerReciprocal == 2 ^ (-1)
 ====

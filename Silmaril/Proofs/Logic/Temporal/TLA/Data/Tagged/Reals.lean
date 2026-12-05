@@ -167,8 +167,10 @@ theorem realNeg_eq_intNeg {x : Value.{u}} (h : ∀ a, x.asReal = some a → x.as
     obtain rfl := ((decode_eq_some Value.integer_injective).mp hn).symm
     simp [Value.realNeg, decode_real_integer, ← Int.cast_neg, real_intCast]
 
-/-- The base is a tagged integer or not a real; the exponent is decoded alike. -/
-theorem realPow_eq_pow {x y : Value.{u}} (h : ∀ a, x.asReal = some a → x.asInt.isSome) :
+/-- The base is a tagged integer or not a real; the exponent is decoded alike.
+A nonzero base never meets a negative exponent. -/
+theorem realPow_eq_pow {x y : Value.{u}} (h : ∀ a, x.asReal = some a → x.asInt.isSome)
+    (hneg : ∀ a (b : ℤ), x.asReal = some a → y = Value.integer b → b < 0 → a = 0) :
     Value.realPow policy x y = Value.pow policy x y := by
   cases hx : x.asReal with
   | none => simp [Value.realPow, Value.pow, hx, asReal_eq_none_of_asInt hx]
@@ -178,9 +180,25 @@ theorem realPow_eq_pow {x y : Value.{u}} (h : ∀ a, x.asReal = some a → x.asI
     cases hy : y.asInt with
     | none => simp [Value.realPow, Value.pow, hy, decode_real_integer]
     | some b =>
-      by_cases hb : 0 ≤ b ∧ (m ≠ 0 ∨ b ≠ 0)
-      · simp [Value.realPow, Value.pow, hy, decode_real_integer, hb, ← Int.cast_pow, real_intCast]
-      · simp [Value.realPow, Value.pow, hy, decode_real_integer, hb]
+      obtain rfl := ((decode_eq_some Value.integer_injective).mp hy).symm
+      have ham : (m : ℝ) = a := by simpa [decode_real_integer] using hx
+      subst ham
+      rcases lt_or_ge b 0 with hb | hb
+      · obtain rfl : m = 0 := by exact_mod_cast hneg _ b hx rfl hb
+        simp [Value.realPow, Value.pow, hy, decode_real_integer, not_lt.mpr hb.le,
+          not_le.mpr hb]
+      · obtain ⟨n, rfl⟩ := Int.eq_ofNat_of_zero_le hb
+        by_cases h0 : m = 0 ∧ n = 0
+        · obtain ⟨rfl, rfl⟩ := h0
+          simp [Value.realPow, Value.pow, decode_real_integer]
+        · have c1 : (m : ℝ) ≠ 0 ∨ 0 < (n : ℤ) := by
+            by_cases hm0 : m = 0
+            · exact .inr (by omega)
+            · exact .inl (by exact_mod_cast hm0)
+          have c2 : 0 ≤ (n : ℤ) ∧ (m ≠ 0 ∨ (n : ℤ) ≠ 0) := ⟨hb, by omega⟩
+          simp only [Value.realPow, Value.pow, hy, hm, decode_real_integer, c1, c2, ite_true]
+          rw [zpow_natCast, ← Int.cast_pow, real_intCast]
+          simp
 
 theorem realLe_self (x : Value.{u}) : Value.realLe policy x x = Value.boolean true := by
   classical

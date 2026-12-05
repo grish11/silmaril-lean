@@ -92,7 +92,7 @@ theorem eval_denote {α : Type} (code : Code α) (state : State) :
         Eval.appendReceiverError (argument := argument) (h ▸ ihReceiver state)
     | ok value next =>
       cases value with
-      | scalar | tuple | dict | function | builtin | string | rawString | stringElems | range =>
+      | scalar | tuple | dict | function | builtin | string | rawString | stringElems | range | set =>
         rw [denote, runBind, h]
         exact Eval.appendTargetError (h ▸ ihReceiver state) (by intro _ equality; cases equality)
       | list address =>

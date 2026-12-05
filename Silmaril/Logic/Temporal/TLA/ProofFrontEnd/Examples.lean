@@ -1231,6 +1231,378 @@ private def witnessOf (goal witness : String) (hypothesis := "1 \\in D") : Strin
   | .unsupportedProof 2 => true
   | _ => false
 
+-- `SUFFICES ASSUME NEW x \in S PROVE P` (TLA+2 §7.4.4). The step's proof proves
+-- the current goal with `\A x \in S : P` usable. The rest of the block proves
+-- `P` for a fresh constant, with its domain formula usable even under `ONLY`.
+-- The constant is visible only in the rest of the block.
+private def sufficesSteps := r#"
+---- MODULE SufficesSteps ----
+CONSTANT C, D, E
+Dom == D
+ASSUME A == C = 1
+THEOREM Positive == \A x \in D : x \in D
+<1> SUFFICES ASSUME NEW x \in D PROVE x \in D
+  OBVIOUS
+<1> QED OBVIOUS
+THEOREM Constant == \A x \in D : x \in D
+<1> SUFFICES ASSUME NEW CONSTANT x \in D PROVE x \in D
+  OBVIOUS
+<1> QED OBVIOUS
+THEOREM Vacuous == ASSUME K :: C = 1 PROVE \A x \in D : C = 1
+<1> SUFFICES ASSUME NEW x \in D PROVE C = 1
+  OBVIOUS
+<1> QED BY Vacuous!K
+THEOREM Witnessed == \A x \in D : \E y \in D : y \in D
+<1> SUFFICES ASSUME NEW x \in D PROVE \E y \in D : y \in D
+  OBVIOUS
+<1> WITNESS x \in D
+<1> QED OBVIOUS
+THEOREM Nested == \A x \in D : \A y \in E : y \in E
+<1> SUFFICES ASSUME NEW x \in D PROVE \A y \in E : y \in E
+  OBVIOUS
+<1> SUFFICES ASSUME NEW y \in E PROVE y \in E
+  OBVIOUS
+<1> QED OBVIOUS
+THEOREM InStep == \A x \in D : x \in D
+<1>a. \A x \in D : x \in D
+  <2> SUFFICES ASSUME NEW x \in D PROVE x \in D
+    OBVIOUS
+  <2> QED OBVIOUS
+<1> QED BY <1>a
+THEOREM Earlier == ASSUME K :: C = 1 PROVE \A x \in D : C = 1
+<1>a. C = 1 BY Earlier!K
+<1> SUFFICES ASSUME NEW x \in D PROVE C = 1
+  OBVIOUS
+<1>b. x \in D OBVIOUS
+<1> QED BY <1>a
+THEOREM UsableDomain == \A x \in Dom : x \in D
+<1> SUFFICES ASSUME NEW x \in D PROVE x \in D
+  BY DEF Dom
+<1> QED OBVIOUS
+THEOREM OnlyDomain == \A x \in D : x \in D
+<1> SUFFICES ASSUME NEW x \in D PROVE x \in D
+  OBVIOUS
+<1> USE A
+<1> QED BY ONLY DEF Dom
+THEOREM Missing == \A x \in D : x \in D
+<1> SUFFICES ASSUME NEW x \in D PROVE x \in D
+<1> QED OBVIOUS
+THEOREM MissingQed == \A x \in D : x \in D
+<1> SUFFICES ASSUME NEW x \in D PROVE x \in D
+  OBVIOUS
+<1> QED
+THEOREM OtherDomain == \A x \in D : x \in E
+<1> SUFFICES ASSUME NEW x \in E PROVE x \in E
+  OBVIOUS
+<1> QED OBVIOUS
+THEOREM WrongReduced == \A x \in D : x \in D
+<1> SUFFICES ASSUME NEW x \in D PROVE x \in E
+  OBVIOUS
+<1> QED OBVIOUS
+THEOREM DomainGuard == \A x \in D : x \in E
+<1> SUFFICES ASSUME NEW x \in D PROVE x \in E
+  OBVIOUS
+<1> QED OBVIOUS
+THEOREM HiddenDomain == \A x \in Dom : x \in D
+<1> SUFFICES ASSUME NEW x \in D PROVE x \in D
+  OBVIOUS
+<1> QED OBVIOUS
+THEOREM NotAfter == \A x \in D : C = 1
+<1> SUFFICES ASSUME NEW x \in D PROVE C = 1
+  OBVIOUS
+<1> QED OBVIOUS
+THEOREM ExtraFact == \A x \in D : x \in D
+<1> SUFFICES ASSUME NEW x \in D PROVE x \in D
+  OBVIOUS
+<1> USE A
+<1> QED OBVIOUS
+====
+"#
+
+#guard match prepare sufficesSteps with
+  | .ok context =>
+    decide (context.checkExact.map (fun ⟨o, cert⟩ => (o.unit, cert.isSome)) =
+      [(3, true), (4, true), (5, true), (6, true), (7, true), (8, true), (9, true), (10, true),
+       (11, true), (12, false), (13, false), (14, false), (15, false), (16, false), (17, false),
+       (18, false), (19, false)]) &&
+    decide ((context.theorems.head?.map (·.usable)) = some ⟨[.domain 4], []⟩) &&
+    decide ((context.theorems.head?.map (·.proofSteps.length)) = some 0) &&
+    decide ((context.theorems[9]?.map (·.sourceProof)) = some .obvious)
+  | .error _ => false
+
+-- The assertion is usable in a subproof of the step's proof, and the domain
+-- formula is usable in a subproof of a later step.
+#guard match prepare (source r#"
+CONSTANT D
+THEOREM T == \A x \in D : x \in D
+<1> SUFFICES ASSUME NEW x \in D PROVE x \in D
+  <2>a. \A x \in D : x \in D OBVIOUS
+  <2> QED BY ONLY <2>a
+<1>a. x \in D
+  <2>a. x \in D OBVIOUS
+  <2> QED BY <2>a
+<1> QED BY <1>a
+"#) with
+  | .ok context => context.theorems.all (·.checkExact.isSome)
+  | .error _ => false
+
+-- `freshIn` fails on a mention of the declaration and outside its fragment.
+private def eigen : Resolution.BindingId := .declared ⟨"M", [.unit 0]⟩
+private def other : Resolution.BindingId := .declared ⟨"M", [.unit 1]⟩
+#guard !freshIn (signature := noPrimitives) eigen (.rigid eigen)
+#guard !freshIn (signature := noPrimitives) eigen
+  (.quant .forall 0 (some (.rigid other)) (.mem false (.witness 0) (.rigid eigen)))
+#guard freshIn (signature := noPrimitives) eigen
+  (.quant .forall 0 (some (.rigid other)) (.mem false (.witness 0) (.rigid other)))
+#guard !freshIn (signature := noPrimitives) eigen (.cases [] none)
+
+private def sufficesRejected (body : String) (test : Diagnostic → Bool) : Bool :=
+  rejected ("CONSTANT C, D\nVARIABLE v\n" ++ body) test
+
+private def unknownX : Diagnostic → Bool
+  | .resolution ⟨_, .unknownName (.ident "x")⟩ => true
+  | _ => false
+
+private def conflicting : Diagnostic → Bool
+  | .resolution ⟨_, .conflictingName ..⟩ => true
+  | _ => false
+
+private def unsupportedSuffices : Diagnostic → Bool
+  | .unsupportedSuffices 2 => true
+  | _ => false
+
+-- The constant is not declared in the step's proof, after the block or in a
+-- later theorem, and it cannot reuse a name in scope.
+#guard sufficesRejected ("THEOREM T == \\A x \\in D : x \\in D\n" ++
+  "<1> SUFFICES ASSUME NEW x \\in D PROVE x \\in D\n  <2>a. x \\in D OBVIOUS\n  <2> QED BY <2>a\n" ++
+  "<1> QED OBVIOUS") unknownX
+#guard sufficesRejected ("THEOREM T == \\A x \\in D : x \\in D\n<1>a. \\A x \\in D : x \\in D\n" ++
+  "  <2> SUFFICES ASSUME NEW x \\in D PROVE x \\in D\n    OBVIOUS\n  <2> QED OBVIOUS\n" ++
+  "<1>b. x \\in D OBVIOUS\n<1> QED BY <1>a") unknownX
+#guard sufficesRejected ("THEOREM T == \\A x \\in D : x \\in D\n" ++
+  "<1> SUFFICES ASSUME NEW x \\in D PROVE x \\in D\n  OBVIOUS\n<1> QED OBVIOUS\n" ++
+  "THEOREM U == x \\in D") unknownX
+#guard sufficesRejected ("THEOREM T == \\A x \\in D : x \\in D\n" ++
+  "<1> SUFFICES ASSUME NEW x \\in x PROVE x \\in D\n  OBVIOUS\n<1> QED OBVIOUS") unknownX
+#guard sufficesRejected ("THEOREM T == \\A x \\in D : x \\in D\n" ++
+  "<1> SUFFICES ASSUME NEW C \\in D PROVE C \\in D\n  OBVIOUS\n<1> QED OBVIOUS") conflicting
+#guard sufficesRejected ("THEOREM T == \\A y \\in D : \\E x \\in D : x \\in D\n" ++
+  "<1> SUFFICES ASSUME NEW x \\in D PROVE \\E x \\in D : x \\in D\n  OBVIOUS\n<1> QED OBVIOUS")
+  conflicting
+#guard sufficesRejected ("THEOREM T == \\A x \\in D : x \\in D\n" ++
+  "<1> SUFFICES ASSUME NEW x \\in D PROVE x \\in D\n  OBVIOUS\n" ++
+  "<1> SUFFICES ASSUME NEW x \\in D PROVE x \\in D\n  OBVIOUS\n<1> QED OBVIOUS") conflicting
+-- Theorems can each declare the same name.
+#guard match prepare (source ("CONSTANT D\n" ++
+    "THEOREM T == \\A x \\in D : x \\in D\n<1> SUFFICES ASSUME NEW x \\in D PROVE x \\in D\n" ++
+    "  OBVIOUS\n<1> QED OBVIOUS\n" ++
+    "THEOREM U == \\A x \\in D : x \\in D\n<1> SUFFICES ASSUME NEW x \\in D PROVE x \\in D\n" ++
+    "  OBVIOUS\n<1> QED OBVIOUS")) with
+  | .ok context => context.theorems.all (·.checkExact.isSome)
+  | .error _ => false
+-- The domain has constant level.
+#guard sufficesRejected ("THEOREM T == \\A x \\in D : x \\in D\n" ++
+  "<1> SUFFICES ASSUME NEW x \\in v PROVE x \\in v\n  OBVIOUS\n<1> QED OBVIOUS") fun
+  | .expectedConstant .. => true
+  | _ => false
+
+-- Only an unnamed step with one bounded `NEW` constant and no other hypothesis.
+#guard sufficesRejected ("THEOREM T == \\A x \\in D : x \\in D\n" ++
+  "<1>a. SUFFICES ASSUME NEW x \\in D PROVE x \\in D\n  OBVIOUS\n<1> QED OBVIOUS") unsupportedSuffices
+#guard sufficesRejected ("THEOREM T == \\A x \\in D : x \\in D\n" ++
+  "<1> SUFFICES \\A x \\in D : x \\in D\n  OBVIOUS\n<1> QED OBVIOUS") unsupportedSuffices
+#guard sufficesRejected ("THEOREM T == \\A x : x = x\n" ++
+  "<1> SUFFICES ASSUME NEW x PROVE x = x\n  OBVIOUS\n<1> QED OBVIOUS") unsupportedSuffices
+#guard sufficesRejected ("THEOREM T == \\A x, y \\in D : x = y\n" ++
+  "<1> SUFFICES ASSUME NEW x \\in D, NEW y \\in D PROVE x = y\n  OBVIOUS\n<1> QED OBVIOUS")
+  unsupportedSuffices
+#guard sufficesRejected ("THEOREM T == \\A x \\in D : x = C => x = C\n" ++
+  "<1> SUFFICES ASSUME NEW x \\in D, x = C PROVE x = C\n  OBVIOUS\n<1> QED OBVIOUS")
+  unsupportedSuffices
+#guard sufficesRejected ("THEOREM T == \\A x \\in D : x \\in D\n" ++
+  "<1> SUFFICES ASSUME NEW VARIABLE x PROVE x \\in D\n  OBVIOUS\n<1> QED OBVIOUS")
+  unsupportedSuffices
+
+-- `TAKE x \in S` (TLA+2 §7.5.5) on the current goal `\A y \in T : P` is
+-- `SUFFICES ASSUME NEW CONSTANT x \in S PROVE P` with a `BY ONLY` proof. Only
+-- the goal's own domain is admitted. The constant is visible only in the rest of
+-- the block, and `x` may rename `y`.
+private def takeSteps := r#"
+---- MODULE TakeSteps ----
+CONSTANT C, D, E
+Dom == D
+ASSUME A == C = 1
+THEOREM Positive == \A x \in D : x \in D
+<1> TAKE x \in D
+<1> QED OBVIOUS
+THEOREM Renamed == \A x \in D : x \in D
+<1> TAKE y \in D
+<1>a. y \in D OBVIOUS
+<1> QED BY <1>a
+THEOREM BinderKept == ASSUME K :: \E z \in D : z \in D PROVE \A x \in D : \E y \in D : y \in D
+<1> TAKE y \in D
+<1> QED BY BinderKept!K
+THEOREM Vacuous == ASSUME K :: C = 1 PROVE \A x \in D : C = 1
+<1> TAKE x \in D
+<1> QED BY Vacuous!K
+THEOREM Witnessed == \A x \in D : \E y \in D : y \in D
+<1> TAKE x \in D
+<1> WITNESS x \in D
+<1> QED OBVIOUS
+THEOREM Nested == \A x \in D : \A y \in E : y \in E
+<1> TAKE x \in D
+<1> TAKE y \in E
+<1> QED OBVIOUS
+THEOREM AfterSuffices == \A x \in D : \A y \in E : y \in E
+<1> SUFFICES ASSUME NEW x \in D PROVE \A y \in E : y \in E
+  OBVIOUS
+<1> TAKE y \in E
+<1> QED OBVIOUS
+THEOREM InStep == \A x \in D : x \in D
+<1>a. \A x \in D : x \in D
+  <2> TAKE x \in D
+  <2> QED OBVIOUS
+<1> QED BY <1>a
+THEOREM Earlier == ASSUME K :: C = 1 PROVE \A x \in D : C = 1
+<1>a. C = 1 BY Earlier!K
+<1> TAKE x \in D
+<1>b. x \in D OBVIOUS
+<1> QED BY <1>a
+THEOREM UsableDomain == \A x \in Dom : x \in D
+<1> USE DEF Dom
+<1> TAKE x \in D
+<1> QED OBVIOUS
+THEOREM OnlyDomain == \A x \in D : x \in D
+<1> USE A
+<1> TAKE x \in D
+<1> QED BY ONLY DEF Dom
+THEOREM MissingQed == \A x \in D : x \in D
+<1> TAKE x \in D
+<1> QED
+THEOREM OtherDomain == \A x \in D : x \in E
+<1> TAKE x \in E
+<1> QED OBVIOUS
+THEOREM Smaller == \A x \in D : x \in {1}
+<1> TAKE x \in {1}
+<1> QED OBVIOUS
+THEOREM Larger == \A x \in {1} : x \in {1, 2}
+<1> TAKE x \in {1, 2}
+<1> QED OBVIOUS
+THEOREM HiddenDomain == \A x \in Dom : x \in D
+<1> TAKE x \in D
+<1> QED OBVIOUS
+THEOREM WrongReduced == \A x \in D : x \in E
+<1> TAKE x \in D
+<1> QED OBVIOUS
+THEOREM Captured == ASSUME K :: \E z \in D : z = C /\ z = C
+  PROVE \A x \in D : \E y \in D : y = C /\ x = C
+<1> TAKE y \in D
+<1> QED BY Captured!K
+THEOREM NoFact == \A x \in D : C = 1
+<1> TAKE x \in D
+<1> QED OBVIOUS
+THEOREM ExtraFact == \A x \in D : x \in D
+<1> TAKE x \in D
+<1> USE A
+<1> QED OBVIOUS
+====
+"#
+
+#guard match prepare takeSteps with
+  | .ok context =>
+    decide (context.checkExact.map (fun ⟨o, cert⟩ => (o.unit, cert.isSome)) =
+      [(3, true), (4, true), (5, true), (6, true), (7, true), (8, true), (9, true), (10, true),
+       (11, true), (12, true), (13, true), (14, false), (15, false), (16, false), (17, false),
+       (18, false), (19, false), (20, false), (21, false), (22, false)]) &&
+    decide ((context.theorems.head?.map (·.usable)) = some ⟨[.domain 4], []⟩) &&
+    decide ((context.theorems.head?.map (·.proofSteps.length)) = some 0) &&
+    decide ((context.theorems[1]?.map (·.proofSteps.map (·.label))) = some ["a"])
+  | .error _ => false
+
+-- The domain formula is usable in a subproof of a later step, and a step proof
+-- after `TAKE` can itself use `TAKE` on its own goal.
+#guard match prepare (source r#"
+CONSTANT D
+THEOREM T == \A x \in D : \A y \in D : x \in D
+<1> TAKE x \in D
+<1>a. x \in D
+  <2>a. x \in D OBVIOUS
+  <2> QED BY <2>a
+<1>b. \A z \in D : x \in D
+  <2> TAKE z \in D
+  <2> QED BY <1>a
+<1> QED BY <1>b
+"#) with
+  | .ok context => context.theorems.all (·.checkExact.isSome)
+  | .error _ => false
+
+private def takeRejected (body : String) (test : Diagnostic → Bool) : Bool :=
+  rejected ("CONSTANT C, D\nVARIABLE v\n" ++ body) test
+
+private def unsupportedTake : Diagnostic → Bool
+  | .unsupportedTake 2 => true
+  | _ => false
+
+-- The constant is not declared before the step, after the block, in a later
+-- theorem or in its own domain, and it cannot reuse a name in scope.
+#guard takeRejected ("THEOREM T == \\A x \\in D : x \\in D\n" ++
+  "<1>a. x \\in D OBVIOUS\n<1> TAKE x \\in D\n<1> QED OBVIOUS") unknownX
+#guard takeRejected ("THEOREM T == \\A x \\in D : x \\in D\n<1>a. \\A x \\in D : x \\in D\n" ++
+  "  <2> TAKE x \\in D\n  <2> QED OBVIOUS\n<1>b. x \\in D OBVIOUS\n<1> QED BY <1>a") unknownX
+#guard takeRejected ("THEOREM T == \\A x \\in D : x \\in D\n" ++
+  "<1> TAKE x \\in D\n<1> QED OBVIOUS\nTHEOREM U == x \\in D") unknownX
+#guard takeRejected ("THEOREM T == \\A x \\in D : x \\in D\n" ++
+  "<1> TAKE x \\in x\n<1> QED OBVIOUS") unknownX
+#guard takeRejected ("THEOREM T == \\A x \\in D : x \\in D\n" ++
+  "<1> TAKE C \\in D\n<1> QED OBVIOUS") conflicting
+#guard takeRejected ("THEOREM T == \\A x \\in D : \\A y \\in D : x \\in D\n" ++
+  "<1> TAKE x \\in D\n<1> TAKE x \\in D\n<1> QED OBVIOUS") conflicting
+#guard takeRejected ("THEOREM T == \\A x \\in D : \\A y \\in D : x \\in D\n" ++
+  "<1> SUFFICES ASSUME NEW x \\in D PROVE \\A y \\in D : x \\in D\n  OBVIOUS\n" ++
+  "<1> TAKE x \\in D\n<1> QED OBVIOUS") conflicting
+#guard takeRejected ("THEOREM T == \\A x \\in D : x \\in D\n" ++
+  "<1> TAKE x \\in D\n<1>a. \\A x \\in D : x \\in D OBVIOUS\n<1> QED OBVIOUS") conflicting
+-- The same name in two theorems, and a goal binder that shares the constant's
+-- name inside `P`.
+#guard match prepare (source ("CONSTANT D\n" ++
+    "THEOREM T == \\A x \\in D : x \\in D\n<1> TAKE x \\in D\n<1> QED OBVIOUS\n" ++
+    "THEOREM U == \\A x \\in D : x \\in D\n<1> TAKE x \\in D\n<1> QED OBVIOUS")) with
+  | .ok context => context.theorems.all (·.checkExact.isSome)
+  | .error _ => false
+-- The domain has constant level.
+#guard takeRejected ("THEOREM T == \\A x \\in D : x \\in D\n" ++
+  "<1> TAKE x \\in v\n<1> QED OBVIOUS") fun
+  | .expectedConstant .. => true
+  | _ => false
+
+-- Only an unnamed step with one bounded identifier on a goal written as one
+-- bounded `\A` with one identifier. After a renaming `TAKE`, the goal is no
+-- longer written that way.
+#guard takeRejected ("THEOREM T == \\A x \\in D : x \\in D\n" ++
+  "<1>a. TAKE x \\in D\n<1> QED OBVIOUS") unsupportedTake
+#guard takeRejected ("THEOREM T == \\A x : x = x\n<1> TAKE x\n<1> QED OBVIOUS") unsupportedTake
+#guard takeRejected ("THEOREM T == \\A x \\in D : x = x\n<1> TAKE x\n<1> QED OBVIOUS") unsupportedTake
+#guard takeRejected ("THEOREM T == \\A x : x = x\n<1> TAKE x \\in D\n<1> QED OBVIOUS")
+  unsupportedTake
+#guard takeRejected ("THEOREM T == \\A x, y \\in D : x = y\n<1> TAKE x, y \\in D\n<1> QED OBVIOUS")
+  unsupportedTake
+#guard takeRejected ("THEOREM T == \\A x \\in D, y \\in D : x = y\n" ++
+  "<1> TAKE x \\in D, y \\in D\n<1> QED OBVIOUS") unsupportedTake
+#guard takeRejected ("THEOREM T == \\A x, y \\in D : x = y\n<1> TAKE x \\in D\n<1> QED OBVIOUS")
+  unsupportedTake
+#guard takeRejected ("THEOREM T == \\E x \\in D : x \\in D\n<1> TAKE x \\in D\n<1> QED OBVIOUS")
+  unsupportedTake
+#guard takeRejected ("All == \\A x \\in D : x \\in D\nTHEOREM T == All\n" ++
+  "<1> TAKE x \\in D\n<1> QED OBVIOUS") fun
+  | .unsupportedTake 3 => true
+  | _ => false
+#guard takeRejected ("THEOREM T == \\A x \\in D : \\A y \\in D : y \\in D\n" ++
+  "<1> TAKE z \\in D\n<1> TAKE y \\in D\n<1> QED OBVIOUS") unsupportedTake
+#guard takeRejected ("THEOREM T == \\A y \\in D : \\E x \\in D : x \\in D\n" ++
+  "<1> TAKE x \\in D\n<1> WITNESS x \\in D\n<1> QED OBVIOUS") fun
+  | .unsupportedWitness 2 => true
+  | _ => false
+
 end
 
 universe u
@@ -1245,7 +1617,8 @@ example {V : Type u} (obligation : Obligation) (model : Interpretation V)
   rfl
 
 -- Certificate soundness, including DEF-checked leaves, leaves using USE context,
--- label selections and WITNESS steps, uses only the standard axioms.
+-- label selections, WITNESS steps, SUFFICES ASSUME NEW steps and TAKE steps, uses
+-- only the standard axioms.
 /--
 info: 'Silmaril.Logic.Temporal.TLA.ProofFrontEnd.Context.checkExact_sound' depends on axioms: [propext,
  Classical.choice,

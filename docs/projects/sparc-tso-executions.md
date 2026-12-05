@@ -61,12 +61,12 @@ dependency), **open**.
 | # | Paper item | Lean | Status |
 | --- | --- | --- | --- |
 | X1 | `⟦P⟧⁰_Λ`, `Exec(P)`, `Exec(p)`, TSO executable | `zeroFp`, `Lin`, `BState.Sub`, `Exec`, `Executable`, `Cmd.exec`, `Cmd.Executable`, `FCmd.exec`, `Exec.mem_iff`, `Cmd.mem_exec_iff` | done |
-| X2 | Basic laws of executions; well-defined up to isomorphism | `Lin.gamma`, `Lin.finite`, `Lin.iso`, `Exec.iso`, `lin_of_pairwise`, `Exec.finite_events`, `Exec.finite`, `Exec.zeta`, `Exec.upd_snd`, `FP.buf_isSome`, `Exec.buf_eq_zero` | done |
+| X2 | Basic laws of executions; well-defined up to isomorphism; `⊇` of Cor. 3.7 for chains; composition along `;` | `Exec.seq`, `Exec.concat`, `FP.concat`, `Lin.concat`, `Lin.iff_pairwise`, `Exec.of_chain`, `FP.of_chain`, `chainFp`, `chainEnv`, `Lin.gamma`, `Lin.finite`, `Lin.iso`, `Exec.iso`, `lin_of_pairwise`, `Exec.finite_events`, `Exec.finite`, `Exec.zeta`, `Exec.upd_snd`, `FP.buf_isSome`, `Exec.buf_eq_zero` | done |
 | X3 | Dekker fails under TSO: the second Dekker TSO pomset of §3.3 is executable from `x = y = 0` (with `Λ` such that `y=0 < y:=1`, `x=0 < x:=1`, by `Par` then `Seq`) | `ExecutionExamples.dekker₂`, `dekkerΛ`, `allAt`, `dekker_lin`, `dekker_fp`, `dekker_exec`, `dekker_executable`, `dekker_final` | done (pomset level) |
-| X4 | IRIW: the pomset `x̄:=1→x:=1 ∥ ȳ:=1→y:=1 ∥ x=1→y=0 ∥ y=1→x=0` is not executable | — | blocked: F13a |
-| X5 | Peterson: `x̄:=1→x:=1→x=2 ∥ x̄:=2→x:=2→x=1` is not executable | — | blocked: F13a |
+| X4 | IRIW: the pomset `x̄:=1→x:=1 ∥ ȳ:=1→y:=1 ∥ x=1→y=0 ∥ y=1→x=0` is not executable | `read_env`, `iriw_reader` (reader contradiction, in `Litmus.Thms`) | groundwork done; assembly blocked: F13a |
+| X5 | Peterson: `x̄:=1→x:=1→x=2 ∥ x̄:=2→x:=2→x=1` is not executable; intended initial state is not vacuous | `peterson_chain` (thread contradiction); `ExecutionExamples.petersonOk_exec` (a Peterson-shaped pomset executes from `[x:0, x̄:v₀]`) | groundwork done; assembly blocked: F13a |
 | X6 | Peterson reduction: `x̄:=v → x=v' → x:=v` in a command's TSO pomset forces `v = v'` | — | open (§3.3 only) |
-| X7 | Program-level statements: `Exec(dekker) ∋ (σ₀, σ)` with `z = w = 1`; IRIW and Peterson for the programs | — | open: `δ` handling, `P_TSO` membership; Peterson also X5, X6 |
+| X7 | Program-level statements: `Exec(dekker) ∋ (σ₀, σ)` with `z = w = 1`; IRIW and Peterson for the programs | `BExp.rel_pt_flush` | Dekker: not derivable from the printed clauses (see the note on relational tests); IRIW, Peterson: open |
 | X8 | §3.6 phased executions instantiated with `Exec` | `TsoPhasedFrom`, `TsoPhasedSeq`, `Phased.validPhase_exec_iff`, `Phased.chain_exec_next` | done (instantiation); items 1–4 open |
 
 Not in scope here: soundness and completeness (§4).
@@ -86,12 +86,42 @@ They belong to the footprint development and are not reproved here.
   * Prop. 3.5 (SP shape, row F13, done) is not needed: both pomsets are
     parallel compositions of chains.
 
-  With these, the paper's arguments reduce to finite footstep computations:
-  * IRIW: the reader `y=1 → x=0` under `Λ₄` with `x:=1 <_{Λ₄} y:=1`.
-  * Peterson: `{([x:0],[x:2])} ◁ ⟦x=1⟧ = ∅`.
+  The litmus proofs need these in the following form. The names are placeholders
+  for whatever the footprint development publishes.
+  * *Component inversion.* Let `P` be finite and `D` a union of connected
+    components of `<_P`: no `D`-event is comparable with a non-`D` event, as in
+    `FP.par`. Then every `s ∈ FP P Λ s` arises from `FP.par` at that `D`:
+    `s = (σ₁ ∪ σ₂, τ₁ ∪ τ₂)`, where `(σ₁, τ₁)` and `(σ₂, τ₂)` are footsteps of
+    `P↾D` and `P↾¬D` under `Λ.filterMap (Slot.parProj D)` and its complement,
+    all four states satisfy `ζ`, and `σ₁ ⇑ σ₂`. The statement must hold for
+    *every* such `D`, not just the cut a given derivation happened to use.
+    IRIW's four threads would otherwise need re-association (`pomsetFp_par_assoc`
+    is on `main`).
+  * *Chain inversion.* Let `P` be linear, listed by `es` (`Pairwise P.lt`,
+    covering), and let `Λ = E₀;{e₁};E₁;⋯;{eₙ};Eₙ` with foreign writes `Eᵢ`. Then
+    `FP P Λ ⊆ ⟦E₀⟧* ◁ ⟦λ₁⟧ ◁ ⟦E₁⟧* ◁ ⋯ ◁ ⟦λₙ⟧ ◁ ⟦Eₙ⟧*`. This is the converse of
+    `FP.of_chain`. #7811 already gives the outer
+    `⟦E₀⟧* ◁ – ◁ ⟦E₁⟧*` (`pomsetFp_env`).
 
-  `Footprint.Thms` already provides `seqFp_read_buffered`, `mem_envFp_iff` and
-  Prop. 3.9 for those computations.
+  Given these, the remaining steps are finite set-level computations in this
+  module. They need nothing more from the footprint development:
+  * **Peterson.** Take `Λ ∈ Lin(P)`. By symmetry, `x:=1 <_Λ x:=2`. Component
+    inversion at `D` = the first row puts the foreign write `x:=1` before
+    `x:=2` in `Λ₂`. Chain inversion reduces to footsteps of
+    `⟦E₀⟧* ◁ ⟦x̄:=2⟧ ◁ ⟦E₁⟧* ◁ ⟦x:=2⟧ ◁ ⟦x=1⟧` with an empty-buffer requirement.
+    `ζ` forces `x̄:2₁`, so `x:=2` leaves `x:2, x̄:v₀`, and `⟦x=1⟧` then needs
+    `x:1` or `x̄:1ₙ₊₁`. Both contradict the `◁` side condition. This is the
+    paper's `{([x:0],[x:2])} ◁ ⟦x=1⟧ = ∅`, without fixing the initial value.
+  * **IRIW.** By symmetry, `x:=1 <_Λ y:=1`. Component inversion isolates the
+    fourth thread `y=1 → x=0` under `Λ₄`, whose foreign writes are `x:=1, y:=1`
+    in that order. The read `y=1` with an empty buffer must follow `y:=1`, hence
+    `x:=1`. The read `x=0` comes later still, with no buffered `x`, and
+    contradicts `x:1`.
+* **Exec interface stability.** `Exec`, `Lin`, `zeroFp`, `BState.Sub`,
+  `Cmd.exec`/`FCmd.exec` and the laws in `Execution.Thms` are the interface for
+  the FIFO/SC bridges and for §4. The litmus work adds theorems only; it does not
+  change these definitions. Any change goes through a separate pull request that
+  names those consumers.
 * **X7 (programs)** no longer waits on isomorphism invariance. Row F12a
   (`FP.iso_iff`, `Gamma.iso_iff`) is done, and `Exec.iso` transports executions
   along `Pomset.Iso`, so `Cmd.ptso`'s concrete `Sum`/`Subtype` carriers can be
@@ -103,9 +133,10 @@ They belong to the footprint development and are not reproved here.
   * For Peterson, rows X5 and X6 and a case analysis over `P_TSO(p)`.
 
 The positive Dekker example needs only the `⊇` half of Cor. 3.7 for chains. It is
-proved as the internal construction helper `Execution.chain_mem` (in
-`Proofs/…/Execution/Chain.lean`), which is not exported from the header. It
-should be replaced by the footprint development's Cor. 3.7 once that lands.
+published as `FP.of_chain` (with `chainFp`, `chainEnv`) in `Execution.Thms`, at the
+request of the FIFO bridge (#7800 discussion). It should be superseded by the
+footprint development's Cor. 3.7 once that lands; `FP.of_chain` then becomes a
+corollary with the same statement.
 
 ### §3.6 (row X8)
 
@@ -125,12 +156,48 @@ TSO executions:
   state, because `[σ|τ] = τ` for executions (`Exec.upd_snd`).
 
 Still open (tracker row 22a):
-* The proposition's items 1–4. Items 3 and 4 need
-  `Exec(P₁) ; Exec(P₂) ⊆ Exec(P₁;P₂)`, that is, `Lin` of a concatenation and
-  the `Seq` rule, transported along `Exec.iso`.
+* The proposition's items 1–4 (631837aa, #7826). The composition step that
+  item 4 needs, `Exec(P₁) ; Exec(P₂) ⊆ Exec(P₁;P₂)`, is `Exec.seq` here.
 * The termination-axiom claim for the TSO instance.
 
 ## Notes, corrections and disambiguations
+
+* **Relational tests flush the buffer, so the paper's failing Dekker pomsets are
+  not generated (checked structure, with one unchecked step).**
+  * The paper prints only the integer binary clause
+    `P_B_L(e₁ ⊙ e₂) = {(L;(P₁ ∥ P₂), v₁ ⊙ v₂, [ ]) | (Pᵢ, vᵢ, [ ]) ∈ P_T_[](eᵢ)}`
+    and says the remaining clauses are analogous.
+  * The test `y = 0` has the same syntactic form `e₁ ⊙ e₂`, and §3.3 (#7743)
+    reads it with the same fork/join clause. Every test of a variable in the
+    language is of this form.
+  * `BExp.rel_pt_flush` checks the consequence: a test's TSO pomsets flush the
+    whole buffer before reading, and end empty.
+  * In the Dekker thread `x := 1; if y = 0 then z := 1 else skip`, the write
+    `x := 1` is therefore global before the read of `y`, whether it was flushed
+    after the assignment or by the test.
+  * Hence the second and fourth families displayed in §3.3, where `y = v` is read
+    before `x := 1` is flushed, are not TSO pomsets of the Dekker program. That
+    step is argued here, not checked as a non-membership theorem.
+  * `dekker_exec` is correct for the displayed pomset `dekker₂`. The program-level
+    claim "Dekker fails under TSO" needs a test clause that reads under the
+    buffer without flushing it. Choosing that clause is a semantic decision, not
+    a proof step. Under the printed clauses, each Dekker thread makes its write
+    global before it reads, as under SC; that Dekker then holds is expected but
+    not proved here.
+  * IRIW (whose reads are assignments, not tests) and Peterson (whose argument
+    already assumes the write precedes the read) are unaffected.
+* **Intended initial states are not vacuous (checked).** `petersonOk_exec` executes
+  a Peterson-shaped pomset (both threads read `x = 2`) from `[x:0, x̄:v₀]`. The
+  `x̄:v₀` disambiguation therefore does not make the Peterson claim hold
+  vacuously.
+* **IRIW and Peterson order contradictions (checked, per thread).**
+  * `peterson_chain` covers the Peterson thread `x̄:=a → x:=a → x=b` under any
+    environment whose foreign writes precede `x:=a`.
+  * `iriw_reader` covers the IRIW reader `y=b → x=c` once `x:=a` precedes it.
+  * `read_env` says what the reader's first read sees.
+
+  The whole-pomset results only need F13a to split `⟦P⟧_Λ` into these thread
+  chains.
 
 * **Initial states must list buffer locations (checked).** Every action footprint
   `⟦x=v⟧`, `⟦x̄:=v⟧` and `⟦x:=v⟧` requires `x̄`. Environment steps never remove

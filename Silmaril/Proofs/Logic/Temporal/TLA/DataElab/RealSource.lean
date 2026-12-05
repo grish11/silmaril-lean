@@ -43,7 +43,9 @@ theorem external_lift_apply (policy : Policy.{u}) {id : BindingId} {op : Numeric
 theorem external_conservative (policy : Policy.{u}) {id : BindingId} {arity : Nat}
     (admitted : signature id = some arity)
     (admitted' : IntegerSource.signature id = some arity) (args : List Value.{u})
-    (integral : ∀ x ∈ args, ∀ a, x.asReal = some a → x.asInt.isSome) :
+    (integral : ∀ x ∈ args, ∀ a, x.asReal = some a → x.asInt.isSome)
+    (nonneg : IntegerSource.operatorAt id = some .pow →
+      ∀ x (b : ℤ) a, args = [x, Value.integer b] → b < 0 → x.asReal = some a → a = 0) :
     (external policy id arity admitted).apply args =
       (IntegerSource.external policy id arity admitted').apply args := by
   obtain ⟨op, found⟩ : ∃ op, IntegerSource.operatorAt id = some op := by
@@ -65,6 +67,7 @@ theorem external_conservative (policy : Policy.{u}) {id : BindingId} {arity : Na
   all_goals first
     | exact Value.realNeg_eq_intNeg policy.numeric (integral x (by simp))
     | exact Value.realPow_eq_pow policy.numeric (integral x (by simp))
+        fun a b ha hy hb => nonneg found x b a (by rw [hy]) hb ha
     | have h := pair x y (by simp) (by simp)
       have h' := pair y x (by simp) (by simp)
       first
