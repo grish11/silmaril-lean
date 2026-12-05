@@ -25,7 +25,7 @@ open Silmaril.Languages.Python.Core.Closure.Executor
     prepareExecNamespace executeStockExecText runExecStatements prepareExecStatement checkExecSource ExecNamespace
     allocateReference applyDictionaryDisplay prepareDictionaryView invokeDictionaryView applyStockSet prepareStockSet invokeStockSet
     allocateFlatList applyFlatList invokeStockList invokeStockDict clearBoundDictionary prepareBoundDictionaryClear updateBoundDictionary prepareBoundDictionaryUpdate updateDictionaryPairs prepareDictionaryPair invokeBoundDictionary settleNativeExpectation
-    expectNativeException checkFlatListReceiver prepareFlatListCall commitFlatListCall
+    expectNativeException StockTypeCall checkFlatListReceiver prepareFlatListCall commitFlatListCall
     allocateTrackedTuple evalAugmentWith evalTrackedTupleWith prepareAugment AugmentResult
     allocateListMembers applyListDisplay evalNestedListDisplayWith evalListDisplayItemWith prepareListMember)
 open Silmaril.Languages.Python.Core.Closure.Executor renaming advanceWith → coreAdvanceWith, advanceIn → coreAdvance,
@@ -311,6 +311,38 @@ private theorem settleNativeExpectation_project {α : Type} (expected : List Exc
       · simp only [settleNativeExpectation, ite_eq_left accepted, Try.mapReached]
       · simp only [settleNativeExpectation, ite_eq_right accepted, Try.mapReached]
     | _ => rfl
+
+private theorem stockTypeConstructor_project (heap : HeapTable) (callee : Value)
+    (input : StockTypeCall.Inputs) (space : Value) :
+    Try.mapReached HeapTable.project (StockTypeCall.runConstructor preparation heap callee input space) =
+      StockTypeCall.runConstructor Preparation.ordinary heap.project callee input space := by
+  simp only [StockTypeCall.runConstructor, preparation, Preparation.ordinary, id_eq]
+  split
+  · rfl
+  · exact congrArg (EStateM.Result.ok (ε := Failure) _) (allocate_project heap _)
+
+private theorem stockTypeDispatch_project (heap : HeapTable) (input : StockTypeCall.Inputs) (space : Value) :
+    Try.mapReached HeapTable.project (StockTypeCall.dispatch preparation heap input space) =
+      StockTypeCall.dispatch Preparation.ordinary heap.project input space := by
+  unfold StockTypeCall.dispatch
+  split
+  · exact stockTypeConstructor_project heap _ _ _
+  · split
+    · rw [settleNativeExpectation_project, stockTypeConstructor_project]
+    · rfl
+    · rfl
+
+private theorem stockTypeCall_project {layout : Layout} (globals : GlobalLookup) (heap : HeapTable)
+    (frame : Frame layout) (call : StockTypeCall layout) :
+    Try.mapReached HeapTable.project (call.evalWith preparation globals frame heap) =
+      call.evalWith Preparation.ordinary globals frame heap.project := by
+  simp only [StockTypeCall.evalWith, show preparation.project heap = heap.project from rfl,
+    show Preparation.ordinary.project heap.project = heap.project from rfl]
+  split
+  · rfl
+  · split
+    · exact stockTypeDispatch_project heap _ _
+    · rw [stockTypeDispatch_project, allocate_project]
 
 private theorem expectNativeException_project (heap : HeapTable) (onReturn : Option String) (arguments : List Value) :
     Try.mapReached HeapTable.project (expectNativeException preparation heap onReturn arguments) =
@@ -649,6 +681,7 @@ private theorem evalWith_project {layout : Layout} (globals : GlobalLookup) (fra
     | error => rfl
     | ok _ reached => exact withHeap_project reached _
   | classObservation _ => exact withHeap_project heap _
+  | stockTypeCall call => exact stockTypeCall_project globals heap frame call
   | localModuleRead operation =>
     cases operation with
     | resolveChild link bindLeaf =>
