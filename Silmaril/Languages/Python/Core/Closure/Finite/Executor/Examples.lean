@@ -484,7 +484,7 @@ private def coldImport (writes : ColdPackage.Bindings) : State :=
 private def moduleClass (bases : List (Class.BasePart (Closure.Executor.Operand callerLayout)))
     (read : Class.Read callerLayout) : State :=
   let plan : Class.Plan callerLayout (Closure.Executor.Operand callerLayout) :=
-    ⟨"C", bases, [("x", read), ("y", .namespaceName "x")], none⟩
+    ⟨"C", bases, [("x", read), ("y", .namespaceName "x")], none, none⟩
   .running ⟨heap, frame⟩ (.defineClass (.local 0) plan
     (.storeGlobal "C" (.read (.local 0))
       (.storeGlobal "Alias" (.readGlobal "C")
@@ -541,7 +541,7 @@ private def moduleClassGlobals : Closure.Executor.GlobalLookup
 -- MRO metadata cannot be reused as the ancestry of a new class.
 #guard
   let definition : LinkedClass := ⟨⟨0⟩, "Bad", Core.Text.ofString "example", none, [], none,
-    some ⟨[.int, .object], .int, [.object, .int]⟩⟩
+    some ⟨[.int, .object], .int, [.object, .int]⟩, none⟩
   let (_, reached) := Closure.Heap.empty.allocate (.linkedClass definition)
   match Class.vectorBase reached (.linkedClass definition) with
   | .error .unsupportedClass => true
@@ -552,6 +552,32 @@ private def typeGlobals : Closure.Executor.GlobalLookup
   | "TypeError" => some (.exceptionClass .typeError)
   | "___assertRaises" => some (.assertRaisesHelper none)
   | name => moduleClassGlobals name
+
+private def metaclassPlan (name : String) (base explicit : Option String) :
+    Class.Plan callerLayout (Closure.Executor.Operand callerLayout) :=
+  ⟨name, base.toList.map (fun key => .single (.readGlobal key)), [], none, explicit.map (.readGlobal ·)⟩
+
+#guard
+  let start : State := .running ⟨heap, frame⟩ (.defineClass (.local 0) (metaclassPlan "M" (some "type") none)
+    (.storeGlobal "M" (.read (.local 0)) (.defineClass (.local 0) (metaclassPlan "C" none (some "M"))
+      (.ret (.read (.local 0)))))) []
+  match runPrefixWith (∅ : CodeRows) typeGlobals .stock 12 start with
+  | (_, .finished reached (.ok (.linkedClass cls))) =>
+    reached.next == heap.next + 2 && cls.identity.address == heap.next + 1 &&
+      cls.metaclass == some ⟨heap.next⟩ && cls.hierarchy == some ⟨[.object], .object, [.object]⟩ &&
+      (match reached.project.lookupGlobal typeGlobals "M" with
+       | some (.linkedClass m) => Class.passiveMetaclass reached.project m && m.hierarchy == some Class.typeHierarchy
+       | _ => false)
+  | _ => false
+
+-- A forged namespace entry cannot be skipped, even at a matching live identity.
+#guard
+  let cls : LinkedClass := ⟨⟨0⟩, "M", Core.Text.ofString "example", none,
+    [("__prepare__", .int 1)], none, some Class.typeHierarchy, none⟩
+  let (_, reached) := Closure.Heap.empty.allocate (.linkedClass cls)
+  match Class.requestedMetaclass reached (some (.linkedClass cls)) with
+  | .error .unsupportedClass => true
+  | _ => false
 
 private def typeCall (bases : List (TupleItem callerLayout))
     (entries : List Core.Module.Dictionary.Entry := []) (caught := false) : State :=
@@ -597,7 +623,7 @@ private def initRows : CodeRows := (∅ : CodeRows).insert initRef.key
 private def moduleInitializer : State :=
   let method : Class.Method callerLayout := ⟨"__init__", initRef, Fin.elim0⟩
   let plan : Class.Plan callerLayout (Closure.Executor.Operand callerLayout) :=
-    ⟨"A", [], [("seed", .literal .none)], some (method, [])⟩
+    ⟨"A", [], [("seed", .literal .none)], some (method, []), none⟩
   .running ⟨heap, frame⟩ (.defineClass output plan
     (.storeGlobal "A" (.read output)
       (.call output (.readGlobal "A") [] (.storeGlobal "C" (.read output) rest)))) []

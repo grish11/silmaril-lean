@@ -45,6 +45,7 @@ structure Plan (layout : Layout) (operand : Type) where
   bases : List (BasePart operand)
   assignments : Assignments layout
   method : Option (Method layout × Assignments layout) := none
+  metaclass : Option operand := none
 
 def reserved (name : String) : Bool := name.startsWith "__"
 
@@ -93,6 +94,10 @@ def Heap.liveClass (heap : Heap) (definition : LinkedClass) : Bool :=
 def typeError (message : String) : RuntimeError :=
   .raisedInstance (.message .typeError (Core.Text.ofString message))
 
+def metaclassConflict : Failure := .defined (typeError
+  ("metaclass conflict: the metaclass of a derived class must be a " ++
+    "(non-strict) subclass of the metaclasses of all its bases"))
+
 inductive Base where
   | object
   | linked (identity : CellId)
@@ -103,7 +108,8 @@ three-argument call fails after the body. Other metaclasses are outside it. -/
 def selectBase (heap : Heap) : Option Value → Except Failure Base
   | none | some .stockObjectClass => .ok .object
   | some (.linkedClass definition) =>
-    if definition.hierarchy.isNone && Heap.liveClass heap definition then .ok (.linked definition.identity)
+    if definition.hierarchy.isNone && definition.metaclass.isNone && Heap.liveClass heap definition then
+      .ok (.linked definition.identity)
     else .error .unsupportedClass
   | some .none => .ok (.rejects (typeError "NoneType takes no arguments"))
   | some (.int _) => .ok (.rejects (typeError "int expected at most 2 arguments, got 3"))
@@ -132,8 +138,8 @@ def build {layout : Layout} (globals : String → Option Value) (heap : Heap) (f
       pure (after, if (after.lookup checked.name).isSome then none else method)
   match selected with
   | .rejects error => throw (.defined error)
-  | .object => return ⟨⟨heap.next⟩, name, moduleName, none, fields, method, none⟩
-  | .linked identity => return ⟨⟨heap.next⟩, name, moduleName, some identity, fields, method, none⟩
+  | .object => return ⟨⟨heap.next⟩, name, moduleName, none, fields, method, none, none⟩
+  | .linked identity => return ⟨⟨heap.next⟩, name, moduleName, some identity, fields, method, none, none⟩
 
 def instanceParts (heap : Heap) (instanceValue : LinkedInstance) :
     Except Failure (LinkedClass × Option Core.Module.Dictionary.Object × List Core.Module.Dictionary.Entry) := do
@@ -181,7 +187,7 @@ Plain object-shaped heap classes have the `object` solid layout root. -/
 def plainAncestry (heap : Heap) : Nat → LinkedClass → Except Failure (List ClassIdentity)
   | 0, _ => .error .unsupportedClass
   | fuel + 1, definition => do
-    unless definition.hierarchy.isNone && definition.method.isNone &&
+    unless definition.hierarchy.isNone && definition.method.isNone && definition.metaclass.isNone &&
         definition.attributes.all (fun (name, _) => !reserved name) do throw .unsupportedClass
     let tail ← match definition.base with
       | none => pure [.object]
@@ -224,6 +230,7 @@ def mergeMro : Nat → List (List ClassIdentity) → Except (List ClassIdentity)
 
 def identityName (heap : Heap) : ClassIdentity → Except Failure String
   | .object => .ok "object"
+  | .type => .ok "type"
   | .int => .ok "int"
   | .list => .ok "list"
   | .linked id => do
@@ -258,6 +265,7 @@ def settleHierarchy (heap : Heap) (first : BaseInfo) (rest : List BaseInfo) :
 
 def recheckPlainBase (heap : Heap) (child : LinkedClass) : ClassIdentity → Except Failure BaseInfo
   | .object => plainBase heap .stockObjectClass
+  | .type => .error .unsupportedClass
   | .int => plainBase heap (.stockBuiltin .int)
   | .list => plainBase heap .stockListClass
   | .linked id => do
@@ -271,7 +279,7 @@ def vectorBase (heap : Heap) (value : Value) : Except Failure BaseInfo := do
   let .linkedClass definition := value | plainBase heap value
   let some stored := definition.hierarchy | plainBase heap value
   unless Heap.liveClass heap definition && definition.base.isNone && definition.method.isNone &&
-      definition.attributes.all (fun (name, _) => !reserved name) do throw .unsupportedClass
+      definition.metaclass.isNone && definition.attributes.all (fun (name, _) => !reserved name) do throw .unsupportedClass
   let [first, second] := stored.bases | throw .unsupportedClass
   let left ← recheckPlainBase heap definition first
   let right ← recheckPlainBase heap definition second
@@ -293,8 +301,7 @@ def selectVector (heap : Heap) (bases : List Value) (explicitType : Bool := fals
   let types := selected.filterMap id
   if types.length == bases.length then return types
   else if types.isEmpty && !explicitType then throw .unsupportedClass
-  else throw (.defined (typeError ("metaclass conflict: the metaclass of a derived class must be a " ++
-    "(non-strict) subclass of the metaclasses of all its bases")))
+  else throw metaclassConflict
 
 def buildVector {layout : Layout} (globals : String → Option Value) (heap : Heap) (frame : Frame layout)
     (name : String) (bases : List Value) (assignments : Assignments layout) : Except Failure LinkedClass := do
@@ -303,11 +310,97 @@ def buildVector {layout : Layout} (globals : String → Option Value) (heap : He
   let .text moduleName := value | throw .unsupportedClass
   let fields ← runBody globals heap frame assignments
   let (hierarchy, _) ← settleHierarchy heap first rest
-  return ⟨⟨heap.next⟩, name, moduleName, none, fields, none, some hierarchy⟩
+  return ⟨⟨heap.next⟩, name, moduleName, none, fields, none, some hierarchy, none⟩
+
+def typeBase : BaseInfo := ⟨.type, .type, [.type, .object]⟩
+
+def typeHierarchy : ClassHierarchy := ⟨[.type], .type, [.type, .object]⟩
+
+/-- An exact stock `type` subclass with no executable or custom namespace
+members inherits stock prepare, new, init and call unchanged. -/
+def passiveMetaclass (heap : Heap) (cls : LinkedClass) : Bool :=
+  Heap.liveClass heap cls && cls.base.isNone && cls.method.isNone && cls.metaclass.isNone &&
+    cls.attributes.isEmpty && cls.hierarchy == some typeHierarchy
+
+def metaclassAt (heap : Heap) (cls : LinkedClass) (id : CellId) : Except Failure LinkedClass := do
+  let selected ← checkedParent heap cls id
+  unless passiveMetaclass heap selected do throw .unsupportedClass
+  return selected
+
+def requestedMetaclass (heap : Heap) : Option Value → Except Failure (Option CellId)
+  | none | some .stockTypeClass => .ok none
+  | some (.linkedClass cls) =>
+    if passiveMetaclass heap cls then .ok (some cls.identity) else .error .unsupportedClass
+  | _ => .error .unsupportedClass
+
+/-- Check one object-layout lineage with no user-defined hooks. For stock
+`type` delegation, recompute the stored single-base layout and MRO and
+validate every earlier metaclass link before using it in selection. -/
+def delegatingBase (heap : Heap) : Nat → Value → Except Failure (BaseInfo × Option CellId)
+  | 0, _ => .error .unsupportedClass
+  | _ + 1, .stockTypeClass => .ok (typeBase, none)
+  | _ + 1, .stockObjectClass => .ok (⟨.object, .object, [.object]⟩, none)
+  | fuel + 1, .linkedClass cls => do
+    match cls.metaclass with
+    | none => return (← plainBase heap (.linkedClass cls), none)
+    | some id =>
+      let _ ← metaclassAt heap cls id
+      unless Heap.liveClass heap cls && cls.base.isNone && cls.method.isNone &&
+          cls.attributes.all (fun (key, _) => !reserved key) do throw .unsupportedClass
+      let some stored := cls.hierarchy | throw .unsupportedClass
+      let [root] := stored.bases | throw .unsupportedClass
+      let parent ← match root with
+        | .object => pure Value.stockObjectClass
+        | .linked parent => (checkedParent heap cls parent).map Value.linkedClass
+        | _ => throw .unsupportedClass
+      let (base, inherited) ← delegatingBase heap fuel parent
+      unless base.solid == .object && (inherited.isNone || inherited == some id) do throw .unsupportedClass
+      let (checked, _) ← (settleHierarchy heap base []).mapError fun _ => .unsupportedClass
+      unless checked == stored do throw .unsupportedClass
+      return (⟨.linked cls.identity, .object, .linked cls.identity :: stored.mro⟩, some id)
+  | _, _ => .error .unsupportedClass
+
+/-- The admitted metaclasses are stock `type` and unrelated direct children.
+Stock `type` loses to a child in either ordering. -/
+def chooseMetaclass (requested inherited : Option CellId) : Except Failure (Option CellId) :=
+  match requested, inherited with
+  | none, winner | winner, none => .ok winner
+  | some left, some right =>
+    if left == right then .ok (some left)
+    else .error metaclassConflict
+
+def buildDelegating {layout : Layout} {α : Type} (globals : String → Option Value) (heap : Heap)
+    (frame : Frame layout) (plan : Plan layout α) (base : Value)
+    (explicit : Option Value) : Except Failure LinkedClass := do
+  unless plan.method.isNone && plan.assignments.all (fun (name, _) => !reserved name) do
+    throw .unsupportedClass
+  let requested ← requestedMetaclass heap explicit
+  let (base, inherited) ← delegatingBase heap (heap.next + 1) base
+  let winner ← chooseMetaclass requested inherited
+  if base.solid == .type && (!winner.isNone || !plan.assignments.isEmpty) then throw .unsupportedClass
+  let some moduleValue := globals "__name__" | throw (.defined (.nameError "__name__"))
+  let .text moduleName := moduleValue | throw .unsupportedClass
+  let fields ← runBody globals heap frame plan.assignments
+  let (hierarchy, _) ← settleHierarchy heap base []
+  match base.identity, winner with
+  | .object, none => return ⟨⟨heap.next⟩, plan.name, moduleName, none, fields, none, none, none⟩
+  | .linked id, none => return ⟨⟨heap.next⟩, plan.name, moduleName, some id, fields, none, none, none⟩
+  | _, _ => return ⟨⟨heap.next⟩, plan.name, moduleName, none, fields, none, some hierarchy, winner⟩
+
+def needsMetaclassSelection : Value → Bool
+  | .stockTypeClass => true
+  | .linkedClass cls => cls.metaclass.isSome
+  | _ => false
 
 def buildFromBases {layout : Layout} {α : Type} (globals : String → Option Value) (heap : Heap)
-    (frame : Frame layout) (plan : Plan layout α) (bases : List Value) : Except Failure LinkedClass :=
-  match bases with
+    (frame : Frame layout) (plan : Plan layout α) (bases : List Value)
+    (explicit : Option Value := none) : Except Failure LinkedClass :=
+  if explicit.isSome || bases.any needsMetaclassSelection then
+    match bases with
+    | [] => buildDelegating globals heap frame plan .stockObjectClass explicit
+    | [single] => buildDelegating globals heap frame plan single explicit
+    | _ => .error .unsupportedClass
+  else match bases with
   | [] => build globals heap frame plan.name none plan.assignments plan.method
   | [only] => build globals heap frame plan.name (some only) plan.assignments plan.method
   | [_, _] | [_, _, _] =>
@@ -332,7 +425,7 @@ def buildStockType (heap : Heap) (name : Core.Text) (bases : List Value)
       (Core.Text.ofString "type name must not contain null characters"))))
   let (hierarchy, _) ← settleMro heap best first rest
   let some moduleName := moduleName | throw .unsupportedClass
-  return ⟨⟨heap.next⟩, String.fromUTF8Lossy ⟨utf8.toArray⟩, moduleName, none, [], none, some hierarchy⟩
+  return ⟨⟨heap.next⟩, String.fromUTF8Lossy ⟨utf8.toArray⟩, moduleName, none, [], none, some hierarchy, none⟩
 
 /-- Legacy instance and method operations cannot treat a base vector as a
 single-inheritance record. -/
@@ -369,6 +462,7 @@ identity-bearing tuples or expose a mapping proxy. -/
 inductive Observation where
   | truth (receiver : String)
   | same (left right : String)
+  | classIdentity (receiver expected : String) (metaclass : Bool)
   | equalField (receiver field : String) (expected : Core.Module.TupleDispatch.Element)
   | noneField (receiver field : String)
   | lineage (receiver : String) (mro : Bool) (expected : List String)
@@ -414,6 +508,7 @@ def resolveObservedIdentity (globals : String → Option Value) (heap : Heap) (n
   let some value := heap.lookupGlobal globals name | throw (.defined (.nameError name))
   match value with
   | .stockObjectClass => return .object
+  | .stockTypeClass => return .type
   | .stockBuiltin .int => return .int
   | .stockListClass => return .list
   | .linkedClass definition =>
@@ -426,6 +521,15 @@ def Observation.eval (globals : String → Option Value) (heap : Heap) : Observa
     let first ← readObservedClass globals heap left
     let second ← readObservedClass globals heap right
     return .bool (first.identity == second.identity)
+  | .classIdentity receiver expected metaclass => do
+    let cls ← readObservedClass globals heap receiver
+    let identity ← if metaclass then
+        match cls.metaclass with
+        | none => pure .type
+        | some id => (metaclassAt heap cls id).map fun selected => .linked selected.identity
+      else
+        pure (cls.hierarchy.elim (cls.base.elim .object .linked) (·.bestBase))
+    return .bool (identity == (← resolveObservedIdentity globals heap expected))
   | .equalField receiver field expected => do
     let definition ← readObservedClass globals heap receiver
     return .bool ((← observeScalarField heap definition field).equal expected)
@@ -677,8 +781,14 @@ def valueTypeName (heap : Heap) : Value → Option String
   | .tupleIterator _ => some "tuple_iterator"
   | .listIterator _ => some "list_iterator"
   | .stockObject _ => some "object"
+  | .linkedClass cls =>
+    if Heap.liveClass heap cls then
+      match cls.metaclass with
+      | none => some "type"
+      | some id => (metaclassAt heap cls id).toOption.map (·.name)
+    else none
   | .stockObjectClass | .stockTypeClass | .stockStrClass | .stockBoolClass | .stockListClass
-  | .stockDictClass | .stockSetClass | .linkedClass _ | .exceptionClass _
+  | .stockDictClass | .stockSetClass | .exceptionClass _
   | .stockBuiltin .int | .stockBuiltin .float | .stockBuiltin .tuple | .stockBuiltin .super | .stockBuiltin .range | .stockBuiltin .bytes => some "type"
   | .linkedInstance instanceValue => (instanceParts heap instanceValue).toOption.map
       fun (definition, _, _) => definition.name
