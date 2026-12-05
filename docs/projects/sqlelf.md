@@ -56,3 +56,49 @@ open Silmaril.Elf.Sqlelf
 #check (tableRowsEquiv String :
   ∀ (s : Schema), Table String s ≃ Rows String s)
 ```
+
+## `elf_sections` from the ELF parse
+
+[`Silmaril.Elf.Sqlelf.Sections`](../../Silmaril/Elf/Sqlelf/Sections/Defs.lean) projects the
+parse `Silmaril.Elf.parse` to `elf_sections` rows (`SectionsTable String`) for an explicit path.
+It has three outcomes. `invalid` means the parse rejects the bytes. `unsupported` means the file
+parses but the emitter's behaviour on it is not modeled. `rows` gives one row per section, in
+section-table order. An empty section table gives `rows` with no rows, which is distinct from
+`invalid`. Upstream yields no rows in both cases.
+
+The model follows SQLELF's `sections_generator` and LIEF 0.17.6. `name` is the section name, and
+names that are not ASCII are unsupported. `offset` and `size` are `sh_offset` and `sh_size`.
+`type` is LIEF's `Section.TYPE` member name: `SHT_NULL_` for type 0, and `RELR`, `ANDROID_REL`,
+`ANDROID_RELA`, `LLVM_ADDRSIG` and `ANDROID_RELR` outside the gABI names. Types LIEF does not
+name, such as `0x12345` and `SHT_GNU_LIBLIST`, are unsupported. Upstream raises `AttributeError`
+on them. Processor-range types are also unsupported, because LIEF names them per machine.
+`content` is the file bytes of a nonempty span that lies in the file, including for `NOBITS`.
+It is empty otherwise. Headers outside `Parse.ShdrsProfile` and sizes of `2 ^ 31` bytes or more
+are unsupported.
+
+[`Thms.lean`](../../Silmaril/Elf/Sqlelf/Sections/Thms.lean) proves the following.
+`ofBlob_invalid_iff` shows the outcome is `invalid` exactly when the parse rejects the bytes.
+`ofFile_rows` and `ofFile_rows_length` give one row per parsed section. `ofBlob_rows_cabi`
+shows nonempty rows are the strict C ABI `Elf64_Shdr` table at the certified header's
+`e_shoff`, `e_shentsize` and `e_shnum`, field by field, through
+[the C ABI bridge](elf-c-bridge.md). Agreement with upstream is not proved.
+[`Tests.lean`](../../Silmaril/Elf/Sqlelf/Sections/Tests.lean) checks it on a 408-byte fixture
+and its variants. The expected rows were produced by
+`pip install git+https://github.com/fzakaria/sqlelf@b6546b0dbcbc6ff4d8f07f820ee563a0dcab6fcd`
+(LIEF 0.17.6) and `sqlelf /fixture.elf --sql "select * from elf_sections"` on the same bytes:
+
+| name | offset | size | type | content |
+|---|---|---|---|---|
+| (empty) | 0 | 0 | `SHT_NULL_` | empty |
+| `.text` | 120 | 4 | `PROGBITS` | `909090C3` |
+| `.shstrtab` | 124 | 22 | `STRTAB` | the 22 name bytes |
+| `.bss` | 146 | 16 | `NOBITS` | the 16 file bytes at 146 |
+
+The same run gives the following results. With `.bss` moved to offset 124, its content is the
+`.shstrtab` bytes. With `.text` grown past the end of the file, its content is empty. Section
+type `0x12345` and a `0xff` name byte make the query fail. A file with no section table yields
+no rows.
+
+```sh
+lake build --wfail +Silmaril.Elf.Sqlelf.Sections.Thms +Silmaril.Elf.Sqlelf.Sections.Tests
+```
