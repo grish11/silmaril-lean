@@ -667,10 +667,31 @@ theorem run_directDiscard {scope : Source.Scope} {space : Namespace} {context : 
 theorem run_directDiscard_unsupported {scope : Source.Scope} {space : Namespace} {context : CallContext}
     {name : String} {closure : Function} {rest : List (Instruction scope)}
     (found : space.lookupGlobal name = some (.function closure))
-    (rejected : context.acceptsPublishedCall closure = false) :
+    (rejected : context.acceptsPublishedCall closure = false)
+    (notSaved : closure ∉ context.savedPublished) :
     runInstructionsIn space context (.call .discard name [] :: rest) =
       ⟨applyGlobalWrites space context.heap, .error .unsupported, [⟨name, ⟨.error .unsupported, none⟩⟩], context.heap.clearGlobalWrites, Core.Module.ListHeap.empty⟩ :=
-  Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.run_directDiscard_unsupported found rejected
+  Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.run_directDiscard_unsupported found rejected notSaved
+
+/-- A checked saved discard observes the very same Ordinary invocation on
+actuals, with the existing reached-write and terminal-receipt projection. -/
+theorem effect_savedDiscard {scope : Source.Scope} {space : Namespace} {context : CallContext}
+    {name : String} {closure : Function} {arguments : List Core.Module.Functions.Operand}
+    {definition : Core.Closure.Dispatch.Definition Core.Closure.Executor.Body closure.code.layout}
+    (integers : List Int) (bounded : integers.length ≤ 9)
+    (selected : Core.Module.SeededCall.resolveCall space #v[] (.global name)
+      (arguments.map lowerCallOperand) = .ok (.function closure, integers.map .int))
+    (recorded : closure ∈ context.savedPublished) (notFixed : closure ∉ context.published)
+    (resolved : Core.Closure.Dispatch.resolve context.table closure.code = .ok definition)
+    (checked : savedDiscardProfile definition = true) :
+    effect (scope := scope) space context (.call .discard name arguments) .empty =
+      finishGlobalWrites space (
+        let actuals := integers.map fun value => Core.Module.Functions.Operand.literal (.int value)
+        match observeDirectCall space (ordinaryCall space context closure actuals) with
+        | (.ok result, heap) => (acceptObservation .discard name result heap, heap)
+        | (.error error, heap) => (⟨.error error, [], none⟩, heap)) :=
+  Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.effect_savedDiscard
+    integers bounded selected recorded notFixed resolved checked
 
 theorem run_publication {scope : Source.Scope} {space : Namespace} {context : CallContext}
     {name : String} {function : TopFunction} {rest : List (Instruction scope)}
@@ -680,16 +701,28 @@ theorem run_publication {scope : Source.Scope} {space : Namespace} {context : Ca
     runInstructionsIn space context (.publish name function :: rest) =
       runInstructionsIn (space.bindGlobal name (.function function.closure))
         { context with published := function.closure :: context.published } rest :=
-  by simp [runInstructionsIn, effectWithLists, effect, resolved, fixed]
+  by simp [runInstructionsIn, effectWithLists, effect, CallContext.recordPublication, resolved, fixed]
+
+theorem run_publication_saved {scope : Source.Scope} {space : Namespace} {context : CallContext}
+    {name : String} {function : TopFunction} {rest : List (Instruction scope)}
+    {definition : Core.Closure.Dispatch.Definition Core.Closure.Executor.Body function.ref.layout}
+    (resolved : Core.Closure.Dispatch.resolve context.table function.ref = .ok definition)
+    (saved : definition.savedPositionals.isSome = true)
+    (checked : savedDiscardProfile definition = true) :
+    runInstructionsIn space context (.publish name function :: rest) =
+      runInstructionsIn (space.bindGlobal name (.function function.closure))
+        { context with savedPublished := function.closure :: context.savedPublished } rest :=
+  by simp [runInstructionsIn, effectWithLists, effect, CallContext.recordPublication, resolved, saved, checked]
 
 theorem run_publication_saved_refused {scope : Source.Scope} {space : Namespace} {context : CallContext}
     {name : String} {function : TopFunction} {rest : List (Instruction scope)}
     {definition : Core.Closure.Dispatch.Definition Core.Closure.Executor.Body function.ref.layout}
     (resolved : Core.Closure.Dispatch.resolve context.table function.ref = .ok definition)
-    (saved : definition.savedPositionals.isSome = true) :
+    (saved : definition.savedPositionals.isSome = true)
+    (refused : savedDiscardProfile definition = false) :
     runInstructionsIn space context (.publish name function :: rest) =
       ⟨space, .error .unsupported, [], context.heap, Core.Module.ListHeap.empty⟩ :=
-  by simp [runInstructionsIn, effectWithLists, effect, resolved, saved]
+  by simp [runInstructionsIn, effectWithLists, effect, resolved, saved, refused]
 
 theorem run_publication_fault {scope : Source.Scope} {space : Namespace} {context : CallContext}
     {name : String} {function : TopFunction} {rest : List (Instruction scope)} {error : Core.Closure.Dispatch.Failure}

@@ -129,11 +129,11 @@ def main():
                           'override_i_false', 'both_overrides')
         for label in saved_controls:
             row = rows[label]
-            assert row['seeded_error'].endswith('.ModuleFailure.unsupported'), (label, row)
-            assert row['seeded_bindings']['f'] is None and row['seeded_bindings']['after'] is None, (label, row)
-            assert row['seeded_calls'] == row['seeded_heap'] == [], (label, row)
-            assert row['bindings']['f'] == 'function'
+            assert row['seeded_bindings'] == row['bindings'] and row['bindings']['f'] == 'function', (label, row)
+            assert diagnostic(row['seeded_error']) == diagnostic(row['error']), (label, row)
+            assert row['seeded_heap'] == row['heap'] == [], (label, row)
             assert row['entries'] == ([] if label in ('pin_1', 'pin_2') else [0])
+            assert row['seeded_calls'] == ([['f', row['error'] is None]] if row['entries'] else []), (label, row)
 
         for label, row in rows.items():
             if label.startswith('refuse_'):
