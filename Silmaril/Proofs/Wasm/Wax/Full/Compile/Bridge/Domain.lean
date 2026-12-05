@@ -206,6 +206,7 @@ theorem exists_toCoreInstr_lt : ∀ (n : Nat) (t : Target.BInstr), sizeOf t < n 
         (by have := List.sizeOf_lt_of_mem hj; omega)
     cases t
     case ifAnnotation c _ _ => exact (c : Empty).elim
+    case sugar w _ _ => exact (w : Empty).elim
     case block lb bt b =>
       cases lb
       simp only [toCoreInstr, inCore, exists_bind_ok, ok_eq_ok, exists_eq', and_true,

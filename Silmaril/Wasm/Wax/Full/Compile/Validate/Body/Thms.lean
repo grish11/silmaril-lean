@@ -31,6 +31,7 @@ open Target
 theorem covered_all (i : BInstr) : covered i = true := by
   cases i
   case ifAnnotation c _ _ => exact (c : Empty).elim
+  case sugar w _ _ => exact (w : Empty).elim
   all_goals rfl
 
 theorem uncovered?_eq_none (b : List BInstr) : uncovered? b = none := by

@@ -385,8 +385,8 @@ def plain : TInstr → Except String String
   | .f32DemoteF64 => pure "f32.demote_f64" | .f64PromoteF32 => pure "f64.promote_f32"
   | .externConvertAny => pure "extern.convert_any"
   | .anyConvertExtern => pure "any.convert_extern"
-  | .block .. | .loop .. | .if .. | .tryTable .. | .try .. | .hinted .. | .ifAnnotation .. =>
-    throw "not a plain instruction"
+  | .block .. | .loop .. | .if .. | .tryTable .. | .try .. | .hinted .. | .ifAnnotation ..
+  | .sugar .. => throw "not a plain instruction"
 
 /-- One output line: an indentation depth and its text. -/
 structure Line where
@@ -519,6 +519,15 @@ def cond : Text.Cond → String
   | .not c => paren ["not", cond c]
   | .cmp op a b => paren [cmpOp op, cond a, cond b]
 
+/-- A Wax notation as upstream's Wax WAT prints it (`String`, `Char` in `output.ml`):
+`(@string $t? "…" …)` with each part escaped as a string literal, `(@char "c")` with the
+character's UTF-8 encoding escaped. -/
+def sugarDoc : Sugar TIdx → Doc
+  | .string ty parts =>
+    .list (" ".intercalate ("@string" :: (ty.map idx).toList))
+      (parts.map fun p => .atom (quoteBytes ⟨p.toArray⟩))
+  | .char c => .atom (paren ["@char", quote (String.singleton c)])
+
 mutual
 
 /-- The flat lines of one instruction at depth `d`, counted from column 0. -/
@@ -546,7 +555,8 @@ def instrLines (d : Nat) : TInstr → Except String (List Line)
   | .hinted h i => do
     let annots ← hintAnnotations h
     match i with
-    | .block .. | .loop .. | .if .. | .tryTable .. | .try .. | .hinted .. | .ifAnnotation .. =>
+    | .block .. | .loop .. | .if .. | .tryTable .. | .try .. | .hinted .. | .ifAnnotation ..
+    | .sugar .. =>
       pure (annots.map (⟨d, ·⟩) ++ (← instrLines d i))
     | _ => do
       -- The hinted instruction is one unit after its annotations: it stays on their line
@@ -560,6 +570,7 @@ def instrLines (d : Nat) : TInstr → Except String (List Line)
       else if col + annLine.length ≤ margin then
         pure (⟨d, annLine⟩ :: fillLines d bare)
       else pure (fillLines d (annots ++ bare))
+  | .sugar _ f _ => pure ((sugarDoc f).lines d)
   | .ifAnnotation c th el => do
     -- `If_annotation` in `output.ml`: each branch's instructions as compact items, a
     -- nested conditional as a nested compact list.

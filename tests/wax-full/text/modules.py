@@ -473,6 +473,33 @@ def layout(wax):
     return ok
 
 
+SUGAR_TESTS = "Silmaril/Wasm/Wax/Full/Compile/Wat/SugarTests.lean"
+SUGAR = [("defaultType", "strings/default_type.wax"), ("expectedType", "strings/expected_type.wax"),
+         ("wideFromBytes", "strings/wide_from_bytes.wax"),
+         ("globalString", "strings/global_string.wax"), ("chars", "strings/chars.wax")]
+
+
+def notations(wax):
+    """13. `Wat.SugarTests` (constructed IR): the Wax WAT expectations are `--unfold`, the
+    plain ones `--unfold --desugar`, the bytes the reference binary (comment and blank lines
+    dropped from both WAT forms)."""
+    lean = open(SUGAR_TESTS).read()
+    ok = True
+    for name, case in SUGAR:
+        path = "tests/wax-full/cases/" + case
+        with tempfile.TemporaryDirectory() as d:
+            run(wax, path, "-o", d + "/s.wasm")
+            checks = [
+                ("wax", strip_trivia(run(wax, path, "-f", "wat", "--unfold")) == raw_def(lean, name + "Wax")),
+                ("plain", strip_trivia(run(wax, path, "-f", "wat", "--unfold", "--desugar"))
+                 == raw_def(lean, name + "Plain")),
+                ("bytes", read_bytes(d + "/s.wasm").hex() == raw_def(lean, name + "Hex"))]
+        for what, good in checks:
+            print(f"notation {name} {what} {'ok' if good else 'MISMATCH'}")
+            ok &= good
+    return ok
+
+
 def main():
     wax, wasm_tools, lean_file = sys.argv[1:4]
     lean = open(lean_file).read()
@@ -529,6 +556,7 @@ def main():
     ok &= conditionals(wax, lean)
     ok &= statement_guards(wax, os.environ.get("WAX_CANDIDATE"))
     ok &= layout(wax)
+    ok &= notations(wax)
     sys.exit(0 if ok else 1)
 
 

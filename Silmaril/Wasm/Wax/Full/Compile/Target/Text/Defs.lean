@@ -82,6 +82,7 @@ abbrev Spelling.text : Spelling where
   Const := TConst
   V128 := TV128
   Cond := Text.Cond
+  TextOnly := Unit
 
 /-- Instructions of the text instance. -/
 abbrev TInstr := Instr Spelling.text

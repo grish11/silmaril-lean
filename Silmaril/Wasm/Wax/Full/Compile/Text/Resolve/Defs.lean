@@ -452,6 +452,7 @@ def plain (env : Env) (ls : Labels) : TInstr → Except String BInstr
   | .externConvertAny => pure .externConvertAny
   | .anyConvertExtern => pure .anyConvertExtern
   | .ifAnnotation .. => throw "conditional annotations cannot be emitted to the binary format"
+  | .sugar .. => throw "(@string …)/(@char …) must be expanded first (SugarExpand.expandChecked)"
   | .block .. | .loop .. | .if .. | .tryTable .. | .try .. | .hinted ..
   | .callIndirect .. | .returnCallIndirect .. => throw "not a plain instruction"
 where
