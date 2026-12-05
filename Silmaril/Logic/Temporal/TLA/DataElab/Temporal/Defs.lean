@@ -426,4 +426,15 @@ public def lowerStatement (registry : CheckedRegistry) (externalLevels : Levels.
   let ctx ← checkedContext registry externalLevels signature
   return ⟨← lowerForm (signature := signature) ctx {} maxDepth (site.child .body) body⟩
 
+/-- Lower an anonymous, proof-free theorem expression of at most action level
+at its resolved module unit, as a two-endpoint relation. A proof step such as
+`Inv /\ [Next]_v => Inv'` is projected to such a unit before resolution. Like
+`lowerStatement`, this selects an expression without checking a proof. -/
+public def lowerActionStatement (registry : CheckedRegistry) (externalLevels : Levels.ExternalLevels)
+    (signature : ExternalSignature) (maxDepth : Nat) (site : Site) (fragment : Fragment := .core) :
+    Except Diagnostic (CheckedAction signature fragment) := do
+  let body ← statementBody registry site
+  let ctx ← checkedContext registry externalLevels signature
+  return ⟨← lowerPredicate (signature := signature) ctx {} .action maxDepth (site.child .body) body⟩
+
 end Silmaril.Logic.Temporal.TLA.DataElab.Temporal

@@ -511,8 +511,10 @@ always modality. Induction uses the source square action, so an idle step
 needs equality of `q` alone. Weak fairness is interpreted as part of the
 source specification and the invariant proof needs only the initial and
 step conjuncts. Lean proves satisfaction of the denoted theorem under the
-premises above. The source proof steps, including `PROOF OMITTED`, are
-outside the check, as are queue liveness theorems. The sequence signature
+premises above. That proof is written in Lean over the denotation; the
+source proof tree is checked separately in
+[the QueueSafety proof tree](#queuesafety-proof-tree). Queue liveness
+theorems are outside the check. The sequence signature
 admits `Head`, which the queue does not call. Concatenation, `SubSeq` and
 recursion remain outside this signature profile; the first two have the
 [parsed-body profile](#concatenation-and-subseq).
@@ -536,6 +538,77 @@ project policy.
 It runs in `make check` with the library, sequence profile or DataElab
 temporal targets.
 [Gate](../../tests/semantics/tla-sequence-source/check.py) · [Axiom policy](../../policy.toml)
+
+### QueueSafety proof tree
+
+The same Lean fixture reads the original proof of `QueueSafety` with the
+opt-in [temporal invariant profile](tla-proof-front-end.md#temporal-invariant-certificates).
+The pinned tree is unchanged:
+
+```
+<1>1. Init => TypeOK                     OBVIOUS
+<1>2. TypeOK /\ [Next]_q => TypeOK'       PROOF OMITTED
+<1>3. QED BY <1>1, <1>2 DEF Spec
+```
+
+**Executable layer.** `TemporalInvariant.extract` finds `Spec` at unit 8,
+whose conjuncts are `Init`, `[][Next]_q` and one fairness conjunct. It checks
+that `<1>1` is `Init => TypeOK` and that `<1>2` is `TypeOK /\ [Next]_q => TypeOK'`
+with `Next` and subscript `q`, and that QED cites both steps and `DEF Spec`.
+It records the leaves `<1>1 OBVIOUS` and `<1>2 OMITTED`, so `<1>2` is
+unresolved. `Plan.project` keeps units 0–9, removes the proof from unit 9 and
+appends the two assertions as units 10 and 11. The resolver binds `Init`,
+`Next`, `TypeOK`, `Spec` and `q` there to the same declarations as in the
+statement. `lowerStatement` lowers unit 9 and `<1>1`, and the new
+`lowerActionStatement` lowers the action-level `<1>2`. The parts the steps
+share with the statement are compared after lowering and quoting.
+
+**Kernel layer.** The quoted statement and steps form a
+`TemporalInvariant.Decomposition`. Its equalities hold by `rfl`: `<1>1` is
+`init ⇒ invariant` and `<1>2` is
+`invariant ∧ [next]_observation ⇒ primed`, with the same predicates as in
+`Spec => []TypeOK`. The lowered statement is the `lowered.safety` denoted by
+the manual proof above (`original_statement`).
+
+- **Intact tree.** Its leaves are `[("1", OBVIOUS), ("2", OMITTED)]`, so it
+  has no `Certificate` (`original_not_admitted`).
+  `original_of_preservation` states what remains: the statement follows by
+  the generic rule from the `<1>2` obligation over the lowered predicates.
+  The `<1>1` evidence and the `TypeOK'` transport are supplied.
+- **Proof-complete variant.** The only change is the `<1>2` leaf, edited in
+  memory to `BY DEF TypeOK, Next, Enqueue, Dequeue`. Its `Certificate` has
+  `admitted := rfl`, and `certifiedQueueSafety` proves the same lowered
+  statement by `Certificate.sound` under the hypotheses of `queueSafety`.
+  - The `OBVIOUS` leaf's evidence reuses `init_establishes` and
+    `invariant_typeOK`.
+  - The `BY` leaf's evidence reuses `next_preserves`, plus the new
+    `typeOK_tuple`: a queue satisfying `TypeOK` is a tuple. `TypeOK'` is
+    `TypeOK` at the successor by `Iff.rfl`.
+  - The gate follows this file's declarations transitively and fails if
+    `certifiedQueueSafety` reaches `queueSafety` or `spec_entails_typeOK`.
+
+Supplied evidence proves the propositional reading of each admitted step
+over the lowered predicates. The profile does not check that `OBVIOUS` or
+`BY DEF …` would succeed in TLAPS.
+
+| Control | Layer | Expected verdict |
+| --- | --- | --- |
+| `<1>2` deleted, QED `BY <1>1 DEF Spec` | extraction | `missingPreservationStep` |
+| `<1>1` deleted | extraction | `missingInitialStep` |
+| `=> TypeOK` without prime | extraction | `preservationShape` |
+| `[Dequeue]_q` | extraction; lowering | `actionMismatch`; `<1>2 Next` differs |
+| `[Next]_Capacity` | extraction; lowering | `subscriptMismatch`; `<1>2 subscript` differs |
+| `Init /\ [Next]_q => TypeOK'` | extraction; lowering | `invariantMismatch`; `<1>2 TypeOK` differs |
+| `=> Init'` | extraction | `invariantMismatch` |
+| `<1>1. TypeOK => TypeOK` | extraction | `initialMismatch` |
+| QED without `DEF Spec`, without `<1>2`, or `OBVIOUS` | extraction | `qedDefinition`, `qedCitation` |
+| a second initial step | extraction | `extraStep` |
+| `<1>2` proved by a nested `<2>1. QED OBVIOUS` | leaf status | extracted, `<1>2` unresolved |
+| steps swapped | leaf status | extracted, `<1>2` unresolved |
+| `<1>2 OBVIOUS` | leaf status | extracted, admitted |
+
+The lowering controls substitute the edited `<1>2` assertion after
+extraction, so they test the lowered comparison without the name checks.
 
 ## WriteThroughCache enqueue actions
 

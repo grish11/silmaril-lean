@@ -8,7 +8,9 @@ select a nullary source definition by its resolved `BindingId` with
 relation. Each entry checks levels on the supplied registry before lowering.
 A constant or state predicate is also a formula. A raw action is rejected
 in a formula position. `lowerStatement` selects an anonymous, proof-free
-theorem expression at its resolved module-unit site. Each selector uses
+theorem expression at its resolved module-unit site, and
+`lowerActionStatement` selects one of at most action level as a two-endpoint
+relation, such as a projected proof step `Inv /\ [Next]_v => Inv'`. Each selector uses
 the core data fragment by default and also accepts `.collections` with the
 matching collection interpretation. `lowerState`, `lowerAction` and
 `lowerFormula` also take `composition := true` to admit

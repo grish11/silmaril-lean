@@ -1076,10 +1076,67 @@ THEOREM Uncited == E = 3
 ====
 ```
 
+## Temporal invariant certificates
+
+`Silmaril.Logic.Temporal.TLA.ProofFrontEnd.TemporalInvariant` is a separate,
+opt-in profile for one temporal proof shape, the invariance pattern of
+TLA+2 §§7.7–8:
+
+```
+THEOREM T == Spec => []Inv      \* Spec == /\ Init /\ [][Next]_v /\ …
+<1>a. Init => Inv               <leaf>
+<1>b. Inv /\ [Next]_v => Inv'   <leaf>
+<1>c. QED BY <1>a, <1>b DEF Spec
+```
+
+It does not change `prepare` or the constant-level profile above.
+[Definitions](../../Silmaril/Logic/Temporal/TLA/ProofFrontEnd/TemporalInvariant/Defs.lean) ·
+[Rule](../../Silmaril/Logic/Temporal/TLA/ProofFrontEnd/TemporalInvariant/Thms.lean) ·
+[Inline extraction checks](../../Silmaril/Logic/Temporal/TLA/ProofFrontEnd/TemporalInvariant/Examples.lean)
+
+- **Executable parsing and extraction.** `extract source name` is a pure
+  function on the parsed module. It returns a `Plan`: the theorem and `Spec`
+  units, the names `Init`, `Inv` and `Next`, the subscript variables, both
+  steps with their assertions and leaves, and the QED leaf. It compares names
+  as written. The diagnostics cover wrong initial, invariant, action and
+  subscript names, an unprimed consequent, a missing or extra step, QED
+  without both step citations or without `DEF Spec`, a `Spec` that is not a
+  junction list, and other statement shapes. `Plan.unresolved` lists `OMITTED`,
+  missing and nested leaves. `Plan.project` appends both assertions as
+  anonymous theorems after the original units, ready for resolution, and
+  `DataElab.Temporal.lowerStatement` or `lowerActionStatement` lowers them.
+  Quoting the lowered terms into Lean is the caller's executable step.
+- **Kernel-checked transport.** A `Decomposition statement initialStep preserveStep`
+  states, as equalities between lowered terms, that the steps use the
+  statement's initial predicate, invariant, action and observation.
+  `Decomposition.sound` derives the lowered statement in every behavior from
+  three `Obligations`, using `Formula.spec_invariant`:
+  - `initial`: `init → inv`.
+  - `preserve`: `inv ∧ [next]_v → primed`.
+  - `prime`: `primed → inv` at the successor.
+  A `Certificate` adds the source leaves and requires all of them to be
+  admitted, so a tree with `OMITTED` has a decomposition but no certificate.
+- **Reading of the leaves.** The obligations are propositional readings of
+  each assertion's lowered components under the Boolean `holds` of the
+  interpretation. A leaf is admitted by its kind (`OBVIOUS` or `BY`). The
+  certificate needs Lean evidence for each admitted leaf. It does not check
+  the leaf as TLA+ reasoning.
+
+Outside this profile:
+- other temporal rules (WF/SF, leads-to, `INSTANCE`d temporal theorems);
+- nested proofs and `ASSUME … PROVE` steps;
+- a `Spec` written with infix `/\`;
+- general TLAPS backends.
+
+The pinned BoundedQueue tree and its controls are described in
+[QueueSafety proof tree](tla-sequences.md#queuesafety-proof-tree).
+
 ## Verification
 
 ```sh
 lake build --wfail +Silmaril.Logic.Temporal.TLA.ProofFrontEnd.Examples
+lake build --wfail +Silmaril.Logic.Temporal.TLA.ProofFrontEnd.TemporalInvariant.Examples
+python3 -I tests/semantics/tla-sequence-source/check.py
 ```
 
 The parsed examples cover exact matching, chained rule applications, both
