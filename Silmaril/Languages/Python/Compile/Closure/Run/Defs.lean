@@ -48,6 +48,10 @@ inductive OperandTranslation {layout : Layout} : Body.Expr layout → Operand la
   | stockObjectNe {left right lhs rhs}
       (first : NameReadTranslation left lhs) (second : NameReadTranslation right rhs) :
       OperandTranslation (.stockObjectNe left right) (.stockObjectNe lhs rhs)
+  | eqTextSlot (slot : Core.Closure.Slot layout) (right : Core.Text) :
+      OperandTranslation (.eqText (.read slot) right) (.eqText (.slot slot) right)
+  | eqTextGlobal (name : Source.Name) (right : Core.Text) :
+      OperandTranslation (.eqText (.globalName name) right) (.eqText (.global name) right)
   | eqIntSlot (slot : Core.Closure.Slot layout) (right : Int) :
       OperandTranslation (.eqInt (.read slot) right) (.eqInt (.slot slot) right)
   | eqIntGlobal (name : Source.Name) (right : Int) :
@@ -78,6 +82,8 @@ def operand? {layout : Layout} : (source : Body.Expr layout) →
     let lhs ← nameRead? left
     let rhs ← nameRead? right
     return ⟨.stockObjectNe lhs.val rhs.val, .stockObjectNe lhs.property rhs.property⟩
+  | .eqText (.read slot) right => some ⟨.eqText (.slot slot) right, .eqTextSlot slot right⟩
+  | .eqText (.globalName name) right => some ⟨.eqText (.global name) right, .eqTextGlobal name right⟩
   | .eqInt (.read slot) right => some ⟨.eqInt (.slot slot) right, .eqIntSlot slot right⟩
   | .eqInt (.globalName name) right => some ⟨.eqInt (.global name) right, .eqIntGlobal name right⟩
   | .add left right => do
@@ -242,7 +248,7 @@ def classPlan? {layout : Layout} (source : Class.Plan layout (Body.Expr layout))
     Option (Class.Plan layout (Operand layout)) := do
   let bases ← source.bases.mapM (Class.BasePart.mapM fun base => (argument? base).map Subtype.val)
   let metaclass ← source.metaclass.mapM fun source => (argument? source).map Subtype.val
-  return ⟨source.name, bases, source.assignments, source.method, metaclass⟩
+  return ⟨source.name, bases, source.assignments, source.method, metaclass, source.prepareKeywords⟩
 
 def mutation? {layout : Layout} :
     Class.Mutation (Body.Expr layout) → Option (Class.Mutation (Operand layout))

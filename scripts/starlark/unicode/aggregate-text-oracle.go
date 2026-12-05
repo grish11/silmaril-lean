@@ -56,7 +56,7 @@ func main() {
 	field := `(["x"],)`
 	require(value(gs, "fields") == field+"|"+field && value(gs, "brace") == field+"|"+field+"|"+field,
 		"unexpected Go field spellings")
-	fmt.Printf("Go-only field audit: %s; %s\n", value(gs, "fields"), value(gs, "brace"))
+	fmt.Printf("Field audit: %s; %s\n", value(gs, "fields"), value(gs, "brace"))
 
 	const arity = "str: got 2 arguments, want exactly 1"
 	for _, name := range strings.Fields(read(dir, "faults.txt")) {
@@ -88,10 +88,6 @@ func main() {
 		case "quote_work":
 			quoted := `"` + strings.Repeat("a", 65536) + `"`
 			want = "[" + strings.Repeat(quoted+", ", 4) + quoted + "]"
-		case "percent_deferred":
-			want = "[0.0]"
-		case "brace_deferred":
-			want = "(0.0,)"
 		default:
 			panic("unexpected checked fault fixture: " + name)
 		}
