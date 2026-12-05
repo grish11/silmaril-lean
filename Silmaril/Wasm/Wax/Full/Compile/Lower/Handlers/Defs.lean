@@ -246,4 +246,37 @@ def lower? (ret : Ret) (i : TypedInstr) : Option (LowerM (List TInstr)) :=
 
 end
 
+/-! ## Reading immediates back
+
+Used to state that the immediate mapping loses nothing but source locations
+(`Lower.Handlers.Thms`). -/
+
+/-- A name read back from a symbolic index, at no location. -/
+def readId : TIdx → Option Ident
+  | .id s => some ⟨s, ⟨0, 0⟩⟩
+  | .num _ => none
+
+def readCatch : Target.Catch Spelling.text → Option Catch
+  | .catch t l => return .catch (← readId t) (← readId l)
+  | .catchRef t l => return .catchRef (← readId t) (← readId l)
+  | .catchAll l => return .catchAll (← readId l)
+  | .catchAllRef l => return .catchAllRef (← readId l)
+
+def readOn : Target.OnClause Spelling.text → Option OnClause
+  | .onLabel t l => return .onLabel (← readId t) (← readId l)
+  | .onSwitch t => return .onSwitch (← readId t)
+
+/-- An identifier with its location dropped. -/
+def eraseId (x : Ident) : Ident := ⟨x.desc, ⟨0, 0⟩⟩
+
+def eraseCatch : Catch → Catch
+  | .catch t l => .catch (eraseId t) (eraseId l)
+  | .catchRef t l => .catchRef (eraseId t) (eraseId l)
+  | .catchAll l => .catchAll (eraseId l)
+  | .catchAllRef l => .catchAllRef (eraseId l)
+
+def eraseOn : OnClause → OnClause
+  | .onLabel t l => .onLabel (eraseId t) (eraseId l)
+  | .onSwitch t => .onSwitch (eraseId t)
+
 end Silmaril.Wasm.Wax.Full.Lower.Handlers
