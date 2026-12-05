@@ -39,16 +39,16 @@ def arithProfile : Profile := ⟨oldSignature, true, some plus⟩
 
 variable {S : Signature} {scope : List Name}
 
-abbrev oldTerm {raw : Raw} (c : Checked S scope raw) : Option (Term oldSignature scope.length) :=
+def oldTerm {raw : Raw} (c : Checked S scope raw) : Option (Term oldSignature scope.length) :=
   oldTermWith arithProfile c
 
-abbrev oldArgs {args : RawArgs} (c : CheckedArgs S scope args) :
+def oldArgs {args : RawArgs} (c : CheckedArgs S scope args) :
     Option (Fin args.arity → Term oldSignature scope.length) :=
   oldArgsWith arithProfile c
 
 /-- Lower a body with a BINARY-+ context. A caller using ENDP must establish its logical complement
 law for CONSP, as for `Translated.Recursive.lowerBody`. -/
-abbrev lowerBody (members : Signature) {raw : Raw} (c : Checked S scope raw) :
+def lowerBody (members : Signature) {raw : Raw} (c : Checked S scope raw) :
     Option (Recursive.Body oldSignature members scope.length) :=
   lowerBodyWith arithProfile members c
 

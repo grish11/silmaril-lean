@@ -1,9 +1,16 @@
 module
 
 import Silmaril.Logic.ACL2.Translated.RecursiveArith.Upstream.Thms
+import Silmaril.Logic.ACL2.Translated.Recursive.Thms
 
 namespace Silmaril.Logic.ACL2.Translated.RecursiveArith.Upstream
 
+#print axioms Translated.Recursive.oldTerm_integer
+#print axioms Translated.Recursive.lowerBody_integer
+#print axioms Translated.Recursive.oldTerm_binaryAdd
+#print axioms Translated.Recursive.lowerBody_binaryAdd
+#print axioms Translated.Recursive.oldTermWith_integer
+#print axioms Translated.Recursive.lowerBodyWith_binaryAdd
 #print axioms existing_lowering_rejects
 #print axioms fresh
 #print axioms accepted

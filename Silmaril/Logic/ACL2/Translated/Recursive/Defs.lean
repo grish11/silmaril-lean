@@ -101,15 +101,15 @@ def lowerBodyWith (members : Signature) :
 /-! The pure CDR-recursive profile, under its original names. -/
 
 /-- Project the old terms of the pure CDR-recursive profile. -/
-abbrev oldTerm {raw : Raw} (c : Checked S scope raw) : Option (Term Signature.empty scope.length) :=
+def oldTerm {raw : Raw} (c : Checked S scope raw) : Option (Term Signature.empty scope.length) :=
   oldTermWith listProfile c
 
-abbrev oldArgs {args : RawArgs} (c : CheckedArgs S scope args) :
+def oldArgs {args : RawArgs} (c : CheckedArgs S scope args) :
     Option (Fin args.arity → Term Signature.empty scope.length) :=
   oldArgsWith listProfile c
 
 /-- Lower a body of the pure CDR-recursive profile: no integers and no BINARY-+. -/
-abbrev lowerBody (members : Signature) {raw : Raw} (c : Checked S scope raw) :
+def lowerBody (members : Signature) {raw : Raw} (c : Checked S scope raw) :
     Option (ACL2.Recursive.Body Signature.empty members scope.length) :=
   lowerBodyWith listProfile members c
 

@@ -103,9 +103,18 @@ declares only BINARY-+.
 
 ## Not covered
 
-- Other arithmetic contexts.
+- Arithmetic other than BINARY-+. The profile adds only quoted integers and
+  BINARY-+; any other arithmetic call still does not lower.
 - A generic lowering soundness theorem: the source equation is proved per
   definition, as for TRUE-LISTP, BINARY-APPEND and SIL-COPY.
+- A global proof that the pure-profile wrappers equal the previous
+  definitions on every input. Lean cannot generate equation lemmas for these
+  overlapping dependent matches; the previous definitions had the same
+  limitation. Preservation rests on three things:
+  - the case-by-case construction;
+  - the pinning theorems in `Translated/Recursive/Thms`;
+  - the TRUE-LISTP, BINARY-APPEND and SIL-COPY regression modules,
+    re-elaborated from source.
 - Mutual recursion, and recursion on more than one argument.
 
 ## Reproduce
