@@ -20,10 +20,10 @@ meta import Silmaril.Wasm.Tools.Print.Defs
    exceptions, SIMD and relaxed SIMD, bulk memory, 64-bit memories, every element and
    data mode): again the same bytes as `Binaryen.Exe`, and the certified decoder reads
    them back (`encodeChecked`).
-3. **Layouts.** A target module with names, import groups, a written default table
-   initializer, compilation priorities and `target_features` projects to a Core module
-   and a layout that rebuild the same module (same writer bytes), and the compact-import
-   decoder reads its bytes as the projection.
+3. **Metadata and encoding.** A target output with names, compact-import groups, a
+   written default table initializer, compilation priorities and `target_features`: its
+   payload projects to a Core module and a layout that rebuild the same output bytes,
+   and the compact-import decoder reads those bytes as the projection.
 4. **Validator and text.** The certified validator accepts the projected modules, and
    `Tools.Print` prints them with a certified read-back.
 5. **Instructions.** Every opcode-only target instruction family, projected and embedded
@@ -168,53 +168,66 @@ module. -/
     | .error _ => false
   | .error _ => false
 
-/-! ## 3. Layouts -/
+/-! ## 3. Metadata and encoding beside the bridge -/
 
 open Target in
-/- A target module in the Core subset with every kind of layout information. -/
-def withLayout : Target.Module where
-  types := [#[(none, { typ := .func ⟨#[], #[]⟩, supertype := none, final := true })]]
-  imports := [.group1 "env" [("a", .func false 0), ("b", .global ⟨false, .i32⟩)],
-    .single ⟨"js", "mem", .memory { min := 1, max := some 3 }⟩,
-    .group2 "env" (.func false 0) ["c", "d"]]
-  functions := [0, 0]
-  tables := [{ type := ⟨{ min := 1, max := none }, ⟨true, .func⟩⟩, init := some [.refNull .func] }]
-  code := [{ locals := [.i32, .i32, .f64], body := [.call 0, .nop], priority := some ⟨3, some 1⟩ },
-    { locals := [], body := [.globalGet 0, .drop] }]
-  exports := [⟨"run", .func, 4⟩]
-  names := { module := some "m", functions := [(4, "run"), (0, "a")], locals := [(4, [(0, "x")])] }
-  targetFeatures := [(0x2B, "bulk-memory")]
+def layoutTable : Target.Table :=
+  { type := ⟨{ min := 1, max := none }, ⟨true, .func⟩⟩, init := some [.refNull .func] }
 
-/- The projection and its layout rebuild a module with the same bytes. -/
-#guard match toCoreModule withLayout with
+def layoutNames : Target.Names :=
+  { module := some "m", functions := [(4, "run"), (0, "a")], locals := [(4, [(0, "x")])] }
+
+open Target in
+/- A target output whose payload is in the Core subset, with metadata (names, a
+compilation priority, `target_features`), compact-import grouping, and a written default
+table initializer. -/
+def withLayout : Target.Output where
+  payload := {
+    types := [#[(none, { typ := .func ⟨#[], #[]⟩, supertype := none, final := true })]]
+    imports := [⟨"env", "a", .func false 0⟩, ⟨"env", "b", .global ⟨false, .i32⟩⟩,
+      ⟨"js", "mem", .memory { min := 1, max := some 3 }⟩,
+      ⟨"env", "c", .func false 0⟩, ⟨"env", "d", .func false 0⟩]
+    functions := [0, 0]
+    tables := [layoutTable]
+    code := [{ locals := [.i32, .i32, .f64], body := [.call 0, .nop] },
+      { locals := [], body := [.globalGet 0, .drop] }]
+    exports := [⟨"run", .func, 4⟩] }
+  metadata := {
+    names := layoutNames
+    targetFeatures := [(0x2B, "bulk-memory")]
+    code := [(0, { priority := some ⟨3, some 1⟩ })] }
+  encoding := { importGroups := [.byModule 2, .single, .byModuleAndDesc 2] }
+
+/- The projection and its layout rebuild the payload; with the same metadata and
+encoding the output has the same bytes. -/
+#guard match toCoreModule withLayout.payload with
   | .ok (m, l) => match toTargetModule m l with
-    | .ok t => bytesOf (Full.Binary.moduleBytes t) == bytesOf (Full.Binary.moduleBytes withLayout)
-        && !(bytesOf (Full.Binary.moduleBytes withLayout)).isEmpty
+    | .ok t => bytesOf (Full.Binary.outputBytes { withLayout with payload := t }) ==
+          bytesOf (Full.Binary.outputBytes withLayout)
+        && !(bytesOf (Full.Binary.outputBytes withLayout)).isEmpty
     | .error _ => false
   | .error _ => false
 
-/- The layout records the groups, the written table initializer and the priorities. -/
-#guard match toCoreModule withLayout with
-  | .ok (m, l) => l.imports == [.group1 "env" 2, .single, .group2 "env" (.func false 0) 2]
-      && l.tableInit == [false] && l.priorities.map (·.isSome) == [true, false]
-      && m.imports.length == 5 && m.funcs.length == 2
+/- The layout records the written table initializer. -/
+#guard match toCoreModule withLayout.payload with
+  | .ok (m, l) => l.tableInit == [false] && m.imports.length == 5 && m.funcs.length == 2
   | .error _ => false
 
-/- The compact-import decoder reads the Wax writer's bytes as the Core projection; the
-name, priority and feature sections are custom sections it skips. -/
-#guard match toCoreModule withLayout, Full.Binary.moduleBytes withLayout with
+/- The compact-import decoder reads the output's bytes as the Core projection. Name,
+priority and feature sections are custom sections, which it skips. -/
+#guard match toCoreModule withLayout.payload, Full.Binary.outputBytes withLayout with
   | .ok (m, _), .ok b => match Binary.Core.CompactImports.Decode.decodeModule b with
     | .ok m' => moduleEq m m'
     | .error _ => false
   | _, _ => false
 
-/- The plain decoder does not read the compact import section, so `encodeChecked`
-reports it rather than passing it. -/
-#guard !isOk (encodeChecked withLayout)
+/- Without the compact-import encoding, `encodeChecked` reads the payload back with the
+certified decoder. -/
+#guard isOk (encodeChecked withLayout.payload)
 
 /- With the plain layout, a default table initializer is not written (as Binaryen.Exe
 writes it); with `tableInit = [false]` it is, and both project to the same Core module. -/
-#guard match toCoreModule withLayout with
+#guard match toCoreModule withLayout.payload with
   | .ok (m, l) => match toTargetModule m { l with tableInit := [true] } with
     | .ok t => (t.tables.map (·.init.isNone)) == [true]
         && (match toCoreModule t with | .ok (m', _) => moduleEq m m' | .error _ => false)
@@ -223,7 +236,7 @@ writes it); with `tableInit = [false]` it is, and both project to the same Core 
 
 /-! ## 4. Validator and text -/
 
-#guard (validateCore? withLayout).isSome
+#guard (validateCore? withLayout.payload).isSome
 #guard match toTarget sample with
   | .ok t => (validateCore? t).isSome
   | .error _ => false
@@ -322,7 +335,7 @@ def contType : Target.BSubType := { typ := .cont 0, supertype := none, final := 
 
 /- Module-level rejections. -/
 open Target in
-#guard !isOk (toCoreModule { imports := [.single ⟨"m", "f", .func true 0⟩] })
+#guard !isOk (toCoreModule { imports := [⟨"m", "f", .func true 0⟩] })
   && !isOk (toCoreModule { memories := [{ min := 1, max := none, shared := true }] })
   && !isOk (toCoreModule { memories := [{ min := 1, max := none, pageSizeLog2 := some 0 }] })
   && !isOk (toCoreModule { data := [⟨⟨#[]⟩, .declare⟩] })
@@ -332,8 +345,7 @@ open Target in
 
 /- Layouts that do not match the module are rejected. -/
 #guard !isOk (toTargetModule sample {})
-  && !isOk (toTargetModule sample { Layout.plain sample with imports := [.group1 "js" 1] })
-  && !isOk (toTargetModule rich { Layout.plain rich with tableInit := [true, true] })
+  && !isOk (toTargetModule rich { tableInit := [true, true] })
 
 end
 
