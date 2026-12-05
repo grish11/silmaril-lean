@@ -636,18 +636,15 @@ The full compiler does the same for module-level and statement-level conditional
     differential gap where upstream's own stitched output is invalid. Examples: a
     function or an alias with different types per branch used outside them
     (`cond/owner/fn_sig.wax`, `glob.wax`), which upstream rejects.
-  - **The reasons name what is missing.** With the owner plan, branch selection follows
-    upstream's owner runs. An invalid combined output is then reported as "with
-    upstream's owner plan; the combined lowering is not shown to equal upstream's
-    stitched output (the acceptance guard compares with isolated lowerings, not owner
-    runs)". Owner replay now covers the stack, locals and rolling globals of function
-    bodies, so the remaining gap the message names is the acceptance guard. A refused
-    valid
-    one is reported as "built with upstream's owner plan, differs in a configuration
-    from that configuration's own lowering; the acceptance guard compares with isolated
-    lowerings, not owner runs". Without the plan, both say "owner-run selection is not
-    implemented". `Pipeline.Tests` and `stitch.py` pin both forms exactly. Acceptance is
-    unchanged.
+  - **The reasons name what is missing.** With the owner plan, an invalid combined
+    output is reported as "with upstream's owner plan; only configurations typed on their
+    own reject, so this is not decided". A failure of the combined output is never
+    decisive, with or without the plan. A valid output that the owner-run parity refuses
+    is reported as "does not match its owner runs: …". One where the parity could not be
+    checked, and the isolated guard refuses, is reported as "could not be checked against
+    its owner runs (…), and differs in a configuration from that configuration's own
+    lowering". Without the plan, the messages say "owner-run selection is not
+    implemented". `Pipeline.Tests` and `stitch.py` pin the forms exactly.
   - **A valid combined output is not a correctness claim.** It is accepted only when two
     further checks pass:
     1. a syntactic heuristic (`Pipeline.heuristicAdmits`, not a checked criterion) admits
@@ -1138,13 +1135,27 @@ precedence unchanged.
   - features and synthesized fields as the top level's run.
 
   It also says whether the provenance is **complete**. It is not when `reorderGuarded`
-  changed the field order, or when a field was emitted as a conditional the plan does
-  not own (an attribute guard's `(@if …)` export, `then-only.wax`).
+  would move a field (its own test, `reorderGuardedNeeded`, exact and without
+  rendering), or when a field was emitted as a conditional the plan does not own (an
+  attribute guard's `(@if …)` export, `then-only.wax`). Features and synthesized fields
+  are not disqualified: they are covered as top-level pieces and compared field by field
+  with the primary run's reference. The module's name is compared with that reference
+  too.
 - **References.** Each run's reference is the module lowered with `referenceScopes`
   (`partialRef`): the run's chosen sides lowered by it, every other side a hole (empty,
   not lowered), the top level the run's. The lowered run is checked to the end of its
   body, as in the combined lowering. A placeholder takes the place of a statement side
   that has no recording.
+- **Hardened checks** (`checkOwnerParity`).
+  - Every side present in the combined output is checked against its owner's reference
+    even when it is empty: the owner must have lowered that side itself, with the same
+    number of fields. A hole or a side attributed to another run fails, at every level
+    (`descend`).
+  - Statement navigation requires the reference to have selected every ancestor on the
+    path.
+  - `Pipeline.Provenance.Tests` pins empty, foreign and ancestor cases.
+  - `Pipeline.Tests` pins the plan-derived labels at the integration boundary: the
+    provenance of `primary_then`, of each of its run references, and of `siblings`.
 - **Decision.** Every enumerated configuration is first validated, unchanged, and keeps
   its invalidity and error precedence. Then:
   - provenance complete, every reference lowered (at most `parityRunBound`, 256 runs)
@@ -1153,7 +1164,8 @@ precedence unchanged.
     isolated equality would hold;
   - otherwise (incomplete provenance, too many runs, or a reference that cannot be
     lowered, such as a forced run on an inconsistent path): the isolated guard decides
-    as before, so incomplete provenance never accepts by parity.
+    as before, so incomplete provenance never accepts by parity. Its refusal names why
+    the parity was not checked ("could not be checked against its owner runs (…)").
 - **`primary_then`** is accepted with the primary run's `anyref`. `stitch.py` shows
   exact parity with upstream's stitched output: its unresolved tokens in order, and its
   resolved stitched output per assignment, including `p = false`, where upstream's own

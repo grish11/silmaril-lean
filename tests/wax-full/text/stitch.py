@@ -113,15 +113,13 @@ EXPECT_GAP = {
     "fn_sig.wax": (
         'unsupported (module): the combined output is invalid in a configuration (in a configuration '
         'of the conditionals: function 1: type mismatch) after each configuration type-checked on its '
-        "own, with upstream's owner plan; the combined lowering is not shown to equal upstream's "
-        'stitched output (the acceptance guard compares with isolated lowerings, not owner runs), so '
-        'this is not decided (module lane)'),
+        "own, with upstream's owner plan; only configurations typed on their own reject, so this is "
+        'not decided (module lane)'),
     "glob.wax": (
         'unsupported (module): the combined output is invalid in a configuration (in a configuration '
         'of the conditionals: function 0: type mismatch) after each configuration type-checked on its '
-        "own, with upstream's owner plan; the combined lowering is not shown to equal upstream's "
-        'stitched output (the acceptance guard compares with isolated lowerings, not owner runs), so '
-        'this is not decided (module lane)'),
+        "own, with upstream's owner plan; only configurations typed on their own reject, so this is "
+        'not decided (module lane)'),
 }
 
 # fixture -> (its variables, a substring of the reference's error, the candidate's exact

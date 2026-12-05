@@ -221,16 +221,21 @@ def mutuallyExclusive : Guard → Guard → Bool
 def sameGuard (g g' : Guard) : Bool :=
   g.length == g'.length && (g.zip g').all fun ((i, _, b), (j, _, b')) => i == j && b == b'
 
+/-- Whether `reorderGuarded` moves any field: some import follows a definition it does
+not exclude. Exactly when it is false, `reorderGuarded` returns its input unchanged. -/
+def reorderGuardedNeeded (fs : List Text.ModuleField) : Bool :=
+  let flat := (flattenGuarded fs [] 0).1
+  (flat.foldl (fun (defs, need) (g, f) =>
+    if isImportField f then (defs, need || defs.any (!mutuallyExclusive · g))
+    else (if isDefiningField f then g :: defs else defs, need)) ([], false)).2
+
 /-- `reorder_imports` (`src/lib-conversion/to_wasm.ml`): when an import follows a
 definition it does not exclude, the fields are flattened into guarded leaves, imports
 moved before the rest (stably), and runs of leaves with the same guard wrapped back in
 their `(@if …)` nodes. Otherwise the fields are unchanged. -/
 def reorderGuarded (fs : List Text.ModuleField) : List Text.ModuleField :=
   let flat := (flattenGuarded fs [] 0).1
-  let needs := (flat.foldl (fun (defs, need) (g, f) =>
-    if isImportField f then (defs, need || defs.any (!mutuallyExclusive · g))
-    else (if isDefiningField f then g :: defs else defs, need)) ([], false)).2
-  if !needs then fs else
+  if !reorderGuardedNeeded fs then fs else
   let parts := flat.filter (isImportField ·.2) ++ flat.filter (!isImportField ·.2)
   let rec wrap : Guard → List Text.ModuleField → List Text.ModuleField
     | [], fields => fields
@@ -906,11 +911,10 @@ def lowerModuleProv (m : Module Loc) (opts : ModuleOptions := {}) :
   out := out ++ synth
   let feats ← featureAnnotations m
   let reordered := reorderGuarded out
-  -- Provenance is complete only when the order is unchanged; features and synthesized
-  -- fields belong to the top level's run.
-  let sameOrder := reordered.length == out.length &&
-    (reordered.zip out).all fun (a, b) =>
-      (Wat.renderModule .wax { fields := [a] }).toOption == (Wat.renderModule .wax { fields := [b] }).toOption
+  -- Provenance is complete only when `reorderGuarded` leaves the order unchanged (its
+  -- own test, exact, no rendering); features and synthesized fields belong to the top
+  -- level's run and are compared field by field with that run's reference.
+  let sameOrder := !reorderGuardedNeeded out
   let top := C.run
   let prov := feats.map (fun _ => Pipeline.Provenance.Piece.leaf top) ++ st.prov ++
     synth.map (fun _ => Pipeline.Provenance.Piece.leaf top)

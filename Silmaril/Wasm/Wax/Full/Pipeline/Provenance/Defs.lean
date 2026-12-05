@@ -45,7 +45,7 @@ open Target Text
 (`none`: a hole) and the `(@if …)` nodes directly in its content. -/
 inductive StmtNode where
   | node (then_ : Option Nat × List StmtNode) (else_ : Option (Option Nat × List StmtNode))
-  deriving Inhabited, Repr
+  deriving Inhabited, Repr, BEq
 
 /-- The provenance of one text field. -/
 inductive Piece where
@@ -59,7 +59,7 @@ inductive Piece where
   fields' pieces. -/
   | cond (then_ : Option Nat × List Piece) (else_ : Option (Option Nat × List Piece))
   | hole
-  deriving Inhabited, Repr
+  deriving Inhabited, Repr, BEq
 
 /-- A run's reference lowering: its fields and their provenance. -/
 abbrev Reference := List Text.ModuleField × List Piece
@@ -109,8 +109,8 @@ def body? (where_ : String) : Text.ModuleField → Except String (List TInstr)
 
 /-- The side at `address` (each level's node ordinal and side) of a body with statement
 provenance `nodes`: its content, its owner, and its own nodes. -/
-def navigate (where_ : String) (body : List TInstr) (nodes : List StmtNode) (address : List (Nat × Bool)) :
-    Except String (List TInstr × Option Nat × List StmtNode) := do
+def navigate (where_ : String) (run : Nat) (body : List TInstr) (nodes : List StmtNode)
+    (address : List (Nat × Bool)) : Except String (List TInstr × Option Nat × List StmtNode) := do
   let mut cur := body
   let mut ns := nodes
   let mut own : Option Nat := none
@@ -123,6 +123,9 @@ def navigate (where_ : String) (body : List TInstr) (nodes : List StmtNode) (add
       match e, ep with
       | some e, some ep => cur := e; own := ep.1; ns := ep.2
       | _, _ => throw s!"{where_}: statement conditional {j} has no else-side"
+    -- Every side on the path, ancestors included, must be one the run selected itself.
+    unless own == some run do
+      throw s!"{where_}: run {run}'s reference did not select the side at {(j, side)} on this path"
   return (cur, own, ns)
 
 /-- A reference lookup: each run's fields and pieces at the current position. -/
@@ -133,11 +136,16 @@ of the conditional at index `i`. A reference whose side there is a hole has no f
 and no pieces. -/
 def descend (refs : Refs) (i : Nat) (side : Bool) : Refs := fun r => do
   let (fs, ps) ← refs r
+  let sideName := if side then "then" else "else"
+  -- The side must be one run `r` lowered itself: not a hole, not another run's.
+  let own (o : Option Nat) : Except String Unit :=
+    unless o == some r do
+      throw s!"run {r}'s reference has a hole or another run's {sideName}-side at field {i}"
   match fs[i]?, ps[i]? with
   | some (.moduleIf _ t e), some (.cond tp ep) =>
-    if side then pure (t, tp.2) else
+    if side then do own tp.1; pure (t, tp.2) else
       match e, ep with
-      | some e, some ep => pure (e, ep.2)
+      | some e, some ep => do own ep.1; pure (e, ep.2)
       | _, _ => throw s!"run {r}'s reference has no else-side at field {i}"
   | some (.moduleIf ..), some _ => throw s!"run {r}'s reference has no conditional piece at field {i}"
   | _, _ => throw s!"run {r}'s reference has no conditional at field {i}"
@@ -160,7 +168,7 @@ partial def checkStmts (refs : Refs) (at_ : String) (i : Nat) (address : List (N
       let (rfs, rps) ← refs o
       let (some rf, some rp) := (rfs[i]?, rps[i]?) | throw s!"{where_}: run {o}'s reference has no field here"
       let .func _ rnodes := rp | throw s!"{where_}: run {o}'s reference has no function piece here"
-      let (rcontent, rown, _) ← navigate s!"{where_} in run {o}'s reference" (← body? where_ rf) rnodes addr
+      let (rcontent, rown, _) ← navigate s!"{where_} in run {o}'s reference" o (← body? where_ rf) rnodes addr
       unless rown == some o do throw s!"{where_}: run {o}'s reference did not lower this side itself"
       unless (← renderSeq (maskBranches content)) == (← renderSeq (maskBranches rcontent)) do
         throw s!"{where_}: differs from run {o}'s reference"
@@ -212,12 +220,19 @@ partial def checkFields (refs : Refs) (scope : Nat) (where_ : String) (fs : List
       unless rp matches .cond .. do throw s!"{at_}: run {scope}'s reference has no conditional piece here"
       unless (← render (.moduleIf c [] (e.map fun _ => []))) == (← render (.moduleIf rc [] (re.map fun _ => []))) do
         throw s!"{at_}: the condition differs from run {scope}'s reference"
-      let some tOwn := tp.1 | throw s!"{at_} then: a hole in the combined output"
-      checkFields (descend refs i true) tOwn s!"{at_} then" t tp.2
+      -- Each side is checked against its owner's reference, even when it is empty: the
+      -- owner must have lowered that side itself, with the same number of fields.
+      let sideCheck (side : Bool) (owner : Option Nat) (sfs : List Text.ModuleField) (sps : List Piece) :
+          Except String Unit := do
+        let name := s!"{at_} {if side then "then" else "else"}"
+        let some o := owner | throw s!"{name}: a hole in the combined output"
+        let (rfs, rps) ← descend refs i side o
+        unless rfs.length == sfs.length && rps.length == sfs.length do
+          throw s!"{name}: run {o}'s reference has another shape ({rfs.length} fields)"
+        checkFields (descend refs i side) o name sfs sps
+      sideCheck true tp.1 t tp.2
       match e, ep with
-      | some e, some ep =>
-        let some eo := ep.1 | throw s!"{at_} else: a hole in the combined output"
-        checkFields (descend refs i false) eo s!"{at_} else" e ep.2
+      | some e, some ep => sideCheck false ep.1 e ep.2
       | none, none => pure ()
       | _, _ => throw s!"{at_}: provenance and field disagree on the else-side"
     | .func r nodes =>
