@@ -8,15 +8,14 @@ public import Mathlib.Data.Fin.VecNotation
 @[expose] public section
 
 /-!
-Books admission of ACL2 8.7's pinned translated bodies for two of the synthetic `b*`
-definitions.
+Books admission of ACL2 8.7's pinned translated bodies for the three synthetic `b*` definitions.
 
 The translated body is lowered by the existing checker and converted by `toTerm`. Its value is
 then admitted as a `defun` event in a `Book`. `toTerm_eval` connects the admitted body to the
 exported body's evaluation, and #7820's `Upstream` theorems connect that to the `b*` fragment.
 
 ACL2's own admission, guard checking and macro expansion are not assumed or reproduced here.
-`SILMARIL-BSTAR-WHEN` is not admitted: its quoted `4` has no core-term literal.
+`SILMARIL-BSTAR-WHEN` quotes `4`, which becomes the core integer literal `Term.int 4`.
 -/
 
 namespace Silmaril.Logic.ACL2.Translated.Admission.Upstream
@@ -130,9 +129,54 @@ theorem bindTerm_eval (env : Name → Object) :
   rw [← BStar.Upstream.bind_agrees, lowered, Option.map_some, converted]
   rfl
 
-/-! `SILMARIL-BSTAR-WHEN` is rejected: the core syntax has no literal for its quoted `4`. -/
+/-! `SILMARIL-BSTAR-WHEN` over the same world. Its quoted `4` is the core literal `Term.int 4`,
+whose standard-object value is `Object.integer 4` (`objectPrimitives.integer`). -/
 
-theorem whenReturn_rejected :
-    (lower addSignature whenReturnFormals whenReturnBody).bind toTerm = none := rfl
+/-- The standard-object model reads a core integer literal as the standard integer. -/
+theorem integerLaw (value : Int) : objectPrimitives.integer value = Object.integer value := rfl
+
+def whenReturnChecked : Checked addSignature whenReturnFormals whenReturnBody :=
+  (lower addSignature whenReturnFormals whenReturnBody).get rfl
+
+def whenReturnTerm : Term addSignature 2 := (toTerm whenReturnChecked).get rfl
+
+/-- The converted body is `(if (equal y 'nil) (binary-+ x 4) (cons (cons (binary-+ x 4) y) x))`. -/
+theorem whenReturnTerm_eq : whenReturnTerm =
+    .ite (.equal (.var 1) .nil) (.app addSymbol ![.var 0, .int 4])
+      (.cons (.cons (.app addSymbol ![.var 0, .int 4]) (.var 1)) (.var 0)) := rfl
+
+def whenReturnName : Name := ⟨"ACL2", "SILMARIL-BSTAR-WHEN"⟩
+
+theorem whenReturnFresh : (World.bare addSignature).Fresh whenReturnName := ⟨rfl, rfl⟩
+
+def whenReturnBook :
+    Book (World.bare addSignature) ((World.bare addSignature).define whenReturnFresh whenReturnTerm) :=
+  .cons (.defun whenReturnFresh whenReturnTerm) (.nil _)
+
+theorem whenReturnBook_checked :
+    ((World.bare addSignature).define whenReturnFresh whenReturnTerm).Checked :=
+  whenReturnBook.checked (World.checked_bare _)
+
+theorem whenReturnBook_valid :
+    ((World.bare addSignature).define whenReturnFresh whenReturnTerm).Valid :=
+  whenReturnBook.valid (World.valid_bare _)
+
+/-- With BINARY-+ read as the standard sum, the admitted body evaluates as ACL2's exported
+translated body and as the `b*` fragment's meaning of the submitted form. -/
+theorem whenReturnTerm_eval (env : Name → Object) :
+    some (whenReturnTerm.eval (objectModel addSignature addInterpretation)
+        (BStar.named env whenReturnFormals)) =
+      BStar.eval? addInterpretation whenReturnFormals env whenReturnForm.binders
+        whenReturnForm.body := by
+  have lowered : lower addSignature whenReturnFormals whenReturnBody = some whenReturnChecked :=
+    (Option.some_get _).symm
+  have converted :
+      whenReturnTerm.eval (objectModel addSignature addInterpretation)
+          (BStar.named env whenReturnFormals) =
+        whenReturnChecked.eval addInterpretation (BStar.named env whenReturnFormals) :=
+    toTerm_eval addInterpretation addLaw whenReturnChecked _ (t := whenReturnTerm)
+      (Option.some_get _).symm
+  rw [← BStar.Upstream.whenReturn_agrees, lowered, Option.map_some, converted]
+  rfl
 
 end Silmaril.Logic.ACL2.Translated.Admission.Upstream

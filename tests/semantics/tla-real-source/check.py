@@ -27,7 +27,9 @@ GATES = {
                        "SumInInt BadSum BadNegation BadOrder SameNonreal RealPower "
                        "FractionalInterval PowerEquation IntegralPower IntegerPower DecimalBase "
                        "DecimalExponent ZeroExponent ZeroBase ZeroZero NegativeExponent "
-                       "FractionalExponent ZeroFractional BadPower NegativeBase"),
+                       "FractionalExponent ZeroFractional BadPower NegativeBase FractionalReciprocal "
+                       "NegativeBaseReciprocal IntegralReciprocal ZeroNegative NegativeFractional "
+                       "IntegerReciprocal"),
 }
 
 

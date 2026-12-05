@@ -87,18 +87,20 @@ noncomputable def realLe (policy : Unspecified.{u}) (x y : Value.{u}) : Value.{u
 noncomputable def realLt (policy : Unspecified.{u}) (x y : Value.{u}) : Value.{u} :=
   ofProp ((realLe policy x y).isTrue ∧ x ≠ y)
 
-/-- ProtoReals `a ^ b` at a real base and a natural exponent, excluding `0 ^ 0`.
+/-- ProtoReals `a ^ b` at a real base and an integer exponent, on the slice
+`a # 0` or `b > 0`.
 
-Fig. 18.5b's conjuncts `a^1 = a`, `a^(m+n) = a^m * a^n` (for `a # 0` and
-integers `m`, `n`) and `0^b = 0` (for `b > 0`) fix exactly these values;
-`0 ^ 0` lies outside the reference domain. Every other operand pair takes
-the integer power's policy branch, with the same tag and arguments: this
-includes negative and non-integral exponents, which the reference also
+Fig. 18.5b's conjuncts `a^1 = a` and `a^(m+n) = a^m * a^n` (for `a # 0` and
+integers `m`, `n`) fix `a ^ b` as Mathlib's integer power for every nonzero
+real `a`; at a negative exponent this is the reciprocal of a natural power.
+The conjunct `0^b = 0` (for `b > 0`) fixes the zero base. `0 ^ b` with
+`b ≤ 0`, including `0 ^ 0`, lies outside the reference domain. Every other
+operand pair takes the integer power's policy branch, with the same tag and
+arguments: this includes non-integral exponents, which the reference also
 describes but this operation does not interpret. -/
 noncomputable def realPow (policy : Unspecified.{u}) (x y : Value.{u}) : Value.{u} :=
   match x.asReal, y.asInt with
-  | some a, some b =>
-    if 0 ≤ b ∧ (a ≠ 0 ∨ b ≠ 0) then real (a ^ b.toNat) else policy .pow [x, y]
+  | some a, some b => if a ≠ 0 ∨ 0 < b then real (a ^ b) else policy .pow [x, y]
   | _, _ => policy .pow [x, y]
 
 end Value

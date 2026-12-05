@@ -33,6 +33,10 @@ Not proved: the induction that repeats this to a drained endpoint (`Task.drfScPr
 conclusion). Its missing case is a hit on a **partially flushed** step, which `race_of_fresh_hit`
 does not cover and which is not a race in general: `Drf/Sync/Counter`'s `ty` meets every premise
 of `Task.drfScPrim` and is a counterexample (`not_drfScPrim`).
+`Drf/Reorder/Single` carries the first case through a whole window in which the fresh step's one
+entry is the only pending entry. There it builds the lagging SC witness (`one_lag`), excludes
+hits (`one_noHit`), normalizes the run with `reach_flush_comm` (`one_normal`) and transfers the
+drained endpoint to SC (`one_sc`).
 -/
 
 @[expose] public section

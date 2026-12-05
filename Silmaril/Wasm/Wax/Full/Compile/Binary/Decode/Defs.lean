@@ -104,6 +104,9 @@ inductive ErrorKind where
   | badTerminator (found : Nat) (expected : String)
   /-- Legacy `delegate` (`0x18`), which the target does not represent. -/
   | delegate
+  /-- A well-formed instruction the target syntax does not represent (legacy
+  `rethrow`, `0x09`; upstream rejects it too). -/
+  | outsideTarget (what : String)
   /-- A name that is not valid UTF-8. -/
   | badUtf8
   /-- A hint whose offset is not the start of a decoded instruction. -/
@@ -112,6 +115,55 @@ inductive ErrorKind where
   | trailingBytes (n : Nat)
   /-- The nesting is deeper than the input is long (unreachable on finite input). -/
   | outOfFuel
+  -- Module structure (`Decode.Sections`, `Decode.Module`).
+  /-- The module does not start with `\0asm`. -/
+  | badMagic
+  /-- The module's version is not 1. -/
+  | badVersion
+  /-- A section's payload of `size` bytes runs past the end of the module, which has
+  `available` bytes left. -/
+  | sectionOverrun (id size available : Nat)
+  /-- A section id above 13. -/
+  | unknownSection (id : Nat)
+  /-- A non-custom section after a section that must follow it, or a repeated one;
+  `previous` is the id of the last non-custom section before it. -/
+  | sectionOrder (id previous : Nat)
+  /-- A section's contents end before its declared size (`consumed < size`). -/
+  | sectionSizeMismatch (id size consumed : Nat)
+  /-- The function and code sections declare different numbers of entries. -/
+  | functionCodeMismatch (functions bodies : Nat)
+  /-- The data count section disagrees with the data section. -/
+  | dataCountMismatch (count segments : Nat)
+  /-- An export kind byte above 4. -/
+  | badExternKind (b : Nat)
+  /-- An import kind byte that is neither a kind (0–4, `0x20`) nor a group (`0x7E`, `0x7F`). -/
+  | badImportKind (b : Nat)
+  /-- A compact import group whose field-name position is not the empty name. -/
+  | badImportGroupName
+  /-- A tag attribute byte other than 0. -/
+  | badTagAttribute (b : Nat)
+  /-- An element segment flag above 7. -/
+  | badElemFlags (b : Nat)
+  /-- An element kind byte other than 0 (`funcref`). -/
+  | badElemKind (b : Nat)
+  /-- A data segment flag above 2. -/
+  | badDataFlags (b : Nat)
+  /-- A table entry starting with `0x40` not followed by the reserved `0x00`. -/
+  | badTableInit (b : Nat)
+  /-- More locals than the decoder accepts (`maxLocals`). -/
+  | tooManyLocals (n : Nat)
+  /-- A `metadata.code.*` section names a function that has no body. -/
+  | hintFunction (index : Nat)
+  /-- A `metadata.code.*` entry whose payload does not have its section's shape. -/
+  | badHintPayload (sec : String)
+  /-- A hint offset that is not the start of an instruction of the function's body. -/
+  | hintOffset (function offset : Nat)
+  /-- A `metadata.code.*` section repeated, or two hints of one section at one offset. -/
+  | duplicateHint (sec : String)
+  /-- A `name` section whose subsection framing is broken (`Binary.Names.readNameData`). -/
+  | nameSection (message : String)
+  /-- A `metadata.code.*` section after the code section (upstream rejects it too). -/
+  | metadataAfterCode (sec : String)
   deriving Repr, DecidableEq, Inhabited
 
 /-- An error and the input offset at which it was detected. -/
@@ -317,17 +369,18 @@ def compTypeAfter (start b : Nat) : Dec BCompType := do
 /-- `described_comptype` after its first byte: optional `0x4C x` (describes), optional
 `0x4D x` (descriptor), then the composite type. -/
 def describedAfter (start b : Nat) : Dec (Option Nat × Option Nat × BCompType) := do
-  let (describes, start, b) ← if b = 0x4C then do
+  let (describes, b) ← if b = 0x4C then do
       let x ← u32 "type index"
-      let s ← pos
-      pure (some x, s, ← readByte "composite type")
-    else pure (none, start, b)
-  let (descriptor, start, b) ← if b = 0x4D then do
+      pure (some x, ← readByte "composite type")
+    else pure (none, b)
+  let (descriptor, b) ← if b = 0x4D then do
       let x ← u32 "type index"
-      let s ← pos
-      pure (some x, s, ← readByte "composite type")
-    else pure (none, start, b)
-  return (describes, descriptor, ← compTypeAfter start b)
+      pure (some x, ← readByte "composite type")
+    else pure (none, b)
+  -- The composite type's byte is at `start`, or just before the cursor after a clause.
+  let s ← pos
+  let here := if describes.isSome || descriptor.isSome then s - 1 else start
+  return (describes, descriptor, ← compTypeAfter here b)
 
 def subTypeAfter (start b : Nat) : Dec BSubType := do
   if b = 0x50 ∨ b = 0x4F then
@@ -531,6 +584,7 @@ def plainInstr (start op : Nat) : Dec BInstr := do
   | 0x00 => pure .unreachable
   | 0x01 => pure .nop
   | 0x08 => return .throw (← u32 "tag index")
+  | 0x09 => failAt start (.outsideTarget "rethrow")
   | 0x0A => pure .throwRef
   | 0xE0 => return .contNew (← u32)
   | 0xE1 => let a ← u32; return .contBind a (← u32)
