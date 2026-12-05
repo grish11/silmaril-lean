@@ -16,6 +16,7 @@ namespace Silmaril.Logic.ACL2.Translated.RecursiveGuards.Upstream
 #print axioms copy_verified
 #print axioms copy_guarded
 #print axioms copy_nested
+#print axioms copy_recursive_obligation
 #print axioms weak_rejected
 #print axioms weak_clause
 #print axioms copy_clauses

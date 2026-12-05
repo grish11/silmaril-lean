@@ -49,9 +49,15 @@ admission:
   - its guard is the definition's guard;
   - it is interpreted by the admitted total function.
 - `guarded_agrees`: verified guards give guarded execution equal to the
-  admitted value.
-- `nested_agrees`: the same holds at every recursive call that passed its
-  guard check.
+  admitted value. That execution runs the body once: each recursive call is
+  checked against the definition's own guard and answered by the admitted
+  function.
+- `nested_agrees`: the same agreement at any argument list whose self-call
+  guard check succeeds, such as a checked recursive call's arguments.
+
+A fully recursive guarded semantics, running the body again at each
+recursive call, is not defined, and agreement with it is not proved. It
+would follow by induction on the admitted measure.
 
 For the samples (`RecursiveGuards/Upstream`):
 
@@ -62,8 +68,12 @@ For the samples (`RecursiveGuards/Upstream`):
   `copyTotal`, equals `copyTotal` (`copy_equation`).
 - **Guard verification:** `copy_verified` checks the guard obligations along
   both branches.
-- **Agreement:** from a proper list, guarded execution returns the admitted
-  value (`copy_guarded`, `copy_nested`).
+- **Agreement:** from a proper list, guarded execution of the body (run once)
+  returns the admitted value (`copy_guarded`). The same holds at any argument
+  passing SIL-COPY's guard check (`copy_nested`).
+- **Recursive obligation:** at `(1 . 2)` the ENDP, CAR and CDR guards hold,
+  but the recursive call's `(TRUE-LISTP (CDR X))` check fails, so the body's
+  obligation is false (`copy_recursive_obligation`).
 - **ACL2's clauses:** all three guard clauses for SIL-COPY hold at every
   argument under the same interpretation (`copy_clauses`).
 - **Rejection:** for `SIL-COPY-WEAK`, `(1 . 2)` satisfies `(LISTP X)`, but

@@ -19,9 +19,15 @@ theorem for such a definition:
   interpretation of `ACL2.Recursive.Block`.
 
 Under these assumptions guarded execution of the body, from arguments satisfying the guard, returns
-the admitted total value (`RecursiveGuards.guarded_agrees`). Each recursive call it makes passes
-the definition's own guard, and `Verified` holds for every argument, so the same holds at every
-nested call; the admitted decrease bounds the depth.
+the admitted total value (`RecursiveGuards.guarded_agrees`). Guarded execution here is `Guards.guarded`
+run on the body once: each recursive call is checked against the definition's own guard and then
+answered by the admitted function (`SelfCall.admitted`); the body is not run again at that call.
+`RecursiveGuards.nested_agrees` states the same agreement at any argument list whose self-call guard
+check succeeds, which includes the arguments of each recursive call the body checked.
+
+A fully recursive guarded operational semantics, running the body again at every recursive call, is
+not defined here, and agreement with it is not proved. It would follow by induction on the admitted
+measure.
 -/
 
 namespace Silmaril.Logic.ACL2.Translated.RecursiveGuards

@@ -265,21 +265,31 @@ theorem copy_verified : Verified interpretation guards copyG copyB := by
   · rw [cons]
     simp [listGuard, Object.consp, Object.cdr, Object.ofBool, rest]
 
-/-- Guarded execution of SIL-COPY from a proper list succeeds with the admitted total value, and
-so does every recursive call it makes. -/
+/-- Guarded execution of SIL-COPY's body from a proper list succeeds with the admitted total value.
+The body runs once; its recursive call is checked against `(TRUE-LISTP (CDR X))` and answered by
+`copyTotal`. -/
 theorem copy_guarded (env : Fin copyFormals.length → Object) (h : (env x0).trueListp = true) :
     guarded interpretation guards env copyB = some (copyTotal env) :=
   guarded_agrees interpretation guards copy_verified copy_equation env
     (by change Object.ofBool (env x0).trueListp ≠ Object.nil; rw [h]; decide)
 
+/-- The same at any arguments whose SIL-COPY guard check succeeds, such as the `(CDR X)` of a checked
+recursive call. -/
 theorem copy_nested (args : Fin copyFormals.length → Object)
     (checked : guards.external copySymbol args = true) :
     guarded interpretation guards args copyB = some (copyTotal args) :=
   nested_agrees interpretation guards copyCall copy_verified copy_equation args checked
 
-/-! Rejection: SIL-COPY-WEAK, the same body under `(LISTP X)`. -/
+/-! The recursive call's obligation is enforced, and the weak guard is rejected. -/
 
 def improper : Object := .cons (Object.integer 1) (Object.integer 2)
+
+/-- At `(1 . 2)` the ENDP, CAR and CDR guards hold, but the recursive call's guard check
+`(TRUE-LISTP (CDR X))` fails, so SIL-COPY's body obligation is false. -/
+theorem copy_recursive_obligation :
+    listGuard improper = true ∧ guards.external copySymbol (fun _ => improper.cdr) = false ∧
+      obligation interpretation guards (fun _ => improper) copyB = false := by
+  decide
 
 /-- `(1 . 2)` satisfies `(LISTP X)`, but the recursive call's guard `(LISTP (CDR X))` fails, so
 the guard obligations do not hold and guard verification is rejected, as ACL2 rejected

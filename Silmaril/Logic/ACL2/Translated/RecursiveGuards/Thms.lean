@@ -21,7 +21,8 @@ theorem self_guard {formals : List Name} {guardRaw : Raw} {guard : Checked S for
   exact of_decide_eq_true checked
 
 /-- Verified guards of a recursive definition: from arguments satisfying the guard, guarded
-execution of the body succeeds with the admitted total value. -/
+execution of the body succeeds with the admitted total value. The execution runs the body once; its
+recursive calls are guard-checked and answered by the interpretation of the self symbol. -/
 theorem guarded_agrees {formals : List Name} {guardRaw bodyRaw : Raw}
     {guard : Checked S formals guardRaw} {body : Checked S formals bodyRaw}
     {total : (Fin formals.length → Object) → Object} (verified : Verified M G guard body)
@@ -30,7 +31,9 @@ theorem guarded_agrees {formals : List Name} {guardRaw bodyRaw : Raw}
     guarded M G env body = some (total env) := by
   rw [(guarded_of_verified M G verified env).2 holds, equation]
 
-/-- Each recursive call that passed its guard check runs guarded to the admitted value too. -/
+/-- At any arguments whose self-call guard check succeeds, such as the arguments of a recursive
+call the body checked, guarded execution of the body (run once, as in `guarded_agrees`) returns the
+admitted value. This is not a fully recursive guarded execution. -/
 theorem nested_agrees {formals : List Name} {guardRaw bodyRaw : Raw}
     {guard : Checked S formals guardRaw} {body : Checked S formals bodyRaw}
     {fn : S.Symbol formals.length} {total : (Fin formals.length → Object) → Object}
