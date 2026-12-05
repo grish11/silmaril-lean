@@ -2658,10 +2658,41 @@ The continuation cannot jump back to its own label.
       step, gives the converse for `twoInl` against one poll per iteration.
       Its observations are not computed.
 
-    *Remaining gap*: iterating the step through a whole chain of more than two
-    segments, and across a finite set of rows. Each further step needs the
-    fresh row moved to row `0` (#8060) and an induction carrying the row
-    families.
+    Certified graphs iterate the step to a normal form
+    ([`normalize'`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/FlatLetCase/Iter/Observe/Cert/Thms.lean)).
+    A `CertGraph` gives every row a `RowChain` certificate whose inlined code
+    is the row's block. Each certificate's segments are one-request with
+    enumeration intermediates. The row's depth is its number of pending
+    splits (`mids.length`), and `pending` sums the depths.
+    - Permutation relabels every certificate and keeps `pending`
+      (`pending_permute'`).
+    - `step` applies `uninline0` at row `0`. The first phase has depth `0`,
+      the fresh row carries the tail, and every other certificate is
+      reindexed unchanged. So `pending` drops by exactly one
+      (`pending_step'`).
+    - `progress'` first moves any positive-depth row to row `0` by #8060.
+    - Induction on `pending` gives a derivably equivalent certified graph
+      with nothing pending, all of whose blocks are one-request blocks.
+
+    For closed certified graphs with entries jumping to a row with
+    operation-free arguments, and a fully visible signature,
+    `certified_regionValidity_iff_obs` says repaired validity holds iff
+    observations are equal under every total choice. Validity and
+    observations move along the normalizations (LetIter `Equiv`, not a run
+    simulation), and #7939's syntactic converse closes the normal forms.
+
+    *Regression*
+    ([`threeG_one_iff`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/FlatLetCase/Iter/Observe/Cert/Example/Thms.lean)):
+    - `threeRow` is one row with three polling segments (`pending = 2`).
+    - Its first step leaves row `0` one-request and a fresh row of depth
+      `1`.
+    - The converse is instantiated against one poll per iteration.
+    - It is also instantiated for #8082's `twoInl` (`pending = 2`, now by the
+      certified theorem), and for the three-segment graph against `twoInl`.
+    - No observations are computed.
+
+    Silent or divergent blocks, mixed pure signatures, captures and native RTL
+    validity stay outside these theorems.
     On the RTL side, `NamedFlat.elaborate` maps a named cyclic RTL table
     whose blocks are `x := f(a); β` with call-free `β`
     (`CFG.oneRequestBlocks`) to a graph whose compiled blocks are all
@@ -3238,13 +3269,32 @@ The continuation cannot jump back to its own label.
        - `native_separating`: lawful ordered distributive Freyd
          (`FreydLaws`), typing-coherent, central unit, and satisfaction is
          exactly refinement.
+       All-model soundness and completeness
+       ([`refinement_iff_modelValid`, `closure_refinement_iff_modelValid`](../../Silmaril/SSA/Isotope/LetCase/Syntactic/Completeness/Thms.lean)),
+       for closed syntax:
+       - `ModelValid pe R β a b A` quantifies over lawful ordered distributive
+         Freyd models in `Type`. They are typing-coherent, have shared tensor
+         comparisons, a central unit and pure primitives as value maps, and
+         satisfy `R`. These are exactly the hypotheses of direct soundness,
+         and the native model meets them;
+       - for a substitution-closed `R`: `Refinement (theory R) ↔ ModelValid`;
+       - for an **arbitrary** `R`:
+         `Refinement (theory (SubstClosure R)) ↔ ModelValid R`, through the
+         least typed pure-substitution closure (inclusion, minimality,
+         closedness). A model satisfies the closure iff it satisfies `R`, by
+         the direct substitution denotation lemma. Completeness is for the
+         saturated relation. Refinement over `R` itself is contained in it, and
+         they coincide when `R` is substitution-closed; in general the
+         unsaturated relation is only shown sound;
+       - a nonempty check: the single instance `op f x ≤ x` is not
+         substitution-closed, but every lawful model satisfying it satisfies
+         `op f t ≤ t` for every pure `t`.
        Still needed:
        - open terms over a nonempty name universe: transport the theory to
          closed one-variable terms. The assembly term needs every free slot
          named and unshadowed;
-       - theories that are not substitution-closed (by closure), and
-         conservativity over the Elgot subclass (3 below), as separate
-         statements;
+       - conservativity over the Elgot subclass (3 below), as a separate
+         statement;
        - the remaining model hypotheses for the intended class (shared
          comparisons, pure primitives, smallness).
     3. Conservativity of compiled refinement over LetCase refinement, which is

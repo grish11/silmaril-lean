@@ -199,7 +199,12 @@ the same configurations, in three modes:
 - **binary**, refused in the same cases, otherwise equal to the reference's bytes.
 
 `WAX_CANDIDATE_STRICT=1` enforces only the Wax-WAT verdicts; `WAX_CANDIDATE_STRICT=all`
-enforces all three.
+enforces all three. A refusal counts only with the mode's diagnostic, which is the
+reference's: `cannot be desugared to plain WebAssembly text` for plain output and
+`cannot be emitted to the WebAssembly binary format` for binary output. A crash (signal),
+an accepted run without its output file, or another failure is reported as such and fails
+a strict run. The strict flag without `WAX_CANDIDATE` is an error, never a skip. The
+production lowering compared here is #8075's statement-level `#[if]`.
 
 At the module level:
 

@@ -240,8 +240,8 @@ refutes the strengthened CNF. `gap` holds in every policy. The controls are:
 
 Limits: certificates are supplied, and no solver is run. The source projection
 handles a single `ASSUME … PROVE` theorem with plain hypotheses and does not read
-its proof. It is not the shared proof front end, so `BY` citations, `USE` and
-proof steps are not checked here. The fragment has no multiplication, division,
+its proof; the next section reads one `BY ONLY` leaf. It is not the shared proof
+front end, so `USE` and proof steps are not checked here. The fragment has no multiplication, division,
 `Nat` domains, or Boolean equality.
 [Typed encoding](../../Silmaril/Logic/Temporal/TLA/Smt/Integer/Thms.lean)
 · [Source projection](../../Silmaril/Logic/Temporal/TLA/Smt/Integer/Source/Defs.lean)
@@ -249,6 +249,110 @@ proof steps are not checked here. The fragment has no multiplication, division,
 
 ```sh
 lake build --wfail +Silmaril.ProofFormats.TLA.Integer.Audits
+```
+
+## Scoped `BY ONLY` leaves of integer theorems
+
+The typed path above ignores the theorem's proof: every hypothesis is a premise. An
+opt-in seam certifies one proof leaf instead, from exactly the facts that leaf may
+use. The default `prepare` and the unscoped path are unchanged.
+
+**Audit.** `ProofFrontEnd` already scopes citations, labels, `USE`/`HIDE` and
+`ONLY`, but its `Names`, `Scope` and `resolveLeaf` are private. They are tied to a
+projection that rejects `EXTENDS` and lowers with `noPrimitives`, so `<` and `+`
+from `Integers` never reach them. Making them generic over the import map and the
+lowering would change shared proof code. This seam does not change it. Instead it
+follows the same rules for the one leaf shape it reads:
+
+- TLA+2 §7.4.1: the hypotheses of a named theorem are usable only by citation, as
+  `T!lab` for a whole-hypothesis label `lab :: e`. Unlabelled hypotheses cannot be
+  cited.
+- TLA+2 §7.2.2: `BY ONLY` uses just the cited facts and the declaration domains.
+  §7.3 keeps the domain formulas of `NEW` declarations usable under `ONLY`. Pinned
+  tlapm does the same: its `Forget` hides facts, not declaration domains
+  ([tlapm `Proof.Gen`](https://github.com/tlaplus/tlapm/blob/f0757214c0dc34f8a5ad952481c294853738c09d/src/proof/p_gen.ml#L135-L200)).
+  `ProofFrontEnd` uses the same rule for `NEW`, `TAKE` and `PICK` domains (see
+  [the proof front end](tla-proof-front-end.md#suffices-assume-new-steps)).
+- Without `ONLY`, tlapm also uses the theorem's hypotheses and facts made usable by
+  `USE`. The seam does not read plain `BY`, so this difference never arises.
+
+**Two contexts.** The *syntactic domain context* of a theorem is every constant it
+can name: module `CONSTANT`s and its `NEW` declarations. Resolution and level
+checking need all of it. The *usable fact context* of a leaf is the list of
+formulas it may assume: the cited facts, plus the `NEW` domain formulas. Typing is
+inferred from the usable fact context only. A constant whose only `c \in Int` is
+an uncited hypothesis or assumption has no sort, and the leaf is refused.
+
+1. **Source.** `Smt.Integer.Source.Leaf.leaf` uses the projection of
+   `Source.obligation` and tags each fact with its `Leaf.Origin`: a `NEW` domain,
+   a hypothesis with its label, or a preceding module assumption with its name. It
+   reads one proof: a single `BY ONLY f₁, …, fₙ` without `DEF`. Each `fᵢ` must be
+   `T!lab` or a name. The front end reports every other form as `Unresolved` and
+   never treats it as evidence:
+   - a missing proof, `OMITTED`, `OBVIOUS`, plain `BY` or a structured proof;
+   - `DEF`;
+   - a citation of a theorem (this seam proves no other statement);
+   - an operator definition, `INSTANCE`, `RECURSIVE` or `USE`/`HIDE` before the
+     theorem. Lowering expands definitions, so one in scope would be unfolded
+     whether or not the leaf names it.
+
+   This stage is compiled code, and the example quotes its output.
+2. **Selection (kernel).** `ByOnly.check` requires each citation to name exactly
+   one fact of the theorem, so a misspelt label, another theorem's label or an
+   unknown assumption is an error. It is not a smaller context.
+   `ByOnly.usable` filters the context, in source order, to the domain formulas
+   and the cited facts. `ByOnly.obligation` is that list with the goal.
+3. **Binding and checking.** `Leaf.Certificate leaf` holds an `Integer.Input` and
+   a proof that its admitted obligation is `leaf.obligation`.
+   `Certificate.valid_of_lrat` takes the same evidence as `Input.valid_of_lrat`
+   and proves `ByOnly.Valid`: the usable facts entail the goal in every policy.
+   `ByOnly.valid_statement` weakens this to the theorem's own judgment, because
+   the usable facts are a sublist of its context. `Leaf.mixedReduction` is the
+   composed `SoundReduction`.
+
+The example `ScopedGap.Gap` extends `Integers`. It has `CONSTANT d` and the module
+assumptions `Width == d \in Int`, `Small == d <= 1` and `Spare == d = 0`. Its
+hypotheses are `NEW x \in Int`, `NEW y \in Int`, `NEW flag \in BOOLEAN`,
+`Lower :: x < y \/ flag`, `Upper :: y < x + d \/ flag`, `Noise :: x * y # 7` and
+`x = y`, and it proves `flag` `BY ONLY Gap!Lower, Gap!Upper, Width, Small`.
+
+- **Usable context.** The kernel computes it as `Width`, `Small`, the three
+  domains, `Lower` and `Upper`. `Spare`, `Noise` and `x = y` are dropped.
+- **Certificate.** The lemma `¬(x < y) ∨ ¬(y < x + d) ∨ ¬(d ≤ 1)` has Farkas
+  weights `[1, 1, 1]` and needs integrality. One RUP step refutes the
+  strengthened CNF.
+- **Results.** `leaf_valid` and `gap` hold in every policy. The unscoped path
+  refuses the whole theorem because `Noise` uses `*`.
+
+The controls are all kernel-checked:
+
+- **Citations.** `Gap!Uper` (a missing label), `Other!Upper`, `Smal` and the
+  theorem's own name are unresolved.
+- **Typing.** Dropping `Width` leaves `d` untyped, so `Small` is refused. Citing
+  `Gap!Noise` brings `*` into the usable context, which the encoder refuses.
+- **Satisfiable abstraction.** The leaf's Boolean abstraction is satisfiable
+  (`erased_rejects`).
+- **Wrong binding.** The leaf's certificate cannot be bound to the leaf without
+  `Gap!Lower` (`weaker_unbound`) or with `y < x + d + 1` (`widened_unbound`). The
+  latter keeps the CNF, but its lemma has no certificate (`widened_rejects`).
+  Neither the whole-theorem obligation (`unscoped_unbound`) nor `IntegralGap`'s
+  input (`integralGap_unbound`) is the leaf's obligation.
+- **Unresolved proofs.** The front end leaves these unresolved: `OMITTED`,
+  `OBVIOUS`, a missing proof, plain `BY`, `DEF`, a `<1> QED` proof, a cited
+  earlier theorem (`Bounded`; any theorem citation), and an operator definition
+  or `USE` before the theorem.
+
+Limits: the seam handles one `BY ONLY` leaf of a named `ASSUME … PROVE` theorem.
+It covers no `USE`/`HIDE` and no proof steps, `SUFFICES`, `CASE`, `DEF` or
+definitions in scope, so a shared adapter would still need `ProofFrontEnd` to
+accept the pinned integer imports and primitives. Certificates are supplied. The
+semantics is the tagged-value `Policy` interpretation, as above.
+[Leaf seam](../../Silmaril/Logic/Temporal/TLA/Smt/Integer/Leaf/Thms.lean)
+· [Leaf front end](../../Silmaril/Logic/Temporal/TLA/Smt/Integer/Source/Leaf/Defs.lean)
+· [Example](../../Silmaril/ProofFormats/TLA/Integer/Leaf/Examples.lean)
+
+```sh
+lake build --wfail +Silmaril.ProofFormats.TLA.Integer.Leaf.Audits
 ```
 
 ## Example and trust boundary

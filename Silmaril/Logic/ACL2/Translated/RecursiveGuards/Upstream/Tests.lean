@@ -1,0 +1,24 @@
+module
+
+import Silmaril.Logic.ACL2.Translated.RecursiveGuards.Upstream.Thms
+
+namespace Silmaril.Logic.ACL2.Translated.RecursiveGuards.Upstream
+
+#print axioms RecursiveGuards.self_guard
+#print axioms RecursiveGuards.guarded_agrees
+#print axioms RecursiveGuards.nested_agrees
+#print axioms accepted
+#print axioms terminates
+#print axioms guard_table
+#print axioms callee_bodies
+#print axioms copyCall
+#print axioms copy_equation
+#print axioms copy_verified
+#print axioms copy_guarded
+#print axioms copy_nested
+#print axioms copy_recursive_obligation
+#print axioms weak_rejected
+#print axioms weak_clause
+#print axioms copy_clauses
+
+end Silmaril.Logic.ACL2.Translated.RecursiveGuards.Upstream
