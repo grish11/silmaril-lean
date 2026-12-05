@@ -139,6 +139,7 @@ partial def showI : TInstr → String
   | .callIndirect t u => s!"call_indirect {showIdx t} {showUse u}"
   | .returnCallIndirect t u => s!"return_call_indirect {showIdx t} {showUse u}"
   | .refFunc f => "ref.func " ++ showIdx f
+  | .refNull (.type x) => "ref.null " ++ showIdx x
   | .add128 => "i64.add128" | .mulWide .signed => "i64.mul_wide_s"
   | .atomicFence => "atomic.fence"
   | .return => "return"
@@ -152,11 +153,11 @@ partial def showI : TInstr → String
   | _ => "?"
 
 /-- Elaborate and lower one function with the given lanes; render its locals and body. -/
-def compileWith (le : List ElabLane) (ll : List LowerLane) (params : List (String × ValType))
+def compileCfg (cfg : Config) (ll : List LowerLane) (params : List (String × ValType))
     (results : List ValType) (body : List (Instr Loc)) : String :=
   let ps := params.map fun (n, t) => (some (id n), t)
   let sign : FuncType := ⟨ps.map fun p => ⟨p, l⟩, results⟩
-  match Elab.run moduleEnv (elabFuncWith { lanes := le } ps results body l) with
+  match Elab.run moduleEnv (elabFuncWith cfg ps results body l) with
   | .error d => "elab error: " ++ d.message
   | .ok (typed, store) =>
     match lowerFuncWith ll ⟨store, {}⟩ (id "f") none (some sign) typed [] with
@@ -165,6 +166,8 @@ def compileWith (le : List ElabLane) (ll : List LowerLane) (params : List (Strin
         ++ code.map showI)
     | .ok _ => "?"
     | .error m => "lower error: " ++ m
+
+def compileWith (le : List ElabLane) := compileCfg { lanes := le }
 
 /-- Each function's reference type, as the module driver registers it: a declared type
 (`fn named: ft`), or the type synthesized for an inline signature (`<func:id>`). -/
@@ -540,19 +543,54 @@ def withLen := compileWith (lenE :: elabLanes) (lenL :: lowerLanes)
 #guard rejects [become (e (.structGet (var "g") (id "resume"))) []] "stack-switching"
 #guard rejects [become (path "k" "new") [var "g"]] "stack-switching"
 
-/-! ## Reference arguments: equal by name, nullability widening
+/-! ## Reference arguments: check position and the shared reference relation
 
-`Env.check` compares reference types with their source locations. Here the argument's
-type `&ft` is written at another place than the parameter type of `apply`; they are the
-same type. An `&ft` is accepted where `&?ft` is expected, not the other way round.
+Arguments are elaborated in check position against their parameters
+(`Hooks.elabChecked`, upstream's `typed_check`): a lane's check mode may use the
+expected type, and otherwise the value is checked with `checkWith`, which asks the gc
+lane's relation (`RefOps.sub`). Without it only equal types are decided (by name, not by
+where they were written). The stand-ins below play the gc lane's part: a relation that
+decides nullability widening, and a check mode that types `null` at the expected type
+(lowered as `ref.null`).
 -/
 
 #guard compile [("g", .ref ⟨false, .type_ ⟨"ft", ⟨5, 10⟩⟩⟩)] [.i32] [call (var "apply") [var "g", int "2"]] ==
   "local.get $g i32.const 2 call $apply"
-#guard compile [("g", ref "ft")] [.i32] [call (var "apply2") [var "g", int "2"]] ==
+-- Without the gc relation, `&ft` for `&?ft` is reported as the gc lane's.
+#guard (compile [("g", ref "ft")] [.i32] [call (var "apply2") [var "g", int "2"]]).startsWith
+  "elab error: reference subtyping is not elaborated yet"
+
+/-- A stand-in for `GC.refOps`: equal heap types with nullability widening. -/
+def widening : RefOps where
+  sub _ c e := do
+    match ← getT c, e.typ with
+    | .valtype ⟨.ref a, _⟩, .ref b =>
+      if a.typ.noLoc == b.typ.noLoc then return some (!a.nullable || b.nullable) else return none
+    | _, _ => return none
+
+/-- A stand-in for a check mode: `null` takes the expected reference type. -/
+def nullChecked : Hooks → IValType → Instr Loc → ElabM (Option TypedInstr) := fun _ t i =>
+  match i.desc, t.typ with
+  | .null, .ref r => if r.nullable then do
+      return some (.mk .null ⟨#[← fresh (.valtype t)], i.info⟩ i.hints) else pure none
+  | _, _ => pure none
+def nullL : LowerLane := ⟨"null (stand-in)", fun _ i => do
+  match i.desc with
+  | .null => match (← read).valType? i with
+    | some (.ref ⟨_, .type_ x⟩) => pure (some [.refNull (.type (.id x.desc))])
+    | _ => pure none
+  | _ => pure none⟩
+
+def withGc := compileCfg { lanes := elabLanes, refs := widening, checked := [nullChecked] }
+  (nullL :: lowerLanes)
+
+#guard withGc [("g", ref "ft")] [.i32] [call (var "apply2") [var "g", int "2"]] ==
   "local.get $g i32.const 2 call $apply2"
-#guard compile [("h", ref? "ft")] [.i32] [call (var "apply") [var "h", int "2"]] ==
+#guard withGc [("h", ref? "ft")] [.i32] [call (var "apply") [var "h", int "2"]] ==
   "elab error: type mismatch"
+-- `apply2(null, 2)`: `null` is elaborated against the parameter `&?ft`.
+#guard withGc [] [.i32] [call (var "apply2") [e .null, int "2"]] ==
+  "ref.null $ft i32.const 2 call $apply2"
 
 end
 
