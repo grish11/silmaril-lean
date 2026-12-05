@@ -639,9 +639,9 @@ The full compiler does the same for module-level and statement-level conditional
   - **The reasons name what is missing.** With the owner plan, branch selection follows
     upstream's owner runs. An invalid combined output is then reported as "with
     upstream's owner plan; the combined lowering is not shown to equal upstream's
-    stitched output (per-run stack and local state are not replayed)" (wording kept
-    from before owner replay; replay now covers the stack and locals of statement
-    branches). A refused valid
+    stitched output (owner-specific rolling globals are not replayed)". Owner
+    replay now covers the stack and locals of function bodies, so the remaining gap the
+    message names is owner-specific rolling globals. A refused valid
     one is reported as "built with upstream's owner plan, differs in a configuration
     from that configuration's own lowering; the acceptance guard compares with isolated
     lowerings, not owner runs". Without the plan, both say "owner-run selection is not
@@ -799,8 +799,20 @@ The full compiler does the same for module-level and statement-level conditional
 
   Not replayed: during replay, the runs other than the scope's see the scope's globals
   (the running list at the function), not globals recomputed for their own selection;
-  field-level scopes do recompute them (`ownerGlobals`). Fixtures are the evidence; no
-  general theorem is claimed.
+  field-level scopes do recompute them (`ownerGlobals`). This is the remaining gap the
+  planned diagnostic names. Fixtures are the evidence; no general theorem is claimed.
+
+  **Replay covers function bodies only.** A statement-level conditional cannot reach a
+  global initializer from Wax source in either compiler. A bare `#[if]` there does not
+  parse ("Expecting 'import' or an identifier" upstream, "Expecting an attribute name"
+  here). A block holding one parses but is not a constant expression ("Only constant
+  expressions are allowed here" in both, in every configuration). `stitch.py`
+  (`REJECTED`) pins three such sources: the reference's error and the candidate's exact
+  line, without `-D` and under every assignment. Should one reach the lowering in owner
+  mode, it is reported ("a conditional in a global initializer under owner scopes"),
+  never elaborated across runs. An owner run's environment that cannot be collected is
+  reported naming the run ("the environment of owner run N cannot be collected"), and
+  `Pipeline.Tests` pins that message.
 
     `Pipeline.ownerScopes?` uses the plan only where it is modelled:
   every variable boolean, conditionals only at field level, in function bodies and in

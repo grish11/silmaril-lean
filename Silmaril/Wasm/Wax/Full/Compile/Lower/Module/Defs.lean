@@ -596,7 +596,9 @@ partial def lowerFields (C : FieldCtx) (fields : List (Located (ModuleField Loc)
             let mut envs : List (Nat × ModuleEnv) := []
             for r in others do
               let sel := os.runSelection r
-              let (_, e) ← collectEnv (flattenSelected sel C.module_)
+              let (_, e) ← match collectEnv (flattenSelected sel C.module_) with
+                | .ok r => pure r
+                | .error msg => throw s!"{f.loc.start}-{f.loc.stop}: not lowered yet: the environment of owner run {r} cannot be collected: {msg} (module lane)"
               let er : ModuleEnv := { e with globals := st.env.globals, selection := sel, run := r, replayFinal := false }
               envs := envs ++ [(r, er)]
             envs := envs ++ [(C.run, { st.env with run := C.run, replayFinal := true })]
@@ -619,6 +621,12 @@ partial def lowerFields (C : FieldCtx) (fields : List (Located (ModuleField Loc)
       let guarded ← guardedExportFields .func n.desc attrs
       st := { st with out := st.out ++ [field] ++ startFields n.desc attrs ++ guarded }
     | .global n mutable typ init attrs =>
+      -- Owner replay covers function bodies only. A statement-level conditional cannot
+      -- reach a global initializer from Wax source: a bare `#[if]` there does not parse,
+      -- and a block holding one is not a constant expression (`stitch.py`, `REJECTED`).
+      -- Should one arrive in owner mode, it is reported, not elaborated across runs.
+      if C.opts.owners.isSome && !(Conditions.instrItems init).isEmpty then
+        throw s!"{f.loc.start}-{f.loc.stop}: not lowered yet: a conditional in a global initializer under owner scopes (module lane)"
       let env := st.env
       let ((ty, code), _) ← liftDiag <| Elab.run env do
         -- An annotated global's initializer is typed in check position against the
