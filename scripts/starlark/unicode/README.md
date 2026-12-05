@@ -490,6 +490,31 @@ lake env lean -DautoImplicit=false -DwarningAsError=true --run \
 )
 ```
 
+### Bound `set.clear`
+
+Compare unchanged sources with `Set: true`: zero-argument and empty-spread
+calls, saved receivers and aliases, in-place clear and repeated clear, fresh
+order after refilling, rendering, iteration and comprehensions, and a full
+1,024-member receiver. Faults cover receiver/argument effects, keyword vs
+arity, empty receiver arity, active nested aliases, and checked/Go retained
+initialization controls using `remove` after clear. Frozen virgin and
+previously emptied bound receivers succeed; frozen/active nonempty ones
+fault. Host probes distinguish bound empty clear from Go's `Set.Clear`
+and label wider Go tables and rejected checked host snapshots separately.
+
+```bash
+lake build --wfail +Silmaril.Languages.Starlark.Frontend.Module.SetClearChecks \
+  +Silmaril.Languages.Starlark.Lists.GoSet.Clear.Thms \
+  +Silmaril.Languages.Starlark.Frontend.Module.Thms
+set_clear_dir="$starlark_unicode_check/set-clear"
+lake env lean -DautoImplicit=false -DwarningAsError=true --run \
+  scripts/starlark/unicode/SetClearFixtures.lean "$set_clear_dir"
+(
+  cd "$starlark_unicode_check/oracle"
+  GOTOOLCHAIN=local go run "$starlark_repo/scripts/starlark/unicode/set-clear-oracle.go" "$set_clear_dir"
+)
+```
+
 ### Ordered set text
 
 The same UTF-8 sources run in Lean and pinned Go with the stock constructor

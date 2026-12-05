@@ -123,6 +123,7 @@ inductive Builtin where
   | setAdd (receiver : Address)
   | setDiscard (receiver : Address)
   | setRemove (receiver : Address)
+  | setClear (receiver : Address)
   | listAppend (receiver : Address)
   | listExtend (receiver : Address)
   | listClear (receiver : Address)
@@ -169,6 +170,7 @@ def Builtin.name : Builtin → String
   | .setAdd _ => "add"
   | .setDiscard _ => "discard"
   | .setRemove _ => "remove"
+  | .setClear _ => "clear"
   | .listAppend _ => "append"
   | .listExtend _ => "extend"
   | .listClear _ | .dictClear _ => "clear"
@@ -268,7 +270,7 @@ def Value.stringBytes? : Value → Option (Array UInt8)
 def Value.address? : Value → Option Address
   | .list address | .tuple address | .dict address | .set address | .function address => some address
   | .builtin (.setAdd receiver) | .builtin (.setDiscard receiver)
-  | .builtin (.setRemove receiver) => some receiver
+  | .builtin (.setRemove receiver) | .builtin (.setClear receiver) => some receiver
   | .builtin (.listAppend receiver) | .builtin (.listExtend receiver)
   | .builtin (.listClear receiver) | .builtin (.dictGet receiver)
   | .builtin (.listPop receiver) | .builtin (.listInsert receiver)
@@ -593,7 +595,7 @@ def State.keyOf (state : State) (value : Value) : Except Error Key :=
     | some _ => .error (.wrongCellKind address)
   | .list _ | .dict _ | .set _ | .range _ | .stringElems _ => .error (.unhashableKey value)
   | .function address => .ok [.function address]
-  | .builtin (.setAdd _) | .builtin (.setDiscard _) | .builtin (.setRemove _)
+  | .builtin (.setAdd _) | .builtin (.setDiscard _) | .builtin (.setRemove _) | .builtin (.setClear _)
   | .builtin (.listAppend _) | .builtin (.listExtend _)
   | .builtin (.listClear _) | .builtin (.listPop _) | .builtin (.listInsert _) | .builtin (.dictGet _)
   | .builtin (.listRemove _) | .builtin (.listIndex _)
@@ -710,6 +712,7 @@ def Attribute.bind : Attribute → Value → Option Builtin
   | .extend, .list address => some (.listExtend address)
   | .clear, .list address => some (.listClear address)
   | .clear, .dict address => some (.dictClear address)
+  | .clear, .set address => some (.setClear address)
   | .get, .dict address => some (.dictGet address)
   | .pop, .list address => some (.listPop address)
   | .pop, .dict address => some (.dictPop address)
