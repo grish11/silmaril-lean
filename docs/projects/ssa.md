@@ -3190,17 +3190,31 @@ The continuation cannot jump back to its own label.
        **`denote d = [pack t]` for every derivation (`denote_eq_pack`), and
        `TypingCoherent` for the native model (`typingCoherent`), hold
        unconditionally.**
-       Reflection is a separate statement, not a consequence of coherence: the
-       unpacking round trip `t ~ pack t` read back through the environment
-       (for closed `t` at `β = [A]`, `pack t` is `t` precomposed with the
-       pure isomorphism `A ≅ unit ⊗ (unit ⊗ A)`), so that model satisfaction
-       of `t ≤ u` is `classLe` on `t`, `u`.
+       Reflection
+       ([`native_refinement_iff`, `native_separating`](../../Silmaril/SSA/Isotope/LetCase/Syntactic/NativeReflection/Thms.lean)),
+       for closed syntax (names `Empty`, free context `nil`), any bound context
+       (the empty one included) and any substitution-closed `R`:
+       - the assembly term `pair () (pair (… pair () x_{n-1} …) x₀)` cancels
+         every projection path (`boundVar_cancel`). Substituting it into
+         `pack t` gives `t` back up to exact LetCase equivalence
+         (`unpack_bsubst`);
+       - packing preserves repaired refinement over `R`, so the model
+         validates `R` (`pack_refinement`, `native_validates`), and the
+         transport back holds (`refinement_of_pack`);
+       - **`denote da ≤ denote db` iff `Refinement pe Γ₀ (theory R) β a b A`**,
+         and `denote da = denote db` iff `AbortEquiv`;
+       - `native_separating`: lawful ordered distributive Freyd
+         (`FreydLaws`), typing-coherent, central unit, and satisfaction is
+         exactly refinement.
        Still needed:
-       - reflection at arbitrary contexts: the syntactic unpacking of `pack`,
-         relating the model's satisfaction to `classLe`;
-       - the remaining model hypotheses (shared comparisons, pure primitives,
-         smallness for the intended class). Typing coherence and the central
-         unit are proved for this model.
+       - open terms over a nonempty name universe: transport the theory to
+         closed one-variable terms. The assembly term needs every free slot
+         named and unshadowed;
+       - theories that are not substitution-closed (by closure), and
+         conservativity over the Elgot subclass (3 below), as separate
+         statements;
+       - the remaining model hypotheses for the intended class (shared
+         comparisons, pure primitives, smallness).
     3. Conservativity of compiled refinement over LetCase refinement, which is
        native completeness relative to the Elgot subclass. This is a separate
        statement from 2: completeness for the direct distributive Freyd class
