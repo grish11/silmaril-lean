@@ -1,7 +1,9 @@
 module
 
 import Silmaril.Wasm.Wax.Compile.Defs
+import Silmaril.Wasm.Wax.Fold.Defs
 meta import Silmaril.Wasm.Wax.Compile.Defs
+meta import Silmaril.Wasm.Wax.Fold.Defs
 
 /-! # Wax regression tests
 
@@ -78,6 +80,22 @@ def stringEqualSrc : String :=
 -- The WAT output exists and is certified (read back to the same module).
 #guard (watOfString sumSrc).toOption.isSome
 #guard (watOfString stringEqualSrc).toOption.isSome
+
+/-! ## Folded structure of the lowered code
+
+The lowered bodies are flattenings of well-formed instruction forests
+(`Fold.moduleStackable_sound`), i.e. tree-shaped like the Wax source. -/
+
+def stackableOf (s : String) : Option Bool :=
+  ((parseString s).bind lower).toOption.map Fold.moduleStackable
+
+#guard stackableOf addSrc == some true
+#guard stackableOf sumSrc == some true
+#guard stackableOf stringEqualSrc == some true
+#guard stackableOf "fn f(a: i32) -> i32 { let x = a * 2; if x >s 1 => i32 { x; } else { -x; } }" == some true
+-- A statement between two operands is not tree-shaped (Wax would need a hole `_`).
+#guard (Fold.stackable (Fold.wasmArity {}) [.intConst .i32 1, .nop, .intConst .i32 2,
+  .intBinOp .i32 .add] 0) == false
 
 /-! ## Lexical and syntactic boundaries -/
 
