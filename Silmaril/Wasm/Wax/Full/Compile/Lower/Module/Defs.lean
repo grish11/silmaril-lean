@@ -148,7 +148,13 @@ def collectEnv (fields : List (Located (ModuleField Loc))) : Except String (List
   let declared := Elab.GC.TypeTable.ofRecTypes groups
   unless declared.any (Elab.GC.isDefaultString declared ·.name) do
     types := types ++ [("<string>", stringType)]
-  return (types, { env with types })
+  -- The recursion groups: the declared ones, and a singleton for every other type.
+  let declaredGroups := groups.map (·.map (·.desc.1.desc))
+  let mut recGroups : List (List String) := []
+  for (n, _) in types do
+    unless recGroups.any (·.contains n) do
+      recGroups := recGroups ++ [(declaredGroups.find? (·.contains n)).getD [n]]
+  return (types, { env with types, recGroups })
 
 def liftDiag {α : Type} (e : Except Diag α) : Except String α :=
   e.mapError fun d => s!"{d.loc.start}-{d.loc.stop}: {d.message}"

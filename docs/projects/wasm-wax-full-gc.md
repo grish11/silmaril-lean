@@ -78,16 +78,16 @@ lane supplies all three:
 -- lowering: [..., Lower.GC.lane L, Handlers.lane, Calls.lane]
 ```
 
-`Lower.GC.Tests` runs exactly this configuration through `elabWith`/`lowerWith`. Still
-needed from #7730:
-- the registry lines above;
-- the custom-descriptors flag (`cd`) and the element-segment names for the lowering
-  (`LEnv`);
-- each type's recursion group and position in `ModuleEnv.types`.
+`Lower.GC.Tests` runs exactly this configuration through `elabWith`/`lowerWith`. The
+module driver wires all of it: the registry slots, the custom-descriptors flag (`cd`)
+and the element-segment names for the lowering (`LEnv`, #7868), and each type's
+recursion group (`ModuleEnv.recGroups`, #7992).
 
-`ModuleEnv.types` is flat. `TypeTable.ofFlat` rebuilds the recursion groups as the
-smallest runs closed under forward references. That is exact for every fixture here,
-but **not** for a `rec` group whose members do not refer forward: it would split
+`GCEnv.ofModuleEnv` builds the type table from `ModuleEnv.recGroups` with
+`TypeTable.ofRecTypes`. Only an environment that records no groups, such as a
+hand-built test environment, falls back to `TypeTable.ofFlat`. That rebuilds the groups
+as the smallest runs closed under forward references, which is **not** exact for a
+`rec` group whose members do not refer forward: it would split
 `rec { type u = {}; type v = {}; }` and then treat `u` as equal to a lone
 `type w = {};`, which upstream distinguishes.
 
@@ -116,7 +116,7 @@ and `br_on_cast_desc_eq*` belong to the gc lane. Their label side uses the share
 | block join of references (`join_value_types`) | done (control-lane hook `joinRef?`) |
 | casts to an inline function type `&fn(…)` | open, reported: needs a type synthesized by the module lane |
 | continuation ascriptions `e as &k` | open, reported: handlers lane |
-| string literals `"…"`, `t#"…"` | done, lowered to `array.new_fixed` as upstream's `desugar.ml` does (bytes for `i8`, UTF-16 code units for `i16`; an untyped string uses the last declared `[mut i8]` default type). Open, reported: an untyped string when no such type is declared, which needs the module lane to synthesize `<string>`. |
+| string literals `"…"`, `t#"…"` | done, lowered to `array.new_fixed` as upstream's `desugar.ml` does (bytes for `i8`, UTF-16 code units for `i16`; an untyped string uses the last declared `[mut i8]` default type). When no such type is declared, the module lane synthesizes `<string>` (#7894). |
 | `tab[i]`, `m.fill(…)`, `d.init(…)` on a table, memory or segment | memory lane. The gc lane declines them whatever the registration order: a name in `ModuleEnv.tables`/`memories`/`elems`/`datas` not shadowed by a local when elaborating, and the memory lane's `<memory>`/`<table>`/… path receivers when lowering. |
 
 ### Validity of the type section
