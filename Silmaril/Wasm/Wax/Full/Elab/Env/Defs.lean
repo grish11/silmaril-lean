@@ -103,6 +103,10 @@ structure State where
   /-- Whether the current point is reachable. After a branch, `return` or
   `unreachable` the stack is polymorphic, and the end-of-block stack check is skipped. -/
   reachable : Bool := true
+  /-- The cells of locals declared without an initializer at a non-defaultable type (a
+  non-null reference) and not yet assigned (`initialized_locals`). Assignments inside a
+  block do not outlive it, as in WebAssembly's local initialization. -/
+  uninit : List Cell := []
   deriving Inhabited
 
 abbrev ElabM := ReaderT ModuleEnv (StateT State (Except Diag))

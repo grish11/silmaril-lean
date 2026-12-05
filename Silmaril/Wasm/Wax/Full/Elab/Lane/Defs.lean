@@ -196,6 +196,7 @@ Values of statements after the code became unreachable are not part of the stack
 def seqWith (recur : Instr Loc → ElabM TypedInstr) (body : List (Instr Loc)) :
     ElabM (List TypedInstr × Array Cell × Bool) := do
   let saved := (← get).locals
+  let savedUninit := (← get).uninit
   modify fun s => { s with reachable := true }
   let mut out := #[]
   let mut stack := #[]
@@ -204,7 +205,8 @@ def seqWith (recur : Instr Loc → ElabM TypedInstr) (body : List (Instr Loc)) :
     out := out.push j'
     if (← get).reachable then stack := stack ++ j'.info.cells
   let reach := (← get).reachable
-  modify fun s => { s with locals := saved }
+  -- Locals initialized inside the sequence count as uninitialized again after it.
+  modify fun s => { s with locals := saved, uninit := savedUninit ++ s.uninit.filter (· ∉ savedUninit) }
   return (out.toList, stack, reach)
 
 /-- A lane written against the `elab? (recur) i` signature. -/

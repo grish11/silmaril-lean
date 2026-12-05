@@ -238,13 +238,20 @@ def lowerModule (m : Module Loc) (opts : ModuleOptions := {}) : Except String Te
     | .moduleAnnotation attrs => attrs.any fun a =>
         a.name == "feature" && (stringValue? a.value).any (fun r => r.toOption == some "custom-descriptors")
     | _ => false
-  let cd := declared || ((opts.features.find? (·.1 == .customDescriptors)).map (·.2) |>.getD false)
+  let cli := (opts.features.reverse.find? (·.1 == .customDescriptors)).map (·.2)
+  let cd := declared || cli.getD false
+  Check.checkFeatures m declared (cli == some false) cd
   let cfg := configWith (funcRefsOf m) cd
   -- The gc lowering reads the element-segment names and the `describes` clauses.
   let L : GC.LEnv :=
     { elems := env0.elems.map (·.1)
       describes := types.filterMap fun (n, st) => st.describes.map fun d => (n, d.desc) }
   let lanesL := Lower.lanesWith L
+  -- `struct_field_names`: the declared field names of each struct type.
+  let info : TypeInfo :=
+    { structFields := fun n => match types.lookup n with
+        | some { typ := .struct fs, .. } => some (fs.map (·.desc.1.desc))
+        | _ => none }
   let remap : String → String := id
   let mut env := env0
   let mut out : List Text.ModuleField := []
@@ -259,7 +266,7 @@ def lowerModule (m : Module Loc) (opts : ModuleOptions := {}) : Except String Te
       let s ← funcSigOf types typ sign
       let params := s.params.map (·.desc)
       let (typed, store) ← liftDiag (Elab.run env (elabFuncWith cfg params s.results body f.loc label))
-      let field ← lowerFuncWith lanesL ⟨store, {}⟩ n typ sign typed attrs label
+      let field ← lowerFuncWith lanesL ⟨store, info⟩ n typ sign typed attrs label
       let guarded ← guardedExportFields .func n.desc attrs
       out := out ++ [field] ++ startFields n.desc attrs ++ guarded
     | .global n mutable typ init attrs =>
@@ -272,7 +279,7 @@ def lowerModule (m : Module Loc) (opts : ModuleOptions := {}) : Except String Te
         let store := (← get).store
         if let .error e := Check.constant ⟨store, {}⟩ (env.globals.map fun (g, m, _) => (g, m)) i' then
           fail f.loc e
-        match ((lowerWith lanesL i').run ⟨store, {}⟩).run {} with
+        match ((lowerWith lanesL i').run ⟨store, info⟩).run {} with
         | .ok (code, _) => pure ((typ.getD ity.toValType), code)
         | .error e => fail f.loc e
       env := { env with globals := env.globals ++ [(n.desc, mutable, ty)] }
