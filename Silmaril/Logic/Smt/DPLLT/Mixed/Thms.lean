@@ -3,14 +3,16 @@ module
 public import Silmaril.Logic.Smt.DPLLT.Mixed.Defs
 public import Silmaril.Logic.Smt.DPLLT.Thms
 public import Silmaril.Logic.Smt.DPLLT.Clausification.Thms
+public import Silmaril.Logic.Smt.DPLLT.Clausification.Direct.Thms
 public import Silmaril.Logic.Reduction.Thms
 public import Silmaril.Logic.SAT.LRAT.Thms
 
 /-! # Mixed obligations: soundness
 
-`clausalReduction` and `sourceReduction` are `SoundReduction`s. Valid lemmas and an
-unsatisfiable strengthened CNF refute the source problem, by `DPLLT.unsat_of_learned_unsat`
-and `Clausification.unsat_of_learned_unsat` respectively. `checker` pairs any sound
+`clausalReduction`, `sourceReduction` and `clausifiedReduction` are `SoundReduction`s. Valid
+lemmas and an unsatisfiable strengthened CNF refute the source problem, by
+`DPLLT.unsat_of_learned_unsat`, `Clausification.unsat_of_learned_unsat` and
+`Clausification.unsat_of_faithful` respectively. `checker` pairs any sound
 lemma checker with the existing LRAT checker.
 
 Lemmas are appended only as obligations, so an unchecked clause cannot strengthen the
@@ -78,5 +80,31 @@ theorem Source.unsat_of_lrat {Evidence : Lemma A → Type}
     (proof : List SAT.LRAT.Step) (refutes : SAT.LRAT.check p.cnf proof = true) :
     p.problem.Unsat :=
   (sourceReduction test).certifyChecked (checker theory) (checked_emit theory accepted proof refutes)
+
+/-! ## Faithful front end -/
+
+/-- The kernel-evaluable direct encoding of `Γ`, with lemmas over its atom table. -/
+def Clausified.direct (test : Option (AtomTest A)) (Γ : Uflia.Problem A)
+    (lemmas : Problem (Clausification.Direct.encode test Γ).atoms) : Clausified A :=
+  ⟨Γ, _, _, Clausification.Direct.encode_faithful test Γ, lemmas⟩
+
+/-- A compiler candidate that `Candidate.check` accepts, with lemmas over its table. -/
+def Clausified.ofCandidate (test : AtomTest A) (Γ : Uflia.Problem A)
+    (c : Clausification.Direct.Candidate A) (accepted : c.check test Γ = true)
+    (lemmas : Problem c.atoms) : Clausified A :=
+  ⟨Γ, c.atoms, c.cnf, Clausification.Direct.Candidate.faithful accepted, lemmas⟩
+
+/-- Theory lemmas and the strengthened faithful CNF reduce source unsatisfiability. -/
+def clausifiedReduction :
+    SoundReduction (Clausified.Unsat (A := A)) (Obligation.Valid (A := A)) :=
+  .ofList Clausified.obligations fun p h =>
+    Clausification.unsat_of_faithful p.faithful (lemmas_of_emit h) (cnf_of_emit h)
+
+theorem Clausified.unsat_of_lrat {Evidence : Lemma A → Type}
+    (theory : SoundChecker Lemma.Valid Evidence) (p : Clausified A)
+    (accepted : ∀ C ∈ p.lemmas, ∃ e, theory.check ⟨_, C⟩ e = true)
+    (proof : List SAT.LRAT.Step) (refutes : SAT.LRAT.check p.strengthened proof = true) :
+    p.problem.Unsat :=
+  clausifiedReduction.certifyChecked (checker theory) (checked_emit theory accepted proof refutes)
 
 end Silmaril.Logic.Smt.DPLLT.Mixed

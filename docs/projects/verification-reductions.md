@@ -66,12 +66,28 @@ existing LRAT checker. The reduction's soundness is the existing
 `unsat_of_learned_unsat`.
 [Mixed obligations](../../Silmaril/Logic/Smt/DPLLT/Mixed/Thms.lean)
 
-There are two front ends. `Clausal` takes clauses over the atom table and reads them back
+There are three front ends. `Clausal` takes clauses over the atom table and reads them back
 as the UFLIA problem `recompose atoms clauses`. Its CNF is `DPLLT.abstract`, which the kernel
 evaluates. `Source` takes a nonclausal problem and clausifies it with
 `Clausification.skeleton`. The kernel cannot evaluate that CNF: Std's AIG cache hashes nodes
 with the opaque `mixHash`, so evaluation gets stuck before the graph size is known. Checks
 on this path are Boolean hypotheses that compiled code evaluates with `#guard`.
+
+`Clausified` takes a nonclausal problem with an atom table and CNF proved `Faithful` to it:
+every model of the problem extends to an assignment that realizes the table and satisfies the
+CNF. That is the one property refutation needs (`Clausification.unsat_of_faithful`), and the
+AIG skeleton has it too (`skeleton_faithful`). Its table and CNF come from
+`Clausification.Direct.encode`, a plain Tseitin encoder over lists that is structurally
+recursive in the typed source and has no hashing, so the kernel evaluates it. Theory atoms keep
+the `AtomMap` numbering `i + 1` and gates are numbered above them, as in the skeleton. Atoms
+are shared through an `AtomTest`. `AtomTest.structural` compares typed terms node by node with
+`Uflia.Term.same`, given a test for the signature's own symbols. Alternatively, an untrusted
+compiler supplies the table and CNF as a `Direct.Candidate`. The kernel accepts it only when
+`Candidate.check` finds exactly the encoder's CNF and a table that the atom test matches entry
+by entry. `Clausified.direct` and `Clausified.ofCandidate` build the source, and
+`clausifiedReduction` is the `SoundReduction`.
+[Direct clausification](../../Silmaril/Logic/Smt/DPLLT/Clausification/Direct/Thms.lean) ·
+[Structural comparison](../../Silmaril/Logic/Smt/Uflia/Same/Thms.lean)
 
 `DPLLT.Arith` is the linear integer lemma checker. It reads the negation of a clause as
 signed comparisons `s ≤ t`, `s < t` and `s = t` over `Int`. These become `LinArith` rows,
@@ -88,12 +104,25 @@ erasure, so `erased_rejects` shows that no LRAT proof is accepted for it. The le
 `¬(x < y) ∨ ¬(y < x + 1)` holds over the integers but not over the rationals. The kernel
 checks its Farkas weights and an LRAT refutation of the strengthened CNF (`clausal_unsat`).
 Altered weights, an altered sign, a weaker lemma and a lemma that uses `flag` are all
-rejected. The same lemma closes the nonclausal skeleton under compiled checks
+rejected. The nonclausal problem is refuted with no hypotheses (`problem_unsat`). The kernel
+computes its table and CNF with the direct encoder and checks the same Farkas weights over
+that table. It then checks an LRAT refutation of the exact strengthened CNF. In
+`problem_unsat_of_candidate`, the clausal example's table and lemma are a compiler candidate,
+which the kernel first matches to the encoder. The controls show that the unstrengthened direct
+CNF is satisfiable (`direct_rejects`). Permuted, duplicated or truncated tables are rejected,
+and so are a dropped, flipped or reordered clause. A changed source (`y < x + 2`, or no
+`¬flag`) rejects the same candidate, and there the lemma has no certificate
+(`changed_rejects`). Without an atom test, each `flag` is a separate variable and the hints
+fail. The same lemma also closes the AIG skeleton under compiled checks
 (`problem_unsat_of_checks`).
 [Example](../../Silmaril/Logic/Smt/DPLLT/Mixed/Example/Thms.lean)
 
 Limits: the lemma certificates are supplied; nothing searches for them, and no solver is
-called. The kernel does not check the nonclausal front end. The `TLA+` and `SE`
+called. The direct encoder does not share gates. Each atom lookup scans the table, and the
+kernel evaluates by unfolding lists. It suits small and medium checked examples. The AIG
+skeleton remains the efficient compiled path, and the kernel still cannot evaluate it. Only
+soundness is proved for the direct encoder: a satisfying assignment of its CNF is not mapped back
+to a model. Arithmetic and symbol tests are per signature (`LeafKey`, `SymbolTest`). The `TLA+` and `SE`
 erasure path (`Resolution.Erasure`) has untyped atoms, which get no arithmetic reading.
 Connecting it would need a typed elaboration of those atoms, which is not done here.
 
@@ -144,5 +173,5 @@ assignment is realizable in the source theory.
 
 ```sh
 lake build --wfail +Silmaril.Logic.Reduction.Examples +Silmaril.ProofFormats.TLA.Erasure.Examples \
-  +Silmaril.Logic.Smt.DPLLT.Mixed.Example.Audits
+  +Silmaril.Logic.Smt.DPLLT.Mixed.Example.Audits +Silmaril.Logic.Smt.DPLLT.Clausification.Direct.Tests
 ```

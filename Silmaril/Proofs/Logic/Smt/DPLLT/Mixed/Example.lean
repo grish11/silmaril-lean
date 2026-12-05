@@ -38,4 +38,9 @@ theorem sameName_sound {s : SortCode Empty} {p q : Uflia.Term signature s}
     exact name_injective hp ((beq_iff_eq.mp h) ▸ hq)
   · exact absurd h Bool.false_ne_true
 
+theorem symbol_same_sound {n inputs output n' inputs' output'}
+    {f : Symbol n inputs output} {g : Symbol n' inputs' output'}
+    (h : (f.code == g.code) = true) : n = n' ∧ inputs ≍ inputs' ∧ output = output' ∧ f ≍ g := by
+  cases f <;> cases g <;> simp [Symbol.code] at h ⊢
+
 end Silmaril.Logic.Smt.DPLLT.Mixed.Example.Proofs

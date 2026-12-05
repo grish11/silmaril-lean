@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Logic.Smt.DPLLT.Clausification.Defs
+public import Silmaril.Logic.Smt.DPLLT.Clausification.Direct.Defs
 
 /-! # Mixed obligations: theory lemmas and a strengthened Boolean skeleton
 
@@ -13,13 +13,16 @@ and the exact DIMACS CNF of the skeleton with every proposed clause appended.
 a CNF is valid when it is unsatisfiable. Each side has its own checker and certificate type
 (`SoundChecker.sum`); the theory checker is a parameter.
 
-Two front ends provide the skeleton:
+Three front ends provide the skeleton:
 
 * `Clausal`: an atom table and clauses over its indices, read back as the UFLIA problem
   `recompose atoms clauses`. Its CNF is `DPLLT.abstract`, which the kernel can evaluate.
 * `Source`: a nonclausal UFLIA problem, clausified by `Clausification.skeleton` (Std's cached
   AIG and Tseitin encoder). That CNF is evaluated by compiled code. The kernel cannot reduce
   it, because the AIG cache hashes its nodes with the opaque `mixHash`.
+* `Clausified`: a nonclausal UFLIA problem with a table and CNF that are proved `Faithful` to
+  it. The constructors in `Mixed.Thms` take them from `Clausification.Direct.encode`, which the
+  kernel evaluates, or from a compiler candidate accepted by `Direct.Candidate.check`.
 -/
 
 @[expose] public section
@@ -79,5 +82,24 @@ def Source.cnf (p : Source A test) : SAT.CNF :=
   (skeleton p.problem test).cnf ++ abstract (skeleton p.problem test).atoms p.lemmas
 
 def Source.obligations (p : Source A test) : List (Obligation A) := emit p.cnf p.lemmas
+
+/-! ## Faithful front end -/
+
+/-- A problem, a table and CNF faithful to it, and the clauses proposed to strengthen the CNF.
+The `faithful` field is a proof, discharged by the encoder or candidate theorems. -/
+structure Clausified (A : Uflia.Signature U) where
+  problem : Uflia.Problem A
+  atoms : AtomMap A
+  cnf : SAT.CNF
+  faithful : Clausification.Faithful atoms problem cnf
+  lemmas : Problem atoms
+
+/-- The source judgment ignores the table, the CNF and the proposed lemmas. -/
+def Clausified.Unsat (p : Clausified A) : Prop := p.problem.Unsat
+
+/-- The CNF followed by the proposed lemmas in the table's numbering. -/
+def Clausified.strengthened (p : Clausified A) : SAT.CNF := p.cnf ++ abstract p.atoms p.lemmas
+
+def Clausified.obligations (p : Clausified A) : List (Obligation A) := emit p.strengthened p.lemmas
 
 end Silmaril.Logic.Smt.DPLLT.Mixed

@@ -34,6 +34,66 @@ open Silmaril.Logic.Smt.DPLLT
 #guard_msgs (whitespace := lax) in
 #print axioms Mixed.Example.problem_unsat_of_checks
 
+/-- info: 'Silmaril.Logic.Smt.DPLLT.Mixed.Example.problem_unsat' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Mixed.Example.problem_unsat
+
+/-- info: 'Silmaril.Logic.Smt.DPLLT.Mixed.Example.problem_unsat_of_candidate' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Mixed.Example.problem_unsat_of_candidate
+
+/-- info: 'Silmaril.Logic.Smt.DPLLT.Mixed.Example.direct_cnf' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Mixed.Example.direct_cnf
+
+/-- info: 'Silmaril.Logic.Smt.DPLLT.Mixed.Example.direct_atoms' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Mixed.Example.direct_atoms
+
+/-- info: 'Silmaril.Logic.Smt.DPLLT.Mixed.Example.direct_rejects' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Mixed.Example.direct_rejects
+
+/-- info: 'Silmaril.Logic.Smt.DPLLT.Mixed.Example.changed_rejects' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Mixed.Example.changed_rejects
+
+/-- info: 'Silmaril.Logic.Smt.DPLLT.Mixed.clausifiedReduction' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Mixed.clausifiedReduction
+
+/-- info: 'Silmaril.Logic.Smt.DPLLT.Clausification.unsat_of_faithful' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Clausification.unsat_of_faithful
+
+/-- info: 'Silmaril.Logic.Smt.DPLLT.Clausification.skeleton_faithful' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Clausification.skeleton_faithful
+
+/-- info: 'Silmaril.Logic.Smt.DPLLT.Clausification.Direct.encode_faithful' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Clausification.Direct.encode_faithful
+
+/-- info: 'Silmaril.Logic.Smt.DPLLT.Clausification.Direct.Candidate.faithful' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Clausification.Direct.Candidate.faithful
+
+/-- info: 'Silmaril.Logic.Smt.DPLLT.Clausification.Direct.encode_dimacs_roundtrip' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Clausification.Direct.encode_dimacs_roundtrip
+
+/-- info: 'Silmaril.Logic.Smt.DPLLT.Clausification.Direct.unsatReduction' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Clausification.Direct.unsatReduction
+
+/-- info: 'Silmaril.Logic.Smt.DPLLT.Clausification.AtomTest.structural' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Clausification.AtomTest.structural
+
+/-- info: 'Silmaril.Logic.Smt.Uflia.Term.same_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms Silmaril.Logic.Smt.Uflia.Term.same_sound
+
 /-- info: 'Silmaril.Logic.Smt.DPLLT.Arith.checkClause_sound' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
 #print axioms Arith.checkClause_sound
