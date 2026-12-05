@@ -693,6 +693,44 @@ theorem effect_savedDiscard {scope : Source.Scope} {space : Namespace} {context 
   Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.effect_savedDiscard
     integers bounded selected recorded notFixed resolved checked
 
+/-- At a checked Seeded assertion, Ordinary uses the very same invocation,
+including its lookup, actuals, heap and subsequent executor prefix. -/
+theorem prepareSeededStarredList_project (space : Namespace) (context : CallContext)
+    {callee spread : String} {closure : Function} {object : Core.Closure.FlatList}
+    {contents : List Core.Module.TupleDispatch.Element}
+    (target : context.heap.lookupGlobal (callbackSession space context.heap).globals callee = some (.function closure))
+    (argument : context.heap.lookupGlobal (callbackSession space context.heap).globals spread = some (.flatList object))
+    (live : expandStarredList context.heap object = some contents)
+    (allowed : context.acceptsStarredList closure contents = true) :
+    let session := callbackSession space context.heap
+    let prepared := prepareExpandedStarredCall session (.function closure) contents
+    prepareStarredListAssertion session callee spread = .ok prepared ∧
+      prepareSeededStarredList space context callee spread = .ok prepared :=
+  Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.prepareSeededStarredList_project
+    space context target argument live allowed
+
+theorem observeStarredListIn_returned (space : Namespace) (context : CallContext)
+    {callee spread : String} {invocation : Core.Module.Functions.Invocation}
+    {heap : Heap} {value : Core.Closure.Value}
+    (prepared : prepareSeededStarredList space context callee spread = .ok invocation)
+    (returned : (invocation.runPrefix context.table context.fuel).2.state = .finished heap (.ok value)) :
+    observeStarredListIn space context callee spread =
+      (⟨if isStarredListNone value then .ok none else .error (.raised (.assertionError .empty)),
+        [⟨callee, ⟨.ok (seededValue value), none⟩⟩], none⟩, heap) :=
+  Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.observeStarredListIn_returned
+    space context prepared returned
+
+theorem observeStarredListIn_raised (space : Namespace) (context : CallContext)
+    {callee spread : String} {invocation : Core.Module.Functions.Invocation}
+    {heap : Heap} {error : Core.Closure.RuntimeError}
+    (prepared : prepareSeededStarredList space context callee spread = .ok invocation)
+    (raised : (invocation.runPrefix context.table context.fuel).2.state = .finished heap (.error error)) :
+    let failure := callbackError (applyGlobalWrites space heap) error
+    observeStarredListIn space context callee spread =
+      (⟨.error (.ofCall failure), [⟨callee, ⟨.error failure, none⟩⟩], none⟩, heap) :=
+  Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.observeStarredListIn_raised
+    space context prepared raised
+
 /-- A protected starred discard cannot manufacture a Seeded handler match. -/
 theorem tryCallStep_starredDiscard_refused {scope : Source.Scope} (space : Namespace) (context : CallContext)
     (enter : TryReached → Option ModuleFailure → ExceptionalTry.Plan (TryStep scope) →
@@ -702,11 +740,13 @@ theorem tryCallStep_starredDiscard_refused {scope : Source.Scope} (space : Names
     tryCallStep space context enter inactive active before (.starredDiscard callee spread) =
       ⟨before, .error .unsupported⟩ := rfl
 
-/-- The Ordinary starred assertion does not grant a Seeded entry route. -/
-theorem run_starredListAssertion_refused {scope : Source.Scope} (space : Namespace) (context : CallContext)
-    (callee spread : String) (rest : List (Instruction scope)) (lists : Core.Module.ListHeap) :
-    runInstructionsIn space context (.assertStarredListNone callee spread :: rest) lists =
-      ⟨space, .error .unsupported, [], context.heap, lists⟩ := rfl
+/-- A failed preparation does not enter the executor or issue a receipt. -/
+theorem effect_starredListAssertion_failed {scope : Source.Scope} (space : Namespace) (context : CallContext)
+    {callee spread : String} (lists : Core.Module.ListHeap) {error : ModuleFailure}
+    (failed : prepareSeededStarredList space context callee spread = .error error) :
+    effect (scope := scope) space context (.assertStarredListNone callee spread) lists =
+      finishGlobalWrites space (⟨.error error, [], none⟩, context.heap) := by
+  simp [effect, observeStarredListIn, failed]
 
 theorem run_publication {scope : Source.Scope} {space : Namespace} {context : CallContext}
     {name : String} {function : TopFunction} {rest : List (Instruction scope)}

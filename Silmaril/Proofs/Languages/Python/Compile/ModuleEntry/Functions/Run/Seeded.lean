@@ -8,10 +8,53 @@ public section
 namespace Silmaril.Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded
 
 open Silmaril.Languages.Python.Core.Module.SeededCall (Failure Namespace Value)
-open Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run (Argument Instruction)
+open Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run
+  (Argument Instruction expandStarredList prepareExpandedStarredCall prepareStarredListAssertion
+    prepareStarredCall isStarredListNone)
 open Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded
 open Silmaril.Languages.Python
 open Silmaril.Languages.Python.Core.Closure (Function)
+
+theorem prepareSeededStarredList_project (space : Namespace) (context : CallContext)
+    {callee spread : String} {closure : Function} {object : Core.Closure.FlatList}
+    {contents : List Core.Module.TupleDispatch.Element}
+    (target : context.heap.lookupGlobal (callbackSession space context.heap).globals callee = some (.function closure))
+    (argument : context.heap.lookupGlobal (callbackSession space context.heap).globals spread = some (.flatList object))
+    (live : expandStarredList context.heap object = some contents)
+    (allowed : context.acceptsStarredList closure contents = true) :
+    let session := callbackSession space context.heap
+    let prepared := prepareExpandedStarredCall session (.function closure) contents
+    prepareStarredListAssertion session callee spread = .ok prepared ∧
+      prepareSeededStarredList space context callee spread = .ok prepared := by
+  have heap_eq : (callbackSession space context.heap).heap = context.heap := rfl
+  constructor
+  · simp [prepareStarredListAssertion, prepareStarredCall, heap_eq, target, argument, live]
+  · simp [prepareSeededStarredList, readStarredName, target, argument, bind, Except.bind, live, allowed,
+      pure, Except.pure]
+
+/-- The Seeded observer consumes the exact return used by Ordinary's
+`.returnedNone` stage, not the receipt's rendered value. -/
+theorem observeStarredListIn_returned (space : Namespace) (context : CallContext)
+    {callee spread : String} {invocation : Core.Module.Functions.Invocation}
+    {heap : Core.Closure.Heap} {value : Core.Closure.Value}
+    (prepared : prepareSeededStarredList space context callee spread = .ok invocation)
+    (returned : (invocation.runPrefix context.table context.fuel).2.state = .finished heap (.ok value)) :
+    observeStarredListIn space context callee spread =
+      (⟨if isStarredListNone value then .ok none else .error (.raised (.assertionError .empty)),
+        [⟨callee, ⟨.ok (seededValue value), none⟩⟩], none⟩, heap) := by
+  simp [observeStarredListIn, prepared, returned, settleStarredListIn, reachedArgument,
+    observeDirectCall, argumentObservation, Except.bind, Except.map, Except.mapError]
+
+theorem observeStarredListIn_raised (space : Namespace) (context : CallContext)
+    {callee spread : String} {invocation : Core.Module.Functions.Invocation}
+    {heap : Core.Closure.Heap} {error : Core.Closure.RuntimeError}
+    (prepared : prepareSeededStarredList space context callee spread = .ok invocation)
+    (raised : (invocation.runPrefix context.table context.fuel).2.state = .finished heap (.error error)) :
+    let failure := callbackError (applyGlobalWrites space heap) error
+    observeStarredListIn space context callee spread =
+      (⟨.error (.ofCall failure), [⟨callee, ⟨.error failure, none⟩⟩], none⟩, heap) := by
+  simp [observeStarredListIn, prepared, raised, settleStarredListIn, reachedArgument,
+    observeDirectCall, argumentObservation, Except.bind, Except.map, Except.mapError]
 
 theorem observeNestedCallIn_instance {space : Namespace} {context : CallContext}
     {outer inner className : String} {operand : Core.Module.Functions.Operand}

@@ -27,7 +27,7 @@ theorem prepareStarredCall_live (session : Core.Module.Functions.Session)
     prepareStarredCall session callee (.inl spread) nonList =
       .ok (session.prepareCall .discard (.literal selected)
         (contents.map fun item => .literal (Core.Closure.Value.ofTupleElement item))) := by
-  simp [prepareStarredCall, target, argument, live, bounded]
+  simp [prepareStarredCall, expandStarredList, prepareExpandedStarredCall, target, argument, live, bounded]
 
 theorem prepareProtectedStarredDiscard_scalar (session : Core.Module.Functions.Session)
     (table : Core.Closure.Executor.CodeTable) {name : String} {closure : Core.Closure.Function}

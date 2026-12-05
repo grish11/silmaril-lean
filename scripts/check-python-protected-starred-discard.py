@@ -112,9 +112,10 @@ def main():
         if label.startswith('syntax_'):
             assert row['rejected'].endswith('.statementProfile))'), (label, row)
             continue
-        assert row['seeded_heap'] == row['heap'] and row['seeded_calls'] == [], (label, row)
-        if label.startswith(('pin_4_', 'pin_5_')):
-            assert row['seeded_error'] is None if 'pin_4_' in label else row['seeded_error'].endswith('.ModuleFailure.unsupported')
+        prior = [['a', True]] if label.startswith('pin_') and not label.startswith('pin_4_') else []
+        assert row['seeded_heap'] == row['heap'] and row['seeded_calls'] == prior, (label, row)
+        if label.startswith(('pin_4_', 'pin_5_', 'pin_6_')):
+            assert row['seeded_error'] is None, (label, row)
         else:
             assert row['seeded_error'].endswith('.ModuleFailure.unsupported'), (label, row)
             assert row['seeded_bindings']['x'] is None and row['seeded_bindings']['after'] is None, (label, row)

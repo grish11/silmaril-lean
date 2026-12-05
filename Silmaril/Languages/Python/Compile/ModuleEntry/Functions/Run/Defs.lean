@@ -1045,6 +1045,16 @@ def finishTrySuite {scope : Scope} (session : Session) (completion : Completion)
     | .done reached .normal => .suite reached rest outer
     | .done reached failed => finishTrySuite reached failed outer
 
+/-- Read the original list witness but use its current elements. Expansion
+has no heap effect and publishes no tuple. -/
+def expandStarredList (heap : Heap) (object : Core.Closure.FlatList) : Option (List Core.Module.TupleDispatch.Element) := do
+  let contents ← heap.flatListContents? object
+  if contents.length ≤ 8 then some contents else none
+
+def prepareExpandedStarredCall (session : Session) (selected : Value)
+    (contents : List Core.Module.TupleDispatch.Element) : Invocation :=
+  session.prepareCall .discard (.literal selected) (contents.map fun item => .literal (Value.ofTupleElement item))
+
 /-- Preserve the selected value, then read the sole spread and its live
 list contents. The policy for non-list values is supplied by the checked
 entry point; bad list witnesses and out-of-bound lists always refuse. -/
@@ -1059,11 +1069,8 @@ def prepareStarredCall (session : Session) (callee : String) (spread : Sum Strin
     match actual with
     | .error error => .error error
     | .ok (.flatList object) =>
-      match session.heap.flatListContents? object with
-      | some contents =>
-        if contents.length ≤ 8 then
-          .ok (session.prepareCall .discard (.literal selected) (contents.map fun item => .literal (Value.ofTupleElement item)))
-        else .error .scalarProfile
+      match expandStarredList session.heap object with
+      | some contents => .ok (prepareExpandedStarredCall session selected contents)
       | none => .error .scalarProfile
     | .ok argument => .error (nonList selected argument)
 
@@ -1204,6 +1211,10 @@ def operandFailure : Core.Closure.Failure → Completion
 
 /-- Preserve the actual reached session. Check a returned singleton or
 start a lazy message only after a successful call. -/
+def isStarredListNone : Value → Bool
+  | .none => true
+  | _ => false
+
 def settleChainedAssertion {scope : Scope} (stage : AssertionStage) (rest : List (Instruction scope))
     (observation : Core.Module.Functions.Observation) : State scope :=
   let reached := observation.residual
@@ -1216,8 +1227,8 @@ def settleChainedAssertion {scope : Scope} (stage : AssertionStage) (rest : List
     | .condition _, .bool true => .ready reached rest
     | .condition factory, .bool false => .callingAssertion (prepareAssertionMessage reached factory) .message rest
     | .condition _, _ => .finished reached .scalarProfile
-    | .returnedNone, .none => .ready reached rest
-    | .returnedNone, _ => .finished reached .assertionError
+    | .returnedNone, value =>
+      if isStarredListNone value then .ready reached rest else .finished reached .assertionError
     | .message, value =>
       match value.assertionArgument? reached.heap with
       | some instanceValue => .finished reached (.raised (.raisedInstance instanceValue))
