@@ -17,7 +17,6 @@ PINS = {
     'testclasses2': 'f930551f38ee59233246077d541eac27e35a51912ea34ebb098d5541799ba5fa',
     'testclasses3': 'ad6cf9a0bbd4ac7a071acfc93435a72932bcde28a33bbc0ed4f5aca0920fb04b',
     'testclasses4': '61259bbf2649882d1df8756d3afad65cdab02b9b458c585c448bedebf41d80eb',
-    'testclasses7': '16bf1beb504c8c12b4883a9f3441b6684ad4ea69ac8501396aa1471f7893c4a2',
     'testclasses8': '0f0bfe5db21c9e8a12f48797a627d86ecfa959794469c1ea1612c531d82eb39b',
     'testclasses9': '7492f493143c479e04adb23eb6405b4d1be6af8d23f8ab519e3b14e497a98abb',
     'testbools8': '7c7c858aff9404e9d49fbb471abcec1c5f13956a59f0efe41050f3c4e473e758',
@@ -434,7 +433,6 @@ def main():
         'testclasses1_B_prefix': ('stock', pins['testclasses1'].split('class C(', 1)[0]),
         'testclasses1_full': ('stock', pins['testclasses1']),
         'starred_list_display_excluded': ('reject:A', 'class A(*[object]): pass\n'),
-        'testclasses7': ('reject:A', pins['testclasses7']),
         **{f'testclasses3_line{n}': ('stock', hook_prefixes[n]) for n in (3, 4, 7, 10, 15, 16, 24)},
         'hooks_order_and_owner': ('stock', multi + '''HookAlias = M2
 class HookB(type):

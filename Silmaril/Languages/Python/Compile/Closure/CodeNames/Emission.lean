@@ -43,7 +43,7 @@ def readOperations? {layout : Layout} : Body.Expr layout → Option (List Operat
   | _ => none
 
 def valueOperations? {layout : Layout} : Body.Expr layout → Option (List Operation)
-  | .integer _ | .none | .text _ => some []
+  | .integer _ | .float64 _ | .none | .text _ => some []
   | .readStockClass receiver =>
     (readOperations? receiver).map (· ++ [.attributeRead "__class__"])
   | .classIs receiver expected => do

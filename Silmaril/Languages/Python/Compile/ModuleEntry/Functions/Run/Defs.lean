@@ -236,6 +236,7 @@ def lowerCallAssertion {scope : Scope}
   let test ← match plan.test with
     | .equal (.scalar .none_) => some (.equal (.literal .none))
     | .equal operand => (callValue? operand).map CallAssertion.Test.equal
+    | .classIs name => some (.classIs name)
     | .dictionaryEqual operand => (callArgument? operand).map CallAssertion.Test.dictionaryEqual
     | .andBoolean value => some (.andBoolean value)
   return ⟨call, test⟩
@@ -802,6 +803,7 @@ def prepareCallAssertion (session : Session) (plan : CallAssertionPlan) : Invoca
   let rhs := Core.Closure.Executor.NameRead.slot (.local right)
   let tail := match plan.test with
     | .equal operand => Body.store (.local right) operand.lower (.ret (.scalarEquality lhs rhs))
+    | .classIs name => .ret (.classIs lhs (.global name))
     | .dictionaryEqual operand => operand.emit right scratch (.ret (.dictionaryEquality lhs rhs))
     | .andBoolean true => .ret (.read (.local left))
     | .andBoolean false => .ret (.literal (.bool false))

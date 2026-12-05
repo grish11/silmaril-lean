@@ -1141,6 +1141,18 @@ def observeArgumentIn (space : Namespace) (context : CallContext) (argument : Ar
       (readIndexIn (applyGlobalWrites space reached) reached receiver index).mapError .ofCall
     (checked, calls, reached)
 
+def observeReturnedClassIs (space : Namespace) (heap : Heap) (receiver : Value) (name : String) :
+    Except ModuleFailure Value := do
+  let some value := ordinaryValue? receiver | throw .unsupported
+  let reached := applyGlobalWrites space heap
+  let checked := Core.Closure.Class.exactClassIs heap value fun _ => do
+    let some target := reached.lookupGlobal name | throw (.defined (.nameError name))
+    let some exact := ordinaryValue? target | throw .unsupportedStockClassReceiver
+    return exact
+  checked.map seededValue |>.mapError fun
+    | .defined error => .ofCall (callbackError reached error)
+    | _ => .directCallFault .unsupportedStockClassReceiver
+
 def observeCallAssertionIn (space : Namespace) (context : CallContext)
     (plan : CallAssertionPlan) : Effect × Heap :=
   let (result, calls, heap) := observeArgumentIn space context plan.call
@@ -1155,6 +1167,7 @@ def observeCallAssertionIn (space : Namespace) (context : CallContext)
       | .ok lhs, .equal operand =>
         let right := ((lowerCallOperand operand).eval (applyGlobalWrites space heap) #v[]).mapError ModuleFailure.ofCall
         (right.bind (equal Core.Closure.Value.compareScalar lhs), calls, heap)
+      | .ok lhs, .classIs name => (observeReturnedClassIs space heap lhs name, calls, heap)
       | .ok lhs, .dictionaryEqual operand =>
         let (right, events, reached) := observeArgumentIn (applyGlobalWrites space heap) { context with heap } operand
         let compared := right.bind (equal (Core.Closure.Executor.compareDictionaryValues reached) lhs)

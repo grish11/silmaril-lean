@@ -32,6 +32,7 @@ def nameRead? {layout : Layout} : (source : Body.Expr layout) →
 inductive OperandTranslation {layout : Layout} : Body.Expr layout → Operand layout → Prop where
   | none : OperandTranslation .none (.literal .none)
   | integer (value : Int) : OperandTranslation (.integer value) (.literal (.int value))
+  | float64 (value : Silmaril.Numeric.Ieee754.F64.Finite) : OperandTranslation (.float64 value) (.literal (.float64 value))
   | text (value : Core.Text) : OperandTranslation (.text value) (.literal (.text value))
   | boolean (value : Bool) : OperandTranslation (.boolean value) (.literal (.bool value))
   | read (slot : Core.Closure.Slot layout) : OperandTranslation (.read slot) (.read slot)
@@ -41,7 +42,7 @@ inductive OperandTranslation {layout : Layout} : Body.Expr layout → Operand la
       OperandTranslation (.readStockClass source) (.readStockClass receiver)
   | classIs {source expected receiver target} (read : NameReadTranslation source receiver)
       (rhs : NameReadTranslation expected target) :
-      OperandTranslation (.classIs source expected) (.stockEquality false (.readStockClass receiver) target.operand)
+      OperandTranslation (.classIs source expected) (.classIs receiver target)
   | instanceDictionary {source receiver} (read : NameReadTranslation source receiver) :
       OperandTranslation (.instanceDictionary source) (.instanceDictionary receiver)
   | readAttribute {source receiver field} (read : NameReadTranslation source receiver) :
@@ -85,6 +86,7 @@ def operand? {layout : Layout} : (source : Body.Expr layout) →
   | .tuple items => some ⟨.tuple items, .tuple items⟩
   | .none => some ⟨.literal .none, .none⟩
   | .integer value => some ⟨.literal (.int value), .integer value⟩
+  | .float64 value => some ⟨.literal (.float64 value), .float64 value⟩
   | .text value => some ⟨.literal (.text value), .text value⟩
   | .boolean value => some ⟨.literal (.bool value), .boolean value⟩
   | .read slot => some ⟨.read slot, .read slot⟩
@@ -94,7 +96,7 @@ def operand? {layout : Layout} : (source : Body.Expr layout) →
   | .classIs source expected => do
     let read ← nameRead? source
     let rhs ← nameRead? expected
-    return ⟨.stockEquality false (.readStockClass read.val) rhs.val.operand, .classIs read.property rhs.property⟩
+    return ⟨.classIs read.val rhs.val, .classIs read.property rhs.property⟩
   | .instanceDictionary source =>
     (nameRead? source).map fun receiver => ⟨.instanceDictionary receiver.val, .instanceDictionary receiver.property⟩
   | .readAttribute source field =>

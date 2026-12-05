@@ -1551,7 +1551,7 @@ check raises `TypeError: __init__() should return None, not 'int'`. The
 allocated instance and its dictionary survive in the modeled heap,
 without publishing the call's destination.
 
-### Direct `int` subclasses returning an exact stock integer
+### Direct `int` subclasses returning an exact builtin number
 
 A separate retained-hook route checks the live stock `int` base, the
 stock `type` metaclass, and exactly two undecorated fixed-positional
@@ -1560,26 +1560,31 @@ The existing metaclass route still requires its own fixed arities and
 lookup guards. A checked call resolves the original class and unwraps its
 owner's own `staticmethod`; the executor prepends that class once to the
 reached arguments. It does not allocate an integer-subclass instance.
-After a successful exact builtin integer return, the original call
-receives that value without an init lookup: a builtin `int` is not an
-instance of its proper subclass. A failed allocator keeps reached effects
-and does not publish a construction result. The Ordinary/Finite step and
-prefix projection includes both dispatch and return settlement.
+After a successful exact builtin `int` or finite `float` return, the
+original call receives that value without an init lookup: neither value
+is an instance of the proper `int` subclass. Finite decimal returns use
+the checked binary64 conversion, including the sign of zero. A failed
+allocator keeps reached effects and does not publish a construction
+result. Ordinary/Finite step and prefix projection includes dispatch,
+return settlement and the checked class-identity observation.
 
-Unchanged `testclasses8.py` completes with stock bindings. Plain
-linked-instance `receiver.__class__ is name` compares checked class
-identities without admitting a general attribute/descriptor protocol. A
-return may have a dead suffix of assertions only, after checking the
-whole source scope; those assertions cannot execute after the return.
-Defaults, collectors, general argument binding, native allocation, and
-results outside the exact-integer profile are refused. In particular
-`testclasses7.py` still needs a floating-point return and exact `float`
-class observation. `testclasses5.py` and `testclasses6.py` remain outside
-the local variadic/class and stock `types`/cell profiles.
+Unchanged `testclasses7.py`, `testclasses8.py` and
+`koehl/do-not-run-init.py` complete with stock bindings. A class identity
+assertion on a plain named receiver or the result of a checked positional
+class candidate resolves the live receiver once and checks its exact
+class before looking up the right-hand name. It compares class keys, not
+numeric equality or a metaclass comparison. The keys cover `object`,
+`int`, `float` and live linked classes with the stock metaclass. Other
+class observations and general descriptors are not admitted. A return may
+have a dead suffix of assertions only, after checking the whole source
+scope. Defaults, collectors, general argument binding, native allocation,
+and other return types stay outside this slice. `testclasses5.py` and
+`testclasses6.py` remain outside the local variadic/class and stock
+`types`/cell profiles.
 
 `python3.13 -IB scripts/check-python-int-new-return.py <corpus> <output>`
-compares the unchanged pin and success, failure, and refusal controls
-against CPython 3.13.5.
+compares the three unchanged pins and success, failure, and refusal
+controls against CPython 3.13.5.
 
 ### Direct no-hook `type` subclasses
 
