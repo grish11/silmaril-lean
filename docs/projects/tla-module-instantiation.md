@@ -104,7 +104,10 @@ substitution handling for named statements. Named or proof-bearing theorems
 are unsupported, and ASSUME in an instancee or its EXTENDS closure blocks
 formation. An accepted instance plan certifies name, arity and level checks
 for its definition replay. It provides no proof of a source theorem and
-discharges no assumptions.
+discharges no assumptions. A separate entry point imports a certified theorem
+of a standalone proof-profile library as a conditional claim, by replaying the
+library's statement view in the host. It leaves these profiles unchanged.
+[Instance theorems](tla-instance-theorems.md)
 
 [Specifying Systems, §§17.5.5–17.5.6](https://lamport.azurewebsites.net/tla/book-21-07-04.pdf#page=348) ·
 [Pinned SANY named statement substitution](https://github.com/tlaplus/tlaplus/blob/bc1b506bdcad80bb518bf3776a9161c34ff0fc4c/tlatools/org.lamport.tlatools/src/tla2sany/semantic/Generator.java#L4942)
