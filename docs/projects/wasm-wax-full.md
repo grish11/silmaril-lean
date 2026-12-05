@@ -114,8 +114,35 @@ build and print every upstream form with the same AST:
 | `Loc.dummy`, `Loc.isDummy` and `Located.noLoc` | Upstream `dummy_loc`, the location of synthesized nodes. It is the impossible span `[1, 0)`, which no parsed node has. |
 | `Cond.version : Int × Int × Int` | OCaml `int` semantics, including the hexadecimal wrap-around. |
 | `Cond.string`, `ModuleField.import_`, `ModuleField.importGroup` hold `Located (List UInt8)` | OCaml strings are bytes, and a `\xNN` escape can make them invalid UTF-8. |
+| `CondValue.string : List UInt8`, `parseDefineBytes` (`parseDefine s = parseDefineBytes s.toUTF8.toList`) | A `-D` value is an OCaml string too, and a command-line argument need not be UTF-8. `wax -D x=<0xff>` matches `#[if(x = "\xff")]`. |
 
 Everything else in v1 is unchanged.
+
+The two documented divergences are closed by these changes, and the following fixtures check
+them against the 0.3.0 binary:
+
+- `Parse/Tests.lean`, "Value boundaries": a decimal version at `max_int`, hexadecimal versions
+  at `2^62 - 1`, `2^62` (which wraps) and `2^63 - 1`, the out-of-range rejections, and `\xNN`
+  and `\u{…}` bytes in condition strings and import names.
+- `Preprocess/Tests.lean`, "Byte boundaries": byte comparison of `-D` values against condition
+  strings, with UTF-8 and non-UTF-8 values.
+
+These are the only type changes. The lexer, the `Instr` fields, the location type and every
+other constructor are unchanged.
+
+### Location erasure
+
+Two kinds of erasure apply to the full AST:
+
+- **Decompiler claims:** `DecompInfo.erase`, through `Module.mapInfo`, defined here.
+- **Source spans:** `relocModule` and `SameUpToLoc` (#7759, `Full.Relocate`). `relocModule l`
+  replaces every `Loc` with `l`, and `SameUpToLoc` is equality up to locations.
+
+A synthesized node is located at `Loc.dummy`; `Instr.noLoc` and `Located.noLoc` build one. The
+canonical location-erased form of a module is therefore `relocModule Loc.dummy m`. Producers
+(the decompiler) and readers (renderer-to-parser readback, the fragment inclusion) compare
+modules with `SameUpToLoc` instead of defining their own sentinel. #7759 builds unchanged on
+contract v2.
 
 ### The `expected` field: lifetime and erasure
 
