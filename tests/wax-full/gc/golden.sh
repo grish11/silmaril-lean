@@ -24,4 +24,5 @@ done
 "$wax" "$tmp.wasm" -f wat | diff -u "$here/str.wat" -
 rm -f "$tmp.wasm"
 "$here/iso.sh" "$wax" | diff -u "$here/iso.expected" -
+"$here/typedefs.sh" "$wax" | diff -u "$here/typedefs.expected" -
 rm -f "$tmp"
