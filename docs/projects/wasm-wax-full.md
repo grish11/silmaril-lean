@@ -20,7 +20,8 @@ fragment in `Silmaril.Wasm.Wax` is a separate development, and this project does
 | UTF-8 decoding | `Sedlexing.Utf8.from_string` in `src/lib-utils/parsing.ml` | `Full.Lex` | implemented (PR #7702) |
 | Lexer | `src/lib-wax/lexer.ml`, `src/lib-utils/xid.ml` | `Full.Lex` | implemented (PR #7702) |
 | Parser | `src/lib-wax/parser.mly` (semantic actions included) | `Full.Parse` | implemented (`parseTokens`, `parseBytes`, `parseString`) |
-| Conditional specialization (`-D`) | `src/lib-wasm/cond_specialize.ml`, `src/lib-wax/cond_specialize.ml` | `Full.Preprocess` | provisional |
+| Conditional specialization (`-D`) | `src/lib-wasm/cond_specialize.ml`, `src/lib-wax/cond_specialize.ml` | `Full.Preprocess.Defs` | implemented; tests in `Full.Preprocess.Tests` |
+| Front end (parse, then `-D`) | `wax_to_wat` and siblings in `src/bin/main.ml` | `Full.FrontEnd.Defs` | implemented; tests in `Full.FrontEnd.Tests` |
 | Typing, symbol resolution, features (`-X`) | `src/lib-wax/typing.ml`, `src/lib-conversion/to_wasm.ml` | lowering project | out of scope |
 
 The upstream driver (`src/bin/main.ml`, `wax_to_wat` and siblings) runs, in this order:
@@ -58,8 +59,9 @@ def parseDefine : String → Except String (String × CondValue)
 inductive CondResult | true_ | false_ | residual (c : Cond)
 def evalCond : List (String × CondValue) → Cond → Except String CondResult
 def specialize : List (String × CondValue) → Module Loc → Except String (Module Loc)
--- Front end: parse, then specialize under `o.defines` (identity when there are none)
-def frontEnd (o : Options) : ByteArray → Except ParseError (Module Loc)
+-- Full.FrontEnd: parse, then specialize under `o.defines` (identity when there are none)
+inductive FrontEndError | parse (e : ParseError) | specialize (message : String)
+def frontEnd (o : Options) : ByteArray → Except FrontEndError (Module Loc)
 ```
 
 `lex` consumes the whole input before parsing starts. Upstream lexes lazily, but the Wax lexer
@@ -70,17 +72,106 @@ reject decision is the same.
 ### Parser notes
 
 `Full.Parse` is recursive descent with precedence climbing, and its module docstring lists how
-it reproduces Menhir's precedence resolutions. Two cases cannot be represented in the frozen AST:
-
-- **Hexadecimal version components.** In `#[if(v = (a, b, c))]`, upstream accepts a hexadecimal
-  component in `[2^62, 2^63)`, which `int_of_string` wraps to a negative `int`.
-  `Cond.version` stores natural numbers, so the parser rejects these components.
-- **Invalid UTF-8 names.** Import module names and condition strings are `Located String`.
-  When a `\xNN` escape makes one of them invalid UTF-8, the parser keeps it byte by byte (each
-  byte becomes the scalar with that value).
+it reproduces Menhir's precedence resolutions. Since contract v2 the AST represents every
+upstream value exactly. A hexadecimal version component in `[2^62, 2^63)` wraps to a negative
+`Cond.version` component, as OCaml's `int_of_string` does. Import module names and condition
+strings keep their raw bytes.
 
 Source locations follow Menhir's `$sloc` where the semantic actions use it. They are best effort
 and do not affect what the parser accepts.
+
+## Conditional specialization
+
+`Full.Preprocess.Defs` transcribes both upstream files: `parse_define` (with OCaml's
+`int_of_string_opt` for version components), the partial evaluator `eval` and the module walk.
+The walk splices determined `#[if]`/`#[else]` groups at statement and field level and resolves
+per-attribute guards. It recurses into exactly the nodes upstream does: data, element, type and
+alias fields, memory data and table initializers are left alone. `specialize` is the identity
+when there are no bindings, as the driver skips the pass then. The recursion is structural, so
+every function is total.
+
+Three differences in presentation, none of which changes which programs are accepted:
+
+- Upstream reports a kind mismatch as an error diagnostic and then fails the compilation. Here
+  `specialize` and `evalCond` return `.error` carrying all the messages.
+- The removed byte ranges, which upstream uses only to drop comments, are not computed.
+- Upstream's `assert false` for a conditional in an expression position becomes an `.error`.
+
+The module-level tests mirror runs of the `wax` 0.3.0 release binary (SHA-256
+`b30db250…7c9ed`) with `-D` on the same source, recorded in the test file.
+
+## Contract v2 (decompilation and rendering)
+
+Contract v2 is a deliberate, announced change to the frozen modules, so that Wasm-to-Wax
+decompilation (`src/lib-conversion/from_wasm.ml`) and rendering (`src/lib-wax/output.ml`) can
+build and print every upstream form with the same AST:
+
+| Change | Why |
+| --- | --- |
+| `Expectation`, `DecompInfo` (`loc`, `expected`), `DecompInfo.ofLoc` and `DecompInfo.erase` | Upstream's decompiler-only `expected` field, carried in the `info` parameter (`Instr DecompInfo`). `Instr` keeps its three upstream fields `desc`, `info` and `hints`. See the next section. |
+| `InstrDesc.mapInfo`, `Instr.mapInfo`, `ModuleField.mapInfo`, `Module.mapInfo` | Change the `info` of every instruction: attach a claim, erase it, or replace locations with a typer's types. |
+| `Instr.ofDesc d info` (parser shape) and `Instr.noLoc d` (`no_loc_instr`) | Smart constructors, so producers do not spell out the defaults. |
+| `Loc.dummy`, `Loc.isDummy` and `Located.noLoc` | Upstream `dummy_loc`, the location of synthesized nodes. It is the impossible span `[1, 0)`, which no parsed node has. |
+| `Cond.version : Int × Int × Int` | OCaml `int` semantics, including the hexadecimal wrap-around. |
+| `Cond.string`, `ModuleField.import_`, `ModuleField.importGroup` hold `Located (List UInt8)` | OCaml strings are bytes, and a `\xNN` escape can make them invalid UTF-8. |
+
+Everything else in v1 is unchanged.
+
+### The `expected` field: lifetime and erasure
+
+Upstream `instr` has a fourth field, `expected : expectation`. Its whole lifetime is inside
+decompilation (`wat_to_wax` and `wasm_to_wax` in `src/bin/main.ml`):
+
+1. `From_wasm.module_` sets it. `Recorded t` is the type that the source opcode states;
+   `Contextual` is a deliberate non-claim.
+2. `Typing.f ~width_check` compares it with the inferred type. It runs `Repair` by default and
+   `Report` under `--debug width-check`. On a mismatch it pins the value with an identity cast,
+   which is ordinary Wax syntax, so the claim becomes redundant.
+3. `Typing.erase_types` and the printer drop it. It is never printed, so re-parsing the output
+   yields `Unset` everywhere.
+
+Two other readers remain. `To_wasm` uses a recorded width only as a fallback when it lowers a
+decompiled AST in memory without re-parsing it. The typer also uses it to keep a cast whose
+operand still needs a width pin. Neither reader fires on parsed source.
+
+So the field is not part of the source language, and the contract does not put it on parsed
+source: the parser produces `Module Loc`, with no claim anywhere. The decompiler works on
+`Module DecompInfo`, then erases with `Module.mapInfo DecompInfo.erase` after width
+reconciliation. Proof obligations about decompile-then-recompile round trips are stated on the
+erased `Module Loc`, which is what a re-parse of the printed output produces. The pins that
+reconciliation inserts are ordinary `cast` nodes, so nothing the claim protects is lost by
+erasing it. `Syntax/Tests.lean` checks that attaching and erasing is the identity on a parsed
+module. Every constructor of every upstream type is present, the six
+built only by the typer and decompiler included, so the decompiler can produce them and the
+renderer can print them.
+
+### Forms that carry stack shape or types
+
+These forms are what a decompiler must emit, and a renderer must print, so that recompiling
+reproduces the same stack shape and the same instruction widths. Each row gives the number of
+times `from_wasm.ml` mentions the constructor, as a measure of how much the decompiler relies on
+it.
+
+| Form | Uses in `from_wasm.ml` | What it preserves |
+| --- | --- | --- |
+| `DecompInfo.expected` (`recorded`, `contextual`) | 6 / 18 | The opcode's stated width, for literals and operators whose Wax spelling is width-polymorphic. It is consumed and pinned by width reconciliation, then erased. |
+| `hole` (`_`) | 19 | A value taken from the operand stack: stack-polymorphic code and values flowing between statements. |
+| `sequence` (`(a, b, …)`) | 96 | Several values pushed in order: multi-value results and the arguments of blocks with parameters. |
+| `cast e (.ascribed t)` (`(e : t)`) | 10 | A static type assertion that lowers to no instruction. It grounds a hole or a bottom-typed value at type `t`. |
+| `cast e (.signedtype …)`, `cast e (.valtype …)` | 34 (all `Cast`) | Numeric conversions, with signedness and `_strict` (trapping or saturating). |
+| `let_ [(none, some t)] (some e)` (`_: t = e`) | 6 (all `Let`) | `drop` of a value at a pinned width. |
+| `int`, `float` (source text) | 12 / 2 | Literal spelling. The width comes from `expected` or from context. |
+| `FuncType` of `block`, `loop`, `if_`, `tryTable` and the others | — | Block parameters and results, which make up the stack signature of structured control. |
+| `br`, `brTable`, `return_` with values; `brOnNull`, `brOnNonNull`, `brOnCast*`, `brOnCastDescEq*` | — | The values that branches carry. `brTable`'s last label is the default. |
+| `select` | 13 | `select`, with its operand order. |
+| `set` with `some op` | 2 | Compound assignment, which round-trips as `get`, op, `set`. |
+| `tryCatch` arms' `types` | 1 | Each arm's entry stack. The typer fills it, and re-lowering reads it. |
+| `contNew`, `contBind`, `resume`, `resumeThrow`, `resumeThrowRef`, `switch` | 3 / 2 / 3 / 3 / 3 / 2 | Stack switching. Built only by the typer and decompiler. |
+| `labelled`, `path` | 1 / 1 | Memory-access immediates (`offset:`, `align:`, `lane:`) and intrinsics (`i64::add128`). |
+| `string (some t)`, `char` | 18 / 6 | `array.new_fixed` of bytes and `i32.const` code points. |
+| `Hints` | — | Branch-hint and compilation-hint metadata. |
+| `ifAnnotation`, `conditional`, `Attribute.guard` | 12 / 3 | The `(@if …)` conditional annotations of WAT. |
+| `moduleAnnotation`, `typeAlias`, the `..` splice field | 3 / 5 / — | Module name, features, value-type aliases and inherited struct fields. |
 
 ## Constructor inventory
 
@@ -162,9 +253,11 @@ either.
 | 250 | `Select` | `select` | `plaininstr`: `c ? a : b` |
 | 251 | `If_annotation` | `ifAnnotation` | `cond_stmt` + `process_stmts`: `#[if(c)] { … } #[else] { … }` |
 
-Fields of `instr` (line 274): `desc`, `info` and `hints` become `Instr.mk desc info hints`. The
-decompiler-only field `expected : expectation` (lines 257–269: `Unset`, `Contextual`,
-`Recorded`) is omitted. Parsed source always has `Unset`.
+Fields of `instr` (line 274): `desc`, `info` and `hints` become `Instr.mk desc info hints`.
+The decompiler-only `expected` travels in `info`: a decompiled instruction is
+`Instr DecompInfo`, and `DecompInfo` pairs the location with an `Expectation`. `expectation`
+(lines 257–269: `Unset`, `Contextual`, `Recorded`) is `Expectation.unset`, `contextual` and
+`recorded`.
 
 `trycatch_arm` (line 302) is `TryCatchArm.mk tag ref types body`. `catch` (lines 103–106) is
 `Catch.catch`, `catchRef`, `catchAll` and `catchAllRef`. `on_clause` (line 108) is
@@ -247,4 +340,5 @@ Check: `lake build --wfail Silmaril.Wasm.Wax.Full.Relocate.Thms`.
 ## Checks
 
 `lake build --wfail Silmaril.Wasm.Wax.Full.Syntax.Defs Silmaril.Wasm.Wax.Full.Token.Defs
-Silmaril.Wasm.Wax.Full.Options.Defs Silmaril.Wasm.Wax.Full.Identifier.Defs`
+Silmaril.Wasm.Wax.Full.Options.Defs Silmaril.Wasm.Wax.Full.Identifier.Defs
+Silmaril.Wasm.Wax.Full.Preprocess.Tests`
