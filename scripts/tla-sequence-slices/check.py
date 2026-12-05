@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Check the Sequences `\\o`/`SubSeq` source denotations and optionally the pinned Java tools."""
+"""Check the Sequences `\\o`/`SubSeq` and mixed `Append`/`Head`/`Tail` source denotations and
+optionally the pinned Java tools."""
 
 import argparse
 import os
@@ -51,6 +52,57 @@ QUALIFIED_REJECTIONS = {
     "QualifiedIsolated": ("P == SubSeq(<<1>>, 1, 1)\n", "Unknown operator: `SubSeq'"),
     "QualifiedInfix": ("P == <<1>> Q!\\o <<2>>\n", "***Parse Error***"),
 }
+
+
+# Mixed compositions in MixedSource. TLC checks these invariants from
+# `x = <<1, 2>>, y = 3`; the Lean module proves them for the stated states.
+MIXED_INVARIANTS = ("Appended", "HeadSlice", "TailSlice", "SliceAppend", "Rebuilt",
+                    "QualifiedHeadSlice", "QualifiedTailSlice", "AppendPrefix", "AppendLast",
+                    "HeadTail", "Rotate")
+# Empty operands: the Lean source path gives the fixed application policy for
+# `Head` and the no-witness CASE choice for `Tail`; pinned TLC raises errors.
+MIXED_ERRORS = {
+    "HeadEmpty": "Attempted to apply Head to the empty sequence",
+    "TailEmpty": "Attempted to apply Tail to the empty sequence",
+}
+# A caller's own `Head` beside `Q!Head` is accepted; redeclaring a pinned
+# mixed operator while extending Sequences is not.
+MIXED_SHADOWS = {
+    "ShadowHead": "Head(s) == s\n",
+    "ShadowAppendLet": "Probe == LET Append(a, b) == a IN 1\n",
+}
+
+
+def check_mixed(classes, jar, work):
+    (work / "MixedOwned.tla").write_text(
+        "---- MODULE MixedOwned ----\nEXTENDS Naturals\nQ == INSTANCE Sequences\n"
+        "Head(s) == 9\nOwn == Head(<<1>>)\nPinned == Q!Head(<<1>>)\n====\n", encoding="utf-8")
+    for name in ("MixedSource", "MixedOwned"):
+        result = sany(classes, work, name)
+        if result.returncode != 0 or f"Semantic processing of module {name}" not in result.stdout:
+            raise RuntimeError(f"Unexpected SANY result for {name}:\n{result.stdout}")
+    print("Pinned SANY accepted MixedSource and MixedOwned", flush=True)
+    for name, body in MIXED_SHADOWS.items():
+        (work / f"{name}.tla").write_text(
+            f"---- MODULE {name} ----\nEXTENDS Naturals, Sequences\n{body}====\n", encoding="utf-8")
+        result = sany(classes, work, name)
+        if result.returncode == 0 or "already defined or declared" not in result.stdout:
+            raise RuntimeError(f"SANY accepted {name}:\n{result.stdout}")
+    print("Pinned SANY rejected the redeclarations " + ", ".join(MIXED_SHADOWS), flush=True)
+    result = tlc(jar, work, "MixedSource", MIXED_INVARIANTS)
+    if result.returncode == 0 and "Model checking completed. No error has been found." in result.stdout:
+        print("Pinned TLC checked MixedSource " + ", ".join(MIXED_INVARIANTS), flush=True)
+    else:
+        raise RuntimeError(f"Unexpected TLC result for MixedSource:\n{result.stdout}")
+    for name, message in MIXED_ERRORS.items():
+        module = f"Mixed{name}"
+        (work / f"{module}.tla").write_text(
+            f"---- MODULE {module} ----\nEXTENDS MixedSource\n"
+            f"Probe == {name} = {name}\n====\n", encoding="utf-8")
+        result = tlc(jar, work, module, ("Probe",))
+        if result.returncode == 0 or message not in result.stdout:
+            raise RuntimeError(f"TLC accepted {name}:\n{result.stdout}")
+        print(f"Pinned TLC rejected {name} ({message})", flush=True)
 
 
 def sany(classes, work, name):
@@ -142,6 +194,7 @@ def check_reference(staging, work):
         if result.returncode == 0 or message not in result.stdout:
             raise RuntimeError(f"TLC accepted {name}:\n{result.stdout}")
         print(f"Pinned TLC rejected {name} ({message})", flush=True)
+    check_mixed(classes, jar, work)
 
 
 def main():
@@ -157,7 +210,8 @@ def main():
         staging["verify"](FIXTURES / "standard" / f"{name}.tla", digest)
     if not args.no_build:
         subprocess.run(
-            [lake, "build", "--wfail", "+Silmaril.Logic.Temporal.TLA.DataElab.Sequences.Slices.Tests"],
+            [lake, "build", "--wfail", "+Silmaril.Logic.Temporal.TLA.DataElab.Sequences.Slices.Tests",
+             "+Silmaril.Logic.Temporal.TLA.DataElab.Sequences.Slices.MixedTests"],
             cwd=ROOT, check=True,
         )
     if args.reference:
@@ -165,7 +219,7 @@ def main():
             work = Path(directory)
             for name in STANDARD:
                 shutil.copyfile(FIXTURES / "standard" / f"{name}.tla", work / f"{name}.tla")
-            for name in ("SlicesSource", "QualifiedSource"):
+            for name in ("SlicesSource", "QualifiedSource", "MixedSource"):
                 shutil.copyfile(FIXTURES / f"{name}.tla", work / f"{name}.tla")
             check_reference(staging, work)
 

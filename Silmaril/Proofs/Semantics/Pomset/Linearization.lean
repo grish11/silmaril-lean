@@ -1,23 +1,25 @@
 module
 
-public import Silmaril.Semantics.Pomset.Thms
+public import Silmaril.Proofs.Semantics.Pomset.Basic
 public import Mathlib.Order.Interval.Finset.Fin
 public import Mathlib.Order.Fin.Basic
 public import Mathlib.Data.Fintype.Card
 public import Mathlib.Logic.Equiv.Fin.Basic
+public import Mathlib.Data.List.NodupEquivFin
+public import Mathlib.Data.List.FinRange
 
 /-!
 # Linearisations of composed pomsets
 
-Facts about `Pomset.IsLinearization` (the paper's `Lin(P)`) used by the FIFO bridge:
-linearisations transport along `Iso`, a linearisation of `P;Q` is a linearisation of
-`P` followed by one of `Q`, the linearisation of a list pomset is the list, and every
-entry of a linearisation is the label of some event.
+Proofs behind the linearisation laws of `Silmaril.Semantics.Pomset.Thms`:
+linearisations (the paper's `Lin(P)`) transport along `Iso`; a linearisation of `P;Q`
+is a linearisation of `P` followed by one of `Q`, and conversely; the linearisation of
+a list pomset is the list; and every entry of a linearisation is the label of an event.
 -/
 
 @[expose] public section
 
-namespace Silmaril.Proofs.X86.MemoryModel.SparcTsoFifo
+namespace Silmaril.Proofs.Semantics.Pomset.Linearization
 
 open Silmaril.Semantics Silmaril.Semantics.Pomset
 
@@ -182,7 +184,7 @@ theorem lin_seq {P Q : Pomset.{u} α} {Λ : List α} (h : (seq P Q).IsLinearizat
   have hP : Finite P.E :=
     @Finite.of_injective _ _ hfin (fun a : P.E => (⟨.inl a, Or.inl rfl⟩ : (seq P Q).E))
       fun a b hab => Sum.inl_injective (congrArg Subtype.val hab)
-  exact lin_concat (lin_of_iso h (seqOfFinite P Q hP))
+  exact lin_concat (lin_of_iso h (Silmaril.Proofs.Semantics.Pomset.seqOfFinite P Q hP))
 
 /-- Every event label of `P;Q` is an event label of `P` or of `Q`. -/
 theorem seq_label {P Q : Pomset.{u} α} (e : (seq P Q).E) :
@@ -249,6 +251,77 @@ theorem lin_concat_append {P Q : Pomset.{u} α} {Λ₁ Λ₂ : List α} (h₁ : 
 
 theorem lin_seq_append {P Q : Pomset.{u} α} {Λ₁ Λ₂ : List α} (h₁ : P.IsLinearization Λ₁)
     (h₂ : Q.IsLinearization Λ₂) : (seq P Q).IsLinearization (Λ₁ ++ Λ₂) :=
-  lin_of_iso (lin_concat_append h₁ h₂) (seqOfFinite P Q (lin_finite h₁)).symm
+  lin_of_iso (lin_concat_append h₁ h₂) (Silmaril.Proofs.Semantics.Pomset.isoSymm
+    (Silmaril.Proofs.Semantics.Pomset.seqOfFinite P Q (lin_finite h₁)))
 
-end Silmaril.Proofs.X86.MemoryModel.SparcTsoFifo
+/-! ## Lists of events and parallel composition -/
+
+/-- A list of all events, without duplicates, that never lists an event before one of
+its predecessors, gives a linearisation. -/
+theorem lin_of_list {P : Pomset.{u} α} (es : List P.E) (hnd : es.Nodup) (hall : ∀ e, e ∈ es)
+    (hpw : es.Pairwise fun a b => ¬ P.lt b a) : P.IsLinearization (es.map P.label) := by
+  classical
+  let g : Fin es.length ≃ P.E := List.Nodup.getEquivOfForallMemList es hnd hall
+  let c : Fin (es.map P.label).length ≃ Fin es.length := finCongr (by simp)
+  refine ⟨c.trans g, fun i => ?_, fun i j h => ?_⟩
+  · simp [g, c]
+  · change P.lt es[(i : ℕ)] es[(j : ℕ)] at h
+    by_contra hji
+    rcases (not_lt.mp hji).lt_or_eq with hlt | heq
+    · exact List.pairwise_iff_getElem.mp hpw j i (by simpa using j.isLt) (by simpa using i.isLt)
+        hlt h
+    · have : (j : ℕ) = i := congrArg Fin.val heq
+      simp only [this] at h
+      exact P.lt_irrefl _ h
+
+/-- A linearisation of `P ∥ Q` interleaves a linearisation of `P` with one of `Q`: tagging
+each entry with its side, the left entries linearise `P` and the right ones `Q`. -/
+theorem lin_par {P Q : Pomset.{u} α} {Λ : List α} (h : (par P Q).IsLinearization Λ) :
+    ∃ τ : List (α ⊕ α), Λ = τ.map (Sum.elim id id) ∧
+      P.IsLinearization (τ.filterMap Sum.getLeft?) ∧
+      Q.IsLinearization (τ.filterMap Sum.getRight?) := by
+  classical
+  obtain ⟨f, hl, ho⟩ := h
+  let g : Fin Λ.length ≃ P.E ⊕ Q.E := f
+  have hl' : ∀ i, Sum.elim P.label Q.label (g i) = Λ.get i := hl
+  have ho' : ∀ i j, parLt P Q (g i) (g j) → i < j := ho
+  let τ := (List.finRange Λ.length).map fun i => Sum.map P.label Q.label (g i)
+  refine ⟨τ, ?_, ?_, ?_⟩
+  · apply List.ext_get (by simp [τ])
+    intro n h₁ h₂
+    simp only [τ, List.get_eq_getElem, List.getElem_map, List.getElem_finRange]
+    show Λ[n] = Sum.elim id id (Sum.map P.label Q.label (g ⟨n, h₁⟩))
+    have := hl' ⟨n, h₁⟩
+    simp only [List.get_eq_getElem] at this
+    rw [← this]
+    cases g ⟨n, h₁⟩ <;> rfl
+  · have hτ : τ.filterMap Sum.getLeft? =
+        ((List.finRange Λ.length).filterMap fun i => (g i).getLeft?).map P.label := by
+      simp only [τ, List.filterMap_map, List.map_filterMap, Function.comp_def, Sum.getLeft?_map]
+    rw [hτ]
+    refine lin_of_list _ ?_ ?_ ?_
+    · refine (List.nodup_finRange _).filterMap fun i j b hi hj => g.injective ?_
+      simp only [Option.mem_def, Sum.getLeft?_eq_some_iff] at hi hj
+      rw [hi, hj]
+    · intro p
+      exact List.mem_filterMap.mpr ⟨g.symm (.inl p), List.mem_finRange _, by simp⟩
+    · refine (List.pairwise_lt_finRange _).filterMap _ fun i j hij a ha b hb hba => ?_
+      simp only [Sum.getLeft?_eq_some_iff] at ha hb
+      have := ho' j i (by rw [ha, hb]; exact hba)
+      exact absurd hij (not_lt.mpr this.le)
+  · have hτ : τ.filterMap Sum.getRight? =
+        ((List.finRange Λ.length).filterMap fun i => (g i).getRight?).map Q.label := by
+      simp only [τ, List.filterMap_map, List.map_filterMap, Function.comp_def, Sum.getRight?_map]
+    rw [hτ]
+    refine lin_of_list _ ?_ ?_ ?_
+    · refine (List.nodup_finRange _).filterMap fun i j b hi hj => g.injective ?_
+      simp only [Option.mem_def, Sum.getRight?_eq_some_iff] at hi hj
+      rw [hi, hj]
+    · intro q
+      exact List.mem_filterMap.mpr ⟨g.symm (.inr q), List.mem_finRange _, by simp⟩
+    · refine (List.pairwise_lt_finRange _).filterMap _ fun i j hij a ha b hb hba => ?_
+      simp only [Sum.getRight?_eq_some_iff] at ha hb
+      have := ho' j i (by rw [ha, hb]; exact hba)
+      exact absurd hij (not_lt.mpr this.le)
+
+end Silmaril.Proofs.Semantics.Pomset.Linearization

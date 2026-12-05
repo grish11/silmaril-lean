@@ -1,8 +1,9 @@
 module
 
 public import Silmaril.Proofs.X86.MemoryModel.SparcTsoFifo.Machine
-public import Silmaril.Proofs.X86.MemoryModel.SparcTsoFifo.Linearization
 public import Silmaril.Semantics.SparcTso.Buffered.Thms
+public import Mathlib.Data.Fintype.Card
+public import Mathlib.Order.Interval.Finset.Fin
 
 /-!
 # Buffered denotations as buffer runs: proofs
@@ -29,16 +30,16 @@ variable {Loc Val : Type u}
 
 theorem lin_bufPomset {L : Buf Loc Val} {Λ : List (Act Loc Val)}
     (h : (Buf.pomset L).IsLinearization Λ) : Λ = flushActs L :=
-  lin_ofList h
+  IsLinearization.eq_of_ofList h
 
 theorem lin_bufPomset_self (L : Buf Loc Val) : (Buf.pomset L).IsLinearization (flushActs L) :=
-  lin_ofList_self _
+  isLinearization_ofList _
 
 theorem lin_flush3 {L₁ L₄ : Buf Loc Val} {Q : TPomset Loc Val} {Λ : List (Act Loc Val)}
     (h : (seq (seq (Buf.pomset L₁) Q) (Buf.pomset L₄)).IsLinearization Λ) :
     ∃ Λ', Λ = flushActs L₁ ++ Λ' ++ flushActs L₄ ∧ Q.IsLinearization Λ' := by
-  obtain ⟨Λ₁, Λ₄, rfl, h₁, h₄⟩ := lin_seq h
-  obtain ⟨Λ₀, Λ', rfl, h₀, h'⟩ := lin_seq h₁
+  obtain ⟨Λ₁, Λ₄, rfl, h₁, h₄⟩ := IsLinearization.split_seq h
+  obtain ⟨Λ₀, Λ', rfl, h₀, h'⟩ := IsLinearization.split_seq h₁
   rw [lin_bufPomset h₀, lin_bufPomset h₄]
   exact ⟨Λ', rfl, h'⟩
 
@@ -49,13 +50,13 @@ def AllReadOrSkip (P : TPomset Loc Val) : Prop := ∀ e, IsReadOrSkip (P.label e
 
 theorem allReadOrSkip_seq {P Q : TPomset Loc Val} (hP : AllReadOrSkip P)
     (hQ : AllReadOrSkip Q) : AllReadOrSkip (seq P Q) := fun e => by
-  rcases seq_label e with ⟨a, h⟩ | ⟨b, h⟩ <;> rw [h]
+  rcases seq_label_cases e with ⟨a, h⟩ | ⟨b, h⟩ <;> rw [h]
   · exact hP a
   · exact hQ b
 
 theorem allReadOrSkip_par {P Q : TPomset Loc Val} (hP : AllReadOrSkip P)
     (hQ : AllReadOrSkip Q) : AllReadOrSkip (par P Q) := fun e => by
-  rcases par_label e with ⟨a, h⟩ | ⟨b, h⟩ <;> rw [h]
+  rcases par_label_cases e with ⟨a, h⟩ | ⟨b, h⟩ <;> rw [h]
   · exact hP a
   · exact hQ b
 
@@ -66,7 +67,7 @@ theorem bufRun_of_allReadOrSkip [DecidableEq Loc] {P : TPomset Loc Val}
     {Λ : List (Act Loc Val)} (hP : AllReadOrSkip P) (hΛ : P.IsLinearization Λ) :
     BufRun [] Λ [] :=
   bufRun_readOrSkip fun a ha => by
-    obtain ⟨e, rfl⟩ := lin_label_mem hΛ ha
+    obtain ⟨e, rfl⟩ := IsLinearization.exists_label hΛ ha
     exact hP e
 
 variable [DecidableEq Loc]
@@ -155,7 +156,7 @@ theorem bufSound_bind {L : Buf Loc Val} {S : Set (TPomset Loc Val × Buf Loc Val
   rintro P L' Λ ⟨P₁, a, P₂, b, h₁, h₂, he⟩ hΛ
   simp only [Prod.mk.injEq] at he
   obtain ⟨rfl, rfl⟩ := he
-  obtain ⟨Λ₁, Λ₂, rfl, hΛ₁, hΛ₂⟩ := lin_seq hΛ
+  obtain ⟨Λ₁, Λ₂, rfl, hΛ₁, hΛ₂⟩ := IsLinearization.split_seq hΛ
   exact (hS _ _ _ h₁ hΛ₁).append (hT _ _ _ _ h₂ hΛ₂)
 
 theorem bufSoundE_forkJoin {A B C : Type*} {op : A → B → C}
@@ -166,7 +167,7 @@ theorem bufSoundE_forkJoin {A B C : Type*} {op : A → B → C}
   rintro L P c L' Λ ⟨P₁, a, P₂, b, hP₁, hP₂, he⟩ hΛ
   simp only [Prod.mk.injEq] at he
   obtain ⟨rfl, -, rfl⟩ := he
-  obtain ⟨Λ₁, Λ₂, rfl, hΛ₁, hΛ₂⟩ := lin_seq hΛ
+  obtain ⟨Λ₁, Λ₂, rfl, hΛ₁, hΛ₂⟩ := IsLinearization.split_seq hΛ
   rw [lin_bufPomset hΛ₁]
   exact (by simpa using bufRun_flush L [] : BufRun L (flushActs L) []).append
     (bufRun_of_allReadOrSkip (allReadOrSkip_par (h₁ _ _ hP₁) (h₂ _ _ hP₂)) hΛ₂)
@@ -177,13 +178,13 @@ theorem vexp_pb_sound (e : VExp Loc Val) : BufSoundE e.pb := by
       rintro L P w L' Λ h hΛ
       simp only [VExp.pb, Set.mem_singleton_iff, Prod.mk.injEq] at h
       obtain ⟨rfl, -, rfl⟩ := h
-      rw [lin_single hΛ]
+      rw [IsLinearization.eq_of_single hΛ]
       exact .cons (.skip _) (.nil _)
   | var x =>
       rintro L P w L' Λ ⟨u, hu, h⟩ hΛ
       simp only [Prod.mk.injEq] at h
       obtain ⟨rfl, rfl, rfl⟩ := h
-      rw [lin_single hΛ]
+      rw [IsLinearization.eq_of_single hΛ]
       exact .cons (.read _ _ _ hu) (.nil _)
   | bin op e₁ e₂ =>
       exact bufSoundE_forkJoin (fun P a h => (flushAround_nil (vexp_pb_nil e₁) P a [] h).2)
@@ -198,7 +199,7 @@ theorem bexp_pb_sound (b : BExp Loc Val) : BufSoundE b.pb := by
       rintro L P w L' Λ h hΛ
       simp only [BExp.pb, Set.mem_singleton_iff, Prod.mk.injEq] at h
       obtain ⟨rfl, -, rfl⟩ := h
-      rw [lin_single hΛ]
+      rw [IsLinearization.eq_of_single hΛ]
       exact .cons (.skip _) (.nil _)
   | not b ih =>
       rintro L P w L' Λ ⟨P', t', L'', h, he⟩ hΛ
@@ -306,7 +307,7 @@ theorem unrollOmegaTso_not_lin (b : BExp Loc Val)
   obtain ⟨Ls, Ls', B, K, -, hB, -, he⟩ := h
   simp only [Prod.mk.injEq] at he
   obtain ⟨rfl, -⟩ := he
-  refine not_lin_of_infinite (omegaSeq_infinite fun n => seq_nonempty_left ?_) Λ
+  refine not_isLinearization_of_infinite (omegaSeq_infinite fun n => seq_nonempty_left ?_) Λ
   exact flushAround_nonempty (bexp_pb_nonempty b) _ _ true _ (hB n)
 
 /-! ## Commands without fork/join -/
@@ -326,14 +327,14 @@ theorem cmd_pb_sound (c : Cmd Loc Val) (hc : SingleThread c) : BufSound c.pb := 
       intro L P L' Λ h hΛ
       simp only [Cmd.pb, Set.mem_singleton_iff, Prod.mk.injEq] at h
       obtain ⟨rfl, rfl⟩ := h
-      rw [lin_single hΛ]
+      rw [IsLinearization.eq_of_single hΛ]
       exact .cons (.skip _) (.nil _)
   | assign x e =>
       rintro L P L' Λ ⟨P₀, v, L₀, h₀, he⟩ hΛ
       simp only [Prod.mk.injEq] at he
       obtain ⟨rfl, rfl⟩ := he
-      obtain ⟨Λ₁, Λ₂, rfl, hΛ₁, hΛ₂⟩ := lin_seq hΛ
-      rw [lin_single hΛ₂]
+      obtain ⟨Λ₁, Λ₂, rfl, hΛ₁, hΛ₂⟩ := IsLinearization.split_seq hΛ
+      rw [IsLinearization.eq_of_single hΛ₂]
       exact (vexp_pt_sound e _ _ _ _ _ h₀ hΛ₁).append (.cons (.bufWrite _ _ _) (.nil _))
   | seq c₁ c₂ ih₁ ih₂ =>
       intro L P L' Λ h hΛ

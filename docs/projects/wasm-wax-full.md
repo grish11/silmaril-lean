@@ -350,6 +350,20 @@ Lean has no polymorphic variants, so the upstream `` [`I32 | `I64] `` address ty
 Limits are `Limits = UInt64 × Option UInt64`. A page size is stored as its base-2 logarithm, as
 upstream stores it.
 
+## Location erasure
+
+`Full.Relocate.Defs` defines `relocModule l : Module Loc → Module Loc`. It replaces every source
+location in a module with `l` and changes nothing else. It covers all of the AST: `Located`
+wrappers, identifiers and labels (including those inside types, hints, conditions, clauses,
+data runs and `v128` lanes), instruction `info`, hint spans, attribute spans and guards. The
+per-class functions (`relocInstr`, `relocField`, `relocValType`, …) are public too.
+
+`Full.Relocate.Thms` proves `relocModule_relocModule`: relocating twice is relocating once. It
+also defines `SameUpToLoc`, equality up to locations, with `sameUpToLoc_iff`: the relation can
+be checked at any one location, and it is an equivalence. Parser round trips, decompiler readback
+and the fragment inclusion (#7721) use it to compare ASTs while ignoring locations.
+Check: `lake build --wfail Silmaril.Wasm.Wax.Full.Relocate.Thms`.
+
 ## Checks
 
 `lake build --wfail Silmaril.Wasm.Wax.Full.Syntax.Defs Silmaril.Wasm.Wax.Full.Token.Defs

@@ -42,9 +42,11 @@ namespace Silmaril.Wasm.Wax.Full.Lower
 
 open Target Elab
 
-/-- Module options: `-X compact-import-section`. -/
+/-- Module options: `-X compact-import-section`, and the `-X` features the lanes read
+(`custom-descriptors`). -/
 structure ModuleOptions where
   compactImports : Bool := false
+  features : List (Full.Feature × Bool) := []
 
 /-- The function type a declaration refers to: its signature, or its named type. -/
 def funcSigOf (types : List (String × SubType)) (typ : Option Ident) (sign : Option FuncType) :
@@ -231,7 +233,18 @@ def synthesizedFields (remap : String → String) (sigs : List (String × FuncTy
 def lowerModule (m : Module Loc) (opts : ModuleOptions := {}) : Except String Text.Module := do
   Check.checkModule m
   let (types, env0) ← collectEnv m
-  let cfg := configFor (funcRefsOf m)
+  -- `-X custom-descriptors`, or a module that declares it (`apply_declared_features`).
+  let declared := m.any fun f => match f.desc with
+    | .moduleAnnotation attrs => attrs.any fun a =>
+        a.name == "feature" && (stringValue? a.value).any (fun r => r.toOption == some "custom-descriptors")
+    | _ => false
+  let cd := declared || ((opts.features.find? (·.1 == .customDescriptors)).map (·.2) |>.getD false)
+  let cfg := configWith (funcRefsOf m) cd
+  -- The gc lowering reads the element-segment names and the `describes` clauses.
+  let L : GC.LEnv :=
+    { elems := env0.elems.map (·.1)
+      describes := types.filterMap fun (n, st) => st.describes.map fun d => (n, d.desc) }
+  let lanesL := Lower.lanesWith L
   let remap : String → String := id
   let mut env := env0
   let mut out : List Text.ModuleField := []
@@ -246,7 +259,7 @@ def lowerModule (m : Module Loc) (opts : ModuleOptions := {}) : Except String Te
       let s ← funcSigOf types typ sign
       let params := s.params.map (·.desc)
       let (typed, store) ← liftDiag (Elab.run env (elabFuncWith cfg params s.results body f.loc label))
-      let field ← lowerFunc ⟨store, {}⟩ n typ sign typed attrs label
+      let field ← lowerFuncWith lanesL ⟨store, {}⟩ n typ sign typed attrs label
       let guarded ← guardedExportFields .func n.desc attrs
       out := out ++ [field] ++ startFields n.desc attrs ++ guarded
     | .global n mutable typ init attrs =>
@@ -259,7 +272,7 @@ def lowerModule (m : Module Loc) (opts : ModuleOptions := {}) : Except String Te
         let store := (← get).store
         if let .error e := Check.constant ⟨store, {}⟩ (env.globals.map fun (g, m, _) => (g, m)) i' then
           fail f.loc e
-        match ((lowerWith Lower.lanes i').run ⟨store, {}⟩).run {} with
+        match ((lowerWith lanesL i').run ⟨store, {}⟩).run {} with
         | .ok (code, _) => pure ((typ.getD ity.toValType), code)
         | .error e => fail f.loc e
       env := { env with globals := env.globals ++ [(n.desc, mutable, ty)] }

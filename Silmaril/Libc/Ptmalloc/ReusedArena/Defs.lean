@@ -23,8 +23,9 @@ This module outlines only that scan, from the loaded cursor to the `out:` label.
 access is an explicit request of a finite typed tree (`Tree`), and the program is the control
 graph of four blocks (`Pc`) that correspond to the blocks of the pinned Ubuntu
 2.39-0ubuntu8.9 code, where `reused_arena` is inlined into `arena_get2`
-(`Silmaril.Libc.Ptmalloc.ReusedArena.Pinned`). Only `step` is binary-validated
-(`Pinned.Thms.step_refines`); the other three correspond by inspection of the disassembly:
+(`Silmaril.Libc.Ptmalloc.ReusedArena.Pinned`). `head`, `step` and `avoid` are
+binary-validated (`Pinned.Thms`, composed per instruction in `Pinned.Scan.Thms`); `wait`
+corresponds by inspection of the disassembly only:
 
 * `head` (`0xaa445`): `trylock (cur)`; acquired leaves at `out:`, otherwise `step`.
 * `step` (`0xaa56b`): `n ← next (cur)`, then a fresh `c ← cursor`; `n ≠ c` loops to `head`

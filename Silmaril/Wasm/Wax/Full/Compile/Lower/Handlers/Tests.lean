@@ -631,8 +631,12 @@ def subOracle (a b : RefType) : Bool :=
     [e (.tryCatch none (ft []) (blk [get "k"]) [arm (some "e0") false [int "0"]])] ==
   "elab error: not elaborated yet: inferring the result of a structured `try` (trycatch_inference); annotate it"
 -- B3. Subtyping between declared types, without the gc lane's relation…
-#guard compile "a" [("f", ref "ft1s")] [ref "k1o"] [path "k1o" "new" [get "f"]] (mod := menvSub) ==
-  "elab error: subtyping `&ft1s ≤ &?ft1o` between declared types is not elaborated yet (gc lane)"
+-- (With the gc lane wired, its `RefOps.sub` decides it: accepted, as upstream does.)
+#guard compile "a" [("f", ref "ft1s")] [ref "k1o"] [path "k1o" "new" [get "f"]] (mod := menvSub) == golden "
+(func $a (param $f (ref $ft1s)) (result (ref $k1o))
+  local.get $f
+  cont.new $k1o
+)"
 -- …and with it, as the wiring passes it (`sharedRefSub := some G.types.refSub`).
 #guard compile "a" [("f", ref "ft1s")] [ref "k1o"] [path "k1o" "new" [get "f"]]
     (mod := menvSub) (refSub := some subOracle) == golden "
@@ -640,10 +644,14 @@ def subOracle (a b : RefType) : Bool :=
   local.get $f
   cont.new $k1o
 )"
--- The shared relation is authoritative: it can also reject what the local one accepts.
+-- The gc lane's `RefOps.sub` is consulted before `sharedRefSub`, so with gc wired an
+-- overriding `sharedRefSub` no longer decides `&k0 ≤ &?k0`: it is accepted.
 #guard compile "a" [("c", ref "k0")] [.i32] [meth (get "c") "resume" []]
-    (refSub := some fun _ _ => false) ==
-  "elab error: This expression has type '&k0' but is expected to have type '&?k0'."
+    (refSub := some fun _ _ => false) == golden "
+(func $a (param $c (ref $k0)) (result i32)
+  local.get $c
+  resume $k0
+)"
 
 
 /-! ## Inference and remaining gaps -/
@@ -661,8 +669,9 @@ def subOracle (a b : RefType) : Bool :=
 )"
 -- Subtyping between two declared non-continuation types (gc lane). Case 23 above is
 -- rejected this way, not with upstream's type error.
+-- (With the gc lane wired, this is upstream's type error.)
 #guard compile "a" [("f", ref "ft0")] [ref "k1"] [path "k1" "new" [get "f"]] ==
-  "elab error: subtyping `&ft0 ≤ &?ft1` between declared types is not elaborated yet (gc lane)"
+  "elab error: This expression has type '&ft0' but is expected to have type '&?ft1'."
 -- A continuation type is only below `cont`: decided here, without the gc lane.
 #guard compile "a" [("c", ref "k0")] [.i32] [meth (get "c") "resume_throw_ref" [get "c"]] ==
   "elab error: This expression has type '&k0' but is expected to have type '&?exn'."
