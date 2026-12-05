@@ -19,15 +19,11 @@ and the state update `BState.upd` (`TsoPhasedSeq`, the sequence reading). Write
 * Item 3: for `(σ, τ) ∈ Exec(P)`, `{(σ, P, τ)} ∈ P_E(P)` (`tso_single`).
 * `π₂(E)` satisfies the termination axiom (`tso_terminationAxiom`).
 
-* Executions compose: `Exec(P₁);Exec(P₂) ⊆ Exec(P₁;P₂)` (`Exec.seq_mem`), derived
-  from `FP.seq`, the concatenation of linearisations and `(σ₁,τ₁) ◁ (σ₂,τ₂)`. Its
-  side condition `[σ₁|τ₁] ⇑ σ₂` holds because both states lie in the intermediate
-  state, so no extra hypothesis is needed.
 * Item 4, corrected: for a finite chain `{(σ₁,P₁,τ₁)};…;{(σₙ,Pₙ,τₙ)} ∈ P_E(P)`,
   `P ≅ P₁;…;Pₙ`, `σᵢ₊₁ = τᵢ`, and `(σ₁, τₙ) ∈ Exec(P)` (`tso_item4`). The paper
   writes `(σ₁,P₁,τ₂)` for the first phase and `σᵢ₊₁ = [σᵢ|τᵢ]` with final state
   `[σ₁|τ₁|…|τₙ]`; since each `τᵢ` is a final state, `[σᵢ|τᵢ] = τᵢ` and the final
-  state is `τₙ`.
+  state is `τₙ`. The composition step is `Exec.seq` of the §3.4 executions.
 -/
 
 public section
@@ -70,11 +66,6 @@ theorem tso_single {σ τ : BState Loc Val} {P : TPomset Loc Val} (h : (σ, τ) 
       Nonempty (Iso (Phased.proj (single.{0} (σ, P, τ))) P) :=
   ⟨Phased.PhasedSeq.single Exec BState.upd ((Phased.validPhase_exec_iff _).2 h),
     ⟨Phased.projSingle (σ, P, τ)⟩⟩
-
-/-- `Exec(P₁);Exec(P₂) ⊆ Exec(P₁;P₂)`. -/
-theorem Exec.seq_mem {P₁ P₂ : TPomset Loc Val} {σ σ' σ'' : BState Loc Val}
-    (h₁ : (σ, σ') ∈ Exec P₁) (h₂ : (σ', σ'') ∈ Exec P₂) : (σ, σ'') ∈ Exec (seq P₁ P₂) :=
-  Proofs.Semantics.SparcTso.Phased.exec_seq P₁ P₂ h₁ h₂
 
 /-- Consecutive TSO phases chain through final states: `σᵢ₊₁ = τᵢ`. -/
 theorem tso_listChain_next {σ : BState Loc Val} {t t' : Phased.Triple Loc Val (BState Loc Val)}

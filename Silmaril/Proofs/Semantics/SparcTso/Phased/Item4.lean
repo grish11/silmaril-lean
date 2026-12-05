@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Proofs.Semantics.SparcTso.Phased.ExecSeq
+public import Silmaril.Semantics.SparcTso.Execution.Thms
 public import Silmaril.Proofs.Semantics.SparcTso.Phased.Termination
 
 /-!
@@ -126,7 +126,7 @@ theorem exec_proj_list : ∀ {σ : BState Loc Val} {ts : List (Triple Loc Val (B
       subst h0
       rw [Exec.upd_snd (r := (σ', τ)) hv.2] at ih
       rw [List.getLast_cons (List.cons_ne_nil t' ts)]
-      exact exec_seq P _ hv.2 ih
+      exact Exec.seq hv.2 ih
 
 theorem item4 {σ : BState Loc Val} {ts : List (Triple Loc Val (BState Loc Val))}
     {P : TPomset Loc Val} (h : ListChain Exec BState.upd σ ts)
