@@ -502,6 +502,8 @@ def gcClaims (i : Instr Loc) (locals : List String := []) : Option Bool :=
 #guard gcClaims (e (.arraySet (get "t") (int "0") (e .null))) == some false
 #guard gcClaims (meth (get "m") "fill" [int "0", int "0", int "1"]) == some false
 #guard gcClaims (meth (get "d") "init" [int "0", int "0", int "1", int "1"]) == some false
+-- A narrow memory read under a signed cast is the memory lane's too.
+#guard gcClaims (scast (meth (get "m") "load8" [int "0"]) .i32 .signed) == some false
 -- A local of the same name shadows the table: then it is an array access.
 #guard gcClaims (e (.arrayGet (get "t") (int "0"))) ["t"] == some true
 

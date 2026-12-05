@@ -821,6 +821,16 @@ def tentatively {α : Type} (k : ElabM (Option α)) : ElabM (Option α) := do
   if r.isNone then set saved
   return r
 
+/-- A signed cast of a reference or a packed struct/array read (`signed_cast`), decided
+after typing the operand; declined with the state restored otherwise. -/
+def tentativelySigned (G : GCEnv) (recur : Recur) (i : Instr Loc) : ElabM (Option TypedInstr) := do
+  let .cast v (.signedtype t s strict) := i.desc | return none
+  tentatively do
+    let v' ← recur v
+    match ← signedCastRef? G i.info (← single v') t with
+    | some c => return some (node i (.cast v' (.signedtype t s strict)) #[c])
+    | none => return none
+
 /-- The gc lane, for `Elab.Registry`, reading its tables through `env`. It must come before the calls lane (array
 methods before calls through struct fields). Casts and `==`/`!=` reach it only if the
 dispatcher offers them to the lanes before its numeric arms (requested on #7730): it
@@ -839,11 +849,11 @@ def laneWith (env : ModuleEnv → GCEnv) : ElabLane where
     if let some t ← elab? G recur i then return some t
     if let some t ← elabBranch? G hooks i then return some t
     match i.desc with
-    | .cast v (.signedtype t s strict) => tentatively do
-      let v' ← recur v
-      match ← signedCastRef? G i.info (← single v') t with
-      | some c => return some (node i (.cast v' (.signedtype t s strict)) #[c])
-      | none => return none
+    -- A narrow read of a memory (`m.load8(p) as i32_s`) is the memory lane's
+    -- (`atomic_narrow_load_width`), even though it is typed `int8`.
+    | .cast v (.signedtype _ _ _) =>
+      if ← memoryReceiver? v then return none
+      tentativelySigned G recur i
     | .binOp op a b =>
       match op.desc with
       | .eq | .ne => tentatively do
