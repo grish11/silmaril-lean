@@ -13,6 +13,8 @@ covers the evidence (conformance cases C1/C2) and does not depend on any Lean co
 - **Candidate runner:** compares any other compiler with that record. Every failure has to be listed
   in an expected-failure file.
 
+The decompilation direction (Wasm to Wax and back) has its own lane, [Wax decompilation](wasm-wax-decompile.md), sharing these pins.
+
 The Lean formalization of a Wax fragment is a separate project ([Wax](wasm-wax.md) once it lands,
 with its own tests in `tests/wax/`). The full grammar and lowering are also separate. This corpus
 shares no files with either: it is the yardstick they can be measured against.

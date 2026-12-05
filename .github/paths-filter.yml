@@ -101,6 +101,7 @@ wast-oracle:
 wax-conformance:
   - 'tests/wax-full/**'
   - 'docs/projects/wasm-wax-conformance.md'
+  - 'docs/projects/wasm-wax-decompile.md'
   - 'tools/wasm-tools/tests/pins.sh'
   - 'tools/wasm-tools/tests/fetch-pins.sh'
   - '.github/**'

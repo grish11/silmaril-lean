@@ -347,7 +347,12 @@ def wt_validate(wt, path, features):
     if features:
         argv[2:2] = ["--features", features]
     r = run(argv)
-    return "ok" if r.returncode == 0 else "fail: " + first_line(r.stderr)
+    if r.returncode == 0:
+        return "ok"
+    # The first error line: wasm-tools may log warnings (e.g. about DWARF) before it.
+    lines = r.stderr.decode("utf-8", "replace").splitlines()
+    errs = [l for l in lines if l.startswith("error")]
+    return "fail: " + (errs[0].strip() if errs else first_line(r.stderr))
 
 
 def recompile(wax, text, out, flags, data):
@@ -509,8 +514,8 @@ def cmd_baseline(args):
 # Candidate compiler.
 
 
-def load_xfail(path):
-    """`family/file.wax check  reason` lines; check is one of the candidate checks or `*`."""
+def load_xfail_for(path, checks):
+    """`family/file CHECK reason` lines; CHECK is one of checks or `*`."""
     out = {}
     if not path:
         return out
@@ -520,11 +525,42 @@ def load_xfail(path):
             continue
         parts = line.split(None, 2)
         if len(parts) < 3:
-            raise LintError(f"{path}:{i}: want 'family/file.wax CHECK reason'")
-        if parts[1] not in CANDIDATE_CHECKS + ("*",):
+            raise LintError(f"{path}:{i}: want 'family/file CHECK reason'")
+        if parts[1] not in tuple(checks) + ("*",):
             raise LintError(f"{path}:{i}: unknown check {parts[1]}")
         out[(parts[0], parts[1])] = parts[2]
     return out
+
+
+def load_xfail(path):
+    return load_xfail_for(path, CANDIDATE_CHECKS)
+
+
+def tally(tag, res, checks, xfail, used, counts, problems):
+    """Count one case's candidate results against the expected-failure list."""
+    for check in checks:
+        key = (tag, check) if (tag, check) in xfail else (tag, "*")
+        listed = key in xfail
+        if listed:
+            used.add(key)
+        if check not in res:  # not reached: an earlier check failed
+            continue
+        msg = res[check]
+        if msg == NA:
+            counts["unchecked"] += 1
+            if listed:
+                problems.append(f"XFAIL-NA {tag} {check}: listed, but there is nothing to compare")
+        elif msg is None and listed:
+            counts["xpass"] += 1
+            problems.append(f"XPASS {tag} {check}: listed as expected failure ({xfail[key]})")
+        elif msg is None:
+            counts["pass"] += 1
+        elif listed:
+            counts["xfail"] += 1
+            print(f"xfail {tag} {check}: {msg}")
+        else:
+            counts["fail"] += 1
+            problems.append(f"FAIL {tag} {check}: {msg}")
 
 
 CANDIDATE_CHECKS = ("accept", "core", "metadata", "validate", "wat")
@@ -601,31 +637,8 @@ def cmd_candidate(args):
             for case in meta["case"]:
                 tag = f"{d.name}/{case['file']}"
                 res = candidate_checks(exe, wt, d, case, rec[case["file"]], tmp, args.wat, args.wat_arg or [], args.strict_metadata)
-                for check in CANDIDATE_CHECKS:
-                    if check == "wat" and not args.wat:
-                        continue
-                    key = (tag, check) if (tag, check) in xfail else (tag, "*")
-                    listed = key in xfail
-                    if listed:
-                        used.add(key)
-                    if check not in res:  # not reached: an earlier check failed
-                        continue
-                    msg = res[check]
-                    if msg == NA:
-                        counts["unchecked"] += 1
-                        if listed:
-                            problems.append(f"XFAIL-NA {tag} {check}: listed, but there is nothing to compare")
-                    elif msg is None and listed:
-                        counts["xpass"] += 1
-                        problems.append(f"XPASS {tag} {check}: listed as expected failure ({xfail[key]})")
-                    elif msg is None:
-                        counts["pass"] += 1
-                    elif listed:
-                        counts["xfail"] += 1
-                        print(f"xfail {tag} {check}: {msg}")
-                    else:
-                        counts["fail"] += 1
-                        problems.append(f"FAIL {tag} {check}: {msg}")
+                checks = CANDIDATE_CHECKS if args.wat else tuple(c for c in CANDIDATE_CHECKS if c != "wat")
+                tally(tag, res, checks, xfail, used, counts, problems)
     stale = set(xfail) - used
     for k in sorted(stale):
         problems.append(f"STALE xfail entry {k[0]} {k[1]}: no such case in the selected families")
