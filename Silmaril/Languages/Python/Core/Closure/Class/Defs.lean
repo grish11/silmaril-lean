@@ -46,6 +46,9 @@ structure Plan (layout : Layout) (operand : Type) where
   assignments : Assignments layout
   method : Option (Method layout × Assignments layout) := none
   metaclass : Option operand := none
+  /-- The formal bound to the keyword dict when a retained `__prepare__`
+  is eventually supported by a hook call adapter. Not a positional input. -/
+  prepareKeywords : Option String := none
 
 def reserved (name : String) : Bool := name.startsWith "__"
 
@@ -138,8 +141,8 @@ def build {layout : Layout} (globals : String → Option Value) (heap : Heap) (f
       pure (after, if (after.lookup checked.name).isSome then none else method)
   match selected with
   | .rejects error => throw (.defined error)
-  | .object => return ⟨⟨heap.next⟩, name, moduleName, none, fields, method, none, none⟩
-  | .linked identity => return ⟨⟨heap.next⟩, name, moduleName, some identity, fields, method, none, none⟩
+  | .object => return ⟨⟨heap.next⟩, name, moduleName, none, fields, method, none, none, none⟩
+  | .linked identity => return ⟨⟨heap.next⟩, name, moduleName, some identity, fields, method, none, none, none⟩
 
 def instanceParts (heap : Heap) (instanceValue : LinkedInstance) :
     Except Failure (LinkedClass × Option Core.Module.Dictionary.Object × List Core.Module.Dictionary.Entry) := do
@@ -310,7 +313,7 @@ def buildVector {layout : Layout} (globals : String → Option Value) (heap : He
   let .text moduleName := value | throw .unsupportedClass
   let fields ← runBody globals heap frame assignments
   let (hierarchy, _) ← settleHierarchy heap first rest
-  return ⟨⟨heap.next⟩, name, moduleName, none, fields, none, some hierarchy, none⟩
+  return ⟨⟨heap.next⟩, name, moduleName, none, fields, none, some hierarchy, none, none⟩
 
 def typeBase : BaseInfo := ⟨.type, .type, [.type, .object]⟩
 
@@ -320,7 +323,7 @@ def typeHierarchy : ClassHierarchy := ⟨[.type], .type, [.type, .object]⟩
 members inherits stock prepare, new, init and call unchanged. -/
 def passiveMetaclass (heap : Heap) (cls : LinkedClass) : Bool :=
   Heap.liveClass heap cls && cls.base.isNone && cls.method.isNone && cls.metaclass.isNone &&
-    cls.attributes.isEmpty && cls.hierarchy == some typeHierarchy
+    cls.prepareKeywords.isNone && cls.attributes.isEmpty && cls.hierarchy == some typeHierarchy
 
 def metaclassAt (heap : Heap) (cls : LinkedClass) (id : CellId) : Except Failure LinkedClass := do
   let selected ← checkedParent heap cls id
@@ -372,20 +375,33 @@ def chooseMetaclass (requested inherited : Option CellId) : Except Failure (Opti
 def buildDelegating {layout : Layout} {α : Type} (globals : String → Option Value) (heap : Heap)
     (frame : Frame layout) (plan : Plan layout α) (base : Value)
     (explicit : Option Value) : Except Failure LinkedClass := do
-  unless plan.method.isNone && plan.assignments.all (fun (name, _) => !reserved name) do
-    throw .unsupportedClass
+  unless plan.assignments.all (fun (name, _) => !reserved name) do throw .unsupportedClass
   let requested ← requestedMetaclass heap explicit
   let (base, inherited) ← delegatingBase heap (heap.next + 1) base
   let winner ← chooseMetaclass requested inherited
-  if base.solid == .type && (!winner.isNone || !plan.assignments.isEmpty) then throw .unsupportedClass
+  match plan.method with
+  | none =>
+    unless plan.prepareKeywords.isNone && (base.solid != .type || (winner.isNone && plan.assignments.isEmpty)) do
+      throw .unsupportedClass
+  | some (method, after) =>
+    unless base.identity == .type && winner.isNone && method.name == "__prepare__" &&
+        method.ref.layout.captures == 0 && after.all (fun (name, _) => !reserved name) do
+      throw .unsupportedClass
   let some moduleValue := globals "__name__" | throw (.defined (.nameError "__name__"))
   let .text moduleName := moduleValue | throw .unsupportedClass
-  let fields ← runBody globals heap frame plan.assignments
+  let before ← runBody globals heap frame plan.assignments
+  let (fields, method) ← match plan.method with
+    | none => pure (before, none)
+    | some (checked, after) => do
+      let method := some (checked.name, frame.closure checked.ref checked.captures)
+      let fields ← runBody globals heap frame after before method
+      pure (fields, method)
   let (hierarchy, _) ← settleHierarchy heap base []
   match base.identity, winner with
-  | .object, none => return ⟨⟨heap.next⟩, plan.name, moduleName, none, fields, none, none, none⟩
-  | .linked id, none => return ⟨⟨heap.next⟩, plan.name, moduleName, some id, fields, none, none, none⟩
-  | _, _ => return ⟨⟨heap.next⟩, plan.name, moduleName, none, fields, none, some hierarchy, winner⟩
+  | .object, none => return ⟨⟨heap.next⟩, plan.name, moduleName, none, fields, none, none, none, none⟩
+  | .linked id, none => return ⟨⟨heap.next⟩, plan.name, moduleName, some id, fields, none, none, none, none⟩
+  | _, _ => return ⟨⟨heap.next⟩, plan.name, moduleName, none, fields, method, some hierarchy, winner,
+      plan.prepareKeywords⟩
 
 def needsMetaclassSelection : Value → Bool
   | .stockTypeClass => true
@@ -395,7 +411,8 @@ def needsMetaclassSelection : Value → Bool
 def buildFromBases {layout : Layout} {α : Type} (globals : String → Option Value) (heap : Heap)
     (frame : Frame layout) (plan : Plan layout α) (bases : List Value)
     (explicit : Option Value := none) : Except Failure LinkedClass :=
-  if explicit.isSome || bases.any needsMetaclassSelection then
+  if explicit.isSome || bases.any needsMetaclassSelection || plan.method.any (fun (method, _) =>
+      method.name == "__prepare__") || plan.prepareKeywords.isSome then
     match bases with
     | [] => buildDelegating globals heap frame plan .stockObjectClass explicit
     | [single] => buildDelegating globals heap frame plan single explicit
@@ -425,7 +442,7 @@ def buildStockType (heap : Heap) (name : Core.Text) (bases : List Value)
       (Core.Text.ofString "type name must not contain null characters"))))
   let (hierarchy, _) ← settleMro heap best first rest
   let some moduleName := moduleName | throw .unsupportedClass
-  return ⟨⟨heap.next⟩, String.fromUTF8Lossy ⟨utf8.toArray⟩, moduleName, none, [], none, some hierarchy, none⟩
+  return ⟨⟨heap.next⟩, String.fromUTF8Lossy ⟨utf8.toArray⟩, moduleName, none, [], none, some hierarchy, none, none⟩
 
 /-- Legacy instance and method operations cannot treat a base vector as a
 single-inheritance record. -/

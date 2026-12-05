@@ -457,7 +457,7 @@ inductive Invokes (state : State) : Builtin → Actual → Outcome Lists.Value �
   | dictUpdate {address : Address} {actual : Actual} {out : Outcome Lists.Value} :
       DictUpdates address state actual out → Invokes state (.dictUpdate address) actual out
   | stringFormat {template : Array UInt8} {actual : Actual} {out : Except Error Lists.Value} :
-      Formats template actual out → Invokes state (.stringFormat template) actual (fromExcept out state)
+      Formats state.heap template actual out → Invokes state (.stringFormat template) actual (fromExcept out state)
   | dictClear {address : Address} {out : Outcome Unit} :
       DictClears state address out →
       Invokes state (.dictClear address) ⟨[], []⟩ (Outcome.resume out fun () => pure (.scalar .none))
