@@ -26,6 +26,25 @@ import Silmaril.Proofs.Computability.Pds.Pack
   declarations and letters untouched; `rules_reject` rejects a malformed rule list inside it.
 * `pack3_run`, `pack3_encQuery`, `pack3_rawQuery`, `pack3_rawFrame`, `pack3_reject` — the two
   tranches composed, from raw bits.
+* `edges_phase` — the third tranche, from the second one's exit: the edge list's count read and
+  its echo dropped, each whole edge run by #7500's kernels, its echo written onto scratch by
+  `tok_run`, moved reversed onto an accumulator with its separator (`xfer_run`), and the
+  accumulator moved once more onto the edge stack — `Store.edgeStore` of the edges **as read**,
+  obligation order and duplicates included — at the final-state field's entry. `edges_reject`
+  rejects a malformed edge list within `4 * |bits| + 4`.
+* `pack4_run`, `pack4_encQuery`, `pack4_rawQuery`, `pack4_rawFrame`, `pack4_reject` — all three
+  tranches composed, from raw bits.
+* `pack_full_run` — **the whole syntax**: whenever `rawQuery bs = some q`, one exact run from
+  the initial configuration on `bs` to the syntax-success label `ok`, with every region of the
+  prepared frame on its record stack (`recsAll q`), the input exhausted and echo, counters,
+  scratch and accumulator empty. `pack_full_accept` halts in `accept` one transition later.
+  No validity premise, and none is checked: a syntactically complete but semantically invalid
+  query reaches `ok` too.
+* `pack_full_reject` — whenever `rawQuery bs = none` (odd or truncated bits, a malformed field,
+  trailing bits after a complete query) the packer halts in `reject` within `4 * |bits| + 7`.
+* `pack_full_rawFrame` — under `rawFrame`'s own validity premise, the frame it packs is
+  `frameOf (recsAll q) trailer`: exactly the regions the machine wrote, in `queryFrame`'s
+  layout.
 
 The grammar's runs come from #7500's field theorems for `gHalt` and `gStay`, carried to the
 packer by the wiring's `runs_running` and `runs_halted`.
@@ -271,6 +290,195 @@ theorem pack3_reject {bs : List Bool} (h : specHead3 bs = none) :
         RunsTo packProgram j (pcfg .start packEntry bs [] noCtr noRec)
           (phlt .reject bs' o' cs' E') :=
   Proofs.Computability.Pds.Pack.pack3_reject h
+
+/-! ## The edge region -/
+
+/-- One whole edge — source, letter and counted obligation list — valid at the packer's
+labels, exiting to the per-edge writer. -/
+theorem fPEdge_valid (M : PLbl → TM2.Stmt alph PLbl St) (hM : ∀ l, M (.q l) = qStmt l) :
+    Valid M fPEdge :=
+  Proofs.Computability.Pds.Pack.fPEdge_valid M hM
+
+theorem fPEdge_enc (e : EdgeTuple) : fPEdge.enc e = tokensBits (encEdge (toEdge e)) :=
+  Proofs.Computability.Pds.Pack.fPEdge_enc e
+
+/-- **The record transfer**: a stack of tokens and separators moved onto another, reversed,
+one symbol a transition. -/
+theorem xfer_run (src dst : Dst) (self : PLbl) (fin : TM2.Stmt palph PLbl St)
+    (hM : packProgram self = xferStmt src dst self fin) (hsd : src ≠ dst) (bs o : List Bool)
+    (cs : Ctr → List Unit) (xs : List WSym) (E : Dst → List WSym) (hp : ∀ x ∈ xs, Plain x)
+    (hE : E src = xs) :
+    RunsTo packProgram xs.length (pcfg .start self bs o cs E)
+      (pcfg .start self bs o cs
+        (Function.update (Function.update E src []) dst (xs.reverse ++ E dst))) :=
+  Proofs.Computability.Pds.Pack.xfer_run src dst self fin hM hsd bs o cs xs E hp hE
+
+/-- **The edge region, from the rule tranche's exit.** Exactly `edgesCost es` transitions from
+the edge list's entry to the final-state field's entry: `edgeStore` of the edges as read on the
+edge stack above whatever it held, every other record stack untouched (the scratch and the
+accumulator empty again), the unread bits retained, echo and counters empty. -/
+theorem edges_phase {bs rest : List Bool} {es : List EdgeTuple}
+    (h : specEdges bs = some (es, rest)) (E : Dst → List WSym) (hT : E .tmp = [])
+    (hA : E .acc = []) :
+    RunsTo packProgram (edgesCost es) (pcfg .start (.q (.lst .edges .l1)) bs [] noCtr E)
+      (pcfg .start (.q (.lst .final .l1)) rest [] noCtr
+        (Function.update E .edge (edgeStore (es.map toEdge) ++ E .edge))) :=
+  Proofs.Computability.Pds.Pack.edges_phase h E hT hA
+
+/-- **A malformed, odd or truncated edge list rejects**: a count that does not parse at once,
+an edge that does not parse inside #7500's run of it — within `4 * |bits| + 4`. -/
+theorem edges_reject {bs : List Bool} (h : specEdges bs = none) (E : Dst → List WSym)
+    (hT : E .tmp = []) :
+    ∃ (j : Nat) (bs' o' : List Bool) (cs' : Ctr → List Unit) (E' : Dst → List WSym),
+      j ≤ 4 * bs.length + 4 ∧
+        RunsTo packProgram j (pcfg .start (.q (.lst .edges .l1)) bs [] noCtr E)
+          (phlt .reject bs' o' cs' E') :=
+  Proofs.Computability.Pds.Pack.edges_reject h E hT
+
+/-- **Linear**: at most four transitions per bit of the edge list. -/
+theorem edgesCost_le (es : List EdgeTuple) :
+    edgesCost es ≤ 4 * (tokensBits (encListWith encEdge (es.map toEdge))).length :=
+  Proofs.Computability.Pds.Pack.edgesCost_le es
+
+/-- The edge list, read off canonical tokens. -/
+theorem specEdges_tokens (edges : List (Saturation.Edge (Nat ⊕ Nat) Nat)) (ts : List Tok) :
+    specEdges (tokensBits (encListWith encEdge edges ++ ts))
+      = some (edges.map edgeTuple, tokensBits ts) :=
+  Proofs.Computability.Pds.Pack.specEdges_tokens edges ts
+
+theorem toEdge_edgeTuple (edges : List (Saturation.Edge (Nat ⊕ Nat) Nat)) :
+    (edges.map edgeTuple).map toEdge = edges :=
+  Proofs.Computability.Pds.Pack.toEdge_edgeTuple edges
+
+/-! ## Declarations, letters, rules and edges, end to end -/
+
+theorem pack4_run {bs rest : List Bool} {xs : List (Nat ⊕ Nat)} {cs : List Nat}
+    {rs : List RuleTuple} {es : List EdgeTuple}
+    (h : specHead4 bs = some ((((xs, cs), rs), es), rest)) :
+    RunsTo packProgram (packCost xs cs + ruleCost rs + edgesCost es)
+      (pcfg .start packEntry bs [] noCtr noRec)
+      (pcfg .start (.q (.lst .final .l1)) rest [] noCtr
+        (recs4 xs cs (rs.map toRule) (es.map toEdge))) :=
+  Proofs.Computability.Pds.Pack.pack4_run h
+
+/-- **On `Encode.encQuery`'s own bits**: declarations, letters, rules and edges written, the
+bits of the finals, the queried state and the stack word unread. -/
+theorem pack4_encQuery (q : Query) :
+    RunsTo packProgram (packCost q.states q.letters + ruleCost (q.rules.map ruleTuple)
+        + edgesCost (q.edges.map edgeTuple))
+      (pcfg .start packEntry (tokensBits (encQuery q)) [] noCtr noRec)
+      (pcfg .start (.q (.lst .final .l1)) (tokensBits (finalTailToks q)) [] noCtr
+        (recs4 q.states q.letters q.rules q.edges)) :=
+  Proofs.Computability.Pds.Pack.pack4_encQuery q
+
+theorem pack4_rawQuery {bs : List Bool} {q : Query} (h : rawQuery bs = some q) :
+    RunsTo packProgram (packCost q.states q.letters + ruleCost (q.rules.map ruleTuple)
+        + edgesCost (q.edges.map edgeTuple))
+      (pcfg .start packEntry bs [] noCtr noRec)
+      (pcfg .start (.q (.lst .final .l1)) (tokensBits (finalTailToks q)) [] noCtr
+        (recs4 q.states q.letters q.rules q.edges)) :=
+  Proofs.Computability.Pds.Pack.pack4_rawQuery h
+
+/-- **Against #7936's specification**: the machine's four record stacks are exactly the frame's
+declaration, edge, rule and letter regions. -/
+theorem pack4_rawFrame {bs : List Bool} {trailer frame : List WSym}
+    (h : rawFrame bs trailer = some frame) :
+    ∃ q : Query, rawQuery bs = some q ∧ valid q = true ∧
+      RunsTo packProgram (packCost q.states q.letters + ruleCost (q.rules.map ruleTuple)
+          + edgesCost (q.edges.map edgeTuple))
+        (pcfg .start packEntry bs [] noCtr noRec)
+        (pcfg .start (.q (.lst .final .l1)) (tokensBits (finalTailToks q)) [] noCtr
+          (recs4 q.states q.letters q.rules q.edges)) ∧
+      frame = recs4 q.states q.letters q.rules q.edges .decl ++ WSym.ssep
+        :: (recs4 q.states q.letters q.rules q.edges .edge ++ WSym.ssep
+          :: (recs4 q.states q.letters q.rules q.edges .rule ++ WSym.ssep
+            :: (recs4 q.states q.letters q.rules q.edges .letr ++ WSym.ssep :: (WSym.vmark
+              :: (wordSyms q.stack ++ WSym.ssep :: WSym.zmark
+                :: (stateStore [q.queryState] ++ WSym.ssep
+                  :: (stateStore q.automaton.final ++ WSym.ssep :: trailer))))))) :=
+  Proofs.Computability.Pds.Pack.pack4_rawFrame h
+
+/-- **Malformed declarations, letters, rules or edges reject**, within `4 * |bits| + 7`. -/
+theorem pack4_reject {bs : List Bool} (h : specHead4 bs = none) :
+    ∃ (j : Nat) (bs' o' : List Bool) (cs' : Ctr → List Unit) (E' : Dst → List WSym),
+      j ≤ 4 * bs.length + 7 ∧
+        RunsTo packProgram j (pcfg .start packEntry bs [] noCtr noRec)
+          (phlt .reject bs' o' cs' E') :=
+  Proofs.Computability.Pds.Pack.pack4_reject h
+
+/-! ## Finals, queried state, stack word: the whole syntax -/
+
+/-- **The last tranche**, from the final-state field's entry: the final-state records, the
+queried state's record and the stack word written, the complete-input check passed. -/
+theorem tail_run {bs : List Bool} {fs : List (Nat ⊕ Nat)} {x : Nat ⊕ Nat} {w : List Nat}
+    (h : specTail bs = some ((fs, (x, w)), [])) (E : Dst → List WSym) :
+    RunsTo packProgram (tailCost fs x w) (pcfg .start (.q (.lst .final .l1)) bs [] noCtr E)
+      (pcfg .start .ok [] [] noCtr
+        (Function.update (Function.update (Function.update E .fin (stateStore fs ++ E .fin))
+          .root (stateStore [x] ++ E .root)) .word (wordSyms w ++ E .word))) :=
+  Proofs.Computability.Pds.Pack.tail_run h E
+
+/-- **The last tranche rejects** an unreadable final-state list, queried state or stack word,
+and bits left over after the word, within `3 * |bits| + 4`. -/
+theorem tail_reject {bs : List Bool} (h : ∀ t, specTail bs ≠ some (t, []))
+    (E : Dst → List WSym) :
+    ∃ (j : Nat) (bs' o' : List Bool) (cs' : Ctr → List Unit) (E' : Dst → List WSym),
+      j ≤ 3 * bs.length + 4 ∧
+        RunsTo packProgram j (pcfg .start (.q (.lst .final .l1)) bs [] noCtr E)
+          (phlt .reject bs' o' cs' E') :=
+  Proofs.Computability.Pds.Pack.tail_reject h E
+
+/-- **A complete read is a string `rawQuery` accepts**, and denotes the query it returns. -/
+theorem specAll_rawQuery {bs : List Bool} {t} (h : specAll bs = some (t, [])) :
+    rawQuery bs = some (queryOf t) :=
+  Proofs.Computability.Pds.Pack.specAll_rawQuery h
+
+/-- **From raw bits to syntax success.** Whenever `rawQuery bs = some q`: exactly `fullCost q`
+transitions from the packer's initial configuration on `bs` to the label `ok`, with every region
+of the prepared frame on its record stack, the input exhausted, and echo, counters, scratch and
+accumulator empty. There is no validity premise: validity is a later phase. -/
+theorem pack_full_run {bs : List Bool} {q : Query} (h : rawQuery bs = some q) :
+    RunsTo packProgram (fullCost q) (pcfg .start packEntry bs [] noCtr noRec)
+      (pcfg .start .ok [] [] noCtr (recsAll q)) :=
+  Proofs.Computability.Pds.Pack.pack_full_run h
+
+/-- From `Turing.initList`, the bundled machine's own start. -/
+theorem packer_full_run {bs : List Bool} {q : Query} (h : rawQuery bs = some q) :
+    RunsTo packProgram (fullCost q) (Turing.initList packer bs)
+      (pcfg .start .ok [] [] noCtr (recsAll q)) := by
+  rw [packer_initList]; exact pack_full_run h
+
+/-- **Then it accepts.** -/
+theorem pack_full_accept {bs : List Bool} {q : Query} (h : rawQuery bs = some q) :
+    RunsTo packProgram (fullCost q + 1) (pcfg .start packEntry bs [] noCtr noRec)
+      (phlt .accept [] [] noCtr (recsAll q)) :=
+  Proofs.Computability.Pds.Pack.pack_full_accept h
+
+/-- **Bounded rejection on arbitrary bits.** Whenever `rawQuery bs = none` — odd or truncated
+bits, a malformed field, a missing field, or bits left over after a complete query — the packer
+halts in `reject` within `4 * |bits| + 7` transitions. -/
+theorem pack_full_reject {bs : List Bool} (h : rawQuery bs = none) :
+    ∃ (j : Nat) (bs' o' : List Bool) (cs' : Ctr → List Unit) (E' : Dst → List WSym),
+      j ≤ 4 * bs.length + 7 ∧
+        RunsTo packProgram j (pcfg .start packEntry bs [] noCtr noRec)
+          (phlt .reject bs' o' cs' E') :=
+  Proofs.Computability.Pds.Pack.pack_full_reject h
+
+/-- **Against #7936's frame, under its validity premise**: when `rawFrame` packs a frame, the
+machine reaches syntax success and that frame is `frameOf` the regions it wrote. Without the
+premise the machine still reaches `ok`; `rawFrame` does not produce a frame. -/
+theorem pack_full_rawFrame {bs : List Bool} {trailer frame : List WSym}
+    (h : rawFrame bs trailer = some frame) :
+    ∃ q : Query, rawQuery bs = some q ∧ valid q = true ∧
+      RunsTo packProgram (fullCost q) (pcfg .start packEntry bs [] noCtr noRec)
+        (pcfg .start .ok [] [] noCtr (recsAll q)) ∧
+      frame = frameOf (recsAll q) trailer :=
+  Proofs.Computability.Pds.Pack.pack_full_rawFrame h
+
+/-- `frameOf` of the packer's regions **is** `Store.queryFrame` of the query. -/
+theorem frameOf_recsAll (q : Query) (trailer : List WSym) :
+    frameOf (recsAll q) trailer = queryFrame q.states q.system q.automaton q.letters
+      q.queryState q.stack trailer := rfl
 
 end Silmaril.Computability.Pds.Pack
 

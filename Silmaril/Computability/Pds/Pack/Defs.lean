@@ -52,10 +52,27 @@ region `Store.genFrame` reads for the rules is the counted canonical rule list t
 (`ruleRegion`), with no separators and no marks, so the echo is written back pair for token and
 the count is kept. Control then reaches the edge list's entry.
 
-**Not claimed.** The edges, the finals, the queried state and the stack word are not packed
-here; the program continues into the grammar's own edge-list reader and nothing is proved about
-what it does there. No validity check (`Checker.valid`) is run, and no frame is
-assembled on one stack.
+## The edge region
+
+The third tranche continues from the edge list's entry. `Store.edgeStore` needs a separator
+after each **whole** edge, which a list echo cannot delimit, so the writer runs once per edge:
+the count's echo is dropped (`dropStmt`), each edge's obligation list exits to `.ew`, which
+writes that edge's echo onto scratch (`tokStmt`), moves it reversed onto an accumulator and
+pushes the separator (`xferStmt`), and the list's exhausted loop moves the accumulator once more
+onto the edge stack (`xferStmt`), restoring record order, before the final-state field's entry.
+The edges are written **as read**: obligation order and duplicates are kept; validity is a later
+phase.
+
+## The whole syntax
+
+The fourth tranche packs the finals (the record writer and stripper, as for the declarations),
+the queried state (the same writer, `cvGen`, with no stripper — one state has no count) and the
+stack word (the token writer, as for the rules), then runs #7500's complete-input check,
+continuing (`finishTo`) to the syntax-success label `ok`, which halts in `accept`.
+
+**Not claimed.** No validity check (`Checker.valid`) is run: a syntactically complete but
+invalid query reaches `ok` too. The regions sit on separate record stacks; assembling them
+into one `queryFrame` stack and handing it to `wProgram` are separate phases.
 -/
 
 @[expose] public section
@@ -79,10 +96,22 @@ inductive Dst where
   | letr
   /-- The rule region, `(encListWith encRule q.rules).map WSym.tok`. -/
   | rule
+  /-- Scratch: one edge's tokens, in order. -/
+  | tmp
+  /-- The edge accumulator: the records written so far, reversed. -/
+  | acc
+  /-- The edge records, `edgeStore q.edges`. -/
+  | edge
+  /-- The final-state records, `stateStore q.final`. -/
+  | fin
+  /-- The queried state's record, `stateStore [q.queryState]`. -/
+  | root
+  /-- The stack word, `wordSyms q.stack`. -/
+  | word
   deriving DecidableEq, Repr
 
 instance : Fintype Dst where
-  elems := {.decl, .letr, .rule}
+  elems := {.decl, .letr, .rule, .tmp, .acc, .edge, .fin, .root, .word}
   complete := by intro x; cases x <;> simp
 
 /-- The packer's stacks: the grammar's, and the record stacks. -/
@@ -101,11 +130,26 @@ inductive PLbl where
   | sp (d : Dst)
   /-- The rule region's token writer. -/
   | tk
+  /-- Drop the edge list's count echo. -/
+  | ez
+  /-- One whole edge's echo, onto the scratch stack. -/
+  | ew
+  /-- The scratch stack onto the accumulator, then the record separator. -/
+  | ex
+  /-- The accumulator onto the edge stack, restoring record order. -/
+  | ef
+  /-- The queried state's echo, onto its record stack. -/
+  | cr
+  /-- The stack word's echo, onto its stack. -/
+  | tw
+  /-- **Syntax success**: every field read and written, the input exhausted. -/
+  | ok
   deriving DecidableEq, Repr
 
 instance : Fintype PLbl where
   elems := (Finset.univ.image PLbl.q) ∪ (Finset.univ.image PLbl.cv) ∪
-    (Finset.univ.image PLbl.sp) ∪ {PLbl.tk}
+    (Finset.univ.image PLbl.sp) ∪ {PLbl.tk, PLbl.ez, PLbl.ew, PLbl.ex, PLbl.ef,
+      PLbl.cr, PLbl.tw, PLbl.ok}
   complete := by
     intro x
     cases x with
@@ -119,6 +163,13 @@ instance : Fintype PLbl where
       simp only [Finset.mem_union, Finset.mem_image]
       exact Or.inl (Or.inr ⟨d, by simp⟩)
     | tk => simp
+    | ez => simp
+    | ew => simp
+    | ex => simp
+    | ef => simp
+    | cr => simp
+    | tw => simp
+    | ok => simp
 
 /-- The configuration with the grammar's stacks as `Grammar.cfg` has them and records `E`. -/
 def pcfg (s : St) (l : PLbl) (bs o : List Bool) (cs : Ctr → List Unit)
@@ -138,7 +189,7 @@ the first and fourth regions of `Store.genFrame`. -/
 def recs (states : List (Nat ⊕ Nat)) (letters : List Nat) : Dst → List WSym
   | .decl => stateStore states
   | .letr => letterStore letters
-  | .rule => []
+  | _ => []
 
 /-- **The rule region**, exactly as `Store.genFrame` (and so `Raw.preparedRegions`) lays it
 out: the counted canonical rule list, token for token, with no separator and no mark. -/
@@ -151,6 +202,16 @@ def recs3 (states : List (Nat ⊕ Nat)) (letters : List Nat) (rules : List (Rule
   | .decl => stateStore states
   | .letr => letterStore letters
   | .rule => ruleRegion rules
+  | _ => []
+
+/-- **The records the third tranche adds**: the edge records next to the earlier regions. -/
+def recs4 (states : List (Nat ⊕ Nat)) (letters : List Nat) (rules : List (Rule Nat Nat))
+    (edges : List (Saturation.Edge (Nat ⊕ Nat) Nat)) : Dst → List WSym
+  | .decl => stateStore states
+  | .letr => letterStore letters
+  | .rule => ruleRegion rules
+  | .edge => edgeStore edges
+  | _ => []
 
 /-! ## The grammar's statements, re-routed -/
 
@@ -159,7 +220,17 @@ list's entry after the letters. -/
 def spCont : Dst → PLbl
   | .decl => .q (.lst .letters .l1)
   | .letr => .q (.lst .rules .l1)
-  | .rule => .q (.lst .edges .l1)
+  | .fin => .q (.tag .qs .p1)
+  | _ => .q (.lst .edges .l1)
+
+/-- **The complete-input check**, as #7500's `finishStmt` makes it, but continuing: an empty
+input goes on to `next`, anything left over halts in `reject`. -/
+def finishTo (next : PLbl) : TM2.Stmt alph PLbl St :=
+  TM2.Stmt.pop .inp
+    (fun _ v => match v with
+      | none => .start
+      | some _ => .reject)
+    (TM2.Stmt.branch (fun s => s == .reject) TM2.Stmt.halt (TM2.Stmt.goto fun _ => next))
 
 /-- **The grammar's statement at each label**: `queryProgram`, relabelled into `PLbl`, with
 the two list loops exiting to the record writer. -/
@@ -167,6 +238,13 @@ def qStmt : QLbl → TM2.Stmt alph PLbl St
   | .lst .states .loop => loopCtr .c0 (.q (lstElem .states)) (.cv .decl)
   | .lst .letters .loop => loopCtr .c0 (.q (lstElem .letters)) (.cv .letr)
   | .lst .rules .loop => loopCtr .c0 (.q (lstElem .rules)) .tk
+  | .lst .edges .l2 => numSecondCtr .c0 (.q (.lst .edges .l1)) .ez
+  | .lst .edges .loop => loopCtr .c0 (.q (lstElem .edges)) .ef
+  | .lst .etargets .loop => loopCtr .c1 (.q (lstElem .etargets)) .ew
+  | .lst .final .loop => loopCtr .c0 (.q (lstElem .final)) (.cv .fin)
+  | .num .qn .p2 => numSecond (.q (.num .qn .p1)) .cr
+  | .lst .stack .loop => loopCtr .c0 (.q (lstElem .stack)) .tw
+  | .done => finishTo .ok
   | l => relabel PLbl.q (queryProgram l)
 
 /-- The grammar's side of the packer, **halting** where the packer does its own work: the
@@ -199,17 +277,21 @@ def cvNext (d : Dst) : TM2.Stmt palph PLbl St := .load (fun _ => .start) (.goto 
 `b₂ = false` is `u` (`00`) or `l` (`10`), `b₂ = true` is `s` (`01`) or `r` (`11`). A
 terminator is pushed with the record separator below it. An exhausted echo goes to the
 stripper. -/
-def cvStmt (d : Dst) : TM2.Stmt palph PLbl St :=
+def cvGen (d : Dst) (self exit : PLbl) : TM2.Stmt palph PLbl St :=
+  let next : TM2.Stmt palph PLbl St := .load (fun _ => .start) (.goto fun _ => self)
   popEcho .accept
-    (.branch (fun s => s == .accept) (.load (fun _ => .start) (.goto fun _ => .sp d))
+    (.branch (fun s => s == .accept) (.load (fun _ => .start) (.goto fun _ => exit))
       (.branch (fun s => s == .got false)
         (popEcho .reject
-          (.branch (fun s => s == .got false) (pushRec d (.tok .u) (cvNext d))
-            (.branch (fun s => s == .got true) (pushRec d (.tok .l) (cvNext d)) .halt)))
+          (.branch (fun s => s == .got false) (pushRec d (.tok .u) next)
+            (.branch (fun s => s == .got true) (pushRec d (.tok .l) next) .halt)))
         (popEcho .reject
           (.branch (fun s => s == .got false)
-            (pushRec d .sep (pushRec d (.tok .s) (cvNext d)))
-            (.branch (fun s => s == .got true) (pushRec d (.tok .r) (cvNext d)) .halt)))))
+            (pushRec d .sep (pushRec d (.tok .s) next))
+            (.branch (fun s => s == .got true) (pushRec d (.tok .r) next) .halt)))))
+
+/-- The record writer of a counted list: its own label, then the prefix stripper. -/
+def cvStmt (d : Dst) : TM2.Stmt palph PLbl St := cvGen d (.cv d) (.sp d)
 
 /-- **Strip the list's length prefix** off the top of the record stack: one `u` per
 transition, then the terminator and its separator together, then the next field. -/
@@ -239,12 +321,56 @@ def tokStmt (d : Dst) (self cont : PLbl) : TM2.Stmt palph PLbl St :=
           (.branch (fun s => s == .got false) (pushRec d (.tok .s) next)
             (.branch (fun s => s == .got true) (pushRec d (.tok .r) next) .halt)))))
 
+/-- **Drop the echo**: pop the output stack to empty, then go to `cont`. -/
+def dropStmt (self cont : PLbl) : TM2.Stmt palph PLbl St :=
+  .pop (.inl .out) (fun _ v => match v with | Option.none => .accept | some _ => .start)
+    (.branch (fun s => s == .accept) (.load (fun _ => .start) (.goto fun _ => cont))
+      (.goto fun _ => self))
+
+/-- A record symbol, carried in the state across one transition: the four tokens and the
+separator. Anything else — and an empty stack — reads as `reject`, the transfer's end. -/
+def symSt : Option WSym → St
+  | some (.tok .u) => .start
+  | some (.tok .s) => .term
+  | some (.tok .l) => .got false
+  | some (.tok .r) => .got true
+  | some .sep => .accept
+  | _ => .reject
+
+/-- The symbol a state carries back. -/
+def stSym : St → WSym
+  | .start => .tok .u
+  | .term => .tok .s
+  | .got false => .tok .l
+  | .got true => .tok .r
+  | _ => .sep
+
+/-- The symbols the transfer carries: the four tokens and the separator. -/
+def Plain (x : WSym) : Prop := ∃ t, x = .tok t ∨ x = .sep
+
+/-- **Move a record stack onto another, one symbol a transition, reversing it**; when the
+source is exhausted, run `fin`. -/
+def xferStmt (src dst : Dst) (self : PLbl) (fin : TM2.Stmt palph PLbl St) :
+    TM2.Stmt palph PLbl St :=
+  .pop (.inr src) (fun _ v => symSt v)
+    (.branch (fun s => s == .reject) fin
+      (.push (.inr dst) stSym (.load (fun _ => .start) (.goto fun _ => self))))
+
 /-- **The packer.** -/
 def packProgram : PLbl → TM2.Stmt palph PLbl St
   | .q l => extStmt _ (qStmt l)
   | .cv d => cvStmt d
   | .sp d => spStmt d
   | .tk => tokStmt .rule .tk (.q (.lst .edges .l1))
+  | .ez => dropStmt .ez (.q (.lst .edges .loop))
+  | .ew => tokStmt .tmp .ew .ex
+  | .ex => xferStmt .tmp .acc .ex
+      (pushRec .acc .sep (.load (fun _ => .start) (.goto fun _ => .q (.lst .edges .loop))))
+  | .ef => xferStmt .acc .edge .ef
+      (.load (fun _ => .start) (.goto fun _ => .q (.lst .final .l1)))
+  | .cr => cvGen .root .cr (.q (.lst .stack .l1))
+  | .tw => tokStmt .word .tw (.q .done)
+  | .ok => .load (fun _ => .accept) .halt
 
 /-- The packer's entry: the grammar's own, the declaration list. -/
 def packEntry : PLbl := .q (.lst .states .l1)
@@ -328,6 +454,122 @@ def ruleTuple (r : Rule Nat Nat) : RuleTuple :=
 def specHead3 : List Bool →
     Option (((List (Nat ⊕ Nat) × List Nat) × List RuleTuple) × List Bool) :=
   prodSpec specHead specRules
+
+/-- An edge's source state. -/
+def fPESrc : Field PLbl (Nat ⊕ Nat) :=
+  tagF (unaryF (.q (.num .en .p1)) (.q (.num .ew .p1)))
+    (unaryF (.q (.num .en .p1)) (.q (.num .ew .p1))) (.q (.tag .es .p1))
+
+/-- One obligation state of an edge. -/
+def fPETgt : Field PLbl (Nat ⊕ Nat) :=
+  tagF (unaryF (.q (.num .etn .p1)) (.q (.lst .etargets .loop)))
+    (unaryF (.q (.num .etn .p1)) (.q (.lst .etargets .loop))) (.q (.tag .ets .p1))
+
+/-- **One whole edge**: source, letter, and its counted obligation list on `c1`, **exiting to
+the per-edge writer** instead of the edge list's loop. -/
+def fPEdge : Field PLbl EdgeTuple :=
+  prodF fPESrc (prodF (unaryF (.q (.num .ew .p1)) (.q (.lst .etargets .l1)))
+    (listF fPETgt .c1 (.q (.lst .etargets .l1)) .ew))
+
+/-- What the edge tranche reads: a count, then that many edges. -/
+def specEdges : List Bool → Option (List EdgeTuple × List Bool) := decListB fPEdge.spec
+
+/-- The edge a query declares, as the tuple the grammar reads. -/
+def edgeTuple (e : Saturation.Edge (Nat ⊕ Nat) Nat) : EdgeTuple :=
+  (e.source, (e.letter, e.targets))
+
+/-- One edge's transitions after the loop dispatches it: the dispatch, #7500's charge for the
+edge, the writer onto scratch, and the transfer onto the accumulator with its separator. -/
+def edgeStepCost (e : EdgeTuple) : Nat :=
+  1 + fPEdge.cost e + 2 * ((encEdge (toEdge e)).length + 1)
+
+/-- The loop's transitions over a list of edges. -/
+def edgeLoopCost : List EdgeTuple → Nat
+  | [] => 0
+  | e :: es => edgeStepCost e + edgeLoopCost es
+
+/-- **The edge tranche's exact transitions**: the count read and its echo dropped, the loop,
+the exhausted dispatch, and the accumulator moved onto the edge stack. -/
+def edgesCost (es : List EdgeTuple) : Nat :=
+  (2 * es.length + 2) + (2 * es.length + 3) + edgeLoopCost es
+    + (1 + ((edgeStore (es.map toEdge)).length + 1))
+
+/-- What all three tranches read: declarations, letters, rules and edges. -/
+def specHead4 : List Bool →
+    Option ((((List (Nat ⊕ Nat) × List Nat) × List RuleTuple) × List EdgeTuple)
+      × List Bool) :=
+  prodSpec specHead3 specEdges
+
+/-- **What a query's encoding holds after its edges**: the finals, the queried state and the
+stack word. -/
+def finalTailToks (q : Query) : List Tok :=
+  encListWith encState q.final ++ encState q.queryState ++ encListWith encNat q.stack
+
+/-- The final-state list, exiting to the record writer. -/
+def fPFinals : Field PLbl (List (Nat ⊕ Nat)) :=
+  listF (tagF (unaryF (.q (.num .fn .p1)) (.q (.lst .final .loop)))
+      (unaryF (.q (.num .fn .p1)) (.q (.lst .final .loop))) (.q (.tag .fs .p1)))
+    .c0 (.q (.lst .final .l1)) (.cv .fin)
+
+/-- The queried state, exiting to its record writer. -/
+def fPRoot : Field PLbl (Nat ⊕ Nat) :=
+  tagF (unaryF (.q (.num .qn .p1)) .cr) (unaryF (.q (.num .qn .p1)) .cr) (.q (.tag .qs .p1))
+
+/-- The stack word, exiting to the token writer. -/
+def fPWord : Field PLbl (List Nat) :=
+  listF (unaryF (.q (.num .ku .p1)) (.q (.lst .stack .loop))) .c0 (.q (.lst .stack .l1)) .tw
+
+/-- What the last tranche reads: the finals, the queried state and the stack word. -/
+def specTail :
+    List Bool → Option ((List (Nat ⊕ Nat) × ((Nat ⊕ Nat) × List Nat)) × List Bool) :=
+  prodSpec fPFinals.spec (prodSpec fPRoot.spec fPWord.spec)
+
+/-- **The whole syntax**: everything the packer reads. -/
+def specAll (bs : List Bool) :
+    Option (((((List (Nat ⊕ Nat) × List Nat) × List RuleTuple) × List EdgeTuple) ×
+      (List (Nat ⊕ Nat) × ((Nat ⊕ Nat) × List Nat))) × List Bool) :=
+  prodSpec specHead4 specTail bs
+
+/-- The last tranche's exact transitions: the finals and their writer, the queried state and its
+writer, the stack word and its writer, and the complete-input check. -/
+def tailCost (fs : List (Nat ⊕ Nat)) (x : Nat ⊕ Nat) (w : List Nat) : Nat :=
+  (fPFinals.cost fs + writeCost (encListWith encState fs).length fs.length)
+    + (fPRoot.cost x + ((encState x).length + 1))
+    + (fPWord.cost w + ((encListWith encNat w).length + 1)) + 1
+
+/-- **Every region of the prepared frame**, as the packer leaves them at syntax success. -/
+def recsAll (q : Query) : Dst → List WSym
+  | .decl => stateStore q.states
+  | .letr => letterStore q.letters
+  | .rule => ruleRegion q.rules
+  | .edge => edgeStore q.edges
+  | .fin => stateStore q.final
+  | .root => stateStore [q.queryState]
+  | .word => wordSyms q.stack
+  | _ => []
+
+/-- The prepared frame, **assembled from record regions**: `Store.queryFrame`'s layout with each
+region read off `R`. -/
+def frameOf (R : Dst → List WSym) (trailer : List WSym) : List WSym :=
+  R .decl ++ WSym.ssep :: (R .edge ++ WSym.ssep :: (R .rule ++ WSym.ssep :: (R .letr ++ WSym.ssep
+    :: (WSym.vmark :: (R .word ++ WSym.ssep :: WSym.zmark :: (R .root ++ WSym.ssep
+      :: (R .fin ++ WSym.ssep :: trailer)))))))
+
+/-- The packer's exact transitions on a query's encoding, to syntax success. -/
+def fullCost (q : Query) : Nat :=
+  packCost q.states q.letters + ruleCost (q.rules.map ruleTuple)
+    + edgesCost (q.edges.map edgeTuple) + tailCost q.final q.queryState q.stack
+
+/-- The query a complete read denotes. -/
+def queryOf (t : ((((List (Nat ⊕ Nat) × List Nat) × List RuleTuple) × List EdgeTuple) ×
+    (List (Nat ⊕ Nat) × ((Nat ⊕ Nat) × List Nat)))) : Query where
+  states := t.1.1.1.1
+  letters := t.1.1.1.2
+  rules := t.1.1.2.map toRule
+  edges := t.1.2.map toEdge
+  final := t.2.1
+  queryState := t.2.2.1
+  stack := t.2.2.2
 
 /-- **What a query's encoding holds after its rules**: the edges, the finals, the queried state
 and the stack word — the bits the second tranche leaves unread. -/

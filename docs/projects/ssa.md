@@ -2633,10 +2633,56 @@ The continuation cannot jump back to its own label.
     Then the actual mutable run projects to the lexical run. The proof
     tracks an invariant on continuations and uses Elgot uniformity along
     the subtype of transfers that hold the captures. `ReadOnly ∅` is
-    exactly `PacketClosed` (`readOnly_empty_iff`). Compiled validity for
-    block-read captures is not claimed: `elaborate` hides captures from
-    blocks, so a capture-exposing elaborator and its `run_tree` are still
-    needed.
+    exactly `PacketClosed` (`readOnly_empty_iff`).
+
+    Blocks that read captures are elaborated by a capture-exposing mode
+    ([`elaborateCaptures`](../../Silmaril/SSA/Isotope/Bridge/NamedFlat/Rows/Defs.lean)).
+    The elaborator `elaborateWith` takes each block's row names as an
+    explicit parameter.
+    - The default `elaborate` hides captures from blocks; it is
+      `elaborateWith blockNames` by `rfl`.
+    - `elaborateCaptures` binds the block parameter as the newest slot
+      (`0`) and capture `i` at slot `i + 1`, the `FiniteCFG` row layout.
+      A capture named like the parameter is shadowed by it.
+    - With no captures, the two modes agree (`elaborateCaptures_nil'`).
+
+    The results
+    ([`Rows/Thms`](../../Silmaril/SSA/Isotope/Bridge/NamedFlat/Rows/Thms.lean))
+    are:
+    - *Lexical simulation* (`runSSA_tree_captures'`): the lexical RTL run
+      is the elaborated weak-tree run whenever the environment holds the
+      store at every capture.
+    - *Actual mutable runs* (`run_lower_captures'`): under
+      `ReadOnly (image captures)`, `run_readOnly_obs` and the universe
+      lift give the same equation for the lowered mutable run.
+    - *Compiled validity iff*
+      (`compiledRegionValidity_iff_choiceObs_blockRead`): this
+      generalizes the packet-closed iff to blocks that read captures. It
+      needs one-request tables with injective, enumeration-typed, read-only
+      captures, enumeration parameters, an operation-free entry argument
+      and a visible signature. Compiled region validity of the
+      capture-exposing elaborations then holds iff actual RTL runs from
+      matched stores have equal typed weak observations.
+
+    Regression
+    ([`readRA_readRB_iff`](../../Silmaril/SSA/Isotope/Bridge/NamedFlat/Rows/Example/Thms.lean)):
+    two tables, with one and two polling blocks, exit with a captured
+    register read inside a block.
+    - The default elaborator rejects them (`readRA_elaborate_none'`).
+    - The capture-exposing mode yields the written flat graphs.
+    - `ReadOnly` holds by evaluation.
+    - The iff is instantiated on them (`readRA_readRB_iff`).
+    - `read_choiceObs` shows, without a validity premise, that at every
+      total choice and capture valuation, the actual mutable runs from
+      matched stores have equal typed weak observations. The proof
+      lowers through `choiceRun_eq_captures`, specializes the valuation
+      so blocks exit with a constant, computes both compiled loops, and
+      forgets the block by Elgot uniformity.
+    - `read_valid`: their compiled regions are therefore valid, derived
+      through the block-read iff.
+
+    Writable captures, non-enumeration captures, and native RTL validity or
+    refinement are not claimed.
     Still excluded for named RTL tables: multi-request or silent blocks,
     mixed pure signatures, non-enumeration parameters, RTL equivalence or
     refinement, and unrestricted CFGs.
@@ -2910,10 +2956,51 @@ The continuation cannot jump back to its own label.
        - isomorphisms on the quotient homs (`pair () x` and `let₂ x x₀`, and
          the mirror);
        - natural against whiskering by arbitrary arrows.
+       Associator
+       ([`associator`](../../Silmaril/SSA/Isotope/LetCase/Syntactic/Associator/Thms.lean)):
+       - an isomorphism `(X ⊗ Y) ⊗ Z ≅ X ⊗ (Y ⊗ Z)` from nested `let₂`
+         destructuring and `pair`;
+       - natural in each argument separately, for arbitrary arrows
+         (`associator_naturality_left`, `_middle`, `_right`); no interchange
+         of two arbitrary arrows is used;
+       - `triangle` and `pentagon`.
+       Every proof normalizes both sides to the same nested destructuring of the
+       input, using pure `letBeta`, `pairBeta`, `pairEta`, `bindLet` and
+       `bindLetPair`. No new syntax rule or iteration is involved.
+       Premonoidal structure
+       ([`premonoidalCategory`](../../Silmaril/SSA/Isotope/LetCase/Syntactic/Premonoidal/Thms.lean)):
+       - every pure one-variable term is central (`isCentral_of_pure`). Both
+         schedules normalize past the paired destructuring, and the pure term
+         is substituted by `letBeta`. Two arbitrary effects are never
+         exchanged;
+       - so the associator and both unitors are central;
+       - a checked `PremonoidalCategory` instance on the repaired quotient,
+         with the tensor of arrows defined as `f ▷ _ ≫ _ ◁ g`;
+       - `freydLaws`: for a substitution-closed theory, the refinement preorder
+         satisfies LetCase's `FreydLaws` (monotone composition, left
+         whiskering and chosen copairing).
+       Braiding
+       ([`symmetricPremonoidalCategory`](../../Silmaril/SSA/Isotope/LetCase/Syntactic/Braiding/Thms.lean)):
+       - the pure swap `let₂ x (pair x₀ x₁)`, self-inverse;
+       - natural in each argument separately for arbitrary arrows, with no
+         interchange of two arbitrary arrows;
+       - both hexagons and centrality;
+       - a checked `SymmetricPremonoidalCategory` instance.
+       Left distributor
+       ([`distributivePremonoidalCategory`](../../Silmaril/SSA/Isotope/LetCase/Syntactic/Distributor/Thms.lean)):
+       - `nativeDistributor`: the copairing of the whiskered injections, with
+         the pure inverse `let₂ x (case x₀ (inl (pair x₂ x₀)) (inr (pair x₂ x₀)))`
+         by case and pairing;
+       - Mathlib's canonical `DistributiveTensor.leftHom` on the chosen
+         coproducts is the native distributor conjugated by the coproduct
+         comparisons (`leftHom_eq`), so it is invertible;
+       - checked `DistributiveTensor` and `DistributivePremonoidalCategory`
+         instances.
+       The interface has no nullary obligation (`X ⊗ 0 ≅ 0`). Its initial
+       object is the native `empty`. Preservation of finite coproducts,
+       including the initial object, is a field of `DistributiveFreydCategory`
+       on the Freyd functor.
        Still needed:
-       - the associator, with naturality, pentagon and triangle;
-       - centrality and braiding;
-       - the distributor;
        - the value category and Freyd functor;
        - the type and instruction models and the denotation of derivations;
        - reflection at arbitrary contexts;

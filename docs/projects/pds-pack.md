@@ -134,29 +134,108 @@ packs.
 | cut at 92 bits (exactly after the rules) | hands over with no bits left |
 | an `l` token where a rule's source number belongs | `reject` at 74 |
 
-### The next continuation: edges
+## The edge region (third tranche)
 
-`edgeStore es = storeSyms (es.map encEdge)` needs a separator after each **whole** edge. Each
-edge holds several terminators, so `splitToks` of the echo is wrong, and the boundaries cannot be
-recovered from the reversed echo without lookahead. The edge writer therefore has to run once per
-element:
+`edgeStore es = storeSyms (es.map encEdge)` puts a separator after each **whole** edge. Each
+edge contains several terminators, so `splitToks` of a list echo is wrong, and the reversed echo
+cannot recover the boundaries without lookahead. So the edge writer runs once per edge,
+following the plan the second tranche recorded:
 
-1. Re-route the edge list's prefix exit (`.lst .edges .l2`) to drop the prefix echo.
-2. Re-route the obligation list's exit (`.lst .etargets .loop`) to a per-edge writer. That writer
-   moves the echo to a scratch stack with `tok_run`, transfers it reversed onto an accumulator,
-   and pushes a separator.
-3. At the edge list's exit, transfer the accumulator once more, which restores record order, and
-   enter `.lst .final .l1`.
+| step | label | what it does |
+| --- | --- | --- |
+| count | `.q (.lst .edges .l1/.l2)` | #7500's count kernels tick `c0`; the count's exit is re-routed to `.ez` |
+| drop | `.ez` | pops the count's echo, since `edgeStore` has no count |
+| loop | `.q (.lst .edges .loop)` | #7500's `loopCtr` on `c0`; when exhausted it goes to `.ef` instead of the finals |
+| one edge | `.q (.tag .es …)` … | source, letter and counted obligation list read by #7500's kernels (`fPEdge_valid`); the obligation list's exit is re-routed to `.ew` |
+| scratch | `.ew` | `tok_run`: the edge's echo onto `tmp`, tokens in order |
+| accumulate | `.ex` | `xfer_run`: `tmp` reversed onto `acc`, then one separator, then back to the loop |
+| restore | `.ef` | `xfer_run`: `acc` reversed once more onto `edge`, which restores record order, then the final-state field's entry |
 
-This replaces #7500's `listF_valid` for the edge list with an induction over the list loop, since
-the element's exit is no longer the loop label. Each element's own run still comes from
-`prodF_valid`, `tagF_valid` and `listF_valid`.
+A record transfer carries the symbol it moves in the machine state across one transition.
+`symSt` and `stSym` code the four tokens and the separator into `Grammar.St`; `Plain` names the
+symbols for which the round trip is exact.
+
+The edge list's count, loop and exit are re-routed, so the list is not a single #7500 `listF`
+field. `loop_run` is proved by induction over the loop. Each edge's run is #7500's own, carried
+over by `runs_running` and `runs_halted`.
+
+| theorem | statement |
+| --- | --- |
+| `edges_phase` | from the rule tranche's exit (any records `E` with empty scratch and accumulator) and `specEdges bs = some (es, rest)`: exactly `edgesCost es` transitions to the **final-state field's entry** (`.q (.lst .final .l1)`). `edgeStore (es.map toEdge)` is on the edge stack, every other record stack is unchanged, `rest` is unread, and the echo and counters are empty |
+| `edges_reject` | a count that does not parse rejects at once (`prefix_reject`, at most `|bits| + 1` transitions); an edge that does not parse rejects inside #7500's run of it. Overall within `4 · |bits| + 4` |
+| `edgesCost_le` | at most four transitions per edge-list bit |
+| `pack4_run`, `pack4_encQuery`, `pack4_rawQuery` | all three tranches composed from raw bits; the unread suffix is `tokensBits (finalTailToks q)` |
+| `pack4_rawFrame` | the declaration, edge, rule and letter stacks are exactly `rawFrame`'s four regions |
+| `pack4_reject` | malformed declarations, letters, rules or edges reject within `4 · |bits| + 7` |
+
+**The input as read, not as validated.** The records are `encEdge` of the edges in input order.
+Obligation lists keep their order and their duplicates; nothing is canonicalized or
+deduplicated. `Checker.valid` is a later phase. The kernel regression packs a query that is
+deliberately **invalid**, and its records keep the invalidity.
+
+| input | result |
+| --- | --- |
+| three distinct edges: obligations `[inr 0, inl 1]` (out of declaration order), `[]`, `[inr 0, inr 0]` (duplicate), 148 raw bits | final-state entry at exactly **301** = cost; all four regions checked; scratch and accumulator empty; the edge records spelled out token by token |
+| a `Checker.valid` query with two edges, one with no obligations | the edge stack equals the slice `rawFrame` packs |
+| cut at 76 / 77 bits (inside the first edge's obligations, even and odd) | `reject` at 147 / 148; earlier regions written, no edge record |
+| cut at 90 / 105 bits (inside the second / third edge) | `reject` at 162 / 204 |
+| cut at 130 bits (exactly after the edges) | hands over with no bits left, edge region written |
+| an `l` inside the edge count | `reject` at 132 |
+| count 1, then `u` where the source tag belongs | `reject` at 140 |
+
+## The whole syntax (fourth tranche)
+
+The last three fields reuse the writers that already exist. Each re-routes exactly one
+continuation of #7500's grammar:
+
+| field | re-routed label | writer | region |
+| --- | --- | --- | --- |
+| finals | `.lst .final .loop` exits to `.cv .fin` | `write_run` (record writer and prefix stripper; the stripper continues at `.q (.tag .qs .p1)`) | `stateStore q.final` |
+| queried state | `.num .qn .p2` exits to `.cr` | `cvGen .root .cr …`: the same record writer with **no** stripper, since a single state has no count | `stateStore [q.queryState]` |
+| stack word | `.lst .stack .loop` exits to `.tw` | `tok_run`, as for the rules, because the region is the counted token list itself | `wordSyms q.stack` |
+| finish | `.done` | `finishTo .ok`: #7500's complete-input check, continuing to `ok` instead of halting | — |
+
+`ok` is the **syntax-success** label. It halts in `accept` one transition later.
+
+| theorem | statement |
+| --- | --- |
+| `pack_full_run` | for **any** `bs` with `rawQuery bs = some q`: exactly `fullCost q` transitions from the initial configuration on `bs` (`packer_full_run`: from `Turing.initList packer bs`) to `ok`. Every region is on its record stack (`recsAll q`), the input is exhausted, and the echo, counters, scratch and accumulator are empty |
+| `pack_full_accept` | then `accept`, one transition later |
+| `pack_full_reject` | for **any** `bs` with `rawQuery bs = none`: `reject` within `4 · |bs| + 7` transitions. This covers odd bits, truncation inside any field, a missing field, malformed tags or numbers, and bits left over after a complete query |
+| `specAll_rawQuery` | the converse direction: a complete read is exactly a string `rawQuery` accepts, and it denotes the query `rawQuery` returns |
+| `pack_full_rawFrame` | **under `rawFrame`'s validity premise**: the frame `rawFrame` packs is `frameOf (recsAll q) trailer`, the regions the machine wrote, and `frameOf_recsAll` identifies that with `Store.queryFrame` |
+
+**Syntax is not validity.** `pack_full_run` has no validity premise, and the machine checks none.
+A syntactically complete query that fails `Checker.valid` still reaches `ok` with its regions
+as read. `rawFrame` refuses it, so no frame equation is claimed without `valid q = true`. The
+kernel regression runs both cases.
+
+| input | result |
+| --- | --- |
+| a valid query with finals `[inr 0, inl 1]`, queried state `inl 1`, word `[1, 0, 1]` (140 raw bits) | `ok` at exactly **293** = `fullCost`, `accept` at 294; all nine record stacks equal `recsAll` (scratch and accumulator empty), input and echo empty; finals, root and word spelled out; `rawFrame bF trailer = some (frameOf (recsAll qF) trailer)` |
+| the invalid `qE` (complete syntax) | `ok`, regions as read; `rawFrame` is `none` |
+| cut at 103 (inside the finals), 116 (queried state missing), 117 (odd, inside it), 122 (word missing), 128 (inside the word) | `reject` at 223, 251, 252, 261, 267 |
+| one bit short / one token short | `reject` at 281 / 280 |
+| trailing `s` token, trailing extra count field, trailing odd bit | everything read, then `reject` at 293 by the complete-input check |
+| empty input | `reject` at 1 |
+
+### The next continuation: physical frame assembly
+
+The follow-up starts from the configuration `pcfg .start .ok [] [] noCtr (recsAll q)`. It
+replaces `ok`'s halting statement with an assembly phase that builds
+`frameOf (recsAll q) trailer`, which is `Store.queryFrame` (`frameOf_recsAll`), on **one** record
+stack. The regions go on from last to first: `fin`, `root`, `word`, `letr`, `rule`, `edge`, then
+`decl`, with `ssep`, `zmark` and `vmark` pushed between them as `frameOf` places them. Each
+region moves in two `xfer_run`s, region to `tmp` and then `tmp` to the frame, so its order
+survives. Every region is `Plain`, but `xfer_run` needs a `Plain` source, so the marks are
+pushed directly. Handing that stack to `wProgram`'s frame stack is a relabeling between
+`palph`/`Dst` and `wAlph`/`WStk`. It needs the same kind of proved wiring that `Wire` gives
+the grammar.
 
 ## Not claimed
 
-The edges, final states, queried state and stack word are **not** packed. The program continues
-into the grammar's edge-list reader, but nothing is proved about that run. No
-`Checker.valid` check runs on the machine. The records sit on three separate stacks and are not
+Every region is packed, and the run ends at `ok`. No
+`Checker.valid` check runs on the machine. The records sit on seven separate stacks and are not
 assembled into `queryFrame` on one stack. The packer is not composed with the store machine
 `wProgram`, whose alphabet and stacks are different. A complete-query entry and exit is the next
 tranche. No reachability or complexity claim is made.

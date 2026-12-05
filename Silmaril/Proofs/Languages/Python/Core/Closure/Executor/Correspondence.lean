@@ -485,7 +485,7 @@ theorem advance_of_step {builder : Class.Builder} {source target : State} {label
   | assertCodeNamesTrue eval => simp [advanceWith, eval]
   | assertCodeNamesFalse eval => simp [advanceWith, eval]
   | assertCodeNamesError eval => simp [advanceWith, eval]
-  | tryExcept | tryCall | defineClass | mutate => rfl
+  | tryExcept | tryCall | tryClass | defineClass | mutate => rfl
   | call evaluated entered =>
     have native := dispatch_not_native entered
     simp [advanceWith, invoke, inputs_eq evaluated, native, Dispatch.dispatch_iff.mpr entered]
@@ -601,6 +601,10 @@ theorem step_of_advance {builder : Class.Builder} {source : State} {transition :
       simp only [advanceWith, Option.some.injEq] at advanced
       subst transition
       exact StepWith.tryExcept
+    | tryClass destination classPlan plan next =>
+      simp only [advanceWith, Option.some.injEq] at advanced
+      subst transition
+      exact StepWith.tryClass
     | tryCall callee plan next =>
       simp only [advanceWith, Option.some.injEq] at advanced
       subst transition

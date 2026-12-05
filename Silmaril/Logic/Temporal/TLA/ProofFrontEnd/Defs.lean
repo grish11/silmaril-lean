@@ -1513,9 +1513,19 @@ private def checkLevelSpellings (source : String) : Except Diagnostic Unit := do
       if token.text.startsWith "<0" && token.text.toList[2]?.any Char.isDigit then
         throw (.noncanonicalProofLevel token.span)
 
-/-- Prepare obligations for a single parsed source module. Source proof text
-is scoped here and can be passed to the separate exact checker. -/
-public def prepare (source : String) (maxDepth : Nat := 64) : Except Diagnostic Context := do
+/-- The nullary-definition projection that `prepare` resolves (TLA+2 §4.1). Each
+assumption and theorem statement is a definition whose name is the statement's
+name, or a generated name that source cannot write. Proofs and the difference
+between ASSUME and THEOREM are not in `module`. `goals` maps each statement's
+source unit to the projected unit of its goal definition. -/
+public structure StatementView where
+  module : Surface.Module
+  goals : List (Nat × Nat)
+
+/-- `prepare`, also returning the projection its obligations were lowered from,
+so that binding identities in the obligations are those of `view.module`. -/
+public def prepareWithView (source : String) (maxDepth : Nat := 64) :
+    Except Diagnostic (Context × StatementView) := do
   let parsed ← (Surface.Parser.parseModule source).mapError .parse
   let (projected, plans, definitions, directives) ← project parsed
   if plans.any (fun plan => match plan.kind with
@@ -1566,7 +1576,13 @@ public def prepare (source : String) (maxDepth : Nat := 64) : Except Diagnostic 
   for (unit, directive) in pending do
     moduleScope ←
       moduleScope.apply ⟨unit, none, [], known, definitionsBefore unit, [], []⟩ directive
-  return ⟨assumptions.reverse, theorems.reverse⟩
+  return (⟨assumptions.reverse, theorems.reverse⟩,
+    ⟨projected, plans.map fun plan => (plan.unit, plan.goal)⟩)
+
+/-- Prepare obligations for a single parsed source module. Source proof text
+is scoped here and can be passed to the separate exact checker. -/
+public def prepare (source : String) (maxDepth : Nat := 64) : Except Diagnostic Context :=
+  Prod.fst <$> prepareWithView source maxDepth
 
 private def matchQuantifier : (left right : Surface.Quantifier) → Option (PLift (left = right))
   | .exists, .exists | .forall, .forall => some ⟨rfl⟩
