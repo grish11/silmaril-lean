@@ -182,6 +182,7 @@ CHECK_TARGETS += +Silmaril.Wasm.Wax.Full.Conditions.PrunedGuaranteesTests
 CHECK_TARGETS += +Silmaril.Wasm.Wax.Full.Conditions.Eval.Tests
 CHECK_TARGETS += +Silmaril.Wasm.Wax.Full.Conditions.Bridge.Tests
 CHECK_TARGETS += +Silmaril.Wasm.Wax.Full.DashD.Thms +Silmaril.Wasm.Wax.Full.DashD.Tests
+CHECK_TARGETS += +Silmaril.Wasm.Wax.Full.Conditions.Defines.Tests
 CHECK_TARGETS += +Silmaril.Wasm.Wax.Full.Fragment.Literal.Thms +Silmaril.Wasm.Wax.Full.Fragment.Literal.Tests
 CHECK_TARGETS += +Silmaril.Wasm.Wax.Full.Fragment.ParseProfile.Thms +Silmaril.Wasm.Wax.Full.Fragment.ParseProfile.Tests
 CHECK_TARGETS += +Silmaril.Formats.Parquet.Timestamp.Leaf.Lz4Raw.Required.Thms parquet-timestamp-required-lz4-regression

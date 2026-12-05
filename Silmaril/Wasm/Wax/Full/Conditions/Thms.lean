@@ -9,6 +9,7 @@ import Silmaril.Proofs.Wasm.Wax.Full.Conditions.Complete
 import Silmaril.Proofs.Wasm.Wax.Full.Conditions.Partial
 import Silmaril.Proofs.Wasm.Wax.Full.Conditions.Bridge
 import Silmaril.Proofs.Wasm.Wax.Full.Conditions.Resolve
+import Silmaril.Proofs.Wasm.Wax.Full.Conditions.Compose
 
 public section
 
@@ -290,5 +291,34 @@ theorem specialize_full_resolves {m m' : Module Loc} {vs : Vars} {env : List (St
     (hscan : (collect m).foldlM scan [] = .ok vs) (hA : Assigns vs env) (henv : env ≠ [])
     (hu : occUnwalkedModule m = []) (hs : specialize env m = .ok m') : collect m' = [] :=
   Proofs.Wasm.Wax.Full.Conditions.Resolve.specialize_full_resolves env hscan hA henv hu hs
+
+/-! # Partial `-D`: evaluations compose
+
+Under partial `-D` bindings the evaluator (`Preprocess.evalCond`, the one specialization
+uses) leaves a condition residual when a variable it needs is unbound. Splitting the
+bindings composes: evaluating under `e₁ ++ e₂` is evaluating under `e₁`, then, if a
+condition `c'` is left, evaluating `c'` under `e₂`. Hypotheses, each with a witness
+against it in `Conditions.Defines.Tests` (at module level):
+
+* `e₂` binds no variable `e₁` binds. With an overlap the later binding wins in the
+  combined `-D`, but the first pass has already decided the condition.
+* Every binding of a scanned variable has its kind. Otherwise a diagnostic depends on
+  evaluation order: `any(a, t = "x")` with `t` bound to a boolean fails in a first pass
+  binding only `t`, while the combined pass with `a` true short-circuits and succeeds.
+* The condition is `WellFormed` (`scan` establishes it, `wellFormed_of_scan`).
+
+An empty `e₁` or `e₂` is allowed. This is about conditions; the module-level law for
+`specialize` is checked on fixtures (`Conditions.Defines.Tests`), not proved here. -/
+
+/-- **Partial evaluations compose**: under disjoint, well-kinded bindings, `-D` with
+`e₁ ++ e₂` evaluates a well-formed condition as `e₁` then, on what is left, `e₂`; no
+diagnostic arises. -/
+theorem evalCond_compose {vs : Vars} {e₁ e₂ : List (String × CondValue)}
+    (hdis : ∀ x, lookupDefine e₁ x ≠ none → lookupDefine e₂ x = none)
+    (hk : ∀ x i v, vs.lookup x = some i → lookupDefine (e₁ ++ e₂) x = some v → kindOf v = i.kind)
+    {c : Cond} (hc : WellFormed vs c) :
+    ∃ r₁, evalCond e₁ c = .ok r₁ ∧
+      evalCond (e₁ ++ e₂) c = (match r₁ with | .residual c' => evalCond e₂ c' | r => .ok r) :=
+  Proofs.Wasm.Wax.Full.Conditions.Compose.evalCond_compose hdis hk hc
 
 end Silmaril.Wasm.Wax.Full.Conditions
