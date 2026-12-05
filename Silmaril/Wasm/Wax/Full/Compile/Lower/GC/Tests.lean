@@ -67,50 +67,41 @@ def infoOf (T : TypeTable) : TypeInfo :=
 
 /-! ## The composition
 
-The gc lane is registered with the shared dispatcher's lanes (`Elab.GC.laneWith`,
-`Lower.GC.lane`), before the calls lane. The shared dispatcher still types casts and
-`==`/`!=` itself before offering them to the lanes; `dispatch` and `lowerD` model the
-change requested on #7730 by offering those two shapes to the gc lane first. Function
-results are checked with `checkSub`, which the shared `check` does not yet call. -/
+The gc lane registered with the shared dispatcher as the integrator will (#7730): its
+lane between handlers and calls, its reference operations (`Config.refs`) and its check
+mode (`Config.checked`). The shared `elabWith`/`lowerWith` offer casts and reference
+comparisons to the lanes. Function bodies are elaborated with the last statement in
+checking position against a single result, so an allocation there may omit its name. -/
 
 def gcLane (G : GCEnv) : ElabLane := Elab.GC.laneWith fun _ => G
-def lanesFor (G : GCEnv) : List ElabLane := [gcLane G, Elab.Control.lane, Elab.Calls.lane]
+def cfgFor (G : GCEnv) : Config :=
+  { lanes := [Elab.Control.lane, Elab.Methods.lane, Elab.Memory.lane, Elab.Simd.lane, gcLane G,
+      Elab.Handlers.lane, Elab.Calls.lane]
+    refs := refOpsWith fun _ => G
+    checked := [checkedWith fun _ => G] }
 
-partial def dispatch (G : GCEnv) (i : Instr Loc) : ElabM TypedInstr := do
-  match i.desc with
-  | .cast .. | .binOp .. =>
-    match ← (gcLane G).run ⟨dispatch G, elabSeqWith (lanesFor G)⟩ i with
-    | some t => return t
-    | none => elabWith (lanesFor G) i
-  | _ => elabWith (lanesFor G) i
+def dispatch (G : GCEnv) : Instr Loc → ElabM TypedInstr := elabWith (cfgFor G)
+def hooksFor (G : GCEnv) : Hooks := mkHooks (cfgFor G)
 
 def elabFn (G : GCEnv) (params : List (String × ValType)) (results : List ValType)
     (body : List (Instr Loc)) : ElabM (List TypedInstr) := withScope do
   for (n, t) in params do bindLocal n (← fresh (.valtype (← resolveValType l t))) l
   let mut out := []
   for (i, k) in body.zipIdx do
-    -- The last statement is in checking position against a single result.
     let i' ← match results, k + 1 == body.length with
-      | [r], true => match elabChecked? G (dispatch G) ⟨r, none⟩ i with
-        | some m => m
-        | none => dispatch G i
+      | [r], true => elabCheckedWith (cfgFor G) ⟨r, none⟩ i
       | _, _ => dispatch G i
     out := out ++ [i']
   let stack := out.foldl (fun acc j => acc ++ j.info.cells) #[]
   unless stack.size == results.length do fail l "result count"
-  for (c, r) in stack.toList.zip results do checkSub G l c ⟨r, none⟩
+  for (c, r) in stack.toList.zip results do checkWith (hooksFor G) l c ⟨r, none⟩
   return out
 
-def lowerLanes (L : LEnv) : List LowerLane := [Lower.GC.lane L, Lower.Control.lane, Lower.Calls.lane]
+def lowerLanes (L : LEnv) : List LowerLane :=
+  [Lower.Control.lane, Lower.Methods.lane, Lower.Memory.lane, Lower.Simd.lane, Lower.GC.lane L,
+   Lower.Handlers.lane, Lower.Calls.lane]
 
-partial def lowerD (L : LEnv) (i : TypedInstr) : LowerM (List TInstr) := do
-  match i.desc with
-  | .cast .. | .binOp .. =>
-    let hooks : LowerHooks := ⟨lowerD L, fun is => do return (← is.mapM (lowerD L)).flatten⟩
-    match ← (Lower.GC.lane L).run hooks i with
-    | some code => return code
-    | none => lowerWith (lowerLanes L) i
-  | _ => lowerWith (lowerLanes L) i
+def lowerD (L : LEnv) : TypedInstr → LowerM (List TInstr) := lowerWith (lowerLanes L)
 
 /-! ## Rendering, as `unfold.py` prints -/
 
@@ -493,7 +484,7 @@ def gcClaims (i : Instr Loc) (locals : List String := []) : Option Bool :=
       datas := ["d"] }
   (Elab.run env (do
     for n in locals do bindLocal n (← fresh (.valtype ⟨tref "ints", none⟩)) l
-    let r ← (gcLane GS).run ⟨dispatch GS, elabSeqWith (lanesFor GS)⟩ i
+    let r ← (gcLane GS).run (hooksFor GS) i
     return r.isSome)).toOption.map (·.1)
 
 #guard gcClaims (e (.arrayGet (get "t") (int "0"))) == some false

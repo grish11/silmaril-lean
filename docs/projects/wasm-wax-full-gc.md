@@ -66,38 +66,33 @@ def refEq?               : BinOp → ValType → List TInstr → List TInstr →
 def castBranchImmediates : (String → String) → Option ValType → RefType → TRefType × TRefType
 ```
 
-Wiring into the shared dispatcher is owned by the dispatcher track, in #7730, and is not
-done here:
-1. Register the lanes in `Elab.Registry` and `Lower.Registry`, before the calls lane.
-   The dispatcher currently types `.cast` and `.binOp` itself before offering an
-   instruction to the lanes, so reference casts, signed casts of references and packed
-   reads, and `==`/`!=` on references never reach the gc lane. It should offer those
-   two shapes to the lanes first. The gc lane declines numeric ones with the state
-   restored. The tests model exactly this.
-   `ModuleEnv` already has `types`, `elems` and `datas`. It still needs the
-   custom-descriptors flag, and the lowering needs the element-segment names (`LEnv`).
-   `ModuleEnv.types` is flat. `TypeTable.ofFlat` rebuilds the recursion groups as the
-   smallest runs closed under forward references. That is exact for every fixture here,
-   but **not** for a `rec` group whose members do not refer forward: it would split
-   `rec { type u = {}; type v = {}; }` and then treat `u` as equal to a lone
-   `type w = {};`, which upstream distinguishes. `ModuleEnv.types` should therefore
-   carry each type's group and position.
-2. `Env.check` delegates the reference arm to `valSub`, or calls `checkSub`. The
-   current arm compares `ValType`s with `==`, which includes the source location of
-   type names. As a result, the same named reference written in two places does not
-   compare equal.
-3. `elabInstr` tries `elab?` before its fallback. The binding, assignment, result
-   and argument positions try `elabChecked?` first, so a construction there can omit
-   its type name.
-4. The hooks are called by the lanes that own the syntax:
-   - numeric: `refEq?` for `==`/`!=`, and `signedCastRef?` for signed casts;
-   - calls: `arrayMethod?` on `a.m(…)`;
-   - control: `castBranch` in `br_on_cast*`, and `castBranchImmediates` in its
-     lowering. `joinRef?` goes in `joinCells`, in place of the "joining reference
-     types" error. It returns a fresh cell for two concrete references, so
-     `joinExits` must use the returned cell rather than the first exit's: an exit's
-     value may be an allocation whose lowering reads its own type name.
-5. `Lower.Body` calls `lower?`, `lowerArrayMethod?`, `lowerSignedCast?` and `refEq?`.
+Wiring into the shared dispatcher is owned by the dispatcher track (#7730). Its
+dispatcher already offers casts and reference comparisons to the lanes, and it takes
+the reference operations (`Config.refs`) and check modes (`Config.checked`). The gc
+lane supplies all three:
+
+```lean
+{ lanes := [Control.lane, Methods.lane, Memory.lane, Simd.lane, GC.lane cd, Handlers.lane, Calls.lane]
+  refs := GC.refOps cd          -- join (joinRef?), sub (refSub), eq (refEq?)
+  checked := [GC.checkedMode cd] }
+-- lowering: [..., Lower.GC.lane L, Handlers.lane, Calls.lane]
+```
+
+`Lower.GC.Tests` runs exactly this configuration through `elabWith`/`lowerWith`. Still
+needed from #7730:
+- the registry lines above;
+- the custom-descriptors flag (`cd`) and the element-segment names for the lowering
+  (`LEnv`);
+- each type's recursion group and position in `ModuleEnv.types`.
+
+`ModuleEnv.types` is flat. `TypeTable.ofFlat` rebuilds the recursion groups as the
+smallest runs closed under forward references. That is exact for every fixture here,
+but **not** for a `rec` group whose members do not refer forward: it would split
+`rec { type u = {}; type v = {}; }` and then treat `u` as equal to a lone
+`type w = {};`, which upstream distinguishes.
+
+The gc lane declines memory, table and segment receivers whatever the order. It must
+come before the calls lane.
 
 Ownership: `brOnNull`/`brOnNonNull` and the whole `br_on_cast*` instructions belong to
 the control lane. Labels, branch targets and the block join are control's. This lane

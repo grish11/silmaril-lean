@@ -430,13 +430,6 @@ partial def claim? (G : GCEnv) (recur : Recur) (i : Instr Loc) : Option (ElabM T
   | .cast v (.valtype (.ref r)) => some (castRef G recur i v (.ref r))
   | .cast _ (.functype ..) => some do
     fail loc "not elaborated yet: a cast to an inline function type needs a synthesized type (module lane)"
-  | .cast v (.ascribed t) => (do
-    match v.desc with
-    | .hole => none
-    | _ => some do
-      let it ← resolveValType loc t
-      let v' ← checked G recur it v
-      return node i (.cast v' (.ascribed t)) #[← fresh (.valtype it)])
   | .structGet v f => some do
     let v' ← recur v
     let n ← receiver G v.info (← single v') .struct "a struct"
@@ -503,6 +496,15 @@ def elab? (G : GCEnv) (recur : Recur) (i : Instr Loc) : ElabM (Option TypedInstr
       -- Resolving the alias only reads the module environment.
       match ← refTarget i.info (.alias a) with
       | some _ => return some (← castRef G recur i v (.alias a))
+      | none => return none
+    -- `(e : t)` at a reference type: subsumption with the gc relation. A numeric
+    -- ascription, or one of a hole, is the core's.
+    | .cast v (.ascribed t) =>
+      if v.desc matches .hole then return none
+      match ← refTarget i.info t with
+      | some (_, it) =>
+        let v' ← checked G recur it v
+        return some (node i (.cast v' (.ascribed t)) #[← fresh (.valtype it)])
       | none => return none
     | _ => return none
 
@@ -759,6 +761,32 @@ def laneWith (env : ModuleEnv → GCEnv) : ElabLane where
         | none => return none
       | _ => return none
     | _ => return none
+
+/-- The reference operations of the shared dispatcher (`Elab.Lane.RefOps`), reading the
+tables through `env`: the join (`joinRef?`), reference subtyping (`refSub`) and
+`ref.eq` (`refEq?`). -/
+def refOpsWith (env : ModuleEnv → GCEnv) : RefOps where
+  join loc a b := do joinRef? (env (← read)) loc a b
+  sub _ c e := do
+    match ← getT c, e.typ with
+    | .valtype ⟨.ref r, _⟩, .ref r' => return some ((env (← read)).types.refSub r r')
+    | _, _ => return none
+  eq loc a b := do refEq? (env (← read)) loc a b
+
+/-- The check mode (`Config.checked`): an allocation where a value of type `e` is
+expected takes its type name from `e`. -/
+def checkedWith (env : ModuleEnv → GCEnv) : Hooks → IValType → Instr Loc → ElabM (Option TypedInstr) :=
+  fun h e i => do
+    match elabChecked? (env (← read)) h.elabInstr e i with
+    | some m => return some (← m)
+    | none => return none
+
+/-- Everything the integrator registers for the gc lane, over the module tables:
+`{ cfg with lanes := … ++ [GC.lane cd] ++ …, refs := GC.refOps cd, checked := [GC.checked cd] }`. -/
+def refOps (customDescriptors : Bool := false) : RefOps :=
+  refOpsWith (GCEnv.ofModuleEnv · customDescriptors)
+def checkedMode (customDescriptors : Bool := false) : Hooks → IValType → Instr Loc → ElabM (Option TypedInstr) :=
+  checkedWith (GCEnv.ofModuleEnv · customDescriptors)
 
 /-- The gc lane over the module tables (`GCEnv.ofModuleEnv`). -/
 def lane (customDescriptors : Bool := false) : ElabLane :=
