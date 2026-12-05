@@ -165,6 +165,35 @@ def elabDescWith (cfg : Config) (ei : Instr Loc → ElabM TypedInstr)
   | .sequence is => do
     let is' ← is.mapM (ei)
     return mk (.sequence is') (is'.foldl (fun acc j => acc ++ j.info.cells) #[])
+  | .ifAnnotation c th el => do
+    -- A statement-level `#[if]` that `-D` leaves open. The pipeline type-checks every
+    -- configuration on its own (`Pipeline.checkConfigurations`); here the branches are
+    -- typed in turn from the same state, each in its own scope, for the lowering. The
+    -- values a reachable branch leaves are the statement's (`(@if $a (@then local.get
+    -- $x) (@else i32.const 2))`), joined across branches; branches that disagree on
+    -- their count, or a value-leaving branch without `#[else]`, are not lowered yet.
+    let start := (← get).reachable
+    let (th', st, rt) ← hooks.elabSeq th.desc
+    modify fun s => { s with reachable := start }
+    let el' ← el.mapM fun b => do
+      let (b', sb, rb) ← hooks.elabSeq b.desc
+      pure ((⟨b', b.loc⟩ : Located (List TypedInstr)), sb, rb)
+    let exits := (if rt then [st] else []) ++
+      (match el' with
+       | some (_, sb, rb) => if rb then [sb] else []
+       | none => [#[]])
+    let cells ← match exits with
+      | [] => pure #[]
+      | e :: rest =>
+        if rest.any (·.size != e.size) then
+          fail loc "not lowered yet: the branches of a conditional statement leave different numbers of values (module lane)"
+        else rest.foldlM (fun acc e' => do
+          let mut out := #[]
+          for (a, b) in acc.toList.zip e'.toList do out := out.push (← joinCells hooks loc a b)
+          pure out) e
+    -- The end is reachable when some configuration falls through.
+    modify fun s => { s with reachable := start && !exits.isEmpty }
+    return mk (.ifAnnotation c ⟨th', th.loc⟩ (el'.map (·.1))) cells
   | _ => offer
 
 /-- One step of `check_instruction`: offer `i` to the lanes' check modes, else elaborate it

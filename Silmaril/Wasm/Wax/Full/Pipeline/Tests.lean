@@ -103,6 +103,51 @@ def unreachSrc : String := "#[if(a)]\n{\n    #[if(not(a))]\n    { fn f() -> i32 
 #guard match compile {} unreachSrc.toUTF8 with
   | .error (.resolve _) => true
   | _ => false
+-- Statement-level `#[if]` (#8064's `Instr.ifAnnotation`): printed as `(@if …)` inside
+-- the body, as the reference prints it; refused by plain WAT and binary.
+def stmtSrc : String :=
+  "import \"env\" { fn log(x: i32); }\n#[export = \"f\"]\nfn f(x: i32) -> i32 {\n" ++
+  "    #[if(debug)]\n    { log(x); }\n    x;\n}\n"
+#guard (compileWat {} .wax stmtSrc.toUTF8).toOption == some
+  ("(import \"env\" \"log\" (func $log (param $x i32)))\n" ++
+   "(func $f (export \"f\") (param $x i32) (result i32)\n" ++
+   "  (@if $debug (@then local.get $x call $log))\n  local.get $x\n)\n")
+#guard match compileWat {} .plain stmtSrc.toUTF8 with
+  | .error (.resolve m) => m == "A conditional annotation cannot be desugared to plain WebAssembly text."
+  | _ => false
+#guard match compile {} stmtSrc.toUTF8 with
+  | .error (.resolve m) => m == "Conditional annotations cannot be emitted to the WebAssembly binary format."
+  | _ => false
+-- With `-D debug` the guard is inlined: no `(@if …)` remains.
+#guard match compileWat { defines := [("debug", .bool true)] } .wax stmtSrc.toUTF8 with
+  | .ok w => (w.splitOn "(@if").length == 1 && (w.splitOn "call $log").length == 2
+  | .error _ => false
+-- Nested statement guards, and branches that both return.
+#guard match compileWat {} .wax
+    ("import \"env\" { fn log(x: i32); }\nfn f(x: i32) -> i32 {\n    #[if(a)]\n    {\n" ++
+     "        #[if(b)]\n        { log(1); }\n        #[else]\n        { log(2); }\n    }\n    x;\n}\n").toUTF8 with
+  | .ok w => (w.splitOn "(@if $a\n    (@then\n      (@if $b (@then i32.const 1 call $log) (@else i32.const 2 call $log))))").length == 2
+  | .error _ => false
+#guard (compileWat {} .wax
+    "fn f() -> i32 {\n    #[if(debug)]\n    { return 1; }\n    #[else]\n    { return 2; }\n}\n".toUTF8).toOption.isSome
+-- Branches that leave a value: the statement's value (`(@if $a (@then local.get $x)
+-- (@else i32.const 2))`, as the reference prints it).
+#guard (compileWat {} .wax "fn f(x: i32) -> i32 {\n    #[if(a)]\n    { x; }\n    #[else]\n    { 2; }\n}\n".toUTF8).toOption ==
+  some "(func $f (param $x i32) (result i32)\n  (@if $a (@then local.get $x) (@else i32.const 2))\n)\n"
+-- A configuration's type error, and a `let` inside a surviving branch, are rejections
+-- in every mode (upstream's `let_in_conditional`).
+#guard match compileWat {} .wax
+    "fn f() -> i32 {\n    #[if(debug)]\n    { return 1; }\n    #[else]\n    { return 1.5; }\n}\n".toUTF8 with
+  | .error (.typing _) => true
+  | _ => false
+def letSrc : String := "fn f() -> i32 {\n    #[if(debug)]\n    { let s: i32 = 16; }\n    return 0;\n}\n"
+#guard [compileWat {} .wax letSrc.toUTF8, compileWat {} .plain letSrc.toUTF8].all fun
+  | .error (.typing m) => m.startsWith "A let binding is not allowed inside a conditional annotation"
+  | _ => false
+#guard match compile {} letSrc.toUTF8 with
+  | .error (.typing _) => true
+  | _ => false
+
 -- Reported, not approximated: a condition comparing a value, and a name declared
 -- differently per branch (`conditional/alias-narrow`, without its `-D`).
 #guard match compileWat {} .wax "#[if(target = \"wasi\")]\n{ fn f() {} }\n".toUTF8 with
