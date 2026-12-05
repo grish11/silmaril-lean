@@ -80,7 +80,7 @@ jobs:
             env -u CARGO_TARGET_DIR make pages-archive PAGES_SOURCE_REV="$GITHUB_SHA"
           tar -xzf pages-site.tar.gz
           chmod +x _site/.silmaril-project-bin
-          _site/.silmaril-project-bin explore --db _site/project.sqlite --out _site/index.html \
+          _site/.silmaril-project-bin explore --db _site/project.sqlite --out _site/index.html --vfs-chunk 65536 \
             --source-url https://github.com/hiloopai/silmaril-lean --source-rev "$GITHUB_SHA"
           cp _site/.silmaril-project-bin "$RUNNER_TEMP/silmaril-project"
           rm -f _site/.silmaril-project-bin
@@ -107,7 +107,7 @@ jobs:
       matrix:
         include:
           - group: shell
-            tests: wasm_cfg wasm_cfg_variants shell snapshot range_cache provenance
+            tests: wasm_cfg wasm_cfg_variants shell snapshot range_cache provenance interaction-performance
           - group: languages
             tests: wasm_acceptors acceptor_runs wasm_languages languages attention
           - group: corpus-compiler
@@ -222,6 +222,23 @@ jobs:
           done
           exit 1
         shell: bash
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+      - name: Install Chromium for Playwright
+        run: |
+          mkdir -p "$RUNNER_TEMP/pw" && cd "$RUNNER_TEMP/pw"
+          npm install --no-save --no-audit --no-fund playwright-core@1.64.1
+          npx playwright-core install chromium
+      - name: Smoke-test every Explorer tab in cold Chromium
+        timeout-minutes: 10
+        env:
+          PLAYWRIGHT_CORE: ${{ runner.temp }}/pw/node_modules/playwright-core/index.mjs
+          SITE_URL: https://silmaril.staging.hiloop.ai/
+        run: node tools/silmaril-project/tests/explore/live-site.mjs "$SITE_URL"
 
   publish-cas-production:
     needs: [build, browser-tests]

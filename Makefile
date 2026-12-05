@@ -867,7 +867,7 @@ pages: project-tool
 	rm -f _site/project.sqlite
 	PYTHONPATH="$(CURDIR)/scripts/corpus" $(PYTHON) scripts/corpus/database.py --base .lake/silmaril/project.sqlite --output _site/project.sqlite \
 	  $(if $(PAGES_SOURCE_REV),--source-rev $(PAGES_SOURCE_REV))
-	build/bin/silmaril-project explore --db _site/project.sqlite --out _site/index.html \
+	build/bin/silmaril-project explore --db _site/project.sqlite --out _site/index.html --vfs-chunk 65536 \
 	  $(if $(PAGES_SOURCE_REV),--source-url $(PAGES_SOURCE_URL) --source-rev $(PAGES_SOURCE_REV))
 	# The component-test page reads the binaries, their WAT, the report and the oracle's results.
 	mkdir -p _site/component-tests
@@ -879,6 +879,8 @@ pages: project-tool
 	.lake/build/bin/wasm-pages silmaril/artifacts.toml _site
 	# The acceptor section reads the committed Wasmtime harness report (make acceptor-report).
 	cp tools/wasm-acceptor-harness/report.json _site/acceptor-runs.json
+	# The WAST tab reads the committed spec-suite report and oracle results.
+	$(PYTHON) -I tools/wasm-wast/gen.py site _site
 	# The Containers tab reads the descriptions of the worked examples (docs/projects/containers-examples.md).
 	lake build --wfail Silmaril.Containers.Noop.Thms Silmaril.Containers.Fixtures.Thms Silmaril.Containers.Mini.Thms Silmaril.Containers.Http.Thms Silmaril.Containers.HttpServe.Thms
 	lake env lean --run examples/containers/Examples.lean --json _site/containers-examples.json
