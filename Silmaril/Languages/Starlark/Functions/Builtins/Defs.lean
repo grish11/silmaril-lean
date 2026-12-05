@@ -18,7 +18,7 @@ public import Silmaril.Languages.Starlark.Functions.Builtins.StringSplit.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringSplitLines.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringStrip.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringWhitespace.Defs
-public import Silmaril.Languages.Starlark.Lists.GoSet.Runtime.Defs
+public import Silmaril.Languages.Starlark.Lists.GoSet.Add.Defs
 
 @[expose] public section
 
@@ -43,7 +43,7 @@ def typeName : Lists.Value → String
   | .builtin _ => "builtin_function_or_method"
 
 def minArity : Builtin → Nat
-  | .len | .type | .range | .abs | .any | .all | .listAppend _ | .listExtend _
+  | .setAdd _ | .len | .type | .range | .abs | .any | .all | .listAppend _ | .listExtend _
   | .dictGet _ | .dictPop _ | .dictSetDefault _ | .listRemove _ | .listIndex _ | .stringAffix _ _ | .stringSearch _ _ | .stringPartition _ _
   | .stringRemoveAffix _ _ | .stringJoin _ | .stringRender _ => 1
   | .bool | .list | .tuple | .set | .listClear _ | .dictClear _ | .dictPopItem _ | .dictSnapshot _ _
@@ -225,6 +225,7 @@ def unary : Builtin → Lists.Value → Meaning Lists.Value
   | .any, value => quantify .any true value
   | .all, value => quantify .all false value
   | .stringRender kind, value => stringRenderInAt kind value
+  | .setAdd address, key => GoSet.addAt address key
   | .listAppend address, value => appendAt address value
   | .listExtend address, value => extendAt address value
   | .listPop address, value => popListAt address (some value)
@@ -279,7 +280,7 @@ def invoke (id : Builtin) (actual : Actual) : Meaning Lists.Value :=
     | .stringCharacter kind receiver => pure (boolValue (stringHasCharacterClass kind receiver))
     | .stringCase kind receiver => pure (boolValue (stringCasePredicate kind receiver))
     | .stringCaseConversion kind receiver => stringCaseConversionAt kind receiver
-    | .len | .type | .range | .abs | .any | .all | .listAppend _ | .listExtend _
+    | .setAdd _ | .len | .type | .range | .abs | .any | .all | .listAppend _ | .listExtend _
     | .dictGet _ | .dictPop _ | .dictSetDefault _ | .listInsert _ | .listRemove _ | .listIndex _
     | .stringAffix _ _ | .stringSearch _ _ | .stringPartition _ _ | .stringRemoveAffix _ _ | .stringReplace _
     | .stringJoin _ | .stringRender _ =>

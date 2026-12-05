@@ -170,8 +170,8 @@ theorem guards_iff (state : State) (address : Address) (out : Outcome Unit) :
     Guards state address out ↔ guardMutable address state = out := by
   have sound {out : Outcome Unit} (ran : Guards state address out) : guardMutable address state = out := by
     cases ran with
-    | fault obs | frozen obs => simp [guardMutable, (observes_iff ..).mp obs]
-    | active obs hit | ready obs hit => simp [guardMutable, (observes_iff ..).mp obs, hit]
+    | fault obs | frozen obs => simp [guardMutable, guardedMembers, (observes_iff ..).mp obs]
+    | active obs hit | ready obs hit => simp [guardMutable, guardedMembers, (observes_iff ..).mp obs, hit]
   refine ⟨sound, fun equal => ?_⟩
   suffices ∃ out, Guards state address out by
     obtain ⟨_, ran⟩ := this

@@ -15,6 +15,10 @@ end Silmaril.Languages.Starlark.Lists.GoSet.Runtime
 
 namespace Silmaril.Languages.Starlark.Lists.GoSet.Snapshot
 
+theorem codesKey_iff (key : Value) (out : Except Error ScalarKey) :
+    CodesKey key out ↔ Runtime.keyCode key = out :=
+  Proofs.Languages.Starlark.Lists.GoSet.Snapshot.codesKey_iff key out
+
 theorem codesMembers_iff (fuel : Nat) (members : List Value) (out : Except Error (List ScalarKey)) :
     CodesMembers fuel members out ↔ memberCodes fuel members = out :=
   Proofs.Languages.Starlark.Lists.GoSet.Snapshot.codesMembers_iff fuel members out

@@ -47,14 +47,19 @@ a language iterator. -/
 def membersAt (address : Address) : Meaning (List Value) := fun state =>
   fromExcept ((readCell state.heap address).map Prod.fst) state
 
-/-- Audit the receiver guards independently of any future mutation. A live
-frozen receiver wins over an active iterator. This performs no write. -/
+/-- Read the addressed snapshot for a prospective edit. A live frozen
+receiver wins over an active iterator. This performs no write. -/
+def guardedMembers (heap : Heap) (iterators : List Address) (address : Address) : Except Error (List Value) :=
+  match readCell heap address with
+  | .error error => .error error
+  | .ok (_, true) => .error (.frozen address)
+  | .ok (members, false) =>
+    if address ∈ iterators then .error (.activeIteration address)
+    else .ok members
+
 def guardMutable (address : Address) : Meaning Unit := fun state =>
-  match readCell state.heap address with
+  match guardedMembers state.heap state.iterators address with
+  | .ok _ => .ok () state
   | .error error => .error error state
-  | .ok (_, true) => .error (.frozen address) state
-  | .ok (_, false) =>
-    if address ∈ state.iterators then .error (.activeIteration address) state
-    else .ok () state
 
 end Silmaril.Languages.Starlark.Lists.GoSet.Runtime
