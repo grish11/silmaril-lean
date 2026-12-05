@@ -1,12 +1,34 @@
 module
 
 public import Silmaril.Logic.ACL2.Recursive.Activation.Defs
+public import Silmaril.Logic.ACL2.Recursive.Thms
+import Silmaril.Proofs.Logic.ACL2.Recursive.Activation
 
 @[expose] public section
 
 namespace Silmaril.Logic.ACL2.Recursive
 
-variable {S : Signature} {B : Block S} {M : Model S}
+variable {S R : Signature} {n : Nat}
+
+/-- Every body satisfies its own activation predicate. -/
+theorem Body.activates_self (M : Model S) (env : Env M n) (body : Body S R n) :
+    body.CallsSatisfy M env (body.Activates M env) :=
+  Proofs.Logic.ACL2.Recursive.Activation.activates_self M env body
+
+/-- A body satisfies a call predicate exactly when every one of its activations does: the
+activations are exactly the calls `CallsSatisfy` quantifies over. -/
+theorem Body.callsSatisfy_iff (M : Model S) (env : Env M n) (body : Body S R n)
+    (p : Call R M.primitives.Value → Prop) :
+    body.CallsSatisfy M env p ↔ ∀ next, body.Activates M env next → p next :=
+  ⟨fun h _ activates => activates p h, fun h => (body.activates_self M env).mono h⟩
+
+variable {B : Block S} {M : Model S}
+
+/-- The same for a block's call states. -/
+theorem Block.callsSatisfy_iff (state : Call B.members M.primitives.Value)
+    (p : Call B.members M.primitives.Value → Prop) :
+    (B.body state.symbol).CallsSatisfy M state.args p ↔ ∀ next, B.Activates M state next → p next :=
+  Body.callsSatisfy_iff M state.args (B.body state.symbol) p
 
 /-- Guard closure. If every guarded call's body sends the guard to each of its activations, then
 every activation reached from a guarded call is guarded. -/

@@ -23,6 +23,9 @@ namespace Silmaril.Logic.ACL2.Translated.RecursiveGuards.Upstream
 #print axioms copyLaws
 #print axioms copyMember
 #print axioms copy_equation_generic
+#print axioms Recursive.Body.activates_self
+#print axioms Recursive.Body.callsSatisfy_iff
+#print axioms Recursive.Block.callsSatisfy_iff
 #print axioms Recursive.Block.reaches_guarded
 #print axioms Recursive.Block.activates_wellFounded
 #print axioms copy_step

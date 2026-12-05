@@ -392,7 +392,7 @@ theorem copy_equation_generic (env : Fin copyFormals.length → Object) :
   exact Translated.Recursive.evalWith_irrel Translated.Recursive.listProfile (M := oldModel) env
     (fun state => terminates.interpret state) copyLowered _ _
 
-/-! Guarded recursion end to end: every activation of a guarded call. -/
+/-! Guard closure over the admitted activations of a guarded call. -/
 
 /-- SIL-COPY's body obligation, as `copy_verified` computes it. -/
 theorem copy_obligation (env : Fin copyFormals.length → Object) :
@@ -445,9 +445,10 @@ theorem copy_activations_wf :
     WellFounded (fun next state => block.Activates oldModel state next) :=
   Recursive.Block.activates_wellFounded terminates.wellFounded terminates.decreases
 
-/-- End to end: from a guarded initial call, every activation of the recursion is guarded, its
-guarded execution succeeds with the admitted value, and that value is the activation's admitted
-interpretation. Guard closure is proved from `copy_step`, not assumed. -/
+/-- From a guarded initial call, every activation of the admitted recursion is guarded (closure is
+proved from `copy_step`, not assumed). At each activation, guarded execution of the body, run once
+with its recursive call answered by `copyTotal`, returns the admitted value, which is that
+activation's admitted interpretation. No fully recursive guarded execution semantics is defined. -/
 theorem copy_activations (args : Fin 1 → Object) (h : (args 0).trueListp = true)
     (state : Recursive.Call block.members Object) (reaches : block.Reaches oldModel ⟨1, self, args⟩ state) :
     (argOf state).trueListp = true ∧
@@ -474,14 +475,27 @@ def weakMembers : Signature := Signature.empty.add weakName 1
 def weakLowered : Recursive.Body Signature.empty weakMembers 1 :=
   (Translated.Recursive.lowerBody weakMembers weakB).get rfl
 
-/-- `(1 . 2)` satisfies `(LISTP X)`, but the activation on the taken branch, at `2`, does not. -/
+def weakSelf : weakMembers.Symbol 1 := ⟨weakName, rfl⟩
+
+/-- The recursive call SIL-COPY-WEAK's body makes at `(1 . 2)`: the call on `2`. -/
+def weakChild : Recursive.Call weakMembers Object := ⟨1, weakSelf, fun _ => improper.cdr⟩
+
+/-- `(1 . 2)` satisfies `(LISTP X)`. Its body activates the call on `2`, which does not satisfy
+`(LISTP X)`, so the weak guard is not closed under SIL-COPY-WEAK's own recursion. -/
 theorem weak_activation_unguarded :
     listGuard improper = true ∧
-      ¬ weakLowered.CallsSatisfy oldModel (fun _ => improper)
-        (fun next => ∀ i, listGuard (next.args i) = true) := by
-  refine ⟨rfl, fun closed => ?_⟩
-  obtain ⟨onConsp, _⟩ := closed
-  have activation := onConsp (by decide) 1 ⟨0, by decide⟩
-  exact absurd activation (by decide)
+      weakLowered.Activates oldModel (fun _ => improper) weakChild ∧
+      listGuard (weakChild.args ⟨0, by decide⟩) = false := by
+  refine ⟨rfl, fun p calls => ?_, rfl⟩
+  obtain ⟨onConsp, _⟩ := calls
+  let args : Fin 1 → Term Signature.empty 1 := Fin.cases (Term.cdr (Term.var 0)) Fin.elim0
+  have activation : p (Recursive.Call.ofTerms oldModel (fun _ => improper) weakSelf args) :=
+    onConsp (by decide) 1
+  have same : Recursive.Call.ofTerms oldModel (fun _ => improper) weakSelf args = weakChild := by
+    simp only [Recursive.Call.ofTerms, weakChild]
+    congr 1
+    funext i
+    exact Fin.cases rfl (fun j => j.elim0) i
+  exact same ▸ activation
 
 end Silmaril.Logic.ACL2.Translated.RecursiveGuards.Upstream
