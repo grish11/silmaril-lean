@@ -122,6 +122,7 @@ inductive Builtin where
   | stringRender (kind : StringRender)
   | setAdd (receiver : Address)
   | setDiscard (receiver : Address)
+  | setRemove (receiver : Address)
   | listAppend (receiver : Address)
   | listExtend (receiver : Address)
   | listClear (receiver : Address)
@@ -167,6 +168,7 @@ def Builtin.name : Builtin → String
   | .stringRender kind => kind.name
   | .setAdd _ => "add"
   | .setDiscard _ => "discard"
+  | .setRemove _ => "remove"
   | .listAppend _ => "append"
   | .listExtend _ => "extend"
   | .listClear _ | .dictClear _ => "clear"
@@ -265,7 +267,8 @@ def Value.stringBytes? : Value → Option (Array UInt8)
 /-- The heap edge followed when a value is published or frozen. -/
 def Value.address? : Value → Option Address
   | .list address | .tuple address | .dict address | .set address | .function address => some address
-  | .builtin (.setAdd receiver) | .builtin (.setDiscard receiver) => some receiver
+  | .builtin (.setAdd receiver) | .builtin (.setDiscard receiver)
+  | .builtin (.setRemove receiver) => some receiver
   | .builtin (.listAppend receiver) | .builtin (.listExtend receiver)
   | .builtin (.listClear receiver) | .builtin (.dictGet receiver)
   | .builtin (.listPop receiver) | .builtin (.listInsert receiver)
@@ -436,6 +439,7 @@ inductive Error where
   | setOperand (value : Value)
   | setKeyProfile (value : Value)
   | setWorkLimit
+  | setRemoveMissing
   | setTruthUnsupported
   | stringStripCutsetType (kind : StringStrip) (value : Value)
   | listValueNotFound (method : Builtin) (value : Value)
@@ -589,7 +593,7 @@ def State.keyOf (state : State) (value : Value) : Except Error Key :=
     | some _ => .error (.wrongCellKind address)
   | .list _ | .dict _ | .set _ | .range _ | .stringElems _ => .error (.unhashableKey value)
   | .function address => .ok [.function address]
-  | .builtin (.setAdd _) | .builtin (.setDiscard _)
+  | .builtin (.setAdd _) | .builtin (.setDiscard _) | .builtin (.setRemove _)
   | .builtin (.listAppend _) | .builtin (.listExtend _)
   | .builtin (.listClear _) | .builtin (.listPop _) | .builtin (.listInsert _) | .builtin (.dictGet _)
   | .builtin (.listRemove _) | .builtin (.listIndex _)
@@ -711,6 +715,7 @@ def Attribute.bind : Attribute → Value → Option Builtin
   | .pop, .dict address => some (.dictPop address)
   | .insert, .list address => some (.listInsert address)
   | .remove, .list address => some (.listRemove address)
+  | .remove, .set address => some (.setRemove address)
   | .index, .list address => some (.listIndex address)
   | .index, .string text => some (.stringSearch .index text)
   | .find, .string text => some (.stringSearch .find text)

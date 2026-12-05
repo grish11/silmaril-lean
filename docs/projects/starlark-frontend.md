@@ -374,8 +374,9 @@ agreement equates native execution with denotation on the exact outcome
 and state. The iterable evaluates once. The cursor delivers list and
 tuple elements, dictionary keys in insertion order, lazy range values,
 or members of a [bounded reached set snapshot](starlark-builtins.md#bounded-set-iteration).
-Bound [`set.add`](starlark-builtins.md#bound-setadd) and
-[`set.discard`](starlark-builtins.md#bound-setdiscard) methods use the same
+Bound [`set.add`](starlark-builtins.md#bound-setadd),
+[`set.discard`](starlark-builtins.md#bound-setdiscard), and
+[`set.remove`](starlark-builtins.md#bound-setremove) methods use the same
 receiver address as their aliases and reject edits during guarded iteration.
 Set acquisition is also shared by comprehension clauses, but not by
 unpacking the set itself, spreads, or iterable builtins. For each item,

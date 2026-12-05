@@ -3,6 +3,7 @@ module
 import Silmaril.Languages.Starlark.Lists.GoSet.Runtime.Thms
 import Silmaril.Languages.Starlark.Lists.GoSet.Add.Thms
 import Silmaril.Languages.Starlark.Lists.GoSet.Discard.Thms
+import Silmaril.Languages.Starlark.Lists.GoSet.Remove.Thms
 public import Silmaril.Languages.Starlark.Functions.Builtins.Operational.Defs
 import Silmaril.Languages.Starlark.Lists.Iteration.Thms
 import Silmaril.Languages.Starlark.Binary64.Thms
@@ -250,6 +251,7 @@ theorem invoke_eq_of_invokes {state : State} {id : Builtin} {args : Actual} {out
   | any ran | all ran => exact quantify_eq_of_quantifies ran
   | setAdd ran => exact (GoSet.adds_iff ..).mp ran
   | setDiscard ran => exact (GoSet.discards_iff ..).mp ran
+  | setRemove ran => exact (GoSet.removes_iff ..).mp ran
   | listAppend ran => exact (appends_iff_appendAt ..).mp ran
   | listExtend ran => exact (extends_iff_extendAt ..).mp ran
   | listPopLast ran | listPopAt ran => exact (listPops_iff_popListAt ..).mp ran
@@ -428,6 +430,7 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
         | all => exact .all (quantifies_quantify .all false state value)
         | setAdd => exact .setAdd ((GoSet.adds_iff ..).mpr rfl)
         | setDiscard => exact .setDiscard ((GoSet.discards_iff ..).mpr rfl)
+        | setRemove => exact .setRemove ((GoSet.removes_iff ..).mpr rfl)
         | listAppend => exact .listAppend ((appends_iff_appendAt ..).mpr rfl)
         | listExtend => exact .listExtend ((extends_iff_extendAt ..).mpr rfl)
         | listPop => exact .listPopAt ((listPops_iff_popListAt ..).mpr rfl)

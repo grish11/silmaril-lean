@@ -463,6 +463,33 @@ lake env lean -DautoImplicit=false -DwarningAsError=true --run \
 )
 ```
 
+### Bound `set.remove`
+
+Pass unchanged sources with `Set: true`. Compare bytes for in-place hits,
+saved methods and aliases, `*`/`**` calls, survivor order, re-add at the tail,
+and iteration, membership and rendering after edits. Shared diagnostics and
+reached effects include the exact value-free `remove: missing key` on all
+admitted scalar families, keyword/arity and guard priority, and a nested
+argument edit that persists on a later miss or other argument fault. The
+fixtures distinguish the shared hashing failure on a drained initialized
+set from Go's uninitialized-table miss for a list key. That miss, and Go's
+text/tuple misses, do not override the checked profile's refusals.
+Malformed/oversized host snapshots are checked-only controls. Freezing
+an already active host iterator is Go-only.
+
+```bash
+lake build --wfail +Silmaril.Languages.Starlark.Frontend.Module.SetRemoveChecks \
+  +Silmaril.Languages.Starlark.Lists.GoSet.Remove.Thms \
+  +Silmaril.Languages.Starlark.Frontend.Module.Thms
+set_remove_dir="$starlark_unicode_check/set-remove"
+lake env lean -DautoImplicit=false -DwarningAsError=true --run \
+  scripts/starlark/unicode/SetRemoveFixtures.lean "$set_remove_dir"
+(
+  cd "$starlark_unicode_check/oracle"
+  GOTOOLCHAIN=local go run "$starlark_repo/scripts/starlark/unicode/set-remove-oracle.go" "$set_remove_dir"
+)
+```
+
 ### Ordered set text
 
 The same UTF-8 sources run in Lean and pinned Go with the stock constructor

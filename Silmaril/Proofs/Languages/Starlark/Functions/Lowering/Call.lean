@@ -363,7 +363,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
           | scalar v => cases v <;> first | exact actionPure _ | exact actionThrow _
           | _ => exact actionThrow _
         | any | all => exact quantifyAction _ _ _
-        | setAdd | setDiscard => exact setEditAction _ _
+        | setAdd | setDiscard | setRemove => exact setEditAction _ _
         | listAppend => exact appendAction _ _
         | listExtend => exact extendAtAction _ _
         | listPop => exact popListAtAction _ (some value)

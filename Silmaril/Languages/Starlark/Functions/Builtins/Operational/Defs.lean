@@ -20,7 +20,7 @@ public import Silmaril.Languages.Starlark.Functions.Builtins.StringSplitLines.Op
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringStrip.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringWhitespace.Operational.Defs
 public import Silmaril.Languages.Starlark.Lists.GoSet.Add.Operational.Defs
-public import Silmaril.Languages.Starlark.Lists.GoSet.Discard.Operational.Defs
+public import Silmaril.Languages.Starlark.Lists.GoSet.Remove.Operational.Defs
 public import Silmaril.Languages.Starlark.Lists.Iteration.Operational.Defs
 public import Silmaril.Languages.Starlark.Lists.Operational.Defs
 
@@ -475,6 +475,8 @@ inductive Invokes (state : State) : Builtin → Actual → Outcome Lists.Value �
       GoSet.Adds state address key out → Invokes state (.setAdd address) ⟨[key], []⟩ out
   | setDiscard {address : Address} {key : Lists.Value} {out : Outcome Lists.Value} :
       GoSet.Discards state address key out → Invokes state (.setDiscard address) ⟨[key], []⟩ out
+  | setRemove {address : Address} {key : Lists.Value} {out : Outcome Lists.Value} :
+      GoSet.Removes state address key out → Invokes state (.setRemove address) ⟨[key], []⟩ out
   | listAppend {address : Address} {value : Lists.Value} {out : Outcome Lists.Value} :
       Appends state address value out → Invokes state (.listAppend address) ⟨[value], []⟩ out
 
