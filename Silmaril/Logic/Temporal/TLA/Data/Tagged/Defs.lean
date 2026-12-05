@@ -28,6 +28,8 @@ inductive Kind where
   | set | integer | boolean | function | character
   /-- A real number that is not an integer. Integral reals use the integer tag. -/
   | real
+  /-- The designated ProtoReals `Infinity`, a value outside `Real`. -/
+  | infinity
   deriving DecidableEq
 
 def Kind.index : Kind → Nat
@@ -37,6 +39,7 @@ def Kind.index : Kind → Nat
   | .function => 3
   | .character => 4
   | .real => 5
+  | .infinity => 6
 
 /-- Natural-number codes used inside tags and scalar payloads. -/
 def natCode : Nat → ZFSet.{u}

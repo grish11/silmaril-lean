@@ -42,6 +42,10 @@ def prime (f : StateExpr S V) (_ t : S) : V := f t
 /-- The action admits some successor in the state space. -/
 def enabled (A : Action S) : StatePred S := fun s => ∃ t, A s t
 
+/-- Action composition `A \cdot B` (book §16.2.3): one intermediate state of the
+whole space ends an `A` step and starts a `B` step. -/
+def compose (A B : Action S) : Action S := fun s t => ∃ m, A s m ∧ B m t
+
 def unchanged (f : StateExpr S V) : Action S := fun s t => prime f s t = current f s t
 
 /-- The bracket action `[A]_f`. -/

@@ -44,6 +44,7 @@ theorem external_conservative (policy : Policy.{u}) {id : BindingId} {arity : Na
     (admitted : signature id = some arity)
     (admitted' : IntegerSource.signature id = some arity) (args : List Value.{u})
     (integral : ∀ x ∈ args, ∀ a, x.asReal = some a → x.asInt.isSome)
+    (finite : Value.infinity ∉ args)
     (nonneg : IntegerSource.operatorAt id = some .pow →
       ∀ x (b : ℤ) a, args = [x, Value.integer b] → b < 0 → x.asReal = some a → a = 0) :
     (external policy id arity admitted).apply args =
@@ -62,6 +63,7 @@ theorem external_conservative (policy : Policy.{u}) {id : BindingId} {arity : Na
   have pair : ∀ x y, x ∈ args → y ∈ args →
       ∀ a b, x.asReal = some a → y.asReal = some b → x.asInt.isSome ∧ y.asInt.isSome :=
     fun x y hx hy a b ha hb => ⟨integral x hx a ha, integral y hy b hb⟩
+  have nx : ∀ z ∈ args, z ≠ Value.infinity := fun z hz e => finite (e ▸ hz)
   cases op <;> try rfl
   all_goals rcases args with _ | ⟨x, _ | ⟨y, _ | ⟨z, rest⟩⟩⟩ <;> try rfl
   all_goals first
@@ -70,13 +72,16 @@ theorem external_conservative (policy : Policy.{u}) {id : BindingId} {arity : Na
         fun a b ha hy hb => nonneg found x b a (by rw [hy]) hb ha
     | have h := pair x y (by simp) (by simp)
       have h' := pair y x (by simp) (by simp)
+      have hx : x = Value.infinity → y.asReal = none := fun e => absurd e (nx x (by simp))
+      have hy : y = Value.infinity → x.asReal = none := fun e => absurd e (nx y (by simp))
       first
         | exact Value.realAdd_eq_add policy.numeric h
         | exact Value.realSub_eq_sub policy.numeric h
         | exact Value.realMul_eq_mul policy.numeric h
-        | exact Value.realLe_eq_le policy.numeric h
-        | exact Value.realLe_eq_le policy.numeric h'
-        | exact Value.realLt_eq_lt policy.numeric h
-        | exact Value.realLt_eq_lt policy.numeric h'
+        | exact Value.extendedLe_eq_le policy.numeric h hx hy
+        | exact Value.extendedLe_eq_le policy.numeric h' hy hx
+        | exact Value.extendedLt_eq_lt policy.numeric h hx hy
+        | exact Value.extendedLt_eq_lt policy.numeric h' hy hx
+        | exact Value.realInterval_eq_interval policy.numeric h
 
 end Silmaril.Logic.Temporal.TLA.DataElab.RealSource.Proofs

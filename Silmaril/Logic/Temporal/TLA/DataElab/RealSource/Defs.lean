@@ -1,24 +1,28 @@
 module
 
 public import Silmaril.Logic.Temporal.TLA.Data.Tagged.Reals.Thms
+public import Silmaril.Logic.Temporal.TLA.Data.Tagged.Reals.Infinity.Thms
 public import Silmaril.Logic.Temporal.TLA.DataElab.IntegerSource.Defs
 import all Silmaril.Logic.Temporal.TLA.DataElab.Defs
 import all Silmaril.Logic.Temporal.TLA.DataElab.Endpoints.Defs
 
 /-! An opt-in exact-decimal interpretation of the pinned Reals signature.
 
-It extends the integer profile with `Real` and `/` from the pinned `Reals`
-module. `Infinity` is declared with its source identity but has no
-interpretation, so a call to it is a missing-primitive diagnostic. Decimal
+It extends the integer profile with `Real`, `/` and `Infinity` from the
+pinned `Reals` module. `Infinity` is the designated `Value.infinity`, admitted
+by its full declaration identity only. Decimal
 literals lower to the attested `/` applied to two natural numerals, following
 *Specifying Systems* §16.1.11.
 
-The Naturals and Integers identities of `+`, binary `-`, `*`, `<`, `>`,
-`\leq`, `\geq` and `-.` take the ordered-field operations on every real
-(Figs. 18.6–18.7). The Naturals `^` takes integer powers of every nonzero real
+The Naturals and Integers identities of `+`, binary `-`, `*` and `-.` take
+the ordered-field operations on every real (Figs. 18.6–18.7). `<`, `>`,
+`\leq` and `\geq` take the field order on reals extended by the stipulated
+`Infinity` arms of Fig. 18.5b against a real; arithmetic on `Infinity` keeps
+the integer policy. The Naturals `^` takes integer powers of every nonzero real
 base and positive natural powers of zero (Fig. 18.5b); `0 ^ b` for `b ≤ 0`
-and non-integral exponents are left to the policy. `Nat`, `Int`, `%`,
-`\div` and `..` keep their integer contracts.
+and non-integral exponents are left to the policy. The Naturals `..` takes
+the integers between any two real bounds (Fig. 18.6). `Nat`, `Int`, `%` and
+`\div` keep their integer contracts.
 -/
 
 namespace Silmaril.Logic.Temporal.TLA.DataElab.RealSource
@@ -33,19 +37,19 @@ universe u
 def realsId : ModuleId := "tlaplus/" ++ IntegerSource.revision ++ "/real-signatures/Reals"
 
 inductive RealPrimitive where
-  | reals | div
-  | add | sub | mul | neg | le | lt | ge | gt | pow
+  | reals | div | infinity
+  | add | sub | mul | neg | le | lt | ge | gt | pow | interval
   deriving DecidableEq, Repr
 
 def RealPrimitive.arity : RealPrimitive → Nat
-  | .reals => 0
+  | .reals | .infinity => 0
   | .neg => 1
-  | .div | .add | .sub | .mul | .le | .lt | .ge | .gt | .pow => 2
+  | .div | .add | .sub | .mul | .le | .lt | .ge | .gt | .pow | .interval => 2
 
 /-- Reals members in original source unit order, with arity and admitted interpretation. -/
 def members : List (Name × Nat × Option RealPrimitive) :=
   [(.ident "Real", 0, some .reals), (.symbol .infix "/", 2, some .div),
-    (.ident "Infinity", 0, none)]
+    (.ident "Infinity", 0, some .infinity)]
 
 /-- Link `realsId` only to the signature attested against the pinned source. -/
 def inputs : Registry :=
@@ -59,8 +63,9 @@ def Operator.arity : Operator → Nat
   | .inl op => op.arity
   | .inr op => op.arity
 
-/-- Route the attested Naturals and Integers ordered-field operators and `^` to
-their real interpretations. Every other integer primitive is unchanged. -/
+/-- Route the attested Naturals and Integers ordered-field operators, `^` and
+`..` to their real interpretations; the four order operators include the
+`Infinity` arms. Every other integer primitive is unchanged. -/
 def lift : NumericPrimitive → Operator
   | .add => .inr .add
   | .sub => .inr .sub
@@ -71,6 +76,7 @@ def lift : NumericPrimitive → Operator
   | .ge => .inr .ge
   | .gt => .inr .gt
   | .pow => .inr .pow
+  | .interval => .inr .interval
   | op => .inl op
 
 def operatorAt : BindingId → Option Operator
@@ -86,6 +92,8 @@ def signature : ExternalSignature := fun id => (operatorAt id).map Operator.arit
 def divId : BindingId := .declared ⟨realsId, [.member 1]⟩
 
 theorem signature_div : signature divId = some 2 := by decide
+
+def infinityId : BindingId := .declared ⟨realsId, [.member 2]⟩
 
 /-- Numerator and denominator numerals of a well-formed decimal literal. -/
 def decimalTerm? (whole : Nat) (digits : List Char) : Option (Term signature) :=
@@ -149,6 +157,31 @@ public def lowerState (registry : CheckedRegistry) (maxDepth : Nat) (id : Bindin
     rintro _ _ a rfl
     exact Value.realNeg_real policy a
 
+/-- An order operator: the field order `law` on two reals, a fixed truth value
+for a real against `Infinity` (`below`) and for `Infinity` against a real
+(`above`), and `self` on `Infinity` against itself (Fig. 18.5b). -/
+@[expose] public def extendedOrder (run : Value.{u} → Value.{u} → Value.{u}) (law : ℝ → ℝ → Prop)
+    (below above self : Bool) (finite : ∀ a b, run (Value.real a) (Value.real b) = Value.ofProp (law a b))
+    (lower : ∀ a, run (Value.real a) Value.infinity = Value.boolean below)
+    (upper : ∀ a, run Value.infinity (Value.real a) = Value.boolean above)
+    (reflexive : run Value.infinity Value.infinity = Value.boolean self) :
+    Primitive Value.{u} 2 where
+  apply
+    | [a, b] => run a b
+    | _ => Value.set SetData.empty
+  spec args result :=
+    (∀ a b : ℝ, args = [Value.real a, Value.real b] → result = Value.ofProp (law a b)) ∧
+    (∀ a : ℝ, args = [Value.real a, Value.infinity] → result = Value.boolean below) ∧
+    (∀ a : ℝ, args = [Value.infinity, Value.real a] → result = Value.boolean above) ∧
+    (args = [Value.infinity, Value.infinity] → result = Value.boolean self)
+  sound := by
+    rintro _ _
+    refine ⟨?_, ?_, ?_, ?_⟩
+    · rintro a b rfl; exact finite a b
+    · rintro a rfl; exact lower a
+    · rintro a rfl; exact upper a
+    · rintro rfl; exact reflexive
+
 /-- Integer powers of a real base, on the slice `a ≠ 0 ∨ b > 0`. -/
 @[expose] public noncomputable def realPower (policy : Unspecified.{u}) : Primitive Value.{u} 2 where
   apply
@@ -169,6 +202,7 @@ public def lowerState (registry : CheckedRegistry) (maxDepth : Nat) (id : Bindin
     (op : RealPrimitive) → Primitive Value.{u} op.arity
   | .reals => constantPrimitive (Value.set SetData.reals)
   | .div => realDivision policy.numeric
+  | .infinity => constantPrimitive Value.infinity
   | .add => realBinary (Value.realAdd policy.numeric) (fun a b => Value.real (a + b))
       (Value.realAdd_real policy.numeric)
   | .sub => realBinary (Value.realSub policy.numeric) (fun a b => Value.real (a - b))
@@ -176,15 +210,21 @@ public def lowerState (registry : CheckedRegistry) (maxDepth : Nat) (id : Bindin
   | .mul => realBinary (Value.realMul policy.numeric) (fun a b => Value.real (a * b))
       (Value.realMul_real policy.numeric)
   | .neg => realNegation policy.numeric
-  | .le => realBinary (Value.realLe policy.numeric) (fun a b => Value.ofProp (a ≤ b))
-      (Value.realLe_real policy.numeric)
-  | .ge => realBinary (fun x y => Value.realLe policy.numeric y x) (fun a b => Value.ofProp (b ≤ a))
-      (fun a b => Value.realLe_real policy.numeric b a)
-  | .lt => realBinary (Value.realLt policy.numeric) (fun a b => Value.ofProp (a < b))
-      (Value.realLt_real policy.numeric)
-  | .gt => realBinary (fun x y => Value.realLt policy.numeric y x) (fun a b => Value.ofProp (b < a))
-      (fun a b => Value.realLt_real policy.numeric b a)
+  | .le => extendedOrder (Value.extendedLe policy.numeric) (· ≤ ·) true false true
+      (Value.extendedLe_real _) (Value.extendedLe_real_infinity _)
+      (Value.extendedLe_infinity_real _) (Value.extendedLe_self _ _)
+  | .ge => extendedOrder (fun x y => Value.extendedLe policy.numeric y x) (fun a b => b ≤ a)
+      false true true (fun a b => Value.extendedLe_real _ b a) (Value.extendedLe_infinity_real _)
+      (Value.extendedLe_real_infinity _) (Value.extendedLe_self _ _)
+  | .lt => extendedOrder (Value.extendedLt policy.numeric) (· < ·) true false false
+      (Value.extendedLt_real _) (Value.extendedLt_real_infinity _)
+      (Value.extendedLt_infinity_real _) (Value.extendedLt_self _ _)
+  | .gt => extendedOrder (fun x y => Value.extendedLt policy.numeric y x) (fun a b => b < a)
+      false true false (fun a b => Value.extendedLt_real _ b a) (Value.extendedLt_infinity_real _)
+      (Value.extendedLt_real_infinity _) (Value.extendedLt_self _ _)
   | .pow => realPower policy.numeric
+  | .interval => realBinary (Value.realInterval policy.numeric)
+      (fun a b => Value.set (SetData.realRange a b)) (Value.realInterval_real policy.numeric)
 
 @[expose] public noncomputable def interpretOperator (policy : Policy.{u}) (arity : Nat) :
     (op : Option Operator) → op.map Operator.arity = some arity → Primitive Value.{u} arity

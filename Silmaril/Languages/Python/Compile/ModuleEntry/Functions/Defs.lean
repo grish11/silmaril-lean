@@ -11,6 +11,7 @@ public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.LocalModul
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.ModuleClass.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.NormalTry.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.NumericArgument.Defs
+public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.PreparedClass.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.TextAssertion.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.TextSlice.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.TupleChain.Defs
@@ -926,6 +927,7 @@ namespace CallAssertion
 
 inductive Test (argument operand : Type) where
   | equal (right : operand)
+  | classIs (right : Source.Name)
   | dictionaryEqual (right : argument)
   | andBoolean (right : Bool)
 
@@ -935,6 +937,18 @@ structure Plan (argument operand : Type) where
 
 def isCall {scope : Scope} : CallArgument scope → Bool
   | .call _ _ [] | .attributeCall .. | .callIndex .. => true
+  | _ => false
+
+/-- This source candidate list does not replace live callee lookup. -/
+def isClassCall {scope : Scope} (receivers : ModuleReceivers) : CallArgument scope → Bool
+  | .call name _ arguments => receivers.classes.contains name && arguments.length ≤ 4
+  | _ => false
+
+/-- Save the reached positional result before a scalar comparison. -/
+def isEqualityCall {scope : Scope} (receivers : ModuleReceivers) (right : Source.Expr)
+    (call : CallArgument scope) : Bool :=
+  isCall call || match right with
+  | .integer _ => isClassCall receivers call
   | _ => false
 
 inductive DictionarySide where
@@ -961,23 +975,35 @@ inductive Translation (scope : Scope) :
       (first : ArgumentTranslation scope left lhs) (second : ArgumentTranslation scope right rhs)
       (profile : isDictionaryComparison receivers lhs rhs = true) :
       Translation scope (.assert_ (.comparison left [(.eq, right)]) none) ⟨lhs, .dictionaryEqual rhs⟩
-  | equal {left right call operand}
-      (lhs : ArgumentTranslation scope left call) (called : isCall call = true)
+  | equal {left right call operand receivers}
+      (lhs : ArgumentTranslation scope left call) (called : isEqualityCall receivers right call = true)
       (rhs : CallValueTranslation scope right operand) :
       Translation scope (.assert_ (.comparison left [(.eq, right)]) none) ⟨call, .equal operand⟩
+  | classIs {left right call receivers}
+      (lhs : ArgumentTranslation scope left call) (called : isClassCall receivers call = true)
+      (rhs : GlobalReference scope right) :
+      Translation scope (.assert_ (.comparison (.attribute left "__class__") [(.is_, .name right)]) none)
+        ⟨call, .classIs right⟩
   | andBoolean {left right call}
       (lhs : ArgumentTranslation scope left call) (called : isCall call = true) :
       Translation scope (.assert_ (.booleanOp .and_ [left, .boolean right]) none) ⟨call, .andBoolean right⟩
 
 def check (scope : Scope) (receivers : ModuleReceivers) :
     (statement : Source.Stmt) → Option {plan // Translation scope statement plan}
+  | .assert_ (.comparison (.attribute left "__class__") [(.is_, .name right)]) none => do
+    if right == "__debug__" then none else
+    let call ← (lowerCallArgument scope receivers left).toOption
+    let expected ← globalReference? scope right
+    if called : isClassCall receivers call.val = true then
+      return ⟨⟨call.val, .classIs right⟩, .classIs call.property called expected⟩
+    else none
   | .assert_ (.comparison left [(.eq, right)]) none => do
     let call ← (lowerCallArgument scope receivers left).toOption
     if let some rhs := (lowerCallArgument scope receivers right).toOption then
       if profile : isDictionaryComparison receivers call.val rhs.val = true then
         return ⟨⟨call.val, .dictionaryEqual rhs.val⟩, .dictionaryEqual call.property rhs.property profile⟩
     let operand ← (lowerCallValue scope right).toOption
-    if called : isCall call.val = true then
+    if called : isEqualityCall receivers right call.val = true then
       return ⟨⟨call.val, .equal operand.val⟩, .equal call.property called operand.property⟩
     else none
   | .assert_ (.booleanOp .and_ [left, .boolean right]) none => do
@@ -1656,6 +1682,7 @@ def integerAugment? : Source.BinaryOperator → Option Core.Closure.IntegerAugme
 inductive Action (scope : Scope) where
   | classBody (body : ModuleClass.Code)
   | methodClassBody (body : ModuleClass.MethodCode)
+  | preparedClass (plan : Core.Closure.Executor.ClassStatement.Plan)
   | localImport (statement : LocalModules.Statement)
   | scalar (action : ModuleEntry.Action scope)
   | augAssign (name : Name) (reference : GlobalReference scope name)
@@ -1687,6 +1714,7 @@ inductive Action (scope : Scope) where
   | define (name : Name) (reference : GlobalReference scope name) (child : ScopeTree)
       (parameters : Core.Closure.Parameters (frameLayout child.scope)) (code : Code (frameLayout child.scope))
       (keywordDefault : Option (Fin (frameLayout child.scope).locals × Int) := none)
+      (collectPositionals : Bool := false)
   | call (destination : Destination scope) (name : Name) (reference : GlobalReference scope name)
       (arguments : List (Operand scope))
   | callTupleIdentity (destination : Destination scope) (name : Name) (reference : GlobalReference scope name)
@@ -1714,18 +1742,25 @@ abbrev Action.assertSequenceLength {scope : Scope} (test : SequenceLengthTest sc
 
 inductive Translation (tree : ScopeTree) : Nat → List Source.Stmt → List (Action tree.scope) → Prop where
   | done {index} (covered : index = tree.children.length) : Translation tree index [] []
-  | classDef {index name bases source keywords rest child code tail}
+  | classDef {index name bases source keywords firstLine rest child code tail}
       (found : tree.children[index]? = some child)
       (located : child.scope.context.path = tree.scope.context.path ++ [index])
       (checked : ModuleClass.define? tree.scope child.scope name bases source keywords = some code)
       (remaining : Translation tree (index + 1) rest tail) :
-      Translation tree index (.classDef name bases source [] keywords :: rest) (.classBody code :: tail)
-  | classDefMethod {index name bases source rest child code tail}
+      Translation tree index (.classDef name bases source [] keywords firstLine :: rest) (.classBody code :: tail)
+  | classDefMethod {index name bases source firstLine rest child code tail}
       (found : tree.children[index]? = some child)
       (located : child.scope.context.path = tree.scope.context.path ++ [index])
       (checked : ModuleClass.defineMethods? tree.scope child name bases source = some code)
       (later : Translation tree (index + 1) rest tail) :
-      Translation tree index (.classDef name bases source [] [] :: rest) (.methodClassBody code :: tail)
+      Translation tree index (.classDef name bases source [] [] firstLine :: rest) (.methodClassBody code :: tail)
+  | classDefPrepared {index name bases source keywords firstLine rest child plan tail}
+      (found : tree.children[index]? = some child)
+      (located : child.scope.context.path = tree.scope.context.path ++ [index])
+      (checked : PreparedClass.checkStatement? ⟨.classDef name bases source [] keywords firstLine, firstLine⟩ = some plan)
+      (bound : GlobalReference tree.scope name)
+      (remaining : Translation tree (index + 1) rest tail) :
+      Translation tree index (.classDef name bases source [] keywords firstLine :: rest) (.preparedClass plan :: tail)
   | classUse {index classes statement rest use tail}
       (checked : ModuleClass.use? tree.scope classes statement = some use)
       (remaining : Translation tree index rest tail) :
@@ -1887,6 +1922,15 @@ inductive Translation (tree : ScopeTree) : Nat → List Source.Stmt → List (Ac
       (site : CallTargetSite statement target read.source arguments) (result : destination.placement = target)
       (order : CallArguments tree.scope arguments values) (remaining : Translation tree index rest tail) :
       Translation tree index (statement :: rest) (.attributeCall destination read values :: tail)
+  | defineCollector {index name declaration body rest child reference parameters code tail}
+      (found : tree.children[index]? = some child)
+      (located : child.scope.context.path = tree.scope.context.path ++ [index])
+      (functionScope : child.scope.context.kind = .function)
+      (signature : Compile.Closure.Body.positionalCollector? child.scope declaration = some parameters)
+      (checked : Compile.Closure.Body.Translation child 0 body code)
+      (remaining : Translation tree (index + 1) rest tail) :
+      Translation tree index (.functionDef name declaration body [] none :: rest)
+        (.define name reference child parameters code none true :: tail)
   | define {index name declaration body rest child reference parameters code tail}
       (definition : DefinitionTranslation tree index declaration body child parameters code)
       (remaining : Translation tree (index + 1) rest tail) :
@@ -1932,7 +1976,7 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
         instances := receivers.instances.filter (· != name)
         dictionaries := receivers.dictionaries.filter (· != name) }
       return ⟨.augAssign name reference op right.val :: tail.val, .augAssign checked right.property tail.property⟩
-  | .classDef name bases body [] keywords :: rest => do
+  | .classDef name bases body [] keywords firstLine :: rest => do
     let path := tree.scope.context.path ++ [index]
     match found : tree.children[index]? with
     | none => throw (.functionScope path)
@@ -1950,7 +1994,15 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
             | some code =>
               let tail ← lowerPlan tree (index + 1) rest after
               return ⟨.methodClassBody code :: tail.val, empty.symm ▸ .classDefMethod found located method tail.property⟩
-          else throw (.moduleClassProfile name)
+          else
+            let some reference := globalReference? tree.scope name | throw (.unresolvedGlobal name)
+            match prepared : PreparedClass.checkStatement? ⟨.classDef name bases body [] keywords firstLine, firstLine⟩ with
+            | none => throw (.moduleClassProfile name)
+            | some plan =>
+              let tail ← lowerPlan tree (index + 1) rest { after with
+                instances := after.instances.filter (· != name)
+                dictionaries := after.dictionaries.filter (· != name) }
+              return ⟨.preparedClass plan :: tail.val, .classDefPrepared found located prepared reference tail.property⟩
       else throw (.functionScope path)
   | .classDef name .. :: _ => .error (.moduleClassProfile name)
   | .functionDef name declaration body [] none :: rest => do
@@ -1970,22 +2022,29 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
               .defineLiteralKeywordDefault located scopeMatches.1 scopeMatches.2 checked.property
                 (bound ▸ destination.property) code.property tail.property⟩
           | _ => throw (.functionBody .parameterProfile)
-        let parameters ← (Compile.Closure.Body.checkParameters child.scope declaration).mapError .functionBody
-        let code ← (Compile.Closure.Body.lowerBodyWith child true 0 body).mapError .functionBody
-        let definition : DefinitionTranslation tree index declaration body child parameters.val code.val :=
-          ⟨located, scopeMatches.1, scopeMatches.2, parameters.property.1, parameters.property.2, code.property⟩
-        let action := Action.define name reference child parameters.val code.val
-        match adjacent : rest with
-        | statement :: remaining =>
-          if let some call := adjacentKeywordDiscard? name declaration statement then
-            let tail ← lowerPlan tree (index + 1) remaining receivers
-            return ⟨action :: .adjacentKeywordDiscard name reference call.val :: tail.val,
-              adjacent.symm ▸ .defineThenKeywordDiscard definition call.property tail.property⟩
-          let tail ← lowerPlan tree (index + 1) (statement :: remaining) receivers
-          return ⟨action :: tail.val, adjacent.symm ▸ .define definition tail.property⟩
-        | [] =>
-          let tail ← lowerPlan tree (index + 1) [] receivers
-          return ⟨action :: tail.val, adjacent.symm ▸ .define definition tail.property⟩
+        match checked : Compile.Closure.Body.positionalCollector? child.scope declaration with
+        | some parameters =>
+          let code ← (Compile.Closure.Body.lowerBodyWith child true 0 body).mapError .functionBody
+          let tail ← lowerPlan tree (index + 1) rest receivers
+          return ⟨.define name reference child parameters code.val none true :: tail.val,
+            .defineCollector located scopeMatches.1 scopeMatches.2 checked code.property tail.property⟩
+        | none =>
+          let parameters ← (Compile.Closure.Body.checkParameters child.scope declaration).mapError .functionBody
+          let code ← (Compile.Closure.Body.lowerBodyWith child true 0 body).mapError .functionBody
+          let definition : DefinitionTranslation tree index declaration body child parameters.val code.val :=
+            ⟨located, scopeMatches.1, scopeMatches.2, parameters.property.1, parameters.property.2, code.property⟩
+          let action := Action.define name reference child parameters.val code.val
+          match adjacent : rest with
+          | statement :: remaining =>
+            if let some call := adjacentKeywordDiscard? name declaration statement then
+              let tail ← lowerPlan tree (index + 1) remaining receivers
+              return ⟨action :: .adjacentKeywordDiscard name reference call.val :: tail.val,
+                adjacent.symm ▸ .defineThenKeywordDiscard definition call.property tail.property⟩
+            let tail ← lowerPlan tree (index + 1) (statement :: remaining) receivers
+            return ⟨action :: tail.val, adjacent.symm ▸ .define definition tail.property⟩
+          | [] =>
+            let tail ← lowerPlan tree (index + 1) [] receivers
+            return ⟨action :: tail.val, adjacent.symm ▸ .define definition tail.property⟩
       else throw (.functionScope path)
   | .assert_ (.comparison (.text needle)
       [(.in_, .attribute (.attribute (.name receiver) "__code__") "co_varnames")]) none :: rest => do

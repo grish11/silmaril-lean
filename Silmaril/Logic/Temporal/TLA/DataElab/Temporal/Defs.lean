@@ -58,6 +58,8 @@ private structure Context where
   registry : CheckedRegistry
   levels : Levels.CheckedLevels
   allowInstances : Bool := false
+  /-- Opt in to lowering the resolved built-in `\cdot` as action composition. -/
+  composition : Bool := false
 
 private structure Scope (signature : ExternalSignature) (fragment : Fragment) where
   lowering : DataElab.Lowering signature fragment := {}
@@ -227,6 +229,12 @@ private def lowerPredicate (ctx : Context) {signature : ExternalSignature} {frag
   | .prefix .negation arg => return .neg (← visit (operand 0) arg)
   | .junction kind items =>
     return .junction kind (← items.zipIdx.mapM fun (item, i) => visit (operand i) item)
+  | .infix .compose left right =>
+    if ctx.composition && ctx.target site == some (.builtin (.symbol .infix "\\cdot")) then
+      -- Level replay already rejects `\cdot` under INSTANCE; keep the lowering sound anyway.
+      unless scope.replayPath.isEmpty do throw (.unsupportedFormula site)
+      let action := lowerPredicate ctx scope .action remaining
+      return .compose (← action (operand 0) left) (← action (operand 1) right)
   | .infix _ left right =>
     if let some op := logicAt ctx site then
       return .binary op (← visit (operand 0) left) (← visit (operand 1) right)
@@ -309,28 +317,33 @@ private def select (registry : CheckedRegistry) (externalLevels : Levels.Externa
 /-- Select a constant- or state-level source definition. ENABLED binds its own
 successor and can appear in a state predicate. -/
 public def lowerState (registry : CheckedRegistry) (externalLevels : Levels.ExternalLevels)
-    (signature : ExternalSignature) (maxDepth : Nat) (id : BindingId) (fragment : Fragment := .core) :
+    (signature : ExternalSignature) (maxDepth : Nat) (id : BindingId) (fragment : Fragment := .core)
+    (composition : Bool := false) :
     Except Diagnostic (CheckedState signature fragment) := do
   let (ctx, site, body) ← select registry externalLevels signature id
-  return ⟨← lowerPredicate (signature := signature) ctx {} .state maxDepth site body⟩
+  return ⟨← lowerPredicate (signature := signature) { ctx with composition } {} .state maxDepth site body⟩
 
 /-- Select a constant-, state- or action-level source definition as a raw
-two-endpoint relation, replaying module-level INSTANCE calls. -/
+two-endpoint relation, replaying module-level INSTANCE calls. With `composition`,
+`A \cdot B` lowers to `Predicate.compose` outside INSTANCE replay. -/
 public def lowerAction (registry : CheckedRegistry) (externalLevels : Levels.ExternalLevels)
-    (signature : ExternalSignature) (maxDepth : Nat) (id : BindingId) (fragment : Fragment := .core) :
+    (signature : ExternalSignature) (maxDepth : Nat) (id : BindingId) (fragment : Fragment := .core)
+    (composition : Bool := false) :
     Except Diagnostic (CheckedAction signature fragment) := do
   let (ctx, site, body) ← select registry externalLevels signature id
-  return ⟨← lowerPredicate (signature := signature) { ctx with allowInstances := true } {}
+  return ⟨← lowerPredicate (signature := signature) { ctx with allowInstances := true, composition } {}
     .action maxDepth site body⟩
 
 /-- Select a formula from the same registry that produced its level annotations.
 Module-level INSTANCE calls replay with scalar actuals, captured replacements
 and the home annotations for each instance path. -/
 public def lowerFormula (registry : CheckedRegistry) (externalLevels : Levels.ExternalLevels)
-    (signature : ExternalSignature) (maxDepth : Nat) (id : BindingId) (fragment : Fragment := .core) :
+    (signature : ExternalSignature) (maxDepth : Nat) (id : BindingId) (fragment : Fragment := .core)
+    (composition : Bool := false) :
     Except Diagnostic (CheckedFormula signature fragment) := do
   let (ctx, site, body) ← select registry externalLevels signature id
-  return ⟨← lowerForm (signature := signature) { ctx with allowInstances := true } {} maxDepth site body⟩
+  return ⟨← lowerForm (signature := signature) { ctx with allowInstances := true, composition } {}
+    maxDepth site body⟩
 
 private def statementBody (registry : CheckedRegistry) (site : Site) :
     Except Diagnostic Surface.Expr := do

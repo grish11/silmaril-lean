@@ -822,6 +822,15 @@ def invokeLinkedInstance (space : Namespace) (context : CallContext)
     Except ModuleFailure CallObservation × Heap :=
   invokeOrdinaryValue space context (.linkedInstance instanceValue) values
 
+/-- A one-argument discarded call may enter a live published function
+whose code begins at a protected call. Do not admit arbitrary one-argument
+callbacks, external functions, or an unchecked code row. -/
+def CallContext.acceptsProtectedDiscard (context : CallContext) (closure : Function) : Bool :=
+  context.acceptsPublishedCall closure 1 &&
+    match Core.Closure.Dispatch.resolve context.table closure.code with
+    | .ok definition => match definition.body with | .tryCall .. => true | _ => false
+    | .error _ => false
+
 /-- Dispatch an already resolved flat call. Factory binding uses the current
 run's recorded descriptors and the bounded fixed integer argument profile. -/
 def invokeFlatCall (space : Namespace) (context : CallContext)
@@ -852,7 +861,12 @@ def invokeFlatCall (space : Namespace) (context : CallContext)
   | _, .linkedClass definition, values => invokeOrdinaryValue space context (.linkedClass definition) values
   | _, .linkedInstance instanceValue, values => invokeLinkedInstance space context instanceValue values
   | _, .boundMethod method, values => invokeOrdinaryValue space context (.boundMethod method) values
-  | _, .function closure, [.float64 value] => invokePublishedFloat space context closure [.float64 value]
+  | .discard, .function closure, [value] =>
+    if context.acceptsProtectedDiscard closure then
+      invokeOrdinaryValue space context (.function closure) [value]
+    else if let .float64 number := value then invokePublishedFloat space context closure [.float64 number]
+    else invokeCall space context (.function closure) [value]
+  | .assert, .function closure, [.float64 value] => invokePublishedFloat space context closure [.float64 value]
   | _, _, _ => invokeCall space context callee arguments
 
 /-- The adjacent source guard establishes the name-to-slot mapping. Read the
@@ -1141,6 +1155,18 @@ def observeArgumentIn (space : Namespace) (context : CallContext) (argument : Ar
       (readIndexIn (applyGlobalWrites space reached) reached receiver index).mapError .ofCall
     (checked, calls, reached)
 
+def observeReturnedClassIs (space : Namespace) (heap : Heap) (receiver : Value) (name : String) :
+    Except ModuleFailure Value := do
+  let some value := ordinaryValue? receiver | throw .unsupported
+  let reached := applyGlobalWrites space heap
+  let checked := Core.Closure.Class.exactClassIs heap value fun _ => do
+    let some target := reached.lookupGlobal name | throw (.defined (.nameError name))
+    let some exact := ordinaryValue? target | throw .unsupportedStockClassReceiver
+    return exact
+  checked.map seededValue |>.mapError fun
+    | .defined error => .ofCall (callbackError reached error)
+    | _ => .directCallFault .unsupportedStockClassReceiver
+
 def observeCallAssertionIn (space : Namespace) (context : CallContext)
     (plan : CallAssertionPlan) : Effect × Heap :=
   let (result, calls, heap) := observeArgumentIn space context plan.call
@@ -1155,6 +1181,7 @@ def observeCallAssertionIn (space : Namespace) (context : CallContext)
       | .ok lhs, .equal operand =>
         let right := ((lowerCallOperand operand).eval (applyGlobalWrites space heap) #v[]).mapError ModuleFailure.ofCall
         (right.bind (equal Core.Closure.Value.compareScalar lhs), calls, heap)
+      | .ok lhs, .classIs name => (observeReturnedClassIs space heap lhs name, calls, heap)
       | .ok lhs, .dictionaryEqual operand =>
         let (right, events, reached) := observeArgumentIn (applyGlobalWrites space heap) { context with heap } operand
         let compared := right.bind (equal (Core.Closure.Executor.compareDictionaryValues reached) lhs)
@@ -1674,6 +1701,30 @@ def observeNativeModuleBody (space : Namespace) (context : CallContext)
 
 abbrev observeLocalImport := observeNativeModuleBody
 
+def classStatementBuilder (space : Namespace) (context : CallContext) : Core.Closure.Class.Builder :=
+  match context.frameBuiltins with
+  | none => classBuilder space
+  | some object =>
+    match context.heap.namespaceDictionaryEntries? object with
+    | none => .unsupported
+    | some entries =>
+      match Core.Module.Dictionary.namespaceLookup entries (Core.Closure.Class.attributeKey "__build_class__") with
+      | none => .missing
+      | some .buildClass => .stock
+      | some (.atom _) => .nonCallable
+      | some _ => .unsupported
+
+def observeClassStatement (space : Namespace) (context : CallContext)
+    (plan : Core.Closure.Executor.ClassStatement.Plan) : Effect × Heap :=
+  let session := callbackSession space context.heap
+  let result := (Core.Closure.Executor.ClassStatement.run context.table session.globals
+    (classStatementBuilder space context) plan Core.Closure.Executor.ClassStatement.hookFuel context.heap).2
+  match result with
+  | .ok value heap => (⟨.ok (some (plan.destination, seededValue value)), [], none⟩, heap)
+  | .error (.rejected _ (.defined error)) heap =>
+    (⟨.error (.ofCall (callbackError (applyGlobalWrites space heap) error)), [], none⟩, heap)
+  | .error _ heap => (⟨.error .unsupported, [], none⟩, heap)
+
 def observeModuleEvaluation (space : Namespace) (heap : Heap) (action : ModuleEvaluation) :
     Effect × Heap :=
   let globals name := (space.lookupGlobal name).bind ordinaryValue?
@@ -1797,6 +1848,7 @@ def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruct
     (lists : ListHeap := .empty) : Effect × Heap :=
   match instruction with
   | .localImport body | .classBody body => finishGlobalWrites space (observeNativeModuleBody space context body)
+  | .preparedClass plan => finishGlobalWrites space (observeClassStatement space context plan)
   | .scalar action => (⟨scalarBinding space context.heap action, [], none⟩, context.heap)
   | .exceptionalTry plan =>
     let outcome := runExceptionalTry space plan context.heap

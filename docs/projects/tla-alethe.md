@@ -64,6 +64,24 @@ disequality and yields its reversal as a unit clause. Alethe `trans` takes
 exactly two ordered positive unit equalities `a = b`, `b = c` and yields
 exactly the unit equality `a = c`. The checker validates each declaration,
 the common sort and the directed endpoints. Both rules take no arguments.
+
+Intermediate clauses may also contain equalities between Boolean terms. The
+backend semantics `eval` reads an equality with a declared-constant operand
+as typed equality (false across sorts or with an undeclared operand), and an
+equality between two Boolean operands, terms that are not declared
+constants, as equivalence. On the assertion fragment this is the previous
+denotation (`holds_eq`). With it the checker also accepts `trans` over three
+Boolean terms, `refl` for `(= t t)`, and `cong` under `not`, `and`, `or` and
+binary `=`, with exactly one unit premise `(= aᵢ bᵢ)` per argument in order;
+`=` needs Boolean arguments or four constants of one sort. It also accepts
+the tautologies `equiv_pos1` and `equiv_pos2` over Boolean operands,
+`rare_rewrite` with the string `"eq-refl"` and a term `t`, concluding
+`(= (= t t) true)`, and `evaluate` for closed terms over `true`, `false`,
+`not`, `and` and `or`. Rules whose conclusions mention the literal `true`
+or `false` as an equality operand reject when that literal is a declared
+constant. `locallySound` proves every rule against `eval`; nothing is
+trusted or skipped, and any other rule or RARE rewrite name is refused.
+
 `finish_unsat` yields `Refutation.Unsat` over the declared SMT models, and `checker` packages it
 for `SoundReduction.certifyChecked`. [Backend](../../Silmaril/Logic/Consequence/Resolution/RigidEquality/Thms.lean)
 · [Alethe adapter](../../Silmaril/ProofFormats/Alethe/RigidEquality/Defs.lean)
@@ -90,11 +108,10 @@ profile. All admitted operands are assigned the same uninterpreted sort
 `preserves_assertions` proves truth equivalence for every premise in order
 and for the negated goal under the model induced by any TLA+ valuation.
 `valid_of_refutes` and `SoundReduction.certifyChecked` transport the typed
-refutation back to `Obligation.Valid`. Replay supports the existing
-propositional rules, unit disequality symmetry and binary unit equality
-transitivity. Longer equality chains can use successive binary steps.
-Standalone reflexivity, Boolean equality rewrites, function congruence and
-arithmetic rules remain outside the checker.
+refutation back to `Obligation.Valid`. Replay supports the propositional
+rules and the equality rules above. Longer equality chains can use
+successive binary steps. Uninterpreted function congruence, other RARE
+rewrites, subproofs and arithmetic rules remain outside the checker.
 [Encoder and soundness](../../Silmaril/Logic/Temporal/TLA/Smt/RigidEquality/Thms.lean)
 
 The parsed `Symmetry.Swap` obligation regenerates the same disequality
@@ -110,22 +127,69 @@ even when the emitted SMT assertion trees coincide.
 · [Context trace](../../tests/alethe/cvc5-1.4.2/tla-context.alethe)
 
 `Transitivity.Chain` uses the module assumption `a = b` and the local
-hypothesis `b = c` to prove `a = c`. The shared S-expression reader rejects
-the full cvc5 trace at the quoted `"eq-refl"` argument of `rare_rewrite`.
-The prefix through `t0` parses and stops at the unsupported `equiv_pos2`.
-The preprocessing also uses `refl`, `cong`, `evaluate` and `trans` over
-Boolean equalities. With `--simplification=none`, cvc5 emits
-a scoped transitivity lemma with `anchor`, `subproof`, implication rules
-and reordering. For the default trace, the example selects cvc5's original
-three assumptions and its rigid `trans` step `t1`. It supplies one explicit
-resolution step against the negated goal. The kernel checks all five
-candidate lines and the reduction back to the parsed obligation. The
-fixture-specific line selection is in the example. Regressions cover
-a broken chain, wrong sorts and endpoints, extra arguments, omitted premises
-and a changed goal.
+hypothesis `b = c` to prove `a = c`. The example reads the unchanged pinned
+cvc5 trace and kernel-checks all of its 16 lines on the emitted assertions:
+`equiv_pos2`, the rigid `trans` step `t1`, `refl`, `cong`, `rare_rewrite
+"eq-refl"`, `evaluate`, Boolean `trans` and resolution down to the empty
+clause. No line is selected, rewritten or supplied by the example. The
+Alethe adapter reads proofs with `readData`, which keeps SMT-LIB string
+literals apart from symbols. A string literal may only be a `:args`
+element; the shared `readForms` used for SMT-LIB problems still rejects
+quotes. Regressions cover a broken chain, extra arguments, swapped
+premises, changed goals and hypotheses, the symbol `eq-refl` instead of the
+string, an unknown rewrite name, a wrong rewrite argument, a string where a
+term is expected, an unterminated string, wrong `equiv_pos2`, `refl` and
+`evaluate` conclusions, reordered or missing `cong` premises, changed
+resolution pivots and premises, and `trust`. With `--simplification=none`,
+cvc5 instead emits a scoped transitivity lemma with `anchor`, `subproof`,
+implication rules and reordering, which the reader still refuses.
 [Example](../../Silmaril/ProofFormats/TLA/Alethe/Examples.lean)
 · [Pinned SMT-LIB forms](../../tests/alethe/cvc5-1.4.2/tla-transitivity.smt2)
 · [Full cvc5 trace](../../tests/alethe/cvc5-1.4.2/tla-transitivity.alethe)
+
+## Theory erasure to LRAT
+
+The same admitted obligation can be closed without Alethe.
+`(TLA.Smt.reduction model).comp Resolution.Erasure.reduction` emits one DIMACS
+CNF for the encoded assertions. Each SMT atom `pᵢ` is one DIMACS variable, and
+each connective node gets a Tseitin variable. Under a TLA+ valuation, the
+induced assignment gives `pᵢ` the truth of its equality. It satisfies the CNF
+whenever the premises hold and the goal fails. `SoundReduction.certifyChecked`
+with `ATP.LRAT.checker` turns an accepted refutation into `Obligation.Valid`.
+
+For `Disjunction.FromEither`, the CNF has 9 variables and 19 clauses. A
+CaDiCaL 2.1.3 run on its DIMACS file supplied a 6-step LRAT refutation. The
+kernel checks three things: the DIMACS fixture equals `Dimacs.write` of the
+CNF it computes from the obligation, the refutation passes `LRAT.check` on that
+CNF, and the composed reduction gives `fromEither`. The solver's verdict is not
+used; an empty certificate is rejected.
+
+The controls cover these cases:
+- `C = 0` occurs three times and keeps one variable.
+- Renaming one occurrence of `p2` apart gives a satisfiable abstraction that
+  the certificate no longer refutes.
+- A consistent renaming of the SMT atoms emits the same CNF, and so does a
+  renaming of the TLA+ constants.
+- The certificate is refused on these changed inputs and certificates:
+  - a dropped goal clause
+  - the obligation without its local hypothesis
+  - a changed hint
+  - a missing final step
+
+`Transitivity.Chain` shows the limit of erasure. Its three equalities become
+independent atoms. Making `a = b` and `b = c` true and `a = c` false satisfies
+the erased CNF, so no certificate can refute it (`transitivity_no_certificate`).
+The obligation is still valid through the typed rigid-equality path
+(`RigidEquality.chain`). A satisfying assignment of the abstraction is not a
+theory countermodel.
+[Erasure](../../Silmaril/Logic/Consequence/Resolution/Erasure/Thms.lean)
+· [Example](../../Silmaril/ProofFormats/TLA/Erasure/Examples.lean)
+· [Fixtures and receipt](../../tests/erasure/cadical-2.1.3/receipt.json)
+
+```sh
+lake build --wfail +Silmaril.ProofFormats.TLA.Erasure.Examples
+CADICAL=/path/to/cadical-rel-2.1.3/build/cadical scripts/erasure/check-fixtures.sh
+```
 
 ## Example and trust boundary
 
@@ -164,7 +228,7 @@ Lean replay requires no solver installation.
 ```sh
 lake build --wfail +Silmaril.ProofFormats.TLA.Alethe.Examples \
   +Silmaril.ProofFormats.Alethe.Examples +Silmaril.ProofFormats.Alethe.RigidEquality.Examples \
-  +Silmaril.Logic.Reduction.Examples
+  +Silmaril.Logic.Smt.SExpr.Literal.Examples +Silmaril.Logic.Reduction.Examples
 CVC5=/path/to/cvc5-Linux-x86_64-static/bin/cvc5 scripts/alethe/check-fixtures.sh
 ```
 

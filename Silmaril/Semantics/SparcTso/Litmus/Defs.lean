@@ -69,4 +69,15 @@ abbrev iriw : Pomset.{0} (Act L4 ℕ) :=
     (![![.bufWrite x 1, .write x 1], ![.bufWrite y 1, .write y 1], ![.read x 1, .read y 0],
       ![.read y 1, .read x 0]] : Fin 4 → Fin 2 → Act L4 ℕ) t i
 
+/-- Equality of values as a Boolean relation, for the test `e₁ = e₂`. -/
+def natEq (u v : ℕ) : Bool := decide (u = v)
+
+/-- A Dekker thread: `a := 1; if b = 0 then c := 1 else skip`. -/
+def dekkerThread (a b c : L4) : Cmd L4 ℕ :=
+  .seq (.assign a (.val 1)) (.ite (.rel natEq (.var b) (.val 0)) (.assign c (.val 1)) .skip)
+
+/-- The Dekker program of §1 and §3.4:
+`(x := 1; if y = 0 then z := 1 else skip) ∥ (y := 1; if x = 0 then w := 1 else skip)`. -/
+def dekker : Cmd L4 ℕ := .par (dekkerThread .x .y .z) (dekkerThread .y .x .w)
+
 end Silmaril.Semantics.SparcTso.ExecutionExamples

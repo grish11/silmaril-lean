@@ -765,7 +765,7 @@ theorem generator_bind_failure (program : Program) (available : List Declaration
     (state ready entered stopped : State) (value item : Value) (guard : Option Address)
     (cursor tail : Cursor) (error : Error)
     (evaluated : denote iterable state = .ok value ready)
-    (acquired : acquireIterator value ready = .ok (guard, cursor) entered)
+    (acquired : acquireForIn value ready = .ok (guard, cursor) entered)
     (advanced : cursor.advance = some (item, tail))
     (failed : denoteBody program available (pattern.code Body.assignExpr generatorItem 1)
       ((enterIterator entered guard).write generatorItem item) = .error error stopped) :

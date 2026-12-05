@@ -44,6 +44,26 @@ def spans (s : String) : Option (List (Nat × Nat)) :=
   | .ok ts => some (ts.toList.map fun t => (t.loc.start, t.loc.stop))
   | .error _ => none
 
+/-! ## Fixed-token inventory
+
+The upstream `token_rec` has one fixed spelling for every punctuation and keyword token. Keep
+the complete inventory in one guard so adding a token or changing longest-match precedence cannot
+silently leave an untested spelling. The differential suite checks these tokens in context too,
+but its parse oracle is inconclusive when a later grammar error hides the lexer result.
+-/
+
+def fixedInventory : String × List Token :=
+  let xs := Lex.fixedTokens
+  (" ".intercalate (xs.map (·.1)), xs.map (·.2))
+
+#guard toks fixedInventory.1 == some fixedInventory.2
+
+-- These sources are syntactically incomplete or non-associative, but the lexer still has a
+-- determinate result. The differential harness therefore treats parser-only oracle errors as
+-- unconstrained in `lex` mode and checks these cases here at the lexical boundary.
+#guard toks "fn f( {" == some [.fn, .ident "f", .lparen, .lbrace]
+#guard toks "a < b < c" == some [.ident "a", .lt, .ident "b", .lt, .ident "c"]
+
 -- Keywords win ties with identifiers; longer identifiers win.
 #guard toks "br_if br_if_x br_on_cast_fail try_legacy nullx" ==
   some [.brIf, .ident "br_if_x", .brOnCastFail, .tryLegacy, .ident "nullx"]

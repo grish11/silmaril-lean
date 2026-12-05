@@ -12,6 +12,25 @@ universe u v w
 
 variable {S V W : Type u}
 
+namespace Action
+
+/-- The defining equation of `A \cdot B`: a single shared intermediate state. -/
+theorem compose_iff (A B : Action S) (s t : S) :
+    A.compose B s t ↔ ∃ m, A s m ∧ B m t := Iff.rfl
+
+/-- A composed step enables `A` at its source and ends a `B` step at its target.
+The converse fails when the two witnesses differ. -/
+theorem compose_separate {A B : Action S} {s t : S} (h : A.compose B s t) :
+    A.enabled s ∧ ∃ m, B m t :=
+  let ⟨m, hA, hB⟩ := h
+  ⟨⟨m, hA⟩, m, hB⟩
+
+theorem enabled_compose (A B : Action S) (s : S) :
+    (A.compose B).enabled s ↔ ∃ m, A s m ∧ B.enabled m :=
+  ⟨fun ⟨t, m, hA, hB⟩ => ⟨m, hA, t, hB⟩, fun ⟨m, hA, t, hB⟩ => ⟨t, m, hA, hB⟩⟩
+
+end Action
+
 namespace Formula
 
 theorem holds_suffix (p : Formula S) (σ : Behavior S) (n i : Nat) :

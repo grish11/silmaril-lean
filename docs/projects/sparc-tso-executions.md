@@ -66,7 +66,8 @@ dependency), **open**.
 | X4 | IRIW: the pomset `x̄:=1→x:=1 ∥ ȳ:=1→y:=1 ∥ x=1→y=0 ∥ y=1→x=0` is not executable | `ExecutionExamples.iriw`, `iriw_not_executable`; `read_env`, `second_read`, `iriw_reader` | done (pomset level, any initial state) |
 | X5 | Peterson: `x̄:=1→x:=1→x=2 ∥ x̄:=2→x:=2→x=1` is not executable; the intended initial state is not vacuous | `ExecutionExamples.peterson₂`, `peterson_not_executable`, `peterson_chain`; `petersonOk_exec` | done (pomset level, any initial state) |
 | X6 | Peterson reduction: `x̄:=v → x=v' → x:=v` in a command's TSO pomset forces `v = v'` | — | open (§3.3 only) |
-| X7 | Program-level statements: `Exec(dekker) ∋ (σ₀, σ)` with `z = w = 1`; IRIW and Peterson for the programs | `BExp.rel_pt_flush` | Dekker: not derivable from the printed clauses (see the note on relational tests); IRIW, Peterson: open |
+| X7 | Program-level Dekker: the paper claims an execution from `w = x = y = z = 0` ending with `z = w = 1` | `ExecutionExamples.dekker`, `dekker_program_no_violation` (refutation under the printed clauses); `FP.read_sees_env`, `storeBuffering_not_executable`, `BExp.rel_pt_flush` | done: the claim is false under the printed clauses; IRIW and Peterson programs open |
+| X7a | Program-level Dekker under a non-flushing test variant (not the paper's semantics) | `TestVariant`: `BExp.pbNF`, `Cmd.ptsoNF`, `Cmd.execNF`; `ExecutionExamples.dekker_variant_violation` | done (witness from all zeros to `z = w = 1`) |
 | X8 | §3.6 phased executions instantiated with `Exec` | `TsoPhasedFrom`, `TsoPhasedSeq`, `Phased.validPhase_exec_iff`, `Phased.chain_exec_next` | done (instantiation); items 1–4 open |
 
 Not in scope here: soundness and completeness (§4).
@@ -141,30 +142,63 @@ Still open (tracker row 22a):
 
 ## Notes, corrections and disambiguations
 
-* **Relational tests flush the buffer, so the paper's failing Dekker pomsets are
-  not generated (checked structure, with one unchecked step).**
+* **Correction: the paper's Dekker claim is false under its printed clauses
+  (checked).**
   * The paper prints only the integer binary clause
     `P_B_L(e₁ ⊙ e₂) = {(L;(P₁ ∥ P₂), v₁ ⊙ v₂, [ ]) | (Pᵢ, vᵢ, [ ]) ∈ P_T_[](eᵢ)}`
     and says the remaining clauses are analogous.
-  * The test `y = 0` has the same syntactic form `e₁ ⊙ e₂`, and §3.3 (#7743)
-    reads it with the same fork/join clause. Every test of a variable in the
-    language is of this form.
-  * `BExp.rel_pt_flush` checks the consequence: a test's TSO pomsets flush the
-    whole buffer before reading, and end empty.
-  * In the Dekker thread `x := 1; if y = 0 then z := 1 else skip`, the write
-    `x := 1` is therefore global before the read of `y`, whether it was flushed
-    after the assignment or by the test.
-  * Hence the second and fourth families displayed in §3.3, where `y = v` is read
-    before `x := 1` is flushed, are not TSO pomsets of the Dekker program. That
-    step is argued here, not checked as a non-membership theorem.
-  * `dekker_exec` is correct for the displayed pomset `dekker₂`. The program-level
-    claim "Dekker fails under TSO" needs a test clause that reads under the
-    buffer without flushing it. Choosing that clause is a semantic decision, not
-    a proof step. Under the printed clauses, each Dekker thread makes its write
-    global before it reads, as under SC; that Dekker then holds is expected but
-    not proved here.
+  * The test `y = 0` has the same syntactic form, and §3.3 (#7743) reads it with
+    the same fork/join clause. Every test of a variable in the language has this
+    form.
+  * `BExp.rel_pt_flush` shows that a test flushes the whole buffer before it
+    reads. In each Dekker thread `a := 1; if b = 0 then c := 1 else skip`, the
+    global write `a := 1` therefore precedes the read of `b`.
+  * `dekker_program_no_violation` proves the consequence for the paper's exact
+    program, `ExecutionExamples.dekker`. From any state with `z = w = 0`
+    (`w = x = y = z = 0` included), no execution in `Exec(p)` ends with `z = 1`
+    and `w = 1`.
+  * The proof has three parts:
+    * Every TSO pomset of a thread writes only its own two locations, with value
+      `1`. If it writes `c`, its `a := 1` precedes its `b = 0`
+      (`DekkerProgram.thread_facts`, by unfolding `P_T`).
+    * A read of a location the thread never writes sees the environment
+      (`FP.read_sees_env`, by induction on Def. 3.4).
+    * The two threads form the store-buffering cycle
+      (`storeBuffering_not_executable`, via Prop. 3.8).
+  * The paper's second and fourth Dekker families read `y` before flushing
+    `x := 1`, so they are not TSO pomsets of this program. `dekker_exec` remains
+    correct for the displayed pomset `dekker₂`.
+  * The failing behaviour needs a test that reads under the buffer without
+    flushing it. That is a different clause, not the printed one; see the
+    variant below.
+* **Variant with non-flushing tests (checked; not the paper's semantics).**
+  `Silmaril.Semantics.SparcTso.TestVariant` changes exactly one clause, `P_B` of a
+  relational test:
+  `P^nf_B_L(e₁ ⊙ e₂) = {(P₁;P₂, v₁ ⊙ v₂, L₂) | (P₁,v₁,L₁) ∈ P_T_L(e₁), (P₂,v₂,L₂) ∈ P_T_{L₁}(e₂)}`.
+  * The two sides are evaluated in sequence under the current buffer, so reads
+    see buffered writes (Vb) and may precede pending flushes.
+  * The command clauses are restated (`Cmd.pbNF`, `Cmd.ptNF`, `Cmd.ptsoNF`,
+    `Cmd.execNF`) only so that `if` and `while` use variant tests. The baseline
+    definitions are untouched.
+  * Under the variant, the paper's witness exists
+    (`ExecutionExamples.dekker_variant_violation`): the Dekker program executes
+    from all zeros to `z = w = 1`, through the paper's second family padded with
+    `δ`.
+  * This shows the paper's discussion matches a non-flushing test clause. It does
+    not claim that this is the authors' intended repair.
+  * Semantic difference: in the variant a test no longer acts as a fence, and
+    `e₁ ⊙ e₂` is not symmetric in evaluation order (`e₁` before `e₂`). Integer
+    `e₁ ⊙ e₂`, connectives and `∥` keep their fork/join clauses.
   * IRIW (whose reads are assignments, not tests) and Peterson (whose argument
     already assumes the write precedes the read) are unaffected.
+  * **Implications for bridges.** Under the printed clauses, a conditional acts
+    as a fence for its thread: it flushes the thread's buffer.
+    * A bridge from `P_TSO(p)` to a FIFO store-buffer machine (x86-TSO style) has
+      to treat tests as flush points, or the machine admits runs (Dekker's
+      `z = w = 1`) that `P_TSO` does not.
+    * Statements in the other direction, machine run to `P_TSO`, need the same
+      restriction for programs with tests.
+    * `Exec`, `Lin` and the footprint API are unchanged.
 * **Intended initial states are not vacuous (checked).** `petersonOk_exec` executes
   a Peterson-shaped pomset (both threads read `x = 2`) from `[x:0, x̄:v₀]`. The
   `x̄:v₀` disambiguation therefore does not make the Peterson claim hold

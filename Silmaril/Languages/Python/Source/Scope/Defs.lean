@@ -286,7 +286,7 @@ mutual
       let context ← functionContext outer.childPath parameters
       let nested ← collect (outer.startChild context) body
       return (outer.bindName name .definition).addChild nested
-    | .classDef name bases body decorators keywords => do
+    | .classDef name bases body decorators keywords _ => do
       let outer ← collectExprs (← collectExprs block decorators) bases
       let outer ← collectClassKeywords outer keywords
       let nested ← collect (outer.startChild { path := outer.childPath, kind := .class_ }) body

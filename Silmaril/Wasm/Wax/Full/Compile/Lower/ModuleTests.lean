@@ -292,6 +292,18 @@ def buildsWide (body : List (Instr Loc)) : Bool :=
 -- Not trailing: a string bound without a type is the default string, a mismatch here.
 #guard !buildsWide [e (.let_ [(some (id "s"), none)] (some strE)), get "s"]
 
+/-! ### Exact references to defined functions (custom descriptors) -/
+
+-- `fn g() -> &!ft { id; }` where `id` has an inline signature equal to `ft`: the
+-- reference to a defined function is exact when custom descriptors are enabled.
+def ftDef : Located (ModuleField Loc) :=
+  fld (.type_ [⟨(id "ft", ⟨.func (sig [("x", .i32)] [.i32]), none, true, none, none⟩), l⟩])
+def exactG : Module Loc :=
+  [ftDef, fld (.func (id "id") none (some (sig [("x", .i32)] [.i32])) (none, [get "x"]) []),
+   fld (.func (id "g") none (some (sig [] [.ref ⟨false, .exact (id "ft")⟩])) (none, [get "id"]) [])]
+#guard (lowerModule exactG { features := [(.customDescriptors, true)] }).toOption.isSome
+#guard (lowerModule exactG).toOption.isNone
+
 end
 
 end Silmaril.Wasm.Wax.Full.Lower.ModuleTests

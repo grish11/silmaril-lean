@@ -134,6 +134,12 @@ def linkBody {layout : Layout} (first : Nat) (tree : ScopeTree) : Body.Code layo
   | .tryExcept plan rest =>
     let tail := linkBody first tree rest
     ⟨.tryExcept plan tail.code, tail.children⟩
+  | .tryClass destination classPlan plan rest =>
+    let tail := linkBody first tree rest
+    ⟨.tryClass destination classPlan plan tail.code, tail.children⟩
+  | .tryCall callee plan rest =>
+    let tail := linkBody first tree rest
+    ⟨.tryCall callee plan tail.code, tail.children⟩
   | .assignGlobal name value rest =>
     let tail := linkBody first tree rest
     ⟨.assignGlobal name value tail.code, tail.children⟩

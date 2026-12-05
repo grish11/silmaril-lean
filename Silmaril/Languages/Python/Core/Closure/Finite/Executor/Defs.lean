@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Languages.Python.Core.Closure.Executor.ClassInit.Defs
+public import Silmaril.Languages.Python.Core.Closure.Executor.ClassStatement.Defs
 public import Silmaril.Languages.Python.Core.Closure.Finite.Dispatch.Defs
 
 /-! # Finite presentation of the positional closure executor -/
@@ -9,7 +9,7 @@ public import Silmaril.Languages.Python.Core.Closure.Finite.Dispatch.Defs
 
 namespace Silmaril.Languages.Python.Core.Closure.Finite.Executor
 
-open Closure.Executor (Event Fault GlobalLookup MetadataFailure MetadataField Stack)
+open Closure.Executor (Continuation Event Fault GlobalLookup MetadataFailure MetadataField Operand Stack)
 
 abbrev CodeRows := Dispatch.CodeRows Closure.Executor.Body
 
@@ -104,16 +104,25 @@ def invokeNative (rows : CodeRows) (heap : HeapTable) (caller : Call.Saved Closu
     (stack : Stack) (arguments : List Value) : NativeCallable → Transition
   | .stockObject => callStockObject heap caller stack arguments.length
   | .linkedClass definition =>
-    match Closure.Executor.prepareLinkedClass preparation heap definition arguments.length true with
-    | .error failure reached => fail reached stack failure
-    | .ok (instanceValue, none) reached =>
-      (none, .receiving reached caller stack (.ok (.linkedInstance instanceValue)))
-    | .ok (instanceValue, some fn) reached =>
+    match Closure.Executor.prepareIntNew rows.project heap.project definition arguments.length with
+    | .error failure => fail heap stack failure
+    | .ok (some fn) =>
       let callee := Value.function fn
-      match Dispatch.dispatch rows callee (.linkedInstance instanceValue :: arguments) reached
-          (Closure.Executor.initializerCaller caller instanceValue) stack with
+      match Dispatch.dispatch rows callee (.linkedClass definition :: arguments) heap
+          (Closure.Executor.intNewCaller caller) stack with
       | .ok active => (some (.enter callee), enter active)
-      | .error failure => failDispatch reached stack failure
+      | .error failure => failDispatch heap stack failure
+    | .ok none =>
+      match Closure.Executor.prepareLinkedClass preparation heap definition arguments.length true with
+      | .error failure reached => fail reached stack failure
+      | .ok (instanceValue, none) reached =>
+        (none, .receiving reached caller stack (.ok (.linkedInstance instanceValue)))
+      | .ok (instanceValue, some fn) reached =>
+        let callee := Value.function fn
+        match Dispatch.dispatch rows callee (.linkedInstance instanceValue :: arguments) reached
+            (Closure.Executor.initializerCaller caller instanceValue) stack with
+        | .ok active => (some (.enter callee), enter active)
+        | .error failure => failDispatch reached stack failure
   | .linkedInstance instanceValue =>
     match Class.instanceCall heap.project instanceValue with
     | .error failure => fail heap stack failure
@@ -159,6 +168,40 @@ def afterTry {layout : Layout} (outcome : Try.Outcome (Snapshot layout))
 
 /-- The operand selectors run on the projected lookup. Store updates and
 call entry use the finite heap operations and code table. -/
+def invoke {layout : Layout} (rows : CodeRows) (globals : GlobalLookup) (source : Snapshot layout)
+    (callee : Operand layout) (arguments : List (Operand layout)) (continuation : Continuation layout)
+    (stack : Stack) : Transition :=
+  match Closure.Executor.evalCallWith preparation globals source.frame callee arguments source.heap with
+  | .error error reached => fail reached stack error
+  | .ok (value, values) reached =>
+    let caller := ⟨_, source.frame, continuation⟩
+    match value.nativeCallable? with
+    | some native => invokeNative rows reached caller stack values native
+    | none =>
+      match Dispatch.dispatch rows value values reached caller stack with
+      | .ok active => (some (.enter value), enter active)
+      | .error error => failDispatch reached stack error
+
+def resumeCall (globals : GlobalLookup) (heap : HeapTable) (caller : Call.Saved Continuation)
+    (stack : Stack) (result : Except RuntimeError Value) : Transition :=
+  match caller.continuation with
+  | some (.protectedCall plan, next) =>
+    afterTry (Try.afterCall (tryOperations globals) ⟨heap, caller.frame⟩ plan result) next stack
+  | continuation =>
+    match result with
+    | .error error => (none, .delivering heap stack (.error error))
+    | .ok value =>
+      match continuation with
+      | some (.store slot, body) => resumeStore ⟨heap, caller.frame⟩ slot value body stack
+      | some (.discard, body) => (none, .running ⟨heap, caller.frame⟩ body stack)
+      | some (.initializer instanceValue destination, body) =>
+        receiveInitializer heap caller stack instanceValue destination body value
+      | some (.intNew destination, body) =>
+        match Closure.Executor.finishIntNew value with
+        | .ok returned => (none, .receiving heap (Closure.Executor.afterInitializerCaller caller destination body) stack (.ok returned))
+        | .error failure => fail heap stack failure
+      | some (.protectedCall _, _) | none => (none, .delivering heap stack (.ok value))
+
 def advanceWith (rows : CodeRows) (globals : GlobalLookup) (builder : Class.Builder) : State → Option Transition
   | .running source (.ret operand) stack =>
     some <| match operand.evalWith preparation globals source.frame source.heap with
@@ -208,30 +251,20 @@ def advanceWith (rows : CodeRows) (globals : GlobalLookup) (builder : Class.Buil
     | .error failure reached => fail reached stack failure
   | .running source (.tryExcept plan next) stack =>
     some (afterTry (Try.run (tryOperations globals) source plan) next stack)
+  | .running source (.tryClass destination classPlan plan next) stack =>
+    let result := Try.mapReached (fun reached => { source with heap := reached })
+      (Closure.Executor.evalFixedClassWith preparation globals builder source.frame classPlan source.heap)
+    some (afterTry (Try.afterStore (tryOperations globals) (.local destination) plan result) next stack)
+  | .running source (.tryCall callee plan next) stack =>
+    some (invoke rows globals source callee [] none (Closure.Executor.protectedCaller source.frame plan next :: stack))
   | .running source (.invoke callee arguments continuation) stack =>
-    some <| match Closure.Executor.evalCallWith preparation globals source.frame callee arguments source.heap with
-    | .error error reached => fail reached stack error
-    | .ok (value, values) reached =>
-      let caller := ⟨_, source.frame, continuation⟩
-      match value.nativeCallable? with
-      | some native => invokeNative rows reached caller stack values native
-      | none =>
-        match Dispatch.dispatch rows value values reached caller stack with
-        | .ok active => (some (.enter value), enter active)
-        | .error error => failDispatch reached stack error
+    some (invoke rows globals source callee arguments continuation stack)
   | .delivering heap stack result =>
     let exit := Dispatch.finish heap stack result
     some <| match exit.delivery with
     | .terminal observed => (some (.complete observed), .finished exit.heap observed)
     | .resume caller observed => (some (.resume observed), .receiving exit.heap caller exit.stack observed)
-  | .receiving heap caller stack (.ok value) =>
-    some <| match caller.continuation with
-    | some (.store slot, body) => resumeStore ⟨heap, caller.frame⟩ slot value body stack
-    | some (.discard, body) => (none, .running ⟨heap, caller.frame⟩ body stack)
-    | some (.initializer instanceValue destination, body) =>
-      receiveInitializer heap caller stack instanceValue destination body value
-    | none => (none, .delivering heap stack (.ok value))
-  | .receiving heap _ stack (.error error) => some (none, .delivering heap stack (.error error))
+  | .receiving heap caller stack result => some (resumeCall globals heap caller stack result)
   | .finished .. | .faulted .. => none
 
 abbrev advanceIn (rows : CodeRows) (globals : GlobalLookup) := advanceWith rows globals .missing
@@ -275,6 +308,25 @@ def runClassInit {layout : Layout} (rows : CodeRows) (globals : GlobalLookup) (f
     let (events, after) := runPrefixWith rows globals .stock fuel
       (.running ⟨reached, frame⟩ (invocation.body layout) [])
     Closure.Executor.ClassInit.settle receiver (events, after.project)
+
+def settleClassHook (phase : Closure.Executor.ClassStatement.Phase) : State →
+    EStateM.Result Closure.Executor.ClassStatement.Stop HeapTable Value
+  | .finished heap (.ok value) => .ok value heap
+  | .finished heap (.error error) => .error (.rejected phase (.defined error)) heap
+  | .faulted heap _ fault => .error (.fault phase fault) heap
+  | .running reached .. => .error (.fuel phase) reached.heap
+  | .delivering heap .. | .receiving heap .. => .error (.fuel phase) heap
+
+def invokeClassHook (rows : CodeRows) (globals : GlobalLookup) : Closure.Executor.ClassStatement.Invoke HeapTable :=
+  fun phase fuel heap body =>
+    let (events, state) := runPrefixWith rows globals .stock fuel
+      (.running ⟨heap, Closure.Executor.ClassStatement.frame⟩ body [])
+    (events, settleClassHook phase state)
+
+def runClassStatement (rows : CodeRows) (globals : GlobalLookup) (builder : Class.Builder)
+    (plan : Closure.Executor.ClassStatement.Plan) (fuel : Nat) (heap : HeapTable) :
+    Closure.Executor.ClassStatement.Reached HeapTable Value :=
+  Closure.Executor.ClassStatement.runWith preparation (invokeClassHook rows globals) rows.project globals builder plan fuel heap
 
 abbrev runPrefixIn (rows : CodeRows) (globals : GlobalLookup) := runPrefixWith rows globals .missing
 

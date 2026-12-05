@@ -9,8 +9,8 @@ calls with expression and operator arguments.
 `Resolution.resolveWith .levelSyntax registry root` binds the additional syntax
 used by intact HourClock and ACP_SB. The default `Resolution.resolve` uses the
 core profile. The extra profile covers square and angle action brackets, ENABLED,
-UNCHANGED, always, eventually, fairness, leads-to, and anonymous expression theorems
-with no proof.
+UNCHANGED, action composition, always, eventually, fairness, leads-to, and anonymous
+expression theorems with no proof.
 A theorem statement receives a level at its body site and does not introduce a
 binding or evidence of a theorem.
 
@@ -32,6 +32,7 @@ symbolically to the result and requirements.
 | Prime | Operand at most state, result action, including when the operand is constant. |
 | ENABLED and UNCHANGED | Operand at most action or state, respectively. The result is state or action, respectively. |
 | Square and angle action brackets | Body at most action, subscript at most state, result action. |
+| Action composition `\cdot` | Both operands at most action. The result is action even for constant operands, as in pinned SANY. INSTANCE replay rejects it, as it rejects ENABLED. |
 | Always and eventually | Result temporal. An action operand requires a direct square bracket for always or a direct angle bracket for eventually. |
 | Weak and strong fairness | Subscript at most state, action at most action, result temporal. |
 | Leads-to | Both operands may be constant, state or temporal, result temporal. |
@@ -146,11 +147,12 @@ Higher-order actuals with operator slots, qualified operator actuals, signature-
 operators with operator slots and modality actuals requiring direct operand syntax
 remain outside the profile. The level pass fails when it cannot obtain or apply
 the required summary. Nested modules, recursive and function-definition units,
-proof steps, named theorems and assumptions, guarantees
-and action composition remain outside the syntax profile. The separate
+proof steps, named theorems and assumptions and guarantees
+remain outside the syntax profile. The separate
 [INSTANCE profile](tla-module-instantiation.md) checks flexible existential bodies
 under replay and retains their levels at the original sites for each instance
-path. Flexible universal quantification and fairness stay outside replay. Proof-free
+path. Flexible universal quantification, fairness, ENABLED and action composition
+stay outside replay. Proof-free
 statement intake supplies only a level annotation. Terms are classified by level without
 checking value domains or mathematical truth.
 
