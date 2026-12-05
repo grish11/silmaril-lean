@@ -68,7 +68,7 @@ def passes : Except String Unit → Bool
     [.cond (some 0, [.leaf 0]) (some (some 1, [.leaf 0])), .func 0 [.node (some 0, []) (some (some 1, []))]])
 
 -- A wrong side owner: the else-side attributed to run 0, whose reference has a hole there.
-#guard fails "run 0's reference has another shape"
+#guard fails "run 0's reference has a hole or another run's else-side at field 0"
   (checkOwnerParity (refs (some (fields, ref0)) (some (fields, ref1))) fields
     [.cond (some 0, [.leaf 0]) (some (some 0, [.leaf 0])), .func 0 [.node (some 0, []) (some (some 1, []))]])
 
@@ -105,7 +105,7 @@ def swapped : List Text.ModuleField := fields.map fun
 
 -- A statement side attributed to the wrong run: the then-side to run 1, whose reference
 -- has a hole there.
-#guard fails "did not lower this side itself"
+#guard fails "run 1's reference did not select the side at (0, true) on this path"
   (checkOwnerParity (refs (some (fields, ref0)) (some (fields, ref1))) fields
     [.cond (some 0, [.leaf 0]) (some (some 1, [.leaf 1])), .func 0 [.node (some 1, []) (some (some 1, []))]])
 
@@ -124,6 +124,34 @@ def fields3 : List Text.ModuleField :=
 #guard fields3.length == 2
 #guard fails "the code outside the statement conditionals differs from run 0's reference"
   (checkOwnerParity (refs (some (fields3, ref0)) (some (fields, ref1))) fields combined)
+
+/-! Empty sides and foreign sides. `#[if(p)] {} #[else] { fn h() {} }`: the then-side is
+empty, owned by run 0; the else-side by run 1. An empty side is still checked against
+its owner's reference: the owner must have lowered it itself. -/
+
+def fieldsE : List Text.ModuleField := lower "#[if(p)] {}\n#[else] { fn h() {} }\n"
+def combinedE : List Piece := [.cond (some 0, []) (some (some 1, [.leaf 1]))]
+def refE (thenOwn elseOwn : Option Nat) (elsePieces : List Piece) : List Piece :=
+  [.cond (thenOwn, []) (some (elseOwn, elsePieces))]
+#guard fieldsE.length == 1
+#guard passes (checkOwnerParity
+  (refs (some (fieldsE, refE (some 0) none [])) (some (fieldsE, refE none (some 1) [.leaf 1])))
+  fieldsE combinedE)
+-- Run 0's reference has a hole where it owns the (empty) then-side.
+#guard fails "run 0's reference has a hole or another run's then-side at field 0"
+  (checkOwnerParity
+    (refs (some (fieldsE, refE none none [])) (some (fieldsE, refE none (some 1) [.leaf 1])))
+    fieldsE combinedE)
+-- Run 0's reference attributes the then-side to another run.
+#guard fails "run 0's reference has a hole or another run's then-side at field 0"
+  (checkOwnerParity
+    (refs (some (fieldsE, refE (some 1) none [])) (some (fieldsE, refE none (some 1) [.leaf 1])))
+    fieldsE combinedE)
+-- Run 1's reference attributes its else-side to run 0 (a foreign side).
+#guard fails "run 1's reference has a hole or another run's else-side at field 0"
+  (checkOwnerParity
+    (refs (some (fieldsE, refE (some 0) none [])) (some (fieldsE, refE none (some 0) [.leaf 1])))
+    fieldsE combinedE)
 
 /-! Nested statement-level conditionals: `#[if(p)] { #[if(q)] { 1; } #[else] { 2; } }
 #[else] { 3; }`. The outer then-side is owned by run 0, its nested else-side by run 1,
@@ -159,9 +187,17 @@ def refsN (r0 r1 : List Text.ModuleField) : Nat → Option Reference :=
 #guard fails "statement [(0, true), (0, false)]: differs from run 1's reference"
   (checkOwnerParity (refsN fieldsN (lower (srcN "5"))) fieldsN combinedN)
 -- A nested side attributed to the wrong run: run 0's reference has a hole there.
-#guard fails "statement [(0, true), (0, false)]: run 0's reference did not lower this side itself"
+#guard fails "run 0's reference did not select the side at (0, false) on this path"
   (checkOwnerParity (refsN fieldsN fieldsN) fieldsN
     [.func 0 [.node (some 0, [.node (some 0, []) (some (some 0, []))]) (some (some 2, []))]])
+-- Statement navigation checks the ancestors: run 1's reference claims the nested
+-- else-side but not the outer then-side containing it.
+#guard fails "run 1's reference did not select the side at (0, true) on this path"
+  (checkOwnerParity
+    (refs (some (fieldsN, refN0))
+      (some (fieldsN, [.func 1 [.node (none, [.node (none, []) (some (some 1, []))]) (some (none, []))]]))
+      (some (holeThen fieldsN, refN2)))
+    fieldsN combinedN)
 -- Missing nested provenance: the nested node is not accounted for.
 #guard fails "1 statement conditionals at this level but 0 provenance nodes"
   (checkOwnerParity (refsN fieldsN fieldsN) fieldsN

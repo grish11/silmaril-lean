@@ -422,7 +422,47 @@ def ownerScopes? (m : Module Loc) (vars : Conditions.Vars) (configs : List Condi
   return some { primary := p.selection 0
                 owner := fun k side => (p.owner k side).map p.selection
                 ownerRun := p.owner
-                runSelection := p.selection }
+                runSelection := p.selection
+                runs := p.runs }
+
+/-- The scopes of run `r`'s partial reference lowering (`Pipeline.Provenance`): every
+side `r` selects is lowered by `r`, every other side is a hole, and the top level is
+`r`'s. -/
+def referenceScopes (os : Lower.OwnerScopes) (r : Nat) : Lower.OwnerScopes :=
+  let sel := os.runSelection r
+  { primary := sel
+    owner := fun k side => if sel k == some side then some sel else none
+    ownerRun := fun k side => if sel k == some side then some r else none
+    runSelection := fun _ => sel
+    runs := os.runs
+    partialRef := true
+    topRun := r }
+
+/-- The largest plan whose runs' references are lowered for the owner-run parity check;
+beyond it the parity is not checked (the isolated guard decides). -/
+def parityRunBound : Nat := 256
+
+/-- Owner-run parity of the combined output `t` (provenance `prov`, `complete` when it
+accounts for every field): `.error why` when it cannot be checked completely (provenance
+incomplete, more runs than `parityRunBound`, or a reference that cannot be lowered or
+whose own provenance is incomplete), else the check's result. The module's own metadata
+(its name) is compared with the primary run's reference; its fields, features and
+synthesized fields included, by `checkOwnerParity`. -/
+def ownerParity (o : Options) (m : Module Loc) (os : Lower.OwnerScopes) (t : Text.Module)
+    (prov : List Provenance.Piece) (complete : Bool) : Except String (Except String Unit) := do
+  unless complete do throw "the provenance does not account for every emitted field"
+  if os.runs > parityRunBound then throw s!"{os.runs} runs exceed the parity bound of {parityRunBound}"
+  let mut refs : List (Nat × Provenance.Reference) := []
+  let mut name0 : Option String := none
+  for r in [0:os.runs] do
+    let (tr, pr, ok) ← match Lower.lowerModuleProv m { moduleOptions o with owners := some (referenceScopes os r) } with
+      | .ok x => pure x
+      | .error e => throw s!"run {r}'s reference cannot be lowered ({e})"
+    unless ok do throw s!"run {r}'s reference provenance does not account for every field"
+    if r == 0 then name0 := tr.name
+    refs := refs ++ [(r, (tr.fields, pr))]
+  unless t.name == name0 do return .error "the module name differs from run 0's reference"
+  return Provenance.checkOwnerParity (fun r => List.lookup r refs) t.fields prov
 
 /-- How an undecided invalid combined output is reported. Upstream may reject such a
 module with a type error (its own stitched output invalid) before any refusal to emit
@@ -438,9 +478,14 @@ def reportedBeforeRefusal : Error → Bool
   | _ => false
 
 /-- A module with open conditionals: every configuration type-checked on its own (the
-only source of rejections), then the combined lowering, accepted only when it is
-validated in every configuration, admitted by the heuristic, and commutes with every
-configuration's isolated lowering; otherwise unsupported, with the reason. -/
+only source of rejections), then the combined lowering, validated in every configuration
+(an invalid one is unsupported, never a rejection). Then accepted:
+* with the owner plan and complete owner-run provenance: when every piece matches its
+  owner run's reference (`ownerParity`, `Pipeline.Provenance`); a mismatch is
+  unsupported;
+* otherwise (no plan, or parity not checkable): when the heuristic admits it (without the
+  plan) and it commutes with every configuration's isolated lowering.
+Every other outcome is unsupported, with the reason. -/
 def lowerConditional (o : Options) (m : Module Loc) : Except Error Text.Module := do
   let (vars, lowered) ← checkConfigurations o m
   let configs := lowered.map (·.1)
@@ -450,8 +495,9 @@ def lowerConditional (o : Options) (m : Module Loc) : Except Error Text.Module :
   -- unreachable (`#[if(a)] { #[if(not(a))] { … } }`), but the union context could also
   -- lose a guard-dependent binding or type. So it is never a verdict here.
   let owners ← ownerScopes? m vars configs
-  let t ← match Lower.lowerModule m { moduleOptions o with owners } with
-    | .ok t => pure t
+  let mut parityUnchecked : Option String := none
+  let (t, prov, complete) ← match Lower.lowerModuleProv m { moduleOptions o with owners } with
+    | .ok r => pure r
     | .error msg => match classify msg with
       | .typing msg => throw (.unsupported "module"
           s!"combined conditional lowering failed after each configuration type-checked: {msg} (module lane)")
@@ -464,13 +510,24 @@ def lowerConditional (o : Options) (m : Module Loc) : Except Error Text.Module :
   -- replayed per run with their own rolling globals (`Elab.Config.replay`), and what is
   -- missing is an acceptance test against owner runs rather than isolated lowerings.
   let undecidedReason := if owners.isSome
-    then "with upstream's owner plan; the combined lowering is not shown to equal upstream's stitched output (the acceptance guard compares with isolated lowerings, not owner runs), so this is not decided"
+    then "with upstream's owner plan; only configurations typed on their own reject, so this is not decided"
     else "owner-run selection is not implemented, so this is not decided"
   let commutes ← match checkStitchedCommuting o m vars lowered t with
     | .error (.typing msg) => throw (.unsupported "module"
         s!"{stitchedInvalid} ({msg}) after each configuration type-checked on its own, {undecidedReason} (module lane)")
     | .error e => throw e
     | .ok b => pure b
+  -- With the owner plan and complete provenance, acceptance is owner-run parity: every
+  -- piece equals the same piece of its owner run's reference lowering
+  -- (`Pipeline.Provenance`), in place of isolated-`-D` byte equality. A mismatch refuses
+  -- the module even where isolated equality would hold. Where the parity cannot be
+  -- checked completely, the isolated guard below decides, as before.
+  if let some os := owners then
+    match ownerParity o m os t prov complete with
+    | .ok (.ok ()) => return t
+    | .ok (.error msg) => throw (.unsupported "module"
+        s!"the combined output, built with upstream's owner plan, does not match its owner runs: {msg} (module lane)")
+    | .error why => parityUnchecked := some why
   -- A valid combined output is not a correctness claim either: the heuristic must admit
   -- it, and it must commute with every configuration's isolated lowering.
   -- With the owner plan, each branch was typed in its owner run's environment and the
@@ -480,7 +537,7 @@ def lowerConditional (o : Options) (m : Module Loc) : Except Error Text.Module :
       "a name is declared in several conditional branches, and the declaration each use selects may differ from upstream's owner runs; owner-run selection is not implemented (module lane)")
   unless commutes do
     throw (.unsupported "module" (if owners.isSome
-      then "the combined output, built with upstream's owner plan, differs in a configuration from that configuration's own lowering; the acceptance guard compares with isolated lowerings, not owner runs, so it is not accepted (module lane)"
+      then s!"the combined output, built with upstream's owner plan, could not be checked against its owner runs ({parityUnchecked.getD "not checked"}), and differs in a configuration from that configuration's own lowering, so it is not accepted (module lane)"
       else "the combined output, resolved in a configuration, differs from that configuration's own lowering; owner-run selection is not implemented (module lane)"))
   return t
 

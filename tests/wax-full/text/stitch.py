@@ -103,15 +103,6 @@ UNRESOLVED_TOKEN_EXCEPTIONS = {
 
 # fixture -> the candidate's exact diagnostic line without `-D` (the reference accepts).
 EXPECT_UNSUPPORTED = {
-    # Upstream's primary run prefers the satisfiable then-branch, so `f` types `y` as
-    # `anyref`; the owner plan does the same, but the acceptance guard compares with the
-    # isolated `p = false` lowering (`eqref`) and refuses. Upstream does not commute
-    # here (`REFERENCE_NONCOMMUTING`): the guard is conservative where upstream's
-    # stitched output differs from its own specialization.
-    "primary_then.wax": (
-        "unsupported (module): the combined output, built with upstream's owner plan, differs in a "
-        "configuration from that configuration's own lowering; the acceptance guard compares with "
-        'isolated lowerings, not owner runs, so it is not accepted (module lane)'),
 }
 
 # fixture -> the candidate's exact diagnostic line without `-D`, where the reference
@@ -122,15 +113,13 @@ EXPECT_GAP = {
     "fn_sig.wax": (
         'unsupported (module): the combined output is invalid in a configuration (in a configuration '
         'of the conditionals: function 1: type mismatch) after each configuration type-checked on its '
-        "own, with upstream's owner plan; the combined lowering is not shown to equal upstream's "
-        'stitched output (the acceptance guard compares with isolated lowerings, not owner runs), so '
-        'this is not decided (module lane)'),
+        "own, with upstream's owner plan; only configurations typed on their own reject, so this is "
+        'not decided (module lane)'),
     "glob.wax": (
         'unsupported (module): the combined output is invalid in a configuration (in a configuration '
         'of the conditionals: function 0: type mismatch) after each configuration type-checked on its '
-        "own, with upstream's owner plan; the combined lowering is not shown to equal upstream's "
-        'stitched output (the acceptance guard compares with isolated lowerings, not owner runs), so '
-        'this is not decided (module lane)'),
+        "own, with upstream's owner plan; only configurations typed on their own reject, so this is "
+        'not decided (module lane)'),
 }
 
 # fixture -> (its variables, a substring of the reference's error, the candidate's exact

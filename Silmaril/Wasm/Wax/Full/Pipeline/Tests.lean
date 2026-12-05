@@ -324,9 +324,8 @@ def hSrc (t1 t2 : String) (use : String) : String :=
 def undecidedStitch (detail : String) (planned : Bool := true) : String :=
   "the combined output is invalid in a configuration (in a configuration of the conditionals: " ++
   detail ++ ") after each configuration type-checked on its own, " ++
-  (if planned then "with upstream's owner plan; the combined lowering is not shown to equal " ++
-      "upstream's stitched output (the acceptance guard compares with isolated lowerings, not owner " ++
-      "runs), so this is not decided"
+  (if planned then "with upstream's owner plan; only configurations typed on their own reject, " ++
+      "so this is not decided"
    else "owner-run selection is not implemented, so this is not decided") ++ " (module lane)"
 def undecided {α : Type} (detail : String) (r : Except Error α) (planned : Bool := true) : Bool :=
   match r with
@@ -718,8 +717,7 @@ def planOf (src : String) : Option (Nat × List Nat) := do
 -- configuration enumerated takes the else-branch (`p = false`), while run 0 takes the
 -- satisfiable then-branch. Lowered with the plan's owner scopes, `f` types `y` with the
 -- then-branch's `h` (`anyref`), as `wax` v0.3.0's stitched output does
--- (`cond/owner/primary_then.wax`). The pipeline still refuses the module: the
--- acceptance guard compares with the isolated `p = false` lowering (`eqref`), where
+-- (`cond/owner/primary_then.wax`). The isolated `p = false` lowering gives `eqref`, where
 -- upstream itself does not commute (`stitch.py`, `REFERENCE_NONCOMMUTING`).
 def primaryThen : String :=
   "#[if(p)] { fn h() -> &?any { null; } }\n#[else] { fn h() -> &?eq { null; } }\n" ++
@@ -742,13 +740,9 @@ def planLowered (src : String) : Option String := do
   (Wat.renderModule .wax t).toOption
 #guard firstConfigSelects primaryThen == some false
 #guard (planLowered primaryThen).map (·.splitOn "(local $y anyref)" |>.length) == some 2
--- The refusal names the guard, not owner-run selection, which the plan did as upstream.
-#guard match compileWat {} .wax primaryThen.toUTF8 with
-  | .error (.unsupported "module" m) => m ==
-    ("the combined output, built with upstream's owner plan, differs in a configuration from that " ++
-     "configuration's own lowering; the acceptance guard compares with isolated lowerings, not owner " ++
-     "runs, so it is not accepted (module lane)")
-  | _ => false
+-- With owner-run parity (below), the pipeline accepts it, with the primary run's
+-- `anyref`, as upstream's stitched output.
+#guard (compileWat {} .wax primaryThen.toUTF8).toOption.map (·.splitOn "(local $y anyref)" |>.length) == some 2
 
 -- Fail-closed owner replay (`Elab.Config.replay`): a body is elaborated per run, and
 -- every failure to supply a branch is reported, never filled from another run's path.
@@ -807,6 +801,79 @@ def globalInitBlock : String := "const g: i32 = do { #[if(p)] { 1; } #[else] { 2
   | .ok m => match Lower.lowerModule m {} with
     | .error msg => (msg.splitOn "Only constant expressions are allowed here").length == 2
     | .ok _ => false
+  | .error _ => false
+
+-- Owner-run parity in the pipeline (`ownerParity`, `Pipeline.Provenance`). `primary_then`
+-- is accepted with the primary run's `anyref`, as upstream's stitched output
+-- (`stitch.py` compares it); its standalone `-D p=false` output is `eqref` and stays a
+-- `REFERENCE_NONCOMMUTING` entry, not a parity failure.
+def parityOf (src : String) (tamper : List Provenance.Piece → List Provenance.Piece := id)
+    (complete? : Option Bool := none) (runs? : Option Nat := none) :
+    Option (Except String (Except String Unit)) := do
+  let m ← (frontEndString {} src).toOption
+  let conds := openConds m
+  let vars ← (conds.foldlM Conditions.scan []).toOption
+  let configs ← (Conditions.configurations vars conds).toOption
+  let os ← (ownerScopes? m vars configs).toOption.join
+  let os := match runs? with | some n => { os with runs := n } | none => os
+  let (t, prov, complete) ← (Lower.lowerModuleProv m { owners := some os }).toOption
+  pure (ownerParity {} m os t (tamper prov) (complete?.getD complete))
+#guard (compileWat {} .wax primaryThen.toUTF8).toOption.map (·.splitOn "(local $y anyref)" |>.length) == some 2
+#guard parityOf primaryThen == some (.ok (.ok ()))
+-- A tampered provenance (the else-side attributed to the primary run) fails the parity.
+#guard match parityOf primaryThen (tamper := fun
+    | [.cond (o, ps) (some (_, es)), rest] => [.cond (o, ps) (some (some 0, es)), rest]
+    | ps => ps) with
+  | some (.ok (.error _)) => true
+  | _ => false
+-- Incomplete provenance, or more runs than `parityRunBound`: not checked (the isolated
+-- guard decides).
+#guard match parityOf primaryThen (complete? := some false) with
+  | some (.error why) => why == "the provenance does not account for every emitted field"
+  | _ => false
+#guard match parityOf primaryThen (runs? := some (parityRunBound + 1)) with
+  | some (.error why) => why == "257 runs exceed the parity bound of 256"
+  | _ => false
+-- The plan-derived labels at the integration boundary (`lowerModuleProv`): the combined
+-- output's pieces, and each run's reference (`referenceScopes`), for `primary_then`.
+-- Run 0 (primary, `p`) owns the then-side and the top level; run 1 (`not p`) the
+-- else-side. `f` holds no statement conditional.
+def provOf (src : String) (reference : Option Nat) : Option (List Provenance.Piece × Bool) := do
+  let m ← (frontEndString {} src).toOption
+  let conds := openConds m
+  let vars ← (conds.foldlM Conditions.scan []).toOption
+  let configs ← (Conditions.configurations vars conds).toOption
+  let os ← (ownerScopes? m vars configs).toOption.join
+  let os := match reference with | some r => referenceScopes os r | none => os
+  let (_, prov, complete) ← (Lower.lowerModuleProv m { owners := some os }).toOption
+  pure (prov, complete)
+#guard provOf primaryThen none ==
+  some ([.cond (some 0, [.func 0 []]) (some (some 1, [.func 1 []])), .func 0 []], true)
+#guard provOf primaryThen (some 0) ==
+  some ([.cond (some 0, [.func 0 []]) (some (none, [])), .func 0 []], true)
+#guard provOf primaryThen (some 1) ==
+  some ([.cond (none, []) (some (some 1, [.func 1 []])), .func 1 []], true)
+-- Statement-level labels from the plan (`siblings`: run 0 owns both then-sides, run 1
+-- both else-sides).
+#guard provOf ownerSiblings none ==
+  some ([.cond (some 0, [.func 0 []]) (some (some 1, [.func 1 []])),
+         .func 0 [.node (some 0, []) (some (some 1, []))]], true)
+-- An attribute guard's `(@if …)` export, a conditional the plan does not own, leaves the
+-- provenance incomplete: the parity is not used, and the module is accepted by the
+-- isolated guard as before (`tests/wax-full/text/cond/then-only.wax`).
+def thenOnlySrc : String :=
+  "#[if(a)] { fn g() -> i32 { 1; } }\n#[if(b)] { const k: i32 = 2; }\n#[export]\n" ++
+  "#[export = \"alias\", if(not(a))]\nfn h() -> i32 { 3; }\n"
+#guard match parityOf thenOnlySrc with
+  | some (.error why) => why == "the provenance does not account for every emitted field"
+  | _ => false
+#guard (compileWat {} .wax thenOnlySrc.toUTF8).toOption.isSome
+-- A reordered field order (an import after a definition, moved first) leaves the
+-- provenance incomplete (`cond/owner/reorder.wax`).
+#guard match frontEndString {} nestedReorder with
+  | .ok m => match Lower.lowerModuleProv m {} with
+    | .ok (_, _, complete) => !complete
+    | .error _ => false
   | .error _ => false
 
 -- Completeness inside a dead branch (`cond/owner/dead_nested.wax`): run 0 takes the

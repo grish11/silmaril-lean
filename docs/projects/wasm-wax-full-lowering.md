@@ -636,18 +636,15 @@ The full compiler does the same for module-level and statement-level conditional
     differential gap where upstream's own stitched output is invalid. Examples: a
     function or an alias with different types per branch used outside them
     (`cond/owner/fn_sig.wax`, `glob.wax`), which upstream rejects.
-  - **The reasons name what is missing.** With the owner plan, branch selection follows
-    upstream's owner runs. An invalid combined output is then reported as "with
-    upstream's owner plan; the combined lowering is not shown to equal upstream's
-    stitched output (the acceptance guard compares with isolated lowerings, not owner
-    runs)". Owner replay now covers the stack, locals and rolling globals of function
-    bodies, so the remaining gap the message names is the acceptance guard. A refused
-    valid
-    one is reported as "built with upstream's owner plan, differs in a configuration
-    from that configuration's own lowering; the acceptance guard compares with isolated
-    lowerings, not owner runs". Without the plan, both say "owner-run selection is not
-    implemented". `Pipeline.Tests` and `stitch.py` pin both forms exactly. Acceptance is
-    unchanged.
+  - **The reasons name what is missing.** With the owner plan, an invalid combined
+    output is reported as "with upstream's owner plan; only configurations typed on their
+    own reject, so this is not decided". A failure of the combined output is never
+    decisive, with or without the plan. A valid output that the owner-run parity refuses
+    is reported as "does not match its owner runs: …". One where the parity could not be
+    checked, and the isolated guard refuses, is reported as "could not be checked against
+    its owner runs (…), and differs in a configuration from that configuration's own
+    lowering". Without the plan, the messages say "owner-run selection is not
+    implemented". `Pipeline.Tests` and `stitch.py` pin the forms exactly.
   - **A valid combined output is not a correctness claim.** It is accepted only when two
     further checks pass:
     1. a syntactic heuristic (`Pipeline.heuristicAdmits`, not a checked criterion) admits
@@ -1129,12 +1126,57 @@ precedence unchanged.
   - a differing function outside its conditionals;
   - a missing nested node.
 
-**Not yet wired.** The lowering does not emit provenance or per-run reference lowerings
-yet, and the pipeline still uses the isolated guard; no guard is replaced until this
-checker's hardening has passed CI. That comes in the second part, which
-will also cover: excluding import reordering and differing synthesized fields from the
-domain; a still-invalid configuration keeping its precedence; and promoting
-`primary_then` only on exact pinned-upstream stitched parity.
+**Wired** (`Pipeline.lowerConditional`, owner mode only).
+- **Provenance from the lowering.** `Lower.lowerModuleProv` returns the combined output
+  with its provenance:
+  - field-level sides with their plan owners;
+  - functions with their statement nodes, built from the plan's own statement items;
+  - every other emitted field as a `leaf` of its scope's run;
+  - features and synthesized fields as the top level's run.
+
+  It also says whether the provenance is **complete**. It is not when `reorderGuarded`
+  would move a field (its own test, `reorderGuardedNeeded`, exact and without
+  rendering), or when a field was emitted as a conditional the plan does not own (an
+  attribute guard's `(@if …)` export, `then-only.wax`). Features and synthesized fields
+  are not disqualified: they are covered as top-level pieces and compared field by field
+  with the primary run's reference. The module's name is compared with that reference
+  too.
+- **References.** Each run's reference is the module lowered with `referenceScopes`
+  (`partialRef`): the run's chosen sides lowered by it, every other side a hole (empty,
+  not lowered), the top level the run's. The lowered run is checked to the end of its
+  body, as in the combined lowering. A placeholder takes the place of a statement side
+  that has no recording.
+- **Hardened checks** (`checkOwnerParity`).
+  - Every side present in the combined output is checked against its owner's reference
+    even when it is empty: the owner must have lowered that side itself, with the same
+    number of fields. A hole or a side attributed to another run fails, at every level
+    (`descend`).
+  - Statement navigation requires the reference to have selected every ancestor on the
+    path.
+  - `Pipeline.Provenance.Tests` pins empty, foreign and ancestor cases.
+  - `Pipeline.Tests` pins the plan-derived labels at the integration boundary: the
+    provenance of `primary_then`, of each of its run references, and of `siblings`.
+- **Decision.** Every enumerated configuration is first validated, unchanged, and keeps
+  its invalidity and error precedence. Then:
+  - provenance complete, every reference lowered (at most `parityRunBound`, 256 runs)
+    and `checkOwnerParity` passing: accepted;
+  - a parity failure: unsupported ("does not match its owner runs: …"), even where
+    isolated equality would hold;
+  - otherwise (incomplete provenance, too many runs, or a reference that cannot be
+    lowered, such as a forced run on an inconsistent path): the isolated guard decides
+    as before, so incomplete provenance never accepts by parity. Its refusal names why
+    the parity was not checked ("could not be checked against its owner runs (…)").
+- **`primary_then`** is accepted with the primary run's `anyref`. `stitch.py` shows
+  exact parity with upstream's stitched output: its unresolved tokens in order, and its
+  resolved stitched output per assignment, including `p = false`, where upstream's own
+  `-D p=false` output (`eqref`) differs. That stays its `REFERENCE_NONCOMMUTING` entry.
+  `EXPECT_UNSUPPORTED` is now empty.
+- **Regression.** Against `main`, 885 runs change only `primary_then` and its copy, with
+  no wrong verdicts. `Pipeline.Tests` pins:
+  - parity passing for `primary_then`;
+  - a tampered provenance failing it;
+  - incomplete provenance and too many runs as not checked;
+  - the reordered and attribute-guard shapes as incomplete.
 
 **Stitched selection against specialization** (`tests/wax-full/text/stitch.py`, run by
 `make check` with the pinned reference and `wasm-tools`). It runs thirty small
