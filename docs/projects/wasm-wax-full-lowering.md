@@ -726,10 +726,22 @@ The full compiler does the same for module-level and statement-level conditional
   holds its statement-level `#[if]`s in source order (`instrChildren`), keyed by the
   instruction's span. A run decides the field-level conditionals first, collecting the
   bodies of the branches it enters. It then decides the collected bodies' conditionals
-  in rank order (stable), with the same assumption, as upstream's `walk` does. Each
-  branch of a statement-level `#[if]` is elaborated in its owner run's module
+  in rank order (stable), with the same assumption, as upstream's `walk` does. The rank
+  ordering is checked **by source review only** (against upstream's `walk` and
+  `Typing.plan_shape`). Neither parser accepts a statement-level `#[if]` in an
+  initializer ("Expecting 'import' or an identifier" upstream, "Expecting an attribute
+  name" here), so no rank-0 body with a conditional can be written in Wax source, and no
+  fixture exercises the order.
+
+  Each branch of a statement-level `#[if]` is elaborated in its owner run's module
   environment (`Elab.Config.branchEnv`, under `withReader`), keeping the enclosing
-  globals. With this, `siblings` and `inner` are accepted with upstream's output:
+  globals. In owner mode the lookup **fails closed**: a statement branch without an owner
+  run, or whose owner environment cannot be built, is reported ("not lowered yet: …
+  (module lane)", hence unsupported), never elaborated in the enclosing environment.
+  `Pipeline.Tests` pins both failures by driving `Lower.lowerModule` with broken owner
+  scopes. Only the module environment follows the owner. Globals, and the shared
+  operand stack, locals and definite-initialization state of the enclosing function,
+  are **not** replayed per owner run. With this, `siblings` and `inner` are accepted with upstream's output:
   - `siblings` gets `i64.add` under `$p` and `i32.add` in the else-branch;
   - `inner` gets `i32.add` under `not $p`.
 
@@ -740,7 +752,10 @@ The full compiler does the same for module-level and statement-level conditional
   - different stack heights (`height`, pinned unsupported);
   - conditionals in other initializers;
   - string and version variables;
-  - rolling globals (above);
+  - rolling globals (above). `cond/owner/global_import.wax` (`gi`), a global imported in
+    an else-branch, is a reproducible checked gap: `stitch.py` pins its exact
+    unsupported line while the reference accepts. It is carried by the owner-globals
+    follow-up;
   - an exact diagnostic path for upstream's stitched-output rejections (`fn_sig`,
     `glob`, pinned gaps).
 
@@ -930,7 +945,7 @@ These forms are reported as unsupported, never approximated:
   type-checked (below; observed with contradictory guards).
 
 **Stitched selection against specialization** (`tests/wax-full/text/stitch.py`, run by
-`make check` with the pinned reference and `wasm-tools`). It runs sixteen small
+`make check` with the pinned reference and `wasm-tools`). It runs seventeen small
 fixtures in `tests/wax-full/text/cond/owner/` with boolean guards. For every full
 assignment ρ, the script resolves each compiler's guarded Wax WAT under ρ (expanding
 type aliases, as `--desugar` does) and normalizes it through
@@ -976,8 +991,8 @@ module) is checked too. The results:
   skipped. The scanner is fixture-scoped, and block comments `(; ;)` are not supported. That includes the dead
   branches no resolved configuration shows. A difference fails unless pinned in
   `UNRESOLVED_TOKEN_EXCEPTIONS`, which is empty.
-- **One fixture is pinned as exact unsupported**, the reference accepting: different
-  stack heights. The owner plan's `Body` items made correlated siblings and the inner
+- **Two fixtures are pinned as exact unsupported**, the reference accepting: different
+  stack heights, and an imported global in a branch (the owner-globals gap). The owner plan's `Body` items made correlated siblings and the inner
   branch comparisons. The field-level owner plan earlier did the same for a separate
   guarded use, an
   inconsistent then-branch, the subtype case and an import branch comparisons. Two

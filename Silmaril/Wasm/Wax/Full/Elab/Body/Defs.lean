@@ -187,9 +187,11 @@ def elabDescWith (cfg : Config) (ei : Instr Loc → ElabM TypedInstr)
     let initializedBy (after : List Cell) : List Cell := start.uninit.filter (· ∉ after)
     -- With owner scopes, each branch in its owner run's module environment.
     let inOwner {α : Type} (side : Bool) (k : ElabM α) : ElabM α :=
-      match cfg.branchEnv loc side with
-      | some e => withReader (fun cur => { e with globals := cur.globals }) k
+      match cfg.branchEnv with
       | none => k
+      | some envOf => match envOf loc side with
+        | .ok e => withReader (fun cur => { e with globals := cur.globals }) k
+        | .error msg => fail loc msg
     let (th', st, rt) ← inOwner true (hooks.elabSeqFrom entry none th.desc)
     let thInit := initializedBy (← get).seqUninit
     modify fun s => { s with reachable := start.reachable }

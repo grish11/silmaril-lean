@@ -714,9 +714,14 @@ def lowerModule (m : Module Loc) (opts : ModuleOptions := {}) : Except String Te
   let cfg0 := configWith (funcRefsOf flat cd) cd
   -- With owner scopes, a statement-level `#[if]`'s branches are elaborated in their owner
   -- runs' environments, as the field-level ones are lowered.
+  let ownerEnv (os : OwnerScopes) (k : Loc) (side : Bool) : Except String ModuleEnv :=
+    match os.owner k side with
+    | none => .error "not lowered yet: a statement branch without an owner run (module lane)"
+    | some sel => match collectEnv (flattenSelected sel m) with
+      | .ok (_, e) => .ok e
+      | .error e => .error s!"not lowered yet: the owner run's environment for a statement branch: {e} (module lane)"
   let cfg := match opts.owners with
-    | some os => { cfg0 with branchEnv := fun k side =>
-        (os.owner k side).bind fun sel => ((collectEnv (flattenSelected sel m)).toOption.map (·.2)) }
+    | some os => { cfg0 with branchEnv := some (ownerEnv os) }
     | none => cfg0
   -- The gc lowering reads the element-segment names and the `describes` clauses.
   let L : GC.LEnv :=

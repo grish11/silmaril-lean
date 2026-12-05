@@ -75,6 +75,7 @@ FIXTURES = {
     "imp.wax": ["p"],
     "import_branch.wax": ["p"],
     "dead_nested.wax": ["p", "q"],
+    "global_import.wax": ["p"],
 }
 
 # fixture -> why the candidate's unresolved Wax WAT may differ from the reference's
@@ -89,6 +90,13 @@ EXPECT_UNSUPPORTED = {
     # guards): not lowered by the combined lowering.
     "height.wax": (
         'unsupported (module): 26-41: not lowered yet: the branches of a conditional statement leave stacks of different heights (module lane)'),
+    # A checked coverage gap for the owner-globals follow-up: rolling globals are not
+    # replayed per owner run, so the else-branch's imported global is unbound in its
+    # owner scope. Before the owner plan (#8163) the heuristic path accepted this module
+    # with the reference's output.
+    "global_import.wax": (
+        "unsupported (module): combined conditional lowering failed after each configuration "
+        "type-checked: 100-101: unbound variable `g` (module lane)"),
 }
 
 # fixture -> the candidate's exact diagnostic line without `-D`, where the reference
