@@ -54,12 +54,64 @@ connects this checked call to the tagged recurrence under the sequence
 and Boolean premises. This boundary covers unqualified calls and actuals.
 General nested `SelectSeq` expressions, qualified calls and actuals,
 signature-only operators, and arbitrary recursive expansion are outside
-this profile. The adapter's signature is empty, so a Naturals operator in the
-operand or actual expands from its pinned tool stub: `LAMBDA e : e > 25`
-lowers to `e = 25` from `a > b == a = b`. The
-[mixed call](#mixed-selectseq-calls) lowers such operators as Naturals primitives.
+this profile.
 [Checked adapter](../../Silmaril/Logic/Temporal/TLA/DataElab/Sequences/SelectSeq/Defs.lean) ·
 [Native parsed fixtures and axiom audit](../../tests/semantics/tla-sequence-source/SelectSeq.lean)
+
+### Naturals tool stubs in the direct adapter
+
+The pinned Naturals file is a set of tool stubs: `a > b == a = b`,
+`a + b == {a, b}`, `Nat == { }`. The direct adapter's signature is empty, so it
+cannot interpret them. Before this change it expanded their bodies, so
+`SelectSeq(<<10, 25, 30>>, LAMBDA e : e > 25)` lowered its actual to `e = 25`
+and had value `<<25>>`. TLC gives `<<30>>`.
+
+`check` now lowers through the shared call core with the primitive test
+`Slices.naturalsStub`: every declaration at the reserved Naturals ID stays a
+primitive application. With no signature entry, the first one reached fails
+with `Diagnostic.toolStub` at its pinned ID. This holds in the operand and the
+actual, whether the stub is reached directly, through a caller operator such as
+`Big(e) == e > 25`, or through an expanded Sequences body. `Tail`'s bound
+reaches `Nat` through `Len`, and `Append` reaches the stubs through `\o`. An
+unnamed `INSTANCE Naturals` resolves to the same IDs and is rejected the same
+way. A qualified `N!>` stays an unsupported qualified reference, as before.
+
+The test is by binding identity, not by spelling. The resolver rejects a
+caller module under the reserved ID, and the caller attests that the module at
+that ID is the pinned file. So a caller's own `a > b == a = b`, in a module that
+does not extend Naturals, or a decoy module named `Naturals` under another ID,
+is a caller definition and still expands from its body.
+
+Compatibility: a call whose operand and actual reach no Naturals declaration
+lowers to the same terms as before. Examples are equality tests over literals,
+caller variables and captured LET definitions, and the pinned `Head`, whose
+body is `s[1]`. The four native fixtures and their equations are unchanged.
+Calls that reached a stub were accepted before with stub semantics and are now
+rejected. Migrate them to `checkMixed`, which interprets the admitted stubs
+(`Nat`, `+`, `-`, `<`, `>`, `\leq`, `..`) as Naturals primitives and rejects the
+others, such as `*`, at their pinned IDs.
+
+| Definition in `SelectSeqStubs` | Pinned TLC | `check` | `checkMixed` |
+| --- | --- | --- | --- |
+| `Equal == SelectSeq(<<10, 25, 30, 25>>, LAMBDA e : e = 25)` | `<<25, 25>>` | accepted, `e = 25` | accepted |
+| `Headed == SelectSeq(<<10, 25>>, LAMBDA e : e = Head(<<25>>))` | `<<25>>` | accepted | accepted |
+| `Direct == SelectSeq(<<10, 25, 30>>, LAMBDA e : e > 25)` | `<<30>>`, not `<<25>>` | `toolStub` at `>` (unit 6) | `<<30>>`, proved |
+| `Named == SelectSeq(<<10, 25, 30>>, Big)` with `Big(e) == e > 25` | `<<30>>` | `toolStub` at `>` | accepted |
+| `Sum == SelectSeq(<<10 + 15, 30>>, LAMBDA e : e = 25)` | `<<25>>` | `toolStub` at `+` (unit 1) | accepted |
+| `Through == SelectSeq(Tail(<<10, 25>>), LAMBDA e : e = 25)` | `<<25>>` | `toolStub` at `Nat` (unit 0) | accepted |
+| `Product == SelectSeq(<<10, 25>>, LAMBDA e : e * 1 = 25)` | `<<25>>` | `toolStub` at `*` (unit 3) | rejected at `*` |
+| `Own` in `SelectSeqOwnGt`, with its own `a > b == a = b` | `<<25>>` | accepted, `e = 25` | — |
+
+The Lean module proves `Direct`'s mixed value `<<30>>` and that it differs from
+the stub reading `<<25>>`, and it audits the transitive axioms of `check` and
+both results. The reference script has SANY accept both fixtures and reject
+redeclaring `>` while extending Naturals, and has TLC check every value in the
+table, including `Direct # <<25>>`.
+[Stub fixture](../../Silmaril/Logic/Temporal/TLA/DataElab/Sequences/Slices/Fixtures/SelectSeqStubs.tla) ·
+[Caller `>` fixture](../../Silmaril/Logic/Temporal/TLA/DataElab/Sequences/Slices/Fixtures/SelectSeqOwnGt.tla) ·
+[Lean controls](../../Silmaril/Logic/Temporal/TLA/DataElab/Sequences/Slices/SelectSeqTests.lean) ·
+[Pins and oracle](../../scripts/tla-sequence-slices/check.py) ·
+[Pinned Naturals](https://github.com/tlaplus/tlaplus/blob/bc1b506bdcad80bb518bf3776a9161c34ff0fc4c/tlatools/org.lamport.tlatools/src/tla2sany/StandardModules/Naturals.tla)
 
 ## Concatenation and SubSeq
 
@@ -332,8 +384,11 @@ Lowering goes through checked INSTANCE replay, so `Len`, `\o`, `Append`,
 qualified calls. The Naturals stubs stay primitives at their parsed IDs.
 `Seq`, a nested `SelectSeq` and unadmitted stubs such as `*` fail at their
 pinned IDs. The value is `Value.selectSeq` of the operand and the actual
-applied to a fresh element slot, as in `CheckedCall.eval`. The direct adapter
-and both `lowerState` profiles are unchanged.
+applied to a fresh element slot, as in `CheckedCall.eval`. Both `lowerState`
+profiles are unchanged. Their primitive test now calls the shared
+`Slices.naturalsStub` for its Naturals part. The direct adapter rejects the
+stubs instead of expanding them; see
+[Naturals tool stubs](#naturals-tool-stubs-in-the-direct-adapter).
 [Checked call](../../Silmaril/Logic/Temporal/TLA/DataElab/Sequences/SelectSeq/Defs.lean)
 
 | Law | Statement |
