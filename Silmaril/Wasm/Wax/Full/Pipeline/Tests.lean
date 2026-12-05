@@ -317,13 +317,19 @@ def hSrc (t1 t2 : String) (use : String) : String :=
 -- Same signature: accepted.
 #guard (compileWat {} .wax (hSrc "i32" "i32" "h();").toUTF8).toOption.isSome
 -- The exact report of an invalid combined output after every configuration type-checked
--- on its own: never decisive, in any mode (`reportedBeforeRefusal`).
-def undecidedStitch (detail : String) : String :=
+-- on its own: never decisive, in any mode (`reportedBeforeRefusal`). The reason differs
+-- with the owner plan: with it, selection follows upstream's owner runs and what is not
+-- shown is equality with upstream's stitched output; without it, owner-run selection
+-- itself is missing.
+def undecidedStitch (detail : String) (planned : Bool := true) : String :=
   "the combined output is invalid in a configuration (in a configuration of the conditionals: " ++
-  detail ++ ") after each configuration type-checked on its own; owner-run selection is not " ++
-  "implemented, so this is not decided (module lane)"
-def undecided {α : Type} (detail : String) : Except Error α → Bool
-  | .error (.unsupported "module" m) => m == undecidedStitch detail
+  detail ++ ") after each configuration type-checked on its own, " ++
+  (if planned then "with upstream's owner plan; the combined lowering is not shown to equal " ++
+      "upstream's stitched output (per-run stack and local state are not replayed), so this is not decided"
+   else "owner-run selection is not implemented, so this is not decided") ++ " (module lane)"
+def undecided {α : Type} (detail : String) (r : Except Error α) (planned : Bool := true) : Bool :=
+  match r with
+  | .error (.unsupported "module" m) => m == undecidedStitch detail planned
   | _ => false
 -- Different signatures, used outside the branches: each configuration type-checks on its
 -- own, and upstream rejects ("Type mismatch …, reachable when not $p"). That rejection
@@ -333,6 +339,10 @@ def undecided {α : Type} (detail : String) : Except Error α → Bool
 #guard undecided "function 1: type mismatch" (compileWat {} .wax (hSrc "i64" "i32" "let x = h(); 0;").toUTF8) &&
   undecided "function 1: type mismatch" (compileWat {} .plain (hSrc "i64" "i32" "let x = h(); 0;").toUTF8) &&
   undecided "function 1: type mismatch" (compile {} (hSrc "i64" "i32" "let x = h(); 0;").toUTF8)
+-- Outside the plan (a string condition), the same shape gives the unplanned reason.
+#guard undecided "function 1: type mismatch" (compileWat {} .wax
+    ("#[if(t = \"x\")]\n{ fn h() -> i64 { 1; } }\n#[else]\n{ fn h() -> i32 { 1; } }\n" ++
+     "#[export = \"f\"]\nfn f() -> i32 { let x = h(); 0; }\n").toUTF8) (planned := false)
 -- An alias standing for different types under a literal of that alias: the same gap.
 #guard undecided "function 0: type mismatch" (compileWat {} .wax
     "#[if(p)]\n{ type word = i64; }\n#[else]\n{ type word = i32; }\nfn f(n: word) -> word { n + 1; }\n".toUTF8)
@@ -731,9 +741,12 @@ def planLowered (src : String) : Option String := do
   (Wat.renderModule .wax t).toOption
 #guard firstConfigSelects primaryThen == some false
 #guard (planLowered primaryThen).map (·.splitOn "(local $y anyref)" |>.length) == some 2
+-- The refusal names the guard, not owner-run selection, which the plan did as upstream.
 #guard match compileWat {} .wax primaryThen.toUTF8 with
   | .error (.unsupported "module" m) => m ==
-    "the combined output, resolved in a configuration, differs from that configuration's own lowering; owner-run selection is not implemented (module lane)"
+    ("the combined output, built with upstream's owner plan, differs in a configuration from that " ++
+     "configuration's own lowering; the acceptance guard compares with isolated lowerings, not owner " ++
+     "runs, so it is not accepted (module lane)")
   | _ => false
 
 -- Fail-closed owner scopes (`Elab.Config.branchEnv`): in owner mode a statement branch

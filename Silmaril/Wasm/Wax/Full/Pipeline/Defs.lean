@@ -457,9 +457,16 @@ def lowerConditional (o : Options) (m : Module Loc) : Except Error Text.Module :
   -- Every rejection has come from a configuration typed on its own. The combined output
   -- is a different object: its failure in a configuration may come from a declaration
   -- selected otherwise than upstream's owner runs select it, so it is never decisive.
+  -- The reasons differ with the plan: without it, branch selection itself is the
+  -- heuristic's; with it, selection follows upstream's owner runs, and what is missing is
+  -- the per-run stack and local state, and an acceptance test against owner runs rather
+  -- than isolated lowerings.
+  let undecidedReason := if owners.isSome
+    then "with upstream's owner plan; the combined lowering is not shown to equal upstream's stitched output (per-run stack and local state are not replayed), so this is not decided"
+    else "owner-run selection is not implemented, so this is not decided"
   let commutes ← match checkStitchedCommuting o m vars lowered t with
     | .error (.typing msg) => throw (.unsupported "module"
-        s!"{stitchedInvalid} ({msg}) after each configuration type-checked on its own; owner-run selection is not implemented, so this is not decided (module lane)")
+        s!"{stitchedInvalid} ({msg}) after each configuration type-checked on its own, {undecidedReason} (module lane)")
     | .error e => throw e
     | .ok b => pure b
   -- A valid combined output is not a correctness claim either: the heuristic must admit
@@ -470,8 +477,9 @@ def lowerConditional (o : Options) (m : Module Loc) : Except Error Text.Module :
     throw (.unsupported "module"
       "a name is declared in several conditional branches, and the declaration each use selects may differ from upstream's owner runs; owner-run selection is not implemented (module lane)")
   unless commutes do
-    throw (.unsupported "module"
-      "the combined output, resolved in a configuration, differs from that configuration's own lowering; owner-run selection is not implemented (module lane)")
+    throw (.unsupported "module" (if owners.isSome
+      then "the combined output, built with upstream's owner plan, differs in a configuration from that configuration's own lowering; the acceptance guard compares with isolated lowerings, not owner runs, so it is not accepted (module lane)"
+      else "the combined output, resolved in a configuration, differs from that configuration's own lowering; owner-run selection is not implemented (module lane)"))
   return t
 
 /-- **Wax bytes → WebAssembly binary.** -/
