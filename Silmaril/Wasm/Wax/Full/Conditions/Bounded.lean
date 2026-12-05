@@ -56,10 +56,7 @@ private theorem andPartial_false_mem (xs : List Partial) (h : .known false ∈ x
     simp only [List.mem_cons] at h
     cases x with
     | unknown =>
-      simp only [andPartial]
-      cases andPartial xs with
-      | unknown => exact ih h
-      | known b => cases b <;> simp_all
+      simpa [andPartial, ih h]
     | known b =>
       cases b with
       | false => simp [andPartial]
@@ -73,10 +70,7 @@ private theorem orPartial_true_mem (xs : List Partial) (h : .known true ∈ xs) 
     simp only [List.mem_cons] at h
     cases x with
     | unknown =>
-      simp only [orPartial]
-      cases orPartial xs with
-      | unknown => exact ih h
-      | known b => cases b <;> simp_all
+      simpa [orPartial, ih h]
     | known b =>
       cases b with
       | false => exact ih h
