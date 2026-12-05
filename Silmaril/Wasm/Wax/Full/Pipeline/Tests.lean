@@ -340,6 +340,55 @@ def hSrc (t1 t2 : String) (use : String) : String :=
         compileWat {} .plain "#[if(p)]\n{ #![feature = \"custom-descriptors\"] }\nfn f() {}\n".toUTF8].all fun
   | .error (.typing m) => (m.splitOn "must appear at the top level, not inside a conditional").length == 2
   | _ => false
+-- The check runs on the specialized module, as upstream's (`apply_declared_features`
+-- at typing, after `-D`): a branch `-D` selects is spliced in, so its annotation is a
+-- top-level one and applies; a dropped branch is gone. Compared with `wax` v0.3.0.
+def nameInBranch : String := "#[if(p)]\n{ #![module = \"x\"] }\nfn f() {}\n"
+#guard (compileWat { defines := [("p", .bool true)] } .plain nameInBranch.toUTF8).toOption ==
+  some "(module $x (func $f))\n"
+#guard (compileWat { defines := [("p", .bool false)] } .plain nameInBranch.toUTF8).toOption ==
+  some "(func $f)\n"
+-- A selected feature declaration is applied, so an unknown name is reported as such.
+#guard match compileWat { defines := [("p", .bool true)] } .wax
+    "#[if(p)]\n{ #![feature = \"stack-switching\"] }\nfn f() {}\n".toUTF8 with
+  | .error (.typing m) => m.startsWith "Unknown feature 'stack-switching'"
+  | _ => false
+-- Contradictory and nested guards: fully resolved, the inner branch is dropped (`-D p`)
+-- or the outer one is (`-D p=false`); left open, the misplacement is reported, also with
+-- only an unrelated variable defined, and with only the outer one (`-D p`) for `q`.
+def contraName : String := "#[if(p)]\n{ #[if(not(p))]\n{ #![module = \"x\"] } }\nfn f() {}\n"
+def nestedName : String := "#[if(p)]\n{ #[if(q)]\n{ #![module = \"x\"] } }\nfn f() {}\n"
+def misplaced : Except Error String → Bool
+  | .error (.typing m) => (m.splitOn "must appear at the top level, not inside a conditional").length == 2
+  | _ => false
+#guard [true, false].all fun b =>
+  (compileWat { defines := [("p", .bool b)] } .plain contraName.toUTF8).toOption == some "(func $f)\n"
+#guard [({} : Options), { defines := [("q", .bool true)] }].all fun o =>
+  misplaced (compileWat o .wax contraName.toUTF8)
+#guard misplaced (compileWat { defines := [("p", .bool true)] } .wax nestedName.toUTF8)
+#guard (compileWat { defines := [("p", .bool true), ("q", .bool true)] } .plain nestedName.toUTF8).toOption ==
+  some "(module $x (func $f))\n"
+-- The misplacement comes before a type error elsewhere, earlier or later in the source.
+#guard ["#[if(p)]\n{ #![module = \"x\"] }\nfn f() -> i32 { 1.5; }\n",
+        "fn f() -> i32 { 1.5; }\n#[if(p)]\n{ #![module = \"x\"] }\n"].all fun src =>
+  misplaced (compileWat {} .wax src.toUTF8) && misplaced (compile {} src.toUTF8 |>.map hex)
+-- In-order segments may use an earlier imported or defined global, top level or in a
+-- branch (`wax` v0.3.0 accepts; `-f wasm` byte-identical with `-D p` and `-D p=false`).
+def segInOrder : String :=
+  "import \"env\" const base: i32;\nmemory m: i32 [1];\nconst off: i32 = 8;\n" ++
+  "data d0 @ m[base] = \"xy\";\n#[if(p)] { data d1 @ m[off] = \"ab\"; }\n" ++
+  "#[else] { data d1 @ m[base] = \"cd\"; }\nfn a() {}\ntable t: &?func [4];\n" ++
+  "#[if(p)] { elem e: &?func @ t[off] = [a]; }\n"
+#guard (compileWat {} .wax segInOrder.toUTF8).toOption.isSome
+#guard [true, false].all fun b => (compile { defines := [("p", .bool b)] } segInOrder.toUTF8).toOption.isSome
+-- A global defined in the branch before the segment is in scope; after it, unbound.
+#guard (compileWat {} .wax ("import \"env\" const base: i32;\nmemory m: i32 [1];\n" ++
+  "#[if(p)] { const off: i32 = 8; data d1 @ m[off] = \"ab\"; }\n#[else] { data d1 @ m[base] = \"cd\"; }\n").toUTF8).toOption.isSome
+#guard match compileWat {} .wax
+    "memory m: i32 [1];\n#[if(p)] { data d1 @ m[off] = \"ab\"; const off: i32 = 8; }\n".toUTF8 with
+  | .error (.typing _) => true
+  | _ => false
+
 -- An anonymous `_ = e` (a drop) in a branch binds nothing and is allowed (upstream's
 -- `check_let_in_conditionals`): `(@if $a (@then i32.add) (@else drop))`.
 #guard match compileWat {} .wax
