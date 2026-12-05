@@ -13,7 +13,12 @@ public meta import Lean
 /-! `SelectSeq` calls whose operand composes the mixed profile's pinned `\o`,
 `SubSeq`, `Len`, `Append`, `Head` and `Tail`, checked by
 `Sequences.SelectSeq.checkMixed` from the parsed fixture. The operand and
-actual are lowered with the mixed profile's Naturals signature and resolver. -/
+actual are lowered with the mixed profile's Naturals signature and resolver.
+
+The stub controls check, on `Fixtures/SelectSeqStubs.tla`, that the
+empty-signature `Sequences.SelectSeq.check` rejects every parsed Naturals tool
+stub it reaches, by binding identity, and still accepts equality-only calls and
+a caller's own `>`. -/
 
 namespace Silmaril.Logic.Temporal.TLA.DataElab.SequenceSelectSeqSource
 
@@ -98,8 +103,9 @@ private def quoteCall (call : MixedCall) : TermElabM Lean.Expr := do
   return mkAppN (mkConst ``Sequences.SelectSeq.MixedCall.mk) #[toExpr call.site, ← quoteTerm call.input,
     toExpr call.elementSlot, ← quoteTerm call.test, scope, scope]
 
-private def emit (name : String) : TermElabM Lean.Expr := do
-  let checked ← resolveFixture (← fixture)
+private def emit (name : String) (source : TermElabM Surface.Module := fixture) :
+    TermElabM Lean.Expr := do
+  let checked ← resolveFixture (← source)
   match ← callOf checked name with
   | .ok call =>
     let unit ← unitOf checked name
@@ -109,6 +115,36 @@ private def emit (name : String) : TermElabM Lean.Expr := do
   | .error error => throwError "{name}: {reprStr error}"
 
 private def pinned (unit : Nat) : BindingId := .declared ⟨Sequences.sequencesId, [.unit unit]⟩
+
+private def stub (unit : Nat) : BindingId := .declared ⟨Sequences.naturalsId, [.unit unit]⟩
+
+private def stubsFixture : TermElabM Surface.Module := parse (include_str "Fixtures/SelectSeqStubs.tla")
+
+/-- The empty-signature `check` on a root definition, resolved as `resolveFixture` does. -/
+private def legacyOf (source : Surface.Module) (name : String) (sources : Registry := [])
+    (links : ImportMap := imports) : TermElabM (Except Sequences.SelectSeq.Diagnostic Sequences.SelectSeq.CheckedCall) := do
+  let unit ← unitOf (← resolveFixture source sources links) name
+  let pinned ← standards
+  return check pinned.naturals pinned.sequences ((root, .parsed source links) :: sources) root unit 64
+
+private def expectStub (source : Surface.Module) (name : String) (expected : BindingId) :
+    TermElabM Unit := do
+  match ← legacyOf source name with
+  | .error (.toolStub _ rejected) =>
+    unless rejected == expected do throwError "{name} rejected {reprStr rejected}"
+  | .error error => throwError "{name} failed with {reprStr error}"
+  | .ok call => throwError "{name} expanded a Naturals stub: {reprStr call.test}"
+
+/-- An accepted legacy call whose actual is `e = 25` at the element slot. -/
+private def expectEquality (result : Except Sequences.SelectSeq.Diagnostic Sequences.SelectSeq.CheckedCall)
+    (name : String) : TermElabM Sequences.SelectSeq.CheckedCall := do
+  match result with
+  | .ok call =>
+    let .eq false (.witness slot) (.numeral 25) := call.test
+      | throwError "{name}: unexpected predicate {reprStr call.test}"
+    unless slot == call.elementSlot do throwError "{name}: predicate ignores the element"
+    return call
+  | .error error => throwError "{name} was rejected: {reprStr error}"
 
 private def expectLowering (checked : Checked) (name : String) (expected : BindingId) :
     TermElabM Unit := do
@@ -131,21 +167,23 @@ run_cmd Elab.Command.liftTermElabM do
       unless rejected == pinned 8 do throwError "lowerState rejected {reprStr rejected}"
     | _ => throwError "lowerState accepted SelectSeq in profile {reprStr profile}"
   -- The predicate's Naturals call is the parsed `>` primitive. The empty-signature
-  -- adapter expands the same call from the pinned tool stub `a > b == a = b`.
+  -- adapter rejects the same call at the pinned stub instead of expanding
+  -- `a > b == a = b`; the stub controls below cover it in detail.
   let .ok call ← callOf checked "SliceSelect" | throwError "SliceSelect was rejected"
   let .external gt 2 _ [.witness slot, .numeral 25] := call.test
     | throwError "unexpected mixed predicate {reprStr call.test}"
   unless gt == .declared ⟨Sequences.naturalsId, [.unit 6]⟩ && slot == call.elementSlot do
     throwError "the mixed predicate did not call the Naturals > primitive"
+  let gt := stub 6
   let pinnedStandards ← standards
   let adapterSource ← parse ("---- MODULE Adapter ----\nEXTENDS Naturals, Sequences\n" ++
     "Out == SelectSeq(<<10, 20, 30>>, LAMBDA e : e > 25)\n====")
   match check pinnedStandards.naturals pinnedStandards.sequences
       [(root, .parsed adapterSource imports)] root 0 64 with
-  | .ok adapter =>
-    let .eq false (.witness _) (.numeral 25) := adapter.test
-      | throwError "unexpected adapter predicate {reprStr adapter.test}"
+  | .error (.toolStub _ stub) =>
+    unless stub == gt do throwError "adapter rejected {reprStr stub}"
   | .error error => throwError "adapter: {reprStr error}"
+  | .ok adapter => throwError "adapter expanded the > stub to {reprStr adapter.test}"
   -- A module named Sequences under another identity does not supply SelectSeq.
   let decoyId : ModuleId := "fixture/decoy/Sequences"
   let decoy ← parse "---- MODULE Sequences ----\nSelectSeq(s, Test(_)) == << >>\n===="
@@ -192,6 +230,58 @@ run_cmd Elab.Command.liftTermElabM do
   logInfo ("Mixed SelectSeq origin, withheld declarations, endpoint shape, predicate primitive " ++
     "and malformed-actual controls passed")
 
+-- The empty-signature `check` never expands a parsed Naturals tool stub. It
+-- rejects a stub by binding identity, reached directly or transitively, in the
+-- operand or the actual, and keeps calls that need no Naturals declaration.
+run_cmd Elab.Command.liftTermElabM do
+  let stubs ← stubsFixture
+  -- Equality-only calls are unchanged: literals, `=` and the pinned `Head`, whose body uses no stub.
+  let equal ← expectEquality (← legacyOf stubs "Equal") "Equal"
+  let .tuple _ [.numeral 10, .numeral 25, .numeral 30, .numeral 25] := equal.input
+    | throwError "Equal: unexpected operand {reprStr equal.input}"
+  let .ok headed ← legacyOf stubs "Headed" | throwError "Headed was rejected"
+  let .eq false (.witness slot) (.index _ (.tuple _ [.numeral 25]) (.numeral 1)) := headed.test
+    | throwError "Headed: unexpected predicate {reprStr headed.test}"
+  unless slot == headed.elementSlot do throwError "Headed: predicate ignores the element"
+  -- The previous behavior lowered `e > 25` to `e = 25` from `a > b == a = b`.
+  expectStub stubs "Direct" (stub 6)
+  -- Through the caller's `Big(e) == e > 25`.
+  expectStub stubs "Named" (stub 6)
+  -- In the operand: `10 + 15` would expand `a + b == {a, b}`.
+  expectStub stubs "Sum" (stub 1)
+  -- Through the pinned `Tail` body: its bound's `Len` reaches `Nat` first.
+  expectStub stubs "Through" (stub 0)
+  -- `*`, which the mixed profile does not admit either.
+  expectStub stubs "Product" (stub 3)
+  -- The mixed call keeps the same comparisons and sums as Naturals primitives.
+  let checked ← resolveFixture stubs
+  for name in ["Equal", "Headed", "Direct", "Named", "Sum", "Through"] do
+    let .ok _ ← callOf checked name | throwError "checkMixed rejected {name}"
+  expectLowering checked "Product" (stub 3)
+  -- A caller's own `>` is not a stub: it expands from the caller's body.
+  let own ← parse (include_str "Fixtures/SelectSeqOwnGt.tla")
+  let _ ← expectEquality (← legacyOf own "Own" [] [("Sequences", Sequences.sequencesId)]) "Own"
+  -- Neither is a decoy module named Naturals under another identity.
+  let decoyId : ModuleId := "fixture/decoy/Naturals"
+  let decoy ← parse "---- MODULE Naturals ----\na > b == a = b\n===="
+  let decoyRoot ← parse ("---- MODULE DecoyNaturals ----\nEXTENDS Naturals, Sequences\n" ++
+    "Out == SelectSeq(<<10, 25, 30>>, LAMBDA e : e > 25)\n====")
+  let _ ← expectEquality (← legacyOf decoyRoot "Out" [(decoyId, .parsed decoy [])]
+    [("Naturals", decoyId), ("Sequences", Sequences.sequencesId)]) "decoy Naturals"
+  -- A qualified stub through a named INSTANCE of the attested Naturals stays
+  -- outside the legacy profile; an unnamed INSTANCE reaches the stub itself.
+  let instanced ← parse ("---- MODULE Instanced ----\nEXTENDS Sequences\nN == INSTANCE Naturals\n" ++
+    "Out == SelectSeq(<<10, 25, 30>>, LAMBDA e : N!>(e, 25))\n====")
+  let .error (.lowering ⟨_, .unsupported .proofOrQualifiedReference⟩) ← legacyOf instanced "Out"
+    | throwError "a qualified Naturals stub was not rejected as qualified"
+  let unnamed ← parse ("---- MODULE Unnamed ----\nEXTENDS Sequences\nINSTANCE Naturals\n" ++
+    "Out == SelectSeq(<<10, 25, 30>>, LAMBDA e : e > 25)\n====")
+  let .error (.toolStub _ rejected) ← legacyOf unnamed "Out" [] imports
+    | throwError "an unnamed INSTANCE expanded the > stub"
+  unless rejected == stub 6 do throwError "the unnamed INSTANCE rejected {reprStr rejected}"
+  logInfo ("Legacy SelectSeq stub rejection, equality compatibility and caller/decoy " ++
+    "controls passed")
+
 end
 
 private def sliceSelect : MixedCall := by_elab emit "SliceSelect"
@@ -203,6 +293,7 @@ private def notSequence : MixedCall := by_elab emit "NotSequence"
 private def nonBoolean : MixedCall := by_elab emit "NonBoolean"
 private def dropped : MixedCall := by_elab emit "Dropped"
 private def window : MixedCall := by_elab emit "Window"
+private def directSelect : MixedCall := by_elab emit "Direct" stubsFixture
 
 universe u
 
@@ -468,13 +559,33 @@ private theorem parsed_window_empty (hx : valuation.flexible xId = .tuple []) :
   rw [window.eval_of_denotes policy collection valuation (fun _ => false) empty
     (nil_test (window.evalTest policy collection valuation)), List.filter_nil]
 
+/-! ### The old stub reading
+
+`SelectSeq(<<10, 25, 30>>, LAMBDA e : e > 25)` is `<<30>>` in the mixed call,
+as in pinned TLC. The tool-stub expansion `e = 25` would give `<<25>>`. -/
+
+private theorem stub_direct_mixed :
+    directSelect.eval policy collection valuation = some (ints [30]) := by
+  rw [directSelect.eval_of_denotes policy collection valuation (below policy 25)
+    (denotes_ints policy collection valuation [10, 25, 30])
+    (fun x _ => eval_gt_witness policy collection valuation 0 25 x)]
+  simp [ints, below_integer]
+
+private theorem stub_direct_not_stub_reading :
+    directSelect.eval policy collection valuation ≠ some (ints [25]) := by
+  rw [stub_direct_mixed]
+  intro h
+  have := Graph.tuple_injective (Value.function_injective (Option.some.inj h))
+  simp [Value.integer_injective.eq_iff] at this
+
 open Lean in
 run_cmd do
   let declarations := [``Sequences.SelectSeq.checkMixed, ``Sequences.SelectSeq.MixedCall.eval_eq_reference, ``Sequences.SelectSeq.MixedCall.eval_of_denotes,
     ``Sequences.SelectSeq.MixedCall.eval_of_nonsequence, ``Sequences.SelectSeq.MixedCall.eval_of_nonboolean, ``Sequences.SelectSeq.CheckedCall.eval_eq_reference,
     ``parsed_slice_select, ``parsed_append_select, ``parsed_tail_select, ``qualified_select_eq,
     ``parsed_empty_window, ``parsed_not_sequence, ``parsed_non_boolean, ``parsed_dropped,
-    ``parsed_window, ``parsed_window_empty]
+    ``parsed_window, ``parsed_window_empty, ``Sequences.SelectSeq.check, ``stub_direct_mixed,
+    ``stub_direct_not_stub_reading]
   for name in declarations do
     let axioms ← collectAxioms name
     unless axioms.all (· ∈ [``propext, ``Classical.choice, ``Quot.sound]) do

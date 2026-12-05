@@ -762,9 +762,27 @@ def subOracle (a b : RefType) : Bool :=
 #guard compile "a" [("x", .i32)] [.i32] [get "x",
     e (.tryTable none ⟨[⟨(none, .i32), l⟩], [.i32]⟩ [] (blk [e (.binOp ⟨.add, l⟩ (e .hole) (int "1"))]))] ==
   "elab error: a `try` with block parameters is not elaborated yet (control lane)"
--- B2. Inferring the result of a structured `try` (`trycatch_inference`).
+-- B2. A structured `try` with omitted results as a function's trailing value takes the
+-- function's result (`block_contents` routes it through `check_instruction`); this is
+-- `wax` v0.3.0's WAT for `fn a(k: i32) -> i32 { try { k; } catch { e0 => { 0; } } }`.
+-- Inferring it elsewhere (`trycatch_inference`) is still open: see the next guard.
 #guard compile "a" [("k", .i32)] [.i32]
-    [e (.tryCatch none (ft []) (blk [get "k"]) [arm (some "e0") false [int "0"]])] ==
+    [e (.tryCatch none (ft []) (blk [get "k"]) [arm (some "e0") false [int "0"]])] == golden "
+(func $a (param $k i32) (result i32)
+  block $join (result i32)
+    block $catch
+      try_table (result i32)
+        (catch $e0 $catch)
+        local.get $k
+      end
+      br $join
+    end
+    i32.const 0
+  end
+)"
+#guard compile "a" [("k", .i32)] [.i32]
+    [e (.let_ [(some (id "x"), none)] (some (e (.tryCatch none (ft []) (blk [get "k"]) [arm (some "e0") false [int "0"]])))),
+     get "x"] ==
   "elab error: not elaborated yet: inferring the result of a structured `try` (trycatch_inference); annotate it"
 -- B3. Subtyping between declared types, without the gc lane's relation (`noGC`: no
 -- `RefOps` and no `sharedRefSub`). Once the registry wires `refs := GC.refOps`, the lane
@@ -806,9 +824,12 @@ def subOracle (a b : RefType) : Bool :=
 -- A continuation type is only below `cont`: decided here, without the gc lane.
 #guard compile "a" [("c", ref "k0")] [.i32] [meth (get "c") "resume_throw_ref" [get "c"]] ==
   "elab error: This expression has type '&k0' but is expected to have type '&?exn'."
--- Block parameters (control lane).
-#guard compile "a" [] [] [e (.tryTable none ⟨[⟨(none, .i32), l⟩], []⟩ [] (blk []))] ==
+-- Block parameters (control lane). The statement takes its arguments off the stack
+-- first (`Elab.seqWith`), so with an empty stack that is the error.
+#guard compile "a" [] [] [int "1", e (.tryTable none ⟨[⟨(none, .i32), l⟩], []⟩ [] (blk []))] ==
   "elab error: a `try` with block parameters is not elaborated yet (control lane)"
+#guard compile "a" [] [] [e (.tryTable none ⟨[⟨(none, .i32), l⟩], []⟩ [] (blk []))] ==
+  "elab error: Expecting 1 argument(s) from the stack, but there are 0."
 
 /-! ## A catch into a block whose result is being inferred
 

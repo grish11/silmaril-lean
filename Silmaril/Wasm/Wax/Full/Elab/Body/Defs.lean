@@ -44,6 +44,11 @@ partial def elabWith (cfg : Config) (i : Instr Loc) : ElabM TypedInstr := do
   | .float s => return mk (.float s) #[← fresh (Literal.floatType s)]
   | .char c => return mk (.char c) #[← fresh (.valtype i32)]
   | .nop => return mk .nop #[]
+  | .hole => do
+    -- A hole stands for a value its statement took off the stack (`Elab.seqWith`).
+    match ← takeHole loc with
+    | some c => return mk .hole #[c]
+    | none => fail loc "Expecting 1 value(s) from the stack, but there are 0."
   | .binOp op a b => do
     let a' ← elabWith cfg a
     let b' ← elabWith cfg b
@@ -159,7 +164,10 @@ partial def elabCheckedWith (cfg : Config) (e : IValType) (i : Instr Loc) : Elab
 /-- The hooks of this dispatcher. -/
 partial def mkHooks (cfg : Config) : Hooks :=
   { elabInstr := elabWith cfg, elabSeq := elabSeqWith cfg, refs := cfg.refs
-    elabChecked := elabCheckedWith cfg }
+    elabChecked := elabCheckedWith cfg
+    elabSeqAt := fun r body => seqWith (elabWith cfg) body (r.map (·, elabCheckedWith cfg))
+    elabSeqFrom := fun entry r body =>
+      seqWith (elabWith cfg) body (r.map (·, elabCheckedWith cfg)) (initial := entry) }
 
 /-- A statement sequence in a fresh scope, with this dispatcher (`seqWith`). -/
 partial def elabSeqWith (cfg : Config) (body : List (Instr Loc)) :
@@ -178,8 +186,12 @@ def elabFuncWith (cfg : Config) (params : List (Option Ident × ValType)) (resul
   let rets ← results.mapM fun r => do fresh (.valtype (← resolveValType loc r))
   modify fun s => { s with returns := rets.toArray }
   -- The body's label (`fn f() -> t 'f: { … }`) is a branch target delivering the results.
+  -- A single result is the expected type of a trailing construction or block.
+  let single ← match results with
+    | [r] => some <$> resolveValType loc r
+    | _ => pure none
   let ((body', stack, reach), _) ← withLabel (label.map (·.desc)) (some rets.toArray) do
-    elabSeqWith cfg body
+    (mkHooks cfg).elabSeqAt single body
   if reach then
     unless stack.size == results.length do
       fail loc s!"the body leaves {stack.size} values, the function returns {results.length}"

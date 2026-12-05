@@ -280,6 +280,17 @@ private theorem instantiatesAt_eval {slot : Nat} {element inst body : Term signa
       exact closedMatch_eval ops B external valuation target element element checked.1 w' w)
     (fun _ member => nomatch member)
 
+/-- A copy compared at the empty set evaluates like the original in an
+environment of empty sets, because the empty set is then the slot's value. -/
+private theorem renamed_eval {slot : Nat} {copy part : Term signature}
+    (checked : instantiatesAt slot (.enum []) copy part = true) :
+    copy.eval ops B external valuation (fun _ => (Operations.base ops).enum []) target =
+      part.eval ops B external valuation (fun _ => (Operations.base ops).enum []) target := by
+  rw [instantiatesAt_eval ops B external valuation target checked]
+  refine congrArg (fun w => part.eval ops B external valuation w target) ?_
+  funext i
+  by_cases h : i = slot <;> simp [withWitness, h, Term.eval, Term.evalList]
+
 end Instantiation
 
 section Freshness
@@ -600,6 +611,41 @@ public theorem exact_sound {V : Type u} {obligation : Obligation}
           · exact isTrue
           · exact absurd (isFalse ▸ bodyHolds) model.booleans.not_holds_false)
     exact (holds_update freshGoal valuation value).mp goalHolds
+  | «have» antecedent fact reduced _ _ _ _ slot left right goalEq antecedentEq reducedEq
+      booleanAntecedent provedFact provedReduced =>
+    intro valuation assumptions hypotheses
+    unfold Obligation.Valid at provedFact provedReduced
+    simp only [Obligation.withContext_assumptions, Obligation.withContext_hypotheses,
+      Obligation.withContext_goal] at provedFact provedReduced
+    let empty : Nat → V := fun _ => (Operations.base (fragment := .core) model.operations).enum []
+    unfold Proposition.holds CheckedExpr.eval
+    rw [goalEq]
+    simp only [Term.eval]
+    rcases booleanValued_eval model.operations model.booleans _ left booleanAntecedent valuation
+      empty valuation.flexible with isTrue | isFalse
+    · -- The antecedent holds, so the fact does, and then the reduced goal.
+      have factHolds := provedFact valuation assumptions (fun hypothesis member => by
+        rcases List.mem_append.mp member with member | member
+        · exact hypotheses hypothesis member
+        rw [List.mem_singleton] at member
+        subst member
+        show antecedent.holds model valuation
+        unfold Proposition.holds CheckedExpr.eval
+        rw [renamed_eval model.operations model.booleans _ valuation _ antecedentEq]
+        exact isTrue)
+      have reducedHolds := provedReduced valuation assumptions (fun hypothesis member => by
+        rcases List.mem_append.mp member with member | member
+        · exact hypotheses hypothesis member
+        rw [List.mem_singleton] at member
+        subst member
+        exact factHolds)
+      unfold Proposition.holds CheckedExpr.eval at reducedHolds
+      rw [renamed_eval model.operations model.booleans _ valuation _ reducedEq] at reducedHolds
+      rw [reducedHolds]
+      simp [Logic.eval]
+    · -- A false antecedent makes the implication true.
+      rw [isFalse]
+      simp [Logic.eval]
   | witness membership instantiated _ _ slot element domain body goalEq membershipEq instantiates
       provedDomain provedInstance =>
     intro valuation assumptions hypotheses

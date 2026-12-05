@@ -107,6 +107,12 @@ structure State where
   non-null reference) and not yet assigned (`initialized_locals`). Assignments inside a
   block do not outlive it, as in WebAssembly's local initialization. -/
   uninit : List Cell := []
+  /-- The stack values the holes `_` of the current statement stand for, each with the
+  source location of its hole, in emission order (`with_holes`). -/
+  holes : List (Loc × Cell) := []
+  /-- The values a statement-level block with parameters took off the stack, for the
+  block to check against its parameter types. -/
+  blockArgs : Array Cell := #[]
   deriving Inhabited
 
 abbrev ElabM := ReaderT ModuleEnv (StateT State (Except Diag))

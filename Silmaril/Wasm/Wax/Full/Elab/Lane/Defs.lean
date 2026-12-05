@@ -92,6 +92,19 @@ structure Hooks where
   may use the expected type (for example to name an omitted struct type); otherwise the
   instruction is elaborated and then checked with `checkWith`. -/
   elabChecked : IValType → Instr Loc → ElabM TypedInstr := fun _ _ => throw ⟨⟨0, 0⟩, "elabChecked not wired"⟩
+  /-- `elabSeq` for a body whose single result type is known (`block_contents`): when
+  the statements before it leave nothing, a trailing construction or parameterless
+  block is elaborated in check position against that type (`classifyTrailing`). -/
+  elabSeqAt : Option IValType → List (Instr Loc) → ElabM (List TypedInstr × Array Cell × Bool) :=
+    fun _ => elabSeq
+  /-- `elabSeqAt` for a body entered with values on the stack (block parameters, a
+  handler's payload): the statements' holes can take them, and the values left at the
+  end include those not taken. -/
+  elabSeqFrom : Array Cell → Option IValType → List (Instr Loc) →
+      ElabM (List TypedInstr × Array Cell × Bool) :=
+    fun entry r body => do
+      let (out, stack, reach) ← elabSeqAt r body
+      return (out, entry ++ stack, reach)
 
 instance : Inhabited Hooks :=
   ⟨{ elabInstr := fun _ => throw default, elabSeq := fun _ => throw default }⟩
@@ -190,21 +203,156 @@ def withLabel {α : Type} (name : Option String) (targets : Option (Array Cell))
   modify fun s => { s with labels := s.labels.tail, locals := saved }
   return (r, info)
 
+/-- `classify_trailing`: whether a block's trailing instruction takes the block's single
+result type as its expected type. Upstream classifies it as needing the context (a
+construction whose type the context pins: a struct, an array, a string, a cast `null`)
+or as resolving its own type (a nested block without parameters); either qualifies. -/
+def classifyTrailing : InstrDesc Loc → Bool
+  | .struct .. | .structDesc .. | .structDefaultDesc _ | .structDefault _ | .array .. | .arrayDefault ..
+  | .arrayFixed .. | .arraySegment .. | .string .. => true
+  | .if_ _ typ .. | .block _ typ _ | .loop _ typ _ | .tryTable _ typ .. | .try_ _ typ .. | .tryCatch _ typ .. =>
+    typ.params.isEmpty
+  | .cast e _ => isNullInit e
+  -- A `select` qualifies when a branch needs the context; it has no check mode of its
+  -- own, so elaborating it in check position is the same as checking it afterwards.
+  | _ => false
+where
+  isNullInit : Instr Loc → Bool
+    | .mk .null _ _ => true
+    | .mk (.cast e _) _ _ => isNullInit e
+    | _ => false
+
+/-! ## Stack holes (`count_holes`, `with_holes`)
+
+A hole `_` stands for a value left on the stack by the statements before it. A statement
+with `n` holes takes the top `n` values, the first hole the deepest. Holes are matched to
+values in emission order, and no instruction may be emitted before a hole of the same
+statement (`before_hole`), since it would sit above the hole's value. Holes inside a
+nested block, `while`, `dispatch` or `match` belong to that construct's own statements. -/
+
+/-- The emission events of an operand tree, in order: `(true, loc)` for a hole (an
+ascribed hole `_ as t` emits nothing either), `(false, loc)` for an emitted
+instruction. Only the operand positions `count_holes` descends into are walked. -/
+partial def holeEvents (i : Instr Loc) : List (Bool × Loc) :=
+  match i.desc with
+  | .hole => [(true, i.info)]
+  | .cast ⟨.hole, l, _⟩ (.ascribed _) => [(true, l)]
+  | d => (children d).flatMap holeEvents ++ [(false, i.info)]
+where
+  /-- Operands in emission order: a call's callee and a descriptor are emitted last;
+  `select` emits its condition last. -/
+  children : InstrDesc Loc → List (Instr Loc)
+    | .binOp _ a b | .arrayGet a b | .array _ a b | .arraySegment _ _ a b => [a, b]
+    | .arraySet a b c => [a, b, c]
+    | .call f args | .tailCall f args => args ++ [f]
+    | .if_ _ _ c _ _ => [c]
+    | .let_ _ (some v) | .set _ _ v | .tee _ v | .labelled _ v | .unOp _ v | .cast v _
+    | .test v _ | .nonNull v | .br _ (some v) | .brIf _ v | .on v _ | .brTable _ v
+    | .brOnNull _ v | .brOnNonNull _ v | .brOnCast _ _ v | .brOnCastFail _ _ v
+    | .arrayDefault _ v | .throwRef v | .contNew _ v | .return_ (some v)
+    | .structDefaultDesc v | .getDescriptor v | .structGet v _ => [v]
+    | .castDesc a _ b | .brOnCastDescEq _ _ a b | .brOnCastDescEqFail _ _ a b
+    | .structSet a _ b => [a, b]
+    | .struct _ fs => fs.filterMap (·.2)
+    | .structDesc d fs => fs.filterMap (·.2) ++ [d]
+    | .sequence l | .arrayFixed _ l | .contBind _ _ l | .suspend _ l | .resume _ _ l
+    | .resumeThrow _ _ _ l | .resumeThrowRef _ _ l | .switch _ _ l | .throw _ l => l
+    | .select c a b => [a, b, c]
+    | _ => []
+
+/-- The parameter count of a block-like statement, which takes its arguments off the
+stack. -/
+def blockParams : InstrDesc Loc → Nat
+  | .block _ t _ | .loop _ t _ | .if_ _ t .. | .tryTable _ t .. | .try_ _ t .. | .tryCatch _ t .. =>
+    t.params.length
+  | _ => 0
+
+/-- `count_holes`. -/
+def countHoles (i : Instr Loc) : Nat := ((holeEvents i).filter (·.1)).length
+
+/-- The emitted instruction that precedes a hole of the statement (`before_hole`). -/
+def beforeHole (i : Instr Loc) : Option Loc :=
+  let ev := holeEvents i
+  match ev.findIdx? (!·.1) with
+  | some k => if (ev.drop k).any (·.1) then some ev[k]!.2 else none
+  | none => none
+
+/-- The stack value a hole at `loc` stands for (`pop_parameter`): the one assigned to
+its location, else the next one (holes written without distinct locations). -/
+def takeHole (loc : Loc) : ElabM (Option Cell) := do
+  let hs := (← get).holes
+  let k? := hs.findIdx? (·.1 == loc) <|> (if hs.isEmpty then none else some 0)
+  match k? with
+  | some k =>
+    modify fun s => { s with holes := hs.eraseIdx k }
+    return some hs[k]!.2
+  | none => return none
+
 /-- A statement sequence in a fresh scope, parameterized by the instruction elaborator:
 the typed statements, the values left at the end, and whether the end is reachable.
-Values of statements after the code became unreachable are not part of the stack. -/
-def seqWith (recur : Instr Loc → ElabM TypedInstr) (body : List (Instr Loc)) :
+Values of statements after the code became unreachable are not part of the stack.
+
+With `trailing := some (t, checked)`, the last statement is elaborated with `checked`
+(check position against `t`) when the stack is empty and reachable before it and it
+qualifies (`classifyTrailing`), as upstream's `block_contents` does. -/
+def seqWith (recur : Instr Loc → ElabM TypedInstr) (body : List (Instr Loc))
+    (trailing : Option (IValType × (IValType → Instr Loc → ElabM TypedInstr)) := none)
+    (initial : Array Cell := #[]) :
     ElabM (List TypedInstr × Array Cell × Bool) := do
   let saved := (← get).locals
   let savedUninit := (← get).uninit
+  let savedHoles := (← get).holes
   modify fun s => { s with reachable := true }
   let mut out := #[]
-  let mut stack := #[]
-  for j in body do
-    let j' ← recur j
+  let mut stack := initial
+  let n := body.length
+  for (j, k) in body.zipIdx do
+    -- Whether this is the trailing value-producer, decided on the stack before it.
+    let checkedHere := k + 1 == n && stack.isEmpty && (← get).reachable && classifyTrailing j.desc
+    -- `with_holes`: the statement's holes take the top of the stack.
+    let h := countHoles j
+    let mut taken : Array Cell := #[]
+    if h > 0 then
+      if let some l := beforeHole j then fail l "This expression occurs before a hole `_`."
+      if stack.size ≥ h then
+        taken := stack.extract (stack.size - h) stack.size
+        stack := stack.extract 0 (stack.size - h)
+      else if (← get).reachable then
+        fail j.info s!"Expecting {h} value(s) from the stack, but there are {stack.size}."
+      else
+        -- Below an unreachable point the stack is polymorphic: missing values are fresh.
+        let mut missing := #[]
+        for _ in [0:h - stack.size] do missing := missing.push (← fresh .unknown)
+        taken := missing ++ stack
+        stack := #[]
+    let locs := (holeEvents j).filterMap fun (b, l) => if b then some l else none
+    -- A block with parameters takes its arguments off the stack, below its holes'.
+    let p := blockParams j.desc
+    let mut args : Array Cell := #[]
+    if p > 0 then
+      if stack.size ≥ p then
+        args := stack.extract (stack.size - p) stack.size
+        stack := stack.extract 0 (stack.size - p)
+      else if (← get).reachable then
+        fail j.info s!"Expecting {p} argument(s) from the stack, but there are {stack.size}."
+      else
+        let mut missing := #[]
+        for _ in [0:p - stack.size] do missing := missing.push (← fresh .unknown)
+        args := missing ++ stack
+        stack := #[]
+    modify fun s => { s with holes := locs.zip taken.toList, blockArgs := args }
+    let j' ← match trailing with
+      | some (t, checked) => if checkedHere then checked t j else recur j
+      | none => recur j
+    unless (← get).holes.isEmpty do
+      fail j.info "a hole `_` of this statement was not elaborated"
+    unless (← get).blockArgs.isEmpty do
+      fail j.info "the arguments this block took off the stack were not used"
+
     out := out.push j'
     if (← get).reachable then stack := stack ++ j'.info.cells
   let reach := (← get).reachable
+  modify fun s => { s with holes := savedHoles, blockArgs := #[] }
   -- Locals initialized inside the sequence count as uninitialized again after it.
   modify fun s => { s with locals := saved, uninit := savedUninit ++ s.uninit.filter (· ∉ savedUninit) }
   return (out.toList, stack, reach)

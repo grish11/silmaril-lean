@@ -63,6 +63,8 @@ partial def lowerDesc (lanes : List LowerLane) (i : TypedInstr) : LowerM (List T
   | .int s | .float s => return [← liftE (const (← operandType i) s)]
   | .char c => return [.const (.i32 (toString c.toNat))]
   | .nop => return [.nop]
+  -- A hole's value is already on the stack.
+  | .hole => return []
   | .binOp op a b => do
     -- `==`/`!=` on references is `ref.eq` (the gc lane's).
     if let some (.ref _) := t.valType? a then

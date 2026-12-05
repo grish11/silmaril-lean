@@ -198,8 +198,9 @@ def main():
         snippets.append(f'section\nopen Source\nprivate def retained_{i}' + tail.replace(' : Module ', ' : Source.Module ', 1) +
                         f'\n#eval comparePreparePhase {quote(label)} retained_{i} {located} {quote(profile)}\nend\n')
     mod = 'Silmaril.Languages.Python.Compile.ModuleEntry.Functions.PreparedClass.Defs'
-    preamble = replay['PREAMBLE'].replace('module\n', f'module\nimport {mod}\n', 1)
-    preamble = preamble.replace('meta import Lean.Data.Json', f'meta import {mod}\nmeta import Lean.Data.Json', 1)
+    slot = 'Silmaril.Languages.Python.Core.Closure.Executor.ClassNew.Defs'
+    preamble = replay['PREAMBLE'].replace('module\n', f'module\nimport {mod}\nimport {slot}\n', 1)
+    preamble = preamble.replace('meta import Lean.Data.Json', f'meta import {mod}\nmeta import {slot}\nmeta import Lean.Data.Json', 1)
     rows = replay['run_batch'](repo, preamble + common + previous + LEAN, snippets)
     expected = json.loads(json.dumps(expected))
     assert rows.keys() == expected.keys()

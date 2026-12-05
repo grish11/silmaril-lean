@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Languages.Starlark.Lists.Defs
+public import Silmaril.Languages.Starlark.Lists.GoSet.Snapshot.Defs
 public import Init.Data.String.Search
 
 @[expose] public section
@@ -32,12 +33,14 @@ def SequenceKind.locate : Value → Option (SequenceKind × Address)
 inductive MembershipTarget where
   | sequence (kind : SequenceKind) (address : Address)
   | dictionary (address : Address)
+  | set (address : Address)
   | string (text : String)
   | range (span : RangeValue)
   | unsupported
 
 def MembershipTarget.ofValue : Value → MembershipTarget
   | .dict address => .dictionary address
+  | .set address => .set address
   | .string text => .string text
   | .range span => .range span
   | value =>
@@ -187,13 +190,15 @@ def rangeContains (span : RangeValue) : Value → Except Error Bool
   | needle => .error (.rangeMembershipNeedle needle)
 
 /-- Lists and tuples scan their elements. Dictionaries retain checked key
-errors. Strings and ranges use their value-level membership operations. -/
+errors. Sets query the bounded scalar snapshot. Strings and ranges use their
+value-level membership operations. -/
 def containsAt (heap : Heap) (depth : Nat) (needle target : Value) : Except Error Bool :=
   match MembershipTarget.ofValue target with
   | .sequence kind address => do
     let fields ← kind.elements heap address
     scan (fun field => equalAt heap depth field needle) true fields
   | .dictionary address => Option.isSome <$> lookupDictionary heap address needle
+  | .set address => GoSet.Snapshot.contains heap address needle
   | .string text => stringContains text needle
   | .range span => rangeContains span needle
   | .unsupported => .error (.membershipTarget target)

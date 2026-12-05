@@ -1197,6 +1197,32 @@ theorem runClassPrepare_project {layout : Layout} (rows : CodeRows) (globals : G
       (Silmaril.Languages.Python.Core.Closure.Executor.ClassPrepare.settle invocation)
       (runPrefixWith_project rows globals builder fuel (.running ⟨reached, frame⟩ (invocation.body layout) []))
 
+open Silmaril.Languages.Python.Core.Closure.Executor.ClassNew (Input run settle)
+
+private theorem classNewInvocation_project (rows : CodeRows) (input : Input) (heap : HeapTable) :
+    Try.mapReached HeapTable.project (input.prepareWith preparation rows.project heap) =
+      input.prepareWith Preparation.ordinary rows.project heap.project := by
+  have hfinite : preparation.project heap = heap.project := rfl
+  have hordinary : Preparation.ordinary.project heap.project = heap.project := rfl
+  cases h : input.bind rows.project heap.project with
+  | error => simp [Input.prepareWith, hfinite, hordinary, h, Try.mapReached]
+  | ok wrapper =>
+    simp only [Input.prepareWith, hfinite, hordinary, h]
+    split
+    · exact congrArg (EStateM.Result.ok (ε := Failure) _) (allocate_project heap _)
+    · rfl
+
+theorem runClassNew_project {layout : Layout} (rows : CodeRows) (globals : GlobalLookup)
+    (frame : Frame layout) (input : Input) (fuel : Nat) (heap : HeapTable) :
+    runClassNew rows globals frame input fuel heap = run rows.project globals frame input fuel heap.project := by
+  simp only [runClassNew, run, ← classNewInvocation_project rows input heap]
+  cases input.prepareWith preparation rows.project heap with
+  | error => rfl
+  | ok invocation reached =>
+    simp only [Try.mapReached]
+    exact congrArg (settle input)
+      (runPrefixWith_project rows globals .stock fuel (.running ⟨reached, frame⟩ (invocation.body layout) []))
+
 theorem runPrefixIn_project (rows : CodeRows) (globals : GlobalLookup) (fuel : Nat) (source : State) :
     let next := runPrefixIn rows globals fuel source
     (next.1, next.2.project) = coreRunPrefix rows.project globals fuel source.project :=

@@ -6,7 +6,10 @@ import all Silmaril.Logic.Temporal.TLA.DataElab.Defs
 /-! Checked state expressions whose result is a call to the pinned `SelectSeq`.
 
 `check` lowers the operand and the unary actual with the empty `signature`.
-`checkMixed` applies the same origin, shape and level checks to a registry
+Declarations of the attested Naturals module are tool stubs (`a > b == a = b`),
+so `check` rejects any call that reaches one, directly or through an expanded
+Sequences body, with `toolStub`. Use `checkMixed` for Naturals arithmetic and
+comparisons. `checkMixed` applies the same origin, shape and level checks to a registry
 resolved by `Slices.resolve`, and lowers the operand and actual with the
 mixed Sequences profile: `Slices.signature` and the profile's resolved-ID
 primitive test. -/
@@ -35,6 +38,10 @@ inductive Diagnostic where
   | wrongOrigin (site : Site) (actual : BindingId)
   | unsupportedActual (site : Site)
   | notClosedState (site : Site)
+  /-- The empty-signature `check` reached a declaration of the attested
+  Naturals module, whose parsed body is a tool stub. `checkMixed` interprets
+  the admitted stubs as Naturals primitives. -/
+  | toolStub (site : Site) (stub : BindingId)
   deriving Repr
 
 /-- The operand is closed. The unary actual has one free witness for its
@@ -136,14 +143,29 @@ module IDs. The resolver rejects duplicate module IDs in `inputs`.
 
 The result must be an unqualified standard call, optionally under ordinary
 LET definitions. Unary lambdas and named operators are applied to a fresh
-element witness using their lexical context and ordinary collection lowering. -/
+element witness using their lexical context and ordinary collection lowering.
+
+The signature is empty, so no Naturals operator has an interpretation here.
+Every declaration at the reserved Naturals ID is kept as a primitive
+(`Slices.naturalsStub`), never expanded from its tool-stub body. A call that
+reaches one, in the operand or the actual, directly or through an expanded
+Sequences body such as `Len`, `Append` or `Tail`, fails with `toolStub` at the
+stub's pinned ID. Operators that a caller module defines, including one
+spelled `>` or a decoy module named `Naturals`, expand from their bodies.
+Calls whose operand and actual need no Naturals declaration, such as
+equality tests over literals and caller variables, are unchanged. Use
+`checkMixed` for Naturals arithmetic and comparisons. -/
 public def check (naturals sequences : Surface.Module) (inputs : Registry)
     (root : ModuleId) (unit maxDepth : Nat) : Except Diagnostic CheckedCall := do
   let registry ← (resolveWith .namedFunctionInstanceSyntax
     ((naturalsId, .parsed naturals []) ::
       (sequencesId, .parsed sequences [("Naturals", naturalsId)]) :: inputs) root).mapError .resolution
-  let (site, input, slot, test) ←
-    checkCall (sig := signature) registry {} false root unit maxDepth
+  let profile : Lowering signature .collections := { parsedPrimitive := Slices.naturalsStub }
+  let (site, input, slot, test) ← (checkCall registry profile false root unit maxDepth).mapError
+    fun
+      | .lowering ⟨site, .missingPrimitive stub⟩ =>
+        if Slices.naturalsStub stub then .toolStub site stub else .lowering ⟨site, .missingPrimitive stub⟩
+      | error => error
   if h : input.isWellFormed [] = true ∧ test.isWellFormed [slot] = true then
     return ⟨site, input, slot, test, h.1, h.2⟩
   else throw (.lowering ⟨site, .invalidExpansion⟩)
