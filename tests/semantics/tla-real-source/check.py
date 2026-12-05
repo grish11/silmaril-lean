@@ -32,6 +32,10 @@ GATES = {
                        "IntegerReciprocal PositiveInterval NegativeInterval EmptyFractional "
                        "EmptyReversed IntervalMember NonintegerMember IntegralBounds BadIntervalLeft "
                        "BadIntervalRight"),
+    "RealInfinity": ("InfinityValue NotReal NotInt NotFinite NotZero SelfEqual Below BelowEq Above "
+                     "AboveEq NotAbove NotAboveEq NotBelow NotBelowEq SelfLeq SelfGeq SelfLess "
+                     "SelfGreater FiniteOrder IntegerOrder BadLeft BadRight SumInfinity NegInfinity "
+                     "DiffInfinity RangeInfinity DivInfinity"),
 }
 
 
@@ -50,15 +54,22 @@ def check_sany(classes, work):
 
 # Pinned TLC verdicts on `..`: the integer intervals agree with the tagged
 # integer profile; TLC rejects every decimal literal and a non-integer bound.
+# TLC evaluates `Infinity` by the dummy body of the pinned Reals module, an
+# unbounded CHOOSE, so it gives no verdict on any use of `Infinity`.
+UNBOUNDED_CHOOSE = ("TLC attempted to evaluate an unbounded CHOOSE.\n"
+                    "Make sure that the expression is of form CHOOSE x \\in S: P(x).\n"
+                    "line 17, col 13 to line 17, col 65 of module Reals")
 TLC = {
     "TlcInterval": (0, "Model checking completed. No error has been found."),
     "TlcRealInterval": (None, "TLC can't handle real numbers.\n0.5"),
     "TlcBadInterval": (None, "Cannot cast tlc2.value.impl.BoolValue to tlc2.value.impl.IntValue"),
+    "TlcInfinityOrder": (None, UNBOUNDED_CHOOSE),
+    "TlcInfinitySelf": (None, UNBOUNDED_CHOOSE),
 }
 
 
 def check_tlc(classes, work):
-    """Run the pinned TLC on the interval probes and compare its verdicts."""
+    """Run the pinned TLC on the interval and Infinity probes and compare its verdicts."""
     lib = Path(classes).parent / "lib"
     path = os.pathsep.join([classes, *sorted(str(jar) for jar in lib.rglob("*.jar"))])
     for module, (code, expected) in TLC.items():
@@ -76,7 +87,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sany", action="store_true", help="also run the pinned reference frontends")
     parser.add_argument("--sany-only", action="store_true", help=argparse.SUPPRESS)
-    parser.add_argument("--tlc", action="store_true", help="also run the pinned TLC interval probes")
+    parser.add_argument("--tlc", action="store_true", help="also run the pinned TLC probes")
     args = parser.parse_args()
     lake = os.environ.get("LAKE", "lake")
     staging = runpy.run_path(str(HERE.parent / "tla-parser" / "check.py"))
