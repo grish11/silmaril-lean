@@ -125,3 +125,17 @@ expect = "reject"
 covers = ["start"]
 error = "A module can have at most one start function"
 note = "Two #[start] functions are rejected."
+
+[[case]]
+file = "compact_imports_declared.wax"
+expect = "accept"
+covers = ["compact-import-section", "declared-feature"]
+note = "#![feature = \"compact-import-section\"] groups an import block of several items into one compact entry, as -X compact-import-section does (apply_declared_features)."
+
+[[case]]
+file = "reject_compact_imports_declared_off.wax"
+expect = "reject"
+args = ["-X", "compact-import-section=off"]
+error = "This module requires the compact-import-section feature, which is disabled on the command line"
+covers = ["compact-import-section", "declared-feature", "feature-conflict"]
+note = "A declared feature that the command line disables is an error (feature_conflict)."

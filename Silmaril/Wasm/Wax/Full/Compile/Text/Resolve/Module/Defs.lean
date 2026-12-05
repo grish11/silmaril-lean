@@ -347,7 +347,11 @@ def module_ (opts : Options := {}) (m0 : Target.Text.Module) : Except String Out
       | .featureAnnotation n =>
         if acc.contains ('+'.toNat.toUInt8, n) then acc else acc ++ [('+'.toNat.toUInt8, n)]
       | _ => acc) []
-    let groups := if opts.compactImports then fields.filterMap fun
+    -- A `(@feature "compact-import-section")` field enables the encoding too, as the
+    -- reference applies a module's declared features (`apply_declared_features`).
+    let compact := opts.compactImports ||
+      fields.any (· matches .featureAnnotation "compact-import-section")
+    let groups := if compact then fields.filterMap fun
         | .import_ .. => some ImportGroup.single
         | .importGroup1 _ items => some (.byModule items.length)
         | .importGroup2 _ _ items => some (.byModuleAndDesc items.length)

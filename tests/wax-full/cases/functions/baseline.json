@@ -33,6 +33,27 @@
   "wat_sugar": "ok",
   "wax_fmt": "ok"
  },
+ "compact_imports_declared.wax": {
+  "core_bytes": 39,
+  "core_sha256": "adea4627a675c61e1e9bca8017a0890e809197e8086e4147675cdeceff1836c0",
+  "custom": [
+   [
+    "target_features",
+    "dde3eacfd92b4b5be330313ed364215c27102f7ef5c400c5804ba10c7f77cf30"
+   ],
+   [
+    "name",
+    "3ee38d131d176372d390adafe06b6fa90479ee1b1ea22819d40a97e75f50c7c5"
+   ]
+  ],
+  "exit": 0,
+  "validate": "ok",
+  "wat": "ok",
+  "wat_metadata": "ok",
+  "wat_self": "ok",
+  "wat_sugar": "ok",
+  "wax_fmt": "ok"
+ },
  "compact_imports_off.wax": {
   "core_bytes": 74,
   "core_sha256": "0e16f96e3a37ee28206772c0599e50f685738a04ac037027df0c1b82864b6a30",
@@ -162,6 +183,10 @@
  },
  "reject_call_ref_wrong_type.wax": {
   "diagnostic": "This instruction expects 1 operand(s) but 2 was/were provided.",
+  "exit": 128
+ },
+ "reject_compact_imports_declared_off.wax": {
+  "diagnostic": "This module requires the compact-import-section feature, which is disabled on the command line; drop --feature compact-import-section=off.",
   "exit": 128
  },
  "reject_duplicate_export.wax": {
