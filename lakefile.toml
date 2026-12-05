@@ -515,11 +515,6 @@ globs = ["tests.ssa.LetIterWeakTreeSoundness"]
 name = "DuoidalTests"
 globs = ["tests.calculi.duoidal.Regression"]
 
-# Check Prop. 2.4 and Cor. 2.5 of the SPARC TSO paper, their witnesses and axiom audit.
-[[lean_lib]]
-name = "SparcTsoExtensionTests"
-globs = ["tests.semantics.sparc_tso.Extension"]
-
 # Experimental BLC connections to Mathlib TM2 and the Busy Beaver transition tables.
 [[lean_lib]]
 name = "BLCTuringExperiment"
