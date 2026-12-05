@@ -3540,8 +3540,24 @@ The continuation cannot jump back to its own label.
        native completeness relative to the Elgot subclass. This is a separate
        statement from 2: completeness for the direct distributive Freyd class
        does not by itself give completeness relative to the smaller Elgot
-       subclass. Candidate routes: an ordered version of the pending-request
-       separator `prun`, or an Elgot completion of the native syntactic model.
+       subclass. Proved so far (all primitives effectful, `Ty α`, purity
+       `false`, closed syntax, any bound context):
+       - the empty theory (#7938, from `Finite.Stop`'s equational separator);
+       - primitive-identification theories
+         ([`Identify.refinement_iff_valid`](../../Silmaril/SSA/Isotope/LetCase/Ordered/Identify/Thms.lean)).
+         These are nonempty and substitution-closed. An idempotent,
+         type-preserving renaming of primitives collapses every closure
+         instance to a diagonal pair, which reduces them to the empty theory.
+         Refinement is repaired equality of the collapses.
+       Blocker for directed theories (for example `op f t ⊑ op g t` or the coin
+       axiom): collapsing gives only a necessary condition. A proof needs an
+       order-reflecting model in the ordered strong Elgot class satisfying
+       the theory. The only non-discrete model there, Kleisli `SetM`, forgets
+       request traces. Candidate routes:
+       - an ordered pending-request trace model, interpreting `g` as the union
+         of `g`- and `f`-requests, with ordered `Laws` for its Kleisli category
+         and an inclusion version of the `prun` faithfulness argument;
+       - an iteration completion of the native ordered syntactic model.
     4. LetSeq, through `Morphism.SeqCase.embed_refinement`, once 1 to 3
        hold for LetCase.
     5. Acyclic native SSA regions over LetCase, through the acyclic encoders,
