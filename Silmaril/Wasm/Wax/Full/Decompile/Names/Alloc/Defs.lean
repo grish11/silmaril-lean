@@ -22,9 +22,9 @@ Reference: ocsigen/wax `v0.3.0` (commit `a7cd5b177c3b0a4bfcc9b492e4cc2fca5a28004
   * The namespace layout is in `convert`.
 * `src/lib-wax/typing.ml`: `reserved_type_names`.
 
-Identifier validity is a parameter (`Policy`). The Wax instance, built on
-`Full.Identifier.isValid` (Unicode `XID_Start`/`XID_Continue`), follows once the full
-syntax layer lands. `Policy.ascii` is an instance proved here.
+Identifier validity is a parameter (`Policy`). The Wax instance `Policy.wax`
+(`Names.WaxPolicy.Thms`) uses `Full.Identifier.isValid`, Unicode
+`XID_Start`/`XID_Continue`. `Policy.ascii` is a smaller proved instance.
 
 ## Differences from upstream
 

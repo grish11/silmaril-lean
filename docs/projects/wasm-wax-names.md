@@ -108,11 +108,11 @@ def LabelStack.depth? : LabelStack → String → Option Nat
   and element segments share one `assign` call (the caller concatenates the requests).
   Types are `.type`. Tags, each function's locals and each struct's fields have their
   own. A function's locals pass the module names its body references as `avoid`.
-- **Policy.** `Policy.ascii` (ASCII Wax identifiers) is proved here. The Wax policy will
-  use `Full.Identifier.isValid`, with Unicode `XID_Start`/`XID_Continue` as in the full
-  syntax contract ([#7688](https://github.com/hiloopai/silmaril-lean/pull/7688)). It
-  needs only `valid_suffix`, which holds because `_` and ASCII digits are identifier
-  characters.
+- **Policy.** Use `Policy.wax` (`Names/WaxPolicy/Thms.lean`). Its validity is
+  `Full.Identifier.isValid`: Unicode `XID_Start`/`XID_Continue`, as in the full syntax
+  contract ([#7688](https://github.com/hiloopai/silmaril-lean/pull/7688)).
+  `waxIsValid_suffix` proves that `_n` suffixes keep a name valid, since `_` and ASCII
+  digits are identifier characters. `Policy.ascii` is a smaller proved instance.
 
 ### Guarantees (`Silmaril/Wasm/Wax/Full/Decompile/Names/Alloc/Thms.lean`), for every policy
 
