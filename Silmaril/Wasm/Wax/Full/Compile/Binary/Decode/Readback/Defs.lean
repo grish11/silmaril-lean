@@ -326,4 +326,33 @@ def Fits.data (d : Target.Data) : Prop :=
   d.init.size < 2 ^ 32 ∧ d.mode ≠ .declare ∧
     ∀ m off, d.mode = .active m off → m < 2 ^ 32 ∧ Fits.instrs off
 
+/-! ## Metadata the writer derives -/
+
+/-- The number of imports a group of `Encoding.importGroups` covers. -/
+def groupSize : Target.ImportGroup → Nat
+  | .single => 1
+  | .byModule n | .byModuleAndDesc n => n
+
+/-- The bounds of one import: `u32` name sizes and a description that fits. -/
+def ImportFits (i : Target.Import) : Prop :=
+  i.module.utf8ByteSize < 2 ^ 32 ∧ i.name.utf8ByteSize < 2 ^ 32 ∧ Fits.importDesc i.desc
+
+/-- The payload of the writer's `name` section: `Binary.nameSection` runs this in a
+sub-buffer and frames it as the `name` custom section, unless it is empty. -/
+def namePayload (n : Target.Names) (labels : Bool) : Enc Unit := do
+  if let some m := n.module then
+    let s ← Binary.sub (Binary.name m)
+    Binary.byte 0x00; Binary.u32 s.bytes.size "subsection size"; Binary.bytes s.bytes.toList
+  Binary.nameSubsection 0x01 n.functions
+  Binary.indirectNameSubsection 0x02 n.locals
+  if labels then Binary.indirectNameSubsection 0x03 n.labels
+  Binary.nameSubsection 0x04 n.types
+  Binary.nameSubsection 0x05 n.tables
+  Binary.nameSubsection 0x06 n.memories
+  Binary.nameSubsection 0x07 n.globals
+  Binary.nameSubsection 0x08 n.elem
+  Binary.nameSubsection 0x09 n.data
+  Binary.indirectNameSubsection 0x0A n.fields
+  Binary.nameSubsection 0x0B n.tags
+
 end Silmaril.Wasm.Wax.Full.Binary.Decode

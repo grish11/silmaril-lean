@@ -172,11 +172,6 @@ theorem split_flatMap {gs : List ImportGroup} {is : List Import} {es : List Bina
     obtain ⟨h1, h2⟩ := hm i hi
     simp only [Function.comp, id, ← h1, ← h2]
 
-/-- The number of imports a group covers. -/
-def groupSize : ImportGroup → Nat
-  | .single => 1
-  | .byModule n | .byModuleAndDesc n => n
-
 theorem importGroup_byModuleEntry {m : String} {grp : List Import} :
     Norm.importGroup (byModuleEntry m grp) = .byModule grp.length := by
   rcases grp with _ | ⟨a, _ | ⟨b, t⟩⟩
@@ -235,10 +230,6 @@ theorem split_groups {gs : List ImportGroup} {is : List Import} {es : List Binar
     have := ih (fun g hg => hpos g (by simp [hg])) (by simp; omega)
     simp only [List.length_drop] at this
     simp [this, Norm.groups, Norm.importGroup, hl]
-
-/-- The bounds of one import: `u32` name sizes and a description that fits. -/
-def ImportFits (i : Import) : Prop :=
-  i.module.utf8ByteSize < 2 ^ 32 ∧ i.name.utf8ByteSize < 2 ^ 32 ∧ Fits.importDesc i.desc
 
 theorem fits_byModuleEntry {m : String} {grp : List Import} (hne : grp ≠ [])
     (hl : grp.length < 2 ^ 32) (hm : ∀ i ∈ grp, i.module = m) (hf : ∀ i ∈ grp, ImportFits i) :
@@ -915,24 +906,7 @@ theorem wrote_indirectNameSubsection {k : Nat} (hk : k < 256) (hs : shapeOf? k =
 
 
 open Silmaril.Wasm.Wax.Full.Target (Names)
-
-/-- The payload of the writer's `name` section: the encoder `Binary.nameSection` runs in a
-sub-buffer and frames as a custom section (unless it is empty). -/
-@[expose] def namePayload (n : Names) (labels : Bool) : Enc Unit := do
-  if let some m := n.module then
-    let s ← Binary.sub (Binary.name m)
-    Binary.byte 0x00; Binary.u32 s.bytes.size "subsection size"; Binary.bytes s.bytes.toList
-  Binary.nameSubsection 0x01 n.functions
-  Binary.indirectNameSubsection 0x02 n.locals
-  if labels then Binary.indirectNameSubsection 0x03 n.labels
-  Binary.nameSubsection 0x04 n.types
-  Binary.nameSubsection 0x05 n.tables
-  Binary.nameSubsection 0x06 n.memories
-  Binary.nameSubsection 0x07 n.globals
-  Binary.nameSubsection 0x08 n.elem
-  Binary.nameSubsection 0x09 n.data
-  Binary.indirectNameSubsection 0x0A n.fields
-  Binary.nameSubsection 0x0B n.tags
+open Silmaril.Wasm.Wax.Full.Binary.Decode (namePayload)
 
 theorem nameSection_eq (n : Names) (labels : Bool) :
     Binary.nameSection n labels = (do
