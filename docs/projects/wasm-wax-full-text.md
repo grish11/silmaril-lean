@@ -178,15 +178,34 @@ Unknown names, cyclic or unknown aliases, unreadable literals, `(@string …)` g
 
 ## Field layout and the remaining text differences
 
-A scoped pass compared production output with the reference over the pinned corpus. For
-every accepted case (199), it compared `wax-full-lean -f wat`, with and without
-`--desugar`, against `wax -f wat --unfold`, with and without `--desugar`. Comment and blank
-lines were dropped and the case's `-D`/`-X` arguments used. No accepted case was reported
-unsupported.
+`tests/wax-full/text/sweep.py` compares the production driver with the reference over the
+pinned corpus:
 
-Before the layout fix, 269 of the 398 renderings were byte-identical. 89 of the remaining
-129 differed only in layout. Upstream breaks a module field that does not fit its 78-column
-margin:
+```sh
+lake build wax-full-lean
+python3 -I tests/wax-full/text/sweep.py ~/.cache/silmaril-tools/wax-0.3.0/wax .lake/build/bin/wax-full-lean
+```
+
+The reference is `wax` v0.3.0 (`wax-linux-x86_64`, SHA-256
+`b30db250acb3f50f38e46177120fe43de22a296fd263f8cef61681987dd7c9ed`, as fetched by
+`tests/wax-full/harness.py fetch`); `wasm-tools` is not involved.
+
+For each accepted case (199, with the case's own `-D`/`-X` arguments), the script compares
+`wax-full-lean -f wat` with `wax -f wat --unfold`, and the same pair with `--desugar` on
+both sides (398 renderings). **Before comparing, it drops comment lines and blank lines from
+both outputs.** So "identical" below means identical after that normalization; it is not
+raw byte equality of the two files.
+
+| Driver built at | Identical after normalization | Same tokens | Different |
+| --- | --- | --- | --- |
+| `e6e70a95` (main before #8112) | 269 | 84 | 45 |
+| `74ba2c5b` (main with #8112) | 358 | 13 | 27 |
+
+The corpus (`tests/wax-full/cases`) is the same at both commits, and no accepted case was
+reported unsupported.
+
+Of the 129 differences at `e6e70a95`, 89 were layout only. Upstream breaks a module field
+that does not fit its 78-column margin:
 - the function signature goes on the next line, filled;
 - `(local …)` declarations pack into lines;
 - an import, a type definition or a long element segment puts its description, `(sub …)`
@@ -195,22 +214,52 @@ margin:
 - a hinted instruction that does not fit after its annotation starts its own line;
 - a named module without instruction bodies is one line when it fits.
 
-The renderer now does the same. With the fix, 358 renderings are byte-identical, and
-`Wat.LayoutTests` checks a production-lowered fixture (`layout.wax`) in all three modes.
+#8112 makes the renderer do the same. Its fixture, `Wat.LayoutTests` on `layout.wax` (which
+has no comments), is checked byte for byte, with no normalization, in all three modes.
 
-The 40 that still differ are outside the text lane's IR:
-- **@string/@char (17).** Upstream's wax mode keeps instruction-level
-  `(@string …)`/`(@char …)`; the lowering emits their desugared instructions, so this needs
-  a text-only instruction constructor and the lowering lane's cooperation.
-- **Source comments (23).** Upstream prints source comments as trivia, and a comment
-  before `#![module]` also breaks `(module $m` over two lines. The IR carries no trivia.
-  One `--desugar` rendering (`hints-metadata/value-alias.wax`) is an upstream quirk of the
-  same origin: it breaks an expanded alias over several lines.
+The 40 that still differ at `74ba2c5b`:
+- **@string/@char (17).** Upstream's Wax WAT prints instruction-level
+  `(@string …)`/`(@char …)`. The production lowering emits only their expansion (see
+  *Wax notations* below).
+- **Source trivia (23).** Upstream prints source comments, and a comment before
+  `#![module]` also breaks `(module $m` over two lines. One `--desugar` rendering
+  (`hints-metadata/value-alias.wax`) breaks an expanded alias over several lines, from the
+  same origin. The IR carries no trivia; trivia is a separate concern from the IR's
+  notations.
+
+## Wax notations: `(@string …)` and `(@char …)`
+
+`Instr.sugar (w : R.TextOnly) (form : Sugar R.Idx) (expansion : List (Instr R))` is
+upstream's text-only `String` and `Char`:
+- `Spelling.text.TextOnly = Unit`, and `Spelling.binary.TextOnly = Empty`, so the node
+  cannot exist in the binary instance.
+- `Sugar` is `string (ty : Option ι) (parts : List (List UInt8))`, where `none` is the
+  default string type, or `char (c : Char)`.
+- `expansion` is what `--desugar` and binary output contain: one `i32.const` per byte or
+  UTF-16 unit, then `array.new_fixed`, for a string; a single `i32.const` for a character.
+
+The renderer and resolver treat the node as follows:
+- **Wax WAT** prints `form`: `(@string $t? "…")` and `(@char "c")`.
+- **Plain WAT** renders the module after `SugarExpand.expand`.
+- **The resolver** uses the expansion, so plain WAT and binary output are unchanged by the
+  notation.
+
+`Wat.SugarTests` checks this on constructed IR for five corpus cases: Wax WAT now matches
+`--unfold`, and plain WAT and bytes equal both the reference's and those of the expansion
+alone.
+
+**Lowering interface (proposed, not yet adopted).** Where the lowering emits a string or
+character today, it wraps the same instructions:
+- `.sugar () (.string ty? [bytes]) expansion`;
+- `.sugar () (.char c) [i32.const n]`.
+
+`ty` is `none` exactly when the source used the default string type (upstream prints no
+type then).
 
 ## The `@string`/`@if` boundary
 
-The shared instruction syntax has no `String` or `Char` nodes, so T8 lowers those before
-producing a `Text.Module`. An unresolved statement-level `#[if]` is the instruction
+Instruction-level `String` and `Char` are `Instr.sugar` (see *Wax notations* above). An
+unresolved statement-level `#[if]` is the instruction
 `Instr.ifAnnotation (c : R.Cond) (thenBody : List (Instr R)) (elseBody : Option (List
 (Instr R)))`, upstream's `If_annotation`. The condition type is a component of the spelling:
 `Spelling.text.Cond = Text.Cond`, and `Spelling.binary.Cond = Empty`. So the constructor is

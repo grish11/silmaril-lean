@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Wasm.Wax.Full.Compile.Wat.Render.Defs
 public import Silmaril.Wasm.Wax.Full.Compile.Text.Aliases.Defs
+public import Silmaril.Wasm.Wax.Full.Compile.Text.Sugar.Defs
 public import Silmaril.Wasm.Wax.Full.Compile.Text.DeclareRefs.Defs
 
 @[expose] public section
@@ -302,7 +303,7 @@ def hasIfAnnotation (f : ModuleField) : Bool :=
 def renderModule (mode : Mode) (m : Target.Text.Module) : Except String String := do
   if mode = .plain && m.fields.any hasIfAnnotation then
     throw "(@if …) has no plain WAT form; specialize it first"
-  let m ← if mode = .plain then Aliases.expand (Resolve.declareRefs m) else pure m
+  let m ← if mode = .plain then Aliases.expand (Resolve.declareRefs (SugarExpand.expand m)) else pure m
   let ls ← match m.name with
     | none => (m.fields.mapM (fieldLines mode 0)).map List.flatten
     | some n => do

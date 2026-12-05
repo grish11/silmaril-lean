@@ -317,12 +317,16 @@ def instr (env : Env) (ls : Labels) : TInstr → RM BInstr
     pure (.callIndirect (← lift (env.tables.resolve "table" tb)) (← typeUse env t))
   | .returnCallIndirect tb t => do
     pure (.returnCallIndirect (← lift (env.tables.resolve "table" tb)) (← typeUse env t))
+  -- A one-instruction expansion (a character) resolves in place, so a hint on it stays.
+  | .sugar _ _ [i] => instr env ls i
   | i => lift (plain env ls i)
 where
   lift {α : Type} (e : Except String α) : RM α := StateT.lift e
 
 def instrs (env : Env) (ls : Labels) : List TInstr → RM (List BInstr)
   | [] => pure []
+  -- `(@string …)`/`(@char …)` resolve to their expansion, so the binary is unchanged.
+  | .sugar _ _ e :: is => do pure ((← instrs env ls e) ++ (← instrs env ls is))
   | i :: is => do pure ((← instr env ls i) :: (← instrs env ls is))
 
 def legacyCatches (env : Env) (ls : Labels) :
@@ -452,6 +456,7 @@ def plain (env : Env) (ls : Labels) : TInstr → Except String BInstr
   | .externConvertAny => pure .externConvertAny
   | .anyConvertExtern => pure .anyConvertExtern
   | .ifAnnotation .. => throw "conditional annotations cannot be emitted to the binary format"
+  | .sugar .. => throw "a Wax notation is resolved through its expansion"
   | .block .. | .loop .. | .if .. | .tryTable .. | .try .. | .hinted ..
   | .callIndirect .. | .returnCallIndirect .. => throw "not a plain instruction"
 where
