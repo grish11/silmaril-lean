@@ -377,6 +377,118 @@ example : probe4 (tokensBits (encListWith encState qE.states ++ encListWith encN
     ++ encListWith encRule qE.rules ++ [.u, .s, .u, .s])) = some (140, none, .reject) := by
   decide
 
+/-! ## The whole syntax
+
+A `Checker.valid` query with **two final states**, a queried state `inl 1`, and the
+**three-letter** stack word `[1, 0, 1]`, as 140 raw bits, driven to syntax success. -/
+
+def qF : Query where
+  states := [Sum.inl 0, Sum.inl 1, Sum.inr 0]
+  letters := [0, 1]
+  rules := [⟨0, 0, [⟨1, [0, 1]⟩, ⟨0, []⟩]⟩]
+  edges := [⟨Sum.inl 0, 0, [Sum.inr 0]⟩, ⟨Sum.inl 1, 1, []⟩]
+  final := [Sum.inr 0, Sum.inl 1]
+  queryState := Sum.inl 1
+  stack := [1, 0, 1]
+
+example : valid qF = true := by decide
+
+def bF : List Bool := tokensBits (encQuery qF)
+
+/-- Step until the machine halts or reaches syntax success. -/
+def driveAll : Nat → Nat → TM2.Cfg palph PLbl St → Option (Nat × TM2.Cfg palph PLbl St)
+  | 0, _, _ => none
+  | fuel + 1, k, c =>
+      if c.l = none ∨ c.l = some .ok then some (k, c)
+      else (TM2.step packProgram c).bind (driveAll fuel (k + 1))
+
+def probeAll (bs : List Bool) : Option (Nat × Option PLbl × St) :=
+  (driveAll 1000 0 (pcfg .start packEntry bs [] noCtr noRec)).map fun p => (p.1, p.2.l, p.2.var)
+
+/-- Whether every record stack at the stop holds exactly `R`, and what is left on the input
+and the echo. -/
+def regionsAll (bs : List Bool) (R : Dst → List WSym) : Option (Bool × List Bool × List Bool) :=
+  (driveAll 1000 0 (pcfg .start packEntry bs [] noCtr noRec)).map fun p =>
+    ([Dst.decl, .letr, .rule, .edge, .fin, .root, .word, .tmp, .acc].all fun d =>
+      p.2.stk (.inr d) == R d, p.2.stk (.inl .inp), p.2.stk (.inl .out))
+
+example : bF.length = 140 := by decide
+
+example : fullCost qF = 293 := by decide
+
+/-- **The exact cost, at syntax success.** -/
+example : probeAll bF = some (293, some .ok, .start) := by decide
+
+/-- Every region written — finals, queried state and stack word included — scratch and
+accumulator empty, input exhausted. -/
+example : regionsAll bF (recsAll qF) = some (true, [], []) := by decide
+
+/-- The three new regions, spelled out. -/
+example : recsAll qF .fin = [.tok .r, .tok .s, .sep, .tok .l, .tok .u, .tok .s, .sep] := by
+  decide
+
+example : recsAll qF .root = [.tok .l, .tok .u, .tok .s, .sep] := by decide
+
+example : recsAll qF .word = ([.u, .u, .u, .s, .u, .s, .s, .u, .s] : List Tok).map WSym.tok := by
+  decide
+
+/-- The theorem and its acceptance, instantiated on the raw bits. -/
+example : RunsTo packProgram 293 (pcfg .start packEntry bF [] noCtr noRec)
+    (pcfg .start .ok [] [] noCtr (recsAll qF)) :=
+  pack_full_run (rawQuery_encQuery qF)
+
+example : RunsTo packProgram 294 (pcfg .start packEntry bF [] noCtr noRec)
+    (phlt .accept [] [] noCtr (recsAll qF)) :=
+  pack_full_accept (rawQuery_encQuery qF)
+
+/-- **#7936's frame is the regions the machine wrote**, in `queryFrame`'s layout. -/
+example : rawFrame bF Raw.Examples.trailer = some (frameOf (recsAll qF) Raw.Examples.trailer) := by
+  decide
+
+/-- **Syntax is not validity**: `qE` above is syntactically complete but not `Checker.valid`;
+the packer still reaches syntax success with its regions as read, while `rawFrame` refuses. -/
+example : probeAll bE = some (fullCost qE, some .ok, .start) := by decide
+
+example : regionsAll bE (recsAll qE) = some (true, [], []) := by decide
+
+example : rawFrame bE Raw.Examples.trailer = none := by decide
+
+/-! ### Truncated, missing and trailing fields
+
+The declarations, letters, rules and edges take 100 bits, the finals 16, the queried state 6,
+and the word 18. -/
+
+/-- Cut inside the finals, at their very end (the queried state missing), inside the queried
+state (odd), exactly after it (the word missing), and inside the word. -/
+example : probeAll (bF.take 103) = some (223, none, .reject) := by decide
+
+example : probeAll (bF.take 116) = some (251, none, .reject) := by decide
+
+example : probeAll (bF.take 117) = some (252, none, .reject) := by decide
+
+example : probeAll (bF.take 122) = some (261, none, .reject) := by decide
+
+example : probeAll (bF.take 128) = some (267, none, .reject) := by decide
+
+/-- One bit short (odd), and one token short. -/
+example : probeAll bF.dropLast = some (281, none, .reject) := by decide
+
+example : probeAll (bF.take 138) = some (280, none, .reject) := by decide
+
+/-- **Trailing input** after a complete query: a whole token, a whole extra field, and an odd
+bit — each read to the end, then rejected by the complete-input check. -/
+example : probeAll (bF ++ [false, true]) = some (293, none, .reject) := by decide
+
+example : probeAll (bF ++ tokensBits [.u, .s]) = some (293, none, .reject) := by decide
+
+example : probeAll (bF ++ [false]) = some (293, none, .reject) := by decide
+
+/-- The empty input. -/
+example : probeAll [] = some (1, none, .reject) := by decide
+
+/-- The rejection bound, on the longest of these. -/
+example : 293 ≤ 4 * (bF ++ tokensBits [.u, .s]).length + 7 := by decide
+
 end Silmaril.Computability.Pds.Pack.Examples
 
 end

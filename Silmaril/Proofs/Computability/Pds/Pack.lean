@@ -53,6 +53,9 @@ theorem gHalt_off : ∀ l, ¬ IsQ l → gHalt l = .halt := by
   | ew => rfl
   | ex => rfl
   | ef => rfl
+  | cr => rfl
+  | tw => rfl
+  | ok => rfl
 
 theorem gStay_off : ∀ l, ¬ IsQ l → gStay l = .goto fun _ => l := by
   intro l hl
@@ -65,6 +68,9 @@ theorem gStay_off : ∀ l, ¬ IsQ l → gStay l = .goto fun _ => l := by
   | ew => rfl
   | ex => rfl
   | ef => rfl
+  | cr => rfl
+  | tw => rfl
+  | ok => rfl
 
 /-! ## #7500's fields, valid at the packer's labels -/
 
@@ -184,20 +190,23 @@ theorem upd_out (bs : List Bool) (o o' : List Bool) (cs : Ctr → List Unit) :
   | out => rw [Function.update_self]; rfl
   | ctr d => rw [Function.update_of_ne (by simp)]; rfl
 
-theorem step_cv (d : Dst) (t : Tok) (bs o : List Bool) (cs : Ctr → List Unit)
-    (E : Dst → List WSym) :
-    TM2.step packProgram (pcfg .start (.cv d) bs ((tokenBits t).reverse ++ o) cs E)
-      = some (pcfg .start (.cv d) bs o cs (Function.update E d (splitToks [t] ++ E d))) := by
+theorem step_cv (d : Dst) (self exit : PLbl) (hM : packProgram self = cvGen d self exit)
+    (t : Tok) (bs o : List Bool) (cs : Ctr → List Unit) (E : Dst → List WSym) :
+    TM2.step packProgram (pcfg .start self bs ((tokenBits t).reverse ++ o) cs E)
+      = some (pcfg .start self bs o cs (Function.update E d (splitToks [t] ++ E d))) := by
   cases t <;>
-  · show some (TM2.stepAux (cvStmt d) _ _) = _
-    simp [cvStmt, popEcho, pushRec, cvNext, TM2.stepAux, tokenBits, extStk_update_inl,
+  · show some (TM2.stepAux (packProgram self) _ _) = _
+    rw [hM]
+    simp [cvGen, popEcho, pushRec, TM2.stepAux, tokenBits, extStk_update_inl,
       extStk_update_inr, extStk_inl, extStk_inr, stks, upd_out, pcfg, extCfg, cfg, splitToks]
 
-theorem step_cv_nil (d : Dst) (bs : List Bool) (cs : Ctr → List Unit) (E : Dst → List WSym) :
-    TM2.step packProgram (pcfg .start (.cv d) bs [] cs E)
-      = some (pcfg .start (.sp d) bs [] cs E) := by
-  show some (TM2.stepAux (cvStmt d) _ _) = _
-  simp [cvStmt, popEcho, TM2.stepAux, extStk_update_inl, extStk_inl, stks, upd_out, pcfg,
+theorem step_cv_nil (d : Dst) (self exit : PLbl) (hM : packProgram self = cvGen d self exit)
+    (bs : List Bool) (cs : Ctr → List Unit) (E : Dst → List WSym) :
+    TM2.step packProgram (pcfg .start self bs [] cs E)
+      = some (pcfg .start exit bs [] cs E) := by
+  show some (TM2.stepAux (packProgram self) _ _) = _
+  rw [hM]
+  simp [cvGen, popEcho, TM2.stepAux, extStk_update_inl, extStk_inl, stks, upd_out, pcfg,
     extCfg, cfg]
 
 theorem step_sp_u (d : Dst) (bs o : List Bool) (cs : Ctr → List Unit) (E : Dst → List WSym)
@@ -216,10 +225,11 @@ theorem step_sp_s (d : Dst) (bs o : List Bool) (cs : Ctr → List Unit) (E : Dst
   simp [spStmt, TM2.stepAux, extStk_update_inr, extStk_inr, pcfg, extCfg, cfg]
 
 /-- **The record writer, token by token.** -/
-theorem cv_run (d : Dst) (bs : List Bool) (cs : Ctr → List Unit) :
+theorem cv_run (d : Dst) (self exit : PLbl) (hM : packProgram self = cvGen d self exit)
+    (bs : List Bool) (cs : Ctr → List Unit) :
     ∀ (ts : List Tok) (o : List Bool) (E : Dst → List WSym),
-      RunsTo packProgram ts.length (pcfg .start (.cv d) bs ((tokensBits ts).reverse ++ o) cs E)
-        (pcfg .start (.cv d) bs o cs (Function.update E d (splitToks ts ++ E d))) := by
+      RunsTo packProgram ts.length (pcfg .start self bs ((tokensBits ts).reverse ++ o) cs E)
+        (pcfg .start self bs o cs (Function.update E d (splitToks ts ++ E d))) := by
   intro ts
   induction ts with
   | nil =>
@@ -233,7 +243,8 @@ theorem cv_run (d : Dst) (bs : List Bool) (cs : Ctr → List Unit) :
         = (tokensBits ts).reverse ++ ((tokenBits t).reverse ++ o) := by
       rw [tokensBits_cons, List.reverse_append, List.append_assoc]
     rw [hb]
-    have h2 := RunsTo.one (step_cv d t bs o cs (Function.update E d (splitToks ts ++ E d)))
+    have h2 := RunsTo.one (step_cv d self exit hM t bs o cs
+      (Function.update E d (splitToks ts ++ E d)))
     rw [Function.update_idem, Function.update_self, ← List.append_assoc,
       ← splitToks_cons] at h2
     exact RunsTo.trans (ih _ E) h2
@@ -263,9 +274,9 @@ theorem write_run (d : Dst) (bs : List Bool) (cs : Ctr → List Unit) (E : Dst �
     RunsTo packProgram (writeCost (encNat n ++ body).length n)
       (pcfg .start (.cv d) bs (tokensBits (encNat n ++ body)).reverse cs E)
       (pcfg .start (spCont d) bs [] cs (Function.update E d (store ++ E d))) := by
-  have h1 := cv_run d bs cs (encNat n ++ body) [] E
+  have h1 := cv_run d (.cv d) (.sp d) rfl bs cs (encNat n ++ body) [] E
   rw [List.append_nil] at h1
-  have h2 := RunsTo.one (step_cv_nil d bs cs
+  have h2 := RunsTo.one (step_cv_nil d (.cv d) (.sp d) rfl bs cs
     (Function.update E d (splitToks (encNat n ++ body) ++ E d)))
   have h3 := sp_run d bs [] cs E (store ++ E d) n
   rw [splitToks_encNat, hbody, List.append_assoc, List.cons_append] at h1 h2
@@ -1544,6 +1555,472 @@ theorem pack4_reject {bs : List Bool} (h : specHead4 bs = none) :
     rw [e1, e2, e3]
     simp only [List.length_append]
     omega
+
+/-! ## Finals, the queried state and the stack word -/
+
+section TailFields
+
+variable (M : PLbl → TM2.Stmt alph PLbl St) (hM : ∀ l, M (.q l) = qStmt l)
+include hM
+
+theorem fPFinals_valid : Valid M fPFinals :=
+  listF_valid _ (tagF_valid _
+      (unaryF_valid _ (PLbl.q (.num .fn .p2)) _ (by rw [hM]; rfl) (by rw [hM]; rfl))
+      _ (unaryF_valid _ (PLbl.q (.num .fn .p2)) _ (by rw [hM]; rfl) (by rw [hM]; rfl))
+      (PLbl.q (.tag .fs .p1)) (PLbl.q (.tag .fs .p2)) rfl (by rw [hM]; rfl) (by rw [hM]; rfl))
+    .c0 (PLbl.q (.lst .final .l1)) (PLbl.q (.lst .final .l2)) (PLbl.q (.lst .final .loop))
+    (.cv .fin) (by rw [hM]; rfl) (by rw [hM]; rfl) (by rw [hM]; rfl) rfl rfl
+
+theorem fPRoot_valid : Valid M fPRoot :=
+  tagF_valid _ (unaryF_valid _ (PLbl.q (.num .qn .p2)) _ (by rw [hM]; rfl) (by rw [hM]; rfl))
+    _ (unaryF_valid _ (PLbl.q (.num .qn .p2)) _ (by rw [hM]; rfl) (by rw [hM]; rfl))
+    (PLbl.q (.tag .qs .p1)) (PLbl.q (.tag .qs .p2)) rfl (by rw [hM]; rfl) (by rw [hM]; rfl)
+
+theorem fPWord_valid : Valid M fPWord :=
+  listF_valid _ (unaryF_valid _ (PLbl.q (.num .ku .p2)) _ (by rw [hM]; rfl) (by rw [hM]; rfl))
+    .c0 (PLbl.q (.lst .stack .l1)) (PLbl.q (.lst .stack .l2)) (PLbl.q (.lst .stack .loop)) .tw
+    (by rw [hM]; rfl) (by rw [hM]; rfl) (by rw [hM]; rfl) rfl rfl
+
+end TailFields
+
+def qsL : PLbl := .q (.tag .qs .p1)
+def wL1 : PLbl := .q (.lst .stack .l1)
+def dnL : PLbl := .q .done
+
+theorem fPRoot_enc (x : Nat ⊕ Nat) : fPRoot.enc x = tokensBits (encState x) :=
+  encStateB_tokens x
+
+theorem splitToks_root (x : Nat ⊕ Nat) : splitToks (encState x) = stateStore [x] := by
+  have h := splitToks_states [x]
+  simpa using h
+
+/-- The final states, written as the declarations are. -/
+theorem finals_phase {bs rest : List Bool} {fs : List (Nat ⊕ Nat)}
+    (h : fPFinals.spec bs = some (fs, rest)) (E : Dst → List WSym) :
+    RunsTo packProgram (fPFinals.cost fs + writeCost (encListWith encState fs).length fs.length)
+      (pcfg .start fL1 bs [] noCtr E)
+      (pcfg .start qsL rest [] noCtr (Function.update E .fin (stateStore fs ++ E .fin))) := by
+  have r := (fPFinals_valid gHalt (fun _ => rfl)).run fs bs rest [] noCtr h (fun _ _ => rfl)
+  have p := runs_running embeds_gHalt gHalt_off E r (by simp [cfg])
+  rw [List.append_nil] at p
+  change RunsTo packProgram (fPFinals.cost fs) (pcfg .start fL1 bs [] noCtr E)
+    (pcfg .start (.cv .fin) rest (encListB encStateB fs).reverse noCtr E) at p
+  rw [encListB_states] at p
+  exact RunsTo.trans p (write_run .fin rest noCtr E fs.length _ _ (splitToks_states fs))
+
+/-- The queried state: one record, no count, so no stripping. -/
+theorem root_phase {bs rest : List Bool} {x : Nat ⊕ Nat}
+    (h : fPRoot.spec bs = some (x, rest)) (E : Dst → List WSym) :
+    RunsTo packProgram (fPRoot.cost x + ((encState x).length + 1))
+      (pcfg .start qsL bs [] noCtr E)
+      (pcfg .start wL1 rest [] noCtr (Function.update E .root (stateStore [x] ++ E .root))) := by
+  have r := (fPRoot_valid gHalt (fun _ => rfl)).run x bs rest [] noCtr h (fun _ _ => rfl)
+  have p := runs_running embeds_gHalt gHalt_off E r (by simp [cfg])
+  rw [List.append_nil] at p
+  change RunsTo packProgram (fPRoot.cost x) (pcfg .start qsL bs [] noCtr E)
+    (pcfg .start .cr rest (fPRoot.enc x).reverse noCtr E) at p
+  rw [fPRoot_enc] at p
+  have h1 := cv_run .root .cr wL1 rfl rest noCtr (encState x) [] E
+  rw [List.append_nil, splitToks_root] at h1
+  have h2 := RunsTo.one (step_cv_nil .root .cr wL1 rfl rest noCtr
+    (Function.update E .root (stateStore [x] ++ E .root)))
+  exact RunsTo.trans p (RunsTo.trans h1 h2)
+
+/-- The stack word, written token for token as `wordSyms`. -/
+theorem word_phase {bs rest : List Bool} {w : List Nat}
+    (h : fPWord.spec bs = some (w, rest)) (E : Dst → List WSym) :
+    RunsTo packProgram (fPWord.cost w + ((encListWith encNat w).length + 1))
+      (pcfg .start wL1 bs [] noCtr E)
+      (pcfg .start dnL rest [] noCtr (Function.update E .word (wordSyms w ++ E .word))) := by
+  have r := (fPWord_valid gHalt (fun _ => rfl)).run w bs rest [] noCtr h (fun _ _ => rfl)
+  have p := runs_running embeds_gHalt gHalt_off E r (by simp [cfg])
+  rw [List.append_nil] at p
+  change RunsTo packProgram (fPWord.cost w) (pcfg .start wL1 bs [] noCtr E)
+    (pcfg .start .tw rest (encListB encNum w).reverse noCtr E) at p
+  rw [encListB_letters] at p
+  exact RunsTo.trans p (tok_run .word .tw dnL rfl rest noCtr E (encListWith encNat w))
+
+theorem step_done_nil (E : Dst → List WSym) :
+    TM2.step packProgram (pcfg .start dnL [] [] noCtr E)
+      = some (pcfg .start .ok [] [] noCtr E) := by
+  show some (TM2.stepAux (extStmt Δw (finishTo .ok)) _ _) = _
+  simp [finishTo, extStmt, TM2.stepAux, extStk_update_inl, extStk_inl, stks, upd_inp, pcfg,
+    extCfg, cfg]
+
+theorem step_done_cons (b : Bool) (bs o : List Bool) (cs : Ctr → List Unit)
+    (E : Dst → List WSym) :
+    TM2.step packProgram (pcfg .start dnL (b :: bs) o cs E) = some (phlt .reject bs o cs E) := by
+  show some (TM2.stepAux (extStmt Δw (finishTo .ok)) _ _) = _
+  simp [finishTo, extStmt, TM2.stepAux, extStk_update_inl, extStk_inl, stks, upd_inp, phlt,
+    extCfg, hlt, cfg]
+
+/-- **Syntax success accepts**: the `ok` label halts in `accept`, changing nothing else. -/
+theorem step_ok (s : St) (bs o : List Bool) (cs : Ctr → List Unit) (E : Dst → List WSym) :
+    TM2.step packProgram (pcfg s .ok bs o cs E) = some (phlt .accept bs o cs E) := rfl
+
+theorem specTail_some {bs rest : List Bool} {fs : List (Nat ⊕ Nat)} {x : Nat ⊕ Nat}
+    {w : List Nat} (h : specTail bs = some ((fs, (x, w)), rest)) :
+    ∃ b₁ b₂, fPFinals.spec bs = some (fs, b₁) ∧ fPRoot.spec b₁ = some (x, b₂) ∧
+      fPWord.spec b₂ = some (w, rest) := by
+  unfold specTail prodSpec at h
+  cases h₁ : fPFinals.spec bs with
+  | none => rw [h₁] at h; cases h
+  | some p =>
+    obtain ⟨fs', b₁⟩ := p
+    rw [h₁] at h
+    simp only at h
+    cases h₂ : fPRoot.spec b₁ with
+    | none => rw [h₂] at h; cases h
+    | some p₂ =>
+      obtain ⟨x', b₂⟩ := p₂
+      rw [h₂] at h
+      simp only at h
+      cases h₃ : fPWord.spec b₂ with
+      | none => rw [h₃] at h; cases h
+      | some p₃ =>
+        obtain ⟨w', r⟩ := p₃
+        rw [h₃] at h
+        simp only [Option.some.injEq, Prod.mk.injEq] at h
+        obtain ⟨⟨rfl, rfl, rfl⟩, rfl⟩ := h
+        exact ⟨b₁, b₂, rfl, h₂, h₃⟩
+
+/-- **The last tranche**: finals, queried state, stack word and the complete-input check, from
+the final-state field's entry to syntax success. -/
+theorem tail_run {bs : List Bool} {fs : List (Nat ⊕ Nat)} {x : Nat ⊕ Nat} {w : List Nat}
+    (h : specTail bs = some ((fs, (x, w)), [])) (E : Dst → List WSym) :
+    RunsTo packProgram (tailCost fs x w) (pcfg .start fL1 bs [] noCtr E)
+      (pcfg .start .ok [] [] noCtr
+        (Function.update (Function.update (Function.update E .fin (stateStore fs ++ E .fin))
+          .root (stateStore [x] ++ E .root)) .word (wordSyms w ++ E .word))) := by
+  obtain ⟨b₁, b₂, h₁, h₂, h₃⟩ := specTail_some h
+  have s1 := finals_phase h₁ E
+  have s2 := root_phase h₂ (Function.update E .fin (stateStore fs ++ E .fin))
+  have s3 := word_phase h₃ (Function.update (Function.update E .fin (stateStore fs ++ E .fin))
+    .root (stateStore [x] ++ (Function.update E .fin (stateStore fs ++ E .fin)) .root))
+  rw [Function.update_of_ne (by decide : Dst.root ≠ Dst.fin)] at s2 s3
+  rw [Function.update_of_ne (by decide : Dst.word ≠ Dst.root),
+    Function.update_of_ne (by decide : Dst.word ≠ Dst.fin)] at s3
+  have s4 := RunsTo.one (step_done_nil (Function.update (Function.update
+    (Function.update E .fin (stateStore fs ++ E .fin)) .root (stateStore [x] ++ E .root))
+    .word (wordSyms w ++ E .word)))
+  exact RunsTo.trans (RunsTo.trans (RunsTo.trans s1 s2) s3) s4
+
+/-! ### Rejection in the last tranche -/
+
+theorem finals_cost_le (fs : List (Nat ⊕ Nat)) :
+    fPFinals.cost fs + writeCost (encListWith encState fs).length fs.length
+      ≤ 3 * (fPFinals.enc fs).length + 1 := by
+  have h := states_cost_le fs
+  change _ ≤ 3 * (encListB encStateB fs).length + 1
+  rw [encListB_states]
+  exact h
+
+theorem root_cost_le (x : Nat ⊕ Nat) :
+    fPRoot.cost x + ((encState x).length + 1) ≤ 3 * (fPRoot.enc x).length + 1 := by
+  have h := (fPRoot_valid gHalt (fun _ => rfl)).cost_le x
+  rw [fPRoot_enc, length_tokensBits] at h ⊢
+  omega
+
+theorem word_cost_le (w : List Nat) :
+    fPWord.cost w + ((encListWith encNat w).length + 1) ≤ 3 * (fPWord.enc w).length + 1 := by
+  have h := (fPWord_valid gHalt (fun _ => rfl)).cost_le w
+  change _ ≤ 2 * (encListB encNum w).length at h
+  change _ ≤ 3 * (encListB encNum w).length + 1
+  rw [encListB_letters, length_tokensBits] at h ⊢
+  omega
+
+/-- **The last tranche rejects** whatever it cannot read completely — a malformed or
+truncated final-state list, queried state or stack word, or bits left over after the word. -/
+theorem tail_reject {bs : List Bool} (h : ∀ t, specTail bs ≠ some (t, []))
+    (E : Dst → List WSym) :
+    ∃ (j : Nat) (bs' o' : List Bool) (cs' : Ctr → List Unit) (E' : Dst → List WSym),
+      j ≤ 3 * bs.length + 4 ∧
+        RunsTo packProgram j (pcfg .start fL1 bs [] noCtr E) (phlt .reject bs' o' cs' E') := by
+  have V1 := fPFinals_valid gHalt (fun _ => rfl)
+  have V2 := fPRoot_valid gHalt (fun _ => rfl)
+  have V3 := fPWord_valid gHalt (fun _ => rfl)
+  cases h₁ : fPFinals.spec bs with
+  | none =>
+    obtain ⟨j, bs', o', cs', hj, hr⟩ :=
+      (fPFinals_valid gStay (fun _ => rfl)).rej bs [] noCtr h₁ (fun _ _ => rfl)
+    exact ⟨j, bs', o', cs', E, by omega, runs_halted embeds_gStay gStay_off E hr rfl⟩
+  | some p₁ =>
+    obtain ⟨fs, b₁⟩ := p₁
+    have e1 := V1.sound fs bs b₁ h₁
+    have c1 := finals_cost_le fs
+    have s1 := finals_phase h₁ E
+    cases h₂ : fPRoot.spec b₁ with
+    | none =>
+      obtain ⟨j, bs', o', cs', hj, hr⟩ :=
+        (fPRoot_valid gStay (fun _ => rfl)).rej b₁ [] noCtr h₂ (fun _ _ => rfl)
+      refine ⟨_, bs', o', cs', _, ?_,
+        RunsTo.trans s1 (runs_halted embeds_gStay gStay_off _ hr rfl)⟩
+      rw [e1, List.length_append]
+      omega
+    | some p₂ =>
+      obtain ⟨x, b₂⟩ := p₂
+      have e2 := V2.sound x b₁ b₂ h₂
+      have c2 := root_cost_le x
+      have s2 := root_phase h₂ (Function.update E .fin (stateStore fs ++ E .fin))
+      cases h₃ : fPWord.spec b₂ with
+      | none =>
+        obtain ⟨j, bs', o', cs', hj, hr⟩ :=
+          (fPWord_valid gStay (fun _ => rfl)).rej b₂ [] noCtr h₃ (fun _ _ => rfl)
+        refine ⟨_, bs', o', cs', _, ?_,
+          RunsTo.trans (RunsTo.trans s1 s2) (runs_halted embeds_gStay gStay_off _ hr rfl)⟩
+        rw [e1, e2, List.length_append, List.length_append]
+        omega
+      | some p₃ =>
+        obtain ⟨w, b₃⟩ := p₃
+        have e3 := V3.sound w b₂ b₃ h₃
+        have c3 := word_cost_le w
+        have s3 := word_phase h₃ (Function.update (Function.update E .fin
+          (stateStore fs ++ E .fin)) .root (stateStore [x] ++ (Function.update E .fin
+            (stateStore fs ++ E .fin)) .root))
+        cases b₃ with
+        | nil =>
+          exfalso
+          apply h ((fs, (x, w)))
+          unfold specTail prodSpec
+          rw [h₁]
+          simp only
+          rw [h₂]
+          simp only
+          rw [h₃]
+        | cons b b₃ =>
+          have s4 := RunsTo.one (step_done_cons b b₃ [] noCtr (Function.update
+            (Function.update (Function.update E .fin (stateStore fs ++ E .fin)) .root
+              (stateStore [x] ++ (Function.update E .fin (stateStore fs ++ E .fin)) .root))
+            .word (wordSyms w ++ (Function.update (Function.update E .fin
+              (stateStore fs ++ E .fin)) .root (stateStore [x] ++ (Function.update E .fin
+                (stateStore fs ++ E .fin)) .root)) .word)))
+          refine ⟨_, b₃, [], noCtr, _, ?_,
+            RunsTo.trans (RunsTo.trans (RunsTo.trans s1 s2) s3) s4⟩
+          rw [e1, e2, e3]
+          simp only [List.length_append, List.length_cons]
+          omega
+
+/-! ### Soundness: a complete read is a canonical encoding -/
+
+theorem decCountB_sound {α : Type} (D : List Bool → Option (α × List Bool))
+    (e : α → List Bool)
+    (hD : ∀ a bs r, D bs = some (a, r) → bs = e a ++ r) :
+    ∀ (n : Nat) (bs : List Bool) (as : List α) (r : List Bool),
+      decCountB D n bs = some (as, r) → bs = as.flatMap e ++ r := by
+  intro n
+  induction n with
+  | zero =>
+    intro bs as r h
+    simp only [decCountB, Option.some.injEq, Prod.mk.injEq] at h
+    obtain ⟨rfl, rfl⟩ := h
+    rfl
+  | succ n ih =>
+    intro bs as r h
+    simp only [decCountB] at h
+    cases hd : D bs with
+    | none => rw [hd] at h; cases h
+    | some p =>
+      obtain ⟨a, b₁⟩ := p
+      rw [hd] at h
+      cases hc : decCountB D n b₁ with
+      | none => simp only [hc] at h; cases h
+      | some p' =>
+        obtain ⟨as', r'⟩ := p'
+        simp only [hc, Option.some.injEq, Prod.mk.injEq] at h
+        obtain ⟨rfl, rfl⟩ := h
+        rw [hD a bs b₁ hd, ih b₁ as' r' hc, List.flatMap_cons, List.append_assoc]
+
+theorem decListB_sound {α : Type} (D : List Bool → Option (α × List Bool))
+    (e : α → List Bool)
+    (hD : ∀ a bs r, D bs = some (a, r) → bs = e a ++ r) (bs : List Bool) (as : List α)
+    (r : List Bool) (h : decListB D bs = some (as, r)) : bs = encListB e as ++ r := by
+  unfold decListB at h
+  cases hn : Stage.decNatBits bs with
+  | none => rw [hn] at h; cases h
+  | some p =>
+    obtain ⟨n, b₁⟩ := p
+    rw [hn] at h
+    have hl := decCountB_length _ _ _ _ _ h
+    rw [specNum_sound bs n b₁ hn, decCountB_sound D e hD n b₁ as r h, encListB, hl,
+      List.append_assoc]
+
+theorem specEdges_sound {bs : List Bool} {es : List EdgeTuple} {r : List Bool}
+    (h : specEdges bs = some (es, r)) :
+    bs = tokensBits (encListWith encEdge (es.map toEdge)) ++ r := by
+  rw [decListB_sound _ _ (fPEdge_valid gHalt (fun _ => rfl)).sound bs es r h,
+    encListB_tokens _ _ fPEdge_enc, encListWith_map]
+
+theorem specHead4_sound {bs rest : List Bool} {xs : List (Nat ⊕ Nat)} {cs : List Nat}
+    {rs : List RuleTuple} {es : List EdgeTuple}
+    (h : specHead4 bs = some ((((xs, cs), rs), es), rest)) :
+    bs = tokensBits (encListWith encState xs) ++ (tokensBits (encListWith encNat cs) ++
+      (tokensBits (encListWith encRule (rs.map toRule)) ++
+        (tokensBits (encListWith encEdge (es.map toEdge)) ++ rest))) := by
+  obtain ⟨b₃, h₃, h₄⟩ := specHead4_some h
+  obtain ⟨b₂, hh, hr⟩ := specHead3_some h₃
+  obtain ⟨b₁, hs, hl⟩ := specHead_some hh
+  have e1 := (fPStates_valid gHalt (fun _ => rfl)).sound xs bs b₁ hs
+  have e2 := (fPLetters_valid gHalt (fun _ => rfl)).sound cs b₁ b₂ hl
+  have e3 := (fPRules_valid gHalt (fun _ => rfl)).sound rs b₂ b₃ hr
+  change bs = encListB encStateB xs ++ b₁ at e1
+  change b₁ = encListB encNum cs ++ b₂ at e2
+  rw [encListB_states] at e1
+  rw [encListB_letters] at e2
+  rw [fPRules_enc] at e3
+  rw [e1, e2, e3, specEdges_sound h₄]
+
+theorem specTail_sound {bs rest : List Bool} {fs : List (Nat ⊕ Nat)} {x : Nat ⊕ Nat}
+    {w : List Nat} (h : specTail bs = some ((fs, (x, w)), rest)) :
+    bs = tokensBits (encListWith encState fs) ++ (tokensBits (encState x) ++
+      (tokensBits (encListWith encNat w) ++ rest)) := by
+  obtain ⟨b₁, b₂, h₁, h₂, h₃⟩ := specTail_some h
+  have e1 := (fPFinals_valid gHalt (fun _ => rfl)).sound fs bs b₁ h₁
+  have e2 := (fPRoot_valid gHalt (fun _ => rfl)).sound x b₁ b₂ h₂
+  have e3 := (fPWord_valid gHalt (fun _ => rfl)).sound w b₂ rest h₃
+  change bs = encListB encStateB fs ++ b₁ at e1
+  change b₂ = encListB encNum w ++ rest at e3
+  rw [encListB_states] at e1
+  rw [encListB_letters] at e3
+  rw [fPRoot_enc] at e2
+  rw [e1, e2, e3]
+
+/-- **A complete read is the encoding of the query it denotes**, so it is a string
+`rawQuery` accepts. -/
+theorem specAll_rawQuery {bs : List Bool} {t} (h : specAll bs = some (t, [])) :
+    rawQuery bs = some (queryOf t) := by
+  obtain ⟨⟨⟨⟨xs, cs⟩, rs⟩, es⟩, fs, x, w⟩ := t
+  unfold specAll prodSpec at h
+  cases h₁ : specHead4 bs with
+  | none => rw [h₁] at h; cases h
+  | some p =>
+    obtain ⟨hd, b₄⟩ := p
+    rw [h₁] at h
+    cases h₂ : specTail b₄ with
+    | none => simp only [h₂] at h; cases h
+    | some p' =>
+      obtain ⟨tl, r⟩ := p'
+      simp only [h₂, Option.some.injEq, Prod.mk.injEq] at h
+      obtain ⟨⟨rfl, rfl⟩, rfl⟩ := h
+      have e1 := specHead4_sound h₁
+      have e2 := specTail_sound h₂
+      have he : bs = tokensBits (encQuery (queryOf ((((xs, cs), rs), es), (fs, (x, w))))) := by
+        rw [e1, e2]
+        simp [encQuery, queryOf, tokensBits_append, List.append_assoc]
+      rw [he]
+      exact rawQuery_encQuery _
+
+/-! ### The whole syntax -/
+
+theorem specTail_tokens (fs : List (Nat ⊕ Nat)) (x : Nat ⊕ Nat) (w : List Nat) (ts : List Tok) :
+    specTail (tokensBits (encListWith encState fs ++ (encState x ++ (encListWith encNat w ++ ts))))
+      = some ((fs, (x, w)), tokensBits ts) := by
+  have h1 : fPFinals.spec (tokensBits (encListWith encState fs ++
+      (encState x ++ (encListWith encNat w ++ ts))))
+      = some (fs, tokensBits (encState x ++ (encListWith encNat w ++ ts))) := by
+    change decListB specState _ = _
+    rw [agree_list agree_state, decListWith_encListWith _ _ decState_encState]
+    rfl
+  have h2 : fPRoot.spec (tokensBits (encState x ++ (encListWith encNat w ++ ts)))
+      = some (x, tokensBits (encListWith encNat w ++ ts)) := by
+    change specState _ = _
+    rw [agree_state, decState_encState]
+    rfl
+  have h3 : fPWord.spec (tokensBits (encListWith encNat w ++ ts)) = some (w, tokensBits ts) := by
+    change decListB specNum _ = _
+    rw [agree_list agree_num, decListWith_encListWith _ _ decNat_encNat]
+    rfl
+  unfold specTail prodSpec
+  rw [h1]
+  simp only
+  rw [h2]
+  simp only
+  rw [h3]
+
+theorem recsAll_eq (q : Query) :
+    Function.update (Function.update (Function.update
+        (recs4 q.states q.letters q.rules q.edges) .fin
+          (stateStore q.final ++ recs4 q.states q.letters q.rules q.edges .fin))
+        .root (stateStore [q.queryState] ++ recs4 q.states q.letters q.rules q.edges .root))
+        .word (wordSyms q.stack ++ recs4 q.states q.letters q.rules q.edges .word)
+      = recsAll q := by
+  funext d
+  cases d <;> simp [recs4, recsAll, Function.update]
+
+/-- **From raw bits to syntax success**: whenever `rawQuery bs = some q`, exactly `fullCost q`
+transitions from the packer's initial configuration to `ok`, every region of the prepared frame
+on its record stack, the input exhausted, echo, counters, scratch and accumulator empty. No
+validity premise: semantic validity is not checked here. -/
+theorem pack_full_run {bs : List Bool} {q : Query} (h : rawQuery bs = some q) :
+    RunsTo packProgram (fullCost q) (pcfg .start packEntry bs [] noCtr noRec)
+      (pcfg .start .ok [] [] noCtr (recsAll q)) := by
+  rw [rawQuery_bits h]
+  have s1 := pack4_encQuery q
+  have ht := specTail_tokens q.final q.queryState q.stack []
+  rw [List.append_nil, tokensBits] at ht
+  have hf : tokensBits (finalTailToks q)
+      = tokensBits (encListWith encState q.final ++ (encState q.queryState ++
+          encListWith encNat q.stack)) := by
+    simp [finalTailToks, List.append_assoc]
+  rw [hf] at s1
+  have s2 := tail_run ht (recs4 q.states q.letters q.rules q.edges)
+  rw [recsAll_eq] at s2
+  exact RunsTo.trans s1 s2
+
+/-- **Then it accepts**: one more transition halts in `accept`. -/
+theorem pack_full_accept {bs : List Bool} {q : Query} (h : rawQuery bs = some q) :
+    RunsTo packProgram (fullCost q + 1) (pcfg .start packEntry bs [] noCtr noRec)
+      (phlt .accept [] [] noCtr (recsAll q)) :=
+  RunsTo.trans (pack_full_run h) (RunsTo.one (step_ok _ _ _ _ _))
+
+theorem pack4Cost_le {bs rest : List Bool} {xs : List (Nat ⊕ Nat)} {cs : List Nat}
+    {rs : List RuleTuple} {es : List EdgeTuple}
+    (h : specHead4 bs = some ((((xs, cs), rs), es), rest)) :
+    packCost xs cs + ruleCost rs + edgesCost es + 4 * rest.length ≤ 4 * bs.length + 3 := by
+  have e := specHead4_sound h
+  have c1 := packCost_le xs cs
+  have c2 := ruleCost_le rs
+  have c3 := edgesCost_le es
+  rw [tokensBits_append, List.length_append] at c1
+  rw [e]
+  simp only [List.length_append]
+  omega
+
+/-- **Bounded rejection on arbitrary bits**: whenever `rawQuery bs = none` — odd or truncated
+bits, a malformed field, or bits left over after a complete query — the packer halts in
+`reject` within `4 * |bits| + 7` transitions. -/
+theorem pack_full_reject {bs : List Bool} (h : rawQuery bs = none) :
+    ∃ (j : Nat) (bs' o' : List Bool) (cs' : Ctr → List Unit) (E' : Dst → List WSym),
+      j ≤ 4 * bs.length + 7 ∧
+        RunsTo packProgram j (pcfg .start packEntry bs [] noCtr noRec)
+          (phlt .reject bs' o' cs' E') := by
+  cases h₁ : specHead4 bs with
+  | none => exact pack4_reject h₁
+  | some p =>
+    obtain ⟨⟨⟨⟨xs, cs⟩, rs⟩, es⟩, b₄⟩ := p
+    have ht : ∀ t, specTail b₄ ≠ some (t, []) := by
+      intro t ht
+      have hs : specAll bs = some (((((xs, cs), rs), es), t), []) := by
+        unfold specAll prodSpec
+        rw [h₁]
+        simp only
+        rw [ht]
+      rw [specAll_rawQuery hs] at h
+      cases h
+    obtain ⟨j, bs', o', cs', E', hj, hr⟩ := tail_reject ht (recs4 xs cs (rs.map toRule)
+      (es.map toEdge))
+    have hc := pack4Cost_le h₁
+    exact ⟨_, bs', o', cs', E', by omega, RunsTo.trans (pack4_run h₁) hr⟩
+
+/-- **Against #7936's frame, under its validity premise**: when `rawFrame` packs a frame, the
+machine reaches syntax success with exactly that frame's regions on its record stacks. -/
+theorem pack_full_rawFrame {bs : List Bool} {trailer frame : List WSym}
+    (h : rawFrame bs trailer = some frame) :
+    ∃ q : Query, rawQuery bs = some q ∧ valid q = true ∧
+      RunsTo packProgram (fullCost q) (pcfg .start packEntry bs [] noCtr noRec)
+        (pcfg .start .ok [] [] noCtr (recsAll q)) ∧
+      frame = frameOf (recsAll q) trailer := by
+  obtain ⟨q, hq, hv, rfl⟩ := rawFrame_eq_some_iff.mp h
+  exact ⟨q, hq, hv, pack_full_run hq, rfl⟩
 
 end Silmaril.Proofs.Computability.Pds.Pack
 
