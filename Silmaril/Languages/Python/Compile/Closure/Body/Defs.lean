@@ -396,6 +396,18 @@ def checkParameters (scope : Scope) (declaration : List Source.Parameter) :
     else throw (.scopeTree scope.context.path)
   else throw .parameterProfile
 
+/-- The bounded source profile has exactly one unannotated `*rest`
+formal, in an ordinary local slot. Fixed prefixes, keyword collectors,
+and captured collector slots are not part of this checker. -/
+def positionalCollector? (scope : Scope) : List Source.Parameter → Option (Parameters (frameLayout scope))
+  | [parameter] => do
+    let .varPositional := parameter.kind | none
+    unless parameter.defaultValue.isNone && parameter.annotation.isNone &&
+        scope.context.parameters == [parameter.name] do none
+    let some ⟨.local slot, _⟩ := (lowerSlot scope parameter.name).toOption | none
+    return ⟨[.local slot], by simp⟩
+  | _ => none
+
 /-- Lay out the fixed formals and optional keyword-dict formal of one
 retained hook. This is not a call binder. -/
 def hookFormals? (arity : Nat) (scope : Scope) (source : List Source.Parameter) :

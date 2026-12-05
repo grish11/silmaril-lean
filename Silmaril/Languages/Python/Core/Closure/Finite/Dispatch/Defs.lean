@@ -39,6 +39,18 @@ def enter (fn : Function) (parameters : Parameters fn.code.layout) (arguments : 
   | some identity => .error (.danglingCell identity)
   | none => bindPositional parameters arguments (freshFrame fn heap)
 
+def packPositionals (heap : HeapTable) : List Core.Module.TupleDispatch.Element → Value × HeapTable
+  | [] => (.tuple [], heap)
+  | contents@(_ :: _) =>
+    (.tupleObject ⟨some heap.next, contents⟩,
+      (heap.reserve 1).bind ⟨heap.next⟩ (.tuple contents) (by simp [HeapTable.reserve]))
+
+def bindDefinition (fn : Function) (definition : Closure.Dispatch.Definition Body fn.code.layout)
+    (arguments : List Value) (heap : HeapTable) : Except Closure.Failure (Snapshot fn.code.layout) :=
+  match Closure.Dispatch.prepareInputs HeapTable.project packPositionals fn definition arguments heap with
+  | .error failure => .error failure
+  | .ok (supplied, reached) => bindPositional definition.parameters supplied (freshFrame fn reached)
+
 structure Active (Body Continuation : Layout → Type) where
   layout : Layout
   definition : Closure.Dispatch.Definition Body layout
@@ -57,7 +69,7 @@ def dispatch (rows : CodeRows Body) (callee : Value) (arguments : List Value)
     match Closure.Dispatch.resolve rows.project fn.code with
     | .error error => .error error
     | .ok definition =>
-      match enter fn definition.parameters arguments heap with
+      match bindDefinition fn definition arguments heap with
       | .error error => .error (.call error)
       | .ok environment => .ok ⟨fn.code.layout, definition, environment, caller :: stack⟩
   | _ => .error (.call (.defined .notCallable))
