@@ -80,6 +80,51 @@ theorem not_tso_extend (σ' : Unit → Option ℕ) :
 
 end Prop24Infinite
 
+namespace Prop24Strict
+
+open Silmaril.Semantics.SparcTso.Prop24Strict
+
+theorem programOrder : ProgramOrder pomset where
+  po e := by fin_cases e <;> trivial
+  finiteHeight _ := Subtype.finite (α := Fin 2)
+
+theorem tso : TsoConsistent pomset pomset.lt (fun _ => some 0) where
+  irrefl := pomset.lt_irrefl
+  trans := pomset.lt_trans
+  ordering := by unfold AxO; decide
+  value := by
+    intro r x v h
+    fin_cases r <;> simp at h
+    obtain ⟨-, rfl⟩ := h
+    cases x
+    refine Or.inr (Or.inr ⟨?_, ?_, rfl⟩)
+    · unfold TLe; decide
+    · unfold Pomset.le; decide
+  loadOp _ _ _ h := h.elim
+  storeStore _ _ _ _ h := h.elim
+  fork _ _ _ h _ _ := h.elim
+  join _ _ _ h _ _ := h.elim
+
+theorem incomparable : TIncomparable pomset pomset.lt 0 1 := by
+  unfold TIncomparable TLe; decide
+
+theorem not_hyp : ¬ Prop24Hyp pomset pomset.lt 0 1 := by
+  rintro (⟨-, mb, -, ⟨hmb, hmb1, -⟩, -⟩ | hnone)
+  · revert mb; unfold TLe; decide
+  · exact hnone ⟨0, trivial, Or.inl rfl, by unfold TLe; decide⟩
+
+theorem not_tso_extend (σ' : Unit → Option ℕ) :
+    ¬ TsoConsistent pomset (extend pomset pomset.lt 0 1) σ' := by
+  intro h
+  rcases h.value 1 () 0 rfl with ⟨w, hwl, -⟩ | ⟨w, hwl, hle, -⟩ | ⟨hT, -, -⟩
+  · fin_cases w <;> simp at hwl
+  · rcases hle with rfl | h
+    · simp at hwl
+    · exact h.elim
+  · exact hT 0 rfl (Or.inr (Or.inr ⟨Or.inl rfl, Or.inl rfl⟩))
+
+end Prop24Strict
+
 namespace Prop24Gap
 
 open Silmaril.Semantics.SparcTso.Prop24Gap

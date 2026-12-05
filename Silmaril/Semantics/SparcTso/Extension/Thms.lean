@@ -29,6 +29,8 @@ Corrections, with checked witnesses:
 * `Prop24Infinite.literal_fails`: for an infinite program order, "`μ_a` does not exist"
   can hold because the writes under `a` have no maximum, and then `<_ab` need not be
   TSO-consistent. The finiteness hypothesis of `prop_2_4_literal` is therefore needed.
+* `Prop24Strict`: "under `a`" includes `a` itself, as the paper's "relative to `≤_T`"
+  says. Under the strict reading a two-event finite program order is a counterexample.
 * `Prop24Gap.not_hyp`: the strict hypothesis `μ_a <_T μ_b` excludes `μ_a = μ_b`. In
   the finite program order `x:=1 → (δ ∥ δ)`, the only `<_T`-incomparable pair has
   `μ_a = μ_b` and satisfies the literal hypothesis in neither orientation, so the
@@ -133,6 +135,32 @@ theorem literal_fails :
     not_tso_extend σ' h
 
 end Prop24Infinite
+
+namespace Prop24Strict
+
+theorem programOrder : ProgramOrder pomset :=
+  Proofs.Semantics.SparcTso.Extension.Prop24Strict.programOrder
+
+theorem tso : TsoConsistent pomset pomset.lt (fun _ => some 0) :=
+  Proofs.Semantics.SparcTso.Extension.Prop24Strict.tso
+
+theorem incomparable : TIncomparable pomset pomset.lt 0 1 :=
+  Proofs.Semantics.SparcTso.Extension.Prop24Strict.incomparable
+
+/-- No write lies strictly below the write `0` (`<_T` is empty), so the hypothesis
+would hold if "under `a`" meant "strictly below `a`". -/
+theorem no_write_strictly_below : ∀ w, ¬ pomset.lt w 0 := fun _ h => h
+
+/-- With the paper's `≤_T` reading, the hypothesis fails: `μ_0 = 0` and `μ_1` is absent. -/
+theorem not_hyp : ¬ Prop24Hyp pomset pomset.lt 0 1 :=
+  Proofs.Semantics.SparcTso.Extension.Prop24Strict.not_hyp
+
+/-- Adding `0 < 1` puts the write `x := 1` under the read `x = 0`. -/
+theorem not_tso_extend (σ' : Unit → Option ℕ) :
+    ¬ TsoConsistent pomset (SparcTso.extend pomset pomset.lt 0 1) σ' :=
+  Proofs.Semantics.SparcTso.Extension.Prop24Strict.not_tso_extend σ'
+
+end Prop24Strict
 
 namespace Prop24Gap
 

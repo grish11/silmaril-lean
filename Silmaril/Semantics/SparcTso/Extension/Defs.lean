@@ -31,7 +31,7 @@ total order `⊏_T ⊇ <_T` is TSO-consistent with `P`.
   the condition the proof actually uses. Both hypotheses above imply it (the literal
   one only when the writes under `a` are finitely many).
 
-The examples `Prop24Infinite` and `Prop24Gap` are the two checked witnesses for the
+The examples `Prop24Infinite`, `Prop24Strict` and `Prop24Gap` are the checked witnesses for the
 corrections; see `Thms.lean`.
 -/
 
@@ -113,6 +113,22 @@ abbrev pomset : Pomset.{0} (Act Unit ℕ) where
 def σ : Unit → Option ℕ := fun _ => some 0
 
 end Prop24Infinite
+
+/-! ## Witness: "under `a`" must include `a` itself -/
+
+namespace Prop24Strict
+
+/-- Events `0 : x := 1` and `1 : x = 0`, unordered. Read with "strictly below", no
+write lies under the write `0`, yet adding `0 < 1` breaks axiom V. The paper's
+"relative to `≤_T`" rules this reading out; `IsMaxWriteBelow` uses `≤_T`. -/
+abbrev pomset : Pomset.{0} (Act Unit ℕ) where
+  E := Fin 2
+  lt _ _ := False
+  lt_irrefl _ h := h
+  lt_trans h _ := h
+  label := ![.write () 1, .read () 0]
+
+end Prop24Strict
 
 /-! ## Witness: the strict hypothesis cannot orient a fork -/
 

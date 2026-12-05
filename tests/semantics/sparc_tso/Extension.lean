@@ -71,6 +71,10 @@ example (σ : Unit → Option ℕ) :
 #guard_msgs in
 #print axioms Prop24Gap.tso_extend
 
+/-- info: 'Silmaril.Semantics.SparcTso.Prop24Strict.not_tso_extend' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Prop24Strict.not_tso_extend
+
 /-- info: 'Silmaril.Semantics.StrictOrderExtension.exists_total_extension' depends on axioms: [propext,
  Classical.choice,
  Quot.sound] -/
