@@ -82,6 +82,35 @@ the pomset footprint relation, on `Silmaril.Semantics.Pomset`.
   checks that `δ ∥ δ` has the footstep `([ ],[ ])`.
 * `FP` is defined for every list `Λ`; theorems that need `Λ ∈ Γ(P)` assume it.
 
+## Isomorphism and series-parallel shape
+
+* **Transport.** `Slot.map e` moves an environment along `e : P ≅ Q`. The
+  paper's sentence "`⟦P⟧_Λ` is well-defined with regards to our identification
+  of pomsets up-to-isomorphism" is `FP.iso_iff`:
+  `FP Q (Λ.map (Slot.map e)) s ↔ FP P Λ s`. `Gamma.iso_iff` is the same
+  statement for `Γ`. The re-association equations then follow from the existing
+  isomorphisms `Pomset.seqAssoc` and `Pomset.parAssoc`. The `seq` equation holds
+  for infinite operands too, because `seqAssoc` does.
+* **Reusable pomset API** (`Silmaril.Semantics.Pomset.Split`):
+  * `IsCut` and `IsParSplit`, with `cutIso`/`parSplitIso`: a cut gives
+    `P ≅ P↾D · P↾¬D` and a parallel split gives `P ≅ P↾D ∥ P↾¬D`.
+  * `Iso.induced` restricts an isomorphism to corresponding sub-pomsets.
+  * `concatLeft`/`concatRight`/`parLeft`/`parRight` identify the parts of `·`
+    and `∥`.
+  * `IsCut.comparable`: any two cuts are nested.
+  * `IsCut.not_isParSplit`: a pomset with a proper cut has no proper parallel
+    split.
+* **Series-parallel pomsets.** `Pomset.SP` is inductive: linear pomsets,
+  cuts with a finite left part, and parallel splits. It is closed under
+  isomorphism, `seq` and `par` (`SP.of_iso`, `SP.seq_of`, `SP.par_of`), so it is
+  the paper's class, "linear, or the sequential or parallel composition of SP
+  pomsets", read up to isomorphism.
+  * The finite-left requirement matches `P₁;P₂ = P₁` for infinite `P₁`.
+  * Linear pomsets include the empty pomset and infinite chains.
+* **Empty and finite cases.** `⟦∅⟧_Λ = ∅` (`FP.nonempty`), although `∅` is SP.
+  A pomset with a footstep is finite (`FP.finite_events`), so the infinite case
+  of `;` never meets footprints.
+
 ## Coverage
 
 Numbers follow the v4 PDF, where definitions and results of §3 share one counter:
@@ -110,8 +139,9 @@ Status: **done** (checked, no `sorry`), **next**, **open**.
 | F11 | `Γ(P) = ⋃_{L ∈ Ls} Lin(P ∥ L)` | `Slot`, `Slot.label`, `Gamma`, `PomsetFootprintExamples.flush_gamma` | done (def) |
 | F12 | Def. 3.4 footprint `⟦P⟧_Λ` (Act/Seq/Par) | `FP` (`act`, `seq`, `par`), `pomsetFp`, `Slot.lift`, `Slot.parProj`, `FP.nonempty`, `FP.finite`, `FP.single_iff`, `pomsetFp_single`, `PomsetFootprintExamples.flush_mem`, `skipPar_mem` | done |
 | F9a | Cor. 3.16 for environment footprints: `τ(x) = β_L(x)` | `lastWrite_eq_lookup`, `envFp_final_eq_lookup` | done |
-| F12a | Invariance of `⟦P⟧_Λ` under isomorphism and under re-association (stated in the paper without proof) | — | next |
-| F13 | Prop. 3.5 (only SP pomsets have footprints), Prop. 3.6, Cor. 3.7, Prop. 3.8 for `⟦P⟧_Λ` | — | open |
+| F12a | Invariance of `⟦P⟧_Λ` and `Γ(P)` under isomorphism and under re-association (stated in the paper without proof) | `Slot.map`, `FP.iso_iff`, `pomsetFp_iso`, `Gamma.iso_iff`, `pomsetFp_seq_assoc`, `pomsetFp_par_assoc` | done |
+| F13 | Prop. 3.5: only SP pomsets have footprints; they are also finite | `Pomset.SP`, `SP.of_iso`, `SP.seq_of`, `SP.par_of`, `SP.of_pomsetFp_nonempty`, `FP.sp`, `FP.finite_events` | done |
+| F13a | Prop. 3.6, Cor. 3.7, Prop. 3.8 for `⟦P⟧_Λ` | — | next |
 | F14 | Characteristic and differential; Props. 3.10, 3.11, Cor. 3.12, Lemma 3.13, Cor. 3.14, Prop. 3.15, Cor. 3.16 | — | open |
 
 ## Notes and potential corrections
