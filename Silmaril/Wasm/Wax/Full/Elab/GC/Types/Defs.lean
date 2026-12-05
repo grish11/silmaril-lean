@@ -11,7 +11,9 @@ Upstream (`src/lib-wasm/types.ml` of
 [ocsigen/wax](https://github.com/ocsigen/wax/blob/a7cd5b177c3b0a4bfcc9b492e4cc2fca5a280047/src/lib-wasm/types.ml),
 commit `a7cd5b177c3b0a4bfcc9b492e4cc2fca5a280047`) interns every recursion group, so
 two structurally equal groups get the same type ids; `heap_subtype` and `val_subtype`
-then compare ids. Here types stay named, and the same relation is computed on names:
+then compare ids. Here types stay named, and the relation is computed on names. It is
+meant to be the same relation; that is checked on discriminating fixtures (mutually
+recursive groups, member order, group size, finality), not proved:
 
 * `TypeTable.equiv` is iso-recursive type equality. Two names are equivalent when they
   sit at the same position of recursion groups of the same length whose members are

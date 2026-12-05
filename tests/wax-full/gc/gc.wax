@@ -3,6 +3,7 @@ type point3: point = {x: i32, y: mut i32, z: i64};
 type bytes = [mut i8];
 type ints = [mut i32];
 type cell = {v: mut i16, r: &?point};
+type pr = &point;
 
 fn mk(a: i32, b: i32) -> &point { {point| x: a, y: b}; }
 fn mk_infer(x: i32, z: i64) -> &point3 { {x, y: 2, z}; }
@@ -42,3 +43,5 @@ fn int_nn(e: &?extern) -> &any { e as &any; }
 fn int_struct(e: &extern) -> &point { e as &point; }
 fn lit_box() -> &i31 { 5 as &i31; }
 fn nested() -> &cell { {cell| v: 3, r: {point| x: 1, y: 2}}; }
+fn nested_infer() -> &cell { {cell| v: 3, r: {x: 1, y: 2}}; }
+fn alias_cast(p: &point3) -> &point { p as pr; }

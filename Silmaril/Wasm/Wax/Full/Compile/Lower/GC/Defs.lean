@@ -46,6 +46,13 @@ open Target Elab
 
 variable {m : Type → Type} [Monad m] [MonadReaderOf Typing m] [MonadExceptOf String m]
 
+/-- What the lowering reads of the module beyond the typing: the names of the element
+segments (`ctx.elems` of `to_wasm.ml`), which select `array.new_elem`/`array.init_elem`
+over their `data` forms. -/
+structure LEnv where
+  elems : List String := []
+  deriving Inhabited
+
 /-- The dispatcher, for operands. -/
 abbrev LRecur (m : Type → Type) := TypedInstr → m (List TInstr)
 
@@ -117,8 +124,22 @@ def lowerCast (recur : LRecur m) (i v : TypedInstr) : m (List TInstr) := do
       | some tail => return code ++ tail
       | none => throw "no instruction for this reference cast"
 
+/-- A struct's field values in declaration order (`struct_field_args`); a punned field
+`{x}` is lowered as `x`. -/
+def fieldArgs (recur : LRecur m) (name : Ident) (fields : List (Ident × Option TypedInstr)) :
+    m (List TInstr) := do
+  let t ← read
+  let some order := t.info.structFields (t.info.remap name.desc)
+    | throw s!"no field names for the struct type `{name.desc}`"
+  let code ← order.mapM fun f => do
+    match fields.find? (·.1.desc == f) with
+    | some (_, some e) => recur e
+    | some (n, none) => recur (.mk (.get n) ⟨#[], n.loc⟩ {})
+    | none => throw s!"missing field `{f}`"
+  return code.flatten
+
 /-- The constructs whose ownership is decided by their syntax alone. -/
-def claim? (recur : LRecur m) (i : TypedInstr) : Option (m (List TInstr)) :=
+def claim? (L : LEnv) (recur : LRecur m) (i : TypedInstr) : Option (m (List TInstr)) :=
   match i.desc with
   | .null => some do
     let t ← read
@@ -132,16 +153,29 @@ def claim? (recur : LRecur m) (i : TypedInstr) : Option (m (List TInstr)) :=
     | _ => some (recur v)
   | .cast v (.valtype (.ref _)) => some (lowerCast recur i v)
   | .struct ty fields => some do
-    let t ← read
     let name ← constructed ty i
-    let some order := t.info.structFields (t.info.remap name.desc)
-      | throw s!"no field names for the struct type `{name.desc}`"
-    let code ← order.mapM fun f => do
-      match fields.find? (·.1.desc == f) with
-      | some (_, some e) => recur e
-      | some (n, none) => recur (.mk (.get n) ⟨#[], n.loc⟩ {})
-      | none => throw s!"missing field `{f}`"
-    return code.flatten ++ [.structNew (index t.info.remap name)]
+    return (← fieldArgs recur name fields) ++ [.structNew (index (← read).info.remap name)]
+  -- The descriptor operand is pushed last, above the field values.
+  | .structDesc d fields => some do
+    let name ← typeName i
+    return (← fieldArgs recur name fields) ++ (← recur d) ++
+      [.structNewDesc (index (← read).info.remap name)]
+  | .structDefaultDesc d => some do
+    let name ← typeName i
+    return (← recur d) ++ [.structNewDefaultDesc (index (← read).info.remap name)]
+  | .getDescriptor v => some do
+    let name ← typeName v
+    return (← recur v) ++ [.refGetDesc (index (← read).info.remap name)]
+  | .castDesc v _ d => some do
+    let t ← read
+    let some (.ref r) := t.valType? i | throw "a descriptor cast without a reference type"
+    return (← recur v) ++ (← recur d) ++ [.refCastDescEq (refType t.info.remap r)]
+  | .arraySegment ty seg o n => some do
+    let remap := (← read).info.remap
+    let name ← constructed ty i
+    let instr : TInstr := if L.elems.contains seg.desc then .arrayNewElem (index remap name) (index remap seg)
+      else .arrayNewData (index remap name) (index remap seg)
+    return (← recur o) ++ (← recur n) ++ [instr]
   | .structDefault ty => some do
     return [.structNewDefault (index (← read).info.remap (← constructed ty i))]
   | .array ty v n => some do
@@ -171,8 +205,8 @@ def claim? (recur : LRecur m) (i : TypedInstr) : Option (m (List TInstr)) :=
 
 /-- Lower a gc construct; `none` for an instruction the lane does not own, including a
 cast to an alias of a numeric type. -/
-def lower? (recur : LRecur m) (i : TypedInstr) : m (Option (List TInstr)) := do
-  match claim? recur i with
+def lower? (L : LEnv) (recur : LRecur m) (i : TypedInstr) : m (Option (List TInstr)) := do
+  match claim? L recur i with
   | some k => return some (← k)
   | none => match i.desc with
     | .cast v (.valtype (.alias _)) =>
@@ -215,5 +249,48 @@ def refEq? (op : BinOp) (operand : ValType) (ca cb : List TInstr) : Option (List
   | .ref _, .eq => some (ca ++ cb ++ [.refEq])
   | .ref _, .ne => some (ca ++ cb ++ [.refEq, .unOp (.i32 .eqz)])
   | _, _ => none
+
+/-- An array method call `a.m(args)` that `Elab.GC.arrayMethod?` typed: `array.len`,
+`array.fill`, `array.copy`, `array.init_data`/`array.init_elem`. `none` for any other
+call, including a call through a struct field of the same name. -/
+def lowerArrayMethod? (L : LEnv) (recur : LRecur m) (i : TypedInstr) : m (Option (List TInstr)) := do
+  let .call (.mk (.structGet a meth) _ _) args := i.desc | return none
+  let t ← read
+  -- A struct receiver declaring a field `meth` makes this an indirect call.
+  match t.valType? a with
+  | some (.ref ⟨_, .type_ x⟩) | some (.ref ⟨_, .exact x⟩) =>
+    if ((t.info.structFields (t.info.remap x.desc)).getD []).contains meth.desc then return none
+  | _ => pure ()
+  let remap := t.info.remap
+  match meth.desc, args with
+  | "length", [] => return some ((← recur a) ++ [.arrayLen])
+  | "fill", [j, v, n] =>
+    let ty ← typeName a
+    return some ((← recur a) ++ (← recur j) ++ (← recur v) ++ (← recur n) ++ [.arrayFill (index remap ty)])
+  | "copy", [j, b, k, n] =>
+    let ty ← typeName a
+    let tb ← typeName b
+    return some ((← recur a) ++ (← recur j) ++ (← recur b) ++ (← recur k) ++ (← recur n) ++
+      [.arrayCopy (index remap ty) (index remap tb)])
+  | "init", [.mk (.get seg) _ _, d, s, n] =>
+    let ty ← typeName a
+    let instr : TInstr := if L.elems.contains seg.desc then .arrayInitElem (index remap ty) (index remap seg)
+      else .arrayInitData (index remap ty) (index remap seg)
+    return some ((← recur a) ++ (← recur d) ++ (← recur s) ++ (← recur n) ++ [instr])
+  | _, _ => return none
+
+/-- The immediates of `br_on_cast l t e` / `br_on_cast_fail l t e`
+(`br_on_cast_source`): the source is the operand's reference type as the control lane
+re-typed it (`Elab.GC.castBranch`), or the target made nullable as needed when the
+operand has no usable heap type (dead code, a bottom type). -/
+def castBranchImmediates (remap : String → String) (operand : Option ValType) (target : RefType) :
+    Target.RefType TIdx × Target.RefType TIdx :=
+  let src : RefType := match operand with
+    | some (.ref r) =>
+      match r.typ with
+      | .none | .noFunc | .noExtern | .noExn | .noCont => { target with nullable := target.nullable || r.nullable }
+      | _ => r
+    | _ => target
+  (refType remap src, refType remap target)
 
 end Silmaril.Wasm.Wax.Full.Lower.GC

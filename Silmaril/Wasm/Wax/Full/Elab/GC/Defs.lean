@@ -31,18 +31,22 @@ not own.
 Deliberate differences from upstream:
 * The first error aborts (as in the other lanes); upstream reports and recovers.
 * Declared types are compared by name up to iso-recursive equivalence
-  (`TypeTable.equiv`), not through interned ids. Both decide the same relation on
-  the declared types.
+  (`TypeTable.equiv`), not through interned ids. No proof relates the two in general;
+  `docs/projects/wasm-wax-full-gc.md` lists the discriminating fixtures checked
+  against the reference compiler.
+
+Also here: the custom-descriptor forms (`{descriptor(d) | …}`, `e.descriptor`,
+`e as descriptor(d)`), gated on `customDescriptors` like exact types; the
+segment-backed allocation `[t | seg @ o; n]` and the array methods (`arrayMethod?`,
+a hook for the calls lane); and the reference part of `br_on_cast*`
+(`castBranch`, for the control lane, which owns labels).
 
 Not handled here (each is reported, never accepted):
-* custom descriptors (`castDesc`, `structDesc`, `structDefaultDesc`, `getDescriptor`);
 * casts to an inline function type `&fn(…)` (they need a synthesized type, which the
   module lane mints) and continuation ascriptions `e as &k` (handlers lane);
-* `arraySegment` (it needs the element and data segment tables of the module lane)
-  and string literals;
-* the array methods `length()`, `fill`, `copy`, `init_*` (calls lane syntax);
-* table receivers `tab[i]` (the memory lane, which the dispatcher consults first);
-* the branching casts `br_on_cast*` (they need the control lane's label typing).
+* string literals (they lower to the text instance's `String` node, which the
+  target does not have, at a synthesized `<string>` type);
+* table receivers `tab[i]` (the memory lane, which the dispatcher consults first).
 -/
 
 namespace Silmaril.Wasm.Wax.Full.Elab.GC
@@ -50,8 +54,13 @@ namespace Silmaril.Wasm.Wax.Full.Elab.GC
 /-- What the gc lane reads beyond `ModuleEnv`. -/
 structure GCEnv where
   types : TypeTable := []
-  /-- The `custom-descriptors` feature: allocations are typed with an exact reference. -/
+  /-- The `custom-descriptors` feature: allocations are typed with an exact reference,
+  and exact types and the descriptor forms are allowed. -/
   customDescriptors : Bool := false
+  /-- The element segments with their element types, and the data segment names: the
+  module lane's tables (`ctx.elems`, `ctx.datas`), read by the segment-backed forms. -/
+  elems : List (String × RefType) := []
+  datas : List String := []
   deriving Inhabited
 
 /-- The dispatcher, for operands. -/
@@ -87,12 +96,25 @@ def checkSub (G : GCEnv) (loc : Loc) (c : Cell) (expected : IValType) : ElabM Un
     | _, _ => pure false
   unless ok do fail loc "type mismatch"
 
-/-- Every type a written reference type names is declared. -/
-def checkHeap (G : GCEnv) (h : HeapType) : ElabM Unit :=
+/-- `require_feature … Custom_descriptors`. -/
+def requireDescriptors (G : GCEnv) (loc : Loc) : ElabM Unit :=
+  unless G.customDescriptors do fail loc "this uses the custom-descriptors feature, which is not enabled"
+
+/-- The source heap types that only the custom-descriptors proposal allows. The
+target's own rule is `Target.HeapType.proposals`; `Lower.GC.Thms` proves the two
+agree through the lowering. -/
+def needsDescriptors : HeapType → Bool
+  | .exact _ => true
+  | _ => false
+
+/-- Every type a written reference type names is declared; an exact type needs
+custom descriptors (`heaptype` in `typing.ml`). -/
+def checkHeap (G : GCEnv) (h : HeapType) : ElabM Unit := do
   match h with
   | .type_ x | .exact x =>
-    if (G.types.lookup x.desc).isSome then pure () else fail x.loc s!"the type `{x.desc}` is not bound"
+    unless (G.types.lookup x.desc).isSome do fail x.loc s!"the type `{x.desc}` is not bound"
   | _ => pure ()
+  if needsDescriptors h then requireDescriptors G (match h with | .exact x => x.loc | _ => ⟨0, 0⟩)
 
 /-- A declared field's value type, packed fields read as `i32` (`unpack_type`). -/
 def fieldValType (f : FieldType) (loc : Loc) : ElabM IValType :=
@@ -145,12 +167,48 @@ def lookupStruct (G : GCEnv) (n : Ident) : ElabM (List (Ident × FieldType)) := 
       else pure fs
     | none => fail n.loc "expected a struct type"
 
+/-- `require_no_descriptor`: a type with a `descriptor` clause is allocated only with
+a descriptor operand. -/
+def requireNoDescriptor (G : GCEnv) (n : Ident) (loc : Loc) : ElabM Unit := do
+  if let some d := G.types.lookup n.desc then
+    if d.sub.descriptor.isSome then
+      fail loc "a type with a descriptor must be allocated with a descriptor: {descriptor(d) | …}"
+
+/-- `descriptor_reftype`: the reference type a descriptor operand of type
+`&?(exact) y`, with `y describes x`, stands for: `&?(exact) x`, at the written
+nullability. -/
+def descriptorTarget (G : GCEnv) (loc : Loc) (c : Cell) (nullable : Bool) : ElabM RefType := do
+  let none_ {α} : ElabM α := fail loc "this descriptor instruction requires a type that has a descriptor"
+  match ← getT c with
+  | .valtype ⟨.ref ⟨_, h⟩, _⟩ =>
+    let (y, exact) ← match h with
+      | .type_ y => pure (y, false)
+      | .exact y => pure (y, true)
+      | _ => none_
+    match (G.types.lookup y.desc).bind (·.sub.describes) with
+    | some x => pure ⟨nullable, if exact then .exact x else .type_ x⟩
+    | none => none_
+  | _ => none_
+
 def lookupArray (G : GCEnv) (n : Ident) : ElabM FieldType := do
   match G.types.lookup n.desc with
   | none => fail n.loc s!"the type `{n.desc}` is not bound"
   | some _ => match G.types.arrayField? n.desc with
     | some f => pure f
     | none => fail n.loc "expected an array type"
+
+/-- The segment an `array.new_elem`/`array.init_elem` (reference elements) or
+`array.new_data`/`array.init_data` (other elements) reads, and its compatibility
+(`check_elem_subtype`). -/
+def checkSegment (G : GCEnv) (seg : Ident) (f : FieldType) (loc : Loc) : ElabM Unit :=
+  match f.typ with
+  | .value (.ref dst) => match G.elems.lookup seg.desc with
+    | none => fail seg.loc s!"the element segment `{seg.desc}` is not bound"
+    | some src =>
+      unless G.types.refSub src dst do
+        fail loc "the element type of the segment is not compatible with the array's"
+  | _ =>
+    unless G.datas.contains seg.desc do fail seg.loc s!"the data segment `{seg.desc}` is not bound"
 
 mutual
 
@@ -164,6 +222,29 @@ partial def checked (G : GCEnv) (recur : Recur) (e : IValType) (i : Instr Loc) :
     checkSub G i.info (← single i') e
     return i'
 
+/-- The field values of a struct allocation, checked in declaration order against
+their declared types; a punned field `{x}` is checked as `x` and stays punned. -/
+partial def structFields (G : GCEnv) (recur : Recur) (loc : Loc) (decl : List (Ident × FieldType))
+    (fields : List (Ident × Option (Instr Loc))) : ElabM (List (Ident × Option TypedInstr)) := do
+  let mut out := #[]
+  for (fname, fty) in decl do
+    match fields.find? (·.1.desc == fname.desc) with
+    | none => fail loc s!"missing field `{fname.desc}`"
+    | some (n, w) =>
+      let v' ← checked G recur (← fieldValType fty loc) (w.getD (.mk (.get n) n.loc {}))
+      out := out.push (n, w.map fun _ => v')
+  return out.toList
+
+/-- A descriptor operand of an allocation: typed, required exact (as `struct.new_desc`
+requires in Wasm), and the struct type it describes. -/
+partial def descOperand (G : GCEnv) (recur : Recur) (d : Instr Loc) : ElabM (TypedInstr × Ident) := do
+  let d' ← recur d
+  let c ← single d'
+  let t ← descriptorTarget G d.info c false
+  match t.typ with
+  | .exact x => return (d', x)
+  | _ => fail d.info "the descriptor of an allocation must have an exact type"
+
 /-- The allocations, in synthesis (`expected = none`) or checking position. -/
 partial def construct? (G : GCEnv) (recur : Recur) (expected : Option IValType) (i : Instr Loc) :
     Option (ElabM TypedInstr) :=
@@ -175,21 +256,41 @@ partial def construct? (G : GCEnv) (recur : Recur) (expected : Option IValType) 
       | some n => pure n
       | none => fail loc "cannot infer the struct type; write it"
     let decl ← lookupStruct G name
+    requireNoDescriptor G name loc
     if fields.length > decl.length then
       fail loc s!"the struct provides {fields.length} fields, its type has {decl.length}"
-    let mut out := #[]
-    for (fname, fty) in decl do
-      match fields.find? (·.1.desc == fname.desc) with
-      | none => fail loc s!"missing field `{fname.desc}`"
-      | some (n, w) =>
-        let v' ← checked G recur (← fieldValType fty loc) (w.getD (.mk (.get n) n.loc {}))
-        out := out.push (n, w.map fun _ => v')
-    return node i (.struct ty out.toList) #[← constructionResult G loc name expected]
+    let out ← structFields G recur loc decl fields
+    return node i (.struct ty out) #[← constructionResult G loc name expected]
   | .structDefault ty => some do
     let name ← resolveName ty expected loc "struct"
     let decl ← lookupStruct G name
     unless decl.all (fieldHasDefault ·.2) do fail name.loc "a field of this type has no default value"
+    requireNoDescriptor G name loc
     return node i (.structDefault ty) #[← constructionResult G loc name expected]
+  | .structDesc d fields => some do
+    requireDescriptors G loc
+    -- The descriptor is typed first: its type fixes the struct type.
+    let (d', x) ← descOperand G recur d
+    let decl ← lookupStruct G x
+    if fields.length != decl.length then
+      fail loc s!"the struct provides {fields.length} fields, its type has {decl.length}"
+    let out ← structFields G recur loc decl fields
+    return node i (.structDesc d' out) #[← constructionResult G loc x expected]
+  | .structDefaultDesc d => some do
+    requireDescriptors G loc
+    let (d', x) ← descOperand G recur d
+    let decl ← lookupStruct G x
+    unless decl.all (fieldHasDefault ·.2) do fail loc "a field of this type has no default value"
+    return node i (.structDefaultDesc d') #[← constructionResult G loc x expected]
+  | .arraySegment ty seg off len => some do
+    let name ← resolveName ty expected loc "array"
+    let f ← lookupArray G name
+    let off' ← recur off
+    let len' ← recur len
+    checkSub G off.info (← single off') ⟨.i32, none⟩
+    checkSub G len.info (← single len') ⟨.i32, none⟩
+    checkSegment G seg f loc
+    return node i (.arraySegment ty seg off' len') #[← constructionResult G loc name expected]
   | .array ty init len => some do
     let name ← resolveName ty expected loc "array"
     let f ← lookupArray G name
@@ -321,10 +422,29 @@ partial def claim? (G : GCEnv) (recur : Recur) (i : Instr Loc) : Option (ElabM T
     unless f.mutable do fail a.info "the array is immutable"
     let x' ← checked G recur (← fieldValType f a.info) x
     return node i (.arraySet a' ix' x') #[]
-  | .castDesc .. | .structDesc .. | .structDefaultDesc .. | .getDescriptor .. => some do
-    fail loc "not elaborated yet: custom descriptors (gc lane, not implemented)"
-  | .arraySegment .. | .string .. => some do
-    fail loc "not elaborated yet: array segments and strings need the module lane's segment tables"
+  | .getDescriptor v => some do
+    requireDescriptors G loc
+    let v' ← recur v
+    let c ← single v'
+    let r ← match ← getT c with
+      | .valtype ⟨.ref ⟨_, .type_ t⟩, _⟩ | .valtype ⟨.ref ⟨_, .exact t⟩, _⟩ =>
+        let exact := match ← getT c with | .valtype ⟨.ref ⟨_, .exact _⟩, _⟩ => true | _ => false
+        match (G.types.lookup t.desc).bind (·.sub.descriptor) with
+        | some dn => fresh (vt (ref false (if exact then .exact dn else .type_ dn)))
+        | none => fail v.info "this descriptor instruction requires a type that has a descriptor"
+      | .error => pure c
+      | .unknown | .unknownRef => fail v.info "the type of this operand is unknown"
+      | _ => fail v.info "expected a struct"
+    return node i (.getDescriptor v') #[r]
+  | .castDesc v nullable d => some do
+    requireDescriptors G loc
+    let v' ← recur v
+    let d' ← recur d
+    let r ← descriptorTarget G loc (← single d') nullable
+    unless ← castable G (← single v') r do fail v.info "this value cannot be cast to the target type"
+    return node i (.castDesc v' nullable d') #[← fresh (vt (.ref r))]
+  | .string .. => some do
+    fail loc "not elaborated yet: a string literal lowers to the text instance's `String` node and the synthesized `<string>` type, which this target does not have"
   | _ => none
 
 /-- Elaborate a gc construct; `none`, with the state untouched, for an instruction the
@@ -391,5 +511,220 @@ def refEq? (G : GCEnv) (loc : Loc) (c1 c2 : Cell) : ElabM (Option Cell) := do
     mergeT c1 c2 .unknownRef
   | _, _ => fail loc "operand types do not match the operator"
   return some (← fresh (vt .i32))
+
+/-- The array bulk methods the gc lane owns: `a.length()`, `a.fill(i, v, n)`,
+`a.copy(i, b, j, n)`, `a.init(seg, d, s, n)`. -/
+def arrayMethodArity : String → Option Nat
+  | "length" => some 0
+  | "fill" => some 3
+  | "copy" => some 4
+  | "init" => some 4
+  | _ => none
+
+/-- Hook for the calls lane (`call_instruction`): an array method call
+`a.m(args)`. `none`, with the state restored, when the call is not one: another
+method name or arity, or a receiver that is a struct declaring a field `m`
+(`method_is_struct_field`), which is an indirect call through that field. -/
+def arrayMethod? (G : GCEnv) (recur : Recur) (i : Instr Loc) : ElabM (Option TypedInstr) := do
+  let .call (.mk (.structGet a meth) finfo fhints) args := i.desc | return none
+  let some arity := arrayMethodArity meth.desc | return none
+  unless args.length == arity do return none
+  let saved ← (MonadState.get : ElabM State)
+  let a' ← recur a
+  let ca ← single a'
+  let ta ← getT ca
+  if let .valtype ⟨.ref ⟨_, .type_ t⟩, _⟩ := ta then
+    if ((G.types.structFields? t.desc).getD []).any (·.1.desc == meth.desc) then
+      set saved
+      return none
+  if let .valtype ⟨.ref ⟨_, .exact t⟩, _⟩ := ta then
+    if ((G.types.structFields? t.desc).getD []).any (·.1.desc == meth.desc) then
+      set saved
+      return none
+  let callee : TypedInstr := .mk (.structGet a' meth) ⟨#[], finfo⟩ fhints
+  let i32 : IValType := ⟨.i32, none⟩
+  let index (j : Instr Loc) : ElabM TypedInstr := do
+    let j' ← recur j
+    checkSub G j.info (← single j') i32
+    return j'
+  -- The written array type behind the receiver, mutable for the writing methods.
+  let target (mutable : Bool) : ElabM FieldType := do
+    let n ← receiver G a.info ca .array "an array"
+    let f ← lookupArray G ⟨n, a.info⟩
+    if mutable && !f.mutable then fail a.info "the array is immutable"
+    return f
+  match meth.desc, args with
+  | "length", [] =>
+    match ta with
+    | .valtype ⟨.ref ⟨_, .type_ _⟩, _⟩ | .valtype ⟨.ref ⟨_, .exact _⟩, _⟩ => discard <| target false
+    | .null | .valtype ⟨.ref ⟨_, .array⟩, _⟩ | .valtype ⟨.ref ⟨_, .none⟩, _⟩ | .error => pure ()
+    | _ => fail a.info "this operation cannot be applied to a value of this type"
+    return some (node i (.call callee []) #[← fresh (vt .i32)])
+  | "fill", [j, v, n] =>
+    let j' ← index j
+    let v' ← recur v
+    let n' ← index n
+    let f ← target true
+    checkSub G v.info (← single v') (← fieldValType f v.info)
+    return some (node i (.call callee [j', v', n']) #[])
+  | "copy", [j, b, k, n] =>
+    let j' ← index j
+    let b' ← recur b
+    let k' ← index k
+    let n' ← index n
+    let f ← target true
+    let src ← receiver G b.info (← single b') .array "an array"
+    let g ← lookupArray G ⟨src, b.info⟩
+    let ok := match g.typ, f.typ with
+      | .packed p, .packed q => p == q
+      | .value u, .value w => G.types.valSub u w
+      | _, _ => false
+    unless ok do fail b.info "the source and destination array element types are incompatible"
+    return some (node i (.call callee [j', b', k', n']) #[])
+  | "init", [seg, d, s, n] =>
+    let .get segName := seg.desc
+      | fail i.info "`init` names a data or element segment as its first argument"
+    let d' ← index d
+    let s' ← index s
+    let n' ← index n
+    let f ← target true
+    checkSegment G segName f a.info
+    let seg' : TypedInstr := .mk (.get segName) ⟨#[], seg.info⟩ seg.hints
+    return some (node i (.call callee [seg', d', s', n']) #[])
+  | _, _ => do set saved; return none
+
+/-! ## Branching casts (shared with the control lane)
+
+`br_on_cast l t e` and `br_on_cast_fail l t e` are typed by the control lane, which
+owns labels. The reference part is here: the source immediate `rt₁` is the least
+upper bound of the operand's type and the target (`val_lub`), and the value that
+does not take the cast continues at `diff(rt₁, t)` (`diff_ref_type`). -/
+
+/-- `immediate_supertype`. -/
+def immediateSuper (d : TypeDef) : HeapType :=
+  match d.sub.supertype, d.sub.typ with
+  | some t, _ => .type_ t
+  | none, .struct _ => .struct
+  | none, .array _ => .array
+  | none, .func _ => .func
+  | none, .cont _ => .cont
+
+/-- The interned id of a declared name: the first entry equivalent to it. -/
+def canonIdx (T : TypeTable) (n : String) : Option Nat :=
+  T.findIdx? fun d => T.equiv d.name n
+
+def isBottom : HeapType → Bool
+  | .none | .noFunc | .noExtern | .noExn | .noCont => true
+  | _ => false
+
+/-- `heap_lub` on the abstract heap types. -/
+def abstractLub : HeapType → HeapType → Option HeapType
+  | .none, .none => some .none
+  | .none, .i31 | .i31, .i31 | .i31, .none => some .i31
+  | .none, .struct | .struct, .struct | .struct, .none => some .struct
+  | .none, .array | .array, .array | .array, .none => some .array
+  | .none, .eq | .i31, .eq | .struct, .eq | .array, .eq | .eq, .eq
+  | .eq, .none | .eq, .i31 | .eq, .struct | .eq, .array
+  | .struct, .i31 | .array, .i31 | .i31, .struct | .i31, .array
+  | .struct, .array | .array, .struct => some .eq
+  | .none, .any | .i31, .any | .struct, .any | .array, .any | .eq, .any | .any, .any
+  | .any, .none | .any, .eq | .any, .i31 | .any, .struct | .any, .array => some .any
+  | .noFunc, .noFunc => some .noFunc
+  | .noFunc, .func | .func, .func | .func, .noFunc => some .func
+  | .noExtern, .noExtern => some .noExtern
+  | .noExtern, .extern | .extern, .extern | .extern, .noExtern => some .extern
+  | .noExn, .noExn => some .noExn
+  | .noExn, .exn | .exn, .exn | .exn, .noExn => some .exn
+  | .noCont, .noCont => some .noCont
+  | .noCont, .cont | .cont, .cont | .cont, .noCont => some .cont
+  | _, _ => none
+
+/-- `heap_lub`: walk the later-declared side up its supertypes until both meet. -/
+def heapLub (T : TypeTable) (h₁ h₂ : HeapType) : Option HeapType :=
+  go (2 * T.length + 4) h₁ h₂
+where
+  go : Nat → HeapType → HeapType → Option HeapType
+    | 0, _, _ => none
+    | n + 1, h₁, h₂ =>
+      if isBottom h₁ && T.topHeap h₁ == T.topHeap h₂ then some h₂
+      else if isBottom h₂ && T.topHeap h₁ == T.topHeap h₂ then some h₁
+      else match h₁, h₂ with
+      | .exact a, .exact b => if T.equiv a.desc b.desc then some h₁ else go n (.type_ a) (.type_ b)
+      | .exact a, h => go n (.type_ a) h
+      | h, .exact b => go n h (.type_ b)
+      | .type_ a, .type_ b =>
+        match T.lookup a.desc, T.lookup b.desc, canonIdx T a.desc, canonIdx T b.desc with
+        | some da, some db, some i, some j =>
+          if i > j then go n (immediateSuper da) h₂
+          else if j > i then go n h₁ (immediateSuper db)
+          else some h₁
+        | _, _, _, _ => none
+      | .type_ a, h => match T.lookup a.desc with
+        | some da => go n (immediateSuper da) h
+        | none => none
+      | h, .type_ b => match T.lookup b.desc with
+        | some db => go n h (immediateSuper db)
+        | none => none
+      | a, b => abstractLub a b
+
+/-- `val_lub` on references. -/
+def refLub (T : TypeTable) (a b : RefType) : Option RefType :=
+  (heapLub T a.typ b.typ).map fun h => ⟨a.nullable || b.nullable, h⟩
+
+/-- `diff_ref_type`: what remains of `a` once the values of `b` are removed. -/
+def diffRef (a b : RefType) : RefType := ⟨a.nullable && !b.nullable, a.typ⟩
+
+/-- The reference part of `br_on_cast`/`br_on_cast_fail` on an operand of type `op`
+and target `t`: the source immediate `rt₁` and the residual `diff(rt₁, t)`. A
+`br_on_cast` branches with `t` and falls through with the residual;
+a `br_on_cast_fail` branches with the residual and falls through with `t`. -/
+def castBranch (G : GCEnv) (loc : Loc) (op : InferredType) (t : RefType) :
+    ElabM (RefType × RefType) := do
+  checkHeap G t.typ
+  if G.types.topHeap t.typ == some .cont then fail loc "a continuation type cannot be cast"
+  match op with
+  | .valtype ⟨.ref r, _⟩ =>
+    match refLub G.types t r with
+    | some src => return (src, diffRef src t)
+    | none => fail loc "this value cannot be cast to the target type"
+  | .unknown | .unknownRef => return (t, diffRef t t)
+  | .null => let src := { t with nullable := true }; return (src, diffRef src t)
+  | _ => fail loc "expected a reference"
+
+/-- Hook for the control lane's block join (`join_value_types`, the reference arms):
+when either value is a reference, the cell of their least upper bound; `none` when
+neither is (a numeric join). A fresh cell is returned for two concrete references,
+as upstream does, so the exits keep their own types: an exit's value may be an
+allocation whose lowering reads its own type name. -/
+def joinRef? (G : GCEnv) (loc : Loc) (a b : Cell) : ElabM (Option Cell) := do
+  let ta ← getT a
+  let tb ← getT b
+  let isRef : InferredType → Bool
+    | .valtype ⟨.ref _, _⟩ | .null | .unknownRef => true
+    | _ => false
+  unless isRef ta || isRef tb do return none
+  match ta, tb with
+  | _, .unknown => do mergeT a b ta; return some a
+  | .unknown, _ => do mergeT a b tb; return some b
+  | _, .error => return some a
+  | .error, _ => return some b
+  | .unknownRef, .unknownRef => do mergeT a b .unknownRef; return some a
+  | .valtype ⟨.ref _, _⟩, .unknownRef | .null, .unknownRef => do setT b ta; return some a
+  | .unknownRef, .valtype ⟨.ref _, _⟩ | .unknownRef, .null => do setT a tb; return some b
+  | .null, .null => do mergeT a b .null; return some a
+  | .valtype x, .valtype y =>
+    if x.alias.isSome && x.alias == y.alias then return some b
+    match x.typ, y.typ with
+    | .ref r, .ref s => match refLub G.types r s with
+      | some l => return some (← fresh (vt (.ref l)))
+      | none => fail loc "the branches of this construct have different types"
+    | _, _ => fail loc "the branches of this construct have different types"
+  | .valtype ⟨.ref r, _⟩, .null => do
+    let c ← fresh (vt (.ref { r with nullable := true }))
+    setT b (← getT c); return some c
+  | .null, .valtype ⟨.ref r, _⟩ => do
+    let c ← fresh (vt (.ref { r with nullable := true }))
+    setT a (← getT c); return some c
+  | _, _ => fail loc "the branches of this construct have different types"
 
 end Silmaril.Wasm.Wax.Full.Elab.GC

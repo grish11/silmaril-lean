@@ -1,6 +1,9 @@
 module
 
 public import Silmaril.Wasm.Wax.Full.Compile.Lower.GC.Defs
+public import Silmaril.Wasm.Wax.Full.Elab.GC.Defs
+public import Silmaril.Wasm.Wax.Full.Elab.GC.Types.Thms
+public import Silmaril.Wasm.Wax.Full.Compile.Target.Proposals.Defs
 
 @[expose] public section
 
@@ -17,11 +20,24 @@ public import Silmaril.Wasm.Wax.Full.Compile.Lower.GC.Defs
   wrap from `i64`.
 * **Reference equality** is `ref.eq`, and `!=` is its negation. A numeric operand is
   left to the numeric lane.
+* **Feature gates agree.** The elaborator rejects an exact heap type unless custom
+  descriptors are on (`Elab.GC.needsDescriptors`). The target checker's rule
+  (`Target.HeapType.proposals`) assigns custom descriptors to exactly the lowered
+  images of those types. Each rule stays on its own side; the theorem relates them
+  through `heapType`.
+* **Type indices are kept.** The target of a branching cast is the written type,
+  lowered, and a default struct allocation names the written type, whatever types
+  are equal to it.
+* **Branching-cast residuals.** `diff(rt₁, t)` is a subtype of `rt₁`, and it is
+  non-null when `t` is nullable.
 -/
 
 namespace Silmaril.Wasm.Wax.Full.Lower.GC
 
 open Target
+
+/-- A lowering monad for stating the laws: reading the typing, failing with a message. -/
+abbrev LowerGCM := ReaderT Typing (Except String)
 
 theorem index_injective {remap : String → String} (h : Function.Injective remap) {x y : Ident}
     (e : index remap x = index remap y) : x.desc = y.desc := h (by simpa [index] using e)
@@ -61,5 +77,23 @@ theorem refEq?_numeric (op : BinOp) (ca cb : List TInstr) :
     refEq? op .i32 ca cb = none ∧ refEq? op .i64 ca cb = none ∧
       refEq? op .f32 ca cb = none ∧ refEq? op .f64 ca cb = none := by
   simp [refEq?]
+
+theorem heapType_proposals_descriptors (remap : String → String) (h : HeapType) :
+    Proposal.customDescriptors ∈ (heapType remap h).proposals ↔ Elab.GC.needsDescriptors h := by
+  cases h <;> simp [heapType, Target.HeapType.proposals, Elab.GC.needsDescriptors]
+
+theorem castBranchImmediates_target (remap : String → String) (op : Option ValType) (t : RefType) :
+    (castBranchImmediates remap op t).2 = refType remap t := rfl
+
+theorem lower_structDefault (L : LEnv) (recur : LRecur LowerGCM) (n : Ident) (a : Annot) (h : Hints)
+    (t : Typing) : (lower? L recur (.mk (.structDefault (some n)) a h)).run t =
+      .ok (some [.structNewDefault (index t.info.remap n)]) := rfl
+
+theorem diffRef_sub (T : Elab.GC.TypeTable) (a b : RefType) : T.refSub (Elab.GC.diffRef a b) a = true := by
+  rcases a with ⟨n, _⟩; cases b; cases n <;> simp [Elab.GC.diffRef, Elab.GC.TypeTable.refSub,
+    Elab.GC.TypeTable.heapSub_refl]
+
+theorem diffRef_nullable (a b : RefType) (hb : b.nullable = true) : (Elab.GC.diffRef a b).nullable = false := by
+  simp [Elab.GC.diffRef, hb]
 
 end Silmaril.Wasm.Wax.Full.Lower.GC

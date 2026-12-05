@@ -58,57 +58,64 @@ def recs : List RecType := [
 
 def types : TypeTable := TypeTable.ofRecTypes recs
 
-def G : GCEnv := { types }
+/-- The module's segments: `data d = "abcd"; elem e: &?func = [g];`. -/
+def G : GCEnv := { types, elems := [("e", ⟨true, .func⟩)], datas := ["d"] }
+def L : LEnv := { elems := ["e"] }
 
-def info : TypeInfo := { structFields := fun n => (types.structFields? n).map (·.map (·.1.desc)) }
+def infoOf (T : TypeTable) : TypeInfo :=
+  { structFields := fun n => (T.structFields? n).map (·.map (·.1.desc)) }
 
 /-! ## The local composition -/
 
-partial def dispatch (i : Instr Loc) : ElabM TypedInstr := do
-  match ← Elab.GC.elab? G dispatch i with
+partial def dispatch (G : GCEnv) (i : Instr Loc) : ElabM TypedInstr := do
+  match ← Elab.GC.elab? G (dispatch G) i with
+  | some t => return t
+  | none => match ← arrayMethod? G (dispatch G) i with
   | some t => return t
   | none => match i.desc with
     | .cast v (.signedtype t s strict) => do
-      let v' ← dispatch v
+      let v' ← dispatch G v
       match ← signedCastRef? G i.info (← single v') t with
       | some c => return node i (.cast v' (.signedtype t s strict)) #[c]
       | none => fail i.info "numeric lane"
     | .binOp op a b => do
       match op.desc with
       | .eq | .ne =>
-        let a' ← dispatch a
-        let b' ← dispatch b
+        let a' ← dispatch G a
+        let b' ← dispatch G b
         match ← Elab.GC.refEq? G op.loc (← single a') (← single b') with
         | some c => return node i (.binOp op a' b') #[c]
         | none => elabInstr i
       | _ => elabInstr i
     | _ => elabInstr i
 
-def elabFn (params : List (String × ValType)) (results : List ValType) (body : List (Instr Loc)) :
-    ElabM (List TypedInstr) := withScope do
+def elabFn (G : GCEnv) (params : List (String × ValType)) (results : List ValType)
+    (body : List (Instr Loc)) : ElabM (List TypedInstr) := withScope do
   for (n, t) in params do bindLocal n (← fresh (.valtype (← resolveValType l t))) l
   let mut out := []
   for (i, k) in body.zipIdx do
     -- The last statement is in checking position against a single result.
     let i' ← match results, k + 1 == body.length with
-      | [r], true => match elabChecked? G dispatch ⟨r, none⟩ i with
+      | [r], true => match elabChecked? G (dispatch G) ⟨r, none⟩ i with
         | some m => m
-        | none => dispatch i
-      | _, _ => dispatch i
+        | none => dispatch G i
+      | _, _ => dispatch G i
     out := out ++ [i']
   let stack := out.foldl (fun acc j => acc ++ j.info.cells) #[]
   unless stack.size == results.length do fail l "result count"
   for (c, r) in stack.toList.zip results do checkSub G l c ⟨r, none⟩
   return out
 
-partial def lowerD (i : TypedInstr) : LowerM (List TInstr) := do
-  match ← Lower.GC.lower? lowerD i with
+partial def lowerD (L : LEnv) (i : TypedInstr) : LowerM (List TInstr) := do
+  match ← Lower.GC.lower? L (lowerD L) i with
   | some code => return code
-  | none => match Lower.GC.lowerSignedCast? lowerD i with
+  | none => match ← lowerArrayMethod? L (lowerD L) i with
+  | some code => return code
+  | none => match Lower.GC.lowerSignedCast? (lowerD L) i with
     | some m => m
     | none => match i.desc with
       | .binOp op a b => do
-        match Lower.GC.refEq? op.desc (← operandType a) (← lowerD a) (← lowerD b) with
+        match Lower.GC.refEq? op.desc (← operandType a) (← lowerD L a) (← lowerD L b) with
         | some code => return code
         | none => lowerInstr i
       | _ => lowerInstr i
@@ -118,10 +125,14 @@ partial def lowerD (i : TypedInstr) : LowerM (List TInstr) := do
 def showIdx : TIdx → String | .id s => "$" ++ s | .num n => toString n
 def showHeap (h : Target.HeapType TIdx) : String :=
   match h with
-  | .type x | .exact x => showIdx x
+  | .type x => showIdx x
+  | .exact x => "(exact " ++ showIdx x ++ ")"
   | h => h.keyword.getD "?"
+/-- As the reference printer: `(ref null h)` for an abstract `h` is `hred`. -/
 def showRef (r : Target.RefType TIdx) : String :=
-  "(ref " ++ (if r.nullable then "null " else "") ++ showHeap r.typ ++ ")"
+  match r.nullable, r.typ.keyword with
+  | true, some k => k ++ "ref"
+  | _, _ => "(ref " ++ (if r.nullable then "null " else "") ++ showHeap r.typ ++ ")"
 def sg : Target.Signage → String | .signed => "_s" | .unsigned => "_u"
 def showI : TInstr → String
   | .localGet x => "local.get " ++ showIdx x
@@ -142,23 +153,34 @@ def showI : TInstr → String
   | .i32WrapI64 => "i32.wrap_i64" | .i64ExtendI32 s => "i64.extend_i32" ++ sg s
   | .externConvertAny => "extern.convert_any" | .anyConvertExtern => "any.convert_extern"
   | .unOp (.i32 .eqz) => "i32.eqz"
+  | .structNewDesc t => "struct.new_desc " ++ showIdx t
+  | .structNewDefaultDesc t => "struct.new_default_desc " ++ showIdx t
+  | .refGetDesc t => "ref.get_desc " ++ showIdx t
+  | .refCastDescEq r => "ref.cast_desc_eq " ++ showRef r
+  | .arrayNewData t d => "array.new_data " ++ showIdx t ++ " " ++ showIdx d
+  | .arrayNewElem t e => "array.new_elem " ++ showIdx t ++ " " ++ showIdx e
+  | .arrayLen => "array.len"
+  | .arrayFill t => "array.fill " ++ showIdx t
+  | .arrayCopy t u => "array.copy " ++ showIdx t ++ " " ++ showIdx u
+  | .arrayInitData t d => "array.init_data " ++ showIdx t ++ " " ++ showIdx d
+  | .arrayInitElem t e => "array.init_elem " ++ showIdx t ++ " " ++ showIdx e
   | _ => "?"
 
 /-- Elaborate and lower one function; render its body as `unfold.py` does. -/
 def compile (params : List (String × ValType)) (results : List ValType)
-    (body : List (Instr Loc)) (env : ModuleEnv := {}) : String :=
-  match Elab.run env (elabFn params results body) with
+    (body : List (Instr Loc)) (env : ModuleEnv := {}) (G : GCEnv := G) (L : LEnv := L) : String :=
+  match Elab.run env (elabFn G params results body) with
   | .error d => "elab error: " ++ d.message
   | .ok (typed, store) =>
     let st0 : LState := params.foldl (fun s (n, _) =>
       let (w, ns) := s.ns.add n; { s with ns, locals := (n, w) :: s.locals }) {}
-    match ((typed.mapM lowerD).run ⟨store, info⟩).run st0 with
+    match ((typed.mapM (lowerD L)).run ⟨store, infoOf G.types⟩).run st0 with
     | .ok (code, _) => "; ".intercalate (code.flatten.map showI)
     | .error m => "lower error: " ++ m
 
 def rejects (params : List (String × ValType)) (results : List ValType) (body : List (Instr Loc))
-    (msg : String) : Bool :=
-  compile params results body == "elab error: " ++ msg
+    (msg : String) (G : GCEnv := G) : Bool :=
+  compile params results body (G := G) == "elab error: " ++ msg
 
 /-! ## Allocation and access -/
 
@@ -277,7 +299,7 @@ def aliasEnv : ModuleEnv := { aliases := [("pr", tref "point"), ("num", .i32)] }
 #guard (Elab.run aliasEnv (do
     bindLocal "x" (← fresh (.valtype ⟨.i64, none⟩)) l
     let before := (← (MonadState.get : ElabM State)).store.nodes.size
-    let r ← Elab.GC.elab? G dispatch (cast (get "x") (.alias (id "num")))
+    let r ← Elab.GC.elab? G (dispatch G) (cast (get "x") (.alias (id "num")))
     return (r.isNone, (← (MonadState.get : ElabM State)).store.nodes.size == before))).toOption.map (·.1) == some (true, true)
 
 /-! ## Rejections
@@ -298,7 +320,7 @@ The reference compiler rejects each of these (its message after `--`). -/
 -- test; here `cell.r` is nullable, so a struct with a non-null field is declared on the fly).
 #guard (Elab.run {} (do
     let T := TypeTable.ofRecTypes [def1 "nn" (.struct [fld "r" false (.value (tref "nn"))])]
-    let _ ← (construct? { types := T } dispatch none (e (.structDefault (some (id "nn"))))).getD (fail l "not claimed")
+    let _ ← (construct? { types := T } (dispatch G) none (e (.structDefault (some (id "nn"))))).getD (fail l "not claimed")
     pure ())).toOption.isNone
 -- (type mismatch, no message) a supertype is not a subtype, and nullable is not non-null.
 #guard rejects [("p", tref "point")] [tref "point3"] [get "p"] "type mismatch"
@@ -336,7 +358,7 @@ The reference compiler rejects each of these (its message after `--`). -/
 #guard (Elab.run {} (do
     let T := TypeTable.ofRecTypes [def1 "ro" (.array ⟨false, .value .i32⟩)]
     bindLocal "a" (← fresh (.valtype ⟨tref "ro", none⟩)) l
-    let _ ← Elab.GC.elab? { types := T } dispatch (e (.arraySet (get "a") (int "0") (int "1")))
+    let _ ← Elab.GC.elab? { types := T } (dispatch G) (e (.arraySet (get "a") (int "0") (int "1")))
     pure ())).toOption.isNone
 
 /-- With several struct types sharing a field set, the expected type picks one (upstream
@@ -345,22 +367,194 @@ def typesAmbiguous : TypeTable := TypeTable.ofRecTypes (recs ++
   [def1 "other" (.struct [fld "x" false (.value .i32), fld "y" true (.value .i32)])])
 def xy : Instr Loc := e (.struct none [(id "x", some (int "1")), (id "y", some (int "2"))])
 #guard (Elab.run {} (do
-    let c ← (construct? { types := typesAmbiguous } dispatch (some ⟨tref "point", none⟩) xy).getD (fail l "not claimed")
+    let c ← (construct? { types := typesAmbiguous } (dispatch G) (some ⟨tref "point", none⟩) xy).getD (fail l "not claimed")
     getT ((← single c))) |>.toOption.map (·.1)) ==
   some (.valtype ⟨tref "point", none⟩)
 -- Without an expected type the same literal is ambiguous; with one type only it is not.
-#guard (Elab.run {} ((construct? { types := typesAmbiguous } dispatch none xy).getD (fail l "not claimed"))).toOption.isNone
-#guard (Elab.run {} ((construct? G dispatch none xy).getD (fail l "not claimed"))).toOption.isSome
+#guard (Elab.run {} ((construct? { types := typesAmbiguous } (dispatch G) none xy).getD (fail l "not claimed"))).toOption.isNone
+#guard (Elab.run {} ((construct? G (dispatch G) none xy).getD (fail l "not claimed"))).toOption.isSome
 
 /-! ## Unimplemented constructs are reported, not accepted -/
 
 #guard rejects [("e", aref .func)] [aref .func]
     [e (.cast (get "e") (.functype false ⟨[], []⟩))]
   "not elaborated yet: a cast to an inline function type needs a synthesized type (module lane)"
-#guard rejects [] [] [e (.structDefaultDesc (get "d"))]
-  "not elaborated yet: custom descriptors (gc lane, not implemented)"
-#guard rejects [] [] [e (.arraySegment (some (id "ints")) (id "d") (int "0") (int "1"))]
-  "not elaborated yet: array segments and strings need the module lane's segment tables"
+#guard rejects [] [] [e (.string none [97])]
+  "not elaborated yet: a string literal lowers to the text instance's `String` node and the synthesized `<string>` type, which this target does not have"
+
+/-! ## Segment-backed allocation and the array methods (`seg.wax`, `seg.wat`) -/
+
+def segRecs : List RecType := recs ++ [
+  def1 "ro" (.array ⟨false, .value .i32⟩),
+  def1 "funcs" (.array ⟨true, .value (aref .func true)⟩),
+  def1 "eqs" (.array ⟨true, .value (aref .eq true)⟩),
+  def1 "i8ro" (.array ⟨false, .packed .i8⟩),
+  def1 "hasLen" (.struct [fld "length" false (.value (aref .func true))])]
+def GS : GCEnv := { G with types := TypeTable.ofRecTypes segRecs }
+
+def meth (a : Instr Loc) (m : String) (args : List (Instr Loc)) : Instr Loc :=
+  e (.call (e (.structGet a (id m))) args)
+def seg (t s : String) (o n : Instr Loc) : Instr Loc := e (.arraySegment (some (id t)) (id s) o n)
+
+#guard compile [("o", .i32), ("n", .i32)] [tref "bytes"] [seg "bytes" "d" (get "o") (get "n")] (G := GS) ==
+  "local.get $o; local.get $n; array.new_data $bytes $d"
+#guard compile [("n", .i32)] [tref "funcs"] [seg "funcs" "e" (int "0") (get "n")] (G := GS) ==
+  "i32.const 0; local.get $n; array.new_elem $funcs $e"
+#guard compile [("a", tref "ints")] [.i32] [meth (get "a") "length" []] (G := GS) ==
+  "local.get $a; array.len"
+#guard compile [("a", aref .array true)] [.i32] [meth (get "a") "length" []] (G := GS) ==
+  "local.get $a; array.len"
+#guard compile [("a", tref "ints"), ("v", .i32)] [] [meth (get "a") "fill" [int "0", get "v", int "4"]]
+    (G := GS) == "local.get $a; i32.const 0; local.get $v; i32.const 4; array.fill $ints"
+#guard compile [("a", tref "ints"), ("b", tref "ro")] []
+    [meth (get "a") "copy" [int "1", get "b", int "0", int "2"]] (G := GS) ==
+  "local.get $a; i32.const 1; local.get $b; i32.const 0; i32.const 2; array.copy $ints $ro"
+#guard compile [("a", tref "bytes")] [] [meth (get "a") "init" [get "d", int "0", int "1", int "2"]]
+    (G := GS) == "local.get $a; i32.const 0; i32.const 1; i32.const 2; array.init_data $bytes $d"
+#guard compile [("a", tref "funcs")] [] [meth (get "a") "init" [get "e", int "0", int "0", int "1"]]
+    (G := GS) == "local.get $a; i32.const 0; i32.const 0; i32.const 1; array.init_elem $funcs $e"
+
+-- The reference compiler rejects each of these (`seg.wax` declarations).
+-- The element type '&?func' is not compatible with the expected element type '&?eq'.
+#guard rejects [("n", .i32)] [tref "eqs"] [seg "eqs" "e" (int "0") (get "n")]
+  "the element type of the segment is not compatible with the array's" (G := GS)
+-- The data segment 'nosuch' is not bound.
+#guard rejects [("n", .i32)] [tref "bytes"] [seg "bytes" "nosuch" (int "0") (get "n")]
+  "the data segment `nosuch` is not bound" (G := GS)
+-- The element segment 'd' is not bound.
+#guard rejects [("n", .i32)] [tref "funcs"] [seg "funcs" "d" (int "0") (get "n")]
+  "the element segment `d` is not bound" (G := GS)
+-- This array is immutable and cannot be assigned. (fill, copy, init)
+#guard rejects [("a", tref "ro")] [] [meth (get "a") "fill" [int "0", int "1", int "2"]]
+  "the array is immutable" (G := GS)
+#guard rejects [("a", tref "ro"), ("b", tref "ints")] [] [meth (get "a") "copy" [int "0", get "b", int "0", int "1"]]
+  "the array is immutable" (G := GS)
+#guard rejects [("a", tref "i8ro")] [] [meth (get "a") "init" [get "d", int "0", int "0", int "1"]]
+  "the array is immutable" (G := GS)
+-- This expression has type 'float' / 'i64' but is expected to have type 'i32'.
+#guard rejects [("a", tref "ints")] [] [meth (get "a") "fill" [int "0", e (.float "1.5"), int "2"]]
+  "type mismatch" (G := GS)
+#guard rejects [("a", tref "ints"), ("n", .i64)] [] [meth (get "a") "fill" [int "0", int "1", get "n"]]
+  "type mismatch" (G := GS)
+-- The source and destination array element types are incompatible.
+#guard rejects [("a", tref "ints"), ("b", tref "bytes")] [] [meth (get "a") "copy" [int "0", get "b", int "0", int "1"]]
+  "the source and destination array element types are incompatible" (G := GS)
+-- The element type '&?func' is not compatible (init).
+#guard rejects [("a", tref "eqs")] [] [meth (get "a") "init" [get "e", int "0", int "0", int "1"]]
+  "the element type of the segment is not compatible with the array's" (G := GS)
+-- This operation cannot be applied to a value of type '&?struct'.
+#guard rejects [("a", aref .struct true)] [.i32] [meth (get "a") "length" []]
+  "this operation cannot be applied to a value of this type" (G := GS)
+
+/-- Whether `arrayMethod?` claims the call, and whether the store is as before. -/
+def claimsMethod (params : List (String × ValType)) (i : Instr Loc) : Option (Bool × Bool) :=
+  (Elab.run {} (do
+    for (n, t) in params do bindLocal n (← fresh (.valtype ⟨t, none⟩)) l
+    let before := (← (MonadState.get : ElabM State)).store.nodes.size
+    let r ← arrayMethod? GS (dispatch GS) i
+    return (r.isSome, (← (MonadState.get : ElabM State)).store.nodes.size == before))).toOption.map (·.1)
+
+-- `a.length(1)` is not the method (upstream: "must be called with parentheses"), and a
+-- struct declaring a field `length` makes `s.length()` an indirect call: both are left
+-- to the calls lane, with the state restored.
+#guard claimsMethod [("a", tref "ints")] (meth (get "a") "length" [int "1"]) == some (false, true)
+#guard claimsMethod [("s", tref "hasLen")] (meth (get "s") "length" []) == some (false, true)
+#guard claimsMethod [("a", tref "ints")] (meth (get "a") "length" []) == some (true, false)
+
+/-! ## Custom descriptors (`desc.wax`, `desc.wat`, compiled with `-X custom-descriptors`) -/
+
+/-- A recursion group of named members. -/
+def grp (ms : List (String × SubType)) : RecType := ms.map fun (n, s) => ⟨(id n, s), l⟩
+def sub (t : CompType) (super : Option String := none) (final := true) (desc descr : Option String := none) :
+    SubType := ⟨t, super.map id, final, desc.map id, descr.map id⟩
+
+def descRecs : List RecType := [
+  grp [("obj", sub (.struct [fld "x" false (.value .i32)]) (desc := some "obj_desc")),
+       ("obj_desc", sub (.struct []) (descr := some "obj"))],
+  grp [("dobj", sub (.struct [fld "y" true (.value .i64)]) (desc := some "dobj_desc")),
+       ("dobj_desc", sub (.struct []) (descr := some "dobj"))],
+  def1 "plain" (.struct [fld "z" false (.value .i32)])]
+def GD : GCEnv := { types := TypeTable.ofRecTypes descRecs, customDescriptors := true }
+def xref (n : String) (nullable := false) : ValType := .ref ⟨nullable, .exact (id n)⟩
+def sdesc (d : Instr Loc) (fs : List (String × Instr Loc)) : Instr Loc :=
+  e (.structDesc d (fs.map fun (n, v) => (id n, some v)))
+
+#guard compile [("d", xref "obj_desc"), ("v", .i32)] [tref "obj"] [sdesc (get "d") [("x", get "v")]] (G := GD) ==
+  "local.get $v; local.get $d; struct.new_desc $obj"
+#guard compile [("d", xref "dobj_desc")] [tref "dobj"] [e (.structDefaultDesc (get "d"))] (G := GD) ==
+  "local.get $d; struct.new_default_desc $dobj"
+#guard compile [("d", xref "obj_desc")] [xref "obj"] [sdesc (get "d") [("x", int "1")]] (G := GD) ==
+  "i32.const 1; local.get $d; struct.new_desc $obj"
+#guard compile [("o", tref "obj")] [tref "obj_desc"] [e (.getDescriptor (get "o"))] (G := GD) ==
+  "local.get $o; ref.get_desc $obj"
+#guard compile [("o", xref "obj")] [xref "obj_desc"] [e (.getDescriptor (get "o"))] (G := GD) ==
+  "local.get $o; ref.get_desc $obj"
+#guard compile [("a", aref .any), ("d", tref "obj_desc")] [tref "obj"]
+    [e (.castDesc (get "a") false (get "d"))] (G := GD) ==
+  "local.get $a; local.get $d; ref.cast_desc_eq (ref $obj)"
+#guard compile [("a", aref .any true), ("d", xref "obj_desc")] [xref "obj" true]
+    [e (.castDesc (get "a") true (get "d"))] (G := GD) ==
+  "local.get $a; local.get $d; ref.cast_desc_eq (ref null (exact $obj))"
+#guard compile [("a", aref .any)] [xref "obj"] [cast (get "a") (xref "obj")] (G := GD) ==
+  "local.get $a; ref.cast (ref (exact $obj))"
+#guard compile [("a", aref .any)] [.i32] [e (.test (get "a") ⟨true, .exact (id "obj")⟩)] (G := GD) ==
+  "local.get $a; ref.test (ref null (exact $obj))"
+#guard compile [] [tref "dobj"] [sdesc (e (.struct (some (id "dobj_desc")) [])) [("y", int "5")]] (G := GD) ==
+  "i64.const 5; struct.new $dobj_desc; struct.new_desc $dobj"
+
+-- Rejected by the reference compiler as well.
+-- Type mismatch: '(ref $obj_desc)' where '(ref null (exact $obj_desc))' is expected.
+#guard rejects [("d", tref "obj_desc"), ("v", .i32)] [tref "obj"] [sdesc (get "d") [("x", get "v")]]
+  "the descriptor of an allocation must have an exact type" (G := GD)
+-- A type with a descriptor must be allocated with a descriptor.
+#guard rejects [] [tref "obj"] [e (.struct (some (id "obj")) [(id "x", some (int "1"))])]
+  "a type with a descriptor must be allocated with a descriptor: {descriptor(d) | …}" (G := GD)
+#guard rejects [] [tref "obj"] [e (.structDefault (some (id "obj")))]
+  "a type with a descriptor must be allocated with a descriptor: {descriptor(d) | …}" (G := GD)
+-- This descriptor instruction requires a type that has a descriptor.
+#guard rejects [("p", tref "plain")] [tref "obj_desc"] [e (.getDescriptor (get "p"))]
+  "this descriptor instruction requires a type that has a descriptor" (G := GD)
+#guard rejects [("d", tref "plain"), ("a", aref .any)] [tref "obj"] [e (.castDesc (get "a") false (get "d"))]
+  "this descriptor instruction requires a type that has a descriptor" (G := GD)
+-- This structure provides 2 (0) field(s) but 1 was/were expected.
+#guard rejects [("d", xref "obj_desc")] [tref "obj"] [sdesc (get "d") [("x", int "1"), ("y", int "2")]]
+  "the struct provides 2 fields, its type has 1" (G := GD)
+#guard rejects [("d", xref "obj_desc")] [tref "obj"] [sdesc (get "d") []]
+  "the struct provides 0 fields, its type has 1" (G := GD)
+-- This uses the custom-descriptors feature, which is not enabled.
+#guard rejects [("a", aref .any)] [.i32] [e (.test (get "a") ⟨true, .exact (id "obj")⟩)]
+  "this uses the custom-descriptors feature, which is not enabled" (G := { GD with customDescriptors := false })
+#guard rejects [("o", tref "obj")] [tref "obj_desc"] [e (.getDescriptor (get "o"))]
+  "this uses the custom-descriptors feature, which is not enabled" (G := { GD with customDescriptors := false })
+
+/-! ## The reference part of `br_on_cast` (`boc.wax`, `boc.wat`)
+
+The source and target immediates the reference compiler writes for
+`br_on_cast 'l t e` / `br_on_cast_fail 'l t e`, from `castBranch` (the least upper
+bound of the operand's type and the target) and `castBranchImmediates`. -/
+
+def bocTypes : TypeTable := TypeTable.ofRecTypes (recs ++ [def1 "other" (.struct [fld "q" false (.value .i32)]) none false])
+
+def boc (op : InferredType) (t : RefType) : String :=
+  match Elab.run {} (castBranch { types := bocTypes } l op t) with
+  | .ok ((src, _), _) =>
+    let (a, b) := castBranchImmediates (fun x => x) (some (.ref src)) t
+    showRef a ++ " " ++ showRef b
+  | .error d => d.message
+def rt (n : String) (nullable := false) : RefType := ⟨nullable, .type_ (id n)⟩
+def opT (r : RefType) : InferredType := .valtype ⟨.ref r, none⟩
+
+#guard boc (opT (rt "point" true)) (rt "point3") == "(ref null $point) (ref $point3)"
+#guard boc (opT (rt "point3")) (rt "point3") == "(ref $point3) (ref $point3)"
+#guard boc (opT (rt "other" true)) (rt "point3") == "structref (ref $point3)"
+#guard boc (opT ⟨false, .any⟩) (rt "point") == "(ref any) (ref $point)"
+#guard boc .null (rt "point3" true) == "(ref null $point3) (ref null $point3)"
+#guard boc (opT (rt "point3" true)) (rt "other" true) == "structref (ref null $other)"
+-- The residual: `diff(&?point, &point3)` keeps the null, `diff(&?point, &?point3)` does not.
+#guard diffRef (rt "point" true) (rt "point3") == rt "point" true
+#guard diffRef (rt "point" true) (rt "point3" true) == rt "point"
+-- Across hierarchies there is no source: an invalid cast.
+#guard boc (opT ⟨false, .extern⟩) (rt "point") == "this value cannot be cast to the target type"
 
 /-! ## Iso-recursive type equality
 
@@ -383,6 +577,68 @@ def eqTypes : TypeTable := TypeTable.ofRecTypes [
 #guard eqTypes.refSub ⟨false, .type_ (id "a")⟩ ⟨true, .type_ (id "b")⟩
 #guard eqTypes.heapSub (.type_ (id "a")) .struct && !eqTypes.heapSub (.type_ (id "a")) .array
 #guard eqTypes.heapSub .none (.type_ (id "a")) && !eqTypes.heapSub .noFunc (.type_ (id "a"))
+/-! ### Mutually recursive groups (`iso-types.wax`, verdicts in `iso.expected`)
+
+Each pair below is `fn f(v: &A) -> &B { v; }` over the declarations of
+`iso-types.wax`; `iso.sh` records the reference compiler's verdict. The pairs
+discriminate iso-recursive equality from weaker or stronger notions:
+* `a1`/`a2`, `b1`/`b2`: equal groups, member by member;
+* `a1`/`b3` accepted but `a1`/`a3` rejected: `rec {b3; a3}` is the same group as
+  `rec {a1; b1}` with the names swapped, so equality follows the position;
+* `s`/`a1` rejected both ways: a one-member group is not a two-member group, even
+  though the two unroll to the same infinite tree (equi-recursive equality would
+  accept them);
+* `a1`/`a4`: one member differs;
+* `w1`/`w2`: a reference outside the group compares by equality of its target;
+* `c1`/`p2`: declared subtyping passes through equal supertypes;
+* `p2`/`f1`: finality is part of the type. -/
+
+def isoRecs : List RecType := [
+  grp [("a1", sub (.struct [fld "n" false (.value (tref "b1" true))])),
+       ("b1", sub (.struct [fld "n" false (.value (tref "a1" true))]))],
+  grp [("a2", sub (.struct [fld "n" false (.value (tref "b2" true))])),
+       ("b2", sub (.struct [fld "n" false (.value (tref "a2" true))]))],
+  grp [("b3", sub (.struct [fld "n" false (.value (tref "a3" true))])),
+       ("a3", sub (.struct [fld "n" false (.value (tref "b3" true))]))],
+  def1 "s" (.struct [fld "n" false (.value (tref "s" true))]),
+  grp [("a4", sub (.struct [fld "n" false (.value (tref "b4" true))])),
+       ("b4", sub (.struct [fld "n" false (.value (tref "a4" true)), fld "m" false (.value .i32)]))],
+  def1 "w1" (.struct [fld "p" false (.value (tref "a1"))]),
+  def1 "w2" (.struct [fld "p" false (.value (tref "a2"))]),
+  def1 "p1" (.struct [fld "x" false (.value .i32)]) none false,
+  def1 "c1" (.struct [fld "x" false (.value .i32)]) (some "p1"),
+  def1 "p2" (.struct [fld "x" false (.value .i32)]) none false,
+  def1 "f1" (.struct [fld "x" false (.value .i32)])]
+def GI : GCEnv := { types := TypeTable.ofRecTypes isoRecs }
+
+/-- The verdict on `fn f(v: &a) -> &b { v; }`, as `iso.sh` prints it. -/
+def iso (a b : String) : String :=
+  s!"{a} -> {b}: " ++
+    if compile [("v", tref a)] [tref b] [get "v"] (G := GI) == "local.get $v" then "accept" else "reject"
+
+-- The lines of `iso.expected`, in order.
+#guard [iso "a1" "a2", iso "b1" "b2", iso "a1" "b3", iso "a1" "a3", iso "s" "a1", iso "a1" "s",
+    iso "a1" "a4", iso "w1" "w2", iso "c1" "p2", iso "p2" "f1"] ==
+  ["a1 -> a2: accept", "b1 -> b2: accept", "a1 -> b3: accept", "a1 -> a3: reject",
+   "s -> a1: reject", "a1 -> s: reject", "a1 -> a4: reject", "w1 -> w2: accept",
+   "c1 -> p2: accept", "p2 -> f1: reject"]
+
+/-! ### Type indices are kept as written (`iso.wax`, `iso.wat`)
+
+Equal types are interchangeable for typing, but the lowering never replaces a name
+by an equal one: each immediate is the name written in the source, or, for an
+omitted name, the one the typer resolved. -/
+
+#guard compile [] [tref "a2"] [e (.struct (some (id "a1")) [(id "n", some (e .null))])] (G := GI) ==
+  "ref.null $b1; struct.new $a1"
+#guard compile [("v", aref .any)] [tref "a1"] [cast (get "v") (tref "a2")] (G := GI) ==
+  "local.get $v; ref.cast (ref $a2)"
+#guard compile [("v", tref "a2")] [tref "b2" true] [e (.structGet (get "v") (id "n"))] (G := GI) ==
+  "local.get $v; struct.get $a2 $n"
+#guard compile [] [tref "w2"] [e (.struct none [(id "p", some (e (.struct (some (id "a1"))
+    [(id "n", some (e .null))])))])] (G := GI) ==
+  "ref.null $b1; struct.new $a1; struct.new $w2"
+
 -- Declared subtyping is transitive along the chain, and `exact` is invariant.
 #guard types.heapSub (.type_ (id "point3")) (.type_ (id "point"))
 #guard !types.heapSub (.type_ (id "point")) (.type_ (id "point3"))
