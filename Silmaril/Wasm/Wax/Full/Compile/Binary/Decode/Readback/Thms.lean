@@ -6,6 +6,7 @@ import Silmaril.Proofs.Wasm.Wax.Full.Compile.Binary.Decode.Readback.Join
 import Silmaril.Proofs.Wasm.Wax.Full.Compile.Binary.Decode.Readback.JoinNorm
 import Silmaril.Proofs.Wasm.Wax.Full.Compile.Binary.Decode.Readback.InstrAll
 import Silmaril.Proofs.Wasm.Wax.Full.Compile.Binary.Decode.Readback.Hints
+import Silmaril.Proofs.Wasm.Wax.Full.Compile.Binary.Decode.Readback.Bodies
 import Silmaril.Proofs.Wasm.Wax.Full.Compile.Binary.Decode.Readback.Sections
 import Silmaril.Proofs.Wasm.Wax.Full.Compile.Binary.Decode.Readback.ModuleRoundtrip
 import Silmaril.Proofs.Wasm.Wax.Full.Compile.Binary.Decode.Readback.Metadata
@@ -267,6 +268,21 @@ theorem detach_attach_sortByIdx {hs : List (Nat × Target.Hints Nat)} (hd : (hs.
     {b b' : List BInstr} (hb : HintFree.list b = true) (h : attachHints hs b = .ok b') :
     detachHints b' = (b, sortByIdx hs) :=
   Proofs.Wasm.Wax.Full.Compile.Binary.Decode.detach_attach_sortByIdx hd hb h
+
+/-- **A hinted function body through the writer.** For a body with hints attached by
+ordinal, the writer's `codeBody` output has locals that read back and a hint table
+(offsets from the start of the body) with strictly increasing offsets. Its expression
+reads back, from the end of the locals, with any table that has the same `hintsAt` at
+every offset. `decodeBodies` calls the decoder in exactly this way. -/
+theorem rb_codeBody_hints (c : Code) (hn : c.locals.length ≤ maxLocals)
+    (hl : ∀ v ∈ c.locals, Fits.valType v) (hb : Fits.instrs c.body)
+    {hs : List (Nat × Target.Hints Nat)} {b' : List BInstr} (ha : attachHints hs c.body = .ok b') :
+    ∃ (o : Out) (u : Nat), (∀ s, (Binary.codeBody { c with body := b' }).run s = .ok (o, s)) ∧
+      (∀ off, decodeBodies.runLocals off ⟨o.bytes⟩ = .ok ((c.locals, true), u)) ∧
+      o.hints.toList.Pairwise (fun a b => a.1 < b.1) ∧ (∀ x ∈ o.hints.toList, x.1 < o.bytes.size) ∧
+      ∀ H : Array (Nat × Target.Hints Nat), (∀ off, hintsAt off H.toList = hintsAt off o.hints.toList) →
+        exprOf ((⟨o.bytes⟩ : ByteArray).extract u o.bytes.size) H u = .ok b' :=
+  Proofs.Wasm.Wax.Full.Compile.Binary.Decode.rb_codeBody_hints c hn hl hb ha
 
 /-! ## Expression-bearing section entries -/
 
