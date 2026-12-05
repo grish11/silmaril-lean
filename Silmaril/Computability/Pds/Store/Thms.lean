@@ -11,6 +11,7 @@ import Silmaril.Proofs.Computability.Pds.Store.Rules
 import Silmaril.Proofs.Computability.Pds.Store.Iter
 import Silmaril.Proofs.Computability.Pds.Store.Fuel
 import Silmaril.Proofs.Computability.Pds.Store.Accept
+import Silmaril.Proofs.Computability.Pds.Store.Couple
 
 public section
 
@@ -3860,14 +3861,205 @@ theorem acceptStepBound_def (W : Nat) : acceptStepBound W = 2 * W + 2 := rfl
 theorem acceptBound_def (W NM EN : Nat) :
     acceptBound W NM EN = NM * acceptStepBound W + 2 * EN + 2 * W + 10 := rfl
 
+/-! ## The word run, coupled to the acceptance decision
+
+`word_leadTable` leaves the **whole** suffix table on the store stack, as a serialized layer: one
+store per declared state, each store the obligation sets that reading the word leads to, as masks.
+The acceptance pass decides **one** slot. This section is the join.
+
+The selection is keyed, and keyed by a record, not by an index: the same mask writer the edge
+machinery uses writes the one-state mask of the canonical encoded initial control tag against the
+declaration records, so `Sum.inl 1` and `Sum.inr 1` are told apart by their encodings. The
+selection scan then walks the layer with that mask on the key stack, keeping the store a set bit
+names and dropping the stores the clear bits name; the mask has one bit per declaration and the
+layer one store per declaration, so the scan stops exactly where the layer ends.
+
+What survives is laid where the acceptance pass reads its entry, with the final-state declarations
+on the store stack, a second copy of the declaration records on the frame and the trailer
+untouched below. Nothing — no index, no slot, no mask, no answer — is computed in Lean. -/
+
+/-- **The initial state's slot, selected by its own tag.** For a duplicate-free declaration list
+the mask of one declaration selects exactly one store, and it is the store the declaration list
+pairs that declaration with — which is the pairing `LayerDen` speaks of, so `layerDen_mem` turns
+this into the hypothesis the acceptance pass takes. -/
+theorem selectStores_maskFor_single (q0 : Nat ⊕ Nat) :
+    ∀ (states : List (Nat ⊕ Nat)) (stores : List (List (List Bool))),
+      stores.length = states.length → states.Nodup → q0 ∈ states →
+      ∃ ms, selectStores (maskFor states [q0]) stores = [ms] ∧ (q0, ms) ∈ states.zip stores :=
+  Proofs.Computability.Pds.Store.selectStores_maskFor_single q0
+
+/-- The selection never grows: a slot's records are part of the serialized layer. This is what
+charges the handoff and the acceptance pass in the layer's own size. -/
+theorem selSyms_length_le :
+    ∀ (bits : List Bool) (stores : List (List (List Bool))),
+      (selSyms bits stores).length ≤ (layerSyms stores).length :=
+  Proofs.Computability.Pds.Store.selSyms_length_le
+
+/-- **The key mask, written from the encoded initial control tag** — the mask writer of
+`mask_run`, with the coupling's mark for its return instead of the acceptance mark. -/
+theorem maskZ_run (states tgt : List (Nat ⊕ Nat)) (KQ : Nat) (rest : List WSym) (w : WSt)
+    (hKQ : ∀ q ∈ states, (encState q).length ≤ KQ) :
+    ∃ (j : Nat) (w' : WSt),
+      j ≤ maskBound states.length (stateStore tgt).length KQ tgt.length ∧
+      RunsTo wProgram j
+        (wcfg .c0 w (wska [] [] (stateStore tgt) []
+          (stateStore states ++ WSym.ssep :: WSym.zmark :: rest) [] [] [] [] []))
+        (wcfg .kg0 w' (wska [] [] (stateStore tgt) [] rest []
+          (maskSyms (maskFor states tgt) ++ [WSym.sep]) [] [] [])) :=
+  Proofs.Computability.Pds.Store.maskZ_run states tgt KQ rest w hKQ
+
+/-- **The keyed selection scan.** One bit a store: the store a set bit names is kept on the output
+stack **in order**, the stores the clear bits name are dropped, and what is left of the frame is
+reached exactly when the mask runs out. -/
+theorem kgSel_run :
+    ∀ (bits : List Bool) (stores : List (List (List Bool))), bits.length = stores.length →
+      ∀ (rest sel drp : List WSym) (w : WSt),
+      ∃ (j : Nat) (w' : WSt) (drp' : List WSym),
+        j ≤ coupleSelBound (layerSyms stores).length stores.length ∧
+        drp'.length ≤ (layerSyms stores).length + drp.length ∧
+        RunsTo wProgram j
+          (wcfg .kg4 w (wska (maskSyms bits) [] [] [] (layerSyms stores ++ rest) [] sel [] []
+            drp))
+          (wcfg .kg7 w' (wska [] [] [] [] rest [] ((selSyms bits stores).reverse ++ sel) [] []
+            drp')) :=
+  Proofs.Computability.Pds.Store.kgSel_run
+
+/-- **The word run's exit, coupled to the acceptance decision.** From the configuration the word
+machinery leaves at its finish — the suffix table on the store stack, the declaration records
+parked, the frozen edge store in hand — with the coupling's mark, the canonical encoded initial
+control tag, the final-state declarations and the trailer on the frame, the machine selects the
+initial state's slot and halts with the acceptance answer, the trailer untouched.
+
+The slot is named only by `selectStores`: which store the tag's own mask keeps. No index and no
+contents are supplied. -/
+theorem couple_run (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
+    (q0 : Nat ⊕ Nat) (word : List Nat) (stores : List (List (List Bool)))
+    (slot : List (List Bool)) (KQ NB : Nat) (trailer : List WSym) (w : WSt)
+    (hKQ : ∀ q ∈ states, (encState q).length ≤ KQ)
+    (hlenS : stores.length = states.length)
+    (hsel : selectStores (maskFor states [q0]) stores = [slot])
+    (hslot : ∀ m ∈ slot, m.length = states.length) (hNB : slot.length ≤ NB)
+    (hstates : ∀ e ∈ A.edges, ∀ p ∈ e.targets, p ∈ states) (hq0 : q0 ∈ states)
+    (hden : ∀ T, T ∈ Obligation.leadSetsDp states A q0 word ↔ ∃ b ∈ slot, T = maskOf states b) :
+    ∃ (j : Nat) (w' : WSt),
+      j ≤ coupleBound states.length (stateStore states).length (edgeStore A.edges).length
+            (stateStore [q0]).length (layerSyms stores).length (stateStore A.final).length
+            KQ NB A.final.length ∧
+      RunsTo wProgram j
+        (wcfg .g18 w (wska [] (stateStore states).reverse (layerSyms stores)
+          (stateStore states).reverse
+          (WSym.zmark :: (stateStore [q0] ++ WSym.ssep
+            :: (stateStore A.final ++ WSym.ssep :: trailer))) [] []
+          (edgeStore A.edges).reverse [] []))
+        (whlt w' (wska [bitSym (Saturation.acceptsCheck A q0 word)] [] (stateStore A.final) []
+          trailer [] [] [] [] [])) :=
+  Proofs.Computability.Pds.Store.couple_run states A q0 word stores slot KQ NB trailer w hKQ
+    hlenS hsel hslot hNB hstates hq0 hden
+
+/-- **The canonical initial stack word to the acceptance answer, in one bounded run.**
+
+The inputs are the prepared canonical regions and nothing else: the declaration records, the edge
+store, the canonical word framed last letter first, the coupling's mark, the canonical encoded
+initial control tag, the final-state declarations and the trailer, with the base layer on the store
+stack. The machine builds the suffix table (`word_pre_machine`), selects the initial state's slot
+by the tag, decides it (`accepts_machine`), and halts with `Saturation.acceptsCheck A q0 word` —
+which `Saturation.acceptsCheck_eq_true_iff` makes `A.Accepts q0 word` exactly.
+
+`hnd` is the only new assumption against the word run's own: the declaration list is
+duplicate-free, which is what makes one declaration's mask select one slot. -/
+theorem wordAccept_machine (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
+    (q0 : Nat ⊕ Nat) (NT ST SS KQ WG STL ME SLM SQ K LT SP SW : Nat) (word : List Nat)
+    (stores : List (List (List Bool))) (trailer : List WSym) (w : WSt)
+    (hnd : states.Nodup) (hq0 : q0 ∈ states)
+    (hstates : ∀ e ∈ A.edges, ∀ p ∈ e.targets, p ∈ states)
+    (hW : ∀ r ∈ A.edges.map encEdge, r.length ≤ WG)
+    (hKQ : ∀ p ∈ states, (encState p).length ≤ KQ)
+    (hlenS : stores.length = states.length)
+    (hok : LayerOK states stores (2 ^ states.length)) (hndS : ∀ ms ∈ stores, ms.Nodup)
+    (hden : LayerDen states stores (Obligation.tableLookup (Obligation.baseTable states)))
+    (hSPs : (layerSyms stores).length ≤ SP)
+    (hSPcap : states.length * (2 ^ states.length * (states.length + 1) + 1) ≤ SP)
+    (hSW : (letterStore word.reverse).length ≤ SW)
+    (hcs : ∀ γ ∈ word, (encNat γ).length ≤ LT
+      ∧ (∀ q ∈ states, (edgeHead q γ).length ≤ WG ∧ (encState q).length ≤ KQ
+          ∧ (storeSyms (genRecs (edgeHead q γ) [] (A.edges.map encEdge)).reverse).length ≤ STL
+          ∧ (Obligation.edgesFrom A q γ).length ≤ ME
+          ∧ (storeSyms ((edgeMasks states A q γ).map maskToks)).length ≤ SLM
+          ∧ (∀ e ∈ Obligation.edgesFrom A q γ, e.targets.length ≤ NT
+              ∧ (encListWith encState e.targets).length ≤ ST
+              ∧ (stateStore e.targets).length ≤ SS))
+      ∧ (maskSeqSyms (states.map fun q => edgeMasks states A q γ)).length ≤ SQ
+      ∧ (∀ q ∈ states, ∀ e ∈ Obligation.edgesFrom A q γ,
+          e.targets = Saturation.canon states e.targets)
+      ∧ (∀ q ∈ states, (Obligation.edgesFrom A q γ).length ≤ K)) :
+    ∃ (j : Nat) (w' : WSt),
+      j ≤ wordBound states.length NT ST (stateStore states).length SS KQ WG
+            (A.edges.map encEdge).length (edgeStore A.edges).length STL ME LT SLM SQ SP
+            (2 ^ states.length) K SW word.length
+          + coupleBound states.length (stateStore states).length (edgeStore A.edges).length
+              (stateStore [q0]).length SP (stateStore A.final).length KQ (2 ^ states.length)
+              A.final.length ∧
+      RunsTo wProgram j
+        (wcfg .g0 w (wska [] [] (layerSyms stores) []
+          (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ WSym.esep
+            :: (letterStore word.reverse ++ WSym.ssep :: (WSym.zmark
+              :: (stateStore [q0] ++ WSym.ssep
+                :: (stateStore A.final ++ WSym.ssep :: trailer)))))) [] [] [] [] []))
+        (whlt w' (wska [bitSym (Saturation.acceptsCheck A q0 word)] [] (stateStore A.final) []
+          trailer [] [] [] [] [])) :=
+  Proofs.Computability.Pds.Store.wordAccept_machine states A q0 NT ST SS KQ WG STL ME SLM SQ K LT
+    SP SW word stores trailer w hnd hq0 hstates hW hKQ hlenS hok hndS hden hSPs hSPcap hSW hcs
+
+theorem coupleSelBound_def (L NS : Nat) : coupleSelBound L NS = L + NS + 1 := rfl
+
+theorem coupleMoveBound_def (NS SM TB TG L FN : Nat) :
+    coupleMoveBound NS SM TB TG L FN
+      = TB + 3 * TG + 6 * SM + 4 * L + 2 * NS + 2 * FN + coupleSelBound L NS + 26 := rfl
+
+theorem coupleBound_def (NS SM TB TG L FN KQ NB FL : Nat) :
+    coupleBound NS SM TB TG L FN KQ NB FL
+      = coupleMoveBound NS SM TB TG L FN + maskBound NS TG KQ 1
+        + (maskBound NS FN KQ FL + acceptBound NS NB L) := rfl
+
+/-! ### What the coupling does not do, and the interface to the saturation exit
+
+`wordAccept_machine` is a **query decided from prepared regions**: the word, the declarations, the
+edge store, the finals and the initial control tag. It is not a query decided from a raw input,
+and it is not composed with saturation. What is still missing, named:
+
+1. **The saturation exit, wired in.** `satQuery_machine` halts with the saturated edge store on
+   the **store stack** and, on the frame, `iterFrame states sys (encNat 0) …` — the declaration
+   records, the spent count and the canonical rule list — above the letter region and the trailer.
+   `wordAccept_machine` needs, at `.g0`: the **base layer** on the store stack, and on the frame
+   the declaration records, the edge store, the canonical word framed last letter first, then this
+   section's regions. Three things are therefore not built: the transfer that moves the saturated
+   store off the store stack into the frame's edge-store position, a machine pass that writes the
+   base layer (`Obligation.baseTable`'s own layer) from the declaration records, and the pass that
+   frames a supplied word last letter first. Every region either exit retains is named above; the
+   gap is exactly those three passes.
+2. **Reachability on the prepared query.** With the three passes of 1 built, the answer would be
+   about the *saturated* automaton, and `Saturation.satClosed_reach_iff`'s premises would have to
+   be carried across a table that is only **member-equal** to `Saturation.saturate`'s — which
+   needs an `Obligation.leadSetsDp` congruence under edge membership, the analogue of
+   `Saturation.saturate_mem_congr`. Not proved; so no reachability statement is made here.
+3. **The raw-query validator handoff.** The regions are the prepared canonical ones, as everywhere
+   in this topic. Reading them out of a raw query is [the validator's](pds-validator.md) job and
+   is not built.
+4. **Any complexity-class statement.** The coupling's own charge is linear in the layer, the
+   declarations and the tag; the word run's is polynomial in those and the word, with the single
+   exponential the canonical store cap carries; the saturation that would precede it is charged
+   separately and is exponential in the declaration count. Nothing here is an end-to-end query
+   bound, and no EXPTIME claim follows.
+
+None of 1–4 is built, and nothing claims them. -/
+
 /-! ### What the acceptance pass does not do
 
-1. **The coupling to the word run.** `word_leadTable` leaves the whole suffix table as a
-   serialized layer on the store stack; the pass above takes **one slot** of it, as a mask store
-   on the frame, with the final-state declarations on the store stack. Selecting that slot and
-   rearranging those regions — a keyed gather and two region transfers, both shapes the machine
-   already has — is not written. `layerDen_mem` is the exact interface in the meantime: it is the
-   hypothesis `accepts_machine` takes, and it is what `word_leadTable`'s `LayerDen` gives.
+1. **The coupling to the word run** — built, in the section above. `accepts_machine` itself
+   takes one slot as a mask store on the frame, with the final-state declarations on the store
+   stack; `couple_run` selects that slot out of the whole serialized layer by the initial control
+   tag and hands it over, and `wordAccept_machine` is the two in one run. `layerDen_mem` remains
+   the interface between them.
 2. **The raw-query validator handoff.** The regions are the prepared canonical ones, as
    everywhere in this topic.
 3. **Any complexity-class statement.** The decision's own charge is linear in the entry and the

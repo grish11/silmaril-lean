@@ -2017,17 +2017,129 @@ set, and the same pass accepts. Charges: `acceptStepBound 3 = 8`, `acceptBound 3
 
 ### What the acceptance pass does not do
 
-1. **The coupling to the word run.** `word_leadTable` leaves the whole suffix table as a
-   serialized layer on the store stack; this pass takes **one slot** of it as a mask store on the
-   frame, with the final-state declarations on the store stack. Selecting that slot and
-   rearranging those regions — a keyed gather and two region transfers, both shapes the machine
-   already has — is not written; `layerDen_mem` is the exact interface in the meantime.
+1. **The coupling to the word run** — built, in the section below. This pass itself takes **one
+   slot** as a mask store on the frame; `couple_run` selects that slot out of the whole serialized
+   layer by the initial control tag, and `wordAccept_machine` is the word run and this pass in one.
+   `layerDen_mem` remains the interface between them.
 2. **The raw-query validator handoff**, as everywhere in this topic.
 3. **Any complexity-class statement.** The decision's charge is linear in the entry and the
    declarations; the saturation before it is charged separately and is exponential in the
    declaration count. No end-to-end query bound, no EXPTIME claim.
 
 None of 1–3 is built, and nothing claims them.
+
+## The word run, coupled to the acceptance decision
+
+`word_leadTable` leaves the **whole** suffix table on the store stack, as a serialized layer: one
+store per declared state. The acceptance pass decides **one** slot. The coupling is the join, and
+it is on the machine.
+
+### Keyed by a record, not by an index
+
+The word driver's finish (`.gdp`) gains one branch, the coupling's mark. It routes to a setup that
+drops the frozen edge store, takes the canonical encoded initial control tag off the frame and
+lays it on the **store stack** — where the mask writer reads its target — and lays the suffix table
+back on the frame above a second copy of the declaration records, the final-state declarations and
+the trailer. What is left is the mask writer's own entry, so the **same writer** the edge machinery
+uses produces the one-state mask of the tag against the declaration records, and its return (`.c8`)
+gains one branch, the coupling's mark again.
+
+Because the tag is compared as an **encoded record**, `inl 1` and `inr 1` are told apart: an
+index-keyed selection could not. No slot index, no slot contents and no mask is supplied.
+
+### The selection scan
+
+`.kg4` holds that mask on the key stack and walks the layer, one bit a store:
+
+* a **set** bit keeps the store, in order, on the output stack;
+* a **clear** bit drops it;
+* the mask running out stops the scan — and the mask has one bit per declaration while the layer
+  has one store per declaration, so that is exactly where the layer ends.
+
+Then the handoff: the dropped stores are discarded, the final-state declarations go on the store
+stack, and the surviving store, the acceptance mark and the declaration records go back on the
+frame. That is the acceptance pass's own entry, with the trailer untouched below it.
+
+### The exact theorems
+
+The selection is `selectStores`, the repository's own gather selection, and for a duplicate-free
+declaration list one declaration's mask selects exactly its own slot:
+
+```lean
+theorem selectStores_maskFor_single (q₀) : ∀ states stores,
+    stores.length = states.length → states.Nodup → q₀ ∈ states →
+    ∃ ms, selectStores (maskFor states [q₀]) stores = [ms] ∧ (q₀, ms) ∈ states.zip stores
+```
+
+which is exactly the pairing `layerDen_mem` reads `hden` off. The run from the word driver's finish
+to the answer:
+
+```lean
+theorem couple_run (states) (A) (q₀) (word) (stores) (slot) (KQ NB) (trailer) (w)
+    (hsel : selectStores (maskFor states [q₀]) stores = [slot]) …
+    (hden : ∀ T, T ∈ Obligation.leadSetsDp states A q₀ word ↔ ∃ b ∈ slot, T = maskOf states b) :
+    ∃ j w', j ≤ coupleBound … ∧
+      RunsTo wProgram j
+        (wcfg .g18 w (wska [] (stateStore states).reverse (layerSyms stores)
+          (stateStore states).reverse
+          (.zmark :: (stateStore [q₀] ++ .ssep :: (stateStore A.final ++ .ssep :: trailer))) …))
+        (whlt w' (wska [bitSym (acceptsCheck A q₀ word)] [] (stateStore A.final) [] trailer …))
+```
+
+and the two in one run, from the canonical word and nothing else:
+
+```lean
+theorem wordAccept_machine (states) (A) (q₀) … (word) (stores) (trailer) (w)
+    (hnd : states.Nodup) (hq₀ : q₀ ∈ states) … :
+    ∃ j w', j ≤ wordBound … + coupleBound … ∧
+      RunsTo wProgram j
+        (wcfg .g0 w (wska [] [] (layerSyms stores) []
+          (stateStore states ++ .ssep :: (edgeStore A.edges ++ .esep
+            :: (letterStore word.reverse ++ .ssep :: (.zmark
+              :: (stateStore [q₀] ++ .ssep :: (stateStore A.final ++ .ssep :: trailer)))))) …))
+        (whlt w' (wska [bitSym (acceptsCheck A q₀ word)] [] (stateStore A.final) [] trailer …))
+```
+
+`Saturation.acceptsCheck_eq_true_iff` makes that Boolean `A.Accepts q₀ word` exactly. `hnd` is the
+only assumption beyond the word run's own: a duplicate-free declaration list is what makes one
+declaration's mask select one slot.
+
+### Computed — the selection, and the answer it changes
+
+| Run | Transitions | Answer |
+| --- | --- | --- |
+| tag `inr 1`, the **second** slot of a two-slot layer | 304 | `s` |
+| tag `inr 0`, the **first** slot of the same layer | 303 | `u` |
+| tag `inr 1` against `[inl 1, inr 1]` | 329 | `s` |
+| tag `inl 1`, same index, same layer | 333 | `u` |
+| the **base** layer (the empty word) from `inr 0` | 298 | `s` |
+| the base layer from `inr 1` | 307 | `u` |
+| `lA2`'s real table for `1`, tag `inl 1` | 508 | `u` |
+| the **saturated** automaton's table, same query | 527 | `s` |
+| the first run with a trailer | 304 | `s`, trailer back |
+
+Rows one and two read the **same layer** and differ only in the tag; rows three and four differ
+only in the tag's *constructor* at the same index. Charges: `coupleSelBound 6 2 = 9`,
+`coupleMoveBound 2 6 1 4 6 4 = 103`.
+
+### What the coupling does not do
+
+1. **The saturation exit, wired in.** `satQuery_machine` halts with the saturated edge store on
+   the **store stack** and `iterFrame …` on the frame; `wordAccept_machine` needs the **base
+   layer** on the store stack and the edge store, the reversed word and this section's regions on
+   the frame. Three passes are therefore missing, and they are named: the transfer that moves the
+   saturated store into the frame's edge-store position, a pass that writes the base layer from
+   the declaration records, and the pass that frames a supplied word last letter first. Every
+   region either exit retains is listed in `Thms`.
+2. **Reachability on the prepared query.** With those three built, the answer would be about the
+   *saturated* automaton, and carrying [`Checker.valid_reach_iff`](pds-encoded-checker.md)'s
+   premises across a table that is only **member-equal** to `Saturation.saturate`'s needs an
+   `Obligation.leadSetsDp` congruence under edge membership — the analogue of
+   `Saturation.saturate_mem_congr`. Not proved, so no machine reachability claim is made.
+3. **The raw-query validator handoff**, as everywhere in this topic.
+4. **Any complexity-class statement.** No end-to-end query bound, no EXPTIME claim.
+
+None of 1–4 is built, and nothing claims them.
 
 ## What a general round still needs
 
@@ -2140,15 +2252,18 @@ model, the obligation DP's own layer entry, and the charged cost model.
    **count itself**: a whole system's candidates, the table they build, as many rounds as the
    finite-universe bound calls for, and that bound computed on the machine from the declaration
    and letter records, are one run — from prepared canonical regions with no fuel to a saturated
-   store. What remains at the boundary is **raw-query integration** (the validator reading those
-   regions out of a query) and the acceptance check.
+   store. So is the **acceptance decision**, and so is its **coupling** to the word run. What
+   remains at the boundary is **raw-query integration** (the validator reading those regions out
+   of a query) and wiring the saturation exit into the word-to-answer run.
 2. **A saturated store and a decided slot, not an end-to-end query.** The iteration runs exactly
    the rounds its count holds — `Saturation.saturate`, member for member — with the count computed
    on the machine at the finite-universe bound, which makes the result `Saturation.SatClosed`; and
    the acceptance pass decides a suffix-table slot against the machine-written final mask, proved
-   equal to `Saturation.acceptsCheck`. What is **not** done: reading the prepared regions out of a
-   raw query (the validator's job), and coupling the word run's layer to the decision's slot
-   (`layerDen_mem` is the stated interface).
+   equal to `Saturation.acceptsCheck` — and the word run **selects that slot itself**, by the
+   canonical encoded initial control tag, so the canonical word, the declarations, the edge store,
+   the finals and the tag go to the exact Boolean of `Automaton.Accepts` in one run. What is
+   **not** done: reading the prepared regions out of a raw query (the validator's job), and wiring
+   the saturation exit into that run — three named passes, listed above.
    [`Checker.valid_reach_iff`](pds-encoded-checker.md) is the semantic bridge this is all aimed
    at — for a valid query, the tabulated acceptance check on the **fixed point** holds exactly
    when the queried configuration is reachable. The machine reaches one round of that fixed
