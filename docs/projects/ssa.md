@@ -2824,11 +2824,21 @@ The continuation cannot jump back to its own label.
          `mk_le_iff`);
        - a strict coin refinement in it
          ([`CoinExample`](../../Silmaril/SSA/Isotope/LetCase/Syntactic/Example/Thms.lean)).
-       Still needed: the premonoidal tensor with monotone whiskering;
-       coproducts with monotone copairing; the value category and Freyd
-       functor; the type and instruction models and the denotation of
-       derivations; reflection at arbitrary contexts; and the model
-       hypotheses (coherence, shared comparisons, central unit, pure
+       Binary coproducts
+       ([`LetCase.Syntactic` coproducts](../../Silmaril/SSA/Isotope/LetCase/Syntactic/Coproducts/Thms.lean)):
+       - injections `inl x` and `inr x`, and copairing `case x f g`;
+       - laws from native `letBeta`, `caseBetaL`/`caseBetaR`, `caseEta` and
+         `bindLetCase`;
+       - `isColimit`;
+       - monotone copairing, for both the native and Mathlib's chosen copairing
+         (`descHom_mono`, `coprod_desc_mono`).
+       No initial object is claimed: LetCase has no rule identifying a term of
+       empty type with `abort` of the variable.
+       Still needed: the premonoidal tensor with monotone whiskering; an
+       initial object (or a finite-coproduct interface without it); the value
+       category and Freyd functor; the type and instruction models and the
+       denotation of derivations; reflection at arbitrary contexts; and the
+       model hypotheses (coherence, shared comparisons, central unit, pure
        primitives, smallness for the intended class).
     3. Conservativity of compiled refinement over LetCase refinement, which is
        native completeness relative to the Elgot subclass. This is a separate
