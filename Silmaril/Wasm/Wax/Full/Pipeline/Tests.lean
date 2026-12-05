@@ -316,20 +316,53 @@ def hSrc (t1 t2 : String) (use : String) : String :=
   s!"#[if(p)]\n\{ fn h() -> {t1} \{ 1; } }\n#[else]\n\{ fn h() -> {t2} \{ 1; } }\n#[export = \"f\"]\nfn f() -> i32 \{ {use} }\n"
 -- Same signature: accepted.
 #guard (compileWat {} .wax (hSrc "i32" "i32" "h();").toUTF8).toOption.isSome
--- Different signatures, used outside the branches: valid in the primary configuration
--- only, so rejected in every mode ("Type mismatch …, reachable when not $p" upstream).
-#guard [compileWat {} .wax (hSrc "i64" "i32" "let x = h(); 0;").toUTF8,
-        compileWat {} .plain (hSrc "i64" "i32" "let x = h(); 0;").toUTF8].all fun
-  | .error (.typing m) => m.startsWith "in a configuration of the conditionals"
+-- The exact report of an invalid combined output after every configuration type-checked
+-- on its own: never decisive, in any mode (`reportedBeforeRefusal`).
+def undecidedStitch (detail : String) : String :=
+  "the combined output is invalid in a configuration (in a configuration of the conditionals: " ++
+  detail ++ ") after each configuration type-checked on its own; owner-run selection is not " ++
+  "implemented, so this is not decided (module lane)"
+def undecided {α : Type} (detail : String) : Except Error α → Bool
+  | .error (.unsupported "module" m) => m == undecidedStitch detail
   | _ => false
-#guard match compile {} (hSrc "i64" "i32" "let x = h(); 0;").toUTF8 with
+-- Different signatures, used outside the branches: each configuration type-checks on its
+-- own, and upstream rejects ("Type mismatch …, reachable when not $p"). That rejection
+-- comes from upstream's stitched output; ours is not known to be the same stitching, so
+-- the module is unsupported in every mode, a differential gap
+-- (`tests/wax-full/text/cond/owner/fn_sig.wax`).
+#guard undecided "function 1: type mismatch" (compileWat {} .wax (hSrc "i64" "i32" "let x = h(); 0;").toUTF8) &&
+  undecided "function 1: type mismatch" (compileWat {} .plain (hSrc "i64" "i32" "let x = h(); 0;").toUTF8) &&
+  undecided "function 1: type mismatch" (compile {} (hSrc "i64" "i32" "let x = h(); 0;").toUTF8)
+-- An alias standing for different types under a literal of that alias: the same gap.
+#guard undecided "function 0: type mismatch" (compileWat {} .wax
+    "#[if(p)]\n{ type word = i64; }\n#[else]\n{ type word = i32; }\nfn f(n: word) -> word { n + 1; }\n".toUTF8)
+-- A configuration that fails on its own is rejected, decisively: `m.size()` is `i64`
+-- under `p`, returned as `i32`.
+#guard [compileWat {} .wax, compileWat {} .plain].all fun c =>
+  match c ("#[if(p)] { memory m: i64 [1]; }\n#[else] { memory m: i32 [1]; }\n" ++
+      "#[export = \"f\"]\nfn f() -> i32 { m.size(); }\n").toUTF8 with
   | .error (.typing _) => true
   | _ => false
--- An alias standing for different types under a literal of that alias: rejected.
-#guard match compileWat {} .wax
-    "#[if(p)]\n{ type word = i64; }\n#[else]\n{ type word = i32; }\nfn f(n: word) -> word { n + 1; }\n".toUTF8 with
-  | .error (.typing _) => true
+-- The acceptance guard (`commutesWithConfigurations`): an import in one branch is not
+-- shadowed by `branchScope`, so the else-branch's `f` would type `y` with the
+-- then-branch's `h` (`anyref`), where its own lowering (and upstream) gives `eqref`. The
+-- combined output validates, the heuristic admits it (one top-level conditional), and
+-- the guard refuses it; `--desugar` and binary give upstream's refusals.
+def importBranch : String :=
+  "#[if(p)] { fn h() -> &?any { null; } }\n" ++
+  "#[else] { import \"env\" fn h() -> &?eq; #[export = \"f\"] fn f() { let y = h(); } }\n"
+#guard match compileWat {} .wax importBranch.toUTF8 with
+  | .error (.unsupported "module" m) => m ==
+    "the combined output, resolved in a configuration, differs from that configuration's own lowering; owner-run selection is not implemented (module lane)"
   | _ => false
+#guard match compileWat {} .plain importBranch.toUTF8 with
+  | .error (.resolve m) => m == "A conditional annotation cannot be desugared to plain WebAssembly text."
+  | _ => false
+-- The same shape with a defined `h` in each branch is shadowed, commutes, and is accepted
+-- (`wax` v0.3.0: `(local $y eqref)`).
+#guard (compileWat {} .wax ("#[if(p)] { fn h() -> &?any { null; } }\n" ++
+  "#[else] { fn h() -> &?eq { null; } #[export = \"f\"] fn f() { let y = h(); } }\n").toUTF8).toOption.map
+  (·.splitOn "(local $y eqref)" |>.length) == some 2
 -- Type definitions inside branches, each branch with its own (`wax` v0.3.0: the same
 -- WAT, byte for byte).
 #guard (compileWat {} .wax ("#[if(p)]\n{ type pt = { x: i32 }; }\n#[else]\n{ type pt = { x: i64 }; }\n" ++
@@ -474,10 +507,10 @@ def dupAt (src : String) (msg : String) : Bool :=
 #guard (compile {} "type ft = fn(i32, i32) -> i32;\ntag t(i32, i32);\n".toUTF8).toOption.isSome
 
 -- Owner-run stitching. Upstream takes each branch's declarations from the run that owns
--- it; our lowering approximates this with branch-scoped declarations. A failure of the
--- stitched output is a decisive type error only where the approximation provably matches
--- (`stitchingMatches`); otherwise the module is unsupported. Upstream v0.3.0 accepts all
--- three sources below (with and without `-D q`).
+-- it; our lowering approximates this with branch-scoped declarations, a heuristic. A
+-- failure of the combined output is never decisive, so these upstream acceptances, which
+-- were false rejections before, are unsupported. Upstream v0.3.0 accepts all three
+-- sources below (with and without `-D q`).
 def unsupportedModule : Except Error String → Bool
   | .error (.unsupported "module" _) => true
   | _ => false
@@ -500,8 +533,8 @@ def ownerInconsistent : String :=
 #guard [ownerSiblings, ownerInner, ownerInconsistent].all fun src =>
   [true, false].all fun b =>
     (compileWat { defines := [("p", .bool b), ("q", .bool true)] } .plain src.toUTF8).toOption.isSome
--- A single top-level conditional: the stitching matches, so a configuration's type error
--- is decisive (upstream rejects too).
+-- The `p` configuration fails on its own (`m.size()` is `i64`, returned as `i32`), so
+-- the rejection is decisive (upstream rejects too).
 def memoryBranches : String :=
   "#[if(p)] { memory m: i64 [1]; }\n#[else] { memory m: i32 [1]; }\n"
 #guard match compileWat {} .wax (memoryBranches ++ "#[export = \"f\"]\nfn f() -> i32 { m.size(); }\n").toUTF8 with
@@ -545,7 +578,8 @@ def nestedReorder : String :=
   nestedReorder.toUTF8).toOption == some
   "(import \"env\" \"i2\" (func $i2))\n(import \"env\" \"i4\" (func $i4))\n(func $u)\n(global $x i32\n  i32.const 0\n)\n(func $k)\n"
 
--- Commutation of the combined lowering, without the owner-run gate (`stitchingMatches`):
+-- Commutation of the combined lowering, without the acceptance checks (`heuristicAdmits`,
+-- `commutesWithConfigurations`, which applies this check inside the pipeline):
 -- the combined output with its `(@if …)` resolved under a boolean assignment, against the
 -- module compiled with that assignment as `-D`. `tests/wax-full/text/stitch.py` shows
 -- the reference commutes on these sources (its stitched output, resolved, equals its

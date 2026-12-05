@@ -21,6 +21,8 @@ Checks, each failing the run:
    the reference must accept and the candidate must exit with exactly the listed
    `unsupported` line. Another failure, a crash or an acceptance fails the run, so a
    fixture that becomes supported must leave the list and meet check 3.
+   `EXPECT_GAP` lists the differential gaps the other way: the reference rejects and the
+   candidate must exit with exactly the listed `unsupported` line.
 2. **Per configuration.** With `-D rho`, the verdicts agree, and `C_D == R_D`.
 3. **Stitched selection.** Where both accept without `-D`, `C_S == R_S` for every
    `rho`. Passing target validation alone does not show this: a stitched module can
@@ -57,6 +59,7 @@ FIXTURES = {
     "alias_narrow.wax": ["portable_int"],
     "ty2.wax": ["p"],
     "imp.wax": ["p"],
+    "import_branch.wax": ["p"],
 }
 
 # fixture -> the candidate's exact diagnostic line without `-D` (the reference accepts).
@@ -67,15 +70,39 @@ EXPECT_UNSUPPORTED = {
         'unsupported (module): 26-41: not lowered yet: the branches of a conditional statement leave stacks of different heights (module lane)'),
     # Owner-run selection is not implemented (#8128, #8133).
     "siblings.wax": (
-        "unsupported (module): the combined output is invalid in a configuration (in a configuration of the conditionals: function 1: type mismatch), and its stitching may differ from upstream's owner runs; not decided (module lane)"),
+        "unsupported (module): the combined output is invalid in a configuration (in a configuration of "
+        "the conditionals: function 1: type mismatch) after each configuration type-checked on its own; "
+        "owner-run selection is not implemented, so this is not decided (module lane)"),
     "separate.wax": (
         'unsupported (module): combined conditional lowering failed after each configuration type-checked: 83-125: type mismatch (module lane)'),
     "inconsistent.wax": (
         'unsupported (module): combined conditional lowering failed after each configuration type-checked: 80-122: type mismatch (module lane)'),
     "inner.wax": (
-        "unsupported (module): the combined output is invalid in a configuration (in a configuration of the conditionals: function 1: type mismatch), and its stitching may differ from upstream's owner runs; not decided (module lane)"),
+        "unsupported (module): the combined output is invalid in a configuration (in a configuration of "
+        "the conditionals: function 1: type mismatch) after each configuration type-checked on its own; "
+        "owner-run selection is not implemented, so this is not decided (module lane)"),
     "subtype.wax": (
         "unsupported (module): a name is declared in several conditional branches, and the declaration each use selects may differ from upstream's owner runs; owner-run selection is not implemented (module lane)"),
+    # An import in a branch is not shadowed by the branch scope: the combined output
+    # validates, but differs from the configuration's own lowering (`anyref` for `eqref`).
+    "import_branch.wax": (
+        "unsupported (module): the combined output, resolved in a configuration, differs from that "
+        "configuration's own lowering; owner-run selection is not implemented (module lane)"),
+}
+
+# fixture -> the candidate's exact diagnostic line without `-D`, where the reference
+# rejects: differential gaps. Every configuration type-checks on its own; upstream's
+# rejection comes from its stitched output, and the candidate's combined output is not
+# known to be the same stitching, so it does not reject.
+EXPECT_GAP = {
+    "fn_sig.wax": (
+        "unsupported (module): the combined output is invalid in a configuration (in a configuration of "
+        "the conditionals: function 1: type mismatch) after each configuration type-checked on its own; "
+        "owner-run selection is not implemented, so this is not decided (module lane)"),
+    "glob.wax": (
+        "unsupported (module): the combined output is invalid in a configuration (in a configuration of "
+        "the conditionals: function 0: type mismatch) after each configuration type-checked on its own; "
+        "owner-run selection is not implemented, so this is not decided (module lane)"),
 }
 
 # (fixture, rho as "v=0,w=1") -> why the reference's stitched output, resolved under rho,
@@ -263,7 +290,16 @@ def main():
             if cr.returncode < 0:
                 fail(f"{fx}: candidate crashed (signal {-cr.returncode})")
                 continue
-            if fx in EXPECT_UNSUPPORTED:
+            if fx in EXPECT_GAP:
+                want, got = EXPECT_GAP[fx], first_line(cr)
+                if rr.returncode == 0:
+                    fail(f"{fx}: listed as a gap, but the reference accepts")
+                elif cr.returncode <= 0 or got != want:
+                    fail(f"{fx}: expected exactly {want!r}, got exit {cr.returncode}: {got!r}")
+                else:
+                    print(f"{fx}: reference rejects; candidate unsupported (known gap)")
+                c_w = None
+            elif fx in EXPECT_UNSUPPORTED:
                 want = EXPECT_UNSUPPORTED[fx]
                 got = first_line(cr)
                 if rr.returncode != 0:

@@ -625,24 +625,62 @@ The full compiler does the same for module-level and statement-level conditional
   primary run that skips an inconsistent then-branch.
   The stitched output is then validated in every configuration
   (`Pipeline.checkStitched`: its `(@if …)` resolved, then `Resolve.module_` and
-  `Validate.checkModule`), as upstream validates its stitched output. Either outcome
-  counts only where our stitching provably matches upstream's choice
-  (`Pipeline.stitchingMatches`). That holds when no name is declared twice with
-  declarations a use could tell apart (`distinguishedDuplicate`: different headers by
-  `declHeader`, which compares function and tag signatures, global, memory, table and
-  element types, and aliases, with locations erased; type definitions, imports and
-  globals with an inferred type are never compared). It also holds when there is a single
-  top-level conditional with no nested conditionals, no conditional in a function body,
-  and a configuration selecting its then-branch. Otherwise the module is
-  **unsupported**, whether the stitched output fails ("its stitching may differ from
-  upstream's owner runs") or **passes**. Passing stitched validation does not show
-  faithful branch selection. Example: upstream's primary run skips an inconsistent
-  then-branch returning `&?any` and types `let y = h()` with the else-branch's `&?eq`;
-  the then-first union types `y` as `anyref`, which validates too, but the output
-  differs. **Open:** owner-run selection is not implemented, so these modules stay
-  unsupported. So code outside the branches that depends on a
-  declaration the branches make differently is rejected where upstream rejects it, in
-  the decisive case. As upstream does for such modules, no declarative
+  `Validate.checkModule`), as upstream validates its stitched output. Neither outcome
+  is a verdict on its own:
+  - **Rejections come only from configurations typed on their own**
+    (`checkConfigurations`: each specialized module lowered alone, as `-D` would). A
+    failure of the combined output after they all type-check is **unsupported** ("the
+    combined output is invalid in a configuration … not decided"), in every mode: in
+    plain WAT and binary it is reported instead of the refusal, because upstream may
+    report a type error there first (`reportedBeforeRefusal`). This leaves a
+    differential gap where upstream's own stitched output is invalid. Examples: a
+    function or an alias with different types per branch used outside them
+    (`cond/owner/fn_sig.wax`, `glob.wax`), which upstream rejects.
+  - **A valid combined output is not a correctness claim.** It is accepted only when two
+    further checks pass:
+    1. a syntactic heuristic (`Pipeline.heuristicAdmits`, not a checked criterion) admits
+       it. It admits a module where no name is declared twice with declarations a use
+       could tell apart (`distinguishedDuplicate`, comparing `declHeader`s with
+       locations erased; type definitions, imports and globals with an inferred type are
+       never compared), or a single top-level conditional with no nested or
+       statement-level conditional and a then-branch some configuration selects;
+    2. the explicit acceptance guard (`Pipeline.commutesWithConfigurations`) holds: in
+       every configuration, the combined output with its `(@if …)` resolved encodes to
+       the same binary as that configuration's own isolated lowering, up to the
+       declarative element segment. The guard catches an import in a branch, which
+       `branchScope` does not shadow (`h() -> &?any` defined in the then-branch,
+       `import … fn h() -> &?eq` in the else-branch, whose `f` does `let y = h()`). That
+       module had been accepted with `(local $y anyref)` where upstream gives `eqref`.
+       Even so, the guard shows agreement with the isolated lowerings, not with
+       upstream's stitched output; that also needs upstream's output to commute, which
+       `stitch.py` checks on its fixtures only.
+
+  Otherwise the module is **unsupported**, with the reason. Passing stitched validation
+  does not show faithful branch selection. Example: upstream's primary run skips an
+  inconsistent then-branch returning `&?any` and types `let y = h()` with the
+  else-branch's `&?eq`; the then-first union types `y` as `anyref`, which validates
+  too, but the output differs. **Open:** owner-run selection is not implemented.
+
+  Measured against the reference, these rules cost the following, compared with
+  `main` at #8145:
+  - five sources upstream rejects through its stitched output are unsupported in every
+    mode (`fn_sig`, `glob`, `alias_arith` and two variants);
+  - two sources upstream accepts in Wax WAT (`siblings`, `inner`) are unsupported in
+    `--desugar` and `-f wasm` too, where upstream refuses to emit them. Their combined
+    output is invalid, and that case is reported before the refusal.
+
+  The one change in the other direction: the import-branch module, accepted with the
+  wrong local type before, is unsupported. No verdict differs from the reference other
+  than as an explicit unsupported.
+
+  **Proposed first slice of owner provenance.** Each top-level branch would be lowered
+  in the environment of its owner configuration, and the code outside branches in the
+  primary configuration's. The owner configuration is the first configuration
+  selecting the branch, in upstream's then-first order. Both environments would come
+  from the specialized modules `checkConfigurations` already lowers, instead of the
+  flattened union. This covers branch imports, correlated siblings and the inner-branch
+  fixtures. Acceptance would stay behind `commutesWithConfigurations`, and the pinned
+  unsupported lines in `stitch.py` would show each case it turns into a comparison. As upstream does for such modules, no declarative
   element segment is emitted. Type definitions and imports may sit in branches: a
   branch's types shadow the others' while it is lowered, and imports are reordered as
   upstream's `reorder_imports` does (`Lower.reorderGuarded`). When an import follows a
@@ -883,10 +921,10 @@ row of each kind):
 | the same | `a=true`, `b=true` | accepts | accepts; `-f wat` byte-identical, `-f wasm` byte-identical |
 | two separate `#[if(a)]` fields, the second using the first's `g` | none | `-f wat` accepts; the others refuse | the same, `-f wat` byte-identical |
 | **contradictory guards**: `#[if(a)] { #[if(not(a))] { ill-typed } }`, `#[if(all(a, not(a)))] { ill-typed }`, and a mix with a well-typed sibling | none | reference: `-f wat` **accepts** and prints the ill-typed function as written; `--desugar` and `-f wasm` refuse | Lean: `-f wat` **unsupported** ("combined conditional lowering failed after each configuration type-checked"); `--desugar` and `-f wasm` refuse as upstream |
-| **owner stitching, correlated siblings**: `h` returns `i64` under `p` and `i32` under else; `f` has `#[if(p)] { _ = h() + 1; } #[else] { _ = h() + 1; }` | none; `-D q` | reference: `-f wat` **accepts** | Lean: `-f wat` **unsupported** (the stitched output fails in a configuration and the stitching is not known to match; before this change, a wrong rejection) |
+| **owner stitching, correlated siblings**: `h` returns `i64` under `p` and `i32` under else; `f` has `#[if(p)] { _ = h() + 1; } #[else] { _ = h() + 1; }` | none; `-D q` | reference: `-f wat` **accepts** | Lean: `-f wat` **unsupported** (the combined output fails in a configuration; never decisive. Before #8128, a wrong rejection) |
 | **owner stitching, inner branch**: the same `h`, with `#[if(q)] { fn f() { #[if(not(p))] { _ = h() + 1; } } }` | none; `-D q` | reference: `-f wat` **accepts** | Lean: **unsupported** (before: a wrong rejection) |
 | **inconsistent primary then-branch**: `#[if(all(p, not(p)))]` `h: i64`, else `h: i32`, then `h() + 1` returned as `i32` | none; `-D q` | reference: `-f wat` **accepts** (the primary run takes the else branch) | Lean: **unsupported** |
-| **single conditional, outside use**: `memory m: i64` under `p`, `i32` under else, then `fn f() -> i32 { m.size(); }` | none; `-D p`; `-D p=false` | reference: rejects except with `-D p=false` | the same (decisive: the stitching matches) |
+| **single conditional, outside use**: `memory m: i64` under `p`, `i32` under else, then `fn f() -> i32 { m.size(); }` | none; `-D p`; `-D p=false` | reference: rejects except with `-D p=false` | the same (decisive: the `p` configuration fails on its own) |
 | **branch-local memories**: each branch declares `m` and a `g` using `m.size()` | none; `-D p`; `-D p=false` | reference: `-f wat` accepts; `--desugar` refuses without `-D` | the same |
 | **silent selection**: inconsistent then `h() -> &?any`, else `h() -> &?eq`, `fn f() { let y = h(); }` | none; `-D q` | reference: accepts, `(local $y eqref)` | Lean: **unsupported** (before: accepted with `(local $y anyref)`, which validates in every configuration) |
 | **interchangeable duplicates**: `h() -> i32` under `a` and under `not(a)`, statement guards in `f` | none; `-D a`; `-D a=false` | accepts | accepts; same tokens up to folding |
