@@ -243,7 +243,7 @@ To implement a lane:
 | memory: memory and table methods, loads and stores, atomics, SIMD memory accesses, `atomic::fence` | #7748 (1e11e4e7) | memory worker | `type_mem_method_call`, `type_atomic_method_call`, `type_*_mgmt_call` |
 | SIMD values: vector-op methods, `v128::…` | #7783 | memory worker | `type_simd_*`, `simd.ml` |
 | handlers: exceptions, stack switching, `k::new`/`k::bind` | #7747 (a97b0e07) | handlers worker | `type_exception`, `type_stack_switching` |
-| module fields: data and element segments, tables, conditional fields, the declarative segment for `ref.func` | done; statement-level `#[if]` open (see "Unresolved conditionals") | integrator | `module_` |
+| module fields: data and element segments, tables, conditional fields, the declarative segment for `ref.func` | done, including open `#[if]` (see "Unresolved conditionals") | integrator | `module_` |
 
 **Ownership of shared shapes**
 - **`br_on_*` belong to the gc lane.** They are reference instructions, and the label
@@ -569,8 +569,8 @@ These are the known real gaps, not expected failures counted as passes:
 1. **Unresolved conditionals.** At the evidence commit, `#[if]` left open by `-D` was not
    lowered to WAT, and no corpus case asks for it. This is separate implementation work,
    recorded in its own section ("Unresolved conditionals"). #8057 lands the module-level
-   part after this run; statement-level `#[if]` and the other forms listed there remain
-   open.
+   part after this run, and the statement-level part follows #8064; the forms listed
+   there as unsupported remain open.
 2. **Error messages are compared as verdicts only.** Matching messages and locations are
    tested for a few rules, such as repeated parameter names, but not in general.
 3. **Corpus scope.** Agreement is on these cases and these checks. Constructs no case
@@ -605,7 +605,7 @@ every configuration, reporting an error with the configuration it is reachable i
 annotation cannot be desugared to plain WebAssembly text."), and in binary it refuses
 them too (`Conditional_in_binary`).
 
-The full compiler does the same for module-level conditionals:
+The full compiler does the same for module-level and statement-level conditionals:
 - **Typing.** `Pipeline.checkConfigurations` enumerates every truth assignment of the
   condition variables, specializes the module with each (`Preprocess.specialize`), and
   runs the whole lowering on it. The first failure is the verdict. This is exact for
@@ -630,7 +630,8 @@ The driver follows the reference's command line: `-f wat` is Wax WAT, and `-f wa
 These forms are reported as unsupported, never approximated:
 - conditions that compare values (`target = "wasi"`, versions);
 - more than 8 condition variables (the cap stays);
-- statement-level `#[if]` in bodies;
+- a statement-level `#[if]` whose branches leave different numbers of values, or a
+  value-leaving branch without `#[else]`;
 - a name declared differently in two branches;
 - types, imports, segments or module annotations inside a branch;
 - an import after a definition;
@@ -664,6 +665,24 @@ workflow runs the reference with `--wat-arg=--desugar`. Every documented candida
 command for `wax-full-lean` passes `--wat-arg=--desugar`: the lowering doc, the
 conformance doc, the expected-failure file header and the driver docstring.
 
+**Statement-level `#[if]`**, differential-checked the same way. The fixtures are:
+- a guarded call;
+- nested guards with an `#[else]`, under no `-D` and under `-D a`, `-D b`, `-D a=false`,
+  `-D b=false`, and `-D a -D b=false`;
+- `#[if]`/`#[else]` that both `return`;
+- one branch returning a float;
+- a `let` in a branch;
+- branches that each leave a value;
+- the text lane's `tests/wax-full/text/stmt-if.wax`.
+
+Every verdict agrees with upstream in all three modes. Every `-f wat` output equals
+`wax -f wat --unfold`, ignoring comment lines.
+
+With #8064's compact conditional layout, two module-level outputs that used to be
+byte-identical now differ in layout only: a then-only `(@if …)` around one function
+prints on one line, where upstream breaks it after `$cond`. The tokens are the same, and
+this is reported to the text lane.
+
 **Corpus re-run** on `main` at `6a418d92`, which includes #7999, with this change: 416
 cases, `pass=1192 xfail=21 fail=0 xpass=0 unchecked=3 unsupported-cases=0`. The corpus
 has no unresolved-conditional case, so the table above is this work's own differential
@@ -677,9 +696,15 @@ evidence.
   `declare` flag.
 - **Driver:** `wax-full-lean -f wat` now prints Wax WAT, and `--desugar` selects plain
   WAT.
-- **Statement-level `#[if]`** would need an instruction-level conditional in the shared
-  target IR (`Target.Instr`, used by the text and binary instances). That change belongs
-  to the text-target lane and is not made here.
+- **Statement-level `#[if]`** lowers to the target's instruction-level conditional,
+  `Instr.ifAnnotation` (#8064, text-only: `Spelling.binary.Cond = Empty`). The
+  elaborator types each branch in turn from the same state, in its own scope
+  (`Elab.elabDescWith`). Its end is reachable when some branch falls through, or when
+  there is no `#[else]`. The values the reachable branches leave are the statement's,
+  joined across branches; branches that disagree on their count are reported. A `let`
+  directly inside
+  a surviving branch is rejected first, with upstream's message. Statement conditions
+  join the enumerated configurations (`Pipeline.bodyConds`).
 
 **Compared with `wax` v0.3.0**, beyond the corpus:
 

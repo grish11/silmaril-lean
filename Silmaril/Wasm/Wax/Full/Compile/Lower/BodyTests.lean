@@ -342,9 +342,11 @@ def blkL (n : String) (rs : List ValType) (b : List (Instr Loc)) : Instr Loc :=
 #guard Control.freshMatchLabels [] 4 == ["arm", "arm_1", "arm_2", "arm_3", "default"]
 #guard Control.freshMatchLabels ["arm", "default"] 2 == ["arm1", "arm_1", "default1"]
 
--- An instruction of an unimplemented lane is reported with its lane.
-#guard compile "bad" [] [] [e (.ifAnnotation (.and []) (body []) none)] ==
-  "elab error: not elaborated yet: owned by the module (conditional compilation) lane"
+-- A statement-level `#[if]` left open is elaborated (each branch in turn) and lowered to
+-- `Instr.ifAnnotation`; branches leaving different numbers of values are reported.
+#guard !(compile "c" [] [] [e (.ifAnnotation (.var ⟨"d", l⟩) (body [e .nop]) none)]).startsWith "elab error"
+#guard compile "c" [] [] [e (.ifAnnotation (.var ⟨"d", l⟩) (body [int "1"]) none)] ==
+  "elab error: not lowered yet: the branches of a conditional statement leave different numbers of values (module lane)"
 
 end
 

@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Wasm.Wax.Full.Compile.Lower.Lane.Defs
+public import Silmaril.Wasm.Wax.Full.Compile.Lower.Attributes.Defs
 
 @[expose] public section
 
@@ -212,6 +213,12 @@ def lowerDescWith (lanes : List LowerLane) (rec : TypedInstr → LowerM (List TI
       else defaultCastWith rec i v typ
     | _, _ => defaultCastWith rec i v typ
   | .sequence is => return (← is.mapM (rec)).flatten
+  -- A statement-level `#[if]` left open: upstream's text `If_annotation`, printed as
+  -- `(@if …)` in Wax WAT and refused by plain WAT and the binary resolver.
+  | .ifAnnotation c th el => do
+    let t := (← th.desc.mapM rec).flatten
+    let e ← el.mapM fun b => do return (← b.desc.mapM rec).flatten
+    return [.ifAnnotation (Lower.cond c) t e]
   | _ => do
     for l in lanes do
       if let some r ← l.run hooks i then return r
