@@ -1516,11 +1516,82 @@ direct bases, selects `B` for layout, and has MRO `(C, B, int, A, object)`.
 Unchanged `testbools8.py` still runs with explicit stock seeds.
 `testclasses4.py` keeps its separate bounded `exec` path and obtains
 `__module__` from the supplied builtins mapping. Arbitrary iterables, custom
-`__mro_entries__`, dynamic `type(...)`, methods, decorators, class mutation,
-and general descriptor access remain excluded.
+`__mro_entries__`, decorators, class mutation, and general descriptor
+access remain excluded.
 
 ```sh
 python3.13 -IB scripts/check-python-module-class.py /path/to/pinned/rigorous /tmp/module-class.json
+```
+
+### A single method in a module class
+
+A class with no base expression, or one named `object` resolved at run
+time, can contain one undecorated ordinary method or `__init__`. Scalar
+class assignments before and after it still use the reached class
+namespace. The linker assigns the method an ordinary code reference;
+class construction creates its zero-capture function at the definition
+site. Calls use the existing function frame and linked initializer path.
+A name read by the method sees the current module globals and builtins,
+not the ordinary class namespace. A late class-body failure does not
+publish the class, and a scalar assignment can replace a method under
+the same non-reserved name.
+
+Only fixed positional parameters without defaults or annotations are
+admitted. CPython evaluates defaults from left to right in the class
+namespace at definition time, before later class assignments; using the
+module lookup there (or evaluating defaults in the eventual method
+frame) would be incorrect. This profile rejects those definitions; it
+also rejects nested scopes, captures, and references to `__class__` or
+`super` that could require an implicit class cell. There is no added
+metaclass, `__new__`, or descriptor dispatch.
+
+Unchanged `testclasses9.py` runs with a stock builder and `TypeError`
+binding. Its initializer returns an integer; the existing initializer
+check raises `TypeError: __init__() should return None, not 'int'`. The
+allocated instance and its dictionary survive in the modeled heap,
+without publishing the call's destination. `testclasses2.py` still
+requires `type` as a base and an explicit metaclass keyword;
+`testclasses3.py` requires a `type` subclass with metaclass hooks; and
+`testclasses7.py` and `testclasses8.py` require `int` subclasses whose
+`__new__` returns a non-instance and thereby skips `__init__`.
+
+### Checked three-argument stock `type`
+
+A module can evaluate `type(name, bases, namespace)` as a discarded call,
+store its result in a simple name, or pass it to the seeded
+`___assertRaises(expected, type, name, bases, namespace)` helper. The
+callee and arguments are reached in source order. Names and scalar
+literals are allowed; a final dictionary display allocates only after the
+preceding reads succeed. A bases tuple display is private to the call; it
+does not expose a general tuple of class objects. A reached exact scalar
+tuple can also supply bases. The live callable must be the exact stock
+identity (or, at the outer helper site, the checked helper); a syntactic
+name is not a builtin binding. One-argument `type` queries retain their
+separate path.
+
+The constructor accepts at most three checked bases, defaults empty bases
+to `object`, and uses the stock metaclass selection, layout and C3 checks
+above. It validates the name after layout selection but before duplicate
+and C3 checks. The live namespace must be empty or contain just an explicit
+text `__module__`. An empty namespace suffices to report the checked
+constructor errors, but successful creation requires explicit `__module__`:
+CPython's implicit lookup uses the module dictionary, **not** the combined
+globals/builtins lookup used for ordinary operand reads. No class is
+published on failure. Argument allocations survive, and a class built
+successfully before a helper raises `AssertionError` is retained in the
+modeled heap, without a module binding. Custom metaclasses, entry hooks,
+other namespaces, surrogate names, and unsupported ancestry stay outside
+the checked profile rather than becoming Python exceptions.
+
+This completes the unchanged `test_mro_disagreement_type.py` under the
+explicit stock recipes with the legacy assertion helper. The final C3
+error reports the blocked heads `HorizontalGrid, VerticalGrid`, not the
+direct input `HVGrid, VHGrid`. The four fixed recipes still lack the
+class builder. The differential also runs each constructor error uncaught
+so the exact class and message are checked independently of the helper.
+
+```sh
+python3.13 -IB scripts/check-python-stock-type.py /path/to/pinned/rigorous /tmp/stock-type.json
 ```
 
 ### Linked classes inside functions

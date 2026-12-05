@@ -95,3 +95,13 @@ wast-oracle:
   - 'tools/wasm-tools/tests/fetch-pins.sh'
   - 'tools/wasm-jco/tests/pins.sh'
   - '.github/**'
+
+# The Wax conformance baseline (docs/projects/wasm-wax-conformance.md): the corpus and harness,
+# and the wasm-tools pin it reads.
+wax-conformance:
+  - 'tests/wax-full/**'
+  - 'docs/projects/wasm-wax-conformance.md'
+  - 'docs/projects/wasm-wax-decompile.md'
+  - 'tools/wasm-tools/tests/pins.sh'
+  - 'tools/wasm-tools/tests/fetch-pins.sh'
+  - '.github/**'

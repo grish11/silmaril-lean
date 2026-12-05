@@ -24,8 +24,8 @@ PROVED (standard axioms; proofs in `Silmaril.Proofs.Process.Mt.Refine`):
 * **`scTso`** (`MemSys.Hom ScOk sc tso`) and **`tso_safe_sc`**: safety of the TSO process pulls
   back to the SC process, for ISAs whose plain steps satisfy `ScOk`.
 * **`solo_safe`**: the single-threaded process is safe when a permissive multithreaded model
-  that the one-thread SC process maps into is safe; this is the one-thread functor
-  `SoloStep → MtStep U sc → MtStep V N`.
+  that the one-thread SC process maps into is safe. `Mt/Single` makes the functors explicit
+  (`MtModel.solo`, `MtModel.single`, `SoloSc.solo_safe_along`).
 
 The arrows are forward simulations without a stuttering measure, so they transport safety and
 reachable observations, not termination or divergence.
@@ -101,6 +101,11 @@ theorem fault_sim {C : MtCfg U.St γ M.S} {D : MtCfg V.St γ N.S} (hD : CfgRel u
     (hf : MtFault U M P C) : MtFault V N P D :=
   Silmaril.Proofs.Process.Mt.Refine.fault_sim hD hf
 
+/-- Silent paths of the memory system are process runs (`flush` steps). -/
+theorem reach_of_silent {D : MtCfg V.St γ N.S} {n' : N.S}
+    (hp : Relation.ReflTransGen N.silent D.ms n') : MtReach V N P base D { D with ms := n' } :=
+  Silmaril.Proofs.Process.Mt.Refine.flushes hp
+
 theorem obs_eq {C : MtCfg U.St γ M.S} {D : MtCfg V.St γ N.S} (hD : CfgRel u h C D) :
     D.obs N = C.obs M :=
   Silmaril.Proofs.Process.Mt.Refine.obs_eq hD
@@ -130,6 +135,12 @@ theorem safe_reflect {α β : Type} {SA : α → α → Prop} {FA : α → Prop}
   Silmaril.Proofs.Process.Mt.Refine.safe_reflect hr h0 hsafe hb
 
 /-! ## SC into TSO -/
+
+/-- Flushing one thread's buffer `L`, the others empty, installs its writes in order. -/
+theorem tso_drain (t : Nat) (L : List BufEntry) (m : Memory) :
+    Relation.ReflTransGen tso.silent (⟨m, upd (fun _ => []) t L⟩ : TsoS)
+      ⟨overlay m L, fun _ => []⟩ :=
+  Silmaril.Proofs.Process.Mt.Refine.drain t L m
 
 /-- **x86-TSO simulates SC** with empty buffers, for plain steps satisfying `ScOk`. -/
 theorem scTso_user {m0 : Memory} {s : TsoS} {t es} {m s' : Memory} (hr : ScTsoR m0 s)
@@ -164,7 +175,7 @@ theorem tso_safe_sc {U : UIsa γ} {P : PrimTable γ} {base : Base γ} (hok : U.P
 
 /-! ## The single-threaded process -/
 
-/-- **The one-thread functor.** Under the one-thread SC condition `SoloRel tid x C` (one thread
+/-- **One thread, along an arrow.** Under the one-thread SC condition `SoloRel tid x C` (one thread
 `tid`, memory system `sc`, mode bit off, same memory, primitive state, ghost and status), and an
 arrow from the SC process to a permissive multithreaded process `D`, safety of `D` gives safety
 of the single-threaded process. No `NoThreadSys` hypothesis is needed in this direction. -/

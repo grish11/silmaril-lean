@@ -157,9 +157,64 @@ func checkMidpoints(dir string) {
 	}
 }
 
+// Check unchanged source exported by the Lean frontend guards. The optional
+// mode leaves the foundation's earlier encoded-operand oracle reproducible.
+func checkCheckedSource(dir string) {
+	read := func(name string) []byte {
+		value, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			panic(err)
+		}
+		return value
+	}
+	run := func(name string) (starlark.StringDict, error) {
+		path := filepath.Join(dir, name+".star")
+		_, program, err := starlark.SourceProgram(path, nil, func(string) bool { return false })
+		if err != nil {
+			panic(err)
+		}
+		return program.Init(&starlark.Thread{Name: name}, nil)
+	}
+	checkEffects := func(name string, reached starlark.StringDict) {
+		require(reached["events"] != nil && reached["events"].String() == "[1, 2]", name+" reached effects differed")
+	}
+	cache := make(map[string]starlark.StringDict)
+	for _, row := range strings.Split(strings.TrimSpace(string(read("checked-values.txt"))), "\n") {
+		name, global, ok := strings.Cut(row, " ")
+		require(ok, "malformed value row: "+row)
+		if cache[name] == nil {
+			globals, err := run(name)
+			require(err == nil, fmt.Sprintf("%s: %v", name, err))
+			cache[name] = globals
+		}
+		got, ok := cache[name][global].(starlark.String)
+		want := read(name + "." + global + ".bytes")
+		require(ok && string(got) == string(want), name+"."+global+" bytes differed")
+		fmt.Printf("%s.%s: %d exact bytes\n", name, global, len(want))
+	}
+	checkEffects("finite", cache["finite"])
+	for _, row := range strings.Split(strings.TrimSpace(string(read("checked-faults.txt"))), "\n") {
+		name, want, ok := strings.Cut(row, "\t")
+		require(ok, "malformed fault row: "+row)
+		reached, err := run(name)
+		require(err != nil && err.Error() == want, fmt.Sprintf("%s: got %v, want %q", name, err, want))
+		require(reached["out"] == nil, name+" assigned its output on fault")
+		checkEffects(name, reached)
+		fmt.Printf("%s: %s; reached [1, 2]\n", name, err)
+	}
+	globals, err := run("oversized")
+	require(err == nil && globals["out"] == starlark.String("1E+06"+strings.Repeat("a", 65532)), "Go over-cap control changed")
+	checkEffects("oversized", globals)
+	fmt.Println("oversized: Go succeeds with 65537 bytes; reached [1, 2]")
+}
+
 func main() {
-	require(runtime.Version() == "go1.25.14" && len(os.Args) == 2, "expected Go 1.25.14 and fixture directory")
+	require(runtime.Version() == "go1.25.14" && (len(os.Args) == 2 || len(os.Args) == 3 && os.Args[2] == "--checked-source"),
+		"expected Go 1.25.14, a fixture directory, and optional --checked-source")
 	checkSpelling()
 	checkWords(os.Args[1])
 	checkMidpoints(os.Args[1])
+	if len(os.Args) == 3 {
+		checkCheckedSource(os.Args[1])
+	}
 }

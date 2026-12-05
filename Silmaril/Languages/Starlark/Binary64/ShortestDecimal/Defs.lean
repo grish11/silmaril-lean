@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Numeric.Ieee754.DecimalNormalization
+public import Silmaril.Numeric.Ieee754.Decimal
 public import Silmaril.Numeric.Ieee754.Binary64Signs
 
 @[expose] public section

@@ -234,11 +234,9 @@ def firstDuplicate : List ClassIdentity → Option ClassIdentity
   | [] => none
   | head :: tail => if tail.contains head then some head else firstDuplicate tail
 
-/-- Stock `type` settlement: select the best layout before checking identities
-and feeding the ordered direct vector and parent MROs to C3. -/
-def settleHierarchy (heap : Heap) (first : BaseInfo) (rest : List BaseInfo) :
+/-- Check identities before merging the ordered direct vector and parent MROs. -/
+def settleMro (heap : Heap) (best first : BaseInfo) (rest : List BaseInfo) :
     Except Failure (ClassHierarchy × ClassIdentity) := do
-  let best ← rest.foldlM bestBase first
   let direct := (first :: rest).map BaseInfo.identity
   if let some repeated := firstDuplicate direct then
     let duplicate ← identityName heap repeated
@@ -251,6 +249,12 @@ def settleHierarchy (heap : Heap) (first : BaseInfo) (rest : List BaseInfo) :
     let message := "Cannot create a consistent method resolution order (MRO) for bases " ++ String.intercalate ", " names
     if names.isEmpty || message.toUTF8.size >= 1000 then throw .unsupportedClass
     else throw (.defined (typeError message))
+
+/-- Stock `type` settlement selects the best layout before merging the MRO. -/
+def settleHierarchy (heap : Heap) (first : BaseInfo) (rest : List BaseInfo) :
+    Except Failure (ClassHierarchy × ClassIdentity) := do
+  let best ← rest.foldlM bestBase first
+  settleMro heap best first rest
 
 def recheckPlainBase (heap : Heap) (child : LinkedClass) : ClassIdentity → Except Failure BaseInfo
   | .object => plainBase heap .stockObjectClass
@@ -282,12 +286,13 @@ def scalarBaseInstance : Value → Bool
   | .int _ | .bool _ | .float64 _ | .none => true
   | _ => false
 
-def selectVector (heap : Heap) (bases : List Value) : Except Failure (List BaseInfo) := do
+def selectVector (heap : Heap) (bases : List Value) (explicitType : Bool := false) :
+    Except Failure (List BaseInfo) := do
   let selected ← bases.mapM fun base =>
     if scalarBaseInstance base then pure none else (vectorBase heap base).map some
   let types := selected.filterMap id
   if types.length == bases.length then return types
-  else if types.isEmpty then throw .unsupportedClass
+  else if types.isEmpty && !explicitType then throw .unsupportedClass
   else throw (.defined (typeError ("metaclass conflict: the metaclass of a derived class must be a " ++
     "(non-strict) subclass of the metaclasses of all its bases")))
 
@@ -309,6 +314,25 @@ def buildFromBases {layout : Layout} {α : Type} (globals : String → Option Va
     if plan.method.isNone then buildVector globals heap frame plan.name bases plan.assignments
     else .error .unsupportedClass
   | _ => .error .unsupportedClass
+
+/-- Settle an exact stock three-argument `type` request. No class body
+runs, and an empty base vector implies `object`. Successful publication
+requires explicit text `__module__` metadata: inferring it would require a
+module-only lookup distinct from the executor's globals/builtins lookup. -/
+def buildStockType (heap : Heap) (name : Core.Text) (bases : List Value)
+    (moduleName : Option Core.Text) : Except Failure LinkedClass := do
+  unless bases.length ≤ 3 do throw .unsupportedClass
+  let first :: rest ← selectVector heap (if bases.isEmpty then [.stockObjectClass] else bases) true
+    | throw .unsupportedClass
+  -- best_base precedes type_new_set_name, which precedes duplicate checks and C3.
+  let best ← rest.foldlM bestBase first
+  let some utf8 := name.utf8Bytes? | throw .unsupportedClass
+  if name.points.contains 0 then
+    throw (.defined (.raisedInstance (.message .valueError
+      (Core.Text.ofString "type name must not contain null characters"))))
+  let (hierarchy, _) ← settleMro heap best first rest
+  let some moduleName := moduleName | throw .unsupportedClass
+  return ⟨⟨heap.next⟩, String.fromUTF8Lossy ⟨utf8.toArray⟩, moduleName, none, [], none, some hierarchy⟩
 
 /-- Legacy instance and method operations cannot treat a base vector as a
 single-inheritance record. -/

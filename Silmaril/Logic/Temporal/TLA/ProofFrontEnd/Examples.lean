@@ -395,7 +395,7 @@ THEOREM T == ASSUME H :: TRUE PROVE TRUE BY ONLY Rule, Rule!H
   | _ => false
 
 #guard rejected "THEOREM T == ASSUME TRUE PROVE H :: TRUE BY T!H" fun
-  | .resolution _ => true
+  | .unsupportedLabel 0 "H" => true
   | _ => false
 
 #guard rejected "THEOREM T == ASSUME H :: TRUE PROVE TRUE BY T!H\nTHEOREM U == TRUE BY T!H" fun
@@ -422,9 +422,13 @@ THEOREM T == ASSUME H :: TRUE PROVE TRUE BY ONLY Rule, Rule!H
   | .imports => true
   | _ => false
 
-#guard rejected "P == TRUE\nTHEOREM T == TRUE BY DEF P" fun
-  | .unsupportedCitation 1 => true
-  | _ => false
+-- A leaf may name only definitions. Without usable facts it stays unresolved.
+#guard match prepare (source "P == TRUE\nTHEOREM T == TRUE BY DEF P") with
+  | .ok context =>
+    decide (context.theorems.map (·.sourceProof) = [.byFacts false [] [0]]) &&
+    decide (context.theorems.map (·.usable) = [⟨[], [0]⟩]) &&
+    decide (context.checkExact.map (·.2.isSome) = [false])
+  | .error _ => false
 
 private def definitionOutOfScope (body : String) (unit : Nat) (name : String) : Bool :=
   rejected body fun
@@ -456,9 +460,263 @@ Later == TRUE
   | .unsupportedCitation 1 => true
   | _ => false
 
--- USE and HIDE directives remain outside the profile.
-#guard rejected "Id(p) == p\nUSE DEF Id\nTHEOREM T == ASSUME H :: TRUE PROVE Id(TRUE) BY T!H" fun
-  | .unsupportedUnit 1 => true
+
+-- Usable facts and definitions from proof-step USE and HIDE. A directive names
+-- known facts and earlier definitions. It adds no premise.
+private def usableSteps := source r#"
+CONSTANT C, D
+Id(p) == p
+ASSUME A == D = 1
+ASSUME B == C = 0
+THEOREM Obvious == ASSUME H :: C = 0 PROVE Id(C = 0)
+<1> USE Obvious!H DEF Id
+<1> QED OBVIOUS
+THEOREM ByDef == ASSUME H :: C = 0 PROVE Id(C = 0)
+<1> USE ByDef!H
+<1> QED BY DEF Id
+THEOREM HiddenFact == Id(C = 0)
+<1> USE B DEF Id
+<1> HIDE B
+<1> QED OBVIOUS
+THEOREM HiddenDef == ASSUME H :: C = 0 PROVE Id(C = 0)
+<1> USE HiddenDef!H DEF Id
+<1> HIDE DEF Id
+<1> QED OBVIOUS
+THEOREM Only == ASSUME H :: C = 0 PROVE Id(C = 0)
+<1> USE Only!H DEF Id
+<1> QED BY ONLY DEF Id
+THEOREM OnlyKeepsDefs == ASSUME H :: C = 0 PROVE Id(C = 0)
+<1> USE DEF Id
+<1> QED BY ONLY OnlyKeepsDefs!H
+THEOREM UseOnly == ASSUME H :: C = 0 PROVE Id(C = 0)
+<1> USE A DEF Id
+<1> USE ONLY UseOnly!H
+<1> QED OBVIOUS
+THEOREM UseOnlyDrops == ASSUME H :: C = 0 PROVE Id(C = 0)
+<1> USE UseOnlyDrops!H DEF Id
+<1> USE ONLY A
+<1> QED OBVIOUS
+THEOREM Recited == Id(C = 0)
+<1> USE B DEF Id
+<1> HIDE B
+<1> QED BY B
+THEOREM Extra == ASSUME H :: C = 0 PROVE Id(C = 0)
+<1> USE A DEF Id
+<1> QED BY Extra!H
+THEOREM Next == ASSUME H :: C = 0 PROVE Id(C = 0) BY Next!H
+"#
+
+#guard match prepare usableSteps with
+  | .ok context =>
+    decide (context.theorems.map (·.sourceProof) =
+      [.obvious, .byFacts false [] [1], .obvious, .obvious, .byFacts true [] [1],
+       .byFacts true [.hypothesis "H"], .obvious, .obvious, .byFacts false [.assumption 3],
+       .byFacts false [.hypothesis "H"], .byFacts false [.hypothesis "H"]]) &&
+    decide (context.theorems.map (·.usable) =
+      [⟨[.hypothesis "H"], [1]⟩, ⟨[.hypothesis "H"], [1]⟩, ⟨[], [1]⟩, ⟨[.hypothesis "H"], []⟩,
+       ⟨[], [1]⟩, ⟨[.hypothesis "H"], [1]⟩, ⟨[.hypothesis "H"], [1]⟩, ⟨[.assumption 2], [1]⟩,
+       ⟨[.assumption 3], [1]⟩, ⟨[.hypothesis "H", .assumption 2], [1]⟩,
+       ⟨[.hypothesis "H"], []⟩]) &&
+    decide (context.checkExact.map (·.2.isSome) =
+      [true, true, false, false, false, true, true, false, true, false, false]) &&
+    decide (context.theorems.map (·.checkExact.isSome) =
+      [true, true, false, false, false, true, true, false, true, false, false])
+  | .error _ => false
+
+-- A child proof starts from its parent's usable scope. Its own directives end
+-- with the block and do not reach following siblings or QED.
+private def usableNesting := source r#"
+CONSTANT C
+ASSUME A == C = 0
+THEOREM Inherit == C = 0
+<1> USE A
+<1>a. C = 0 OBVIOUS
+<1> QED BY ONLY <1>a
+THEOREM NoLeak == C = 0
+<1>a. C = 0
+  <2> USE A
+  <2> QED OBVIOUS
+<1> QED OBVIOUS
+THEOREM ChildHide == C = 0
+<1> USE A
+<1>a. C = 0
+  <2> HIDE A
+  <2> QED OBVIOUS
+<1> QED OBVIOUS
+THEOREM Sibling == C = 0
+<1>a. C = 0
+  <2> USE A
+  <2> QED OBVIOUS
+<1>b. C = 0 OBVIOUS
+<1> QED BY <1>a
+THEOREM UseStep == C = 0
+<1>a. C = 0
+  <2> USE A
+  <2> QED OBVIOUS
+<1> USE <1>a
+<1> QED OBVIOUS
+THEOREM Deep == C = 0
+<1> USE A
+<1>a. C = 0
+  <2>b. C = 0 OBVIOUS
+  <2> QED BY ONLY <2>b
+<1> QED BY ONLY <1>a
+THEOREM Later == C = 0 OBVIOUS
+"#
+
+#guard match prepare usableNesting with
+  | .ok context =>
+    decide (context.theorems.map (·.usable) =
+      [⟨[.step ⟨1, "a"⟩], []⟩, ⟨[], []⟩, ⟨[.assumption 1], []⟩, ⟨[.step ⟨1, "a"⟩], []⟩,
+       ⟨[.step ⟨1, "a"⟩], []⟩, ⟨[.step ⟨1, "a"⟩], []⟩, ⟨[], []⟩]) &&
+    decide (context.theorems.map (fun o => o.proofSteps.map (·.usable)) =
+      [[⟨[.assumption 1], []⟩], [⟨[.assumption 1], []⟩], [⟨[], []⟩],
+       [⟨[.assumption 1], []⟩, ⟨[], []⟩], [⟨[.assumption 1], []⟩], [⟨[.step ⟨2, "b"⟩], []⟩],
+       []]) &&
+    decide (context.checkExact.map (·.2.isSome) = [true, false, false, false, true, true, false])
+  | .error _ => false
+
+-- Module-level directives affect the statements after them.
+private def usableModule := source r#"
+CONSTANT C
+Id(p) == p
+ASSUME A == C = 0
+THEOREM Before == C = 0 OBVIOUS
+HIDE A
+USE A DEF Id
+THEOREM After == Id(C = 0) OBVIOUS
+HIDE A
+THEOREM Hidden == C = 0 OBVIOUS
+THEOREM StillDef == ASSUME H :: C = 0 PROVE Id(C = 0) BY StillDef!H
+HIDE DEF Id
+THEOREM NoDef == ASSUME H :: C = 0 PROVE Id(C = 0) BY NoDef!H
+"#
+
+#guard match prepare usableModule with
+  | .ok context =>
+    decide (context.theorems.map (·.unit) = [3, 6, 8, 9, 11]) &&
+    decide (context.theorems.map (·.usable) =
+      [⟨[], []⟩, ⟨[.assumption 2], [1]⟩, ⟨[], [1]⟩, ⟨[.hypothesis "H"], [1]⟩,
+       ⟨[.hypothesis "H"], []⟩]) &&
+    decide (context.checkExact.map (·.2.isSome) = [false, true, false, true, false])
+  | .error _ => false
+
+-- A usable certified rule applies like a cited one. BY ONLY drops it.
+private def usableRule := source r#"
+CONSTANT C, D, E
+ASSUME Zero == C = 0
+ASSUME One == D = 1
+ASSUME Result == E = 2
+THEOREM Rule == ASSUME H :: C = 0, K :: D = 1 PROVE E = 2 BY ONLY Result
+USE Rule
+THEOREM Applied == E = 2 BY Zero, One
+THEOREM OnlyApplied == E = 2 BY ONLY Zero, One
+THEOREM WithStep == E = 2
+<1>a. C = 0 BY ONLY Zero
+<1> USE <1>a
+<1> QED BY One
+"#
+
+#guard match prepare usableRule with
+  | .ok context =>
+    decide (context.theorems.map (·.usable.facts) =
+      [[.assumption 3], [.assumption 1, .assumption 2, .theoremDecl 4],
+       [.assumption 1, .assumption 2], [.assumption 2, .theoremDecl 4, .step ⟨1, "a"⟩]]) &&
+    decide (context.checkExact.map (·.2.isSome) = [true, true, false, true])
+  | .error _ => false
+
+-- The UsableContext example in the proof guide.
+#guard match prepare r#"
+---- MODULE UsableContext ----
+CONSTANT C, D, E
+Id(p) == p
+ASSUME A == C = 0
+ASSUME One == D = 1
+ASSUME Result == E = 2
+THEOREM Steps == ASSUME H :: C = 0 PROVE Id(C = 0)
+<1> USE Steps!H DEF Id
+<1> QED OBVIOUS
+THEOREM Hidden == Id(C = 0)
+<1> USE A DEF Id
+<1> HIDE A
+<1> QED OBVIOUS
+THEOREM Nested == C = 0
+<1>a. C = 0
+  <2> USE A
+  <2> QED OBVIOUS
+<1> QED OBVIOUS
+THEOREM Rule == ASSUME H :: C = 0, K :: D = 1 PROVE E = 2 BY ONLY Result
+USE Rule
+THEOREM Applied == E = 2 BY A, One
+THEOREM Only == E = 2 BY ONLY A, One
+====
+"# with
+  | .ok context =>
+    decide (context.checkExact.map (·.2.isSome) = [true, false, false, true, true, false])
+  | .error _ => false
+
+-- USE and HIDE resolve their names where they appear.
+#guard rejected
+  "ASSUME A == TRUE\nTHEOREM T == TRUE\n<1> USE <1>a\n<1>a. TRUE BY A\n<1> QED BY <1>a"
+  fun | .stepNotInScope 1 1 "a" => true | _ => false
+#guard rejected r#"
+ASSUME A == TRUE
+THEOREM T == TRUE
+<1>a. TRUE
+  <2>b. TRUE BY A
+  <2> QED BY <2>b
+<1> USE <2>b
+<1> QED BY <1>a
+"# fun | .stepNotInScope 1 2 "b" => true | _ => false
+#guard rejected r#"
+ASSUME A == TRUE
+THEOREM T == TRUE
+<1>a. TRUE
+  <2>b. TRUE BY A
+  <2> QED BY <2>b
+<1>c. TRUE
+  <2> HIDE <2>b
+  <2> QED BY A
+<1> QED BY <1>a
+"# fun | .stepNotInScope 1 2 "b" => true | _ => false
+#guard rejected
+  "ASSUME A == TRUE\nTHEOREM T == TRUE\n<1>a. TRUE\n  <2> USE <1>a\n  <2> QED BY A\n<1> QED BY <1>a"
+  fun | .stepNotInScope 1 1 "a" => true | _ => false
+#guard rejected "THEOREM T == TRUE\n<1> USE T\n<1> QED OBVIOUS"
+  fun | .factNotInScope 0 "T" => true | _ => false
+#guard rejected "USE Later\nASSUME Later == TRUE"
+  fun | .factNotInScope 0 "Later" => true | _ => false
+#guard rejected "HIDE Later\nASSUME Later == TRUE"
+  fun | .factNotInScope 0 "Later" => true | _ => false
+#guard rejected "ASSUME A == TRUE\nUSE Missing"
+  fun | .factNotInScope 1 "Missing" => true | _ => false
+#guard rejected "THEOREM T == ASSUME H :: TRUE PROVE TRUE BY T!H\nUSE T!H"
+  fun | .hypothesisNotInScope 1 "T" "H" => true | _ => false
+#guard rejected
+  "THEOREM T == ASSUME H :: TRUE PROVE TRUE BY T!H\nTHEOREM U == TRUE\n<1> USE T!H\n<1> QED OBVIOUS"
+  fun | .hypothesisNotInScope 1 "T" "H" => true | _ => false
+#guard rejected "USE DEF Later\nLater == TRUE"
+  fun | .definitionNotInScope 0 "Later" => true | _ => false
+#guard rejected
+  "Outer == LET Inner == TRUE IN Inner\nTHEOREM T == Outer\n<1> USE DEF Inner\n<1> QED OBVIOUS"
+  fun | .definitionNotInScope 1 "Inner" => true | _ => false
+
+-- Formula facts, MODULE names, named directive steps and USE without names are outside the profile.
+#guard rejected "CONSTANT C\nTHEOREM T == C = 0\n<1> USE C = 0\n<1> QED OBVIOUS" fun
+  | .unsupportedCitation 1 => true
+  | _ => false
+#guard rejected "USE MODULE ProofScope" fun
+  | .unsupportedCitation 0 => true
+  | _ => false
+#guard rejected "ASSUME A == TRUE\nTHEOREM T == TRUE\n<1>a. USE A\n<1> QED OBVIOUS" fun
+  | .unsupportedProof 1 => true
+  | _ => false
+#guard rejected
+    "THEOREM T == ASSUME H :: TRUE PROVE TRUE\n<1> USE T!H\n<1> HIDE T!H\n<1> QED OBVIOUS" fun
+  | .unsupportedCitation 0 => true
+  | _ => false
+#guard rejected "USE" fun
+  | .unsupportedCitation 0 => true
   | _ => false
 
 #guard rejected "ASSUME A == TRUE\nTHEOREM T == TRUE BY A!:" fun
@@ -618,6 +876,187 @@ THEOREM T == TRUE
   | .lowering ⟨_, .unsupported .tuple⟩ => true
   | _ => false
 
+-- TLA+2 §6.1: `F(A)!lab(B)` names the labelled expression with `A` and `B`
+-- substituted for the parameters of `F` and of the label. The selection always
+-- expands, while definitions inside the selected expression stay hidden unless
+-- named, as in TLAPS. Actuals resolve where the selection is written.
+private def labelSelection := r#"
+---- MODULE LabelSelection ----
+CONSTANT C, D
+Id(p) == p
+F(c) == \A x \in {0, 1} : lab(x) :: x = c
+THEOREM Selected == ASSUME H :: 1 = C PROVE F(C)!lab(1) BY Selected!H
+THEOREM WrongActual == ASSUME H :: 0 = C PROVE F(C)!lab(1) BY WrongActual!H
+THEOREM InHypothesis == ASSUME H :: F(C)!lab(1) PROVE 1 = C BY InHypothesis!H
+THEOREM WithDef == ASSUME H :: 1 = C PROVE F(C)!lab(1) BY WithDef!H DEF F
+G(c) == \A x \in {0, 1} : lab(x) :: Id(x) = c
+THEOREM Inner == ASSUME H :: 1 = C PROVE G(C)!lab(1) BY Inner!H
+THEOREM InnerDef == ASSUME H :: 1 = C PROVE G(C)!lab(1) BY InnerDef!H DEF Id
+Swap(c) == \A x, y \in {0, 1} : lab(y, x) :: x = c /\ y = D
+THEOREM Order == ASSUME H :: 0 = C /\ 1 = D PROVE Swap(C)!lab(1, 0) BY Order!H
+THEOREM Reversed == ASSUME H :: 1 = C /\ 0 = D PROVE Swap(C)!lab(1, 0) BY Reversed!H
+THEOREM Shadowed == ASSUME H :: \A c \in {0, 1} : c = 2
+  PROVE \A c \in {0, 1} : F(2)!lab(c) BY Shadowed!H
+THEOREM ShadowedWrong == ASSUME H :: \A c \in {0, 1} : 2 = 2
+  PROVE \A c \in {0, 1} : F(2)!lab(c) BY ShadowedWrong!H
+THEOREM SameName == ASSUME H :: \A x \in {0, 1} : x = C
+  PROVE \A x \in {0, 1} : F(C)!lab(x) BY SameName!H
+Ex(a) == \A x \in {0, 1} : lab(x) :: \E y \in D : y = x
+THEOREM Actual == ASSUME H :: \A y \in {0, 1} : \E z \in D : z = y
+  PROVE \A y \in {0, 1} : Ex(C)!lab(y) BY Actual!H
+THEOREM Captured == ASSUME H :: \A y \in {0, 1} : \E z \in D : z = z
+  PROVE \A y \in {0, 1} : Ex(C)!lab(y) BY Captured!H
+N(c) == \A x \in {0, 1} : outer(x) :: \A y \in {0, 1} : inner(y) :: x = y /\ c = c
+THEOREM Nested == ASSUME H :: \A y \in {0, 1} : 1 = y /\ C = C PROVE N(C)!outer(1) BY Nested!H
+Ap(Op(_), c) == \A x \in {0, 1} : lab(x) :: Op(x) = c
+THEOREM Argument == ASSUME H :: 1 = C PROVE Ap(Id, C)!lab(1) BY Argument!H DEF Id
+THEOREM ArgumentHidden == ASSUME H :: 1 = C PROVE Ap(Id, C)!lab(1) BY ArgumentHidden!H
+THEOREM Steps == ASSUME H :: 1 = C PROVE F(C)!lab(1)
+<1>a. F(C)!lab(1) BY Steps!H
+<1> QED BY <1>a
+THEOREM Rule == ASSUME P :: F(C)!lab(1) PROVE F(C)!lab(1) BY Rule!P
+THEOREM Apply == ASSUME K :: 1 = C PROVE 1 = C BY Rule, Apply!K
+THEOREM Usable == ASSUME H :: 1 = C PROVE G(C)!lab(1)
+<1> USE Usable!H DEF Id
+<1> QED OBVIOUS
+THEOREM UsableHidden == ASSUME H :: 1 = C PROVE G(C)!lab(1)
+<1> USE UsableHidden!H DEF Id
+<1> HIDE DEF Id
+<1> QED OBVIOUS
+====
+"#
+
+#guard match prepare labelSelection with
+  | .ok context =>
+    decide (context.checkExact.map (fun ⟨o, cert⟩ => (o.unit, cert.isSome)) =
+      [(3, true), (4, false), (5, true), (6, true), (8, false), (9, true), (11, true),
+       (12, false), (13, true), (14, false), (15, true), (17, true), (18, false), (20, true),
+       (22, true), (23, false), (24, true), (25, true), (26, true), (27, true), (28, false)]) &&
+    decide (context.theorems.map (·.hypotheses.length) = List.replicate 21 1) &&
+    decide ((context.theorems.drop 16).head?.map (·.proofSteps.map (·.sourceProof)) =
+      some [.byFacts false [.hypothesis "H"]])
+  | .error _ => false
+
+-- Labels are transparent where they are not selected. Labels under different
+-- containing labels may share a name, a domain can be labelled, and a LOCAL
+-- definition's labels can be selected in its module.
+#guard match prepare (source r#"
+CONSTANT C
+F == (a :: (l :: TRUE)) /\ (b :: (l :: C = 0))
+THEOREM T == ASSUME H :: TRUE /\ C = 0 PROVE F BY T!H DEF F
+THEOREM Second == ASSUME H :: C = 0 PROVE F!b BY Second!H
+Domain == \A x \in (lab :: {0, 1}) : x = x
+THEOREM U == ASSUME H :: {0, 1} = {0, 1} PROVE Domain!lab = {0, 1} BY U!H
+LOCAL L(c) == \A x \in {0, 1} : lab(x) :: x = c
+THEOREM V == ASSUME H :: 1 = C PROVE L(C)!lab(1) BY V!H
+"#) with
+  | .ok context => decide (context.checkExact.map (·.2.isSome) = [true, true, true, true])
+  | .error _ => false
+
+private def labelRejected (body : String) (test : Diagnostic → Bool) : Bool :=
+  rejected ("CONSTANT C\nVARIABLE v\n" ++ body) test
+
+-- Label parameters are exactly the identifiers bound since the containing label.
+#guard labelRejected "F(c) == \\A x \\in {0, 1} : lab :: x = c" fun
+  | .labelParameters 2 "lab" => true
+  | _ => false
+#guard labelRejected "F(c) == \\A x \\in {0, 1} : lab(x, y) :: x = c" fun
+  | .labelParameters 2 "lab" => true
+  | _ => false
+#guard labelRejected "F(c) == \\A x \\in {0, 1} : lab(x, c) :: x = c" fun
+  | .labelParameters 2 "lab" => true
+  | _ => false
+#guard labelRejected "F == \\A x \\in {0, 1} : lab(x, x) :: x = 0" fun
+  | .labelParameters 2 "lab" => true
+  | _ => false
+#guard labelRejected "F == \\A x \\in {0, 1} : l1(x) :: \\A y \\in {0, 1} : l2(x, y) :: x = y" fun
+  | .labelParameters 2 "l2" => true
+  | _ => false
+#guard labelRejected "F == (l :: TRUE) /\\ (l :: FALSE)" fun
+  | .duplicateLabel 2 "l" => true
+  | _ => false
+
+-- A selection gives the definition and the label their numbers of parameters.
+private def labelled := "F(c) == \\A x \\in {0, 1} : lab(x) :: x = c\n"
+#guard labelRejected (labelled ++ "G == F(C)!lab") fun
+  | .selectionArity 3 "F" "lab" => true
+  | _ => false
+#guard labelRejected (labelled ++ "G == F(C)!lab(1, 2)") fun
+  | .selectionArity 3 "F" "lab" => true
+  | _ => false
+#guard labelRejected (labelled ++ "G == F!lab(1)") fun
+  | .selectionArity 3 "F" "lab" => true
+  | _ => false
+
+-- Actuals resolve in the caller's scope, not in the scope of the label.
+#guard labelRejected (labelled ++ "THEOREM T == F(C)!lab(x)") fun
+  | .resolution _ => true
+  | _ => false
+#guard labelRejected (labelled ++ "THEOREM T == F(1)!lab(c)") fun
+  | .resolution _ => true
+  | _ => false
+
+-- Forward, self, nested, statement and hypothesis labels cannot be selected.
+#guard labelRejected ("G == F(C)!lab(1)\n" ++ labelled) fun
+  | .labelNotInScope 2 "F" "lab" => true
+  | _ => false
+#guard labelRejected "F(c) == \\A x \\in {0, 1} : lab(x) :: x = c /\\ F(c)!lab(x)" fun
+  | .labelNotInScope 2 "F" "lab" => true
+  | _ => false
+#guard labelRejected "F == lab1 :: (TRUE /\\ lab2 :: TRUE)\nG == F!lab2" fun
+  | .labelNotInScope 3 "F" "lab2" => true
+  | _ => false
+#guard labelRejected "THEOREM T == ASSUME H :: C = 0 PROVE C = 0\nG == T!H" fun
+  | .labelNotInScope 3 "T" "H" => true
+  | _ => false
+#guard labelRejected "THEOREM T == ASSUME H :: C = 0 PROVE T!H BY T!H" fun
+  | .labelNotInScope 2 "T" "H" => true
+  | _ => false
+#guard labelRejected "G == C!lab" fun
+  | .labelNotInScope 2 "C" "lab" => true
+  | _ => false
+
+-- Labels in statements, LET, LAMBDA, EXCEPT, action or temporal arguments and
+-- non-identifier definitions are outside the profile.
+#guard labelRejected "THEOREM T == \\A x \\in {0, 1} : lab(x) :: x = x" fun
+  | .unsupportedLabel 2 "lab" => true
+  | _ => false
+#guard labelRejected "F == LET Q == 1 IN lab :: Q = 1" fun
+  | .unsupportedLabel 2 "lab" => true
+  | _ => false
+#guard labelRejected "F == LET Q == lab :: TRUE IN Q" fun
+  | .unsupportedLabel 2 "lab" => true
+  | _ => false
+#guard labelRejected "Ap(Op(_)) == Op(1)\nF == Ap(LAMBDA z : lab(z) :: z = 1)" fun
+  | .unsupportedLabel 3 "lab" => true
+  | _ => false
+#guard labelRejected "F(f) == [f EXCEPT ![1] = lab :: @]" fun
+  | .unsupportedLabel 2 "lab" => true
+  | _ => false
+#guard labelRejected "F(c) == (lab :: v = c)'" fun
+  | .unsupportedLabel 2 "lab" => true
+  | _ => false
+#guard labelRejected "F(c) == ENABLED (lab :: v' = c)" fun
+  | .unsupportedLabel 2 "lab" => true
+  | _ => false
+#guard labelRejected "a ++ b == lab :: a = b" fun
+  | .unsupportedLabel 2 "lab" => true
+  | _ => false
+
+-- Chained and positional selectors, selections as facts and in DEF are outside the profile.
+#guard labelRejected "F == lab1 :: (TRUE /\\ lab2 :: TRUE)\nG == F!lab1!lab2" fun
+  | .unsupportedSelector 3 => true
+  | _ => false
+#guard labelRejected "F(c) == c = 1 /\\ c = 2\nG == F(1)!1" fun
+  | .unsupportedSelector 3 => true
+  | _ => false
+#guard labelRejected (labelled ++ "THEOREM T == ASSUME H :: 1 = C PROVE F(C)!lab(1) BY F(C)!lab(1)") fun
+  | .unsupportedCitation 3 => true
+  | _ => false
+#guard labelRejected (labelled ++ "THEOREM T == ASSUME H :: 1 = C PROVE F(C)!lab(1) BY T!H DEF F!lab") fun
+  | .unsupportedCitation 3 => true
+  | _ => false
+
 end
 
 universe u
@@ -631,7 +1070,8 @@ example {V : Type u} (obligation : Obligation) (model : Interpretation V)
   rw [goal]
   rfl
 
--- Certificate soundness, including DEF-checked leaves, uses only the standard axioms.
+-- Certificate soundness, including DEF-checked leaves, leaves using USE context
+-- and label selections, uses only the standard axioms.
 /--
 info: 'Silmaril.Logic.Temporal.TLA.ProofFrontEnd.Context.checkExact_sound' depends on axioms: [propext,
  Classical.choice,
