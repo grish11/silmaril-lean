@@ -153,6 +153,23 @@ def refE (thenOwn elseOwn : Option Nat) (elsePieces : List Piece) : List Piece :
     (refs (some (fieldsE, refE (some 0) none [])) (some (fieldsE, refE none (some 0) [.leaf 1])))
     fieldsE combinedE)
 
+-- An empty side whose owner has no reference at all (a missing run) fails.
+#guard fails "no reference lowering for run 0"
+  (checkOwnerParity (refs none (some (fieldsE, refE none (some 1) [.leaf 1]))) fieldsE combinedE)
+
+-- Sibling alignment: the owner's reference must have the same statement conditionals at
+-- the level as the combined output. Here run 1's reference has an extra sibling before
+-- the conditional, so ordinal 0 would name another node.
+def fieldsSib : List Text.ModuleField :=
+  lower ("#[if(p)] { fn h() -> i64 { 1; } }\n#[else] { fn h() -> i32 { 1; } }\n" ++
+    "fn f() -> i32 { #[if(q)] { _ = 2; } #[if(p)] { 0; } #[else] { 1; } }\n")
+#guard fieldsSib.length == 2
+#guard fails "run 1's reference has 2 statement conditionals at this level, the combined output 1"
+  (checkOwnerParity (refs (some (fields, ref0))
+    (some (fieldsSib, [.cond (none, []) (some (some 1, [.leaf 1])),
+                       .func 1 [.node (none, []) none, .node (none, []) (some (some 1, []))]])))
+    fields combined)
+
 /-! Nested statement-level conditionals: `#[if(p)] { #[if(q)] { 1; } #[else] { 2; } }
 #[else] { 3; }`. The outer then-side is owned by run 0, its nested else-side by run 1,
 the outer else-side by run 2: split owners inside one side. -/
