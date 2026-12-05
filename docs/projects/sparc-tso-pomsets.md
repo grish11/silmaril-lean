@@ -284,6 +284,13 @@ open.
     From empty buffers these `TStep` runs are exactly `SC.Step` executions and end
     with empty buffers (`exec_flatMap_flushImm_iff`). Deleting buffer writes leaves
     the program-order labels `eventAct` (`eraseBuf_flatMap_flushImm`).
+  * Immediate-flush `P_TSO` construction ([`SparcTsoSC.Ptso`][sc-ptso]). For a
+    command without `while`, every SC linearisation `es` of `P_PO(c)` gives some
+    `P ∈ P_TSO(c)` linearised by `immActs es`: each store becomes `x̄ := v`
+    immediately followed by `x := v` (`exists_ptso_lin`). `scRun_ptso` adds the
+    erasure to `es.map eventAct` and the FIFO machine run. Membership in the §3.4
+    `Exec` is not claimed, and that step must restrict the total heap to a finite
+    domain.
   * Scope. These results are operational soundness of the denotation: every
     linearisation of a `P_T` pomset is a run of the machine, subject to
     `ReadsShared`. The command-level converse is not claimed: that every machine
@@ -316,6 +323,7 @@ open.
 [sc-ppo]: ../../Silmaril/X86/MemoryModel/SparcTsoSC/ProgramOrder/Thms.lean
 [sc-brookes]: ../../Silmaril/X86/MemoryModel/BrookesSC/Thms.lean
 [sc-fifo]: ../../Silmaril/X86/MemoryModel/SparcTsoSC/Fifo/Thms.lean
+[sc-ptso]: ../../Silmaril/X86/MemoryModel/SparcTsoSC/Ptso/Thms.lean
 [fifo-defs]: ../../Silmaril/X86/MemoryModel/SparcTsoFifo/Defs.lean
 [fifo-thms]: ../../Silmaril/X86/MemoryModel/SparcTsoFifo/Thms.lean
 [fifo-fp-thms]: ../../Silmaril/X86/MemoryModel/SparcTsoFifoFootprint/Thms.lean
