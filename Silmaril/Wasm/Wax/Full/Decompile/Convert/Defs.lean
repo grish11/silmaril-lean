@@ -96,11 +96,11 @@ def unsupported {α : Type} (what : String) : M α := throw (.outOfDomain what)
 /-! ## Syntax helpers -/
 
 /-- The location of generated syntax (there is no source). -/
-def noLoc : Loc := ⟨0, 0⟩
+def noLoc : Loc := Loc.dummy
 
-def L {α : Type} (a : α) : Located α := ⟨a, noLoc⟩
+def L {α : Type} (a : α) : Located α := Located.noLoc a
 def ident (s : String) : Ident := L s
-def mk (d : InstrDesc Loc) : Instr Loc := .mk d noLoc {}
+def mk (d : InstrDesc Loc) : Instr Loc := Instr.noLoc d
 def hole : Instr Loc := mk .hole
 
 /-- A method call `recv.name(args)`. -/
