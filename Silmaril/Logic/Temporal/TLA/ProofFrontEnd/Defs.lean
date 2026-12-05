@@ -63,6 +63,13 @@ inductive FactRef where
   `\E x \in S : P` is projected unit `unit`, at the picked constant. It is
   usable in the rest of the block, except under `ONLY`. -/
   | picked (unit : Nat)
+  /-- The antecedent `H` of the current goal `H => G` of the unnamed `HAVE F`
+  step whose formula `F` is projected unit `unit`. It is usable only in the
+  step's implicit `BY ONLY` proof of `F`. -/
+  | antecedent (unit : Nat)
+  /-- The formula `F` of the unnamed `HAVE F` step projected unit `unit`. It is
+  usable in the rest of the block, except under `ONLY`. -/
+  | had (unit : Nat)
   deriving DecidableEq, Repr
 
 /-- The label of the local hypothesis that holds a `SUFFICES` assertion in the
@@ -76,6 +83,14 @@ def newLabel (unit : Nat) : Surface.Ident := s!"new:{unit}"
 /-- The label of the local hypothesis that holds the body of a `PICK` step at
 the picked constant in the rest of the block. -/
 def pickLabel (unit : Nat) : Surface.Ident := s!"pick:{unit}"
+
+/-- The label of the local hypothesis that holds the antecedent `H` of the
+goal `H => G` in the implicit proof of a `HAVE F` step. -/
+def antecedentLabel (unit : Nat) : Surface.Ident := s!"antecedent:{unit}"
+
+/-- The label of the local hypothesis that holds the formula of a `HAVE` step
+in the rest of the block. -/
+def haveLabel (unit : Nat) : Surface.Ident := s!"have:{unit}"
 
 /-- The status of a source proof leaf after scope checking. `defs` lists the
 source units of the operator definitions named by `DEF`, in citation order. -/
@@ -154,6 +169,13 @@ inductive FormulaProof where
   hypotheses. -/
   | pick (existential : Proposition) (justification : FormulaProof)
       (membership instantiated : Proposition) (unit : Nat) (rest : FormulaProof)
+  /-- `HAVE F` on the current goal `H => G`, with projected unit `unit` for
+  `fact`, which is `F`. `justification` is the implicit `BY ONLY` proof of
+  `fact` with `antecedent`, which is `H`, as a further hypothesis. The rest of
+  the block proves `reduced`, which is `G`, with `fact` as a further
+  hypothesis. -/
+  | «have» (antecedent fact : Proposition) (justification : FormulaProof)
+      (reduced : Proposition) (unit : Nat) (rest : FormulaProof)
 
 structure FormulaStep where
   label : Surface.Ident
@@ -163,19 +185,19 @@ structure FormulaStep where
 def FormulaProof.conclusion : FormulaProof → Unresolved
   | .leaf status _ _ => status
   | .step _ _ _ rest | .witness _ _ _ _ rest | .suffices _ _ _ _ _ rest | .take _ _ _ _ rest
-  | .pick _ _ _ _ _ rest => rest.conclusion
+  | .pick _ _ _ _ _ rest | .have _ _ _ _ _ rest => rest.conclusion
 
 /-- What the flat proof leaf or the QED leaf may use. -/
 def FormulaProof.usable : FormulaProof → Usable
   | .leaf _ usable _ => usable
   | .step _ _ _ rest | .witness _ _ _ _ rest | .suffices _ _ _ _ _ rest | .take _ _ _ _ rest
-  | .pick _ _ _ _ _ rest => rest.usable
+  | .pick _ _ _ _ _ rest | .have _ _ _ _ _ rest => rest.usable
 
 def FormulaProof.steps : FormulaProof → List FormulaStep
   | .leaf .. => []
   | .step name goal proof rest => ⟨name.label, goal, proof⟩ :: rest.steps
   | .witness _ _ _ _ rest | .suffices _ _ _ _ _ rest | .take _ _ _ _ rest
-  | .pick _ _ _ _ _ rest => rest.steps
+  | .pick _ _ _ _ _ rest | .have _ _ _ _ _ rest => rest.steps
 
 /-- The flat proof leaf or the QED leaf of this assertion. -/
 def FormulaStep.sourceProof (step : FormulaStep) : Unresolved :=
@@ -512,6 +534,25 @@ inductive ExactCertificate : Obligation → Type where
       (freshHypotheses : ∀ hypothesis ∈ obligation.hypotheses,
         freshIn eigen hypothesis.proposition.term = true) :
       ExactCertificate obligation
+  /-- `HAVE F` on the goal `H => G`. `justification` proves `fact`, which is
+  `F`, from `antecedent`, a separately lowered copy of `H`. `restCertificate`
+  proves `reduced`, a separately lowered copy of `G`, from `fact`. Separately
+  lowered copies may number their binder slots differently, so each is
+  compared with its part of the goal by `instantiatesAt` at the empty set, for
+  a slot that no binder of that part uses. `H` must be Boolean-valued, so that
+  the implication is true when `H` is not. -/
+  | «have» {obligation : Obligation} (antecedent fact reduced : Proposition)
+      (antecedentLabel factLabel : Option Surface.Ident)
+      (justification : ExactCertificate (obligation.withContext
+        (obligation.hypotheses ++ [⟨antecedentLabel, antecedent⟩]) fact))
+      (restCertificate : ExactCertificate (obligation.withContext
+        (obligation.hypotheses ++ [⟨factLabel, fact⟩]) reduced))
+      (slot : Nat) (left right : Term noPrimitives)
+      (goalEq : obligation.goal.term = .logic .implies left right)
+      (antecedentEq : instantiatesAt slot (.enum []) antecedent.term left = true)
+      (reducedEq : instantiatesAt slot (.enum []) reduced.term right = true)
+      (booleanAntecedent : booleanValued left = true) :
+      ExactCertificate obligation
 
 inductive Diagnostic where
   | parse (error : Surface.Parser.Diagnostic)
@@ -557,6 +598,9 @@ inductive Diagnostic where
   /-- An unnamed `PICK x \in S : P`, with one bounded identifier, is the only
   admitted `PICK` step. -/
   | unsupportedPick (unit : Nat)
+  /-- An unnamed `HAVE F` on a current goal written `H => G` is the only
+  admitted `HAVE` step. -/
+  | unsupportedHave (unit : Nat)
   | resolution (error : Resolution.Diagnostic)
   | levels (error : Levels.Diagnostic)
   | missingLevel (site : Site)
@@ -591,6 +635,9 @@ private inductive ProofPlan where
   `\E x \in S : P`, of the domain formula and of the instance of `P` at the
   picked constant, the step's proof and the rest of the block. -/
   | pick (existential membership instantiated : Nat) (proof rest : ProofPlan)
+  /-- An unnamed `HAVE F` step with the projected units of the antecedent `H`
+  of the current goal `H => G`, of `F` and of `G`, and the rest of the block. -/
+  | «have» (antecedent fact reduced : Nat) (rest : ProofPlan)
 
 private structure StatementPlan where
   unit : Nat
@@ -929,6 +976,22 @@ private def projectSteps (rewrite : Expr → Except Diagnostic Expr) (wrap : Exp
       projectSteps rewrite inner unit level qedLabel qed goal labels withProof rest
     return (withRest, .pick (index + 1) (index + 2) (index + 3) plan tail)
   | ⟨⟨.explicit _, some _⟩, .pick ..⟩ :: _ => throw (.unsupportedPick unit)
+  | ⟨⟨.explicit stepLevel, none⟩, .have fact⟩ :: rest =>
+    unless stepLevel == level do throw (.unsupportedProof unit)
+    -- TLA+2 §7.5.4: the current goal must be written `H => G`. The step is
+    -- `SUFFICES ASSUME F PROVE G` with a `BY ONLY` proof, so `F` must follow
+    -- from `H`, and the rest of the block proves `G`. `F` is resolved where the
+    -- step is written.
+    let .infix (.symbol "=>") antecedent reduced := goal | throw (.unsupportedHave unit)
+    let fact ← rewrite fact
+    let index := projected.size
+    let withUnits := ((projected.push (expressionUnit index none (wrap antecedent))).push
+      (expressionUnit (index + 1) none (wrap fact))).push
+      (expressionUnit (index + 2) none (wrap reduced))
+    let (withRest, tail) ←
+      projectSteps rewrite wrap unit level qedLabel qed reduced labels withUnits rest
+    return (withRest, .have index (index + 1) (index + 2) tail)
+  | ⟨⟨.explicit _, some _⟩, .have _⟩ :: _ => throw (.unsupportedHave unit)
   | [] =>
     match qedLabel with
     | ⟨.explicit qedLevel, name⟩ =>
@@ -1237,6 +1300,23 @@ private def resolveProof (lowerGoal : Nat → Except Diagnostic Proposition)
         picked := scope.picked ++ [(.picked existential, instantiated, [])] } rest
     return .pick existentialFormula justification domainFormula instantiatedFormula existential
       tail
+  | .have antecedent fact reduced rest => do
+    -- TLA+2 §7.5.4 and tlapm (`Proof.Simplify`, `Have`): the step is
+    -- `SUFFICES ASSUME F PROVE G` whose implicit proof is `BY ONLY` the
+    -- assumption, so `F` must follow from `H` alone, with the usable definitions
+    -- and the domain formulas in scope. In the rest of the block `G` is the
+    -- goal and `F` is known and usable, except under `ONLY`. `H` does not
+    -- become usable.
+    let antecedentFormula ← lowerGoal antecedent
+    let factFormula ← lowerGoal fact
+    let reducedGoal ← lowerGoal reduced
+    let facts := (.antecedent fact, antecedent, []) :: scope.domains
+    let defs := scope.defs.eraseDups
+    let justification : FormulaProof := .leaf (.byFacts true [.antecedent fact])
+      ⟨facts.map (·.1), defs.map (·.1)⟩ (views fact (defs.map (·.2)) (facts.map (·.2)))
+    let tail ← resolveProof lowerGoal names views reduced visible
+      { scope with facts := scope.facts ++ [(.had fact, fact, [])] } rest
+    return .have antecedentFormula factFormula justification reducedGoal fact tail
 
 -- The parser converts numeric levels to Nat. SANY resolves a padded reference
 -- such as <01>a differently from <1>a, so require canonical spellings here.
@@ -1415,6 +1495,8 @@ private def Obligation.checkFact (obligation : Obligation)
   | .sufficient unit => obligation.checkHypothesis (sufficesLabel unit)
   | .domain unit => obligation.checkHypothesis (newLabel unit)
   | .picked unit => obligation.checkHypothesis (pickLabel unit)
+  | .antecedent unit => obligation.checkHypothesis (antecedentLabel unit)
+  | .had unit => obligation.checkHypothesis (haveLabel unit)
   | .theoremDecl _ => none
   | .step name => do
     let some (_, ⟨goal, certificate⟩) := steps.find? (·.1 == name) | none
@@ -1516,6 +1598,38 @@ private def Obligation.pickCertificate (obligation : Obligation)
     else none
   | _, _ => none
 
+/-- One more than every witness slot in the `instantiates` fragment of a term,
+so no binder of the term uses it. -/
+private def slotBound {signature : DataElab.ExternalSignature} : Term signature → Nat
+  | .witness slot => slot + 1
+  | .eq _ l r | .mem _ l r | .logic _ l r => max (slotBound l) (slotBound r)
+  | .not x => slotBound x
+  | .junction _ xs | .enum xs => xs.attach.foldl (fun bound ⟨x, _⟩ => max bound (slotBound x)) 0
+  | .quant _ slot none body => max (slot + 1) (slotBound body)
+  | .quant _ slot (some bound) body => max (slot + 1) (max (slotBound bound) (slotBound body))
+  | _ => 0
+
+/-- Combine the certificates of `HAVE F` on the goal `H => G`. The separately
+lowered antecedent and reduced goal must be `H` and `G` up to binder slots, and
+`H` must be Boolean-valued. -/
+private def Obligation.haveCertificate (obligation : Obligation)
+    (antecedent fact reduced : Proposition) (unit : Nat)
+    (justification : ExactCertificate (obligation.withContext
+      (obligation.hypotheses ++ [⟨some (antecedentLabel unit), antecedent⟩]) fact))
+    (restCertificate : ExactCertificate (obligation.withContext
+      (obligation.hypotheses ++ [⟨some (haveLabel unit), fact⟩]) reduced)) :
+    Option (ExactCertificate obligation) :=
+  match goalEq : obligation.goal.term with
+  | .logic .implies left right =>
+    let slot := max (slotBound left) (slotBound right)
+    if checks : instantiatesAt slot (.enum []) antecedent.term left = true ∧
+        instantiatesAt slot (.enum []) reduced.term right = true ∧
+        booleanValued left = true then
+      some (.have antecedent fact reduced _ _ justification restCertificate slot left right goalEq
+        checks.1 checks.2.1 checks.2.2)
+    else none
+  | _ => none
+
 /-- Certified steps remain citable with more local hypotheses. -/
 private def liftSteps {obligation : Obligation} {hypotheses : List LocalHypothesis}
     {goal goal' : Proposition} (extra : List LocalHypothesis)
@@ -1577,6 +1691,17 @@ private def Obligation.checkProof (obligation : Obligation)
       (liftSteps [declared, picked] checked) rest
     (obligation.withContext hypotheses goal).pickCertificate existential membership instantiated
       unit justified proved
+  | .have antecedent fact justification reduced unit rest => do
+    -- The implicit proof proves `F` from `H`. The rest of the block proves `G`
+    -- from `F`. Neither is a hypothesis of the enclosing context.
+    let assumed : LocalHypothesis := ⟨some (antecedentLabel unit), antecedent⟩
+    let had : LocalHypothesis := ⟨some (haveLabel unit), fact⟩
+    let justified ← obligation.checkProof checkLeaf (hypotheses ++ [assumed]) fact
+      (liftSteps [assumed] checked) justification
+    let proved ← obligation.checkProof checkLeaf (hypotheses ++ [had]) reduced
+      (liftSteps [had] checked) rest
+    (obligation.withContext hypotheses goal).haveCertificate antecedent fact reduced unit
+      justified proved
 
 /-- The usable facts other than domain formulas of `NEW`, `TAKE` and `PICK`
 declarations and bodies of `PICK` steps. Those are usable at the leaves in
@@ -1604,7 +1729,9 @@ formula of a `NEW`, `TAKE` or `PICK` declaration in scope, or one body of a
 the rest of its block, and a `TAKE` step applies the same rule with the current
 goal as the assertion. A `PICK` step combines the certificate of its proof of
 the existential with that of the rest of its block by existential
-elimination. -/
+elimination. A `HAVE F` step on the goal `H => G` combines the certificate of
+its implicit proof of `F` from `H` with that of the rest of its block for `G`
+from `F`. -/
 public def Obligation.checkExact (obligation : Obligation) : Option (ExactCertificate obligation) :=
   obligation.checkProof (fun hypotheses goal steps facts views => match otherFacts facts with
     | [] => (obligation.withContext hypotheses goal).checkDomains steps facts views
