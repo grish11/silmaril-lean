@@ -3043,8 +3043,33 @@ The continuation cannot jump back to its own label.
        object is the native `empty`. Preservation of finite coproducts,
        including the initial object, is a field of `DistributiveFreydCategory`
        on the Freyd functor.
+       Value category
+       ([`Value`](../../Silmaril/SSA/Isotope/LetCase/Syntactic/Values/Thms.lean),
+       [coproducts](../../Silmaril/SSA/Isotope/LetCase/Syntactic/ValueCoproducts/Thms.lean)):
+       - the wide subcategory of classes with a pure representative, with no new
+         quotient. Pure homs are central, but pure is not identified with
+         central;
+       - terminal `unit` (a pure unit-typed term is `()`);
+       - binary products with the pure projections and pairing. Uniqueness is
+         product eta for pure terms, from surjective pairing of variables
+         (pure `letBeta`, `pairBeta`, `pairEta`, `bindLetPair`);
+       - `CartesianMonoidalCategory` and `SymmetricCategory` on `Value`, with
+         tensor objects and unit equal to the computation ones by `rfl`;
+       - finite coproducts with pure injections, `case` copairing and `abort`.
+         The inclusion preserves finite coproducts, including the initial
+         object (`PreservesFiniteCoproducts`).
+       Remaining for `DistributiveFreydCategory` on the inclusion:
+       - `DistributiveTensor` on `Value`;
+       - the `Functor.StrongPremonoidal` comparisons: unit and tensor isos
+         (identities, since the objects are shared), tensor naturality in each
+         argument, associativity and the unitalities against the cartesian
+         structure maps;
+       - braiding compatibility (`StrongSymmetricPremonoidal`) and
+         `obj_bijective`;
+       - then `CentralUnit` from the identity unit comparison.
+       `map_central` is `pureHoms_central`.
        Still needed:
-       - the value category and Freyd functor;
+       - the Freyd functor (above);
        - the type and instruction models and the denotation of derivations;
        - reflection at arbitrary contexts;
        - the model hypotheses (coherence, shared comparisons, central unit,
