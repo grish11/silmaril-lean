@@ -161,10 +161,10 @@ def lowerModule (m : Module Loc) (opts : ModuleOptions := {}) : Except String Te
       out := out ++ [field] ++ startFields n.desc attrs ++ guarded
     | .global n mutable typ init attrs =>
       let ((ty, code), _) ← liftDiag <| Elab.run env do
-        let i' ← elabWith Elab.lanes init
+        let i' ← elabWith Elab.config init
         let c ← one i'
         let ity ← match typ with
-          | some t => do let it ← resolveValType f.loc t; check f.loc c it; pure it
+          | some t => do let it ← resolveValType f.loc t; checkWith ⟨elabWith Elab.config, elabSeqWith Elab.config, Elab.config.refs⟩ f.loc c it; pure it
           | none => resolveOmitted f.loc c
         let store := (← get).store
         match ((lowerWith Lower.lanes i').run ⟨store, {}⟩).run {} with

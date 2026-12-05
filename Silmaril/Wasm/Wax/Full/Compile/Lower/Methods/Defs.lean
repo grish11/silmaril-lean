@@ -4,18 +4,17 @@ public import Silmaril.Wasm.Wax.Full.Compile.Lower.Lane.Defs
 
 @[expose] public section
 
-/-! # The calls lane of the lowering
+/-! # The numeric lane of the lowering: scalar method intrinsics
 
-This lane lowers:
-* direct calls to `call`, and tail calls to `return_call`;
-* the numeric method intrinsics, to their instructions at the receiver's type.
-
-It is the lowering counterpart of `Elab.Calls`, and owns exactly the calls that
-elaboration accepted. Other calls (through references, memory and SIMD methods) are
-declined.
+The lowering counterpart of `Elab.Methods`, from the method arms of `instruction` in
+`src/lib-conversion/to_wasm.ml` (commit `a7cd5b177c3b0a4bfcc9b492e4cc2fca5a280047`). A
+scalar method on a value receiver (`receiver_is_value`) becomes its instruction at the
+receiver's type: `clz`…`sqrt` as unary operators, `to_bits`/`from_bits` as
+reinterpretations, `rotl`/`rotr`/`min`/`max`/`copysign` as binary operators. Every other
+call is declined.
 -/
 
-namespace Silmaril.Wasm.Wax.Full.Lower.Calls
+namespace Silmaril.Wasm.Wax.Full.Lower.Methods
 
 open Target Elab Lower
 
@@ -47,38 +46,22 @@ def numericMethods : List String :=
   ["clz", "ctz", "popcnt", "extend8_s", "extend16_s", "abs", "ceil", "floor", "trunc",
    "nearest", "sqrt", "to_bits", "from_bits", "rotl", "rotr", "min", "max", "copysign"]
 
-/-- Whether the calls lane owns a call: a direct call to a function (not a local) or a
-numeric method. -/
-def owns (i : TypedInstr) : LowerM Bool := do
-  match i.desc with
-  | .call f _ | .tailCall f _ =>
-    match f.desc with
-    | .get x => return ((← get).locals.lookup x.desc).isNone
-    | .structGet _ m => return numericMethods.contains m.desc
-    | _ => return false
-  | _ => return false
-
-def lowerOwned (h : LowerHooks) (i : TypedInstr) : LowerM (List TInstr) := do
+def lowerLane (h : LowerHooks) (i : TypedInstr) : LowerM (Option (List TInstr)) := do
   let t ← read
   match i.desc with
-  | .call f args | .tailCall f args => do
-    let tail := match i.desc with | .tailCall .. => true | _ => false
-    match f.desc with
-    | .get x => do
-      let code := (← args.mapM h.lowerInstr).flatten
-      let fi := index t.info.remap x
-      return code ++ [if tail then .returnCall fi else .call fi]
-    | .structGet recv meth => do
+  | .call ⟨.structGet recv meth, _, _⟩ args =>
+    if !numericMethods.contains meth.desc then return none
+    match t.valType? recv with
+    | some (.ref _) => return none
+    | _ =>
       let rc ← h.lowerInstr recv
       let ac := (← args.mapM h.lowerInstr).flatten
       let ty ← operandType recv
       let some op := methodInstr meth.desc ty
         | throw s!"no instruction for `{meth.desc}` at this type"
-      return rc ++ ac ++ [op]
-    | _ => throw "calls through references are lowered by the gc lane"
-  | _ => throw "not a call"
+      return some (rc ++ ac ++ [op])
+  | _ => return none
 
-def lane : LowerLane :=
-  ⟨"calls", fun h i => do if ← owns i then some <$> lowerOwned h i else pure none⟩
+def lane : LowerLane := ⟨"numeric methods", lowerLane⟩
 
-end Silmaril.Wasm.Wax.Full.Lower.Calls
+end Silmaril.Wasm.Wax.Full.Lower.Methods
