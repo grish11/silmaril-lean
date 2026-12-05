@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Logic.ACL2.Recursive.Defs
 public import Silmaril.Logic.ACL2.Translated.Defs
+public import Silmaril.Logic.ACL2.Translated.Guards.Defs
 
 @[expose] public section
 
@@ -140,6 +141,13 @@ def MemberLaw (I : Interpretation S) {members : Signature}
     (recur : ACL2.Recursive.Call members Standard.Object → Standard.Object) : Prop :=
   ∀ {k} (f : members.Symbol k) (declared : S.arity f.val = some k) (values : Fin k → Standard.Object),
     I ⟨f.val, declared⟩ values = recur ⟨k, f, values⟩
+
+/-- The guard of a block member at a call state: the source guard table's guard of the member's own
+symbol, which the source signature declares at the call's arity, at the call's arguments. -/
+def MemberGuard (G : Guards.GuardTable S) {members : Signature}
+    (state : ACL2.Recursive.Call members Standard.Object) : Prop :=
+  ∃ declared : S.arity state.symbol.val = some state.arity,
+    G.external ⟨state.symbol.val, declared⟩ state.args = true
 
 /-! The pure CDR-recursive profile, under its original names. -/
 

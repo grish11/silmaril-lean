@@ -498,4 +498,37 @@ theorem weak_activation_unguarded :
     exact Fin.cases rfl (fun j => j.elim0) i
   exact same ▸ activation
 
+/-! The one-step premise again, from the generic guard bridge. -/
+
+/-- The source guard table's guard of the member SIL-COPY at an activation is the activation
+guard: TRUE-LISTP of its argument. -/
+theorem member_guard_iff (state : Recursive.Call block.members Object) :
+    Translated.Recursive.MemberGuard guards state ↔ activationGuard state := by
+  obtain ⟨k, f, args⟩ := state
+  obtain ⟨same, rfl⟩ := member_self f
+  subst same
+  exact ⟨fun ⟨_, g⟩ => g, fun g => ⟨rfl, g⟩⟩
+
+/-- `copy_step` from `Translated.Recursive.lowerBodyWith_guards`: the checked obligation
+(`copy_verified`) and the profile laws (`copyLaws`) give the member guard at each activation. -/
+theorem copy_step_bridge (state : Recursive.Call block.members Object) (guarded : activationGuard state) :
+    (block.body state.symbol).CallsSatisfy oldModel state.args activationGuard := by
+  obtain ⟨k, f, args⟩ := state
+  obtain ⟨same, rfl⟩ := member_self f
+  subst same
+  change (args 0).trueListp = true at guarded
+  have obligations := (copy_verified args).2 (by
+    change Object.ofBool (args 0).trueListp ≠ Object.nil
+    rw [guarded]; decide)
+  have bridge := Translated.Recursive.lowerBodyWith_guards Translated.Recursive.listProfile
+    interpretation oldModel.interpret copyLaws guards (scope := copyFormals) args copyB copyLowered rfl
+    obligations
+  exact bridge.mono fun state g => (member_guard_iff state).1 g
+
+/-- Guard closure over SIL-COPY's activations, with the step from the generic bridge. -/
+theorem copy_closed_bridge (args : Fin 1 → Object) (h : (args 0).trueListp = true)
+    (state : Recursive.Call block.members Object) (reaches : block.Reaches oldModel ⟨1, self, args⟩ state) :
+    activationGuard state :=
+  Recursive.Block.reaches_guarded activationGuard copy_step_bridge h reaches
+
 end Silmaril.Logic.ACL2.Translated.RecursiveGuards.Upstream

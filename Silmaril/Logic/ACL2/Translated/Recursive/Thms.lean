@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Logic.ACL2.Translated.Recursive.Defs
 import Silmaril.Proofs.Logic.ACL2.Translated.RecursiveLowering
+import Silmaril.Proofs.Logic.ACL2.Translated.RecursiveLoweringGuards
 
 @[expose] public section
 
@@ -112,6 +113,17 @@ theorem evalWith_irrel {members : Signature} {M : Model P.old} {n : Nat}
     b.evalWith M env (fun state (_ : p state) => g state) hp =
       b.evalWith M env (fun state (_ : q state) => g state) hq :=
   Proofs.Logic.ACL2.Translated.RecursiveLowering.evalWith_irrel P env g b hp hq
+
+/-- Guard bridge: a successful body lowering whose checked guard obligations hold satisfies, at
+every recursive call on the taken branches, the source guard table's guard of the member's own
+symbol at the call's arguments (`MemberGuard`). Only the profile laws are assumed; no member law and
+no closure over descendant calls. -/
+theorem lowerBodyWith_guards {members : Signature} (laws : Laws P I interp) (G : Guards.GuardTable S)
+    (env : Fin scope.length → Object) {raw : Raw} (c : Checked S scope raw)
+    (b : ACL2.Recursive.Body P.old members scope.length) (h : lowerBodyWith P members c = some b)
+    (obligations : Guards.obligation I G env c = true) :
+    b.CallsSatisfy (objectModel P.old interp) env (MemberGuard G) :=
+  Proofs.Logic.ACL2.Translated.RecursiveLowering.lowerBodyWith_guards G env laws c b h obligations
 
 end Soundness
 

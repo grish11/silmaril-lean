@@ -117,20 +117,22 @@ Two generic theorems:
   `(LISTP X)`, SIL-COPY-WEAK's own lowered body activates the call on `2`,
   and `2` does not satisfy `(LISTP X)`.
 
-### Remaining interface gap
+### The guard bridge
 
-The one-step premise is proved per definition, from the computed shape of
-the checked obligation. A generic version would need one more lemma
-alongside `Translated.Recursive.lowerBodyWith_sound`.
+`Translated.Recursive.lowerBodyWith_guards` states that a successful
+lowering whose checked guard obligation holds satisfies `MemberGuard G` at
+every recursive call on the taken branches. `MemberGuard G` is the source
+guard table's guard of the member's own symbol at the call's arguments.
 
-Under the profile laws and the member law, with the self symbol guarded by
-the definition's guard, it would state: if `lowerBodyWith P members c` is
-`some b` and the checked obligation `obligation M G env c` holds, then
-`b.CallsSatisfy (objectModel P.old interp) env` holds for that guard.
+Only the profile laws are assumed. They give the truth of IF tests
+(`oldTermWith_sound`) and the values of call arguments (`oldArgsWith_sound`).
+No member law is needed, and no closure over descendant calls is assumed.
 
-That lemma would follow `lowerBodyWith_sound`'s case structure, with
-obligations in place of values. Until it exists, each definition discharges
-its step from its own obligation.
+For SIL-COPY:
+- `member_guard_iff`: that guard is the activation guard.
+- `copy_step_bridge` and `copy_closed_bridge`: they derive the one-step
+  premise and guard closure from the bridge and `copy_verified`, without the
+  per-definition `copy_step`. `copy_step` is kept.
 
 Model assumptions:
 
