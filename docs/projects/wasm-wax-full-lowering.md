@@ -386,6 +386,17 @@ Each track uses the text module in one direction:
 | T3 resolver | consumes it and produces `Target.Output` (`Target.Module.Defs` in the T2 shape) |
 | T4 printer | prints it |
 
+Conventions of the text contract, as T3 (#7744) relies on them:
+- **Absent type use.** A function or tag with no type use may be `(none, none)`, which
+  reads as the empty signature. Upstream's parser produces `(None, Some empty)`; both
+  denote the same type.
+- **Immediate order.** `memoryInit` and `tableInit` carry their immediates in text order
+  (memory or table first, then the segment) in both instances. The binary encoder
+  writes the wire order.
+- **Hints and priorities.** Hints stay on instructions as `hinted` nodes, and
+  compilation priorities stay on `.func`. The resolver moves both to the
+  ordinal-keyed `Metadata`.
+
 ## Target gap analysis: Silmaril's Wasm stack
 
 The table below covers `Silmaril.Wasm.Module` and its certified tools:
