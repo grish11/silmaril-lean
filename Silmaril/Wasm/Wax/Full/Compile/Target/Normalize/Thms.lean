@@ -4,25 +4,31 @@ public import Silmaril.Wasm.Wax.Full.Compile.Target.Normalize.Defs
 
 public section
 
-/-! # Target normalization: properties
+/-! # The metadata-erased view: properties
 
-Normalization keeps every index space, so indices in the module keep their meaning.
+Erasure keeps every index space, so indices in the module keep their meaning, and it
+drops all metadata and encoding choices.
 -/
 
 namespace Silmaril.Wasm.Wax.Full.Target
 
-theorem Module.imports_normalize (m : Module) : m.normalize.imports = m.imports := rfl
+theorem Module.imports_eraseMetadata (m : Module) : m.eraseMetadata.imports = m.imports := rfl
 
-theorem Module.funcTypes_normalize (m : Module) : m.normalize.funcTypes = m.funcTypes := rfl
+theorem Module.funcTypes_eraseMetadata (m : Module) :
+    m.eraseMetadata.funcTypes = m.funcTypes := rfl
 
-theorem Module.typeList_length_normalize (m : Module) :
-    m.normalize.typeList.length = m.typeList.length := by
-  simp [normalize, typeList, RecType.eraseNames, Function.comp_def]
+theorem Module.typeList_length_eraseMetadata (m : Module) :
+    m.eraseMetadata.typeList.length = m.typeList.length := by
+  simp [eraseMetadata, typeList, RecType.eraseNames, Function.comp_def]
 
-theorem Module.code_length_normalize (m : Module) :
-    m.normalize.code.length = m.code.length := by
-  simp [normalize]
+theorem Module.code_length_eraseMetadata (m : Module) :
+    m.eraseMetadata.code.length = m.code.length := by
+  simp [eraseMetadata]
 
-theorem Module.exports_normalize (m : Module) : m.normalize.exports = m.exports := rfl
+theorem Module.exports_eraseMetadata (m : Module) : m.eraseMetadata.exports = m.exports := rfl
+
+theorem Output.metadata_eraseMetadata (o : Output) : o.eraseMetadata.metadata = {} := rfl
+
+theorem Output.encoding_eraseMetadata (o : Output) : o.eraseMetadata.encoding = {} := rfl
 
 end Silmaril.Wasm.Wax.Full.Target
