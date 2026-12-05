@@ -23,11 +23,12 @@ holding the IR's current arena.
   disassembly, not proved.
 * `source_guided_facts` relates the addresses to the untrusted debug-file facts
   (`facts239`); it checks agreement with those generated numbers, not that they are right.
-* The loads are single machine loads of 8 bytes. That a load returns a whole value some thread
-  stored (no tearing) needs 8-byte alignment of `rbx + 0x870` and of `next_to_use`, which
-  `Published.aligned` provides for arenas; the cursor's alignment is a fact of the binary's data
-  layout (`0x20b168 % 8 = 0`), and the memory model that turns aligned plain loads into the
-  IR's answers is outside this module.
+* The loads are single machine loads of 8 bytes, taken from one sequential `Memory`. That a
+  concurrent load returns a whole value some thread stored (no tearing) needs 8-byte alignment
+  of `rbx + 0x870` and of `next_to_use`: `Published.aligned` provides it for arenas, and for the
+  cursor it is `0x20b168 % 8 = 0` plus a page-aligned load base. The aligned-load behaviour
+  itself, and which stored value a load may see, are **not** proved here under the
+  `Process.Mt` x86-TSO model; they are assumptions of how the IR's answers are read.
 -/
 
 @[expose] public section

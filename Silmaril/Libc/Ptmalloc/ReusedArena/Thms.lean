@@ -25,7 +25,8 @@ links can fail to terminate, and the IR admits it.
 under links after each store (`publish₁_closed`, `publish₂_closed`), and turn a ring into the
 ring with the new arena after `main_arena` (`publish₂_ring`). That readers observe these store
 states in order (x86-TSO store order and load order, `atomic_write_barrier`) is the assumption
-that connects publication to `LiveEnv`; it is not derived here from a memory model.
+that connects publication to `LiveEnv`; publication visibility is **not** proved here under the
+`Process.Mt` TSO model (or any memory model), nor is the behaviour of aligned plain loads.
 
 **Out of scope.** Faults (the IR has none: a fault on a non-published address is excluded by
 `LiveEnv`, not proved impossible for arbitrary memory), linearizability of the scan (it is not
