@@ -46,6 +46,11 @@ theorem Env.observe_iff {n : Nat} (η : Env n) (r : Matrix n) (a b : Fin n) :
       (η.active b = true ∧ η.visible b = true) ∧ r.Holds a b :=
   Proofs.observe_iff η r a b
 
+/-- The visibility mask affects diagnostic observations, not ordinary checks. -/
+theorem Program.evalChecks_visible {n : Nat} (p : Program) (η : Env n) (visible : Fin n → Bool) :
+    p.evalChecks { η with visible := visible } = p.evalChecks η :=
+  Proofs.evalChecks_visible p η visible
+
 /-- A successful report's labelled checks project to the ordinary checks;
 UB and output diagnostics do not enter those results. -/
 theorem Program.run_checks {n : Nat} (p : Program) (η : Env n) (r : Report n)
