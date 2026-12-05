@@ -23,6 +23,7 @@ public import Silmaril.Languages.Starlark.Lists.GoSet.Add.Operational.Defs
 public import Silmaril.Languages.Starlark.Lists.GoSet.Remove.Operational.Defs
 public import Silmaril.Languages.Starlark.Lists.GoSet.Clear.Operational.Defs
 public import Silmaril.Languages.Starlark.Lists.GoSet.Pop.Operational.Defs
+public import Silmaril.Languages.Starlark.Lists.GoSet.Union.Operational.Defs
 public import Silmaril.Languages.Starlark.Lists.Iteration.Operational.Defs
 public import Silmaril.Languages.Starlark.Lists.Operational.Defs
 
@@ -479,6 +480,10 @@ inductive Invokes (state : State) : Builtin → Actual → Outcome Lists.Value �
       GoSet.Discards state address key out → Invokes state (.setDiscard address) ⟨[key], []⟩ out
   | setClear {address : Address} {out : Outcome Lists.Value} :
       GoSet.Clears state address out → Invokes state (.setClear address) ⟨[], []⟩ out
+  | setUnionZero {address : Address} {out : Outcome Lists.Value} :
+      GoSet.Unions state address none out → Invokes state (.setUnion address) ⟨[], []⟩ out
+  | setUnionOne {address : Address} {operand : Lists.Value} {out : Outcome Lists.Value} :
+      GoSet.Unions state address (some operand) out → Invokes state (.setUnion address) ⟨[operand], []⟩ out
   | setPop {address : Address} {out : Outcome Lists.Value} :
       GoSet.Pops state address out → Invokes state (.setPop address) ⟨[], []⟩ out
   | setRemove {address : Address} {key : Lists.Value} {out : Outcome Lists.Value} :

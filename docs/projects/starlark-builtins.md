@@ -290,7 +290,7 @@ The opt-in still affects only stock `set` name resolution.
 A saved method and other aliases see the same cell; exporting the method
 also freezes its receiver. The opt-in flag still only gates resolution of
 the stock `set` name. `.add` on a non-set receiver is a missing attribute;
-the checked set method surface is `add`, `discard`, `remove`, `clear`, and `pop`.
+the checked set method surface is `add`, `discard`, `remove`, `clear`, `pop`, and `union`.
 
 The ordinary call path evaluates the callee and then the admitted arguments
 and spreads. Their faults win over builtin checks. `add` rejects keywords,
@@ -455,6 +455,37 @@ a failed module. Go can pop wider host sets; malformed or oversized checked
 snapshots refuse without returning a value or editing the cell. This is
 not a physical bucket equivalence or a language-wide ordering guarantee.
 [Rules and proof](../../Silmaril/Languages/Starlark/Lists/GoSet/Pop/Thms.lean) · [Same-source oracle](../../scripts/starlark/unicode/README.md#bound-setpop)
+
+### Bound `set.union`
+
+The pinned `set_union` clones the receiver in insertion order, then calls
+`setUpdate` on the clone. It rejects keywords with `union: does not accept
+keyword arguments`, then visits each positional operand in order, requiring
+an iterable and retiring its iterator even if insertion fails. Zero operands
+is a plain copy. The clone is not returned or otherwise published on failure.
+[Pinned wrapper](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L2358-L2366) · [Clone](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/value.go#L1304-L1329) · [Update](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L2474-L2493)
+
+The checked selector binds only a set. Ordinary callee and argument effects
+and admitted spreads complete before any builtin checks. Reject keywords,
+then require zero or one positional value. The latter is a checked arity
+bound, not a Go diagnostic. In the reached heap, read and scan the receiver
+before the optional operand. That operand must be exactly a set reference;
+other Go iterables are not admitted. Neither set is mutated or acquired as
+an iterator in the checked implementation, so frozen and actively iterated
+sets are allowed and no caller guard is added or retired. Go does acquire
+and release a temporary iterator on the right, with no lasting guard change
+in this slice.
+
+Detached ordered storage scans at most 1,024 members from each input, and
+success is limited to 1,024 distinct result members. An equal later key
+keeps its first stored representative and position; a fresh key appends its
+actual value. A full set can self-union. Success appends exactly one fresh
+mutable cell, including zero operands, self-union, and frozen inputs. Earlier
+operand effects persist on fault; refusal adds no cell and edits nothing.
+`put_union_keys`, `scansUnion_input_bound`, `unions_iff`, and
+`unionAt_fresh_frame` certify those properties. No set operators, other
+iterable consumers, key families, or default provisioning are added.
+[Rules and proof](../../Silmaril/Languages/Starlark/Lists/GoSet/Union/Thms.lean) · [Same-source oracle](../../scripts/starlark/unicode/README.md#bound-setunion)
 
 ### Ordered set text
 

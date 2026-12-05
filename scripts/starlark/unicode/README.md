@@ -540,6 +540,30 @@ lake env lean -DautoImplicit=false -DwarningAsError=true --run \
 )
 ```
 
+### Bound `set.union`
+
+Compare unchanged sources with `Set: true`: zero-operand copies, one reached
+operand (including self-union), prior argument effects on both snapshots,
+fresh mutation independent of saved receivers and aliases, overlapping
+scalar representatives, iteration, and the 1,024-member boundary. Frozen
+and active operands and exact NaN/signed-zero words have host controls.
+The differential labels Go's wider successful calls and the two-operand
+Go diagnostics separately from checked arity, iterable, and cap refusals.
+Checked host cases cover malformed cells and per-input caps.
+
+```bash
+lake build --wfail +Silmaril.Languages.Starlark.Frontend.Module.SetUnionChecks \
+  +Silmaril.Languages.Starlark.Lists.GoSet.Union.Thms \
+  +Silmaril.Languages.Starlark.Frontend.Module.Thms
+set_union_dir="$starlark_unicode_check/set-union"
+lake env lean -DautoImplicit=false -DwarningAsError=true --run \
+  scripts/starlark/unicode/SetUnionFixtures.lean "$set_union_dir"
+(
+  cd "$starlark_unicode_check/oracle"
+  GOTOOLCHAIN=local go run "$starlark_repo/scripts/starlark/unicode/set-union-oracle.go" "$set_union_dir"
+)
+```
+
 ### Ordered set text
 
 The same UTF-8 sources run in Lean and pinned Go with the stock constructor

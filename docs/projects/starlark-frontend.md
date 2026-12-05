@@ -381,6 +381,10 @@ Bound [`set.add`](starlark-builtins.md#bound-setadd),
 [`set.pop`](starlark-builtins.md#bound-setpop) methods keep their receiver
 address and cannot edit it during guarded iteration. On a typed empty set,
 `clear` is a no-op and `pop` reports emptiness, both before any mutation guard.
+[`set.union`](starlark-builtins.md#bound-setunion) is nonmutating: it takes zero
+or one exact reached set operand and allocates a fresh set, even during a
+loop. Both snapshots are read after call operands have run; no iterator is
+acquired by this method.
 Set acquisition is also shared by comprehension clauses, but not by
 unpacking the set itself, spreads, or iterable builtins. For each item,
 each sequence node checks its arity before writing
