@@ -15,6 +15,7 @@ fragment in `Silmaril.Wasm.Wax` is a separate development, and this project does
 | --- | --- | --- | --- |
 | AST | `src/lib-wax/ast.mli`, `Make_types` in `src/lib-wasm/ast.ml`, `cond` in `src/lib-wasm/ast.ml`, `src/lib-wasm/hints.mli` | `Full.Syntax.Defs` | **frozen** (this document) |
 | Tokens | `%token`s of `src/lib-wax/parser.mly` | `Full.Token.Defs` | **frozen** |
+| Identifiers | `src/lib-utils/xid.ml`, `src/lib-utils/identifier.ml` | `Full.Identifier.Defs` | **frozen** |
 | Options | `-D` (`Cond_specialize.parse_define`), `-X` (`src/lib-utils/feature.ml`) | `Full.Options.Defs` | **frozen** |
 | UTF-8 decoding | `Sedlexing.Utf8.from_string` in `src/lib-utils/parsing.ml` | `Full.Lex` | provisional |
 | Lexer | `src/lib-wax/lexer.ml`, `src/lib-utils/xid.ml` | `Full.Lex` | provisional |
@@ -216,5 +217,5 @@ upstream stores it.
 
 ## Checks
 
-`lake build Silmaril.Wasm.Wax.Full.Syntax.Defs Silmaril.Wasm.Wax.Full.Token.Defs
-Silmaril.Wasm.Wax.Full.Options.Defs`
+`lake build --wfail Silmaril.Wasm.Wax.Full.Syntax.Defs Silmaril.Wasm.Wax.Full.Token.Defs
+Silmaril.Wasm.Wax.Full.Options.Defs Silmaril.Wasm.Wax.Full.Identifier.Defs`
