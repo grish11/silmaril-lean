@@ -902,6 +902,17 @@ def addSrc : String := "#[export = \"add\"]\nfn add(x: i32, y: i32) -> i32 { x +
 #guard match compile {} "const a: i32 = b;\nconst b: i32 = 1;\n".toUTF8 with
   | .error (.typing m) => (m.splitOn "unbound variable `b`").length == 2
   | _ => false
+-- The inferred case: a function reads `g`, defined after it with an inferred type
+-- (`f64`); `wax` v0.3.0's bytes.
+#guard run "#[export = \"f\"]\nfn f() -> f64 { g + 1.0; }\nconst g = 2.5;\n" ==
+  "0061736d010000000105016000017c03020100060d017c004400000000000004400b070501016600000a10010e00230044000000000000f03fa00b0011046e616d65010401000166070401000167"
+-- Function visibility does not extend to initializers: an initializer still sees only the
+-- globals before it, inferred (`const a = b; const b = 1.5;`) or annotated with an
+-- expression (`const a: i32 = b + 1;`), as upstream ("The variable 'b' is not bound").
+#guard ["const a = b;\nconst b = 1.5;\n", "const a: i32 = b + 1;\nconst b: i32 = 1;\n"].all fun src =>
+  match compile {} src.toUTF8 with
+  | .error (.typing m) => (m.splitOn "unbound variable `b`").length == 2
+  | _ => false
 
 -- A syntax error is reported by the front end.
 #guard match compile {} "fn f( {".toUTF8 with
