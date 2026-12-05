@@ -1,4 +1,7 @@
+module
+
 import Silmaril.Languages.Starlark.Frontend.Module.PercentFloatScientificChecks
+meta import Silmaril.Languages.Starlark.Frontend.Module.PercentFloatScientificChecks
 
 open Silmaril.Languages.Starlark.Lists
 open Silmaril.Languages.Starlark.Frontend.Module
@@ -29,7 +32,7 @@ private def verify (dir : System.FilePath) : IO Unit := do
   if count < 32768 then throw (IO.userError s!"incomplete oracle: {count} words")
   IO.println s!"Lean percentQuery matched both fields on {count} encodings"
 
-def main (args : List String) : IO Unit :=
+public def main (args : List String) : IO Unit :=
   match args with
   | ["emit", dir] => emit dir
   | ["verify", dir] => verify dir
