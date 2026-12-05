@@ -61,7 +61,7 @@ def f():
  bad()
 '''
     cases = {
-        'unchanged_5': (source[5], 'parameterProfile'),
+        'unchanged_5': (source[5], 'bodyShape'),
         'unchanged_6': (source[6], 'expressionProfile'),
         'unchanged_6_through_definition': (helper, ''),
         'unchanged_6_through_import': (until_import, 'localModulesRequired'),

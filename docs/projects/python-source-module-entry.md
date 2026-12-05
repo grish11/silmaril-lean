@@ -1486,9 +1486,32 @@ and negative calls using the exact helper. The import-only prefix through
 line 7 needs a local-module manifest; adding the unchanged line-9 call
 is rejected at the argument attribute expression. The Seeded runner
 permits the one-argument discarded call only for a live same-run function
-whose checked code starts with this boundary. `testclasses5.py` still
-stops at its variadic helper signature. The native `types` exports and
-closure-cell observation are not part of this extension.
+whose checked code starts with this boundary. The native `types` exports
+and closure-cell observation are not part of this extension.
+
+### Sole positional collector
+
+A module-level function may declare one unannotated `*rest` formal in an
+ordinary local slot. Its body still goes through the full linked-body
+checker. For an ordinary positional call, the live callee and every
+argument are evaluated before binding. A marked code row collects up to
+16 exact `int`, `bool`, and `None` values, in source order, into a fresh
+tracked tuple, or uses the canonical empty tuple without allocation. Only
+then does the ordinary binder write the collector slot and enter the
+body. Unsupported tuple members or counts stop at the reached state
+without creating a tuple, entering the body, or writing the caller's
+destination. The Finite dispatcher projects both packing and frame entry
+to Ordinary. Fixed prefixes, annotations, captured collector slots,
+starred or keyword call operands, and richer tuple members are outside
+this slice; it adds no Seeded call adapter.
+
+`python3.13 -IB scripts/check-python-rest-positional.py <corpus> <output>`
+compares the binder, tuple identity, and refusal controls with CPython
+3.13.5. Unchanged `testclasses5.py` now passes the formal check and stops
+in the line-3 class statement inside the helper's `try`, before its body
+can be linked. Local class construction inside that protected suite,
+starred class bases, and packing the live `int` and `float` class objects
+into a tuple are separate, unsupported operations.
 
 ### Module class statements
 
@@ -1596,9 +1619,9 @@ numeric equality or a metaclass comparison. The keys cover `object`,
 class observations and general descriptors are not admitted. A return may
 have a dead suffix of assertions only, after checking the whole source
 scope. Defaults, collectors, general argument binding, native allocation,
-and other return types stay outside this slice. `testclasses5.py` and
-`testclasses6.py` remain outside the local variadic/class and stock
-`types`/cell profiles.
+and other return types stay outside this slice. The protected local class
+in `testclasses5.py` and the stock `types`/cell steps in `testclasses6.py`
+remain outside the checked profiles.
 
 `python3.13 -IB scripts/check-python-int-new-return.py <corpus> <output>`
 compares the three unchanged pins and success, failure, and refusal
