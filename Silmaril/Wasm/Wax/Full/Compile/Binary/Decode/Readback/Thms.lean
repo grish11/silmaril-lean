@@ -4,6 +4,7 @@ public import Silmaril.Wasm.Wax.Full.Compile.Binary.Decode.Readback.Defs
 import Silmaril.Proofs.Wasm.Wax.Full.Compile.Binary.Decode.Readback.Module
 import Silmaril.Proofs.Wasm.Wax.Full.Compile.Binary.Decode.Readback.Join
 import Silmaril.Proofs.Wasm.Wax.Full.Compile.Binary.Decode.Readback.InstrAll
+import Silmaril.Proofs.Wasm.Wax.Full.Compile.Binary.Decode.Readback.Hints
 import Silmaril.Proofs.Wasm.Wax.Full.Compile.Binary.Decode.Readback.Sections
 
 public section
@@ -31,13 +32,17 @@ dependency order:
    nesting depth, including `try_table` and legacy `try`. Writer bytes start with a
    non-terminator and are read back by `instr` (with fuel above three times their
    length) and, as an expression, by `expr` and `exprOf` without a hint table.
+   With the writer's own hint table, `exprOf` rebuilds the `hinted` nodes that
+   `attachHints` puts on such a body (offset → hint-node recovery), and detaching them
+   gives the body and the sorted hints back.
 
 7. **Expression-bearing section entries**: tables with initializers, globals, element
    segments in each of the writer's encodings, data segments, and hint-free function
    bodies.
 
-Not proved here: decoding with a hint table (the `metadata.code.*` offsets) and the
-whole-module composition. Those are checked by tests
+Not proved here: decoding a function body against a hint table read from the
+`metadata.code.*` sections (as opposed to the writer's own table), and the whole-module
+composition. Those are checked by tests
 (`Decode.Tests`, `Decode.Module.Tests`, the corpora, the resolver goldens of
 `Wat.ModuleTests`); see `docs/projects/wasm-wax-full-decode.md`.
 -/
@@ -188,6 +193,31 @@ theorem rb_expr (e : List BInstr) (hf : Fits.instrs e) :
 theorem exprOf_expr (e : List BInstr) (hf : Fits.instrs e) {o : Out}
     (h : (Binary.expr e).run {} = .ok ((), o)) : exprOf ⟨o.bytes⟩ = .ok e :=
   Proofs.Wasm.Wax.Full.Compile.Binary.Decode.exprOf_expr e hf h
+
+/-! ## Expressions with a hint table -/
+
+/-- An expression of the hinted fragment (`HFits.instrs`: `Fits.instrs` skeletons with at
+most one `hinted` wrapper per instruction) decodes from its writer bytes with the writer's
+own hint table: `exprOf` rebuilds every `hinted` node and leaves no hint unmatched. -/
+theorem exprOf_expr_hints (e : List BInstr) (hf : HFits.instrs e) {o : Out}
+    (h : (Binary.expr e).run {} = .ok ((), o)) : exprOf ⟨o.bytes⟩ o.hints = .ok e :=
+  Proofs.Wasm.Wax.Full.Compile.Binary.Decode.exprOf_expr_hints e hf h
+
+/-- **Offset → hint-node recovery.** Attach hints by ordinal to a hint-free body the writer
+accepts and write the hinted body: decoding the bytes with the writer's own hint table
+rebuilds the hinted body. -/
+theorem exprOf_attachHints {hs : List (Nat × Target.Hints Nat)} {b b' : List BInstr}
+    (hb : Fits.instrs b) (h : attachHints hs b = .ok b') {o : Out}
+    (ho : (Binary.expr b').run {} = .ok ((), o)) : exprOf ⟨o.bytes⟩ o.hints = .ok b' :=
+  Proofs.Wasm.Wax.Full.Compile.Binary.Decode.exprOf_attachHints hb h ho
+
+/-- The round trip of the hint join through the binary format: with hints sorted by
+ordinal, the decoded body detaches to the hint-free body and the hints it started from. -/
+theorem detach_exprOf_attachHints {hs : List (Nat × Target.Hints Nat)} (hs_s : HintsSorted hs)
+    {b b' : List BInstr} (hb : Fits.instrs b) (h : attachHints hs b = .ok b') {o : Out}
+    (ho : (Binary.expr b').run {} = .ok ((), o)) :
+    ∃ d, exprOf ⟨o.bytes⟩ o.hints = .ok d ∧ detachHints d = (b, hs) :=
+  Proofs.Wasm.Wax.Full.Compile.Binary.Decode.detach_exprOf_attachHints hs_s hb h ho
 
 /-! ## Expression-bearing section entries -/
 

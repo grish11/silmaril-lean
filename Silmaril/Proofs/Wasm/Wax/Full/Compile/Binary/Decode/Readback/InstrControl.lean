@@ -72,7 +72,7 @@ theorem readsN_map {α β : Type} {d : Dec α} {g : α → β} {bs : List UInt8}
   rw [this]; rfl
 
 /-- What the writer emits after a legacy `try` body's catches: the catch-all and `end`. -/
-def tryTail : Option (List BInstr) → Enc Unit
+@[expose] def tryTail : Option (List BInstr) → Enc Unit
   | some b => do Binary.byte 0x19; Binary.instrs b; Binary.byte 0x0B
   | none => Binary.byte 0x0B
 

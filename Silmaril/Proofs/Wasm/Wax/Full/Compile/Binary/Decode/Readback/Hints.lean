@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Proofs.Wasm.Wax.Full.Compile.Binary.Decode.Readback.Instr
+public import Silmaril.Proofs.Wasm.Wax.Full.Compile.Binary.Decode.Readback.InstrAll
 public import Silmaril.Proofs.Wasm.Wax.Full.Compile.Binary.Decode.Readback.Join
 
 public section
@@ -21,11 +21,13 @@ hints it started from (`detach_exprOf_attachHints`).
 * `InstrRBH`/`CoreRB` are the readback laws of an instruction with/without its wrapper.
   The hypothesis of each is that the table, restricted to the instruction's bytes, is
   exactly the writer's entries there: hints elsewhere are never at its instruction starts.
-* `HFits.*` is the fragment: `Fits.instr` skeletons with at most one wrapper per
-  instruction, which is what `attachHints` produces on a `Fits.instrs` body.
+* `HFits.*` (`Readback.Defs`) is the fragment: `Fits.instr` skeletons with at most one
+  wrapper per instruction, which is what `attachHints` produces on a `Fits.instrs` body.
 
-Leaf immediates are read by `plainInstr`, which never touches the hint table, so the leaf
-readback is restated with `Reads` (any cursor) rather than `ReadsN`. -/
+Leaf immediates are read by `plainInstr`, which never touches the hint table: the leaf
+laws (`LeafRB`, `rb_leaf_fits`) read from any cursor, and serve here as they serve the
+hint-free law. Only the structured instructions (`block`, `loop`, `if`, `try_table`,
+legacy `try`) are re-proved, since their bodies may carry hints. -/
 
 namespace Silmaril.Proofs.Wasm.Wax.Full.Compile.Binary.Decode
 
@@ -33,403 +35,6 @@ open Silmaril.Wasm.Wax.Full.Binary.Decode
 open Silmaril.Wasm.Wax.Full.Target
 open Silmaril.Wasm.Wax.Full.Binary (Enc Out uleb sleb)
 open Silmaril.Wasm.Wax.Full
-
-/-! ## Leaves read independently of the hint table -/
-
-/-- A leaf instruction: the writer emits an opcode that `instr` hands to `plainInstr`,
-and `plainInstr` reads the immediates from any cursor, whatever its hint table. -/
-@[expose] def LeafRB (i : BInstr) : Prop :=
-  ∃ op imm, Emits (Binary.instr i) (op :: imm) ∧
-    (op.toNat ≠ 0x02 ∧ op.toNat ≠ 0x03 ∧ op.toNat ≠ 0x04 ∧ op.toNat ≠ 0x06 ∧
-      op.toNat ≠ 0x1F ∧ isTerminator op.toNat = false) ∧
-    ∀ s, Reads (plainInstr s op.toNat) imm i
-
-theorem leafRB_of {i : BInstr} (op : UInt8) {imm : List UInt8}
-    (he : Emits (Binary.instr i) (op :: imm))
-    (hop : op.toNat ≠ 0x02 ∧ op.toNat ≠ 0x03 ∧ op.toNat ≠ 0x04 ∧ op.toNat ≠ 0x06 ∧
-      op.toNat ≠ 0x1F ∧ isTerminator op.toNat = false)
-    (hr : ∀ s, Reads (plainInstr s op.toNat) imm i) : LeafRB i := ⟨op, imm, he, hop, hr⟩
-
-/-- Chain the reader's immediates: `u32` fields and the final `pure`. -/
-macro "reads_tac" : tactic => `(tactic| (
-  repeat (first
-    | (with_reducible refine reads_bind (reads_u32 _ ?_) ?_; · omega)
-    | (with_reducible refine reads_bind_nil (reads_u32 _ ?_) ?_; · omega)
-    | (simp only [gcInstr, miscInstr])
-    | (with_reducible exact reads_pure _))))
-
-set_option maxHeartbeats 4000000 in
-/-- Readback of the leaf instructions of the fragment. -/
-theorem leaf_rb (i : BInstr) (hf : Fits.instr i)
-    (hs : (∀ l t b, i ≠ .block l t b) ∧ (∀ l t b, i ≠ .loop l t b) ∧ (∀ l t a e, i ≠ .if l t a e)) :
-    LeafRB i := by
-  cases i
-  case unreachable  =>
-    exact leafRB_of 0x00 (imm := []) (by emits_tac) (by decide) fun s => by
-      simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-  case nop  =>
-    exact leafRB_of 0x01 (imm := []) (by emits_tac) (by decide) fun s => by
-      simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-  case throwRef  =>
-    exact leafRB_of 0x0A (imm := []) (by emits_tac) (by decide) fun s => by
-      simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-  case «return»  =>
-    exact leafRB_of 0x0F (imm := []) (by emits_tac) (by decide) fun s => by
-      simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-  case drop  =>
-    exact leafRB_of 0x1A (imm := []) (by emits_tac) (by decide) fun s => by
-      simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-  case refIsNull  =>
-    exact leafRB_of 0xD1 (imm := []) (by emits_tac) (by decide) fun s => by
-      simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-  case refEq  =>
-    exact leafRB_of 0xD3 (imm := []) (by emits_tac) (by decide) fun s => by
-      simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-  case refAsNonNull  =>
-    exact leafRB_of 0xD4 (imm := []) (by emits_tac) (by decide) fun s => by
-      simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-  case i32WrapI64  =>
-    exact leafRB_of 0xA7 (imm := []) (by emits_tac) (by decide) fun s => by
-      simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-  case f32DemoteF64  =>
-    exact leafRB_of 0xB6 (imm := []) (by emits_tac) (by decide) fun s => by
-      simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-  case f64PromoteF32  =>
-    exact leafRB_of 0xBB (imm := []) (by emits_tac) (by decide) fun s => by
-      simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-  case add128  =>
-    exact leafRB_of 0xFC (imm := uleb 0x13) (by emits_tac) (by decide) fun s => by
-      simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-  case sub128  =>
-    exact leafRB_of 0xFC (imm := uleb 0x14) (by emits_tac) (by decide) fun s => by
-      simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-  case externConvertAny  =>
-    exact leafRB_of 0xFB (imm := uleb 0x1B) (by emits_tac) (by decide) fun s => by
-      simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-  case anyConvertExtern  =>
-    exact leafRB_of 0xFB (imm := uleb 0x1A) (by emits_tac) (by decide) fun s => by
-      simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-  case refI31  =>
-    exact leafRB_of 0xFB (imm := uleb 0x1C) (by emits_tac) (by decide) fun s => by
-      simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-  case arrayLen  =>
-    exact leafRB_of 0xFB (imm := uleb 0x0F) (by emits_tac) (by decide) fun s => by
-      simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-  case throw x =>
-    have hx : x < 2 ^ 32 := by simpa [Fits.instr] using hf
-    exact leafRB_of 0x08 (imm := uleb x) (by emits_tac) (by decide) fun s => by
-      simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-  case br x =>
-    have hx : x < 2 ^ 32 := by simpa [Fits.instr] using hf
-    exact leafRB_of 0x0C (imm := uleb x) (by emits_tac) (by decide) fun s => by
-      simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-  case brIf x =>
-    have hx : x < 2 ^ 32 := by simpa [Fits.instr] using hf
-    exact leafRB_of 0x0D (imm := uleb x) (by emits_tac) (by decide) fun s => by
-      simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-  case brOnNull x =>
-    have hx : x < 2 ^ 32 := by simpa [Fits.instr] using hf
-    exact leafRB_of 0xD5 (imm := uleb x) (by emits_tac) (by decide) fun s => by
-      simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-  case brOnNonNull x =>
-    have hx : x < 2 ^ 32 := by simpa [Fits.instr] using hf
-    exact leafRB_of 0xD6 (imm := uleb x) (by emits_tac) (by decide) fun s => by
-      simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-  case call x =>
-    have hx : x < 2 ^ 32 := by simpa [Fits.instr] using hf
-    exact leafRB_of 0x10 (imm := uleb x) (by emits_tac) (by decide) fun s => by
-      simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-  case callRef x =>
-    have hx : x < 2 ^ 32 := by simpa [Fits.instr] using hf
-    exact leafRB_of 0x14 (imm := uleb x) (by emits_tac) (by decide) fun s => by
-      simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-  case returnCall x =>
-    have hx : x < 2 ^ 32 := by simpa [Fits.instr] using hf
-    exact leafRB_of 0x12 (imm := uleb x) (by emits_tac) (by decide) fun s => by
-      simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-  case returnCallRef x =>
-    have hx : x < 2 ^ 32 := by simpa [Fits.instr] using hf
-    exact leafRB_of 0x15 (imm := uleb x) (by emits_tac) (by decide) fun s => by
-      simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-  case localGet x =>
-    have hx : x < 2 ^ 32 := by simpa [Fits.instr] using hf
-    exact leafRB_of 0x20 (imm := uleb x) (by emits_tac) (by decide) fun s => by
-      simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-  case localSet x =>
-    have hx : x < 2 ^ 32 := by simpa [Fits.instr] using hf
-    exact leafRB_of 0x21 (imm := uleb x) (by emits_tac) (by decide) fun s => by
-      simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-  case localTee x =>
-    have hx : x < 2 ^ 32 := by simpa [Fits.instr] using hf
-    exact leafRB_of 0x22 (imm := uleb x) (by emits_tac) (by decide) fun s => by
-      simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-  case globalGet x =>
-    have hx : x < 2 ^ 32 := by simpa [Fits.instr] using hf
-    exact leafRB_of 0x23 (imm := uleb x) (by emits_tac) (by decide) fun s => by
-      simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-  case globalSet x =>
-    have hx : x < 2 ^ 32 := by simpa [Fits.instr] using hf
-    exact leafRB_of 0x24 (imm := uleb x) (by emits_tac) (by decide) fun s => by
-      simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-  case tableGet x =>
-    have hx : x < 2 ^ 32 := by simpa [Fits.instr] using hf
-    exact leafRB_of 0x25 (imm := uleb x) (by emits_tac) (by decide) fun s => by
-      simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-  case tableSet x =>
-    have hx : x < 2 ^ 32 := by simpa [Fits.instr] using hf
-    exact leafRB_of 0x26 (imm := uleb x) (by emits_tac) (by decide) fun s => by
-      simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-  case memorySize x =>
-    have hx : x < 2 ^ 32 := by simpa [Fits.instr] using hf
-    exact leafRB_of 0x3F (imm := uleb x) (by emits_tac) (by decide) fun s => by
-      simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-  case memoryGrow x =>
-    have hx : x < 2 ^ 32 := by simpa [Fits.instr] using hf
-    exact leafRB_of 0x40 (imm := uleb x) (by emits_tac) (by decide) fun s => by
-      simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-  case refFunc x =>
-    have hx : x < 2 ^ 32 := by simpa [Fits.instr] using hf
-    exact leafRB_of 0xD2 (imm := uleb x) (by emits_tac) (by decide) fun s => by
-      simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-  case contNew x =>
-    have hx : x < 2 ^ 32 := by simpa [Fits.instr] using hf
-    exact leafRB_of 0xE0 (imm := uleb x) (by emits_tac) (by decide) fun s => by
-      simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-  case suspend x =>
-    have hx : x < 2 ^ 32 := by simpa [Fits.instr] using hf
-    exact leafRB_of 0xE2 (imm := uleb x) (by emits_tac) (by decide) fun s => by
-      simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-  case callIndirect x y =>
-    obtain ⟨hx, hy⟩ : x < 2 ^ 32 ∧ y < 2 ^ 32 := by simpa [Fits.instr] using hf
-    exact leafRB_of 0x11 (imm := uleb y ++ uleb x) (by emits_tac) (by decide) fun s => by
-      simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-  case returnCallIndirect x y =>
-    obtain ⟨hx, hy⟩ : x < 2 ^ 32 ∧ y < 2 ^ 32 := by simpa [Fits.instr] using hf
-    exact leafRB_of 0x13 (imm := uleb y ++ uleb x) (by emits_tac) (by decide) fun s => by
-      simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-  case contBind x y =>
-    obtain ⟨hx, hy⟩ : x < 2 ^ 32 ∧ y < 2 ^ 32 := by simpa [Fits.instr] using hf
-    exact leafRB_of 0xE1 (imm := uleb x ++ uleb y) (by emits_tac) (by decide) fun s => by
-      simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-  case switch x y =>
-    obtain ⟨hx, hy⟩ : x < 2 ^ 32 ∧ y < 2 ^ 32 := by simpa [Fits.instr] using hf
-    exact leafRB_of 0xE6 (imm := uleb x ++ uleb y) (by emits_tac) (by decide) fun s => by
-      simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-  case tableSize x =>
-    have hx : x < 2 ^ 32 := by simpa [Fits.instr] using hf
-    exact leafRB_of 0xFC (imm := uleb 0x10 ++ uleb x) (by emits_tac) (by decide) fun s => by
-      simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-  case tableGrow x =>
-    have hx : x < 2 ^ 32 := by simpa [Fits.instr] using hf
-    exact leafRB_of 0xFC (imm := uleb 0x0F ++ uleb x) (by emits_tac) (by decide) fun s => by
-      simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-  case tableFill x =>
-    have hx : x < 2 ^ 32 := by simpa [Fits.instr] using hf
-    exact leafRB_of 0xFC (imm := uleb 0x11 ++ uleb x) (by emits_tac) (by decide) fun s => by
-      simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-  case elemDrop x =>
-    have hx : x < 2 ^ 32 := by simpa [Fits.instr] using hf
-    exact leafRB_of 0xFC (imm := uleb 0x0D ++ uleb x) (by emits_tac) (by decide) fun s => by
-      simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-  case memoryFill x =>
-    have hx : x < 2 ^ 32 := by simpa [Fits.instr] using hf
-    exact leafRB_of 0xFC (imm := uleb 0x0B ++ uleb x) (by emits_tac) (by decide) fun s => by
-      simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-  case dataDrop x =>
-    have hx : x < 2 ^ 32 := by simpa [Fits.instr] using hf
-    exact leafRB_of 0xFC (imm := uleb 0x09 ++ uleb x) (by emits_tac) (by decide) fun s => by
-      simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-  case tableCopy x y =>
-    obtain ⟨hx, hy⟩ : x < 2 ^ 32 ∧ y < 2 ^ 32 := by simpa [Fits.instr] using hf
-    exact leafRB_of 0xFC (imm := uleb 0x0E ++ (uleb x ++ uleb y)) (by emits_tac) (by decide) fun s => by
-      simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-  case tableInit x y =>
-    obtain ⟨hx, hy⟩ : x < 2 ^ 32 ∧ y < 2 ^ 32 := by simpa [Fits.instr] using hf
-    exact leafRB_of 0xFC (imm := uleb 0x0C ++ (uleb y ++ uleb x)) (by emits_tac) (by decide) fun s => by
-      simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-  case memoryCopy x y =>
-    obtain ⟨hx, hy⟩ : x < 2 ^ 32 ∧ y < 2 ^ 32 := by simpa [Fits.instr] using hf
-    exact leafRB_of 0xFC (imm := uleb 0x0A ++ (uleb x ++ uleb y)) (by emits_tac) (by decide) fun s => by
-      simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-  case memoryInit x y =>
-    obtain ⟨hx, hy⟩ : x < 2 ^ 32 ∧ y < 2 ^ 32 := by simpa [Fits.instr] using hf
-    exact leafRB_of 0xFC (imm := uleb 0x08 ++ (uleb y ++ uleb x)) (by emits_tac) (by decide) fun s => by
-      simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-  case structNew x =>
-    have hx : x < 2 ^ 32 := by simpa [Fits.instr] using hf
-    exact leafRB_of 0xFB (imm := uleb 0x00 ++ uleb x) (by emits_tac) (by decide) fun s => by
-      simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-  case structNewDefault x =>
-    have hx : x < 2 ^ 32 := by simpa [Fits.instr] using hf
-    exact leafRB_of 0xFB (imm := uleb 0x01 ++ uleb x) (by emits_tac) (by decide) fun s => by
-      simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-  case arrayNew x =>
-    have hx : x < 2 ^ 32 := by simpa [Fits.instr] using hf
-    exact leafRB_of 0xFB (imm := uleb 0x06 ++ uleb x) (by emits_tac) (by decide) fun s => by
-      simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-  case arrayNewDefault x =>
-    have hx : x < 2 ^ 32 := by simpa [Fits.instr] using hf
-    exact leafRB_of 0xFB (imm := uleb 0x07 ++ uleb x) (by emits_tac) (by decide) fun s => by
-      simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-  case arraySet x =>
-    have hx : x < 2 ^ 32 := by simpa [Fits.instr] using hf
-    exact leafRB_of 0xFB (imm := uleb 0x0E ++ uleb x) (by emits_tac) (by decide) fun s => by
-      simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-  case arrayFill x =>
-    have hx : x < 2 ^ 32 := by simpa [Fits.instr] using hf
-    exact leafRB_of 0xFB (imm := uleb 0x10 ++ uleb x) (by emits_tac) (by decide) fun s => by
-      simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-  case structNewDesc x =>
-    have hx : x < 2 ^ 32 := by simpa [Fits.instr] using hf
-    exact leafRB_of 0xFB (imm := uleb 0x20 ++ uleb x) (by emits_tac) (by decide) fun s => by
-      simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-  case structNewDefaultDesc x =>
-    have hx : x < 2 ^ 32 := by simpa [Fits.instr] using hf
-    exact leafRB_of 0xFB (imm := uleb 0x21 ++ uleb x) (by emits_tac) (by decide) fun s => by
-      simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-  case refGetDesc x =>
-    have hx : x < 2 ^ 32 := by simpa [Fits.instr] using hf
-    exact leafRB_of 0xFB (imm := uleb 0x22 ++ uleb x) (by emits_tac) (by decide) fun s => by
-      simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-  case structSet x y =>
-    obtain ⟨hx, hy⟩ : x < 2 ^ 32 ∧ y < 2 ^ 32 := by simpa [Fits.instr] using hf
-    exact leafRB_of 0xFB (imm := uleb 0x05 ++ (uleb x ++ uleb y)) (by emits_tac) (by decide) fun s => by
-      simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-  case arrayNewFixed x y =>
-    obtain ⟨hx, hy⟩ : x < 2 ^ 32 ∧ y < 2 ^ 32 := by simpa [Fits.instr] using hf
-    exact leafRB_of 0xFB (imm := uleb 0x08 ++ (uleb x ++ uleb y)) (by emits_tac) (by decide) fun s => by
-      simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-  case arrayNewData x y =>
-    obtain ⟨hx, hy⟩ : x < 2 ^ 32 ∧ y < 2 ^ 32 := by simpa [Fits.instr] using hf
-    exact leafRB_of 0xFB (imm := uleb 0x09 ++ (uleb x ++ uleb y)) (by emits_tac) (by decide) fun s => by
-      simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-  case arrayNewElem x y =>
-    obtain ⟨hx, hy⟩ : x < 2 ^ 32 ∧ y < 2 ^ 32 := by simpa [Fits.instr] using hf
-    exact leafRB_of 0xFB (imm := uleb 0x0A ++ (uleb x ++ uleb y)) (by emits_tac) (by decide) fun s => by
-      simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-  case arrayCopy x y =>
-    obtain ⟨hx, hy⟩ : x < 2 ^ 32 ∧ y < 2 ^ 32 := by simpa [Fits.instr] using hf
-    exact leafRB_of 0xFB (imm := uleb 0x11 ++ (uleb x ++ uleb y)) (by emits_tac) (by decide) fun s => by
-      simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-  case arrayInitData x y =>
-    obtain ⟨hx, hy⟩ : x < 2 ^ 32 ∧ y < 2 ^ 32 := by simpa [Fits.instr] using hf
-    exact leafRB_of 0xFB (imm := uleb 0x12 ++ (uleb x ++ uleb y)) (by emits_tac) (by decide) fun s => by
-      simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-  case arrayInitElem x y =>
-    obtain ⟨hx, hy⟩ : x < 2 ^ 32 ∧ y < 2 ^ 32 := by simpa [Fits.instr] using hf
-    exact leafRB_of 0xFB (imm := uleb 0x13 ++ (uleb x ++ uleb y)) (by emits_tac) (by decide) fun s => by
-      simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-  case select ts =>
-    cases ts with
-    | none =>
-      exact leafRB_of 0x1B (imm := []) (by emits_tac) (by decide) fun s => by
-        simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-    | some _ => simp [Fits.instr] at hf
-  case mulWide sg =>
-    cases sg
-    · exact leafRB_of 0xFC (imm := uleb 0x15) (by emits_tac) (by decide) fun s => by
-        simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-    · exact leafRB_of 0xFC (imm := uleb 0x16) (by emits_tac) (by decide) fun s => by
-        simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-  case i64ExtendI32 sg =>
-    cases sg
-    · exact leafRB_of 0xAC (imm := []) (by emits_tac) (by decide) fun s => by
-        simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-    · exact leafRB_of 0xAD (imm := []) (by emits_tac) (by decide) fun s => by
-        simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-  case i31Get sg =>
-    cases sg
-    · exact leafRB_of 0xFB (imm := uleb 0x1D) (by emits_tac) (by decide) fun s => by
-        simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-    · exact leafRB_of 0xFB (imm := uleb 0x1E) (by emits_tac) (by decide) fun s => by
-        simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-  case structGet sg x y =>
-    obtain ⟨hx, hy⟩ : x < 2 ^ 32 ∧ y < 2 ^ 32 := by simpa [Fits.instr] using hf
-    rcases sg with _ | _ | _
-    · exact leafRB_of 0xFB (imm := uleb 0x02 ++ (uleb x ++ uleb y)) (by emits_tac) (by decide)
-        fun s => by simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-    · exact leafRB_of 0xFB (imm := uleb 0x03 ++ (uleb x ++ uleb y)) (by emits_tac) (by decide)
-        fun s => by simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-    · exact leafRB_of 0xFB (imm := uleb 0x04 ++ (uleb x ++ uleb y)) (by emits_tac) (by decide)
-        fun s => by simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-  case arrayGet sg x =>
-    have hx : x < 2 ^ 32 := by simpa [Fits.instr] using hf
-    rcases sg with _ | _ | _
-    · exact leafRB_of 0xFB (imm := uleb 0x0B ++ uleb x) (by emits_tac) (by decide)
-        fun s => by simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-    · exact leafRB_of 0xFB (imm := uleb 0x0C ++ uleb x) (by emits_tac) (by decide)
-        fun s => by simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-    · exact leafRB_of 0xFB (imm := uleb 0x0D ++ uleb x) (by emits_tac) (by decide)
-        fun s => by simp only [UInt8.reduceToNat, plainInstr]; reads_tac
-  case block l t b => exact absurd rfl (hs.1 l t b)
-  case loop l t b => exact absurd rfl (hs.2.1 l t b)
-  case «if» l t a e => exact absurd rfl (hs.2.2 l t a e)
-  case brTable ls d =>
-    obtain ⟨hl, hls, hd⟩ : ls.length < 2 ^ 32 ∧ (∀ l ∈ ls, l < 2 ^ 32) ∧ d < 2 ^ 32 := by
-      simpa [Fits.instr] using hf
-    obtain ⟨bv, ev, rv⟩ := rb_vec (fun l => Binary.u32 l "label") (u32 "label") id ls "label" hl
-      fun l h => ⟨_, emits_u32 _ (hls l h), reads_u32 _ (hls l h)⟩
-    refine leafRB_of 0x0E (imm := bv ++ uleb d) ?_ (by decide) fun s => ?_
-    · have := emits_seq (emits_byte 0x0E) (emits_seq ev (emits_u32 "label" hd))
-      simpa [Binary.instr] using this
-    · simp only [UInt8.reduceToNat, plainInstr]
-      simp only [List.map_id] at rv
-      exact reads_bind rv (reads_bind_nil (reads_u32 _ hd) (reads_pure _))
-  all_goals simp [Fits.instr] at hf
-
-/-! ## Block types and terminators, from any cursor -/
-
-theorem reads_peekByte_bind {α : Type} {f : Option Nat → Dec α} {b : UInt8} {bs : List UInt8}
-    {a : α} (h : Reads (f (some b.toNat)) (b :: bs) a) : Reads (peekByte? >>= f) (b :: bs) a := by
-  intro c rest hp hc
-  obtain ⟨hlt, hb⟩ := reads_cons_eq (by simpa using hc)
-  have := h c rest hp hc
-  simpa [peekByte?, StateT.run, bind, StateT.bind, get, getThe, MonadStateOf.get, StateT.get,
-    pure, StateT.pure, Except.bind, Except.pure, hlt, hb] using this
-
-theorem rb_blockType_any (ty : Option (BlockType Spelling.binary)) (hf : Fits.blockType ty) :
-    ∃ bs, Emits (Binary.blockType ty) bs ∧ Reads blockType bs ty := by
-  match ty, hf with
-  | none, _ =>
-    refine ⟨[(0x40 : Nat).toUInt8], emits_byte _, ?_⟩
-    unfold blockType
-    refine reads_pos_bind fun _ => reads_peekByte_bind ?_
-    simp
-    exact reads_map (reads_readByte _ _)
-  | some (.valType v), hv =>
-    obtain ⟨b, bs, e, hb, rd⟩ := rb_valType_after v hv
-    refine ⟨b :: bs, by simpa [Binary.blockType] using e, ?_⟩
-    unfold blockType
-    refine reads_pos_bind fun st => reads_peekByte_bind ?_
-    have hb := valTypeByte_range hb
-    have h40 : b.toNat ≠ 0x40 := by omega
-    simp only
-    refine reads_ite_true (by omega) ?_
-    exact reads_bind_nil (reads_pos_bind fun s => reads_readByte_bind _ b (rd s)) (reads_pure _)
-  | some (.typeUse t), hft =>
-    have ht : (t : Nat) < 2 ^ 32 := by simpa [Fits.blockType] using hft
-    have hti : ((t : Nat) : Int) < 4294967296 := by exact_mod_cast ht
-    obtain ⟨b, bs, eb, hb⟩ := sleb_head t
-    refine ⟨b :: bs, ?_, ?_⟩
-    · rw [← eb]
-      exact emits_sN (bits := 33) (i := (t : Int)) "type index" (by simp) (by simp; omega)
-    · unfold blockType
-      refine reads_pos_bind fun st => reads_peekByte_bind ?_
-      have h40 : b.toNat ≠ 0x40 := by omega
-      simp only
-      refine reads_ite_false (by omega) ?_
-      rw [← eb]
-      refine reads_bind_nil (reads_readS 33 _ (by omega) (by omega)
-        (sleb_length_le 5 _ (by omega) (by omega) (by omega))) ?_
-      simp
-      exact reads_pure _
-
-theorem reads_seq_nil (m : Nat) (t : UInt8) (ht : isTerminator t.toNat = true)
-    (h18 : t.toNat ≠ 0x18) : Reads (seq (m + 1)) [t] ([], t.toNat) := by
-  unfold seq
-  refine reads_peekByte_bind ?_
-  simp only [ht, ↓reduceIte, h18]
-  exact reads_bind_nil (reads_readByte _ t) (reads_pure _)
 
 /-! ## Hint tables -/
 
@@ -494,6 +99,13 @@ theorem window_out {L : List (Nat × Hints Nat)} {lo hi : Nat}
 /-- A shifted table whose entries lie in `[0, n)` is its own window `[q, q + n)`. -/
 theorem window_shiftH_in {E : List (Nat × Hints Nat)} {q n lo hi : Nat}
     (h : ∀ e ∈ E, e.1 < n) (h₁ : lo ≤ q) (h₂ : q + n ≤ hi) : window (shiftH q E) lo hi = shiftH q E :=
+  window_in fun e he => by
+    obtain ⟨e', he', rfl⟩ := mem_shiftH he; have := h e' he'; simp; omega
+
+/-- A shifted table whose entries lie in `[m, n)` lies in the window `[q + m, q + n)`. -/
+theorem window_shiftH_within {E : List (Nat × Hints Nat)} {q m n lo hi : Nat}
+    (h : ∀ e ∈ E, m ≤ e.1 ∧ e.1 < n) (h₁ : lo ≤ q + m) (h₂ : q + n ≤ hi) :
+    window (shiftH q E) lo hi = shiftH q E :=
   window_in fun e he => by
     obtain ⟨e', he', rfl⟩ := mem_shiftH he; have := h e' he'; simp; omega
 
@@ -786,7 +398,7 @@ theorem rbh_seq (l : List BInstr) (h : ∀ i ∈ l, InstrRBH i) (t : UInt8)
 
 theorem coreRB_block (ty : Option (BlockType Spelling.binary)) (b : List BInstr)
     (hty : Fits.blockType ty) (hb : ∀ i ∈ b, InstrRBH i) : CoreRB (.block () ty b) := by
-  obtain ⟨bt, et, rt⟩ := rb_blockType_any ty hty
+  obtain ⟨bt, et, rt⟩ := rb_blockType_reads ty hty
   obtain ⟨bb, E, eb, hE, rb⟩ := rbh_seq b hb 0x0B rfl (by decide)
   refine ⟨0x02, bt ++ (bb ++ [0x0B]), shiftH (1 + bt.length) E, ?_, rfl, ?_,
     fun fuel hf w H p hw => ?_⟩
@@ -821,7 +433,7 @@ theorem coreRB_block (ty : Option (BlockType Spelling.binary)) (b : List BInstr)
 
 theorem coreRB_loop (ty : Option (BlockType Spelling.binary)) (b : List BInstr)
     (hty : Fits.blockType ty) (hb : ∀ i ∈ b, InstrRBH i) : CoreRB (.loop () ty b) := by
-  obtain ⟨bt, et, rt⟩ := rb_blockType_any ty hty
+  obtain ⟨bt, et, rt⟩ := rb_blockType_reads ty hty
   obtain ⟨bb, E, eb, hE, rb⟩ := rbh_seq b hb 0x0B rfl (by decide)
   refine ⟨0x03, bt ++ (bb ++ [0x0B]), shiftH (1 + bt.length) E, ?_, rfl, ?_,
     fun fuel hf w H p hw => ?_⟩
@@ -860,7 +472,7 @@ theorem entryOpt_lt (w : Option (Hints Nat)) : ∀ e ∈ entryOpt w, e.1 < 1 := 
 theorem coreRB_if (ty : Option (BlockType Spelling.binary)) (t e : List BInstr)
     (hty : Fits.blockType ty) (ht : ∀ i ∈ t, InstrRBH i) (he : ∀ i ∈ e, InstrRBH i) :
     CoreRB (.if () ty t e) := by
-  obtain ⟨bt, et, rt⟩ := rb_blockType_any ty hty
+  obtain ⟨bt, et, rt⟩ := rb_blockType_reads ty hty
   cases e with
   | nil =>
     obtain ⟨tb, Et, etb, hEt, rtb⟩ := rbh_seq t ht 0x0B rfl (by decide)
@@ -952,30 +564,204 @@ theorem coreRB_if (ty : Option (BlockType Spelling.binary)) (t e : List BInstr)
           hwe) (by simp)))
         (readsH_bindAt (readsH_pure H _ _) (readsH_pure H _ _) rfl) rfl) (by simp) (by simp)
 
-/-! ## The hinted fragment -/
 
-mutual
-/-- The hinted fragment: the `Fits.instr` skeleton, in which every instruction carries at
-most one `hinted` wrapper (the shape that `Target.attachHints` gives a `Fits.instrs` body). -/
-inductive HFits.instr : BInstr → Prop
-  | wrap (h : Hints Nat) {j : BInstr} : HFits.core j → HFits.instr (.hinted h j)
-  | bare {j : BInstr} : HFits.core j → HFits.instr j
-/-- An instruction of the hinted fragment without its wrapper. -/
-inductive HFits.core : BInstr → Prop
-  | leaf {i : BInstr} : Fits.instr i → (∀ l t b, i ≠ .block l t b) →
-      (∀ l t b, i ≠ .loop l t b) → (∀ l t a e, i ≠ .if l t a e) → HFits.core i
-  | block {ty : Option (BlockType Spelling.binary)} {b : List BInstr} :
-      Fits.blockType ty → HFits.instrs b → HFits.core (.block () ty b)
-  | loop {ty : Option (BlockType Spelling.binary)} {b : List BInstr} :
-      Fits.blockType ty → HFits.instrs b → HFits.core (.loop () ty b)
-  | if {ty : Option (BlockType Spelling.binary)} {t e : List BInstr} :
-      Fits.blockType ty → HFits.instrs t → HFits.instrs e → HFits.core (.if () ty t e)
-/-- Sequences of the hinted fragment. -/
-inductive HFits.instrs : List BInstr → Prop
-  | nil : HFits.instrs []
-  | cons {i : BInstr} {is : List BInstr} : HFits.instr i → HFits.instrs is →
-      HFits.instrs (i :: is)
-end
+/-! ## `try_table` -/
+
+theorem readsH_map {α β : Type} {H : Array (Nat × Hints Nat)} {p : Nat} {d : Dec α}
+    {g : α → β} {bs : List UInt8} {a : α} {ms : List Nat} (h : ReadsH H p d bs a ms) :
+    ReadsH H p (g <$> d) bs (g a) ms := by
+  intro c rest hh ho hp hc
+  have := h c rest hh ho hp hc
+  simp only [StateT.run, Functor.map, StateT.map] at this ⊢
+  rw [this]; rfl
+
+theorem coreRB_tryTable (ty : Option (BlockType Spelling.binary))
+    (cs : List (Catch Spelling.binary)) (b : List BInstr) (hty : Fits.blockType ty)
+    (hl : cs.length < 2 ^ 32) (hcs : ∀ c ∈ cs, Fits.catchClause c) (hb : ∀ i ∈ b, InstrRBH i) :
+    CoreRB (.tryTable () ty cs b) := by
+  obtain ⟨bt, et, rt⟩ := rb_blockType_reads ty hty
+  obtain ⟨bc, ec, rc⟩ := rb_vec Binary.catchClause catchClause id cs "catch clause" hl
+    fun c hc => rb_catchClause c (hcs c hc)
+  simp only [List.map_id] at rc
+  obtain ⟨bb, E, eb, hE, rb⟩ := rbh_seq b hb 0x0B rfl (by decide)
+  refine ⟨0x1F, bt ++ (bc ++ (bb ++ [0x0B])), shiftH (1 + (bt.length + bc.length)) E, ?_, rfl,
+    ?_, fun fuel hf w H p hw => ?_⟩
+  · have := emitsH_seq (emitsH_of_emits (emits_byte 0x1F)) (emitsH_seq (emitsH_of_emits et)
+      (emitsH_seq (emitsH_of_emits ec) (emitsH_seq eb (emitsH_of_emits (emits_byte 0x0B)))))
+    simpa [Binary.instr] using this
+  · intro x hx; obtain ⟨y, hy, rfl⟩ := mem_shiftH hx; have := hE y hy; simp; omega
+  · obtain ⟨k, rfl⟩ : ∃ k, fuel = k + 1 := ⟨fuel - 1, by omega⟩
+    obtain ⟨j, rfl⟩ : ∃ j, k = j + 1 := ⟨k - 1, by simp at hf; omega⟩
+    simp only [List.length_append, List.length_cons, List.length_nil] at hf hw
+    have hpk := pick_entry (E := shiftH (1 + (bt.length + bc.length)) E)
+      (fun x hx => by obtain ⟨y, hy, rfl⟩ := mem_shiftH hx; simp; omega) (by omega) hw
+    have hwb : window H.toList (p + 1 + bt.length + bc.length)
+        (p + 1 + bt.length + bc.length + bb.length) =
+        shiftH (p + 1 + bt.length + bc.length) E := by
+      rw [window_sub hw (by omega) (by omega)]
+      simp only [shiftH_append, shiftH_shiftH, window_append]
+      rw [window_shiftH_out (entryOpt_lt w) (Or.inl (by omega)),
+        window_shiftH_in hE (by omega) (by omega)]
+      simp [Nat.add_assoc]
+    unfold instr
+    refine readsH_congr (readsH_takeHints
+      (ms := (shiftH (1 + (bt.length + bc.length)) E).map fun e => p + e.1) hpk fun s => ?_) rfl
+      (by rw [ms_entry, List.map_append])
+    refine readsH_congr (readsH_bind (readsH_of_reads H p (reads_readByte _ 0x1F)) ?_) rfl
+      (List.nil_append _)
+    simp only [UInt8.reduceToNat]
+    refine readsH_congr (readsH_bindAt (readsH_of_reads H _ rt) (readsH_bindAt
+      (readsH_of_reads H (p + 1 + bt.length) rc) (readsH_bindAt
+        (readsH_body "end" (rb j (by omega) H (p + 1 + bt.length + bc.length) hwb))
+        (readsH_bindAt (readsH_pure H _ _) (readsH_pure H _ _) rfl) rfl) (by omega))
+      (by simp)) (by simp) (by simp [shiftH, Nat.add_assoc])
+
+/-! ## Legacy `try` -/
+
+/-- The handlers of a legacy `try` with hints, as the writer emits them after the body: the
+first byte is the terminator that ends the body, at hint offset `p`; the handlers are read
+from `p + 1`. -/
+theorem rbh_handlers (ca : Option (List BInstr))
+    (hca : ∀ b, ca = some b → ∀ i ∈ b, InstrRBH i) :
+    ∀ (cs : List (Nat × List BInstr)), (∀ q ∈ cs, q.1 < 2 ^ 32 ∧ ∀ i ∈ q.2, InstrRBH i) →
+    ∃ t hb E, EmitsH (do Binary.catches cs; tryTail ca) (t :: hb) E ∧
+      isTerminator t.toNat = true ∧ t.toNat ≠ 0x18 ∧
+      (∀ e ∈ E, 0 < e.1 ∧ e.1 < hb.length + 1) ∧
+      ∀ fuel, 3 * (hb.length + 1) < fuel → ∀ (H : Array (Nat × Hints Nat)) (p : Nat),
+        window H.toList (p + 1) (p + 1 + hb.length) = shiftH p E →
+        ReadsH H (p + 1) (handlers fuel t.toNat) hb (cs, ca) (E.map fun e => p + e.1)
+  | [], _ => by
+    cases ca with
+    | none =>
+      have e0 : Emits (do Binary.catches []; tryTail none) [(0x0B : Nat).toUInt8] := by
+        simpa [Binary.catches, tryTail] using emits_byte 0x0B
+      refine ⟨0x0B, [], [], emitsH_of_emits e0, rfl, by decide, by simp, fun fuel hf H p _ => ?_⟩
+      obtain ⟨k, rfl⟩ : ∃ k, fuel = k + 1 := ⟨fuel - 1, by omega⟩
+      unfold handlers
+      simpa using readsH_pure H (p + 1)
+        (([] : List (Nat × List BInstr)), (none : Option (List BInstr)))
+    | some b =>
+      obtain ⟨bb, Eb, eb, hEb, rb⟩ := rbh_seq b (hca b rfl) 0x0B rfl (by decide)
+      refine ⟨0x19, bb ++ [0x0B], shiftH 1 Eb, ?_, rfl, by decide, ?_, fun fuel hf H p hw => ?_⟩
+      · have := emitsH_seq (emitsH_of_emits (emits_byte 0x19)) (emitsH_seq eb
+          (emitsH_of_emits (emits_byte 0x0B)))
+        simpa [Binary.catches, tryTail] using this
+      · intro x hx; obtain ⟨y, hy, rfl⟩ := mem_shiftH hx; have := hEb y hy; simp; omega
+      · obtain ⟨k, rfl⟩ : ∃ k, fuel = k + 1 := ⟨fuel - 1, by omega⟩
+        obtain ⟨j, rfl⟩ : ∃ j, k = j + 1 := ⟨k - 1, by simp at hf; omega⟩
+        simp only [List.length_append, List.length_cons, List.length_nil] at hf hw
+        have hwb : window H.toList (p + 1) (p + 1 + bb.length) = shiftH (p + 1) Eb := by
+          rw [window_sub hw (by omega) (by omega), shiftH_shiftH,
+            window_shiftH_in hEb (by omega) (by omega)]
+        unfold handlers
+        simp only [UInt8.reduceToNat]
+        simp
+        exact readsH_congr (readsH_map (readsH_body _ (rb j (by omega) H (p + 1) hwb))) rfl
+          (by simp [shiftH, Nat.add_assoc])
+  | (tag, b) :: cs, h => by
+    obtain ⟨htag, hb⟩ := h (tag, b) List.mem_cons_self
+    obtain ⟨t', hb', E', e', ht', h18', hE', r'⟩ :=
+      rbh_handlers ca hca cs fun q hq => h q (List.mem_cons_of_mem _ hq)
+    obtain ⟨bb, Eb, eb, hEb, rb⟩ := rbh_seq b hb t' ht' h18'
+    refine ⟨0x07, uleb tag ++ (bb ++ t' :: hb'),
+      shiftH (1 + (uleb tag).length) Eb ++ shiftH (1 + ((uleb tag).length + bb.length)) E', ?_,
+      rfl, by decide, ?_, fun fuel hf H p hw => ?_⟩
+    · have := emitsH_seq (emitsH_of_emits (emits_byte 0x07)) (emitsH_seq
+        (emitsH_of_emits (emits_u32 "tag index" htag)) (emitsH_seq eb e'))
+      simpa [Binary.catches] using this
+    · intro z hz
+      simp only [List.mem_append] at hz
+      rcases hz with hz | hz
+      · obtain ⟨y, hy, rfl⟩ := mem_shiftH hz; have := hEb y hy; simp; omega
+      · obtain ⟨y, hy, rfl⟩ := mem_shiftH hz; have := hE' y hy; simp; omega
+    · obtain ⟨k, rfl⟩ : ∃ k, fuel = k + 1 := ⟨fuel - 1, by omega⟩
+      simp only [List.length_append, List.length_cons] at hf hw
+      have hw₁ : window H.toList (p + 1 + (uleb tag).length)
+          (p + 1 + (uleb tag).length + bb.length) = shiftH (p + 1 + (uleb tag).length) Eb := by
+        rw [window_sub hw (by omega) (by omega)]
+        simp only [shiftH_append, shiftH_shiftH, window_append]
+        rw [window_shiftH_in hEb (by omega) (by omega),
+          window_shiftH_out (fun x hx => (hE' x hx).2) (Or.inr (by omega))]
+        simp [Nat.add_assoc]
+      have hw₂ : window H.toList (p + 1 + (uleb tag).length + bb.length + 1)
+          (p + 1 + (uleb tag).length + bb.length + 1 + hb'.length) =
+          shiftH (p + 1 + (uleb tag).length + bb.length) E' := by
+        rw [window_sub hw (by omega) (by omega)]
+        simp only [shiftH_append, shiftH_shiftH, window_append]
+        rw [window_shiftH_out hEb (Or.inl (by omega)),
+          window_shiftH_within (m := 1) (n := hb'.length + 1) (fun x hx => hE' x hx)
+            (by omega) (by omega)]
+        simp [Nat.add_assoc]
+      unfold handlers
+      simp only [UInt8.reduceToNat]
+      simp
+      have hsplit : bb ++ t' :: hb' = (bb ++ [t']) ++ hb' := by simp
+      rw [hsplit]
+      exact readsH_congr (readsH_bindAt (readsH_of_reads H _ (reads_u32 _ htag))
+        (readsH_bindAt (rb k (by omega) H (p + 1 + (uleb tag).length) hw₁)
+          (readsH_map (r' k (by omega) H (p + 1 + (uleb tag).length + bb.length) hw₂))
+          (by simp; omega)) rfl) rfl (by simp [shiftH, Nat.add_assoc, Function.comp_def])
+
+theorem coreRB_try (ty : Option (BlockType Spelling.binary)) (b : List BInstr)
+    (cs : List (Nat × List BInstr)) (ca : Option (List BInstr)) (hty : Fits.blockType ty)
+    (hb : ∀ i ∈ b, InstrRBH i) (hcs : ∀ q ∈ cs, q.1 < 2 ^ 32 ∧ ∀ i ∈ q.2, InstrRBH i)
+    (hca : ∀ c, ca = some c → ∀ i ∈ c, InstrRBH i) : CoreRB (.try () ty b cs ca) := by
+  obtain ⟨bt, et, rt⟩ := rb_blockType_reads ty hty
+  obtain ⟨t, hh, Eh, eh, ht, h18, hEh, rh⟩ := rbh_handlers ca hca cs hcs
+  obtain ⟨bb, Eb, eb, hEb, rb⟩ := rbh_seq b hb t ht h18
+  refine ⟨0x06, bt ++ ((bb ++ [t]) ++ hh),
+    shiftH (1 + bt.length) Eb ++ shiftH (1 + (bt.length + bb.length)) Eh, ?_, rfl, ?_,
+    fun fuel hf w H p hw => ?_⟩
+  · have := emitsH_seq (emitsH_of_emits (emits_byte 0x06)) (emitsH_seq (emitsH_of_emits et)
+      (emitsH_seq eb eh))
+    unfold Binary.instr
+    cases ca <;> simpa [tryTail] using this
+  · intro z hz
+    simp only [List.mem_append] at hz
+    rcases hz with hz | hz
+    · obtain ⟨y, hy, rfl⟩ := mem_shiftH hz; have := hEb y hy; simp; omega
+    · obtain ⟨y, hy, rfl⟩ := mem_shiftH hz; have := hEh y hy; simp; omega
+  · obtain ⟨k, rfl⟩ : ∃ k, fuel = k + 1 := ⟨fuel - 1, by omega⟩
+    simp only [List.length_append, List.length_cons, List.length_nil] at hf hw
+    have hpk := pick_entry (E := shiftH (1 + bt.length) Eb ++
+        shiftH (1 + (bt.length + bb.length)) Eh)
+      (fun z hz => by
+        simp only [List.mem_append] at hz
+        rcases hz with hz | hz <;> (obtain ⟨y, hy, rfl⟩ := mem_shiftH hz; simp; omega))
+      (by omega) hw
+    have hwb : window H.toList (p + 1 + bt.length) (p + 1 + bt.length + bb.length) =
+        shiftH (p + 1 + bt.length) Eb := by
+      rw [window_sub hw (by omega) (by omega)]
+      simp only [shiftH_append, shiftH_shiftH, window_append]
+      rw [window_shiftH_out (entryOpt_lt w) (Or.inl (by omega)),
+        window_shiftH_in hEb (by omega) (by omega),
+        window_shiftH_out (fun x hx => (hEh x hx).2) (Or.inr (by omega))]
+      simp [Nat.add_assoc]
+    have hwh : window H.toList (p + 1 + bt.length + bb.length + 1)
+        (p + 1 + bt.length + bb.length + 1 + hh.length) =
+        shiftH (p + 1 + bt.length + bb.length) Eh := by
+      rw [window_sub hw (by omega) (by omega)]
+      simp only [shiftH_append, shiftH_shiftH, window_append]
+      rw [window_shiftH_out (entryOpt_lt w) (Or.inl (by omega)),
+        window_shiftH_out hEb (Or.inl (by omega)),
+        window_shiftH_within (m := 1) (n := hh.length + 1) (fun x hx => hEh x hx)
+          (by omega) (by omega)]
+      simp [Nat.add_assoc]
+    unfold instr
+    refine readsH_congr (readsH_takeHints
+      (ms := (shiftH (1 + bt.length) Eb ++ shiftH (1 + (bt.length + bb.length)) Eh).map
+        fun e => p + e.1) hpk fun s => ?_) rfl
+      (by rw [ms_entry]; simp only [List.map_append])
+    refine readsH_congr (readsH_bind (readsH_of_reads H p (reads_readByte _ 0x06)) ?_) rfl
+      (List.nil_append _)
+    simp only [UInt8.reduceToNat]
+    refine readsH_congr (readsH_bindAt (readsH_of_reads H _ rt) (readsH_bindAt
+      (rb k (by omega) H (p + 1 + bt.length) hwb) (readsH_bindAt
+        (rh k (by omega) H (p + 1 + bt.length + bb.length) hwh)
+        (readsH_bindAt (readsH_pure H _ _) (readsH_pure H _ _) rfl) rfl) (by simp; omega))
+      (by simp)) (by simp) (by simp [shiftH, Nat.add_assoc, Function.comp_def])
+
+/-! ## The hinted fragment -/
 
 mutual
 /-- Instruction readback with hints on the hinted fragment. -/
@@ -983,16 +769,30 @@ theorem rbh_instr : ∀ {i : BInstr}, HFits.instr i → InstrRBH i
   | _, .wrap h hj => instrRBH_hinted h (rbh_core hj)
   | _, .bare hj => instrRBH_of_core (rbh_core hj)
 theorem rbh_core : ∀ {j : BInstr}, HFits.core j → CoreRB j
-  | _, .leaf hf h₁ h₂ h₃ => coreRB_leaf (leaf_rb _ hf ⟨h₁, h₂, h₃⟩)
+  | _, .leaf hf hs => coreRB_leaf (rb_leaf_fits _ hf hs)
   | _, .block hty hb => coreRB_block _ _ hty (rbh_instrs hb)
   | _, .loop hty hb => coreRB_loop _ _ hty (rbh_instrs hb)
   | _, .if hty ht he => coreRB_if _ _ _ hty (rbh_instrs ht) (rbh_instrs he)
+  | _, .tryTable hty hl hcs hb => coreRB_tryTable _ _ _ hty hl hcs (rbh_instrs hb)
+  | _, .try hty hb hcs hca =>
+      coreRB_try _ _ _ _ hty (rbh_instrs hb) (rbh_handlers_fits hcs) (rbh_catchAll_fits hca)
 theorem rbh_instrs : ∀ {l : List BInstr}, HFits.instrs l → ∀ i ∈ l, InstrRBH i
   | _, .nil => by simp
   | _, .cons hi hl => fun j hj =>
       match List.mem_cons.mp hj with
       | .inl h => h ▸ rbh_instr hi
       | .inr h => rbh_instrs hl j h
+theorem rbh_handlers_fits : ∀ {cs : List (Nat × List BInstr)}, HFits.handlers cs →
+    ∀ q ∈ cs, q.1 < 2 ^ 32 ∧ ∀ i ∈ q.2, InstrRBH i
+  | _, .nil => by simp
+  | _, .cons ht hb hcs => fun q hq =>
+      match List.mem_cons.mp hq with
+      | .inl h => h ▸ ⟨ht, rbh_instrs hb⟩
+      | .inr h => rbh_handlers_fits hcs q h
+theorem rbh_catchAll_fits : ∀ {ca : Option (List BInstr)}, HFits.catchAll ca →
+    ∀ c, ca = some c → ∀ i ∈ c, InstrRBH i
+  | _, .none => by simp
+  | _, .some hb => fun c hc => by cases hc; exact rbh_instrs hb
 end
 
 /-! ## Expressions -/
@@ -1092,39 +892,48 @@ theorem hfits_attach_instr (hs : List (Nat × Hints Nat)) :
       simp only [attachInstr]
       exact hfits_wrap hs n (.if hty (hfits_attach_list hs t (n + 1) ht)
         (hfits_attach_list hs e _ he))
-  | .tryTable .., _, hf | .try .., _, hf | .hinted .., _, hf => by simp [Fits.instr] at hf
-  | .unreachable, n, hf | .nop, n, hf | .throw _, n, hf | .throwRef, n, hf | .contNew _, n, hf
-  | .contBind _ _, n, hf | .suspend _, n, hf | .resume _ _, n, hf | .resumeThrow _ _ _, n, hf
-  | .resumeThrowRef _ _, n, hf | .switch _ _, n, hf | .br _, n, hf | .brIf _, n, hf
-  | .brTable _ _, n, hf | .brOnNull _, n, hf | .brOnNonNull _, n, hf | .brOnCast _ _ _, n, hf
-  | .brOnCastFail _ _ _, n, hf | .brOnCastDescEq _ _ _, n, hf | .brOnCastDescEqFail _ _ _, n, hf
-  | .return, n, hf | .call _, n, hf | .callRef _, n, hf | .callIndirect _ _, n, hf
-  | .returnCall _, n, hf | .returnCallRef _, n, hf | .returnCallIndirect _ _, n, hf | .drop, n, hf
-  | .select _, n, hf | .localGet _, n, hf | .localSet _, n, hf | .localTee _, n, hf
-  | .globalGet _, n, hf | .globalSet _, n, hf | .load _ _ _, n, hf | .loadS _ _ _ _ _, n, hf
-  | .store _ _ _, n, hf | .storeS _ _ _ _, n, hf | .atomic _ _ _, n, hf | .atomicFence, n, hf
-  | .memorySize _, n, hf | .memoryGrow _, n, hf | .memoryFill _, n, hf | .memoryCopy _ _, n, hf
-  | .memoryInit _ _, n, hf | .dataDrop _, n, hf | .tableGet _, n, hf | .tableSet _, n, hf
-  | .tableSize _, n, hf | .tableGrow _, n, hf | .tableFill _, n, hf | .tableCopy _ _, n, hf
-  | .tableInit _ _, n, hf | .elemDrop _, n, hf | .refNull _, n, hf | .refFunc _, n, hf
-  | .refIsNull, n, hf | .refAsNonNull, n, hf | .refEq, n, hf | .refTest _, n, hf | .refCast _, n, hf
-  | .refCastDescEq _, n, hf | .refGetDesc _, n, hf | .structNew _, n, hf
-  | .structNewDefault _, n, hf | .structNewDesc _, n, hf | .structNewDefaultDesc _, n, hf
-  | .structGet _ _ _, n, hf | .structSet _ _, n, hf | .arrayNew _, n, hf | .arrayNewDefault _, n, hf
-  | .arrayNewFixed _ _, n, hf | .arrayNewData _ _, n, hf | .arrayNewElem _ _, n, hf
-  | .arrayGet _ _, n, hf | .arraySet _, n, hf | .arrayLen, n, hf | .arrayFill _, n, hf
-  | .arrayCopy _ _, n, hf | .arrayInitData _ _, n, hf | .arrayInitElem _ _, n, hf | .refI31, n, hf
-  | .i31Get _, n, hf | .const _, n, hf | .binOp _, n, hf | .unOp _, n, hf | .add128, n, hf
-  | .sub128, n, hf | .mulWide _, n, hf | .vecConst _, n, hf | .vecUnOp _, n, hf
-  | .vecBinOp _, n, hf | .vecTest _, n, hf | .vecShift _, n, hf | .vecBitmask _, n, hf
-  | .vecTernOp _, n, hf | .vecBitselect, n, hf | .vecLoad _ _ _, n, hf | .vecStore _ _, n, hf
-  | .vecLoadLane _ _ _ _, n, hf | .vecStoreLane _ _ _ _, n, hf | .vecLoadSplat _ _ _, n, hf
-  | .vecExtract _ _ _, n, hf | .vecReplace _ _, n, hf | .vecSplat _, n, hf | .vecShuffle _, n, hf
-  | .i32WrapI64, n, hf | .i64ExtendI32 _, n, hf | .f32DemoteF64, n, hf | .f64PromoteF32, n, hf
-  | .externConvertAny, n, hf | .anyConvertExtern, n, hf =>
+  | .tryTable _ ty cs b, n, hf => by
+      obtain ⟨hty, hl, hcs, hb⟩ : Fits.blockType ty ∧ cs.length < 2 ^ 32 ∧
+          (∀ c ∈ cs, Fits.catchClause c) ∧ Fits.instrs b := hf
+      simp only [attachInstr]
+      exact hfits_wrap hs n (.tryTable hty hl hcs (hfits_attach_list hs b (n + 1) hb))
+  | .try _ ty b cs ca, n, hf => by
+      obtain ⟨hty, hb, hcs, hca⟩ : Fits.blockType ty ∧ Fits.instrs b ∧ Fits.handlers cs ∧
+          Fits.catchAll ca := hf
+      simp only [attachInstr]
+      exact hfits_wrap hs n (.try hty (hfits_attach_list hs b (n + 1) hb)
+        (hfits_attach_catches hs cs _ hcs) (hfits_attach_opt hs ca _ hca))
+  | .hinted .., _, hf => by simp [Fits.instr] at hf
+  | .resume .., n, hf | .resumeThrow .., n, hf | .resumeThrowRef .., n, hf | .brOnCast .., n, hf
+  | .brOnCastFail .., n, hf | .brOnCastDescEq .., n, hf | .brOnCastDescEqFail .., n, hf | .select .., n, hf
+  | .load .., n, hf | .loadS .., n, hf | .store .., n, hf | .storeS .., n, hf | .atomic .., n, hf
+  | .atomicFence .., n, hf | .refNull .., n, hf | .refTest .., n, hf | .refCast .., n, hf
+  | .refCastDescEq .., n, hf | .const .., n, hf | .binOp .., n, hf | .unOp .., n, hf | .vecConst .., n, hf
+  | .vecUnOp .., n, hf | .vecBinOp .., n, hf | .vecTest .., n, hf | .vecShift .., n, hf | .vecBitmask .., n, hf
+  | .vecTernOp .., n, hf | .vecBitselect .., n, hf | .vecLoad .., n, hf | .vecStore .., n, hf
+  | .vecLoadLane .., n, hf | .vecStoreLane .., n, hf | .vecLoadSplat .., n, hf | .vecExtract .., n, hf
+  | .vecReplace .., n, hf | .vecSplat .., n, hf | .vecShuffle .., n, hf | .unreachable .., n, hf
+  | .nop .., n, hf | .throw .., n, hf | .throwRef .., n, hf | .contNew .., n, hf | .contBind .., n, hf
+  | .suspend .., n, hf | .switch .., n, hf | .br .., n, hf | .brIf .., n, hf | .brTable .., n, hf
+  | .brOnNull .., n, hf | .brOnNonNull .., n, hf | .return .., n, hf | .call .., n, hf | .callRef .., n, hf
+  | .callIndirect .., n, hf | .returnCall .., n, hf | .returnCallRef .., n, hf
+  | .returnCallIndirect .., n, hf | .drop .., n, hf | .localGet .., n, hf | .localSet .., n, hf
+  | .localTee .., n, hf | .globalGet .., n, hf | .globalSet .., n, hf | .memorySize .., n, hf
+  | .memoryGrow .., n, hf | .memoryFill .., n, hf | .memoryCopy .., n, hf | .memoryInit .., n, hf
+  | .dataDrop .., n, hf | .tableGet .., n, hf | .tableSet .., n, hf | .tableSize .., n, hf
+  | .tableGrow .., n, hf | .tableFill .., n, hf | .tableCopy .., n, hf | .tableInit .., n, hf
+  | .elemDrop .., n, hf | .refFunc .., n, hf | .refIsNull .., n, hf | .refAsNonNull .., n, hf | .refEq .., n, hf
+  | .refGetDesc .., n, hf | .structNew .., n, hf | .structNewDefault .., n, hf | .structNewDesc .., n, hf
+  | .structNewDefaultDesc .., n, hf | .structGet .., n, hf | .structSet .., n, hf | .arrayNew .., n, hf
+  | .arrayNewDefault .., n, hf | .arrayNewFixed .., n, hf | .arrayNewData .., n, hf | .arrayNewElem .., n, hf
+  | .arrayGet .., n, hf | .arraySet .., n, hf | .arrayLen .., n, hf | .arrayFill .., n, hf
+  | .arrayCopy .., n, hf | .arrayInitData .., n, hf | .arrayInitElem .., n, hf | .refI31 .., n, hf
+  | .i31Get .., n, hf | .add128 .., n, hf | .sub128 .., n, hf | .mulWide .., n, hf | .i32WrapI64 .., n, hf
+  | .i64ExtendI32 .., n, hf | .f32DemoteF64 .., n, hf | .f64PromoteF32 .., n, hf
+  | .externConvertAny .., n, hf | .anyConvertExtern .., n, hf =>
       by
         simp only [attachInstr]
-        exact hfits_wrap hs n (.leaf hf (by simp) (by simp) (by simp))
+        exact hfits_wrap hs n (.leaf hf rfl)
 theorem hfits_attach_list (hs : List (Nat × Hints Nat)) :
     ∀ (l : List BInstr) (n : Nat), Fits.instrs l → HFits.instrs (attachList hs l n).1
   | [], _, _ => by simp only [attachList]; exact .nil
@@ -1132,6 +941,21 @@ theorem hfits_attach_list (hs : List (Nat × Hints Nat)) :
       have hf' : Fits.instr i ∧ Fits.instrs is := hf
       simp only [attachList]
       exact .cons (hfits_attach_instr hs i n hf'.1) (hfits_attach_list hs is _ hf'.2)
+theorem hfits_attach_catches (hs : List (Nat × Hints Nat)) :
+    ∀ (cs : List (Nat × List BInstr)) (n : Nat), Fits.handlers cs →
+      HFits.handlers (attachCatches hs cs n).1
+  | [], _, _ => by simp only [attachCatches]; exact .nil
+  | (t, b) :: cs, n, hf => by
+      have hf' : t < 2 ^ 32 ∧ Fits.instrs b ∧ Fits.handlers cs := hf
+      simp only [attachCatches]
+      exact .cons hf'.1 (hfits_attach_list hs b n hf'.2.1) (hfits_attach_catches hs cs _ hf'.2.2)
+theorem hfits_attach_opt (hs : List (Nat × Hints Nat)) :
+    ∀ (ca : Option (List BInstr)) (n : Nat), Fits.catchAll ca → HFits.catchAll (attachOpt hs ca n).1
+  | none, _, _ => by simp only [attachOpt]; exact .none
+  | some b, n, hf => by
+      have hf' : Fits.instrs b := hf
+      simp only [attachOpt]
+      exact .some (hfits_attach_list hs b n hf')
 end
 
 /-- `attachHints` on a `Fits.instrs` body gives a body of the hinted fragment. -/
@@ -1157,36 +981,43 @@ theorem fits_hintFree_instr : ∀ (i : BInstr), Fits.instr i → HintFree.instr 
   | .if _ ty t e, hf => by
       obtain ⟨_, ht, he⟩ : Fits.blockType ty ∧ Fits.instrs t ∧ Fits.instrs e := hf
       simp only [HintFree.instr, fits_hintFree_list t ht, fits_hintFree_list e he, Bool.and_self]
-  | .tryTable .., hf | .try .., hf | .hinted .., hf => by simp [Fits.instr] at hf
-  | .unreachable, hf | .nop, hf | .throw _, hf | .throwRef, hf | .contNew _, hf
-  | .contBind _ _, hf | .suspend _, hf | .resume _ _, hf | .resumeThrow _ _ _, hf
-  | .resumeThrowRef _ _, hf | .switch _ _, hf | .br _, hf | .brIf _, hf
-  | .brTable _ _, hf | .brOnNull _, hf | .brOnNonNull _, hf | .brOnCast _ _ _, hf
-  | .brOnCastFail _ _ _, hf | .brOnCastDescEq _ _ _, hf | .brOnCastDescEqFail _ _ _, hf
-  | .return, hf | .call _, hf | .callRef _, hf | .callIndirect _ _, hf
-  | .returnCall _, hf | .returnCallRef _, hf | .returnCallIndirect _ _, hf | .drop, hf
-  | .select _, hf | .localGet _, hf | .localSet _, hf | .localTee _, hf
-  | .globalGet _, hf | .globalSet _, hf | .load _ _ _, hf | .loadS _ _ _ _ _, hf
-  | .store _ _ _, hf | .storeS _ _ _ _, hf | .atomic _ _ _, hf | .atomicFence, hf
-  | .memorySize _, hf | .memoryGrow _, hf | .memoryFill _, hf | .memoryCopy _ _, hf
-  | .memoryInit _ _, hf | .dataDrop _, hf | .tableGet _, hf | .tableSet _, hf
-  | .tableSize _, hf | .tableGrow _, hf | .tableFill _, hf | .tableCopy _ _, hf
-  | .tableInit _ _, hf | .elemDrop _, hf | .refNull _, hf | .refFunc _, hf
-  | .refIsNull, hf | .refAsNonNull, hf | .refEq, hf | .refTest _, hf | .refCast _, hf
-  | .refCastDescEq _, hf | .refGetDesc _, hf | .structNew _, hf
-  | .structNewDefault _, hf | .structNewDesc _, hf | .structNewDefaultDesc _, hf
-  | .structGet _ _ _, hf | .structSet _ _, hf | .arrayNew _, hf | .arrayNewDefault _, hf
-  | .arrayNewFixed _ _, hf | .arrayNewData _ _, hf | .arrayNewElem _ _, hf
-  | .arrayGet _ _, hf | .arraySet _, hf | .arrayLen, hf | .arrayFill _, hf
-  | .arrayCopy _ _, hf | .arrayInitData _ _, hf | .arrayInitElem _ _, hf | .refI31, hf
-  | .i31Get _, hf | .const _, hf | .binOp _, hf | .unOp _, hf | .add128, hf
-  | .sub128, hf | .mulWide _, hf | .vecConst _, hf | .vecUnOp _, hf
-  | .vecBinOp _, hf | .vecTest _, hf | .vecShift _, hf | .vecBitmask _, hf
-  | .vecTernOp _, hf | .vecBitselect, hf | .vecLoad _ _ _, hf | .vecStore _ _, hf
-  | .vecLoadLane _ _ _ _, hf | .vecStoreLane _ _ _ _, hf | .vecLoadSplat _ _ _, hf
-  | .vecExtract _ _ _, hf | .vecReplace _ _, hf | .vecSplat _, hf | .vecShuffle _, hf
-  | .i32WrapI64, hf | .i64ExtendI32 _, hf | .f32DemoteF64, hf | .f64PromoteF32, hf
-  | .externConvertAny, hf | .anyConvertExtern, hf =>
+  | .tryTable _ ty cs b, hf => by
+      obtain ⟨_, _, _, hb⟩ : Fits.blockType ty ∧ cs.length < 2 ^ 32 ∧
+          (∀ c ∈ cs, Fits.catchClause c) ∧ Fits.instrs b := hf
+      simp only [HintFree.instr]; exact fits_hintFree_list b hb
+  | .try _ ty b cs ca, hf => by
+      obtain ⟨_, hb, hcs, hca⟩ : Fits.blockType ty ∧ Fits.instrs b ∧ Fits.handlers cs ∧
+          Fits.catchAll ca := hf
+      simp only [HintFree.instr, fits_hintFree_list b hb, fits_hintFree_catches cs hcs,
+        fits_hintFree_opt ca hca, Bool.and_self]
+  | .hinted .., hf => by simp [Fits.instr] at hf
+  | .resume .., hf | .resumeThrow .., hf | .resumeThrowRef .., hf | .brOnCast .., hf
+  | .brOnCastFail .., hf | .brOnCastDescEq .., hf | .brOnCastDescEqFail .., hf | .select .., hf
+  | .load .., hf | .loadS .., hf | .store .., hf | .storeS .., hf | .atomic .., hf
+  | .atomicFence .., hf | .refNull .., hf | .refTest .., hf | .refCast .., hf
+  | .refCastDescEq .., hf | .const .., hf | .binOp .., hf | .unOp .., hf | .vecConst .., hf
+  | .vecUnOp .., hf | .vecBinOp .., hf | .vecTest .., hf | .vecShift .., hf | .vecBitmask .., hf
+  | .vecTernOp .., hf | .vecBitselect .., hf | .vecLoad .., hf | .vecStore .., hf
+  | .vecLoadLane .., hf | .vecStoreLane .., hf | .vecLoadSplat .., hf | .vecExtract .., hf
+  | .vecReplace .., hf | .vecSplat .., hf | .vecShuffle .., hf | .unreachable .., hf
+  | .nop .., hf | .throw .., hf | .throwRef .., hf | .contNew .., hf | .contBind .., hf
+  | .suspend .., hf | .switch .., hf | .br .., hf | .brIf .., hf | .brTable .., hf
+  | .brOnNull .., hf | .brOnNonNull .., hf | .return .., hf | .call .., hf | .callRef .., hf
+  | .callIndirect .., hf | .returnCall .., hf | .returnCallRef .., hf
+  | .returnCallIndirect .., hf | .drop .., hf | .localGet .., hf | .localSet .., hf
+  | .localTee .., hf | .globalGet .., hf | .globalSet .., hf | .memorySize .., hf
+  | .memoryGrow .., hf | .memoryFill .., hf | .memoryCopy .., hf | .memoryInit .., hf
+  | .dataDrop .., hf | .tableGet .., hf | .tableSet .., hf | .tableSize .., hf
+  | .tableGrow .., hf | .tableFill .., hf | .tableCopy .., hf | .tableInit .., hf
+  | .elemDrop .., hf | .refFunc .., hf | .refIsNull .., hf | .refAsNonNull .., hf | .refEq .., hf
+  | .refGetDesc .., hf | .structNew .., hf | .structNewDefault .., hf | .structNewDesc .., hf
+  | .structNewDefaultDesc .., hf | .structGet .., hf | .structSet .., hf | .arrayNew .., hf
+  | .arrayNewDefault .., hf | .arrayNewFixed .., hf | .arrayNewData .., hf | .arrayNewElem .., hf
+  | .arrayGet .., hf | .arraySet .., hf | .arrayLen .., hf | .arrayFill .., hf
+  | .arrayCopy .., hf | .arrayInitData .., hf | .arrayInitElem .., hf | .refI31 .., hf
+  | .i31Get .., hf | .add128 .., hf | .sub128 .., hf | .mulWide .., hf | .i32WrapI64 .., hf
+  | .i64ExtendI32 .., hf | .f32DemoteF64 .., hf | .f64PromoteF32 .., hf
+  | .externConvertAny .., hf | .anyConvertExtern .., hf =>
       by simp [HintFree.instr]
 theorem fits_hintFree_list : ∀ (l : List BInstr), Fits.instrs l → HintFree.list l = true
   | [], _ => rfl
@@ -1194,6 +1025,19 @@ theorem fits_hintFree_list : ∀ (l : List BInstr), Fits.instrs l → HintFree.l
       have hf' : Fits.instr i ∧ Fits.instrs is := hf
       simp only [HintFree.list, fits_hintFree_instr i hf'.1, fits_hintFree_list is hf'.2,
         Bool.and_self]
+theorem fits_hintFree_catches : ∀ (cs : List (Nat × List BInstr)), Fits.handlers cs →
+    HintFree.catches cs = true
+  | [], _ => rfl
+  | (t, b) :: cs, hf => by
+      have hf' : t < 2 ^ 32 ∧ Fits.instrs b ∧ Fits.handlers cs := hf
+      simp only [HintFree.catches, fits_hintFree_list b hf'.2.1, fits_hintFree_catches cs hf'.2.2,
+        Bool.and_self]
+theorem fits_hintFree_opt : ∀ (ca : Option (List BInstr)), Fits.catchAll ca →
+    HintFree.opt ca = true
+  | none, _ => rfl
+  | some b, hf => by
+      have hf' : Fits.instrs b := hf
+      simp only [HintFree.opt]; exact fits_hintFree_list b hf'
 end
 
 /-! ## Offset → hint-node recovery -/

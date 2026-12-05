@@ -17,6 +17,59 @@ open Silmaril.Wasm.Wax.Full.Binary (Enc Out uleb sleb)
 open Silmaril.Wasm.Wax.Full
 
 set_option maxHeartbeats 4000000 in
+/-- Every non-structured instruction of `Fits.instr` is a leaf: `plainInstr` reads its
+immediates back from any cursor (`LeafRB`). -/
+theorem rb_leaf_fits : ∀ (i : BInstr), Fits.instr i → structuredInstr i = false → LeafRB i
+  | .block .., _, hs | .loop .., _, hs | .if .., _, hs | .tryTable .., _, hs | .try .., _, hs
+  | .hinted .., _, hs => by simp [structuredInstr] at hs
+  | .resume t cs, hf, _ => rb_resume t cs (by simp only [Fits.instr] at hf; exact hf.1) (by simp only [Fits.instr] at hf; exact hf.2.1) (by simp only [Fits.instr] at hf; exact hf.2.2)
+  | .resumeThrow t tag cs, hf, _ => rb_resumeThrow t tag cs (by simp only [Fits.instr] at hf; exact hf.1) (by simp only [Fits.instr] at hf; exact hf.2.1) (by simp only [Fits.instr] at hf; exact hf.2.2.1) (by simp only [Fits.instr] at hf; exact hf.2.2.2)
+  | .resumeThrowRef t cs, hf, _ => rb_resumeThrowRef t cs (by simp only [Fits.instr] at hf; exact hf.1) (by simp only [Fits.instr] at hf; exact hf.2.1) (by simp only [Fits.instr] at hf; exact hf.2.2)
+  | .brOnCast l r₁ r₂, hf, _ => rb_brOnCast l r₁ r₂ (by simp only [Fits.instr] at hf; exact hf.1) (by simp only [Fits.instr] at hf; exact hf.2.1) (by simp only [Fits.instr] at hf; exact hf.2.2)
+  | .brOnCastFail l r₁ r₂, hf, _ => rb_brOnCastFail l r₁ r₂ (by simp only [Fits.instr] at hf; exact hf.1) (by simp only [Fits.instr] at hf; exact hf.2.1) (by simp only [Fits.instr] at hf; exact hf.2.2)
+  | .brOnCastDescEq l r₁ r₂, hf, _ => rb_brOnCastDescEq l r₁ r₂ (by simp only [Fits.instr] at hf; exact hf.1) (by simp only [Fits.instr] at hf; exact hf.2.1) (by simp only [Fits.instr] at hf; exact hf.2.2)
+  | .brOnCastDescEqFail l r₁ r₂, hf, _ => rb_brOnCastDescEqFail l r₁ r₂ (by simp only [Fits.instr] at hf; exact hf.1) (by simp only [Fits.instr] at hf; exact hf.2.1) (by simp only [Fits.instr] at hf; exact hf.2.2)
+  | .select none, hf, _ => rb_instr_leaf _ hf rfl
+  | .select (some ts), hf, _ => rb_selectTyped ts (by simp only [Fits.instr] at hf; exact hf.1) (by simp only [Fits.instr] at hf; exact hf.2)
+  | .load mem m t, hf, _ => rb_load mem m t (by simp only [Fits.instr] at hf; exact hf)
+  | .loadS mem m t w s, hf, _ => rb_loadS mem m t w s (by simp only [Fits.instr] at hf; exact hf.1) (by simp only [Fits.instr] at hf; exact hf.2)
+  | .store mem m t, hf, _ => rb_store mem m t (by simp only [Fits.instr] at hf; exact hf)
+  | .storeS mem m t w, hf, _ => rb_storeS mem m t w (by simp only [Fits.instr] at hf; exact hf.1) (by simp only [Fits.instr] at hf; exact hf.2)
+  | .atomic mem op m, hf, _ => rb_atomic mem op m (by simp only [Fits.instr] at hf; exact hf.1) (by simp only [Fits.instr] at hf; exact hf.2)
+  | .atomicFence, _, _ => rb_atomicFence
+  | .refNull h, hf, _ => rb_refNull h (by simp only [Fits.instr] at hf; exact hf)
+  | .refTest r, hf, _ => rb_refTest r (by simp only [Fits.instr] at hf; exact hf)
+  | .refCast r, hf, _ => rb_refCast r (by simp only [Fits.instr] at hf; exact hf)
+  | .refCastDescEq r, hf, _ => rb_refCastDescEq r (by simp only [Fits.instr] at hf; exact hf)
+  | .const c, _, _ => by
+      cases c
+      · exact rb_const_i32 _
+      · exact rb_const_i64 _
+      · exact rb_const_f32 _
+      · exact rb_const_f64 _
+  | .binOp op, _, _ => rb_binOp op
+  | .unOp op, hf, _ => rb_unOp op (by simp only [Fits.instr] at hf; exact hf)
+  | .vecConst v, hf, _ => rb_vecConst v (by simp only [Fits.instr] at hf; exact hf)
+  | .vecUnOp op, hf, _ => rb_vecUnOp op (by simp only [Fits.instr] at hf; exact hf)
+  | .vecBinOp op, hf, _ => rb_vecBinOp op (by simp only [Fits.instr] at hf; exact hf)
+  | .vecTest op, hf, _ => rb_vecTest op (by simp only [Fits.instr] at hf; exact hf)
+  | .vecShift op, hf, _ => rb_vecShift op (by simp only [Fits.instr] at hf; exact hf)
+  | .vecBitmask op, hf, _ => rb_vecBitmask op (by simp only [Fits.instr] at hf; exact hf)
+  | .vecTernOp op, hf, _ => rb_vecTernOp op (by simp only [Fits.instr] at hf; exact hf)
+  | .vecBitselect, _, _ => rb_vecBitselect
+  | .vecLoad mem op m, hf, _ => rb_vecLoad mem op m (by simp only [Fits.instr] at hf; exact hf)
+  | .vecStore mem m, hf, _ => rb_vecStore mem m (by simp only [Fits.instr] at hf; exact hf)
+  | .vecLoadLane mem w m lane, hf, _ => rb_vecLoadLane mem w m lane (by simp only [Fits.instr] at hf; exact hf.1) (by simp only [Fits.instr] at hf; exact hf.2)
+  | .vecStoreLane mem w m lane, hf, _ => rb_vecStoreLane mem w m lane (by simp only [Fits.instr] at hf; exact hf.1) (by simp only [Fits.instr] at hf; exact hf.2)
+  | .vecLoadSplat mem w m, hf, _ => rb_vecLoadSplat mem w m (by simp only [Fits.instr] at hf; exact hf)
+  | .vecExtract s sg lane, hf, _ => rb_vecExtract s sg lane (by simp only [Fits.instr] at hf; exact hf.1) (by simp only [Fits.instr] at hf; exact hf.2)
+  | .vecReplace s lane, hf, _ => rb_vecReplace s lane (by simp only [Fits.instr] at hf; exact hf)
+  | .vecSplat s, _, _ => rb_vecSplat s
+  | .vecShuffle v, hf, _ => rb_vecShuffle v (by simp only [Fits.instr] at hf; exact hf.1) (by simp only [Fits.instr] at hf; exact hf.2)
+  | .unreachable, hf, _ | .nop, hf, _ | .throw _, hf, _ | .throwRef, hf, _ | .contNew _, hf, _ | .contBind _ _, hf, _ | .suspend _, hf, _ | .switch _ _, hf, _ | .br _, hf, _ | .brIf _, hf, _ | .brTable _ _, hf, _ | .brOnNull _, hf, _ | .brOnNonNull _, hf, _ | .return, hf, _ | .call _, hf, _ | .callRef _, hf, _ | .callIndirect _ _, hf, _ | .returnCall _, hf, _ | .returnCallRef _, hf, _ | .returnCallIndirect _ _, hf, _ | .drop, hf, _ | .localGet _, hf, _ | .localSet _, hf, _ | .localTee _, hf, _ | .globalGet _, hf, _ | .globalSet _, hf, _ | .memorySize _, hf, _ | .memoryGrow _, hf, _ | .memoryFill _, hf, _ | .memoryCopy _ _, hf, _ | .memoryInit _ _, hf, _ | .dataDrop _, hf, _ | .tableGet _, hf, _ | .tableSet _, hf, _ | .tableSize _, hf, _ | .tableGrow _, hf, _ | .tableFill _, hf, _ | .tableCopy _ _, hf, _ | .tableInit _ _, hf, _ | .elemDrop _, hf, _ | .refFunc _, hf, _ | .refIsNull, hf, _ | .refAsNonNull, hf, _ | .refEq, hf, _ | .refGetDesc _, hf, _ | .structNew _, hf, _ | .structNewDefault _, hf, _ | .structNewDesc _, hf, _ | .structNewDefaultDesc _, hf, _ | .structGet _ _ _, hf, _ | .structSet _ _, hf, _ | .arrayNew _, hf, _ | .arrayNewDefault _, hf, _ | .arrayNewFixed _ _, hf, _ | .arrayNewData _ _, hf, _ | .arrayNewElem _ _, hf, _ | .arrayGet _ _, hf, _ | .arraySet _, hf, _ | .arrayLen, hf, _ | .arrayFill _, hf, _ | .arrayCopy _ _, hf, _ | .arrayInitData _ _, hf, _ | .arrayInitElem _ _, hf, _ | .refI31, hf, _ | .i31Get _, hf, _ | .add128, hf, _ | .sub128, hf, _ | .mulWide _, hf, _ | .i32WrapI64, hf, _ | .i64ExtendI32 _, hf, _ | .f32DemoteF64, hf, _ | .f64PromoteF32, hf, _ | .externConvertAny, hf, _ | .anyConvertExtern, hf, _ =>
+      rb_instr_leaf _ hf rfl
+
+set_option maxHeartbeats 4000000 in
 mutual
 /-- Instruction readback for every instruction the writer accepts (`Fits.instr`). -/
 theorem rb_instr_fits : ∀ (i : BInstr), Fits.instr i → InstrRB i
@@ -39,52 +92,34 @@ theorem rb_instr_fits : ∀ (i : BInstr), Fits.instr i → InstrRB i
       exact rb_try ty b cs ca hty (rb_instrs_fits b hb) (rb_handlers_fits cs hcs)
         (rb_catchAll_fits ca hca)
   | .hinted _ _, hf => by simp [Fits.instr] at hf
-  | .resume t cs, hf => rb_resume t cs (by simp only [Fits.instr] at hf; exact hf.1) (by simp only [Fits.instr] at hf; exact hf.2.1) (by simp only [Fits.instr] at hf; exact hf.2.2)
-  | .resumeThrow t tag cs, hf => rb_resumeThrow t tag cs (by simp only [Fits.instr] at hf; exact hf.1) (by simp only [Fits.instr] at hf; exact hf.2.1) (by simp only [Fits.instr] at hf; exact hf.2.2.1) (by simp only [Fits.instr] at hf; exact hf.2.2.2)
-  | .resumeThrowRef t cs, hf => rb_resumeThrowRef t cs (by simp only [Fits.instr] at hf; exact hf.1) (by simp only [Fits.instr] at hf; exact hf.2.1) (by simp only [Fits.instr] at hf; exact hf.2.2)
-  | .brOnCast l r₁ r₂, hf => rb_brOnCast l r₁ r₂ (by simp only [Fits.instr] at hf; exact hf.1) (by simp only [Fits.instr] at hf; exact hf.2.1) (by simp only [Fits.instr] at hf; exact hf.2.2)
-  | .brOnCastFail l r₁ r₂, hf => rb_brOnCastFail l r₁ r₂ (by simp only [Fits.instr] at hf; exact hf.1) (by simp only [Fits.instr] at hf; exact hf.2.1) (by simp only [Fits.instr] at hf; exact hf.2.2)
-  | .brOnCastDescEq l r₁ r₂, hf => rb_brOnCastDescEq l r₁ r₂ (by simp only [Fits.instr] at hf; exact hf.1) (by simp only [Fits.instr] at hf; exact hf.2.1) (by simp only [Fits.instr] at hf; exact hf.2.2)
-  | .brOnCastDescEqFail l r₁ r₂, hf => rb_brOnCastDescEqFail l r₁ r₂ (by simp only [Fits.instr] at hf; exact hf.1) (by simp only [Fits.instr] at hf; exact hf.2.1) (by simp only [Fits.instr] at hf; exact hf.2.2)
-  | .select none, hf => rb_instr_leaf _ hf rfl
-  | .select (some ts), hf => rb_selectTyped ts (by simp only [Fits.instr] at hf; exact hf.1) (by simp only [Fits.instr] at hf; exact hf.2)
-  | .load mem m t, hf => rb_load mem m t (by simp only [Fits.instr] at hf; exact hf)
-  | .loadS mem m t w s, hf => rb_loadS mem m t w s (by simp only [Fits.instr] at hf; exact hf.1) (by simp only [Fits.instr] at hf; exact hf.2)
-  | .store mem m t, hf => rb_store mem m t (by simp only [Fits.instr] at hf; exact hf)
-  | .storeS mem m t w, hf => rb_storeS mem m t w (by simp only [Fits.instr] at hf; exact hf.1) (by simp only [Fits.instr] at hf; exact hf.2)
-  | .atomic mem op m, hf => rb_atomic mem op m (by simp only [Fits.instr] at hf; exact hf.1) (by simp only [Fits.instr] at hf; exact hf.2)
-  | .atomicFence, _ => rb_atomicFence
-  | .refNull h, hf => rb_refNull h (by simp only [Fits.instr] at hf; exact hf)
-  | .refTest r, hf => rb_refTest r (by simp only [Fits.instr] at hf; exact hf)
-  | .refCast r, hf => rb_refCast r (by simp only [Fits.instr] at hf; exact hf)
-  | .refCastDescEq r, hf => rb_refCastDescEq r (by simp only [Fits.instr] at hf; exact hf)
-  | .const c, _ => by
-      cases c
-      · exact rb_const_i32 _
-      · exact rb_const_i64 _
-      · exact rb_const_f32 _
-      · exact rb_const_f64 _
-  | .binOp op, _ => rb_binOp op
-  | .unOp op, hf => rb_unOp op (by simp only [Fits.instr] at hf; exact hf)
-  | .vecConst v, hf => rb_vecConst v (by simp only [Fits.instr] at hf; exact hf)
-  | .vecUnOp op, hf => rb_vecUnOp op (by simp only [Fits.instr] at hf; exact hf)
-  | .vecBinOp op, hf => rb_vecBinOp op (by simp only [Fits.instr] at hf; exact hf)
-  | .vecTest op, hf => rb_vecTest op (by simp only [Fits.instr] at hf; exact hf)
-  | .vecShift op, hf => rb_vecShift op (by simp only [Fits.instr] at hf; exact hf)
-  | .vecBitmask op, hf => rb_vecBitmask op (by simp only [Fits.instr] at hf; exact hf)
-  | .vecTernOp op, hf => rb_vecTernOp op (by simp only [Fits.instr] at hf; exact hf)
-  | .vecBitselect, _ => rb_vecBitselect
-  | .vecLoad mem op m, hf => rb_vecLoad mem op m (by simp only [Fits.instr] at hf; exact hf)
-  | .vecStore mem m, hf => rb_vecStore mem m (by simp only [Fits.instr] at hf; exact hf)
-  | .vecLoadLane mem w m lane, hf => rb_vecLoadLane mem w m lane (by simp only [Fits.instr] at hf; exact hf.1) (by simp only [Fits.instr] at hf; exact hf.2)
-  | .vecStoreLane mem w m lane, hf => rb_vecStoreLane mem w m lane (by simp only [Fits.instr] at hf; exact hf.1) (by simp only [Fits.instr] at hf; exact hf.2)
-  | .vecLoadSplat mem w m, hf => rb_vecLoadSplat mem w m (by simp only [Fits.instr] at hf; exact hf)
-  | .vecExtract s sg lane, hf => rb_vecExtract s sg lane (by simp only [Fits.instr] at hf; exact hf.1) (by simp only [Fits.instr] at hf; exact hf.2)
-  | .vecReplace s lane, hf => rb_vecReplace s lane (by simp only [Fits.instr] at hf; exact hf)
-  | .vecSplat s, _ => rb_vecSplat s
-  | .vecShuffle v, hf => rb_vecShuffle v (by simp only [Fits.instr] at hf; exact hf.1) (by simp only [Fits.instr] at hf; exact hf.2)
-  | .unreachable, hf | .nop, hf | .throw _, hf | .throwRef, hf | .contNew _, hf | .contBind _ _, hf | .suspend _, hf | .switch _ _, hf | .br _, hf | .brIf _, hf | .brTable _ _, hf | .brOnNull _, hf | .brOnNonNull _, hf | .return, hf | .call _, hf | .callRef _, hf | .callIndirect _ _, hf | .returnCall _, hf | .returnCallRef _, hf | .returnCallIndirect _ _, hf | .drop, hf | .localGet _, hf | .localSet _, hf | .localTee _, hf | .globalGet _, hf | .globalSet _, hf | .memorySize _, hf | .memoryGrow _, hf | .memoryFill _, hf | .memoryCopy _ _, hf | .memoryInit _ _, hf | .dataDrop _, hf | .tableGet _, hf | .tableSet _, hf | .tableSize _, hf | .tableGrow _, hf | .tableFill _, hf | .tableCopy _ _, hf | .tableInit _ _, hf | .elemDrop _, hf | .refFunc _, hf | .refIsNull, hf | .refAsNonNull, hf | .refEq, hf | .refGetDesc _, hf | .structNew _, hf | .structNewDefault _, hf | .structNewDesc _, hf | .structNewDefaultDesc _, hf | .structGet _ _ _, hf | .structSet _ _, hf | .arrayNew _, hf | .arrayNewDefault _, hf | .arrayNewFixed _ _, hf | .arrayNewData _ _, hf | .arrayNewElem _ _, hf | .arrayGet _ _, hf | .arraySet _, hf | .arrayLen, hf | .arrayFill _, hf | .arrayCopy _ _, hf | .arrayInitData _ _, hf | .arrayInitElem _ _, hf | .refI31, hf | .i31Get _, hf | .add128, hf | .sub128, hf | .mulWide _, hf | .i32WrapI64, hf | .i64ExtendI32 _, hf | .f32DemoteF64, hf | .f64PromoteF32, hf | .externConvertAny, hf | .anyConvertExtern, hf =>
-      rb_instr_leaf _ hf rfl
+  | .resume .., hf | .resumeThrow .., hf | .resumeThrowRef .., hf | .brOnCast .., hf
+  | .brOnCastFail .., hf | .brOnCastDescEq .., hf | .brOnCastDescEqFail .., hf | .select .., hf
+  | .load .., hf | .loadS .., hf | .store .., hf | .storeS .., hf | .atomic .., hf
+  | .atomicFence .., hf | .refNull .., hf | .refTest .., hf | .refCast .., hf
+  | .refCastDescEq .., hf | .const .., hf | .binOp .., hf | .unOp .., hf | .vecConst .., hf
+  | .vecUnOp .., hf | .vecBinOp .., hf | .vecTest .., hf | .vecShift .., hf | .vecBitmask .., hf
+  | .vecTernOp .., hf | .vecBitselect .., hf | .vecLoad .., hf | .vecStore .., hf
+  | .vecLoadLane .., hf | .vecStoreLane .., hf | .vecLoadSplat .., hf | .vecExtract .., hf
+  | .vecReplace .., hf | .vecSplat .., hf | .vecShuffle .., hf | .unreachable .., hf
+  | .nop .., hf | .throw .., hf | .throwRef .., hf | .contNew .., hf | .contBind .., hf
+  | .suspend .., hf | .switch .., hf | .br .., hf | .brIf .., hf | .brTable .., hf
+  | .brOnNull .., hf | .brOnNonNull .., hf | .return .., hf | .call .., hf | .callRef .., hf
+  | .callIndirect .., hf | .returnCall .., hf | .returnCallRef .., hf
+  | .returnCallIndirect .., hf | .drop .., hf | .localGet .., hf | .localSet .., hf
+  | .localTee .., hf | .globalGet .., hf | .globalSet .., hf | .memorySize .., hf
+  | .memoryGrow .., hf | .memoryFill .., hf | .memoryCopy .., hf | .memoryInit .., hf
+  | .dataDrop .., hf | .tableGet .., hf | .tableSet .., hf | .tableSize .., hf
+  | .tableGrow .., hf | .tableFill .., hf | .tableCopy .., hf | .tableInit .., hf
+  | .elemDrop .., hf | .refFunc .., hf | .refIsNull .., hf | .refAsNonNull .., hf | .refEq .., hf
+  | .refGetDesc .., hf | .structNew .., hf | .structNewDefault .., hf | .structNewDesc .., hf
+  | .structNewDefaultDesc .., hf | .structGet .., hf | .structSet .., hf | .arrayNew .., hf
+  | .arrayNewDefault .., hf | .arrayNewFixed .., hf | .arrayNewData .., hf | .arrayNewElem .., hf
+  | .arrayGet .., hf | .arraySet .., hf | .arrayLen .., hf | .arrayFill .., hf
+  | .arrayCopy .., hf | .arrayInitData .., hf | .arrayInitElem .., hf | .refI31 .., hf
+  | .i31Get .., hf | .add128 .., hf | .sub128 .., hf | .mulWide .., hf | .i32WrapI64 .., hf
+  | .i64ExtendI32 .., hf | .f32DemoteF64 .., hf | .f64PromoteF32 .., hf
+  | .externConvertAny .., hf | .anyConvertExtern .., hf =>
+      (rb_leaf_fits _ hf rfl).instrRB
 theorem rb_instrs_fits : ∀ (l : List BInstr), Fits.instrs l → ∀ i ∈ l, InstrRB i
   | [], _ => by simp
   | i :: is, hf => fun j hj =>
