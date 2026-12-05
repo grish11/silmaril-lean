@@ -10,7 +10,7 @@ namespace Silmaril.Languages.Starlark.Functions
 
 open Lists
 open Lists.Iteration
-  (Flow Suite Runs Cursor CursorRuns LoopTarget BindsTarget truth acquireIterator restoreIterators enterIterator)
+  (Flow Suite Runs Cursor CursorRuns LoopTarget BindsTarget truth acquireForIn restoreIterators enterIterator)
 
 mutual
 /-- Big-step rules over the available declarations. The same declaration may
@@ -151,22 +151,22 @@ inductive Exec (program : Program) : List DeclarationId → State → Body → O
   | forIn {available : List DeclarationId} {s t : State} {target : LoopTarget} {iterable : Lists.Expr}
       {body : Body} {value : Outcome Lists.Value} {guard : Option Address}
       {cursor : Cursor} {out : Outcome Flow} :
-      Eval s iterable value → Outcome.resume value acquireIterator = .ok (guard, cursor) t →
+      Eval s iterable value → Outcome.resume value acquireForIn = .ok (guard, cursor) t →
       ExecCursor program available target body cursor (enterIterator t guard) out →
       Exec program available s (.forIn target iterable body) (restoreIterators t.iterators out)
   | forError {available : List DeclarationId} {s t : State} {target : LoopTarget}
       {iterable : Lists.Expr} {body : Body} {value : Outcome Lists.Value} {error : Error} :
-      Eval s iterable value → Outcome.resume value acquireIterator = .error error t →
+      Eval s iterable value → Outcome.resume value acquireForIn = .error error t →
       Exec program available s (.forIn target iterable body) (.error error t)
   | forInExpr {available : List DeclarationId} {s t : State} {target : LoopTarget}
       {iterable : Lowering.Expr} {body : Body} {value : Outcome Lists.Value} {guard : Option Address}
       {cursor : Cursor} {out : Outcome Flow} :
-      ExecExpr program available s iterable value → Outcome.resume value acquireIterator = .ok (guard, cursor) t →
+      ExecExpr program available s iterable value → Outcome.resume value acquireForIn = .ok (guard, cursor) t →
       ExecCursor program available target body cursor (enterIterator t guard) out →
       Exec program available s (.forInExpr target iterable body) (restoreIterators t.iterators out)
   | forInExprError {available : List DeclarationId} {s t : State} {target : LoopTarget}
       {iterable : Lowering.Expr} {body : Body} {value : Outcome Lists.Value} {error : Error} :
-      ExecExpr program available s iterable value → Outcome.resume value acquireIterator = .error error t →
+      ExecExpr program available s iterable value → Outcome.resume value acquireForIn = .error error t →
       Exec program available s (.forInExpr target iterable body) (.error error t)
   | breakLoop {available : List DeclarationId} {s : State} :
       Exec program available s .breakLoop (.ok .breakLoop s)

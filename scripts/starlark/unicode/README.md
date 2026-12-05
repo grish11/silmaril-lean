@@ -383,6 +383,34 @@ lake env lean -DautoImplicit=false -DwarningAsError=true --run \
 )
 ```
 
+### Bounded set iteration
+
+The same UTF-8 sources run with `Set: true`. Compare exact bytes and
+ordered effects for empty and grown sets, preserved numeric representatives,
+nested alias cursors, `continue`, `break`, early return, revisiting a set,
+list and dictionary comprehension clauses, a 1,024-member loop, and a host
+call on the published frozen set. Shared faults cover operand, target,
+nested body and comprehension exits. A list-extension control demonstrates
+the checked cutoff; Go accepts that same source. Default/zero-option
+rejection and lexical shadowing protect the existing profile. Lean-only
+checks observe exact nested guard stacks, frozen reads and setup faults.
+Go-only probes check active/frozen guards and retirement by observing a
+duplicate insertion on unsealed sets; they do not imply checked mutation
+support.
+
+```bash
+lake build --wfail +Silmaril.Languages.Starlark.Frontend.Module.SetIterationChecks \
+  +Silmaril.Languages.Starlark.Frontend.Module.Thms
+set_iteration_dir="$starlark_unicode_check/set-iteration"
+lake env lean -DautoImplicit=false -DwarningAsError=true --run \
+  scripts/starlark/unicode/SetIterationFixtures.lean "$set_iteration_dir"
+(
+  cd "$starlark_unicode_check/oracle"
+  GOTOOLCHAIN=local go run "$starlark_repo/scripts/starlark/unicode/set-iteration-oracle.go" \
+    "$set_iteration_dir"
+)
+```
+
 ### Ordered set text
 
 The same UTF-8 sources run in Lean and pinned Go with the stock constructor

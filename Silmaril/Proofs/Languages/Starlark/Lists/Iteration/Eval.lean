@@ -3,6 +3,7 @@ module
 public import Silmaril.Languages.Starlark.Lists.Iteration.Operational.Defs
 public import Silmaril.Languages.Starlark.Lists.Thms
 import Silmaril.Proofs.Languages.Starlark.Lists.Iteration.Truth
+import Silmaril.Languages.Starlark.Lists.GoSet.Snapshot.Thms
 
 public section
 
@@ -300,7 +301,7 @@ theorem runs_denoteSuite {depth : Nat} (code : Suite depth) (state : State) :
   | forIn target iterable body ihBody =>
     rw [denoteSuite, denoteForIn]
     have evaluated : Eval state iterable (denote iterable state) := (eval_iff_denote _ _ _).mpr rfl
-    cases h : Outcome.resume (denote iterable state) acquireIterator with
+    cases h : Outcome.resume (denote iterable state) acquireForIn with
     | error error next => exact .forError evaluated h
     | ok source next =>
       obtain ⟨guard, cursor⟩ := source
@@ -323,5 +324,66 @@ theorem stringElemsForIn_iff (target : LoopTarget) (bytes : Array UInt8) (state 
     rwa [cursor_eq_of_runs (fun s out => (agrees s out).mp) loop]
   · intro observed
     exact ⟨_, cursor_runs_denote runs body (fun s => (agrees s _).mpr rfl) _ _ _, observed⟩
+
+private theorem set_acquire_error (state : State) (error : Error) :
+    fromExcept (.error error : Except Error (Option Address × Cursor)) state = .error error state := rfl
+
+private theorem set_acquire_ok (state : State) (result : Option Address × Cursor) :
+    fromExcept (.ok result) state = .ok result state := rfl
+
+theorem acquiresSet_iff (state : State) (address : Address) (out : Outcome (Option Address × Cursor)) :
+    AcquiresSet state address out ↔ acquireForIn (.set address) state = out := by
+  constructor
+  · intro ready
+    cases ready with
+    | readFault observed =>
+      simp only [acquireForIn.eq_def, setCursor, (GoSet.Runtime.snapshot_observes_iff ..).mp observed,
+        bind, Except.bind, set_acquire_error]
+    | invalid observed checked | ready observed checked =>
+      simp only [acquireForIn.eq_def, setCursor, (GoSet.Runtime.snapshot_observes_iff ..).mp observed,
+        (GoSet.Snapshot.codesMembers_iff ..).mp checked, bind, Except.bind, set_acquire_error, set_acquire_ok]
+  · intro eq
+    subst out
+    cases read : GoSet.Runtime.readCell state.heap address with
+    | error => simpa only [acquireForIn.eq_def, setCursor, read, bind, Except.bind, set_acquire_error] using
+        AcquiresSet.readFault ((GoSet.Runtime.snapshot_observes_iff ..).mpr read)
+    | ok pair =>
+      obtain ⟨members, frozen⟩ := pair
+      have observed := (GoSet.Runtime.snapshot_observes_iff ..).mpr read
+      cases checked : GoSet.Snapshot.memberCodes GoSet.Runtime.inputLimit members with
+      | error => simpa only [acquireForIn.eq_def, setCursor, read, checked, bind, Except.bind, set_acquire_error] using
+          AcquiresSet.invalid observed ((GoSet.Snapshot.codesMembers_iff ..).mpr checked)
+      | ok => simpa only [acquireForIn.eq_def, setCursor, read, checked, bind, Except.bind, set_acquire_ok] using
+          AcquiresSet.ready observed ((GoSet.Snapshot.codesMembers_iff ..).mpr checked)
+
+theorem setForRuns_iff (target : LoopTarget) (address : Address) (state : State)
+    (body : Meaning Flow) (runs : State → Outcome Flow → Prop)
+    (agrees : ∀ s result, runs s result ↔ body s = result) (out : Outcome Flow) :
+    SetForRuns runs target state address out ↔ denoteForIn target body (.ok (.set address) state) = out := by
+  constructor
+  · intro ran
+    cases ran with
+    | setupFault setup => simp [denoteForIn, Outcome.resume, (acquiresSet_iff ..).mp setup]
+    | iterate setup loop =>
+      simp [denoteForIn, Outcome.resume, (acquiresSet_iff ..).mp setup,
+        cursor_eq_of_runs (fun s result => (agrees s result).mp) loop]
+  · intro eq
+    subst out
+    simp only [denoteForIn, Outcome.resume]
+    cases read : setCursor state.heap address with
+    | error error =>
+      have eq : acquireForIn (.set address) state = .error error state := by
+        change fromExcept (setCursor state.heap address) state = _
+        rw [read, set_acquire_error]
+      rw [eq]
+      exact .setupFault ((acquiresSet_iff ..).mpr eq)
+    | ok pair =>
+      obtain ⟨guard, cursor⟩ := pair
+      have eq : acquireForIn (.set address) state = .ok (guard, cursor) state := by
+        change fromExcept (setCursor state.heap address) state = _
+        rw [read, set_acquire_ok]
+      rw [eq]
+      exact .iterate ((acquiresSet_iff ..).mpr eq)
+        (cursor_runs_denote runs body (fun s => (agrees s _).mpr rfl) target _ _)
 
 end Silmaril.Proofs.Languages.Starlark.Lists.Iteration

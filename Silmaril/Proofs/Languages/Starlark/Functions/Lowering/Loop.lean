@@ -158,11 +158,11 @@ private theorem forInMatch (sourceBody loweredBody : Meaning Flow)
     (target : LoopTarget) (value : Value) {s t : State} (same : StateMatch 0 s t) :
     OutcomeMatch 0 (denoteForIn target sourceBody (.ok value s))
       (denoteForIn target loweredBody (.ok value t)) := by
-  have acquired := frameRun (acquireAction value).1 same
-  have kept := (acquireAction value).2 s
+  have acquired := frameRun (acquireForAction value).1 same
+  have kept := (acquireForAction value).2 s
   simp only [denoteForIn, Outcome.resume]
   rw [acquired]
-  cases read : acquireIterator value s with
+  cases read : acquireForIn value s with
   | error error next =>
     rw [read] at kept
     exact .error (scopeTransport same kept)
@@ -301,9 +301,9 @@ theorem forIn_exact (target : LoopTarget) (source lowered : Meaning Flow)
   cases operand with
   | error => exact ⟨rfl, rfl⟩
   | ok value state =>
-    have kept := (acquireAction value).2 state
+    have kept := (acquireForAction value).2 state
     simp only [denoteForIn, Outcome.resume]
-    cases ran : acquireIterator value state with
+    cases ran : acquireForIn value state with
     | error error stopped =>
       rw [ran] at kept
       exact ⟨rfl, kept.2⟩
