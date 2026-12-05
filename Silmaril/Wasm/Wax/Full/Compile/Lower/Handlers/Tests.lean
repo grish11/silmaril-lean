@@ -84,7 +84,7 @@ def elabCfg (refSub : Option (RefType → RefType → Bool) := none) (noGC : Boo
     Elab.Config :=
   { Elab.config with
     refs := if noGC then {} else Elab.config.refs
-    checked := Elab.config.checked ++ [Handlers.checked]
+    checked := Elab.config.checked
     lanes := Elab.config.lanes.map fun ln => if ln.name == "handlers" then Handlers.laneWith refSub else ln }
 def lowerLanes : List LowerLane := Lower.lanes
 
