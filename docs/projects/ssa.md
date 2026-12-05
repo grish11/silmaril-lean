@@ -3118,11 +3118,14 @@ The continuation cannot jump back to its own label.
        - representative equations: `extend` and `bind` on classes
          (`extend_mk`, `bind_mk`); the `unit`, `op`, `inl`, `inr`, `abort` and
          `let₁` cases; bound variables denote their projection paths
-         (`denote_bv`); free variables denote pure classes.
+         (`denote_bv`); free variables denote pure classes;
+       - sequential pairing of classes is the class of `pair a b` for
+         arbitrary `a`, `b` (`pair_mk`, `denote_pair`). The `let₂`
+         environment repacking is the native associator, then the whiskered
+         inverse associator (`map_envPairHom`, `denote_let₂`).
        Still needed for `TypingCoherent` and the reflection bridge:
-       - the `pair` case (`pair J [a] [b] = [pair a b]`), the `let₂` case
-         (with `envPairHom`), and the `case` case (with the inverse value
-         distributor and the inverse coproduct comparison of `J`);
+       - the `case` case (with the inverse value distributor and the inverse
+         coproduct comparison of `J`);
        - the canonical packing `pack : Tm ν Φ n → Tm Empty Φ 1` (bound
          variables by `boundVarTm`, free names by their context paths) and
          `denote d = [pack t]` by induction on derivations. `TypingCoherent`
