@@ -679,7 +679,10 @@ python3 -I tools/compiler-explorer/fixtures.py manifests|rows             # dete
 The targets include the Compact C projection and activation proof modules, their
 public theorem header, and the checked extraction and Core agreement examples.
 The script runs each selected module in an isolated process with at most four
-workers by default (`LEAN_REPLAY_JOBS=1` selects serial execution). A discovery
+workers by default (`LEAN_REPLAY_JOBS=1` selects serial execution). It launches the
+selected modules in the order of its target list, each target before its descendants,
+so the slowest replay, listed first, starts first. It starts the next module as soon
+as any worker has finished, not after a whole batch. A discovery
 failure, empty selection, missing module, kernel error, timeout or signalled worker
 fails the check.
 
@@ -700,8 +703,9 @@ Separate processes also avoid the pinned multi-target CLI crash observed in CI.
 unknown, corrupt and malformed-proof fixtures, including the normal-mode import
 boundary. The scheduler tests in `tests/test_cexplorer.py` check that every
 registered target starts and finishes exactly once in the mock, including when
-one worker fails. They also cover bounded concurrency, discovery failure and
-worker signals. Run the equivalence checks with the pinned toolchain:
+one worker fails. They also cover bounded concurrency, discovery failure,
+worker signals, the launch order in either discovery order, dispatch without a batch
+barrier, and failures of the first and last launched modules. Run the equivalence checks with the pinned toolchain:
 
 ```sh
 lake env python3 -I tools/compiler-explorer/tests/test_replay.py
