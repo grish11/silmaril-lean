@@ -483,6 +483,27 @@ structure CallContext where
   escaped : List Function := []
   /-- The frame-owned builtins object used by explicit-globals exec. -/
   frameBuiltins : Option Core.Module.Dictionary.Object := none
+  /-- Saved-default publication does not authorize the ordinary Seeded
+  factory, callback, nested argument, or result-binding entry adapters. -/
+  savedPublished : List Function := []
+
+/-- Check the saved suffix on the resolved definition, not on a name or
+on the count of values at a particular call site. -/
+def savedDiscardProfile {layout : Core.Closure.Layout}
+    (definition : Core.Closure.Dispatch.Definition Core.Closure.Executor.Body layout) : Bool :=
+  match definition.savedPositionals with
+  | none => false
+  | some saved => !definition.collectPositionals && decide (definition.parameters.slots.length ≤ 8) &&
+      !saved.values.isEmpty && decide (saved.values.length ≤ 2) &&
+      saved.values.all (fun | .int _ => true | _ => false)
+
+def CallContext.recordPublication (context : CallContext) (function : Core.Module.Functions.TopFunction) : CallContext :=
+  match Core.Closure.Dispatch.resolve context.table function.ref with
+  | .error _ => context
+  | .ok definition =>
+    if definition.savedPositionals.isSome then
+      { context with savedPublished := function.closure :: context.savedPublished }
+    else { context with published := function.closure :: context.published }
 
 /-- A bad reference is left to the ordinary executor after the descriptor
 has passed the same-run ledger check. -/
@@ -1778,13 +1799,38 @@ def runExceptionalTry {scope : Scope} (space : Namespace) (plan : ExceptionalTry
     ExceptionalTry.Outcome Namespace ModuleFailure :=
   ExceptionalTry.run (ExceptionalTry.runSuite (exceptionalStep heap)) ModuleFailure.isPythonError handlerOperations space plan
 
+/-- Only the flat discarded-call entry may use this ledger. Pass actuals
+unchanged; even arity errors belong to the shared binder. One extra actual
+beyond the largest admitted signature is within the observation bound. -/
+def invokeSavedDiscard? (space : Namespace) (context : CallContext)
+    (destination : Core.Module.Functions.Destination) (callee : Value) (values : List Value) :
+    Option (Except ModuleFailure CallObservation × Heap) := do
+  let .discard := destination | none
+  let .function closure := callee | none
+  if closure ∈ context.savedPublished ∧ closure ∉ context.published then
+    let refused := (.ok ⟨.error .unsupported, none⟩, context.heap)
+    match Core.Closure.Dispatch.resolve context.table closure.code with
+    | .ok definition =>
+      if savedDiscardProfile definition && decide (values.length ≤ 9) then
+        match values.mapM factoryOperand with
+        | some actuals => some (observeDirectCall space (ordinaryCall space context closure actuals))
+        | none => some refused
+      else some refused
+    | .error _ => some refused
+  else none
+
 def observeFlatCallIn (space : Namespace) (context : CallContext)
     (destination : Core.Module.Functions.Destination) (name : String)
-    (arguments : List Core.Module.Functions.Operand) : Effect × Heap :=
+    (arguments : List Core.Module.Functions.Operand) (allowSavedDiscard : Bool := false) : Effect × Heap :=
   match Core.Module.SeededCall.resolveCall space #v[] (.global name) (arguments.map lowerCallOperand) with
   | .error error => (acceptObservation destination name ⟨.error error, none⟩, context.heap)
   | .ok (callee, values) =>
-    let (observed, heap) := invokeFlatCall space context destination callee values
+    let fallback := fun _ : Unit => invokeFlatCall space context destination callee values
+    let (observed, heap) := if allowSavedDiscard then
+        match invokeSavedDiscard? space context destination callee values with
+        | some result => result
+        | none => fallback ()
+      else fallback ()
     match observed with
     | .ok result => (acceptObservation destination name result heap, heap)
     | .error error => (⟨.error error, [], none⟩, heap)
@@ -2042,12 +2088,11 @@ def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruct
     let binding := match Core.Closure.Dispatch.resolve context.table function.ref with
       | .error error => .error (.publicationFault error)
       | .ok definition =>
-        -- Saved defaults currently have an Ordinary witness only. Refuse
-        -- before publication rather than give other adapters an unproved route.
-        if definition.savedPositionals.isSome then .error .unsupported
+        if definition.savedPositionals.isSome && !savedDiscardProfile definition then .error .unsupported
         else .ok (some (name, .function function.closure))
     (⟨binding, [], none⟩, context.heap)
-  | .call destination name arguments => finishGlobalWrites space (observeFlatCallIn space context destination name arguments)
+  | .call destination name arguments =>
+    finishGlobalWrites space (observeFlatCallIn space context destination name arguments true)
   | .callTupleIdentity destination name test => finishGlobalWrites space (observeTupleIdentityCall space context destination name test)
   | .callTupleFromListDisplay destination contents outer =>
     (observeTupleFromListDisplayCall space context destination contents outer lists).1
@@ -2115,15 +2160,15 @@ def runInstructionsIn {scope : Scope} (space : Namespace) (context : CallContext
     | .error error => ⟨reached, .error error, item.calls, heap, updatedLists⟩
     | .ok binding =>
       let updated := applyBinding reached binding
-      let published := match instruction with
-        | .publish _ function => function.closure :: context.published
-        | _ => context.published
+      let recorded := match instruction with
+        | .publish _ function => context.recordPublication function
+        | _ => context
       let escaped := match instruction, binding with
         | .call (.bindGlobal _) _ _, some (_, .function closure) => closure :: context.escaped
         | .call (.bindGlobal _) _ _, some (_, .functionTuple first tail) => first :: (tail ++ context.escaped)
         | .sequenceUnpack _, _ => item.returnedFunctions ++ context.escaped
         | _, _ => context.escaped
-      let tail := runInstructionsIn updated { context with heap, published, escaped } rest updatedLists
+      let tail := runInstructionsIn updated { recorded with heap, escaped } rest updatedLists
       { tail with calls := item.calls ++ tail.calls }
 
 def runInstructions {scope : Scope} (space : Namespace) (instructions : List (Instruction scope))

@@ -166,7 +166,7 @@ factory path for the lambda input.
 | 2 | `lambda1.py`, `lambda2.py` and `lambda3.py` construct factories with lambdas. | Both supplied profiles finish normally. The empty profile reaches the missing helper after binding the resulting closures. The first uses a fixed nested lambda chain. The second uses a checked final call to a lexical lambda and forwards its captured cell. The third binds one exact `None` through the checked factory adapter and reads `global_x` live in the returned function. |
 | 3 | `nesting-plus-free-ref-to-global.py` assigns a declared global in an outer factory. | The checked writes reach the one module namespace from both factory calls. The byte-exact pin completes in both supplied helper placements, and the empty reference reaches the missing helper after the writes. |
 | 4 | `testfunctions8.py` compares named call results in assertions. `testscope1.py` immediately calls a returned closure inside an assertion. | Both complete normally in CPython. `testfunctions8.py` now completes unchanged in Ordinary: `h` evaluates `assert b() == False` on line 7, and the existing module assertion path handles lines 10 and 12. Seeded now also completes the unchanged file. It binds `c` on line 9 and uses the live escaped closure for the flat nullary calls in the Boolean and integer equality assertions on lines 10 and 12. `testscope1.py` now completes unchanged in Ordinary and in the tested Seeded profiles. Its line 8 uses a checked nullary factory and the actual returned callee; Seeded does not resolve or run the message on a true comparison. |
-| 5 | `testfunctions11.py` omits two trailing literal positional defaults after six supplied values. | The unchanged file now completes in Ordinary as in CPython. Line 1 lowers its three comparisons as ordered assertions. The existing positional discard on line 3 enters the body with `[1, 2, 3, 4, 5, 6, 4, 5]`; no extra call lowering was needed. Seeded still explicitly refuses saved-default publication on line 1, before any call or receipt. Larger default and unpacking rows also require tuple, mapping or exception semantics. |
+| 5 | `testfunctions11.py` omits two trailing literal positional defaults after six supplied values. | The unchanged file now completes in Ordinary and all tested Seeded profiles, as in CPython. Line 1 lowers its three comparisons as ordered assertions; line 3 enters with `[1, 2, 3, 4, 5, 6, 4, 5]`. Seeded uses a separate checked publication ledger and the same Ordinary suffix binder for a flat discarded call. Larger default and unpacking rows also require tuple, mapping or exception semantics. |
 
 The byte-exact `original/lambda-py/python-reference/scope/lambda3.py` pin
 (SHA-256 `09f22efd6315699efa72133e67a35340cb7385c2d8b99dbc665400ba6d65dc37`)
@@ -186,11 +186,25 @@ writing callee slots. Aliases use the original definition; owned formal
 slots receive the same values as fast locals. Arity is the existing
 structured Python TypeError, not exact CPython diagnostic text. The profile
 does not allow computed defaults, `__defaults__` mutation or observation,
-keyword/unpacked calls, or nested default declarations. Seeded explicitly
-refuses at publication before binding the name or issuing a call receipt.
+keyword/unpacked calls, or nested default declarations.
+
+Seeded records the exact descriptor on successful publication of this
+profile, separate from its fixed-arity and escape ledgers. Only the flat
+module discard consults the saved ledger: it selects the live callee and
+resolves supplied operands in order, then passes up to nine exact integers
+unchanged to the Ordinary invocation (the ninth can exercise excess arity).
+No adapter supplies placeholder/default arguments or checks for exact arity
+before the shared binder. An old alias still selects its own saved suffix.
+Finished invocations use the existing receipt projection; faults and fuel
+cutoffs preserve reached writes and heap without a completion receipt.
+Result binding, callback, protected and nested-operand entries are not
+newly authorized. Code already running in Ordinary still uses Ordinary
+body dispatch for its reached calls. No namespace or seed provisioning changes.
+
 Run `scripts/check-python-saved-positional-defaults.py` with CPython 3.13.5,
 `--corpus <programs>` and `--output <json>` for the hash-checked cutoffs and
-paired controls.
+paired controls. `scripts/check-python-seeded-saved-defaults.py --output <json>`
+checks the discarded call, structured errors, effects and refusal boundary.
 
 The rank-5 body conjunction checks two or three single numeric comparisons
 in a message-free `assert`, in source order. Each element uses either the
@@ -347,8 +361,10 @@ binding, and typed callback dispatch are separate prerequisites.
 CPython accepts the list, string and range operands in
 `non_tuple_starag.py`. They require other iterable value profiles,
 and the full input also needs string tuple items and a tuple-aware
-helper. The first stop for both defaulted lambda pins is saved-default
-publication. Whole execution also needs nested tuple results, tuple
+helper. The earlier saved-default publication refusal for the defaulted
+lambda probes is recorded in the focused comparison below; a defaulted flat
+discard does not support their result-binding, assertion or callback routes.
+Whole execution also needs nested tuple results, tuple
 equality in the helper, and `___assertRaises(TypeError, ...)` with
 positional callback arguments. `lambda_stararg.py` additionally needs
 starred source lowering. CPython reaches a missing `TypeError` when

@@ -126,15 +126,23 @@ def main():
                 assert ordinary['error'] == expected['error'], (label, row, expected)
             assert ordinary['bindings'] == expected['bindings'], (label, row, expected)
             assert ordinary['heap'] == ([7, {'tuple': [0]}] if label == 'captured_default' else []), (label, row)
-            assert row['seeded_calls'] == row['seeded_heap'] == [], (label, row)
-            if label in ('pin_0', 'no_defaults_conjunction'):
-                assert row['seeded_error'] is None and row['seeded_bindings'] == ordinary['bindings']
+            assert row['seeded_heap'] == [], (label, row)
+            if label in ('pin_0', 'pin_1', 'pin_2', 'pin_3', 'no_defaults_conjunction',
+                         'preserve_prior_binding', 'rank_arity_control'):
+                assert row['seeded_error'] is None and row['seeded_bindings'] == ordinary['bindings'], (label, row)
+                assert row['seeded_calls'] == ([['f', True]] if label in ('pin_3', 'rank_arity_control') else []), (label, row)
                 continue
-            assert row['seeded_error'].endswith('.ModuleFailure.unsupported'), (label, row)
-            assert row['seeded_bindings']['f'] == (90 if label == 'preserve_prior_binding' else None), (label, row)
-            assert row['seeded_bindings']['marker'] == (8 if label == 'preserve_prior_binding' else
-                                                       0 if 'marker = 0' in cases[label] else None), (label, row)
             assert row['seeded_bindings']['after'] is None, (label, row)
+            # The saved ledger does not enable result binding. Earlier lookup
+            # or non-callable errors still win, and a nested operand can run.
+            delimited = {'operand_before_arity': 'missing', 'callee_before_operand': 'missing_callee',
+                         'live_noncallable_operand_error': 'missing'}
+            if label in delimited:
+                assert row['seeded_error'] == ['NameError', f"name '{delimited[label]}' is not defined"], (label, row)
+            elif label == 'live_noncallable':
+                assert row['seeded_error'].endswith('.RuntimeError.notCallable'), (label, row)
+            else:
+                assert row['seeded_error'].endswith('.ModuleFailure.unsupported'), (label, row)
         assert rows['rank_arity_control']['ordinary']['bindings']['marker'] == 15
         assert reference['rank_arity_control']['entries'] == reference['pin_3']['entries']
         assert rows['alias']['ordinary']['bindings']['h'] == 981
