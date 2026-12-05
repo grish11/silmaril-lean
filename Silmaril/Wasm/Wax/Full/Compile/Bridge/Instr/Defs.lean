@@ -42,7 +42,7 @@ with the reason recorded in `NonRep`:
 * **Syntax without an opcode** (`NonRep.noOpcode`): both syntaxes can spell some
   operator/shape pairs that do not exist (`i32.extend32_s`, `i8x16.mul`, `i64x2.lt_u`,
   `f32x4.all_true`, an `i32.load32_s`, a Core `i64` pack size, …). They are rejected on
-  both sides, so the bridge is a bijection between real instructions.
+  both sides, so on real instructions the two conversions are exact inverses.
 * **Range differences** (`NonRep.range`): target indices, offsets, limits, lanes and
   array lengths are `Nat`; Core's are bounded (`Fin (2^32)`, `Fin (2^64)`, a lane
   byte). A target value outside the Core range is rejected.

@@ -18,10 +18,11 @@ lists the outermost assertions before QED. Each assertion has its own
   Each admitted hypothesis and goal must have constant level and lower in the
   existing core data profile without external primitives. Definitions and
   declarations use the existing resolver and level checks. Module composition,
-  `NEW`, boxed forms and nested `ASSUME … PROVE` hypotheses are outside this
-  profile. `USE`, `HIDE`, labels in operator definitions and single label
-  selections are admitted in the subset described below, as are unnamed
-  `WITNESS` steps with one bounded witness.
+  `NEW` in theorem statements, boxed forms and nested `ASSUME … PROVE`
+  hypotheses are outside this profile. `USE`, `HIDE`, labels in operator
+  definitions and single label selections are admitted in the subset
+  described below, as are unnamed `WITNESS` steps with one bounded witness
+  and unnamed `SUFFICES ASSUME NEW x \in S PROVE P` steps.
   [Semantic coverage baseline](tla-semantic-coverage.md) ·
   [Data lowering](tla-data-elab.md)
 - For expression statements the projection uses the equivalent nullary
@@ -110,7 +111,7 @@ lists the outermost assertions before QED. Each assertion has its own
   surface parser allows up to 99 blocks followed by a leaf on a path.
   Assertions use explicit
   numeric headers such as `<1>a.`. A block can also contain unnamed `USE`,
-  `HIDE` and `WITNESS` steps. A child block's level must exceed its
+  `HIDE`, `WITNESS` and `SUFFICES ASSUME NEW` steps. A child block's level must exceed its
   parent's. QED may carry a fresh numeric label or be anonymous.
   Headers and references use canonical decimal spelling and levels below
   SANY's integer limit of `2^31`. Unnamed assertions, non-formula steps,
@@ -217,6 +218,13 @@ formulas from declarations.
   `instantiatesAt` checks that the instance is `P` with `e` for `x`. The
   check is proved sound in Lean: the instance evaluates like `P` with `x`
   bound to the value of `e`. See [WITNESS steps](#witness-steps).
+- **SUFFICES steps.** `ExactCertificate.suffices` proves the current goal
+  from a certificate of the step's proof, which may use `\A x \in S : P`,
+  and a certificate of the rest of the block for `P` with a fresh rigid
+  constant `c` for `x`, under the further hypothesis `c \in S`. The checker
+  requires `c` to be fresh and the reduced goal to be the instance of `P` at
+  `c`. Lean proves the rule sound by changing the value of `c`. See
+  [SUFFICES ASSUME NEW steps](#suffices-assume-new-steps).
 - **Usable context.** `USE`, `HIDE` and `ONLY` only choose the facts and
   definitions offered to the checks above. Every certificate still names an
   in-scope assumption or hypothesis, a certified step, or a certified earlier
@@ -402,6 +410,90 @@ THEOREM Captured == ASSUME H :: 1 \in D, K :: \E z \in D : z = z
 ====
 ```
 
+## SUFFICES ASSUME NEW steps
+
+TLA+2 §7.4.4 lets `SUFFICES A` reduce the current goal to `A`. At the start
+of the step's proof, `A` is known and usable, and that proof must prove the
+current goal. When `A` is `ASSUME NEW x \in S PROVE P`, the rest of the block
+declares `x`, its domain formula `x \in S` is known and usable, and `P` is
+the current goal. §4.2 gives `ASSUME NEW x \in S PROVE P(x)` the meaning of
+`\A x \in S : P(x)`, with `x` a brand-new identifier. §§7.3 and 7.5.3 keep
+domain formulas usable under `USE ONLY`. tlapm at the pinned commit does the
+same: `use_assertion` adds the assertion as a visible fact for the step's
+proof, and `prove_assertion` adds the declaration with its domain for the
+following steps (`Suffices` in `Proof.Gen`). Its `Forget`, which implements
+`ONLY`, hides facts but not declaration domains.
+[TLA+ Version 2, §4.2](https://lamport.azurewebsites.net/tla/tla2-guide.pdf#page=8) ·
+[TLA+ Version 2, §7.3](https://lamport.azurewebsites.net/tla/tla2-guide.pdf#page=26) ·
+[TLA+ Version 2, §7.4.4](https://lamport.azurewebsites.net/tla/tla2-guide.pdf#page=28) ·
+[tlapm `Proof.Gen`](https://github.com/tlaplus/tlapm/blob/f0757214c0dc34f8a5ad952481c294853738c09d/src/proof/p_gen.ml#L135-L200)
+
+The profile admits an unnamed `<n> SUFFICES ASSUME NEW x \in S PROVE P`, or
+`NEW CONSTANT x \in S`, with no other hypothesis. The current goal can have
+any admitted form.
+
+- **Scope.** The projection adds a constant named `new:k`, which source
+  cannot name. It also adds three expression definitions: the assertion
+  `\A x \in S : P`, the domain formula `new:k \in S` and the reduced goal
+  `LET x == new:k IN P`. Every expression of the rest of the block, including
+  subproofs, `WITNESS` formulas and nested `SUFFICES` steps, is projected
+  inside `LET x == new:k`. The resolver therefore resolves `x` to that
+  constant there and nowhere else. Using `x` in the step's own proof, in `S`,
+  after the enclosing block or in a later theorem fails with `unknownName`.
+  As in SANY, a `NEW` name that is already declared, or that `P` or a later
+  step binds again, fails with `conflictingName`. `S` and `P` must lower at
+  constant level.
+- **Contexts.** The step's proof proves the current goal. It has the
+  further local hypothesis `\A x \in S : P`, listed in its usable facts as
+  `FactRef.sufficient`. That fact is dropped by `ONLY` and does not reach the
+  rest of the block. The rest of the block proves the reduced goal with the
+  further local hypothesis `new:k \in S`, listed as `FactRef.domain` in every
+  leaf in its scope, under `ONLY` as well. The exact checks consult domain
+  formulas only when a leaf has no other usable fact, and then try each.
+  Certified steps before the `SUFFICES` stay citable after it, through
+  `ExactCertificate.weaken`.
+- **Rule.** `ExactCertificate.suffices` requires:
+  - the lowered assertion to be `\A` with slot `s`, domain `S` and body `P`;
+  - the lowered domain formula to be `c \in S` for a rigid declaration `c`,
+    with the same `S`;
+  - `instantiatesAt s c` to accept the reduced goal against `P`;
+  - `freshIn c` to hold for the assertion, every preceding module assumption
+    and every local hypothesis of the enclosing context.
+
+  `freshIn` covers declarations, witnesses, literals, prime, equality,
+  membership, negation, connectives, junctions, `IF`, enumerations, set
+  filters and images, `CHOOSE` and `\A`/`\E`. It fails on anything else, for
+  example a `CASE` assumption, which leaves the step unresolved. Soundness
+  does not depend on how the constant was projected. For a valuation that
+  satisfies the context and any `v \in S`, the proof updates the value of
+  `c` to `v`. Freshness keeps the context, `S` and `P` unchanged. The reduced
+  certificate then gives the instance, and `instantiatesAt` turns it into
+  `P` at `v`. This proves the assertion, and the justification certificate
+  proves the goal. The axioms are still `propext`, `Classical.choice` and
+  `Quot.sound`.
+- **Limits.** A named `SUFFICES`, a formula `SUFFICES`, an unbounded `NEW x`,
+  several `NEW` declarations, other hypotheses and `NEW VARIABLE` fail with
+  `unsupportedSuffices`. A goal that the assertion does not match exactly
+  stays unresolved, as do leaves with several usable facts and no rule.
+
+In `Positive`, `OBVIOUS` proves `\A x \in D : x \in D` from the usable
+assertion, and QED proves `x \in D` from the domain formula. `DomainGuard`
+stays unresolved, because the domain formula is `x \in D`, not `x \in E`.
+
+```tla
+---- MODULE Suffices ----
+CONSTANT D, E
+THEOREM Positive == \A x \in D : x \in D
+<1> SUFFICES ASSUME NEW x \in D PROVE x \in D
+  OBVIOUS
+<1> QED OBVIOUS
+THEOREM DomainGuard == \A x \in D : x \in E
+<1> SUFFICES ASSUME NEW x \in D PROVE x \in E
+  OBVIOUS
+<1> QED OBVIOUS
+====
+```
+
 ## Verification
 
 ```sh
@@ -460,6 +552,20 @@ domain formula after the step, the captured reading, a hidden witness
 definition and an extra usable fact stay unresolved. Other regressions
 reject a bound, `LET`-local, later or `VARIABLE` witness and the unsupported
 shapes listed above.
+The `SUFFICES` regression module has 17 theorems. It certifies the step with
+`NEW` and `NEW CONSTANT`, a vacuous body proved from a hypothesis, a
+`WITNESS x \in D` after the step, two nested steps, a step in a subproof, a
+step after a certified assertion that is cited after it, a hidden goal domain
+made usable in the step's proof, and a QED under `BY ONLY` that uses the
+domain formula. A missing step proof, a missing QED proof, another domain, a
+wrong reduced goal, a domain that does not prove the reduced goal, a hidden
+goal domain, use of the assertion after the step and an extra usable fact
+stay unresolved. Other regressions certify subproofs that use the assertion
+and the domain formula, and the same `NEW` name in two theorems. They reject
+`x` in the step's proof, after the block, in a later theorem and in its own
+domain. They also reject a `NEW` name that is already declared or bound again, a
+`VARIABLE` domain and the unsupported shapes. `#guard`s check that `freshIn`
+fails on a mention of the constant and on `CASE`.
 The same module proves an example of separately supplied Lean evidence.
 [Regressions](../../Silmaril/Logic/Temporal/TLA/ProofFrontEnd/Examples.lean)
 
@@ -533,6 +639,23 @@ rejects the bound, `LET`-local and later witnesses. It accepts the others.
 TLAPS proves the `VARIABLE`, unbounded, two-name, second `WITNESS` and named
 step forms. It fails on `WITNESS 1`, `\notin`, a universal goal and a goal
 named by a hidden definition. The profile rejects all of those forms.
+For the `SUFFICES` regression module (SHA-256
+`9787b0fce3185807519accf082fb3194a428ecaceb8e5556d465614ead1b63d2`, the
+text of `sufficesSteps` in the regressions after its first line break), SANY
+v1.7.4 accepts the source. The same TLAPS proves the 9 theorems this profile
+certifies. It fails on 5 of the 8 the profile leaves unresolved: on the step's
+proof of `OtherDomain` and `HiddenDomain`, and on QED of `WrongReduced`,
+`DomainGuard` and `NotAfter`. It reports a missing proof for `Missing` and
+`MissingQed`. It proves `ExtraFact`, which combines two usable facts. It
+also proves the subproof and repeated-name modules, which the profile
+certifies. In the rejection regressions, SANY rejects `x` in the step's
+proof, after the block, in a later theorem and in its own domain, the
+declared `C` and the `x` bound again in `P`. For a second `NEW x` it only
+warns, and TLAPS proves that module. SANY accepts the named, formula,
+unbounded, two-name, extra-hypothesis, `NEW VARIABLE` and `VARIABLE`-domain
+forms. TLAPS proves the named, formula, unbounded, extra-hypothesis and
+`VARIABLE`-domain forms. It fails on the two-name and `NEW VARIABLE` forms,
+whose goals do not hold. The profile rejects all of those forms.
 The
 `tla2tools.jar` SHA-256 is
 `936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88`.

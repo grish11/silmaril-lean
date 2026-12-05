@@ -67,7 +67,7 @@ def define? (scope child : Scope) (name : String) (bases : List Expr) (body : Li
           pure (ordered.map Class.BasePart.single, some (Executor.Operand.readGlobal requested))
       | _ => none
     let plan : Class.Plan layout BaseOperand :=
-      ⟨name, ordered, ← assignments? child body, none, metaclass, none⟩
+      ⟨name, ordered, ← assignments? child body, none, metaclass, none, []⟩
     return .defineClass (.local 0) plan (.storeGlobal name (.read (.local 0)) done)
 
 /-- The single method is linked as ordinary function code. The class frame
@@ -95,7 +95,7 @@ def defineMethod? (scope : Scope) (child : ScopeTree) (name : String)
             | _ => none
           let base ← base
           let (formals, keywords) ← if isPrepare then
-              Compile.Closure.Body.prepareFormals? method.scope source.parameters
+              Compile.Closure.Body.hookFormals? 2 method.scope source.parameters
             else if (Class.reserved source.name && source.name != "__init__") || source.parameters.isEmpty then
               none
             else
@@ -105,11 +105,73 @@ def defineMethod? (scope : Scope) (child : ScopeTree) (name : String)
           let after ← assignments? child.scope source.after
           let lowered ← (Compile.Closure.Body.lowerBodyWith method true 0 source.body).toOption
           let plan : Class.Plan layout (Compile.Closure.Body.Expr layout) :=
-            ⟨name, base.toList.map .single, before, none, none, keywords⟩
+            ⟨name, base.toList.map .single, before, none, none, keywords, []⟩
           return .defineClassMethod (.local 0) plan after source.name method.scope.context.path methodLayout
             formals (fun position => Fin.elim0 (empty ▸ position)) lowered.val
             (.assignGlobal name (.read (.local 0)) (.ret .none))
       else none
+
+structure HookBody where
+  kind : HookKind
+  path : Source.BlockPath
+  frameLayout : Layout
+  formals : Parameters frameLayout
+  keywordCollector : Option String
+  body : Compile.Closure.Body.Code frameLayout
+  after : Class.Assignments layout
+
+structure HookClass where
+  name : String
+  base : Executor.Operand layout
+  before : Class.Assignments layout
+  hooks : List HookBody
+
+inductive MethodCode where
+  | ordinary (code : Compile.Closure.Body.Code layout)
+  | hooks (code : HookClass)
+
+private def hookShape? : String → Option (HookKind × Nat)
+  | "__prepare__" => some (.prepare, 2)
+  | "__new__" => some (.allocate, 4)
+  | "__init__" => some (.initialize, 4)
+  | _ => none
+
+private def hookBodies? (child : ScopeTree) (fuel index : Nat) (stmts : List Stmt) :
+    Option (Class.Assignments layout × List HookBody) := do
+  if index == child.children.length then
+    return (← assignments? child.scope stmts, [])
+  else
+    let fuel + 1 := fuel | none
+    let source ← Compile.Closure.Body.classMethod? stmts
+    let method ← child.children[index]?
+    let (kind, arity) ← hookShape? source.name
+    let frameLayout := Compile.Closure.frameLayout method.scope
+    if method.scope.context.path != child.scope.context.path ++ [index] ||
+        method.scope.context.kind != .function || !method.children.isEmpty || frameLayout.captures != 0 ||
+        child.scope.access source.name != some .className ||
+        (["__class__", "__classcell__", "__classdict__", "super"].any fun key => (method.scope.access key).isSome)
+      then none
+      else
+        let before ← assignments? child.scope source.before
+        let (formals, keywords) ← Compile.Closure.Body.hookFormals? arity method.scope source.parameters
+        let body ← (Compile.Closure.Body.lowerBodyWith method true 0 source.body).toOption
+        let (after, rest) ← hookBodies? child fuel (index + 1) source.after
+        return (before, ⟨kind, method.scope.context.path, frameLayout, formals, keywords, body.val, after⟩ :: rest)
+
+private def defineHooks? (scope : Scope) (child : ScopeTree) (name : String) (bases : List Expr)
+    (body : List Stmt) : Option HookClass := do
+  let [.name base] := bases | none
+  let _ ← globalReference? scope name
+  let _ ← globalReference? scope base
+  if Class.reserved name || child.scope.context.kind != .class_ || body.length > 32 then none else
+    let (before, hooks) ← hookBodies? child 3 0 body
+    if hooks.isEmpty || !(decide ((hooks.map HookBody.kind).Nodup)) then none else
+      return ⟨name, .readGlobal base, before, hooks⟩
+
+def defineMethods? (scope : Scope) (child : ScopeTree) (name : String) (bases : List Expr)
+    (body : List Stmt) : Option MethodCode :=
+  ((defineMethod? scope child name bases body).map .ordinary).orElse
+    (fun _ => (defineHooks? scope child name bases body).map .hooks)
 
 structure Use where
   code : Code

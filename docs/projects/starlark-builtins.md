@@ -31,8 +31,8 @@ declaration-stack entry.
 | `bool` | Zero or one | Existing truth rules for all supported values. The zero-argument result is `False`. |
 | `len` | Exactly one | List, tuple or range length, dictionary entry count, or string and element-view byte length. Other represented types give a type error. |
 | `type` | Exactly one | A string naming the existing value tag, including `NoneType`, `function` and `builtin_function_or_method`. |
-| `repr` | Exactly one | Bounded quoted string text, scalar spellings, and bounded acyclic list/tuple text. |
-| `str` | Exactly one | Passes existing Starlark strings through and shares scalar and list/tuple spellings with `repr`. |
+| `repr` | Exactly one | Bounded quoted string text, scalar spellings, and bounded acyclic list, tuple, and dictionary text. |
+| `str` | Exactly one | Passes existing Starlark strings through and shares scalar and aggregate spellings with `repr`. |
 | `list` | Zero or one | Allocates a fresh mutable list. The optional iterable is a list, tuple, dictionary, range or string element view. |
 | `tuple` | Zero or one | Returns an immutable tuple over the same iterable domain. The internal tuple cell carries its structural key when hashable. |
 | `range` | One to three | Checks integer parameters in order, rejects a zero step, and returns an immutable range without allocating a heap cell. |
@@ -95,13 +95,13 @@ an abbreviated output. Tuples do not add a path entry in either renderer.
 [Pinned Go writer][go-write-value] · [Pinned list][go-list-string] · [Pinned tuple][go-tuple-string]
 
 The renderer computes an ordered plan in the reached heap without
-changing it, for stock `repr` and `str` and for the supported text fields. It reuses the
-checked scalar and string quote rules, and visits children left to right.
-Unsupported leaf values (including dictionaries, ranges, views, and
-callables) give a typed fault at that leaf; no dictionary or set traversal
-is admitted. Reached address and kind errors are distinct. The checked
-profile allows 64 entering containers on a branch and 262,144 traversal
-tasks per call (visits, field continuations, and closing fragments).
+changing it, for stock `repr` and `str` and for the supported text fields.
+It reuses the checked scalar and string quote rules and visits children
+left to right. Unsupported leaf values, including ranges, views, and
+callables, fault at that leaf. Reached address and kind errors are distinct.
+The checked profile allows 64 entering containers on a branch and
+262,144 traversal tasks per call (visits, continuations, and separately
+emitted delimiters).
 After a successful traversal it also limits the sum of quoted input bytes
 across occurrences to 262,144, then measures the exact output and checks
 the existing 65,536-byte cap before assembly. Call argument/arity faults
@@ -109,6 +109,59 @@ still precede rendering, and reached leaf or cycle faults precede output
 preflight. Go does not impose these profile limits.
 
 [Stock heap and reached-state agreement](../../Silmaril/Languages/Starlark/Functions/Builtins/StringRender/Aggregate/Thms.lean) · [Stock source controls](../../Silmaril/Languages/Starlark/Frontend/Module/AggregateTextChecks.lean) · [Oracle reproduction](../../scripts/starlark/unicode/README.md#acyclic-list-and-tuple-text)
+
+### Ordered dictionary text
+
+A dictionary renders as `{key: value, ...}` in the order of its live
+entries. Its stored key is printed before its value, using the same
+recursive quoting and scalar spelling for both; cached equality codes are
+not printed or used to sort. Pinned Go follows the table's insertion chain:
+new entries append, an overwrite retains the key and its position, deletion
+unlinks it, and rehashing reinserts in chain order. The checked heap already
+stores entries in this order (`putEntry` retains the old key on overwrite,
+`eraseEntry` removes it, and reinsertion appends). For example, writing `1`
+over a stored `1.0` keeps `1.0` in the rendering until that entry is deleted.
+[Pinned writer](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/value.go#L1473-L1502) · [Insertion and growth](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/hashtable.go#L78-L175) · [Deletion](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/hashtable.go#L285-L326)
+
+The ancestor path distinguishes lists and dictionaries, including cycles
+that go through both and through tuples. As in Go, dictionary value descent
+adds its dictionary to the path; key descent retains the incoming path
+(checked hashable keys cannot contain mutable containers). Sibling aliases
+render independently. Reentering a dictionary faults with `renderDictCycle`
+rather than Go's `{...}`. The depth and traversal budgets also apply to
+keys and values, and both contribute to the quoted-input allowance. A key
+or value without checked text support remains a first reached fault.
+
+Go sets also use the table's insertion chain. The checked library has a
+[detached ordered storage model](#ordered-set-storage-prerequisite), but
+the checked runtime has no set values or set rendering.
+[Source and oracle controls](../../scripts/starlark/unicode/README.md#aggregate-interpolation-fields)
+
+### Ordered set storage prerequisite
+
+Pinned Go's `Set.Insert` inserts an element as a key with `None` as the
+payload. Its writer emits `set([`, the live stored members' recursive
+`repr` spellings in insertion order separated by `, `, then `])`.
+The empty spelling is `set([])`. This specifies the observed Go-shaped
+text, not a checked set renderer. Duplicate insertion leaves the original
+representative and its position intact (including `1.0` followed by `1`).
+Removal unlinks the selected member, reinsertion appends, and growth
+rehashes in the existing chain order.
+[Pinned insertion](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/value.go#L1229-L1236) · [Pinned writer][go-write-value]
+
+`Lists.GoSet.Storage` reuses the checked Go table model. Its detached
+operations read key data from the reached heap and return separate
+successor storage without editing the language state; the independent
+rules specify the linked member sequence, updates, faults, and exact
+reached-state behavior. The inherited hash/probe profile admits scalars
+and supported tuple keys, and admits supported text keys with a supplied
+hash seed. It does not add heap allocation, mutability/iterator checks,
+constructor and method calls, or rendering of sets.
+
+`ExecFileOptions` with zero options rejects references to the Go universal
+`set`; `FileOptions{Set: true}` admits it, as does the pinned default of
+legacy `ExecFile`. The checked frontend still has no universal `set`.
+[Pinned resolver](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/resolve/resolve.go#L438-L447) · [Storage rules and proofs](../../Silmaril/Languages/Starlark/Lists/GoSet/Thms.lean) · [Oracle reproduction](../../scripts/starlark/unicode/README.md#ordered-set-storage)
 
 ### Aggregate interpolation fields
 
@@ -314,7 +367,8 @@ argument checks, first-fault priority, or output bounds changed. The
 source oracle also checks Go's `print`: `writeValue` shares the same float
 spelling, but keyword handling, separators and delivery through `Thread.Print`
 are outside the checked builtin profile. [List and tuple text](#acyclic-list-and-tuple-text)
-also serves the admitted interpolation fields; string `%=` remains outside.
+and [ordered dictionary text](#ordered-dictionary-text) also serve the
+admitted interpolation fields; string `%=` remains outside.
 [Renderer and state theorems](../../Silmaril/Languages/Starlark/Functions/Builtins/StringRender/Thms.lean) · [Pinned print][go-print] · [Oracle reproduction](../../scripts/starlark/unicode/README.md#scalar-float-text)
 [Stock calls](#stock-repr-and-str) · [Format field order](#bound-string-format) · [Pinned Go repr][go-repr] · [Pinned Go str][go-str] · [Pinned Go format][go-string-format]
 
@@ -380,7 +434,7 @@ check. The shared renderer keeps the 65,536-byte preflight and preserves
 the full reached state on either exit.
 [Character and interpolation proofs](../../Silmaril/Languages/Starlark/Lists/PercentFormat/Thms.lean)
 
-Dictionary and set rendering remain outside the checked profile.
+Set rendering remains outside the checked profile.
 
 ## Materializing ranges
 

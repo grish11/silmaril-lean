@@ -347,12 +347,32 @@ def initializeKeywordDefault {layout : Layout} (code : Compile.Closure.Body.Code
   | none => code
   | some (slot, value) => .assign (.local slot) (.integer value) code
 
+def linkHooks (tree : Source.ScopeTree) (first : Nat) : List ModuleClass.HookBody →
+    List (Core.Closure.Class.HookStep ModuleClass.layout) × List Compile.Closure.Link.Block
+  | [] => ([], [])
+  | hook :: rest =>
+    let linked := Compile.Closure.Link.linkBody (first + 1) tree hook.body
+    let entry : Core.Closure.Dispatch.Entry Compile.Closure.Link.Code :=
+      ⟨hook.frameLayout, { parameters := hook.formals, body := linked.code }⟩
+    let block : Compile.Closure.Link.Block := ⟨hook.path, entry⟩
+    let (tail, blocks) := linkHooks tree (first + 1 + linked.children.length) rest
+    (⟨hook.kind, ⟨first, hook.frameLayout⟩, hook.keywordCollector, hook.after⟩ :: tail,
+      ((block.withFreeVars tree).withCellVars tree).withCodeNames tree :: (linked.children ++ blocks))
+
 def lowerInstructions {scope : Scope} (tree : Source.ScopeTree) (next : Nat) (actions : List (Functions.Action scope))
     (manifest : Option LocalModules.Manifest := none) :
     Except CompileError (List (Instruction scope) × List Compile.Closure.Link.Block) :=
   match actions with
   | [] => .ok ([], [])
-  | .methodClassBody body :: rest => do
+  | .methodClassBody (.hooks source) :: rest => do
+    let (hooks, entries) := linkHooks tree next source.hooks
+    let plan : Core.Closure.Class.Plan ModuleClass.layout (Core.Closure.Executor.Operand ModuleClass.layout) :=
+      ⟨source.name, [.single source.base], source.before, none, none, none, hooks⟩
+    let body : ModuleClass.Code := .defineClass (.local 0) plan
+      (.storeGlobal source.name (.read (.local 0)) (.ret (.literal .none)))
+    let (instructions, blocks) ← lowerInstructions tree (next + entries.length) rest manifest
+    return (.classBody body :: instructions, entries ++ blocks)
+  | .methodClassBody (.ordinary body) :: rest => do
     let linked := Compile.Closure.Link.linkBody next tree body
     let some lowered := Compile.Closure.Run.lowerCode linked.code
       | throw (.functionBody (.bodyProfile tree.scope.context.path))

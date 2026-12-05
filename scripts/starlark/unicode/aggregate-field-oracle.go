@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"go.starlark.net/starlark"
+	"go.starlark.net/syntax"
 )
 
 func require(ok bool, format string, args ...any) {
@@ -39,8 +40,33 @@ func effects(gs starlark.StringDict, want string) {
 	require(v != nil && v.String() == want, "effects: got %v, want %s", v, want)
 }
 
+// Set observations are Go-only: the checked runtime has no set values.
+func auditSets() {
+	const source = `
+empty = repr(set())
+s = set(['z', 1.0, ('雪',), 'z', 1])
+initial = repr(s)
+s.remove(1)
+s.add(1)
+changed = str(s)
+`
+	gs, err := starlark.ExecFileOptions(&syntax.FileOptions{Set: true},
+		&starlark.Thread{Name: "sets"}, "sets.star", source, nil)
+	require(err == nil, "Go-only set audit: %v", err)
+	for _, pair := range [][2]string{
+		{"empty", `set([])`},
+		{"initial", `set(["z", 1.0, ("雪",)])`},
+		{"changed", `set(["z", ("雪",), 1])`},
+	} {
+		text := value(gs, pair[0])
+		require(text == pair[1], "Go-only set %s: %q != %q", pair[0], text, pair[1])
+		fmt.Printf("Go-only set %s: %s\n", pair[0], text)
+	}
+}
+
 func main() {
 	require(runtime.Version() == "go1.25.14" && len(os.Args) == 2, "expected Go 1.25.14 and a fixture directory")
+	auditSets()
 	dir := os.Args[1]
 	gs, err := execute(dir, "success")
 	require(err == nil, "%v", err)
