@@ -11,6 +11,13 @@ namespace Silmaril.Logic.ACL2.Translated.RecursiveArith.Upstream
 #print axioms Translated.Recursive.lowerBody_binaryAdd
 #print axioms Translated.Recursive.oldTermWith_integer
 #print axioms Translated.Recursive.lowerBodyWith_binaryAdd
+#print axioms Translated.Recursive.oldTermWith_sound
+#print axioms Translated.Recursive.oldArgsWith_sound
+#print axioms Translated.Recursive.lowerBodyWith_sound
+#print axioms Translated.Recursive.evalWith_irrel
+#print axioms countLaws
+#print axioms countMember
+#print axioms count_equation_generic
 #print axioms existing_lowering_rejects
 #print axioms fresh
 #print axioms accepted

@@ -8,6 +8,7 @@ public import Silmaril.Logic.ACL2.OrdinalAdmission.Defs
 import Silmaril.Logic.ACL2.OrdinalAdmission.Thms
 import Silmaril.Logic.ACL2.Recursive.Thms
 public import Silmaril.Logic.ACL2.Standard.Objects.CdrSize
+import Silmaril.Logic.ACL2.Translated.Recursive.Thms
 
 @[expose] public section
 
@@ -342,5 +343,52 @@ theorem copy_clauses (x : Object) :
     · subst cons
       simp [Object.consp, Object.cdr, Object.trueListp, rest]
   · simp [h, Object.ofBool]
+
+/-! The source equation again, from the generic lowering soundness theorem. -/
+
+/-- SIL-COPY's interpretation satisfies the pure profile's laws. EQUAL is not declared in its
+signature, and the pure profile has no `plus`, so those laws hold vacuously. -/
+theorem copyLaws :
+    Translated.Recursive.Laws Translated.Recursive.listProfile interpretation oldModel.interpret where
+  consp _ _ := rfl
+  cdr _ _ := rfl
+  car _ _ := rfl
+  eq _ _ := rfl
+  equal declared _ := absurd declared (by decide)
+  endp _ _ := rfl
+  plus _ hp _ := by cases hp
+
+theorem member_self {k : Nat} (f : members.Symbol k) : ∃ same : 1 = k, f = same ▸ self := by
+  have hk := memberArity f
+  subst hk
+  refine ⟨rfl, Subtype.ext ?_⟩
+  have h := f.property
+  change (if f.val = copyName then some 1 else none) = some 1 at h
+  split at h
+  · assumption
+  · cases h
+
+theorem copyMember :
+    Translated.Recursive.MemberLaw interpretation (fun state => terminates.interpret state) := by
+  intro k f declared values
+  obtain ⟨same, rfl⟩ := member_self f
+  subst same
+  change copyTotal (fun _ => values x0) = terminates.interpret ⟨1, self, values⟩
+  have eta : (fun _ => values x0) = values :=
+    funext fun i => congrArg values (Fin.ext (only_x0 i).symm)
+  rw [eta]
+  rfl
+
+/-- SIL-COPY's source equation from `Translated.Recursive.lowerBodyWith_sound`, at the pure
+profile, without the per-definition correspondence proof. -/
+theorem copy_equation_generic (env : Fin copyFormals.length → Object) :
+    copyB.eval interpretation env = copyTotal env := by
+  rw [← Translated.Recursive.lowerBodyWith_sound Translated.Recursive.listProfile interpretation
+    oldModel.interpret (fun state => terminates.interpret state) copyLaws copyMember env copyB
+    copyLowered rfl]
+  change _ = terminates.interpret ⟨1, self, env⟩
+  rw [terminates.interpret_unfold ⟨1, self, env⟩]
+  exact Translated.Recursive.evalWith_irrel Translated.Recursive.listProfile (M := oldModel) env
+    (fun state => terminates.interpret state) copyLowered _ _
 
 end Silmaril.Logic.ACL2.Translated.RecursiveGuards.Upstream

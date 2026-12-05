@@ -98,6 +98,49 @@ def lowerBodyWith (members : Signature) :
       | none => ACL2.Recursive.Body.base <$> oldTermWith P (.call (.external declared) args)
   | _, term => ACL2.Recursive.Body.base <$> oldTermWith P term
 
+/-! Interpretation laws for lowering soundness. -/
+
+/-- What the lowering assumes of the checked source's interpretation `I` and of the old model's
+interpretation `interp` of the profile's symbols. CONSP, CDR, CAR, EQ, EQUAL and ENDP are the
+corresponding ACL2 object functions wherever the source signature declares them, and `plus`, if the
+profile has it, is ACL2's BINARY-+. CONS, EQUAL and BINARY-+ as built-in primitives need no law. -/
+structure Laws (P : Profile) (I : Interpretation S)
+    (interp : ∀ {n}, P.old.Symbol n → (Fin n → Standard.Object) → Standard.Object) : Prop where
+  consp : ∀ (declared : S.arity conspName = some 1) args,
+    I ⟨conspName, declared⟩ args = Standard.Object.ofBool (args 0).consp
+  cdr : ∀ (declared : S.arity cdrName = some 1) args, I ⟨cdrName, declared⟩ args = (args 0).cdr
+  car : ∀ (declared : S.arity carName = some 1) args, I ⟨carName, declared⟩ args = (args 0).car
+  eq : ∀ (declared : S.arity eqName = some 2) args,
+    I ⟨eqName, declared⟩ args = (args 0).equal (args 1)
+  equal : ∀ (declared : S.arity Primitive.equal.name = some 2) args,
+    I ⟨Primitive.equal.name, declared⟩ args = (args 0).equal (args 1)
+  endp : ∀ (declared : S.arity endpName = some 1) args,
+    I ⟨endpName, declared⟩ args = Standard.Object.ofBool (!(args 0).consp)
+  plus : ∀ plus, P.plus = some plus → ∀ args, interp plus args = (args 0).binaryAdd (args 1)
+
+/-- Every body satisfies the trivial call predicate. -/
+theorem callsTrue {M : Model P.old} {members : Signature} {n : Nat} (env : Fin n → M.primitives.Value)
+    (b : ACL2.Recursive.Body P.old members n) : b.CallsSatisfy M env (fun _ => True) := by
+  induction b with
+  | ite _ _ _ ihy ihn => exact ⟨fun _ => ihy, fun _ => ihn⟩
+  | apply _ _ ih => exact ih
+  | _ => trivial
+
+/-- A lowered body run over ACL2 objects, with member calls evaluated by a supplied semantics
+`recur`. No termination is assumed: `recur` is any function on member calls. -/
+def run (interp : ∀ {n}, P.old.Symbol n → (Fin n → Standard.Object) → Standard.Object)
+    {members : Signature} (recur : ACL2.Recursive.Call members Standard.Object → Standard.Object)
+    {n : Nat} (env : Fin n → Standard.Object) (b : ACL2.Recursive.Body P.old members n) :
+    Standard.Object :=
+  b.evalWith (Standard.objectModel P.old interp) env (fun state (_ : True) => recur state)
+    (callsTrue P (M := Standard.objectModel P.old interp) env b)
+
+/-- The member-call law: the checked source's interpretation of each block member is `recur`. -/
+def MemberLaw (I : Interpretation S) {members : Signature}
+    (recur : ACL2.Recursive.Call members Standard.Object → Standard.Object) : Prop :=
+  ∀ {k} (f : members.Symbol k) (declared : S.arity f.val = some k) (values : Fin k → Standard.Object),
+    I ⟨f.val, declared⟩ values = recur ⟨k, f, values⟩
+
 /-! The pure CDR-recursive profile, under its original names. -/
 
 /-- Project the old terms of the pure CDR-recursive profile. -/

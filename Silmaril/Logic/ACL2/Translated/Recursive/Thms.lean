@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Logic.ACL2.Translated.Recursive.Defs
+import Silmaril.Proofs.Logic.ACL2.Translated.RecursiveLowering
 
 @[expose] public section
 
@@ -8,6 +9,14 @@ public import Silmaril.Logic.ACL2.Translated.Recursive.Defs
 The two profile cases, pinned. The pure CDR-recursive profile (`oldTerm`, `lowerBody`) rejects
 quoted integers and BINARY-+ calls, as it did before the shared lowering. A profile with `integers`
 and `plus` accepts them, and a BINARY-+ call is a body context ahead of the old-term fallback.
+
+Soundness of the shared lowering. Under the profile `Laws` (CONSP, CDR, CAR, EQ, EQUAL, ENDP and, if
+present, `plus` are the ACL2 object functions), a successful `oldTermWith` evaluates in the object
+model of the profile to the checked source's value (`oldTermWith_sound`). Under the `MemberLaw` as
+well (the checked interpretation of each block member is a supplied semantics `recur`), a successful
+`lowerBodyWith`, run with `recur` for member calls, evaluates to the checked source's value
+(`lowerBodyWith_sound`). No termination is assumed: `recur` is any function on member calls, and an
+admitted block supplies its total interpretation as `recur`.
 -/
 
 namespace Silmaril.Logic.ACL2.Translated.Recursive
@@ -63,5 +72,47 @@ theorem lowerBodyWith_binaryAdd (members : Signature) {plus : P.old.Symbol 2}
   change declared = some plus at hplus
   subst hplus
   rfl
+
+section Soundness
+
+open Standard
+
+variable (P : Profile) (I : Interpretation S)
+  (interp : ∀ {n}, P.old.Symbol n → (Fin n → Object) → Object)
+
+/-- A successful old-term projection evaluates to the checked source's value. -/
+theorem oldTermWith_sound (laws : Laws P I interp) (env : Fin scope.length → Object) {raw : Raw}
+    (c : Checked S scope raw) (t : Term P.old scope.length) (h : oldTermWith P c = some t) :
+    t.eval (objectModel P.old interp) env = c.eval I env :=
+  Proofs.Logic.ACL2.Translated.RecursiveLowering.oldTermWith_sound P I interp laws env c t h
+
+theorem oldArgsWith_sound (laws : Laws P I interp) (env : Fin scope.length → Object) {raw : RawArgs}
+    (c : CheckedArgs S scope raw) (ts : Fin raw.arity → Term P.old scope.length)
+    (h : oldArgsWith P c = some ts) (i : Fin raw.arity) :
+    (ts i).eval (objectModel P.old interp) env = c.eval I env i :=
+  Proofs.Logic.ACL2.Translated.RecursiveLowering.oldArgsWith_sound P I interp laws env c ts h i
+
+/-- A successful body lowering, run with the member semantics `recur`, evaluates to the checked
+source's value. -/
+theorem lowerBodyWith_sound {members : Signature}
+    (recur : ACL2.Recursive.Call members Object → Object) (laws : Laws P I interp)
+    (memberLaw : MemberLaw I recur) (env : Fin scope.length → Object) {raw : Raw}
+    (c : Checked S scope raw) (b : ACL2.Recursive.Body P.old members scope.length)
+    (h : lowerBodyWith P members c = some b) : run P interp recur env b = c.eval I env :=
+  Proofs.Logic.ACL2.Translated.RecursiveLowering.lowerBodyWith_sound laws env memberLaw c b h
+
+/-- `evalWith` does not depend on which call predicate its evidence is for; so `run` agrees with an
+admitted block's own unfolding when `recur` is the block's interpretation. -/
+theorem evalWith_irrel {members : Signature} {M : Model P.old} {n : Nat}
+    (env : Fin n → M.primitives.Value)
+    (g : ACL2.Recursive.Call members M.primitives.Value → M.primitives.Value)
+    {p q : ACL2.Recursive.Call members M.primitives.Value → Prop}
+    (b : ACL2.Recursive.Body P.old members n) (hp : b.CallsSatisfy M env p)
+    (hq : b.CallsSatisfy M env q) :
+    b.evalWith M env (fun state (_ : p state) => g state) hp =
+      b.evalWith M env (fun state (_ : q state) => g state) hq :=
+  Proofs.Logic.ACL2.Translated.RecursiveLowering.evalWith_irrel P env g b hp hq
+
+end Soundness
 
 end Silmaril.Logic.ACL2.Translated.Recursive

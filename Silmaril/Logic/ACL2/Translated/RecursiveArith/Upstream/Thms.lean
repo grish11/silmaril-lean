@@ -9,6 +9,7 @@ public import Silmaril.Logic.ACL2.Standard.Objects.CdrSize
 import Silmaril.Logic.ACL2.OrdinalAdmission.Thms
 import Silmaril.Logic.ACL2.Recursive.Thms
 import Mathlib.Tactic.NormNum
+import Silmaril.Logic.ACL2.Translated.Recursive.Thms
 
 @[expose] public section
 
@@ -369,5 +370,51 @@ which is not an old term. ACL2 could not prove its measure conjecture. -/
 theorem nested_rejected :
     (lowerBody nestedMembers nestedB).isNone = true ∧ nestedAdmitted = false :=
   ⟨rfl, rfl⟩
+
+/-! The source equation again, from the generic lowering soundness theorem. -/
+
+/-- SIL-COUNT's interpretation satisfies the profile laws. CAR and EQUAL are not declared in its
+signature, so their laws hold vacuously. -/
+theorem countLaws : Translated.Recursive.Laws arithProfile interpretation oldModel.interpret where
+  consp _ _ := rfl
+  cdr _ _ := rfl
+  car declared _ := absurd declared (by decide)
+  eq _ _ := rfl
+  equal declared _ := absurd declared (by decide)
+  endp _ _ := rfl
+  plus _ hp _ := by cases hp; rfl
+
+theorem member_self {k : Nat} (f : members.Symbol k) : ∃ same : 1 = k, f = same ▸ self := by
+  have hk := memberArity f
+  subst hk
+  refine ⟨rfl, Subtype.ext ?_⟩
+  have h := f.property
+  change (if f.val = countName then some 1 else none) = some 1 at h
+  split at h
+  · assumption
+  · cases h
+
+/-- The member law, with the admitted interpretation as the member semantics. -/
+theorem countMember :
+    Translated.Recursive.MemberLaw interpretation (fun state => terminates.interpret state) := by
+  intro k f declared values
+  obtain ⟨same, rfl⟩ := member_self f
+  subst same
+  change countTotal (fun _ => values x0) = terminates.interpret ⟨1, self, values⟩
+  have eta : (fun _ => values x0) = values :=
+    funext fun i => congrArg values (Fin.ext (only_x0 i).symm)
+  rw [eta]
+  rfl
+
+/-- SIL-COUNT's source equation from `Translated.Recursive.lowerBodyWith_sound`: no per-definition
+correspondence proof is used, only the profile laws, the member law and admission's unfolding. -/
+theorem count_equation_generic (env : Fin countFormals.length → Object) :
+    countB.eval interpretation env = countTotal env := by
+  rw [← Translated.Recursive.lowerBodyWith_sound arithProfile interpretation oldModel.interpret
+    (fun state => terminates.interpret state) countLaws countMember env countB countLowered rfl]
+  change _ = terminates.interpret ⟨1, self, env⟩
+  rw [terminates.interpret_unfold ⟨1, self, env⟩]
+  exact Translated.Recursive.evalWith_irrel arithProfile (M := oldModel) env
+    (fun state => terminates.interpret state) countLowered _ _
 
 end Silmaril.Logic.ACL2.Translated.RecursiveArith.Upstream
