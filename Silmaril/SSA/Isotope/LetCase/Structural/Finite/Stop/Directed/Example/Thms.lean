@@ -15,6 +15,15 @@ import Silmaril.Proofs.SSA.Isotope.LetCase.Structural.Finite.Stop.DirectedExampl
 - `backward_not` and `backward_not_valid`: `right ⊑ left` is neither derivable
   nor valid. The right program may leave `hi` pending at the empty log, and the
   left program never does.
+
+Over one non-atomic slot `p : unit × (unit + unit)`, with the operand taken
+from the product and the branch from the sum:
+- `forwardP` and `forwardP_valid`: `leftP ⊑ rightP` natively and in the
+  ordered strong Elgot class. `forwardP_of_valid` recovers refinement from
+  validity, through the iff at every bound context;
+- `backwardP_not` and `backwardP_not_valid`: the reverse fails. At
+  `p = ((), inl ())` the right program runs `hi()` and the left program runs
+  `lo()`.
 -/
 
 public section
@@ -59,5 +68,34 @@ theorem backward_not_valid :
       (Ordered.embedTheory (dirTheory (Ψ := PEmpty) (S := U) (T := C2)))
       (Morphism.CaseIter.derivation dRight) (Morphism.CaseIter.derivation dLeft) :=
   fun h => backward_not ((refinement_iff_valid_atomic atomic_nil dRight dLeft).2 h)
+
+theorem forwardP :
+    Refinement false Γ₀ Q βp
+      (.let₂ (.bv 0) (.case (.bv 0) (.op .lo (.bv 2)) (.op .hi (.bv 2))))
+      (.let₂ (.bv 0) (.case (.bv 0) (.op .hi (.bv 2)) (.op .hi (.bv 2)))) C2 :=
+  forwardP_proof
+
+theorem forwardP_valid :
+    OrderedLocallySmallValidity false (Ordered.embedTheory (dirTheory (Ψ := PEmpty) (S := U) (T := C2)))
+      (Morphism.CaseIter.derivation dLeftP) (Morphism.CaseIter.derivation dRightP) :=
+  (refinement_iff_valid dLeftP dRightP).1 forwardP
+
+theorem forwardP_of_valid :
+    Refinement false Γ₀ Q βp
+      (.let₂ (.bv 0) (.case (.bv 0) (.op .lo (.bv 2)) (.op .hi (.bv 2))))
+      (.let₂ (.bv 0) (.case (.bv 0) (.op .hi (.bv 2)) (.op .hi (.bv 2)))) C2 :=
+  (refinement_iff_valid dLeftP dRightP).2 forwardP_valid
+
+theorem backwardP_not :
+    ¬ Refinement false Γ₀ Q βp
+      (.let₂ (.bv 0) (.case (.bv 0) (.op .hi (.bv 2)) (.op .hi (.bv 2))))
+      (.let₂ (.bv 0) (.case (.bv 0) (.op .lo (.bv 2)) (.op .hi (.bv 2)))) C2 :=
+  backwardP_not_proof
+
+theorem backwardP_not_valid :
+    ¬ OrderedLocallySmallValidity false
+      (Ordered.embedTheory (dirTheory (Ψ := PEmpty) (S := U) (T := C2)))
+      (Morphism.CaseIter.derivation dRightP) (Morphism.CaseIter.derivation dLeftP) :=
+  fun h => backwardP_not ((refinement_iff_valid dRightP dLeftP).2 h)
 
 end Silmaril.Isotope.LetCase.Structural.Finite.Stop.DirectedExample

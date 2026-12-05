@@ -30,10 +30,10 @@ primitive is answered as a request of itself. `hi` may also behave as `lo`
 - `not_refinement_reverse`: by soundness, native LetCase refinement over the
   directed theory does not derive the reverse.
 
-Conservativity at atomic bound contexts is proved separately: trace inclusion
-reflects native refinement there (`Finite.Stop.refinement_iff_valid_atomic`).
-Non-atomic contexts and arbitrary directed theories, with several
-inequalities or non-primitive sides, are not covered.
+Conservativity at every bound context is proved separately: trace inclusion
+reflects native refinement (`Finite.Stop.refinement_iff_valid`). Arbitrary
+directed theories, with several inequalities or non-primitive sides, are not
+covered.
 -/
 
 public section

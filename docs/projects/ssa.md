@@ -3674,23 +3674,28 @@ The continuation cannot jump back to its own label.
          model with `hi` also answering as `lo` satisfies the theory. It
          distinguishes the reverse, so the reverse is neither valid in the
          ordered Elgot class nor natively derivable;
-       - **ordered readback and conservativity at atomic contexts**
-         ([`refinement_iff_valid_atomic`](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/Directed/Thms.lean)).
-         At an atomic bound context, the empty one included, inclusion of
-         directed runs at the canonical environment reflects into native
-         refinement over `lo ⊑ hi`.
-         - Pending tags at the empty log identify heads. The left `lo` may
-           match a right `hi` at the same operand.
-         - The left head's own exchange cancels continuations, including
-           through `hi`'s `lo` alternative.
-         - Empty replies have no shape.
-         - Shape extensionality for refinement closes each slot.
-         Hence refinement over this theory is exactly validity in the ordered
-         strong Elgot class there. Regression: two requests with a branch,
-         forward valid and derivable, reverse neither.
+       - **ordered readback and conservativity at every bound context**
+         ([`refinement_iff_valid`, `refinement_iff_drun`](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/Directed/Thms.lean)).
+         At an atomic context, inclusion of directed runs at the canonical
+         environment reflects into native refinement over `lo ⊑ hi`:
+         - pending tags at the empty log identify heads, and a left `lo` may
+           match a right `hi` at the same operand;
+         - the left head's own exchange cancels continuations, including
+           through `hi`'s `lo` alternative;
+         - empty replies have no shape;
+         - shape extensionality for refinement closes each slot.
+         Any other context reduces to an atomic one, as in #6781. A non-atom
+         slot is exchanged to the newest position, which is a typed renaming
+         stable for the theory, so runs keep their exact labels. It is then
+         split by its shapes (empty, unit, sum, product, atom).
+         Refinement over this theory is exactly validity in the ordered
+         strong Elgot class. Regressions:
+         - two requests with a branch;
+         - a product slot `unit × (unit + unit)` supplying the operand and the
+           branch.
+         In both, the forward direction is valid and derivable, and the
+         reverse is neither.
        Still open:
-       - non-atomic bound contexts for `lo ⊑ hi`. These need refinement
-         versions of #6781's slot-exchange reduction;
        - arbitrary directed theories: several inequalities, non-primitive
          sides, or primitives of different types;
        - an iteration completion of the native ordered syntactic model, as
