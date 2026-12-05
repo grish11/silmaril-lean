@@ -1750,16 +1750,36 @@ writes survive. There is no destination to publish. The full finite run,
 including its result or fault state and event log, projects by
 `runClassInit_project`.
 
-`check-python-class-init.py` stages the hash-verified line-26 fixture
-through live prepare, body, new and init. The precise staged cutoff is
-`self.c = 3` (line 23 inside the hook). In stock CPython this is a write to
-the returned class's own type dictionary, not an item write to the
-prepared dictionary or a linked-instance attribute write. The class
-must retain its identity and all prior aliases must see the change; a
-replacement class or a write to the original namespace is not valid.
-Class-owned attribute stores are not enabled by this phase; the last
-init assertion and destination publication have not been reached. The
-complete class statement still rejects at line 26 in module entry.
+#### Bounded class-owned scalar attributes
+
+The existing attribute-store machine evaluates the RHS before reading
+its receiver. A checked class store then changes one live heap cell at
+the returned class's existing identity. Saved references compare stable
+creation metadata and resolve the current class-owned writes from that
+cell. The prepared dictionary is not that cell: subsequent writes to it
+and to the class-owned copy are independent. Replacing an owned entry
+keeps its position; a new entry appends. There is no public type-dict
+mapping proxy. `Class.storeOwnedAttribute_spec` proves that a successful
+store keeps the original alias live, does not allocate, and preserves
+every other cell. The store and read use the existing ordinary/finite
+mutation and operand correspondence.
+
+Admit at most 32 distinct written scalar fields on a metadata-bearing
+copy with exact `object` layout and ancestry, no class methods or hooks,
+and an actual live direct stock-`type` subclass metaclass with no extra
+members beyond the retained hooks. This excludes custom setattr, data
+descriptors, user bases, native layouts, non-scalar writes, slot names
+and `mro`. The check does not pretend to implement inherited lookup or
+shadowing for user bases. Reached writes survive a later failed
+assertion or an unsupported operation.
+
+`check-python-class-init.py` stages the hash-verified fixture through live
+prepare, body, new and **successful** init. It reaches `self.c = 3` and
+the following keyword assertion, and reads `c == 3` through the saved
+returned-class reference. The Lean test deliberately does not assign
+`C` or run the source `assert C.c == 3` as a module statement. The full
+class statement still rejects at line 26 in module entry; composing the
+phases and proving publication only after success remain separate.
 
 The body reuses the checked stock operands. Equality against a flat
 `tuple` display reads the left name, then evaluates the display's items
