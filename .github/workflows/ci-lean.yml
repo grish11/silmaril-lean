@@ -275,6 +275,13 @@ jobs:
       # The release suites write build/wasm-checks.json, which comes back for the artifact.
       - name: Build the Lake targets and run the checks they select, on prove
         if: env.CHECK_TARGETS != ''
+        # The prove client sends the paths `git diff --name-only` lists against its base, and
+        # rename detection lists only a renamed file's new path, so the worker kept the old one
+        # (#8198's PreGen/Run.lean). Without rename detection a rename is a deletion and an add.
+        env:
+          GIT_CONFIG_COUNT: "1"
+          GIT_CONFIG_KEY_0: diff.renames
+          GIT_CONFIG_VALUE_0: "false"
         run: |
           # The full suite runs its check groups four at a time, which splits check-runtime-core
           # (Makefile CHECK_GROUPS); scoped runs keep two.

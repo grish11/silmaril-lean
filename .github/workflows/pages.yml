@@ -80,6 +80,13 @@ jobs:
       # `docs/` tree (which the prove worker's Lake-only checkout does not carry). This runner
       # downloads no toolchain. The page's source links are pinned to the pushed commit.
       - name: Dump, check and write the database and the page, on prove
+        # The prove client sends the paths `git diff --name-only` lists against its base, and
+        # rename detection lists only a renamed file's new path, so the worker kept the old one
+        # (#8198's PreGen/Run.lean). Without rename detection a rename is a deletion and an add.
+        env:
+          GIT_CONFIG_COUNT: "1"
+          GIT_CONFIG_KEY_0: diff.renames
+          GIT_CONFIG_VALUE_0: "false"
         run: |
           hiloop-prove run --build Silmaril --build SilmarilLogicGraphData --build ProjectSelfTest --build SysVTvExample \
             --build CompilesToExamples --build wasm-pages --build elf-pages --build sqlelf-pages --out pages-site.tar.gz -- \
