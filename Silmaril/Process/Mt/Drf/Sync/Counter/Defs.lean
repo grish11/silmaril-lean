@@ -3,7 +3,7 @@ module
 public import Silmaril.Process.Mt.Drf.Sync.Defs
 
 /-!
-# Countermodels to `Task.drfSc` and `Task.drfScSync` (definitions)
+# Countermodels to `Task.drfSc`, `Task.drfScSync` and `Task.drfScPrim` (definitions)
 
 Two variants of one store-buffering process, run by threads `1` and `2` over a memory with one
 writable region `[0, 64)` and no backed bytes.
@@ -38,6 +38,15 @@ Two more processes refute `Drf/Sync`'s `Task.drfScSync`, each meeting all its pr
   going to pc `1`; there it loads address `10`, to pc `2` if it does not hold `1`, pc `3` if
   it does. Under `tso` both threads can end at pc `2` (store buffering through the ghost);
   under SC never.
+
+One more process refutes `Drf/Sync`'s `Task.drfScPrim`, meeting all its premises.
+
+* **Torn plain read** (`ty`): thread `1` takes the torn process's two-store step. Thread `2`
+  at pc `0` has one plain step, which loads addresses `10` and `11` and goes to pc `2`; it is
+  offered only while address `10` holds `1` and address `11` does not. There are no
+  primitives. Under `tso` the step runs between the two flushes; under SC the memory is never
+  half written, so it is never offered, and `Race` (which asks for both conflicting actions
+  to be offered in one SC-reachable configuration) never sees the conflict.
 -/
 
 @[expose] public section
@@ -161,5 +170,27 @@ def gxP : PrimTable Nat := fun p => if p = 0 then some spSet else none
 
 /-- The start of the ghost process: both threads at pc `0`, ghost `0`. -/
 def gxC0 : MtCfg Nat Nat sc.S := ⟨thf 0 0, m0, {}, 0, true, none⟩
+
+/-! ## The torn plain read -/
+
+/-- Thread `2`'s second load: one byte at address `11`. -/
+def ldEv11 : Event := ⟨.load, 11, 1, false⟩
+
+/-- The steps of the torn plain-read process: thread `1`'s two-store step of the torn
+process, and a plain step of thread `2` that loads addresses `10` and `11` and is offered only
+while address `10` holds `1` and address `11` does not. -/
+inductive TyStep : Nat → Nat → Memory → Unit → UOut Nat Unit → Prop
+  | store {m} (h10 : m.permits .write 10 = true) (h11 : m.permits .write 11 = true) :
+      TyStep 1 0 m () (.step 1 (some [stEv, stEv']) (set1 11 (set1 10 m)))
+  | peek {m} (h10 : Is1 m 10) (h11 : ¬ Is1 m 11) :
+      TyStep 2 0 m () (.step 2 (some [ldEv', ldEv11]) m)
+
+/-- The torn plain-read process's ISA. -/
+def ty : UIsa Unit where
+  St := Nat
+  step := TyStep
+
+/-- The torn plain-read process has no primitives. -/
+def tyP : PrimTable Unit := fun _ => none
 
 end Silmaril.Process.Mt.Sync.Counter

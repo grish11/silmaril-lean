@@ -7,6 +7,7 @@ import Silmaril.Proofs.Semantics.SparcTso.PomsetFootprint.Iso
 import Silmaril.Proofs.Semantics.SparcTso.PomsetFootprint.Shape
 import Silmaril.Proofs.Semantics.SparcTso.PomsetFootprint.Final
 import Silmaril.Proofs.Semantics.SparcTso.PomsetFootprint.EnvRight
+import Silmaril.Proofs.Semantics.SparcTso.PomsetFootprint.Cut
 public import Silmaril.Semantics.Pomset.Split.Thms
 public import Silmaril.Semantics.Pomset.Thms
 
@@ -32,6 +33,12 @@ Kavanagh–Brookes (arXiv:1711.00931v4) §3.4, Def. 3.4.
 * Every event of `P` occurs in `Λ` (`FP.mem`).
 * Prop. 3.6 for one component: `⟦P⟧_{E₀;Λ;E₁} = ⟦E₀⟧* ◁ ⟦P⟧_Λ ◁ ⟦E₁⟧*`
   (`pomsetFp_env_left`, `pomsetFp_env_right`, `pomsetFp_env`).
+* Footprints of sub-pomsets inside an ambient pomset: `FPR P S Λ s ↔ FP (P↾S) Λ' s`
+  for `Λ = Λ'.map (Slot.lift S)` (`FPR.iff_fp`).
+* Prop. 3.6: a proper cut gives `⟦P⟧_{Λ₁;Λ₂} = ⟦P↾D⟧_{Λ₁} ◁ ⟦P↾¬D⟧_{Λ₂}`
+  (`pomsetFp_cut`), and for nonempty `P₁`, `P₂`
+  `⟦P₁·P₂⟧_{E₀;Λ₁;E₁;Λ₂;E₂} = ⟦E₀⟧* ◁ ⟦P₁⟧_{Λ₁} ◁ ⟦E₁⟧* ◁ ⟦P₂⟧_{Λ₂} ◁ ⟦E₂⟧*`
+  (`pomsetFp_concat_env`).
 * Regressions: a buffered write and its flush, by `Seq`, and `δ ∥ δ`, by `Par`.
 
 Proofs are in `Silmaril.Proofs.Semantics.SparcTso.PomsetFootprint`.
@@ -196,6 +203,60 @@ theorem unit_mem_skip : ((BState.empty, BState.empty) : Footstep Loc Val) ∈
   change _ ∈ seqFp (seqFp unitFp unitFp) unitFp
   rw [seqFp_unitFp, unitFp_seqFp]
   rfl
+
+/-- `FPR` is Def. 3.4 for the sub-pomset `P↾S`, with environments in `Slot P`. -/
+theorem FPR.iff_fp {P : Pomset.{u} (Act Loc Val)} (S : P.E → Prop)
+    (Λ : List (Slot (P.induced S))) (s : Footstep Loc Val) :
+    FP (P.induced S) Λ s ↔ FPR P S (Λ.map (Slot.lift S)) s :=
+  Proofs.Semantics.SparcTso.PomsetFootprint.fp_iff_fpr S Λ s
+
+theorem FP.iff_fpr_top {P : Pomset.{u} (Act Loc Val)} (Λ : List (Slot P)) (s : Footstep Loc Val) :
+    FP P Λ s ↔ FPR P (fun _ => True) Λ s :=
+  Proofs.Semantics.SparcTso.PomsetFootprint.fp_iff_fpr_top Λ s
+
+/-- The cut lemma: for a proper cut `T` of `P↾S` and `Λ = Λ₁;Λ₂` with the `T`-events
+in `Λ₁` and the others in `Λ₂`, every footstep of `P↾S` splits along `T`. -/
+theorem FPR.cut {P : Pomset.{u} (Act Loc Val)} {S : P.E → Prop} {Λ : List (Slot P)}
+    {s : Footstep Loc Val} (h : FPR P S Λ s) (T : P.E → Prop) (hTS : ∀ a, T a → S a)
+    (hcut : ∀ a b, T a → S b → ¬ T b → P.lt a b) (hT : ∃ a, T a)
+    (hT' : ∃ b, S b ∧ ¬ T b) (Λ₁ Λ₂ : List (Slot P)) (hΛ : Λ = Λ₁ ++ Λ₂)
+    (hΛ₁ : ∀ a, .inl a ∈ Λ₁ → T a) (hΛ₂ : ∀ a, .inl a ∈ Λ₂ → ¬ T a) :
+    ∃ t₁ t₂, FPR P T Λ₁ t₁ ∧ FPR P (fun a => S a ∧ ¬ T a) Λ₂ t₂ ∧ SeqOk t₁ t₂ ∧
+      s = t₁.seq t₂ :=
+  Proofs.Semantics.SparcTso.PomsetFootprint.fpr_cut h T hTS hcut hT hT' Λ₁ Λ₂ hΛ hΛ₁ hΛ₂
+
+/-- Prop. 3.6 along a proper cut `D`: `⟦P⟧_{Λ₁;Λ₂} = ⟦P↾D⟧_{Λ₁} ◁ ⟦P↾¬D⟧_{Λ₂}`. -/
+theorem pomsetFp_cut (P : Pomset.{u} (Act Loc Val)) (D : P.E → Prop) (hD : IsCut P D)
+    (hp : Proper P D) (Λ₁ : List (Slot (P.induced D)))
+    (Λ₂ : List (Slot (P.induced fun e => ¬ D e))) :
+    pomsetFp P (Λ₁.map (Slot.lift D) ++ Λ₂.map (Slot.lift _)) =
+      seqFp (pomsetFp (P.induced D) Λ₁) (pomsetFp (P.induced fun e => ¬ D e) Λ₂) :=
+  Proofs.Semantics.SparcTso.PomsetFootprint.cut_eq P D hD hp Λ₁ Λ₂
+
+/-- Prop. 3.6 for `P₁ · P₂` with nonempty operands: `⟦P₁·P₂⟧_{Λ₁;Λ₂} = ⟦P₁⟧_{Λ₁} ◁ ⟦P₂⟧_{Λ₂}`. -/
+theorem pomsetFp_concat (P₁ P₂ : Pomset.{u} (Act Loc Val)) [Nonempty P₁.E] [Nonempty P₂.E]
+    (Λ₁ : List (Slot P₁)) (Λ₂ : List (Slot P₂)) :
+    pomsetFp (Pomset.concat P₁ P₂)
+        (Λ₁.map (Slot.inLeft (Q := P₂)) ++ Λ₂.map (Slot.inRight (Q := P₁))) =
+      seqFp (pomsetFp P₁ Λ₁) (pomsetFp P₂ Λ₂) :=
+  Proofs.Semantics.SparcTso.PomsetFootprint.concat_eq P₁ P₂ Λ₁ Λ₂
+
+/-- Prop. 3.6 with `n = 2`:
+`⟦P₁·P₂⟧_{E₀;Λ₁;E₁;Λ₂;E₂} = ⟦E₀⟧* ◁ ⟦P₁⟧_{Λ₁} ◁ ⟦E₁⟧* ◁ ⟦P₂⟧_{Λ₂} ◁ ⟦E₂⟧*`. -/
+theorem pomsetFp_concat_env (P₁ P₂ : Pomset.{u} (Act Loc Val)) [Nonempty P₁.E]
+    [Nonempty P₂.E] (E₀ E₁ E₂ : List (Loc × Val)) (Λ₁ : List (Slot P₁)) (Λ₂ : List (Slot P₂)) :
+    pomsetFp (Pomset.concat P₁ P₂) (E₀.map Sum.inr ++ Λ₁.map (Slot.inLeft (Q := P₂)) ++
+        E₁.map Sum.inr ++ Λ₂.map (Slot.inRight (Q := P₁)) ++ E₂.map Sum.inr) =
+      seqFp (seqFp (seqFp (seqFp (envFp E₀) (pomsetFp P₁ Λ₁)) (envFp E₁)) (pomsetFp P₂ Λ₂))
+        (envFp E₂) := by
+  have hl : E₀.map Sum.inr ++ Λ₁.map (Slot.inLeft (Q := P₂)) ++ E₁.map Sum.inr ++
+      Λ₂.map (Slot.inRight (Q := P₁)) ++ E₂.map Sum.inr =
+      E₀.map Sum.inr ++ ((Λ₁ ++ E₁.map Sum.inr).map (Slot.inLeft (Q := P₂)) ++
+        Λ₂.map (Slot.inRight (Q := P₁))) ++ E₂.map Sum.inr := by
+    simp only [List.map_append, List.map_map, List.append_assoc]
+    rfl
+  rw [hl, pomsetFp_env, pomsetFp_concat, pomsetFp_env_right]
+  simp only [seqFp_assoc]
 
 namespace PomsetFootprintExamples
 

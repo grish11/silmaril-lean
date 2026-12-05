@@ -1582,7 +1582,7 @@ explicit metaclass keywords, multi-base inheritance through a selected
 child metaclass, class mutation, calls to the resulting metaclass or
 classes with a linked metaclass, or the general metaclass protocol.
 
-### Retained `__prepare__` definition on a direct `type` subclass
+### Retained hook definitions on a direct `type` subclass
 
 Constructing the metaclass and using it are distinct. A module class over
 one live stock `type` name can define a single undecorated `__prepare__`
@@ -1598,12 +1598,27 @@ A live retained method is not a passive metaclass. Selecting it for a
 class, using it as a deeper `type` base, or calling the resulting
 metaclass remains unsupported. The method is not exposed as a general
 callable or descriptor, and neither its body nor stock `__prepare__`
-is run in its place. This admits the byte-exact prefix of
-`testclasses3.py` through the end of `__prepare__` (line 7). The next
-method starts at line 9 (`__new__`); the first longer complete prefix
-through line 10 and the full fixture still reject at `M2`. Multiple
-hooks, `__new__` wrapping/slots, custom keyword dispatch and prepared
-mappings remain unsupported.
+is run in its place.
+
+The class plan can also retain an ordered set of up to three distinct,
+undecorated `__prepare__`, `__new__` and `__init__` definitions, with
+checked scalar writes between them. Each is linked at its definition
+site without executing its body, with the same restrictions on captures,
+defaults and annotations. Only a live stock `type` base enables this
+plan. After the body, the retained `__new__` is installed as a private
+staticmethod wrapper around the raw function. The wrapper's identity is
+indexed by the owning class and is not the raw function's identity.
+`__prepare__` and `__init__` remain ordinary function bindings. No
+partially constructed class or wrapper is published on a failed body.
+
+The hash-verified `testclasses3.py` prefix is admitted through line 15,
+including the second definition. Line 16, the explicit
+`type.__new__(cls, name, bases, classdict)` call, remains outside the
+profile, so the full fixture still rejects at `M2`. Name-to-name body
+equality can compare two live linked classes only under stock `type`
+metaclasses; it does not dispatch a custom equality method. Deeper
+metaclass ancestry, slot invocation, custom keyword dispatch, prepared
+mappings and general descriptor access remain unsupported.
 
 The body reuses the checked stock operands. Equality against a flat
 `tuple` display reads the left name, then evaluates the display's items
