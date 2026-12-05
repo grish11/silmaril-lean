@@ -28,6 +28,9 @@ Checks, each failing the run:
 4. **Commutation of the reference.** `R_S == R_D`, except for the pairs listed in
    `REFERENCE_NONCOMMUTING` with the reason upstream's stitched output differs from its
    own specialized compile. A listed pair that commutes is stale and fails too.
+5. **Resource limits** (`LIMITS`): the reference accepts, with its truncation warning
+   exactly where expected; the candidate gives exactly its resource-exit line, or, for
+   the 13-input conjunction, accepts with the reference's stitched output.
 """
 import itertools
 import os
@@ -185,6 +188,63 @@ def first_line(r):
     return lines[0] if lines else ""
 
 
+# Resource limits. (name, source, reference warning or None, candidate's exact line or None
+# where it must accept, assignments compared where both accept). The reference accepts
+# all three: 13 independent guards past its 4096 runs with a truncation warning, a
+# 19-input conjunction (two runs) silently. The candidate's region-combination budget
+# (262144) and outcome cap (4096) are explicit resource exits, not upstream's run count:
+# the 13-input conjunction (8192 combinations, two outcomes) is explored and accepted.
+TRUNCATED = "Too many conditional configurations (over 4096); coverage was truncated."
+
+
+def conj(n):
+    vs = ", ".join(f"a{i}" for i in range(n))
+    return f"#[if(all({vs}))] {{ fn f() -> i32 {{ 1; }} }}\n"
+
+
+LIMITS = [
+    ("independent13", "".join(f"#[if(a{i})] {{ fn f{i}() {{}} }}\n" for i in range(13)), TRUNCATED,
+     "unsupported (module): more than 4096 distinct guard outcomes (4097 found before stopping); "
+     "not explored (resource exit, module lane)", []),
+    ("conjunction19", conj(19), None,
+     "unsupported (module): 524288 region combinations exceed the enumeration budget of 262144 "
+     "(resource exit, module lane)", []),
+    ("conjunction13", conj(13), None, None,
+     [{f"a{i}": True for i in range(13)}, {f"a{i}": i != 5 for i in range(13)}]),
+]
+
+
+def limits(wax, wasm_tools, cand, fail):
+    for name, src, warning, want, rhos in LIMITS:
+        with tempfile.TemporaryDirectory() as d:
+            path = f"{d}/{name}.wax"
+            with open(path, "w") as f:
+                f.write(src)
+            rr, r_w = compile_wat(wax, path, ["-f", "wat", "--unfold"], d, "rw")
+            cr, c_w = compile_wat(cand, path, ["-f", "wat"], d, "cw")
+            warned = TRUNCATED in rr.stdout + rr.stderr
+            if rr.returncode != 0:
+                fail(f"{name}: the reference rejects: {first_line(rr)}")
+            elif warned != (warning is not None):
+                fail(f"{name}: reference truncation warning {'present' if warned else 'absent'}, "
+                     f"expected {'present' if warning else 'absent'}")
+            elif want is not None:
+                if cr.returncode == 0 or first_line(cr) != want:
+                    fail(f"{name}: expected exactly {want!r}, got exit {cr.returncode}: {first_line(cr)!r}")
+                else:
+                    print(f"{name}: reference accepts ({'warns' if warned else 'no warning'}); "
+                          "candidate resource exit (expected)")
+            elif cr.returncode != 0:
+                fail(f"{name}: the candidate rejects: {first_line(cr)!r}")
+            else:
+                for rho in rhos:
+                    n_r = normalize(wasm_tools, stitched(r_w, rho), d)
+                    n_c = normalize(wasm_tools, stitched(c_w, rho), d)
+                    if n_r is None or n_r != n_c:
+                        fail(f"{name}: stitched outputs differ under {rho}")
+                print(f"{name}: both accept; stitched outputs agree under {len(rhos)} assignments")
+
+
 def main():
     wax, wasm_tools, cand = sys.argv[1:4]
     ok = True
@@ -264,6 +324,7 @@ def main():
                         print(f"{fx} [{key}]: stitched outputs agree; -D outputs agree")
                 else:
                     print(f"{fx} [{key}]: -D outputs agree")
+    limits(wax, wasm_tools, cand, fail)
     for k in set(REFERENCE_NONCOMMUTING) - seen_noncommuting:
         fail(f"{k}: REFERENCE_NONCOMMUTING entry not exercised")
     sys.exit(0 if ok else 1)
