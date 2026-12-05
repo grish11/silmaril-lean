@@ -341,6 +341,44 @@ def checkStitched (o : Options) (m : Module Loc) (vars : Conditions.Vars)
     | .invalid msg => throw (.typing s!"in a configuration of the conditionals: {msg}")
     | .outOfScope msg => throw (.unsupported "T5" s!"not validated: {msg}")
 
+/-- The names a module declares (functions, globals, tags, memories, tables, segments,
+types and aliases, imported ones included), with conditional branches flattened. -/
+partial def declaredNames (m : Module Loc) : List String :=
+  m.flatMap fun f => match f.desc with
+    | .func n .. | .global n .. | .tag n .. | .memory n .. | .table n .. | .elem n .. => [n.desc]
+    | .data (some n) .. => [n.desc]
+    | .typeAlias n _ => [n.desc]
+    | .type_ r => r.map (·.desc.1.desc)
+    | .import_ _ d => [d.desc.id.desc]
+    | .importGroup _ ds => ds.map (·.desc.id.desc)
+    | .conditional _ th el => declaredNames th.desc ++ ((el.map (declaredNames ·.desc)).getD [])
+    | _ => []
+
+/-- Whether the combined lowering is known to stitch as upstream does, so that its
+failure in a configuration is upstream's rejection. Upstream lowers each branch in the
+run that owns it and the code outside branches in the primary run (`Cond_plan`); the
+combined lowering here approximates that with branch scopes and a then-first union
+(`Lower.branchScope`). The two agree when no name is declared twice, or when the only
+conditional field is a single top-level one whose then-branch the primary run takes
+(its condition holds in some configuration) and there is no statement-level
+conditional: the code outside it is then typed with the then-branch's declarations, and
+each branch with its own. Otherwise (correlated sibling guards, statement guards in
+shared code, an inconsistent then-branch) the stitching may differ from upstream's. -/
+def stitchingMatches (m : Module Loc) (vars : Conditions.Vars) (configs : List Conditions.Config) : Bool :=
+  let names := declaredNames m
+  let dup := names.any fun n => (names.filter (· == n)).length > 1
+  if !dup then true else
+  let conditionals := m.filterMap fun f => match f.desc with
+    | .conditional c th el => some (c, th, el)
+    | _ => none
+  match conditionals with
+  | [(c, th, el)] =>
+    (bodyConds m).isEmpty &&
+      !(th.desc.any (·.desc matches .conditional ..)) &&
+      !((el.map (·.desc.any (·.desc matches .conditional ..))).getD false) &&
+      configs.any (Conditions.eval vars · c)
+  | _ => false
+
 /-- A module with open conditionals: every configuration type-checked, the combined
 lowering, and that output validated in every configuration. -/
 def lowerConditional (o : Options) (m : Module Loc) : Except Error Text.Module := do
@@ -356,7 +394,14 @@ def lowerConditional (o : Options) (m : Module Loc) : Except Error Text.Module :
       | .typing msg => throw (.unsupported "module"
           s!"combined conditional lowering failed after each configuration type-checked: {msg} (module lane)")
       | e => throw e
-  checkStitched o m vars configs t
+  -- A configuration where the stitched output is invalid is upstream's rejection only
+  -- when this stitching is known to be upstream's (`stitchingMatches`).
+  match checkStitched o m vars configs t with
+  | .error (.typing msg) =>
+    if stitchingMatches m vars configs then throw (.typing msg)
+    else throw (.unsupported "module"
+      s!"the combined output is invalid in a configuration ({msg}), and its stitching may differ from upstream's owner runs; not decided (module lane)")
+  | r => r
   return t
 
 /-- **Wax bytes → WebAssembly binary.** -/

@@ -475,8 +475,9 @@ def typeInfo (types : List (String × SubType)) : TypeInfo :=
       | _ => none }
 
 /-- A branch's own declarations first: its type definitions (and their recursion
-groups), aliases, function signatures and tags shadow those of other branches while it
-is lowered. -/
+groups), aliases, function signatures, tags, memories, tables and element segments
+shadow those of other branches while it is lowered. This approximates upstream's owner
+runs; `Pipeline.stitchingMatches` decides when the approximation is exact. -/
 def branchScope (types : List (String × SubType)) (fs : List (Located (ModuleField Loc)))
     (env : ModuleEnv) : Except String ModuleEnv := do
   let groups := fs.filterMap fun f => match f.desc with | .type_ r => some r | _ => none
@@ -485,15 +486,23 @@ def branchScope (types : List (String × SubType)) (fs : List (Located (ModuleFi
   let mut aliases := []
   let mut functions := []
   let mut tags := []
+  let mut memories := []
+  let mut tables := []
+  let mut elems := []
   for f in fs do
     match f.desc with
     | .typeAlias n t => aliases := aliases ++ [(n.desc, t)]
     | .func n typ sign _ _ => functions := functions ++ [(n.desc, sigOf (← funcSigOf types typ sign))]
     | .tag n typ sign _ => tags := tags ++ [(n.desc, ← funcSigOf types typ sign)]
+    | .memory n a _ p sh _ _ => memories := memories ++ [(n.desc, a, p, sh)]
+    | .table n a rt _ _ _ => tables := tables ++ [(n.desc, a, rt)]
+    | .elem n rt _ _ _ => elems := elems ++ [(n.desc, rt)]
     | _ => pure ()
   return { env with aliases := aliases ++ env.aliases, functions := functions ++ env.functions
                     tags := tags ++ env.tags, types := ownTypes ++ env.types
-                    recGroups := groups.map (·.map (·.desc.1.desc)) ++ env.recGroups }
+                    recGroups := groups.map (·.map (·.desc.1.desc)) ++ env.recGroups
+                    memories := memories ++ env.memories, tables := tables ++ env.tables
+                    elems := elems ++ env.elems }
 
 /-- The fixed context of the field loop. -/
 structure FieldCtx where

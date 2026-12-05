@@ -391,6 +391,44 @@ def dupAt (src : String) (msg : String) : Bool :=
   "type ft = fn(a: i32, b: i32) -> i32;\nfn f(a: i32, b: i32) -> i32 { a; }\n").toUTF8).toOption.isSome
 #guard (compile {} "type ft = fn(i32, i32) -> i32;\ntag t(i32, i32);\n".toUTF8).toOption.isSome
 
+-- Owner-run stitching. Upstream takes each branch's declarations from the run that owns
+-- it; our lowering approximates this with branch-scoped declarations. A failure of the
+-- stitched output is a decisive type error only where the approximation provably matches
+-- (`stitchingMatches`); otherwise the module is unsupported. Upstream v0.3.0 accepts all
+-- three sources below (with and without `-D q`).
+def unsupportedModule : Except Error String → Bool
+  | .error (.unsupported "module" _) => true
+  | _ => false
+-- `h` typed differently under complementary guards, used by correlated sibling guards.
+def ownerSiblings : String :=
+  "#[if(p)] { fn h() -> i64 { 1; } }\n#[else] { fn h() -> i32 { 1; } }\n" ++
+  "#[export = \"f\"]\nfn f() { #[if(p)] { _ = h() + 1; } #[else] { _ = h() + 1; } }\n"
+-- An inner branch selecting `h` through an earlier condition.
+def ownerInner : String :=
+  "#[if(p)] { fn h() -> i64 { 1; } }\n#[else] { fn h() -> i32 { 1; } }\n" ++
+  "#[if(q)] { #[export = \"f\"] fn f() { #[if(not(p))] { _ = h() + 1; } } }\n"
+-- The preferred then-branch is inconsistent, so the primary run takes the else branch.
+def ownerInconsistent : String :=
+  "#[if(all(p, not(p)))] { fn h() -> i64 { 1; } }\n#[else] { fn h() -> i32 { 1; } }\n" ++
+  "#[export = \"f\"]\nfn f() -> i32 { h() + 1; }\n"
+#guard [ownerSiblings, ownerInner, ownerInconsistent].all fun src =>
+  [({} : Options), { defines := [("q", .bool true)] }].all fun o =>
+    unsupportedModule (compileWat o .wax src.toUTF8)
+-- Fully defined, each source is a plain single configuration and compiles.
+#guard [ownerSiblings, ownerInner, ownerInconsistent].all fun src =>
+  [true, false].all fun b =>
+    (compileWat { defines := [("p", .bool b), ("q", .bool true)] } .plain src.toUTF8).toOption.isSome
+-- A single top-level conditional: the stitching matches, so a configuration's type error
+-- is decisive (upstream rejects too).
+def memoryBranches : String :=
+  "#[if(p)] { memory m: i64 [1]; }\n#[else] { memory m: i32 [1]; }\n"
+#guard match compileWat {} .wax (memoryBranches ++ "#[export = \"f\"]\nfn f() -> i32 { m.size(); }\n").toUTF8 with
+  | .error (.typing _) => true
+  | _ => false
+-- Branch-local memories shadow those of the other branch.
+#guard (compileWat {} .wax ("#[if(p)] { memory m: i64 [1]; fn g() -> i64 { m.size(); } }\n" ++
+  "#[else] { memory m: i32 [1]; fn g() -> i32 { m.size(); } }\n").toUTF8).toOption.isSome
+
 -- A synthetic annotation-erasure regression for `compileDecomp`, not a decompiler round
 -- trip: a parsed module is given a width claim on every node, and once the claims are
 -- erased (contract v2) it compiles to the same bytes as its source.
