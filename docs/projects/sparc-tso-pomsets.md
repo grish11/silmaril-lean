@@ -295,8 +295,14 @@ open.
     footprint steps (`fpRun_of_pt`). The converse holds for reads, buffer writes and
     `δ` (`threadStep_of_fpStep`), and fails for global writes
     (`write_fpStep_not_threadStep`): the footprint keeps no FIFO order across
-    locations. Open: membership in `Exec(P)` (#7800), which needs the chain
-    decomposition of `⟦P⟧_Λ` (Cor. 3.7) and a finite restriction of `encode`.
+    locations.
+  * Executions, chain slice. `encodeOn D` restricts `encode` to a finite set of
+    locations. A single-thread machine run from and to an empty buffer of a chain
+    pomset's events is in `Exec(P)` (`mem_exec_of_threadRun`, via `FP.of_chain`), and
+    linear `P_TSO` pomsets of commands without `∥` execute under `ReadsShared`
+    (`mem_exec_of_ptso`; checked for `x := 1`, `store_mem_exec`). Open: non-linear
+    pomsets (expression fork/join, `∥`), and any converse from `Exec(P)` to machine
+    runs, which the compressed buffer state cannot justify stepwise.
   * Not covered: fences (`FCmd` of §3.5 is not bridged), locked RMW and byte-granular `XState`,
     and infinite executions.
 * **Axiomatic x86-TSO.** `Silmaril.X86.MemoryModel.Axiomatic` uses `rf`/`co`
