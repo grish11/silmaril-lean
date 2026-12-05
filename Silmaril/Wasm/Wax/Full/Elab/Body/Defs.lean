@@ -179,8 +179,12 @@ def elabDescWith (cfg : Config) (ei : Instr Loc → ElabM TypedInstr)
     --   it (a missing `#[else]` initializes nothing);
     -- * labels and the inference store are shared: branches to outer labels and type
     --   constraints from either branch hold afterwards.
-    -- The stack after the statement is the branches' exit stacks, joined; branches
-    -- that disagree on its height are not lowered yet.
+    -- The stack after the statement is the falling-through exits' stacks, joined (a
+    -- single falling-through exit is taken as is). When two falling-through exits have
+    -- unequal heights: in owner mode, the exit of the side the current run selects
+    -- (`ModuleEnv.selection`); otherwise, or when the run does not reach the statement,
+    -- not lowered yet. Equal heights with different types are joined (`joinCells`),
+    -- which fails for incompatible types: branches are not typed per owner run here.
     let start ← get
     let entry := start.blockArgs
     modify fun s => { s with blockArgs := #[] }
@@ -204,8 +208,9 @@ def elabDescWith (cfg : Config) (ei : Instr Loc → ElabM TypedInstr)
        | some (_, sb, rb, ini) => if rb then [(sb, ini)] else []
        | none => [(entry, [])])
     -- With owner scopes, a run types the code after the statement along its own path, as
-    -- upstream does: when the exits' heights differ, the stack is the exit of the side
-    -- the current run selects, if that side falls through.
+    -- upstream does. Consulted only when two falling-through exits have unequal heights;
+    -- a side that does not fall through is not among the exits, so it never reaches
+    -- here (with one falling-through exit, that exit is taken as before).
     let sel := (← read).selection loc
     let selected : Option (Array Cell) :=
       if cfg.branchEnv.isNone then none else

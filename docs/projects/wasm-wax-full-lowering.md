@@ -737,8 +737,11 @@ The full compiler does the same for module-level and statement-level conditional
   stacks of different heights, the code after it continues with the exit stack of the
   side the current run selects (`ModuleEnv.selection`, set to the primary run's
   decisions outside branches and to the owner's inside them). That is how upstream types
-  each run along its own path. If the selected side does not fall through, or the run
-  does not reach the conditional, it stays unsupported. Against `wax` v0.3.0,
+  each run along its own path. The selection is consulted only when two
+  falling-through exits have unequal heights. A side that does not fall through is not
+  among the exits: with one falling-through exit, that exit is taken, as before this
+  change. Unequal heights stay unsupported where the current run does not reach the
+  conditional, and outside owner mode. Against `wax` v0.3.0,
   `cond/owner/height`, `height_consume` (a hole consuming the value afterwards),
   `height_later` (a later guard consuming both values) and `height_nested` became
   comparisons, with upstream's tokens in order. They were unsupported before.
@@ -747,7 +750,16 @@ The full compiler does the same for module-level and statement-level conditional
   from the stack, locals and definite-initialization state the elaboration reached
   along the current scope's path. That is not necessarily its owner run's. Branches
   also keep the function's globals. Only the module environment and the continuation's
-  stack follow the owner.
+  stack follow the owner. The exact remaining gaps, each pinned in `stitch.py` as unsupported while
+  the reference accepts:
+  - `stack_consumer`: a consumer owned by the non-primary run needs that run's entry
+    stack (an `i64`, so upstream emits `i64.add`). It is elaborated from the primary
+    path's two `i32`s, and the combined output is invalid (reported undecided).
+  - `stack_eqtype`: falling-through exits of equal height but different types (`i32`
+    under `a`, `i64` otherwise). The exits are joined, which fails ("the branches of
+    this construct have different types"); upstream types each run on its own.
+
+  Neither gives a wrong output. Per-run replay of stack and local state is not claimed.
 
   `Pipeline.ownerScopes?` uses the plan only where it is modelled:
   every variable boolean, conditionals only at field level, in function bodies and in
@@ -984,7 +996,7 @@ These forms are reported as unsupported, never approximated:
   type-checked (below; observed with contradictory guards).
 
 **Stitched selection against specialization** (`tests/wax-full/text/stitch.py`, run by
-`make check` with the pinned reference and `wasm-tools`). It runs twenty-three small
+`make check` with the pinned reference and `wasm-tools`). It runs twenty-five small
 fixtures in `tests/wax-full/text/cond/owner/` with boolean guards. For every full
 assignment ρ, the script resolves each compiler's guarded Wax WAT under ρ (expanding
 type aliases, as `--desugar` does) and normalizes it through
@@ -1017,7 +1029,7 @@ A fake `wasm-tools` checks that a successful but empty or whitespace-only
 `wasm-tools print` is a normalization failure. These tests need no pinned binary.
 Where the pinned `wasm-tools` is fetched, a real normalization error (an invalid
 module) is checked too. The results:
-- **The reference commutes on 49 of the 50 assignments** of the twenty-one fixtures it
+- **The reference commutes on 53 of the 54 assignments** of the twenty-three fixtures it
   accepts without `-D`: its stitched output, resolved, equals its `-D` compile. This is
   an observation on these fixtures, not a property of Wax or of upstream in general.
   The exception is listed with its reason in `REFERENCE_NONCOMMUTING`:
@@ -1032,9 +1044,9 @@ module) is checked too. The results:
   skipped. The scanner is fixture-scoped, and block comments `(; ;)` are not supported. That includes the dead
   branches no resolved configuration shows. A difference fails unless pinned in
   `UNRESOLVED_TOKEN_EXCEPTIONS`, which is empty.
-- **One fixture the reference accepts is pinned as unsupported** (`EXPECT_UNSUPPORTED`):
+- **Three fixtures the reference accepts are pinned as unsupported** (`EXPECT_UNSUPPORTED`):
   `primary_then`, refused by the acceptance guard where upstream does not commute
-  (above). The owner stacks made the stack-height fixtures comparisons, and the
+  (above), and the two per-run stack gaps `stack_consumer` and `stack_eqtype`. The owner stacks made the stack-height fixtures comparisons, and the
   owner-globals change did the same for the imported-global gap. The owner plan's `Body` items made correlated siblings and the inner
   branch comparisons. The field-level owner plan earlier did the same for a separate
   guarded use, an
