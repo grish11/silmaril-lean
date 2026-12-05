@@ -1727,11 +1727,39 @@ failures, returned values and event logs.
 `check-python-prepared-class.py` stages the byte-exact fixture prefix
 through live prepare, body and live custom new. The returned class needs
 init; it does not yet have `c`. `check-python-class-new.py` checks focused
-slot, failure, alias and refusal controls. The full statement still
-rejects at line 26: module entry does not compose these phases, and the
-next dispatch boundary is the returned object's `tp_init` with the same
-name, bases, dictionary and original keywords. The retained init body
-must support `self.c = 3` and finish successfully before publication.
+slot, failure, alias and refusal controls.
+
+#### Returned-object `__init__`
+
+`ClassInit.run` takes a successful allocation return and the saved
+class-call operands. Known foreign stock scalars skip init without any
+lookup or collector allocation. For a live class with the exact selected
+metaclass, it checks that actual metaclass's own retained ordinary
+`__init__`. This is special-method lookup: it does not read
+`returned.__init__` through ordinary class attribute lookup, or use the
+current global binding of the metaclass name. Binding supplies the
+returned class itself once, the original name and empty bases, the same
+prepared dictionary, and an independent collector from the original
+ordered keywords where declared. Inherited/fallback init and broader
+return routes are refused.
+
+The normal call machine runs the function. `None` leaves the original
+allocation result unchanged; a known non-`None` type gives CPython's
+initializer return error. Earlier body errors take priority and reached
+writes survive. There is no destination to publish. The full finite run,
+including its result or fault state and event log, projects by
+`runClassInit_project`.
+
+`check-python-class-init.py` stages the hash-verified line-26 fixture
+through live prepare, body, new and init. The precise staged cutoff is
+`self.c = 3` (line 23 inside the hook). In stock CPython this is a write to
+the returned class's own type dictionary, not an item write to the
+prepared dictionary or a linked-instance attribute write. The class
+must retain its identity and all prior aliases must see the change; a
+replacement class or a write to the original namespace is not valid.
+Class-owned attribute stores are not enabled by this phase; the last
+init assertion and destination publication have not been reached. The
+complete class statement still rejects at line 26 in module entry.
 
 The body reuses the checked stock operands. Equality against a flat
 `tuple` display reads the left name, then evaluates the display's items

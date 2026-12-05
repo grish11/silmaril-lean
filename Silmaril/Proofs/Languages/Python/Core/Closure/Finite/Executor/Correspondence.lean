@@ -1223,6 +1223,41 @@ theorem runClassNew_project {layout : Layout} (rows : CodeRows) (globals : Globa
     exact congrArg (settle input)
       (runPrefixWith_project rows globals .stock fuel (.running ⟨reached, frame⟩ (invocation.body layout) []))
 
+open Silmaril.Languages.Python.Core.Closure.Executor.ClassInit in
+private theorem classInitInvocation_project (rows : CodeRows) (input : Input) (receiver : Value)
+    (heap : HeapTable) :
+    Try.mapReached HeapTable.project (prepareWith preparation rows.project input receiver heap) =
+      prepareWith Preparation.ordinary rows.project input receiver heap.project := by
+  have hfinite : preparation.project heap = heap.project := rfl
+  have hordinary : Preparation.ordinary.project heap.project = heap.project := rfl
+  cases h : bind rows.project heap.project input receiver with
+  | error => simp [prepareWith, hfinite, hordinary, h, Try.mapReached]
+  | ok hook =>
+    cases hook with
+    | none => simp [prepareWith, hfinite, hordinary, h, Try.mapReached]
+    | some hook =>
+      simp only [prepareWith, hfinite, hordinary, h]
+      split
+      · exact congrArg (EStateM.Result.ok (ε := Failure) _) (allocate_project heap _)
+      · rfl
+
+open Silmaril.Languages.Python.Core.Closure.Executor.ClassInit in
+theorem runClassInit_project {layout : Layout} (rows : CodeRows) (globals : GlobalLookup)
+    (frame : Frame layout) (input : Input) (receiver : Value) (fuel : Nat) (heap : HeapTable) :
+    runClassInit rows globals frame input receiver fuel heap =
+      Silmaril.Languages.Python.Core.Closure.Executor.ClassInit.run rows.project globals frame input receiver fuel heap.project := by
+  simp only [runClassInit, Silmaril.Languages.Python.Core.Closure.Executor.ClassInit.run,
+    ← classInitInvocation_project rows input receiver heap]
+  cases prepareWith preparation rows.project input receiver heap with
+  | error => rfl
+  | ok candidate reached =>
+    cases candidate with
+    | none => rfl
+    | some invocation =>
+      simp only [Try.mapReached]
+      exact congrArg (Silmaril.Languages.Python.Core.Closure.Executor.ClassInit.settle receiver)
+        (runPrefixWith_project rows globals .stock fuel (.running ⟨reached, frame⟩ (invocation.body layout) []))
+
 theorem runPrefixIn_project (rows : CodeRows) (globals : GlobalLookup) (fuel : Nat) (source : State) :
     let next := runPrefixIn rows globals fuel source
     (next.1, next.2.project) = coreRunPrefix rows.project globals fuel source.project :=
