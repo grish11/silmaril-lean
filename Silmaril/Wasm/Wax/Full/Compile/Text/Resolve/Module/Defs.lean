@@ -195,9 +195,20 @@ def zeroConst (a : AddressType) : BInstr :=
 
 /-! ## The module -/
 
+/-- The type uses of the defined functions, in order. -/
+def funcDecls (fields : List Target.Text.ModuleField) : List TTypeUse :=
+  fields.filterMap fun | .func _ tu .. => some tu | _ => none
+
+/-- The function section: each declaration's type use, resolved in order. -/
+def resolveDecls (env : Env) (tus : List TTypeUse) : MM (List Nat) := tus.mapM (typeUse env)
+
+/-- The module after `Declare_refs` (when enabled). -/
+def prepared (opts : Options) (m : Target.Text.Module) : Target.Text.Module :=
+  if opts.declareRefs then declareRefs m else m
+
 /-- `Text_to_binary.module_`: a text module to the target output. -/
 def module_ (opts : Options := {}) (m0 : Target.Text.Module) : Except String Output := do
-  let m := if opts.declareRefs then declareRefs m0 else m0
+  let m := prepared opts m0
   let fields := m.fields
   let env ← spaces fields
   let (explicit, funcTys, eligible) ← explicitTypes env fields
@@ -209,12 +220,11 @@ def module_ (opts : Options := {}) (m0 : Target.Text.Module) : Except String Out
     | .importGroup2 mod d items => items.map fun nm => (mod, nm, d)
     | _ => []
   let numFuncImports := (imports.filter fun (_, _, d) => textKind d == .func).length
-  let run : MM Output := do
-    -- Imports, then function declarations.
-    let imps ← imports.mapM fun (mod, nm, d) => do
-      pure ({ «module» := mod, name := nm, desc := ← importDesc env d } : Target.Import)
-    let funcDecls := fields.filterMap fun | .func _ tu .. => some tu | _ => none
-    let functions ← funcDecls.mapM (typeUse env)
+  -- Imports, then function declarations; then everything else.
+  let (imps, st1) ← (imports.mapM fun (mod, nm, d) => do
+      pure ({ «module» := mod, name := nm, desc := ← importDesc env d } : Target.Import)).run st0
+  let (functions, st2) ← (resolveDecls env (funcDecls fields)).run st1
+  let rest : MM Output := do
     -- Bodies.
     let defs := fields.filterMap fun
       | .func _ tu locals body _ prio => some (tu, locals, body, prio) | _ => none
@@ -348,6 +358,8 @@ def module_ (opts : Options := {}) (m0 : Target.Text.Module) : Except String Out
         memories := named env.memories, data := named env.datas, elem := named env.elems }
     pure { payload, metadata := { names, targetFeatures := features, code := codeMd },
            encoding := { importGroups := groups } }
-  (run.run st0).map (·.1)
+  let (o, _) ← rest.run st2
+  -- The function section is exactly the resolved declarations (`module_functions`).
+  pure { o with payload := { o.payload with functions } }
 
 end Silmaril.Wasm.Wax.Full.Resolve

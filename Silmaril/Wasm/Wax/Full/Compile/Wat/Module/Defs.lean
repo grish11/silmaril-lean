@@ -16,13 +16,18 @@ public import Silmaril.Wasm.Wax.Full.Compile.Text.DeclareRefs.Defs
 There are two output modes:
 * `Mode.wax` prints what upstream prints, Wax extensions included: `(@type $a)` uses and
   definitions, `(@feature …)`, `(@string …)` and `(@if …)`.
-* `Mode.plain` prints standard WAT, with no Wax-only syntax, as `wax --desugar` does.
-  Aliases are expanded (`Aliases.expand`), and functions referenced only from bodies are
-  declared (`Resolve.declareRefs`), which strict reference validation requires. `(@feature …)` is dropped; it changes only the `target_features`
-  custom section. `(@string …)` and `(@if …)`, which plain WAT cannot express without
-  resolving them, are errors. The `(@metadata.code.…)` annotations are kept: they are the
-  branch-hinting and compilation-hints proposals' own text format, which standard
-  readers accept or ignore.
+* `Mode.plain` prints the module without Wax-only syntax, as `wax --desugar` does:
+  - aliases are expanded (`Aliases.expand`);
+  - functions referenced only from bodies are declared (`Resolve.declareRefs`), which
+    strict reference validation requires;
+  - `(@feature …)` is dropped; it changes only the `target_features` custom section;
+  - `(@string …)` and `(@if …)` are errors.
+
+  This is not, in general, WebAssembly 3.0 Core WAT. It uses the text syntax of every
+  post-3.0 proposal the module uses, and of compact imports. It keeps the
+  `(@metadata.code.…)` annotations, which a Core 3.0 reader treats as whitespace and a
+  hint-aware reader turns into custom sections. `Wat.Plain.plainProfile` computes those
+  requirements for each module.
 
 Both modes print type uses as written: an explicit `(type $t)` stays, and an inline
 signature stays inline. Hints stay on their instructions.
@@ -143,6 +148,27 @@ def recLines (d : Nat) (r : Target.RecType TIdx String) : List Line :=
     if 2 * d + one.length ≤ margin then [⟨d, one⟩]
     else [⟨d, "(rec"⟩] ++ l.flatMap (fun (n, s) => subTypeLines (d + 1) n s) ++ [⟨d, ")"⟩]
 
+/-- Lines joined on one line, as upstream lays out fields inside a `(@if …)` clause
+(compact layout): items separated by a space, none before a closing parenthesis. -/
+def inlineText (ls : List Line) : String :=
+  ls.foldl (fun acc l =>
+    if acc.isEmpty then l.text
+    else if l.text.startsWith ")" then acc ++ l.text
+    else acc ++ " " ++ l.text) ""
+
+/-- A `(@then …)` or `(@else …)` clause on one line. -/
+def clause (head : String) (fields : List Line) : Except String String :=
+  pure ("(" ++ head ++ String.join ((groupFields fields).map (" " ++ ·)) ++ ")")
+where
+  /-- Split depth-0 lines into fields (a field starts at depth 0). -/
+  groupFields (ls : List Line) : List String :=
+    let groups := ls.foldl (fun (acc : List (List Line)) l =>
+      if l.depth = 0 && !l.text.startsWith ")" then acc ++ [[l]]
+      else match acc.getLast? with
+        | some g => acc.dropLast ++ [g ++ [l]]
+        | none => [[l]]) []
+    groups.map inlineText
+
 /-- The lines of one module field at depth `d`. -/
 def fieldLines (mode : Mode) (d : Nat) : ModuleField → Except String (List Line)
   | .types r => pure (recLines d r)
@@ -208,13 +234,11 @@ def fieldLines (mode : Mode) (d : Nat) : ModuleField → Except String (List Lin
   | .moduleIf c th el =>
     if mode = .plain then throw "(@if …) has no plain WAT form; specialize it first"
     else do
-      let thenLines ← fieldsLines mode (d + 2) th
+      let thenLine ← clause "@then" (← fieldsLines mode 0 th)
       let elseLines ← match el with
         | none => pure []
-        | some fs => do
-          pure ([⟨d + 1, "(@else"⟩] ++ (← fieldsLines mode (d + 2) fs) ++ [⟨d + 1, ")"⟩])
-      pure ([⟨d, "(@if " ++ cond c⟩, ⟨d + 1, "(@then"⟩] ++ thenLines ++ [⟨d + 1, ")"⟩] ++
-        elseLines ++ [⟨d, ")"⟩])
+        | some fs => do pure [⟨d + 1, ← clause "@else" (← fieldsLines mode 0 fs)⟩]
+      pure ([⟨d, "(@if " ++ cond c⟩, ⟨d + 1, thenLine⟩] ++ elseLines ++ [⟨d, ")"⟩])
 where
   fieldsLines (mode : Mode) (d : Nat) : List ModuleField → Except String (List Line)
     | [] => pure []

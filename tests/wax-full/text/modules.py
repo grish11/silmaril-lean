@@ -22,7 +22,19 @@ reader, `WASM_TOOLS` (1.262.0):
    `instr_freq`, `call_targets` and `compilation_priority` annotations).
 5. Read-back by the reference reader: `WAX -i wat -f wasm` of `<fx>Wax` gives `<fx>Hex`.
 
-Any mismatch in 1–5 is an error, and so is a custom section that `differs`, except for
+Then the `(@string …)` / `(@if …)` boundary (`tests/wax-full/text/boundary.wat`, the
+`boundary…`, `specialized…` and `desugared…` definitions):
+
+6. `boundaryWax` equals `WAX --unfold`, and `specializedWax` equals it with
+   `-D debug -D release=false`. `desugaredPlain` and `desugaredHex` equal `--desugar`
+   and the binary with the same definitions.
+7. Without `-D`, `WAX` refuses both `--desugar` and binary output (the `(@if …)`), as the
+   Lean plain mode and resolver do.
+8. `WASM_TOOLS parse` of `boundaryWax` fails: it drops both annotations, and `$main` then
+   calls an undefined `$log`. `WASM_TOOLS parse` of `desugaredPlain` gives the payload of
+   `desugaredHex`.
+
+Any mismatch in 1–8 is an error, and so is a custom section that `differs`, except for
 the reader defects listed in `KNOWN_READER_DIFFERENCES`.
 """
 import re
@@ -184,6 +196,56 @@ def custom_sections(wasm_tools, wasm):
     return {k: data[a:b] for k, (a, b) in out.items()}
 
 
+BOUNDARY = "tests/wax-full/text/boundary.wat"
+DEFINES = ["-D", "debug", "-D", "release=false"]
+GC = ("mvp,mutable-global,saturating-float-to-int,sign-extension,reference-types,multi-value,"
+      "bulk-memory,simd,gc,exceptions,function-references")
+
+
+def boundary(wax, wasm_tools, lean):
+    get = lambda n: raw_def(lean, n)
+    unfold = lambda *a: strip_trivia(run(wax, *a, "-i", "wat", "-f", "wat", "--unfold", BOUNDARY))
+    checks = [
+        ("boundary wax rendering", unfold() == get("boundaryWax")),
+        ("specialized wax rendering", unfold(*DEFINES) == get("specializedWax")),
+        ("desugared plain rendering", unfold(*DEFINES, "--desugar") == get("desugaredPlain")),
+    ]
+    refused = lambda *a: subprocess.run([wax, *a], capture_output=True, text=True)
+    r1 = refused("-i", "wat", "-f", "wat", "--unfold", "--desugar", BOUNDARY)
+    with tempfile.TemporaryDirectory() as d:
+        r2 = refused("--validate", BOUNDARY, "-o", d + "/refused.wasm")
+    checks.append(("wax refuses --desugar without -D",
+                   r1.returncode != 0 and "cannot be desugared" in r1.stdout + r1.stderr))
+    checks.append(("wax refuses binary output without -D",
+                   r2.returncode != 0 and "cannot be emitted" in r2.stdout + r2.stderr))
+    with tempfile.TemporaryDirectory() as d:
+        ref = d + "/ref.wasm"
+        run(wax, *DEFINES, "--validate", BOUNDARY, "-o", ref)
+        run(wasm_tools, "validate", "--features", GC, ref)
+        checks.append(("desugared bytes", open(ref, "rb").read().hex() == get("desugaredHex")))
+        ext = d + "/ext.wat"
+        open(ext, "w").write(get("boundaryWax"))
+        r3 = subprocess.run([wasm_tools, "parse", ext, "-o", d + "/ext.wasm"],
+                            capture_output=True, text=True)
+        print("boundary wasm-tools on the wax rendering: " +
+              (r3.stderr.strip().splitlines()[0] if r3.returncode else "parsed"))
+        checks.append(("wasm-tools drops the extensions and rejects the result",
+                       r3.returncode != 0 and "$log" in r3.stderr))
+        plain = d + "/plain.wat"
+        open(plain, "w").write(get("desugaredPlain"))
+        rb = d + "/rb.wasm"
+        run(wasm_tools, "parse", plain, "-o", rb)
+        run(wasm_tools, "validate", "--features", GC, rb)
+        checks.append(("desugared wasm-tools read-back payload",
+                       payload_print(wasm_tools, rb, d, 1, False) ==
+                       payload_print(wasm_tools, ref, d, 1, False)))
+    ok = True
+    for name, good in checks:
+        print(f"{name} {'ok' if good else 'MISMATCH'}")
+        ok &= good
+    return ok
+
+
 def main():
     wax, wasm_tools, lean_file = sys.argv[1:4]
     lean = open(lean_file).read()
@@ -234,6 +296,7 @@ def main():
             else:
                 print(f"{fx} custom {name} {state}")
                 ok &= state != "differs"
+    ok &= boundary(wax, wasm_tools, lean)
     sys.exit(0 if ok else 1)
 
 

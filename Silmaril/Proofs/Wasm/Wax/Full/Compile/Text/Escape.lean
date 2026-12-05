@@ -131,7 +131,7 @@ theorem readId_idSpelling (x : String) (rest : List Char)
     obtain ⟨hne, hall⟩ := hv
     obtain ⟨c, cs, hx⟩ := List.exists_cons_of_ne_nil hne
     have hc : isIdChar c = true := hall c (by simp [hx])
-    have hcq : c ≠ '"' := by intro h; subst h; simp [isIdChar] at hc
+    have hcq : c ≠ '"' := by intro h; subst h; revert hc; decide
     have ⟨ht, hd⟩ := takeWhile_dropWhile_idChars x.toList rest (List.all_eq_true.2 hall) hr
     have hl : ("$" ++ x).toList = '$' :: x.toList := by simp [String.toList_append]
     rw [hl, List.cons_append]

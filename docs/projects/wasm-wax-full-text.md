@@ -34,24 +34,46 @@ It provides two things:
 
 - **`Mode.wax`** prints what `wax -i wat -f wat --unfold` prints, Wax extensions included:
   `(@type $a)` alias uses and definitions, `(@feature …)`, `(@string …)` and `(@if …)`.
-- **`Mode.plain`** prints standard WAT, with no Wax-only syntax. It prints what
-  `wax --unfold --desugar` prints:
+- **`Mode.plain`** prints what `wax --unfold --desugar` prints:
   - aliases are expanded;
-  - functions referenced only from bodies are declared, which strict reference validation
-    requires;
-  - `(@feature …)` is dropped. It affects only the `target_features` custom section.
-  - `(@string …)` and `(@if …)` are rejected, because plain WAT cannot express them
-    unresolved.
+  - functions referenced only from bodies are declared;
+  - `(@feature …)` is dropped (it only fills the `target_features` custom section);
+  - `(@string …)` and `(@if …)` are rejected (see *The `@string`/`@if` boundary*).
 
-  The `(@metadata.code.…)` hint annotations are kept: they are the hinting proposals' own
-  text format.
+  Plain mode removes the Wax-only syntax. It does **not** make the text WebAssembly 3.0
+  Core WAT. What a reader needs is computed per module by `Wat.Plain.plainProfile`:
+  - **Proposals.** The post-3.0 proposals the payload uses (`Target.Module.proposals`)
+    bring their own text syntax:
+    - threads: `shared`, atomics;
+    - stack switching: `cont`, `resume`, …;
+    - wide arithmetic: `i64.add128`, …;
+    - custom descriptors: `(exact …)`, `descriptor`, `ref.cast_desc_eq`, …;
+    - custom page sizes: `(pagesize n)`;
+    - legacy exceptions: `try … catch`.
+  - **Compact imports.** The text syntax of the compact-import-section proposal:
+    `(import "m" (item …) …)`.
+  - **Annotations.** The `(@metadata.code.…)` hint annotations. A WebAssembly 3.0 reader
+    treats every annotation as whitespace. Under the formal grammar
+    (`Formats.SExpEncoding.Wat`, Core 3.0 profile), the reading of a plain rendering is
+    the reading of the same module without its hints; this is checked on every fixture.
+    A reader that implements a hinting proposal turns the annotation into a custom
+    section. `wasm-tools` 1.262.0 implements `branch_hint` only, and drops
+    `instr_freq`, `call_targets` and `compilation_priority`.
+
+  A module whose profile is empty is plain Core 3.0 WAT. Among the fixtures that is
+  `boundary.wat` after specialization and desugaring. The other three are not:
+  - `text` needs three hint annotations;
+  - `families` needs five proposals and branch hints;
+  - `module` needs threads, custom descriptors and custom page sizes, compact imports,
+    and all four annotations.
 
 Both modes keep type uses as written: an explicit `(type $t)` stays, and so does an inline
-signature. Both modes also keep hints on their instructions.
+signature. Both keep hints on their instructions.
 
-The layout is flat: one instruction per line. The flat layout is lossless; the folded layout
-of `folding.ml` is not reproduced. Fields are laid out as upstream lays them out, including
-upstream's breaks of long type definitions and recursion groups.
+The layout is flat, one instruction per line, which is lossless; the folded layout of
+`folding.ml` is not reproduced. Fields follow upstream's layout, including its breaks of
+long type definitions and recursion groups, and the one-line fields inside an `(@if …)`
+clause.
 
 ## Resolution (T3)
 
@@ -88,73 +110,130 @@ It is also more lenient in one: a type use with neither part is the empty signat
 Unknown names, cyclic or unknown aliases, unreadable literals, `(@string …)` globals and
 `(@if …)` fields are errors.
 
-## Evidence: what is proved, what is tested, what is neither
+## Evidence: what is proved, what is checked, what is neither
 
-1. **Compiler output (golden tests, not proofs).**
-   - `Wat.ModuleTests` holds three whole modules as `Text.Module` values:
-     `tests/wax-full/text/text.wat`, and T1's and T2's `tests/wax-full/encode/families.wat`
-     and `module.wat`.
-   - Its `#guard`s check, for each module:
-     - the wax-mode and plain-mode renderings, against the expected texts embedded in that
-       file;
-     - the bytes of `Binary.outputBytes (module_ opts m)`, against the expected hex.
-   - `tests/wax-full/text/modules.py` checks those embedded expectations against `wax`
-     v0.3.0:
-     - the wax-mode rendering equals `--unfold`, and the plain-mode rendering equals
-       `--unfold --desugar`, both byte for byte once comment and blank lines are dropped;
-     - the bytes equal the reference binary: payload, names, hints, `target_features` and
-       import groups, including `Declare_refs`'s added segment in `families`.
-   - `Wat.Tests` checks the instruction lines and the function bytes of each function on
-     their own.
-2. **Text image (proved).** In `Text.Escape.Thms`:
-   - `readStringBody_escapeChars`: a rendered string reads back as its bytes, in both the
-     readable and the binary mode, and stops at its closing quote;
-   - `readId_idSpelling`: a rendered `$id` reads back as the identifier and stops at the
-     end of the token.
-3. **Reader soundness (independent read-back, not proved).** `modules.py` has
-   `wasm-tools` 1.262.0 `parse` each plain rendering, then validates the result with an
-   explicit feature list. It compares the module, printed without custom sections and
-   with compact groups expanded, against the reference binary's. It also reports each
-   custom section as `same`, `differs` or `absent`. It also has `wax` read each wax-mode
-   rendering back, which gives the expected bytes.
+1. **Proved for all inputs: explicit type uses survive resolution** (`Text.Resolve.Thms`).
+   - `typeUse_explicit`: `(type x)`, with or without an inline signature, resolves to the
+     index `x` denotes, and adds no implicit type.
+   - `blockType_explicit`: a type-index block type stays a type-index block type with that
+     index.
+   - `module_explicitTypeUse`: in every successful `module_`, the function section has one
+     entry per defined function. A function declared with `(type x)` gets the index `x`
+     denotes in the module's type space.
+2. **Proved for all inputs: the lexical image** (`Text.Escape.Thms`), stated against the
+   repository's formal WAT lexical grammar, not this track's own reader:
+   - `stringLit_quoteBytes`: every rendered string literal is a `Tstring` denoting exactly
+     its bytes, both readable and `\hh`-escaped;
+   - `runAtom3_idSpelling`: every rendered non-empty identifier is a Core 3.0 `Tid`
+     denoting exactly that name, plain or quoted.
 
-   Results:
-   - The payload is the same for `text` and `module`.
-   - For `families`, it is the same once implicit types are numbered by first use.
-     `wasm-tools` appends implicit types in textual order and upstream in its own order,
-     so the block type of `$switching` gets a different index.
-   - `branch_hint` and `name` sections are the same, except for one known `wasm-tools`
-     defect. With a compact import group, `wasm-tools` keys `module`'s branch hint to
-     function 1 instead of 2.
-   - `instr_freq`, `call_targets`, `compilation_priority` and `target_features` are not
-     produced by `wasm-tools`.
+   The empty identifier, which upstream spells `$""`, is outside the grammar.
+   `readStringBody_escapeChars` and `readId_idSpelling` remain as read-back statements
+   about this track's own checkers.
+3. **Checked on complete modules: the Core 3.0 reading** (`Wat.Image`, `Wat.ModuleTests`).
+   - **Soundness (proved):** `imageOf mode m` reads a rendering with the checked lexer
+     `sexpWatFullExec? .core3`, and every reading is a derivation of `sexpWat .core3`
+     (`Image.Thms.imageOf_sound`).
+   - **Fixture results:**
+     - every plain rendering has a reading;
+     - stripping all hints changes the text but not the reading;
+     - the wax-mode rendering of a module with an alias reads differently from the plain
+       one: `(local $tmp (@type $int))` reads as `(local $tmp)`;
+     - the reading of the `@string`/`@if` boundary module equals that of the module with
+       those fields deleted.
+
+   The checked lexer could not read annotations with nested groups or nested annotations.
+   #7772 extends it; this branch carries that commit.
+4. **Checked on complete modules: compiler output** (golden tests, not proofs).
+   - `Wat.ModuleTests` holds four modules as `Text.Module` values: `text.wat`,
+     `families.wat`, `module.wat`, and `boundary.wat` with its specialized and desugared
+     forms. It checks their renderings in both modes and their bytes.
+   - `tests/wax-full/text/modules.py` ties every expectation to `wax` v0.3.0, byte for byte
+     (comment and blank lines dropped). That includes names, hints, `target_features`,
+     import groups and `Declare_refs`.
+   - `Wat.Tests` checks individual functions.
+5. **Not proved: reader soundness of whole modules.** `modules.py` has `wasm-tools`
+   1.262.0 read each plain rendering, validates it with explicit features, and compares
+   the payload and custom sections with the reference binary. The payload agrees,
+   up to implicit type numbering for `families`. `branch_hint` and `name` agree, except
+   for one known `wasm-tools` defect with compact import groups. `wax` reads each
+   wax-mode rendering back to the expected bytes.
+
+## The `@string`/`@if` boundary
+
+The shared instruction syntax has no `String`, `Char` or `If_annotation` nodes, so these
+cannot occur inside a `Text.Module` body. T8 must remove them before producing one. At
+the module level:
+
+| Field | Wax mode | Plain mode | Resolver | Upstream | Survives `-D` specialization |
+| --- | --- | --- | --- | --- | --- |
+| `(@if c (@then …) (@else …))` | printed as upstream prints it | rejected | rejected | `--desugar` and binary output refuse it without `-D` | no. Fully determined conditionals are removed; partially determined ones are simplified and remain. |
+| `(@string $g "…")` | printed as upstream prints it | rejected | **rejected: gap** | `--desugar` turns it into an immutable `(ref $bytes)` global built by `array.new_fixed`; binary output compiles it | **yes**. Specialization does not touch it. |
+
+So after specialization, `(@string …)` is the one extension that should still be accepted
+and is not. It needs upstream's string-type interning: reuse the first
+`(array (mut i8))`, or intern one, and use UTF-16 code units for an `i16` array. Until then,
+the desugared form is accepted and compiles byte-identically to upstream's binary of the
+source (`desugaredModule`).
+
+A standard reader treats both extensions as annotations and drops them without an error.
+Under the formal grammar the reading is that of the module without them. `wasm-tools`
+then fails on `boundary.wat` only because `$main` calls `$log`, which the dropped
+`(@if …)` defined.
 
 ```sh
 # wax-linux-x86_64 of ocsigen/wax v0.3.0 (SHA-256 b30db250acb3f50f38e46177120fe43de22a296fd263f8cef61681987dd7c9ed,
 # as in the release's SHA256SUMS); wasm-tools 1.262.0 x86_64-linux.
-python3 -I tests/wax-full/text/modules.py WAX WASM_TOOLS Silmaril/Wasm/Wax/Full/Compile/Wat/ModuleTests.lean
+python3 -I tests/wax-full/text/modules.py WAX WASM_TOOLS Silmaril/Wasm/Wax/Full/Compile/Wat/ModuleTests.lean   # 1-8
 python3 -I tests/wax-full/text/golden.py WAX WASM_TOOLS tests/wax-full/text/text.wat FEATURES   # per function
 lake build --wfail Silmaril.Wasm.Wax.Full.Compile.Wat.ModuleTests Silmaril.Wasm.Wax.Full.Compile.Wat.Tests \
-  Silmaril.Wasm.Wax.Full.Compile.Text.Escape.Thms Silmaril.Wasm.Wax.Full.Compile.Wat.Mnemonic.Thms
+  Silmaril.Wasm.Wax.Full.Compile.Text.Escape.Thms Silmaril.Wasm.Wax.Full.Compile.Text.Resolve.Thms \
+  Silmaril.Wasm.Wax.Full.Compile.Wat.Image.Thms Silmaril.Wasm.Wax.Full.Compile.Wat.Mnemonic.Thms
 ```
 
-## Notes for the other tracks
+## Interfaces with other tracks
 
-- **T8 (lowering).**
-  - Producing the published `Text.Module` is enough: `module_` and `renderModule` take it
-    as it is.
-  - An absent function type use may be `(none, none)` or `(none, some ⟨#[], #[]⟩)`.
-  - Single-instruction offsets print folded and items print as `(item …)`, as upstream
-    prints them after `--unfold`.
-- **T2 (shape).** The resolver fills every `Output` field. It needs no change to the
-  published types.
-- **T9 (differential harness).** `modules.py` is the per-module check, and the harness can
-  reuse its `renumber_implicit` and `expand_imports` normalizations.
+- **T8 (#7730): AST to `Text.Module`.** The entry point this track consumes is a total
+  lowering of a whole typed Wax module to the published `Target.Text.Module`, for example
+  `Lower.module_ : Full.Ast.Module → Typing → Except String Text.Module`. The pipelines
+  are then:
+  - `renderModule mode ∘ Lower.module_` for WAT;
+  - `Binary.outputBytes ∘ Resolve.module_ opts ∘ Lower.module_` for binaries.
+
+  The lowering does not need to:
+  - run `Declare_refs`, which the resolver and plain mode apply;
+  - normalize block types beyond `To_wasm.blocktype`;
+  - number implicit types.
+
+  It must keep:
+  - explicit `(type $t)` uses as `(some $t, sig?)`, which `module_explicitTypeUse`
+    guarantees reach the binary unchanged;
+  - hints as `hinted` nodes.
+
+  It must remove instruction-level `@string`, `@char` and `@if`. It may leave module-level
+  `(@if …)` until specialization and `(@string …)` for wax mode.
+- **Formal Core lexer and printer (owner of #7716/#7722).** The image relation uses
+  `sexpWatFullExec?` / `sexpWat .core3` as they are on main, plus #7772, which accepts
+  nested groups and nested annotations in annotation payloads. The binary readback
+  (`decode?_eq_some_iff`) is the matching interface on the binary side.
+
+  The next step for whole-module soundness on the Core 3.0 subset is:
+  - the T7 bridge from `Target.Module` to `Silmaril.Wasm.Module`;
+  - then a statement that the Core 3.0 text grammar (`Wasm.Text.Core.Modules`) relates
+    the plain reading to the bridged module.
+
+  That needs printer completeness on the printer's image, which #7716 lists as open.
+- **T2 (shape).** No change to the published types is needed. An absent type use may be
+  `(none, none)`.
+- **T9 (differential harness).** It can reuse `modules.py`, `renumber_implicit` and
+  `expand_imports`.
 
 ## Not done
 
 - the folded layout;
 - `@string` desugaring (upstream's string-type interning) and `@if` specialization;
-- a WAT reader in Lean: the read-back check above uses external readers;
+- a whole-module WAT reader in Lean that inverts the renderer: the proved image covers
+  tokens (strings and identifiers) and the lexical reading; module structure is
+  checked on fixtures and by external readers;
 - agreement with the certified `Tools.Print.printModule` on the Core 3.0 + SIMD subset
   (T7).
