@@ -3346,8 +3346,8 @@ def queryMoveBound (SM TB RL LS : Nat) : Nat :=
 
 /-- **The whole prepared query**: the fuel, the rounds, the stop's dispatch, the handoff and the
 word-and-acceptance run. -/
-def queryBound (SM SL RS LS W L CP TB RD K JW : Nat) : Nat :=
-  fuelGenBound SM SL RS LS W L + satRoundsBound SM CP TB RD K
-    + (iterDigBound SM CP + 1) + queryMoveBound SM TB RS LS + JW
+def queryBound (SM SL RS LS W L TB RD K JW : Nat) : Nat :=
+  fuelGenBound SM SL RS LS W L + satRoundsBound SM RS TB RD K
+    + (iterDigBound SM RS + 1) + queryMoveBound SM TB RS LS + JW
 
 end Silmaril.Computability.Pds.Store
