@@ -639,3 +639,67 @@ def decodeModule (bytes : ByteArray) : Except Error Decoded := do
     normalized := a.normalized ++ t.normalized ++ norm ++ placementIssues lay }
 
 end Silmaril.Wasm.Wax.Full.Binary.Decode
+
+namespace Silmaril.Wasm.Wax.Full.Binary.Decode
+
+/-! ## Re-encoding: extras, byte identity, writer fixpoint
+
+Three properties of a binary `b` are kept apart:
+
+* **Byte identity** (`ByteIdentical`): `b` decodes, and re-encoding it gives `b`. The
+  decoded `Output` is written by `Binary.outputBytes`, then the kept-aside custom
+  sections (`Decoded.extras`) are spliced back in at their recorded positions
+  (`restoreExtras`).
+* **Writer fixpoint** (`WriterFixpoint`): the writer's bytes for the decoded module
+  decode to a module that the writer writes to the same bytes. It holds for inputs that
+  are not byte-identical (non-minimal LEB128, normalized layout, …).
+* **Validity** is neither: it is decided by the target validator (pull request #7705),
+  `checkModule` on `Decoded.output.payload`. A well-formed but invalid module is
+  byte-identical as easily as a valid one.
+-/
+
+/-- The custom section of an extra, framed as the writer frames custom sections. -/
+def Extra.frame (e : Extra) : Nat × List UInt8 :=
+  (0, uleb e.name.utf8ByteSize ++ e.name.toUTF8.data.toList ++ e.payload.data.toList)
+
+/-- Splice the kept-aside custom sections into `w` (a module's bytes): each extra goes
+back after as many sections as preceded it in the input. -/
+def restoreExtras (extras : List Extra) (w : ByteArray) : Except Error ByteArray := do
+  let secs ← splitModule w.data.toList
+  let raw := secs.map fun s => (s.id, s.payload)
+  let out := extras.foldl (fun acc e => acc.insertIdx e.after e.frame) raw
+  return ⟨(header ++ out.flatMap frame).toArray⟩
+
+/-- Re-encode a decoded module: the writer's bytes with the extras restored. -/
+def Decoded.reencode (d : Decoded) : Except String ByteArray :=
+  match outputBytes d.output with
+  | .error e => .error e
+  | .ok w => match restoreExtras d.extras w with
+    | .ok b => .ok b
+    | .error e => .error s!"{repr e}"
+
+/-- `b` decodes and re-encodes to itself, extras included. -/
+def ByteIdentical (b : ByteArray) : Prop :=
+  ∃ d, decodeModule b = .ok d ∧ d.reencode.toOption.map (·.data) = some b.data
+
+/-- The writer's bytes for the decoded module are a fixpoint of decode-then-write. -/
+def WriterFixpoint (b : ByteArray) : Prop :=
+  ∃ d w d', decodeModule b = .ok d ∧ outputBytes d.output = .ok w ∧ decodeModule w = .ok d' ∧
+    (outputBytes d'.output).toOption.map (·.data) = some w.data
+
+/-- Decidable checks of the two properties. -/
+def byteIdentical (b : ByteArray) : Bool :=
+  match decodeModule b with
+  | .ok d => d.reencode.toOption.map (·.data) == some b.data
+  | .error _ => false
+
+def writerFixpoint (b : ByteArray) : Bool :=
+  match decodeModule b with
+  | .ok d => match outputBytes d.output with
+    | .ok w => match decodeModule w with
+      | .ok d' => (outputBytes d'.output).toOption.map (·.data) == some w.data
+      | .error _ => false
+    | .error _ => false
+  | .error _ => false
+
+end Silmaril.Wasm.Wax.Full.Binary.Decode

@@ -369,17 +369,18 @@ def compTypeAfter (start b : Nat) : Dec BCompType := do
 /-- `described_comptype` after its first byte: optional `0x4C x` (describes), optional
 `0x4D x` (descriptor), then the composite type. -/
 def describedAfter (start b : Nat) : Dec (Option Nat × Option Nat × BCompType) := do
-  let (describes, start, b) ← if b = 0x4C then do
+  let (describes, b) ← if b = 0x4C then do
       let x ← u32 "type index"
-      let s ← pos
-      pure (some x, s, ← readByte "composite type")
-    else pure (none, start, b)
-  let (descriptor, start, b) ← if b = 0x4D then do
+      pure (some x, ← readByte "composite type")
+    else pure (none, b)
+  let (descriptor, b) ← if b = 0x4D then do
       let x ← u32 "type index"
-      let s ← pos
-      pure (some x, s, ← readByte "composite type")
-    else pure (none, start, b)
-  return (describes, descriptor, ← compTypeAfter start b)
+      pure (some x, ← readByte "composite type")
+    else pure (none, b)
+  -- The composite type's byte is at `start`, or just before the cursor after a clause.
+  let s ← pos
+  let here := if describes.isSome || descriptor.isSome then s - 1 else start
+  return (describes, descriptor, ← compTypeAfter here b)
 
 def subTypeAfter (start b : Nat) : Dec BSubType := do
   if b = 0x50 ∨ b = 0x4F then
