@@ -169,12 +169,14 @@ CHECK_TARGETS += +Silmaril.Formats.IonTimestamp.Tests
 CHECK_TARGETS += DatetimeFalsehoodsTimeScaleTests
 CHECK_TARGETS += +Silmaril.Formats.MessagePack.Thms messagepack-timestamp-regression
 CHECK_TARGETS += +Silmaril.Wasm.Wax.Tests +Silmaril.Wasm.Wax.Compile.Thms +Silmaril.Wasm.Wax.Fold.Thms +Silmaril.Wasm.Wax.Equiv.Thms wax-lean
-CHECK_TARGETS += +Silmaril.Wasm.Wax.Full.Fragment.Thms +Silmaril.Wasm.Wax.Full.Fragment.Parse.Tests +Silmaril.Wasm.Wax.Full.Fragment.Lower.Thms
+CHECK_TARGETS += +Silmaril.Wasm.Wax.Full.Fragment.Thms +Silmaril.Wasm.Wax.Full.Fragment.Parse.Tests +Silmaril.Wasm.Wax.Full.Fragment.Lower.Thms +Silmaril.Wasm.Wax.Full.Fragment.LowerCheck.Tests +Silmaril.Wasm.Wax.Full.Fragment.LowerScalar.Thms
 CHECK_TARGETS += +Silmaril.Formats.Parquet.Footer.Thms parquet-footer-regression
 CHECK_TARGETS += +Silmaril.Formats.Parquet.Page.Thms parquet-page-regression
 CHECK_TARGETS += parquet-physical-writer-regression
 CHECK_TARGETS += +Silmaril.Formats.Parquet.FlatScan.Thms parquet-flat-scan-regression
 CHECK_TARGETS += +Silmaril.Wasm.Wax.Full.Relocate.Thms
+CHECK_TARGETS += +Silmaril.Wasm.Wax.Full.Fragment.Literal.Thms +Silmaril.Wasm.Wax.Full.Fragment.Literal.Tests
+CHECK_TARGETS += +Silmaril.Wasm.Wax.Full.Fragment.ParseProfile.Thms +Silmaril.Wasm.Wax.Full.Fragment.ParseProfile.Tests
 CHECK_TARGETS += +Silmaril.Formats.Parquet.Timestamp.Leaf.Lz4Raw.Required.Thms parquet-timestamp-required-lz4-regression
 CHECK_TARGETS += +Silmaril.Formats.Parquet.Timestamp.Leaf.Lz4Raw.Dictionary.V1.Thms parquet-timestamp-lz4-dictionary-regression
 CHECK_TARGETS += +Silmaril.Formats.Parquet.Timestamp.Leaf.Lz4Raw.Dictionary.V2.Thms parquet-timestamp-lz4-dictionary-v2-regression
@@ -226,6 +228,7 @@ PROOF_SOLVER_TARGETS := +Silmaril.Logic.Institution.Specification.Examples \
 	+Silmaril.Logic.Smt.DPLLT.Clausification.Adapter.Tests +Silmaril.Logic.Smt.DPLLT.Clausification.Uflia.Tests \
 	+Silmaril.Logic.Smt.DPLLT.Clausification.Adapter.Uflia.Examples \
 	+Silmaril.Logic.Smt.DPLLT.Clausification.Adapter.Uflia.Audits \
+	+Silmaril.Logic.Smt.DPLLT.Clausification.Direct.Tests +Silmaril.Logic.Smt.DPLLT.Mixed.Example.Audits \
 	+Silmaril.Logic.Smt.NelsonOppen +Silmaril.Logic.Smt.NelsonOppen.Examples \
 	+Silmaril.Logic.Smt.NelsonOppen.Audits \
 	+Silmaril.Logic.LinArith.Integer.Examples +Silmaril.Logic.LinArith.Integer.Audits

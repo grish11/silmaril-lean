@@ -86,9 +86,9 @@ theorem envFp_glob {L : List (Loc × Val)} {s : Footstep Loc Val} (h : s ∈ env
 /-- A read `x=c` executed first after environment writes `E`, from an empty-buffer
 requirement, sees `c` as the last write to `x` in `E`, or, if `E` does not write `x`,
 requires `x : c` of the initial state. -/
-theorem read_env {x : Loc} {c : Val} {E : List (Loc × Val)} {S : Set (Footstep Loc Val)}
+theorem read_env_at {x : Loc} {c : Val} {E : List (Loc × Val)} {S : Set (Footstep Loc Val)}
     {s : Footstep Loc Val} (hs : s ∈ seqFp (envFp E) (seqFp (Act.read x c).footprint S))
-    (hz : Zeta s.1) :
+    (hz : ∀ e, s.1 (.buf x) = some e → e = .zero) :
     lastWrite E x = some c ∨ (lastWrite E x = none ∧ s.1 (.glob x) = some c) := by
   obtain ⟨e, he, t, ⟨r, hr, q, -, -, rfl⟩, ok, rfl⟩ := hs
   have eb := envFp_buf he x
@@ -111,8 +111,14 @@ theorem read_env {x : Loc} {c : Val} {E : List (Loc × Val)} {S : Set (Footstep 
           rw [← lastWrite_isSome] at this
           simp [hlw] at this
       simp [Footstep.seq, h1, eg, hlw, gl, bf]
-  · have := hz x (BEntry.mk c (k + 1)) (by simp [Footstep.seq, eb.1, eb.2, bf])
+  · have := hz (BEntry.mk c (k + 1)) (by simp [Footstep.seq, eb.1, eb.2, bf])
     cases this
+
+theorem read_env {x : Loc} {c : Val} {E : List (Loc × Val)} {S : Set (Footstep Loc Val)}
+    {s : Footstep Loc Val} (hs : s ∈ seqFp (envFp E) (seqFp (Act.read x c).footprint S))
+    (hz : Zeta s.1) :
+    lastWrite E x = some c ∨ (lastWrite E x = none ∧ s.1 (.glob x) = some c) :=
+  read_env_at hs (hz x)
 
 /-- The IRIW reader `y=b → x=c` cannot run from an empty-buffer requirement when the
 environment before it ends with `x := a` (`a ≠ c`) and nothing between the two reads

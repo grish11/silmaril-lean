@@ -142,8 +142,34 @@ def checkFeatures (m : Module Loc) (declared : Bool) (cliOff : Bool) (enabled : 
   if usesCustomDescriptors m && !enabled then
     throw "This uses the custom-descriptors feature, which is not enabled"
 
+/-- `check_unique_param_names`: a parameter name used twice in one signature. -/
+def checkUniqueParams (sign : FuncType) : Except String Unit := do
+  let mut seen : List String := []
+  for p in sign.params do
+    if let some n := p.desc.1 then
+      if seen.contains n.desc then
+        throw s!"{n.loc.start}-{n.loc.stop}: Several parameters have the same name '{n.desc}'."
+      seen := n.desc :: seen
+
+/-- The signatures a module declares: function types, functions, imported functions
+and tags (where upstream's `n_functype` and function typing check them). -/
+def declaredSigs (m : Module Loc) : List FuncType :=
+  m.flatMap fun f => match f.desc with
+    | .type_ r => r.filterMap fun x => match x.desc.2.typ with
+      | .func s => some s
+      | _ => none
+    | .func _ _ (some s) _ _ | .tag _ _ (some s) _ => [s]
+    | .import_ _ d => imp d.desc
+    | .importGroup _ ds => ds.flatMap (imp ·.desc)
+    | _ => []
+where
+  imp (d : ImportDecl) : List FuncType := match d.kind with
+    | .func _ (some s) _ | .tag _ (some s) => [s]
+    | _ => []
+
 /-- The syntactic module checks (everything but constant expressions). -/
 def checkModule (m : Module Loc) : Except String Unit := do
+  for s in declaredSigs m do checkUniqueParams s
   let mut exportsSeen : List String := []
   let mut starts : List String := []
   let mut moduleNames := 0

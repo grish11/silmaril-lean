@@ -1,0 +1,142 @@
+module
+
+import Silmaril.Wasm.Wax.Full.Pipeline.Defs
+meta import Silmaril.Wasm.Wax.Full.Pipeline.Defs
+
+/-! # End-to-end tests of the full pipeline
+
+Wax source text in, WebAssembly binary out, compared byte for byte with the reference
+compiler (`wax` v0.3.0, release `wax-linux-x86_64`, `wax p.wax -o p.wasm`). The `name`
+section is included in the comparison.
+-/
+
+namespace Silmaril.Wasm.Wax.Full.Pipeline.Tests
+
+meta section
+
+def hex (b : ByteArray) : String :=
+  String.join (b.toList.map fun x =>
+    let d := "0123456789abcdef".toList
+    String.ofList [d[x.toNat / 16]!, d[x.toNat % 16]!])
+
+def run (src : String) : String :=
+  match compile {} src.toUTF8 with
+  | .ok b => hex b
+  | .error e => "error: " ++ e.message
+
+-- `#[export = "add"] fn add(x: i32, y: i32) -> i32 { x + y; }`
+#guard run "#[export = \"add\"]\nfn add(x: i32, y: i32) -> i32 { x + y; }\n" ==
+  "0061736d0100000001070160027f7f017f030201000707010361646400000a09010700200020016a0b0018046e616d6501060100036164640209010002000178010179"
+
+/-! ### Unresolved conditionals
+
+Each case was compared with `wax` v0.3.0: `-f wasm`, `-f wat --unfold` (the layout
+`Wat.Mode.wax` prints) and `-f wat --desugar`. -/
+
+def sizeSrc : String :=
+  "#[if(debug)]\n{\n    #[export = \"size\"]\n    fn size() -> i32 { 16; }\n}\n#[else]\n{\n" ++
+  "    #[export = \"size\"]\n    fn size() -> i32 { 20; }\n}\nfn other() -> i32 { 1; }\n"
+
+-- Binary output is refused (`Conditional_in_binary`, `conditional/unresolved-binary`).
+#guard match compile {} sizeSrc.toUTF8 with
+  | .error (.resolve m) => m == "Conditional annotations cannot be emitted to the WebAssembly binary format."
+  | _ => false
+-- Wax WAT keeps them as `(@if …)`, byte for byte as the reference prints them.
+#guard (compileWat {} .wax sizeSrc.toUTF8).toOption == some
+  ("(@if $debug\n  (@then (func $size (export \"size\") (result i32) i32.const 16))\n" ++
+   "  (@else (func $size (export \"size\") (result i32) i32.const 20))\n)\n" ++
+   "(func $other (result i32)\n  i32.const 1\n)\n")
+-- Plain WAT (`--desugar`) refuses them.
+#guard match compileWat {} .plain sizeSrc.toUTF8 with
+  | .error (.resolve m) => m == "A conditional annotation cannot be desugared to plain WebAssembly text."
+  | _ => false
+-- A guarded export is a conditional too: `(@if (not $bootstrap) …)`.
+#guard match compileWat {} .wax
+    "#[export]\n#[export = \"add_alias\", if(not(bootstrap))]\nfn add(x: i32, y: i32) -> i32 { x + y; }\n".toUTF8 with
+  | .ok w => (w.splitOn "(@if (not $bootstrap)").length == 2
+  | .error _ => false
+-- Every configuration is type-checked: an error in one branch rejects the module, in
+-- WAT and in binary (`wax` reports it "reachable when debug").
+def badBranch : String := "#[if(debug)]\n{\n    fn helper() -> i32 { 1.5; }\n}\n"
+#guard match compileWat {} .wax badBranch.toUTF8 with
+  | .error (.typing _) => true
+  | _ => false
+#guard match compile {} badBranch.toUTF8 with
+  | .error (.typing _) => true
+  | _ => false
+-- A name defined under `debug` is unbound in the configuration without it
+-- (`conditional/unbound-guarded`, without its `-D`).
+#guard match compileWat {} .wax
+    "#[if(debug)]\n{\n    fn g() -> i32 { 1; }\n}\n#[export = \"h\"]\nfn h() -> i32 { g(); }\n".toUTF8 with
+  | .error (.typing _) => true
+  | _ => false
+-- Reported, not approximated: a condition comparing a value, and a name declared
+-- differently per branch (`conditional/alias-narrow`, without its `-D`).
+#guard match compileWat {} .wax "#[if(target = \"wasi\")]\n{ fn f() {} }\n".toUTF8 with
+  | .error (.unsupported "module" _) => true
+  | _ => false
+#guard match compileWat {} .wax
+    "#[if(p)]\n{ type word = i64; }\n#[else]\n{ type word = i32; }\nfn f(n: word) -> word { n; }\n".toUTF8 with
+  | .error (.unsupported "module" _) => true
+  | _ => false
+-- With `-D`, the conditional is resolved before lowering.
+#guard match compile { defines := [("debug", .bool true)] } "#[if(debug)] { fn f() {} }".toUTF8 with
+  | .ok _ => true
+  | _ => false
+
+-- A type error is a rejection, not unsupported.
+#guard match compile {} "fn f() -> i32 { 1.5; }".toUTF8 with
+  | .error (.typing _) => true
+  | _ => false
+
+-- The output is validated before it is written (`Validate.checkModule`, T5): exact
+-- references validate with custom descriptors enabled, and are invalid without them.
+def exactSrc : String := "type ft = fn(i32) -> i32;\nimport \"env\" { fn g: !ft; }\nfn rg() -> &!ft { g; }\n"
+def cdOpts : Options := { features := [(.customDescriptors, true)] }
+#guard match frontEndString cdOpts exactSrc with
+  | .ok m => match toOutput cdOpts m with
+    | .ok out => (validate true out).toOption.isSome && match validate false out with
+      | .error (.invalid _) => true
+      | _ => false
+    | .error _ => false
+  | .error _ => false
+
+-- Repeated parameter names (`check_unique_param_names`) on every declaration path, each
+-- checked against `wax` v0.3.0 (`-f wasm`): the reference rejects all six with "Several
+-- parameters have the same name", at the repeated name (the byte offsets below are its
+-- `line:col` positions), and accepts the controls with identical core sections.
+def dupAt (src : String) (msg : String) : Bool :=
+  match compile {} src.toUTF8 with
+  | .error (.typing m) => m == msg
+  | _ => false
+#guard dupAt "fn f(x: i32, x: i32) -> i32 { x; }\n" "13-14: Several parameters have the same name 'x'."
+#guard dupAt "tag t(a: i32, a: i32);\n" "14-15: Several parameters have the same name 'a'."
+#guard dupAt "import \"env\" fn g(a: i32, a: i32);\n" "26-27: Several parameters have the same name 'a'."
+#guard dupAt "import \"env\" { fn g(a: i32, a: i64); fn h(b: i32); }\n"
+  "28-29: Several parameters have the same name 'a'."
+#guard dupAt "import \"env\" { tag e(a: i32, a: i32); }\n" "29-30: Several parameters have the same name 'a'."
+#guard dupAt "type ft = fn(a: i32, a: i32) -> i32;\n" "21-22: Several parameters have the same name 'a'."
+-- Controls: distinct names on every path, and unnamed parameters, are accepted.
+#guard (compile {} ("tag t(a: i32, b: i32);\nimport \"env\" { fn g(a: i32, b: i32); }\n" ++
+  "type ft = fn(a: i32, b: i32) -> i32;\nfn f(a: i32, b: i32) -> i32 { a; }\n").toUTF8).toOption.isSome
+#guard (compile {} "type ft = fn(i32, i32) -> i32;\ntag t(i32, i32);\n".toUTF8).toOption.isSome
+
+-- The decompiler's entry point (`compileDecomp`): a `Module DecompInfo` carrying width
+-- claims compiles to the same bytes as the source it came from, once the claims are
+-- erased (contract v2).
+def addSrc : String := "#[export = \"add\"]\nfn add(x: i32, y: i32) -> i32 { x + y; }\n"
+#guard match frontEndString {} addSrc with
+  | .ok m =>
+    let claimed : Module DecompInfo := m.mapInfo fun l => { loc := l, expected := .contextual }
+    (compileDecomp {} claimed).toOption.map hex == (compile {} addSrc.toUTF8).toOption.map hex &&
+      (compile {} addSrc.toUTF8).toOption.isSome
+  | .error _ => false
+
+-- A syntax error is reported by the front end.
+#guard match compile {} "fn f( {".toUTF8 with
+  | .error (.parse _) => true
+  | _ => false
+
+end
+
+end Silmaril.Wasm.Wax.Full.Pipeline.Tests

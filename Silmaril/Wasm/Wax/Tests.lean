@@ -115,6 +115,11 @@ def sameBinary (a b : String) : Bool :=
 #guard sameBinary "fn f(c: i32) -> i32 { if c => () { 1; } else { 2; } }"
   "fn f(c: i32) -> i32 { if c { 1; } else { 2; } }"
 #guard sameBinary "fn f() -> i32 { loop () { 4; } }" "fn f() -> i32 { loop { 4; } }"
+-- `(e as i32) as i64_s` with `e : i64` is `i64.extend32_s`, as upstream (not unsigned).
+#guard sameBinary "fn f(x: i64) -> i64 { (x as i32) as i64_s; }"
+  "fn f(x: i64) -> i64 { x.extend32_s(); }"
+#guard !sameBinary "fn f(x: i64) -> i64 { (x as i32) as i64_u; }"
+  "fn f(x: i64) -> i64 { x.extend32_s(); }"
 -- Not sugar: renaming locals, literal spelling, inferred annotations.
 #guard sameBinary "fn f(x: i32) -> i32 { x; }" "fn f(y: i32) -> i32 { y; }"
 #guard sameBinary "fn f() -> i32 { 16; }" "fn f() -> i32 { 0x10; }"

@@ -374,7 +374,22 @@ if __name__ == "__main__":
         if version == "3.13.5":
             assert json.loads(result.stdout) == [version, PARAMETER_TUPLES]
         fixtures.append((PARAMETERS_SOURCE, PARAMETERS_LEAN))
-        for declaration in ("value=0", "*value", "*, value", "value: int"):
+        collector = "def inspect(*value):\n    return value\n"
+        source.write_text(collector, encoding="utf-8")
+        result = subprocess.run([sys.executable, "-I", "-c", CPYTHON, str(source)], check=True,
+                                text=True, capture_output=True, timeout=10)
+        assert result.stderr == ""
+        if version == "3.13.5":
+            assert json.loads(result.stdout) == [version, [["value"]]]
+        fixtures.append((collector, """
+open Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run
+
+#guard (match compile pythonSource with
+  | .ok compiled => compiled.entries.any fun entry =>
+      entry.definition.collectPositionals && entry.definition.varnames == some ["value"]
+  | .error _ => false)
+"""))
+        for declaration in ("value=0", "fixed, *value", "*, value", "value: int", "*value: int", "*value, **kwargs"):
             fixtures.append((f"def inspect({declaration}): pass\n", """
 open Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run
 

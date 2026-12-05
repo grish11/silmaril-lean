@@ -12,6 +12,129 @@ universe u v w
 
 variable {S V W : Type u}
 
+namespace Action
+
+/-- The defining equation of `A \cdot B`: a single shared intermediate state. -/
+theorem compose_iff (A B : Action S) (s t : S) :
+    A.compose B s t ↔ ∃ m, A s m ∧ B m t := Iff.rfl
+
+/-- A composed step enables `A` at its source and ends a `B` step at its target.
+The converse fails when the two witnesses differ. -/
+theorem compose_separate {A B : Action S} {s t : S} (h : A.compose B s t) :
+    A.enabled s ∧ ∃ m, B m t :=
+  let ⟨m, hA, hB⟩ := h
+  ⟨⟨m, hA⟩, m, hB⟩
+
+theorem enabled_compose (A B : Action S) (s : S) :
+    (A.compose B).enabled s ↔ ∃ m, A s m ∧ B.enabled m :=
+  ⟨fun ⟨t, m, hA, hB⟩ => ⟨m, hA, t, hB⟩, fun ⟨m, hA, t, hB⟩ => ⟨t, m, hA, hB⟩⟩
+
+/-- The pulled-back successor is the image of a source state: `ENABLED` of a
+pullback is target-space enabledness with the witness restricted to the range. -/
+theorem enabled_comap_iff (f : S → W) (A : Action W) (s : S) :
+    (A.comap f).enabled s ↔ ∃ u, A (f s) u ∧ ∃ t, f t = u :=
+  ⟨fun ⟨t, h⟩ => ⟨f t, h, t, rfl⟩, fun ⟨_, h, t, ht⟩ => ⟨t, by subst ht; exact h⟩⟩
+
+/-- A pulled-back successor is a target-space successor. -/
+theorem enabled_of_enabled_comap {f : S → W} {A : Action W} {s : S} (h : (A.comap f).enabled s) :
+    A.enabled (f s) :=
+  let ⟨t, ht⟩ := h
+  ⟨f t, ht⟩
+
+/-- Equality holds when every target-space successor at `f s` is an image of `f`. -/
+theorem enabled_comap_iff_of_range {f : S → W} {A : Action W} {s : S}
+    (h : ∀ u, A (f s) u → ∃ t, f t = u) : (A.comap f).enabled s ↔ A.enabled (f s) :=
+  ⟨enabled_of_enabled_comap, fun ⟨u, hu⟩ => (enabled_comap_iff f A s).2 ⟨u, hu, h u hu⟩⟩
+
+/-- A surjective state map satisfies the range hypothesis at every state. -/
+theorem enabled_comap_iff_of_surjective {f : S → W} (hf : Function.Surjective f) (A : Action W)
+    (s : S) : (A.comap f).enabled s ↔ A.enabled (f s) :=
+  enabled_comap_iff_of_range fun u _ => hf u
+
+/-- The range hypothesis cannot be dropped. The diagonal `b ↦ (b, b)` is not
+surjective: `x' ≠ y'` is enabled at every target state, but no successor in the
+image of the diagonal satisfies it. -/
+theorem enabled_comap_diagonal (b : Bool) :
+    Action.enabled (fun (_ u : Bool × Bool) => u.1 ≠ u.2) (b, b) ∧
+      ¬ (Action.comap (fun c : Bool => (c, c)) fun (_ u : Bool × Bool) => u.1 ≠ u.2).enabled b :=
+  ⟨⟨(true, false), Bool.noConfusion⟩, fun ⟨_, h⟩ => h rfl⟩
+
+end Action
+
+namespace Behavior
+
+variable {σ σ' : Behavior S} {H : Behavior S → Prop} {n m : Nat}
+
+/-- The empty prefix extends to an `H` behavior iff `H` is satisfiable. -/
+theorem prefixSat_zero : σ.PrefixSat 0 H ↔ ∃ τ, H τ :=
+  ⟨fun ⟨τ, _, h⟩ => ⟨τ, h⟩, fun ⟨τ, h⟩ => ⟨τ, fun _ hi => absurd hi (Nat.not_lt_zero _), h⟩⟩
+
+/-- The prefix of length one is the initial state. -/
+theorem prefixSat_one : σ.PrefixSat 1 H ↔ ∃ τ, τ 0 = σ 0 ∧ H τ :=
+  ⟨fun ⟨τ, hτ, h⟩ => ⟨τ, hτ 0 Nat.zero_lt_one, h⟩,
+    fun ⟨τ, h0, h⟩ => ⟨τ, fun i hi => by obtain rfl := Nat.lt_one_iff.1 hi; exact h0, h⟩⟩
+
+/-- A longer extendable prefix has extendable shorter prefixes. -/
+theorem prefixSat_of_le (hnm : n ≤ m) (h : σ.PrefixSat m H) : σ.PrefixSat n H :=
+  let ⟨τ, hτ, hH⟩ := h
+  ⟨τ, fun i hi => hτ i (Nat.lt_of_lt_of_le hi hnm), hH⟩
+
+theorem prefixSat_of_sat (h : H σ) (n : Nat) : σ.PrefixSat n H := ⟨σ, fun _ _ => rfl, h⟩
+
+/-- `PrefixSat` reads only the first `n` states. -/
+theorem prefixSat_congr (h : ∀ i, i < n → σ i = σ' i) : σ.PrefixSat n H ↔ σ'.PrefixSat n H :=
+  ⟨fun ⟨τ, hτ, hH⟩ => ⟨τ, fun i hi => (hτ i hi).trans (h i hi), hH⟩,
+    fun ⟨τ, hτ, hH⟩ => ⟨τ, fun i hi => (hτ i hi).trans (h i hi).symm, hH⟩⟩
+
+theorem closure_of_sat (h : H σ) : σ.closure H := prefixSat_of_sat h
+
+/-- A finite prefix extends to the safety closure iff it extends to the property. -/
+theorem prefixSat_closure : σ.PrefixSat n (closure H) ↔ σ.PrefixSat n H :=
+  ⟨fun ⟨_, hτ, hc⟩ => let ⟨ν, hν, hH⟩ := hc n; ⟨ν, fun i hi => (hν i hi).trans (hτ i hi), hH⟩,
+    fun ⟨τ, hτ, hH⟩ => ⟨τ, hτ, closure_of_sat hH⟩⟩
+
+theorem closure_closure : σ.closure (closure H) ↔ σ.closure H :=
+  forall_congr' fun _ => prefixSat_closure
+
+end Behavior
+
+namespace guarantees
+
+open Behavior
+
+variable {F G : Behavior S → Prop} {σ : Behavior S}
+
+/-- The defining equation of `F -+-> G` with its prefix-extension quantifiers spelled out. -/
+theorem iff : guarantees F G σ ↔ (F σ → G σ) ∧ ∀ n,
+    (∃ τ : Behavior S, (∀ i, i < n → τ i = σ i) ∧ F τ) →
+      ∃ τ : Behavior S, (∀ i, i < n + 1 → τ i = σ i) ∧ G τ := Iff.rfl
+
+/-- The §10.7 reading: if the safety property of `F` is not violated by the first `n`
+states, then the safety property of `G` is not violated by the first `n + 1`. -/
+theorem iff_closure : guarantees F G σ ↔
+    (F σ → G σ) ∧ ∀ n, σ.PrefixSat n (closure F) → σ.PrefixSat (n + 1) (closure G) :=
+  and_congr Iff.rfl (forall_congr' fun _ => imp_congr prefixSat_closure.symm prefixSat_closure.symm)
+
+theorem imp (h : guarantees F G σ) : F σ → G σ := h.1
+
+/-- If `σ` never violates the safety property of `F`, it never violates that of `G`. -/
+theorem closure (h : guarantees F G σ) (hF : σ.closure F) : σ.closure G :=
+  fun n => prefixSat_of_le (Nat.le_succ n) (h.2 n (hF n))
+
+/-- The empty prefix: a satisfiable assumption makes the first state extend to `G`. -/
+theorem initial (h : guarantees F G σ) (hF : ∃ τ, F τ) : ∃ τ, τ 0 = σ 0 ∧ G τ :=
+  prefixSat_one.1 (h.2 0 (prefixSat_zero.2 hF))
+
+/-- An unsatisfiable assumption guarantees anything. -/
+theorem of_unsat (hF : ∀ τ, ¬ F τ) : guarantees F G σ :=
+  ⟨fun h => absurd h (hF σ), fun _ ⟨τ, _, h⟩ => absurd h (hF τ)⟩
+
+/-- With a valid assumption, `TRUE -+-> G` is `G`. -/
+theorem true_left_iff : guarantees (fun _ => True) G σ ↔ G σ :=
+  ⟨fun h => h.1 trivial, fun hG => ⟨fun _ => hG, fun _ _ => prefixSat_of_sat hG _⟩⟩
+
+end guarantees
+
 namespace Formula
 
 theorem holds_suffix (p : Formula S) (σ : Behavior S) (n i : Nat) :

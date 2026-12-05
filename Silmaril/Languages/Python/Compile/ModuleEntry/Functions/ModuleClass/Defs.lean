@@ -120,6 +120,8 @@ structure HookBody where
   body : Compile.Closure.Body.Code frameLayout
   after : Class.Assignments layout
   keywordFormals : List String
+  intSubclass : Bool
+  metaclass : Bool
 
 structure HookClass where
   name : String
@@ -145,7 +147,13 @@ private def hookBodies? (child : ScopeTree) (fuel index : Nat) (stmts : List Stm
     let fuel + 1 := fuel | none
     let source ← Compile.Closure.Body.classMethod? stmts
     let method ← child.children[index]?
-    let (kind, arity) ← hookShape? source.name
+    let (kind, metaclassArity) ← hookShape? source.name
+    let arity := match source.parameters.getLast?.map (·.kind) with
+      | some .varKeyword => source.parameters.length - 1
+      | _ => source.parameters.length
+    let metaclass := arity == metaclassArity
+    let intSubclass := kind != .prepare && arity > 0 && arity ≤ 5 && arity == source.parameters.length
+    if !metaclass && !intSubclass then none else
     let frameLayout := Compile.Closure.frameLayout method.scope
     if method.scope.context.path != child.scope.context.path ++ [index] ||
         method.scope.context.kind != .function || !method.children.isEmpty || frameLayout.captures != 0 ||
@@ -162,7 +170,7 @@ private def hookBodies? (child : ScopeTree) (fuel index : Nat) (stmts : List Stm
           | .positionalOrKeyword => some param.name
           | _ => none
         return (before, ⟨kind, method.scope.context.path, frameLayout, formals, keywords, body.val, after,
-          keywordFormals⟩ :: rest)
+          keywordFormals, intSubclass, metaclass⟩ :: rest)
 
 private def defineHooks? (scope : Scope) (child : ScopeTree) (name : String) (bases : List Expr)
     (body : List Stmt) : Option HookClass := do
@@ -171,7 +179,9 @@ private def defineHooks? (scope : Scope) (child : ScopeTree) (name : String) (ba
   let _ ← globalReference? scope base
   if Class.reserved name || child.scope.context.kind != .class_ || body.length > 32 then none else
     let (before, hooks) ← hookBodies? child 3 0 body
-    if hooks.isEmpty || !(decide ((hooks.map HookBody.kind).Nodup)) then none else
+    let kinds := hooks.map HookBody.kind
+    if hooks.isEmpty || !(decide kinds.Nodup) ||
+        !(hooks.all (·.metaclass) || (kinds.length == 2 && hooks.all (·.intSubclass))) then none else
       return ⟨name, .readGlobal base, before, hooks⟩
 
 def defineMethods? (scope : Scope) (child : ScopeTree) (name : String) (bases : List Expr)

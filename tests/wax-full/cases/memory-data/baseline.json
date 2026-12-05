@@ -88,6 +88,23 @@
   "wat_sugar": "ok",
   "wax_fmt": "ok"
  },
+ "lane_fixture.wax": {
+  "core_bytes": 797,
+  "core_sha256": "5ac6e54eb27a19d0e45ffbd0970bdc3770e0383abd8e1ee3e48dd9a6adf7fa9e",
+  "custom": [
+   [
+    "name",
+    "d8cb2be1c5ff1470d1469d3324bb7b15f5fad410094b45c17b15f0928b169989"
+   ]
+  ],
+  "exit": 0,
+  "validate": "ok",
+  "wat": "ok",
+  "wat_metadata": "ok",
+  "wat_self": "ok",
+  "wat_sugar": "ok",
+  "wax_fmt": "ok"
+ },
  "load_store_widths.wax": {
   "core_bytes": 233,
   "core_sha256": "38c2583d387be30dfb1d822188f0a41366f1856d67a6bf40764629f95987fd31",
@@ -213,6 +230,10 @@
  },
  "reject_data_missing_memory.wax": {
   "diagnostic": "The memory 'nomem' is not bound.",
+  "exit": 128
+ },
+ "reject_hint_on_load.wax": {
+  "diagnostic": "An instruction-frequency hint may only prefix a call or a control instruction.",
   "exit": 128
  },
  "reject_limits_order.wax": {

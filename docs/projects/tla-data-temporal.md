@@ -10,7 +10,10 @@ A constant or state predicate is also a formula. A raw action is rejected
 in a formula position. `lowerStatement` selects an anonymous, proof-free
 theorem expression at its resolved module-unit site. Each selector uses
 the core data fragment by default and also accepts `.collections` with the
-matching collection interpretation.
+matching collection interpretation. `lowerState`, `lowerAction` and
+`lowerFormula` also take `composition := true` to admit
+[action composition](#action-composition). `lowerGuarantee` selects a
+definition whose body is [`F -+-> G`](#guarantees).
 [Entry points](../../Silmaril/Logic/Temporal/TLA/DataElab/Temporal/Defs.lean) ·
 [Level checking](tla-expression-levels.md)
 
@@ -32,8 +35,11 @@ and the same rigid valuation.
 | Observations | A DataElab state expression or an inline flat tuple of such expressions. The evaluator compares their values position by position at the two endpoints. It rejects a retained prime even when a primitive level signature masks that operand's contribution. |
 | `UNCHANGED e`, `[A]_e`, `<<A>>_e` | Observation equality, disjunction with equality, and conjunction with inequality, respectively. A square step can change coordinates outside its observation. |
 | `ENABLED A` | Exists a successor flexible valuation satisfying the action at the current state. The witness ranges over the whole carrier at each coordinate. It is independent of any next state in a behavior. |
+| `I!(ENABLED A)` (opt-in) | Under INSTANCE replay: exists a successor valuation of the home variables satisfying `A` from the host state with each home variable replaced. Primed home variables are bound, not substituted (book §17.8). [ENABLED under INSTANCE](#enabled-under-instance) |
+| `A \cdot B` (opt-in) | Exists one intermediate flexible valuation that ends an `A` step from the source and starts a `B` step to the target. The witness ranges over the whole carrier at each coordinate, as for ENABLED. |
 | Temporal Boolean composition | Negation, conjunction, disjunction, implication, equivalence and junction lists. State children contribute their truth at the current instant. |
 | `[]F`, `<>F`, `F ~> G` | Standalone always, eventually and leads-to. The matching action forms are `[][A]_e` and `<><<A>>_e`. |
+| `F -+-> G` (`lowerGuarantee` only) | The whole body of the selected definition. `guarantees` of the two lowered formulas: `F => G`, and for every `n`, including `0`, if some behavior of full valuations extends the first `n` states and satisfies `F`, then some such behavior extends the first `n + 1` states and satisfies `G`. |
 | Rigid `\A` and `\E` | A temporal body may bind one or more ordinary names, with or without domains. Each witness ranges over the interpretation's value carrier and stays fixed throughout the body, including visits to later suffixes. |
 | Flexible `\EE` and `\AA` | A comma-separated list of unbounded variable names. The body is a supported constant, state or temporal formula. Each existential takes a behavior with one additional state coordinate and hides that coordinate up to stuttering. The universal is the negated existential of the negated body. |
 | `WF_e(A)` and `SF_e(A)` | Standalone weak and strong fairness of the changing steps of `A` under observation `e`. Fairness uses the same full successor space as ENABLED. |
@@ -107,7 +113,8 @@ binders. Lifting modal forms through parameterized calls, LET, value
 constructors or IF is a further slice. Below temporal level, quantifiers
 use the selected data fragment. Tuple patterns in temporal binders are outside
 this source profile. Other boundaries include temporal primitives, action
-composition, guarantees and checking source proofs.
+composition outside nullary aliases, guarantees below the top of a
+definition and checking source proofs.
 This is a mathematical semantics with a source admission check.
 There is no general source adequacy or finite model-checking claim.
 
@@ -115,6 +122,276 @@ Value-level tuple constructors require the collection fragment. The pinned
 BoundedQueue fixture uses that fragment to check its source assumption,
 specification and temporal safety statement.
 [BoundedQueue source contract](tla-sequences.md#library-identity-and-source-check)
+
+## Action composition
+
+With `composition := true`, the resolved built-in `\cdot`, spelled in ASCII
+or as `⋅`, lowers to `Predicate.compose`. Both operands are lowered as
+actions, so constant, state and action operands are admitted.
+Its denotation is the core `Action.compose`. A pair `(s, t)` satisfies
+`A \cdot B` iff one intermediate state `m` satisfies `A(s, m)` and `B(m, t)`
+(Specifying Systems §16.2.3). `Temporal.compose_iff` states this for a selected
+definition. `actionIn_compose` states it for any selected state space
+with a reader into flexible valuations. `Action.enabled_compose` unfolds
+`ENABLED (A \cdot B)`.
+[Core relation](../../Silmaril/Logic/Temporal/TLA/Defs.lean) ·
+[Denotation](../../Silmaril/Logic/Temporal/TLA/DataElab/Temporal/Semantics.lean) ·
+[Laws](../../Silmaril/Logic/Temporal/TLA/DataElab/Temporal/Thms.lean) ·
+[Specifying Systems §16.2.3](https://lamport.azurewebsites.net/tla/book-21-07-04.pdf#page=330)
+
+The premises of this slice are:
+
+- **Full-state witness.** The intermediate state is a total valuation of
+  every flexible declaration over the interpretation's carrier, like the
+  ENABLED successor. Neither operand frames the coordinates it does not
+  mention. Under a flexible binder, the witness ranges over the extended
+  product space, not over the image of its projection.
+- **Operand truth.** Each operand contributes through the interpretation's
+  Boolean test, as for ENABLED.
+- **INSTANCE replay.** Level replay of an instancee rejects `\cdot` with
+  `instanceImplicitBinding`, as it rejects ENABLED. Lowering also refuses it
+  on a replay path. The intermediate state is bound, so substitution does
+  not distribute over `\cdot`. Pinned SANY accepts the replayed host, so this
+  is a deliberate gap.
+- **Substitution.** Operands reach nullary definitions at their home sites.
+  A `\cdot` inside a parameterized operator body, a LET definition or an IF
+  or CASE arm still reaches data lowering. That lowering rejects it as
+  an unsupported built-in.
+- **Opt-in.** Without the flag, the same definition fails with
+  `unsupportedBuiltin` for `\cdot`. The default `.core` resolver profile
+  rejects `\cdot` as `actionOrTemporal`.
+
+The fixture parses `ActionComposition.tla`. `Chain == Set \cdot Copy` with
+`Set == x' = TRUE` and `Copy == y' = x /\ x' = x` holds iff the target has
+`x` and `y` both `TRUE`, from any source. `Copy` reads `x` at the intermediate
+state, and a single `Copy` step from `x = FALSE` would leave `y = FALSE`.
+`Mismatch == Left \cdot Right`, with `Left` setting `x' = TRUE` and `Right`
+requiring `x = FALSE`, never holds. Separate witnesses for its two steps
+exist whenever the target has `y = TRUE`. `Set \cdot (y' = y)` relates every
+pair of states, and `TRUE \cdot TRUE` has action level and holds on every
+pair. `ENABLED (Set \cdot Copy)` holds in every state, and the bracketed
+`Spec` reduces to its initial and step conditions. The lowered terms are
+`Predicate.compose` of each operand's own lowered body, and `⋅` lowers to
+the same term as `\cdot`. Controls cover the missing opt-in, selection as a
+state predicate or a bare formula, and constant operands. They also cover a
+temporal operand, a primed composition, `UNCHANGED` and `[]` of a composition,
+and INSTANCE replay. Every theorem passes a transitive axiom audit.
+[Lean fixture](../../tests/semantics/tla-temporal-source/ActionComposition.lean) ·
+[Sources and controls](../../tests/semantics/tla-temporal-source/composition)
+
+Pinned SANY gives `\cdot` level 2 with operand ceilings 2 and weights 0. It
+matches all 11 fixture levels, including `CanChain` at 1 and `Spec` at 3.
+SANY rejects the temporal-operand, primed and `UNCHANGED` controls because an
+argument exceeds the operator's maximum level. It rejects `[]` of a
+composition as an action not of form `[A]_v`. Pinned TLC stops on the
+composed next-state relation with "The current version of TLC does not
+support action composition". Its experimental `tlc2.tool.impl.Tool.cdot`
+property is unused here. The TLC source marks it incomplete and notes that
+substitution does not distribute over `\cdot`, so there is no TLC agreement
+claim.
+[SANY level table](https://github.com/tlaplus/tlaplus/blob/bc1b506bdcad80bb518bf3776a9161c34ff0fc4c/tlatools/org.lamport.tlatools/src/tla2sany/semantic/BuiltInOperators.java#L111) ·
+[TLC](https://github.com/tlaplus/tlaplus/blob/bc1b506bdcad80bb518bf3776a9161c34ff0fc4c/tlatools/org.lamport.tlatools/src/tlc2/tool/impl/Tool.java#L1488-L1531)
+
+```sh
+python3 -I tests/semantics/tla-temporal-source/check.py --sany --tlc
+```
+
+## Guarantees
+
+`lowerGuarantee` selects a nullary definition whose body is the resolved
+built-in `-+->`, spelled in ASCII or as `⇸`. It lowers each operand as
+`lowerFormula` would. `CheckedGuarantee.Sat` is the core `guarantees` of the
+two formulas' satisfaction over behaviors of `State V`.
+[Core definitions](../../Silmaril/Logic/Temporal/TLA/Defs.lean) ·
+[Laws](../../Silmaril/Logic/Temporal/TLA/Thms.lean) ·
+[Entry point](../../Silmaril/Logic/Temporal/TLA/DataElab/Temporal/Defs.lean)
+
+| Reference | Definition |
+| --- | --- |
+| *Specifying Systems* §16.2.4, p. 316 | `σ ⊨ F -+-> G` is `(σ ⊨ F ⇒ G) ∧ ∀ n ∈ Nat : PrefixSat(n, F) ⇒ PrefixSat(n + 1, G)`, where `PrefixSat(n, H)` is `∃ behavior τ : (∀ i ∈ 0 .. (n - 1) : τ[i] = σ[i]) ∧ τ ⊨ H`. [p. 316](https://lamport.azurewebsites.net/tla/book-21-07-04.pdf#page=334) |
+| §16.2.4, p. 315 | A formula is true of a finite prefix iff it is true of some infinite behavior extending that prefix. It is true of the empty prefix iff it is satisfiable. [p. 315](https://lamport.azurewebsites.net/tla/book-21-07-04.pdf#page=333) |
+| §10.7, pp. 156–157 | `E -+-> M` means that `E` implies `M` and, for every `n`, if the safety property of `E` is not violated by the first `n` states, then the safety property of `M` is not violated by the first `n + 1` states. [p. 156](https://lamport.azurewebsites.net/tla/book-21-07-04.pdf#page=174) |
+
+`Behavior.PrefixSat σ n H` is the book's `PrefixSat(n, H)`. A prefix length counts
+states: length `n` fixes `σ 0, …, σ (n - 1)`, and length `0` fixes nothing. So
+`prefixSat_zero` says that the empty prefix extends to `H` iff `H` is satisfiable,
+and `prefixSat_one` reduces length one to the initial state.
+`guarantees F G σ` quantifies `n` over every natural number, so the empty prefix
+is included. `guarantees.iff` is the reference equation with the quantifiers
+spelled out.
+
+`Behavior.closure H` is the linear-time safety closure, which holds when every
+finite prefix extends to `H`. Neither this library nor the pinned CSLib had one
+to reuse. `prefixSat_closure` shows that a prefix extends to `closure H` iff it
+extends to `H`. So `guarantees.iff_closure` gives the §10.7 reading, with the
+safety properties of `F` and `G` in place of `F` and `G`. `guarantees.closure`
+shows that a behavior that never violates the safety property of `F` never
+violates that of `G`. `guarantees.initial` applies the empty prefix: when `F` is
+satisfiable, the initial state extends to `G`. `guarantees.of_unsat` makes an
+unsatisfiable assumption guarantee anything, and `guarantees.true_left_iff`
+reduces `TRUE -+-> G` to `G`.
+
+The premises of this slice are:
+
+- **Universe of behaviors.** The extending behaviors range over every
+  `Nat → State V`: total valuations of every flexible declaration over the
+  interpretation's carrier. This is the same full-state space as the ENABLED
+  successor. The operands read only their own coordinates.
+- **Top-level only.** The guarantee must be the body of the selected
+  definition. `lowerFormula` still rejects `-+->` as `unsupportedFormula`,
+  both at the top and inside a formula such as `[]P /\ (F -+-> G)`. Lifting it
+  into `Formula` would need its meaning at later instants and its stuttering
+  behavior. Neither is proved here, so the core `Formula` keeps its
+  constructors. `CheckedFormula.sat_stutterInvariant` covers each operand,
+  not the guarantee.
+- **INSTANCE replay.** The prefix extensions quantify over whole behaviors of
+  the target space, so level replay of an instancee rejects `-+->` with
+  `instanceImplicitBinding`, as it rejects ENABLED and `\cdot`. Pinned SANY
+  accepts the replayed host, so this is a deliberate gap.
+- **Levels.** `-+->` has the `~>` signature. Its result is temporal for any
+  operands, and an action-level operand fails a `nonAction` requirement. The
+  default `.core` resolver profile still rejects it as `actionOrTemporal`.
+
+The fixture parses `Guarantees.tla` with `VARIABLES x, y`, `Env == [](y = TRUE)`
+and `Sys == [](x = TRUE)`. `Contract == Env -+-> Sys` lowers to the lowered
+bodies of `Env` and `Sys`, and `⇸` lowers to the same pair. `contract_iff`
+proves that `Contract` holds iff, for every `n`, `y` holding at states
+`0 .. n - 1` makes `x` hold at state `n`.
+
+| Behavior (states as `(x, y)`) | Checked |
+| --- | --- |
+| `(T,T)`, `(T,F)`, then `(F,F)` | `late_contract`: `Contract` holds while `Env` and `Sys` both fail. `-+->` does not require `G` to hold. |
+| `(T,T)`, then `(F,F)` | `same_implication_not_contract`: `Env => Sys` holds, but `Contract` fails because both fail at state 1. `every_extension_differs`: under a reading in which every extension of a prefix must satisfy the property, no prefix satisfies `Env`, so `Contract` would hold. |
+| `(T,T)`, then `(F,T)` | `initial_not_leadsTo`: `Initial == (y = TRUE) -+-> (x = TRUE)` holds, but `(y = TRUE) ~> (x = TRUE)` fails. |
+| `(F,F)`, then `(T,F)` | `empty_prefix`: `Initial` fails only through the empty prefix. No prefix of one or more states extends to `y = TRUE`. Leads-to and the implication at state 0 both hold. |
+| Any | `vacuous_all`: `FALSE -+-> Sys` holds. `valid_iff`: `TRUE -+-> Sys` holds iff `Sys` does. |
+
+Controls cover `lowerFormula` on `Contract` and on the nested form, and
+`lowerGuarantee` on leads-to, implication, a conjunction and a plain formula.
+They also cover an action-level operand on either side and INSTANCE replay
+through both entry points. All 36 core, entry-point and fixture declarations
+pass a transitive axiom audit.
+[Lean fixture](../../tests/semantics/tla-temporal-source/Guarantees.lean) ·
+[Sources and controls](../../tests/semantics/tla-temporal-source/guarantees)
+
+Pinned SANY gives `-+->` level 3, with operand ceilings 3 and weights 0, the
+same signature as `~>`. It matches all 10 fixture levels. For an
+action-level operand on either side it reports "Action used where only
+temporal formula or state predicate allowed". It accepts the replayed host.
+Pinned TLC has no `-+->` evaluator: its predicate and ENABLED evaluators stop
+on it, and its liveness translation has no case for it. With
+`PROPERTY [](y = TRUE) -+-> [](x = TRUE)`, TLC stops with "TLC cannot handle
+the temporal formula" at the span of the guarantee. So there is no TLC
+agreement claim.
+[SANY level table](https://github.com/tlaplus/tlaplus/blob/bc1b506bdcad80bb518bf3776a9161c34ff0fc4c/tlatools/org.lamport.tlatools/src/tla2sany/semantic/BuiltInOperators.java#L112) ·
+[SANY operand check](https://github.com/tlaplus/tlaplus/blob/bc1b506bdcad80bb518bf3776a9161c34ff0fc4c/tlatools/org.lamport.tlatools/src/tla2sany/semantic/OpApplNode.java#L1074-L1087) ·
+[TLC evaluator](https://github.com/tlaplus/tlaplus/blob/bc1b506bdcad80bb518bf3776a9161c34ff0fc4c/tlatools/org.lamport.tlatools/src/tlc2/tool/impl/Tool.java#L2835-L2839) ·
+[TLC liveness](https://github.com/tlaplus/tlaplus/blob/bc1b506bdcad80bb518bf3776a9161c34ff0fc4c/tlatools/org.lamport.tlatools/src/tlc2/tool/liveness/Liveness.java#L548-L567)
+
+The same `check.py --sany --tlc` command runs these oracles.
+
+## ENABLED under INSTANCE
+
+With `enabledReplay := true`, `lowerAction` and `lowerFormula` admit a direct
+`ENABLED A` in a body replayed through a module-level INSTANCE. It lowers to
+`Predicate.enabledFrom binds p`. Without the flag, level replay still rejects
+ENABLED with `instanceImplicitBinding`, as before. The flag does not admit
+`\cdot`, `-+->`, `WF`/`SF`, `\AA` or ENABLED as an operator argument.
+[Denotation](../../Silmaril/Logic/Temporal/TLA/DataElab/Temporal/Semantics.lean) ·
+[Lowering](../../Silmaril/Logic/Temporal/TLA/DataElab/Temporal/Defs.lean) ·
+[Level opt-in](../../Silmaril/Logic/Temporal/TLA/Resolution/Levels/Defs.lean)
+
+| Reference | Rule |
+| --- | --- |
+| *Specifying Systems* §17.8, [pp. 335–337](https://lamport.azurewebsites.net/tla/book-21-07-04.pdf#page=353) | Primed variables in `ENABLED A` are bound. Before substituting, every primed occurrence of a declared variable `q` of the instancee inside `ENABLED A` becomes a new symbol `$q` bound by ENABLED. Then the replacements are substituted for the remaining occurrences. With `x <- z, y <- z`, `I!(ENABLED (x' = 0 /\ y' = 1))` is `ENABLED ($x' = 0 /\ $y' = 1)`, which is `TRUE`. Naive substitution gives `ENABLED (z' = 0 /\ z' = 1)`, which is `FALSE`. `I!C` and `I!B(I!A)` differ for `B(d) == ENABLED d`, so instantiation does not distribute over ENABLED, WF or SF. |
+| §17.5.5, [p. 330](https://lamport.azurewebsites.net/tla/book-21-07-04.pdf#page=348) | A variable of a nonconstant instancee is replaced by an expression of level 0 or 1. Instance parameters `p` of `I(p) == INSTANCE …` are constant-level declarations, and `I!Op` is a λ expression over them. |
+| *TLA+ Version 2*, §5.2, [pp. 7–8](https://lamport.azurewebsites.net/tla/tla2-guide.pdf#page=10) and §4.2, [pp. 5–6](https://lamport.azurewebsites.net/tla/tla2-guide.pdf#page=8) | Action and temporal operators are not Leibniz (substitutive). `ASSUME VARIABLE x, VARIABLE y PROVE ENABLED x' # y'` is valid only because `x` and `y` are declared as variables, and substituting `z` for both makes it false. |
+
+The two state spaces are the host's and the instancee's (home). Let `f` map a
+host state `s` to the home state in which each home variable `q` has the value
+of its replacement at `s`. Then
+
+- the reference reading is `I!(ENABLED A)(s) = ∃ u ∈ home states : A(f s, u)`;
+- the tempting reading, `ENABLED (I!A)(s)`, is the pullback
+  `∃ t ∈ host states : A(f s, f t)`. This is `(Action.comap f A).enabled s`.
+
+`Action.enabled_comap_iff` states exactly how they relate: the pullback is the
+reference reading with the successor restricted to the range of `f`.
+`Action.enabled_of_enabled_comap` gives the implication from the pullback to the
+reference reading. `Action.enabled_comap_iff_of_range` gives equality when every
+home successor at `f s` is an image of `f`, and
+`Action.enabled_comap_iff_of_surjective` gives it for a surjective `f`.
+`Action.enabled_comap_diagonal` shows that the hypothesis cannot be dropped,
+using the diagonal `b ↦ (b, b)`.
+[Core definitions](../../Silmaril/Logic/Temporal/TLA/Defs.lean) ·
+[Laws](../../Silmaril/Logic/Temporal/TLA/Thms.lean)
+
+The lowering follows the book's renaming. Inside the operand, each home
+variable of the current replay frame reads its own coordinate, so `p` is the
+home definition over home coordinates. `binds` keeps each variable's replacement.
+`substituteState binds` overrides those coordinates of the host state with the
+replacements at the source. The successor is a full valuation, covering the
+renamed `$q` and every host coordinate. `enabledFrom_iff` and
+`actionIn_enabledFrom` state the equation. The fixture exercises nullary home
+definitions only. Home operator parameters with primed actuals are not tested.
+[Laws](../../Silmaril/Logic/Temporal/TLA/DataElab/Temporal/Thms.lean)
+
+The premises of this slice are:
+
+- **State-level replacements.** Each variable replacement must lower to a term
+  with no prime, in the enclosing witness slots. Otherwise the lowering fails
+  (`primeInState` or `invalidExpansion`). Pinned SANY rejects a primed actual
+  for a variable replacement, and the level checker does too.
+- **Distinct coordinates.** Home variables are declared in the instancee, so
+  their identities never coincide with host coordinates or binders.
+- **One level.** A replayed ENABLED inside the operand of another replayed
+  ENABLED fails with `unsupportedFormula`. Pinned TLC evaluates the nested
+  probe below to the reference value, but this slice does not claim it.
+- **Full-state witness and operand truth** are as for ENABLED outside replay.
+
+The fixture parses `EnabledHost.tla`, which instantiates `EnabledHome.tla` as
+`I(a) == INSTANCE EnabledHome WITH x <- a, y <- a` and
+`J == INSTANCE EnabledHome WITH x <- z, y <- w`. `I(z)` maps every host state
+onto the diagonal `x = y`, so it is not surjective. The home module defines
+`Split == x' = TRUE /\ y' = FALSE`, `Swap == x' = y /\ y' = ~x` and their
+ENABLED forms. Over the Boolean carrier:
+
+| Host definition | Lowered | Kernel-checked value |
+| --- | --- | --- |
+| `Bound == I(z)!CanSplit` | `enabledFrom [(x, z), (y, z)] Split`, by `rfl` | `TRUE` in every state (`bound_iff`, `bound_all`) |
+| `Pulled == ENABLED I(z)!Split` | the pullback of `Split` along the diagonal map (`pulled_iff`) | `FALSE` in every state (`pulled_never`) |
+| `Swapped == I(z)!CanSwap` | `enabledFrom [(x, z), (y, z)] Swap`, by `rfl` | `TRUE`: the unprimed `y` and `x` read `z` at the source (`swapped_all`) |
+| `SwapPulled == ENABLED I(z)!Swap` | ENABLED of `z' = z /\ z' = ~z` | `FALSE` (`swapPulled_never`) |
+| `Guarded == I(z)!Guard`, `Guard == ENABLED (x /= y /\ x' = x)` | `enabledFrom` with an unprimed guard | `FALSE`: the source is substituted, not free (`guarded_never`) |
+| `Onto == J!CanSplit`, `OntoPulled == ENABLED J!Split` | `enabledFrom [(x, z), (y, w)] Split` and its pullback | both `TRUE` (`onto_all`) |
+
+So the tempting equation `I!(ENABLED A) = ENABLED (I!A)` fails in every state
+(`bound_ne_pulled`), and `pulled_imp_bound` is the general implication at this
+instance. Controls cover each opt-in: without `enabledReplay`, `Bound`,
+`Pulled` and `Onto` are rejected at the home ENABLED. `NestedBound` is rejected
+at the inner ENABLED, and `I(z')!Peek` fails a level requirement. With the flag
+still set, replay of `\cdot`, `-+->`, `WF_x` and `\AA` is still rejected with
+`instanceImplicitBinding`. All 20 core, entry-point and fixture declarations
+pass a transitive axiom audit.
+[Lean fixture](../../tests/semantics/tla-temporal-source/EnabledReplay.lean) ·
+[Sources and controls](../../tests/semantics/tla-temporal-source/enabled)
+
+Pinned SANY accepts the host and home modules, with levels 2 for `Split` and
+`Swap` and 1 for every ENABLED definition, replayed or not. It rejects
+`I(z')!Peek` because "The level of argument 1 exceeds the maximum level allowed
+by the operator". Pinned TLC checks the invariant `Reference`, the conjunction
+of the eight reference values including `I(z)!Nested`, on all four initial
+states of `TlcEnabled.tla`. It reports a violation of `Pulled` in the initial
+state. So pinned TLC binds the primed home variables as the book requires.
+Pinned TLAPS `1.6.0-pre` proves `Bound`, `NotPulled`, `Swapped`,
+`NotSwapPulled` and `NotGuarded` with `ExpandENABLED`. It does not prove the
+opposite values `WrongBound` and `WrongPulled`.
+[TLC probe](../../tests/semantics/tla-temporal-source/enabled/tlc) ·
+[TLAPS probe](../../tests/semantics/tla-temporal-source/enabled/tlaps)
+
+```sh
+python3 -I tests/semantics/tla-temporal-source/check.py --sany --tlc --tlapm
+```
 
 ## Intact LiveHourClock
 

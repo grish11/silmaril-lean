@@ -427,7 +427,9 @@ partial def claim? (G : GCEnv) (recur : Recur) (i : Instr Loc) : Option (ElabM T
     | some t => checkSub G v.info (← single v') ⟨ref true t, none⟩
     | none => pure ()
     return node i (.test v' rt) #[← fresh (vt .i32)]
-  | .cast v (.valtype (.ref r)) => some (castRef G recur i v (.ref r))
+  -- A cast to a continuation type is an ascription, the handlers lane's.
+  | .cast v (.valtype (.ref r)) =>
+    if G.types.topHeap r.typ == some .cont then none else some (castRef G recur i v (.ref r))
   | .cast _ (.functype ..) => some do
     fail loc "not elaborated yet: a cast to an inline function type needs a synthesized type (module lane)"
   | .structGet v f => some do
@@ -495,7 +497,9 @@ def elab? (G : GCEnv) (recur : Recur) (i : Instr Loc) : ElabM (Option TypedInstr
     | .cast v (.valtype (.alias a)) =>
       -- Resolving the alias only reads the module environment.
       match ← refTarget i.info (.alias a) with
-      | some _ => return some (← castRef G recur i v (.alias a))
+      | some (r, _) =>
+        if G.types.topHeap r.typ == some .cont then return none
+        return some (← castRef G recur i v (.alias a))
       | none => return none
     -- `(e : t)` at a reference type: subsumption with the gc relation. A numeric
     -- ascription, or one of a hole, is the core's.
@@ -508,10 +512,21 @@ def elab? (G : GCEnv) (recur : Recur) (i : Instr Loc) : ElabM (Option TypedInstr
       | none => return none
     | _ => return none
 
-/-- A construction where a value of type `e` is expected; `none` if `i` is not one. -/
+/-- The forms `construct?` claims: the allocations. This is a total syntactic dispatch, listing
+exactly the arms of `construct?` that return `some`; its fallback `_ => none` covers the rest.
+Check mode tests it before entering the partial mutual block, so proofs can see that check mode
+declines every other form. `Compile/Lower/GC/Tests.lean` compares it with `construct?` on
+every recognized form and on non-construction forms. -/
+def constructForm : InstrDesc Loc → Bool
+  | .struct .. | .structDefault .. | .structDesc .. | .structDefaultDesc .. | .string ..
+  | .arraySegment .. | .array .. | .arrayDefault .. | .arrayFixed .. => true
+  | _ => false
+
+/-- A construction where a value of type `e` is expected; `none` if `i` is not one. Forms that
+are not constructions (`constructForm`) are declined without entering `construct?`. -/
 def elabChecked? (G : GCEnv) (recur : Recur) (e : IValType) (i : Instr Loc) :
     Option (ElabM TypedInstr) :=
-  construct? G recur (some e) i
+  if constructForm i.desc then construct? G recur (some e) i else none
 
 /-- Hook for the numeric lane's signed casts (`signed_cast`): when the operand is a
 packed read (`int8`/`int16`) or a reference, the result cell of `e as t_s`/`t_u`;
@@ -794,10 +809,16 @@ def elabBranch? (G : GCEnv) (h : Hooks) (i : Instr Loc) : ElabM (Option TypedIns
 
 /-! ## The lane (`Elab.Lane` API) -/
 
-/-- The gc lane's view of the module tables. `ModuleEnv.types` is flat, so the
-recursion groups are reconstructed (`TypeTable.ofFlat`). -/
+/-- The gc lane's view of the module tables. The type table is built from the recorded
+recursion groups (`ModuleEnv.recGroups`, `TypeTable.ofRecTypes`); an environment that
+does not record them falls back to reconstructing groups from the flat list
+(`TypeTable.ofFlat`). -/
 def GCEnv.ofModuleEnv (env : ModuleEnv) (customDescriptors : Bool) : GCEnv :=
-  { types := TypeTable.ofFlat env.types, customDescriptors, elems := env.elems, datas := env.datas }
+  let types :=
+    if env.recGroups.isEmpty then TypeTable.ofFlat env.types
+    else TypeTable.ofRecTypes (env.recGroups.map fun g => g.filterMap fun n =>
+      (env.types.lookup n).map fun st => ⟨(⟨n, ⟨0, 0⟩⟩, st), ⟨0, 0⟩⟩)
+  { types, customDescriptors, elems := env.elems, datas := env.datas }
 
 /-- Whether `i` is an access or method call on a memory, table or segment name not
 shadowed by a local (`table_receiver`, `memory_receiver`, `segment_receiver`): the

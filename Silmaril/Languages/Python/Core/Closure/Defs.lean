@@ -156,6 +156,8 @@ inductive StockBuiltin where
   Its stream effects are outside the checked invocation profile. -/
   | print
   | bytes
+  /-- Exact `PyGen_Type` identity; native invocation remains out of profile. -/
+  | generatorType
   deriving DecidableEq, Repr
 
 /-- Exact stock exception payloads for the checked raise forms. -/
@@ -219,10 +221,13 @@ structure CopiedClassNamespace where
   /-- The checked ordered input keys surviving the copy, not a public
   type dictionary or mapping proxy. The qualname is held separately. -/
   entries : List Core.Module.Dictionary.NamespaceEntry
+  /-- Live scalar updates to the class's own copy, not the original namespace.
+  Only the reached heap witness is authoritative for these writes. -/
+  ownedWrites : List (String × Core.Module.TupleDispatch.Element) := []
   deriving DecidableEq, Repr
 
-/-- Immutable class data for the ordinary linked class profile. The heap
-contains the same value at its identity while references can be copied. -/
+/-- Class references carry stable creation metadata. Only the checked
+class-owned scalar overlay can change at the heap witness. -/
 structure LinkedClass where
   identity : CellId
   name : String
@@ -240,6 +245,17 @@ structure LinkedClass where
   hooks : List HookBinding := []
   copiedNamespace : Option CopiedClassNamespace := none
   deriving DecidableEq, Repr
+
+/-- The stable part of the class witness, compared with every saved alias. -/
+def LinkedClass.withoutOwnedWrites (cls : LinkedClass) : LinkedClass :=
+  { cls with copiedNamespace := cls.copiedNamespace.map fun copy => { copy with ownedWrites := [] } }
+
+/-- Observe the ordered surviving keys of the class-owned copy. This is not
+an exposed mapping or a full stock type dictionary. -/
+def CopiedClassNamespace.ownedEntries (copy : CopiedClassNamespace) :
+    List Core.Module.Dictionary.NamespaceEntry :=
+  copy.ownedWrites.foldl (fun entries (name, value) =>
+    Core.Module.Dictionary.insertEntry (.text (Core.Text.ofString name), .atom value) entries) copy.entries
 
 /-- A copied instance reference carries only its stable identity and class. -/
 structure LinkedInstance where
@@ -289,13 +305,42 @@ inductive ListIteratorCursor where
   | exhausted
   deriving DecidableEq, Repr
 
-/-- One immutable, preinitialized module in an explicitly supplied manifest.
-Unique names in that manifest distinguish module identities. A source run
-uses a single manifest throughout. -/
+inductive ModuleProvenance where
+  | local
+  | stockTypes3135
+  deriving DecidableEq, Repr
+
+/-- One immutable module in a closed registry. Only a checked stock profile
+can supply a native provenance; a same-named local module keeps local exports. -/
 structure LocalModule where
   name : String
   origin : String
   exports : List (String × Core.Module.Dictionary.Atom)
+  provenance : ModuleProvenance := .local
+  deriving DecidableEq, Repr
+
+def LocalModule.stockTypes3135 : LocalModule :=
+  ⟨"types", "CPython 3.13.5 Lib/types.py", [], .stockTypes3135⟩
+
+/-- Exact class references retained by a positional collector. Linked entries
+carry only their identity, not a copy of their attributes or hooks. -/
+inductive ClassReference where
+  | linked (identity : CellId)
+  | object | type | int | float | str | bool | list | dict | set | tuple | bytes | range | super | generator
+  | exception (kind : ExceptionClass)
+  deriving DecidableEq, Repr
+
+inductive CollectedElement where
+  | scalar (value : Core.Module.Value)
+  | classRef (value : ClassReference)
+  deriving DecidableEq, Repr
+
+/-- Nonempty collector tuple containing class references. Its allocation is
+independent of the referenced class cells. -/
+structure CollectedTuple where
+  identity : CellId
+  first : CollectedElement
+  rest : List CollectedElement
   deriving DecidableEq, Repr
 
 inductive Value where
@@ -314,6 +359,7 @@ inductive Value where
   /-- A nonempty homogeneous tuple retains each already evaluated callable. -/
   | functionTuple (first : Function) (rest : List Function)
   | tupleObject (object : Core.Module.TupleDispatch.Object)
+  | collectedTuple (object : CollectedTuple)
   | dictionary (object : Core.Module.Dictionary.Object)
   | dictionaryData (entries : List Core.Module.Dictionary.Entry)
   | namespaceDictionaryData (entries : List Core.Module.Dictionary.NamespaceEntry)
@@ -451,7 +497,7 @@ def Value.scalar? : Value → Option Core.Module.Value
   | .bool value => some (.bool value)
   | .none => some .none
   | .localModule _ | .tupleIterator _ | .listIterator _ | .tupleIteratorData _ | .listIteratorData _ => Option.none
-  | .float64 _ | .text _ | .bytes _ | .exceptionClass _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .flatListData .. | .nestedListData .. | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ | .exceptionInstance _ | .function _ | .tuple _ | .functionTuple .. | .tupleObject _
+  | .float64 _ | .text _ | .bytes _ | .exceptionClass _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .flatListData .. | .nestedListData .. | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ | .exceptionInstance _ | .function _ | .tuple _ | .functionTuple .. | .tupleObject _ | .collectedTuple _
   | .dictionary _ | .dictionaryData _ | .namespaceDictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertIsHelper | .assertIsNotHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockBuiltin _ | .stockStrClass | .stockBoolClass | .stockListClass | .stockDictClass | .stockSetClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => Option.none
 
 def Value.ofScalar : Core.Module.Value → Value
@@ -613,7 +659,7 @@ def Value.asInt? : Value → Option Int
   | .bool false => some 0
   | .bool true => some 1
   | .localModule _ | .tupleIterator _ | .listIterator _ | .tupleIteratorData _ | .listIteratorData _ => Option.none
-  | .none | .float64 _ | .text _ | .bytes _ | .exceptionClass _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .flatListData .. | .nestedListData .. | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ | .exceptionInstance _ | .function _ | .tuple _ | .functionTuple .. | .tupleObject _
+  | .none | .float64 _ | .text _ | .bytes _ | .exceptionClass _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .flatListData .. | .nestedListData .. | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ | .exceptionInstance _ | .function _ | .tuple _ | .functionTuple .. | .tupleObject _ | .collectedTuple _
   | .dictionary _ | .dictionaryData _ | .namespaceDictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertIsHelper | .assertIsNotHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockBuiltin _ | .stockStrClass | .stockBoolClass | .stockListClass | .stockDictClass | .stockSetClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => Option.none
 
 /-- Integer equality is checked before a comparison can consume a float. -/
@@ -622,7 +668,7 @@ def Value.equalInt : Value → Int → Except Failure Value
   | .int value, right => .ok (.bool (decide (value = right)))
   | .bool false, right => .ok (.bool (decide (0 = right)))
   | .bool true, right => .ok (.bool (decide (1 = right)))
-  | .localModule _, _ | .none, _ | .text _, _ | .bytes _, _ | .exceptionClass _, _ | .exceptionTypeTuple _, _ | .updateSequence _, _ | .flatList _, _ | .flatListData .., _ | .nestedListData .., _ | .dictionaryView _, _ | .dictionaryViewData .., _ | .stockSet _, _ | .stockSetData _, _ | .exceptionInstance _, _ | .function _, _ | .tuple _, _ | .functionTuple .., _ | .tupleObject _, _
+  | .localModule _, _ | .none, _ | .text _, _ | .bytes _, _ | .exceptionClass _, _ | .exceptionTypeTuple _, _ | .updateSequence _, _ | .flatList _, _ | .flatListData .., _ | .nestedListData .., _ | .dictionaryView _, _ | .dictionaryViewData .., _ | .stockSet _, _ | .stockSetData _, _ | .exceptionInstance _, _ | .function _, _ | .tuple _, _ | .functionTuple .., _ | .tupleObject _, _ | .collectedTuple _, _
   | .dictionary _, _ | .dictionaryData _, _ | .namespaceDictionaryData _, _ | .stockObjectClass, _ | .stockTypeClass, _
   | .stockObject _, _ | .linkedClass _, _ | .linkedInstance _, _ | .boundMethod _, _ | .linkedInstanceData .., _
   | .assertEqualHelper, _ | .assertIsHelper, _ | .assertIsNotHelper, _ | .assertTrueHelper, _ | .assertFalseHelper, _ | .assertFailHelper, _ | .stockHasattr, _ | .stockIsinstance, _ | .stockBuiltin _, _ | .stockStrClass, _ | .stockBoolClass, _ | .stockListClass, _ | .stockDictClass, _ | .stockSetClass, _ | .assertInHelper, _ | .assertNotInHelper, _
@@ -793,6 +839,19 @@ def Heap.allocate (heap : Heap) (value : Value) : CellId × Heap :=
 reference to another cell does not make that cell an instance. -/
 def Heap.materializeStockObject (heap : Heap) : CellId × Heap :=
   heap.allocate (.stockObject ⟨heap.next⟩)
+
+/-- Resolve stable class identity at its live cell. A saved alias may carry
+an older overlay, but must agree on all creation metadata and hooks. -/
+def Heap.liveClassDefinition (heap : Heap) (definition : LinkedClass) : Option LinkedClass :=
+  match heap.lookup definition.identity with
+  | some (some (.linkedClass stored)) =>
+    if stored.withoutOwnedWrites = definition.withoutOwnedWrites then some stored else none
+  | _ => none
+
+def Heap.hasCollectedTuple (heap : Heap) (tuple : CollectedTuple) : Bool :=
+  match heap.lookup tuple.identity with
+  | some (some (.collectedTuple stored)) => stored == tuple
+  | _ => false
 
 def Heap.hasStockObject (heap : Heap) (identity : CellId) : Bool :=
   match heap.lookup identity with
@@ -1241,6 +1300,7 @@ def Value.truth (value : Value) (heap : Heap) : Bool :=
   | .tuple items => !items.isEmpty
   | .functionTuple .. => true
   | .tupleObject object => !object.contents.isEmpty
+  | .collectedTuple _ => true
   | .dictionary object => (heap.dictionaryTruth? object).getD false
   | .tupleIterator _ | .listIterator _ => true
   | .exceptionTypeTuple classes => !classes.isEmpty

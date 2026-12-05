@@ -148,7 +148,13 @@ def collectEnv (fields : List (Located (ModuleField Loc))) : Except String (List
   let declared := Elab.GC.TypeTable.ofRecTypes groups
   unless declared.any (Elab.GC.isDefaultString declared ·.name) do
     types := types ++ [("<string>", stringType)]
-  return (types, { env with types })
+  -- The recursion groups: the declared ones, and a singleton for every other type.
+  let declaredGroups := groups.map (·.map (·.desc.1.desc))
+  let mut recGroups : List (List String) := []
+  for (n, _) in types do
+    unless recGroups.any (·.contains n) do
+      recGroups := recGroups ++ [(declaredGroups.find? (·.contains n)).getD [n]]
+  return (types, { env with types, recGroups })
 
 def liftDiag {α : Type} (e : Except Diag α) : Except String α :=
   e.mapError fun d => s!"{d.loc.start}-{d.loc.stop}: {d.message}"
@@ -164,16 +170,21 @@ def isDefiningField : Text.ModuleField → Bool
 
 /-- `reorder_imports` for a module without conditionals: imports move to the front,
 stably, only when some definition precedes an import. -/
-def reorderImports (fs : List Text.ModuleField) : List Text.ModuleField :=
-  let needs := (fs.foldl (fun (seenDef, need) f =>
+def needsReorder (fs : List Text.ModuleField) : Bool :=
+  (fs.foldl (fun (seenDef, need) f =>
     (seenDef || isDefiningField f, need || (seenDef && isImportField f))) (false, false)).2
-  if needs then fs.filter isImportField ++ fs.filter (!isImportField ·) else fs
+
+def reorderImports (fs : List Text.ModuleField) : List Text.ModuleField :=
+  if needsReorder fs then fs.filter isImportField ++ fs.filter (!isImportField ·) else fs
 
 /-- `register_function`: each function's reference type name (declared, or the
 synthesized `<func:f>` of an inline signature) and whether references to it are exact. -/
-def funcRefsOf (fields : List (Located (ModuleField Loc))) : List (String × String × Bool) :=
+def funcRefsOf (fields : List (Located (ModuleField Loc))) (customDescriptors : Bool := false) :
+    List (String × String × Bool) :=
   fields.flatMap fun f => match f.desc with
-    | .func n typ _ _ _ => [(n.desc, (typ.map (·.desc)).getD s!"<func:{n.desc}>", false)]
+    -- A module-defined function has exactly its declared type, so a reference to it is
+    -- exact; exact references belong to custom descriptors, so only with them enabled.
+    | .func n typ _ _ _ => [(n.desc, (typ.map (·.desc)).getD s!"<func:{n.desc}>", customDescriptors)]
     | .import_ _ d => imp d.desc
     | .importGroup _ ds => ds.flatMap (imp ·.desc)
     | _ => []
@@ -222,8 +233,9 @@ def typeRefs : TInstr → List String
   | _ => []
 
 /-- The instructions of a text field's bodies and initializers. -/
-def fieldInstrs : Text.ModuleField → List TInstr
+partial def fieldInstrs : Text.ModuleField → List TInstr
   | .func _ _ _ body _ _ => preorderList body
+  | .moduleIf _ th el => th.flatMap fieldInstrs ++ ((el.map (·.flatMap fieldInstrs)).getD [])
   | .global _ _ init _ => preorderList init
   | .table _ _ (.expr e) _ => preorderList e
   | .elem _ _ init mode =>
@@ -238,7 +250,7 @@ def refFuncs (is : List TInstr) : List String :=
 /-- `extra_types` and `elem_declare` for the lowered fields. `sigs` gives each function
 declared with an inline signature. -/
 def synthesizedFields (remap : String → String) (sigs : List (String × FuncType))
-    (fields : List Text.ModuleField) : List Text.ModuleField :=
+    (fields : List Text.ModuleField) (declare : Bool := true) : List Text.ModuleField :=
   let insns := fields.flatMap fieldInstrs
   -- Both lists come out in the reference's hash-table traversal order (`HashOrder`).
   let referenced := HashOrder.foldOrder ((insns.flatMap typeRefs).filter
@@ -255,7 +267,7 @@ def synthesizedFields (remap : String → String) (sigs : List (String × FuncTy
   let outside := fields.flatMap fun | .func .. => [] | f => refFuncs (fieldInstrs f)
   let declared := (HashOrder.foldOrder inFuncs).filter (!outside.contains ·)
   let elem : List Text.ModuleField :=
-    if declared.isEmpty then [] else
+    if declared.isEmpty || !declare then [] else
       [.elem none ⟨false, .func⟩ (declared.map fun f => [.refFunc (.id f)]) .declare]
   extra ++ elem
 
@@ -372,20 +384,216 @@ def importSig (d : ImportDecl) : List (String × FuncType) := match d.kind with
   | .func none (some sg) _ => [(d.id.desc, sg)]
   | _ => []
 
+/-- Whether a module declares `#![feature = "custom-descriptors"]` (`apply_declared_features`). -/
+def declaresCustomDescriptors (m : Module Loc) : Bool :=
+  m.any fun f => match f.desc with
+    | .moduleAnnotation attrs => attrs.any fun a =>
+        a.name == "feature" && (stringValue? a.value).any (fun r => r.toOption == some "custom-descriptors")
+    | _ => false
+
+/-- Whether custom descriptors are enabled: `-X custom-descriptors`, or declared by the
+module. -/
+def customDescriptorsOn (m : Module Loc) (opts : ModuleOptions) : Bool :=
+  declaresCustomDescriptors m ||
+    ((opts.features.reverse.find? (·.1 == .customDescriptors)).map (·.2)).getD false
+
+/-! ## Conditional fields
+
+A module whose `#[if]` fields are left unresolved by `-D` lowers to a text module whose
+`moduleIf` fields carry the lowered branches, as upstream's `Module_if_annotation`. The
+module-wide environment is the union of the branches' declarations, so this is exact only
+when a name declared more than once is declared the same way each time. Anything else is
+reported, never approximated:
+* a name declared differently in two places;
+* type definitions, imports, data and element segments, memories with data, and module
+  annotations inside a branch;
+* an import after a definition (upstream reorders across branches with guard paths).
+Typing each configuration is the pipeline's job (`Pipeline.compileWat`); the lowering
+here assumes it. -/
+
+/-- The fields of a module with every conditional's branches spliced in place. -/
+partial def flattenConditionals (fs : List (Located (ModuleField Loc))) : List (Located (ModuleField Loc)) :=
+  fs.flatMap fun f => match f.desc with
+    | .conditional _ th el => flattenConditionals th.desc ++ ((el.map (flattenConditionals ·.desc)).getD [])
+    | _ => [f]
+
+def hasConditionalField (m : Module Loc) : Bool :=
+  m.any fun f => f.desc matches .conditional ..
+
+/-- Every name declared more than once is declared the same way (locations ignored). -/
+def consistentDecls (env : ModuleEnv) : Except String Unit := do
+  let unsup (n : String) : Except String Unit :=
+    throw s!"'{n}' is declared differently in two branches of a conditional; not lowered yet (module lane)"
+  let sameVals (a b : List ValType) : Bool := a.length == b.length && (a.zip b).all fun (x, y) => x.same y
+  for (n, s) in env.functions do
+    for (n', s') in env.functions do
+      if n == n' && !(sameVals s.params s'.params && sameVals s.results s'.results) then unsup n
+  for (n, t) in env.aliases do
+    for (n', t') in env.aliases do
+      if n == n' && !t.same t' then unsup n
+  for (n, s) in env.tags do
+    for (n', s') in env.tags do
+      if n == n' && !(sameVals (s.params.map (·.desc.2)) (s'.params.map (·.desc.2)) && sameVals s.results s'.results) then unsup n
+  for (n, a, p, sh) in env.memories do
+    for (n', a', p', sh') in env.memories do
+      if n == n' && !(a == a' && p == p' && sh == sh') then unsup n
+  for (n, a, rt) in env.tables do
+    for (n', a', rt') in env.tables do
+      if n == n' && !(a == a' && (ValType.ref rt).same (.ref rt')) then unsup n
+
+/-- The fixed context of the field loop. -/
+structure FieldCtx where
+  types : List (String × SubType)
+  env0 : ModuleEnv
+  cfg : Config
+  lanes : List LowerLane
+  info : TypeInfo
+  opts : ModuleOptions
+  /-- Inside a conditional branch. -/
+  inBranch : Bool := false
+
+/-- The state of the field loop. -/
+structure FieldState where
+  env : ModuleEnv
+  out : List Text.ModuleField := []
+  name : Option String := none
+  /-- Segments, typed after the loop, with the position of `out` they belong at. -/
+  pending : Array (Nat × Located (ModuleField Loc)) := #[]
+
+/-- The fields of `module_`, in order; a conditional lowers each branch in turn. -/
+partial def lowerFields (C : FieldCtx) (fields : List (Located (ModuleField Loc))) (st0 : FieldState) :
+    Except String FieldState := do
+  let remap : String → String := id
+  let notInBranch (what : String) : Except String Unit :=
+    if C.inBranch then throw s!"{what} inside a conditional branch are not lowered yet (module lane)" else pure ()
+  let mut st := st0
+  for f in fields do
+    match f.desc with
+    | .type_ r =>
+      notInBranch "type definitions"
+      let rt ← recType remap r
+      st := { st with out := st.out ++ [.types rt] }
+    | .typeAlias n t => st := { st with out := st.out ++ [.typeAlias n.desc (valType remap t)] }
+    | .func n typ sign (label, body) attrs =>
+      let s ← funcSigOf C.types typ sign
+      let params := s.params.map (·.desc)
+      let (typed, store) ← liftDiag (Elab.run st.env (elabFuncWith C.cfg params s.results body f.loc label))
+      let field ← lowerFuncWith C.lanes ⟨store, C.info⟩ n typ sign typed attrs label
+      let guarded ← guardedExportFields .func n.desc attrs
+      st := { st with out := st.out ++ [field] ++ startFields n.desc attrs ++ guarded }
+    | .global n mutable typ init attrs =>
+      let env := st.env
+      let ((ty, code), _) ← liftDiag <| Elab.run env do
+        -- An annotated global's initializer is typed in check position against the
+        -- annotation, as a `let` binding's is.
+        let (i', ity) ← match typ with
+          | some t => do
+            let it ← resolveValType f.loc t
+            pure (← elabCheckedWith C.cfg it init, it)
+          | none => do
+            let i' ← elabWith C.cfg init
+            pure (i', ← resolveOmitted f.loc (← one i'))
+        let store := (← get).store
+        if let .error e := Check.constant ⟨store, {}⟩ (env.globals.map fun (g, m, _) => (g, m)) i' then
+          fail f.loc e
+        match ((lowerWith C.lanes i').run ⟨store, C.info⟩).run {} with
+        | .ok (code, _) => pure ((typ.getD ity.toValType), code)
+        | .error e => fail f.loc e
+      -- A global declared again (in another branch) must have the same type.
+      if let some (m', ty') := env.globals.lookup n.desc then
+        unless m' == mutable && ty'.same ty do
+          throw s!"'{n.desc}' is declared differently in two branches of a conditional; not lowered yet (module lane)"
+      let guarded ← guardedExportFields .global n.desc attrs
+      st := { st with
+        env := { env with globals := env.globals ++ [(n.desc, mutable, ty)] }
+        out := st.out ++ [.global (some n.desc) (globalType remap mutable ty) code (← exports n.desc attrs)] ++ guarded }
+    | .tag n typ sign attrs =>
+      let guarded ← guardedExportFields .tag n.desc attrs
+      st := { st with out := st.out ++ [.tag (some n.desc) (typ.map (index remap), sign.map (funcType remap))
+        (← exports n.desc attrs)] ++ guarded }
+    | .memory n a l p sh data attrs =>
+      unless data.isEmpty do notInBranch "memories with data"
+      -- Without limits, the minimum covers the data at literal offsets.
+      let limits := match l with
+        | some _ => limitsOf a l p sh
+        | none =>
+          { min := deriveMinPages p (data.map fun d => (literalOffset d.offset, d.init)), max := none,
+            addressType := addrType a, pageSizeLog2 := p, shared := sh }
+      let guarded ← guardedExportFields .memory n.desc attrs
+      st := { st with out := st.out ++ [.memory (some n.desc) limits none (← exports n.desc attrs)] ++ guarded }
+      st := { st with pending := st.pending.push (st.out.length, f) }
+    | .table n a rt l init attrs =>
+      checkTableLimits a l
+      if init.isNone && !rt.nullable then
+        throw "A table with a non-nullable element type must have an initializer."
+      -- A table initializer may read only the imported globals.
+      let init ← match init with
+        | none => pure Text.TableInit.default
+        | some e => do
+          pure (.expr (← constExpr { st.env with globals := C.env0.globals } C.cfg C.lanes C.info (.ref rt) e))
+      let guarded ← guardedExportFields .table n.desc attrs
+      st := { st with out := st.out ++ [.table (some n.desc) ⟨limitsOf a l none false, refType remap rt⟩ init
+        (← exports n.desc attrs)] ++ guarded }
+    | .data .. | .elem .. =>
+      notInBranch "data and element segments"
+      st := { st with pending := st.pending.push (st.out.length, f) }
+    | .import_ md d =>
+      notInBranch "imports"
+      let (desc, kind) := importDesc remap d.desc
+      let imp : Text.ModuleField :=
+        .import_ (← wasmName "an import module name" md.desc) (← importName d.desc) (some d.desc.id.desc) desc (← exports d.desc.id.desc d.desc.attributes)
+      st := { st with out := st.out ++ [imp] ++ startFields d.desc.id.desc d.desc.attributes ++
+        (← guardedExportFields kind d.desc.id.desc d.desc.attributes) }
+    | .importGroup md ds =>
+      notInBranch "imports"
+      if C.opts.compactImports && ds.length ≥ 2 then
+        let items ← ds.mapM fun d => do
+          return ((← importName d.desc), some d.desc.id.desc, (importDesc remap d.desc).1)
+        let siblings ← ds.flatMapM fun d => do
+          let k := (importDesc remap d.desc).2
+          return (← inlineExportFields k d.desc.id.desc d.desc.attributes) ++
+            startFields d.desc.id.desc d.desc.attributes ++
+            (← guardedExportFields k d.desc.id.desc d.desc.attributes)
+        st := { st with out := st.out ++ [.importGroup1 (← wasmName "an import module name" md.desc) items] ++ siblings }
+      else
+        let mut imps := []
+        let mut sibs := []
+        for d in ds do
+          let (desc, kind) := importDesc remap d.desc
+          imps := imps ++ [Text.ModuleField.import_ (← wasmName "an import module name" md.desc) (← importName d.desc) (some d.desc.id.desc)
+            desc (← exports d.desc.id.desc d.desc.attributes)]
+          sibs := sibs ++ startFields d.desc.id.desc d.desc.attributes ++
+            (← guardedExportFields kind d.desc.id.desc d.desc.attributes)
+        st := { st with out := st.out ++ imps ++ sibs }
+    | .moduleAnnotation attrs =>
+      notInBranch "module annotations"
+      if st.name.isNone then st := { st with name := ← moduleName attrs }
+    | .conditional c th el =>
+      -- `Module_if_annotation`: each branch lowered in turn; the environment keeps the
+      -- declarations of both (`consistentDecls` and the global check above keep that
+      -- exact).
+      let B := { C with inBranch := true }
+      let stT ← lowerFields B th.desc { st with out := [], pending := #[] }
+      let stE ← el.mapM fun e => lowerFields B e.desc { stT with out := [], pending := #[] }
+      st := { st with
+        env := (stE.map (·.env)).getD stT.env
+        out := st.out ++ [.moduleIf (cond c) stT.out (stE.map (·.out))] }
+  return st
+
 /-- `module_`: elaborate and lower a whole module. -/
 def lowerModule (m : Module Loc) (opts : ModuleOptions := {}) : Except String Text.Module := do
   let m ← expandSplices m
   Check.checkModule m
-  let (types, env0) ← collectEnv m
-  -- `-X custom-descriptors`, or a module that declares it (`apply_declared_features`).
-  let declared := m.any fun f => match f.desc with
-    | .moduleAnnotation attrs => attrs.any fun a =>
-        a.name == "feature" && (stringValue? a.value).any (fun r => r.toOption == some "custom-descriptors")
-    | _ => false
+  -- Declarations inside conditional branches belong to the module-wide environment.
+  let flat := flattenConditionals m
+  let conditional := hasConditionalField m
+  let (types, env0) ← collectEnv flat
+  if conditional then consistentDecls env0
+  let declared := declaresCustomDescriptors m
   let cli := (opts.features.reverse.find? (·.1 == .customDescriptors)).map (·.2)
-  let cd := declared || cli.getD false
+  let cd := customDescriptorsOn m opts
   Check.checkFeatures m declared (cli == some false) cd
-  let cfg := configWith (funcRefsOf m) cd
+  let cfg := configWith (funcRefsOf flat cd) cd
   -- The gc lowering reads the element-segment names and the `describes` clauses.
   let L : GC.LEnv :=
     { elems := env0.elems.map (·.1)
@@ -397,110 +605,27 @@ def lowerModule (m : Module Loc) (opts : ModuleOptions := {}) : Except String Te
         | some { typ := .struct fs, .. } => some (fs.map (·.desc.1.desc))
         | _ => none }
   let remap : String → String := id
-  let mut env := env0
-  let mut out : List Text.ModuleField := []
-  let mut name : Option String := none
-  -- Segments, typed after the loop, with the position of `out` they belong at.
-  let mut pending : Array (Nat × Located (ModuleField Loc)) := #[]
-  for f in m do
-    match f.desc with
-    | .type_ r =>
-      let rt ← recType remap r
-      out := out ++ [.types rt]
-    | .typeAlias n t => out := out ++ [.typeAlias n.desc (valType remap t)]
-    | .func n typ sign (label, body) attrs =>
-      let s ← funcSigOf types typ sign
-      let params := s.params.map (·.desc)
-      let (typed, store) ← liftDiag (Elab.run env (elabFuncWith cfg params s.results body f.loc label))
-      let field ← lowerFuncWith lanesL ⟨store, info⟩ n typ sign typed attrs label
-      let guarded ← guardedExportFields .func n.desc attrs
-      out := out ++ [field] ++ startFields n.desc attrs ++ guarded
-    | .global n mutable typ init attrs =>
-      let ((ty, code), _) ← liftDiag <| Elab.run env do
-        -- An annotated global's initializer is typed in check position against the
-        -- annotation, as a `let` binding's is.
-        let (i', ity) ← match typ with
-          | some t => do
-            let it ← resolveValType f.loc t
-            pure (← elabCheckedWith cfg it init, it)
-          | none => do
-            let i' ← elabWith cfg init
-            pure (i', ← resolveOmitted f.loc (← one i'))
-        let store := (← get).store
-        if let .error e := Check.constant ⟨store, {}⟩ (env.globals.map fun (g, m, _) => (g, m)) i' then
-          fail f.loc e
-        match ((lowerWith lanesL i').run ⟨store, info⟩).run {} with
-        | .ok (code, _) => pure ((typ.getD ity.toValType), code)
-        | .error e => fail f.loc e
-      env := { env with globals := env.globals ++ [(n.desc, mutable, ty)] }
-      let guarded ← guardedExportFields .global n.desc attrs
-      out := out ++ [.global (some n.desc) (globalType remap mutable ty) code (← exports n.desc attrs)] ++ guarded
-    | .tag n typ sign attrs =>
-      let guarded ← guardedExportFields .tag n.desc attrs
-      out := out ++ [.tag (some n.desc) (typ.map (index remap), sign.map (funcType remap))
-        (← exports n.desc attrs)] ++ guarded
-    | .memory n a l p sh data attrs =>
-      -- Without limits, the minimum covers the data at literal offsets.
-      let limits := match l with
-        | some _ => limitsOf a l p sh
-        | none =>
-          { min := deriveMinPages p (data.map fun d => (literalOffset d.offset, d.init)), max := none,
-            addressType := addrType a, pageSizeLog2 := p, shared := sh }
-      let guarded ← guardedExportFields .memory n.desc attrs
-      out := out ++ [.memory (some n.desc) limits none (← exports n.desc attrs)] ++ guarded
-      pending := pending.push (out.length, f)
-    | .table n a rt l init attrs =>
-      checkTableLimits a l
-      if init.isNone && !rt.nullable then
-        throw "A table with a non-nullable element type must have an initializer."
-      -- A table initializer may read only the imported globals.
-      let init ← match init with
-        | none => pure Text.TableInit.default
-        | some e => do
-          pure (.expr (← constExpr { env with globals := env0.globals } cfg lanesL info (.ref rt) e))
-      let guarded ← guardedExportFields .table n.desc attrs
-      out := out ++ [.table (some n.desc) ⟨limitsOf a l none false, refType remap rt⟩ init
-        (← exports n.desc attrs)] ++ guarded
-    | .data .. | .elem .. => pending := pending.push (out.length, f)
-    | .import_ md d =>
-      let (desc, kind) := importDesc remap d.desc
-      let imp : Text.ModuleField :=
-        .import_ (← wasmName "an import module name" md.desc) (← importName d.desc) (some d.desc.id.desc) desc (← exports d.desc.id.desc d.desc.attributes)
-      out := out ++ [imp] ++ startFields d.desc.id.desc d.desc.attributes ++
-        (← guardedExportFields kind d.desc.id.desc d.desc.attributes)
-    | .importGroup md ds =>
-      if opts.compactImports && ds.length ≥ 2 then
-        let items ← ds.mapM fun d => do
-          return ((← importName d.desc), some d.desc.id.desc, (importDesc remap d.desc).1)
-        let siblings ← ds.flatMapM fun d => do
-          let k := (importDesc remap d.desc).2
-          return (← inlineExportFields k d.desc.id.desc d.desc.attributes) ++
-            startFields d.desc.id.desc d.desc.attributes ++
-            (← guardedExportFields k d.desc.id.desc d.desc.attributes)
-        out := out ++ [.importGroup1 (← wasmName "an import module name" md.desc) items] ++ siblings
-      else
-        let mut imps := []
-        let mut sibs := []
-        for d in ds do
-          let (desc, kind) := importDesc remap d.desc
-          imps := imps ++ [Text.ModuleField.import_ (← wasmName "an import module name" md.desc) (← importName d.desc) (some d.desc.id.desc)
-            desc (← exports d.desc.id.desc d.desc.attributes)]
-          sibs := sibs ++ startFields d.desc.id.desc d.desc.attributes ++
-            (← guardedExportFields kind d.desc.id.desc d.desc.attributes)
-        out := out ++ imps ++ sibs
-    | .moduleAnnotation attrs =>
-      if name.isNone then name ← moduleName attrs
-    | .conditional .. => throw "conditional fields are not lowered yet (module lane)"
+  let C : FieldCtx := { types, env0, cfg, lanes := lanesL, info, opts }
+  let st ← lowerFields C m { env := env0 }
+  let env := st.env
+  let mut out := st.out
   -- Insert the segments at their positions, last first so earlier positions hold.
-  for (pos, f) in pending.reverse do
+  for (pos, f) in st.pending.reverse do
     let segs ← segmentFields env cfg lanesL info f
     out := out.take pos ++ segs ++ out.drop pos
-  let sigs := m.flatMap fun f => match f.desc with
+  let sigs := flat.flatMap fun f => match f.desc with
     | .func n none (some sg) _ _ => [(n.desc, sg)]
     | .import_ _ d => importSig d.desc
     | .importGroup _ ds => ds.flatMap (importSig ·.desc)
     | _ => []
-  out := out ++ synthesizedFields remap sigs out
-  return { name, fields := (← featureAnnotations m) ++ reorderImports out }
+  -- Upstream emits no declarative element segment for a module with conditionals.
+  out := out ++ synthesizedFields remap sigs out (declare := !conditional)
+  if conditional then
+    -- Upstream reorders imports across branches by guard path; here imports must
+    -- already come first.
+    if needsReorder out then
+      throw "imports after definitions in a module with conditionals are not reordered yet (module lane)"
+    return { name := st.name, fields := (← featureAnnotations m) ++ out }
+  return { name := st.name, fields := (← featureAnnotations m) ++ reorderImports out }
 
 end Silmaril.Wasm.Wax.Full.Lower

@@ -1469,8 +1469,107 @@ assertion evaluates the message only if its condition is false. Exact text
 becomes the single `AssertionError` argument. A reached message evaluation
 error propagates as the completion.
 
-Entered calls inside these suites, handler targets, nested try, cleanup,
-and exception chaining are outside the profile.
+A protected suite may begin with one discarded nullary call to a named
+callee. It uses the same live dispatcher as a call outside `try`; class
+identity, allocation and initializer routing are unchanged. The saved
+boundary receives either a successful result, after which the remaining
+protected statements run, or a Python exception, which skips those
+statements and resolves the filters in the reached heap. A machine fault
+or a fuel cutoff cannot be caught. The call boundary is included in
+Ordinary/Finite step and prefix correspondence. Other calls inside the
+suites, handler targets, nested try, cleanup, and exception chaining
+remain outside the profile.
+
+`python3.13 -IB scripts/check-python-protected-call.py <corpus> <output>`
+checks the unchanged `testclasses6.py` helper through line 5 and positive
+and negative calls using the exact helper. The default compiler requires
+an explicit import profile through line 7 and through the first call on
+line 9. With the checked stock `types` profile below, the first call reaches
+the helper but still refuses the native generator constructor. The Seeded runner
+permits the one-argument discarded call only for a live same-run function
+whose checked code starts with this boundary. The native `types` exports
+and closure-cell observation are not part of this extension.
+
+### Sole positional collector
+
+A module-level function may declare one unannotated `*rest` formal in an
+ordinary local slot. Its body still goes through the full linked-body
+checker. For an ordinary positional call, the live callee and every
+argument are evaluated before binding. A marked code row collects up to
+16 exact `int`, `bool`, `None`, and checked class references, in source
+order, into one fresh tracked tuple, or uses the canonical empty tuple
+without allocation. Stock classes retain their exact token; a linked
+class must have a matching live heap witness, and the tuple retains its
+identity, not a copy of its class namespace. Repeated entries can name
+the very same class. Only then does the ordinary binder write the
+collector slot and enter the body. Unsupported tuple members or counts
+stop at the reached state without creating a tuple, entering the body,
+or writing the caller's destination. The Finite dispatcher projects
+both packing and frame entry to Ordinary. Fixed prefixes, annotations,
+captured collector slots, starred or keyword call operands, and other
+members (including instances, functions and nested tuples) are outside
+this slice; it adds no Seeded call adapter or generic operations on
+class-bearing tuples.
+
+`python3.13 -IB scripts/check-python-rest-positional.py <corpus> <output>`
+compares the binder, tuple and class alias identity, evaluation order,
+and refusal controls with CPython 3.13.5.
+
+### Bounded local class in a function `try`
+
+A class may lead a checked function `try` suite with at least one handler
+and no `finally`. The destination is an ordinary function local, not an
+owned cell, a nonlocal or a global. The plain class has no base, one
+named base, or one starred name with an exact tuple value, and a
+method-free body of up to 32 `pass` or checked scalar/name-read
+assignment statements. Its body runs in a fresh
+namespace through the single-base builder. Methods, decorators,
+keywords, additional or computed bases, general class body effects and
+native layout selection are outside this profile. The source adapter
+rejects generic class and function declarations rather than erasing
+unsupported type parameters.
+
+The builder is looked up before the base; a present noncallable builder
+is rejected only after the base read and any expansion. The starred
+name is read once at the header position. The existing exact-tuple
+expander reads the reached tuple without consuming or replacing it. A
+known non-iterable scalar fails before the body with the stock expansion
+`TypeError`. Other iterables are not run. The stock builder can construct
+with zero or one extracted base. With exactly two bases, the protected
+route recognizes only the exact ready, base-eligible `int` and `float`
+class tokens with metaclass `type`. It runs the same private body before
+comparing their solid roots. In either order, those two incomparable
+roots raise `TypeError: multiple bases have instance lay-out conflict`.
+A matching root does not imply successful construction: that route
+stops before MRO checks. Other tokens, metaclasses, and wider tuples
+remain outside this profile. A supported scalar *member* in the single-base
+route can instead fail during the metaclass call after the body. A successful
+build writes the local and then executes the protected suffix. Failure leaves any old
+local binding intact, does not run the suffix or `else`, and passes the
+actual defined error to the existing same-frame filter logic. Handler
+and else errors are not matched again by the same `try`. A profile fault
+bypasses all handlers, preserving the reached heap. Finite projection
+covers class allocation, the local write, and delivery or fault.
+
+`python3.13 -IB scripts/check-python-protected-local-class.py <corpus> <output>`
+retains the fixed-base regressions. `python3.13 -IB
+scripts/check-python-protected-class-star.py <corpus> <output>` checks
+exact `testclasses5.py` prefixes against CPython 3.13.5, plus independent
+calls and refusals. The unchanged five-line helper definition now links
+and completes. The contiguous prefixes through lines 7, 9, and 10 still
+require an explicit import profile. The checked stock `types` profile below
+lets Ordinary reach the line-10 call and its unsupported native base.
+In Ordinary, separate calls to that exact helper with no arguments
+reach its `AssertionError`, and one supported scalar can reach the caught
+metaclass error. An independent singleton linked-class control uses the
+same builder as a fixed named base and preserves the original base's
+identity. The unchanged helper called separately as `helper(int, float)`
+or `helper(float, int)` packs both live class tokens, runs the class
+body, catches the exact stock layout error, and does not reach the
+protected assertion or publish the class locally. A reached body error
+preempts the layout error. The paired controls test the caught path,
+exact re-raise, live alias lookup, old local preservation, and refusal
+of duplicate/MRO, other layout and other metaclass routes.
 
 ### Module class statements
 
@@ -1549,9 +1648,42 @@ Unchanged `testclasses9.py` runs with a stock builder and `TypeError`
 binding. Its initializer returns an integer; the existing initializer
 check raises `TypeError: __init__() should return None, not 'int'`. The
 allocated instance and its dictionary survive in the modeled heap,
-without publishing the call's destination. `testclasses7.py` and
-`testclasses8.py` require `int` subclasses whose `__new__` returns a
-non-instance and thereby skips `__init__`.
+without publishing the call's destination.
+
+### Direct `int` subclasses returning an exact builtin number
+
+A separate retained-hook route checks the live stock `int` base, the
+stock `type` metaclass, and exactly two undecorated fixed-positional
+functions, `__new__` and `__init__`, with one to five parameters each.
+The existing metaclass route still requires its own fixed arities and
+lookup guards. A checked call resolves the original class and unwraps its
+owner's own `staticmethod`; the executor prepends that class once to the
+reached arguments. It does not allocate an integer-subclass instance.
+After a successful exact builtin `int` or finite `float` return, the
+original call receives that value without an init lookup: neither value
+is an instance of the proper `int` subclass. Finite decimal returns use
+the checked binary64 conversion, including the sign of zero. A failed
+allocator keeps reached effects and does not publish a construction
+result. Ordinary/Finite step and prefix projection includes dispatch,
+return settlement and the checked class-identity observation.
+
+Unchanged `testclasses7.py`, `testclasses8.py` and
+`koehl/do-not-run-init.py` complete with stock bindings. A class identity
+assertion on a plain named receiver or the result of a checked positional
+class candidate resolves the live receiver once and checks its exact
+class before looking up the right-hand name. It compares class keys, not
+numeric equality or a metaclass comparison. The keys cover `object`,
+`int`, `float` and live linked classes with the stock metaclass. Other
+class observations and general descriptors are not admitted. A return may
+have a dead suffix of assertions only, after checking the whole source
+scope. Defaults, collectors, general argument binding, native allocation,
+and other return types stay outside this slice. The native generator base
+and constructor, and the later cell observations in the two fixtures,
+remain outside the checked profiles.
+
+`python3.13 -IB scripts/check-python-int-new-return.py <corpus> <output>`
+compares the three unchanged pins and success, failure, and refusal
+controls against CPython 3.13.5.
 
 ### Direct no-hook `type` subclasses
 
@@ -1750,16 +1882,61 @@ writes survive. There is no destination to publish. The full finite run,
 including its result or fault state and event log, projects by
 `runClassInit_project`.
 
-`check-python-class-init.py` stages the hash-verified line-26 fixture
-through live prepare, body, new and init. The precise staged cutoff is
-`self.c = 3` (line 23 inside the hook). In stock CPython this is a write to
-the returned class's own type dictionary, not an item write to the
-prepared dictionary or a linked-instance attribute write. The class
-must retain its identity and all prior aliases must see the change; a
-replacement class or a write to the original namespace is not valid.
-Class-owned attribute stores are not enabled by this phase; the last
-init assertion and destination publication have not been reached. The
-complete class statement still rejects at line 26 in module entry.
+#### Bounded class-owned scalar attributes
+
+The existing attribute-store machine evaluates the RHS before reading
+its receiver. A checked class store then changes one live heap cell at
+the returned class's existing identity. Saved references compare stable
+creation metadata and resolve the current class-owned writes from that
+cell. The prepared dictionary is not that cell: subsequent writes to it
+and to the class-owned copy are independent. Replacing an owned entry
+keeps its position; a new entry appends. There is no public type-dict
+mapping proxy. `Class.storeOwnedAttribute_spec` proves that a successful
+store keeps the original alias live, does not allocate, and preserves
+every other cell. The store and read use the existing ordinary/finite
+mutation and operand correspondence.
+
+Admit at most 32 distinct written scalar fields on a metadata-bearing
+copy with exact `object` layout and ancestry, no class methods or hooks,
+and an actual live direct stock-`type` subclass metaclass with no extra
+members beyond the retained hooks. This excludes custom setattr, data
+descriptors, user bases, native layouts, non-scalar writes, slot names
+and `mro`. The check does not pretend to implement inherited lookup or
+shadowing for user bases. Reached writes survive a later failed
+assertion or an unsupported operation.
+
+`check-python-class-init.py` stages the hash-verified fixture through live
+prepare, body, new and **successful** init. It reaches `self.c = 3` and
+the following keyword assertion, and reads `c == 3` through the saved
+returned-class reference. The Lean test deliberately does not assign
+`C` or run the source `assert C.c == 3` as a module statement. The separate
+module-entry differential below checks that publication and assertion.
+
+#### Bounded module-entry publication
+
+The composed route checks an undecorated, empty-base class with an
+explicit `metaclass`, at least one forwarded named keyword, and a located
+prepared body. It does not retry the older singleton-metaclass route on
+failure. `ClassStatement.runWith` evaluates the header once, enters live
+prepare, runs the body on the exact returned dictionary, enters live new,
+and uses the returned object's checked init route. Each hook has a
+1,024-step budget; a fault or exhaustion is not a Python exception. The
+Ordinary and Finite constructions agree on the returned value or stop,
+reached heap and hook events (`runClassStatement_project`).
+
+Both module runners replay reached global writes before publication. Only
+success binds the actual result to the original destination. Failure adds
+no binding of its own, even if the hooks changed that destination or
+escaped references to the class and the original dictionary. With frame
+builtins, Seeded reads `__build_class__` from the captured dictionary; it
+does not fall back to a different builder. This route does not extend the
+existing layout, namespace, binding, attribute or slot profiles.
+
+`python3.13 -IB scripts/check-python-composed-class.py <corpus> <output>`
+compares Ordinary and Seeded with CPython 3.13.5 on unchanged, hash-checked
+`testclasses3.py` through `assert C.c == 3`, plus controls for phase order,
+failure, reached writes, escaped identities and refusal. The stock
+builder must be present; admission alone is not normal completion.
 
 The body reuses the checked stock operands. Equality against a flat
 `tuple` display reads the left name, then evaluates the display's items
@@ -2129,3 +2306,41 @@ ambient resolution, metadata, and cache mutation.
 lake build --wfail +Silmaril.Languages.Python.Core.Closure.Finite.Executor.Examples +Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.Thms
 python3.13 -IB scripts/check-python-cold-package.py /path/to/pinned/rigorous /tmp/cold-package.json
 ```
+
+### Prepared stock `types` profile (CPython 3.13.5)
+
+Pass `some LocalModules.Manifest.stockTypes3135` to
+`Run.compileWithLocalModules` to select a closed environment with the stock
+`Lib/types.py` already initialized and cached. This is a source-loaded
+standard-library module, not a builtin. The ready module corresponds to
+CPython 3.13.5 `Lib/types.py` (SHA-256
+`74516af714d270b59d67e5ae5e60a02cb4ff32ecdd373e165ad1d780fbfd2c5d`).
+The model does not run its initializer, search the host or assume that a
+same-named local file is stock. Default compilation does not select the
+profile. It assumes the stock import binding and excludes mixed registries,
+other imports (including `from` and dotted forms), custom importers, and
+cache or module mutation.
+
+A plain import or aliased import binds the same reached module without a
+second allocation. Qualified reads can supply a binding or a positional
+argument. Source lowering uses only the syntactic import receiver
+candidates, without knowing the module or member name. At runtime the
+read uses the live receiver; only the certified module exposes the
+canonical `PyGen_Type` token under `GeneratorType`. It is the class named
+`generator` with metaclass `type`, not a generated object or a substitute
+constructor. A same-named local module still uses its own checked exports.
+The audited deleted `_g` export raises the stock `AttributeError`; other
+stock members, including lazy exports, are refused rather than reported
+missing. Generator allocation, inheritance, metadata, and arbitrary
+member lookup are not added by retaining this class token.
+
+The exact imports through line 7 of both `testclasses5.py` and
+`testclasses6.py` complete. In Ordinary, #5 through line 9 completes;
+line 10 passes the live class to the collector, then refuses the native
+base at the protected header on line 3. #6 through line 9 reaches the
+protected `t()` on line 3 and refuses native invocation. These faults
+are not catchable Python exceptions. The full fixtures still reject
+compilation at the later `CellType = a().__closure__[0].__class__` step
+(lines 23 and 21 respectively). `scripts/check-python-stock-types.py`
+compares exact hashed prefixes, aliases and rebinding, reached errors,
+and explicit refusals against CPython 3.13.5.

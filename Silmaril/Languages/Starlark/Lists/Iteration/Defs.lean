@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Languages.Starlark.Lists.Denotation.Defs
+public import Silmaril.Languages.Starlark.Lists.GoSet.Snapshot.Defs
 
 @[expose] public section
 
@@ -122,7 +123,21 @@ def acquireIterator : Value → Meaning (Option Address × Cursor)
   | .stringElems bytes => pure (none, .stringElems bytes 0)
   | value => (fun (address, items) => (some address, .items items)) <$> iterationSource value
 
-/-- Check whether the value has an admitted iterator, without reading the heap. -/
+/-- Validate the entire bounded scalar snapshot before entering a loop.
+Yield the original representatives, not the validation codes. A frozen set
+needs no mutable-cell guard. -/
+def setCursor (heap : Heap) (address : Address) : Except Error (Option Address × Cursor) := do
+  let (members, frozen) ← GoSet.Runtime.readCell heap address
+  let _ ← GoSet.Snapshot.memberCodes GoSet.Runtime.inputLimit members
+  .ok (if frozen then none else some address, .items members)
+
+/-- The loop (and comprehension) boundary only. Materialization, unpacking,
+spreads, and iterable builtins still use `acquireIterator`. -/
+def acquireForIn : Value → Meaning (Option Address × Cursor)
+  | .set address => fun state => fromExcept (setCursor state.heap address) state
+  | value => acquireIterator value
+
+/-- Check whether the value has an admitted materialization iterator, without reading the heap. -/
 def isIterable : Value → Bool
   | .list _ | .tuple _ | .dict _ | .range _ | .stringElems _ => true
   | _ => false
@@ -189,7 +204,7 @@ abbrev denoteItems (target : Binding) (body : Meaning Flow) (items : List Value)
 /-- Acquire an iterator from a completed operand, run its cursor,
 and restore the previous guard stack on every exit. -/
 def denoteForIn (target : LoopTarget) (body : Meaning Flow) (operand : Outcome Value) : Outcome Flow :=
-  Outcome.resume (Outcome.resume operand acquireIterator) fun (guard, cursor) next =>
+  Outcome.resume (Outcome.resume operand acquireForIn) fun (guard, cursor) next =>
     restoreIterators next.iterators (denoteCursor target body cursor (enterIterator next guard))
 
 def denoteSuite {depth : Nat} : Suite depth → Meaning Flow

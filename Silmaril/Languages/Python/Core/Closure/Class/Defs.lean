@@ -46,6 +46,8 @@ structure HookStep (layout : Layout) where
   keywordCollector : Option String
   after : Assignments layout
   keywordFormals : List String := []
+  intSubclass : Bool := false
+  metaclass : Bool := true
 
 structure Plan (layout : Layout) (operand : Type) where
   name : String
@@ -57,6 +59,18 @@ structure Plan (layout : Layout) (operand : Type) where
   is eventually supported by a hook call adapter. Not a positional input. -/
   prepareKeywords : Option String := none
   hooks : List (HookStep layout) := []
+
+/-- A method-free local class with at most one header operand. An expanded
+tuple is checked separately by the protected local builder. -/
+structure FixedPlan (layout : Layout) (operand : Type) where
+  name : String
+  base : Option operand
+  assignments : Assignments layout
+  expandBase : Bool := false
+
+def FixedPlan.parts {layout : Layout} {operand : Type} (plan : FixedPlan layout operand) :
+    List (BasePart operand) :=
+  plan.base.toList.map fun value => if plan.expandBase then .starred value else .single value
 
 def reserved (name : String) : Bool := name.startsWith "__"
 
@@ -97,10 +111,13 @@ def runBody {layout : Layout} (globals : String → Option Value) (heap : Heap)
     let some scalar := value.tupleElement? | throw .unsupportedClass
     return bindField fields name scalar
 
+abbrev Heap.liveClassDefinition := Closure.Heap.liveClassDefinition
+
 def Heap.liveClass (heap : Heap) (definition : LinkedClass) : Bool :=
-  match heap.lookup definition.identity with
-  | some (some (.linkedClass stored)) => decide (stored = definition)
-  | _ => false
+  (Heap.liveClassDefinition heap definition).isSome
+
+def ownedField (live : LinkedClass) (field : String) : Option Core.Module.TupleDispatch.Element :=
+  ((live.copiedNamespace.bind fun copy => copy.ownedWrites.lookup field).orElse fun _ => live.attributes.lookup field)
 
 def typeError (message : String) : RuntimeError :=
   .raisedInstance (.message .typeError (Core.Text.ofString message))
@@ -131,15 +148,20 @@ def selectBase (heap : Heap) : Option Value → Except Failure Base
     else .error .unsupportedClass
   | _ => .error .unsupportedClass
 
-/-- Evaluate the implicit module read and then the assignments. A rejected
-metaclass call cannot publish the class. The body has a fresh namespace. -/
+/-- The implicit module read precedes the assignments in a fresh private
+namespace. A body failure prevents the later stock construction. -/
+def runPlainBody {layout : Layout} (globals : String → Option Value) (heap : Heap)
+    (frame : Frame layout) (assignments : Assignments layout) : Except Failure (Core.Text × Fields) := do
+  let some value := globals "__name__" | throw (.defined (.nameError "__name__"))
+  let .text moduleName := value | throw .unsupportedClass
+  return (moduleName, ← runBody globals heap frame assignments)
+
+/-- Evaluate the checked body before the metaclass call can publish a class. -/
 def build {layout : Layout} (globals : String → Option Value) (heap : Heap) (frame : Frame layout)
     (name : String) (base : Option Value) (assignments : Assignments layout)
     (method : Option (Method layout × Assignments layout) := none) : Except Failure LinkedClass := do
   let selected ← selectBase heap base
-  let some value := globals "__name__" | throw (.defined (.nameError "__name__"))
-  let .text moduleName := value | throw .unsupportedClass
-  let fields ← runBody globals heap frame assignments
+  let (moduleName, fields) ← runPlainBody globals heap frame assignments
   let (fields, method) ← match method with
     | none => pure (fields, none)
     | some (checked, remaining) => do
@@ -166,6 +188,37 @@ def instanceParts (heap : Heap) (instanceValue : LinkedInstance) :
   | some object =>
     let some entries := heap.dictionaryEntries? object | throw .unsupportedClass
     return (definition, dictionary, entries)
+
+def readStockClass (heap : Heap) : Value → Except Failure Value
+  | .int _ => .ok (.stockBuiltin .int)
+  | .float64 _ => .ok (.stockBuiltin .float)
+  | .linkedInstance instanceValue => do
+    let (definition, _, _) ← instanceParts heap instanceValue
+    unless definition.hierarchy.isNone && definition.metaclass.isNone && definition.hooks.isEmpty do
+      throw .unsupportedStockClassReceiver
+    return .linkedClass definition
+  | value => value.readStockClass heap
+
+inductive ExactClassKey where
+  | object | int | float | linked (identity : CellId)
+  deriving DecidableEq
+
+def exactClassKey? (heap : Heap) : Value → Option ExactClassKey
+  | .stockObjectClass => some .object
+  | .stockBuiltin .int => some .int
+  | .stockBuiltin .float => some .float
+  | .linkedClass cls =>
+    if cls.metaclass.isNone && Heap.liveClass heap cls then some (.linked cls.identity) else none
+  | _ => none
+
+/-- Read the checked class before requesting the RHS. Compare exact class
+keys, not numeric equality, descriptors, or a metaclass's comparison slot. -/
+def exactClassIs (heap : Heap) (receiver : Value) (expected : Unit → Except Failure Value) : Except Failure Value := do
+  let value ← readStockClass heap receiver
+  let some lhs := exactClassKey? heap value | throw .unsupportedStockClassReceiver
+  let target ← expected ()
+  let some rhs := exactClassKey? heap target | throw .unsupportedStockClassReceiver
+  return .bool (lhs == rhs)
 
 def attributeKey (name : String) : Core.Module.Dictionary.Atom :=
   .text (Core.Text.ofString name)
@@ -225,10 +278,44 @@ def plainBase (heap : Heap) : Value → Except Failure BaseInfo
     return ⟨.linked definition.identity, .object, ← plainAncestry heap heap.next definition⟩
   | _ => .error .unsupportedClass
 
-def bestBase (left right : BaseInfo) : Except Failure BaseInfo :=
-  if left.solid == right.solid || right.solid == .object then .ok left
-  else if left.solid == .object then .ok right
+/-- Compare two eligible bases by the subtype relation on their solid roots.
+The first base wins a tie; an incomparable pair has the stock layout error. -/
+def chooseBySolidBase {α : Type} (left right : α) (leftSubRight rightSubLeft : Bool) : Except Failure α :=
+  if leftSubRight then .ok left
+  else if rightSubLeft then .ok right
   else .error (.defined (typeError "multiple bases have instance lay-out conflict"))
+
+def bestBase (left right : BaseInfo) : Except Failure BaseInfo :=
+  chooseBySolidBase left right (left.solid == right.solid || right.solid == .object) (left.solid == .object)
+
+/-- Exact, ready, base-eligible native types with the stock `type` metaclass
+and no MRO-entry replacement. Each is its own solid root in CPython 3.13.5;
+neither root is a subtype of the other. No heap class inherits this witness. -/
+inductive FixedNativeSolid where
+  | int | float
+  deriving DecidableEq
+
+def fixedNativeSolid? : Value → Option FixedNativeSolid
+  | .stockBuiltin .int => some .int
+  | .stockBuiltin .float => some .float
+  | _ => none
+
+/-- Build a protected local class from its already expanded bases. For two
+certified native bases, stock namespace acquisition and the body precede
+layout selection. A compatible layout is not permission to run MRO or
+allocate a class; this branch implements only the layout failure. -/
+def buildFixed {layout : Layout} (globals : String → Option Value) (heap : Heap) (frame : Frame layout)
+    (name : String) (bases : List Value) (assignments : Assignments layout) : Except Failure LinkedClass :=
+  match bases with
+  | [] => build globals heap frame name none assignments
+  | [base] => build globals heap frame name (some base) assignments
+  | [first, second] => do
+    let some left := fixedNativeSolid? first | throw .unsupportedClass
+    let some right := fixedNativeSolid? second | throw .unsupportedClass
+    let _ ← runPlainBody globals heap frame assignments
+    let _ ← chooseBySolidBase left right (decide (left = right)) (decide (right = left))
+    throw .unsupportedClass
+  | _ => .error .unsupportedClass
 
 /-- Pick the first remaining head absent from every tail. Fuel can be the
 sum of initial lengths because every emitted identity removes an occurrence. -/
@@ -450,7 +537,7 @@ def installHook (owner : CellId) : HookKind × RetainedFunction → HookBinding
 /-- Stock type construction replaces raw `__new__` with the owner's
 staticmethod wrapper after the body. The other bindings remain ordinary. -/
 def buildHooks {layout : Layout} {α : Type} (globals : String → Option Value) (heap : Heap)
-    (frame : Frame layout) (plan : Plan layout α) : Except Failure LinkedClass := do
+    (frame : Frame layout) (plan : Plan layout α) (intSubclass : Bool := false) : Except Failure LinkedClass := do
   unless plan.method.isNone && plan.prepareKeywords.isNone &&
       decide ((plan.hooks.map HookStep.kind).Nodup) &&
       plan.assignments.all (fun (name, _) => !reserved name) do throw .unsupportedClass
@@ -460,7 +547,8 @@ def buildHooks {layout : Layout} {α : Type} (globals : String → Option Value)
   let (fields, raw) ← retainHooks globals heap frame plan.hooks before
   let owner : CellId := ⟨heap.next⟩
   let installed := raw.map (installHook owner)
-  let (hierarchy, _) ← settleHierarchy heap typeBase []
+  let base : BaseInfo := if intSubclass then ⟨.int, .int, [.int, .object]⟩ else typeBase
+  let (hierarchy, _) ← settleHierarchy heap base []
   return ⟨owner, plan.name, moduleName, none, fields, none, some hierarchy, none, none, installed, none⟩
 
 def needsMetaclassSelection : Value → Bool
@@ -473,7 +561,14 @@ def buildFromBases {layout : Layout} {α : Type} (globals : String → Option Va
     (explicit : Option Value := none) : Except Failure LinkedClass :=
   if !plan.hooks.isEmpty then
     match bases, explicit with
-    | [.stockTypeClass], none => buildHooks globals heap frame plan
+    | [.stockTypeClass], none =>
+      if plan.hooks.all (·.metaclass) then buildHooks globals heap frame plan else .error .unsupportedClass
+    | [.stockBuiltin .int], none =>
+      let kinds := plan.hooks.map HookStep.kind
+      if plan.hooks.all (fun hook => hook.intSubclass && hook.keywordCollector.isNone) &&
+          kinds.length == 2 && kinds.contains .allocate && kinds.contains .initialize then
+        buildHooks globals heap frame plan true
+      else .error .unsupportedClass
     | _, _ => .error .unsupportedClass
   else if explicit.isSome || bases.any needsMetaclassSelection || plan.method.any (fun (method, _) =>
       method.name == "__prepare__") || plan.prepareKeywords.isSome then
@@ -568,18 +663,38 @@ def readObservedClass (globals : String → Option Value) (heap : Heap) (name : 
   let .linkedClass definition := value | throw .unsupportedClass
   if Heap.liveClass heap definition then return definition else throw .unsupportedClass
 
+/-- The bounded writable profile has no user base, stock native layout,
+class methods, metaclass data descriptors or custom setattr. In stock
+`type` and `object` the only public non-dunder name is `mro`; keep it out
+as well. We do not generalize the reasoning to user ancestors. -/
+def ownedScalarName (field : String) : Bool := !reserved field && field != "mro"
+
+def ownedClassProfile (heap : Heap) (live : LinkedClass) : Bool :=
+  live.copiedNamespace.isSome && live.base.isNone && live.method.isNone && live.hooks.isEmpty &&
+    live.hierarchy == some ⟨[.object], .object, [.object]⟩ &&
+    live.metaclass.any fun id => (actualMetaclassAt heap live id).toOption.any (·.method.isNone)
+
+def checkedOwnedClass (heap : Heap) (receiver : LinkedClass) : Except Failure LinkedClass :=
+  match Heap.liveClassDefinition heap receiver with
+  | some live => if ownedClassProfile heap live then .ok live else .error .unsupportedClass
+  | none => .error .unsupportedClass
+
 def observeMroField (heap : Heap) (definition : LinkedClass) (field : String) :
     List ClassIdentity → Except Failure (Option Core.Module.TupleDispatch.Element)
   | [] => .ok none
   | .object :: rest => observeMroField heap definition field rest
   | .linked id :: rest => do
     let cls ← checkedParent heap definition id
-    if let some value := cls.attributes.lookup field then return some value
+    if let some value := ownedField cls field then return some value
     else observeMroField heap definition field rest
   | _ => .error .unsupportedClass -- Stock native descriptor lookup is not modeled.
 
 def observeScalarField (heap : Heap) (definition : LinkedClass) (field : String) :
-    Except Failure Core.Module.TupleDispatch.Element :=
+    Except Failure Core.Module.TupleDispatch.Element := do
+  let definition ← if definition.copiedNamespace.isSome then do
+    let some live := Heap.liveClassDefinition heap definition | throw .unsupportedClass
+    pure live
+  else pure definition
   match field with
   | "__name__" => .ok (.text (Core.Text.ofString definition.name))
   | "__module__" => .ok (.text definition.moduleName)
@@ -592,7 +707,7 @@ def observeScalarField (heap : Heap) (definition : LinkedClass) (field : String)
     let value ← match definition.hierarchy with
       | none => lookupMember heap select heap.next definition
       | some hierarchy =>
-        if let some own := definition.attributes.lookup field then pure (some (.ok own))
+        if let some own := ownedField definition field then pure (some (.ok own))
         else (observeMroField heap definition field hierarchy.mro).map (Option.map Except.ok)
     if let some observed := value then observed
     else if definition.name.toUTF8.size > 100 then throw .unsupportedClass
@@ -771,6 +886,24 @@ def lookupMethod (heap : Heap) (definition : LinkedClass) (name : String) :
     Except Failure (Option Function) :=
   lookupMember heap (fun cls => (cls.method.filter (·.1 == name)).map Prod.snd) heap.next definition
 
+/-- Only an exact direct stock-int subclass with the retained allocation/init
+pair may use the bounded foreign-result call path. Never infer a native
+integer layout from the stored method names alone. -/
+def intAllocator? (heap : Heap) (receiver : LinkedClass) : Except Failure (Option Function) := do
+  unless (receiver.hierarchy.map (·.bases)) == some [.int] && !receiver.hooks.isEmpty do return none
+  let some live := Heap.liveClassDefinition heap receiver | throw .unsupportedClass
+  unless live.base.isNone && live.method.isNone && live.metaclass.isNone && live.prepareKeywords.isNone &&
+      live.copiedNamespace.isNone && live.hierarchy == some ⟨[.int], .int, [.int, .object]⟩ do
+    throw .unsupportedClass
+  let [allocate] := live.hooks.filter (·.kind == .allocate) | throw .unsupportedClass
+  let .staticNew new := allocate | throw .unsupportedClass
+  let [.initialize init] := live.hooks.filter (·.kind == .initialize) | throw .unsupportedClass
+  unless live.hooks.length == 2 && new.owner == live.identity &&
+      new.wrapped.keywordCollector.isNone && init.keywordCollector.isNone &&
+      new.wrapped.function.code.layout.captures == 0 && init.function.code.layout.captures == 0 do
+    throw .unsupportedClass
+  return some new.wrapped.function
+
 def initializer (heap : Heap) (definition : LinkedClass) : Except Failure (Option Function) :=
   if Heap.liveClass heap definition then lookupMethod heap definition "__init__"
   else .error .unsupportedClass
@@ -865,7 +998,7 @@ def valueTypeName (heap : Heap) : Value → Option String
   | .boundIteratorNext _ => some "method-wrapper"
   | .boundDictionary .. => some "builtin_function_or_method"
   | .assertRaisesHelper _ => some "function"
-  | .tuple _ | .functionTuple .. | .tupleObject _ | .exceptionTypeTuple _ => some "tuple"
+  | .tuple _ | .functionTuple .. | .tupleObject _ | .collectedTuple _ | .exceptionTypeTuple _ => some "tuple"
   | .updateSequence sequence => some (match sequence.kind with | .list => "list" | .tuple => "tuple")
   | .dictionary _ => some "dict"
   | .flatList _ => some "list"
@@ -885,7 +1018,8 @@ def valueTypeName (heap : Heap) : Value → Option String
     else none
   | .stockObjectClass | .stockTypeClass | .stockStrClass | .stockBoolClass | .stockListClass
   | .stockDictClass | .stockSetClass | .exceptionClass _
-  | .stockBuiltin .int | .stockBuiltin .float | .stockBuiltin .tuple | .stockBuiltin .super | .stockBuiltin .range | .stockBuiltin .bytes => some "type"
+  | .stockBuiltin .int | .stockBuiltin .float | .stockBuiltin .tuple | .stockBuiltin .super | .stockBuiltin .range
+  | .stockBuiltin .bytes | .stockBuiltin .generatorType => some "type"
   | .linkedInstance instanceValue => (instanceParts heap instanceValue).toOption.map
       fun (definition, _, _) => definition.name
   | .exceptionInstance exception => some (exceptionTypeName exception.classify)
@@ -916,6 +1050,10 @@ def readAttribute (heap : Heap) (receiver : Value) (field : String) : Except Fai
   | .linkedInstance instanceValue =>
     let (definition, value) ← instanceAttribute heap instanceValue (Core.Text.ofString field)
     value.elim (.error (missingAttribute definition.name field)) .ok
+  | .linkedClass receiver =>
+    unless ownedScalarName field do throw .unsupportedClass
+    let live ← checkedOwnedClass heap receiver
+    (observeScalarField heap live field).map Value.ofTupleElement
   | _ => throw .unsupportedClass
 
 /-- The source expression of a store precedes target evaluation. For item
@@ -945,10 +1083,26 @@ def materializeDictionary (heap : Heap) (instanceValue : LinkedInstance)
   (object, ⟨instanceValue.identity, .linkedInstanceData instanceValue (some object),
     some (.dictionaryData entries)⟩)
 
+def storeOwnedAttribute (heap : Heap) (receiver : LinkedClass) (field : String)
+    (source : Value) : Except Failure HeapUpdate :=
+  if !ownedScalarName field then .error .unsupportedClass else
+    match checkedOwnedClass heap receiver with
+    | .error failure => .error failure
+    | .ok live =>
+      match live.copiedNamespace, source.tupleElement? with
+      | some copy, some value =>
+        let ownedWrites := bindField copy.ownedWrites field value
+        if ownedWrites.length ≤ 32 then
+          let updated := { live with copiedNamespace := some { copy with ownedWrites } }
+          .ok ⟨live.identity, .linkedClass updated, none⟩
+        else .error .unsupportedClass
+      | _, _ => .error .unsupportedClass
+
 def storeAttribute (heap : Heap) (receiver : Value) (field : String)
     (source : Value) : Except Failure HeapUpdate := do
   if reserved field then throw .unsupportedClass
   match receiver with
+  | .linkedClass cls => storeOwnedAttribute heap cls field source
   | .stockObject _ => throw (receiver.rejectStockAttributeStore heap field)
   | .linkedInstance instanceValue =>
     let (_, dictionary, entries) ← instanceParts heap instanceValue

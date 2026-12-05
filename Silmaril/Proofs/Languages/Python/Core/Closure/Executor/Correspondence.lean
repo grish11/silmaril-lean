@@ -292,21 +292,12 @@ private theorem rejected_eq (rejected : Rejects table args heap callee failure) 
   | nonCallableDictionaryView _ | nonCallableStockSet _ | dictionaryViewData _ _ | stockSetData _ => rfl
   | nonCallableFlatListData _ _ | nonCallableNestedListData _ _ => rfl
   | nonCallableFlatList items | nonCallableUpdateSequence items | nonCallableExceptionTuple items | nonCallableTuple items | nonCallableTupleObject items | nonCallableDictionary items | dictionaryData items | namespaceDictionaryData items => rfl
+  | collectedTuple => rfl
   | linkedInstanceData _ _ | nonCallableIterator _ | tupleIteratorData _ | nonCallableListIterator _ | listIteratorData _ => rfl
   | unsupportedCallable kind | nonCallableInstance value | nonCallableStockObject value => rfl
   | missing fn absent => simp [Dispatch.dispatch, Dispatch.resolve_missing absent]
   | mismatch fn entry found different => simp [Dispatch.dispatch, Dispatch.resolve_layout_mismatch found different]
-  | dangling found first => simp [Dispatch.dispatch, Dispatch.resolve_iff.mpr found, Call.enter, first]
-  | arity found live wrong =>
-    simp [Dispatch.dispatch, Dispatch.resolve_iff.mpr found, Call.enter, live,
-      Call.bind_arity_error _ _ _ wrong, Except.map]
-
-private theorem captures_live {fn : Function} (valid : Call.firstDangling fn heap = none) :
-    ∀ identity ∈ fn.captures.toList, identity.address < heap.next := by
-  change fn.captures.toList.find? (fun identity => decide (heap.next ≤ identity.address)) = none at valid
-  intro identity captured
-  have answer := List.find?_eq_none.mp valid identity captured
-  simpa [Nat.not_le] using answer
+  | binding found refused => simp [Dispatch.dispatch, Dispatch.resolve_iff.mpr found, refused]
 
 private theorem rejected_rule (native : callee.nativeCallable? = none)
     (rejected : Dispatch.dispatch table callee args heap caller stack = .error failure) :
@@ -388,6 +379,10 @@ private theorem rejected_rule (native : callee.nativeCallable? = none)
     simp [Dispatch.dispatch] at rejected
     subst failure
     exact .nonCallableTupleObject object
+  | collectedTuple _ =>
+    simp [Dispatch.dispatch] at rejected
+    subst failure
+    exact .collectedTuple
   | dictionary object =>
     simp [Dispatch.dispatch] at rejected
     subst failure
@@ -447,20 +442,12 @@ private theorem rejected_rule (native : callee.nativeCallable? = none)
         subst actual
         have member : Dispatch.Resolves table fn.code definition := found
         have resolved := Dispatch.resolve_iff.mpr member
-        cases check : Call.firstDangling fn heap with
-        | some identity =>
-          simp [Dispatch.dispatch, resolved, Call.enter, check] at rejected
+        cases binding : Dispatch.bindDefinition fn definition args heap with
+        | ok => simp [Dispatch.dispatch, resolved, binding] at rejected
+        | error reason =>
+          simp [Dispatch.dispatch, resolved, binding] at rejected
           subst failure
-          exact .dangling member check
-        | none =>
-          by_cases arity : args.length = definition.parameters.slots.length
-          · obtain ⟨entered, success⟩ := Call.enter_complete (caller := caller) (stack := stack)
-              arity (captures_live check)
-            simp [Dispatch.dispatch, resolved, success] at rejected
-          · simp [Dispatch.dispatch, resolved, Call.enter, check, Call.bind_arity_error _ _ _ arity,
-              Except.map] at rejected
-            subst failure
-            exact .arity member check arity
+          exact .binding member binding
       · simp [Dispatch.dispatch, Dispatch.resolve_layout_mismatch found same] at rejected
         subst failure
         exact .mismatch fn entry found same
@@ -503,22 +490,23 @@ theorem advance_of_step {builder : Class.Builder} {source target : State} {label
   | assertCodeNamesTrue eval => simp [advanceWith, eval]
   | assertCodeNamesFalse eval => simp [advanceWith, eval]
   | assertCodeNamesError eval => simp [advanceWith, eval]
-  | tryExcept | defineClass | mutate => rfl
+  | tryExcept | tryCall | tryClass | defineClass | mutate => rfl
   | call evaluated entered =>
     have native := dispatch_not_native entered
-    simp [advanceWith, inputs_eq evaluated, native, Dispatch.dispatch_iff.mpr entered]
+    simp [advanceWith, invoke, inputs_eq evaluated, native, Dispatch.dispatch_iff.mpr entered]
   | @nativeCall _ _ _ _ _ _ _ _ _ native evaluated =>
-    cases native <;> simp [advanceWith, inputs_eq evaluated, NativeCallable.value, Value.nativeCallable?]
-  | callError evaluated => simp [advanceWith, inputs_eq evaluated]
+    cases native <;> simp [advanceWith, invoke, inputs_eq evaluated, NativeCallable.value, Value.nativeCallable?]
+  | callError evaluated => simp [advanceWith, invoke, inputs_eq evaluated]
   | rejected evaluated reject =>
     have native := reject_not_native reject
-    simp [advanceWith, inputs_eq evaluated, native, rejected_eq reject]
+    simp [advanceWith, invoke, inputs_eq evaluated, native, rejected_eq reject]
   | complete heap result => rfl
   | resume heap caller stack result => rfl
-  | receive destination wrote => simp [advanceWith, destination, store_eq wrote]
-  | receiveDiscard destination => simp [advanceWith, destination]
-  | receiveReturn continuation => simp [advanceWith, continuation]
-  | receiveInitializer destination => simp [advanceWith, destination]
+  | receive destination wrote => simp [advanceWith, Executor.receive, destination, store_eq wrote]
+  | receiveDiscard destination => simp [advanceWith, Executor.receive, destination]
+  | receiveReturn continuation => simp [advanceWith, Executor.receive, continuation]
+  | receiveInitializer destination | receiveIntNew destination | receiveProtected destination =>
+    simp [advanceWith, Executor.receive, destination]
   | receiveError heap caller stack error => rfl
 
 theorem step_of_advance {builder : Class.Builder} {source : State} {transition : Transition}
@@ -618,10 +606,18 @@ theorem step_of_advance {builder : Class.Builder} {source : State} {transition :
       simp only [advanceWith, Option.some.injEq] at advanced
       subst transition
       exact StepWith.tryExcept
+    | tryClass destination classPlan plan next =>
+      simp only [advanceWith, Option.some.injEq] at advanced
+      subst transition
+      exact StepWith.tryClass
+    | tryCall callee plan next =>
+      simp only [advanceWith, Option.some.injEq] at advanced
+      subst transition
+      exact StepWith.tryCall
     | invoke callee arguments continuation =>
       cases evaluated : evalCallIn globals heap frame callee arguments with
       | error error reached =>
-        simp only [advanceWith, evaluated, Option.some.injEq] at advanced
+        simp only [advanceWith, invoke, evaluated, Option.some.injEq] at advanced
         subst transition
         exact .callError (evaluated ▸ inputs_rule callee arguments)
       | ok inputs reached =>
@@ -631,17 +627,17 @@ theorem step_of_advance {builder : Class.Builder} {source : State} {transition :
           have same : value = call.value := by
             cases call <;> cases value <;> simp_all [Value.nativeCallable?, NativeCallable.value]
           subst value
-          simp only [advanceWith, evaluated, native, Option.some.injEq] at advanced
+          simp only [advanceWith, invoke, evaluated, native, Option.some.injEq] at advanced
           subst transition
           exact .nativeCall (evaluated ▸ inputs_rule callee arguments)
         | none =>
           cases dispatched : Dispatch.dispatch table value values reached ⟨_, frame, continuation⟩ stack with
           | error failure =>
-            simp only [advanceWith, evaluated, native, dispatched, Option.some.injEq] at advanced
+            simp only [advanceWith, invoke, evaluated, native, dispatched, Option.some.injEq] at advanced
             subst transition
             exact .rejected (evaluated ▸ inputs_rule callee arguments) (rejected_rule native dispatched)
           | ok active =>
-            simp only [advanceWith, evaluated, native, dispatched, Option.some.injEq] at advanced
+            simp only [advanceWith, invoke, evaluated, native, dispatched, Option.some.injEq] at advanced
             subst transition
             exact .call (evaluated ▸ inputs_rule callee arguments) (Dispatch.dispatch_iff.mp dispatched)
   | delivering heap stack result =>
@@ -659,24 +655,32 @@ theorem step_of_advance {builder : Class.Builder} {source : State} {transition :
     | ok value =>
       cases continuation : caller.continuation with
       | none =>
-        simp only [advanceWith, continuation, Option.some.injEq] at advanced
+        simp only [advanceWith, Executor.receive, continuation, Option.some.injEq] at advanced
         subst transition
         exact .receiveReturn continuation
       | some resume =>
         obtain ⟨destination, body⟩ := resume
         cases destination with
         | store slot =>
-          simp only [advanceWith, continuation, Option.some.injEq] at advanced
+          simp only [advanceWith, Executor.receive, continuation, Option.some.injEq] at advanced
           subst transition
           exact .receive continuation (store_rule slot value body stack)
         | discard =>
-          simp only [advanceWith, continuation, Option.some.injEq] at advanced
+          simp only [advanceWith, Executor.receive, continuation, Option.some.injEq] at advanced
           subst transition
           exact .receiveDiscard continuation
         | initializer instanceValue destination =>
-          simp only [advanceWith, continuation, Option.some.injEq] at advanced
+          simp only [advanceWith, Executor.receive, continuation, Option.some.injEq] at advanced
           subst transition
           exact .receiveInitializer continuation
+        | intNew destination =>
+          simp only [advanceWith, Executor.receive, continuation, Option.some.injEq] at advanced
+          subst transition
+          exact .receiveIntNew continuation
+        | protectedCall plan =>
+          simp only [advanceWith, Executor.receive, continuation, Option.some.injEq] at advanced
+          subst transition
+          exact .receiveProtected continuation
     | error error =>
       simp only [advanceWith, Option.some.injEq] at advanced
       subst transition

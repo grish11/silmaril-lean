@@ -242,6 +242,46 @@ nonpublication on failure. This slice does not add mutation, language
 iteration, other set operators, or cycle text.
 [Rules](../../Silmaril/Languages/Starlark/Lists/GoSet/Snapshot/Thms.lean) · [Storage agreement](../../Silmaril/Languages/Starlark/Lists/GoSet/Membership/Thms.lean) · [Same-source Go oracle](../../scripts/starlark/unicode/README.md#read-only-set-membership)
 
+### Bounded set iteration
+
+Function-body `for` suites and admitted list and dictionary comprehension
+clauses can iterate a reached set cell. The source expression runs once,
+before acquisition. The typed read checks the entire ordered snapshot
+against the existing scalar profile and 1,024-member limit, before binding
+any item or running a body, even if the body would break immediately.
+A bad address/kind or member fails in the reached operand state; a 1,025th
+member faults before reading its key. Valid cursors yield the original
+stored representatives (for example `1.0` and `-0.0`), not their numeric
+codes, in insertion order. This is a per-acquisition bound, not a global
+limit on nested iterations, body work, or scalar arithmetic.
+
+At the Go pin, `Set.Iterate` delegates to the hash table. Every acquisition
+starts at the head and follows the insertion chain. Unfrozen iterators
+increment the shared table count; `Done` decrements only while unfrozen.
+Mutation checks frozen before active. The compiler sends `continue` back
+to the same cursor and `break` or exhaustion to `ITERPOP`; the interpreter
+retires the remaining iterators on return or error. A frozen table can be
+iterated without counting a mutable guard.
+[Pinned set](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/value.go#L1229-L1238) · [Hash-table guard](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/hashtable.go#L330-L340) · [Iterator](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/hashtable.go#L393-L418) · [Compiler](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/internal/compile/compile.go#L1174-L1195) · [Interpreter](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/interp.go#L397-L425) · [Deferred cleanup](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/interp.go#L105-L112)
+
+The checked snapshot is safe to traverse because published sets have no
+runtime edit operation. Unfrozen acquisitions install one address guard
+per loop; nested aliases own separate cursors and duplicate guards. A
+frozen acquisition installs no guard. `acquiresSet_iff` gives exact typed
+read, snapshot validation, and cursor/guard agreement. `setForRuns_iff`
+composes it with the independent cursor rules, preserving the full body
+outcome except for restoring the operand's iterator stack on exhaustion,
+break, return, target-binding fault or body fault. A nested loop restores
+its enclosing guard, not just an empty stack. This proof composes with the
+existing expression, suite, and module correspondence; a failing module
+still does not publish.
+
+Only the loop/comprehension acquisition path is extended. Unpacking a set
+itself, positional spread, list extension, other iterable builtins, set
+mutation, wider keys, other operators, and cycle text are not added.
+The opt-in still affects only stock `set` name resolution.
+[Iteration rules](../../Silmaril/Languages/Starlark/Lists/Iteration/Thms.lean) · [Same-source Go oracle](../../scripts/starlark/unicode/README.md#bounded-set-iteration)
+
 ### Ordered set text
 
 Stock `str` and `repr`, percent `%s`/`%r`, and brace default/`!s`/`!r`

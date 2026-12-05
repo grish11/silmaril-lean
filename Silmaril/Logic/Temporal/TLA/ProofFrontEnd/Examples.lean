@@ -1410,7 +1410,7 @@ private def unsupportedSuffices : Diagnostic → Bool
 #guard sufficesRejected ("THEOREM T == \\A x \\in D : x \\in D\n" ++
   "<1>a. SUFFICES ASSUME NEW x \\in D PROVE x \\in D\n  OBVIOUS\n<1> QED OBVIOUS") unsupportedSuffices
 #guard sufficesRejected ("THEOREM T == \\A x \\in D : x \\in D\n" ++
-  "<1> SUFFICES \\A x \\in D : x \\in D\n  OBVIOUS\n<1> QED OBVIOUS") unsupportedSuffices
+  "<1>a. SUFFICES \\A x \\in D : x \\in D\n  OBVIOUS\n<1> QED OBVIOUS") unsupportedSuffices
 #guard sufficesRejected ("THEOREM T == \\A x : x = x\n" ++
   "<1> SUFFICES ASSUME NEW x PROVE x = x\n  OBVIOUS\n<1> QED OBVIOUS") unsupportedSuffices
 #guard sufficesRejected ("THEOREM T == \\A x, y \\in D : x = y\n" ++
@@ -1973,6 +1973,471 @@ private def implication (body : String) : String :=
   | .stepNotInScope 2 1 "b" => true
   | _ => false
 
+-- A named `CASE P` (TLA+2 §7.4.2) is `ASSUME P PROVE G` for the current goal
+-- `G`. Its proof proves `G` with `P` as a further hypothesis, which only the
+-- step's own name cites. A QED whose usable facts are two such steps with
+-- complementary conditions proves `G`. A branch is never a formula fact.
+private def caseSteps := r#"
+---- MODULE CaseSteps ----
+CONSTANT C, D, E
+Id(p) == p
+ASSUME A == D = 1
+ASSUME R == E = 3
+THEOREM Zero == ASSUME H :: C = 0 PROVE E = 3 BY ONLY R
+THEOREM Other == ASSUME H :: C # 0 PROVE E = 3 BY ONLY R
+THEOREM NotZero == ASSUME H :: ~(C = 0) PROVE E = 3 BY ONLY R
+THEOREM Split == E = 3
+<1>1. CASE C = 0 BY <1>1, Zero
+<1>2. CASE C # 0 BY <1>2, Other
+<1> QED BY ONLY <1>1, <1>2
+THEOREM Negation == E = 3
+<1>1. CASE C = 0 BY <1>1, Zero
+<1>2. CASE ~(C = 0) BY <1>2, NotZero
+<1> QED BY ONLY <1>1, <1>2
+THEOREM Reversed == E = 3
+<1>1. CASE ~(C = 0) BY <1>1, NotZero
+<1>2. CASE C = 0 BY ONLY <1>2, Zero
+<1> QED BY ONLY <1>2, <1>1
+THEOREM Membership == E = 3
+<1>1. CASE C \in D BY ONLY R
+<1>2. CASE C \notin D BY ONLY R
+<1> QED BY ONLY <1>1, <1>2
+THEOREM Used == E = 3
+<1>1. CASE C = 0
+  <2> USE <1>1
+  <2> QED BY Zero
+<1>2. CASE C # 0
+  <2>1. E = 3 BY <1>2, Other
+  <2> QED BY ONLY <2>1
+<1> USE <1>1, <1>2
+<1> QED OBVIOUS
+THEOREM Unfolded == E = 3
+<1> USE DEF Id
+<1>1. CASE Id(C = 0) BY <1>1, Zero
+<1>2. CASE ~(C = 0) BY <1>2, NotZero
+<1> QED BY ONLY <1>1, <1>2
+THEOREM InStep == E = 3
+<1>1. E = 3
+  <2>1. CASE C = 0 BY <2>1, Zero
+  <2>2. CASE C # 0 BY <2>2, Other
+  <2> QED BY ONLY <2>1, <2>2
+<1> QED BY ONLY <1>1
+THEOREM AfterTake == \A x \in D : E = 3
+<1> TAKE x \in D
+<1>1. CASE x = C BY ONLY R
+<1>2. CASE x # C BY ONLY R
+<1> QED BY ONLY <1>1, <1>2
+THEOREM Missing == E = 3
+<1>1. CASE C = 0 BY <1>1, Zero
+<1>2. CASE C # 0
+<1> QED BY ONLY <1>1, <1>2
+THEOREM Incomplete == E = 3
+<1>1. CASE C = 0 BY <1>1, Zero
+<1>2. CASE C = 1 BY ONLY R
+<1> QED BY ONLY <1>1, <1>2
+THEOREM OneBranch == E = 3
+<1>1. CASE C = 0 BY <1>1, Zero
+<1> QED BY ONLY <1>1
+THEOREM Unconditional == E = 3
+<1>1. CASE C = 0 BY <1>1, Zero
+<1>2. E = 3 BY ONLY <1>1
+<1> QED BY ONLY <1>2
+THEOREM Uncited == E = 3
+<1>1. CASE C = 0 BY Zero
+<1>2. CASE C # 0 BY <1>2, Other
+<1> QED BY ONLY <1>1, <1>2
+THEOREM UseOnly == E = 3
+<1>1. CASE C = 0
+  <2> USE <1>1
+  <2> USE ONLY A
+  <2> QED BY Zero
+<1>2. CASE C # 0 BY <1>2, Other
+<1> QED BY ONLY <1>1, <1>2
+THEOREM Sibling == E = 3
+<1>1. CASE C = 0 BY <1>1, Zero
+<1>2. CASE C # 0 BY <1>1, Zero
+<1> QED BY ONLY <1>1, <1>2
+THEOREM After == C = 0
+<1>1. CASE C = 0 BY <1>1
+<1> QED OBVIOUS
+THEOREM Hidden == E = 3
+<1>1. CASE Id(C = 0) BY ONLY R
+<1>2. CASE ~(C = 0) BY ONLY R
+<1> QED BY ONLY <1>1, <1>2
+THEOREM NonBoolean == E = 3
+<1>1. CASE C BY ONLY R
+<1>2. CASE ~C BY ONLY R
+<1> QED BY ONLY <1>1, <1>2
+THEOREM Swapped == E = 3
+<1>1. CASE C = 0 BY ONLY R
+<1>2. CASE 0 # C BY ONLY R
+<1> QED BY ONLY <1>1, <1>2
+THEOREM Three == E = 3
+<1>1. CASE C = 0 BY ONLY R
+<1>2. CASE C = 1 BY ONLY R
+<1>3. CASE C \notin {0, 1} BY ONLY R
+<1> QED BY ONLY <1>1, <1>2, <1>3
+THEOREM ExtraFact == E = 3
+<1>1. CASE C = 0 BY ONLY R
+<1>2. CASE C # 0 BY ONLY R
+<1> QED BY <1>1, <1>2, A
+THEOREM Changed == C = 0 => E = 3
+<1>1. CASE D = 1 BY ONLY R
+<1>2. CASE D # 1 BY ONLY R
+<1> HAVE C = 0
+<1> QED BY ONLY <1>1, <1>2
+====
+"#
+
+#guard match prepare caseSteps with
+  | .ok context =>
+    decide (context.checkExact.map (fun ⟨o, cert⟩ => (o.unit, cert.isSome)) =
+      [(4, true), (5, true), (6, true), (7, true), (8, true), (9, true), (10, true), (11, true),
+       (12, true), (13, true), (14, true), (15, false), (16, false), (17, false), (18, false),
+       (19, false), (20, false), (21, false), (22, false), (23, false), (24, false), (25, false),
+       (26, false), (27, false), (28, false)]) &&
+    -- In its proof the step's name cites the condition, under `ONLY` as well.
+    -- After the step it cites the branch, which QED consumes.
+    (match context.theorems[3]? with
+      | some statement => match statement.proof with
+        | .caseOf _ a (.leaf (.byFacts false [.caseCondition b, .theoremDecl 4] []) _ _)
+            (.caseOf _ c (.leaf (.byFacts false [.caseCondition d, .theoremDecl 5] []) _ _)
+              (.leaf (.byFacts true [.branch e, .branch f] [])
+                ⟨[.branch e', .branch f'], []⟩ _)) =>
+          a == b && c == d && a == e && c == f && e == e' && f == f' && a != c
+        | _ => false
+      | none => false) &&
+    -- Without the citation the condition is not usable in the step's proof,
+    -- and `USE ONLY` drops it.
+    (match context.theorems[15]?, context.theorems[16]? with
+      | some uncited, some useOnly => match uncited.proof, useOnly.proof with
+        | .caseOf _ _ (.leaf _ ⟨[.theoremDecl 4], []⟩ _) _,
+          .caseOf _ _ (.leaf _ ⟨[.theoremDecl 4, .assumption 2], []⟩ _) _ => true
+        | _, _ => false
+      | _, _ => false) &&
+    decide ((context.theorems[11]?.map (·.proof)).any fun
+      | .caseOf _ _ _ (.caseOf _ _ (.leaf .missing _ _) _) => true
+      | _ => false)
+  | .error _ => false
+
+private def caseRejected (body : String) (test : Diagnostic → Bool) : Bool :=
+  rejected ("CONSTANT C, D\nVARIABLE v\nTHEOREM T == C = 0\n" ++ body) test
+
+-- Only a named step. Its condition is resolved where the step is written and
+-- has constant level.
+#guard caseRejected "<1> CASE C = 0 OBVIOUS\n<1> QED OBVIOUS" fun
+  | .unsupportedCase 2 => true
+  | _ => false
+#guard caseRejected "<1>1. CASE x = 0 OBVIOUS\n<1> QED OBVIOUS" unknownX
+#guard caseRejected "<1>1. CASE v = 0 OBVIOUS\n<1> QED OBVIOUS" fun
+  | .expectedConstant .. => true
+  | _ => false
+#guard caseRejected "<1>1. CASE C = 0 BY <1>1\n<1>1. CASE C # 0 OBVIOUS\n<1> QED BY <1>1" fun
+  | .duplicateStepLabel 2 1 "1" => true
+  | _ => false
+-- A later step is not in scope, and a step of a closed block is not either.
+#guard caseRejected "<1>1. CASE C = 0 BY <1>2\n<1>2. CASE C # 0 OBVIOUS\n<1> QED BY <1>1, <1>2" fun
+  | .stepNotInScope 2 1 "2" => true
+  | _ => false
+#guard caseRejected
+  "<1>1. C = 0\n  <2>1. CASE C = 0 BY <2>1\n  <2> QED BY <2>1\n<1> QED BY <2>1" fun
+  | .stepNotInScope 2 2 "1" => true
+  | _ => false
+
+-- `SUFFICES F` for a formula `F` (TLA+2 §7.4.4) is a cut. The step's proof
+-- proves the current goal with `F` usable, except under `ONLY`. The rest of the
+-- block proves `F` from the state before the step, where `F` is not a fact, and
+-- `F` does not reach the enclosing block.
+private def sufficesFormulaSteps := r#"
+---- MODULE SufficesFormula ----
+CONSTANT C, D, E, S
+One == C = 1
+ASSUME A == C = 1
+ASSUME B == E = 3
+ASSUME R == D = 2
+THEOREM Rule == ASSUME H :: C = 1 PROVE D = 2 BY ONLY R
+THEOREM Lift == ASSUME H :: E = 3 PROVE C = 1 BY ONLY A
+THEOREM Cut == D = 2
+<1> SUFFICES C = 1 BY Rule
+<1> QED BY A
+THEOREM Direct == C = 1
+<1> SUFFICES C = 1 OBVIOUS
+<1> QED BY A
+THEOREM Chained == D = 2
+<1> SUFFICES C = 1 BY Rule
+<1> SUFFICES E = 3 BY Lift
+<1> QED BY B
+THEOREM InProof == D = 2
+<1> SUFFICES C = 1
+  <2>a. C = 1 OBVIOUS
+  <2> QED BY <2>a, Rule
+<1> QED BY A
+THEOREM InStep == D = 2
+<1>a. D = 2
+  <2> SUFFICES C = 1 BY Rule
+  <2> QED BY A
+<1> QED BY <1>a
+THEOREM Earlier == D = 2
+<1>a. C = 1 BY A
+<1> SUFFICES C = 1 BY Rule
+<1> QED BY <1>a
+THEOREM Defined == D = 2
+<1> SUFFICES One BY Rule DEF One
+<1> QED BY A DEF One
+THEOREM OnlyRest == D = 2
+<1> SUFFICES C = 1 BY Rule
+<1> USE B
+<1> QED BY ONLY A
+THEOREM Taken == \A x \in S : x \in S
+<1> TAKE x \in S
+<1> SUFFICES x \in S OBVIOUS
+<1> QED OBVIOUS
+THEOREM AfterNew == \A x \in S : D = 2
+<1> SUFFICES ASSUME NEW x \in S PROVE D = 2 OBVIOUS
+<1> SUFFICES C = 1 BY Rule
+<1> QED BY A
+THEOREM Missing == D = 2
+<1> SUFFICES C = 1
+<1> QED BY A
+THEOREM MissingQed == D = 2
+<1> SUFFICES C = 1 BY Rule
+<1> QED
+THEOREM WrongJustification == D = 2
+<1> SUFFICES E = 3 BY Rule
+<1> QED BY B
+THEOREM WrongRest == D = 2
+<1> SUFFICES C = 1 BY Rule
+<1> QED BY B
+THEOREM Only == D = 2
+<1> SUFFICES C = 1 BY ONLY Rule
+<1> QED BY A
+THEOREM UseOnly == D = 2
+<1> SUFFICES C = 1
+  <2> USE ONLY B
+  <2> QED BY Rule
+<1> QED BY A
+THEOREM NotAfter == D = 2
+<1> SUFFICES C = 1 BY Rule
+<1> QED OBVIOUS
+THEOREM NotInStep == D = 2
+<1> SUFFICES C = 1 BY Rule
+<1>a. C = 1 OBVIOUS
+<1> QED BY <1>a
+THEOREM NotEnclosing == C = 1
+<1>a. D = 2
+  <2> SUFFICES C = 1 BY Rule
+  <2> QED BY A
+<1> QED OBVIOUS
+THEOREM HiddenDefinition == D = 2
+<1> SUFFICES One BY Rule
+<1> QED BY A DEF One
+THEOREM ExtraFact == D = 2
+<1> USE B
+<1> SUFFICES C = 1 BY Rule
+<1> QED BY A
+====
+"#
+
+#guard match prepare sufficesFormulaSteps with
+  | .ok context =>
+    decide (context.checkExact.map (fun ⟨o, cert⟩ => (o.unit, cert.isSome)) =
+      [(5, true), (6, true), (7, true), (8, true), (9, true), (10, true), (11, true), (12, true),
+       (13, true), (14, true), (15, true), (16, true), (17, false), (18, false), (19, false),
+       (20, false), (21, false), (22, false), (23, false), (24, false), (25, false), (26, false),
+       (27, false)]) &&
+    -- `F` is usable in the step's proof, after its citations, and not in the
+    -- rest of the block.
+    (match context.theorems[2]? with
+      | some statement => match statement.proof with
+        | .sufficesFormula _ (.leaf (.byFacts false [.theoremDecl 5] []) ⟨[.theoremDecl 5,
+            .sufficient a], []⟩ _) b (.leaf (.byFacts false [.assumption 2] [])
+              ⟨[.assumption 2], []⟩ _) => a == b
+        | _ => false
+      | none => false) &&
+    -- `ONLY` and `USE ONLY` drop it.
+    (match context.theorems[16]?, context.theorems[17]? with
+      | some only, some useOnly => match only.proof, useOnly.proof with
+        | .sufficesFormula _ (.leaf _ ⟨[.theoremDecl 5], []⟩ _) _ _,
+          .sufficesFormula _ (.leaf _ ⟨[.theoremDecl 5, .assumption 3], []⟩ _) _ _ => true
+        | _, _ => false
+      | _, _ => false) &&
+    -- A missing proof of the step stays missing.
+    decide ((context.theorems[12]?.map (·.proof)).any fun
+      | .sufficesFormula _ (.leaf .missing _ _) _ _ => true
+      | _ => false)
+  | .error _ => false
+
+private def sufficesFormulaRejected (body : String) (test : Diagnostic → Bool) : Bool :=
+  rejected ("CONSTANT C, D\nVARIABLE v\nTHEOREM T == C = 0\n" ++ body) test
+
+-- Only an unnamed step with a formula. `F` is resolved where the step is
+-- written and has constant level.
+#guard sufficesFormulaRejected "<1>a. SUFFICES C = 0 OBVIOUS\n<1> QED OBVIOUS"
+  unsupportedSuffices
+#guard sufficesFormulaRejected "<1> SUFFICES x = 0 OBVIOUS\n<1> QED OBVIOUS" unknownX
+#guard sufficesFormulaRejected "<1> SUFFICES v = 0 OBVIOUS\n<1> QED OBVIOUS" fun
+  | .expectedConstant .. => true
+  | _ => false
+-- An unnamed step has no name to cite.
+#guard sufficesFormulaRejected "<1> SUFFICES C = 0 OBVIOUS\n<1>a. C = 0 BY <1>1\n<1> QED BY <1>a"
+  fun
+  | .stepNotInScope 2 1 "1" => true
+  | _ => false
+
+-- `SUFFICES ASSUME H PROVE F` for formulas `H` and `F` (TLA+2 §7.4.4). The
+-- step's proof proves the current goal, and the sequent is usable there, except
+-- under `ONLY`, only as a rule from `H` to `F`. The rest of the block proves `F`
+-- with `H` usable, except under `ONLY`. Neither reaches the enclosing block.
+private def sufficesSequentSteps := r#"
+---- MODULE SufficesSequent ----
+CONSTANT C, D, E, S
+One == C = 1
+ASSUME A == C = 1
+ASSUME B == E = 3
+ASSUME R == D = 2
+THEOREM Rule == ASSUME H :: C = 1 PROVE D = 2 BY ONLY R
+THEOREM Lift == ASSUME H :: E = 3 PROVE C = 1 BY ONLY A
+THEOREM Discharge == D = 2
+<1> SUFFICES ASSUME C = 1 PROVE D = 2 BY A
+<1> QED BY Rule
+THEOREM Changed == D = 2
+<1> SUFFICES ASSUME E = 3 PROVE C = 1
+  <2>a. C = 1 BY B
+  <2> QED BY <2>a, Rule
+<1> QED BY Lift
+THEOREM Chained == D = 2
+<1> SUFFICES ASSUME C = 1 PROVE D = 2 BY A
+<1> SUFFICES ASSUME E = 3 PROVE D = 2 BY B
+<1> QED BY Rule
+THEOREM InStep == D = 2
+<1>a. D = 2
+  <2> SUFFICES ASSUME C = 1 PROVE D = 2 BY A
+  <2> QED BY Rule
+<1> QED BY <1>a
+THEOREM LaterStep == D = 2
+<1> SUFFICES ASSUME C = 1 PROVE D = 2 BY A
+<1>a. D = 2 BY Rule
+<1> QED BY ONLY <1>a
+THEOREM Defined == D = 2
+<1> SUFFICES ASSUME One PROVE D = 2 BY A DEF One
+<1> QED BY Rule DEF One
+THEOREM Taken == \A x \in S : x \in S
+<1> TAKE x \in S
+<1> SUFFICES ASSUME x \in S PROVE x \in S OBVIOUS
+<1> QED OBVIOUS
+THEOREM AfterNew == \A x \in S : D = 2
+<1> SUFFICES ASSUME NEW x \in S PROVE D = 2 OBVIOUS
+<1> SUFFICES ASSUME C = 1 PROVE D = 2 BY A
+<1> QED BY Rule
+THEOREM Missing == D = 2
+<1> SUFFICES ASSUME C = 1 PROVE D = 2
+<1> QED BY Rule
+THEOREM MissingQed == D = 2
+<1> SUFFICES ASSUME C = 1 PROVE D = 2 BY A
+<1> QED
+THEOREM WrongJustification == D = 2
+<1> SUFFICES ASSUME C = 1 PROVE D = 2 BY B
+<1> QED BY Rule
+THEOREM WrongRest == D = 2
+<1> SUFFICES ASSUME C = 1 PROVE D = 2 BY A
+<1> QED BY Lift
+THEOREM WrongPremise == D = 2
+<1> SUFFICES ASSUME E = 3 PROVE D = 2 BY A
+<1> QED BY ONLY R
+THEOREM WrongConclusion == D = 2
+<1> SUFFICES ASSUME C = 1 PROVE E = 3 BY A
+<1> QED BY ONLY B
+THEOREM Unconditional == D = 2
+<1> SUFFICES ASSUME C = 1 PROVE D = 2 OBVIOUS
+<1> QED BY Rule
+THEOREM PremiseInProof == C = 1
+<1> SUFFICES ASSUME C = 1 PROVE C = 1 OBVIOUS
+<1> QED OBVIOUS
+THEOREM Only == D = 2
+<1> SUFFICES ASSUME C = 1 PROVE D = 2 BY ONLY A
+<1> QED BY Rule
+THEOREM UseOnly == D = 2
+<1> SUFFICES ASSUME C = 1 PROVE D = 2
+  <2> USE ONLY B
+  <2> QED BY A
+<1> QED BY Rule
+THEOREM OnlyRest == D = 2
+<1> SUFFICES ASSUME C = 1 PROVE D = 2 BY A
+<1> QED BY ONLY Rule
+THEOREM UseOnlyRest == D = 2
+<1> SUFFICES ASSUME C = 1 PROVE D = 2 BY A
+<1> USE ONLY B
+<1> QED BY Rule
+THEOREM NotAfter == D = 2
+<1> SUFFICES ASSUME C = 1 PROVE D = 2 BY A
+<1> QED OBVIOUS
+THEOREM NotEnclosing == C = 1
+<1>a. D = 2
+  <2> SUFFICES ASSUME C = 1 PROVE D = 2 BY A
+  <2> QED BY Rule
+<1> QED OBVIOUS
+THEOREM HiddenDefinition == D = 2
+<1> SUFFICES ASSUME One PROVE D = 2 BY A DEF One
+<1> QED BY Rule
+====
+"#
+
+#guard match prepare sufficesSequentSteps with
+  | .ok context =>
+    decide (context.checkExact.map (fun ⟨o, cert⟩ => (o.unit, cert.isSome)) =
+      [(5, true), (6, true), (7, true), (8, true), (9, true), (10, true), (11, true), (12, true),
+       (13, true), (14, true), (15, false), (16, false), (17, false), (18, false), (19, false),
+       (20, false), (21, false), (22, false), (23, false), (24, false), (25, false), (26, false),
+       (27, false), (28, false), (29, false)]) &&
+    -- The sequent is usable in the step's proof after its citations, and `H` in
+    -- the rest of the block after its citations.
+    (match context.theorems[2]? with
+      | some statement => match statement.proof with
+        | .sufficesSequent _ _ (.leaf (.byFacts false [.assumption 2] []) ⟨[.assumption 2,
+            .sufficient a], []⟩ _) b (.leaf (.byFacts false [.theoremDecl 5] [])
+              ⟨[.theoremDecl 5, .assumed c], []⟩ _) => a == b && b == c
+        | _ => false
+      | none => false) &&
+    -- `ONLY` drops the sequent in the step's proof and `H` in the rest.
+    (match context.theorems[18]?, context.theorems[20]? with
+      | some only, some onlyRest => match only.proof, onlyRest.proof with
+        | .sufficesSequent _ _ (.leaf _ ⟨[.assumption 2], []⟩ _) _ _,
+          .sufficesSequent _ _ _ _ (.leaf _ ⟨[.theoremDecl 5], []⟩ _) => true
+        | _, _ => false
+      | _, _ => false) &&
+    -- A missing proof of the step stays missing.
+    decide ((context.theorems[10]?.map (·.proof)).any fun
+      | .sufficesSequent _ _ (.leaf .missing _ _) _ _ => true
+      | _ => false)
+  | .error _ => false
+
+private def sufficesSequentRejected (body : String) (test : Diagnostic → Bool) : Bool :=
+  rejected ("CONSTANT C, D\nVARIABLE v\nTHEOREM T == C = 0\n" ++ body) test
+
+-- Only an unnamed step with one unlabelled formula assumption. `H` and `F` are
+-- resolved where the step is written and have constant level.
+#guard sufficesSequentRejected
+  "<1>a. SUFFICES ASSUME D = 0 PROVE C = 0 OBVIOUS\n<1> QED OBVIOUS" unsupportedSuffices
+#guard sufficesSequentRejected
+  "<1> SUFFICES ASSUME D = 0, D = 1 PROVE C = 0 OBVIOUS\n<1> QED OBVIOUS" unsupportedSuffices
+#guard sufficesSequentRejected
+  "<1> SUFFICES ASSUME H :: D = 0 PROVE C = 0 OBVIOUS\n<1> QED OBVIOUS" fun
+  | .unsupportedLabel _ "H" => true
+  | _ => false
+#guard sufficesSequentRejected
+  "<1> SUFFICES ASSUME x = 0 PROVE C = 0 OBVIOUS\n<1> QED OBVIOUS" unknownX
+#guard sufficesSequentRejected
+  "<1> SUFFICES ASSUME D = 0 PROVE x = 0 OBVIOUS\n<1> QED OBVIOUS" unknownX
+#guard sufficesSequentRejected
+  "<1> SUFFICES ASSUME v = 0 PROVE C = 0 OBVIOUS\n<1> QED OBVIOUS" fun
+  | .expectedConstant .. => true
+  | _ => false
+-- An unnamed step has no name to cite.
+#guard sufficesSequentRejected
+  "<1> SUFFICES ASSUME D = 0 PROVE C = 0 OBVIOUS\n<1>a. C = 0 BY <1>1\n<1> QED BY <1>a" fun
+  | .stepNotInScope 2 1 "1" => true
+  | _ => false
+
 end
 
 universe u
@@ -1988,7 +2453,8 @@ example {V : Type u} (obligation : Obligation) (model : Interpretation V)
 
 -- Certificate soundness, including DEF-checked leaves, leaves using USE context,
 -- label selections, WITNESS steps, SUFFICES ASSUME NEW steps, TAKE steps,
--- PICK steps and HAVE steps, uses only the standard axioms.
+-- PICK steps, HAVE steps, CASE splits, SUFFICES cuts and SUFFICES sequents,
+-- uses only the standard axioms.
 /--
 info: 'Silmaril.Logic.Temporal.TLA.ProofFrontEnd.Context.checkExact_sound' depends on axioms: [propext,
  Classical.choice,
@@ -2004,5 +2470,16 @@ info: 'Silmaril.Logic.Temporal.TLA.ProofFrontEnd.Obligation.checkExact_sound' de
 -/
 #guard_msgs in
 #print axioms Obligation.checkExact_sound
+
+-- The checker that builds those certificates, including the application of a
+-- `SUFFICES` sequent by a cut with the certificate of the rest of its block, uses
+-- only the standard axioms as well.
+/--
+info: 'Silmaril.Logic.Temporal.TLA.ProofFrontEnd.Context.checkExact' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+-/
+#guard_msgs in
+#print axioms Context.checkExact
 
 end Silmaril.Logic.Temporal.TLA.ProofFrontEnd.Examples

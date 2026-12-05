@@ -32,6 +32,7 @@ def nameRead? {layout : Layout} : (source : Body.Expr layout) →
 inductive OperandTranslation {layout : Layout} : Body.Expr layout → Operand layout → Prop where
   | none : OperandTranslation .none (.literal .none)
   | integer (value : Int) : OperandTranslation (.integer value) (.literal (.int value))
+  | float64 (value : Silmaril.Numeric.Ieee754.F64.Finite) : OperandTranslation (.float64 value) (.literal (.float64 value))
   | text (value : Core.Text) : OperandTranslation (.text value) (.literal (.text value))
   | boolean (value : Bool) : OperandTranslation (.boolean value) (.literal (.bool value))
   | read (slot : Core.Closure.Slot layout) : OperandTranslation (.read slot) (.read slot)
@@ -39,6 +40,9 @@ inductive OperandTranslation {layout : Layout} : Body.Expr layout → Operand la
   | globalName (name : Source.Name) : OperandTranslation (.globalName name) (.readGlobal name)
   | readStockClass {source receiver} (read : NameReadTranslation source receiver) :
       OperandTranslation (.readStockClass source) (.readStockClass receiver)
+  | classIs {source expected receiver target} (read : NameReadTranslation source receiver)
+      (rhs : NameReadTranslation expected target) :
+      OperandTranslation (.classIs source expected) (.classIs receiver target)
   | instanceDictionary {source receiver} (read : NameReadTranslation source receiver) :
       OperandTranslation (.instanceDictionary source) (.instanceDictionary receiver)
   | readAttribute {source receiver field} (read : NameReadTranslation source receiver) :
@@ -82,12 +86,17 @@ def operand? {layout : Layout} : (source : Body.Expr layout) →
   | .tuple items => some ⟨.tuple items, .tuple items⟩
   | .none => some ⟨.literal .none, .none⟩
   | .integer value => some ⟨.literal (.int value), .integer value⟩
+  | .float64 value => some ⟨.literal (.float64 value), .float64 value⟩
   | .text value => some ⟨.literal (.text value), .text value⟩
   | .boolean value => some ⟨.literal (.bool value), .boolean value⟩
   | .read slot => some ⟨.read slot, .read slot⟩
   | .globalName name => some ⟨.readGlobal name, .globalName name⟩
   | .readStockClass source =>
     (nameRead? source).map fun receiver => ⟨.readStockClass receiver.val, .readStockClass receiver.property⟩
+  | .classIs source expected => do
+    let read ← nameRead? source
+    let rhs ← nameRead? expected
+    return ⟨.classIs read.val rhs.val, .classIs read.property rhs.property⟩
   | .instanceDictionary source =>
     (nameRead? source).map fun receiver => ⟨.instanceDictionary receiver.val, .instanceDictionary receiver.property⟩
   | .readAttribute source field =>
@@ -284,6 +293,11 @@ def classPlan? {layout : Layout} (source : Class.Plan layout (Body.Expr layout))
   let metaclass ← source.metaclass.mapM fun source => (argument? source).map Subtype.val
   return ⟨source.name, bases, source.assignments, source.method, metaclass, source.prepareKeywords, source.hooks⟩
 
+def fixedClassPlan? {layout : Layout} (source : Class.FixedPlan layout (Body.Expr layout)) :
+    Option (Class.FixedPlan layout (Operand layout)) := do
+  let base ← source.base.mapM fun expression => (argument? expression).map Subtype.val
+  return ⟨source.name, base, source.assignments, source.expandBase⟩
+
 def mutation? {layout : Layout} :
     Class.Mutation (Body.Expr layout) → Option (Class.Mutation (Operand layout))
   | .storeAttribute receiver field source => do
@@ -342,6 +356,13 @@ inductive Translation {layout : Layout} :
       Translation (.mutate source rest) (.mutate target next)
   | tryExcept {source target rest next} (plan : TryPlanTranslation source target) (tail : Translation rest next) :
       Translation (.tryExcept source rest) (.tryExcept target next)
+  | tryClass {destination sourceClass targetClass source target rest next}
+      (checked : fixedClassPlan? sourceClass = some targetClass)
+      (plan : TryPlanTranslation source target) (tail : Translation rest next) :
+      Translation (.tryClass destination sourceClass source rest) (.tryClass destination targetClass target next)
+  | tryCall {callee loaded source target rest next} (operand : OperandTranslation callee loaded)
+      (plan : TryPlanTranslation source target) (tail : Translation rest next) :
+      Translation (.tryCall callee source rest) (.tryCall loaded target next)
   | assignGlobal {name source target rest next}
       (value : OperandTranslation source target) (tail : Translation rest next) :
       Translation (.assignGlobal name source rest) (.storeGlobal name target next)
@@ -415,6 +436,18 @@ def lowerCode {layout : Layout} : (code : Link.Code layout) →
     let plan ← tryPlan? source
     let tail ← lowerCode rest
     return ⟨.tryExcept plan.val tail.val, .tryExcept plan.property tail.property⟩
+  | .tryClass destination sourceClass source rest => do
+    match checked : fixedClassPlan? sourceClass with
+    | none => none
+    | some classPlan =>
+      let plan ← tryPlan? source
+      let tail ← lowerCode rest
+      return ⟨.tryClass destination classPlan plan.val tail.val, .tryClass checked plan.property tail.property⟩
+  | .tryCall callee source rest => do
+    let operand ← operand? callee
+    let plan ← tryPlan? source
+    let tail ← lowerCode rest
+    return ⟨.tryCall operand.val plan.val tail.val, .tryCall operand.property plan.property tail.property⟩
   | .assignGlobal name expression rest => do
     let operand ← operand? expression
     let tail ← lowerCode rest
@@ -447,7 +480,8 @@ def executorEntry (block : Link.Block) (body : Core.Closure.Executor.Body block.
       freevars := block.entry.definition.freevars
       cellvars := block.entry.definition.cellvars
       codeNames := block.entry.definition.codeNames
-      varnames := block.entry.definition.varnames }⟩
+      varnames := block.entry.definition.varnames
+      collectPositionals := block.entry.definition.collectPositionals }⟩
 
 inductive TableTranslation : List Link.Block → List ExecutorEntry → Prop where
   | nil : TableTranslation [] []

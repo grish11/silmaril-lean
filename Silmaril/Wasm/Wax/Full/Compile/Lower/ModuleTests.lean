@@ -192,8 +192,15 @@ def fnE (n : String) (attrs : List Attribute) (ps : List (String × ValType) := 
 #guard rejectsWith [fnE "g" [] [] [.i32], fld (.global (id "k") false (some .i32) (e (.call (get "g") [])) [])]
   "0-0: Only constant expressions are allowed here."
 
--- An unsupported field is reported, not dropped; a type error names its location.
-#guard ((lowerModule (demo ++ [fld (.conditional (.and []) ⟨[], l⟩ none)])).toOption).isNone
+-- A conditional field lowers to `moduleIf`; one whose branches declare a name
+-- differently is reported, not dropped. A type error names its location.
+#guard match lowerModule (demo ++ [fld (.conditional (.var ⟨"d", l⟩) ⟨[], l⟩ none)]) with
+  | .ok m => m.fields.any fun | .moduleIf (.var "d") [] none => true | _ => false
+  | .error _ => false
+#guard match lowerModule [fld (.conditional (.var ⟨"d", l⟩)
+    ⟨[fld (.typeAlias (id "w") .i64)], l⟩ (some ⟨[fld (.typeAlias (id "w") .i32)], l⟩))] with
+  | .error m => (m.splitOn "declared differently in two branches").length > 1
+  | .ok _ => false
 #guard match lowerModule [fld (.func (id "f") none (some (sig [] [.i32])) (none, [flt "1.5"]) [])] with
   | .error m => m.endsWith "type mismatch"
   | .ok _ => false
@@ -291,6 +298,48 @@ def buildsWide (body : List (Instr Loc)) : Bool :=
 #guard buildsWide [e (.block none ⟨[], []⟩ ⟨[strE], l⟩)]
 -- Not trailing: a string bound without a type is the default string, a mismatch here.
 #guard !buildsWide [e (.let_ [(some (id "s"), none)] (some strE)), get "s"]
+
+/-! ### Exact references to defined functions (custom descriptors) -/
+
+-- `fn g() -> &!ft { id; }` where `id` has an inline signature equal to `ft`: the
+-- reference to a defined function is exact when custom descriptors are enabled.
+def ftDef : Located (ModuleField Loc) :=
+  fld (.type_ [⟨(id "ft", ⟨.func (sig [("x", .i32)] [.i32]), none, true, none, none⟩), l⟩])
+def exactG : Module Loc :=
+  [ftDef, fld (.func (id "id") none (some (sig [("x", .i32)] [.i32])) (none, [get "x"]) []),
+   fld (.func (id "g") none (some (sig [] [.ref ⟨false, .exact (id "ft")⟩])) (none, [get "id"]) [])]
+#guard (lowerModule exactG { features := [(.customDescriptors, true)] }).toOption.isSome
+#guard (lowerModule exactG).toOption.isNone
+/-! ### Recursion groups reach the gc lane
+
+`rec { type u = {}; type v = {}; }` is one group, so `u` is not equal to a lone
+`type w = {};`: a `&u` is not a `&w`. Reconstructing groups from the flat list would
+split the group and identify them. -/
+
+def emptyS : SubType := ⟨.struct [], none, true, none, none⟩
+def recUV : Located (ModuleField Loc) := fld (.type_ [⟨(id "u", emptyS), l⟩, ⟨(id "v", emptyS), l⟩])
+def refT (n : String) : ValType := .ref ⟨false, .type_ (id n)⟩
+def passU (r : String) : Module Loc :=
+  [recUV, fld (.type_ [⟨(id "w", emptyS), l⟩]),
+   fld (.func (id "f") none (some (sig [("x", refT "u")] [refT r])) (none, [get "x"]) [])]
+#guard (lowerModule (passU "u")).toOption.isSome
+#guard (lowerModule (passU "w")).toOption.isNone
+#guard match collectEnv (passU "u") with
+  | .ok (_, env) => env.recGroups.take 2 == [["u", "v"], ["w"]]
+  | .error _ => false
+
+/-! ### Repeated parameter names (`check_unique_param_names`)
+
+`fn f(x: i32, x: i32) -> i32 { x }` is rejected by `wax` v0.3.0 with "Several parameters
+have the same name 'x'", not lowered (#8013). -/
+
+#guard rejectsMentioning [fnE "f" [] [("x", .i32), ("x", .i32)] [.i32]]
+  "Several parameters have the same name 'x'."
+#guard rejectsMentioning [fnE "f" [] [("x", .i32), ("y", .i32), ("x", .i64)] [.i32]]
+  "Several parameters have the same name 'x'."
+#guard (lowerModule [fnE "f" [] [("x_1", .i32), ("x", .i32)] [.i32]]).toOption.isSome
+#guard rejectsMentioning [fld (.type_ [⟨(id "ft", ⟨.func (sig [("a", .i32), ("a", .i32)] []), none, true, none, none⟩), l⟩])]
+  "Several parameters have the same name 'a'."
 
 end
 

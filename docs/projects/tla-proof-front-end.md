@@ -23,9 +23,11 @@ lists the outermost assertions before QED. Each assertion has its own
   definitions and single label selections are admitted in the subset
   described below, as are unnamed `WITNESS` steps with one bounded witness
   and unnamed `SUFFICES ASSUME NEW x \in S PROVE P` steps, unnamed
+  `SUFFICES F` steps for a formula `F`, unnamed
+  `SUFFICES ASSUME H PROVE F` steps for formulas `H` and `F`, unnamed
   `TAKE x \in S` steps on a goal written `\A y \in S : P`, unnamed
-  `PICK x \in S : P` steps, and unnamed `HAVE F` steps on a goal written
-  `H => G`.
+  `PICK x \in S : P` steps, unnamed `HAVE F` steps on a goal written
+  `H => G`, and pairs of named `CASE` steps with complementary conditions.
   [Semantic coverage baseline](tla-semantic-coverage.md) ·
   [Data lowering](tla-data-elab.md)
 - For expression statements the projection uses the equivalent nullary
@@ -114,7 +116,8 @@ lists the outermost assertions before QED. Each assertion has its own
   surface parser allows up to 99 blocks followed by a leaf on a path.
   Assertions use explicit
   numeric headers such as `<1>a.`. A block can also contain unnamed `USE`,
-  `HIDE`, `WITNESS`, `SUFFICES ASSUME NEW`, `TAKE`, `PICK` and `HAVE` steps. A child block's level must exceed its
+  `HIDE`, `WITNESS`, `SUFFICES ASSUME NEW`, formula `SUFFICES`,
+  `SUFFICES ASSUME H PROVE F`, `TAKE`, `PICK` and `HAVE` steps. A child block's level must exceed its
   parent's. QED may carry a fresh numeric label or be anonymous.
   Headers and references use canonical decimal spelling and levels below
   SANY's integer limit of `2^31`. Unnamed assertions, non-formula steps,
@@ -228,6 +231,12 @@ formulas from declarations.
   requires `c` to be fresh and the reduced goal to be the instance of `P` at
   `c`. Lean proves the rule sound by changing the value of `c`. See
   [SUFFICES ASSUME NEW steps](#suffices-assume-new-steps).
+- **SUFFICES formula steps.** `ExactCertificate.cut` proves the current goal
+  from a certificate of the step's proof, which may use `F`, and a
+  certificate of the rest of the block for `F` in the unchanged context.
+  Lean proves the rule sound directly: the second certificate gives `F`,
+  which completes the context of the first. See
+  [SUFFICES formula steps](#suffices-formula-steps).
 - **TAKE steps.** A `TAKE x \in S` step builds the same
   `ExactCertificate.suffices`, with the current goal as the assertion. That
   rule's domain equality is what restricts `S` to the goal's own domain. See
@@ -357,7 +366,14 @@ THEOREM Captured == ASSUME H :: \A y \in {0, 1} : \E z \in D : z = z
 ====
 ```
 
-The soundness theorem covers these exact rules over the landed data
+`prepareWithView` also returns the projected module the obligations were
+lowered from, which the [instance theorem import](tla-instance-theorems.md)
+replays in a host. The opt-in `prepareWithInstances` also admits named nullary
+`INSTANCE` definitions, keeps them out of the projection and resolves a `BY`
+citation `I!T` of a later statement as `FactRef.instanceTheorem`. The exact
+checker certifies nothing from that citation; the
+[instance citation adapter](tla-instance-theorems.md#host-proofs-that-cite-an-imported-theorem)
+does. `prepare` and `prepareWithView` still reject both. The soundness theorem covers these exact rules over the landed data
 denotation. General source proof checking, TLAPS correspondence and
 whole-module validity are outside the contract.
 
@@ -492,7 +508,7 @@ any admitted form.
   `P` at `v`. This proves the assertion, and the justification certificate
   proves the goal. The axioms are still `propext`, `Classical.choice` and
   `Quot.sound`.
-- **Limits.** A named `SUFFICES`, a formula `SUFFICES`, an unbounded `NEW x`,
+- **Limits.** A named `SUFFICES`, an unbounded `NEW x`,
   several `NEW` declarations, other hypotheses and `NEW VARIABLE` fail with
   `unsupportedSuffices`. A goal that the assertion does not match exactly
   stays unresolved, as do leaves with several usable facts and no rule.
@@ -511,6 +527,164 @@ THEOREM Positive == \A x \in D : x \in D
 THEOREM DomainGuard == \A x \in D : x \in E
 <1> SUFFICES ASSUME NEW x \in D PROVE x \in E
   OBVIOUS
+<1> QED OBVIOUS
+====
+```
+
+## SUFFICES formula steps
+
+TLA+2 §7.4.4 gives `σ SUFFICES A` the same start for a formula `A` as for an
+`ASSUME … PROVE`: at the beginning of the step's proof, `A` is added to the
+known and usable facts, and that proof must prove the current goal `G`.
+After the step and its proof, a formula `A` becomes the current goal. Nothing
+else changes: `A` is not a fact there, and the facts usable before the step
+stay usable. tlapm at the pinned commit does the same (`Suffices` in
+`Proof.Gen`). `use_assertion ~suffices:true` adds the assertion as a visible
+fact for the step's proof, named or not. `prove_assertion ~suffices:true` makes
+it the goal of the following steps, from the context before the step, adding
+only the assumptions of an `ASSUME … PROVE`, of which a formula has none. The
+parser reads `SUFFICES` followed by a sequent (`PreSuffices` in
+`Proof.Parser`), so a formula is the sequent with no assumptions.
+[TLA+ Version 2, §7.4.4](https://lamport.azurewebsites.net/tla/tla2-guide.pdf#page=28) ·
+[tlapm `Proof.Gen`](https://github.com/tlaplus/tlapm/blob/f0757214c0dc34f8a5ad952481c294853738c09d/src/proof/p_gen.ml#L135-L200) ·
+[tlapm `Proof.Parser`](https://github.com/tlaplus/tlapm/blob/f0757214c0dc34f8a5ad952481c294853738c09d/src/proof/p_parser.ml#L341)
+
+The profile admits an unnamed `<n> SUFFICES F` for a formula `F`, on any
+admitted current goal.
+
+- **Scope.** The projection adds `F` as a generated expression definition,
+  with the `NEW`, `TAKE` and `PICK` constants in scope. `F` is resolved where
+  the step is written. An undeclared name fails with `unknownName`, and `F`
+  must lower at constant level.
+- **Contexts.** The step's proof proves the current goal with the further
+  local hypothesis `F`, listed in its usable facts as `FactRef.sufficient`
+  after the facts that were already usable. As for the assertion of
+  `SUFFICES ASSUME NEW`, `BY ONLY` and `USE ONLY` drop it, and an unnamed step
+  cannot be cited to bring it back. The rest of the block proves `F` with the
+  local hypotheses, usable facts and certified steps it had before the step,
+  and without `F`. Neither `F` nor the old goal is a fact there. `F` does not
+  reach the enclosing block either: a child proof's facts end with the child.
+  Branches of earlier `CASE` steps, which were proved for the old goal, are
+  dropped.
+- **Rule.** `ExactCertificate.cut` takes a certificate of the goal under the
+  local hypotheses followed by `F`, and a certificate of `F` under the local
+  hypotheses alone. For a valuation that satisfies the context, the second
+  certificate makes `F` true, which completes the context of the first, which
+  gives the goal. `F` is never a hypothesis of the obligation or of the
+  certificate that proves it. The rule needs no freshness, Boolean or shape
+  condition. The axioms are still `propext`, `Classical.choice` and
+  `Quot.sound`.
+- **Limits.** A named `SUFFICES F` and the other `SUFFICES` forms that
+  [SUFFICES ASSUME NEW steps](#suffices-assume-new-steps) and
+  [SUFFICES sequent steps](#suffices-sequent-steps) do not admit fail with
+  `unsupportedSuffices`. In TLAPS a
+  named step's assertion is also usable in its proof, but its name denotes the
+  step later (§7.6.2), which this profile does not model. Leaves with several
+  usable facts and no rule stay unresolved, as elsewhere.
+
+In `Cut`, the step's proof applies the certified rule `Rule`, whose premise
+`C = 1` is the usable `F`, and QED proves `C = 1` from `A`. `Only` drops `F`
+with `BY ONLY` and `NotAfter` tries to use `F` to prove itself. Both stay
+unresolved.
+
+```tla
+---- MODULE SufficesFormula ----
+CONSTANT C, D
+ASSUME A == C = 1
+ASSUME R == D = 2
+THEOREM Rule == ASSUME H :: C = 1 PROVE D = 2 BY ONLY R
+THEOREM Cut == D = 2
+<1> SUFFICES C = 1 BY Rule
+<1> QED BY A
+THEOREM Only == D = 2
+<1> SUFFICES C = 1 BY ONLY Rule
+<1> QED BY A
+THEOREM NotAfter == D = 2
+<1> SUFFICES C = 1 BY Rule
+<1> QED OBVIOUS
+====
+```
+
+## SUFFICES sequent steps
+
+TLA+2 §7.4.4 lets `σ SUFFICES A` take an `ASSUME … PROVE` for `A`. At the
+start of the step's proof, `A` is added to the known and usable facts, and
+that proof must prove the current goal. After the step and its proof, the
+assertions among `A`'s assumptions are known, and usable iff the step is not
+named, and `A`'s `PROVE` formula becomes the current goal. §7.4.1 says the
+same of an assumption of an unnamed `ASSUME … PROVE` step. tlapm at the
+pinned commit does the same (`Suffices` in `Proof.Gen`). `use_assertion
+~suffices:true` adds the whole sequent, built by `exprify`, as a `Visible`
+fact for the step's proof. `prove_assertion ~suffices:true` starts from the
+context before the step, appends the sequent's assumptions, `Visible` for an
+unnamed step and `Hidden` for a named one, and makes the `PROVE` formula the
+goal.
+[TLA+ Version 2, §7.4.1](https://lamport.azurewebsites.net/tla/tla2-guide.pdf#page=26) ·
+[TLA+ Version 2, §7.4.4](https://lamport.azurewebsites.net/tla/tla2-guide.pdf#page=28) ·
+[tlapm `Proof.Gen`](https://github.com/tlaplus/tlapm/blob/f0757214c0dc34f8a5ad952481c294853738c09d/src/proof/p_gen.ml#L135-L200)
+
+The profile admits an unnamed `<n> SUFFICES ASSUME H PROVE F` with one
+unlabelled formula assumption `H`, on any admitted current goal.
+
+- **Scope.** The projection adds `H` and `F` as generated expression
+  definitions, with the `NEW`, `TAKE` and `PICK` constants in scope. Both are
+  resolved where the step is written, and both must lower at constant level.
+- **Step's proof.** It proves the current goal in the unchanged context. The
+  sequent is listed in its usable facts as `FactRef.sufficient` after the
+  facts that were already usable, with `F` as its conclusion and `H` as its
+  premise. `BY ONLY` and `USE ONLY` drop it, and an unnamed step cannot be
+  cited. The sequent is never a local hypothesis. Its only use is at a leaf
+  whose goal is `F`, in the folded views and in the expanded terms, where one
+  further usable fact gives `H`. That fact is checked as a leaf with only
+  that fact, so it can be a module assumption, a local hypothesis, a certified
+  step, a domain formula or a certified theorem. A leaf that would need the
+  sequent as an unconditional `F`, or `H` itself, stays unresolved.
+- **Rest of the block.** It proves `F` with the further local hypothesis `H`,
+  listed in its usable facts as `FactRef.assumed` and dropped by `ONLY`.
+  Certified steps from before the step stay citable. The sequent is not usable
+  there, and branches of earlier `CASE` steps are dropped. `H` ends with the
+  block, so it does not reach the enclosing block.
+- **Rule.** The rest of the block is checked first and gives a certificate of
+  `F` under the step's local hypotheses followed by `H`. A leaf of the step's
+  proof that applies the sequent builds `ExactCertificate.cut` on `H`: the
+  certificate of `H` from the further fact, and that rest-of-block
+  certificate, moved by `ExactCertificate.weaken` to the leaf's local
+  hypotheses followed by `H`. The step's local hypotheses are contained in the
+  leaf's, because nested steps only add hypotheses. No certificate constructor
+  or soundness case is new, and the sequent is never read as the formula
+  `H => F`. The axioms of `checkExact_sound` and of `Context.checkExact` are
+  still `propext`, `Classical.choice` and `Quot.sound`.
+- **Limits.** A named step, a labelled assumption, several assumptions,
+  `NEW` together with a formula, and nested or boxed sequents fail with
+  `unsupportedSuffices` or, for a label, `unsupportedLabel`. In TLAPS a named
+  step's assumptions are hidden after the step, and its name then cites them
+  (§7.6.2), which this profile does not model. A leaf can apply the
+  sequent only with one fact for `H`, and leaves with several usable facts and
+  no rule stay unresolved, as elsewhere.
+
+In `Discharge`, the step's proof applies the sequent with `A` for `C = 1`, and
+QED applies `Rule` with `H` for its premise. `Unconditional` tries to prove
+`D = 2` from the sequent alone, `PremiseInProof` tries to use `H` in the
+step's proof, and `NotAfter` tries to use the sequent after the step. All three
+stay unresolved.
+
+```tla
+---- MODULE SufficesSequent ----
+CONSTANT C, D
+ASSUME A == C = 1
+ASSUME R == D = 2
+THEOREM Rule == ASSUME H :: C = 1 PROVE D = 2 BY ONLY R
+THEOREM Discharge == D = 2
+<1> SUFFICES ASSUME C = 1 PROVE D = 2 BY A
+<1> QED BY Rule
+THEOREM Unconditional == D = 2
+<1> SUFFICES ASSUME C = 1 PROVE D = 2 OBVIOUS
+<1> QED BY Rule
+THEOREM PremiseInProof == C = 1
+<1> SUFFICES ASSUME C = 1 PROVE C = 1 OBVIOUS
+<1> QED OBVIOUS
+THEOREM NotAfter == D = 2
+<1> SUFFICES ASSUME C = 1 PROVE D = 2 BY A
 <1> QED OBVIOUS
 ====
 ```
@@ -756,8 +930,8 @@ a subproof's assertion or the goal left by an earlier step, such as `TAKE`.
   the usable definitions: the checker has no conjunction elimination or other
   inference, so `HAVE C = 0` on `C = 0 /\ D = 1 => G` stays unresolved. An `H`
   outside `booleanValued`, a `G` or `H` outside the `instantiatesAt` fragment,
-  and leaves with several usable facts and no rule stay unresolved. `CASE`,
-  `SUFFICES` other than `SUFFICES ASSUME NEW x \in S PROVE P`, `PICK` and
+  and leaves with several usable facts and no rule stay unresolved. `CASE`
+  forms other than those in [CASE steps](#case-steps), `SUFFICES` other than `SUFFICES ASSUME NEW x \in S PROVE P` and unnamed `SUFFICES F`, `PICK` and
   `TAKE` forms other than those above, and `DEFINE` and `INSTANCE` steps stay
   outside the profile.
 
@@ -795,6 +969,110 @@ THEOREM OutOfScope == C = 0 => C = 0
   <2> QED OBVIOUS
 <1>b. C = 0 OBVIOUS
 <1> QED BY ONLY <1>a
+====
+```
+
+## CASE steps
+
+TLA+2 §7.4.2 defines the step `σ CASE F` as `σ ASSUME F PROVE G`, where `G` is
+the current goal, so the goal stays the same. By §7.4.1 the assumption `F` is
+usable in the step's proof iff the step is unnamed. After the step its
+assertion `ASSUME F PROVE G` is known, and usable iff the step is unnamed.
+tlapm at the pinned commit generates that assertion (`Pcase` in
+`Proof.Simplify`). For a named assertion step, `prove_assertion` in
+`Proof.Gen` adds the assumptions to the step's context as hidden facts, and
+the step's own name, cited inside its proof, denotes them. A `CASE` step is
+not a split by itself: a later step or QED proves `G` from the branch
+assertions, for example `<1> QED BY <1>1, <1>2` when one of the conditions
+always holds.
+[TLA+ Version 2, §§7.4.1–7.4.2](https://lamport.azurewebsites.net/tla/tla2-guide.pdf#page=27) ·
+[tlapm `Proof.Simplify`](https://github.com/tlaplus/tlapm/blob/f0757214c0dc34f8a5ad952481c294853738c09d/src/proof/p_simplify.ml#L424-L430) ·
+[tlapm `Proof.Gen`](https://github.com/tlaplus/tlapm/blob/f0757214c0dc34f8a5ad952481c294853738c09d/src/proof/p_gen.ml#L135-L184)
+
+This is the `CASE` *proof step*. The `CASE` *expression*
+(`CASE p1 -> e1 [] …`) belongs to the data semantics, and nothing here
+changes it.
+[CASE expressions](tla-semantic-coverage.md#row-1-set-algebra-products-and-case)
+
+The profile admits a named `<n>a. CASE P` on the current goal, after label
+rewriting. The current goal is the theorem's goal, a subproof's assertion or
+the goal left by an earlier step, such as `TAKE`.
+
+- **Scope.** The projection adds `P` as a generated expression definition,
+  with the `NEW`, `TAKE` and `PICK` constants in scope. `P` is resolved where
+  the step is written. An undeclared name fails with `unknownName`, and `P`
+  must lower at constant level. The step's proof proves the current goal.
+- **Branch assumption.** In the step's proof, `P` is a further local
+  hypothesis, `FactRef.caseCondition`. Following tlapm for a named step, it
+  is usable only when the step's own name is cited there: `BY <1>1`,
+  `BY ONLY <1>1` or `USE <1>1`. `OBVIOUS` and a `BY` that does not cite the
+  name cannot use it, and `USE ONLY` drops it. It ends with the step's proof,
+  and `P` is not usable after the step.
+- **Branches.** After the step, the step's name cites `FactRef.branch`, which
+  stands for `ASSUME P PROVE G` and not for a formula. No leaf certifies a
+  formula from a branch, so a branch alone does not prove `G`, and a branch
+  cited in another block or for another goal is unresolved.
+- **Rule.** A leaf whose usable facts, other than domain formulas and `PICK`
+  bodies, are exactly two branches of its own block applies
+  `ExactCertificate.caseSplit`. The facts can be cited, as in
+  `QED BY ONLY <1>1, <1>2`, or made usable by `USE <1>1, <1>2`. The goal and
+  local hypotheses must be those the branches were proved under. Each
+  intervening `WITNESS`, `SUFFICES`, `TAKE`, `PICK` or `HAVE` step drops them.
+  The rule requires `Complementary` conditions, checked in the expanded terms
+  and in the leaf's folded views:
+  - `l = r` and `l # r`, or `e \in S` and `e \notin S`, with the same operands
+    in the same order, in either order of the steps;
+  - a `booleanValued` `P` and `~P`, in either order of the steps.
+
+  For a valuation that satisfies the context, one of the two conditions is the
+  true value. Equality and membership always denote Boolean values. A Boolean
+  `P` that is not true is false, and then `~P` is true. That condition
+  completes the context of its branch certificate, which gives `G`. Neither
+  condition is a hypothesis of the obligation or of the enclosing context.
+  The axioms are still `propext`, `Classical.choice` and `Quot.sound`.
+- **Limits.** An unnamed `CASE` fails with `unsupportedCase`. Its assumption
+  is usable in its proof, and its assertion after it, both under tlapm and
+  TLA+2. A proof block that holds only a QED step remains outside the profile,
+  so a `CASE` step's proof is a leaf or a block with at least one step before
+  QED. There is no other coverage rule: three or more cases, disjunctive
+  coverage by a fact `P \/ Q`, operands written in another order
+  (`C = 0` and `0 # C`), a condition outside `booleanValued` and a QED with a
+  further usable fact stay unresolved, and so do branches proved before a
+  step that changes the goal or the context. A branch is not usable as the
+  formula `P => G`.
+
+In `Split`, each step cites itself to cover the premise of a certified rule,
+and QED combines the complementary branches `C = 0` and `C # 0`. `Missing`
+omits the second step's proof, `Incomplete` uses `C = 0` and `C = 1`, and
+`Unconditional` cites one branch as a proof of the goal. `Uncited` does not
+cite the step in its proof. All four stay unresolved.
+
+```tla
+---- MODULE Case ----
+CONSTANT C, D, E
+ASSUME R == E = 3
+THEOREM Zero == ASSUME H :: C = 0 PROVE E = 3 BY ONLY R
+THEOREM Other == ASSUME H :: C # 0 PROVE E = 3 BY ONLY R
+THEOREM Split == E = 3
+<1>1. CASE C = 0 BY <1>1, Zero
+<1>2. CASE C # 0 BY <1>2, Other
+<1> QED BY ONLY <1>1, <1>2
+THEOREM Missing == E = 3
+<1>1. CASE C = 0 BY <1>1, Zero
+<1>2. CASE C # 0
+<1> QED BY ONLY <1>1, <1>2
+THEOREM Incomplete == E = 3
+<1>1. CASE C = 0 BY <1>1, Zero
+<1>2. CASE C = 1 BY ONLY R
+<1> QED BY ONLY <1>1, <1>2
+THEOREM Unconditional == E = 3
+<1>1. CASE C = 0 BY <1>1, Zero
+<1>2. E = 3 BY ONLY <1>1
+<1> QED BY ONLY <1>2
+THEOREM Uncited == E = 3
+<1>1. CASE C = 0 BY Zero
+<1>2. CASE C # 0 BY <1>2, Other
+<1> QED BY ONLY <1>1, <1>2
 ====
 ```
 
@@ -870,6 +1148,38 @@ and the domain formula, and the same `NEW` name in two theorems. They reject
 domain. They also reject a `NEW` name that is already declared or bound again, a
 `VARIABLE` domain and the unsupported shapes. `#guard`s check that `freshIn`
 fails on a mention of the constant and on `CASE`.
+The formula `SUFFICES` regression module has 23 theorems, including the two
+rules it cites. It certifies a cut through a certified rule, a step proof that
+uses `F` directly, two chained steps, `F` used in a subproof of the step's
+proof, a step in a subproof, a step after a certified assertion that QED cites,
+`F` written with a definition made usable by `DEF`, a QED under `BY ONLY`
+that drops a fact made usable by `USE`, an `F` that mentions a `TAKE`
+constant and is proved from its domain formula, and a step after
+`SUFFICES ASSUME NEW`. A missing step proof, a missing QED proof, a step proof
+that does not give the goal, a QED that does not give `F`, `F` under `BY ONLY`
+and after `USE ONLY`, `F` in the rest of the block, in a later step and in the
+enclosing block, `F` hidden behind a definition and an extra usable fact stay
+unresolved. `#guard`s check that `F` is usable in the step's proof after its
+citations and not in QED, that `ONLY` and `USE ONLY` drop it and that a
+missing step proof stays missing. Other regressions reject a named step, an
+undeclared name, a `VARIABLE` formula and a citation of the unnamed step.
+The `SUFFICES ASSUME H PROVE F` regression module has 25 theorems, including
+the two rules it cites. It certifies a step proof that discharges `H` from a
+module assumption, a step proof that applies the sequent in a subproof to a
+goal it changes, two chained steps, a step in a subproof, `H` used in a later
+step's proof that QED cites under `BY ONLY`, `H` written with a definition made usable
+by `DEF`, an `H` that mentions a `TAKE` constant and is given by its domain
+formula, and a step after `SUFFICES ASSUME NEW`. A missing step proof, a
+missing QED proof, a fact that does not give `H`, a QED that does not give
+`F`, a premise or conclusion that does not match, the sequent used as an
+unconditional `F`, `H` used in the step's proof, the sequent under `BY ONLY`
+and after `USE ONLY`, `H` under `BY ONLY` and after `USE ONLY`, the sequent
+after the step, `H` in the enclosing block and `H` hidden behind a definition
+stay unresolved. `#guard`s check that the sequent is usable in the step's
+proof and `H` in QED, each after the citations, that `ONLY` drops both and
+that a missing step proof stays missing. Other regressions reject a named
+step, two assumptions, a labelled assumption, an undeclared name in `H` and
+in `F`, a `VARIABLE` assumption and a citation of the unnamed step.
 The `TAKE` regression module has 20 theorems. It certifies the step, a
 renamed constant cited by a later step, a goal whose body binds the
 constant's name, a vacuous body proved from a hypothesis, a `WITNESS` after
@@ -917,6 +1227,22 @@ fact. Other regressions reject a named `HAVE`, a goal that is not written
 named by a definition, an attached proof, an undeclared name, a `VARIABLE`
 fact, and citations of a `HAVE` step, of the current step from its own proof
 and of a later step.
+The `CASE` regression module has 25 theorems, including the three rules it
+cites. It certifies an equality pair, a negation pair, a negation pair in
+reverse order, a membership pair, branches made usable by `USE` in the
+step's proof and before QED, a condition equal to its pair's through
+`USE DEF`, a split in a subproof and a split after `TAKE`. A missing branch
+proof, incomplete coverage, one branch, a branch cited as a proof of the goal,
+a step proof that does not cite the step, a condition dropped by `USE ONLY`,
+a sibling's condition, the condition after the step, a condition hidden
+behind a definition, a non-Boolean condition, swapped operands, three cases,
+an extra usable fact and branches before a `HAVE` stay unresolved. `#guard`s
+check that the step's name cites the condition in its proof and the branch
+after it, that the condition is not usable without that citation or after
+`USE ONLY`, and that a missing branch proof stays missing. Other regressions
+reject an unnamed step, an undeclared name, a `VARIABLE` condition, a
+repeated step name, a forward citation and a citation of a step of a closed
+block.
 The same module proves an example of separately supplied Lean evidence.
 [Regressions](../../Silmaril/Logic/Temporal/TLA/ProofFrontEnd/Examples.lean)
 
@@ -1007,6 +1333,48 @@ unbounded, two-name, extra-hypothesis, `NEW VARIABLE` and `VARIABLE`-domain
 forms. TLAPS proves the named, formula, unbounded, extra-hypothesis and
 `VARIABLE`-domain forms. It fails on the two-name and `NEW VARIABLE` forms,
 whose goals do not hold. The profile rejects all of those forms.
+For the formula `SUFFICES` regression module (SHA-256
+`ae048bf5904de5a0f9584fc4a51cc4aab5eeb8521de8db7a5f9a2ed5ae270bbc`, the
+text of `sufficesFormulaSteps` in the regressions after its first line
+break), SANY v1.7.4 accepts the source. The same TLAPS proves the 12 theorems
+this profile certifies and the two rules. It fails on 8 of the 11 the profile
+leaves unresolved: on the step's proof of `WrongJustification`, `Only` and
+`HiddenDefinition`, on the inner QED of `UseOnly`, on QED of `WrongRest`,
+`NotAfter` and `NotEnclosing`, and on `<1>a` of `NotInStep`. Its `--summary`
+reports a missing proof for `Missing` and `MissingQed`. It proves
+`ExtraFact`, which combines two usable facts. So in TLAPS, as here, `F` is
+usable in the step's proof but not under `ONLY`, and not in the rest of the
+block or the enclosing one. The rejection regressions use `CONSTANT C, D`,
+`VARIABLE v` and the goal `C = 0`. SANY reports the undeclared `x` and the
+cited `<1>1` as unknown operators. It accepts the named,
+`ASSUME D = 0 PROVE C = 0` and `VARIABLE` forms. TLAPS proves the named
+step's proof, where `F` is usable, and fails on its QED. It fails on both
+leaves of the `ASSUME … PROVE` and `VARIABLE` forms, whose goals do not
+follow. The profile rejects all of those forms.
+For the `SUFFICES ASSUME H PROVE F` regression module (SHA-256
+`19afc56e567ff43aeae3737c384004af3f42bebe15d720ff1b7ead6717f2133f`, the
+text of `sufficesSequentSteps` in the regressions after its first line
+break), SANY v1.7.4 accepts the source. The same TLAPS proves the 8 theorems
+this profile certifies and the two rules. It fails on 13 of the 15 the profile
+leaves unresolved: on the step's proof of `WrongJustification`,
+`WrongPremise`, `WrongConclusion`, `Unconditional`, `PremiseInProof` and
+`Only`, on the inner QED of `UseOnly`, and on QED of `WrongRest`, `OnlyRest`,
+`UseOnlyRest`, `NotAfter`, `NotEnclosing` and `HiddenDefinition`. Its
+`--summary` reports a missing proof for `Missing` and `MissingQed`. So in
+TLAPS, as here, the sequent is usable in the step's proof but not as an
+unconditional `F`, not under `ONLY` and not after the step, and `H` is usable
+in the rest of the block but not in the step's proof, under `ONLY` or in the
+enclosing block. The rejection regressions use `CONSTANT C, D`, `VARIABLE v`
+and the goal `C = 0`. SANY reports the label `H ::` as not in a definition or
+proof step, and the undeclared `x` in `H` and in `F` and the cited `<1>1` as
+unknown operators. It accepts the named, two-assumption and `VARIABLE` forms.
+TLAPS fails on both leaves of the named and `VARIABLE` forms, whose goals do
+not follow. For the two-assumption form it proves QED from the contradictory
+`D = 0` and `D = 1` and fails on the step's proof. The profile rejects all of
+those forms. A probe module with the step `SUFFICES ASSUME C = 0 PROVE C = 0`
+confirms the visibility rule: TLAPS proves `QED OBVIOUS` after the unnamed
+step and `QED BY <1>a` after the named step `<1>a`, and fails on
+`QED OBVIOUS` after the named step.
 For the `TAKE` regression module (SHA-256
 `0b4aeedfee863b30d3840da4cbf16d9f34952b300145e2f2d7020056d6ff968d`, the
 text of `takeSteps` in the regressions after its first line break), SANY
@@ -1072,6 +1440,28 @@ because a named step's fact is not usable. It fails on QED of the `VARIABLE`
 form, which does not give `C = 0`. It proves the self-citation, where `<1>a`
 denotes the assumptions of the step inside its proof. The profile rejects all
 of those forms.
+For the `CASE` regression module (SHA-256
+`fdd5bb3195703c2186217e36034742acd75ea2ba75653752aa9d73209bf7837c`, the
+text of `caseSteps` in the regressions after its first line break), SANY
+v1.7.4 accepts the source. The same TLAPS proves the 11 theorems this profile
+certifies and the three rules. It fails on 9 of the 14 the profile leaves
+unresolved: on QED of `Incomplete`, `OneBranch`, `After`, `Hidden` and
+`Changed`, on `<1>2` of `Unconditional`, on the step's proof of `Uncited`
+and `UseOnly`, where the condition of the named step is hidden, and on the
+second step of `Sibling`. It reports a missing proof for `Missing`. It proves
+`NonBoolean`, where its Boolean reading of `C` applies, `Swapped` and `Three`,
+whose coverage its backends find, and `ExtraFact`, which has a further usable
+fact. A probe module confirms that in a named `CASE` step, `BY K` with `K`
+the hypothesis `C = 0 => D = 1` does not prove `D = 1`, while
+`BY ONLY <1>1, K` proves `C = 0 => D = 1`, and that `QED OBVIOUS` does not use
+named branches. In the unnamed form both the assumption and the assertion are
+usable. The rejection regressions use `CONSTANT C, D`, `VARIABLE v` and the
+goal `C = 0`. SANY reports the undeclared `x`, the forward `<1>2` and the
+`<2>1` of a closed block as unknown operators. It warns on the repeated
+`<1>1` and accepts the unnamed and `VARIABLE` forms. TLAPS proves the
+unnamed step and fails on its QED. It fails on the `VARIABLE` step and QED
+and on the repeated step, whose `C # 0` does not give `C = 0`. The profile
+rejects all of those forms.
 The
 `tla2tools.jar` SHA-256 is
 `936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88`.
