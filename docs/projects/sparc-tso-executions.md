@@ -23,7 +23,7 @@ The overall paper tracker is [sparc-tso-pomsets.md](sparc-tso-pomsets.md)
 | `Λ ∈ Lin(P)` | `Lin P Λ` (`Gamma P Λ` with no foreign write) |
 | `σ' ⊆ σ` | `BState.Sub σ' σ` (graph inclusion) |
 | `Exec(P) = {(σ, [σ\|τ]) \| Λ ∈ Lin(P), (σ',τ) ∈ ⟦P⟧⁰_Λ, σ' ⊆ σ}` | `Exec P` |
-| `Exec(p) = ⋃_{P ∈ P_TSO(p)} Exec(P)` | `Cmd.exec p` |
+| `Exec(p) = ⋃_{P ∈ P_TSO(p)} Exec(P)` | `Cmd.exec p`; `FCmd.exec p` with fences (§3.5) |
 | TSO executable | `Executable P`, `Cmd.Executable p` |
 
 `Exec` reuses `FP`, `Gamma` and `Slot` from
@@ -60,13 +60,13 @@ dependency), **open**.
 
 | # | Paper item | Lean | Status |
 | --- | --- | --- | --- |
-| X1 | `⟦P⟧⁰_Λ`, `Exec(P)`, `Exec(p)`, TSO executable | `zeroFp`, `Lin`, `BState.Sub`, `Exec`, `Executable`, `Cmd.exec`, `Cmd.Executable`, `Exec.mem_iff`, `Cmd.mem_exec_iff` | done |
-| X2 | Basic laws of executions | `Lin.gamma`, `Lin.finite`, `lin_of_pairwise`, `Exec.finite_events`, `Exec.finite`, `Exec.zeta`, `Exec.upd_snd`, `FP.buf_isSome`, `Exec.buf_eq_zero` | done |
+| X1 | `⟦P⟧⁰_Λ`, `Exec(P)`, `Exec(p)`, TSO executable | `zeroFp`, `Lin`, `BState.Sub`, `Exec`, `Executable`, `Cmd.exec`, `Cmd.Executable`, `FCmd.exec`, `Exec.mem_iff`, `Cmd.mem_exec_iff` | done |
+| X2 | Basic laws of executions; well-defined up to isomorphism | `Lin.gamma`, `Lin.finite`, `Lin.iso`, `Exec.iso`, `lin_of_pairwise`, `Exec.finite_events`, `Exec.finite`, `Exec.zeta`, `Exec.upd_snd`, `FP.buf_isSome`, `Exec.buf_eq_zero` | done |
 | X3 | Dekker fails under TSO: the second Dekker TSO pomset of §3.3 is executable from `x = y = 0` (with `Λ` such that `y=0 < y:=1`, `x=0 < x:=1`, by `Par` then `Seq`) | `ExecutionExamples.dekker₂`, `dekkerΛ`, `allAt`, `dekker_lin`, `dekker_fp`, `dekker_exec`, `dekker_executable`, `dekker_final` | done (pomset level) |
-| X4 | IRIW: the pomset `x̄:=1→x:=1 ∥ ȳ:=1→y:=1 ∥ x=1→y=0 ∥ y=1→x=0` is not executable | — | blocked: F13 |
-| X5 | Peterson: `x̄:=1→x:=1→x=2 ∥ x̄:=2→x:=2→x=1` is not executable | — | blocked: F13 |
+| X4 | IRIW: the pomset `x̄:=1→x:=1 ∥ ȳ:=1→y:=1 ∥ x=1→y=0 ∥ y=1→x=0` is not executable | — | blocked: F13a |
+| X5 | Peterson: `x̄:=1→x:=1→x=2 ∥ x̄:=2→x:=2→x=1` is not executable | — | blocked: F13a |
 | X6 | Peterson reduction: `x̄:=v → x=v' → x:=v` in a command's TSO pomset forces `v = v'` | — | open (§3.3 only) |
-| X7 | Program-level statements: `Exec(dekker) ∋ (σ₀, σ)` with `z = w = 1`; IRIW and Peterson for the programs | — | blocked: F12a and X4–X6 |
+| X7 | Program-level statements: `Exec(dekker) ∋ (σ₀, σ)` with `z = w = 1`; IRIW and Peterson for the programs | — | open: `δ` handling, `P_TSO` membership; Peterson also X5, X6 |
 | X8 | §3.6 execution pomsets `P_E(σ)`, `π₂`, phased executions `P_E(P)`, termination axiom, the four-part proposition | — | open (plan below) |
 
 Not in scope here: soundness and completeness (§4).
@@ -77,14 +77,14 @@ Row numbers `F…` refer to [sparc-tso-footprints.md](sparc-tso-footprints.md).
 They belong to the footprint development and are not reproved here.
 
 * **X4 and X5 (non-executability)** need the `⊆` (inversion) halves of the
-  decomposition results for `⟦P⟧_Λ` (row F13):
+  decomposition results for `⟦P⟧_Λ` (row F13a):
   * Prop. 3.8, `⟦P₁ ∥ ⋯ ∥ Pₙ⟧_Λ = ⟦P₁⟧_{Λ₁} ∥ ⋯ ∥ ⟦Pₙ⟧_{Λₙ}` with `Λᵢ` given by
     `Slot.parProj`. In particular, every footstep of a parallel composition of
     chains comes from `Par` along its components.
   * Cor. 3.7, `⟦λ₁;⋯;λₙ⟧_Λ = ⟦E₀⟧* ◁ ⟦λ₁⟧ ◁ ⟦E₁⟧* ◁ ⋯ ◁ ⟦λₙ⟧ ◁ ⟦Eₙ⟧*`, with
     the `⊆` direction for chains.
-  * Prop. 3.5 (SP shape) is not needed: both pomsets are parallel compositions of
-    chains.
+  * Prop. 3.5 (SP shape, row F13, done) is not needed: both pomsets are
+    parallel compositions of chains.
 
   With these, the paper's arguments reduce to finite footstep computations:
   * IRIW: the reader `y=1 → x=0` under `Λ₄` with `x:=1 <_{Λ₄} y:=1`.
@@ -92,13 +92,15 @@ They belong to the footprint development and are not reproved here.
 
   `Footprint.Thms` already provides `seqFp_read_buffered`, `mem_envFp_iff` and
   Prop. 3.9 for those computations.
-* **X7 (programs)** needs three things:
-  * Invariance of `⟦P⟧_Λ` and of `Lin` under `Pomset.Iso` (row F12a).
-    `Cmd.ptso` produces concrete `Sum`/`Subtype` carriers, and the paper's
-    displayed pomsets match them only up to isomorphism.
+* **X7 (programs)** no longer waits on isomorphism invariance. Row F12a
+  (`FP.iso_iff`, `Gamma.iso_iff`) is done, and `Exec.iso` transports executions
+  along `Pomset.Iso`, so `Cmd.ptso`'s concrete `Sum`/`Subtype` carriers can be
+  exchanged for simple ones. What remains:
+  * Exhibiting the members of `P_TSO(p)` with explicit isomorphisms.
   * A treatment of `δ`, because TSO pomsets contain `δ` events that the paper's
-    displays omit (see the notes below).
-  * For Peterson, row X6 and a case analysis over `P_TSO(p)`.
+    displays omit (see the notes below). For a single pomset, `δ` events are
+    harmless: `⟦δ⟧` is the unit of `◁`, and the chain helper handles them.
+  * For Peterson, rows X5 and X6 and a case analysis over `P_TSO(p)`.
 
 The positive Dekker example needs only the `⊇` half of Cor. 3.7 for chains. It is
 proved as the internal construction helper `Execution.chain_mem` (in
@@ -127,7 +129,7 @@ from the update of the previous one. The planned module
 * The proposition's items 1 and 2 (finite `P` iff finite `E`) and the
   termination-axiom claim follow from `FiniteHeight`/finiteness of `omegaSeq`.
 * Items 3 and 4 need `Exec(P₁) ; Exec(P₂) ⊆ Exec(P₁;P₂)`. That inclusion needs
-  `Lin` of a concatenation and, for `Pomset.seq` carriers, row F12a.
+  `Lin` of a concatenation and, for `Pomset.seq` carriers, `Exec.iso`.
 
 ## Notes, corrections and disambiguations
 

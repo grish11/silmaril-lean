@@ -3,6 +3,7 @@ module
 public import Silmaril.Semantics.SparcTso.Execution.Defs
 public import Silmaril.Proofs.Semantics.SparcTso.PomsetFootprint.Basic
 public import Silmaril.Proofs.Semantics.SparcTso.Footprint.Env
+public import Silmaril.Semantics.SparcTso.PomsetFootprint.Thms
 
 /-!
 # Proofs: executions of pomsets
@@ -22,7 +23,7 @@ namespace Silmaril.Proofs.Semantics.SparcTso.Execution
 open Silmaril.Semantics Silmaril.Semantics.SparcTso Pomset BState Footstep
 open Silmaril.Proofs.Semantics.SparcTso.Footprint
 
-universe u v w
+universe u u' v w
 
 variable {Loc : Type v} {Val : Type w}
 
@@ -183,6 +184,24 @@ theorem exec_zeta {P : Pomset.{u} (Act Loc Val)} {r : BState Loc Val × BState L
     (h : r ∈ Exec P) (hz : Zeta r.1) : Zeta r.2 := by
   obtain ⟨-, Λ, -, s, ⟨-, -, hτ⟩, -, he⟩ := h
   exact he ▸ zeta_upd hz hτ
+
+omit [DecidableEq Loc] in
+theorem lin_iso {P : Pomset.{u} (Act Loc Val)} {Q : Pomset.{u'} (Act Loc Val)} (e : Iso P Q)
+    {Λ : List (Slot P)} (h : Lin P Λ) : Lin Q (Λ.map (Slot.map e)) := by
+  refine ⟨(Gamma.iso_iff e Λ).2 h.1, fun w hw => ?_⟩
+  obtain ⟨a, ha, haw⟩ := List.mem_map.1 hw
+  cases a with
+  | inl _ => cases haw
+  | inr w' => cases haw; exact h.2 _ ha
+
+theorem exec_iso_subset {P : Pomset.{u} (Act Loc Val)} {Q : Pomset.{u'} (Act Loc Val)}
+    (e : Iso P Q) : Exec P ⊆ Exec Q := by
+  rintro r ⟨hσ, Λ, hΛ, s, ⟨hs, hz⟩, hsub, he⟩
+  exact ⟨hσ, _, lin_iso e hΛ, s, ⟨(FP.iso_iff e Λ s).2 hs, hz⟩, hsub, he⟩
+
+theorem exec_iso {P : Pomset.{u} (Act Loc Val)} {Q : Pomset.{u'} (Act Loc Val)}
+    (e : Iso P Q) : Exec P = Exec Q :=
+  Set.Subset.antisymm (exec_iso_subset e) (exec_iso_subset e.symm)
 
 theorem exec_upd {P : Pomset.{u} (Act Loc Val)} {r : BState Loc Val × BState Loc Val}
     (h : r ∈ Exec P) : upd r.1 r.2 = r.2 := by

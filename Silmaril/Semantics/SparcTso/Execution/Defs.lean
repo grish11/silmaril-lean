@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Semantics.SparcTso.PomsetFootprint.Defs
 public import Silmaril.Semantics.SparcTso.Buffered.Defs
+public import Silmaril.Semantics.SparcTso.Fence.Defs
 
 /-!
 # SPARC TSO: executions of pomsets and programs
@@ -11,7 +12,8 @@ Kavanagh–Brookes (arXiv:1711.00931v4) §3.4, subsection "Executions":
 * `⟦P⟧⁰_Λ = {(σ, τ) ∈ ⟦P⟧_Λ | ζ(σ) ∧ ζ(τ)}`, the footsteps with empty buffers;
 * `Exec(P) = {(σ, [σ|τ]) | Λ ∈ Lin(P), (σ', τ) ∈ ⟦P⟧⁰_Λ, σ' ⊆ σ}` for a finite
   pomset `P`;
-* `Exec(p) = ⋃_{P ∈ P_TSO(p)} Exec(P)`, and TSO executability of `P` and `p`.
+* `Exec(p) = ⋃_{P ∈ P_TSO(p)} Exec(P)`, and TSO executability of `P` and `p`;
+  `FCmd.exec` is the same union for programs with fences (§3.5).
 
 Representation choices, each checked against the v4 TeX:
 
@@ -70,6 +72,10 @@ def Cmd.exec (p : Cmd Loc Val) : Set (BState Loc Val × BState Loc Val) :=
 
 /-- A program is TSO executable when it has an execution. -/
 def Cmd.Executable (p : Cmd Loc Val) : Prop := p.exec.Nonempty
+
+/-- `Exec(p)` for programs with fences (§3.5): `⋃_{P ∈ P_TSO(p)} Exec(P)`. -/
+def FCmd.exec (p : FCmd Loc Val) : Set (BState Loc Val × BState Loc Val) :=
+  {r | ∃ P ∈ p.ptso, r ∈ Exec P}
 
 /-- The location an action touches, if any (`none` for `δ`). -/
 def Act.loc : Act Loc Val → Option Loc

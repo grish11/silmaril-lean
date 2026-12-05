@@ -11,6 +11,8 @@ Kavanagh–Brookes (arXiv:1711.00931v4) §3.4, "Executions".
 
 * Only finite pomsets have linearisations, hence executions
   (`Lin.finite`, `Exec.finite_events`).
+* `Exec(P)` is invariant under isomorphism (`Exec.iso`), by `FP.iso_iff` and
+  `Gamma.iso_iff`.
 * Executions run between finite states (`Exec.finite`), and an initial state with
   empty buffers gives a final state with empty buffers (`Exec.zeta`).
 * Disambiguation of the paper's initial states: every footstep of `⟦P⟧_Λ`
@@ -35,7 +37,7 @@ namespace Silmaril.Semantics.SparcTso
 
 open Pomset BState Footstep
 
-universe u v w
+universe u u' v w
 
 variable {Loc : Type v} {Val : Type w}
 
@@ -77,6 +79,17 @@ theorem Exec.finite {P : Pomset.{u} (Act Loc Val)} {r : BState Loc Val × BState
 theorem Exec.zeta {P : Pomset.{u} (Act Loc Val)} {r : BState Loc Val × BState Loc Val}
     (h : r ∈ Exec P) (hz : Zeta r.1) : Zeta r.2 :=
   Proofs.Semantics.SparcTso.Execution.exec_zeta h hz
+
+omit [DecidableEq Loc] in
+/-- `Lin` is invariant under isomorphism (transported by `Slot.map`). -/
+theorem Lin.iso {P : Pomset.{u} (Act Loc Val)} {Q : Pomset.{u'} (Act Loc Val)} (e : Iso P Q)
+    {Λ : List (Slot P)} (h : Lin P Λ) : Lin Q (Λ.map (Slot.map e)) :=
+  Proofs.Semantics.SparcTso.Execution.lin_iso e h
+
+/-- `Exec(P)` is well defined on pomsets up to isomorphism. -/
+theorem Exec.iso {P : Pomset.{u} (Act Loc Val)} {Q : Pomset.{u'} (Act Loc Val)}
+    (e : Iso P Q) : Exec P = Exec Q :=
+  Proofs.Semantics.SparcTso.Execution.exec_iso e
 
 /-- The final state of an execution already contains the update: `[σ|σ'] = σ'`.
 So the paper's `[σ|τ]` for the start of the next phase of a phased execution
