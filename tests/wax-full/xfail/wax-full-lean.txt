@@ -1,0 +1,18 @@
+# Expected failures of the full Lean compiler (wax-full-lean) run as a candidate:
+#   lake build wax-full-lean
+#   python3 -I tests/wax-full/harness.py candidate --compiler .lake/build/bin/wax-full-lean \
+#     --wat --unsupported '^unsupported' --xfail tests/wax-full/xfail/wax-full-lean.txt
+# One line per failing check: CASE CHECK REASON. Unsupported cases are not listed: the driver
+# reports them as `unsupported (OWNER): …`, and the harness counts them separately.
+exceptions/tag_decls.wax wat T4 (#7744): plain WAT reassembles to different sections
+exceptions/tag_result.wax wat T4 (#7744): plain WAT reassembles to different sections
+exceptions/try_void_propagate.wax wat T4 (#7744): plain WAT reassembles to different sections
+functions/compact_imports_shared.wax wat T4 (#7744): plain WAT reassembles to different sections
+lexical/comment-only.wax wat T4 (#7744): plain WAT of an empty module is not reassemblable
+lexical/module-name-empty.wax wat T4 (#7744): plain WAT prints an empty module identifier
+literals/float-f64-overflow.wax accept T3 (#7744): Resolve rejects a literal the reference accepts (f64 overflow to inf, nan payloads)
+literals/int-huge-to-f64-overflow.wax accept T3 (#7744): Resolve rejects a literal the reference accepts (f64 overflow to inf, nan payloads)
+literals/nan-zero-payload.wax accept T3 (#7744): Resolve rejects a literal the reference accepts (f64 overflow to inf, nan payloads)
+literals/nan-payload-overflow.wax accept T3 (#7744): Resolve rejects a literal the reference accepts (f64 overflow to inf, nan payloads)
+stack-switching/resume_throw.wax wat T4 (#7744): plain WAT reassembles to different sections
+stack-switching/switch.wax wat T4 (#7744): plain WAT reassembles to different sections
