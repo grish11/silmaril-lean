@@ -103,8 +103,8 @@ def main():
     assert reference['pin_3']['entries'] == [['f', dict(zip('abcdeghi', [1, 2, 3, 4, 5, 6, 4, 5]))]]
     assert reference['pin_3']['error'] is None and reference['pin_3']['defaults'] == (4, 5)
     assert reference['pin_1']['entries'] == reference['pin_2']['entries'] == []
-    assert rows['no_defaults_conjunction']['rejected'].endswith('.expressionShape))')
     if args.baseline:
+        assert rows['no_defaults_conjunction']['rejected'].endswith('.expressionShape))')
         for label in ('pin_1', 'pin_2', 'pin_3', 'rank_arity_control'):
             assert rows[label]['rejected'].endswith('.parameterProfile))'), (label, rows[label])
     else:
@@ -117,9 +117,6 @@ def main():
             if label.startswith('refuse_'):
                 assert reference[label]['error'] is None and row['rejected'].endswith('.parameterProfile))'), (label, row)
                 continue
-            if label in ('pin_1', 'pin_2', 'pin_3', 'no_defaults_conjunction'):
-                assert row['rejected'].endswith('.expressionShape))'), (label, row)
-                continue
             ordinary = row['ordinary']
             expected = reference[label]
             if label in faults:
@@ -130,8 +127,8 @@ def main():
             assert ordinary['bindings'] == expected['bindings'], (label, row, expected)
             assert ordinary['heap'] == ([7, {'tuple': [0]}] if label == 'captured_default' else []), (label, row)
             assert row['seeded_calls'] == row['seeded_heap'] == [], (label, row)
-            if label == 'pin_0':
-                assert row['seeded_error'] is None
+            if label in ('pin_0', 'no_defaults_conjunction'):
+                assert row['seeded_error'] is None and row['seeded_bindings'] == ordinary['bindings']
                 continue
             assert row['seeded_error'].endswith('.ModuleFailure.unsupported'), (label, row)
             assert row['seeded_bindings']['f'] == (90 if label == 'preserve_prior_binding' else None), (label, row)

@@ -166,7 +166,7 @@ factory path for the lambda input.
 | 2 | `lambda1.py`, `lambda2.py` and `lambda3.py` construct factories with lambdas. | Both supplied profiles finish normally. The empty profile reaches the missing helper after binding the resulting closures. The first uses a fixed nested lambda chain. The second uses a checked final call to a lexical lambda and forwards its captured cell. The third binds one exact `None` through the checked factory adapter and reads `global_x` live in the returned function. |
 | 3 | `nesting-plus-free-ref-to-global.py` assigns a declared global in an outer factory. | The checked writes reach the one module namespace from both factory calls. The byte-exact pin completes in both supplied helper placements, and the empty reference reaches the missing helper after the writes. |
 | 4 | `testfunctions8.py` compares named call results in assertions. `testscope1.py` immediately calls a returned closure inside an assertion. | Both complete normally in CPython. `testfunctions8.py` now completes unchanged in Ordinary: `h` evaluates `assert b() == False` on line 7, and the existing module assertion path handles lines 10 and 12. Seeded now also completes the unchanged file. It binds `c` on line 9 and uses the live escaped closure for the flat nullary calls in the Boolean and integer equality assertions on lines 10 and 12. `testscope1.py` now completes unchanged in Ordinary and in the tested Seeded profiles. Its line 8 uses a checked nullary factory and the actual returned callee; Seeded does not resolve or run the message on a true comparison. |
-| 5 | `testfunctions11.py` omits two trailing literal positional defaults after six supplied values. | CPython completes normally. The definition on line 1 previously failed `parameterProfile`. The checked Ordinary binder now supports saved integer defaults, but the unchanged definition still fails on the conjunctive assertion (`expressionShape`), before the call on line 3. Seeded intentionally has no publication or call witness for the saved-default profile. Larger default and unpacking rows also require tuple, mapping or exception semantics. |
+| 5 | `testfunctions11.py` omits two trailing literal positional defaults after six supplied values. | The unchanged file now completes in Ordinary as in CPython. Line 1 lowers its three comparisons as ordered assertions. The existing positional discard on line 3 enters the body with `[1, 2, 3, 4, 5, 6, 4, 5]`; no extra call lowering was needed. Seeded still explicitly refuses saved-default publication on line 1, before any call or receipt. Larger default and unpacking rows also require tuple, mapping or exception semantics. |
 
 The byte-exact `original/lambda-py/python-reference/scope/lambda3.py` pin
 (SHA-256 `09f22efd6315699efa72133e67a35340cb7385c2d8b99dbc665400ba6d65dc37`)
@@ -191,6 +191,21 @@ refuses at publication before binding the name or issuing a call receipt.
 Run `scripts/check-python-saved-positional-defaults.py` with CPython 3.13.5,
 `--corpus <programs>` and `--output <json>` for the hash-checked cutoffs and
 paired controls.
+
+The rank-5 body conjunction checks two or three single numeric comparisons
+in a message-free `assert`, in source order. Each element uses either the
+existing name-versus-integer read or the checked named nullary call versus
+an integer or Boolean literal. Calls through formals, nested or longer
+conjunctions, `or`, general truth tests and messages are not part of this
+rule. The emitter chains existing assertion continuations; only a true
+comparison reaches the next operand. False delivers the empty
+`AssertionError`, while a reached exception or executor fault keeps its
+original failure and effects. The ordinary and finite executors are unchanged.
+The byte-exact `testfunctions1.py` now passes its definition prefix but still
+refuses its starred assertion at line 5. `testfunctions5.py` still refuses
+its keyword-only parameter profile. Check the exact prefixes and paired
+controls with `scripts/check-python-body-conjunction.py` (CPython 3.13.5,
+`--corpus <programs>` and `--output <json>`).
 
 The rank-4 body rule accepts a message-free `assert f() == literal` with
 one named nullary call (not through a formal parameter) and a Boolean or
