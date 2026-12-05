@@ -251,6 +251,21 @@ def decimal_literal(token):
                        f"({hex(power - len(fraction))})")
 
 
+def located_class_body(module, name):
+    """Render one unambiguous direct class declaration with its AST source line.
+
+    This is a body input, not an evaluated header or a prepared namespace.
+    The separate Lean checker validates the supported body fragment.
+    """
+    matches = [node for node in module.body if isinstance(node, ast.ClassDef) and node.name == name]
+    if len(matches) != 1:
+        raise ValueError(f"expected one module-level class {name!r}")
+    node = matches[0]
+    if getattr(node, 'type_params', []):
+        raise UnsupportedSyntax(node)
+    return f"{{ declaration := {statement(node)}, firstLine := {node.lineno} }}"
+
+
 def emit(module, source):
     """Render the AST with decimal tokens taken from its original source."""
     for node in ast.walk(module):
