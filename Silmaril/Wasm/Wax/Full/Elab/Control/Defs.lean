@@ -24,18 +24,34 @@ namespace Silmaril.Wasm.Wax.Full.Elab.Control
 
 open Elab
 
+/-- A block's result cells: its declared results, or, with omitted results in check
+position, the expected type (`check_instruction` fills them in from the context). -/
+def declaredResults (loc : Loc) (typ : FuncType) (expected : Option IValType) : ElabM (List Cell) :=
+  match typ.results, expected with
+  | [], some e => do return [← fresh (.valtype e)]
+  | rs, _ => rs.mapM fun r => do fresh (.valtype (← resolveValType loc r))
+
+/-- The single result type a block body's trailing value is checked against. -/
+def singleResult (declared : List Cell) : ElabM (Option IValType) := do
+  match declared with
+  | [c] => match ← getT c with
+    | .valtype t => return some t
+    | _ => return none
+  | _ => return none
+
 /-- A `do` block or `loop`: declared results are checked; omitted ones are inferred by
 joining the reachable fall-through and the branches to a block's label. A branch to a
 loop's label continues the loop and carries no values. -/
-def elabBlock (h : Hooks) (l : Option Label) (typ : FuncType) (isLoop : Bool) (body : List (Instr Loc)) :
+def elabBlock (h : Hooks) (l : Option Label) (typ : FuncType) (isLoop : Bool) (body : List (Instr Loc))
+    (expected : Option IValType := none) :
     ElabM (List TypedInstr × Array Cell) := do
   unless typ.params.isEmpty do fail (l.map (·.loc) |>.getD ⟨0, 0⟩) "block parameters need stack holes (locals lane)"
   let loc := (l.map (·.loc)).getD ⟨0, 0⟩
-  let declared ← typ.results.mapM fun r => do fresh (.valtype (← resolveValType loc r))
+  let declared ← declaredResults loc typ expected
   let targets : Option (Array Cell) :=
     if isLoop then some #[] else if declared.isEmpty then none else some declared.toArray
   modify fun s => { s with labels := ⟨l.map (·.desc), targets, [], false⟩ :: s.labels }
-  let (body', stack, reach) ← h.elabSeq body
+  let (body', stack, reach) ← h.elabSeqAt (← singleResult declared) body
   let info ← match (← get).labels with
     | i :: _ => pure i
     | [] => fail loc "label stack underflow"
@@ -51,7 +67,9 @@ def elabBlock (h : Hooks) (l : Option Label) (typ : FuncType) (isLoop : Bool) (b
     return (body', declared.toArray)
 
 
-def elabLane (h : Hooks) (i : Instr Loc) : ElabM (Option TypedInstr) := do
+/-- The lane; with `expected`, its check mode for blocks with omitted results. -/
+def elabLane (h : Hooks) (i : Instr Loc) (expected : Option IValType := none) :
+    ElabM (Option TypedInstr) := do
   let loc := i.info
   let mk (d : InstrDesc Annot) (cells : Array Cell) : TypedInstr := .mk d (annot cells loc) i.hints
   match i.desc with
@@ -86,23 +104,24 @@ def elabLane (h : Hooks) (i : Instr Loc) : ElabM (Option TypedInstr) := do
     let r ← joinCells h loc ca (← one b')
     return some <| mk (.select c' a' b') #[r]
   | .block l typ body => do
-    let (body', res) ← elabBlock h l typ false body.desc
+    let (body', res) ← elabBlock h l typ false body.desc expected
     return some <| mk (.block l typ ⟨body', body.loc⟩) res
   | .loop l typ body => do
-    let (body', res) ← elabBlock h l typ true body.desc
+    let (body', res) ← elabBlock h l typ true body.desc expected
     return some <| mk (.loop l typ ⟨body', body.loc⟩) res
   | .if_ l typ c t e => do
     let c' ← h.elabInstr c
     checkWith h c.info (← one c') i32
     unless typ.params.isEmpty do fail loc "block parameters need stack holes (locals lane)"
-    let declared ← typ.results.mapM fun r => do fresh (.valtype (← resolveValType loc r))
+    let declared ← declaredResults loc typ expected
+    let single ← singleResult declared
     let info : LabelInfo := ⟨l.map (·.desc), if declared.isEmpty then none else some declared.toArray, [], false⟩
     let saved ← get
     modify fun s => { s with labels := info :: s.labels }
-    let (t', st, rt) ← h.elabSeq t.desc
+    let (t', st, rt) ← h.elabSeqAt single t.desc
     modify fun s => { s with reachable := true }
     let (e', se, re) ← match e with
-      | some e => do let (x, y, z) ← h.elabSeq e.desc; pure (some ⟨x, e.loc⟩, y, z)
+      | some e => do let (x, y, z) ← h.elabSeqAt single e.desc; pure (some ⟨x, e.loc⟩, y, z)
       | none => pure (none, #[], true)
     let info ← match (← get).labels with
       | i :: _ => pure i
@@ -128,6 +147,15 @@ def elabLane (h : Hooks) (i : Instr Loc) : ElabM (Option TypedInstr) := do
     return some <| mk (.while_ l c' step' ⟨b', body.loc⟩) #[]
   | _ => return none
 
-def lane : ElabLane := ⟨"control", elabLane⟩
+def lane : ElabLane := ⟨"control", fun h i => elabLane h i⟩
+
+/-- Check mode (`check_instruction`): a `do` block, `loop` or `if` with omitted results
+and no parameters takes the expected type as its result, so its trailing value is
+checked against it. -/
+def checked (h : Hooks) (e : IValType) (i : Instr Loc) : ElabM (Option TypedInstr) :=
+  match i.desc with
+  | .block _ typ _ | .loop _ typ _ | .if_ _ typ .. =>
+    if typ.params.isEmpty && typ.results.isEmpty then elabLane h i (some e) else pure none
+  | _ => pure none
 
 end Silmaril.Wasm.Wax.Full.Elab.Control

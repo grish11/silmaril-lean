@@ -230,6 +230,29 @@ def rejectsMentioning (m : Module Loc) (part : String) : Bool :=
 -- `custom-descriptors/exact-imports`: the reference emits `(elem declare func $g $k $h)`.
 #guard HashOrder.foldOrder ["g", "h", "k"] == ["g", "k", "h"]
 
+/-! ### Trailing values in check position (`block_contents`)
+
+A function's or block's trailing construction takes the single result type as its
+expected type, so `fn g() -> &wide { "abc"; }` builds a `wide` array, here directly
+and through a nested block with omitted results. -/
+
+def wideT : Located (ModuleField Loc) :=
+  fld (.type_ [⟨(id "wide", ⟨.array ⟨true, .packed .i16⟩, none, true, none, none⟩), l⟩])
+def wideRef : ValType := .ref ⟨false, .type_ (id "wide")⟩
+def strE : Instr Loc := .mk (.string none [97, 98, 99]) l {}
+
+def buildsWide (body : List (Instr Loc)) : Bool :=
+  match lowerModule [wideT, fld (.func (id "g") none (some (sig [] [wideRef])) (none, body) [])] with
+  | .ok m => m.fields.any fun
+    | .func _ _ _ code _ _ => (preorderList code).any fun | .arrayNewFixed (.id "wide") 3 => true | _ => false
+    | _ => false
+  | .error _ => false
+
+#guard buildsWide [strE]
+#guard buildsWide [e (.block none ⟨[], []⟩ ⟨[strE], l⟩)]
+-- Not trailing: a string bound without a type is the default string, a mismatch here.
+#guard !buildsWide [e (.let_ [(some (id "s"), none)] (some strE)), get "s"]
+
 end
 
 end Silmaril.Wasm.Wax.Full.Lower.ModuleTests
