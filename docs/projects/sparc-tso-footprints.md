@@ -8,6 +8,8 @@ were checked against the v4 TeX source (`ms.tex`, SHA-256
 archive SHA-256
 `08a59a1535434b2432e211e411a96a15bae7f5c0a374a76df73d1f2d2a79d2c6`).
 
+Pomset footprints are in `Silmaril.Semantics.SparcTso.PomsetFootprint.Thms`.
+
 This page covers the footprint development only. The overall paper tracker is
 [sparc-tso-pomsets.md](sparc-tso-pomsets.md) (row 17 points here). Import
 `Silmaril.Semantics.SparcTso.Footprint.Thms`.
@@ -45,13 +47,40 @@ the pomset footprint relation, on `Silmaril.Semantics.Pomset`.
   (`compat_sdiff_self`, `Footstep.compat_of_seqOk`).
 * **Environment lists `Ls = lists(A_w)`.** `List (Loc × Val)`, with `(x, v)`
   standing for `x := v`. `lastWrite L x` is the most recent write to `x` in `L`.
-  This is the global part of `β_L`. Once §3.3's `β` is published, the expected
-  bridge is `lastWrite L x = β_L(x)` for a list of global writes `L`.
+  This is the global part of `β_L`: `lastWrite_eq_lookup` proves
+  `lastWrite L x = Buf.lookup L x` against the §3.3 buffers, in
+  `Silmaril.Semantics.SparcTso.FootprintBuffered.Thms`, the only module that
+  imports both developments.
 * **Empty cases.** `⟦[ ]⟧* = ⟦δ⟧ = unitFp = {([ ],[ ])}`, the two-sided unit of
   `◁` (`unitFp_seqFp`, `seqFp_unitFp`). `ζ([ ])` holds.
 * **Parallel footprints (Prop. 3.8).** `parFp` requires `ζ` of all four states
   and both `σ₁ ⇑ σ₂` and `τ₁ ⇑ τ₂`. The `Par` rule of the footprint definition
   states only `σ₁ ⇑ σ₂`, but `τ₁ ∪ τ₂` must be a state; see the notes below.
+
+## Pomset footprints (Def. 3.4)
+
+* **Environments keep event identity.** `Λ ∈ Γ(P)` is a `List (Slot P)`. Each
+  entry is an event `inl e` of `P` or a foreign global write `inr (x, v)`.
+  `Gamma P Λ` holds when every event occurs exactly once and the order of the
+  list extends `<_P`. This is a linearisation of `P ∥ L`, with `L` the foreign
+  writes in their order, under the paper's identification of `P` with its image
+  in `Λ`. Label lists alone cannot express the `Par` rule's "delete the actions
+  of `P₂`" when `P₁` and `P₂` share labels.
+* **Decompositions up to isomorphism.** `Seq` and `Par` split `P` by a
+  predicate `D` on its events into `P↾D` and `P↾¬D`. `Seq` requires every
+  `D`-event below every other event; `Par` requires no order between them. These
+  are exactly the decompositions `P ≅ P₁;P₂` (`P₁` finite) and `P ≅ P₁ ∥ P₂`.
+  Trivial splits are allowed, as in the paper, and add nothing, because
+  `⟦∅⟧_Λ = ∅` (`FP.nonempty`).
+* **`Act`** is stated as an inclusion, `⟦Λ₁⟧* ◁ ⟦λ⟧ ◁ ⟦Λ₂⟧* ⊆ ⟦{λ}⟧_Λ`.
+  `pomsetFp_single` recovers the paper's equation, because no other rule applies
+  to a one-event pomset.
+* **`Par`** uses `Slot.parProj`. It keeps `Pᵢ`'s events, turns the other
+  component's global writes into foreign writes, and deletes the other
+  component's reads, buffer writes and `δ`. It also requires `τ₁ ⇑ τ₂`. Both
+  points are explained under "Notes" below. `PomsetFootprintExamples.skipPar_mem`
+  checks that `δ ∥ δ` has the footstep `([ ],[ ])`.
+* `FP` is defined for every list `Λ`; theorems that need `Λ ∈ Γ(P)` assume it.
 
 ## Coverage
 
@@ -78,8 +107,10 @@ Status: **done** (checked, no `sorry`), **next**, **open**.
 | F8 | Prop. 3.8 operator `∥` on footprints: associative (and commutative) | `parFp`, `parFp_assoc`, `parFp_comm`, `finiteFp_parFp` | done |
 | F9 | Prop. 3.9 (environment footprints) | `envFp_dom_iff`, `envFp_no_buf`, `envFp_dom_eq`, `envFp_upd`, `envFp_last` | done |
 | F10 | Worked example `P₁ ∥ P₂` via Cor. 3.7 decompositions | `Example34.c₁_mem`, `c₁_not_mem`, `c₂_mem`, `par_mem`; `seqFp_read_buffered` | done (membership) |
-| F11 | `Γ(P) = ⋃_{L ∈ Ls} Lin(P ∥ L)` | — | next |
-| F12 | Def. footprint `⟦P⟧_Λ` (Act/Seq/Par) | — | next |
+| F11 | `Γ(P) = ⋃_{L ∈ Ls} Lin(P ∥ L)` | `Slot`, `Slot.label`, `Gamma`, `PomsetFootprintExamples.flush_gamma` | done (def) |
+| F12 | Def. 3.4 footprint `⟦P⟧_Λ` (Act/Seq/Par) | `FP` (`act`, `seq`, `par`), `pomsetFp`, `Slot.lift`, `Slot.parProj`, `FP.nonempty`, `FP.finite`, `FP.single_iff`, `pomsetFp_single`, `PomsetFootprintExamples.flush_mem`, `skipPar_mem` | done |
+| F9a | Cor. 3.16 for environment footprints: `τ(x) = β_L(x)` | `lastWrite_eq_lookup`, `envFp_final_eq_lookup` | done |
+| F12a | Invariance of `⟦P⟧_Λ` under isomorphism and under re-association (stated in the paper without proof) | — | next |
 | F13 | Prop. 3.5 (only SP pomsets have footprints), Prop. 3.6, Cor. 3.7, Prop. 3.8 for `⟦P⟧_Λ` | — | open |
 | F14 | Characteristic and differential; Props. 3.10, 3.11, Cor. 3.12, Lemma 3.13, Cor. 3.14, Prop. 3.15, Cor. 3.16 | — | open |
 
@@ -97,12 +128,10 @@ Status: **done** (checked, no `sorry`), **next**, **open**.
   only global writes, a `δ` of `P₂` left in `Λ₁` would put `Λ₁` outside `Γ(P₁)`.
   The intended reading deletes every action of `P₂` other than its global
   writes. Pomsets in `P_TSO` do contain `δ`, for example from `skip`. The
-  planned formalization of `⟦P⟧_Λ` will delete reads, buffer writes and `δ`, and
-  will record this as a disclosed reading.
+  formalization of `⟦P⟧_Λ` (`Slot.parProj`) deletes reads, buffer writes and `δ`.
 * **`Par` and `τ₁ ⇑ τ₂`.** The rule states only `σ₁ ⇑ σ₂`, yet `τ₁ ∪ τ₂` must be a
   state. Prop. 3.8's operator states both. Cor. 3.16 (`τ↾Loc = β(Λ↾A_w)`) together
-  with `ζ(τᵢ)` would make `τ₁ ⇑ τ₂` derivable. The formalization will require it
-  explicitly.
+  with `ζ(τᵢ)` would make `τ₁ ⇑ τ₂` derivable. `FP.par` requires it explicitly.
 
 [defs]: ../../Silmaril/Semantics/SparcTso/Footprint/Defs.lean
 [thms]: ../../Silmaril/Semantics/SparcTso/Footprint/Thms.lean
