@@ -1582,6 +1582,79 @@ explicit metaclass keywords, multi-base inheritance through a selected
 child metaclass, class mutation, calls to the resulting metaclass or
 classes with a linked metaclass, or the general metaclass protocol.
 
+### Retained hook definitions on a direct `type` subclass
+
+Constructing the metaclass and using it are distinct. A module class over
+one live stock `type` name can define a single undecorated `__prepare__`
+with two fixed formals and an optional final `**kwargs` formal. The method
+has a checked ordinary code row, zero captures, no annotations or defaults,
+and no implicit class cell. The compiler retains the keyword-dict formal
+without installing any argument binder for that hook. The function code
+retains module-global reads, not values copied from the class namespace.
+Checked scalar class writes can precede or follow the definition; the class
+is allocated and published only after the body and layout settle.
+
+A live retained method is not a passive metaclass. Selecting it for a
+class, using it as a deeper `type` base, or calling the resulting
+metaclass remains unsupported. The method is not exposed as a general
+callable or descriptor, and neither its body nor stock `__prepare__`
+is run in its place.
+
+The class plan can also retain an ordered set of up to three distinct,
+undecorated `__prepare__`, `__new__` and `__init__` definitions, with
+checked scalar writes between them. Each is linked at its definition
+site without executing its body, with the same restrictions on captures,
+defaults and annotations. Only a live stock `type` base enables this
+plan. After the body, the retained `__new__` is installed as a private
+staticmethod wrapper around the raw function. The wrapper's identity is
+indexed by the owning class and is not the raw function's identity.
+`__prepare__` and `__init__` remain ordinary function bindings. No
+partially constructed class or wrapper is published on a failed body.
+
+Name-to-name body equality can compare two live linked classes only under
+stock `type` metaclasses; it does not dispatch custom equality.
+
+#### Explicit stock `type.__new__`
+
+A linked body can return `receiver.__new__(cls, name, bases, namespace)`
+with four positional name operands. Only an exact live stock `type`
+receiver supplies the checked builtin wrapper. Resolve the receiver
+before reading the four operands in order. The wrapper checks the explicit
+subtype before parsing the remaining three arguments. A validated direct
+`type` subclass without scalar class attributes can be used as that
+subtype, even if it retains `__new__` or `__init__`. The result records
+that exact metaclass identity. This is not `type(...)` or metaclass
+selection through `__build_class__`: no custom `__new__` or `__init__` is
+called, and the wrapper does not escape as a value.
+
+This slice consumes an already-reached exact scalar dictionary with an
+explicit text `__module__` and ordinary text keys. It copies the checked
+fields and leaves the input dictionary unchanged. The empty base tuple
+uses `object`, with settlement through the checked stock layout/C3 path.
+Custom base metaclasses, general tuples of classes, missing module lookup,
+reserved keys other than `__module__`, descriptors and broader attribute
+lookup or call binding remain outside this profile.
+
+The hash-verified `testclasses3.py` prefix now retains the explicit return
+on line 16 and all three definitions through line 24. The full fixture
+still rejects at `class C(metaclass=M2, x=5)`. Internal raw-body tests use
+caller-supplied scalar dictionaries, not the fixture's prepared namespace.
+That actual namespace also has `__qualname__`, `__firstlineno__` and
+`__static_attributes__ = ()`; it is not a supported input to the checked
+call. Prepared namespace construction and custom hook/keyword dispatch
+remain separate prerequisites.
+
+The body reuses the checked stock operands. Equality against a flat
+`tuple` display reads the left name, then evaluates the display's items
+in order, then compares the reached exact tuples. A text-key item test
+reads the receiver and performs checked subscription before comparing
+its result to the integer literal. The text-key absence test requires a
+live exact dictionary, not a general mapping. False assertions stop the
+body; a missing key is a `KeyError`, not a false comparison. A return of
+a checked scalar dictionary display allocates a fresh dictionary only
+when reached. These rules do not bind keyword arguments or call a hook;
+internal tests supply already-bound ordinary frames to the linked code.
+
 ### Checked three-argument stock `type`
 
 A module can evaluate `type(name, bases, namespace)` as a discarded call,

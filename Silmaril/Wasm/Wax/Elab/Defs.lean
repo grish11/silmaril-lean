@@ -230,6 +230,9 @@ def literal (t : Wasm.ValType) (isFloat : Bool) (text : String) (neg : Bool) : M
     if isFloat then fail "a float literal cannot have an integer type"
     let n := intValue text
     if n ≥ 2 ^ it.width then fail s!"integer literal {text} does not fit in {showVal t}"
+    if neg && n > 2 ^ (it.width - 1) then
+      -- Past the signed minimum, negation is `0 - n` (upstream does not fold it).
+      return [.intConst it 0, .intConst it (BitVec.ofNat it.width n), .intBinOp it .sub]
     let v : Int := if neg then -(n : Int) else n
     return [.intConst it (BitVec.ofInt it.width v)]
   | .num (.float ft) =>
@@ -491,7 +494,12 @@ def value (fuel : Nat) (ctx : FCtx) (e : Instr) (exp : Option Wasm.ValType) :
         pure (ca, cb, t)
     let code ← binopCode op t
     return (ca ++ cb ++ code, if cmp then VT.i32 else t)
+  | .hole => fail "unsupported: holes '_' are outside the Wax Core Fragment"
+  | .string _ _ => fail "unsupported: string literals as values are outside the Wax Core Fragment"
   | .get x =>
+    if (ctx.vars.lookup x).isNone && (lookupIdx (← read).globals x).isNone &&
+        (lookupIdx (← read).funcs x).isSome then
+      fail s!"unsupported: function references ('{x}' as a value) are outside the Wax Core Fragment"
     let (isLocal, i, t, _) ← lookupVar ctx x
     return ([← getCode isLocal i], t)
   | .tee x v =>
@@ -522,8 +530,22 @@ def value (fuel : Nat) (ctx : FCtx) (e : Instr) (exp : Option Wasm.ValType) :
         if r.heap == .abstract .i31 then
           let (c, _) ← value fuel ctx a (some VT.i32)
           return (c ++ [.refI31], .ref ⟨false, .abstract .i31⟩)
-      let (c, _) ← value fuel ctx a none
-      return (c ++ [.refCast r], .ref r)
+      let (c, ta) ← value fuel ctx a none
+      let isExtern (h : Wasm.HeapType) : Bool := h == .abstract .extern || h == .abstract .noextern
+      match ta with
+      | .ref src =>
+        if isExtern src.heap && !isExtern r.heap then
+          -- `extern as &T`: internalize, then cast unless the target is `any` itself.
+          let conv : Code := [.anyConvertExtern]
+          let t' : Wasm.RefType := ⟨src.nullable, .abstract .any⟩
+          if r.heap == .abstract .any && (r.nullable || !src.nullable) then
+            return (c ++ conv, .ref t')
+          return (c ++ conv ++ [.refCast r], .ref r)
+        if !isExtern src.heap && isExtern r.heap then
+          -- `any as &extern`: externalize.
+          return (c ++ [.externConvertAny], .ref ⟨src.nullable, .abstract .extern⟩)
+        return (c ++ [.refCast r], .ref r)
+      | _ => return (c ++ [.refCast r], .ref r)
     | _ =>
       if flexible a then
         let (c, _) ← value fuel ctx a (some t)
@@ -590,7 +612,13 @@ def value (fuel : Nat) (ctx : FCtx) (e : Instr) (exp : Option Wasm.ValType) :
       return (cr ++ cs.flatten ++ code, res)
     | none => fail s!"unsupported: method or field call '{m}' (call_ref) is outside the fragment"
   | .struct name fields =>
-    let ti ← literalType name exp
+    let given := fields.map (·.1)
+    let byFields := (← read).types.toList.zipIdx.filter fun (te, _) =>
+      (te.sub.body matches .struct _) && te.fieldNames.length == given.length &&
+        given.all te.fieldNames.contains
+    let ti ← match name, byFields with
+      | none, [(_, i)] => pure i
+      | _, _ => literalType name exp
     let tr : Wasm.ValType := .ref ⟨false, .typeIdx (← idx ti)⟩
     let (_, names, fs) ← structInfo tr
     let ordered ← orderFields names fields
@@ -659,6 +687,8 @@ def value (fuel : Nat) (ctx : FCtx) (e : Instr) (exp : Option Wasm.ValType) :
     match ts with
     | [t] => return (c, t)
     | _ =>
+      if e matches .sequence _ then
+        fail "unsupported: a multi-value operand is outside the Wax Core Fragment"
       if poly then
         match exp with
         | some t => return (c, t)
@@ -797,7 +827,8 @@ def stmt (fuel : Nat) (ctx : FCtx) (e : Instr) (exp : Option (List Wasm.ValType)
       return ([.loop (← blockTypeOf rs) c], rs, false)
     | some _ => fail "unsupported: block parameters are outside the formalized fragment"
     | none =>
-      let (c, ts, _) ← stmts fuel { ctx with labels := ⟨lbl, []⟩ :: ctx.labels } body exp
+      let (c, ts, p) ← stmts fuel { ctx with labels := ⟨lbl, []⟩ :: ctx.labels } body exp
+      let ts := if p then exp.getD ts else ts
       return ([.loop (← blockTypeOf ts) c], ts, false)
   | .while_ lbl cond step body =>
     stmt fuel ctx (lowerWhile lbl cond step body) exp
@@ -865,15 +896,20 @@ def stmts (fuel : Nat) (ctx : FCtx) (es : List Instr) (exp : Option (List Wasm.V
     let anns ← pats.mapM fun (_, t) => t.mapM valType
     let (code, ctx') ← match pats, init with
       | [(x, ann)], some v =>
+        -- The local is allocated before its initializer is elaborated (upstream order).
+        let slot ← match x with
+          | some _ => some <$> allocLocal VT.i32
+          | none => pure none
         let (c, t) ← value fuel ctx v (← ann.mapM valType)
         let t ← match ← ann.mapM valType with
           | some a => do expectSub t a; pure a
           | none => pure t
-        match x with
-        | some x =>
-          let i ← allocLocal t
+        match x, slot with
+        | some x, some i =>
+          let st ← get
+          set { st with locals := st.locals.set! (i - st.numParams) t }
           pure (c ++ [.localSet (← idx i)], { ctx with vars := (x, i, t) :: ctx.vars })
-        | none => pure (c ++ [.drop], ctx)
+        | _, _ => pure (c ++ [.drop], ctx)
       | _, some v =>
         let expTs := if anns.all Option.isSome then some (anns.filterMap id) else none
         let (c, ts, _) ← match v with
@@ -912,10 +948,19 @@ def stmts (fuel : Nat) (ctx : FCtx) (es : List Instr) (exp : Option (List Wasm.V
     let (c, ts, p) ← stmts fuel ctx' rest exp
     return (code ++ c, ts, p)
   | [e] =>
-    stmt fuel ctx e exp
+    match exp with
+    | some ts@(_ :: _ :: _) =>
+      if flexible e then stmt fuel ctx e ((ts.getLast?).map ([·])) else stmt fuel ctx e exp
+    | _ => stmt fuel ctx e exp
   | e :: rest =>
-    let (c, ts, p) ← stmt fuel ctx e none
-    let restExp := exp.bind fun x => if ts.isEmpty then some x else none
+    -- With several expected results, the trailing statements produce them in order.
+    let multi := match exp with | some (_ :: _ :: _) => true | _ => false
+    let expE : Option (List Wasm.ValType) := match exp with
+      | some ts@(_ :: _ :: _) =>
+        if rest.length < ts.length then (ts[ts.length - 1 - rest.length]?).map ([·]) else none
+      | _ => none
+    let (c, ts, p) ← stmt fuel ctx e (if multi then expE else none)
+    let restExp := if multi then exp else exp.bind fun x => if ts.isEmpty then some x else none
     let (c', ts', p') ← stmts fuel ctx rest restExp
     return (c ++ c', (if p' then ts' else ts ++ ts'), p || p')
 
@@ -965,6 +1010,13 @@ def declSignature (ty : Option String) (sign : Option FuncType) : M (Nat × Wasm
     return (← typeUse ft, ft)
   | none, none => fail "a function needs a signature"
 
+/-- `Typing.reserved_type_names` of Wax `v0.3.0`. -/
+def reservedTypeNames : List String :=
+  ["i32", "i64", "f32", "f64", "v128", "i8", "i16", "i32_s", "i32_u", "i32_s_strict",
+   "i32_u_strict", "i64_s", "i64_u", "i64_s_strict", "i64_u_strict", "f32_s", "f32_u", "f64_s",
+   "f64_u", "any", "array", "eq", "exn", "extern", "func", "i31", "nocont", "noexn", "noextern",
+   "nofunc", "none", "struct", "atomic"]
+
 /-- Explicit type definitions of a module, in order. -/
 def collectTypes (m : Module) : Except String (Array TypeEntry × List (String × ValType)) := do
   let aliases := m.filterMap fun
@@ -973,6 +1025,9 @@ def collectTypes (m : Module) : Except String (Array TypeEntry × List (String �
   let groups := m.filterMap fun
     | .types g => some g
     | _ => none
+  for n in groups.flatten.map (·.name) ++ aliases.map (·.1) do
+    if reservedTypeNames.contains n then
+      throw s!"'{n}' is a reserved built-in type name."
   let names : Array (String × Unit) := (groups.flatten.map fun d => (d.name, ())).toArray
   let env0 : Env := { aliases := aliases, types := names.map fun (n, _) =>
     { name := n, sub := ⟨true, [], .struct []⟩, groupSize := 0, fieldNames := [] } }

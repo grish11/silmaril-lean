@@ -23,6 +23,11 @@ As upstream, the text instance keeps:
 - hints on the instructions, as `hinted` nodes (the WAT `(@metadata.code.…)` annotations).
 
 The resolver separates the payload from the metadata. Source locations are not modelled.
+
+Conventions:
+* A function or tag type use may be `(none, none)`, which denotes the empty signature,
+  as upstream's `(None, Some empty)` does.
+* `memoryInit` and `tableInit` carry their immediates in text order.
 -/
 
 namespace Silmaril.Wasm.Wax.Full.Target.Text
@@ -36,8 +41,12 @@ inductive CmpOp where
 
 inductive Cond where
   | var (name : String)
-  | string (s : String)
-  | version (major minor patch : Nat)
+  /-- A string condition, as bytes: upstream conditions are OCaml strings, and a `\xNN`
+  escape can make them invalid UTF-8. -/
+  | string (bytes : List UInt8)
+  /-- A version, with OCaml `int` components: the reference compiler accepts a hex
+  component in `[2^62, 2^63)` and wraps it to a negative number. -/
+  | version (major minor patch : Int)
   | and (cs : List Cond)
   | or (cs : List Cond)
   | not (c : Cond)

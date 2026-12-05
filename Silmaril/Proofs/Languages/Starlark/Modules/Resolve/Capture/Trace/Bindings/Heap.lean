@@ -122,7 +122,7 @@ private theorem checked_write_keeps {before after : State} {receiver index value
   | dict address =>
     rw [writeIndex, writeDict] at ran
     exact edit_keeps ran
-  | scalar | tuple | function | builtin | string | rawString | stringElems | range => cases ran
+  | scalar | tuple | function | builtin | string | rawString | stringElems | range | set => cases ran
 
 theorem leaf_preserves (caller : State) (frame : Forwarding.Frame) (captures : List Capture)
     (assigned : List (Binding × Value)) (plan : Leaf.Plan) {out : Outcome Flow}

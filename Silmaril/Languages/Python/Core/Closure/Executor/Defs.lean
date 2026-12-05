@@ -77,7 +77,15 @@ structure StockTypeCall (layout : Layout) where
   bases : Sum (List (TupleItem layout)) (TupleItem layout)
   namespaceArg : Sum (List Core.Module.Dictionary.Entry) (TupleItem layout)
 
+structure ExplicitTypeNew (layout : Layout) where
+  receiver : NameRead layout
+  metaclass : NameRead layout
+  name : NameRead layout
+  bases : NameRead layout
+  namespaceArg : NameRead layout
+
 inductive Operand (layout : Layout) where
+  | explicitTypeNew (call : ExplicitTypeNew layout)
   | stockTypeCall (call : StockTypeCall layout)
   | localModuleRead (operation : LocalModuleRead layout)
   | classObservation (operation : Class.Observation)
@@ -113,6 +121,7 @@ inductive Operand (layout : Layout) where
   | floatSub (operands : Core.Binary64.FloatOperands)
   | floatMul (operands : Core.Binary64.FloatOperands)
   | eqInt (left : NameRead layout) (right : Int)
+  | eqText (left : NameRead layout) (right : Core.Text)
   | scalarEquality (left right : NameRead layout)
   | dictionaryEquality (left right : NameRead layout)
   | binaryInt (op : IntegerOp) (left right : Operand layout)
@@ -1413,17 +1422,20 @@ def stockTypeWrongCallee (heap : Heap) (value : Value) : Failure :=
     | none => .unsupportedPreparedCall
   else .unsupportedPreparedCall
 
-def StockTypeCall.construct (heap : Heap) (callee name : Value)
-    (bases : Sum (List Value) Value) (namespaceArg : Value) : Except Failure LinkedClass := do
-  let .stockTypeClass := callee | throw (stockTypeWrongCallee heap callee)
-  let .text nameText := name | throw (stockTypeArgError heap 1 "str" name)
-  let members ← match bases with
+def stockTypeBases (heap : Heap) (bases : Sum (List Value) Value) : Except Failure (List Value) :=
+  match bases with
     | .inl values => pure values
     | .inr source =>
       match sequenceValues? heap source with
       | some ("tuple", values) => pure values
       | some (kind, _) => throw (.defined (Class.typeError s!"type.__new__() argument 2 must be tuple, not {kind}"))
       | none => throw (stockTypeArgError heap 2 "tuple" source)
+
+def StockTypeCall.construct (heap : Heap) (callee name : Value)
+    (bases : Sum (List Value) Value) (namespaceArg : Value) : Except Failure LinkedClass := do
+  let .stockTypeClass := callee | throw (stockTypeWrongCallee heap callee)
+  let .text nameText := name | throw (stockTypeArgError heap 1 "str" name)
+  let members ← stockTypeBases heap bases
   let .dictionary object := namespaceArg | throw (stockTypeArgError heap 3 "dict" namespaceArg)
   let moduleName ← match heap.dictionaryEntries? object with
     | some [] => pure none
@@ -1431,6 +1443,53 @@ def StockTypeCall.construct (heap : Heap) (callee name : Value)
       if key == Core.Text.ofString "__module__" then pure (some value) else throw .unsupportedPreparedCall
     | _ => throw .unsupportedPreparedCall
   Class.buildStockType heap nameText members moduleName
+
+def ExplicitTypeNew.checkedSubtype (heap : Heap) (value : Value) : Except Failure (Option CellId) := do
+  match value with
+  | .stockTypeClass => return none
+  | .linkedClass cls =>
+    if Class.directTypeNewSubtype heap cls then return some cls.identity
+    else throw .unsupportedPreparedCall
+  | .stockObjectClass =>
+    throw (.defined (Class.typeError "type.__new__(object): object is not a subtype of type"))
+  | other =>
+    unless Class.scalarNonClass other do throw .unsupportedPreparedCall
+    let some kind := Class.valueTypeName heap other | throw .unsupportedPreparedCall
+    throw (.defined (Class.typeError s!"type.__new__(X): X is not a type object ({kind})"))
+
+/-- The only admitted attribute lookup is on the exact immutable stock type
+object, whose `__new__` is the wrapper bound to that object. This is not
+`type_call`: argument zero is explicit and the result never enters init. -/
+def ExplicitTypeNew.prepare (globals : GlobalLookup) (heap : Heap) (frame : Frame layout)
+    (call : ExplicitTypeNew layout) : Except Failure LinkedClass := do
+  let read := NameRead.evalIn globals heap frame
+  let .stockTypeClass ← read call.receiver | throw .unsupportedPreparedCall
+  let subtype ← read call.metaclass
+  let name ← read call.name
+  let bases ← read call.bases
+  let namespaceArg ← read call.namespaceArg
+  let selected ← checkedSubtype heap subtype
+  let .text nameText := name | throw (stockTypeArgError heap 1 "str" name)
+  let members ← stockTypeBases heap (.inr bases)
+  let .dictionary object := namespaceArg | throw (stockTypeArgError heap 3 "dict" namespaceArg)
+  let some entries := heap.dictionaryEntries? object | throw .unsupportedPreparedCall
+  let moduleKey := Core.Text.ofString "__module__"
+  let some (.text moduleName) := Core.Module.Dictionary.lookup entries (.text moduleKey) |
+    throw .unsupportedPreparedCall
+  let fields ← (entries.filter (fun (key, _) => key != .text moduleKey)).mapM fun (key, value) => do
+    let .text text := key | throw .unsupportedPreparedCall
+    let some bytes := text.utf8Bytes? | throw .unsupportedPreparedCall
+    let field := String.fromUTF8Lossy ⟨bytes.toArray⟩
+    return (field, value)
+  Class.buildExplicitTypeNew heap nameText members selected moduleName fields
+
+def ExplicitTypeNew.evalWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (frame : Frame layout)
+    (heap : H) (call : ExplicitTypeNew layout) : EStateM.Result Failure H Value :=
+  match call.prepare globals (ops.project heap) frame with
+  | .error failure => .error failure heap
+  | .ok cls =>
+    let value := Value.linkedClass cls
+    .ok value (ops.allocate heap value)
 
 def StockTypeCall.runConstructor {H : Type} (ops : Preparation H) (heap : H)
     (callee : Value) (input : StockTypeCall.Inputs) (namespaceArg : Value) :
@@ -1503,6 +1562,11 @@ def callTextPartition (heap : Heap) (receiver : Core.Text) (reverse : Bool)
 
 def compareStockFlatEquality (heap : Heap) (left right : Value) : Except Failure Bool :=
   match left, right with
+  | .linkedClass first, .linkedClass second =>
+    if first.metaclass.isNone && second.metaclass.isNone &&
+        Class.Heap.liveClass heap first && Class.Heap.liveClass heap second then
+      .ok (first.identity == second.identity)
+    else .error .unsupportedEqualityOperands
   | .float64 first, .float64 second => .ok (Core.Binary64.equal first second)
   | .float64 floating, other | other, .float64 floating =>
     match other.asInt? with
@@ -1675,6 +1739,7 @@ def Operand.evalWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (
   | .instanceDictionary receiver => readDictionaryWith ops globals frame receiver
   | .localModuleRead operation => fun heap => operation.prepareWith ops globals frame heap
   | .classObservation operation => readHeap ops (operation.eval globals)
+  | .explicitTypeNew call => fun heap => call.evalWith ops globals frame heap
   | .stockTypeCall call => call.evalWith ops globals frame
   | .readAttribute receiver field => readHeap ops fun heap =>
     (receiver.evalIn globals heap frame).bind (fun value => readValueAttribute heap value field)
@@ -1699,6 +1764,7 @@ def Operand.evalWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (
   | .floatSub operands => fun heap => withHeap heap (Closure.floatSub operands)
   | .floatMul operands => fun heap => withHeap heap (Closure.floatMul operands)
   | .eqInt left right => readHeap ops fun heap => (left.evalIn globals heap frame).bind (·.equalInt right)
+  | .eqText left right => readHeap ops fun heap => (left.evalIn globals heap frame).bind (·.compareScalar (.text right))
   | .scalarEquality left right => readHeap ops fun heap => do
     let first ← left.evalIn globals heap frame
     let second ← right.evalIn globals heap frame
@@ -2115,6 +2181,9 @@ inductive EvaluatesIn (globals : GlobalLookup) (frame : Frame layout) :
   | classObservation (heap : Heap) (operation : Class.Observation) :
       EvaluatesIn globals frame heap (.classObservation operation)
         (withHeap heap (operation.eval globals heap))
+  | explicitTypeNew (heap : Heap) (call : ExplicitTypeNew layout) :
+      EvaluatesIn globals frame heap (.explicitTypeNew call)
+        (call.evalWith Preparation.ordinary globals frame heap)
   | stockTypeCall (heap : Heap) (call : StockTypeCall layout) :
       EvaluatesIn globals frame heap (.stockTypeCall call)
         (call.evalWith Preparation.ordinary globals frame heap)
@@ -2164,6 +2233,9 @@ inductive EvaluatesIn (globals : GlobalLookup) (frame : Frame layout) :
   | eqInt (heap : Heap) (left : NameRead layout) (right : Int) :
       EvaluatesIn globals frame heap (.eqInt left right)
         (withHeap heap ((left.evalIn globals heap frame).bind (·.equalInt right)))
+  | eqText (heap : Heap) (left : NameRead layout) (right : Core.Text) :
+      EvaluatesIn globals frame heap (.eqText left right)
+        (withHeap heap ((left.evalIn globals heap frame).bind (·.compareScalar (.text right))))
   | scalarEquality (heap : Heap) (left right : NameRead layout) :
       EvaluatesIn globals frame heap (.scalarEquality left right)
         (withHeap heap (do

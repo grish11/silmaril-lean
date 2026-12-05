@@ -232,8 +232,8 @@ the checked active-path fault, not with a fabricated text result. Both
 systems reach the same operand effects. Separate controls distinguish
 argument faults, an unsupported leaf before a later cycle and byte
 preflight, and checked-only depth, traversal work, quote work, and byte
-limits. The Go-only field audit does not establish checked percent or
-brace aggregate support.
+limits. The same recursive spelling in percent and brace fields has a
+separate oracle below.
 
 ```bash
 lake build --wfail +Silmaril.Languages.Starlark.Frontend.Module.AggregateTextChecks \
@@ -244,6 +244,91 @@ lake env lean -DautoImplicit=false -DwarningAsError=true --run \
 (
   cd "$starlark_unicode_check/oracle"
   GOTOOLCHAIN=local go run "$starlark_repo/scripts/starlark/unicode/aggregate-text-oracle.go" "$aggregate_dir"
+)
+```
+
+### Aggregate interpolation fields
+
+Unchanged source compares exact `%s`/`%r` and brace default/`!s`/`!r`
+outputs, including named fields, raw bytes, tuple punctuation, alias
+mutation during operand preparation, and the 65,535/65,536/65,537-byte
+boundaries. The larger output combines individually fitting fields.
+Other controls put an oversized field or aggregate quote charge before
+later faults, check percent surplus and brace spec/selection priority,
+and distinguish active-path cycles from aliases. Checked-only depth,
+traversal work, quote work, output size, excluded leaves and cycles are
+reported separately from the actual Go result on the same source.
+
+The dictionary cases cover stock and field text, insertion order across
+Go table growth, original-key spelling on numeric overwrite, deletion
+and reinsertion, raw tuple keys, nested values, and mutation through
+aliases. Mixed list/dictionary/tuple paths exercise both cycle errors.
+Other cases test key-before-value and entry fault order, depth, repeated
+traversal through aliases, quote charges on both keys and values, and the
+byte boundary.
+The Go-only set audit checks insertion order, duplicate insertion,
+remove/reinsert, and the empty spelling; it does not establish Lean set support.
+
+```bash
+lake build --wfail +Silmaril.Languages.Starlark.Frontend.Module.AggregateFieldChecks \
+  +Silmaril.Languages.Starlark.Lists.PercentFormat.Thms \
+  +Silmaril.Languages.Starlark.Functions.Builtins.StringFormat.Thms
+field_dir="$starlark_unicode_check/aggregate-fields"
+lake env lean -DautoImplicit=false -DwarningAsError=true --run \
+  scripts/starlark/unicode/AggregateFieldFixtures.lean "$field_dir"
+(
+  cd "$starlark_unicode_check/oracle"
+  GOTOOLCHAIN=local go run "$starlark_repo/scripts/starlark/unicode/aggregate-field-oracle.go" "$field_dir"
+)
+```
+
+### Ordered set storage
+
+The Lean fixture reads detached member storage and exports each member's
+bytes using the existing scalar/tuple renderer; it does not render a set.
+The unchanged Go source verifies the same ordered member bytes after
+numeric and nested tuple duplicates, alias removal, a missing discard,
+reinsertion, and growth. The oracle checks Go-only wrapper text (including
+`set([])`), nested and interpolation text, and fault/effect cases. The
+zero-options resolver gate, legacy Go default, and absence of a checked
+Lean source universal are checked separately.
+
+```bash
+lake build --wfail +Silmaril.Languages.Starlark.Lists.GoSet.Thms \
+  +Silmaril.Languages.Starlark.Lists.GoSet.Checks \
+  +Silmaril.Languages.Starlark.Frontend.Module.Defs
+set_dir="$starlark_unicode_check/ordered-set"
+lake env lean -DautoImplicit=false -DwarningAsError=true --run \
+  scripts/starlark/unicode/OrderedSetFixtures.lean "$set_dir"
+(
+  cd "$starlark_unicode_check/oracle"
+  GOTOOLCHAIN=local go run "$starlark_repo/scripts/starlark/unicode/ordered-set-oracle.go" \
+    "$set_dir" "$starlark_repo/scripts/starlark/unicode/ordered-set.star"
+)
+```
+
+### Host set heap
+
+The Lean fixture calls the certified post-operand allocator directly,
+then reads its fresh set cells. It compares ordered scalar-member bytes
+against unchanged source under pinned Go's explicit `Set: true` option,
+not against a Lean source constructor or whole-set rendering. Separate
+controls audit Go argument/keyword precedence, freeze and active-iterator
+errors, retained effects, and the checked-only input and key limits. Both
+default profiles still reject the stock universal, but accept a lexical
+binding named `set`.
+
+```bash
+lake build --wfail +Silmaril.Languages.Starlark.Lists.GoSet.Runtime.Thms \
+  +Silmaril.Languages.Starlark.Lists.GoSet.Runtime.Checks \
+  +Silmaril.Languages.Starlark.Frontend.Module.Defs
+set_heap_dir="$starlark_unicode_check/set-heap"
+lake env lean -DautoImplicit=false -DwarningAsError=true --run \
+  scripts/starlark/unicode/SetHeapFixtures.lean "$set_heap_dir"
+(
+  cd "$starlark_unicode_check/oracle"
+  GOTOOLCHAIN=local go run "$starlark_repo/scripts/starlark/unicode/set-heap-oracle.go" \
+    "$set_heap_dir" "$starlark_repo/scripts/starlark/unicode/set-heap.star"
 )
 ```
 

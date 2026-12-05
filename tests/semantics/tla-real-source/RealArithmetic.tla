@@ -21,4 +21,23 @@ BadOrder == {} \leq 0.5
 SameNonreal == {} \leq {}
 RealPower == 0.5 ^ 2
 FractionalInterval == 0.5 .. 2
+PowerEquation == 1.5 ^ 3 = 3.375
+IntegralPower == 0.5 ^ 2 * 4
+IntegerPower == 2 ^ 10
+DecimalBase == 2.0 ^ 3
+DecimalExponent == 0.5 ^ 2.0 = 0.25
+ZeroExponent == 0.5 ^ 0
+ZeroBase == 0.0 ^ 3
+ZeroZero == 0.0 ^ 0
+NegativeExponent == 0.5 ^ (-1)
+FractionalExponent == 4 ^ 0.5
+ZeroFractional == 0 ^ 0.5
+BadPower == TRUE ^ 2
+NegativeBase == (-0.5) ^ 3 = -0.125
+FractionalReciprocal == 2.5 ^ (-2) = 0.16
+NegativeBaseReciprocal == (-2) ^ (-3) = -0.125
+IntegralReciprocal == (-0.5) ^ (-3)
+ZeroNegative == 0.0 ^ (-2)
+NegativeFractional == 4 ^ (-0.5)
+IntegerReciprocal == 2 ^ (-1)
 ====

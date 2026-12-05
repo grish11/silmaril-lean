@@ -25,7 +25,11 @@ GATES = {
     "RealArithmetic": ("Sum MixedSum IntegralSum Difference Negation Product MixedProduct "
                        "IntegerArithmetic Less NotLess LessEq Greater GreaterEq MixedNegative "
                        "SumInInt BadSum BadNegation BadOrder SameNonreal RealPower "
-                       "FractionalInterval"),
+                       "FractionalInterval PowerEquation IntegralPower IntegerPower DecimalBase "
+                       "DecimalExponent ZeroExponent ZeroBase ZeroZero NegativeExponent "
+                       "FractionalExponent ZeroFractional BadPower NegativeBase FractionalReciprocal "
+                       "NegativeBaseReciprocal IntegralReciprocal ZeroNegative NegativeFractional "
+                       "IntegerReciprocal"),
 }
 
 
@@ -57,7 +61,8 @@ def main():
     subprocess.run(
         [lake, "build", "--wfail",
          "+Silmaril.Logic.Temporal.TLA.Surface.Parser.Defs",
-         "+Silmaril.Logic.Temporal.TLA.DataElab.RealSource.Thms"],
+         "+Silmaril.Logic.Temporal.TLA.DataElab.RealSource.Thms",
+         "+Silmaril.Logic.Temporal.TLA.Data.Tagged.Reals.Power.Thms"],
         cwd=ROOT,
         check=True,
     )

@@ -162,6 +162,36 @@ survive only when every earlier `Q m` is finite. Used for the infinite unrolling
 def omegaSeq (Q : ℕ → Pomset.{u} L) : Pomset.{u} L :=
   (omegaConcat Q).induced fun a => ∀ m < a.1, Finite (Q m).E
 
+/-- The linear pomset of an infinite sequence, ordered like `ℕ`. -/
+def ofStream (f : ℕ → L) : Pomset.{0} L where
+  E := ULift ℕ
+  lt a b := a.down < b.down
+  lt_irrefl a := Nat.lt_irrefl a.down
+  lt_trans := Nat.lt_trans
+  label i := f i.down
+
+/-- Order of a pomset of pomsets with each event replaced by its label. -/
+def flattenLt (P : Pomset.{u} (Pomset.{u} L)) :
+    (Σ e : P.E, (P.label e).E) → (Σ e : P.E, (P.label e).E) → Prop
+  | ⟨e, a⟩, ⟨e', b⟩ => P.lt e e' ∨ ∃ h : e = e', (P.label e').lt (h ▸ a) b
+
+/-- Substitute each event of a pomset of pomsets by its label: `(e₀, p₀) < (e₁, p₁)` iff
+`e₀ < e₁`, or `e₀ = e₁` and `p₀ < p₁` (the paper's `π₂` of §3.6). -/
+def flatten (P : Pomset.{u} (Pomset.{u} L)) : Pomset.{u} L where
+  E := Σ e : P.E, (P.label e).E
+  lt := flattenLt P
+  lt_irrefl := by
+    rintro ⟨e, a⟩ (h | ⟨h, h'⟩)
+    · exact P.lt_irrefl e h
+    · exact (P.label e).lt_irrefl a h'
+  lt_trans := by
+    rintro ⟨e, a⟩ ⟨f, b⟩ ⟨g, c⟩ (h₁ | ⟨rfl, h₁⟩) (h₂ | ⟨rfl, h₂⟩)
+    · exact Or.inl (P.lt_trans h₁ h₂)
+    · exact Or.inl h₁
+    · exact Or.inl h₂
+    · exact Or.inr ⟨rfl, (P.label e).lt_trans h₁ h₂⟩
+  label a := (P.label a.1).label a.2
+
 /-- Restriction `P↾L'` to the events labelled in `L'` (§3.2). -/
 def restrict (P : Pomset.{u} L) (L' : Set L) : Pomset.{u} L :=
   P.induced fun e => P.label e ∈ L'
