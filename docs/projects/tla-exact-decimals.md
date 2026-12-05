@@ -96,14 +96,68 @@ modeled. Values outside `Real` other than equal operands receive policy
 results, which may differ from those arms.
 
 In `RealSource`, `lift` sends the pinned Naturals members `+`, `-`, `*`, `<`,
-`>`, `\leq` and `\geq` and the Integers member `-.` to these operations. It
-selects by full declaration identity. `Nat`, `Int`, `^`, `%`, `\div` and `..`
-keep their integer primitives. `RealSource.operatorAt_of_integer` states this
+`>`, `\leq` and `\geq` and the Integers member `-.` to these operations, and
+the Naturals member `^` to `realPow` (next section). It selects by full
+declaration identity. `Nat`, `Int`, `%`, `\div` and `..` keep their integer
+primitives. `RealSource.operatorAt_of_integer` states this
 table. `RealSource.external_conservative` applies at every attested Naturals and
 Integers identity: on arguments that are each a tagged integer or outside
 `Real`, the real profile's interpretation equals the integer profile's.
 `IntegerSource` is unchanged.
 [Profile proofs](../../Silmaril/Proofs/Logic/Temporal/TLA/DataElab/RealSource.lean)
+
+## Natural powers of reals
+
+### Reference audit
+
+Fig. 18.6 defines Naturals `a ^ b` as the ProtoReals `^`, so it is not
+restricted to natural exponents by the book. Fig. 18.5b defines `a ^ b` as
+`exp[a, b]`, where `exp` is chosen from the functions on
+`(RPos × Real) ∪ (Real × RPos) ∪ ((Real \ {0}) × Int)` satisfying
+
+1. `f[r, 1] = r` for every real `r`,
+2. `f[r, m + n] = f[r, m] * f[r, n]` for `r # 0` and integers `m`, `n`,
+3. `f[0, r] = 0` for `r > 0`,
+4. `f[r, s * t] = f[f[r, s], t]` for `r > 0` and reals `s`, `t`, and
+5. `s ≤ t ⇒ f[r, s] ≤ f[r, t]` for `r, s, t > 0`.
+
+Conjunct 5, as printed and as stated in the accompanying prose, holds only for
+bases `r ≥ 1`. Conjuncts 1 and 2 give `f[1/2, 1] = 1/2` and
+`f[1/2, 2] = 1/4`, so conjunct 5 would need `1/2 ≤ 1/4`.
+`ProtoReals.not_powMonotone` proves this, using only points of the reference
+domain. Read literally, the `CHOOSE` has no witness and the book fixes no value
+of `a ^ b`, not even `2 ^ 3`.
+
+The profile does not rely on conjunct 5. `ProtoReals.powAlgebra_rpow` shows
+that conjuncts 1–4 hold for Mathlib's `Real.rpow`, so they are consistent.
+`ProtoReals.natPow_of_one_add_zero` shows that conjuncts 1–3 alone determine
+`f[a, n] = a ^ n` for every real `a` and natural `n` except `0 ^ 0`. Integer
+powers already rely on this reading. `ProtoReals.not_powDomain_zero` shows that
+`0 ^ b` with `b ≤ 0`, including `0 ^ 0`, is outside the domain.
+[Predicate](../../Silmaril/Logic/Temporal/TLA/Data/Tagged/Reals/Power/Defs.lean) ·
+[Audit theorems](../../Silmaril/Logic/Temporal/TLA/Data/Tagged/Reals/Power/Thms.lean) ·
+[Fig. 18.5b](https://lamport.azurewebsites.net/tla/book-21-07-04.pdf#page=365)
+
+### Interpreted slice
+
+`Value.realPow` returns `real (a ^ n)`, Mathlib's monoid power, when the base
+decodes as a real `a` and the exponent as a natural `n`, unless `a = 0` and
+`n = 0`. Every other operand pair takes the integer `pow`'s policy branch with
+the tag `.pow` and the original operands. These include `0 ^ 0`, negative
+exponents, non-integral exponents and non-real operands. An exponent written
+`2.0` is the tagged integer `2`, so it is natural.
+
+| Law | Statement |
+| --- | --- |
+| Denotation | `realPow_real_natCast`: `real a ^ integer n = real (a ^ n)` when `a ≠ 0 ∨ n ≠ 0`. `realPow_eq_rpow` restates it with `Real.rpow`. |
+| Reference agreement | `realPow_eq_of_one_add_zero`: the result is `f[a, n]` for every `f` satisfying conjuncts 1–3. |
+| Edge cases | `realPow_real_zero` (`a ^ 0 = 1` for `a ≠ 0`), `realPow_real_one`, `realPow_zero_natCast` (`0 ^ n = 0` for `n > 0`), `realPow_succ` (one step through `realMul`). |
+| Integer coherence | `realPow_eq_pow`: equal to the integer `pow`, policy calls included, unless the base is a non-integral real. `realPow_integer` gives the integer equation. |
+| Policy | `realPow_zero_zero`, `realPow_neg_exponent`, `realPow_bad_left` and `realPow_bad_right` (non-integer exponent, including a non-integral real). |
+
+`RealSource.external_conservative` now also covers `^`. `RealPrimitive.pow`
+has the specification `∀ a n, args = [real a, integer n] → a ≠ 0 ∨ n ≠ 0 →
+result = real (a ^ n)`. `IntegerSource` is unchanged.
 
 ## Source gate
 
@@ -134,10 +188,10 @@ tagged policy and valuation.
 ### Ordered-field fixture
 
 The arithmetic gate also checks every attested Naturals and Integers member
-against the profile table. The eight ordered-field members map to real
-primitives. The other six keep the integer primitive, and the full-source unit
+against the profile table. The eight ordered-field members and `^` map to real
+primitives. The other five keep the integer primitive, and the full-source unit
 IDs have no interpretation. It checks resolved uses of `+`, `-`, `-.`, `*`, `<`,
-`>`, `\leq`, `\geq`, `^` and `..` in both registries. All 21 definitions have
+`>`, `\leq`, `\geq`, `^` and `..` in both registries. All 34 definitions have
 constant level.
 [Source fixture](../../tests/semantics/tla-real-source/RealArithmetic.tla) ·
 [Lean gate](../../tests/semantics/tla-real-source/RealArithmetic.lean)
@@ -153,19 +207,29 @@ constant level.
 | `1.5 < 1.50`, `0.1 \geq 0.2` | `FALSE` |
 | `TRUE + 0.5`, `-{}`, `{} \leq 0.5` | `.add`, `.intNeg`, `.le` policy on the original operands |
 | `{} \leq {}` | `TRUE` by the reflexive arm |
-| `0.5 ^ 2`, `0.5 .. 2` | integer `.pow` and `.interval` policy: these are not extended |
-| Local `a + b == 42`, `a < b == FALSE` | `0.5 + 0.5` gives 42 and `0.5 < 1` gives `FALSE` |
-| `+` from a same-named `Naturals` signature under a foreign ID | rejected by level checking, and by lowering at the call site |
-| `0.5 + 1` in the integer profile | rejected as an unsupported literal at the operand |
+| `0.5 .. 2` | integer `.interval` policy: not extended |
+| `0.5 ^ 2` | `real (1/4)` |
+| `1.5 ^ 3 = 3.375`, `0.5 ^ 2.0 = 0.25`, `(-0.5) ^ 3 = -0.125` | `TRUE` |
+| `0.5 ^ 2 * 4`, `2 ^ 10`, `2.0 ^ 3` | integers `1`, `1024`, `8` |
+| `0.5 ^ 0`, `0.0 ^ 3` | integers `1`, `0` |
+| `0.0 ^ 0`, `0.5 ^ (-1)`, `4 ^ 0.5`, `0 ^ 0.5`, `TRUE ^ 2` | `.pow` policy on the original operands |
+| Local `a + b == 42`, `a < b == FALSE`, `a ^ b == 42` | `0.5 + 0.5` gives 42, `0.5 < 1` gives `FALSE` and `0.5 ^ 2` gives 42 |
+| `+` and `^` from a same-named `Naturals` signature under a foreign ID | rejected by level checking, and by lowering at each call site |
+| `0.5 + 1`, `0.5 ^ 2` in the integer profile | rejected as an unsupported literal at the operand |
 
 With `--sany`, the pinned JavaCC parser accepts both fixtures and SANY gives
 every listed definition constant level.
 
 ## Remaining work
 
-- `^` on reals (Fig. 18.5b). The four axioms and the continuity condition
-  determine `a^b` for `a > 0`, for `b > 0`, and for `a # 0` with `b ∈ Int`.
-  The profile keeps the integer contract, so `0.5 ^ 2` gives the `.pow` policy.
+- `^` beyond natural exponents (Fig. 18.5b). The printed predicate is
+  unsatisfiable, so these cases need a stated reading of the reference first.
+  Conjuncts 1–2 alone would also fix `a ^ n = 1 / a^(-n)` for `a # 0` and
+  negative integers `n`, and conjunct 3 fixes `0 ^ b = 0` for non-integral
+  `b > 0`. Positive bases with non-integral exponents need a corrected
+  monotonicity or continuity conjunct. Negative bases with non-integral
+  positive exponents are in the domain but unconstrained. All of these keep
+  the `.pow` policy here.
 - `..` with non-integral bounds. Fig. 18.6 defines `a .. b` as
   `{i ∈ Int : a ≤ i ∧ i ≤ b}`, which holds for real bounds. The profile keeps
   the integer contract and gives the `.interval` policy.

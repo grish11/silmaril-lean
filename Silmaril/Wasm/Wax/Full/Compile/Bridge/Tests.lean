@@ -2,6 +2,7 @@ module
 
 import Silmaril.Wasm.Wax.Full.Compile.Bridge.Codec.Thms
 import Silmaril.Wasm.Wax.Full.Compile.Bridge.Domain.Thms
+import Silmaril.Wasm.Wax.Full.Compile.Bridge.Proposals.Thms
 import Silmaril.Wasm.Wax.Full.Compile.Bridge.Encodes.Thms
 import Silmaril.Wasm.Wax.Full.Compile.Bridge.Validate.Thms
 import Silmaril.Wasm.Binaryen.Exe.Encode
@@ -9,6 +10,7 @@ import Silmaril.Wasm.Binary.Core.CompactImportsDecode
 import Silmaril.Wasm.Tools.Print.Defs
 meta import Silmaril.Wasm.Wax.Full.Compile.Bridge.Codec.Defs
 meta import Silmaril.Wasm.Wax.Full.Compile.Bridge.Domain.Defs
+meta import Silmaril.Wasm.Wax.Full.Compile.Target.Proposals.Defs
 meta import Silmaril.Wasm.Wax.Full.Compile.Bridge.Validate.Thms
 meta import Silmaril.Wasm.Binaryen.Exe.Encode
 meta import Silmaril.Wasm.Binary.Core.CompactImportsDecode
@@ -372,6 +374,40 @@ readback failures. -/
 /- Layouts that do not match the module are rejected. -/
 #guard !isOk (toTargetModule sample {})
   && !isOk (toTargetModule rich { tableInit := [true, true] })
+
+/-! ## 7. The proposal guard and the representable domain -/
+
+/- Representable payloads use no proposal (`inCoreModule_proposals`, run). -/
+#guard match toTarget sample, toTarget rich with
+  | .ok a, .ok b => a.proposals.isEmpty && b.proposals.isEmpty
+      && withLayout.payload.proposals.isEmpty
+  | _, _ => false
+
+/- Payloads that use no proposal but are outside the shared domain, one per reason. -/
+def outsideNoProposal (t : Target.Module) : Bool := t.proposals.isEmpty && !inCoreModule t
+
+def bodyOf (b : List Target.BInstr) : Target.Module :=
+  { functions := [0], code := [{ locals := [], body := b }] }
+
+open Target in
+#guard outsideNoProposal (bodyOf [.br (2 ^ 32)])
+  && outsideNoProposal (bodyOf [.load 0 ⟨2 ^ 64, 4⟩ .i32])
+  && outsideNoProposal (bodyOf [.load 0 ⟨0, 3⟩ .i32])
+  && outsideNoProposal (bodyOf [.vecBinOp (.mul .i8x16)])
+  && outsideNoProposal (bodyOf [.vecConst ⟨#[1, 2]⟩])
+  && outsideNoProposal (bodyOf [.hinted { branch := some true } .nop])
+  && outsideNoProposal { types := [#[(some "t", namedFunc)]] }
+  && outsideNoProposal { data := [⟨⟨#[]⟩, .declare⟩] }
+  && outsideNoProposal { functions := [0] }
+
+/- An explicit page size, even the default 64 KiB, is outside the domain: only the
+custom-page-sizes flag `0x08` can encode it. (Whether `proposals` reports it is T2's
+choice, #7730; this check does not depend on it.) -/
+open Target in
+#guard !inCoreModule { memories := [{ min := 1, max := none, pageSizeLog2 := some 16 }] }
+
+/- And payloads that use a proposal are outside it too. -/
+#guard !(bodyOf [.atomicFence]).proposals.isEmpty && !inCoreModule (bodyOf [.atomicFence])
 
 end
 
