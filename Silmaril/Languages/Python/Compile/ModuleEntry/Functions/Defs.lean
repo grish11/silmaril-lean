@@ -927,6 +927,7 @@ namespace CallAssertion
 
 inductive Test (argument operand : Type) where
   | equal (right : operand)
+  | classIs (right : Source.Name)
   | dictionaryEqual (right : argument)
   | andBoolean (right : Bool)
 
@@ -938,14 +939,17 @@ def isCall {scope : Scope} : CallArgument scope → Bool
   | .call _ _ [] | .attributeCall .. | .callIndex .. => true
   | _ => false
 
-/-- For a checked class candidate, save the reached positional result and
-compare it with an integer literal using the existing scalar observation.
-The candidate list does not replace live callee lookup. -/
+/-- This source candidate list does not replace live callee lookup. -/
+def isClassCall {scope : Scope} (receivers : ModuleReceivers) : CallArgument scope → Bool
+  | .call name _ arguments => receivers.classes.contains name && arguments.length ≤ 4
+  | _ => false
+
+/-- Save the reached positional result before a scalar comparison. -/
 def isEqualityCall {scope : Scope} (receivers : ModuleReceivers) (right : Source.Expr)
     (call : CallArgument scope) : Bool :=
-  isCall call || match call, right with
-  | .call name _ arguments, .integer _ => receivers.classes.contains name && arguments.length ≤ 4
-  | _, _ => false
+  isCall call || match right with
+  | .integer _ => isClassCall receivers call
+  | _ => false
 
 inductive DictionarySide where
   | candidate
@@ -975,12 +979,24 @@ inductive Translation (scope : Scope) :
       (lhs : ArgumentTranslation scope left call) (called : isEqualityCall receivers right call = true)
       (rhs : CallValueTranslation scope right operand) :
       Translation scope (.assert_ (.comparison left [(.eq, right)]) none) ⟨call, .equal operand⟩
+  | classIs {left right call receivers}
+      (lhs : ArgumentTranslation scope left call) (called : isClassCall receivers call = true)
+      (rhs : GlobalReference scope right) :
+      Translation scope (.assert_ (.comparison (.attribute left "__class__") [(.is_, .name right)]) none)
+        ⟨call, .classIs right⟩
   | andBoolean {left right call}
       (lhs : ArgumentTranslation scope left call) (called : isCall call = true) :
       Translation scope (.assert_ (.booleanOp .and_ [left, .boolean right]) none) ⟨call, .andBoolean right⟩
 
 def check (scope : Scope) (receivers : ModuleReceivers) :
     (statement : Source.Stmt) → Option {plan // Translation scope statement plan}
+  | .assert_ (.comparison (.attribute left "__class__") [(.is_, .name right)]) none => do
+    if right == "__debug__" then none else
+    let call ← (lowerCallArgument scope receivers left).toOption
+    let expected ← globalReference? scope right
+    if called : isClassCall receivers call.val = true then
+      return ⟨⟨call.val, .classIs right⟩, .classIs call.property called expected⟩
+    else none
   | .assert_ (.comparison left [(.eq, right)]) none => do
     let call ← (lowerCallArgument scope receivers left).toOption
     if let some rhs := (lowerCallArgument scope receivers right).toOption then

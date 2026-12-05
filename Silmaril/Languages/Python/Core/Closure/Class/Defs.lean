@@ -179,12 +179,35 @@ def instanceParts (heap : Heap) (instanceValue : LinkedInstance) :
     return (definition, dictionary, entries)
 
 def readStockClass (heap : Heap) : Value → Except Failure Value
+  | .int _ => .ok (.stockBuiltin .int)
+  | .float64 _ => .ok (.stockBuiltin .float)
   | .linkedInstance instanceValue => do
     let (definition, _, _) ← instanceParts heap instanceValue
     unless definition.hierarchy.isNone && definition.metaclass.isNone && definition.hooks.isEmpty do
       throw .unsupportedStockClassReceiver
     return .linkedClass definition
   | value => value.readStockClass heap
+
+inductive ExactClassKey where
+  | object | int | float | linked (identity : CellId)
+  deriving DecidableEq
+
+def exactClassKey? (heap : Heap) : Value → Option ExactClassKey
+  | .stockObjectClass => some .object
+  | .stockBuiltin .int => some .int
+  | .stockBuiltin .float => some .float
+  | .linkedClass cls =>
+    if cls.metaclass.isNone && Heap.liveClass heap cls then some (.linked cls.identity) else none
+  | _ => none
+
+/-- Read the checked class before requesting the RHS. Compare exact class
+keys, not numeric equality, descriptors, or a metaclass's comparison slot. -/
+def exactClassIs (heap : Heap) (receiver : Value) (expected : Unit → Except Failure Value) : Except Failure Value := do
+  let value ← readStockClass heap receiver
+  let some lhs := exactClassKey? heap value | throw .unsupportedStockClassReceiver
+  let target ← expected ()
+  let some rhs := exactClassKey? heap target | throw .unsupportedStockClassReceiver
+  return .bool (lhs == rhs)
 
 def attributeKey (name : String) : Core.Module.Dictionary.Atom :=
   .text (Core.Text.ofString name)

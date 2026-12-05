@@ -106,6 +106,7 @@ inductive Operand (layout : Layout) where
   | dictionaryMembership (negated : Bool) (key receiver : Operand layout)
   | stockNot (operand : Operand layout)
   | readStockClass (receiver : NameRead layout)
+  | classIs (receiver expected : NameRead layout)
   | instanceDictionary (receiver : NameRead layout)
   | readAttribute (receiver : NameRead layout) (field : String)
   | readReceiverAttribute (receiver : Operand layout) (field : String)
@@ -1795,6 +1796,9 @@ def Operand.evalWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (
     applyDictionaryDisplay ops heap (evalComputedDictionaryIn globals (ops.project heap) frame items)
   | .readStockClass receiver => readHeap ops fun heap =>
     (receiver.evalIn globals heap frame).bind (Class.readStockClass heap)
+  | .classIs receiver expected => readHeap ops fun heap => do
+    let value ← receiver.evalIn globals heap frame
+    Class.exactClassIs heap value (fun _ => expected.evalIn globals heap frame)
   | .stockObjectNe left right => readHeap ops fun heap =>
     (left.evalIn globals heap frame).bind fun lhs =>
       (right.evalIn globals heap frame).bind (Value.stockObjectNe heap lhs)
@@ -1997,10 +2001,11 @@ def prepareIntNew (table : CodeTable) (heap : Heap) (cls : LinkedClass)
   unless arity < 5 && row.parameters.slots.length == arity + 1 do throw .unsupportedClass
   return some fn
 
-/-- An exact builtin integer cannot be an instance of its proper subclass.
-No init lookup is performed; a return outside the checked domain is refused. -/
+/-- Neither an exact builtin `int` nor an exact builtin `float` can be
+an instance of the checked proper `int` subclass. No init lookup is
+performed; a return outside this numeric domain is refused. -/
 def finishIntNew : Value → Except Failure Value
-  | value@(.int _) => .ok value
+  | value@(.int _) | value@(.float64 _) => .ok value
   | _ => .error .unsupportedClass
 
 def invokeNative (table : CodeTable) (heap : Heap) (caller : Call.Saved Continuation) (stack : Stack)
@@ -2246,6 +2251,10 @@ inductive EvaluatesIn (globals : GlobalLookup) (frame : Frame layout) :
   | readStockClass (heap : Heap) (receiver : NameRead layout) :
       EvaluatesIn globals frame heap (.readStockClass receiver)
         (withHeap heap ((receiver.evalIn globals heap frame).bind (Class.readStockClass heap)))
+  | classIs (heap : Heap) (receiver expected : NameRead layout) :
+      EvaluatesIn globals frame heap (.classIs receiver expected)
+        (withHeap heap ((receiver.evalIn globals heap frame).bind fun value =>
+          Class.exactClassIs heap value (fun _ => expected.evalIn globals heap frame)))
   | instanceDictionary (heap : Heap) (receiver : NameRead layout) :
       EvaluatesIn globals frame heap (.instanceDictionary receiver)
         (readDictionaryWith Preparation.ordinary globals frame receiver heap)

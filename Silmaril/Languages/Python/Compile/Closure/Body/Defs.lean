@@ -4,6 +4,7 @@ public import Silmaril.Languages.Python.Compile.Closure.Thms
 public import Silmaril.Languages.Python.Core.Closure.Try.Defs
 public import Silmaril.Languages.Python.Core.Closure.Class.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Dictionary.Defs
+public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.DecimalLiteral.Defs
 
 /-! # Source closure bodies awaiting code linking
 
@@ -28,6 +29,7 @@ inductive Expr (layout : Core.Closure.Layout) where
   /-- Synthesized at the end of an ordinary function body. -/
   | none
   | integer (value : Int)
+  | float64 (value : Silmaril.Numeric.Ieee754.F64.Finite)
   | text (value : Core.Text)
   /-- A literal Boolean test in a message-free body assertion. -/
   | boolean (value : Bool)
@@ -86,6 +88,8 @@ inductive TupleItemsTranslation (scope : Scope) :
 mutual
   inductive ExprTranslation (scope : Scope) : Source.Expr → Expr (frameLayout scope) → Prop where
     | integer (value : Int) : ExprTranslation scope (.integer value) (.integer value)
+    | float64 {source value} (literal : Compile.ModuleEntry.Functions.DecimalCallLiteral source value) :
+        ExprTranslation scope source (.float64 value)
     | dictionaryDisplay {entries values}
         (checked : entries.mapM Compile.ModuleEntry.Functions.Dictionary.entry? = some values) :
         ExprTranslation scope (.dictionary entries) (.dictionaryDisplay values)
@@ -230,6 +234,7 @@ mutual
         return ⟨.readAttribute receiver.val field, .readAttribute receiver.property ordinary⟩
       else throw .expressionShape
     | .comparison (.attribute (.name name) "__class__") [(.is_, .name expected)] => do
+      if name == "__debug__" || expected == "__debug__" then throw .expressionShape else
       let receiver ← lowerExprWith scope allowGlobals (.name name)
       let rhs ← lowerExprWith scope allowGlobals (.name expected)
       return ⟨.classIs receiver.val rhs.val, .classIs receiver.property rhs.property⟩
@@ -320,7 +325,10 @@ def lowerReturnExpr (scope : Scope) (allowGlobals : Bool) : (source : Source.Exp
   | .tuple items => (lowerTupleItems scope allowGlobals items).map fun checked =>
       ⟨.tuple checked.val, .tuple checked.property⟩
   | .dictionary entries => lowerDictionaryArgument scope entries
-  | source => lowerExprWith scope allowGlobals source
+  | source =>
+    match Compile.ModuleEntry.Functions.lowerDecimalCallLiteral? source with
+    | some rounded => .ok ⟨.float64 rounded.val, .float64 rounded.property⟩
+    | none => lowerExprWith scope allowGlobals source
 
 def lowerExpr (scope : Scope) := lowerExprWith scope false
 
