@@ -118,7 +118,7 @@ end
 
 private def levelSyntaxOperators : List Name :=
   [.symbol .prefix "ENABLED", .symbol .prefix "UNCHANGED", .symbol .prefix "[]",
-   .symbol .prefix "<>", .symbol .infix "~>"]
+   .symbol .prefix "<>", .symbol .infix "~>", .symbol .infix "\\cdot"]
 
 private def Profile.allowsInstances (profile : Profile) : Bool :=
   profile = .instanceSyntax || profile = .namedFunctionInstanceSyntax
@@ -127,7 +127,7 @@ private def Profile.allowsNamedFunctions (profile : Profile) : Bool :=
   profile = .namedFunctionSyntax || profile = .namedFunctionInstanceSyntax
 
 private def deferredOperators : List Name :=
-  [.symbol .infix "\\cdot", .symbol .infix "-+->"]
+  [.symbol .infix "-+->"]
 
 /-- Named built-ins recognized by the pinned SANY frontend. Structural syntax
 such as IF, records and junction lists has its own Surface constructors. -/

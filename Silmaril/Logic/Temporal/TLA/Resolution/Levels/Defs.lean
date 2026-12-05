@@ -90,12 +90,20 @@ public def builtinSignature (name : Name) : Option ExternalSignature :=
   | .symbol .prefix "UNCHANGED" => some (weighted .action [⟨.state, false⟩])
   | .symbol .prefix "[]" | .symbol .prefix "<>" => some (weighted .temporal [⟨.temporal, false⟩])
   | .symbol .infix "~>" => some (weighted .temporal [⟨.temporal, false⟩, ⟨.temporal, false⟩])
+  -- Pinned SANY: level 2, operand ceilings 2 and weights 0.
+  | .symbol .infix "\\cdot" => some (weighted .action [⟨.action, false⟩, ⟨.action, false⟩])
   | .symbol .infix spelling =>
     if spelling ∈ logicalNames then some (propagating 2 .temporal)
     else if spelling ∈ ["=", "/=", "\\subseteq", "\\in", "\\notin", "\\",
         "\\intersect", "\\union", "\\times"] then some (propagating 2 .action)
     else none
   | _ => none
+
+/-- These operators bind state implicitly, so substitution does not distribute
+over them: `ENABLED` binds the successor and `\cdot` the intermediate state.
+INSTANCE replay rejects them instead of substituting. -/
+private def replayBoundOperators : List Name :=
+  [.symbol .prefix "ENABLED", .symbol .infix "\\cdot"]
 
 private structure Analysis where
   term : LevelTerm := {}
@@ -242,7 +250,7 @@ private def checkOperatorActual (visit : Site → Expr → CheckM Analysis) (con
     | .builtin name => do
       -- The modality guard needs the source syntax of the operand at the inner call.
       if name == .symbol .prefix "[]" || name == .symbol .prefix "<>" ||
-          (context.replaying && name == .symbol .prefix "ENABLED") then
+          (context.replaying && name ∈ replayBoundOperators) then
         failAt site (.unsupported .operatorArgument)
       let some signature := builtinSignature name | failAt site (.unsupported .operatorArgument)
       let summary := summaryFromSignature site signature false
@@ -287,7 +295,7 @@ private def applyBinding (context : Context) (site : Site) (binding : Binding)
     (operands : List CallArgument) : CheckM Analysis := do
   match binding.id, binding.kind with
   | .builtin name, _ =>
-    if context.replaying && name = .symbol .prefix "ENABLED" then
+    if context.replaying && name ∈ replayBoundOperators then
       failAt site (.unsupported .instanceImplicitBinding)
     let expressions ← operands.mapM fun
       | .expression source position operand => pure (source, position, operand)
