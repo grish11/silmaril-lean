@@ -72,6 +72,10 @@ def showI : TInstr → String
   | .br l => "br " ++ showIdx l | .brIf l => "br_if " ++ showIdx l
   | .select none => "select"
   | .i64ExtendI32 .signed => "i64.extend_i32_s"
+  | .unOp (.f64 .sqrt) => "f64.sqrt" | .unOp (.i32 .reinterpret) => "i32.reinterpret_f32"
+  | .binOp (.i64 .rotl) => "i64.rotl" | .binOp (.f32 .max) => "f32.max"
+  | .unOp (.i32 .clz) => "i32.clz" | .binOp (.f64 .add) => "f64.add"
+  | .call f => "call " ++ showIdx f | .returnCall f => "return_call " ++ showIdx f
   | _ => "?"
 
 def showTy : TValType → String
@@ -93,9 +97,9 @@ partial def showIs (is : List TInstr) : String :=
     | j => showI j)
 /-- Elaborate and lower one function; render its locals and body. -/
 def compile (name : String) (params : List (String × ValType)) (results : List ValType)
-    (body : List (Instr Loc)) : String :=
+    (body : List (Instr Loc)) (env : ModuleEnv := {}) : String :=
   let sign : FuncType := ⟨params.map fun (n, t) => ⟨(some (id n), t), l⟩, results⟩
-  match Elab.run {} (elabFunc (params.map fun (n, t) => (some (id n), t)) results body l) with
+  match Elab.run env (elabFunc (params.map fun (n, t) => (some (id n), t)) results body l) with
   | .error d => "elab error: " ++ d.message
   | .ok (typed, store) =>
     match lowerFunc ⟨store, {}⟩ (id name) none (some sign) typed [] with
@@ -214,6 +218,40 @@ def lab (s : String) : Label := id s
 #guard (compile "bad" [("c", .i32)] [.i32] [ifE (get "c") [int "1"] (some [flt "2.5"])]).startsWith "elab error"
 #guard (compile "bad" [] [] [e (.br (lab "nowhere") none)]).startsWith "elab error"
 #guard (compile "bad" [("x", .f64)] [] [ifE (get "x") [] none]).startsWith "elab error"
+
+/-! Numeric methods and direct calls, against the reference WAT:
+```
+fn sq(x: f64) -> f64 { x.sqrt(); }        (f64.sqrt (local.get $x))
+fn bits(x: f32) -> i32 { x.to_bits(); }   (i32.reinterpret_f32 (local.get $x))
+fn r(x: i64) -> i64 { x.rotl(3); }        (i64.rotl (local.get $x) (i64.const 3))
+fn mx(a: f32) -> f32 { a.max(1.5); }      (f32.max (local.get $a) (f32.const 1.5))
+fn cl() -> i32 { (16).clz(); }            (i32.clz (i32.const 16))
+fn useit(y: f64) -> f64 { sq(y) + 1; }    (f64.add (call $sq (local.get $y)) (f64.const 1))
+fn tc(y: f64) -> f64 { become sq(y); }    (return_call $sq (local.get $y))
+```
+-/
+
+def meth (r : Instr Loc) (m : String) (args : List (Instr Loc)) : Instr Loc :=
+  e (.call (e (.structGet r (id m))) args)
+def sqEnv : ModuleEnv := { functions := [("sq", ⟨[.f64], [.f64]⟩)] }
+
+#guard compile "sq" [("x", .f64)] [.f64] [meth (get "x") "sqrt" []] == "local.get $x f64.sqrt"
+#guard compile "bits" [("x", .f32)] [.i32] [meth (get "x") "to_bits" []] ==
+  "local.get $x i32.reinterpret_f32"
+#guard compile "r" [("x", .i64)] [.i64] [meth (get "x") "rotl" [int "3"]] ==
+  "local.get $x i64.const 3 i64.rotl"
+#guard compile "mx" [("a", .f32)] [.f32] [meth (get "a") "max" [flt "1.5"]] ==
+  "local.get $a f32.const 1.5 f32.max"
+#guard compile "cl" [] [.i32] [meth (int "16") "clz" []] == "i32.const 16 i32.clz"
+#guard compile "useit" [("y", .f64)] [.f64] [bin .add (e (.call (get "sq") [get "y"])) (int "1")] sqEnv ==
+  "local.get $y call $sq f64.const 1 f64.add"
+#guard compile "tc" [("y", .f64)] [.f64] [e (.tailCall (get "sq") [get "y"])] sqEnv ==
+  "local.get $y return_call $sq"
+
+-- Wrong argument types, a float method on an integer, an unknown function.
+#guard (compile "bad" [] [.f64] [e (.call (get "sq") [e (.int "1"), e (.int "2")])] sqEnv).startsWith "elab error"
+#guard (compile "bad" [("x", .i32)] [.i32] [meth (get "x") "sqrt" []]).startsWith "elab error"
+#guard (compile "bad" [] [] [e (.call (get "nope") [])]).startsWith "elab error"
 
 -- Literal classification: `3000000000` is still a number (it fits u32), a literal past
 -- u32 is a large integer, and `1e39` does not fit f32.

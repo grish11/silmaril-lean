@@ -197,6 +197,9 @@ partial def elabInstr (i : Instr Loc) : ElabM TypedInstr := do
   | .sequence is => do
     let is' ← is.mapM elabInstr
     return mk (.sequence is') (is'.foldl (fun acc j => acc ++ j.info.cells) #[])
+  -- Calls lane: direct calls to a declared function; numeric lane: method intrinsics.
+  | .call f args => elabCall false f args
+  | .tailCall f args => elabCall true f args
   -- Control lane.
   | .unreachable => do markUnreachable; return mk .unreachable #[]
   | .return_ v => do
@@ -265,6 +268,76 @@ partial def elabInstr (i : Instr Loc) : ElabM TypedInstr := do
     modify fun s => { s with labels := s.labels.tail, locals := saved.locals, reachable := true }
     return mk (.while_ l c' step' ⟨b', body.loc⟩) #[]
   | d => fail loc s!"not elaborated yet: owned by the {laneOf d} lane"
+
+/-- A call: a direct call to a declared function (`call`/`return_call`), or a numeric
+method intrinsic `e.m(…)` (`type_unary_intrinsic_call`, `type_binary_intrinsic_call`). -/
+partial def elabCall (tail : Bool) (f : Instr Loc) (args : List (Instr Loc)) : ElabM TypedInstr := do
+  let loc := f.info
+  let wrap (f' : TypedInstr) (args' : List TypedInstr) (cells : Array Cell) : TypedInstr :=
+    .mk (if tail then .tailCall f' args' else .call f' args') ⟨cells, loc⟩ {}
+  match f.desc with
+  | .get x =>
+    match ← resolveVariable x with
+    | .func sig => do
+      let args' ← args.mapM elabInstr
+      let vals := args'.foldl (fun acc a => acc ++ a.info.cells) #[]
+      let ps ← sig.params.mapM fun p => do fresh (.valtype (← resolveValType loc p))
+      checkValues loc vals ps.toArray
+      let rs ← sig.results.mapM fun r => do fresh (.valtype (← resolveValType loc r))
+      if tail then
+        checkValues loc rs.toArray (← get).returns
+        markUnreachable
+      let f' : TypedInstr := .mk (.get x) ⟨#[], x.loc⟩ {}
+      return wrap f' args' (if tail then #[] else rs.toArray)
+    | _ => fail x.loc "calls through references are elaborated by the gc lane"
+  | .structGet recv meth =>
+    if tail then fail loc "a tail call of an intrinsic is not elaborated yet"
+    let unary := ["clz", "ctz", "popcnt", "extend8_s", "extend16_s", "abs", "ceil", "floor",
+      "trunc", "nearest", "sqrt", "to_bits", "from_bits"]
+    let binary := ["rotl", "rotr", "min", "max", "copysign"]
+    if unary.contains meth.desc && args.isEmpty then
+      let r' ← elabInstr recv
+      let c ← one r'
+      let t ← getT c
+      let res ← match t, meth.desc with
+        | .valtype ⟨.i32, _⟩, "from_bits" => fresh (.valtype f32)
+        | .valtype ⟨.i64, _⟩, "from_bits" => fresh (.valtype f64)
+        | .valtype ⟨.f32, _⟩, "to_bits" => fresh (.valtype i32)
+        | .valtype ⟨.f64, _⟩, "to_bits" => fresh (.valtype i64)
+        | .float, "to_bits" | .number, "to_bits" | .largeInt, "to_bits" | .unknown, "to_bits" => do
+          setT c (.valtype f64); fresh (.valtype i64)
+        | .number, "from_bits" | .int, "from_bits" | .unknown, "from_bits" => do
+          setT c (.valtype i32); fresh (.valtype f32)
+        | .largeInt, "from_bits" => do setT c (.valtype i64); fresh (.valtype f64)
+        | t, m =>
+          if ["clz", "ctz", "popcnt", "extend8_s", "extend16_s"].contains m then
+            if t == .number || t == .unknown then do setT c .int; pure c
+            else if t == .largeInt then do setT c (.valtype i64); pure c
+            else if t == .int || isIntVT t then pure c
+            else fail meth.loc s!"`{m}` needs an integer receiver"
+          else if ["to_bits", "from_bits"].contains m then fail meth.loc s!"invalid receiver for `{m}`"
+          else
+            if t == .number || t == .unknown || t == .largeInt then do setT c .float; pure c
+            else if t == .float || isFloatVT t then pure c
+            else fail meth.loc s!"`{m}` needs a float receiver"
+      return wrap (.mk (.structGet r' meth) ⟨#[], loc⟩ {}) [] #[res]
+    else if binary.contains meth.desc then
+      let r' ← elabInstr recv
+      let args' ← args.mapM elabInstr
+      let [a'] := args' | fail loc s!"`{meth.desc}` takes one argument"
+      let c1 ← one r'
+      let c2 ← one a'
+      let isInt := meth.desc == "rotl" || meth.desc == "rotr"
+      let t1 ← getT c1
+      let t2 ← getT c2
+      if t1.isAbstract && t2.isAbstract then mergeT c1 c2 (if isInt then .int else .float)
+      else
+        if t1.isAbstract then mergeT c1 c2 t2
+        else if t2.isAbstract then mergeT c1 c2 t1
+        if isInt then checkInt meth.loc c1 c2 else checkFloat meth.loc c1 c2
+      return wrap (.mk (.structGet r' meth) ⟨#[], loc⟩ {}) [a'] #[c1]
+    else fail meth.loc s!"not elaborated yet: method `{meth.desc}` is owned by the gc, memory or SIMD lane"
+  | _ => fail loc "calls through references are elaborated by the gc lane"
 
 /-- A statement sequence in a fresh scope: the typed statements, the values left, and
 whether the end is reachable. -/

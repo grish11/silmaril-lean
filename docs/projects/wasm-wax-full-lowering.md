@@ -212,10 +212,10 @@ yet: owned by the X lane". Implemented so far: numeric, locals and most of contr
 
 | Lane | Status | Upstream |
 | --- | --- | --- |
-| numeric | operators, literals, `as` conversions (plain, signed, strict) and ascriptions done; numeric methods next | `type_arith`, `type_cast` (numeric part) |
+| numeric | operators, literals, `as` conversions (plain, signed, strict), ascriptions and the numeric method intrinsics (`clz` … `sqrt`, `to_bits`/`from_bits`, `rotl`/`rotr`/`min`/`max`/`copysign`) done | `type_arith`, `type_cast` (numeric part), `type_unary_intrinsic_call`, `type_binary_intrinsic_call` |
 | locals | done, except stack holes `_` | `type_variable_access`, `type_let` |
 | control | `do`, `loop`, `if`, `while`, `br`, `br_if` (no values), `return`, `unreachable` and `?:` done, with inferred block results. Still open: block parameters and `br_if` with values (they need stack holes), `br_table`, `dispatch`, `match`. | `type_block_construct`, `type_branch` |
-| calls | open | call paths, `path` intrinsics |
+| calls | direct calls and tail calls (`become`) to declared functions done. Still open: calls through references (`call_ref`), `call_indirect`, and the `path` intrinsics (`i64::add128`, `v128::…`). | call paths, `path` intrinsics |
 | gc | open | `type_aggregate_access`, `type_cast` (references), reference `==`, subtyping |
 | memory | open | `type_mem_method_call`, `type_atomic_method_call`, `type_simd_*` |
 | handlers | open | `type_exception`, `type_stack_switching` |
