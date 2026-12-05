@@ -183,27 +183,59 @@ deliberately **invalid**, and its records keep the invalidity.
 | an `l` inside the edge count | `reject` at 132 |
 | count 1, then `u` where the source tag belongs | `reject` at 140 |
 
-### The next continuation: finals, root and word
+## The whole syntax (fourth tranche)
 
-The remaining fields can reuse the writers already built:
+The last three fields reuse the writers that already exist. Each re-routes exactly one
+continuation of #7500's grammar:
 
-- **Finals.** `stateStore q.final` has the same shape as the declarations. Re-route
-  `.lst .final .loop` to `.cv` on a new record stack; the stripper's continuation becomes the
-  queried state's tag `.q (.tag .qs .p1)`.
-- **Root.** `stateStore [q.queryState]` is `splitToks` of one state's echo with no count. Re-route
-  `numCont .qn` (currently `.lst .stack .l1`) to a `cvStmt` variant whose exhausted branch skips
-  the stripper.
-- **Word.** `wordSyms q.stack` is the counted token list itself, so `tok_run` writes it, as it
-  does for the rules. Its continuation is #7500's complete-input finish `.done`.
+| field | re-routed label | writer | region |
+| --- | --- | --- | --- |
+| finals | `.lst .final .loop` exits to `.cv .fin` | `write_run` (record writer and prefix stripper; the stripper continues at `.q (.tag .qs .p1)`) | `stateStore q.final` |
+| queried state | `.num .qn .p2` exits to `.cr` | `cvGen .root .cr …`: the same record writer with **no** stripper, since a single state has no count | `stateStore [q.queryState]` |
+| stack word | `.lst .stack .loop` exits to `.tw` | `tok_run`, as for the rules, because the region is the counted token list itself | `wordSyms q.stack` |
+| finish | `.done` | `finishTo .ok`: #7500's complete-input check, continuing to `ok` instead of halting | — |
 
-After that, the complete-query exit can assemble the regions with the marks into one
-`queryFrame` stack, running `Checker.valid` on the machine first.
+`ok` is the **syntax-success** label. It halts in `accept` one transition later.
+
+| theorem | statement |
+| --- | --- |
+| `pack_full_run` | for **any** `bs` with `rawQuery bs = some q`: exactly `fullCost q` transitions from the initial configuration on `bs` (`packer_full_run`: from `Turing.initList packer bs`) to `ok`. Every region is on its record stack (`recsAll q`), the input is exhausted, and the echo, counters, scratch and accumulator are empty |
+| `pack_full_accept` | then `accept`, one transition later |
+| `pack_full_reject` | for **any** `bs` with `rawQuery bs = none`: `reject` within `4 · |bs| + 7` transitions. This covers odd bits, truncation inside any field, a missing field, malformed tags or numbers, and bits left over after a complete query |
+| `specAll_rawQuery` | the converse direction: a complete read is exactly a string `rawQuery` accepts, and it denotes the query `rawQuery` returns |
+| `pack_full_rawFrame` | **under `rawFrame`'s validity premise**: the frame `rawFrame` packs is `frameOf (recsAll q) trailer`, the regions the machine wrote, and `frameOf_recsAll` identifies that with `Store.queryFrame` |
+
+**Syntax is not validity.** `pack_full_run` has no validity premise, and the machine checks none.
+A syntactically complete query that fails `Checker.valid` still reaches `ok` with its regions
+as read. `rawFrame` refuses it, so no frame equation is claimed without `valid q = true`. The
+kernel regression runs both cases.
+
+| input | result |
+| --- | --- |
+| a valid query with finals `[inr 0, inl 1]`, queried state `inl 1`, word `[1, 0, 1]` (140 raw bits) | `ok` at exactly **293** = `fullCost`, `accept` at 294; all nine record stacks equal `recsAll` (scratch and accumulator empty), input and echo empty; finals, root and word spelled out; `rawFrame bF trailer = some (frameOf (recsAll qF) trailer)` |
+| the invalid `qE` (complete syntax) | `ok`, regions as read; `rawFrame` is `none` |
+| cut at 103 (inside the finals), 116 (queried state missing), 117 (odd, inside it), 122 (word missing), 128 (inside the word) | `reject` at 223, 251, 252, 261, 267 |
+| one bit short / one token short | `reject` at 281 / 280 |
+| trailing `s` token, trailing extra count field, trailing odd bit | everything read, then `reject` at 293 by the complete-input check |
+| empty input | `reject` at 1 |
+
+### The next continuation: physical frame assembly
+
+The follow-up starts from the configuration `pcfg .start .ok [] [] noCtr (recsAll q)`. It
+replaces `ok`'s halting statement with an assembly phase that builds
+`frameOf (recsAll q) trailer`, which is `Store.queryFrame` (`frameOf_recsAll`), on **one** record
+stack. The regions go on from last to first: `fin`, `root`, `word`, `letr`, `rule`, `edge`, then
+`decl`, with `ssep`, `zmark` and `vmark` pushed between them as `frameOf` places them. Each
+region moves in two `xfer_run`s, region to `tmp` and then `tmp` to the frame, so its order
+survives. Every region is `Plain`, but `xfer_run` needs a `Plain` source, so the marks are
+pushed directly. Handing that stack to `wProgram`'s frame stack is a relabeling between
+`palph`/`Dst` and `wAlph`/`WStk`. It needs the same kind of proved wiring that `Wire` gives
+the grammar.
 
 ## Not claimed
 
-The final states, queried state and stack word are **not** packed. The program continues into the
-grammar's final-state reader, but nothing is proved about that run. No
-`Checker.valid` check runs on the machine. The records sit on four separate stacks and are not
+Every region is packed, and the run ends at `ok`. No
+`Checker.valid` check runs on the machine. The records sit on seven separate stacks and are not
 assembled into `queryFrame` on one stack. The packer is not composed with the store machine
 `wProgram`, whose alphabet and stacks are different. A complete-query entry and exit is the next
 tranche. No reachability or complexity claim is made.
