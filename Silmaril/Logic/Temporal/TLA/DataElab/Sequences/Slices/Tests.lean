@@ -147,6 +147,101 @@ run_cmd Elab.Command.liftTermElabM do
   expectLowering withheldChecked 5 (.declared ⟨Sequences.naturalsId, [.unit 3]⟩)
   logInfo "Pinned Sequences IDs, body expansion, reserved identity, shadowing and withheld declarations passed"
 
+/-! ### Qualified calls through a named INSTANCE -/
+
+private def qualifiedSource : TermElabM Surface.Module := parse (include_str "Fixtures/QualifiedSource.tla")
+
+private def emitQualified (name : String) : TermElabM Lean.Expr := do
+  quoteTerm (← lower (← resolveFixture (← qualifiedSource)) name)
+
+private def unknownQualified (member : Resolution.Name) : Resolution.Name := .qualified ["Q"] member
+
+private def expectResolution (label body : String) (expected : Resolution.DiagnosticKind) :
+    TermElabM Unit := do
+  let source ← parse ("---- MODULE Probe ----\nEXTENDS Naturals\nQ == INSTANCE Sequences\n" ++ body ++
+    "\n====")
+  match resolve (← standards) [(root, .parsed source imports)] root with
+  | .error ⟨_, kind⟩ =>
+    unless kind == expected do throwError "{label} failed with {reprStr kind}"
+  | .ok _ => throwError "{label} resolved"
+
+private def isPinnedSubSeq (term : Term signature .collections) : Bool :=
+  match term with
+  | .function _ site .. => site == bodySite subSeqUnit
+  | _ => false
+
+run_cmd Elab.Command.liftTermElabM do
+  let checked ← resolveFixture (← qualifiedSource)
+  let some host := checked.registry.moduleAt root | throwError "missing fixture module"
+  -- One parameter-free plan at unit 0 that targets the reserved Sequences identity.
+  let [plan] := host.instances | throwError "expected one INSTANCE plan"
+  unless plan.site == ⟨root, [.unit 0]⟩ && plan.target == Sequences.sequencesId &&
+      plan.parameters.isEmpty && plan.substitutions.isEmpty do
+    throwError "unexpected INSTANCE plan {reprStr plan}"
+  -- Each member is a fresh caller-owned ID whose home is the pinned declaration.
+  -- The LOCAL INSTANCE of Naturals inside Sequences contributes no member.
+  let homes := plan.members.map (·.home)
+  unless homes == (List.range 8).map (fun k => .declared ⟨Sequences.sequencesId, [.unit (k + 1)]⟩) do
+    throwError "unexpected member homes {reprStr homes}"
+  for member in plan.members do
+    let .declared site := member.id | throwError "builtin member ID"
+    unless site.moduleId == root && member.id != member.home do
+      throwError "member {reprStr member.id} is not owned by the caller"
+  -- No qualified member is an unqualified binding of the caller.
+  if host.exports.any (fun b => match b.id with
+      | .declared site => site.moduleId == Sequences.sequencesId | _ => false) then
+    throwError "a named INSTANCE exported an unqualified Sequences declaration"
+  -- Withheld members fail at their pinned home IDs, as unqualified calls do.
+  let withheld ← parse ("---- MODULE Withheld ----\nEXTENDS Naturals\nQ == INSTANCE Sequences\n" ++
+    "X == Q!Seq({1})\nA == Q!Append(<<1>>, 2)\nH == Q!Head(<<1>>)\nT == Q!Tail(<<1>>)\n" ++
+    "SS == Q!SelectSeq(<<1>>, LAMBDA e : TRUE)\nM == Q!SubSeq(<<1>>, 2 * 1, 3)\n====")
+  let withheldChecked ← resolveFixture withheld
+  for (unit, target) in [(1, 1), (2, 4), (3, 5), (4, 6), (5, 8)] do
+    expectLowering withheldChecked unit (.declared ⟨Sequences.sequencesId, [.unit target]⟩)
+  expectLowering withheldChecked 6 (.declared ⟨Sequences.naturalsId, [.unit 3]⟩)
+  -- Unavailable and malformed qualified names, as pinned SANY reports them.
+  expectResolution "Q!Nat" "P == Q!Nat" (.unknownName (unknownQualified (.ident "Nat")))
+  expectResolution "Q!Foo" "P == Q!Foo" (.unknownName (unknownQualified (.ident "Foo")))
+  expectResolution "Q!SubSeq/2" "P == Q!SubSeq(<<1>>, 1)"
+    (.arityMismatch (unknownQualified (.ident "SubSeq")) 3 2)
+  expectResolution "bare SubSeq" "P == SubSeq(<<1>>, 1, 1)" (.unknownName (.ident "SubSeq"))
+  -- Pinned SANY's grammar has no qualified infix form; the parser also rejects it.
+  if let .ok _ := Surface.Parser.parseModule
+      "---- MODULE Infix ----\nQ == INSTANCE Sequences\nP == <<1>> Q!\\o <<2>>\n====" then
+    throwError "the parser accepted the infix form s Q!\\o t"
+  -- A caller definition named SubSeq is its own origin; Q!SubSeq stays pinned.
+  let owned ← parse ("---- MODULE Owned ----\nEXTENDS Naturals\nQ == INSTANCE Sequences\n" ++
+    "SubSeq(s, m, n) == 7\nOwn == SubSeq(<<1>>, 1, 1)\nPinned == Q!SubSeq(<<1>>, 1, 1)\n====")
+  let ownedChecked ← resolveFixture owned
+  let .numeral 7 ← lower ownedChecked "Own" | throwError "the caller's SubSeq did not expand its own body"
+  unless isPinnedSubSeq (← lower ownedChecked "Pinned") do
+    throwError "Q!SubSeq did not expand the pinned body"
+  -- A LOCAL named instance is usable in its host and invisible to an extender.
+  let hostId : ModuleId := "fixture/QualifiedHost"
+  let localHost ← parse ("---- MODULE QualifiedHost ----\nEXTENDS Naturals\n" ++
+    "LOCAL Q == INSTANCE Sequences\nHosted == Q!SubSeq(<<1>>, 1, 1)\n====")
+  let hostChecked ← resolveFixture localHost [] imports
+  unless isPinnedSubSeq (← lower hostChecked "Hosted") do
+    throwError "a LOCAL named instance did not expand in its host"
+  let extender ← parse "---- MODULE Extender ----\nEXTENDS QualifiedHost\nP == Q!SubSeq(<<1>>, 1, 1)\n===="
+  match resolve (← standards) [(root, .parsed extender [("QualifiedHost", hostId)]),
+      (hostId, .parsed localHost imports)] root with
+  | .error ⟨_, .unknownName (.qualified ["Q"] (.ident "SubSeq"))⟩ => pure ()
+  | .error ⟨_, kind⟩ => throwError "LOCAL instance probe failed with {reprStr kind}"
+  | .ok _ => throwError "a LOCAL named instance was visible through EXTENDS"
+  logInfo "Qualified INSTANCE plan, member ownership, isolation, LOCAL scope and withheld members passed"
+
+/-- A named instance of a module called Sequences under another identity keeps its own bodies. -/
+private def emitQualifiedDecoy (name : String) : TermElabM Lean.Expr := do
+  let decoy ← parse "---- MODULE Sequences ----\ns \\o t == 5\nSubSeq(s, m, n) == 7\n===="
+  let source ← parse ("---- MODULE Decoy ----\nQ == INSTANCE Sequences\n" ++
+    "Joined == Q!\\o(<<1>>, <<2>>)\nSliced == Q!SubSeq(<<1>>, 1, 1)\n====")
+  let checked ← resolveFixture source [(decoyId, .parsed decoy [])] [("Sequences", decoyId)]
+  let some host := checked.registry.moduleAt root | throwError "missing decoy caller"
+  unless host.instances.all (·.target == decoyId) do
+    throwError "the decoy instance did not target its own identity"
+  quoteTerm (← lower checked name)
+
 end
 
 private def joined : Expr := by_elab emit "Joined"
@@ -168,6 +263,14 @@ private def nonSequence : Expr := by_elab emit "NonSequence"
 private def stateSplit : Expr := by_elab emit "StateSplit"
 private def decoyJoined : Expr := by_elab emitDecoy "Joined"
 private def decoySliced : Expr := by_elab emitDecoy "Sliced"
+private def qualifiedMiddle : Expr := by_elab emitQualified "Middle"
+private def qualifiedJoined : Expr := by_elab emitQualified "Joined"
+private def qualifiedSpanning : Expr := by_elab emitQualified "Spanning"
+private def qualifiedShadowed : Expr := by_elab emitQualified "Shadowed"
+private def qualifiedEmptyNonSequence : Expr := by_elab emitQualified "EmptyNonSequence"
+private def qualifiedStateSplit : Expr := by_elab emitQualified "StateSplit"
+private def qualifiedDecoyJoined : Expr := by_elab emitQualifiedDecoy "Joined"
+private def qualifiedDecoySliced : Expr := by_elab emitQualifiedDecoy "Sliced"
 
 universe u
 
@@ -445,10 +548,79 @@ private theorem wrong_origin :
     E policy collection valuation decoyJoined = .integer 5 ∧
     E policy collection valuation decoySliced = .integer 7 := ⟨rfl, rfl⟩
 
+/-! ### Qualified calls
+
+The qualified fixture's `S` and `T` have the same bodies as the unqualified
+fixture's, so the checked lowering of each qualified call is the same term as
+the unqualified one: the member's home body, with the caller's actuals. -/
+
+/-- `Q!SubSeq`, `Q!\o` and their nesting lower to the unqualified expansions. -/
+private theorem qualified_eq_unqualified :
+    qualifiedMiddle = middle ∧ qualifiedJoined = joined ∧ qualifiedSpanning = spanning ∧
+    qualifiedEmptyNonSequence = emptyNonSequence := ⟨rfl, rfl, rfl, rfl⟩
+
+private theorem parsed_qualified :
+    E policy collection valuation qualifiedMiddle = .boolean true ∧
+    E policy collection valuation qualifiedJoined = .boolean true ∧
+    E policy collection valuation qualifiedSpanning = .boolean true ∧
+    E policy collection valuation qualifiedEmptyNonSequence = .boolean true := by
+  obtain ⟨m, j, s, e⟩ := qualified_eq_unqualified
+  rw [m, j, s, e]
+  exact ⟨(parsed_slices policy collection valuation).1, (parsed_concat policy collection valuation).1,
+    (parsed_composed policy collection valuation).2, (parsed_empty policy collection valuation).2.2.2⟩
+
+/-- `Q!SubSeq(<<s, i, m>>, m, n) = <<i, m>>`, where the caller's `s`, `i`, `m`
+and `n` are spelled like the pinned formals and binder. The actuals keep the
+caller's bindings and the pinned binder `i` captures none of them. -/
+private theorem parsed_qualified_shadowed :
+    E policy collection valuation qualifiedShadowed = .boolean true := by
+  have source : Denotes policy collection valuation
+      (.tuple rfl [.tuple rfl [.numeral 1], .numeral 4, .numeral 2])
+      (.tuple [ints [1], int 4, int 2]) := fun _ => rfl
+  have slice : Value.subSeq policy.numeric (.tuple [ints.{u} [1], int 4, int 2]) 2 3 = ints [4, 2] := by
+    rw [Value.subSeq_tuple _ _ (by omega) (by simp) (by omega)]
+    rfl
+  exact (eval_eq policy collection valuation
+    (denotes_of_eq policy collection valuation
+      (denotes_subSeqTerm policy collection valuation source (denotes_numeral policy collection valuation 2)
+        (denotes_numeral policy collection valuation 3) (denotes_numeral policy collection valuation 2))
+      slice)
+    (denotes_ints policy collection valuation [4, 2]) _).trans (ofProp_true rfl)
+
+private def qualifiedX : BindingId := .declared ⟨"fixture/SlicesSource", [.unit 12, .member 0]⟩
+
+/-- `Q!\o(Q!SubSeq(x, 1, 1), Q!SubSeq(x, 2, Q!Len(x))) = x` in every state
+whose `x` is a nonempty sequence. -/
+private theorem parsed_qualified_state_split (xs : List Value.{u}) (nonempty : xs ≠ [])
+    (state : valuation.flexible qualifiedX = .tuple xs) :
+    E policy collection valuation qualifiedStateSplit = .boolean true := by
+  have x : Denotes policy collection valuation (.flexible qualifiedX) (.tuple xs) := fun _ => state
+  have len : Denotes policy collection valuation (lenTerm 0 (.flexible qualifiedX)) (.integer xs.length) :=
+    fun w => (eval_lenTerm policy collection valuation 0 x w).trans (Value.lenChoice_tuple _ _ _)
+  have one : 1 ≤ xs.length := List.length_pos_iff.mpr nonempty
+  have first := fun {key} => denotes_of_eq policy collection valuation
+    (denotes_subSeqTerm policy collection valuation (key := key) x (denotes_numeral policy collection valuation 1)
+      (denotes_numeral policy collection valuation 1) (denotes_numeral policy collection valuation 1))
+    (Value.subSeq_prefix _ xs one)
+  have rest := fun {key} => denotes_of_eq policy collection valuation
+    (denotes_subSeqTerm policy collection valuation (key := key) x
+      (denotes_numeral policy collection valuation 2) len (denotes_numeral policy collection valuation 2))
+    (Value.subSeq_suffix _ xs one)
+  exact (eval_eq policy collection valuation
+    (denotes_concatTerm_tuple policy collection valuation first first first first rest rest) x _).trans
+    (ofProp_true (by rw [List.take_append_drop]))
+
+/-- A named instance of a decoy `Sequences` identity expands the decoy's bodies. -/
+private theorem qualified_wrong_origin :
+    E policy collection valuation qualifiedDecoyJoined = .integer 5 ∧
+    E policy collection valuation qualifiedDecoySliced = .integer 7 := ⟨rfl, rfl⟩
+
 open Lean in
 run_cmd do
   let declarations := [``parsed_concat, ``parsed_slices, ``parsed_empty, ``parsed_composed,
     ``parsed_out_of_domain, ``parsed_nonsequence, ``parsed_state_split, ``wrong_origin,
+    ``qualified_eq_unqualified, ``parsed_qualified, ``parsed_qualified_shadowed,
+    ``parsed_qualified_state_split, ``qualified_wrong_origin,
     ``eval_lenTerm, ``eval_concatTerm, ``denotes_concatTerm_tuple, ``eval_subSeqTerm,
     ``denotes_subSeqTerm, ``Value.lenChoice_tuple, ``Value.lenChoice_of_no_length,
     ``Value.concatBody_tuple, ``Value.subSeq_of_lt, ``Value.apply_subSeq, ``Value.apply_subSeq_outside,
@@ -458,6 +630,6 @@ run_cmd do
     let axioms ← collectAxioms name
     unless axioms.all (· ∈ [``propext, ``Classical.choice, ``Quot.sound]) do
       throwError "unexpected axioms for {name}: {axioms}"
-  logInfo "Sequences \\o and SubSeq source equations, reusable laws and transitive axiom audit passed"
+  logInfo "Sequences \\o and SubSeq source equations, qualified calls, reusable laws and transitive axiom audit passed"
 
 end Silmaril.Logic.Temporal.TLA.DataElab.SequenceSlicesSource

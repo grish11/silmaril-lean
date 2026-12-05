@@ -64,6 +64,7 @@ theorem external_conservative (policy : Policy.{u}) {id : BindingId} {arity : Na
   all_goals rcases args with _ | ⟨x, _ | ⟨y, _ | ⟨z, rest⟩⟩⟩ <;> try rfl
   all_goals first
     | exact Value.realNeg_eq_intNeg policy.numeric (integral x (by simp))
+    | exact Value.realPow_eq_pow policy.numeric (integral x (by simp))
     | have h := pair x y (by simp) (by simp)
       have h' := pair y x (by simp) (by simp)
       first

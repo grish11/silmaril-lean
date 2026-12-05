@@ -18,8 +18,8 @@ the pinned SpecTec source):
 * the Core instruction it returns is the one the spec's table assigns to that opcode.
 
 So the operator, shape, width and signedness conventions of the two syntaxes agree, as
-the encoders see them. Together with `Bridge.Instr.Thms` (the projection is a bijection
-onto its image) this pins every such instruction down to its opcode.
+the encoders see them. Together with `Bridge.Instr.Thms` (projection and embedding are exact inverses on the
+shared domain) this pins every such instruction down to its opcode.
 
 `OpcodeAgrees code r R` says: with an opcode `code = some n`, the projection succeeds with
 `i` and `R n i` holds; without one, the projection fails.
