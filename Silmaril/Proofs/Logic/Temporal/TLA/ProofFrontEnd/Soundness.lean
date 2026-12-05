@@ -694,6 +694,20 @@ public theorem exact_sound {V : Type u} {obligation : Obligation}
         rw [List.mem_singleton] at member
         subst member
         exact isSecond
+  | cut formula _ _ _ provedJustification provedFormula =>
+    intro valuation assumptions hypotheses
+    unfold Obligation.Valid at provedJustification
+    simp only [Obligation.withContext_assumptions, Obligation.withContext_hypotheses,
+      Obligation.withContext_goal] at provedJustification
+    -- The rest of the block proves `F` in the unchanged context, so `F` holds
+    -- and completes the context of the step's proof.
+    have formulaHolds := Obligation.holds_of_valid_withGoal provedFormula assumptions hypotheses
+    exact provedJustification valuation assumptions fun hypothesis member => by
+      rcases List.mem_append.mp member with member | member
+      · exact hypotheses hypothesis member
+      rw [List.mem_singleton] at member
+      subst member
+      exact formulaHolds
   | witness membership instantiated _ _ slot element domain body goalEq membershipEq instantiates
       provedDomain provedInstance =>
     intro valuation assumptions hypotheses

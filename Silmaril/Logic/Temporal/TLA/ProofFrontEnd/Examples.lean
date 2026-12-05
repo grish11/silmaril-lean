@@ -1410,7 +1410,7 @@ private def unsupportedSuffices : Diagnostic → Bool
 #guard sufficesRejected ("THEOREM T == \\A x \\in D : x \\in D\n" ++
   "<1>a. SUFFICES ASSUME NEW x \\in D PROVE x \\in D\n  OBVIOUS\n<1> QED OBVIOUS") unsupportedSuffices
 #guard sufficesRejected ("THEOREM T == \\A x \\in D : x \\in D\n" ++
-  "<1> SUFFICES \\A x \\in D : x \\in D\n  OBVIOUS\n<1> QED OBVIOUS") unsupportedSuffices
+  "<1>a. SUFFICES \\A x \\in D : x \\in D\n  OBVIOUS\n<1> QED OBVIOUS") unsupportedSuffices
 #guard sufficesRejected ("THEOREM T == \\A x : x = x\n" ++
   "<1> SUFFICES ASSUME NEW x PROVE x = x\n  OBVIOUS\n<1> QED OBVIOUS") unsupportedSuffices
 #guard sufficesRejected ("THEOREM T == \\A x, y \\in D : x = y\n" ++
@@ -2144,6 +2144,148 @@ private def caseRejected (body : String) (test : Diagnostic → Bool) : Bool :=
   | .stepNotInScope 2 2 "1" => true
   | _ => false
 
+-- `SUFFICES F` for a formula `F` (TLA+2 §7.4.4) is a cut. The step's proof
+-- proves the current goal with `F` usable, except under `ONLY`. The rest of the
+-- block proves `F` from the state before the step, where `F` is not a fact, and
+-- `F` does not reach the enclosing block.
+private def sufficesFormulaSteps := r#"
+---- MODULE SufficesFormula ----
+CONSTANT C, D, E, S
+One == C = 1
+ASSUME A == C = 1
+ASSUME B == E = 3
+ASSUME R == D = 2
+THEOREM Rule == ASSUME H :: C = 1 PROVE D = 2 BY ONLY R
+THEOREM Lift == ASSUME H :: E = 3 PROVE C = 1 BY ONLY A
+THEOREM Cut == D = 2
+<1> SUFFICES C = 1 BY Rule
+<1> QED BY A
+THEOREM Direct == C = 1
+<1> SUFFICES C = 1 OBVIOUS
+<1> QED BY A
+THEOREM Chained == D = 2
+<1> SUFFICES C = 1 BY Rule
+<1> SUFFICES E = 3 BY Lift
+<1> QED BY B
+THEOREM InProof == D = 2
+<1> SUFFICES C = 1
+  <2>a. C = 1 OBVIOUS
+  <2> QED BY <2>a, Rule
+<1> QED BY A
+THEOREM InStep == D = 2
+<1>a. D = 2
+  <2> SUFFICES C = 1 BY Rule
+  <2> QED BY A
+<1> QED BY <1>a
+THEOREM Earlier == D = 2
+<1>a. C = 1 BY A
+<1> SUFFICES C = 1 BY Rule
+<1> QED BY <1>a
+THEOREM Defined == D = 2
+<1> SUFFICES One BY Rule DEF One
+<1> QED BY A DEF One
+THEOREM OnlyRest == D = 2
+<1> SUFFICES C = 1 BY Rule
+<1> USE B
+<1> QED BY ONLY A
+THEOREM Taken == \A x \in S : x \in S
+<1> TAKE x \in S
+<1> SUFFICES x \in S OBVIOUS
+<1> QED OBVIOUS
+THEOREM AfterNew == \A x \in S : D = 2
+<1> SUFFICES ASSUME NEW x \in S PROVE D = 2 OBVIOUS
+<1> SUFFICES C = 1 BY Rule
+<1> QED BY A
+THEOREM Missing == D = 2
+<1> SUFFICES C = 1
+<1> QED BY A
+THEOREM MissingQed == D = 2
+<1> SUFFICES C = 1 BY Rule
+<1> QED
+THEOREM WrongJustification == D = 2
+<1> SUFFICES E = 3 BY Rule
+<1> QED BY B
+THEOREM WrongRest == D = 2
+<1> SUFFICES C = 1 BY Rule
+<1> QED BY B
+THEOREM Only == D = 2
+<1> SUFFICES C = 1 BY ONLY Rule
+<1> QED BY A
+THEOREM UseOnly == D = 2
+<1> SUFFICES C = 1
+  <2> USE ONLY B
+  <2> QED BY Rule
+<1> QED BY A
+THEOREM NotAfter == D = 2
+<1> SUFFICES C = 1 BY Rule
+<1> QED OBVIOUS
+THEOREM NotInStep == D = 2
+<1> SUFFICES C = 1 BY Rule
+<1>a. C = 1 OBVIOUS
+<1> QED BY <1>a
+THEOREM NotEnclosing == C = 1
+<1>a. D = 2
+  <2> SUFFICES C = 1 BY Rule
+  <2> QED BY A
+<1> QED OBVIOUS
+THEOREM HiddenDefinition == D = 2
+<1> SUFFICES One BY Rule
+<1> QED BY A DEF One
+THEOREM ExtraFact == D = 2
+<1> USE B
+<1> SUFFICES C = 1 BY Rule
+<1> QED BY A
+====
+"#
+
+#guard match prepare sufficesFormulaSteps with
+  | .ok context =>
+    decide (context.checkExact.map (fun ⟨o, cert⟩ => (o.unit, cert.isSome)) =
+      [(5, true), (6, true), (7, true), (8, true), (9, true), (10, true), (11, true), (12, true),
+       (13, true), (14, true), (15, true), (16, true), (17, false), (18, false), (19, false),
+       (20, false), (21, false), (22, false), (23, false), (24, false), (25, false), (26, false),
+       (27, false)]) &&
+    -- `F` is usable in the step's proof, after its citations, and not in the
+    -- rest of the block.
+    (match context.theorems[2]? with
+      | some statement => match statement.proof with
+        | .sufficesFormula _ (.leaf (.byFacts false [.theoremDecl 5] []) ⟨[.theoremDecl 5,
+            .sufficient a], []⟩ _) b (.leaf (.byFacts false [.assumption 2] [])
+              ⟨[.assumption 2], []⟩ _) => a == b
+        | _ => false
+      | none => false) &&
+    -- `ONLY` and `USE ONLY` drop it.
+    (match context.theorems[16]?, context.theorems[17]? with
+      | some only, some useOnly => match only.proof, useOnly.proof with
+        | .sufficesFormula _ (.leaf _ ⟨[.theoremDecl 5], []⟩ _) _ _,
+          .sufficesFormula _ (.leaf _ ⟨[.theoremDecl 5, .assumption 3], []⟩ _) _ _ => true
+        | _, _ => false
+      | _, _ => false) &&
+    -- A missing proof of the step stays missing.
+    decide ((context.theorems[12]?.map (·.proof)).any fun
+      | .sufficesFormula _ (.leaf .missing _ _) _ _ => true
+      | _ => false)
+  | .error _ => false
+
+private def sufficesFormulaRejected (body : String) (test : Diagnostic → Bool) : Bool :=
+  rejected ("CONSTANT C, D\nVARIABLE v\nTHEOREM T == C = 0\n" ++ body) test
+
+-- Only an unnamed step with a formula. `F` is resolved where the step is
+-- written and has constant level.
+#guard sufficesFormulaRejected "<1>a. SUFFICES C = 0 OBVIOUS\n<1> QED OBVIOUS"
+  unsupportedSuffices
+#guard sufficesFormulaRejected "<1> SUFFICES ASSUME D = 0 PROVE C = 0 OBVIOUS\n<1> QED OBVIOUS"
+  unsupportedSuffices
+#guard sufficesFormulaRejected "<1> SUFFICES x = 0 OBVIOUS\n<1> QED OBVIOUS" unknownX
+#guard sufficesFormulaRejected "<1> SUFFICES v = 0 OBVIOUS\n<1> QED OBVIOUS" fun
+  | .expectedConstant .. => true
+  | _ => false
+-- An unnamed step has no name to cite.
+#guard sufficesFormulaRejected "<1> SUFFICES C = 0 OBVIOUS\n<1>a. C = 0 BY <1>1\n<1> QED BY <1>a"
+  fun
+  | .stepNotInScope 2 1 "1" => true
+  | _ => false
+
 end
 
 universe u
@@ -2159,7 +2301,8 @@ example {V : Type u} (obligation : Obligation) (model : Interpretation V)
 
 -- Certificate soundness, including DEF-checked leaves, leaves using USE context,
 -- label selections, WITNESS steps, SUFFICES ASSUME NEW steps, TAKE steps,
--- PICK steps, HAVE steps and CASE splits, uses only the standard axioms.
+-- PICK steps, HAVE steps, CASE splits and SUFFICES cuts, uses only the standard
+-- axioms.
 /--
 info: 'Silmaril.Logic.Temporal.TLA.ProofFrontEnd.Context.checkExact_sound' depends on axioms: [propext,
  Classical.choice,
