@@ -245,28 +245,19 @@ def openSd (d : Option Nat := none) : BSubType := { sd (d := d) with final := fa
 #guard !checkHeapType famTypes (.exact 8)
 #guard checkHeapType famTypes .noCont
 
-/-! ## Feature gating -/
+/-! ## Proposal gating (over the shared `Target.Proposal`) -/
 
 -- fam `$descriptors` uses custom descriptors; upstream rejects it unless enabled.
 def descriptorsBody : List BInstr :=
   [.localGet 0, .structNewDesc 4, .refGetDesc 4, .drop, .refNull .none, .localGet 0,
    .refCastDescEq ⟨true, .type 4⟩]
 
-#guard (Instr.featuresList descriptorsBody).contains .customDescriptors
-#guard !admits (Feature.upstream false) (Instr.featuresList descriptorsBody)
-#guard admits (Feature.upstream true) (Instr.featuresList descriptorsBody)
-#guard firstDisabled? (Feature.upstream false) (Instr.featuresList descriptorsBody) ==
+#guard (exprProposals descriptorsBody).contains .customDescriptors
+#guard !admits (Proposal.upstream false) (exprProposals descriptorsBody)
+#guard admits (Proposal.upstream true) (exprProposals descriptorsBody)
+#guard firstDisabled? (Proposal.upstream false) (exprProposals descriptorsBody) ==
   some .customDescriptors
--- Exact heap types are custom descriptors, even inside a nested block.
-#guard Instr.features (R := Spelling.binary) (.block () none [.refNull (.exact 4)]) == [.customDescriptors]
-#guard Instr.features (R := Spelling.binary) (.try () none [.add128] [(0, [.atomicFence])] (some [.contNew 1])) ==
-  [.legacyExceptions, .wideArithmetic, .threads, .stackSwitching]
-#guard Instr.features (R := Spelling.binary) (.hinted { branch := some true } (.brIf 0)) == [.branchHinting]
-#guard Instr.featuresList (R := Spelling.binary) [.localGet 0, .call 1, .nop] == []
-#guard limitsFeatures (mem 1 (some 2) .i64 (some 0) true) ==
-  [.threads, .memory64, .customPageSizes]
-#guard subFeatures famTypes[4]! == [.customDescriptors]
-#guard subFeatures famTypes[1]! == [.stackSwitching]
+#guard admits (Proposal.upstream false) (exprProposals [.add128, .atomicFence, .contNew 1])
 
 end
 

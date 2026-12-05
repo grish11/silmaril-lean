@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Wasm.Wax.Full.Compile.Validate.Atomic.Defs
+public import Silmaril.Wasm.Wax.Full.Compile.Validate.Subtype.Defs
 
 @[expose] public section
 
@@ -30,16 +31,17 @@ memories and tags, the enclosing labels, and two parameters:
 
 * `sub`, the value subtyping relation. The rules use it only through `Ctx.subs`
   (pointwise subtyping), `Ctx.funcMatches` (function type matching) and `Ctx.equivs`
-  (mutual subtyping). Every theorem holds for every `sub`. Instantiating it with the
-  module's subtyping (with exact types and `cont`/`nocont`) is listed in the gap table of
-  `docs/projects/wasm-wax-full-lowering.md`.
+  (mutual subtyping). Every theorem here holds for every `sub`. `Validate.Module`'s
+  `moduleCtx` sets it to the module's subtyping (`TypeEnv.valSub`: canonical rec-group
+  equivalence, declared supertypes, exact types, `cont`/`nocont`).
 * `exactAlloc`: whether custom descriptors are enabled. Upstream then types
   continuations allocated by `cont.new`/`cont.bind` as exact (`allocation_is_exact`).
 
 The judgement is syntax-directed: an instruction in scope has at most one type
 (`Thms`: `hasType_functional`). `instrType? C i = some s ↔ HasType C i s`
-(`instrType?_eq_some_iff`). Instructions outside `InScope` have no rule here: they
-belong to the certified Core validator or to a later increment, and are not invalid.
+(`instrType?_eq_some_iff`). Instructions outside `InScope` have no rule here, and
+`check` calls them out of scope, not invalid. In bodies they are typed by
+`Validate.Plain` and `Validate.Body`.
 -/
 
 namespace Silmaril.Wasm.Wax.Full.Validate
@@ -66,10 +68,34 @@ structure Ctx where
   sub : BValType → BValType → Bool := fun a b => a == b
   /-- Custom descriptors are on: allocations are typed as exact references. -/
   exactAlloc : Bool := false
+  /-- The canonical class of each defined type (`canonTable`). -/
+  canon : Array (Nat × Nat) := #[]
+  /-- The type index of each function, imports first. -/
+  funcs : Array Nat := #[]
+  /-- Whether a reference to each function is exact (defined functions and exact imports,
+  under custom descriptors). -/
+  funcExact : Array Bool := #[]
+  /-- The tables' types. -/
+  tables : Array (TableType Nat) := #[]
+  /-- The globals' types. -/
+  globals : Array BGlobalType := #[]
+  /-- The element segments' reference types. -/
+  elems : Array (RefType Nat) := #[]
+  /-- The number of data segments. -/
+  datas : Nat := 0
+  /-- The current function's locals, parameters first. -/
+  locals : Array BValType := #[]
+  /-- The current function's results. -/
+  returns : List BValType := []
+  /-- The functions a `ref.func` in a body may name (declared outside function bodies). -/
+  refs : List Nat := []
 
 namespace Ctx
 
 variable (C : Ctx)
+
+/-- The type environment of the context. -/
+def env : TypeEnv := ⟨C.types, C.canon⟩
 
 /-- Pointwise subtyping of two result types (`result_subtype`). -/
 def subs : List BValType → List BValType → Bool
