@@ -5,9 +5,9 @@ public import Silmaril.Languages.Python.Core.Closure.Executor.Defs
 
 /-! # A method-free module class statement
 
-The only base expressions are absent, scalar literals and reached global
-names. The native class builder settles the base, implicit module name and
-body reads; only the final store publishes the new class in the module.
+A base pair is two reached global names. The previous zero/single-base
+profile also permits scalar literals. The native builder settles the bases,
+implicit module name and body reads; only the final store publishes the class.
 An assertion reads the reached class, never a compiler-time value. -/
 
 public section
@@ -49,7 +49,14 @@ private def base? (scope : Scope) : List Expr → Option (Option (Core.Closure.E
 def define? (scope child : Scope) (name : String) (bases : List Expr) (body : List Stmt) : Option Code := do
   if Class.reserved name || child.context.kind != .class_ || body.length > 32 then none else
     let _ ← globalReference? scope name
-    let plan : Class.Plan layout (Core.Closure.Executor.Operand layout) := ⟨name, ← base? scope bases, ← assignments? child body, none⟩
+    let ordered ← match bases with
+      | [.name left, .name right] => do
+        let _ ← globalReference? scope left
+        let _ ← globalReference? scope right
+        pure [.readGlobal left, .readGlobal right]
+      | _ => (base? scope bases).map Option.toList
+    let plan : Class.Plan layout (Core.Closure.Executor.Operand layout) :=
+      ⟨name, ordered, ← assignments? child body, none⟩
     return .defineClass (.local 0) plan (.storeGlobal name (.read (.local 0)) done)
 
 structure Use where
