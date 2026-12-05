@@ -392,3 +392,36 @@ lake env lean -DautoImplicit=false -DwarningAsError=true --run \
 lake env lean -DautoImplicit=false -DwarningAsError=true --run \
   scripts/starlark/unicode/PercentFloatGeneralFixtures.lean verify "$starlark_unicode_check"
 ```
+
+### Scalar float text
+
+The same source exercises `str`, `repr`, `%s`, `%r`, `.format` (default,
+`!s` and `!r`), `%g`, and `%G`. The oracle constructs decimal literals for
+both signs of selected binary64 boundary encodings and checks the parsed
+word in both implementations before comparing the actual exported bytes.
+It covers adjacent binary and decimal powers, both notation thresholds,
+shortest decimal ties, signed zeros, the subnormal/normal transition, and
+finite extremes. Infinities and both signs of NaN are constructed by
+arithmetic; no specific NaN payload is assumed. Go's print hook is checked
+on the same values, but `print` is not admitted in the Lean profile.
+
+The source controls also check raw bytes, named lookup, exact 65,536-byte
+output, reached operand effects, late field faults before the cap, and the
+checked-only rejection at 65,537 bytes. These are observations against the
+pin, not a proof about Go's shortest-digit algorithm.
+
+```bash
+lake build --wfail +Silmaril.Languages.Starlark.Frontend.Module.ScalarFloatTextChecks \
+  +Silmaril.Languages.Starlark.Functions.Builtins.StringRender.Thms \
+  +Silmaril.Languages.Starlark.Functions.Builtins.StringFormat.Thms \
+  +Silmaril.Languages.Starlark.Lists.PercentFormat.Thms
+scalar_dir="$starlark_unicode_check/scalar-float-text"
+lake env lean -DautoImplicit=false -DwarningAsError=true --run \
+  scripts/starlark/unicode/ScalarFloatTextFixtures.lean emit "$scalar_dir"
+(
+  cd "$starlark_unicode_check/oracle"
+  GOTOOLCHAIN=local go run "$starlark_repo/scripts/starlark/unicode/scalar-float-text-oracle.go" "$scalar_dir"
+)
+lake env lean -DautoImplicit=false -DwarningAsError=true --run \
+  scripts/starlark/unicode/ScalarFloatTextFixtures.lean verify "$scalar_dir"
+```
