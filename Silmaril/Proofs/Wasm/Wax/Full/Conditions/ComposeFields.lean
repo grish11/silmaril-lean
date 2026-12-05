@@ -13,8 +13,9 @@ condition-free syntax (`spec_id_instr`, one `Instr.rec` induction, and `spec_id_
 `specFields` distributes over concatenation (`specFields_append`); and a conditional field
 is decided, or left residual, by its guard's evaluation, where
 `Compose.compose` relates the first pass, the second pass on the residual guard, and the
-combined pass. Wrappers and locations are those the production walk builds, so the
-equality is exact. -/
+combined pass. Both sides are built by the same production walk: a selected branch is
+spliced in (its conditional wrapper dropped) the same way on both sides, and a surviving
+conditional keeps its field location and branch locations, so the equality is exact. -/
 
 namespace Silmaril.Proofs.Wasm.Wax.Full.Conditions.ComposeFields
 
@@ -282,5 +283,62 @@ theorem specialize_compose_fields {vs : Vars} {e₁ e₂ : List (String × CondV
   obtain ⟨fs₁, fs', hp1, hp2, hp3⟩ := fields_compose hdis hk h
   refine ⟨fs₁, specialize_of_pure h1 hp1, ?_⟩
   rw [specialize_of_pure h2 hp2, specialize_of_pure (by simp [h1]) hp3]
+
+/-- The same law with every step's success visible. -/
+theorem specialize_compose_fields_ok {vs : Vars} {e₁ e₂ : List (String × CondValue)}
+    (hdis : Compose.Disjoint e₁ e₂) (hk : Compose.Kinded vs (e₁ ++ e₂)) {m : Module Loc}
+    (h : FieldGuards vs m) :
+    ∃ m₁ m', specialize e₁ m = .ok m₁ ∧ specialize e₂ m₁ = .ok m' ∧
+      specialize (e₁ ++ e₂) m = .ok m' := by
+  by_cases h1 : e₁ = []
+  · subst h1
+    by_cases h2 : e₂ = []
+    · subst h2; exact ⟨m, m, rfl, rfl, rfl⟩
+    obtain ⟨_, fs', _, _, hp3⟩ := fields_compose hdis hk h
+    have := specialize_of_pure (by simpa using h2) hp3
+    exact ⟨m, fs', rfl, by simpa using this, this⟩
+  by_cases h2 : e₂ = []
+  · subst h2
+    obtain ⟨fs₁, _, hp, _, _⟩ := fields_compose hdis hk h
+    refine ⟨fs₁, fs₁, specialize_of_pure h1 hp, rfl, ?_⟩
+    simpa using specialize_of_pure h1 hp
+  obtain ⟨fs₁, fs', hp1, hp2, hp3⟩ := fields_compose hdis hk h
+  exact ⟨fs₁, fs', specialize_of_pure h1 hp1, specialize_of_pure h2 hp2,
+    specialize_of_pure (by simp [h1]) hp3⟩
+
+/-! ## A concrete instance of the domain -/
+
+theorem exModule_fieldGuards : FieldGuards exVars exModule := by
+  refine .cond (.var rfl rfl) (.cond (.var rfl rfl) ?_ ?_ .nil) (fun b hb => by cases hb) .nil
+  · exact .plain (by intros; simp) rfl rfl .nil
+  · intro b hb
+    cases hb
+    exact .plain (by intros; simp) rfl rfl .nil
+
+/-- The law on that instance, `b := false` then `a := true`. -/
+theorem exModule_compose :
+    ∃ m₁ m', specialize [("b", .bool false)] exModule = .ok m₁ ∧
+      specialize [("a", .bool true)] m₁ = .ok m' ∧
+      specialize ([("b", .bool false)] ++ [("a", .bool true)]) exModule = .ok m' := by
+  apply specialize_compose_fields_ok _ _ exModule_fieldGuards
+  · intro x hx
+    by_cases hb : x = "b"
+    · subst hb; simp [lookupDefine]
+    · simp [lookupDefine] at hx; exact absurd hx.symm hb
+  · intro x i v hi hv
+    have hv' : (x = "a" ∧ v = .bool true) ∨ (x = "b" ∧ v = .bool false) := by
+      by_cases ha : x = "a"
+      · subst ha; simp [lookupDefine] at hv; exact .inl ⟨rfl, hv.symm⟩
+      · by_cases hb : x = "b"
+        · subst hb; simp [lookupDefine] at hv; exact .inr ⟨rfl, hv.symm⟩
+        · have h1 : ("a" = x) = False := by simp; exact fun h => ha h.symm
+          have h2 : ("b" = x) = False := by simp; exact fun h => hb h.symm
+          simp [lookupDefine, h1, h2] at hv
+    have la : List.lookup "a" exVars = some { kind := .bool } := by simp [exVars]
+    have lb : List.lookup "b" exVars = some { kind := .bool } := by
+      simp [exVars, List.lookup, show ("b" == "a") = false from by decide]
+    rcases hv' with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+    · rw [la] at hi; cases hi; rfl
+    · rw [lb] at hi; cases hi; rfl
 
 end Silmaril.Proofs.Wasm.Wax.Full.Conditions.ComposeFields

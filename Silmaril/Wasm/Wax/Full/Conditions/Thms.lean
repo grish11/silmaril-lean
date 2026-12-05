@@ -327,10 +327,13 @@ theorem evalCond_compose {vs : Vars} {e₁ e₂ : List (String × CondValue)}
 On modules whose only conditions are guards of conditional fields (`FieldGuards`: every
 other field holds no condition, no module annotation is guarded, each guard is
 `WellFormed`), and under the bindings of `evalCond_compose` (disjoint, of the scanned
-variables' kinds), `specialize e₁` succeeds and `specialize e₂` of its result is
-`specialize (e₁ ++ e₂)` of the module, at exact `Module Loc` equality: the production walk
-keeps every wrapper and location. A branch selected in either step, and a conditional
-still residual after both, are covered; so is an empty `e₁` or `e₂`.
+variables' kinds), all three specializations succeed, and `specialize e₂` of
+`specialize e₁ m` is `specialize (e₁ ++ e₂) m`, at exact `Module Loc` equality. Both sides
+are built by the production walk: a selected branch is spliced in, its conditional wrapper
+dropped, in the same way on both sides; a conditional still residual after both steps keeps
+its field location and its branches' locations. A branch selected in either step, and an
+empty `e₁` or `e₂`, are covered. `exModule_compose` instantiates the law on a concrete
+nested module with source locations (`exModule_fieldGuards`).
 
 Not covered here: statement-level `#[if]` and guarded attributes (`Conditions.Defines.Tests`
 checks the law on fixtures with them, and finds no counterexample), and idempotence of
@@ -344,5 +347,27 @@ theorem specialize_compose_fields {vs : Vars} {e₁ e₂ : List (String × CondV
     {m : Module Loc} (h : FieldGuards vs m) :
     ∃ m₁, specialize e₁ m = .ok m₁ ∧ specialize e₂ m₁ = specialize (e₁ ++ e₂) m :=
   Proofs.Wasm.Wax.Full.Conditions.ComposeFields.specialize_compose_fields hdis hk h
+
+/-- The same law with every step's success visible (no paired failures). -/
+theorem specialize_compose_fields_ok {vs : Vars} {e₁ e₂ : List (String × CondValue)}
+    (hdis : ∀ x, lookupDefine e₁ x ≠ none → lookupDefine e₂ x = none)
+    (hk : ∀ x i v, vs.lookup x = some i → lookupDefine (e₁ ++ e₂) x = some v → kindOf v = i.kind)
+    {m : Module Loc} (h : FieldGuards vs m) :
+    ∃ m₁ m', specialize e₁ m = .ok m₁ ∧ specialize e₂ m₁ = .ok m' ∧
+      specialize (e₁ ++ e₂) m = .ok m' :=
+  Proofs.Wasm.Wax.Full.Conditions.ComposeFields.specialize_compose_fields_ok hdis hk h
+
+/-- A concrete, nested member of the domain: `#[if(a)] { #[if(b)] { fn f() {} } #[else]
+{ fn g() {} } }`, with source locations. -/
+theorem exModule_fieldGuards :
+    FieldGuards exVars exModule :=
+  Proofs.Wasm.Wax.Full.Conditions.ComposeFields.exModule_fieldGuards
+
+/-- The law on that module: `b := false`, then `a := true`. -/
+theorem exModule_compose :
+    ∃ m₁ m', specialize [("b", .bool false)] exModule =
+        .ok m₁ ∧ specialize [("a", .bool true)] m₁ = .ok m' ∧
+      specialize ([("b", .bool false)] ++ [("a", .bool true)]) exModule = .ok m' :=
+  Proofs.Wasm.Wax.Full.Conditions.ComposeFields.exModule_compose
 
 end Silmaril.Wasm.Wax.Full.Conditions

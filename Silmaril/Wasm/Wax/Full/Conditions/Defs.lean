@@ -1082,4 +1082,16 @@ def Plan.selection (p : Plan) (r : Nat) (k : Loc) : Option Bool := p.decisions.l
 /-- The run owning a branch. -/
 def Plan.owner (p : Plan) (k : Loc) (side : Bool) : Option Nat := p.owners.lookup (k, side)
 
+/-- An example member of `FieldGuards`: `#[if(a)] { #[if(b)] { fn f() {} } #[else]
+{ fn g() {} } }`, with source locations (`Conditions.Thms.exModule_fieldGuards`). -/
+def exModule : Module Loc :=
+  let plain (n : String) (l : Loc) : Located (ModuleField Loc) :=
+    ⟨.func ⟨n, l⟩ none none (none, []) [], l⟩
+  [⟨.conditional (.var ⟨"a", ⟨5, 6⟩⟩)
+      ⟨[⟨.conditional (.var ⟨"b", ⟨16, 17⟩⟩) ⟨[plain "f" ⟨21, 31⟩], ⟨19, 33⟩⟩
+          (some ⟨[plain "g" ⟨44, 54⟩], ⟨42, 56⟩⟩), ⟨11, 56⟩⟩], ⟨9, 58⟩⟩ none, ⟨0, 58⟩⟩]
+
+/-- The variables of `exModule`. -/
+def exVars : Vars := [("a", { kind := .bool }), ("b", { kind := .bool })]
+
 end Silmaril.Wasm.Wax.Full.Conditions
