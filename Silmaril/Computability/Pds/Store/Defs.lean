@@ -836,26 +836,23 @@ inductive WLbl where
   /-- **The loop's halt, dispatched**: the head of what follows the record read — absent, the loop
   halts exactly as before; present, the fold's masks are written out as candidate edges. -/
   | lhd
-  /-- **The serializer's setup**: the declaration records parked, -/
+  /-- **The serializer's setup**, from the dig the loop's halt left: the rule's head put back on
+  the frame **and** kept, -/
   | cq0
-  /-- the frozen table parked, -/
+  /-- the table's mark, -/
   | cq1
-  /-- the rule's source taken, -/
-  | cq2
-  /-- the symbol it pops, -/
-  | cq3
-  /-- both put back on the frame **and** kept for every record, -/
-  | cq4
-  /-- the control tag written above them — the record prefix is complete, -/
-  | cq5
-  /-- then the frame rebuilt: the table's mark, -/
-  | cq6
   /-- the frozen table, -/
-  | cq7
+  | cq2
   /-- the records' mark, -/
-  | cq8
-  /-- and the declaration records. -/
-  | cq9
+  | cq3
+  /-- the declaration records, -/
+  | cq4
+  /-- then the kept head turned around, -/
+  | cq5
+  /-- and again, so it reads in order, -/
+  | cq6
+  /-- with the control tag above it: the record prefix is complete. -/
+  | cq7
   /-- **One candidate record**: the next mask taken off the store, -/
   | cs0
   /-- its bits laid out in declaration order, -/
@@ -912,7 +909,7 @@ instance : Fintype WLbl where
     .rt14, .rt15, .rt16, .rt17, .ac0, .ac1, .ac2, .ac3, .ac4, .lpz, .lpz2, .lp0, .lp1, .lp2,
     .lp3, .lp4, .lp5, .lp6, .lp7, .lp8, .lp9, .lp10, .lp11, .lp12, .lp13, .lh0, .lh1, .lh2,
     .lh3, .lh4, .lh5, .n11a, .n11b, .n11c, .lhd, .cq0, .cq1, .cq2, .cq3, .cq4, .cq5, .cq6,
-    .cq7, .cq8, .cq9, .cs0, .cs1, .ce1, .ce2, .ce3, .ce4, .ce5, .ce6, .ce6b, .ce7, .ce8, .ce9, .csf,
+    .cq7, .cs0, .cs1, .ce1, .ce2, .ce3, .ce4, .ce5, .ce6, .ce6b, .ce7, .ce8, .ce9, .csf,
     .csf2, .csf3}
   complete := by intro x; cases x <;> decide
 
@@ -1758,16 +1755,14 @@ def wProgram : WLbl → TM2.Stmt wAlph WLbl WSt
   -- every record, and then each mask is walked against the declaration records — the selected
   -- ones counted for the target list's own count prefix and written in declaration order. The
   -- declaration records, the frozen table, the rule's head and the trailer are all put back.
-  | .cq0 => scanStore .cand .sbk .cq0 .cq1
-  | .cq1 => scanStore .cand .obk .cq1 .cq2
-  | .cq2 => moveNum .cand .cbk .cq2 .cq3
-  | .cq3 => moveNum .cand .cbk .cq3 .cq4
-  | .cq4 => xfer2 .cbk .cand .kbk .cq4 .cq5 (fun w => { w with sym := none })
-  | .cq5 => TM2.Stmt.push .kbk (fun _ => .tok .l) (TM2.Stmt.goto fun _ => .cq6)
-  | .cq6 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .cq7)
-  | .cq7 => xfer .obk .cand .cq7 .cq8 (fun w => { w with sym := none })
-  | .cq8 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .cq9)
-  | .cq9 => xfer .sbk .cand .cq9 .cs0 (fun w => { w with sym := none })
+  | .cq0 => xfer2 .kbk .cand .cbk .cq0 .cq1 (fun w => { w with sym := none })
+  | .cq1 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .cq2)
+  | .cq2 => xfer .obk .cand .cq2 .cq3 (fun w => { w with sym := none })
+  | .cq3 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .cq4)
+  | .cq4 => xfer .sbk .cand .cq4 .cq5 (fun w => { w with sym := none })
+  | .cq5 => xfer .cbk .sbk .cq5 .cq6 (fun w => { w with sym := none })
+  | .cq6 => xfer .sbk .kbk .cq6 .cq7 (fun w => { w with sym := none })
+  | .cq7 => TM2.Stmt.push .kbk (fun _ => .tok .l) (TM2.Stmt.goto fun _ => .cs0)
   | .cs0 => scanRec .str .sbk .cs0 .cs1 .csf
   | .cs1 => xfer .sbk .key .cs1 .ce1 (fun w => { w with sym := none })
   | .ce1 => TM2.Stmt.pop .key (fun w v => { sym := v, eq := w.eq, hit := v == some (.tok .s) })
@@ -2430,10 +2425,11 @@ def targetLoopBound (W NT ST SM SS KQ WG N SL STL M LT SLM SQ SP NB K SW LEN HD 
   NTG * targetIterBound W NT ST SM SS KQ WG N SL STL M LT SLM SQ SP NB K SW LEN HD HD2 LOC LS SA
     + targetLoopHaltBound SM SL HD2
 
-/-- **The candidate serializer's setup**: the declaration records and the frozen table parked,
-the rule's source and popped symbol taken and put back — kept, with the control tag above them, as
-the prefix every candidate record starts with — and the frame rebuilt. `PF` is that prefix. -/
-def candSetupBound (SM SL PF : Nat) : Nat := 2 * SM + 2 * SL + 2 * PF + 8
+/-- **The candidate serializer's setup**, from the dig the loop's halt leaves: the rule's head put
+back on the frame and kept, the frozen table and the declaration records put back, and the kept
+head turned around twice so it reads in order — with the control tag above it, which is the prefix
+every candidate record starts with. `PF` is that prefix. -/
+def candSetupBound (SM SL PF : Nat) : Nat := SM + SL + 3 * PF + 5
 
 /-- **One candidate record**: the mask taken off the store and laid out in declaration order, the
 declarations walked against it — one transition a bit and one a declaration symbol, the selected
