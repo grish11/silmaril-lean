@@ -127,8 +127,8 @@ These come from upstream:
   as one token: `1.5.splat_f64x2()` parses, `1.splat_i32x4()` does not.
 
 These are not implemented here yet:
-- **Registration** in `Elab.Registry`/`Lower.Registry` belongs to the integrator. Until
-  then the tests run the shared dispatcher with the lane added locally, before the
-  integrator's control and calls lanes, and with it added after them (`elabLate`).
+- **Registration** in `Elab.Registry`/`Lower.Registry` belongs to the integrator. The
+  tests run the shared dispatcher in the registry order of #7730 with the lane in its slot,
+  and with it added last (`elabLate`).
 - **Error recovery.** The first error aborts, as in the other lanes. Upstream reports
   every error, but it accepts and rejects the same bodies.
