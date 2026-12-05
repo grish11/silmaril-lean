@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Check a named nullary assertion call and the same-run Seeded factory boundary."""
+"""Check call-result assertions, the Seeded factory, and escaped module operands."""
 import argparse
 import ast
 import hashlib
@@ -114,7 +114,22 @@ def main():
     cases = {f'pin_{n}': p.decode('ascii') for n, p in prefixes.items()}
     effects = ('marker = 0\nc = 17\ndef h():\n global seen\n y = 2\n def b():\n  global marker\n'
                '  marker = marker + 1\n  return %s\n seen = b\n assert b() == 2\n return b\nc = h()\nafter = 9\n')
+    escape = ('marker = 0\ndef h():\n global seen\n y = 2\n def b():\n  global marker\n'
+              '  marker = marker + 1\n  return %s\n seen = b\n return b\nc = h()\n')
     cases.update({
+        'escaped_assert_once': escape % 'y + marker' + 'assert c() == 3\nafter = 9\n',
+        'escaped_failed_assertion': escape % 'y' + 'assert c() == False\nafter = 9\n',
+        'escaped_call_error': escape % 'y + missing' + 'assert c() == False\nafter = 9\n',
+        'escaped_saved_alias': escape % 'y' + 'saved = c\nc = 4\nassert saved() == 2\nafter = 9\n',
+        'escaped_rebound_published': escape % 'y' + 'def c(): return 7\nassert c() == 7\nafter = 9\n',
+        'escaped_rebound_noncallable': escape % 'y' + 'c = 4\nassert c() == 2\nafter = 9\n',
+        'escaped_missing_callee': escape % 'y' + 'assert missing() == False\nafter = 9\n',
+        'escaped_call_fault': 'def relay(value): return value\nf = relay(3 / 2)\n' + escape % 'y + f' +
+                              'assert c() == 2\nafter = 9\n',
+        'escaped_refuse_nonnullary': (escape % 'y').replace('def b():', 'def b(arg):') + 'assert c(0) == 2\n',
+        'escaped_refuse_conjunction': escape % 'y' + 'assert c() and True\n',
+        'escaped_refuse_protected': escape % 'y' + 'try:\n assert c() == 2\nexcept AssertionError:\n marker = 10\n',
+        'escaped_refuse_text': escape % 'y' + 'assert c() == "text"\n',
         'capture_and_one_call': effects % 'y',
         'returned_callable_with_helper': effects % 'y' + '___assertEqual(c(), 2)\n',
         'saved_factory_alias': (effects % 'y').replace('c = h()\n', 'saved = h\nh = 42\nc = saved()\n'),
@@ -152,12 +167,17 @@ def main():
     reference = {label: stock(source, label == 'returned_callable_with_helper') for label, source in cases.items()}
     captured = {'capture_and_one_call', 'reached_write_before_assertion', 'callee_error_before_comparison',
                 'saved_factory_alias', 'returned_callable_with_helper'}
-    checked_factory = captured | {'boolean_int_equality', 'missing_factory_before_input', 'missing_input_before_dispatch'}
+    escaped = {'escaped_assert_once', 'escaped_failed_assertion', 'escaped_call_error', 'escaped_saved_alias',
+               'escaped_rebound_published', 'escaped_missing_callee'}
+    checked_factory = captured | escaped | {'boolean_int_equality', 'missing_factory_before_input', 'missing_input_before_dispatch'}
     for label, row in rows.items():
         expected = reference[label]
         if label.startswith('refuse_') and label != 'refuse_dynamic_comparison':
             reason = 'bodyShape' if label == 'refuse_message' else 'expressionShape'
             assert row['rejected'].endswith(f'.{reason}))'), (label, row)
+            continue
+        if label == 'escaped_refuse_nonnullary':
+            assert expected['error'] is None and row['rejected'].endswith('.expressionProfile))'), row
             continue
         result = row['ordinary']
         if label == 'refuse_dynamic_comparison':
@@ -166,30 +186,49 @@ def main():
             assert row['seeded_error'].endswith('.unsupportedEqualityOperands)'), row
             assert row['seeded_bindings'] == expected['bindings'] and row['seeded_calls'] == [], row
             continue
+        if label == 'escaped_call_fault':
+            assert expected['error'] == ['AssertionError', ''] and expected['bindings']['marker'] == 1
+            assert result['error'].endswith('.unsupportedFloatOperand)'), row
+            assert row['seeded_error'].endswith('.unsupportedFloatOperand)'), row
+            assert row['seeded_bindings'] == result['bindings'] == expected['bindings'], row
+            assert row['seeded_heap'] == result['heap'] == [2, {'tuple': [0]}], row
+            assert row['seeded_calls'] == [['relay', True], ['h', True]], row
+            continue
         error = expected['error']
-        if label == 'rebound_noncallable':
+        if label in ('rebound_noncallable', 'escaped_rebound_noncallable'):
             assert error == ['TypeError', "'int' object is not callable"]
             error = 'Silmaril.Languages.Python.Core.Closure.RuntimeError.notCallable'
         assert result['error'] == error and result['bindings'] == expected['bindings'], (label, row, expected)
-        expected_heap = [2, {'tuple': [0]}] if label in captured else []
+        expected_heap = [2, {'tuple': [0]}] if label in captured or label.startswith('escaped_') else []
         assert result['heap'] == expected_heap, (label, row)
-        if label in checked_factory or label in ('pin_1', 'pin_6', 'pin_7', 'pin_8', 'pin_9'):
+        if label in checked_factory or label.startswith('pin_'):
             assert row['seeded_error'] == expected['error'] and row['seeded_bindings'] == expected['bindings'], row
             assert row['seeded_heap'] == expected_heap and row['seeded_functions'] == result['functions'], row
-        if label in captured:
+        if label in captured or label in escaped:
             functions = row['seeded_functions']
             assert expected['captures'] == [2] and functions['seen']['captures'] == [0] and functions['seen']['tuple'] == 1
             assert (functions['c'] == functions['seen']) is expected['same_function'], row
-        if label in ('pin_10', 'pin_11', 'pin_12'):
+        if label.startswith('escaped_refuse_'):
             assert row['seeded_error'].endswith('.unsupported'), row
-            assert row['seeded_bindings'] == reference['pin_9']['bindings'], row
-            assert not row['seeded_heap'] and row['seeded_calls'] == [['h', True], ['c', False]], row
+            assert row['seeded_bindings']['marker'] == 0 and row['seeded_heap'] == expected_heap, row
+            assert row['seeded_calls'] == [['h', True], ['c', False]], row
+        if label == 'escaped_rebound_noncallable':
+            assert row['seeded_error'] == error, row
+            assert row['seeded_bindings'] == expected['bindings'], row
+            assert row['seeded_heap'] == expected_heap and row['seeded_calls'] == [['h', True], ['c', False]], row
+        if label in ('pin_9', 'pin_10', 'pin_11', 'pin_12'):
+            count = {9: 0, 10: 1, 11: 1, 12: 2}[int(label.split('_')[1])]
+            assert row['seeded_calls'] == [['h', True]] + [['c', True]] * count, row
         if label in ('global_callable_rebind', 'saved_local_alias', 'rebound_noncallable',
                      'missing_global_callee', 'same_spelled_non_factory'):
             assert row['seeded_error'].endswith('.unsupported') and row['seeded_calls'] == [['h', False]], row
             assert row['seeded_bindings']['c'] == (17 if 'c = 17' in cases[label] else None), row
             assert row['seeded_heap'] == [], row
     assert rows['returned_callable_with_helper']['seeded_calls'] == [['h', True], ['c', True], ['___assertEqual', True]]
+    for label, callee, success in [('escaped_assert_once', 'c', True), ('escaped_failed_assertion', 'c', True),
+                                   ('escaped_call_error', 'c', False), ('escaped_saved_alias', 'saved', True),
+                                   ('escaped_rebound_published', 'c', True), ('escaped_missing_callee', 'missing', False)]:
+        assert rows[label]['seeded_calls'] == [['h', True], [callee, success]], rows[label]
     assert reference['pin_12']['error'] is None
     args.output.write_text(json.dumps(dict(pin=PIN, prefixes=PREFIXES, lean=rows, stock=reference), indent=2) + '\n')
     print(f'passed: {len(cases)} call-result equality, reached-effect, refusal, and exact prefix checks')
