@@ -525,6 +525,8 @@ def readLocalModuleMember (heap : Heap) (receiver : Value) (field : String)
   if value.provenance == .stockTypes3135 then
     unless value == LocalModule.stockTypes3135 && !fromImport do throw .unsupportedPreparedCall
     if field == "GeneratorType" then return .stockBuiltin .generatorType
+    if field == "BuiltinFunctionType" || field == "BuiltinMethodType" then
+      return .stockBuiltin .builtinFunctionType
     -- `_g` is deleted by the audited initializer; its fallback raises AttributeError.
     if field == "_g" then
       throw (.defined (.raisedInstance (.message .attributeError
@@ -580,7 +582,10 @@ def LocalModuleRead.evalIn (globals : GlobalLookup) (heap : Heap) (frame : Frame
     let rhs ← right.evalIn globals heap frame
     match lhs, rhs with
     | .localModule first, .localModule second => return .bool ((decide (first = second)) != negated)
-    | .stockBuiltin .generatorType, .stockBuiltin .generatorType => return .bool (!negated)
+    | .stockBuiltin .generatorType, .stockBuiltin .generatorType
+    | .stockBuiltin .builtinFunctionType, .stockBuiltin .builtinFunctionType => return .bool (!negated)
+    | .stockBuiltin .generatorType, .stockBuiltin .builtinFunctionType
+    | .stockBuiltin .builtinFunctionType, .stockBuiltin .generatorType => return .bool negated
     | _, _ => throw .unsupportedEqualityOperands
 
 def LocalModuleRead.prepareWith {H : Type} (ops : Preparation H) (globals : GlobalLookup)

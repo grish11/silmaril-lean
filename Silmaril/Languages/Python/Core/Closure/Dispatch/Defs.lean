@@ -81,6 +81,7 @@ def classReference? (heap : Heap) : Value → Option ClassReference
   | .stockBuiltin .range => some .range
   | .stockBuiltin .super => some .super
   | .stockBuiltin .generatorType => some .generator
+  | .stockBuiltin .builtinFunctionType => some .builtinFunction
   | .exceptionClass kind => some (.exception kind)
   | _ => none
 
@@ -103,6 +104,7 @@ def readClassReference (heap : Heap) : ClassReference → Option Value
   | .range => some (.stockBuiltin .range)
   | .super => some (.stockBuiltin .super)
   | .generator => some (.stockBuiltin .generatorType)
+  | .builtinFunction => some (.stockBuiltin .builtinFunctionType)
   | .exception kind => some (.exceptionClass kind)
 
 def readCollectedTuple (heap : Heap) (tuple : CollectedTuple) : Option (List Value) :=

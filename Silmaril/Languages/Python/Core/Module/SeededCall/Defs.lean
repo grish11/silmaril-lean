@@ -73,6 +73,7 @@ inductive Builtin where
   | print
   | bytes
   | generatorType
+  | builtinFunctionType
   | ord
   | list
   | dict

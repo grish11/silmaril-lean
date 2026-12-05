@@ -158,6 +158,8 @@ inductive StockBuiltin where
   | bytes
   /-- Exact `PyGen_Type` identity; native invocation remains out of profile. -/
   | generatorType
+  /-- Exact `PyCFunction_Type` identity, not a builtin function value. -/
+  | builtinFunctionType
   deriving DecidableEq, Repr
 
 /-- Exact stock exception payloads for the checked raise forms. -/
@@ -326,7 +328,8 @@ def LocalModule.stockTypes3135 : LocalModule :=
 carry only their identity, not a copy of their attributes or hooks. -/
 inductive ClassReference where
   | linked (identity : CellId)
-  | object | type | int | float | str | bool | list | dict | set | tuple | bytes | range | super | generator
+  | object | type | int | float | str | bool | list | dict | set | tuple | bytes | range | super
+  | generator | builtinFunction
   | exception (kind : ExceptionClass)
   deriving DecidableEq, Repr
 
