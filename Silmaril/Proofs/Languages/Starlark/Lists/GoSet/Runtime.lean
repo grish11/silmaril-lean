@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Languages.Starlark.Lists.GoSet.Runtime.Operational.Defs
 import Silmaril.Languages.Starlark.Lists.GoSet.Thms
+import Silmaril.Languages.Starlark.Lists.GoSet.Snapshot.Thms
 import Silmaril.Languages.Starlark.Lists.GoDictionary.Growth.Thms
 import Silmaril.Languages.Starlark.Lists.GoDictionary.Deletion.Thms
 
@@ -161,43 +162,21 @@ theorem allocates_iff (state : State) (operand : Option Value) (out : Outcome Va
           simpa [Runtime.allocate, projected, built, Except.bind] using equal
         exact same ▸ Allocates.fresh (projected ▸ read) (built ▸ build)
 
-private theorem observes_eq {heap address out} (read : Observes heap address out) : readCell heap address = out := by
-  cases read with
-  | missing found | live found => simp [readCell, found]
-  | wrong found wrong =>
-    rename_i cell
-    rcases cell with ⟨contents, frozen⟩
-    cases contents with
-    | set values => exact (wrong values rfl).elim
-    | _ => simp [readCell, found]
-
-private theorem observes_run (heap : Heap) (address : Address) : Observes heap address (readCell heap address) := by
-  suffices ∃ out, Observes heap address out by
-    obtain ⟨_, ran⟩ := this
-    exact observes_eq ran ▸ ran
-  cases found : heap[address]? with
-  | none => exact ⟨_, .missing found⟩
-  | some cell =>
-    rcases cell with ⟨contents, frozen⟩
-    cases contents with
-    | set => exact ⟨_, .live found⟩
-    | _ => exact ⟨_, .wrong found (by simp)⟩
-
 theorem observes_iff (heap : Heap) (address : Address) (out : Except Error (List Value × Bool)) :
     Observes heap address out ↔ readCell heap address = out :=
-  ⟨observes_eq, fun equal => equal ▸ observes_run heap address⟩
+  snapshot_observes_iff heap address out
 
 theorem guards_iff (state : State) (address : Address) (out : Outcome Unit) :
     Guards state address out ↔ guardMutable address state = out := by
   have sound {out : Outcome Unit} (ran : Guards state address out) : guardMutable address state = out := by
     cases ran with
-    | fault obs | frozen obs => simp [guardMutable, observes_eq obs]
-    | active obs hit | ready obs hit => simp [guardMutable, observes_eq obs, hit]
+    | fault obs | frozen obs => simp [guardMutable, (observes_iff ..).mp obs]
+    | active obs hit | ready obs hit => simp [guardMutable, (observes_iff ..).mp obs, hit]
   refine ⟨sound, fun equal => ?_⟩
   suffices ∃ out, Guards state address out by
     obtain ⟨_, ran⟩ := this
     exact ((sound ran).symm.trans equal) ▸ ran
-  have read := observes_run state.heap address
+  have read := (observes_iff state.heap address _).mpr rfl
   cases found : readCell state.heap address with
   | error => exact ⟨_, .fault (found ▸ read)⟩
   | ok pair =>

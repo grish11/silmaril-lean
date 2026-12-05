@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Languages.Starlark.Lists.Comparison.Operational.Defs
+import Silmaril.Languages.Starlark.Lists.GoSet.Snapshot.Thms
 import Silmaril.Languages.Starlark.Thms
 
 public section
@@ -268,6 +269,7 @@ theorem containsAt_iff (heap : Heap) (depth : Nat) (needle target : Value)
       simpa [containsAt, route, read, Except.bind, bind] using
         (scans_iff_scan (fun field => equalAt_iff heap depth field needle) ..).mp runs
     | dictionary route ran => simp only [containsAt, route, (dictionaryLookup_iff ..).mp ran]
+    | set route ran => simp only [containsAt, route, (GoSet.Snapshot.contains_iff ..).mp ran]
     | string route => simp only [containsAt, route]
     | range route => simp only [containsAt, route]
   · intro runs
@@ -279,6 +281,9 @@ theorem containsAt_iff (heap : Heap) (depth : Nat) (needle target : Value)
     | dictionary address =>
       simpa [containsAt, route] using
         ContainsAt.dictionary (depth := depth) route ((dictionaryLookup_iff heap address needle _).mpr rfl)
+    | set address =>
+      simpa only [containsAt, route] using
+        ContainsAt.set (depth := depth) route ((GoSet.Snapshot.contains_iff heap address needle _).mpr rfl)
     | string _ =>
       simpa only [containsAt, route] using ContainsAt.string (heap := heap) (depth := depth) (needle := needle) route
     | range _ =>

@@ -200,6 +200,48 @@ not whole-set text or language iteration. It uses Go's partial globals only
 to observe effects on an error, not as a Lean publication model.
 [Constructor source and oracle controls](../../scripts/starlark/unicode/README.md#opt-in-source-set-constructor)
 
+### Read-only set membership
+
+`key in target` and `key not in target` now admit reached set cells. Each
+operand evaluates once, left before right; an operand fault skips the
+lookup. The typed set read precedes query validation. An unhashable query
+faults even against an empty set, and `not in` negates only success. The
+lookup leaves the entire reached state unchanged, including the heap,
+iterator bookkeeping, and aliases. It also works on frozen or active cells.
+The opt-in flag still affects only resolution of the stock `set` binding.
+
+At the Go pin, ordinary binary compilation emits the left expression, the
+right expression, then the operator; `not in` is `in` followed by `not`.
+`Set.Has` delegates to the table lookup: hash the query before checking for
+an empty table, reserve zero, scan matching hashes in the selected bucket,
+and propagate hashing or equality faults (unlike mapping membership).
+Tuple hashing recursively hashes the fields; reached tuple equality can
+fault on depth. The checked runtime only admits `None`, Booleans, integers,
+and floats as queries, just as for construction. It uses the same scalar
+codes as the storage profile, with exact integer/float aliases, equal signed
+zeros, Go's NaN equality, and Booleans separate from numbers. It does not
+hash rendered text, rebuild a table, or consult tuple key caches.
+[Pinned compiler](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/internal/compile/compile.go#L1438-L1442) · [Evaluator](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/eval.go#L1030-L1072) · [Lookup](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/hashtable.go#L177-L202) · [Set.Has](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/value.go#L1229-L1238)
+
+List, dictionary, set, and range queries give `.unhashableKey`. Other
+non-scalars, including strings, tuples, functions and methods, give
+`.setKeyProfile`, even when Go would return a miss or fault while hashing a
+tuple field. Each lookup validates the entire stored snapshot in order,
+visiting at most 1,024 members before a `.setWorkLimit` fault. This checks
+malformed host cells even after an early matching representative; an early
+invalid member faults before later work. A stock constructor cannot publish
+an oversized or non-scalar snapshot. This is a checked bound on member
+visits, not a Go bound or a wall-clock limit on exact scalar arithmetic.
+
+`contains_iff` covers exact Boolean and fault rules; `apply_setMembership`
+returns that result (or its successful negation) in the exact reached state.
+`collected_related` and `membership_related` connect the published member
+projection to the checked table's scalar lookup contract. The frontend's
+existing comparison and module rules account for operand effects and
+nonpublication on failure. This slice does not add mutation, language
+iteration, other set operators, or cycle text.
+[Rules](../../Silmaril/Languages/Starlark/Lists/GoSet/Snapshot/Thms.lean) · [Storage agreement](../../Silmaril/Languages/Starlark/Lists/GoSet/Membership/Thms.lean) · [Same-source Go oracle](../../scripts/starlark/unicode/README.md#read-only-set-membership)
+
 ### Ordered set text
 
 Stock `str` and `repr`, percent `%s`/`%r`, and brace default/`!s`/`!r`

@@ -357,6 +357,32 @@ lake env lean -DautoImplicit=false -DwarningAsError=true --run \
 )
 ```
 
+### Read-only set membership
+
+The same UTF-8 sources run with stock `set` explicitly enabled in Lean
+and pinned Go. The oracle compares exact exported bytes for hits and
+misses, both operators, signed zero and exact int/float aliases, Booleans,
+NaN and infinities, reached aliases, and a 1,024-member lookup. It checks
+shared diagnostics and operand effects separately from checked-only key
+restrictions. Zero-options rejection and ordinary membership through a
+shadowing `set` binding exercise both profiles. Lean-only guards cover
+frozen and active cells, typed reads, malformed members, and the snapshot
+bound; Go's partial globals are used only to observe effects on failure.
+
+```bash
+lake build --wfail +Silmaril.Languages.Starlark.Frontend.Module.SetMembershipChecks \
+  +Silmaril.Languages.Starlark.Frontend.Module.Thms \
+  +Silmaril.Languages.Starlark.Lists.GoSet.Membership.Thms
+set_membership_dir="$starlark_unicode_check/set-membership"
+lake env lean -DautoImplicit=false -DwarningAsError=true --run \
+  scripts/starlark/unicode/SetMembershipFixtures.lean "$set_membership_dir"
+(
+  cd "$starlark_unicode_check/oracle"
+  GOTOOLCHAIN=local go run "$starlark_repo/scripts/starlark/unicode/set-membership-oracle.go" \
+    "$set_membership_dir"
+)
+```
+
 ### Ordered set text
 
 The same UTF-8 sources run in Lean and pinned Go with the stock constructor

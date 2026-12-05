@@ -99,6 +99,15 @@ theorem containsAt_iff (heap : Heap) (depth : Nat) (needle target : Value)
     ContainsAt heap depth needle target out ↔ containsAt heap depth needle target = out :=
   Proofs.Languages.Starlark.Lists.Comparison.containsAt_iff heap depth needle target out
 
+/-- On either operator, the entire reached state is returned unchanged.
+Only a successful result is negated by `not in`. -/
+theorem apply_setMembership (state : State) (key : Value) (address : Address) (out : Except Error Bool)
+    (ran : GoSet.Snapshot.Contains state.heap address key out) :
+    apply .mem key (.set address) state = finish out state ∧
+    apply .notMem key (.set address) state = finish (out.map (! ·)) state := by
+  have contains := (containsAt_iff state.heap defaultDepth key (.set address) out).mp (.set rfl ran)
+  constructor <;> rw [apply, evaluate, contains] <;> rfl
+
 /-- Bounded heap ordering agrees with the independent prefix traversal rules. -/
 theorem orderedAt_iff (heap : Heap) (op : OrderOp) (depth : Nat) (left right : Value)
     (out : Except Error Bool) :

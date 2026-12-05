@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Languages.Starlark.Lists.GoSet.Runtime.Defs
 public import Silmaril.Languages.Starlark.Lists.GoSet.Operational.Defs
+public import Silmaril.Languages.Starlark.Lists.GoSet.Snapshot.Operational.Defs
 
 @[expose] public section
 
@@ -32,18 +33,6 @@ inductive Projects (heap : Heap) : Option Value → Except Error (List Value) �
   | items {kind : SourceKind} {address} {cell : Cell} {values} : heap[address]? = some cell → HasItems kind cell.contents values →
       Projects heap (some (kind.operand address)) (.ok values)
 
-inductive Unhashable : Value → Prop where
-  | list {address} : Unhashable (.list address)
-  | dict {address} : Unhashable (.dict address)
-  | set {address} : Unhashable (.set address)
-  | range {span} : Unhashable (.range span)
-
-inductive ChecksKey : Value → Except Error Unit → Prop where
-  | scalar {value} : ChecksKey (.scalar value) (.ok ())
-  | unhashable {key} : Unhashable key → ChecksKey key (.error (.unhashableKey key))
-  | excluded {key} : (∀ value, key ≠ .scalar value) → ¬Unhashable key →
-      ChecksKey key (.error (.setKeyProfile key))
-
 /-- Fuel is charged on reaching a nonempty spine, before checking the next
 key; no storage from a failed prefix is published. -/
 inductive Collects (heap : Heap) : Nat → List Value → Storage → Except Error Storage → Prop where
@@ -69,12 +58,6 @@ projection; a successful one supplies its exact reached state. -/
 inductive FromPrepared : Outcome (Option Value) → Outcome Value → Prop where
   | failed {error state} : FromPrepared (.error error state) (.error error state)
   | ready {operand state out} : Allocates state operand out → FromPrepared (.ok operand state) out
-
-inductive Observes (heap : Heap) (address : Address) : Except Error (List Value × Bool) → Prop where
-  | missing : heap[address]? = none → Observes heap address (.error (.danglingAddress address))
-  | wrong {cell : Cell} : heap[address]? = some cell → (∀ values, cell.contents ≠ .set values) →
-      Observes heap address (.error (.wrongCellKind address))
-  | live {values frozen} : heap[address]? = some ⟨.set values, frozen⟩ → Observes heap address (.ok (values, frozen))
 
 inductive Guards (state : State) (address : Address) : Outcome Unit → Prop where
   | fault {error} : Observes state.heap address (.error error) → Guards state address (.error error state)
