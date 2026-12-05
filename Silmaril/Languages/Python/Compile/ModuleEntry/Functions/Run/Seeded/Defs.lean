@@ -869,7 +869,8 @@ def CallContext.acceptsProtectedDiscard (context : CallContext) (closure : Funct
     | .error _ => false
 
 /-- Dispatch an already resolved flat call. Factory binding uses the current
-run's recorded descriptors and the bounded fixed integer argument profile. -/
+run's recorded descriptors, with bounded integers or a single exact `None`.
+The latter does not enter tuple, class or float result adapters. -/
 def invokeFlatCall (space : Namespace) (context : CallContext)
     (destination : Core.Module.Functions.Destination) (callee : Value) (arguments : List Value) :
     Except ModuleFailure CallObservation × Heap :=
@@ -894,7 +895,12 @@ def invokeFlatCall (space : Namespace) (context : CallContext)
           if context.acceptsPublishedCall closure operands.length then
             observeClassFactory space .instanceValue (ordinaryCall space context closure operands)
           else (.ok ⟨.error .unsupported, none⟩, context.heap)
-    | none => invokePublishedFloat space context closure values
+    | none =>
+      if context.acceptsFactory closure 1 then
+        match values with
+        | [.none] => observeFactory space (ordinaryCall space context closure [.literal .none])
+        | _ => invokePublishedFloat space context closure values
+      else invokePublishedFloat space context closure values
   | _, .linkedClass definition, values => invokeOrdinaryValue space context (.linkedClass definition) values
   | _, .linkedInstance instanceValue, values => invokeLinkedInstance space context instanceValue values
   | _, .boundMethod method, values => invokeOrdinaryValue space context (.boundMethod method) values

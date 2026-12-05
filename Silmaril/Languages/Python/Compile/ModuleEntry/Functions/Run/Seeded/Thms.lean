@@ -785,6 +785,18 @@ theorem factoryOperands_iff {values : List Value} {operands : List Core.Module.F
         operands = integers.map (fun value => .literal (.int value)) :=
   Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.factoryOperands_iff
 
+theorem invokeFlatCall_noneFactory (space : Namespace) (context : CallContext)
+    (closure : Function) (target : String) (checked : context.acceptsFactory closure 1 = true) :
+    invokeFlatCall space context (.bindGlobal target) (.function closure) [.none] =
+      observeFactory space (ordinaryCall space context closure [.literal .none]) := by
+  simp [invokeFlatCall, factoryOperands, factoryOperand, checked]
+
+theorem invokeFlatCall_noneFactory_refused (space : Namespace) (context : CallContext)
+    (closure : Function) (target : String) (denied : context.acceptsFactory closure 1 = false) :
+    invokeFlatCall space context (.bindGlobal target) (.function closure) [.none] =
+      (.ok ⟨.error .unsupported, none⟩, context.heap) := by
+  simp [invokeFlatCall, factoryOperands, factoryOperand, denied, invokePublishedFloat]
+
 theorem acceptsFactory_escaped {context : CallContext} {closure : Function} {arity : Nat}
     {definition : Core.Closure.Dispatch.Definition Core.Closure.Executor.Body closure.code.layout}
     (recorded : closure ∈ context.escaped)
