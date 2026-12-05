@@ -2650,10 +2650,17 @@ The continuation cannot jump back to its own label.
     For the coin theory the free order is strict
     ([`OrderedExample.not_flip_le_inl`](../../Silmaril/SSA/Isotope/LetIter/Categorical/Syntactic/AbortSequence/Ordered/Example/Thms.lean)).
     The composition and packing renamings need the theory to be closed under
-    pure substitution (`SubstClosed`). Open: the same iff for the locally small
-    `Type 1` class (`RepairedLocallySmallValidity`, which contains Kleisli
-    `SetM`). That needs the order and laws carried along the existing `ULift`
-    model lift, whose lemmas are private to their proof module.
+    pure substitution (`SubstClosed`).
+    The iff also holds for the locally small class with `Type 1` objects
+    (`Ordered.OrderedLocallySmallValidity`, which contains Kleisli `SetM`)
+    ([`refinement_iff_orderedLocallySmallValidity`](../../Silmaril/SSA/Isotope/LetIter/Categorical/Syntactic/AbortSequence/Ordered/LocallySmall/Thms.lean)).
+    The separating model is lifted along the existing `ULift` model lift.
+    The lift has the same homs, so the order is read directly on it.
+    Copairing and iteration differ from the original by the coproduct
+    comparison, and denotations by an isomorphic context comparison, so the
+    laws and the order on denotations are preserved. Only the completeness
+    statement is exported from the lift's proof module; its local instances
+    stay local.
     Consequently ([`Table.nativeAgree_iff_iterAbortEquiv`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/Positional/Iter/Validity/Thms.lean))
     two cyclic tables agree natively in every repaired-class model exactly
     when their compiled loops are LetIter abort-equivalent (an equational

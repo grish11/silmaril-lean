@@ -31,11 +31,8 @@ closed under pure typed substitution (`SubstClosed`):
 
 Scope:
 - The model class is the class of `RepairedCategoricalValidity`: objects and
-  homs in the signature universe. Transport to the locally small class with
-  `Type 1` objects (`RepairedLocallySmallValidity`, which contains the
-  Kleisli `SetM` model) needs the order and laws carried along the existing
-  `ULift` model lift of `abortEquiv_iff_repairedLocallySmallValidity`, whose
-  lemmas are private to their proof module. That transport is not done here.
+  homs in the signature universe. For the locally small class with `Type 1`
+  objects, see `refinement_iff_orderedLocallySmallValidity`.
 - Primitive theories must be closed under pure typed substitution. Without
   this, composition in the one-variable syntactic category, which renames
   variables, need not be monotone.
