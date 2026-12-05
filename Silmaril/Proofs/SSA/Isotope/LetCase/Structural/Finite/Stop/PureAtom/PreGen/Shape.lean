@@ -13,7 +13,7 @@ congruence at every purity test.
 
 public section
 
-namespace Silmaril.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreConstProofs
+namespace Silmaril.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreGenProofs
 
 open LocallyNameless (AbortEquiv AbortSequence Equiv HasType Refinement Tm TypedRelation
   TypedRenaming)
@@ -121,4 +121,4 @@ theorem refine_shape_ext_at (hQ : RenameStable Q) (X : Ty α) {n : Nat} {Γ : Bo
         (refine_rename_at hQ parts (BoundCtx.Renaming.underTwoBinders Γ _ _ _))).trans
         (refine_allTrue hS (pair_replay du).symm))
 
-end Silmaril.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreConstProofs
+end Silmaril.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreGenProofs

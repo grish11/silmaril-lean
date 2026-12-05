@@ -1,59 +1,60 @@
 module
 
-public import Silmaril.SSA.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreConst.Defs
+public import Silmaril.SSA.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreGen.Defs
 public import Silmaril.Proofs.SSA.Isotope.LetCase.Structural.Finite.Stop.PureAtom.Mixed.Model
 public import Silmaril.SSA.Isotope.LetIter.Categorical.Kleisli.Thms
 
 /-! # Proofs: runs of the ordered code model
 
-- constants are the only declared-pure primitives, and the model interprets
-  each as a pure map (`ocodeModel_respectsPure`), so repaired equations at
+- pure generators are the only declared-pure primitives, and the model
+  interprets each as a pure map (`ocodeModel_respectsPure`), so repaired equations at
   purity test `false` are sound (`ocrun_of_abortEquiv`);
 - symbolic values `Free` run purely to their code value (`ocrun_free`): a
-  constant node is answered by its own code and is neither pending nor logged;
+  generator node is answered by its application code on the argument's code
+  and is neither pending nor logged;
 - renaming reads the environment back, and a shape's opening runs the body at
   the shape's value (`ocrun_open`).
 -/
 
 public section
 
-namespace Silmaril.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreConstProofs
+namespace Silmaril.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreGenProofs
 
 open LocallyNameless (AbortEquiv Derivation Equiv HasType Refinement Tm)
 open Reply (Γ₀)
 open Silmaril.Isotope.Semantics (BoundEnv)
 open Silmaril.Semantics.NondeterministicTrace (Tagged)
-open PreConst (CSig ocodeModel ocrun)
+open PreGen (GSig ocodeModel ocrun)
 open PureAtomProofs (free_pure pureValue_some projVal)
 
 set_option backward.isDefEq.respectTransparency false
 
-variable {C : Type} {α : Type} {cty : C → α} {K : Type} {P : K → Type} {src trg : K → Ty α}
+variable {G : Type} {α : Type} {gsrc : G → Ty α} {gty : G → α} {K : Type} {P : K → Type} {src trg : K → Ty α}
   [∀ k, Preorder (P k)]
 
-local notation "Σ'" => CSig C cty K P src trg
-local notation "M" => ocodeModel (C := C) (cty := cty) (K := K) (P := P) (src := src) (trg := trg)
+local notation "Σ'" => GSig G gsrc gty K P src trg
+local notation "M" => ocodeModel (G := G) (gsrc := gsrc) (gty := gty) (K := K) (P := P) (src := src) (trg := trg)
 
 omit [∀ k, Preorder (P k)] in
-theorem prim_not_pure (k : K) (p : P k) : ¬ IsPure false (CSig.prim k p : Σ') := by
+theorem prim_not_pure (k : K) (p : P k) : ¬ IsPure false (GSig.prim k p : Σ') := by
   intro h
   cases h
 
 omit [∀ k, Preorder (P k)] in
-theorem pure_const {f : Σ'} (hf : IsPure false f) : ∃ c, f = .const c := by
+theorem pure_gen {f : Σ'} (hf : IsPure false f) : ∃ c, f = .gen c := by
   cases f with
-  | const c => exact ⟨c, rfl⟩
+  | gen c => exact ⟨c, rfl⟩
   | prim k p => exact (prim_not_pure k p hf).elim
 
-theorem eval_const (c : C) (x : CVal α Σ' (instrSrc (τ := Ty α) (CSig.const c : Σ'))) :
-    Isotope.Semantics.InstructionModel.eval M (.const c) x = pure (show Code Σ' from Code.app (.const c) (encode x)) :=
+theorem eval_gen (g : G) (x : CVal α Σ' (instrSrc (τ := Ty α) (GSig.gen g : Σ'))) :
+    Isotope.Semantics.InstructionModel.eval M (.gen g) x = pure (show Code Σ' from Code.app (.gen g) (encode x)) :=
   rfl
 
 theorem ocodeModel_respectsPure :
     Isotope.Semantics.InstructionModel.RespectsPure (ε := Bool) M := by
   intro f h
   cases f with
-  | const c => exact ⟨fun x => show Code Σ' from Code.app (.const c) (encode x), fun _ => rfl⟩
+  | gen c => exact ⟨fun x => show Code Σ' from Code.app (.gen c) (encode x), fun _ => rfl⟩
   | prim k p => exact (prim_not_pure k p h).elim
 
 /-- Repaired equations at purity test `false` are sound in the ordered code model. -/
@@ -96,7 +97,7 @@ theorem ocrun_proj {T : Ty α} {a : α} (p : LeafPath T a) {t : Tm Empty Σ' n}
     rw [h, pure_bind]
     rfl
 
-/-- **Constants are central pure values**: symbolic values run purely to their
+/-- **Pure generators give central pure values**: symbolic values run purely to their
 code value. -/
 theorem ocrun_free {A : Ty α} (v : Free Σ' false Δ A) (ρ : BoundEnv (CVal α Σ') Δ) :
     ocrun v.derivation ρ = pure (v.eval ρ) := by
@@ -123,8 +124,8 @@ theorem ocrun_free {A : Ty α} (v : Free Σ' false Δ A) (ρ : BoundEnv (CVal α
       rw [ih, pure_bind]
       cases f with
       | prim k q => exact (prim_not_pure k q hf).elim
-      | const c =>
-        have hv : some (show Code Σ' from Code.app (.const c) (encode (x.eval ρ))) = some V := hV
+      | gen c =>
+        have hv : some (show Code Σ' from Code.app (.gen c) (encode (x.eval ρ))) = some V := hV
         rw [← Option.some.inj hv]
         rfl
     exact (ocrun_proj p _ ρ hop).trans (congrArg pure (hproj a p))
@@ -262,4 +263,4 @@ theorem ocrun_open {n : Nat} {Δ : BoundCtx (Ty α) n} {R D : Ty α} (s : Shape 
 
 end Rename
 
-end Silmaril.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreConstProofs
+end Silmaril.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreGenProofs

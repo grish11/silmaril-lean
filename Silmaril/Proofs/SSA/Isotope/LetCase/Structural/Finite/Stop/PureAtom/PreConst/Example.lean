@@ -2,7 +2,7 @@ module
 
 public import Silmaril.SSA.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreConst.Example.Defs
 public import Silmaril.SSA.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreConst.Thms
-public import Silmaril.Proofs.SSA.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreConst.Reflect
+public import Silmaril.Proofs.SSA.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreGen.Reflect
 
 /-! # Proofs: two typed constants feeding a two-level primitive -/
 
@@ -15,7 +15,7 @@ open Reply (Γ₀)
 open Silmaril.Isotope.Semantics (BoundEnv)
 open Silmaril.Semantics.NondeterministicTrace (Tagged)
 open PreConst (CSig ocodeModel ocrun constTheory)
-open PreConstProofs (mem_oeval oeval_error)
+open PreGenProofs (mem_oeval oeval_error)
 open MixedProofs (mem_pending mem_pure)
 
 set_option backward.isDefEq.respectTransparency false
@@ -56,10 +56,10 @@ theorem call_tag {l l' : Lv} {c c' : Lit}
   rw [call_run] at hm
   obtain ⟨_, p, hp, hcall⟩ := oeval_error hm
   obtain ⟨hf, hx⟩ := CCall.mk.inj hcall
-  obtain ⟨-, hlp⟩ := CSig.prim.inj hf
+  obtain ⟨-, hlp⟩ := PreGen.GSig.prim.inj hf
   obtain rfl := eq_of_heq hlp
   obtain ⟨hc, -⟩ := Code.app.inj (eq_of_heq hx)
-  exact ⟨hp, CSig.const.inj hc⟩
+  exact ⟨hp, PreGen.GSig.gen.inj hc⟩
 
 theorem lit_distinct_proof : ¬ Refinement false Γ₀ Q .nil (lit .zero) (lit .one) (Ty.base ()) := by
   intro h
@@ -67,6 +67,6 @@ theorem lit_distinct_proof : ¬ Refinement false Γ₀ Q .nil (lit .zero) (lit .
   rw [lit_run_proof, lit_run_proof] at sub
   have hm := sub (mem_pure.mpr ⟨rfl, rfl⟩)
   obtain ⟨hc, -⟩ := Code.app.inj (Except.ok.inj (mem_pure.mp hm).1)
-  cases CSig.const.inj hc
+  cases PreGen.GSig.gen.inj hc
 
 end Silmaril.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreConstExample
