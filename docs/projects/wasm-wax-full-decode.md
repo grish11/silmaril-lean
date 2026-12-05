@@ -339,10 +339,27 @@ Three ingredients appear in the statements:
 The section framing above these payloads is proved by `splitModule_write`
 (`Sections.Thms`). The proofs use only `propext`, `Classical.choice` and `Quot.sound`.
 
-**Not proved yet.** These are checked by tests, not proved:
+**Module level (proved).** `decodeModule_outputBytes` gives module readback, scoped to outputs without metadata and import groups. If `outputBytes o = .ok b`, `Fits.module o.payload`, `o.metadata = {}` and `o.encoding.importGroups = []`, then `decodeModule b = .ok d` with:
+- `d.output.payload = o.payload` with type names erased (`Norm.recType`);
+- empty metadata;
+- encoding `{ importGroups := [], labelNames := true }`;
+- empty `outside`, `normalized` and `extras`.
 
-- Decoding with a hint table: the step from byte offsets to `hinted` nodes. The ordinal side is proved by `detach_attach`.
-- The whole-module composition: the section walk of `decodeModule`, its `Acc` steps and `runPayload`, the import grouping of `importEntries`, the `name`, `target_features` and `metadata.code.*` sections, and `decodeBodies` as a loop.
+`Fits.module` (in `Readback.Defs`) collects the per-section bounds and `functions.length = code.length`. The section and body sizes come from writer success.
+
+**Metadata pieces (proved separately).** These are not yet composed into the module theorem:
+- **Hint offsets:** `exprOf_attachHints` and `detach_exprOf_attachHints` decode against the writer's own hint table.
+- **Import grouping:** `importEntries_flatMap`, `importEntries_groups`, `importEntries_encoding`, `importEntries_fits` and `rb_importEntries`. These need the groups to be non-empty and not to run past the imports.
+- **`target_features`:** `rb_targetFeatures`.
+- **`name`:** `readNameData_namePayload`. Whenever the writer succeeds, the reader reports no issues and returns `Norm.names`.
+
+**Not proved yet:**
+- **The module theorem with metadata and import groups:**
+  - the custom-section walk;
+  - `placementIssues` at the writer's metadata positions;
+  - decoding the hint tables read back from `metadata.code.*` (offsets per function), and `HintTable.read`;
+  - the conclusion `d.output = norm o` with `Norm.metadata` and `Norm.encoding`.
+- **Several `hinted` wrappers on one instruction:** not covered, since `attachHints` never produces them.
 
 **Hypotheses.** `Fits.instr` collects the writer's acceptance conditions:
 

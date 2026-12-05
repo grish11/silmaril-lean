@@ -6,6 +6,8 @@ import Silmaril.Proofs.Wasm.Wax.Full.Compile.Binary.Decode.Readback.Join
 import Silmaril.Proofs.Wasm.Wax.Full.Compile.Binary.Decode.Readback.InstrAll
 import Silmaril.Proofs.Wasm.Wax.Full.Compile.Binary.Decode.Readback.Hints
 import Silmaril.Proofs.Wasm.Wax.Full.Compile.Binary.Decode.Readback.Sections
+import Silmaril.Proofs.Wasm.Wax.Full.Compile.Binary.Decode.Readback.ModuleRoundtrip
+import Silmaril.Proofs.Wasm.Wax.Full.Compile.Binary.Decode.Readback.Metadata
 
 public section
 
@@ -251,6 +253,87 @@ theorem rb_codeBody (c : Target.Code) (hn : c.locals.length ≤ maxLocals)
       ∀ origin, exprOf ((⟨o.bytes⟩ : ByteArray).extract u o.bytes.size) #[] origin = .ok c.body :=
   Proofs.Wasm.Wax.Full.Compile.Binary.Decode.rb_codeBody c hn hl hb
 
+/-! ## Whole modules (first scope) -/
+
+/-- **Module readback, without metadata or import groups.** If the writer's bytes for an
+output exist, and its payload satisfies `Fits.module`, has no metadata and writes every
+import alone, then `decodeModule` reads the bytes back to the same payload (type names
+erased), empty metadata, the decoder's default encoding, and no normalization, nothing
+outside the shape and no kept-aside sections. -/
+theorem decodeModule_outputBytes (o : Target.Output) (hf : Fits.module o.payload)
+    (hmd : o.metadata = {}) (hg : o.encoding.importGroups = []) {b : ByteArray}
+    (hb : Binary.outputBytes o = .ok b) :
+    ∃ d, decodeModule b = .ok d ∧
+      d.output.payload = { o.payload with types := o.payload.types.map Norm.recType } ∧
+      d.output.metadata = {} ∧ d.output.encoding = { importGroups := [], labelNames := true } ∧
+      d.outside = [] ∧ d.normalized = [] ∧ d.extras = [] :=
+  Proofs.Wasm.Wax.Full.Compile.Binary.Decode.decodeModule_outputBytes o hf hmd hg hb
+
 end
+
+
+/-! ## Metadata the writer derives
+
+8. **Import grouping:** a successful `Binary.importEntries gs is` run gives entries that
+   flatten back to `is`, whose decoder groups are `Norm.groups` of the groups the writer
+   used (`Norm.encoding`'s, without the erasure of an all-single grouping), that satisfy
+   `Fits.importEntry`, and that the import-section reader takes back.
+9. **`target_features`:** the writer's feature vector is read back.
+10. **`name`:** whenever the writer's `name` payload succeeds, `Binary.Names.readNameData`
+   reads it with no issues, and `namesOf` gives `Norm.names`. -/
+
+theorem importEntries_flatMap {gs : List Target.ImportGroup} {is : List Target.Import}
+    {es : List Binary.ImportEntry} {s s' : Out}
+    (h : (Binary.importEntries gs is).run s = .ok (es, s')) : es.flatMap entryImports = is :=
+  Proofs.Wasm.Wax.Full.Compile.Binary.Decode.importEntries_flatMap h
+
+/-- When the groups are nonempty and cover at most the imports, the decoder's groups of the
+written entries are `Norm.groups is.length gs`. -/
+theorem importEntries_groups {gs : List Target.ImportGroup} {is : List Target.Import}
+    {es : List Binary.ImportEntry} {s s' : Out}
+    (h : (Binary.importEntries gs is).run s = .ok (es, s'))
+    (hpos : ∀ g ∈ gs, groupSize g ≠ 0) (hcov : (gs.map groupSize).sum ≤ is.length) :
+    es.map Norm.importGroup = Norm.groups is.length gs :=
+  Proofs.Wasm.Wax.Full.Compile.Binary.Decode.importEntries_groups h hpos hcov
+
+theorem importEntries_encoding {gs : List Target.ImportGroup} {is : List Target.Import}
+    {es : List Binary.ImportEntry} {s s' : Out}
+    (h : (Binary.importEntries gs is).run s = .ok (es, s'))
+    (hpos : ∀ g ∈ gs, groupSize g ≠ 0) (hcov : (gs.map groupSize).sum ≤ is.length)
+    (labels : Bool) :
+    (Norm.encoding is.length { importGroups := gs, labelNames := labels }).importGroups =
+      if (es.map Norm.importGroup).all (· == .single) then [] else es.map Norm.importGroup :=
+  Proofs.Wasm.Wax.Full.Compile.Binary.Decode.importEntries_encoding h hpos hcov labels
+
+/-- Every written entry fits, including the `0x7F` side condition: the writer turns a group
+of two or more imports that share one description into `0x7E`. -/
+theorem importEntries_fits {gs : List Target.ImportGroup} {is : List Target.Import}
+    {es : List Binary.ImportEntry} {s s' : Out}
+    (h : (Binary.importEntries gs is).run s = .ok (es, s'))
+    (hl : is.length < 2 ^ 32) (hf : ∀ i ∈ is, ImportFits i) : ∀ e ∈ es, Fits.importEntry e :=
+  Proofs.Wasm.Wax.Full.Compile.Binary.Decode.importEntries_fits h hl hf
+
+theorem rb_importEntries {gs : List Target.ImportGroup} {is : List Target.Import}
+    {es : List Binary.ImportEntry} {s s' : Out}
+    (h : (Binary.importEntries gs is).run s = .ok (es, s'))
+    (hl : is.length < 2 ^ 32) (hf : ∀ i ∈ is, ImportFits i) :
+    ∃ bs, Emits (Binary.vec Binary.importEntry es) bs ∧
+      Reads (vec importEntry "import") bs
+        (es.map fun e => (some (entryImports e, Norm.importGroup e), [], [])) :=
+  Proofs.Wasm.Wax.Full.Compile.Binary.Decode.rb_importEntries h hl hf
+
+theorem rb_targetFeatures (fs : List (UInt8 × String)) (hl : fs.length < 2 ^ 32)
+    (h : ∀ p ∈ fs, p.2.utf8ByteSize < 2 ^ 32) :
+    ∃ bs, Emits (Binary.vec (fun (p, n) => do Binary.bytes [p]; Binary.name n) fs) bs ∧
+      Reads (vec (do
+        let b ← readByte "feature prefix"
+        return (b.toUInt8, ← name)) "feature") bs fs :=
+  Proofs.Wasm.Wax.Full.Compile.Binary.Decode.rb_targetFeatures fs hl h
+
+theorem readNameData_namePayload {n : Target.Names} {labels : Bool} {o : Out}
+    (h : Binary.run (namePayload n labels) = .ok o) :
+    ∃ r, Binary.Names.readNameData ⟨o.bytes.toList.toArray⟩ = .ok r ∧ r.issues = [] ∧
+      namesOf r.names = Norm.names n labels :=
+  Proofs.Wasm.Wax.Full.Compile.Binary.Decode.NamePayload.readNameData_namePayload h
 
 end Silmaril.Wasm.Wax.Full.Binary.Decode

@@ -326,4 +326,67 @@ def Fits.data (d : Target.Data) : Prop :=
   d.init.size < 2 ^ 32 ∧ d.mode ≠ .declare ∧
     ∀ m off, d.mode = .active m off → m < 2 ^ 32 ∧ Fits.instrs off
 
+/-! ## Modules -/
+
+/-- The bounds under which the module writer's output is read back by `decodeModule`:
+the per-section bounds of the readback laws (`Readback.Defs`), and the structural facts
+the decoder checks. -/
+structure Fits.module (m : Target.Module) : Prop where
+  types_len : m.types.length < 2 ^ 32
+  types : ∀ t ∈ m.types, Fits.recType t
+  imports_len : m.imports.length < 2 ^ 32
+  imports : ∀ i ∈ m.imports, Fits.importEntry (.single i)
+  functions_len : m.functions.length < 2 ^ 32
+  functions : ∀ f ∈ m.functions, f < 2 ^ 32
+  tables_len : m.tables.length < 2 ^ 32
+  tables : ∀ t ∈ m.tables, Fits.table t
+  memories_len : m.memories.length < 2 ^ 32
+  memories : ∀ l ∈ m.memories, Fits.limits true l
+  tags_len : m.tags.length < 2 ^ 32
+  tags : ∀ t ∈ m.tags, t < 2 ^ 32
+  globals_len : m.globals.length < 2 ^ 32
+  globals : ∀ g ∈ m.globals, Fits.globalType g.type ∧ Fits.instrs g.init
+  exports_len : m.exports.length < 2 ^ 32
+  exports : ∀ e ∈ m.exports, e.name.utf8ByteSize < 2 ^ 32 ∧ e.index < 2 ^ 32
+  start : ∀ s, m.start = some s → s < 2 ^ 32
+  elem_len : m.elem.length < 2 ^ 32
+  elem : ∀ e ∈ m.elem, Fits.elem e
+  data_len : m.data.length < 2 ^ 32
+  /-- Includes that no data segment is declarative (`Fits.data`). -/
+  data : ∀ d ∈ m.data, Fits.data d
+  code_len : m.code.length < 2 ^ 32
+  code : ∀ c ∈ m.code, c.locals.length ≤ maxLocals ∧ (∀ v ∈ c.locals, Fits.valType v) ∧
+    Fits.instrs c.body
+  /-- The function and code sections have the same number of entries. -/
+  functions_code : m.functions.length = m.code.length
+
+/-! ## Metadata the writer derives -/
+
+/-- The number of imports a group of `Encoding.importGroups` covers. -/
+def groupSize : Target.ImportGroup → Nat
+  | .single => 1
+  | .byModule n | .byModuleAndDesc n => n
+
+/-- The bounds of one import: `u32` name sizes and a description that fits. -/
+def ImportFits (i : Target.Import) : Prop :=
+  i.module.utf8ByteSize < 2 ^ 32 ∧ i.name.utf8ByteSize < 2 ^ 32 ∧ Fits.importDesc i.desc
+
+/-- The payload of the writer's `name` section: `Binary.nameSection` runs this in a
+sub-buffer and frames it as the `name` custom section, unless it is empty. -/
+def namePayload (n : Target.Names) (labels : Bool) : Enc Unit := do
+  if let some m := n.module then
+    let s ← Binary.sub (Binary.name m)
+    Binary.byte 0x00; Binary.u32 s.bytes.size "subsection size"; Binary.bytes s.bytes.toList
+  Binary.nameSubsection 0x01 n.functions
+  Binary.indirectNameSubsection 0x02 n.locals
+  if labels then Binary.indirectNameSubsection 0x03 n.labels
+  Binary.nameSubsection 0x04 n.types
+  Binary.nameSubsection 0x05 n.tables
+  Binary.nameSubsection 0x06 n.memories
+  Binary.nameSubsection 0x07 n.globals
+  Binary.nameSubsection 0x08 n.elem
+  Binary.nameSubsection 0x09 n.data
+  Binary.indirectNameSubsection 0x0A n.fields
+  Binary.nameSubsection 0x0B n.tags
+
 end Silmaril.Wasm.Wax.Full.Binary.Decode
