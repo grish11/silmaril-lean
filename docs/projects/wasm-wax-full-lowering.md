@@ -689,21 +689,23 @@ The full compiler does the same for module-level and statement-level conditional
 
   With the plan, the code outside branches is typed in the environment of the primary
   run's selection (the declarations of the branches run 0 selects), and each branch in
-  its owner run's. Globals are the exception, and a **known limitation**: they keep the
-  running list, and after a conditional only the current run's side adds its globals.
-  Rolling globals are not replayed per owner run, branch imports of globals included.
-  Two observed cases end as unsupported, not as different output:
-  - a global imported in an else-branch is missing from that branch's running list, so
-    the combined lowering fails;
-  - globals of different reference types per branch, used under a later guard, are
-    typed with the then-branch's and refused by the commutation guard (upstream gives
-    the owner's `eqref`).
+  its owner run's. **Owner globals**: every global is recorded with the field-level
+  branches enclosing it (`FieldState.defined`, `FieldCtx.path`). In a scope whose run
+  has selection σ, the visible globals are σ's imported globals followed by the globals
+  defined so far on branches σ takes (`ownerGlobals`). The enclosing run's running list
+  is not used, and after a conditional the list is recomputed for the current run's
+  selection. Against `wax` v0.3.0, this turns three fixtures that were unsupported into
+  comparisons, with upstream's tokens in order:
+  - `global_import`: a global imported in an else-branch;
+  - `global_select`: reference-typed globals per branch, used under a later guard;
+  - `global_inferred`: globals inferred as `i32` and `f64`, each used under a guard its
+    owner selects.
 
-  An owner-global differential regression, and replaying globals per owner, are a
-  separate follow-up; nothing here claims to handle them. As of the `Body` slice below, a
-  global imported in a branch the primary run does not select (`gi`) is one such case:
-  before the owner plan, the heuristic path accepted it with the reference's output; now
-  it is unsupported. `Pipeline.ownerScopes?` uses the plan only where it is modelled:
+  Still **not replayed** per owner run: the enclosing function's operand stack, locals
+  and definite-initialization state for statement-level branches, which keep the
+  function's own. Statement-level branches also keep the function's globals.
+
+  `Pipeline.ownerScopes?` uses the plan only where it is modelled:
   every variable boolean, conditionals only at field level, in function bodies and in
   global initializers (`condsInOtherInitializers` excludes tables, segments and memory
   data), and Phase A within the 4096-run limit. A planned module needs no
@@ -752,10 +754,7 @@ The full compiler does the same for module-level and statement-level conditional
   - different stack heights (`height`, pinned unsupported);
   - conditionals in other initializers;
   - string and version variables;
-  - rolling globals (above). `cond/owner/global_import.wax` (`gi`), a global imported in
-    an else-branch, is a reproducible checked gap: `stitch.py` pins its exact
-    unsupported line while the reference accepts. It is carried by the owner-globals
-    follow-up;
+  - the shared stack and local state of statement branches (above);
   - an exact diagnostic path for upstream's stitched-output rejections (`fn_sig`,
     `glob`, pinned gaps).
 
@@ -945,7 +944,7 @@ These forms are reported as unsupported, never approximated:
   type-checked (below; observed with contradictory guards).
 
 **Stitched selection against specialization** (`tests/wax-full/text/stitch.py`, run by
-`make check` with the pinned reference and `wasm-tools`). It runs seventeen small
+`make check` with the pinned reference and `wasm-tools`). It runs nineteen small
 fixtures in `tests/wax-full/text/cond/owner/` with boolean guards. For every full
 assignment ρ, the script resolves each compiler's guarded Wax WAT under ρ (expanding
 type aliases, as `--desugar` does) and normalizes it through
@@ -978,21 +977,21 @@ A fake `wasm-tools` checks that a successful but empty or whitespace-only
 `wasm-tools print` is a normalization failure. These tests need no pinned binary.
 Where the pinned `wasm-tools` is fetched, a real normalization error (an invalid
 module) is checked too. The results:
-- **The reference commutes on all 36 assignments** of the fifteen fixtures it accepts
+- **The reference commutes on all 40 assignments** of the seventeen fixtures it accepts
   without `-D`: its stitched output, resolved, equals its `-D` compile. This is an
   observation on these fixtures, not a property of Wax or of upstream in general. `REFERENCE_NONCOMMUTING`, where a non-commuting
   pair would be listed with its reason, is empty, and the script fails on an unlisted or
   stale entry.
 - **Wherever both accept without `-D`, the candidate's resolved stitched output equals
-  the reference's** in every assignment (33 comparisons), and every `-D` output is
+  the reference's** in every assignment (39 comparisons), and every `-D` output is
   equal. The unresolved Wax WAT itself has the reference's (`--unfold`) token sequence,
-  in order, for all thirteen fixtures both accept without `-D`. The scan must consume the
+  in order, for all sixteen fixtures both accept without `-D`. The scan must consume the
   whole output: a character no token matches (a stray `;`) fails instead of being
   skipped. The scanner is fixture-scoped, and block comments `(; ;)` are not supported. That includes the dead
   branches no resolved configuration shows. A difference fails unless pinned in
   `UNRESOLVED_TOKEN_EXCEPTIONS`, which is empty.
-- **Two fixtures are pinned as exact unsupported**, the reference accepting: different
-  stack heights, and an imported global in a branch (the owner-globals gap). The owner plan's `Body` items made correlated siblings and the inner
+- **One fixture is pinned as exact unsupported**, the reference accepting: different
+  stack heights. The owner-globals change made the imported-global gap a comparison. The owner plan's `Body` items made correlated siblings and the inner
   branch comparisons. The field-level owner plan earlier did the same for a separate
   guarded use, an
   inconsistent then-branch, the subtype case and an import branch comparisons. Two
