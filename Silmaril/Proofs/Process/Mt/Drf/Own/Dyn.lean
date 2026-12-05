@@ -73,6 +73,52 @@ theorem fin_sync (H : DDisc U P base C0 own) {A A' : MtCfg U.St γ sc.S}
 
 end
 
+/-! ## Commutation of TSO memory steps -/
+
+section
+variable {s : TsoS} {t u w : Nat} {e e' : BufEntry} {L L' W : List BufEntry}
+
+theorem silent_flushAt (h : s.buf t = e :: L) : tso.silent s (flushAt s t e L) := ⟨t, e, L, h, rfl⟩
+
+theorem view_flushAt_self (h : s.buf t = e :: L) : tso.view (flushAt s t e L) t = tso.view s t := by
+  show overlay _ (upd s.buf t L t) = overlay s.mem (s.buf t)
+  rw [upd_self, h]; rfl
+
+theorem view_flushAt_other (hut : u ≠ t) {a : Nat} (ha : ¬ EntCovers e a) :
+    (tso.view (flushAt s u e L) t).bytes[a]? = (tso.view s t).bytes[a]? := by
+  show (overlay _ (upd s.buf u L t)).bytes[a]? = (overlay s.mem (s.buf t)).bytes[a]?
+  rw [upd_ne (Ne.symm hut)]
+  exact overlay_congr (.inl (install_out ha))
+
+theorem view_flushAt_regions : (tso.view (flushAt s u e L) t).regions = (tso.view s t).regions := by
+  show (overlay _ _).regions = (overlay _ _).regions
+  rw [overlay_regions, overlay_regions]; rfl
+
+theorem flushAt_buf_ne (h : w ≠ u) : (flushAt s u e L).buf w = s.buf w := upd_ne h
+
+theorem upd_comm {α : Type} (f : Nat → α) (h : u ≠ w) (x y : α) :
+    upd (upd f u x) w y = upd (upd f w y) u x := by
+  funext v; simp only [upd]; split <;> split <;> simp_all
+
+theorem flushAt_comm (h : u ≠ w) (hd : ∀ a, EntCovers e a → ¬ EntCovers e' a) :
+    flushAt (flushAt s u e L) w e' L' = flushAt (flushAt s w e' L') u e L := by
+  simp only [flushAt, TsoS.mk.injEq]
+  refine ⟨?_, upd_comm _ h _ _⟩
+  congr 1
+  apply Std.ExtHashMap.ext_getElem?
+  intro a
+  by_cases ha : EntCovers e' a
+  · rw [install_congr (b' := s.mem.bytes) (.inr ha), install_out (fun h' => hd a h' ha)]
+  · rw [install_out ha, install_congr (b' := s.mem.bytes) (.inl (install_out ha))]
+
+theorem append_flushAt_comm (h : t ≠ u) :
+    flushAt { s with buf := upd s.buf t (s.buf t ++ W) } u e L =
+      { flushAt s u e L with buf := upd (flushAt s u e L).buf t ((flushAt s u e L).buf t ++ W) } := by
+  simp only [flushAt, TsoS.mk.injEq, true_and]
+  rw [upd_ne h, upd_comm _ h]
+
+end
+
 /-! ## The backward simulation -/
 
 section

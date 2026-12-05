@@ -11,8 +11,8 @@ PROVED (standard axioms; proofs in `Silmaril/Proofs/Process/Mt/Drf/Own/Dyn.lean`
 user ISA `U`, primitive table `P`, base relation `base`, start `C0` and configuration-dependent
 ownership `own` with `DDisc U P base C0 own`:
 
-* **`step_match_dyn`**: `DAbs own` is a backward simulation of `MtStep U tso` by
-  `MtStep U sc` from SC-reachable configurations: a flush is matched by no SC step, every other
+* **`step_match_dyn`**: `DAbs own` is a backward simulation of `MtStep U tso`
+  by `MtStep U sc` from SC-reachable configurations: a flush is matched by no SC step, every other
   step by exactly one. Ownership may move between threads at any SC step, as long as it leaves a
   thread only at that thread's synchronising steps (`DDisc.keep`, `DDisc.plain`); the moved
   bytes are then not in the old owner's buffer, which a synchronising step needs drained;
@@ -22,6 +22,10 @@ ownership `own` with `DDisc U P base C0 own`:
 * `fault_match_dyn`, `tso_safe_dyn`, `reflects_dyn`: synchronised faults (`SyncFault`) are
   reflected; full TSO faults of undrained callers are not claimed (as in `Drf/Own`);
 * `disc_dyn`: `Drf/Own`'s static fragment is the constant case.
+
+Toward the general reordering proof (structural facts of `tso`, no ISA hypotheses):
+`view_flushAt_self`, `view_flushAt_other`, `view_flushAt_regions`, `flushAt_comm`,
+`append_flushAt_comm`.
 
 Nothing is claimed about progress. `Drf/Own/Dyn/Example` runs an actual two-thread transfer.
 -/
@@ -85,5 +89,38 @@ theorem tso_safe_dyn (H : DDisc U P base C0 own)
 /-- The static fragment is the constant case. -/
 theorem disc_dyn {o : Owner} (H : Disc U P base C0 o) : DDisc U P base C0 (fun _ => o) :=
   Silmaril.Proofs.Process.Mt.Own.disc_dyn H
+
+/-! ## Commutation of TSO memory steps -/
+
+section
+variable {s : TsoS} {t u w : Nat} {e e' : BufEntry} {L L' W : List BufEntry}
+
+theorem silent_flushAt (h : s.buf t = e :: L) : tso.silent s (flushAt s t e L) :=
+  Silmaril.Proofs.Process.Mt.Own.silent_flushAt h
+
+/-- Flushing its own oldest entry does not change a thread's view. -/
+theorem view_flushAt_self (h : s.buf t = e :: L) : tso.view (flushAt s t e L) t = tso.view s t :=
+  Silmaril.Proofs.Process.Mt.Own.view_flushAt_self h
+
+/-- Flushing another thread's entry changes a view only on that entry's bytes. -/
+theorem view_flushAt_other (hut : u ≠ t) {a : Nat} (ha : ¬ EntCovers e a) :
+    (tso.view (flushAt s u e L) t).bytes[a]? = (tso.view s t).bytes[a]? :=
+  Silmaril.Proofs.Process.Mt.Own.view_flushAt_other hut ha
+
+theorem view_flushAt_regions : (tso.view (flushAt s u e L) t).regions = (tso.view s t).regions :=
+  Silmaril.Proofs.Process.Mt.Own.view_flushAt_regions
+
+/-- Flushes of different threads on disjoint bytes commute. -/
+theorem flushAt_comm (h : u ≠ w) (hd : ∀ a, EntCovers e a → ¬ EntCovers e' a) :
+    flushAt (flushAt s u e L) w e' L' = flushAt (flushAt s w e' L') u e L :=
+  Silmaril.Proofs.Process.Mt.Own.flushAt_comm h hd
+
+/-- A flush commutes with another thread's buffered commit. -/
+theorem append_flushAt_comm (h : t ≠ u) :
+    flushAt { s with buf := upd s.buf t (s.buf t ++ W) } u e L =
+      { flushAt s u e L with buf := upd (flushAt s u e L).buf t ((flushAt s u e L).buf t ++ W) } :=
+  Silmaril.Proofs.Process.Mt.Own.append_flushAt_comm h
+
+end
 
 end Silmaril.Process.Mt.Own

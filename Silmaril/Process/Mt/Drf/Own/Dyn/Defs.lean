@@ -37,6 +37,15 @@ exited threads and fresh `clone` children have empty buffers).
 concerns of `Drf/Own` kept apart: drained endpoints are recovered (`drfSc_dyn`), drained
 observations transfer (`obs_recover_dyn`), synchronised faults (`SyncFault`) are reflected
 (`fault_match_dyn`), and nothing is said about progress.
+
+## Toward reordering
+
+`Drf/Own/Dyn/Thms` also records the structural commutation facts of `tso` that a first-race
+reordering argument for `Task.drfScSync` (`Drf/Sync`) rearranges runs with: flushing one's own
+oldest entry does not change one's view (`view_flushAt_self`); flushing another thread's entry
+changes a view only on that entry's bytes (`view_flushAt_other`); flushes of different threads
+on disjoint bytes commute (`flushAt_comm`); a flush commutes with another thread's buffered
+commit (`append_flushAt_comm`).
 -/
 
 @[expose] public section
@@ -47,6 +56,14 @@ open Silmaril.Process.Mt
 open Silmaril.X86.MemEvent (Event writeSet)
 
 variable {γ : Type}
+
+/-- The bytes a pending entry covers. -/
+def EntCovers (e : BufEntry) (a : Nat) : Prop := e.1 ≤ a ∧ a < e.1 + e.2.length
+
+/-- Flush thread `t`'s oldest pending entry `e` (its buffer `e :: rest`), leaving `rest`: the
+state a `tso.silent` step reaches. -/
+def flushAt (s : TsoS) (t : Nat) (e : BufEntry) (rest : List BufEntry) : TsoS :=
+  ⟨{ s.mem with bytes := Memory.install s.mem.bytes e.1 e.2 }, upd s.buf t rest⟩
 
 /-- Every thread with pending writes is running. -/
 def BufRun {σ : Type} (c : MtCfg σ γ tso.S) : Prop :=
