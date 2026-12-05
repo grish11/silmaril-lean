@@ -1069,7 +1069,7 @@ example (base : ClassReference) (catches : Bool) (late : Class.Assignments prote
 
 private def ineligibleNativeBases : List (ClassReference × String) :=
   [(.generator, "generator"), (.builtinFunction, "builtin_function_or_method"),
-    (.traceback, "traceback"), (.code, "code"), (.frame, "frame"), (.method, "method")]
+    (.traceback, "traceback"), (.code, "code"), (.frame, "frame"), (.method, "method"), (.slice, "slice")]
 
 #guard ineligibleNativeBases.all fun (base, name) =>
   match runPrefixWith ∅ protectedLocalGlobals .stock 1 (singletonClassBaseStart base false []) with

@@ -1535,7 +1535,8 @@ expander reads the reached tuple without consuming or replacing it. A
 known non-iterable scalar fails before the body with the stock expansion
 `TypeError`. Other iterables are not run. The stock builder can construct
 with zero or one supported extracted base. The audited singleton class
-exports in the prepared `types` profile below select stock `type`.
+exports in the prepared `types` profile below, and the exact builtin
+`PySlice_Type` when explicitly provisioned, select stock `type`.
 Their checked lack of `Py_TPFLAGS_BASETYPE` produces `TypeError: type
 '<name>' is not an acceptable base type` in `best_base`, after the body
 and before MRO or class allocation. A linked class with the same spelling
@@ -1564,7 +1565,8 @@ calls and refusals. The unchanged five-line helper definition now links
 and completes. The contiguous prefixes through lines 7, 9, and 10 still
 require an explicit import profile. With the checked stock `types` profile
 below, Ordinary completes the exact prefix through line 15 by catching the
-stock singleton ineligible-base errors. In Ordinary, separate calls to that exact helper with no arguments
+stock singleton ineligible-base errors. With the stock `slice` binding
+also supplied, it completes through line 16. In Ordinary, separate calls to that exact helper with no arguments
 reach its `AssertionError`, and one supported scalar can reach the caught
 metaclass error. An independent singleton linked-class control uses the
 same builder as a fixed named base and preserves the original base's
@@ -2353,13 +2355,18 @@ other construction routes, metadata, and arbitrary member lookup remain
 out of profile.
 
 The exact imports through line 7 of both `testclasses5.py` and
-`testclasses6.py` complete. In Ordinary, #5 completes through line 15:
-each native class token reaches the collector and the helper catches the
-ineligible-base error after the body, without publishing `A` or reaching its
-assertion. On line 16 the bare name `slice` is not provisioned by this run,
-so its lookup raises `NameError` before dispatch. CPython's `PySlice_Type`
-is also ineligible, but comes from a live global/builtin lookup, not a
-qualified `types` export. Supporting that binding is a separate step.
+`testclasses6.py` complete. In Ordinary with `Seeded.stockSliceSeed`, #5
+completes through line 16 and through the subsequent function definition
+on line 21. Each native class token reaches the collector and the helper
+catches the ineligible-base error after the body, without publishing `A`
+or reaching its assertion. Bare `slice` comes from normal live
+module-global/builtin lookup, not from the `types` manifest. The opt-in
+stock binding denotes `PySlice_Type`, does not override a module global,
+and does not model construction or slice instances. Without the binding,
+the same line-16 prefix gives `NameError` before dispatch; empty and legacy
+seeds are unchanged. The next operation, on line 23, needs evaluation of
+`a()` and an observation of its real closure tuple and cell's class, not
+another direct builtin binding.
 #6 through line 9 reaches the protected `t()` on line 3 and refuses native
 invocation rather than raising a catchable Python exception. The full fixtures still reject
 compilation at the later `CellType = a().__closure__[0].__class__` step

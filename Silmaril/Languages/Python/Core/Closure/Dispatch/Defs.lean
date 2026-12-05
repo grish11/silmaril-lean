@@ -86,6 +86,7 @@ def classReference? (heap : Heap) : Value → Option ClassReference
   | .stockBuiltin .codeType => some .code
   | .stockBuiltin .frameType => some .frame
   | .stockBuiltin .methodType => some .method
+  | .stockBuiltin .slice => some .slice
   | .exceptionClass kind => some (.exception kind)
   | _ => none
 
@@ -113,6 +114,7 @@ def readClassReference (heap : Heap) : ClassReference → Option Value
   | .code => some (.stockBuiltin .codeType)
   | .frame => some (.stockBuiltin .frameType)
   | .method => some (.stockBuiltin .methodType)
+  | .slice => some (.stockBuiltin .slice)
   | .exception kind => some (.exceptionClass kind)
 
 def readCollectedTuple (heap : Heap) (tuple : CollectedTuple) : Option (List Value) :=

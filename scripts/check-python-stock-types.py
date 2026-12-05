@@ -46,6 +46,7 @@ NATIVE_EXPORTS = {
 }
 STOCK_IDENTITIES = {
     types.GeneratorType: 'generator class', types.BuiltinFunctionType: 'builtin function class',
+    slice: 'slice class',
     **{getattr(types, export): f'{name} class' for export, name in NATIVE_EXPORTS.items()},
 }
 SHADOW = ('GeneratorType = 19\nBuiltinFunctionType = 31\nBuiltinMethodType = 41\n' +
@@ -59,6 +60,7 @@ private def stockClassLabel : Core.Closure.StockBuiltin → String
   | .codeType => "code class"
   | .frameType => "frame class"
   | .methodType => "method class"
+  | .slice => "slice class"
   | _ => "other"
 
 private def stockTypesValue (heap : Heap) : Value → Json
@@ -85,6 +87,10 @@ private def stockTypesView (label : String) (heap : Heap) (lookup : String → O
   Json.mkObj ([("cells", toJson heap.next), ("error", error), ("bindings", Json.mkObj
     (saved.map fun name => (name, (lookup name).elim Json.null (stockTypesValue heap))))] ++ identity)
 
+#guard (Core.Module.SeededCall.Namespace.empty.lookupGlobal "slice").isNone &&
+  ((Seeded.legacySeed .builtin).lookupGlobal "slice").isNone &&
+  ((Seeded.legacySeed .preamble).lookupGlobal "slice").isNone
+
 private def stockTypesCheck (label mode : String) (source shadow : Source.Module) : IO Unit := do
   let manifest := match mode with
     | "none" => none
@@ -98,6 +104,7 @@ private def stockTypesCheck (label mode : String) (source shadow : Source.Module
         ("type", .stockTypeClass), ("int", .builtin .int), ("float", .builtin .float),
         ("bool", .builtin .bool), ("NameError", .exceptionClass .nameError),
         ("TypeError", .exceptionClass .typeError), ("AttributeError", .exceptionClass .attributeError)]⟩
+      let base := if mode == "no_slice" then base else Seeded.stockSliceSeed base
       let stock := Seeded.linkedClassSeed base (Core.Text.ofString "__main__")
       let space := if mode == "missing" then { stock with builtins := base.builtins }
         else if mode == "noncallable" then { stock with builtins := ("__build_class__", .int 0) :: base.builtins }
@@ -143,6 +150,8 @@ def observe(source, profile, label):
         table['__build_class__'] = 0
     if profile == 'no_module_name':
         del table['__name__']
+    if profile == 'no_slice':
+        del table['slice']
     space = {'__builtins__': table}
     if profile != 'no_module_name':
         space['__name__'] = '__main__'
@@ -167,7 +176,9 @@ def observe(source, profile, label):
     result = dict(error=error, bindings={name: view(space.get(name)) for name in NAMES})
     if label.endswith('starred_keeps_collector_alias'):
         export = label.split('_', 1)[0]
-        cls = types.BuiltinFunctionType if export == 'builtin' else getattr(types, export)
+        cls = {'builtin': types.BuiltinFunctionType, 'slice': slice}.get(export)
+        if cls is None:
+            cls = getattr(types, export)
         assert all(type(space[name]) is tuple and space[name][0] is cls for name in ('items', 'retained', 'selected'))
         result['tuple_identity'] = [space['items'] is space['retained'], space['items'] is space['selected']]
     return result
@@ -340,6 +351,35 @@ make()
                 'stock', 'unsupportedClass', 'ordinary', 1),
             f'{export}_module_class_refused': (token + 'class Child(selected): pass\n', 'stock', 'unsupportedClass', 'both', 0),
         })
+    slice_token = 'selected = slice\n'
+    cases.update({
+        'slice_bare_builtin_lookup': (slice_token, 'none', *normal),
+        'slice_absent_without_opt_in': ('selected = 7\n' + slice_token, 'no_slice', *normal),
+        'slice_module_binding_wins': ('slice = 29\n' + slice_token, 'stock', *normal),
+        'slice_global_none_shadows_token': ('slice = None\n' + reraise.replace('A(selected)', 'A(slice)'),
+            'stock', *normal),
+        'slice_same_spelling_eligible': ('class slice: pass\n' + slice_token + local_class,
+            'stock', None, 'both', 2),
+        'slice_saved_alias_reraise_exact': (slice_token + 'slice = object\n' + reraise, 'stock', *normal),
+        'slice_caught_without_publication': (slice_token + local_class, 'stock', *normal),
+        'slice_late_body_wins': (slice_token + body_failure, 'stock', *normal),
+        'slice_live_filter_mismatch': (slice_token + 'TypeError = NameError\n' + reraise, 'stock', *normal),
+        'slice_starred_keeps_collector_alias': (pack + 'selected = pack(slice)\nitems = selected\nretained = items\n'
+            'selected = pack(slice)\nslice = object\n' +
+            starred.replace('*items', '*retained').replace('  raise\n', '  saved = A\n'),
+            'stock', None, 'ordinary', 2),
+        'slice_constructor_refused': (slice_token + 'selected(1, 3)\n', 'stock', 'unsupportedPreparedCall', 'ordinary', 0),
+        'slice_module_class_refused': ('class Outer(slice): pass\n', 'stock', 'unsupportedClass', 'both', 0),
+        'slice_mixed_vector_refused': (pack + 'items = pack(object, slice)\n' + starred,
+            'stock', 'unsupportedClass', 'ordinary', 1),
+        'slice_not_a_types_export': (held + 'selected = held.SliceType\n', 'stock', 'unsupportedPreparedCall', 'both', 0),
+        'slice_skips_argument_after_missing_callee': ('absent(slice)\n', 'no_slice', *normal),
+        'slice_missing_argument_wins_over_noncallable': ('bad = 4\nbad(slice)\n', 'no_slice', *normal),
+        'slice_live_argument_reads_after_earlier_rebind': ('def switch():\n global slice, marker\n'
+            ' slice = 19\n marker = 7\n return 0\n'
+            'def keep(first, second): return second\nselected = keep(switch(), slice)\n',
+            'stock', None, 'ordinary', 0),
+    })
     for number, sha in PINS.items():
         raw = (args.corpus / f'tests/python/programs/original/k-python/programs/testclasses{number}.py').read_bytes()
         assert hashlib.sha256(raw).hexdigest() == sha
@@ -352,13 +392,15 @@ make()
                 expected, runner, cells = None, 'ordinary', 1
             elif end == {5: 23, 6: 21}[number]:
                 expected, runner, cells = 'expressionProfile', 'compile', 0
-            elif number == 5 and 10 <= end <= 15:
+            elif number == 5 and 10 <= end <= 16:
                 expected, runner, cells = None, 'ordinary', end - 8
             elif number == 5:
-                expected, runner, cells = 'unprovisioned_slice', 'ordinary', 7
+                expected, runner, cells = None, 'ordinary', 8
             else:
                 expected, runner, cells = 'unsupportedPreparedCall', 'both', 0
             cases[f'pin_{number}_through_{end}'] = (prefix.decode('ascii'), 'stock', expected, runner, cells)
+            if number == 5 and end == 16:
+                cases['pin_5_through_16_no_slice'] = (prefix.decode('ascii'), 'no_slice', None, 'ordinary', 7)
         cases[f'pin_{number}_whole'] = (raw.decode('ascii'), 'stock', 'expressionProfile', 'compile', 0)
     stock, snippets = {}, []
     for index, (label, (source, profile, _, _, _)) in enumerate(cases.items()):
@@ -377,10 +419,7 @@ make()
             assert kind in row, (label, kind, row)
             result = dict(row[kind])
             assert result.pop('cells') == cells, (label, kind, row)
-            if expected == 'unprovisioned_slice':
-                assert stock[label]['error'] is None, stock[label]
-                assert result == dict(stock[label], error=['NameError', "name 'slice' is not defined"]), row
-            elif expected:
+            if expected:
                 fault = result.pop('error')
                 assert isinstance(fault, str) and (expected in fault or (kind == 'seeded' and
                     fault.endswith('.ModuleFailure.unsupported'))), (label, kind, row, expected)
@@ -431,6 +470,17 @@ make()
         for label in ('singleton_caught', 'starred_keeps_collector_alias'):
             assert stock[f'{export}_{label}']['bindings']['entered'] == 17
             assert stock[f'{export}_{label}']['bindings']['marker'] == 7
+    slice_error = ['TypeError', "type 'slice' is not an acceptable base type"]
+    assert stock['slice_saved_alias_reraise_exact']['error'] == stock['slice_live_filter_mismatch']['error'] == slice_error
+    assert stock['slice_late_body_wins']['error'] == ['NameError', "name 'missing_body' is not defined"]
+    assert stock['slice_global_none_shadows_token']['error'] == ['TypeError', 'NoneType takes no arguments']
+    assert stock['slice_same_spelling_eligible']['bindings']['entered'] == 'A'
+    assert stock['slice_same_spelling_eligible']['bindings']['marker'] == 8
+    assert stock['slice_starred_keeps_collector_alias']['tuple_identity'] == [True, False]
+    for label in ('slice_caught_without_publication', 'slice_starred_keeps_collector_alias'):
+        assert stock[label]['bindings']['entered'] == 17 and stock[label]['bindings']['marker'] == 7
+    assert stock['slice_constructor_refused']['error'] is None
+    assert stock['pin_5_through_16_no_slice']['error'] == ['NameError', "name 'slice' is not defined"]
     assert stock['pin_5_whole']['error'] is None
     assert stock['pin_6_whole']['error'] == ['AssertionError', '']
     args.output.write_text(json.dumps(dict(stock=stock, lean=rows, pins=PINS, prefixes=PREFIXES),
