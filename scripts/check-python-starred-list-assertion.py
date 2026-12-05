@@ -78,11 +78,20 @@ def main():
     rows = replay['run_batch'](repo, replay['PREAMBLE'] + diagnostics + common + summarize, snippets)
     stock_run = script('check-python-saved-positional-defaults.py')['stock']
     stock = {label: stock_run(source) for label, source in cases.items()}
+    # The later protected prefix is compiled, but the default Ordinary
+    # namespace has no TypeError filter, unlike stock CPython.
+    for label in ('pin_11', 'pin_19'):
+        row = rows[label]
+        assert stock[label]['error'] is None and row['error'] == ['NameError', "name 'TypeError' is not defined"], (label, row)
+        assert row['entries'] == [0] and row['heap'] == row['seeded_heap'] == ['outside observations'], (label, row)
+        assert row['seeded_error'].endswith('.ModuleFailure.unsupported') and row['seeded_calls'] == [], (label, row)
     assert stock['pin_5']['entries'] == [['a', {'x': 1, 'y': 2}]]
     for label, row in rows.items():
         expected = stock[label]
-        if label.startswith('refuse_') or label in ('pin_11', 'pin_19'):
-            reason = 'statementProfile' if label.startswith('pin_') else 'assertionMessage' if label == 'refuse_message' else 'expressionProfile'
+        if label in ('pin_11', 'pin_19'):
+            continue
+        if label.startswith('refuse_'):
+            reason = 'assertionMessage' if label == 'refuse_message' else 'expressionProfile'
             assert row['rejected'].endswith(f'.{reason}))'), (label, row)
             continue
         assert 'entries' in row, (label, row)

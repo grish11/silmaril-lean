@@ -140,8 +140,11 @@ def main():
                 refused(label, 'bodyShape' if label == 'refuse_message' else 'expressionShape')
                 continue
             if label == 'testfunctions1_19':
-                refused(label, 'statementProfile')
                 assert stock[label]['error'] is None
+                assert row['error'] == ['NameError', "name 'TypeError' is not defined"], (label, row)
+                assert row['entries'] == [0] and row['heap'] == ['outside observations'], (label, row)
+                assert row['seeded_error'].endswith('.ModuleFailure.unsupported'), (label, row)
+                assert row['seeded_calls'] == [] and row['seeded_heap'] == row['heap'], (label, row)
                 continue
             if label == 'testfunctions1_5':
                 assert row['seeded_error'].endswith('.ModuleFailure.unsupported'), (label, row)

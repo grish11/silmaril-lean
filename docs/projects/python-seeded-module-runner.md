@@ -167,7 +167,7 @@ factory path for the lambda input.
 | 3 | `nesting-plus-free-ref-to-global.py` assigns a declared global in an outer factory. | The checked writes reach the one module namespace from both factory calls. The byte-exact pin completes in both supplied helper placements, and the empty reference reaches the missing helper after the writes. |
 | 4 | `testfunctions8.py` compares named call results in assertions. `testscope1.py` immediately calls a returned closure inside an assertion. | Both complete normally in CPython. `testfunctions8.py` now completes unchanged in Ordinary: `h` evaluates `assert b() == False` on line 7, and the existing module assertion path handles lines 10 and 12. Seeded now also completes the unchanged file. It binds `c` on line 9 and uses the live escaped closure for the flat nullary calls in the Boolean and integer equality assertions on lines 10 and 12. `testscope1.py` now completes unchanged in Ordinary and in the tested Seeded profiles. Its line 8 uses a checked nullary factory and the actual returned callee; Seeded does not resolve or run the message on a true comparison. |
 | 5 | `testfunctions11.py` omits two trailing literal positional defaults after six supplied values. | The unchanged file now completes in Ordinary and all tested Seeded profiles, as in CPython. Line 1 lowers its three comparisons as ordered assertions; line 3 enters with `[1, 2, 3, 4, 5, 6, 4, 5]`. Seeded uses a separate checked publication ledger and the same Ordinary suffix binder for a flat discarded call. Larger default and unpacking rows also require tuple, mapping or exception semantics. |
-| 6 | `testfunctions1.py` first spreads a live list in `assert a(* z) is None`. | The byte-exact prefix through line 4 was already runnable; line 5 previously failed `expressionProfile`. The prefix through line 5 now runs in Ordinary. Seeded refuses at the assertion before any call receipt. The first syntactically complete protected prefix (through line 11) and the whole pin still refuse `statementProfile`, starting at the first `try` containing `a(* 5)`. |
+| 6 | `testfunctions1.py` first spreads a live list in `assert a(* z) is None`, then protects `a(* 5)`. | The byte-exact prefix through line 6 completes in Ordinary. The first complete protected prefix (11) and the whole pin now compile. Default Ordinary raises `NameError` at the live `TypeError` filter, after the line-5 entry and list allocation, because it supplies no exception classes. With that stock filter explicitly present, the first handler sets `x = 3`; the existing second protected arity error sets `x = 4`, and the whole pin finishes. Seeded still refuses line 5 before a call receipt. |
 
 Rank 6 extends the completed 1–5 inventory with the fixed-signature
 positional preparation gap, not a new binder. The sibling
@@ -238,9 +238,22 @@ before expansion. Only the actual `None` result succeeds; reached
 exceptions and faults precede the assertion check. Non-list, non-flat,
 and out-of-bound spreads remain model refusals, even where CPython
 would expand an iterable or raise `TypeError` on a noniterable.
-The protected call and Seeded invocation have no new permission.
 Run `scripts/check-python-starred-list-assertion.py` with CPython 3.13.5,
 `--corpus <programs>` and `--output <json>`.
+
+The separate Ordinary protected discard accepts one named or exact scalar
+spread and reuses the live-list preparation above. After callee and spread
+lookup, an exact int, bool, or `None` spread on a resolved linked function
+raises a structured pre-entry `TypeError` carrying that function and scalar.
+The existing protected dispatcher looks up each reached filter in order.
+The error does not guess CPython's diagnostic name from the call site:
+CPython formats the live function's `__module__` and `__qualname__`, which
+this profile does not model. Binding a handler target for this structured
+error remains unsupported; an unbound handler or bare re-raise uses the
+existing machine. Unsupported iterables, bad list witnesses, and unmodeled
+scalar-spread receivers are refusals, not catchable errors. No Seeded
+permission or stock exception provisioning was added. Run
+`scripts/check-python-protected-starred-discard.py` with the same flags.
 
 The rank-4 body rule accepts a message-free `assert f() == literal` with
 one named nullary call (not through a formal parameter) and a Boolean or

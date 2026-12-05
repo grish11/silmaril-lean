@@ -693,6 +693,15 @@ theorem effect_savedDiscard {scope : Source.Scope} {space : Namespace} {context 
   Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.effect_savedDiscard
     integers bounded selected recorded notFixed resolved checked
 
+/-- A protected starred discard cannot manufacture a Seeded handler match. -/
+theorem tryCallStep_starredDiscard_refused {scope : Source.Scope} (space : Namespace) (context : CallContext)
+    (enter : TryReached → Option ModuleFailure → ExceptionalTry.Plan (TryStep scope) →
+      ExceptionalTry.Outcome TryReached ModuleFailure)
+    (inactive : Bool) (active : Option ModuleFailure) (before : TryReached) (callee : String)
+    (spread : Sum String Core.Module.Value) :
+    tryCallStep space context enter inactive active before (.starredDiscard callee spread) =
+      ⟨before, .error .unsupported⟩ := rfl
+
 /-- The Ordinary starred assertion does not grant a Seeded entry route. -/
 theorem run_starredListAssertion_refused {scope : Source.Scope} (space : Namespace) (context : CallContext)
     (callee spread : String) (rest : List (Instruction scope)) (lists : Core.Module.ListHeap) :

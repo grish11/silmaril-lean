@@ -70,20 +70,59 @@ theorem prepareStarredListAssertion_live (session : Core.Module.Functions.Sessio
     prepareStarredListAssertion session callee spread =
       .ok (session.prepareCall .discard (.literal selected)
         (contents.map fun item => .literal (Core.Closure.Value.ofTupleElement item))) :=
-  Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.prepareStarredListAssertion_live
-    session target argument live bounded
+  Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.prepareStarredCall_live
+    session _ target argument live bounded
+
+/-- A live list uses exactly the same invocation as the starred assertion,
+with the existing Ordinary/Finite prefix projection. -/
+theorem prepareProtectedStarredDiscard_live (session : Core.Module.Functions.Session)
+    (table : Core.Closure.Executor.CodeTable)
+    {callee spread : String} {selected : Core.Closure.Value} {object : Core.Closure.FlatList}
+    {contents : List Core.Module.TupleDispatch.Element}
+    (target : session.heap.lookupGlobal session.globals callee = some selected)
+    (argument : session.heap.lookupGlobal session.globals spread = some (.flatList object))
+    (live : session.heap.flatListContents? object = some contents) (bounded : contents.length ≤ 8) :
+    prepareProtectedStarredDiscard session table callee (.inl spread) =
+      .ok (session.prepareCall .discard (.literal selected)
+        (contents.map fun item => .literal (Core.Closure.Value.ofTupleElement item))) :=
+  Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.prepareStarredCall_live
+    session _ target argument live bounded
+
+theorem prepareProtectedStarredDiscard_scalar (session : Core.Module.Functions.Session)
+    (table : Core.Closure.Executor.CodeTable) {name : String} {closure : Core.Closure.Function}
+    {definition : Core.Closure.Dispatch.Definition Core.Closure.Executor.Body closure.code.layout}
+    (target : session.heap.lookupGlobal session.globals name = some (.function closure))
+    (resolved : Core.Closure.Dispatch.resolve table closure.code = .ok definition)
+    (value : Core.Module.Value) :
+    prepareProtectedStarredDiscard session table name (.inr value) =
+      .error (.raised (.starredArgumentNotIterable closure value)) :=
+  Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.prepareProtectedStarredDiscard_scalar
+    session table target resolved value
+
+/-- A failed preparation emits no call event and uses the existing reached
+session and live-handler dispatch. -/
+theorem advanceTry_starredPreparationError {scope : Source.Scope} (session : Core.Module.Functions.Session)
+    (table : Core.Closure.Executor.CodeTable) (rest : List (TryStep scope)) (phase : TryPhase scope)
+    {callee : String} {spread : Sum String Core.Module.Value} {error : Completion}
+    (failed : prepareProtectedStarredDiscard session table callee spread = .error error) :
+    advanceTry table (.suite session (.starredDiscard callee spread :: rest) phase) =
+      ([], finishTrySuite session error phase) := by simp [advanceTry, failed]
+
+theorem finishTrySuite_starredRefusal {scope : Source.Scope} (session : Core.Module.Functions.Session)
+    (handlers : List (ExceptionalTry.Arm (TryStep scope))) (otherwise cleanup : List (TryStep scope)) :
+    finishTrySuite session .scalarProfile (.body handlers otherwise cleanup) = .done session .scalarProfile := rfl
 
 theorem prepareStarredListAssertion_missingCallee (session : Core.Module.Functions.Session) {callee spread : String}
     (missing : session.heap.lookupGlobal session.globals callee = none) :
     prepareStarredListAssertion session callee spread = .error (.raised (.nameError callee)) := by
-  simp [prepareStarredListAssertion, missing]
+  simp [prepareStarredListAssertion, prepareStarredCall, missing]
 
 theorem prepareStarredListAssertion_missingSpread (session : Core.Module.Functions.Session)
     {callee spread : String} {selected : Core.Closure.Value}
     (target : session.heap.lookupGlobal session.globals callee = some selected)
     (missing : session.heap.lookupGlobal session.globals spread = none) :
     prepareStarredListAssertion session callee spread = .error (.raised (.nameError spread)) := by
-  simp [prepareStarredListAssertion, target, missing]
+  simp [prepareStarredListAssertion, prepareStarredCall, target, missing]
 
 /-- After live-list preparation, the Ordinary call with the actual values
 runs the same labelled prefix as its finite caller and binder. -/

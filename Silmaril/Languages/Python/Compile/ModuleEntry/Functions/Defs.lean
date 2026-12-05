@@ -1594,6 +1594,36 @@ def contextTest? (scope : Scope) :
     else none
   | _ => none
 
+/-- A discarded call with exactly one named or exact scalar spread. The
+selected function and spread type are determined only at runtime. -/
+structure StarredDiscard (scope : Scope) where
+  callee : Name
+  reference : GlobalReference scope callee
+  input : Sum (Σ name, GlobalReference scope name) Core.Module.Value
+
+inductive StarredDiscard.Translation (scope : Scope) : Source.Stmt → StarredDiscard scope → Prop where
+  | global {call callee name} (shape : CallExpression call callee [(.unpackIterable, .name name)])
+      (target : GlobalReference scope callee) (argument : GlobalReference scope name) :
+      Translation scope (.expression call) ⟨callee, target, .inl ⟨name, argument⟩⟩
+  | scalar {call callee expression value} (shape : CallExpression call callee [(.unpackIterable, expression)])
+      (target : GlobalReference scope callee) (literal : exactScalarLiteral? expression = some value) :
+      Translation scope (.expression call) ⟨callee, target, .inr value⟩
+
+def StarredDiscard.check (scope : Scope) :
+    (statement : Source.Stmt) → Option {plan // Translation scope statement plan}
+  | .expression value => do
+    let ⟨(callee, [(.unpackIterable, spread)]), shape⟩ ← callExpression? value | none
+    let target ← globalReference? scope callee
+    match identified : spread with
+    | .name name =>
+      let reference ← globalReference? scope name
+      return ⟨⟨callee, target, .inl ⟨name, reference⟩⟩, .global (identified ▸ shape) target reference⟩
+    | _ =>
+      match literal : exactScalarLiteral? spread with
+      | some scalar => some ⟨⟨callee, target, .inr scalar⟩, .scalar shape target literal⟩
+      | none => none
+  | _ => none
+
 /-- Suites reuse the ordinary named positional call check. The remaining
 steps are the existing checked scalar and raise steps. -/
 inductive CallStep (scope : Scope) where
@@ -1607,6 +1637,7 @@ inductive CallStep (scope : Scope) where
   | textAssertion (plan : TextAssertion.Plan)
   | reraise
   | assertCall (plan : CallAssertion.Plan (CallArgument scope) (CallValue scope))
+  | starredDiscard (plan : StarredDiscard scope)
   | flat (destination : Destination scope) (name : Name) (reference : GlobalReference scope name)
       (inputs : List (Operand scope))
   | nested (destination : Destination scope) (name : Name) (reference : GlobalReference scope name)
@@ -1656,6 +1687,9 @@ inductive CallSuite (scope : Scope) (inactive : Bool) : List Source.Stmt → Lis
   | assertConjunction {source rest checks tail} (checked : ComparisonConjunction.Translation scope source checks)
       (remaining : CallSuite scope inactive rest tail) :
       CallSuite scope inactive (source :: rest) (checks.map CallStep.conjunct ++ tail)
+  | starredDiscard {source rest plan tail} (checked : StarredDiscard.Translation scope source plan)
+      (remaining : CallSuite scope inactive rest tail) :
+      CallSuite scope inactive (source :: rest) (.starredDiscard plan :: tail)
   | flat {source rest target callee args destination reference inputs tail}
       (site : CallSite source target callee args) (placed : destination.placement = target)
       (arguments : Positional scope args inputs) (remaining : CallSuite scope inactive rest tail) :
@@ -1699,6 +1733,8 @@ def callSuite? (scope : Scope) (receivers : ModuleReceivers) (inactive : Bool) :
       return ⟨checked.val.map CallStep.conjunct ++ tail.val, .assertConjunction checked.property tail.property⟩
     else if let some checked := TextAssertion.check scope statement then
       return ⟨.textAssertion checked.val :: tail.val, .textAssertion checked.property tail.property⟩
+    else if let some checked := StarredDiscard.check scope statement then
+      return ⟨.starredDiscard checked.val :: tail.val, .starredDiscard checked.property tail.property⟩
     else
       let ⟨(target, name, args), site⟩ ← callSite? statement
       let destination ← (lowerDestination scope target).toOption
