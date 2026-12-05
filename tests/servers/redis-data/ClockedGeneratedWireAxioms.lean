@@ -1,0 +1,9 @@
+module
+
+import Silmaril.Servers.Redis.StreamArgv.ClockedGenerated.Thms
+import all Silmaril.Servers.Redis.StreamArgv.ClockedGenerated.Checks
+
+open Silmaril.Servers.Redis
+
+#print axioms StreamArgv.ClockedGenerated.decode_iff
+#print axioms StreamArgv.ClockedGenerated.decode_full_iff
