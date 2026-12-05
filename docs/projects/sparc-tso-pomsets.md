@@ -6,7 +6,8 @@ This page tracks which parts of that paper are formalized, in dependency order,
 and which reusable APIs each part adds. Statements follow the v4 TeX source.
 
 Import `Silmaril.Semantics.Pomset.Thms` for the pomset API,
-`Silmaril.Semantics.SparcTso.Axioms.Thms` for the axiomatic account and
+`Silmaril.Semantics.SparcTso.Axioms.Thms` for the axiomatic account,
+`Silmaril.Semantics.SparcTso.Extension.Thms` for Prop. 2.4 and Cor. 2.5, and
 `Silmaril.Semantics.SparcTso.ProgramOrder.Thms` for the language and its
 program-order denotation, and `Silmaril.Semantics.SparcTso.Buffered.Thms` for
 the buffered TSO denotation.
@@ -84,8 +85,8 @@ Status: **done** (checked, no `sorry`) or **open**.
 | 7 | Actions `A_w`, `A_r`, `δ`, `A_b`; Def. 2.2 program order | 2 | `SparcTso.Act`, `Act.IsPo`, `ProgramOrder` | done |
 | 8 | Def. 2.3 TSO-consistency, axioms O, Va, Vb, Vc, L, S, F, J | 2, 7 | `AxO` … `AxJ`, `TsoConsistent`, `TsoConsistentSome` | done |
 | 9 | §2.2 example `(x:=2→x=2) ∥ (x:=3→x=3)` | 8 | `Example22.tso`, `tso_not_extends`, `lin_extends`, `lin_not_tso` | done |
-| 10 | Prop. 2.4 one-step extension of a TSO-consistent order | 8 | — | open |
-| 11 | Cor. 2.5 finite program orders extend to total TSO-consistent orders | 10 | — | open |
+| 10 | Prop. 2.4 one-step extension of a TSO-consistent order (corrected: `μ_a ≤_T μ_b`; literal form needs finitely many writes under `a`) | 8 | `extend`, `TsoConsistent.extend`, `prop_2_4`, `prop_2_4_literal`, `Prop24Infinite.literal_fails`, `Prop24Gap.not_hyp` | done |
+| 11 | Cor. 2.5 finite program orders extend to total TSO-consistent orders (same initial state) | 10 | `cor_2_5`, `exists_total_tsoConsistent`, `StrictOrderExtension.exists_total_extension` | done |
 | 12 | §3.1 language: `VExp`, `BExp`, `Cmd` | — | `VExp`, `BExp`, `Cmd` | done |
 | 13 | §3.2 program-order denotation `P_PO` (expressions, commands, `while` with `I^ω`) | 3, 12 | `VExp.ppo`, `BExp.ppo`, `BExp.ppoAt`, `unrollPo`, `unrollOmegaPo`, `Cmd.ppo` | done |
 | 13a | `P_PO(c)` pomsets are program orders (Def. 2.2) | 7, 13 | `Cmd.ppo_programOrder`, `VExp.ppo_programOrder`, `BExp.ppo_programOrder` | done |
