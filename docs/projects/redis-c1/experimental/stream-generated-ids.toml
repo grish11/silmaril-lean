@@ -54,7 +54,10 @@ clock = "The server clock cannot be set. Regression uses last IDs whose millisec
 
 [wire_exercise]
 checks = "Silmaril/Servers/Redis/WireExec/Streams/Checks.lean"
-theorems = ["generatedUnbatchedReplay", "generatedExecReplay", "generatedFifoOrigins", "generatedOccurrences"]
+theorems = ["generatedUnbatchedReplay", "generatedExecReplay", "generatedFifoOrigins", "generatedOccurrences", "generatedFrameRejection"]
+decode_iff = "StreamArgv.Generated.decode_iff"
+composition_boundary = ["WireHistory.Streams.decodeGenerated_inherited", "WireHistory.Streams.decodeGenerated_xadd_iff"]
+frame_iff = "WireHistory.Streams.decodeFrameGenerated_iff"
 operations = 13
 coverage = ["advancing ms", "same-ms seq increment", "non-increasing ms rejection", "wrong type", "NOMKSTREAM null on missing key", "0-* derived 0-1", "sequence exhaustion", "retained last ID after draining", "mixed explicit-ID commands"]
 

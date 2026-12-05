@@ -1197,6 +1197,38 @@ theorem generatedOccurrences :
       some (533, ⟨11, .inr (.generated absent 0 (b, a) [] false), .ok (ID.reply ⟨0, 3⟩)⟩) := by
   cbv
 
+/-! ### Generated-aware frame rejection with exact nonempty suffix
+
+Demonstrate on the generated-aware frame path a rejected request with exact nonempty suffix,
+exercising both inline and RESP2.  Uses a milliseconds token (`6-*`) that enters the generated
+decoder's `readEntry` path, which rejects the short payload. -/
+
+/-- A generated-aware boundary: `XADD key 6-*` has wrong arity (needs field + value). -/
+private def genBoundary : List Bytes := [ascii "XADD", maxKey, ascii "6-*"]
+
+private def genBoundaryMatches (inline : Bool) : Bool :=
+  match WireHistory.Streams.decodeFrameGenerated (frame inline genBoundary ++ readBytes inline) with
+  | .ok (.error (.inr reason), rest) => reason == .wrongArity .xadd && rest == readBytes inline
+  | _ => false
+
+private theorem genBoundaryMatches_sound {inline : Bool} (h : genBoundaryMatches inline = true) :
+    WireHistory.Streams.decodeFrameGenerated (frame inline genBoundary ++ readBytes inline) =
+      .ok (.error (.inr (.wrongArity .xadd)), readBytes inline) := by
+  unfold genBoundaryMatches at h
+  split at h
+  · rename_i reason rest decoded
+    obtain ⟨reasonEq, restEq⟩ := Bool.and_eq_true_iff.mp h
+    rw [decoded, beq_iff_eq.mp reasonEq, beq_iff_eq.mp restEq]
+  · cases h
+
+set_option maxHeartbeats 8000000 in
+/-- A rejected generated-aware XADD frame with exact nonempty suffix for both inline and RESP2. -/
+theorem generatedFrameRejection (inline : Bool) :
+    WireHistory.Streams.decodeFrameGenerated (frame inline genBoundary ++ readBytes inline) =
+      .ok (.error (.inr (.wrongArity .xadd)), readBytes inline) := by
+  apply genBoundaryMatches_sound
+  cases inline <;> cbv
+
 public def probeOperations (inline chooseB : Bool) : List (Bytes × Response) :=
   ((operations chooseB ++ exactOperations).map fun item => (frame inline item.argv, item.reply)) ++
     noMkFrames inline
