@@ -6,12 +6,14 @@ import Silmaril.Proofs.Wasm.Wax.Full.Compile.Bridge.Module
 
 @[expose] public section
 
-/-! # Wax full lowering, T7: a target module is a Core module with a layout
+/-! # Wax full lowering, T7: projection and embedding of modules are exact inverses
 
-`toCoreModule_eq_ok` is the exact correspondence: on the Core subset, the target module
-syntax is in bijection with pairs of a `Silmaril.Wasm.Module` and a `Layout`. Nothing a
-target module records (import grouping, table initializer form, compilation priorities,
-names, `target_features`) is lost by projecting it, and nothing is invented by embedding.
+`toCoreModule_eq_ok` makes projection and embedding exact inverses on the shared
+representable domain, which `Bridge.Domain` characterizes independently. This is not an
+equivalence of the whole target syntax: proposal features and `hinted` nodes in a payload
+lie outside the domain. Inside it, nothing the payload records is lost by projecting it,
+and nothing is invented by embedding; the table initializer form is the layout.
+`Target.Metadata` and `Target.Encoding` do not cross the bridge and stay beside it.
 -/
 
 namespace Silmaril.Wasm.Wax.Full.Bridge

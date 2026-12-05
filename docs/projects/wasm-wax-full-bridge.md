@@ -9,9 +9,13 @@ module, `Silmaril.Wasm.Module`. That module is the one the certified tools work 
 - the validator `Validation.validate?`, sound by `validate_sound`;
 - the printer `Tools.Print.printModule`, whose text is checked by read-back.
 
-The bridge is a pair of executable conversions with a proved inverse law. It does not
-replace either side with a private representation. It adds no codec or validator: it
-calls the ones above.
+The bridge is a pair of executable conversions. They are **exact inverses on the shared
+representable domain**: the target payloads satisfying the independent predicate
+`inCoreModule`, paired with Core modules and layouts. This is not an equivalence of the
+whole target syntax with Core syntax. Proposal features are outside the domain, as are
+`hinted` nodes in a payload, and the projection names them. The bridge does not replace
+either side with a private representation. It adds no codec or validator: it calls the
+ones above.
 
 Reference: [ocsigen/wax](https://github.com/ocsigen/wax) at
 `a7cd5b177c3b0a4bfcc9b492e4cc2fca5a280047` (release `v0.3.0`), announced in
@@ -30,8 +34,11 @@ All modules are under `Silmaril/Wasm/Wax/Full/Compile/Bridge/`. Proofs are under
 | `Opcode.Thms` | The projection is defined exactly where the Wax encoder has an opcode, and returns the instruction the Core opcode tables (`Binary.Core.Opcodes`, transcribed from SpecTec) assign to that opcode |
 | `Module.Defs` | `Layout` (table initializer form); `toTargetModule : Wasm.Module → Layout → Res Target.Module`; `toCoreModule : Target.Module → Res (Wasm.Module × Layout)`; `toTarget m` (the plain layout) |
 | `Module.Thms` | `toCoreModule t = .ok (m, l) ↔ toTargetModule m l = .ok t`, and its corollaries (both round trips, injectivity) |
+| `Domain.Defs` / `Domain.Thms` | The representable domain, stated without the projection: `inCore`, `inCoreList`, `inCoreModule`. Opcode-only instructions are read off the Wax encoder's opcode tables; alignments are checked by enumeration. Proved: `(∃ m l, toCoreModule t = .ok (m, l)) ↔ inCoreModule t = true`, and the same for instructions. `exactInverse_target` and `exactInverse_core` state the exact inverse on this domain |
+| `Codec.Thms` | The byte entry points characterized in the specification's binary grammar, using the exact decoder of #7716/#7722 (`decode?_eq_some_iff'`): `encodeChecked_eq_ok`, `decodeTarget_eq_ok`, `decodeTarget_of_encodes`, and the round trip up to layout `decodeTarget_encodeChecked` |
+| `Encodes.Thms` | Unconditional byte-level soundness for the opcode-only families: whatever the Wax instruction encoder writes is in `Binary.Core.Instr` at the Core projection, for every set of encoding forms. The Wax writer's `uleb` is `Binaryen.Exe.encU` |
 | `Validate.Thms` | `validateCore?`: the certified validator on a target module's Core projection. Sound (`validateCore?_sound`); on an embedded module it equals `validate?` |
-| `Codec.Defs` | Byte-level entry points: `encodeCore`, `decodeTarget` (for the decompiler), `encodeChecked` (written by the Wax writer, read back by the certified decoder); `moduleEq` |
+| `Codec.Defs` | Byte-level entry points: `encodeCore`, `decodeTarget` (for the decompiler), `encodeChecked` (a `Target.Output` written by the Wax writer, read back by the decoder of its framing); `moduleEq`; `framing`; `CodecError` |
 | `Tests` | Run against `Binaryen.Exe`, the Core decoders, the validator and `Tools.Print` (below) |
 
 ## The correspondence
@@ -80,6 +87,37 @@ Each class fails with a `NonRep` naming the construct.
 | `supertypes` | A Core subtype with more than one supertype (the binary format has at most one) |
 | `layout` | A declarative data segment; function and code sections of different lengths; a layout that does not match the module |
 
+## Four obstacle classes, kept apart
+
+The bridge separates four things that could all be called "not Core":
+
+| Class | What it is | Where it goes |
+| --- | --- | --- |
+| Proposal features | Stack switching, wide arithmetic, threads, custom descriptors, custom page sizes, legacy exceptions (`Target.Proposal`) | Outside the domain. `NonRep.feature`; `CodecError.nonRep` |
+| Hints | Branch, frequency and call-target hints, and compilation priorities | `Target.Metadata`, keyed by instruction ordinal. Written as `metadata.code.*` custom sections, so `Encodes` erases them. A `hinted` node inside a payload body is outside the domain (`NonRep.hint`) |
+| Custom sections | `name` and `target_features` (and the `metadata.code.*` sections above) | `Target.Metadata`, beside the bridge. Both binary grammars admit custom sections anywhere, so `Encodes` erases them |
+| Framing | The compact import section (`Target.Encoding.importGroups`) | Beside the bridge. Not in the Core grammar: `framing o.encoding = .compactImports` selects the compact-import extension grammar and its sound decoder |
+
+LEB128 widths are also erased by `Encodes`. The Wax writer's signed index writer gives a
+two-byte `u32` for indices in `[64, 128)`. Omitted empty sections are erased too.
+
+## Interface for encode and decode consumers
+
+For the decompiler (#7753), the input stage keeps its own certified decoding and
+validation (`Decompile.Input.ofBytes`, which yields `Encodes b m`). The bridge takes over
+from a decoded module:
+
+- `toTarget m` gives the target payload. `decodeTarget_of_encodes` says that for bytes `b`
+  with `Encodes b m` (within the locals limit), `decodeTarget b = .ok (toTarget m)`.
+- `toCoreModule_toTarget` gets back exactly `(m, Layout.plain m)`.
+
+For an encoder, `encodeChecked` is the checked writer of a `Target.Output`:
+
+- `encodeChecked_eq_ok` characterizes when it succeeds;
+- `encodeChecked_core` says that with core framing its bytes are in `Encodes` and the
+  certified decoder reads the projection back;
+- `encodeChecked_compact` gives the compact-import counterpart.
+
 ## Evidence
 
 Built with:
@@ -109,15 +147,18 @@ The test module builds every other bridge module. Its `#guard`s check:
 6. **Instructions.** 71 target instructions, covering every operator family, cross to
    Core and back with the same Wax encoding.
 7. **Rejections.** One check for each `NonRep` class, at instruction and module level.
+   Each rejected construct is also outside `inCore`/`inCoreModule`, and every accepted one
+   is inside. A proposal feature makes `encodeChecked` fail with `nonRep`.
+8. **Framing.** The output with metadata is checked under compact-import framing, and,
+   once written with single imports, under core framing.
 
 The proofs use only `propext`, `Classical.choice` and `Quot.sound`. They contain no
 `sorry`, no `native_decide` and no new axiom.
 
 ## Next increments
 
-- A domain predicate on target modules, defined independently of the projection, proved
-  equivalent to `(toCoreModule t).isOk`.
-- A byte-level theorem on the common subset: the Wax writer's output for
-  `toTargetModule m (Layout.plain m)` satisfies `Binary.Core.Encodes … m`, the relation
-  `encodeModule?_sound` establishes for `Binaryen.Exe`. Today this agreement is checked
-  by the tests above.
+- Unconditional byte-level soundness beyond the opcode-only families: instructions with
+  immediates, structured instructions, then the writer
+  (`Full.Binary.outputBytes o = .ok b → Binary.Core.Encodes b.data.toList m` with core
+  framing). Today `encodeChecked` establishes this per run. By decoder exactness, that
+  check is equivalent to the property itself, not a weaker test.
