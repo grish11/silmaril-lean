@@ -249,11 +249,28 @@ def manySrc (n : Nat) (bad : Bool) : String :=
 #guard match compileWat {} .wax (manySrc 10 true).toUTF8 with
   | .error (.typing _) => true
   | _ => false
--- 13 independent guards are 8192 configurations: upstream truncates at 4096 and warns;
--- here it is a resource exit, unsupported.
+-- 13 independent guards have 8192 distinct guard outcomes: upstream truncates its run
+-- exploration at 4096 and warns; here it is a resource exit, unsupported.
 #guard match compileWat {} .wax (manySrc 13 false).toUTF8 with
-  | .error (.unsupported "module" m) => (m.splitOn "8192 condition configurations exceed").length == 2
+  | .error (.unsupported "module" m) => (m.splitOn "more than 4096 distinct guard outcomes").length == 2
   | _ => false
+-- One conjunction of 13 variables: 8192 region combinations but two guard outcomes, so
+-- it is explored, as upstream explores its two runs (WAT and type error as `wax`).
+def conjSrc (n : Nat) (body : String) : String :=
+  s!"#[if(all({", ".intercalate ((List.range n).map (s!"a{·}"))}))] \{ fn f() -> i32 \{ {body} } }\n"
+#guard (compileWat {} .wax (conjSrc 13 "1;").toUTF8).toOption.map (·.startsWith "(@if (and $a0 $a1") == some true
+#guard match compileWat {} .wax (conjSrc 13 "1.5;").toUTF8 with
+  | .error (.typing _) => true
+  | _ => false
+-- 19 variables are 524288 region combinations, past the enumeration budget: a resource
+-- exit here, though upstream (two runs) accepts.
+#guard match compileWat {} .wax (conjSrc 19 "1;").toUTF8 with
+  | .error (.unsupported "module" m) => (m.splitOn "exceed the enumeration budget").length == 2
+  | _ => false
+-- One traversal: every condition `collect` finds is one `apply` rewrites, attribute
+-- guards and statement guards included.
+#guard (Conditions.collect (match frontEndString {} ("#[export]\n#[export = \"x\", if(b)]\n" ++
+    "fn f() { #[if(c)] { nop; } }\n#[if(a)] { const g: i32 = 1; }\n") with | .ok m => m | .error _ => [])).length == 3
 
 -- A value condition alone is explored like a boolean one.
 #guard (compileWat {} .wax "#[if(target = \"wasi\")]\n{ fn f() {} }\n".toUTF8).toOption.isSome

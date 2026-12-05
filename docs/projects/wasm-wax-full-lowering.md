@@ -652,12 +652,22 @@ A configuration assigns each variable a **region**:
 - a version with `n` distinct constants: one of `2n + 1` regions (each constant, the gap
   below each, the gap above the last).
 
-Every atom's value depends only on the regions, and the theories are per variable, so
-every combination of regions is a consistent configuration upstream, and every upstream
-configuration is one. Gaps with no integer inside (`v > (1, 0, 0) && v < (1, 0, 1)`), and
-the region below `(0, 0, 0)`, are configurations upstream explores, and so are they here.
-No `-D` value is needed: the configuration rewrites each condition to `.and []` or
-`.or []`.
+At the level of atoms:
+- **Checked:** every value lies in a region that compares with each constant as the
+  value does. So the combinations cover every assignment, including gaps with no integer
+  inside (`v > (1, 0, 0) && v < (1, 0, 1)`) and the region below `(0, 0, 0)`, which
+  upstream explores. No `-D` value is needed: the configuration rewrites each condition
+  to `.and []` or `.or []`.
+- **Argued, not checked:** every combination is also consistent for upstream's solver.
+
+Combinations are not upstream's runs. `Cond_plan` makes one run per reachable side of
+each conditional, deduplicated by seed. Here one combination is kept per distinct vector
+of guard outcomes over every open condition, reachable or not. That vector decides the
+specialization, but its count is not shown to equal upstream's run count.
+
+The conditions themselves are collected by the same traversal that applies a
+configuration (`Conditions.mapModuleM`, `collect`/`apply`): conditional fields, attribute
+guards and statement guards, at any depth.
 
 The model replaces the previous truth-assignment enumeration with its 8-variable cap.
 One direction is checked (`Conditions.Thms`):
@@ -686,12 +696,18 @@ dense), rests on the theories' definitions and on the differential below.
 | `target < "wasi"` | "Strings can only be compared with = or <> in a condition." | the same error |
 | 10 independent guards, the last ill-typed (1024 configurations) | rejected | rejected |
 | 13 independent guards (8192) | accepts with a truncated-coverage warning | **unsupported** (resource exit) |
+| one conjunction of 13 variables (8192 combinations, two guard outcomes) | accepts; a type error inside rejects | the same (explored), WAT byte-identical |
+| one conjunction of 19 variables (524288 combinations) | accepts | **unsupported** (enumeration budget) |
 | `target = "wasi"` nesting `target = "web"` (inconsistent path), ill-typed inside | accepts | **unsupported** (combined lowering) |
 
 **Scope.** This is a subset of the conditional-compilation work, not the closure of C2.
 These forms are reported as unsupported, never approximated:
-- more than 4096 configurations, a resource exit (upstream truncates its exploration
-  at 4096 runs and warns);
+- two resource exits: more than 262144 region combinations to enumerate (for example
+  19 variables in one conjunction), or more than 4096 distinct guard outcomes (13
+  independent guards). Upstream stops after 4096 runs and warns. These exits are not at
+  the same point: a module with many variables but few runs, such as the 19-variable
+  conjunction, is accepted upstream and reported here. 13 variables in one conjunction
+  (8192 combinations, two outcomes) is explored, as upstream explores it;
 - a statement-level `#[if]` whose branches leave stacks of different heights, or a
   value-leaving branch without `#[else]`. Upstream accepts such a module when every
   configuration is valid (`#[if(a)] { x; } #[if(not(a))] { 3; }` as a function's body).

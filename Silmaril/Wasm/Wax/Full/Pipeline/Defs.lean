@@ -129,30 +129,18 @@ def toWat (o : Options) (mode : Wat.Mode) (m : Module Loc) : Except Error String
 
 Upstream types every configuration of a module whose conditionals `-D` leaves open, and
 prints the survivors as `(@if …)` in Wax WAT (`-f wat`). With `--desugar` (plain WAT)
-it refuses them. Here the configurations are enumerated (`Conditions`): every
-combination of the condition variables' regions, which are exactly upstream's
-consistent configurations (booleans; strings by equality with their constants; versions
-in the dense order of their constants). Each is applied by rewriting every open
-condition to its value and specializing (`Preprocess.specialize`), then type-checked
-through the whole lowering, identical specializations once. The first failing
-configuration's error is the verdict. An ill-formed condition (a variable at two kinds,
-an ordered string comparison, …) is upstream's error. More than 4096 combinations is a
-resource exit, reported as unsupported (upstream truncates its exploration there).
+it refuses them. Here the configurations are enumerated (`Conditions`): the
+combinations of the condition variables' regions (booleans; strings by equality with
+their constants; versions in the dense order of their constants), one per distinct
+vector of guard outcomes. Each is applied by rewriting every open condition to its
+value and specializing (`Preprocess.specialize`), then type-checked through the whole
+lowering, identical specializations once. The first failing configuration's error is
+the verdict. An ill-formed condition (a variable at two kinds, an ordered string
+comparison, …) is upstream's error. Too many combinations or guard outcomes is a
+resource exit, reported as unsupported; this is not claimed to be where upstream
+truncates its own exploration.
 Only then is the unresolved module lowered, with its conditionals as `moduleIf` and
 `Instr.ifAnnotation`. -/
-
-/-- The conditions a module leaves open at module level: conditional fields, at any
-depth, and the guards of attributes (`#[export = …, if(…)]`). -/
-partial def moduleConds (m : Module Loc) : List Cond :=
-  m.flatMap fun f =>
-    let guards (attrs : List Attribute) : List Cond := attrs.filterMap (·.guard.map (·.desc))
-    match f.desc with
-    | .conditional c th el => c :: moduleConds th.desc ++ ((el.map (moduleConds ·.desc)).getD [])
-    | .func _ _ _ _ a | .global _ _ _ _ a | .tag _ _ _ a | .memory _ _ _ _ _ _ a | .data _ _ _ a
-    | .table _ _ _ _ _ a | .elem _ _ _ _ a => guards a
-    | .import_ _ d => guards d.desc.attributes
-    | .importGroup _ ds => ds.flatMap (guards ·.desc.attributes)
-    | _ => []
 
 /-- The direct sub-instructions of an instruction: operands and bodies, in source order
 (the positions `InstrDesc.mapInfo` maps). -/
@@ -247,8 +235,9 @@ partial def bodyConds (m : Module Loc) : List (Cond × Bool) :=
     | .conditional _ th el => bodyConds th.desc ++ ((el.map (bodyConds ·.desc)).getD [])
     | _ => []
 
-/-- Every condition a module leaves open: module-level and statement-level. -/
-def openConds (m : Module Loc) : List Cond := moduleConds m ++ (bodyConds m).map (·.1)
+/-- Every condition a module leaves open, by the same traversal that applies a
+configuration (`Conditions.mapModuleM`). -/
+def openConds (m : Module Loc) : List Cond := Conditions.collect m
 
 /-- A module-wide annotation inside a conditional field, as upstream reports it
 (`feature_declaration_in_conditional`, `module_name_in_conditional`). -/
@@ -279,10 +268,12 @@ def checkConfigurations (o : Options) (m : Module Loc) :
   let conds := openConds m
   if conds.isEmpty then return ([], [])
   let vars ← (conds.foldlM Conditions.scan []).mapError .typing
-  let configs ← match Conditions.configurations vars with
+  let configs ← match Conditions.configurations vars conds with
     | .ok cs => pure cs
-    | .error n => throw (.unsupported "module"
-        s!"{n} condition configurations exceed the 4096 upstream explores (module lane)")
+    | .error (.budget n) => throw (.unsupported "module"
+        s!"{n} region combinations exceed the enumeration budget of 262144 (resource exit, module lane)")
+    | .error (.cap n) => throw (.unsupported "module"
+        s!"more than 4096 distinct guard outcomes ({n} found before stopping); not explored (resource exit, module lane)")
   let mut seen : List (Module Loc) := []
   for ρ in configs do
     -- A non-empty environment makes `specialize` evaluate the now constant conditions.
