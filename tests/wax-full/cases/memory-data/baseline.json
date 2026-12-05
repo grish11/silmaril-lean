@@ -260,6 +260,18 @@
   "diagnostic": "This value is out of range for the data run's element type 'i8'.",
   "exit": 128
  },
+ "reject_segment_attr_export.wax": {
+  "diagnostic": "The export annotation is not allowed here.",
+  "exit": 128
+ },
+ "reject_segment_attr_unknown_guard.wax": {
+  "diagnostic": "Unknown annotation 'foo'.",
+  "exit": 128
+ },
+ "reject_segment_attr_value.wax": {
+  "diagnostic": "The priority annotation expects an integer in the u32 range.",
+  "exit": 128
+ },
  "reject_store_wrong_type.wax": {
   "diagnostic": "This expression has type 'f32' but is expected to have type 'int'.",
   "exit": 128

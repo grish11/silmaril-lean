@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Wasm.Wax.Full.Compile.Lower.Attributes.Defs
+public import Silmaril.Wasm.Wax.Full.Compile.Lower.SegmentAttrs.Defs
 public import Silmaril.Wasm.Wax.Full.Elab.Typed.Defs
 public import Silmaril.Wasm.Wax.Full.Elab.GC.Types.Defs
 public import Silmaril.Wasm.Wax.Full.Options.Defs
@@ -17,6 +18,7 @@ quotes the reference compiler's message.
 
 * **Attributes:** only the names a field accepts (`Unknown annotation 'x'.`), and a guard
   only on `export` and `start`.
+  A `data` or `elem` field accepts none (`SegmentAttrs`).
 * **Compilation priorities:** `priority` within `u32`, not on an import; `optimization` or
   `run_once` only with a `priority`, and not both.
 * **Exports and start:** export names unique, at most one start function, and that
@@ -231,6 +233,7 @@ def checkModule (m : Module Loc) : Except String Unit := do
         exportsSeen := exportsSeen ++ (← exportOf d.desc.id.desc d.desc.attributes)
         if let .memory a l p sh := d.desc.kind then checkMemory a l p sh
         if d.desc.attributes.any (·.name == "start") then starts := starts ++ [d.desc.id.desc]
+    | .data _ _ _ attrs | .elem _ _ _ _ attrs => SegmentAttrs.check attrs
     | _ => pure ()
   if moduleNames > 1 then throw "A module can have at most one name annotation."
   if starts.length > 1 then throw "A module can have at most one start function"
