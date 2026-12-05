@@ -1386,6 +1386,84 @@ def observeChainedCallIn (space : Namespace) (context : CallContext)
       callee [] arguments
     ({ effect with calls := calls ++ effect.calls }, reached)
 
+/-- Look through the current invocation's exact writes before projecting the
+original Seeded namespace. A seed-only binding is not a missing Python name. -/
+def invokeChainedFactory (space : Namespace) (context : CallContext) (name : String) :
+    Except ModuleFailure CallObservation × Heap :=
+  let refused := (.ok ⟨.error .unsupported, none⟩, context.heap)
+  let base := (callbackSession space context.heap).globals
+  match context.heap.lookupGlobal base name with
+  | none =>
+    let error := callbackError space (.nameError name)
+    (.ok ⟨.error error, none⟩, context.heap)
+  | some (.function factory) =>
+    if context.acceptsFactory factory 0 then observeFactory space (ordinaryCall space context factory [])
+    else refused
+  | some value =>
+    if value.scalar?.isSome || (match value with | .text _ | .float64 _ => true | _ => false) then
+      observeDirectCall space (ordinaryValueCall space context value [])
+    else refused
+
+abbrev ReachedArgument := Except ModuleFailure Core.Closure.Value × List CallEvent × Heap
+
+/-- Receipts use the existing observation. The comparison and payload rules
+get the actual executor value, not a value reconstructed from its receipt. -/
+def reachedArgument (name : String) (space : Namespace) (state : Core.Closure.Executor.State) : ReachedArgument :=
+  let (result, calls, heap) := argumentObservation name (observeDirectCall space state)
+  let actual := result.bind fun _ => match state with
+    | .finished _ (.ok value) => .ok value
+    | _ => .error .unsupported
+  (actual, calls, heap)
+
+/-- Borrow only the function from the checked factory's successful receipt
+for this immediate call. Ordinary dispatch checks the reached signature.
+No binding or persistent escaped entry is created. -/
+def observeChainedNullaryIn (space : Namespace) (context : CallContext) (name : String) : ReachedArgument :=
+  let (result, first, heap) := argumentObservation name (invokeChainedFactory space context name)
+  match result with
+  | .error error => (.error error, first, heap)
+  | .ok (.function callee) =>
+    let (actual, second, reached) := reachedArgument (name ++ "()") space
+      (ordinaryCall space { context with heap } callee [])
+    (actual, first ++ second, reached)
+  | .ok _ => (.error .unsupported, first, heap)
+
+/-- One actual argument, not the output of Python string conversion. -/
+def reachedMessageFailure (value : Core.Closure.Value) (heap : Heap) : ModuleFailure :=
+  match value.assertionArgument? heap with
+  | some instanceValue => .raised (.runtime (.raisedInstance instanceValue))
+  | none => .directCallFault .unsupportedAssertionMessage
+
+def settleReachedMessage (prior : List CallEvent) (message : ReachedArgument) : Effect × Heap :=
+  let (argument, calls, heap) := message
+  let failure := match argument with
+    | .error error => error
+    | .ok value => reachedMessageFailure value heap
+  (⟨.error failure, prior ++ calls, none⟩, heap)
+
+/-- On success the message is not even resolved. On false, both calls use the
+same write overlay, including all effects reached by the test chain. -/
+def settleChainedMessageIn (space : Namespace) (context : CallContext) (expected : Core.Closure.Value)
+    (message : String) (condition : ReachedArgument) : Effect × Heap :=
+  let (result, calls, heap) := condition
+  match result with
+  | .error error => (⟨.error error, calls, none⟩, heap)
+  | .ok value =>
+    match value.compareScalar expected with
+    | .ok (.bool true) => (⟨.ok none, calls, none⟩, heap)
+    | .ok (.bool false) => settleReachedMessage calls (observeChainedNullaryIn space { context with heap } message)
+    | .error (.defined error) => (⟨.error (.ofCall (callbackError (applyGlobalWrites space heap) error)), calls, none⟩, heap)
+    | _ => (⟨.error (.directCallFault .unsupportedEqualityOperands), calls, none⟩, heap)
+
+def observeChainedMessageIn (space : Namespace) (context : CallContext)
+    (test : CallAssertionPlan) (message : String) : Effect × Heap :=
+  match test.call, test.test with
+  | .chainedNullary name, .equal (.literal expected) =>
+    if expected.asInt?.isSome then
+      settleChainedMessageIn space context expected message (observeChainedNullaryIn space context name)
+    else (⟨.error .unsupported, [], none⟩, context.heap)
+  | _, _ => (⟨.error .unsupported, [], none⟩, context.heap)
+
 inductive EvaluatesArguments (space : Namespace) :
     List Argument → Except Failure (List Value) → List CallEvent → Prop where
   | nil : EvaluatesArguments space [] (.ok []) []
@@ -1950,7 +2028,7 @@ def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruct
       (⟨.ok (some (name, seededValue value)), [], none⟩, reached)
   | .assertNot operand => (assertOperand space operand false context.heap, context.heap)
   | .assertCall plan => finishGlobalWrites space (observeCallAssertionIn space context plan true)
-  | .assertChainedMessage .. => (⟨.error .unsupported, [], none⟩, context.heap)
+  | .assertChainedMessage test message => finishGlobalWrites space (observeChainedMessageIn space context test message)
   | .assertIntegerBuiltin test => (assertIntegerBuiltin space test, context.heap)
   | .assertBoolIdentity test => (assertBoolIdentity space test, context.heap)
   | .assertListConstruction test => ((evaluateListConstruction space lists test).effect, context.heap)

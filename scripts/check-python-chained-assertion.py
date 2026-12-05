@@ -108,7 +108,10 @@ def main():
         if label in captured - {'condition', 'pin_8'}:
             assert expected['captures'] == [6] and result['functions']['seen']['captures'] == [0], (label, row)
             assert result['functions']['seen']['tuple'] == 1, row
-        if label.startswith('condition') or label == 'pin_8':
+        if label == 'pin_8':
+            assert row['seeded_error'] is None and row['seeded_bindings'] == result['bindings'], (label, row)
+            assert row['seeded_heap'] == result['heap'] and row['seeded_calls'] == [['a', True], ['a()', True]], row
+        elif label.startswith('condition'):
             assert row['seeded_error'].endswith('.unsupported'), (label, row)
             calls = [['relay', True]] if label == 'condition_fault' else []
             assert row['seeded_heap'] == [] and row['seeded_calls'] == calls, (label, row)
