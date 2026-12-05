@@ -240,8 +240,9 @@ def tryPlan? {layout : Layout} (source : Body.TryPlan layout) : Option {target /
 
 def classPlan? {layout : Layout} (source : Class.Plan layout (Body.Expr layout)) :
     Option (Class.Plan layout (Operand layout)) := do
-  let bases ← source.bases.mapM fun base => (argument? base).map Subtype.val
-  return ⟨source.name, bases, source.assignments, source.method⟩
+  let bases ← source.bases.mapM (Class.BasePart.mapM fun base => (argument? base).map Subtype.val)
+  let metaclass ← source.metaclass.mapM fun source => (argument? source).map Subtype.val
+  return ⟨source.name, bases, source.assignments, source.method, metaclass⟩
 
 def mutation? {layout : Layout} :
     Class.Mutation (Body.Expr layout) → Option (Class.Mutation (Operand layout))

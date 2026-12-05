@@ -2362,6 +2362,91 @@ The continuation cannot jump back to its own label.
     is silent divergence with no observation (`spin_obs`). This preserves
     behavior between a graph and its compilation; it is not an adequacy
     criterion between different programs.
+    Valid LetIter equations, loops included, hold in every admissible choice
+    model: `irun` runs a LetIter derivation in the finite-history monad
+    `CObs`, whose Elgot iteration is the least fixed point of finite runs, and
+    [`irun_choice_eq_of_valid`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/FlatLetCase/Iter/Observe/Thms.lean)
+    applies repaired validity to the existing Kleisli model of `CObs`.
+    The raw run computes those typed runs, loops included
+    ([`irun_obs`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/FlatLetCase/Iter/Observe/Run/Thms.lean)):
+    under the primitive of a total choice, at the encoding of a typed
+    environment, the typed finite histories of `runTm` are exactly the outcomes
+    of `irun (choiceModel pe ch)`. There is no certificate or ranking: both
+    iterations are unions of their finite unrollings (finite traces of weak
+    iteration; least-fixed-point iterates of `CObs`), which agree level by
+    level. Regression: the compiled `pollG` and `spinG` loops
+    (`poll_irun_pending`, `poll_irun_done`, `spin_irun`).
+    Hence cyclic observational soundness
+    ([`obs_eq_of_abortEquiv`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/FlatLetCase/Iter/Observe/Sound/Thms.lean)):
+    repaired validity or LetIter `AbortEquiv` gives equal typed histories of
+    the raw runs under every total choice, at every encoded environment. For
+    typed flat graphs this holds of the original flat runs
+    (`Witness.region_obs_eq_of_valid`), in particular when their `.cfg`
+    regions are valid (`Witness.region_obs_eq_of_regionValidity`). Regression: programs abort-equivalent
+    to the compiled `pollG` loop have its unbounded pending histories.
+    Neither `pollG` nor `spinG` is abort-equivalent to an immediate return.
+    The converse is pinned as `CyclicReflection pe`
+    ([`Observe/Reflect`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/FlatLetCase/Iter/Observe/Reflect/Thms.lean)):
+    for fixed `pe` and signature, equal raw observations (`ObsRuns`, at
+    separated encoded environments) imply LetIter `AbortEquiv`. `ObsRuns` is
+    exactly equality of the typed runs `irun` (`obsRuns_iff_irun`). Without an
+    inhabitation hypothesis the converse is false: with a pure
+    `f : atom → empty`, no choice is total, and a Kleisli model with empty
+    atoms separates `inl ()` from `inr ()` (`not_cyclicReflection`). Under
+    `PureInhabited`, loops with finite-unfolding certificates reflect
+    (`abortEquiv_iff_obsRuns_of_unfold`, through the acyclic separating
+    theorem). Regression: the twice-iterating loop `loop k1 k2` has raw
+    observations different from `k2(k1(x))` (`loop_not_obsRuns_nest21`).
+    General loops are not covered. The choice models are Herbrand
+    interpretations of the pure primitives, so by Luckham–Park–Paterson
+    (divergence of flowchart schemes under all interpretations is not
+    partially decidable) and the recursive enumerability of LetIter
+    derivations, full reflection is expected to fail for signatures with
+    product-valued pure primitives and a pure test. That argument is cited,
+    not formalized. The case without pure sum-valued tests is open.
+    Loops that do not unfold finitely reflect when an observed one-step
+    simulation exists
+    ([`iter_abortEquiv_of_obsQuotient`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/FlatLetCase/Iter/Observe/Simulate/Thms.lean)).
+    Take loop-free bodies and pure state maps into a common loop-free
+    dispatcher. If each uniformity square (one step then the map, against
+    the map then one dispatcher step) and the mapped start states have equal
+    raw observations, the loops are `AbortEquiv`. The squares are loop-free,
+    so they reflect through the certified fragment, and
+    `repaired_uniformity` then derives the loop equation. Regression: a
+    polling loop and a parity-tracking polling loop
+    (`parity_poll_abortEquiv`), both recurring without bound
+    (`pollLoop_pending`, `parityLoop_pending`). The premises are discharged
+    by computing single-step runs. Not covered: loops matched only by
+    regrouping steps, e.g. polling twice per iteration against once.
+    The converse of `denoteRegion_eq_of_valid` also holds on the original regions
+    ([`Witness.regionValidity_iff_valid`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/FlatLetCase/Iter/Graph/RegionValidity/Thms.lean)).
+    Over free type codes `Ty α`, the `.cfg` regions of two flat graphs have
+    equal `denoteRegion` in every repaired-class model exactly when the
+    compiled loops are valid, hence LetIter abort-equivalent. The proof
+    cancels the invertible `contextMap` and `unpackLabel`, and gets
+    `RegionTypingCoherent` in every model from `RegionTypingCoherent.freeCodes`.
+    Graphs with zero blocks (`cfgZero`) are included (`Witness.graphD_denotes_zero`),
+    so `loopT_exitT_regionValidity` equates the cyclic `loopT` region with a
+    zero-block region that exits at once. For an arbitrary `TypeFormers τ` the
+    equivalence is proved only within `RegionTypingCoherent` models
+    (`Witness.regionValidity_iff_coherentValidity`). Extending it would need,
+    for example, the repaired syntactic model to be `RegionTypingCoherent`.
+    Full native syntax (nested CFGs anywhere, any block counts, cross-level
+    back edges) is covered by the existing native compiler `SSAIter.encodeRegion`
+    ([`encodeRegion_denotes`](../../Silmaril/SSA/Isotope/Bridge/RegionIter/Thms.lean)):
+    for every exactly typed native region, the compiled LetIter program's arrow,
+    after `contextMap` and decoded by `decSum`, is a structural `RegionDenotes`
+    arrow of the original region. The model is a central-unit strong Elgot Freyd
+    model with central transported diagonals, and the result holds without
+    `RegionTypingCoherent`. The proof goes by induction on the region, with
+    sound emitters and a generic assembly of each CFG binder. Over free type
+    codes `Ty α`, two native regions therefore have equal `denoteRegion` in
+    every repaired-class model exactly when their compiled programs are
+    LetIter abort-equivalent (`encodeRegion_regionValidity_iff_iterAbortEquiv`).
+    The regression `Example.nested` has a back edge from an inner CFG to its
+    outer block. Its compiled program unfolds by native LetIter equations to
+    `inl ()` (`nested_cert`), so it equals the direct exit `br 0 ()`
+    natively in every repaired-class model (`nested_regionValidity`).
     Consequently ([`Table.nativeAgree_iff_iterAbortEquiv`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/Positional/Iter/Validity/Thms.lean))
     two cyclic tables agree natively in every repaired-class model exactly
     when their compiled loops are LetIter abort-equivalent (an equational

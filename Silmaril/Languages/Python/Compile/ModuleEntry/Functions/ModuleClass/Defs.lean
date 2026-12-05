@@ -1,21 +1,22 @@
 module
 
-public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Dictionary.Defs
+public import Silmaril.Languages.Python.Compile.Closure.Body.Defs
 public import Silmaril.Languages.Python.Core.Closure.Executor.Defs
 
-/-! # A method-free module class statement
+/-! # Method-free module classes
 
-A base pair is two reached global names. The previous zero/single-base
-profile also permits scalar literals. The native builder settles the bases,
-implicit module name and body reads; only the final store publishes the class.
-An assertion reads the reached class, never a compiler-time value. -/
+Base parts are reached global names or small exact scalars, with `*`
+consuming an exact tuple or a private tuple display of those operands.
+The builder settles the bases, implicit module name and body reads before publication.
+The separate stock `type` call has no body. An assertion reads the reached
+class, never a compiler-time value. -/
 
 public section
 namespace Silmaril.Languages.Python.Compile.ModuleEntry.Functions.ModuleClass
 
-open Source (Scope Expr Stmt)
+open Source (Scope ScopeTree Expr Stmt)
 open Core.Closure
-open Core.Closure.Executor (Body)
+open Core.Closure.Executor (Body NameRead StockTypeCall)
 
 abbrev layout : Layout := ⟨1, 0, 0⟩
 abbrev Code := Body layout
@@ -38,26 +39,70 @@ private def assignments? (scope : Scope) : List Stmt → Option (Class.Assignmen
     return (← assignment? scope target source) :: (← assignments? scope rest)
   | _ => none
 
-private def base? (scope : Scope) : List Expr → Option (Option (Core.Closure.Executor.Operand layout))
-  | [] => some none
-  | [.name name] => (globalReference? scope name).map fun _ => some (.readGlobal name)
-  | [.integer value] => some (some (.literal (.int value)))
-  | [.boolean value] => some (some (.literal (.bool value)))
-  | [.none_] => some (some (.literal .none))
+private abbrev BaseOperand := Core.Closure.Executor.Operand layout
+
+private def base? (scope : Scope) : Expr → Option BaseOperand
+  | .name name => (globalReference? scope name).map fun _ => .readGlobal name
+  | .integer value => some (.literal (.int value))
+  | .boolean value => some (.literal (.bool value))
+  | .none_ => some (.literal .none)
   | _ => none
 
-def define? (scope child : Scope) (name : String) (bases : List Expr) (body : List Stmt) : Option Code := do
-  if Class.reserved name || child.context.kind != .class_ || body.length > 32 then none else
+private def basePart? (scope : Scope) : Expr → Option (Class.BasePart BaseOperand)
+  | .starred (.tuple items) =>
+    if items.length ≤ 3 then (items.mapM (base? scope)).map .tupleDisplay else none
+  | .starred value => (base? scope value).map .starred
+  | value => (base? scope value).map .single
+
+def define? (scope child : Scope) (name : String) (bases : List Expr) (body : List Stmt)
+    (keywords : List (Option String × Expr) := []) : Option Code := do
+  if Class.reserved name || child.context.kind != .class_ || body.length > 32 || bases.length > 3 then none else
     let _ ← globalReference? scope name
-    let ordered ← match bases with
-      | [.name left, .name right] => do
-        let _ ← globalReference? scope left
-        let _ ← globalReference? scope right
-        pure [.readGlobal left, .readGlobal right]
-      | _ => (base? scope bases).map Option.toList
-    let plan : Class.Plan layout (Core.Closure.Executor.Operand layout) :=
-      ⟨name, ordered, ← assignments? child body, none⟩
+    let (ordered, metaclass) ← match keywords with
+      | [] => (bases.mapM (basePart? scope)).map fun ordered => (ordered, none)
+      | [(some "metaclass", .name requested)] =>
+        if bases.length > 1 then none else do
+          let _ ← globalReference? scope requested
+          let ordered ← bases.mapM (base? scope)
+          pure (ordered.map Class.BasePart.single, some (Executor.Operand.readGlobal requested))
+      | _ => none
+    let plan : Class.Plan layout BaseOperand :=
+      ⟨name, ordered, ← assignments? child body, none, metaclass⟩
     return .defineClass (.local 0) plan (.storeGlobal name (.read (.local 0)) done)
+
+/-- The single method is linked as ordinary function code. The class frame
+only supplies the temporary destination: there are no class-cell captures.
+Defaults would need class-namespace evaluation before function construction;
+the ordinary fixed-parameter check deliberately excludes them here. -/
+def defineMethod? (scope : Scope) (child : ScopeTree) (name : String)
+    (bases : List Expr) (body : List Stmt) : Option (Compile.Closure.Body.Code layout) := do
+  let _ ← globalReference? scope name
+  if Class.reserved name || child.scope.context.kind != .class_ || body.length > 32 then none else
+    let [method] := child.children | none
+    if method.scope.context.path != child.scope.context.path ++ [0] ||
+        method.scope.context.kind != .function || !method.children.isEmpty ||
+        (["__class__", "__classcell__", "__classdict__", "super"].any fun key => (method.scope.access key).isSome)
+        then none else
+      let methodLayout := Compile.Closure.frameLayout method.scope
+      if empty : methodLayout.captures = 0 then
+        let base : Option (Option (Compile.Closure.Body.Expr layout)) := match bases with
+          | [] => some none
+          | [.name "object"] => (globalReference? scope "object").map fun _ => some (.globalName "object")
+          | _ => none
+        let base ← base
+        let source ← Compile.Closure.Body.classMethod? body
+        if (Class.reserved source.name && source.name != "__init__") ||
+            child.scope.access source.name != some .className || source.parameters.isEmpty then none else
+          let before ← assignments? child.scope source.before
+          let after ← assignments? child.scope source.after
+          let parameters ← (Compile.Closure.Body.checkParameters method.scope source.parameters).toOption
+          let lowered ← (Compile.Closure.Body.lowerBodyWith method true 0 source.body).toOption
+          let plan : Class.Plan layout (Compile.Closure.Body.Expr layout) :=
+            ⟨name, base.toList.map .single, before, none, none⟩
+          return .defineClassMethod (.local 0) plan after source.name method.scope.context.path methodLayout
+            parameters.val (fun position => Fin.elim0 (empty ▸ position)) lowered.val
+            (.assignGlobal name (.read (.local 0)) (.ret .none))
+      else none
 
 structure Use where
   code : Code
@@ -75,11 +120,58 @@ private def alias? (scope : Scope) (classes : List String) (target receiver : St
 private def check (observation : Class.Observation) : Use :=
   ⟨.assert (.classObservation observation) done, none⟩
 
+private def typeRead? (scope : Scope) (name : String) : Option (NameRead layout) :=
+  (globalReference? scope name).map fun _ => .global name
+
+private def typeItem? (scope : Scope) : Expr → Option (TupleItem layout)
+  | .name name => (globalReference? scope name).map fun _ => .global name
+  | value => (Dictionary.atom? value).map .literal
+
+private def typeInputs? (scope : Scope) (callee : String)
+    (assertion : Option (NameRead layout × NameRead layout)) : List Expr → Option (StockTypeCall layout)
+  | [name, bases, space] => do
+    let saved ← typeRead? scope callee
+    let name ← typeItem? scope name
+    let bases ← match bases with
+      | .tuple items => if items.length ≤ 3 then (items.mapM (typeItem? scope)).map Sum.inl else none
+      | other => (typeItem? scope other).map Sum.inr
+    let namespaceArg ← match space with
+      | .dictionary entries =>
+        if entries.length ≤ 1 then (entries.mapM Dictionary.entry?).map Sum.inl else none
+      | other => (typeItem? scope other).map Sum.inr
+    return ⟨saved, assertion, name, bases, namespaceArg⟩
+  | _ => none
+
+private def stockTypeCall? (scope : Scope) : Expr → Option (StockTypeCall layout)
+  | .call (.name "type") args => typeInputs? scope "type" none args
+  | .callWith (.name "type") [(.positional, a), (.positional, b), (.positional, c)] =>
+    typeInputs? scope "type" none [a, b, c]
+  | _ => none
+
+private def stockTypeCheck? (scope : Scope) (expected : String) (args : List Expr) : Option Use := do
+  let expected ← typeRead? scope expected
+  let target ← typeRead? scope "type"
+  let call ← typeInputs? scope "___assertRaises" (some (expected, target)) args
+  return ⟨.store (.local 0) (.stockTypeCall call) done, none⟩
+
+private def bindType? (scope : Scope) (target : String) (value : Expr) : Option Use := do
+  let _ ← globalReference? scope target
+  let call ← stockTypeCall? scope value
+  return ⟨.storeGlobal target (.stockTypeCall call) done, some target⟩
+
 /-- The syntactic candidate list is for admission only. Every observation
 checks the live receiver and resolves right-hand names in order. -/
 def use? (scope : Scope) (classes : List String) : Stmt → Option Use
   | .assign target (.name receiver) | .assignTargets [.name target] (.name receiver) =>
     alias? scope classes target receiver
+  | .assign target value | .assignTargets [.name target] value => bindType? scope target value
+  | .expression (.call (.name "___assertRaises") (.name expected :: .name "type" :: args)) =>
+    stockTypeCheck? scope expected args
+  | .expression (.callWith (.name "___assertRaises")
+      [(.positional, .name expected), (.positional, .name "type"), (.positional, a), (.positional, b), (.positional, c)]) =>
+    stockTypeCheck? scope expected [a, b, c]
+  | .expression value => (stockTypeCall? scope value).map fun call =>
+    ⟨.store (.local 0) (.stockTypeCall call) done, none⟩
   | .assert_ (.unary .not_ (.unary .not_ (.name receiver))) none => do
     if !classes.contains receiver then none else
       let _ ← globalReference? scope receiver
@@ -89,6 +181,11 @@ def use? (scope : Scope) (classes : List String) : Stmt → Option Use
       let _ ← globalReference? scope lhs
       let _ ← globalReference? scope rhs
       return check (.same lhs rhs)
+  | .assert_ (.comparison (.attribute (.name receiver) field) [(.is_, .name expected)]) none => do
+    if !classes.contains receiver || !(field == "__class__" || field == "__base__") then none else
+      let _ ← globalReference? scope receiver
+      let _ ← globalReference? scope expected
+      return check (.classIdentity receiver expected (field == "__class__"))
   | .assert_ (.comparison (.attribute (.name receiver) field) [(.is_, .none_)]) none => do
     if !classes.contains receiver || !observableField field then none else
       let _ ← globalReference? scope receiver
