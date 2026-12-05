@@ -38,7 +38,7 @@ against the word-granular FIFO TSO machine `Silmaril.X86.MemoryModel.Tso`. Proof
   (`exec_forkJoin`). That every linearisation of `L;(P₁ ∥ P₂)` has this shape is not
   proved here, and `∥` below the top level of a command is not covered.
 
-Not covered: fences (`fencePt` is not a `Cmd` clause), locked read-modify-writes and
+Not covered: fences (the §3.5 extension `FCmd`), locked read-modify-writes and
 byte-granular accesses (`XState`), and infinite executions. The converse direction from
 machine runs to pomsets of a given command needs an operational reading of `Cmd`, which
 the repository does not have; for single-thread traces, `exec_tag_iff` gives the buffer

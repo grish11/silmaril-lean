@@ -35,7 +35,7 @@ of every pomset of a buffered denotation `S` is a `BufStep` run from the start b
 the result buffer. `SingleThread` is the fragment without `∥`, for which `Thms.lean`
 proves `BufSound` of `Cmd.pt`.
 
-Not covered, by design: fences (not `Cmd` constructors; `fencePt` only), locked
+Not covered, by design: fences (the §3.5 extension `FCmd` is not bridged), locked
 read-modify-writes and byte/mixed-size accesses (`XState`), and infinite executions
 (an infinite pomset has no linearisation and `Execution` is finite).
 -/

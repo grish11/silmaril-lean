@@ -220,7 +220,7 @@ open.
     operational reading of `Cmd`, and `exec_tag_iff` states what it must produce.
     The footprint-validated executions `Exec(P)` of §3.4 are not yet related to
     `ReadsShared`.
-  * Not covered: fences (no `Cmd` clause), locked RMW and byte-granular `XState`,
+  * Not covered: fences (`FCmd` of §3.5 is not bridged), locked RMW and byte-granular `XState`,
     and infinite executions.
 * **Axiomatic x86-TSO.** `Silmaril.X86.MemoryModel.Axiomatic` uses `rf`/`co`
   candidates; relating it to Def. 2.3 is open.
