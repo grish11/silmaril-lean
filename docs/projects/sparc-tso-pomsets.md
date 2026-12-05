@@ -432,9 +432,17 @@ open.
     locations. A single-thread machine run from and to an empty buffer of a chain
     pomset's events is in `Exec(P)` (`mem_exec_of_threadRun`, via `Exec.of_chain`), and
     linear `P_TSO` pomsets of commands without `∥` execute under `ReadsShared`
-    (`mem_exec_of_ptso`; checked for `x := 1`, `store_mem_exec`). Open: non-linear
-    pomsets (expression fork/join, `∥`), and any converse from `Exec(P)` to machine
-    runs, which the compressed buffer state cannot justify stepwise.
+    (`mem_exec_of_ptso`; checked for `x := 1`, `store_mem_exec`).
+  * Executions, top-level `∥`. A two-thread machine run of an event order of
+    `P₁ ∥ P₂` (linear, nonempty components; buffers empty at fork and join) is in
+    `Exec(P₁ ∥ P₂)` (`mem_exec_par_of_run`). Each thread's view is a footstep under
+    the `Par` projection, with the other thread's global writes as foreign writes,
+    combined by Prop. 3.8 (`pomsetFp_par_par`). The `ζ` and consistency side
+    conditions are proved from shared memory and the empty buffers. Checked: a read
+    of `x = 0` between a buffered `x := 1` and its flush (`Examples.par_mem_exec`).
+    Open: non-linear components (expression fork/join), nested `∥`, the denotation
+    level (`(c₁ ∥ c₂).ptso` via `Exec.iso`), and any converse from `Exec(P)` to
+    machine runs, which the compressed buffer state cannot justify stepwise.
   * Not covered: fences (`FCmd` of §3.5 is not bridged), locked RMW and byte-granular `XState`,
     and infinite executions.
 * **Axiomatic x86-TSO.** `Silmaril.X86.MemoryModel.Axiomatic` uses `rf`/`co`
