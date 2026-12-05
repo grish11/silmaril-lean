@@ -72,6 +72,7 @@ def showI : TInstr → String
   | .br l => "br " ++ showIdx l | .brIf l => "br_if " ++ showIdx l
   | .select none => "select"
   | .i64ExtendI32 .signed => "i64.extend_i32_s"
+  | .binOp (.i32 (.gt .signed)) => "i32.gt_s"
   | .unOp (.f64 .sqrt) => "f64.sqrt" | .unOp (.i32 .reinterpret) => "i32.reinterpret_f32"
   | .binOp (.i64 .rotl) => "i64.rotl" | .binOp (.f32 .max) => "f32.max"
   | .unOp (.i32 .clz) => "i32.clz" | .binOp (.f64 .add) => "f64.add"
@@ -260,6 +261,24 @@ def sqEnv : ModuleEnv := { functions := [("sq", ⟨[.f64], [.f64]⟩)] }
     [.ref ⟨true, .type_ ⟨"s", ⟨42, 43⟩⟩⟩] [get "a"] == "local.get $a"
 #guard compile "f" [] [.i32] [int "1_000"] == "i32.const 1_000"
 #guard compile "g" [] [.i32] [un .neg (int "1_000")] == "i32.const -1_000"
+
+/-! Corpus cases (`tests/wax-full/cases/control`), against `wax` v0.3.0:
+* `'b: do i32 { _ = br_if 'b (100, a >s 10); a; }` delivers `100` and keeps it when
+  not taken: `block $b (result i32) i32.const 100 … br_if $b drop local.get $a end`.
+* `loop { return n; }` as a function's value is `loop (result i32)`: the end of a
+  block that no branch leaves takes the function's results.
+* `let x;` with neither type nor initializer is rejected. Upstream crashes on it; the
+  intended outcome is a rejection. -/
+
+#guard compile "z" [("a", .i32)] [.i32]
+    [e (.block (some (lab "b")) ⟨[], [.i32]⟩ (body [
+      e (.let_ [(none, none)] (some (e (.brIf (lab "b")
+        (e (.sequence [int "100", bin (.gt (some .signed)) (get "a") (int "10")])))))),
+      get "a"]))] ==
+  "block $b (result i32) i32.const 100 local.get $a i32.const 10 i32.gt_s br_if $b drop local.get $a end"
+#guard compile "r" [("n", .i32)] [.i32] [e (.loop none none0 (body [e (.return_ (some (get "n")))]))] ==
+  "loop (result i32) local.get $n return end"
+#guard (compile "u" [] [.i32] [e (.let_ [(some (id "x"), none)] none), int "0"]).startsWith "elab error"
 
 -- Literal classification: `3000000000` is still a number (it fits u32), a literal past
 -- u32 is a large integer, and `1e39` does not fit f32.
