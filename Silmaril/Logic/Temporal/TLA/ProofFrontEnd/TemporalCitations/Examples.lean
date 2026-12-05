@@ -22,9 +22,17 @@ The executable controls below check the reading of the leaf. The kernel part
 lowers the statement and both steps from `checkCompanion`, the environment the
 citation was replayed in. It quotes them with the citation's view, and builds a
 `TemporalInvariant.Certificate`. `certifiedSafety` holds for every citation with
-that view: `Citation.sound_initial` gives the initial leaf from the imported
-goal alone. A concrete model shows that the leaf is not valid without it, and
-that the goal does not give a changed leaf. -/
+that view. The kernel does not show that such a citation exists: `by_elab`
+obtains the view from `certifyLeaf` at elaboration time. `Citation.sound_initial`
+gives the initial leaf from evidence that holds at every rigid environment
+given the imported goal, so `Fact` cannot replace the goal there. A concrete
+model shows that the leaf is not valid without the goal, and that the goal
+does not give a changed leaf.
+
+The statement itself also follows from `Fact` alone, since `Fact` makes `Inv`
+true, and TLAPS proves `<1>1` by `BY ONLY Fact`. The fixture shows how the
+source leaf is discharged through the replayed import. It does not show that
+the theorem needs the import. -/
 
 namespace Silmaril.Logic.Temporal.TLA.ProofFrontEnd.TemporalCitations.Examples
 
@@ -121,6 +129,11 @@ other premise source that the leaf does not cite. -/
 -- A cited fact whose folded view keeps a definition needs `DEF`.
 #guard rejectedWith "foldedFact"
   (edit host "ASSUME Fact == d # 0" "Premise == d # 0\nASSUME Fact == Premise")
+-- A named ASSUME or THEOREM is a definition too.
+#guard rejectedWith "foldedFact"
+  (edit host "ASSUME Fact == d # 0" "ASSUME Base == d # 0\nASSUME Fact == Base")
+#guard rejectedWith "foldedFact"
+  (edit host "ASSUME Fact == d # 0" "THEOREM Base == d # 0 OBVIOUS\nASSUME Fact == Base")
 #guard accepted
   (edit (edit host "ASSUME Fact == d # 0" "Premise == d # 0\nASSUME Fact == Premise")
     "DEF Init, Inv\n" "DEF Init, Inv, Premise\n")
@@ -430,9 +443,9 @@ private theorem certifiedSafety (citation : Citation) (view : citation.view = fi
     rw [facts, cited, List.mem_singleton] at member
     subst member
     exact (holds s).mpr fact
-  · intro s holds init
+  · intro ρ' s holds init
     rw [goal] at holds
-    exact initial_of_goal I ρ s holds init
+    exact initial_of_goal I ρ' s holds init
 
 
 /-! ### The imported goal is needed, and gives no changed leaf
@@ -447,8 +460,9 @@ private noncomputable def model : Temporal.Interpretation Nat noPrimitives where
   external := fun _ _ admitted => nomatch admitted
 
 /-- `<1>1` is not valid on its own: with `j = 1`, `d = 0` and `x = 1`, `Init`
-holds and `Inv` fails. Its evidence receives only the imported goal, which is
-false there. -/
+holds and `Inv` fails, and so does the imported goal. Evidence in the shape
+`Citation.sound_initial` requires must cover this environment, so it needs the
+goal. -/
 private theorem initial_needs_goal :
     ∃ (ρ : RigidEnv Nat) (s : State Nat), fixture.init.toStatePred model ρ s ∧
       ¬ fixture.invariant.toStatePred model ρ s ∧ ¬ fixture.view.goal.holds (proofModel model) ⟨ρ, s⟩ := by
@@ -487,9 +501,9 @@ run_cmd do
     let axioms ← collectAxioms name
     unless axioms.all (· ∈ [``propext, ``Classical.choice, ``Quot.sound]) do
       throwError "unexpected axioms for {name}: {axioms}"
-  -- Follow this file's declarations from `certifiedSafety`. It must use the
-  -- citation rule and the evidence from the imported goal, and must not apply
-  -- the plain invariant rule, which takes hand evidence for every leaf.
+  -- Follow this file's declarations from `certifiedSafety`. Its proof goes
+  -- through the citation rule and the evidence from the imported goal, and does
+  -- not apply the plain invariant rule, which takes hand evidence for every leaf.
   let env ← getEnv
   let mut seen : NameSet := {}
   let mut pending := [``certifiedSafety]

@@ -1156,8 +1156,12 @@ THEOREM Imp == k = 1 => c # 0             ASSUME Fact == d # 0
                                           <1>3. QED BY <1>1, <1>2 DEF Spec
 ```
 
-Here `I!Imp` is `ASSUME d # 0 PROVE j = 1 => d # 0`. `Inv` is not that goal.
-`<1>1` needs both the goal and `Init`, and the premise is the cited host fact.
+Here `I!Imp` is `ASSUME d # 0 PROVE j = 1 => d # 0`. `Inv` is not that goal:
+`<1>1` follows from the goal together with `Init`, at every rigid environment,
+and the premise is the cited host fact. Given `Fact`, `Inv` holds outright,
+and TLAPS proves `<1>1` by `BY ONLY Fact`. So the fixture shows how a source
+leaf is discharged through the replayed import, not that the theorem needs
+the import.
 [Definitions](../../Silmaril/Logic/Temporal/TLA/ProofFrontEnd/TemporalCitations/Defs.lean) ·
 [Rule](../../Silmaril/Logic/Temporal/TLA/ProofFrontEnd/TemporalCitations/Thms.lean) ·
 [Fixture and controls](../../Silmaril/Logic/Temporal/TLA/ProofFrontEnd/TemporalCitations/Examples.lean)
@@ -1171,28 +1175,35 @@ Here `I!Imp` is `ASSUME d # 0 PROVE j = 1 => d # 0`. `Inv` is not that goal.
     `ASSUME`s before it. Nothing else is accepted: no definitions, steps,
     hypotheses, a second citation, or a citation in QED or in a nested proof.
   - `companion` is `Plan.project`, with every unit at its original index.
-    Named `ASSUME N == F` and `THEOREM N == F` read as `N == F`, proofs are
-    dropped, and `USE` or `HIDE` becomes an anonymous `TRUE`.
+    Named `ASSUME N == F` and `THEOREM N == F` read as `N == F`, other
+    theorems lose their proofs, and `USE` or `HIDE` becomes an anonymous
+    `TRUE`.
   - `certifyLeaf` replays the citation in that module with
     `InstanceTheorems.importTheorem`. That covers the origin, private
     namespaces and constant replacements. Each WITH replacement must also be
     declared before the cited `INSTANCE`.
   - Each cited fact is lowered in the same `checkCompanion` environment. Its
-    folded view must keep no source definition outside the leaf's `DEF`.
+    folded view must keep no definition outside the leaf's `DEF`. Named
+    `ASSUME`s and theorems count as definitions here.
   - Every imported premise must equal a cited fact as an expanded term
     (`renames some`). A module assumption the leaf does not cite discharges
     nothing, with or without `ONLY`, and so does a `USE`d one.
 - **Kernel-checked transport.**
-  - A `Citation`'s constructor is private, and it records `Source.cited`: the
-    recorded leaf cites the theorem and every fact.
+  - A `Citation`'s constructor is private. It records `Source.cited` (the
+    recorded leaf cites the theorem and every fact) and that the imported
+    obligation has the cited name.
   - `Citation.goal_holds`: at every valuation where the cited facts hold, the
     imported goal holds. It reuses `InstanceTheorems.Import.valid`.
   - `Citation.sound_initial` and `sound_preserve` instantiate
-    `TemporalInvariant.Certificate.sound`. The facts must hold at the rigid
-    environment, in every state. The evidence for the cited leaf receives the
-    imported goal, but not the cited facts. `Citation.Binds` requires the
-    source leaf to be one of the certificate's leaves at that position. The
-    proof does not use it: it ties the theorem to that source leaf.
+    `TemporalInvariant.Certificate.sound`. The facts must hold at the given
+    rigid environment, in every state. The evidence for the cited leaf must
+    hold at every rigid environment where the imported goal holds. The facts
+    constrain only the given environment, so they cannot replace the goal.
+  - `Citation.Binds` requires the source leaf to be one of the certificate's
+    recorded leaves, at that position. The proof does not use it. It records
+    provenance only: `Certificate.leaves` is a field the caller fills, so the
+    kernel does not tie the certificate to the parsed `Plan`. In the fixture
+    that tie comes from quotation.
 - **Boundary between parser, quotation and kernel.**
   - Parsing, extraction, import replay, lowering and quotation run at
     elaboration time, in compiled code.
@@ -1201,21 +1212,24 @@ Here `I!Imp` is `ASSUME d # 0 PROVE j = 1 => d # 0`. `Inv` is not that goal.
     `Citation` whose `view` is the quoted one. In the same file, `by_elab`
     obtains that view from `certifyLeaf` on the fixture source.
   - The kernel checks the `TemporalInvariant.Certificate` equalities on the
-    terms lowered from `checkCompanion` by `rfl`, along with the binding and
-    the two leaves' evidence. The Lean evidence for `<1>1` takes the goal
+    terms lowered from `checkCompanion` by `rfl`. It also checks the binding to
+    the quoted leaves and the two leaves' evidence. The Lean evidence for `<1>1` takes the goal
     `j = 1 => d # 0` and `Init`, and gives `Inv`.
-  - A concrete model shows that the leaf is not valid without that goal. In
-    the same model, the goal does not give the leaf of a changed
-    `Inv == x = 1 => d # 1`.
-  - A walk over the file checks that `certifiedSafety` uses
-    `Citation.sound_initial` and not the plain `Certificate.sound`. The
+  - A concrete model has an environment where `Init` holds, and both `Inv` and
+    the goal fail. So evidence in that shape needs the goal. In the same model,
+    the goal, `Fact` and `Init` hold and the leaf of a changed
+    `Inv == x = 1 => d # 1` fails.
+  - A walk over the file checks that the proof of `certifiedSafety` goes
+    through `Citation.sound_initial` and does not call `Certificate.sound`
+    directly. The statement alone would also follow from `Fact` by that rule. The
     transitive axiom audit allows only `propext`, `Classical.choice` and
     `Quot.sound`.
 
 **Controls** (`#guard`s on `certifyLeaf`):
 - **Premise:** a missing premise, an uncited one with or without `ONLY`, one
   that is only `USE`d, and a wrong cited fact. A folded fact without `DEF` is
-  rejected, and accepted with it.
+  rejected, and accepted with it. A fact that is a named `ASSUME` or theorem
+  is folded in the same way.
 - **Replacement:** swapped replacements, another constant, and a constant
   declared after the `INSTANCE`, explicit or implicit (resolution rejects
   both). A state variable is not accepted as a replacement.
@@ -1246,7 +1260,8 @@ Here `I!Imp` is `ASSUME d # 0 PROVE j = 1 => d # 0`. `Inv` is not that goal.
 - One citation per leaf, constant replacements only, and the temporal
   invariant tree only.
 - Whether the leaf follows from the imported goal is not checked
-  syntactically. It needs Lean evidence, which receives only that goal.
+  syntactically. It needs Lean evidence from that goal, valid at every rigid
+  environment.
 - Integrating the replay into `prepare` and a kernel-visible `Import` remain
   open.
 

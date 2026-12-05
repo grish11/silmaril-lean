@@ -149,9 +149,9 @@ def temporal(*edits):
     return body
 
 
-# Each host: module body, the Lean verdict of the leaf <1>1 (checked by a `#guard`
-# or kernel theorem in the Examples module), and TLAPS verdicts by step (True:
-# every obligation of that step's leaf proved).
+# Each host: module body, the Lean verdict of the leaf <1>1 as recorded in the
+# Examples module (a note for readers, not compared here), and TLAPS verdicts by
+# step (True: every obligation of that step's leaf proved).
 TEMPORAL_HOSTS = [
     ("TemporalCited", temporal(), "certified", {"<1>1.": True, "<1>2.": True, "<1>3.": True}),
     ("TemporalCitedNoOnly", temporal(("BY ONLY I!Imp, Fact", "BY I!Imp, Fact")), "certified",

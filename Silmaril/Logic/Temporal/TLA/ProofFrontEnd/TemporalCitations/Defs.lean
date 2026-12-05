@@ -32,7 +32,8 @@ and replays its citation in the binding environment the proof is lowered in.
   `Citation`, the cited facts give the imported premises, and
   `InstanceTheorems.Import.valid` gives the imported goal. The invariant rule
   of `TemporalInvariant.Certificate` then needs evidence for the cited leaf
-  that receives only the imported goal, not the cited facts.
+  from the imported goal at every rigid environment, so the cited facts, which
+  hold only at the given one, cannot replace the goal.
 
 Only `P!…!T` citations whose premises are all cited module assumptions are
 admitted. Local hypotheses, earlier steps or theorems, premises that need
@@ -86,6 +87,8 @@ structure Citation where
   imported : Import
   facts : List Proposition
   cited : source.cited = true
+  /-- The imported theorem is the cited one. -/
+  named : imported.obligation.name = some source.name
   premises : ∀ premise ∈ imported.host.premises,
     ∃ fact ∈ facts, renames some fact.term premise.term = true
 
@@ -178,15 +181,15 @@ def readLeaf (source : Surface.Module) (plan : Plan) (label : String) : Except D
 
 /-- The host module in which a citation is replayed and the proof is lowered:
 `plan.project source`, in which each named `ASSUME N == F` and each other
-named `THEOREM N == F` reads as the nullary definition `N == F` (TLA+2 §7.1),
-other theorems lose their proofs, and each `USE` or `HIDE` becomes the
+named `THEOREM N == F` reads as the nullary definition `N == F`, every other
+theorem loses its proof, and each `USE` or `HIDE` becomes the
 anonymous proof-free theorem `TRUE`. Every unit keeps its index. -/
 def companion (plan : Plan) (source : Surface.Module) : Surface.Module :=
   let projected := plan.project source
   let named := fun name body => Surface.ModuleUnit.definition (.operator .ordinary (.ident name []) body)
   { projected with units := projected.units.map fun unit => match unit with
       | .assumption (some name) body | .theoremDecl ⟨some name, .expr body, _⟩ => named name body
-      | .theoremDecl ⟨none, statement, _⟩ => .theoremDecl ⟨none, statement, none⟩
+      | .theoremDecl ⟨name, statement, _⟩ => .theoremDecl ⟨name, statement, none⟩
       | .directive _ => .theoremDecl ⟨none, .expr (.ref (.operator (.ident "TRUE")) [] []), none⟩
       | unit => unit }
 
@@ -204,7 +207,7 @@ private def declaredBefore (host : ModuleId) (before : Nat) : BindingId → Bool
   | .declared ⟨moduleId, .unit index :: _⟩ => moduleId == host && index < before
   | _ => false
 
-/-- Source operator definitions before `before` with their units and arities. -/
+/-- Operator definitions before `before` with their units and arities. -/
 private def operatorDefinitions (source : Surface.Module) (before : Nat) :
     List (Surface.Ident × Nat × Nat) :=
   (source.units.take before).zipIdx.filterMap fun (unit, index) => match unit with
@@ -234,23 +237,28 @@ def certifyLeaf (library : String) (registry : Registry) (imports : ImportMap)
   let checked ← checkCompanion library registry imports plan source maxDepth
   -- The folded view keeps every earlier source operator definition outside `DEF`.
   let unfolded := leafDefinitions leaf.leaf
-  let kept := (operatorDefinitions source plan.theoremUnit).filterMap fun (name, unit, arity) =>
+  -- Named ASSUMEs and theorems are definitions of the companion, so they count.
+  let kept := (operatorDefinitions (companion plan source) plan.theoremUnit).filterMap fun (name, unit, arity) =>
     if unfolded.contains name then none else some (BindingId.declared ⟨host, [.unit unit]⟩, arity)
   let signature : ExternalSignature := fun id => List.lookup id kept
   let facts ← leaf.facts.mapM fun (name, _) => do
     let some binding := (checked.registry.moduleAt host).bind (·.bindingAt (.ident name))
       | throw (.missingFact name)
+    let fact ← (DataElab.Instances.lowerState checked noPrimitives maxDepth binding.id).mapError
+      (.lowering name)
     let folded := (DataElab.lowerDefinitionKeeping checked.registry signature maxDepth
       (fun id => (List.lookup id kept).isSome) binding.id).toOption
     unless folded.any (InstanceCitations.plain ·.term) do throw (.foldedFact name)
-    (DataElab.Instances.lowerState checked noPrimitives maxDepth binding.id).mapError (.lowering name)
+    return fact
   let discharged := fun (premise : Proposition) =>
     facts.any fun fact => renames some fact.term premise.term
   if found : imported.host.premises.all discharged then
     if cited : leaf.cited then
-      return (plan, ⟨leaf, imported, facts, cited, fun premise member => by
-        have := List.all_eq_true.mp found premise member
-        simpa [discharged, List.any_eq_true] using this⟩)
+      if named : imported.obligation.name = some leaf.name then
+        return (plan, ⟨leaf, imported, facts, cited, named, fun premise member => by
+          have := List.all_eq_true.mp found premise member
+          simpa [discharged, List.any_eq_true] using this⟩)
+      else throw (.citations label 0)
     else throw (.citations label 0)
   else throw (.undischarged (imported.host.premises.findIdx (!discharged ·)))
 
