@@ -19,6 +19,18 @@ theorem follow_core_prefix {a : Atom} {xs ys : Chars}
   | nil => simp [Follow]
   | cons c xs => simpa [Follow] using h
 
+/-- A payload followed by `)` and another payload lexes as the two token sequences
+around `.rp`. -/
+theorem lex_append_rp : ∀ {a b : Chars} {ts us : List Tok},
+    Lex .core3 false a ts → Lex .core3 false b us →
+    Lex .core3 false (a ++ ')' :: b) (ts ++ .rp :: us)
+  | _, _, _, _, .done hs, hb => by
+    simpa [List.append_assoc] using
+      Lex.step (c := [')']) hs (show Tok1 .core3 false [')'] .rp from rfl) trivial hb
+  | _, _, _, _, .step hs ht hf hl, hb => by
+    have := Lex.step hs ht (follow_append_rp hf) (lex_append_rp hl hb)
+    simpa [List.append_assoc] using this
+
 structure AnnotationBody (cs : Chars) where
   body : Chars
   rest : Chars
@@ -27,8 +39,10 @@ structure AnnotationBody (cs : Chars) where
   lexical : Lex .core3 false body tokens
   balanced : Balanced tokens
 
-/-- A deliberately bounded annotation payload frontend. Nested groups and
-reserved punctuation reject until their independent rules are implemented. -/
+/-- A deliberately bounded annotation payload frontend: atoms, strings and nested
+parenthesised groups. A nested group may not start with `;` or `@` (a comment or a
+nested annotation). Reserved punctuation rejects until its independent rule is
+implemented. -/
 def annotationBodyFuel? : Nat → (cs : Chars) → Option (AnnotationBody cs)
   | 0, _ => none
   | _ + 1, [] => none
@@ -91,6 +105,27 @@ def annotationBodyFuel? : Nat → (cs : Chars) → Option (AnnotationBody cs)
               rw [tail.split] at follow
               exact follow_core_prefix follow) tail.lexical,
             .tok (by simp) (by simp) tail.balanced⟩
+        else none
+      else if hl : c = '(' then
+        if hn : r.head? ≠ some ';' ∧ r.head? ≠ some '@' then do
+          let inner ← annotationBodyFuel? fuel r
+          let tail ← annotationBodyFuel? fuel inner.rest
+          some ⟨'(' :: (inner.body ++ ')' :: tail.body), tail.rest,
+            .lp :: (inner.tokens ++ .rp :: tail.tokens),
+            by simp [hl, inner.split, tail.split, List.append_assoc],
+            by
+              have hf : Follow .core3 .lp (inner.body ++ ')' :: tail.body) := by
+                have hr := inner.split
+                cases hb : inner.body with
+                | nil => simp [Follow]
+                | cons x xs =>
+                  rw [hb] at hr
+                  have hx : r.head? = some x := by rw [hr]; rfl
+                  rw [hx] at hn
+                  simpa [Follow] using hn
+              simpa using lex_tok (c := ['(']) (show Tok1 .core3 false ['('] .lp from rfl) hf
+                (lex_append_rp inner.lexical tail.lexical),
+            .group inner.balanced tail.balanced⟩
         else none
       else none
 
