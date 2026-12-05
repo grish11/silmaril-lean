@@ -292,6 +292,24 @@ def buildsWide (body : List (Instr Loc)) : Bool :=
 -- Not trailing: a string bound without a type is the default string, a mismatch here.
 #guard !buildsWide [e (.let_ [(some (id "s"), none)] (some strE)), get "s"]
 
+/-! ### Recursion groups reach the gc lane
+
+`rec { type u = {}; type v = {}; }` is one group, so `u` is not equal to a lone
+`type w = {};`: a `&u` is not a `&w`. Reconstructing groups from the flat list would
+split the group and identify them. -/
+
+def emptyS : SubType := ⟨.struct [], none, true, none, none⟩
+def recUV : Located (ModuleField Loc) := fld (.type_ [⟨(id "u", emptyS), l⟩, ⟨(id "v", emptyS), l⟩])
+def refT (n : String) : ValType := .ref ⟨false, .type_ (id n)⟩
+def passU (r : String) : Module Loc :=
+  [recUV, fld (.type_ [⟨(id "w", emptyS), l⟩]),
+   fld (.func (id "f") none (some (sig [("x", refT "u")] [refT r])) (none, [get "x"]) [])]
+#guard (lowerModule (passU "u")).toOption.isSome
+#guard (lowerModule (passU "w")).toOption.isNone
+#guard match collectEnv (passU "u") with
+  | .ok (_, env) => env.recGroups.take 2 == [["u", "v"], ["w"]]
+  | .error _ => false
+
 end
 
 end Silmaril.Wasm.Wax.Full.Lower.ModuleTests

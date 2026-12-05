@@ -798,10 +798,16 @@ def elabBranch? (G : GCEnv) (h : Hooks) (i : Instr Loc) : ElabM (Option TypedIns
 
 /-! ## The lane (`Elab.Lane` API) -/
 
-/-- The gc lane's view of the module tables. `ModuleEnv.types` is flat, so the
-recursion groups are reconstructed (`TypeTable.ofFlat`). -/
+/-- The gc lane's view of the module tables. The type table is built from the recorded
+recursion groups (`ModuleEnv.recGroups`, `TypeTable.ofRecTypes`); an environment that
+does not record them falls back to reconstructing groups from the flat list
+(`TypeTable.ofFlat`). -/
 def GCEnv.ofModuleEnv (env : ModuleEnv) (customDescriptors : Bool) : GCEnv :=
-  { types := TypeTable.ofFlat env.types, customDescriptors, elems := env.elems, datas := env.datas }
+  let types :=
+    if env.recGroups.isEmpty then TypeTable.ofFlat env.types
+    else TypeTable.ofRecTypes (env.recGroups.map fun g => g.filterMap fun n =>
+      (env.types.lookup n).map fun st => ⟨(⟨n, ⟨0, 0⟩⟩, st), ⟨0, 0⟩⟩)
+  { types, customDescriptors, elems := env.elems, datas := env.datas }
 
 /-- Whether `i` is an access or method call on a memory, table or segment name not
 shadowed by a local (`table_receiver`, `memory_receiver`, `segment_receiver`): the

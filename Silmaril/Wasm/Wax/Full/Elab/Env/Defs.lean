@@ -58,6 +58,10 @@ structure ModuleEnv where
   aliases : List (String × ValType) := []
   /-- `types`: each defined type with its subtype, recursion groups flattened. -/
   types : List (String × SubType) := []
+  /-- The recursion groups of `types`, as names in declaration order: each declared
+  `rec` group, and a singleton for every other type (synthesized ones included). Empty
+  when the producer of the environment does not record them. -/
+  recGroups : List (List String) := []
   functions : List (String × FuncSig) := []
   /-- Mutability and type. -/
   globals : List (String × Bool × ValType) := []
