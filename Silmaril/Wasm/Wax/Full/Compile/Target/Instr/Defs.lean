@@ -212,6 +212,10 @@ structure Spelling where
   Alias : Type
   Const : Type
   V128 : Type
+  /-- The condition of an unresolved `(@if …)` (conditional compilation). The binary
+  instance has none (`Empty`): conditionals are resolved before binary output, as
+  upstream requires (`Conditional_in_binary`). -/
+  Cond : Type
 
 /-- A binary scalar constant, as its bit pattern (upstream keeps `f32` as its raw
 `Int32` and `f64` as an OCaml float; the bit pattern is what both encode). -/
@@ -228,6 +232,7 @@ abbrev Spelling.binary : Spelling where
   Alias := Empty
   Const := BConst
   V128 := ByteArray
+  Cond := Empty
 
 /-- `blocktype`. -/
 inductive BlockType (R : Spelling) where
@@ -321,6 +326,10 @@ inductive Instr (R : Spelling) where
   | externConvertAny | anyConvertExtern
   /-- Advisory hints recorded at the wrapped instruction's opcode offset. -/
   | hinted (h : Hints R.Idx) (i : Instr R)
+  /-- An unresolved instruction-level conditional (upstream `If_annotation`, the text of a
+  statement-level `#[if]`): `(@if c (@then …) (@else …))`. Uninhabited in the binary
+  instance (`Spelling.binary.Cond = Empty`). -/
+  | ifAnnotation (c : R.Cond) (thenBody : List (Instr R)) (elseBody : Option (List (Instr R)))
 
 /-- Instructions of the binary instance. -/
 abbrev BInstr := Instr Spelling.binary

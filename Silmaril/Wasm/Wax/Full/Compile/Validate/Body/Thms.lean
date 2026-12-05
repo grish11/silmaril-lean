@@ -29,7 +29,9 @@ namespace Silmaril.Wasm.Wax.Full.Validate
 open Target
 
 theorem covered_all (i : BInstr) : covered i = true := by
-  cases i <;> rfl
+  cases i
+  case ifAnnotation c _ _ => exact (c : Empty).elim
+  all_goals rfl
 
 theorem uncovered?_eq_none (b : List BInstr) : uncovered? b = none := by
   simp [uncovered?, covered_all]

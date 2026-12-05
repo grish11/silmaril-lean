@@ -860,6 +860,40 @@ def desugaredPlain : String := r#"(type $bytes (array (mut i8)))
 
 def desugaredHex : String := r#"0061736d010000000108025e78016000017f0303020101060f0164000041e80041e900fb0800020b070e02036c6f670000046d61696e00010a0b02040041010b040010000b002a046e616d65010c0200036c6f6701046d61696e04080100056279746573070b0100086772656574696e67"#
 
+def itemsElseWax : String := r#"(@if $debug
+  (@then
+    (global $level i32 i32.const 3)
+    (func $trace (export "trace") (param $x i32) (result i32)
+      local.get $x
+      global.get $level
+      i32.mul))
+  (@else
+    (global $level i32 i32.const 0)
+    (func $trace (export "trace") (param $x i32) (result i32) local.get $x)
+    (func $quiet (export "quiet") (result i32) global.get $level))
+)
+"#
+
+def exportGuardWax : String := r#"(func $add (export "add") (param $x i32) (param $y i32) (result i32)
+  local.get $x
+  local.get $y
+  i32.add
+)
+(@if (not $bootstrap) (@then (export "add_alias" (func $add))))
+"#
+
+def stmtIfWax : String := r#"(func $f (export "f") (param $x i32) (result i32)
+  (local $y i32)
+  local.get $x
+  local.set $y
+  (@if $debug (@then local.get $y i32.const 2 i32.mul local.set $y))
+  (@if $fast
+    (@then local.get $y i32.const 1 i32.add local.set $y)
+    (@else local.get $y i32.const 1 i32.sub local.set $y))
+  local.get $y
+)
+"#
+
 /-! ## `tests/wax-full/text/text.wat` as a whole module -/
 
 def textModule : Target.Text.Module where
@@ -1123,6 +1157,53 @@ def readsBack (opts : Options) (m : Target.Text.Module) : Bool :=
 #guard readsBack { compactImports := true } moduleModule
 #guard readsBack {} familiesModule
 #guard readsBack {} desugaredModule
+
+/-! ## Unresolved conditionals: module level and instruction level
+
+Expected texts are `wax -f wat --unfold`, without comment lines, of
+`tests/wax-full/cases/conditional/{items-else,export-guard}.wax` and of
+`tests/wax-full/text/stmt-if.wax`, a statement-level `#[if]`, which upstream keeps as an
+instruction-level `(@if …)` (`Instr.ifAnnotation`). Inside a conditional, upstream lays
+fields and instructions out compactly. A field breaks over lines only when it is wider
+than the margin, so `export-guard` stays on one line and `items-else` breaks. -/
+
+def gi (n : String) (k : String) : ModuleField :=
+  .global (some n) ⟨false, .i32⟩ [i32c k] []
+
+def itemsElseModule : Target.Text.Module where
+  fields := [.moduleIf (.var "debug")
+    [gi "level" "3",
+     fn "trace" (none, some (named [("x", .i32)] [.i32]))
+       [lg (v "x"), .globalGet (v "level"), .binOp (.i32 .mul)] [] ["trace"]]
+    (some [gi "level" "0",
+      fn "trace" (none, some (named [("x", .i32)] [.i32])) [lg (v "x")] [] ["trace"],
+      fn "quiet" (none, some (sig [] [.i32])) [.globalGet (v "level")] [] ["quiet"]])]
+
+def exportGuardModule : Target.Text.Module where
+  fields := [
+    fn "add" (none, some (named [("x", .i32), ("y", .i32)] [.i32]))
+      [lg (v "x"), lg (v "y"), .binOp (.i32 .add)] [] ["add"],
+    .moduleIf (.not (.var "bootstrap")) [.«export» "add_alias" .func (v "add")] none]
+
+def stmtIfModule : Target.Text.Module where
+  fields := [fn "f" (none, some (named [("x", .i32)] [.i32]))
+    [lg (v "x"), .localSet (v "y"),
+     .ifAnnotation (.var "debug")
+       [lg (v "y"), i32c "2", .binOp (.i32 .mul), .localSet (v "y")] none,
+     .ifAnnotation (.var "fast")
+       [lg (v "y"), i32c "1", .binOp (.i32 .add), .localSet (v "y")]
+       (some [lg (v "y"), i32c "1", .binOp (.i32 .sub), .localSet (v "y")]),
+     lg (v "y")]
+    [(some "y", .i32)] ["f"]]
+
+#guard renderM .wax itemsElseModule == itemsElseWax
+#guard renderM .wax exportGuardModule == exportGuardWax
+#guard renderM .wax stmtIfModule == stmtIfWax
+-- Like upstream (`--desugar`, binary output), plain mode and the resolver refuse an
+-- unresolved conditional at either level.
+#guard renderM .plain stmtIfModule == "error: (@if …) has no plain WAT form; specialize it first"
+#guard bytesM {} stmtIfModule ==
+  "error: conditional annotations cannot be emitted to the binary format"
 
 end
 
