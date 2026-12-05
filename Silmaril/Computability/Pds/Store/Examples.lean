@@ -2347,5 +2347,133 @@ example : iterStopBound 11 20 = 36 := by decide
 
 example : satIterBound 11 20 57 14000 2 = 28447 := by decide
 
+/-! ## The fuel, computed on the machine
+
+The saturation loop reads its round count off the frame. These runs **compute** that count from
+the canonical data the instance carries — the declaration records and the encoded letter records —
+and hand it to the loop: the declarations and the letters are counted off their own records, the
+accumulator is doubled once a declaration, and two multiplication loops finish the product
+`|states| · (|letters| · 2 ^ |states|)`, which is
+`Saturation.satClosed_saturate_of_le`'s own round bound.
+
+The letter scope is a **canonical counted letter region** (`letterStore`), part of the prepared
+query data, handed back below everything the rounds touch. Reading it out of a raw query is the
+validator's job and is not done here. -/
+
+/-- One declared state, so the exponential factor is two. -/
+def fstates : List (Nat ⊕ Nat) := [Sum.inr 0]
+
+/-- An empty table: everything the rounds hold, they derived. -/
+def faut : Automaton (Nat ⊕ Nat) Nat := { edges := [], final := [Sum.inr 0] }
+
+/-- One rule with no targets: it proposes one edge, with an empty obligation list. -/
+def fsys : System Nat Nat := ⟨[⟨0, 0, []⟩]⟩
+
+/-- The entry: the prepared canonical query regions, and **no fuel**. -/
+def fqentry (sts : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat) (sys : System Nat Nat)
+    (letters : List Nat) (trailer : List WSym) : TM2.Cfg wAlph WLbl WSt :=
+  wcfg .fg0 wStart (wska [] [] [] [] (genFrame sts sys A letters trailer) [] [] [] [] [])
+
+/-- The count the generator should write. -/
+def gfuel (sts : List (Nat ⊕ Nat)) (letters : List Nat) : Nat :=
+  sts.length * (letters.length * 2 ^ sts.length)
+
+/-- What we observe where the generator hands over: the count written where the saturation loop
+reads it, the snapshot on the store stack, the letter records back below the count. -/
+def fgobs (sts : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat) (sys : System Nat Nat)
+    (letters : List Nat) (trailer : List WSym) (n : Nat) : Option (Bool × Bool × Bool × Bool) :=
+  (runSteps wProgram n (fqentry sts A sys letters trailer)).map fun c =>
+    (c.l == some WLbl.it0, c.stk WStk.str == edgeStore A.edges,
+      c.stk WStk.cand == iterFrame sts sys ((encNat (gfuel sts letters)).map WSym.tok)
+        (letterStore letters ++ WSym.ssep :: trailer),
+      c.stk WStk.key == [] && c.stk WStk.kbk == [] && c.stk WStk.sbk == []
+        && c.stk WStk.cbk == [] && c.stk WStk.out == [] && c.stk WStk.obk == []
+        && c.stk WStk.npre == [] && c.stk WStk.pbk == [])
+
+/-- And what we observe at the halt: the saturated store on the store stack, the frame with the
+count spent. -/
+def fqobs (sts : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat) (sys : System Nat Nat)
+    (letters : List Nat) (trailer : List WSym) (n : Nat) : Option (Bool × Bool × Bool × Bool) :=
+  (runSteps wProgram n (fqentry sts A sys letters trailer)).map fun c =>
+    (c.l.isNone,
+      c.stk WStk.str == edgeStore (ittbl sts A sys (gfuel sts letters)).edges,
+      c.stk WStk.cand == iterFrame sts sys ((encNat 0).map WSym.tok)
+        (letterStore letters ++ WSym.ssep :: trailer),
+      c.stk WStk.key == [] && c.stk WStk.kbk == [] && c.stk WStk.sbk == []
+        && c.stk WStk.cbk == [] && c.stk WStk.out == [] && c.stk WStk.obk == []
+        && c.stk WStk.npre == [] && c.stk WStk.pbk == [])
+
+/-! ### An empty factor
+
+No letters: the first multiplication copies nothing, the second multiplies zero, and the count the
+generator writes is **zero** — fifty-four transitions, and the loop that follows runs no round at
+all. The doubling still happened: `2 ^ 1` is on the accumulator when the letter count is found
+spent. -/
+
+example : gfuel fstates [] = 0 := by decide
+
+example : fgobs fstates faut fsys [] [] 54 = some (true, true, true, true) := by decide
+
+example : fqobs fstates faut fsys [] [] 79 = some (true, true, true, true) := by decide
+
+/-- No **declarations** is the other empty factor: nothing to double and nothing to multiply
+by — forty-two transitions to a zero count. -/
+example : gfuel [] [0] = 0 := by decide
+
+example : fgobs [] faut fsys [0] [] 42 = some (true, true, true, true) := by decide
+
+example : fqobs [] faut fsys [0] [] 61 = some (true, true, true, true) := by decide
+
+/-! ### A nontrivial factor
+
+One declaration and one letter: the doubling gives `2`, the first multiplication `1 · 2`, the
+second `1 · (1 · 2)` — a count of **two**, written in seventy-three transitions. The loop then runs
+two rounds on an **empty** table: the first derives `⟨inl 0, 0, ∅⟩`, the second adds nothing, and
+six hundred and thirteen transitions after the start the store is saturated. -/
+
+example : gfuel fstates [0] = 2 := by decide
+
+example : fgobs fstates faut fsys [0] [] 73 = some (true, true, true, true) := by decide
+
+example : fqobs fstates faut fsys [0] [] 613 = some (true, true, true, true) := by decide
+
+example : (ittbl fstates faut fsys 2).edges = [⟨Sum.inl 0, 0, []⟩] := by decide
+
+/-- And that store is `Saturation.saturate` at the generated count, member for member. -/
+example : ((ittbl fstates faut fsys (gfuel fstates [0])).edges.all
+      (fun e => e ∈ (Saturation.saturate fstates fsys faut (gfuel fstates [0])).edges))
+    && ((Saturation.saturate fstates fsys faut (gfuel fstates [0])).edges.all
+      (fun e => e ∈ (ittbl fstates faut fsys (gfuel fstates [0])).edges)) := by decide
+
+/-- A further round would add nothing: the count was sufficient, and no stability test was
+run. -/
+example : ((Saturation.satStep fstates fsys
+      (Saturation.saturate fstates fsys faut (gfuel fstates [0]))).edges.all
+    (fun e => e ∈ (Saturation.saturate fstates fsys faut (gfuel fstates [0])).edges)) := by
+  decide
+
+/-! ### The trailer, untouched
+
+The same query with two symbols below the letter records: the **same** count, and the trailer
+comes back. -/
+
+example : fqobs fstates faut fsys [0] [WSym.sep, WSym.ssep] 613
+    = some (true, true, true, true) := by decide
+
+/-! ### The charges
+
+The digs, the doubling, the two multiplications, and the frame built with the count in it. -/
+
+example : fuelDigBound 11 57 20 9 = 101 := by decide
+
+example : fuelDoubleBound 3 = 34 := by decide
+
+example : fuelMulBound 8 2 = 39 := by decide
+
+example : fuelFrameBound 11 57 20 9 48 = 155 := by decide
+
+example : fuelGenBound 4 0 6 3 1 1 = 85 := by decide
+
 end Silmaril.Computability.Pds.Store.Examples
+
 
