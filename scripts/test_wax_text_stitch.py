@@ -1,0 +1,116 @@
+"""Classification of compiler invocations in tests/wax-full/text/stitch.py (`invoke`).
+
+Fake executables stand in for the compilers. Each case pins whether `invoke` classifies
+the result (accept, reject, unsupported with its exact line) or raises `Failure`: a
+signal, an undocumented exit code, a success without a newly written output (a stale
+file from an earlier run included), or a candidate diagnostic that is not exactly one
+`unsupported (…)` / `error: …` line on standard error."""
+import importlib.util
+import os
+import pathlib
+import stat
+import tempfile
+import unittest
+
+HERE = pathlib.Path(__file__).resolve().parent
+spec = importlib.util.spec_from_file_location(
+    "wax_text_stitch", HERE.parent / "tests" / "wax-full" / "text" / "stitch.py")
+stitch = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(stitch)
+
+# Each fake receives: INPUT [args…] -o OUT, OUT last.
+FAKES = {
+    "writes": 'for a; do out=$a; done; echo "(func)" > "$out"',
+    "silent": "exit 0",
+    "crash": "kill -SEGV $$",
+    "usage": "echo usage >&2; exit 2",
+    "unsupported": 'echo "unsupported (module): not lowered" >&2; exit 1',
+    "error": 'echo "error: type mismatch" >&2; exit 1',
+    "noisy": 'echo partial; echo "unsupported (module): x" >&2; exit 1',
+    "twolines": 'printf "unsupported (module): x\\nmore\\n" >&2; exit 1',
+    "unclassified": 'echo "warning: x" >&2; exit 1',
+    "ref_reject": 'printf "Error:\\n  type mismatch\\n" >&2; exit 128',
+    "ref_exit1": "exit 1",
+}
+
+
+class InvokeTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.dir = tempfile.TemporaryDirectory()
+        cls.exe = {}
+        for name, body in FAKES.items():
+            path = os.path.join(cls.dir.name, name)
+            with open(path, "w") as f:
+                f.write("#!/bin/sh\n" + body + "\n")
+            os.chmod(path, os.stat(path).st_mode | stat.S_IEXEC)
+            cls.exe[name] = path
+        cls.src = os.path.join(cls.dir.name, "m.wax")
+        open(cls.src, "w").close()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.dir.cleanup()
+
+    def invoke(self, fake, candidate=True):
+        with tempfile.TemporaryDirectory() as d:
+            # A stale output from an earlier invocation must not count.
+            with open(os.path.join(d, "o.wat"), "w") as f:
+                f.write("(func $stale)\n")
+            return stitch.invoke("tool", self.exe[fake], self.src, ["-f", "wat"], d, "o", candidate)
+
+    def test_accept_reads_the_new_output(self):
+        o = self.invoke("writes")
+        self.assertEqual((o.kind, o.text), ("accept", "(func)\n"))
+
+    def test_success_without_output_fails_even_with_a_stale_file(self):
+        with self.assertRaisesRegex(stitch.Failure, "without writing"):
+            self.invoke("silent")
+
+    def test_signal_fails(self):
+        for candidate in (True, False):
+            with self.assertRaisesRegex(stitch.Failure, "signal"):
+                self.invoke("crash", candidate)
+
+    def test_candidate_exact_unsupported_line(self):
+        o = self.invoke("unsupported")
+        self.assertEqual((o.kind, o.line), ("unsupported", "unsupported (module): not lowered"))
+        self.assertEqual(self.invoke("error").kind, "reject")
+
+    def test_candidate_undocumented_failures(self):
+        for fake in ("usage", "noisy", "twolines"):
+            with self.assertRaisesRegex(stitch.Failure, "undocumented"):
+                self.invoke(fake)
+        with self.assertRaisesRegex(stitch.Failure, "unclassified"):
+            self.invoke("unclassified")
+
+    def test_reference_exit_codes(self):
+        self.assertEqual(self.invoke("ref_reject", candidate=False).kind, "reject")
+        with self.assertRaisesRegex(stitch.Failure, "undocumented exit code 1"):
+            self.invoke("ref_exit1", candidate=False)
+
+
+WASM_TOOLS = os.path.join(os.environ.get("SIL_TOOLS", os.path.expanduser("~/.cache/silmaril-tools")),
+                          "wasm-tools-1.262.0", "wasm-tools")
+
+
+@unittest.skipUnless(os.path.isfile(WASM_TOOLS), "pinned wasm-tools not fetched")
+class NormalizeTests(unittest.TestCase):
+    def normalize(self, text):
+        with tempfile.TemporaryDirectory() as d:
+            return stitch.normalize(WASM_TOOLS, text, d, "case")
+
+    def test_parse_failure_is_a_failure_not_a_difference(self):
+        with self.assertRaisesRegex(stitch.Failure, "parse failed"):
+            self.normalize("(func (bogus")
+
+    def test_invalid_module_is_a_failure(self):
+        with self.assertRaisesRegex(stitch.Failure, "validate failed"):
+            self.normalize("(func (result i32) i64.const 1)")
+
+    def test_empty_is_the_empty_module(self):
+        self.assertEqual(self.normalize("\n"), self.normalize("(module)"))
+
+
+if __name__ == "__main__":
+    unittest.main()
