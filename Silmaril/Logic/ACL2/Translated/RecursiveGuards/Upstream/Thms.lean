@@ -9,6 +9,7 @@ import Silmaril.Logic.ACL2.OrdinalAdmission.Thms
 import Silmaril.Logic.ACL2.Recursive.Thms
 public import Silmaril.Logic.ACL2.Standard.Objects.CdrSize
 import Silmaril.Logic.ACL2.Translated.Recursive.Thms
+public import Silmaril.Logic.ACL2.Recursive.Activation.Thms
 
 @[expose] public section
 
@@ -390,5 +391,97 @@ theorem copy_equation_generic (env : Fin copyFormals.length → Object) :
   rw [terminates.interpret_unfold ⟨1, self, env⟩]
   exact Translated.Recursive.evalWith_irrel Translated.Recursive.listProfile (M := oldModel) env
     (fun state => terminates.interpret state) copyLowered _ _
+
+/-! Guarded recursion end to end: every activation of a guarded call. -/
+
+/-- SIL-COPY's body obligation, as `copy_verified` computes it. -/
+theorem copy_obligation (env : Fin copyFormals.length → Object) :
+    obligation interpretation guards env copyB =
+      (((true && true) && listGuard (env x0)) &&
+        if Object.ofBool (!(env x0).consp) = Object.nil then
+          ((((true && true) && listGuard (env x0)) &&
+            (((((true && true) && listGuard (env x0)) && true) && (env x0).cdr.trueListp) && true)) &&
+              true)
+        else true) := rfl
+
+/-- The argument of an activation; SIL-COPY is unary. -/
+def argOf (state : Recursive.Call block.members Object) : Object :=
+  state.args ⟨0, by have := memberArity state.symbol; omega⟩
+
+/-- An activation is guarded when its argument is a proper list. -/
+def activationGuard (state : Recursive.Call block.members Object) : Prop :=
+  (argOf state).trueListp = true
+
+/-- One step of guard closure, from the checked guard obligation: on a guarded activation, the
+recursive call on the taken branch is guarded. -/
+theorem copy_step (state : Recursive.Call block.members Object) (guarded : activationGuard state) :
+    (block.body state.symbol).CallsSatisfy oldModel state.args activationGuard := by
+  obtain ⟨k, f, args⟩ := state
+  obtain ⟨same, rfl⟩ := member_self f
+  subst same
+  change (args 0).trueListp = true at guarded
+  have obligations := (copy_verified (fun _ => args 0)).2 (by
+    change Object.ofBool (args 0).trueListp ≠ Object.nil
+    rw [guarded]; decide)
+  rw [copy_obligation] at obligations
+  refine ⟨fun consp => ?_, fun _ => trivial⟩
+  have hc : (args 0).consp = true := by
+    by_contra hn
+    exact consp (by change Object.ofBool (args 0).consp = Object.nil; simp [hn, Object.ofBool])
+  intro i
+  refine Fin.cases trivial (fun j => ?_) i
+  refine Fin.cases ?_ (fun j => j.elim0) j
+  change ((args 0).cdr).trueListp = true
+  change (((true && true) && listGuard (args 0)) &&
+    if Object.ofBool (!(args 0).consp) = Object.nil then
+      ((((true && true) && listGuard (args 0)) &&
+        (((((true && true) && listGuard (args 0)) && true) && (args 0).cdr.trueListp) && true)) && true)
+    else true) = true at obligations
+  simp only [hc, Bool.not_true] at obligations
+  exact (by simpa [Object.ofBool] using obligations : _ ∧ _).2
+
+/-- No chain of SIL-COPY activations is infinite. -/
+theorem copy_activations_wf :
+    WellFounded (fun next state => block.Activates oldModel state next) :=
+  Recursive.Block.activates_wellFounded terminates.wellFounded terminates.decreases
+
+/-- End to end: from a guarded initial call, every activation of the recursion is guarded, its
+guarded execution succeeds with the admitted value, and that value is the activation's admitted
+interpretation. Guard closure is proved from `copy_step`, not assumed. -/
+theorem copy_activations (args : Fin 1 → Object) (h : (args 0).trueListp = true)
+    (state : Recursive.Call block.members Object) (reaches : block.Reaches oldModel ⟨1, self, args⟩ state) :
+    (argOf state).trueListp = true ∧
+      guarded interpretation guards (fun _ => argOf state) copyB =
+        some (copyTotal (fun _ => argOf state)) ∧
+      copyTotal (fun _ => argOf state) = terminates.interpret state := by
+  have closed : activationGuard state :=
+    Recursive.Block.reaches_guarded activationGuard copy_step h reaches
+  refine ⟨closed, copy_guarded (fun _ => argOf state) closed, ?_⟩
+  obtain ⟨k, f, values⟩ := state
+  obtain ⟨same, rfl⟩ := member_self f
+  subst same
+  have eta : (fun _ => values 0) = values :=
+    funext fun i => congrArg values (Fin.ext (only_x0 i).symm)
+  change copyTotal (fun _ => values 0) = terminates.interpret ⟨1, self, values⟩
+  rw [eta]
+  rfl
+
+/-! The weak guard is not closed under its own recursion. -/
+
+def weakMembers : Signature := Signature.empty.add weakName 1
+
+/-- SIL-COPY-WEAK's own lowered body. -/
+def weakLowered : Recursive.Body Signature.empty weakMembers 1 :=
+  (Translated.Recursive.lowerBody weakMembers weakB).get rfl
+
+/-- `(1 . 2)` satisfies `(LISTP X)`, but the activation on the taken branch, at `2`, does not. -/
+theorem weak_activation_unguarded :
+    listGuard improper = true ∧
+      ¬ weakLowered.CallsSatisfy oldModel (fun _ => improper)
+        (fun next => ∀ i, listGuard (next.args i) = true) := by
+  refine ⟨rfl, fun closed => ?_⟩
+  obtain ⟨onConsp, _⟩ := closed
+  have activation := onConsp (by decide) 1 ⟨0, by decide⟩
+  exact absurd activation (by decide)
 
 end Silmaril.Logic.ACL2.Translated.RecursiveGuards.Upstream
