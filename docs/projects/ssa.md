@@ -3443,9 +3443,31 @@ The continuation cannot jump back to its own label.
          (`packed_refinement_iff`);
        - regression: the coin axiom under the binder `let z = x in _`, and the
          open instance `inl x ⊑ flip x`.
+       Open syntax against all lawful models
+       ([`open_refinement_iff_modelValid`, `open_closure_refinement_iff_modelValid`](../../Silmaril/SSA/Isotope/LetCase/Syntactic/OpenCompleteness/Thms.lean)):
+       - semantic environment substitution
+         ([`denote_substAll_along`](../../Silmaril/SSA/Isotope/LetCase/Categorical/EnvSubstitution/Thms.lean)):
+         in any distributive Freyd model, substituting a whole environment
+         from `Γ` to `Γ'` (any name universes) precomposes an environment
+         map. Closed syntax read in `Γ` precomposes
+         `lift (toUnit _) (boundTuple q)` (`denote_substAll_closed`);
+       - `OpenInstance` now records the closed typing of the interpreted
+         instance. It cannot be recovered after substitution (`abort e` has
+         every type), and models only satisfy typed instances;
+       - `OpenModelValid pe R Γ β a b A` is the closed `ModelValid` class with
+         typing coherence at both `Empty` and `ν`, quantifying over models of
+         the closed `R`;
+       - soundness for any closed `R` and any `Γ`. For a substitution-closed
+         `R` over a name-resolved `Γ`, `Refinement (openTheory R Γ) ↔
+         OpenModelValid R`. For an arbitrary closed `R`, the same holds with
+         `SubstClosure R` on the left and models of `R` itself on the right;
+       - regression: the coin axiom under a binder, and the single closed
+         instance `y ⊢ inl y ⊑ flip y` holding at the free name `x` in every
+         model of it.
        Still needed:
-       - validity in all models for open syntax (the closed `ModelValid`
-         analogue);
+       - all-model validity for arbitrary **open** primitive theories over
+         names. Models of `R'` must satisfy the packed instances, which needs
+         the semantic packing comparison at the packed environment;
        - erasing slots the terms never read. The packing factors through the
          pure projection onto the resolved slots. This reflects equality only
          when that projection is split, that is when each erased slot's type
