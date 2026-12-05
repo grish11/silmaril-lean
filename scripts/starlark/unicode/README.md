@@ -259,6 +259,16 @@ and distinguish active-path cycles from aliases. Checked-only depth,
 traversal work, quote work, output size, excluded leaves and cycles are
 reported separately from the actual Go result on the same source.
 
+The dictionary cases cover stock and field text, insertion order across
+Go table growth, original-key spelling on numeric overwrite, deletion
+and reinsertion, raw tuple keys, nested values, and mutation through
+aliases. Mixed list/dictionary/tuple paths exercise both cycle errors.
+Other cases test key-before-value and entry fault order, depth, repeated
+traversal through aliases, quote charges on both keys and values, and the
+byte boundary.
+The Go-only set audit checks insertion order, duplicate insertion,
+remove/reinsert, and the empty spelling; it does not establish Lean set support.
+
 ```bash
 lake build --wfail +Silmaril.Languages.Starlark.Frontend.Module.AggregateFieldChecks \
   +Silmaril.Languages.Starlark.Lists.PercentFormat.Thms \
