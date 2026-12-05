@@ -8,6 +8,8 @@ import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coh
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Cleanup.EmptyMain.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.Copy.Selected.Thms
 import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.External.Frame.Thms
+import Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.Thms
+import Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.External.Frame.Physical
 
 public section
 namespace Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.WriteCopy.Example
@@ -26,7 +28,8 @@ attribute [local instance] lexOrd
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.WriteCopy
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.EmptyMain (address writerTag rootTag protector written protectedState protectedTags payload publicArg)
-open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.External.Frame (Let fillPool)
+open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.External.Frame
+open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled
 open Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.WriteCopy.Example
 
 open Callee (prim_iff)
@@ -210,6 +213,37 @@ theorem source_safe :
       subst_vars
       cases lookup
 
+theorem pointer_safe :
+    Concurrent.PoolSafe (Activation.Step (Program.denote table)) pointerStart := by
+  apply safe_before rfl pointer_dispatch_iff
+  apply safe_before rfl store_iff
+  apply safe_before rfl discard_iff
+  apply safe_before rfl copy_iff
+  apply safe_before rfl bind_iff
+  apply safe_before rfl close_iff
+  apply safe_before rfl return_iff
+  intro _ _ run i e picked
+  cases run with
+  | refl =>
+    have same : i = 0 := Nat.lt_one_iff.mp (List.getElem?_eq_some_iff.mp picked).1
+    subst i
+    cases picked
+  | cons first _ =>
+    cases first with
+    | run lookup _ =>
+      have same : _ = 0 := Nat.lt_one_iff.mp (List.getElem?_eq_some_iff.mp lookup).1
+      subst_vars
+      cases lookup
+
+theorem scheduled_pointer_suffix_iff {schedule : List Nat} {last : Example18.Pool} :
+    Concurrent.PoolSteps (Entry.Scheduled.Step (Program.denote table)) pointerStart schedule last ↔
+      Concurrent.PoolSteps (Activation.Step (Program.denote table)) pointerStart schedule last := by
+  constructor
+  · intro run
+    exact (Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.restrict_run pointer_safe run).1
+  · intro run
+    exact Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.Entry.Scheduled.lift_run run
+
 /-- Dispatch, activate, discard the store's administrative poison, physically
 copy through the writer, bind the observed scalar, and close before returning. -/
 theorem physical_run :
@@ -218,5 +252,25 @@ theorem physical_run :
     (.cons (discard_iff.mpr ⟨rfl, rfl⟩) (.cons (copy_iff.mpr ⟨rfl, rfl⟩)
       (.cons (bind_iff.mpr ⟨rfl, rfl⟩) (.cons (close_iff.mpr ⟨rfl, rfl⟩)
         (.cons (return_iff.mpr ⟨rfl, rfl⟩) .refl))))))
+
+/-- The installed suffix is unchanged when the caller supplies the actual
+public pointer returned by the entry prologue. -/
+theorem pointer_physical_run :
+    Concurrent.PoolSteps (Activation.Step (Program.denote table)) pointerStart
+      [0, 0, 0, 0, 0, 0, 0] done := by
+  exact .cons (pointer_dispatch_iff.mpr ⟨rfl, rfl⟩) (.cons (store_iff.mpr ⟨rfl, rfl⟩)
+    (.cons (discard_iff.mpr ⟨rfl, rfl⟩) (.cons (copy_iff.mpr ⟨rfl, rfl⟩)
+      (.cons (bind_iff.mpr ⟨rfl, rfl⟩) (.cons (close_iff.mpr ⟨rfl, rfl⟩)
+        (.cons (return_iff.mpr ⟨rfl, rfl⟩) .refl))))))
+
+theorem empty_ready_framed :
+    Guarded.EmptyMain.ready = fillPool [callerFrame] 0 pointerStart := by
+  rfl
+
+theorem framed_pointer_physical_run :
+    Concurrent.PoolSteps (Activation.Step (Program.denote table))
+      (fillPool [callerFrame] 0 pointerStart) [0, 0, 0, 0, 0, 0, 0]
+      (fillPool [callerFrame] 0 done) :=
+  Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Guarded.External.Frame.fill_steps (frames := [callerFrame]) (i := 0) pointer_physical_run
 
 end Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.WriteCopy.Example
