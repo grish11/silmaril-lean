@@ -8,13 +8,19 @@ namespace Silmaril.Proofs.Languages.Python.Compile.Closure.Body
 open Silmaril.Languages.Python
 open Silmaril.Languages.Python.Compile.Closure.Body
 
+private theorem emitConjuncts_paths {layout : Core.Closure.Layout} (checks : List (NumericConjunct layout))
+    (next : Code layout) : (emitConjuncts checks next).childPaths = next.childPaths := by
+  induction checks with
+  | nil => rfl
+  | cons head _ ih => cases head <;> exact ih
+
 theorem ordinary {tree : Source.ScopeTree} {start : Nat} {source : List Source.Stmt}
     {code : Code (Compile.Closure.frameLayout tree.scope)} (translated : Translation tree start source code) :
     tree.scope.context.containsYield = false := by
   induction translated with
   | ret clear _ _ _ | fallthrough clear _ => exact clear
   | assign _ _ _ _ tail | assignGlobal _ _ _ _ tail | assert _ _ tail | pass _ tail | nonlocal _ tail | global _ tail => exact tail
-  | assertCallEqual _ _ _ _ tail
+  | assertCallEqual _ _ _ _ tail | assertConjunction _ _ _ tail
   | assertBoolean _ tail | assertEqInt _ _ tail | assertEqText _ _ _ tail | assertFreeVars _ _ _ tail
   | assertCellVars _ _ _ tail | assertCodeNames _ _ _ tail | discardCall _ _ _ tail
   | tryExcept _ _ _ _ _ tail | tryCall _ _ _ _ _ _ tail | mutate _ _ tail => exact tail
@@ -37,6 +43,7 @@ theorem ordinaryChild {tree : Source.ScopeTree} {start : Nat} {source : List Sou
   | assertCellVars _ _ _ tail | assertCodeNames _ _ _ tail | discardCall _ _ _ tail
   | tryExcept _ _ _ _ _ tail | tryCall _ _ _ _ _ _ tail | defineClass _ _ _ _ _ _ tail | mutate _ _ tail
   | tryClass _ _ _ _ _ _ _ _ _ _ tail => exact tail member
+  | assertConjunction _ _ _ tail => exact tail (emitConjuncts_paths _ _ ▸ member)
   | @closure tree start name declaration body rest slot child params code next found path _ _ _ _ _
       childTranslation _ childOrdinary nextOrdinary =>
     simp only [Code.childPaths, List.mem_cons, List.mem_append] at member
@@ -81,6 +88,7 @@ theorem childPaths {tree : Source.ScopeTree} {start : Nat} {source : List Source
   | assertEqText _ _ _ tail | assertFreeVars _ _ _ tail | assertCellVars _ _ _ tail
   | assertCodeNames _ _ _ tail | discardCall _ _ _ tail | tryExcept _ _ _ _ _ tail | tryCall _ _ _ _ _ _ tail | mutate _ _ tail => exact tail
   | pass _ tail | nonlocal _ tail | global _ tail => exact tail
+  | assertConjunction _ _ _ tail => simpa only [emitConjuncts_paths] using tail
   | defineClass _ _ _ _ _ _ tail | tryClass _ _ _ _ _ _ _ _ _ _ tail =>
     refine ⟨tail.1, ?_⟩
     intro path member

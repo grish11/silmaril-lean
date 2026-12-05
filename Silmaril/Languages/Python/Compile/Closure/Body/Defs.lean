@@ -811,6 +811,52 @@ def callEquality? : Source.Expr → Option (Name × Value)
     return (← nullaryCallName? callee, ← numericComparisonLiteral? source)
   | _ => none
 
+inductive NumericConjunct (layout : Core.Closure.Layout) where
+  | readEq (operand : Expr layout) (expected : Int)
+  | callEq (callee : Expr layout) (expected : Value)
+
+/-- Emit a chain of existing assertion continuations, in source order. A
+later operand is code, not a value computed in preparation for the first. -/
+def emitConjuncts {layout : Core.Closure.Layout} : List (NumericConjunct layout) → Code layout → Code layout
+  | [], next => next
+  | .readEq operand expected :: rest, next => .assert (.eqInt operand expected) (emitConjuncts rest next)
+  | .callEq callee expected :: rest, next => .assertCallEqual callee expected (emitConjuncts rest next)
+
+inductive ChecksConjunct (scope : Scope) : Source.Expr → NumericConjunct (frameLayout scope) → Prop where
+  | read {name operand expected} (checked : ExprTranslation scope (.name name) operand) :
+      ChecksConjunct scope (.comparison (.name name) [(.eq, .integer expected)]) (.readEq operand expected)
+  | call {source name callee expected} (shape : callEquality? source = some (name, expected))
+      (notFormal : scope.context.parameters.contains name = false)
+      (checked : ExprTranslation scope (.name name) callee) :
+      ChecksConjunct scope source (.callEq callee expected)
+
+def checkConjunct (scope : Scope) (allowGlobals : Bool) : (source : Source.Expr) →
+    Except Error {result : NumericConjunct (frameLayout scope) // ChecksConjunct scope source result}
+  | .comparison (.name name) [(.eq, .integer expected)] => do
+    let operand ← lowerExprWith scope allowGlobals (.name name)
+    return ⟨.readEq operand.val expected, .read operand.property⟩
+  | source => do
+    match shape : callEquality? source with
+    | some (name, expected) =>
+      if notFormal : scope.context.parameters.contains name = false then
+        let callee ← lowerExprWith scope allowGlobals (.name name)
+        return ⟨.callEq callee.val expected, .call shape notFormal callee.property⟩
+      else throw .expressionShape
+    | none => throw .expressionShape
+
+inductive ChecksConjuncts (scope : Scope) : List Source.Expr → List (NumericConjunct (frameLayout scope)) → Prop where
+  | nil : ChecksConjuncts scope [] []
+  | cons {source rest head tail} (checked : ChecksConjunct scope source head)
+      (remaining : ChecksConjuncts scope rest tail) : ChecksConjuncts scope (source :: rest) (head :: tail)
+
+def checkConjuncts (scope : Scope) (allowGlobals : Bool) : (source : List Source.Expr) →
+    Except Error {result // ChecksConjuncts scope source result}
+  | [] => .ok ⟨[], .nil⟩
+  | first :: rest => do
+    let operand ← checkConjunct scope allowGlobals first
+    let tail ← checkConjuncts scope allowGlobals rest
+    return ⟨operand.val :: tail.val, .cons operand.property tail.property⟩
+
 inductive Translation : (tree : ScopeTree) → Nat → List Source.Stmt →
     Code (frameLayout tree.scope) → Prop where
   | ret {tree index source target rest} (ordinary : tree.scope.context.containsYield = false)
@@ -838,6 +884,12 @@ inductive Translation : (tree : ScopeTree) → Nat → List Source.Stmt →
       (read : ExprTranslation tree.scope (.name name) callee)
       (tail : Translation tree index rest next) :
       Translation tree index (.assert_ source none :: rest) (.assertCallEqual callee expected next)
+  | assertConjunction {tree index first second comparisons checks rest next}
+      (bounded : comparisons.length ≤ 1)
+      (test : ChecksConjuncts tree.scope (first :: second :: comparisons) checks)
+      (tail : Translation tree index rest next) :
+      Translation tree index (.assert_ (.booleanOp .and_ (first :: second :: comparisons)) none :: rest)
+        (emitConjuncts checks next)
   | assertBoolean {tree index value rest next} (tail : Translation tree index rest next) :
       Translation tree index (.assert_ (.boolean value) none :: rest) (.assert (.boolean value) next)
   | assertEqInt {tree index name left right rest next}
@@ -1007,6 +1059,12 @@ private def lowerOrdinaryBody (tree : ScopeTree) (allowGlobals : Bool)
     | some right =>
       let tail ← lowerOrdinaryBody tree allowGlobals ordinary childIndex rest
       return ⟨.assert (.eqText left.val right) tail.val, .assertEqText left.property decoded tail.property⟩
+  | .assert_ (.booleanOp .and_ (first :: second :: comparisons)) none :: rest => do
+    if bounded : comparisons.length ≤ 1 then
+      let checked ← checkConjuncts tree.scope allowGlobals (first :: second :: comparisons)
+      let tail ← lowerOrdinaryBody tree allowGlobals ordinary childIndex rest
+      return ⟨emitConjuncts checked.val tail.val, .assertConjunction bounded checked.property tail.property⟩
+    else throw .expressionShape
   | .assert_ test none :: rest => do
     if shape : (callEquality? test).isSome then
       let pair := (callEquality? test).get shape
