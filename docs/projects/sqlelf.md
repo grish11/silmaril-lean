@@ -102,3 +102,50 @@ no rows.
 ```sh
 lake build --wfail +Silmaril.Elf.Sqlelf.Sections.Thms +Silmaril.Elf.Sqlelf.Sections.Tests
 ```
+
+## `elf_sections` as a SQLite table
+
+[`Silmaril.Elf.Sqlelf.SectionsSql`](../../Silmaril/Elf/Sqlelf/SectionsSql/Defs.lean) feeds those
+rows into the D2 SQLite catalog model ([D2](sqlite-relational-d2.md)). It is a separate module.
+`Sections` and `Relations E` are unchanged and stay free of SQL values. The entry point is
+`ofBlob sem path F`. It returns `invalid`, `unsupported`, `overflow`, or a `table`: a D2
+`CheckedTable` over `schema`. `Outcome.snapshot?` gives a `Snapshot` holding exactly
+`elf_sections` for a `table` and nothing otherwise. `ofRows` and `ofTable` do the same for any
+row list or `SectionsTable I`, so another source can feed the table where it has rows. A source
+without them supplies no table, rather than an empty one.
+
+Upstream parity, from the same pinned run with its default `--cache-flag ALL`: SQLELF creates
+`elf_sections` with `CREATE TABLE … AS SELECT * FROM raw_elf_sections` in the main schema.
+`pragma table_info` reports `path`, `name`, `offset`, `size`, `type` and `content`, in that
+order, each with no declared type, no `NOT NULL`, no default and no key. That is BLOB affinity,
+so values are stored unchanged. It is a rowid table, and the rowids are `1, 2, …` in generator
+order. `schema` is that declaration. The cells are UTF-8 `TEXT` for `path`, `name` and `type`, an
+`INTEGER` for `offset` and `size`, and a `BLOB` of the same bytes for `content`. `decodeRow` reads
+a row back from its cells.
+
+SQLite integers are signed 64-bit, while `SectionRow.offset` and `size` are natural numbers. At
+`2 ^ 63` or more the outcome is `overflow`, naming the first row and column. No value is
+truncated and no row is dropped. Upstream behaves the same way: `.text` at `sh_offset = 2 ^ 63`
+raises `OverflowError: int too big to convert` and creates no table, while `2 ^ 63 - 1` is
+stored. A table of `2 ^ 63` rows or more would exhaust the rowids and is also `overflow`.
+Upstream creates an empty table for invalid bytes. Here they give `invalid`, which is separate
+from a file with no section table. That file gives a present table with zero rows.
+
+[`Thms.lean`](../../Silmaril/Elf/Sqlelf/SectionsSql/Thms.lean) proves the schema facts above.
+It also proves `ofRows_isOk_iff` and `ofRows_ok`: a table exists exactly when the values and
+row count are in range, and its rows are the input rows one for one, in order, with rowids
+`1, 2, …`. On the bytes side it proves `ofBlob_invalid_iff`, `ofBlob_unsupported_iff`,
+`ofBlob_overflow_iff` and `snapshot?_eq_some_iff`. `ofBlob_snapshot` matches a snapshot's
+rows to the parsed sections, and `ofBlob_rows_nil` covers the zero-row table.
+`execute_pointRead`, `ofRows_lookup_some` and `ofRows_lookup_none` show that D3's
+`CatalogExecutor.execute` runs `SELECT <column> FROM elf_sections WHERE rowid = ?1` on the
+snapshot. [`Tests.lean`](../../Silmaril/Elf/Sqlelf/SectionsSql/Tests.lean) checks these on the
+408-byte fixture and its variants, and the expected rowids and cells come from the upstream run.
+`SELECT content FROM elf_sections WHERE rowid = 2` gives `X'909090C3'`, and rowid 5 gives no row.
+The tests also cover a file with no section table, bad magic, the two `sh_offset` boundary
+values and an unknown section type. The model is D2's logical snapshot. SQLite's file format,
+the native engine, SQL text and agreement beyond the fixtures are out of scope.
+
+```sh
+lake build --wfail +Silmaril.Elf.Sqlelf.SectionsSql.Thms +Silmaril.Elf.Sqlelf.SectionsSql.Tests
+```
