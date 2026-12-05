@@ -639,7 +639,9 @@ The full compiler does the same for module-level and statement-level conditional
   - **The reasons name what is missing.** With the owner plan, branch selection follows
     upstream's owner runs. An invalid combined output is then reported as "with
     upstream's owner plan; the combined lowering is not shown to equal upstream's
-    stitched output (per-run stack and local state are not replayed)". A refused valid
+    stitched output (per-run stack and local state are not replayed)" (wording kept
+    from before owner replay; replay now covers the stack and locals of statement
+    branches). A refused valid
     one is reported as "built with upstream's owner plan, differs in a configuration
     from that configuration's own lowering; the acceptance guard compares with isolated
     lowerings, not owner runs". Without the plan, both say "owner-run selection is not
@@ -743,55 +745,63 @@ The full compiler does the same for module-level and statement-level conditional
   - `global_inferred`: globals inferred as `i32` and `f64`, each used under a guard its
     owner selects.
 
-  **Owner stacks**: in owner mode, when a statement-level `#[if]`'s branches leave
-  stacks of different heights, the code after it continues with the exit stack of the
-  side the current run selects (`ModuleEnv.selection`, set to the primary run's
-  decisions outside branches and to the owner's inside them). That is how upstream types
-  each run along its own path. The selection is consulted only when two
-  falling-through exits have unequal heights. A side that does not fall through is not
-  among the exits: with one falling-through exit, that exit is taken, as before this
-  change. Unequal heights stay unsupported where the current run does not reach the
-  conditional, and outside owner mode. Against `wax` v0.3.0,
-  `cond/owner/height`, `height_consume` (a hole consuming the value afterwards),
-  `height_later` (a later guard consuming both values) and `height_nested` became
-  comparisons, with upstream's tokens in order. They were unsupported before.
+  **Owner replay** (`Elab.Config.replay`). In owner mode, a function body holding
+  statement-level conditionals is elaborated **once per run** that owns one of its
+  branches, and last by the run owning the function's scope. All the elaborations share
+  one inference store. Upstream types each run of its plan the same way:
+  - each run uses the module environment of its own selection, and elaborates only the
+    side it selects at each statement-level `#[if]`. Its stack, locals and
+    definite-initialization state therefore follow its own path through the ordinary
+    code;
+  - a run records the typed content of each branch it owns (`State.replayed`);
+  - the unselected side of each `#[if]` is the recording its owner run made. Runs are
+    replayed in decreasing order: inside a recorded branch, a nested branch's owner is
+    never earlier than the enclosing branch's.
 
-  Still **not replayed** per owner run: each branch of a statement-level `#[if]` starts
-  from the stack, locals and definite-initialization state the elaboration reached
-  along the current scope's path. That is not necessarily its owner run's. Branches
-  also keep the function's globals. Only the module environment and the continuation's
-  stack follow the owner. The exact remaining gaps, each pinned in `stitch.py` as unsupported while
-  the reference accepts:
-  - `stack_consumer`: a consumer owned by the non-primary run needs that run's entry
-    stack (an `i64`, so upstream emits `i64.add`). It is elaborated from the primary
-    path's two `i32`s, and the combined output is invalid (reported undecided).
-  - `stack_eqtype`: falling-through exits of equal height but different types (`i32`
-    under `a`, `i64` otherwise). The exits are joined, which fails ("the branches of
-    this construct have different types"); upstream types each run on its own.
+  Replay fails closed:
+  - a run replayed before the lowered one may find no recording yet for a side outside
+    the branches it owns. It leaves a placeholder, and never records a branch holding
+    one;
+  - the lowered run requires every recording ("no owner-run elaboration recorded for a
+    branch");
+  - a run reaching a statement it has no decision for is reported ("a run replays past
+    a conditional it does not reach");
+  - an owner environment that cannot be built is an error.
 
-  Neither gives a wrong output. Per-run replay of stack and local state is not claimed.
+  `Pipeline.Tests` pins all three by driving `Lower.lowerModule` with broken owner
+  scopes. A run that is not lowered may end its body with any stack, as Phase B's forced
+  runs (inconsistent paths) do upstream, so its end of body is not checked. The lowered
+  run's is.
 
-  **Branch-entry evidence** (all against `wax` v0.3.0 in `stitch.py`). This is
-  observed on the fixtures named; it is not a general boundary.
-  - **These four fixtures are accepted** with upstream's tokens in order, and per
-    assignment:
-    - `init_complement`: entry state differs only in definite initialization (`x`
-      assigned under complementary guards, read after);
-    - `init_correlated`: the same (assigned under `a`, read under a correlated `a`);
-    - `stack_samevalues`: entry stacks differ only in same-type values (two `i32`s or
-      none, consumed under a correlated guard);
-    - `stack_nested_owner`: the same, with nested guards owned by different runs.
+  Against `wax` v0.3.0, the type-divergence fixtures, unsupported before, are accepted
+  with upstream's tokens in order and compared per assignment:
+  - `stack_consumer`: a consumer owned by the non-primary run, entered with that run's
+    `i64` (`i64.add`);
+  - `stack_eqtype`: equal heights, `i32`/`i64` (`i32.add` / `i64.add`);
+  - `stack_eqtype_consume`.
 
-    That does not show that every divergence in initialization or same-type stack
-    state is handled.
-  - **These three fixtures are pinned unsupported**, where the stack differs in type at
-    a branch's entry or exit: `stack_consumer`, `stack_eqtype`, and `stack_eqtype_consume`, where exits of
-    equal height and types `i32`/`i64` are each consumed by a branch its own run owns.
-    These need the owner run's own entry stack. Continuing with the selected side's
-    exit, as for heights, would not be enough: a branch owned by the other run would
-    still start from the primary path's types.
+  Every output accepted before (`siblings`, `inner`, the `height` family, the `init`
+  and `stack_samevalues`/`stack_nested_owner` fixtures) is byte-identical: 864 runs
+  against `main` change only these three fixtures and their copies. Replay replaces the
+  earlier per-branch environment switch (`branchEnv`) and the selected-exit rule for
+  unequal heights; outside owner mode the combined elaboration is unchanged
+  (falling-through exits of unequal heights are not lowered yet, and incompatible types
+  fail the join).
 
-  `Pipeline.ownerScopes?` uses the plan only where it is modelled:
+  **Branch-entry evidence** from before replay, still accepted with upstream's tokens in
+  order and compared per assignment. It is stated for these fixtures only, not as a
+  general boundary:
+  - `init_complement`: definite initialization assigned under complementary guards;
+  - `init_correlated`: assigned under `a`, read under a correlated `a`;
+  - `stack_samevalues`: same-type stack values of different heights;
+  - `stack_nested_owner`: nested guards owned by different runs.
+
+  Not replayed: during replay, the runs other than the scope's see the scope's globals
+  (the running list at the function), not globals recomputed for their own selection;
+  field-level scopes do recompute them (`ownerGlobals`). Fixtures are the evidence; no
+  general theorem is claimed.
+
+    `Pipeline.ownerScopes?` uses the plan only where it is modelled:
   every variable boolean, conditionals only at field level, in function bodies and in
   global initializers (`condsInOtherInitializers` excludes tables, segments and memory
   data), and Phase A within the 4096-run limit. A planned module needs no
@@ -821,15 +831,7 @@ The full compiler does the same for module-level and statement-level conditional
   name" here), so no rank-0 body with a conditional can be written in Wax source, and no
   fixture exercises the order.
 
-  Each branch of a statement-level `#[if]` is elaborated in its owner run's module
-  environment (`Elab.Config.branchEnv`, under `withReader`), keeping the enclosing
-  globals. In owner mode the lookup **fails closed**: a statement branch without an owner
-  run, or whose owner environment cannot be built, is reported ("not lowered yet: …
-  (module lane)", hence unsupported), never elaborated in the enclosing environment.
-  `Pipeline.Tests` pins both failures by driving `Lower.lowerModule` with broken owner
-  scopes. Only the module environment follows the owner. Globals, and the shared
-  operand stack, locals and definite-initialization state of the enclosing function,
-  are **not** replayed per owner run. With this, `siblings` and `inner` are accepted with upstream's output:
+  Each branch of a statement-level `#[if]` is now elaborated by owner replay (above). With this, `siblings` and `inner` are accepted with upstream's output:
   - `siblings` gets `i64.add` under `$p` and `i32.add` in the else-branch;
   - `inner` gets `i32.add` under `not $p`.
 
@@ -1069,19 +1071,19 @@ module) is checked too. The results:
   not only that the outputs differ. The script fails on an unlisted or stale entry, or
   one whose contents do not match.
 - **Wherever both accept without `-D`, the candidate's resolved stitched output equals
-  the reference's** in every assignment (58 comparisons on fixtures, counted from the harness output). Among `LIMITS`, only
+  the reference's** in every assignment (64 comparisons on fixtures, counted from the harness output). Among `LIMITS`, only
   the 13-input conjunction is accepted by both and compared (two assignments). The other
   two are candidate resource exits and are not counted as common acceptance. Every
   `-D` output is equal. The unresolved Wax WAT itself has the reference's (`--unfold`) token sequence,
-  in order, for all twenty-four fixtures both accept without `-D`. The scan must consume the
+  in order, for all twenty-seven fixtures both accept without `-D`. The scan must consume the
   whole output: a character no token matches (a stray `;`) fails instead of being
   skipped. The scanner is fixture-scoped, and block comments `(; ;)` are not supported. That includes the dead
   branches no resolved configuration shows. A difference fails unless pinned in
   `UNRESOLVED_TOKEN_EXCEPTIONS`, which is empty.
-- **Four fixtures the reference accepts are pinned as unsupported** (`EXPECT_UNSUPPORTED`):
+- **One fixture the reference accepts is pinned as unsupported** (`EXPECT_UNSUPPORTED`):
   `primary_then`, refused by the acceptance guard where upstream does not commute
-  (above), and the three per-run stack type gaps `stack_consumer`, `stack_eqtype` and
-  `stack_eqtype_consume`. The owner stacks made the stack-height fixtures comparisons, and the
+  (above). Owner replay made the three stack type-divergence fixtures (`stack_consumer`,
+  `stack_eqtype`, `stack_eqtype_consume`) comparisons. The owner stacks made the stack-height fixtures comparisons, and the
   owner-globals change did the same for the imported-global gap. The owner plan's `Body` items made correlated siblings and the inner
   branch comparisons. The field-level owner plan earlier did the same for a separate
   guarded use, an

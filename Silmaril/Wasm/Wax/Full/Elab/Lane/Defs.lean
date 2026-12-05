@@ -440,12 +440,11 @@ structure Config where
   /-- Check modes (`check_instruction`) of the lanes that have one: elaborate an owned
   instruction against an expected type, or decline. -/
   checked : List (Hooks → IValType → Instr Loc → ElabM (Option TypedInstr)) := []
-  /-- With owner scopes (`Lower.OwnerScopes`): the module environment of the run owning
-  each branch of a statement-level `#[if]`, by the instruction's span and the side. A
-  branch is elaborated in it, keeping the enclosing environment's globals. `none` is no
-  owner mode: branches are elaborated in the enclosing environment. In owner mode a
-  failed lookup (no owner run, or an environment that cannot be built) is an error,
-  never the enclosing environment. -/
-  branchEnv : Option (Loc → Bool → Except String ModuleEnv) := none
+  /-- Owner replay (upstream's per-run typing of a function body): the run owning each
+  branch of a statement-level `#[if]`. When set, a function body is elaborated once per
+  run, each under its own environment (`ModuleEnv.selection`, `ModuleEnv.run`): at a
+  statement-level `#[if]` only the selected side is elaborated, recorded when the run
+  owns it (`State.replayed`), and the other side is the recording its owner made. -/
+  replay : Option (Loc → Bool → Option Nat) := none
 
 end Silmaril.Wasm.Wax.Full.Elab

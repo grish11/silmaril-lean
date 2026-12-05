@@ -420,7 +420,9 @@ def ownerScopes? (m : Module Loc) (vars : Conditions.Vars) (configs : List Condi
     throw (.unsupported "module"
       s!"the owner plan leaves the {if side then "then" else "else"} branch at {k.start}-{k.stop} without an owner run; not lowered (module lane)")
   return some { primary := p.selection 0
-                owner := fun k side => (p.owner k side).map p.selection }
+                owner := fun k side => (p.owner k side).map p.selection
+                ownerRun := p.owner
+                runSelection := p.selection }
 
 /-- How an undecided invalid combined output is reported. Upstream may reject such a
 module with a type error (its own stitched output invalid) before any refusal to emit
