@@ -18,44 +18,14 @@ on:
 permissions:
   contents: read
 
-jobs:
-  inputs:
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    outputs:
-      digest: ${{ steps.fingerprint.outputs.digest }}
-    steps:
-      - &checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          sparse-checkout: |
-            Silmaril/Automata/CA
-            Silmaril/Proofs/Automata/CA
-            tests/automata/life-universality
-      - name: Fingerprint the source checkout and verifier
-        id: fingerprint
-        shell: bash
-        run: |
-          # H entries are present in the sparse checkout. Hash paths, modes and
-          # blob IDs, including the root Lake config, manifest and toolchain.
-          digest=$(
-            {
-              git ls-files --stage -t -z | grep -z '^H ' &&
-              git ls-tree -z HEAD -- .github/workflows/life-universality.yml
-            } | sha256sum
-          )
-          echo "digest=${digest%% *}" >> "$GITHUB_OUTPUT"
+# On pull requests github.sha is the test merge commit checked out below.
+# Duplicate deliveries can replace each other only on the same revision.
+concurrency:
+  group: life-source-${{ github.ref }}-${{ github.event_name == 'pull_request' && github.sha || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+jobs:
   source:
-    needs: inputs
-    if: ${{ !cancelled() }}
-    concurrency:
-      # Only overlapping PR runs with identical inputs can supersede each other.
-      # An absent digest gives the run its own group so it still checks from source.
-      group: life-source-${{ github.ref }}-${{ needs.inputs.outputs.digest || github.run_id }}
-      cancel-in-progress: ${{ needs.inputs.outputs.digest != '' }}
     runs-on: ubuntu-24.04
     # A cache-free build on the standard runner took about 90 minutes.
     timeout-minutes: 150
@@ -63,7 +33,13 @@ jobs:
       LEAN_NUM_THREADS: 2
       LAKE_ARTIFACT_CACHE: 0
     steps:
-      - *checkout
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            Silmaril/Automata/CA
+            Silmaril/Proofs/Automata/CA
+            tests/automata/life-universality
       - uses: leanprover/lean-action@f061402b660e0c34644504b324e830f2991d4865 # v1.6.1
         with:
           auto-config: "false"
