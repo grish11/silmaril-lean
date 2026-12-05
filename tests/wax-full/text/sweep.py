@@ -15,7 +15,9 @@ the candidate's IR carries no source trivia.
 
 Statuses:
 - `same`;
-- `same-tokens`: equal once whitespace is collapsed;
+- `whitespace-collapsed`: equal only once every run of whitespace is collapsed
+  (`str.split`). This is weaker than token equality: it also collapses whitespace inside
+  string literals, where it is significant;
 - `DIFF`;
 - `unsupported`: the candidate reports the construct;
 - `ref-refuses`;
@@ -70,7 +72,7 @@ def main():
                             "cand-fails: " + (first[0] if first else f"exit {c.returncode}")
                     else:
                         a, b = normalize(ref.stdout), normalize(out.read_text())
-                        st = "same" if a == b else ("same-tokens" if a.split() == b.split() else "DIFF")
+                        st = "same" if a == b else ("whitespace-collapsed" if a.split() == b.split() else "DIFF")
                     results.append((f"{fam.name}/{case['file']}", mode, st))
     counts = collections.Counter(s.split(":")[0] for _, _, s in results)
     print(f"cases {len({c for c, _, _ in results})} renderings {len(results)} {dict(counts)}")

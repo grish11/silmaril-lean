@@ -5,6 +5,7 @@ public import Silmaril.Wasm.Wax.Full.Compile.Target.TextModule.Defs
 public import Silmaril.Wasm.Wax.Full.Compile.Target.Join.Defs
 public import Silmaril.Wasm.Wax.Full.Compile.Target.Normalize.Defs
 public import Silmaril.Wasm.Wax.Full.Compile.Text.DeclareRefs.Defs
+public import Silmaril.Wasm.Wax.Full.Compile.Text.Sugar.Defs
 
 @[expose] public section
 
@@ -31,7 +32,11 @@ parts of the output are filled as follows.
   set. Otherwise every import is written alone; upstream gates the grouping on the
   compact-import-section feature in the same way.
 
-Upstream's `Declare_refs` pass runs first when `declareRefs` is set, as `wax` does for
+The Wax notations `(@string …)`/`(@char …)` are checked and expanded over the whole
+module first (`SugarExpand.expandChecked`), before declaration discovery, as plain WAT
+does. The resolver itself never meets them.
+
+Upstream's `Declare_refs` pass runs next when `declareRefs` is set, as `wax` does for
 WAT input. It declares every function that a body references with `ref.func` and that no
 initializer or export already declares. It extends the first declarative `func` segment,
 or appends one.
@@ -208,7 +213,7 @@ def prepared (opts : Options) (m : Target.Text.Module) : Target.Text.Module :=
 
 /-- `Text_to_binary.module_`: a text module to the target output. -/
 def module_ (opts : Options := {}) (m0 : Target.Text.Module) : Except String Output := do
-  let m := prepared opts m0
+  let m := prepared opts (← SugarExpand.expandChecked m0)
   let fields := m.fields
   let env ← spaces fields
   let (explicit, funcTys, eligible) ← explicitTypes env fields

@@ -79,12 +79,23 @@ theorem resolveDecls_explicit {env : Env} :
 
 theorem module_functions {opts : Options} {m : Silmaril.Wasm.Wax.Full.Target.Text.Module}
     {o : Output} (h : module_ opts m = .ok o) :
-    ∃ (env : Env) (st st' : TypeUses), spaces (prepared opts m).fields = .ok env ∧
+    ∃ (env : Env) (st st' : TypeUses), spaces (prepared opts (Silmaril.Wasm.Wax.Full.SugarExpand.expand m)).fields = .ok env ∧
       ∃ fts : List (Nat × BFuncType),
-      (resolveDecls { env with funcTypes := fts } (funcDecls (prepared opts m).fields)).run st =
+      (resolveDecls { env with funcTypes := fts } (funcDecls (prepared opts (Silmaril.Wasm.Wax.Full.SugarExpand.expand m)).fields)).run st =
         .ok (o.payload.functions, st') := by
   unfold module_ at h
   simp only [bind, Except.bind] at h
+  split at h
+  · cases h
+  next m' hm =>
+  have hm' : m' = Silmaril.Wasm.Wax.Full.SugarExpand.expand m := by
+    unfold Silmaril.Wasm.Wax.Full.SugarExpand.expandChecked at hm
+    simp only [bind, Except.bind] at hm
+    split at hm
+    · cases hm
+    · simp only [pure, Except.pure, Except.ok.injEq] at hm
+      exact hm.symm
+  subst hm'
   split at h
   · cases h
   next env hsp =>
@@ -106,10 +117,10 @@ theorem module_functions {opts : Options} {m : Silmaril.Wasm.Wax.Full.Target.Tex
 
 theorem module_explicitTypeUse {opts : Options} {m : Silmaril.Wasm.Wax.Full.Target.Text.Module}
     {o : Output} (h : module_ opts m = .ok o) :
-    o.payload.functions.length = (funcDecls (prepared opts m).fields).length ∧
+    o.payload.functions.length = (funcDecls (prepared opts (Silmaril.Wasm.Wax.Full.SugarExpand.expand m)).fields).length ∧
     ∀ (k : Nat) (i : TIdx) (s : Option TFuncType),
-      (funcDecls (prepared opts m).fields)[k]? = some (some i, s) →
-      ∃ env n, spaces (prepared opts m).fields = .ok env ∧ o.payload.functions[k]? = some n ∧
+      (funcDecls (prepared opts (Silmaril.Wasm.Wax.Full.SugarExpand.expand m)).fields)[k]? = some (some i, s) →
+      ∃ env n, spaces (prepared opts (Silmaril.Wasm.Wax.Full.SugarExpand.expand m)).fields = .ok env ∧ o.payload.functions[k]? = some n ∧
         env.types.resolve "type" i = .ok n := by
   obtain ⟨env, st, st', hsp, fts, hd⟩ := module_functions h
   have := resolveDecls_explicit hd

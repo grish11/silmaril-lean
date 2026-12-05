@@ -33,13 +33,14 @@ theorem blockType_explicit {env : Env} {i : TIdx} {s : Option TFuncType} {st st'
 
 /-- The function section of a resolved module has one entry per defined function, and a
 function declared with `(type x)` gets exactly the index `x` denotes in the module's
-type space. -/
+type space. The module meant is the one the resolver reads: `m` with its Wax notations
+expanded (`Silmaril.Wasm.Wax.Full.SugarExpand.expand`), then prepared. -/
 theorem module_explicitTypeUse {opts : Options} {m : Target.Text.Module} {o : Output}
     (h : module_ opts m = .ok o) :
-    o.payload.functions.length = (funcDecls (prepared opts m).fields).length ∧
+    o.payload.functions.length = (funcDecls (prepared opts (Silmaril.Wasm.Wax.Full.SugarExpand.expand m)).fields).length ∧
     ∀ (k : Nat) (i : TIdx) (s : Option TFuncType),
-      (funcDecls (prepared opts m).fields)[k]? = some (some i, s) →
-      ∃ env n, spaces (prepared opts m).fields = .ok env ∧ o.payload.functions[k]? = some n ∧
+      (funcDecls (prepared opts (Silmaril.Wasm.Wax.Full.SugarExpand.expand m)).fields)[k]? = some (some i, s) →
+      ∃ env n, spaces (prepared opts (Silmaril.Wasm.Wax.Full.SugarExpand.expand m)).fields = .ok env ∧ o.payload.functions[k]? = some n ∧
         env.types.resolve "type" i = .ok n :=
   Proofs.Wasm.Wax.Full.Compile.Text.Resolve.module_explicitTypeUse h
 

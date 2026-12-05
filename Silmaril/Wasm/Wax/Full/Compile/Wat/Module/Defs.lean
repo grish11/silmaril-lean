@@ -22,7 +22,9 @@ There are two output modes:
   - functions referenced only from bodies are declared (`Resolve.declareRefs`), which
     strict reference validation requires;
   - `(@feature …)` is dropped; it changes only the `target_features` custom section;
-  - `(@string …)` and `(@if …)` are errors.
+  - `(@string …)`/`(@char …)` instructions are checked and replaced by their expansion
+    (`SugarExpand.expandChecked`) before anything else; a `(@string $g …)` global field
+    and `(@if …)` are errors.
 
   This is not, in general, WebAssembly 3.0 Core WAT. It uses the text syntax of every
   post-3.0 proposal the module uses, and of compact imports. It keeps the
@@ -303,7 +305,8 @@ def hasIfAnnotation (f : ModuleField) : Bool :=
 def renderModule (mode : Mode) (m : Target.Text.Module) : Except String String := do
   if mode = .plain && m.fields.any hasIfAnnotation then
     throw "(@if …) has no plain WAT form; specialize it first"
-  let m ← if mode = .plain then Aliases.expand (Resolve.declareRefs (SugarExpand.expand m)) else pure m
+  let m ← if mode = .plain then do Aliases.expand (Resolve.declareRefs (← SugarExpand.expandChecked m))
+    else do SugarExpand.check m; pure m
   let ls ← match m.name with
     | none => (m.fields.mapM (fieldLines mode 0)).map List.flatten
     | some n => do

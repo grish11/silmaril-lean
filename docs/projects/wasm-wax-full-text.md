@@ -196,10 +196,14 @@ both sides (398 renderings). **Before comparing, it drops comment lines and blan
 both outputs.** So "identical" below means identical after that normalization; it is not
 raw byte equality of the two files.
 
-| Driver built at | Identical after normalization | Same tokens | Different |
+| Driver built at | Identical after normalization | Equal with whitespace collapsed | Different |
 | --- | --- | --- | --- |
 | `e6e70a95` (main before #8112) | 269 | 84 | 45 |
 | `74ba2c5b` (main with #8112) | 358 | 13 | 27 |
+
+The middle column (`whitespace-collapsed` in the script) compares `str.split()` of the two
+outputs. That is not token equality: it also collapses whitespace inside string literals,
+where it is significant.
 
 The corpus (`tests/wax-full/cases`) is the same at both commits, and no accepted case was
 reported unsupported.
@@ -235,18 +239,37 @@ upstream's text-only `String` and `Char`:
   cannot exist in the binary instance.
 - `Sugar` is `string (ty : Option ι) (parts : List (List UInt8))`, where `none` is the
   default string type, or `char (c : Char)`.
-- `expansion` is what `--desugar` and binary output contain: one `i32.const` per byte or
-  UTF-16 unit, then `array.new_fixed`, for a string; a single `i32.const` for a character.
+- `expansion` is what `--desugar` and binary output contain.
 
-The renderer and resolver treat the node as follows:
-- **Wax WAT** prints `form`: `(@string $t? "…")` and `(@char "c")`.
-- **Plain WAT** renders the module after `SugarExpand.expand`.
-- **The resolver** uses the expansion, so plain WAT and binary output are unchanged by the
-  notation.
+**The invariant.** `SugarExpand.check` accepts a node only in the shape the production
+lowering emits (`Lower/Body/Defs.lean` for characters, `Lower/GC/Defs.lean` for string
+arrays):
+- a character `c`: exactly `i32.const n`, `n` the decimal code point of `c`;
+- a string: `k` decimal `i32.const`s, the literal's bytes or its UTF-16 code units, then
+  `array.new_fixed $t k`, with `$t` the form's type when it names one.
 
-`Wat.SugarTests` checks this on constructed IR for five corpus cases: Wax WAT now matches
-`--unfold`, and plain WAT and bytes equal both the reference's and those of the expansion
-alone.
+A hint on a character applies to its one instruction. A hint on a string is refused: its
+expansion has several instructions, and none carries the hint without a choice the
+reference does not make. Any other expansion is refused, including one holding a call,
+`ref.func` or a conditional annotation, so a guard cannot hide in a notation.
+
+**One expansion for every output.** `SugarExpand.expandChecked` checks, then replaces each
+node by its expansion over the whole module. Plain WAT and the binary path
+(`Resolve.module_`) both call it first, before declaring referenced functions, so they see
+the same instructions; the instruction resolver has no rule for the node and refuses it.
+Wax WAT runs the same check and prints `form`: `(@string $t? "…")` and `(@char "c")`.
+
+So the claim is narrow: **for a checked module**, plain WAT and binary output are those of
+the expansion alone. Nothing is claimed for other expansions; they are errors in all three
+outputs.
+
+`Wat.SugarTests` checks, on constructed IR:
+- for five corpus cases, Wax WAT matches `--unfold`, and plain WAT and bytes equal both the
+  reference's and those of the expansion alone;
+- each malformed shape above (wrong count, bytes, type or literal form, an extra or
+  foreign instruction, a bad character, nesting in a block or a global initializer, a
+  hinted string) is refused by Wax WAT, plain WAT and binary;
+- a hinted character gives the plain WAT and bytes of the hinted `i32.const`.
 
 **Lowering interface (proposed, not yet adopted).** Where the lowering emits a string or
 character today, it wraps the same instructions:

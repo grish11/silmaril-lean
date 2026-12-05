@@ -270,6 +270,68 @@ def expanded (m : Target.Text.Module) : Target.Text.Module := SugarExpand.expand
   renderM .plain m == renderM .plain (expanded m) && bytesM m == bytesM (expanded m) &&
   renderM .wax m != renderM .wax (expanded m)
 
+/-! ## The production invariant (`SugarExpand.check`)
+
+Every output — Wax WAT, plain WAT and binary — accepts a notation only when its expansion
+has the lowering's shape. Each malformed node below is refused by all three, so no output
+can disagree with another about what the node means. -/
+
+def refused (m : Target.Text.Module) : Bool :=
+  (renderM .wax m).startsWith "error: " && (renderM .plain m).startsWith "error: " &&
+  (bytesM m).startsWith "error: "
+
+def body (is : List TInstr) : Target.Text.Module where
+  fields := [arrT "s" false .i8, fn "f" [] [ref "s"] is [] ["f"], fn "g" [] [] [] [] []]
+
+def strNode (e : List TInstr) (ty : Option String := some "s") : TInstr :=
+  .sugar () (.string (ty.map v) ["hi".toUTF8.toList]) e
+
+-- The well-formed node is accepted everywhere.
+#guard !refused (body [strNode [i32c 104, i32c 105, .arrayNewFixed (v "s") 2]])
+-- A string: wrong count, wrong bytes, wrong type, non-decimal literal, an extra or a
+-- foreign instruction (a call, `ref.func`, a conditional) in the expansion.
+#guard refused (body [strNode [i32c 104, i32c 105, .arrayNewFixed (v "s") 3]])
+#guard refused (body [strNode [i32c 104, i32c 106, .arrayNewFixed (v "s") 2]])
+#guard refused (body [strNode [i32c 104, i32c 105, .arrayNewFixed (v "t") 2]])
+#guard refused (body [strNode [.const (.i32 "0x68"), i32c 105, .arrayNewFixed (v "s") 2]])
+#guard refused (body [strNode [i32c 104, i32c 105, .arrayNewFixed (v "s") 2, .drop]])
+#guard refused (body [strNode [.call (v "g"), i32c 104, i32c 105, .arrayNewFixed (v "s") 2]])
+#guard refused (body [strNode [.refFunc (v "g"), .drop, i32c 104, i32c 105,
+  .arrayNewFixed (v "s") 2]])
+#guard refused (body [strNode [.ifAnnotation (.var "gc") [i32c 104] none, i32c 105,
+  .arrayNewFixed (v "s") 2]])
+-- A character: exactly one decimal `i32.const` of its code point.
+#guard refused (body [.sugar () (.char 'A') [i32c 66], .drop, strNode [i32c 104, i32c 105,
+  .arrayNewFixed (v "s") 2]])
+#guard refused (body [.sugar () (.char 'A') [i32c 65, i32c 65], .drop, .drop,
+  strNode [i32c 104, i32c 105, .arrayNewFixed (v "s") 2]])
+-- Nested anywhere: inside a block, a conditional annotation's branch, a global initializer.
+#guard refused (body [.block none none [.sugar () (.char 'A') [i32c 66], .drop],
+  strNode [i32c 104, i32c 105, .arrayNewFixed (v "s") 2]])
+#guard refused { fields := [arrT "s" false .i8,
+  .global (some "x") ⟨false, ref "s"⟩ [strNode [i32c 104, .arrayNewFixed (v "s") 1]] []] }
+
+/-! Hints. On a character the hint stays on its one instruction, in plain WAT and in the
+binary alike. On a string, whose expansion has several instructions, it is refused. -/
+
+def freq : Hints TIdx := { freq := some 7 }
+
+def hintedChar (i : TInstr) : Target.Text.Module where
+  fields := [fn "f" [] [.i32] [.hinted freq i] [] ["f"]]
+
+#guard renderM .plain (hintedChar (chr 'A')) == renderM .plain (hintedChar (i32c 65))
+#guard bytesM (hintedChar (chr 'A')) == bytesM (hintedChar (i32c 65))
+#guard !(bytesM (hintedChar (chr 'A'))).startsWith "error: "
+#guard refused (body [.hinted freq (strNode [i32c 104, i32c 105, .arrayNewFixed (v "s") 2])])
+
+/-! The resolver never meets a notation: it is expanded over the whole module first,
+before declaration discovery, in plain WAT and binary alike. A body resolved directly
+(without `Resolve.module_`) refuses one. -/
+
+#guard match Resolve.resolveBody {} (Resolve.TypeUses.ofTypes 0 []) [chr 'A'] with
+  | .error _ => true
+  | .ok _ => false
+
 end
 
 end Silmaril.Wasm.Wax.Full.Wat.SugarTests
