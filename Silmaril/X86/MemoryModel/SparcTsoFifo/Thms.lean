@@ -32,9 +32,11 @@ against the word-granular FIFO TSO machine `Silmaril.X86.MemoryModel.Tso`. Proof
   reads that find nothing buffered see memory (`exec_of_pt`, `exists_exec_of_pt_iff`).
   `P_TSO` linearisations flush every buffered write, in order (`ptso_fifo`).
 * **Fork/join.** The `∥` clause flushes the parent buffer and runs both sides from and to
-  empty buffers. On the machine: the parent `t` flushes, then any interleaving of
-  linearisations of the two sides, on fresh threads `t₁ ≠ t₂` with empty buffers, runs
-  and ends with all three buffers empty (`exec_forkJoin`).
+  empty buffers. Given sides of that clause, their linearisations and an interleaving of
+  them on fresh threads `t₁ ≠ t₂` with empty buffers, the parent's flush followed by the
+  interleaving runs under `ReadsShared` and ends with all three buffers empty
+  (`exec_forkJoin`). That every linearisation of `L;(P₁ ∥ P₂)` has this shape is not
+  proved here, and `∥` below the top level of a command is not covered.
 
 Not covered: fences (`fencePt` is not a `Cmd` clause), locked read-modify-writes and
 byte-granular accesses (`XState`), and infinite executions. The converse direction from
@@ -63,10 +65,12 @@ variable [DecidableEq Loc]
 
 /-- The FIFO discipline of a buffer run. -/
 theorem bufRun_fifo {L L' : Buf Loc Val} {Λ : List (Act Loc Val)} (h : BufRun L Λ L') :
-    L ++ bufferedWrites Λ = globalWrites Λ ++ L' := Proofs.X86.MemoryModel.SparcTsoFifo.bufRun_fifo h
+    L ++ bufferedWrites Λ = globalWrites Λ ++ L' :=
+  Proofs.X86.MemoryModel.SparcTsoFifo.bufRun_fifo h
 
 theorem bufRun_deterministic {L L₁ L₂ : Buf Loc Val} {Λ : List (Act Loc Val)}
-    (h₁ : BufRun L Λ L₁) (h₂ : BufRun L Λ L₂) : L₁ = L₂ := Proofs.X86.MemoryModel.SparcTsoFifo.bufRun_deterministic h₁ h₂
+    (h₁ : BufRun L Λ L₁) (h₂ : BufRun L Λ L₂) : L₁ = L₂ :=
+  Proofs.X86.MemoryModel.SparcTsoFifo.bufRun_deterministic h₁ h₂
 
 end Buffer
 
@@ -78,16 +82,19 @@ variable [DecidableEq Tid] [DecidableEq Loc]
 
 /-- `x = v` of thread `t` is the machine's load. -/
 theorem tstep_read_iff {s s' : State Tid Loc Val} {t : Tid} {x : Loc} {v : Val} :
-    TStep s (t, .read x v) s' ↔ Step s (.load t x v) s' := Proofs.X86.MemoryModel.SparcTsoFifo.tstep_read_iff
+    TStep s (t, .read x v) s' ↔ Step s (.load t x v) s' :=
+  Proofs.X86.MemoryModel.SparcTsoFifo.tstep_read_iff
 
 /-- `x̄ := v` of thread `t` is the machine's store. -/
 theorem tstep_bufWrite_iff {s s' : State Tid Loc Val} {t : Tid} {x : Loc} {v : Val} :
-    TStep s (t, .bufWrite x v) s' ↔ Step s (.store t x v) s' := Proofs.X86.MemoryModel.SparcTsoFifo.tstep_bufWrite_iff
+    TStep s (t, .bufWrite x v) s' ↔ Step s (.store t x v) s' :=
+  Proofs.X86.MemoryModel.SparcTsoFifo.tstep_bufWrite_iff
 
 /-- `x := v` of thread `t` flushes `t`'s oldest entry, which must be `(x, v)`. -/
 theorem tstep_write_iff {s s' : State Tid Loc Val} {t : Tid} {x : Loc} {v : Val} :
     TStep s (t, .write x v) s' ↔ ∃ rest, s.buffer t = (x, v) :: rest ∧
-      s' = ⟨Function.update s.memory x v, Function.update s.buffer t rest⟩ := Proofs.X86.MemoryModel.SparcTsoFifo.tstep_write_iff
+      s' = ⟨Function.update s.memory x v, Function.update s.buffer t rest⟩ :=
+  Proofs.X86.MemoryModel.SparcTsoFifo.tstep_write_iff
 
 /-- `δ` is no transition. -/
 theorem tstep_skip_iff {s s' : State Tid Loc Val} {t : Tid} :
@@ -95,13 +102,15 @@ theorem tstep_skip_iff {s s' : State Tid Loc Val} {t : Tid} :
 
 /-- Every machine flush is a global write of some thread, and conversely. -/
 theorem flush_iff {s s' : State Tid Loc Val} :
-    Flush s s' ↔ ∃ t x v, TStep s (t, .write x v) s' := Proofs.X86.MemoryModel.SparcTsoFifo.flush_iff
+    Flush s s' ↔ ∃ t x v, TStep s (t, .write x v) s' :=
+  Proofs.X86.MemoryModel.SparcTsoFifo.flush_iff
 
 /-- Machine runs of tagged traces: per-thread buffer runs, shared reads, and the memory
 after the global writes. -/
 theorem exec_iff {s s' : State Tid Loc Val} {tr : List (Tid × Act Loc Val)} :
     Execution TStep s tr s' ↔ (∀ t, BufRun (s.buffer t) (proj t tr) (s'.buffer t)) ∧
-      ReadsShared s tr ∧ s'.memory = applyWrites s.memory (tr.map Prod.snd) := Proofs.X86.MemoryModel.SparcTsoFifo.exec_iff
+      ReadsShared s tr ∧ s'.memory = applyWrites s.memory (tr.map Prod.snd) :=
+  Proofs.X86.MemoryModel.SparcTsoFifo.exec_iff
 
 /-- One thread's run on the machine. -/
 theorem exec_tag_iff {s s' : State Tid Loc Val} {t : Tid} {Λ : List (Act Loc Val)} :
@@ -118,7 +127,8 @@ theorem weak_of_tagged {s s' : State Tid Loc Val} {tr : List (Tid × Act Loc Val
 /-- Lifting: a fence-free `WeakStep` run is a tagged run with the same events. -/
 theorem tagged_of_weak {s s' : State Tid Loc Val} {es : List (Event Tid Loc Val)}
     (h : Execution WeakStep s es s') (hf : ∀ t, Silmaril.Memory.Event.fence t ∉ es) :
-    ∃ tr, Execution TStep s tr s' ∧ observe tr = es := Proofs.X86.MemoryModel.SparcTsoFifo.tagged_of_weak h hf
+    ∃ tr, Execution TStep s tr s' ∧ observe tr = es :=
+  Proofs.X86.MemoryModel.SparcTsoFifo.tagged_of_weak h hf
 
 /-- A run of two threads' actions is a `Concurrent` outcome of the machine. -/
 theorem concurrent_of_tagged {t₁ t₂ : Tid} (hne : t₁ ≠ t₂) {s s' : State Tid Loc Val}
@@ -135,16 +145,13 @@ section Denotation
 
 variable [DecidableEq Loc]
 
-/-- A linearisation of `P;Q` is one of `P` followed by one of `Q`. -/
-theorem lin_seq {α : Type*} {P Q : Pomset.{0} α} {Λ : List α} (h : (seq P Q).IsLinearization Λ) :
-    ∃ Λ₁ Λ₂, Λ = Λ₁ ++ Λ₂ ∧ P.IsLinearization Λ₁ ∧ Q.IsLinearization Λ₂ := Proofs.X86.MemoryModel.SparcTsoFifo.lin_seq h
-
 /-- Linearisations of `P_T` of a command without `∥` are buffer runs. -/
 theorem Cmd.pt_bufSound (c : Cmd Loc Val) (hc : SingleThread c) : BufSound c.pt :=
   Proofs.X86.MemoryModel.SparcTsoFifo.cmd_pt_sound c hc
 
 /-- Linearisations of `P_T` of an integer expression are buffer runs. -/
-theorem VExp.pt_bufSound (e : VExp Loc Val) : BufSoundE e.pt := Proofs.X86.MemoryModel.SparcTsoFifo.vexp_pt_sound e
+theorem VExp.pt_bufSound (e : VExp Loc Val) : BufSoundE e.pt :=
+  Proofs.X86.MemoryModel.SparcTsoFifo.vexp_pt_sound e
 
 /-- Linearisations of `P_T_{L,t}` of a boolean expression are buffer runs. -/
 theorem BExp.ptAt_bufSound (b : BExp Loc Val) (t : Bool) : BufSound (b.ptAt t) :=
@@ -159,7 +166,8 @@ theorem unrollOmegaTso_not_lin (b : BExp Loc Val)
 /-- Linearisations of `P_TSO` flush every buffered write, in order. -/
 theorem ptso_fifo {c : Cmd Loc Val} (hc : SingleThread c) {P : TPomset Loc Val}
     (hP : P ∈ c.ptso) {Λ : List (Act Loc Val)} (hΛ : P.IsLinearization Λ) :
-    BufRun [] Λ [] ∧ bufferedWrites Λ = globalWrites Λ := Proofs.X86.MemoryModel.SparcTsoFifo.ptso_fifo hc hP hΛ
+    BufRun [] Λ [] ∧ bufferedWrites Λ = globalWrites Λ :=
+  Proofs.X86.MemoryModel.SparcTsoFifo.ptso_fifo hc hP hΛ
 
 variable [DecidableEq Tid]
 
@@ -201,7 +209,8 @@ theorem exec_forkJoin {c₁ c₂ : Cmd Loc Val} (h₁ : SingleThread c₁) (h₂
     Execution TStep s (tag t (flushActs (s.buffer t)) ++ tr)
       ⟨applyWrites s.memory (flushActs (s.buffer t) ++ tr.map Prod.snd),
         Function.update s.buffer t []⟩ :=
-  Proofs.X86.MemoryModel.SparcTsoFifo.exec_forkJoin h₁ h₂ hP₁ hP₂ hΛ₁ hΛ₂ h₁₀ h₂₀ h₁₂ hs₁ hs₂ htr hr
+  Proofs.X86.MemoryModel.SparcTsoFifo.exec_forkJoin h₁ h₂ hP₁ hP₂ hΛ₁ hΛ₂ h₁₀ h₂₀ h₁₂ hs₁ hs₂
+    htr hr
 
 end Denotation
 

@@ -130,9 +130,12 @@ Published ahead of the proofs so that parallel work can target it.
   `(P, Λ, σ, τ)` with the rules Act, Seq and Par, and `Γ(P)` uses
   `Pomset.IsLinearization` of `P ∥ Buf.pomset L`.
 * **FIFO TSO bridge** in `Silmaril.X86.MemoryModel.SparcTsoFifo.{Defs,Thms}`
-  (see below), importing `Silmaril.Semantics.SparcTso.Buffered.Thms` and
-  `Silmaril.X86.MemoryModel.Tso.Defs` only. It does not use the §3.4 footprints;
-  a later footprint correspondence would relate `Exec(P)` to `ReadsShared`.
+  (see below). Its header imports `Silmaril.Semantics.SparcTso.Buffered.Thms` and
+  `Silmaril.X86.MemoryModel.Tso.Defs`; its proofs also use
+  `Silmaril.X86.MemoryModel.SparcTso.Thms` (`lookup_eq_readBuffer`). It does not
+  use the §3.4 footprints. The next step relates `ReadsShared` for a
+  single-thread linearisation to `PomsetFootprint.pomsetFp`/`Gamma` with no
+  environment slots.
 
 ## Bridges to existing models
 
@@ -193,19 +196,23 @@ open.
     `P_T_L(c)` with result buffer `L'` is a buffer run from `L` to `L'`
     (`Cmd.pt_bufSound`). The same holds for expressions, whose binary operators
     fork and join. `I^ω` has no linearisation (`unrollOmegaTso_not_lin`).
-    `exec_of_pt` runs such a linearisation on any thread whose buffer is `L`; the
-    run ends with buffer `L'` and memory `applyWrites`. `exists_exec_of_pt_iff`
-    shows the shared-read condition is the only obstruction.
-  * Fork and join. `exec_forkJoin` runs the `∥` clause: the parent flushes, then
-    any interleaving of the two sides' linearisations runs on fresh threads with
-    empty buffers, and all buffers end empty. The thread identities are the
-    bridge's choice, since `P_B(c₁ ∥ c₂)` is the untagged `L;(P₁ ∥ P₂)`.
-    `Concurrent` takes one initial state, so the parent's flush happens before it.
+    `exec_of_pt` runs such a linearisation on any thread whose buffer is `L`,
+    provided its reads that find nothing buffered see shared memory
+    (`ReadsShared`); the run ends with buffer `L'` and memory `applyWrites`.
+    `exists_exec_of_pt_iff` shows that condition is the only obstruction.
+  * Fork and join. `exec_forkJoin` takes the parts of the `∥` clause: sides
+    `(Pᵢ, []) ∈ P_T_[](cᵢ)` with linearisations `Λᵢ`, and an interleaving of them.
+    Then the parent's flush followed by that interleaving, on fresh threads with
+    empty buffers and under `ReadsShared`, runs and ends with all buffers empty.
+    The thread identities are the bridge's choice, since `P_B(c₁ ∥ c₂)` is the
+    untagged `L;(P₁ ∥ P₂)`. Open: that every linearisation of `L;(P₁ ∥ P₂)` has
+    this shape (a `lin_par` lemma), and commands with `∥` below the top level.
   * Checked examples (`Examples.*`). `x := 1` (`δ → x̄:=1 → x:=1`) runs and
     observes one store. The §3.3 example forwards `x = 3`, and after flushing
     `x := 3` the machine run of `x = v` exists exactly for `v = 3`, though the
-    denotation allows any `v`. Store buffering is derived as a tagged run and
-    reproduces `store_buffering_allowed`.
+    denotation allows any `v`. Store buffering is a tagged machine run (no
+    pomset involved) and reproduces `store_buffering_allowed` through
+    `concurrent_of_tagged`.
   * Not covered: fences (no `Cmd` clause), locked RMW and byte-granular `XState`,
     infinite executions, and the converse from machine runs of a command to its
     pomsets. That converse needs an operational reading of `Cmd`;
