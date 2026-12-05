@@ -54,12 +54,20 @@ private def basePart? (scope : Scope) : Expr → Option (Class.BasePart BaseOper
   | .starred value => (base? scope value).map .starred
   | value => (base? scope value).map .single
 
-def define? (scope child : Scope) (name : String) (bases : List Expr) (body : List Stmt) : Option Code := do
+def define? (scope child : Scope) (name : String) (bases : List Expr) (body : List Stmt)
+    (keywords : List (Option String × Expr) := []) : Option Code := do
   if Class.reserved name || child.context.kind != .class_ || body.length > 32 || bases.length > 3 then none else
     let _ ← globalReference? scope name
-    let ordered ← bases.mapM (basePart? scope)
+    let (ordered, metaclass) ← match keywords with
+      | [] => (bases.mapM (basePart? scope)).map fun ordered => (ordered, none)
+      | [(some "metaclass", .name requested)] =>
+        if bases.length > 1 then none else do
+          let _ ← globalReference? scope requested
+          let ordered ← bases.mapM (base? scope)
+          pure (ordered.map Class.BasePart.single, some (Executor.Operand.readGlobal requested))
+      | _ => none
     let plan : Class.Plan layout BaseOperand :=
-      ⟨name, ordered, ← assignments? child body, none⟩
+      ⟨name, ordered, ← assignments? child body, none, metaclass⟩
     return .defineClass (.local 0) plan (.storeGlobal name (.read (.local 0)) done)
 
 /-- The single method is linked as ordinary function code. The class frame
@@ -90,7 +98,7 @@ def defineMethod? (scope : Scope) (child : ScopeTree) (name : String)
           let parameters ← (Compile.Closure.Body.checkParameters method.scope source.parameters).toOption
           let lowered ← (Compile.Closure.Body.lowerBodyWith method true 0 source.body).toOption
           let plan : Class.Plan layout (Compile.Closure.Body.Expr layout) :=
-            ⟨name, base.toList.map .single, before, none⟩
+            ⟨name, base.toList.map .single, before, none, none⟩
           return .defineClassMethod (.local 0) plan after source.name method.scope.context.path methodLayout
             parameters.val (fun position => Fin.elim0 (empty ▸ position)) lowered.val
             (.assignGlobal name (.read (.local 0)) (.ret .none))
@@ -173,6 +181,11 @@ def use? (scope : Scope) (classes : List String) : Stmt → Option Use
       let _ ← globalReference? scope lhs
       let _ ← globalReference? scope rhs
       return check (.same lhs rhs)
+  | .assert_ (.comparison (.attribute (.name receiver) field) [(.is_, .name expected)]) none => do
+    if !classes.contains receiver || !(field == "__class__" || field == "__base__") then none else
+      let _ ← globalReference? scope receiver
+      let _ ← globalReference? scope expected
+      return check (.classIdentity receiver expected (field == "__class__"))
   | .assert_ (.comparison (.attribute (.name receiver) field) [(.is_, .none_)]) none => do
     if !classes.contains receiver || !observableField field then none else
       let _ ← globalReference? scope receiver

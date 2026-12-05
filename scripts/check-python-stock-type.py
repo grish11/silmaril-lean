@@ -35,6 +35,7 @@ private def runtimeView (error : RuntimeError) : Json :=
 private def snapshot (heap : Heap) (lookup : String → Option Value) (names : List String) (error : Json) : Json :=
   let identity : ClassIdentity → Json
     | .object => toJson "object"
+    | .type => toJson "type"
     | .int => toJson "int"
     | .list => toJson "list"
     | .linked id => toJson id.address

@@ -17,8 +17,9 @@ examples).
 
 `Ppo` gives each phrase its set of program-order pomsets. Pomsets are concrete
 structures with carriers in `Type`; the paper's sets are taken up to isomorphism
-(`Pomset.Iso`). The `δ`-identification of program orders (deleting finitely
-many `δ` actions) is not built into these sets.
+(`Pomset.Iso`). The paper additionally identifies program orders that agree after
+deleting finitely many `δ` actions; that identification is the explicit relation
+`SkipEquiv` below rather than a quotient built into these sets.
 -/
 
 @[expose] public section
@@ -103,5 +104,17 @@ def Cmd.ppo : Cmd Loc Val → Set (TPomset Loc Val)
   | .par c₁ c₂ => parSet c₁.ppo c₂.ppo
   | .ite b c₁ c₂ => seqSet (b.ppoAt true) c₁.ppo ∪ seqSet (b.ppoAt false) c₂.ppo
   | .whileDo b c => (⋃ n, unrollPo b c.ppo n) ∪ unrollOmegaPo b c.ppo
+
+/-! ## `δ`-identification (§3.2) -/
+
+/-- `Q` is obtained from `P` by deleting a finite set of `δ` events (up to `Iso`). -/
+def DeletesSkips (P Q : TPomset Loc Val) : Prop :=
+  ∃ S : Set P.E, Finite S ∧ (∀ e ∈ S, P.label e = .skip) ∧
+    Nonempty (Iso (P.induced fun e => e ∉ S) Q)
+
+/-- The paper's identification: `P` and `P'` are identified when some *non-empty*
+pomset `P_δ` is obtained from each of them by deleting finitely many `δ` actions. -/
+def SkipEquiv (P P' : TPomset Loc Val) : Prop :=
+  ∃ R : TPomset Loc Val, Nonempty R.E ∧ DeletesSkips P R ∧ DeletesSkips P' R
 
 end Silmaril.Semantics.SparcTso

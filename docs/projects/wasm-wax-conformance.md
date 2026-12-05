@@ -165,6 +165,63 @@ that matches no case. The summary line counts `pass`, `xfail`, `fail`, `xpass` a
   tests/wax-full/xfail/wax-0.3.0.txt`. Its 22 expected failures are exactly the declared `wat`
   limits plus the one crash on a valid module. This exercises the candidate path end to end in CI.
 
+### Profiles: tested overlap apart from unsupported syntax
+
+A compiler for a subset of Wax declines what is outside its subset. Run it with `--unsupported
+REGEX`, where REGEX matches its own "outside my profile" diagnostics. A case the candidate rejects
+with a matching stderr line is then counted as `unsupported`:
+
+- it is never counted as a pass, nor as an agreeing rejection, even when the reference rejects it
+  too;
+- it is left out of the expected-failure list (listing it is an error).
+
+The run prints, per family, the cases, the unsupported cases, the tested cases and the cases that
+agree on every check. `--profile-out FILE` writes the outcome of every case as JSON.
+
+#### Wax Core Fragment (draft PR #7679, commit `adcd3539`)
+
+The fragment's `wax-lean` driver takes the reference command line except `-D`/`-X`. It was run on
+2026-12-05 with:
+
+```sh
+lake build wax-lean     # on the PR branch
+python3 -I tests/wax-full/harness.py candidate --compiler .lake/build/bin/wax-lean --wat \
+  --unsupported 'unsupported|^usage: wax-lean'
+```
+
+Its result over the 410 cases is in two separate parts:
+
+- **Unsupported (209 cases), not conformance evidence:**
+  - 171 cases where the driver declines a construct as `unsupported: …`: memories, tables, data,
+    tags, SIMD, continuations, exceptions, hints, conditionals, module attributes, `match`,
+    `dispatch`, descriptors, block parameters, `call_ref` and array methods;
+  - 38 cases that need `-D`/`-X`, which the driver does not take.
+
+  Families that are entirely unsupported: conditional, custom-descriptors, exceptions,
+  memory-data, simd, stack-switching, threads-wide.
+- **Tested overlap (201 cases):** 152 cases agree on every check:
+  - acceptance;
+  - semantics-shaping sections byte-identical to the reference;
+  - hint sections;
+  - wasm-tools validation;
+  - WAT reassembly by wasm-tools.
+
+  The other 49 cases (50 failing checks) fall into these groups:
+
+  | group | cases | what happens |
+  |---|---|---|
+  | invalid programs accepted | 18 | 17 of these are type errors in control, functions, gc and locals-globals. The driver writes a module that `wasm-tools validate` rejects; this is the documented gap "not a complete type checker". The 18th is `type i32 = i64;`, which 0.3.0 rejects and the driver accepts. |
+  | wrong lowering | 1 | `x as &extern` on an `anyref` lowers to `ref.cast externref` instead of `extern.convert_any`. Wasm-tools rejects the output. |
+  | valid programs rejected | 7 | (1) `loop { return e; }` in tail position, (2) flexible literals in a multi-value body, (3) an unprefixed struct literal, (4–6) a function name used as a value (`unknown variable`), (7) a value-carrying `br_table`. |
+  | misreported parse limit | 15 | A string literal or a hole `_` in an expression, which the fragment's documentation says are parsed. Both fail with "expression/statement too deeply nested", even in a two-line program. |
+  | documented divergence | 1 | Non-ASCII identifiers are rejected. |
+  | reference defect | 4 | Out-of-range f64 literals: the driver rejects them, while the reference silently encodes `inf` (see the findings below). |
+  | same behaviour, different bytes | 3 | Local allocation order (2 cases), and constant folding of a negated literal past the minimum (1 case). |
+
+The expected-failure profile and any fix belong to the fragment's own work. A draft profile, with
+these 50 entries and their groups, was shared with the fragment owner on #7679. This corpus does
+not commit it.
+
 ## CI
 
 `.github/workflows/ci-wax-conformance.yml` (job `wax-conformance` of `ci.yml`, selected by

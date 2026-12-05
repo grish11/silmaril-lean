@@ -819,16 +819,20 @@ private theorem evalClassWith_project {layout : Layout} (globals : GlobalLookup)
   · cases prepareArguments (evalClassPartWith preparation globals frame) plan.bases heap with
     | error => rfl
     | ok bases reached =>
-      have projection : preparation.project reached = reached.project := rfl
-      have ordinaryProjection : Preparation.ordinary.project reached.project = reached.project := rfl
-      simp only [Try.mapReached]
-      cases builder with
-      | stock =>
-        simp only [projection, ordinaryProjection]
-        cases Class.buildFromBases globals reached.project frame plan bases.flatten with
-        | error => rfl
-        | ok definition => simp [allocate_project]
-      | _ => rfl
+      simp only [Try.mapReached, ← prepareArguments_project (evalWith_project globals frame)]
+      cases prepareArguments (Operand.evalWith preparation globals frame) plan.metaclass.toList reached with
+      | error => rfl
+      | ok metaclass after =>
+        have projection : preparation.project after = after.project := rfl
+        have ordinaryProjection : Preparation.ordinary.project after.project = after.project := rfl
+        cases builder with
+        | stock =>
+          simp only [projection, ordinaryProjection]
+          cases Class.buildFromBases (after.project.lookupGlobal globals) after.project frame plan
+              bases.flatten metaclass.head? with
+          | error => rfl
+          | ok definition => simp [allocate_project]
+        | _ => rfl
 
 private theorem evalCallWith_project {layout : Layout} (globals : GlobalLookup) (frame : Frame layout)
     (callee : Operand layout) (arguments : List (Operand layout)) (heap : HeapTable) :

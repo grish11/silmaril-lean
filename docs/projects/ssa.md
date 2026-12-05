@@ -2404,6 +2404,20 @@ The continuation cannot jump back to its own label.
     derivations, full reflection is expected to fail for signatures with
     product-valued pure primitives and a pure test. That argument is cited,
     not formalized. The case without pure sum-valued tests is open.
+    Loops that do not unfold finitely reflect when an observed one-step
+    simulation exists
+    ([`iter_abortEquiv_of_obsQuotient`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/FlatLetCase/Iter/Observe/Simulate/Thms.lean)).
+    Take loop-free bodies and pure state maps into a common loop-free
+    dispatcher. If each uniformity square (one step then the map, against
+    the map then one dispatcher step) and the mapped start states have equal
+    raw observations, the loops are `AbortEquiv`. The squares are loop-free,
+    so they reflect through the certified fragment, and
+    `repaired_uniformity` then derives the loop equation. Regression: a
+    polling loop and a parity-tracking polling loop
+    (`parity_poll_abortEquiv`), both recurring without bound
+    (`pollLoop_pending`, `parityLoop_pending`). The premises are discharged
+    by computing single-step runs. Not covered: loops matched only by
+    regrouping steps, e.g. polling twice per iteration against once.
     The converse of `denoteRegion_eq_of_valid` also holds on the original regions
     ([`Witness.regionValidity_iff_valid`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/FlatLetCase/Iter/Graph/RegionValidity/Thms.lean)).
     Over free type codes `Ty α`, the `.cfg` regions of two flat graphs have
@@ -2417,6 +2431,22 @@ The continuation cannot jump back to its own label.
     equivalence is proved only within `RegionTypingCoherent` models
     (`Witness.regionValidity_iff_coherentValidity`). Extending it would need,
     for example, the repaired syntactic model to be `RegionTypingCoherent`.
+    Full native syntax (nested CFGs anywhere, any block counts, cross-level
+    back edges) is covered by the existing native compiler `SSAIter.encodeRegion`
+    ([`encodeRegion_denotes`](../../Silmaril/SSA/Isotope/Bridge/RegionIter/Thms.lean)):
+    for every exactly typed native region, the compiled LetIter program's arrow,
+    after `contextMap` and decoded by `decSum`, is a structural `RegionDenotes`
+    arrow of the original region. The model is a central-unit strong Elgot Freyd
+    model with central transported diagonals, and the result holds without
+    `RegionTypingCoherent`. The proof goes by induction on the region, with
+    sound emitters and a generic assembly of each CFG binder. Over free type
+    codes `Ty α`, two native regions therefore have equal `denoteRegion` in
+    every repaired-class model exactly when their compiled programs are
+    LetIter abort-equivalent (`encodeRegion_regionValidity_iff_iterAbortEquiv`).
+    The regression `Example.nested` has a back edge from an inner CFG to its
+    outer block. Its compiled program unfolds by native LetIter equations to
+    `inl ()` (`nested_cert`), so it equals the direct exit `br 0 ()`
+    natively in every repaired-class model (`nested_regionValidity`).
     Consequently ([`Table.nativeAgree_iff_iterAbortEquiv`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/Positional/Iter/Validity/Thms.lean))
     two cyclic tables agree natively in every repaired-class model exactly
     when their compiled loops are LetIter abort-equivalent (an equational

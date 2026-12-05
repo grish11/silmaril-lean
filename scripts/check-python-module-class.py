@@ -20,7 +20,7 @@ PINS = {
     'testclasses9': '7492f493143c479e04adb23eb6405b4d1be6af8d23f8ab519e3b14e497a98abb',
     'testbools8': '7c7c858aff9404e9d49fbb471abcec1c5f13956a59f0efe41050f3c4e473e758',
 }
-NAMES = ['saved', 'A', 'alias', 'B', 'C', 'D', 'M', 'before', 'after', 'x', 'y']
+NAMES = ['saved', 'M', 'N', 'A', 'alias', 'B', 'C', 'D', 'before', 'after', 'x', 'y']
 
 LEAN = r'''
 open Core.Closure (ClassIdentity ClassHierarchy Heap RuntimeError ExceptionInstance Value)
@@ -45,6 +45,7 @@ private def runtimeView (value : RuntimeError) : Json :=
 
 private def identity : ClassIdentity → Json
   | .object => toJson "object"
+  | .type => toJson "type"
   | .int => toJson "int"
   | .list => toJson "list"
   | .linked id => toJson id.address
@@ -60,6 +61,7 @@ private def snapshot (heap : Heap) (lookup : String → Option Value) (names : L
         ("module", toJson (text cls.moduleName)), ("base", toJson (cls.base.map fun c => c.address)),
         ("hierarchy", cls.hierarchy.elim Json.null hierarchyView),
         ("method", toJson (cls.method.map Prod.fst)),
+        ("meta", identity (cls.metaclass.elim .type .linked)),
         ("fields", Json.mkObj (cls.attributes.map fun (key, field) =>
           (key, match field with | .int n => toJson n | _ => toJson (reprStr field))))]
     | _ => Json.null
@@ -77,6 +79,8 @@ private def compareClass (label mode : String) (source : Source.Module) (names :
       let space := if mode == "no_builder" then
           { stock with builtins := base.builtins }
         else if mode == "no_name" then { stock with moduleGlobals := [] }
+        else if mode == "no_type" then { stock with builtins := stock.builtins.filter (·.1 != "type") }
+        else if mode == "type_alias" then stock.bindGlobal "type_alias" .stockTypeClass
         else stock
       if mode == "exec" then
         let key name : Core.Module.Dictionary.Atom := .text (Core.Text.ofString name)
@@ -116,6 +120,10 @@ def oracle(source, mode, extra_cells=0):
         del namespace['__build_class__']
     if mode == 'no_name':
         del namespace['__name__'], env['__name__']
+    if mode == 'no_type':
+        del namespace['type']
+    if mode == 'type_alias':
+        env['type_alias'] = type
     error = None
     try:
         exec(compile(source, '<fixture>', 'exec'), env)
@@ -124,7 +132,7 @@ def oracle(source, mode, extra_cells=0):
     if mode == 'exec':
         return {'exec_normal': error is None}
     ids = {}
-    roots = {object: 'object', int: 'int', list: 'list'}
+    roots = {object: 'object', type: 'type', int: 'int', list: 'list'}
 
     def identity(value):
         return roots[value] if value in roots else ids.setdefault(value, len(ids))
@@ -133,11 +141,12 @@ def oracle(source, mode, extra_cells=0):
         if not isinstance(value, type):
             return value if type(value) is int else None
         address = identity(value)
-        multiple = len(value.__bases__) > 1
+        vector = len(value.__bases__) > 1 or value.__bases__ == (type,) or type(value) is not type
         return {'id': address, 'name': value.__name__, 'module': value.__module__,
-                'base': None if multiple or value.__base__ is object else identity(value.__base__),
+                'base': None if vector or value.__base__ is object else identity(value.__base__),
+                'meta': identity(type(value)),
                 'hierarchy': {'bases': [identity(b) for b in value.__bases__], 'best': identity(value.__base__),
-                              'tail': [identity(b) for b in value.__mro__[1:]]} if multiple else None,
+                              'tail': [identity(b) for b in value.__mro__[1:]]} if vector else None,
                 'method': next((k for k, v in vars(value).items() if type(v) is type(oracle)), None),
                 'fields': {k: v for k, v in vars(value).items()
                            if not k.startswith('__') and type(v) is not type(oracle)}}
@@ -161,6 +170,9 @@ def main():
         source = (corpus / (name + '.py')).read_bytes()
         assert hashlib.sha256(source).hexdigest() == digest
         pins[name] = source.decode('ascii')
+    type_prefix = pins['testclasses2'].splitlines(keepends=True)[0]
+    assert hashlib.sha256(type_prefix.encode('ascii')).hexdigest() == (
+        '99a29db4d24c7c9536acf8a1443204c2d03d4f1a191a1860aafbdf1a4a687883')
     paired = 'class A: pass\nclass B(int, A): pass\n'
     cases = {
         'testbools8': ('stock', pins['testbools8']),
@@ -170,8 +182,60 @@ def main():
         'testclasses1_full': ('stock', pins['testclasses1']),
         'starred_list_display_excluded': ('reject:A', 'class A(*[object]): pass\n'),
         **{f'testclasses{i}': (f'reject:{name}', pins[f'testclasses{i}'])
-           for i, name in [(2, 'A'), (3, 'M2'), (7, 'A'), (8, 'A')]},
-        'testclasses2_metaclass_prefix': ('cutoff', pins['testclasses2'].split('\n\n', 1)[0] + '\n'),
+           for i, name in [(3, 'M2'), (7, 'A'), (8, 'A')]},
+        'testclasses2': ('stock', pins['testclasses2']),
+        'testclasses2_metaclass_prefix': ('stock', type_prefix),
+        'type_metadata': ('stock', '''class M(type): pass
+assert M.__class__ is type
+assert M.__base__ is type
+assert M.__bases__ == (type,)
+assert M.__mro__ == (M, type, object)
+class A(metaclass=M): x = 5
+assert A.__class__ is M
+assert A.__base__ is object
+assert A.x == 5
+class B(A): pass
+assert B.__class__ is M
+assert B.__base__ is A
+assert B.__mro__ == (B, A, object)
+class C(B, metaclass=M): pass
+assert C.__class__ is M
+assert C.__mro__ == (C, B, A, object)
+'''),
+        'type_alias': ('type_alias', '''type = 7
+class M(type_alias): pass
+assert M.__class__ is type_alias
+assert M.__bases__ == (type_alias,)
+'''),
+        'type_not_replaced_with_object': ('stock', '''class M(type): pass
+class N(type): pass
+class A(metaclass=M): pass
+assert A.__class__ is N
+'''),
+        'type_missing': ('no_type', 'C = 13\nclass C(type): pass\n'),
+        'type_shadow': ('stock', 'type = 7\nC = 13\nclass C(type): pass\n'),
+        'type_shadow_runs_body_first': ('stock', 'type = 7\nC = 13\nclass C(type): x = body_missing\n'),
+        'type_module_name': ('no_name', 'C = 13\nclass C(type): pass\n'),
+        'type_builder_first': ('no_builder', 'class C(base_missing, metaclass=meta_missing): pass\n'),
+        'type_base_before_keyword': ('stock', 'class C(base_missing, metaclass=meta_missing): pass\n'),
+        'type_keyword_before_body': ('stock', '''class M(type): pass
+class A(metaclass=M): pass
+C = 13
+class C(A, metaclass=meta_missing): x = body_missing
+'''),
+        'type_conflict_before_body': ('stock', '''class M(type): pass
+class N(type): pass
+class A(metaclass=M): pass
+C = 13
+class C(A, metaclass=N): x = body_missing
+'''),
+        'type_body_before_publication': ('stock', '''class M(type): pass
+class A(metaclass=M): pass
+C = 13
+class C(A, metaclass=type): x = body_missing
+'''),
+        'type_custom_namespace': ('cutoff:M', 'class M(type): marker = 1\n'),
+        'type_hierarchy_outside_profile': ('cutoff:N', 'class M(type): pass\nclass N(M): pass\n'),
         'testclasses9': ('stock', pins['testclasses9']),
         'init_exact_error': ('stock', pins['testclasses9'].split('try:', 1)[0] + 'after = 13\nafter = A()\n'),
         'method_late_global': ('stock', '''x = 17
@@ -359,18 +423,21 @@ after = 7
         if cases[label][0].startswith('reject:'):
             name = cases[label][0].split(':')[1]
             assert f'.moduleClassProfile "{name}"' in observed.get('rejected', ''), (label, observed)
-        elif cases[label][0] == 'cutoff':
-            assert expected[label]['bindings']['M']['name'] == 'M', expected[label]
+        elif cases[label][0].startswith('cutoff:'):
+            name = cases[label][0].split(':')[1]
+            assert expected[label]['bindings'][name]['name'] == name and expected[label]['error'] is None
+            bindings = dict(expected[label]['bindings'], **{name: None})
+            cells = expected[label]['cells'] - 1
             for runner in ('ordinary', 'seeded'):
                 residual = observed[runner]
-                assert residual['bindings']['M'] is None and residual['cells'] == 0, residual
+                assert residual['bindings'] == bindings and residual['cells'] == cells, residual
                 assert isinstance(residual['error'], str) and 'unsupported' in residual['error'], residual
         elif cases[label][0] == 'exec':
             assert observed == expected[label] == {'exec_normal': True}, observed
         else:
             assert observed == {runner: expected[label] for runner in ('ordinary', 'seeded')}, (label, observed, expected[label])
-    count = sum(mode in ('stock', 'no_name', 'no_builder') for mode, _ in cases.values())
-    cutoffs = sum(mode.startswith('reject:') or mode == 'cutoff' for mode, _ in cases.values())
+    count = sum(mode in ('stock', 'no_name', 'no_builder', 'no_type', 'type_alias') for mode, _ in cases.values())
+    cutoffs = sum(mode.startswith(('reject:', 'cutoff:')) for mode, _ in cases.values())
     print(f'passed: {2 * count} Ordinary/Seeded observations, unchanged bounded exec, and {cutoffs} cutoffs')
 
 

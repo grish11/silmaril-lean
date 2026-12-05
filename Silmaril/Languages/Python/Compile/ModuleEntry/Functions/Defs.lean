@@ -1714,12 +1714,12 @@ abbrev Action.assertSequenceLength {scope : Scope} (test : SequenceLengthTest sc
 
 inductive Translation (tree : ScopeTree) : Nat → List Source.Stmt → List (Action tree.scope) → Prop where
   | done {index} (covered : index = tree.children.length) : Translation tree index [] []
-  | classDef {index name bases source rest child code tail}
+  | classDef {index name bases source keywords rest child code tail}
       (found : tree.children[index]? = some child)
       (located : child.scope.context.path = tree.scope.context.path ++ [index])
-      (checked : ModuleClass.define? tree.scope child.scope name bases source = some code)
+      (checked : ModuleClass.define? tree.scope child.scope name bases source keywords = some code)
       (remaining : Translation tree (index + 1) rest tail) :
-      Translation tree index (.classDef name bases source [] [] :: rest) (.classBody code :: tail)
+      Translation tree index (.classDef name bases source [] keywords :: rest) (.classBody code :: tail)
   | classDefMethod {index name bases source rest child code tail}
       (found : tree.children[index]? = some child)
       (located : child.scope.context.path = tree.scope.context.path ++ [index])
@@ -1932,23 +1932,25 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
         instances := receivers.instances.filter (· != name)
         dictionaries := receivers.dictionaries.filter (· != name) }
       return ⟨.augAssign name reference op right.val :: tail.val, .augAssign checked right.property tail.property⟩
-  | .classDef name bases body [] [] :: rest => do
+  | .classDef name bases body [] keywords :: rest => do
     let path := tree.scope.context.path ++ [index]
     match found : tree.children[index]? with
     | none => throw (.functionScope path)
     | some child =>
       if located : child.scope.context.path = path then
         let after := { receivers with classes := name :: receivers.classes }
-        match checked : ModuleClass.define? tree.scope child.scope name bases body with
+        match checked : ModuleClass.define? tree.scope child.scope name bases body keywords with
         | some code =>
           let tail ← lowerPlan tree (index + 1) rest after
           return ⟨.classBody code :: tail.val, .classDef found located checked tail.property⟩
         | none =>
-          match method : ModuleClass.defineMethod? tree.scope child name bases body with
-          | none => throw (.moduleClassProfile name)
-          | some code =>
-            let tail ← lowerPlan tree (index + 1) rest after
-            return ⟨.methodClassBody code :: tail.val, .classDefMethod found located method tail.property⟩
+          if empty : keywords = [] then
+            match method : ModuleClass.defineMethod? tree.scope child name bases body with
+            | none => throw (.moduleClassProfile name)
+            | some code =>
+              let tail ← lowerPlan tree (index + 1) rest after
+              return ⟨.methodClassBody code :: tail.val, empty.symm ▸ .classDefMethod found located method tail.property⟩
+          else throw (.moduleClassProfile name)
       else throw (.functionScope path)
   | .classDef name .. :: _ => .error (.moduleClassProfile name)
   | .functionDef name declaration body [] none :: rest => do
