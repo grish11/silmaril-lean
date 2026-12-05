@@ -23,7 +23,7 @@ structure Profile where
   integers : Bool
   plus : Option (old.Symbol 2)
   /-- With `calls`, a one- or two-argument call to an external symbol that `old` declares at that
-  arity, and that is not CONSP, CDR, CAR, EQ or EQUAL, is the old term `.app`. -/
+  arity, and whose name is not reserved (`reservedNames`), is the old term `.app`. -/
   calls : Bool := false
 
 /-- The pure CDR-recursive profile: no old symbols, no integers, no BINARY-+, no old calls. -/
@@ -31,12 +31,22 @@ def listProfile : Profile := ⟨Signature.empty, false, none, false⟩
 
 variable {S : Signature} {scope : List Name} (P : Profile)
 
+/-- Names the lowering gives a fixed meaning: the list functions it dispatches or relies on (CONSP,
+CDR, CAR, EQ, ENDP) and the built-in primitives (CONS, EQUAL, BINARY-+). An old call never uses one,
+at any arity. -/
+def reservedNames : List Name :=
+  [conspName, cdrName, carName, eqName, endpName, Primitive.cons.name, Primitive.equal.name,
+    Primitive.binaryAdd.name]
+
 /-- A call to a symbol of the old signature at the arity the old signature declares. Only external
-callees qualify; built-in primitives never do. Unknown names and wrong arities give `none`. -/
+callees with unreserved names qualify; built-in primitives and reserved names never do, whatever
+arity a signature gives them. Unknown names and wrong arities give `none`. -/
 def oldCallWith {name : Name} {k n : Nat} (callee : Callee S name k) (args : Fin k → Term P.old n) :
     Option (Term P.old n) :=
   match callee with
-  | .external _ => if P.calls then (P.old.resolve name k).map fun f => .app f args else none
+  | .external _ =>
+      if P.calls ∧ name ∉ reservedNames then (P.old.resolve name k).map fun f => .app f args
+      else none
   | .primitive .. => none
 
 /-- Project the old terms of a profile. Cases are tried in order. A caller using EQ must establish

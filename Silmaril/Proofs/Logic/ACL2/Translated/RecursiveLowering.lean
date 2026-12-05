@@ -29,9 +29,11 @@ theorem oldCallWith_sound (laws : Laws P I interp) {name : Name} {k n : Nat}
     (values : Fin k → Object) (hargs : ∀ i, (args i).eval (objectModel P.old interp) env = values i)
     (t : Term P.old n) (h : oldCallWith P (.external declared) args = some t) :
     t.eval (objectModel P.old interp) env = I ⟨name, declared⟩ values := by
-  change (if P.calls then (P.old.resolve name k).map (fun f => Term.app f args) else none) = some t at h
+  change (if P.calls ∧ name ∉ reservedNames then (P.old.resolve name k).map (fun f => Term.app f args)
+    else none) = some t at h
   split at h
-  · rename_i calls
+  · rename_i allowed
+    have calls := allowed.1
     cases hr : P.old.resolve name k with
     | none => rw [hr] at h; cases h
     | some f =>

@@ -356,12 +356,19 @@ an earlier definition is a separate ability, covered next.
 `false`. With `calls`, `oldTermWith` turns a one- or two-argument call into
 the old term `.app f args` when all of the following hold:
 - **External callee:** the call is not a built-in primitive.
-- **Primitive dispatch first:** the name is not CONSP, CDR, CAR, EQ or EQUAL.
-  Those dispatch as before.
+- **Unreserved name:** the name is not in `reservedNames`, at any arity. The
+  reserved names are CONSP, CDR, CAR, EQ, ENDP, CONS, EQUAL and BINARY-+.
+  CONSP, CDR, CAR, EQ and EQUAL dispatch as before. A reserved name at
+  another arity is not an old call, even when both signatures declare it
+  there; for example EQ with one argument, or CAR with two.
 - **Old signature:** `oldCallWith` resolves the name in the profile's `old`
   signature at the call's arity.
 
 Unknown names and wrong arities give `none`.
+
+BINARY-+ keeps its own path. `lower` always makes it the built-in primitive,
+which only the profile's `plus` lowers. Without `plus` it does not lower, and
+a hand-built external callee named BINARY-+ is reserved.
 
 `Laws` gains `old`, a law only when `calls` holds. Each old symbol the
 source also declares is interpreted the same way by the source and the old
@@ -395,6 +402,9 @@ It is written as translated syntax: a toy, not an ACL2 export. It follows
   with `pairsLaws`, whose `old` law ties SIL-PAIR to the preceding model's
   `(cons x x)`. `pairs_cons` shows the call is real: on `(a . d)` the value
   is `((a . a) . (sil-pairs d))`.
+- **The law comes from the book** (`pair_from_book`): in any object model of
+  `prefixWorld`, SIL-PAIR is `(cons x x)`, by `prefixBook`'s definition. The
+  `old` law uses `pairInterp`, which is such a model (`prefix_models`).
 - **Admission:** the existing CDR certificate `.ite (.apply [.base, .cdr 0])
   .base` is accepted by evaluation. The block is an `AdmittedBlock` over
   `prefixWorld`.
@@ -405,26 +415,38 @@ It is written as translated syntax: a toy, not an ACL2 export. It follows
   - interprets SIL-PAIR as `(cons x x)`;
   - interprets SIL-PAIRS as the admitted value.
 
-### Rejections
+### Tests and rejections
 
+All of these are `rfl` examples in `Tests.lean`:
 - **Unknown name:** a call to a name only the source declares gives `none`.
 - **Wrong arity:** SIL-PAIR at arity two, against the old signature's arity
   one, gives `none`.
+- **Reserved names at other arities:** EQ with one argument, CAR with two,
+  and ENDP outside an IF test give `none`, though both signatures declare
+  them there.
 - **Primitive dispatch:** with CAR declared in the old signature, `(car x)`
   is still `.car`.
+- **BINARY-+:** with `plus` it lowers to `plus`. Without `plus` it gives
+  `none`. A hand-built external BINARY-+ callee gives `none`.
+- **A binary old call:** `(sil-join x x)`, declared at arity two by both
+  signatures, lowers to the typed `.app`. Through `oldTermWith_sound`, its
+  value is `(cons x x)` under a two-argument model.
 
-All three are `rfl` examples in `Tests.lean`.
-
-- **Old/member collisions:** lowering resolves member names first. A lowered
-  body becomes a block only if its members are undeclared in the old
-  signature (`Block.fresh`). `no_pair_member` shows that no block over
-  `prefixWorld` has SIL-PAIR as a member.
+Old/member collisions are rejected at block construction, not by the
+lowerer:
+- **The lowerer:** it resolves member names first. With SIL-PAIR as a
+  member, `(sil-pair (car x))` lowers to a member call (a `Tests.lean`
+  example).
+- **The block:** a lowered body becomes a block only if its members are
+  undeclared in the old signature (`Block.fresh`). `no_pair_member` shows
+  that no block over `prefixWorld` has SIL-PAIR as a member.
 
 ### Guards
 
 `lowerBodyWith_guards` applies unchanged to the new profile
-(`pairs_member_guards`). Wherever the checked obligation holds, SIL-PAIRS's
-own guard holds at its recursive call.
+(`pairs_member_guards`). Its conclusion concerns member guards only: wherever
+the checked obligation holds, SIL-PAIRS's own guard holds at its recursive
+call.
 
 The precise limitation:
 - **What the bridge concludes:** only member guards (`MemberGuard`).

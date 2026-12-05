@@ -28,9 +28,13 @@ The body is written here as translated syntax; it is a toy, not an ACL2 export. 
   evaluation, and the block is an `AdmittedBlock` over `prefixWorld`.
 - **World:** the development, `prefixBook` and then the admitted block, is checked. Its admitted
   model restricts to the preceding model, so SIL-PAIR keeps its interpretation and its equation.
-- **Guards:** `lowerBodyWith_guards` applies unchanged and gives SIL-PAIRS's own guard at its
-  recursive call (`pairs_member_guards`). SIL-PAIR's guard is not part of that conclusion: it is one
-  of the source obligation's clauses, and the world has no guard table.
+- **Law:** the `old` law ties SIL-PAIR to `(cons x x)`, which `prefixBook`'s definition forces in
+  every object model of `prefixWorld` (`pair_from_book`).
+- **Collisions:** the lowerer resolves member names first; an old/member collision is rejected when
+  the block is built (`Block.fresh`; `no_pair_member`).
+- **Guards:** `lowerBodyWith_guards` applies unchanged and concludes member guards only: SIL-PAIRS's
+  own guard at its recursive call (`pairs_member_guards`). SIL-PAIR's guard is not part of that
+  conclusion; it is one of the source obligation's clauses, and the world has no guard table.
 -/
 
 namespace Silmaril.Logic.ACL2.Translated.RecursiveMutual.Upstream
@@ -126,6 +130,13 @@ theorem prefix_models : prefixWorld.Models prefixModel := by
     cases defined
     exact (Sentence.holds_eq prefixModel _ _).mpr fun _ => rfl
   · cases named
+
+/-- The old-call law is forced by `prefixBook`: in any object model of `prefixWorld`, SIL-PAIR is
+`(cons x x)`, by its definition. `pairInterp` is one such model (`prefix_models`). -/
+theorem pair_from_book (interp : ∀ {n}, prefixWorld.signature.Symbol n → (Fin n → Object) → Object)
+    (models : prefixWorld.Models (objectModel prefixWorld.signature interp)) (x : Object) :
+    interp pairSymbol (fun _ => x) = .cons x x :=
+  (Sentence.holds_eq _ _ _).mp (models _ (Or.inl pair_mem)) (fun _ => x)
 
 /-! The source interpretation and the laws. -/
 
