@@ -85,7 +85,7 @@ private def lowerCall (profile : Lowering sig .collections) (allowInstances : Bo
   | remaining + 1 =>
     if let .letIn declarations result := body then
       return ← lowerCall profile allowInstances registry remaining
-        (← lowerLetContext locals site declarations) (site.child .body) result
+        (← lowerLetContext registry [] locals site declarations) (site.child .body) result
     let .ref (.operator _) [.expr input, actual] [] := body | fail site .invalidExpansion
     let descend := lowerWith registry .collections profile false allowInstances remaining []
     let visit : Visit sig .collections := fun context origin expr =>
