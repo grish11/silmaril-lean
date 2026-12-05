@@ -23,9 +23,11 @@ LetIter embedding is not a premise.
   - `caseEta` for a central unit;
   - `emptyInitial`;
   - `bindLetCase`, already on main as `denote_bindLetCase`.
-- Core axioms still to be proved directly: `letBeta`, which needs a LetCase
-  pure substitution lemma; `pairBeta`; `pairEta`; and the sequencing axioms
-  `bindOp`, `bindLet`, `bindLetPair`, `bindPair`.
+- The remaining core laws (`letBeta`, `pairBeta`, `pairEta`, `bindOp`,
+  `bindLet`, `bindLetPair`, `bindPair`, `bindCase`) are proved in
+  `LetCase.Semantics.Categorical.Equations`. Together with these they give
+  unconditional `denote_equiv`, `denote_abortEquiv` and
+  `denote_le_of_refinement`.
 - `denote_abortSequence`: the abort-sequencing steps are sound.
 - `denote_abortEquiv_of_equiv`: repaired `AbortEquiv` is sound whenever exact
   `Equiv` is (via the discrete order, which satisfies `FreydLaws`).
@@ -37,8 +39,7 @@ LetIter embedding is not a premise.
   `FreydLaws`. So the Elgot results of #7938 and these direct results are
   about the same arrows on the Elgot subclass.
 
-Not claimed: full direct `Equiv` soundness, while the axioms listed above
-remain, and completeness.
+Not claimed here: completeness.
 -/
 
 public section
