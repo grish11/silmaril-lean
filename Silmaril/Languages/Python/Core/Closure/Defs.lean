@@ -211,6 +211,13 @@ structure ClassHierarchy where
   mro : List ClassIdentity
   deriving DecidableEq, Repr
 
+structure CopiedClassNamespace where
+  qualname : Core.Text
+  /-- The checked ordered input keys surviving the copy, not a public
+  type dictionary or mapping proxy. The qualname is held separately. -/
+  entries : List Core.Module.Dictionary.NamespaceEntry
+  deriving DecidableEq, Repr
+
 /-- Immutable class data for the ordinary linked class profile. The heap
 contains the same value at its identity while references can be copied. -/
 structure LinkedClass where
@@ -228,6 +235,7 @@ structure LinkedClass where
   prepareKeywords : Option String := none
   /-- Ordered, private bindings on a direct stock `type` subclass. -/
   hooks : List HookBinding := []
+  copiedNamespace : Option CopiedClassNamespace := none
   deriving DecidableEq, Repr
 
 /-- A copied instance reference carries only its stable identity and class. -/
@@ -841,6 +849,7 @@ def Heap.readNamespaceValue (heap : Heap) : Core.Module.Dictionary.NamespaceValu
       if definition.identity.address = address then .ok (.linkedClass definition)
       else .error .unsupportedClass
     | _ => .error .unsupportedClass
+  | .emptyTuple => .ok (.tuple [])
   | .buildClass => .error .unsupportedClass
 
 /-- Keep the scalar-only heap representation whenever all values fit it. -/
