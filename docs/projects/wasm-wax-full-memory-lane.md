@@ -66,6 +66,15 @@ is generic in its monad, so `Lower.Body` can import it and pass its own `LowerM`
 (`memory_receiver`). `Elab.Memory.atomicNarrowLoad?` lets the numeric lane's `as`
 reject `as iN_s` on an 8- or 16-bit atomic load.
 
+## Hints
+
+None of the lane's instructions is a conditional branch, a call or a control
+instruction. Upstream's `Validation.check_hints` therefore rejects a branch, frequency
+or call-target hint on any of them, and the lowering reports it with upstream's message
+instead of dropping it (`checkNoHints`). For a fused narrow load, the dispatcher passes
+the cast node's hints to `lowerCast?`. Upstream rejects a hinted cast during typing,
+with the wording "A frequency hint …"; the bodies accepted and rejected are the same.
+
 ## Laws (`Lower.Memory.Thms`)
 
 - `Scalar.ofName?_name`, `Family.ofMethodName?_methodName`, `SimdKind.ofName?_name`: each
@@ -106,7 +115,7 @@ The fixture covers:
 
 Every memory, table and segment the fixture uses is at a nonzero index. More tests
 check the symbolic output: the names are kept, and the operand order is destination
-before source. Twenty-seven bodies are rejected. `tests/wax-full/memory/reject/` holds
+before source. Thirty-one bodies are rejected. `tests/wax-full/memory/reject/` holds
 one file per case, and the reference compiler rejects each with the matching
 diagnostic. The cases are:
 - alignments;
@@ -120,7 +129,8 @@ diagnostic. The cases are:
 - a shadowed receiver;
 - a bare narrow load;
 - a signed atomic narrow load;
-- a narrow load cast to a plain or float type.
+- a narrow load cast to a plain or float type;
+- a branch or frequency hint on a load, on `atomic::fence()` or on a fused narrow load.
 
 ```sh
 tests/wax-full/memory/check.sh path/to/wax-linux-x86_64 path/to/wasm-tools

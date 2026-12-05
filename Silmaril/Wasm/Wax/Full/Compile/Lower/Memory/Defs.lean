@@ -197,6 +197,18 @@ def named? (args : List TypedInstr) : Option (Ident × List TypedInstr) :=
   | a :: rest => (receiver? a).map (·, rest)
   | [] => none
 
+/-- `Validation.check_hints` on the instruction a memory-lane node lowers to. None of
+them is a conditional branch, a call or a control instruction, so a hint on one is an
+error (upstream reports it, on the output it validates, rather than dropping it).
+Branch, frequency and call-target hints are checked in upstream's order. -/
+def checkNoHints (h : Hints) : M Unit := do
+  if h.branch.isSome then
+    throw "A branch hint may only prefix a conditional branch (if, br_if, or br_on_*)."
+  if h.freq.isSome then
+    throw "An instruction-frequency hint may only prefix a call or a control instruction."
+  if h.targets.isSome then
+    throw "A call-target hint may only prefix an indirect call (call_ref or call_indirect)."
+
 /-- A method on a memory receiver `m`. -/
 def lowerMemoryCall (env : Env) (ctx : Ctx) (recur : TypedInstr → M (List TInstr))
     (m meth : Ident) (args : List TypedInstr) : M (Option (List TInstr)) := do
@@ -253,32 +265,38 @@ def lowerTableCall (env : Env) (ctx : Ctx) (recur : TypedInstr → M (List TInst
 the full dispatcher. -/
 def lower? (env : Env) (ctx : Ctx) (recur : TypedInstr → M (List TInstr)) (i : TypedInstr) :
     M (Option (List TInstr)) := do
-  match i.desc with
-  | .call f args =>
-    match f.desc with
-    | .structGet r meth =>
+  let r ← lowerForm env ctx recur i
+  if r.isSome then checkNoHints i.hints
+  return r
+where
+  lowerForm (env : Env) (ctx : Ctx) (recur : TypedInstr → M (List TInstr)) (i : TypedInstr) :
+      M (Option (List TInstr)) := do
+    match i.desc with
+    | .call f args =>
+      match f.desc with
+      | .structGet r meth =>
+        let some x := receiver? r | return none
+        if isMemory env ctx x then
+          if let some code ← lowerMemoryCall env ctx recur x meth args then return some code
+        if isMgmt meth.desc && isTable env ctx x then
+          return some (← lowerTableCall env ctx recur x meth args)
+        if meth.desc == "drop" && args.isEmpty && isSegment env ctx x then
+          if (env.elems.lookup x.desc).isSome then return some [.elemDrop (index x)]
+          else return some [.dataDrop (index x)]
+        return none
+      | .path ns name =>
+        if ns.desc == "atomic" && name.desc == "fence" then return some [.atomicFence]
+        return none
+      | _ => return none
+    | .arrayGet r idx =>
       let some x := receiver? r | return none
-      if isMemory env ctx x then
-        if let some code ← lowerMemoryCall env ctx recur x meth args then return some code
-      if isMgmt meth.desc && isTable env ctx x then
-        return some (← lowerTableCall env ctx recur x meth args)
-      if meth.desc == "drop" && args.isEmpty && isSegment env ctx x then
-        if (env.elems.lookup x.desc).isSome then return some [.elemDrop (index x)]
-        else return some [.dataDrop (index x)]
-      return none
-    | .path ns name =>
-      if ns.desc == "atomic" && name.desc == "fence" then return some [.atomicFence]
-      return none
+      unless isTable env ctx x do return none
+      return some ((← recur idx) ++ [.tableGet (index x)])
+    | .arraySet r idx v =>
+      let some x := receiver? r | return none
+      unless isTable env ctx x do return none
+      return some ((← recur idx) ++ (← recur v) ++ [.tableSet (index x)])
     | _ => return none
-  | .arrayGet r idx =>
-    let some x := receiver? r | return none
-    unless isTable env ctx x do return none
-    return some ((← recur idx) ++ [.tableGet (index x)])
-  | .arraySet r idx v =>
-    let some x := receiver? r | return none
-    unless isTable env ctx x do return none
-    return some ((← recur idx) ++ (← recur v) ++ [.tableSet (index x)])
-  | _ => return none
 
 /-! ## Hook for the numeric lane's casts -/
 
@@ -289,37 +307,45 @@ def lower? (env : Env) (ctx : Ctx) (recur : TypedInstr → M (List TInstr)) (i :
   `m.atomic_load32(p) as i64_u` is `i64.atomic.load32_u`. There is no signed atomic
   load: the elaborator rejects `as iN_s` on an 8- or 16-bit atomic load
   (`Elab.Memory.atomicNarrowLoad?`), and `atomic_load32(p) as i64_s` is the default
-  cast. -/
+  cast.
+
+`hints` are the cast node's; a fused load carries no hint (`checkNoHints`). -/
 def lowerCast? (env : Env) (ctx : Ctx) (recur : TypedInstr → M (List TInstr))
-    (inner : TypedInstr) (target : CastType) : M (Option (List TInstr)) := do
-  let .call f args := inner.desc | return none
-  let .structGet r meth := f.desc | return none
-  let some m := receiver? r | return none
-  unless isMemory env ctx m do return none
-  let .signedtype nt sg _ := target | return none
-  let t : Option IntKind := match nt with | .i32 => some .i32 | .i64 => some .i64 | _ => none
-  let some t := t | return none
-  let s : Target.Signage := match sg with | .signed => .signed | .unsigned => .unsigned
-  let (pos, labels) ← split args
-  if let some sc := Scalar.ofName? meth.desc then
-    let w : Option NarrowWidth := match sc, t with
-      | .load8, _ => some .w8
-      | .load16, _ => some .w16
-      | .load32, .i64 => some .w32
-      | _, _ => none
-    let some w := w | return none
-    let code ← lowerAll recur (pos.take 1)
-    return some (code ++ [.loadS (index m) (memArg sc.natural labels) t w s])
-  if let some (.load aw) := Family.ofMethodName? meth.desc then
-    let w : Option NarrowWidth := match aw, t, s with
-      | .w8, _, .unsigned => some .w8
-      | .w16, _, .unsigned => some .w16
-      | .w32, .i64, .unsigned => some .w32
-      | _, _, _ => none
-    let some w := w | return none
-    let code ← lowerAll recur pos
-    return some (code ++ [.atomic (index m) (.load t (some w)) (memArg aw.bytes labels)])
-  return none
+    (inner : TypedInstr) (target : CastType) (hints : Hints := {}) :
+    M (Option (List TInstr)) := do
+  let r ← fuse
+  if r.isSome then checkNoHints hints; checkNoHints inner.hints
+  return r
+where
+  fuse : M (Option (List TInstr)) := do
+    let .call f args := inner.desc | return none
+    let .structGet r meth := f.desc | return none
+    let some m := receiver? r | return none
+    unless isMemory env ctx m do return none
+    let .signedtype nt sg _ := target | return none
+    let t : Option IntKind := match nt with | .i32 => some .i32 | .i64 => some .i64 | _ => none
+    let some t := t | return none
+    let s : Target.Signage := match sg with | .signed => .signed | .unsigned => .unsigned
+    let (pos, labels) ← split args
+    if let some sc := Scalar.ofName? meth.desc then
+      let w : Option NarrowWidth := match sc, t with
+        | .load8, _ => some .w8
+        | .load16, _ => some .w16
+        | .load32, .i64 => some .w32
+        | _, _ => none
+      let some w := w | return none
+      let code ← lowerAll recur (pos.take 1)
+      return some (code ++ [.loadS (index m) (memArg sc.natural labels) t w s])
+    if let some (.load aw) := Family.ofMethodName? meth.desc then
+      let w : Option NarrowWidth := match aw, t, s with
+        | .w8, _, .unsigned => some .w8
+        | .w16, _, .unsigned => some .w16
+        | .w32, .i64, .unsigned => some .w32
+        | _, _, _ => none
+      let some w := w | return none
+      let code ← lowerAll recur pos
+      return some (code ++ [.atomic (index m) (.load t (some w)) (memArg aw.bytes labels)])
+    return none
 
 end
 

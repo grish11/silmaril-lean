@@ -90,7 +90,7 @@ partial def lowerT (i : TypedInstr) : LowerM (List TInstr) := do
   if let some c ← Memory.lower? menv ctx lowerT i then return c
   match i.desc with
   | .cast inner t =>
-    match ← Memory.lowerCast? menv ctx lowerT inner t with
+    match ← Memory.lowerCast? menv ctx lowerT inner t i.hints with
     | some c => return c
     | none => throw "cast stub: only fused narrow loads"
   | _ => lowerInstr i
@@ -349,6 +349,31 @@ def tenv (sub : Option (RefType → RefType → Bool) := none) : Memory.Env :=
 #guard elabWith { tenv (some fun s d => s.typ == .noFunc && d.typ == .func) with
     tables := tenv.tables ++ [("tg", .i32, ⟨true, .func⟩)] } []
     (call "tg" "copy" [get "tn", int "0", int "0", int "0"])
+
+/-! ## Hints
+
+A memory-lane instruction is neither a conditional branch, a call nor a control
+instruction, so upstream's `Validation.check_hints` rejects any hint on one; the
+lowering reports it rather than dropping it (`tests/wax-full/memory/reject/hint-*.wax`). -/
+
+def hinted (h : Full.Hints) : Instr Loc → Instr Loc
+  | .mk d info _ => .mk d info h
+
+def freq : Full.Hints := { freq := some ⟨1, l⟩ }
+def likely : Full.Hints := { branch := some ⟨true, l⟩ }
+def targets : Full.Hints := { targets := some ⟨[(id "f", 50)], l⟩ }
+
+#guard compile [p] [.i32] [hinted freq (call "m1" "load32" [get "p"])] ==
+  "lower error: An instruction-frequency hint may only prefix a call or a control instruction."
+#guard compile [p] [.i32] [hinted likely (call "m1" "load32" [get "p"])] ==
+  "lower error: A branch hint may only prefix a conditional branch (if, br_if, or br_on_*)."
+#guard compile [p] [.i32] [hinted targets (call "m1" "load32" [get "p"])] ==
+  "lower error: A call-target hint may only prefix an indirect call (call_ref or call_indirect)."
+#guard (compile [] [] [hinted freq fence]).startsWith "lower error: An instruction-frequency"
+#guard (compile [p] [.i64] [hinted freq (as_ (call "m1" "load8" [get "p"]) .i64 .signed)]).startsWith
+  "lower error: An instruction-frequency"
+#guard (compile [("i", .i32)] [.ref funcref] [hinted likely (tget "t1" (get "i"))]).startsWith
+  "lower error: A branch hint"
 
 /-! ## Rejections
 
