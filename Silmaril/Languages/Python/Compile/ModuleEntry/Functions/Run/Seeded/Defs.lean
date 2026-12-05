@@ -316,6 +316,7 @@ def ordinaryValue? : Value → Option Core.Closure.Value
   | .builtin .tracebackType => some (.stockBuiltin .tracebackType)
   | .builtin .codeType => some (.stockBuiltin .codeType)
   | .builtin .frameType => some (.stockBuiltin .frameType)
+  | .builtin .functionType => some (.stockBuiltin .functionType)
   | .builtin .methodType => some (.stockBuiltin .methodType)
   | .builtin .slice => some (.stockBuiltin .slice)
   | .builtin .cellType => some (.stockBuiltin .cellType)
@@ -347,6 +348,7 @@ def seededStockBuiltin : Core.Closure.StockBuiltin → Core.Module.SeededCall.Bu
   | .tracebackType => .tracebackType
   | .codeType => .codeType
   | .frameType => .frameType
+  | .functionType => .functionType
   | .methodType => .methodType
   | .slice => .slice
   | .cellType => .cellType

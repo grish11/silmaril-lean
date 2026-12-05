@@ -38,6 +38,9 @@ PREFIXES = {
         9: 'b52b98c8e43b96a61c0cbee4d6dbcb08a96f303c9bbd68db46bdee80258c832f',
         10: '1b15ef8dbfa9482cc35328e06369e3e41b8b25da024d2b0f354eae919f806c33',
         11: '7c6eb94337175c3685d899706d3d0804e03e204a110d2f6f0e764405deb54a83',
+        12: '03f4a25eaeea19116be212370e60eafb86865b18c2b6ae7200649ec168e35df8',
+        13: '8324cbc6719d1bc71bf0d56abc745b51e43d57e4192b6e6982614c59bea1b3b5',
+        14: '0842d0206e443ab43bff6cbc2cb7c3dd312ea93726ae19d945a6ab7f2d48f0c5',
         19: '0b6867fdbf236502dd0f1b642e01a520ff0af0d6079b83f60b15ecdd14e8e9a6',
         21: '293be3b13f8b36122289265e2c18a8a97acc0f5b39f548a93aa31e5e48b521ae',
     },
@@ -45,13 +48,22 @@ PREFIXES = {
 NATIVE_EXPORTS = {
     'TracebackType': 'traceback', 'CodeType': 'code', 'FrameType': 'frame', 'MethodType': 'method',
 }
+NULLARY_ERRORS = {
+    'GeneratorType': "cannot create 'generator' instances",
+    'BuiltinFunctionType': "cannot create 'builtin_function_or_method' instances",
+    'TracebackType': "traceback() missing required argument 'tb_next' (pos 1)",
+    'FrameType': "cannot create 'frame' instances",
+    'FunctionType': "function() missing required argument 'code' (pos 1)",
+    'MethodType': 'method expected 2 arguments, got 0',
+}
 STOCK_IDENTITIES = {
-    types.GeneratorType: 'generator class', types.BuiltinFunctionType: 'builtin function class',
+    types.FunctionType: 'function class', types.GeneratorType: 'generator class', types.BuiltinFunctionType: 'builtin function class',
     slice: 'slice class', types.CellType: 'cell class',
     **{getattr(types, export): f'{name} class' for export, name in NATIVE_EXPORTS.items()},
 }
 SHADOW = ('GeneratorType = 19\nBuiltinFunctionType = 31\nBuiltinMethodType = 41\n' +
-          ''.join(f'{export} = {50 + i}\n' for i, export in enumerate(NATIVE_EXPORTS)) + 'CellType = 91\n')
+          ''.join(f'{export} = {50 + i}\n' for i, export in enumerate(NATIVE_EXPORTS)) +
+          'FunctionType = 87\nCellType = 91\n')
 NAMES = ['types', 'held', 'again', 'selected', 'marker', 'entered', 'CellType']
 LEAN = r'''
 private def stockClassLabel : Core.Closure.StockBuiltin → String
@@ -60,6 +72,7 @@ private def stockClassLabel : Core.Closure.StockBuiltin → String
   | .tracebackType => "traceback class"
   | .codeType => "code class"
   | .frameType => "frame class"
+  | .functionType => "function class"
   | .methodType => "method class"
   | .slice => "slice class"
   | .cellType => "cell class"
@@ -138,11 +151,19 @@ private def stockTypesCheck (label mode : String) (source shadow : Source.Module
           | .resume (.error (.raisedInstance (.message .typeError message))) => some (text message)
           | _ => none
         let stopped := events.countP fun | .fault .unsupportedPreparedCall => true | _ => false
-        let generator := "cannot create 'generator' instances"
-        let builtin := "cannot create 'builtin_function_or_method' instances"
-        let expected := if label == "pin_6_through_9" then [generator] else [generator, builtin]
-        unless caught == expected && stopped == (if label == "pin_6_through_9" || label == "pin_6_through_10" then 0 else 1) do
+        let total := match label with
+          | "pin_6_through_9" => 1 | "pin_6_through_10" => 2 | "pin_6_through_11" => 3
+          | "pin_6_through_12" => 4 | "pin_6_through_13" => 5 | _ => 6
+        let messages := ["cannot create 'generator' instances", "cannot create 'builtin_function_or_method' instances",
+          "traceback() missing required argument 'tb_next' (pos 1)", "cannot create 'frame' instances",
+          "function() missing required argument 'code' (pos 1)", "method expected 2 arguments, got 0"]
+        unless caught == messages.take total && stopped == (if label == "pin_6_whole" then 1 else 0) do
           throw (IO.userError (label ++ ": unexpected native call trace"))
+        if label == "pin_6_whole" || label == "pin_6_through_21" then
+          let heap := reached.heap
+          let some cells := heap.closureCells? ⟨1⟩ | throw (IO.userError "missing closure tuple")
+          unless cells.map (·.address) == [0] && heap.next == 2 do
+            throw (IO.userError "expected just the earlier captured cell and its tuple")
       let ordinary := stockTypesView label reached.heap reached.globals error
       let seeded := Seeded.run space compiled
       let error := match seeded.completion with
@@ -245,7 +266,7 @@ def main():
             'stock', None, 'ordinary', 0),
         'generator_reaches_collector': (held + pack + 'selected = pack(held.GeneratorType)\n', 'stock', None, 'ordinary', 1),
         'proved_deleted_member': (held + 'selected = 17\nselected = held._g\n', 'stock', *normal),
-        'unmodeled_existing_export_is_not_missing': (held + 'selected = 17\nselected = held.FunctionType\n',
+        'unmodeled_existing_export_is_not_missing': (held + 'selected = 17\nselected = held.LambdaType\n',
             'stock', 'unsupportedPreparedCall', 'both', 0),
         'cell_export_is_canonical': (held + 'import types as again\nassert held.CellType is again.CellType\n'
             'assert held.CellType is not again.GeneratorType\nselected = held.CellType\n', 'stock', *normal),
@@ -378,7 +399,8 @@ make()
                 'stock', None, 'ordinary', 2),
             f'{export}_same_spelling_eligible': (token + f'class {name}: pass\nselected = {name}\n' +
                 local_class, 'stock', None, 'both', 2),
-            f'{export}_constructor_refused': (token + 'selected()\n', 'stock', 'unsupportedPreparedCall', 'ordinary', 0),
+            f'{export}_nullary_call': (token + 'selected()\n', 'stock',
+                None if export in NULLARY_ERRORS else 'unsupportedPreparedCall', 'ordinary', 0),
             f'{export}_mixed_vector_refused': (token + pack + 'items = pack(selected, object)\n' + starred,
                 'stock', 'unsupportedClass', 'ordinary', 1),
             f'{export}_module_class_refused': (token + 'class Child(selected): pass\n', 'stock', 'unsupportedClass', 'both', 0),
@@ -477,11 +499,39 @@ probe(selected)
         'native_positional_effect_before_refusal': (generator + 'def swap():\n global selected, marker\n selected = 4\n'
             ' marker = 7\n return 4\nselected(swap())\n', 'stock', 'unsupportedPreparedCall', 'ordinary', 0),
         'native_keyword_call_out_of_profile': (generator + 'selected(extra=4)\n', 'stock', 'reject', 'compile', 0),
-        'traceback_protected_signature_not_modeled': (held + 'selected = held.TracebackType\n' + protected,
+        'cell_call_is_not_a_signature_rejection': (held + 'selected = held.CellType\n' + protected,
             'stock', 'unsupportedPreparedCall', 'ordinary', 0),
-        'frame_after_gap_not_modeled': (held + 'selected = held.FrameType\n' + protected,
+        'code_call_out_of_profile': (held + 'selected = held.CodeType\n' + protected,
             'stock', 'unsupportedPreparedCall', 'ordinary', 0),
+        'shadow_FunctionType_keeps_own_export': (held + 'selected = held.FunctionType\n', 'shadow', *normal),
+        'module_function_type_identity': (held + 'import types as again\n'
+            'assert held.FunctionType is again.FunctionType\nassert held.FunctionType is not again.MethodType\n'
+            'selected = held.FunctionType\n', 'stock', *normal),
+        'traceback_lookup_beats_operand': (held + 'unknown(missing)\n', 'stock', None, 'ordinary', 0),
+        'traceback_positional_effect_before_refusal': (held + 'selected = held.TracebackType\ndef swap():\n'
+            ' global selected, marker\n selected = 4\n marker = 7\n return 4\nselected(swap())\n',
+            'stock', 'unsupportedPreparedCall', 'ordinary', 0),
+        'traceback_keyword_call_out_of_profile': (held + 'selected = held.TracebackType\nselected(tb_next=None)\n',
+            'stock', 'reject', 'compile', 0),
+        'same_spelled_user_function_is_callable': (held + 'selected = held.FunctionType\ndef function():\n'
+            ' global marker\n marker = 6\n return 0\nselected = function\nselected()\n',
+            'stock', None, 'ordinary', 0),
+        'same_spelled_user_traceback_class_is_callable': (held + 'selected = held.TracebackType\n'
+            'class traceback: pass\nselected = traceback\nselected()\n', 'stock', None, 'ordinary', 3),
     })
+    for export in ('TracebackType', 'FrameType', 'FunctionType', 'MethodType'):
+        select = held + f'selected = held.{export}\n'
+        for suffix, body, expected in (
+            ('caught', protected, None),
+            ('reraise', native_reraise, None),
+            ('filter_miss', before_probe + 'TypeError = NameError\nprobe(selected)\n', None),
+            ('filter_invalid', before_probe + 'TypeError = 4\nprobe(selected)\n', None),
+            ('alias', 'old = selected\nselected = 4\n' + native_reraise.replace('probe(selected)', 'probe(old)'), None),
+            ('dest', 'entered = 17\nentered = selected()\n', None),
+            ('operand_wins', 'selected(missing)\n', None),
+            ('positional_refusal', 'selected(4)\n', 'unsupportedPreparedCall'),
+        ):
+            cases[f'nullary_{export}_{suffix}'] = (select + body, 'stock', expected, 'ordinary', 0)
     for number, sha in PINS.items():
         raw = (args.corpus / f'tests/python/programs/original/k-python/programs/testclasses{number}.py').read_bytes()
         assert hashlib.sha256(raw).hexdigest() == sha
@@ -498,15 +548,13 @@ probe(selected)
                 expected, runner, cells = None, 'ordinary', end - 8
             elif number == 5:
                 expected, runner, cells = None, 'ordinary', 8
-            elif end in (9, 10):
-                expected, runner, cells = None, 'ordinary', 0
             else:
-                expected, runner, cells = 'unsupportedPreparedCall', 'both', 0
+                expected, runner, cells = None, 'ordinary', 2 if end == 21 else 0
             cases[f'pin_{number}_through_{end}'] = (prefix.decode('ascii'), 'stock', expected, runner, cells)
             if number == 5 and end == 16:
                 cases['pin_5_through_16_no_slice'] = (prefix.decode('ascii'), 'no_slice', None, 'ordinary', 7)
         expected, runner, cells = (None, 'ordinary', 11) if number == 5 else (
-            'unsupportedPreparedCall', 'both', 0)
+            'unsupportedPreparedCall', 'ordinary', 2)
         cases[f'pin_{number}_whole'] = (raw.decode('ascii'), 'stock', expected, runner, cells)
         cases[f'pin_{number}_whole_without_profile'] = (raw.decode('ascii'), 'none',
             'localModulesRequired', 'compile', 0)
@@ -522,9 +570,11 @@ probe(selected)
     assert rows.keys() == cases.keys()
     for label, row in rows.items():
         _, _, expected, runner, cells = cases[label]
-        if label in ('pin_6_through_9', 'pin_6_through_10'):
+        if label.startswith('pin_6_') and label not in (
+                'pin_6_through_5', 'pin_6_through_7', 'pin_6_whole_without_profile'):
             assert row['seeded']['error'].endswith('.ModuleFailure.unsupported'), row
-            assert row['seeded']['cells'] == 0 and row['seeded']['bindings'] == row['ordinary']['bindings'], row
+            seed_bindings = dict(row['ordinary']['bindings'], CellType=None)
+            assert row['seeded']['cells'] == 0 and row['seeded']['bindings'] == seed_bindings, row
         if runner == 'compile':
             assert 'rejected' in row and (expected == 'reject' or expected in row['rejected']), (label, row, expected)
             continue
@@ -538,12 +588,12 @@ probe(selected)
                     fault.endswith('.ModuleFailure.unsupported'))), (label, kind, row, expected)
                 if label.startswith('pin_'):
                     assert result['bindings']['types'] == 'stock types', (label, kind, row)
-                    assert result['bindings']['CellType'] is None, row
+                    assert result['bindings']['CellType'] == ('cell class' if label == 'pin_6_whole' else None), row
                 if label == 'unmodeled_existing_export_is_not_missing':
                     assert result['bindings']['selected'] == 17, row
-                if label == 'native_positional_effect_before_refusal':
+                if label in ('native_positional_effect_before_refusal', 'traceback_positional_effect_before_refusal'):
                     assert result['bindings']['marker'] == 7 and result['bindings']['selected'] == 4, row
-                if label in ('traceback_protected_signature_not_modeled', 'frame_after_gap_not_modeled'):
+                if label in ('cell_call_is_not_a_signature_rejection', 'code_call_out_of_profile'):
                     assert result['bindings']['marker'] == 7 and result['bindings']['entered'] is None, row
                 if label.startswith(('base_', 'builtin_mixed_')) or label.endswith('_mixed_vector_refused'):
                     assert result['bindings']['marker'] == 7 and result['bindings']['entered'] is None, row
@@ -554,7 +604,7 @@ probe(selected)
                     assert stock[label]['error'] == ['TypeError', "'int' object is not callable"]
                     reference = dict(reference, error='Silmaril.Languages.Python.Core.Closure.RuntimeError.notCallable')
                 if label in ('base_invalid_filter_replaces_pending_error', 'cell_observed_invalid_filter_is_live',
-                              'generator_filter_invalid_is_live'):
+                              'generator_filter_invalid_is_live') or label.endswith('_filter_invalid'):
                     assert stock[label]['error'] == ['TypeError', 'catching classes that do not inherit from BaseException is not allowed']
                     reference = dict(reference, error='Silmaril.Languages.Python.Core.Closure.RuntimeError.invalidHandlerClass')
                 assert result == reference, (label, kind, result, reference)
@@ -588,8 +638,17 @@ probe(selected)
         assert stock[label]['error'] is None and stock[label]['bindings']['entered'] == 8
     assert stock['native_saved_destination_on_error']['bindings']['entered'] == 17
     assert stock['native_missing_operand_wins']['error'] == ['NameError', "name 'missing' is not defined"]
-    assert stock['traceback_protected_signature_not_modeled']['error'] is None
-    assert stock['frame_after_gap_not_modeled']['error'] is None
+    assert stock['cell_call_is_not_a_signature_rejection']['error'] == ['AssertionError', '']
+    assert stock['traceback_lookup_beats_operand']['error'] == ['NameError', "name 'unknown' is not defined"]
+    for export in ('TracebackType', 'FrameType', 'FunctionType', 'MethodType'):
+        prefix = f'nullary_{export}_'
+        exact_call = ['TypeError', NULLARY_ERRORS[export]]
+        for suffix in ('reraise', 'filter_miss', 'alias', 'dest'):
+            assert stock[prefix + suffix]['error'] == exact_call
+        assert stock[prefix + 'reraise']['bindings']['marker'] == 7
+        assert stock[prefix + 'dest']['bindings']['entered'] == 17
+        assert stock[prefix + 'caught']['error'] is None and stock[prefix + 'caught']['bindings']['entered'] == 8
+        assert stock[prefix + 'operand_wins']['error'] == ['NameError', "name 'missing' is not defined"]
     for export, name in NATIVE_EXPORTS.items():
         error = ['TypeError', f"type '{name}' is not an acceptable base type"]
         assert stock[f'{export}_reraise_exact']['error'] == stock[f'{export}_live_filter']['error'] == error
