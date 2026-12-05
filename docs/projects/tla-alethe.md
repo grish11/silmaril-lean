@@ -260,9 +260,9 @@ use. The default `prepare` and the unscoped path are unchanged.
 **Audit.** `ProofFrontEnd` already scopes citations, labels, `USE`/`HIDE` and
 `ONLY`, but its `Names`, `Scope` and `resolveLeaf` are private. They are tied to a
 projection that rejects `EXTENDS` and lowers with `noPrimitives`, so `<` and `+`
-from `Integers` never reach them. Making them generic over the import map and the
-lowering would change shared proof code. This seam does not change it. Instead it
-follows the same rules for the one leaf shape it reads:
+from `Integers` never reach them. The scoping *rules* do not depend on that
+projection, so both clients take them from one module,
+[`LeafScope`](#shared-leaf-scoping) (below), rather than restating them:
 
 - TLA+2 §7.4.1: the hypotheses of a named theorem are usable only by citation, as
   `T!lab` for a whole-hypothesis label `lab :: e`. Unlabelled hypotheses cannot be
@@ -284,10 +284,11 @@ inferred from the usable fact context only. A constant whose only `c \in Int` is
 an uncited hypothesis or assumption has no sort, and the leaf is refused.
 
 1. **Source.** `Smt.Integer.Source.Leaf.leaf` uses the projection of
-   `Source.obligation` and tags each fact with its `Leaf.Origin`: a `NEW` domain,
+   `Source.obligation` and tags each fact with its `LeafScope.Origin`: a `NEW` domain,
    a hypothesis with its label, or a preceding module assumption with its name. It
    reads one proof: a single `BY ONLY f₁, …, fₙ` without `DEF`. Each `fᵢ` must be
-   `T!lab` or a name. The front end reports every other form as `Unresolved` and
+   `T!lab` or a name, read and classified by `LeafScope.Name.ofCitation` and
+   `LeafScope.Citation.ofName`. The front end reports every other form as `Unresolved` and
    never treats it as evidence:
    - a missing proof, `OMITTED`, `OBVIOUS`, plain `BY` or a structured proof;
    - `DEF`;
@@ -297,11 +298,11 @@ an uncited hypothesis or assumption has no sort, and the leaf is refused.
      whether or not the leaf names it.
 
    This stage is compiled code, and the example quotes its output.
-2. **Selection (kernel).** `ByOnly.check` requires each citation to name exactly
-   one fact of the theorem, so a misspelt label, another theorem's label or an
-   unknown assumption is an error. It is not a smaller context.
-   `ByOnly.usable` filters the context, in source order, to the domain formulas
-   and the cited facts. `ByOnly.obligation` is that list with the goal.
+2. **Selection (kernel).** `ByOnly.check` (`LeafScope.checkCitations`) requires
+   each citation to name exactly one fact of the theorem, so a misspelt label,
+   another theorem's label or an unknown assumption is an error. It is not a
+   smaller context. `ByOnly.usable` (`LeafScope.usableFacts` with `ONLY`) filters
+   the context, in source order, to the domain formulas and the cited facts. `ByOnly.obligation` is that list with the goal.
 3. **Binding and checking.** `Leaf.Certificate leaf` holds an `Integer.Input` and
    a proof that its admitted obligation is `leaf.obligation`.
    `Certificate.valid_of_lrat` takes the same evidence as `Input.valid_of_lrat`
@@ -344,8 +345,9 @@ The controls are all kernel-checked:
 
 Limits: the seam handles one `BY ONLY` leaf of a named `ASSUME … PROVE` theorem.
 It covers no `USE`/`HIDE` and no proof steps, `SUFFICES`, `CASE`, `DEF` or
-definitions in scope, so a shared adapter would still need `ProofFrontEnd` to
-accept the pinned integer imports and primitives. Certificates are supplied. The
+definitions in scope. The scoping rules are shared (next section), but a shared
+profile would still need `ProofFrontEnd` to accept the pinned integer imports and
+primitives. Certificates are supplied. The
 semantics is the tagged-value `Policy` interpretation, as above.
 [Leaf seam](../../Silmaril/Logic/Temporal/TLA/Smt/Integer/Leaf/Thms.lean)
 · [Leaf front end](../../Silmaril/Logic/Temporal/TLA/Smt/Integer/Source/Leaf/Defs.lean)
@@ -353,6 +355,68 @@ semantics is the tagged-value `Policy` interpretation, as above.
 
 ```sh
 lake build --wfail +Silmaril.ProofFormats.TLA.Integer.Leaf.Audits
+```
+
+## Shared leaf scoping
+
+[`LeafScope`](../../Silmaril/Logic/Temporal/TLA/LeafScope/Defs.lean) holds the
+rules that decide which facts a leaf may use. It has no term language and reads
+no syntax beyond fact names. `ProofFrontEnd` and the integer `BY ONLY` adapter both
+use it, and a future backend can too:
+
+| Rule | `LeafScope` | `ProofFrontEnd` | Integer leaf |
+| --- | --- | --- | --- |
+| Citation names (`f`, `P!…!Q`, `<n>l`; anything else refused) | `Name.ofCitation` | `Names.fact` | `Source.Leaf.citations` |
+| `T!lab` names only a labelled hypothesis of the theorem being proved | `citesHypothesis` | `Names.fact` | `Citation.names` |
+| A citation names exactly one fact | `lookupUnique`, `checkCitations` | hypothesis citations | `ByOnly.check` |
+| Domains survive `ONLY`; facts that must be cited need a citation; `USE`d facts and `PICK` bodies are dropped by `ONLY` | `Retention`, `usable` | `Scope.usable` (`select`) | `ByOnly.usable` (`usableFacts`) |
+
+[`Thms`](../../Silmaril/Logic/Temporal/TLA/LeafScope/Thms.lean) proves what
+the rules guarantee. Selection never adds a premise (`usableFacts_sublist`,
+`mem_select`). Under `ONLY`, every kept fact is cited or is a declaration domain
+(`mem_usableFacts_only`, `mem_select_only`). `T!lab` names only the theorem's own
+labelled hypothesis (`names_hypothesis`). A checked citation list names exactly
+one fact per citation (`checkCitations_ok`).
+
+`ProofFrontEnd` behaves as before. Its fact order (citations, then `USE`d facts,
+then `PICK` bodies, then domains) and its diagnostics are unchanged, and so is its
+reading of plain `BY` (citations plus `USE`d facts). Module assumptions are still
+not implicitly usable, unlike tlapm. Its example suite runs unchanged.
+
+[The two-client example](../../Silmaril/ProofFormats/TLA/LeafScope/Examples.lean)
+reads one module, `SharedScope`, in both profiles. It has no `EXTENDS` and only
+Boolean constants, and its leaf is `BY ONLY Keep!Held, Kind`:
+
+- `prepare` keeps `Keep!Held` and `Kind`. The integer leaf keeps `Kind` and
+  `Held`. Both drop `Spare`, `Noise` and the unlabelled hypothesis.
+- Both refuse `Keep!Hld`, `Other!Held`, `Kid` and `Keep!1`.
+- The integer path certifies the leaf from those facts (`leaf_valid`, `keep`).
+- With `BY ONLY Keep!Held` alone, the exact checker still certifies the leaf.
+  The integer path refuses it: `p` has no sort in the scoped context, and `Kind`
+  is not borrowed from the module.
+
+**Remaining configuration gap.** The integer adapter is not yet a parameterized
+profile of `ProofFrontEnd`. A shared profile would need these parameters:
+
+1. an import map and lowering signature, so that `prepare` accepts
+   `EXTENDS Naturals, Integers` and lowers `<`, `+` and `Int` (today it requires no
+   `EXTENDS` and lowers with `noPrimitives`);
+2. theorem-level `NEW c \in S` hypotheses, tagged as declaration domains
+   (`ProofFrontEnd` refuses them);
+3. the leaf forms a backend accepts. The integer leaf reads only `BY ONLY` without
+   `DEF`. Plain `BY`, `USE`/`HIDE` and steps need `ProofFrontEnd`'s private
+   `Scope` and `resolveProof`, which are under active instance-citation work;
+4. theorem citations. `ProofFrontEnd` uses earlier certified theorems as rules;
+   the integer leaf refuses them;
+5. the evidence checker for each leaf: the exact checker, or a bound backend
+   certificate such as `Leaf.Certificate`.
+
+Item 1 is the precondition for the rest. Until it lands, the integer front end
+keeps its own projection and takes only the scoping rules from `LeafScope`. The
+proposed profile adds no surface syntax.
+
+```sh
+lake build --wfail +Silmaril.ProofFormats.TLA.LeafScope.Audits
 ```
 
 ## Example and trust boundary

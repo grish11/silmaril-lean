@@ -3,6 +3,7 @@ module
 public import Silmaril.Logic.Temporal.TLA.DataElab.Defs
 public import Silmaril.Logic.Temporal.TLA.Resolution.Levels.Defs
 public import Silmaril.Logic.Temporal.TLA.Surface.Parser.Defs
+import Silmaril.Logic.Temporal.TLA.LeafScope.Defs
 import Silmaril.Logic.Temporal.TLA.Surface.Parser.Lexer
 
 /-! Scoped, constant-level TLA+ proof obligations over the data denotation. -/
@@ -1284,25 +1285,29 @@ private structure Names where
   goal : Nat := 0
 
 /-- Resolve a fact name used in `BY`, `USE` or `HIDE`. Formulas, selectors and
-`MODULE` names are outside the profile. -/
-private def Names.fact (names : Names) : Citation → Except Diagnostic CitedFact
-  | .expr (.ref (.operator (.ident cited)) [] []) =>
+`MODULE` names are outside the profile. Names are read by `LeafScope.Name.ofCitation`,
+and `T!lab` names a hypothesis only by `LeafScope.citesHypothesis`, the rules the
+solver-backed leaf adapters share. -/
+private def Names.fact (names : Names) (citation : Citation) : Except Diagnostic CitedFact :=
+  match LeafScope.Name.ofCitation citation with
+  | some (.ident cited) =>
     match names.known.lookup cited with
     | some fact => pure fact
     | none => throw (.factNotInScope names.unit cited)
-  | .expr (.ref (.operator (.ident owner)) [] [.named (.ident label) []]) =>
-    match names.hypotheses.find? (·.2 == some label) with
-    | some (index, _) =>
-      if names.owner == some owner then pure (.hypothesis label, index, [])
-      else throw (.hypothesisNotInScope names.unit owner label)
-    | none => throw (.hypothesisNotInScope names.unit owner label)
-  | .expr (.ref (.step ⟨.explicit citedLevel, label⟩) [] []) =>
+  | some (.qualified owner label []) =>
+    -- Labels of one theorem are distinct (`project`), so `ambiguous` does not arise.
+    match LeafScope.lookupUnique (LeafScope.citesHypothesis names.owner owner label ·.2)
+        names.hypotheses with
+    | .found (index, _) => pure (.hypothesis label, index, [])
+    | .missing => throw (.hypothesisNotInScope names.unit owner label)
+    | .ambiguous => throw (.duplicateHypothesisLabel names.unit label)
+  | some (.step citedLevel label) =>
     let cited : StepName := ⟨citedLevel, label⟩
     match names.cases.lookup cited, names.visible.lookup cited with
     | some fact, _ => pure fact
     | none, some index => pure (.step cited, index, [])
     | none, none => throw (.stepNotInScope names.unit citedLevel label)
-  | _ => throw (.unsupportedCitation names.unit)
+  | some (.qualified ..) | none => throw (.unsupportedCitation names.unit)
 
 /-- Resolve a fact name cited by a `BY` leaf. Besides the names of `Names.fact`,
 `P!…!Q!T` whose head `P` is an `INSTANCE` namespace in `instances` cites the
@@ -1345,6 +1350,18 @@ private structure Scope where
   hidden or cited. -/
   picked : List CitedFact := []
 
+/-- The facts of a leaf with these citations, by the shared retention rule
+(`LeafScope.select`): the citations, then the facts `USE` made usable that are not
+cited and the `PICK` bodies, which `ONLY` drops, then the domain formulas, which it
+keeps. `PICK` bodies and domain formulas come last, so that dropping them keeps the
+positions of the other facts. Source cannot cite a `PICK` body or a domain formula,
+so comparing them with the citations removes nothing. -/
+private def Scope.usable (scope : Scope) (only : Bool) (cited : List CitedFact) :
+    List CitedFact :=
+  LeafScope.select (·.1) only cited
+    (scope.facts.map (·, .context) ++ scope.picked.map (·, .context) ++
+      scope.domains.map (·, .declaration))
+
 /-- Apply a `USE` or `HIDE` directive. `USE ONLY` first drops the usable facts
 but keeps the usable definitions. Hiding a name that is not usable has no
 effect. Each name must resolve where the directive appears. `HIDE` cannot
@@ -1382,7 +1399,7 @@ private def resolveLeaf (names : Names) (scope : Scope)
   | some .omitted => pure (.omitted, .empty, .empty)
   | some .obvious =>
     let defs := scope.defs.eraseDups
-    let facts := scope.facts ++ scope.picked ++ scope.domains
+    let facts := scope.usable false []
     pure (.obvious, ⟨facts.map (·.1), defs.map (·.1)⟩,
       views (defs.map (·.2)) (facts.map (·.2)))
   | some (.steps ..) => throw (.unsupportedProof names.unit)
@@ -1392,12 +1409,7 @@ private def resolveLeaf (names : Names) (scope : Scope)
     let cited ← citations.facts.mapM names.leafFact
     let listed := (← citations.defs.mapM names.definition).eraseDups
     -- `ONLY` drops the facts made usable by `USE`, but not the usable definitions.
-    let implicit := if only then [] else
-      scope.facts.filter fun fact => !cited.any (·.1 == fact.1)
-    -- `PICK` bodies and domain formulas come last, so that dropping them keeps
-    -- the positions of the other facts.
-    let picked := if only then [] else scope.picked
-    let facts := cited ++ implicit ++ picked ++ scope.domains
+    let facts := scope.usable only cited
     let defs := (listed ++ scope.defs).eraseDups
     return (.byFacts only (cited.map (·.1)) (listed.map (·.1)),
       ⟨facts.map (·.1), defs.map (·.1)⟩, views (defs.map (·.2)) (facts.map (·.2)))
@@ -1505,7 +1517,7 @@ private def resolveProof (lowerGoal : Nat → Except Diagnostic Proposition)
     let antecedentFormula ← lowerGoal antecedent
     let factFormula ← lowerGoal fact
     let reducedGoal ← lowerGoal reduced
-    let facts := (.antecedent fact, antecedent, []) :: scope.domains
+    let facts := scope.usable true [(.antecedent fact, antecedent, [])]
     let defs := scope.defs.eraseDups
     let justification : FormulaProof := .leaf (.byFacts true [.antecedent fact])
       ⟨facts.map (·.1), defs.map (·.1)⟩ (views fact (defs.map (·.2)) (facts.map (·.2)))

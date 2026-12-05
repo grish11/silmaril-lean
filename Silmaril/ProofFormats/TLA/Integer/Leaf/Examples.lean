@@ -42,6 +42,7 @@ namespace Silmaril.ProofFormats.TLA.Integer.Leaf.Examples
 
 open Silmaril.Logic.Temporal.TLA
 open Smt.Integer Smt.Integer.Leaf DataElab DataElab.Tagged Resolution
+open LeafScope (Origin Citation)
 open Silmaril.Logic.Smt.DPLLT.Clausification.Direct (sameAtoms)
 open Silmaril.Logic.Smt.DPLLT (Arith.Certificate Arith.checkClause Arith.trailRows Arith.negation
   Clause)
@@ -70,13 +71,13 @@ meta section
 open Lean
 
 def quoteOrigin : Origin → Expr
-  | .domain => mkConst ``Origin.domain
-  | .hypothesis label => mkApp (mkConst ``Origin.hypothesis) (toExpr label)
-  | .assumption name => mkApp (mkConst ``Origin.assumption) (toExpr name)
+  | .domain => mkConst ``LeafScope.Origin.domain
+  | .hypothesis label => mkApp (mkConst ``LeafScope.Origin.hypothesis) (toExpr label)
+  | .assumption name => mkApp (mkConst ``LeafScope.Origin.assumption) (toExpr name)
 
 def quoteCitation : Citation → Expr
-  | .hypothesis owner label => mkApp2 (mkConst ``Citation.hypothesis) (toExpr owner) (toExpr label)
-  | .assumption name => mkApp (mkConst ``Citation.assumption) (toExpr name)
+  | .hypothesis owner label => mkApp2 (mkConst ``LeafScope.Citation.hypothesis) (toExpr owner) (toExpr label)
+  | .assumption name => mkApp (mkConst ``LeafScope.Citation.assumption) (toExpr name)
 
 /-- Run the compiled leaf front end and quote the leaf it returns. -/
 public def quoteLeaf (text : String) (name : String := "Gap") : Elab.Term.TermElabM Expr := do
@@ -87,7 +88,7 @@ public def quoteLeaf (text : String) (name : String := "Gap") : Elab.Term.TermEl
   let facts ← Meta.mkListLit (mkConst ``Smt.Integer.Leaf.Fact) facts
   let statement := mkApp3 (mkConst ``Statement.mk) (toExpr leaf.statement.name) facts
     (← Integer.Examples.quoteTerm leaf.statement.goal)
-  let citations ← Meta.mkListLit (mkConst ``Citation) (leaf.citations.map quoteCitation)
+  let citations ← Meta.mkListLit (mkConst ``LeafScope.Citation) (leaf.citations.map quoteCitation)
   return mkApp2 (mkConst ``ByOnly.mk) statement citations
 
 public def quoteEditedLeaf (text old new : String) : Elab.Term.TermElabM Expr := do

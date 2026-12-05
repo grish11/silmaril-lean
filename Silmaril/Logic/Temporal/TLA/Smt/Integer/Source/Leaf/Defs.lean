@@ -19,7 +19,7 @@ public import Silmaril.Logic.Temporal.TLA.Smt.Integer.Source.Defs
   name nor `T!label`.
 
 The projection is that of `Source.obligation`, with each fact tagged by how a leaf may use
-it (`Leaf.Origin`): the domain formula of `NEW c \in S`, a hypothesis with its label, or a
+it (`LeafScope.Origin`): the domain formula of `NEW c \in S`, a hypothesis with its label, or a
 preceding module assumption with its name. A hypothesis label is a whole-hypothesis,
 parameterless label `lab :: e` of a named theorem, cited as `T!lab`, as in `ProofFrontEnd`.
 Labels of one theorem must be distinct.
@@ -34,7 +34,8 @@ whose output a client quotes.
 namespace Silmaril.Logic.Temporal.TLA.Smt.Integer.Source.Leaf
 
 open Resolution DataElab
-open Smt.Integer.Leaf (Origin Fact Citation ByOnly Statement)
+open LeafScope (Origin Citation)
+open Smt.Integer.Leaf (Fact ByOnly Statement)
 
 /-- A proof this seam does not read as a `BY ONLY` leaf. -/
 inductive Unresolved where
@@ -127,13 +128,14 @@ def citations (theorems : List String) : Option Surface.Proof → Except Error (
   | some (.byFacts false _) => .error (.unresolved .notOnly)
   | some (.byFacts true cited) => do
     unless cited.defs.isEmpty do throw (.unresolved .definitions)
-    cited.facts.mapM fun
-      | .expr (.ref (.operator (.ident owner)) [] [.named (.ident label) []]) =>
-        pure (.hypothesis owner label)
-      | .expr (.ref (.operator (.ident fact)) [] []) =>
-        if theorems.contains fact then throw (.unresolved (.theoremCitation fact))
-        else pure (.assumption fact)
-      | _ => throw (.unresolved .unsupportedCitation)
+    -- Names are read and classified by the shared `LeafScope` rules, as in `ProofFrontEnd`.
+    cited.facts.mapM fun citation => do
+      let some name := LeafScope.Name.ofCitation citation
+        | throw (.unresolved .unsupportedCitation)
+      match Citation.ofName theorems name with
+      | .ok citation => pure citation
+      | .error (.theoremCitation fact) => throw (.unresolved (.theoremCitation fact))
+      | .error .unsupported => throw (.unresolved .unsupportedCitation)
 
 /-- Parse, project, resolve and lower the theorem `name` and read its `BY ONLY` leaf. -/
 def leaf (text : String) (name : Surface.Ident) (maxDepth : Nat := 64) :
