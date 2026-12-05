@@ -30,7 +30,7 @@ inductive Proposal where
   /-- Exact heap types, `descriptor`/`describes`, the `*_desc` instructions, exact
   function imports. -/
   | customDescriptors
-  /-- A memory with a page size other than 64 KiB. -/
+  /-- A memory with an explicit page size (written with the `0x08` limits flag). -/
   | customPageSizes
   /-- `try`/`catch`/`catch_all` (legacy exception handling). -/
   | legacyExceptions
@@ -67,7 +67,9 @@ def SubType.proposals {ι α : Type} (s : SubType ι α) : List Proposal :=
 
 def Limits.proposals (l : Limits) : List Proposal :=
   (if l.shared then [.threads] else []) ++
-    (if l.pageSizeLog2.isSome && l.pageSizeLog2 != some 16 then [.customPageSizes] else [])
+    -- Any explicit page size, 64 KiB included: only the custom-page-sizes flag (`0x08`)
+    -- can encode it, and the writer emits that flag whenever the size is given.
+    (if l.pageSizeLog2.isSome then [.customPageSizes] else [])
 
 def BlockType.proposals : Option (BlockType Spelling.binary) → List Proposal
   | some (.valType v) => v.proposals
