@@ -10,8 +10,9 @@ Both operators, and the `Len` that `\o` calls, expand from their own parsed
 bodies in the pinned Sequences module. No Sequences declaration has a direct
 interpretation: only the pinned Naturals stubs are primitives, at their parsed
 declaration IDs. The other Sequences declarations are withheld here, so
-selecting `Seq`, `Append`, `Head`, `Tail` or `SelectSeq` reports a missing
-primitive at its pinned ID. -/
+selecting `Seq`, `Append`, `Head` or `Tail` reports a missing primitive at its
+pinned ID, and `SelectSeq`, with its operator argument, an unsupported
+primitive signature. -/
 
 namespace Silmaril.Logic.Temporal.TLA.DataElab.Sequences.Slices
 
@@ -117,7 +118,7 @@ private def bindPrimitive (id : BindingId) : Bool :=
 
 /-- Select a closed state expression with the ordinary collection lowering.
 `Len`, `\o` and `SubSeq` expand from their pinned bodies. The other Sequences
-declarations and the unadmitted Naturals stubs fail with a missing primitive. -/
+declarations and the unadmitted Naturals stubs fail at their pinned IDs. -/
 public def Checked.lowerState (checked : Checked) (maxDepth : Nat) (id : BindingId) :
     Except Endpoints.Diagnostic (CheckedExpr signature .collections) :=
   Endpoints.lowerStateIn checked.registry [] signature .collections maxDepth id
