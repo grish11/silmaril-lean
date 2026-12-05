@@ -25,7 +25,7 @@ open Silmaril.Languages.Python.Core.Closure.Executor
     preparedClassBodyInputs finishPreparedClassBody evalPreparedClassBody
     linkedHasattrOperands? linkedHasattrWith applyIteratorAction invokeImmediate invokeStockExec invokeStockExecWith stockExecTarget
     prepareExecNamespace executeStockExecText runExecStatements prepareExecStatement checkExecSource ExecNamespace
-    allocateReference applyDictionaryDisplay prepareDictionaryView invokeDictionaryView applyStockSet prepareStockSet invokeStockSet
+    allocateReference createClosureWith applyDictionaryDisplay prepareDictionaryView invokeDictionaryView applyStockSet prepareStockSet invokeStockSet
     allocateFlatList applyFlatList invokeStockList invokeStockDict clearBoundDictionary prepareBoundDictionaryClear updateBoundDictionary prepareBoundDictionaryUpdate updateDictionaryPairs prepareDictionaryPair invokeBoundDictionary settleNativeExpectation
     expectNativeException StockTypeCall ExplicitTypeNew checkFlatListReceiver prepareFlatListCall commitFlatListCall
     allocateTrackedTuple evalAugmentWith evalTrackedTupleWith prepareAugment AugmentResult
@@ -687,6 +687,19 @@ private theorem evalWith_project {layout : Layout} (globals : GlobalLookup) (fra
     Try.mapReached HeapTable.project (operand.evalWith preparation globals frame heap) =
       operand.prepareIn globals heap.project frame := by
   induction operand generalizing heap with
+  | closure code select =>
+    let fn := frame.closure code select
+    change Try.mapReached HeapTable.project (createClosureWith preparation heap fn) =
+      createClosureWith Preparation.ordinary heap.project fn
+    unfold createClosureWith
+    split
+    · rfl
+    · change (Try.mapReached HeapTable.project (if fn.captures.toList.all
+          (fun cell => (heap.project.lookup cell).isSome) then _ else _)) =
+        (if fn.captures.toList.all (fun cell => (heap.project.lookup cell).isSome) then _ else _)
+      split
+      · exact allocateReference_project heap _ _
+      · rfl
   | preparedCall callee arguments =>
     exact evalPreparedWith_project globals frame callee arguments heap invokePrepared_project
   | classTest callee subject expected =>

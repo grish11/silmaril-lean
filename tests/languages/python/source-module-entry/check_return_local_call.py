@@ -41,8 +41,12 @@ private def checkOrdinary (source : Source.Module) (completion : Completion) (ou
 private def initialHeap : Core.Closure.Heap :=
   ⟨1, fun index => if index = 0 then some (.int 37) else none, []⟩
 
+-- These assertions track the ordered capture writes, not the closure tuples.
 private def heapInts (heap : Core.Closure.Heap) : List (Option Int) :=
-  (List.range heap.next).map (integerGlobal ∘ heap.contents)
+  (List.range heap.next).filterMap fun index =>
+    match heap.contents index with
+    | some (.closureTupleData _) => none
+    | value => some (integerGlobal value)
 
 private def seed (placement : Seeded.SeedPlacement) : Namespace :=
   Seeded.legacySeed placement

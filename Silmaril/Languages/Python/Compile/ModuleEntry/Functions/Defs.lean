@@ -429,6 +429,35 @@ def callTargetSite? : (statement : Source.Stmt) →
     let ⟨(callee, arguments), call⟩ ← callTargetExpression? value
     return ⟨(.store name, callee, arguments), .assign binding call⟩
 
+inductive ClosureReceiverForm where
+  | name | call | callWith
+  deriving DecidableEq
+
+/-- A standalone closure observation reads a name or calls it with no arguments.
+Both source call encodings lower to the same invocation. -/
+structure ClosureReceiver (scope : Scope) where
+  name : Name
+  reference : GlobalReference scope name
+  form : ClosureReceiverForm
+
+def ClosureReceiver.source {scope : Scope} (receiver : ClosureReceiver scope) : Source.Expr :=
+  let name := Source.Expr.name receiver.name
+  .attribute (match receiver.form with | .name => name | .call => .call name [] | .callWith => .callWith name [])
+    "__closure__"
+
+def closureReceiver? (scope : Scope) : (source : Source.Expr) →
+    Option {receiver : ClosureReceiver scope // receiver.source = source}
+  | .attribute (.name name) "__closure__" => do
+    let reference ← globalReference? scope name
+    return ⟨⟨name, reference, .name⟩, rfl⟩
+  | .attribute (.call (.name name) []) "__closure__" => do
+    let reference ← globalReference? scope name
+    return ⟨⟨name, reference, .call⟩, rfl⟩
+  | .attribute (.callWith (.name name) []) "__closure__" => do
+    let reference ← globalReference? scope name
+    return ⟨⟨name, reference, .callWith⟩, rfl⟩
+  | _ => none
+
 inductive AttributeReceiver (scope : Scope) where
   | global (name : Name) (reference : GlobalReference scope name)
   | display (source : List (Option Source.Expr × Source.Expr)) (entries : List Core.Module.Dictionary.Entry)
@@ -1731,6 +1760,7 @@ inductive Action (scope : Scope) where
   | bindSetAlgebra (name : Name) (reference : GlobalReference scope name) (operator : SetOperator)
       (left right : SetOperand scope)
   | bindAttribute (name : Name) (reference : GlobalReference scope name) (read : AttributeRead scope)
+  | bindClosure (name : Name) (reference : GlobalReference scope name) (receiver : ClosureReceiver scope)
   | attributeCall (destination : Destination scope) (read : AttributeRead scope) (arguments : List (CallArgument scope))
 
 def Action.conjunct {scope : Scope} : ComparisonConjunction.Check scope → Action scope
@@ -1918,6 +1948,9 @@ inductive Translation (tree : ScopeTree) : Nat → List Source.Stmt → List (Ac
   | bindAttribute {index statement rest name reference read tail}
       (binding : Binding statement name read.source) (remaining : Translation tree index rest tail) :
       Translation tree index (statement :: rest) (.bindAttribute name reference read :: tail)
+  | bindClosure {index statement rest name reference receiver tail}
+      (binding : Binding statement name receiver.source) (remaining : Translation tree index rest tail) :
+      Translation tree index (statement :: rest) (.bindClosure name reference receiver :: tail)
   | attributeCall {index statement rest target arguments destination read values tail}
       (site : CallTargetSite statement target read.source arguments) (result : destination.placement = target)
       (order : CallArguments tree.scope arguments values) (remaining : Translation tree index rest tail) :
@@ -2222,6 +2255,10 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
         return ⟨.nestedCall destination.val name reference operands.val :: tail.val,
           .nestedCall site destination.property operands.property tail.property⟩
     else if let some ⟨(name, .attribute receiver field), binding⟩ := binding? statement then
+      if let some ⟨read, same⟩ := closureReceiver? tree.scope (.attribute receiver field) then
+        let some reference := globalReference? tree.scope name | throw (.unresolvedGlobal name)
+        let tail ← lowerPlan tree index rest receivers
+        return ⟨.bindClosure name reference read :: tail.val, .bindClosure (same.symm ▸ binding) tail.property⟩
       let some ⟨read, same⟩ := attributeRead? tree.scope (receivers.instances ++ receivers.localModules) (.attribute receiver field)
         | throw (.scalar .expressionProfile)
       let some reference := globalReference? tree.scope name | throw (.unresolvedGlobal name)

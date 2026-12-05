@@ -60,12 +60,15 @@ structure CodeRef where
 structure Function where
   code : CodeRef
   captures : Vector CellId code.layout.captures
+  /-- Tuple installed at creation. Abstract functions supplied to the call
+  interface need not carry an observable tuple. -/
+  closureTuple : Option CellId := none
   deriving DecidableEq, Repr
 
 /-- Import a compiler-produced capture list in its existing order. -/
 def Function.ofCaptureList (code : CodeRef) (captures : List CellId)
     (size : captures.length = code.layout.captures) : Function :=
-  ⟨code, ⟨captures.toArray, by simpa using size⟩⟩
+  ⟨code, ⟨captures.toArray, by simpa using size⟩, none⟩
 
 inductive HookKind where
   | prepare | allocate | initialize
@@ -367,6 +370,9 @@ inductive Value where
   | functionTuple (first : Function) (rest : List Function)
   | tupleObject (object : Core.Module.TupleDispatch.Object)
   | collectedTuple (object : CollectedTuple)
+  | closureTuple (identity : CellId)
+  /-- The immutable ordered cell addresses at a closure tuple's own slot. -/
+  | closureTupleData (cells : List CellId)
   | dictionary (object : Core.Module.Dictionary.Object)
   | dictionaryData (entries : List Core.Module.Dictionary.Entry)
   | namespaceDictionaryData (entries : List Core.Module.Dictionary.NamespaceEntry)
@@ -503,6 +509,7 @@ def Value.scalar? : Value → Option Core.Module.Value
   | .int value => some (.int value)
   | .bool value => some (.bool value)
   | .none => some .none
+  | .closureTuple _ | .closureTupleData _ => Option.none
   | .localModule _ | .tupleIterator _ | .listIterator _ | .tupleIteratorData _ | .listIteratorData _ => Option.none
   | .float64 _ | .text _ | .bytes _ | .exceptionClass _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .flatListData .. | .nestedListData .. | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ | .exceptionInstance _ | .function _ | .tuple _ | .functionTuple .. | .tupleObject _ | .collectedTuple _
   | .dictionary _ | .dictionaryData _ | .namespaceDictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertIsHelper | .assertIsNotHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockBuiltin _ | .stockStrClass | .stockBoolClass | .stockListClass | .stockDictClass | .stockSetClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => Option.none
@@ -640,6 +647,8 @@ inductive Failure where
   | unsupportedFloatOperand
   | unsupportedDictionaryOperand
   | unsupportedStockClassReceiver
+  | unsupportedClosureReceiver
+  | invalidClosureTuple
   | unsupportedEqualityOperands
   | unsupportedStockComparisonOperands
   | unsupportedAugmentedAssignment
@@ -665,6 +674,7 @@ def Value.asInt? : Value → Option Int
   | .int value => some value
   | .bool false => some 0
   | .bool true => some 1
+  | .closureTuple _ | .closureTupleData _ => Option.none
   | .localModule _ | .tupleIterator _ | .listIterator _ | .tupleIteratorData _ | .listIteratorData _ => Option.none
   | .none | .float64 _ | .text _ | .bytes _ | .exceptionClass _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .flatListData .. | .nestedListData .. | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ | .exceptionInstance _ | .function _ | .tuple _ | .functionTuple .. | .tupleObject _ | .collectedTuple _
   | .dictionary _ | .dictionaryData _ | .namespaceDictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertIsHelper | .assertIsNotHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockBuiltin _ | .stockStrClass | .stockBoolClass | .stockListClass | .stockDictClass | .stockSetClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => Option.none
@@ -675,6 +685,7 @@ def Value.equalInt : Value → Int → Except Failure Value
   | .int value, right => .ok (.bool (decide (value = right)))
   | .bool false, right => .ok (.bool (decide (0 = right)))
   | .bool true, right => .ok (.bool (decide (1 = right)))
+  | .closureTuple _, _ | .closureTupleData _, _
   | .localModule _, _ | .none, _ | .text _, _ | .bytes _, _ | .exceptionClass _, _ | .exceptionTypeTuple _, _ | .updateSequence _, _ | .flatList _, _ | .flatListData .., _ | .nestedListData .., _ | .dictionaryView _, _ | .dictionaryViewData .., _ | .stockSet _, _ | .stockSetData _, _ | .exceptionInstance _, _ | .function _, _ | .tuple _, _ | .functionTuple .., _ | .tupleObject _, _ | .collectedTuple _, _
   | .dictionary _, _ | .dictionaryData _, _ | .namespaceDictionaryData _, _ | .stockObjectClass, _ | .stockTypeClass, _
   | .stockObject _, _ | .linkedClass _, _ | .linkedInstance _, _ | .boundMethod _, _ | .linkedInstanceData .., _
@@ -854,6 +865,12 @@ def Heap.liveClassDefinition (heap : Heap) (definition : LinkedClass) : Option L
   | some (some (.linkedClass stored)) =>
     if stored.withoutOwnedWrites = definition.withoutOwnedWrites then some stored else none
   | _ => none
+
+/-- Observe the actual tuple payload, without reading or copying cell contents.
+An allocated but unbound cell is still an exact member. -/
+def Heap.closureCells? (heap : Heap) (identity : CellId) : Option (List CellId) := do
+  let some (some (.closureTupleData cells)) := heap.lookup identity | none
+  if !cells.isEmpty && cells.all (fun cell => (heap.lookup cell).isSome) then some cells else none
 
 def Heap.hasCollectedTuple (heap : Heap) (tuple : CollectedTuple) : Bool :=
   match heap.lookup tuple.identity with
@@ -1308,6 +1325,8 @@ def Value.truth (value : Value) (heap : Heap) : Bool :=
   | .functionTuple .. => true
   | .tupleObject object => !object.contents.isEmpty
   | .collectedTuple _ => true
+  | .closureTuple identity => (heap.closureCells? identity).isSome
+  | .closureTupleData _ => false
   | .dictionary object => (heap.dictionaryTruth? object).getD false
   | .tupleIterator _ | .listIterator _ => true
   | .exceptionTypeTuple classes => !classes.isEmpty
@@ -1410,7 +1429,7 @@ def Frame.captureCell (frame : Frame layout) : CaptureSlot layout → CellId
 /-- Use the child's index order and retain each selected parent identity. -/
 def Frame.closure (frame : Frame layout) (code : CodeRef)
     (select : Fin code.layout.captures → CaptureSlot layout) : Function :=
-  ⟨code, Vector.ofFn (frame.captureCell ∘ select)⟩
+  ⟨code, Vector.ofFn (frame.captureCell ∘ select), none⟩
 
 def Heap.read (heap : Heap) (identity : CellId) (unbound : RuntimeError) : Except Failure Value :=
   match heap.lookup identity with

@@ -54,8 +54,37 @@ private def start : State :=
       | _ => false
   | _ => false
 
+private def withClosureTuple : HeapTable := (heap.reserve 1).bind ⟨1⟩ (.closureTupleData [⟨0⟩]) (by decide)
+
 example : advance (∅ : CodeRows) start =
-    some (some (.fault (.missingCode 17)), .faulted heap [older] (.missingCode 17)) := rfl
+    some (some (.fault (.missingCode 17)), .faulted withClosureTuple [older] (.missingCode 17)) := rfl
+
+private def readCreatedTuple : State :=
+  .running ⟨heap, frame⟩ (.store output (.closure ref (fun _ => .owned 0))
+    (.ret (.readAttribute (.slot output) "__closure__"))) []
+
+-- The capture is unbound, but the created tuple is live and reading it is pure.
+#guard match runPrefix (∅ : CodeRows) 4 readCreatedTuple with
+  | ([.complete (.ok (.closureTuple tuple))], .finished reached (.ok (.closureTuple saved))) =>
+    tuple == ⟨1⟩ && saved == tuple && reached.next == 2 &&
+      reached.project.closureCells? tuple == some [⟨0⟩] &&
+      match reached.project.lookup ⟨0⟩ with | some none => true | _ => false
+  | _ => false
+
+example : (runPrefix (∅ : CodeRows) 4 readCreatedTuple).2.project =
+    (Closure.Executor.runPrefix (∅ : CodeRows).project 4 readCreatedTuple.project).2 :=
+  congrArg Prod.snd (runPrefix_project ∅ 4 readCreatedTuple)
+
+-- A capture vector by itself is not evidence of an installed tuple.
+#guard match Closure.Executor.readFunctionClosure heap.project (.function (frame.closure ref (fun _ => .owned 0))) with
+  | .error .invalidClosureTuple => true
+  | _ => false
+
+-- A dangling capture cannot be made live by allocating into its address.
+#guard match runPrefix (∅ : CodeRows) 4
+    (.running ⟨HeapTable.empty, frame⟩ (.ret (.closure ref (fun _ => .owned 0))) []) with
+  | (_, .faulted reached [] .invalidClosureTuple) => reached.next == 0
+  | _ => false
 
 private def residual : HeapTable := heap.bind ⟨0⟩ (.int 7) (by decide)
 private def result : Result := .error (.unboundLocal 1)
@@ -91,7 +120,7 @@ private def startGlobal : State :=
   | _ => false
 
 example : advanceIn table Closure.Executor.emptyGlobals startGlobal =
-    some (none, .delivering heap [] (.error (.nameError "argument"))) := rfl
+    some (none, .delivering withClosureTuple [] (.error (.nameError "argument"))) := rfl
 
 example (value : Bool) : advanceIn table globals
     (.running ⟨heap, frame⟩ (.call output (.literal (.bool value)) [] rest) [older]) =

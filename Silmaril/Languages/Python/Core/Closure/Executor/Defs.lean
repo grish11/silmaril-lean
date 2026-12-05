@@ -223,6 +223,8 @@ inductive Fault where
   | unsupportedFloatOperand
   | unsupportedDictionaryOperand
   | unsupportedStockClassReceiver
+  | unsupportedClosureReceiver
+  | invalidClosureTuple
   | unsupportedEqualityOperands
   | unsupportedStockComparisonOperands
   | unsupportedAugmentedAssignment
@@ -327,6 +329,7 @@ def readMetadata (field : MetadataField) (table : CodeTable) : Value → Except 
       match field.select definition with
       | some names => .ok names
       | none => .error (field.unavailable fn.code definition)
+  | .closureTuple _ | .closureTupleData _
   | .localModule _ | .int _ | .bool _ | .none | .float64 _ | .text _ | .bytes _ | .exceptionClass _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .flatListData .. | .nestedListData .. | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ | .exceptionInstance _ | .tuple _ | .functionTuple .. | .tupleObject _ | .collectedTuple _
   | .tupleIterator _ | .listIterator _ | .tupleIteratorData _ | .listIteratorData _ => .error .nonFunction
   | .dictionary _ | .dictionaryData _ | .namespaceDictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _
@@ -620,8 +623,30 @@ def LocalModuleRead.prepareWith {H : Type} (ops : Preparation H) (globals : Glob
       .ok (.localModule parent) (ops.allocate (ops.allocate heap (.localModule parent)) (.localModule child))
   | operation => withHeap heap (operation.evalIn globals (ops.project heap) frame)
 
+/-- Read the tuple installed on this actual function, not the capture layout
+or the values currently held by its cells. -/
+def readFunctionClosure (heap : Heap) : Value → Except Failure Value
+  | .function fn => do
+    if fn.code.layout.captures = 0 then
+      if fn.closureTuple.isNone then return .none else throw .invalidClosureTuple
+    unless fn.code.layout.captures = 1 do throw .unsupportedClosureReceiver
+    let some identity := fn.closureTuple | throw .invalidClosureTuple
+    if heap.closureCells? identity = some fn.captures.toList then return .closureTuple identity
+    throw .invalidClosureTuple
+  | receiver =>
+    let kind := match receiver with
+      | .int _ => some "int"
+      | .bool _ => some "bool"
+      | .none => some "NoneType"
+      | _ => none
+    match kind with
+    | some name => .error (.defined (.raisedInstance (.message .attributeError
+        (Core.Text.ofString s!"'{name}' object has no attribute '__closure__'"))))
+    | none => .error .unsupportedClosureReceiver
+
 def readValueAttribute (heap : Heap) (receiver : Value) (field : String) : Except Failure Value :=
   if let .localModule _ := receiver then readLocalModuleMember heap receiver field false
+  else if field = "__closure__" then readFunctionClosure heap receiver
   else if field = Iterator.nextAttribute then Iterator.bindNext heap receiver
   else if field = Exception.contextAttribute then Exception.readContext heap receiver
   else
@@ -667,8 +692,17 @@ def allocateReference {H : Type} (ops : Preparation H) (heap : H)
     (reference : CellId → Value) (data : Value) : EStateM.Result Failure H Value :=
   .ok (reference ⟨(ops.project heap).next⟩) (ops.allocate heap data)
 
-open Core.Module.TupleDispatch (Element) in
-/-- Use the existing tuple witness convention. A fresh object's cell stores
+/-- Allocate the checked singleton at closure creation. The transport order
+of multiple captures is not an observable CPython tuple order. -/
+def createClosureWith {H : Type} (ops : Preparation H) (heap : H) (fn : Function) :
+    EStateM.Result Failure H Value :=
+  if fn.code.layout.captures ≠ 1 then .ok (.function fn) heap
+  else if fn.captures.toList.all (fun cell => ((ops.project heap).lookup cell).isSome) then
+    allocateReference ops heap (fun identity => .function { fn with closureTuple := some identity })
+      (.closureTupleData fn.captures.toList)
+  else .error .invalidClosureTuple heap
+
+open Core.Module.TupleDispatch (Element) in/-- Use the existing tuple witness convention. A fresh object's cell stores
 its contents, while a closed constant's cell stores its origin descriptor. -/
 def allocateTrackedTuple {H : Type} (ops : Preparation H) (heap : H) (origin : Bool)
     (contents : List Element) : EStateM.Result Failure H Value :=
@@ -1883,7 +1917,7 @@ def Operand.evalWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (
   | .updateSequence value => readHeap ops (evalUpdateSequenceIn globals · frame value)
   | .textSlice receiver bounds => fun heap =>
     withHeap heap ((receiver.slice? bounds).elim (.error (.defined .zeroSliceStep)) (fun result => .ok (.text result)))
-  | .closure code select => pure (.function (frame.closure code select))
+  | .closure code select => fun heap => createClosureWith ops heap (frame.closure code select)
 
 def Operand.prepareIn (globals : GlobalLookup) (heap : Heap) (frame : Frame layout)
     (operand : Operand layout) : EStateM.Result Failure Heap Value :=
@@ -2013,6 +2047,8 @@ def fail (heap : Heap) (stack : Stack) : Failure → Transition
   | .unsupportedFloatOperand => fault heap stack .unsupportedFloatOperand
   | .unsupportedDictionaryOperand => fault heap stack .unsupportedDictionaryOperand
   | .unsupportedStockClassReceiver => fault heap stack .unsupportedStockClassReceiver
+  | .unsupportedClosureReceiver => fault heap stack .unsupportedClosureReceiver
+  | .invalidClosureTuple => fault heap stack .invalidClosureTuple
   | .unsupportedEqualityOperands => fault heap stack .unsupportedEqualityOperands
   | .unsupportedStockComparisonOperands => fault heap stack .unsupportedStockComparisonOperands
   | .unsupportedAugmentedAssignment => fault heap stack .unsupportedAugmentedAssignment
@@ -2480,7 +2516,8 @@ inductive EvaluatesIn (globals : GlobalLookup) (frame : Frame layout) :
       EvaluatesIn globals frame heap (.textSlice receiver bounds)
         (withHeap heap ((receiver.slice? bounds).elim (.error (.defined .zeroSliceStep)) (fun result => .ok (.text result))))
   | closure (heap : Heap) (code : CodeRef) (select : Fin code.layout.captures → CaptureSlot layout) :
-      EvaluatesIn globals frame heap (.closure code select) (.ok (.function (frame.closure code select)) heap)
+      EvaluatesIn globals frame heap (.closure code select)
+        (createClosureWith Preparation.ordinary heap (frame.closure code select))
 
 inductive ArgumentsIn (globals : GlobalLookup) (frame : Frame layout) :
     Heap → List (Operand layout) → EStateM.Result Failure Heap (List Value) → Prop where
@@ -2549,6 +2586,10 @@ inductive Rejects (table : CodeTable) (arguments : List Value) (heap : Heap) :
       Rejects table arguments heap (.tupleObject object) (.call (.defined .notCallable))
   | collectedTuple {object} :
       Rejects table arguments heap (.collectedTuple object) (.call (.defined .notCallable))
+  | closureTuple (identity : CellId) :
+      Rejects table arguments heap (.closureTuple identity) (.call (.defined .notCallable))
+  | closureTupleData (cells : List CellId) :
+      Rejects table arguments heap (.closureTupleData cells) (.call (.defined .notCallable))
   | nonCallableDictionary (object : Core.Module.Dictionary.Object) :
       Rejects table arguments heap (.dictionary object) (.call (.defined .notCallable))
   | nonCallableInstance (value : ExceptionInstance) :

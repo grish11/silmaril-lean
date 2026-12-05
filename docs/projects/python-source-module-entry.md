@@ -2364,12 +2364,35 @@ module-global/builtin lookup, not from the `types` manifest. The opt-in
 stock binding denotes `PySlice_Type`, does not override a module global,
 and does not model construction or slice instances. Without the binding,
 the same line-16 prefix gives `NameError` before dispatch; empty and legacy
-seeds are unchanged. The next operation, on line 23, needs evaluation of
-`a()` and an observation of its real closure tuple and cell's class, not
-another direct builtin binding.
-#6 through line 9 reaches the protected `t()` on line 3 and refuses native
-invocation rather than raising a catchable Python exception. The full fixtures still reject
-compilation at the later `CellType = a().__closure__[0].__class__` step
-(lines 23 and 21 respectively). `scripts/check-python-stock-types.py`
-compares exact hashed prefixes, aliases and rebinding, reached errors,
-and explicit refusals against CPython 3.13.5.
+seeds are unchanged. #6 through line 9 reaches the protected `t()` on
+line 3 and refuses native invocation rather than raising a catchable
+Python exception. `scripts/check-python-stock-types.py` compares exact
+hashed prefixes, aliases and rebinding, reached errors, and refusals.
+
+### Checked closure-tuple reads
+
+Ordinary supports standalone `target = f.__closure__` and
+`target = factory().__closure__` with a named nullary caller. It resolves
+the live receiver; if there is a call, it calls once and reads the
+returned value only on success. The destination is bound only after a
+successful read. A checked capture-free function reads as `None`. Each
+single-capture function created by the linked closure operand gets one
+fresh tuple holding its linked cell address, even when the cell is still
+unbound. Repeated reads and function aliases preserve that tuple identity.
+Separate closure creations may share cells, but not tuples. Reads do
+not allocate, copy cell contents, or change the linked capture map.
+Multi-capture functions still execute, but their `__closure__` reads are
+refused: internal capture slot order need not equal CPython's tuple order.
+
+This follows CPython 3.13.5's [`compiler_make_closure`](https://github.com/python/cpython/blob/v3.13.5/Python/compile.c#L1778-L1832)
+and the read-only [`func_closure` member](https://github.com/python/cpython/blob/v3.13.5/Objects/funcobject.c#L567-L582).
+Exact `int`, `bool` and `None` receivers give `AttributeError`; other
+unmodeled receivers and invalid tuple witnesses are profile failures.
+The Seeded module adapter does not expose closure tuple values. Neither
+tuple indexing with a cell result nor `cell.__class__` is supported yet.
+Thus the two original whole fixtures still reject at
+`CellType = a().__closure__[0].__class__` (lines 23 and 21 respectively),
+independently of the earlier #6 runtime cutoff. This does not model
+`CellType` invocation, cell construction, or native inheritance.
+`scripts/check-python-closure-observation.py` compares capture order,
+identity and reached effects against stock CPython 3.13.5.

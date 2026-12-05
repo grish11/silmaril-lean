@@ -157,6 +157,7 @@ inductive Instruction (scope : Scope) where
       (inputs : List Core.Module.Functions.Operand) (arguments : List Argument)
   | bindSetAlgebra (name : String) (operator : SetOperator) (left right : SetSide)
   | bindAttribute (name : String) (read : Attribute)
+  | bindClosure (destination receiver : String) (call : Bool)
   | attributeCall (destination : Core.Module.Functions.Destination) (read : Attribute) (arguments : List Argument)
 
 abbrev Instruction.assertSequenceLength {scope : Scope} (test : SequenceLengthTest scope) : Instruction scope :=
@@ -504,6 +505,9 @@ def lowerInstructions {scope : Scope} (tree : Source.ScopeTree) (next : Nat) (ac
   | .bindAttribute name _ read :: rest => do
     let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.bindAttribute name (lowerAttribute read) :: instructions, blocks)
+  | .bindClosure name _ receiver :: rest => do
+    let (instructions, blocks) ← lowerInstructions tree next rest manifest
+    return (.bindClosure name receiver.name (receiver.form != .name) :: instructions, blocks)
   | .attributeCall target read operands :: rest => do
     let some arguments := operands.mapM callArgument? | throw .callOperand
     let (instructions, blocks) ← lowerInstructions tree next rest manifest
@@ -587,6 +591,7 @@ inductive Completion where
 def tupleBinding (session : Session) : Option Core.Module.TupleDispatch.TypeBinding :=
   (session.globals "tuple").map fun
     | .none => .noneValue
+    | .closureTuple _ | .closureTupleData _ => .nonCallable
     | .localModule _ | .int _ | .bool _ | .float64 _ | .text _ | .bytes _ | .tuple _ | .functionTuple .. | .tupleObject _ | .collectedTuple _
     | .exceptionInstance _ | .dictionary _ | .dictionaryData _ | .namespaceDictionaryData _ | .linkedInstanceData .. | .stockObject _ => .nonCallable
     | .linkedInstance _ | .tupleIterator _ | .listIterator _ | .tupleIteratorData _ | .listIteratorData _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .flatListData .. | .nestedListData .. | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ => .nonCallable
@@ -853,6 +858,17 @@ def directExhaustion (heap : Heap) (globals : Core.Closure.Executor.GlobalLookup
     | _ => false
   | _ => false
 
+/-- The receiver call, when present, runs once through normal linked dispatch.
+Only its successful result reaches the attribute read and destination binding. -/
+def prepareClosureBinding (session : Session) (destination receiver : String) (call : Bool) : Invocation :=
+  let layout : Layout := ⟨1, 0, 0⟩
+  let slot : Slot layout := .local ⟨0, by decide⟩
+  let read := Body.ret (.readAttribute (if call then .slot slot else .global receiver) "__closure__")
+  let body := if call then Body.call slot (.readGlobal receiver) [] read else read
+  let frame : Frame layout := ⟨fun _ => none, Fin.elim0, Fin.elim0⟩
+  ⟨session.globals, .bindGlobal destination, .running session.heap frame body [], session.lists,
+    session.classBuilder⟩
+
 /-- The native error and the reached stock-call witness must both agree.
 Other failures keep their original payload and heap. -/
 def recordFreshStop (fresh : Bool) (heap : Heap) : RuntimeError → RuntimeError × Heap
@@ -1088,6 +1104,8 @@ def operandFailure : Core.Closure.Failure → Completion
   | .unsupportedFloatOperand => .executorFault .unsupportedFloatOperand
   | .unsupportedDictionaryOperand => .executorFault .unsupportedDictionaryOperand
   | .unsupportedStockClassReceiver => .executorFault .unsupportedStockClassReceiver
+  | .unsupportedClosureReceiver => .executorFault .unsupportedClosureReceiver
+  | .invalidClosureTuple => .executorFault .invalidClosureTuple
   | .unsupportedEqualityOperands => .executorFault .unsupportedEqualityOperands
   | .unsupportedStockComparisonOperands => .executorFault .unsupportedStockComparisonOperands
   | .unsupportedAugmentedAssignment => .executorFault .unsupportedAugmentedAssignment
@@ -1272,6 +1290,8 @@ def advance {scope : Scope} (table : CodeTable) : State scope → List Event × 
       ([], match read.prepareIn session.heap session.globals with
       | .ok value heap => .ready ({ session with heap }.bindGlobal name value) rest
       | .error failure heap => .finished { session with heap } (operandFailure failure))
+    | .bindClosure destination receiver call =>
+      ([], .calling (prepareClosureBinding session destination receiver call) rest)
     | .attributeCall destination read arguments =>
       let invocation := prepareNestedCallWith session destination arguments fun callee body =>
         .store callee read.lower body
