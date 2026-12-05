@@ -30,8 +30,16 @@ The configurations are:
   `-D a=false`; `-D a -D b=false`.
 
 `tests/wax-full/text/modules.py` (item 11) checks every expectation below against `wax`
-v0.3.0. With a candidate compiler, the same script compares production lowering on these
-fixtures. -/
+v0.3.0. The plain and binary expectations here are the reference's outputs and this
+file's constructed IR; they say nothing about production lowering. With
+`WAX_CANDIDATE=EXE`, the script separately compares a candidate compiler on the same
+configurations in three modes:
+- Wax WAT;
+- plain WAT, or its refusal where a guard stays open;
+- binary, or its refusal where a guard stays open.
+
+`WAX_CANDIDATE_STRICT=1` enforces the Wax-WAT verdicts only; `WAX_CANDIDATE_STRICT=all`
+enforces all three. -/
 
 namespace Silmaril.Wasm.Wax.Full.Wat.CondTests
 
