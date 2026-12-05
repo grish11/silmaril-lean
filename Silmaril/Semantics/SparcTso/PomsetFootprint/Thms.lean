@@ -10,6 +10,7 @@ import Silmaril.Proofs.Semantics.SparcTso.PomsetFootprint.EnvRight
 import Silmaril.Proofs.Semantics.SparcTso.PomsetFootprint.Cut
 import Silmaril.Proofs.Semantics.SparcTso.PomsetFootprint.Lin
 import Silmaril.Proofs.Semantics.SparcTso.PomsetFootprint.Par
+import Silmaril.Proofs.Semantics.SparcTso.PomsetFootprint.BufCount
 public import Silmaril.Semantics.Pomset.Split.Thms
 import Mathlib.Tactic.FinCases
 public import Silmaril.Semantics.Pomset.Thms
@@ -48,6 +49,9 @@ Kavanagh–Brookes (arXiv:1711.00931v4) §3.4, Def. 3.4.
 * Prop. 3.8: a proper parallel split gives `⟦P⟧_Λ = ⟦P↾D⟧_{Λ₁} ∥ ⟦P↾¬D⟧_{Λ₂}`
   with the `Par` projections (`pomsetFp_par`), and for nonempty components
   `⟦P₁ ∥ P₂⟧_Λ = ⟦P₁⟧_{Λ₁} ∥ ⟦P₂⟧_{Λ₂}` (`pomsetFp_par_par`).
+* Buffer counts: `x̄ ∈ dom τ` iff `P` writes or buffer-writes `x` (`FP.buf_dom`,
+  Prop. 3.15(3)); `x̄ ∈ dom τ → x̄ ∈ dom σ` (`FP.buf_sub`); and Prop. 3.11,
+  `σ[x̄] + b_x = τ[x̄] + g_x` (`FP.buf_count`), each also for sub-pomsets (`FPR.*`).
 * Regressions: a buffered write and its flush, by `Seq`, and `δ ∥ δ`, by `Par`.
 
 Proofs are in `Silmaril.Proofs.Semantics.SparcTso.PomsetFootprint`.
@@ -314,6 +318,47 @@ theorem pomsetFp_par_par (P₁ P₂ : Pomset.{u} (Act Loc Val)) [Nonempty P₁.E
       (pomsetFp P₂ (Λ.filterMap Slot.parRightProj)) :=
   Proofs.Semantics.SparcTso.PomsetFootprint.par_eq_par P₁ P₂ Λ
 
+/-- Prop. 3.15(3), domain part: `x̄ ∈ dom τ` iff `P` has a global write to `x` or a
+buffer write to `x̄`. -/
+theorem FP.buf_dom {P : Pomset.{u} (Act Loc Val)} {Λ : List (Slot P)} {s : Footstep Loc Val}
+    (h : FP P Λ s) (x : Loc) :
+    (s.2 (.buf x)).isSome ↔ ∃ a v, P.label a = .write x v ∨ P.label a = .bufWrite x v :=
+  (Proofs.Semantics.SparcTso.PomsetFootprint.fp_buf_facts h x).1
+
+/-- Buffer entries of the effect are required: `x̄ ∈ dom τ → x̄ ∈ dom σ`. -/
+theorem FP.buf_sub {P : Pomset.{u} (Act Loc Val)} {Λ : List (Slot P)} {s : Footstep Loc Val}
+    (h : FP P Λ s) (x : Loc) : (s.2 (.buf x)).isSome → (s.1 (.buf x)).isSome :=
+  (Proofs.Semantics.SparcTso.PomsetFootprint.fp_buf_facts h x).2.1
+
+/-- Prop. 3.11 without truncated subtraction: if `σ(x̄) = v_m` and `τ(x̄) = v'_n`, then
+`m + b_x = n + g_x`, i.e. `τ[x̄] = σ[x̄] + b_x − g_x`. -/
+theorem FP.buf_count {P : Pomset.{u} (Act Loc Val)} {Λ : List (Slot P)} {s : Footstep Loc Val}
+    (h : FP P Λ s) (x : Loc) {e e' : BEntry Val} (hσ : s.1 (.buf x) = some e)
+    (hτ : s.2 (.buf x) = some e') :
+    e.count + bufWriteCount P x = e'.count + writeCount P x :=
+  (Proofs.Semantics.SparcTso.PomsetFootprint.fp_buf_facts h x).2.2 e e' hσ hτ
+
+theorem FPR.buf_dom {P : Pomset.{u} (Act Loc Val)} {S : P.E → Prop} {Λ : List (Slot P)}
+    {s : Footstep Loc Val} (h : FPR P S Λ s) (x : Loc) :
+    (s.2 (.buf x)).isSome ↔ ∃ a v, S a ∧ (P.label a = .write x v ∨ P.label a = .bufWrite x v) := by
+  obtain ⟨Λ', -, f⟩ := Proofs.Semantics.SparcTso.PomsetFootprint.fpr_to_fp h
+  rw [f.buf_dom x]
+  exact ⟨fun ⟨a, v, hv⟩ => ⟨a.1, v, a.2, hv⟩, fun ⟨a, v, ha, hv⟩ => ⟨⟨a, ha⟩, v, hv⟩⟩
+
+theorem FPR.buf_sub {P : Pomset.{u} (Act Loc Val)} {S : P.E → Prop} {Λ : List (Slot P)}
+    {s : Footstep Loc Val} (h : FPR P S Λ s) (x : Loc) :
+    (s.2 (.buf x)).isSome → (s.1 (.buf x)).isSome := by
+  obtain ⟨Λ', -, f⟩ := Proofs.Semantics.SparcTso.PomsetFootprint.fpr_to_fp h
+  exact f.buf_sub x
+
+/-- Prop. 3.11 for the sub-pomset `P↾S`. -/
+theorem FPR.buf_count {P : Pomset.{u} (Act Loc Val)} {S : P.E → Prop} {Λ : List (Slot P)}
+    {s : Footstep Loc Val} (h : FPR P S Λ s) (x : Loc) {e e' : BEntry Val}
+    (hσ : s.1 (.buf x) = some e) (hτ : s.2 (.buf x) = some e') :
+    e.count + bufWriteCount (P.induced S) x = e'.count + writeCount (P.induced S) x := by
+  obtain ⟨Λ', -, f⟩ := Proofs.Semantics.SparcTso.PomsetFootprint.fpr_to_fp h
+  exact f.buf_count x hσ hτ
+
 namespace PomsetFootprintExamples
 
 /-- `[x̄:=1, x:=1] ∈ Γ(x̄:=1 → x:=1)`. -/
@@ -336,6 +381,11 @@ theorem flush_lin : pomsetFp flushPomset [.inl (0 : Fin 2), .inl (1 : Fin 2)] =
   pomsetFp_lin (P := flushPomset) [((0 : Fin 2), []), ((1 : Fin 2), [])]
     (List.cons_ne_nil _ _) (List.pairwise_pair.2 (show (0 : ℕ) < 1 by omega))
     (fun (a : Fin 2) => by fin_cases a <;> simp) []
+
+/-- Prop. 3.11 on `x̄:=1 → x:=1`: its footstep with empty buffers forces `b_x = g_x`. -/
+theorem flush_counts : bufWriteCount flushPomset () = writeCount flushPomset () := by
+  have := flush_mem.buf_count () (e := .zero) (e' := .zero) rfl rfl
+  simpa [BEntry.count] using this
 
 /-- Prop. 3.8 on `δ ∥ δ` under `[δ, δ]`: each component sees only its own `δ`. -/
 theorem skip_par_skip :

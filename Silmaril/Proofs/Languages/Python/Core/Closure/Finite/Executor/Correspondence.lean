@@ -21,6 +21,7 @@ open Silmaril.Languages.Python.Core.Closure.Executor
     evalCallIn evalCallWith evalPreparedCall evalPreparedWith prepareArguments prepareCall invokePrepared withHeap readHeap
     callLinkedClass prepareLinkedClass initializerCaller evalClassPartWith expandClassStar evalClassWith afterClass
     evalMutationWith commitMutationWith afterMutation applyHeapUpdateWith dictionaryWith readDictionaryWith
+    preparedClassBodyInputs finishPreparedClassBody evalPreparedClassBody
     linkedHasattrOperands? linkedHasattrWith applyIteratorAction invokeImmediate invokeStockExec invokeStockExecWith stockExecTarget
     prepareExecNamespace executeStockExecText runExecStatements prepareExecStatement checkExecSource ExecNamespace
     allocateReference applyDictionaryDisplay prepareDictionaryView invokeDictionaryView applyStockSet prepareStockSet invokeStockSet
@@ -142,6 +143,28 @@ private theorem applyHeapUpdateWith_project (heap : HeapTable) (update : Class.H
     cases update.append with
     | none => rfl
     | some value => exact congrArg (EStateM.Result.ok (ε := Failure) ()) (allocate_project reached value)
+
+private theorem finishPreparedClassBody_project (heap : HeapTable) (object : Core.Module.Dictionary.Object)
+    (before after : Class.Prepared.Entries) (result : Except Failure Unit) :
+    Try.mapReached HeapTable.project (finishPreparedClassBody preparation heap object before after result) =
+      finishPreparedClassBody Preparation.ordinary heap.project object before after result := by
+  unfold finishPreparedClassBody
+  split
+  · exact withHeap_project heap _
+  · rw [← applyHeapUpdateWith_project]
+    cases applyHeapUpdateWith preparation heap ⟨⟨object.address⟩, namespaceDictionaryData after, none⟩ with
+    | error => rfl
+    | ok _ reached => exact withHeap_project reached _
+
+private theorem evalPreparedClassBody_project {layout : Layout} (globals : GlobalLookup) (frame : Frame layout)
+    (heap : HeapTable) (receiver : NameRead layout) (plan : Class.Prepared.Plan) :
+    Try.mapReached HeapTable.project (evalPreparedClassBody preparation globals frame heap receiver plan) =
+      evalPreparedClassBody Preparation.ordinary globals frame heap.project receiver plan := by
+  simp only [evalPreparedClassBody, show preparation.project heap = heap.project from rfl,
+    show Preparation.ordinary.project heap.project = heap.project from rfl]
+  split
+  · rfl
+  · split <;> exact finishPreparedClassBody_project heap _ _ _ _
 
 private theorem dictionaryWith_project (heap : HeapTable) (receiver : Value) :
     Try.mapReached HeapTable.project (dictionaryWith preparation heap receiver) =
@@ -690,6 +713,7 @@ private theorem evalWith_project {layout : Layout} (globals : GlobalLookup) (fra
     | error => rfl
     | ok _ reached => exact withHeap_project reached _
   | classObservation _ => exact withHeap_project heap _
+  | preparedClassBody receiver plan => exact evalPreparedClassBody_project globals frame heap receiver plan
   | explicitTypeNew call => exact explicitTypeNew_project globals heap frame call
   | stockTypeCall call => exact stockTypeCall_project globals heap frame call
   | localModuleRead operation =>

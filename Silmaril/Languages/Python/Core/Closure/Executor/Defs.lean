@@ -1,5 +1,6 @@
 module
 
+public import Silmaril.Languages.Python.Core.Closure.Class.Prepared.Defs
 public import Silmaril.Languages.Python.Core.Closure.ColdPackage.Defs
 public import Silmaril.Languages.Python.Core.Closure.Dispatch.Defs
 public import Silmaril.Languages.Python.Core.Closure.Iterator.Defs
@@ -85,6 +86,7 @@ structure ExplicitTypeNew (layout : Layout) where
   namespaceArg : NameRead layout
 
 inductive Operand (layout : Layout) where
+  | preparedClassBody (receiver : NameRead layout) (plan : Class.Prepared.Plan)
   | explicitTypeNew (call : ExplicitTypeNew layout)
   | stockTypeCall (call : StockTypeCall layout)
   | localModuleRead (operation : LocalModuleRead layout)
@@ -418,6 +420,33 @@ def applyHeapUpdateWith {H : Type} (ops : Preparation H) (heap : H) (update : Cl
   match ops.write heap update.cell update.value with
   | some updated => .ok () (update.append.elim updated (ops.allocate updated))
   | none => .error .unsupportedDictionaryOperand heap
+
+def preparedClassBodyInputs (globals : GlobalLookup) (heap : Heap) (frame : Frame layout)
+    (receiver : NameRead layout) : Except Failure (Core.Module.Dictionary.Object × Class.Prepared.Entries) := do
+  let .dictionary object ← receiver.evalIn globals heap frame | throw .unsupportedClass
+  let some entries := heap.namespaceDictionaryEntries? object | throw .unsupportedClass
+  unless Class.Prepared.validSpace entries do throw .unsupportedClass
+  return (object, entries)
+
+/-- Commit completed writes even when a later body read raises. There are no
+callbacks or other operations interleaving this checked scalar body. -/
+def finishPreparedClassBody {H : Type} (ops : Preparation H) (heap : H)
+    (object : Core.Module.Dictionary.Object) (before after : Class.Prepared.Entries)
+    (result : Except Failure Unit) : EStateM.Result Failure H Value :=
+  let outcome := result.map fun _ => Value.dictionary object
+  if before == after then withHeap heap outcome else
+    match applyHeapUpdateWith ops heap ⟨⟨object.address⟩, namespaceDictionaryData after, none⟩ with
+    | .error failure reached => .error failure reached
+    | .ok _ reached => withHeap reached outcome
+
+def evalPreparedClassBody {H : Type} (ops : Preparation H) (globals : GlobalLookup) (frame : Frame layout)
+    (heap : H) (receiver : NameRead layout) (plan : Class.Prepared.Plan) : EStateM.Result Failure H Value :=
+  match preparedClassBodyInputs globals (ops.project heap) frame receiver with
+  | .error failure => .error failure heap
+  | .ok (object, before) =>
+    match plan.run ((ops.project heap).lookupGlobal globals) before with
+    | .ok _ after => finishPreparedClassBody ops heap object before after (.ok ())
+    | .error failure after => finishPreparedClassBody ops heap object before after (.error failure)
 
 def dictionaryWith {H : Type} (ops : Preparation H) (heap : H) (receiver : Value) :
     EStateM.Result Failure H Value :=
@@ -1192,7 +1221,7 @@ def prepareExecStatement (heap : Heap) (object : Object) (builtinObject : Option
         | throw .unsupportedClass
       throw (.defined (Class.typeError s!"'{typeName}' object is not callable"))
     | some (.dictionary _) => throw (.defined (Class.typeError "'dict' object is not callable"))
-    | some (.linkedClass _) => throw .unsupportedClass
+    | some (.linkedClass _) | some .emptyTuple => throw .unsupportedClass
   | .assertModule name expected =>
     let some reference := lookup (Core.Text.ofString name) | throw (.defined (readError name))
     let .linkedClass definition ← heap.readNamespaceValue reference | throw .unsupportedClass
@@ -1472,7 +1501,10 @@ def ExplicitTypeNew.prepare (globals : GlobalLookup) (heap : Heap) (frame : Fram
   let .text nameText := name | throw (stockTypeArgError heap 1 "str" name)
   let members ← stockTypeBases heap (.inr bases)
   let .dictionary object := namespaceArg | throw (stockTypeArgError heap 3 "dict" namespaceArg)
-  let some entries := heap.dictionaryEntries? object | throw .unsupportedPreparedCall
+  let some entries := heap.dictionaryEntries? object |
+    match heap.namespaceDictionaryEntries? object with
+    | some entries => Class.Prepared.copyForNew heap nameText members selected entries
+    | none => throw .unsupportedPreparedCall
   let moduleKey := Core.Text.ofString "__module__"
   let some (.text moduleName) := Core.Module.Dictionary.lookup entries (.text moduleKey) |
     throw .unsupportedPreparedCall
@@ -1602,6 +1634,10 @@ def readItemIndex (heap : Heap) (receiver index : Value) : Except Failure Value 
 
 def prepareItemStore (heap : Heap) (receiver key source : Value) : Except Failure Class.HeapUpdate :=
   match receiver with
+  | .dictionary object =>
+    if (heap.dictionaryEntries? object).isSome then
+      (Class.storeItem heap receiver key source).map Class.DictionaryUpdate.heapUpdate
+    else Class.Prepared.scalarStore heap object key source
   | .flatList object => do
     let some contents := heap.listMembers? object | throw .unsupportedPreparedCall
     let position ← checkedSequenceIndex "list" key
@@ -1739,6 +1775,7 @@ def Operand.evalWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (
   | .instanceDictionary receiver => readDictionaryWith ops globals frame receiver
   | .localModuleRead operation => fun heap => operation.prepareWith ops globals frame heap
   | .classObservation operation => readHeap ops (operation.eval globals)
+  | .preparedClassBody receiver plan => fun heap => evalPreparedClassBody ops globals frame heap receiver plan
   | .explicitTypeNew call => fun heap => call.evalWith ops globals frame heap
   | .stockTypeCall call => call.evalWith ops globals frame
   | .readAttribute receiver field => readHeap ops fun heap =>
@@ -2181,6 +2218,9 @@ inductive EvaluatesIn (globals : GlobalLookup) (frame : Frame layout) :
   | classObservation (heap : Heap) (operation : Class.Observation) :
       EvaluatesIn globals frame heap (.classObservation operation)
         (withHeap heap (operation.eval globals heap))
+  | preparedClassBody (heap : Heap) (receiver : NameRead layout) (plan : Class.Prepared.Plan) :
+      EvaluatesIn globals frame heap (.preparedClassBody receiver plan)
+        (evalPreparedClassBody Preparation.ordinary globals frame heap receiver plan)
   | explicitTypeNew (heap : Heap) (call : ExplicitTypeNew layout) :
       EvaluatesIn globals frame heap (.explicitTypeNew call)
         (call.evalWith Preparation.ordinary globals frame heap)

@@ -541,7 +541,7 @@ private def moduleClassGlobals : Closure.Executor.GlobalLookup
 -- MRO metadata cannot be reused as the ancestry of a new class.
 #guard
   let definition : LinkedClass := ⟨⟨0⟩, "Bad", Core.Text.ofString "example", none, [], none,
-    some ⟨[.int, .object], .int, [.object, .int]⟩, none, none, []⟩
+    some ⟨[.int, .object], .int, [.object, .int]⟩, none, none, [], none⟩
   let (_, reached) := Closure.Heap.empty.allocate (.linkedClass definition)
   match Class.vectorBase reached (.linkedClass definition) with
   | .error .unsupportedClass => true
@@ -573,7 +573,7 @@ private def metaclassPlan (name : String) (base explicit : Option String) :
 -- A forged namespace entry cannot be skipped, even at a matching live identity.
 #guard
   let cls : LinkedClass := ⟨⟨0⟩, "M", Core.Text.ofString "example", none,
-    [("__prepare__", .int 1)], none, some Class.typeHierarchy, none, none, []⟩
+    [("__prepare__", .int 1)], none, some Class.typeHierarchy, none, none, [], none⟩
   let (_, reached) := Closure.Heap.empty.allocate (.linkedClass cls)
   match Class.requestedMetaclass reached (some (.linkedClass cls)) with
   | .error .unsupportedClass => true
@@ -781,6 +781,49 @@ example (fuel : Nat) (receiver : String) :
 
 #guard match runPrefixWith (∅ : CodeRows) directNewGlobals .stock 12 (directNewStart "absent") with
   | (_, .finished reached (.error (.nameError "absent"))) => reached.next == heap.next + 2
+  | _ => false
+
+private def preparedBridgeStart (assignments : List (String × Class.Prepared.Read)) : State :=
+  let plan := metaclassPlan "M" (some "type") none
+  let key := Class.Prepared.key
+  let input := preparation.allocate heap (.dictionaryData [(key "a", .int 7)])
+  let body : Class.Prepared.Plan := ⟨"K", 17, assignments⟩
+  let call : Closure.Executor.ExplicitTypeNew callerLayout :=
+    ⟨.global "type", .global "M", .global "name", .global "bases", .global "namespace"⟩
+  .running ⟨input, frame⟩ (.defineClass output plan (.storeGlobal "M" (.read output)
+    (.store output (.preparedClassBody (.global "namespace") body) (.ret (.explicitTypeNew call))))) []
+
+example (fuel : Nat) (assignments : List (String × Class.Prepared.Read)) :
+    let reached := runPrefixWith (∅ : CodeRows) directNewGlobals .stock fuel (preparedBridgeStart assignments)
+    (reached.1, reached.2.project) = Closure.Executor.runPrefixWith (∅ : CodeRows).project
+      directNewGlobals .stock fuel (preparedBridgeStart assignments).project :=
+  runPrefixWith_project (∅ : CodeRows) directNewGlobals .stock fuel (preparedBridgeStart assignments)
+
+#guard match runPrefixWith (∅ : CodeRows) directNewGlobals .stock 16
+    (preparedBridgeStart [("b", .name "a")]) with
+  | (_, .finished reached (.ok (.linkedClass cls))) =>
+    let lookup := Core.Module.Dictionary.namespaceLookup
+    let key := Class.Prepared.key
+    match reached.project.namespaceDictionaryEntries? ⟨heap.next⟩, cls.copiedNamespace with
+    | some original, some copied =>
+      reached.next == heap.next + 3 && cls.metaclass == some ⟨heap.next + 1⟩ &&
+        lookup original (key "__qualname__") == some (.atom (key "K")) &&
+        lookup copied.entries (key "__qualname__") == none &&
+        lookup copied.entries (key "__firstlineno__") == some (.atom (.int 17)) &&
+        lookup copied.entries (key "__static_attributes__") == some .emptyTuple &&
+        cls.attributes.lookup "b" == some (.int 7)
+    | _, _ => false
+  | _ => false
+
+#guard match runPrefixWith (∅ : CodeRows) directNewGlobals .stock 16
+    (preparedBridgeStart [("b", .name "a"), ("late", .name "absent")]) with
+  | (_, .finished reached (.error (.nameError "absent"))) =>
+    let lookup := Core.Module.Dictionary.namespaceLookup
+    let key := Class.Prepared.key
+    match reached.project.namespaceDictionaryEntries? ⟨heap.next⟩ with
+    | some entries => reached.next == heap.next + 2 && lookup entries (key "b") == some (.atom (.int 7)) &&
+        lookup entries (key "__static_attributes__") == none
+    | none => false
   | _ => false
 
 end Silmaril.Languages.Python.Core.Closure.Finite.Executor
