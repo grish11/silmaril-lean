@@ -8,7 +8,7 @@ public import Silmaril.Process.Mt.X86.Defs
 The multithreaded process model `MtStep` is parametric in its memory system. This file states,
 as `Task` definitions (not assumed anywhere), the first two facts the bridge from x86-TSO to SC
 needs; nothing here is proved. `Task.x86Acc` is proved in `Mt/X86/Acc/Thms` (`X86.x86Acc`);
-`Task.drfSc` is open.
+`Task.drfSc` is false (`Drf/Sync/Counter`: `not_drfSc`).
 
 It lives under `Process/Mt/Drf/Proc` beside the generic bridge `Silmaril.Process.Mt.Drf`
 (store-buffer machines over an abstract thread system `Drf.Sys`, with ownership certificates);
@@ -128,7 +128,7 @@ def MtCfg.ofTso {σ : Type} (C : MtCfg σ γ tso.S) : MtCfg σ γ sc.S := { C wi
 
 /-- **DRF-SC for the process model, as first stated: false.** `Drf/Sync/Counter` refutes it
 (`not_drfSc`); `Drf/Sync`'s `Task.drfScSync` adds two premises and is false too
-(`not_drfScSync`); `Task.drfScPrim` (open) adds two more. -/
+(`not_drfScSync`); `Task.drfScPrim` adds two more and is false too (`not_drfScPrim`). -/
 def Task.drfSc : Prop :=
   ∀ {γ : Type} (U : UIsa γ) (P : PrimTable γ) (base : Base γ) (C0 : MtCfg U.St γ sc.S)
     (C : MtCfg U.St γ tso.S),
