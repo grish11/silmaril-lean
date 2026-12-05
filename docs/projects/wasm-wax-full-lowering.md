@@ -692,8 +692,11 @@ dense), rests on the theories' definitions and on the differential below.
 These forms are reported as unsupported, never approximated:
 - more than 4096 configurations, a resource exit (upstream truncates its exploration
   at 4096 runs and warns);
-- a statement-level `#[if]` whose branches leave different numbers of values, or a
-  value-leaving branch without `#[else]`;
+- a statement-level `#[if]` whose branches leave stacks of different heights, or a
+  value-leaving branch without `#[else]`. Upstream accepts such a module when every
+  configuration is valid (`#[if(a)] { x; } #[if(not(a))] { 3; }` as a function's body).
+  The combined elaboration here has no single stack to continue with, so it reports
+  unsupported;
 - a module whose combined conditional lowering fails after each configuration
   type-checked (below; observed with contradictory guards).
 
