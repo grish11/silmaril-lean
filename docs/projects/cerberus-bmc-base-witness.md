@@ -14,7 +14,9 @@ Raw `rf(s,r)` holds exactly when `r` is a read and its chosen event is `s`. It i
 
 `BaseWitness.toEnv` overlays `rf`, `co`, and `loc` on the existing `ExtraInputs`-based environment; CAT computes its `rfInv` primitive by reversing raw `rf`, as in the [generic CAT lookup](https://github.com/rems-project/cerberus/blob/b3e11ea334e95359907d4abf9194f0e7fedc6c6a/backend/bmc/bmc_conc.ml#L2284-L2305). This differs from exposing the total choice for nonreads. The environment retains Preexec activity, visibility, and the five structural raw primitives. Other sets and relations (including `rfi`, `rfe`, `poLoc`, and read/write set classifications) remain caller inputs subject to the existing CAT computed cases. A caller seeking source correspondence must supply those consistently; the overlay does not validate them or call `checkPreexec` implicitly.
 
-Pointwise iff theorems characterize raw relation membership and each check; `check_iff` lifts the checks to the whole carrier. [Regressions](../../tests/cerberus/BmcBaseWitness.lean) exercise raw versus guarded edges, active reads, the directional location test, clock ties and unconditional clock constraints, and both value branches. The slice does not cover SC-clock or other common assertions, CAT validity as a whole, witness search, full Z3 modeling/extraction, or bounded Core generation.
+Pointwise iff theorems characterize raw relation membership and each check; `check_iff` lifts the checks to the whole carrier. [Regressions](../../tests/cerberus/BmcBaseWitness.lean) exercise raw versus guarded edges, active reads, the directional location test, clock ties and unconditional clock constraints, and both value branches. The slice does not cover SC-clock or other common assertions, CAT validity as a whole, witness search, full Z3 modeling/extraction, or bounded Core generation. The separate
+[finite witness-to-SMT seam](cerberus-bmc-witness-smt.md) encodes these checks
+and ordinary pinned RC11 constraints over fixed metadata.
 
 ```sh
 lake build --no-cache --wfail +Silmaril.Cerberus.Bmc.BaseWitness.Thms \
