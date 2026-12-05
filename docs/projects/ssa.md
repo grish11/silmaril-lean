@@ -2860,11 +2860,26 @@ The continuation cannot jump back to its own label.
        (`eq_abort`), by pure `letBeta` (with `abort x` pure) and
        `emptyInitial`. So `empty` is initial in the existing quotient, with no
        new rule, and the native category has finite coproducts.
-       Still needed: the premonoidal tensor with monotone whiskering; the value
-       category and Freyd functor; the type and instruction models and the
-       denotation of derivations; reflection at arbitrary contexts; and the
-       model hypotheses (coherence, shared comparisons, central unit, pure
-       primitives, smallness for the intended class).
+       Whiskering
+       ([`LetCase.Syntactic` whiskering](../../Silmaril/SSA/Isotope/LetCase/Syntactic/Whisker/Thms.lean)):
+       - left and right whiskering on the quotient homs, from `let₂`
+         destructuring and `pair`;
+       - left whiskering is a functor (`whiskerLeftHom_id`,
+         `whiskerLeftHom_comp`, by native `letBeta`, `pairEta`, `pairBeta`,
+         `bindLet`, `bindLetPair`);
+       - right whiskering preserves identities;
+       - both are monotone for substitution-closed theories (`whiskerLeft_mono`
+         is the `FreydLaws` whiskering law).
+       Still needed:
+       - right whiskering preserving composition;
+       - the unitors and associator with naturality, pentagon and triangle;
+       - centrality and braiding;
+       - the distributor;
+       - the value category and Freyd functor;
+       - the type and instruction models and the denotation of derivations;
+       - reflection at arbitrary contexts;
+       - the model hypotheses (coherence, shared comparisons, central unit,
+         pure primitives, smallness for the intended class).
     3. Conservativity of compiled refinement over LetCase refinement, which is
        native completeness relative to the Elgot subclass. This is a separate
        statement from 2: completeness for the direct distributive Freyd class
