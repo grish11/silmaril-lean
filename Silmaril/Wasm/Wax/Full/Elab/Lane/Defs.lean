@@ -159,6 +159,22 @@ def checkWith (h : Hooks) (loc : Loc) (c : Cell) (expected : IValType) : ElabM U
     | none => check loc c expected
   | _, _ => check loc c expected
 
+/-- A block's parameters (`do`, `loop`, `if`, `try_table`, legacy `try`): the arguments its statement took off the stack
+(`Elab.seqWith`), checked against the declared parameter types. The body starts with
+values of those types on its stack. -/
+def takeArgs (h : Hooks) (loc : Loc) (typ : FuncType) : ElabM (Array Cell) := do
+  if typ.params.isEmpty then return #[]
+  let args := (← get).blockArgs
+  modify fun s => { s with blockArgs := #[] }
+  unless args.size == typ.params.length do
+    fail loc "a block with parameters takes its arguments off the stack; it cannot be used as an operand"
+  let mut entry := #[]
+  for (a, p) in args.toList.zip typ.params do
+    let t ← resolveValType p.loc p.desc.2
+    checkWith h p.loc a t
+    entry := entry.push (← fresh (.valtype t))
+  return entry
+
 def markUnreachable : ElabM Unit := modify fun s => { s with reachable := false }
 
 /-- Check values against target cells (declared types are concrete). -/

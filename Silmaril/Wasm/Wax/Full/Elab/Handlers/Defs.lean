@@ -50,16 +50,23 @@ which is Wasm stack order. A `tryCatch` keeps the source entry types of each arm
   `reachable`. They take the dispatcher callback, so a handler body can contain any lane's
   instructions.
 
-## What is not implemented here
+## Running without the gc lane (isolation only)
 
-These are reported as errors, never accepted:
-* A block parameter on a `try` (`try (i32) -> i32 { … }`). Block parameters belong to the
-  control lane. Upstream reports a parameterized block in expression position.
-* Subtyping between two different declared types (`&t₁ ≤ &t₂`), and between a declared
-  non-continuation type and an abstract type, unless the wiring passes the gc lane's
-  relation as `Env.sharedRefSub`. Both need the gc lane's type table.
+In production (`Elab.configWith`) reference subtyping comes from the gc lane through
+`Hooks.refs` (`RefOps.sub`), so every reference check is decided. A configuration without
+`RefOps` and without `Env.sharedRefSub` (the lane's isolated tests) falls back to the
+lane's own relation, which decides the abstract heap types and the continuation types and
+reports subtyping between two different declared types as not elaborated (gc lane). That
+is a property of the isolated configuration, not a gap of the production pipeline.
 
-An omitted result on `try_table`, legacy `try` and the structured `try` is inferred
+**Block parameters.** A `try_table` or legacy `try` with parameters (`x; try (i32) -> i32
+{ _ + 1; } catch […]`) takes its arguments off the stack, as a parameterized `do` does
+(`Elab.seqWith`, `takeArgs`), and its body starts with them, where its holes can take
+them (`Hooks.elabSeqFrom`). A legacy handler starts with its tag's payload only. With
+parameters, omitted results mean no results: upstream does not infer them. Upstream
+rejects parameters on the structured `try` everywhere, and so does the lane.
+
+An omitted result on a parameterless `try_table`, legacy `try` and structured `try` is inferred
 (`trytable_inference`, `try_inference`, `trycatch_inference`) with the control lane's
 primitives. The label collects what branches and catches deliver, and `joinExits` joins
 those with every reachable completion: the body's, each handler's for a legacy `try`, and
@@ -311,9 +318,21 @@ def armEntry (env : Env) : TryCatchArm Loc → ElabM (List ValType)
       | none => pure []
     return if ref then payload ++ [.ref ⟨false, .exn⟩] else payload
 
-def noParams (loc : Loc) (typ : FuncType) : ElabM Unit :=
+/-- The structured `try` takes no block parameters: upstream rejects them in every
+position (it types the structured `try` as an expression). -/
+def structuredNoParams (loc : Loc) (typ : FuncType) : ElabM Unit :=
   unless typ.params.isEmpty do
-    fail loc "a `try` with block parameters is not elaborated yet (control lane)"
+    fail loc "A block, loop or if used as an expression cannot take parameters."
+
+/-- The body of a `try_table` or legacy `try` entered with its block parameters
+(`entry`, from `takeArgs`) on the stack, which its holes can take: the typed statements,
+and whether the end is reachable. The values left at a reachable end are checked against
+`results`. -/
+def elabSeqEntry (env : Env) (h : Elab.Hooks) (loc : Loc) (entry : Array Cell)
+    (results : Array IValType) (body : List (Instr Loc)) : ElabM (List TypedInstr × Bool) := do
+  let (out, stack, reach) ← h.elabSeqFrom entry none body
+  if reach then checkStack env loc stack results
+  return (out, reach)
 
 /-! ## Stack switching -/
 
@@ -562,8 +581,10 @@ def elab? (env : Env) (h : Elab.Hooks) (i : Instr Loc) : Option (ElabM TypedInst
     setReachable false
     return mk (.throwRef v') #[]
   | .tryTable label typ catches blk => some do
-    noParams loc typ
-    if typ.results.isEmpty then
+    -- Block parameters: the arguments the statement took off the stack (`takeArgs`).
+    let entry ← takeArgs h loc typ
+    -- With parameters, omitted results mean none (`(i32) { … }` is `(i32) -> ()`).
+    if typ.results.isEmpty && typ.params.isEmpty then
       -- `trytable_inference`: the result joins the reachable fall-through and every
       -- branch to the label, as an unannotated `do` does (control lane).
       let ((body, stack, reach), info) ← Elab.withLabel (label.map (·.desc)) none (elabSeqOpen h #[] blk.desc)
@@ -572,13 +593,14 @@ def elab? (env : Env) (h : Elab.Hooks) (i : Instr Loc) : Option (ElabM TypedInst
       setReachable (reach || info.taken)
       return mk (.tryTable label typ catches ⟨body, blk.loc⟩) res
     let rs ← resolveAll loc typ.results
-    let ((body, reach), taken) ← withDeclaredLabel label rs (elabSeq env h blk.loc #[] rs blk.desc)
+    let ((body, reach), taken) ← withDeclaredLabel label rs (elabSeqEntry env h blk.loc entry rs blk.desc)
     checkCatches env catches
     setReachable (reach || taken)
     return mk (.tryTable label typ catches ⟨body, blk.loc⟩) (← freshAll rs)
   | .try_ label typ blk catches catchAll => some do
-    noParams loc typ
-    if typ.results.isEmpty then
+    -- Block parameters enter the body only; each handler starts with its tag's payload.
+    let entry ← takeArgs h loc typ
+    if typ.results.isEmpty && typ.params.isEmpty then
       -- `try_inference`: the body and every handler are exits of the try.
       let (((body, catches', catchAll'), exits, out), info) ← Elab.withLabel (label.map (·.desc)) none do
         let (body, stack, reach) ← elabSeqOpen h #[] blk.desc
@@ -602,7 +624,7 @@ def elab? (env : Env) (h : Elab.Hooks) (i : Instr Loc) : Option (ElabM TypedInst
       setReachable (out || info.taken)
       return mk (.try_ label typ ⟨body, blk.loc⟩ catches' catchAll') res
     let rs ← resolveAll loc typ.results
-    let ((body, reach), taken) ← withDeclaredLabel label rs (elabSeq env h blk.loc #[] rs blk.desc)
+    let ((body, reach), taken) ← withDeclaredLabel label rs (elabSeqEntry env h blk.loc entry rs blk.desc)
     let mut out := reach || taken
     let mut catches' := #[]
     for (tag, b) in catches do
@@ -618,7 +640,7 @@ def elab? (env : Env) (h : Elab.Hooks) (i : Instr Loc) : Option (ElabM TypedInst
     setReachable out
     return mk (.try_ label typ ⟨body, blk.loc⟩ catches'.toList catchAll') (← freshAll rs)
   | .tryCatch label typ blk arms => some do
-    noParams loc typ
+    structuredNoParams loc typ
     let entries ← arms.mapM (armEntry env)
     if typ.results.isEmpty then
       -- `trycatch_inference`: the result joins every value reaching the try's end, that is

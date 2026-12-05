@@ -170,6 +170,74 @@ tag e0();
 fn h_legacy(k: i32) -> i32 { try_legacy i32 { k; } catch { myexn => { _; } _ => { 0; } } }
 ").map (·.1) == .ok "0061736d01000000010d0360017f017f60017f00600000030201000d0502000100020a0e010c00067f200007001941000b0b0028046e616d65010b010008685f6c6567616379020601000100016b0b0c0200056d7965786e01026530"
 
+/-! ## Block parameters on `try_table` and legacy `try`
+
+A `try` with parameters takes its arguments off the stack, as a parameterized `do` does.
+Its body starts with them, and its holes can take them. Fixture `params.wax` (bytes and
+the certified validator):
+* `t1`: `x; try (i32) -> i32 { _ + 1; } catch []`;
+* `t4`: a parameter rethrown as a payload, caught into an outer block;
+* `t5`: two parameters;
+* `t6`: `br 't _`, the parameter as the try's result;
+* `t7`: no results, the parameter dropped;
+* `r6`: a catch to the function's label (depth 0);
+* `r10`: an empty body, whose parameter is its result;
+* `s8`: as a statement before a hole.
+
+Fixture `params-legacy.wax` (bytes):
+* `t3` and `s7`: legacy `try` with a handler;
+* `r12`: a handler whose `_` takes the tag's payload. A handler does not see the
+  block's parameters. -/
+
+#guard compile "tag myexn(i32);
+tag e0();
+fn t1(x: i32) -> i32 { x; try (i32) -> i32 { _ + 1; } catch []; }
+fn t4(x: i32) -> i32 { 'h: do i32 { x; try (i32) -> () { throw myexn(_); } catch [myexn -> 'h]; 0; } }
+fn t5(x: i32, y: i32) -> i32 { x; y; try (i32, i32) -> i32 { _ + _; } catch []; }
+fn t6(x: i32) -> i32 { x; 't: try (i32) -> i32 { br 't _; } catch []; }
+fn t7(x: i32) { x; try (i32) { _ = _; } catch []; }
+fn r6(x: i32) -> i32 'f: { x; try (i32) -> i32 { _ + 1; } catch [myexn -> 'f]; }
+fn r10(x: i32) -> i32 { x; try (i32) -> i32 { } catch []; }
+fn s8(x: i32) -> i32 { x; try (i32) -> i32 { _ + 1; } catch []; _; }
+" == .ok ("0061736d0100000001130460017f017f60027f7f017f60017f0060000003090800000100020000000d0502000200030a65080b0020001f000041016a0b0b1200027f20001f020100000008000b41000b0b0b00200020011f01006a0b0b0a0020001f00000c000b0b090020001f02001a0b0b0e0020001f000100000041016a0b0b080020001f00000b0b0b0020001f000041016a0b0b0072046e616d65012208000274310102743402027435030274360402743705027236060372313007027338022c0800010001780101000178020200017801017903010001780401000178050100017806010001780701000178030b02010100016803010001740b0c0200056d7965786e01026530", true)
+
+#guard (compile "tag myexn(i32);
+tag e0();
+fn t3(x: i32) -> i32 { x; try_legacy (i32) -> i32 { _ + 1; } catch { e0 => { 0; } }; }
+fn s7(x: i32) -> i32 { x; try_legacy (i32) -> i32 { _ + 1; } catch { e0 => { 0; } }; _; }
+fn r12(x: i32) -> i32 { x; try_legacy (i32) -> i32 { _ + 1; } catch { myexn => { _ ; } }; }
+").map (·.1) == .ok "0061736d01000000010d0360017f017f60017f006000000304030000000d0502000100020a2c030e002000060041016a070141000b0b0e002000060041016a070141000b0b0c002000060041016a07000b0b0035046e616d65010e03000274330102733702037231320210030001000178010100017802010001780b0c0200056d7965786e01026530"
+
+/-- The bodies of `params-rejects.txt`, each rejected by upstream, with upstream's message
+where the lane reports the same one:
+* `t2`, `s1`: parameters on the structured `try`, which upstream never accepts;
+* `r1`, `r3`, `r11`: with parameters, omitted or declared results are not inferred, so a
+  leftover value remains;
+* `r4`: a parameterized `try` as an operand;
+* `r7`: an argument of the wrong type;
+* `r8`: no argument on the stack;
+* `r9`: an extra value;
+* `r13`: a hole in a handler whose tag has no payload. -/
+def paramRejects : List (String × Option String) := [
+  ("fn t2(x: i32) -> i32 { x; try (i32) -> i32 { _ + 1; } catch { e0 => { 0; } }; }", some "cannot take parameters"),
+  ("fn s1(x: i32) { x; try (i32) -> () { _ = _; } catch { e0 => { } }; }", some "cannot take parameters"),
+  ("fn r1(x: i32) -> i32 { x; try (i32) { _ + 1; } catch []; }", some "This value remains on the stack."),
+  ("fn r3(x: i32) -> i32 { x; try_legacy (i32) { _ + 1; } catch { e0 => { 0; } }; _; }", some "This value remains on the stack."),
+  ("fn r4(x: i32) -> i32 { x; let y = try (i32) -> i32 { _ + 1; } catch []; y; }", none),
+  ("fn r7(x: i64) -> i32 { x; try (i32) -> i32 { _ + 1; } catch []; }", none),
+  ("fn r8() -> i32 { try (i32) -> i32 { _ + 1; } catch []; }", some "Expecting 1 argument(s) from the stack, but there are 0."),
+  ("fn r9(x: i32) -> i32 { x; x; try (i32) -> i32 { _ + 1; } catch []; }", none),
+  ("fn r11(x: i32) -> i32 { x; try (i32) -> i32 { 1; } catch []; }", some "This value remains on the stack."),
+  ("fn r13(x: i32) -> i32 { x; try_legacy (i32) -> i32 { _ + 1; } catch { e0 => { _; } }; }", some "Expecting 1 value(s) from the stack, but there are 0.")
+]
+
+#guard paramRejects.all fun (body, msg) =>
+  match compile ("tag myexn(i32);\ntag e0();\n" ++ body) with
+  | .error m => match msg with
+    | some x => (m.splitOn x).length > 1
+    | none => true
+  | .ok _ => false
+
 -- The production registry has the handlers check mode.
 #guard Elab.config.checked.length == 3
 
