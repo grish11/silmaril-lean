@@ -618,8 +618,16 @@ def stitchedAt (src : String) (env : List (String × Bool)) : Option String := d
   (Wat.renderModule .plain (specializeText (boolAt env) t)).toOption
 def specializedAt (src : String) (env : List (String × Bool)) : Option String :=
   (compileWat { defines := env.map fun (n, b) => (n, .bool b) } .plain src.toUTF8).toOption
+-- Both sides must compile: two failures (`none == none`) are not commutation.
 def commutesAt (src : String) (env : List (String × Bool)) : Bool :=
-  stitchedAt src env == specializedAt src env
+  match stitchedAt src env, specializedAt src env with
+  | some a, some b => a == b
+  | _, _ => false
+-- Where it does not commute, both sides compiled, so the difference is real.
+def differsAt (src : String) (env : List (String × Bool)) : Bool :=
+  match stitchedAt src env, specializedAt src env with
+  | some a, some b => a != b
+  | _, _ => false
 -- A valid but different result: under `p = false` (the only configuration) the combined
 -- output types `y` as `anyref`, the `-D p=false` compile (and upstream) as `eqref`.
 def subtypeSrc : String :=
@@ -627,10 +635,10 @@ def subtypeSrc : String :=
   "#[else] { fn h() -> &?eq { null; } }\n#[export = \"f\"]\nfn f() { let y = h(); }\n"
 #guard (stitchedAt subtypeSrc [("p", false)]).map (·.splitOn "(local $y anyref)" |>.length) == some 2
 #guard (specializedAt subtypeSrc [("p", false)]).map (·.splitOn "(local $y eqref)" |>.length) == some 2
-#guard !commutesAt subtypeSrc [("p", false)] && !commutesAt subtypeSrc [("p", true)]
+#guard differsAt subtypeSrc [("p", false)] && differsAt subtypeSrc [("p", true)]
 -- Correlated siblings: the combined output does not commute under `p = false` (the
 -- then-branch's `h` types the shared `f`'s `#[else]` call as `i64`), a false rejection.
-#guard !commutesAt ownerSiblings [("p", false)] && commutesAt ownerSiblings [("p", true)]
+#guard differsAt ownerSiblings [("p", false)] && commutesAt ownerSiblings [("p", true)]
 -- Where the gate admits the output, it commutes in every configuration.
 #guard [nestedReorder].all fun src =>
   [false, true].all fun a => [false, true].all fun b => commutesAt src [("a", a), ("b", b)]

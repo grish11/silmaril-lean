@@ -894,11 +894,27 @@ These forms are reported as unsupported, never approximated:
 fixtures in `tests/wax-full/text/cond/owner/` with boolean guards. For every full
 assignment ρ, the script resolves each compiler's guarded Wax WAT under ρ (expanding
 type aliases, as `--desugar` does) and normalizes it through
-`wasm-tools parse | wasm-tools print`. It then compares the result with the module
-compiled independently with `-D ρ`.
+`wasm-tools parse | wasm-tools validate --features all | wasm-tools print`. It then
+compares the result with the module compiled independently with `-D ρ`.
+
+Every invocation is checked before it is classified:
+- each output path is cleared first, and a success must write a new output;
+- a signal from either compiler, in any run, fails the script;
+- the candidate must follow its documented contract: exit 0, or exit 1 with exactly
+  one `unsupported (…)` or `error: …` line on standard error and nothing on standard
+  output;
+- the reference must exit 0 or 128;
+- a parse, validation or print failure during normalization is a failure of its own,
+  never a difference or a commutation result;
+- without `-D`, the reference must accept every fixture outside `EXPECT_GAP`;
+- a `-D` configuration both compilers reject must be pinned in `EXPECT_BOTH_REJECT`
+  (empty now), and a stale pin fails.
+
+`scripts/test_wax_text_stitch.py` (CI `helpers`) pins this classification with fake
+compilers. The results:
 - **The reference commutes on all 30 assignments** of the thirteen fixtures it accepts
-  without `-D`: its stitched output,
-  resolved, equals its `-D` compile. `REFERENCE_NONCOMMUTING`, where a non-commuting
+  without `-D`: its stitched output, resolved, equals its `-D` compile. This is an
+  observation on these fixtures, not a property of Wax or of upstream in general. `REFERENCE_NONCOMMUTING`, where a non-commuting
   pair would be listed with its reason, is empty, and the script fails on an unlisted or
   stale entry.
 - **Wherever both accept without `-D`, the candidate's resolved stitched output equals
@@ -912,7 +928,9 @@ compiled independently with `-D ρ`.
 
 `stitch.py` cannot see a valid but different result, because the candidate refuses
 those. `Pipeline.Tests` therefore checks the combined lowering **without** the gate
-(`stitchedAt`, against `specializedAt`):
+(`stitchedAt`, against `specializedAt`). Both sides must compile for a comparison to
+count, as commuting (`commutesAt`) or as a difference (`differsAt`); two failures are
+neither:
 - For the subtype fixture under `p = false`, the resolved combined output types `y` as
   `anyref` and the `-D p=false` compile as `eqref`. The reference commutes there, so this
   is a selection that differs from upstream's and still validates.
