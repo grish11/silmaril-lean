@@ -3,7 +3,7 @@ module
 public import Silmaril.Process.Mt.Drf.Sync.Counter.Defs
 
 /-!
-# Countermodels to `Task.drfSc` and `Task.drfScSync` (proofs)
+# Countermodels to `Task.drfSc`, `Task.drfScSync` and `Task.drfScPrim` (proofs)
 
 The header is `Silmaril/Process/Mt/Drf/Sync/Counter/Thms.lean`.
 -/
@@ -808,5 +808,160 @@ theorem gx_tso : ∃ c, MtReach gx tso gxP (Base.none Nat) gxC0.toTso c ∧ c.Dr
   by_cases h : t = 1
   · subst h; simp [upd]
   · simp [upd, h, gxC0, MtCfg.toTso]
+
+/-! ## The torn plain read -/
+
+theorem readSet_ty (a : Nat) : readSet [ldEv', ldEv11] a ↔ a = 10 ∨ a = 11 := by
+  simp [readSet, ldEv', ldEv11, Event.Covers, Kind.reads]
+  constructor <;> intro h <;> omega
+
+theorem writeSet_ty (a : Nat) : ¬ writeSet [ldEv', ldEv11] a := by
+  simp [writeSet, ldEv', ldEv11, Kind.writes]
+
+theorem ty_evLocal : EvLocal ty := by
+  intro t s m g s' es m' hs n hn
+  change TyStep t s m g (.step s' (some es) m') at hs
+  cases hs with
+  | store h10 h11 =>
+    have hr : ∀ a, m.permits .write a = n.permits .write a := fun a => by
+      unfold Memory.permits; rw [hn.1]
+    refine ⟨set1 11 (set1 10 n), .store (by rw [← hr]; exact h10) (by rw [← hr]; exact h11),
+      ?_⟩
+    refine ⟨rfl, rfl, fun a ha => ?_, fun a ha => ?_, fun a ha => ?_, fun a ha => ?_⟩
+    · simp [set2_get, (writeSet_st2 a).1 ha]
+    · have : ¬ (a = 10 ∨ a = 11) := fun h => ha ((writeSet_st2 a).2 h)
+      simp only [set2_get, this, ↓reduceIte]
+    · have : ¬ (a = 10 ∨ a = 11) := fun h => ha ((writeSet_st2 a).2 h)
+      simp only [set2_get, this, ↓reduceIte]
+    · simp only [set2_get, (writeSet_st2 a).1 ha, ↓reduceIte, Option.isSome_some, and_true]
+      rcases (writeSet_st2 a).1 ha with rfl | rfl
+      · exact h10
+      · exact h11
+  | peek h10 h11 =>
+    have e10 := hn.2 10 ((readSet_ty 10).2 (.inl rfl))
+    have e11 := hn.2 11 ((readSet_ty 11).2 (.inr rfl))
+    refine ⟨n, .peek (by unfold Is1 at h10 ⊢; rw [← e10]; exact h10)
+      (by unfold Is1 at h11 ⊢; rw [← e11]; exact h11), ?_⟩
+    exact ⟨rfl, rfl, fun a ha => absurd ha (writeSet_ty a), fun _ _ => rfl, fun _ _ => rfl,
+      fun a ha => absurd ha (writeSet_ty a)⟩
+
+theorem ty_syncLocal : SyncLocal ty tyP := by
+  intro t r s m g o hs ho n _
+  change TyStep t s m g o at hs
+  cases hs <;> exact ho.elim
+
+theorem ty_primFp : PrimFp tyP := fun _ _ hp => by cases hp
+
+theorem ty_primRead : PrimRead tyP := fun _ _ hp => by cases hp
+
+theorem ty_primGhost : PrimGhost tyP := fun _ _ hp => by cases hp
+
+theorem ty_ghostFree : GhostFree ty := by
+  intro t s m g g' o hs _
+  cases g; cases g'; exact hs
+
+/-- What every SC-reachable configuration of the torn plain-read process satisfies: thread `2`
+is still at pc `0`, and address `10` holds `1` only if address `11` does. -/
+def TyInv (C : MtCfg ty.St Unit sc.S) : Prop :=
+  ∃ p1 : Nat, C.th = thf p1 0 ∧ (Is1 C.ms 10 → Is1 C.ms 11)
+
+theorem tyInv_step {C C' : MtCfg ty.St Unit sc.S} (h : TyInv C)
+    (hs : MtStep ty sc tyP (Base.none Unit) C C') : TyInv C' := by
+  obtain ⟨p1, hth, h1⟩ := h
+  cases hs with
+  | @user t r s s' es m ms' hl ht hr hs hm =>
+    change ms' = m at hm
+    subst hm
+    rw [hth] at ht
+    change TyStep t s C.ms () (.step s' es _) at hs
+    cases hs with
+    | store =>
+      obtain ⟨-, rfl⟩ | ⟨h, -⟩ := thf_eq ht
+      · cases hr
+        exact ⟨1, by rw [hth]; exact setTh_thf1 .., fun _ => is1_set1.2 (.inl rfl)⟩
+      · cases h
+    | peek h10 h11 => exact absurd (h1 h10) h11
+  | prim hl ht hr hy hs => change TyStep _ _ _ _ _ at hs; cases hs
+  | lib hl ht hr hy hs => change TyStep _ _ _ _ _ at hs; cases hs
+  | gettid hl ht hr hy hs => change TyStep _ _ _ _ _ at hs; cases hs
+  | setTid hl ht hr hy hs => change TyStep _ _ _ _ _ at hs; cases hs
+  | futexBlock hl ht hr hy hs => change TyStep _ _ _ _ _ at hs; cases hs
+  | futexAgain hl ht hr hy hs => change TyStep _ _ _ _ _ at hs; cases hs
+  | futexWake hl ht hr hy hs => change TyStep _ _ _ _ _ at hs; cases hs
+  | clone hl ht hr hy hs => change TyStep _ _ _ _ _ at hs; cases hs
+  | exitClear hl ht hr hy hs => change TyStep _ _ _ _ _ at hs; cases hs
+  | exitPlain hl ht hr hy hs => change TyStep _ _ _ _ _ at hs; cases hs
+  | exitGroup hl ht hr hy hs => change TyStep _ _ _ _ _ at hs; cases hs
+  | base hl ht hr hy hs => change TyStep _ _ _ _ _ at hs; cases hs
+  | spurious hl ht hr =>
+    rw [hth] at ht
+    obtain ⟨-, rfl⟩ | ⟨-, rfl⟩ := thf_eq ht <;> cases hr
+  | flush hf => exact hf.elim
+
+theorem tyInv_reach {C : MtCfg ty.St Unit sc.S} (h : MtReach ty sc tyP (Base.none Unit) cxC0 C) :
+    TyInv C := by
+  induction h with
+  | refl => exact ⟨0, rfl, fun h => absurd h (not_is1_m0 10)⟩
+  | tail _ hs ih => exact tyInv_step ih hs
+
+/-- In an SC-reachable configuration, only thread `1` has a next action. -/
+theorem ty_only1 {C : MtCfg ty.St Unit sc.S} (hC : MtReach ty sc tyP (Base.none Unit) cxC0 C)
+    {t : Nat} {r : TRec Nat} {s : Nat} {o : UOut Nat Unit} (ht : C.th t = some r)
+    (hr : r.st = .run s) (hs : TyStep t s C.ms () o) : t = 1 := by
+  obtain ⟨p1, hth, h1⟩ := tyInv_reach hC
+  cases hs with
+  | store => rfl
+  | peek h10 h11 => exact absurd (h1 h10) h11
+
+theorem ty_raceFree : RaceFree ty tyP (Base.none Unit) cxC0 := by
+  rintro C hC ⟨t, u, r, r', s, s', o, o', htu, ht, hr, hu, hr', hs, hs', -⟩
+  exact htu ((ty_only1 hC ht hr hs).trans (ty_only1 hC hu hr' hs').symm)
+
+theorem ty_not_sc : ¬ ∃ C, MtReach ty sc tyP (Base.none Unit) cxC0 C ∧
+    C.th 2 = some { st := .run (2 : Nat) } := by
+  rintro ⟨C, hC, h2⟩
+  obtain ⟨p1, hth, -⟩ := tyInv_reach hC
+  rw [hth] at h2
+  obtain ⟨h, -⟩ | ⟨-, h2⟩ := thf_eq h2
+  · cases h
+  · cases h2
+
+/-- Thread `2`'s plain step, seeing address `10` but not `11` hold `1`: it goes to pc `2` and
+buffers nothing. -/
+theorem tyPeek_step (C : MtCfg ty.St Unit tso.S) (hl : C.Live ty)
+    (ht : C.th 2 = some { st := .run (0 : Nat) })
+    (h10 : Is1 (tso.view C.ms 2) 10) (h11 : ¬ Is1 (tso.view C.ms 2) 11) :
+    MtStep ty tso tyP (Base.none Unit) C
+      { C with
+        th := setTh C.th 2 { st := .run (2 : Nat) }
+        ms := { C.ms with
+          buf := upd C.ms.buf 2 (C.ms.buf 2 ++ writesOf [ldEv', ldEv11] (tso.view C.ms 2)) } } :=
+  MtStep.user (C := C) (t := 2) (r := { st := .run (0 : Nat) }) (s := (0 : Nat))
+    (s' := (2 : Nat)) (es := some [ldEv', ldEv11]) (m := tso.view C.ms 2) hl ht rfl
+    (TyStep.peek h10 h11) ⟨overlay_regions _ _, by simp [barrier, ldEv', ldEv11]⟩
+
+/-- **The non-SC run**: thread `1`'s two-byte step goes to its buffer; the first byte is
+flushed; thread `2`'s plain step sees the step half done; the second byte is flushed. -/
+theorem ty_tso : ∃ c, MtReach ty tso tyP (Base.none Unit) cxC0.toTso c ∧ c.Drained ∧
+    c.th 2 = some { st := .run (2 : Nat) } := by
+  have s1 := MtStep.user (U := ty) (M := tso) (P := tyP) (base := Base.none Unit)
+    (C := cxC0.toTso) (t := 1) (r := { st := .run (0 : Nat) }) (s := (0 : Nat))
+    (s' := (1 : Nat)) (es := some [stEv, stEv']) (m := set1 11 (set1 10 m0))
+    (ms' := { cxC0.toTso.ms with
+      buf := upd cxC0.toTso.ms.buf 1
+        (cxC0.toTso.ms.buf 1 ++ writesOf [stEv, stEv'] (set1 11 (set1 10 m0))) })
+    ⟨rfl, rfl⟩ rfl rfl (TyStep.store rfl rfl) ⟨rfl, by simp [barrier, stEv, stEv']⟩
+  have s2 := (Relation.ReflTransGen.single s1).tail (MtStep.flush ⟨1, _, _, rfl, rfl⟩)
+  refine ⟨_, (s2.tail (tyPeek_step _ ⟨rfl, rfl⟩ rfl ?_ ?_)).tail
+    (MtStep.flush ⟨1, _, [], rfl, rfl⟩), fun t => ?_, rfl⟩
+  · simp [Is1, tso, overlay, upd, writesOf, stEv, stEv', set1, Kind.writes, Memory.install,
+      cxC0, MtCfg.toTso, m0, Std.ExtHashMap.getD_insert]
+  · simp [Is1, tso, overlay, upd, writesOf, stEv, stEv', set1, Kind.writes, Memory.install,
+      cxC0, MtCfg.toTso, m0, Std.ExtHashMap.getD_insert]
+  · by_cases h : t = 1
+    · subst h; simp [upd]
+    · by_cases h2 : t = 2
+      · subst h2; simp [upd, writesOf, ldEv', ldEv11, Kind.writes, cxC0, MtCfg.toTso]
+      · simp [upd, h, h2, cxC0, MtCfg.toTso]
 
 end Silmaril.Proofs.Process.Mt.Sync.Counter

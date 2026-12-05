@@ -129,6 +129,37 @@ the pomset footprint relation, on `Silmaril.Semantics.Pomset`.
   intended statement assumes every `Pᵢ` nonempty, as for the SP components the
   paper applies it to.
 
+## Decomposing footprints (Prop. 3.6)
+
+* **Relative footprints.** `FPR P S Λ s` is Def. 3.4 for the sub-pomset `P↾S`.
+  Sub-pomsets are predicates on the events of `P`, and environments are lists in
+  `Slot P`, so nested restrictions are predicates `T ⊆ S` rather than new
+  pomsets. `FPR.iff_fp` proves `FP (P↾S) Λ' s ↔ FPR P S (Λ'.map (Slot.lift S)) s`.
+  `FPR.par` also requires every event of `Λ` to lie in `S`, which always holds
+  for lists coming from `Slot (P↾S)`.
+* **The cut lemma `FPR.cut`.** A derivation may cut `P` elsewhere than the
+  given cut `T`. Cuts are nested, so the proof re-associates through the
+  intermediate cut. When the two cuts agree, the foreign writes between the two
+  halves move from one side to the other through `⟦E⟧*` (Prop. 3.6, `n = 1`).
+  Parallel splits cannot occur: a pomset with a proper cut has no proper
+  parallel split.
+* **Prop. 3.6.**
+  * `pomsetFp_cut` is the binary decomposition along any proper cut.
+  * `pomsetFp_concat_env` is the paper's statement for `n = 2` on `P₁ · P₂`,
+    which is `P₁;P₂` because `P₁` is finite whenever it has footprints.
+  * Larger `n` follows by applying `pomsetFp_cut` repeatedly.
+  * None of these needs a hypothesis `Λᵢ ∈ Γ(Pᵢ)`. Every one needs the parts to
+    be nonempty; see the correction below.
+
+## Linear pomsets (Cor. 3.7)
+
+`linFp [(λ₁,E₁),…,(λₙ,Eₙ)] = ⟦λ₁⟧ ◁ ⟦E₁⟧* ◁ ⋯ ◁ ⟦λₙ⟧ ◁ ⟦Eₙ⟧*` and
+`linEnv [(e₁,E₁),…]` is the environment `{e₁};E₁;…`. `FPR.lin` states Cor. 3.7 for
+any chain of events making up `P↾S` inside an ambient pomset, so no isomorphism
+to `Pomset.ofList` is needed. `pomsetFp_lin` is the whole-pomset form. The
+statement assumes `n ≥ 1`: for `n = 0` the pomset is `∅`, and `⟦∅⟧_{E₀} = ∅`,
+whereas the formula would give `⟦E₀⟧*`.
+
 ## Coverage
 
 Numbers follow the v4 PDF, where definitions and results of §3 share one counter:
@@ -160,7 +191,9 @@ Status: **done** (checked, no `sorry`), **next**, **open**.
 | F12a | Invariance of `⟦P⟧_Λ` and `Γ(P)` under isomorphism and under re-association (stated in the paper without proof) | `Slot.map`, `FP.iso_iff`, `pomsetFp_iso`, `Gamma.iso_iff`, `pomsetFp_seq_assoc`, `pomsetFp_par_assoc` | done |
 | F13 | Prop. 3.5: only SP pomsets have footprints; they are also finite | `Pomset.SP`, `SP.of_iso`, `SP.seq_of`, `SP.par_of`, `SP.of_pomsetFp_nonempty`, `FP.sp`, `FP.finite_events` | done |
 | F13a | Prop. 3.6 for one component: `⟦P⟧_{E₀;Λ;E₁} = ⟦E₀⟧* ◁ ⟦P⟧_Λ ◁ ⟦E₁⟧*` | `pomsetFp_env_left`, `pomsetFp_env_right`, `pomsetFp_env`; `FP.mem` | done |
-| F13b | Prop. 3.6 for `n ≥ 2` (nonempty `Pᵢ`), Cor. 3.7, Prop. 3.8 for `⟦P⟧_Λ` | — | next |
+| F13b | Prop. 3.6 along a proper cut, and for `P₁ · P₂` with nonempty operands and all environments | `FPR`, `FPR.iff_fp`, `FP.iff_fpr_top`, `FPR.cut`, `pomsetFp_cut`, `pomsetFp_concat`, `pomsetFp_concat_env`; `Iso.inducedSub`, `inducedNested`, `Slot.inLeft`/`inRight` | done |
+| F13c | Cor. 3.7: footprints of linear pomsets (`n ≥ 1`) | `linFp`, `linEnv`, `FPR.lin`, `pomsetFp_lin`, `PomsetFootprintExamples.flush_lin` | done |
+| F13d | Prop. 3.8 for `⟦P⟧_Λ` (parallel decomposition) | — | next |
 | F14a | Cor. 3.16: `τ↾Loc = β(Λ↾A_w)` for every footstep (no `Γ` hypothesis needed); the `Par` premise `τ₁ ⇑ τ₂` is derivable | `globalWrites`, `FP.final_glob`, `FP.final_eq_lookup`, `FP.compat_final`, `FP.par_of_zeta`, `globalWrites_parProj` | done |
 | F14 | Characteristic and differential; Props. 3.10, 3.11, Cor. 3.12, Lemma 3.13, Cor. 3.14, Prop. 3.15 | — | open |
 

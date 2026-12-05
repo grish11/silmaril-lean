@@ -1,6 +1,8 @@
 module
 
 public import Silmaril.Wasm.Wax.Full.Compile.Lower.Registry.Defs
+public import Silmaril.Wasm.Wax.Full.Compile.Target.Walk.Defs
+public import Silmaril.Wasm.Wax.Full.Compile.Lower.Check.Defs
 
 @[expose] public section
 
@@ -109,6 +111,10 @@ def collectEnv (fields : List (Located (ModuleField Loc))) : Except String (List
     | .func n typ sign _ _ =>
       let s ← funcSigOf types typ sign
       env := { env with functions := env.functions ++ [(n.desc, sigOf s)] }
+      -- `fundecl_typ`: an inline signature declares the type `<func:f>` (`add_type`).
+      if typ.isNone then
+        let st : SubType := ⟨.func s, none, true, none, none⟩
+        types := types ++ [(s!"<func:{n.desc}>", st)]
     | .tag n typ sign _ =>
       env := { env with tags := env.tags ++ [(n.desc, ← funcSigOf types typ sign)] }
     | .memory n a _ p sh data _ =>
@@ -152,8 +158,78 @@ where
     | .func typ _ exact => [(d.id.desc, (typ.map (·.desc)).getD s!"<func:{d.id.desc}>", exact)]
     | _ => []
 
+/-! ## Synthesized types and the declarative segment
+
+The typer names some types it creates: `<func:f>` for the type of a function declared
+with an inline signature and used as a value, and `<string>` for the default string
+array. The lowering refers to them by name. `To_wasm.module_` then emits each one that
+is referenced as an extra type definition after the module's fields (`extra_types`),
+followed by a declarative element segment listing the functions used as values inside
+function bodies (`elem_declare`). The reference compiler does not reuse a declared type
+for `<func:f>`, even an identical one: `type ft = fn(x: i32) -> i32` does not replace
+`<func:id>`. -/
+
+def heapRef : Target.HeapType TIdx → List String
+  | .type (.id n) | .exact (.id n) => [n]
+  | _ => []
+
+def valRef : TValType → List String
+  | .ref r => heapRef r.typ
+  | _ => []
+
+/-- The type names an instruction refers to (not its nested instructions). -/
+def typeRefs : TInstr → List String
+  | .callRef (.id t) | .returnCallRef (.id t) => [t]
+  | .callIndirect _ (some (.id t), _) | .returnCallIndirect _ (some (.id t), _) => [t]
+  | .refNull h => heapRef h
+  | .refTest r | .refCast r | .refCastDescEq r => heapRef r.typ
+  | .brOnCast _ a b | .brOnCastFail _ a b | .brOnCastDescEq _ a b | .brOnCastDescEqFail _ a b =>
+    heapRef a.typ ++ heapRef b.typ
+  | .structNew (.id t) | .structNewDefault (.id t) | .structNewDesc (.id t)
+  | .structNewDefaultDesc (.id t) | .structGet _ (.id t) _ | .structSet (.id t) _
+  | .arrayNew (.id t) | .arrayNewDefault (.id t) | .arrayNewFixed (.id t) _
+  | .arrayNewData (.id t) _ | .arrayNewElem (.id t) _ | .arrayGet _ (.id t) | .arraySet (.id t)
+  | .arrayFill (.id t) | .arrayInitData (.id t) _ | .arrayInitElem (.id t) _
+  | .contNew (.id t) | .refGetDesc (.id t) => [t]
+  | .arrayCopy (.id a) (.id b) | .contBind (.id a) (.id b) => [a, b]
+  | .select (some ts) => ts.flatMap valRef
+  | .block _ (some (.typeUse (some (.id t), _))) _ | .loop _ (some (.typeUse (some (.id t), _))) _
+  | .if _ (some (.typeUse (some (.id t), _))) _ _ => [t]
+  | _ => []
+
+/-- The instructions of a text field's bodies and initializers. -/
+def fieldInstrs : Text.ModuleField → List TInstr
+  | .func _ _ _ body _ _ => preorderList body
+  | .global _ _ init _ => preorderList init
+  | _ => []
+
+/-- `ref.func` targets in a list of instructions. -/
+def refFuncs (is : List TInstr) : List String :=
+  is.filterMap fun | .refFunc (.id f) => some f | _ => none
+
+/-- `extra_types` and `elem_declare` for the lowered fields. `sigs` gives each function
+declared with an inline signature. -/
+def synthesizedFields (remap : String → String) (sigs : List (String × FuncType))
+    (fields : List Text.ModuleField) : List Text.ModuleField :=
+  let insns := fields.flatMap fieldInstrs
+  let referenced := (insns.flatMap typeRefs).eraseDups
+  let extra := referenced.filterMap fun n =>
+    if !n.startsWith "<func:" then none else
+    let f := ((n.drop 6).dropEnd 1).toString
+    (sigs.lookup f).map fun sg =>
+      Text.ModuleField.types #[(some n, { typ := .func (funcType remap sg), supertype := none, final := true })]
+  -- `elem_declare`: functions used as values inside functions and not outside.
+  let inFuncs := (fields.flatMap fun | .func _ _ _ b _ _ => refFuncs (preorderList b) | _ => []).eraseDups
+  let outside := fields.flatMap fun | .global _ _ init _ => refFuncs (preorderList init) | _ => []
+  let declared := inFuncs.filter (!outside.contains ·)
+  let elem : List Text.ModuleField :=
+    if declared.isEmpty then [] else
+      [.elem none ⟨false, .func⟩ (declared.map fun f => [.refFunc (.id f)]) .declare]
+  extra ++ elem
+
 /-- `module_`: elaborate and lower a whole module. -/
 def lowerModule (m : Module Loc) (opts : ModuleOptions := {}) : Except String Text.Module := do
+  Check.checkModule m
   let (types, env0) ← collectEnv m
   let cfg := configFor (funcRefsOf m)
   let remap : String → String := id
@@ -181,6 +257,8 @@ def lowerModule (m : Module Loc) (opts : ModuleOptions := {}) : Except String Te
           | some t => do let it ← resolveValType f.loc t; checkWith (mkHooks cfg) f.loc c it; pure it
           | none => resolveOmitted f.loc c
         let store := (← get).store
+        if let .error e := Check.constant ⟨store, {}⟩ (env.globals.map fun (g, m, _) => (g, m)) i' then
+          fail f.loc e
         match ((lowerWith Lower.lanes i').run ⟨store, {}⟩).run {} with
         | .ok (code, _) => pure ((typ.getD ity.toValType), code)
         | .error e => fail f.loc e
@@ -225,6 +303,10 @@ def lowerModule (m : Module Loc) (opts : ModuleOptions := {}) : Except String Te
     | .data .. | .elem .. => throw "data and element segments are not lowered yet (module lane)"
     | .table .. => throw "tables are not lowered yet (module lane)"
     | .conditional .. => throw "conditional fields are not lowered yet (module lane)"
+  let sigs := m.filterMap fun f => match f.desc with
+    | .func n none (some sg) _ _ => some (n.desc, sg)
+    | _ => none
+  out := out ++ synthesizedFields remap sigs out
   return { name, fields := (← featureAnnotations m) ++ reorderImports out }
 
 end Silmaril.Wasm.Wax.Full.Lower

@@ -135,7 +135,7 @@ private theorem expand_positional_total (value : Option Value) (state : State) :
     | stringElems bytes =>
       have ran := (cursorCollects_iff_collect (.stringElems bytes 0) _).mpr rfl
       exact ⟨_, .stringElems ran, .stringElems ran, rfl⟩
-    | scalar _ | function _ | builtin _ | string _ | rawString _ =>
+    | scalar _ | function _ | builtin _ | string _ | rawString _ | set _ =>
       obtain ⟨source, native⟩ := invalid (by simp [Builtins.IsCollection])
       exact ⟨_, source, native, rfl⟩
 

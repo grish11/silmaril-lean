@@ -8,14 +8,15 @@ public import Silmaril.Wasm.Wax.Full.Elab.Lane.Defs
 
 `type_block_construct` and `type_branch` of `src/lib-wax/typing.ml`
 (commit `a7cd5b177c3b0a4bfcc9b492e4cc2fca5a280047`). This lane covers `do` blocks,
-`loop`, `if`, `while`, `br`, `br_if` to a label without values, `return`,
+`loop`, `if`, `while`, `br`, `br_if` (with or without values), `return`,
 `unreachable` and `?:`.
 
 * Omitted block results are inferred by joining the reachable fall-through with the
   values of branches to the label.
 * After a branch, `return` or `unreachable` the stack is polymorphic, and the
   end-of-block check is skipped.
-* Block parameters and `br_if` with values need stack holes, and are reported.
+* Block parameters need stack holes, and are reported. `br_if` with values delivers all
+  but the last value (its condition) and leaves them on the stack when not taken.
 * `br_table`, `dispatch` and `match` are declined; they are still open.
 -/
 
@@ -67,10 +68,15 @@ def elabLane (h : Hooks) (i : Instr Loc) : ElabM (Option TypedInstr) := do
     markUnreachable
     return some <| mk (.br l v') #[]
   | .brIf l c => do
+    -- `br_if 'l (v₁, …, cond)`: the last value is the condition; the others are
+    -- delivered to the label and, when the branch is not taken, stay on the stack.
     let c' ← h.elabInstr c
-    checkWith h c.info (← one c') i32
-    deliver h loc l #[]
-    return some <| mk (.brIf l c') #[]
+    let cells := c'.info.cells
+    let some cond := cells.back? | fail c.info "br_if needs a condition"
+    checkWith h c.info cond i32
+    let vals := cells.pop
+    deliver h loc l vals
+    return some <| mk (.brIf l c') vals
   | .select c a b => do
     let a' ← h.elabInstr a
     let b' ← h.elabInstr b
