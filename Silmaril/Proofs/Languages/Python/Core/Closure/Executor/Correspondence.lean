@@ -518,7 +518,7 @@ theorem advance_of_step {builder : Class.Builder} {source target : State} {label
   | receive destination wrote => simp [advanceWith, destination, store_eq wrote]
   | receiveDiscard destination => simp [advanceWith, destination]
   | receiveReturn continuation => simp [advanceWith, continuation]
-  | receiveInitializer destination => simp [advanceWith, destination]
+  | receiveInitializer destination | receiveIntNew destination => simp [advanceWith, destination]
   | receiveError heap caller stack error => rfl
 
 theorem step_of_advance {builder : Class.Builder} {source : State} {transition : Transition}
@@ -677,6 +677,10 @@ theorem step_of_advance {builder : Class.Builder} {source : State} {transition :
           simp only [advanceWith, continuation, Option.some.injEq] at advanced
           subst transition
           exact .receiveInitializer continuation
+        | intNew destination =>
+          simp only [advanceWith, continuation, Option.some.injEq] at advanced
+          subst transition
+          exact .receiveIntNew continuation
     | error error =>
       simp only [advanceWith, Option.some.injEq] at advanced
       subst transition

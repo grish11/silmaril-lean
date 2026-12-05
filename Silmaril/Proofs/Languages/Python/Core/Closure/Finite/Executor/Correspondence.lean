@@ -19,7 +19,8 @@ open Silmaril.Languages.Python.Core.Closure.Finite.Executor
 open Silmaril.Languages.Python.Core.Closure.Executor
   (Continuation Event GlobalLookup MetadataFailure MetadataField Stack Operand NameRead PreparedArgument Preparation LocalModuleRead loadedLocalModule? coldLoad
     evalCallIn evalCallWith evalPreparedCall evalPreparedWith prepareArguments prepareCall invokePrepared withHeap readHeap
-    callLinkedClass prepareLinkedClass initializerCaller evalClassPartWith expandClassStar evalClassWith afterClass
+    callLinkedClass prepareLinkedClass initializerCaller prepareIntNew intNewCaller finishIntNew
+    evalClassPartWith expandClassStar evalClassWith afterClass
     evalMutationWith commitMutationWith afterMutation applyHeapUpdateWith dictionaryWith readDictionaryWith
     preparedClassBodyInputs finishPreparedClassBody evalPreparedClassBody
     linkedHasattrOperands? linkedHasattrWith applyIteratorAction invokeImmediate invokeStockExec invokeStockExecWith stockExecTarget
@@ -33,6 +34,7 @@ open Silmaril.Languages.Python.Core.Closure.Executor renaming advanceWith → co
   fail → coreFail, failDispatch → coreFailDispatch, failMetadata → coreFailMetadata, resumeStore → coreResumeStore,
   enter → coreEnter, runPrefixIn → coreRunPrefix, runPrefixWith → coreRunPrefixWith, stepIn_iff → coreStepIff,
   callStockObject → coreCallStockObject, invokeNative → coreInvokeNative, receiveInitializer → coreReceiveInitializer,
+  receiveIntNew → coreReceiveIntNew,
   afterTry → coreAfterTry, tryOperations → coreTryOperations,
   State → CoreState, Body → CoreBody
 open Semantics.Operational
@@ -941,25 +943,40 @@ private theorem invokeNative_project (rows : CodeRows) (heap : HeapTable) (calle
   cases native with
   | stockObject => exact callStockObject_project heap caller stack arguments.length
   | linkedClass definition =>
-    rw [invokeNative, coreInvokeNative, ← prepareLinkedClass_project]
-    cases prepareLinkedClass preparation heap definition arguments.length true with
-    | error failure reached => exact fail_project reached stack failure
-    | ok result reached =>
-      obtain ⟨instanceValue, init⟩ := result
-      cases init with
-      | none => rfl
+    simp only [invokeNative, coreInvokeNative]
+    cases prepareIntNew rows.project heap.project definition arguments.length with
+    | error failure => exact fail_project heap stack failure
+    | ok allocate =>
+      cases allocate with
       | some fn =>
-        let callee := Value.function fn
-        let operands := Value.linkedInstance instanceValue :: arguments
-        let saved := initializerCaller caller instanceValue
-        change Transition.project (match Dispatch.dispatch rows callee operands reached saved stack with
-          | .ok active => (some (Event.enter callee), enter active)
-          | .error failure => failDispatch reached stack failure) = _
-        simp only [Try.mapReached]
-        rw [← Dispatch.dispatch_project rows callee operands reached saved stack]
-        cases Dispatch.dispatch rows callee operands reached saved stack with
+        simp only []
+        rw [← Dispatch.dispatch_project rows (.function fn) (.linkedClass definition :: arguments)
+          heap (intNewCaller caller) stack]
+        cases Dispatch.dispatch rows (.function fn) (.linkedClass definition :: arguments)
+            heap (intNewCaller caller) stack with
         | ok => rfl
-        | error failure => exact failDispatch_project reached stack failure
+        | error failure => exact failDispatch_project heap stack failure
+      | none =>
+        simp only []
+        rw [← prepareLinkedClass_project]
+        cases prepareLinkedClass preparation heap definition arguments.length true with
+        | error failure reached => exact fail_project reached stack failure
+        | ok result reached =>
+          obtain ⟨instanceValue, init⟩ := result
+          cases init with
+          | none => rfl
+          | some fn =>
+            let callee := Value.function fn
+            let operands := Value.linkedInstance instanceValue :: arguments
+            let saved := initializerCaller caller instanceValue
+            change Transition.project (match Dispatch.dispatch rows callee operands reached saved stack with
+              | .ok active => (some (Event.enter callee), enter active)
+              | .error failure => failDispatch reached stack failure) = _
+            simp only [Try.mapReached]
+            rw [← Dispatch.dispatch_project rows callee operands reached saved stack]
+            cases Dispatch.dispatch rows callee operands reached saved stack with
+            | ok => rfl
+            | error failure => exact failDispatch_project reached stack failure
   | linkedInstance instanceValue =>
     simp only [invokeNative, coreInvokeNative]
     cases Class.instanceCall heap.project instanceValue with
@@ -1113,6 +1130,11 @@ theorem advanceWith_project (rows : CodeRows) (globals : GlobalLookup) (builder 
           simp only [advanceWith, coreAdvanceWith, State.project, continuation, Option.map_some,
             receiveInitializer, coreReceiveInitializer]
           cases Class.finishInitializer heap.project instanceValue value with
+          | ok => rfl
+          | error failure => exact congrArg some (fail_project heap stack failure)
+        | intNew destination =>
+          simp only [advanceWith, coreAdvanceWith, State.project, continuation, Option.map_some, coreReceiveIntNew]
+          cases finishIntNew value with
           | ok => rfl
           | error failure => exact congrArg some (fail_project heap stack failure)
     | error failure => rfl

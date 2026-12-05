@@ -1549,9 +1549,37 @@ Unchanged `testclasses9.py` runs with a stock builder and `TypeError`
 binding. Its initializer returns an integer; the existing initializer
 check raises `TypeError: __init__() should return None, not 'int'`. The
 allocated instance and its dictionary survive in the modeled heap,
-without publishing the call's destination. `testclasses7.py` and
-`testclasses8.py` require `int` subclasses whose `__new__` returns a
-non-instance and thereby skips `__init__`.
+without publishing the call's destination.
+
+### Direct `int` subclasses returning an exact stock integer
+
+A separate retained-hook route checks the live stock `int` base, the
+stock `type` metaclass, and exactly two undecorated fixed-positional
+functions, `__new__` and `__init__`, with one to five parameters each.
+The existing metaclass route still requires its own fixed arities and
+lookup guards. A checked call resolves the original class and unwraps its
+owner's own `staticmethod`; the executor prepends that class once to the
+reached arguments. It does not allocate an integer-subclass instance.
+After a successful exact builtin integer return, the original call
+receives that value without an init lookup: a builtin `int` is not an
+instance of its proper subclass. A failed allocator keeps reached effects
+and does not publish a construction result. The Ordinary/Finite step and
+prefix projection includes both dispatch and return settlement.
+
+Unchanged `testclasses8.py` completes with stock bindings. Plain
+linked-instance `receiver.__class__ is name` compares checked class
+identities without admitting a general attribute/descriptor protocol. A
+return may have a dead suffix of assertions only, after checking the
+whole source scope; those assertions cannot execute after the return.
+Defaults, collectors, general argument binding, native allocation, and
+results outside the exact-integer profile are refused. In particular
+`testclasses7.py` still needs a floating-point return and exact `float`
+class observation. `testclasses5.py` and `testclasses6.py` remain outside
+the local variadic/class and stock `types`/cell profiles.
+
+`python3.13 -IB scripts/check-python-int-new-return.py <corpus> <output>`
+compares the unchanged pin and success, failure, and refusal controls
+against CPython 3.13.5.
 
 ### Direct no-hook `type` subclasses
 

@@ -34,6 +34,7 @@ inductive Expr (layout : Core.Closure.Layout) where
   | read (slot : Slot layout)
   | globalName (name : Name)
   | readStockClass (receiver : Expr layout)
+  | classIs (receiver expected : Expr layout)
   | instanceDictionary (receiver : Expr layout)
   | readAttribute (receiver : Expr layout) (field : Name)
   | explicitTypeNew (receiver subtype name bases namespaceArg : Expr layout)
@@ -96,6 +97,10 @@ mutual
         ExprTranslation scope (.name name) (.globalName name)
     | readStockClass {name receiver} (read : ExprTranslation scope (.name name) receiver) :
         ExprTranslation scope (.attribute (.name name) "__class__") (.readStockClass receiver)
+    | classIs {name expected receiver target} (read : ExprTranslation scope (.name name) receiver)
+        (rhs : ExprTranslation scope (.name expected) target) :
+        ExprTranslation scope (.comparison (.attribute (.name name) "__class__") [(.is_, .name expected)])
+          (.classIs receiver target)
     | instanceDictionary {name receiver} (read : ExprTranslation scope (.name name) receiver) :
         ExprTranslation scope (.attribute (.name name) "__dict__") (.instanceDictionary receiver)
     | explicitTypeNew {r m n b s receiver subtype name bases namespaceArg}
@@ -224,6 +229,10 @@ mutual
         let receiver ← lowerExprWith scope allowGlobals (.name name)
         return ⟨.readAttribute receiver.val field, .readAttribute receiver.property ordinary⟩
       else throw .expressionShape
+    | .comparison (.attribute (.name name) "__class__") [(.is_, .name expected)] => do
+      let receiver ← lowerExprWith scope allowGlobals (.name name)
+      let rhs ← lowerExprWith scope allowGlobals (.name expected)
+      return ⟨.classIs receiver.val rhs.val, .classIs receiver.property rhs.property⟩
     | .comparison (.name left) [(.ne, .name right)] => do
       let lhs ← lowerExprWith scope allowGlobals (.name left)
       let rhs ← lowerExprWith scope allowGlobals (.name right)
@@ -719,12 +728,16 @@ def mutation? (scope : Scope) (allowGlobals : Bool) :
     return .deleteItem receiver key
   | _ => none
 
+def deadAssertion : Source.Stmt → Bool
+  | .assert_ _ none => true
+  | _ => false
+
 inductive Translation : (tree : ScopeTree) → Nat → List Source.Stmt →
     Code (frameLayout tree.scope) → Prop where
-  | ret {tree index source target} (ordinary : tree.scope.context.containsYield = false)
-      (complete : index = tree.children.length)
+  | ret {tree index source target rest} (ordinary : tree.scope.context.containsYield = false)
+      (complete : index = tree.children.length) (unreachable : rest.all deadAssertion = true)
       (value : ExprTranslation tree.scope source target) :
-      Translation tree index [.return_ (some source)] (.ret target)
+      Translation tree index (.return_ (some source) :: rest) (.ret target)
   | fallthrough {tree index} (ordinary : tree.scope.context.containsYield = false)
       (complete : index = tree.children.length) :
       Translation tree index [] (.ret .none)
@@ -867,7 +880,15 @@ private def lowerOrdinaryBody (tree : ScopeTree) (allowGlobals : Bool)
         else throw (.scopeTree path)
     else if complete : childIndex = tree.children.length then
       let target ← lowerReturnExpr tree.scope allowGlobals value
-      return ⟨.ret target.val, .ret ordinary complete target.property⟩
+      return ⟨.ret target.val, .ret ordinary complete rfl target.property⟩
+    else throw (.scopeTree tree.scope.context.path)
+  | .return_ (some value) :: rest => do
+    -- The scope tree still accounts for the entire source, including dead reads.
+    if complete : childIndex = tree.children.length then
+      if unreachable : rest.all deadAssertion = true then
+        let target ← lowerReturnExpr tree.scope allowGlobals value
+        return ⟨.ret target.val, .ret ordinary complete unreachable target.property⟩
+      else throw .bodyShape
     else throw (.scopeTree tree.scope.context.path)
   | .assert_ (.boolean value) none :: rest => do
     let tail ← lowerOrdinaryBody tree allowGlobals ordinary childIndex rest

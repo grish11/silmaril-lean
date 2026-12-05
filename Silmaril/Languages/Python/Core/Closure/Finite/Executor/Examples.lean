@@ -719,8 +719,8 @@ example (fuel : Nat) (bases kwargs : Value) :
 private def retainedHooks (late : Class.Assignments callerLayout) : State :=
   let plan := { metaclassPlan "C" (some "type") none with
     assignments := [("x", .literal (.int 4))]
-    hooks := [⟨.prepare, prepareRef, some "kwargs", [("y", .namespaceName "x")], ["name", "bases"]⟩,
-      ⟨.allocate, ⟨1, ⟨5, 0, 0⟩⟩, some "kwargs", late, []⟩] }
+    hooks := [⟨.prepare, prepareRef, some "kwargs", [("y", .namespaceName "x")], ["name", "bases"], false, true⟩,
+      ⟨.allocate, ⟨1, ⟨5, 0, 0⟩⟩, some "kwargs", late, [], false, true⟩] }
   .running ⟨heap, frame⟩ (.defineClass output plan (.storeGlobal "C" (.read output) (.ret (.read output)))) []
 
 example (fuel : Nat) (late : Class.Assignments callerLayout) :
@@ -754,7 +754,7 @@ private def directNewGlobals : Closure.Executor.GlobalLookup
 
 private def directNewStart (receiver : String) : State :=
   let plan := { metaclassPlan "M" (some "type") none with
-    hooks := [⟨.allocate, prepareRef, none, [], []⟩, ⟨.initialize, prepareRef, none, [], []⟩] }
+    hooks := [⟨.allocate, prepareRef, none, [], [], false, true⟩, ⟨.initialize, prepareRef, none, [], [], false, true⟩] }
   let key (s : String) : Core.Module.Dictionary.Atom := .text (Core.Text.ofString s)
   let input := preparation.allocate heap (.dictionaryData
     [(key "__module__", key "from_input"), (key "a", .int 7)])
@@ -833,7 +833,7 @@ private def classPrepareRows : CodeRows := (∅ : CodeRows).insert prepareRef.ke
 
 private def classPrepareMeta : State :=
   let plan := { metaclassPlan "M" (some "type") none with
-    hooks := [⟨.prepare, prepareRef, some "kwargs", [], ["name", "bases"]⟩] }
+    hooks := [⟨.prepare, prepareRef, some "kwargs", [], ["name", "bases"], false, true⟩] }
   .running ⟨heap, frame⟩ (.defineClass output plan (.storeGlobal "M" (.read output) (.ret (.literal .none)))) []
 
 private def classPrepareHeader (keyword : String) : Closure.Executor.ClassPrepare.Header callerLayout :=
@@ -866,7 +866,7 @@ private def classNewRows : CodeRows := (∅ : CodeRows).insert classNewRef.key
 
 private def classNewMeta : State :=
   let plan := { metaclassPlan "M" (some "type") none with
-    hooks := [⟨.allocate, classNewRef, none, [], ["cls", "name", "bases", "space"]⟩] }
+    hooks := [⟨.allocate, classNewRef, none, [], ["cls", "name", "bases", "space"], false, true⟩] }
   let before := preparation.allocate heap (.dictionaryData [])
   .running ⟨before, frame⟩ (.defineClass output plan (.ret (.read output))) []
 
@@ -897,7 +897,7 @@ private def classInitRows : CodeRows := (∅ : CodeRows).insert classNewRef.key
 
 private def classInitStart : State :=
   let plan := { metaclassPlan "M" (some "type") none with
-    hooks := [⟨.initialize, classNewRef, none, [], []⟩] }
+    hooks := [⟨.initialize, classNewRef, none, [], [], false, true⟩] }
   let key := Class.Prepared.key
   let before := preparation.allocate heap (.dictionaryData [(key "__module__", key "fixture")])
   let call : Closure.Executor.ExplicitTypeNew callerLayout :=

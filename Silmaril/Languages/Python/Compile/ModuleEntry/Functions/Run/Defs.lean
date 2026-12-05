@@ -357,7 +357,8 @@ def linkHooks (tree : Source.ScopeTree) (first : Nat) : List ModuleClass.HookBod
       ⟨hook.frameLayout, { parameters := hook.formals, body := linked.code }⟩
     let block : Compile.Closure.Link.Block := ⟨hook.path, entry⟩
     let (tail, blocks) := linkHooks tree (first + 1 + linked.children.length) rest
-    (⟨hook.kind, ⟨first, hook.frameLayout⟩, hook.keywordCollector, hook.after, hook.keywordFormals⟩ :: tail,
+    (⟨hook.kind, ⟨first, hook.frameLayout⟩, hook.keywordCollector, hook.after, hook.keywordFormals,
+        hook.intSubclass, hook.metaclass⟩ :: tail,
       ((block.withFreeVars tree).withCellVars tree).withCodeNames tree :: (linked.children ++ blocks))
 
 def lowerInstructions {scope : Scope} (tree : Source.ScopeTree) (next : Nat) (actions : List (Functions.Action scope))

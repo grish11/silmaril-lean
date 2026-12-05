@@ -46,6 +46,8 @@ structure HookStep (layout : Layout) where
   keywordCollector : Option String
   after : Assignments layout
   keywordFormals : List String := []
+  intSubclass : Bool := false
+  metaclass : Bool := true
 
 structure Plan (layout : Layout) (operand : Type) where
   name : String
@@ -175,6 +177,14 @@ def instanceParts (heap : Heap) (instanceValue : LinkedInstance) :
   | some object =>
     let some entries := heap.dictionaryEntries? object | throw .unsupportedClass
     return (definition, dictionary, entries)
+
+def readStockClass (heap : Heap) : Value → Except Failure Value
+  | .linkedInstance instanceValue => do
+    let (definition, _, _) ← instanceParts heap instanceValue
+    unless definition.hierarchy.isNone && definition.metaclass.isNone && definition.hooks.isEmpty do
+      throw .unsupportedStockClassReceiver
+    return .linkedClass definition
+  | value => value.readStockClass heap
 
 def attributeKey (name : String) : Core.Module.Dictionary.Atom :=
   .text (Core.Text.ofString name)
@@ -459,7 +469,7 @@ def installHook (owner : CellId) : HookKind × RetainedFunction → HookBinding
 /-- Stock type construction replaces raw `__new__` with the owner's
 staticmethod wrapper after the body. The other bindings remain ordinary. -/
 def buildHooks {layout : Layout} {α : Type} (globals : String → Option Value) (heap : Heap)
-    (frame : Frame layout) (plan : Plan layout α) : Except Failure LinkedClass := do
+    (frame : Frame layout) (plan : Plan layout α) (intSubclass : Bool := false) : Except Failure LinkedClass := do
   unless plan.method.isNone && plan.prepareKeywords.isNone &&
       decide ((plan.hooks.map HookStep.kind).Nodup) &&
       plan.assignments.all (fun (name, _) => !reserved name) do throw .unsupportedClass
@@ -469,7 +479,8 @@ def buildHooks {layout : Layout} {α : Type} (globals : String → Option Value)
   let (fields, raw) ← retainHooks globals heap frame plan.hooks before
   let owner : CellId := ⟨heap.next⟩
   let installed := raw.map (installHook owner)
-  let (hierarchy, _) ← settleHierarchy heap typeBase []
+  let base : BaseInfo := if intSubclass then ⟨.int, .int, [.int, .object]⟩ else typeBase
+  let (hierarchy, _) ← settleHierarchy heap base []
   return ⟨owner, plan.name, moduleName, none, fields, none, some hierarchy, none, none, installed, none⟩
 
 def needsMetaclassSelection : Value → Bool
@@ -482,7 +493,14 @@ def buildFromBases {layout : Layout} {α : Type} (globals : String → Option Va
     (explicit : Option Value := none) : Except Failure LinkedClass :=
   if !plan.hooks.isEmpty then
     match bases, explicit with
-    | [.stockTypeClass], none => buildHooks globals heap frame plan
+    | [.stockTypeClass], none =>
+      if plan.hooks.all (·.metaclass) then buildHooks globals heap frame plan else .error .unsupportedClass
+    | [.stockBuiltin .int], none =>
+      let kinds := plan.hooks.map HookStep.kind
+      if plan.hooks.all (fun hook => hook.intSubclass && hook.keywordCollector.isNone) &&
+          kinds.length == 2 && kinds.contains .allocate && kinds.contains .initialize then
+        buildHooks globals heap frame plan true
+      else .error .unsupportedClass
     | _, _ => .error .unsupportedClass
   else if explicit.isSome || bases.any needsMetaclassSelection || plan.method.any (fun (method, _) =>
       method.name == "__prepare__") || plan.prepareKeywords.isSome then
@@ -799,6 +817,24 @@ def lookupAttribute (heap : Heap) (receiver : LinkedInstance) (field : Core.Text
 def lookupMethod (heap : Heap) (definition : LinkedClass) (name : String) :
     Except Failure (Option Function) :=
   lookupMember heap (fun cls => (cls.method.filter (·.1 == name)).map Prod.snd) heap.next definition
+
+/-- Only an exact direct stock-int subclass with the retained allocation/init
+pair may use the bounded foreign-result call path. Never infer a native
+integer layout from the stored method names alone. -/
+def intAllocator? (heap : Heap) (receiver : LinkedClass) : Except Failure (Option Function) := do
+  unless (receiver.hierarchy.map (·.bases)) == some [.int] && !receiver.hooks.isEmpty do return none
+  let some live := Heap.liveClassDefinition heap receiver | throw .unsupportedClass
+  unless live.base.isNone && live.method.isNone && live.metaclass.isNone && live.prepareKeywords.isNone &&
+      live.copiedNamespace.isNone && live.hierarchy == some ⟨[.int], .int, [.int, .object]⟩ do
+    throw .unsupportedClass
+  let [allocate] := live.hooks.filter (·.kind == .allocate) | throw .unsupportedClass
+  let .staticNew new := allocate | throw .unsupportedClass
+  let [.initialize init] := live.hooks.filter (·.kind == .initialize) | throw .unsupportedClass
+  unless live.hooks.length == 2 && new.owner == live.identity &&
+      new.wrapped.keywordCollector.isNone && init.keywordCollector.isNone &&
+      new.wrapped.function.code.layout.captures == 0 && init.function.code.layout.captures == 0 do
+    throw .unsupportedClass
+  return some new.wrapped.function
 
 def initializer (heap : Heap) (definition : LinkedClass) : Except Failure (Option Function) :=
   if Heap.liveClass heap definition then lookupMethod heap definition "__init__"

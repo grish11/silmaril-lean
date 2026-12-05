@@ -39,6 +39,9 @@ inductive OperandTranslation {layout : Layout} : Body.Expr layout → Operand la
   | globalName (name : Source.Name) : OperandTranslation (.globalName name) (.readGlobal name)
   | readStockClass {source receiver} (read : NameReadTranslation source receiver) :
       OperandTranslation (.readStockClass source) (.readStockClass receiver)
+  | classIs {source expected receiver target} (read : NameReadTranslation source receiver)
+      (rhs : NameReadTranslation expected target) :
+      OperandTranslation (.classIs source expected) (.stockEquality false (.readStockClass receiver) target.operand)
   | instanceDictionary {source receiver} (read : NameReadTranslation source receiver) :
       OperandTranslation (.instanceDictionary source) (.instanceDictionary receiver)
   | readAttribute {source receiver field} (read : NameReadTranslation source receiver) :
@@ -88,6 +91,10 @@ def operand? {layout : Layout} : (source : Body.Expr layout) →
   | .globalName name => some ⟨.readGlobal name, .globalName name⟩
   | .readStockClass source =>
     (nameRead? source).map fun receiver => ⟨.readStockClass receiver.val, .readStockClass receiver.property⟩
+  | .classIs source expected => do
+    let read ← nameRead? source
+    let rhs ← nameRead? expected
+    return ⟨.stockEquality false (.readStockClass read.val) rhs.val.operand, .classIs read.property rhs.property⟩
   | .instanceDictionary source =>
     (nameRead? source).map fun receiver => ⟨.instanceDictionary receiver.val, .instanceDictionary receiver.property⟩
   | .readAttribute source field =>

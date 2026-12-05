@@ -104,16 +104,25 @@ def invokeNative (rows : CodeRows) (heap : HeapTable) (caller : Call.Saved Closu
     (stack : Stack) (arguments : List Value) : NativeCallable → Transition
   | .stockObject => callStockObject heap caller stack arguments.length
   | .linkedClass definition =>
-    match Closure.Executor.prepareLinkedClass preparation heap definition arguments.length true with
-    | .error failure reached => fail reached stack failure
-    | .ok (instanceValue, none) reached =>
-      (none, .receiving reached caller stack (.ok (.linkedInstance instanceValue)))
-    | .ok (instanceValue, some fn) reached =>
+    match Closure.Executor.prepareIntNew rows.project heap.project definition arguments.length with
+    | .error failure => fail heap stack failure
+    | .ok (some fn) =>
       let callee := Value.function fn
-      match Dispatch.dispatch rows callee (.linkedInstance instanceValue :: arguments) reached
-          (Closure.Executor.initializerCaller caller instanceValue) stack with
+      match Dispatch.dispatch rows callee (.linkedClass definition :: arguments) heap
+          (Closure.Executor.intNewCaller caller) stack with
       | .ok active => (some (.enter callee), enter active)
-      | .error failure => failDispatch reached stack failure
+      | .error failure => failDispatch heap stack failure
+    | .ok none =>
+      match Closure.Executor.prepareLinkedClass preparation heap definition arguments.length true with
+      | .error failure reached => fail reached stack failure
+      | .ok (instanceValue, none) reached =>
+        (none, .receiving reached caller stack (.ok (.linkedInstance instanceValue)))
+      | .ok (instanceValue, some fn) reached =>
+        let callee := Value.function fn
+        match Dispatch.dispatch rows callee (.linkedInstance instanceValue :: arguments) reached
+            (Closure.Executor.initializerCaller caller instanceValue) stack with
+        | .ok active => (some (.enter callee), enter active)
+        | .error failure => failDispatch reached stack failure
   | .linkedInstance instanceValue =>
     match Class.instanceCall heap.project instanceValue with
     | .error failure => fail heap stack failure
@@ -230,6 +239,10 @@ def advanceWith (rows : CodeRows) (globals : GlobalLookup) (builder : Class.Buil
     | some (.discard, body) => (none, .running ⟨heap, caller.frame⟩ body stack)
     | some (.initializer instanceValue destination, body) =>
       receiveInitializer heap caller stack instanceValue destination body value
+    | some (.intNew destination, body) =>
+      match Closure.Executor.finishIntNew value with
+      | .ok returned => (none, .receiving heap (Closure.Executor.afterInitializerCaller caller destination body) stack (.ok returned))
+      | .error failure => fail heap stack failure
     | none => (none, .delivering heap stack (.ok value))
   | .receiving heap _ stack (.error error) => some (none, .delivering heap stack (.error error))
   | .finished .. | .faulted .. => none
