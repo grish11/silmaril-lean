@@ -54,19 +54,33 @@ theorem initialized_sequence :
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.WriteCopy.Example.initialized_sequence
 
 /-- Finite return refinement for the installed writer, public copy, and close.
-The source suffix is eliminated from the same guarded simulation that starts at
-the empty entry, and the endpoint is the physical close/public return. -/
+The observed target value is quantified and the guarded postcondition derives
+that it is the literal zero. The source suffix comes from the same simulation,
+with both endpoint WFs and dead-protector evidence. The input pool is the
+initialized singleton handoff used by the guarded Iris proof. -/
 theorem finite_return_refinement (GF : BundledGFunctors.{0, 0, 0})
     [CallResource.Resource GF] [TagView.Resource GF] [HeapView.Resource GF]
     [Program.Resource GF] [CallResource.Public.Resource GF] [Taint.Resource GF]
-    {schedule : List Nat} {last : Example18.Pool}
+    {schedule : List Nat} {last : Example18.Pool} {value : Source.Result}
     (run : Concurrent.PoolSteps (Activation.Step (Program.denote table)) start schedule last)
-    (returned : last.threads[0]? = some (.inr (.val [.integer 0]))) :
+    (returned : last.threads[0]? = some (.inr value)) :
     ∃ sourceEnd,
       Replay (Activation.Step (Program.denote table)) 0 start sourceEnd ∧
       sourceEnd.threads[0]? = some (.inr (.val [.integer 0])) ∧
       Source.StateWF last.state ∧ Source.StateWF sourceEnd.state ∧
       CallResource.Public.Dead last.state sourceEnd.state protector :=
   Silmaril.Proofs.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.WriteCopy.Example.finite_return_refinement GF run returned
+
+/-- The checked seven-selection singleton schedule is a nonvacuous instance of
+the same guarded finite extraction. -/
+theorem finite_sample (GF : BundledGFunctors.{0, 0, 0})
+    [CallResource.Resource GF] [TagView.Resource GF] [HeapView.Resource GF]
+    [Program.Resource GF] [CallResource.Public.Resource GF] [Taint.Resource GF] :
+    ∃ sourceEnd,
+      Replay (Activation.Step (Program.denote table)) 0 start sourceEnd ∧
+      sourceEnd.threads[0]? = some (.inr (.val [.integer 0])) ∧
+      Source.StateWF done.state ∧ Source.StateWF sourceEnd.state ∧
+      CallResource.Public.Dead done.state sourceEnd.state protector := by
+  exact finite_return_refinement GF physical_run (by rfl)
 
 end Silmaril.Semantics.Rust.TreeBorrows.PLDI25.Example18.OpenCall.Context.Coherent.Pool.Growing.Ownership.CallResource.Simulation.Composite.WriteCopy.Example
