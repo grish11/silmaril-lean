@@ -619,11 +619,55 @@ The full compiler does the same for module-level conditionals:
   element segment is emitted, and imports are not reordered: an import after a
   definition is reported.
 - **Printing.** `Pipeline.compileWat .wax` prints `(@if …)` through #7744's renderer.
-  `.plain` and binary output give upstream's refusals.
+  `.plain` and binary output give upstream's refusals, after the configurations are
+  type-checked, so a configuration's type error comes first, as upstream reports it.
 
 The driver follows the reference's command line: `-f wat` is Wax WAT, and `-f wat
 --desugar` is plain WAT. The conformance run compares plain WAT, so it passes
 `--wat-arg=--desugar`.
+
+**Scope.** This is a subset of the conditional-compilation work, not the closure of C2.
+These forms are reported as unsupported, never approximated:
+- conditions that compare values (`target = "wasi"`, versions);
+- more than 8 condition variables (the cap stays);
+- statement-level `#[if]` in bodies;
+- a name declared differently in two branches;
+- types, imports, segments or module annotations inside a branch;
+- an import after a definition;
+- a branch that no configuration reaches but that fails to lower (below).
+
+**Diagnostic precedence and reachability**, differential-checked against `wax` v0.3.0 in
+all three modes: `-f wat`, `-f wat --desugar` and `-f wasm` (`Pipeline.Tests` pins one
+row of each kind):
+
+| module | `-D` | `wax` v0.3.0 (all three modes unless noted) | full compiler |
+| --- | --- | --- | --- |
+| `#[if(debug)] { fn helper() -> i32 { 1.5; } }` | none | type error in all three, before any refusal | type error in all three |
+| nested `#[if(a)] { #[if(b)] { ill-typed } }` | none, or `b=true`, or `a=true` | type error | type error |
+| the same | `a=false` | accepts: nothing remains | accepts, same tokens (`-f wasm` byte-identical) |
+| the same | `b=false` | `-f wat` accepts; `--desugar` and `-f wasm` refuse (the outer `#[if(a)]` survives, empty) | the same |
+| `#[if(all(a, b))] { ill-typed }` | none, `a=true`, `b=true` | type error | type error |
+| the same | `a=false`, `b=false` | accepts | accepts |
+| `#[if(any(a, b))] { fn g }` and an unguarded `h` calling `g` | none, `a=false`, `b=false` | unbound `g` | unbound `g` |
+| the same | `a=true`, `b=true` | accepts | accepts; `-f wat` byte-identical, `-f wasm` byte-identical |
+| two separate `#[if(a)]` fields, the second using the first's `g` | none | `-f wat` accepts; the others refuse | the same, `-f wat` byte-identical |
+| **unreachable**: `#[if(a)] { #[if(not(a))] { ill-typed } }`, `#[if(all(a, not(a)))] { ill-typed }`, and a mix with a well-typed sibling | none | `-f wat` **accepts** and prints the ill-typed function as written; `--desugar` and `-f wasm` refuse | `-f wat` **unsupported**; `--desugar` and `-f wasm` refuse as upstream |
+
+The last row is the remaining divergence. Every configuration type-checks, so this is
+not a rejection: the verdict matches upstream's in the two refusing modes. The lowering,
+however, elaborates every branch, including one no configuration reaches, and cannot
+lower an ill-typed one. For `-f wat` it therefore reports the module as unsupported
+rather than printing what upstream prints.
+
+**Users of `-f wat`.** Nothing in CI runs `wax-full-lean`. The `wax-conformance`
+workflow runs the reference with `--wat-arg=--desugar`. Every documented candidate
+command for `wax-full-lean` passes `--wat-arg=--desugar`: the lowering doc, the
+conformance doc, the expected-failure file header and the driver docstring.
+
+**Corpus re-run** on `main` at `6a418d92`, which includes #7999, with this change: 416
+cases, `pass=1192 xfail=21 fail=0 xpass=0 unchecked=3 unsupported-cases=0`. The corpus
+has no unresolved-conditional case, so the table above is this work's own differential
+evidence.
 
 **API impact.**
 - **Unchanged:** `Pipeline.compile`, `compileWat` and `compileDecomp` keep their

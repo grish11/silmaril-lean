@@ -70,6 +70,39 @@ def badBranch : String := "#[if(debug)]\n{\n    fn helper() -> i32 { 1.5; }\n}\n
     "#[if(debug)]\n{\n    fn g() -> i32 { 1; }\n}\n#[export = \"h\"]\nfn h() -> i32 { g(); }\n".toUTF8 with
   | .error (.typing _) => true
   | _ => false
+-- Diagnostic precedence, as upstream: a configuration's type error comes before the
+-- refusals, in plain WAT and binary alike.
+#guard match compileWat {} .plain badBranch.toUTF8 with
+  | .error (.typing _) => true
+  | _ => false
+-- `-D` resolving some variables but not all: `any(a, b)` with `-D a=false` leaves `b`,
+-- and `g` is unbound when not `b` (rejected); with `-D a=true` the guard is resolved.
+def orSrc : String :=
+  "#[if(any(a, b))]\n{ fn g() -> i32 { 1; } }\n#[export = \"h\"]\nfn h() -> i32 { g(); }\n"
+#guard match compileWat { defines := [("a", .bool false)] } .wax orSrc.toUTF8 with
+  | .error (.typing _) => true
+  | _ => false
+#guard (compileWat { defines := [("a", .bool true)] } .wax orSrc.toUTF8).toOption.isSome
+-- Nested guards with `-D b=false`: the outer `#[if(a)]` survives with an empty branch, so
+-- plain WAT still refuses it.
+def nestedSrc : String := "#[if(a)]\n{\n    #[if(b)]\n    { fn f() -> i32 { 1.5; } }\n}\n"
+#guard match compileWat { defines := [("b", .bool false)] } .plain nestedSrc.toUTF8 with
+  | .error (.resolve _) => true
+  | _ => false
+-- A branch no configuration reaches (`#[if(a)] { #[if(not(a))] { … } }`) is not a type
+-- error upstream, which prints it as it is. Here every configuration passes, but the
+-- branch cannot be lowered, so it is reported as unsupported, never rejected. Plain WAT
+-- and binary still refuse the module, as upstream does.
+def unreachSrc : String := "#[if(a)]\n{\n    #[if(not(a))]\n    { fn f() -> i32 { 1.5; } }\n}\n"
+#guard match compileWat {} .wax unreachSrc.toUTF8 with
+  | .error (.unsupported "module" _) => true
+  | _ => false
+#guard match compileWat {} .plain unreachSrc.toUTF8 with
+  | .error (.resolve _) => true
+  | _ => false
+#guard match compile {} unreachSrc.toUTF8 with
+  | .error (.resolve _) => true
+  | _ => false
 -- Reported, not approximated: a condition comparing a value, and a name declared
 -- differently per branch (`conditional/alias-narrow`, without its `-D`).
 #guard match compileWat {} .wax "#[if(target = \"wasi\")]\n{ fn f() {} }\n".toUTF8 with
