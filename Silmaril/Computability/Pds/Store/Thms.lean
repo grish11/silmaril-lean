@@ -1151,7 +1151,7 @@ down — with the target store restored exactly. -/
 theorem mask_run (states targets : List (Nat ⊕ Nat)) (KQ : Nat) (tl : List WSym) (w : WSt)
     (hKQ : ∀ q ∈ states, (encState q).length ≤ KQ)
     (htl : ∀ x ∈ tl.head?, x ≠ WSym.tmark ∧ x ≠ WSym.nmark ∧ x ≠ WSym.jmark
-      ∧ x ≠ WSym.amark ∧ x ≠ WSym.ymark) :
+      ∧ x ≠ WSym.amark ∧ x ≠ WSym.ymark ∧ x ≠ WSym.zmark) :
     ∃ (j : Nat) (w' : WSt),
       j ≤ maskBound states.length (stateStore targets).length KQ targets.length ∧
       RunsTo wProgram j
@@ -1168,7 +1168,7 @@ theorem mask_run (states targets : List (Nat ⊕ Nat)) (KQ : Nat) (tl : List WSy
 theorem tailMask_machine (states targets : List (Nat ⊕ Nat)) (KQ : Nat) (tl : List WSym)
     (w : WSt) (hKQ : ∀ q ∈ states, (encState q).length ≤ KQ)
     (htl : ∀ x ∈ tl.head?, x ≠ WSym.tmark ∧ x ≠ WSym.nmark ∧ x ≠ WSym.jmark
-      ∧ x ≠ WSym.amark ∧ x ≠ WSym.ymark) :
+      ∧ x ≠ WSym.amark ∧ x ≠ WSym.ymark ∧ x ≠ WSym.zmark) :
     ∃ (j : Nat) (w' : WSt),
       j ≤ tailMaskBound states.length targets.length (stateStore targets).length KQ ∧
       RunsTo wProgram j
@@ -1677,7 +1677,7 @@ theorem word_machine (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) 
     (NT ST SS KQ WG STL ME SLM SQ K LT SP SW : Nat) (cs : List Nat)
     (stores : List (List (List Bool))) (tab : Obligation.Table (Nat ⊕ Nat))
     (outer : List WSym) (w : WSt)
-    (houter : ∀ x ∈ outer.head?, x ≠ WSym.rmark)
+    (houter : ∀ x ∈ outer.head?, x ≠ WSym.rmark ∧ x ≠ WSym.zmark)
     (hW : ∀ r ∈ A.edges.map encEdge, r.length ≤ WG)
     (hKQ : ∀ p ∈ states, (encState p).length ≤ KQ)
     (hlenS : stores.length = states.length)
@@ -1726,7 +1726,7 @@ duplicate-freedom re-established. -/
 theorem word_leadTable (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
     (NT ST SS KQ WG STL ME SLM SQ K LT SP SW : Nat) (word : List Nat)
     (stores : List (List (List Bool))) (outer : List WSym) (w : WSt)
-    (houter : ∀ x ∈ outer.head?, x ≠ WSym.rmark)
+    (houter : ∀ x ∈ outer.head?, x ≠ WSym.rmark ∧ x ≠ WSym.zmark)
     (hW : ∀ r ∈ A.edges.map encEdge, r.length ≤ WG)
     (hKQ : ∀ p ∈ states, (encState p).length ≤ KQ)
     (hlenS : stores.length = states.length)
@@ -1867,7 +1867,7 @@ theorem baseWord_machine (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ N
     (NT ST SS KQ WG STL ME SLM SQ K LT SP SW : Nat) (cs : List Nat)
     (tab : Obligation.Table (Nat ⊕ Nat)) (outer : List WSym) (w : WSt)
     (hbase : Obligation.baseTable states = tab)
-    (houter : ∀ x ∈ outer.head?, x ≠ WSym.rmark)
+    (houter : ∀ x ∈ outer.head?, x ≠ WSym.rmark ∧ x ≠ WSym.zmark)
     (hW : ∀ r ∈ A.edges.map encEdge, r.length ≤ WG)
     (hKQ : ∀ p ∈ states, (encState p).length ≤ KQ)
     (hSPcap : states.length * (2 ^ states.length * (states.length + 1) + 1) ≤ SP)
@@ -1912,7 +1912,7 @@ declaration — with nothing but encoded data in the input. -/
 theorem baseWord_leadTable (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
     (NT ST SS KQ WG STL ME SLM SQ K LT SP SW : Nat) (word : List Nat)
     (outer : List WSym) (w : WSt)
-    (houter : ∀ x ∈ outer.head?, x ≠ WSym.rmark)
+    (houter : ∀ x ∈ outer.head?, x ≠ WSym.rmark ∧ x ≠ WSym.zmark)
     (hW : ∀ r ∈ A.edges.map encEdge, r.length ≤ WG)
     (hKQ : ∀ p ∈ states, (encState p).length ≤ KQ)
     (hSPcap : states.length * (2 ^ states.length * (states.length + 1) + 1) ≤ SP)
@@ -2020,7 +2020,7 @@ duplicate-freedom. -/
 theorem canonWord_leadTable (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
     (NT ST SS KQ WG STL ME SLM SQ K LT SP SW : Nat) (word : List Nat)
     (outer : List WSym) (w : WSt)
-    (houter : ∀ x ∈ outer.head?, x ≠ WSym.rmark)
+    (houter : ∀ x ∈ outer.head?, x ≠ WSym.rmark ∧ x ≠ WSym.zmark)
     (hW : ∀ r ∈ A.edges.map encEdge, r.length ≤ WG)
     (hKQ : ∀ p ∈ states, (encState p).length ≤ KQ)
     (hSPcap : states.length * (2 ^ states.length * (states.length + 1) + 1) ≤ SP)
@@ -2381,7 +2381,8 @@ theorem wordFinish_cont (sms tbl prev outer : List WSym) (w : WSt) :
 finish's dispatch: the first symbol below the frame's mark is a token of the source's unary
 number. -/
 theorem ruleHead_no_rmark (source pop ntg loc : Nat) (tail : List WSym) :
-    ∀ x ∈ (ruleHeadSyms source pop ntg loc ++ tail).head?, x ≠ WSym.rmark :=
+    ∀ x ∈ (ruleHeadSyms source pop ntg loc ++ tail).head?,
+      x ≠ WSym.rmark ∧ x ≠ WSym.zmark :=
   Proofs.Computability.Pds.Store.ruleHead_no_rmark source pop ntg loc tail
 
 /-- **The slice, with the continuation asked for**: the same slice, with the **carried

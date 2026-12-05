@@ -137,11 +137,15 @@ inductive WSym where
   /-- **The acceptance pass's own mark**: the mask writer's return reads it and the obligation
   entry is decided against the final mask the writer just produced, instead of halting. -/
   | ymark
+  /-- **The coupling's own mark**: the word driver's finish reads it and the suffix table it
+  computed is carried into the keyed selection of the query's own slot, instead of halting; the
+  mask writer's return reads it again and the selection scan takes over. -/
+  | zmark
   deriving DecidableEq, Repr
 
 instance : Fintype WSym where
   elems := {.sep, .ssep, .esep, .kmark, .qmark, .dmark, .bmark, .gmark, .tmark, .smark,
-    .lmark, .wmark, .nmark, .jmark, .rmark, .amark, .omark, .hmark, .pmark, .xmark, .imark, .ymark, .tok .u,
+    .lmark, .wmark, .nmark, .jmark, .rmark, .amark, .omark, .hmark, .pmark, .xmark, .imark, .ymark, .zmark, .tok .u,
     .tok .s, .tok .l, .tok .r}
   complete := by
     intro x
@@ -168,6 +172,7 @@ instance : Fintype WSym where
     | xmark => simp
     | imark => simp
     | ymark => simp
+    | zmark => simp
     | tok t => cases t <;> simp
 
 instance : Inhabited WSym := ⟨.sep⟩
@@ -1063,6 +1068,56 @@ inductive WLbl where
   | ay7
   /-- the machine halts with the answer on the key stack. -/
   | ay8
+  /-- **The coupling's setup**: the frozen edge store dropped — the query's answer does not need
+  it again, -/
+  | kz0
+  /-- the encoded initial control tag taken off the frame, -/
+  | kz1
+  /-- the suffix table parked, -/
+  | kz2
+  /-- and laid back on the frame, in order, above everything the selection keeps, -/
+  | kz3
+  /-- the tag laid on the store stack, where the mask writer reads a target store, -/
+  | kz4
+  /-- the coupling's mark written, so the writer's return carries on, -/
+  | kz5
+  /-- the declarations' own separator, -/
+  | kz6
+  /-- and the declaration records back: the mask writer's own entry, with the tag as its
+  target. -/
+  | kz7
+  /-- **The selection's setup**: the spent tag dropped, -/
+  | kg0
+  /-- the written mask turned around, -/
+  | kg1
+  /-- its record separator dropped, -/
+  | kg2
+  /-- and laid on the key stack, one bit a declaration. -/
+  | kg3
+  /-- **The keyed selection**: one bit of that mask a store of the layer — -/
+  | kg4
+  /-- the store the bit sets kept, -/
+  | kg5
+  /-- the stores it does not dropped. -/
+  | kg6
+  /-- **The handoff**: the dropped stores discarded, -/
+  | kg7
+  /-- the second declaration copy parked, -/
+  | kg8
+  /-- the final-state declarations taken off the frame -/
+  | kg9
+  /-- and laid on the store stack, where the acceptance pass reads them, -/
+  | kg10
+  /-- the entry's own terminator, -/
+  | kg11
+  /-- the selected slot laid on the frame in order, -/
+  | kg12
+  /-- the acceptance mark, -/
+  | kg13
+  /-- the declarations' separator, -/
+  | kg14
+  /-- and the declaration records back: the acceptance pass's own entry. -/
+  | kg15
   /-- **A rule is done**: the declaration records parked, -/
   | dr0
   /-- the frozen table parked, -/
@@ -1127,6 +1182,7 @@ inductive WLbl where
   deriving DecidableEq, Repr
 
 set_option maxRecDepth 8000 in
+set_option maxHeartbeats 1000000 in
 instance : Fintype WLbl where
   elems := {.cmp, .srd, .kend, .skip, .nkey, .fkey, .fstr, .ans, .sep0, .mv1, .mv2, .loop,
     .next, .cp2, .over, .gcmp, .gsrd, .gend, .gsep, .gtail, .ghead, .gnpr, .gskip, .gnext,
@@ -1151,7 +1207,9 @@ instance : Fintype WLbl where
     .lh3, .lh4, .lh5, .n11a, .n11b, .n11c, .lhd, .cq0, .cq1, .cq2, .cq3, .cq4, .cq5, .cq6,
     .cq7, .cs0, .cs1, .ce1, .ce2, .ce3, .ce4, .ce5, .ce6, .ce6b, .ce7, .ce8, .ce9, .csf,
     .csf2, .csf3, .dv0, .dv1, .ds2, .ds3, .ds4, .ds5, .ds6, .ds7, .ds8, .ds9, .ds10, .ds11,
-    .ay0, .ay1, .ay2, .ay3, .ay4, .ay5, .ay6, .ay7, .ay8,
+    .ay0, .ay1, .ay2, .ay3, .ay4, .ay5, .ay6, .ay7, .ay8, .kz0, .kz1, .kz2, .kz3, .kz4,
+    .kz5, .kz6, .kz7, .kg0, .kg1, .kg2, .kg3, .kg4, .kg5, .kg6, .kg7, .kg8, .kg9, .kg10,
+    .kg11, .kg12, .kg13, .kg14, .kg15,
     .fg0, .fg1, .fg2, .fg3, .fg4, .fg5, .fg6, .fg7, .fg8, .fg9, .fg10, .fg11, .fg12, .fg13,
     .fg14, .fg15, .fg16, .fg17, .fg18, .fg19, .fg20, .fg21, .fg22, .fg23, .fg24, .fg25, .fg26,
     .dfm, .rn0, .rn1, .rn2, .rn3, .rn4, .rn5, .rn6, .rn7, .rn8, .rn9, .rn10, .it0, .it1,
@@ -1692,7 +1750,9 @@ def wProgram : WLbl → TM2.Stmt wAlph WLbl WSt
                 (TM2.Stmt.goto fun _ => .ja0)
                 (TM2.Stmt.branch (fun w => w.sym == some .ymark)
                   (TM2.Stmt.load (fun w => { w with eq := true }) (TM2.Stmt.goto fun _ => .ay0))
-                  (TM2.Stmt.push .cand (fun w => w.sym.getD .ssep) TM2.Stmt.halt)))))))
+                  (TM2.Stmt.branch (fun w => w.sym == some .zmark)
+                    (TM2.Stmt.goto fun _ => .kg0)
+                    (TM2.Stmt.push .cand (fun w => w.sym.getD .ssep) TM2.Stmt.halt))))))))
   -- **One declaration's slot, from the frozen store.** The generation scan has already matched
   -- the head and left the matching records' tails on the output stack; `u0`–`u8` lay the table,
   -- those tails and the declaration records down in a protected frame on the candidate stack,
@@ -1839,8 +1899,10 @@ def wProgram : WLbl → TM2.Stmt wAlph WLbl WSt
         (TM2.Stmt.goto fun _ => .g19)
         (TM2.Stmt.branch (fun w => w.sym == some .rmark)
           (TM2.Stmt.goto fun _ => .rt0)
-          (TM2.Stmt.push .cand (fun w => w.sym.getD .ssep)
-            (TM2.Stmt.goto fun _ => .g19))))
+          (TM2.Stmt.branch (fun w => w.sym == some .zmark)
+            (TM2.Stmt.goto fun _ => .kz0)
+            (TM2.Stmt.push .cand (fun w => w.sym.getD .ssep)
+              (TM2.Stmt.goto fun _ => .g19)))))
   | .g19 => xfer .obk .cand .g19 .g20 (fun w => { w with sym := none })
   | .g20 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .g21)
   | .g21 => xfer .sbk .cand .g21 .g22 (fun w => { w with sym := none })
@@ -2191,6 +2253,35 @@ def wProgram : WLbl → TM2.Stmt wAlph WLbl WSt
   | .ay6 => scanStore .cand .obk .ay6 .ay7
   | .ay7 => drain .obk .ay7 .ay8
   | .ay8 => TM2.Stmt.halt
+  | .kz0 => drain .obk .kz0 .kz1
+  | .kz1 => scanStore .cand .npre .kz1 .kz2
+  | .kz2 => xfer .str .cbk .kz2 .kz3 (fun w => { w with sym := none })
+  | .kz3 => xfer .cbk .cand .kz3 .kz4 (fun w => { w with sym := none })
+  | .kz4 => xfer .npre .str .kz4 .kz5 (fun w => { w with sym := none })
+  | .kz5 => TM2.Stmt.push .cand (fun _ => .zmark) (TM2.Stmt.goto fun _ => .kz6)
+  | .kz6 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .kz7)
+  | .kz7 => xfer .sbk .cand .kz7 .c0 (fun w => { w with sym := none })
+  | .kg0 => drain .str .kg0 .kg1
+  | .kg1 => xfer .out .npre .kg1 .kg2 (fun w => { w with sym := none })
+  | .kg2 => TM2.Stmt.pop .npre (fun w v => { w with sym := v }) (TM2.Stmt.goto fun _ => .kg3)
+  | .kg3 => xfer .npre .key .kg3 .kg4 (fun w => { w with sym := none })
+  | .kg4 => TM2.Stmt.pop .key (fun w v => { w with sym := v })
+      (TM2.Stmt.branch (fun w => w.sym.isNone)
+        (TM2.Stmt.goto fun _ => .kg7)
+        (TM2.Stmt.branch (fun w => w.sym == some (.tok .s))
+          (TM2.Stmt.goto fun _ => .kg5)
+          (TM2.Stmt.goto fun _ => .kg6)))
+  | .kg5 => scanStore .cand .out .kg5 .kg4
+  | .kg6 => scanStore .cand .pbk .kg6 .kg4
+  | .kg7 => drain .pbk .kg7 .kg8
+  | .kg8 => scanStore .cand .sbk .kg8 .kg9
+  | .kg9 => scanStore .cand .npre .kg9 .kg10
+  | .kg10 => xfer .npre .str .kg10 .kg11 (fun w => { w with sym := none })
+  | .kg11 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .kg12)
+  | .kg12 => xfer .out .cand .kg12 .kg13 (fun w => { w with sym := none })
+  | .kg13 => TM2.Stmt.push .cand (fun _ => .ymark) (TM2.Stmt.goto fun _ => .kg14)
+  | .kg14 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .kg15)
+  | .kg15 => xfer .sbk .cand .kg15 .c0 (fun w => { w with sym := none })
   | .dr0 => scanStore .cand .sbk .dr0 .dr1
   | .dr1 => scanStore .cand .obk .dr1 .dr2
   | .dr2 => dropNum .cand .dr2 .dr3
@@ -3070,6 +3161,23 @@ def fuelGenBound (SM SL RS LS W L : Nat) : Nat :=
     + (2 * SM + 2)
     + fuelMulBound (L * 2 ^ W) W + (L * 2 ^ W + 1)
     + fuelFrameBound SM SL RS LS (W * (L * 2 ^ W))
+
+/-- **What the selection scan keeps**: the selected stores' own records, the layer's separators
+consumed. For a duplicate-free declaration list and a single-state mask that is one slot's
+records, which is exactly what the acceptance pass decides. -/
+def selSyms (bits : List Bool) (stores : List (List (List Bool))) : List WSym :=
+  (selectStores bits stores).flatMap fun ms => storeSyms (ms.map maskToks)
+
+/-- **The keyed selection scan**: one transition a layer symbol, one a store, one to finish. -/
+def coupleSelBound (L NS : Nat) : Nat := L + NS + 1
+
+/-- **The coupling**: the setup that puts the tag where the mask writer reads a target and the
+suffix table where the selection scans it, then the selection, then the handoff that lays the
+selected slot, the final-state declarations and the declaration records where the acceptance pass
+reads them. `L` is the serialized layer, `NS` its stores, `TG` the tag, `FN` the final-state
+records and `EN` the selected slot. -/
+def coupleBound (SM SL L TG W FN EN NS : Nat) : Nat :=
+  3 * SM + SL + 3 * TG + 3 * L + 2 * W + 2 * FN + EN + coupleSelBound L NS + 24
 
 /-- **One obligation set decided**: one declaration at a time against the final mask, then the
 record's separator. -/
