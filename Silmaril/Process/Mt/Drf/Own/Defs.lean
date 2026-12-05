@@ -74,12 +74,13 @@ These are the parametric names for what exact access extraction (`Task.x86Acc`,
 
 ## What remains for `Task.drfSc`
 
-`Task.drfSc` is false as stated (`Drf/Sync/Counter`); `Drf/Sync`'s `Task.drfScSync` is the
-corrected statement. Dynamic ownership, handed over at the giving thread's synchronising
-steps, is `Drf/Own/Dyn` (`DDisc`, `drfSc_dyn`), with an actual release/acquire transfer in
-`Drf/Own/Dyn/Example`. `Task.drfScSync` itself, from `RaceFree` (no simultaneously enabled
-conflicting actions), needs in addition a first-race reordering argument, since `RaceFree`
-provides no ownership witness.
+`Task.drfSc` is false as stated (`Drf/Sync/Counter`), and so are `Drf/Sync`'s corrections
+`Task.drfScSync` and `Task.drfScPrim`. Dynamic ownership, handed over at the giving thread's
+synchronising steps, is `Drf/Own/Dyn` (`DDisc`, `drfSc_dyn`), with an actual release/acquire
+transfer in `Drf/Own/Dyn/Example`. From `RaceFree` alone (no simultaneously enabled conflicting
+actions), which provides no ownership witness, a first-race reordering argument is needed;
+`Drf/Reorder` proves its commutation step and its first case, and `Drf/Sync/Counter`'s `ty`
+shows where it fails (a step with several stores, read half flushed).
 -/
 
 @[expose] public section

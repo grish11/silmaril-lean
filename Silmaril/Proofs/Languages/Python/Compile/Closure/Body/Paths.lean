@@ -14,7 +14,7 @@ theorem ordinary {tree : Source.ScopeTree} {start : Nat} {source : List Source.S
   induction translated with
   | ret clear _ _ | fallthrough clear _ => exact clear
   | assign _ _ _ _ tail | assignGlobal _ _ _ _ tail | assert _ _ tail | pass _ tail | nonlocal _ tail | global _ tail => exact tail
-  | assertBoolean _ tail | assertEqInt _ _ tail | assertFreeVars _ _ _ tail
+  | assertBoolean _ tail | assertEqInt _ _ tail | assertEqText _ _ _ tail | assertFreeVars _ _ _ tail
   | assertCellVars _ _ _ tail | assertCodeNames _ _ _ tail | discardCall _ _ _ tail
   | tryExcept _ _ _ _ _ tail | mutate _ _ tail => exact tail
   | closure _ _ _ _ _ _ _ _ _ _ tail | defineClass _ _ _ _ _ _ tail => exact tail
@@ -30,7 +30,7 @@ theorem ordinaryChild {tree : Source.ScopeTree} {start : Nat} {source : List Sou
   | ret | fallthrough => simp [Code.childPaths] at member
   | assign _ _ _ _ tail | assignGlobal _ _ _ _ tail | assert _ _ tail | pass _ tail | nonlocal _ tail | global _ tail =>
     exact tail member
-  | assertBoolean _ tail | assertEqInt _ _ tail | assertFreeVars _ _ _ tail
+  | assertBoolean _ tail | assertEqInt _ _ tail | assertEqText _ _ _ tail | assertFreeVars _ _ _ tail
   | assertCellVars _ _ _ tail | assertCodeNames _ _ _ tail | discardCall _ _ _ tail
   | tryExcept _ _ _ _ _ tail | defineClass _ _ _ _ _ _ tail | mutate _ _ tail => exact tail member
   | @closure tree start name declaration body rest slot child params code next found path _ _ _ _ _
@@ -73,8 +73,8 @@ theorem childPaths {tree : Source.ScopeTree} {start : Nat} {source : List Source
   induction translated with
   | ret | fallthrough => simp [Code.childPaths]
   | assign _ _ _ _ tail | assignGlobal _ _ _ _ tail | assert _ _ tail | assertBoolean _ tail | assertEqInt _ _ tail
-  | assertFreeVars _ _ _ tail | assertCellVars _ _ _ tail | assertCodeNames _ _ _ tail | discardCall _ _ _ tail
-  | tryExcept _ _ _ _ _ tail | mutate _ _ tail => exact tail
+  | assertEqText _ _ _ tail | assertFreeVars _ _ _ tail | assertCellVars _ _ _ tail
+  | assertCodeNames _ _ _ tail | discardCall _ _ _ tail | tryExcept _ _ _ _ _ tail | mutate _ _ tail => exact tail
   | pass _ tail | nonlocal _ tail | global _ tail => exact tail
   | defineClass _ _ _ _ _ _ tail =>
     refine ⟨tail.1, ?_⟩

@@ -45,9 +45,28 @@ inductive OperandTranslation {layout : Layout} : Body.Expr layout → Operand la
       OperandTranslation (.readAttribute source field) (.readAttribute receiver field)
   | dictionaryDisplay (entries : List Core.Module.Dictionary.Entry) :
       OperandTranslation (.dictionaryDisplay entries) (.dictionaryDisplay entries)
+  | explicitTypeNew {source cls name bases space receiver subtype typeName baseTuple namespaceArg}
+      (r : NameReadTranslation source receiver) (m : NameReadTranslation cls subtype)
+      (n : NameReadTranslation name typeName) (b : NameReadTranslation bases baseTuple)
+      (s : NameReadTranslation space namespaceArg) :
+      OperandTranslation (.explicitTypeNew source cls name bases space)
+        (.explicitTypeNew ⟨receiver, subtype, typeName, baseTuple, namespaceArg⟩)
   | stockObjectNe {left right lhs rhs}
       (first : NameReadTranslation left lhs) (second : NameReadTranslation right rhs) :
       OperandTranslation (.stockObjectNe left right) (.stockObjectNe lhs rhs)
+  | eqNames {left right lhs rhs} (first : NameReadTranslation left lhs) (second : NameReadTranslation right rhs) :
+      OperandTranslation (.eqNames left right) (.stockEquality false lhs.operand rhs.operand)
+  | eqTuple {source receiver items} (read : NameReadTranslation source receiver) :
+      OperandTranslation (.eqTuple source items) (.stockEquality false receiver.operand (.tuple items))
+  | eqItemInt {source receiver key right} (read : NameReadTranslation source receiver) :
+      OperandTranslation (.eqItemInt source key right)
+        (.stockEquality false (.sequenceIndex receiver.operand (.literal (.text key))) (.literal (.int right)))
+  | dictLacks {source receiver key} (read : NameReadTranslation source receiver) :
+      OperandTranslation (.dictLacks key source) (.dictionaryMembership true (.literal (.text key)) receiver.operand)
+  | eqTextSlot (slot : Core.Closure.Slot layout) (right : Core.Text) :
+      OperandTranslation (.eqText (.read slot) right) (.eqText (.slot slot) right)
+  | eqTextGlobal (name : Source.Name) (right : Core.Text) :
+      OperandTranslation (.eqText (.globalName name) right) (.eqText (.global name) right)
   | eqIntSlot (slot : Core.Closure.Slot layout) (right : Int) :
       OperandTranslation (.eqInt (.read slot) right) (.eqInt (.slot slot) right)
   | eqIntGlobal (name : Source.Name) (right : Int) :
@@ -74,10 +93,31 @@ def operand? {layout : Layout} : (source : Body.Expr layout) →
   | .readAttribute source field =>
     (nameRead? source).map fun receiver => ⟨.readAttribute receiver.val field, .readAttribute receiver.property⟩
   | .dictionaryDisplay entries => some ⟨.dictionaryDisplay entries, .dictionaryDisplay entries⟩
+  | .explicitTypeNew source cls name bases space => do
+    let r ← nameRead? source
+    let m ← nameRead? cls
+    let n ← nameRead? name
+    let b ← nameRead? bases
+    let s ← nameRead? space
+    return ⟨.explicitTypeNew ⟨r.val, m.val, n.val, b.val, s.val⟩,
+      .explicitTypeNew r.property m.property n.property b.property s.property⟩
   | .stockObjectNe left right => do
     let lhs ← nameRead? left
     let rhs ← nameRead? right
     return ⟨.stockObjectNe lhs.val rhs.val, .stockObjectNe lhs.property rhs.property⟩
+  | .eqNames left right => do
+    let lhs ← nameRead? left
+    let rhs ← nameRead? right
+    return ⟨.stockEquality false lhs.val.operand rhs.val.operand, .eqNames lhs.property rhs.property⟩
+  | .eqTuple source items => (nameRead? source).map fun read =>
+      ⟨.stockEquality false read.val.operand (.tuple items), .eqTuple read.property⟩
+  | .eqItemInt source key right => (nameRead? source).map fun read =>
+      ⟨.stockEquality false (.sequenceIndex read.val.operand (.literal (.text key))) (.literal (.int right)),
+        .eqItemInt read.property⟩
+  | .dictLacks key source => (nameRead? source).map fun read =>
+      ⟨.dictionaryMembership true (.literal (.text key)) read.val.operand, .dictLacks read.property⟩
+  | .eqText (.read slot) right => some ⟨.eqText (.slot slot) right, .eqTextSlot slot right⟩
+  | .eqText (.globalName name) right => some ⟨.eqText (.global name) right, .eqTextGlobal name right⟩
   | .eqInt (.read slot) right => some ⟨.eqInt (.slot slot) right, .eqIntSlot slot right⟩
   | .eqInt (.globalName name) right => some ⟨.eqInt (.global name) right, .eqIntGlobal name right⟩
   | .add left right => do
@@ -242,7 +282,7 @@ def classPlan? {layout : Layout} (source : Class.Plan layout (Body.Expr layout))
     Option (Class.Plan layout (Operand layout)) := do
   let bases ← source.bases.mapM (Class.BasePart.mapM fun base => (argument? base).map Subtype.val)
   let metaclass ← source.metaclass.mapM fun source => (argument? source).map Subtype.val
-  return ⟨source.name, bases, source.assignments, source.method, metaclass⟩
+  return ⟨source.name, bases, source.assignments, source.method, metaclass, source.prepareKeywords, source.hooks⟩
 
 def mutation? {layout : Layout} :
     Class.Mutation (Body.Expr layout) → Option (Class.Mutation (Operand layout))

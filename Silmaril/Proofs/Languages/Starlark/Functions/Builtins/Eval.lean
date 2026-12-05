@@ -75,7 +75,7 @@ private theorem reads_items (id : Builtin) (state : State) (value : Value) :
   | dict address => exact items_eq_of_reads (.dict address) ▸ Items.dict address
   | range => exact .range ((cursorCollects_iff_collect _ _).mpr rfl)
   | stringElems => exact .stringElems ((stringElemsCursor_iff ..).mpr rfl)
-  | scalar | string | rawString | builtin | function => exact .invalid (by simp [IsCollection])
+  | scalar | string | rawString | builtin | function | set => exact .invalid (by simp [IsCollection])
 
 theorem truthCursor_eq_of_scans {stop : Bool} {cursor : Cursor} {state : State} {out : Outcome Value}
     (scan : TruthScans stop cursor state out) : truthCursor stop cursor state = out := by
@@ -448,7 +448,7 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
           | range => exact .lenRange
           | rawString => exact .lenRawString
           | stringElems => exact .lenStringElems
-          | scalar | list | tuple | dict | function | builtin =>
+          | scalar | list | tuple | dict | function | builtin | set =>
             change Invokes state .len ⟨[_], []⟩ (((countValue ∘ List.length) <$> items .len _) state)
             rw [runMap]
             exact .lenCollection (by intro _ equality; cases equality)

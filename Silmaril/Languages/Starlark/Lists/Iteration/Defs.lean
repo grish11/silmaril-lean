@@ -57,9 +57,10 @@ def truth : Value → Meaning Bool
   | .list address => (fun elements => !elements.isEmpty) <$> listElements address
   | .tuple address => (fun elements => !elements.isEmpty) <$> tupleElements address
   | .dict address => (fun entries => !entries.isEmpty) <$> dictEntries address
+  | .set _ => throw .setTruthUnsupported
 
 def iterationSource : Value → Meaning (Address × List Value)
-  | .scalar _ | .function _ | .builtin _ | .string _ | .rawString _ | .stringElems _ | .range _ => throw .notIterable
+  | .scalar _ | .function _ | .builtin _ | .string _ | .rawString _ | .stringElems _ | .range _ | .set _ => throw .notIterable
   | .list address => (fun elements => (address, elements)) <$> listElements address
   | .tuple address => (fun elements => (address, elements)) <$> tupleElements address
   | .dict address => (fun entries => (address, entries.map Entry.key)) <$> dictEntries address

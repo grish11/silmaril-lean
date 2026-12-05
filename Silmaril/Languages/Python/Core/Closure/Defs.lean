@@ -67,6 +67,39 @@ def Function.ofCaptureList (code : CodeRef) (captures : List CellId)
     (size : captures.length = code.layout.captures) : Function :=
   ⟨code, ⟨captures.toArray, by simpa using size⟩⟩
 
+inductive HookKind where
+  | prepare | allocate | initialize
+  deriving DecidableEq, Repr
+
+def HookKind.name : HookKind → String
+  | .prepare => "__prepare__"
+  | .allocate => "__new__"
+  | .initialize => "__init__"
+
+structure RetainedFunction where
+  function : Function
+  keywordCollector : Option String
+  deriving DecidableEq, Repr
+
+/-- The private staticmethod wrapper has the identity of this owner's sole
+`__new__` wrapper, disjoint from the function identities at that owner.
+No callable or descriptor access follows from retaining either identity. -/
+structure StaticNew where
+  owner : CellId
+  wrapped : RetainedFunction
+  deriving DecidableEq, Repr
+
+inductive HookBinding where
+  | prepare (function : RetainedFunction)
+  | staticNew (wrapper : StaticNew)
+  | initialize (function : RetainedFunction)
+  deriving DecidableEq, Repr
+
+def HookBinding.kind : HookBinding → HookKind
+  | .prepare _ => .prepare
+  | .staticNew _ => .allocate
+  | .initialize _ => .initialize
+
 inductive ExceptionClass where
   | exception
   | assertionError
@@ -190,6 +223,11 @@ structure LinkedClass where
   hierarchy : Option ClassHierarchy := none
   /-- `none` is exact stock `type`; a linked identity is distinct from the base. -/
   metaclass : Option CellId := none
+  /-- Signature metadata for the retained, non-invocable `__prepare__` binding.
+  Its function identity is at this class's one definition site. -/
+  prepareKeywords : Option String := none
+  /-- Ordered, private bindings on a direct stock `type` subclass. -/
+  hooks : List HookBinding := []
   deriving DecidableEq, Repr
 
 /-- A copied instance reference carries only its stable identity and class. -/

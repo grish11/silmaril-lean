@@ -36,7 +36,7 @@ and text formats.
 | Parser | `Silmaril.Wasm.Wax.Parse.Defs` | `parser.mly` as precedence climbing with its `%left/%right/%nonassoc` table; `parseString`, `parseBytes` |
 | Sugar | `Silmaril.Wasm.Wax.Desugar.Defs` | `lowerWhile` (upstream `lower_while`), compound assignment, the normalizer `desugar` |
 | Lowering | `Silmaril.Wasm.Wax.Elab.Defs` | type-directed elaboration to `Silmaril.Wasm.Module`; `lower = lowerCore ∘ desugarModule` |
-| Outputs | `Silmaril.Wasm.Wax.Compile.Defs` | `toWasm` (certified encoder `Binaryen.Exe.encodeModule?`), `toWat` (`Tools.Print.printModule`, read back by the certified text parser), and their compositions with both parsers |
+| Outputs | `Silmaril.Wasm.Wax.Compile.Defs` | `lowerValid` (lowering gated by the sound validator `Validation.validate?`), `toWasm` (certified encoder `Binaryen.Exe.encodeModule?`), `toWat` (`Tools.Print.printModule`, read back by the certified text parser), and their compositions with both parsers |
 | Driver | `tools/wax/WaxLean.lean` | `wax-lean INPUT.wax [-f wasm\|wat\|ast] [-o OUTPUT]` |
 | Equivalence | `Silmaril.Wasm.Wax.Equiv.Defs`/`Thms` | sugar equivalence (`Step`, `SugarEq`, `ModuleSugarEq`) and its theorems |
 | Folding | `Silmaril.Wasm.Wax.Fold.Defs`/`Thms` | folded forests versus flat instruction sequences, `wasmArity` for Core instructions |
@@ -50,7 +50,7 @@ All are kernel-checked with only `propext`, `Classical.choice` and `Quot.sound`.
 | Statement | Meaning |
 | --- | --- |
 | `decodeUtf8_ok_iff`, `parseBytes_ok_iff`, `parseBytes_toUTF8`, `parseBytes_invalid`, `compileBytes_toUTF8`, `watOfBytes_toUTF8` | the byte parser is the string parser behind strict UTF-8: it accepts exactly UTF-8 images, and agrees with the string parser on them |
-| `toWasm_sound` | the binary encodes the lowered module in the SpecTec-transcribed binary grammar |
+| `toWasm_valid`, `toWasm_sound` | the binary encodes the lowered module in the SpecTec-transcribed binary grammar, and that module is valid (`Validation.ModuleValid`) |
 | `toWasm_eq_iff` | two binaries are equal exactly when the lowered modules are (the binary map is injective on lowered modules) |
 | `toWat_sound`, `toWat_unique` | the WAT text (annotations removed) encodes the lowered module in the Core 3.0 text grammar, and no other module |
 | `toWat_toWasm` | the text and the binary encode the same module (the two outputs commute) |
@@ -64,7 +64,9 @@ All are kernel-checked with only `propext`, `Classical.choice` and `Quot.sound`.
 ### The three equivalences
 
 * **Syntactic (sugar) equivalence**, `SugarEq`/`ModuleSugarEq`: the equivalence closure of
-  the two documented abbreviations applied at any position. It is defined without reference
+  three documented identifications, applied at any position: `while` (upstream
+  `lower_while`), compound assignment, and an empty block type `()` read as an omitted one
+  (`parser.mly`, `blocktype`). It is defined without reference
   to the lowering, and the lowering respects it.
 * **Lowering equivalence**: equality of lowered modules, equivalently of binaries
   (`toWasm_eq_iff`). It is strictly coarser than sugar equivalence. The tests exhibit
@@ -81,7 +83,9 @@ Injectivity is proved where it holds: from the folded structure to the instructi
 
 ## Gaps
 
-* The elaborator is executable and differential-tested, not proved. Two properties are
+* The elaborator is executable and differential-tested, not proved. Its outputs are
+  proved valid through the validation gate, but its agreement with the reference is
+  tested only. Two properties are
   tested on the corpus but not proved for all programs: that every lowered body is
   tree-shaped (`moduleStackable`), and that lowering agrees with the reference compiler.
 * The lexer and parser are tested, not proved against a grammar; there is no Wax printer
@@ -111,9 +115,10 @@ Injectivity is proved where it holds: from the folded structure to the instructi
 
 The lowering reproduces the reference compiler's index assignment, type reuse and
 instruction selection on this fragment (see the module documentation of
-`Silmaril.Wasm.Wax.Elab.Defs`). It is not a complete type checker: inputs that the
-reference rejects for typing reasons outside the checks listed there may be lowered to
-modules that fail Wasm validation.
+`Silmaril.Wasm.Wax.Elab.Defs`). The elaborator is not a complete Wax type checker. Its
+output goes through the sound validator `Validation.validate?`, so a type error it misses
+is still a rejection ("type error: the lowered module does not validate") and never an
+invalid binary. The message differs from the reference's.
 
 ## Stable API
 
@@ -135,6 +140,22 @@ names (`Instr`, `Module`, `lower`) belong to the fragment.
 lake build Silmaril.Wasm.Wax.Tests wax-lean
 python3 -I tests/wax/differential.py .lake/build/bin/wax-lean path/to/wax-linux-x86_64 path/to/wasm-tools
 ```
+
+The conformance corpus `tests/wax-full` (410 cases recorded from the reference) is run with
+the expected-failure profile `tests/wax/wax-full.xfail.txt`:
+
+```sh
+python3 -I tests/wax-full/harness.py candidate --compiler .lake/build/bin/wax-lean --wat \
+  --unsupported 'unsupported|^usage: wax-lean' --xfail tests/wax/wax-full.xfail.txt
+```
+
+`make check` runs this command whenever `wax-lean` is among the check targets, which
+includes any change under `Silmaril/Wasm/Wax`. An expected failure that starts passing
+(XPASS), or any new failure, fails the check.
+
+Result: `pass=431 xfail=5 fail=0 xpass=0`, with 234 cases counted as unsupported. The 5
+expected failures are four float literals that the reference accepts against WAT's rules
+and the non-ASCII identifier divergence.
 
 The differential script compares, for every `tests/wax/valid/*.wax`, the `wax-lean`
 binary with the reference binary minus its custom sections (byte for byte), validates
