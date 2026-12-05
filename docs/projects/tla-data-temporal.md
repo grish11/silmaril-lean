@@ -398,9 +398,10 @@ python3 -I tests/semantics/tla-temporal-source/check.py --sany --tlc --tlapm
 ## WF under INSTANCE
 
 With `weakFairReplay := true`, `lowerFormula` admits `WF_e(A)` in a body replayed
-through a module-level INSTANCE. It lowers to `Form.weakFairFrom p obs binds q homeObs`.
+through a module-level INSTANCE. It lowers to `Form.fairnessFrom .weak p obs binds q homeObs`.
 Without the flag, level replay still rejects WF with `instanceImplicitBinding`, as
-before, whether or not `enabledReplay` is set. The flag does not admit `SF`,
+before, whether or not `enabledReplay` is set. The flag does not admit `SF`, which has
+its own opt-in ([SF under INSTANCE](#sf-under-instance)),
 `\cdot`, `-+->`, `\AA` or a direct ENABLED, and other selectors do not take it.
 [Denotation](../../Silmaril/Logic/Temporal/TLA/DataElab/Temporal/Semantics.lean) ·
 [Lowering](../../Silmaril/Logic/Temporal/TLA/DataElab/Temporal/Defs.lean) ·
@@ -432,8 +433,9 @@ enabled` is `WF_f(A)` with its enabledness test supplied, and `weakFair A f` is
 - `holds_weakFairWhen` and `holds_weakFairFrom` restate (8.9).
 - `weakFair_comap_of_weakFairFrom` is the general implication from the reference
   reading to the pullback.
-- `weakFairFrom_iff_of_range` gives equality when every image with an `⟨A⟩_f`
-  successor also has an image successor, and `weakFairFrom_iff_of_surjective`
+- `weakFairFrom_eq_of_range` gives equality, as formulas, when every image with an
+  `⟨A⟩_f` successor also has an image successor: the two tests then agree pointwise.
+  `weakFairFrom_iff_of_range` restates it per behavior, and `weakFairFrom_iff_of_surjective`
   covers a surjective `g`.
 - `weakFairFrom_diagonal` shows that the hypothesis cannot be dropped. Along
   `c ↦ (c, c)` and `⟨u' = (TRUE, FALSE)⟩_id`, the reference reading fails on every
@@ -469,7 +471,7 @@ diagonal `I(a)` and the onto `J` of the ENABLED fixture. The home module defines
 
 | Host definition | Lowered, by `rfl` | Kernel-checked value |
 | --- | --- | --- |
-| `Bound == I(z)!Fair` | `weakFairFrom` with steps `⟨z' = TRUE /\ z' = FALSE⟩_<<z, z>>`, binds `[(x, z), (y, z)]` and home `⟨Split⟩_<<x, y>>` | `FALSE` (`bound_never`). The home test is TRUE at every image and no host step takes it. |
+| `Bound == I(z)!Fair` | `fairnessFrom .weak` with steps `⟨z' = TRUE /\ z' = FALSE⟩_<<z, z>>`, binds `[(x, z), (y, z)]` and home `⟨Split⟩_<<x, y>>` | `FALSE` (`bound_never`). The home test is TRUE at every image and no host step takes it. |
 | `Pulled == WF_<<z, z>>(I(z)!Split)` | `fairness .weak` with the same steps and subscript | `TRUE` (`pulled_all`). It is never enabled. |
 | `BoundX == I(z)!FairX` | the same, with subscripts `<<z>>` and `<<x>>` | `TRUE` iff `z` is infinitely often `TRUE` (`boundX_iff`). The test needs `TRUE # z`. |
 | `Onto == J!Fair`, `OntoPulled == WF_<<z, w>>(J!Split)` | binds `[(x, z), (y, w)]` | equal (`onto_iff`, by `weakFairFrom_iff_of_range`) |
@@ -483,7 +485,7 @@ The controls cover each opt-in:
 
 - Without `weakFairReplay`, `Bound`, `Pulled` and `Onto` are rejected at the home WF,
   with or without `enabledReplay`.
-- `SF` (`FairStrongHost.tla`) is rejected with both flags set.
+- `SF` (`FairStrongHost.tla`) is rejected with both flags set; it needs `strongFairReplay`.
 - With the flag set, replay of `\cdot`, `-+->`, `\AA` and a direct ENABLED is still
   rejected, and so is ENABLED inside a replayed WF operand, with or without
   `enabledReplay`.
@@ -516,11 +518,124 @@ successor, including inside the subscript, while the step disjunct is substitute
 
 Not claimed:
 
-- SF under replay. It needs `□◇` replaced by `◇□` in the test, with laws of its
-  own, so it stays rejected.
+- SF under this flag. It has its own, in [SF under INSTANCE](#sf-under-instance).
 - WF as an operator argument, or inside nested instances beyond the tested frames.
 - Home operator parameters with primed actuals.
 - Refinement across WF.
+
+## SF under INSTANCE
+
+With `strongFairReplay := true`, `lowerFormula` admits `SF_e(A)` in a replayed body.
+It lowers to `Form.fairnessFrom .strong p obs binds q homeObs`, the same constructor,
+operands and bound-successor test as [WF under INSTANCE](#wf-under-instance). Only
+the fairness kind differs. `Levels.check … (replayStrongFair := true)` admits SF at
+the level check. The flags are independent: WF and SF in a replayed body each need
+their own. The defaults, the other selectors and the ENABLED, `\cdot`, `-+->` and `\AA`
+guards are unchanged. Level replay checks a whole instancee and every unit of the
+registry, so one home SF makes every replay of that module need `strongFairReplay`.
+
+| Reference | Rule |
+| --- | --- |
+| *Specifying Systems* §16.2.4, [p. 314](https://lamport.azurewebsites.net/tla/book-21-07-04.pdf#page=332) | `SF_e(A) ≜ ◇□¬(ENABLED ⟨A⟩_e) ∨ □◇⟨A⟩_e`. It has the same operands as WF and differs only in the cadence of the failed test: eventually always, not infinitely often. |
+| §17.8, [pp. 335–337](https://lamport.azurewebsites.net/tla/book-21-07-04.pdf#page=353) | As for WF: instantiation does not distribute over ENABLED, so the primed home variables of `ENABLED ⟨A⟩_e`, including the subscript's `e'`, are bound before substitution. |
+
+So `I!SF_e(A)` is `◇□¬I!(ENABLED ⟨A⟩_e) ∨ □◇⟨Ā⟩_ē`:
+
+- its actual steps are host steps `s → t` with `A(f s, f t)` and `e(f t) ≠ e(f s)`, as for WF;
+- its test is `∃ u ∈ home states : A(f s, u) ∧ e(u) ≠ e(f s)`, also as for WF;
+- the formula holds when the test eventually fails forever, or when actual steps recur.
+
+The semantics share one constructor. `Form.toFormulaIn` interprets
+`fairnessFrom kind` as `Form.fairWhen kind` over the same steps and test.
+`fairWhen .weak` is `Formula.weakFairWhen` and `fairWhen .strong` is the new
+`Formula.strongFairWhen`. `strongFair A f` is `strongFairWhen A f (A.angle f).enabled` by
+`rfl` (`strongFair_eq_strongFairWhen`), so the default SF definition is unchanged.
+`Formula.strongFairFrom g A f` is `strongFairWhen (A.comap g) (f ∘ g)` with the test
+`(A.angle f).enabled (g s)`. It is `strongFair A f` through `id` (`strongFairFrom_id`),
+and SF of the pullback differs only in the test (`strongFair_comap`, by `rfl`). The laws are:
+
+- `holds_strongFairWhen` and `holds_strongFairFrom` give the recurrent-enabledness reading.
+- `strongFairWhen_implies_weakFairWhen` and `strongFairFrom_implies_weakFairFrom` hold for the same steps and test.
+- `strongFair_comap_of_strongFairFrom` is the general implication to the pullback.
+- `strongFairFrom_eq_of_range` gives equality, as formulas, under the range hypothesis of
+  `weakFairFrom_eq_of_range`. Both rewrite the test with the same pointwise law
+  (`Proofs.…enabled_iff_of_range`), so the onto agreement is shared rather than re-proved.
+  `strongFairFrom_iff_of_range` and `strongFairFrom_iff_of_surjective` restate it per behavior.
+
+`toFormulaIn_fairnessFrom` identifies the test with the replayed ENABLED for either
+kind. `toFormulaIn_fairnessFrom_of_agree` is the bridge under the explicit agreement
+hypothesis, with `toFormulaIn_weakFairFrom_of_agree` and
+`toFormulaIn_strongFairFrom_of_agree` as its two cases.
+[Core definitions](../../Silmaril/Logic/Temporal/TLA/Defs.lean) ·
+[Laws](../../Silmaril/Logic/Temporal/TLA/Thms.lean) ·
+[Bridge](../../Silmaril/Logic/Temporal/TLA/DataElab/Temporal/Thms.lean)
+
+The fixture parses `StrongHost.tla`, which instantiates `StrongHome.tla` with the
+diagonal `I(a)` and the onto `J`. The home module defines `Split == x' = TRUE /\ y' = FALSE`,
+`Guarded == x = TRUE /\ Split`, `Strong == SF_<<x, y>>(Split)`,
+`StrongGuarded == SF_<<x, y>>(Guarded)` and `WeakGuarded == WF_<<x, y>>(Guarded)`. Over
+the Boolean carrier:
+
+| Host definition | Lowered, by `rfl` | Kernel-checked value |
+| --- | --- | --- |
+| `Bound == I(z)!Strong` | `fairnessFrom .strong` with steps `⟨z' = TRUE /\ z' = FALSE⟩_<<z, z>>`, binds `[(x, z), (y, z)]` and home `⟨Split⟩_<<x, y>>` | `FALSE` on every behavior (`bound_never`) |
+| `Pulled == SF_<<z, z>>(I(z)!Split)` | `fairness .strong` with the same steps | `TRUE` on every behavior (`pulled_all`) |
+| `StrongGuarded == I(z)!StrongGuarded` | `fairnessFrom .strong` with home `⟨Guarded⟩_<<x, y>>` | `TRUE` iff `<>[](z = FALSE)` (`strongGuarded_iff`) |
+| `WeakGuarded == I(z)!WeakGuarded` | `fairnessFrom .weak` with the same operands | `TRUE` iff `[]<>(z = FALSE)` (`weakGuarded_iff`) |
+| `GuardedPulled == SF_<<z, z>>(I(z)!Guarded)` | `fairness .strong` | `TRUE` on every behavior (`guardedPulled_all`) |
+| `Onto == J!Strong`, `OntoPulled == SF_<<z, w>>(J!Split)` | binds `[(x, z), (y, w)]` | equal (`onto_iff`, by `strongFairFrom_iff_of_range`) |
+
+The replayed test of `Guarded` is `z = TRUE` (`guarded_enabled_iff`), and no host step
+takes `I(z)!Guarded`. On `alternating`, where `z` alternates, the test succeeds and fails
+infinitely often and no counted step occurs (`alternating_intermittent`). There the
+replayed WF holds and the replayed SF fails (`weak_and_not_strong`).
+`strongGuarded_imp_weakGuarded` is the general direction. `pulled_and_not_bound`
+refutes `I!SF_e(A) = SF_ē(Ā)` on every behavior.
+
+The controls:
+
+- Without `strongFairReplay`, every host definition is rejected at the home `Strong`
+  (unit 3), whatever the other flags. Without `weakFairReplay`, it is rejected at the
+  home `WeakGuarded` (unit 5).
+- The SF flag alone lowers the SF-only `FairStrongHost.tla` to `fairnessFrom .strong`.
+- With the flag set, `\cdot`, `-+->`, `\AA`, a direct ENABLED and ENABLED inside a
+  replayed SF operand stay rejected.
+
+All 39 core, entry-point and fixture declarations pass a transitive axiom audit.
+[Lean fixture](../../tests/semantics/tla-temporal-source/StrongFairnessReplay.lean) ·
+[Sources](../../tests/semantics/tla-temporal-source/fairness)
+
+Pinned SANY accepts `StrongHost.tla`. `Split` and `Guarded` have level 2, and every SF
+and WF, replayed or not, has level 3.
+
+Pinned TLC checks `TlcStrong.tla` against a spec that allows every step. These hold:
+
+- `~I(z)!Strong`, `SF_<<z, z>>(I(z)!Split)` and `SF_<<z, z>>(I(z)!Guarded)`;
+- both implications between `I(z)!StrongGuarded` and `<>[](z = FALSE)`;
+- both implications between `I(z)!WeakGuarded` and `[]<>(z = FALSE)`;
+- `I(z)!StrongGuarded => I(z)!WeakGuarded`;
+- both implications between `J!Strong` and `SF_<<z, w>>(J!Split)`.
+
+It reports violations of `I(z)!Strong` and of `I(z)!WeakGuarded => I(z)!StrongGuarded`.
+
+Pinned TLAPS `1.6.0-pre` proves the following with `ExpandENABLED` and `PTL`:
+
+- `~I(z)!Strong` and `SF_<<z, z>>(I(z)!Split)`;
+- the replayed test `I(z)!CanGuarded <=> z = TRUE`;
+- `I(z)!StrongGuarded <=> <>[]~(z = TRUE)` and `I(z)!WeakGuarded <=> []<>~(z = TRUE)`;
+- `[]<>(z = TRUE) /\ []<>~(z = TRUE) => I(z)!WeakGuarded /\ ~I(z)!StrongGuarded`.
+
+It leaves the opposite values unproved, including `I(z)!WeakGuarded => I(z)!StrongGuarded`.
+TLAPS does not type `z`, so these statements use `~(z = TRUE)`, not `z = FALSE`.
+[TLC probe](../../tests/semantics/tla-temporal-source/fairness/tlc) ·
+[TLAPS probe](../../tests/semantics/tla-temporal-source/fairness/tlaps)
+
+Not claimed:
+
+- SF as an operator argument, or inside nested instances beyond the tested frames.
+- Nested replayed ENABLED inside an SF operand.
+- Home operator parameters with primed actuals.
+- Refinement across SF.
 
 ## Intact LiveHourClock
 

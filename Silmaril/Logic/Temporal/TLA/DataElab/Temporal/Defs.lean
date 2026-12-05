@@ -76,6 +76,8 @@ private structure Context where
   enabledReplay : Bool := false
   /-- Opt in to replaying `WF_e(A)` under INSTANCE with a bound-successor ENABLED test. -/
   weakFairReplay : Bool := false
+  /-- Opt in to replaying `SF_e(A)` under INSTANCE, with the same bound-successor test. -/
+  strongFairReplay : Bool := false
 
 private structure Scope (signature : ExternalSignature) (fragment : Fragment) where
   lowering : DataElab.Lowering signature fragment := {}
@@ -343,34 +345,40 @@ private def lowerForm (ctx : Context) {signature : ExternalSignature} {fragment 
   | .fairness kind subscript body =>
     if scope.replayPath.isEmpty then
       return .fairness kind (← action (operand 1) body) (← observation (operand 0) subscript)
-    -- Level replay rejects fairness without the opt-in, and SF always; keep the lowering
-    -- sound anyway. Book §§16.2.4, 17.8: `WF_e(A)` is `□◇¬ENABLED ⟨A⟩_e ∨ □◇⟨A⟩_e`, and
-    -- instantiation distributes over every operator there except ENABLED.
-    let .weak := kind | throw (.unsupportedFormula site)
-    unless ctx.weakFairReplay do throw (.unsupportedFormula site)
+    -- Level replay rejects each kind without its opt-in; keep the lowering sound anyway.
+    -- Book §§16.2.4, 17.8: `WF_e(A)` is `□◇¬ENABLED ⟨A⟩_e ∨ □◇⟨A⟩_e` and `SF_e(A)` is
+    -- `◇□¬ENABLED ⟨A⟩_e ∨ □◇⟨A⟩_e`; instantiation distributes over every operator
+    -- there except ENABLED.
+    let admitted := match kind with
+      | .weak => ctx.weakFairReplay
+      | .strong => ctx.strongFairReplay
+    unless admitted do throw (.unsupportedFormula site)
     let (home, binds) ← bindHomeSuccessor ctx scope site
-    return .weakFairFrom (← action (operand 1) body) (← observation (operand 0) subscript) binds
+    return .fairnessFrom kind (← action (operand 1) body) (← observation (operand 0) subscript) binds
       (← lowerPredicate ctx home .action remaining (operand 1) body)
       (← lowerObservation ctx home remaining (operand 0) subscript)
   | _ => throw (.unsupportedFormula site)
 termination_by structural fuel
 
 private def checkedContext (registry : CheckedRegistry) (externalLevels : Levels.ExternalLevels)
-    (signature : ExternalSignature) (enabledReplay weakFairReplay : Bool := false) :
+    (signature : ExternalSignature) (enabledReplay weakFairReplay strongFairReplay : Bool := false) :
     Except Diagnostic Context := do
-  let levels ← (Levels.check registry externalLevels enabledReplay weakFairReplay).mapError .levels
+  let levels ← (Levels.check registry externalLevels enabledReplay weakFairReplay
+    strongFairReplay).mapError .levels
   -- A data primitive may be evaluated in a noncontributing argument slot.
   -- Its interpretation still cannot supply a temporal value there.
   for (binding, level) in externalLevels do
     if level.floor = .temporal && (signature binding).isSome then
       throw (.temporalPrimitive binding)
-  return { registry, levels, enabledReplay, weakFairReplay }
+  return { registry, levels, enabledReplay, weakFairReplay, strongFairReplay }
 
 private def select (registry : CheckedRegistry) (externalLevels : Levels.ExternalLevels)
-    (signature : ExternalSignature) (id : BindingId) (enabledReplay weakFairReplay : Bool := false) :
+    (signature : ExternalSignature) (id : BindingId)
+    (enabledReplay weakFairReplay strongFairReplay : Bool := false) :
     Except Diagnostic (Context × Site × Surface.Expr) := do
   let (home, body) ← (definitionBody registry id).mapError .data
   let ctx ← checkedContext registry externalLevels signature enabledReplay weakFairReplay
+    strongFairReplay
   return (ctx, home.child .body, body)
 
 /-- Select a constant- or state-level source definition. ENABLED binds its own
@@ -399,13 +407,15 @@ public def lowerAction (registry : CheckedRegistry) (externalLevels : Levels.Ext
 Module-level INSTANCE calls replay with scalar actuals, captured replacements
 and the home annotations for each instance path. `enabledReplay` is as for
 `lowerAction`. With `weakFairReplay`, a `WF_e(A)` in a replayed body lowers to
-`Form.weakFairFrom`: its steps are the substituted `⟨A⟩_e` and its ENABLED test
-binds the primed home variables (book §§16.2.4, 17.8). `SF` stays rejected. -/
+`Form.fairnessFrom .weak`: its steps are the substituted `⟨A⟩_e` and its ENABLED
+test binds the primed home variables (book §§16.2.4, 17.8). `strongFairReplay`
+does the same for `SF_e(A)`, as `Form.fairnessFrom .strong`. -/
 public def lowerFormula (registry : CheckedRegistry) (externalLevels : Levels.ExternalLevels)
     (signature : ExternalSignature) (maxDepth : Nat) (id : BindingId) (fragment : Fragment := .core)
-    (composition : Bool := false) (enabledReplay : Bool := false) (weakFairReplay : Bool := false) :
-    Except Diagnostic (CheckedFormula signature fragment) := do
+    (composition : Bool := false) (enabledReplay : Bool := false) (weakFairReplay : Bool := false)
+    (strongFairReplay : Bool := false) : Except Diagnostic (CheckedFormula signature fragment) := do
   let (ctx, site, body) ← select registry externalLevels signature id enabledReplay weakFairReplay
+    strongFairReplay
   return ⟨← lowerForm (signature := signature) { ctx with allowInstances := true, composition } {}
     maxDepth site body⟩
 

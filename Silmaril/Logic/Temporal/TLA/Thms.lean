@@ -243,7 +243,14 @@ theorem weakFair_comap_of_weakFairFrom {g : S → W} {A : Action W} {f : StateEx
   Proofs.Logic.Temporal.TLA.weakFair_comap_of_weakFairFrom h
 
 /-- The two readings agree when every image with an `⟨A⟩_f` successor also has
-one that is an image. -/
+one that is an image: then the replayed WF *is* WF of the pulled-back action, as
+the two enabledness tests agree pointwise. `strongFairFrom_eq_of_range` uses the
+same pointwise law. -/
+theorem weakFairFrom_eq_of_range {g : S → W} {A : Action W} {f : StateExpr W V}
+    (range : ∀ s u, A.angle f (g s) u → ∃ t, A.angle f (g s) (g t)) :
+    weakFairFrom g A f = weakFair (A.comap g) fun s => f (g s) :=
+  Proofs.Logic.Temporal.TLA.weakFairFrom_eq_of_range range
+
 theorem weakFairFrom_iff_of_range {g : S → W} {A : Action W} {f : StateExpr W V}
     (range : ∀ s u, A.angle f (g s) u → ∃ t, A.angle f (g s) (g t)) (σ : Behavior S) (n : Nat) :
     (weakFairFrom g A f).Holds σ n ↔ (weakFair (A.comap g) fun s => f (g s)).Holds σ n :=
@@ -264,6 +271,74 @@ theorem weakFairFrom_diagonal (σ : Behavior Bool) :
       (weakFair (Action.comap (fun c : Bool => (c, c))
         fun (_ u : Bool × Bool) => u = (true, false)) fun c => id (c, c)).Sat σ :=
   Proofs.Logic.Temporal.TLA.weakFairFrom_diagonal σ
+
+/-- `SF_f(A)` is `strongFairWhen` with the enabledness of `⟨A⟩_f` as its test. -/
+theorem strongFair_eq_strongFairWhen (A : Action S) (f : StateExpr S V) :
+    strongFair A f = strongFairWhen A f (A.angle f).enabled :=
+  rfl
+
+/-- Recurrent success of the supplied test forces recurrent angle steps. -/
+theorem holds_strongFairWhen (A : Action S) (f : StateExpr S V) (enabled : StatePred S)
+    (σ : Behavior S) (n : Nat) :
+    (strongFairWhen A f enabled).Holds σ n ↔
+      ((∀ i, n ≤ i → ∃ j, i ≤ j ∧ enabled (σ j)) →
+        ∀ i, n ≤ i → ∃ j, i ≤ j ∧ A.angle f (σ j) (σ (j + 1))) :=
+  Proofs.Logic.Temporal.TLA.holds_strongFairWhen A f enabled σ n
+
+/-- With the same steps and test, the SF cadence implies the WF cadence. -/
+theorem strongFairWhen_implies_weakFairWhen {A : Action S} {f : StateExpr S V}
+    {enabled : StatePred S} {σ : Behavior S} {n : Nat} (h : (strongFairWhen A f enabled).Holds σ n) :
+    (weakFairWhen A f enabled).Holds σ n :=
+  Proofs.Logic.Temporal.TLA.strongFairWhen_implies_weakFairWhen h
+
+/-- Through the identity map, the replayed strong fairness is `SF_f(A)` itself. -/
+theorem strongFairFrom_id (A : Action S) (f : StateExpr S V) :
+    strongFairFrom id A f = strongFair A f :=
+  rfl
+
+/-- The replayed strong fairness: recurrent home-space enabledness at the image
+forces recurrent host steps whose images are `⟨A⟩_f` steps. -/
+theorem holds_strongFairFrom (g : S → W) (A : Action W) (f : StateExpr W V) (σ : Behavior S)
+    (n : Nat) :
+    (strongFairFrom g A f).Holds σ n ↔
+      ((∀ i, n ≤ i → ∃ j, i ≤ j ∧ (A.angle f).enabled (g (σ j))) →
+        ∀ i, n ≤ i → ∃ j, i ≤ j ∧ A.angle f (g (σ j)) (g (σ (j + 1)))) :=
+  Proofs.Logic.Temporal.TLA.holds_strongFairFrom g A f σ n
+
+/-- The replayed SF and WF share their steps and test (`weakFairFrom`). -/
+theorem strongFairFrom_implies_weakFairFrom {g : S → W} {A : Action W} {f : StateExpr W V}
+    {σ : Behavior S} {n : Nat} (h : (strongFairFrom g A f).Holds σ n) :
+    (weakFairFrom g A f).Holds σ n :=
+  strongFairWhen_implies_weakFairWhen h
+
+/-- SF of the pulled-back action differs from `strongFairFrom` only in its test. -/
+theorem strongFair_comap (g : S → W) (A : Action W) (f : StateExpr W V) :
+    strongFair (A.comap g) (fun s => f (g s)) =
+      strongFairWhen (A.comap g) (fun s => f (g s)) ((A.angle f).comap g).enabled :=
+  rfl
+
+/-- The replayed strong fairness implies SF of the pulled-back action. -/
+theorem strongFair_comap_of_strongFairFrom {g : S → W} {A : Action W} {f : StateExpr W V}
+    {σ : Behavior S} {n : Nat} (h : (strongFairFrom g A f).Holds σ n) :
+    (strongFair (A.comap g) fun s => f (g s)).Holds σ n :=
+  Proofs.Logic.Temporal.TLA.strongFair_comap_of_strongFairFrom h
+
+/-- Under the range hypothesis of `weakFairFrom_eq_of_range`, the replayed SF is
+SF of the pulled-back action. -/
+theorem strongFairFrom_eq_of_range {g : S → W} {A : Action W} {f : StateExpr W V}
+    (range : ∀ s u, A.angle f (g s) u → ∃ t, A.angle f (g s) (g t)) :
+    strongFairFrom g A f = strongFair (A.comap g) fun s => f (g s) :=
+  Proofs.Logic.Temporal.TLA.strongFairFrom_eq_of_range range
+
+theorem strongFairFrom_iff_of_range {g : S → W} {A : Action W} {f : StateExpr W V}
+    (range : ∀ s u, A.angle f (g s) u → ∃ t, A.angle f (g s) (g t)) (σ : Behavior S) (n : Nat) :
+    (strongFairFrom g A f).Holds σ n ↔ (strongFair (A.comap g) fun s => f (g s)).Holds σ n := by
+  rw [strongFairFrom_eq_of_range range]
+
+theorem strongFairFrom_iff_of_surjective {g : S → W} (hg : Function.Surjective g) (A : Action W)
+    (f : StateExpr W V) (σ : Behavior S) (n : Nat) :
+    (strongFairFrom g A f).Holds σ n ↔ (strongFair (A.comap g) fun s => f (g s)).Holds σ n :=
+  strongFairFrom_iff_of_range (fun _ u h => let ⟨t, ht⟩ := hg u; ⟨t, ht ▸ h⟩) σ n
 
 theorem strongFair_implies_weakFair (A : Action S) (f : StateExpr S V) (σ : Behavior S) (n : Nat) :
     (strongFair A f).Holds σ n → (weakFair A f).Holds σ n :=
