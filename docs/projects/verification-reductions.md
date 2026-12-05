@@ -69,6 +69,26 @@ An abstract SAT assignment can violate the erased theory. For example, an
 assignment can set both `x < 0` and `0 ≤ x` to true if they are represented as
 independent Boolean atoms.
 
+`Resolution.Erasure` does this for the SMT assertion fragment read by
+`Resolution.Holds`, the backend of the TLA+ Alethe client. `true`, `false`,
+`not`, `or` and `and` are connectives and every other S-expression is a theory
+atom. Nodes are interned by structural equality of their trees, so each
+repeated atom has one DIMACS variable. The Tseitin definitions are signed
+clauses over nodes, and the existing `Gentzen.Clausal.encode` maps them to
+DIMACS. A valuation `m` of the atoms induces `assignment Γ m`, which gives an
+atom's variable the value `m a` (`assignment_atom`). When `m` satisfies the
+assertions, this assignment satisfies the emitted CNF (`eval_assignment`).
+`Erasure.reduction` is the resulting `SoundReduction` from `Refutation.Unsat
+Holds` to `SAT.CNF.Unsat`, and an LRAT certificate closes it through the
+existing checker. The converse is not stated.
+[Theory erasure](../../Silmaril/Logic/Consequence/Resolution/Erasure/Thms.lean) ·
+[TLA+ client](tla-alethe.md#theory-erasure-to-lrat)
+
+The UFLIA clausification uses Std's cached and-inverter graph and its Tseitin
+encoder, with typed theory atoms. It also emits `SAT.CNF` through
+`Clausification.unsatReduction`.
+[UFLIA clausification](../../Silmaril/Logic/Smt/DPLLT/Clausification/Thms.lean)
+
 ## Stronger properties
 
 **Completeness of a reduction** is the converse implication from source
@@ -88,5 +108,5 @@ assignments, reconstruction requires a condition certifying that the
 assignment is realizable in the source theory.
 
 ```sh
-lake build --wfail +Silmaril.Logic.Reduction.Examples
+lake build --wfail +Silmaril.Logic.Reduction.Examples +Silmaril.ProofFormats.TLA.Erasure.Examples
 ```
