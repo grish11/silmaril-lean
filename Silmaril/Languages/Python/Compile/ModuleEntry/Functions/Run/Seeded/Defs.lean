@@ -2039,8 +2039,14 @@ def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruct
   | .assertVarNames receiver needle =>
     (⟨(checkVarNames space context.table receiver needle).map fun _ => none, [], none⟩, context.heap)
   | .publish name function =>
-    let resolved := Core.Closure.Dispatch.resolve context.table function.ref
-    (⟨(resolved.map fun _ => some (name, .function function.closure)).mapError .publicationFault, [], none⟩, context.heap)
+    let binding := match Core.Closure.Dispatch.resolve context.table function.ref with
+      | .error error => .error (.publicationFault error)
+      | .ok definition =>
+        -- Saved defaults currently have an Ordinary witness only. Refuse
+        -- before publication rather than give other adapters an unproved route.
+        if definition.savedPositionals.isSome then .error .unsupported
+        else .ok (some (name, .function function.closure))
+    (⟨binding, [], none⟩, context.heap)
   | .call destination name arguments => finishGlobalWrites space (observeFlatCallIn space context destination name arguments)
   | .callTupleIdentity destination name test => finishGlobalWrites space (observeTupleIdentityCall space context destination name test)
   | .callTupleFromListDisplay destination contents outer =>

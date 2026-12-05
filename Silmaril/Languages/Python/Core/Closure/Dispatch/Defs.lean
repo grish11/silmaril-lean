@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Languages.Python.Core.Closure.Call.Defs
+public import Silmaril.Languages.Python.Core.Closure.Call.PositionalDefaults.Defs
 
 /-! # Checked dispatch of a resolved positional call -/
 
@@ -32,6 +32,9 @@ structure Definition (Body : Layout → Type) (layout : Layout) where
   varnames : Option (List String) := none
   /-- A sole positional collector occupies the verified single parameter slot. -/
   collectPositionals : Bool := false
+  /-- Immutable saved defaults for this linked definition. The source checker
+  admits only literals, so no repeated evaluation or default mutation is modeled. -/
+  savedPositionals : Option (Call.PositionalDefaults parameters) := none
 
 structure Entry (Body : Layout → Type) where
   layout : Layout
@@ -170,7 +173,9 @@ def prepareInputs {H : Type} (project : H → Heap)
           let (tuple, reached) := pack heap items
           .ok ([tuple], reached)
       else .error .unsupportedPreparedCall
-    else .ok (arguments, heap)
+    else match definition.savedPositionals with
+      | none => .ok (arguments, heap)
+      | some saved => (saved.complete arguments).map fun supplied => (supplied, heap)
 
 def bindDefinition (fn : Function) (definition : Definition Body fn.code.layout)
     (arguments : List Value) (heap : Heap) : Except Closure.Failure (Call.Environment fn.code.layout) :=

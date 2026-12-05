@@ -44,7 +44,8 @@ theorem Compiled.resolve_reference {source : Source.Module} (compiled : Compiled
           cellvars := definition.cellvars
           codeNames := definition.codeNames
           varnames := definition.varnames
-          collectPositionals := definition.collectPositionals } :=
+          collectPositionals := definition.collectPositionals
+          savedPositionals := definition.savedPositionals } :=
   Proofs.Languages.Python.Compile.Closure.Run.resolve_reference compiled emitted
 
 theorem run_path {source : Source.Module} {compiled : Compiled source} {arguments : List Value}
