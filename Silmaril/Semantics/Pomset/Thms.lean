@@ -151,6 +151,11 @@ def omegaSeqUnfold (Q : ℕ → Pomset.{u} L) :
     Iso (omegaSeq Q) (seq (Q 0) (omegaSeq fun n => Q (n + 1))) :=
   Proofs.Semantics.Pomset.omegaSeqUnfold Q
 
+/-- ω-fold `;` respects componentwise isomorphism. -/
+def omegaSeqCongr {Q : ℕ → Pomset.{u} L} {Q' : ℕ → Pomset.{w} L} (e : ∀ n, Iso (Q n) (Q' n)) :
+    Iso (omegaSeq Q) (omegaSeq Q') :=
+  Proofs.Semantics.Pomset.omegaSeqCongr e
+
 theorem isLinear_ofList (l : List L) : (ofList l).IsLinear :=
   Proofs.Semantics.Pomset.isLinear_ofList l
 

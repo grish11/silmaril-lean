@@ -35,6 +35,7 @@ private def errorView (value : ExceptionInstance) : Json :=
   let kind := match value.classify with
     | .attributeError => "AttributeError"
     | .assertionError => "AssertionError"
+    | .keyError => "KeyError"
     | .nameError => "NameError"
     | .typeError => "TypeError"
     | kind => reprStr kind
@@ -43,6 +44,7 @@ private def errorView (value : ExceptionInstance) : Json :=
 private def runtimeView (value : RuntimeError) : Json :=
   match value with
   | .missingBuildClass => toJson ("NameError", "__build_class__ not found")
+  | .missingDictionaryKey (.text key) => toJson ("KeyError", text key)
   | _ => value.handlerInstance?.elim (toJson (reprStr value)) errorView
 
 private def identity : ClassIdentity → Json
@@ -61,7 +63,7 @@ private def prepareView (table : Core.Closure.Executor.CodeTable) (cls : Core.Cl
   let some row := table fn.code.key | return toJson "missing code row"
   if row.layout != fn.code.layout then return toJson "wrong layout"
   let body := match row.definition.body with
-    | .assert (.eqText (.slot _) value) (.ret (.literal .none)) => "assert_text:" ++ text value
+    | .assert (.eqText (.slot _) value) _ => "assert_text:" ++ text value
     | .ret (.readGlobal name) => "read_global:" ++ name
     | _ => "other"
   return Json.mkObj [("code", toJson fn.code.key), ("formals", toJson row.definition.parameters.slots.length),
@@ -124,6 +126,53 @@ private def compareClass (label mode : String) (source : Source.Module) (names :
         let seeded := snapshot compiled.table reached.heap (fun n => (reached.residual.lookupGlobal n).bind Seeded.ordinaryValue?) names error
         pure (Json.mkObj [("ordinary", ordinary), ("seeded", seeded)])
   IO.println ("PY_REPLAY " ++ (Json.mkObj [("path", toJson label), ("data", result)]).compress)
+
+/- Enter the retained code at a frame boundary, not through M2, a descriptor,
+   __build_class__, or a signature binder. `kwargs` is already a live dict. -/
+private def comparePrepareBody (label : String) (source : Source.Module) (name : String) (bases : List Int)
+    (keywords : List (String × Int)) : IO Unit := do
+  let .ok compiled := compile source | throw (IO.userError "body: compile")
+  let space := Seeded.linkedClassSeed ⟨[], [("type", .stockTypeClass)]⟩ (Core.Text.ofString "__main__")
+  let (_, state) := Run.runPrefix compiled.table 4096 (.ready (Seeded.callbackSession space .empty) compiled.instructions)
+  let .finished reached .normal := state | throw (IO.userError "body: class definition")
+  let some (.linkedClass cls) := reached.globals "M2" | throw (IO.userError "body: M2 binding")
+  let some ("__prepare__", fn) := cls.method | throw (IO.userError "body: retained method")
+  let .ok row := Core.Closure.Dispatch.resolve compiled.table fn.code | throw (IO.userError "body: lookup row")
+  let (kwargs, heap) := reached.heap.materializeDictionary (keywords.map fun (key, value) =>
+    (.text (Core.Text.ofString key), .int value))
+  let (bases, heap) := heap.materializeFreshTuple (bases.map .int)
+  let inputs : List Value := [.text (Core.Text.ofString name), bases, .dictionary kwargs]
+  let run (before : Heap) : IO (Heap × Core.Closure.Result) := do
+    let .ok (heap, frame) := Core.Closure.Call.bindPositional row.parameters inputs (fn.freshFrame before)
+      | throw (IO.userError "body: preselected formals")
+    let (_, state) := Core.Closure.Executor.runPrefixWith compiled.table reached.globals .stock 4096
+      (.running heap frame row.body [])
+    let .finished after result := state | throw (IO.userError s!"body: no defined completion in {label}")
+    pure (after, result)
+  let (after, first) ← run heap
+  let (last, second) ← run after
+  let view (result : Core.Closure.Result) : Json × Json := match result with
+    | .error error => (runtimeView error, Json.null)
+    | .ok .none => (Json.null, Json.null)
+    | .ok (.dictionary object) => (Json.null,
+        (last.dictionaryEntries? object).elim (toJson "stale") (fun entries =>
+          Json.mkObj (entries.map fun
+            | (.text key, .int value) => (text key, toJson value)
+            | _ => ("unsupported test entry", Json.null))))
+    | .ok value => (Json.null, toJson (reprStr value))
+  let marker (heap : Heap) := match heap.lookupGlobal reached.globals "marker" with
+    | some (.int value) => toJson value
+    | _ => Json.null
+  let viewRun (before after : Heap) (value : Core.Closure.Result) :=
+    let (error, result) := view value
+    Json.mkObj [("error", error), ("result", result), ("allocated", toJson (after.next - before.next)),
+      ("marker", marker after)]
+  let fresh := match first, second with
+    | .ok (.dictionary a), .ok (.dictionary b) => a != kwargs && b != kwargs && a != b
+    | _, _ => false
+  let result := Json.mkObj [("runs", toJson [viewRun heap after first, viewRun after last second]),
+    ("fresh", toJson fresh)]
+  IO.println ("PY_REPLAY " ++ (Json.mkObj [("path", toJson label), ("data", result)]).compress)
 '''
 
 
@@ -182,6 +231,24 @@ def oracle(source, mode, extra_cells=0):
     return dict(bindings=bindings, cells=len(ids) + extra_cells, error=error)
 
 
+def oracle_body(source, name, bases, keywords):
+    env = {'__name__': '__main__'}
+    exec(compile(source, '<prepare>', 'exec'), env)
+    # CPython binds normally here. Compare only the body after binding,
+    # including the reached return, exception and global writes.
+    hook = vars(env['M2'])['__prepare__']
+    views, results = [], []
+    for _ in range(2):
+        error, result = None, None
+        try:
+            result = hook(name, tuple(bases), **keywords)
+        except Exception as exc:
+            error = [type(exc).__name__, exc.args[0] if isinstance(exc, KeyError) else str(exc)]
+        views.append(dict(error=error, result=result, marker=env.get('marker'), allocated=int(type(result) is dict)))
+        results.append(result)
+    return dict(runs=views, fresh=all(type(obj) is dict for obj in results) and results[0] is not results[1])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('rigorous', type=Path)
@@ -201,11 +268,12 @@ def main():
     type_prefix = pins['testclasses2'].splitlines(keepends=True)[0]
     assert hashlib.sha256(type_prefix.encode('ascii')).hexdigest() == (
         '99a29db4d24c7c9536acf8a1443204c2d03d4f1a191a1860aafbdf1a4a687883')
-    hook_prefixes = {n: ''.join(pins['testclasses3'].splitlines(keepends=True)[:n]) for n in (3, 4, 7, 24)}
+    hook_prefixes = {n: ''.join(pins['testclasses3'].splitlines(keepends=True)[:n]) for n in (3, 4, 7, 10, 24)}
     for n, digest in {
         3: '31b3c0cebda759899a323e0411f69372fee0ff73756ae33e34d4a5fecd773e7f',
         4: '6ccfdf775b7f0b5d496f0a76723785ea69b4d6bcc16f64cfa7a613c190953118',
         7: '6975e4de70198e2edd609bd69e79545f3402b012e4fe06275c4fd7efde748f45',
+        10: 'fa8c17a778c50be1e372ef7075884eaadd6f47c093f2303b3194dbbc1619c281',
         24: '0affa341dfdff17bb67a2da3e57a20014b7fbb44f37cf58e0c30f010659b3f8f',
     }.items():
         assert hashlib.sha256(hook_prefixes[n].encode('ascii')).hexdigest() == digest
@@ -223,8 +291,11 @@ def main():
         'starred_list_display_excluded': ('reject:A', 'class A(*[object]): pass\n'),
         **{f'testclasses{i}': (f'reject:{name}', pins[f'testclasses{i}'])
            for i, name in [(3, 'M2'), (7, 'A'), (8, 'A')]},
-        'testclasses3_line3': ('stock', hook_prefixes[3]),
-        **{f'testclasses3_line{n}': ('reject:M2', hook_prefixes[n]) for n in (4, 7, 24)},
+        **{f'testclasses3_line{n}': ('stock', hook_prefixes[n]) for n in (3, 4, 7)},
+        **{f'testclasses3_line{n}': ('reject:M2', hook_prefixes[n]) for n in (10, 24)},
+        'prepare_starred_assertion_rejected': ('reject:M2', prepare.replace('return marker', 'assert bases == (*xs,)')),
+        'prepare_mapping_unpack_rejected': ('reject:M2', prepare.replace('return marker', 'return {**marker}')),
+        'prepare_computed_return_rejected': ('reject:M2', prepare.replace('return marker', 'return {"a": name}')),
         'prepare_live_link': ('stock', '''marker = 3
 class M2(type):
  marker = 4
@@ -463,6 +534,29 @@ class C(C, *(D,)): pass
 after = 7
 '''),
     }
+    effect_body = '''marker = 0
+left = 1
+class M2(type):
+ def __prepare__(name, bases, **kwargs):
+  global marker
+  marker = 1
+  assert bases == (left, right)
+  marker = 2
+  return {"a": 1}
+'''
+    bodies = {
+        'body_line4': (hook_prefixes[4], 'C', [], {}),
+        'body_line4_false': (hook_prefixes[4], 'C', [1], {}),
+        'body_line7_fresh': (hook_prefixes[7], 'C', [], {'x': 5}),
+        'body_name_before_tuple': (hook_prefixes[7], 'no', [1], {}),
+        'body_tuple_before_key': (hook_prefixes[7], 'C', [1], {}),
+        'body_missing_key': (hook_prefixes[7], 'C', [], {}),
+        'body_false_item': (hook_prefixes[7], 'C', [], {'x': 6}),
+        'body_present_metaclass': (hook_prefixes[7], 'C', [], {'x': 5, 'metaclass': 1}),
+        'body_tuple_display_reads_before_compare': (effect_body, 'C', [99], {}),
+        'body_effect_then_false': (effect_body + 'right = 2\n', 'C', [99, 2], {}),
+        'body_effect_then_fresh_return': (effect_body + 'right = 2\n', 'C', [1, 2], {}),
+    }
     snippets, expected = [], {}
     for i, (label, (mode, source)) in enumerate(cases.items()):
         if not mode.startswith('reject:'):
@@ -485,11 +579,21 @@ after = 7
         names = emitter['lean_list'](map(quote, NAMES))
         snippets.append(f'section\nopen Source\nprivate def program_{i}' + tail.replace(' : Module ', ' : Source.Module ', 1)
                         + f'#eval compareClass {quote(label)} {quote(mode)} program_{i} {names}\nend\n')
+    for i, (label, (source, name, bases, keywords)) in enumerate(bodies.items()):
+        expected[label] = oracle_body(source, name, bases, keywords)
+        _, marker, tail = emitter['emit'](ast.parse(source, feature_version=(3, 7)), source).partition('public def pythonSource')
+        assert marker
+        bindings = emitter['lean_list'](f'({quote(key)}, {value})' for key, value in keywords.items())
+        operands = emitter['lean_list'](str(n) for n in bases)
+        snippets.append(f'section\nopen Source\nprivate def body_{i}' + tail.replace(' : Module ', ' : Source.Module ', 1)
+                        + f'#eval comparePrepareBody {quote(label)} body_{i} {quote(name)} {operands} {bindings}\nend\n')
     rows = replay['run_batch'](repo, replay['PREAMBLE'] + LEAN, snippets)
     args.output.write_text(json.dumps(dict(cpython=expected, lean=rows, pins=PINS), indent=2, sort_keys=True) + '\n')
-    assert rows.keys() == cases.keys()
+    assert rows.keys() == cases.keys() | bodies.keys()
     for label, observed in rows.items():
-        if cases[label][0].startswith('reject:'):
+        if label in bodies:
+            assert observed == expected[label], (label, observed, expected[label])
+        elif cases[label][0].startswith('reject:'):
             name = cases[label][0].split(':')[1]
             assert f'.moduleClassProfile "{name}"' in observed.get('rejected', ''), (label, observed)
         elif cases[label][0].startswith('cutoff:'):
@@ -514,6 +618,7 @@ after = 7
     count = sum(mode in ('stock', 'no_name', 'no_builder', 'no_type', 'type_alias') for mode, _ in cases.values())
     cutoffs = sum(mode.startswith(('reject:', 'cutoff:', 'hookcutoff')) for mode, _ in cases.values())
     print(f'passed: {2 * count} Ordinary/Seeded observations, unchanged bounded exec, and {cutoffs} cutoffs')
+    print(f'passed: {2 * len(bodies)} retained-code body runs with already-bound ordinary frames')
 
 
 if __name__ == '__main__':

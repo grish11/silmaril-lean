@@ -1,0 +1,140 @@
+module
+
+import Silmaril.Wasm.Wax.Full.Compile.Lower.Module.Defs
+meta import Silmaril.Wasm.Wax.Full.Compile.Lower.Module.Defs
+
+/-! # Module vertical slice: a whole Wax module to the text target
+
+The module below, written as syntax, goes through `Lower.lowerModule`. It is compared,
+field by field, with the reference compiler's WAT (`wax` v0.3.0, `-f wat`):
+
+```
+#![module = "demo"]
+type word = i64;
+import "env" { fn log(x: i32); }
+const base: i32 = 40;
+let counter = 0;
+#[export]
+fn add(x: i32, y: i32) -> i32 { x + y; }
+#[export = "main"]
+#[start]
+fn run() { counter = add(base, 2); log(counter); }
+fn wide(w: word) -> word { w * 2; }
+```
+
+```
+(module $demo
+  (@type $word i64)
+  (import "env" "log" (func $log (param $x i32)))
+  (global $base i32 (i32.const 40))
+  (global $counter (mut i32) (i32.const 0))
+  (func $add (export "add") (param $x i32) (param $y i32) (result i32)
+    (i32.add (local.get $x) (local.get $y)))
+  (func $run (export "main")
+    (global.set $counter (call $add (global.get $base) (i32.const 2)))
+    (call $log (global.get $counter)))
+  (start $run)
+  (func $wide (param $w (@type $word)) (result (@type $word))
+    (i64.mul (local.get $w) (i64.const 2))))
+```
+-/
+
+namespace Silmaril.Wasm.Wax.Full.Lower.ModuleTests
+
+meta section
+
+open Target Elab
+
+def l : Loc := ⟨0, 0⟩
+
+/-- A string literal at the AST's string type (`String` in contract v1, bytes in v2). -/
+class OfStr (α : Type) where ofStr : String → α
+instance : OfStr String := ⟨id⟩
+instance : OfStr (List UInt8) := ⟨fun s => s.toUTF8.toList⟩
+def e (d : InstrDesc Loc) : Instr Loc := .mk d l {}
+def id (s : String) : Ident := ⟨s, l⟩
+def get (s : String) : Instr Loc := e (.get (id s))
+def int (s : String) : Instr Loc := e (.int s)
+def flt (s : String) : Instr Loc := e (.float s)
+def bin (op : BinOp) (a b : Instr Loc) : Instr Loc := e (.binOp ⟨op, l⟩ a b)
+def setOp (x : String) (op : Option BinOp) (v : Instr Loc) : Instr Loc :=
+  e (.set (id x) (op.map (⟨·, l⟩)) v)
+
+def showIdx : TIdx → String | .id s => "$" ++ s | .num n => toString n
+def showTy : TValType → String
+  | .i32 => "i32" | .i64 => "i64" | .f32 => "f32" | .f64 => "f64" | _ => "?"
+def showI : TInstr → String
+  | .localGet x => "local.get " ++ showIdx x
+  | .globalGet x => "global.get " ++ showIdx x
+  | .globalSet x => "global.set " ++ showIdx x
+  | .const (.i32 s) => "i32.const " ++ s | .const (.i64 s) => "i64.const " ++ s
+  | .binOp (.i32 .add) => "i32.add" | .binOp (.i64 .mul) => "i64.mul"
+  | .call f => "call " ++ showIdx f
+  | _ => "?"
+def showIs (is : List TInstr) : String := " ".intercalate (is.map showI)
+
+def fld (d : ModuleField Loc) : Located (ModuleField Loc) := ⟨d, l⟩
+def attr (n : String) (v : Option (Instr Loc) := none) : Attribute :=
+  { name := n, value := v, guard := none, span := l }
+def str (s : String) : Instr Loc := .mk (.string none s.toUTF8.toList) l {}
+def sig (ps : List (String × ValType)) (rs : List ValType) : FuncType :=
+  ⟨ps.map fun (n, t) => ⟨(some (id n), t), l⟩, rs⟩
+
+def demo : Module Loc := [
+  fld (.moduleAnnotation [attr "module" (str "demo")]),
+  fld (.typeAlias (id "word") .i64),
+  fld (.importGroup ⟨OfStr.ofStr "env", l⟩ [⟨⟨id "log", .func none (some (sig [("x", .i32)] [])) false, []⟩, l⟩]),
+  fld (.global (id "base") false (some .i32) (int "40") []),
+  fld (.global (id "counter") true none (int "0") []),
+  fld (.func (id "add") none (some (sig [("x", .i32), ("y", .i32)] [.i32]))
+    (none, [bin .add (get "x") (get "y")]) [attr "export"]),
+  fld (.func (id "run") none (some (sig [] []))
+    (none, [setOp "counter" none (e (.call (get "add") [get "base", int "2"])),
+            e (.call (get "log") [get "counter"])])
+    [attr "export" (str "main"), attr "start"]),
+  fld (.func (id "wide") none (some (sig [("w", .alias (id "word"))] [.alias (id "word")]))
+    (none, [bin .mul (get "w") (int "2")]) [])]
+
+def showVT : TValType → String
+  | .alias a => "(@type $" ++ a ++ ")"
+  | t => showTy t
+def showExports (es : List String) : String := String.join (es.map fun e => s!" (export \"{e}\")")
+def showField : Text.ModuleField → String
+  | .typeAlias n t => s!"(@type ${n} {showVT t})"
+  | .import_ m n id (.func _ (_, some f)) _ =>
+    s!"(import \"{m}\" \"{n}\" (func ${id.getD "?"}" ++
+      String.join (f.params.toList.map fun (p, t) => s!" (param ${p.getD "?"} {showVT t})") ++ "))"
+  | .global id ⟨mt, t⟩ init _ =>
+    s!"(global ${id.getD "?"} " ++ (if mt then s!"(mut {showVT t})" else showVT t) ++ " " ++ showIs init ++ ")"
+  | .func id (_, sg) locals body exps _ =>
+    s!"(func ${id.getD "?"}{showExports exps}" ++
+      ((sg.map fun f => String.join (f.params.toList.map fun (p, t) => s!" (param ${p.getD "?"} {showVT t})") ++
+        String.join (f.results.toList.map fun t => s!" (result {showVT t})")).getD "") ++
+      String.join (locals.map fun (n, t) => s!" (local ${n.getD "?"} {showVT t})") ++
+      (if body.isEmpty then "" else " " ++ showIs body) ++ ")"
+  | .start (.id f) => s!"(start ${f})"
+  | _ => "?"
+
+def showModule (m : Text.Module) : List String :=
+  s!"(module ${m.name.getD ""}" :: m.fields.map showField
+
+#guard (lowerModule demo).toOption.map showModule == some [
+  "(module $demo",
+  "(@type $word i64)",
+  "(import \"env\" \"log\" (func $log (param $x i32)))",
+  "(global $base i32 i32.const 40)",
+  "(global $counter (mut i32) i32.const 0)",
+  "(func $add (export \"add\") (param $x i32) (param $y i32) (result i32) local.get $x local.get $y i32.add)",
+  "(func $run (export \"main\") global.get $base i32.const 2 call $add global.set $counter global.get $counter call $log)",
+  "(start $run)",
+  "(func $wide (param $w (@type $word)) (result (@type $word)) local.get $w i64.const 2 i64.mul)"]
+
+-- An unsupported field is reported, not dropped; a type error names its location.
+#guard ((lowerModule (demo ++ [fld (.data none .passive [] [])])).toOption).isNone
+#guard match lowerModule [fld (.func (id "f") none (some (sig [] [.i32])) (none, [flt "1.5"]) [])] with
+  | .error m => m.endsWith "type mismatch"
+  | .ok _ => false
+
+end
+
+end Silmaril.Wasm.Wax.Full.Lower.ModuleTests

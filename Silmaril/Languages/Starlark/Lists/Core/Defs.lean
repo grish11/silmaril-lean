@@ -421,6 +421,7 @@ inductive Error where
   | formatConversion (conversion : List UInt8)
   | formatValue (value : Value) (quoted : Bool)
   | renderListCycle (address : Address)
+  | renderDictCycle (address : Address)
   | renderDepthLimit
   | renderWorkLimit
   | stringStripCutsetType (kind : StringStrip) (value : Value)

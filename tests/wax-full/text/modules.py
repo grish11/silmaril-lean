@@ -1,0 +1,333 @@
+#!/usr/bin/env python3
+"""Check the whole-module renderings and bytes of `Wat.ModuleTests` against the reference.
+
+Usage: modules.py WAX WASM_TOOLS MODULE_TESTS.lean [PIPELINE_TESTS.lean]
+
+`Silmaril/Wasm/Wax/Full/Compile/Wat/ModuleTests.lean` holds, for each fixture below, the
+module that the Lean renderer prints (`<fx>Wax`, `<fx>Plain`) and the bytes the Lean
+resolver and writer produce (`<fx>Hex`); its `#guard`s tie them to the Lean code. This
+script ties them to the reference compiler `WAX` (release v0.3.0) and to an independent
+reader, `WASM_TOOLS` (1.262.0):
+
+1. `<fx>Wax` equals `WAX -i wat -f wat --unfold FIXTURE`, comment and blank lines dropped.
+2. `<fx>Plain` equals the same with `--desugar` (no Wax-only syntax).
+3. `<fx>Hex` is the binary `WAX --validate FIXTURE` writes; it passes
+   `WASM_TOOLS validate --features LIST` with the fixture's explicit feature list.
+4. Read-back by an independent reader: `WASM_TOOLS parse` of `<fx>Plain` validates with
+   the same features, and its module, printed by `WASM_TOOLS print` without custom
+   sections and with compact import groups expanded to single imports, equals the
+   reference binary's. Each custom section is reported `same`, `differs`, or `absent`
+   (a section the reader does not produce: Wax's `target_features` comes from
+   `(@feature …)`, which plain WAT drops, and `wasm-tools` does not read the
+   `instr_freq`, `call_targets` and `compilation_priority` annotations).
+5. Read-back by the reference reader: `WAX -i wat -f wasm` of `<fx>Wax` gives `<fx>Hex`.
+
+Then the `(@string …)` / `(@if …)` boundary (`tests/wax-full/text/boundary.wat`, the
+`boundary…`, `specialized…` and `desugared…` definitions):
+
+6. `boundaryWax` equals `WAX --unfold`, and `specializedWax` equals it with
+   `-D debug -D release=false`. `desugaredPlain` and `desugaredHex` equal `--desugar`
+   and the binary with the same definitions.
+7. Without `-D`, `WAX` refuses both `--desugar` and binary output (the `(@if …)`), as the
+   Lean plain mode and resolver do.
+8. `WASM_TOOLS parse` of `boundaryWax` fails: it drops both annotations, and `$main` then
+   calls an undefined `$log`. `WASM_TOOLS parse` of `desugaredPlain` gives the payload of
+   `desugaredHex`.
+
+Any mismatch in 1–8 is an error, and so is a custom section that `differs`, except for
+the reader defects listed in `KNOWN_READER_DIFFERENCES`.
+"""
+import re
+import subprocess
+import sys
+import tempfile
+
+# (name, fixture, reference compiler flags, explicit features, number of explicit types)
+FIXTURES = [
+    ("text", "tests/wax-full/text/text.wat", ["-X", "custom-descriptors"],
+     "mvp,mutable-global,saturating-float-to-int,sign-extension,reference-types,multi-value,"
+     "bulk-memory,simd,gc,exceptions,memory64,multi-memory,function-references", 3),
+    ("families", "tests/wax-full/encode/families.wat", ["-X", "custom-descriptors"],
+     "mvp,mutable-global,saturating-float-to-int,sign-extension,reference-types,multi-value,"
+     "bulk-memory,simd,relaxed-simd,gc,exceptions,legacy-exceptions,memory64,multi-memory,"
+     "function-references,tail-call,threads,stack-switching,wide-arithmetic,custom-descriptors", 6),
+    ("module", "tests/wax-full/encode/module.wat",
+     ["-X", "custom-descriptors", "-X", "compact-import-section"],
+     "mvp,mutable-global,saturating-float-to-int,sign-extension,reference-types,multi-value,"
+     "bulk-memory,simd,gc,exceptions,memory64,multi-memory,function-references,threads,"
+     "custom-descriptors,custom-page-sizes,compact-imports", 3),
+]
+
+
+# Custom sections the independent reader writes differently from the reference, with the
+# reason. Each is a defect of the reader, not of the rendering: the payload agrees.
+KNOWN_READER_DIFFERENCES = {
+    ("module", "metadata.code.branch_hint"):
+        "wasm-tools 1.262.0 keys the hint to function 1, not 2; it apparently does not count the "
+        "function import inside the compact import group",
+}
+
+
+def raw_def(lean, name):
+    m = re.search(r'def ' + name + r' : String := r#"(.*?)"#', lean, re.S)
+    assert m, name
+    return m.group(1)
+
+
+def strip_trivia(text):
+    return "".join(l + "\n" for l in text.splitlines()
+                   if l.strip() and not l.strip().startswith(";;"))
+
+
+def run(*args, text=True):
+    return subprocess.run(list(args), check=True, capture_output=True, text=text).stdout
+
+
+# A small s-expression reader for `wasm-tools print` output, to expand import groups.
+def tokens(s):
+    i = 0
+    while i < len(s):
+        c = s[i]
+        if c.isspace():
+            i += 1
+        elif s.startswith("(;", i):
+            i = s.index(";)", i) + 2
+        elif c in "()":
+            yield c
+            i += 1
+        elif c == '"':
+            j = i + 1
+            while s[j] != '"':
+                j += 2 if s[j] == "\\" else 1
+            yield s[i:j + 1]
+            i = j + 1
+        else:
+            j = i
+            while j < len(s) and not s[j].isspace() and s[j] not in "()":
+                j += 1
+            yield s[i:j]
+            i = j
+
+
+def parse(s):
+    stack = [[]]
+    for t in tokens(s):
+        if t == "(":
+            stack.append([])
+        elif t == ")":
+            x = stack.pop()
+            stack[-1].append(x)
+        else:
+            stack[-1].append(t)
+    return stack[0]
+
+
+def show(x):
+    return "(" + " ".join(show(y) for y in x) + ")" if isinstance(x, list) else x
+
+
+def expand_imports(mod):
+    out = []
+    for f in mod:
+        if isinstance(f, list) and f[:1] == ["import"] and len(f) > 2 and isinstance(f[2], list):
+            items = [x for x in f[2:] if isinstance(x, list) and x[0] == "item"]
+            shared = [x for x in f[2:] if isinstance(x, list) and x[0] != "item"]
+            for it in items:
+                desc = it[2] if len(it) > 2 else shared[0]
+                out.append(["import", f[1], it[1], desc])
+        else:
+            out.append(f)
+    return out
+
+
+def renumber_implicit(mod, explicit):
+    """Number the implicit types (those after the first `explicit` type definitions) in
+    order of first use outside the type section. Upstream and the text format append
+    them in different orders (see `docs/projects/wasm-wax-full-text.md`); this makes the
+    two numberings comparable without hiding any other difference."""
+    defs = [f for f in mod if isinstance(f, list) and f[:1] in (["type"], ["rec"])]
+    count = sum(len(f) - 1 if f[0] == "rec" else 1 for f in defs)
+    rest = [f for f in mod if f not in defs]
+    order = []
+
+    def scan(x):
+        if isinstance(x, list):
+            if len(x) == 2 and x[0] == "type" and x[1].isdigit() and int(x[1]) >= explicit:
+                if int(x[1]) not in order:
+                    order.append(int(x[1]))
+            for y in x:
+                scan(y)
+    scan(rest)
+    order += [i for i in range(explicit, count) if i not in order]
+    new = {old: explicit + k for k, old in enumerate(order)}
+
+    def sub(x):
+        if isinstance(x, list):
+            if len(x) == 2 and x[0] == "type" and x[1].isdigit() and int(x[1]) in new:
+                return ["type", str(new[int(x[1])])]
+            return [sub(y) for y in x]
+        return x
+    flat = []
+    for f in defs:
+        flat += f[1:] if f[0] == "rec" else [f]
+    implicit = flat[explicit:]
+    by_new = sorted(range(len(implicit)), key=lambda k: new[explicit + k])
+    reordered = [implicit[k] for k in by_new]
+    return [f for f in defs if f not in implicit] + reordered + [sub(f) for f in rest]
+
+
+def payload_print(wasm_tools, wasm, d, explicit, renumber):
+    stripped = d + "/stripped.wasm"
+    run(wasm_tools, "strip", "-a", wasm, "-o", stripped)
+    mod = parse(run(wasm_tools, "print", stripped))[0]
+    mod = expand_imports(mod)
+    if renumber:
+        mod = renumber_implicit(mod, explicit)
+    return "\n".join(show(f) for f in mod)
+
+
+def custom_sections(wasm_tools, wasm):
+    out = {}
+    for line in run(wasm_tools, "objdump", wasm).splitlines():
+        m = re.match(r'\s*custom "([^"]+)"\s*\|\s*(0x[0-9a-f]+)\s*-\s*(0x[0-9a-f]+)', line)
+        if m:
+            out[m.group(1)] = (int(m.group(2), 16), int(m.group(3), 16))
+    data = open(wasm, "rb").read()
+    return {k: data[a:b] for k, (a, b) in out.items()}
+
+
+BOUNDARY = "tests/wax-full/text/boundary.wat"
+DEFINES = ["-D", "debug", "-D", "release=false"]
+GC = ("mvp,mutable-global,saturating-float-to-int,sign-extension,reference-types,multi-value,"
+      "bulk-memory,simd,gc,exceptions,function-references")
+
+
+def boundary(wax, wasm_tools, lean):
+    get = lambda n: raw_def(lean, n)
+    unfold = lambda *a: strip_trivia(run(wax, *a, "-i", "wat", "-f", "wat", "--unfold", BOUNDARY))
+    checks = [
+        ("boundary wax rendering", unfold() == get("boundaryWax")),
+        ("specialized wax rendering", unfold(*DEFINES) == get("specializedWax")),
+        ("desugared plain rendering", unfold(*DEFINES, "--desugar") == get("desugaredPlain")),
+    ]
+    refused = lambda *a: subprocess.run([wax, *a], capture_output=True, text=True)
+    r1 = refused("-i", "wat", "-f", "wat", "--unfold", "--desugar", BOUNDARY)
+    with tempfile.TemporaryDirectory() as d:
+        r2 = refused("--validate", BOUNDARY, "-o", d + "/refused.wasm")
+    checks.append(("wax refuses --desugar without -D",
+                   r1.returncode != 0 and "cannot be desugared" in r1.stdout + r1.stderr))
+    checks.append(("wax refuses binary output without -D",
+                   r2.returncode != 0 and "cannot be emitted" in r2.stdout + r2.stderr))
+    with tempfile.TemporaryDirectory() as d:
+        ref = d + "/ref.wasm"
+        run(wax, *DEFINES, "--validate", BOUNDARY, "-o", ref)
+        run(wasm_tools, "validate", "--features", GC, ref)
+        checks.append(("desugared bytes", open(ref, "rb").read().hex() == get("desugaredHex")))
+        ext = d + "/ext.wat"
+        open(ext, "w").write(get("boundaryWax"))
+        r3 = subprocess.run([wasm_tools, "parse", ext, "-o", d + "/ext.wasm"],
+                            capture_output=True, text=True)
+        print("boundary wasm-tools on the wax rendering: " +
+              (r3.stderr.strip().splitlines()[0] if r3.returncode else "parsed"))
+        checks.append(("wasm-tools drops the extensions and rejects the result",
+                       r3.returncode != 0 and "$log" in r3.stderr))
+        plain = d + "/plain.wat"
+        open(plain, "w").write(get("desugaredPlain"))
+        rb = d + "/rb.wasm"
+        run(wasm_tools, "parse", plain, "-o", rb)
+        run(wasm_tools, "validate", "--features", GC, rb)
+        checks.append(("desugared wasm-tools read-back payload",
+                       payload_print(wasm_tools, rb, d, 1, False) ==
+                       payload_print(wasm_tools, ref, d, 1, False)))
+    ok = True
+    for name, good in checks:
+        print(f"{name} {'ok' if good else 'MISMATCH'}")
+        ok &= good
+    return ok
+
+
+PIPELINE = "tests/wax-full/text/pipeline.wax"
+
+
+def pipeline(wax, wasm_tools, tests_file):
+    """9. `Wat.PipelineTests`: Wax source through parse, lowering, rendering and resolution
+    equals the reference compiler's WAT (`--unfold`, and `--desugar`) and binary."""
+    if tests_file is None:
+        print("pipeline skipped (no PipelineTests.lean given)")
+        return True
+    lean = open(tests_file).read()
+    get = lambda n: raw_def(lean, n)
+    flags = ["-X", "custom-descriptors"]
+    wat = lambda *a: run(wax, *flags, PIPELINE, "-f", "wat", "--unfold", *a)
+    checks = [("pipeline source is the fixture", get("pipelineSource") == open(PIPELINE).read()),
+              ("pipeline wax rendering", wat() == get("pipelineWax")),
+              ("pipeline plain rendering", wat("--desugar") == get("pipelinePlain"))]
+    with tempfile.TemporaryDirectory() as d:
+        ref = d + "/p.wasm"
+        run(wax, *flags, "--validate", PIPELINE, "-o", ref)
+        run(wasm_tools, "validate", "--features", GC, ref)
+        checks.append(("pipeline bytes", open(ref, "rb").read().hex() == get("pipelineHex")))
+    ok = True
+    for name, good in checks:
+        print(f"{name} {'ok' if good else 'MISMATCH'}")
+        ok &= good
+    return ok
+
+
+def main():
+    wax, wasm_tools, lean_file = sys.argv[1:4]
+    lean = open(lean_file).read()
+    ok = True
+    for fx, path, flags, features, explicit in FIXTURES:
+        assert "all" not in features.split(",")
+        exp_wax, exp_plain, exp_hex = (raw_def(lean, fx + k) for k in ("Wax", "Plain", "Hex"))
+        unfold = strip_trivia(run(wax, *flags, "-i", "wat", "-f", "wat", "--unfold", path))
+        desugared = strip_trivia(run(wax, *flags, "-i", "wat", "-f", "wat", "--unfold",
+                                     "--desugar", path))
+        checks = [("wax rendering", unfold == exp_wax), ("plain rendering", desugared == exp_plain)]
+        with tempfile.TemporaryDirectory() as d:
+            ref = d + "/ref.wasm"
+            run(wax, *flags, "--validate", path, "-o", ref)
+            run(wasm_tools, "validate", "--features", features, ref)
+            checks.append(("bytes", open(ref, "rb").read().hex() == exp_hex))
+            plain = d + "/plain.wat"
+            open(plain, "w").write(exp_plain)
+            reread = d + "/reread.wasm"
+            run(wasm_tools, "parse", plain, "-o", reread)
+            run(wasm_tools, "validate", "--features", features, reread)
+            same = (payload_print(wasm_tools, reread, d, explicit, False) ==
+                    payload_print(wasm_tools, ref, d, explicit, False))
+            renumbered = (payload_print(wasm_tools, reread, d, explicit, True) ==
+                          payload_print(wasm_tools, ref, d, explicit, True))
+            if same:
+                checks.append(("wasm-tools read-back payload", True))
+            else:
+                print(f"{fx} wasm-tools read-back payload differs in implicit type numbering only: "
+                      f"{'yes' if renumbered else 'NO'}")
+                checks.append(("wasm-tools read-back payload up to implicit type numbering",
+                               renumbered))
+            ours = d + "/wax.wat"
+            open(ours, "w").write(exp_wax)
+            back = d + "/back.wasm"
+            run(wax, *flags, "-i", "wat", "-f", "wasm", ours, "-o", back)
+            checks.append(("wax read-back bytes", open(back, "rb").read().hex() == exp_hex))
+            ref_cs, back_cs = custom_sections(wasm_tools, ref), custom_sections(wasm_tools, reread)
+        for name, good in checks:
+            print(f"{fx} {name} {'ok' if good else 'MISMATCH'}")
+            ok &= good
+        for name, payload in ref_cs.items():
+            state = ("absent" if name not in back_cs else
+                     "same" if back_cs[name] == payload else "differs")
+            known = KNOWN_READER_DIFFERENCES.get((fx, name))
+            if state == "differs" and known:
+                print(f"{fx} custom {name} differs (known reader defect: {known})")
+            else:
+                print(f"{fx} custom {name} {state}")
+                ok &= state != "differs"
+    ok &= boundary(wax, wasm_tools, lean)
+    ok &= pipeline(wax, wasm_tools, sys.argv[4] if len(sys.argv) > 4 else None)
+    sys.exit(0 if ok else 1)
+
+
+if __name__ == "__main__":
+    main()

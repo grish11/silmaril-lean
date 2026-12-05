@@ -426,4 +426,23 @@ theorem finiteHeight_omegaSeq {Q : ℕ → Pomset.{u} L} (hQ : ∀ n, (Q n).Fini
   · exact ⟨.inl ⟨⟨m, hlt⟩, b⟩, rfl⟩
   · exact ⟨.inr ⟨b, hlt⟩, rfl⟩
 
+/-- `omegaSeq` respects componentwise isomorphism. -/
+def omegaSeqCongr {Q : ℕ → Pomset.{u} L} {Q' : ℕ → Pomset.{w} L} (e : ∀ n, Iso (Q n) (Q' n)) :
+    Iso (omegaSeq Q) (omegaSeq Q') where
+  toEquiv := (Equiv.sigmaCongrRight fun n => (e n).toEquiv).subtypeEquiv fun _ =>
+    forall₂_congr fun m _ => finite_iff_of_iso (e m)
+  lt_iff := by
+    rintro ⟨⟨n, a⟩, ha⟩ ⟨⟨m, b⟩, hb⟩
+    change omegaLt Q' ⟨n, (e n).toEquiv a⟩ ⟨m, (e m).toEquiv b⟩ ↔ omegaLt Q ⟨n, a⟩ ⟨m, b⟩
+    constructor
+    · rintro (h | ⟨rfl, h⟩)
+      · exact Or.inl h
+      · exact Or.inr ⟨rfl, ((e n).lt_iff a b).1 h⟩
+    · rintro (h | ⟨rfl, h⟩)
+      · exact Or.inl h
+      · exact Or.inr ⟨rfl, ((e n).lt_iff a b).2 h⟩
+  label_eq := by
+    rintro ⟨⟨n, a⟩, ha⟩
+    exact (e n).label_eq a
+
 end Silmaril.Proofs.Semantics.Pomset
