@@ -5,6 +5,7 @@ import Silmaril.Logic.ACL2.Translated.RecursiveMutual.Upstream.Book
 import Silmaril.Logic.ACL2.Recursive.Admitted.Thms
 import Silmaril.Logic.ACL2.Translated.RecursiveMutual.Upstream.After
 import Silmaril.Logic.ACL2.Recursive.Transport.Thms
+import Silmaril.Logic.ACL2.Translated.RecursiveMutual.Upstream.Calls
 
 namespace Silmaril.Logic.ACL2.Translated.RecursiveMutual.Upstream
 
@@ -88,5 +89,52 @@ example : ¬ blockAfter.TheoremNamesFresh theoremWorld := fun fresh => by
 -- The theorem world keeps `prefixWorld`'s signature, where the members are fresh, so only the
 -- theorem-name requirement fails there.
 example : block.MembersFreshIn theoremWorld.signature := membersFresh
+
+-- A recursive definition calling the preceding book's SIL-PAIR.
+#print axioms Translated.Recursive.oldCallWith_sound
+#print axioms Translated.Recursive.oldTermWith_sound
+#print axioms Translated.Recursive.lowerBodyWith_sound
+#print axioms Translated.Recursive.lowerBodyWith_guards
+#print axioms pairs_needs_calls
+#print axioms prefix_models
+#print axioms pairsLaws
+#print axioms pairsMemberLaw
+#print axioms pairs_equation
+#print axioms pairs_cons
+#print axioms pairs_checked
+#print axioms pairs_models
+#print axioms pairs_preserves_pair
+#print axioms no_pair_member
+#print axioms pairs_member_guards
+
+section OldCalls
+
+open Translated Translated.Recursive
+
+def unknownName : Name := ⟨"ACL2", "SIL-UNKNOWN"⟩
+
+-- An old call needs the name in the old signature: SIL-UNKNOWN is declared by the source only.
+def unknownSource : Signature := ⟨fun f => if f = unknownName then some 1 else none⟩
+example : oldTermWith callProfile ((lower unknownSource [xName]
+    (.call unknownName (RawArgs.ofList [.var xName]))).get rfl) = none := rfl
+
+-- An old call needs the old signature's arity: SIL-PAIR is unary in `prefixWorld`.
+def binaryPairSource : Signature := ⟨fun f => if f = pairName then some 2 else none⟩
+example : oldTermWith callProfile ((lower binaryPairSource [xName]
+    (.call pairName (RawArgs.ofList [.var xName, .var xName]))).get rfl) = none := rfl
+
+-- The primitive dispatch comes first: with CAR declared in the old signature, `(car x)` is still the
+-- primitive `.car`, not an old call.
+def carOld : Signature := ⟨fun f => if f = carName then some 1 else none⟩
+def carSource : Signature := ⟨fun f => if f = carName then some 1 else none⟩
+example : oldTermWith (⟨carOld, false, none, true⟩ : Profile) ((lower carSource [xName]
+    (.call carName (RawArgs.ofList [.var xName]))).get rfl) = some (.car (.var 0)) := rfl
+
+-- The declared call itself lowers to the typed `.app` of SIL-PAIR.
+example : oldTermWith callProfile ((lower sourceSignature [xName]
+    (.call pairName (RawArgs.ofList [.var xName]))).get rfl) =
+      some (.app pairSymbol (Fin.cases (.var 0) Fin.elim0)) := rfl
+
+end OldCalls
 
 end Silmaril.Logic.ACL2.Translated.RecursiveMutual.Upstream

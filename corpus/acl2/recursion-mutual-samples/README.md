@@ -345,26 +345,103 @@ Commuting theorems:
 ### Weakening, not calling earlier definitions
 
 `after_body` states that the moved bodies are #8162's bodies with their old
-terms mapped. They call no function that the preceding book added.
+terms mapped. They call no function that the preceding book added. Calling
+an earlier definition is a separate ability, covered next.
 
-Calling an earlier definition such as SIL-PAIR needs a body lowered over
-`prefixWorld`'s signature. That is a separate ability, and it is not
-available:
-- **Exact boundary:** `Translated.Recursive.oldTermWith`
-  (`Translated/Recursive/Defs.lean`) turns only CONSP, CDR, CAR, EQ and EQUAL
-  into old terms, plus BINARY-+ when the profile has `plus`. Any other call
-  gives `none`, even with a profile whose `old` signature declares SIL-PAIR.
-- **Source signature:** the translated source would also have to declare and
-  interpret SIL-PAIR.
+## Calling an earlier definition (`Upstream/Calls.lean`)
+
+### The typed old-call case
+
+`Translated.Recursive.Profile` has a new flag, `calls`, which defaults to
+`false`. With `calls`, `oldTermWith` turns a one- or two-argument call into
+the old term `.app f args` when all of the following hold:
+- **External callee:** the call is not a built-in primitive.
+- **Primitive dispatch first:** the name is not CONSP, CDR, CAR, EQ or EQUAL.
+  Those dispatch as before.
+- **Old signature:** `oldCallWith` resolves the name in the profile's `old`
+  signature at the call's arity.
+
+Unknown names and wrong arities give `none`.
+
+`Laws` gains `old`, a law only when `calls` holds. Each old symbol the
+source also declares is interpreted the same way by the source and the old
+model. `oldCallWith_sound`, and through it `oldTermWith_sound` and
+`lowerBodyWith_sound`, prove that such a call evaluates to the source's call.
+
+Existing profiles are unchanged. `listProfile` and `arithProfile` set
+`calls := false` and keep the same lowerings. The existing `Laws` instances
+take the new field's default. SIL-COPY, SIL-COUNT, the mutual examples and
+the ProofFormats TrueListp, BinaryAppend and AppendToNil modules all build
+unchanged.
+
+### SIL-PAIRS
+
+The example definition is:
+
+```lisp
+(defun sil-pairs (x)
+  (if (endp x) 'nil (cons (sil-pair (car x)) (sil-pairs (cdr x)))))
+```
+
+It is written as translated syntax: a toy, not an ACL2 export. It follows
+#8187's `prefixBook`, which defines SIL-PAIR.
+
+- **Lowering:** with `callProfile` (old signature `prefixWorld`'s, `calls`),
+  `(sil-pair (car x))` lowers to the typed `.app` of SIL-PAIR. It sits in the
+  CONS context beside the recursive call. Without `calls`, the same body does
+  not lower (`pairs_needs_calls`).
+- **Source equation** (`pairs_equation`): the checked body, under the source
+  interpretation, is the admitted value. It comes from `lowerBodyWith_sound`
+  with `pairsLaws`, whose `old` law ties SIL-PAIR to the preceding model's
+  `(cons x x)`. `pairs_cons` shows the call is real: on `(a . d)` the value
+  is `((a . a) . (sil-pairs d))`.
+- **Admission:** the existing CDR certificate `.ite (.apply [.base, .cdr 0])
+  .base` is accepted by evaluation. The block is an `AdmittedBlock` over
+  `prefixWorld`.
+- **World:** `pairs_checked` shows the development (`prefixBook`, then the
+  block) is checked. `pairs_preserves_pair` shows the admitted model:
+  - restricts to the preceding model;
+  - satisfies SIL-PAIR's equation;
+  - interprets SIL-PAIR as `(cons x x)`;
+  - interprets SIL-PAIRS as the admitted value.
+
+### Rejections
+
+- **Unknown name:** a call to a name only the source declares gives `none`.
+- **Wrong arity:** SIL-PAIR at arity two, against the old signature's arity
+  one, gives `none`.
+- **Primitive dispatch:** with CAR declared in the old signature, `(car x)`
+  is still `.car`.
+
+All three are `rfl` examples in `Tests.lean`.
+
+- **Old/member collisions:** lowering resolves member names first. A lowered
+  body becomes a block only if its members are undeclared in the old
+  signature (`Block.fresh`). `no_pair_member` shows that no block over
+  `prefixWorld` has SIL-PAIR as a member.
+
+### Guards
+
+`lowerBodyWith_guards` applies unchanged to the new profile
+(`pairs_member_guards`). Wherever the checked obligation holds, SIL-PAIRS's
+own guard holds at its recursive call.
+
+The precise limitation:
+- **What the bridge concludes:** only member guards (`MemberGuard`).
+- **SIL-PAIR's guard:** it is one clause of the source obligation
+  (`Guards.obligation`), checked at the source level. The lowered body and
+  the world carry no guard for it.
+- **No guard table:** worlds have none.
 
 ### Still missing
 
-- **Calling earlier definitions:** an `oldTermWith` case for calls to
-  declared old symbols, with its `oldTermWith_sound` and
-  `lowerBodyWith_guards` cases.
+- **Other arities:** old calls of arity zero or more than two. `oldTermWith`
+  projects arguments only in its one- and two-argument cases.
+- **Body arguments:** old calls whose arguments are recursive results (an old
+  call as a context, as BINARY-+ is with `plus`). `(sil-pair (sil-pairs (cdr
+  x)))` does not lower.
 - **Certificate transport:** a theorem that `Certificate.check` is unchanged
-  by `Body.mapOld`, so that an `AdmittedBlock` moves without re-checking. The
-  example re-checks by evaluation.
+  by `Body.mapOld`, so that an `AdmittedBlock` moves without re-checking.
 - **Guards:** worlds have no guard table, and the CDR size is still required.
 - **Block events in books:** making a block an entry of `Book` would change
   `Event`. `Book.valid`, `expand` and `entails_iff` would then need

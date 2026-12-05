@@ -22,6 +22,31 @@ theorem integer_decoded {v : Int} {value : Object}
     (decoded : (Literal.integer v).value? = some value) : value = Object.integer v :=
   (Option.some.inj decoded).symm
 
+/-- A projected call to an old symbol evaluates, in the object model of the profile, to the source's
+call, by the profile's old-call law. -/
+theorem oldCallWith_sound (laws : Laws P I interp) {name : Name} {k n : Nat}
+    (declared : S.arity name = some k) (args : Fin k → Term P.old n) (env : Fin n → Object)
+    (values : Fin k → Object) (hargs : ∀ i, (args i).eval (objectModel P.old interp) env = values i)
+    (t : Term P.old n) (h : oldCallWith P (.external declared) args = some t) :
+    t.eval (objectModel P.old interp) env = I ⟨name, declared⟩ values := by
+  change (if P.calls then (P.old.resolve name k).map (fun f => Term.app f args) else none) = some t at h
+  split at h
+  · rename_i calls
+    cases hr : P.old.resolve name k with
+    | none => rw [hr] at h; cases h
+    | some f =>
+      rw [hr] at h
+      cases h
+      unfold Signature.resolve at hr
+      split at hr
+      · rename_i hm
+        cases hr
+        change interp ⟨name, hm⟩ (fun j => (args j).eval (objectModel P.old interp) env) = _
+        rw [funext hargs]
+        exact (laws.old calls ⟨name, hm⟩ declared values).symm
+      · cases hr
+  · cases h
+
 /-- Old terms: a successful projection evaluates, in the object model of the profile, to the
 checked source's value. -/
 theorem oldTermWith_sound (laws : Laws P I interp) {scope : List Name}
@@ -82,10 +107,16 @@ theorem oldTermWith_sound (laws : Laws P I interp) {scope : List Name}
   | _, .call (.primitive .cons named binary) (.cons lhs (.cons rhs .nil)), t, h => by
     subst named
     change (if Primitive.cons.name = eqName ∨ Primitive.cons.name = Primitive.equal.name then
-      (do return .equal (← oldTermWith P lhs) (← oldTermWith P rhs)) else none) = some t at h
+      (do return .equal (← oldTermWith P lhs) (← oldTermWith P rhs)) else do
+        let left ← oldTermWith P lhs
+        let right ← oldTermWith P rhs
+        oldCallWith P (.primitive .cons rfl binary) (Fin.cases left (Fin.cases right Fin.elim0))) =
+      some t at h
     split at h
     · rename_i which; exact absurd which (by decide)
-    · cases h
+    · cases hl : oldTermWith P lhs <;> cases hr : oldTermWith P rhs <;>
+        simp only [hl, hr, Option.bind_eq_bind, Option.bind_none, Option.bind_some, reduceCtorEq] at h
+      cases h
   | _, .call (.primitive .equal named binary) (.cons lhs (.cons rhs .nil)), t, h => by
     subst named
     change (if Primitive.equal.name = eqName ∨ Primitive.equal.name = Primitive.equal.name then
@@ -110,7 +141,7 @@ theorem oldTermWith_sound (laws : Laws P I interp) {scope : List Name}
       if name = conspName then some (.consp t)
       else if name = cdrName then some (.cdr t)
       else if name = carName then some (.car t)
-      else none) = some t at h
+      else oldCallWith P (.external declared) (Fin.cases t Fin.elim0)) = some t at h
     cases ha : oldTermWith P arg with
     | none => rw [ha] at h; cases h
     | some ta =>
@@ -132,10 +163,14 @@ theorem oldTermWith_sound (laws : Laws P I interp) {scope : List Name}
             show (ta.eval (objectModel P.old interp) env).car = _
             rw [sound]
             exact (laws.car declared ((CheckedArgs.cons arg .nil).eval I env)).symm
-          · cases h
+          · exact oldCallWith_sound P I interp laws declared _ env _
+              (fun i => Fin.cases sound (fun j => j.elim0) i) t h
   | _, .call (name := name) (.external declared) (.cons lhs (.cons rhs .nil)), t, h => by
     change (if name = eqName ∨ name = Primitive.equal.name then
-      (do return .equal (← oldTermWith P lhs) (← oldTermWith P rhs)) else none) = some t at h
+      (do return .equal (← oldTermWith P lhs) (← oldTermWith P rhs)) else do
+        let left ← oldTermWith P lhs
+        let right ← oldTermWith P rhs
+        oldCallWith P (.external declared) (Fin.cases left (Fin.cases right Fin.elim0))) = some t at h
     split at h
     · rename_i which
       cases hl : oldTermWith P lhs <;> cases hr : oldTermWith P rhs <;>
@@ -148,7 +183,13 @@ theorem oldTermWith_sound (laws : Laws P I interp) {scope : List Name}
       rcases which with same | same <;> subst same
       · exact (laws.eq declared ((CheckedArgs.cons lhs (.cons rhs .nil)).eval I env)).symm
       · exact (laws.equal declared ((CheckedArgs.cons lhs (.cons rhs .nil)).eval I env)).symm
-    · cases h
+    · cases hl : oldTermWith P lhs <;> cases hr : oldTermWith P rhs <;>
+        simp only [hl, hr, Option.bind_eq_bind, Option.bind_none, Option.bind_some, reduceCtorEq] at h
+      rename_i tl tr
+      have sl := oldTermWith_sound laws env lhs tl hl
+      have sr := oldTermWith_sound laws env rhs tr hr
+      exact oldCallWith_sound P I interp laws declared _ env _
+        (fun i => Fin.cases sl (fun j => Fin.cases sr (fun l => l.elim0) j) i) t h
   | _, .call (.external _) (.cons _ (.cons _ (.cons _ _))), t, h => by cases h
 
 theorem oldArgsWith_sound (laws : Laws P I interp) {scope : List Name}
