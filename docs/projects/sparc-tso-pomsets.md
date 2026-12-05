@@ -112,7 +112,7 @@ Status: **done** (checked, no `sorry`) or **open**.
 | 25 | `s(P,L)` (§4.2): printed generators, corrected generators, `U(s(P,L)) ≅ P`; printed form refuted by two checked witnesses | 8, 11, 23 | `Schedule.GenLit`, `Schedule.Gen`, `Schedule.SkipOp`, `Schedule.ident`, `Schedule.sched`, `Schedule.schedLt_irrefl`, `Schedule.schedLt_inl_iff`, `Schedule.unbuffer_sched`, `Schedule.LiteralSkip.literal_fails`, `Schedule.LiteralStore.literal_fails` | done (corrected) |
 | 25a | Lemma 4.5, corrected (rule 5 restricted, `SkipOp`, finite `P`, total `L`), with event identity | 25 | `Schedule.lemma_4_5`, `Schedule.lemma_4_5_lin` | done |
 | 25b | Lemma 4.6 `s(P,L) ∈ P_TSO(p)` | 13, 15, 25 | — | open |
-| 25c | Lemma 4.7 (footprints of `Λ ∈ Lin(P ∥ L₀)`) and Theorem 4.8 completeness of `T` | 18, 19, 25b | — | open |
+| 25c | Lemma 4.7 (footprints of `Λ ∈ Lin(P ∥ L₀)`) and Theorem 4.8 completeness of `T`; printed Thm 4.8 refuted (needs `SkipOp`) | 18, 19, 24, 25b | `Schedule.skipOp_candOrder`, `Schedule.LiteralSkip.literal_thm48_fails` | open (refutation done) |
 
 ## §3.6 phased executions: readings and dependencies
 
@@ -232,14 +232,17 @@ Import `Silmaril.Semantics.SparcTso.Schedule.Thms`.
   * `lemma_4_5`, Lemma 4.5 corrected (finite `P`, total `L`): a linearisation `Λ` of
     `s(P,L)`, an enumeration `f`, and `T p p' ↔ f⁻¹(ident p) < f⁻¹(ident p')`. That is
     `Λ↾A_PO = L` with event identity kept.
-* **Why `SkipOp`.** In `LiteralSkip` every pomset satisfying rules (i) and (iii)
-  has `(0,δ) < (0,w) < (1,w)`, so no linearisation restricts to `x := v <_L δ`. The
-  same `L` is expected to make Theorem 4.8 fail as printed: no `P' ∈ U⁻¹(δ → x := v)` has
-  a linearisation that starts with a global write and has a non-empty `⟦P'⟧^ζ_Λ`. Showing
-  that needs the footprint fact that a global write to `x` with no earlier buffer write
-  to `x` in `Λ` forces `σ(x̄) = v_{n+1}`. That fact is not checked here, so this
-  expected failure is not claimed. Completeness of `T` is open in two readings: with
-  `SkipOp`, and up to the positions of `δ`.
+* **Why `SkipOp`, and Theorem 4.8 as printed.** In `LiteralSkip` every pomset
+  satisfying rules (i) and (iii) has `(0,δ) < (0,w) < (1,w)`, so no linearisation
+  restricts to `x := v <_L δ`. The same order refutes Theorem 4.8 as printed
+  (`LiteralSkip.literal_thm48_fails`). Under the identification that soundness
+  uses (`Balancing.candOrder`, row 24), every order read off a linearisation of a
+  well-balanced `P'` satisfies `SkipOp` (`skipOp_candOrder`): a `δ` stands for itself,
+  and an event above it stands for itself or for its global write `ω(b) > b`. So
+  `x := v <_L δ` is not in `T(δ → x := v)` for any `P' ∈ U⁻¹(δ → x := v)` and any `Λ`,
+  whatever the footprint. Completeness can hold only for orders that satisfy `SkipOp`.
+  Whether every TSO-consistent total order agrees with one that does, up to the
+  positions of `δ`, is open.
 * **Open, with the missing lemmas.**
   * Lemma 4.6, `s(P,L) ∈ P_TSO(p)` up to `Iso`: this needs a buffer-indexed form, since
     flushes of `c₁`'s writes may follow events of `c₂` in `c₁;c₂`. For
@@ -248,8 +251,9 @@ Import `Silmaril.Semantics.SparcTso.Schedule.Thms`.
     by induction on `c`, with axiom J for `∥` and `SkipOp` for the `δ`s of expressions.
   * Lemma 4.7 needs the read-off facts of Props. 3.10–3.16 (characteristic and
     differential of footprints), which belong to the footprint row 19.
-  * Theorem 4.8 then follows from Lemmas 4.5–4.7 and a definition of `T(P)`, which is
-    shared with soundness (row 24) and keeps event identity through `ω` (row 23a).
+  * Corrected Theorem 4.8 (`L` satisfying `SkipOp`) then follows from Lemmas 4.5–4.7,
+    with `T(P)` read through soundness's `Balancing.candOrder` (row 24). The `ω` of
+    `s(P,L)` is `(0,w) ↦ (1,w)`.
 
 ## Bridges to existing models
 

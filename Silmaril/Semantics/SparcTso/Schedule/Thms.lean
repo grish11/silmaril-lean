@@ -5,6 +5,8 @@ public import Silmaril.Semantics.SparcTso.ProgramOrder.Defs
 public import Silmaril.Semantics.StrictOrderExtension.Defs
 import Silmaril.Proofs.Semantics.SparcTso.Schedule.Lin
 import Silmaril.Proofs.Semantics.SparcTso.Schedule.Counterexample
+public import Silmaril.Semantics.SparcTso.Soundness.Thms
+import Silmaril.Proofs.Semantics.SparcTso.Schedule.Candidate
 
 /-!
 # SPARC TSO: `s(P,L)`, corrected, and Lemma 4.5
@@ -34,6 +36,13 @@ order `P` and an `L` TSO-consistent with it from some `σ`:
 * `lemma_4_5`, the corrected Lemma 4.5: for total `L`, `s(P,L)` has a linearisation
   `Λ` that orders the identified events `ident p` as `L` orders `p`. This is
   `Λ↾A_PO = L` with event identity kept.
+
+**Theorem 4.8 as printed fails** (`LiteralSkip.literal_thm48_fails`). Under the
+paper's identification of `Λ↾A_PO` with `U(P')` (soundness's `Balancing.candOrder`),
+every order read off a linearisation of a well-balanced `P'` satisfies `SkipOp`
+(`skipOp_candOrder`). So `x := v <_L δ`, which is TSO-consistent with
+`δ → x := v ∈ P_PO(x := v)`, is not in `T(δ → x := v)`, whether or not the footprint is
+empty. Completeness can hold only for orders satisfying `SkipOp`.
 
 `SkipOp` cannot be dropped from Lemma 4.5. With `x := v <_L δ` for `P = δ → x := v`,
 every pomset with `(0,δ) < (0,x := v) < (1,x := v)`, as rule 1 and rule 3 require,
@@ -93,6 +102,11 @@ theorem no_strictOrder_of_cycle {α : Type} {g : α → α → Prop} {a : α}
       ∀ x y, g x y → r x y :=
   Proofs.Semantics.SparcTso.Schedule.no_strictOrder_of_cycle h
 
+/-- An order read off a linearisation of a well-balanced `P'` satisfies `SkipOp`. -/
+theorem skipOp_candOrder {P' : TPomset Loc Val} (ω : Balancing P') {Λ : List (Slot P')}
+    (h : Gamma P' Λ) : SkipOp (unbuffer P') (ω.candOrder h.pos) :=
+  Proofs.Semantics.SparcTso.Schedule.candOrder_skipOp ω fun _ _ => h.pos_lt_of_lt
+
 namespace LiteralSkip
 
 variable (x : Loc) (v : Val)
@@ -124,6 +138,15 @@ theorem literal_fails : ¬ ∃ r : Ev (pomset x v) → Ev (pomset x v) → Prop,
     (∀ a, ¬ r a a) ∧ (∀ {a b c}, r a b → r b c → r a c) ∧
       ∀ a b, GenLit (pomset x v) (ord x v) a b → r a b :=
   no_strictOrder_of_cycle (genLit_cycle x v)
+
+/-- Theorem 4.8 as printed fails: `x := v <_L δ` is TSO-consistent with
+`δ → x := v ∈ P_PO(x := v)` but is not read off any linearisation `Λ ∈ Lin(P')` of a
+well-balanced `P'` with `U(P') ≅ δ → x := v`, whatever its footprint. -/
+theorem literal_thm48_fails (P' : TPomset Loc Val) (ω : Balancing P') (Λ : List (Slot P'))
+    (hΛ : Lin P' Λ) (e : Iso (unbuffer P') (pomset x v)) :
+    isoOrder e (ω.candOrder hΛ.1.pos) ≠ ord x v :=
+  Proofs.Semantics.SparcTso.Schedule.LiteralSkip.not_candOrder x v P' ω _
+    (fun _ _ => hΛ.1.pos_lt_of_lt) e
 
 end LiteralSkip
 
