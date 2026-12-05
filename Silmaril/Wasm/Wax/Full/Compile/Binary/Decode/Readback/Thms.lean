@@ -8,6 +8,7 @@ import Silmaril.Proofs.Wasm.Wax.Full.Compile.Binary.Decode.Readback.Hints
 import Silmaril.Proofs.Wasm.Wax.Full.Compile.Binary.Decode.Readback.Sections
 import Silmaril.Proofs.Wasm.Wax.Full.Compile.Binary.Decode.Readback.ModuleRoundtrip
 import Silmaril.Proofs.Wasm.Wax.Full.Compile.Binary.Decode.Readback.Metadata
+import Silmaril.Proofs.Wasm.Wax.Full.Compile.Binary.Decode.Readback.ModuleMetadata
 
 public section
 
@@ -42,9 +43,14 @@ dependency order:
    segments in each of the writer's encodings, data segments, and hint-free function
    bodies.
 
+**Whole modules** (`decodeModule_outputBytes_meta`, at the end): the writer's bytes for an
+output without code metadata, with any names, target features and import grouping (groups
+nonempty, not past the imports), decode back to the payload, `Norm.metadata` and
+`Norm.encoding`, with no flags.
+
 Not proved here: decoding a function body against a hint table read from the
-`metadata.code.*` sections (as opposed to the writer's own table), and the whole-module
-composition. Those are checked by tests
+`metadata.code.*` sections (as opposed to the writer's own table), and so the
+whole-module composition for outputs with code metadata. Those are checked by tests
 (`Decode.Tests`, `Decode.Module.Tests`, the corpora, the resolver goldens of
 `Wat.ModuleTests`); see `docs/projects/wasm-wax-full-decode.md`.
 -/
@@ -268,6 +274,25 @@ theorem decodeModule_outputBytes (o : Target.Output) (hf : Fits.module o.payload
       d.output.metadata = {} ∧ d.output.encoding = { importGroups := [], labelNames := true } ∧
       d.outside = [] ∧ d.normalized = [] ∧ d.extras = [] :=
   Proofs.Wasm.Wax.Full.Compile.Binary.Decode.decodeModule_outputBytes o hf hmd hg hb
+
+/-- **Module readback with names, target features and import groups.** If the writer's bytes
+for an output exist, its payload satisfies `Fits.module`, it has no code metadata, and its
+import groups are nonempty and cover at most the imports, then `decodeModule` reads the bytes
+back to the payload (type names erased), the normal metadata (`Norm.metadata`: sorted name
+maps, label names as the encoding writes them, the features), the normal encoding
+(`Norm.encoding`), and no normalization, nothing outside the shape and no kept-aside
+sections. -/
+theorem decodeModule_outputBytes_meta (o : Target.Output) (hf : Fits.module o.payload)
+    (hmc : o.metadata.code = [])
+    (hpos : ∀ g ∈ o.encoding.importGroups, groupSize g ≠ 0)
+    (hcov : (o.encoding.importGroups.map groupSize).sum ≤ o.payload.imports.length)
+    {b : ByteArray} (hb : Binary.outputBytes o = .ok b) :
+    ∃ d, decodeModule b = .ok d ∧
+      d.output.payload = { o.payload with types := o.payload.types.map Norm.recType } ∧
+      d.output.metadata = Norm.metadata o ∧
+      d.output.encoding = Norm.encoding o.payload.imports.length o.encoding ∧
+      d.outside = [] ∧ d.normalized = [] ∧ d.extras = [] :=
+  Proofs.Wasm.Wax.Full.Compile.Binary.Decode.decodeModule_outputBytes_meta o hf hmc hpos hcov hb
 
 end
 

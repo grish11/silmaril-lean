@@ -310,18 +310,21 @@ theorem count_run {p : List UInt8} (h : CountNZ p) :
   have := reads_u32 "count" hl { bytes := ⟨(uleb n ++ X).toArray⟩ } X (by simp) (by simp [Cursor.rest])
   exact ⟨n, _, this, hn⟩
 
-structure Inv (M : Module) (dc : Option Nat) (B : List ByteArray) (bound : Nat) (a : Acc) : Prop where
+structure Inv (M : Module) (G : List ImportGroup) (H : List (String × Nat × ByteArray))
+    (dc : Option Nat) (B : List ByteArray) (bound : Nat) (a : Acc) : Prop where
   m : a.m = M
-  groups : a.groups = []
+  groups : a.groups = G
   dataCount : a.dataCount = dc
   bodies : a.bodies.map (·.2) = B
   names : a.names = {}
   tf : a.targetFeatures = []
-  hints : a.hintSections = []
+  hints : a.hintSections = H
   extras : a.extras = []
   outside : a.outside = []
   normalized : a.normalized = []
   rank : ∀ x, a.lastRank = some x → x < bound
+  nameRead : a.nameRead = false
+  tfRead : a.targetFeaturesRead = false
 
 def idp (r : RawSection) : Nat × List UInt8 := (r.id, r.payload)
 
@@ -350,14 +353,14 @@ theorem placementIssues_nil (secs : List (Nat × Option String × Nat)) (h : ∀
 
 theorem decode_of_loop (bs : List UInt8) (secs : List RawSection) (hs : splitModule bs = .ok secs)
     (h0 : ∀ s ∈ secs, s.id ≠ 0) (a : Acc) (hloop : secs.foldlM Acc.known {} = .ok a)
-    (M : Module) (dc : Option Nat) (B : List ByteArray) (hinv : Inv M dc B 13 a)
+    (M : Module) (dc : Option Nat) (B : List ByteArray) (hinv : Inv M [] [] dc B 13 a)
     (hfc : M.functions.length = B.length)
     (hdc : dc = if M.data.isEmpty then none else some M.data.length)
     (codes : List Code) (hbodies : decodeBodies a {} = .ok (codes, [], [])) :
     ∃ d, decodeModule ⟨bs.toArray⟩ = .ok d ∧ d.output.payload = { M with code := codes } ∧
       d.output.metadata = {} ∧ d.output.encoding = { importGroups := [], labelNames := true } ∧
       d.outside = [] ∧ d.normalized = [] ∧ d.extras = [] := by
-  obtain ⟨hm, hg, hd, hb, hn, htf, hh, hx, ho, hno, -⟩ := hinv
+  obtain ⟨hm, hg, hd, hb, hn, htf, hh, hx, ho, hno, -, -, -⟩ := hinv
   have hlen : a.bodies.length = B.length := by rw [← hb, List.length_map]
   unfold decodeModule
   simp only [hs, ok_bind]
@@ -449,181 +452,181 @@ theorem any_ge_false {o : Option Nat} {b r : Nat} (h : ∀ x, o = some x → x <
   | none => rfl
   | some x => have := h x rfl; simp; omega
 
-theorem step_types {M : Module} {dc : Option Nat} {B : List ByteArray} {a : Acc} {s : RawSection}
-    (ha : Inv M dc B 0 a) (hid : s.id = 1) (hne : CountNZ s.payload) {v : List BRecType}
+theorem step_types {M : Module} {G : List ImportGroup} {H : List (String × Nat × ByteArray)} {dc : Option Nat} {B : List ByteArray} {a : Acc} {s : RawSection}
+    (ha : Inv M G H dc B 0 a) (hid : s.id = 1) (hne : CountNZ s.payload) {v : List BRecType}
     (hp : runPayload (vec recType "recursion group") 1 s.payloadOffset ⟨s.payload.toArray⟩ = .ok v) :
-    ∃ a', Acc.known a s = .ok a' ∧ Inv { M with types := v } dc B 1 a' := by
+    ∃ a', Acc.known a s = .ok a' ∧ Inv { M with types := v } G H dc B 1 a' := by
   obtain ⟨n, c, hc, hn⟩ := count_run hne
   have hany := any_ge_false ha.rank (Nat.le_refl 0)
   simp only [Acc.known, hid, sectionRank, pure_bind, hany, Bool.false_eq_true, ↓reduceIte] at hp ⊢
   simp only [hc, hp, ok_bind, beq_eq_false_iff_ne.mpr hn]
   simp
   refine ⟨_, rfl, ?_⟩
-  obtain ⟨hm, hg, hd, hb, hn, htf, hh, hx, ho, hno, -⟩ := ha
-  exact ⟨by simp [hm], hg, hd, hb, hn, htf, hh, hx, ho, by simpa using hno, by simp⟩
+  obtain ⟨hm, hg, hd, hb, hn, htf, hh, hx, ho, hno, -, hnr, htr⟩ := ha
+  exact ⟨by simp [hm], hg, hd, hb, hn, htf, hh, hx, ho, by simpa using hno, by simp, hnr, htr⟩
 
-theorem step_functions {M : Module} {dc : Option Nat} {B : List ByteArray} {a : Acc} {s : RawSection}
-    (ha : Inv M dc B 2 a) (hid : s.id = 3) (hne : CountNZ s.payload) {v : List Nat}
+theorem step_functions {M : Module} {G : List ImportGroup} {H : List (String × Nat × ByteArray)} {dc : Option Nat} {B : List ByteArray} {a : Acc} {s : RawSection}
+    (ha : Inv M G H dc B 2 a) (hid : s.id = 3) (hne : CountNZ s.payload) {v : List Nat}
     (hp : runPayload (vec (u32 "type index") "function") 3 s.payloadOffset ⟨s.payload.toArray⟩ = .ok v) :
-    ∃ a', Acc.known a s = .ok a' ∧ Inv { M with functions := v } dc B 3 a' := by
+    ∃ a', Acc.known a s = .ok a' ∧ Inv { M with functions := v } G H dc B 3 a' := by
   obtain ⟨n, c, hc, hn⟩ := count_run hne
   have hany := any_ge_false ha.rank (Nat.le_refl 2)
   simp only [Acc.known, hid, sectionRank, pure_bind, hany, Bool.false_eq_true, ↓reduceIte] at hp ⊢
   simp only [hc, hp, ok_bind, beq_eq_false_iff_ne.mpr hn]
   simp
   refine ⟨_, rfl, ?_⟩
-  obtain ⟨hm, hg, hd, hb, hn, htf, hh, hx, ho, hno, -⟩ := ha
-  exact ⟨by simp [hm], hg, hd, hb, hn, htf, hh, hx, ho, by simpa using hno, by simp⟩
+  obtain ⟨hm, hg, hd, hb, hn, htf, hh, hx, ho, hno, -, hnr, htr⟩ := ha
+  exact ⟨by simp [hm], hg, hd, hb, hn, htf, hh, hx, ho, by simpa using hno, by simp, hnr, htr⟩
 
-theorem step_tables {M : Module} {dc : Option Nat} {B : List ByteArray} {a : Acc} {s : RawSection}
-    (ha : Inv M dc B 3 a) (hid : s.id = 4) (hne : CountNZ s.payload) {v : List Table}
+theorem step_tables {M : Module} {G : List ImportGroup} {H : List (String × Nat × ByteArray)} {dc : Option Nat} {B : List ByteArray} {a : Acc} {s : RawSection}
+    (ha : Inv M G H dc B 3 a) (hid : s.id = 4) (hne : CountNZ s.payload) {v : List Table}
     (hp : runPayload (vec table "table") 4 s.payloadOffset ⟨s.payload.toArray⟩ = .ok v) :
-    ∃ a', Acc.known a s = .ok a' ∧ Inv { M with tables := v } dc B 4 a' := by
+    ∃ a', Acc.known a s = .ok a' ∧ Inv { M with tables := v } G H dc B 4 a' := by
   obtain ⟨n, c, hc, hn⟩ := count_run hne
   have hany := any_ge_false ha.rank (Nat.le_refl 3)
   simp only [Acc.known, hid, sectionRank, pure_bind, hany, Bool.false_eq_true, ↓reduceIte] at hp ⊢
   simp only [hc, hp, ok_bind, beq_eq_false_iff_ne.mpr hn]
   simp
   refine ⟨_, rfl, ?_⟩
-  obtain ⟨hm, hg, hd, hb, hn, htf, hh, hx, ho, hno, -⟩ := ha
-  exact ⟨by simp [hm], hg, hd, hb, hn, htf, hh, hx, ho, by simpa using hno, by simp⟩
+  obtain ⟨hm, hg, hd, hb, hn, htf, hh, hx, ho, hno, -, hnr, htr⟩ := ha
+  exact ⟨by simp [hm], hg, hd, hb, hn, htf, hh, hx, ho, by simpa using hno, by simp, hnr, htr⟩
 
-theorem step_memories {M : Module} {dc : Option Nat} {B : List ByteArray} {a : Acc} {s : RawSection}
-    (ha : Inv M dc B 4 a) (hid : s.id = 5) (hne : CountNZ s.payload) {v : List Limits}
+theorem step_memories {M : Module} {G : List ImportGroup} {H : List (String × Nat × ByteArray)} {dc : Option Nat} {B : List ByteArray} {a : Acc} {s : RawSection}
+    (ha : Inv M G H dc B 4 a) (hid : s.id = 5) (hne : CountNZ s.payload) {v : List Limits}
     (hp : runPayload (vec (limits true) "memory") 5 s.payloadOffset ⟨s.payload.toArray⟩ = .ok v) :
-    ∃ a', Acc.known a s = .ok a' ∧ Inv { M with memories := v } dc B 5 a' := by
+    ∃ a', Acc.known a s = .ok a' ∧ Inv { M with memories := v } G H dc B 5 a' := by
   obtain ⟨n, c, hc, hn⟩ := count_run hne
   have hany := any_ge_false ha.rank (Nat.le_refl 4)
   simp only [Acc.known, hid, sectionRank, pure_bind, hany, Bool.false_eq_true, ↓reduceIte] at hp ⊢
   simp only [hc, hp, ok_bind, beq_eq_false_iff_ne.mpr hn]
   simp
   refine ⟨_, rfl, ?_⟩
-  obtain ⟨hm, hg, hd, hb, hn, htf, hh, hx, ho, hno, -⟩ := ha
-  exact ⟨by simp [hm], hg, hd, hb, hn, htf, hh, hx, ho, by simpa using hno, by simp⟩
+  obtain ⟨hm, hg, hd, hb, hn, htf, hh, hx, ho, hno, -, hnr, htr⟩ := ha
+  exact ⟨by simp [hm], hg, hd, hb, hn, htf, hh, hx, ho, by simpa using hno, by simp, hnr, htr⟩
 
-theorem step_tags {M : Module} {dc : Option Nat} {B : List ByteArray} {a : Acc} {s : RawSection}
-    (ha : Inv M dc B 5 a) (hid : s.id = 13) (hne : CountNZ s.payload) {v : List Nat}
+theorem step_tags {M : Module} {G : List ImportGroup} {H : List (String × Nat × ByteArray)} {dc : Option Nat} {B : List ByteArray} {a : Acc} {s : RawSection}
+    (ha : Inv M G H dc B 5 a) (hid : s.id = 13) (hne : CountNZ s.payload) {v : List Nat}
     (hp : runPayload (vec tag "tag") 13 s.payloadOffset ⟨s.payload.toArray⟩ = .ok v) :
-    ∃ a', Acc.known a s = .ok a' ∧ Inv { M with tags := v } dc B 6 a' := by
+    ∃ a', Acc.known a s = .ok a' ∧ Inv { M with tags := v } G H dc B 6 a' := by
   obtain ⟨n, c, hc, hn⟩ := count_run hne
   have hany := any_ge_false ha.rank (Nat.le_refl 5)
   simp only [Acc.known, hid, sectionRank, pure_bind, hany, Bool.false_eq_true, ↓reduceIte] at hp ⊢
   simp only [hc, hp, ok_bind, beq_eq_false_iff_ne.mpr hn]
   simp
   refine ⟨_, rfl, ?_⟩
-  obtain ⟨hm, hg, hd, hb, hn, htf, hh, hx, ho, hno, -⟩ := ha
-  exact ⟨by simp [hm], hg, hd, hb, hn, htf, hh, hx, ho, by simpa using hno, by simp⟩
+  obtain ⟨hm, hg, hd, hb, hn, htf, hh, hx, ho, hno, -, hnr, htr⟩ := ha
+  exact ⟨by simp [hm], hg, hd, hb, hn, htf, hh, hx, ho, by simpa using hno, by simp, hnr, htr⟩
 
-theorem step_globals {M : Module} {dc : Option Nat} {B : List ByteArray} {a : Acc} {s : RawSection}
-    (ha : Inv M dc B 6 a) (hid : s.id = 6) (hne : CountNZ s.payload) {v : List Global}
+theorem step_globals {M : Module} {G : List ImportGroup} {H : List (String × Nat × ByteArray)} {dc : Option Nat} {B : List ByteArray} {a : Acc} {s : RawSection}
+    (ha : Inv M G H dc B 6 a) (hid : s.id = 6) (hne : CountNZ s.payload) {v : List Global}
     (hp : runPayload (vec global "global") 6 s.payloadOffset ⟨s.payload.toArray⟩ = .ok v) :
-    ∃ a', Acc.known a s = .ok a' ∧ Inv { M with globals := v } dc B 7 a' := by
+    ∃ a', Acc.known a s = .ok a' ∧ Inv { M with globals := v } G H dc B 7 a' := by
   obtain ⟨n, c, hc, hn⟩ := count_run hne
   have hany := any_ge_false ha.rank (Nat.le_refl 6)
   simp only [Acc.known, hid, sectionRank, pure_bind, hany, Bool.false_eq_true, ↓reduceIte] at hp ⊢
   simp only [hc, hp, ok_bind, beq_eq_false_iff_ne.mpr hn]
   simp
   refine ⟨_, rfl, ?_⟩
-  obtain ⟨hm, hg, hd, hb, hn, htf, hh, hx, ho, hno, -⟩ := ha
-  exact ⟨by simp [hm], hg, hd, hb, hn, htf, hh, hx, ho, by simpa using hno, by simp⟩
+  obtain ⟨hm, hg, hd, hb, hn, htf, hh, hx, ho, hno, -, hnr, htr⟩ := ha
+  exact ⟨by simp [hm], hg, hd, hb, hn, htf, hh, hx, ho, by simpa using hno, by simp, hnr, htr⟩
 
-theorem step_exports {M : Module} {dc : Option Nat} {B : List ByteArray} {a : Acc} {s : RawSection}
-    (ha : Inv M dc B 7 a) (hid : s.id = 7) (hne : CountNZ s.payload) {v : List Export}
+theorem step_exports {M : Module} {G : List ImportGroup} {H : List (String × Nat × ByteArray)} {dc : Option Nat} {B : List ByteArray} {a : Acc} {s : RawSection}
+    (ha : Inv M G H dc B 7 a) (hid : s.id = 7) (hne : CountNZ s.payload) {v : List Export}
     (hp : runPayload (vec «export» "export") 7 s.payloadOffset ⟨s.payload.toArray⟩ = .ok v) :
-    ∃ a', Acc.known a s = .ok a' ∧ Inv { M with exports := v } dc B 8 a' := by
+    ∃ a', Acc.known a s = .ok a' ∧ Inv { M with exports := v } G H dc B 8 a' := by
   obtain ⟨n, c, hc, hn⟩ := count_run hne
   have hany := any_ge_false ha.rank (Nat.le_refl 7)
   simp only [Acc.known, hid, sectionRank, pure_bind, hany, Bool.false_eq_true, ↓reduceIte] at hp ⊢
   simp only [hc, hp, ok_bind, beq_eq_false_iff_ne.mpr hn]
   simp
   refine ⟨_, rfl, ?_⟩
-  obtain ⟨hm, hg, hd, hb, hn, htf, hh, hx, ho, hno, -⟩ := ha
-  exact ⟨by simp [hm], hg, hd, hb, hn, htf, hh, hx, ho, by simpa using hno, by simp⟩
+  obtain ⟨hm, hg, hd, hb, hn, htf, hh, hx, ho, hno, -, hnr, htr⟩ := ha
+  exact ⟨by simp [hm], hg, hd, hb, hn, htf, hh, hx, ho, by simpa using hno, by simp, hnr, htr⟩
 
-theorem step_start {M : Module} {dc : Option Nat} {B : List ByteArray} {a : Acc} {s : RawSection}
-    (ha : Inv M dc B 8 a) (hid : s.id = 8) {v : Nat}
+theorem step_start {M : Module} {G : List ImportGroup} {H : List (String × Nat × ByteArray)} {dc : Option Nat} {B : List ByteArray} {a : Acc} {s : RawSection}
+    (ha : Inv M G H dc B 8 a) (hid : s.id = 8) {v : Nat}
     (hp : runPayload (u32 "function index") 8 s.payloadOffset ⟨s.payload.toArray⟩ = .ok v) :
-    ∃ a', Acc.known a s = .ok a' ∧ Inv { M with start := some v } dc B 9 a' := by
+    ∃ a', Acc.known a s = .ok a' ∧ Inv { M with start := some v } G H dc B 9 a' := by
   have hany := any_ge_false ha.rank (Nat.le_refl 8)
   simp only [Acc.known, hid, sectionRank, pure_bind, hany, Bool.false_eq_true, ↓reduceIte] at hp ⊢
   simp only [hp, ok_bind]
   simp
   refine ⟨_, rfl, ?_⟩
-  obtain ⟨hm, hg, hd, hb, hn, htf, hh, hx, ho, hno, -⟩ := ha
-  exact ⟨by simp [hm], hg, hd, hb, hn, htf, hh, hx, ho, by simpa using hno, by simp⟩
+  obtain ⟨hm, hg, hd, hb, hn, htf, hh, hx, ho, hno, -, hnr, htr⟩ := ha
+  exact ⟨by simp [hm], hg, hd, hb, hn, htf, hh, hx, ho, by simpa using hno, by simp, hnr, htr⟩
 
-theorem step_imports {M : Module} {dc : Option Nat} {B : List ByteArray} {a : Acc} {s : RawSection}
-    (ha : Inv M dc B 1 a) (hid : s.id = 2) (hne : CountNZ s.payload) {v : List Import}
+theorem step_imports {M : Module} {H : List (String × Nat × ByteArray)} {dc : Option Nat} {B : List ByteArray} {a : Acc} {s : RawSection}
+    (ha : Inv M [] H dc B 1 a) (hid : s.id = 2) (hne : CountNZ s.payload) {v : List Import}
     (hp : runPayload (vec importEntry "import") 2 s.payloadOffset ⟨s.payload.toArray⟩ =
       .ok (v.map fun i => (some ([i], ImportGroup.single), ([] : List Normalized), ([] : List Outside)))) :
-    ∃ a', Acc.known a s = .ok a' ∧ Inv { M with imports := v } dc B 2 a' := by
+    ∃ a', Acc.known a s = .ok a' ∧ Inv { M with imports := v } [] H dc B 2 a' := by
   obtain ⟨n, c, hc, hn⟩ := count_run hne
   have hany := any_ge_false ha.rank (Nat.le_refl 1)
   simp only [Acc.known, hid, sectionRank, pure_bind, hany, Bool.false_eq_true, ↓reduceIte] at hp ⊢
   simp only [hc, hp, ok_bind, beq_eq_false_iff_ne.mpr hn]
   simp
   refine ⟨_, rfl, ?_⟩
-  obtain ⟨hm, hg, hd, hb, hn, htf, hh, hx, ho, hno, -⟩ := ha
-  refine ⟨?_, by simp, hd, hb, hn, htf, hh, hx, by simpa using ho, by simpa using hno, by simp⟩
+  obtain ⟨hm, hg, hd, hb, hn, htf, hh, hx, ho, hno, -, hnr, htr⟩ := ha
+  refine ⟨?_, by simp, hd, hb, hn, htf, hh, hx, by simpa using ho, by simpa using hno, by simp, hnr, htr⟩
   simp only [hm, List.flatMap_map, Option.map_some, Option.getD_some]
   simp
 
-theorem step_elem {M : Module} {dc : Option Nat} {B : List ByteArray} {a : Acc} {s : RawSection}
-    (ha : Inv M dc B 9 a) (hid : s.id = 9) (hne : CountNZ s.payload) {v : List Elem}
+theorem step_elem {M : Module} {G : List ImportGroup} {H : List (String × Nat × ByteArray)} {dc : Option Nat} {B : List ByteArray} {a : Acc} {s : RawSection}
+    (ha : Inv M G H dc B 9 a) (hid : s.id = 9) (hne : CountNZ s.payload) {v : List Elem}
     (hp : runPayload (vec elem "element segment") 9 s.payloadOffset ⟨s.payload.toArray⟩ =
       .ok (v.map (·, []))) :
-    ∃ a', Acc.known a s = .ok a' ∧ Inv { M with elem := v } dc B 10 a' := by
+    ∃ a', Acc.known a s = .ok a' ∧ Inv { M with elem := v } G H dc B 10 a' := by
   obtain ⟨n, c, hc, hn⟩ := count_run hne
   have hany := any_ge_false ha.rank (Nat.le_refl 9)
   simp only [Acc.known, hid, sectionRank, pure_bind, hany, Bool.false_eq_true, ↓reduceIte] at hp ⊢
   simp only [hc, hp, ok_bind, beq_eq_false_iff_ne.mpr hn]
   simp
   refine ⟨_, rfl, ?_⟩
-  obtain ⟨hm, hg, hd, hb, hn, htf, hh, hx, ho, hno, -⟩ := ha
-  exact ⟨by simp [hm, Function.comp_def], hg, hd, hb, hn, htf, hh, hx, ho, by simpa using hno, by simp⟩
+  obtain ⟨hm, hg, hd, hb, hn, htf, hh, hx, ho, hno, -, hnr, htr⟩ := ha
+  exact ⟨by simp [hm, Function.comp_def], hg, hd, hb, hn, htf, hh, hx, ho, by simpa using hno, by simp, hnr, htr⟩
 
-theorem step_dataCount {M : Module} {B : List ByteArray} {a : Acc} {s : RawSection}
-    (ha : Inv M none B 10 a) (hid : s.id = 12) {v : Nat}
+theorem step_dataCount {M : Module} {G : List ImportGroup} {H : List (String × Nat × ByteArray)} {B : List ByteArray} {a : Acc} {s : RawSection}
+    (ha : Inv M G H none B 10 a) (hid : s.id = 12) {v : Nat}
     (hp : runPayload (u32 "data count") 12 s.payloadOffset ⟨s.payload.toArray⟩ = .ok v) :
-    ∃ a', Acc.known a s = .ok a' ∧ Inv M (some v) B 11 a' := by
+    ∃ a', Acc.known a s = .ok a' ∧ Inv M G H (some v) B 11 a' := by
   have hany := any_ge_false ha.rank (Nat.le_refl 10)
   simp only [Acc.known, hid, sectionRank, pure_bind, hany, Bool.false_eq_true, ↓reduceIte] at hp ⊢
   simp only [hp, ok_bind]
   simp
   refine ⟨_, rfl, ?_⟩
-  obtain ⟨hm, hg, hd, hb, hn, htf, hh, hx, ho, hno, -⟩ := ha
-  exact ⟨hm, hg, rfl, hb, hn, htf, hh, hx, ho, by simpa using hno, by simp⟩
+  obtain ⟨hm, hg, hd, hb, hn, htf, hh, hx, ho, hno, -, hnr, htr⟩ := ha
+  exact ⟨hm, hg, rfl, hb, hn, htf, hh, hx, ho, by simpa using hno, by simp, hnr, htr⟩
 
-theorem step_code {M : Module} {dc : Option Nat} {a : Acc} {s : RawSection}
-    (ha : Inv M dc [] 11 a) (hid : s.id = 10) (hne : CountNZ s.payload) {v : List (Nat × ByteArray)}
+theorem step_code {M : Module} {G : List ImportGroup} {H : List (String × Nat × ByteArray)} {dc : Option Nat} {a : Acc} {s : RawSection}
+    (ha : Inv M G H dc [] 11 a) (hid : s.id = 10) (hne : CountNZ s.payload) {v : List (Nat × ByteArray)}
     (hp : runPayload (vec (do
       let n ← u32 "body size"
       let o := s.payloadOffset + (← pos)
       return (o, ← readBytes n "function body")) "function body") 10 s.payloadOffset
         ⟨s.payload.toArray⟩ = .ok v) :
-    ∃ a', Acc.known a s = .ok a' ∧ Inv M dc (v.map (·.2)) 12 a' ∧ a'.bodies = v := by
+    ∃ a', Acc.known a s = .ok a' ∧ Inv M G H dc (v.map (·.2)) 12 a' ∧ a'.bodies = v := by
   obtain ⟨n, c, hc, hn⟩ := count_run hne
   have hany := any_ge_false ha.rank (Nat.le_refl 11)
   simp only [Acc.known, hid, sectionRank, pure_bind, hany, Bool.false_eq_true, ↓reduceIte] at hp ⊢
   simp only [hc, hp, ok_bind, beq_eq_false_iff_ne.mpr hn]
   simp
   refine ⟨_, rfl, ?_, rfl⟩
-  obtain ⟨hm, hg, hd, hb, hn, htf, hh, hx, ho, hno, -⟩ := ha
-  exact ⟨hm, hg, hd, rfl, hn, htf, hh, hx, ho, by simpa using hno, by simp⟩
+  obtain ⟨hm, hg, hd, hb, hn, htf, hh, hx, ho, hno, -, hnr, htr⟩ := ha
+  exact ⟨hm, hg, hd, rfl, hn, htf, hh, hx, ho, by simpa using hno, by simp, hnr, htr⟩
 
-theorem step_data {M : Module} {dc : Option Nat} {B : List ByteArray} {a : Acc} {s : RawSection}
-    (ha : Inv M dc B 12 a) (hid : s.id = 11) (hne : CountNZ s.payload) {v : List Data}
+theorem step_data {M : Module} {G : List ImportGroup} {H : List (String × Nat × ByteArray)} {dc : Option Nat} {B : List ByteArray} {a : Acc} {s : RawSection}
+    (ha : Inv M G H dc B 12 a) (hid : s.id = 11) (hne : CountNZ s.payload) {v : List Data}
     (hp : runPayload (vec data "data segment") 11 s.payloadOffset ⟨s.payload.toArray⟩ =
       .ok (v.map (·, []))) :
-    ∃ a', Acc.known a s = .ok a' ∧ Inv { M with data := v } dc B 13 a' ∧ a'.bodies = a.bodies := by
+    ∃ a', Acc.known a s = .ok a' ∧ Inv { M with data := v } G H dc B 13 a' ∧ a'.bodies = a.bodies := by
   obtain ⟨n, c, hc, hn⟩ := count_run hne
   have hany := any_ge_false ha.rank (Nat.le_refl 12)
   simp only [Acc.known, hid, sectionRank, pure_bind, hany, Bool.false_eq_true, ↓reduceIte] at hp ⊢
   simp only [hc, hp, ok_bind, beq_eq_false_iff_ne.mpr hn]
   simp
   refine ⟨_, rfl, ?_, rfl⟩
-  obtain ⟨hm, hg, hd, hb, hn, htf, hh, hx, ho, hno, -⟩ := ha
-  exact ⟨by simp [hm, Function.comp_def], hg, hd, hb, hn, htf, hh, hx, ho, by simpa using hno, by simp⟩
+  obtain ⟨hm, hg, hd, hb, hn, htf, hh, hx, ho, hno, -, hnr, htr⟩ := ha
+  exact ⟨by simp [hm, Function.comp_def], hg, hd, hb, hn, htf, hh, hx, ho, by simpa using hno, by simp, hnr, htr⟩
 
 /-! ## The code section payload -/
 
@@ -779,15 +782,15 @@ theorem code_facts (c : Code) (hn : c.locals.length ≤ maxLocals) (hl : ∀ v �
   · intro origin; rw [hbo]; exact hex origin
   · exact detach_attach (by simp [HintsSorted]) hf (attachHints_nil c.body)
 
-theorem Inv.mono {M : Module} {dc : Option Nat} {B : List ByteArray} {r r' : Nat} {a : Acc}
-    (h : Inv M dc B r a) (hr : r ≤ r') : Inv M dc B r' a :=
+theorem Inv.mono {M : Module} {G : List ImportGroup} {H : List (String × Nat × ByteArray)} {dc : Option Nat} {B : List ByteArray} {r r' : Nat} {a : Acc}
+    (h : Inv M G H dc B r a) (hr : r ≤ r') : Inv M G H dc B r' a :=
   { h with rank := fun x hx => Nat.lt_of_lt_of_le (h.rank x hx) hr }
 
-theorem runs_types {M : Module} {dc : Option Nat} {B : List ByteArray} (ts : List BRecType)
+theorem runs_types {M : Module} {G : List ImportGroup} {H : List (String × Nat × ByteArray)} {dc : Option Nat} {B : List ByteArray} (ts : List BRecType)
     (bs : List UInt8) (hM : M.types = []) (hne : ts.isEmpty = false → CountNZ bs)
     (hp : ∀ base, runPayload (vec recType "recursion group") 1 base ⟨bs.toArray⟩ = .ok (ts.map Norm.recType)) :
-    Runs (opt ts.isEmpty (1, bs)) (Inv M dc B 0)
-      (Inv { M with types := ts.map Norm.recType } dc B 1) := by
+    Runs (opt ts.isEmpty (1, bs)) (Inv M G H dc B 0)
+      (Inv { M with types := ts.map Norm.recType } G H dc B 1) := by
   refine Runs.opt (fun hc a ha => ?_) (fun hc a s ha hid hpl => ?_)
   · have : ts = [] := List.isEmpty_iff.mp hc
     subst this
@@ -797,11 +800,11 @@ theorem runs_types {M : Module} {dc : Option Nat} {B : List ByteArray} (ts : Lis
   · subst hpl
     exact step_types ha hid (hne hc) (hp _)
 
-theorem runs_imports {M : Module} {dc : Option Nat} {B : List ByteArray} (is : List Import)
+theorem runs_imports {M : Module} {H : List (String × Nat × ByteArray)} {dc : Option Nat} {B : List ByteArray} (is : List Import)
     (bs : List UInt8) (hM : M.imports = []) (hne : is.isEmpty = false → CountNZ bs)
     (hp : ∀ base, runPayload (vec importEntry "import") 2 base ⟨bs.toArray⟩ = .ok (is.map fun i => (some ([i], ImportGroup.single), ([] : List Normalized), ([] : List Outside)))) :
-    Runs (opt is.isEmpty (2, bs)) (Inv M dc B 1)
-      (Inv { M with imports := is } dc B 2) := by
+    Runs (opt is.isEmpty (2, bs)) (Inv M [] H dc B 1)
+      (Inv { M with imports := is } [] H dc B 2) := by
   refine Runs.opt (fun hc a ha => ?_) (fun hc a s ha hid hpl => ?_)
   · have : is = [] := List.isEmpty_iff.mp hc
     subst this
@@ -811,11 +814,11 @@ theorem runs_imports {M : Module} {dc : Option Nat} {B : List ByteArray} (is : L
   · subst hpl
     exact step_imports ha hid (hne hc) (hp _)
 
-theorem runs_functions {M : Module} {dc : Option Nat} {B : List ByteArray} (fs : List Nat)
+theorem runs_functions {M : Module} {G : List ImportGroup} {H : List (String × Nat × ByteArray)} {dc : Option Nat} {B : List ByteArray} (fs : List Nat)
     (bs : List UInt8) (hM : M.functions = []) (hne : fs.isEmpty = false → CountNZ bs)
     (hp : ∀ base, runPayload (vec (u32 "type index") "function") 3 base ⟨bs.toArray⟩ = .ok (fs)) :
-    Runs (opt fs.isEmpty (3, bs)) (Inv M dc B 2)
-      (Inv { M with functions := fs } dc B 3) := by
+    Runs (opt fs.isEmpty (3, bs)) (Inv M G H dc B 2)
+      (Inv { M with functions := fs } G H dc B 3) := by
   refine Runs.opt (fun hc a ha => ?_) (fun hc a s ha hid hpl => ?_)
   · have : fs = [] := List.isEmpty_iff.mp hc
     subst this
@@ -825,11 +828,11 @@ theorem runs_functions {M : Module} {dc : Option Nat} {B : List ByteArray} (fs :
   · subst hpl
     exact step_functions ha hid (hne hc) (hp _)
 
-theorem runs_tables {M : Module} {dc : Option Nat} {B : List ByteArray} (ts : List Table)
+theorem runs_tables {M : Module} {G : List ImportGroup} {H : List (String × Nat × ByteArray)} {dc : Option Nat} {B : List ByteArray} (ts : List Table)
     (bs : List UInt8) (hM : M.tables = []) (hne : ts.isEmpty = false → CountNZ bs)
     (hp : ∀ base, runPayload (vec table "table") 4 base ⟨bs.toArray⟩ = .ok (ts)) :
-    Runs (opt ts.isEmpty (4, bs)) (Inv M dc B 3)
-      (Inv { M with tables := ts } dc B 4) := by
+    Runs (opt ts.isEmpty (4, bs)) (Inv M G H dc B 3)
+      (Inv { M with tables := ts } G H dc B 4) := by
   refine Runs.opt (fun hc a ha => ?_) (fun hc a s ha hid hpl => ?_)
   · have : ts = [] := List.isEmpty_iff.mp hc
     subst this
@@ -839,11 +842,11 @@ theorem runs_tables {M : Module} {dc : Option Nat} {B : List ByteArray} (ts : Li
   · subst hpl
     exact step_tables ha hid (hne hc) (hp _)
 
-theorem runs_memories {M : Module} {dc : Option Nat} {B : List ByteArray} (ms : List Limits)
+theorem runs_memories {M : Module} {G : List ImportGroup} {H : List (String × Nat × ByteArray)} {dc : Option Nat} {B : List ByteArray} (ms : List Limits)
     (bs : List UInt8) (hM : M.memories = []) (hne : ms.isEmpty = false → CountNZ bs)
     (hp : ∀ base, runPayload (vec (limits true) "memory") 5 base ⟨bs.toArray⟩ = .ok (ms)) :
-    Runs (opt ms.isEmpty (5, bs)) (Inv M dc B 4)
-      (Inv { M with memories := ms } dc B 5) := by
+    Runs (opt ms.isEmpty (5, bs)) (Inv M G H dc B 4)
+      (Inv { M with memories := ms } G H dc B 5) := by
   refine Runs.opt (fun hc a ha => ?_) (fun hc a s ha hid hpl => ?_)
   · have : ms = [] := List.isEmpty_iff.mp hc
     subst this
@@ -853,11 +856,11 @@ theorem runs_memories {M : Module} {dc : Option Nat} {B : List ByteArray} (ms : 
   · subst hpl
     exact step_memories ha hid (hne hc) (hp _)
 
-theorem runs_tags {M : Module} {dc : Option Nat} {B : List ByteArray} (ts : List Nat)
+theorem runs_tags {M : Module} {G : List ImportGroup} {H : List (String × Nat × ByteArray)} {dc : Option Nat} {B : List ByteArray} (ts : List Nat)
     (bs : List UInt8) (hM : M.tags = []) (hne : ts.isEmpty = false → CountNZ bs)
     (hp : ∀ base, runPayload (vec tag "tag") 13 base ⟨bs.toArray⟩ = .ok (ts)) :
-    Runs (opt ts.isEmpty (13, bs)) (Inv M dc B 5)
-      (Inv { M with tags := ts } dc B 6) := by
+    Runs (opt ts.isEmpty (13, bs)) (Inv M G H dc B 5)
+      (Inv { M with tags := ts } G H dc B 6) := by
   refine Runs.opt (fun hc a ha => ?_) (fun hc a s ha hid hpl => ?_)
   · have : ts = [] := List.isEmpty_iff.mp hc
     subst this
@@ -867,11 +870,11 @@ theorem runs_tags {M : Module} {dc : Option Nat} {B : List ByteArray} (ts : List
   · subst hpl
     exact step_tags ha hid (hne hc) (hp _)
 
-theorem runs_globals {M : Module} {dc : Option Nat} {B : List ByteArray} (gs : List Global)
+theorem runs_globals {M : Module} {G : List ImportGroup} {H : List (String × Nat × ByteArray)} {dc : Option Nat} {B : List ByteArray} (gs : List Global)
     (bs : List UInt8) (hM : M.globals = []) (hne : gs.isEmpty = false → CountNZ bs)
     (hp : ∀ base, runPayload (vec global "global") 6 base ⟨bs.toArray⟩ = .ok (gs)) :
-    Runs (opt gs.isEmpty (6, bs)) (Inv M dc B 6)
-      (Inv { M with globals := gs } dc B 7) := by
+    Runs (opt gs.isEmpty (6, bs)) (Inv M G H dc B 6)
+      (Inv { M with globals := gs } G H dc B 7) := by
   refine Runs.opt (fun hc a ha => ?_) (fun hc a s ha hid hpl => ?_)
   · have : gs = [] := List.isEmpty_iff.mp hc
     subst this
@@ -881,11 +884,11 @@ theorem runs_globals {M : Module} {dc : Option Nat} {B : List ByteArray} (gs : L
   · subst hpl
     exact step_globals ha hid (hne hc) (hp _)
 
-theorem runs_exports {M : Module} {dc : Option Nat} {B : List ByteArray} (es : List Export)
+theorem runs_exports {M : Module} {G : List ImportGroup} {H : List (String × Nat × ByteArray)} {dc : Option Nat} {B : List ByteArray} (es : List Export)
     (bs : List UInt8) (hM : M.exports = []) (hne : es.isEmpty = false → CountNZ bs)
     (hp : ∀ base, runPayload (vec «export» "export") 7 base ⟨bs.toArray⟩ = .ok (es)) :
-    Runs (opt es.isEmpty (7, bs)) (Inv M dc B 7)
-      (Inv { M with exports := es } dc B 8) := by
+    Runs (opt es.isEmpty (7, bs)) (Inv M G H dc B 7)
+      (Inv { M with exports := es } G H dc B 8) := by
   refine Runs.opt (fun hc a ha => ?_) (fun hc a s ha hid hpl => ?_)
   · have : es = [] := List.isEmpty_iff.mp hc
     subst this
@@ -895,11 +898,11 @@ theorem runs_exports {M : Module} {dc : Option Nat} {B : List ByteArray} (es : L
   · subst hpl
     exact step_exports ha hid (hne hc) (hp _)
 
-theorem runs_elem {M : Module} {dc : Option Nat} {B : List ByteArray} (es : List Elem)
+theorem runs_elem {M : Module} {G : List ImportGroup} {H : List (String × Nat × ByteArray)} {dc : Option Nat} {B : List ByteArray} (es : List Elem)
     (bs : List UInt8) (hM : M.elem = []) (hne : es.isEmpty = false → CountNZ bs)
     (hp : ∀ base, runPayload (vec elem "element segment") 9 base ⟨bs.toArray⟩ = .ok (es.map (·, []))) :
-    Runs (opt es.isEmpty (9, bs)) (Inv M dc B 9)
-      (Inv { M with elem := es } dc B 10) := by
+    Runs (opt es.isEmpty (9, bs)) (Inv M G H dc B 9)
+      (Inv { M with elem := es } G H dc B 10) := by
   refine Runs.opt (fun hc a ha => ?_) (fun hc a s ha hid hpl => ?_)
   · have : es = [] := List.isEmpty_iff.mp hc
     subst this
@@ -909,11 +912,11 @@ theorem runs_elem {M : Module} {dc : Option Nat} {B : List ByteArray} (es : List
   · subst hpl
     exact step_elem ha hid (hne hc) (hp _)
 
-theorem runs_data {M : Module} {dc : Option Nat} {B : List ByteArray} (ds : List Data)
+theorem runs_data {M : Module} {G : List ImportGroup} {H : List (String × Nat × ByteArray)} {dc : Option Nat} {B : List ByteArray} (ds : List Data)
     (bs : List UInt8) (hM : M.data = []) (hne : ds.isEmpty = false → CountNZ bs)
     (hp : ∀ base, runPayload (vec data "data segment") 11 base ⟨bs.toArray⟩ = .ok (ds.map (·, []))) :
-    Runs (opt ds.isEmpty (11, bs)) (Inv M dc B 12)
-      (Inv { M with data := ds } dc B 13) := by
+    Runs (opt ds.isEmpty (11, bs)) (Inv M G H dc B 12)
+      (Inv { M with data := ds } G H dc B 13) := by
   refine Runs.opt (fun hc a ha => ?_) (fun hc a s ha hid hpl => ?_)
   · have : ds = [] := List.isEmpty_iff.mp hc
     subst this
@@ -924,10 +927,10 @@ theorem runs_data {M : Module} {dc : Option Nat} {B : List ByteArray} (ds : List
     obtain ⟨a', e, hi, -⟩ := step_data ha hid (hne hc) (hp _)
     exact ⟨a', e, hi⟩
 
-theorem runs_start {M : Module} {dc : Option Nat} {B : List ByteArray} (st : Option Nat)
+theorem runs_start {M : Module} {G : List ImportGroup} {H : List (String × Nat × ByteArray)} {dc : Option Nat} {B : List ByteArray} (st : Option Nat)
     (f : Nat → List UInt8) (hM : M.start = none)
     (hp : ∀ x base, st = some x → runPayload (u32 "function index") 8 base ⟨(f x).toArray⟩ = .ok x) :
-    Runs (st.map fun x => (8, f x)).toList (Inv M dc B 8) (Inv { M with start := st } dc B 9) := by
+    Runs (st.map fun x => (8, f x)).toList (Inv M G H dc B 8) (Inv { M with start := st } G H dc B 9) := by
   cases st with
   | none =>
     refine Runs.nil fun a ha => ?_
@@ -939,9 +942,9 @@ theorem runs_start {M : Module} {dc : Option Nat} {B : List ByteArray} (st : Opt
     rw [← hpl] at this
     exact step_start ha hid this
 
-theorem runs_dataCount {M : Module} {B : List ByteArray} (ds : List Data) (hl : ds.length < 2 ^ 32) :
-    Runs (opt ds.isEmpty (12, uleb ds.length)) (Inv M none B 10)
-      (Inv M (if ds.isEmpty then none else some ds.length) B 11) := by
+theorem runs_dataCount {M : Module} {G : List ImportGroup} {H : List (String × Nat × ByteArray)} {B : List ByteArray} (ds : List Data) (hl : ds.length < 2 ^ 32) :
+    Runs (opt ds.isEmpty (12, uleb ds.length)) (Inv M G H none B 10)
+      (Inv M G H (if ds.isEmpty then none else some ds.length) B 11) := by
   refine Runs.opt (fun hc a ha => ?_) (fun hc a s ha hid hpl => ?_)
   · simp only [hc, ↓reduceIte]; exact ha.mono (by omega)
   · have := runPayload_of_readsN (readsN_of_reads (reads_u32 "data count" hl)) 12 s.payloadOffset
@@ -949,10 +952,10 @@ theorem runs_dataCount {M : Module} {B : List ByteArray} (ds : List Data) (hl : 
     simp only [hc, Bool.false_eq_true, ↓reduceIte]
     exact step_dataCount ha hid this
 
-theorem runs_code {M : Module} {dc : Option Nat} (bodies : List (List UInt8))
+theorem runs_code {M : Module} {G : List ImportGroup} {H : List (String × Nat × ByteArray)} {dc : Option Nat} (bodies : List (List UInt8))
     (hl : bodies.length < 2 ^ 32) (h : ∀ b ∈ bodies, b.length < 2 ^ 32) :
     Runs (opt bodies.isEmpty (10, uleb bodies.length ++ bodies.flatMap (fun b => uleb b.length ++ b)))
-      (Inv M dc [] 11) (Inv M dc (bodies.map fun b => ⟨b.toArray⟩) 12) := by
+      (Inv M G H dc [] 11) (Inv M G H dc (bodies.map fun b => ⟨b.toArray⟩) 12) := by
   refine Runs.opt (fun hc a ha => ?_) (fun hc a s ha hid hpl => ?_)
   · have : bodies = [] := List.isEmpty_iff.mp hc
     subst this
@@ -1154,7 +1157,7 @@ theorem decodeModule_outputBytes (o : Output) (hf : Fits.module o.payload) (hmd 
     simpa [Function.comp_def, entryImports, Norm.importGroup] using this
   have hR := Runs.append (Runs.append (Runs.append (Runs.append (Runs.append (Runs.append
     (Runs.append (Runs.append (Runs.append (Runs.append (Runs.append (Runs.append
-    (runs_types (M := {}) (dc := none) (B := []) m.types bT rfl nT
+    (runs_types (M := {}) (G := []) (H := []) (dc := none) (B := []) m.types bT rfl nT
       fun base => runPayload_of_readsN (readsN_of_reads rT) 1 base)
     (runs_imports m.imports bI rfl (fun h => nI (by simpa using h)) hpI))
     (runs_functions m.functions bF rfl nF
@@ -1174,7 +1177,7 @@ theorem decodeModule_outputBytes (o : Output) (hf : Fits.module o.payload) (hmd 
   have hce : bodies.isEmpty = m.code.isEmpty := by simp [bodies]
   rw [hce] at hR
   obtain ⟨a, hloop, hinv⟩ := hR rs hrsm {} ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-    fun x hx => by cases hx⟩
+    (fun x hx => by cases hx), rfl, rfl⟩
   -- the checks after the walk, and the bodies
   have h0 : ∀ s ∈ rs, s.id ≠ 0 := by
     intro s hs
