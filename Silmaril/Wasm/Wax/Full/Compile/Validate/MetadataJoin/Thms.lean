@@ -35,6 +35,24 @@ theorem checkMetadata_exact {o : Output} (h : checkMetadata o = .ok ()) :
   have hfree : HintFree.list c.body = true := hd ▸ detachHints_hintFree b
   exact ⟨c, hc, b, hb, detach_attach hs hfree hb⟩
 
+/-- **Per-function byte round trip of accepted metadata** (writer's hint table). Take an
+accepted entry whose hints are sorted and whose body fits the writer. Its hints attach.
+Whenever the writer encodes the attached body, reading those bytes back with the writer's
+hint table and detaching gives exactly the body and the hint list. This composes
+`checkMetadata_exact` with the decoder's `detach_exprOf_attachHints` (#7945).
+
+What this does not cover: a table read back from the `metadata.code.*` sections equals the
+writer's only up to permutation (the decoder's `HintTable.add` reorders offsets that
+several sections hint). That module-level step stays in `Task.metadataReadback`. -/
+theorem checkMetadata_bytes {o : Output} (h : checkMetadata o = .ok ()) :
+    ∀ e ∈ o.metadata.code, HintsSorted e.2.hints → ∃ c, o.payload.code[e.1]? = some c ∧
+      (Fits.instrs c.body → ∃ b', attachHints e.2.hints c.body = .ok b' ∧
+        ∀ out, (Binary.expr b').run {} = .ok ((), out) →
+          ∃ d, exprOf ⟨out.bytes⟩ out.hints = .ok d ∧ detachHints d = (c.body, e.2.hints)) := by
+  intro e he hs
+  obtain ⟨c, hc, b, hb, -⟩ := checkMetadata_exact h e he hs
+  exact ⟨c, hc, fun hf => ⟨b, hb, fun out ho => detach_exprOf_attachHints hs hf hb ho⟩⟩
+
 /-- **Open obligation.** Writer bytes of an output with accepted metadata decode back to
 the decoder's normal form of that metadata. The normal form sorts hints by ordinal,
 drops empty records, and reduces frequencies to a byte; `Norm.code` is the decoder's.
