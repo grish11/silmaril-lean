@@ -1236,7 +1236,7 @@ effect on negation.
 | --- | --- |
 | `==`, `!=` | Scalars, strings, and recursive lists, tuples and dictionaries supported by the existing equality profile |
 | `<`, `<=`, `>`, `>=` | Numeric pairs, Boolean pairs, string pairs, and same-kind lists and tuples in lexicographic order |
-| `in`, `not in` | Lists and tuples through element equality, dictionaries through canonical key lookup, strings through contiguous substring search, and ranges through exact integer offsets |
+| `in`, `not in` | Lists and tuples through element equality, dictionaries through canonical key lookup, sets through bounded scalar-key lookup, strings through contiguous substring search, and ranges through exact integer offsets |
 
 The concrete numeric text profile supplies integers. The normalized
 comparator also handles existing binary64 values. String and range
@@ -1246,7 +1246,9 @@ and reached operand effects. The byte-fragment fixture reaches a slice error
 in Lean and a substring hit in pinned Go. The wide range needle hits in Lean
 and misses in pinned Go. The checked dictionary profile reports unhashable
 key use as an error. Go discards the mapping lookup error and observes a miss.
-[String and range policies](starlark-lists.md#string-and-range-membership) · [Dictionary lookup profiles](starlark-lists.md#dictionary-membership-and-lookup-profiles)
+For sets, Go propagates lookup errors. The checked set profile admits only
+scalar queries and reads the reached ordered snapshot without modifying it.
+[Set membership contract and limits](starlark-builtins.md#read-only-set-membership) · [String and range policies](starlark-lists.md#string-and-range-membership) · [Dictionary lookup profiles](starlark-lists.md#dictionary-membership-and-lookup-profiles)
 
 Sequence ordering checks each reached pair for equality before applying
 the ordering to the first differing pair. The checked depth budget bounds

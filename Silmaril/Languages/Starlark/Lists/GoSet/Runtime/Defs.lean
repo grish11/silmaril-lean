@@ -1,20 +1,11 @@
 module
 
 public import Silmaril.Languages.Starlark.Lists.GoSet.Defs
+public import Silmaril.Languages.Starlark.Lists.GoSet.Snapshot.Defs
 
 @[expose] public section
 
 namespace Silmaril.Languages.Starlark.Lists.GoSet.Runtime
-
-/-- Bound input occurrences, including duplicates, not just live member count. -/
-def inputLimit : Nat := 1024
-
-/-- The first runtime slice has seed-free scalar keys. Keep the known
-unhashable families distinct from supported-by-Go but excluded keys. -/
-def checkKey : Value → Except Error Unit
-  | .scalar _ => .ok ()
-  | key@(.list _) | key@(.dict _) | key@(.set _) | key@(.range _) => .error (.unhashableKey key)
-  | key => .error (.setKeyProfile key)
 
 def storageError (key : Value) : GoDictionary.Error → Error
   | .runtime error => error
@@ -51,14 +42,8 @@ def allocate (operand : Option Value) : Meaning Value := fun state =>
   | .ok storage =>
     .ok (.set state.heap.size) { state with heap := state.heap.push ⟨.set storage.elements, false⟩ }
 
-def readCell (heap : Heap) (address : Address) : Except Error (List Value × Bool) :=
-  match heap[address]? with
-  | none => .error (.danglingAddress address)
-  | some ⟨.set members, frozen⟩ => .ok (members, frozen)
-  | some _ => .error (.wrongCellKind address)
-
-/-- The live ordered members of a caller-supplied set address. No language
-iterator, rendering route, or method invokes this observation yet. -/
+/-- The live ordered members of a caller-supplied set address. This is not
+a language iterator. -/
 def membersAt (address : Address) : Meaning (List Value) := fun state =>
   fromExcept ((readCell state.heap address).map Prod.fst) state
 
