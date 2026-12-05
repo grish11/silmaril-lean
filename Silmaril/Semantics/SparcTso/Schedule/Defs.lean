@@ -38,7 +38,8 @@ rule 5 restricted to targets `p` satisfying `V`:
 * `Gen P T` restricts rule 5 to targets that are not global writes. This is the
   reading under which `(1,w) < (0,p)` concerns the identified instance `(0,p)` of `p`
   (for a global write `p` the identified instance is `(1,p)`, ordered by rule 2).
-  Its transitive closure is irreflexive under `SkipOp` (`Thms.lean`).
+  Its transitive closure is irreflexive for a finite program order and an `L` that is
+  TSO-consistent with it and satisfies `SkipOp` (`Thms.lean`).
 
 `SkipOp P T`, "`δ <_P a` implies `δ <_L a`", is the auxiliary hypothesis of the
 corrected Lemma 4.5. It is axiom L (LoadOp) for `δ` in place of reads. Without it, `δ`
