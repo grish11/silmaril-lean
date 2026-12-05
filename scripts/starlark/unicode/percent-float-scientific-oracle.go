@@ -67,10 +67,9 @@ func checkSource(dir string) {
 		require(reached["out"] == nil && reached["events"].String() == "[1, 2]", test.source+" reached effects differed")
 		fmt.Printf("%s: %s, reached %s\n", test.source, err, reached["events"])
 	}
-	// The byte cap and exclusion of shortest modes are checked profile limits, not Go errors.
+	// The byte cap is a checked profile limit, not a Go error.
 	for _, test := range []struct{ source, want string }{
 		{"oversized", "1.250000e+00" + strings.Repeat("a", 65525)},
-		{"shortest_lower", "1.0"}, {"shortest_upper", "1.0"},
 	} {
 		globals, err := run(dir, test.source)
 		require(err == nil && globals["out"] == starlark.String(test.want), test.source+" profile difference changed")

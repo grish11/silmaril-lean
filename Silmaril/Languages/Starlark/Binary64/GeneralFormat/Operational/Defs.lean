@@ -1,0 +1,52 @@
+module
+
+public import Silmaril.Languages.Starlark.Binary64.GeneralFormat.Defs
+public import Silmaril.Languages.Starlark.Binary64.ScientificFormat.Operational.Defs
+
+@[expose] public section
+
+namespace Silmaril.Languages.Starlark.Binary64
+
+open Silmaril.Numeric.Ieee754 (F64)
+open Silmaril.Numeric.Ieee754.Binary64Signs (magnitudeBits)
+
+/-- A decimal point occurs in a scientific significand only if it has a tail. -/
+inductive GeneralMantissas : List Char → String → Prop where
+  | single (digit : Char) : GeneralMantissas [digit] (String.singleton digit)
+  | multiple (first next : Char) (rest : List Char) :
+      GeneralMantissas (first :: next :: rest) (String.ofList (first :: '.' :: next :: rest))
+
+/-- Notation is chosen from the exponent of the *selected* digit sequence.
+The fixed rules place the point using digit counts, not the executable split. -/
+inductive GeneralLayouts (upper : Bool) : List Char → Int → String → Prop where
+  | scientific {digits : List Char} {point : Int} {mantissa suffix : String} :
+      (point - 1 < -4 ∨ 6 ≤ point - 1) → GeneralMantissas digits mantissa →
+      ScientificExponentText upper (point - 1) suffix →
+      GeneralLayouts upper digits point (mantissa ++ suffix)
+  | leading {digits : List Char} {point : Int} {zeros : Nat} :
+      -4 ≤ point - 1 → point = -(zeros : Int) →
+      GeneralLayouts upper digits point ("0." ++ String.ofList (List.replicate zeros '0') ++ String.ofList digits)
+  | interior {whole fraction : List Char} {point : Int} :
+      whole ≠ [] → fraction ≠ [] → point = (whole.length : Int) → point - 1 < 6 →
+      GeneralLayouts upper (whole ++ fraction) point (String.ofList whole ++ "." ++ String.ofList fraction)
+  | trailing {digits : List Char} {point : Int} {zeros : Nat} :
+      0 < point → point - 1 < 6 → point = (digits.length : Int) + zeros →
+      GeneralLayouts upper digits point (String.ofList digits ++ String.ofList (List.replicate zeros '0') ++ ".0")
+
+inductive GeneralDecimalTexts (upper : Bool) (selected : ShortestDecimal) : String → Prop where
+  | zero : selected.number.coefficient = 0 →
+      GeneralDecimalTexts upper selected ((if selected.negative then "-" else "") ++ "0.0")
+  | nonzero {digits : List Char} {body : String} : 0 < selected.number.coefficient →
+      digits = Nat.toDigits 10 selected.number.coefficient →
+      GeneralLayouts upper digits ((digits.length : Int) + selected.number.exponent) body →
+      GeneralDecimalTexts upper selected ((if selected.negative then "-" else "") ++ body)
+
+inductive GeneralFloatText (bits : UInt64) (upper : Bool) : String → Prop where
+  | finite {selected : ShortestDecimal} {text : String} :
+      shortestDecimal? bits = some selected → GeneralDecimalTexts upper selected text →
+      GeneralFloatText bits upper text
+  | infinity : magnitudeBits bits = 0x7ff0000000000000 →
+      GeneralFloatText bits upper (if (F64.ofBits bits).signBit then "-inf" else "+inf")
+  | nan : 0x7ff0000000000000 < (magnitudeBits bits).toNat → GeneralFloatText bits upper "nan"
+
+end Silmaril.Languages.Starlark.Binary64

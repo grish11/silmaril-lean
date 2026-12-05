@@ -1,9 +1,11 @@
 module
 
 public import Silmaril.Languages.Starlark.Lists.PercentFormat.Operational.Defs
+import all Silmaril.Languages.Starlark.Lists.PercentFormat.Defs
 import Silmaril.Languages.Starlark.Binary64.Truncation.Thms
 import Silmaril.Languages.Starlark.Binary64.DecimalFormat.Thms
 import Silmaril.Languages.Starlark.Binary64.ScientificFormat.Thms
+import Silmaril.Languages.Starlark.Binary64.GeneralFormat.Thms
 import Silmaril.Languages.Starlark.Functions.Builtins.StringRender.Thms
 import Silmaril.Proofs.Languages.Starlark.Lists.PercentFormat.Character
 
@@ -98,19 +100,32 @@ private theorem scientific_run (byte : UInt8) (upper : Bool) (value : Value) :
     exact scientific_eq ran ▸ ran
   | error => exact scientific_eq (.fault (read ▸ operand)) ▸ ScientificPercents.fault (read ▸ operand)
 
+private theorem general_eq {byte upper} {value : Value} {out} (ran : GeneralPercents byte upper value out) :
+    percentGeneral byte upper value = out := by
+  cases ran with
+  | rendered operand rendered =>
+    simp [percentGeneral, floatOperand_eq operand, (generalFloatText_iff ..).mp rendered, Except.map]
+  | fault operand => simp [percentGeneral, floatOperand_eq operand, Except.map]
+
+private theorem general_run (byte : UInt8) (upper : Bool) (value : Value) :
+    GeneralPercents byte upper value (percentGeneral byte upper value) := by
+  have operand := floatOperand_run byte value
+  cases read : percentFloatOperand byte value with
+  | ok =>
+    have ran := GeneralPercents.rendered (read ▸ operand) ((generalFloatText_iff _ upper _).mpr rfl)
+    exact general_eq ran ▸ ran
+  | error => exact general_eq (.fault (read ▸ operand)) ▸ GeneralPercents.fault (read ▸ operand)
+
 private theorem numeric_eq {byte} {value : Value} {out} (ran : NumericPercents byte value out) :
     percentNumeric byte value = out := by
   cases ran with
   | converted style operand => simp [percentNumeric, style, operand_eq operand]
-  | excluded style supported | unknown style supported => simp [percentNumeric, style, supported]
+  | unknown style => simp [percentNumeric, style]
 
 private theorem numeric_run (byte : UInt8) (value : Value) :
     NumericPercents byte value (percentNumeric byte value) := by
   cases style : percentIntegerStyle byte with
-  | none =>
-    cases excluded : percentExcludedConversion byte
-    · exact numeric_eq (.unknown style excluded) ▸ NumericPercents.unknown style excluded
-    · exact numeric_eq (.excluded style excluded) ▸ NumericPercents.excluded style excluded
+  | none => exact numeric_eq (.unknown style) ▸ NumericPercents.unknown style
   | some kind =>
     obtain ⟨_, _⟩ := kind
     have ran := NumericPercents.converted style (operand_run byte value)
@@ -126,8 +141,10 @@ private theorem converts_eq {byte} {value : Value} {out} (ran : PercentConverts 
     simp [percentConversion, notPlain, notQuote, notPercent, notChar, style, decimal_eq decimal]
   | scientific notPlain notQuote notPercent notChar fixed style scientific =>
     simp [percentConversion, notPlain, notQuote, notPercent, notChar, fixed, style, scientific_eq scientific]
-  | numeric notPlain notQuote notPercent notChar fixed style numeric =>
-    simp [percentConversion, notPlain, notQuote, notPercent, notChar, fixed, style, numeric_eq numeric]
+  | general notPlain notQuote notPercent notChar fixed scientific style general =>
+    simp [percentConversion, notPlain, notQuote, notPercent, notChar, fixed, scientific, style, general_eq general]
+  | numeric notPlain notQuote notPercent notChar fixed scientific style numeric =>
+    simp [percentConversion, notPlain, notQuote, notPercent, notChar, fixed, scientific, style, numeric_eq numeric]
 
 private theorem converts_run (byte : UInt8) (value : Value) :
     PercentConverts value byte (percentConversion byte value) := by
@@ -146,9 +163,15 @@ private theorem converts_run (byte : UInt8) (value : Value) :
           | none =>
             cases scientific : percentScientificStyle byte with
             | none =>
-              simpa only [percentConversion, ite_eq_right plain, ite_eq_right quoted, ite_eq_right percent,
-                ite_eq_right character, style, scientific] using
-                PercentConverts.numeric plain quoted percent character style scientific (numeric_run byte value)
+              cases general : percentGeneralStyle byte with
+              | none =>
+                simpa only [percentConversion, ite_eq_right plain, ite_eq_right quoted, ite_eq_right percent,
+                  ite_eq_right character, style, scientific, general] using
+                  PercentConverts.numeric plain quoted percent character style scientific general (numeric_run byte value)
+              | some upper =>
+                simpa only [percentConversion, ite_eq_right plain, ite_eq_right quoted, ite_eq_right percent,
+                  ite_eq_right character, style, scientific, general] using
+                  PercentConverts.general plain quoted percent character style scientific general (general_run byte upper value)
             | some upper =>
               simpa only [percentConversion, ite_eq_right plain, ite_eq_right quoted, ite_eq_right percent,
                 ite_eq_right character, style, scientific] using

@@ -308,8 +308,8 @@ The Go driver runs unchanged source at the same pin and compares every
 listed result byte (including the raw byte and exactly 65,536 bytes).
 Lean tests faults and the reached store: bad types, missing and surplus
 operands, missing keys, flags, first-field failure, and a late field
-failure that beats output preflight. A 65,537-byte output and `%g`/`%G`
-are deliberate checked-profile rejections, not Go errors. Source covers
+failure that beats output preflight. A 65,537-byte output is a
+deliberate checked-profile rejection, not a Go error. Source covers
 both signs of integer coercion around the binary64 overflow midpoint
 and overflow of integers wider than 1024 bits.
 
@@ -353,7 +353,7 @@ asymmetric spacing around one, and the maximum-finite overflow boundary.
 Go-only spelling assertions exercise the bytes around `1e-4`, `1e+6`,
 marker case, integral `.0`, signed zeros, and specials. Go source also
 checks named lookup, integer rounding/overflow and the reached type fault.
-The checked Lean percent dispatcher still excludes `%g` and `%G`.
+The candidate comparison is independent of the public text check below.
 
 ```bash
 lake build --wfail +Silmaril.Languages.Starlark.Binary64.ShortestDecimal.Checks
@@ -363,4 +363,32 @@ lake build --wfail +Silmaril.Languages.Starlark.Binary64.ShortestDecimal.Checks
 )
 lake env lean -DautoImplicit=false -DwarningAsError=true --run \
   scripts/starlark/unicode/PercentFloatShortestFixtures.lean "$starlark_unicode_check"
+```
+
+### General float fields
+
+The public `percentQuery` comparison checks exact **bytes** for both `%g`
+and `%G` on the same 44,746-word corpus. This includes both sides of
+Go's notation thresholds, adjacent powers, the two decimal ties, boundary
+binary64 encodings, and nonfinites. A separate comparison runs unchanged
+source against both implementations: exact outputs, raw and named
+interpolation, both signs around integer overflow, the reached left-to-right
+effects, and exact faults. It checks `%+10.2G`, `%10G`, `%.2g`, `%*g`, and
+named precision as unknown conversions at the reached modifier byte;
+operand exhaustion and missing keys still precede that check. A 65,536-byte
+result is accepted on both sides. A 65,537-byte result faults only in
+checked Lean; a later faulty field still wins over the cap.
+
+```bash
+lake build --wfail +Silmaril.Languages.Starlark.Frontend.Module.PercentFloatGeneralChecks \
+  +Silmaril.Languages.Starlark.Lists.PercentFormat.Thms
+lake env lean -DautoImplicit=false -DwarningAsError=true --run \
+  scripts/starlark/unicode/PercentFloatGeneralFixtures.lean emit "$starlark_unicode_check"
+(
+  cd "$starlark_unicode_check/oracle"
+  GOTOOLCHAIN=local go run "$starlark_repo/scripts/starlark/unicode/percent-float-shortest-oracle.go" \
+    "$starlark_unicode_check" --checked-source
+)
+lake env lean -DautoImplicit=false -DwarningAsError=true --run \
+  scripts/starlark/unicode/PercentFloatGeneralFixtures.lean verify "$starlark_unicode_check"
 ```

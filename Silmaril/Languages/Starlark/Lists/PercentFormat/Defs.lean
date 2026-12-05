@@ -3,6 +3,7 @@ module
 public import Silmaril.Languages.Starlark.Binary64.Truncation.Defs
 public import Silmaril.Languages.Starlark.Binary64.ScientificFormat.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringRender.Defs
+import Silmaril.Languages.Starlark.Binary64.GeneralFormat.Defs
 
 @[expose] public section
 
@@ -30,9 +31,6 @@ def percentIntegerText (base : Nat) (upper : Bool) (number : Int) : String :=
     let digits := if upper then digits.map Char.toUpper else digits
     String.ofList (if number < 0 then '-' :: digits else digits)
 
-def percentExcludedConversion (conversion : UInt8) : Bool :=
-  [103, 71].contains conversion
-
 def percentDecimalStyle : UInt8 → Option Bool
   | 102 => some false
   | 70 => some true
@@ -41,6 +39,11 @@ def percentDecimalStyle : UInt8 → Option Bool
 def percentScientificStyle : UInt8 → Option Bool
   | 101 => some false
   | 69 => some true
+  | _ => none
+
+def percentGeneralStyle : UInt8 → Option Bool
+  | 103 => some false
+  | 71 => some true
   | _ => none
 
 def percentFloatOverflowBits (number : Int) : UInt64 :=
@@ -61,6 +64,12 @@ def percentScientific (conversion : UInt8) (upper : Bool) (value : Value) : Exce
   (percentFloatOperand conversion value).map fun bits =>
     .bytes (Binary64.scientificFloatText upper bits).toUTF8.data
 
+/-- Keep the decimal selection implementation private to the formatter so
+its numerical imports do not broaden the frontend runtime API. -/
+@[no_expose] def percentGeneral (conversion : UInt8) (upper : Bool) (value : Value) : Except Error FormatPiece :=
+  (percentFloatOperand conversion value).map fun bits =>
+    .bytes (Binary64.generalFloatText upper bits).toUTF8.data
+
 def percentTruncationError (conversion : UInt8) : Binary64.TruncationError → Error
   | .infinity => .percentFloatInfinity conversion
   | .nan => .percentFloatNaN conversion
@@ -75,9 +84,7 @@ def percentNumeric (conversion : UInt8) (value : Value) : Except Error FormatPie
   | some (base, upper) =>
     (percentIntegerOperand conversion value).map fun number =>
       .bytes (percentIntegerText base upper number).toUTF8.data
-  | none =>
-    if percentExcludedConversion conversion then .error (.percentUnsupported conversion)
-    else .error (.percentUnknown conversion)
+  | none => .error (.percentUnknown conversion)
 
 def percentCharacterPiece (c : Char) : FormatPiece :=
   .bytes (String.utf8EncodeChar c).toArray
@@ -120,7 +127,10 @@ def percentConversion (conversion : UInt8) (value : Value) : Except Error Format
     | none =>
       match percentScientificStyle conversion with
       | some upper => percentScientific conversion upper value
-      | none => percentNumeric conversion value
+      | none =>
+        match percentGeneralStyle conversion with
+        | some upper => percentGeneral conversion upper value
+        | none => percentNumeric conversion value
 
 def percentArguments (heap : Heap) : Value → Except Error (List Value)
   | .tuple address => heap.tupleFields address
