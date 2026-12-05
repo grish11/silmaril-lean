@@ -168,6 +168,7 @@ CHECK_TARGETS += arrow_ipc_metadata_tests
 CHECK_TARGETS += +Silmaril.Formats.IonTimestamp.Tests
 CHECK_TARGETS += DatetimeFalsehoodsTimeScaleTests
 CHECK_TARGETS += +Silmaril.Formats.MessagePack.Thms messagepack-timestamp-regression
+CHECK_TARGETS += +Silmaril.Wasm.Wax.Tests +Silmaril.Wasm.Wax.Compile.Thms +Silmaril.Wasm.Wax.Fold.Thms +Silmaril.Wasm.Wax.Equiv.Thms wax-lean
 CHECK_TARGETS += +Silmaril.Formats.Parquet.Footer.Thms parquet-footer-regression
 CHECK_TARGETS += +Silmaril.Formats.Parquet.Page.Thms parquet-page-regression
 CHECK_TARGETS += parquet-physical-writer-regression
