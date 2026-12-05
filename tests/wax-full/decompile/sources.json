@@ -328,6 +328,13 @@
   "names": "ok",
   "roundtrip": "bytes"
  },
+ "functions/compact_imports_declared.wax": {
+  "custom": "ok",
+  "faithful": "bytes",
+  "fixpoint": "ok",
+  "names": "ok",
+  "roundtrip": "bytes"
+ },
  "functions/compact_imports_off.wax": {
   "custom": "ok",
   "faithful": "bytes",

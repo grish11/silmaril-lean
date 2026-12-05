@@ -3,6 +3,7 @@ module
 public import Silmaril.Wasm.Wax.Full.Compile.Lower.Registry.Defs
 public import Silmaril.Wasm.Wax.Full.Compile.Target.Walk.Defs
 public import Silmaril.Wasm.Wax.Full.Compile.Lower.Check.Defs
+public import Silmaril.Wasm.Wax.Full.Compile.Lower.DeclaredFeatures.Defs
 public import Silmaril.Wasm.Wax.Full.Compile.Lower.HashOrder.Defs
 public import Silmaril.Wasm.Wax.Full.Compile.Lower.Segments.Defs
 public import Silmaril.Wasm.Wax.Full.Conditions.Defs
@@ -885,6 +886,10 @@ def lowerModuleProv (m : Module Loc) (opts : ModuleOptions := {}) :
   let cli := (opts.features.reverse.find? (·.1 == .customDescriptors)).map (·.2)
   let cd := customDescriptorsOn m opts
   Check.checkFeatures m declared (cli == some false) cd
+  -- `#![feature = "compact-import-section"]` enables compact import groups as `-X` does
+  -- (`apply_declared_features`), and conflicts with `-X compact-import-section=off`.
+  DeclaredFeatures.checkCompactImports m opts.features
+  let opts := { opts with compactImports := DeclaredFeatures.compactImportsOn m opts.compactImports }
   -- With owner scopes, statement-level `#[if]`s are elaborated by owner replay (in the
   -- `.func` case of `lowerFields`).
   let cfg := configWith (funcRefsOf flat cd) cd
