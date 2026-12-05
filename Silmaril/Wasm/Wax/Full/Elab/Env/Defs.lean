@@ -65,14 +65,30 @@ structure LocalInfo where
   decl : Loc
   deriving Inhabited
 
+/-- An enclosing label (`control_types`). A branch to it delivers values of its target
+types. For a block whose results are being inferred (`Collecting`), the branches'
+values are collected instead and joined when the block ends. -/
+structure LabelInfo where
+  name : Option String
+  /-- The declared branch-target types, or `none` while they are being inferred. -/
+  targets : Option (Array Cell)
+  /-- The values delivered by branches, while inferring. -/
+  collected : List (Array Cell) := []
+  /-- Whether some branch targets the label. -/
+  taken : Bool := false
+  deriving Inhabited
+
 /-- The per-function state. -/
 structure State where
   store : Store := {}
   /-- The scope, innermost binding first. -/
   locals : List (String × LocalInfo) := []
-  /-- `control_types`: each enclosing label with its branch-target cells. -/
-  labels : List (Option String × Array Cell) := []
+  /-- The enclosing labels, innermost first. -/
+  labels : List LabelInfo := []
   returns : Array Cell := #[]
+  /-- Whether the current point is reachable. After a branch, `return` or
+  `unreachable` the stack is polymorphic, and the end-of-block stack check is skipped. -/
+  reachable : Bool := true
   deriving Inhabited
 
 abbrev ElabM := ReaderT ModuleEnv (StateT State (Except Diag))

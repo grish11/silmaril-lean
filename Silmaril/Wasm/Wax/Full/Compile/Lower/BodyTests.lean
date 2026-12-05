@@ -62,21 +62,50 @@ def showI : TInstr → String
   | .binOp (.f32 .mul) => "f32.mul" | .binOp (.i32 .shl) => "i32.shl"
   | .binOp (.i64 .shl) => "i64.shl" | .binOp (.i32 .sub) => "i32.sub"
   | .unOp (.f32 .neg) => "f32.neg" | .unOp (.i32 .eqz) => "i32.eqz"
-  | .drop => "drop"
+  | .binOp (.f32 .add) => "f32.add"
+  | .i32WrapI64 => "i32.wrap_i64" | .i64ExtendI32 .unsigned => "i64.extend_i32_u"
+  | .unOp (.i32 (.truncSat .f64 .signed)) => "i32.trunc_sat_f64_s"
+  | .unOp (.i64 (.trunc .f64 .unsigned)) => "i64.trunc_f64_u"
+  | .unOp (.f32 (.convert .i64 .signed)) => "f32.convert_i64_s"
+  | .f64PromoteF32 => "f64.promote_f32" | .unOp (.i64 (.extendS .w32)) => "i64.extend32_s"
+  | .drop => "drop" | .unreachable => "unreachable" | .return => "return"
+  | .br l => "br " ++ showIdx l | .brIf l => "br_if " ++ showIdx l
+  | .select none => "select"
+  | .i64ExtendI32 .signed => "i64.extend_i32_s"
+  | .unOp (.f64 .sqrt) => "f64.sqrt" | .unOp (.i32 .reinterpret) => "i32.reinterpret_f32"
+  | .binOp (.i64 .rotl) => "i64.rotl" | .binOp (.f32 .max) => "f32.max"
+  | .unOp (.i32 .clz) => "i32.clz" | .binOp (.f64 .add) => "f64.add"
+  | .call f => "call " ++ showIdx f | .returnCall f => "return_call " ++ showIdx f
   | _ => "?"
+
 def showTy : TValType → String
   | .i32 => "i32" | .i64 => "i64" | .f32 => "f32" | .f64 => "f64" | _ => "?"
 
+def showLabel (l : Option String) : String := (l.map (" $" ++ ·)).getD ""
+def showBT : Option (BlockType Spelling.text) → String
+  | none => ""
+  | some (.valType v) => " (result " ++ showTy v ++ ")"
+  | some _ => " (type …)"
+
+/-- Nested rendering: `block $l (result t) … end`, `if … else … end`. -/
+partial def showIs (is : List TInstr) : String :=
+  " ".intercalate (is.map fun
+    | .block l bt b => "block" ++ showLabel l ++ showBT bt ++ " " ++ showIs b ++ " end"
+    | .loop l bt b => "loop" ++ showLabel l ++ showBT bt ++ " " ++ showIs b ++ " end"
+    | .if l bt th el => "if" ++ showLabel l ++ showBT bt ++ " " ++ showIs th ++
+        (if el.isEmpty then "" else " else " ++ showIs el) ++ " end"
+    | j => showI j)
 /-- Elaborate and lower one function; render its locals and body. -/
 def compile (name : String) (params : List (String × ValType)) (results : List ValType)
-    (body : List (Instr Loc)) : String :=
+    (body : List (Instr Loc)) (env : ModuleEnv := {}) : String :=
   let sign : FuncType := ⟨params.map fun (n, t) => ⟨(some (id n), t), l⟩, results⟩
-  match Elab.run {} (elabFunc (params.map fun (n, t) => (some (id n), t)) results body l) with
+  match Elab.run env (elabFunc (params.map fun (n, t) => (some (id n), t)) results body l) with
   | .error d => "elab error: " ++ d.message
   | .ok (typed, store) =>
     match lowerFunc ⟨store, {}⟩ (id name) none (some sign) typed [] with
     | .ok (.func _ _ locals code _ _) =>
-      " ".intercalate (locals.map (fun (n, t) => s!"(local ${n.getD "?"} {showTy t})") ++ code.map showI)
+      " ".intercalate (locals.map (fun (n, t) => s!"(local ${n.getD "?"} {showTy t})") ++
+        (if code.isEmpty then [] else [showIs code]))
     | .ok _ => "?"
     | .error m => "lower error: " ++ m
 
@@ -99,6 +128,131 @@ def compile (name : String) (params : List (String × ValType)) (results : List 
 #guard compile "k" [] [.i64] [bin .shl (int "1") (int "40")] ==
   "i64.const 1 i64.const 40 i64.shl"
 
+/-! Conversions, against the reference WAT:
+```
+fn a(x: i64) -> i32 { x as i32; }        (i32.wrap_i64 (local.get $x))
+fn b(x: i32) -> i64 { x as i64_u; }      (i64.extend_i32_u (local.get $x))
+fn c(x: f64) -> i32 { x as i32_s; }      (i32.trunc_sat_f64_s (local.get $x))
+fn d(x: f64) -> i64 { x as i64_u_strict; } (i64.trunc_f64_u (local.get $x))
+fn e(x: i64) -> f32 { x as f32_s; }      (f32.convert_i64_s (local.get $x))
+fn f(x: f32) -> f64 { x as f64; }        (f64.promote_f32 (local.get $x))
+fn g() -> i64 { 1 as i64; }              (i64.const 1)
+fn h(x: i64) -> i64 { (x as i32) as i64_s; } (i64.extend32_s (local.get $x))
+fn k() -> f32 { (3 as f32) + 1.5; }      (f32.add (f32.const 3) (f32.const 1.5))
+fn m(x: i32) -> i32 { (x : i32); }       (local.get $x)
+```
+`fn bad(x: i32) -> i64 { x as i64; }` is rejected ("cannot be cast"). -/
+
+def cast (v : Instr Loc) (t : CastType) : Instr Loc := e (.cast v t)
+def x1 (t : ValType) (r : ValType) (c : CastType) : String := compile "x" [("x", t)] [r] [cast (get "x") c]
+
+#guard x1 .i64 .i32 (.valtype .i32) == "local.get $x i32.wrap_i64"
+#guard x1 .i32 .i64 (.signedtype .i64 .unsigned false) == "local.get $x i64.extend_i32_u"
+#guard x1 .f64 .i32 (.signedtype .i32 .signed false) == "local.get $x i32.trunc_sat_f64_s"
+#guard x1 .f64 .i64 (.signedtype .i64 .unsigned true) == "local.get $x i64.trunc_f64_u"
+#guard x1 .i64 .f32 (.signedtype .f32 .signed false) == "local.get $x f32.convert_i64_s"
+#guard x1 .f32 .f64 (.valtype .f64) == "local.get $x f64.promote_f32"
+#guard compile "g" [] [.i64] [cast (int "1") (.valtype .i64)] == "i64.const 1"
+#guard compile "h" [("x", .i64)] [.i64]
+    [cast (cast (get "x") (.valtype .i32)) (.signedtype .i64 .signed false)] ==
+  "local.get $x i64.extend32_s"
+#guard compile "k" [] [.f32] [bin .add (cast (int "3") (.valtype .f32)) (flt "1.5")] ==
+  "f32.const 3 f32.const 1.5 f32.add"
+#guard x1 .i32 .i32 (.ascribed .i32) == "local.get $x"
+#guard (x1 .i32 .i64 (.valtype .i64)).startsWith "elab error"
+
+/-! Control, against the reference WAT (`tests` input `ctl.wax`):
+```
+fn a(c: i32) -> i32 { if c { 1; } else { 2; } }
+fn b(c: i32) -> i64 { let x = if c { 1; } else { 2; }; x as i64_s; }
+fn w(n: i32) -> i32 { let s = 0; while n { s += n; n -= 1; } s; }
+fn l(n: i32) -> i32 { 'out: do { br_if 'out n; return 5; } 7; }
+fn s(c: i32, x: f64, y: f64) -> f64 { c ? x : y; }
+fn lp(n: i32) { loop { if n { return; } n = n - 1; } }
+```
+```
+(func $a … (if (result i32) (local.get $c) (then (i32.const 1)) (else (i32.const 2))))
+(func $b … (local $x i32) (local.set $x (if (result i32) (local.get $c) (then (i32.const 1))
+  (else (i32.const 2)))) (i64.extend_i32_s (local.get $x)))
+(func $w … (local $s i32) (local.set $s (i32.const 0)) (loop $loop (if (local.get $n) (then
+  (local.set $s (i32.add (local.get $s) (local.get $n)))
+  (local.set $n (i32.sub (local.get $n) (i32.const 1))) (br $loop)))) (local.get $s))
+(func $l … (block $out (br_if $out (local.get $n)) (return (i32.const 5))) (i32.const 7))
+(func $s … (select (local.get $x) (local.get $y) (local.get $c)))
+(func $lp … (loop (if (local.get $n) (then (return)))
+  (local.set $n (i32.sub (local.get $n) (i32.const 1)))))
+```
+-/
+
+def none0 : FuncType := ⟨[], []⟩
+def body (is : List (Instr Loc)) : Located (List (Instr Loc)) := ⟨is, l⟩
+def ifE (c : Instr Loc) (t : List (Instr Loc)) (el : Option (List (Instr Loc))) : Instr Loc :=
+  e (.if_ none none0 c (body t) (el.map body))
+def setOp (x : String) (op : Option BinOp) (v : Instr Loc) : Instr Loc :=
+  e (.set (id x) (op.map (⟨·, l⟩)) v)
+def lab (s : String) : Label := id s
+
+#guard compile "a" [("c", .i32)] [.i32] [ifE (get "c") [int "1"] (some [int "2"])] ==
+  "local.get $c if (result i32) i32.const 1 else i32.const 2 end"
+#guard compile "b" [("c", .i32)] [.i64]
+    [let1 "x" none (ifE (get "c") [int "1"] (some [int "2"])),
+     cast (get "x") (.signedtype .i64 .signed false)] ==
+  "(local $x i32) local.get $c if (result i32) i32.const 1 else i32.const 2 end local.set $x local.get $x i64.extend_i32_s"
+#guard compile "w" [("n", .i32)] [.i32]
+    [let1 "s" none (int "0"),
+     e (.while_ none (get "n") none (body [setOp "s" (some .add) (get "n"), setOp "n" (some .sub) (int "1")])),
+     get "s"] ==
+  "(local $s i32) i32.const 0 local.set $s loop $loop local.get $n if local.get $s local.get $n i32.add local.set $s local.get $n i32.const 1 i32.sub local.set $n br $loop end end local.get $s"
+#guard compile "l" [("n", .i32)] [.i32]
+    [e (.block (some (lab "out")) none0 (body [e (.brIf (lab "out") (get "n")), e (.return_ (some (int "5")))])),
+     int "7"] ==
+  "block $out local.get $n br_if $out i32.const 5 return end i32.const 7"
+#guard compile "s" [("c", .i32), ("x", .f64), ("y", .f64)] [.f64] [e (.select (get "c") (get "x") (get "y"))] ==
+  "local.get $x local.get $y local.get $c select"
+#guard compile "lp" [("n", .i32)] []
+    [e (.loop none none0 (body [ifE (get "n") [e (.return_ none)] none,
+       setOp "n" none (bin .sub (get "n") (int "1"))]))] ==
+  "loop local.get $n if return end local.get $n i32.const 1 i32.sub local.set $n end"
+
+-- Control errors: branches of different types, an unknown label, a non-i32 condition.
+#guard (compile "bad" [("c", .i32)] [.i32] [ifE (get "c") [int "1"] (some [flt "2.5"])]).startsWith "elab error"
+#guard (compile "bad" [] [] [e (.br (lab "nowhere") none)]).startsWith "elab error"
+#guard (compile "bad" [("x", .f64)] [] [ifE (get "x") [] none]).startsWith "elab error"
+
+/-! Numeric methods and direct calls, against the reference WAT:
+```
+fn sq(x: f64) -> f64 { x.sqrt(); }        (f64.sqrt (local.get $x))
+fn bits(x: f32) -> i32 { x.to_bits(); }   (i32.reinterpret_f32 (local.get $x))
+fn r(x: i64) -> i64 { x.rotl(3); }        (i64.rotl (local.get $x) (i64.const 3))
+fn mx(a: f32) -> f32 { a.max(1.5); }      (f32.max (local.get $a) (f32.const 1.5))
+fn cl() -> i32 { (16).clz(); }            (i32.clz (i32.const 16))
+fn useit(y: f64) -> f64 { sq(y) + 1; }    (f64.add (call $sq (local.get $y)) (f64.const 1))
+fn tc(y: f64) -> f64 { become sq(y); }    (return_call $sq (local.get $y))
+```
+-/
+
+def meth (r : Instr Loc) (m : String) (args : List (Instr Loc)) : Instr Loc :=
+  e (.call (e (.structGet r (id m))) args)
+def sqEnv : ModuleEnv := { functions := [("sq", ⟨[.f64], [.f64]⟩)] }
+
+#guard compile "sq" [("x", .f64)] [.f64] [meth (get "x") "sqrt" []] == "local.get $x f64.sqrt"
+#guard compile "bits" [("x", .f32)] [.i32] [meth (get "x") "to_bits" []] ==
+  "local.get $x i32.reinterpret_f32"
+#guard compile "r" [("x", .i64)] [.i64] [meth (get "x") "rotl" [int "3"]] ==
+  "local.get $x i64.const 3 i64.rotl"
+#guard compile "mx" [("a", .f32)] [.f32] [meth (get "a") "max" [flt "1.5"]] ==
+  "local.get $a f32.const 1.5 f32.max"
+#guard compile "cl" [] [.i32] [meth (int "16") "clz" []] == "i32.const 16 i32.clz"
+#guard compile "useit" [("y", .f64)] [.f64] [bin .add (e (.call (get "sq") [get "y"])) (int "1")] sqEnv ==
+  "local.get $y call $sq f64.const 1 f64.add"
+#guard compile "tc" [("y", .f64)] [.f64] [e (.tailCall (get "sq") [get "y"])] sqEnv ==
+  "local.get $y return_call $sq"
+
+-- Wrong argument types, a float method on an integer, an unknown function.
+#guard (compile "bad" [] [.f64] [e (.call (get "sq") [e (.int "1"), e (.int "2")])] sqEnv).startsWith "elab error"
+#guard (compile "bad" [("x", .i32)] [.i32] [meth (get "x") "sqrt" []]).startsWith "elab error"
+#guard (compile "bad" [] [] [e (.call (get "nope") [])]).startsWith "elab error"
+
 -- Literal classification: `3000000000` is still a number (it fits u32), a literal past
 -- u32 is a large integer, and `1e39` does not fit f32.
 #guard Literal.intType "3000000000" == .number && Literal.intType "5000000000" == .largeInt
@@ -112,7 +266,7 @@ def compile (name : String) (params : List (String × ValType)) (results : List 
 #guard (compile "bad" [] [] [int "1"]).startsWith "elab error"
 #guard (compile "bad" [] [.i32] [get "nope"]).startsWith "elab error"
 -- An instruction of an unimplemented lane is reported with its lane.
-#guard compile "bad" [] [] [e .unreachable] == "elab error: not elaborated yet: owned by the control lane"
+#guard compile "bad" [] [] [e (.throwRef (int "1"))] == "elab error: not elaborated yet: owned by the handlers lane"
 
 end
 

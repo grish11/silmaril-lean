@@ -133,21 +133,41 @@ that the certified stack can carry (T7). The language options of the reference c
 | `Full.Compile.Target.Join.Defs` | `attachHints`, `detachHints` |
 | `Full.Compile.Target.Proposals.Defs` | `Proposal`, `Module.proposals` |
 | `Full.Compile.Target.Layout.{Defs,Thms}` | Index spaces: `typeList`/`type?`/`funcType?`, `funcTypes`/`tableTypes`/`memoryTypes`/`globalTypes`/`tagTypes`, `importCount`, `numFuncImports`, `spaceSize`, `localTypes`, `indicesInRange`. Proved: defined functions follow the imported ones (`funcTypes_drop`). |
-| `Full.Compile.Target.Normalize.{Defs,Thms}` | `Module.normalize` drops the names stored inside types and any `hinted` nodes. `Output.normalized` is the required payload. Proved: imports, exports, the function index space, and the number of types and bodies are kept. |
+| `Full.Compile.Target.Normalize.{Defs,Thms}` | The **metadata-erased view**, which is opt-in. `Module.eraseMetadata` drops names stored inside types and `hinted` nodes. `Output.eraseMetadata` also drops all metadata and encoding choices. Proved: imports, exports, the function index space, and the type and body counts are kept. |
 | `Full.Compile.Binary.Module.Defs` | `outputBytes : Output → Except String ByteArray`, and `moduleBytes` (the payload alone) |
-| `Full.Compile.Emit.Defs` | `emit checks o` runs the `TargetCheck`s on the payload (`structural`, `proposals allowed`; T5 and T7 plug in here). It returns an `Emitted` that carries `outputBytes o = .ok wasm`. `payloadBytes` writes the required payload. |
+| `Full.Compile.Emit.{Defs,Thms}` | `emit checks o` runs the supplied `TargetCheck`s on the payload, then writes the binary. `emit_ok` proves that a success passed every supplied check and that its bytes are `outputBytes o`. The available checks are `structural` (indices in range, one body per function) and `proposals allowed`. Neither is validation, so `emit []` or `emit [.structural]` guarantees no validity. T5 and T7 plug in as further checks. `erasedBytes` writes the metadata-erased view. |
 
 Evidence (`Binary.ModuleTests`):
 - The fixture, written in this shape with three ordinal-keyed hints and two import groups,
   is byte-identical to the reference compiler's binary.
-- Its payload bytes contain no custom section and pass `wasm-tools validate --features all`.
-  Their printed form equals the reference binary after `wasm-tools strip -a`, except that
-  imports are ungrouped.
+- The bytes of its metadata-erased view contain no custom section and pass
+  `wasm-tools validate --features all`. Their printed form equals the reference binary
+  after `wasm-tools strip -a`, except that imports are ungrouped.
+- Structural comparison is lossless. Dropping one branch hint, or the compilation
+  priority, changes the binary.
 - Moving hints from metadata onto instructions and back loses nothing.
 - `proposals` of the fixture is `[threads, customDescriptors, customPageSizes]`.
 - The writer rejects each of the malformed outputs listed above.
 
-## Round-trip normalization
+## Round-trip relations
+
+Three relations are kept separate:
+
+1. **Structural equality** is equality of `Target.Output`. It is lossless: payload,
+   metadata (names, `target_features`, branch and compilation hints) and encoding choices
+   all count. It is the default for round trips. Representable hints must survive.
+   Decompilation must not drop them, and the writer emits them, checked against the
+   reference compiler for all four hint sections.
+2. **The metadata-erased view** (`Output.eraseMetadata`, `erasedBytes`) is an explicit,
+   opt-in projection.
+3. **Parity with upstream's translation** is the table below. Upstream's export, element,
+   local, call and cast rewrites are **not** absorbed into either relation. The plan is
+   to reproduce modules exactly in our decompiler, using the lowering's policies.
+   Where that is impossible, each rewrite gets its own law, guarded by the domain where
+   it holds. Examples: a local permutation with its renaming, or `call_indirect` versus
+   `table.get` + `call_ref` on a table whose element type matches the call type.
+
+## Round-trip normalization (measured upstream behaviour)
 
 `tests/wax-full/roundtrip/normalize.sh` measures what a Wasm → Wax → Wasm round trip
 through the reference compiler changes. It runs on both fixtures, and both recompiled
@@ -167,7 +187,9 @@ binaries validate. The script prints the full diff, and the diff after
 | `table.get t; call_ref $ft` fused into `call_indirect t (type $ft)` | abstract module. Same results; null trap vs uninitialized-element trap | module |
 | `ref.cast_desc_eq (ref null $obj)` refined to `(ref null (exact $obj))` (the descriptor operand is exact) | abstract module, more precise static type | families |
 
-Only the first five rows are covered by `Output.normalized`. The rest change the abstract module.
+The first three rows are metadata, which the erased view drops. The next two are encoding
+choices, which `Encoding` records. The rest change the abstract module and are covered by
+no relation here.
 A round-trip theorem must allow them, as an index or local permutation or a proved
 instruction equivalence, or the decompiler must avoid them. Those choices belong to the
 decompilation track.
@@ -186,14 +208,14 @@ decompilation track.
 
 **Lanes.** The lanes are independent: each owns a set of instructions and extends the
 dispatcher. An instruction whose lane is not implemented is reported as "not elaborated
-yet: owned by the X lane". Implemented so far: numeric and locals.
+yet: owned by the X lane". Implemented so far: numeric, locals and most of control.
 
 | Lane | Status | Upstream |
 | --- | --- | --- |
-| numeric | operators and literals done; `as` conversions and numeric methods next | `type_arith`, `type_cast` (numeric part) |
+| numeric | operators, literals, `as` conversions (plain, signed, strict), ascriptions and the numeric method intrinsics (`clz` … `sqrt`, `to_bits`/`from_bits`, `rotl`/`rotr`/`min`/`max`/`copysign`) done | `type_arith`, `type_cast` (numeric part), `type_unary_intrinsic_call`, `type_binary_intrinsic_call` |
 | locals | done, except stack holes `_` | `type_variable_access`, `type_let` |
-| control | open | `type_block_construct`, `type_branch` |
-| calls | open | call paths, `path` intrinsics |
+| control | `do`, `loop`, `if`, `while`, `br`, `br_if` (no values), `return`, `unreachable` and `?:` done, with inferred block results. Still open: block parameters and `br_if` with values (they need stack holes), `br_table`, `dispatch`, `match`. | `type_block_construct`, `type_branch` |
+| calls | direct calls and tail calls (`become`) to declared functions done. Still open: calls through references (`call_ref`), `call_indirect`, and the `path` intrinsics (`i64::add128`, `v128::…`). | call paths, `path` intrinsics |
 | gc | open | `type_aggregate_access`, `type_cast` (references), reference `==`, subtyping |
 | memory | open | `type_mem_method_call`, `type_atomic_method_call`, `type_simd_*` |
 | handlers | open | `type_exception`, `type_stack_switching` |
@@ -210,7 +232,10 @@ the reference compiler's WAT instruction for instruction (unfolded):
 - shadowing renamed `$n_2`;
 - `!` as `eqz`.
 
-Six ill-typed or unsupported bodies are rejected. Literal classification is tested at the
+Ten conversions and six control functions also match the reference: inferred `if`
+results, `while` lowered to `loop $loop`/`if`/`br`, a labelled block with `br_if` and
+`return`, `?:` as untyped `select`, and `loop` with an early `return`. Nine ill-typed or
+unsupported bodies are rejected. Literal classification is tested at the
 f32 boundary, in decimal and in hex.
 
 ### Policies for the decompiler
@@ -248,6 +273,29 @@ necessary normalization.
 5. **`char`.** `'a'` lowers to `i32.const 97`. Upstream keeps a WAT-only `(@char "a")`
    node, which the shared text spelling does not have (T3/T4 may add it). The binary is
    the same.
+
+## Text-instance foundation (for T3/T4)
+
+The text spelling is published separately, so that the text resolver (T3) and the WAT
+printer (T4) can build on it without duplicating it:
+
+- `Full.Compile.Target.Text.Defs` defines `Spelling.text`, the counterpart of `Ast.Text`.
+  Indices are `TIdx`, either a number or a symbolic `$id`. Labels are `Option String`.
+  Type uses are `Option TIdx × Option TFuncType`. Aliases are the alias's name. Constants
+  are literal text (`TConst`, `TV128`). `TInstr` is the text instance's instruction type.
+- `Full.Compile.Target.TextModule.Defs` defines the text module, the counterpart of
+  `Ast.Text.modulefield` and `module_`. It has inline exports, typed numeric data runs,
+  string globals, `(@feature)`, `(@type)` aliases and `(@if)` fields. Hints stay on the
+  instructions as `hinted` nodes, which correspond to the WAT `(@metadata.code.…)`
+  annotations.
+
+Each track uses the text module in one direction:
+
+| Track | Use |
+| --- | --- |
+| T8 lowering | produces it |
+| T3 resolver | consumes it and produces `Target.Output` (`Target.Module.Defs` in the T2 shape) |
+| T4 printer | prints it |
 
 ## Target gap analysis: Silmaril's Wasm stack
 

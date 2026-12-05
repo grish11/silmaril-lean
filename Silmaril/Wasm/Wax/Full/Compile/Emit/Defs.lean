@@ -8,24 +8,21 @@ public import Silmaril.Wasm.Wax.Full.Compile.Target.Proposals.Defs
 
 /-! # Checked emission: the interface between lowering and the target
 
-The lowering (Wax → `Target.Output`) and decompilation (bytes → Wax) meet at the
-target module shape (`Target.Module.Defs`). This module fixes how an output leaves the
-compiler. Every output has passed a list of `TargetCheck`s on its payload and carries
-the writer's evidence for its bytes, so an invalid module is reported and never emitted
-silently.
+The lowering (Wax → `Target.Output`) and decompilation (bytes → Wax) meet at the target
+module shape (`Target.Module.Defs`). `emit checks o` runs the supplied checks on the
+payload, then writes the binary. The result carries the writer's equation, and `Thms`
+proves that every supplied check succeeded. An output is guaranteed exactly what its
+checks establish. In particular, `emit []` and `emit [.structural]` validate nothing.
 
-Checks are pluggable because the validators are separate tracks:
-* the full-target validator for the post-3.0 families (T5);
-* the certified `Validation.Check.validate?` through the Core bridge (T7). That bridge
-  applies to payloads whose `proposals` is `[]`.
+The checks that exist:
+* `structural` checks that the indices of exports, the start function, imports and
+  function declarations are in range, and that every function has one body;
+* `proposals allowed` rejects a payload that uses a proposal that is not enabled (the
+  reference compiler enables custom descriptors only with `-X custom-descriptors`).
 
-The checks available now:
-* `structural` checks that indices are in range and that every function has one body.
-* `proposals allowed` rejects a payload that uses a proposal that is not enabled. One
-  example is the custom-descriptors proposal, which the reference compiler enables only
-  with `-X custom-descriptors`.
-
-Neither is validation.
+Neither is validation. Validators plug in as further checks: the full-target validator
+(T5), and the certified `Validation.Check.validate?` through the Core bridge (T7), for
+payloads whose `proposals` is `[]`.
 -/
 
 namespace Silmaril.Wasm.Wax.Full
@@ -37,12 +34,13 @@ structure TargetCheck where
   name : String
   check : Module → Except String Unit
 
-/-- In-range indices and one body per function (`Module.indicesInRange`). -/
+/-- In-range indices and one body per function (`Module.indicesInRange`). Not
+validation. -/
 def TargetCheck.structural : TargetCheck where
   name := "structural"
   check m := if m.indicesInRange then .ok () else .error "an index is out of range"
 
-/-- Every proposal the payload uses is allowed. -/
+/-- Every proposal the payload uses is allowed. Not validation. -/
 def TargetCheck.proposals (allowed : Proposal → Bool) : TargetCheck where
   name := "proposals"
   check m :=
@@ -50,26 +48,33 @@ def TargetCheck.proposals (allowed : Proposal → Bool) : TargetCheck where
     | [] => .ok ()
     | ps => .error s!"uses proposals that are not enabled: {repr ps}"
 
-/-- An output that passed its checks, with its binary. -/
+/-- Run checks in order; the first failure is reported with the check's name. -/
+def runChecks (m : Module) : List TargetCheck → Except String Unit
+  | [] => .ok ()
+  | c :: cs =>
+    match c.check m with
+    | .ok () => runChecks m cs
+    | .error e => .error s!"{c.name}: {e}"
+
+/-- An output whose supplied checks passed, with its binary. -/
 structure Emitted where
   output : Output
   wasm : ByteArray
   checks : List String
   wasm_eq : Binary.outputBytes output = .ok wasm
 
-/-- Run the checks on the payload, then write the binary. -/
-def emit (checks : List TargetCheck) (o : Output) : Except String Emitted := do
-  for c in checks do
-    match c.check o.payload with
-    | .ok () => pure ()
-    | .error e => throw s!"{c.name}: {e}"
-  match h : Binary.outputBytes o with
-  | .ok w => return ⟨o, w, checks.map (·.name), h⟩
-  | .error e => throw e
+/-- Run the supplied checks on the payload, then write the binary. -/
+def emit (checks : List TargetCheck) (o : Output) : Except String Emitted :=
+  match runChecks o.payload checks with
+  | .error e => .error e
+  | .ok () =>
+    match h : Binary.outputBytes o with
+    | .ok w => .ok ⟨o, w, checks.map (·.name), h⟩
+    | .error e => .error e
 
-/-- The binary of the required payload (`Output.normalized`): no metadata, every import
-alone. Round-trip outputs are compared on these bytes. -/
-def payloadBytes (o : Output) : Except String ByteArray :=
-  Binary.moduleBytes o.normalized
+/-- The binary of the metadata-erased view (`Output.eraseMetadata`). This is an
+explicit, opt-in projection; structural round trips compare `outputBytes`. -/
+def erasedBytes (o : Output) : Except String ByteArray :=
+  Binary.outputBytes o.eraseMetadata
 
 end Silmaril.Wasm.Wax.Full

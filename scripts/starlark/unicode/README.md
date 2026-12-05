@@ -221,6 +221,32 @@ lake env lean -DautoImplicit=false -DwarningAsError=true --run \
 )
 ```
 
+### Acyclic list and tuple text
+
+The oracle runs unchanged stock-call modules and compares exported bytes
+for nested lists/tuples, singleton commas, scalar floats and quoted raw
+string elements. A list referenced twice in one tuple is printed both
+before and after it is mutated during argument evaluation. The cycle
+controls compare Go's actual spelling through tuple and list edges with
+the checked active-path fault, not with a fabricated text result. Both
+systems reach the same operand effects. Separate controls distinguish
+argument faults, an unsupported leaf before a later cycle and byte
+preflight, and checked-only depth, traversal work, quote work, and byte
+limits. The Go-only field audit does not establish checked percent or
+brace aggregate support.
+
+```bash
+lake build --wfail +Silmaril.Languages.Starlark.Frontend.Module.AggregateTextChecks \
+  +Silmaril.Languages.Starlark.Functions.Builtins.StringRender.Aggregate.Thms
+aggregate_dir="$starlark_unicode_check/aggregate-text"
+lake env lean -DautoImplicit=false -DwarningAsError=true --run \
+  scripts/starlark/unicode/AggregateTextFixtures.lean "$aggregate_dir"
+(
+  cd "$starlark_unicode_check/oracle"
+  GOTOOLCHAIN=local go run "$starlark_repo/scripts/starlark/unicode/aggregate-text-oracle.go" "$aggregate_dir"
+)
+```
+
 ## String percent formatting
 
 Export the same UTF-8 modules used by Lean. Pinned Go checks the exact
@@ -300,4 +326,128 @@ lake env lean -DautoImplicit=false -DwarningAsError=true --run \
 )
 cmp "$starlark_unicode_check/lean-bits.txt" "$starlark_unicode_check/go-bits.txt"
 python3 scripts/starlark/unicode/percent-float-decimal-cpython.py "$starlark_unicode_check"
+```
+
+### Scientific float fields
+
+The Go driver runs unchanged source at the same pin and compares every
+listed result byte (including the raw byte and exactly 65,536 bytes).
+Lean tests faults and the reached store: bad types, missing and surplus
+operands, missing keys, flags, first-field failure, and a late field
+failure that beats output preflight. A 65,537-byte output is a
+deliberate checked-profile rejection, not a Go error. Source covers
+both signs of integer coercion around the binary64 overflow midpoint
+and overflow of integers wider than 1024 bits.
+
+The encoded-operand oracle compares both `%e` and `%E` via the checked
+percent dispatcher and pinned Starlark-Go. It covers both sign bits and
+eight fraction patterns at all 2,048 binary exponents, neighbors of
+representations of decimal decades and carry boundaries, exact halfway
+cases with both parities (and a carry on a tie), and 8,192 deterministic
+full words. The records are deduplicated. CPython separately checks
+shared finite defaults and the special, Boolean, overflow, and flag
+differences. This is differential evidence, not a proof about Go or CPython.
+
+```bash
+lake build --wfail +Silmaril.Languages.Starlark.Frontend.Module.PercentFloatScientificChecks \
+  +Silmaril.Languages.Starlark.Lists.PercentFormat.Thms
+lake env lean -DautoImplicit=false -DwarningAsError=true --run \
+  scripts/starlark/unicode/PercentFloatScientificFixtures.lean emit "$starlark_unicode_check"
+(
+  cd "$starlark_unicode_check/oracle"
+  GOTOOLCHAIN=local go run "$starlark_repo/scripts/starlark/unicode/percent-float-scientific-oracle.go" "$starlark_unicode_check"
+)
+lake env lean -DautoImplicit=false -DwarningAsError=true --run \
+  scripts/starlark/unicode/PercentFloatScientificFixtures.lean verify "$starlark_unicode_check"
+python3 scripts/starlark/unicode/percent-float-scientific-cpython.py "$starlark_unicode_check"
+```
+
+### Shortest decimal candidates
+
+This oracle compares the **signed exact decimal values** of Go's `%g` and
+`%G` text with Lean's normalized candidates, not with a Lean formatter.
+Rows cover both signs and eight fractions at every binary exponent,
+encodings around decimal powers, two equal-distance decimal cases, and
+8,192 deterministic full words. Nonfinite rows require the correct Go
+special text and no Lean decimal candidate. The word driver additionally
+checks each returned pair through Lean's checked source-literal converter.
+
+A second file uses 20 signed exact dyadic inputs to compare Lean's cell
+and nearest-even conversion with pinned Go's `strconv.ParseFloat`,
+including the signed zero/subnormal tie, the subnormal/normal boundary,
+asymmetric spacing around one, and the maximum-finite overflow boundary.
+Go-only spelling assertions exercise the bytes around `1e-4`, `1e+6`,
+marker case, integral `.0`, signed zeros, and specials. Go source also
+checks named lookup, integer rounding/overflow and the reached type fault.
+The candidate comparison is independent of the public text check below.
+
+```bash
+lake build --wfail +Silmaril.Languages.Starlark.Binary64.ShortestDecimal.Checks
+(
+  cd "$starlark_unicode_check/oracle"
+  GOTOOLCHAIN=local go run "$starlark_repo/scripts/starlark/unicode/percent-float-shortest-oracle.go" "$starlark_unicode_check"
+)
+lake env lean -DautoImplicit=false -DwarningAsError=true --run \
+  scripts/starlark/unicode/PercentFloatShortestFixtures.lean "$starlark_unicode_check"
+```
+
+### General float fields
+
+The public `percentQuery` comparison checks exact **bytes** for both `%g`
+and `%G` on the same 44,746-word corpus. This includes both sides of
+Go's notation thresholds, adjacent powers, the two decimal ties, boundary
+binary64 encodings, and nonfinites. A separate comparison runs unchanged
+source against both implementations: exact outputs, raw and named
+interpolation, both signs around integer overflow, the reached left-to-right
+effects, and exact faults. It checks `%+10.2G`, `%10G`, `%.2g`, `%*g`, and
+named precision as unknown conversions at the reached modifier byte;
+operand exhaustion and missing keys still precede that check. A 65,536-byte
+result is accepted on both sides. A 65,537-byte result faults only in
+checked Lean; a later faulty field still wins over the cap.
+
+```bash
+lake build --wfail +Silmaril.Languages.Starlark.Frontend.Module.PercentFloatGeneralChecks \
+  +Silmaril.Languages.Starlark.Lists.PercentFormat.Thms
+lake env lean -DautoImplicit=false -DwarningAsError=true --run \
+  scripts/starlark/unicode/PercentFloatGeneralFixtures.lean emit "$starlark_unicode_check"
+(
+  cd "$starlark_unicode_check/oracle"
+  GOTOOLCHAIN=local go run "$starlark_repo/scripts/starlark/unicode/percent-float-shortest-oracle.go" \
+    "$starlark_unicode_check" --checked-source
+)
+lake env lean -DautoImplicit=false -DwarningAsError=true --run \
+  scripts/starlark/unicode/PercentFloatGeneralFixtures.lean verify "$starlark_unicode_check"
+```
+
+### Scalar float text
+
+The same source exercises `str`, `repr`, `%s`, `%r`, `.format` (default,
+`!s` and `!r`), `%g`, and `%G`. The oracle constructs decimal literals for
+both signs of selected binary64 boundary encodings and checks the parsed
+word in both implementations before comparing the actual exported bytes.
+It covers adjacent binary and decimal powers, both notation thresholds,
+shortest decimal ties, signed zeros, the subnormal/normal transition, and
+finite extremes. Infinities and both signs of NaN are constructed by
+arithmetic; no specific NaN payload is assumed. Go's print hook is checked
+on the same values, but `print` is not admitted in the Lean profile.
+
+The source controls also check raw bytes, named lookup, exact 65,536-byte
+output, reached operand effects, late field faults before the cap, and the
+checked-only rejection at 65,537 bytes. These are observations against the
+pin, not a proof about Go's shortest-digit algorithm.
+
+```bash
+lake build --wfail +Silmaril.Languages.Starlark.Frontend.Module.ScalarFloatTextChecks \
+  +Silmaril.Languages.Starlark.Functions.Builtins.StringRender.Thms \
+  +Silmaril.Languages.Starlark.Functions.Builtins.StringFormat.Thms \
+  +Silmaril.Languages.Starlark.Lists.PercentFormat.Thms
+scalar_dir="$starlark_unicode_check/scalar-float-text"
+lake env lean -DautoImplicit=false -DwarningAsError=true --run \
+  scripts/starlark/unicode/ScalarFloatTextFixtures.lean emit "$scalar_dir"
+(
+  cd "$starlark_unicode_check/oracle"
+  GOTOOLCHAIN=local go run "$starlark_repo/scripts/starlark/unicode/scalar-float-text-oracle.go" "$scalar_dir"
+)
+lake env lean -DautoImplicit=false -DwarningAsError=true --run \
+  scripts/starlark/unicode/ScalarFloatTextFixtures.lean verify "$scalar_dir"
 ```
