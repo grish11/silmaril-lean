@@ -198,9 +198,9 @@ UTF-8 were skipped: the string statement does not apply, and both byte front end
 - **The legacy parser law (2) is checked per source, not proved.** The projection (1) is the
   proposed general route.
 - **Lowering commutation is not proved.** It waits on the T3 resolver (#7744).
-- **AST contract v2 (#7763).** The branch `wax-full/fragment-inclusion-v2` adapts this work:
-  import module names become bytes, embedded as UTF-8 and retracted only when valid UTF-8, as
-  the fragment parser requires. All theorems and tests build there unchanged.
+- **AST contract v2 (#7763)** is followed: import module names are bytes, embedded as UTF-8
+  (`moduleBytes`) and retracted only when valid UTF-8 (`moduleText`), as the fragment parser
+  requires.
 - `lower_normModule` assumes plain attribute values.
 
 ## Checks
