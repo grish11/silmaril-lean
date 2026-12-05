@@ -102,4 +102,111 @@ theorem milliseconds_time_projection (now₁ now₂ : UInt64) (store : Store) (k
       Generated.step now₂ store (.xadd key (.milliseconds ms) fieldValue more noMkstream) := by
   rfl
 
+/-! ## Trace replay proofs -/
+
+private theorem schedule_go_snd :
+    ∀ (n : Nat) (trace : SnapshotTrace),
+    (SnapshotTrace.schedule.go n trace).map Prod.snd = trace
+  | _, [] => rfl
+  | n, x :: xs => congrArg (x :: ·) (schedule_go_snd (n + 1) xs)
+
+/-- The schedule preserves the original trace as the second components. -/
+theorem schedule_snd (trace : SnapshotTrace) : trace.schedule.map Prod.snd = trace :=
+  schedule_go_snd 0 trace
+
+/-- `runSchedule` produces a legal sequential run under `Atomic.ofFun`. -/
+private theorem runSchedule_legal {S Req Resp : Type} (handle : S → Req → Resp × S) :
+    ∀ (store : S) (sched : List (Nat × Req)),
+    Silmaril.Servers.State.Legal (Silmaril.Servers.State.Atomic.ofFun handle) store
+      (Silmaril.Servers.Redis.runSchedule handle store sched).1
+      (Silmaril.Servers.Redis.runSchedule handle store sched).2
+  | _, [] => rfl
+  | store, (_, cmd) :: rest =>
+    ⟨(handle store cmd).2, rfl, runSchedule_legal handle (handle store cmd).2 rest⟩
+
+/-- The requests in the operations produced by `runSchedule` match the schedule's commands. -/
+private theorem runSchedule_req {S Req Resp : Type} (handle : S → Req → Resp × S) :
+    ∀ (store : S) (sched : List (Nat × Req)),
+    (Silmaril.Servers.Redis.runSchedule handle store sched).1.map
+      Silmaril.Servers.State.Op.req = sched.map Prod.snd
+  | _, [] => rfl
+  | store, (_, cmd) :: rest =>
+    congrArg (cmd :: ·) (runSchedule_req handle (handle store cmd).2 rest)
+
+/-- The executable replay satisfies its relational specification: the operations form a
+legal sequential run of `timedStep` from the initial store, and their requests match
+the trace in order. -/
+theorem replayTrace_sound (store₀ : Store) (trace : SnapshotTrace) :
+    TraceResult store₀ trace (replayTrace store₀ trace).1 (replayTrace store₀ trace).2 :=
+  ⟨runSchedule_legal Generated.timedStep store₀ trace.schedule,
+   (runSchedule_req Generated.timedStep store₀ trace.schedule).trans (schedule_snd trace)⟩
+
+/-- A legal sequential run of `Atomic.ofFun f` with matching requests uniquely
+determines the responses and final state. -/
+private theorem legal_ofFun_deterministic {S Req Resp : Type} (f : S → Req → Resp × S)
+    {s : S} {ops₁ ops₂ : List (Silmaril.Servers.State.Op Req Resp)} {s₁ s₂ : S}
+    (h₁ : Silmaril.Servers.State.Legal (Silmaril.Servers.State.Atomic.ofFun f) s ops₁ s₁)
+    (h₂ : Silmaril.Servers.State.Legal (Silmaril.Servers.State.Atomic.ofFun f) s ops₂ s₂)
+    (heq : ops₁.map Silmaril.Servers.State.Op.req = ops₂.map Silmaril.Servers.State.Op.req) :
+    ops₁.map Silmaril.Servers.State.Op.resp = ops₂.map Silmaril.Servers.State.Op.resp ∧ s₁ = s₂ := by
+  induction ops₁ generalizing ops₂ s with
+  | nil =>
+    cases ops₂ with
+    | nil => exact ⟨rfl, h₁.symm.trans h₂⟩
+    | cons _ _ => simp [List.map_cons] at heq
+  | cons o₁ rest₁ ih =>
+    cases ops₂ with
+    | nil => simp [List.map_cons] at heq
+    | cons o₂ rest₂ =>
+      simp only [List.map_cons, List.cons.injEq] at heq ⊢
+      obtain ⟨hreq, hrest⟩ := heq
+      obtain ⟨s₁', h₁a, h₁b⟩ := h₁
+      obtain ⟨s₂', h₂a, h₂b⟩ := h₂
+      rw [hreq] at h₁a
+      have hpair := h₁a.symm.trans h₂a
+      have hresp : o₁.resp = o₂.resp := congrArg Prod.fst hpair
+      have hs' : s₁' = s₂' := congrArg Prod.snd hpair
+      rw [hs'] at h₁b
+      exact ⟨⟨hresp, (ih h₁b h₂b hrest).1⟩, (ih h₁b h₂b hrest).2⟩
+
+/-- The relational trace result holds for given responses and final store if and only if
+they equal those of the executable `replayTrace`. Since `timedStep` is a total function,
+the relational `Legal` characterization uniquely determines the responses and final store.
+
+This is the iff between the relational specification (`TraceResult`, using `State.Legal`
+and `State.Atomic.ofFun`) and the executable replay (`replayResponses`, `replayTrace`).
+The schedule is fixed and externally supplied; this theorem does not claim anything about
+concurrent or reordered schedules. -/
+theorem replayTrace_iff (store₀ : Store) (trace : SnapshotTrace)
+    (resps : List Response) (store₁ : Store) :
+    (∃ ops, TraceResult store₀ trace ops store₁ ∧
+      ops.map Silmaril.Servers.State.Op.resp = resps) ↔
+    replayResponses store₀ trace = resps ∧ (replayTrace store₀ trace).2 = store₁ := by
+  constructor
+  · rintro ⟨ops, ⟨hleg, hreq⟩, hresp⟩
+    have sound := replayTrace_sound store₀ trace
+    have det := legal_ofFun_deterministic Generated.timedStep
+      hleg sound.1 (hreq.trans sound.2.symm)
+    exact ⟨det.1.symm.trans hresp, det.2.symm⟩
+  · rintro ⟨hresp, hstore⟩
+    refine ⟨(replayTrace store₀ trace).1, ?_, hresp⟩
+    rw [← hstore]
+    exact replayTrace_sound store₀ trace
+
+/-! ## Time erasure -/
+
+/-- A clock-insensitive command produces the same step result regardless of its timestamp.
+This is the per-step time-erasure projection: for `<ms>-*` and all explicit-ID stream
+commands, the `commandTimeSnapshot()` value is irrelevant. -/
+theorem clockInsensitive_step (store : Store) (tc : UInt64 × Generated.Command)
+    (h : isClockInsensitive tc.2 = true) :
+    Generated.timedStep store tc = Generated.timedStep store (eraseTime tc) := by
+  obtain ⟨now, cmd⟩ := tc
+  cases cmd with
+  | xadd key spec fv more nomk =>
+    cases spec with
+    | auto => simp [isClockInsensitive] at h
+    | milliseconds ms => rfl
+  | explicit cmd => rfl
+
 end Silmaril.Proofs.Servers.Redis.Data.Stream.Generated.ClockedReplay

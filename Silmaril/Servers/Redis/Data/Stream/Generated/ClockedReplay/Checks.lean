@@ -109,4 +109,57 @@ example : Generated.step 0 (at_ ⟨7, 3⟩) (.xadd key (.milliseconds 8) pair) =
 example : Generated.step 0 (at_ ⟨7, 3⟩) (.xadd key (.milliseconds 7) pair) =
     Generated.step 100 (at_ ⟨7, 3⟩) (.xadd key (.milliseconds 7) pair) := rfl
 
+/-! ### 8. Trace replay: multi-step deterministic replay -/
+
+/-- A three-command trace with clock regression: replay produces the right final store. -/
+example :
+    let trace : SnapshotTrace :=
+      [(5, .xadd key .auto pair), (5, .xadd key .auto pair), (3, .xadd key .auto pair)]
+    (replayTrace empty trace).1.map Silmaril.Servers.State.Op.resp =
+      [.ok (⟨5, 0⟩ : ID).reply, .ok (⟨5, 1⟩ : ID).reply, .ok (⟨5, 2⟩ : ID).reply] := rfl
+
+/-- Replay responses projection matches step-by-step replay. -/
+example :
+    let trace : SnapshotTrace :=
+      [(1000, .xadd key .auto pair), (999, .xadd key .auto pair)]
+    replayResponses empty trace =
+      [.ok (⟨1000, 0⟩ : ID).reply, .ok (⟨1000, 1⟩ : ID).reply] := rfl
+
+/-- Empty trace is identity. -/
+example : replayTrace empty ([] : SnapshotTrace) = ([], empty) := rfl
+
+/-- The iff forward: executable replay implies relational specification. -/
+example :
+    let trace : SnapshotTrace := [(5, .xadd key .auto pair)]
+    let (ops, final) := replayTrace empty trace
+    TraceResult empty trace ops final := replayTrace_sound empty _
+
+/-! ### 9. Time erasure for clock-insensitive commands -/
+
+/-- `<ms>-*` is clock-insensitive. -/
+example : isClockInsensitive (.xadd key (.milliseconds 7) pair) = true := rfl
+
+/-- `*` is clock-sensitive. -/
+example : isClockInsensitive (.xadd key .auto pair) = false := rfl
+
+/-- Explicit-ID stream commands are clock-insensitive. -/
+example : isClockInsensitive (.explicit (.xlen key)) = true := rfl
+
+/-- Time erasure does not change a `<ms>-*` step result. -/
+example :
+    Generated.timedStep (at_ ⟨7, 3⟩) (999, .xadd key (.milliseconds 8) pair) =
+    Generated.timedStep (at_ ⟨7, 3⟩) (eraseTime (999, .xadd key (.milliseconds 8) pair)) := rfl
+
+/-- Time erasure does not change an explicit command step result. -/
+example :
+    Generated.timedStep (at_ ⟨7, 3⟩) (42, .explicit (.xlen key)) =
+    Generated.timedStep (at_ ⟨7, 3⟩) (eraseTime (42, .explicit (.xlen key))) := rfl
+
+/-- A fully clock-insensitive trace produces the same responses with erased times. -/
+example :
+    let trace : SnapshotTrace :=
+      [(100, .xadd key (.milliseconds 8) pair), (200, .xadd key (.milliseconds 9) pair)]
+    let erased := trace.map eraseTime
+    replayResponses empty trace = replayResponses empty erased := rfl
+
 end Silmaril.Servers.Redis.Data.Stream.Generated.ClockedReplay

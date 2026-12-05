@@ -66,4 +66,42 @@ theorem milliseconds_time_projection (now₁ now₂ : UInt64) (store : Store) (k
   Proofs.Servers.Redis.Data.Stream.Generated.ClockedReplay.milliseconds_time_projection
     now₁ now₂ store key ms fieldValue more noMkstream
 
+/-! ## Trace replay theorems -/
+
+/-- The schedule preserves the original trace as the second components. -/
+theorem schedule_snd (trace : SnapshotTrace) : trace.schedule.map Prod.snd = trace :=
+  Proofs.Servers.Redis.Data.Stream.Generated.ClockedReplay.schedule_snd trace
+
+/-- The executable replay satisfies its relational specification: the operations form a
+legal sequential run of `timedStep` from the initial store, and their requests match
+the trace in order. -/
+theorem replayTrace_sound (store₀ : Store) (trace : SnapshotTrace) :
+    TraceResult store₀ trace (replayTrace store₀ trace).1 (replayTrace store₀ trace).2 :=
+  Proofs.Servers.Redis.Data.Stream.Generated.ClockedReplay.replayTrace_sound store₀ trace
+
+/-- The relational trace result holds for given responses and final store if and only if
+they equal those of the executable `replayTrace`. Since `timedStep` is a total function,
+the relational `Legal` characterization uniquely determines the responses and final
+store given the trace.
+
+This is the iff between the relational specification (`TraceResult`, using `State.Legal`
+and `State.Atomic.ofFun`) and the executable replay. -/
+theorem replayTrace_iff (store₀ : Store) (trace : SnapshotTrace)
+    (resps : List Response) (store₁ : Store) :
+    (∃ ops, TraceResult store₀ trace ops store₁ ∧
+      ops.map Silmaril.Servers.State.Op.resp = resps) ↔
+    replayResponses store₀ trace = resps ∧ (replayTrace store₀ trace).2 = store₁ :=
+  Proofs.Servers.Redis.Data.Stream.Generated.ClockedReplay.replayTrace_iff
+    store₀ trace resps store₁
+
+/-! ## Time erasure theorems -/
+
+/-- A clock-insensitive command produces the same step result regardless of its timestamp.
+This is the per-step time-erasure projection: for `<ms>-*` and all explicit-ID stream
+commands, the `commandTimeSnapshot()` value is irrelevant. -/
+theorem clockInsensitive_step (store : Store) (tc : UInt64 × Generated.Command)
+    (h : isClockInsensitive tc.2 = true) :
+    Generated.timedStep store tc = Generated.timedStep store (eraseTime tc) :=
+  Proofs.Servers.Redis.Data.Stream.Generated.ClockedReplay.clockInsensitive_step store tc h
+
 end Silmaril.Servers.Redis.Data.Stream.Generated.ClockedReplay
