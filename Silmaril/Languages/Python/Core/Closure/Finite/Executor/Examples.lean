@@ -1261,4 +1261,51 @@ example (arguments : List Value) (current : HeapTable) (fuel : Nat) :
     | _ => false
   | _, _ => false
 
+private def nativeRejectionStart (builtin : StockBuiltin) (reraises : Bool) : State :=
+  let current := (HeapTable.empty.writeGlobal "target" (.stockBuiltin builtin)).writeGlobal
+    "Filter" (.exceptionClass .typeError)
+  let localFrame : Frame protectedLocalLayout := ⟨fun _ => some (.int 5), Fin.elim0, Fin.elim0⟩
+  let handler := if reraises then [.reraise] else [.store (.local 0) (.literal (.int 8))]
+  .running ⟨current, localFrame⟩
+    (.tryCall (.readGlobal "target") ⟨[.assert (.literal (.bool false))],
+      [⟨some (.named (.global "Filter")), handler⟩], [.assert (.literal (.bool false))]⟩
+      (.ret (.read (.local 0)))) []
+
+example (builtin : StockBuiltin) (reraises : Bool) :=
+  advanceWith_project ∅ Closure.Executor.emptyGlobals .stock (nativeRejectionStart builtin reraises)
+
+example (builtin : StockBuiltin) (reraises : Bool) (fuel : Nat) :=
+  runPrefixWith_project ∅ Closure.Executor.emptyGlobals .stock fuel (nativeRejectionStart builtin reraises)
+
+#guard match runPrefix ∅ 8 (nativeRejectionStart .generatorType false) with
+  | ([.resume (.error (.raisedInstance (.message .typeError message))), .complete (.ok (.int 8))],
+      .finished reached (.ok (.int 8))) =>
+    reached.next == 0 && message == Core.Text.ofString "cannot create 'generator' instances" &&
+      match reached.project.lookupGlobal Closure.Executor.emptyGlobals "target" with
+      | some (.stockBuiltin .generatorType) => true
+      | _ => false
+  | _ => false
+
+#guard match runPrefix ∅ 8 (nativeRejectionStart .builtinFunctionType true) with
+  | ([.resume (.error (.raisedInstance (.message .typeError first))),
+      .complete (.error (.raisedInstance (.message .typeError last)))],
+      .finished reached (.error (.raisedInstance (.message .typeError final)))) =>
+    reached.next == 0 && first == last && last == final &&
+      final == Core.Text.ofString "cannot create 'builtin_function_or_method' instances"
+  | _ => false
+
+#guard match runPrefix ∅ 8 (nativeRejectionStart .tracebackType false) with
+  | ([.fault .unsupportedPreparedCall], .faulted reached [_] .unsupportedPreparedCall) => reached.next == 0
+  | _ => false
+
+-- Out-of-profile arity is an executor fault, but keeps the reached operand allocation.
+#guard
+  let localFrame : Frame protectedLocalLayout := ⟨fun _ => none, Fin.elim0, Fin.elim0⟩
+  let start := State.running ⟨HeapTable.empty, localFrame⟩
+    (.invoke (.literal (.stockBuiltin .generatorType)) [.dictionaryDisplay []] none) []
+  match runPrefix ∅ 8 start with
+  | ([.fault .unsupportedPreparedCall], .faulted reached [] .unsupportedPreparedCall) =>
+    reached.next == 1 && (reached.project.dictionaryEntries? ⟨0⟩).isSome
+  | _ => false
+
 end Silmaril.Languages.Python.Core.Closure.Finite.Executor

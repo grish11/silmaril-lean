@@ -498,7 +498,7 @@ private theorem invokeImmediate_project (heap : HeapTable) (arguments : List Val
       obtain ⟨instanceValue, name⟩ := operands
       exact linkedHasattrWith_project heap instanceValue name
   | stockBuiltin builtin =>
-    cases builtin <;> first | rfl | exact withHeap_project heap _ | exact invokeStockExecWith_project heap none arguments
+    cases builtin <;> first | exact withHeap_project heap _ | exact invokeStockExecWith_project heap none arguments
   | stockIterator | boundIteratorNext => exact applyIteratorAction_project heap _
   | stockList => exact applyFlatList_project heap _
   | stockDict => exact invokeStockDict_project heap arguments

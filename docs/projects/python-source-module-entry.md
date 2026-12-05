@@ -2351,9 +2351,8 @@ checked exports.
 The audited deleted `_g` export raises the stock `AttributeError`; other
 stock members, including lazy exports, are refused rather than reported
 missing. The protected local builder handles only the audited ineligible
-singletons. Native calls, live tracebacks, code, frames or method objects,
-other construction routes, metadata, and arbitrary member lookup remain
-out of profile.
+singletons. Native class construction, live tracebacks, code, frames or
+method objects, metadata, and arbitrary member lookup remain out of profile.
 
 The exact imports through line 7 of both `testclasses5.py` and
 `testclasses6.py` complete. In Ordinary with `Seeded.stockSliceSeed`, #5
@@ -2365,10 +2364,30 @@ module-global/builtin lookup, not from the `types` manifest. The opt-in
 stock binding denotes `PySlice_Type`, does not override a module global,
 and does not model construction or slice instances. Without the binding,
 the same line-16 prefix gives `NameError` before dispatch; empty and legacy
-seeds are unchanged. #6 through line 9 reaches the protected `t()` on
-line 3 and refuses native invocation rather than raising a catchable
-Python exception. `scripts/check-python-stock-types.py` compares exact
-hashed prefixes, aliases and rebinding, reached errors, and refusals.
+seeds are unchanged.
+
+### Checked nullary native class rejection
+
+The exact stock `PyGen_Type` and `PyCFunction_Type` tokens have metaclass
+`type` and no `tp_new` after readiness. For a checked nullary invocation,
+[`type_call`](https://github.com/python/cpython/blob/v3.13.5/Objects/typeobject.c#L1944-L1999)
+raises `TypeError: cannot create '<native name>' instances` before allocating
+an instance or invoking an initializer. Ordinary uses the same live callee
+and argument preparation as other calls, then delivers the defined error
+to the reached handler. An alias of the token behaves identically; rebinding
+the receiver to another value does not preserve the rejection. Raised
+errors do not write a call destination or enter a native body. Handler
+lookup and bare re-raise use the existing protected-call route.
+
+With the explicit stock profile, unchanged `testclasses6.py` completes
+through line 10 and the same whole run stops at line 11, in `t()` on helper
+line 3. `TracebackType` has a signature-checked constructor, not a missing
+`tp_new`. `FrameType` shares the stock missing-`tp_new` behavior, but is
+beyond the first gap and is not part of this slice. The bounded route does
+not admit positional or keyword arguments, generator execution, or native
+instance allocation. The Seeded module adapter still refuses the fixture's
+native calls. `scripts/check-python-stock-types.py` compares exact hashed
+prefixes, aliases and rebinding, reached errors, and refusals.
 
 ### Checked closure-tuple reads
 
@@ -2418,7 +2437,8 @@ With the explicit stock profile, both unchanged whole fixtures compile.
 `testclasses5.py` completes in Ordinary: it binds the observed class on
 line 23 and catches the singleton base error from line 24. Without the
 prepared stock manifest the whole source still fails compilation.
-`testclasses6.py` still stops at the native generator invocation triggered
-by line 9, before its line-21 observation. The scripts `check-python-closure-observation.py` and
+`testclasses6.py` still stops before its line-21 observation, at the
+signature-checked traceback constructor on line 11. The scripts
+`check-python-closure-observation.py` and
 `check-python-stock-types.py` compare identity, reached effects, index errors,
 and exact fixture prefixes against stock CPython 3.13.5.
