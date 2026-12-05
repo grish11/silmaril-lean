@@ -2542,6 +2542,14 @@ The continuation cannot jump back to its own label.
     Through #7827 this gives `denoteRegion_le_of_refinement`: a refinement
     between compiled programs orders the original native regions.
     Completeness is not claimed.
+    The laws hold in a concrete non-discrete model: Kleisli `SetM`, ordered by
+    pointwise inclusion of result sets, with least-fixed-point iteration
+    ([`SetModel.setLaws`](../../Silmaril/SSA/Isotope/LetIter/Categorical/Ordered/SetModel/Thms.lean)).
+    With a coin signature (`flip ()` returns both tags) and the primitive step
+    `inl () ⊑ flip ()`, the native regions `br 0 (inl ())` and
+    `br 0 (flip ())` satisfy `denoteRegion` `≤` by the transported soundness
+    theorem, and the reverse inequality fails
+    ([`exitInl_le_exitFlip`, `not_exitFlip_le_exitInl`](../../Silmaril/SSA/Isotope/Bridge/RegionIter/Order/SetModel/Thms.lean)).
     Consequently ([`Table.nativeAgree_iff_iterAbortEquiv`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/Positional/Iter/Validity/Thms.lean))
     two cyclic tables agree natively in every repaired-class model exactly
     when their compiled loops are LetIter abort-equivalent (an equational
