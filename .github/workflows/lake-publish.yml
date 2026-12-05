@@ -17,6 +17,10 @@ on:
         description: The main commit to publish, as 40 hex digits (main CI's checked commit); empty publishes main's head.
         type: string
         default: ""
+      checked_run:
+        description: Main CI run ID that passed the checks for the requested commit.
+        type: string
+        default: ""
 
 run-name: Lake pool ${{ inputs.commit || github.sha }}
 
@@ -30,46 +34,14 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # While this run holds the group: skip when this commit, or a newer one, is already published (a
-  # publish step that succeeded), or when an earlier attempt of this run published it. The script
-  # is main's head's, not the older commit's.
-  guard:
-    name: Decide whether to publish
+  publish:
+    name: Publish main's Lake build
     if: github.repository == 'hiloopai/silmaril-lean' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 3
+    timeout-minutes: 90
     permissions:
       actions: read
       contents: read
-    outputs:
-      publish: ${{ steps.guard.outputs.publish }}
-      commit: ${{ steps.guard.outputs.commit }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          sparse-checkout: /scripts/ci-lake-publication.py
-          sparse-checkout-cone-mode: false
-      - id: guard
-        env:
-          GH_TOKEN: ${{ github.token }}
-          COMMIT: ${{ inputs.commit || github.sha }}
-        run: >-
-          python3 scripts/ci-lake-publication.py --repo "$GITHUB_REPOSITORY" --guard "$COMMIT"
-          --branch-head "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID" --run-attempt "$GITHUB_RUN_ATTEMPT"
-          --output "$GITHUB_OUTPUT"
-
-  publish:
-    name: Publish main's Lake build
-    needs: guard
-    if: needs.guard.outputs.publish == 'true'
-    runs-on: ubuntu-24.04
-    # A publication after a toolchain change builds cold on the worker.
-    timeout-minutes: 90
-    permissions:
-      contents: read
-      # GitHub OIDC for the prove api and for the Lean CAS role, which reads the client and puts
-      # main's source tree in the pool.
       id-token: write
     env:
       AWS_REGION: us-east-1
@@ -78,19 +50,45 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: ${{ needs.guard.outputs.commit }}
+          sparse-checkout: /scripts/ci-lake-publication.py
+          sparse-checkout-cone-mode: false
+      # Rerunning only failed jobs reuses successful jobs. Run the guard in the
+      # publishing job so each attempt reads the current receipts under the lock.
+      - name: Decide whether to publish
+        id: guard
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ inputs.commit || github.sha }}
+          CHECKED_RUN: ${{ inputs.checked_run }}
+        run: >-
+          python3 scripts/ci-lake-publication.py --repo "$GITHUB_REPOSITORY" --guard "$COMMIT"
+          --branch-head "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID" --checked-run "$CHECKED_RUN"
+          --output "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.guard.outputs.publish == 'true'
+        with:
+          persist-credentials: false
+          ref: ${{ steps.guard.outputs.commit }}
           # The client diffs against the nearest commit main's CI published.
           fetch-depth: 65
+      - name: Verify the publish checkout
+        if: steps.guard.outputs.publish == 'true'
+        env:
+          COMMIT: ${{ steps.guard.outputs.commit }}
+        run: test "$(git rev-parse HEAD)" = "$COMMIT"
       - name: Assume the Lean CAS role
+        if: steps.guard.outputs.publish == 'true'
         uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
         with:
           role-to-assume: arn:aws:iam::607856468300:role/gha-lean-cas
           aws-region: us-east-1
           role-duration-seconds: 7200
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        if: steps.guard.outputs.publish == 'true'
         with:
           python-version: "3.14"
       - name: Install hiloop-prove
+        if: steps.guard.outputs.publish == 'true'
         run: |
           aws s3 cp --only-show-errors --recursive "$CLIENT" "$RUNNER_TEMP/client/"
           cd "$RUNNER_TEMP/client"
@@ -106,6 +104,7 @@ jobs:
       # The worker records a strict build of every `make check` target under the commit and
       # publishes it with the seed.
       - name: Build and publish main's Lake outputs on prove
+        if: steps.guard.outputs.publish == 'true'
         run: |
           # shellcheck disable=SC2046 # one word per target
           hiloop-prove publish-build $(make -s scope)

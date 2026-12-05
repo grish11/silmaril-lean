@@ -5,9 +5,8 @@ Publications run in their own workflow (lake-publish.yml), so the CI attempt tha
 and hiloop's CI duration breaker measure holds no publication. Main's CI run, once `result` and
 `lean` succeeded for its commit, dispatches a publication of that exact commit (`--dispatch`):
 never main's newer head, which no CI has checked. lake-publish.yml checks out the commit it is
-given and titles its run `Lake pool <commit>`; its first job (`--guard`) decides whether to
-publish while the run holds the `lake-publish` concurrency group, so no other publication of main
-runs meanwhile.
+given and titles its run `Lake pool <commit>`. Each publishing attempt runs its guard while
+holding the `lake-publish` concurrency group.
 
 A commit counts as published only when a run's step "Build and publish main's Lake outputs on
 prove" succeeded for it: `hiloop-prove publish-build` exits 0 only after the worker's
@@ -41,11 +40,13 @@ import re
 import subprocess
 import sys
 from datetime import datetime, timezone
+from functools import cached_property
 
 WINDOW_SECONDS = 1800
 ACTIVE = {"queued", "in_progress", "waiting", "requested", "pending"}
 TITLE = re.compile(r"^Lake pool ([0-9a-f]{40})$")
 SHA = re.compile(r"^[0-9a-f]{40}$")
+RUN_ID = re.compile(r"[1-9][0-9]*")
 JOB = "Publish main's Lake build"
 STEP = "Build and publish main's Lake outputs on prove"
 LEAN = "lean / check on prove"
@@ -60,8 +61,9 @@ def published(jobs):
 
 
 def checked(jobs):
-    """Whether these jobs (a main CI run's) include a `lean` check that succeeded."""
-    return any(job["name"] == LEAN and job.get("conclusion") == "success" for job in jobs)
+    """Whether main's full Lean and aggregate correctness checks both passed."""
+    succeeded = {job["name"] for job in jobs if job.get("conclusion") == "success"}
+    return {LEAN, "CI"} <= succeeded
 
 
 def timestamp(text):
@@ -71,35 +73,31 @@ def timestamp(text):
 class Run:
     """A Lake pool run of main: the commit it publishes, its state, and whether it published."""
 
-    def __init__(self, commit, status, created, updated, publishes):
+    def __init__(self, commit, status, created, updated, publishes, attempt=1):
         self.commit, self.status, self.created, self.updated = commit, status, created, updated
         self._publishes = publishes
+        self.attempt = attempt
 
     @property
     def active(self):
         return self.status in ACTIVE
 
-    @property
+    @cached_property
     def done(self):
-        return self.status == "completed" and self._publishes()
+        # A queued rerun can still have a successful receipt from its first attempt.
+        return (self.status == "completed" or self.attempt > 1) and self._publishes()
 
 
 def first_at_or_after(commit, runs, relation, keep):
     """The newest run that `keep` accepts for `commit` or a descendant, as (run, "same"/"newer").
 
-    Publications happen in commit order, so the newest-first scan stops at the first run of an
-    ancestor that `keep` accepts. `relation(a, b)` is GitHub's compare status of `b` against `a`.
+    Reruns retain their creation time, which orders the search but not proven seeds.
+    `relation(a, b)` is GitHub's compare status of `b` against `a`.
     """
     for run in sorted(runs, key=lambda r: r.created, reverse=True):
-        if not keep(run):
-            continue
         status = "identical" if run.commit == commit else relation(commit, run.commit)
-        if status == "identical":
-            return run, "same"
-        if status == "ahead":
-            return run, "newer"
-        if status == "behind":
-            return None
+        if status in ("identical", "ahead") and keep(run):
+            return run, "same" if status == "identical" else "newer"
     return None
 
 
@@ -107,6 +105,20 @@ def dispatch(commit, head, runs, now, relation, window=WINDOW_SECONDS):
     """("dispatch" or "skip", reason) for main CI's checked `commit`."""
     if not SHA.match(commit) or not SHA.match(head):
         raise ValueError("commits must be 40 lowercase hex digits")
+    # The next eligible main push can try again. An older run should not start
+    # another publication while the pool is active or fresh.
+    if head != commit:
+        if any(run.active for run in runs):
+            return "skip", f"main is at {head}; a publication is running, and a later CI run publishes."
+        latest = next((run.updated for run in sorted(runs, key=lambda r: r.updated, reverse=True)
+                       if run.done), None)
+        if latest is not None and (now - latest).total_seconds() < window:
+            return "skip", (f"main is at {head}; the pool published {int((now - latest).total_seconds())}"
+                            f" s ago, under {window} s, and a later CI run publishes.")
+    else:
+        # An automatic dispatch for the current head just needs deduplication for
+        # its own SHA. The locked writer checks for a newer receipt again.
+        runs = [run for run in runs if run.commit == commit]
     found = first_at_or_after(commit, runs, relation, lambda r: r.active or r.done)
     if found is not None:
         run, how = found
@@ -115,13 +127,6 @@ def dispatch(commit, head, runs, now, relation, window=WINDOW_SECONDS):
         return "skip", f"{what} {state}."
     if head == commit:
         return "dispatch", f"main is at {commit}; publishing it."
-    if any(run.active for run in runs):
-        return "skip", f"main is at {head}; a publication is running, and a later CI run publishes."
-    latest = next((run.updated for run in sorted(runs, key=lambda r: r.created, reverse=True)
-                   if run.done), None)
-    if latest is not None and (now - latest).total_seconds() < window:
-        return "skip", (f"main is at {head}; the pool published {int((now - latest).total_seconds())}"
-                        f" s ago, under {window} s, and a later CI run publishes.")
     return "dispatch", (f"main is at {head}, but nothing has published for {window} s or more; "
                         f"publishing this run's {commit}.")
 
@@ -154,7 +159,6 @@ def base_for(before, runs, relation, ci_checked):
         if run.done and ci_checked(run.commit):
             if run.commit == before or relation(run.commit, before) == "ahead":
                 return run.commit, False
-            return before, False
     return before, True
 
 
@@ -163,21 +167,42 @@ def gh(path):
                                      text=True).stdout)
 
 
+def jobs_for(repo, run_id):
+    page = gh(f"repos/{repo}/actions/runs/{run_id}/jobs?filter=all&per_page=100")
+    if page["total_count"] > len(page["jobs"]):
+        raise RuntimeError(f"Jobs omitted for run {run_id}; cannot verify publication evidence")
+    return page["jobs"]
+
+
+def verified_source(repo, commit, run_id):
+    if not RUN_ID.fullmatch(run_id):
+        return False
+    run = gh(f"repos/{repo}/actions/runs/{run_id}")
+    return (run["path"] == ".github/workflows/ci.yml" and run["event"] == "push"
+            and run["head_branch"] == "main" and run["head_sha"] == commit
+            and checked(jobs_for(repo, run_id)))
+
+
 def lake_runs(repo, exclude=None):
     runs = []
-    for run in gh(f"repos/{repo}/actions/workflows/lake-publish.yml/runs?branch=main"
-                  "&per_page=50")["workflow_runs"]:
+    page = gh(f"repos/{repo}/actions/workflows/lake-publish.yml/runs?branch=main&per_page=50")
+    history = page["workflow_runs"]
+    for run in history:
         if run["id"] == exclude:
             continue
         match = TITLE.match(run.get("display_title") or "")
 
         def publishes(run_id=run["id"]):
-            return published(gh(f"repos/{repo}/actions/runs/{run_id}/jobs?filter=all"
-                                "&per_page=100")["jobs"])
+            return published(jobs_for(repo, run_id))
 
         runs.append(Run(match[1] if match else run["head_sha"], run["status"],
-                        timestamp(run["created_at"]), timestamp(run["updated_at"]), publishes))
-    return runs
+                        timestamp(run["created_at"]), timestamp(run["updated_at"]), publishes,
+                        run["run_attempt"]))
+    # The workflow's branch head at creation bounds the history, even when the
+    # run's selected commit is older than that head.
+    truncated = page["total_count"] > len(history)
+    oldest_head = (history[-1]["head_sha"] if history else "") if truncated else None
+    return runs, oldest_head
 
 
 def main():
@@ -188,8 +213,8 @@ def main():
     mode.add_argument("--guard", metavar="COMMIT", help="lake-publish.yml: decide for COMMIT")
     mode.add_argument("--base-for", metavar="BEFORE", help="CI's changes job: base for a main push")
     parser.add_argument("--branch-head", help="with --guard: the branch's head the run was given")
-    parser.add_argument("--run-id", type=int, help="with --guard: this run")
-    parser.add_argument("--run-attempt", type=int, default=1)
+    parser.add_argument("--run-id", type=int, help="with --guard: this publish run")
+    parser.add_argument("--checked-run", default="", help="main CI run that checked the dispatch SHA")
     parser.add_argument("--dry-run", action="store_true", help="with --dispatch: decide only")
     parser.add_argument("--output", help="GITHUB_OUTPUT")
     args = parser.parse_args()
@@ -201,33 +226,47 @@ def main():
     out = []
     if args.dispatch:
         head = gh(f"repos/{repo}/commits/main")["sha"]
-        action, reason = dispatch(args.dispatch, head, lake_runs(repo), datetime.now(timezone.utc),
+        runs, _ = lake_runs(repo)
+        action, reason = dispatch(args.dispatch, head, runs, datetime.now(timezone.utc),
                                   relation)
         print(reason)
         if action == "dispatch" and not args.dry_run:
+            if not RUN_ID.fullmatch(args.checked_run):
+                parser.error("--dispatch requires --checked-run")
             subprocess.run(["gh", "workflow", "run", "lake-publish.yml", "--repo", repo, "--ref",
-                            "main", "-f", f"commit={args.dispatch}"], check=True)
+                            "main", "-f", f"commit={args.dispatch}",
+                            "-f", f"checked_run={args.checked_run}"], check=True)
     elif args.guard:
         if not SHA.match(args.guard):
             print("::error::the commit must be 40 lowercase hex digits")
             return 1
-        status = relation(args.guard, args.branch_head) if args.branch_head else "identical"
-        if status not in ("identical", "ahead"):
-            print(f"::error::{args.guard} is not on main at {args.branch_head} ({status})")
+        if args.run_id is None or args.branch_head is None:
+            parser.error("--guard requires --run-id and --branch-head")
+        if (args.checked_run or args.guard != args.branch_head) and not verified_source(
+                repo, args.guard, args.checked_run):
+            print("::error::the requested commit needs a matching successful main CI check")
             return 1
-        attempts = [gh(f"repos/{repo}/actions/runs/{args.run_id}/attempts/{n}/jobs"
-                       "?per_page=100")["jobs"] for n in range(1, args.run_attempt)]
-        action, reason = guard(args.guard, attempts, lake_runs(repo, exclude=args.run_id), relation)
+        head = gh(f"repos/{repo}/commits/main")["sha"]
+        status = "identical" if args.guard == head else relation(args.guard, head)
+        if status not in ("identical", "ahead"):
+            print(f"::error::{args.guard} is not on main at {head} ({status})")
+            return 1
+        runs, oldest_head = lake_runs(repo, exclude=args.run_id)
+        action, reason = guard(args.guard, [jobs_for(repo, args.run_id)], runs, relation)
+        if (action == "publish" and args.guard != head and oldest_head is not None
+                and (not oldest_head or relation(oldest_head, args.guard) not in ("identical", "ahead"))):
+            print("::error::publication history is too short to rule out a newer seed")
+            return 1
         print(reason)
         out = [f"publish={'true' if action == 'publish' else 'false'}", f"commit={args.guard}"]
     else:
         def ci_checked(commit):
             runs = gh(f"repos/{repo}/actions/workflows/ci.yml/runs?head_sha={commit}&event=push"
                       "&per_page=5")["workflow_runs"]
-            return any(checked(gh(f"repos/{repo}/actions/runs/{run['id']}/jobs?filter=all"
-                                  "&per_page=100")["jobs"]) for run in runs)
+            return any(checked(jobs_for(repo, run["id"])) for run in runs)
 
-        base, force = base_for(args.base_for, lake_runs(repo), relation, ci_checked)
+        runs, _ = lake_runs(repo)
+        base, force = base_for(args.base_for, runs, relation, ci_checked)
         print(f"Compare with {base}" +
               ("; no checked and published commit in view, so select Lean." if force else "."))
         out = [f"base={base}", f"force={'true' if force else 'false'}"]

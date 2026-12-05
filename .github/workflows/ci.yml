@@ -73,6 +73,7 @@ jobs:
           filters: .github/paths-filter.yml
           # Empty except on main's pushes, where paths-filter then diffs base..main.
           base: ${{ steps.base.outputs.base }}
+          ref: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.sha || '' }}
 
   helpers:
     uses: ./.github/workflows/ci-helpers.yml
@@ -167,7 +168,9 @@ jobs:
       - name: Start a publication of this checked commit
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/ci-lake-publication.py --repo "$GITHUB_REPOSITORY" --dispatch "$GITHUB_SHA"
+        run: >-
+          python3 scripts/ci-lake-publication.py --repo "$GITHUB_REPOSITORY" --dispatch "$GITHUB_SHA"
+          --checked-run "$GITHUB_RUN_ID"
 
   time-budget:
     name: CI time budget

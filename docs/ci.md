@@ -70,13 +70,16 @@ variance.
 2. Lake checks the current input traces. Cache presence never counts as a
    passing test, and all native regression suites still run.
 3. Once a main push's CI passed (`result` and `lean` succeeded), CI's `publications` job
-   dispatches the Lake pool workflow (`lake-publish.yml`) for exactly that commit, never a
-   newer head that no CI has checked (`scripts/ci-lake-publication.py`). Publication stays a
+   dispatches the Lake pool workflow (`lake-publish.yml`) for its exact commit and sends the
+   source CI run ID (`scripts/ci-lake-publication.py`). The publisher verifies that the
+   main-push run checked the requested SHA. When run by hand without a commit input, it
+   publishes the dispatch's main SHA. Publication stays a
    workflow of its own, so the CI attempt that the time budget and hiloop's CI duration
    breaker measure holds none. The prove worker builds and publishes the commit
    (`hiloop-prove publish-build`): a recorded build of every `make check` target, with a seed
    for hosts that never installed silmaril-lean. Only a publish step that succeeded counts as
-   a publication. A commit that is published, or being published, is not dispatched again,
+   a publication. Every publishing attempt checks the receipts again under the workflow's
+   concurrency lock. A commit that is published, or being published, is not dispatched again,
    nor is an older one once a newer one is, since the pool's host seeds are replaced by
    publish time. When main has moved on, the commit is published only if no publication is
    running and none succeeded in the last 30 minutes, because the newer commit's CI starts
