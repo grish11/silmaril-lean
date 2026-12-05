@@ -82,6 +82,8 @@ FIXTURES = {
     "height_later.wax": ["a"],
     "height_nested.wax": ["a", "b"],
     "primary_then.wax": ["p"],
+    "stack_consumer.wax": ["a"],
+    "stack_eqtype.wax": ["a"],
 }
 
 # fixture -> why the candidate's unresolved Wax WAT may differ from the reference's
@@ -100,6 +102,18 @@ EXPECT_UNSUPPORTED = {
     "primary_then.wax": (
         "unsupported (module): the combined output, resolved in a configuration, differs from that "
         "configuration's own lowering; owner-run selection is not implemented (module lane)"),
+    # Per-run stack replay is not implemented. A consumer owned by the non-primary run
+    # (`#[if(not(a))]`) needs that run's entry stack (an `i64`; upstream emits `i64.add`),
+    # but is elaborated from the primary path's (two `i32`s).
+    "stack_consumer.wax": (
+        "unsupported (module): the combined output is invalid in a configuration (in a configuration of "
+        "the conditionals: function 0: type mismatch) after each configuration type-checked on its own; "
+        "owner-run selection is not implemented, so this is not decided (module lane)"),
+    # Equal heights, different types (`i32` under `a`, `i64` otherwise): the exits are
+    # joined, which fails; upstream types each run on its own (`i32.add` / `i64.add`).
+    "stack_eqtype.wax": (
+        "unsupported (module): combined conditional lowering failed after each configuration "
+        "type-checked: 27-61: the branches of this construct have different types (module lane)"),
 }
 
 # fixture -> the candidate's exact diagnostic line without `-D`, where the reference
