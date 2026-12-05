@@ -72,6 +72,8 @@ private structure Context where
   allowInstances : Bool := false
   /-- Opt in to lowering the resolved built-in `\cdot` as action composition. -/
   composition : Bool := false
+  /-- Opt in to replaying a direct `ENABLED` under INSTANCE with its bound successor. -/
+  enabledReplay : Bool := false
 
 private structure Scope (signature : ExternalSignature) (fragment : Fragment) where
   lowering : DataElab.Lowering signature fragment := {}
@@ -82,6 +84,8 @@ private structure Scope (signature : ExternalSignature) (fragment : Fragment) wh
   frame : DataElab.Context signature fragment := []
   replayPath : List Site := []
   argumentLevels : List (BindingId × Levels.LevelTerm) := []
+  /-- Inside the operand of a replayed ENABLED, whose home variables are bound. -/
+  boundSuccessor : Bool := false
 
 private def Context.levelAt (ctx : Context) {signature : ExternalSignature} {fragment : Fragment}
     (scope : Scope signature fragment) (site : Site) : Except Diagnostic Levels.Level := do
@@ -221,6 +225,29 @@ private def lowerObservation (ctx : Context) {signature : ExternalSignature} {fr
   else
     return [← lowerData ctx scope fuel site expr .state]
 
+/-- Book §17.8 (p. 337): inside a replayed `ENABLED A`, every primed home
+variable is a new symbol bound by ENABLED, and only its unprimed occurrences are
+substituted. Read each home variable of the current frame at its own coordinate,
+and return its replacement, which `Predicate.enabledFrom` uses at the source
+only. A replacement must be a state expression in the enclosing slots. -/
+private def bindHomeSuccessor (ctx : Context) {signature : ExternalSignature} {fragment : Fragment}
+    (scope : Scope signature fragment) (site : Site) :
+    Except Diagnostic (Scope signature fragment × List (BindingId × ScopedExpr signature fragment)) := do
+  let mut frame := []
+  let mut binds := []
+  for (id, value) in scope.frame do
+    unless (ctx.registry.findBinding id).any (·.kind == .variable) do
+      frame := (id, value) :: frame
+      continue
+    let .expression term := value | throw (.unsupportedFormula site)
+    if let some prime := term.firstPrime then throw (.primeInState prime)
+    let some e := if valid : term.isWellFormed scope.slots = true
+        then some (⟨term, scope.slots, valid⟩ : ScopedExpr signature fragment) else none
+      | throw (.data ⟨site, .invalidExpansion⟩)
+    binds := (id, e) :: binds
+    frame := (id, .expression (.flexible id)) :: frame
+  return ({ scope with frame := frame.reverse, boundSuccessor := true }, binds.reverse)
+
 private def lowerPredicate (ctx : Context) {signature : ExternalSignature} {fragment : Fragment}
     (scope : Scope signature fragment)
     (ceiling : Levels.Level)
@@ -237,7 +264,13 @@ private def lowerPredicate (ctx : Context) {signature : ExternalSignature} {frag
     return .bracket kind (← visit (operand 0) body) (← observation (operand 1) subscript)
   | .prefix .unchanged arg => return .unchanged (← observation (operand 0) arg)
   | .prefix .enabled arg =>
-    return .enabled (← lowerPredicate ctx scope .action remaining (operand 0) arg)
+    if scope.replayPath.isEmpty then
+      return .enabled (← lowerPredicate ctx scope .action remaining (operand 0) arg)
+    -- Level replay rejects ENABLED without the opt-in; keep the lowering sound anyway.
+    -- A nested replayed ENABLED is outside the admitted slice.
+    unless ctx.enabledReplay && !scope.boundSuccessor do throw (.unsupportedFormula site)
+    let (inner, binds) ← bindHomeSuccessor ctx scope site
+    return .enabledFrom binds (← lowerPredicate ctx inner .action remaining (operand 0) arg)
   | .prefix .negation arg => return .neg (← visit (operand 0) arg)
   | .junction kind items =>
     return .junction kind (← items.zipIdx.mapM fun (item, i) => visit (operand i) item)
@@ -311,20 +344,20 @@ private def lowerForm (ctx : Context) {signature : ExternalSignature} {fragment 
 termination_by structural fuel
 
 private def checkedContext (registry : CheckedRegistry) (externalLevels : Levels.ExternalLevels)
-    (signature : ExternalSignature) : Except Diagnostic Context := do
-  let levels ← (Levels.check registry externalLevels).mapError .levels
+    (signature : ExternalSignature) (enabledReplay : Bool := false) : Except Diagnostic Context := do
+  let levels ← (Levels.check registry externalLevels enabledReplay).mapError .levels
   -- A data primitive may be evaluated in a noncontributing argument slot.
   -- Its interpretation still cannot supply a temporal value there.
   for (binding, level) in externalLevels do
     if level.floor = .temporal && (signature binding).isSome then
       throw (.temporalPrimitive binding)
-  return { registry, levels }
+  return { registry, levels, enabledReplay }
 
 private def select (registry : CheckedRegistry) (externalLevels : Levels.ExternalLevels)
-    (signature : ExternalSignature) (id : BindingId) :
+    (signature : ExternalSignature) (id : BindingId) (enabledReplay : Bool := false) :
     Except Diagnostic (Context × Site × Surface.Expr) := do
   let (home, body) ← (definitionBody registry id).mapError .data
-  return (← checkedContext registry externalLevels signature, home.child .body, body)
+  return (← checkedContext registry externalLevels signature enabledReplay, home.child .body, body)
 
 /-- Select a constant- or state-level source definition. ENABLED binds its own
 successor and can appear in a state predicate. -/
@@ -337,23 +370,26 @@ public def lowerState (registry : CheckedRegistry) (externalLevels : Levels.Exte
 
 /-- Select a constant-, state- or action-level source definition as a raw
 two-endpoint relation, replaying module-level INSTANCE calls. With `composition`,
-`A \cdot B` lowers to `Predicate.compose` outside INSTANCE replay. -/
+`A \cdot B` lowers to `Predicate.compose` outside INSTANCE replay. With
+`enabledReplay`, a direct `ENABLED A` in a replayed body lowers to
+`Predicate.enabledFrom`, binding the primed home variables (book §17.8). -/
 public def lowerAction (registry : CheckedRegistry) (externalLevels : Levels.ExternalLevels)
     (signature : ExternalSignature) (maxDepth : Nat) (id : BindingId) (fragment : Fragment := .core)
-    (composition : Bool := false) :
+    (composition : Bool := false) (enabledReplay : Bool := false) :
     Except Diagnostic (CheckedAction signature fragment) := do
-  let (ctx, site, body) ← select registry externalLevels signature id
+  let (ctx, site, body) ← select registry externalLevels signature id enabledReplay
   return ⟨← lowerPredicate (signature := signature) { ctx with allowInstances := true, composition } {}
     .action maxDepth site body⟩
 
 /-- Select a formula from the same registry that produced its level annotations.
 Module-level INSTANCE calls replay with scalar actuals, captured replacements
-and the home annotations for each instance path. -/
+and the home annotations for each instance path. `enabledReplay` is as for
+`lowerAction`. -/
 public def lowerFormula (registry : CheckedRegistry) (externalLevels : Levels.ExternalLevels)
     (signature : ExternalSignature) (maxDepth : Nat) (id : BindingId) (fragment : Fragment := .core)
-    (composition : Bool := false) :
+    (composition : Bool := false) (enabledReplay : Bool := false) :
     Except Diagnostic (CheckedFormula signature fragment) := do
-  let (ctx, site, body) ← select registry externalLevels signature id
+  let (ctx, site, body) ← select registry externalLevels signature id enabledReplay
   return ⟨← lowerForm (signature := signature) { ctx with allowInstances := true, composition } {}
     maxDepth site body⟩
 

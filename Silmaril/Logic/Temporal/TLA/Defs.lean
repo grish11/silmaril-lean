@@ -64,6 +64,11 @@ def enabled (A : Action S) : StatePred S := fun s => ∃ t, A s t
 whole space ends an `A` step and starts a `B` step. -/
 def compose (A B : Action S) : Action S := fun s t => ∃ m, A s m ∧ B m t
 
+/-- Read a target-space action through a state map: both endpoints are images
+under `f`. `(A.comap f).enabled` therefore chooses its successor among the
+images of `f`, which is the naive pullback of `ENABLED` through a substitution. -/
+def comap (f : S → V) (A : Action V) : Action S := fun s t => A (f s) (f t)
+
 def unchanged (f : StateExpr S V) : Action S := fun s t => prime f s t = current f s t
 
 /-- The bracket action `[A]_f`. -/

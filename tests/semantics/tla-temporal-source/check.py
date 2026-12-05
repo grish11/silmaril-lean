@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Check parsed flexible quantification, action composition, guarantees, LiveHourClock and pinned cache theorems."""
+"""Check parsed flexible quantification, action composition, guarantees, ENABLED under INSTANCE, LiveHourClock and pinned cache theorems."""
 
 import argparse
 import os
 from pathlib import Path
 import runpy
+import shutil
 import subprocess
 import tempfile
 
@@ -48,6 +49,22 @@ GUARANTEE_REPLAY = {"Replayed": 3}
 # Pinned TLC has no `-+->` case in its liveness translation; the span is the whole guarantee.
 TLC_GUARANTEE = ("TLC cannot handle the temporal formula line 6, col 13 to line 6, col 42 "
                  "of module TlcGuarantee")
+ENABLED = HERE / "enabled"
+# Pinned SANY levels of the ENABLED replay fixture: every replayed ENABLED is a state predicate.
+ENABLED_HOST_LEVELS = {
+    "Bound": 1, "Pulled": 1, "Swapped": 1, "SwapPulled": 1, "Guarded": 1, "Onto": 1,
+    "OntoPulled": 1, "NestedBound": 1,
+}
+ENABLED_HOME_LEVELS = {
+    "Split": 2, "CanSplit": 1, "Swap": 2, "CanSwap": 1, "Guard": 1, "Peek": 1, "Nested": 1,
+}
+# A variable replacement has level at most 1 (Specifying Systems section 17.5.5).
+ENABLED_REJECTED = {"EnabledPrimed": EXCEEDS}
+# Pinned TLAPS: the reference values are proved; the opposite values stay unproved.
+TLAPS_ENABLED = {
+    "Bound": True, "NotPulled": True, "Swapped": True, "NotSwapPulled": True, "NotGuarded": True,
+    "WrongBound": False, "WrongPulled": False,
+}
 
 
 def check_composition_sany(classes, work):
@@ -86,6 +103,69 @@ def check_guarantees_sany(classes, work):
     print("Pinned SANY verdicts passed for the guarantee fixture", flush=True)
 
 
+def check_enabled_sany(classes, work):
+    """Compare the ENABLED replay fixture with the pinned semantic frontend."""
+    java = ["java", "-cp", os.pathsep.join([str(work), classes])]
+
+    def run(*args):
+        subprocess.run([*java, *args], cwd=ENABLED, check=True)
+
+    run("SanySyntax", "EnabledHost.tla", "accept")
+    for module, levels in (("EnabledHost", ENABLED_HOST_LEVELS), ("EnabledHome", ENABLED_HOME_LEVELS)):
+        run("SanyComposition", "accept", f"{module}.tla", *[str(item) for pair in levels.items() for item in pair])
+    for module, message in ENABLED_REJECTED.items():
+        run("SanyComposition", "reject", f"{module}.tla", message)
+    print("Pinned SANY verdicts passed for the ENABLED replay fixture", flush=True)
+
+
+def check_enabled_tlc(classes, work):
+    """Run the pinned TLC on the reference values of the ENABLED replay fixture."""
+    lib = Path(classes).parent / "lib"
+    path = os.pathsep.join([classes, *sorted(str(jar) for jar in lib.rglob("*.jar"))])
+    probe = work / "enabled-tlc"
+    probe.mkdir()
+    for source in (ENABLED / "EnabledHome.tla", *sorted((ENABLED / "tlc").iterdir())):
+        shutil.copy(source, probe)
+
+    def run(config):
+        return subprocess.run(
+            ["java", "-cp", path, "tlc2.TLC", "-workers", "1", "-metadir", str(probe / config),
+             "-config", f"{config}.cfg", "TlcEnabled.tla"],
+            cwd=probe, capture_output=True, text=True)
+
+    result = run("TlcEnabled")
+    if result.returncode != 0 or "No error has been found." not in result.stdout:
+        raise RuntimeError(f"unexpected TLC verdict for TlcEnabled:\n{result.stdout}{result.stderr}")
+    result = run("TlcPulled")
+    if result.returncode == 0 or "Invariant Pulled is violated by the initial state" not in result.stdout:
+        raise RuntimeError(f"unexpected TLC verdict for TlcPulled:\n{result.stdout}{result.stderr}")
+    print("Pinned TLC agrees with the ENABLED replay reference values", flush=True)
+
+
+def check_enabled_tlapm(staging, work, tlapm):
+    """Run the pinned TLAPS on the ENABLED replay theorems."""
+    theorems = runpy.run_path(str(HERE.parent / "tla-instance-theorems" / "check.py"))
+    if tlapm is None:
+        tlapm = theorems["install_tlapm"](staging, work)
+    probe = work / "enabled-tlaps"
+    probe.mkdir()
+    for source in (ENABLED / "EnabledHome.tla", ENABLED / "tlaps" / "TlapsEnabled.tla"):
+        shutil.copy(source, probe)
+    result = subprocess.run(
+        [str(tlapm), "--cleanfp", "--nofp", "--toolbox", "0", "0", "-I", str(probe), "TlapsEnabled.tla"],
+        cwd=probe, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=600)
+    lines, closed = theorems["obligation_verdicts"](result.stdout)
+    source = (probe / "TlapsEnabled.tla").read_text(encoding="utf-8").splitlines()
+    for theorem, proved in TLAPS_ENABLED.items():
+        # Each proof is the `BY` line that follows its theorem.
+        line = next(index + 2 for index, text in enumerate(source) if text.startswith(f"THEOREM {theorem} =="))
+        obligations = [identifier for identifier, at in lines.items() if at == line]
+        actual = bool(obligations) and all(closed[identifier] for identifier in obligations)
+        if actual != proved:
+            raise RuntimeError(f"unexpected TLAPS verdict for {theorem}:\n{result.stdout}")
+    print(f"Pinned TLAPS verdicts passed for {len(TLAPS_ENABLED)} ENABLED replay theorems", flush=True)
+
+
 def check_guarantees_tlc(classes, work):
     """Run the pinned TLC with a `-+->` property."""
     lib = Path(classes).parent / "lib"
@@ -115,7 +195,11 @@ def check_composition_tlc(classes, work):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sany", action="store_true", help="also run the pinned SANY composition and guarantee checks")
-    parser.add_argument("--tlc", action="store_true", help="also run the pinned TLC composition and guarantee probes")
+    parser.add_argument("--tlc", action="store_true",
+                        help="also run the pinned TLC composition, guarantee and ENABLED replay probes")
+    parser.add_argument("--tlapm", action="store_true", help="also run the pinned TLAPS ENABLED replay theorems")
+    parser.add_argument("--tlapm-binary", type=Path,
+                        help="an installed tlapm from the pinned archive, instead of downloading it")
     args = parser.parse_args()
     lake = os.environ.get("LAKE", "lake")
     staging = runpy.run_path(str(HERE.parent / "tla-parser" / "check.py"))
@@ -150,7 +234,7 @@ def main():
         cwd=ROOT,
         check=True,
     )
-    for fixture in ("Flexible", "ActionComposition", "Guarantees"):
+    for fixture in ("Flexible", "ActionComposition", "Guarantees", "EnabledReplay"):
         subprocess.run(
             [lake, "env", "lean", "-DautoImplicit=false", "-DwarningAsError=true",
              str(HERE / f"{fixture}.lean")],
@@ -196,9 +280,13 @@ def main():
             if args.sany:
                 check_composition_sany(classes, Path(temporary))
                 check_guarantees_sany(classes, Path(temporary))
+                check_enabled_sany(classes, Path(temporary))
             if args.tlc:
                 check_composition_tlc(classes, Path(temporary))
                 check_guarantees_tlc(classes, Path(temporary))
+                check_enabled_tlc(classes, Path(temporary))
+        if args.tlapm or args.tlapm_binary:
+            check_enabled_tlapm(staging, Path(temporary), args.tlapm_binary)
 
 
 if __name__ == "__main__":

@@ -29,6 +29,36 @@ theorem enabled_compose (A B : Action S) (s : S) :
     (A.compose B).enabled s ↔ ∃ m, A s m ∧ B.enabled m :=
   ⟨fun ⟨t, m, hA, hB⟩ => ⟨m, hA, t, hB⟩, fun ⟨m, hA, t, hB⟩ => ⟨t, m, hA, hB⟩⟩
 
+/-- The pulled-back successor is the image of a source state: `ENABLED` of a
+pullback is target-space enabledness with the witness restricted to the range. -/
+theorem enabled_comap_iff (f : S → W) (A : Action W) (s : S) :
+    (A.comap f).enabled s ↔ ∃ u, A (f s) u ∧ ∃ t, f t = u :=
+  ⟨fun ⟨t, h⟩ => ⟨f t, h, t, rfl⟩, fun ⟨_, h, t, ht⟩ => ⟨t, by subst ht; exact h⟩⟩
+
+/-- A pulled-back successor is a target-space successor. -/
+theorem enabled_of_enabled_comap {f : S → W} {A : Action W} {s : S} (h : (A.comap f).enabled s) :
+    A.enabled (f s) :=
+  let ⟨t, ht⟩ := h
+  ⟨f t, ht⟩
+
+/-- Equality holds when every target-space successor at `f s` is an image of `f`. -/
+theorem enabled_comap_iff_of_range {f : S → W} {A : Action W} {s : S}
+    (h : ∀ u, A (f s) u → ∃ t, f t = u) : (A.comap f).enabled s ↔ A.enabled (f s) :=
+  ⟨enabled_of_enabled_comap, fun ⟨u, hu⟩ => (enabled_comap_iff f A s).2 ⟨u, hu, h u hu⟩⟩
+
+/-- A surjective state map satisfies the range hypothesis at every state. -/
+theorem enabled_comap_iff_of_surjective {f : S → W} (hf : Function.Surjective f) (A : Action W)
+    (s : S) : (A.comap f).enabled s ↔ A.enabled (f s) :=
+  enabled_comap_iff_of_range fun u _ => hf u
+
+/-- The range hypothesis cannot be dropped. The diagonal `b ↦ (b, b)` is not
+surjective: `x' ≠ y'` is enabled at every target state, but no successor in the
+image of the diagonal satisfies it. -/
+theorem enabled_comap_diagonal (b : Bool) :
+    Action.enabled (fun (_ u : Bool × Bool) => u.1 ≠ u.2) (b, b) ∧
+      ¬ (Action.comap (fun c : Bool => (c, c)) fun (_ u : Bool × Bool) => u.1 ≠ u.2).enabled b :=
+  ⟨⟨(true, false), Bool.noConfusion⟩, fun ⟨_, h⟩ => h rfl⟩
+
 end Action
 
 namespace Behavior

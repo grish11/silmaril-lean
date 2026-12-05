@@ -29,6 +29,21 @@ theorem angle_iff :
 theorem enabled_iff : p.enabled.toStatePred I ρ s ↔ ∃ t, p.toAction I ρ s t :=
   I.booleans.holds_ofProp _
 
+/-- A replayed `ENABLED` (book §17.8) is target-space enabledness of its home
+operand at the substituted source: the successor ranges over every valuation,
+not over images of host states. -/
+theorem actionIn_enabledFrom {S : Type u} (binds : List (Resolution.BindingId × ScopedExpr signature fragment))
+    (witnesses : Witnesses V) (read : S → State V) (s t : S) :
+    (p.enabledFrom binds).actionIn I ρ witnesses read s t ↔
+      (p.actionWith I ρ witnesses).enabled (substituteState binds I ρ witnesses (read s)) :=
+  I.booleans.holds_ofProp _
+
+theorem enabledFrom_iff (binds : List (Resolution.BindingId × ScopedExpr signature fragment)) :
+    (p.enabledFrom binds).toStatePred I ρ s ↔
+      ∃ u, p.toAction I ρ (substituteState binds I ρ
+        (fun _ => (Operations.base (fragment := fragment) I.data).enum []) s) u :=
+  I.booleans.holds_ofProp _
+
 /-- `p \cdot q` holds iff one intermediate valuation of every flexible
 declaration ends a `p` step and starts a `q` step. -/
 theorem compose_iff (q : Predicate signature fragment) :
