@@ -762,11 +762,13 @@ and element segments (offsets, initializers, attributes), memory data offsets or
 initializers, all of which `mapModuleM` visits; and it walks the guards of a module
 annotation's attributes, which `mapModuleM` does not. `occUnwalkedModule m` lists the
 conditions in those positions. The bridge between `apply` and `-D` (`Conditions.Thms`)
-holds where it is empty. Each nonempty case found is rejected by upstream for another
-reason (attributes on data and element segments are not allowed; offsets and
+holds where it is empty. Outside that domain the two ASTs differ
+(`Conditions.Bridge.Tests`). In the cases found, `wax` v0.3.0 rejects the module for
+another reason (attributes on data and element segments are not allowed; offsets and
 initializers must be constant, which a block holding a statement `#[if]` is not; an
-annotation's value must be a literal; a module annotation has no guard), but that is
-checked by examples, not proved. -/
+annotation's value must be a literal; a module annotation has no guard). The full
+compiler rejects the same statement-`#[if]` cases but accepts the segment attributes
+(#8272). That is observed on examples, not proved. -/
 
 /-- The conditions in an attribute list's values. -/
 def occAttrValues (as : List Attribute) : List Cond := as.flatMap (occOptInstr ·.value)

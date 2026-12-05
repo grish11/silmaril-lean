@@ -1247,7 +1247,8 @@ visit order, so the theorems are about the production `collect` and `apply`:
 Not covered: parity of the representative count with upstream's runs, and the position
 of upstream's truncation. (Whole-condition completeness is above.)
 
-**The bridge to `-D`** (`Conditions.Thms`, `specialize_apply`, `specialize_representative`):
+**The bridge to `-D`** (`Conditions.Thms`, `specialize_apply`, `specialize_representative`,
+`frontEnd_representative`):
 for a full assignment `env` of the scanned variables, a configuration agreeing with `env` on
 every collected condition gives, through `apply` and
 `specialize [("<configuration>", .bool true)]` (what `checkConfigurations` lowers), exactly
@@ -1257,10 +1258,13 @@ commutes with any rewriting the evaluator cannot tell apart on a collected condi
 The domain is `occUnwalkedModule m = []`: specialization (like upstream's
 `Cond_specialize`) does not walk attribute values, data and element segments or table
 initializers, which `collect` visits. There the two ASTs differ
-(`Conditions.Bridge.Tests` pins one of each); every such module found is rejected by
-`wax` v0.3.0 and the full compiler under every `-D` for another reason (attributes on
-segments, non-constant offsets and initializers, non-literal annotation values), which is
-checked by example, not proved. An empty `env` and partial assignments are excluded. Guards on a module annotation's attributes are not visited, so
+(`Conditions.Bridge.Tests` pins one of each). Observed verdicts, not proved: `wax` v0.3.0
+rejects all six fixtures under every `-D` (attributes on segments, non-constant offsets
+and initializers, non-literal annotation values); the full compiler rejects the four
+statement-`#[if]` fixtures but accepts guarded attributes on data and element segments
+(#8272). An empty `env` and partial assignments are excluded. These are equalities of the
+specialization stage's output (`frontEnd_representative` at the front end's own call),
+not of the whole command line; the stitched output is not covered. Guards on a module annotation's attributes are not visited, so
 `apply` leaves them unchanged. No source can write one: upstream's inner-attribute
 grammar (`parser.mly` 877–883) has no guard, `Parse` matches it, and both reject
 `#![module = "m", if(a)]` (`Conditions.Traversal.Tests`). Instruction-hint guards are
