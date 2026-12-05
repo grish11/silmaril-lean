@@ -863,6 +863,27 @@ theorem ruleCandidates_machine (states : List (Nat ⊕ Nat)) (A : Automaton (Nat
     refine ⟨by rw [he'], by rw [he'], T, ?_⟩
     rw [he', hT, maskOf_maskFor]
 
+/-- **And those records are the round's candidates for this rule**, in `Saturation.satCandidates`
+itself: for the system whose only rule is this one, the serialized records are exactly the round's
+candidate edges — member for member, with nothing left to compute. -/
+theorem candEdges_satCandidates (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
+    (r : Rule Nat Nat) (cands : List (Edge (Nat ⊕ Nat) Nat))
+    (hcands : ∀ e, e ∈ cands ↔ ∃ T ∈ Obligation.ruleSets states A r,
+      e = ⟨Sum.inl r.source, r.pop, T⟩)
+    (hstates : ∀ e ∈ A.edges, ∀ q ∈ e.targets, q ∈ states)
+    (hroots : ∀ tg ∈ r.targets, (Sum.inl tg.location : Nat ⊕ Nat) ∈ states)
+    (e : Edge (Nat ⊕ Nat) Nat) :
+    e ∈ cands ↔ e ∈ Saturation.satCandidates states ⟨[r]⟩ A := by
+  have hr : ∀ r' ∈ (⟨[r]⟩ : System Nat Nat).rules, ∀ tg ∈ r'.targets,
+      (Sum.inl tg.location : Nat ⊕ Nat) ∈ states := by
+    intro r' hr' tg htg
+    have : r' = r := by simpa using hr'
+    exact hroots tg (this ▸ htg)
+  rw [← Obligation.mem_satCandidatesDp_iff_mem_satCandidates hstates hr, hcands,
+    Obligation.satCandidatesDp]
+  simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_map]
+  exact ⟨fun ⟨T, hT, he⟩ => ⟨T, hT, he.symm⟩, fun ⟨T, hT, he⟩ => ⟨T, hT, he.symm⟩⟩
+
 end Silmaril.Proofs.Computability.Pds.Store
 
 end
