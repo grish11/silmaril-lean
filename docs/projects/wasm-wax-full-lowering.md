@@ -217,7 +217,7 @@ The tracks are separable. Each one owns its own modules.
 | T5 | Target validator for the families Silmaril cannot validate: stack switching, wide arithmetic, threads, descriptors, page sizes | T1 | `validation.ml` |
 | T6 | Elaboration (`Full/Elab`). Subtracks: type and namespace environment; numeric operators and conversions; references and casts; control and labels; memory, SIMD and atomic intrinsics; exceptions and stack switching; module fields and attributes; conditional compilation | grammar track's AST | `typing.ml`, `typing_env.ml`, `simd.ml`, `infer.ml` |
 | T7 | Bridge to `Silmaril.Wasm.Module` on the Core 3.0 + SIMD subset, and a theorem that the full encoder agrees with `Binaryen.Exe` there | T1, T2 | — |
-| T8 | Lowering from typed Wax to the text instance (`Full/Compile/Lower`) | T3, T6 | `to_wasm.ml` |
+| T8 (started) | Lowering from typed Wax to the text instance (`Full/Compile/Lower`). Done so far: types (`Lower.Types`) and attributes (`Lower.Attributes`: exports, guarded exports, start, compilation priority, module name, features). Next: module fields, then instructions. | text module shape (T2), T6 | `to_wasm.ml` |
 | T9 | Differential harness over upstream's test corpus (reference binary and `wasm-tools`) | T2, T4, T8 | `test/` |
 
 ## Integration contract with the grammar track
