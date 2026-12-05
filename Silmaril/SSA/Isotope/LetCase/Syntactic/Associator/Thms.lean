@@ -26,13 +26,8 @@ destructurings (`bindLetPair`), pure pairs are substituted (`letBeta`, then
 `pairBeta`), and the effectful arrow is run on a variable projection. No step
 commutes an effect past another computation.
 
-Not yet proved, needed for a premonoidal structure:
-- centrality of the associator and unitors (`associator_central`,
-  `leftUnitor_central`, `rightUnitor_central`);
-- packaging as a `PremonoidalCategory` instance (`tensorHom_def` is a
-  definition choice, and the other fields are proved here and in `Whisker`
-  and `Unitors`);
-- the braiding, the distributor, the value category and the Freyd functor.
+Centrality and the `PremonoidalCategory` instance are in
+`LetCase.Syntactic.Premonoidal`.
 -/
 
 public section

@@ -251,6 +251,10 @@ def advanceWith (rows : CodeRows) (globals : GlobalLookup) (builder : Class.Buil
     | .error failure reached => fail reached stack failure
   | .running source (.tryExcept plan next) stack =>
     some (afterTry (Try.run (tryOperations globals) source plan) next stack)
+  | .running source (.tryClass destination classPlan plan next) stack =>
+    let result := Try.mapReached (fun reached => { source with heap := reached })
+      (Closure.Executor.evalFixedClassWith preparation globals builder source.frame classPlan source.heap)
+    some (afterTry (Try.afterStore (tryOperations globals) (.local destination) plan result) next stack)
   | .running source (.tryCall callee plan next) stack =>
     some (invoke rows globals source callee [] none (Closure.Executor.protectedCaller source.frame plan next :: stack))
   | .running source (.invoke callee arguments continuation) stack =>

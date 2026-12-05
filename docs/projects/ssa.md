@@ -2671,8 +2671,15 @@ The continuation cannot jump back to its own label.
     - The default elaborator rejects them (`readRA_elaborate_none'`).
     - The capture-exposing mode yields the written flat graphs.
     - `ReadOnly` holds by evaluation.
-    - The iff is instantiated on them; their observations are not
-      computed.
+    - The iff is instantiated on them (`readRA_readRB_iff`).
+    - `read_choiceObs` shows, without a validity premise, that at every
+      total choice and capture valuation, the actual mutable runs from
+      matched stores have equal typed weak observations. The proof
+      lowers through `choiceRun_eq_captures`, specializes the valuation
+      so blocks exit with a constant, computes both compiled loops, and
+      forgets the block by Elgot uniformity.
+    - `read_valid`: their compiled regions are therefore valid, derived
+      through the block-read iff.
 
     Writable captures, non-enumeration captures, and native RTL validity or
     refinement are not claimed.
@@ -2959,15 +2966,21 @@ The continuation cannot jump back to its own label.
        - `triangle` and `pentagon`.
        Every proof normalizes both sides to the same nested destructuring of the
        input, using pure `letBeta`, `pairBeta`, `pairEta`, `bindLet` and
-       `bindLetPair`. No new syntax rule or iteration is involved. With the
-       whiskering and unitor results, every `PremonoidalCategory` field has a
-       native counterpart except:
-       - `associator_central`, `leftUnitor_central`, `rightUnitor_central`;
-       - the instance packaging itself.
-       Centrality needs a pure structural map to commute past an effectful arrow
-       on the other component, which no proof here does.
+       `bindLetPair`. No new syntax rule or iteration is involved.
+       Premonoidal structure
+       ([`premonoidalCategory`](../../Silmaril/SSA/Isotope/LetCase/Syntactic/Premonoidal/Thms.lean)):
+       - every pure one-variable term is central (`isCentral_of_pure`). Both
+         schedules normalize past the paired destructuring, and the pure term
+         is substituted by `letBeta`. Two arbitrary effects are never
+         exchanged;
+       - so the associator and both unitors are central;
+       - a checked `PremonoidalCategory` instance on the repaired quotient,
+         with the tensor of arrows defined as `f ▷ _ ≫ _ ◁ g`;
+       - `freydLaws`: for a substitution-closed theory, the refinement preorder
+         satisfies LetCase's `FreydLaws` (monotone composition, left
+         whiskering and chosen copairing).
        Still needed:
-       - centrality and braiding;
+       - the braiding;
        - the distributor;
        - the value category and Freyd functor;
        - the type and instruction models and the denotation of derivations;
