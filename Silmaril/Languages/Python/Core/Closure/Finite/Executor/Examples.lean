@@ -481,7 +481,7 @@ private def coldImport (writes : ColdPackage.Bindings) : State :=
       .write .child "y" 5, .publishChild, .readChild "y" 5, .write .parent "y" 5, .check .parent "y" 5]
   | _ => false
 
-private def moduleClass (bases : List (Closure.Executor.Operand callerLayout))
+private def moduleClass (bases : List (Class.BasePart (Closure.Executor.Operand callerLayout)))
     (read : Class.Read callerLayout) : State :=
   let plan : Class.Plan callerLayout (Closure.Executor.Operand callerLayout) :=
     ⟨"C", bases, [("x", read), ("y", .namespaceName "x")], none⟩
@@ -507,24 +507,44 @@ private def moduleClassGlobals : Closure.Executor.GlobalLookup
   | _ => false
 
 #guard match runPrefixWith (∅ : CodeRows) moduleClassGlobals .stock 12
-    (moduleClass [.literal (.int 1)] (.namespaceName "missing")) with
+    (moduleClass [.single (.literal (.int 1))] (.namespaceName "missing")) with
   | (_, .finished reached (.error (.nameError "missing"))) =>
     reached.next == heap.next &&
       (match reached.project.lookupGlobal moduleClassGlobals "C" with | some (.int 13) => true | _ => false)
   | _ => false
 
 #guard match runPrefixWith (∅ : CodeRows) moduleClassGlobals .stock 12
-    (moduleClass [.readGlobal "int", .readGlobal "object"] (.namespaceName "seed")) with
+    (moduleClass [.tupleDisplay [.readGlobal "int", .readGlobal "object"]] (.namespaceName "seed")) with
   | (_, .finished reached (.ok (.linkedClass cls))) =>
     reached.next == heap.next + 1 &&
-      cls.pair == some ⟨.int, .object, .int, [.int, .object]⟩ && cls.attributes.lookup "y" == some (.int 7)
+      cls.hierarchy == some ⟨[.int, .object], .int, [.int, .object]⟩ && cls.attributes.lookup "y" == some (.int 7)
   | _ => false
 
 #guard match runPrefixWith (∅ : CodeRows) moduleClassGlobals .stock 12
-    (moduleClass [.readGlobal "int", .readGlobal "list"] (.namespaceName "seed")) with
+    (moduleClass [.single (.readGlobal "int"), .tupleDisplay [.readGlobal "list"]] (.namespaceName "seed")) with
   | (_, .finished reached (.error (.raisedInstance (.message .typeError message)))) =>
     message == Core.Text.ofString "multiple bases have instance lay-out conflict" && reached.next == heap.next &&
       (match reached.project.lookupGlobal moduleClassGlobals "C" with | some (.int 13) => true | _ => false)
+  | _ => false
+
+-- An allocation in a reached tuple item survives; the later missing read
+-- prevents expansion of the tail and prevents the destination store.
+#guard match runPrefixWith (∅ : CodeRows) moduleClassGlobals .stock 12
+    (moduleClass [.tupleDisplay [.preparedCall (.global "object") [], .readGlobal "missing"],
+      .single (.preparedCall (.global "object") [])] (.namespaceName "seed")) with
+  | (_, .finished reached (.error (.nameError "missing"))) =>
+    reached.next == heap.next + 1 &&
+      (match reached.project.lookupGlobal moduleClassGlobals "C" with | some (.int 13) => true | _ => false)
+  | _ => false
+
+-- A matching live heap token alone is insufficient: inconsistent stored
+-- MRO metadata cannot be reused as the ancestry of a new class.
+#guard
+  let definition : LinkedClass := ⟨⟨0⟩, "Bad", Core.Text.ofString "example", none, [], none,
+    some ⟨[.int, .object], .int, [.object, .int]⟩⟩
+  let (_, reached) := Closure.Heap.empty.allocate (.linkedClass definition)
+  match Class.vectorBase reached (.linkedClass definition) with
+  | .error .unsupportedClass => true
   | _ => false
 
 end Silmaril.Languages.Python.Core.Closure.Finite.Executor

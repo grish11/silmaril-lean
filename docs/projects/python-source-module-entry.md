@@ -1476,19 +1476,29 @@ and exception chaining are outside the profile.
 
 The module-level profile uses the same native class operation for a method-free
 body of at most 32 statements (`pass`, literal assignments, or simple name
-reads). It takes no base, one reached name/scalar base, or two explicit
-base names. Reads proceed left to right after resolving the builtin
-builder. For the pair, each reached value must be exact stock `object`,
-`int`, `list`, or a live, method-free single-inheritance chain rooted at
-`object`. These admitted classes all use stock `type`; a class with slots,
-custom metaclass/hooks, an unrepresented layout, or an existing pair is
-not a checked base. The zero/single-base path keeps its previous supported
-bases and scalar non-type failures.
+reads). The module grammar admits up to three base parts. A part is a
+name, a checked scalar literal, or `*` followed by one of those operands
+or an exact tuple display of up to three of them. It evaluates each part
+once, left to right after resolving the builtin builder. A starred display
+is private to the class header; it does not publish a tuple of class values.
+A reached starred value can use the checked exact-tuple view. A supported
+non-iterable scalar fails immediately, before reading subsequent parts.
 
-The class body runs before `type` checks layout and MRO. For a pair, the
-builder chooses the first base on the winning solid-layout path, rejects
-incomparable native layouts and duplicate identities, and runs C3 on both
-base linearizations and the ordered direct pair, rejecting a conflict.
+Only after expansion does the stock builder examine the bases. The
+expanded vector is bounded to three bases; zero or one base keeps the
+previous checks. The two- and three-base paths support exact stock
+`object`, `int`, and `list`, plain linked object chains, and live pairs
+whose direct bases are in that plain profile. The last case re-settles the
+parent's layout and C3 from its live earlier bases and checks both against
+the stored metadata. It does not admit arbitrarily recursive multi-base
+graphs or use a three-base class as a further base. The checked types all
+have stock `type` as metaclass; a mix with checked scalar instances fails
+metaclass selection before the body.
+
+The body runs before layout or MRO settlement. The builder chooses the
+first base on the winning solid-layout path, rejects incomparable native
+layouts and duplicate identities, and runs C3 on the parent linearizations
+and the ordered direct vector, rejecting a conflict.
 Successful construction stores a new class in the module **after** its body
 and base settlement. Failure leaves the earlier binding in place. Ordinary
 and Seeded run this native body; Finite projects ordered base preparation,
@@ -1499,15 +1509,15 @@ scalar namespace members, `__doc__ is None`, `__module__`, `__name__`, and
 ordered identity assertions for `__bases__` and `__mro__`. Those assertions
 do not expose general class tuples or tuple identity. Inherited scalar
 lookup follows the checked MRO but stops if it would have to look in a
-native `int` or `list` namespace. Instance construction and using a pair
-as a base are excluded. The byte-exact prefix of `testclasses1.py` now
-passes through line 14, including `class B(int, A)` and its two identity
-assertions. The **whole fixture remains rejected** at line 16,
-`class C(B, * (int, A))`: it needs starred expansion, a three-base vector,
-and a previously paired base. Unchanged `testbools8.py` still runs with
-explicit stock seeds. `testclasses4.py` keeps its separate bounded `exec`
-path and obtains `__module__` from the supplied builtins mapping. Methods,
-decorators, class mutation, and general descriptor access remain excluded.
+native `int` or `list` namespace. Instance construction for multi-base
+classes is excluded. The whole unchanged `testclasses1.py` runs with
+explicit stock seeds: `class C(B, * (int, A))` keeps `(B, int, A)` as its
+direct bases, selects `B` for layout, and has MRO `(C, B, int, A, object)`.
+Unchanged `testbools8.py` still runs with explicit stock seeds.
+`testclasses4.py` keeps its separate bounded `exec` path and obtains
+`__module__` from the supplied builtins mapping. Arbitrary iterables, custom
+`__mro_entries__`, dynamic `type(...)`, methods, decorators, class mutation,
+and general descriptor access remain excluded.
 
 ```sh
 python3.13 -IB scripts/check-python-module-class.py /path/to/pinned/rigorous /tmp/module-class.json

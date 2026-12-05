@@ -5,9 +5,9 @@ public import Silmaril.Languages.Python.Core.Closure.Executor.Defs
 
 /-! # A method-free module class statement
 
-A base pair is two reached global names. The previous zero/single-base
-profile also permits scalar literals. The native builder settles the bases,
-implicit module name and body reads; only the final store publishes the class.
+Base parts are reached global names or small exact scalars, with `*`
+consuming an exact tuple or a private tuple display of those operands.
+The builder settles the bases, implicit module name and body reads before publication.
 An assertion reads the reached class, never a compiler-time value. -/
 
 public section
@@ -38,24 +38,26 @@ private def assignments? (scope : Scope) : List Stmt → Option (Class.Assignmen
     return (← assignment? scope target source) :: (← assignments? scope rest)
   | _ => none
 
-private def base? (scope : Scope) : List Expr → Option (Option (Core.Closure.Executor.Operand layout))
-  | [] => some none
-  | [.name name] => (globalReference? scope name).map fun _ => some (.readGlobal name)
-  | [.integer value] => some (some (.literal (.int value)))
-  | [.boolean value] => some (some (.literal (.bool value)))
-  | [.none_] => some (some (.literal .none))
+private abbrev BaseOperand := Core.Closure.Executor.Operand layout
+
+private def base? (scope : Scope) : Expr → Option BaseOperand
+  | .name name => (globalReference? scope name).map fun _ => .readGlobal name
+  | .integer value => some (.literal (.int value))
+  | .boolean value => some (.literal (.bool value))
+  | .none_ => some (.literal .none)
   | _ => none
 
+private def basePart? (scope : Scope) : Expr → Option (Class.BasePart BaseOperand)
+  | .starred (.tuple items) =>
+    if items.length ≤ 3 then (items.mapM (base? scope)).map .tupleDisplay else none
+  | .starred value => (base? scope value).map .starred
+  | value => (base? scope value).map .single
+
 def define? (scope child : Scope) (name : String) (bases : List Expr) (body : List Stmt) : Option Code := do
-  if Class.reserved name || child.context.kind != .class_ || body.length > 32 then none else
+  if Class.reserved name || child.context.kind != .class_ || body.length > 32 || bases.length > 3 then none else
     let _ ← globalReference? scope name
-    let ordered ← match bases with
-      | [.name left, .name right] => do
-        let _ ← globalReference? scope left
-        let _ ← globalReference? scope right
-        pure [.readGlobal left, .readGlobal right]
-      | _ => (base? scope bases).map Option.toList
-    let plan : Class.Plan layout (Core.Closure.Executor.Operand layout) :=
+    let ordered ← bases.mapM (basePart? scope)
+    let plan : Class.Plan layout BaseOperand :=
       ⟨name, ordered, ← assignments? child body, none⟩
     return .defineClass (.local 0) plan (.storeGlobal name (.read (.local 0)) done)
 

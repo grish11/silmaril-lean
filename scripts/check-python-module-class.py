@@ -23,7 +23,7 @@ PINS = {
 NAMES = ['saved', 'A', 'alias', 'B', 'C', 'D', 'before', 'after', 'x', 'y']
 
 LEAN = r'''
-open Core.Closure (ClassIdentity ClassPair Heap RuntimeError ExceptionInstance Value)
+open Core.Closure (ClassIdentity ClassHierarchy Heap RuntimeError ExceptionInstance Value)
 open Core.Module.SeededCall (Namespace)
 
 private def text (value : Core.Text) : String :=
@@ -49,16 +49,16 @@ private def identity : ClassIdentity → Json
   | .list => toJson "list"
   | .linked id => toJson id.address
 
-private def pairView (pair : ClassPair) : Json :=
-  Json.mkObj [("bases", toJson [identity pair.left, identity pair.right]),
-    ("best", identity pair.bestBase), ("tail", toJson (pair.mro.map identity))]
+private def hierarchyView (hierarchy : ClassHierarchy) : Json :=
+  Json.mkObj [("bases", toJson (hierarchy.bases.map identity)),
+    ("best", identity hierarchy.bestBase), ("tail", toJson (hierarchy.mro.map identity))]
 
 private def snapshot (heap : Heap) (lookup : String → Option Value) (names : List String) (error : Json) : Json :=
   let binding : Option Value → Json
     | some (.int n) => toJson n
     | some (.linkedClass cls) => Json.mkObj [("id", toJson cls.identity.address), ("name", toJson cls.name),
         ("module", toJson (text cls.moduleName)), ("base", toJson (cls.base.map fun c => c.address)),
-        ("pair", cls.pair.elim Json.null pairView),
+        ("hierarchy", cls.hierarchy.elim Json.null hierarchyView),
         ("fields", Json.mkObj (cls.attributes.map fun (key, field) =>
           (key, match field with | .int n => toJson n | _ => toJson (reprStr field))))]
     | _ => Json.null
@@ -131,11 +131,11 @@ def oracle(source, mode):
         if not isinstance(value, type):
             return value if type(value) is int else None
         address = identity(value)
-        pair = len(value.__bases__) == 2
+        multiple = len(value.__bases__) > 1
         return {'id': address, 'name': value.__name__, 'module': value.__module__,
-                'base': None if pair or value.__base__ is object else identity(value.__base__),
-                'pair': {'bases': [identity(b) for b in value.__bases__], 'best': identity(value.__base__),
-                         'tail': [identity(b) for b in value.__mro__[1:]]} if pair else None,
+                'base': None if multiple or value.__base__ is object else identity(value.__base__),
+                'hierarchy': {'bases': [identity(b) for b in value.__bases__], 'best': identity(value.__base__),
+                              'tail': [identity(b) for b in value.__mro__[1:]]} if multiple else None,
                 'fields': {k: v for k, v in vars(value).items() if not k.startswith('__')}}
     bindings = {name: view(env.get(name)) for name in NAMES}
     return dict(bindings=bindings, cells=len(ids), error=error)
@@ -157,12 +157,14 @@ def main():
         source = (corpus / (name + '.py')).read_bytes()
         assert hashlib.sha256(source).hexdigest() == digest
         pins[name] = source.decode('ascii')
+    paired = 'class A: pass\nclass B(int, A): pass\n'
     cases = {
         'testbools8': ('stock', pins['testbools8']),
         'testclasses4': ('exec', pins['testclasses4']),
         'testclasses1_A_prefix': ('stock', pins['testclasses1'].split('class B(', 1)[0]),
         'testclasses1_B_prefix': ('stock', pins['testclasses1'].split('class C(', 1)[0]),
-        'testclasses1_full': ('reject:C', pins['testclasses1']),
+        'testclasses1_full': ('stock', pins['testclasses1']),
+        'starred_list_display_excluded': ('reject:A', 'class A(*[object]): pass\n'),
         **{f'testclasses{i}': (f'reject:{name}', pins[f'testclasses{i}'])
            for i, name in [(2, 'A'), (3, 'M2'), (7, 'A'), (8, 'A'), (9, 'A')]},
         'live_namespace_and_identity': ('stock', '''before = 3
@@ -220,6 +222,50 @@ assert B.__mro__ == (B, list, A, object)
         'pair_mro_conflict': ('stock', 'class A: pass\nclass B(A): pass\nD = 13\nclass D(A, B): pass\nafter = 7\n'),
         'pair_body_before_mro': ('stock', 'class A: pass\nclass B(A): pass\nD = 13\nclass D(A, B):\n  x = body_missing\nafter = 7\n'),
         'pair_duplicate_alias': ('stock', 'class A: pass\nalias = A\nD = 13\nclass D(A, alias): pass\nafter = 7\n'),
+        'starred_reached_alias': ('stock', paired + '''alias = B
+before = 7
+class B(alias, *(int,), A):
+  x = before
+assert B.__bases__ == (alias, int, A)
+assert B.__mro__ == (B, alias, int, A, object)
+assert B.x == 7
+'''),
+        'starred_reached_empty_tuple': ('stock', paired + '''spread = ()
+class C(B, *spread, int): pass
+assert C.__bases__ == (B, int)
+assert C.__mro__ == (C, B, int, A, object)
+'''),
+        'starred_expansion_before_later_read': ('stock', paired +
+            'C = 13\nclass C(B, *1, later_missing): pass\nafter = 7\n'),
+        'starred_items_before_validation': ('stock', paired +
+            'C = 13\nclass C(B, *(1, inner_missing), later_missing): pass\nafter = 7\n'),
+        'starred_later_read_before_validation': ('stock', paired +
+            'C = 13\nclass C(B, *(1,), later_missing): pass\nafter = 7\n'),
+        'starred_metaclass_before_body': ('stock', paired +
+            'C = 13\nclass C(B, *(int, 1)):\n  x = body_missing\nafter = 7\n'),
+        'starred_layout': ('stock', paired + 'C = 13\nclass C(B, *(list, A)): pass\nafter = 7\n'),
+        'starred_body_before_layout': ('stock', paired +
+            'C = 13\nclass C(B, *(list, A)):\n  x = body_missing\nafter = 7\n'),
+        'starred_duplicate_alias': ('stock', paired +
+            'alias = B\nC = 13\nclass C(B, *(int, alias)): pass\nafter = 7\n'),
+        'starred_layout_before_duplicate': ('stock', paired +
+            'C = 13\nclass C(B, *(list, B)): pass\nafter = 7\n'),
+        'starred_c3': ('stock', paired + 'C = 13\nclass C(A, *(B, int)): pass\nafter = 7\n'),
+        'starred_body_before_c3': ('stock', paired +
+            'C = 13\nclass C(A, *(B, int)):\n  x = body_missing\nafter = 7\n'),
+        'starred_list_layout_reuse': ('stock', '''class A: pass
+class B(list, A): pass
+class C(B, *(list, A)): pass
+assert C.__bases__ == (B, list, A)
+assert C.__mro__ == (C, B, list, A, object)
+'''),
+        'starred_two_parent_mros_conflict': ('stock', '''class A: pass
+class B: pass
+class C(A, B): pass
+class D(B, A): pass
+class C(C, *(D,)): pass
+after = 7
+'''),
     }
     snippets, expected = [], {}
     for i, (label, (mode, source)) in enumerate(cases.items()):

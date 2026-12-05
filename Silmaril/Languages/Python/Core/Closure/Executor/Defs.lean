@@ -1270,8 +1270,8 @@ def PreparedArgument.operand : PreparedArgument layout → Operand layout
 
 /-- Resolve the callee before any arguments, and invoke it only after all
 arguments have succeeded. Any error carries the heap reached at that point. -/
-def prepareArguments {H α : Type} (eval : α → EStateM Failure H Value) :
-    List α → EStateM Failure H (List Value)
+def prepareArguments {H α β : Type} (eval : α → EStateM Failure H β) :
+    List α → EStateM Failure H (List β)
   | [] => fun heap => .ok [] heap
   | input :: rest => fun heap =>
     match eval input heap with
@@ -1649,6 +1649,27 @@ def evalCallIn (globals : GlobalLookup) (heap : Heap) (frame : Frame layout) (ca
     (arguments : List (Operand layout)) : EStateM.Result Failure Heap (Value × List Value) :=
   evalCallWith Preparation.ordinary globals frame callee arguments heap
 
+def expandClassStar (heap : Heap) (value : Value) : Except Failure (List Value) := do
+  if let some ("tuple", items) := sequenceValues? heap value then return items
+  if let some name := nonIterableSetOperandName? value then
+    throw (.defined (Class.typeError s!"Value after * must be an iterable, not {name}"))
+  throw .unsupportedClass
+
+/-- A tuple display exposed only to this `*` is an exact, private sequence.
+Evaluate all its items before continuing, without publishing a general tuple
+of class values. Expansion does not inspect a member's metaclass. -/
+def evalClassPartWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (frame : Frame layout) :
+    Class.BasePart (Operand layout) → EStateM Failure H (List Value)
+  | .single value => fun heap =>
+    match value.evalWith ops globals frame heap with
+    | .ok item reached => .ok [item] reached
+    | .error failure reached => .error failure reached
+  | .starred value => fun heap =>
+    match value.evalWith ops globals frame heap with
+    | .ok item reached => withHeap reached (expandClassStar (ops.project reached) item)
+    | .error failure reached => .error failure reached
+  | .tupleDisplay items => prepareArguments (Operand.evalWith ops globals frame) items
+
 /-- Resolve the builtin before evaluating the ordered base operands. Validation
 of the captured callable follows base preparation, including any allocation. -/
 def evalClassWith {H : Type} (ops : Preparation H) (globals : GlobalLookup)
@@ -1656,7 +1677,7 @@ def evalClassWith {H : Type} (ops : Preparation H) (globals : GlobalLookup)
     EStateM Failure H Value := fun heap =>
   if builder == .missing then .error (.defined .missingBuildClass) heap
   else
-    match prepareArguments (Operand.evalWith ops globals frame) plan.bases heap with
+    match prepareArguments (evalClassPartWith ops globals frame) plan.bases heap with
     | .error failure reached => .error failure reached
     | .ok bases reached =>
       match builder with
@@ -1664,7 +1685,7 @@ def evalClassWith {H : Type} (ops : Preparation H) (globals : GlobalLookup)
       | .unsupported => .error .unsupportedClass reached
       | .missing => .error (.defined .missingBuildClass) reached
       | .stock =>
-        match Class.buildFromBases globals (ops.project reached) frame plan bases with
+        match Class.buildFromBases globals (ops.project reached) frame plan bases.flatten with
         | .ok definition => .ok (.linkedClass definition) (ops.allocate reached (.linkedClass definition))
         | .error failure => .error failure reached
 
