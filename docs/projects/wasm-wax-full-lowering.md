@@ -419,7 +419,7 @@ frontEnd (#7751, #7763) → Lower.lowerModule (#7730) → Resolve.module_ (#7744
   the candidate's `--unsupported '^unsupported'`.
 
 **Candidate run** (2026-12-05). The pipeline was built on the staging integration
-`wax/full-staging`: main plus the gc wiring with the gc lane's type-section check (#7868), the module fields (#7894), #7763 and #7744. It was run against
+`wax/full-staging`: main, which has #7744, #7749 and #7883, plus the gc wiring with the gc lane's type-section check (#7868), the module fields and the `<string>` type (#7894), and #7763. It was run against
 the 410-case corpus (`docs/projects/wasm-wax-conformance.md`):
 
 ```sh
@@ -430,17 +430,16 @@ python3 -I tests/wax-full/harness.py candidate --compiler .lake/build/bin/wax-fu
 
 | | cases |
 | --- | --- |
-| tested (in profile) | 381 |
-| agree with the reference on every check | 365 |
+| tested (in profile) | 385 |
+| agree with the reference on every check | 369 |
 | expected failures, listed with reasons in `tests/wax-full/xfail/wax-full-lean.txt` | 16 |
-| unsupported, never counted as passing | 29 |
+| unsupported, never counted as passing | 25 |
 
-The 16 expected failures are all `wat` checks or literals:
-- 8 WAT round trips through the plain renderer (#7744; #7883 shows they are declared WAT
-  limits);
-- 4 float literals that the resolver rejects and the reference accepts (fixed in #7883);
-- 4 data and element cases whose `family.toml` declares a WAT limit. The candidate's WAT
-  equals `wax -f wat --unfold` in each.
+The 16 expected failures are all `wat` checks of cases whose `family.toml` declares a
+WAT limit: the reference's own WAT fails the same reassembly check. In 14 of them the
+candidate's WAT equals `wax -f wat --unfold`, ignoring comment and blank lines. In the
+other two (`lexical/comment-only`, `lexical/module-name-empty`) the tokens are the same,
+and only the layout and a source comment differ.
 
 The 3 unchecked results belong to a case where the reference crashed when it was
 recorded.
@@ -449,7 +448,6 @@ The unsupported cases by owner:
 - **Stack holes and block parameters, 14.**
 - **`br_table`, `dispatch` and `match`, 5.**
 - **`#[if]` fields, 4.**
-- **The synthesized `<string>` type, 4.**
 - **Continuation ascriptions (handlers), 2.**
 
 No case is accepted that the reference rejects, and no emitted binary fails validation.
