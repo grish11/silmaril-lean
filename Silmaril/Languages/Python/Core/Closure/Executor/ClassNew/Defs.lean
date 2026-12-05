@@ -29,17 +29,13 @@ structure Invocation where
 def Invocation.body (invocation : Invocation) (layout : Layout) : Body layout :=
   .returnCall (.literal (.function invocation.wrapper.wrapped.function)) (invocation.arguments.map .literal)
 
-/-- Check the reached owner's own static wrapper, not the current global
-binding of its name. Refuse changed/stale class metadata, scalar shadows,
-other descriptors and inherited slot paths. -/
-def Input.bind (input : Input) (table : CodeTable) (heap : Heap) : Except Failure StaticNew := do
-  let cls := input.selected
-  unless Class.directTypeNewSubtype heap cls && cls.method.isNone do throw .unsupportedClass
-  let [.staticNew wrapper] := cls.hooks.filter (·.kind == .allocate) | throw .unsupportedClass
-  let hook := wrapper.wrapped
+/-- Both slots fill four fixed positional slots before handling the same
+ordered keyword entries. Slot lookup itself is separate. -/
+def Input.checkBinding (input : Input) (table : CodeTable) (heap : Heap)
+    (hook : RetainedFunction) (qualified : String) : Except Failure Unit := do
   let fn := hook.function
   let .ok row := Dispatch.resolve table fn.code | throw .unsupportedClass
-  unless wrapper.owner == cls.identity && fn.code.layout.captures == 0 && hook.keywordFormals.length ≤ 4 &&
+  unless fn.code.layout.captures == 0 && hook.keywordFormals.length ≤ 4 &&
       row.parameters.slots.length == (if hook.keywordCollector.isSome then 5 else 4) do
     throw .unsupportedClass
   let some entries := heap.namespaceDictionaryEntries? input.namespaceObject | throw .unsupportedClass
@@ -50,8 +46,23 @@ def Input.bind (input : Input) (table : CodeTable) (heap : Heap) : Except Failur
   if hook.keywordCollector.isNone && !names.isEmpty then throw .unsupportedClass
   let duplicate := names.findSome? fun key => hook.keywordFormals.find? (fun name => Class.Prepared.key name == key)
   if let some duplicate := duplicate then
-    throw (.defined (Class.typeError s!"{cls.name}.__new__() got multiple values for argument '{duplicate}'"))
+    throw (.defined (Class.typeError s!"{qualified}() got multiple values for argument '{duplicate}'"))
+
+/-- Check the reached owner's own static wrapper, not the current global
+binding of its name. Refuse changed/stale class metadata, scalar shadows,
+other descriptors and inherited slot paths. -/
+def Input.bind (input : Input) (table : CodeTable) (heap : Heap) : Except Failure StaticNew := do
+  let cls := input.selected
+  unless Class.directTypeNewSubtype heap cls && cls.method.isNone do throw .unsupportedClass
+  let [.staticNew wrapper] := cls.hooks.filter (·.kind == .allocate) | throw .unsupportedClass
+  unless wrapper.owner == cls.identity do throw .unsupportedClass
+  input.checkBinding table heap wrapper.wrapped s!"{cls.name}.__new__"
   return wrapper
+
+/-- The receiver is different at the two slots; the other positional
+arguments are the original class-call operands. -/
+def Input.positional (input : Input) (receiver : Value) : List Value :=
+  [receiver, .text (Core.Text.ofString input.className), .tuple [], .dictionary input.namespaceObject]
 
 /-- The static descriptor supplies no implicit receiver. The stock slot
 prepends the selected metaclass exactly once; the ordinary call machine
@@ -61,8 +72,7 @@ def Input.prepareWith {H : Type} (ops : Preparation H) (table : CodeTable) (inpu
   match input.bind table (ops.project heap) with
   | .error failure => .error failure heap
   | .ok wrapper =>
-    let args := [.linkedClass input.selected, .text (Core.Text.ofString input.className), .tuple [],
-      .dictionary input.namespaceObject]
+    let args := input.positional (.linkedClass input.selected)
     if wrapper.wrapped.keywordCollector.isSome then
       let object : Object := ⟨(ops.project heap).next⟩
       let after := ops.allocate heap (.dictionaryData input.forwarded)

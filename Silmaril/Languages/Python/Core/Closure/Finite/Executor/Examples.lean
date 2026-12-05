@@ -890,4 +890,34 @@ private def classNewMeta : State :=
     else false
   | _ => false
 
+private def classInitRows : CodeRows := (∅ : CodeRows).insert classNewRef.key
+  ⟨⟨4, 0, 0⟩, {
+    parameters := ⟨[.local 0, .local 1, .local 2, .local 3], by decide⟩
+    body := .ret (.literal .none) }⟩
+
+private def classInitStart : State :=
+  let plan := { metaclassPlan "M" (some "type") none with
+    hooks := [⟨.initialize, classNewRef, none, [], []⟩] }
+  let key := Class.Prepared.key
+  let before := preparation.allocate heap (.dictionaryData [(key "__module__", key "fixture")])
+  let call : Closure.Executor.ExplicitTypeNew callerLayout :=
+    ⟨.global "type", .global "M", .global "name", .global "bases", .global "namespace"⟩
+  .running ⟨before, frame⟩ (.defineClass output plan (.storeGlobal "M" (.read output)
+    (.ret (.explicitTypeNew call)))) []
+
+#guard match runPrefixWith classInitRows directNewGlobals .stock 12 classInitStart with
+  | (_, .finished before (.ok (.linkedClass allocated))) =>
+    match before.project.lookupGlobal directNewGlobals "M" with
+    | some (.linkedClass selected) =>
+      let input : Closure.Executor.ClassNew.Input := ⟨"K", selected, ⟨heap.next⟩, []⟩
+      match runClassInit classInitRows directNewGlobals frame input (.linkedClass allocated) 24 before,
+          runClassInit (∅ : CodeRows) directNewGlobals frame input (.int 7) 0 before with
+      | (.enter (.function fn) :: _, .completed after (.linkedClass returned) .initialized),
+          ([], .completed skipped (.int 7) .skippedForeign) =>
+        fn.code == classNewRef && returned.identity == allocated.identity &&
+        after.next == before.next && skipped.next == before.next
+      | _, _ => false
+    | _ => false
+  | _ => false
+
 end Silmaril.Languages.Python.Core.Closure.Finite.Executor
