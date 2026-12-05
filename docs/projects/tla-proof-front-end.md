@@ -368,7 +368,12 @@ THEOREM Captured == ASSUME H :: \A y \in {0, 1} : \E z \in D : z = z
 
 `prepareWithView` also returns the projected module the obligations were
 lowered from, which the [instance theorem import](tla-instance-theorems.md)
-replays in a host. The soundness theorem covers these exact rules over the landed data
+replays in a host. The opt-in `prepareWithInstances` also admits named nullary
+`INSTANCE` definitions, keeps them out of the projection and resolves a `BY`
+citation `I!T` of a later statement as `FactRef.instanceTheorem`. The exact
+checker certifies nothing from that citation; the
+[instance citation adapter](tla-instance-theorems.md#host-proofs-that-cite-an-imported-theorem)
+does. `prepare` and `prepareWithView` still reject both. The soundness theorem covers these exact rules over the landed data
 denotation. General source proof checking, TLAPS correspondence and
 whole-module validity are outside the contract.
 

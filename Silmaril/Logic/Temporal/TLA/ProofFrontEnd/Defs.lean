@@ -87,6 +87,12 @@ inductive FactRef where
   conclusion `F` is projected unit `unit`. It is usable in the rest of the
   block, except under `ONLY`. -/
   | assumed (unit : Nat)
+  /-- The theorem `name` imported through the named nullary INSTANCE namespaces
+  `path`, outermost first, as in `I!T` or `H!K!T` (TLA+2 §7.7). Only
+  `prepareWithInstances` resolves it, and only as a citation of a `BY` leaf. It
+  stands for an `ASSUME … PROVE` judgment of the instantiated module, so the
+  exact checker certifies nothing from it. -/
+  | instanceTheorem (path : List Surface.Ident) (name : Surface.Ident)
   deriving DecidableEq, Repr
 
 /-- The label of the local hypothesis that holds a `SUFFICES` assertion in the
@@ -1149,6 +1155,16 @@ private def projectSteps (rewrite : Expr → Except Diagnostic Expr) (wrap : Exp
 termination_by sizeOf steps
 end
 
+/-- A named nullary `INSTANCE` definition that `prepareWithInstances` keeps out
+of the projection. `unit` is its source unit, and `before` is the number of
+projected units that precede it, so projected units below `before` are
+declared before it in source. -/
+public structure InstanceDeclaration where
+  unit : Nat
+  name : Ident
+  before : Nat
+  definition : ModuleUnit
+
 /-- A source operator definition: its name, source unit and projected unit. -/
 private structure SourceDefinition where
   name : Option Ident
@@ -1159,11 +1175,14 @@ private structure SourceDefinition where
 Local hypotheses and step goals get fresh private-to-the-projection names.
 Each outermost label of an operator definition adds a generated definition
 right after it, and selections of earlier labels become calls of those
-definitions. Module-level `USE` and `HIDE` are returned with their source units. -/
-private def project (source : Surface.Module) :
+definitions. Module-level `USE` and `HIDE` are returned with their source units.
+With `instances`, named nullary `INSTANCE` definitions are returned instead of
+rejected, and are not projected. -/
+private def project (source : Surface.Module) (instances : Bool := false) :
     Except Diagnostic (Surface.Module × List StatementPlan × List SourceDefinition ×
-      List (Nat × Directive)) := do
+      List (Nat × Directive) × List InstanceDeclaration) := do
   unless source.extendsModules.isEmpty do throw .imports
+  let mut declarations := []
   let mut projected := #[]
   let mut plans := []
   let mut definitions := []
@@ -1204,6 +1223,12 @@ private def project (source : Surface.Module) :
       | .constants _ | .variables _ =>
         projected := projected.push unit
         continue
+      | .definition (.namedInstance _ name [] _) =>
+        unless instances do throw (.unsupportedUnit index)
+        if names.contains name then throw (.nameConflict index name)
+        names := name :: names
+        declarations := ⟨index, name, projected.size, unit⟩ :: declarations
+        continue
       | .directive directive =>
         directives := (index, directive) :: directives
         continue
@@ -1233,7 +1258,7 @@ private def project (source : Surface.Module) :
       (if hypotheses.isEmpty then name else none) goal)
     plans := ⟨index, kind, name, goalIndex, locals.reverse⟩ :: plans
   return ({ source with units := projected.toList }, plans.reverse, definitions.reverse,
-    directives.reverse)
+    directives.reverse, declarations.reverse)
 
 /-- A fact citation with the projected units of its formula and, for a theorem,
 its hypotheses. -/
@@ -1251,6 +1276,12 @@ private structure Names where
   /-- Named `CASE` steps, innermost first. Inside a step's proof its name cites
   its condition, and after the step it cites the branch. -/
   cases : List (StepName × CitedFact) := []
+  /-- Named nullary `INSTANCE` namespaces declared before the statement. Only
+  `prepareWithInstances` fills it. -/
+  instances : List Ident := []
+  /-- The projected unit of the owning statement's goal, the citation view of
+  an instance citation. -/
+  goal : Nat := 0
 
 /-- Resolve a fact name used in `BY`, `USE` or `HIDE`. Formulas, selectors and
 `MODULE` names are outside the profile. -/
@@ -1272,6 +1303,23 @@ private def Names.fact (names : Names) : Citation → Except Diagnostic CitedFac
     | none, some index => pure (.step cited, index, [])
     | none, none => throw (.stepNotInScope names.unit citedLevel label)
   | _ => throw (.unsupportedCitation names.unit)
+
+/-- Resolve a fact name cited by a `BY` leaf. Besides the names of `Names.fact`,
+`P!…!Q!T` whose head `P` is an `INSTANCE` namespace in `instances` cites the
+imported theorem `T`. Its citation view is that of the owning statement's goal.
+`checkFact` certifies nothing from the fact, whatever its view. A name that is not an instance namespace falls through
+to `Names.fact`, so the default profile is unchanged. -/
+private def Names.leafFact (names : Names) (citation : Citation) : Except Diagnostic CitedFact :=
+  match citation with
+  | .expr (.ref (.operator (.ident head)) [] segments@(_ :: _)) =>
+    if names.instances.contains head && names.owner != some head then do
+      let path ← segments.mapM fun
+        | .named (.ident segment) [] => pure segment
+        | _ => throw (.unsupportedCitation names.unit)
+      let some name := path.getLast? | throw (.unsupportedCitation names.unit)
+      pure (.instanceTheorem (head :: path.dropLast) name, names.goal, [])
+    else names.fact citation
+  | _ => names.fact citation
 
 /-- Resolve a `DEF` name to its source and projected units. Only operator
 definitions declared before the citing statement are in this list, so formals,
@@ -1341,7 +1389,7 @@ private def resolveLeaf (names : Names) (scope : Scope)
   | some (.byFacts only citations) => do
     if citations.facts.isEmpty && citations.defs.isEmpty then
       throw (.unsupportedCitation names.unit)
-    let cited ← citations.facts.mapM names.fact
+    let cited ← citations.facts.mapM names.leafFact
     let listed := (← citations.defs.mapM names.definition).eraseDups
     -- `ONLY` drops the facts made usable by `USE`, but not the usable definitions.
     let implicit := if only then [] else
@@ -1522,12 +1570,12 @@ public structure StatementView where
   module : Surface.Module
   goals : List (Nat × Nat)
 
-/-- `prepare`, also returning the projection its obligations were lowered from,
-so that binding identities in the obligations are those of `view.module`. -/
-public def prepareWithView (source : String) (maxDepth : Nat := 64) :
-    Except Diagnostic (Context × StatementView) := do
+/-- `prepareWithView`, with `instances` passed to `project` and the kept
+`INSTANCE` definitions returned. -/
+private def prepareProjected (source : String) (maxDepth : Nat) (instances : Bool) :
+    Except Diagnostic (Context × StatementView × List InstanceDeclaration) := do
   let parsed ← (Surface.Parser.parseModule source).mapError .parse
-  let (projected, plans, definitions, directives) ← project parsed
+  let (projected, plans, definitions, directives, declarations) ← project parsed instances
   if plans.any (fun plan => match plan.kind with
       | .theoremDecl (.leaf _) | .assumption => false
       | _ => true) then
@@ -1535,6 +1583,11 @@ public def prepareWithView (source : String) (maxDepth : Nat := 64) :
   let registry ← (Resolution.resolveWith .levelSyntax
     [(parsed.name, .parsed projected [])] parsed.name).mapError .resolution
   let levels ← (Levels.check registry).mapError .levels
+  -- An `INSTANCE` namespace is not in the projection, so its name must not be
+  -- bound there either.
+  for declaration in declarations do
+    if ((registry.moduleAt parsed.name).bind (·.bindingAt (.ident declaration.name))).isSome then
+      throw (.nameConflict declaration.unit declaration.name)
   let views := leafViews registry maxDepth (definitions.map (·.projected))
   let definitionsBefore (unit : Nat) : List (Ident × Nat × Nat) :=
     definitions.filterMap fun definition => do
@@ -1549,7 +1602,7 @@ public def prepareWithView (source : String) (maxDepth : Nat := 64) :
   for plan in plans do
     for (unit, directive) in pending.takeWhile (·.1 < plan.unit) do
       moduleScope ←
-        moduleScope.apply ⟨unit, none, [], known, definitionsBefore unit, [], []⟩ directive
+        moduleScope.apply ⟨unit, none, [], known, definitionsBefore unit, [], [], [], 0⟩ directive
     pending := pending.dropWhile (·.1 < plan.unit)
     if let some name := plan.name then
       if !plan.hypotheses.isEmpty &&
@@ -1565,7 +1618,8 @@ public def prepareWithView (source : String) (maxDepth : Nat := 64) :
           return ⟨label, ← lower registry levels maxDepth index⟩
         let names := fun visible =>
           ({ unit := plan.unit, owner := plan.name, hypotheses := plan.hypotheses, known,
-             definitions := definitionsBefore plan.unit, visible } : Names)
+             definitions := definitionsBefore plan.unit, visible, goal := plan.goal,
+             instances := (declarations.filter (·.unit < plan.unit)).map (·.name) } : Names)
         let proof ← resolveProof (lower registry levels maxDepth) names views
           plan.goal [] moduleScope proof
         theorems := ⟨plan.unit, plan.name, hypotheses, goal, proof⟩ :: theorems
@@ -1575,9 +1629,27 @@ public def prepareWithView (source : String) (maxDepth : Nat := 64) :
   -- Directives after the last statement affect nothing, but their names must resolve.
   for (unit, directive) in pending do
     moduleScope ←
-      moduleScope.apply ⟨unit, none, [], known, definitionsBefore unit, [], []⟩ directive
+      moduleScope.apply ⟨unit, none, [], known, definitionsBefore unit, [], [], [], 0⟩ directive
   return (⟨assumptions.reverse, theorems.reverse⟩,
-    ⟨projected, plans.map fun plan => (plan.unit, plan.goal)⟩)
+    ⟨projected, plans.map fun plan => (plan.unit, plan.goal)⟩, declarations)
+
+/-- `prepare`, also returning the projection its obligations were lowered from,
+so that binding identities in the obligations are those of `view.module`. -/
+public def prepareWithView (source : String) (maxDepth : Nat := 64) :
+    Except Diagnostic (Context × StatementView) := do
+  let (context, view, _) ← prepareProjected source maxDepth false
+  return (context, view)
+
+/-- Opt-in: `prepareWithView` for a module that may also contain named nullary
+`INSTANCE` definitions. They are returned and kept out of the projection, so
+`view.module` has the binding identities of a module without them. A `BY` leaf
+of a later statement can cite `P!…!Q!T` with `P` such a namespace, recorded as
+`FactRef.instanceTheorem`. The exact checker certifies nothing from that
+citation. Without INSTANCE definitions and such citations the result is that
+of `prepareWithView`. -/
+public def prepareWithInstances (source : String) (maxDepth : Nat := 64) :
+    Except Diagnostic (Context × StatementView × List InstanceDeclaration) :=
+  prepareProjected source maxDepth true
 
 /-- Prepare obligations for a single parsed source module. Source proof text
 is scoped here and can be passed to the separate exact checker. -/
@@ -1702,7 +1774,7 @@ private def Obligation.checkFact (obligation : Obligation)
   | .had unit => obligation.checkHypothesis (haveLabel unit)
   | .caseCondition unit => obligation.checkHypothesis (caseLabel unit)
   | .assumed unit => obligation.checkHypothesis (assumeLabel unit)
-  | .branch _ | .theoremDecl _ => none
+  | .branch _ | .theoremDecl _ | .instanceTheorem .. => none
   | .step name => do
     let some (_, ⟨goal, certificate⟩) := steps.find? (·.1 == name) | none
     let ⟨termEq⟩ ← matchTerm goal.term obligation.goal.term

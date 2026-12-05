@@ -6,7 +6,9 @@ The Lean verdicts are the `#guard`s and kernel equations in
 this script builds. `--sany` checks that the pinned SANY frontend accepts the
 same library and host modules, with constant level for the replayed members.
 `--tlapm` runs the pinned TLAPS on host theorems that cite the imported fact
-and compares each theorem's verdict.
+and compares each theorem's verdict. The citation hosts mirror the parsed host
+proofs of `Silmaril.Logic.Temporal.TLA.ProofFrontEnd.InstanceCitations.Examples`,
+which this script also builds.
 """
 
 import argparse
@@ -32,6 +34,9 @@ LIBRARIES = {
     "ImportMid": "CONSTANT e\nK == INSTANCE ImportLib WITH c <- e",
     # An opaque operator, so a backend cannot prove the goal without the import.
     "ImportOp": "CONSTANT c, P(_)\nASSUME Holds == P(c)\nTHEOREM Lifted == P(c) /\\ P(c) BY Holds",
+    # A goal that is not its premise, proved by HAVE.
+    "ImportImp": "CONSTANT c, k\nASSUME NonZero == c # 0\nTHEOREM Imp == k = 1 => c # 0\n"
+                 "<1> HAVE k = 1\n<1> QED BY ONLY NonZero",
 }
 
 # Each host: module body, SANY levels of selected definitions, and TLAPS
@@ -75,6 +80,47 @@ HOSTS = [
      "THEOREM NestedUnconditional == d # 0 BY H!K!T",
      "Replayed=0",
      {"NestedConditional": True, "NestedUnconditional": False}),
+    # Host proofs of the InstanceCitations regressions. A theorem expected to fail
+    # has its own module, for the reason given at AssumptionHost.
+    ("CitationHost",
+     "CONSTANT d\nI == INSTANCE ImportLib WITH c <- d\nASSUME HostFact == d # 0\n"
+     "THEOREM Good == ASSUME H :: d # 0 PROVE d # 0 BY ONLY I!T, Good!H\n"
+     "THEOREM Cited == d # 0 BY ONLY I!T, HostFact",
+     "", {"Good": True, "Cited": True}),
+    # TLA+2 §7.4.1: the hypothesis of a named theorem is not usable, and ONLY
+    # drops usable facts. tlapm uses it without ONLY (Conditional above).
+    ("RequestedHost",
+     "CONSTANT d\nI == INSTANCE ImportLib WITH c <- d\n"
+     "THEOREM Requested == ASSUME d # 0 PROVE d # 0 BY ONLY I!T",
+     "", {"Requested": False}),
+    ("UncitedHypothesisHost",
+     "CONSTANT d\nI == INSTANCE ImportLib WITH c <- d\n"
+     "THEOREM Uncited == ASSUME H :: d # 0 PROVE d # 0 BY ONLY I!T",
+     "", {"Uncited": False}),
+    ("ScopedHost",
+     "CONSTANT d\nI == INSTANCE ImportLib WITH c <- d\nASSUME HostFact == d # 0\nUSE HostFact\n"
+     "THEOREM Scoped == d # 0 BY ONLY I!T",
+     "", {"Scoped": False}),
+    ("UsedHost",
+     "CONSTANT d\nI == INSTANCE ImportLib WITH c <- d\nASSUME HostFact == d # 0\nUSE HostFact\n"
+     "THEOREM Used == d # 0 BY I!T",
+     "", {"Used": True}),
+    ("LiftedHost",
+     "CONSTANT d, j\nI == INSTANCE ImportImp WITH c <- d, k <- j\n"
+     "THEOREM Lifted == ASSUME H :: d # 0 PROVE j = 1 => d # 0 BY ONLY I!Imp, Lifted!H",
+     "", {"Lifted": True}),
+    ("LiftedCitationOnlyHost",
+     "CONSTANT d, j\nI == INSTANCE ImportImp WITH c <- d, k <- j\n"
+     "THEOREM CitationOnly == ASSUME H :: d # 0 PROVE j = 1 => d # 0 BY ONLY I!Imp",
+     "", {"CitationOnly": False}),
+    ("LiftedWrongPremiseHost",
+     "CONSTANT d, j\nI == INSTANCE ImportImp WITH c <- d, k <- j\n"
+     "THEOREM WrongPremise == ASSUME H :: j # 0 PROVE j = 1 => d # 0 BY ONLY I!Imp, WrongPremise!H",
+     "", {"WrongPremise": False}),
+    ("NestedCitationHost",
+     "CONSTANT d\nH == INSTANCE ImportMid WITH e <- d\n"
+     "THEOREM Nested == ASSUME A :: d # 0 PROVE d # 0 BY ONLY H!K!T, Nested!A",
+     "", {"Nested": True}),
     # Instantiation alone yields no obligation.
     ("InstanceOnly", "CONSTANT d\nI == INSTANCE ImportLib WITH c <- d", "", {}),
 ]
@@ -168,7 +214,8 @@ def main():
         raise RuntimeError("review the instance theorem cases after the SANY revision changes")
     subprocess.run(
         [lake, "build", "--wfail",
-         "+Silmaril.Logic.Temporal.TLA.ProofFrontEnd.InstanceTheorems.Examples"],
+         "+Silmaril.Logic.Temporal.TLA.ProofFrontEnd.InstanceTheorems.Examples",
+         "+Silmaril.Logic.Temporal.TLA.ProofFrontEnd.InstanceCitations.Examples"],
         cwd=ROOT, check=True,
     )
     with tempfile.TemporaryDirectory(prefix="silmaril-tla-instance-theorems-") as temporary:
