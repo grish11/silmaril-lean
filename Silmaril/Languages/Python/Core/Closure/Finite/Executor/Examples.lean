@@ -589,4 +589,36 @@ private def moduleEntry : Core.Module.Dictionary.Entry :=
       (match reached.project.lookupGlobal typeGlobals "C" with | some (.int 13) => true | _ => false)
   | _ => false
 
+private def initRef : CodeRef := ⟨0, olderLayout⟩
+
+private def initRows : CodeRows := (∅ : CodeRows).insert initRef.key
+  ⟨olderLayout, { parameters := ⟨[.local 0], by decide⟩, body := .ret (.readGlobal "seed") }⟩
+
+private def moduleInitializer : State :=
+  let method : Class.Method callerLayout := ⟨"__init__", initRef, Fin.elim0⟩
+  let plan : Class.Plan callerLayout (Closure.Executor.Operand callerLayout) :=
+    ⟨"A", [], [("seed", .literal .none)], some (method, [])⟩
+  .running ⟨heap, frame⟩ (.defineClass output plan
+    (.storeGlobal "A" (.read output)
+      (.call output (.readGlobal "A") [] (.storeGlobal "C" (.read output) rest)))) []
+
+example (fuel : Nat) :
+    let reached := runPrefixWith initRows moduleClassGlobals .stock fuel moduleInitializer
+    (reached.1, reached.2.project) = Closure.Executor.runPrefixWith initRows.project
+      moduleClassGlobals .stock fuel moduleInitializer.project :=
+  runPrefixWith_project initRows moduleClassGlobals .stock fuel moduleInitializer
+
+#guard match runPrefixWith initRows moduleClassGlobals .stock 20 moduleInitializer with
+  | (_, .finished reached (.error (.raisedInstance (.message .typeError message)))) =>
+    let read := reached.project.lookupGlobal moduleClassGlobals
+    message == Core.Text.ofString "__init__() should return None, not 'int'" &&
+      reached.next == heap.next + 3 &&
+      (match read "A", read "C", reached.project.lookup ⟨heap.next + 1⟩ with
+        | some (.linkedClass cls), some (.int 13),
+            some (some (.linkedInstanceData instanceValue (some dictionary))) =>
+          cls.identity == instanceValue.classId && cls.attributes.lookup "seed" == some .none &&
+            reached.project.dictionaryEntries? dictionary == some []
+        | _, _, _ => false)
+  | _ => false
+
 end Silmaril.Languages.Python.Core.Closure.Finite.Executor

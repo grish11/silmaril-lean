@@ -20,7 +20,7 @@ PINS = {
     'testclasses9': '7492f493143c479e04adb23eb6405b4d1be6af8d23f8ab519e3b14e497a98abb',
     'testbools8': '7c7c858aff9404e9d49fbb471abcec1c5f13956a59f0efe41050f3c4e473e758',
 }
-NAMES = ['saved', 'A', 'alias', 'B', 'C', 'D', 'before', 'after', 'x', 'y']
+NAMES = ['saved', 'A', 'alias', 'B', 'C', 'D', 'M', 'before', 'after', 'x', 'y']
 
 LEAN = r'''
 open Core.Closure (ClassIdentity ClassHierarchy Heap RuntimeError ExceptionInstance Value)
@@ -59,6 +59,7 @@ private def snapshot (heap : Heap) (lookup : String → Option Value) (names : L
     | some (.linkedClass cls) => Json.mkObj [("id", toJson cls.identity.address), ("name", toJson cls.name),
         ("module", toJson (text cls.moduleName)), ("base", toJson (cls.base.map fun c => c.address)),
         ("hierarchy", cls.hierarchy.elim Json.null hierarchyView),
+        ("method", toJson (cls.method.map Prod.fst)),
         ("fields", Json.mkObj (cls.attributes.map fun (key, field) =>
           (key, match field with | .int n => toJson n | _ => toJson (reprStr field))))]
     | _ => Json.null
@@ -70,7 +71,8 @@ private def compareClass (label mode : String) (source : Source.Module) (names :
     | .error error => pure (Json.mkObj [("rejected", toJson (reprStr error))])
     | .ok compiled => do
       let base : Namespace := ⟨[], [("object", .stockObjectClass), ("exec", .builtin .exec),
-        ("int", .builtin .int), ("list", .builtin .list)]⟩
+        ("int", .builtin .int), ("list", .builtin .list), ("type", .stockTypeClass),
+        ("TypeError", .exceptionClass .typeError)]⟩
       let stock := Seeded.linkedClassSeed base (Core.Text.ofString "__main__")
       let space := if mode == "no_builder" then
           { stock with builtins := base.builtins }
@@ -107,7 +109,7 @@ private def compareClass (label mode : String) (source : Source.Module) (names :
 '''
 
 
-def oracle(source, mode):
+def oracle(source, mode, extra_cells=0):
     namespace = dict(vars(builtins))
     env = {'__builtins__': namespace, '__name__': '__main__'}
     if mode == 'no_builder':
@@ -136,9 +138,11 @@ def oracle(source, mode):
                 'base': None if multiple or value.__base__ is object else identity(value.__base__),
                 'hierarchy': {'bases': [identity(b) for b in value.__bases__], 'best': identity(value.__base__),
                               'tail': [identity(b) for b in value.__mro__[1:]]} if multiple else None,
-                'fields': {k: v for k, v in vars(value).items() if not k.startswith('__')}}
+                'method': next((k for k, v in vars(value).items() if type(v) is type(oracle)), None),
+                'fields': {k: v for k, v in vars(value).items()
+                           if not k.startswith('__') and type(v) is not type(oracle)}}
     bindings = {name: view(env.get(name)) for name in NAMES}
-    return dict(bindings=bindings, cells=len(ids), error=error)
+    return dict(bindings=bindings, cells=len(ids) + extra_cells, error=error)
 
 
 def main():
@@ -166,7 +170,69 @@ def main():
         'testclasses1_full': ('stock', pins['testclasses1']),
         'starred_list_display_excluded': ('reject:A', 'class A(*[object]): pass\n'),
         **{f'testclasses{i}': (f'reject:{name}', pins[f'testclasses{i}'])
-           for i, name in [(2, 'A'), (3, 'M2'), (7, 'A'), (8, 'A'), (9, 'A')]},
+           for i, name in [(2, 'A'), (3, 'M2'), (7, 'A'), (8, 'A')]},
+        'testclasses2_metaclass_prefix': ('cutoff', pins['testclasses2'].split('\n\n', 1)[0] + '\n'),
+        'testclasses9': ('stock', pins['testclasses9']),
+        'init_exact_error': ('stock', pins['testclasses9'].split('try:', 1)[0] + 'after = 13\nafter = A()\n'),
+        'method_late_global': ('stock', '''x = 17
+class A(object):
+  x = 4
+  def __init__(self): assert x == 29
+  y = x
+x = 29
+A()
+after = 7
+'''),
+        'method_no_class_fallback': ('stock', '''class A:
+  x = 4
+  def __init__(self): assert x == 4
+after = 13
+after = A()
+'''),
+        'initializer_effect_before_error': ('stock', '''before = 2
+after = 13
+class A:
+  def __init__(self):
+    global before
+    before = 7
+    return 5
+after = A()
+'''),
+        'separate_method_code_keys': ('stock', '''class A:
+  def __init__(self):
+    global before
+    before = 7
+class B:
+  def __init__(self):
+    global after
+    after = 9
+A()
+B()
+'''),
+        'method_overwritten': ('stock', '''class A:
+  def f(self): return 5
+  f = 13
+assert A.f == 13
+'''),
+        'method_class_failure_no_publish': ('stock', '''A = 13
+class A:
+  def f(self): return 7
+  y = missing
+'''),
+        'method_defaults_cutoff': ('reject:A', '''x = 17
+class A:
+  x = 4
+  def f(self, a=x, b=5): return a
+  x = 9
+'''),
+        'method_class_cell_cutoff': ('reject:A', 'class A:\n  def f(self): return __class__\n'),
+        'method_super_cell_cutoff': ('reject:A', 'class A:\n  def f(self): return super()\n'),
+        'method_nested_closure_cutoff': ('reject:A', '''class A:
+  def f(self):
+    x = 4
+    def inner(): return x
+    return inner
+'''),
         'live_namespace_and_identity': ('stock', '''before = 3
 __build_class__ = 16
 class A:
@@ -270,7 +336,12 @@ after = 7
     snippets, expected = [], {}
     for i, (label, (mode, source)) in enumerate(cases.items()):
         if not mode.startswith('reject:'):
-            expected[label] = oracle(source, mode)
+            # A reached instance uses two modeled cells (instance and dictionary).
+            extra_cells = 2 * int(label in {'testclasses9', 'init_exact_error', 'method_late_global',
+                                            'method_no_class_fallback', 'initializer_effect_before_error'})
+            if label == 'separate_method_code_keys':
+                extra_cells = 4
+            expected[label] = oracle(source, mode, extra_cells)
         else:
             # The full pins succeed in stock CPython; the class support here is deliberately narrower.
             env = {'__name__': '__main__'}
@@ -288,12 +359,19 @@ after = 7
         if cases[label][0].startswith('reject:'):
             name = cases[label][0].split(':')[1]
             assert f'.moduleClassProfile "{name}"' in observed.get('rejected', ''), (label, observed)
+        elif cases[label][0] == 'cutoff':
+            assert expected[label]['bindings']['M']['name'] == 'M', expected[label]
+            for runner in ('ordinary', 'seeded'):
+                residual = observed[runner]
+                assert residual['bindings']['M'] is None and residual['cells'] == 0, residual
+                assert isinstance(residual['error'], str) and 'unsupported' in residual['error'], residual
         elif cases[label][0] == 'exec':
             assert observed == expected[label] == {'exec_normal': True}, observed
         else:
             assert observed == {runner: expected[label] for runner in ('ordinary', 'seeded')}, (label, observed, expected[label])
-    count = sum(mode not in ('exec',) and not mode.startswith('reject:') for mode, _ in cases.values())
-    print(f'passed: {2 * count} Ordinary/Seeded observations, unchanged bounded exec, and six rejection cutoffs')
+    count = sum(mode in ('stock', 'no_name', 'no_builder') for mode, _ in cases.values())
+    cutoffs = sum(mode.startswith('reject:') or mode == 'cutoff' for mode, _ in cases.values())
+    print(f'passed: {2 * count} Ordinary/Seeded observations, unchanged bounded exec, and {cutoffs} cutoffs')
 
 
 if __name__ == '__main__':

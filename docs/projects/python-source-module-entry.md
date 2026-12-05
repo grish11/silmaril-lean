@@ -1516,12 +1516,44 @@ direct bases, selects `B` for layout, and has MRO `(C, B, int, A, object)`.
 Unchanged `testbools8.py` still runs with explicit stock seeds.
 `testclasses4.py` keeps its separate bounded `exec` path and obtains
 `__module__` from the supplied builtins mapping. Arbitrary iterables, custom
-`__mro_entries__`, methods, decorators, class mutation, and general
-descriptor access remain excluded.
+`__mro_entries__`, decorators, class mutation, and general descriptor
+access remain excluded.
 
 ```sh
 python3.13 -IB scripts/check-python-module-class.py /path/to/pinned/rigorous /tmp/module-class.json
 ```
+
+### A single method in a module class
+
+A class with no base expression, or one named `object` resolved at run
+time, can contain one undecorated ordinary method or `__init__`. Scalar
+class assignments before and after it still use the reached class
+namespace. The linker assigns the method an ordinary code reference;
+class construction creates its zero-capture function at the definition
+site. Calls use the existing function frame and linked initializer path.
+A name read by the method sees the current module globals and builtins,
+not the ordinary class namespace. A late class-body failure does not
+publish the class, and a scalar assignment can replace a method under
+the same non-reserved name.
+
+Only fixed positional parameters without defaults or annotations are
+admitted. CPython evaluates defaults from left to right in the class
+namespace at definition time, before later class assignments; using the
+module lookup there (or evaluating defaults in the eventual method
+frame) would be incorrect. This profile rejects those definitions; it
+also rejects nested scopes, captures, and references to `__class__` or
+`super` that could require an implicit class cell. There is no added
+metaclass, `__new__`, or descriptor dispatch.
+
+Unchanged `testclasses9.py` runs with a stock builder and `TypeError`
+binding. Its initializer returns an integer; the existing initializer
+check raises `TypeError: __init__() should return None, not 'int'`. The
+allocated instance and its dictionary survive in the modeled heap,
+without publishing the call's destination. `testclasses2.py` still
+requires `type` as a base and an explicit metaclass keyword;
+`testclasses3.py` requires a `type` subclass with metaclass hooks; and
+`testclasses7.py` and `testclasses8.py` require `int` subclasses whose
+`__new__` returns a non-instance and thereby skips `__init__`.
 
 ### Checked three-argument stock `type`
 
