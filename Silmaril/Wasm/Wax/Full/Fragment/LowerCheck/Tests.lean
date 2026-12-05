@@ -9,9 +9,9 @@ Every `tests/wax/valid` program in the common profile (`inProfileModule`) that t
 lowers and validates is checked end to end by `checkSourceLower`, which is proved sound
 (`checkSourceLower_sound`). These are instances, not a universal law.
 
-The last check records a known discrepancy in the full lowering (#7730): an `if` whose branches
-both `return` gets an empty block type, while upstream `wax` 0.3.0 and the fragment give
-`(result i32)`. When #7730 fixes it, the check fails (XPASS) and should be flipped.
+The last check is a regression for a discrepancy this check found in #7730: an `if` whose
+branches both `return` got an empty block type, while upstream `wax` 0.3.0 and the fragment give
+`(result i32)`. It was fixed in #7730 as merged (`f0cbbde6`).
 -/
 
 namespace Silmaril.Wasm.Wax.Full.Fragment.LowerCheckTests
@@ -109,8 +109,8 @@ fn arith(a: i64, b: i64) -> i64 {
 "###
 #guard checkSourceLower src_numeric
 
-/-- Known #7730 discrepancy (upstream `if-result-inference.t/both-diverge.wax`). -/
+/-- Regression: upstream `if-result-inference.t/both-diverge.wax`, fixed in #7730. -/
 def src_bothDiverge : String := "fn f(c: i32) -> i32 {\n    if c { return 1; } else { return 2; }\n}\n"
-#guard !checkSourceLower src_bothDiverge
+#guard checkSourceLower src_bothDiverge
 
 end Silmaril.Wasm.Wax.Full.Fragment.LowerCheckTests
