@@ -4,7 +4,7 @@ public import Silmaril.Proofs.Wasm.Wax.Full.Compile.Binary.Decode.Readback.Modul
 public import Silmaril.Wasm.Binary.Core.Readback.Thms
 public import Silmaril.Wasm.Wax.Full.Compile.Bridge.Encodes.Thms
 
-public section
+@[expose] public section
 
 /-! # Readback of the metadata the writer derives: import grouping, `target_features`,
 and the `name` section -/

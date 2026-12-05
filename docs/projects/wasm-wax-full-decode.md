@@ -347,18 +347,21 @@ The section framing above these payloads is proved by `splitModule_write`
 
 `Fits.module` (in `Readback.Defs`) collects the per-section bounds and `functions.length = code.length`. The section and body sizes come from writer success.
 
-**Metadata pieces (proved separately).** These are not yet composed into the module theorem:
-- **Hint offsets:** `exprOf_attachHints` and `detach_exprOf_attachHints` decode against the writer's own hint table.
-- **Import grouping:** `importEntries_flatMap`, `importEntries_groups`, `importEntries_encoding`, `importEntries_fits` and `rb_importEntries`. These need the groups to be non-empty and not to run past the imports.
-- **`target_features`:** `rb_targetFeatures`.
-- **`name`:** `readNameData_namePayload`. Whenever the writer succeeds, the reader reports no issues and returns `Norm.names`.
+**Module level with names, features and import groups (proved).** `decodeModule_outputBytes_meta` extends it to outputs without code metadata. If `outputBytes o = .ok b`, `Fits.module o.payload`, `o.metadata.code = []`, and every import group is non-empty (`groupSize g ≠ 0`) and the groups do not run past the imports (`(gs.map groupSize).sum ≤ imports.length`), then `decodeModule b = .ok d` with:
+- `d.output.payload = o.payload` with type names erased;
+- `d.output.metadata = Norm.metadata o` (sorted name maps, label names as the encoding writes them, the target features);
+- `d.output.encoding = Norm.encoding o.payload.imports.length o.encoding`;
+- empty `outside`, `normalized` and `extras`.
+
+The feature and name bounds come from writer success. The proof (`Proofs/…/Readback/ModuleMetadata.lean`) composes the import-grouping laws, `rb_targetFeatures` and `readNameData_namePayload` with the custom-section walk and `placementIssues` at the `target_features` and `name` positions.
+
+**Hint offsets (proved separately).** `exprOf_attachHints` and `detach_exprOf_attachHints` decode against the writer's own hint table. They are not yet composed into a module theorem.
 
 **Not proved yet:**
-- **The module theorem with metadata and import groups:**
-  - the custom-section walk;
-  - `placementIssues` at the writer's metadata positions;
-  - decoding the hint tables read back from `metadata.code.*` (offsets per function), and `HintTable.read`;
-  - the conclusion `d.output = norm o` with `Norm.metadata` and `Norm.encoding`.
+- **The module theorem with code metadata:**
+  - the writer's `metadata.code.*` sections, and the decoder's hint-section steps and `placementIssues` between the data count and code sections;
+  - `HintTable.read` on those sections: the table it builds per function is a permutation of the writer's hint entries (`HintTable.add` moves an offset to the end when a later section adds to it), while the `ReadsH` laws ask for the writer's order;
+  - `decodeBodies` with those tables (origin at the end of the locals), and `cmeta = Norm.code o.metadata.code`.
 - **Several `hinted` wrappers on one instruction:** not covered, since `attachHints` never produces them.
 
 **Hypotheses.** `Fits.instr` collects the writer's acceptance conditions:
