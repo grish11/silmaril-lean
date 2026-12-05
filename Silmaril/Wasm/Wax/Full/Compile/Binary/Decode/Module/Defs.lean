@@ -703,3 +703,60 @@ def writerFixpoint (b : ByteArray) : Bool :=
   | .error _ => false
 
 end Silmaril.Wasm.Wax.Full.Binary.Decode
+
+namespace Silmaril.Wasm.Wax.Full.Binary.Decode
+
+/-! ## The decoder's normal form of writer output
+
+What `decodeModule (outputBytes o)` returns for a well-formed output `o`, besides the
+payload (whose type names are erased, `Norm.recType` in `Readback.Defs`):
+
+* `Norm.names`: name maps sorted by index (the writer sorts them); label names dropped
+  when the encoding omits them.
+* `Norm.code`: per function, the hints whose record is not empty, sorted by ordinal,
+  with instruction frequencies as the byte written; entries sorted by function, and
+  those with neither hints nor a priority dropped.
+* `Norm.encoding`: the grouping the writer writes, made explicit for every import,
+  with `byModuleAndDesc n` (`n ≥ 2`) read as `byModule n`; all-single grouping is `[]`,
+  and `labelNames` is `true`.
+
+Target-validated metadata (T5's `checkMetadata`) has distinct ordinals and distinct
+functions; it does not require them sorted or entries non-empty, which is what
+`Norm.code` adds. -/
+
+def sortByIdx {α : Type} (l : List (Nat × α)) : List (Nat × α) := l.mergeSort fun a b => a.1 ≤ b.1
+
+def Norm.names (n : Target.Names) (labels : Bool) : Target.Names :=
+  { module := n.module, functions := sortByIdx n.functions,
+    locals := sortByIdx (n.locals.map fun (i, m) => (i, sortByIdx m)),
+    labels := if labels then sortByIdx (n.labels.map fun (i, m) => (i, sortByIdx m)) else [],
+    types := sortByIdx n.types, fields := sortByIdx (n.fields.map fun (i, m) => (i, sortByIdx m)),
+    tags := sortByIdx n.tags, globals := sortByIdx n.globals, tables := sortByIdx n.tables,
+    memories := sortByIdx n.memories, data := sortByIdx n.data, elem := sortByIdx n.elem }
+
+def Norm.hints (h : Target.Hints Nat) : Target.Hints Nat :=
+  { h with freq := h.freq.map (· % 256) }
+
+def Norm.code (c : List (Nat × Target.CodeMetadata)) : List (Nat × Target.CodeMetadata) :=
+  sortByIdx (c.filterMap fun (k, cm) =>
+    let hs := sortByIdx ((cm.hints.filter fun (_, h) => h != {}).map fun (o, h) => (o, Norm.hints h))
+    if hs.isEmpty && cm.priority.isNone then none else some (k, { cm with hints := hs }))
+
+def Norm.groups (n : Nat) : List Target.ImportGroup → List Target.ImportGroup
+  | [] => List.replicate n .single
+  | g :: gs =>
+    let (k, g') := match g with
+      | .single => (1, Target.ImportGroup.single)
+      | .byModule k => (k, .byModule k)
+      | .byModuleAndDesc k => (k, if k = 1 then .byModuleAndDesc 1 else .byModule k)
+    g' :: Norm.groups (n - k) gs
+
+def Norm.encoding (imports : Nat) (e : Target.Encoding) : Target.Encoding :=
+  let gs := Norm.groups imports e.importGroups
+  { importGroups := if gs.all (· == .single) then [] else gs, labelNames := true }
+
+def Norm.metadata (o : Target.Output) : Target.Metadata :=
+  { names := Norm.names o.metadata.names o.encoding.labelNames,
+    targetFeatures := o.metadata.targetFeatures, code := Norm.code o.metadata.code }
+
+end Silmaril.Wasm.Wax.Full.Binary.Decode
