@@ -314,10 +314,6 @@ def elabFuncWith (cfg : Config) (params : List (Option Ident × ValType)) (resul
     | _ => pure none
   let ((body', stack, reach), _) ← withLabel (label.map (·.desc)) (some rets.toArray) do
     (mkHooks cfg).elabSeqAt single body
-  -- With owner replay, a run that is not lowered only supplies the branches it owns; a
-  -- forced run (upstream's Phase B, an inconsistent path) may end with any stack, as
-  -- upstream types it, so the end of its body is not checked.
-  if cfg.replay.isSome && !(← read).replayFinal then return body'
   if reach then
     unless stack.size == results.length do
       fail loc s!"the body leaves {stack.size} values, the function returns {results.length}"
@@ -340,6 +336,24 @@ where
     i.info.cells.isEmpty && match i.desc with
       | .block _ t _ | .loop _ t _ | .if_ _ t _ _ _ => t.params.isEmpty && t.results.isEmpty
       | _ => false
+
+/-- Owner replay's elaboration of a body by a run that is not lowered (`Config.replay`):
+`elabFuncWith` without its end-of-body check. Such a run only supplies the branches it
+owns; a forced run (upstream's Phase B, an inconsistent path) may end with any stack, as
+upstream types it. `elabFuncWith` itself is unchanged, and the lowered run uses it. -/
+def elabFuncPartial (cfg : Config) (params : List (Option Ident × ValType)) (results : List ValType)
+    (body : List (Instr Loc)) (loc : Loc) (label : Option Label := none) :
+    ElabM (List TypedInstr) := withScope do
+  for (n, t) in params do
+    if let some n := n then bindLocal n.desc (← fresh (.valtype (← resolveValType n.loc t))) n.loc
+  let rets ← results.mapM fun r => do fresh (.valtype (← resolveValType loc r))
+  modify fun s => { s with returns := rets.toArray }
+  let single ← match results with
+    | [r] => some <$> resolveValType loc r
+    | _ => pure none
+  let ((body', _, _), _) ← withLabel (label.map (·.desc)) (some rets.toArray) do
+    (mkHooks cfg).elabSeqAt single body
+  return body'
 
 /-- Run an elaboration from an empty function state. -/
 def run {α : Type} (env : ModuleEnv) (k : ElabM α) : Except Diag (α × Store) :=

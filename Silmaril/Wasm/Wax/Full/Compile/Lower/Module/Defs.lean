@@ -609,7 +609,9 @@ partial def lowerFields (C : FieldCtx) (fields : List (Located (ModuleField Loc)
               for (r, e) in envs do
                 let now ← get
                 set { entry with store := now.store, replayed := now.replayed, unfilled := now.unfilled }
-                let b ← withReader (fun _ => e) (elabFuncWith cfgR params s.results body f.loc label)
+                let b ← withReader (fun _ => e) <|
+                  if r == C.run then elabFuncWith cfgR params s.results body f.loc label
+                  else elabFuncPartial cfgR params s.results body f.loc label
                 if r == C.run then result := b
               pure result)
         | none => liftDiag (Elab.run st.env (elabFuncWith C.cfg params s.results body f.loc label))

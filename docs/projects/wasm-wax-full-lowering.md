@@ -770,8 +770,9 @@ The full compiler does the same for module-level and statement-level conditional
 
   `Pipeline.Tests` pins all three by driving `Lower.lowerModule` with broken owner
   scopes. A run that is not lowered may end its body with any stack, as Phase B's forced
-  runs (inconsistent paths) do upstream, so its end of body is not checked. The lowered
-  run's is.
+  runs (inconsistent paths) do upstream, so its end of body is not checked: it is elaborated by
+  `elabFuncPartial`, while the lowered run uses `elabFuncWith` itself, unchanged (a
+  Fragment-lane proof, `FragmentLowerScalarEntry`, unfolds it).
 
   Against `wax` v0.3.0, the type-divergence fixtures, unsupported before, are accepted
   with upstream's tokens in order and compared per assignment:
