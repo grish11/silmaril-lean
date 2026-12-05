@@ -266,6 +266,18 @@ theorem emitsH_hinted (h : Hints Nat) {j : BInstr} {bs : List UInt8} {E : List (
     modifyGet, MonadStateOf.modifyGet, StateT.modifyGet, pure, Except.bind, Except.pure]
   rw [this]; simp
 
+/-- The entries of a hint table at strictly increasing offsets. -/
+@[expose] def OffSorted (E : List (Nat × Hints Nat)) : Prop := E.Pairwise fun a b => a.1 < b.1
+
+theorem offSorted_shiftH (q : Nat) {E : List (Nat × Hints Nat)} (h : OffSorted E) :
+    OffSorted (shiftH q E) := by
+  simp only [OffSorted, shiftH, List.pairwise_map]
+  exact h.imp fun h => by omega
+
+theorem offSorted_append {A B : List (Nat × Hints Nat)} (hA : OffSorted A) (hB : OffSorted B)
+    (h : ∀ a ∈ A, ∀ b ∈ B, a.1 < b.1) : OffSorted (A ++ B) :=
+  List.pairwise_append.mpr ⟨hA, hB, h⟩
+
 /-! ## Readback judgements with hints -/
 
 /-- The optional `hinted` wrapper of an instruction. -/
@@ -282,7 +294,7 @@ entries `E` (moved to `p`), `instr` reads the instruction back, wrappers include
 marks the offsets of `E` as matched. -/
 @[expose] def InstrRBH (i : BInstr) : Prop :=
   ∃ b bs E, EmitsH (Binary.instr i) (b :: bs) E ∧ isTerminator b.toNat = false ∧
-    (∀ e ∈ E, e.1 < bs.length + 1) ∧
+    (∀ e ∈ E, e.1 < bs.length + 1) ∧ OffSorted E ∧
     ∀ fuel, 3 * (bs.length + 1) < fuel → ∀ (H : Array (Nat × Hints Nat)) (p : Nat),
       window H.toList p (p + (bs.length + 1)) = shiftH p E →
       ReadsH H p (instr fuel) (b :: bs) i (E.map fun e => p + e.1)
@@ -292,7 +304,7 @@ table holds at the instruction's start. The hints `E` of `j`'s own bytes lie aft
 start. -/
 @[expose] def CoreRB (j : BInstr) : Prop :=
   ∃ b bs E, EmitsH (Binary.instr j) (b :: bs) E ∧ isTerminator b.toNat = false ∧
-    (∀ e ∈ E, 0 < e.1 ∧ e.1 < bs.length + 1) ∧
+    (∀ e ∈ E, 0 < e.1 ∧ e.1 < bs.length + 1) ∧ OffSorted E ∧
     ∀ fuel, 3 * (bs.length + 1) < fuel → ∀ (w : Option (Hints Nat))
       (H : Array (Nat × Hints Nat)) (p : Nat),
       window H.toList p (p + (bs.length + 1)) = shiftH p (entryOpt w ++ E) →
@@ -317,26 +329,28 @@ theorem ms_entry (w : Option (Hints Nat)) (p : Nat) (M : List Nat) :
   cases w <;> simp [entryOpt]
 
 theorem instrRBH_of_core {j : BInstr} (h : CoreRB j) : InstrRBH j := by
-  obtain ⟨b, bs, E, e, hb, hE, rd⟩ := h
-  refine ⟨b, bs, E, e, hb, fun x hx => (hE x hx).2, fun fuel hf H p hw => ?_⟩
+  obtain ⟨b, bs, E, e, hb, hE, hS, rd⟩ := h
+  refine ⟨b, bs, E, e, hb, fun x hx => (hE x hx).2, hS, fun fuel hf H p hw => ?_⟩
   simpa [wrapOpt, entryOpt] using rd fuel hf none H p (by simpa [entryOpt] using hw)
 
 theorem instrRBH_hinted {j : BInstr} (h : Hints Nat) (hj : CoreRB j) :
     InstrRBH (.hinted h j) := by
-  obtain ⟨b, bs, E, e, hb, hE, rd⟩ := hj
-  refine ⟨b, bs, (0, h) :: E, emitsH_hinted h e, hb, ?_, fun fuel hf H p hw => ?_⟩
+  obtain ⟨b, bs, E, e, hb, hE, hS, rd⟩ := hj
+  refine ⟨b, bs, (0, h) :: E, emitsH_hinted h e, hb, ?_, ?_, fun fuel hf H p hw => ?_⟩
   · intro x hx
     simp only [List.mem_cons] at hx
     rcases hx with rfl | hx
     · simp
     · exact (hE x hx).2
+  · exact List.pairwise_cons.mpr ⟨fun x hx => (hE x hx).1, hS⟩
   · simpa [wrapOpt, entryOpt] using rd fuel hf (some h) H p (by simpa [entryOpt] using hw)
 
 /-! ## Leaves -/
 
 theorem coreRB_leaf {j : BInstr} (h : LeafRB j) : CoreRB j := by
   obtain ⟨op, imm, he, ⟨h2, h3, h4, h6, h1f, ht⟩, hr⟩ := h
-  refine ⟨op, imm, [], emitsH_of_emits he, ht, by simp, fun fuel hf w H p hw => ?_⟩
+  refine ⟨op, imm, [], emitsH_of_emits he, ht, by simp, List.Pairwise.nil,
+    fun fuel hf w H p hw => ?_⟩
   obtain ⟨k, rfl⟩ : ∃ k, fuel = k + 1 := ⟨fuel - 1, by omega⟩
   have hpk := pick_entry (E := []) (by simp) (by omega) hw
   unfold instr
@@ -355,26 +369,29 @@ theorem coreRB_leaf {j : BInstr} (h : LeafRB j) : CoreRB j := by
 /-- Instruction sequences with hints, followed by a terminator other than `delegate`. -/
 theorem rbh_seq (l : List BInstr) (h : ∀ i ∈ l, InstrRBH i) (t : UInt8)
     (ht : isTerminator t.toNat = true) (h18 : t.toNat ≠ 0x18) :
-    ∃ bs E, EmitsH (Binary.instrs l) bs E ∧ (∀ e ∈ E, e.1 < bs.length) ∧
+    ∃ bs E, EmitsH (Binary.instrs l) bs E ∧ (∀ e ∈ E, e.1 < bs.length) ∧ OffSorted E ∧
       ∀ fuel, 3 * (bs.length + 1) < fuel → ∀ (H : Array (Nat × Hints Nat)) (p : Nat),
         window H.toList p (p + bs.length) = shiftH p E →
         ReadsH H p (seq fuel) (bs ++ [t]) (l, t.toNat) (E.map fun e => p + e.1) := by
   induction l with
   | nil =>
     refine ⟨[], [], emitsH_of_emits (by simpa [Binary.instrs] using emits_pure), by simp,
-      fun fuel hf H p _ => ?_⟩
+      List.Pairwise.nil, fun fuel hf H p _ => ?_⟩
     obtain ⟨k, rfl⟩ : ∃ k, fuel = k + 1 := ⟨fuel - 1, by omega⟩
     simpa using readsH_of_reads H p (reads_seq_nil k t ht h18)
   | cons i is ih =>
-    obtain ⟨b, bs, E₁, e, hb, hE₁, rd⟩ := h i List.mem_cons_self
-    obtain ⟨bs', E₂, e', hE₂, rd'⟩ := ih fun j hj => h j (List.mem_cons_of_mem _ hj)
-    refine ⟨b :: bs ++ bs', E₁ ++ shiftH (bs.length + 1) E₂, ?_, ?_, fun fuel hf H p hw => ?_⟩
+    obtain ⟨b, bs, E₁, e, hb, hE₁, hS₁, rd⟩ := h i List.mem_cons_self
+    obtain ⟨bs', E₂, e', hE₂, hS₂, rd'⟩ := ih fun j hj => h j (List.mem_cons_of_mem _ hj)
+    refine ⟨b :: bs ++ bs', E₁ ++ shiftH (bs.length + 1) E₂, ?_, ?_, ?_,
+      fun fuel hf H p hw => ?_⟩
     · simpa [Binary.instrs] using emitsH_seq e e'
     · intro x hx
       simp only [List.mem_append] at hx
       rcases hx with hx | hx
       · have := hE₁ x hx; simp; omega
       · obtain ⟨y, hy, rfl⟩ := mem_shiftH hx; have := hE₂ y hy; simp; omega
+    · exact offSorted_append hS₁ (offSorted_shiftH _ hS₂) fun a ha c hc => by
+        obtain ⟨y, hy, rfl⟩ := mem_shiftH hc; have := hE₁ a ha; simp; omega
     · obtain ⟨k, rfl⟩ : ∃ k, fuel = k + 1 := ⟨fuel - 1, by omega⟩
       simp only [List.length_append, List.length_cons] at hf hw
       have hw₁ : window H.toList p (p + (bs.length + 1)) = shiftH p E₁ := by
@@ -402,9 +419,9 @@ theorem rbh_seq (l : List BInstr) (h : ∀ i ∈ l, InstrRBH i) (t : UInt8)
 theorem coreRB_block (ty : Option (BlockType Spelling.binary)) (b : List BInstr)
     (hty : Fits.blockType ty) (hb : ∀ i ∈ b, InstrRBH i) : CoreRB (.block () ty b) := by
   obtain ⟨bt, et, rt⟩ := rb_blockType_reads ty hty
-  obtain ⟨bb, E, eb, hE, rb⟩ := rbh_seq b hb 0x0B rfl (by decide)
+  obtain ⟨bb, E, eb, hE, hS, rb⟩ := rbh_seq b hb 0x0B rfl (by decide)
   refine ⟨0x02, bt ++ (bb ++ [0x0B]), shiftH (1 + bt.length) E, ?_, rfl, ?_,
-    fun fuel hf w H p hw => ?_⟩
+    offSorted_shiftH _ hS, fun fuel hf w H p hw => ?_⟩
   · have := emitsH_seq (emitsH_of_emits (emits_byte 0x02)) (emitsH_seq (emitsH_of_emits et)
       (emitsH_seq eb (emitsH_of_emits (emits_byte 0x0B))))
     simpa [Binary.instr] using this
@@ -437,9 +454,9 @@ theorem coreRB_block (ty : Option (BlockType Spelling.binary)) (b : List BInstr)
 theorem coreRB_loop (ty : Option (BlockType Spelling.binary)) (b : List BInstr)
     (hty : Fits.blockType ty) (hb : ∀ i ∈ b, InstrRBH i) : CoreRB (.loop () ty b) := by
   obtain ⟨bt, et, rt⟩ := rb_blockType_reads ty hty
-  obtain ⟨bb, E, eb, hE, rb⟩ := rbh_seq b hb 0x0B rfl (by decide)
+  obtain ⟨bb, E, eb, hE, hS, rb⟩ := rbh_seq b hb 0x0B rfl (by decide)
   refine ⟨0x03, bt ++ (bb ++ [0x0B]), shiftH (1 + bt.length) E, ?_, rfl, ?_,
-    fun fuel hf w H p hw => ?_⟩
+    offSorted_shiftH _ hS, fun fuel hf w H p hw => ?_⟩
   · have := emitsH_seq (emitsH_of_emits (emits_byte 0x03)) (emitsH_seq (emitsH_of_emits et)
       (emitsH_seq eb (emitsH_of_emits (emits_byte 0x0B))))
     simpa [Binary.instr] using this
@@ -478,9 +495,9 @@ theorem coreRB_if (ty : Option (BlockType Spelling.binary)) (t e : List BInstr)
   obtain ⟨bt, et, rt⟩ := rb_blockType_reads ty hty
   cases e with
   | nil =>
-    obtain ⟨tb, Et, etb, hEt, rtb⟩ := rbh_seq t ht 0x0B rfl (by decide)
+    obtain ⟨tb, Et, etb, hEt, hSt, rtb⟩ := rbh_seq t ht 0x0B rfl (by decide)
     refine ⟨0x04, bt ++ (tb ++ [0x0B]), shiftH (1 + bt.length) Et, ?_, rfl, ?_,
-      fun fuel hf w H p hw => ?_⟩
+      offSorted_shiftH _ hSt, fun fuel hf w H p hw => ?_⟩
     · have := emitsH_seq (emitsH_of_emits (emits_byte 0x04)) (emitsH_seq (emitsH_of_emits et)
         (emitsH_seq etb (emitsH_of_emits (emits_byte 0x0B))))
       simpa [Binary.instr] using this
@@ -511,10 +528,13 @@ theorem coreRB_if (ty : Option (BlockType Spelling.binary)) (t e : List BInstr)
       simp only [UInt8.reduceToNat, Nat.reduceEqDiff, ↓reduceIte]
       exact readsH_bindAt (readsH_pure H _ _) (readsH_pure H _ _) rfl
   | cons x xs =>
-    obtain ⟨tb, Et, etb, hEt, rtb⟩ := rbh_seq t ht 0x05 rfl (by decide)
-    obtain ⟨eb, Ee, eeb, hEe, reb⟩ := rbh_seq (x :: xs) he 0x0B rfl (by decide)
+    obtain ⟨tb, Et, etb, hEt, hSt, rtb⟩ := rbh_seq t ht 0x05 rfl (by decide)
+    obtain ⟨eb, Ee, eeb, hEe, hSe, reb⟩ := rbh_seq (x :: xs) he 0x0B rfl (by decide)
     refine ⟨0x04, bt ++ ((tb ++ [0x05]) ++ (eb ++ [0x0B])),
       shiftH (1 + bt.length) Et ++ shiftH (1 + (bt.length + (tb.length + 1))) Ee, ?_, rfl, ?_,
+      offSorted_append (offSorted_shiftH _ hSt) (offSorted_shiftH _ hSe) fun a ha c hc => by
+        obtain ⟨y, hy, rfl⟩ := mem_shiftH ha; obtain ⟨z, hz, rfl⟩ := mem_shiftH hc
+        have := hEt y hy; simp; omega,
       fun fuel hf w H p hw => ?_⟩
     · have := emitsH_seq (emitsH_of_emits (emits_byte 0x04)) (emitsH_seq (emitsH_of_emits et)
         (emitsH_seq etb (emitsH_seq (emitsH_seq (emitsH_of_emits (emits_byte 0x05)) eeb)
@@ -586,9 +606,9 @@ theorem coreRB_tryTable (ty : Option (BlockType Spelling.binary))
   obtain ⟨bc, ec, rc⟩ := rb_vec Binary.catchClause catchClause id cs "catch clause" hl
     fun c hc => rb_catchClause c (hcs c hc)
   simp only [List.map_id] at rc
-  obtain ⟨bb, E, eb, hE, rb⟩ := rbh_seq b hb 0x0B rfl (by decide)
+  obtain ⟨bb, E, eb, hE, hS, rb⟩ := rbh_seq b hb 0x0B rfl (by decide)
   refine ⟨0x1F, bt ++ (bc ++ (bb ++ [0x0B])), shiftH (1 + (bt.length + bc.length)) E, ?_, rfl,
-    ?_, fun fuel hf w H p hw => ?_⟩
+    ?_, offSorted_shiftH _ hS, fun fuel hf w H p hw => ?_⟩
   · have := emitsH_seq (emitsH_of_emits (emits_byte 0x1F)) (emitsH_seq (emitsH_of_emits et)
       (emitsH_seq (emitsH_of_emits ec) (emitsH_seq eb (emitsH_of_emits (emits_byte 0x0B)))))
     simpa [Binary.instr] using this
@@ -629,7 +649,7 @@ theorem rbh_handlers (ca : Option (List BInstr))
     ∀ (cs : List (Nat × List BInstr)), (∀ q ∈ cs, q.1 < 2 ^ 32 ∧ ∀ i ∈ q.2, InstrRBH i) →
     ∃ t hb E, EmitsH (do Binary.catches cs; tryTail ca) (t :: hb) E ∧
       isTerminator t.toNat = true ∧ t.toNat ≠ 0x18 ∧
-      (∀ e ∈ E, 0 < e.1 ∧ e.1 < hb.length + 1) ∧
+      (∀ e ∈ E, 0 < e.1 ∧ e.1 < hb.length + 1) ∧ OffSorted E ∧
       ∀ fuel, 3 * (hb.length + 1) < fuel → ∀ (H : Array (Nat × Hints Nat)) (p : Nat),
         window H.toList (p + 1) (p + 1 + hb.length) = shiftH p E →
         ReadsH H (p + 1) (handlers fuel t.toNat) hb (cs, ca) (E.map fun e => p + e.1)
@@ -638,14 +658,16 @@ theorem rbh_handlers (ca : Option (List BInstr))
     | none =>
       have e0 : Emits (do Binary.catches []; tryTail none) [(0x0B : Nat).toUInt8] := by
         simpa [Binary.catches, tryTail] using emits_byte 0x0B
-      refine ⟨0x0B, [], [], emitsH_of_emits e0, rfl, by decide, by simp, fun fuel hf H p _ => ?_⟩
+      refine ⟨0x0B, [], [], emitsH_of_emits e0, rfl, by decide, by simp, List.Pairwise.nil,
+        fun fuel hf H p _ => ?_⟩
       obtain ⟨k, rfl⟩ : ∃ k, fuel = k + 1 := ⟨fuel - 1, by omega⟩
       unfold handlers
       simpa using readsH_pure H (p + 1)
         (([] : List (Nat × List BInstr)), (none : Option (List BInstr)))
     | some b =>
-      obtain ⟨bb, Eb, eb, hEb, rb⟩ := rbh_seq b (hca b rfl) 0x0B rfl (by decide)
-      refine ⟨0x19, bb ++ [0x0B], shiftH 1 Eb, ?_, rfl, by decide, ?_, fun fuel hf H p hw => ?_⟩
+      obtain ⟨bb, Eb, eb, hEb, hSb, rb⟩ := rbh_seq b (hca b rfl) 0x0B rfl (by decide)
+      refine ⟨0x19, bb ++ [0x0B], shiftH 1 Eb, ?_, rfl, by decide, ?_, offSorted_shiftH _ hSb,
+        fun fuel hf H p hw => ?_⟩
       · have := emitsH_seq (emitsH_of_emits (emits_byte 0x19)) (emitsH_seq eb
           (emitsH_of_emits (emits_byte 0x0B)))
         simpa [Binary.catches, tryTail] using this
@@ -663,12 +685,16 @@ theorem rbh_handlers (ca : Option (List BInstr))
           (by simp [shiftH, Nat.add_assoc])
   | (tag, b) :: cs, h => by
     obtain ⟨htag, hb⟩ := h (tag, b) List.mem_cons_self
-    obtain ⟨t', hb', E', e', ht', h18', hE', r'⟩ :=
+    obtain ⟨t', hb', E', e', ht', h18', hE', hS', r'⟩ :=
       rbh_handlers ca hca cs fun q hq => h q (List.mem_cons_of_mem _ hq)
-    obtain ⟨bb, Eb, eb, hEb, rb⟩ := rbh_seq b hb t' ht' h18'
+    obtain ⟨bb, Eb, eb, hEb, hSb, rb⟩ := rbh_seq b hb t' ht' h18'
     refine ⟨0x07, uleb tag ++ (bb ++ t' :: hb'),
       shiftH (1 + (uleb tag).length) Eb ++ shiftH (1 + ((uleb tag).length + bb.length)) E', ?_,
-      rfl, by decide, ?_, fun fuel hf H p hw => ?_⟩
+      rfl, by decide, ?_,
+      offSorted_append (offSorted_shiftH _ hSb) (offSorted_shiftH _ hS') fun a ha c hc => by
+        obtain ⟨y, hy, rfl⟩ := mem_shiftH ha; obtain ⟨z, hz, rfl⟩ := mem_shiftH hc
+        have := hEb y hy; have := hE' z hz; simp; omega,
+      fun fuel hf H p hw => ?_⟩
     · have := emitsH_seq (emitsH_of_emits (emits_byte 0x07)) (emitsH_seq
         (emitsH_of_emits (emits_u32 "tag index" htag)) (emitsH_seq eb e'))
       simpa [Binary.catches] using this
@@ -710,10 +736,13 @@ theorem coreRB_try (ty : Option (BlockType Spelling.binary)) (b : List BInstr)
     (hb : ∀ i ∈ b, InstrRBH i) (hcs : ∀ q ∈ cs, q.1 < 2 ^ 32 ∧ ∀ i ∈ q.2, InstrRBH i)
     (hca : ∀ c, ca = some c → ∀ i ∈ c, InstrRBH i) : CoreRB (.try () ty b cs ca) := by
   obtain ⟨bt, et, rt⟩ := rb_blockType_reads ty hty
-  obtain ⟨t, hh, Eh, eh, ht, h18, hEh, rh⟩ := rbh_handlers ca hca cs hcs
-  obtain ⟨bb, Eb, eb, hEb, rb⟩ := rbh_seq b hb t ht h18
+  obtain ⟨t, hh, Eh, eh, ht, h18, hEh, hSh, rh⟩ := rbh_handlers ca hca cs hcs
+  obtain ⟨bb, Eb, eb, hEb, hSb, rb⟩ := rbh_seq b hb t ht h18
   refine ⟨0x06, bt ++ ((bb ++ [t]) ++ hh),
     shiftH (1 + bt.length) Eb ++ shiftH (1 + (bt.length + bb.length)) Eh, ?_, rfl, ?_,
+    offSorted_append (offSorted_shiftH _ hSb) (offSorted_shiftH _ hSh) fun a ha c hc => by
+      obtain ⟨y, hy, rfl⟩ := mem_shiftH ha; obtain ⟨z, hz, rfl⟩ := mem_shiftH hc
+      have := hEb y hy; have := hEh z hz; simp; omega,
     fun fuel hf w H p hw => ?_⟩
   · have := emitsH_seq (emitsH_of_emits (emits_byte 0x06)) (emitsH_seq (emitsH_of_emits et)
       (emitsH_seq eb eh))
@@ -803,12 +832,12 @@ end
 /-- An expression of the hinted fragment: the writer's bytes and hint table are read back by
 `expr`, which matches the offset of every hint. -/
 theorem rbh_expr (e : List BInstr) (hf : HFits.instrs e) :
-    ∃ bs E, EmitsH (Binary.expr e) bs E ∧ (∀ x ∈ E, x.1 < bs.length) ∧
+    ∃ bs E, EmitsH (Binary.expr e) bs E ∧ (∀ x ∈ E, x.1 < bs.length) ∧ OffSorted E ∧
       ∀ (H : Array (Nat × Hints Nat)) (p : Nat), window H.toList p (p + bs.length) = shiftH p E →
         ReadsH H p expr bs e (E.map fun x => p + x.1) := by
-  obtain ⟨b, E, eb, hE, rb⟩ := rbh_seq e (rbh_instrs hf) 0x0B rfl (by decide)
+  obtain ⟨b, E, eb, hE, hS, rb⟩ := rbh_seq e (rbh_instrs hf) 0x0B rfl (by decide)
   refine ⟨b ++ [0x0B], E, by simpa [Binary.expr] using emitsH_seq eb (emitsH_of_emits
-    (emits_byte 0x0B)), fun x hx => by have := hE x hx; simp; omega, fun H p hw => ?_⟩
+    (emits_byte 0x0B)), fun x hx => by have := hE x hx; simp; omega, hS, fun H p hw => ?_⟩
   have hw' : window H.toList p (p + b.length) = shiftH p E := by
     rw [window_sub hw (Nat.le_refl _) (by simp), window_shiftH_in hE (Nat.le_refl _)
       (Nat.le_refl _)]
@@ -871,7 +900,7 @@ theorem exprOf_expr_hints_agree (e : List BInstr) (hf : HFits.instrs e) {o : Out
     (h : (Binary.expr e).run {} = .ok ((), o)) (k : Nat) {H : Array (Nat × Hints Nat)}
     (hH : ∀ off, pick off H.toList = pick off (shiftH k o.hints.toList)) :
     exprOf ⟨o.bytes⟩ H k = .ok e := by
-  obtain ⟨bs, E, eb, hE, rb⟩ := rbh_expr e hf
+  obtain ⟨bs, E, eb, hE, -, rb⟩ := rbh_expr e hf
   have ho := eb {}
   rw [h] at ho
   cases ho
@@ -898,6 +927,18 @@ hint table: `exprOf` rebuilds every `hinted` node and leaves no hint unmatched. 
 theorem exprOf_expr_hints (e : List BInstr) (hf : HFits.instrs e) {o : Out}
     (h : (Binary.expr e).run {} = .ok ((), o)) : exprOf ⟨o.bytes⟩ o.hints = .ok e :=
   exprOf_expr_hints_agree e hf h 0 (fun _ => by simp)
+
+/-- The writer's hint table for an expression of the hinted fragment has strictly
+increasing offsets, all inside the expression's bytes. -/
+theorem expr_hints_sorted (e : List BInstr) (hf : HFits.instrs e) {o : Out}
+    (h : (Binary.expr e).run {} = .ok ((), o)) :
+    OffSorted o.hints.toList ∧ ∀ x ∈ o.hints.toList, x.1 < o.bytes.size := by
+  obtain ⟨bs, E, eb, hE, hS, -⟩ := rbh_expr e hf
+  have ho := eb {}
+  rw [h] at ho
+  cases ho
+  simp only [List.size_toArray, List.length_nil, shiftH_zero, Array.empty_append] at *
+  exact ⟨by simpa using hS, by simpa using hE⟩
 
 /-- Permuting a table whose offsets are distinct leaves every `pick` unchanged. -/
 theorem pick_perm {L L' : List (Nat × Hints Nat)} (hp : L.Perm L') (hd : (L.map (·.1)).Nodup)
@@ -1116,5 +1157,13 @@ theorem detach_exprOf_attachHints {hs : List (Nat × Hints Nat)} (hs_s : HintsSo
     (ho : (Binary.expr b').run {} = .ok ((), o)) :
     ∃ d, exprOf ⟨o.bytes⟩ o.hints = .ok d ∧ detachHints d = (b, hs) :=
   ⟨b', exprOf_attachHints hb h ho, detach_attach hs_s (fits_hintFree_list b hb) h⟩
+
+/-- The writer's hint table for a body with hints attached by ordinal has strictly
+increasing offsets, all inside the body's bytes. -/
+theorem attachHints_hints_sorted {hs : List (Nat × Hints Nat)} {b b' : List BInstr}
+    (hb : Fits.instrs b) (h : attachHints hs b = .ok b') {o : Out}
+    (ho : (Binary.expr b').run {} = .ok ((), o)) :
+    OffSorted o.hints.toList ∧ ∀ x ∈ o.hints.toList, x.1 < o.bytes.size :=
+  expr_hints_sorted b' (hfits_attachHints hb h) ho
 
 end Silmaril.Proofs.Wasm.Wax.Full.Compile.Binary.Decode
