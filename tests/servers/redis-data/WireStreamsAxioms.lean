@@ -64,6 +64,10 @@ open Silmaril.Servers.Redis
 #print axioms WireExec.Streams.noMkstreamOccurrences
 #print axioms WireExec.Streams.noMkstreamPostAndBareOccurrences
 #print axioms WireExec.Streams.fifoOccurrences
+#print axioms WireExec.Streams.generatedUnbatchedReplay
+#print axioms WireExec.Streams.generatedExecReplay
+#print axioms WireExec.Streams.generatedFifoOrigins
+#print axioms WireExec.Streams.generatedOccurrences
 #print axioms WireExec.Streams.rejectionBoundaries
 #print axioms WireExec.Streams.framingAndExecRejection
 #print axioms WireExec.Streams.excludedRoutes
