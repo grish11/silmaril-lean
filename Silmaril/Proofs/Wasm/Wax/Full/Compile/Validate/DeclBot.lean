@@ -1478,6 +1478,7 @@ theorem fragF3_of_noHint (i : BInstr) (h : ∀ j ∈ i.preorder, isHintedNode j 
       fragF3C_of_noHint cs (fun j hj => h j (by simp [Instr.preorder, hj]))⟩,
       fragF3O_of_noHint ca (fun j hj => h j (by simp [Instr.preorder, hj]))⟩
   case hinted hs j => simp [Instr.preorder, isHintedNode] at h
+  case ifAnnotation c _ _ => exact (c : Empty).elim
   all_goals rfl
 
 theorem fragF3L_of_noHint (is : List BInstr) (h : ∀ j ∈ preorderList is, isHintedNode j = false) :

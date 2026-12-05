@@ -451,6 +451,7 @@ def plain (env : Env) (ls : Labels) : TInstr → Except String BInstr
   | .f32DemoteF64 => pure .f32DemoteF64 | .f64PromoteF32 => pure .f64PromoteF32
   | .externConvertAny => pure .externConvertAny
   | .anyConvertExtern => pure .anyConvertExtern
+  | .ifAnnotation .. => throw "conditional annotations cannot be emitted to the binary format"
   | .block .. | .loop .. | .if .. | .tryTable .. | .try .. | .hinted ..
   | .callIndirect .. | .returnCallIndirect .. => throw "not a plain instruction"
 where
