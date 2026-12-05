@@ -20,15 +20,15 @@ inductive Partial where
   | known (value : Bool)
   deriving DecidableEq, Repr, Inhabited
 
-private def Partial.isKnown : Partial → Bool
+def Partial.isKnown : Partial → Bool
   | .unknown => false
   | .known _ => true
 
-private def Partial.value! : Partial → Bool
+def Partial.value! : Partial → Bool
   | .known b => b
   | .unknown => false
 
-private def andPartial : List Partial → Partial
+def andPartial : List Partial → Partial
   | [] => .known true
   | .known false :: _ => .known false
   | .unknown :: xs =>
@@ -38,7 +38,7 @@ private def andPartial : List Partial → Partial
     | .unknown => .unknown
   | .known true :: xs => andPartial xs
 
-private def orPartial : List Partial → Partial
+def orPartial : List Partial → Partial
   | [] => .known false
   | .known true :: _ => .known true
   | .unknown :: xs =>
@@ -56,11 +56,16 @@ private theorem andPartial_false_mem (xs : List Partial) (h : .known false ∈ x
     simp only [List.mem_cons] at h
     cases x with
     | unknown =>
-      simpa [andPartial, ih h]
+      rcases h with h | h
+      · cases h
+      · simp [andPartial, ih h]
     | known b =>
       cases b with
       | false => simp [andPartial]
-      | true => exact ih h
+      | true =>
+        rcases h with h | h
+        · cases h
+        · exact ih h
 
 private theorem orPartial_true_mem (xs : List Partial) (h : .known true ∈ xs) :
     orPartial xs = .known true := by
@@ -70,13 +75,18 @@ private theorem orPartial_true_mem (xs : List Partial) (h : .known true ∈ xs) 
     simp only [List.mem_cons] at h
     cases x with
     | unknown =>
-      simpa [orPartial, ih h]
+      rcases h with h | h
+      · cases h
+      · simp [orPartial, ih h]
     | known b =>
       cases b with
-      | false => exact ih h
+      | false =>
+        rcases h with h | h
+        · cases h
+        · exact ih h
       | true => simp [orPartial]
 
-private partial def evalPartial (ρ : Config) : Cond → Partial
+partial def evalPartial (ρ : Config) : Cond → Partial
   | .var v => match ρ.lookup v.desc with
     | some (.bool b) => .known b
     | _ => .unknown
@@ -109,21 +119,21 @@ private partial def evalPartial (ρ : Config) : Cond → Partial
       | .known x, .known y => .known (cmpBool op x y)
       | _, _ => .unknown
 
-private def firstRegion (i : VarInfo) : Region := (regions i).head!
+def firstRegion (i : VarInfo) : Region := (regions i).head!
 
-private def fillFirst (vars : List (String × VarInfo)) (ρ : Config) : Config :=
+def fillFirst (vars : List (String × VarInfo)) (ρ : Config) : Config :=
   vars.foldl (fun acc (x, i) => (x, firstRegion i) :: acc) ρ
 
-private structure SearchState where
+structure SearchState where
   seen : Std.HashSet (List Bool)
   out : Array Config
   leaves : Nat
 
-private def fixedOutcomes (conds : List Cond) (ρ : Config) : Option (List Bool) :=
+def fixedOutcomes (conds : List Cond) (ρ : Config) : Option (List Bool) :=
   let values := conds.map (evalPartial ρ)
   if values.all Partial.isKnown then some (values.map Partial.value!) else none
 
-private def remember (conds : List Cond) (cap : Nat) (ρ : Config) (st : SearchState) : Except Exit SearchState :=
+def remember (conds : List Cond) (cap : Nat) (ρ : Config) (st : SearchState) : Except Exit SearchState :=
   let v := conds.map (eval [] ρ)
   if st.seen.contains v then .ok st
   else
@@ -131,7 +141,7 @@ private def remember (conds : List Cond) (cap : Nat) (ρ : Config) (st : SearchS
     let out := st.out.push ρ
     if out.size > cap then .error (.cap out.size) else .ok { st with seen, out }
 
-private partial def visit (conds : List Cond) (cap budget : Nat)
+partial def visit (conds : List Cond) (cap budget : Nat)
     (vars : List (String × VarInfo)) (ρ : Config) (st : SearchState) : Except Exit SearchState :=
   match fixedOutcomes conds ρ with
   | some _ =>
@@ -164,11 +174,11 @@ configuration selected by `configurations`. The search may avoid visiting the re
 subtree once all outcomes are fixed. `budget` bounds representatives examined, while `cap`
 bounds distinct outcome vectors.
 -/
-private def prunedConfigurations (vs : Vars) (conds : List Cond) (cap : Nat := 4096)
+def prunedConfigurations (vs : Vars) (conds : List Cond) (cap : Nat := 4096)
     (budget : Nat := 262144) : Except Exit (List Config) := Id.run do
   let n := vs.foldl (fun acc (_, i) => acc * (regions i).length) 1
   match visit conds cap budget vs.reverse [] { seen := {}, out := #[], leaves := 0 } with
-  | .ok st => return st.out.toList
+  | .ok st => return .ok st.out.toList
   | .error (.budget _) => return .error (.budget n)
   | .error e => return .error e
 
