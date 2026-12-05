@@ -2,7 +2,7 @@ module
 
 public import Silmaril.Wasm.Binary.Core.Readback.Defs
 public import Silmaril.Wasm.Binary.Core.DecodeSound
-import Silmaril.Proofs.Wasm.Binary.Core.Readback.Module
+import Silmaril.Proofs.Wasm.Binary.Core.Readback.Limit
 
 /-! # Completeness of the executable decoder
 
@@ -144,6 +144,23 @@ relation (soundness one way, completeness the other). -/
 theorem decode?_eq_some_iff {b : ByteArray} {m : Wasm.Module} (hmax : WithinLocalsLimit m) :
     decode? b = some m ↔ Encodes b.data.toList m :=
   ⟨decode?_sound, fun h => decode?_complete h hmax⟩
+
+/-- Every module the decoder returns is within the locals limit (the decoder checks it). -/
+theorem decode?_withinLocalsLimit {b : ByteArray} {m : Wasm.Module} (h : decode? b = some m) :
+    WithinLocalsLimit m :=
+  Proofs.Wasm.Binary.Core.Readback.decode?_limit h
+
+/-- **Exactness**, unconditionally: the decoder returns `m` exactly when `b` encodes `m` and
+`m` is within the locals limit. -/
+theorem decode?_eq_some_iff' {b : ByteArray} {m : Wasm.Module} :
+    decode? b = some m ↔ Encodes b.data.toList m ∧ WithinLocalsLimit m :=
+  ⟨fun h => ⟨decode?_sound h, decode?_withinLocalsLimit h⟩, fun h => decode?_complete h.1 h.2⟩
+
+/-- The decoder fails exactly on inputs that encode no module within the locals limit. -/
+theorem decode?_eq_none_iff {b : ByteArray} :
+    decode? b = none ↔ ∀ m, Encodes b.data.toList m → ¬ WithinLocalsLimit m := by
+  rw [Option.eq_none_iff_forall_ne_some]
+  exact forall_congr' fun m => by rw [Ne, decode?_eq_some_iff']; tauto
 
 /-- **Output agreement, characterized through the grammar.** For inputs encoding modules
 within the limit, the decoder agrees on them exactly when they encode the same module. -/

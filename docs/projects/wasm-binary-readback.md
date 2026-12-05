@@ -23,6 +23,10 @@ theorem decode?_complete (h : Module F b.data.toList m) (hmax : WithinLocalsLimi
     decode? b = some m
 theorem decode?_eq_some_iff (hmax : WithinLocalsLimit m) :
     decode? b = some m ↔ Encodes b.data.toList m
+theorem decode?_eq_some_iff' :
+    decode? b = some m ↔ Encodes b.data.toList m ∧ WithinLocalsLimit m
+theorem decode?_eq_none_iff :
+    decode? b = none ↔ ∀ m, Encodes b.data.toList m → ¬ WithinLocalsLimit m
 theorem decode?_eq_iff (h₁ : Encodes b₁.data.toList m₁) (h₂ : Encodes b₂.data.toList m₂)
     (hm₁ : WithinLocalsLimit m₁) (hm₂ : WithinLocalsLimit m₂) :
     decode? b₁ = decode? b₂ ↔ m₁ = m₂
@@ -30,6 +34,7 @@ theorem decode?_encodeModule? (h : encodeModule? m = .ok bs) (hmax : WithinLocal
     decode? ⟨bs.toArray⟩ = some m
 theorem canonical?_of_encodes (h : Encodes b.data.toList m) (hmax : WithinLocalsLimit m)
     (he : encodeModule? m = .ok bs) : canonical? b = some bs
+theorem canonical?_idem (h : canonical? b = some bs) : canonical? ⟨bs.toArray⟩ = some bs
 theorem canonical?_eq_iff (h₁ : canonical? b₁ = some c₁) (h₂ : canonical? b₂ = some c₂) :
     c₁ = c₂ ↔ decode? b₁ = decode? b₂
 ```
@@ -54,7 +59,9 @@ All of them depend only on `propext`, `Classical.choice` and `Quot.sound`.
 
 ### Target restriction
 
-The decoder rejects a function with more than `maxLocals` locals, the limit of
+`decode?_withinLocalsLimit` proves that every module the decoder returns is within the
+limit. `decode?_eq_some_iff'` and `decode?_eq_none_iff` therefore state the decoder's domain
+without hypotheses. The decoder rejects a function with more than `maxLocals` locals, the limit of
 `wasm-tools` and V8. The binary format allows up to `2 ^ 32 - 1`. Every theorem above that
 concludes that a decoder run succeeds carries `WithinLocalsLimit`. No other restriction is
 needed: the decoder's count checks, fuel and section ordering accept every grammar
@@ -110,6 +117,3 @@ equality.
   (`r.certified`). A theorem that the certification passes for every decoded module would remove
   that check. It needs completeness of the text parser on the printer's image. That is not
   proved here.
-- **Decoder output bound.** That every module `decode?` returns satisfies `WithinLocalsLimit`
-  (the decoder checks it) is not yet exported. With it, `decode?_eq_some_iff` would hold
-  without the hypothesis on its left-hand side.
