@@ -15,9 +15,6 @@ bridge's representable domain `inCoreModule` (`Bridge.Domain`) lies inside that 
 The converse fails, for reasons that are not proposals. A payload with no proposals is
 outside the shared domain when:
 
-* a memory states the default page size explicitly (`pageSizeLog2 = some 16`): the same
-  memory, but only the custom-page-sizes encoding (flag `0x08`) can write it, and the
-  Core grammar has no such flag;
 * a value is out of Core's range (an index `≥ 2^32`, an offset `≥ 2^64`, a lane `≥ 256`), or
   an alignment is not `2^a` with `a < 64`;
 * an instruction has no opcode (`i8x16.mul`, `i32.extend32_s`, …), or a `v128` immediate
@@ -27,7 +24,9 @@ outside the shared domain when:
 * a body contains a `hinted` node. The writer rejects it too: hints belong to
   `Target.Metadata`.
 
-`Bridge.Tests` checks one payload of each kind. So `proposals = []` is the right guard for
+`Bridge.Tests` checks one payload of each kind. An explicit page size, even the default
+64 KiB, is also outside the domain, because only the custom-page-sizes flag `0x08` can
+encode it. T2 reports it as `customPageSizes` (#7730), so it is a proposal, not a gap. So `proposals = []` is the right guard for
 *which validator applies*, and `inCoreModule` is the exact guard for *the bridge*.
 -/
 

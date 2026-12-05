@@ -390,8 +390,7 @@ def bodyOf (b : List Target.BInstr) : Target.Module :=
   { functions := [0], code := [{ locals := [], body := b }] }
 
 open Target in
-#guard outsideNoProposal { memories := [{ min := 1, max := none, pageSizeLog2 := some 16 }] }
-  && outsideNoProposal (bodyOf [.br (2 ^ 32)])
+#guard outsideNoProposal (bodyOf [.br (2 ^ 32)])
   && outsideNoProposal (bodyOf [.load 0 ⟨2 ^ 64, 4⟩ .i32])
   && outsideNoProposal (bodyOf [.load 0 ⟨0, 3⟩ .i32])
   && outsideNoProposal (bodyOf [.vecBinOp (.mul .i8x16)])
@@ -400,6 +399,12 @@ open Target in
   && outsideNoProposal { types := [#[(some "t", namedFunc)]] }
   && outsideNoProposal { data := [⟨⟨#[]⟩, .declare⟩] }
   && outsideNoProposal { functions := [0] }
+
+/- An explicit page size, even the default 64 KiB, is outside the domain: only the
+custom-page-sizes flag `0x08` can encode it. (Whether `proposals` reports it is T2's
+choice, #7730; this check does not depend on it.) -/
+open Target in
+#guard !inCoreModule { memories := [{ min := 1, max := none, pageSizeLog2 := some 16 }] }
 
 /- And payloads that use a proposal are outside it too. -/
 #guard !(bodyOf [.atomicFence]).proposals.isEmpty && !inCoreModule (bodyOf [.atomicFence])
