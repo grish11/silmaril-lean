@@ -124,7 +124,7 @@ and the residual `diff(rt₁, t)`.
 | casts to an inline function type `&fn(…)` | open, reported: needs a type synthesized by the module lane |
 | continuation ascriptions `e as &k` | open, reported: handlers lane |
 | string literals `"…"`, `t#"…"` | done, lowered to `array.new_fixed` as upstream's `desugar.ml` does (bytes for `i8`, UTF-16 code units for `i16`; an untyped string uses the last declared `[mut i8]` default type). Open, reported: an untyped string when no such type is declared, which needs the module lane to synthesize `<string>`. |
-| `tab[i]` on a table | memory lane |
+| `tab[i]`, `m.fill(…)`, `d.init(…)` on a table, memory or segment | memory lane. The gc lane declines them whatever the registration order: a name in `ModuleEnv.tables`/`memories`/`elems`/`datas` not shadowed by a local when elaborating, and the memory lane's `<memory>`/`<table>`/… path receivers when lowering. |
 
 ### Type equality
 

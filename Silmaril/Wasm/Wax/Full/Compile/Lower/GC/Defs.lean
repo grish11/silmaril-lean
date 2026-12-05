@@ -292,6 +292,17 @@ def castBranchImmediates (remap : String → String) (operand : Option ValType) 
     | _ => target
   (refType remap src, refType remap target)
 
+/-- An access or method call whose receiver the memory lane recorded as a static
+`<memory>`/`<table>`/`<data>`/`<elem>` path (#7748): the memory lane's. -/
+def memoryReceiver (i : TypedInstr) : Bool :=
+  let isPath : TypedInstr → Bool
+    | .mk (.path ns _) _ _ => ns.desc.startsWith "<"
+    | _ => false
+  match i.desc with
+  | .arrayGet r _ | .arraySet r _ _ => isPath r
+  | .call (.mk (.structGet r _) _ _) _ => isPath r
+  | _ => false
+
 /-- The gc lane, for `Lower.Registry`, before the calls lane. Casts and `==`/`!=` reach
 it only if the dispatcher offers them to the lanes before its numeric arms (requested
 on #7730). -/
@@ -299,6 +310,7 @@ def lane (L : LEnv := {}) : LowerLane where
   name := "gc"
   run hooks i := do
     let recur := hooks.lowerInstr
+    if memoryReceiver i then return none
     if let some c ← lower? L recur i then return some c
     if let some c ← lowerArrayMethod? L recur i then return some c
     if let some c ← lowerSignedCast? recur i then return some c

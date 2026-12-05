@@ -483,6 +483,26 @@ def claimsMethod (params : List (String × ValType)) (i : Instr Loc) : Option (B
 #guard claimsMethod [("s", tref "hasLen")] (meth (get "s") "length" []) == some (false, true)
 #guard claimsMethod [("a", tref "ints")] (meth (get "a") "length" []) == some (true, false)
 
+/-! ### Memory, table and segment receivers are declined (the memory lane's) -/
+
+/-- Whether the gc lane claims `i` in a module with table `t`, memory `m` and data `d`. -/
+def gcClaims (i : Instr Loc) (locals : List String := []) : Option Bool :=
+  let env : ModuleEnv :=
+    { tables := [("t", AddrType.i32, (⟨true, .func⟩ : RefType))]
+      memories := [("m", AddrType.i32, (none : Option Nat), false)]
+      datas := ["d"] }
+  (Elab.run env (do
+    for n in locals do bindLocal n (← fresh (.valtype ⟨tref "ints", none⟩)) l
+    let r ← (gcLane GS).run ⟨dispatch GS, elabSeqWith (lanesFor GS)⟩ i
+    return r.isSome)).toOption.map (·.1)
+
+#guard gcClaims (e (.arrayGet (get "t") (int "0"))) == some false
+#guard gcClaims (e (.arraySet (get "t") (int "0") (e .null))) == some false
+#guard gcClaims (meth (get "m") "fill" [int "0", int "0", int "1"]) == some false
+#guard gcClaims (meth (get "d") "init" [int "0", int "0", int "1", int "1"]) == some false
+-- A local of the same name shadows the table: then it is an array access.
+#guard gcClaims (e (.arrayGet (get "t") (int "0"))) ["t"] == some true
+
 /-! ## Custom descriptors (`desc.wax`, `desc.wat`, compiled with `-X custom-descriptors`) -/
 
 /-- A recursion group of named members. -/

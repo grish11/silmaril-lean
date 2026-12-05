@@ -705,6 +705,20 @@ recursion groups are reconstructed (`TypeTable.ofFlat`). -/
 def GCEnv.ofModuleEnv (env : ModuleEnv) (customDescriptors : Bool) : GCEnv :=
   { types := TypeTable.ofFlat env.types, customDescriptors, elems := env.elems, datas := env.datas }
 
+/-- Whether `i` is an access or method call on a memory, table or segment name not
+shadowed by a local (`table_receiver`, `memory_receiver`, `segment_receiver`): the
+memory lane's (#7748). -/
+def memoryReceiver? (i : Instr Loc) : ElabM Bool := do
+  let recv? : Option Ident := match i.desc with
+    | .arrayGet (.mk (.get x) _ _) _ | .arraySet (.mk (.get x) _ _) _ _ => some x
+    | .call (.mk (.structGet (.mk (.get x) _ _) _) _ _) _ => some x
+    | _ => none
+  let some x := recv? | return false
+  if ((← get).locals.lookup x.desc).isSome then return false
+  let env ← read
+  return (env.tables.lookup x.desc).isSome || (env.memories.lookup x.desc).isSome ||
+    (env.elems.lookup x.desc).isSome || env.datas.contains x.desc
+
 /-- Run `k`; when it declines, restore the state, so the lane declines without
 changing state even after typing an operand to decide. -/
 def tentatively {α : Type} (k : ElabM (Option α)) : ElabM (Option α) := do
@@ -724,6 +738,9 @@ def laneWith (env : ModuleEnv → GCEnv) : ElabLane where
   run hooks i := do
     let G := env (← read)
     let recur := hooks.elabInstr
+    -- A memory, table or segment receiver is the memory lane's: decline, whatever the
+    -- registration order.
+    if ← memoryReceiver? i then return none
     if let some t ← arrayMethod? G recur i then return some t
     if let some t ← elab? G recur i then return some t
     match i.desc with
