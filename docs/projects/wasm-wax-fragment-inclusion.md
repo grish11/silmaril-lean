@@ -167,6 +167,18 @@ UTF-8 were skipped: the string statement does not apply, and both byte front end
   full AST that retracts to `m`, whatever its locations. `LowerAgreesOn.valid` derives the
   validated form.
   - `loweringSound_iff`: `LoweringSound fullLower ↔ ∀ m, LowerAgreesOn fullLower m`.
+- **Confirmed by #7730** ([comment](https://github.com/hiloopai/silmaril-lean/pull/7730#issuecomment-7435663697)):
+  - `Lower.lowerModule (m : Module Loc) (opts : ModuleOptions := {}) : Except String Text.Module`
+    is stable. A change will be announced on #7730 with a compatibility alias.
+  - The default options flatten import blocks (`compactImports := false`). Fragment modules
+    declare no `#![feature]`, so they get no feature annotations. The default `Encoding` is left
+    to the resolver.
+  - Lane locations for the proofs:
+    - numeric and locals: `Elab.Body`, `Elab.Methods`, `Lower.Body`, `Lower.Methods`;
+    - control: `Elab.Control`, `Lower.Control`;
+    - calls: the interim `Elab.DirectCall`/`Lower.DirectCall`, until the calls lane (#7746)
+      replaces them. A proof over calls must therefore go through the registry's
+      `config`/`lanes`, not through a specific calls module.
 - **Common supported profile:** `inProfileModule`. It requires bodies in #7730's numeric,
   locals, control and calls lanes, and excludes GC, strings, tail calls and `br_table`. On the
   corpora above, 238 of the 358 fragment-accepted modules are in the profile, and 106 of those
