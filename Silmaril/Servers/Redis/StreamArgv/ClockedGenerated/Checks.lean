@@ -374,4 +374,45 @@ theorem wireReplayBothEncodings :
     wireReplay Data.Store.empty inlineWireBytes [1000] := by
   rw [wireReplayResp2SingleAuto, wireReplayInlineSingleAuto]
 
+/-! ### 13. Excess snapshot count fails on too-short log
+
+When more timestamps are requested than frames available, `decodeLog` returns `none`.
+Here, the wire bytes contain only one XADD frame (followed by a PING suffix that is not
+an XADD), so requesting two timestamps fails. This confirms that `wireReplay` rejects
+the request rather than silently truncating or returning partial results. -/
+
+set_option maxHeartbeats 16000000 in
+/-- Two timestamps requested on a one-frame log: `wireReplay` returns `none`. -/
+theorem wireReplayExcessTimestamps :
+    wireReplay Data.Store.empty singleWireBytes [1000, 2000] = none := by cbv
+
+set_option maxHeartbeats 16000000 in
+/-- `decodeLog` itself returns `none` when count exceeds available frames. -/
+theorem decodeLogExcessCount :
+    decodeLog singleWireBytes 2 = none := by cbv
+
+/-! ### 14. Fewer snapshots return unprocessed bytes
+
+Prefix semantics: when fewer timestamps are provided, only that many frames are consumed.
+Here, two XADD frames are present but only one timestamp is requested. The wire replay
+succeeds and the suffix contains the second XADD frame plus the trailing PING. This confirms
+that the unprocessed bytes are returned as-is, not discarded. -/
+
+-- Wire bytes: two RESP2-encoded XADD k * f v followed by a PING suffix
+private def twoFrameWireBytes : Bytes := respFrame autoArgv ++ respFrame autoArgv ++ suffix
+
+set_option maxHeartbeats 16000000 in
+/-- One timestamp on a two-frame log: succeeds, suffix contains second frame + PING. -/
+theorem wireReplayFewerTimestamps :
+    wireReplay Data.Store.empty twoFrameWireBytes [1000] =
+      some ([.ok (⟨1000, 0⟩ : Data.Stream.ID).reply], storeAfterAuto,
+            respFrame autoArgv ++ suffix) := by cbv
+
+set_option maxHeartbeats 16000000 in
+/-- The suffix from fewer timestamps is nonempty — the remaining frames are still there. -/
+theorem wireReplayFewerTimestampsSuffixNonempty :
+    ∃ r store sfx, wireReplay Data.Store.empty twoFrameWireBytes [1000] = some (r, store, sfx)
+      ∧ sfx ≠ [] :=
+  ⟨_, _, _, by cbv, List.cons_ne_nil _ _⟩
+
 end Silmaril.Servers.Redis.StreamArgv.ClockedGenerated

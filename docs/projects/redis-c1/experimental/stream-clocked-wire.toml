@@ -15,6 +15,12 @@ observation = [
   "end-to-end wire replay: concrete RESP2/inline bytes → exact responses and store",
   "exact nonempty suffix on argument rejection (both encodings)",
   "both-encoding equivalence: RESP2 and inline produce same wireReplay result",
+  "relational serial-log predicate DecodeLogSpec with Wire.Frame + decode",
+  "decodeLog iff induction against DecodeLogSpec (soundness + completeness)",
+  "decoded command count = requested count (zip cannot truncate)",
+  "end-to-end wireReplay_spec: DecodeLogSpec ∧ TraceResult ↔ wireReplay success",
+  "excess snapshot count fails on too-short log",
+  "fewer snapshots return unprocessed bytes (prefix semantics)",
 ]
 
 [lean]
@@ -27,6 +33,9 @@ checked = [
   "decode_iff (decodeArgs args = some (.ok cmd) ↔ Spec args cmd)",
   "decode_full_iff (top-level decode with XADD name check)",
   "wireReplay_iff (wireReplay ↔ ∃ commands, decodeLog + replayResponses + store)",
+  "decodeLog_iff (decodeLog ↔ DecodeLogSpec, induction on Wire.Frame + decode)",
+  "decodeLog_length (decoded cmds.length = requested n)",
+  "wireReplay_spec (wireReplay ↔ DecodeLogSpec ∧ TraceResult, end-to-end relational)",
 ]
 witnesses = [
   "IDSpec parsing: auto?, idSpec? for *, <ms>-*, and rejected tokens",
@@ -41,6 +50,9 @@ witnesses = [
   "end-to-end wireReplay: RESP2 and inline bytes → exact responses/store (single auto)",
   "exact nonempty suffix: malformed XADD (short argv) returns error + nonempty suffix",
   "both-encoding equivalence: RESP2 and inline wireReplay produce same result",
+  "excess snapshot count: 2 timestamps on 1-frame log → wireReplay/decodeLog = none",
+  "fewer snapshots prefix: 1 timestamp on 2-frame log → suffix contains second frame",
+  "fewer snapshots suffix nonempty: remaining frames preserved in suffix",
 ]
 
 [runtime_probes]

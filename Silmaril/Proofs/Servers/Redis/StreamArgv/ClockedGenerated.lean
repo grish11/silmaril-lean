@@ -2,6 +2,8 @@ module
 
 public import Silmaril.Servers.Redis.StreamArgv.ClockedGenerated.Defs
 import Silmaril.Servers.Redis.StringArgv.Thms
+import Silmaril.Servers.Redis.Wire.Thms
+import Silmaril.Servers.Redis.Data.Stream.Generated.ClockedReplay.Thms
 
 public section
 
@@ -123,5 +125,108 @@ theorem wireReplay_iff (store : Data.Store) (bytes : Bytes) (timestamps : List U
         exact (Prod.mk.inj (Prod.mk.inj h).2).1.symm
   · intro ⟨commands, hDec, hResp, hStore⟩
     simp only [hDec, hResp, hStore, bind, Option.bind, pure]
+
+/-! ## Relational specification for decodeLog -/
+
+theorem decodeLog_of_spec {bytes : Bytes} {n : Nat}
+    {cmds : List Data.Stream.Generated.Command} {suffix : Bytes}
+    (h : ClockedGenerated.DecodeLogSpec bytes n cmds suffix) :
+    ClockedGenerated.decodeLog bytes n = some (cmds, suffix) := by
+  induction h with
+  | nil => simp [ClockedGenerated.decodeLog]
+  | @cons bytes wire argv rest cmd cmds suffix n hFrame hBytes hDec hRest ih =>
+    simp only [ClockedGenerated.decodeLog]
+    -- Establish decodeFrame result via Wire.readFrame + decode
+    have hRead : ClockedGenerated.decodeFrame bytes = .ok (some (.ok cmd), rest) := by
+      unfold ClockedGenerated.decodeFrame
+      have hWire := (Wire.readFrame_iff bytes argv rest).mpr ⟨wire, hFrame, hBytes⟩
+      rw [hWire]; simp [hDec]
+    simp only [hRead, bind, Option.bind, ih, pure]
+
+theorem spec_of_decodeLog {bytes : Bytes} {n : Nat}
+    {cmds : List Data.Stream.Generated.Command} {suffix : Bytes}
+    (h : ClockedGenerated.decodeLog bytes n = some (cmds, suffix)) :
+    ClockedGenerated.DecodeLogSpec bytes n cmds suffix := by
+  induction n generalizing bytes cmds with
+  | zero =>
+    simp [ClockedGenerated.decodeLog] at h
+    obtain ⟨rfl, rfl⟩ := h
+    exact .nil _
+  | succ n ih =>
+    simp only [ClockedGenerated.decodeLog, ClockedGenerated.decodeFrame, bind, Option.bind] at h
+    match hRead : Wire.readFrame bytes with
+    | .error _ => simp [hRead] at h
+    | .ok (argv, rest) =>
+      simp only [hRead] at h
+      match hDec : ClockedGenerated.decode argv with
+      | none => simp [hDec] at h
+      | some (.error _) => simp [hDec] at h
+      | some (.ok cmd) =>
+        simp only [hDec] at h
+        match hRec : ClockedGenerated.decodeLog rest n with
+        | none => simp [hRec] at h
+        | some (cmds', suffix') =>
+          simp only [hRec] at h
+          obtain ⟨rfl, rfl⟩ := h
+          obtain ⟨wire, frame, rfl⟩ := (Wire.readFrame_iff ..).mp hRead
+          exact .cons frame rfl hDec (ih hRec)
+
+theorem decodeLog_iff (bytes : Bytes) (n : Nat)
+    (cmds : List Data.Stream.Generated.Command) (suffix : Bytes) :
+    ClockedGenerated.decodeLog bytes n = some (cmds, suffix) ↔
+    ClockedGenerated.DecodeLogSpec bytes n cmds suffix :=
+  ⟨spec_of_decodeLog, decodeLog_of_spec⟩
+
+/-- The number of decoded commands equals the requested count. -/
+theorem decodeLog_length {bytes : Bytes} {n : Nat}
+    {cmds : List Data.Stream.Generated.Command} {suffix : Bytes}
+    (h : ClockedGenerated.decodeLog bytes n = some (cmds, suffix)) :
+    cmds.length = n := by
+  induction n generalizing bytes cmds with
+  | zero =>
+    simp [ClockedGenerated.decodeLog] at h
+    exact h.1 ▸ rfl
+  | succ n ih =>
+    have hSpec := spec_of_decodeLog h
+    match hSpec with
+    | .cons _ _ _ hRest =>
+      simp [List.length_cons, ih (decodeLog_of_spec hRest)]
+
+/-- When decoded command count equals timestamp count, `List.zip` preserves all elements. -/
+theorem zip_length_eq {timestamps : List UInt64}
+    {cmds : List Data.Stream.Generated.Command}
+    (h : cmds.length = timestamps.length) :
+    (timestamps.zip cmds).length = timestamps.length := by
+  simp [List.length_zip, h]
+
+/-! ## End-to-end wire replay specification -/
+
+/-- End-to-end wire replay specification: `wireReplay` succeeds iff the wire bytes contain
+a valid serial log matching the relational `DecodeLogSpec`, and the resulting trace satisfies
+the relational `TraceResult` from `ClockedReplay`. This composes:
+
+1. `Wire.Frame` (wire framing grammar, via `readFrame_iff`)
+2. `ClockedGenerated.decode` / `Spec` (argv grammar, via `decode_full_iff`)
+3. `ClockedReplay.TraceResult` (relational sequential execution, via `replayTrace_iff`)
+
+Prefix semantics: when `timestamps.length < frames available`, only
+`timestamps.length` frames are consumed and the rest remain as suffix. -/
+theorem wireReplay_spec (store : Data.Store) (bytes : Bytes) (timestamps : List UInt64)
+    (responses : List Data.Response) (store' : Data.Store) (suffix : Bytes) :
+    ClockedGenerated.wireReplay store bytes timestamps = some (responses, store', suffix) ↔
+    ∃ cmds : List Data.Stream.Generated.Command,
+      ClockedGenerated.DecodeLogSpec bytes timestamps.length cmds suffix ∧
+      ∃ ops, Data.Stream.Generated.ClockedReplay.TraceResult store (timestamps.zip cmds) ops store' ∧
+        ops.map Silmaril.Servers.State.Op.resp = responses := by
+  rw [wireReplay_iff]
+  constructor
+  · intro ⟨cmds, hDec, hResp, hStore⟩
+    refine ⟨cmds, (decodeLog_iff ..).mp hDec, ?_⟩
+    rw [Data.Stream.Generated.ClockedReplay.replayTrace_iff]
+    exact ⟨hResp.symm, hStore.symm⟩
+  · intro ⟨cmds, hSpec, hTrace⟩
+    refine ⟨cmds, (decodeLog_iff ..).mpr hSpec, ?_, ?_⟩
+    · exact ((Data.Stream.Generated.ClockedReplay.replayTrace_iff ..).mp hTrace).1.symm
+    · exact ((Data.Stream.Generated.ClockedReplay.replayTrace_iff ..).mp hTrace).2.symm
 
 end Silmaril.Proofs.Servers.Redis.StreamArgv.ClockedGenerated

@@ -179,4 +179,28 @@ def wireReplay (store : Data.Store) (bytes : Bytes) (timestamps : List UInt64) :
   let (ops, finalStore) := Data.Stream.Generated.ClockedReplay.replayTrace store trace
   return (ops.map State.Op.resp, finalStore, suffix)
 
+/-! ## Relational specification for serial log decoding
+
+`DecodeLogSpec bytes n cmds suffix` holds when `bytes` contains exactly `n` consecutive
+wire frames, each decoding to an accepted XADD command via `Wire.Frame` and `decode`,
+leaving `suffix` as the exact remaining bytes. This is the relational counterpart of the
+executable `decodeLog`. -/
+
+/-- Relational specification for successful serial log decoding.
+
+Each constructor corresponds to one frame boundary:
+- `nil`: zero frames requested; the entire input is the suffix.
+- `cons`: one wire frame is consumed (via `Wire.Frame`), its argv decodes to a command
+  (via `decode`), and the remaining bytes decode the rest of the log.
+
+The constructors use `Wire.Frame` (the wire framing grammar) and `decode` (which
+internally uses `Spec` via `decode_full_iff`). -/
+inductive DecodeLogSpec : Bytes → Nat → List Data.Stream.Generated.Command → Bytes → Prop
+  | nil (bytes : Bytes) : DecodeLogSpec bytes 0 [] bytes
+  | cons {bytes wire argv rest cmd cmds suffix : _} {n : Nat} :
+      Wire.Frame wire argv → bytes = wire ++ rest →
+      decode argv = some (.ok cmd) →
+      DecodeLogSpec rest n cmds suffix →
+      DecodeLogSpec bytes (n + 1) (cmd :: cmds) suffix
+
 end Silmaril.Servers.Redis.StreamArgv.ClockedGenerated
