@@ -771,17 +771,21 @@ The full compiler does the same for module-level and statement-level conditional
 
   Neither gives a wrong output. Per-run replay of stack and local state is not claimed.
 
-  **Where the boundary lies** (fresh branch-entry evidence, all against `wax` v0.3.0 in
-  `stitch.py`).
-  - Divergent entry state is **handled** when it differs only in definite
-    initialization (`init_complement`: `x` assigned under complementary guards, read
-    after; `init_correlated`: assigned under `a`, read under a correlated `a`). It is
-    also handled when it differs only in stack values of the same type
-    (`stack_samevalues`: two `i32`s or none, consumed under a correlated guard;
-    `stack_nested_owner`: nested guards owned by different runs). All four are accepted
-    with upstream's tokens in order, and per assignment.
-  - Divergent state is a **gap** when the stack differs in type at a branch's entry or
-    exit: `stack_consumer`, `stack_eqtype`, and `stack_eqtype_consume`, where exits of
+  **Branch-entry evidence** (all against `wax` v0.3.0 in `stitch.py`). This is
+  observed on the fixtures named; it is not a general boundary.
+  - **These four fixtures are accepted** with upstream's tokens in order, and per
+    assignment:
+    - `init_complement`: entry state differs only in definite initialization (`x`
+      assigned under complementary guards, read after);
+    - `init_correlated`: the same (assigned under `a`, read under a correlated `a`);
+    - `stack_samevalues`: entry stacks differ only in same-type values (two `i32`s or
+      none, consumed under a correlated guard);
+    - `stack_nested_owner`: the same, with nested guards owned by different runs.
+
+    That does not show that every divergence in initialization or same-type stack
+    state is handled.
+  - **These three fixtures are pinned unsupported**, where the stack differs in type at
+    a branch's entry or exit: `stack_consumer`, `stack_eqtype`, and `stack_eqtype_consume`, where exits of
     equal height and types `i32`/`i64` are each consumed by a branch its own run owns.
     These need the owner run's own entry stack. Continuing with the selected side's
     exit, as for heights, would not be enough: a branch owned by the other run would
@@ -1065,8 +1069,10 @@ module) is checked too. The results:
   not only that the outputs differ. The script fails on an unlisted or stale entry, or
   one whose contents do not match.
 - **Wherever both accept without `-D`, the candidate's resolved stitched output equals
-  the reference's** in every assignment (48 comparisons on fixtures, plus the `LIMITS` conjunction), and every `-D` output is
-  equal. The unresolved Wax WAT itself has the reference's (`--unfold`) token sequence,
+  the reference's** in every assignment (58 comparisons on fixtures, counted from the harness output). Among `LIMITS`, only
+  the 13-input conjunction is accepted by both and compared (two assignments). The other
+  two are candidate resource exits and are not counted as common acceptance. Every
+  `-D` output is equal. The unresolved Wax WAT itself has the reference's (`--unfold`) token sequence,
   in order, for all twenty-four fixtures both accept without `-D`. The scan must consume the
   whole output: a character no token matches (a stray `;`) fails instead of being
   skipped. The scanner is fixture-scoped, and block comments `(; ;)` are not supported. That includes the dead
