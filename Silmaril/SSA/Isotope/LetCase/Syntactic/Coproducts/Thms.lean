@@ -25,8 +25,8 @@ repaired `AbortEquiv`), built from LetCase syntax only:
   comparison isomorphism `coprodIso`. That is the copairing law of
   `FreydLaws`.
 
-No initial object is claimed: LetCase has no rule identifying a term of empty
-type with `abort` of the variable.
+The initial object is in `LetCase.Syntactic.Initial`: every one-variable term
+out of `empty` is equivalent to `abort` of the variable, by existing rules.
 -/
 
 public section

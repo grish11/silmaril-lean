@@ -2854,10 +2854,13 @@ The continuation cannot jump back to its own label.
        - `isColimit`;
        - monotone copairing, for both the native and Mathlib's chosen copairing
          (`descHom_mono`, `coprod_desc_mono`).
-       No initial object is claimed: LetCase has no rule identifying a term of
-       empty type with `abort` of the variable.
-       Still needed: the premonoidal tensor with monotone whiskering; an
-       initial object (or a finite-coproduct interface without it); the value
+       Initial object
+       ([`isInitial`](../../Silmaril/SSA/Isotope/LetCase/Syntactic/Initial/Thms.lean)).
+       Every one-variable term out of `empty` is exactly equivalent to `abort x`
+       (`eq_abort`), by pure `letBeta` (with `abort x` pure) and
+       `emptyInitial`. So `empty` is initial in the existing quotient, with no
+       new rule, and the native category has finite coproducts.
+       Still needed: the premonoidal tensor with monotone whiskering; the value
        category and Freyd functor; the type and instruction models and the
        denotation of derivations; reflection at arbitrary contexts; and the
        model hypotheses (coherence, shared comparisons, central unit, pure
