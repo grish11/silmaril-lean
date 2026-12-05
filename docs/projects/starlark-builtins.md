@@ -62,8 +62,9 @@ reached keyword or arity. Dispatch adds no language heap cell and
 preserves the full state reached during argument preparation.
 [Pinned repr spec][spec-repr] · [Pinned str spec][spec-str] · [Pinned Go repr][go-repr] · [Pinned Go str][go-str] · [Pinned positional checks][go-positional-unpack]
 
-Both builtins share the decimal integer, Boolean, and `None` spellings
-with `format`. For Starlark strings, `repr` uses the same
+Both builtins share the decimal integer, Boolean, `None`, and
+[scalar float spellings](#scalar-float-text) with `format`. For Starlark
+strings, `repr` uses the same
 [checked quoting](#bound-string-format) as `!r`. It returns ordinary
 UTF-8 text, including for raw inputs. It escapes malformed bytes and
 preserves the valid encoding of U+FFFD where printable. The quoting
@@ -77,10 +78,10 @@ check on that identity path. A separate host control checks this on a
 transcoding rule remain outside the admitted domain.
 [Renderer and state theorems](../../Silmaril/Languages/Starlark/Functions/Builtins/StringRender/Thms.lean) · [UTF-8 quote theorem](../../Silmaril/Languages/Starlark/Functions/Builtins/StringQuote/Thms.lean)
 
-Floats, collections including cycles, ranges, views and callables raise
-a typed operand fault in the checked profile. Pinned Go additionally
-renders these inputs. The same-source oracle checks Go's cyclic-list
-and float results alongside the reached operand effects.
+Collections including cycles, ranges, views and callables raise a typed
+operand fault in the checked profile. Pinned Go additionally renders these
+inputs. The same-source oracle checks Go's cyclic-list result and the shared
+scalar float result alongside the reached operand effects.
 [Source controls](../../Silmaril/Languages/Starlark/Frontend/Module/StringRenderChecks.lean) · [Oracle reproduction](../../scripts/starlark/unicode/README.md#stock-repr-and-str)
 
 ## String percent formatting
@@ -96,14 +97,14 @@ remain outside the checked profile.
 
 Ordinary `%` with a text or raw Starlark string on the left uses the
 same checked rendering pieces as `format`. `%s` copies string bytes
-and uses the common integer, Boolean and `None` spellings. `%r`
-quotes Starlark strings, including malformed bytes. The integer forms
+and uses the common integer, Boolean, `None`, and float spellings. `%r`
+shares those scalar spellings and quotes Starlark strings, including malformed bytes. The integer forms
 `%d`, `%i`, `%o`, `%x`, and `%X` use exact signed integer
 spellings without prefixes. They accept integers and truncate finite
 binary64 values toward zero. Booleans fault in those forms. The `%f`, `%F`,
 `%e`, `%E`, `%g`, and `%G` fields follow the pinned Go behavior described
-below. Aggregate rendering and the remaining float rendering sites stay
-outside this slice. The written format grammar uses a single conversion
+below. Recursive aggregate rendering stays outside this slice. The written
+format grammar uses a single conversion
 letter, not flags, width, or padding specifiers. Pinned Go likewise
 supports no precision, width, flag, or length syntax: at a reached field
 it reports the first such byte as an unknown conversion (for example,
@@ -249,16 +250,27 @@ operand effects, or the 65,536-byte cap. The oracle compares actual
 checked formatter bytes against pinned Go, not just parsed decimal values.
 [Pinned Starlark-Go renderer][go-float-display] · [Go notation][go-decimal-dispatch] · [Go exponent spelling][go-decimal-exponent] · [Layout and spelling proof](../../Silmaril/Languages/Starlark/Binary64/GeneralFormat/Thms.lean) · [Oracle reproduction](../../scripts/starlark/unicode/README.md#general-float-fields)
 
-#### Remaining float spelling sites
+#### Scalar float text
 
-Stock `str(float)` and `repr(float)` use the lowercase shortest path
-in pinned Go. The same spelling applies to percent `%s` and `%r`, and to
-default, `!s`, or `!r` format fields for float operands. Stock calls check
-expanded arguments, keywords and arity before rendering. A reached format
-field resolves its operand before validating its spec and conversion.
-Nonempty format specs remain unsupported by pinned Go. The checked
-profile still excludes these float operands at those sites. Their caller
-and effect rules, and recursive aggregate rendering, remain open.
+Pinned Go's `Float.String()` calls the same lowercase shortest formatter
+as `%g`. `str(float)` and `repr(float)` use `Float.String()` directly;
+percent `%s`/`%r` and `.format` default/`!s`/`!r` reach it via `writeValue`.
+There is no spelling difference from `%g` for float operands: fixed integral
+text ends in `.0` (including `0.0` and `-0.0`), the scientific thresholds
+are exponent `< -4` or `≥ 6`, and specials are `+inf`, `-inf`, and `nan`.
+`%G` alone uses an uppercase exponent marker. Unlike `%g`/`%G`, the scalar
+routes do not coerce integer operands to binary64; they print the exact integer.
+[Pinned float formatter][go-float-display] · [Pinned `writeValue`][go-write-value]
+
+The checked paths share one scalar branch and the existing independent
+`GeneralFloatText` rules. The `str`/`repr` call and the percent and `.format`
+result/reached-state agreements still apply with these float rules. No
+argument checks, first-fault priority, or output bounds changed. The
+source oracle also checks Go's `print`: `writeValue` shares the same float
+spelling, but keyword handling, separators and delivery through `Thread.Print`
+are outside the checked builtin profile. Recursive aggregate rendering and
+string `%=` are not admitted.
+[Renderer and state theorems](../../Silmaril/Languages/Starlark/Functions/Builtins/StringRender/Thms.lean) · [Pinned print][go-print] · [Oracle reproduction](../../scripts/starlark/unicode/README.md#scalar-float-text)
 [Stock calls](#stock-repr-and-str) · [Format field order](#bound-string-format) · [Pinned Go repr][go-repr] · [Pinned Go str][go-str] · [Pinned Go format][go-string-format]
 
 ### Float operands in integer percent fields
@@ -323,8 +335,7 @@ check. The shared renderer keeps the 65,536-byte preflight and preserves
 the full reached state on either exit.
 [Character and interpolation proofs](../../Silmaril/Languages/Starlark/Lists/PercentFormat/Thms.lean)
 
-The remaining float spellings and aggregate rendering are tracked with
-the [fixed-precision fields](#fixed-precision-float-fields).
+Recursive aggregate rendering remains outside the checked profile.
 
 ## Materializing ranges
 
@@ -1045,7 +1056,8 @@ nested opening brace. Nonempty specifications and conversions other than
 `s` and `r` raise typed faults.
 
 Default substitution and `!s` copy Starlark strings byte for byte, including
-raw fragments. Both conversions admit `None`, Booleans, and integers.
+raw fragments. All three conversions admit `None`, Booleans, integers, and
+[scalar floats](#scalar-float-text).
 `!r` quotes ordinary UTF-8 and raw-byte Starlark strings using the pinned
 Go rules. It always escapes double quotes and backslashes. Printable
 scalars retain their UTF-8. Named controls use the corresponding
@@ -1635,6 +1647,8 @@ git -C "$oracle" checkout --detach 4f4267fb140d1e8b91c9bce55cee2f809e8840dd
 [go-percent]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/eval.go#L1525-L1646
 
 [go-float-display]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/value.go#L435-L471
+[go-write-value]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/value.go#L1414-L1503
+[go-print]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L798-L822
 [go-int-float]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/int.go#L207-L236
 [go-decimal-dispatch]: https://github.com/golang/go/blob/go1.25.14/src/strconv/ftoa.go#L106-L235
 [go-decimal-tie]: https://github.com/golang/go/blob/go1.25.14/src/strconv/decimal.go#L335-L357

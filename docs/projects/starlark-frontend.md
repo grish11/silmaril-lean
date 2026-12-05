@@ -657,7 +657,8 @@ Ordinary UTF-8 source resolves `repr` and `str` as first-class universal
 values when their names are unshadowed. Both accept one positional
 argument after ordinary call expansion. `repr` applies the same byte
 quoting as `!r`, and `str` preserves existing text and raw-string values.
-Both also admit integers, Booleans and `None`.
+Both also admit integers, Booleans, `None`, and binary64 floats. Float
+text is the same lowercase shortest spelling as `%g`.
 [Dispatch, bounds and proof](starlark-builtins.md#stock-repr-and-str) · [Source controls](../../Silmaril/Languages/Starlark/Frontend/Module/StringRenderChecks.lean)
 
 ### Bound string format
@@ -667,7 +668,8 @@ supported positional and keyword spreads. Templates may be ordinary text
 or raw Starlark strings. Escaped braces, positional and keyword selection,
 and default or explicit `!s` substitution preserve UTF-8 and raw bytes.
 Checked `!r` quotes Unicode and raw Starlark strings and also admits
-integers, Booleans and `None`.
+integers, Booleans, `None`, and floats. All three admitted conversions
+share the scalar float spelling.
 Formatting preserves reached argument effects on faults and allocates
 no language heap cell. The frontend still requires supported source
 literals and method operands.
@@ -1335,7 +1337,8 @@ copies them. The `%c` field supports Go’s integer code-point and
 single-decoding-unit string rules. The integer fields truncate
 finite binary64 operands toward zero. The checked float fields follow
 pinned Go, including finite `%F`, normalized `%e`/`%E`, and shortest
-`%g`/`%G`. A reached flag, width or precision byte is an unknown
+`%g`/`%G`. Scalar float operands to `%s` and `%r` use the same spelling
+as `%g`. A reached flag, width or precision byte is an unknown
 conversion, not an option. Ordinary numeric modulo uses its existing
 rules. String `%=` is outside this slice.
 [Admitted conversions, priority and proof](starlark-builtins.md#string-percent-formatting) · [Same-source controls](../../Silmaril/Languages/Starlark/Frontend/Module/PercentFormatChecks.lean) · [Scientific controls](../../Silmaril/Languages/Starlark/Frontend/Module/PercentFloatScientificChecks.lean) · [General controls](../../Silmaril/Languages/Starlark/Frontend/Module/PercentFloatGeneralChecks.lean)
