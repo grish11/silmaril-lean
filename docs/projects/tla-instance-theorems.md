@@ -144,17 +144,129 @@ interpretation, at a valuation that gives `d` the value of `0`. An axiom gate
 restricts these theorems and `Import.valid`, `Discharged.valid` and
 `Claim.Valid.weaken` to `propext`, `Classical.choice` and `Quot.sound`.
 
+## Host proofs that cite an imported theorem
+
+Import `Silmaril.Logic.Temporal.TLA.ProofFrontEnd.InstanceCitations.Thms`.
+`certify library registry imports host name` checks the theorem `name` of a
+host module whose proof is a single `BY` leaf citing `I!T` or `H!K!T`.
+`Certificate.valid` shows that the host theorem's judgment holds in every
+interpretation.
+[Definitions](../../Silmaril/Logic/Temporal/TLA/ProofFrontEnd/InstanceCitations/Defs.lean) ·
+[Theorems](../../Silmaril/Logic/Temporal/TLA/ProofFrontEnd/InstanceCitations/Thms.lean) ·
+[Regressions](../../Silmaril/Logic/Temporal/TLA/ProofFrontEnd/InstanceCitations/Examples.lean)
+
+```tla
+---- MODULE Host ----
+CONSTANT d, j
+I == INSTANCE ImportLib WITH c <- d, k <- j
+THEOREM Lifted == ASSUME H :: d # 0 PROVE j = 1 => d # 0 BY ONLY I!Imp, Lifted!H
+====
+```
+
+Here the library proves `THEOREM Imp == k = 1 => c # 0` from
+`ASSUME NonZero == c # 0` with `<1> HAVE k = 1` and `<1> QED BY ONLY NonZero`.
+`I!Imp` is `ASSUME d # 0 PROVE j = 1 => d # 0`. The cited hypothesis `H`
+discharges the premise, and the goal is the imported goal. No hypothesis or
+fact states the goal, so the exact checker alone leaves `Lifted` unresolved.
+
+1. **Opt-in front end.** `prepareWithInstances` prepares the host like
+   `prepareWithView`, but keeps named nullary `INSTANCE` definitions out of the
+   projection. A `BY` leaf of a later statement can cite `P!…!Q!T` when `P` is
+   such a namespace. `USE`, `HIDE` and step citations of that form are
+   unchanged, as is a citation before the INSTANCE. A definition with the same
+   name as an INSTANCE is a `nameConflict`. The exact checker treats the
+   citation as a fact it cannot use. `prepare` and `prepareWithView` are
+   unchanged.
+2. **One environment.** The host registry receives the projected host module,
+   the one the obligation was lowered from, with the INSTANCE definitions
+   appended. `importTheorem` replays the cited theorem there, so the replayed
+   claim and the obligation share binding identities. Each WITH replacement,
+   explicit or implicit, must be a host constant declared before the cited
+   INSTANCE (`laterReplacement`).
+3. **Leaf.** The theorem's proof must be one `BY` leaf (`notLeaf`) whose usable
+   facts include exactly one instance citation (`citations`).
+4. **Goal.** The leaf's folded goal must keep no definition, so a definition
+   is unfolded only with `DEF`. Its expanded term must be the imported goal
+   (`goalMismatch`).
+5. **Premises.** Each imported premise must equal a usable fact of the leaf: a
+   module assumption or a labelled hypothesis, with a folded view that keeps
+   no definition (`undischarged`). Usable facts follow the profile: the leaf's
+   citations, and without `ONLY` the facts `USE` made usable. The citation
+   itself, the namespace and an instantiated assumption supply no premise.
+   Citing `I!NonZero` imports nothing, because an assumption is not a theorem.
+
+`Certificate.valid` combines `Import.valid` with the premises: each holds at a
+valuation that satisfies the host's assumptions and hypotheses, so the imported
+goal holds, and it is the host goal.
+
+### Scope of the hypotheses
+
+`THEOREM Good == ASSUME d # 0 PROVE d # 0 BY ONLY I!T` is rejected with
+`undischarged`. TLA+2 §7.4.1 makes the hypotheses of a named theorem usable
+only by citation. An unlabelled hypothesis cannot be cited, and §7.2.2 makes
+`BY ONLY` use just the cited facts and domain formulas. Pinned TLAPS fails this
+form too, and also fails it with a labelled hypothesis that is not cited.
+The accepted form cites the hypothesis:
+`THEOREM Good == ASSUME H :: d # 0 PROVE d # 0 BY ONLY I!T, Good!H`.
+[TLA+ Version 2, §§7.2.2, 7.4.1](https://lamport.azurewebsites.net/tla/tla2-guide.pdf#page=25)
+
+Without `ONLY`, tlapm uses an unlabelled hypothesis of a named theorem:
+it proves `ASSUME d # 0 PROVE d # 0 BY I!T`. The profile follows the guide and
+rejects it, as it already does for every other leaf.
+
+In the identity example the cited hypothesis alone proves the goal, and the
+exact checker certifies `BY ONLY Local!H` without a citation. The adapter
+reports `citations` for it, and `Lifted` above is the regression where only the
+citation proves the goal.
+
+### Regressions
+
+Accepted: `Good` with its cited hypothesis, `d # 0 BY ONLY I!T, HostFact` with
+a cited host assumption, `d # 0 BY I!T` after `USE HostFact`, `Lifted`,
+`Lifted` with a defined goal or premise and the matching `DEF`, `e # 0` after
+`c <- e`, an implicit `c <- c` and the nested `H!K!T` with a cited hypothesis.
+
+Rejected:
+
+- `undischarged`: the unlabelled hypothesis with and without `ONLY`, the
+  unconditional `d # 0 BY ONLY I!T`, `d # 0 BY I!T` without `USE`, the `USE`d
+  fact under `ONLY`, a wrong premise (`d # 1`, or `j # 0` for `Lifted`),
+  `Lifted` citing only `I!Imp`, a premise written through a definition without
+  `DEF`, and the nested unconditional form;
+- `goalMismatch`: `d = 1 => d # 0` for `Lifted`, a goal written through a
+  definition without `DEF`, the claim about `d` after `c <- e`, and `Lifted`
+  with its replacements swapped;
+- `laterReplacement`: an explicit or implicit replacement declared after the
+  INSTANCE;
+- `importing`: `I!NonZero` (`unknownTheorem`), `J!T` for
+  `J == INSTANCE Other` with a same-named definition (`wrongTarget`) and a LOCAL
+  nested namespace (`privateInstance`);
+- `citations`: `Lifted` and the identity example without the citation;
+- `notLeaf`: a citation in a proof step, which the adapter does not cover.
+
+The exact checker certifies none of the citing theorems. `prepare` still
+reports `unsupportedUnit` for the INSTANCE and `hypothesisNotInScope` for
+`I!T`, and `prepareWithInstances` gives the library the obligations and
+certificates of `prepare`.
+
+The kernel-checked part quotes the imported premise and goal of `Lifted` and
+the host goal from the certificate. The goal is `j = 1 => d # 0` at the host
+constants and equals the host goal. The premise is `d # 0`. The goal is not the
+premise, and the premise makes it true at every valuation. An axiom gate
+restricts these theorems, `Certificate.valid` and `Premise.holds` to
+`propext`, `Classical.choice` and `Quot.sound`.
+
 ## Pinned tools
 
 `tests/semantics/tla-instance-theorems/check.py` builds the regressions.
-`--sany` checks that SANY `bc1b506b` accepts the three library modules and six
-host modules without warnings. It also checks that `Premise`, `Goal`,
+`--sany` checks that SANY `bc1b506b` accepts the four library modules and
+fifteen host modules without warnings. It also checks that `Premise`, `Goal`,
 `ReplayedPremise == I!NonZero`, `ReplayedGoal == I!T` and the nested
 `H!K!T` have constant level. `--tlapm` downloads TLAPS `1.6.0-pre`
 ([`f0757214`](https://github.com/tlaplus/tlapm/tree/f0757214c0dc34f8a5ad952481c294853738c09d),
 x86-64 Linux archive SHA-256
 `48bf961665547bb6789b73a494a5b1d692003c59cce3a8a8ee0e5171c59e1314`). It checks
-12 theorems that cite the imported fact.
+22 theorems that cite the imported fact.
 
 - TLAPS proves `ASSUME d # 0 PROVE d # 0 BY I!T`, `d # 0 => d # 0 BY I!T`,
   the nested `ASSUME d # 0 PROVE d # 0 BY H!K!T`, and, with an opaque
@@ -165,6 +277,19 @@ x86-64 Linux archive SHA-256
 - Citing the instantiated assumption, `d # 0 BY I!NonZero`, adds an obligation
   that the cited formula holds. That obligation fails, so an instantiated
   assumption is not a host fact.
+- For the citation regressions, TLAPS proves `Good` with its cited
+  hypothesis, `d # 0 BY ONLY I!T, HostFact`, `d # 0 BY I!T` after
+  `USE HostFact`, `Lifted` and the nested `Nested == ASSUME A :: d # 0 PROVE
+  d # 0 BY ONLY H!K!T, Nested!A`. It fails
+  `ASSUME d # 0 PROVE d # 0 BY ONLY I!T`, the same with the uncited
+  hypothesis `H ::`, `d # 0 BY ONLY I!T` after
+  `USE HostFact`, `Lifted` citing only `I!Imp`, and `Lifted` with the premise
+  `j # 0`.
+- TLAPS can prove a goal without the citation when it follows from the
+  hypotheses alone. It proves `Lifted` with its replacements swapped, and
+  `ASSUME H :: d # 0 PROVE j = 1 => d # 0 BY ONLY Lifted!H`, by propositional
+  reasoning. The adapter rejects both, because they do not use the import.
+  These two are not in the harness.
 - The host with only `I == INSTANCE ImportLib WITH c <- d` has no obligations,
   and TLAPS does not recheck the library's proof.
 
@@ -188,9 +313,12 @@ is manual and outside CI. CI builds the Lean regressions.
 - The library must be a standalone module of the proof profile, with no
   EXTENDS. Its theorem must be certified and have no local hypotheses.
 - An intermediate module on a nested path cannot have assumptions.
-- The host claim is matched exactly. The slice does not certify a host proof
-  that discharges the premises from host assumptions, cites `I!T` in a `BY`, or
-  combines it with other facts. That needs the proof profile to resolve
-  INSTANCE in its own module. [Backlog rows 12 and 13](tla-semantic-coverage.md#dependency-ordered-backlog)
+- A host proof citing `I!T` is certified only as a theorem's single `BY` leaf,
+  with each premise equal to a usable module assumption or labelled hypothesis.
+  Citations in proof steps, premises from earlier host theorems or steps,
+  premises that need inference, and other theorems citing a theorem certified
+  this way are not covered. Those need the exact checker to treat an
+  instance citation as a rule, with the replay inside `prepare`.
+  [Backlog rows 12 and 13](tla-semantic-coverage.md#dependency-ordered-backlog)
 - `renames` covers the expression forms listed above. Collection, CASE, CHOOSE,
   bounded quantifiers and external operators are rejected.
