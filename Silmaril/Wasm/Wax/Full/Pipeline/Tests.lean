@@ -678,6 +678,19 @@ def planOf (src : String) : Option (Nat × List Nat) := do
 -- decided after the field-level conditionals, with the same assumption: run 0 (`p`)
 -- owns both then-branches, run 1 (`not p`) both else-branches.
 #guard planOf ownerSiblings == some (2, [0, 1, 0, 1])
+-- Owner globals: with owner scopes a branch sees the globals its owner run's selection
+-- holds (its imported globals, and the globals defined on the branches it takes), not
+-- the enclosing run's running list (`cond/owner/global_import.wax`, `global_select.wax`,
+-- `global_inferred.wax` in `stitch.py`). An imported global in the else-branch:
+#guard (compileWat {} .wax ("#[if(p)] { const g: i64 = 1; }\n" ++
+  "#[else] { import \"env\" const g: i32; #[export = \"f\"] fn f() -> i32 { g; } }\n").toUTF8).toOption == some
+  ("(@if $p\n  (@then (global $g i64 i64.const 1))\n  (@else\n    (import \"env\" \"g\" (global $g i32))\n" ++
+   "    (func $f (export \"f\") (result i32) global.get $g))\n)\n")
+-- Globals inferred as `i32` and `f64` per branch, each used under a later guard its
+-- owner selects.
+#guard (compileWat {} .wax ("#[if(p)] { const g = 1; }\n#[else] { const g = 2.5; }\n" ++
+  "#[if(not(p))] { #[export = \"f\"] fn f() -> f64 { g; } }\n#[if(p)] { #[export = \"k\"] fn k() -> i32 { g; } }\n").toUTF8).toOption.isSome
+
 -- Fail-closed owner scopes (`Elab.Config.branchEnv`): in owner mode a statement branch
 -- whose lookup fails is reported, never elaborated in the enclosing environment.
 def lowerWithOwners (src : String) (os : Lower.OwnerScopes) : Except String Bool := do

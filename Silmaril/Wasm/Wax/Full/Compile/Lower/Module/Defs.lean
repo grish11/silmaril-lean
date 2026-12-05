@@ -546,12 +546,17 @@ structure FieldCtx where
   environment is in effect. -/
   module_ : List (Located (ModuleField Loc)) := []
   selection : Selection := fun _ => none
+  /-- The field-level branches enclosing the fields being lowered, outermost first. -/
+  path : List (Loc × Bool) := []
 
 /-- The state of the field loop. -/
 structure FieldState where
   env : ModuleEnv
   out : List Text.ModuleField := []
   name : Option String := none
+  /-- Every global defined so far, in any branch, with the branches enclosing it: with
+  owner scopes, a scope sees those its run's selection takes (`ownerGlobals`). -/
+  defined : List ((String × Bool × ValType) × List (Loc × Bool)) := []
 
 /-- The fields of `module_`, in order; a conditional lowers each branch in turn. -/
 partial def lowerFields (C : FieldCtx) (fields : List (Located (ModuleField Loc))) (st0 : FieldState) :
@@ -592,6 +597,7 @@ partial def lowerFields (C : FieldCtx) (fields : List (Located (ModuleField Loc)
       let guarded ← guardedExportFields .global n.desc attrs
       st := { st with
         env := { env with globals := env.globals ++ [(n.desc, mutable, ty)] }
+        defined := st.defined ++ [((n.desc, mutable, ty), C.path)]
         out := st.out ++ [.global (some n.desc) (globalType remap mutable ty) code (← exports n.desc attrs)] ++ guarded }
     | .tag n typ sign attrs =>
       let guarded ← guardedExportFields .tag n.desc attrs
@@ -667,8 +673,16 @@ partial def lowerFields (C : FieldCtx) (fields : List (Located (ModuleField Loc)
       -- the then-branch's first, as upstream's primary run prefers then-branches; the
       -- pipeline then validates that stitched output in every configuration
       -- (`Pipeline.checkStitched`).
-      let inBranch (env : ModuleEnv) (sel : Selection) : FieldCtx :=
-        { C with inBranch := true, info := typeInfo env.types, selection := sel }
+      let inBranch (env : ModuleEnv) (sel : Selection) (side : Bool) : FieldCtx :=
+        { C with inBranch := true, info := typeInfo env.types, selection := sel
+                 path := C.path ++ [(f.loc, side)] }
+      -- With owner scopes, the globals a run's selection holds: its imported globals,
+      -- then the globals defined so far on the branches it takes (not the enclosing
+      -- run's running list).
+      let ownerGlobals (sel : Selection) (defined : List ((String × Bool × ValType) × List (Loc × Bool))) :
+          Except String (List (String × Bool × ValType)) := do
+        let (_, e) ← collectEnv (flattenSelected sel C.module_)
+        pure (e.globals ++ (defined.filter fun (_, p) => p.all fun (k, s) => sel k == some s).map (·.1))
       -- With owner scopes, a branch is typed in its owner run's environment (the
       -- declarations of the branches that run selects), keeping the globals so far.
       let scope (side : Bool) (fs : List (Located (ModuleField Loc))) :
@@ -677,25 +691,27 @@ partial def lowerFields (C : FieldCtx) (fields : List (Located (ModuleField Loc)
         | some os => match os.owner f.loc side with
           | some sel =>
             let (_, env) ← collectEnv (flattenSelected sel C.module_)
-            pure ({ env with globals := st.env.globals }, sel)
+            pure ({ env with globals := ← ownerGlobals sel st.defined }, sel)
           -- With owner scopes, never fall back to another scope (`Pipeline.ownerScopes?`
           -- checks the plan is complete; this is the lowering's own guard).
           | none => throw s!"{f.loc.start}-{f.loc.stop}: not lowered yet: a branch without an owner run (module lane)"
         | none => pure (← branchScope st.env.types fs st.env, C.selection)
       let (envT, selT) ← scope true th.desc
-      let stT ← lowerFields (inBranch envT selT) th.desc { st with out := [], env := envT }
+      let stT ← lowerFields (inBranch envT selT true) th.desc { st with out := [], env := envT }
       let stE ← el.mapM fun e => do
         let (envE, selE) ← scope false e.desc
-        lowerFields (inBranch envE selE) e.desc { st with out := [], env := envE }
+        lowerFields (inBranch envE selE false) e.desc { st with out := [], env := envE }
       let newGlobals (s : FieldState) := s.env.globals.drop st.env.globals.length
-      -- The code after the conditional sees the globals of the side the current run
-      -- selects (with owner scopes), or of both sides.
-      let after := match C.opts.owners, C.selection f.loc with
-        | some _, some true => newGlobals stT
-        | some _, some false => (stE.map newGlobals).getD []
-        | _, _ => newGlobals stT ++ ((stE.map newGlobals).getD [])
+      let newDefined (s : FieldState) := s.defined.drop st.defined.length
+      let defined := st.defined ++ newDefined stT ++ ((stE.map newDefined).getD [])
+      -- The code after the conditional: with owner scopes, the globals the current run's
+      -- selection holds; otherwise both sides' new globals.
+      let globals ← match C.opts.owners with
+        | some _ => ownerGlobals C.selection defined
+        | none => pure (st.env.globals ++ newGlobals stT ++ ((stE.map newGlobals).getD []))
       st := { st with
-        env := { st.env with globals := st.env.globals ++ after }
+        env := { st.env with globals }
+        defined
         out := st.out ++ [.moduleIf (cond c) stT.out (stE.map (·.out))] }
   return st
 
