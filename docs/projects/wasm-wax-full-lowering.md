@@ -1087,45 +1087,51 @@ These forms are reported as unsupported, never approximated:
 - a module whose combined conditional lowering fails after each configuration
   type-checked (below; observed with contradictory guards).
 
-**Owner-run parity (design, first part).** In owner mode, acceptance is to move from
-isolated-`-D` byte equality to parity with the plan's runs. That applies only to
-outputs whose owner-run provenance is complete. Outside owner mode the isolated check
+**Owner-run parity (design: the standalone checker).** In owner mode, acceptance is to
+move from isolated-`-D` byte equality to parity with the plan's runs. That applies only
+to outputs whose owner-run provenance is complete. Outside owner mode the isolated check
 stays, and every enumerated configuration is still validated, with invalidity and error
 precedence unchanged.
 - **Provenance** (`Pipeline.Provenance.Piece`): one piece per output field.
-  - `leaf r`: a field lowered by run `r`.
-  - `cond then else`: a field-level `(@if …)` with its branches' pieces.
-  - `func r owners`: a function lowered by run `r`, with the owner of each side of each
-    statement-level `(@if …)` in pre-order.
+  - `leaf r`: neither a conditional nor a function holding a statement conditional.
+  - `cond (owner, pieces) …`: each side's owner comes from the plan.
+  - `func r nodes`: a `StmtNode` per statement-level `(@if …)`, each side with its owner
+    and its nested nodes.
   - `hole`: off a run's chosen path.
-- **References.** A run's reference lowering types its own chosen path and leaves holes
-  everywhere else. A hole may never stand for a piece that run owns.
-- **`checkOwnerParity`** accepts a combined output only when every piece equals the
-  same piece of its owner's reference, compared as rendered Wax WAT:
-  - a field by itself;
-  - a conditional's own node against the scope's run;
-  - a function's code outside its statement branches, branches emptied, against the
-    function's run;
-  - each statement branch against its owner.
+- **Scopes from the plan.** A side's fields must belong to the side's owner, and a
+  conditional's own node is compared against the enclosing scope's run.
+- **References.** A run's reference lowering types its own chosen path; everything else
+  is a hole. A hole may never stand for a piece that run owns.
+- **`checkOwnerParity`** compares rendered Wax WAT: a field by itself; a function's code
+  outside its statement conditionals (every side emptied) against the function's run;
+  each statement side as its own shell (nested sides emptied) against its owner's
+  reference, at the same address. An address is each level's node ordinal and side,
+  stable through holes. Accounting is total. An uncovered field or node, a hole, a
+  missing reference, a shape mismatch or a difference fails, with the reason. This is a
+  comparison policy over rendered text, not semantic equivalence.
+- **Tests** (`Pipeline.Provenance.Tests`): correct provenance passes, and so do two
+  nested positives:
+  - split owners inside one side, through a reference whose outer side is an emptied
+    hole;
+  - an owner's reference that differs only inside a nested side it does not own.
 
-  Accounting is total. A piece the provenance does not cover, a hole in the combined
-  output, a hole in an owner's reference, a missing reference, a shape mismatch or a
-  difference fails, with the reason. This is a comparison policy over rendered text,
-  not semantic equivalence.
-- **Tests.** `Pipeline.Provenance.Tests` pins the checker on one lowered module: a
-  field-level and a statement-level `#[if(p)]`, two runs. Correct provenance passes,
-  and each of these fails with its reason:
+  Each of these fails with its reason:
   - a skipped piece;
-  - a wrong owner (field-level and statement-level);
+  - a field attributed outside its plan scope;
+  - a wrong side owner;
+  - a `leaf` covering a conditional, or a function with statement conditionals;
   - a hole standing for an owned piece;
   - a missing run;
-  - swapped branch contents;
+  - swapped contents;
   - a hole in the combined output;
-  - a differing statement branch;
-  - a differing function outside its branches.
+  - a wrong statement-side owner, at the top level and nested;
+  - a differing statement side, at the top level and nested;
+  - a differing function outside its conditionals;
+  - a missing nested node.
 
 **Not yet wired.** The lowering does not emit provenance or per-run reference lowerings
-yet, and the pipeline still uses the isolated guard. That comes in the second part, which
+yet, and the pipeline still uses the isolated guard; no guard is replaced until this
+checker's hardening has passed CI. That comes in the second part, which
 will also cover: excluding import reordering and differing synthesized fields from the
 domain; a still-invalid configuration keeping its precedence; and promoting
 `primary_then` only on exact pinned-upstream stitched parity.
