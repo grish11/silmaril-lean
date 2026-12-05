@@ -335,3 +335,32 @@ lake env lean -DautoImplicit=false -DwarningAsError=true --run \
   scripts/starlark/unicode/PercentFloatScientificFixtures.lean verify "$starlark_unicode_check"
 python3 scripts/starlark/unicode/percent-float-scientific-cpython.py "$starlark_unicode_check"
 ```
+
+### Shortest decimal candidates
+
+This oracle compares the **signed exact decimal values** of Go's `%g` and
+`%G` text with Lean's normalized candidates, not with a Lean formatter.
+Rows cover both signs and eight fractions at every binary exponent,
+encodings around decimal powers, two equal-distance decimal cases, and
+8,192 deterministic full words. Nonfinite rows require the correct Go
+special text and no Lean decimal candidate. The word driver additionally
+checks each returned pair through Lean's checked source-literal converter.
+
+A second file uses 20 signed exact dyadic inputs to compare Lean's cell
+and nearest-even conversion with pinned Go's `strconv.ParseFloat`,
+including the signed zero/subnormal tie, the subnormal/normal boundary,
+asymmetric spacing around one, and the maximum-finite overflow boundary.
+Go-only spelling assertions exercise the bytes around `1e-4`, `1e+6`,
+marker case, integral `.0`, signed zeros, and specials. Go source also
+checks named lookup, integer rounding/overflow and the reached type fault.
+The checked Lean percent dispatcher still excludes `%g` and `%G`.
+
+```bash
+lake build --wfail +Silmaril.Languages.Starlark.Binary64.ShortestDecimal.Checks
+(
+  cd "$starlark_unicode_check/oracle"
+  GOTOOLCHAIN=local go run "$starlark_repo/scripts/starlark/unicode/percent-float-shortest-oracle.go" "$starlark_unicode_check"
+)
+lake env lean -DautoImplicit=false -DwarningAsError=true --run \
+  scripts/starlark/unicode/PercentFloatShortestFixtures.lean "$starlark_unicode_check"
+```

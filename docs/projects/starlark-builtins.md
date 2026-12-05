@@ -196,15 +196,46 @@ for `%E`, accepts Booleans and flags/width/precision, and raises
 `OverflowError` for integers that overflow binary64.
 [Pinned Go parser][go-percent] · [Go integer conversion][go-int-float] · [Go exponent spelling][go-decimal-exponent] · [Source and oracle controls](../../scripts/starlark/unicode/README.md#scientific-float-fields)
 
-#### Remaining float spelling sites
+#### Exact shortest-decimal selection (not a formatter)
 
-`%g` and `%G` request the shortest round-tripping significand in pinned Go.
-Go's shortest-mode threshold for scientific notation is a decimal
-exponent below −4 or at least 6. Otherwise it uses fixed notation.
-Starlark appends `.0` when the shortest result has neither a point nor
-an exponent. The marker is uppercase for `%G`, and the special spellings
-remain lowercase for all six conversions.
-[Pinned Starlark-Go renderer][go-float-display] · [Go shortest and notation code][go-decimal-dispatch] · [Go exponent spelling][go-decimal-exponent]
+`shortestDecimal?` takes stored bits and returns a sign and a normalized
+coefficient/exponent pair for each finite value, including signed zero.
+It returns `none` for either infinity or any NaN. Its exact rational
+selection reuses the Numeric library's 1–17 digit search, not its CPython
+text layout. For nonzero magnitudes the cell is bounded by neighboring
+midpoints, with both endpoints included only for an even low bit. The
+cell handles unequal spacing at powers of two and excludes the overflow
+midpoint at maximum finite. Zero's cell starts at zero and includes the
+tie with the least positive subnormal. The cell theorem works in both
+directions against nearest-even conversion. The selected coefficient and
+exponent round back via the checked source literal converter with the sign
+reattached. The normalized result is globally shortest and nearest among
+shortest round-trippers; equal-distance neighbors on the selected decimal
+grid use the even coefficient **before** normalization.
+[Selection and conversion proofs](../../Silmaril/Languages/Starlark/Binary64/ShortestDecimal/Thms.lean) · [Decimal grid tie proof](../../Silmaril/Numeric/Ieee754/DecimalTie.lean)
+
+Pinned Starlark-Go routes `%g` and `%G` through the same `AsFloat` coercion
+as the fixed-precision fields, then intercepts specials and calls
+`strconv.FormatFloat` with precision `-1`. Go's Ryū path uses asymmetric
+bounds at normal powers of two (except the smallest normal), parity to
+admit exact binary endpoints, and decimal coefficient parity for exact
+rounding ties. The multiprecision fallback has corresponding midpoint
+and shortest-digit rules. This audit and the differential oracle are not
+an equivalence proof for these Go algorithms.
+[Go Ryū bounds and tie logic][go-ryu-shortest] · [Go multiprecision fallback][go-shortest-fallback]
+
+Notation is a separate decision, made from the **selected** digits: Go
+uses scientific notation when `decimalPoint - 1 < -4` or
+`decimalPoint - 1 ≥ 6`; otherwise it uses fixed notation. Scientific
+output has a signed exponent of at least two digits and uses `E` for
+`%G`. Starlark adds `.0` when neither a point nor an exponent is present,
+including signed zeros. It spells both cases' specials `+inf`, `-inf`,
+and `nan`. The written spec describes compact, shortest notation but
+does not fix these thresholds or special spellings. Go spelling controls
+check both sides of each threshold independently of the Lean selector.
+[Pinned Starlark-Go renderer][go-float-display] · [Go notation][go-decimal-dispatch] · [Go exponent spelling][go-decimal-exponent] · [Oracle reproduction](../../scripts/starlark/unicode/README.md#shortest-decimal-candidates)
+
+#### Remaining float spelling sites
 
 Stock `str(float)` and `repr(float)` use the lowercase shortest path
 in pinned Go. The same spelling applies to percent `%s` and `%r`, and to
@@ -1595,3 +1626,5 @@ git -C "$oracle" checkout --detach 4f4267fb140d1e8b91c9bce55cee2f809e8840dd
 [go-decimal-dispatch]: https://github.com/golang/go/blob/go1.25.14/src/strconv/ftoa.go#L106-L235
 [go-decimal-tie]: https://github.com/golang/go/blob/go1.25.14/src/strconv/decimal.go#L335-L357
 [go-decimal-exponent]: https://github.com/golang/go/blob/go1.25.14/src/strconv/ftoa.go#L381-L418
+[go-ryu-shortest]: https://github.com/golang/go/blob/go1.25.14/src/strconv/ftoaryu.go#L227-L364
+[go-shortest-fallback]: https://github.com/golang/go/blob/go1.25.14/src/strconv/ftoa.go#L236-L378
