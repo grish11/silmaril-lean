@@ -118,6 +118,30 @@ fn f(c: &?cont) -> i32 { (c as &k).resume(); }
   | .error m => (m.splitOn "A cast to a continuation type is a compile-time ascription").length > 1
   | .ok _ => false
 
+/-! ## Catch arms that use the payload through `_` (stack holes, #7917)
+
+A catch arm is entered with the caught values on the stack, and `_` takes them:
+* `myexn => { _ = _; br 't 0; }` drops the payload, and `_ & => { throw_ref _; }` rethrows;
+* `myexn => { br 't _; }` branches with the payload;
+* `myexn & => { let r: &exn = _; _ = _; r; }` binds the `&exn` above the payload;
+* in a legacy handler, `myexn => { _; }` returns the payload.
+
+Fixtures `holes.wax` and `holes-legacy.wax`; the bytes are upstream's. -/
+
+-- The structured forms: upstream's bytes, and a valid Core module.
+#guard compile "tag myexn(i32);
+tag e0();
+fn h_rethrow(k: i32) -> i32 { 't: try i32 { k; } catch { myexn => { _ = _; br 't 0; } _ & => { throw_ref _; } } }
+fn h_br(k: i32) -> i32 { 't: try i32 { k; } catch { myexn => { br 't _; } } }
+fn h_ref(k: i32) -> &exn { 't: try &exn { throw e0(); } catch { myexn & => { let r: &exn = _; _ = _; r; } } }
+" == .ok ("0061736d0100000001190560017f017f60017f0164696000027f646960017f006000000304030000010d0502000300040a55031f00027f026469027f1f7f02000000030120000b0c020b1a41000c010b0a0b0b1500027f027f1f7f0100000020000b0c010b0c000b0b1d0101646902646902021f64690101000008010b0c010b21011a20010b0b0073046e616d650119030009685f72657468726f770104685f62720205685f726566021303000100016b010100016b020200016b010172032e030003000174010763617463685f31020563617463680102000174010563617463680202000174010563617463680b0c0200056d7965786e01026530", true)
+
+-- The legacy handler: upstream's bytes (legacy exceptions are outside the Core profile).
+#guard (compile "tag myexn(i32);
+tag e0();
+fn h_legacy(k: i32) -> i32 { try_legacy i32 { k; } catch { myexn => { _; } _ => { 0; } } }
+").map (·.1) == .ok "0061736d01000000010d0360017f017f60017f00600000030201000d0502000100020a0e010c00067f200007001941000b0b0028046e616d65010b010008685f6c6567616379020601000100016b0b0c0200056d7965786e01026530"
+
 -- The production registry has the handlers check mode.
 #guard Elab.config.checked.length == 3
 
