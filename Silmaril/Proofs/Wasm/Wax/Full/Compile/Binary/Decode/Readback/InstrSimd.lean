@@ -164,10 +164,10 @@ theorem emits_simd {c : Nat} (hc : c < 2 ^ 32) : Emits (Binary.simd c) (0xFD :: 
 `simdInstr` reads `imm` at `c`. -/
 theorem rb_simd {i : BInstr} {c : Nat} (hc : c < 2 ^ 32) {imm : List UInt8}
     (he : Emits (Binary.instr i) (0xFD :: (uleb c ++ imm)))
-    (hr : ∀ s, ReadsN (simdInstr s c) imm i) : InstrRB i :=
+    (hr : ∀ s, Reads (simdInstr s c) imm i) : LeafRB i :=
   rb_leaf 0xFD he (by decide) fun s => by
     simp only [UInt8.reduceToNat, plainInstr]
-    exact readsN_bind (readsN_of_reads (reads_u32 _ hc)) (hr s)
+    exact reads_bind (reads_u32 _ hc) (hr s)
 
 /-! ## Immediates -/
 
@@ -193,7 +193,7 @@ theorem reads_v128 {v : ByteArray} (w : String) (h : v.size = 16) : Reads (v128 
 /-! ## Non-memory instructions -/
 
 theorem rb_vecUnOp (op : VecUnOp) (h : Binary.vecUnOpCode op ≠ none) :
-    InstrRB (.vecUnOp op) := by
+    LeafRB (.vecUnOp op) := by
   obtain ⟨c, hc⟩ := Option.ne_none_iff_exists'.mp h
   obtain ⟨h32, hm⟩ :=
     MissAll.get vecUnOp_miss (List.mem_of_find?_eq_some (vecUnOp_readback hc)) hc
@@ -201,10 +201,10 @@ theorem rb_vecUnOp (op : VecUnOp) (h : Binary.vecUnOpCode op ≠ none) :
   · simpa [Binary.instr, Binary.opt, hc] using emits_simd h32
   · simd_skip hm
     simp only [vecUnOp_readback hc]
-    exact readsN_pure _
+    exact reads_pure _
 
 theorem rb_vecBinOp (op : VecBinOp) (h : Binary.vecBinOpCode op ≠ none) :
-    InstrRB (.vecBinOp op) := by
+    LeafRB (.vecBinOp op) := by
   obtain ⟨c, hc⟩ := Option.ne_none_iff_exists'.mp h
   obtain ⟨h32, hm⟩ :=
     MissAll.get vecBinOp_miss (List.mem_of_find?_eq_some (vecBinOp_readback hc)) hc
@@ -212,10 +212,10 @@ theorem rb_vecBinOp (op : VecBinOp) (h : Binary.vecBinOpCode op ≠ none) :
   · simpa [Binary.instr, Binary.opt, hc] using emits_simd h32
   · simd_skip hm
     simp only [vecBinOp_readback hc]
-    exact readsN_pure _
+    exact reads_pure _
 
 theorem rb_vecTernOp (op : VecTernOp) (h : Binary.vecTernOpCode op ≠ none) :
-    InstrRB (.vecTernOp op) := by
+    LeafRB (.vecTernOp op) := by
   obtain ⟨c, hc⟩ := Option.ne_none_iff_exists'.mp h
   obtain ⟨h32, hm⟩ :=
     MissAll.get vecTernOp_miss (List.mem_of_find?_eq_some (vecTernOp_readback hc)) hc
@@ -223,10 +223,10 @@ theorem rb_vecTernOp (op : VecTernOp) (h : Binary.vecTernOpCode op ≠ none) :
   · simpa [Binary.instr, Binary.opt, hc] using emits_simd h32
   · simd_skip hm
     simp only [vecTernOp_readback hc]
-    exact readsN_pure _
+    exact reads_pure _
 
 theorem rb_vecTest (op : VecTestOp) (h : Binary.vecTestCode op ≠ none) :
-    InstrRB (.vecTest op) := by
+    LeafRB (.vecTest op) := by
   obtain ⟨c, hc⟩ := Option.ne_none_iff_exists'.mp h
   obtain ⟨h32, hm⟩ :=
     MissAll.get vecTest_miss (List.mem_of_find?_eq_some (vecTest_readback hc)) hc
@@ -234,10 +234,10 @@ theorem rb_vecTest (op : VecTestOp) (h : Binary.vecTestCode op ≠ none) :
   · simpa [Binary.instr, Binary.opt, hc] using emits_simd h32
   · simd_skip hm
     simp only [vecTest_readback hc]
-    exact readsN_pure _
+    exact reads_pure _
 
 theorem rb_vecShift (op : VecShiftOp) (h : Binary.vecShiftCode op ≠ none) :
-    InstrRB (.vecShift op) := by
+    LeafRB (.vecShift op) := by
   obtain ⟨c, hc⟩ := Option.ne_none_iff_exists'.mp h
   obtain ⟨h32, hm⟩ :=
     MissAll.get vecShift_miss (List.mem_of_find?_eq_some (vecShift_readback hc)) hc
@@ -245,10 +245,10 @@ theorem rb_vecShift (op : VecShiftOp) (h : Binary.vecShiftCode op ≠ none) :
   · simpa [Binary.instr, Binary.opt, hc] using emits_simd h32
   · simd_skip hm
     simp only [vecShift_readback hc]
-    exact readsN_pure _
+    exact reads_pure _
 
 theorem rb_vecBitmask (s : VecShape) (h : Binary.vecBitmaskCode s ≠ none) :
-    InstrRB (.vecBitmask s) := by
+    LeafRB (.vecBitmask s) := by
   obtain ⟨c, hc⟩ := Option.ne_none_iff_exists'.mp h
   have hs : s ∈ shapes := by cases s <;> decide
   obtain ⟨h32, hm⟩ := MissAll.get vecBitmask_miss hs hc
@@ -256,9 +256,9 @@ theorem rb_vecBitmask (s : VecShape) (h : Binary.vecBitmaskCode s ≠ none) :
   · simpa [Binary.instr, Binary.opt, hc] using emits_simd h32
   · simd_skip hm
     simp only [ofCode_of_inverts vecBitmask_inverts hs hc]
-    exact readsN_pure _
+    exact reads_pure _
 
-theorem rb_vecSplat (s : VecShape) : InstrRB (.vecSplat s) := by
+theorem rb_vecSplat (s : VecShape) : LeafRB (.vecSplat s) := by
   obtain ⟨h32, hm, hf⟩ : Binary.vecSplatCode s < 2 ^ 32 ∧
       SimdMiss 8 (Binary.vecSplatCode s) ∧
       shapes.find? (Binary.vecSplatCode · == Binary.vecSplatCode s) = some s := by
@@ -267,11 +267,11 @@ theorem rb_vecSplat (s : VecShape) : InstrRB (.vecSplat s) := by
   · simpa [Binary.instr] using emits_simd h32
   · simd_skip hm
     simp only [hf]
-    exact readsN_pure _
+    exact reads_pure _
 
 theorem rb_vecExtract (s : VecShape) (sg : Option Signage) (lane : Nat)
     (h : Binary.vecExtractCode s sg ≠ none) (hl : lane < Binary.laneCount s) :
-    InstrRB (.vecExtract s sg lane) := by
+    LeafRB (.vecExtract s sg lane) := by
   obtain ⟨c, hc⟩ := Option.ne_none_iff_exists'.mp h
   have hx : (s, sg) ∈ extractOps := by
     cases s <;> rcases sg with _ | _ | _ <;> decide
@@ -282,10 +282,10 @@ theorem rb_vecExtract (s : VecShape) (sg : Option Signage) (lane : Nat)
   · simpa [Binary.instr, Binary.opt, hc] using emits_seq (emits_simd h32) (emits_laneIdx hl)
   · simd_skip hm
     simp only [ofCode_of_inverts vecExtract_inverts hx hc]
-    exact readsN_bind_nil (readsN_of_reads (reads_lane h256)) (readsN_pure _)
+    exact reads_bind_nil (reads_lane h256) (reads_pure _)
 
 theorem rb_vecReplace (s : VecShape) (lane : Nat) (hl : lane < Binary.laneCount s) :
-    InstrRB (.vecReplace s lane) := by
+    LeafRB (.vecReplace s lane) := by
   obtain ⟨h32, hm, hf⟩ : Binary.vecReplaceCode s < 2 ^ 32 ∧
       SimdMiss 10 (Binary.vecReplaceCode s) ∧
       shapes.find? (Binary.vecReplaceCode · == Binary.vecReplaceCode s) = some s := by
@@ -295,32 +295,32 @@ theorem rb_vecReplace (s : VecShape) (lane : Nat) (hl : lane < Binary.laneCount 
   · simpa [Binary.instr] using emits_seq (emits_simd h32) (emits_laneIdx hl)
   · simd_skip hm
     simp only [hf]
-    exact readsN_bind_nil (readsN_of_reads (reads_lane h256)) (readsN_pure _)
+    exact reads_bind_nil (reads_lane h256) (reads_pure _)
 
-theorem rb_vecBitselect : InstrRB .vecBitselect := by
+theorem rb_vecBitselect : LeafRB .vecBitselect := by
   have hm : SimdMiss 7 82 := by decide
   refine rb_simd (c := 82) (by decide) (imm := []) ?_ fun _ => ?_
   · simpa [Binary.instr] using emits_simd (c := 82) (by decide)
   · simd_skip hm
-    exact readsN_pure _
+    exact reads_pure _
 
-theorem rb_vecConst (v : ByteArray) (hv : v.size = 16) : InstrRB (.vecConst v) := by
+theorem rb_vecConst (v : ByteArray) (hv : v.size = 16) : LeafRB (.vecConst v) := by
   have hm : SimdMiss 5 12 := by decide
   refine rb_simd (c := 12) (by decide) (imm := v.toList) ?_ fun _ => ?_
   · simpa [Binary.instr] using emits_seq (emits_simd (c := 12) (by decide))
       (emits_v128 "v128 constant" hv)
   · simd_skip hm
-    exact readsN_bind_nil (readsN_of_reads (reads_v128 _ hv)) (readsN_pure _)
+    exact reads_bind_nil (reads_v128 _ hv) (reads_pure _)
 
 theorem rb_vecShuffle (v : ByteArray) (hv : v.size = 16) (hl : ∀ b ∈ v.toList, b.toNat < 32) :
-    InstrRB (.vecShuffle v) := by
+    LeafRB (.vecShuffle v) := by
   have hm : SimdMiss 6 13 := by decide
   have ha : v.toList.all (·.toNat < 32) = true := by simpa using hl
   refine rb_simd (c := 13) (by decide) (imm := v.toList) ?_ fun _ => ?_
   · simpa [Binary.instr, ha] using emits_seq (emits_simd (c := 13) (by decide))
       (emits_seq (emits_v128 "shuffle lane list" hv) emits_pure)
   · simd_skip hm
-    exact readsN_bind_nil (readsN_of_reads (reads_v128 _ hv)) (readsN_pure _)
+    exact reads_bind_nil (reads_v128 _ hv) (reads_pure _)
 
 /-! ## Memory instructions -/
 
@@ -364,17 +364,17 @@ theorem rb_memArg_simd (m : MemArg) (mem : Nat) (h : simdMemArgFits m mem) :
       exact reads_pure_eq (by rw [hm'])
 
 theorem rb_vecLoad (mem : Nat) (op : VecLoadOp) (m : MemArg) (h : simdMemArgFits m mem) :
-    InstrRB (.vecLoad mem op m) := by
+    LeafRB (.vecLoad mem op m) := by
   obtain ⟨bs, e, r⟩ := rb_memArg_simd m mem h
   have h32 : Binary.vecLoadCode op < 2 ^ 32 := by cases op <;> decide
   refine rb_simd h32 (imm := bs) ?_ fun _ => ?_
   · simpa [Binary.instr] using emits_seq (emits_simd h32) e
   · unfold simdInstr
     simp only [vecLoad_readback op]
-    exact readsN_bind_nil (readsN_of_reads r) (readsN_pure _)
+    exact reads_bind_nil r (reads_pure _)
 
 theorem rb_vecLoadSplat (mem : Nat) (w : LaneWidth) (m : MemArg) (h : simdMemArgFits m mem) :
-    InstrRB (.vecLoadSplat mem w m) := by
+    LeafRB (.vecLoadSplat mem w m) := by
   obtain ⟨bs, e, r⟩ := rb_memArg_simd m mem h
   obtain ⟨h32, hm, hf⟩ : loadSplatCode w < 2 ^ 32 ∧ SimdMiss 1 (loadSplatCode w) ∧
       LaneWidth.all.find? (loadSplatCode · == loadSplatCode w) = some w := by
@@ -383,20 +383,20 @@ theorem rb_vecLoadSplat (mem : Nat) (w : LaneWidth) (m : MemArg) (h : simdMemArg
   · cases w <;> simpa [Binary.instr, loadSplatCode] using emits_seq (emits_simd h32) e
   · simd_skip hm
     simp only [hf]
-    exact readsN_bind_nil (readsN_of_reads r) (readsN_pure _)
+    exact reads_bind_nil r (reads_pure _)
 
 theorem rb_vecStore (mem : Nat) (m : MemArg) (h : simdMemArgFits m mem) :
-    InstrRB (.vecStore mem m) := by
+    LeafRB (.vecStore mem m) := by
   obtain ⟨bs, e, r⟩ := rb_memArg_simd m mem h
   have hm : SimdMiss 4 11 := by decide
   refine rb_simd (c := 11) (by decide) (imm := bs) ?_ fun _ => ?_
   · simpa [Binary.instr] using emits_seq (emits_simd (c := 11) (by decide)) e
   · simd_skip hm
-    exact readsN_bind_nil (readsN_of_reads r) (readsN_pure _)
+    exact reads_bind_nil r (reads_pure _)
 
 theorem rb_vecLoadLane (mem : Nat) (w : LaneWidth) (m : MemArg) (lane : Nat)
     (h : simdMemArgFits m mem) (hl : lane < Binary.laneWidthCount w) :
-    InstrRB (.vecLoadLane mem w m lane) := by
+    LeafRB (.vecLoadLane mem w m lane) := by
   obtain ⟨bs, e, r⟩ := rb_memArg_simd m mem h
   obtain ⟨h32, hm, hf⟩ : loadLaneCode w < 2 ^ 32 ∧ SimdMiss 2 (loadLaneCode w) ∧
       LaneWidth.all.find? (loadLaneCode · == loadLaneCode w) = some w := by
@@ -407,12 +407,12 @@ theorem rb_vecLoadLane (mem : Nat) (w : LaneWidth) (m : MemArg) (lane : Nat)
       emits_seq (emits_simd h32) (emits_seq e (emits_laneIdx hl))
   · simd_skip hm
     simp only [hf]
-    exact readsN_bind (readsN_of_reads r)
-      (readsN_bind_nil (readsN_of_reads (reads_lane h256)) (readsN_pure _))
+    exact reads_bind r
+      (reads_bind_nil (reads_lane h256) (reads_pure _))
 
 theorem rb_vecStoreLane (mem : Nat) (w : LaneWidth) (m : MemArg) (lane : Nat)
     (h : simdMemArgFits m mem) (hl : lane < Binary.laneWidthCount w) :
-    InstrRB (.vecStoreLane mem w m lane) := by
+    LeafRB (.vecStoreLane mem w m lane) := by
   obtain ⟨bs, e, r⟩ := rb_memArg_simd m mem h
   obtain ⟨h32, hm, hf⟩ : storeLaneCode w < 2 ^ 32 ∧ SimdMiss 3 (storeLaneCode w) ∧
       LaneWidth.all.find? (storeLaneCode · == storeLaneCode w) = some w := by
@@ -423,7 +423,7 @@ theorem rb_vecStoreLane (mem : Nat) (w : LaneWidth) (m : MemArg) (lane : Nat)
       emits_seq (emits_simd h32) (emits_seq e (emits_laneIdx hl))
   · simd_skip hm
     simp only [hf]
-    exact readsN_bind (readsN_of_reads r)
-      (readsN_bind_nil (readsN_of_reads (reads_lane h256)) (readsN_pure _))
+    exact reads_bind r
+      (reads_bind_nil (reads_lane h256) (reads_pure _))
 
 end Silmaril.Proofs.Wasm.Wax.Full.Compile.Binary.Decode

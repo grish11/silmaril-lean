@@ -7,7 +7,7 @@ public section
 
 /-! # Readback of constants and numeric operators
 
-`InstrRB` for `const` (all four number types), `unOp` (single-byte opcodes and the
+`LeafRB` for `const` (all four number types), `unOp` (single-byte opcodes and the
 `0xFC` saturating truncations) and `binOp`. A `unOp` needs `unOpCode op ≠ none`, which
 is exactly when the writer succeeds (it rejects `i32.extend32_s`); the other
 instructions are written for every immediate.
@@ -88,7 +88,7 @@ theorem signedOf_bounds (N : Nat) (hN : 0 < N) (v : Nat) (hv : v < 2 ^ N) :
   unfold signedOf
   split <;> omega
 
-theorem rb_const_i32 (b : UInt32) : InstrRB (.const (.i32 b)) := by
+theorem rb_const_i32 (b : UInt32) : LeafRB (.const (.i32 b)) := by
   obtain ⟨h₁, h₂⟩ := signedOf_bounds 32 (by decide) b.toNat b.toNat_lt
   have hk : (sleb (signedOf 32 b.toNat)).length ≤ (32 + 6) / 7 :=
     sleb_length_le 5 _ (by decide) (by simp at h₁ ⊢; omega) (by simp at h₂ ⊢; omega)
@@ -96,11 +96,11 @@ theorem rb_const_i32 (b : UInt32) : InstrRB (.const (.i32 b)) := by
   · simp only [Binary.instr]
     exact emits_bind (emits_byte _) (emits_sN _ h₁ h₂)
   · simp only [UInt8.reduceToNat, plainInstr]
-    refine readsN_bind_nil (readsN_of_reads (reads_readS 32 _ h₁ h₂ hk)) ?_
+    refine reads_bind_nil (reads_readS 32 _ h₁ h₂ hk) ?_
     rw [ofInt_signedOf32]
-    exact readsN_pure _
+    exact reads_pure _
 
-theorem rb_const_i64 (b : UInt64) : InstrRB (.const (.i64 b)) := by
+theorem rb_const_i64 (b : UInt64) : LeafRB (.const (.i64 b)) := by
   obtain ⟨h₁, h₂⟩ := signedOf_bounds 64 (by decide) b.toNat b.toNat_lt
   have hk : (sleb (signedOf 64 b.toNat)).length ≤ (64 + 6) / 7 :=
     sleb_length_le 10 _ (by decide) (by simp at h₁ ⊢; omega) (by simp at h₂ ⊢; omega)
@@ -108,50 +108,50 @@ theorem rb_const_i64 (b : UInt64) : InstrRB (.const (.i64 b)) := by
   · simp only [Binary.instr]
     exact emits_bind (emits_byte _) (emits_sN _ h₁ h₂)
   · simp only [UInt8.reduceToNat, plainInstr]
-    refine readsN_bind_nil (readsN_of_reads (reads_readS 64 _ h₁ h₂ hk)) ?_
+    refine reads_bind_nil (reads_readS 64 _ h₁ h₂ hk) ?_
     rw [ofInt_signedOf64]
-    exact readsN_pure _
+    exact reads_pure _
 
 theorem le_length (k n : Nat) : (le k n).length = k := by simp [le]
 
-theorem rb_const_f32 (b : UInt32) : InstrRB (.const (.f32 b)) := by
+theorem rb_const_f32 (b : UInt32) : LeafRB (.const (.f32 b)) := by
   refine rb_leaf 0x43 (imm := le 4 b.toNat) ?_ (by decide) fun s => ?_
   · simp only [Binary.instr]
     exact emits_bind (emits_byte _) (emits_bytes _)
   · simp only [UInt8.reduceToNat, plainInstr]
     have := reads_readBytes "f32 constant" (le 4 b.toNat)
     rw [le_length] at this
-    refine readsN_bind_nil (readsN_of_reads this) ?_
+    refine reads_bind_nil this ?_
     rw [leValue_le, Nat.mod_eq_of_lt b.toNat_lt, show b.toNat.toUInt32 = b from UInt32.ofNat_toNat]
-    exact readsN_pure _
+    exact reads_pure _
 
-theorem rb_const_f64 (b : UInt64) : InstrRB (.const (.f64 b)) := by
+theorem rb_const_f64 (b : UInt64) : LeafRB (.const (.f64 b)) := by
   refine rb_leaf 0x44 (imm := le 8 b.toNat) ?_ (by decide) fun s => ?_
   · simp only [Binary.instr]
     exact emits_bind (emits_byte _) (emits_bytes _)
   · simp only [UInt8.reduceToNat, plainInstr]
     have := reads_readBytes "f64 constant" (le 8 b.toNat)
     rw [le_length] at this
-    refine readsN_bind_nil (readsN_of_reads this) ?_
+    refine reads_bind_nil this ?_
     rw [leValue_le, Nat.mod_eq_of_lt b.toNat_lt, show b.toNat.toUInt64 = b from UInt64.ofNat_toNat]
-    exact readsN_pure _
+    exact reads_pure _
 
 /-- The default branch of `plainInstr` on a numeric operator code that no load, store or
 earlier lookup claims. -/
-theorem readsN_plain_unOp (s c : Nat) {o : NumOp IntUnOp FloatUnOp}
+theorem reads_plain_unOp (s c : Nat) {o : NumOp IntUnOp FloatUnOp}
     (hc : 0x45 ≤ c ∧ c ≤ 0xC4 ∧ c ≠ 0xA7 ∧ c ≠ 0xAC ∧ c ≠ 0xAD ∧ c ≠ 0xB6 ∧ c ≠ 0xBB)
     (h₁ : ofCode NumType.all (some ∘ loadCode) c = none)
     (h₂ : ofCode NumType.all (some ∘ storeCode) c = none)
     (h₃ : ofCode loadSOps (fun p => loadSCode p.1 p.2.1 p.2.2) c = none)
     (h₄ : ofCode storeSOps (fun p => storeSCode p.1 p.2) c = none)
     (h₅ : ofCode unOps unOpByte c = some o) :
-    ReadsN (plainInstr s c) [] (.unOp o) := by
+    Reads (plainInstr s c) [] (.unOp o) := by
   unfold plainInstr
   split <;> try omega
   simp only [h₁, h₂, h₃, h₄, h₅]
-  exact readsN_pure _
+  exact reads_pure _
 
-theorem readsN_plain_binOp (s c : Nat) {o : NumOp IntBinOp FloatBinOp}
+theorem reads_plain_binOp (s c : Nat) {o : NumOp IntBinOp FloatBinOp}
     (hc : 0x45 ≤ c ∧ c ≤ 0xC4 ∧ c ≠ 0xA7 ∧ c ≠ 0xAC ∧ c ≠ 0xAD ∧ c ≠ 0xB6 ∧ c ≠ 0xBB)
     (h₁ : ofCode NumType.all (some ∘ loadCode) c = none)
     (h₂ : ofCode NumType.all (some ∘ storeCode) c = none)
@@ -159,21 +159,21 @@ theorem readsN_plain_binOp (s c : Nat) {o : NumOp IntBinOp FloatBinOp}
     (h₄ : ofCode storeSOps (fun p => storeSCode p.1 p.2) c = none)
     (h₅ : ofCode unOps unOpByte c = none)
     (h₆ : ofCode binOps (some ∘ binOpCode) c = some o) :
-    ReadsN (plainInstr s c) [] (.binOp o) := by
+    Reads (plainInstr s c) [] (.binOp o) := by
   unfold plainInstr
   split <;> try omega
   simp only [h₁, h₂, h₃, h₄, h₅, h₆]
-  exact readsN_pure _
+  exact reads_pure _
 
 /-- The `0xFC` sub-opcodes below `0x08` are the saturating truncations. -/
-theorem readsN_misc_unOp (s c : Nat) {o : NumOp IntUnOp FloatUnOp} (hc : c < 0x08)
-    (h : ofCode unOps unOpFC c = some o) : ReadsN (miscInstr s c) [] (.unOp o) := by
+theorem reads_misc_unOp (s c : Nat) {o : NumOp IntUnOp FloatUnOp} (hc : c < 0x08)
+    (h : ofCode unOps unOpFC c = some o) : Reads (miscInstr s c) [] (.unOp o) := by
   unfold miscInstr
   split <;> try omega
   simp only [lookup, h]
-  exact readsN_pure _
+  exact reads_pure _
 
-/-- The plain range of a numeric opcode: what `readsN_plain_*` need of the code. -/
+/-- The plain range of a numeric opcode: what `reads_plain_*` need of the code. -/
 @[expose] def PlainNumCode (c : Nat) : Bool :=
   0x45 ≤ c && c ≤ 0xC4 && c != 0xA7 && c != 0xAC && c != 0xAD && c != 0xB6 && c != 0xBB &&
   ofCode NumType.all (some ∘ loadCode) c == none &&
@@ -196,7 +196,7 @@ theorem unOps_fc : unOps.all (fun o => match unOpFC o with
     | none => true) = true := by
   decide +kernel
 
-theorem rb_binOp (op : NumOp IntBinOp FloatBinOp) : InstrRB (.binOp op) := by
+theorem rb_binOp (op : NumOp IntBinOp FloatBinOp) : LeafRB (.binOp op) := by
   have hm : op ∈ binOps := List.mem_of_find?_eq_some (binOp_readback op)
   have h := (List.all_eq_true.mp binOps_plain) op hm
   simp only [PlainNumCode, Bool.and_eq_true, decide_eq_true_eq, bne_iff_ne, ne_eq,
@@ -207,10 +207,10 @@ theorem rb_binOp (op : NumOp IntBinOp FloatBinOp) : InstrRB (.binOp op) := by
   · simp only [Binary.instr]; exact emits_byte _
   all_goals try (rw [hc]; omega)
   · rw [hc]
-    exact readsN_plain_binOp s _ ⟨hlo, hhi, a7, ac, ad, b6, bb⟩ h₁ h₂ h₃ h₄ h₅
+    exact reads_plain_binOp s _ ⟨hlo, hhi, a7, ac, ad, b6, bb⟩ h₁ h₂ h₃ h₄ h₅
       (binOp_readback op)
 
-theorem rb_unOp (op : NumOp IntUnOp FloatUnOp) (h : unOpCode op ≠ none) : InstrRB (.unOp op) := by
+theorem rb_unOp (op : NumOp IntUnOp FloatUnOp) (h : unOpCode op ≠ none) : LeafRB (.unOp op) := by
   match hcode : unOpCode op, h with
   | some (.inl c), _ =>
     have hb : unOpByte op = some c := by simp [unOpByte, hcode]
@@ -224,7 +224,7 @@ theorem rb_unOp (op : NumOp IntUnOp FloatUnOp) (h : unOpCode op ≠ none) : Inst
     · simp only [Binary.instr, hcode]; exact emits_byte _
     all_goals try (rw [hc]; omega)
     rw [hc]
-    exact readsN_plain_unOp s _ ⟨hlo, hhi, a7, ac, ad, b6, bb⟩ h₁ h₂ h₃ h₄ hr
+    exact reads_plain_unOp s _ ⟨hlo, hhi, a7, ac, ad, b6, bb⟩ h₁ h₂ h₃ h₄ hr
   | some (.inr c), _ =>
     have hb : unOpFC op = some c := by simp [unOpFC, hcode]
     have hr := unOpFC_readback hb
@@ -234,7 +234,7 @@ theorem rb_unOp (op : NumOp IntUnOp FloatUnOp) (h : unOpCode op ≠ none) : Inst
     · simp only [Binary.instr, hcode, uleb_lit (show c < 128 by omega)]
       exact emits_bind (emits_byte _) (emits_byte _)
     · simp only [UInt8.reduceToNat, plainInstr]
-      exact readsN_bind_nil (readsN_of_reads (reads_u32 _ (by omega)))
-        (readsN_misc_unOp s c hp hr)
+      exact reads_bind_nil (reads_u32 _ (by omega))
+        (reads_misc_unOp s c hp hr)
 
 end Silmaril.Proofs.Wasm.Wax.Full.Compile.Binary.Decode
