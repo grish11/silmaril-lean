@@ -522,6 +522,14 @@ def LocalModuleChild.resolve (link : LocalModuleChild) : Except Failure (LocalMo
 def readLocalModuleMember (heap : Heap) (receiver : Value) (field : String)
     (fromImport : Bool) : Except Failure Value := do
   let .localModule value := receiver | throw .unsupportedPreparedCall
+  if value.provenance == .stockTypes3135 then
+    unless value == LocalModule.stockTypes3135 && !fromImport do throw .unsupportedPreparedCall
+    if field == "GeneratorType" then return .stockBuiltin .generatorType
+    -- `_g` is deleted by the audited initializer; its fallback raises AttributeError.
+    if field == "_g" then
+      throw (.defined (.raisedInstance (.message .attributeError
+        (Core.Text.ofString "module 'types' has no attribute '_g'"))))
+    throw .unsupportedPreparedCall
   if let some child := loadedLocalModule? heap (value.name ++ "." ++ field) then
     return .localModule child
   match value.exports.lookup field with
@@ -551,8 +559,8 @@ def coldLoad (heap : Heap) (plan : ColdPackage.Plan) : Except Failure (LocalModu
     | .ok () reached =>
       let exports (bindings : Option ColdPackage.Bindings) :=
         (bindings.getD []).map fun (name, value) => (name, Core.Module.TupleDispatch.Element.int value)
-      return (⟨plan.parentName, plan.parentOrigin, exports reached.parent⟩,
-        some ⟨plan.fullChild, plan.childOrigin, exports reached.child⟩)
+      return (⟨plan.parentName, plan.parentOrigin, exports reached.parent, .local⟩,
+        some ⟨plan.fullChild, plan.childOrigin, exports reached.child, .local⟩)
 
 def LocalModuleRead.evalIn (globals : GlobalLookup) (heap : Heap) (frame : Frame layout) :
     LocalModuleRead layout → Except Failure Value
@@ -572,6 +580,7 @@ def LocalModuleRead.evalIn (globals : GlobalLookup) (heap : Heap) (frame : Frame
     let rhs ← right.evalIn globals heap frame
     match lhs, rhs with
     | .localModule first, .localModule second => return .bool ((decide (first = second)) != negated)
+    | .stockBuiltin .generatorType, .stockBuiltin .generatorType => return .bool (!negated)
     | _, _ => throw .unsupportedEqualityOperands
 
 def LocalModuleRead.prepareWith {H : Type} (ops : Preparation H) (globals : GlobalLookup)
@@ -592,7 +601,8 @@ def LocalModuleRead.prepareWith {H : Type} (ops : Preparation H) (globals : Glob
   | operation => withHeap heap (operation.evalIn globals (ops.project heap) frame)
 
 def readValueAttribute (heap : Heap) (receiver : Value) (field : String) : Except Failure Value :=
-  if field = Iterator.nextAttribute then Iterator.bindNext heap receiver
+  if let .localModule _ := receiver then readLocalModuleMember heap receiver field false
+  else if field = Iterator.nextAttribute then Iterator.bindNext heap receiver
   else if field = Exception.contextAttribute then Exception.readContext heap receiver
   else
     match receiver, Core.Module.Dictionary.method? field with

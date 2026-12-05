@@ -300,6 +300,7 @@ def ordinaryValue? : Value → Option Core.Closure.Value
   | .builtin .super => some (.stockBuiltin .super)
   | .builtin .exec => some (.stockBuiltin .exec)
   | .builtin .bytes => some (.stockBuiltin .bytes)
+  | .builtin .generatorType => some (.stockBuiltin .generatorType)
   | .builtin .int => some (.stockBuiltin .int)
   | .builtin .float => some (.stockBuiltin .float)
   | .builtin .tuple => some (.stockBuiltin .tuple)
@@ -323,6 +324,7 @@ def seededStockBuiltin : Core.Closure.StockBuiltin → Core.Module.SeededCall.Bu
   | .print => .print
   | .exec => .exec
   | .bytes => .bytes
+  | .generatorType => .generatorType
 
 def seededValue : Core.Closure.Value → Value
   | .localModule value => .localModule value

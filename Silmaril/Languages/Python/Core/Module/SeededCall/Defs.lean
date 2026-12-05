@@ -72,6 +72,7 @@ inductive Builtin where
   | range
   | print
   | bytes
+  | generatorType
   | ord
   | list
   | dict

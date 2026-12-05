@@ -884,7 +884,7 @@ def lowerCallArgument (scope : Scope) (receivers : ModuleReceivers) : (source : 
       | _ =>
         let operands ← lowerCallValues scope arguments
         return ⟨.call name reference operands.val, .call shape operands.property⟩
-    else if let some ⟨read, same⟩ := attributeRead? scope receivers.instances source then
+    else if let some ⟨read, same⟩ := attributeRead? scope (receivers.instances ++ receivers.localModules) source then
       return ⟨.attribute read, same ▸ .attribute read⟩
     else
       match checked : Dictionary.checkedGet? scope source with
@@ -2222,7 +2222,7 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
         return ⟨.nestedCall destination.val name reference operands.val :: tail.val,
           .nestedCall site destination.property operands.property tail.property⟩
     else if let some ⟨(name, .attribute receiver field), binding⟩ := binding? statement then
-      let some ⟨read, same⟩ := attributeRead? tree.scope receivers.instances (.attribute receiver field)
+      let some ⟨read, same⟩ := attributeRead? tree.scope (receivers.instances ++ receivers.localModules) (.attribute receiver field)
         | throw (.scalar .expressionProfile)
       let some reference := globalReference? tree.scope name | throw (.unresolvedGlobal name)
       let tail ← lowerPlan tree index rest receivers

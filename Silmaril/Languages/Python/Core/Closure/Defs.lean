@@ -156,6 +156,8 @@ inductive StockBuiltin where
   Its stream effects are outside the checked invocation profile. -/
   | print
   | bytes
+  /-- Exact `PyGen_Type` identity; native invocation remains out of profile. -/
+  | generatorType
   deriving DecidableEq, Repr
 
 /-- Exact stock exception payloads for the checked raise forms. -/
@@ -303,20 +305,28 @@ inductive ListIteratorCursor where
   | exhausted
   deriving DecidableEq, Repr
 
-/-- One immutable, preinitialized module in an explicitly supplied manifest.
-Unique names in that manifest distinguish module identities. A source run
-uses a single manifest throughout. -/
+inductive ModuleProvenance where
+  | local
+  | stockTypes3135
+  deriving DecidableEq, Repr
+
+/-- One immutable module in a closed registry. Only a checked stock profile
+can supply a native provenance; a same-named local module keeps local exports. -/
 structure LocalModule where
   name : String
   origin : String
   exports : List (String × Core.Module.Dictionary.Atom)
+  provenance : ModuleProvenance := .local
   deriving DecidableEq, Repr
+
+def LocalModule.stockTypes3135 : LocalModule :=
+  ⟨"types", "CPython 3.13.5 Lib/types.py", [], .stockTypes3135⟩
 
 /-- Exact class references retained by a positional collector. Linked entries
 carry only their identity, not a copy of their attributes or hooks. -/
 inductive ClassReference where
   | linked (identity : CellId)
-  | object | type | int | float | str | bool | list | dict | set | tuple | bytes | range | super
+  | object | type | int | float | str | bool | list | dict | set | tuple | bytes | range | super | generator
   | exception (kind : ExceptionClass)
   deriving DecidableEq, Repr
 

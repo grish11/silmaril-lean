@@ -1482,9 +1482,10 @@ remain outside the profile.
 
 `python3.13 -IB scripts/check-python-protected-call.py <corpus> <output>`
 checks the unchanged `testclasses6.py` helper through line 5 and positive
-and negative calls using the exact helper. The import-only prefix through
-line 7 needs a local-module manifest; adding the unchanged line-9 call
-is rejected at the argument attribute expression. The Seeded runner
+and negative calls using the exact helper. The default compiler requires
+an explicit import profile through line 7 and through the first call on
+line 9. With the checked stock `types` profile below, the first call reaches
+the helper but still refuses the native generator constructor. The Seeded runner
 permits the one-argument discarded call only for a live same-run function
 whose checked code starts with this boundary. The native `types` exports
 and closure-cell observation are not part of this extension.
@@ -1555,10 +1556,9 @@ retains the fixed-base regressions. `python3.13 -IB
 scripts/check-python-protected-class-star.py <corpus> <output>` checks
 exact `testclasses5.py` prefixes against CPython 3.13.5, plus independent
 calls and refusals. The unchanged five-line helper definition now links
-and completes. The contiguous prefixes through lines 7 and 9 require a
-local-module manifest for `import types`; line 10 and the full file fail
-scalar-expression checking at the live argument `types.GeneratorType`.
-Neither the stock `types` import nor its exports are modeled here.
+and completes. The contiguous prefixes through lines 7, 9, and 10 still
+require an explicit import profile. The checked stock `types` profile below
+lets Ordinary reach the line-10 call and its unsupported native base.
 In Ordinary, separate calls to that exact helper with no arguments
 reach its `AssertionError`, and one supported scalar can reach the caught
 metaclass error. An independent singleton linked-class control uses the
@@ -1677,8 +1677,8 @@ numeric equality or a metaclass comparison. The keys cover `object`,
 class observations and general descriptors are not admitted. A return may
 have a dead suffix of assertions only, after checking the whole source
 scope. Defaults, collectors, general argument binding, native allocation,
-and other return types stay outside this slice. The protected local class
-in `testclasses5.py` and the stock `types`/cell steps in `testclasses6.py`
+and other return types stay outside this slice. The native generator base
+and constructor, and the later cell observations in the two fixtures,
 remain outside the checked profiles.
 
 `python3.13 -IB scripts/check-python-int-new-return.py <corpus> <output>`
@@ -2306,3 +2306,41 @@ ambient resolution, metadata, and cache mutation.
 lake build --wfail +Silmaril.Languages.Python.Core.Closure.Finite.Executor.Examples +Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.Thms
 python3.13 -IB scripts/check-python-cold-package.py /path/to/pinned/rigorous /tmp/cold-package.json
 ```
+
+### Prepared stock `types` profile (CPython 3.13.5)
+
+Pass `some LocalModules.Manifest.stockTypes3135` to
+`Run.compileWithLocalModules` to select a closed environment with the stock
+`Lib/types.py` already initialized and cached. This is a source-loaded
+standard-library module, not a builtin. The ready module corresponds to
+CPython 3.13.5 `Lib/types.py` (SHA-256
+`74516af714d270b59d67e5ae5e60a02cb4ff32ecdd373e165ad1d780fbfd2c5d`).
+The model does not run its initializer, search the host or assume that a
+same-named local file is stock. Default compilation does not select the
+profile. It assumes the stock import binding and excludes mixed registries,
+other imports (including `from` and dotted forms), custom importers, and
+cache or module mutation.
+
+A plain import or aliased import binds the same reached module without a
+second allocation. Qualified reads can supply a binding or a positional
+argument. Source lowering uses only the syntactic import receiver
+candidates, without knowing the module or member name. At runtime the
+read uses the live receiver; only the certified module exposes the
+canonical `PyGen_Type` token under `GeneratorType`. It is the class named
+`generator` with metaclass `type`, not a generated object or a substitute
+constructor. A same-named local module still uses its own checked exports.
+The audited deleted `_g` export raises the stock `AttributeError`; other
+stock members, including lazy exports, are refused rather than reported
+missing. Generator allocation, inheritance, metadata, and arbitrary
+member lookup are not added by retaining this class token.
+
+The exact imports through line 7 of both `testclasses5.py` and
+`testclasses6.py` complete. In Ordinary, #5 through line 9 completes;
+line 10 passes the live class to the collector, then refuses the native
+base at the protected header on line 3. #6 through line 9 reaches the
+protected `t()` on line 3 and refuses native invocation. These faults
+are not catchable Python exceptions. The full fixtures still reject
+compilation at the later `CellType = a().__closure__[0].__class__` step
+(lines 23 and 21 respectively). `scripts/check-python-stock-types.py`
+compares exact hashed prefixes, aliases and rebinding, reached errors,
+and explicit refusals against CPython 3.13.5.

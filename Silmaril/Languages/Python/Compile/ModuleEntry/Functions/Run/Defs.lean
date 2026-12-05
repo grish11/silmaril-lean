@@ -293,15 +293,17 @@ def lowerLocalImport (manifest : Option LocalModules.Manifest)
   match statement with
   | .importModule path bound leaf =>
     if path.length != 1 && underColdParent path then throw .localImportProfile
+    if manifest.stock.isSome && (path.length != 1 || (manifest.resolve (String.intercalate "." path)).isNone) then
+      throw .localImportProfile
     return .storeGlobal bound (resolve path leaf) finish
   | .importMembers path bindings =>
-    if underColdParent path || ((manifest.entry? (String.intercalate "." path)).any (·.package)) then
+    if manifest.stock.isSome || underColdParent path || ((manifest.entry? (String.intercalate "." path)).any (·.package)) then
       throw .localImportProfile
     let stores := bindings.foldr
       (fun binding next => bind binding.member (binding.alias.getD binding.member) true next) finish
     return .store saved (resolve path true) stores
   | .importStar path =>
-    if underColdParent path then throw .localImportProfile
+    if manifest.stock.isSome || underColdParent path then throw .localImportProfile
     let names ← match manifest.entry? (String.intercalate "." path) with
       | none => pure []
       | some entry => entry.all.elim (.error .localImportProfile) .ok
