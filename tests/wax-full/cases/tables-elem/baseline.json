@@ -151,6 +151,14 @@
   "diagnostic": "A table with a non-nullable element type must have an initializer.",
   "exit": 128
  },
+ "reject_segment_attr_export_guard.wax": {
+  "diagnostic": "The export annotation is not allowed here.",
+  "exit": 128
+ },
+ "reject_segment_attr_start.wax": {
+  "diagnostic": "The start annotation is not allowed here.",
+  "exit": 128
+ },
  "reject_table64_i32_index.wax": {
   "diagnostic": "This expression has type 'i32' but is expected to have type 'i64'.",
   "exit": 128

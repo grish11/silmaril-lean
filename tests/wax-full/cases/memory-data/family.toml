@@ -159,3 +159,25 @@ expect = "reject"
 error = "An instruction-frequency hint may only prefix a call or a control instruction."
 covers = ["hint-placement", "load-store"]
 note = "A #[freq] hint on a memory load is rejected (Validation.check_hints): a load is not a call or control instruction."
+
+[[case]]
+file = "reject_segment_attr_export.wax"
+expect = "reject"
+error = "The export annotation is not allowed here."
+covers = ["segment-attributes", "data-active"]
+note = "A data segment accepts no annotation (check_attributes): a known one is 'not allowed here' (issue #8272)."
+
+[[case]]
+file = "reject_segment_attr_value.wax"
+expect = "reject"
+error = "The priority annotation expects an integer in the u32 range."
+covers = ["segment-attributes", "data-active"]
+note = "A known annotation with a malformed value on a data segment: the value error is reported before the placement error."
+
+[[case]]
+file = "reject_segment_attr_unknown_guard.wax"
+expect = "reject"
+args = ["-D", "a=true"]
+error = "Unknown annotation 'foo'."
+covers = ["segment-attributes", "data-active", "conditional-guard"]
+note = "A guarded unknown annotation on a data segment is rejected as unknown, also with the guard's variable defined: specialization does not walk segments."

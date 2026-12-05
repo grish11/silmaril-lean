@@ -129,3 +129,17 @@ expect = "reject"
 covers = ["table-init", "type-error"]
 error = "The element type '&?extern' is not compatible with the expected element type '&?func'"
 note = "table.init of a funcref table from an externref segment is rejected."
+
+[[case]]
+file = "reject_segment_attr_start.wax"
+expect = "reject"
+error = "The start annotation is not allowed here."
+covers = ["segment-attributes", "elem-passive"]
+note = "An element segment accepts no annotation (check_attributes): #[start] is 'not allowed here' (issue #8272)."
+
+[[case]]
+file = "reject_segment_attr_export_guard.wax"
+expect = "reject"
+error = "The export annotation is not allowed here."
+covers = ["segment-attributes", "elem-active", "conditional-guard"]
+note = "A guarded export on an element segment: the attribute's error is reported, not the refusal to emit an open conditional."
