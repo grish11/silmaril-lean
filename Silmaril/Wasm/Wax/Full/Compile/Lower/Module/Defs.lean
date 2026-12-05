@@ -171,9 +171,12 @@ def reorderImports (fs : List Text.ModuleField) : List Text.ModuleField :=
 
 /-- `register_function`: each function's reference type name (declared, or the
 synthesized `<func:f>` of an inline signature) and whether references to it are exact. -/
-def funcRefsOf (fields : List (Located (ModuleField Loc))) : List (String × String × Bool) :=
+def funcRefsOf (fields : List (Located (ModuleField Loc))) (customDescriptors : Bool := false) :
+    List (String × String × Bool) :=
   fields.flatMap fun f => match f.desc with
-    | .func n typ _ _ _ => [(n.desc, (typ.map (·.desc)).getD s!"<func:{n.desc}>", false)]
+    -- A module-defined function has exactly its declared type, so a reference to it is
+    -- exact; exact references belong to custom descriptors, so only with them enabled.
+    | .func n typ _ _ _ => [(n.desc, (typ.map (·.desc)).getD s!"<func:{n.desc}>", customDescriptors)]
     | .import_ _ d => imp d.desc
     | .importGroup _ ds => ds.flatMap (imp ·.desc)
     | _ => []
@@ -385,7 +388,7 @@ def lowerModule (m : Module Loc) (opts : ModuleOptions := {}) : Except String Te
   let cli := (opts.features.reverse.find? (·.1 == .customDescriptors)).map (·.2)
   let cd := declared || cli.getD false
   Check.checkFeatures m declared (cli == some false) cd
-  let cfg := configWith (funcRefsOf m) cd
+  let cfg := configWith (funcRefsOf m cd) cd
   -- The gc lowering reads the element-segment names and the `describes` clauses.
   let L : GC.LEnv :=
     { elems := env0.elems.map (·.1)
