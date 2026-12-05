@@ -473,12 +473,14 @@ example (field : String) (fuel : Nat) :
       | _ => false
   | _ => false
 
-#guard ["BuiltinFunctionType", "BuiltinMethodType"].all fun field =>
+#guard ([("BuiltinFunctionType", .builtinFunctionType), ("BuiltinMethodType", .builtinFunctionType),
+    ("TracebackType", .tracebackType), ("CodeType", .codeType), ("FrameType", .frameType),
+    ("MethodType", .methodType)] : List (String × StockBuiltin)).all fun (field, expected) =>
   match runPrefix ∅ 12 (stockImport field) with
-  | (_, .finished reached (.ok (.stockBuiltin .builtinFunctionType))) => reached.next == heap.next
+  | (_, .finished reached (.ok (.stockBuiltin actual))) => actual == expected && reached.next == heap.next
   | _ => false
 
-#guard match runPrefix ∅ 12 (stockImport "TracebackType") with
+#guard match runPrefix ∅ 12 (stockImport "CellType") with
   | (_, .faulted reached [] .unsupportedPreparedCall) => reached.next == heap.next
   | _ => false
 
@@ -1065,20 +1067,23 @@ example (base : ClassReference) (catches : Bool) (late : Class.Assignments prote
       ((∅ : CodeRows).project) protectedLocalGlobals .stock fuel source.project :=
   runPrefixWith_project ∅ protectedLocalGlobals .stock fuel _
 
-#guard ([ (.generator, "generator"), (.builtinFunction, "builtin_function_or_method") ] :
-    List (ClassReference × String)).all fun (base, name) =>
+private def ineligibleNativeBases : List (ClassReference × String) :=
+  [(.generator, "generator"), (.builtinFunction, "builtin_function_or_method"),
+    (.traceback, "traceback"), (.code, "code"), (.frame, "frame"), (.method, "method")]
+
+#guard ineligibleNativeBases.all fun (base, name) =>
   match runPrefixWith ∅ protectedLocalGlobals .stock 1 (singletonClassBaseStart base false []) with
   | ([], .delivering reached [] (.error (.raisedInstance (.message .typeError message)))) =>
     message == Core.Text.ofString s!"type '{name}' is not an acceptable base type" && reached.next == 1
   | _ => false
 
-#guard ([.generator, .builtinFunction] : List ClassReference).all fun base =>
+#guard ineligibleNativeBases.all fun (base, _) =>
   match runPrefixWith ∅ protectedLocalGlobals .stock 1
       (singletonClassBaseStart base false [("late", .namespaceName "missing")]) with
   | ([], .delivering reached [] (.error (.nameError "missing"))) => reached.next == 1
   | _ => false
 
-#guard ([.generator, .builtinFunction] : List ClassReference).all fun base =>
+#guard ineligibleNativeBases.all fun (base, _) =>
   match runPrefixWith ∅ protectedLocalGlobals .stock 8 (singletonClassBaseStart base true []) with
   | (_, .finished reached (.ok (.int 5))) =>
     reached.next == 1 && match reached.project.contents 0 with

@@ -160,6 +160,8 @@ inductive StockBuiltin where
   | generatorType
   /-- Exact `PyCFunction_Type` identity, not a builtin function value. -/
   | builtinFunctionType
+  /-- Ready `types` exports, not values or constructors of those types. -/
+  | tracebackType | codeType | frameType | methodType
   deriving DecidableEq, Repr
 
 /-- Exact stock exception payloads for the checked raise forms. -/
@@ -329,7 +331,7 @@ carry only their identity, not a copy of their attributes or hooks. -/
 inductive ClassReference where
   | linked (identity : CellId)
   | object | type | int | float | str | bool | list | dict | set | tuple | bytes | range | super
-  | generator | builtinFunction
+  | generator | builtinFunction | traceback | code | frame | method
   | exception (kind : ExceptionClass)
   deriving DecidableEq, Repr
 

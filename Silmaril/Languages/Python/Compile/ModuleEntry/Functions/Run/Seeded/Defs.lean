@@ -302,6 +302,10 @@ def ordinaryValue? : Value → Option Core.Closure.Value
   | .builtin .bytes => some (.stockBuiltin .bytes)
   | .builtin .generatorType => some (.stockBuiltin .generatorType)
   | .builtin .builtinFunctionType => some (.stockBuiltin .builtinFunctionType)
+  | .builtin .tracebackType => some (.stockBuiltin .tracebackType)
+  | .builtin .codeType => some (.stockBuiltin .codeType)
+  | .builtin .frameType => some (.stockBuiltin .frameType)
+  | .builtin .methodType => some (.stockBuiltin .methodType)
   | .builtin .int => some (.stockBuiltin .int)
   | .builtin .float => some (.stockBuiltin .float)
   | .builtin .tuple => some (.stockBuiltin .tuple)
@@ -327,6 +331,10 @@ def seededStockBuiltin : Core.Closure.StockBuiltin → Core.Module.SeededCall.Bu
   | .bytes => .bytes
   | .generatorType => .generatorType
   | .builtinFunctionType => .builtinFunctionType
+  | .tracebackType => .tracebackType
+  | .codeType => .codeType
+  | .frameType => .frameType
+  | .methodType => .methodType
 
 def seededValue : Core.Closure.Value → Value
   | .localModule value => .localModule value
