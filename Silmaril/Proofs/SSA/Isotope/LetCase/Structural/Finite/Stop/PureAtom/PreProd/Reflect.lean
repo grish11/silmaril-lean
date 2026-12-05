@@ -1,22 +1,23 @@
 module
 
-public import Silmaril.Proofs.SSA.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreGen.Run
-public import Silmaril.Proofs.SSA.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreGen.Shape
+public import Silmaril.Proofs.SSA.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreProd.Run
+public import Silmaril.Proofs.SSA.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreProd.Shape
 public import Silmaril.Proofs.SSA.Isotope.LetCase.Structural.Finite.Stop.PureAtom.Mixed.Reflection
 public import Silmaril.Proofs.SSA.Isotope.LetCase.Structural.Finite.Stop.Exchange
 
-/-! # Proofs: ordered readback with pure generators
+/-! # Proofs: ordered readback with product-tree pure generators
 
 Normal forms are #6781's `PHead` at purity test `false`: a pure generator call
-is an application node `Free.app (gen g) … x` inside a symbolic value, never a
-request. Its argument `x` is itself a symbolic value, so applications nest. In
-the ordered code model:
+is the tuple of its leaf nodes `Free.app (gen g) … p x`, one per typed path `p`
+to an atom of the result, inside a symbolic value. It is never a request. Its
+argument `x` is itself a symbolic value, so applications nest. In the ordered
+code model:
 - **operand reflection**: at a separated input environment, symbolic values
   are determined by their codes (`MixedProofs.eval_injective_of`), by
-  induction through nested applications. An application code
-  `Code.app (gen g) (encode x)` records the generator and the exact typed code
-  of its argument, so different generators or different arguments are never
-  conflated, and no application code is an input code;
+  induction through nested applications. A leaf code
+  `Code.app (gen g) (pathTag p (encode x))` records the generator, the path and
+  the exact typed code of the argument, so different generators, leaves or
+  arguments are never conflated, and no leaf code is an input code;
 - **request reflection**: the left head's own pending tag occurs on the right
   only as the tag of a primitive below the right head, at the same operand
   code. That gives a common fibre, `p ≤ q`, and equal symbolic operands;
@@ -29,25 +30,25 @@ Contexts with non-atom slots are reduced to atomic ones as in #8157.
 
 public section
 
-namespace Silmaril.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreGenProofs
+namespace Silmaril.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreProdProofs
 
 open LocallyNameless (AbortEquiv AbortSequence Derivation Equiv HasType Refinement Tm
   TypedRenaming)
 open Reply (Γ₀)
 open Silmaril.Isotope.Semantics (BoundEnv)
 open Silmaril.Semantics.NondeterministicTrace (Tagged)
-open PreGen (GSig ocodeModel ocrun genTheory)
+open PreProd (PrSig PTy ocodeModel ocrun prodTheory)
 open PureAtomProofs (free_typed)
 open MixedProofs (CSeparated CBounded eval_injective_of mem_pending mem_pure shapeSize)
 
 set_option backward.isDefEq.respectTransparency false
 
-variable {G : Type} {α : Type} {gsrc : G → Ty α} {gty : G → α} {K : Type} {P : K → Type} {src trg : K → Ty α}
+variable {G : Type} {α : Type} {gsrc : G → Ty α} {gtrg : G → PreProd.PTy α} {K : Type} {P : K → Type} {src trg : K → Ty α}
   [∀ k, Preorder (P k)]
 
-local notation "Σ'" => GSig G gsrc gty K P src trg
-local notation "M" => ocodeModel (G := G) (gsrc := gsrc) (gty := gty) (K := K) (P := P) (src := src) (trg := trg)
-local notation "Q" => Ordered.caseTheory (genTheory (G := G) (gsrc := gsrc) (gty := gty) (K := K) (P := P)
+local notation "Σ'" => PrSig G gsrc gtrg K P src trg
+local notation "M" => ocodeModel (G := G) (gsrc := gsrc) (gtrg := gtrg) (K := K) (P := P) (src := src) (trg := trg)
+local notation "Q" => Ordered.caseTheory (prodTheory (G := G) (gsrc := gsrc) (gtrg := gtrg) (K := K) (P := P)
   (src := src) (trg := trg))
 
 theorem gen_renameStable : RenameStable (Φ := Σ') Q := by
@@ -68,11 +69,11 @@ theorem refine_of_abortEquiv_gen {n : Nat} {β : BoundCtx (Ty α) n} {a b : Tm E
   refine_of_abortEquiv_at seq_gen h
 
 omit [∀ k, Preorder (P k)] in
-/-- Pure generators return atoms, so `PHead` normalization applies. -/
+/-- Pure generators return product trees, so `PHead` normalization applies. -/
 theorem gen_pureProduct : PureProduct (α := α) (Φ := Σ') false := by
   intro f hf
   obtain ⟨c, rfl⟩ := pure_gen hf
-  exact prodTy_base (gty c)
+  exact prodTy_ty (gtrg c)
 
 /-! ## Outcomes of a primitive -/
 
@@ -250,7 +251,7 @@ theorem PHead.reflect_gen {A : Ty α} {t u : Tm Empty Σ' n} (p : PHead Σ' fals
       | prim k' qg =>
       obtain ⟨p', hp', hcall⟩ := request_one (h (request_tag k pf a dk ρ))
       obtain ⟨hfg, hargs⟩ := CCall.mk.inj (Except.error.inj hcall)
-      obtain ⟨rfl, hpp⟩ := GSig.prim.inj hfg
+      obtain ⟨rfl, hpp⟩ := PrSig.prim.inj hfg
       obtain rfl := eq_of_heq hpp
       obtain rfl := eval_injective_of sep bnd (eq_of_heq hargs)
       have cont := refine_shape_ext_at seq_gen gen_renameStable _ dk.toHasType dl.toHasType
@@ -345,4 +346,4 @@ theorem refine_general_gen {n : Nat} {Γ : BoundCtx (Ty α) n} {t u : Tm Empty �
     Refinement false Γ₀ Q Γ t u A :=
   reflect_count _ rfl d e le
 
-end Silmaril.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreGenProofs
+end Silmaril.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreProdProofs

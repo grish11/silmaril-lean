@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.SSA.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreGen.Defs
+public import Silmaril.SSA.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreProd.Defs
 public import Silmaril.Proofs.SSA.Isotope.LetCase.Structural.Finite.Stop.PureAtom.Mixed.Model
 public import Silmaril.SSA.Isotope.LetIter.Categorical.Kleisli.Thms
 
@@ -9,34 +9,36 @@ public import Silmaril.SSA.Isotope.LetIter.Categorical.Kleisli.Thms
 - pure generators are the only declared-pure primitives, and the model
   interprets each as a pure map (`ocodeModel_respectsPure`), so repaired equations at
   purity test `false` are sound (`ocrun_of_abortEquiv`);
+- a pure generator answers with the value of its leaf codes (`genVal`); for a
+  product tree that is `pureValue` (`pureValue_val`);
 - symbolic values `Free` run purely to their code value (`ocrun_free`): a
-  generator node is answered by its application code on the argument's code
-  and is neither pending nor logged;
+  leaf node `Free.app (gen g) … p x` is answered by the code
+  `Code.app (gen g) (pathTag p (encode x))` and is neither pending nor logged;
 - renaming reads the environment back, and a shape's opening runs the body at
   the shape's value (`ocrun_open`).
 -/
 
 public section
 
-namespace Silmaril.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreGenProofs
+namespace Silmaril.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreProdProofs
 
 open LocallyNameless (AbortEquiv Derivation Equiv HasType Refinement Tm)
 open Reply (Γ₀)
 open Silmaril.Isotope.Semantics (BoundEnv)
 open Silmaril.Semantics.NondeterministicTrace (Tagged)
-open PreGen (GSig ocodeModel ocrun)
+open PreProd (PrSig PTy ocodeModel ocrun)
 open PureAtomProofs (free_pure pureValue_some projVal)
 
 set_option backward.isDefEq.respectTransparency false
 
-variable {G : Type} {α : Type} {gsrc : G → Ty α} {gty : G → α} {K : Type} {P : K → Type} {src trg : K → Ty α}
+variable {G : Type} {α : Type} {gsrc : G → Ty α} {gtrg : G → PreProd.PTy α} {K : Type} {P : K → Type} {src trg : K → Ty α}
   [∀ k, Preorder (P k)]
 
-local notation "Σ'" => GSig G gsrc gty K P src trg
-local notation "M" => ocodeModel (G := G) (gsrc := gsrc) (gty := gty) (K := K) (P := P) (src := src) (trg := trg)
+local notation "Σ'" => PrSig G gsrc gtrg K P src trg
+local notation "M" => ocodeModel (G := G) (gsrc := gsrc) (gtrg := gtrg) (K := K) (P := P) (src := src) (trg := trg)
 
 omit [∀ k, Preorder (P k)] in
-theorem prim_not_pure (k : K) (p : P k) : ¬ IsPure false (GSig.prim k p : Σ') := by
+theorem prim_not_pure (k : K) (p : P k) : ¬ IsPure false (PrSig.prim k p : Σ') := by
   intro h
   cases h
 
@@ -46,15 +48,38 @@ theorem pure_gen {f : Σ'} (hf : IsPure false f) : ∃ c, f = .gen c := by
   | gen c => exact ⟨c, rfl⟩
   | prim k p => exact (prim_not_pure k p hf).elim
 
-theorem eval_gen (g : G) (x : CVal α Σ' (instrSrc (τ := Ty α) (GSig.gen g : Σ'))) :
-    Isotope.Semantics.InstructionModel.eval M (.gen g) x = pure (show Code Σ' from Code.app (.gen g) (encode x)) :=
+/-- The value of a pure generator at `x`: its leaf codes at `x`. -/
+@[expose] def genVal (g : G) (x : CVal α Σ' (gsrc g)) : CVal α Σ' (gtrg g).ty :=
+  (gtrg g).val (fun _ p => Code.app (.gen g) (pathTag p (encode (A := gsrc g) x)))
+
+theorem eval_gen (g : G) (x : CVal α Σ' (instrSrc (τ := Ty α) (PrSig.gen g : Σ'))) :
+    Isotope.Semantics.InstructionModel.eval M (.gen g) x = pure (genVal g x) :=
   rfl
+
+omit [∀ k, Preorder (P k)] in
+/-- A product tree is product-generated. -/
+theorem prodTy_ty : (T : PTy α) → ProdTy T.ty
+  | .atom a => prodTy_base a
+  | .unit => prodTy_unit
+  | .pair A B => ⟨prodTy_ty A, prodTy_ty B⟩
+
+omit [∀ k, Preorder (P k)] in
+/-- `pureValue` of a product tree is its assembled value. -/
+theorem pureValue_val {Φ : Type} : (T : PTy α) → (leaf : (a : α) → LeafPath T.ty a → Code Φ) →
+    pureValue T.ty leaf = some (T.val leaf)
+  | .atom _, _ => rfl
+  | .unit, _ => rfl
+  | .pair A B, leaf => by
+    change ((pureValue A.ty (fun a p => leaf a (.fst p))).bind fun x =>
+      (pureValue B.ty (fun a p => leaf a (.snd p))).map fun y => (x, y)) = _
+    rw [pureValue_val A, pureValue_val B]
+    rfl
 
 theorem ocodeModel_respectsPure :
     Isotope.Semantics.InstructionModel.RespectsPure (ε := Bool) M := by
   intro f h
   cases f with
-  | gen c => exact ⟨fun x => show Code Σ' from Code.app (.gen c) (encode x), fun _ => rfl⟩
+  | gen c => exact ⟨genVal c, fun _ => rfl⟩
   | prim k p => exact (prim_not_pure k p h).elim
 
 /-- Repaired equations at purity test `false` are sound in the ordered code model. -/
@@ -125,7 +150,7 @@ theorem ocrun_free {A : Ty α} (v : Free Σ' false Δ A) (ρ : BoundEnv (CVal α
       cases f with
       | prim k q => exact (prim_not_pure k q hf).elim
       | gen c =>
-        have hv : some (show Code Σ' from Code.app (.gen c) (encode (x.eval ρ))) = some V := hV
+        have hv := (pureValue_val (gtrg c) _).symm.trans hV
         rw [← Option.some.inj hv]
         rfl
     exact (ocrun_proj p _ ρ hop).trans (congrArg pure (hproj a p))
@@ -263,4 +288,4 @@ theorem ocrun_open {n : Nat} {Δ : BoundCtx (Ty α) n} {R D : Ty α} (s : Shape 
 
 end Rename
 
-end Silmaril.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreGenProofs
+end Silmaril.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreProdProofs

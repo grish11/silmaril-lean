@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.SSA.Isotope.LetCase.Syntactic.OpenPreorder.Defs
+public import Silmaril.SSA.Isotope.LetCase.Syntactic.OpenPreProd.Defs
 public import Silmaril.SSA.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreGen.Defs
 
 /-! # The direct open preorder axioms beside pure generators
@@ -13,7 +13,8 @@ term over the free names, in any bound context. It may contain nested pure
 generator applications, free names and effectful calls. No axiom mentions a
 pure generator.
 
-At the empty name universe it is `PreGen.genTheory`.
+At the empty name universe it is `PreGen.genTheory`. It is
+`OpenPreProd.openProdTheory` at atom results.
 -/
 
 @[expose] public section
@@ -24,10 +25,9 @@ open Silmaril.Isotope.LetCase.LocallyNameless (Tm TypedRelation)
 open Structural.Finite.Stop.PureAtom.PreGen (GSig)
 
 /-- The direct open axioms of a preorder on the effectful primitives. -/
-def openGenTheory {G : Type} {α : Type} {gsrc : G → Ty α} {gty : G → α} {K : Type}
+abbrev openGenTheory {G : Type} {α : Type} {gsrc : G → Ty α} {gty : G → α} {K : Type}
     {P : K → Type} {src trg : K → Ty α} [∀ k, Preorder (P k)] {ν : Type} :
     TypedRelation ν (GSig G gsrc gty K P src trg) (Ty α) :=
-  fun {n} _ a b _ => ∃ (k : K) (p q : P k) (t : Tm ν (GSig G gsrc gty K P src trg) n), p ≤ q ∧
-    a = .op (.prim k p) t ∧ b = .op (.prim k q) t
+  OpenPreProd.openProdTheory
 
 end Silmaril.Isotope.LetCase.Syntactic.OpenPreGen
