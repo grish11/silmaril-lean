@@ -191,4 +191,98 @@ theorem right_id {Z A : τ} :
   exact (LocallyNameless.Equiv.let₂ (.refl x) e).trans
     (.ax (.structural (.pairEta _)) (.let₂ x body) x)
 
+/-! ## Right whiskering preserves composition -/
+
+theorem onSecond_comp {n : Nat} (f g : Tm Empty Φ 1) :
+    onSecond (n := n) (.let₁ f (Tm.underBinder g)) = .let₁ (onSecond f) (onNewest g) := by
+  simp only [Tm.rename, Tm.underBinder, Tm.rename_comp]
+  congr 1
+  exact Tm.rename_congr (fun i => Fin.cases rfl (fun j => j.elim0) i) _
+
+theorem instantiate_twice_rightBody {n : Nat} (t : Tm Empty Φ 1) (a b : Tm Empty Φ n) :
+    Tm.instantiate (Tm.instantiate (rightBody t) (Tm.lift b)) a =
+      .let₁ (Tm.bsubst (fun _ => a) t) (.pair (.bv 0) (Tm.lift b)) := by
+  simp only [Tm.instantiate, Tm.bsubst, Tm.bsubst_comp, Tm.bsubst_rename, Tm.lift]
+  refine congrArg₂ Tm.let₁ rfl (congrArg₂ Tm.pair rfl ?_)
+  change Tm.bsubst _ (Tm.rename Fin.succ (Tm.rename Fin.succ b)) = _
+  rw [Tm.rename_comp, Tm.bsubst_rename, ← Tm.bsubst_bv_eq_rename]
+  exact Tm.bsubst_congr (fun _ => rfl) _
+
+theorem right_on_pair {n : Nat} {β : BoundCtx τ n} {Z A B : τ}
+    {t : Tm Empty Φ 1} (h : HasType Φ Γ₀ (.snoc .nil A) t B)
+    {a b : Tm Empty Φ n} (ha : HasType Φ Γ₀ β a A)
+    (hb : HasType Φ Γ₀ β b Z) (hpa : Pure pe a) (hpb : Pure pe b) :
+    Eqv pe Γ₀ β (.let₂ (.pair a b) (rightBody t))
+      (.let₁ (Tm.bsubst (fun _ => a) t) (.pair (.bv 0) (Tm.lift b))) (product B Z) := by
+  let ht := rightBody_hasType (β := β) (Z := Z) h
+  let h₁ := HasType.instantiate ht (HasType.lift hb)
+  let h₂ := HasType.instantiate h₁ ha
+  refine (LocallyNameless.Equiv.ax (.structural (.pairBeta a b _)) (.let₂ (.pair ha hb) ht)
+    (.let₁ ha (.let₁ (HasType.lift hb) ht))).trans ?_
+  refine (LocallyNameless.Equiv.let₁ (.refl ha)
+    (.ax (.structural (.letBeta (hpb.rename _))) (.let₁ (HasType.lift hb) ht) h₁)).trans ?_
+  have e := LocallyNameless.Equiv.ax (pureEff := pe) (.structural (.letBeta hpa)) (.let₁ ha h₁) h₂
+  rwa [instantiate_twice_rightBody] at e
+
+theorem bsubst_rightTm {n : Nat} (σ : Fin 1 → Tm Empty Φ n) (t : Tm Empty Φ 1) :
+    Tm.bsubst σ (rightTm t) = .let₂ (σ 0) (rightBody t) := by
+  simp only [Tm.bsubst, rightBody, onSecond, ← Tm.bsubst_bv_eq_rename, Tm.bsubst_comp]
+  rfl
+
+theorem instantiate_onNewest_right {n : Nat} (t : Tm Empty Φ 1) (p : Tm Empty Φ n) :
+    Tm.instantiate (onNewest (rightTm t)) p = .let₂ p (rightBody t) := by
+  rw [Tm.instantiate, Tm.bsubst_rename, bsubst_rightTm]
+  rfl
+
+theorem let_right_pair {n : Nat} {β : BoundCtx τ n} {Z A B : τ}
+    {t : Tm Empty Φ 1} (h : HasType Φ Γ₀ (.snoc .nil A) t B)
+    {a b : Tm Empty Φ n} (ha : HasType Φ Γ₀ β a A)
+    (hb : HasType Φ Γ₀ β b Z) (hpa : Pure pe a) (hpb : Pure pe b) :
+    Eqv pe Γ₀ β (.let₁ (.pair a b) (onNewest (rightTm t)))
+      (.let₁ (Tm.bsubst (fun _ => a) t) (.pair (.bv 0) (Tm.lift b))) (product B Z) := by
+  let p := HasType.pair ha hb
+  let c := onNewest_hasType (β := β) (rightTm_hasType (Z := Z) h)
+  have e := LocallyNameless.Equiv.ax (pureEff := pe) (.structural (.letBeta (.pair hpa hpb)))
+    (.let₁ p c) (HasType.instantiate c p)
+  rw [instantiate_onNewest_right] at e
+  exact e.trans (right_on_pair pe h ha hb hpa hpb)
+
+theorem right_body_comp {n : Nat} {β : BoundCtx τ n} {Z A B C : τ}
+    {f g : Tm Empty Φ 1}
+    (hf : HasType Φ Γ₀ (.snoc .nil A) f B) (hg : HasType Φ Γ₀ (.snoc .nil B) g C) :
+    Eqv pe Γ₀ (.snoc (.snoc β A) Z)
+      (.let₁ (rightBody f) (onNewest (rightTm g)))
+      (rightBody (.let₁ f (Tm.underBinder g))) (product C Z) := by
+  let γ := (β.snoc A).snoc Z
+  let f' := onSecond_hasType (β := β) (C := Z) hf
+  let g' := onNewest_hasType (β := γ) hg
+  let p : HasType Φ Γ₀ (.snoc γ B) (.pair (.bv 0) (.bv 1)) (product B Z) :=
+    .pair .bv (.bv (ι := 1))
+  let q : HasType Φ Γ₀ (.snoc γ C) (.pair (.bv 0) (.bv 1)) (product C Z) :=
+    .pair .bv (.bv (ι := 1))
+  let k := onNewest_hasType (β := γ) (rightTm_hasType (Z := Z) hg)
+  have e₁ := LocallyNameless.Equiv.ax (pureEff := pe) (.sequencing (.bindLet _ _ _))
+    (.let₁ (.let₁ f' p) k) (.let₁ f' (.let₁ p (HasType.underBinder k)))
+  rw [underBinder_onNewest] at e₁
+  have e₂ := let_right_pair pe hg
+    (HasType.bv (β := .snoc γ B) (ι := 0)) (HasType.bv (β := .snoc γ B) (ι := 1)) .bv .bv
+  have sub : Tm.bsubst (fun _ : Fin 1 => .bv (0 : Fin (n + 3))) g = onNewest g :=
+    Tm.bsubst_bv_eq_rename (fun _ => 0) g
+  rw [sub] at e₂
+  have e₃ := LocallyNameless.Equiv.ax (pureEff := pe) (.sequencing (.bindLet _ _ _))
+    (.let₁ (.let₁ f' g') q) (.let₁ f' (.let₁ g' (HasType.underBinder q)))
+  refine e₁.trans ((LocallyNameless.Equiv.let₁ (.refl f') e₂).trans ?_)
+  rw [rightBody, onSecond_comp]
+  exact e₃.symm
+
+theorem right_comp {Z A B C : τ} {f g : Tm Empty Φ 1}
+    (hf : HasType Φ Γ₀ (.snoc .nil A) f B) (hg : HasType Φ Γ₀ (.snoc .nil B) g C) :
+    Eqv pe Γ₀ (.snoc .nil (product A Z))
+      (.let₁ (rightTm f) (Tm.underBinder (rightTm g)))
+      (rightTm (.let₁ f (Tm.underBinder g))) (product C Z) := by
+  have x : HasType Φ Γ₀ (.snoc .nil (product A Z)) (.bv 0) (product A Z) := .bv
+  rw [underBinder_eq_onNewest (rightTm g)]
+  exact (after_destructuring pe x (rightBody_hasType (Z := Z) hf) (rightTm_hasType (Z := Z) hg)).trans
+    (.let₂ (.refl x) (right_body_comp pe hf hg))
+
 end Silmaril.Isotope.LetCase.Syntactic.WhiskerProofs
