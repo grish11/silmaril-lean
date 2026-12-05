@@ -123,7 +123,7 @@ The page first requests the 100-byte SQLite header with `Range: bytes=0-99` (nev
 
 - **206 Partial Content, identity bytes, `Content-Range: bytes 0-99/<length>` and a strong
   `ETag`.** SQLite runs in a worker using [sql.js-httpvfs](https://github.com/phiresky/sql.js-httpvfs).
-  Each miss requests one aligned SQLite page by default. This bounds the bytes fetched for
+  Each miss requests one aligned chunk. This bounds the bytes fetched for
   sparse requests such as the corpus landing page.
 - **Other responses.** When lazy loading is unavailable, plain sql.js opens the database
   from a single full response. The fallback caps downloads at 256 MiB unless the reader
@@ -146,10 +146,14 @@ workers to compare without an existing controller. The VFS caches blocks in memo
 the visit. For cross-origin databases, the server must expose `Content-Range`, `ETag`, and
 `Content-Encoding` via CORS.
 
-**Experiment knobs.** Pass a page-aligned byte count up to 4 MiB to opt in to larger
-ranges, for example `?vfs-chunk=1048576` for 1 MiB. The loader reduces the block size for
+**Demand reads.** Explorer uses one SQLite page per request unless configured.
+The published Explorer is generated with `explore --vfs-chunk 65536` for its default
+database. Direct Corpus links use single-page reads to limit bandwidth. Tab
+switches retain the chunk size chosen when the database opened. Pass a
+page-aligned byte count up to 4 MiB to override the setting in
+the browser, for example `?vfs-chunk=1048576` for 1 MiB. The loader reduces the block size for
 databases that would otherwise fit in one block, down to one SQLite page, and trims the
-last block at EOF. `?vfs-chunk=page` and invalid choices use the one-page default.
+last block at EOF. `?vfs-chunk=page` and invalid choices use one SQLite page.
 The worker fetches only on demand. Changing this setting leaves the physical SQLite page
 size intact.
 
@@ -232,15 +236,16 @@ queried with `sqlite3`:
 
 - edges by parent, child and kind; `summary(verdict, summary)`; `problems(detached, name)`;
   `objects(kind)` (a narrow index for counts by kind);
-- reverse lookups by problem, value, CID and format (`answers(problem)`,
+- reverse lookups by declaration, problem, value, CID and format (`problems(decl, name)`, `answers(problem)`,
   `problem_inputs(value)`, `value_sources(cid)`, `formats(base)` and so on).
 
 `write_db` checks that the built file has exactly these indexes. They make the file about 30%
 larger (9.97 MB instead of 7.52 MB on the large project measured below).
 
 `--httpvfs` tunes the file using `PRAGMA page_size` (`--page-size`, 4096 by default),
-`journal_mode = DELETE`, and `VACUUM`. This controls the database layout. The browser
-chooses its transport block size when it opens the file.
+`journal_mode = DELETE`, and `VACUUM`. It also runs `ANALYZE edges` so SQLite can
+estimate how many rows match an edge kind and choose selective indexes for registry joins.
+The browser chooses its transport block size when it opens the file.
 
 sql.js-httpvfs supports fixed-size server files through `serverMode: "chunked"`.
 The explorer describes a single server file and requests byte ranges within it.

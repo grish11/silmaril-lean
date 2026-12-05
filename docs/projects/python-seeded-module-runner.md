@@ -156,7 +156,7 @@ factory path for the lambda input.
 | ---: | --- | --- |
 | 1 | `mixed-freevars-and-cellvars.py` and `lambda4.py` each assign the result of a three-integer factory, then call that saved result with three integers to obtain a second closure. | The empty reference raises the missing-helper `NameError` after both writes. Builtin and preamble references finish normally. The named-definition row uses closure multiplication and a final call through a live global. The lambda row lowers three nested function blocks and uses a zero-argument escaped call inside the equality helper. |
 | 2 | `lambda1.py`, `lambda2.py` and `lambda3.py` construct factories with lambdas. | Both supplied references finish normally. The empty reference reaches the missing helper after binding the resulting closures. The first uses a fixed nested lambda chain. The second uses a checked final call to a lexical lambda and forwards its captured cell. The third needs module call lowering for literal `None` and a seeded factory argument profile that binds it. |
-| 3 | `nesting-plus-free-ref-to-global.py` assigns a declared global in an outer factory. | The two returned closures see the last write. The supplied references finish normally and the empty reference reaches the missing helper. The compiler needs declared-global writes and child lookup of that global. Executor namespace effects must survive return and failure. |
+| 3 | `nesting-plus-free-ref-to-global.py` assigns a declared global in an outer factory. | The checked writes reach the one module namespace from both factory calls. The byte-exact pin completes in both supplied helper placements, and the empty reference reaches the missing helper after the writes. |
 | 4 | `testfunctions8.py` compares named call results in assertions. `testscope1.py` immediately calls a returned closure inside an assertion. | Both complete normally in every reference. They need checked call results as comparison operands. The first also uses a standalone Boolean assignment in the seeded namespace. The second needs a call-result callee and the assertion-message evaluation rule. |
 | 5 | `testfunctions11.py` omits two trailing literal positional defaults after six supplied values. | All references finish normally. It needs a saved-default positional binder, a conjunctive assertion, and a seeded ordinary discard with the completed argument list. Larger default and unpacking rows also require tuple, mapping or exception semantics. |
 
@@ -381,3 +381,30 @@ and residual bindings. Unsupported fixtures run only in Lean. The
 optional upstream check validates the revision and raw-file hashes
 before emitting the same inputs under the empty, legacy and opt-in projections.
 [Fixtures](../../tests/languages/python/source-module-entry/check_seeded_run.py)
+
+
+## Fixed and supplemental legacy replay
+
+Use a clean checkout of the public corpus revision
+`b7ff99372dd24845cf84e58c96b877f15764b276` and CPython 3.13.5. The replay
+reads the shared 536 paths from the two archived result sets. Its JSON
+records the engine revision and each intake, compiler or execution outcome.
+The optional manifest records the SHA-256 of each input in path order.
+[Corpus revision](https://github.com/koehlma/rigorous/tree/b7ff99372dd24845cf84e58c96b877f15764b276/tests/python)
+
+```sh
+lake build --wfail +Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.Thms
+python3.13 -I scripts/replay-python-legacy.py . /path/to/pinned/rigorous /tmp/python-fixed.json --manifest /tmp/python-pins.sha256
+python3.13 -I scripts/replay-python-legacy.py . /path/to/pinned/rigorous /tmp/python-supplemental.json --profile supplemental
+```
+
+The fixed invocation records ordinary, empty-seeded, legacy builtins, and
+legacy preamble results with their reached observations. The supplemental
+invocation records four completion columns of its own. Its first pair
+extends the corresponding legacy seeds with the listed represented stock
+builtins, exception classes, class builder, and module name. Its second
+pair adds the represented test helpers with the chosen placement. A
+binding represents the relevant callable or class in Lean. An invocation
+can still reach a boundary of that callable's checked operand profile.
+The command reports checked execution of the pinned sources. The separate
+CPython differential scripts report parity for their targeted cases.

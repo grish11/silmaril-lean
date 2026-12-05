@@ -81,7 +81,8 @@ binding with the executable core.
 The resolved call form represents positions, named operands, at most one
 `*`, and at most one final `**`. All operand expressions evaluate left to right
 before expansion. The supported `*` sources are lists, tuples, dictionary
-keys and checked ranges. The supported `**` source is a dictionary with string keys. Expansion
+keys, checked ranges and string element views. The supported `**` source is
+a dictionary with valid UTF-8 string keys. Expansion
 preserves dictionary insertion order. When both expansions are invalid the
 Go profile checks `**` first, after both operand expressions have run. A
 call checks re-entry before binding parameters.
@@ -97,7 +98,7 @@ argument packs still use the existing allocation rules after successful
 binding.
 [Pinned functions][functions] · [Pinned ranges][range] · [Go operand ordering][go-call-compile] · [Go expansion and dispatch][go-call-expand]
 
-The independent `ExpandsStar` range rule uses `CursorCollects`.
+The independent `ExpandsStar` rules for ranges and string element views use `CursorCollects`.
 `expandsStar_iff_expandStar` proves exact agreement on yields or errors and
 state. The rule composes with `evaluates_iff_denoteExpr` and `lower_preserves`
 through the existing resolved call profile. The existing quotation and
@@ -228,8 +229,12 @@ retaining the heap and errors, so the entire outcome agrees exactly,
 including the restored bindings and iterator stack. Call termination
 still uses the finite declaration guard and cursor descent uses the
 remaining element count. The proof starts at resolved syntax. The
-source correspondence shares the elaborator.
+source correspondence shares the elaborator. The UTF-8 frontend feeds
+ordinary operands and ordered clauses into this path for name assignments
+and function returns. The checked source theorems identify the normalized
+command or body and the exact denotational outcome after resolution.
 [Theorems](../../Silmaril/Languages/Starlark/Functions/Comprehensions/Thms.lean) · [Normalized source fixtures](../../Silmaril/Languages/Starlark/Modules/Resolve/ComprehensionChecks.lean)
+[UTF-8 source scope](starlark-frontend.md#list-and-dictionary-comprehensions)
 
 Within a single evaluation, later iterations can read earlier writes to
 the comprehension block. The Lean profile starts fresh on each visit to
@@ -271,7 +276,11 @@ operand including the key and value. It uses the same admission and
 scratch slot conditions as the list theorem and compares the exact outcome
 and final state after restoring scratch. The source theorem shares the
 elaborator. Successful module initialization freezes the reachable result.
+UTF-8 root assignments and returns use the same emission rule and executable
+insertion semantics. The text controls cover duplicate replacement order,
+key failure, and value failure that precedes hashing an unhashable key.
 [Theorems](../../Silmaril/Languages/Starlark/Functions/Comprehensions/Thms.lean) · [Lean fixtures](../../Silmaril/Languages/Starlark/Modules/Resolve/DictComprehensionChecks.lean) · [Pinned Go fixtures](../../examples/starlark/comprehensions/check.go)
+[UTF-8 controls](../../Silmaril/Languages/Starlark/Frontend/Module/ComprehensionChecks.lean)
 
 ## Comprehensions in checked expression positions
 
@@ -312,8 +321,23 @@ Separate equations state the call order, conditional selection, short
 circuiting, callee failure and argument sequencing. The proofs start
 with resolved expression placement and use the existing admission and
 scratch-slot assumptions. The normalized source correspondence shares its
-elaborator.
+elaborator. The UTF-8 frontend now lowers recursively into the same
+grammar for name assignments and function returns. Ordinary subtrees
+retain their native lowering. Grouped and nested comprehensions, displays,
+reads, operators, conditional and short-circuit operands, and calls with
+positional, named and spread arguments use placement where needed.
+[UTF-8 profile](starlark-frontend.md#list-and-dictionary-comprehensions)
 [Theorems](../../Silmaril/Languages/Starlark/Functions/Comprehensions/Expression/Thms.lean) · [Lean fixtures](../../Silmaril/Languages/Starlark/Modules/Resolve/CompExpressionChecks.lean) · [Pinned Go fixtures](../../examples/starlark/comprehensions/check.go)
+
+Placed scalar operations stage operands in order and apply the ordinary
+operator to the saved values. Comparison uses both reached values in the
+heap left by the right operand. Placed `not` reuses truth and the intrinsic
+Boolean alternatives. The scratch-lowering proof covers all three nodes.
+`execControl_iff_denoteOrder` handles placed tests and loop iterables by
+staging the expression before the existing checked branch or cursor rule.
+Its outcome keeps the selected suite's reached writes, control signal and
+iterator state, and restores the private operand binding.
+[Order and state theorems](../../Silmaril/Languages/Starlark/Functions/Comprehensions/Expression/Thms.lean) · [UTF-8 controls](../../Silmaril/Languages/Starlark/Frontend/Module/ComprehensionChecks.lean)
 
 The same grammar admits comprehensions within list and tuple elements,
 dictionary display keys and values, and the receiver and index of a
@@ -384,8 +408,11 @@ the enclosing comprehension, completing the nested iterator leaves the
 outer guard active.
 [Go clause compilation][go-comp-compile] · [Go iterator cleanup][go-loop-cleanup]
 
-The exact assignment and return theorems now cover nested clause
+The exact assignment and return theorems cover nested clause
 operands, including the residual heap and guard stack on failure.
+`execScoped_iff_denoteOrder` states the full accumulator, iterable,
+fresh-slot entry and restoration sequence for the independent body
+judgment at each depth.
 `first_iterable_failure` states the failure boundary before the first
 cursor and target scope. The source theorem shares the resolver.
 The differential fixtures cover capture and shadowing, forward
@@ -429,7 +456,8 @@ Call shapes and spread value domains follow the
 ### Comprehensions in parameter defaults
 
 A positional or keyword-only default may use the same normalized
-placement grammar in a module or nested function definition. The resolver
+placement grammar in a module or nested function definition. The UTF-8
+frontend admits these defaults on checked module definitions. The resolver
 reads defaults in the defining scope before entering the parameter and
 body scope. Reads from further enclosing functions contribute to the
 defining closure's captures.
@@ -451,9 +479,13 @@ the values reachable through those defaults.
 the complete staged definition in the existing finite declaration
 context. Their hypotheses are operand admission and a scratch-free
 input. They cover the exact outcome, frame, heap and iterator stack.
-The source correspondence shares normalized elaboration. Quotation
-still supplies only ordinary operands and target patterns.
-[Theorems](../../Silmaril/Languages/Starlark/Functions/Comprehensions/Expression/Thms.lean) · [Lean fixtures](../../Silmaril/Languages/Starlark/Modules/Resolve/CompExpressionChecks.lean) · [Pinned Go fixtures](../../examples/starlark/comprehensions/check.go)
+The declaration-order denotation has exact agreement with independent
+execution for the placed definition. A reached failure restores the
+enclosing slots and direct bindings and retains the reached heap.
+The UTF-8 source correspondence uses normalized elaboration with separate
+environments for the header and body. Quotation still supplies ordinary
+operands and target patterns.
+[Theorems](../../Silmaril/Languages/Starlark/Functions/Comprehensions/Expression/Thms.lean) · [UTF-8 defaults](starlark-frontend.md#comprehension-bearing-defaults) · [Lean fixtures](../../Silmaril/Languages/Starlark/Modules/Resolve/CompExpressionChecks.lean) · [Pinned Go fixtures](../../examples/starlark/comprehensions/check.go)
 
 Lean continues to start each comprehension evaluation with fresh
 locals. A default of
@@ -463,6 +495,32 @@ The Go error fixture observes reachable effects and released guards.
 The Lean fixture also compares private staging cleanup and preservation
 of a previous function binding.
 [Pinned name binding][names] · [Go comprehension compilation][go-comp-compile]
+
+### Subscript targets in function loops
+
+Checked function loops reuse the mixed assignment plan and the ordinary
+cursor. `forInPatternCode` stages the iterable once and saves each reached
+item for the bind before the suite. The temporary slots for the iterable
+and item are restored on all exits. The exact outcome preserves language
+bindings and heap effects from the prefix, including a failed bind.
+`forInPattern_cursor_step` covers advancement on continue, break
+consumption and return or error propagation. `forInPattern_iterators`
+preserves the stack left by iterable evaluation.
+[UTF-8 function loops](starlark-frontend.md#mixed-subscript-targets) · [Theorems](../../Silmaril/Languages/Starlark/Functions/Comprehensions/Expression/Thms.lean)
+
+### Subscript targets in recursive comprehension generators
+
+The recursive list/dict plan can stage each generator item in a private
+binding and invoke the shared mixed assignment plan before its continuation.
+The ordinary cursor keeps its guard active while the binder executes.
+`execGenerator_iff_denoteOrder` states the exact agreement for this
+effectful cursor body. `generatorBind_failure` exposes the residual store
+and guard restoration at a failed bind. The comprehension scope theorem
+places the first iterable before local slot installation. The checked
+resolver uses the name leaves for those slots and resolves a receiver or
+index with the resulting comprehension block. The scratch-lowering proof
+uses the same ordinary checked target body in both versions.
+[UTF-8 generator profile](starlark-frontend.md#subscript-stores-in-comprehension-generators) · [Theorems](../../Silmaril/Languages/Starlark/Functions/Comprehensions/Expression/Thms.lean)
 
 ## Direct denotation of resolved expressions
 
@@ -521,6 +579,15 @@ The prose spec allows a frozen-container exception to unhashability. The
 shared Lean key policy and pinned Go reject list and dictionary keys even
 after freezing.
 [Dictionary expressions in the pinned spec][dict-expr] · [Hashing in the pinned spec][hashing] · [Go compiler][go-dict-compile] · [Go interpreter][go-dict-run]
+
+Ordinary UTF-8 dictionary displays lower both operands of each pair to
+`Expr.dict` through the checked lexical resolver. The source agreement
+theorem assumes successful ordered lowering and resolution and admitted
+atoms, and relates the independent expression judgment to the exact
+allocation and insertion fold. The paired Go controls cover source-visible
+mutation order and first errors. The Lean controls additionally inspect
+the accepted prefix after duplicate, unhashable and operand failures.
+[UTF-8 coverage](starlark-frontend.md#dictionary-displays-with-expression-keys) · [Agreement](../../Silmaril/Languages/Starlark/Frontend/Module/Thms.lean) · [Shared controls](../../Silmaril/Languages/Starlark/Frontend/Module/DictionaryDisplayChecks.lean)
 
 Subscript reads accept lists, tuples, dictionaries, strings and ranges. Sequence
 reads use exact integers and allow negative indices. Go supports
@@ -741,12 +808,17 @@ normalized lexical resolution and inherits finite declaration descent.
 The Go fixtures observe target writes, effect order and guard release.
 The Lean fixtures also compare the private frame and heap. Comprehension
 revisits retain the [fresh-local profile](#comprehensions-in-parameter-defaults).
-Quotation and augmented pattern assignment remain separate.
+UTF-8 name-pattern assignments now admit the recursive comprehension
+RHS. Shared controls check an RHS error and partial writes after a
+nested unpack failure. Ordinary UTF-8 assignment also admits mixed name
+and subscript leaves through the same normalized interface.
 [Theorems](../../Silmaril/Languages/Starlark/Functions/Comprehensions/Expression/Thms.lean) · [Lean fixtures](../../Silmaril/Languages/Starlark/Modules/Resolve/CompExpressionChecks.lean) · [Pinned Go fixtures](../../examples/starlark/comprehensions/check.go)
+[UTF-8 statement coverage](starlark-frontend.md#expression-statements-and-stores-containing-comprehensions)
 
 #### Mixed name and subscript targets
 
-`assignTargetCompExpr` also accepts nested tuple/list patterns mixing
+The UTF-8 module and function frontends select `assignTargetCompExpr` for
+ordinary assignments with subscript leaves. It accepts nested tuple/list patterns mixing
 name leaves and list or dictionary subscript stores. Subscript receiver
 and index expressions use the ordinary call-aware operand grammar.
 The RHS runs once before the target. Each visited sequence node checks
@@ -767,7 +839,9 @@ outcome, heap, frame and iterator stack. Saving and restoring private
 bindings preserves earlier name writes, including direct bindings on
 unallocated slots, and heap mutations made before a later failure.
 The execution theorem inherits finite declaration descent.
-[Theorems](../../Silmaril/Languages/Starlark/Functions/Comprehensions/Expression/Thms.lean) · [Lean mixed target fixtures](../../Silmaril/Languages/Starlark/Modules/Resolve/CompExpressionChecks.lean) · [Pinned Go fixtures](../../examples/starlark/comprehensions/check.go)
+`exec_assignPattern_iff_denoteOrder` and the sequence and sibling equations
+state the exact execution order at this boundary.
+[UTF-8 mixed targets](starlark-frontend.md#mixed-name-and-subscript-destructuring) · [Theorems](../../Silmaril/Languages/Starlark/Functions/Comprehensions/Expression/Thms.lean) · [Lean mixed target fixtures](../../Silmaril/Languages/Starlark/Modules/Resolve/CompExpressionChecks.lean) · [Pinned Go fixtures](../../examples/starlark/comprehensions/check.go)
 
 For a collected lexical block, `Assignment.assignment_sound` proves
 that successful mixed assignment elaboration produces a pattern and RHS
@@ -876,10 +950,36 @@ or the existing `integerAddType` tag for addition.
 
 [Scalar agreement](../../Silmaril/Languages/Starlark/Functions/Thms.lean) · [Augmented assignments in the pinned spec][augmented] · [Go compilation][go-augmented] · [Go operator dispatch][go-inplace-add] · [Go write dispatch][go-write] · [Lean fixtures](../../Silmaril/Languages/Starlark/Functions/NativeSubscriptChecks.lean) · [Pinned Go fixtures](../../examples/starlark/subscript-assignment/check.go)
 
+#### Immutable sequence augmentation
+
+String and tuple `+=` and `*=` use the checked ordinary sequence
+operations. Repetition accepts an integer in either operand position.
+An empty carrier bypasses count conversion, and a nonempty carrier
+checks the signed 32-bit count before interpreting a nonpositive count
+as empty. The existing 65,536-byte or immediate-slot result limit
+applies. Reached count and size errors precede write-back and retain the
+RHS state.
+
+String results are values. Tuple concatenation and repetition use the
+existing allocator to append a fresh cell, passing the original child
+references in order. An old tuple or shared child can be frozen or
+actively iterated. The operator reads the tuple and never changes its
+children. The checked heap records a new outer tuple even for unit or
+zero repetition. Pinned Go can reuse immutable backing storage.
+
+`exec_index_writeback` isolates the one receiver and index evaluation
+and the old-value read before the RHS. `exec_index_failed` identifies
+the failure state with the entire post-operation state, including RHS
+effects and a fresh tuple. `exec_name_writeback` captures the old
+binding and performs the ordinary lexical write after a successful
+operation.
+[Checked augmentation theorems](../../Silmaril/Languages/Starlark/Functions/AugmentedSequence/Thms.lean) ·
+[Shared source controls](../../Silmaril/Languages/Starlark/Frontend/Module/SubscriptAssignmentChecks.lean)
+
 #### In-place list values in indexed augmentation
 
 The native operation also admits a list as the saved old value and a
-list, tuple, dictionary or range as the RHS. It checks the old list's
+list, tuple, dictionary, range or string element view as the RHS. It checks the old list's
 freeze and iterator guards, materializes the core cursor in yield order,
 then extends the original address. Dictionary operands yield keys. This
 preserves element references and snapshots the RHS even when it is the
@@ -893,9 +993,8 @@ exposes this case directly.
 
 Pinned Go performs this list mutation in `INPLACE_ADD`, then executes
 `SETINDEX`. The checked operation uses the existing core cursor
-snapshot. Addition admits numeric pairs and these list extensions.
-Unsupported addition pairs retain `integerAddType`. Go's wider binary fallback,
-including string and tuple concatenation, remains outside this profile.
+snapshot. The immutable cases above use the ordinary sequence operation.
+Unsupported addition pairs retain `integerAddType`.
 [Exact agreement and write-failure rule](../../Silmaril/Languages/Starlark/Functions/Lowering/Denotation/Thms.lean) · [Pinned Go operation][go-inplace-add]
 
 ### Lexical-name augmentation
@@ -912,7 +1011,26 @@ guard applies to the saved list cell and a successful operation yields
 that same reference, including when the RHS aliases it.
 [Exact agreement](../../Silmaril/Languages/Starlark/Functions/Lowering/Denotation/Thms.lean) · [UTF-8 coverage](starlark-frontend.md#lexical-name-augmentation-in-function-suites) · [Go compilation][go-augmented]
 
-### Comprehension operands in integer augmentation
+### Comprehension operands in augmentation
+
+`augmentIndexCompExpr op receiver subscript rhs` compiles the three
+operands into the existing scoped body in target-first order. It reads the
+old indexed value before the RHS. The ordinary checked augmentation rule
+operates on the saved old value and RHS in private bindings, then the
+ordinary indexed store writes through the saved receiver and raw subscript.
+`augmentNameCompExpr op name rhs` uses the same operation on a saved local
+value, committing the result to the local binding on success.
+
+`exec_augmentIndex_iff_denoteOrder` and `exec_augmentName_iff_denoteOrder`
+characterize the independent body rules with the exact denotation,
+including the reached allocations, edits, errors and restored caller
+bindings. They apply to ordinary numeric and immutable sequence
+operations and the supported in-place list and dictionary operations.
+The existing checked size, count, target and comprehension-local policies
+apply unchanged.
+[Elaboration](../../Silmaril/Languages/Starlark/Modules/Resolve/Thms.lean) · [Runtime theorems](../../Silmaril/Languages/Starlark/Functions/Comprehensions/Expression/Thms.lean) · [UTF-8 scope and oracle controls](starlark-frontend.md#augmented-stores-containing-comprehensions)
+
+#### Integer-only normalized operations
 
 `addIndexCompExpr receiver subscript rhs` admits `CompExpr` in all three
 positions in functions and modules. It saves the receiver and raw

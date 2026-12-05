@@ -19,20 +19,54 @@ env:
   # These paths use source gates, the dedicated SQLite replay, the named
   # bag's standalone check, or explicit per-benchmark target injection below.
   # Lake does not consume them as module inputs.
-  # Only benchmarks/json-kernel-bench/** is excluded; all other benchmark
-  # directories retain the original full-scope fallback on change.
+  # Only benchmark directories with an explicit target injection below are
+  # excluded (json-kernel-bench, blake3-chunk-perf, blake3-paged-packed); all
+  # other benchmark directories retain the original full-scope fallback on change.
+  # The path-scoped json-partition.yml generator job owns its workflow, tool and tests; it
+  # also runs when either checked-in generated Lean example changes. Those two Lean modules
+  # stay in Lake scope.
   SCOPE_WORKFLOW_EXCLUSIONS: >-
     scope: SCOPE_EXCLUDE += ".github/workflows/ci-lean.yml"
     ".github/workflows/sqlite-replay-ledger.yml" "tools/sqlite-replay-ledger/**"
     "examples/sqlite-named-bag/**"
     "benchmarks/json-kernel-bench/**"
+    "benchmarks/blake3-chunk-perf/**" "benchmarks/blake3-paged-packed/**"
+    ".github/workflows/json-partition.yml" "tools/json-partition/**"
+    "tests/tools/json-partition/**"
+  # These inputs run through the explicit Python integration target selection
+  # and have no Lake module dependencies of their own.
+  PYTHON_SOURCE_CHECK_INPUTS: >-
+    tools/python-source/source_ast.py
+    tests/languages/python/source-module-entry/check_function_run.py
+    tests/languages/python/source-module-entry/check_return_local_call.py
+    scripts/check-python-stock-classinfo.py
+    scripts/replay-python-legacy.py
+    docs/projects/python-source-module-entry.md
+    docs/projects/python-seeded-module-runner.md
+  PYTHON_SOURCE_TARGETS: >-
+    +Silmaril.Languages.Python.Source.Scope.Thms
+    +Silmaril.Languages.Python.Compile.Closed.Thms
+    +Silmaril.Languages.Python.Compile.Closure.Body.Thms
+    +Silmaril.Languages.Python.Compile.Closure.Run.Thms
+    +Silmaril.Languages.Python.Compile.ModuleEntry.Thms
+    +Silmaril.Languages.Python.Compile.ModuleEntry.Run.Thms
+    +Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Thms
+    +Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.Thms
   SQLITE_NAMED_BAG_TARGET: +Silmaril.Semantics.FunctionBag.Spec.Typed.Defs
   # Narrowly scoped target injected when benchmarks/json-kernel-bench/** changes.
   # benchmarks/json-kernel-bench/** is excluded from the scope glob above so
   # the benchmark dir does not trigger a full-scope run; this variable restores
-  # the specific selection.  Other benchmark directories are NOT excluded and
-  # trigger the normal full-scope fallback when changed.
+  # the specific selection.  Benchmark directories without an injection in this
+  # file are NOT excluded and trigger the normal full-scope fallback when changed.
   JSON_KERNEL_BENCH_TARGET: +Silmaril.Formats.JsonDemo.KParser.Defs
+  # Narrowly scoped targets injected when benchmarks/blake3-chunk-perf/** or
+  # benchmarks/blake3-paged-packed/** changes, as for json-kernel-bench above:
+  # the kernel-test modules of the library code those benchmark scripts import,
+  # which build that code (their Python drivers and Lean scripts are run by hand
+  # with `lake env lean`, never by Lake).
+  BLAKE3_KERNEL_BENCH_TARGETS: >-
+    +Silmaril.Crypto.Blake3.Chunk1024.Tests +Silmaril.Crypto.Blake3.Wide.Tests
+    +Silmaril.Crypto.Blake3.Page.Packed.Tests
 
 jobs:
   check:
@@ -83,7 +117,16 @@ jobs:
         # merge commit).
         run: |
           base="${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}"
-          targets=$(make -s scope BASE="$base" --eval="$SCOPE_WORKFLOW_EXCLUSIONS")
+          read -ra python_inputs <<< "$PYTHON_SOURCE_CHECK_INPUTS"
+          targets=$(make -s scope BASE="$base" --eval="$SCOPE_WORKFLOW_EXCLUSIONS $PYTHON_SOURCE_CHECK_INPUTS")
+          if [[ -n "$base" && " $targets " != *" Silmaril "* ]] &&
+             ! git diff --quiet "$base" -- "${python_inputs[@]}"; then
+            for target in $PYTHON_SOURCE_TARGETS; do
+              if [[ " $targets " != *" $target "* ]]; then
+                targets="${targets:+$targets }$target"
+              fi
+            done
+          fi
           if [[ -n "$base" && " $targets " != *" $SQLITE_NAMED_BAG_TARGET "* ]] &&
              { [[ " $targets " == *" +Silmaril.Elf.Corpus.SqliteLinkedFatalCall.Thms "* ]] ||
                ! git diff --quiet "$base" -- examples/sqlite-named-bag; }; then
@@ -93,6 +136,14 @@ jobs:
                 " $targets " != *" Silmaril "* ]] &&
              ! git diff --quiet "$base" -- benchmarks/json-kernel-bench; then
             targets="${targets:+$targets }$JSON_KERNEL_BENCH_TARGET"
+          fi
+          if [[ -n "$base" && " $targets " != *" Silmaril "* ]] &&
+             ! git diff --quiet "$base" -- benchmarks/blake3-chunk-perf benchmarks/blake3-paged-packed; then
+            for target in $BLAKE3_KERNEL_BENCH_TARGETS; do
+              if [[ " $targets " != *" $target "* ]]; then
+                targets="${targets:+$targets }$target"
+              fi
+            done
           fi
           echo "CHECK_TARGETS=$targets" >> "$GITHUB_ENV"
           echo "Lake targets: ${targets:-none, so only the source gates run}"
@@ -105,6 +156,10 @@ jobs:
         run: |
           df -h .
           /usr/bin/time -v make check
+      - name: Run the Lean HDD generator kernel regressions
+        run: |
+          lake build --wfail +Silmaril.Machine.HDD.Thms
+          lake env python3 tests/tools/lean-hdd/test_lean_hdd.py --kernel
       - name: Retain native check results
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -117,10 +172,10 @@ jobs:
   prove:
     # Same-repository pull requests, main pushes, manual checks and the nightly check build and
     # check on hiloop's prove service (hiloop devops/deploy/hosted/prove.md): the worker restores
-    # from the pool, builds the targets with --wfail and runs `make check` in that checkout, so this
-    # runner downloads no toolchain and no build. It keeps the target choice, which reads Git
+    # from the pool, builds the targets with --wfail and runs the checks in that checkout.
+    # This runner downloads no toolchain or build. It keeps the target choice, which reads Git
     # history, and runs the source gates itself when no Lake target is in scope. Main's build is
-    # published by lake-publish.yml on the same push.
+    # published by lake-publish.yml, which ci.yml starts after this run's jobs.
     if: >-
       github.repository == 'hiloopai/silmaril-lean' &&
       !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)
@@ -152,7 +207,16 @@ jobs:
         # of the merge commit.
         run: |
           base="${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}"
-          targets=$(make -s scope BASE="$base" --eval="$SCOPE_WORKFLOW_EXCLUSIONS")
+          read -ra python_inputs <<< "$PYTHON_SOURCE_CHECK_INPUTS"
+          targets=$(make -s scope BASE="$base" --eval="$SCOPE_WORKFLOW_EXCLUSIONS $PYTHON_SOURCE_CHECK_INPUTS")
+          if [[ -n "$base" && " $targets " != *" Silmaril "* ]] &&
+             ! git diff --quiet "$base" -- "${python_inputs[@]}"; then
+            for target in $PYTHON_SOURCE_TARGETS; do
+              if [[ " $targets " != *" $target "* ]]; then
+                targets="${targets:+$targets }$target"
+              fi
+            done
+          fi
           if [[ -n "$base" && " $targets " != *" $SQLITE_NAMED_BAG_TARGET "* ]] &&
              { [[ " $targets " == *" +Silmaril.Elf.Corpus.SqliteLinkedFatalCall.Thms "* ]] ||
                ! git diff --quiet "$base" -- examples/sqlite-named-bag; }; then
@@ -162,6 +226,14 @@ jobs:
                 " $targets " != *" Silmaril "* ]] &&
              ! git diff --quiet "$base" -- benchmarks/json-kernel-bench; then
             targets="${targets:+$targets }$JSON_KERNEL_BENCH_TARGET"
+          fi
+          if [[ -n "$base" && " $targets " != *" Silmaril "* ]] &&
+             ! git diff --quiet "$base" -- benchmarks/blake3-chunk-perf benchmarks/blake3-paged-packed; then
+            for target in $BLAKE3_KERNEL_BENCH_TARGETS; do
+              if [[ " $targets " != *" $target "* ]]; then
+                targets="${targets:+$targets }$target"
+              fi
+            done
           fi
           full=$(make -s scope)
           echo "CHECK_TARGETS=$targets" >> "$GITHUB_ENV"
@@ -198,24 +270,18 @@ jobs:
           uv venv -q "$RUNNER_TEMP/prove"
           VIRTUAL_ENV="$RUNNER_TEMP/prove" uv pip install -q --require-hashes -r requirements.txt
           VIRTUAL_ENV="$RUNNER_TEMP/prove" uv pip install -q --no-deps ./*.whl
+          "$RUNNER_TEMP/prove/bin/python" "$GITHUB_WORKSPACE/scripts/ci-prove-check-tests.py"
           echo "$RUNNER_TEMP/prove/bin" >> "$GITHUB_PATH"
       # The release suites write build/wasm-checks.json, which comes back for the artifact.
       - name: Build the Lake targets and run the checks they select, on prove
         if: env.CHECK_TARGETS != ''
         run: |
-          args=()
-          for target in $CHECK_TARGETS; do args+=(--build "$target"); done
-          case " $CHECK_TARGETS " in *" wasm-opt "*) args+=(--out build/wasm-checks.json) ;; esac
           check_jobs=2
           if [[ '${{ steps.targets.outputs.full-suite }}' == 'true' ]]; then
             check_jobs=3
           fi
-          chunks=$(python3 scripts/ci-targets.py "$CHECK_TARGETS")
-          mapfile -t target_chunks <<< "$chunks"
-          # The client limits each argv entry. Join target chunks on the worker.
-          args+=(-- bash -c 'jobs=$1; shift; exec make check "CHECK_TARGETS=$*" "CHECK_JOBS=$jobs"' \
-            check "$check_jobs" "${target_chunks[@]}")
-          hiloop-prove run "${args[@]}"
+          "$RUNNER_TEMP/prove/bin/python" scripts/ci-targets.py \
+            --prove-check-jobs "$check_jobs" "$CHECK_TARGETS"
       - name: Retain native check results
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

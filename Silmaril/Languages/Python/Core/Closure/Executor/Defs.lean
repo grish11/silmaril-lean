@@ -1,8 +1,11 @@
 module
 
+public import Silmaril.Languages.Python.Core.Closure.ColdPackage.Defs
 public import Silmaril.Languages.Python.Core.Closure.Dispatch.Defs
 public import Silmaril.Languages.Python.Core.Closure.Iterator.Defs
 public import Silmaril.Languages.Python.Core.Closure.Try.Defs
+public import Silmaril.Languages.Python.Core.ExecText.Defs
+public import Silmaril.Languages.Python.Core.Text.Partition.Defs
 public import Silmaril.Languages.Python.Core.Text.Slice.Defs
 
 /-! # Stepping fixed positional Python closure bodies -/
@@ -30,6 +33,7 @@ structure FreevarsTest (layout : Layout) where
 inductive PreparedArgument (layout : Layout) where
   | name (read : NameRead layout)
   | text (value : Core.Text)
+  | atom (value : Core.Module.Dictionary.Atom)
   | nullaryCall (callee : NameRead layout)
 
 /-- Check that a literal is absent from the receiver's profiled cell tuple. -/
@@ -42,18 +46,53 @@ structure CodeNamesTest (layout : Layout) where
   receiver : NameRead layout
   needle : List UInt32
 
+/-- Each field is read through the module object reached by the previous read. -/
+structure LocalModulePath (layout : Layout) where
+  receiver : NameRead layout
+  fields : List String
+
+/-- A linked child carries its immutable manifest payload. The reached heap
+records its publication independently of consumer global bindings. -/
+structure LocalModuleChild where
+  parentName : String
+  fullName : String
+  parent : Option (LocalModule × Bool)
+  child : Option LocalModule
+
+inductive LocalModuleRead (layout : Layout) where
+  | resolve (requested : String) (entry : Option LocalModule)
+  | resolveChild (link : LocalModuleChild) (bindLeaf : Bool)
+  | resolveCold (plan : ColdPackage.Plan)
+  | member (receiver : NameRead layout) (field : String) (fromImport : Bool)
+  | path (read : LocalModulePath layout)
+  | identity (left right : LocalModulePath layout) (negated : Bool)
+
 inductive Operand (layout : Layout) where
+  | localModuleRead (operation : LocalModuleRead layout)
   | literal (value : Value)
   | read (slot : Slot layout)
   | readGlobal (name : String)
   | intDivMod (op : IntDivModOp) (numerator divisor : Int)
   | dictionaryGet (test : Core.Module.Dictionary.Get)
+  | sequenceIndex (receiver index : Operand layout)
+  | checkUnpack (source : NameRead layout) (expected : Nat)
+  | textIndex (receiver : Core.Text) (index : Int)
+  | textPartition (reverse : Bool) (receiver : Core.Text) (separator : Operand layout)
+  | stockEquality (negated : Bool) (left right : Operand layout)
+  | shortCircuit (isOr : Bool) (left right : Operand layout)
+  | checkedTruth (negated : Bool) (operand : Operand layout)
+  | dictionaryMembership (negated : Bool) (key receiver : Operand layout)
+  | stockNot (operand : Operand layout)
   | readStockClass (receiver : NameRead layout)
   | instanceDictionary (receiver : NameRead layout)
   | readAttribute (receiver : NameRead layout) (field : String)
+  | readReceiverAttribute (receiver : Operand layout) (field : String)
   | dictionaryDisplay (entries : List Core.Module.Dictionary.Entry)
+  | computedDictionary (items : List (NameRead layout))
   | stockObjectNe (left right : NameRead layout)
   | preparedCall (callee : NameRead layout) (arguments : List (PreparedArgument layout))
+  | classTest (callee : NameRead layout) (subject : PreparedArgument layout)
+      (classInfo : List (PreparedArgument layout))
   | intTrueDiv (numerator divisor : Int)
   | floatDiv (operands : Core.Binary64.FloatOperands)
   | floatDivMod (op : Core.Binary64.FloatDivModOp) (operands : Core.Binary64.FloatOperands)
@@ -63,8 +102,19 @@ inductive Operand (layout : Layout) where
   | floatMul (operands : Core.Binary64.FloatOperands)
   | eqInt (left : NameRead layout) (right : Int)
   | scalarEquality (left right : NameRead layout)
+  | dictionaryEquality (left right : NameRead layout)
   | binaryInt (op : IntegerOp) (left right : Operand layout)
+  | augment (op : IntegerAugment) (left right : Slot layout)
   | tuple (items : List (TupleItem layout))
+  | trackedTuple (items : List (TupleItem layout)) (origin : Bool)
+  | argumentTuple (items : List (TupleItem layout))
+  | nestedListDisplay (items : List (ListDisplayItem (TupleItem layout)))
+  | flatListEqual (left right : Operand layout)
+  | flatListCall (method : FlatListMethod) (receiver argument : Operand layout)
+  | flatListDisplay (items : List (TupleItem layout))
+  | setAlgebra (operator : Core.Module.StockSet.Algebra) (left right : NameRead layout)
+  | setDisplay (items : List (Core.Module.Dictionary.UpdateItem (TupleItem layout)))
+  | updateSequence (value : Core.Module.Dictionary.UpdateSequence (TupleItem layout))
   | textSlice (receiver : Core.Text) (bounds : Core.SliceBounds)
   | closure (code : CodeRef) (select : Fin code.layout.captures → CaptureSlot layout)
 
@@ -80,6 +130,7 @@ or discard their returned value. -/
 inductive Body (layout : Layout) where
   | ret (value : Operand layout)
   | store (destination : Slot layout) (value : Operand layout) (next : Body layout)
+  | storeGlobal (name : String) (value : Operand layout) (next : Body layout)
   | storeDictionary (destination : Fin layout.locals) (entries : List Core.Module.Dictionary.Entry) (next : Body layout)
   | assert (test : Operand layout) (next : Body layout)
   | assertFreevars (test : FreevarsTest layout) (next : Body layout)
@@ -132,7 +183,9 @@ inductive Fault where
   | unsupportedStockClassReceiver
   | unsupportedEqualityOperands
   | unsupportedStockComparisonOperands
+  | unsupportedAugmentedAssignment
   | unsupportedPreparedCall
+  | unsupportedExceptionContext
   | unsupportedHandlerFilter
   | unsupportedStockAttributeStore
   | unsupportedAssertionMessage
@@ -218,7 +271,7 @@ def NameRead.evalIn (globals : GlobalLookup) (heap : Heap) (frame : Frame layout
     NameRead layout → Except Failure Value
   | .slot location => frame.read heap location
   | .global name =>
-    match globals name with
+    match heap.lookupGlobal globals name with
     | some value => .ok value
     | none => .error (.defined (.nameError name))
 
@@ -232,10 +285,10 @@ def readMetadata (field : MetadataField) (table : CodeTable) : Value → Except 
       match field.select definition with
       | some names => .ok names
       | none => .error (field.unavailable fn.code definition)
-  | .int _ | .bool _ | .none | .float64 _ | .text _ | .exceptionClass _ | .exceptionInstance _ | .tuple _ | .tupleObject _
-  | .tupleIterator _ | .tupleIteratorData _ => .error .nonFunction
-  | .dictionary _ | .dictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _
-  | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockStrClass | .assertInHelper | .stockIterator _ | .boundIteratorNext _ => .error .nonFunction
+  | .localModule _ | .int _ | .bool _ | .none | .float64 _ | .text _ | .bytes _ | .exceptionClass _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .flatListData .. | .nestedListData .. | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ | .exceptionInstance _ | .tuple _ | .functionTuple .. | .tupleObject _
+  | .tupleIterator _ | .listIterator _ | .tupleIteratorData _ | .listIteratorData _ => .error .nonFunction
+  | .dictionary _ | .dictionaryData _ | .namespaceDictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _
+  | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertIsHelper | .assertIsNotHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockBuiltin _ | .stockStrClass | .stockBoolClass | .stockListClass | .stockDictClass | .stockSetClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => .error .nonFunction
 
 abbrev readFreevars := readMetadata .freevars
 abbrev readCellvars := readMetadata .cellvars
@@ -275,7 +328,22 @@ def evalTupleContentsIn (globals : GlobalLookup) (heap : Heap) (frame : Frame la
 
 def evalTupleIn (globals : GlobalLookup) (heap : Heap) (frame : Frame layout)
     (items : List (TupleItem layout)) : Except Failure Value :=
-  (evalTupleContentsIn globals heap frame items).map .tuple
+  match items.mapM (TupleItem.evalIn globals heap frame) with
+  | .error error => .error error
+  | .ok values =>
+    match values.mapM Value.tupleElement? with
+    | some contents => .ok (.tuple contents)
+    | none => (Value.functionTuple? values).elim (.error .unsupportedTupleElement) .ok
+
+def evalArgumentTupleIn (globals : GlobalLookup) (heap : Heap) (frame : Frame layout)
+    (items : List (TupleItem layout)) : Except Failure Value := do
+  let values ← items.mapM (TupleItem.evalIn globals heap frame)
+  Value.preparedTuple values
+
+def evalUpdateSequenceIn (globals : GlobalLookup) (heap : Heap) (frame : Frame layout)
+    (value : Core.Module.Dictionary.UpdateSequence (TupleItem layout)) : Except Failure Value :=
+  (value.prepare (TupleItem.evalIn globals heap frame) Value.tupleElement? .unsupportedTupleElement).map
+    .updateSequence
 
 /-- The heap presentations share operand preparation and checked writes. -/
 structure Preparation (H : Type) where
@@ -362,9 +430,107 @@ def linkedHasattrWith {H : Type} (ops : Preparation H) (heap : H)
   else withHeap heap ((Class.instanceAttribute (ops.project heap) instanceValue name).map
     fun (_, value) => .bool value.isSome)
 
+/-- A qualified module reference can first enter the checked heap only
+after a successful child import. Other references to that module, such as
+captured aliases, carry the same manifest entry. -/
+def loadedLocalModule? (heap : Heap) (name : String) : Option LocalModule :=
+  (List.range heap.next).findSome? fun address =>
+    match heap.contents address with
+    | some (.localModule value) => if value.name == name then some value else none
+    | _ => none
+
+def missingLocalModule (name : String) (suffix : String := "") : Failure :=
+  .defined (.raisedInstance (.message .moduleNotFoundError
+    (Core.Text.ofString (s!"No module named '{name}'" ++ suffix))))
+
+def LocalModuleChild.resolve (link : LocalModuleChild) : Except Failure (LocalModule × LocalModule) := do
+  let some (parent, isPackage) := link.parent | throw (missingLocalModule link.parentName)
+  if !isPackage then
+    throw (missingLocalModule link.fullName s!"; '{link.parentName}' is not a package")
+  let some child := link.child | throw (missingLocalModule link.fullName)
+  return (parent, child)
+
+def readLocalModuleMember (heap : Heap) (receiver : Value) (field : String)
+    (fromImport : Bool) : Except Failure Value := do
+  let .localModule value := receiver | throw .unsupportedPreparedCall
+  if let some child := loadedLocalModule? heap (value.name ++ "." ++ field) then
+    return .localModule child
+  match value.exports.lookup field with
+  | some exported => return Value.ofTupleElement exported
+  | none =>
+    let (kind, message) := if fromImport then
+      (ExceptionClass.importError, s!"cannot import name '{field}' from '{value.name}' ({value.origin})")
+    else (ExceptionClass.attributeError, s!"module '{value.name}' has no attribute '{field}'")
+    throw (.defined (.raisedInstance (.message kind (Core.Text.ofString message))))
+
+def LocalModulePath.evalIn (globals : GlobalLookup) (heap : Heap) (frame : Frame layout)
+    (read : LocalModulePath layout) : Except Failure Value := do
+  let first ← read.receiver.evalIn globals heap frame
+  read.fields.foldlM (fun receiver field => readLocalModuleMember heap receiver field false) first
+
+def coldLoad (heap : Heap) (plan : ColdPackage.Plan) : Except Failure (LocalModule × Option LocalModule) :=
+  if let some cached := loadedLocalModule? heap plan.parentName then return (cached, none)
+  else
+    match plan.initialize with
+    | .error (.missingParentMember name) _ =>
+      throw (.defined (.raisedInstance (.message .importError (Core.Text.ofString
+        (s!"cannot import name '{name}' from partially initialized module '{plan.parentName}' " ++
+          s!"(most likely due to a circular import) ({plan.parentOrigin})")))))
+    | .error (.missingChildName name) _ => throw (.defined (.nameError name))
+    | .error .assertion _ => throw (.defined .assertionError)
+    | .error .invalidState _ => throw .unsupportedPreparedCall
+    | .ok () reached =>
+      let exports (bindings : Option ColdPackage.Bindings) :=
+        (bindings.getD []).map fun (name, value) => (name, Core.Module.TupleDispatch.Element.int value)
+      return (⟨plan.parentName, plan.parentOrigin, exports reached.parent⟩,
+        some ⟨plan.fullChild, plan.childOrigin, exports reached.child⟩)
+
+def LocalModuleRead.evalIn (globals : GlobalLookup) (heap : Heap) (frame : Frame layout) :
+    LocalModuleRead layout → Except Failure Value
+  | .resolve requested entry =>
+    match entry with
+    | some value => .ok (.localModule value)
+    | none => .error (missingLocalModule requested)
+  | .resolveChild link bindLeaf =>
+    link.resolve.map fun (parent, child) => .localModule (if bindLeaf then child else parent)
+  | .resolveCold plan => (coldLoad heap plan).map fun (parent, _) => .localModule parent
+  | .member receiver field fromImport => do
+    let value ← receiver.evalIn globals heap frame
+    readLocalModuleMember heap value field fromImport
+  | .path read => read.evalIn globals heap frame
+  | .identity left right negated => do
+    let lhs ← left.evalIn globals heap frame
+    let rhs ← right.evalIn globals heap frame
+    match lhs, rhs with
+    | .localModule first, .localModule second => return .bool ((decide (first = second)) != negated)
+    | _, _ => throw .unsupportedEqualityOperands
+
+def LocalModuleRead.prepareWith {H : Type} (ops : Preparation H) (globals : GlobalLookup)
+    (frame : Frame layout) (heap : H) : LocalModuleRead layout → EStateM.Result Failure H Value
+  | .resolveChild link bindLeaf =>
+    match link.resolve with
+    | .error failure => .error failure heap
+    | .ok (parent, child) =>
+      let reached := if (loadedLocalModule? (ops.project heap) child.name).isSome then heap
+        else ops.allocate heap (.localModule child)
+      .ok (.localModule (if bindLeaf then child else parent)) reached
+  | .resolveCold plan =>
+    match coldLoad (ops.project heap) plan with
+    | .error failure => .error failure heap
+    | .ok (parent, none) => .ok (.localModule parent) heap
+    | .ok (parent, some child) =>
+      .ok (.localModule parent) (ops.allocate (ops.allocate heap (.localModule parent)) (.localModule child))
+  | operation => withHeap heap (operation.evalIn globals (ops.project heap) frame)
+
 def readValueAttribute (heap : Heap) (receiver : Value) (field : String) : Except Failure Value :=
   if field = Iterator.nextAttribute then Iterator.bindNext heap receiver
-  else Class.readAttribute heap receiver field
+  else if field = Exception.contextAttribute then Exception.readContext heap receiver
+  else
+    match receiver, Core.Module.Dictionary.method? field with
+    | .dictionary object, some method =>
+      if (heap.dictionaryEntries? object).isSome then .ok (.boundDictionary method object)
+      else .error .unsupportedDictionaryOperand
+    | _, _ => Class.readAttribute heap receiver field
 
 def applyIteratorAction {H : Type} (ops : Preparation H) (heap : H) :
     Except Failure Iterator.Action → EStateM.Result Failure H Value
@@ -377,9 +543,686 @@ def applyIteratorAction {H : Type} (ops : Preparation H) (heap : H) :
     match ops.write heap identity (.tupleIteratorData rest) with
     | some reached => .ok (Value.ofTupleElement first) reached
     | none => .error .unsupportedPreparedCall heap
+  | .ok (.reuseList identity) => .ok (.listIterator identity) heap
+  | .ok (.allocateList receiver) =>
+    let identity : CellId := ⟨(ops.project heap).next⟩
+    .ok (.listIterator identity) (ops.allocate heap (.listIteratorData (.active receiver 0)))
+  | .ok (.advanceList identity cursor item) =>
+    match ops.write heap identity (.listIteratorData cursor) with
+    | none => .error .unsupportedPreparedCall heap
+    | some reached =>
+      match item with
+      | some value => .ok value.value reached
+      | none => .error (.defined (.raisedInstance (.empty .stopIteration))) reached
 
-/-- Immediate natives may materialize a stock instance dictionary without
-entering a Python frame. -/
+/-- The saved receiver is checked against the reached heap. Arity is decided
+after argument evaluation and before any dictionary write. -/
+def prepareBoundDictionaryClear (heap : Heap) (object : Core.Module.Dictionary.Object)
+    (arity : Nat) : Except Failure Class.HeapUpdate :=
+  if (heap.dictionaryEntries? object).isNone then .error .unsupportedDictionaryOperand
+  else if arity = 0 then .ok ⟨⟨object.address⟩, .dictionaryData [], none⟩
+  else .error (.defined (Class.typeError s!"dict.clear() takes no arguments ({arity} given)"))
+
+/-- Allocate a reference and store its payload at the same fresh address. -/
+def allocateReference {H : Type} (ops : Preparation H) (heap : H)
+    (reference : CellId → Value) (data : Value) : EStateM.Result Failure H Value :=
+  .ok (reference ⟨(ops.project heap).next⟩) (ops.allocate heap data)
+
+open Core.Module.TupleDispatch (Element) in
+/-- Use the existing tuple witness convention. A fresh object's cell stores
+its contents, while a closed constant's cell stores its origin descriptor. -/
+def allocateTrackedTuple {H : Type} (ops : Preparation H) (heap : H) (origin : Bool)
+    (contents : List Element) : EStateM.Result Failure H Value :=
+  match contents with
+  | [] => .ok (.tuple []) heap
+  | _ :: _ =>
+    let value := Value.tupleObject ⟨some (ops.project heap).next, contents⟩
+    .ok value (ops.allocate heap (if origin then value else .tuple contents))
+
+abbrev AugmentResult := Value ⊕ List Core.Module.TupleDispatch.Element
+
+def augmentTupleLimit : Nat := 4096
+
+def prepareTupleConcat (heap : Heap) (left right : Value)
+    (contents : List Core.Module.TupleDispatch.Element) : Except Failure AugmentResult := do
+  let some suffix := heap.flatTupleContents? right | do
+    let some cls := Class.exactInstanceClass? heap right | throw .unsupportedAugmentedAssignment
+    throw (.defined (Class.typeError s!"can only concatenate tuple (not \"{cls.name}\") to tuple"))
+  Core.Module.TupleDispatch.concatWith contents suffix (.ok (.inl left)) (.ok (.inl right)) fun lhs rhs =>
+    if lhs.length + rhs.length ≤ augmentTupleLimit then .ok (.inr (lhs ++ rhs))
+    else .error .unsupportedAugmentedAssignment
+
+def prepareTupleRepeat (heap : Heap) (tuple count : Value)
+    (contents : List Core.Module.TupleDispatch.Element) : Except Failure AugmentResult := do
+  let some copies := count.asInt? | do
+    let some cls := Class.exactInstanceClass? heap count | throw .unsupportedAugmentedAssignment
+    throw (.defined (Class.typeError s!"can't multiply sequence by non-int of type '{cls.name}'"))
+  unless -(2 ^ 63 : Int) ≤ copies ∧ copies < 2 ^ 63 do
+    throw (.defined (.raisedInstance (.message .overflowError
+      (Core.Text.ofString "cannot fit 'int' into an index-sized integer"))))
+  if contents.isEmpty || copies ≤ 0 then return .inl (.tuple [])
+  if copies = 1 then return .inl tuple
+  unless contents.length * copies.toNat ≤ augmentTupleLimit do throw .unsupportedAugmentedAssignment
+  return .inr (List.replicate copies.toNat contents).flatten
+
+def prepareAugment (heap : Heap) (op : IntegerAugment) (lhs rhs : Value) : Except Failure AugmentResult :=
+  match op with
+  | .add =>
+    match heap.flatTupleContents? lhs with
+    | some contents => prepareTupleConcat heap lhs rhs contents
+    | none => (op.eval lhs rhs).map .inl
+  | .mul =>
+    match heap.flatTupleContents? lhs, lhs.asInt?.bind (fun _ => heap.flatTupleContents? rhs) with
+    | some contents, _ => prepareTupleRepeat heap lhs rhs contents
+    | none, some contents => prepareTupleRepeat heap rhs lhs contents
+    | none, none => (op.eval lhs rhs).map .inl
+  | _ => (op.eval lhs rhs).map .inl
+
+def evalAugmentWith {H : Type} (ops : Preparation H) (heap : H) (frame : Frame layout)
+    (op : IntegerAugment) (left right : Slot layout) : EStateM.Result Failure H Value :=
+  let source := ops.project heap
+  let checked := do
+    let lhs ← frame.read source left
+    let rhs ← frame.read source right
+    prepareAugment source op lhs rhs
+  match checked with
+  | .ok (.inl value) => .ok value heap
+  | .ok (.inr contents) => allocateTrackedTuple ops heap false contents
+  | .error failure => .error failure heap
+
+def evalTrackedTupleWith {H : Type} (ops : Preparation H) (heap : H) (globals : GlobalLookup)
+    (frame : Frame layout) (items : List (TupleItem layout)) (origin : Bool) : EStateM.Result Failure H Value :=
+  match evalTupleContentsIn globals (ops.project heap) frame items with
+  | .ok contents => allocateTrackedTuple ops heap origin contents
+  | .error failure => .error failure heap
+
+def allocateFlatList {H : Type} (ops : Preparation H) (heap : H)
+    (contents : List Core.Module.TupleDispatch.Element) : EStateM.Result Failure H Value :=
+  let value := Value.flatList ⟨(ops.project heap).next, contents⟩
+  .ok value (ops.allocate heap value)
+
+def applyFlatList {H : Type} (ops : Preparation H) (heap : H) :
+    Except Failure (List Core.Module.TupleDispatch.Element) → EStateM.Result Failure H Value
+  | .ok contents => allocateFlatList ops heap contents
+  | .error failure => .error failure heap
+
+/-- Snapshot ordered keys or flat tuple contents after call preparation.
+The common allocation rule gives each successful call a fresh list. -/
+def prepareStockList {Input : Type} (project : Input → Option Value) (heap : Heap)
+    (arguments : List Input) : Except Failure (List Core.Module.TupleDispatch.Element) :=
+  match arguments with
+  | [] => .ok []
+  | [input] =>
+    match project input with
+    | some (.dictionary receiver) =>
+      match heap.dictionaryEntries? receiver with
+      | some entries => .ok (entries.map Prod.fst)
+      | none => .error .unsupportedDictionaryOperand
+    | some (value@(.int _)) | some (value@(.bool _)) | some (value@(.none)) =>
+      match Class.valueTypeName heap value with
+      | some name => .error (.defined (Class.typeError s!"'{name}' object is not iterable"))
+      | none => .error .unsupportedPreparedCall
+    | some value => (heap.flatTupleContents? value).elim (.error .unsupportedPreparedCall) .ok
+    | none => .error .unsupportedPreparedCall
+  | _ => .error (.defined (Class.typeError s!"list expected at most 1 argument, got {arguments.length}"))
+
+def invokeStockList {H Input : Type} (ops : Preparation H) (heap : H)
+    (project : Input → Option Value) (arguments : List Input) : EStateM.Result Failure H Value :=
+  applyFlatList ops heap (prepareStockList project (ops.project heap) arguments)
+
+/-- Copy one live exact dictionary into a fresh cell. The reached entries
+are already ordered and retain their original key representatives. -/
+def invokeStockDict {H Input : Type} (ops : Preparation H) (heap : H)
+    (project : Input → Option Value) (arguments : List Input) : EStateM.Result Failure H Value :=
+  match arguments with
+  | [input] =>
+    match project input with
+    | some (.dictionary object) =>
+      match (ops.project heap).dictionaryEntries? object with
+      | some entries => allocateReference ops heap (fun cell => .dictionary ⟨cell.address⟩) (.dictionaryData entries)
+      | none => .error .unsupportedDictionaryOperand heap
+    | _ => .error .unsupportedDictionaryOperand heap
+  | _ => .error .unsupportedPreparedCall heap
+
+def prepareStockSet {Input : Type} (project : Input → Option Value) (heap : Heap)
+    (arguments : List Input) : Except Failure (List Core.Module.StockSet.Member) :=
+  match arguments with
+  | [] => .ok []
+  | [input] =>
+    match project input with
+    | some (.dictionaryView identity) =>
+      (heap.dictionaryViewMembers? identity).elim (.error .unsupportedDictionaryOperand) .ok
+    | some (value@(.int _)) | some (value@(.bool _)) | some (value@(.none)) =>
+      match Class.valueTypeName heap value with
+      | some name => .error (.defined (Class.typeError s!"'{name}' object is not iterable"))
+      | none => .error .unsupportedPreparedCall
+    | _ => .error .unsupportedPreparedCall
+  | _ => .error (.defined (Class.typeError s!"set expected at most 1 argument, got {arguments.length}"))
+
+def applyStockSet {H : Type} (ops : Preparation H) (heap : H) :
+    Except Failure (List Core.Module.StockSet.Member) → EStateM.Result Failure H Value
+  | .ok members => allocateReference ops heap .stockSet (.stockSetData (members.eraseDupsBy (·.equal ·)))
+  | .error failure => .error failure heap
+
+def invokeStockSet {H Input : Type} (ops : Preparation H) (heap : H)
+    (project : Input → Option Value) (arguments : List Input) : EStateM.Result Failure H Value :=
+  applyStockSet ops heap (prepareStockSet project (ops.project heap) arguments)
+
+def setAlgebraOperand? (heap : Heap) : Value → Option Core.Module.StockSet.AlgebraOperand
+  | .stockSet identity => (heap.stockSetMembers? identity).map fun members => ⟨members, false⟩
+  | .dictionaryView identity =>
+    (heap.dictionarySetMembers? identity).map fun members => ⟨members, true⟩
+  | _ => none
+
+def nonIterableSetOperandName? : Value → Option String
+  | .bool _ => some "bool"
+  | .int _ => some "int"
+  | .float64 _ => some "float"
+  | .none => some "NoneType"
+  | _ => none
+
+def setAlgebraTypeError (op : Core.Module.StockSet.Algebra)
+    (supported : Core.Module.StockSet.AlgebraOperand) (other : Value) (swapped : Bool) : Failure :=
+  match nonIterableSetOperandName? other with
+  | none => .unsupportedPreparedCall
+  | some name =>
+    if supported.view then .defined (Class.typeError s!"'{name}' object is not iterable")
+    else
+      let (left, right) := if swapped then (name, "set") else ("set", name)
+      .defined (Class.typeError s!"unsupported operand type(s) for {op.symbol}: '{left}' and '{right}'")
+
+def prepareSetAlgebra (heap : Heap) (op : Core.Module.StockSet.Algebra) (left right : Value) :
+    Except Failure (List Core.Module.StockSet.Member) :=
+  match setAlgebraOperand? heap left, setAlgebraOperand? heap right with
+  | some a, some b => .ok (op.members a b)
+  | some a, none => .error (setAlgebraTypeError op a right false)
+  | none, some b => .error (setAlgebraTypeError op b left true)
+  | none, none => .error .unsupportedPreparedCall
+
+def evalSetAlgebraIn (globals : GlobalLookup) (heap : Heap) (frame : Frame layout)
+    (op : Core.Module.StockSet.Algebra) (left right : NameRead layout) :
+    Except Failure (List Core.Module.StockSet.Member) := do
+  let lhs ← left.evalIn globals heap frame
+  let rhs ← right.evalIn globals heap frame
+  prepareSetAlgebra heap op lhs rhs
+
+def prepareSetDisplayAtom (heap : Heap) (value : Value) : Except Failure Core.Module.Dictionary.Atom :=
+  match value.tupleElement? with
+  | some atom => .ok atom
+  | none =>
+    let unhashable : Option String := match value with
+      | .dictionary object => (heap.dictionaryEntries? object).map fun _ => "dict"
+      | .flatList object => (heap.listMembers? object).map fun _ => "list"
+      | .stockSet identity => (heap.stockSetMembers? identity).map fun _ => "set"
+      | .dictionaryView identity =>
+        (heap.dictionaryView? identity).bind fun (kind, _) =>
+          match kind with
+          | .keys => some "dict_keys"
+          | .items => some "dict_items"
+          | .values => none
+      | _ => none
+    match unhashable with
+    | some name => .error (.defined (Class.typeError s!"unhashable type: '{name}'"))
+    | none => .error .unsupportedPreparedCall
+
+/-- Pair already evaluated keys and values in display order. Hashability is
+checked during construction, after every expression has been evaluated. -/
+def prepareDictionaryEntries (heap : Heap) : List Value → Except Failure (List Core.Module.Dictionary.Entry)
+  | [] => .ok []
+  | key :: value :: rest => do
+    let atom ← prepareSetDisplayAtom heap key
+    let some item := value.tupleElement? | throw .unsupportedDictionaryOperand
+    return (atom, item) :: (← prepareDictionaryEntries heap rest)
+  | [_] => .error .unsupportedDictionaryOperand
+
+def applyDictionaryDisplay {H : Type} (ops : Preparation H) (heap : H) :
+    Except Failure (List Core.Module.Dictionary.Entry) → EStateM.Result Failure H Value
+  | .ok entries =>
+    allocateReference ops heap (fun cell => .dictionary ⟨cell.address⟩)
+      (.dictionaryData (Core.Module.Dictionary.build entries))
+  | .error error => .error error heap
+
+def evalComputedDictionaryIn (globals : GlobalLookup) (heap : Heap) (frame : Frame layout)
+    (items : List (NameRead layout)) : Except Failure (List Core.Module.Dictionary.Entry) := do
+  let values ← items.mapM (NameRead.evalIn globals heap frame)
+  prepareDictionaryEntries heap values
+
+def prepareSetMember (heap : Heap) (value : Value) : Except Failure Core.Module.StockSet.Member :=
+  match heap.flatTupleContents? value with
+  | some contents => .ok (.tuple contents)
+  | none => (prepareSetDisplayAtom heap value).map .atom
+
+/-- Complete all display operand reads before checking hashability in
+member order. A single tuple layer accepts stock atom components. -/
+def prepareSetDisplay (heap : Heap) (values : List (Core.Module.Dictionary.UpdateItem Value)) :
+    Except Failure (List Core.Module.StockSet.Member) :=
+  values.mapM fun
+    | .element value => prepareSetMember heap value
+    | .sequence .tuple contents => (contents.mapM (prepareSetDisplayAtom heap)).map .tuple
+    | .sequence .list _ => .error (.defined (Class.typeError "unhashable type: 'list'"))
+
+def evalSetDisplayIn (globals : GlobalLookup) (heap : Heap) (frame : Frame layout)
+    (items : List (Core.Module.Dictionary.UpdateItem (TupleItem layout))) :
+    Except Failure (List Core.Module.StockSet.Member) :=
+  (items.mapM (Core.Module.Dictionary.UpdateItem.mapM (TupleItem.evalIn globals heap frame))).bind
+    (prepareSetDisplay heap)
+
+def prepareDictionaryView (heap : Heap) (kind : Core.Module.Dictionary.ViewKind)
+    (object : Core.Module.Dictionary.Object) (arity : Nat) : Except Failure Unit :=
+  if (heap.dictionaryEntries? object).isNone then .error .unsupportedDictionaryOperand
+  else if arity = 0 then .ok ()
+  else .error (.defined (Class.typeError s!"dict.{kind.name}() takes no arguments ({arity} given)"))
+
+def invokeDictionaryView {H : Type} (ops : Preparation H) (heap : H)
+    (kind : Core.Module.Dictionary.ViewKind) (object : Core.Module.Dictionary.Object)
+    (arity : Nat) : EStateM.Result Failure H Value :=
+  match prepareDictionaryView (ops.project heap) kind object arity with
+  | .ok () => allocateReference ops heap .dictionaryView (.dictionaryViewData kind object)
+  | .error failure => .error failure heap
+
+def clearBoundDictionary {H : Type} (ops : Preparation H) (heap : H)
+    (object : Core.Module.Dictionary.Object) (arity : Nat) : EStateM.Result Failure H Value :=
+  match prepareBoundDictionaryClear (ops.project heap) object arity with
+  | .error failure => .error failure heap
+  | .ok update =>
+    match applyHeapUpdateWith ops heap update with
+    | .ok _ reached => .ok .none reached
+    | .error failure reached => .error failure reached
+
+inductive BoundDictionaryUpdate where
+  | unchanged
+  | merge (change : Class.HeapUpdate)
+  | pairs (items : List (Core.Module.Dictionary.UpdateItem Core.Module.Dictionary.Atom))
+
+/-- Resolve a prepared stock update operand. Dictionary sources use the
+existing ordered merge. Pair sequences validate each item at its turn. -/
+def prepareBoundDictionaryUpdate {Input : Type} (project : Input → Option Value)
+    (heap : Heap) (object : Core.Module.Dictionary.Object) (arguments : List Input) :
+    Except Failure BoundDictionaryUpdate := do
+  let some target := heap.dictionaryEntries? object | throw .unsupportedDictionaryOperand
+  match arguments with
+  | [] => return .unchanged
+  | [input] =>
+    match project input with
+    | some (.dictionary source) =>
+      let some entries := heap.dictionaryEntries? source | throw .unsupportedDictionaryOperand
+      let updated := entries.foldl (fun current entry => Core.Module.Dictionary.insert entry current) target
+      return .merge (Class.DictionaryUpdate.heapUpdate (object, updated))
+    | some (.updateSequence sequence) => return .pairs sequence.items
+    | some (.tuple items) | some (.tupleObject ⟨_, items⟩) =>
+      return .pairs (items.map .element)
+    | some .none => throw (.defined (Class.typeError "'NoneType' object is not iterable"))
+    | _ => throw .unsupportedDictionaryOperand
+  | _ => throw (.defined (Class.typeError s!"update expected at most 1 argument, got {arguments.length}"))
+
+def prepareDictionaryPair (heap : Heap) (object : Core.Module.Dictionary.Object) (index : Nat)
+    (item : Core.Module.Dictionary.UpdateItem Core.Module.Dictionary.Atom) :
+    Except Failure Class.HeapUpdate := do
+  let fields ← match item with
+    | .sequence _ items => pure items
+    | .element (.text textValue) => pure (textValue.singletons.map .text)
+    | .element (.scalar _) =>
+      throw (.defined (Class.typeError s!"cannot convert dictionary update sequence element #{index} to a sequence"))
+  let [key, value] := fields |
+    throw (.defined (.raisedInstance (.message .valueError
+      (Core.Text.ofString s!"dictionary update sequence element #{index} has length {fields.length}; 2 is required"))))
+  let some entries := heap.dictionaryEntries? object | throw .unsupportedDictionaryOperand
+  return Class.DictionaryUpdate.heapUpdate (object, Core.Module.Dictionary.insert (key, value) entries)
+
+/-- A later conversion or length failure carries the completed writes. -/
+def updateDictionaryPairs {H : Type} (ops : Preparation H) (object : Core.Module.Dictionary.Object)
+    (index : Nat) (items : List (Core.Module.Dictionary.UpdateItem Core.Module.Dictionary.Atom))
+    (heap : H) : EStateM.Result Failure H Value :=
+  match items with
+  | [] => .ok .none heap
+  | item :: rest =>
+    match prepareDictionaryPair (ops.project heap) object index item with
+    | .error failure => .error failure heap
+    | .ok update =>
+      match applyHeapUpdateWith ops heap update with
+      | .ok _ reached => updateDictionaryPairs ops object (index + 1) rest reached
+      | .error failure reached => .error failure reached
+
+def updateBoundDictionary {H Input : Type} (ops : Preparation H) (heap : H)
+    (project : Input → Option Value) (object : Core.Module.Dictionary.Object) (arguments : List Input) :
+    EStateM.Result Failure H Value :=
+  match prepareBoundDictionaryUpdate project (ops.project heap) object arguments with
+  | .error failure => .error failure heap
+  | .ok .unchanged => .ok .none heap
+  | .ok (.pairs items) => updateDictionaryPairs ops object 0 items heap
+  | .ok (.merge update) =>
+    match applyHeapUpdateWith ops heap update with
+    | .ok _ reached => .ok .none reached
+    | .error failure reached => .error failure reached
+
+/-- Read an exact dictionary after arity checking. The key and default
+already reflect all reached argument effects. -/
+def readBoundDictionary {Input : Type} (project : Input → Option Value)
+    (heap : Heap) (object : Core.Module.Dictionary.Object)
+    (method : Core.Module.Dictionary.Method) (arguments : List Input) : Except Failure Value := do
+  let some entries := heap.namespaceDictionaryEntries? object | throw .unsupportedDictionaryOperand
+  match method, arguments with
+  | .get, [] => throw (.defined (Class.typeError "get expected at least 1 argument, got 0"))
+  | .get, [key] =>
+    let some needle := (project key).bind Value.tupleElement? | throw .unsupportedDictionaryOperand
+    (Core.Module.Dictionary.namespaceLookup entries needle).elim (.ok .none) heap.readNamespaceValue
+  | .get, [key, fallback] =>
+    let some needle := (project key).bind Value.tupleElement? | throw .unsupportedDictionaryOperand
+    let some defaultValue := (project fallback).bind Value.tupleElement? | throw .unsupportedDictionaryOperand
+    heap.readNamespaceValue ((Core.Module.Dictionary.namespaceLookup entries needle).getD (.atom defaultValue))
+  | .get, _ =>
+    throw (.defined (Class.typeError s!"get expected at most 2 arguments, got {arguments.length}"))
+  | .getItem, [key] =>
+    let some needle := (project key).bind Value.tupleElement? | throw .unsupportedDictionaryOperand
+    let some value := Core.Module.Dictionary.namespaceLookup entries needle |
+      throw (.defined (.missingDictionaryKey needle))
+    heap.readNamespaceValue value
+  | .getItem, _ =>
+    throw (.defined (Class.typeError s!"dict.__getitem__() takes exactly one argument ({arguments.length} given)"))
+  | .contains, [key] =>
+    let some value := project key | throw .unsupportedDictionaryOperand
+    (heap.dictionaryMembership object value).map (fun result => .bool result.2)
+  | .contains, _ =>
+    throw (.defined (Class.typeError s!"dict.__contains__() takes exactly one argument ({arguments.length} given)"))
+  | .clear, _ | .update, _ | .keys, _ | .values, _ | .items, _ => throw .unsupportedPreparedCall
+
+def invokeBoundDictionary {H Input : Type} (ops : Preparation H) (heap : H)
+    (project : Input → Option Value) (method : Core.Module.Dictionary.Method)
+    (object : Core.Module.Dictionary.Object) (arguments : List Input) : EStateM.Result Failure H Value :=
+  match method with
+  | .clear => clearBoundDictionary ops heap object arguments.length
+  | .update => updateBoundDictionary ops heap project object arguments
+  | .keys => invokeDictionaryView ops heap .keys object arguments.length
+  | .values => invokeDictionaryView ops heap .values object arguments.length
+  | .items => invokeDictionaryView ops heap .items object arguments.length
+  | .get | .getItem | .contains => withHeap heap (readBoundDictionary project (ops.project heap) object method arguments)
+
+/-- Normalized positional inputs to the stock constructor. This profile
+does not expose the Python range object. -/
+structure RangeArguments where
+  start : Int
+  stop : Int
+  step : Int
+  deriving DecidableEq, Repr
+
+/-- Inspect only exact represented types. A value that could invoke
+a custom index protocol is outside the checked profile. -/
+def readRangeIndex {Input : Type} (heap : Heap) (project : Input → Option Value)
+    (input : Input) : Except Failure Int := do
+  let some value := project input | throw .unsupportedPreparedCall
+  if let some integer := value.asInt? then return integer
+  let some cls := Class.exactInstanceClass? heap value | throw .unsupportedPreparedCall
+  throw (.defined (Class.typeError s!"'{cls.name}' object cannot be interpreted as an integer"))
+
+/-- Arity is checked after expression evaluation. Stock index conversion
+then checks start, stop, and step in order, followed by the zero-step check. -/
+def prepareStockRange {Input : Type} (heap : Heap) (project : Input → Option Value) :
+    List Input → Except Failure RangeArguments
+  | [] => .error (.defined (Class.typeError "range expected at least 1 argument, got 0"))
+  | [stop] => do
+    return ⟨0, ← readRangeIndex heap project stop, 1⟩
+  | [start, stop] => do
+    let first ← readRangeIndex heap project start
+    return ⟨first, ← readRangeIndex heap project stop, 1⟩
+  | [start, stop, step] => do
+    let first ← readRangeIndex heap project start
+    let last ← readRangeIndex heap project stop
+    let stride ← readRangeIndex heap project step
+    if stride = 0 then
+      throw (.defined (.raisedInstance (.message .valueError
+        (Core.Text.ofString "range() arg 3 must not be zero"))))
+    return ⟨first, last, stride⟩
+  | arguments =>
+    .error (.defined (Class.typeError s!"range expected at most 3 arguments, got {arguments.length}"))
+
+/-- Direct calls expose checked constructor errors. A successful call
+would need a represented range object, so it stays outside this profile. -/
+def invokeStockRange {Input : Type} (heap : Heap) (project : Input → Option Value)
+    (arguments : List Input) : Except Failure Value :=
+  (prepareStockRange heap project arguments).bind fun _ => .error .unsupportedPreparedCall
+
+/-- A normal callback result raises the configured assertion. A matching
+exception returns None. Other failures leave with their reached heap. -/
+def settleNativeExpectation {H Result : Type} (expected : List ExceptionClass) (onReturn : Option String) :
+    EStateM.Result Failure H Result → EStateM.Result Failure H Value
+  | .ok _ reached => .error (.defined (onReturn.elim .assertionError (assertFailError ∘ Core.Text.ofString))) reached
+  | .error (.defined error) reached =>
+    if (matchingExceptionClass expected error.classify).isSome then .ok .none reached
+    else .error (.defined error) reached
+  | .error failure reached => .error failure reached
+
+def expectNativeException {H : Type} (ops : Preparation H) (heap : H) (onReturn : Option String) :
+    List Value → EStateM.Result Failure H Value
+  | expected :: .boundDictionary method object :: arguments =>
+    match expected.exceptionTargets? with
+    | some classes =>
+      settleNativeExpectation classes onReturn (invokeBoundDictionary ops heap some method object arguments)
+    | none => .error .unsupportedPreparedCall heap
+  | expected :: .stockBuiltin .range :: arguments =>
+    match expected.exceptionTargets? with
+    | some classes =>
+      settleNativeExpectation classes onReturn (withHeap heap (prepareStockRange (ops.project heap) some arguments))
+    | none => .error .unsupportedPreparedCall heap
+  | _ => .error .unsupportedPreparedCall heap
+
+/-- Read the contents of the reached exact tuple, including witnessed heap
+objects. Check stock arity before inspecting any prepared argument. -/
+def invokeStockLen {Input : Type} (heap : Heap) (project : Input → Option Value) :
+    List Input → Except Failure Value
+  | [input] => do
+    let some value := project input | throw .unsupportedPreparedCall
+    if let some items := heap.flatTupleContents? value then return .int (Int.ofNat items.length)
+    match value with
+    | .int _ | .bool _ | .float64 _ | .none =>
+      let some name := Class.valueTypeName heap value | throw .unsupportedPreparedCall
+      throw (.defined (Class.typeError s!"object of type '{name}' has no len()"))
+    | _ => throw .unsupportedPreparedCall
+  | arguments =>
+    throw (.defined (Class.typeError s!"len() takes exactly one argument ({arguments.length} given)"))
+
+/-- The constructor checks encoding and error-policy argument types
+before selecting the source conversion. -/
+def stockBytesString (heap : Heap) (field : String) : Value → Except Failure Core.Text
+  | .text text => .ok text
+  | value => do
+    let name ← match value with
+      | .none => pure "None"
+      | _ =>
+        let some _ := Class.exactInstanceClass? heap value | throw .unsupportedPreparedCall
+        let some name := Class.valueTypeName heap value | throw .unsupportedPreparedCall
+        pure name
+    throw (.defined (Class.typeError s!"bytes() argument '{field}' must be str, not {name}"))
+
+/-- Admit one explicit codec and its strict policy. A non-text exact
+source fails before codec selection. -/
+def encodeStockBytes (heap : Heap) (encoding : Core.Text) (errors : Option Core.Text) :
+    Value → Except Failure Value
+  | .text text => do
+    unless encoding == Core.Text.ofString "utf-8" &&
+        errors.all (· == Core.Text.ofString "strict") do
+      throw .unsupportedPreparedCall
+    let some contents := text.utf8Bytes? | throw .unsupportedPreparedCall
+    return .bytes contents
+  | source =>
+    if (Class.exactInstanceClass? heap source).isSome then
+      .error (.defined (Class.typeError "encoding without a string argument"))
+    else .error .unsupportedPreparedCall
+
+/-- Stock positional construction after all arguments have been reached. -/
+def invokeStockBytes {Input : Type} (heap : Heap) (project : Input → Option Value)
+    (arguments : List Input) : Except Failure Value :=
+  let read (input : Input) := (project input).elim (.error .unsupportedPreparedCall) .ok
+  match arguments with
+  | [] => .ok (.bytes [])
+  | [input] => do
+    match ← read input with
+    | value@(.bytes _) => return value
+    | .text _ => throw (.defined (Class.typeError "string argument without an encoding"))
+    | .none => throw (.defined (Class.typeError "cannot convert 'NoneType' object to bytes"))
+    | _ => throw .unsupportedPreparedCall
+  | [input, codec] => do
+    let encoding ← stockBytesString heap "encoding" (← read codec)
+    encodeStockBytes heap encoding none (← read input)
+  | [input, codec, policy] => do
+    let encoding ← stockBytesString heap "encoding" (← read codec)
+    let errors ← stockBytesString heap "errors" (← read policy)
+    encodeStockBytes heap encoding (some errors) (← read input)
+  | _ =>
+    .error (.defined (Class.typeError s!"bytes() takes at most 3 arguments ({arguments.length} given)"))
+
+/-- Resolve the explicit globals before inspecting the source text. -/
+def stockExecTarget {Input : Type} (heap : Heap) (project : Input → Option Value) :
+    List Input → Except Failure (Input × Core.Module.Dictionary.Object)
+  | [] => .error (.defined (Class.typeError "exec() takes at least 1 positional argument (0 given)"))
+  | [input, globals] => do
+    let some receiver := project globals | throw .unsupportedPreparedCall
+    match receiver with
+    | .dictionary object => return (input, object)
+    | .none => throw .unsupportedPreparedCall
+    | value => do
+      let some _ := Class.exactInstanceClass? heap value | throw .unsupportedPreparedCall
+      let some name := Class.valueTypeName heap value | throw .unsupportedPreparedCall
+      throw (.defined (Class.typeError s!"exec() globals must be a dict, not {name}"))
+  | arguments =>
+    if arguments.length > 3 then
+      .error (.defined (Class.typeError s!"exec() takes at most 3 positional arguments ({arguments.length} given)"))
+    else .error .unsupportedPreparedCall
+
+open Core.Module.Dictionary (NamespaceEntry Object)
+
+structure ExecNamespace where
+  builtins : Option Object
+  insertion : Option Class.HeapUpdate
+
+def execBuiltinsKey : Core.Module.Dictionary.Atom :=
+  .text (Core.Text.ofString "__builtins__")
+
+def execNamespaceUpdate (object : Object) (entries : List NamespaceEntry) : Class.HeapUpdate :=
+  ⟨⟨object.address⟩, namespaceDictionaryData entries, none⟩
+
+/-- Only absence consults the caller frame's captured builtin object. Check
+both addresses in the reached heap. An existing None disables lookup. -/
+def prepareExecNamespace (heap : Heap) (callerBuiltins : Option Object)
+    (object : Object) : Except Failure ExecNamespace := do
+  let some entries := heap.namespaceDictionaryEntries? object | throw .unsupportedDictionaryOperand
+  match Core.Module.Dictionary.namespaceLookup entries execBuiltinsKey with
+  | some (.atom .none) => return ⟨none, none⟩
+  | some (.dictionary builtins) =>
+    let some _ := heap.namespaceDictionaryEntries? builtins | throw .unsupportedPreparedCall
+    return ⟨some builtins, none⟩
+  | some _ => throw .unsupportedPreparedCall
+  | none =>
+    let some builtins := callerBuiltins | throw .unsupportedPreparedCall
+    let some _ := heap.namespaceDictionaryEntries? builtins | throw .unsupportedPreparedCall
+    let injected := entries ++ [(execBuiltinsKey, .dictionary builtins)]
+    return ⟨some builtins, some (execNamespaceUpdate object injected)⟩
+
+def checkExecSource : Option Value → Except Failure (List Core.ExecText.Statement)
+  | some (.text text) => do
+    unless text.points.all (fun point => point < 0xd800 || 0xdfff < point) do
+      throw .unsupportedPreparedCall
+    if text.points.contains 0 then
+      throw (.defined (.raisedInstance (.message .syntaxError
+        (Core.Text.ofString "source code string cannot contain null bytes"))))
+    (Core.ExecText.check text).elim (.error .unsupportedPreparedCall) .ok
+  | some (.int _) | some (.bool _) | some (.float64 _) | some .none =>
+    .error (.defined (Class.typeError "exec() arg 1 must be a string, bytes or code object"))
+  | _ => .error .unsupportedPreparedCall
+
+/-- Each statement reads the reached target and its captured fallback.
+Class construction consults the fallback's builder and uses the existing
+native class definition and allocation convention. -/
+def prepareExecStatement (heap : Heap) (object : Object) (builtinObject : Option Object)
+    (statement : Core.ExecText.Statement) : Except Failure (Option Class.HeapUpdate) := do
+  let some entries := heap.namespaceDictionaryEntries? object | throw .unsupportedDictionaryOperand
+  let builtins := (builtinObject.bind heap.namespaceDictionaryEntries?).getD []
+  let builtin := Core.Module.Dictionary.namespaceLookup builtins
+  let lookup (key : Core.Text) :=
+    (Core.Module.Dictionary.namespaceLookup entries (.text key)).orElse (fun _ => builtin (.text key))
+  let readError (name : String) :=
+    if builtinObject.isSome then RuntimeError.nameError name
+    else Class.typeError "'NoneType' object is not subscriptable"
+  let store (name : Core.Text) (value : Core.Module.Dictionary.NamespaceValue) :=
+    execNamespaceUpdate object (Core.Module.Dictionary.insertEntry (.text name, value) entries)
+  match statement with
+  | .assign assignment =>
+    let some value := assignment.read lookup
+      | match assignment.source with
+        | .name name => throw (.defined (readError name))
+        | .integer _ => throw .unsupportedPreparedCall
+    return some (store assignment.target value)
+  | .emptyClass name =>
+    match builtin (Class.attributeKey "__build_class__") with
+    | none =>
+      if builtinObject.isSome then throw (.defined .missingBuildClass)
+      else throw (.defined (readError "__build_class__"))
+    | some .buildClass =>
+      match lookup (Core.Text.ofString "__name__") with
+      | none | some (.atom (.text _)) => pure ()
+      | some _ => throw .unsupportedClass
+      let globals name := (lookup (Core.Text.ofString name)).bind
+        (fun reference => (heap.readNamespaceValue reference).toOption)
+      let frame : Frame ⟨0, 0, 0⟩ := ⟨Fin.elim0, Fin.elim0, Fin.elim0⟩
+      let definition ← Class.build globals heap frame name none []
+      let update := store (Core.Text.ofString name) (.linkedClass definition.identity.address)
+      return some { update with append := some (.linkedClass definition) }
+    | some (.atom value) =>
+      let some typeName := Class.valueTypeName heap (Value.ofTupleElement value)
+        | throw .unsupportedClass
+      throw (.defined (Class.typeError s!"'{typeName}' object is not callable"))
+    | some (.dictionary _) => throw (.defined (Class.typeError "'dict' object is not callable"))
+    | some (.linkedClass _) => throw .unsupportedClass
+  | .assertModule name expected =>
+    let some reference := lookup (Core.Text.ofString name) | throw (.defined (readError name))
+    let .linkedClass definition ← heap.readNamespaceValue reference | throw .unsupportedClass
+    unless definition.moduleName == expected do throw (.defined .assertionError)
+    return none
+
+def runExecStatements {H : Type} (ops : Preparation H) (object : Object) (builtins : Option Object) :
+    List Core.ExecText.Statement → H → EStateM.Result Failure H Value
+  | [], heap => .ok .none heap
+  | statement :: rest, heap =>
+    match prepareExecStatement (ops.project heap) object builtins statement with
+    | .error failure => .error failure heap
+    | .ok none => runExecStatements ops object builtins rest heap
+    | .ok (some update) =>
+      match applyHeapUpdateWith ops heap update with
+      | .error failure reached => .error failure reached
+      | .ok _ reached => runExecStatements ops object builtins rest reached
+
+def executeStockExecText {H : Type} (ops : Preparation H) (heap : H)
+    (object : Object) (target : ExecNamespace) (source : Option Value) : EStateM.Result Failure H Value :=
+  match checkExecSource source with
+  | .error failure => .error failure heap
+  | .ok statements => runExecStatements ops object target.builtins statements heap
+
+/-- The frame supplies a captured builtins identity independently of its
+mutable globals. Publish a required insertion before inspecting the source,
+even when source checking or execution fails. -/
+def invokeStockExecWith {H Input : Type} (ops : Preparation H) (heap : H)
+    (callerBuiltins : Option Object) (project : Input → Option Value)
+    (arguments : List Input) : EStateM.Result Failure H Value :=
+  match stockExecTarget (ops.project heap) project arguments with
+  | .error failure => .error failure heap
+  | .ok (input, object) =>
+    match prepareExecNamespace (ops.project heap) callerBuiltins object with
+    | .error failure => .error failure heap
+    | .ok target =>
+      match target.insertion with
+      | none => executeStockExecText ops heap object target (project input)
+      | some update =>
+        match applyHeapUpdateWith ops heap update with
+        | .error failure reached => .error failure reached
+        | .ok _ reached => executeStockExecText ops reached object target (project input)
+
+/-- Module entry without a captured frame mapping can use a present
+explicit builtins entry. -/
+def invokeStockExec {H Input : Type} (ops : Preparation H) (heap : H)
+    (project : Input → Option Value) (arguments : List Input) : EStateM.Result Failure H Value :=
+  invokeStockExecWith ops heap none project arguments
+
+/-- Immediate natives can mutate the reached heap without entering a
+Python frame. -/
 def invokeImmediate {H : Type} (ops : Preparation H) (heap : H) (arguments : List Value) :
     NativeCallable → EStateM.Result Failure H Value
   | .stockHasattr =>
@@ -387,9 +1230,21 @@ def invokeImmediate {H : Type} (ops : Preparation H) (heap : H) (arguments : Lis
     | some (instanceValue, name) => linkedHasattrWith ops heap instanceValue name
     | none => withHeap heap (invokeStockHasattr (ops.project heap) arguments)
   | .stockIsinstance => withHeap heap (Class.invokeStockIsinstance (ops.project heap) arguments)
+  | .stockBuiltin .issubclass =>
+    withHeap heap (Class.ClassTest.invoke (ops.project heap) .subclassOf arguments)
+  | .stockBuiltin .len => withHeap heap (invokeStockLen (ops.project heap) some arguments)
+  | .stockBuiltin .range => withHeap heap (invokeStockRange (ops.project heap) some arguments)
+  | .stockBuiltin .super => withHeap heap (Class.invokeStockSuper (ops.project heap) some arguments)
+  | .stockBuiltin .exec => invokeStockExec ops heap some arguments
+  | .stockBuiltin .bytes => withHeap heap (invokeStockBytes (ops.project heap) some arguments)
+  | .stockList => invokeStockList ops heap some arguments
+  | .stockDict => invokeStockDict ops heap some arguments
+  | .stockSet => invokeStockSet ops heap some arguments
   | .stockIterator operation => applyIteratorAction ops heap (Iterator.prepare (ops.project heap) operation arguments)
   | .boundIteratorNext receiver =>
     applyIteratorAction ops heap (Iterator.prepareBoundNext (ops.project heap) receiver arguments)
+  | .boundDictionary method object => invokeBoundDictionary ops heap some method object arguments
+  | .assertRaises onReturn => expectNativeException ops heap onReturn arguments
   | native => withHeap heap (native.invokePure (ops.project heap) arguments)
 
 def invokePrepared {H : Type} (ops : Preparation H) (heap : H) (callee : Value)
@@ -409,6 +1264,7 @@ def invokePrepared {H : Type} (ops : Preparation H) (heap : H) (callee : Value)
 def PreparedArgument.operand : PreparedArgument layout → Operand layout
   | .name read => read.operand
   | .text value => .literal (.text value)
+  | .atom value => .literal (Value.ofTupleElement value)
   | .nullaryCall callee => .preparedCall callee []
 
 /-- Resolve the callee before any arguments, and invoke it only after all
@@ -441,37 +1297,288 @@ def PreparedArgument.evalWith {H : Type} (ops : Preparation H) (globals : Global
     (frame : Frame layout) : PreparedArgument layout → EStateM Failure H Value
   | .name read => fun heap => withHeap heap (read.evalIn globals (ops.project heap) frame)
   | .text value => pure (.text value)
+  | .atom value => pure (Value.ofTupleElement value)
   | .nullaryCall callee => fun heap =>
     match callee.evalIn globals (ops.project heap) frame with
     | .ok saved => invokePrepared ops heap saved []
     | .error failure => .error failure heap
 
-def evalPreparedCall {H : Type} (ops : Preparation H) (globals : GlobalLookup) (frame : Frame layout)
-    (callee : NameRead layout) (arguments : List (PreparedArgument layout)) : EStateM Failure H Value := fun heap =>
+def evalPreparedWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (frame : Frame layout)
+    (callee : NameRead layout) (arguments : List (PreparedArgument layout))
+    (invoke : H → Value → List Value → EStateM.Result Failure H Value) : EStateM Failure H Value := fun heap =>
   match prepareCall (readHeap ops (callee.evalIn globals · frame))
       (prepareArguments (PreparedArgument.evalWith ops globals frame) arguments) heap with
-  | .ok (saved, values) reached => invokePrepared ops reached saved values
+  | .ok (saved, values) reached => invoke reached saved values
   | .error failure reached => .error failure reached
+
+def evalPreparedCall {H : Type} (ops : Preparation H) (globals : GlobalLookup) (frame : Frame layout)
+    (callee : NameRead layout) (arguments : List (PreparedArgument layout)) : EStateM Failure H Value :=
+  evalPreparedWith ops globals frame callee arguments (invokePrepared ops)
+
+/-- Only the two exact builtin identities consume the projected classinfo
+leaves. A different callable would require the original tuple values. -/
+def invokeClassTest (heap : Heap) (saved : Value) : List Value → Except Failure Value
+  | subject :: expected =>
+    match saved with
+    | .stockIsinstance => Class.ClassTest.scan heap .instanceOf subject expected
+    | .stockBuiltin .issubclass => Class.ClassTest.scan heap .subclassOf subject expected
+    | other => do
+      unless Class.scalarNonClass other do throw .unsupportedPreparedCall
+      let some name := Class.valueTypeName heap other | throw .unsupportedPreparedCall
+      throw (.defined (Class.typeError s!"'{name}' object is not callable"))
+  | [] => .error .unsupportedPreparedCall
+
+def evalClassTest {H : Type} (ops : Preparation H) (globals : GlobalLookup) (frame : Frame layout)
+    (callee : NameRead layout) (subject : PreparedArgument layout)
+    (expected : List (PreparedArgument layout)) : EStateM Failure H Value :=
+  evalPreparedWith ops globals frame callee (subject :: expected) fun heap saved values =>
+    withHeap heap (invokeClassTest (ops.project heap) saved values)
+
+def sequenceIndexError (message : String) : Failure :=
+  .defined (.raisedInstance (.message .indexError (Core.Text.ofString message)))
+
+/-- The stock list and tuple subscript slots consume a signed 64-bit
+index-sized integer. -/
+def checkedSequenceIndex (kind : String) (index : Value) : Except Failure Int := do
+  let position ← match index.asInt? with
+    | some value => pure value
+    | none =>
+      let name := match index with
+        | .none => some "NoneType"
+        | .text _ => some "str"
+        | .float64 _ => some "float"
+        | _ => none
+      match name with
+      | some name => throw (.defined (Class.typeError s!"{kind} indices must be integers or slices, not {name}"))
+      | none => throw .unsupportedPreparedCall
+  if position < -(2 ^ 63 : Int) || position ≥ (2 ^ 63 : Int) then
+    throw (sequenceIndexError "cannot fit 'int' into an index-sized integer")
+  return position
+
+def sequenceValues? (heap : Heap) : Value → Option (String × List Value)
+  | .flatList object => (heap.listMembers? object).map fun items => ("list", items.map ListMember.value)
+  | .functionTuple first rest => some ("tuple", (first :: rest).map Value.function)
+  | value => (heap.flatTupleContents? value).map fun items => ("tuple", items.map Value.ofTupleElement)
+
+/-- Exact list or tuple unpacking checks arity before any name is stored.
+Fail with the stock diagnostic for supported non-iterable primitives. -/
+def prepareSequenceUnpack (heap : Heap) (expected : Nat) (source : Value) :
+    Except Failure (List Value) := do
+  let some (_, members) := sequenceValues? heap source
+    | match nonIterableSetOperandName? source with
+      | some name => throw (.defined (Class.typeError s!"cannot unpack non-iterable {name} object"))
+      | none => throw .unsupportedPreparedCall
+  let arityError (message : String) := Failure.defined (.raisedInstance
+    (.message .valueError (Core.Text.ofString message)))
+  if members.length < expected then
+    throw (arityError s!"not enough values to unpack (expected {expected}, got {members.length})")
+  if expected < members.length then
+    throw (arityError s!"too many values to unpack (expected {expected})")
+  return members
+
+def checkUnpackIn (globals : GlobalLookup) (heap : Heap) (frame : Frame layout)
+    (source : NameRead layout) (expected : Nat) : Except Failure Value := do
+  let value ← source.evalIn globals heap frame
+  let _ ← prepareSequenceUnpack heap expected value
+  return value
+
+def readTextIndex (receiver : Core.Text) (index : Int) : Except Failure Value := do
+  let position ← checkedSequenceIndex "str" (.int index)
+  let some item := Core.Module.sequenceItem? receiver.singletons position
+    | throw (sequenceIndexError "string index out of range")
+  return .text item
+
+def callTextPartition (heap : Heap) (receiver : Core.Text) (reverse : Bool)
+    (argument : Value) : Except Failure Value := do
+  let .text separator := argument
+    | match Class.valueTypeName heap argument with
+      | some name => throw (.defined (Class.typeError s!"must be str, not {name}"))
+      | none => throw .unsupportedPreparedCall
+  let some (left, middle, right) := receiver.partition? separator reverse
+    | throw (.defined (.raisedInstance (.message .valueError (Core.Text.ofString "empty separator"))))
+  return .tuple [.text left, .text middle, .text right]
+
+def compareStockFlatEquality (heap : Heap) (left right : Value) : Except Failure Bool :=
+  match left, right with
+  | .float64 first, .float64 second => .ok (Core.Binary64.equal first second)
+  | .float64 floating, other | other, .float64 floating =>
+    match other.asInt? with
+    | some integer => .ok (Core.Binary64.equalInt floating integer)
+    | none => .error .unsupportedEqualityOperands
+  | .flatList first, .flatList second => heap.listEqual first second
+  | _, _ =>
+    match heap.flatTupleContents? left, heap.flatTupleContents? right with
+    | some first, some second => .ok (Core.Module.TupleDispatch.equalContents first second)
+    | _, _ => do
+      let some first := left.tupleElement? | throw .unsupportedEqualityOperands
+      let some second := right.tupleElement? | throw .unsupportedEqualityOperands
+      return first.equal second
+
+def checkedOperandTruth (heap : Heap) (value : Value) : Except Failure Bool :=
+  match sequenceValues? heap value with
+  | some (_, members) => .ok (!members.isEmpty)
+  | none => value.checkedStockTruth heap
+
+def readSequenceIndex (heap : Heap) (receiver index : Value) : Except Failure Value := do
+  let some (kind, values) := sequenceValues? heap receiver | throw .unsupportedPreparedCall
+  let position ← checkedSequenceIndex kind index
+  let some value := Core.Module.sequenceItem? values position
+    | throw (sequenceIndexError s!"{kind} index out of range")
+  return value
+
+/-- Checked subscription uses the live exact dictionary payload, or the
+existing signed sequence index. Both operands have already been evaluated. -/
+def readItemIndex (heap : Heap) (receiver index : Value) : Except Failure Value :=
+  match receiver with
+  | .dictionary object => readBoundDictionary some heap object .getItem [index]
+  | _ => readSequenceIndex heap receiver index
+
+def prepareItemStore (heap : Heap) (receiver key source : Value) : Except Failure Class.HeapUpdate :=
+  match receiver with
+  | .flatList object => do
+    let some contents := heap.listMembers? object | throw .unsupportedPreparedCall
+    let position ← checkedSequenceIndex "list" key
+    let some offset := Core.Module.sequenceOffset? contents.length position
+      | throw (sequenceIndexError "list assignment index out of range")
+    let some item := source.tupleElement? | throw .unsupportedPreparedCall
+    return ⟨⟨object.address⟩, listData object (contents.set offset (.atom item)), none⟩
+  | _ => (Class.storeItem heap receiver key source).map Class.DictionaryUpdate.heapUpdate
+
+/-- A failed comparison of two exact dictionary contents is a Boolean.
+A stale handle remains a profile fault. Scalar values can still use the
+checked scalar equality when a syntactic dictionary candidate was rebound. -/
+def compareDictionaryValues (heap : Heap) (left right : Value) : Except Failure Value :=
+  match left, right with
+  | .dictionary first, .dictionary second =>
+    match heap.compareDictionaries first second with
+    | .ok () => .ok (.bool true)
+    | .error (.defined (.unequalDictionaries ..)) => .ok (.bool false)
+    | .error failure => .error failure
+  | _, _ => left.compareScalar right
+
+def compareListValues (heap : Heap) (left right : Value) : Except Failure Value :=
+  match left, right with
+  | .flatList first, .flatList second => (heap.listEqual first second).map .bool
+  | _, _ => .error .unsupportedEqualityOperands
+
+def checkFlatListReceiver (heap : Heap) : Value → Except Failure FlatList
+  | .flatList object =>
+    if (heap.listMembers? object).isSome then .ok object else .error .unsupportedPreparedCall
+  | _ => .error .unsupportedPreparedCall
+
+def prepareListMember (heap : Heap) : Value → Except Failure ListMember
+  | .flatList child =>
+    if (heap.flatListContents? child).isSome then .ok (.list child) else .error .unsupportedPreparedCall
+  | value =>
+    (value.tupleElement?).elim (.error .unsupportedPreparedCall) (fun item => .ok (.atom item))
+
+def prepareFlatListCall (heap : Heap) (method : FlatListMethod) (object : FlatList) (argument : Value) :
+    Except Failure Class.HeapUpdate := do
+  let some contents := heap.listMembers? object | throw .unsupportedPreparedCall
+  let more ← match method with
+    | .append => do
+      let item ← prepareListMember heap argument
+      match item with
+      | .list child =>
+        if child.address = object.address then throw .unsupportedPreparedCall else pure [item]
+      | .atom _ => pure [item]
+    | .extend =>
+      let atoms : Except Failure (List Core.Module.TupleDispatch.Element) := match argument with
+        | .flatList other =>
+          (heap.flatListContents? other).elim (.error .unsupportedPreparedCall) .ok
+        | .int _ | .bool _ | .none | .float64 _ => do
+          let some name := Class.valueTypeName heap argument | throw .unsupportedPreparedCall
+          throw (.defined (Class.typeError s!"'{name}' object is not iterable"))
+        | _ => (heap.flatTupleContents? argument).elim (.error .unsupportedPreparedCall) .ok
+      atoms.map (List.map ListMember.atom)
+  return ⟨⟨object.address⟩, listData object (contents ++ more), none⟩
+
+def allocateListMembers {H : Type} (ops : Preparation H) (heap : H) (members : List ListMember) :
+    EStateM.Result Failure H Value :=
+  match members.mapM ListMember.atom? with
+  | some atoms => allocateFlatList ops heap atoms
+  | none =>
+    let origin : FlatList := ⟨(ops.project heap).next, []⟩
+    .ok (.flatList origin) (ops.allocate heap (.nestedListData origin members))
+
+def applyListDisplay {H : Type} (ops : Preparation H) (heap : H) (values : List Value) :
+    EStateM.Result Failure H Value :=
+  match values.mapM (prepareListMember (ops.project heap)) with
+  | .ok members => allocateListMembers ops heap members
+  | .error failure => .error failure heap
+
+def evalListDisplayItemWith {H : Type} (ops : Preparation H) (globals : GlobalLookup)
+    (frame : Frame layout) : ListDisplayItem (TupleItem layout) → EStateM Failure H Value
+  | .item item => readHeap ops (fun heap => TupleItem.evalIn globals heap frame item)
+  | .child items => fun heap => applyFlatList ops heap (evalTupleContentsIn globals (ops.project heap) frame items)
+
+def evalNestedListDisplayWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (frame : Frame layout)
+    (items : List (ListDisplayItem (TupleItem layout))) : EStateM Failure H Value := fun heap =>
+  match prepareArguments (evalListDisplayItemWith ops globals frame) items heap with
+  | .error failure reached => .error failure reached
+  | .ok values reached => applyListDisplay ops reached values
+
+def commitFlatListCall {H : Type} (ops : Preparation H) (heap : H) (method : FlatListMethod)
+    (object : FlatList) (argument : Value) : EStateM.Result Failure H Value :=
+  match prepareFlatListCall (ops.project heap) method object argument with
+  | .error failure => .error failure heap
+  | .ok update =>
+    match applyHeapUpdateWith ops heap update with
+    | .ok _ reached => .ok .none reached
+    | .error failure reached => .error failure reached
 
 def Operand.evalWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (frame : Frame layout) :
     Operand layout → EStateM Failure H Value
   | .preparedCall callee arguments => evalPreparedCall ops globals frame callee arguments
+  | .classTest callee subject expected => evalClassTest ops globals frame callee subject expected
   | .binaryInt op left right => do
     let lhs ← left.evalWith ops globals frame
     let rhs ← right.evalWith ops globals frame
     fun heap => withHeap heap (Value.binaryInt op lhs rhs)
+  | .sequenceIndex receiver index => do
+    let target ← receiver.evalWith ops globals frame
+    let key ← index.evalWith ops globals frame
+    readHeap ops (fun heap => readItemIndex heap target key)
+  | .checkUnpack source expected => readHeap ops (fun heap => checkUnpackIn globals heap frame source expected)
+  | .textIndex receiver index => fun heap => withHeap heap (readTextIndex receiver index)
+  | .textPartition reverse receiver separator => do
+    let argument ← separator.evalWith ops globals frame
+    readHeap ops (fun heap => callTextPartition heap receiver reverse argument)
+  | .stockEquality negated left right => do
+    let lhs ← left.evalWith ops globals frame
+    let rhs ← right.evalWith ops globals frame
+    readHeap ops (fun heap => (compareStockFlatEquality heap lhs rhs).map (fun equal => .bool (equal != negated)))
+  | .shortCircuit isOr left right => do
+    let value ← left.evalWith ops globals frame
+    let taken ← readHeap ops (fun heap => checkedOperandTruth heap value)
+    if taken = isOr then pure value else right.evalWith ops globals frame
+  | .dictionaryMembership negated key receiver => do
+    let needle ← key.evalWith ops globals frame
+    let object ← receiver.evalWith ops globals frame
+    readHeap ops (fun heap => evalDictionaryMembership heap negated needle object)
+  | .checkedTruth negated operand => do
+    let value ← operand.evalWith ops globals frame
+    readHeap ops (fun heap => (checkedOperandTruth heap value).map (fun truth => .bool (truth != negated)))
+  | .stockNot operand => do
+    let value ← operand.evalWith ops globals frame
+    readHeap ops (fun heap => (value.checkedStockTruth heap).map (fun truth => .bool (!truth)))
   | .literal value => pure value
   | .read slot => readHeap ops (frame.read · slot)
   | .readGlobal name => readHeap ops ((NameRead.global name).evalIn globals · frame)
   | .intDivMod op numerator divisor => fun heap =>
     withHeap heap ((op.eval numerator divisor).map Value.int |>.mapError .defined)
-  | .dictionaryGet test => readHeap ops (evalDictionaryGet · globals test)
+  | .augment op left right => fun heap => evalAugmentWith ops heap frame op left right
+  | .dictionaryGet test => readHeap ops (fun heap => evalDictionaryGet heap (heap.lookupGlobal globals) test)
   | .instanceDictionary receiver => readDictionaryWith ops globals frame receiver
+  | .localModuleRead operation => fun heap => operation.prepareWith ops globals frame heap
   | .readAttribute receiver field => readHeap ops fun heap =>
     (receiver.evalIn globals heap frame).bind (fun value => readValueAttribute heap value field)
-  | .dictionaryDisplay entries => fun heap =>
-    let value := Value.dictionary ⟨(ops.project heap).next⟩
-    .ok value (ops.allocate heap (.dictionaryData (Core.Module.Dictionary.build entries)))
+  | .readReceiverAttribute receiver field => do
+    let value ← receiver.evalWith ops globals frame
+    readHeap ops (fun heap => readValueAttribute heap value field)
+  | .dictionaryDisplay entries => fun heap => applyDictionaryDisplay ops heap (.ok entries)
+  | .computedDictionary items => fun heap =>
+    applyDictionaryDisplay ops heap (evalComputedDictionaryIn globals (ops.project heap) frame items)
   | .readStockClass receiver => readHeap ops fun heap =>
     (receiver.evalIn globals heap frame).bind (Value.readStockClass heap)
   | .stockObjectNe left right => readHeap ops fun heap =>
@@ -491,7 +1598,29 @@ def Operand.evalWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (
     let first ← left.evalIn globals heap frame
     let second ← right.evalIn globals heap frame
     first.compareScalar second
+  | .dictionaryEquality left right => readHeap ops fun heap => do
+    let first ← left.evalIn globals heap frame
+    let second ← right.evalIn globals heap frame
+    compareDictionaryValues heap first second
   | .tuple items => readHeap ops (evalTupleIn globals · frame items)
+  | .trackedTuple items origin => fun heap => evalTrackedTupleWith ops heap globals frame items origin
+  | .argumentTuple items => readHeap ops (evalArgumentTupleIn globals · frame items)
+  | .nestedListDisplay items => evalNestedListDisplayWith ops globals frame items
+  | .flatListEqual left right => do
+    let lhs ← left.evalWith ops globals frame
+    let rhs ← right.evalWith ops globals frame
+    readHeap ops (fun heap => compareListValues heap lhs rhs)
+  | .flatListCall method receiver argument => do
+    let value ← receiver.evalWith ops globals frame
+    let saved ← readHeap ops (fun heap => checkFlatListReceiver heap value)
+    let argument ← argument.evalWith ops globals frame
+    fun heap => commitFlatListCall ops heap method saved argument
+  | .flatListDisplay items => fun heap =>
+    applyFlatList ops heap (evalTupleContentsIn globals (ops.project heap) frame items)
+  | .setAlgebra op left right => fun heap =>
+    applyStockSet ops heap (evalSetAlgebraIn globals (ops.project heap) frame op left right)
+  | .setDisplay items => fun heap => applyStockSet ops heap (evalSetDisplayIn globals (ops.project heap) frame items)
+  | .updateSequence value => readHeap ops (evalUpdateSequenceIn globals · frame value)
   | .textSlice receiver bounds => fun heap =>
     withHeap heap ((receiver.slice? bounds).elim (.error (.defined .zeroSliceStep)) (fun result => .ok (.text result)))
   | .closure code select => pure (.function (frame.closure code select))
@@ -568,7 +1697,7 @@ def evalMutationWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (
     let value ← source.evalWith ops globals frame
     let target ← receiver.evalWith ops globals frame
     let index ← key.evalWith ops globals frame
-    commitMutationWith ops fun heap => (Class.storeItem heap target index value).map Class.DictionaryUpdate.heapUpdate
+    commitMutationWith ops fun heap => prepareItemStore heap target index value
   | .deleteItem receiver key => do
     let target ← receiver.evalWith ops globals frame
     let index ← key.evalWith ops globals frame
@@ -586,7 +1715,9 @@ def fail (heap : Heap) (stack : Stack) : Failure → Transition
   | .unsupportedStockClassReceiver => fault heap stack .unsupportedStockClassReceiver
   | .unsupportedEqualityOperands => fault heap stack .unsupportedEqualityOperands
   | .unsupportedStockComparisonOperands => fault heap stack .unsupportedStockComparisonOperands
+  | .unsupportedAugmentedAssignment => fault heap stack .unsupportedAugmentedAssignment
   | .unsupportedPreparedCall => fault heap stack .unsupportedPreparedCall
+  | .unsupportedExceptionContext => fault heap stack .unsupportedExceptionContext
   | .unsupportedHandlerFilter => fault heap stack .unsupportedHandlerFilter
   | .unsupportedStockAttributeStore => fault heap stack .unsupportedStockAttributeStore
   | .unsupportedAssertionMessage => fault heap stack .unsupportedAssertionMessage
@@ -706,6 +1837,10 @@ def advanceWith (table : CodeTable) (globals : GlobalLookup) (builder : Class.Bu
     some <| match operand.prepareIn globals heap frame with
     | .ok value reached => resumeStore reached frame destination value next stack
     | .error error reached => fail reached stack error
+  | .running heap frame (.storeGlobal name operand next) stack =>
+    some <| match operand.prepareIn globals heap frame with
+    | .ok value reached => (none, .running (reached.writeGlobal name value) frame next stack)
+    | .error error reached => fail reached stack error
   | .running heap frame (.storeDictionary destination entries next) stack =>
     let (object, reached) := heap.materializeDictionary entries
     some (resumeStore reached frame (.local destination) (.dictionary object) next stack)
@@ -783,31 +1918,101 @@ inductive EvaluatesIn (globals : GlobalLookup) (frame : Frame layout) :
   | literal (heap : Heap) (value : Value) : EvaluatesIn globals frame heap (.literal value) (.ok value heap)
   | read (heap : Heap) (slot : Slot layout) :
       EvaluatesIn globals frame heap (.read slot) (withHeap heap (frame.read heap slot))
-  | globalFound {heap name value} : globals name = some value →
+  | globalFound {heap name value} : heap.lookupGlobal globals name = some value →
       EvaluatesIn globals frame heap (.readGlobal name) (.ok value heap)
-  | globalMissing {heap name} : globals name = none →
+  | globalMissing {heap name} : heap.lookupGlobal globals name = none →
       EvaluatesIn globals frame heap (.readGlobal name) (.error (.defined (.nameError name)) heap)
   | intDivMod (heap : Heap) (op : IntDivModOp) (numerator divisor : Int) :
       EvaluatesIn globals frame heap (.intDivMod op numerator divisor)
         (withHeap heap ((op.eval numerator divisor).map Value.int |>.mapError .defined))
+  | augment (heap : Heap) (op : IntegerAugment) (left right : Slot layout) :
+      EvaluatesIn globals frame heap (.augment op left right)
+        (evalAugmentWith Preparation.ordinary heap frame op left right)
+  | trackedTuple (heap : Heap) (items : List (TupleItem layout)) (origin : Bool) :
+      EvaluatesIn globals frame heap (.trackedTuple items origin)
+        (evalTrackedTupleWith Preparation.ordinary heap globals frame items origin)
   | dictionaryGet (heap : Heap) (test : Core.Module.Dictionary.Get) :
-      EvaluatesIn globals frame heap (.dictionaryGet test) (withHeap heap (evalDictionaryGet heap globals test))
+      EvaluatesIn globals frame heap (.dictionaryGet test) (withHeap heap (evalDictionaryGet heap (heap.lookupGlobal globals) test))
+  | checkUnpack (heap : Heap) (source : NameRead layout) (expected : Nat) :
+      EvaluatesIn globals frame heap (.checkUnpack source expected)
+        (withHeap heap (checkUnpackIn globals heap frame source expected))
+  | textIndex (heap : Heap) (receiver : Core.Text) (index : Int) :
+      EvaluatesIn globals frame heap (.textIndex receiver index)
+        (withHeap heap (readTextIndex receiver index))
+  | textPartition (heap : Heap) (reverse : Bool) (receiver : Core.Text) (separator : Operand layout) :
+      EvaluatesIn globals frame heap (.textPartition reverse receiver separator)
+        ((do
+          let argument ← separator.evalWith Preparation.ordinary globals frame
+          readHeap Preparation.ordinary (fun reached => callTextPartition reached receiver reverse argument) :
+            EStateM Failure Heap Value) heap)
+  | stockEquality (heap : Heap) (negated : Bool) (left right : Operand layout) :
+      EvaluatesIn globals frame heap (.stockEquality negated left right)
+        ((do
+          let lhs ← left.evalWith Preparation.ordinary globals frame
+          let rhs ← right.evalWith Preparation.ordinary globals frame
+          readHeap Preparation.ordinary (fun reached =>
+            (compareStockFlatEquality reached lhs rhs).map (fun equal => .bool (equal != negated))) :
+            EStateM Failure Heap Value) heap)
+  | shortCircuit (heap : Heap) (isOr : Bool) (left right : Operand layout) :
+      EvaluatesIn globals frame heap (.shortCircuit isOr left right)
+        ((do
+          let value ← left.evalWith Preparation.ordinary globals frame
+          let taken ← readHeap Preparation.ordinary (fun reached => checkedOperandTruth reached value)
+          if taken = isOr then pure value else right.evalWith Preparation.ordinary globals frame :
+            EStateM Failure Heap Value) heap)
+  | dictionaryMembership (heap : Heap) (negated : Bool) (key receiver : Operand layout) :
+      EvaluatesIn globals frame heap (.dictionaryMembership negated key receiver)
+        ((do
+          let needle ← key.evalWith Preparation.ordinary globals frame
+          let object ← receiver.evalWith Preparation.ordinary globals frame
+          readHeap Preparation.ordinary (fun reached => evalDictionaryMembership reached negated needle object) :
+            EStateM Failure Heap Value) heap)
+  | checkedTruth (heap : Heap) (negated : Bool) (operand : Operand layout) :
+      EvaluatesIn globals frame heap (.checkedTruth negated operand)
+        ((do
+          let value ← operand.evalWith Preparation.ordinary globals frame
+          readHeap Preparation.ordinary (fun reached =>
+            (checkedOperandTruth reached value).map (fun truth => .bool (truth != negated))) :
+            EStateM Failure Heap Value) heap)
+  | stockNot (heap : Heap) (operand : Operand layout) :
+      EvaluatesIn globals frame heap (.stockNot operand)
+        ((do
+          let value ← operand.evalWith Preparation.ordinary globals frame
+          readHeap Preparation.ordinary (fun reached =>
+            (value.checkedStockTruth reached).map (fun truth => .bool (!truth))) :
+            EStateM Failure Heap Value) heap)
   | readStockClass (heap : Heap) (receiver : NameRead layout) :
       EvaluatesIn globals frame heap (.readStockClass receiver)
         (withHeap heap ((receiver.evalIn globals heap frame).bind (Value.readStockClass heap)))
   | instanceDictionary (heap : Heap) (receiver : NameRead layout) :
       EvaluatesIn globals frame heap (.instanceDictionary receiver)
         (readDictionaryWith Preparation.ordinary globals frame receiver heap)
+  | localModuleRead (heap : Heap) (operation : LocalModuleRead layout) :
+      EvaluatesIn globals frame heap (.localModuleRead operation)
+        (operation.prepareWith Preparation.ordinary globals frame heap)
   | readAttribute (heap : Heap) (receiver : NameRead layout) (field : String) :
       EvaluatesIn globals frame heap (.readAttribute receiver field)
         (withHeap heap ((receiver.evalIn globals heap frame).bind fun value => readValueAttribute heap value field))
+  | readReceiverAttribute (heap : Heap) (receiver : Operand layout) (field : String) :
+      EvaluatesIn globals frame heap (.readReceiverAttribute receiver field)
+        ((do
+          let value ← receiver.evalWith Preparation.ordinary globals frame
+          readHeap Preparation.ordinary (fun reached => readValueAttribute reached value field) :
+            EStateM Failure Heap Value) heap)
   | dictionaryDisplay (heap : Heap) (entries : List Core.Module.Dictionary.Entry) :
       EvaluatesIn globals frame heap (.dictionaryDisplay entries)
         (.ok (.dictionary (heap.materializeDictionary entries).1) (heap.materializeDictionary entries).2)
+  | computedDictionary (heap : Heap) (items : List (NameRead layout)) :
+      EvaluatesIn globals frame heap (.computedDictionary items)
+        (applyDictionaryDisplay Preparation.ordinary heap (evalComputedDictionaryIn globals heap frame items))
   | stockObjectNe (heap : Heap) (left right : NameRead layout) :
       EvaluatesIn globals frame heap (.stockObjectNe left right)
         (withHeap heap ((left.evalIn globals heap frame).bind fun a =>
           (right.evalIn globals heap frame).bind (Value.stockObjectNe heap a)))
+  | classTest (heap : Heap) (callee : NameRead layout) (subject : PreparedArgument layout)
+      (expected : List (PreparedArgument layout)) :
+      EvaluatesIn globals frame heap (.classTest callee subject expected)
+        (evalClassTest Preparation.ordinary globals frame callee subject expected heap)
   | preparedCall (heap : Heap) (callee : NameRead layout) (arguments : List (PreparedArgument layout)) :
       EvaluatesIn globals frame heap (.preparedCall callee arguments)
         (evalPreparedCall Preparation.ordinary globals frame callee arguments heap)
@@ -837,6 +2042,12 @@ inductive EvaluatesIn (globals : GlobalLookup) (frame : Frame layout) :
           let first ← left.evalIn globals heap frame
           let second ← right.evalIn globals heap frame
           first.compareScalar second))
+  | dictionaryEquality (heap : Heap) (left right : NameRead layout) :
+      EvaluatesIn globals frame heap (.dictionaryEquality left right)
+        (withHeap heap (do
+          let first ← left.evalIn globals heap frame
+          let second ← right.evalIn globals heap frame
+          compareDictionaryValues heap first second))
   | binaryLeftError {heap reached op left right error} :
       EvaluatesIn globals frame heap left (.error error reached) →
       EvaluatesIn globals frame heap (.binaryInt op left right) (.error error reached)
@@ -848,6 +2059,46 @@ inductive EvaluatesIn (globals : GlobalLookup) (frame : Frame layout) :
       EvaluatesIn globals frame heap left (.ok lhs afterLeft) →
       EvaluatesIn globals frame afterLeft right (.ok rhs reached) →
       EvaluatesIn globals frame heap (.binaryInt op left right) (withHeap reached (Value.binaryInt op lhs rhs))
+  | updateSequence (heap : Heap) (value : Core.Module.Dictionary.UpdateSequence (TupleItem layout)) :
+      EvaluatesIn globals frame heap (.updateSequence value)
+        (withHeap heap (evalUpdateSequenceIn globals heap frame value))
+  | sequenceIndex (heap : Heap) (receiver index : Operand layout) :
+      EvaluatesIn globals frame heap (.sequenceIndex receiver index)
+        ((do
+          let target ← receiver.evalWith Preparation.ordinary globals frame
+          let key ← index.evalWith Preparation.ordinary globals frame
+          readHeap Preparation.ordinary (fun reached => readItemIndex reached target key) :
+            EStateM Failure Heap Value) heap)
+  | setAlgebra (heap : Heap) (op : Core.Module.StockSet.Algebra) (left right : NameRead layout) :
+      EvaluatesIn globals frame heap (.setAlgebra op left right)
+        (applyStockSet .ordinary heap (evalSetAlgebraIn globals heap frame op left right))
+  | setDisplay (heap : Heap) (items : List (Core.Module.Dictionary.UpdateItem (TupleItem layout))) :
+      EvaluatesIn globals frame heap (.setDisplay items)
+        (applyStockSet .ordinary heap (evalSetDisplayIn globals heap frame items))
+  | nestedListDisplay (heap : Heap) (items : List (ListDisplayItem (TupleItem layout))) :
+      EvaluatesIn globals frame heap (.nestedListDisplay items)
+        (evalNestedListDisplayWith .ordinary globals frame items heap)
+  | flatListEqual (heap : Heap) (left right : Operand layout) :
+      EvaluatesIn globals frame heap (.flatListEqual left right)
+        ((do
+          let lhs ← left.evalWith Preparation.ordinary globals frame
+          let rhs ← right.evalWith Preparation.ordinary globals frame
+          readHeap Preparation.ordinary (fun reached => compareListValues reached lhs rhs) :
+            EStateM Failure Heap Value) heap)
+  | flatListCall (heap : Heap) (method : FlatListMethod) (receiver argument : Operand layout) :
+      EvaluatesIn globals frame heap (.flatListCall method receiver argument)
+        ((do
+          let value ← receiver.evalWith Preparation.ordinary globals frame
+          let saved ← readHeap Preparation.ordinary (fun reached => checkFlatListReceiver reached value)
+          let argument ← argument.evalWith Preparation.ordinary globals frame
+          fun reached => commitFlatListCall Preparation.ordinary reached method saved argument :
+            EStateM Failure Heap Value) heap)
+  | flatListDisplay (heap : Heap) (items : List (TupleItem layout)) :
+      EvaluatesIn globals frame heap (.flatListDisplay items)
+        (applyFlatList Preparation.ordinary heap (evalTupleContentsIn globals heap frame items))
+  | argumentTuple (heap : Heap) (items : List (TupleItem layout)) :
+      EvaluatesIn globals frame heap (.argumentTuple items)
+        (withHeap heap (evalArgumentTupleIn globals heap frame items))
   | tuple (heap : Heap) (items : List (TupleItem layout)) :
       EvaluatesIn globals frame heap (.tuple items) (withHeap heap (evalTupleIn globals heap frame items))
   | textSlice (heap : Heap) (receiver : Core.Text) (bounds : Core.SliceBounds) :
@@ -891,10 +2142,34 @@ inductive Rejects (table : CodeTable) (arguments : List Value) (heap : Heap) :
   | nonCallableBool (value : Bool) : Rejects table arguments heap (.bool value) (.call (.defined .notCallable))
   | nonCallableFloat (value : Silmaril.Numeric.Ieee754.F64.Finite) :
       Rejects table arguments heap (.float64 value) (.call (.defined .notCallable))
+  | nonCallableBytes (value : List UInt8) :
+      Rejects table arguments heap (.bytes value) (.call (.defined .notCallable))
+  | nonCallableLocalModule (value : LocalModule) :
+      Rejects table arguments heap (.localModule value) (.call (.defined .notCallable))
   | nonCallableText (value : Core.Text) :
       Rejects table arguments heap (.text value) (.call (.defined .notCallable))
+  | nonCallableDictionaryView (identity : CellId) :
+      Rejects table arguments heap (.dictionaryView identity) (.call (.defined .notCallable))
+  | nonCallableStockSet (identity : CellId) :
+      Rejects table arguments heap (.stockSet identity) (.call (.defined .notCallable))
+  | dictionaryViewData (kind : Core.Module.Dictionary.ViewKind) (receiver : Core.Module.Dictionary.Object) :
+      Rejects table arguments heap (.dictionaryViewData kind receiver) (.call (.defined .notCallable))
+  | stockSetData (members : List Core.Module.StockSet.Member) :
+      Rejects table arguments heap (.stockSetData members) (.call (.defined .notCallable))
+  | nonCallableFlatList (object : FlatList) :
+      Rejects table arguments heap (.flatList object) (.call (.defined .notCallable))
+  | nonCallableFlatListData (object : FlatList) (contents : List Core.Module.TupleDispatch.Element) :
+      Rejects table arguments heap (.flatListData object contents) (.call (.defined .notCallable))
+  | nonCallableNestedListData (object : FlatList) (contents : List ListMember) :
+      Rejects table arguments heap (.nestedListData object contents) (.call (.defined .notCallable))
+  | nonCallableUpdateSequence (value : Core.Module.Dictionary.UpdateSequence Core.Module.Dictionary.Atom) :
+      Rejects table arguments heap (.updateSequence value) (.call (.defined .notCallable))
+  | nonCallableExceptionTuple (classes : List ExceptionClass) :
+      Rejects table arguments heap (.exceptionTypeTuple classes) (.call (.defined .notCallable))
   | nonCallableTuple (items : List Core.Module.TupleDispatch.Element) :
       Rejects table arguments heap (.tuple items) (.call (.defined .notCallable))
+  | nonCallableFunctionTuple (first : Function) (rest : List Function) :
+      Rejects table arguments heap (.functionTuple first rest) (.call (.defined .notCallable))
   | nonCallableTupleObject (object : Core.Module.TupleDispatch.Object) :
       Rejects table arguments heap (.tupleObject object) (.call (.defined .notCallable))
   | nonCallableDictionary (object : Core.Module.Dictionary.Object) :
@@ -907,8 +2182,14 @@ inductive Rejects (table : CodeTable) (arguments : List Value) (heap : Heap) :
       Rejects table arguments heap (.tupleIterator identity) (.call (.defined .notCallable))
   | tupleIteratorData (items : Iterator.Elements) :
       Rejects table arguments heap (.tupleIteratorData items) (.call (.defined .notCallable))
+  | nonCallableListIterator (identity : CellId) :
+      Rejects table arguments heap (.listIterator identity) (.call (.defined .notCallable))
+  | listIteratorData (cursor : ListIteratorCursor) :
+      Rejects table arguments heap (.listIteratorData cursor) (.call (.defined .notCallable))
   | dictionaryData (entries : List Core.Module.Dictionary.Entry) :
       Rejects table arguments heap (.dictionaryData entries) (.call (.defined .notCallable))
+  | namespaceDictionaryData (entries : List Core.Module.Dictionary.NamespaceEntry) :
+      Rejects table arguments heap (.namespaceDictionaryData entries) (.call (.defined .notCallable))
   | linkedInstanceData (instanceValue : LinkedInstance) (dictionary : Option Core.Module.Dictionary.Object) :
       Rejects table arguments heap (.linkedInstanceData instanceValue dictionary) (.call (.defined .notCallable))
   | unsupportedCallable (kind : ExceptionClass) :
@@ -949,6 +2230,14 @@ inductive StepWith (table : CodeTable) (globals : GlobalLookup) (builder : Class
   | storeError {heap reached stack layout} {frame : Frame layout} {destination operand next error} :
       EvaluatesIn globals frame heap operand (.error error reached) →
       StepWith table globals builder (.running heap frame (.store destination operand next) stack)
+        (fail reached stack error).1 (fail reached stack error).2
+  | storeGlobal {heap reached stack layout} {frame : Frame layout} {name operand next value} :
+      EvaluatesIn globals frame heap operand (.ok value reached) →
+      StepWith table globals builder (.running heap frame (.storeGlobal name operand next) stack) none
+        (.running (reached.writeGlobal name value) frame next stack)
+  | storeGlobalError {heap reached stack layout} {frame : Frame layout} {name operand next error} :
+      EvaluatesIn globals frame heap operand (.error error reached) →
+      StepWith table globals builder (.running heap frame (.storeGlobal name operand next) stack)
         (fail reached stack error).1 (fail reached stack error).2
   | storeDictionary {heap stack layout} {frame : Frame layout} {destination entries next transition} :
       Stores (heap.materializeDictionary entries).2 frame (.local destination)

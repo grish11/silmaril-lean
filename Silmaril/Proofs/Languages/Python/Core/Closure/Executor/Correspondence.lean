@@ -3,15 +3,72 @@ module
 public import Silmaril.Languages.Python.Core.Closure.Executor.Defs
 public import Silmaril.Languages.Python.Core.Closure.Dispatch.Thms
 public import Silmaril.Languages.Python.Core.Closure.Call.Thms
+import Silmaril.Languages.Python.Core.Closure.Thms
 
 public section
 
 namespace Silmaril.Proofs.Languages.Python.Core.Closure.Executor
 
+open Silmaril.Languages.Python
 open Silmaril.Languages.Python.Core.Closure
 open Silmaril.Languages.Python.Core.Closure.Executor
 
 variable {globals : GlobalLookup} {layout : Layout} {heap : Heap} {frame : Frame layout}
+
+theorem invokeStockDict_live (heap : Heap) (object : Core.Module.Dictionary.Object)
+    (entries : List Core.Module.Dictionary.Entry) (live : heap.dictionaryEntries? object = some entries) :
+    let copy : Core.Module.Dictionary.Object := ⟨heap.next⟩
+    let reached := (heap.allocate (.dictionaryData entries)).2
+    invokeStockDict Preparation.ordinary heap some [.dictionary object] = .ok (.dictionary copy) reached ∧
+      copy ≠ object ∧ reached.dictionaryEntries? copy = some entries ∧
+      ∀ cell : CellId, cell.address < heap.next → reached.lookup cell = heap.lookup cell := by
+  have below : object.address < heap.next := by
+    by_contra! notLive
+    simp [Heap.dictionaryEntries?, Heap.lookup, Nat.not_lt.mpr notLive] at live
+  have fresh : (⟨heap.next⟩ : Core.Module.Dictionary.Object) ≠ object := by
+    intro equal
+    have address : heap.next = object.address := congrArg Core.Module.Dictionary.Object.address equal
+    exact (Nat.ne_of_lt below) address.symm
+  refine ⟨?_, fresh, ?_, fun cell liveCell => Heap.lookup_allocate_old heap _ cell liveCell⟩
+  · simp [invokeStockDict, Preparation.ordinary, allocateReference, live]
+  · have found : (heap.allocate (.dictionaryData entries)).2.lookup ⟨heap.next⟩ =
+        some (some (.dictionaryData entries)) := Heap.lookup_allocate_new heap _
+    simp [Heap.dictionaryEntries?, found]
+
+theorem invokeStockExecWith_sourceError_keepsBuiltins {heap : Heap}
+    {object caller : Core.Module.Dictionary.Object} {entries callerEntries : List Core.Module.Dictionary.NamespaceEntry}
+    {source : Value} {failure : Failure}
+    (targetLive : heap.namespaceDictionaryEntries? object = some entries)
+    (missing : Core.Module.Dictionary.namespaceLookup entries execBuiltinsKey = none)
+    (callerLive : heap.namespaceDictionaryEntries? caller = some callerEntries)
+    (sourceError : checkExecSource (some source) = .error failure) :
+    ∃ reached, invokeStockExecWith .ordinary heap (some caller) some [source, .dictionary object] =
+        .error failure reached ∧
+      reached.next = heap.next ∧
+      readBoundDictionary some reached object .getItem [Value.ofTupleElement execBuiltinsKey] =
+        .ok (.dictionary caller) := by
+  have allocated : object.address < heap.next := by
+    by_contra! outside
+    simp [Heap.namespaceDictionaryEntries?, Heap.lookup, Nat.not_lt.mpr outside] at targetLive
+  let entries' := entries ++ [(execBuiltinsKey, Core.Module.Dictionary.NamespaceValue.dictionary caller)]
+  have data : namespaceDictionaryData entries' = .namespaceDictionaryData entries' := by
+    simp [namespaceDictionaryData, entries', List.mapM_append, Core.Module.Dictionary.NamespaceValue.atom?]
+  let reached : Heap := { heap with contents := fun address =>
+    if address = object.address then some (.namespaceDictionaryData entries') else heap.contents address }
+  have reachedEntries : reached.namespaceDictionaryEntries? object = some entries' := by
+    simp [reached, Heap.namespaceDictionaryEntries?, Heap.lookup, allocated]
+  refine ⟨reached, ?_, rfl, ?_⟩
+  · have written : heap.write ⟨object.address⟩ (namespaceDictionaryData entries') = some reached := by
+      simp [Heap.write, allocated, data, reached]
+    have prepared : prepareExecNamespace heap (some caller) object =
+        .ok ⟨some caller, some (execNamespaceUpdate object entries')⟩ := by
+      simp [prepareExecNamespace, targetLive, missing, callerLive, entries', Pure.pure, Except.pure]
+    simp [invokeStockExecWith, stockExecTarget, Preparation.ordinary, prepared,
+      applyHeapUpdateWith, execNamespaceUpdate, written, executeStockExecText, sourceError,
+      Pure.pure, Except.pure]
+  · simp [readBoundDictionary, reachedEntries, entries', execBuiltinsKey, Value.ofTupleElement,
+      Core.Module.Dictionary.namespaceLookup, Core.Module.dictionaryLookup, Core.Module.TupleDispatch.Element.equal,
+      Value.tupleElement?, Heap.readNamespaceValue]
 
 private theorem readMetadata_iff {field : MetadataField} {table : CodeTable} {fn : Function}
     {names : List String} : readMetadata field table (.function fn) = .ok names ↔
@@ -54,10 +111,10 @@ private theorem prepared_argument_eval (argument : PreparedArgument layout) :
   funext heap
   cases argument with
   | name read => cases read <;> rfl
-  | text _ => rfl
+  | text _ | atom _ => rfl
   | nullaryCall callee =>
     cases h : callee.evalIn globals heap frame <;>
-      simp [PreparedArgument.operand, Operand.evalWith, PreparedArgument.evalWith, evalPreparedCall,
+      simp [PreparedArgument.operand, Operand.evalWith, PreparedArgument.evalWith, evalPreparedCall, evalPreparedWith,
         prepareCall, prepareArguments, readHeap, Preparation.ordinary, h, withHeap]
 
 private theorem prepared_arguments_eval (arguments : List (PreparedArgument layout)) :
@@ -77,7 +134,7 @@ theorem eval_prepared_call (callee : NameRead layout) (arguments : List (Prepare
   have read : callee.operand.evalWith Preparation.ordinary globals frame =
       readHeap Preparation.ordinary (callee.evalIn globals · frame) :=
     funext fun _ => name_read_eval callee
-  simp only [evalPreparedCall, evalCallIn, evalCallWith]
+  simp only [evalPreparedCall, evalPreparedWith, evalCallIn, evalCallWith]
   rw [read, prepared_arguments_eval]
   generalize prepareCall (readHeap Preparation.ordinary (callee.evalIn globals · frame))
     (prepareArguments (PreparedArgument.evalWith Preparation.ordinary globals frame) arguments) heap = inputs
@@ -88,8 +145,8 @@ theorem eval_prepared_call (callee : NameRead layout) (arguments : List (Prepare
 private theorem eval_eq {operand : Operand layout} {result : EStateM.Result Failure Heap Value}
     (eval : EvaluatesIn globals frame heap operand result) : operand.prepareIn globals heap frame = result := by
   induction eval with
-  | globalFound found => simp [Operand.prepareIn, Operand.evalWith, readHeap, NameRead.evalIn, found, withHeap]
-  | globalMissing missing => simp [Operand.prepareIn, Operand.evalWith, readHeap, NameRead.evalIn, missing, withHeap]
+  | globalFound found => simp [Operand.prepareIn, Operand.evalWith, readHeap, Preparation.ordinary, NameRead.evalIn, found, withHeap]
+  | globalMissing missing => simp [Operand.prepareIn, Operand.evalWith, readHeap, Preparation.ordinary, NameRead.evalIn, missing, withHeap]
   | binaryLeftError _ first =>
     simp only [Operand.prepareIn] at first
     simp [Operand.prepareIn, Operand.evalWith, bind, EStateM.bind, first]
@@ -105,10 +162,10 @@ private theorem eval_rule (operand : Operand layout) :
     EvaluatesIn globals frame heap operand (operand.prepareIn globals heap frame) := by
   induction operand generalizing heap with
   | readGlobal name =>
-    cases found : globals name with
-    | none => simpa [Operand.prepareIn, Operand.evalWith, readHeap, NameRead.evalIn, found, withHeap] using
+    cases found : heap.lookupGlobal globals name with
+    | none => simpa [Operand.prepareIn, Operand.evalWith, readHeap, Preparation.ordinary, NameRead.evalIn, found, withHeap] using
         (EvaluatesIn.globalMissing (heap := heap) (frame := frame) found)
-    | some value => simpa [Operand.prepareIn, Operand.evalWith, readHeap, NameRead.evalIn, found, withHeap] using
+    | some value => simpa [Operand.prepareIn, Operand.evalWith, readHeap, Preparation.ordinary, NameRead.evalIn, found, withHeap] using
         (EvaluatesIn.globalFound (heap := heap) (frame := frame) found)
   | binaryInt op left right ihLeft ihRight =>
     have leftRule := ihLeft (heap := heap)
@@ -229,9 +286,13 @@ private theorem rejected_eq (rejected : Rejects table args heap callee failure) 
   | nonCallable value => rfl
   | nonCallableBool value => rfl
   | nonCallableFloat value => rfl
-  | nonCallableText value => rfl
-  | nonCallableTuple items | nonCallableTupleObject items | nonCallableDictionary items | dictionaryData items => rfl
-  | linkedInstanceData _ _ | nonCallableIterator _ | tupleIteratorData _ => rfl
+  | nonCallableText _ | nonCallableLocalModule _ => rfl
+  | nonCallableBytes _ => rfl
+  | nonCallableFunctionTuple _ _ => rfl
+  | nonCallableDictionaryView _ | nonCallableStockSet _ | dictionaryViewData _ _ | stockSetData _ => rfl
+  | nonCallableFlatListData _ _ | nonCallableNestedListData _ _ => rfl
+  | nonCallableFlatList items | nonCallableUpdateSequence items | nonCallableExceptionTuple items | nonCallableTuple items | nonCallableTupleObject items | nonCallableDictionary items | dictionaryData items | namespaceDictionaryData items => rfl
+  | linkedInstanceData _ _ | nonCallableIterator _ | tupleIteratorData _ | nonCallableListIterator _ | listIteratorData _ => rfl
   | unsupportedCallable kind | nonCallableInstance value | nonCallableStockObject value => rfl
   | missing fn absent => simp [Dispatch.dispatch, Dispatch.resolve_missing absent]
   | mismatch fn entry found different => simp [Dispatch.dispatch, Dispatch.resolve_layout_mismatch found different]
@@ -267,6 +328,14 @@ private theorem rejected_rule (native : callee.nativeCallable? = none)
     simp [Dispatch.dispatch] at rejected
     subst failure
     exact .nonCallableFloat value
+  | bytes value =>
+    simp [Dispatch.dispatch] at rejected
+    subst failure
+    exact .nonCallableBytes value
+  | localModule value =>
+    simp [Dispatch.dispatch] at rejected
+    subst failure
+    exact .nonCallableLocalModule value
   | text value =>
     simp [Dispatch.dispatch] at rejected
     subst failure
@@ -275,6 +344,46 @@ private theorem rejected_rule (native : callee.nativeCallable? = none)
     simp [Dispatch.dispatch] at rejected
     subst failure
     exact .nonCallableTuple items
+  | dictionaryView identity =>
+    simp [Dispatch.dispatch] at rejected
+    subst failure
+    exact .nonCallableDictionaryView identity
+  | stockSet identity =>
+    simp [Dispatch.dispatch] at rejected
+    subst failure
+    exact .nonCallableStockSet identity
+  | dictionaryViewData kind receiver =>
+    simp [Dispatch.dispatch] at rejected
+    subst failure
+    exact .dictionaryViewData kind receiver
+  | stockSetData keys =>
+    simp [Dispatch.dispatch] at rejected
+    subst failure
+    exact .stockSetData keys
+  | flatList object =>
+    simp [Dispatch.dispatch] at rejected
+    subst failure
+    exact .nonCallableFlatList object
+  | flatListData object contents =>
+    simp [Dispatch.dispatch] at rejected
+    subst failure
+    exact .nonCallableFlatListData object contents
+  | nestedListData object contents =>
+    simp [Dispatch.dispatch] at rejected
+    subst failure
+    exact .nonCallableNestedListData object contents
+  | updateSequence value =>
+    simp [Dispatch.dispatch] at rejected
+    subst failure
+    exact .nonCallableUpdateSequence value
+  | exceptionTypeTuple classes =>
+    simp [Dispatch.dispatch] at rejected
+    subst failure
+    exact .nonCallableExceptionTuple classes
+  | functionTuple first rest =>
+    simp [Dispatch.dispatch] at rejected
+    subst failure
+    exact .nonCallableFunctionTuple first rest
   | tupleObject object =>
     simp [Dispatch.dispatch] at rejected
     subst failure
@@ -291,6 +400,10 @@ private theorem rejected_rule (native : callee.nativeCallable? = none)
     simp [Dispatch.dispatch] at rejected
     subst failure
     exact .dictionaryData entries
+  | namespaceDictionaryData entries =>
+    simp [Dispatch.dispatch] at rejected
+    subst failure
+    exact .namespaceDictionaryData entries
   | tupleIterator identity =>
     simp [Dispatch.dispatch] at rejected
     subst failure
@@ -299,11 +412,19 @@ private theorem rejected_rule (native : callee.nativeCallable? = none)
     simp [Dispatch.dispatch] at rejected
     subst failure
     exact .tupleIteratorData items
+  | listIterator identity =>
+    simp [Dispatch.dispatch] at rejected
+    subst failure
+    exact .nonCallableListIterator identity
+  | listIteratorData cursor =>
+    simp [Dispatch.dispatch] at rejected
+    subst failure
+    exact .listIteratorData cursor
   | linkedInstanceData instanceValue dictionary =>
     simp [Dispatch.dispatch] at rejected
     subst failure
     exact .linkedInstanceData instanceValue dictionary
-  | linkedClass _ | stockObjectClass | stockTypeClass | assertEqualHelper | assertTrueHelper | assertFalseHelper | assertFailHelper | stockHasattr | stockIsinstance | stockStrClass | assertInHelper | stockIterator _ | boundIteratorNext _ => simp [Value.nativeCallable?] at native
+  | linkedClass _ | stockObjectClass | stockTypeClass | assertEqualHelper | assertIsHelper | assertIsNotHelper | assertTrueHelper | assertFalseHelper | assertFailHelper | stockHasattr | stockIsinstance | stockBuiltin _ | stockStrClass | stockBoolClass | stockListClass | stockDictClass | stockSetClass | assertInHelper | assertNotInHelper | stockIterator _ | boundIteratorNext _ | boundDictionary _ _ | assertRaisesHelper _ => simp [Value.nativeCallable?] at native
   | linkedInstance _ | boundMethod _ => simp [Value.nativeCallable?] at native
   | stockObject identity =>
     simp [Dispatch.dispatch] at rejected
@@ -367,6 +488,8 @@ theorem advance_of_step {builder : Class.Builder} {source target : State} {label
   | retError eval => simp [advanceWith, eval_eq eval]
   | store eval wrote => simp [advanceWith, eval_eq eval, store_eq wrote]
   | storeError eval => simp [advanceWith, eval_eq eval]
+  | storeGlobal eval => simp [advanceWith, eval_eq eval]
+  | storeGlobalError eval => simp [advanceWith, eval_eq eval]
   | storeDictionary wrote => simp [advanceWith, store_eq wrote]
   | assertTrue eval holds => simp [advanceWith, eval_eq eval, holds]
   | assertFalse eval fails => simp [advanceWith, eval_eq eval, fails]
@@ -423,6 +546,16 @@ theorem step_of_advance {builder : Class.Builder} {source : State} {transition :
         simp only [advanceWith, evaluated, Option.some.injEq] at advanced
         subst transition
         exact .storeError (evaluated ▸ eval_rule operand)
+    | storeGlobal name operand next =>
+      cases tested : operand.prepareIn globals heap frame with
+      | ok value reached =>
+        simp only [advanceWith, tested, Option.some.injEq] at advanced
+        subst transition
+        exact .storeGlobal (tested ▸ eval_rule operand)
+      | error error reached =>
+        simp only [advanceWith, tested, Option.some.injEq] at advanced
+        subst transition
+        exact .storeGlobalError (tested ▸ eval_rule operand)
     | storeDictionary destination entries next =>
       simp only [advanceWith, Option.some.injEq] at advanced
       subst transition

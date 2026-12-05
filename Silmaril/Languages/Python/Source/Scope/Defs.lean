@@ -248,6 +248,8 @@ mutual
   private def collectStmt (block : Collecting) : Stmt → Except Diagnostic Collecting
     | .assign target value => do return (← collectExpr block value).bindName target .assign
     | .assignTargets targets value => do collectTargets .assign (← collectExpr block value) targets
+    | .augAssign target _ value => do
+      return (← collectExpr (block.readName target) value).bindName target .assign
     | .delete target => .ok (block.bindName target .delete)
     | .deleteTargets targets => collectTargets .delete block targets
     | .expression value | .return_ (some value) => collectExpr block value
@@ -270,7 +272,11 @@ mutual
     | .try_ body handlers otherwise cleanup => do
       let afterHandlers ← collectHandlers (← collect block body) handlers
       collect (← collect afterHandlers otherwise) cleanup
+    | .importModule name => .ok (block.bindName name.moduleBinding .import_)
     | .importFrom _ _ names => names.foldlM Collecting.importName block
+    | .importStar _ _ =>
+      if block.context.kind = .module_ then .ok block
+      else .error ⟨block.context.path, .starImport⟩
     | .functionDef name parameters body decorators returnAnnotation => do
       let outer ← collectDefaults block parameters
       let outer ← if block.annotationMode == .eager then do
@@ -288,7 +294,7 @@ mutual
 
   private def collectExpr (block : Collecting) : Expr → Except Diagnostic Collecting
     | .name name => .ok (block.readName name)
-    | .list_ elements | .tuple elements | .booleanOp _ elements => collectExprs block elements
+    | .list_ elements | .set_ elements | .tuple elements | .booleanOp _ elements => collectExprs block elements
     | .dictionary entries => do collectDictValues (← collectDictKeys block entries) entries
     | .unary _ operand => collectExpr block operand
     | .binary _ left right => do collectExpr (← collectExpr block left) right

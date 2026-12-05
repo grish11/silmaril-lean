@@ -25,6 +25,9 @@ inductive ExpandsStar (state : State) : Option Lists.Value → Outcome (List Lis
       (Outcome.resume (dictEntries address state) fun entries => pure (entries.map Entry.key))
   | range {span : RangeValue} {values : List Lists.Value} :
       CursorCollects (Cursor.ofRange span) values → ExpandsStar state (some (.range span)) (.ok values state)
+  | stringElems {bytes : Array UInt8} {values : List Lists.Value} :
+      CursorCollects (.stringElems bytes 0) values →
+      ExpandsStar state (some (.stringElems bytes)) (.ok values state)
   | invalid {value : Lists.Value} : ¬ Builtins.IsCollection value →
       ExpandsStar state (some value) (.error .invalidStar state)
 
@@ -144,9 +147,10 @@ inductive EvaluatesWith (program : Program) (available : List DeclarationId)
       EvaluatesManyWith program available calls atomAllowed s [receiver, start, stop, stride] out →
       EvaluatesWith program available calls atomAllowed s (.slice receiver start stop stride)
         (Outcome.resume out Lists.readSliceOperands)
-  | scalarOp {s : State} {op : Lists.ScalarOp} {operands : List Expr} {out : Outcome (List Lists.Value)} :
-      EvaluatesManyWith program available calls atomAllowed s operands out →
-      EvaluatesWith program available calls atomAllowed s (.scalarOp op operands) (Outcome.resume out op.apply)
+  | scalarOp {s : State} {op : Lists.ScalarOp} {operands : List Expr}
+      {args : Outcome (List Lists.Value)} {out : Outcome Lists.Value} :
+      EvaluatesManyWith program available calls atomAllowed s operands args →
+      op.Runs args out → EvaluatesWith program available calls atomAllowed s (.scalarOp op operands) out
   | call {s t : State} {callee : Expr} {positional : List Expr} {keywords : List (String × Expr)}
       {star starStar : Option Expr} {values : List Lists.Value} {out : Outcome Lists.Value} :
       EvaluatesManyWith program available calls atomAllowed s (sourceOperands callee positional keywords star starStar)

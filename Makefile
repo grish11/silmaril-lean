@@ -7,7 +7,7 @@ CARGO ?= cargo
 PROJECT_TARGET = $(or $(CARGO_TARGET_DIR),tools/silmaril-project/target)
 WASM_TOOLS := wasm-as wasm-dis wasm-opt wasm-merge wasm-shell wasm-ctor-eval wasm-metadce
 
-.PHONY: compiler-explorer-check compiler-explorer-unit-check compiler-explorer-evidence-check compiler-explorer-serve logic-graph-check lean-ndjson-check tools stage library cache scope check release-check process-check process-gates project-lean project-tool project-registry project-check acceptor-report pages elf-check demo demo-process demo-sha256 help
+.PHONY: compiler-explorer-check compiler-explorer-unit-check compiler-explorer-evidence-check compiler-explorer-serve logic-graph-check lean-ndjson-check tools stage library cache scope check release-check process-check process-gates project-lean project-tool project-registry project-check acceptor-report pages elf-check sqlelf-check demo demo-process demo-sha256 help
 
 tools:
 	$(LAKE) build --wfail $(WASM_TOOLS)
@@ -33,7 +33,7 @@ CERBERUS_TARGETS := CerberusTests cerb-lean ail-lean core-lean core-elab cfront 
 	ci_cerberus_parameter_call ci_cjson_array_size_context ci_cjson_array_item_context ci_cjson_array_item_machine
 # The C compiler's executables (docs/projects/ccomp.md).
 CCOMP_TARGETS := ccomp ccomp-legacy ccomp-verified csem decompile
-CHECK_TARGETS ?= sqlite_file_format_compatibility sqlite_lean sqlite_image_lean Silmaril SilmarilSpecTec SilmarilSpecTecMeta SilmarilWasiWit SilmarilWasmProject SilmarilLogicGraphData ProjectSelfTest wasm-pages elf-pages wasm-region-map $(WASM_TOOLS) wasm-shell-lean $(CERBERUS_TARGETS) SysVTvExample CompilesToExamples cexplorer-export $(CCOMP_TARGETS)
+CHECK_TARGETS ?= sqlite_file_format_compatibility sqlite_lean sqlite_image_lean Silmaril SilmarilSpecTec SilmarilSpecTecMeta SilmarilWasiWit SilmarilWasmProject SilmarilLogicGraphData ProjectSelfTest wasm-pages elf-pages sqlelf-pages wasm-region-map $(WASM_TOOLS) wasm-shell-lean $(CERBERUS_TARGETS) SysVTvExample CompilesToExamples cexplorer-export $(CCOMP_TARGETS)
 MULTIPART_JSONL_TARGETS := MultipartJsonlPages MultipartJsonlConcordance \
 	+Silmaril.Formats.Multipart.Jsonl.Concordance.Thms \
 	+Silmaril.Formats.Multipart.Jsonl.Concordance.Capture
@@ -97,6 +97,10 @@ CHECK_TARGETS += +Silmaril.Logic.ACL2.Dependencies.Defs
 CHECK_TARGETS += +Silmaril.Logic.ACL2.X86Step.Tests
 CHECK_TARGETS += +Silmaril.Logic.ACL2.X86Run.WithStep.Tests
 CHECK_TARGETS += +Silmaril.Logic.ACL2.X86Run.WithStep.Frontier.Tests
+CHECK_TARGETS += +Silmaril.Logic.ACL2.X86Run.Status.Timestamp.Tests
+CHECK_TARGETS += +Silmaril.Logic.ACL2.X86Run.Status.PeripheralWrite.Tests
+CHECK_TARGETS += +Silmaril.Logic.ACL2.X86Run.Status.PeripheralClock.Tests
+CHECK_TARGETS += +Silmaril.Logic.ACL2.X86Run.WithStep.SegmentInterval.Tests
 CHECK_TARGETS += +Silmaril.Languages.DateTime.Tests
 
 CHECK_TARGETS += PeggyInstitutionTests PeggySortMapTests
@@ -181,6 +185,7 @@ CHECK_TARGETS += +Silmaril.Semantics.RelationSandwich.Checks
 CHECK_TARGETS += +Silmaril.Computability.CappedSpace.BinaryCountdown.Examples
 CHECK_TARGETS += +Silmaril.Computability.CappedSpace.CountdownHandoff.Examples
 CHECK_TARGETS += +Silmaril.Computability.CappedSpace.CountdownDriver.Examples
+CHECK_TARGETS += +Silmaril.Computability.CappedSpace.NativeController.Examples
 CHECK_TARGETS += +Silmaril.Computability.CappedSpace.Examples
 CHECK_TARGETS += +Silmaril.Computability.CappedSpace.TapeWindow.Examples
 CHECK_TARGETS += +Silmaril.Computability.CappedSpace.VisitedCells.Examples
@@ -189,11 +194,17 @@ CHECK_TARGETS += +Silmaril.Semantics.TranslationCeiling.Thms +Silmaril.Logic.Ins
 CHECK_TARGETS += +Silmaril.Elf.Corpus.SqliteLeaves.TranslationCeiling.Checks
 CHECK_TARGETS += +Silmaril.Proofs.Semantics.PureCallEvidence.Examples
 CHECK_TARGETS += +Silmaril.Logic.ACL2.X86Run.Thms
+CHECK_TARGETS += +Silmaril.Logic.ACL2.X86Run.WithStep.CachedAddressResult.Tests
+CHECK_TARGETS += +Silmaril.Logic.ACL2.X86Run.WithStep.CacheLookup.Tests
+CHECK_TARGETS += +Silmaril.Logic.ACL2.X86Run.WithStep.CacheKeyBinder.Tests
+CHECK_TARGETS += +Silmaril.Logic.ACL2.X86Run.WithStep.TranslationKeyInputs.Tests
 CHECK_TARGETS += +Silmaril.Logic.ACL2.X86Run.Standard.Tests
+CHECK_TARGETS += +Silmaril.Logic.ACL2.X86Run.WithStep.AddressModeDispatch.Tests
 CHECK_TARGETS += +Silmaril.Logic.ACL2.X86Run.Status.Tests
 CHECK_TARGETS += +Silmaril.Logic.ACL2.X86Run.Status.RecordTests
 CHECK_TARGETS += +Silmaril.Logic.ACL2.X86Run.Status.EnvironmentTests
 CHECK_TARGETS += +Silmaril.Logic.ACL2.X86Run.Status.TlbTests
+CHECK_TARGETS += +Silmaril.Logic.ACL2.X86Run.WithStep.LongModeCandidate.Tests
 CHECK_TARGETS += +Silmaril.Logic.ACL2.Standard.Pure.Tests
 CHECK_TARGETS += +Silmaril.Logic.ACL2.Standard.BitSelection.Tests
 CHECK_TARGETS += +Silmaril.Logic.ACL2.Standard.FixedWidth.Tests
@@ -239,6 +250,8 @@ check-sqlite-seams:
 # that wasm-opt imports puts only wasm-opt in scope, so the other release binaries are built first.
 RELEASE_BINARIES := wasm-opt wasm-as wasm-dis wasm-merge wasm-shell wasm-ctor-eval wasm-metadce wasm-shell-lean
 
+# The prove handoff supplies a second makefile after a strict build of CHECK_TARGETS.
+check: private override CHECK_BUILD_TARGETS = $(CHECK_TARGETS)
 check:
 	scripts/check-layout.sh
 	$(PYTHON) -B tests/acl2/check_dependencies.py
@@ -247,6 +260,9 @@ check:
 	$(PYTHON) -I tools/acl2-x86isa/check_closure_dependencies.py
 	$(PYTHON) -I tests/acl2/check_closure_dependencies.py
 	$(PYTHON) -I tests/acl2/check_logical_schema.py
+	$(if $(filter +Silmaril.Logic.ACL2.X86Run.WithStep.SegmentInterval.Tests,$(CHECK_TARGETS)), \
+		$(PYTHON) -I tools/acl2-x86isa/check_segment_interval.py && \
+		$(PYTHON) -I tests/acl2/check_segment_interval.py)
 	$(PYTHON) -B tools/acl2-x86isa/check_step.py
 	$(PYTHON) -B tests/acl2/check_x86_step.py
 	$(PYTHON) -I scripts/check-wasm-spec.py
@@ -255,14 +271,35 @@ check:
 	$(PYTHON) -I scripts/check-wasm-sim.py
 	$(PYTHON) -B tools/acl2-x86isa/check_x86_run.py --compare
 	$(PYTHON) -B tests/acl2/check_x86_run.py
+	$(if $(filter +Silmaril.Logic.ACL2.X86Run.WithStep.CachedAddressResult.Tests,$(CHECK_TARGETS)), \
+		$(PYTHON) -I tools/acl2-x86isa/check_cached_address_result.py && \
+		$(PYTHON) -I tests/acl2/check_cached_address_result.py)
+	$(if $(filter +Silmaril.Logic.ACL2.X86Run.WithStep.CacheLookup.Tests,$(CHECK_TARGETS)), \
+		$(PYTHON) -I tools/acl2-x86isa/check_cache_lookup.py && \
+		$(PYTHON) -I tests/acl2/check_cache_lookup.py)
+	$(if $(filter +Silmaril.Logic.ACL2.X86Run.WithStep.CacheKeyBinder.Tests,$(CHECK_TARGETS)), \
+		$(PYTHON) -I tools/acl2-x86isa/check_cache_key_binder.py && \
+		$(PYTHON) -I tests/acl2/check_cache_key_binder.py)
+	$(if $(filter +Silmaril.Logic.ACL2.X86Run.WithStep.TranslationKeyInputs.Tests,$(CHECK_TARGETS)), \
+		$(PYTHON) -I tools/acl2-x86isa/check_translation_key_inputs.py && \
+		$(PYTHON) -I tests/acl2/check_translation_key_inputs.py)
 	$(PYTHON) -B tools/acl2-x86isa/check_status_accessors.py --compare
 	$(PYTHON) -B tests/acl2/check_status_accessors.py
+	$(if $(filter +Silmaril.Logic.ACL2.X86Run.WithStep.AddressModeDispatch.Tests,$(CHECK_TARGETS)), \
+		$(PYTHON) -I tools/acl2-x86isa/check_address_mode_dispatch.py && \
+		$(PYTHON) -I tests/acl2/check_address_mode_dispatch.py)
 	$(PYTHON) -B tools/acl2-x86isa/check_object_order.py --compare
 	$(PYTHON) -B tests/acl2/check_object_order.py
 	$(PYTHON) -B tools/acl2-x86isa/check_environment.py --compare
 	$(PYTHON) -B tests/acl2/check_environment.py
 	$(PYTHON) -B tools/acl2-x86isa/check_tlb.py --compare
 	$(PYTHON) -B tests/acl2/check_tlb.py
+	$(if $(filter +Silmaril.Logic.ACL2.X86Run.Status.TlbKey.Tests,$(CHECK_TARGETS)), \
+		$(PYTHON) -I tools/acl2-x86isa/check_tlb_key.py && \
+		$(PYTHON) -I tests/acl2/check_tlb_key.py)
+	$(if $(filter +Silmaril.Logic.ACL2.X86Run.WithStep.LongModeCandidate.Tests,$(CHECK_TARGETS)), \
+		$(PYTHON) -I tools/acl2-x86isa/check_long_mode_candidate.py && \
+		$(PYTHON) -I tests/acl2/check_long_mode_candidate.py)
 	$(PYTHON) -B tools/acl2-x86isa/check_pure_helpers.py --compare
 	$(PYTHON) -B tests/acl2/check_pure_helpers.py
 	$(PYTHON) -I tests/logic/acl2/check_bit_selection.py
@@ -274,8 +311,8 @@ check:
 	$(if $(filter cexplorer-export CompilesToExamples,$(CHECK_TARGETS)),,$(MAKE) compiler-explorer-unit-check)
 	@if [ -n "$(LAKE_CACHE_RECORD)" ]; then \
 		cov-lake-cache build --repository hiloopai/silmaril-lean --record "$(LAKE_CACHE_RECORD)" -- $(CHECK_TARGETS); \
-	elif [ -n "$(strip $(CHECK_TARGETS))" ]; then \
-		$(LAKE) build --wfail $(CHECK_TARGETS); \
+	elif [ -n "$(strip $(CHECK_BUILD_TARGETS))" ]; then \
+		$(LAKE) build --wfail $(CHECK_BUILD_TARGETS); \
 	fi
 	$(if $(filter CerberusTests,$(CHECK_TARGETS)),$(LAKE) build --wfail ci_cjson_array_size_context ci_cjson_array_item_context ci_cjson_array_item_machine)
 	$(MAKE) check-prebuild
@@ -345,6 +382,8 @@ check-runtime-core:
 	$(if $(filter arrow_ipc_metadata_tests,$(CHECK_TARGETS)),$(MAKE) arrow-ipc-metadata-check)
 	$(if $(filter Silmaril +Silmaril.Logic.Temporal.TLA.Surface.Parser.%,$(CHECK_TARGETS)),LAKE="$(LAKE)" $(PYTHON) -I tests/semantics/tla-parser/check.py)
 	$(if $(filter Silmaril +Silmaril.Logic.Temporal.TLA.DataElab.Collections.%,$(CHECK_TARGETS)),LAKE="$(LAKE)" $(PYTHON) -I tests/semantics/tla-collection-binders/check.py)
+	$(if $(filter Silmaril +Silmaril.Logic.Temporal.TLA.DataElab.IntegerSource.% \
+		+Silmaril.Logic.Temporal.TLA.DataElab.Tagged.% +Silmaril.Logic.Temporal.TLA.Data.Tagged.Scalars.%,$(CHECK_TARGETS)),LAKE="$(LAKE)" $(PYTHON) -I tests/semantics/tla-integer-source/check.py)
 	$(if $(filter Silmaril +Silmaril.Logic.Temporal.TLA.DataElab.NamedFunctions.%,$(CHECK_TARGETS)),LAKE="$(LAKE)" $(PYTHON) -I tests/semantics/tla-named-functions/check.py)
 	$(if $(filter Silmaril +Silmaril.Logic.Temporal.TLA.DataElab.Sequences.% +Silmaril.Logic.Temporal.TLA.Data.Tagged.Sequences.% \
 		+Silmaril.Logic.Temporal.TLA.DataElab.Temporal.%,$(CHECK_TARGETS)),LAKE="$(LAKE)" $(PYTHON) -I tests/semantics/tla-sequence-source/check.py)
@@ -638,6 +677,7 @@ check-integrations-tools:
 	$(if $(filter Silmaril +Silmaril.Wasm.Binaryen.Intrinsic.% +Silmaril.Proofs.Wasm.Binaryen.Intrinsic.%,$(CHECK_TARGETS)),LAKE="$(LAKE)" bash tests/wasm/binaryen-intrinsic/check.sh)
 	$(if $(filter wasm-opt,$(CHECK_TARGETS)),$(LAKE) build --wfail $(RELEASE_BINARIES) && $(MAKE) release-check)
 	$(if $(filter elf-pages,$(CHECK_TARGETS)),$(MAKE) elf-check)
+	$(if $(filter sqlelf-pages,$(CHECK_TARGETS)),$(MAKE) sqlelf-check)
 	$(if $(filter cexplorer-export CompilesToExamples,$(CHECK_TARGETS)),$(MAKE) compiler-explorer-check)
 	$(if $(filter Silmaril +Silmaril.SSA.RVSDG.LambdaSSA.Theta.% +Silmaril.Proofs.SSA.RVSDG.LambdaSSA.Theta.%,$(CHECK_TARGETS)),$(LAKE) build --wfail +Silmaril.SSA.RVSDG.LambdaSSA.Theta.Categorical.Thms +Silmaril.Raw.SSA.Isotope.LetIter.Semantics.Categorical.Kleisli && $(LAKE) env lean -DautoImplicit=false -DwarningAsError=true tests/ssa/RVSDGLambdaSSATheta.lean)
 	$(if $(filter Silmaril +Silmaril.Formats.JsonDemo.KParser.Defs +Silmaril.Formats.JsonDemo.KLexer.Defs,$(CHECK_TARGETS)),$(LAKE) env lean -DautoImplicit=false -DwarningAsError=true benchmarks/json-kernel-bench/JsonFixture.lean)
@@ -697,6 +737,11 @@ elf-check:
 		$(ELF_PINNED) $(ELF_REGION_PROOFS) Silmaril.Elf.Staged.Pinned.ZlibChecksums.Contracts
 	scripts/elf-reader/gen.sh --check
 	scripts/elf-reader/test-pages.sh
+
+# The explorer's SQLELF elf_sections tables (tools/sqlelf-pages, docs/projects/sqlelf.md).
+sqlelf-check:
+	$(LAKE) build --wfail sqlelf-pages
+	tools/sqlelf-pages/self-test.sh
 
 release-check:
 	$(PYTHON) tools/binaryen-lean/check-release.py --jobs $$(nproc) --report build/wasm-checks.json
@@ -828,7 +873,7 @@ pages: project-tool
 	rm -f _site/project.sqlite
 	PYTHONPATH="$(CURDIR)/scripts/corpus" $(PYTHON) scripts/corpus/database.py --base .lake/silmaril/project.sqlite --output _site/project.sqlite \
 	  $(if $(PAGES_SOURCE_REV),--source-rev $(PAGES_SOURCE_REV))
-	build/bin/silmaril-project explore --db _site/project.sqlite --out _site/index.html \
+	build/bin/silmaril-project explore --db _site/project.sqlite --out _site/index.html --vfs-chunk 65536 \
 	  $(if $(PAGES_SOURCE_REV),--source-url $(PAGES_SOURCE_URL) --source-rev $(PAGES_SOURCE_REV))
 	# The component-test page reads the binaries, their WAT, the report and the oracle's results.
 	mkdir -p _site/component-tests
@@ -840,12 +885,17 @@ pages: project-tool
 	.lake/build/bin/wasm-pages silmaril/artifacts.toml _site
 	# The acceptor section reads the committed Wasmtime harness report (make acceptor-report).
 	cp tools/wasm-acceptor-harness/report.json _site/acceptor-runs.json
+	# The WAST tab reads the committed spec-suite report and oracle results.
+	$(PYTHON) -I tools/wasm-wast/gen.py site _site
 	# The Containers tab reads the descriptions of the worked examples (docs/projects/containers-examples.md).
 	lake build --wfail Silmaril.Containers.Noop.Thms Silmaril.Containers.Fixtures.Thms Silmaril.Containers.Mini.Thms Silmaril.Containers.Http.Thms Silmaril.Containers.HttpServe.Thms
 	lake env lean --run examples/containers/Examples.lean --json _site/containers-examples.json
 	# The ELF pages read the checked theorem modules of the pinned files (tools/elf-pages).
 	lake build --wfail elf-pages $(ELF_PINNED) $(ELF_REGION_PROOFS) Silmaril.Elf.Staged.Pinned.ZlibChecksums.Contracts
 	lake env .lake/build/bin/elf-pages _site
+	# The SQLELF elf_sections tables read their checked theorem modules (tools/sqlelf-pages).
+	lake build --wfail sqlelf-pages
+	lake env .lake/build/bin/sqlelf-pages _site
 
 # The committed runtime report of the acceptor components (tools/wasm-acceptor-harness/report.json):
 # every suite under Wasmtime, by this fixed command (the report records it and has no timestamps,

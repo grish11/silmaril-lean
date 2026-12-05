@@ -60,6 +60,7 @@ def SequenceKind.elements (kind : SequenceKind) (heap : Heap) (address : Address
 inductive Pair where
   | scalars (left right : Starlark.Value)
   | strings (left right : String)
+  | byteStrings (left right : Array UInt8)
   | sequences (kind : SequenceKind) (left right : Address)
   | dictionaries (left right : Address)
   | different
@@ -68,6 +69,8 @@ inductive Pair where
 def Pair.ofValues : Value → Value → Pair
   | .scalar a, .scalar b => .scalars a b
   | .string a, .string b => .strings a b
+  | .rawString a, .rawString b => .byteStrings a.bytes b.bytes
+  | .stringElems a, .stringElems b => .byteStrings a b
   | .tuple a, .tuple b => .sequences .tuple a b
   | .list a, .list b => .sequences .list a b
   | .dict a, .dict b => .dictionaries a b
@@ -81,6 +84,17 @@ def Pair.ofValues : Value → Value → Pair
   | .dict _, .string _ | .string _, .dict _
   | .dict _, .list _ | .list _, .dict _
   | .dict _, .tuple _ | .tuple _, .dict _ => .different
+  | .rawString _, .scalar _ | .scalar _, .rawString _
+  | .rawString _, .string _ | .string _, .rawString _
+  | .rawString _, .list _ | .list _, .rawString _
+  | .rawString _, .tuple _ | .tuple _, .rawString _
+  | .rawString _, .dict _ | .dict _, .rawString _
+  | .rawString _, .stringElems _ | .stringElems _, .rawString _
+  | .stringElems _, .scalar _ | .scalar _, .stringElems _
+  | .stringElems _, .string _ | .string _, .stringElems _
+  | .stringElems _, .list _ | .list _, .stringElems _
+  | .stringElems _, .tuple _ | .tuple _, .stringElems _
+  | .stringElems _, .dict _ | .dict _, .stringElems _ => .different
   | _, _ => .unsupported
 
 /-- The Boolean read by scalar `==`, including exact mixed numeric comparison. -/
@@ -139,6 +153,7 @@ def equalAt (heap : Heap) : Nat → Value → Value → Except Error Bool
     match Pair.ofValues left right with
     | .scalars a b => .ok (scalarEqual a b)
     | .strings a b => .ok (decide (a = b))
+    | .byteStrings a b => .ok (decide (a = b))
     | .different => .ok false
     | .unsupported => .error (.comparisonType left right)
     | .sequences kind a b => do
@@ -192,6 +207,9 @@ def ordered (op : OrderOp) (left right : Value) : Except Error Bool :=
     | some order => .ok (op.test order)
     | none => .error (.comparisonType left right)
   | .string a, .string b => .ok (op.test (compare a b))
+  | .rawString a, .rawString b => .ok (op.test (compare a.bytes.toList b.bytes.toList))
+  | .rawString a, .string b => .ok (op.test (compare a.bytes.toList b.toUTF8.data.toList))
+  | .string a, .rawString b => .ok (op.test (compare a.toUTF8.data.toList b.bytes.toList))
   | _, _ => .error (.comparisonType left right)
 
 /-- Check equality along the common prefix. Only the first unequal pair uses

@@ -196,26 +196,115 @@ def linkedInstanceLineage (heap : Heap) (instanceValue : LinkedInstance) : Excep
   let (definition, _, _) ← instanceParts heap instanceValue
   checkedLineage heap definition
 
-/-- Stock instance tests use live linked class identities or the ancestry
-of a represented stock exception. Classinfo errors follow operand preparation. -/
-def invokeStockIsinstance (heap : Heap) : List Value → Except Failure Value
-  | [.linkedInstance instanceValue, .linkedClass expected] => do
+/-- Stock identities used for class tests. The only cross-class edge in
+this scalar and container family is from bool to int, plus the object root. -/
+inductive ExactClass where
+  | object | type | noneType | bool | int | float | str | bytes | tuple | list | dict | set
+  | exception (kind : ExceptionClass)
+  deriving DecidableEq
+
+def ExactClass.derivesFrom (actual expected : ExactClass) : Bool :=
+  decide (actual = expected ∨ expected = .object ∨ (actual = .bool ∧ expected = .int)) ||
+  match actual, expected with
+  | .exception child, .exception parent => decide (parent.catches child)
+  | _, _ => false
+
+def exactClassToken? : Value → Option ExactClass
+  | .stockObjectClass => some .object
+  | .stockTypeClass => some .type
+  | .stockBoolClass => some .bool
+  | .stockBuiltin .int => some .int
+  | .stockBuiltin .float => some .float
+  | .stockStrClass => some .str
+  | .stockBuiltin .bytes => some .bytes
+  | .stockBuiltin .tuple => some .tuple
+  | .stockListClass => some .list
+  | .stockDictClass => some .dict
+  | .stockSetClass => some .set
+  | .exceptionClass kind => some (.exception kind)
+  | _ => none
+
+def exactInstanceClass? (heap : Heap) : Value → Option ExactClass
+  | .none => some .noneType
+  | .bool _ => some .bool
+  | .int _ => some .int
+  | .float64 _ => some .float
+  | .text _ => some .str
+  | .bytes _ => some .bytes
+  | .tuple _ => some .tuple
+  | .tupleObject object => (heap.flatTupleContents? (.tupleObject object)).map fun _ => .tuple
+  | .flatList object => (heap.listMembers? object).map fun _ => .list
+  | .dictionary object => (heap.dictionaryEntries? object).map fun _ => .dict
+  | .stockSet identity => (heap.stockSetMembers? identity).map fun _ => .set
+  | .stockObject identity => if heap.hasStockObject identity then some .object else none
+  | .exceptionInstance exception => some (.exception exception.classify)
+  | value => (exactClassToken? value).map fun _ => .type
+
+inductive ClassTest where
+  | instanceOf
+  | subclassOf
+
+def ClassTest.invalidClassInfo : ClassTest → RuntimeError
+  | .instanceOf => typeError "isinstance() arg 2 must be a type, a tuple of types, or a union"
+  | .subclassOf => typeError "issubclass() arg 2 must be a class, a tuple of classes, or a union"
+
+/-- These scalar values cannot be types or supply a custom class protocol.
+An unrepresented value must stay outside the checked profile. -/
+def scalarNonClass : Value → Bool
+  | .none | .bool _ | .int _ | .float64 _ | .text _ => true
+  | _ => false
+
+/-- Exact non-class values whose stock types have no `__bases__`.
+Tuples instead need the classinfo traversal. -/
+def exactNonClass (heap : Heap) (value : Value) : Bool :=
+  match exactInstanceClass? heap value with
+  | none | some .type | some .tuple => false
+  | some _ => true
+
+/-- The linked instance path checks the reached object and class identities. -/
+def testLinkedInstance (heap : Heap) (instanceValue : LinkedInstance) : Value → Except Failure Bool
+  | .linkedClass expected => do
     let actual ← linkedInstanceLineage heap instanceValue
     let _ ← checkedLineage heap expected
-    return .bool (actual.contains expected.identity)
-  | [.linkedInstance instanceValue, .stockObjectClass] =>
-    (linkedInstanceLineage heap instanceValue).map fun _ => .bool true
-  | [.exceptionInstance value, .exceptionClass expected] =>
-    .ok (.bool (decide (expected.catches value.classify)))
-  | [.exceptionInstance _, .stockObjectClass] => .ok (.bool true)
-  | [.exceptionInstance _, .stockStrClass] | [.exceptionInstance _, .stockTypeClass] => .ok (.bool false)
-  | [.exceptionInstance _, .int _] | [.exceptionInstance _, .bool _] | [.exceptionInstance _, .none]
-  | [.exceptionInstance _, .float64 _] | [.exceptionInstance _, .text _]
-  | [.linkedInstance _, .int _] | [.linkedInstance _, .bool _] | [.linkedInstance _, .none]
-  | [.linkedInstance _, .float64 _] | [.linkedInstance _, .text _] =>
-    .error (.defined (typeError "isinstance() arg 2 must be a type, a tuple of types, or a union"))
-  | [_, _] => .error .unsupportedPreparedCall
+    return actual.contains expected.identity
+  | .stockObjectClass => (linkedInstanceLineage heap instanceValue).map fun _ => true
+  | expected =>
+    if scalarNonClass expected then throw (.defined ClassTest.instanceOf.invalidClassInfo)
+    else throw .unsupportedPreparedCall
+
+def ClassTest.testLeaf (heap : Heap) (test : ClassTest) (subject expected : Value) :
+    Except Failure Bool := do
+  match test, subject with
+  | .instanceOf, .linkedInstance instanceValue => testLinkedInstance heap instanceValue expected
+  | _, _ =>
+    let target := exactClassToken? expected
+    let invalidInfo := exactNonClass heap expected
+    unless target.isSome || invalidInfo do throw .unsupportedPreparedCall
+    let actual ← match test with
+      | .instanceOf => pure (exactInstanceClass? heap subject)
+      | .subclassOf =>
+        if exactNonClass heap subject || (heap.flatTupleContents? subject).isSome then
+          throw (.defined (typeError "issubclass() arg 1 must be a class"))
+        else pure (exactClassToken? subject)
+    let some actual := actual | throw .unsupportedPreparedCall
+    let some target := target | throw (.defined test.invalidClassInfo)
+    return actual.derivesFrom target
+
+/-- Explicit classinfo tuples are traversed left to right after all their
+expressions are prepared. Empty subtuples contribute no leaves. -/
+def ClassTest.scan (heap : Heap) (test : ClassTest) (subject : Value) :
+    List Value → Except Failure Value
+  | [] => .ok (.bool false)
+  | expected :: rest => do
+    if ← test.testLeaf heap subject expected then return .bool true
+    else test.scan heap subject rest
+
+def ClassTest.invoke (heap : Heap) (test : ClassTest) : List Value → Except Failure Value
+  | [subject, expected] => test.scan heap subject [expected]
   | arguments => .error (.defined (.positionalArity 2 arguments.length))
+
+def invokeStockIsinstance (heap : Heap) : List Value → Except Failure Value :=
+  ClassTest.invoke heap .instanceOf
 
 def lookupAttribute (heap : Heap) (receiver : LinkedInstance) (field : Core.Text)
     (definition : LinkedClass) : Except Failure (Option Value) :=
@@ -247,6 +336,9 @@ def exceptionTypeName : ExceptionClass → String
   | .assertionError => "AssertionError"
   | .attributeError => "AttributeError"
   | .keyError => "KeyError"
+  | .indexError => "IndexError"
+  | .importError => "ImportError"
+  | .moduleNotFoundError => "ModuleNotFoundError"
   | .nameError => "NameError"
   | .unboundLocalError => "UnboundLocalError"
   | .typeError => "TypeError"
@@ -254,27 +346,92 @@ def exceptionTypeName : ExceptionClass → String
   | .zeroDivisionError => "ZeroDivisionError"
   | .overflowError => "OverflowError"
   | .runtimeError => "RuntimeError"
+  | .syntaxError => "SyntaxError"
   | .stopIteration => "StopIteration"
 
+def ExactClass.name : ExactClass → String
+  | .object => "object"
+  | .type => "type"
+  | .noneType => "NoneType"
+  | .bool => "bool"
+  | .int => "int"
+  | .float => "float"
+  | .str => "str"
+  | .bytes => "bytes"
+  | .tuple => "tuple"
+  | .list => "list"
+  | .dict => "dict"
+  | .set => "set"
+  | .exception kind => exceptionTypeName kind
+
+/-- Validate the explicit first argument after positional arity checking. -/
+def superType (heap : Heap) (value : Value) : Except Failure ExactClass := do
+  if let some cls := exactClassToken? value then return cls
+  let some kind := exactInstanceClass? heap value | throw .unsupportedPreparedCall
+  throw (.defined (typeError s!"super() argument 1 must be a type, not {kind.name}"))
+
+/-- The stock two-argument check tries subclass binding first, then
+instance binding. Exact stock objects have no custom __class__ lookup. -/
+def rejectStockSuper (heap : Heap) (expected : ExactClass) (receiver : Value) :
+    Except Failure Value := do
+  let some kind := exactInstanceClass? heap receiver | throw .unsupportedPreparedCall
+  let cls := exactClassToken? receiver
+  if kind = .noneType || kind.derivesFrom expected || cls.any (·.derivesFrom expected) then
+    throw .unsupportedPreparedCall
+  let actual := cls.elim s!"instance of {kind.name}" (fun cls => s!"type {cls.name}")
+  throw (.defined (typeError
+    s!"super(type, obj): obj ({actual}) is not an instance or subtype of type ({expected.name})."))
+
+/-- The represented profile observes explicit stock rejections only.
+Successful bound and unbound super objects and implicit frame lookup
+are outside this entry point. -/
+def invokeStockSuper {Input : Type} (heap : Heap) (project : Input → Option Value) :
+    List Input → Except Failure Value
+  | [] => .error .unsupportedPreparedCall
+  | [input] => do
+    let some value := project input | throw .unsupportedPreparedCall
+    let _ ← superType heap value
+    throw .unsupportedPreparedCall
+  | [input, receiver] => do
+    let some kind := project input | throw .unsupportedPreparedCall
+    let expected ← superType heap kind
+    let some value := project receiver | throw .unsupportedPreparedCall
+    rejectStockSuper heap expected value
+  | arguments =>
+    .error (.defined (typeError s!"super() expected at most 2 arguments, got {arguments.length}"))
+
 def valueTypeName (heap : Heap) : Value → Option String
+  | .localModule _ => some "module"
   | .int _ => some "int"
   | .bool _ => some "bool"
   | .float64 _ => some "float"
   | .text _ => some "str"
+  | .bytes _ => some "bytes"
   | .none => some "NoneType"
-  | .function _ | .assertEqualHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .assertInHelper => some "function"
+  | .function _ | .assertEqualHelper | .assertIsHelper | .assertIsNotHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .assertInHelper | .assertNotInHelper => some "function"
   | .boundMethod _ => some "method"
   | .boundIteratorNext _ => some "method-wrapper"
-  | .tuple _ | .tupleObject _ => some "tuple"
+  | .boundDictionary .. => some "builtin_function_or_method"
+  | .assertRaisesHelper _ => some "function"
+  | .tuple _ | .functionTuple .. | .tupleObject _ | .exceptionTypeTuple _ => some "tuple"
+  | .updateSequence sequence => some (match sequence.kind with | .list => "list" | .tuple => "tuple")
   | .dictionary _ => some "dict"
-  | .stockHasattr | .stockIsinstance | .stockIterator _ => some "builtin_function_or_method"
+  | .flatList _ => some "list"
+  | .dictionaryView identity => (heap.dictionaryView? identity).map fun (kind, _) => "dict_" ++ kind.name
+  | .stockSet _ => some "set"
+  | .stockBuiltin .print
+  | .stockHasattr | .stockIsinstance | .stockBuiltin .issubclass | .stockBuiltin .len | .stockBuiltin .eval | .stockBuiltin .exec | .stockIterator _ =>
+    some "builtin_function_or_method"
   | .tupleIterator _ => some "tuple_iterator"
+  | .listIterator _ => some "list_iterator"
   | .stockObject _ => some "object"
-  | .stockObjectClass | .stockTypeClass | .stockStrClass | .linkedClass _ | .exceptionClass _ => some "type"
+  | .stockObjectClass | .stockTypeClass | .stockStrClass | .stockBoolClass | .stockListClass
+  | .stockDictClass | .stockSetClass | .linkedClass _ | .exceptionClass _
+  | .stockBuiltin .int | .stockBuiltin .float | .stockBuiltin .tuple | .stockBuiltin .super | .stockBuiltin .range | .stockBuiltin .bytes => some "type"
   | .linkedInstance instanceValue => (instanceParts heap instanceValue).toOption.map
       fun (definition, _, _) => definition.name
   | .exceptionInstance exception => some (exceptionTypeName exception.classify)
-  | .dictionaryData _ | .linkedInstanceData .. | .tupleIteratorData _ => none
+  | .flatListData .. | .nestedListData .. | .dictionaryData _ | .namespaceDictionaryData _ | .dictionaryViewData .. | .stockSetData _ | .linkedInstanceData .. | .tupleIteratorData _ | .listIteratorData _ => none
 
 def finishInitializer (heap : Heap) (instanceValue : LinkedInstance) :
     Value → Except Failure Value

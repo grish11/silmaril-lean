@@ -16,8 +16,10 @@ theorem bindNext_live {heap : Heap} {identity : CellId} {items : Elements}
     bindNext heap (.tupleIterator identity) = .ok (.boundIteratorNext identity) := by
   simp [bindNext, live]
 
-theorem prepareBoundNext_nullary (heap : Heap) (identity : CellId) :
-    prepareBoundNext heap identity [] = advance heap (.tupleIterator identity) := rfl
+theorem prepareBoundNext_nullary (heap : Heap) (identity : CellId)
+    (tupleSlot : listCursor? heap identity = none) :
+    prepareBoundNext heap identity [] = advance heap (.tupleIterator identity) := by
+  simp [prepareBoundNext, tupleSlot]
 
 theorem advance_live {heap : Heap} {identity : CellId} {first : Core.Module.TupleDispatch.Element}
     {rest : Elements} (live : remaining? heap identity = some (first :: rest)) :
@@ -28,5 +30,26 @@ theorem advance_exhausted {heap : Heap} {identity : CellId}
     (live : remaining? heap identity = some []) :
     advance heap (.tupleIterator identity) = .error (.defined (.raisedInstance (.empty .stopIteration))) := by
   simp [advance, live]
+
+theorem advanceList_live {heap : Heap} {identity : CellId} {receiver : FlatList} {index : Nat}
+    {items : List ListMember} {item : ListMember}
+    (cursor : listCursor? heap identity = some (.active receiver index))
+    (live : heap.listMembers? receiver = some items) (found : items[index]? = some item) :
+    advanceList heap identity = .ok (.advanceList identity (.active receiver (index + 1)) (some item)) := by
+  simp [advanceList, cursor, live, found]
+  rfl
+
+theorem advanceList_reachesEnd {heap : Heap} {identity : CellId} {receiver : FlatList} {index : Nat}
+    {items : List ListMember} (cursor : listCursor? heap identity = some (.active receiver index))
+    (live : heap.listMembers? receiver = some items) (pastEnd : items[index]? = none) :
+    advanceList heap identity = .ok (.advanceList identity .exhausted none) := by
+  simp [advanceList, cursor, live, pastEnd]
+  rfl
+
+theorem advanceList_exhausted {heap : Heap} {identity : CellId}
+    (cursor : listCursor? heap identity = some .exhausted) :
+    advanceList heap identity = .error (.defined (.raisedInstance (.empty .stopIteration))) := by
+  simp [advanceList, cursor]
+  rfl
 
 end Silmaril.Languages.Python.Core.Closure.Iterator

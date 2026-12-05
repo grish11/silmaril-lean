@@ -808,7 +808,9 @@ private theorem simulates {program : Program} {available : List DeclarationId}
     exact simCollectionError (simManyHeadError ih)
       (fun start target => ⟨_, emit_compare op left right target start⟩)
   | slice _ ih => exact simSlice ih
-  | scalarOp _ ih => exact simScalarOp ih
+  | scalarOp _ applied ih =>
+    rw [← (ScalarOp.runs_iff_apply ..).mp applied]
+    exact simScalarOp ih
   | call _ applied ih => exact simCall ih applied
   | callError _ ih => exact simCallError ih
   | branch _ checked _ test selected => exact simBranch test checked selected

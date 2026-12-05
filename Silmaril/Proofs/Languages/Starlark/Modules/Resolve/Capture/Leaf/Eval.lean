@@ -133,8 +133,8 @@ private theorem staged_store (program : Program) (available : List DeclarationId
     (privateKeys : ∀ other ∈ keys edits, other.name.toList.head? = some '$')
     (value : Value) (savedValue : edits.lookup secondSlot = some (some value)) :
     denoteBody program available
-      (setIndexCode (.plain (readOperand plan.receiver)) (.plain (readOperand plan.index))
-        (.plain (readOperand secondSlot)) directStages) (patch edits state) =
+      (stageIndexedWrite (fun slot => .assignExpr slot (readOperand plan.receiver))
+        (fun slot => .assignExpr slot (readOperand plan.index)) (fun slot => .assignExpr slot (readOperand secondSlot))) (patch edits state) =
       mapState (patch edits) ((store plan value state).resume fun () => pure .next) := by
   let a := argumentSlot 0
   let b := argumentSlot 1
@@ -142,8 +142,8 @@ private theorem staged_store (program : Program) (available : List DeclarationId
   let edit₁ : Edits := (a, some value) :: edits
   have seen := patch_read_found edits secondSlot value state (clean _ (private_pattern _ _)) savedValue
   have arg0 := private_write edits state (argumentSlot 0) value (clean _ (private_argument _))
-  rw [setIndexCode, denoteBody]
-  simp only [Expression.compile, directStages, readSaved]
+  rw [stageIndexedWrite, denoteBody]
+  simp only [readSaved]
   rw [denoteBody, assign_read]
   simp only [State.read, seen, Outcome.resume, arg0]
   change completeCall (patch edits state) none
@@ -340,7 +340,7 @@ private theorem leafCode_eq (program : Program) (available : List DeclarationId)
       rw [nameFields.1]
       exact clean
     have stages := staged_store program available plan legal named all namedClean allPrivate second (by simp [all, writes])
-    simp only [readOperand, directStages, named] at stages
+    simp only [readOperand, named] at stages
     rw [denoteBody]
     simp only [Nat.zero_add]
     rw [stages]
