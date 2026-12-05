@@ -94,4 +94,9 @@ theorem decode_iff (argv : List Bytes) (request : Request) :
     decode argv = some (.ok request) ↔ Parses argv request :=
   Proofs.Servers.Redis.StreamArgv.decode_iff argv request
 
+theorem decodeWithGenerated_fallback {argv : List Bytes}
+    (unselected : Generated.decode argv = none) :
+    decodeXaddWithGenerated argv = decodeArgs .xadd argv := by
+  simp [decodeXaddWithGenerated, unselected]
+
 end Silmaril.Servers.Redis.StreamArgv
