@@ -3072,8 +3072,28 @@ The continuation cannot jump back to its own label.
        - `DistributiveTensor` on `Value`: the native value distributor is the
          computation one, with the pure inverse `distInvTm`;
        - a checked `DistributiveFreydCategory` instance on the inclusion.
+       Type and instruction models
+       ([`nativeTypeModel`, `nativeInstructionModel`](../../Silmaril/SSA/Isotope/LetCase/Syntactic/NativeModel/Thms.lean)):
+       - a type denotes its native object. The product and unit comparisons
+         are identities, the coproduct comparison is the native/chosen
+         comparison, and `empty` is initial;
+       - a primitive denotes the class of `op f x`, which is pure when `f` is;
+       - representative equations: `extend` and `bind` on classes
+         (`extend_mk`, `bind_mk`); the `unit`, `op`, `inl`, `inr`, `abort` and
+         `let₁` cases; bound variables denote their projection paths
+         (`denote_bv`); free variables denote pure classes.
+       Still needed for `TypingCoherent` and the reflection bridge:
+       - the `pair` case (`pair J [a] [b] = [pair a b]`), the `let₂` case
+         (with `envPairHom`), and the `case` case (with the inverse value
+         distributor and the inverse coproduct comparison of `J`);
+       - the canonical packing `pack : Tm ν Φ n → Tm Empty Φ 1` (bound
+         variables by `boundVarTm`, free names by their context paths) and
+         `denote d = [pack t]` by induction on derivations. `TypingCoherent`
+         follows, since the right side does not depend on `d`;
+       - then reflection: relate the satisfied refinements of this model to
+         `classLe` on packed terms.
        Still needed:
-       - the type and instruction models and the denotation of derivations;
+       - the denotation of derivations (above);
        - reflection at arbitrary contexts;
        - the model hypotheses (coherence, shared comparisons, central unit,
          pure primitives, smallness for the intended class).
