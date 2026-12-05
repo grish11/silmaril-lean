@@ -10,20 +10,27 @@ the enclosing scope (the primary run at the top level). This module states that 
 for a combined text module and checks it against per-run reference lowerings.
 
 A **provenance** tree runs alongside a list of text fields, one `Piece` per field:
-* `leaf r`: a field lowered by run `r`;
-* `cond t e`: a field-level `(@if …)`, its branches' fields with their own pieces;
-* `func r owners`: a function lowered by run `r`, with the owner of each side of each
-  statement-level `(@if …)` in its body, in pre-order (`none`: a hole);
+* `leaf r`: a field lowered by run `r`, neither a conditional nor a function holding a
+  statement-level conditional;
+* `cond (o, ps) e`: a field-level `(@if …)`, each side's owner from the plan and its
+  fields' pieces;
+* `func r nodes`: a function lowered by run `r`, with a `StmtNode` per statement-level
+  `(@if …)` at its top level (each side's owner and its own nested nodes);
 * `hole`: a piece off a run's chosen path, not lowered by that run.
 
 A combined output has no holes. A run's **reference** lowering types only that run's
 path: every piece on it is lowered by the run, every piece off it is a hole.
 
 `checkOwnerParity` accepts a combined output only when every piece equals the same piece
-of its owner's reference, compared as rendered Wax WAT: a field by itself; a function's
-code outside its statement branches with those branches emptied (against the run owning
-the function); each statement branch on its own (against the branch's owner). Every piece
-is accounted for; a hole in the combined output, a hole in an owner's reference where the
+of its owner's reference, compared as rendered Wax WAT. A field-level side's fields
+belong to the side's owner, and a conditional's own node to the enclosing scope's run (the
+primary run at the top level). A `leaf` may not cover a conditional or a function holding
+a statement conditional. A function's code outside its statement conditionals (every side
+emptied) is compared against the function's run. Each statement side is compared, as its
+own shell (its nested sides emptied), against its owner's reference at the same address:
+each level's node ordinal and side. A hole empties a side but never removes a node at its
+own level, so addresses are stable through holes. Accounting is total: an uncovered
+field or node, a hole in the combined output, a hole in an owner's reference where the
 owner should have lowered the piece, a missing reference, a shape mismatch, or a
 difference fails, with the reason. This is a comparison policy over rendered text, not
 semantic equivalence. -/
@@ -34,32 +41,46 @@ namespace Silmaril.Wasm.Wax.Full.Pipeline.Provenance
 
 open Target Text
 
+/-- The provenance of one side of a statement-level `(@if …)`: the run that lowered it
+(`none`: a hole) and the `(@if …)` nodes directly in its content. -/
+inductive StmtNode where
+  | node (then_ : Option Nat × List StmtNode) (else_ : Option (Option Nat × List StmtNode))
+  deriving Inhabited, Repr
+
 /-- The provenance of one text field. -/
 inductive Piece where
+  /-- A field lowered by `run`: not a conditional, and not a function holding a
+  statement-level conditional (those need `cond` and `func`). -/
   | leaf (run : Nat)
-  | func (run : Nat) (owners : List (Option Nat × Option (Option Nat)))
-  | cond (then_ : List Piece) (else_ : Option (List Piece))
+  /-- A function lowered by `run`, with the provenance of the statement-level `(@if …)`
+  nodes at its top level (in order; nested ones inside their sides). -/
+  | func (run : Nat) (nodes : List StmtNode)
+  /-- A field-level `(@if …)`: each side's owner (`none`: a hole), from the plan, and its
+  fields' pieces. -/
+  | cond (then_ : Option Nat × List Piece) (else_ : Option (Option Nat × List Piece))
   | hole
-  deriving Inhabited, Repr, BEq
+  deriving Inhabited, Repr
 
 /-- A run's reference lowering: its fields and their provenance. -/
 abbrev Reference := List Text.ModuleField × List Piece
 
-/-- The statement-level `(@if …)` nodes of an instruction sequence, in pre-order (a node,
-then the nodes in its then-branch, then in its else-branch). -/
-partial def ifAnnotations (is : List TInstr) : List (List TInstr × Option (List TInstr)) :=
+/-- The statement-level `(@if …)` nodes at the top level of a sequence: inside blocks,
+loops and other control, but not inside another `(@if …)`'s sides. A node's sides are
+its own level. Holes empty a side's content but never remove a node at its own level, so
+an address (each level's ordinal and side) is stable through holes. -/
+partial def levelNodes (is : List TInstr) : List (List TInstr × Option (List TInstr)) :=
   is.flatMap go
 where
   go : TInstr → List (List TInstr × Option (List TInstr))
-    | .ifAnnotation _ t e => (t, e) :: (t.flatMap go ++ (e.map (·.flatMap go)).getD [])
+    | .ifAnnotation _ t e => [(t, e)]
     | .block _ _ b | .loop _ _ b | .tryTable _ _ _ b => b.flatMap go
     | .if _ _ a b => a.flatMap go ++ b.flatMap go
     | .try _ _ b cs ca => b.flatMap go ++ cs.flatMap (·.2.flatMap go) ++ (ca.map (·.flatMap go)).getD []
     | .hinted _ i => go i
     | _ => []
 
-/-- The sequence with every statement-level `(@if …)` branch emptied (the code outside
-the branches). -/
+/-- The sequence with every statement-level `(@if …)` side emptied: the shell of the
+current level. -/
 partial def maskBranches (is : List TInstr) : List TInstr :=
   is.map go
 where
@@ -77,8 +98,8 @@ where
 def render (f : Text.ModuleField) : Except String String :=
   Wat.renderModule .wax { fields := [f] }
 
-/-- A statement branch rendered as Wax WAT, inside an otherwise empty function. -/
-def renderBranch (is : List TInstr) : Except String String :=
+/-- An instruction sequence rendered as Wax WAT, inside an otherwise empty function. -/
+def renderSeq (is : List TInstr) : Except String String :=
   render (.func none ⟨none, none⟩ [] is [] none)
 
 /-- The function field's body, or a shape error. -/
@@ -86,24 +107,73 @@ def body? (where_ : String) : Text.ModuleField → Except String (List TInstr)
   | .func _ _ _ b _ _ => pure b
   | _ => throw s!"{where_}: expected a function field"
 
+/-- The side at `address` (each level's node ordinal and side) of a body with statement
+provenance `nodes`: its content, its owner, and its own nodes. -/
+def navigate (where_ : String) (body : List TInstr) (nodes : List StmtNode) (address : List (Nat × Bool)) :
+    Except String (List TInstr × Option Nat × List StmtNode) := do
+  let mut cur := body
+  let mut ns := nodes
+  let mut own : Option Nat := none
+  for (j, side) in address do
+    let some (t, e) := (levelNodes cur)[j]? | throw s!"{where_}: no statement conditional {j} at this level"
+    let some (.node tp ep) := ns[j]? | throw s!"{where_}: no provenance for statement conditional {j}"
+    if side then
+      cur := t; own := tp.1; ns := tp.2
+    else
+      match e, ep with
+      | some e, some ep => cur := e; own := ep.1; ns := ep.2
+      | _, _ => throw s!"{where_}: statement conditional {j} has no else-side"
+  return (cur, own, ns)
+
 /-- A reference lookup: each run's fields and pieces at the current position. -/
 abbrev Refs := Nat → Except String Reference
 
-/-- The references one level down, inside the then-branch (`side = true`) or the
-else-branch of the conditional at index `i`. -/
+/-- The references one level down, inside the then-side (`side = true`) or the else-side
+of the conditional at index `i`. A reference whose side there is a hole has no fields
+and no pieces. -/
 def descend (refs : Refs) (i : Nat) (side : Bool) : Refs := fun r => do
   let (fs, ps) ← refs r
   match fs[i]?, ps[i]? with
   | some (.moduleIf _ t e), some (.cond tp ep) =>
-    if side then pure (t, tp) else
+    if side then pure (t, tp.2) else
       match e, ep with
-      | some e, some ep => pure (e, ep)
-      | _, _ => throw s!"run {r}'s reference has no else-branch at field {i}"
-  | some (.moduleIf ..), some _ => throw s!"run {r}'s reference has a hole for the conditional at field {i}"
+      | some e, some ep => pure (e, ep.2)
+      | _, _ => throw s!"run {r}'s reference has no else-side at field {i}"
+  | some (.moduleIf ..), some _ => throw s!"run {r}'s reference has no conditional piece at field {i}"
   | _, _ => throw s!"run {r}'s reference has no conditional at field {i}"
 
-/-- Check the fields `fs` with provenance `ps` against the references, the conditionals'
-own nodes against the run owning this scope (`scope`). `where_` names the position. -/
+/-- Check the statement-level `(@if …)` nodes of `cur` (the content at `address` of the
+function at field `i`), with provenance `nodes`, each side against its owner's
+reference: only the side's own shell (its nested sides emptied) is compared; the nested
+sides are checked against their own owners. -/
+partial def checkStmts (refs : Refs) (at_ : String) (i : Nat) (address : List (Nat × Bool))
+    (cur : List TInstr) (nodes : List StmtNode) : Except String Unit := do
+  let ln := levelNodes cur
+  unless ln.length == nodes.length do
+    throw s!"{at_}: {ln.length} statement conditionals at this level but {nodes.length} provenance nodes"
+  for (((t, e), .node tp ep), j) in (ln.zip nodes).zipIdx do
+    let side (content : List TInstr) (owner : Option Nat) (nested : List StmtNode) (isThen : Bool) :
+        Except String Unit := do
+      let addr := address ++ [(j, isThen)]
+      let where_ := s!"{at_} statement {addr}"
+      let some o := owner | throw s!"{where_}: a hole in the combined output"
+      let (rfs, rps) ← refs o
+      let (some rf, some rp) := (rfs[i]?, rps[i]?) | throw s!"{where_}: run {o}'s reference has no field here"
+      let .func _ rnodes := rp | throw s!"{where_}: run {o}'s reference has no function piece here"
+      let (rcontent, rown, _) ← navigate s!"{where_} in run {o}'s reference" (← body? where_ rf) rnodes addr
+      unless rown == some o do throw s!"{where_}: run {o}'s reference did not lower this side itself"
+      unless (← renderSeq (maskBranches content)) == (← renderSeq (maskBranches rcontent)) do
+        throw s!"{where_}: differs from run {o}'s reference"
+      checkStmts refs at_ i addr content nested
+    side t tp.1 tp.2 true
+    match e, ep with
+    | some e, some ep => side e ep.1 ep.2 false
+    | none, none => pure ()
+    | _, _ => throw s!"{at_}: statement conditional {j}: provenance and body disagree on the else-side"
+
+/-- Check the fields `fs` with provenance `ps` against the references. `scope` is the run
+owning these fields: the primary run at the top level, a side's owner inside it. Every
+piece here must belong to `scope`. -/
 partial def checkFields (refs : Refs) (scope : Nat) (where_ : String) (fs : List Text.ModuleField)
     (ps : List Piece) : Except String Unit := do
   unless fs.length == ps.length do
@@ -117,26 +187,41 @@ partial def checkFields (refs : Refs) (scope : Nat) (where_ : String) (fs : List
       match rfs[i]?, rps[i]? with
       | some rf, some rp => pure (rf, rp)
       | _, _ => throw s!"{at_}: run {r}'s reference has no field here"
+    let scopeOnly (r : Nat) : Except String Unit :=
+      unless r == scope do
+        throw s!"{at_}: attributed to run {r} inside a scope owned by run {scope}"
     match p with
     | .hole => throw s!"{at_}: a hole in the combined output"
     | .leaf r =>
+      scopeOnly r
+      if f matches .moduleIf .. then
+        throw s!"{at_}: a leaf cannot cover a conditional; its sides need their own owners"
+      if let .func _ _ _ b _ _ := f then
+        unless (levelNodes b).isEmpty do
+          throw s!"{at_}: a leaf cannot cover a function holding statement conditionals"
       let (rf, rp) ← refField r
-      unless rp == .leaf r do throw s!"{at_}: run {r}'s reference did not lower this piece itself"
+      unless rp matches .leaf _ do throw s!"{at_}: run {r}'s reference did not lower this piece itself"
+      if let .leaf rr := rp then
+        unless rr == r do throw s!"{at_}: run {r}'s reference attributes this piece to run {rr}"
       unless (← render f) == (← render rf) do throw s!"{at_}: differs from run {r}'s reference"
     | .cond tp ep =>
       let .moduleIf c t e := f | throw s!"{at_}: provenance says a conditional, the field is not one"
-      -- The conditional's own node belongs to the scope's run.
+      -- The conditional's own node belongs to this scope's run.
       let (rf, rp) ← refField scope
       let .moduleIf rc _ re := rf | throw s!"{at_}: run {scope}'s reference has no conditional here"
       unless rp matches .cond .. do throw s!"{at_}: run {scope}'s reference has no conditional piece here"
       unless (← render (.moduleIf c [] (e.map fun _ => []))) == (← render (.moduleIf rc [] (re.map fun _ => []))) do
         throw s!"{at_}: the condition differs from run {scope}'s reference"
-      checkFields (descend refs i true) scope s!"{at_} then" t tp
+      let some tOwn := tp.1 | throw s!"{at_} then: a hole in the combined output"
+      checkFields (descend refs i true) tOwn s!"{at_} then" t tp.2
       match e, ep with
-      | some e, some ep => checkFields (descend refs i false) scope s!"{at_} else" e ep
+      | some e, some ep =>
+        let some eo := ep.1 | throw s!"{at_} else: a hole in the combined output"
+        checkFields (descend refs i false) eo s!"{at_} else" e ep.2
       | none, none => pure ()
-      | _, _ => throw s!"{at_}: provenance and field disagree on the else-branch"
-    | .func r owners =>
+      | _, _ => throw s!"{at_}: provenance and field disagree on the else-side"
+    | .func r nodes =>
+      scopeOnly r
       let b ← body? at_ f
       let (rf, rp) ← refField r
       let .func rr _ := rp | throw s!"{at_}: run {r}'s reference did not lower this function itself"
@@ -146,32 +231,8 @@ partial def checkFields (refs : Refs) (scope : Nat) (where_ : String) (fs : List
         | .func id ty ls _ ex pr => .func id ty ls (maskBranches bb) ex pr
         | g => g
       unless (← render (mask f b)) == (← render (mask rf rb)) do
-        throw s!"{at_}: the code outside the statement branches differs from run {r}'s reference"
-      let nodes := ifAnnotations b
-      unless nodes.length == owners.length do
-        throw s!"{at_}: {nodes.length} statement conditionals but {owners.length} owner entries"
-      for (((tb, eb), (tOwn, eo)), j) in (nodes.zip owners).zipIdx do
-        let side (content : List TInstr) (o : Option Nat) (isThen : Bool) : Except String Unit := do
-          let some o := o | throw s!"{at_} conditional {j}: a hole in the combined output"
-          let (of, op) ← refField o
-          let .func _ oowners := op | throw s!"{at_} conditional {j}: run {o}'s reference has no function piece"
-          let ob ← body? at_ of
-          let onodes := ifAnnotations ob
-          match onodes[j]?, oowners[j]? with
-          | some (ot, oe), some (oto, oeo) =>
-            let (ocontent, oown) ← if isThen then pure (ot, oto) else match oe, oeo with
-              | some oe, some oeo => pure (oe, oeo)
-              | _, _ => throw s!"{at_} conditional {j}: run {o}'s reference has no else-branch"
-            unless oown == some o do
-              throw s!"{at_} conditional {j}: run {o}'s reference did not lower this branch itself"
-            unless (← renderBranch content) == (← renderBranch ocontent) do
-              throw s!"{at_} conditional {j}: differs from run {o}'s reference"
-          | _, _ => throw s!"{at_} conditional {j}: run {o}'s reference has no such conditional"
-        side tb tOwn true
-        match eb, eo with
-        | some eb, some eo => side eb eo false
-        | none, none => pure ()
-        | _, _ => throw s!"{at_} conditional {j}: provenance and body disagree on the else-branch"
+        throw s!"{at_}: the code outside the statement conditionals differs from run {r}'s reference"
+      checkStmts refs at_ i [] b nodes
 
 /-- **Owner-run parity**: the combined fields `fs` (provenance `ps`) against the references
 (`refs r`: run `r`'s fields and provenance), the top level owned by run `0`. -/
