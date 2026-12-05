@@ -579,8 +579,10 @@ probe(selected)
             'stock', None, 'ordinary', 3),
         'empty_cell_native_operand_error_first': (cell_call + 'selected = 17\nselected = CellType(missing)\n',
             'stock', None, 'ordinary', 0),
-        'empty_cell_literal_none_outside_compiler': (cell_call + 'selected = CellType(None)\n',
+        'empty_cell_literal_none_outside_compiler': (cell_call + 'CellType(None)\n',
             'stock', 'callOperand', 'compile', 0),
+        'empty_cell_bound_literal_none_still_refused': (cell_call + 'selected = 17\nselected = CellType(None)\n',
+            'stock', 'unsupportedPreparedCall', 'ordinary', 0),
         'empty_cell_nonempty_refused': (cell_call + 'payload = None\nselected = 17\nselected = CellType(payload)\n',
             'stock', 'unsupportedPreparedCall', 'ordinary', 0),
         'empty_cell_operand_effect_before_refusal': (cell_call + 'selected = 17\ndef swap():\n'
@@ -664,7 +666,8 @@ probe(selected)
                     assert result['bindings']['selected'] == 17, row
                 if label in ('native_positional_effect_before_refusal', 'traceback_positional_effect_before_refusal'):
                     assert result['bindings']['marker'] == 7 and result['bindings']['selected'] == 4, row
-                if label in ('empty_cell_nonempty_refused', 'empty_cell_operand_effect_before_refusal'):
+                if label in ('empty_cell_nonempty_refused', 'empty_cell_bound_literal_none_still_refused',
+                             'empty_cell_operand_effect_before_refusal'):
                     assert result['bindings']['selected'] == 17, row
                 if label == 'empty_cell_operand_effect_before_refusal':
                     assert result['bindings']['CellType'] == 4 and result['bindings']['marker'] == 7, row

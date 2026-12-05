@@ -473,7 +473,10 @@ def lowerInstructions {scope : Scope} (tree : Source.ScopeTree) (next : Nat) (ac
     let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.assertVarNames receiver needle :: instructions, blocks)
   | .call target name _ operands :: rest => do
-    let some arguments := operands.mapM callOperand? | throw .callOperand
+    let lowered : Option (List Core.Module.Functions.Operand) := match target, operands with
+      | .store _ _, [.none_] => some [.literal .none]
+      | _, _ => operands.mapM callOperand?
+    let some arguments := lowered | throw .callOperand
     let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.call (destination target) name arguments :: instructions, blocks)
   | .callTupleIdentity target name _ test :: rest => do

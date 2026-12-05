@@ -68,12 +68,20 @@ heap as the callback path.
 
 A flat factory assignment accepts the live descriptor of a function
 published or bound as a factory result in this run. It takes up to three
-exact positional integers in declaration order. Its checked body
+exact positional integers in declaration order, or one exact `None`.
+The singleton `None` case is restricted to the checked factory-result path;
+it does not enter tuple, class or float result adapters. Its checked body
 returns a closure created in a private local, either directly or through
 at most two local wrapper calls. The runner reads the live callee and
 evaluates the arguments before invoking it. A successful closure result
 writes the module destination and records the exact descriptor and
-reached heap. Its captures keep the original cell identities.
+reached heap. Its captures keep the original cell identities; a parameter
+bound to `None` is initialized, not an unbound slot. The
+`invokeFlatCall_noneFactory` theorem identifies the selected Ordinary
+invocation, and the refusal theorem excludes non-factory rows. The source
+compiler transports literal `None` only as the sole operand of a flat bound
+call. It does not add it to discarded, assertion, mixed or nested literal
+argument forms; the resolved value still uses the call's existing checks.
 
 A checked closure return can construct a flat tuple from exact integer,
 Boolean and `None` literals and reads of local, captured or live global
@@ -155,10 +163,19 @@ factory path for the lambda input.
 | Rank | Pinned shapes | Whole-input outcome and remaining prerequisites |
 | ---: | --- | --- |
 | 1 | `mixed-freevars-and-cellvars.py` and `lambda4.py` each assign the result of a three-integer factory, then call that saved result with three integers to obtain a second closure. | The empty reference raises the missing-helper `NameError` after both writes. Builtin and preamble references finish normally. The named-definition row uses closure multiplication and a final call through a live global. The lambda row lowers three nested function blocks and uses a zero-argument escaped call inside the equality helper. |
-| 2 | `lambda1.py`, `lambda2.py` and `lambda3.py` construct factories with lambdas. | Both supplied references finish normally. The empty reference reaches the missing helper after binding the resulting closures. The first uses a fixed nested lambda chain. The second uses a checked final call to a lexical lambda and forwards its captured cell. The third needs module call lowering for literal `None` and a seeded factory argument profile that binds it. |
+| 2 | `lambda1.py`, `lambda2.py` and `lambda3.py` construct factories with lambdas. | Both supplied profiles finish normally. The empty profile reaches the missing helper after binding the resulting closures. The first uses a fixed nested lambda chain. The second uses a checked final call to a lexical lambda and forwards its captured cell. The third binds one exact `None` through the checked factory adapter and reads `global_x` live in the returned function. |
 | 3 | `nesting-plus-free-ref-to-global.py` assigns a declared global in an outer factory. | The checked writes reach the one module namespace from both factory calls. The byte-exact pin completes in both supplied helper placements, and the empty reference reaches the missing helper after the writes. |
 | 4 | `testfunctions8.py` compares named call results in assertions. `testscope1.py` immediately calls a returned closure inside an assertion. | Both complete normally in every reference. They need checked call results as comparison operands. The first also uses a standalone Boolean assignment in the seeded namespace. The second needs a call-result callee and the assertion-message evaluation rule. |
 | 5 | `testfunctions11.py` omits two trailing literal positional defaults after six supplied values. | All references finish normally. It needs a saved-default positional binder, a conjunctive assertion, and a seeded ordinary discard with the completed argument list. Larger default and unpacking rows also require tuple, mapping or exception semantics. |
+
+The byte-exact `original/lambda-py/python-reference/scope/lambda3.py` pin
+(SHA-256 `09f22efd6315699efa72133e67a35340cb7385c2d8b99dbc665400ba6d65dc37`)
+previously refused during lowering at line 3, `inc = f3(None)` (`callOperand`).
+Both legacy Seeded helper placements now finish normally. Ordinary without
+helpers and Seeded with an empty namespace bind `inc` and then raise
+`NameError` for `___assertEqual`. This changes standard replay coverage
+without implicitly provisioning stock `types` for the class fixtures.
+Use `python3.13 -IB scripts/check-python-none-factory.py <corpus> <output>`.
 
 ### Flat tuple module values
 
