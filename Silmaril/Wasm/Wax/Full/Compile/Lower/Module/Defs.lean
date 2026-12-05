@@ -372,18 +372,27 @@ def importSig (d : ImportDecl) : List (String × FuncType) := match d.kind with
   | .func none (some sg) _ => [(d.id.desc, sg)]
   | _ => []
 
+/-- Whether a module declares `#![feature = "custom-descriptors"]` (`apply_declared_features`). -/
+def declaresCustomDescriptors (m : Module Loc) : Bool :=
+  m.any fun f => match f.desc with
+    | .moduleAnnotation attrs => attrs.any fun a =>
+        a.name == "feature" && (stringValue? a.value).any (fun r => r.toOption == some "custom-descriptors")
+    | _ => false
+
+/-- Whether custom descriptors are enabled: `-X custom-descriptors`, or declared by the
+module. -/
+def customDescriptorsOn (m : Module Loc) (opts : ModuleOptions) : Bool :=
+  declaresCustomDescriptors m ||
+    ((opts.features.reverse.find? (·.1 == .customDescriptors)).map (·.2)).getD false
+
 /-- `module_`: elaborate and lower a whole module. -/
 def lowerModule (m : Module Loc) (opts : ModuleOptions := {}) : Except String Text.Module := do
   let m ← expandSplices m
   Check.checkModule m
   let (types, env0) ← collectEnv m
-  -- `-X custom-descriptors`, or a module that declares it (`apply_declared_features`).
-  let declared := m.any fun f => match f.desc with
-    | .moduleAnnotation attrs => attrs.any fun a =>
-        a.name == "feature" && (stringValue? a.value).any (fun r => r.toOption == some "custom-descriptors")
-    | _ => false
+  let declared := declaresCustomDescriptors m
   let cli := (opts.features.reverse.find? (·.1 == .customDescriptors)).map (·.2)
-  let cd := declared || cli.getD false
+  let cd := customDescriptorsOn m opts
   Check.checkFeatures m declared (cli == some false) cd
   let cfg := configWith (funcRefsOf m) cd
   -- The gc lowering reads the element-segment names and the `describes` clauses.

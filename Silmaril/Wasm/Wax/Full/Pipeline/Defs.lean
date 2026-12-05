@@ -5,6 +5,7 @@ public import Silmaril.Wasm.Wax.Full.Compile.Lower.Module.Defs
 public import Silmaril.Wasm.Wax.Full.Compile.Text.Resolve.Module.Defs
 public import Silmaril.Wasm.Wax.Full.Compile.Wat.Module.Defs
 public import Silmaril.Wasm.Wax.Full.Compile.Binary.Module.Defs
+public import Silmaril.Wasm.Wax.Full.Compile.Validate.Module.Defs
 
 @[expose] public section
 
@@ -16,7 +17,10 @@ composition of the full layer's stages:
 1. `frontEnd`: parse, then specialize under `-D` (#7751, #7763).
 2. `Lower.lowerModule`: elaborate with the registered lanes and lower to the text module
    (#7730, T6/T8).
-3. `Resolve.module_`: resolve to the binary `Output` (#7744, T3).
+3. `Resolve.module_`: resolve to the binary `Output` (#7744, T3), then validate its
+   payload with the target validator (`Validate.checkModule`, T5) before anything is
+   written: an invalid module is `Error.invalid`, and one the validator does not cover
+   is unsupported (owner `T5`).
 4. `Binary.outputBytes`: the binary (T2). Alternatively `Wat.renderModule`: WAT (#7744, T4).
 
 A decompiler's tree (`Module DecompInfo`) enters at step 2 through `compileDecomp`, after
@@ -42,6 +46,9 @@ inductive Error where
   | typing (message : String)
   /-- Not implemented yet: the owning lane or module field, and the message. -/
   | unsupported (owner : String) (message : String)
+  /-- The target validator (T5, `Validate.checkModule`) rejects the emitted module:
+  a lowering bug, never emitted. -/
+  | invalid (message : String)
   | resolve (message : String)
   | encode (message : String)
   deriving Repr, Inhabited
@@ -71,6 +78,7 @@ def classify (message : String) : Error :=
 def Error.message : Error → String
   | .parse e => s!"{e.loc.start}-{e.loc.stop}: {e.message}"
   | .specialize m | .typing m | .resolve m | .encode m => m
+  | .invalid m => s!"invalid output: {m}"
   | .unsupported o m => s!"unsupported ({o}): {m}"
 
 /-- The language options as the stages read them. -/
@@ -94,10 +102,22 @@ def conditionalInBinary : Error → Error
     else .unsupported "module" m
   | e => e
 
-/-- Steps 2–3 on a parsed module. -/
+/-- The target validator on the resolved payload (`Validate.checkModule`, T5), before
+any bytes are written: an invalid module is an `invalid` error, and a module the
+validator does not cover is unsupported (owner `T5`), so nothing unvalidated is
+emitted. -/
+def validate (cd : Bool) (out : Output) : Except Error Unit :=
+  match Validate.checkModule out.payload cd with
+  | .ok => .ok ()
+  | .invalid msg => .error (.invalid msg)
+  | .outOfScope msg => .error (.unsupported "T5" s!"not validated: {msg}")
+
+/-- Steps 2–3 on a parsed module, validated. -/
 def toOutput (o : Options) (m : Module Loc) : Except Error Output := do
   let t ← (Lower.lowerModule m (moduleOptions o)).mapError (conditionalInBinary ∘ classify)
-  (Resolve.module_ (resolveOptions o) t).mapError .resolve
+  let out ← (Resolve.module_ (resolveOptions o) t).mapError .resolve
+  validate (Lower.customDescriptorsOn m (moduleOptions o)) out
+  return out
 
 /-- Steps 2 and 4 (WAT) on a parsed module. -/
 def toWat (o : Options) (mode : Wat.Mode) (m : Module Loc) : Except Error String := do

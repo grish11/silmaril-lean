@@ -46,6 +46,18 @@ def run (src : String) : String :=
   | .error (.typing _) => true
   | _ => false
 
+-- The output is validated before it is written (`Validate.checkModule`, T5): exact
+-- references validate with custom descriptors enabled, and are invalid without them.
+def exactSrc : String := "type ft = fn(i32) -> i32;\nimport \"env\" { fn g: !ft; }\nfn rg() -> &!ft { g; }\n"
+def cdOpts : Options := { features := [(.customDescriptors, true)] }
+#guard match frontEndString cdOpts exactSrc with
+  | .ok m => match toOutput cdOpts m with
+    | .ok out => (validate true out).toOption.isSome && match validate false out with
+      | .error (.invalid _) => true
+      | _ => false
+    | .error _ => false
+  | .error _ => false
+
 -- A syntax error is reported by the front end.
 #guard match compile {} "fn f( {".toUTF8 with
   | .error (.parse _) => true

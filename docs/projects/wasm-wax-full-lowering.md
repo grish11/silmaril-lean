@@ -404,7 +404,7 @@ Conventions of the text contract, as T3 (#7744) relies on them:
 reference command line:
 
 ```
-frontEnd (#7751, #7763) → Lower.lowerModule (#7730) → Resolve.module_ (#7744) → Binary.outputBytes
+frontEnd (#7751, #7763) → Lower.lowerModule (#7730) → Resolve.module_ (#7744) → Validate.checkModule (T5) → Binary.outputBytes
                                                      ↘ Wat.renderModule .plain (#7744)
 ```
 
@@ -414,6 +414,9 @@ frontEnd (#7751, #7763) → Lower.lowerModule (#7730) → Resolve.module_ (#7744
 - Errors are structured:
   - `parse`, `specialize` and `typing` are rejections;
   - `unsupported (owner)` is a construct a lane or module field does not implement yet;
+  - `invalid` is the target validator's rejection of an emitted payload, a lowering
+    bug; the validator runs before any bytes are written, and a payload it does not
+    cover is `unsupported (T5)`;
   - `resolve` and `encode` are failures of the later stages.
 - The driver prints `unsupported (OWNER): …` or `error: …`. Only the former matches
   the candidate's `--unsupported '^unsupported'`.
@@ -430,10 +433,10 @@ python3 -I tests/wax-full/harness.py candidate --compiler .lake/build/bin/wax-fu
 
 | | cases |
 | --- | --- |
-| tested (in profile) | 403 |
-| agree with the reference on every check | 382 |
+| tested (in profile) | 405 |
+| agree with the reference on every check | 384 |
 | expected failures, listed with reasons in `tests/wax-full/xfail/wax-full-lean.txt` | 21 |
-| unsupported, never counted as passing | 7 |
+| unsupported, never counted as passing | 5 |
 
 The 21 expected failures are all `wat` checks of cases whose `family.toml` declares a
 WAT limit: the reference's own WAT fails the same reassembly check. In 19 of them the
@@ -446,14 +449,14 @@ recorded.
 
 The unsupported cases by owner:
 - **`br_table`, `dispatch` and `match`, 5:** #7921.
-- **Continuation ascriptions (handlers), 2.**
 
 Unresolved conditionals (`#[if]` that `-D` leaves open) are not lowered yet. For binary
 output the reference always rejects them (`Conditional_in_binary`, after typing every
 configuration), so the pipeline gives that rejection. As WAT they are reported as
 unsupported.
 
-No case is accepted that the reference rejects, and no emitted binary fails validation.
+No case is accepted that the reference rejects. Every binary the run emits passes the
+target validator, and none is out of its scope.
 The runs that exposed such cases led to:
 - `Lower.Check`;
 - the custom-descriptors gate;
