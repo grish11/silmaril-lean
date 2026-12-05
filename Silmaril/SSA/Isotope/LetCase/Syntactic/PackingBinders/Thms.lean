@@ -19,6 +19,9 @@ extension (`repack_ext`). `bsubst_substAll` and `substAll_congr` then match the
 body's packing with the lifted packing.
 
 - `packLet₁`: the `let₁` step, discharging `Task.packLet₁`.
+- `packCase`: the `case` step, discharging `Task.packCase`. After the native
+  inverse distributor, each branch is the `let₁` situation under the scrutinee
+  binder (`case_repack`, `branch_pack`, `bindCase`).
 -/
 
 public section
@@ -79,5 +82,74 @@ theorem packLet₁ : Task.packLet₁ (τ := τ) (Φ := Φ) pe := by
       have h₂ := ext_bound_succ pe hx hv .bv .bv (boundLookupTm_hasType pe β j)
       rw [bsubst_bv_one] at h₂
       exact h₁.trans h₂
+
+/-- A branch body at the repacked environment `assoc (pair x₂ x₀)`, under the
+scrutinee binder, is the lifted packing of the branch. -/
+theorem branch_pack {ν : Type} [DecidableEq ν] {Γ : Ctx ν τ} {n : Nat} {β : BoundCtx τ n}
+    {l : Tm ν Φ (n + 1)} {S A C : τ} (hl : HasType Φ Γ (β.snoc A) l C) :
+    LocallyNameless.Equiv pe (Ctx.nil : Ctx Empty τ)
+      (((BoundCtx.nil.snoc (envObj M Γ β).obj.ty).snoc S).snoc A)
+      (Tm.bsubst (fun _ => (.let₂ (.pair (.bv 2) (.bv 0))
+        (.let₂ (.bv 1) (.pair (.bv 1) (.pair (.bv 0) (.bv 2)))) : Tm Empty Φ 3)) (pack Γ l))
+      (Tm.underBinder (substAll (fun x => Tm.lift (freeVarTm Γ x)) (Tm.upSub boundVarTm) l)) C := by
+  rw [pack, PackingProofs.bsubst_substAll, Tm.underBinder, PackingProofs.rename_substAll]
+  let β₃ := ((BoundCtx.nil.snoc (envObj M Γ β).obj.ty).snoc S).snoc A
+  have hx : HasType Φ (Ctx.nil : Ctx Empty τ) β₃ (.bv 2) (envObj M Γ β).obj.ty := .bv (ι := 2)
+  have hv : HasType Φ (Ctx.nil : Ctx Empty τ) β₃ (.bv 0) A := .bv
+  have hQ : HasType Φ (Ctx.nil : Ctx Empty τ) β₃ (repackBvTm (Φ := Φ) (n := 2) 2)
+      (envObj M Γ (β.snoc A)).obj.ty :=
+    .let₂ (.pair hx hv) (.let₂ (.bv (ι := 1)) (.pair (.bv (ι := 1)) (.pair .bv (.bv (ι := 2)))))
+  have hpQ : LocallyNameless.Pure pe (repackBvTm (Φ := Φ) (n := 2) 2) :=
+    .let₂ (.pair .bv .bv) (.let₂ .bv (.pair .bv (.pair .bv .bv)))
+  have hE := extTm_hasType hx hv
+  have hpE := extTm_pure pe (X := (.bv 2 : Tm Empty Φ 3)) (V := .bv 0) .bv .bv
+  have hrep := repackBv_ext pe (Φ := Φ) (β := β₃) 2 (C := (ctxObj M Γ).obj.ty)
+    (D := (boundObj M β).obj.ty) (A := A) rfl rfl
+  refine PackingProofs.substAll_congr pe hl (fun {x B'} h => ?_) (fun i => ?_)
+  · have h₁ := bsubst_one_congr pe hQ hE hpQ hpE hrep (freeVarTm_hasType pe (β.snoc A) h)
+    have h₂ := ext_free pe hx hv .bv .bv (ctxPathTm_hasType pe h)
+    rw [bsubst_bv_two] at h₂
+    exact h₁.trans h₂
+  · refine Fin.cases ?_ (fun j => ?_) i
+    · have h₁ := bsubst_one_congr pe hQ hE hpQ hpE hrep (boundVarTm_hasType pe Γ (β.snoc A) 0)
+      exact h₁.trans (ext_bound_zero pe hx hv .bv .bv)
+    · have h₁ := bsubst_one_congr pe hQ hE hpQ hpE hrep (boundVarTm_hasType pe Γ (β.snoc A) j.succ)
+      have h₂ := ext_bound_succ pe hx hv .bv .bv (boundLookupTm_hasType pe β j)
+      rw [bsubst_bv_two] at h₂
+      exact h₁.trans h₂
+
+/-- **The `case` step of the packing induction.** -/
+theorem packCase : Task.packCase (τ := τ) (Φ := Φ) pe := by
+  unfold Task.packCase
+  intro ν _ Γ n β e l r A B C he hl hr ihe ihl ihr
+  rw [denote_case, ihe, ihl, ihr]
+  have hα : ∀ X : τ, (valueInclusion pe).map (LetIter.Semantics.Categorical.envSnocIso M Γ β X).hom =
+      (α_ (ctxObj M Γ).obj (boundObj M β).obj (nativeObj pe X).obj).hom :=
+    fun X => (associator_comparison pe _ _ _).symm
+  rw [hα A, hα B]
+  have hpe := pack_hasType pe he.toHasType
+  have hpl := pack_hasType pe hl.toHasType
+  have hpr := pack_hasType pe hr.toHasType
+  have hXl : HasType Φ (Ctx.nil : Ctx Empty τ) (.snoc .nil ((envObj M Γ β) ⊗ nativeObj pe A).obj.ty)
+      (.let₁ assocTm (Tm.underBinder (pack Γ l))) C :=
+    .let₁ assocTm_hasType (HasType.underBinder hpl)
+  have hXr : HasType Φ (Ctx.nil : Ctx Empty τ) (.snoc .nil ((envObj M Γ β) ⊗ nativeObj pe B).obj.ty)
+      (.let₁ assocTm (Tm.underBinder (pack Γ r))) C :=
+    .let₁ assocTm_hasType (HasType.underBinder hpr)
+  refine (bind_mk pe (R := envObj M Γ β) (A := nativeObj pe (coprod A B)) (B := nativeObj pe C)
+    ⟨pack Γ e, hpe⟩ ⟨_, .let₁ distInvTm_hasType (HasType.underBinder (descTm_hasType hXl hXr))⟩).trans ?_
+  apply Quotient.sound
+  apply Refinement.equiv
+  have hL := PackingProofs.substAll_hasType hl.toHasType
+    (δ := ((BoundCtx.nil.snoc (envObj M Γ β).obj.ty).snoc A))
+    (fun h => (freeVarTm_hasType pe β h).lift) (PackingProofs.upSub_hasType (boundVarTm_hasType pe Γ β) A)
+  have hR := PackingProofs.substAll_hasType hr.toHasType
+    (δ := ((BoundCtx.nil.snoc (envObj M Γ β).obj.ty).snoc B))
+    (fun h => (freeVarTm_hasType pe β h).lift) (PackingProofs.upSub_hasType (boundVarTm_hasType pe Γ β) B)
+  have bc := LocallyNameless.Equiv.ax (pureEff := pe) (.sequencing (.bindCase _ _ _))
+    (.case hpe hL hR) (.let₁ hpe (.case .bv (HasType.underBinder hL) (HasType.underBinder hR)))
+  refine (LocallyNameless.Equiv.let₁ (.refl hpe) ((case_repack pe hpl hpr).trans
+    (LocallyNameless.Equiv.case (.refl .bv) (branch_pack pe hl.toHasType)
+      (branch_pack pe hr.toHasType)))).trans bc.symm
 
 end Silmaril.Isotope.LetCase.Syntactic

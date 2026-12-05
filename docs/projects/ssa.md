@@ -3178,10 +3178,11 @@ The continuation cannot jump back to its own label.
          path `j + 1` is the old path `j` at `x` (`ext_free`, `ext_bound_zero`,
          `ext_bound_succ`);
        - the reassociated pair given to a `let₁` body is that extension
-         (`repack_ext`), so `Task.packLet₁` holds (`packLet₁`).
-       Still needed for unconditional `TypingCoherent`: `Task.packCase` (each
-       branch is the `let₁` situation under the scrutinee binder) and
-       `Task.packLet₂`. The `envPairHom` repacking is the iterated extension
+         (`repack_ext`), so `Task.packLet₁` holds (`packLet₁`);
+       - after the native inverse distributor, each `case` branch is the `let₁`
+         situation under the scrutinee binder (`case_repack`, `branch_pack`,
+         `bindCase`), so `Task.packCase` holds (`packCase`).
+       Still needed for unconditional `TypingCoherent`: `Task.packLet₂`. The `envPairHom` repacking is the iterated extension
        `ext (ext x (fst p)) (snd p)`, so the target is
        `let₂ p (…) ~ bsubst [fst p, snd p]` by surjective pairing.
        Reflection is a separate statement, not a consequence of coherence: the
