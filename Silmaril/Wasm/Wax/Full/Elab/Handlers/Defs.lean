@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Wasm.Wax.Full.Elab.Body.Defs
+public import Silmaril.Wasm.Wax.Full.Elab.Lane.Defs
 
 @[expose] public section
 
@@ -94,12 +94,23 @@ structure Env where
   When it is absent, the lane decides only what `refSub` below decides and reports the
   rest as a gc-lane gap. -/
   sharedRefSub : Option (RefType → RefType → Bool) := none
+  /-- The dispatcher's `RefOps.sub` (lane interface v2), asked first when present. -/
+  refsSub : Option (Loc → IValType → IValType → ElabM (Option Bool)) := none
   deriving Inhabited
 
-/-- The dispatcher's callbacks. -/
-structure Hooks where
-  /-- Elaborate a sub-instruction with the full dispatcher. -/
-  instr : Instr Loc → ElabM TypedInstr
+/-- The tag and continuation-type tables, read from the module environment: each tag's
+signature as written, and each declared `type k = cont ft;` with the function type of `ft`
+(`lookup_cont_inner`, `lookup_func_type`). -/
+def Env.ofModule (m : ModuleEnv) (customDescriptors : Bool := false)
+    (sharedRefSub : Option (RefType → RefType → Bool) := none) : Env where
+  tags := m.tags.map fun (n, ft) => (n, ⟨ft.params.map (·.desc.2), ft.results⟩)
+  conts := m.types.filterMap fun (n, st) => match st.typ with
+    | .cont f => match m.types.lookup f.desc with
+      | some ⟨.func ft, _, _, _, _⟩ => some (n, ⟨f.desc, ⟨ft.params.map (·.desc.2), ft.results⟩⟩)
+      | _ => none
+    | _ => none
+  customDescriptors
+  sharedRefSub
 
 /-! ## Types -/
 
@@ -170,7 +181,10 @@ def resolveAll (loc : Loc) (ts : List ValType) : ElabM (Array IValType) :=
 /-- `val_subtype` on resolved value types. -/
 def valSub (env : Env) (loc : Loc) (a b : IValType) : ElabM Bool :=
   match a.typ, b.typ with
-  | .ref ra, .ref rb => match env.sharedRefSub, refSub (isCont env) ra rb with
+  | .ref ra, .ref rb => do
+    if let some q := env.refsSub then
+      if let some r ← q loc a b then return r
+    match env.sharedRefSub, refSub (isCont env) ra rb with
     | some f, _ => pure (f ra rb)
     | none, some r => pure r
     | none, none => fail loc s!"subtyping `{showVal a.typ} ≤ {showVal b.typ}` between declared types is not elaborated yet (gc lane)"
@@ -204,57 +218,35 @@ def nullableRef (x : Ident) : IValType := ⟨.ref ⟨true, .type_ x⟩, none⟩
 def exnRef : IValType := ⟨.ref ⟨false, .exn⟩, none⟩
 def nullExnRef : IValType := ⟨.ref ⟨true, .exn⟩, none⟩
 
-/-! ## Labels and blocks (on the control lane's `LabelInfo` and `reachable`) -/
+/-! ## Labels and blocks (lane interface v2: `Elab.withLabel`, `findLabel`, `seqWith`) -/
 
-/-- Run `k` with `label` in scope, branching to it with values of `types`. Also returns
-whether a branch took the label. -/
-def withLabel {α : Type} (label : Option Label) (types : Array IValType) (k : ElabM α) :
+/-- Run `k` with `label` in scope, branching to it with values of `types`; returns whether
+a branch took the label. -/
+def withDeclaredLabel {α : Type} (label : Option Label) (types : Array IValType) (k : ElabM α) :
     ElabM (α × Bool) := do
-  let cells ← freshAll types
-  modify fun s => { s with labels := ⟨label.map (·.desc), some cells, [], false⟩ :: s.labels }
-  let r ← k
-  let taken := match (← get).labels with
-    | i :: _ => i.taken
-    | [] => false
-  modify fun s => { s with labels := s.labels.tail }
-  return (r, taken)
-
-/-- The innermost label named `l`, and its position. -/
-def findLabel (l : Label) : ElabM (Nat × LabelInfo) := do
-  let labels := (← get).labels
-  match labels.findIdx? (·.name == some l.desc) with
-  | some k => return (k, labels[k]!)
-  | none => fail l.loc s!"The label '{l.desc}' is not bound."
-
-def markTaken (k : Nat) (info : LabelInfo) : ElabM Unit :=
-  modify fun s => { s with labels := s.labels.set k { info with taken := true } }
+  let (r, info) ← Elab.withLabel (label.map (·.desc)) (some (← freshAll types)) k
+  return (r, info.taken)
 
 /-- `branch_target`: the declared types a branch to `l` carries; the label is marked
 taken. A label whose types are still being inferred cannot be read. -/
 def branchTarget (l : Label) : ElabM (Array IValType) := do
-  let (k, info) ← findLabel l
+  let k ← findLabel l
+  let info := (← get).labels[k]!
   let some cells := info.targets
     | fail l.loc s!"the type of label '{l.desc}' is still being inferred; annotate its block"
-  markTaken k info
+  modify fun s => { s with labels := s.labels.set k { info with taken := true } }
   cells.mapM fun c => do
     match ← getT c with
     | .valtype t => pure t
     | _ => fail l.loc s!"the type of label '{l.desc}' is not settled"
 
-/-- The body of a block entered with `params` on the stack that completes with `results`
-(upstream `block`), with the label pushed by the caller. As in the control lane, values
-are stacked only while the code is reachable, and an unreachable end is not checked.
-Returns whether the end is reachable. -/
-def elabSeqOpen (h : Hooks) (params : Array IValType) (body : List (Instr Loc)) :
-    ElabM (List TypedInstr × Array Cell × Bool) := withScope do
-  modify fun s => { s with reachable := true }
-  let mut stack ← freshAll params
-  let mut out := #[]
-  for i in body do
-    let i' ← h.instr i
-    out := out.push i'
-    if (← get).reachable then stack := stack ++ i'.info.cells
-  return (out.toList, stack, (← get).reachable)
+/-- A block body entered with `params` on the stack: the typed statements, the values at
+the end (the entry values first), and whether the end is reachable. -/
+def elabSeqOpen (h : Elab.Hooks) (params : Array IValType) (body : List (Instr Loc)) :
+    ElabM (List TypedInstr × Array Cell × Bool) := do
+  let entry ← freshAll params
+  let (out, stack, reach) ← h.elabSeq body
+  return (out, entry ++ stack, reach)
 
 /-- The values left at a block's end against its results. -/
 def checkStack (env : Env) (loc : Loc) (stack : Array Cell) (results : Array IValType)
@@ -265,23 +257,15 @@ def checkStack (env : Env) (loc : Loc) (stack : Array Cell) (results : Array IVa
   for (c, r) in stack.toList.zip results.toList do
     checkSub env loc c r
 
-def elabSeq (env : Env) (h : Hooks) (loc : Loc) (params results : Array IValType)
+/-- The body of a block that completes with `results` (upstream `block`), with the label
+pushed by the caller. As in the control lane, values are stacked only while the code is
+reachable, and an unreachable end is not checked. Returns whether the end is reachable. -/
+def elabSeq (env : Env) (h : Elab.Hooks) (loc : Loc) (params results : Array IValType)
     (body : List (Instr Loc)) (overflow : String := "This value remains on the stack.") :
     ElabM (List TypedInstr × Bool) := do
   let (out, stack, reach) ← elabSeqOpen h params body
   if reach then checkStack env loc stack results overflow
   return (out, reach)
-
-/-- Run `k` with `label` in scope while the block's result is inferred: branches and
-catches to it are collected (`LabelInfo.collected`). Returns the label's final state. -/
-def withInferredLabel {α : Type} (label : Option Label) (k : ElabM α) : ElabM (α × LabelInfo) := do
-  modify fun s => { s with labels := ⟨label.map (·.desc), none, [], false⟩ :: s.labels }
-  let r ← k
-  let info := match (← get).labels with
-    | i :: _ => i
-    | [] => ⟨none, none, [], false⟩
-  modify fun s => { s with labels := s.labels.tail }
-  return (r, info)
 
 def setReachable (b : Bool) : ElabM Unit := modify fun s => { s with reachable := b }
 
@@ -295,7 +279,8 @@ def exnPayload (env : Env) (t : Ident) : ElabM (List ValType) := do
 
 /-- One `catch` of a `try_table`: the values it delivers against its target label. -/
 def checkCatch (env : Env) (provided : Array IValType) (l : Label) : ElabM Unit := do
-  let (k, info) ← findLabel l
+  let k ← findLabel l
+  let info := (← get).labels[k]!
   let none := info.targets
     | checkDeclared (← branchTarget l)
   -- An inferring block collects the delivered values, as a branch to it does.
@@ -471,7 +456,7 @@ end Finish
 
 /-- The receiver forms of the resume family and `switch` (`type_cont_method_call`). The
 receiver is elaborated first and placed last. -/
-def elabContMethod (env : Env) (h : Hooks) (i : Instr Loc) (handlers : List OnClause)
+def elabContMethod (env : Env) (h : Elab.Hooks) (i : Instr Loc) (handlers : List OnClause)
     (recv : Instr Loc) (meth : Ident) (args : List (Instr Loc)) : ElabM TypedInstr := do
   let (tag, args) ← match meth.desc with
     | "switch" =>
@@ -487,9 +472,9 @@ def elabContMethod (env : Env) (h : Hooks) (i : Instr Loc) (handlers : List OnCl
       | [.mk (.call (.mk (.get t) _ _) payload) _ _] => pure (some t, payload)
       | _ => fail meth.loc "resume_throw raises a tag applied to its payload, e.g. c.resume_throw(exc(x))."
     | _ => pure (none, args)
-  let recv' ← h.instr recv
+  let recv' ← h.elabInstr recv
   let ct ← contOperandType env recv'
-  let args' ← args.mapM h.instr
+  let args' ← args.mapM h.elabInstr
   let ops := args' ++ [recv']
   match meth.desc, tag with
   | "resume", _ => finishResume env i.info i.hints ct handlers ops
@@ -499,15 +484,15 @@ def elabContMethod (env : Env) (h : Hooks) (i : Instr Loc) (handlers : List OnCl
   | _, _ => fail meth.loc s!"There is no continuation method '{meth.desc}'."
 
 /-- The `k::new(f)` and `k::bind(a, …, c)` constructors (`type_cont_construct_call`). -/
-def elabContConstruct (env : Env) (h : Hooks) (i : Instr Loc) (callee : Loc) (ns name : Ident)
+def elabContConstruct (env : Env) (h : Elab.Hooks) (i : Instr Loc) (callee : Loc) (ns name : Ident)
     (args : List (Instr Loc)) : ElabM TypedInstr := do
   match name.desc, args.reverse with
   | "bind", c :: revBound => do
-    let c' ← h.instr c
+    let c' ← h.elabInstr c
     let src ← contOperandType env c'
-    let bound' ← revBound.reverse.mapM h.instr
+    let bound' ← revBound.reverse.mapM h.elabInstr
     finishContBind env i.info i.hints src ns (bound' ++ [c'])
-  | "new", [f] => do finishContNew env i.info i.hints ns (← h.instr f)
+  | "new", [f] => do finishContNew env i.info i.hints ns (← h.elabInstr f)
   | "new", _ => fail callee s!"This instruction expects 1 operand(s) but {args.length} was/were provided."
   | "bind", [] => fail callee "This instruction expects 1 operand(s) but 0 was/were provided."
   | _, _ => fail callee s!"There is no '{ns.desc}::{name.desc}' intrinsic."
@@ -517,18 +502,18 @@ def resumeMethods : List String := ["resume", "resume_throw", "resume_throw_ref"
 
 /-- The handlers lane of the dispatcher: `some` for the instructions it owns, `none`
 otherwise. -/
-def elab? (env : Env) (h : Hooks) (i : Instr Loc) : Option (ElabM TypedInstr) :=
+def elab? (env : Env) (h : Elab.Hooks) (i : Instr Loc) : Option (ElabM TypedInstr) :=
   let loc := i.info
   let mk (d : InstrDesc Annot) (cells : Array Cell) : TypedInstr := .mk d ⟨cells, loc⟩ i.hints
   match i.desc with
   | .throw tag args => some do
-    let args' ← args.mapM h.instr
+    let args' ← args.mapM h.elabInstr
     let ps ← resolveAll tag.loc (← exnPayload env tag)
     checkOperands env tag.loc args' ps
     setReachable false
     return mk (.throw tag args') #[]
   | .throwRef v => some do
-    let v' ← h.instr v
+    let v' ← h.elabInstr v
     checkSub env v.info (← one v') nullExnRef
     setReachable false
     return mk (.throwRef v') #[]
@@ -537,13 +522,13 @@ def elab? (env : Env) (h : Hooks) (i : Instr Loc) : Option (ElabM TypedInstr) :=
     if typ.results.isEmpty then
       -- `trytable_inference`: the result joins the reachable fall-through and every
       -- branch to the label, as an unannotated `do` does (control lane).
-      let ((body, stack, reach), info) ← withInferredLabel label (elabSeqOpen h #[] blk.desc)
+      let ((body, stack, reach), info) ← Elab.withLabel (label.map (·.desc)) none (elabSeqOpen h #[] blk.desc)
       checkCatches env catches
-      let res ← joinExits loc ((if reach then [stack] else []) ++ info.collected)
+      let res ← joinExits h loc ((if reach then [stack] else []) ++ info.collected)
       setReachable (reach || info.taken)
       return mk (.tryTable label typ catches ⟨body, blk.loc⟩) res
     let rs ← resolveAll loc typ.results
-    let ((body, reach), taken) ← withLabel label rs (elabSeq env h blk.loc #[] rs blk.desc)
+    let ((body, reach), taken) ← withDeclaredLabel label rs (elabSeq env h blk.loc #[] rs blk.desc)
     checkCatches env catches
     setReachable (reach || taken)
     return mk (.tryTable label typ catches ⟨body, blk.loc⟩) (← freshAll rs)
@@ -551,7 +536,7 @@ def elab? (env : Env) (h : Hooks) (i : Instr Loc) : Option (ElabM TypedInstr) :=
     noParams loc typ
     if typ.results.isEmpty then
       -- `try_inference`: the body and every handler are exits of the try.
-      let (((body, catches', catchAll'), exits, out), info) ← withInferredLabel label do
+      let (((body, catches', catchAll'), exits, out), info) ← Elab.withLabel (label.map (·.desc)) none do
         let (body, stack, reach) ← elabSeqOpen h #[] blk.desc
         let mut exits : List (Array Cell) := if reach then [stack] else []
         let mut out := reach
@@ -569,21 +554,21 @@ def elab? (env : Env) (h : Hooks) (i : Instr Loc) : Option (ElabM TypedInstr) :=
           out := out || r
           catchAll' := some (⟨b', b.loc⟩ : Located (List TypedInstr))
         return ((body, catches'.toList, catchAll'), exits, out)
-      let res ← joinExits loc (exits ++ info.collected)
+      let res ← joinExits h loc (exits ++ info.collected)
       setReachable (out || info.taken)
       return mk (.try_ label typ ⟨body, blk.loc⟩ catches' catchAll') res
     let rs ← resolveAll loc typ.results
-    let ((body, reach), taken) ← withLabel label rs (elabSeq env h blk.loc #[] rs blk.desc)
+    let ((body, reach), taken) ← withDeclaredLabel label rs (elabSeq env h blk.loc #[] rs blk.desc)
     let mut out := reach || taken
     let mut catches' := #[]
     for (tag, b) in catches do
       let ps ← resolveAll tag.loc (← exnPayload env tag)
-      let ((b', r), t) ← withLabel label rs (elabSeq env h b.loc ps rs b.desc)
+      let ((b', r), t) ← withDeclaredLabel label rs (elabSeq env h b.loc ps rs b.desc)
       out := out || r || t
       catches' := catches'.push (tag, (⟨b', b.loc⟩ : Located (List TypedInstr)))
     let mut catchAll' := none
     if let some b := catchAll then
-      let ((b', r), t) ← withLabel label rs (elabSeq env h b.loc #[] rs b.desc)
+      let ((b', r), t) ← withDeclaredLabel label rs (elabSeq env h b.loc #[] rs b.desc)
       out := out || r || t
       catchAll' := some (⟨b', b.loc⟩ : Located (List TypedInstr))
     setReachable out
@@ -596,7 +581,7 @@ def elab? (env : Env) (h : Hooks) (i : Instr Loc) : Option (ElabM TypedInstr) :=
     let overflow := if typ.results.isEmpty then
         "not elaborated yet: inferring the result of a structured `try` (trycatch_inference); annotate it"
       else "This value remains on the stack."
-    let ((body, reach), taken) ← withLabel label rs (elabSeq env h blk.loc #[] rs blk.desc overflow)
+    let ((body, reach), taken) ← withDeclaredLabel label rs (elabSeq env h blk.loc #[] rs blk.desc overflow)
     let entries ← arms.mapM (armEntry env)
     -- The try's end is reached by the body's completion, a branch to its label, or the
     -- last arm's completion (each other arm completes into the next one's entry).
@@ -609,24 +594,24 @@ def elab? (env : Env) (h : Hooks) (i : Instr Loc) : Option (ElabM TypedInstr) :=
       let exits ← match entries[k + 1]? with
         | some e => resolveAll b.loc e
         | none => pure rs
-      let ((b', r), t) ← withLabel label rs (elabSeq env h b.loc params exits b.desc (if entries[k + 1]?.isNone then overflow else "This value remains on the stack."))
+      let ((b', r), t) ← withDeclaredLabel label rs (elabSeq env h b.loc params exits b.desc (if entries[k + 1]?.isNone then overflow else "This value remains on the stack."))
       out := out || t || (r && k + 1 == arms.length)
       arms' := arms'.push (TryCatchArm.mk tag ref entry ⟨b', b.loc⟩)
     setReachable out
     return mk (.tryCatch label typ ⟨body, blk.loc⟩ arms'.toList) (← freshAll rs)
   | .suspend tag args => some do
-    let args' ← args.mapM h.instr
+    let args' ← args.mapM h.elabInstr
     let ts ← tagSig env tag
     checkOperands env loc args' (← resolveAll tag.loc ts.params)
     return mk (.suspend tag args') (← freshAll (← resolveAll tag.loc ts.results))
-  | .contNew ct f => some do finishContNew env loc i.hints ct (← h.instr f)
-  | .contBind src dst args => some do finishContBind env loc i.hints src dst (← args.mapM h.instr)
-  | .resume ct hs args => some do finishResume env loc i.hints ct hs (← args.mapM h.instr)
+  | .contNew ct f => some do finishContNew env loc i.hints ct (← h.elabInstr f)
+  | .contBind src dst args => some do finishContBind env loc i.hints src dst (← args.mapM h.elabInstr)
+  | .resume ct hs args => some do finishResume env loc i.hints ct hs (← args.mapM h.elabInstr)
   | .resumeThrow ct tag hs args => some do
-    finishResumeThrow env loc i.hints ct tag hs (← args.mapM h.instr)
+    finishResumeThrow env loc i.hints ct tag hs (← args.mapM h.elabInstr)
   | .resumeThrowRef ct hs args => some do
-    finishResumeThrowRef env loc i.hints ct hs (← args.mapM h.instr)
-  | .switch ct tag args => some do finishSwitch env loc i.hints ct tag (← args.mapM h.instr)
+    finishResumeThrowRef env loc i.hints ct hs (← args.mapM h.elabInstr)
+  | .switch ct tag args => some do finishSwitch env loc i.hints ct tag (← args.mapM h.elabInstr)
   | .on inner hs => some do
     match inner.desc with
     | .call (.mk (.structGet recv meth) _ _) args =>
@@ -640,5 +625,20 @@ def elab? (env : Env) (h : Hooks) (i : Instr Loc) : Option (ElabM TypedInstr) :=
   | .call (.mk (.path ns name) cloc _) args =>
     if isCont env ns.desc then some (elabContConstruct env h i cloc ns name args) else none
   | _ => none
+
+/-- The handlers lane, reading tags and continuation types from `ModuleEnv`. The wiring
+passes the gc lane's `TypeTable.refSub` as `sharedRefSub`, and the `custom-descriptors`
+flag. -/
+def laneWith (sharedRefSub : Option (RefType → RefType → Bool) := none)
+    (customDescriptors : Bool := false) : ElabLane where
+  name := "handlers"
+  run h i := do
+    let env := { Env.ofModule (← read) customDescriptors sharedRefSub with
+      refsSub := some fun loc a b => do h.refs.sub loc (← fresh (.valtype a)) b }
+    match elab? env h i with
+    | some k => some <$> k
+    | none => pure none
+
+def lane : ElabLane := laneWith
 
 end Silmaril.Wasm.Wax.Full.Elab.Handlers

@@ -2,8 +2,10 @@ module
 
 import Silmaril.Wasm.Wax.Full.Elab.Handlers.Defs
 import Silmaril.Wasm.Wax.Full.Compile.Lower.Handlers.Defs
+import Silmaril.Wasm.Wax.Full.Compile.Lower.Registry.Defs
 meta import Silmaril.Wasm.Wax.Full.Elab.Handlers.Defs
 meta import Silmaril.Wasm.Wax.Full.Compile.Lower.Handlers.Defs
+meta import Silmaril.Wasm.Wax.Full.Compile.Lower.Registry.Defs
 
 /-! # Tests of the handlers lane, end to end
 
@@ -13,11 +15,11 @@ fixture is `tests/wax-full/handlers/handlers.wax`, and `tests/wax-full/handlers/
 regenerates `handlers.wat` with `wax` v0.3.0 (`--validate -f wat --unfold`). Each
 `golden` string below is that file's text for one function, indentation removed.
 
-The lane is tested on its own. Other lanes are not wired in yet, so `dispatch` is a
-local dispatcher: the handlers lane first, then a stub for an annotated `do` block (the
-control lane's), then the parent dispatcher `Elab.elabInstr` for the numeric and locals
-lanes. The parent dispatcher recurses into itself, so a handler construct nested under a
-numeric or locals construct is not reachable from these tests.
+The tests run on the shared dispatcher: `Elab.elabFuncWith` and `Lower.lowerFuncWith`,
+with `Handlers.lane` registered in front of the published lanes (`Elab.lanes`,
+`Lower.lanes`: control and calls). So `do` blocks, `br` and block-result inference are
+the control lane's, and handler constructs nest under any construct the dispatcher
+recurses through.
 
 The rejected bodies are the 25 bodies of `tests/wax-full/handlers/rejects.txt`, each of
 which the reference compiler rejects too. The last block of tests checks that what the
@@ -60,44 +62,30 @@ def arm (tag : Option String) (isRef : Bool) (b : List (Instr Loc)) : TryCatchAr
 
 def sig (ps rs : List ValType) : FuncSig := ⟨ps, rs⟩
 
-/-- The tags and continuation types of the fixture. -/
-def henv : Handlers.Env where
-  tags := [("yield", sig [.i32] [.i32]), ("myexn", sig [.i32] []), ("e0", sig [] []),
-    ("sw", sig [] [.i32])]
-  conts := [("k0", ⟨"ft0", sig [] [.i32]⟩), ("k1", ⟨"ft1", sig [.i32] [.i32]⟩),
-    ("k2", ⟨"fsw", sig [ref "k2"] [.i32]⟩)]
+def fnT (ps rs : List ValType) : SubType := ⟨.func ⟨ps.map fun t => ⟨(none, t), l⟩, rs⟩, none, true, none, none⟩
+def contT (f : String) : SubType := ⟨.cont (id f), none, true, none, none⟩
+def tagT (ps rs : List ValType) : FuncType := ⟨ps.map fun t => ⟨(none, t), l⟩, rs⟩
 
-/-- The local dispatcher. -/
-partial def dispatchWith (env : Handlers.Env) (i : Instr Loc) : ElabM TypedInstr :=
-  let dispatch := dispatchWith env
-  match Handlers.elab? env ⟨dispatch⟩ i with
-  | some k => k
-  | none => match i.desc with
-    | .block label typ b => do
-      if typ.results.isEmpty then
-        -- An unannotated `do` infers its result, as the control lane's `elabBlock` does.
-        let ((b', stack, reach), info) ←
-          Handlers.withInferredLabel label (Handlers.elabSeqOpen ⟨dispatch⟩ #[] b.desc)
-        let res ← joinExits l ((if reach then [stack] else []) ++ info.collected)
-        Handlers.setReachable (reach || info.taken)
-        return .mk (.block label typ ⟨b', b.loc⟩) ⟨res, i.info⟩ i.hints
-      let rs ← Handlers.resolveAll l typ.results
-      let ((b', reach), taken) ←
-        Handlers.withLabel label rs (Handlers.elabSeq env ⟨dispatch⟩ b.loc #[] rs b.desc)
-      Handlers.setReachable (reach || taken)
-      return .mk (.block label typ ⟨b', b.loc⟩) ⟨← Handlers.freshAll rs, i.info⟩ i.hints
-    | _ => Elab.elabInstr i
+/-- The module environment of the fixture (`handlers.wax`, first 12 lines), as the module
+driver fills it: types in source order, tags. -/
+def menv : ModuleEnv where
+  types := [("ft0", fnT [] [.i32]), ("k0", contT "ft0"), ("ft1", fnT [.i32] [.i32]),
+    ("k1", contT "ft1"), ("fsw", fnT [ref "k2"] [.i32]), ("k2", contT "fsw")]
+  tags := [("yield", tagT [.i32] [.i32]), ("myexn", tagT [.i32] []), ("e0", tagT [] []),
+    ("sw", tagT [] [.i32])]
 
-def dispatch : Instr Loc → ElabM TypedInstr := dispatchWith henv
+/-- The lane's view of it. -/
+def henv : Handlers.Env := Handlers.Env.ofModule menv
 
-partial def lowerD (i : TypedInstr) : LowerM (List TInstr) :=
-  match Handlers.lower? ⟨lowerD⟩ i with
-  | some k => k
-  | none => match i.desc with
-    | .block label typ b => do
-      let body ← Handlers.lowerBody ⟨lowerD⟩ label b.desc
-      return [.block (label.map (·.desc)) (← blockTypeOf typ i) body]
-    | _ => Lower.lowerInstr i
+/-- The registered lanes with the handlers lane in its slot (lane interface v2): after
+control and the method lanes, before the calls lane (here the interim `DirectCall`),
+which must stay last because it takes every method call nobody claimed as a
+struct-field call. -/
+def elabCfg (refSub : Option (RefType → RefType → Bool) := none) : Elab.Config :=
+  { Elab.config with
+    lanes := [Elab.Control.lane, Elab.Methods.lane, Handlers.laneWith refSub, Elab.DirectCall.lane] }
+def lowerLanes : List LowerLane :=
+  [Lower.Control.lane, Lower.Methods.lane, Handlers.lane, Lower.DirectCall.lane]
 
 /-! ## A WAT printer for the instructions these tests produce -/
 
@@ -144,29 +132,37 @@ partial def lines : TInstr → List String
   | .resumeThrowRef t hs => ["resume_throw_ref " ++ showIdx t ++ String.join (hs.map showOn)]
   | .switch t x => [s!"switch {showIdx t} {showIdx x}"]
   | .localGet x => ["local.get " ++ showIdx x]
+  | .localSet x => ["local.set " ++ showIdx x]
+  | .binOp (.i32 .add) => ["i32.add"]
   | .const (.i32 s) => ["i32.const " ++ s]
   | _ => ["?"]
 
-/-- Elaborate and lower one function, and print it as upstream does (unfolded). -/
+/-- Elaborate and lower one function with the shared dispatcher (`Elab.elabFuncWith`,
+`Lower.lowerFuncWith`), and print it as upstream does (unfolded). -/
 def compile (name : String) (params : List (String × ValType)) (results : List ValType)
-    (body : List (Instr Loc)) (env : Handlers.Env := henv) : String :=
-  let prog : ElabM (List TypedInstr) := withScope do
-    for (n, t) in params do
-      bindLocal n (← fresh (.valtype (← resolveValType l t))) l
-    let rs ← Handlers.resolveAll l results
-    return (← Handlers.elabSeq env ⟨dispatchWith env⟩ l #[] rs body).1
-  match Elab.run {} prog with
+    (body : List (Instr Loc)) (mod : ModuleEnv := menv)
+    (refSub : Option (RefType → RefType → Bool) := none) (label : Option String := none) : String :=
+  let ps : List (Option Ident × ValType) := params.map fun (n, t) => (some (id n), t)
+  -- `elabFuncWith` takes no body label yet; push it as a block label carrying the results.
+  let prog : ElabM (List TypedInstr) := do
+    if let some f := label then
+      let rs ← Handlers.freshAll (← Handlers.resolveAll l results)
+      modify fun st => { st with labels := [⟨some f, some rs, [], false⟩] }
+    Elab.elabFuncWith (elabCfg refSub) ps results body l
+  match Elab.run mod prog with
   | .error d => "elab error: " ++ d.message
   | .ok (typed, store) =>
-    let st0 : LState := params.foldl (fun s (n, _) =>
-      let (w, ns) := s.ns.add n; { s with ns, locals := (n, w) :: s.locals }) {}
-    match ((typed.mapM lowerD).run ⟨store, {}⟩).run st0 with
+    let sign : FuncType := ⟨ps.map (⟨·, l⟩), results⟩
+    match Lower.lowerFuncWith lowerLanes ⟨store, {}⟩ (id name) none (some sign) typed []
+        (label.map id) with
     | .error m => "lower error: " ++ m
-    | .ok (code, _) =>
+    | .ok (.func _ _ locals code _ _) =>
       let ps := String.join (params.map fun (n, t) => s!" (param ${n} {showVT (valType _root_.id t)})")
       let rs := if results.isEmpty then "" else
         " (result " ++ " ".intercalate (results.map (showVT ∘ valType _root_.id)) ++ ")"
-      "\n".intercalate ((s!"(func ${name}" ++ ps ++ rs) :: code.flatten.flatMap lines ++ [")"])
+      let ls := locals.map fun (n, t) => s!"(local ${n.getD "?"} {showVT t})"
+      "\n".intercalate ((s!"(func ${name}" ++ ps ++ rs) :: ls ++ code.flatMap lines ++ [")"])
+    | .ok _ => "lower error: not a function"
 
 /-- The reference text with its indentation removed. -/
 def golden (s : String) : String :=
@@ -528,8 +524,7 @@ upstream's: `catch` is a keyword, so the function is renamed `catch_2`.
 
 `throw` and `throw_ref` are statements in Wax (upstream's grammar rejects them inside an
 expression), so divergence nested in an expression arises only through a block operand
-(`1 + 'h: do i32 { throw_ref e; }`). That case needs the shared dispatcher, which recurses
-through every lane, and is checked once the wiring lands. Here: values left before a
+(`1 + 'h: do i32 { throw_ref e; }`), tested in the next section. Here: values left before a
 `throw` are dropped, code after it is not stacked, and a handler diverges. The goldens are
 from `wax` v0.3.0 (`tests/wax-full/handlers/divergence.wax`). -/
 
@@ -559,6 +554,55 @@ from `wax` v0.3.0 (`tests/wax-full/handlers/divergence.wax`). -/
   end
 )"
 
+/-! ## Through the shared dispatcher: nesting and expression position
+
+These need the dispatcher's recursion through the core and the other lanes. Goldens from
+`wax` v0.3.0 (`tests/wax-full/handlers/e2e.wax`). -/
+
+-- Divergence nested in an expression, through a block operand.
+#guard compile "nested_div" [("e", nexn)] [.i32]
+    [e (.binOp ⟨.add, l⟩ (int "1") (do_ (some "h") [.i32] [e (.throwRef (get "e"))]))] == golden "
+(func $nested_div (param $e exnref) (result i32)
+  i32.const 1
+  block $h (result i32)
+    local.get $e
+    throw_ref
+  end
+  i32.add
+)"
+-- A resume under an operator.
+#guard compile "resume_plus" [("c", ref "k0")] [.i32]
+    [e (.binOp ⟨.add, l⟩ (meth (get "c") "resume" []) (int "1"))] == golden "
+(func $resume_plus (param $c (ref $k0)) (result i32)
+  local.get $c
+  resume $k0
+  i32.const 1
+  i32.add
+)"
+-- A legacy `try` in expression position, its result inferred.
+#guard compile "let_legacy" [("k", .i32)] [.i32]
+    [e (.let_ [(some (id "y"), none)] (some (e (.try_ none (ft []) (blk [get "k"]) [] (some (blk [int "0"])))))),
+     e (.binOp ⟨.add, l⟩ (get "y") (int "1"))] == golden "
+(func $let_legacy (param $k i32) (result i32)
+  (local $y i32)
+  try (result i32)
+    local.get $k
+  catch_all
+    i32.const 0
+  end
+  local.set $y
+  local.get $y
+  i32.const 1
+  i32.add
+)"
+-- Registration order: the published lanes all decline a continuation method, so even
+-- registered last the handlers lane takes it. Once #7746's calls lane is registered it
+-- takes unclaimed method calls as struct-field calls, so handlers must come before it.
+#guard (match Elab.run menv (Elab.elabFuncWith { Elab.config with lanes := Elab.lanes ++ [Elab.Handlers.lane] }
+      [(some (id "c"), ref "k0")] [.i32] [meth (get "c") "resume" []] l) with
+    | .ok ([.mk (.resume ⟨"k0", _⟩ [] _) _ _], _) => true
+    | _ => false)
+
 /-! ## Compiler boundaries versus upstream language restrictions
 
 The 25 rejected bodies above are **upstream language restrictions**: `wax` v0.3.0 rejects
@@ -568,7 +612,9 @@ by `check.sh`), and this lane reports it as not implemented, naming the lane or 
 missing input. None of them is accepted with a different meaning. -/
 
 /-- Continuation `k1o` over an open function type `ft1o` with a subtype `ft1s`. -/
-def henvSub : Handlers.Env := { henv with conts := ("k1o", ⟨"ft1o", sig [.i32] [.i32]⟩) :: henv.conts }
+def menvSub : ModuleEnv :=
+  { menv with types := menv.types ++ [("ft1o", { fnT [.i32] [.i32] with final := false }),
+      ("ft1s", { fnT [.i32] [.i32] with supertype := some (id "ft1o") }), ("k1o", contT "ft1o")] }
 
 /-- What the gc lane's `TypeTable.refSub` answers for `type ft1s : ft1o = …`. -/
 def subOracle (a b : RefType) : Bool :=
@@ -585,18 +631,18 @@ def subOracle (a b : RefType) : Bool :=
     [e (.tryCatch none (ft []) (blk [get "k"]) [arm (some "e0") false [int "0"]])] ==
   "elab error: not elaborated yet: inferring the result of a structured `try` (trycatch_inference); annotate it"
 -- B3. Subtyping between declared types, without the gc lane's relation…
-#guard compile "a" [("f", ref "ft1s")] [ref "k1o"] [path "k1o" "new" [get "f"]] (env := henvSub) ==
+#guard compile "a" [("f", ref "ft1s")] [ref "k1o"] [path "k1o" "new" [get "f"]] (mod := menvSub) ==
   "elab error: subtyping `&ft1s ≤ &?ft1o` between declared types is not elaborated yet (gc lane)"
 -- …and with it, as the wiring passes it (`sharedRefSub := some G.types.refSub`).
 #guard compile "a" [("f", ref "ft1s")] [ref "k1o"] [path "k1o" "new" [get "f"]]
-    (env := { henvSub with sharedRefSub := some subOracle }) == golden "
+    (mod := menvSub) (refSub := some subOracle) == golden "
 (func $a (param $f (ref $ft1s)) (result (ref $k1o))
   local.get $f
   cont.new $k1o
 )"
 -- The shared relation is authoritative: it can also reject what the local one accepts.
 #guard compile "a" [("c", ref "k0")] [.i32] [meth (get "c") "resume" []]
-    (env := { henv with sharedRefSub := some fun _ _ => false }) ==
+    (refSub := some fun _ _ => false) ==
   "elab error: This expression has type '&k0' but is expected to have type '&?k0'."
 
 
@@ -605,7 +651,7 @@ def subOracle (a b : RefType) : Bool :=
 -- An unannotated `try_table` infers its result (`i32` here). Left unused in a function
 -- without results it is rejected, as upstream rejects it (`fn a(x: i32) { try { x; } catch []; }`).
 #guard compile "a" [("x", .i32)] [] [tryT none [] [get "x"] []] ==
-  "elab error: This value remains on the stack."
+  "elab error: the body leaves 1 values, the function returns 0"
 -- Used, it is the function's result, and lowers with the inferred block type.
 #guard compile "a" [("x", .i32)] [.i32] [tryT none [] [get "x"] []] == golden "
 (func $a (param $x i32) (result i32)
@@ -639,21 +685,24 @@ The catch's values join the block's collected exits, as a `br` does (control lan
 
 /-! ## Labels: the function's result label, and capture avoidance -/
 
-/-- Lower one typed instruction inside the body of a function labelled `f`. -/
-def lowerInF (i : TypedInstr) (store : Store) : Except String (List TInstr) :=
-  ((lowerD i).run ⟨store, {}⟩).run' { retLabel := some ("f", 0), labels := ["f"] }
-
--- A catch that targets the function's result label is emitted as its depth. Catches are
--- resolved outside their `try_table`, so the depth here is 0.
-#guard (match Elab.run {} (do
-      let rs : Array IValType := #[]
-      let _ ← Handlers.withLabel (some (id "f")) rs (pure ())
-      Handlers.withLabel (some (id "f")) rs
-        (dispatch (tryT none [] [throw "e0" []] [.catch (id "e0") (id "f"), .catchAll (id "f")]))) with
-    | .ok ((t, _), store) => match lowerInF t store with
-      | .ok [.tryTable _ _ [.catch (.id "e0") (.num 0), .catchAll (.num 0)] _] => true
-      | _ => false
-    | .error _ => false)
+-- A catch that targets the function's result label is emitted as its depth: 0 from the
+-- body, since catches are resolved outside their `try_table` (`e2e.wax`, `let_try`)…
+#guard compile "let_try" [("k", .i32)] [.i32] (label := some "f")
+    [e (.let_ [(some (id "y"), none)] (some (tryT none [] [get "k"] [.catch (id "myexn") (id "f")]))),
+     get "y"] == golden "
+(func $let_try (param $k i32) (result i32)
+  (local $y i32)
+  try_table (result i32)
+    (catch $myexn 0)
+    local.get $k
+  end
+  local.set $y
+  local.get $y
+)"
+-- …and 1 from inside a `do`.
+#guard (compile "a" [("k", .i32)] [.i32] (label := some "f")
+    [do_ none [] [tryT none [] [throw "e0" []] [.catch (id "myexn") (id "f")]], get "k"]).splitOn "\n"
+    |>.contains "(catch $myexn 1)"
 -- A structured `try` inside blocks named `catch` and `join` picks fresh names.
 #guard Handlers.freshTryLabels ["catch", "join", "catch_1"] 2 == some (["catch1", "catch_11"], "join1")
 

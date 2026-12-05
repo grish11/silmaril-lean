@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Wasm.Wax.Full.Compile.Lower.Body.Defs
+public import Silmaril.Wasm.Wax.Full.Compile.Lower.Lane.Defs
 
 @[expose] public section
 
@@ -40,10 +40,6 @@ it into the resume it wraps.
 namespace Silmaril.Wasm.Wax.Full.Lower.Handlers
 
 open Target
-
-/-- The dispatcher's recursive callback. -/
-structure Hooks where
-  instr : TypedInstr → LowerM (List TInstr)
 
 /-- The control lane's `labelIdx` as a pure function of the state: a branch to the
 function body's label is its depth, any other label keeps its name. -/
@@ -137,14 +133,14 @@ def freshTryLabels (avoid : List String) (n : Nat) : Option (List String × Stri
 def resultsOnly (rs : List ValType) : FuncType := ⟨[], rs⟩
 
 section
-variable (h : Hooks)
+variable (h : LowerHooks)
 
 /-- A block body inside a construct labelled `l` (the control lane's `inside`). -/
 def lowerBody (l : Option Label) (body : List TypedInstr) : LowerM (List TInstr) :=
-  inside (l.map (·.desc)) do return (← body.mapM h.instr).flatten
+  inside (l.map (·.desc)) do return (← body.mapM h.lowerInstr).flatten
 
 def lowerOps (ops : List TypedInstr) : LowerM (List TInstr) := do
-  return (← ops.mapM h.instr).flatten
+  return (← ops.mapM h.lowerInstr).flatten
 
 def labelFn : LowerM (Label → TIdx) := do return labelOf (← get)
 
@@ -157,7 +153,7 @@ def ladder (core : LowerM (List TInstr)) :
   | (.mk _ _ types b, l) :: rest => do
     let remap := (← read).info.remap
     let inner ← inside (some l.desc) (ladder core rest)
-    let code ← (b.desc.mapM h.instr)
+    let code ← (b.desc.mapM h.lowerInstr)
     return [.block (some l.desc) (blockType remap (resultsOnly types)) inner] ++ code.flatten
 
 /-- `lower_trycatch`: the structured `try` as a `try_table` and a block ladder. -/
@@ -202,8 +198,8 @@ def lower? (i : TypedInstr) : Option (LowerM (List TInstr)) :=
   | .tryCatch label typ blk arms => some (lowerTryCatch h label typ blk.desc arms)
   | .throw tag args => some do
     return (← lowerOps h args) ++ [.throw (index (← read).info.remap tag)]
-  | .throwRef v => some do return (← h.instr v) ++ [.throwRef]
-  | .contNew ct f => some do return (← h.instr f) ++ [.contNew (index (← read).info.remap ct)]
+  | .throwRef v => some do return (← h.lowerInstr v) ++ [.throwRef]
+  | .contNew ct f => some do return (← h.lowerInstr f) ++ [.contNew (index (← read).info.remap ct)]
   | .contBind src dst args => some do
     let remap := (← read).info.remap
     return (← lowerOps h args) ++ [.contBind (index remap src) (index remap dst)]
@@ -262,5 +258,12 @@ def eraseCatch : Catch → Catch
 def eraseOn : OnClause → OnClause
   | .onLabel t l => .onLabel (eraseId t) (eraseId l)
   | .onSwitch t => .onSwitch (eraseId t)
+
+/-- The handlers lane of the lowering. -/
+def lane : LowerLane where
+  name := "handlers"
+  run h i := match lower? h i with
+    | some k => some <$> k
+    | none => pure none
 
 end Silmaril.Wasm.Wax.Full.Lower.Handlers
