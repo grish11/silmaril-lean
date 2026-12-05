@@ -227,7 +227,7 @@ def statement(node, *, module_body=False):
         case ast.ClassDef(name=name, bases=bases, keywords=keywords, body=body, decorator_list=decorators):
             keywords = (pair(option(keyword.arg, quote), expression(keyword.value)) for keyword in keywords)
             return constructor("classDef", quote(name), lean_list(map(expression, bases)), suite(body),
-                               lean_list(map(expression, decorators)), lean_list(keywords))
+                               lean_list(map(expression, decorators)), lean_list(keywords), str(node.lineno))
     raise UnsupportedSyntax(node)
 
 

@@ -67,6 +67,7 @@ dependency), **open**.
 | X5 | Peterson: `x̄:=1→x:=1→x=2 ∥ x̄:=2→x:=2→x=1` is not executable; the intended initial state is not vacuous | `ExecutionExamples.peterson₂`, `peterson_not_executable`, `peterson_chain`; `petersonOk_exec` | done (pomset level, any initial state) |
 | X6 | Peterson reduction: `x̄:=v → x=v' → x:=v` in a command's TSO pomset forces `v = v'` | — | open (§3.3 only) |
 | X7 | Program-level Dekker: the paper claims an execution from `w = x = y = z = 0` ending with `z = w = 1` | `ExecutionExamples.dekker`, `dekker_program_no_violation` (refutation under the printed clauses); `FP.read_sees_env`, `storeBuffering_not_executable`, `BExp.rel_pt_flush` | done: the claim is false under the printed clauses; IRIW and Peterson programs open |
+| X7a | Program-level Dekker under a non-flushing test variant (not the paper's semantics) | `TestVariant`: `BExp.pbNF`, `Cmd.ptsoNF`, `Cmd.execNF`; `ExecutionExamples.dekker_variant_violation` | done (witness from all zeros to `z = w = 1`) |
 | X8 | §3.6 phased executions instantiated with `Exec` | `TsoPhasedFrom`, `TsoPhasedSeq`, `Phased.validPhase_exec_iff`, `Phased.chain_exec_next` | done (instantiation); items 1–4 open |
 
 Not in scope here: soundness and completeness (§4).
@@ -170,6 +171,24 @@ Still open (tracker row 22a):
   * The failing behaviour needs a test that reads under the buffer without
     flushing it. That is a different clause, not the printed one; see the
     variant below.
+* **Variant with non-flushing tests (checked; not the paper's semantics).**
+  `Silmaril.Semantics.SparcTso.TestVariant` changes exactly one clause, `P_B` of a
+  relational test:
+  `P^nf_B_L(e₁ ⊙ e₂) = {(P₁;P₂, v₁ ⊙ v₂, L₂) | (P₁,v₁,L₁) ∈ P_T_L(e₁), (P₂,v₂,L₂) ∈ P_T_{L₁}(e₂)}`.
+  * The two sides are evaluated in sequence under the current buffer, so reads
+    see buffered writes (Vb) and may precede pending flushes.
+  * The command clauses are restated (`Cmd.pbNF`, `Cmd.ptNF`, `Cmd.ptsoNF`,
+    `Cmd.execNF`) only so that `if` and `while` use variant tests. The baseline
+    definitions are untouched.
+  * Under the variant, the paper's witness exists
+    (`ExecutionExamples.dekker_variant_violation`): the Dekker program executes
+    from all zeros to `z = w = 1`, through the paper's second family padded with
+    `δ`.
+  * This shows the paper's discussion matches a non-flushing test clause. It does
+    not claim that this is the authors' intended repair.
+  * Semantic difference: in the variant a test no longer acts as a fence, and
+    `e₁ ⊙ e₂` is not symmetric in evaluation order (`e₁` before `e₂`). Integer
+    `e₁ ⊙ e₂`, connectives and `∥` keep their fork/join clauses.
   * IRIW (whose reads are assignments, not tests) and Peterson (whose argument
     already assumes the write precedes the read) are unaffected.
   * **Implications for bridges.** Under the printed clauses, a conditional acts

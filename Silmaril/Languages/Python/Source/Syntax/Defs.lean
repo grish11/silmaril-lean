@@ -125,6 +125,7 @@ mutual
         (decorators : List Expr := []) (returnAnnotation : Option Expr := none)
     | classDef (name : Name) (bases : List Expr) (body : List Stmt)
         (decorators : List Expr := []) (keywords : List (Option Name × Expr) := [])
+        (firstLine : Nat := 0)
     deriving Repr
 
   structure ExceptHandler where

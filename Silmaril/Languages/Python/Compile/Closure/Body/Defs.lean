@@ -802,7 +802,7 @@ inductive Translation : (tree : ScopeTree) → Nat → List Source.Stmt →
       (checked : mutation? tree.scope allowGlobals statement = some mutation)
       (tail : Translation tree index rest next) :
       Translation tree index (statement :: rest) (.mutate mutation next)
-  | defineClassMethod {tree index name bases body rest child method slot plan after parameters code next allowGlobals}
+  | defineClassMethod {tree index name bases body firstLine rest child method slot plan after parameters code next allowGlobals}
       (found : tree.children[index]? = some child)
       (methodChild : child.children = [method])
       (definition : ClassMethodSource body)
@@ -814,16 +814,16 @@ inductive Translation : (tree : ScopeTree) → Nat → List Source.Stmt →
       (order : parameters.slots.map (parameterName method.scope) = definition.parameters.map Source.Parameter.name)
       (captures : Source.Closure.Layout tree.scope method.scope.captures)
       (inner : Translation method 0 definition.body code) (tail : Translation tree (index + 1) rest next) :
-      Translation tree index (.classDef name bases body [] [] :: rest)
+      Translation tree index (.classDef name bases body [] [] firstLine :: rest)
         (.defineClassMethod slot plan after definition.name method.scope.context.path (frameLayout method.scope)
           parameters (captureOperands captures) code next)
-  | defineClass {tree index name bases body rest child slot plan next allowGlobals}
+  | defineClass {tree index name bases body firstLine rest child slot plan next allowGlobals}
       (found : tree.children[index]? = some child) (emptyChildren : child.children = [])
       (path : child.scope.context.path = tree.scope.context.path ++ [index])
       (destination : SlotTranslation tree.scope name slot)
       (checked : classPlan? tree.scope child.scope allowGlobals name bases body = some plan)
       (tail : Translation tree (index + 1) rest next) :
-      Translation tree index (.classDef name bases body [] [] :: rest) (.defineClass slot plan next)
+      Translation tree index (.classDef name bases body [] [] firstLine :: rest) (.defineClass slot plan next)
 
   | returnLambda {tree index source declaration body child parameters code arguments}
       (shape : TerminalLambda tree.scope source declaration body arguments)
@@ -927,7 +927,7 @@ private def lowerOrdinaryBody (tree : ScopeTree) (allowGlobals : Bool)
     unless allowGlobals do throw .bodyShape
     let tail ← lowerOrdinaryBody tree allowGlobals ordinary childIndex rest
     return ⟨tail.val, .global tail.property⟩
-  | .classDef name bases body [] [] :: rest => do
+  | .classDef name bases body [] [] _ :: rest => do
     let path := tree.scope.context.path ++ [childIndex]
     match found : tree.children[childIndex]? with
     | none => throw (.scopeTree path)

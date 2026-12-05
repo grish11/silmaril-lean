@@ -118,6 +118,7 @@ inductive TryStep (scope : Scope) where
 
 inductive Instruction (scope : Scope) where
   | classBody (body : ModuleClass.Code)
+  | preparedClass (plan : Core.Closure.Executor.ClassStatement.Plan)
   | localImport (body : LocalImportBody)
   | scalar (action : ModuleEntry.Action scope)
   | augAssign (name : String) (operator : Core.Closure.IntegerAugment) (right : Argument) (trackTuple : Bool := false)
@@ -381,6 +382,9 @@ def lowerInstructions {scope : Scope} (tree : Source.ScopeTree) (next : Nat) (ac
   | .classBody body :: rest => do
     let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.classBody body :: instructions, blocks)
+  | .preparedClass plan :: rest => do
+    let (instructions, blocks) ← lowerInstructions tree next rest manifest
+    return (.preparedClass plan :: instructions, blocks)
   | .localImport statement :: rest => do
     let body ← lowerLocalImport manifest statement
     let (instructions, blocks) ← lowerInstructions tree next rest manifest
@@ -1154,12 +1158,33 @@ def advanceListDisplayCall {scope : Scope} (session : Session) (destination : Co
             | .exceptionClass _ | .function _ => .scalarProfile
             | _ => .raised .notCallable)
 
+def classStatementFailure : Core.Closure.Executor.ClassStatement.Stop → Completion
+  | .rejected _ failure => operandFailure failure
+  | .fault _ failure => .executorFault failure
+  | .fuel _ => .scalarProfile
+
+/-- The only destination write is the successful branch, after the hook's
+reached globals have been replayed. Failure never rolls back hook writes. -/
+def settleClassStatement {scope : Scope} (session : Session) (destination : String)
+    (rest : List (Instruction scope)) :
+    EStateM.Result Core.Closure.Executor.ClassStatement.Stop Heap Value → State scope
+  | .ok value heap =>
+    let reached := Core.Module.Functions.reachedSession session.globals heap session.lists session.classBuilder
+    .ready (reached.bindGlobal destination value) rest
+  | .error failure heap =>
+    let reached := Core.Module.Functions.reachedSession session.globals heap session.lists session.classBuilder
+    .finished reached (classStatementFailure failure)
+
 def advance {scope : Scope} (table : CodeTable) : State scope → List Event × State scope
   | .finished session completion => ([], .finished session completion)
   | .ready session [] => ([], .finished session .normal)
   | .ready session (instruction :: rest) =>
     match instruction with
     | .localImport body | .classBody body => ([], .calling (prepareNativeModuleBody session body) rest)
+    | .preparedClass plan =>
+      let (events, result) := Core.Closure.Executor.ClassStatement.run table session.globals session.classBuilder
+        plan Core.Closure.Executor.ClassStatement.hookFuel session.heap
+      (events, settleClassStatement session plan.destination rest result)
     | .scalar action => ([], match scalarStep session action with
       | .ok reached => .ready reached rest
       | .error error => .finished session error)

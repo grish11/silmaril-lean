@@ -204,4 +204,51 @@ theorem realLe_self (x : Value.{u}) : Value.realLe policy x x = Value.boolean tr
   classical
   cases h : x.asReal <;> simp [Value.realLe, h, Value.ofProp]
 
+/-! ## Intervals with real bounds -/
+
+theorem mem_realRange {a b : ℝ} {v : Value.{u}} :
+    (SetData.realRange a b).mem v ↔ ∃ n : ℤ, Value.integer n = v ∧ a ≤ n ∧ (n : ℝ) ≤ b := by
+  rw [SetData.realRange, SetData.mem_sep, SetData.mem_integers]
+  exact ⟨And.right, fun h => ⟨let ⟨n, hn, _, _⟩ := h; ⟨n, hn⟩, h⟩⟩
+
+theorem realRange_eq_intRange (a b : ℝ) :
+    SetData.realRange.{u} a b = SetData.intRange ⌈a⌉ ⌊b⌋ :=
+  SetData.ext fun v => by
+    rw [mem_realRange, SetData.mem_intRange]
+    simp only [Int.ceil_le, Int.le_floor]
+
+theorem realRange_eq_empty_iff (a b : ℝ) :
+    SetData.realRange.{u} a b = SetData.empty ↔ ⌊b⌋ < ⌈a⌉ := by
+  have empty : SetData.empty.{u} = SetData.enum [] := rfl
+  rw [realRange_eq_intRange, empty]
+  constructor
+  · intro h
+    by_contra hle
+    have hmem := (SetData.integer_mem_intRange.{u} ⌈a⌉ ⌊b⌋ ⌈a⌉).mpr ⟨le_rfl, not_lt.mp hle⟩
+    rw [h] at hmem
+    simp at hmem
+  · intro hlt
+    refine SetData.ext fun v => ?_
+    rw [SetData.mem_intRange]
+    simp only [SetData.mem_enum, List.not_mem_nil, iff_false]
+    rintro ⟨n, -, h1, h2⟩
+    omega
+
+theorem realInterval_eq_interval {x y : Value.{u}}
+    (h : ∀ a b, x.asReal = some a → y.asReal = some b → x.asInt.isSome ∧ y.asInt.isSome) :
+    Value.realInterval policy x y = Value.interval policy x y := by
+  rcases operands_cases h with ⟨m, n, rfl, rfl⟩ | ⟨hx, hx'⟩ | ⟨hy, hy'⟩
+  · simp [Value.realInterval, Value.interval, decode_real_integer, realRange_eq_intRange]
+  · simp [Value.realInterval, Value.interval, hx, hx']
+  · simp [Value.realInterval, Value.interval, hy, hy']
+
+theorem mem_realInterval_iff_realLe {x y : Value.{u}} {a b : ℝ} (hx : x.asReal = some a)
+    (hy : y.asReal = some b) (v : Value.{u}) :
+    v.mem (Value.realInterval policy x y) ↔ ∃ n : ℤ, Value.integer n = v ∧
+      (Value.realLe policy x (Value.integer n)).isTrue ∧
+        (Value.realLe policy (Value.integer n) y).isTrue := by
+  obtain rfl := (decode_eq_some real_injective).mp hx
+  obtain rfl := (decode_eq_some real_injective).mp hy
+  simp [Value.realInterval, Value.realLe, asReal_real, decode_real_integer, mem_realRange]
+
 end Silmaril.Logic.Temporal.TLA.Data.Tagged.RealProofs

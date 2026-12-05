@@ -427,7 +427,9 @@ partial def claim? (G : GCEnv) (recur : Recur) (i : Instr Loc) : Option (ElabM T
     | some t => checkSub G v.info (← single v') ⟨ref true t, none⟩
     | none => pure ()
     return node i (.test v' rt) #[← fresh (vt .i32)]
-  | .cast v (.valtype (.ref r)) => some (castRef G recur i v (.ref r))
+  -- A cast to a continuation type is an ascription, the handlers lane's.
+  | .cast v (.valtype (.ref r)) =>
+    if G.types.topHeap r.typ == some .cont then none else some (castRef G recur i v (.ref r))
   | .cast _ (.functype ..) => some do
     fail loc "not elaborated yet: a cast to an inline function type needs a synthesized type (module lane)"
   | .structGet v f => some do
@@ -495,7 +497,9 @@ def elab? (G : GCEnv) (recur : Recur) (i : Instr Loc) : ElabM (Option TypedInstr
     | .cast v (.valtype (.alias a)) =>
       -- Resolving the alias only reads the module environment.
       match ← refTarget i.info (.alias a) with
-      | some _ => return some (← castRef G recur i v (.alias a))
+      | some (r, _) =>
+        if G.types.topHeap r.typ == some .cont then return none
+        return some (← castRef G recur i v (.alias a))
       | none => return none
     -- `(e : t)` at a reference type: subsumption with the gc relation. A numeric
     -- ascription, or one of a hole, is the core's.

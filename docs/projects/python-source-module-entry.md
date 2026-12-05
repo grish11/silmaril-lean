@@ -1750,16 +1750,61 @@ writes survive. There is no destination to publish. The full finite run,
 including its result or fault state and event log, projects by
 `runClassInit_project`.
 
-`check-python-class-init.py` stages the hash-verified line-26 fixture
-through live prepare, body, new and init. The precise staged cutoff is
-`self.c = 3` (line 23 inside the hook). In stock CPython this is a write to
-the returned class's own type dictionary, not an item write to the
-prepared dictionary or a linked-instance attribute write. The class
-must retain its identity and all prior aliases must see the change; a
-replacement class or a write to the original namespace is not valid.
-Class-owned attribute stores are not enabled by this phase; the last
-init assertion and destination publication have not been reached. The
-complete class statement still rejects at line 26 in module entry.
+#### Bounded class-owned scalar attributes
+
+The existing attribute-store machine evaluates the RHS before reading
+its receiver. A checked class store then changes one live heap cell at
+the returned class's existing identity. Saved references compare stable
+creation metadata and resolve the current class-owned writes from that
+cell. The prepared dictionary is not that cell: subsequent writes to it
+and to the class-owned copy are independent. Replacing an owned entry
+keeps its position; a new entry appends. There is no public type-dict
+mapping proxy. `Class.storeOwnedAttribute_spec` proves that a successful
+store keeps the original alias live, does not allocate, and preserves
+every other cell. The store and read use the existing ordinary/finite
+mutation and operand correspondence.
+
+Admit at most 32 distinct written scalar fields on a metadata-bearing
+copy with exact `object` layout and ancestry, no class methods or hooks,
+and an actual live direct stock-`type` subclass metaclass with no extra
+members beyond the retained hooks. This excludes custom setattr, data
+descriptors, user bases, native layouts, non-scalar writes, slot names
+and `mro`. The check does not pretend to implement inherited lookup or
+shadowing for user bases. Reached writes survive a later failed
+assertion or an unsupported operation.
+
+`check-python-class-init.py` stages the hash-verified fixture through live
+prepare, body, new and **successful** init. It reaches `self.c = 3` and
+the following keyword assertion, and reads `c == 3` through the saved
+returned-class reference. The Lean test deliberately does not assign
+`C` or run the source `assert C.c == 3` as a module statement. The separate
+module-entry differential below checks that publication and assertion.
+
+#### Bounded module-entry publication
+
+The composed route checks an undecorated, empty-base class with an
+explicit `metaclass`, at least one forwarded named keyword, and a located
+prepared body. It does not retry the older singleton-metaclass route on
+failure. `ClassStatement.runWith` evaluates the header once, enters live
+prepare, runs the body on the exact returned dictionary, enters live new,
+and uses the returned object's checked init route. Each hook has a
+1,024-step budget; a fault or exhaustion is not a Python exception. The
+Ordinary and Finite constructions agree on the returned value or stop,
+reached heap and hook events (`runClassStatement_project`).
+
+Both module runners replay reached global writes before publication. Only
+success binds the actual result to the original destination. Failure adds
+no binding of its own, even if the hooks changed that destination or
+escaped references to the class and the original dictionary. With frame
+builtins, Seeded reads `__build_class__` from the captured dictionary; it
+does not fall back to a different builder. This route does not extend the
+existing layout, namespace, binding, attribute or slot profiles.
+
+`python3.13 -IB scripts/check-python-composed-class.py <corpus> <output>`
+compares Ordinary and Seeded with CPython 3.13.5 on unchanged, hash-checked
+`testclasses3.py` through `assert C.c == 3`, plus controls for phase order,
+failure, reached writes, escaped identities and refusal. The stock
+builder must be present; admission alone is not normal completion.
 
 The body reuses the checked stock operands. Equality against a flat
 `tuple` display reads the left name, then evaluates the display's items

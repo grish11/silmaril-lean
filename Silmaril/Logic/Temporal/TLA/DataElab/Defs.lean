@@ -101,6 +101,9 @@ private structure Lowering (signature : ExternalSignature) (fragment : Fragment)
   namedLet : LowerNamedLet signature fragment := fun _ _ site _ _ _ =>
     fail (site.child (.letDecl 0)) (.unsupported .letDeclaration)
   parsedPrimitive : BindingId → Bool := fun _ => false
+  /-- Builtins that lower as primitive applications against the signature
+  instead of their fixed lowering. No profile selects any by default. -/
+  primitiveBuiltin : Name → Bool := fun _ => false
   /-- Lower a decimal literal from its whole part and fractional digit text. -/
   decimal : Site → Nat → String → LowerM (Term signature fragment) := fun site _ _ =>
     fail site (.unsupported .literal)
@@ -207,11 +210,13 @@ private def applyClosure (visit : Visit signature fragment) (home : Site) (body 
   visit (formals ++ captured) (home.child .body) body
 
 private def applyGlobal (registry : CheckedRegistry) (visit : Visit signature fragment)
-    (parsedPrimitive : BindingId → Bool)
+    (parsedPrimitive : BindingId → Bool) (primitiveBuiltin : Name → Bool)
     (site : Site) (binding : Binding) (args : List (Local signature fragment)) :
     LowerM (Term signature fragment) := do
   match binding.id with
-  | .builtin name => lowerBuiltin site name (← expressionArgs site binding.id args)
+  | .builtin name =>
+    if primitiveBuiltin name then lowerPrimitive site binding args
+    else lowerBuiltin site name (← expressionArgs site binding.id args)
   | .declared home =>
     match binding.kind with
     | .constant =>
@@ -418,7 +423,7 @@ private def lowerWith (registry : CheckedRegistry) (fragment : Fragment)
           let step ← prepareInstance registry origin plan member args frame visit
             (fun formals rhs target args => descend frame formals rhs (.invoke target args))
           return ← invoke step.frame origin step.home step.arguments
-      applyGlobal registry visit profile.parsedPrimitive origin binding args
+      applyGlobal registry visit profile.parsedPrimitive profile.primitiveBuiltin origin binding args
     let apply := applyBinding visit global invoke frame locals site
     if let .invoke binding args := request then
       return ← apply binding args

@@ -29,13 +29,14 @@ GATES = {
                        "DecimalExponent ZeroExponent ZeroBase ZeroZero NegativeExponent "
                        "FractionalExponent ZeroFractional BadPower NegativeBase FractionalReciprocal "
                        "NegativeBaseReciprocal IntegralReciprocal ZeroNegative NegativeFractional "
-                       "IntegerReciprocal"),
+                       "IntegerReciprocal PositiveInterval NegativeInterval EmptyFractional "
+                       "EmptyReversed IntervalMember NonintegerMember IntegralBounds BadIntervalLeft "
+                       "BadIntervalRight"),
 }
 
 
-def check_sany(staging, work):
+def check_sany(classes, work):
     """Compare JavaCC syntax and SANY operator levels with the pinned frontend."""
-    classes = staging["build_sany"](work)
     syntax = HERE.parent / "tla-parser" / "SanySyntax.java"
     levels = HERE.parent / "tla-named-functions" / "SanyLevels.java"
     subprocess.run(["javac", "-cp", classes, "-d", str(work), str(syntax), str(levels)], check=True)
@@ -47,16 +48,41 @@ def check_sany(staging, work):
         print(f"Pinned JavaCC syntax and SANY constant levels passed for {gate}", flush=True)
 
 
+# Pinned TLC verdicts on `..`: the integer intervals agree with the tagged
+# integer profile; TLC rejects every decimal literal and a non-integer bound.
+TLC = {
+    "TlcInterval": (0, "Model checking completed. No error has been found."),
+    "TlcRealInterval": (None, "TLC can't handle real numbers.\n0.5"),
+    "TlcBadInterval": (None, "Cannot cast tlc2.value.impl.BoolValue to tlc2.value.impl.IntValue"),
+}
+
+
+def check_tlc(classes, work):
+    """Run the pinned TLC on the interval probes and compare its verdicts."""
+    lib = Path(classes).parent / "lib"
+    path = os.pathsep.join([classes, *sorted(str(jar) for jar in lib.rglob("*.jar"))])
+    for module, (code, expected) in TLC.items():
+        result = subprocess.run(
+            ["java", "-cp", path, "tlc2.TLC", "-workers", "1", "-metadir", str(work / "states"),
+             "-config", str(HERE / "tlc" / "Interval.cfg"), f"{module}.tla"],
+            cwd=HERE / "tlc", capture_output=True, text=True)
+        succeeded = result.returncode == 0
+        if (succeeded if code is None else result.returncode != code) or expected not in result.stdout:
+            raise RuntimeError(f"unexpected TLC verdict for {module}:\n{result.stdout}{result.stderr}")
+        print(f"Pinned TLC verdict matched for {module}", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sany", action="store_true", help="also run the pinned reference frontends")
     parser.add_argument("--sany-only", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--tlc", action="store_true", help="also run the pinned TLC interval probes")
     args = parser.parse_args()
     lake = os.environ.get("LAKE", "lake")
     staging = runpy.run_path(str(HERE.parent / "tla-parser" / "check.py"))
     if args.sany_only:
         with tempfile.TemporaryDirectory(prefix="silmaril-tla-reals-sany-") as directory:
-            check_sany(staging, Path(directory))
+            check_sany(staging["build_sany"](Path(directory)), Path(directory))
         return
     subprocess.run(
         [lake, "build", "--wfail",
@@ -80,8 +106,12 @@ def main():
                      "SILMARIL_TLA_REAL_REVISION": staging["REVISION"]},
                 check=True,
             )
-        if args.sany:
-            check_sany(staging, Path(directory))
+        if args.sany or args.tlc:
+            classes = staging["build_sany"](Path(directory))
+            if args.sany:
+                check_sany(classes, Path(directory))
+            if args.tlc:
+                check_tlc(classes, Path(directory))
 
 
 if __name__ == "__main__":

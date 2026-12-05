@@ -83,6 +83,10 @@ private theorem members_run (fuel : Nat) (members : List Value) : CodesMembers f
         | ok codes => simpa [memberCodes, q, r, bind, Except.bind] using
             CodesMembers.cons ((codesKey_iff ..).mpr q) (r ▸ tail)
 
+theorem codesMembers_iff (fuel : Nat) (members : List Value) (out : Except Error (List ScalarKey)) :
+    CodesMembers fuel members out ↔ memberCodes fuel members = out :=
+  ⟨members_eq, fun eq => eq ▸ members_run fuel members⟩
+
 theorem contains_iff (heap : Heap) (address : Address) (key : Value) (out : Except Error Bool) :
     Contains heap address key out ↔ contains heap address key = out := by
   constructor

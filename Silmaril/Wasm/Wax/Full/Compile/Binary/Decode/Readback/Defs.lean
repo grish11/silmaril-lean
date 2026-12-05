@@ -167,27 +167,47 @@ end
 /-- Hints sorted by strictly increasing ordinal (the order `Target.detachHints` produces). -/
 def HintsSorted (hs : List (Nat × Target.Hints Nat)) : Prop := hs.Pairwise fun a b => a.1 < b.1
 
-/-! ## Instructions: the proved fragment -/
+/-! ## Instructions: the writer's acceptance conditions -/
 
 def Fits.blockType : Option (Target.BlockType Target.Spelling.binary) → Prop
   | none => True
   | some (.valType v) => Fits.valType v
   | some (.typeUse t) => t < 2 ^ 32
 
+/-- The writer's bounds on a memory argument: `align` a power of two whose exponent fits
+the six-bit field the reader takes (bit 6 announces a memory index), a `u64` offset and a
+`u32` memory index. -/
+def Fits.memArg (m : Target.MemArg) (mem : Nat) : Prop :=
+  m.align ≠ 0 ∧ 2 ^ Nat.log2 m.align = m.align ∧ Nat.log2 m.align < 64 ∧
+    m.offset < 2 ^ 64 ∧ mem < 2 ^ 32
+
+def Fits.onClause : Target.OnClause Target.Spelling.binary → Prop
+  | .onLabel t l => t < 2 ^ 32 ∧ l < 2 ^ 32
+  | .onSwitch t => t < 2 ^ 32
+
+def Fits.catchClause : Target.Catch Target.Spelling.binary → Prop
+  | .catch t l | .catchRef t l => t < 2 ^ 32 ∧ l < 2 ^ 32
+  | .catchAll l | .catchAllRef l => l < 2 ^ 32
+
 mutual
-/-- The instructions whose readback is proved (`Readback.Thms`), with the writer's
-bounds: the control skeleton (`block`, `loop`, `if` with any bodies) and the
-instructions whose immediates are indices, a label table, or nothing. Every other
-constructor (memory and SIMD instructions, constants, numeric operators, casts,
-exception handlers, resume tables, typed `select`) and `hinted` is outside the fragment
-for now (`False`). -/
+/-- The writer's acceptance conditions on an instruction, together with the reader's own
+bounds: the instructions whose readback is proved (`Readback.Thms`). Every index fits a
+`u32` and every vector length a `u32`; opcode tables have an entry (`unOpCode`,
+`loadSCode`, `storeSCode`, the atomics and SIMD tables); memory arguments satisfy
+`Fits.memArg`; lanes are below their lane count; `v128` immediates have 16 bytes and
+shuffle lanes are below 32. `hinted` nodes are excluded (`False`): bodies of the payload are
+hint-free, and hints are read through the hint table. -/
 def Fits.instr : Target.BInstr → Prop
   | .block _ ty b | .loop _ ty b => Fits.blockType ty ∧ Fits.instrs b
   | .if _ ty t e => Fits.blockType ty ∧ Fits.instrs t ∧ Fits.instrs e
+  | .tryTable _ ty cs b => Fits.blockType ty ∧ cs.length < 2 ^ 32 ∧
+      (∀ c ∈ cs, Fits.catchClause c) ∧ Fits.instrs b
+  | .try _ ty b cs ca => Fits.blockType ty ∧ Fits.instrs b ∧ Fits.handlers cs ∧ Fits.catchAll ca
   | .unreachable | .nop | .return | .drop | .throwRef | .refIsNull | .refAsNonNull | .refEq
   | .arrayLen | .refI31 | .add128 | .sub128 | .i32WrapI64 | .f32DemoteF64 | .f64PromoteF32
   | .externConvertAny | .anyConvertExtern | .select none | .mulWide _ | .i64ExtendI32 _
-  | .i31Get _ => True
+  | .i31Get _ | .const _ | .binOp _ | .atomicFence => True
+  | .unOp op => Binary.unOpCode op ≠ none
   | .throw x | .br x | .brIf x | .brOnNull x | .brOnNonNull x | .call x | .callRef x
   | .returnCall x | .returnCallRef x | .localGet x | .localSet x | .localTee x | .globalGet x
   | .globalSet x | .tableGet x | .tableSet x | .memorySize x | .memoryGrow x | .refFunc x
@@ -200,11 +220,110 @@ def Fits.instr : Target.BInstr → Prop
   | .arrayNewFixed x y | .arrayNewData x y | .arrayNewElem x y | .arrayCopy x y
   | .arrayInitData x y | .arrayInitElem x y => x < 2 ^ 32 ∧ y < 2 ^ 32
   | .brTable ls d => ls.length < 2 ^ 32 ∧ (∀ l ∈ ls, l < 2 ^ 32) ∧ d < 2 ^ 32
-  | _ => False
-/-- Every instruction of a sequence is in the fragment. -/
+  | .refNull h => Fits.heapType h
+  | .refTest r | .refCast r | .refCastDescEq r => Fits.refType r
+  | .brOnCast l r₁ r₂ | .brOnCastFail l r₁ r₂ | .brOnCastDescEq l r₁ r₂
+  | .brOnCastDescEqFail l r₁ r₂ => l < 2 ^ 32 ∧ Fits.refType r₁ ∧ Fits.refType r₂
+  | .select (some ts) => ts.length < 2 ^ 32 ∧ ∀ t ∈ ts, Fits.valType t
+  | .resume t cs | .resumeThrowRef t cs =>
+      t < 2 ^ 32 ∧ cs.length < 2 ^ 32 ∧ ∀ c ∈ cs, Fits.onClause c
+  | .resumeThrow t tag cs =>
+      t < 2 ^ 32 ∧ tag < 2 ^ 32 ∧ cs.length < 2 ^ 32 ∧ ∀ c ∈ cs, Fits.onClause c
+  | .load mem m _ | .store mem m _ => Fits.memArg m mem
+  | .loadS mem m t w s => Fits.memArg m mem ∧ Binary.loadSCode t w s ≠ none
+  | .storeS mem m t w => Fits.memArg m mem ∧ Binary.storeSCode t w ≠ none
+  | .atomic mem op m => Fits.memArg m mem ∧ Target.Atomics.opcode? op ≠ none
+  | .vecConst v => v.size = 16
+  | .vecShuffle v => v.size = 16 ∧ ∀ b ∈ v.toList, b.toNat < 32
+  | .vecUnOp op => Binary.vecUnOpCode op ≠ none
+  | .vecBinOp op => Binary.vecBinOpCode op ≠ none
+  | .vecTernOp op => Binary.vecTernOpCode op ≠ none
+  | .vecTest op => Binary.vecTestCode op ≠ none
+  | .vecShift op => Binary.vecShiftCode op ≠ none
+  | .vecBitmask s => Binary.vecBitmaskCode s ≠ none
+  | .vecSplat _ | .vecBitselect => True
+  | .vecExtract s sg lane => Binary.vecExtractCode s sg ≠ none ∧ lane < Binary.laneCount s
+  | .vecReplace s lane => lane < Binary.laneCount s
+  | .vecLoad mem _ m | .vecStore mem m | .vecLoadSplat mem _ m => Fits.memArg m mem
+  | .vecLoadLane mem w m lane | .vecStoreLane mem w m lane =>
+      Fits.memArg m mem ∧ lane < Binary.laneWidthCount w
+  | .hinted _ _ => False
+/-- Every instruction of a sequence fits. -/
 def Fits.instrs : List Target.BInstr → Prop
   | [] => True
   | i :: is => Fits.instr i ∧ Fits.instrs is
+/-- The `catch` clauses of a legacy `try`. -/
+def Fits.handlers : List (Nat × List Target.BInstr) → Prop
+  | [] => True
+  | (t, b) :: cs => t < 2 ^ 32 ∧ Fits.instrs b ∧ Fits.handlers cs
+/-- The optional `catch_all` of a legacy `try`. -/
+def Fits.catchAll : Option (List Target.BInstr) → Prop
+  | none => True
+  | some b => Fits.instrs b
 end
+
+/-! ## Instructions with hints -/
+
+/-- The instructions with nested bodies, and `hinted` wrappers: the ones `instr` does not
+hand to `plainInstr`. -/
+def structuredInstr : Target.BInstr → Bool
+  | .block .. | .loop .. | .if .. | .tryTable .. | .try .. | .hinted .. => true
+  | _ => false
+
+mutual
+/-- The hinted fragment: a `Fits.instr` skeleton in which every instruction carries at
+most one `hinted` wrapper. This is the shape `Target.attachHints` gives a `Fits.instrs`
+body (its hints have distinct ordinals). -/
+inductive HFits.instr : Target.BInstr → Prop
+  | wrap (h : Target.Hints Nat) {j : Target.BInstr} : HFits.core j → HFits.instr (.hinted h j)
+  | bare {j : Target.BInstr} : HFits.core j → HFits.instr j
+/-- An instruction of the hinted fragment without its wrapper. -/
+inductive HFits.core : Target.BInstr → Prop
+  | leaf {i : Target.BInstr} : Fits.instr i → structuredInstr i = false → HFits.core i
+  | block {ty : Option (Target.BlockType Target.Spelling.binary)} {b : List Target.BInstr} :
+      Fits.blockType ty → HFits.instrs b → HFits.core (.block () ty b)
+  | loop {ty : Option (Target.BlockType Target.Spelling.binary)} {b : List Target.BInstr} :
+      Fits.blockType ty → HFits.instrs b → HFits.core (.loop () ty b)
+  | if {ty : Option (Target.BlockType Target.Spelling.binary)} {t e : List Target.BInstr} :
+      Fits.blockType ty → HFits.instrs t → HFits.instrs e → HFits.core (.if () ty t e)
+  | tryTable {ty : Option (Target.BlockType Target.Spelling.binary)}
+      {cs : List (Target.Catch Target.Spelling.binary)} {b : List Target.BInstr} :
+      Fits.blockType ty → cs.length < 2 ^ 32 → (∀ c ∈ cs, Fits.catchClause c) →
+      HFits.instrs b → HFits.core (.tryTable () ty cs b)
+  | try {ty : Option (Target.BlockType Target.Spelling.binary)} {b : List Target.BInstr}
+      {cs : List (Nat × List Target.BInstr)} {ca : Option (List Target.BInstr)} :
+      Fits.blockType ty → HFits.instrs b → HFits.handlers cs → HFits.catchAll ca →
+      HFits.core (.try () ty b cs ca)
+/-- Sequences of the hinted fragment. -/
+inductive HFits.instrs : List Target.BInstr → Prop
+  | nil : HFits.instrs []
+  | cons {i : Target.BInstr} {is : List Target.BInstr} : HFits.instr i → HFits.instrs is →
+      HFits.instrs (i :: is)
+/-- The `catch` clauses of a legacy `try` in the hinted fragment. -/
+inductive HFits.handlers : List (Nat × List Target.BInstr) → Prop
+  | nil : HFits.handlers []
+  | cons {t : Nat} {b : List Target.BInstr} {cs : List (Nat × List Target.BInstr)} :
+      t < 2 ^ 32 → HFits.instrs b → HFits.handlers cs → HFits.handlers ((t, b) :: cs)
+/-- The optional `catch_all` of a legacy `try` in the hinted fragment. -/
+inductive HFits.catchAll : Option (List Target.BInstr) → Prop
+  | none : HFits.catchAll none
+  | some {b : List Target.BInstr} : HFits.instrs b → HFits.catchAll (some b)
+end
+
+/-! ## Expression-bearing section entries -/
+
+/-- A table entry: its type, and its initializer expression if any. -/
+def Fits.table (t : Target.Table) : Prop :=
+  Fits.tableType t.type ∧ ∀ e, t.init = some e → Fits.instrs e
+
+/-- An element segment: its type, items and active offset. -/
+def Fits.elem (e : Target.Elem) : Prop :=
+  Fits.refType e.type ∧ e.init.length < 2 ^ 32 ∧ (∀ x ∈ e.init, Fits.instrs x) ∧
+    ∀ t off, e.mode = .active t off → t < 2 ^ 32 ∧ Fits.instrs off
+
+/-- A data segment: a `u32` size, not declarative, and its active offset. -/
+def Fits.data (d : Target.Data) : Prop :=
+  d.init.size < 2 ^ 32 ∧ d.mode ≠ .declare ∧
+    ∀ m off, d.mode = .active m off → m < 2 ^ 32 ∧ Fits.instrs off
 
 end Silmaril.Wasm.Wax.Full.Binary.Decode
