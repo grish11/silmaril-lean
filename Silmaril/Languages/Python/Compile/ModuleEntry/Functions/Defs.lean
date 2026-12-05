@@ -1036,6 +1036,16 @@ def isDictionaryComparison {scope : Scope} (receivers : ModuleReceivers)
   | some .candidate, some _ | some _, some .candidate => true
   | _, _ => false
 
+structure ChainedTarget (scope : Scope) (source : Source.Expr) (name : Name) : Prop where
+  calls : ∃ inner, CallTargetExpression source inner [] ∧ CallExpression inner name []
+
+def chainedTarget? (scope : Scope) (source : Source.Expr) :
+    Option {target : Σ name, GlobalReference scope name // ChainedTarget scope source target.1} := do
+  let ⟨(inner, []), outer⟩ ← callTargetExpression? source | none
+  let ⟨(name, []), factory⟩ ← callExpression? inner | none
+  let reference ← globalReference? scope name
+  return ⟨⟨name, reference⟩, ⟨⟨inner, outer, factory⟩⟩⟩
+
 inductive Translation (scope : Scope) :
     Source.Stmt → Plan (CallArgument scope) (CallValue scope) → Prop where
   | dictionaryEqual {left right lhs rhs receivers}
@@ -1046,8 +1056,7 @@ inductive Translation (scope : Scope) :
       (lhs : ArgumentTranslation scope left call) (called : isEqualityCall receivers right call = true)
       (rhs : CallValueTranslation scope right operand) :
       Translation scope (.assert_ (.comparison left [(.eq, right)]) none) ⟨call, .equal operand⟩
-  | chainedEqual {left inner name right operand}
-      (outer : CallTargetExpression left inner []) (factory : CallExpression inner name [])
+  | chainedEqual {left name right operand} (target : ChainedTarget scope left name)
       (reference : GlobalReference scope name) (numeric : (numericLiteral? right).isSome = true)
       (rhs : CallValueTranslation scope right operand) :
       Translation scope (.assert_ (.comparison left [(.eq, right)]) none)
@@ -1087,18 +1096,33 @@ def check (scope : Scope) (receivers : ModuleReceivers) :
   | _ => none
 
 /-- At the module boundary, a two-stage nullary call can supply the left
-operand of a single numeric equality. Messages need a separate lazy arm. -/
+operand of a single numeric equality. -/
 def checkChained (scope : Scope) :
     (statement : Source.Stmt) → Option {plan // Translation scope statement plan}
   | .assert_ (.comparison left [(.eq, right)]) none => do
-    let ⟨(inner, []), outer⟩ ← callTargetExpression? left | none
-    let ⟨(name, []), factory⟩ ← callExpression? inner | none
-    let reference ← globalReference? scope name
+    let target ← chainedTarget? scope left
     if numeric : (numericLiteral? right).isSome = true then
       let operand ← (lowerCallValue scope right).toOption
-      return ⟨⟨.chainedNullary name reference, .equal operand.val⟩,
-        .chainedEqual outer factory reference numeric operand.property⟩
+      return ⟨⟨.chainedNullary target.val.1 target.val.2, .equal operand.val⟩,
+        .chainedEqual target.property target.val.2 numeric operand.property⟩
     else none
+  | _ => none
+
+inductive MessageTranslation (scope : Scope) :
+    Source.Stmt → Plan (CallArgument scope) (CallValue scope) × Name → Prop where
+  | checked {test message plan name}
+      (testChecked : Translation scope (.assert_ test none) plan)
+      (messageChecked : ChainedTarget scope message name) (reference : GlobalReference scope name) :
+      MessageTranslation scope (.assert_ test (some message)) (plan, name)
+
+/-- The condition and the separately checked message are both chained nullary
+calls. Lowering the message name does not read its runtime binding. -/
+def checkChainedMessage (scope : Scope) :
+    (source : Source.Stmt) → Option {plan // MessageTranslation scope source plan}
+  | .assert_ test (some message) => do
+    let condition ← checkChained scope (.assert_ test none)
+    let target ← chainedTarget? scope message
+    return ⟨(condition.val, target.val.1), .checked condition.property target.property target.val.2⟩
   | _ => none
 
 end CallAssertion
@@ -1778,6 +1802,7 @@ inductive Action (scope : Scope) where
   | exceptionalTry (plan : ExceptionalTry.Plan (ExceptionalTry.Step scope))
   | tryCalls (plan : ExceptionalTry.Plan (ExceptionalTry.ProtectedStep scope))
   | assertCall (plan : CallAssertion.Plan (CallArgument scope) (CallValue scope))
+  | assertChainedMessage (test : CallAssertion.Plan (CallArgument scope) (CallValue scope)) (message : Name)
   | bindText (name : Name) (reference : GlobalReference scope name) (value : Core.Text)
   | bindDictionary (name : Name) (reference : GlobalReference scope name)
       (display : List Core.Module.Dictionary.Entry)
@@ -1942,6 +1967,10 @@ inductive Translation (tree : ScopeTree) : Nat → List Source.Stmt → List (Ac
       (checked : CallAssertion.Translation tree.scope statement plan)
       (remaining : Translation tree index rest tail) :
       Translation tree index (statement :: rest) (.assertCall plan :: tail)
+  | assertChainedMessage {index statement rest test message tail}
+      (checked : CallAssertion.MessageTranslation tree.scope statement (test, message))
+      (remaining : Translation tree index rest tail) :
+      Translation tree index (statement :: rest) (.assertChainedMessage test message :: tail)
   | assertIntegerBuiltin {index statement test rest tail}
       (checked : IntegerBuiltinTranslation tree.scope statement test)
       (remaining : Translation tree index rest tail) :
@@ -2203,6 +2232,10 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
         (fun _ => CallAssertion.checkChained tree.scope statement) then
       let tail ← lowerPlan tree index rest receivers
       return ⟨.assertCall checked.val :: tail.val, .assertCall checked.property tail.property⟩
+    else if let some checked := CallAssertion.checkChainedMessage tree.scope statement then
+      let tail ← lowerPlan tree index rest receivers
+      return ⟨.assertChainedMessage checked.val.1 checked.val.2 :: tail.val,
+        .assertChainedMessage checked.property tail.property⟩
     else if let some checked := ComparisonConjunction.check tree.scope receivers statement then
       let tail ← lowerPlan tree index rest receivers
       return ⟨checked.val.map Action.conjunct ++ tail.val, .assertConjunction checked.property tail.property⟩

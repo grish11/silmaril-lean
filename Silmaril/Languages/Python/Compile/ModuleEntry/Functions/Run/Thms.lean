@@ -46,6 +46,59 @@ theorem prepareChainedAssertion_project (session : Core.Module.Functions.Session
     (finite.1, finite.2.project) = (ordinary.1, ordinary.2.state) :=
   Core.Closure.Finite.Executor.runPrefixWith_project rows session.globals session.classBuilder fuel _
 
+/-- The failure arm uses the same call/return transitions in the finite
+executor, with its real result and reached heap. -/
+theorem prepareAssertionMessage_project (session : Core.Module.Functions.Session)
+    (heap : Core.Closure.Finite.HeapTable) (rows : Core.Closure.Finite.Executor.CodeRows)
+    (fuel : Nat) (factory : String) :
+    let frame : Core.Closure.Frame ⟨1, 0, 0⟩ := ⟨fun _ => none, Fin.elim0, Fin.elim0⟩
+    let saved : Core.Closure.Slot ⟨1, 0, 0⟩ := .local 0
+    let body : Core.Closure.Executor.Body ⟨1, 0, 0⟩ := .call saved (.readGlobal factory) [] <|
+      .call saved (.read saved) [] (.ret (.read saved))
+    let finite := Core.Closure.Finite.Executor.runPrefixWith rows session.globals session.classBuilder fuel
+      (.running ⟨heap, frame⟩ body [])
+    let ordinary := (prepareAssertionMessage { session with heap := heap.project } factory).runPrefix rows.project fuel
+    (finite.1, finite.2.project) = (ordinary.1, ordinary.2.state) :=
+  Core.Closure.Finite.Executor.runPrefixWith_project rows session.globals session.classBuilder fuel _
+
+theorem settleChainedAssertion_true {scope : Source.Scope} (session : Core.Module.Functions.Session)
+    (factory : String) (rest : List (Instruction scope)) :
+    settleChainedAssertion (.condition factory) rest ⟨.returned (.bool true), session⟩ =
+      .ready session rest := rfl
+
+theorem settleChainedAssertion_false {scope : Source.Scope} (session : Core.Module.Functions.Session)
+    (factory : String) (rest : List (Instruction scope)) :
+    settleChainedAssertion (.condition factory) rest ⟨.returned (.bool false), session⟩ =
+      .callingAssertion (prepareAssertionMessage session factory) .message rest := rfl
+
+theorem settleChainedAssertion_raised {scope : Source.Scope} (session : Core.Module.Functions.Session)
+    (stage : AssertionStage) (rest : List (Instruction scope)) (error : Core.Closure.RuntimeError) :
+    settleChainedAssertion stage rest ⟨.raised error, session⟩ = .finished session (.raised error) := rfl
+
+theorem settleChainedAssertion_fault {scope : Source.Scope} (session : Core.Module.Functions.Session)
+    (stage : AssertionStage) (rest : List (Instruction scope)) (fault : Core.Closure.Executor.Fault) :
+    settleChainedAssertion stage rest ⟨.fault fault, session⟩ = .finished session (.executorFault fault) := rfl
+
+theorem settleChainedAssertion_explicitNone {scope : Source.Scope} (session : Core.Module.Functions.Session)
+    (rest : List (Instruction scope)) :
+    settleChainedAssertion .message rest ⟨.returned .none, session⟩ =
+      .finished session (.raised (.raisedInstance (.assertionScalar .none))) := rfl
+
+/-- A dictionary payload points to the very same live object. -/
+theorem settleChainedAssertion_dictionary {scope : Source.Scope} (session : Core.Module.Functions.Session)
+    (rest : List (Instruction scope)) (object : Core.Module.Dictionary.Object)
+    (entries : List Core.Module.Dictionary.Entry) (live : session.heap.dictionaryEntries? object = some entries) :
+    settleChainedAssertion .message rest ⟨.returned (.dictionary object), session⟩ =
+      .finished session (.raised (.raisedInstance (.assertionDictionary object))) := by
+  simp [settleChainedAssertion, Core.Closure.Value.assertionArgument?, live]
+
+theorem settleChainedAssertion_unsupported {scope : Source.Scope} (session : Core.Module.Functions.Session)
+    (rest : List (Instruction scope)) (value : Core.Closure.Value)
+    (outside : value.assertionArgument? session.heap = none) :
+    settleChainedAssertion .message rest ⟨.returned value, session⟩ =
+      .finished session (.executorFault .unsupportedAssertionMessage) := by
+  simp [settleChainedAssertion, outside]
+
 /-- Missing target lookup faults in the first native step, before the
 RHS can enter a call or change the heap. -/
 theorem augAssign_missing_target (session : Core.Module.Functions.Session)
