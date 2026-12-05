@@ -51,7 +51,9 @@ inductive FactRef where
   | theoremDecl (unit : Nat)
   | step (name : StepName)
   /-- The assertion of the unnamed `SUFFICES` step whose formula is projected
-  unit `unit`. It is usable only in that step's proof. -/
+  unit `unit`: `\A x \in S : P` for `SUFFICES ASSUME NEW x \in S PROVE P`, or
+  `F` for `SUFFICES F`. It is usable only in that step's proof, and `ONLY`
+  drops it. -/
   | sufficient (unit : Nat)
   /-- The domain formula `x \in S` of `NEW x \in S` in the `SUFFICES` step
   whose formula is projected unit `unit`, or of the `TAKE x \in S` step whose
@@ -194,6 +196,12 @@ inductive FormulaProof where
   further hypothesis. The rest of the block proves `G` in the unchanged
   context. -/
   | caseOf (condition : Proposition) (unit : Nat) (proof rest : FormulaProof)
+  /-- `SUFFICES F` for a formula `F`, with projected unit `unit` for `formula`,
+  which is `F`. `justification` proves the current goal with `formula` as a
+  further hypothesis. The rest of the block proves `formula` in the unchanged
+  context. -/
+  | sufficesFormula (formula : Proposition) (justification : FormulaProof) (unit : Nat)
+      (rest : FormulaProof)
 
 structure FormulaStep where
   label : Surface.Ident
@@ -203,19 +211,22 @@ structure FormulaStep where
 def FormulaProof.conclusion : FormulaProof → Unresolved
   | .leaf status _ _ => status
   | .step _ _ _ rest | .witness _ _ _ _ rest | .suffices _ _ _ _ _ rest | .take _ _ _ _ rest
-  | .pick _ _ _ _ _ rest | .have _ _ _ _ _ rest | .caseOf _ _ _ rest => rest.conclusion
+  | .pick _ _ _ _ _ rest | .have _ _ _ _ _ rest | .caseOf _ _ _ rest
+  | .sufficesFormula _ _ _ rest => rest.conclusion
 
 /-- What the flat proof leaf or the QED leaf may use. -/
 def FormulaProof.usable : FormulaProof → Usable
   | .leaf _ usable _ => usable
   | .step _ _ _ rest | .witness _ _ _ _ rest | .suffices _ _ _ _ _ rest | .take _ _ _ _ rest
-  | .pick _ _ _ _ _ rest | .have _ _ _ _ _ rest | .caseOf _ _ _ rest => rest.usable
+  | .pick _ _ _ _ _ rest | .have _ _ _ _ _ rest | .caseOf _ _ _ rest
+  | .sufficesFormula _ _ _ rest => rest.usable
 
 def FormulaProof.steps : FormulaProof → List FormulaStep
   | .leaf .. => []
   | .step name goal proof rest => ⟨name.label, goal, proof⟩ :: rest.steps
   | .witness _ _ _ _ rest | .suffices _ _ _ _ _ rest | .take _ _ _ _ rest
-  | .pick _ _ _ _ _ rest | .have _ _ _ _ _ rest | .caseOf _ _ _ rest => rest.steps
+  | .pick _ _ _ _ _ rest | .have _ _ _ _ _ rest | .caseOf _ _ _ rest
+  | .sufficesFormula _ _ _ rest => rest.steps
 
 /-- The flat proof leaf or the QED leaf of this assertion. -/
 def FormulaStep.sourceProof (step : FormulaStep) : Unresolved :=
@@ -605,6 +616,15 @@ inductive ExactCertificate : Obligation → Type where
         (obligation.hypotheses ++ [⟨secondLabel, second⟩]) obligation.goal))
       (covered : Complementary first.term second.term) :
       ExactCertificate obligation
+  /-- `SUFFICES F`, a cut. `justification` proves the goal with `formula`, which
+  is `F`, as a further hypothesis. `formulaCertificate` proves `formula` in the
+  unchanged context, so `F` is a hypothesis of neither that certificate nor the
+  obligation. -/
+  | cut {obligation : Obligation} (formula : Proposition) (formulaLabel : Option Surface.Ident)
+      (justification : ExactCertificate (obligation.withContext
+        (obligation.hypotheses ++ [⟨formulaLabel, formula⟩]) obligation.goal))
+      (formulaCertificate : ExactCertificate (obligation.withGoal formula)) :
+      ExactCertificate obligation
 
 inductive Diagnostic where
   | parse (error : Surface.Parser.Diagnostic)
@@ -695,6 +715,9 @@ private inductive ProofPlan where
   /-- A named `CASE P` step with the projected unit of `P`, the step's proof of
   the current goal and the rest of the block. -/
   | caseOf (name : StepName) (condition : Nat) (proof rest : ProofPlan)
+  /-- An unnamed `SUFFICES F` step for a formula `F` with the projected unit of
+  `F`, the step's proof of the current goal and the rest of the block. -/
+  | sufficesFormula (formula : Nat) (proof rest : ProofPlan)
 
 private structure StatementPlan where
   unit : Nat
@@ -997,6 +1020,18 @@ private def projectSteps (rewrite : Expr → Except Diagnostic Expr) (wrap : Exp
     let (withRest, tail) ←
       projectSteps rewrite wrap unit level qedLabel qed instantiated labels withUnits rest
     return (withRest, .witness index (index + 1) tail)
+  | ⟨⟨.explicit stepLevel, none⟩, .suffices (.expr asserted) proof⟩ :: rest =>
+    unless stepLevel == level do throw (.unsupportedProof unit)
+    -- TLA+2 §7.4.4: the step's proof proves the current goal, and `F` becomes
+    -- the current goal of the rest of the block. `F` is resolved where the step
+    -- is written.
+    let asserted ← rewrite asserted
+    let index := projected.size
+    let (withProof, plan) ← projectProof rewrite wrap unit goal
+      (projected.push (expressionUnit index none (wrap asserted))) proof
+    let (withRest, tail) ←
+      projectSteps rewrite wrap unit level qedLabel qed asserted labels withProof rest
+    return (withRest, .sufficesFormula index plan tail)
   | ⟨⟨.explicit stepLevel, none⟩, .suffices statement proof⟩ :: rest =>
     unless stepLevel == level do throw (.unsupportedProof unit)
     let index := projected.size
@@ -1408,6 +1443,16 @@ private def resolveProof (lowerGoal : Nat → Except Diagnostic Proposition)
     let tail ← resolveProof lowerGoal (citing (.branch condition, condition, [])) views goal
       visible scope rest
     return .caseOf conditionFormula condition justification tail
+  | .sufficesFormula formula proof rest => do
+    -- TLA+2 §7.4.4 and tlapm (`Proof.Gen`, `Suffices`): `F` is known and usable
+    -- in the step's proof, which proves the current goal. As for every usable
+    -- fact, `ONLY` drops it. The rest of the block proves `F` from the state
+    -- before the step, where `F` is not a fact.
+    let formulaGoal ← lowerGoal formula
+    let justification ← resolveProof lowerGoal names views goal visible
+      { scope with facts := scope.facts ++ [(.sufficient formula, formula, [])] } proof
+    let tail ← resolveProof lowerGoal names views formula visible scope rest
+    return .sufficesFormula formulaGoal justification formula tail
 
 -- The parser converts numeric levels to Nat. SANY resolves a padded reference
 -- such as <01>a differently from <1>a, so require canonical spellings here.
@@ -1860,6 +1905,15 @@ private def Obligation.checkProof (obligation : Obligation)
       (liftSteps [had] checked) [] rest
     (obligation.withContext hypotheses goal).haveCertificate antecedent fact reduced unit
       justified proved
+  | .sufficesFormula formula justification unit rest => do
+    -- The step's proof proves the goal with `F` as a further hypothesis. The
+    -- rest of the block proves `F` in the unchanged context, and `cut` discharges
+    -- `F`, so it is not a hypothesis of the enclosing context.
+    let assumed : LocalHypothesis := ⟨some (sufficesLabel unit), formula⟩
+    let justified ← obligation.checkProof checkLeaf (hypotheses ++ [assumed]) goal
+      (liftSteps [assumed] checked) [] justification
+    let proved ← obligation.checkProof checkLeaf hypotheses formula checked [] rest
+    return .cut formula (some (sufficesLabel unit)) justified proved
 
 /-- The usable facts other than domain formulas of `NEW`, `TAKE` and `PICK`
 declarations and bodies of `PICK` steps. Those are usable at the leaves in
@@ -1890,7 +1944,9 @@ the existential with that of the rest of its block by existential
 elimination. A `HAVE F` step on the goal `H => G` combines the certificate of
 its implicit proof of `F` from `H` with that of the rest of its block for `G`
 from `F`. A leaf whose usable facts are two named `CASE` steps of its block,
-with complementary conditions, combines the certificates of their proofs. -/
+with complementary conditions, combines the certificates of their proofs. A
+`SUFFICES F` step cuts the certificate of its proof, which may use `F`, with
+that of the rest of its block for `F`. -/
 public def Obligation.checkExact (obligation : Obligation) : Option (ExactCertificate obligation) :=
   obligation.checkProof (fun hypotheses goal steps facts views => match otherFacts facts with
     | [] => (obligation.withContext hypotheses goal).checkDomains steps facts views
