@@ -73,6 +73,21 @@ theorem par_pt_lin {c₁ c₂ : Cmd Loc Val} {L L' : Buf Loc Val} {P : TPomset L
   rw [lin_bufPomset hΛ₂]
   simp [flushActs]
 
+/-- Conversely to `par_pt_lin`: for pomsets of the two sides run from and to the empty
+buffer, the flush of `L` followed by any interleaving of their linearisations linearises a
+pomset of `P_T_L(c₁ ∥ c₂)` (with result buffer `[]`). -/
+theorem par_pt_of_interleave {c₁ c₂ : Cmd Loc Val} {P₁ P₂ : TPomset Loc Val}
+    (h₁ : (P₁, []) ∈ c₁.pt []) (h₂ : (P₂, []) ∈ c₂.pt []) (L : Buf Loc Val)
+    (τ : List (Act Loc Val ⊕ Act Loc Val)) (hl : P₁.IsLinearization (τ.filterMap Sum.getLeft?))
+    (hr : P₂.IsLinearization (τ.filterMap Sum.getRight?)) :
+    ∃ P : TPomset Loc Val, (P, []) ∈ (Cmd.par c₁ c₂).pt L ∧
+      P.IsLinearization (flushActs L ++ τ.map (Sum.elim id id)) := by
+  refine ⟨seq (seq (Buf.pomset []) (seq (Buf.pomset L) (par P₁ P₂))) (Buf.pomset []),
+    mem_flushAroundCmd.mpr ⟨[], L, _, [], [], rfl, ⟨P₁, P₂, h₁, h₂, rfl⟩, rfl, rfl⟩, ?_⟩
+  have := (((lin_bufPomset_self ([] : Buf Loc Val)).seq_append ((lin_bufPomset_self L).seq_append
+    (IsLinearization.par_of_split τ hl hr))).seq_append (lin_bufPomset_self ([] : Buf Loc Val)))
+  simpa using this
+
 variable [DecidableEq Tid]
 
 /-- **Fork/join on the machine, for the `∥` denotation.** For a pomset of
