@@ -1582,7 +1582,7 @@ explicit metaclass keywords, multi-base inheritance through a selected
 child metaclass, class mutation, calls to the resulting metaclass or
 classes with a linked metaclass, or the general metaclass protocol.
 
-### Retained `__prepare__` definition on a direct `type` subclass
+### Retained hook definitions on a direct `type` subclass
 
 Constructing the metaclass and using it are distinct. A module class over
 one live stock `type` name can define a single undecorated `__prepare__`
@@ -1598,11 +1598,122 @@ A live retained method is not a passive metaclass. Selecting it for a
 class, using it as a deeper `type` base, or calling the resulting
 metaclass remains unsupported. The method is not exposed as a general
 callable or descriptor, and neither its body nor stock `__prepare__`
-is run in its place. This admits the byte-exact first valid prefix of
-`testclasses3.py` (lines 1–3). The next line, `assert bases == ()`, is
-outside this function-body profile; the whole pin still rejects at the
-`M2` declaration. Multiple hooks, `__new__` wrapping/slots, custom
-keyword dispatch and prepared mappings remain unsupported.
+is run in its place.
+
+The class plan can also retain an ordered set of up to three distinct,
+undecorated `__prepare__`, `__new__` and `__init__` definitions, with
+checked scalar writes between them. Each is linked at its definition
+site without executing its body, with the same restrictions on captures,
+defaults and annotations. Only a live stock `type` base enables this
+plan. After the body, the retained `__new__` is installed as a private
+staticmethod wrapper around the raw function. The wrapper's identity is
+indexed by the owning class and is not the raw function's identity.
+`__prepare__` and `__init__` remain ordinary function bindings. No
+partially constructed class or wrapper is published on a failed body.
+
+Name-to-name body equality can compare two live linked classes only under
+stock `type` metaclasses; it does not dispatch custom equality.
+
+#### Explicit stock `type.__new__`
+
+A linked body can return `receiver.__new__(cls, name, bases, namespace)`
+with four positional name operands. Only an exact live stock `type`
+receiver supplies the checked builtin wrapper. Resolve the receiver
+before reading the four operands in order. The wrapper checks the explicit
+subtype before parsing the remaining three arguments. A validated direct
+`type` subclass without scalar class attributes can be used as that
+subtype, even if it retains `__new__` or `__init__`. The result records
+that exact metaclass identity. This is not `type(...)` or metaclass
+selection through `__build_class__`: no custom `__new__` or `__init__` is
+called, and the wrapper does not escape as a value.
+
+This slice consumes an already-reached exact scalar dictionary with an
+explicit text `__module__` and ordinary text keys. It copies the checked
+fields and leaves the input dictionary unchanged. The empty base tuple
+uses `object`, with settlement through the checked stock layout/C3 path.
+Custom base metaclasses, general tuples of classes, missing module lookup,
+reserved keys other than `__module__`, descriptors and broader attribute
+lookup or call binding remain outside this profile.
+
+The hash-verified `testclasses3.py` prefix retains the explicit return
+on line 16 and all three definitions through line 24. The full fixture
+still rejects at `class C(metaclass=M2, x=5)`.
+
+#### Body phase on a reached prepared dictionary
+
+`PreparedClass.check?` checks the body of a located, direct module-level
+class with no decorators or base operands. `source_ast.py` supplies the
+actual declaration line, and the declaration name is the qualname in
+this profile. Only `pass` and at most 32 scalar assignments are supported;
+there are no methods, cells, computed expressions or annotations. This
+phase does not evaluate header keywords or acquire a namespace.
+
+Given an already reached exact dictionary, the body reads `__name__`
+from it before consulting globals. It writes `__module__`, `__qualname__`
+and `__firstlineno__` before the body, and `__static_attributes__ = ()`
+only after normal completion. It writes into the same dictionary, keeping
+key order on replacement and retaining reached writes on failure. The
+empty stock tuple can coexist with checked scalar subscript writes on this
+namespace. Reference-bearing exec dictionaries and general mappings are
+outside the profile.
+
+The explicit stock `type.__new__` path accepts this metadata-bearing
+namespace with empty bases. The checked copy retains `__firstlineno__`
+and the empty tuple, moves `__qualname__` to separate class metadata,
+and leaves the original ordered dictionary unchanged and live. This is
+not a mapping-proxy API or a model of all type-generated attributes.
+No destination is published by either phase.
+
+#### Ordered header and live ordinary `__prepare__`
+
+`PreparedClass.checkHeader?` separately checks an undecorated, empty-base
+module class header with a required explicit `metaclass` and up to eight
+unique explicit keywords. Operands are reached names, scalar literals or
+existing checked stock nullary calls. No starred bases, `**` expansion,
+arbitrary header calls or other builder implementations are admitted.
+With the stock builder, all values are read once in source order before
+selection and binding. A missing builder fails before those reads.
+
+The selected class must be a live direct stock-`type` subclass with a
+retained ordinary `__prepare__` row in the ordered-hook representation.
+In this case CPython finds the function on that class and returns it
+unbound: the call receives the class name and the empty bases tuple,
+not an implicit `cls`. The binder excludes `metaclass` from the forwarded
+entries, checks collisions with positional-or-keyword formals, and
+installs a fresh ordered scalar dictionary for a `**kwargs` formal.
+Positional-only names can appear in that dictionary. A function without
+a collector is checked only with no forwarded keywords. The original
+forwarded entries are not modified when the hook changes its collector.
+
+`ClassPrepare.run` enters the retained row with the ordinary executor and
+returns the **same** reached exact dictionary after validation, including
+aliases or a returned keyword dictionary. Failures preserve reached
+argument and body effects. Bound descriptors, inherited/default prepare,
+the earlier single-method retention profile and broader mapping results
+are not supported by this phase. It runs no class body and publishes no
+destination. The matching finite run projects to the same event log,
+result and reached state.
+
+`python3.13 -IB scripts/check-python-class-prepare.py <corpus> <output>`
+compares this phase with stock CPython 3.13.5 on the hash-verified prefix
+through line 26 and focused controls. The separate
+`check-python-prepared-class.py` differential feeds the real returned
+namespace into the checked body and then enters the retained `__new__`
+row with an already-bound test frame. The actual class statement on
+line 26 is still outside module-entry admission. Completing it requires
+connecting the phases and implementing live custom `__new__`/`__init__`
+dispatch, failure-aware publication, and the later class attribute write.
+
+The body reuses the checked stock operands. Equality against a flat
+`tuple` display reads the left name, then evaluates the display's items
+in order, then compares the reached exact tuples. A text-key item test
+reads the receiver and performs checked subscription before comparing
+its result to the integer literal. The text-key absence test requires a
+live exact dictionary, not a general mapping. False assertions stop the
+body; a missing key is a `KeyError`, not a false comparison. A return of
+a checked scalar dictionary display allocates a fresh dictionary only
+when reached. These rules do not bind keyword arguments or call a hook;
+internal tests supply already-bound ordinary frames to the linked code.
 
 ### Checked three-argument stock `type`
 

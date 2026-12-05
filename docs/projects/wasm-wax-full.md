@@ -20,7 +20,7 @@ fragment in `Silmaril.Wasm.Wax` is a separate development, and this project does
 | UTF-8 decoding | `Sedlexing.Utf8.from_string` in `src/lib-utils/parsing.ml` | `Full.Lex` | implemented (PR #7702) |
 | Lexer | `src/lib-wax/lexer.ml`, `src/lib-utils/xid.ml` | `Full.Lex` | implemented (PR #7702) |
 | Parser | `src/lib-wax/parser.mly` (semantic actions included) | `Full.Parse` | implemented (`parseTokens`, `parseBytes`, `parseString`) |
-| Conditional specialization (`-D`) | `src/lib-wasm/cond_specialize.ml`, `src/lib-wax/cond_specialize.ml` | `Full.Preprocess` | provisional |
+| Conditional specialization (`-D`) | `src/lib-wasm/cond_specialize.ml`, `src/lib-wax/cond_specialize.ml` | `Full.Preprocess.Defs` | implemented; tests in `Full.Preprocess.Tests` |
 | Typing, symbol resolution, features (`-X`) | `src/lib-wax/typing.ml`, `src/lib-conversion/to_wasm.ml` | lowering project | out of scope |
 
 The upstream driver (`src/bin/main.ml`, `wax_to_wat` and siblings) runs, in this order:
@@ -81,6 +81,26 @@ it reproduces Menhir's precedence resolutions. Two cases cannot be represented i
 
 Source locations follow Menhir's `$sloc` where the semantic actions use it. They are best effort
 and do not affect what the parser accepts.
+
+## Conditional specialization
+
+`Full.Preprocess.Defs` transcribes both upstream files: `parse_define` (with OCaml's
+`int_of_string_opt` for version components), the partial evaluator `eval` and the module walk.
+The walk splices determined `#[if]`/`#[else]` groups at statement and field level and resolves
+per-attribute guards. It recurses into exactly the nodes upstream does: data, element, type and
+alias fields, memory data and table initializers are left alone. `specialize` is the identity
+when there are no bindings, as the driver skips the pass then. The recursion is structural, so
+every function is total.
+
+Three differences in presentation, none of which changes which programs are accepted:
+
+- Upstream reports a kind mismatch as an error diagnostic and then fails the compilation. Here
+  `specialize` and `evalCond` return `.error` carrying all the messages.
+- The removed byte ranges, which upstream uses only to drop comments, are not computed.
+- Upstream's `assert false` for a conditional in an expression position becomes an `.error`.
+
+The module-level tests mirror runs of the `wax` 0.3.0 release binary (SHA-256
+`b30db250…7c9ed`) with `-D` on the same source, recorded in the test file.
 
 ## Constructor inventory
 
@@ -247,4 +267,5 @@ Check: `lake build --wfail Silmaril.Wasm.Wax.Full.Relocate.Thms`.
 ## Checks
 
 `lake build --wfail Silmaril.Wasm.Wax.Full.Syntax.Defs Silmaril.Wasm.Wax.Full.Token.Defs
-Silmaril.Wasm.Wax.Full.Options.Defs Silmaril.Wasm.Wax.Full.Identifier.Defs`
+Silmaril.Wasm.Wax.Full.Options.Defs Silmaril.Wasm.Wax.Full.Identifier.Defs
+Silmaril.Wasm.Wax.Full.Preprocess.Tests Silmaril.Wasm.Wax.Full.Parse.Tests`

@@ -65,6 +65,14 @@ It emits a normalized declaration for each `def` and a
 normalized `.call` expression for each application. A top-level `pass`
 produces no command. [Module adapter](../../Silmaril/Languages/Starlark/Frontend/Module/Defs.lean)
 
+The default profile is unchanged. To admit the stock `set` binding, pass
+`(profile := { set := true })` to `Frontend.Module.runUtf8` (or to
+`ParsedModule.run` after parsing). The setting follows lexical resolution
+into admitted defaults and function bodies. Local and module bindings still shadow
+`set`, and a reference to the universal produces the same builtin identity
+when called directly or through an alias. See the
+[bounded constructor contract](starlark-builtins.md#opt-in-set-constructor).
+
 ```starlark
 # 雪
 def id(x):
@@ -659,9 +667,11 @@ argument after ordinary call expansion. `repr` applies the same byte
 quoting as `!r`, and `str` preserves existing text and raw-string values.
 Both also admit integers, Booleans, `None`, and binary64 floats. Float
 text is the same lowercase shortest spelling as `%g`. Bounded, acyclic
-list and tuple operands render recursively from the reached heap,
-with both calls quoting nested strings. Aliases are read anew at
-each occurrence; a list on its active ancestor path faults. Percent
+list, tuple, and dictionary operands render recursively from the reached
+heap. Dictionary entries retain insertion order and use the stored key's
+spelling. Both calls quote nested strings, including keys. Aliases render
+at each occurrence; a list or dictionary on its active ancestor path
+faults, including through another container kind. Percent
 `%s`/`%r` and brace default/`!s`/`!r` use the same aggregate plans, checking
 quote-input and output size only after the full field scan succeeds.
 [Dispatch, bounds and proof](starlark-builtins.md#stock-repr-and-str) · [Source controls](../../Silmaril/Languages/Starlark/Frontend/Module/StringRenderChecks.lean)

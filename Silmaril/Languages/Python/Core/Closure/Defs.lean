@@ -67,6 +67,42 @@ def Function.ofCaptureList (code : CodeRef) (captures : List CellId)
     (size : captures.length = code.layout.captures) : Function :=
   ⟨code, ⟨captures.toArray, by simpa using size⟩⟩
 
+inductive HookKind where
+  | prepare | allocate | initialize
+  deriving DecidableEq, Repr
+
+def HookKind.name : HookKind → String
+  | .prepare => "__prepare__"
+  | .allocate => "__new__"
+  | .initialize => "__init__"
+
+structure RetainedFunction where
+  function : Function
+  keywordCollector : Option String
+  /-- Only positional-or-keyword names, in declaration order. A keyword
+  matching one of these would bind an already supplied positional slot. -/
+  keywordFormals : List String := []
+  deriving DecidableEq, Repr
+
+/-- The private staticmethod wrapper has the identity of this owner's sole
+`__new__` wrapper, disjoint from the function identities at that owner.
+No callable or descriptor access follows from retaining either identity. -/
+structure StaticNew where
+  owner : CellId
+  wrapped : RetainedFunction
+  deriving DecidableEq, Repr
+
+inductive HookBinding where
+  | prepare (function : RetainedFunction)
+  | staticNew (wrapper : StaticNew)
+  | initialize (function : RetainedFunction)
+  deriving DecidableEq, Repr
+
+def HookBinding.kind : HookBinding → HookKind
+  | .prepare _ => .prepare
+  | .staticNew _ => .allocate
+  | .initialize _ => .initialize
+
 inductive ExceptionClass where
   | exception
   | assertionError
@@ -178,6 +214,13 @@ structure ClassHierarchy where
   mro : List ClassIdentity
   deriving DecidableEq, Repr
 
+structure CopiedClassNamespace where
+  qualname : Core.Text
+  /-- The checked ordered input keys surviving the copy, not a public
+  type dictionary or mapping proxy. The qualname is held separately. -/
+  entries : List Core.Module.Dictionary.NamespaceEntry
+  deriving DecidableEq, Repr
+
 /-- Immutable class data for the ordinary linked class profile. The heap
 contains the same value at its identity while references can be copied. -/
 structure LinkedClass where
@@ -193,6 +236,9 @@ structure LinkedClass where
   /-- Signature metadata for the retained, non-invocable `__prepare__` binding.
   Its function identity is at this class's one definition site. -/
   prepareKeywords : Option String := none
+  /-- Ordered, private bindings on a direct stock `type` subclass. -/
+  hooks : List HookBinding := []
+  copiedNamespace : Option CopiedClassNamespace := none
   deriving DecidableEq, Repr
 
 /-- A copied instance reference carries only its stable identity and class. -/
@@ -806,6 +852,7 @@ def Heap.readNamespaceValue (heap : Heap) : Core.Module.Dictionary.NamespaceValu
       if definition.identity.address = address then .ok (.linkedClass definition)
       else .error .unsupportedClass
     | _ => .error .unsupportedClass
+  | .emptyTuple => .ok (.tuple [])
   | .buildClass => .error .unsupportedClass
 
 /-- Keep the scalar-only heap representation whenever all values fit it. -/

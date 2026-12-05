@@ -18,19 +18,34 @@ public section
 namespace Silmaril.Languages.Starlark.Frontend.Module
 
 /-- Existing module agreement applies to the normalized commands produced by the frontend. -/
-theorem initializes_iff_run (parsed : ParsedModule) (out : Modules.Resolve.Result) :
-    Modules.Resolve.Initializes parsed.toCommands (fun _ => none) {} #[] out ↔ parsed.run = out :=
-  Modules.Resolve.initializes_iff_runModule parsed.toCommands (fun _ => none) {} #[] out
+theorem initializes_iff_run (parsed : ParsedModule) (out : Modules.Resolve.Result)
+    (profile : Functions.Lowering.Resolve.Profile := {}) :
+    Modules.Resolve.InitializesWith profile parsed.toCommands (fun _ => none) {} #[] out ↔ parsed.run profile = out :=
+  Modules.Resolve.initializes_iff_runModule parsed.toCommands (fun _ => none) {} #[] out profile
 
 /-- After successful UTF-8 intake, the module judgment covers validation,
 publication and the exact residual state of the public entry point. -/
 theorem initializes_iff_runUtf8 {bytes : ByteArray} {parsed : ParsedModule}
-    (parsedBytes : parseUtf8 bytes = .ok parsed) (out : Modules.Resolve.Result) :
-    Modules.Resolve.Initializes parsed.toCommands (fun _ => none) {} #[] out ↔
-      runUtf8 bytes = out.mapError IntakeError.validation := by
-  rw [initializes_iff_run, runUtf8, parsedBytes]
-  change _ ↔ parsed.run.mapError IntakeError.validation = out.mapError IntakeError.validation
-  cases parsed.run <;> cases out <;> simp [Except.mapError]
+    (parsedBytes : parseUtf8 bytes = .ok parsed) (out : Modules.Resolve.Result)
+    (profile : Functions.Lowering.Resolve.Profile := {}) :
+    Modules.Resolve.InitializesWith profile parsed.toCommands (fun _ => none) {} #[] out ↔
+      runUtf8 bytes profile = out.mapError IntakeError.validation := by
+  rw [initializes_iff_run parsed out profile, runUtf8, parsedBytes]
+  change _ ↔ (parsed.run profile).mapError IntakeError.validation = out.mapError IntakeError.validation
+  cases parsed.run profile <;> cases out <;> simp [Except.mapError]
+
+/-- A runtime fault returns the restored reached state, without taking the
+publication or freezing branch. This also applies to opted-in modules. -/
+theorem runUtf8_error_of_runs {bytes : ByteArray} {parsed : ParsedModule}
+    (parsedBytes : parseUtf8 bytes = .ok parsed) (profile : Functions.Lowering.Resolve.Profile)
+    {resolved : Modules.Resolve.ResolvedModule}
+    (checked : Modules.Resolve.resolve parsed.toCommands #[] profile = .ok resolved)
+    {error : Modules.Error} {reached : Lists.State}
+    (ran : Modules.Runs resolved.program (fun _ => none) (Modules.enter resolved.source {})
+      resolved.source.commands (.error error reached)) :
+    runUtf8 bytes profile = .ok (.error error (Modules.restoreThread {} reached)) :=
+  (initializes_iff_runUtf8 parsedBytes _ profile).mp
+    (.run checked (.run (Modules.Resolve.checked_of_resolve checked).2.2.2 ran))
 
 /-- Successful lowering preserves explicit keyword names in source order,
 including any repetitions for normalized validation. -/

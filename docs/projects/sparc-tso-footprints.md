@@ -111,6 +111,109 @@ the pomset footprint relation, on `Silmaril.Semantics.Pomset`.
   A pomset with a footstep is finite (`FP.finite_events`), so the infinite case
   of `;` never meets footprints.
 
+## Environments and the final state
+
+* **Cor. 3.16** holds for every list `Λ`, not only `Λ ∈ Γ(P)`. `globalWrites Λ`
+  is `Λ↾A_w`. `FP.final_glob` gives `τ(x) = lastWrite (Λ↾A_w) x`, and
+  `FP.final_eq_lookup` states the same with the §3.3 `β` (`Buf.lookup`).
+* **`Par`'s `τ₁ ⇑ τ₂` premise is redundant.** The two `Par` environments keep
+  every global write (`globalWrites_parProj`), and the final buffers are empty.
+  `FP.par_of_zeta` is the rule without that premise. The interface of `FP` is
+  unchanged.
+* **Prop. 3.6 for one component.** `⟦P⟧_{E₀;Λ;E₁} = ⟦E₀⟧* ◁ ⟦P⟧_Λ ◁ ⟦E₁⟧*`
+  holds for every `Λ`, with no `Γ` hypothesis.
+* **Correction: Prop. 3.6 needs nonempty components.** `⟦∅⟧_Λ = ∅`
+  (`pomsetFp_empty`), while `([ ],[ ]) ∈ ⟦δ⟧_{[δ]}` (`unit_mem_skip`). Since
+  `δ = δ;∅`, the literal statement for `n = 2` fails when `P₂ = ∅`: its left
+  side is nonempty and its right side contains the factor `⟦∅⟧_{Λ₂} = ∅`. The
+  intended statement assumes every `Pᵢ` nonempty, as for the SP components the
+  paper applies it to.
+
+## Decomposing footprints (Prop. 3.6)
+
+* **Relative footprints.** `FPR P S Λ s` is Def. 3.4 for the sub-pomset `P↾S`.
+  Sub-pomsets are predicates on the events of `P`, and environments are lists in
+  `Slot P`, so nested restrictions are predicates `T ⊆ S` rather than new
+  pomsets. `FPR.iff_fp` proves `FP (P↾S) Λ' s ↔ FPR P S (Λ'.map (Slot.lift S)) s`.
+  `FPR.par` also requires every event of `Λ` to lie in `S`, which always holds
+  for lists coming from `Slot (P↾S)`.
+* **The cut lemma `FPR.cut`.** A derivation may cut `P` elsewhere than the
+  given cut `T`. Cuts are nested, so the proof re-associates through the
+  intermediate cut. When the two cuts agree, the foreign writes between the two
+  halves move from one side to the other through `⟦E⟧*` (Prop. 3.6, `n = 1`).
+  Parallel splits cannot occur: a pomset with a proper cut has no proper
+  parallel split.
+* **Prop. 3.6.**
+  * `pomsetFp_cut` is the binary decomposition along any proper cut.
+  * `pomsetFp_concat_env` is the paper's statement for `n = 2` on `P₁ · P₂`,
+    which is `P₁;P₂` because `P₁` is finite whenever it has footprints.
+  * Larger `n` follows by applying `pomsetFp_cut` repeatedly.
+  * None of these needs a hypothesis `Λᵢ ∈ Γ(Pᵢ)`. Every one needs the parts to
+    be nonempty; see the correction below.
+
+## Linear pomsets (Cor. 3.7)
+
+`linFp [(λ₁,E₁),…,(λₙ,Eₙ)] = ⟦λ₁⟧ ◁ ⟦E₁⟧* ◁ ⋯ ◁ ⟦λₙ⟧ ◁ ⟦Eₙ⟧*` and
+`linEnv [(e₁,E₁),…]` is the environment `{e₁};E₁;…`. `FPR.lin` states Cor. 3.7 for
+any chain of events making up `P↾S` inside an ambient pomset, so no isomorphism
+to `Pomset.ofList` is needed. `pomsetFp_lin` is the whole-pomset form. The
+statement assumes `n ≥ 1`: for `n = 0` the pomset is `∅`, and `⟦∅⟧_{E₀} = ∅`,
+whereas the formula would give `⟦E₀⟧*`.
+
+## Parallel decomposition (Prop. 3.8)
+
+* `FPR.par_split`: for a proper parallel split `T` of `P↾S`, every footstep is
+  `(σ₁ ∪ σ₂, τ₁ ∪ τ₂)` for footsteps of `P↾T` and `P↾(S∧¬T)` under the `Par`
+  projections of `Λ`, with empty buffers and consistent states.
+  * A derivation may split along another `T'`. The four blocks `T∧T'`, `T∧¬T'`,
+    `¬T∧T'` and `¬T∧¬T'` are footsteps of possibly empty sub-pomsets (`Piece`).
+    They are regrouped with `union_swap`, using the consistency of the
+    cross pairs.
+  * Sequential cuts and single actions cannot occur.
+* `pomsetFp_par` is the decomposition along a proper split `D`.
+  `pomsetFp_par_par` is the paper's statement for `P₁ ∥ P₂`: the environment
+  `Λᵢ` keeps `Pᵢ`'s events, turns the other component's global writes into
+  foreign writes, and deletes its reads, buffer writes and `δ`. Here `∥` on the
+  right is Prop. 3.8's operator `parFp`.
+* The paper states Prop. 3.8 for `n` components with an associative `∥`. `parFp`
+  is associative (`parFp_assoc`, `Pomset.parAssoc`), and the `n`-ary case
+  follows by applying `pomsetFp_par` repeatedly; I have not stated it as a single
+  Lean theorem. Components must be nonempty, as in Prop. 3.6.
+
+## The value in `τ(x̄)` (Prop. 3.15(3)/(4))
+
+`lastBufWrite Λ x` is the value of the last buffer write `x̄ := v` in `Λ`. If
+`τ(x̄) = w_{n+1}` for `(σ, τ) ∈ ⟦P⟧_Λ`, then `FP.buf_last` gives
+`lastBufWrite Λ x = some w`, or `lastBufWrite Λ x = none` and `σ(x̄) = w_{m+1}`. When
+`P` has no buffer write to `x`, the first case cannot occur
+(`lastBufWrite_eq_none`). This is (4) for a positive count, and (3)'s value
+statement. The paper's bound `n ≥ b` follows from the characteristic and is still
+open.
+
+## `n`-ary forms
+
+* **Prop. 3.6.** `FPR.seq_blocks` / `pomsetFp_blocks` take blocks `(Tᵢ, Λᵢ, Eᵢ)`.
+  The `Tᵢ` must be nonempty, ordered (`Tᵢ`-events precede `Tⱼ`-events for `i < j`)
+  and cover `S`, and the events of `Λᵢ` must lie in `Tᵢ`. The theorem gives
+  `⟦P↾S⟧_{E₀;Λ₁;E₁;⋯;Λₙ;Eₙ} = ⟦E₀⟧* ◁ ⟦P↾T₁⟧_{Λ₁} ◁ ⟦E₁⟧* ◁ ⋯`. `FPR.iff_fp` turns each
+  block into `FP (P↾Tᵢ)`. No `Λᵢ ∈ Γ(P↾Tᵢ)` is needed.
+* **Prop. 3.8.** `FPR.par_blocks` / `pomsetFp_parBlocks` take nonempty, pairwise
+  disjoint blocks with no `<_P` relation between them that cover `S`.
+  `parBlocks P Λ Ts` is `⟦P↾T₁⟧_{Λ↾T₁} ∥ ⋯ ∥ ⟦P↾Tₙ⟧_{Λ↾Tₙ}`, nested to the right.
+* **Cor. 3.7 for executions.** `FP.chain_iff` restates Cor. 3.7 with `chainFp` and
+  `chainEnv` from `Execution`. Its `⊇` half is `FP.of_chain` and its `⊆` half is
+  `FP.chain_inv` (`Silmaril.Semantics.SparcTso.FootprintChain.Thms`).
+
+## Buffer counts (Prop. 3.11)
+
+`bufWriteCount P x` (`b_x`) and `writeCount P x` (`g_x`) count events with
+`Nat.card`. A pomset with footsteps is finite, so the counts are the paper's.
+`FP.buf_count` states Prop. 3.11 as `σ[x̄] + b_x = τ[x̄] + g_x`, for
+`x̄ ∈ dom σ ∩ dom τ`; this avoids truncated subtraction in `τ[x̄] = σ[x̄] + b_x − g_x`.
+Its proof by induction on the derivation also proves `FP.buf_dom` (the domain
+part of Prop. 3.15(3)) and `FP.buf_sub`. None of these uses the characteristic
+or a `Γ` hypothesis. The `FPR` forms apply to sub-pomsets such as `⌊r⌋_P`.
+
 ## Coverage
 
 Numbers follow the v4 PDF, where definitions and results of §3 share one counter:
@@ -141,8 +244,15 @@ Status: **done** (checked, no `sorry`), **next**, **open**.
 | F9a | Cor. 3.16 for environment footprints: `τ(x) = β_L(x)` | `lastWrite_eq_lookup`, `envFp_final_eq_lookup` | done |
 | F12a | Invariance of `⟦P⟧_Λ` and `Γ(P)` under isomorphism and under re-association (stated in the paper without proof) | `Slot.map`, `FP.iso_iff`, `pomsetFp_iso`, `Gamma.iso_iff`, `pomsetFp_seq_assoc`, `pomsetFp_par_assoc` | done |
 | F13 | Prop. 3.5: only SP pomsets have footprints; they are also finite | `Pomset.SP`, `SP.of_iso`, `SP.seq_of`, `SP.par_of`, `SP.of_pomsetFp_nonempty`, `FP.sp`, `FP.finite_events` | done |
-| F13a | Prop. 3.6, Cor. 3.7, Prop. 3.8 for `⟦P⟧_Λ` | — | next |
-| F14 | Characteristic and differential; Props. 3.10, 3.11, Cor. 3.12, Lemma 3.13, Cor. 3.14, Prop. 3.15, Cor. 3.16 | — | open |
+| F13a | Prop. 3.6 for one component: `⟦P⟧_{E₀;Λ;E₁} = ⟦E₀⟧* ◁ ⟦P⟧_Λ ◁ ⟦E₁⟧*` | `pomsetFp_env_left`, `pomsetFp_env_right`, `pomsetFp_env`; `FP.mem` | done |
+| F13b | Prop. 3.6 along a proper cut, and for `P₁ · P₂` with nonempty operands and all environments | `FPR`, `FPR.iff_fp`, `FP.iff_fpr_top`, `FPR.cut`, `pomsetFp_cut`, `pomsetFp_concat`, `pomsetFp_concat_env`; `Iso.inducedSub`, `inducedNested`, `Slot.inLeft`/`inRight` | done |
+| F13c | Cor. 3.7: footprints of linear pomsets (`n ≥ 1`) | `linFp`, `linEnv`, `FPR.lin`, `pomsetFp_lin`, `PomsetFootprintExamples.flush_lin` | done |
+| F13e | Prop. 3.6 for `n ≥ 1` blocks; Prop. 3.8 for `n ≥ 1` blocks; Cor. 3.7 in the executions vocabulary | `blockFp`, `blockEnv`, `FPR.seq_blocks`, `pomsetFp_blocks`, `parBlocks`, `FPR.par_blocks`, `pomsetFp_parBlocks`, `FP.chain_inv`, `FP.chain_iff`, `chainFp_eq_linFp`, `chainEnv_eq`; `flush_blocks` | done |
+| F13d | Prop. 3.8: footprints decompose along parallel splits | `FPR.par_split`, `pomsetFp_par`, `pomsetFp_par_par`, `Slot.parLeftProj`/`parRightProj`, `PomsetFootprintExamples.skip_par_skip` | done |
+| F14a | Cor. 3.16: `τ↾Loc = β(Λ↾A_w)` for every footstep (no `Γ` hypothesis needed); the `Par` premise `τ₁ ⇑ τ₂` is derivable | `globalWrites`, `FP.final_glob`, `FP.final_eq_lookup`, `FP.compat_final`, `FP.par_of_zeta`, `globalWrites_parProj` | done |
+| F14b | Prop. 3.11 (buffer counts, no truncated subtraction); Prop. 3.15(3) buffer domain; `x̄ ∈ dom τ → x̄ ∈ dom σ` | `bufWriteCount`, `writeCount`, `FP.buf_count`, `FP.buf_dom`, `FP.buf_sub`, `FPR.buf_count`, `FPR.buf_dom`, `FPR.buf_sub`, `PomsetFootprintExamples.flush_counts` | done |
+| F14c | Prop. 3.15(3)/(4), value part: the value in `τ(x̄)` | `Act.bufWriteVal`, `Slot.bufWriteVal`, `lastBufWrite`, `FP.buf_last`, `FPR.buf_last`, `lastBufWrite_eq_none`, `flush_lastBuf` | done |
+| F14 | Characteristic and differential; Prop. 3.10, Cor. 3.12, Lemma 3.13, Cor. 3.14, Prop. 3.15 (1), (2) and the `n ≥ b` bounds | — | open |
 
 ## Notes and potential corrections
 

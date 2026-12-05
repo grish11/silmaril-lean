@@ -68,6 +68,9 @@ theorem operatorAt_div : operatorAt divId = some (.inr .div) := by decide
 @[simp] theorem gt_apply (x y : Value.{u}) :
     (RealPrimitive.interpret policy .gt).apply [x, y] = Value.realLt policy.numeric y x := rfl
 
+@[simp] theorem pow_apply (x y : Value.{u}) :
+    (RealPrimitive.interpret policy .pow).apply [x, y] = Value.realPow policy.numeric x y := rfl
+
 /-- Outside the pinned Reals module, the table is the integer profile's table
 with the ordered-field operators routed to their real interpretations. -/
 theorem operatorAt_of_integer {id : BindingId} {op : NumericPrimitive}
@@ -75,16 +78,40 @@ theorem operatorAt_of_integer {id : BindingId} {op : NumericPrimitive}
   Proofs.operatorAt_of_integer found
 
 /-- Integer conservativity of the whole profile. At every attested Naturals or
-Integers identity, the real profile returns the integer profile's value on
-arguments that are each a tagged integer or not a real. In particular a
-non-real operand reaches the same fixed policy call. -/
+Integers identity, including `^`, the real profile returns the integer
+profile's value on arguments that are each a tagged integer or not a real,
+except that at `^` a nonzero base with a negative exponent is now interpreted
+(`external_pow_nonzero`). In particular a non-real operand reaches the same fixed
+policy call. -/
 theorem external_conservative {id : BindingId} {arity : Nat}
     (admitted : signature id = some arity)
     (admitted' : IntegerSource.signature id = some arity) (args : List Value.{u})
-    (integral : ∀ x ∈ args, ∀ a, x.asReal = some a → x.asInt.isSome) :
+    (integral : ∀ x ∈ args, ∀ a, x.asReal = some a → x.asInt.isSome)
+    (nonneg : IntegerSource.operatorAt id = some .pow →
+      ∀ x (b : ℤ) a, args = [x, Value.integer b] → b < 0 → x.asReal = some a → a = 0) :
     (external policy id arity admitted).apply args =
       (IntegerSource.external policy id arity admitted').apply args :=
-  Proofs.external_conservative policy admitted admitted' args integral
+  Proofs.external_conservative policy admitted admitted' args integral nonneg
+
+/-- At the attested `^` identity, a nonzero real base takes every integer
+exponent to the real `a ^ b`. At a negative exponent this is the one slice
+where the profiles differ: the unchanged integer profile keeps its fixed
+policy call there (`integer_external_pow_neg`). -/
+theorem external_pow_nonzero {id : BindingId} (found : IntegerSource.operatorAt id = some .pow)
+    (admitted : signature id = some 2) {a : ℝ} (ha : a ≠ 0) (b : ℤ) :
+    (external policy id 2 admitted).apply [Value.real a, Value.integer b] = Value.real (a ^ b) := by
+  rw [external_real_apply policy (by rw [operatorAt_of_integer found]; rfl), pow_apply,
+    Value.realPow_real_intCast _ a b (.inl ha)]
+
+/-- The integer-only profile is unchanged: its `^` calls the fixed policy at
+every negative exponent, whatever the base. -/
+theorem integer_external_pow_neg {id : BindingId} (found : IntegerSource.operatorAt id = some .pow)
+    (admitted : IntegerSource.signature id = some 2) (x : Value.{u}) {b : ℤ} (hb : b < 0) :
+    (IntegerSource.external policy id 2 admitted).apply [x, Value.integer b] =
+      policy.numeric .pow [x, Value.integer b] := by
+  refine (policy.external_apply _ found admitted [x, Value.integer b]).trans ?_
+  rw [Policy.pow_apply]
+  cases hx : x.asInt <;> simp [Value.pow, hx, not_le.mpr hb]
 
 theorem decimalTerm?_isSome {whole : Nat} {digits : List Char} :
     (decimalTerm? whole digits).isSome ↔ Data.Tagged.Decimal.valid digits := by

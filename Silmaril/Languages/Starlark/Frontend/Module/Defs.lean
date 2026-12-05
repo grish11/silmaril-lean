@@ -844,8 +844,10 @@ def parseUtf8 (source : ByteArray) : Except Diagnostic ParsedModule := do
   lowerCommands (← parseFileUtf8 source)
 
 /-- Initialize a module with an empty import catalog. Use the finite loader for load graphs. -/
-@[expose] def ParsedModule.run (parsed : ParsedModule) : Modules.Resolve.Result :=
-  Modules.Resolve.runModule parsed.toCommands (fun _ => none) {}
+@[expose] def ParsedModule.run (parsed : ParsedModule)
+    (profile : Functions.Lowering.Resolve.Profile := {}) :
+    Modules.Resolve.Result :=
+  Modules.Resolve.runModule parsed.toCommands (fun _ => none) {} (profile := profile)
 
 inductive IntakeError where
   | frontend (diagnostic : Diagnostic)
@@ -854,8 +856,10 @@ inductive IntakeError where
 
 /-- Frontend and validation failures precede the runtime result. Runtime failure
 carries the existing residual state and no publication. -/
-@[expose] def runUtf8 (source : ByteArray) : Except IntakeError (Modules.Result Published) := do
+@[expose] def runUtf8 (source : ByteArray)
+    (profile : Functions.Lowering.Resolve.Profile := {}) :
+    Except IntakeError (Modules.Result Published) := do
   let parsed ← (parseUtf8 source).mapError .frontend
-  parsed.run.mapError .validation
+  (parsed.run profile).mapError .validation
 
 end Silmaril.Languages.Starlark.Frontend.Module

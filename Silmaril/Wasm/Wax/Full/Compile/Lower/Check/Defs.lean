@@ -1,0 +1,217 @@
+module
+
+public import Silmaril.Wasm.Wax.Full.Compile.Lower.Attributes.Defs
+public import Silmaril.Wasm.Wax.Full.Elab.Typed.Defs
+public import Silmaril.Wasm.Wax.Full.Options.Defs
+
+@[expose] public section
+
+/-! # Module-level checks
+
+The module-level rules of upstream's typer (`Typing.f` in `src/lib-wax/typing.ml` of
+[ocsigen/wax](https://github.com/ocsigen/wax/blob/a7cd5b177c3b0a4bfcc9b492e4cc2fca5a280047/src/lib-wax/typing.ml),
+commit `a7cd5b177c3b0a4bfcc9b492e4cc2fca5a280047`) that are not part of any lane: the
+compiler rejects a module that breaks them instead of emitting an invalid one. Each rule
+quotes the reference compiler's message.
+
+* **Attributes:** only the names a field accepts (`Unknown annotation 'x'.`), and a guard
+  only on `export` and `start`.
+* **Compilation priorities:** `priority` within `u32`, not on an import; `optimization` or
+  `run_once` only with a `priority`, and not both.
+* **Exports and start:** export names unique, at most one start function, and that
+  function of type `[] → []`.
+* **Module annotations:** at most one `#![module]`, which must be a string; every
+  `#![feature]` a known feature.
+* **Types:** no type named after a built-in (`reserved_type_names`); `cont` over a
+  function type only. A declaration with a supertype or a descriptor clause is reported
+  as not implemented until the gc lane, which validates subtyping and descriptors, is
+  wired: it is never emitted unchecked.
+* **Memories:** page size 1 or 65536; maximum not below minimum; sizes within the
+  address space; a shared memory has a maximum.
+* **Constant expressions** (`constant_instruction`): global initializers.
+
+Checks under a `#[if]` are not made here; conditional modules are reported by the module
+driver.
+-/
+
+namespace Silmaril.Wasm.Wax.Full.Lower.Check
+
+open Target Elab
+
+/-- `reserved_type_names`. -/
+def reservedTypeNames : List String :=
+  ["i32", "i64", "f32", "f64", "v128", "i8", "i16",
+   "i32_s", "i32_u", "i32_s_strict", "i32_u_strict", "i64_s", "i64_u", "i64_s_strict",
+   "i64_u_strict", "f32_s", "f32_u", "f64_s", "f64_u",
+   "any", "array", "eq", "exn", "extern", "func", "i31", "nocont", "noexn", "noextern",
+   "nofunc", "none", "struct", "atomic"]
+
+/-- The attributes each kind of field accepts. -/
+def allowedAttrs : ModuleField Loc → List String
+  | .func .. => ["export", "start", "priority", "optimization", "run_once"]
+  | .global .. | .tag .. | .memory .. | .table .. => ["export"]
+  | _ => []
+
+def importAttrs : ImportKind → List String
+  | .func .. => ["export", "import", "start"]
+  | _ => ["export", "import"]
+
+def checkAttrs (allowed : List String) (attrs : List Attribute) (isImport : Bool := false) :
+    Except String Unit := do
+  for a in attrs do
+    if isImport && (a.name == "priority" || a.name == "optimization" || a.name == "run_once") then
+      throw "The priority annotation is not allowed here."
+    unless allowed.contains a.name do throw s!"Unknown annotation '{a.name}'."
+    if a.guard.isSome && a.name != "export" && a.name != "start" then
+      throw s!"A conditional guard is only allowed on an export or start annotation, not on {a.name}."
+
+/-- An integer attribute value within `u32`. -/
+def u32Value (what : String) : Option (Instr Loc) → Except String Unit
+  | some (.mk (.int n) _ _) =>
+    match intOfString? n with
+    | some v => if v < 2 ^ 32 then .ok () else .error s!"The {what} annotation expects an integer in the u32 range."
+    | none => .error s!"The {what} annotation expects an integer in the u32 range."
+  | _ => .error s!"The {what} annotation expects an integer in the u32 range."
+
+def checkPriority (attrs : List Attribute) : Except String Unit := do
+  let has (n : String) := attrs.any (·.name == n)
+  for a in attrs do
+    if a.name == "priority" then u32Value "priority" a.value
+    if a.name == "optimization" then u32Value "optimization" a.value
+  if (has "optimization" || has "run_once") && !has "priority" then
+    throw s!"The '#[{if has "optimization" then "optimization" else "run_once"}]' attribute needs a '#[priority = n]'."
+  if has "optimization" && has "run_once" then
+    throw "A function states at most one optimization priority"
+
+/-- `memory` limits. -/
+def checkMemory (a : AddrType) (l : Option Full.Limits) (page : Option Nat) (shared : Bool) :
+    Except String Unit := do
+  let p := page.getD 16
+  unless p == 0 || p == 16 do throw "custom page size must be 1 or 65536"
+  let bits := match a with | .i32 => 32 | .i64 => 64
+  let limit := 2 ^ (bits - p)
+  if let some (mi, ma) := l then
+    if mi.toNat > limit then throw "memory size is too large"
+    if let some ma := ma then
+      if ma.toNat > limit then throw "memory size is too large"
+      if ma < mi then throw "maximum size should be larger than the minimal size"
+    else if shared then throw "A shared memory must have a maximum size"
+  else if shared then throw "A shared memory must have a maximum size"
+
+/-- The syntactic module checks (everything but constant expressions). -/
+def checkModule (m : Module Loc) : Except String Unit := do
+  let mut exportsSeen : List String := []
+  let mut starts : List String := []
+  let mut moduleNames := 0
+  let types : List (String × SubType) :=
+    m.flatMap fun f => match f.desc with
+      | .type_ r => r.map fun x => (x.desc.1.desc, x.desc.2)
+      | _ => []
+  for f in m do
+    let exportOf (name : String) (attrs : List Attribute) : Except String (List String) :=
+      exports name attrs
+    match f.desc with
+    | .type_ r =>
+      for x in r do
+        if reservedTypeNames.contains x.desc.1.desc then
+          throw s!"'{x.desc.1.desc}' is a reserved built-in type name."
+        -- Subtype and descriptor validity is the gc lane's type-section check. Until that
+        -- lane is wired, such a declaration is reported rather than emitted unchecked.
+        let st := x.desc.2
+        if st.supertype.isSome || st.descriptor.isSome || st.describes.isSome then
+          throw "declared subtyping and descriptor clauses are not implemented yet: their validity is checked by the gc lane (gc lane)"
+        if let .cont k := x.desc.2.typ then
+          match types.lookup k.desc with
+          | some { typ := .func _, .. } => pure ()
+          | _ => throw "Expected function type."
+    | .typeAlias n _ =>
+      if reservedTypeNames.contains n.desc then throw s!"'{n.desc}' is a reserved built-in type name."
+    | .moduleAnnotation attrs =>
+      for a in attrs do
+        if a.name == "module" then
+          moduleNames := moduleNames + 1
+          if (stringValue? a.value).isNone then throw "The module annotation expects a string."
+        if a.name == "feature" then
+          match stringValue? a.value with
+          | some (.ok n) =>
+            if (Full.Feature.ofName n).isNone then throw s!"Unknown feature '{n}'."
+          | _ => throw "The feature annotation expects a string."
+    | .func n _ sign _ attrs =>
+      checkAttrs (allowedAttrs f.desc) attrs
+      checkPriority attrs
+      exportsSeen := exportsSeen ++ (← exportOf n.desc attrs)
+      if attrs.any (·.name == "start") then
+        starts := starts ++ [n.desc]
+        let s := sign.getD ⟨[], []⟩
+        unless s.params.isEmpty && s.results.isEmpty do
+          throw "The start function must have no parameters and no results"
+    | .global n _ _ _ attrs | .tag n _ _ attrs =>
+      checkAttrs (allowedAttrs f.desc) attrs
+      exportsSeen := exportsSeen ++ (← exportOf n.desc attrs)
+    | .memory n a l p sh _ attrs =>
+      checkAttrs (allowedAttrs f.desc) attrs
+      checkMemory a l p sh
+      exportsSeen := exportsSeen ++ (← exportOf n.desc attrs)
+    | .table n _ _ _ _ attrs =>
+      checkAttrs (allowedAttrs f.desc) attrs
+      exportsSeen := exportsSeen ++ (← exportOf n.desc attrs)
+    | .import_ _ d | .importGroup _ [d] =>
+      checkAttrs (importAttrs d.desc.kind) d.desc.attributes (isImport := true)
+      exportsSeen := exportsSeen ++ (← exportOf d.desc.id.desc d.desc.attributes)
+      if let .memory a l p sh := d.desc.kind then checkMemory a l p sh
+      if d.desc.attributes.any (·.name == "start") then starts := starts ++ [d.desc.id.desc]
+    | .importGroup _ ds =>
+      for d in ds do
+        checkAttrs (importAttrs d.desc.kind) d.desc.attributes (isImport := true)
+        exportsSeen := exportsSeen ++ (← exportOf d.desc.id.desc d.desc.attributes)
+        if let .memory a l p sh := d.desc.kind then checkMemory a l p sh
+        if d.desc.attributes.any (·.name == "start") then starts := starts ++ [d.desc.id.desc]
+    | _ => pure ()
+  if moduleNames > 1 then throw "A module can have at most one name annotation."
+  if starts.length > 1 then throw "A module can have at most one start function"
+  let rec dup : List String → Option String
+    | [] => none
+    | x :: xs => if xs.contains x then some x else dup xs
+  if let some x := dup exportsSeen then throw s!"There is already an export of name '{x}'"
+
+/-- `constant_instruction`: whether an initializer is a constant expression. `globals`
+gives each global's mutability; a name that is not a global is a function (`ref.func`). -/
+partial def constant (t : Typing) (globals : List (String × Bool)) (i : TypedInstr) :
+    Except String Unit := do
+  let required : Except String Unit := .error "Only constant expressions are allowed here."
+  let rec go (i : TypedInstr) : Except String Unit := do
+    match i.desc with
+    | .get x =>
+      match globals.lookup x.desc with
+      | some true => .error "A constant expression may only read an immutable global."
+      | _ => pure ()
+    | .null | .structDefault _ | .int _ | .float _ | .char _ | .string .. => pure ()
+    | .arrayDefault _ len => go len
+    | .struct _ fs => for (n, v) in fs do
+        match v with
+        | some v => go v
+        | none => match globals.lookup n.desc with
+          | some true => .error "A constant expression may only read an immutable global."
+          | _ => pure ()
+    | .arrayFixed _ es => for e in es do go e
+    | .array _ a b => do go a; go b
+    | .contNew _ f => go f
+    | .binOp op a b =>
+      match op.desc with
+      | .add | .sub | .mul => do
+        go a; go b
+        match t.valType? i with
+        | some .i32 | some .i64 => pure ()
+        | _ => required
+      | _ => required
+    | .cast v (.valtype (.ref _)) => go v
+    | .unOp op v =>
+      match op.desc, v.desc with
+      | .pos, _ => go v
+      | .neg, .int _ | .neg, .float _ => pure ()
+      | _, _ => required
+    | .call ⟨.path ns _, _, _⟩ _ => if ns.desc == "v128" then pure () else required
+    | _ => required
+  go i
+
+end Silmaril.Wasm.Wax.Full.Lower.Check

@@ -3,6 +3,7 @@ module
 public import Silmaril.X86.MemoryModel.SparcTsoFifo.Defs
 public import Silmaril.Semantics.SparcTso.Buffered.Thms
 import Silmaril.Proofs.X86.MemoryModel.SparcTsoFifo.Examples
+import Silmaril.Proofs.X86.MemoryModel.SparcTsoFifo.Par
 
 /-!
 # SPARC TSO buffered pomsets and the FIFO store-buffer machine: theorems
@@ -32,11 +33,12 @@ against the word-granular FIFO TSO machine `Silmaril.X86.MemoryModel.Tso`. Proof
   reads that find nothing buffered see memory (`exec_of_pt`, `exists_exec_of_pt_iff`).
   `P_TSO` linearisations flush every buffered write, in order (`ptso_fifo`).
 * **Fork/join.** The `∥` clause flushes the parent buffer and runs both sides from and to
-  empty buffers. Given sides of that clause, their linearisations and an interleaving of
-  them on fresh threads `t₁ ≠ t₂` with empty buffers, the parent's flush followed by the
-  interleaving runs under `ReadsShared` and ends with all three buffers empty
-  (`exec_forkJoin`). That every linearisation of `L;(P₁ ∥ P₂)` has this shape is not
-  proved here, and `∥` below the top level of a command is not covered.
+  empty buffers. Every linearisation of a pomset of `P_T_L(c₁ ∥ c₂)` is the flush of `L`
+  followed by an interleaving of linearisations of the two sides (`par_pt_lin`, from
+  `IsLinearization.split_par`), and every such interleaving arises (`par_pt_of_interleave`). With the parent on thread `t` and the sides on fresh
+  threads `t₁ ≠ t₂` with empty buffers, it runs under `ReadsShared` and ends with all three
+  buffers empty (`exec_par_pt`; `exec_forkJoin` is the same run from the clause's parts).
+  `∥` below the top level of a command is not covered.
 
 Not covered: fences (the §3.5 extension `FCmd`), locked read-modify-writes and
 byte-granular accesses (`XState`), and infinite executions. The converse direction from
@@ -211,6 +213,42 @@ theorem exec_forkJoin {c₁ c₂ : Cmd Loc Val} (h₁ : SingleThread c₁) (h₂
         Function.update s.buffer t []⟩ :=
   Proofs.X86.MemoryModel.SparcTsoFifo.exec_forkJoin h₁ h₂ hP₁ hP₂ hΛ₁ hΛ₂ h₁₀ h₂₀ h₁₂ hs₁ hs₂
     htr hr
+
+/-- The linearisations of `P_T_L(c₁ ∥ c₂)`: the result buffer is empty, and each is the
+flush of `L` followed by an interleaving of linearisations of the two sides. -/
+theorem par_pt_lin {c₁ c₂ : Cmd Loc Val} {L L' : Buf Loc Val} {P : TPomset Loc Val}
+    (hP : (P, L') ∈ (Cmd.par c₁ c₂).pt L) {Λ : List (Act Loc Val)} (hΛ : P.IsLinearization Λ) :
+    L' = [] ∧ ∃ (P₁ P₂ : TPomset Loc Val) (τ : List (Act Loc Val ⊕ Act Loc Val)),
+      (P₁, []) ∈ c₁.pt [] ∧ (P₂, []) ∈ c₂.pt [] ∧
+      Λ = flushActs L ++ τ.map (Sum.elim id id) ∧
+      P₁.IsLinearization (τ.filterMap Sum.getLeft?) ∧
+      P₂.IsLinearization (τ.filterMap Sum.getRight?) :=
+  Proofs.X86.MemoryModel.SparcTsoFifo.par_pt_lin hP hΛ
+
+/-- Conversely, the flush of `L` followed by any interleaving of linearisations of the two
+sides linearises a pomset of `P_T_L(c₁ ∥ c₂)`. -/
+theorem par_pt_of_interleave {c₁ c₂ : Cmd Loc Val} {P₁ P₂ : TPomset Loc Val}
+    (h₁ : (P₁, []) ∈ c₁.pt []) (h₂ : (P₂, []) ∈ c₂.pt []) (L : Buf Loc Val)
+    (τ : List (Act Loc Val ⊕ Act Loc Val)) (hl : P₁.IsLinearization (τ.filterMap Sum.getLeft?))
+    (hr : P₂.IsLinearization (τ.filterMap Sum.getRight?)) :
+    ∃ P : TPomset Loc Val, (P, []) ∈ (Cmd.par c₁ c₂).pt L ∧
+      P.IsLinearization (flushActs L ++ τ.map (Sum.elim id id)) :=
+  Proofs.X86.MemoryModel.SparcTsoFifo.par_pt_of_interleave h₁ h₂ L τ hl hr
+
+/-- **Fork/join for the `∥` denotation.** Every linearisation `Λ` of a pomset of
+`P_T_L(c₁ ∥ c₂)`, with sides without `∥`, tagged with the parent thread `t` for the flush
+and fresh threads `t₁ ≠ t₂` for the sides, runs under `ReadsShared` from any state whose
+`t` buffer is `L` and whose `t₁`, `t₂` buffers are empty, and ends with all three empty. -/
+theorem exec_par_pt {c₁ c₂ : Cmd Loc Val} (h₁ : SingleThread c₁) (h₂ : SingleThread c₂)
+    {L L' : Buf Loc Val} {P : TPomset Loc Val} (hP : (P, L') ∈ (Cmd.par c₁ c₂).pt L)
+    {Λ : List (Act Loc Val)} (hΛ : P.IsLinearization Λ) {t t₁ t₂ : Tid} (h₁₀ : t₁ ≠ t)
+    (h₂₀ : t₂ ≠ t) (h₁₂ : t₁ ≠ t₂) {s : State Tid Loc Val} (hs : s.buffer t = L)
+    (hs₁ : s.buffer t₁ = []) (hs₂ : s.buffer t₂ = []) :
+    L' = [] ∧ ∃ tr : List (Tid × Act Loc Val), tr.map Prod.snd = Λ ∧
+      (∀ p ∈ tr, p.1 = t ∨ p.1 = t₁ ∨ p.1 = t₂) ∧
+      (ReadsShared s tr →
+        Execution TStep s tr ⟨applyWrites s.memory Λ, Function.update s.buffer t []⟩) :=
+  Proofs.X86.MemoryModel.SparcTsoFifo.exec_par_pt h₁ h₂ hP hΛ h₁₀ h₂₀ h₁₂ hs hs₁ hs₂
 
 end Denotation
 

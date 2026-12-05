@@ -54,7 +54,10 @@ connects this checked call to the tagged recurrence under the sequence
 and Boolean premises. This boundary covers unqualified calls and actuals.
 General nested `SelectSeq` expressions, qualified calls and actuals,
 signature-only operators, and arbitrary recursive expansion are outside
-this profile.
+this profile. The adapter's signature is empty, so a Naturals operator in the
+operand or actual expands from its pinned tool stub: `LAMBDA e : e > 25`
+lowers to `e = 25` from `a > b == a = b`. The
+[mixed call](#mixed-selectseq-calls) lowers such operators as Naturals primitives.
 [Checked adapter](../../Silmaril/Logic/Temporal/TLA/DataElab/Sequences/SelectSeq/Defs.lean) ·
 [Native parsed fixtures and axiom audit](../../tests/semantics/tla-sequence-source/SelectSeq.lean)
 
@@ -103,9 +106,11 @@ ordinary level-checked collection lowering. `Len` (unit 2), `\o` (unit 3) and
 `SubSeq` (unit 7) expand from their own parsed bodies. No Sequences
 declaration has a direct interpretation: `Slices.signature` contains only the
 pinned Naturals stubs at their parsed IDs. `Seq`, `Append`, `Head`, `Tail` and
-`SelectSeq` are withheld in this profile and fail at their pinned IDs, as do
-unadmitted Naturals stubs such as `*`. The signature-only BoundedQueue profile
-and the direct `SelectSeq` adapter are unchanged.
+`SelectSeq` are withheld in this default `slices` profile and fail at their
+pinned IDs, as do unadmitted Naturals stubs such as `*`. The opt-in
+[mixed profile](#mixed-profile-append-head-and-tail) also admits `Append`,
+`Head` and `Tail`. The signature-only BoundedQueue profile and the direct
+`SelectSeq` adapter are unchanged.
 [Source selector](../../Silmaril/Logic/Temporal/TLA/DataElab/Sequences/Slices/Defs.lean)
 
 `concatTerm`, `subSeqTerm` and `lenTerm` name the expanded bodies with a
@@ -231,6 +236,161 @@ The equivalence is proved for each fixture by `rfl` on the lowered terms.
 There is no general theorem about the lowering function yet. Parameterized
 instances `Q(a) == INSTANCE Sequences`, instances inside `LET`, nested
 qualification and qualified operator arguments are not part of this profile.
+
+### Mixed profile: Append, Head and Tail
+
+`Checked.lowerState` takes a `Profile`. The default `slices` profile is the
+one above. `mixed` also expands `Append` (unit 4), `Head` (unit 5) and `Tail`
+(unit 6) from their pinned bodies, with the same lowering, resolved-ID
+admission and checked INSTANCE replay:
+
+```tla
+Append(s, e) == s \o <<e>>
+Head(s) == s[1]
+Tail(s) == CASE s # << >> -> [i \in 1..(Len(s)-1) |-> s[i+1]]
+```
+
+`Seq` and `SelectSeq` stay withheld at their pinned IDs in both profiles, and
+so do the unadmitted Naturals stubs. The pinned bodies fix the fallbacks.
+`Head(s)` is the reference application `s[1]`, so `Head(<< >>)` takes the
+fixed application policy. `Tail`'s CASE has no OTHER, so `Tail(<< >>)` takes
+the model's no-witness choice. Any other operand takes the arm. Pinned TLC
+rejects both empty cases with "Attempted to apply Head (Tail) to the empty
+sequence". As in the out-of-domain table above, the Lean values are
+statements about the fixed policies, not values the reference assigns.
+[Pinned bodies](https://github.com/tlaplus/tlaplus/blob/bc1b506bdcad80bb518bf3776a9161c34ff0fc4c/tlatools/org.lamport.tlatools/src/tla2sany/StandardModules/Sequences.tla#L36-L46)
+
+`appendTerm`, `headTerm`, `tailArmTerm` and `tailTerm` name the expanded
+bodies, again with a separate term for each copy of an actual. `Append`
+reuses `concatTerm` with `<<e>>` as its second operand and keeps the `\o`
+constructor site.
+
+| Law | Statement |
+| --- | --- |
+| `tailBody_eq_subSeq` | The `Tail` arm at an integer length `n` is `SubSeq(s, 2, n)`, for every `s`. |
+| `tailBody_cons` | On a nonempty tuple `x :: xs` at its length, the arm is the tuple of `xs`. |
+| `denotes_appendTerm_tuple` | On a tuple operand, the expanded `Append(s, e)` is the tuple with `e`'s value appended. |
+| `eval_headTerm`, `denotes_headTerm_cons`, `denotes_headTerm_empty` | `Head(s)` is `s[1]` for every operand: the first element of a nonempty tuple, and the fixed application policy at `<< >>`. |
+| `eval_tailTerm`, `eval_tailArmTerm`, `denotes_tailTerm_cons`, `denotes_tailTerm_empty` | `Tail(s)` is the no-witness choice at `<< >>` and the arm otherwise. At an integer `Len` choice the arm is `tailBody`. A nonempty tuple loses its first element. |
+
+[Tagged laws](../../Silmaril/Logic/Temporal/TLA/Data/Tagged/Sequences/Thms.lean) ·
+[Source equations](../../Silmaril/Logic/Temporal/TLA/DataElab/Sequences/Slices/Thms.lean)
+
+The [mixed fixture](../../Silmaril/Logic/Temporal/TLA/DataElab/Sequences/Slices/Fixtures/MixedSource.tla)
+extends Naturals and Sequences, declares `Q == INSTANCE Sequences`, and
+reuses `S` and `T`. The test module proves the following over arbitrary
+tagged policies and valuations.
+
+- `Append(S, 40) = <<10, 20, 30, 40>>`, `Head(SubSeq(S \o T, 2, 4)) = 20`,
+  `Tail(SubSeq(S \o T, 2, 4)) = <<30, 40>>`,
+  `SubSeq(Append(S \o T, 60), 5, 6) = <<50, 60>>` and
+  `<<Head(S)>> \o Tail(S) = S`.
+- `Q!Head(Q!SubSeq(Q!\o(S, T), 2, 4))` and `Q!Tail(...)` lower by `rfl` to the
+  same terms as the unqualified calls.
+- For state variables `x` and `y`: `SubSeq(Append(x, y), 1, Len(x)) = x` and
+  `Head(SubSeq(Append(x, y), Len(x) + 1, Len(x) + 1)) = y` whenever `x` is a
+  sequence, for any `y`. `<<Head(x)>> \o Tail(x) = x` and
+  `Tail(Append(x, Head(x))) = SubSeq(x, 2, Len(x)) \o <<Head(x)>>` whenever
+  `x` is a nonempty sequence.
+- `Head(SubSeq(S, 2, 1))` is the application policy at `<< >>` and key `1`,
+  and `Tail(SubSeq(S, 2, 1))` is the no-witness choice.
+- The `slices` profile still rejects `Append`, `Head` and `Tail` in this
+  fixture at their pinned IDs. The mixed profile rejects `Seq`, `SelectSeq` and
+  `*` at theirs.
+- A caller's own `Head` beside `Q!Head` expands its own body, and redeclaring
+  `Head`, or `Append` in a `LET`, while extending Sequences conflicts at the
+  pinned origin. A module named `Sequences` under another identity keeps its
+  own `Append`, `Head` and qualified `Tail` (`5`, `6` and `7`).
+
+The axiom audit covers these results and laws: only `propext`,
+`Classical.choice` and `Quot.sound` appear. The reference check has pinned
+SANY accept the fixture and the caller-owned `Head`, and reject the two
+redeclarations. TLC checks the 11 equations above, including the qualified
+ones, from `x = <<1, 2>>, y = 3` while `Next` appends `y` up to length 4, and
+rejects both empty-operand definitions.
+
+The compositions are proved per fixture. There is no general theorem about
+the lowering function. `SelectSeq` stays withheld inside lowered expressions:
+its pinned body is a recursive function definition. A checked endpoint call
+composes it with this profile, as described in the next section. Strings,
+richer INSTANCE forms and closed-form `Append` values on non-sequence
+operands are not covered.
+[Lean equations and audit](../../Silmaril/Logic/Temporal/TLA/DataElab/Sequences/Slices/MixedTests.lean) ·
+[Pins and oracle](../../scripts/tla-sequence-slices/check.py)
+
+### Mixed SelectSeq calls
+
+`SelectSeq.checkMixed` takes a registry from `Slices.resolve` and a root
+definition. It makes the same checks as the direct adapter: the result,
+under ordinary `LET` definitions, is an unqualified call resolved to the pinned
+declaration at unit 8. The actual is a unary `LAMBDA` or a bare operator name.
+The definition is closed and at most state level. The operand and actual are
+then lowered with `Slices.signature` and `Profile.mixed.keepsPrimitive`, the
+signature and resolver that `Checked.lowerState` uses in the mixed profile.
+Lowering goes through checked INSTANCE replay, so `Len`, `\o`, `Append`,
+`Head`, `Tail` and `SubSeq` expand from their pinned bodies, including
+qualified calls. The Naturals stubs stay primitives at their parsed IDs.
+`Seq`, a nested `SelectSeq` and unadmitted stubs such as `*` fail at their
+pinned IDs. The value is `Value.selectSeq` of the operand and the actual
+applied to a fresh element slot, as in `CheckedCall.eval`. The direct adapter
+and both `lowerState` profiles are unchanged.
+[Checked call](../../Silmaril/Logic/Temporal/TLA/DataElab/Sequences/SelectSeq/Defs.lean)
+
+| Law | Statement |
+| --- | --- |
+| `MixedCall.eval_eq_reference` | On a sequence operand whose actual agrees with a Boolean test on its entries, the call is the pinned recurrence `selectSeqPrefix`. |
+| `MixedCall.eval_of_denotes` | The same, with the operand given by `Slices.Denotes`, so the `\o`, `SubSeq`, `Append`, `Head` and `Tail` equations supply it. The result keeps the passing entries in order. |
+| `MixedCall.eval_of_nonsequence`, `MixedCall.eval_of_nonboolean` | An operand that is not a sequence, or a non-Boolean test result at any entry, gives `none`. |
+
+[Laws](../../Silmaril/Logic/Temporal/TLA/DataElab/Sequences/SelectSeq/Thms.lean)
+
+The [SelectSeq fixture](../../Silmaril/Logic/Temporal/TLA/DataElab/Sequences/Slices/Fixtures/SelectSeqSource.tla)
+extends Naturals and Sequences, declares `Q == INSTANCE Sequences`, and
+reuses `S` and `T`. The test module checks the calls from the parsed fixture
+and proves the following over arbitrary tagged policies and valuations.
+
+- `SelectSeq(SubSeq(S \o T, 2, 4), LAMBDA e : e > 25) = <<30, 40>>`,
+  `SelectSeq(Append(S, 40), Big) = <<30, 40>>` with `Big(e) == e > 25`, and
+  `LET Bound == Head(S) IN SelectSeq(Tail(S \o T), LAMBDA e : Bound + 15 < e) = <<30, 40, 50>>`.
+  The predicates call the Naturals `>`, `<` and `+` primitives.
+- `SelectSeq(Q!SubSeq(Q!\o(S, T), 2, 4), LAMBDA e : e > 25)` lowers by `rfl`
+  to the same operand, element slot and predicate as the unqualified call.
+- For state variables `x` and `y`: `SelectSeq(Append(x, y), LAMBDA e : e # y)`
+  keeps the entries of `x` other than `y` whenever `x` is a sequence.
+  `SelectSeq(SubSeq(x, 2, Len(x)), LAMBDA e : e # Head(x))` keeps the entries
+  after the first that differ from it whenever `x` is a nonempty sequence.
+- With `x = << >>` the same `Window` call is `<< >>`, as is
+  `SelectSeq(SubSeq(<< >>, 2, Len(<< >>)), LAMBDA e : e # Head(<< >>))`. The
+  predicate's `Head(<< >>)` is outside `Head`'s domain but is never applied.
+- `SelectSeq(Head(S), LAMBDA e : TRUE)` has the non-sequence operand `10`, and
+  `SelectSeq(S, LAMBDA e : e + 1)` has a non-Boolean test. Both are `none`.
+- Both `lowerState` profiles still reject the fixture's `SelectSeq` at its
+  pinned ID. On the same call, the direct adapter lowers `e > 25` from the
+  stub to `e = 25`, while the mixed call keeps the Naturals `>`.
+- A module named `Sequences` under another identity, or a root declaration
+  named `SelectSeq`, reports a wrong origin. A nested `SelectSeq`, `Seq` in
+  the operand and `*` in the predicate fail at their pinned IDs. A decimal
+  literal in the predicate is unsupported, and a primed predicate is not
+  closed state level. `Tail(SelectSeq(...))` is not an endpoint call. An
+  expression in the operator slot, a binary actual and a one-argument call fail
+  resolution.
+
+The axiom audit covers these results and laws: only `propext`,
+`Classical.choice` and `Quot.sound` appear. The reference check has pinned
+SANY accept the fixture and reject the three malformed calls. TLC checks the
+constant values above, `QualifiedSelect = SliceSelect`,
+`Dropped = SelectSeq(x, LAMBDA e : e # y)` and
+`Window = SelectSeq(Tail(x), LAMBDA e : e # Head(x))` from `x = <<1, 2>>, y = 1`
+while `Next` appends `y` up to length 4. TLC rejects the non-sequence and
+non-Boolean calls.
+
+The claim is limited to a checked endpoint call: a closed, at most
+state-level definition whose result is one `SelectSeq` call. `SelectSeq`
+under another operator, nested or qualified `SelectSeq` calls, lowering of
+the recursive body, and general recursive-function or higher-order lowering
+are not covered.
+[Lean equations, controls and audit](../../Silmaril/Logic/Temporal/TLA/DataElab/Sequences/Slices/SelectSeqTests.lean) ·
+[Pins and oracle](../../scripts/tla-sequence-slices/check.py)
 
 ## Library identity and source check
 

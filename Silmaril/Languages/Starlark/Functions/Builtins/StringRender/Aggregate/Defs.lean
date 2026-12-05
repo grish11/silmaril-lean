@@ -8,14 +8,22 @@ namespace Silmaril.Languages.Starlark.Functions.Builtins
 
 open Lists
 
-/-- A continuation carries the active *ancestor* lists, not a global visited set.
+/-- Go's cycle path distinguishes list and dictionary identities. Keeping the
+kind also prevents a wrong-kind reference from being mistaken for a cycle. -/
+inductive RenderAncestor where
+  | list (address : Address)
+  | dict (address : Address)
+  deriving DecidableEq
+
+/-- A continuation carries the active ancestors, not a global visited set.
 Tuple descent does not extend that path. The final delimiter is its own task. -/
 inductive RenderTask where
-  | visit (depth : Nat) (active : List Address) (value : Lists.Value)
-  | fields (depth : Nat) (active : List Address) (values : List Lists.Value) (first : Bool)
+  | visit (depth : Nat) (active : List RenderAncestor) (value : Lists.Value)
+  | fields (depth : Nat) (active : List RenderAncestor) (values : List Lists.Value) (first : Bool)
+  | entries (depth : Nat) (active : List RenderAncestor) (address : Address) (entries : List Entry) (first : Bool)
   | emit (piece : FormatPiece)
 
-/-- Maximum number of enclosing list/tuple entries on a branch. -/
+/-- Maximum number of entering containers on a branch. -/
 def aggregateRenderDepth : Nat := 64
 
 /-- Work is charged per task, including revisits through aliases. This bounds
@@ -34,15 +42,32 @@ def renderTask (heap : Heap) (kind : StringRender) (task : RenderTask) (rest : L
   | .fields depth active (value :: values) first =>
     .ok (.visit depth active value :: .fields depth active values false :: rest,
       if first then none else some (.bytes #[44, 32]))
+  | .entries _ _ _ [] _ => .ok (rest, none)
+  | .entries depth active address (entry :: entries) first =>
+    -- Print the original key, not its canonical comparison code. Only value
+    -- descent adds the dictionary to the path, as in Go's writer.
+    .ok (.visit depth active entry.key :: .emit (.bytes #[58, 32]) ::
+      .visit depth (.dict address :: active) entry.value :: .entries depth active address entries false :: rest,
+      if first then none else some (.bytes #[44, 32]))
+  | .visit depth active (.dict address) =>
+    if .dict address ∈ active then .error (.renderDictCycle address) else
+    match depth with
+    | 0 => .error .renderDepthLimit
+    | depth + 1 =>
+      match heap[address]? with
+      | none => .error (.danglingAddress address)
+      | some ⟨.dict entries, _⟩ =>
+        .ok (.entries depth active address entries true :: .emit (.byte 125) :: rest, some (.byte 123))
+      | some _ => .error (.wrongCellKind address)
   | .visit depth active (.list address) =>
-    if address ∈ active then .error (.renderListCycle address) else
+    if .list address ∈ active then .error (.renderListCycle address) else
     match depth with
     | 0 => .error .renderDepthLimit
     | depth + 1 =>
       match heap[address]? with
       | none => .error (.danglingAddress address)
       | some ⟨.list values, _⟩ =>
-        .ok (.fields depth (address :: active) values true :: .emit (.byte 93) :: rest, some (.byte 91))
+        .ok (.fields depth (.list address :: active) values true :: .emit (.byte 93) :: rest, some (.byte 91))
       | some _ => .error (.wrongCellKind address)
   | .visit depth active (.tuple address) =>
     match depth with
@@ -80,11 +105,11 @@ def packAggregate (pieces : List FormatPiece) : Except Error Lists.Value :=
     return Lists.Value.ofStringBytes (pieces.flatMap FormatPiece.contents).toArray
 
 def isRenderAggregate : Lists.Value → Bool
-  | .list _ | .tuple _ => true
+  | .list _ | .tuple _ | .dict _ => true
   | _ => false
 
-/-- The stock call reads the heap reached by operand preparation. For a list or
-tuple, both stock conversions quote nested strings, just as `repr` does. -/
+/-- The stock call reads the heap reached by operand preparation. Both stock
+conversions quote strings inside containers, just as `repr` does. -/
 def stringRenderIn (heap : Heap) (kind : StringRender) (value : Lists.Value) : Except Error Lists.Value :=
   if isRenderAggregate value then
     (scanAggregate heap kind aggregateRenderWork [.visit aggregateRenderDepth [] value] []).bind packAggregate
