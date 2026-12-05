@@ -197,6 +197,18 @@ inductive FPR (P : Pomset.{u} (Act Loc Val)) :
       (c : Compat s₁.1 s₂.1) (c' : Compat s₁.2 s₂.2) :
       FPR P S Λ (union s₁.1 s₂.1, union s₁.2 s₂.2)
 
+/-! ## Linear pomsets (Cor. 3.7) -/
+
+/-- `⟦λ₁⟧ ◁ ⟦E₁⟧* ◁ ⋯ ◁ ⟦λₙ⟧ ◁ ⟦Eₙ⟧*` for the steps `(λᵢ, Eᵢ)`. -/
+def linFp : List (Act Loc Val × List (Loc × Val)) → Set (Footstep Loc Val)
+  | [] => unitFp
+  | (a, E) :: rest => seqFp (seqFp a.footprint (envFp E)) (linFp rest)
+
+/-- The environment `{e₁};E₁;⋯;{eₙ};Eₙ` for the events `eᵢ` and foreign writes `Eᵢ`. -/
+def linEnv {P : Pomset.{u} (Act Loc Val)} : List (P.E × List (Loc × Val)) → List (Slot P)
+  | [] => []
+  | (e, E) :: rest => .inl e :: (E.map .inr ++ linEnv rest)
+
 namespace PomsetFootprintExamples
 
 /-- `x̄:=1 → x:=1`, with events `0 : x̄:=1` and `1 : x:=1`. -/
