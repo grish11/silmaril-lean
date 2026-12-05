@@ -9,11 +9,13 @@ the two ASTs with executable maps and proves how they fit together. Neither deve
 | Module | Contents |
 | --- | --- |
 | `Silmaril.Wasm.Wax.Full.Fragment.Defs` | `embedModule`, `retractModule`, `normModule`, `spliceFree`, `inImageModule` |
-| `Silmaril.Wasm.Wax.Full.Relocate.Defs` | `relocModule`: location erasure for the whole full AST |
+| `Silmaril.Wasm.Wax.Full.Relocate.{Defs,Thms}` | `relocModule`, `SameUpToLoc` (from #7759) |
 | `Silmaril.Wasm.Wax.Full.Fragment.Thms` | theorems, witnesses, `ParserSound`, `LoweringSound` |
 | `Silmaril.Proofs.Wasm.Wax.Full.Fragment` | proofs: retraction after inclusion |
 | `Silmaril.Proofs.Wasm.Wax.Full.FragmentImage` | proofs: the full-side image |
 | `Silmaril.Proofs.Wasm.Wax.Full.FragmentParse` | proofs: parsed modules are in the domain |
+| `Silmaril.Wasm.Wax.Full.Fragment.Parse.{Defs,Thms,Tests}` | parser commutation against `Full.parseString` |
+| `Silmaril.Wasm.Wax.Full.Fragment.DecEq.{Defs,Thms}` | `DecidableEq` for the fragment AST |
 
 ## API
 
@@ -97,26 +99,54 @@ same `normBlockType` identification. With that fix, `Wax.lower m = Wax.lower (no
 should be provable. That law stays pending until the fix is merged and the law is checked
 against it. The statements here do not depend on it.
 
-## Parser and lowering commutation
+## Parser commutation against `Full.parseString`
 
-A syntax inclusion does not imply acceptance or meaning. The required agreement is stated
-against the full-layer signatures in [wasm-wax-full.md](wasm-wax-full.md). These signatures do
-not have implementations yet:
+The full parser (#7751, `Full.Parse`) is now available, so the parser statement is stated against
+it, in `Fragment.Parse`:
 
-- `ParserSound fullParse`: if `Wax.parseString s = .ok m`, then `fullParse s = .ok y` with
-  `retractModule y = some (normModule m)`. The domain is exactly the sources the fragment
-  parser accepts. The converse fails: for example, the fragment rejects non-ASCII identifiers.
-- `LoweringSound fullLower`: if `retractModule y = some m` and `Wax.lower m = .ok w`, then
-  `fullLower y = .ok w`, whatever the locations in `y`.
-- `LoweringSound.embed` and `parse_lower_of_sound` show how the two statements compose.
+- `ParserAgreesOn s`: if `Wax.parseString s = .ok m`, then `Full.parseString s = .ok y` with
+  `retractModule y = some (normModule m)`. `parse_commutes_of_check` adds
+  `relocModule l y = embedModule l m`.
+  - **Source domain:** exactly the sources the fragment parser accepts. No further restriction is
+    needed, and locations are compared through the retraction, which ignores them.
+  - `parserSound_iff`: `ParserSound Full.parseString ↔ ∀ s, ParserAgreesOn s`.
+- `ParserCompleteOn s` is the converse: a full parse that retracts to `x` means the fragment
+  parser accepts `s` with normal form `x`.
+  - **Explicit restriction:** completeness needs ASCII identifiers. The full parser accepts
+    XID identifiers, and the fragment lexer rejects them. `ParseTests` checks this exception.
+- `checkParserAgrees` and `checkParserComplete` decide both properties for one source by running
+  both parsers. `checkParserAgrees_sound` and `checkParserComplete_sound` prove the checkers
+  sound, so each passing source is a proved instance.
+  - The checkers compare fragment ASTs with `DecidableEq`, proved in `Fragment.DecEq`. The
+    toolchain cannot derive it for the nested AST.
 
-These are definitions, and none of the theorems above assumes them. They stay **pending** until
-`Full.parseString` and a full lowering exist and the laws are proved against them.
+**What is proved and what is checked.** The universal `ParserSound Full.parseString` is **not
+proved**: it would need a proof that two independent 700- and 1900-line parsers correspond.
+These are proved instances:
+- `Fragment.Parse.Tests` runs both checkers on all 14 programs of `tests/wax/valid`.
+
+An offline run of both checkers over 834 files gave:
+
+| Corpus | Files | Fragment accepts | `ParserAgreesOn` fails | `ParserCompleteOn` fails |
+| --- | --- | --- | --- | --- |
+| `tests/wax` (valid and invalid) | 30 (3 not UTF-8) | 21 | 0 | 0 |
+| `tests/wax-full/cases` (#7697) | 410 (10 not UTF-8) | 171 | 0 | 1 (non-ASCII identifiers) |
+| upstream `.wax` files at `v0.3.0` | 394 | 166 | 0 | 1 (non-ASCII identifiers) |
+
+In total, the fragment accepts 358 sources, and both checkers pass on every one of them. The 13
+files that are not valid UTF-8 were skipped, because the statement is about `String` sources.
+
+## Lowering commutation (pending)
+
+`LoweringSound fullLower` says: if `retractModule y = some m` and `Wax.lower m = .ok w`, then
+`fullLower y = .ok w`, whatever the locations in `y`. It stays a definition, and no theorem
+assumes it, until it can be connected to a real source lowering for full Wax.
+`LoweringSound.embed` and `parse_lower_of_sound` show how it composes with the parser law.
 
 ## Not yet done
 
-- Parser and lowering commutation are stated but not proved: the full-layer functions do not
-  exist yet.
+- The universal parser law is checked per source, not proved.
+- Lowering commutation stays pending until there is a full source lowering to state it against.
 - `Wax.lower m = Wax.lower (normModule m)` waits for the `wax/core-empty-blocktype` fix to land.
 
 ## Checks

@@ -52,8 +52,9 @@ splice-free fragment module `m`, hence injectivity up to `normModule`.
 
 A syntax inclusion is not an acceptance or semantics result. Whether a full parser, typer or
 lowering agrees with the fragment's on the image is stated separately below
-(`ParserSound`, `LoweringSound`), as properties of the full-layer functions that are not yet
-available. They are definitions, not assumptions of any theorem in this module.
+(`ParserSound`, `LoweringSound`), as properties of full-layer functions. They are
+definitions, not assumptions of any theorem in this module. `Fragment.Parse` checks the parser
+law per source against the real full parser.
 
 The maps are reusable as morphisms between syntax subsets: `retract ∘ embed` is the identity
 on normal forms, which is the identity law such an arrow needs. No category is built here.

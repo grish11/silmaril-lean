@@ -27,8 +27,9 @@ import Silmaril.Proofs.Wasm.Wax.Full.FragmentParse
   ASTs the retraction rejects (hints, out-of-fragment constructors, a guarded attribute, an
   `exact` import, `v128`, named block parameters, an empty `br_table`, a splice field).
 * `ParserSound` and `LoweringSound` state what the full-layer parser and lowering must
-  satisfy on the fragment's domain. The full-layer functions do not exist yet, so these are
-  definitions; `parse_lower_of_sound` shows how they compose.
+  satisfy on the fragment's domain. Both are definitions, and `parse_lower_of_sound` shows how
+  they compose. `Fragment.Parse` instantiates the parser law with `Full.parseString` and proves
+  it source by source. The lowering law is pending: no full source lowering exists yet.
 -/
 
 namespace Silmaril.Wasm.Wax.Full.Fragment
