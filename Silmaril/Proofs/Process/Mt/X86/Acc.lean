@@ -18,7 +18,8 @@ open Silmaril.X86 (Word State Byte)
 open Silmaril.Process (Memory)
 open Silmaril.Process.Mt
 open Silmaril.Process.Mt.X86
-open Silmaril.X86.MemEvent (Event Patched writeSet readSet rmEv rm8Ev memEv)
+open Silmaril.X86.MemEvent (Event Patched writeSet readSet rmEv rm8Ev memEv strAccesses
+  stosdAccesses str9FsNewAccesses narrowAccesses)
 
 /-! ## Replaying a write set -/
 
