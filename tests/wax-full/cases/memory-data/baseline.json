@@ -20,6 +20,23 @@
   "diagnostic": "internal error: File \"src/lib-conversion/to_wasm.ml\", line 223, characters 6-12: Assertion failed",
   "exit": 125
  },
+ "data_active_nondefault_mem64.wax": {
+  "core_bytes": 49,
+  "core_sha256": "1a113c5e60fcd770e484dcc838bf87d19279a87d2c2e2f3349c0bb4e18a00df5",
+  "custom": [
+   [
+    "name",
+    "e1852957dff30967724ff0153b297aaec1d7cac6d99ff99f72e6c031474c105f"
+   ]
+  ],
+  "exit": 0,
+  "validate": "ok",
+  "wat": "differs: section ids 12",
+  "wat_metadata": "ok",
+  "wat_self": "ok",
+  "wat_sugar": "ok",
+  "wax_fmt": "ok"
+ },
  "data_active_passive.wax": {
   "core_bytes": 118,
   "core_sha256": "e37c7b9a9837cc750bc476a815fa40954c2da789de01ccb15699a83303126584",
@@ -32,6 +49,23 @@
   "exit": 0,
   "validate": "ok",
   "wat": "ok",
+  "wat_metadata": "ok",
+  "wat_self": "ok",
+  "wat_sugar": "ok",
+  "wax_fmt": "ok"
+ },
+ "data_offset_const_exprs.wax": {
+  "core_bytes": 96,
+  "core_sha256": "f1b954e57ca2e83155d011a01dc675a6a07ca899850b306ab0ea964898afb24a",
+  "custom": [
+   [
+    "name",
+    "45b404ca8f8b999531c178af397e447acf4404d203a929d34fb3791e378c2fab"
+   ]
+  ],
+  "exit": 0,
+  "validate": "ok",
+  "wat": "differs: section ids 12",
   "wat_metadata": "ok",
   "wat_self": "ok",
   "wat_sugar": "ok",
@@ -230,6 +264,14 @@
  },
  "reject_data_missing_memory.wax": {
   "diagnostic": "The memory 'nomem' is not bound.",
+  "exit": 128
+ },
+ "reject_data_offset_i32_on_i64.wax": {
+  "diagnostic": "This expression has type 'i32' but is expected to have type 'i64'.",
+  "exit": 128
+ },
+ "reject_data_offset_i64_on_i32.wax": {
+  "diagnostic": "This expression has type 'i64' but is expected to have type 'i32'.",
   "exit": 128
  },
  "reject_hint_on_load.wax": {

@@ -181,3 +181,31 @@ args = ["-D", "a=true"]
 error = "Unknown annotation 'foo'."
 covers = ["segment-attributes", "data-active", "conditional-guard"]
 note = "A guarded unknown annotation on a data segment is rejected as unknown, also with the guard's variable defined: specialization does not walk segments."
+
+[[case]]
+file = "data_active_nondefault_mem64.wax"
+expect = "accept"
+covers = ["data-active", "multi-memory", "memory64", "data-in-memory"]
+wat = "limit: the reference always emits a DataCount section when data segments exist; wasm-tools 1.262 parse emits it only when code uses a data index, so the non-custom sections differ"
+note = "Active data segments on a second memory and on an i64 memory, and a segment declared inside an i64 memory block (literal offsets)."
+
+[[case]]
+file = "data_offset_const_exprs.wax"
+expect = "accept"
+covers = ["data-active", "constant-offset", "extended-const", "memory64"]
+wat = "limit: the reference always emits a DataCount section when data segments exist; wasm-tools 1.262 parse emits it only when code uses a data index, so the non-custom sections differ"
+note = "Data offsets read an immutable global and an imported immutable global, and use extended-const arithmetic (+, -, *), on an i32 and an i64 memory."
+
+[[case]]
+file = "reject_data_offset_i64_on_i32.wax"
+expect = "reject"
+error = "This expression has type 'i64' but is expected to have type 'i32'."
+covers = ["data-active", "offset-width"]
+note = "An i64 offset on an i32 memory is rejected (the offset has the memory's address type)."
+
+[[case]]
+file = "reject_data_offset_i32_on_i64.wax"
+expect = "reject"
+error = "This expression has type 'i32' but is expected to have type 'i64'."
+covers = ["data-active", "offset-width", "memory64"]
+note = "An i32 offset on an i64 memory is rejected."

@@ -207,15 +207,15 @@ Declared limits (binary direction):
 | `stack-switching/symmetric_switch.wat` | roundtrip | the elem declare segment is not preserved but regenerated from ref.func uses in code order (undocumented): the input's declare func $ping $pong recompiles as declare func $pong $ping |
 | `stack-switching/symmetric_switch.wat` | faithful | the elem declare segment is regenerated in ref.func use order, as for roundtrip |
 
-Source direction (199 accepted cases of tests/wax-full/cases):
+Source direction (203 accepted cases of tests/wax-full/cases):
 
 | check | outcomes over the accepted source cases |
 |---|---|
-| roundtrip | bytes: 185, differs: 14 |
-| faithful | bytes: 189, differs: 10 |
-| names | lost 1 of 13: 1, lost 1 of 2: 1, lost 1 of 3: 1, lost 1 of 6: 1, lost 5 of 12: 1, lost 5 of 7: 1, ok: 193 |
-| custom | ok: 199 |
-| fixpoint | differs: 2, ok: 197 |
+| roundtrip | bytes: 189, differs: 14 |
+| faithful | bytes: 193, differs: 10 |
+| names | lost 1 of 13: 1, lost 1 of 2: 1, lost 1 of 3: 1, lost 1 of 6: 1, lost 5 of 12: 1, lost 5 of 7: 1, ok: 197 |
+| custom | ok: 203 |
+| fixpoint | differs: 2, ok: 201 |
 
 Declared limits (source direction, sources.toml):
 

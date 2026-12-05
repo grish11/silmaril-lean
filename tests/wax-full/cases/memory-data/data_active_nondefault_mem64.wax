@@ -1,0 +1,9 @@
+// Active data segments on a second memory and on 64-bit memories (literal offsets).
+memory a: i32 [1];
+memory b: i32 [1];
+memory c: i64 [1];
+memory d: i64 [1] {
+    data _ @ [4] = "x";
+}
+data on_b @ b[8] = "hi";
+data on_c @ c[8] = [i16: -1] ++ "z";

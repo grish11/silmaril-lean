@@ -1,0 +1,12 @@
+// Data-segment offsets as constant expressions: an immutable global, an imported
+// immutable global, and extended-const arithmetic, on a 32-bit and a 64-bit memory.
+import "env" { const imported: i32; }
+memory a: i32 [1];
+memory b: i64 [1];
+const base: i32 = 16;
+const base64: i64 = 16;
+data from_global @ a[base] = "g";
+data from_import @ a[imported] = "i";
+data from_arith @ a[base * 2 - 4] = "x";
+data from_mul @ a[2 * 8] = "m";
+data on_i64 @ b[base64 + 1] = "w";
