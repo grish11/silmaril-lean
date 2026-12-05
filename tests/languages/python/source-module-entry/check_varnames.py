@@ -311,7 +311,8 @@ private def parameterProfile (source : Module) : Bool := Id.run do
   let some first := Compile.Closure.VarNames.checked? compiled.checked.tree blocks ⟨0, unread.entry.layout⟩ | return false
   let some second := Compile.Closure.VarNames.checked? compiled.checked.tree blocks ⟨1, ordered.entry.layout⟩ | return false
   let emptyParameters : Core.Closure.Parameters unread.entry.layout := ⟨[], by simp⟩
-  let badEntry := { unread.entry with definition := { unread.entry.definition with parameters := emptyParameters } }
+  let badEntry := { unread.entry with definition := { unread.entry.definition with
+    parameters := emptyParameters, savedPositionals := none } }
   let badBlocks := { unread with entry := badEntry } :: blocks.drop 1
   return first.emittedNames.isEmpty && first.tuple == ["parameter"] &&
     second.emittedNames == ["later", "first", "later", "initial", "changed", "initial", "later", "value", "first"] &&
@@ -389,7 +390,15 @@ open Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run
       entry.definition.collectPositionals && entry.definition.varnames == some ["value"]
   | .error _ => false)
 """))
-        for declaration in ("value=0", "fixed, *value", "*, value", "value: int", "*value: int", "*value, **kwargs"):
+        fixtures.append(("def inspect(value=0): pass\n", """
+open Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run
+
+#guard (match compile pythonSource with
+  | .ok compiled => compiled.entries.any fun entry =>
+      entry.definition.savedPositionals.isSome && entry.definition.varnames == some ["value"]
+  | .error _ => false)
+"""))
+        for declaration in ("fixed, *value", "*, value", "value: int", "*value: int", "*value, **kwargs"):
             fixtures.append((f"def inspect({declaration}): pass\n", """
 open Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run
 
