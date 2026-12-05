@@ -76,6 +76,22 @@ noncomputable def parProj (D : P.E → Prop) : Slot P → Option (Slot (P.induce
       | _ => none
   | .inr w => some (.inr w)
 
+/-- Positions of the left operand of `P · Q`. -/
+def inLeft {Q : Pomset.{u} (Act Loc Val)} : Slot P → Slot (Pomset.concat P Q) :=
+  Sum.map Sum.inl id
+
+/-- Positions of the right operand of `Q · P`. -/
+def inRight {Q : Pomset.{u} (Act Loc Val)} : Slot P → Slot (Pomset.concat Q P) :=
+  Sum.map Sum.inr id
+
+/-- Positions of the left operand of `P ∥ Q`. -/
+def parInLeft {Q : Pomset.{u} (Act Loc Val)} : Slot P → Slot (Pomset.par P Q) :=
+  Sum.map Sum.inl id
+
+/-- Positions of the right operand of `Q ∥ P`. -/
+def parInRight {Q : Pomset.{u} (Act Loc Val)} : Slot P → Slot (Pomset.par Q P) :=
+  Sum.map Sum.inr id
+
 /-- The global write at a position, if any. -/
 def globalWrite (x : Slot P) : Option (Loc × Val) :=
   match x.label with
@@ -133,6 +149,65 @@ inductive FP : (P : Pomset.{u} (Act Loc Val)) → List (Slot P) → Footstep Loc
 /-- The footprint `⟦P⟧_Λ`. -/
 def pomsetFp (P : Pomset.{u} (Act Loc Val)) (Λ : List (Slot P)) : Set (Footstep Loc Val) :=
   {s | FP P Λ s}
+
+/-! ## Footprints of sub-pomsets, with environments in the ambient pomset
+
+`FPR P S Λ s` is `FP (P↾S) Λ' s` with `Λ = Λ'.map (Slot.lift S)` (`FPR.iff_fp`),
+restated so that every sub-pomset is a predicate on the events of `P` and every
+environment is a `List (Slot P)`. Nested restrictions `(P↾S)↾D` become
+predicates `T ⊆ S`. This is how decompositions of `⟦P⟧_Λ` are compared. -/
+
+open Classical in
+/-- The `Par` projection inside `P`: keep the events of `T`, turn other global
+writes into foreign writes, delete other actions. -/
+noncomputable def Slot.relProj {P : Pomset.{u} (Act Loc Val)} (T : P.E → Prop) :
+    Slot P → Option (Slot P)
+  | .inl e =>
+    if T e then some (.inl e)
+    else match P.label e with
+      | .write x v => some (.inr (x, v))
+      | _ => none
+  | .inr w => some (.inr w)
+
+open Classical in
+/-- Positions of `P` as positions of `P↾S`; events outside `S` are dropped. -/
+noncomputable def Slot.restrict {P : Pomset.{u} (Act Loc Val)} (S : P.E → Prop) :
+    Slot P → Option (Slot (P.induced S))
+  | .inl e => if h : S e then some (.inl ⟨e, h⟩) else none
+  | .inr w => some (.inr w)
+
+/-- Def. 3.4 for the sub-pomsets `P↾S` of a fixed pomset `P`. -/
+inductive FPR (P : Pomset.{u} (Act Loc Val)) :
+    (P.E → Prop) → List (Slot P) → Footstep Loc Val → Prop
+  | act (S : P.E → Prop) (e : P.E) (hS : S e) (he : ∀ a, S a → a = e)
+      (L₁ L₂ : List (Loc × Val)) (s : Footstep Loc Val)
+      (hs : s ∈ seqFp (seqFp (envFp L₁) (P.label e).footprint) (envFp L₂)) :
+      FPR P S (L₁.map .inr ++ .inl e :: L₂.map .inr) s
+  | seq (S T : P.E → Prop) (hT : ∀ a, T a → S a)
+      (hD : ∀ a b, T a → S b → ¬ T b → P.lt a b)
+      (Λ₁ Λ₂ : List (Slot P)) (s₁ s₂ : Footstep Loc Val)
+      (h₁ : FPR P T Λ₁ s₁) (h₂ : FPR P (fun a => S a ∧ ¬ T a) Λ₂ s₂) (ok : SeqOk s₁ s₂) :
+      FPR P S (Λ₁ ++ Λ₂) (s₁.seq s₂)
+  | par (S T : P.E → Prop) (hT : ∀ a, T a → S a)
+      (hD : ∀ a b, T a → S b → ¬ T b → ¬ P.lt a b ∧ ¬ P.lt b a)
+      (Λ : List (Slot P)) (hΛ : ∀ a, .inl a ∈ Λ → S a) (s₁ s₂ : Footstep Loc Val)
+      (h₁ : FPR P T (Λ.filterMap (Slot.relProj T)) s₁)
+      (h₂ : FPR P (fun a => S a ∧ ¬ T a) (Λ.filterMap (Slot.relProj fun a => S a ∧ ¬ T a)) s₂)
+      (z₁ : Zeta s₁.1) (z₁' : Zeta s₁.2) (z₂ : Zeta s₂.1) (z₂' : Zeta s₂.2)
+      (c : Compat s₁.1 s₂.1) (c' : Compat s₁.2 s₂.2) :
+      FPR P S Λ (union s₁.1 s₂.1, union s₁.2 s₂.2)
+
+/-! ## Linear pomsets (Cor. 3.7) -/
+
+/-- `⟦λ₁⟧ ◁ ⟦E₁⟧* ◁ ⋯ ◁ ⟦λₙ⟧ ◁ ⟦Eₙ⟧*` for the steps `(λᵢ, Eᵢ)`. -/
+def linFp : List (Act Loc Val × List (Loc × Val)) → Set (Footstep Loc Val)
+  | [] => unitFp
+  | (a, E) :: rest => seqFp (seqFp a.footprint (envFp E)) (linFp rest)
+
+/-- The environment `{e₁};E₁;⋯;{eₙ};Eₙ` for the events `eᵢ` and foreign writes `Eᵢ`. -/
+def linEnv {P : Pomset.{u} (Act Loc Val)} : List (P.E × List (Loc × Val)) → List (Slot P)
+  | [] => []
+  | (e, E) :: rest => .inl e :: (E.map .inr ++ linEnv rest)
 
 namespace PomsetFootprintExamples
 

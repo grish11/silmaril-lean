@@ -61,4 +61,33 @@ def Iso.induced {P : Pomset.{u} L} {Q : Pomset.{w} L} (e : Iso P Q) {D : P.E →
   lt_iff a b := e.lt_iff a.1 b.1
   label_eq a := e.label_eq a.1
 
+/-- An isomorphism `Q ≅ P↾S` restricts to `Q↾D ≅ P↾T` when `T ⊆ S` corresponds to `D`. -/
+def Iso.inducedSub {Q : Pomset.{w} L} {P : Pomset.{u} L} {S : P.E → Prop}
+    (e : Iso Q (P.induced S)) {D : Q.E → Prop} {T : P.E → Prop} (hTS : ∀ p, T p → S p)
+    (hTD : ∀ q, T (e.toEquiv q).1 ↔ D q) : Iso (Q.induced D) (P.induced T) where
+  toEquiv :=
+    { toFun := fun q => ⟨(e.toEquiv q.1).1, (hTD q.1).2 q.2⟩
+      invFun := fun p => ⟨e.toEquiv.symm ⟨p.1, hTS p.1 p.2⟩,
+        (hTD _).1 ((congrArg (fun x : (P.induced S).E => T x.1)
+          (e.toEquiv.apply_symm_apply ⟨p.1, hTS p.1 p.2⟩)).mpr p.2)⟩
+      left_inv := fun q => Subtype.ext (p := D) (e.toEquiv.symm_apply_apply q.1)
+      right_inv := by
+        rintro ⟨p, hp⟩
+        have h := congrArg Subtype.val (e.toEquiv.apply_symm_apply ⟨p, hTS p hp⟩)
+        exact Subtype.ext h }
+  lt_iff a b := e.lt_iff a.1 b.1
+  label_eq a := e.label_eq a.1
+
+/-- `P↾T ≅ (P↾S)↾D` when `T ⊆ S` corresponds to `D`. -/
+def inducedNested {P : Pomset.{u} L} {S T : P.E → Prop} {D : (P.induced S).E → Prop}
+    (hTS : ∀ p, T p → S p) (hD : ∀ p (hp : S p), D ⟨p, hp⟩ ↔ T p) :
+    Iso (P.induced T) ((P.induced S).induced D) where
+  toEquiv :=
+    { toFun := fun p => ⟨⟨p.1, hTS p.1 p.2⟩, (hD p.1 _).2 p.2⟩
+      invFun := fun q => ⟨q.1.1, (hD q.1.1 q.1.2).1 q.2⟩
+      left_inv := fun _ => rfl
+      right_inv := fun _ => rfl }
+  lt_iff _ _ := Iff.rfl
+  label_eq _ := rfl
+
 end Silmaril.Semantics.Pomset

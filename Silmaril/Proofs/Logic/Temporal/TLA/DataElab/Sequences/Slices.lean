@@ -3,6 +3,7 @@ module
 public import Silmaril.Logic.Temporal.TLA.DataElab.Sequences.Slices.Defs
 import all Silmaril.Logic.Temporal.TLA.DataElab.Sequences.Slices.Defs
 public import Silmaril.Logic.Temporal.TLA.DataElab.Tagged.Thms
+import Silmaril.Logic.Temporal.TLA.DataElab.Case.Thms
 
 public section
 
@@ -150,5 +151,56 @@ theorem eval_subSeqTerm {key : Nat} {s m₁ n m₂ : Expr} {v : Value.{u}} {m k 
   rw [minusTerm, eval_numeric]
   simp only [List.map_cons, List.map_nil, Tagged.Policy.sub_apply, hm₂ _]
   simp [Slices.eval, Term.eval, withWitness, Operations.base, Tagged.Policy.collectionOperations]
+
+theorem eval_headTerm {s : Expr} {v : Value.{u}} (hs : Denotes policy collection valuation s v)
+    (w : Nat → Value.{u}) :
+    E (headTerm s) w = Value.apply policy.numeric v (.integer 1) := by
+  change Value.apply policy.numeric (E s w) (.integer 1) = _
+  rw [hs w]
+
+theorem eval_tailArmTerm {key slot : Nat} {s₂ s₃ : Expr} {v : Value.{u}} {n : Int}
+    (h₂ : Denotes policy collection valuation s₂ v) (h₃ : Denotes policy collection valuation s₃ v)
+    (len : Value.lenChoice policy.numeric policy.choice v = .integer n) (w : Nat → Value.{u}) :
+    E (tailArmTerm key slot s₂ s₃) w = Value.tailBody policy.numeric v n := by
+  have bound : E (intervalTerm (.numeral 1) (minusTerm (lenTerm slot s₂) (.numeral 1))) w =
+      .set (SetData.intRange 1 (n - 1)) := by
+    rw [intervalTerm, eval_numeric]
+    simp only [List.map_cons, List.map_nil, Tagged.Policy.interval_apply]
+    rw [minusTerm, eval_numeric]
+    simp only [List.map_cons, List.map_nil, Tagged.Policy.sub_apply,
+      eval_lenTerm policy collection valuation slot h₂, len]
+    change Value.interval policy.numeric (.integer 1) (Value.sub policy.numeric (.integer n) (.integer 1)) = _
+    simp
+  rw [tailArmTerm, eval_function, bound, Value.tailBody]
+  simp only [Tagged.Policy.collectionOperations, Value.asSet_set]
+  apply congrArg Value.function
+  congr 1
+  funext x
+  change Value.apply policy.numeric (E s₃ _) (E (plusTerm (.witness key) (.numeral 1)) _) = _
+  rw [h₃ _, plusTerm, eval_numeric]
+  simp only [List.map_cons, List.map_nil, Tagged.Policy.add_apply]
+  simp [Slices.eval, Term.eval, withWitness, Operations.base, Tagged.Policy.collectionOperations]
+
+/-- A one-arm CASE without OTHER selects its result exactly when the guard holds. -/
+private theorem evalCase_single_ofProp (p : Prop) [Decidable p] (yes : Value.{u}) :
+    policy.booleans.evalCase policy.choice [(policy.booleans.ofProp p, yes)] none =
+      if p then yes else policy.choice.noWitness := by
+  by_cases h : p
+  · simp only [h, ite_true, Booleans.ofProp_true]
+    exact policy.booleans.evalCase_single_true policy.choice yes none
+  · simp only [h, ite_false, Booleans.ofProp_false]
+    apply policy.booleans.evalCase_no_true policy.choice
+    · simp [Booleans.IsBoolean]
+    · simp [Tagged.Policy.booleans, Value.boolean_injective.eq_iff]
+
+open Classical in
+theorem eval_tailTerm {key slot : Nat} {s₁ s₂ s₃ : Expr} {v : Value.{u}}
+    (h₁ : Denotes policy collection valuation s₁ v) (w : Nat → Value.{u}) :
+    E (tailTerm key slot s₁ s₂ s₃) w =
+      if v = .tuple [] then policy.choice.noWitness else E (tailArmTerm key slot s₂ s₃) w := by
+  change policy.booleans.evalCase policy.choice
+    [(policy.booleans.ofProp ¬(E s₁ w = Value.tuple []), E (tailArmTerm key slot s₂ s₃) w)] none = _
+  rw [evalCase_single_ofProp, h₁ w]
+  by_cases h : v = .tuple [] <;> simp [h]
 
 end Silmaril.Logic.Temporal.TLA.DataElab.Sequences.SliceProofs

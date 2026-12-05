@@ -132,11 +132,36 @@ rather than Go's `{...}`. The depth and traversal budgets also apply to
 keys and values, and both contribute to the quoted-input allowance. A key
 or value without checked text support remains a first reached fault.
 
-Go sets also use the table's insertion chain, writing only keys in
-`set([...])` including `set([])` when empty. The source oracle checks
-this separately; the checked runtime has no set values and does not admit
-set rendering.
+Go sets also use the table's insertion chain. The checked library has a
+[detached ordered storage model](#ordered-set-storage-prerequisite), but
+the checked runtime has no set values or set rendering.
 [Source and oracle controls](../../scripts/starlark/unicode/README.md#aggregate-interpolation-fields)
+
+### Ordered set storage prerequisite
+
+Pinned Go's `Set.Insert` inserts an element as a key with `None` as the
+payload. Its writer emits `set([`, the live stored members' recursive
+`repr` spellings in insertion order separated by `, `, then `])`.
+The empty spelling is `set([])`. This specifies the observed Go-shaped
+text, not a checked set renderer. Duplicate insertion leaves the original
+representative and its position intact (including `1.0` followed by `1`).
+Removal unlinks the selected member, reinsertion appends, and growth
+rehashes in the existing chain order.
+[Pinned insertion](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/value.go#L1229-L1236) · [Pinned writer][go-write-value]
+
+`Lists.GoSet.Storage` reuses the checked Go table model. Its detached
+operations read key data from the reached heap and return separate
+successor storage without editing the language state; the independent
+rules specify the linked member sequence, updates, faults, and exact
+reached-state behavior. The inherited hash/probe profile admits scalars
+and supported tuple keys, and admits supported text keys with a supplied
+hash seed. It does not add heap allocation, mutability/iterator checks,
+constructor and method calls, or rendering of sets.
+
+`ExecFileOptions` with zero options rejects references to the Go universal
+`set`; `FileOptions{Set: true}` admits it, as does the pinned default of
+legacy `ExecFile`. The checked frontend still has no universal `set`.
+[Pinned resolver](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/resolve/resolve.go#L438-L447) · [Storage rules and proofs](../../Silmaril/Languages/Starlark/Lists/GoSet/Thms.lean) · [Oracle reproduction](../../scripts/starlark/unicode/README.md#ordered-set-storage)
 
 ### Aggregate interpolation fields
 
