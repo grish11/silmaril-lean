@@ -274,6 +274,29 @@ def pipeline(wax, wasm_tools, tests_file):
     return ok
 
 
+COND = [("itemsElseWax", "tests/wax-full/cases/conditional/items-else.wax"),
+        ("exportGuardWax", "tests/wax-full/cases/conditional/export-guard.wax"),
+        ("stmtIfWax", "tests/wax-full/text/stmt-if.wax")]
+
+
+def conditionals(wax, lean):
+    """10. Unresolved conditionals (`Wat.ModuleTests`): module-level and instruction-level
+    `(@if …)` render as `WAX -f wat --unfold` prints them (comment lines dropped), and
+    `--desugar` refuses them, as plain mode does."""
+    ok = True
+    for name, path in COND:
+        want = raw_def(lean, name)
+        got = strip_trivia(run(wax, "-i", "wax", "-f", "wat", "--unfold", path))
+        good = got == want
+        print(f"conditional {name} {'ok' if good else 'MISMATCH'}")
+        ok &= good
+    r = subprocess.run([wax, "-f", "wat", "--unfold", "--desugar", COND[2][1]],
+                       capture_output=True, text=True)
+    good = r.returncode != 0 and "cannot be desugared" in r.stdout + r.stderr
+    print(f"conditional desugar refused {'ok' if good else 'MISMATCH'}")
+    return ok and good
+
+
 def main():
     wax, wasm_tools, lean_file = sys.argv[1:4]
     lean = open(lean_file).read()
@@ -326,6 +349,7 @@ def main():
                 ok &= state != "differs"
     ok &= boundary(wax, wasm_tools, lean)
     ok &= pipeline(wax, wasm_tools, sys.argv[4] if len(sys.argv) > 4 else None)
+    ok &= conditionals(wax, lean)
     sys.exit(0 if ok else 1)
 
 

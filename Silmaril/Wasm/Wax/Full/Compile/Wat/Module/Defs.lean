@@ -107,17 +107,12 @@ def dataElem : DataValElem → String
   | .numList t vs => paren (storageType t :: vs)
   | .v128List vs => paren ("v128" :: vs.flatMap fun v => shape v.shape :: v.lanes)
 
-def cmpOp : CmpOp → String
-  | .eq => "=" | .ne => "<>" | .lt => "<" | .gt => ">" | .le => "<=" | .ge => ">="
-
-def cond : Cond → String
-  | .var v => idSpelling v
-  | .string bs => quoteBytes ⟨bs.toArray⟩
-  | .version a b c => paren [toString a, toString b, toString c]
-  | .and cs => paren ("and" :: cs.map cond)
-  | .or cs => paren ("or" :: cs.map cond)
-  | .not c => paren ["not", cond c]
-  | .cmp op a b => paren [cmpOp op, cond a, cond b]
+/-- A field's lines (rendered at depth 0) as a compact `Doc`: a one-line field is an atom;
+a field opened on several lines (`(head`, items, `)`) is a list of those items. -/
+def linesDoc : List Line → Doc
+  | [l] => .atom l.text
+  | l :: rest => .list (l.text.drop 1).toString ((rest.dropLast).map (Doc.atom ·.text))
+  | [] => .atom ""
 
 /-- A field opened on its own line, with indented instruction lines and the closing
 parenthesis alone. -/
@@ -147,27 +142,6 @@ def recLines (d : Nat) (r : Target.RecType TIdx String) : List Line :=
   | l =>
     if 2 * d + one.length ≤ margin then [⟨d, one⟩]
     else [⟨d, "(rec"⟩] ++ l.flatMap (fun (n, s) => subTypeLines (d + 1) n s) ++ [⟨d, ")"⟩]
-
-/-- Lines joined on one line, as upstream lays out fields inside a `(@if …)` clause
-(compact layout): items separated by a space, none before a closing parenthesis. -/
-def inlineText (ls : List Line) : String :=
-  ls.foldl (fun acc l =>
-    if acc.isEmpty then l.text
-    else if l.text.startsWith ")" then acc ++ l.text
-    else acc ++ " " ++ l.text) ""
-
-/-- A `(@then …)` or `(@else …)` clause on one line. -/
-def clause (head : String) (fields : List Line) : Except String String :=
-  pure ("(" ++ head ++ String.join ((groupFields fields).map (" " ++ ·)) ++ ")")
-where
-  /-- Split depth-0 lines into fields (a field starts at depth 0). -/
-  groupFields (ls : List Line) : List String :=
-    let groups := ls.foldl (fun (acc : List (List Line)) l =>
-      if l.depth = 0 && !l.text.startsWith ")" then acc ++ [[l]]
-      else match acc.getLast? with
-        | some g => acc.dropLast ++ [g ++ [l]]
-        | none => [[l]]) []
-    groups.map inlineText
 
 /-- A field `(head… item…)` on one line if it fits within the margin; otherwise, as
 upstream's broken list, the head on its own line, one item per line one level in, and the
@@ -242,18 +216,33 @@ def fieldLines (mode : Mode) (d : Nat) : ModuleField → Except String (List Lin
   | .moduleIf c th el =>
     if mode = .plain then throw "(@if …) has no plain WAT form; specialize it first"
     else do
-      let thenLine ← clause "@then" (← fieldsLines mode 0 th)
-      let elseLines ← match el with
+      let thenDoc := Doc.list "@then" (← fieldDocs mode th)
+      let elseDocs ← match el with
         | none => pure []
-        | some fs => do pure [⟨d + 1, ← clause "@else" (← fieldsLines mode 0 fs)⟩]
-      pure ([⟨d, "(@if " ++ cond c⟩, ⟨d + 1, thenLine⟩] ++ elseLines ++ [⟨d, ")"⟩])
+        | some fs => do pure [Doc.list "@else" (← fieldDocs mode fs)]
+      pure ((Doc.list ("@if " ++ cond c) (thenDoc :: elseDocs)).topLines d)
 where
-  fieldsLines (mode : Mode) (d : Nat) : List ModuleField → Except String (List Line)
+  fieldDocs (mode : Mode) : List ModuleField → Except String (List Doc)
     | [] => pure []
-    | f :: fs => do pure ((← fieldLines mode d f) ++ (← fieldsLines mode d fs))
+    | f :: fs => do pure (linesDoc (← fieldLines mode 0 f) :: (← fieldDocs mode fs))
+
+/-- Whether a field's instructions contain an unresolved instruction-level `(@if …)`. -/
+def hasIfAnnotation (f : ModuleField) : Bool :=
+  let any (is : List TInstr) : Bool :=
+    (preorderList is).any fun | .ifAnnotation .. => true | _ => false
+  match f with
+  | .func _ _ _ body _ _ => any body
+  | .global _ _ init _ => any init
+  | .table _ _ (.expr e) _ => any e
+  | .table _ _ (.segment es) _ => es.any any
+  | .elem _ _ init m => init.any any || (match m with | .active _ off => any off | _ => false)
+  | .data _ _ (.active _ off) => any off
+  | _ => false
 
 /-- `prepare`: a module in the given mode, each line ended by a newline. -/
 def renderModule (mode : Mode) (m : Target.Text.Module) : Except String String := do
+  if mode = .plain && m.fields.any hasIfAnnotation then
+    throw "(@if …) has no plain WAT form; specialize it first"
   let m ← if mode = .plain then Aliases.expand (Resolve.declareRefs m) else pure m
   let ls ← match m.name with
     | none => (m.fields.mapM (fieldLines mode 0)).map List.flatten

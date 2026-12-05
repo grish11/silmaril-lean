@@ -34,24 +34,8 @@ namespace Silmaril.Wasm.Wax.Full.Target.Text
 
 open Target
 
-/-- `cond`: the condition of a `(@if …)` annotation (kept, not evaluated). -/
-inductive CmpOp where
-  | eq | ne | lt | gt | le | ge
-  deriving Repr, DecidableEq, Inhabited
-
-inductive Cond where
-  | var (name : String)
-  /-- A string condition, as bytes: upstream conditions are OCaml strings, and a `\xNN`
-  escape can make them invalid UTF-8. -/
-  | string (bytes : List UInt8)
-  /-- A version, with OCaml `int` components: the reference compiler accepts a hex
-  component in `[2^62, 2^63)` and wraps it to a negative number. -/
-  | version (major minor patch : Int)
-  | and (cs : List Cond)
-  | or (cs : List Cond)
-  | not (c : Cond)
-  | cmp (op : CmpOp) (a b : Cond)
-  deriving Repr, Inhabited
+-- `CmpOp` and `Cond` are defined in `Target.Text.Defs`: the instruction-level `(@if …)`
+-- (`Instr.ifAnnotation`) uses them too.
 
 /-- `tabletype` of the text instance. -/
 abbrev TableType := Target.TableType TIdx

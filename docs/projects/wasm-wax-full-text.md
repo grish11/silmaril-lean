@@ -178,13 +178,21 @@ Unknown names, cyclic or unknown aliases, unreadable literals, `(@string …)` g
 
 ## The `@string`/`@if` boundary
 
-The shared instruction syntax has no `String`, `Char` or `If_annotation` nodes, so these
-cannot occur inside a `Text.Module` body. T8 must remove them before producing one. At
-the module level:
+The shared instruction syntax has no `String` or `Char` nodes, so T8 lowers those before
+producing a `Text.Module`. An unresolved statement-level `#[if]` is the instruction
+`Instr.ifAnnotation (c : R.Cond) (thenBody : List (Instr R)) (elseBody : Option (List
+(Instr R)))`, upstream's `If_annotation`. The condition type is a component of the spelling:
+`Spelling.text.Cond = Text.Cond`, and `Spelling.binary.Cond = Empty`. So the constructor is
+uninhabited in the binary instance, and nothing binary-side (encoder, decoder, `Bridge`,
+`Validate`, `Fragment`) can meet one; their exhaustive proofs dismiss the case with
+`Empty.elim`. Wax mode prints it compactly, as upstream does; plain mode and the resolver
+reject it, as they reject `moduleIf`.
+
+At the module level:
 
 | Field | Wax mode | Plain mode | Resolver | Upstream | Survives `-D` specialization |
 | --- | --- | --- | --- | --- | --- |
-| `(@if c (@then …) (@else …))` | printed as upstream prints it | rejected | rejected | `--desugar` and binary output refuse it without `-D` | no. Fully determined conditionals are removed; partially determined ones are simplified and remain. |
+| `(@if c (@then …) (@else …))`, fields or instructions | printed as upstream prints it (compact layout inside the conditional) | rejected | rejected | `--desugar` and binary output refuse it without `-D` | no. Fully determined conditionals are removed; partially determined ones are simplified and remain. |
 | `(@string $g "…")` | printed as upstream prints it | rejected | **rejected: gap** | `--desugar` turns it into an immutable `(ref $bytes)` global built by `array.new_fixed`; binary output compiles it | **yes**. Specialization does not touch it. |
 
 So after specialization, `(@string …)` is the one extension that should still be accepted

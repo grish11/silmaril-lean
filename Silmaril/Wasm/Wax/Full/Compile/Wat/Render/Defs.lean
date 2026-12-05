@@ -385,7 +385,7 @@ def plain : TInstr → Except String String
   | .f32DemoteF64 => pure "f32.demote_f64" | .f64PromoteF32 => pure "f64.promote_f32"
   | .externConvertAny => pure "extern.convert_any"
   | .anyConvertExtern => pure "any.convert_extern"
-  | .block .. | .loop .. | .if .. | .tryTable .. | .try .. | .hinted .. =>
+  | .block .. | .loop .. | .if .. | .tryTable .. | .try .. | .hinted .. | .ifAnnotation .. =>
     throw "not a plain instruction"
 
 /-- One output line: an indentation depth and its text. -/
@@ -459,6 +459,66 @@ def fillLines (d : Nat) (parts : List String) : List Line :=
 def blockHead (kw : String) (label : Option String) (bt : Option (Target.BlockType Spelling.text)) : List String :=
   kw :: optId label ++ blockType bt
 
+/-! ## Compact layout
+
+Inside a conditional, upstream lays out S-expressions compactly (`Printer.hvbox` with
+`Compact`): a list goes on one line when it fits within the margin; otherwise its head
+stays on the first line, every item goes on its own line one level in, and the closing
+parenthesis follows the last item. A top-level field instead puts its closing
+parenthesis on its own line (`topLines`). -/
+
+inductive Doc where
+  | atom (s : String)
+  | list (head : String) (items : List Doc)
+  deriving Repr, Inhabited
+
+mutual
+def Doc.flat : Doc → String
+  | .atom s => s
+  | .list h is => "(" ++ " ".intercalate (h :: Doc.flats is) ++ ")"
+def Doc.flats : List Doc → List String
+  | [] => []
+  | d :: ds => d.flat :: Doc.flats ds
+end
+
+/-- Append text to the last line. -/
+def appendLast (ls : List Line) (s : String) : List Line :=
+  match ls.getLast? with
+  | some l => ls.dropLast ++ [{ l with text := l.text ++ s }]
+  | none => [⟨0, s⟩]
+
+mutual
+/-- Compact layout at depth `d`. -/
+def Doc.lines (d : Nat) : Doc → List Line
+  | .atom s => [⟨d, s⟩]
+  | doc@(.list h is) =>
+    if 2 * d + doc.flat.length ≤ margin then [⟨d, doc.flat⟩]
+    else appendLast (⟨d, "(" ++ h⟩ :: Doc.linesList (d + 1) is) ")"
+def Doc.linesList (d : Nat) : List Doc → List Line
+  | [] => []
+  | x :: xs => x.lines d ++ Doc.linesList d xs
+end
+
+/-- A top-level field: compact items, closing parenthesis on its own line when broken. -/
+def Doc.topLines (d : Nat) : Doc → List Line
+  | doc@(.list h is) =>
+    if 2 * d + doc.flat.length ≤ margin then [⟨d, doc.flat⟩]
+    else ⟨d, "(" ++ h⟩ :: Doc.linesList (d + 1) is ++ [⟨d, ")"⟩]
+  | .atom s => [⟨d, s⟩]
+
+def cmpOp : Text.CmpOp → String
+  | .eq => "=" | .ne => "<>" | .lt => "<" | .gt => ">" | .le => "<=" | .ge => ">="
+
+/-- A `(@if …)` condition. -/
+def cond : Text.Cond → String
+  | .var v => idSpelling v
+  | .string bs => quoteBytes ⟨bs.toArray⟩
+  | .version a b c => paren [toString a, toString b, toString c]
+  | .and cs => paren ("and" :: cs.map cond)
+  | .or cs => paren ("or" :: cs.map cond)
+  | .not c => paren ["not", cond c]
+  | .cmp op a b => paren [cmpOp op, cond a, cond b]
+
 mutual
 
 /-- The flat lines of one instruction at depth `d`, counted from column 0. -/
@@ -486,9 +546,16 @@ def instrLines (d : Nat) : TInstr → Except String (List Line)
   | .hinted h i => do
     let annots ← hintAnnotations h
     match i with
-    | .block .. | .loop .. | .if .. | .tryTable .. | .try .. | .hinted .. =>
+    | .block .. | .loop .. | .if .. | .tryTable .. | .try .. | .hinted .. | .ifAnnotation .. =>
       pure (annots.map (⟨d, ·⟩) ++ (← instrLines d i))
     | _ => do pure (fillLines d (annots ++ items (← plain i)))
+  | .ifAnnotation c th el => do
+    -- `If_annotation` in `output.ml`: each branch's instructions as compact items.
+    let thenDoc := Doc.list "@then" ((← instrsLines 0 th).map (Doc.atom ·.text))
+    let elseDocs ← match el with
+      | none => pure []
+      | some b => do pure [Doc.list "@else" ((← instrsLines 0 b).map (Doc.atom ·.text))]
+    pure ((Doc.list ("@if " ++ cond c) (thenDoc :: elseDocs)).lines d)
   | i => do pure (fillLines d (items (← plain i)))
 
 def instrsLines (d : Nat) : List TInstr → Except String (List Line)
