@@ -6,11 +6,12 @@ public import Silmaril.X86.MemoryModel.Tso.Defs
 /-!
 # SPARC TSO buffers and the word-granular FIFO TSO model
 
-The first fact of the planned bridge between the Kavanagh–Brookes buffered pomset
+Store forwarding shared by the bridge between the Kavanagh–Brookes buffered pomset
 semantics (`Silmaril.Semantics.SparcTso.Buffered`) and the word-granular FIFO
 store-buffer model `Silmaril.Memory.TSO` re-exported by
 `Silmaril.X86.MemoryModel.Tso`. Both represent a write buffer as an oldest-first
 `List (Loc × Val)`, and the paper's `β(L)` is that model's store-forwarding lookup.
+The bridge itself is `Silmaril.X86.MemoryModel.SparcTsoFifo`.
 -/
 
 public section

@@ -232,8 +232,8 @@ the checked active-path fault, not with a fabricated text result. Both
 systems reach the same operand effects. Separate controls distinguish
 argument faults, an unsupported leaf before a later cycle and byte
 preflight, and checked-only depth, traversal work, quote work, and byte
-limits. The Go-only field audit does not establish checked percent or
-brace aggregate support.
+limits. The same recursive spelling in percent and brace fields has a
+separate oracle below.
 
 ```bash
 lake build --wfail +Silmaril.Languages.Starlark.Frontend.Module.AggregateTextChecks \
@@ -244,6 +244,31 @@ lake env lean -DautoImplicit=false -DwarningAsError=true --run \
 (
   cd "$starlark_unicode_check/oracle"
   GOTOOLCHAIN=local go run "$starlark_repo/scripts/starlark/unicode/aggregate-text-oracle.go" "$aggregate_dir"
+)
+```
+
+### Aggregate interpolation fields
+
+Unchanged source compares exact `%s`/`%r` and brace default/`!s`/`!r`
+outputs, including named fields, raw bytes, tuple punctuation, alias
+mutation during operand preparation, and the 65,535/65,536/65,537-byte
+boundaries. The larger output combines individually fitting fields.
+Other controls put an oversized field or aggregate quote charge before
+later faults, check percent surplus and brace spec/selection priority,
+and distinguish active-path cycles from aliases. Checked-only depth,
+traversal work, quote work, output size, excluded leaves and cycles are
+reported separately from the actual Go result on the same source.
+
+```bash
+lake build --wfail +Silmaril.Languages.Starlark.Frontend.Module.AggregateFieldChecks \
+  +Silmaril.Languages.Starlark.Lists.PercentFormat.Thms \
+  +Silmaril.Languages.Starlark.Functions.Builtins.StringFormat.Thms
+field_dir="$starlark_unicode_check/aggregate-fields"
+lake env lean -DautoImplicit=false -DwarningAsError=true --run \
+  scripts/starlark/unicode/AggregateFieldFixtures.lean "$field_dir"
+(
+  cd "$starlark_unicode_check/oracle"
+  GOTOOLCHAIN=local go run "$starlark_repo/scripts/starlark/unicode/aggregate-field-oracle.go" "$field_dir"
 )
 ```
 

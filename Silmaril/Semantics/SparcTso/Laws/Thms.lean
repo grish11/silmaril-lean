@@ -3,6 +3,7 @@ module
 public import Silmaril.Semantics.SparcTso.Laws.Defs
 import Silmaril.Proofs.Semantics.SparcTso.Laws.Cmd
 import Silmaril.Proofs.Semantics.SparcTso.Laws.Skip
+import Silmaril.Proofs.Semantics.SparcTso.Laws.While
 
 /-!
 # SPARC TSO: laws of parallel programming (§3.3.1)
@@ -24,6 +25,14 @@ event. They fail up to isomorphism alone: `skip;skip` has a two-event pomset fro
 the empty buffer and `skip` only one-event ones (`not_cmdEquiv_skip_skip`). Every
 `P_T` pomset of a command is non-empty (`Cmd.pt_nonempty`), as `δ`-identification
 requires.
+
+The `while` unfolding `while b do c ≡ if b then (c; while b do c) else skip` also
+holds up to `δ`-identification (`CmdEquivSkip.while_unfold`). Peeling one iteration
+off the infinite unrolling `I^ω` uses `Pomset.omegaSeqUnfold`; the `δ` of the
+`else skip` branch is deleted. The isomorphism-level unfolding of `P_B` itself is
+`Cmd.pt_while_kequiv`. Up to isomorphism alone the unfolding fails, already for
+`while false do c` (`not_cmdEquiv_while_false`): the unfolded `else skip` branch
+adds a `δ`.
 
 `skip ∥ c ≢ c`, as the paper notes, already for `c = (x := v)` and even up to
 `δ`-identification: `x := v` can end with its write still buffered, while every
@@ -102,5 +111,24 @@ theorem CmdEquivSkip.seq_skip (c : Cmd Loc Val) : CmdEquivSkip (Cmd.seq c .skip)
 theorem not_cmdEquiv_skip_skip :
     ¬ CmdEquiv (Cmd.seq .skip .skip : Cmd Loc Val) (Cmd.skip : Cmd Loc Val) := fun h =>
   Proofs.Semantics.SparcTso.Laws.not_setSim_skip_skip (h []).1
+
+/-- `P_T(while b do c) ≈ P_T_{·,false}(b) ∪ P_T_{·,true}(b) ⊳ P_T(c; while b do c)` up
+to isomorphism. -/
+theorem Cmd.pt_while_kequiv (b : BExp Loc Val) (c : Cmd Loc Val) :
+    KEquiv (Cmd.whileDo b c).pt
+      (fun L => b.ptAt false L ∪ kcomp (b.ptAt true) (Cmd.seq c (Cmd.whileDo b c)).pt L) :=
+  Proofs.Semantics.SparcTso.Laws.pt_while_kequiv b c
+
+/-- `while b do c ≡ if b then (c; while b do c) else skip`, up to `δ`-identification. -/
+theorem CmdEquivSkip.while_unfold (b : BExp Loc Val) (c : Cmd Loc Val) :
+    CmdEquivSkip (Cmd.whileDo b c) (Cmd.ite b (Cmd.seq c (Cmd.whileDo b c)) .skip) :=
+  Proofs.Semantics.SparcTso.Laws.while_unfold b c
+
+/-- `while false do c ≢ if false then (c; while false do c) else skip` up to isomorphism
+alone. -/
+theorem not_cmdEquiv_while_false (c : Cmd Loc Val) :
+    ¬ CmdEquiv (Cmd.whileDo (.lit false) c)
+      (Cmd.ite (.lit false) (Cmd.seq c (Cmd.whileDo (.lit false) c)) .skip) := fun h =>
+  Proofs.Semantics.SparcTso.Laws.not_setSim_while_false c (h []).2
 
 end Silmaril.Semantics.SparcTso

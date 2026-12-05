@@ -1582,6 +1582,28 @@ explicit metaclass keywords, multi-base inheritance through a selected
 child metaclass, class mutation, calls to the resulting metaclass or
 classes with a linked metaclass, or the general metaclass protocol.
 
+### Retained `__prepare__` definition on a direct `type` subclass
+
+Constructing the metaclass and using it are distinct. A module class over
+one live stock `type` name can define a single undecorated `__prepare__`
+with two fixed formals and an optional final `**kwargs` formal. The method
+has a checked ordinary code row, zero captures, no annotations or defaults,
+and no implicit class cell. The compiler retains the keyword-dict formal
+without installing any argument binder for that hook. The function code
+retains module-global reads, not values copied from the class namespace.
+Checked scalar class writes can precede or follow the definition; the class
+is allocated and published only after the body and layout settle.
+
+A live retained method is not a passive metaclass. Selecting it for a
+class, using it as a deeper `type` base, or calling the resulting
+metaclass remains unsupported. The method is not exposed as a general
+callable or descriptor, and neither its body nor stock `__prepare__`
+is run in its place. This admits the byte-exact first valid prefix of
+`testclasses3.py` (lines 1–3). The next line, `assert bases == ()`, is
+outside this function-body profile; the whole pin still rejects at the
+`M2` declaration. Multiple hooks, `__new__` wrapping/slots, custom
+keyword dispatch and prepared mappings remain unsupported.
+
 ### Checked three-argument stock `type`
 
 A module can evaluate `type(name, bases, namespace)` as a discarded call,
