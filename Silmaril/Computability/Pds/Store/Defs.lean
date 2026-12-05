@@ -2399,6 +2399,10 @@ def targetLoopStepBound (SM SL HD2 : Nat) : Nat := 4 * SM + 2 * SL + 2 * HD2 + 1
 handed back, and the halt. -/
 def targetLoopHaltBound (SM SL HD2 : Nat) : Nat := 2 * SM + 2 * SL + 2 * HD2 + 10
 
+/-- **The count found spent**: the declaration records and the frozen table parked and the rule's
+source and popped symbol moved aside — the dig the halt and the serializer share. -/
+def targetLoopDigBound (SM SL HD2 : Nat) : Nat := SM + SL + HD2 + 3
+
 /-- **One whole iteration of the target loop**: the loop's frame work, the slice with the
 accumulator written into the frame, the word turned around, the base layer, the dynamic program up
 to its finish's dispatch, the route, the target step with the carried accumulator, and the spent
@@ -2431,8 +2435,8 @@ def candSetupBound (SM SL PF : Nat) : Nat := 2 * SM + 2 * SL + 2 * PF + 8
 /-- **One candidate record**: the mask taken off the store and laid out in declaration order, the
 declarations walked against it — one transition a bit and one a declaration symbol, the selected
 ones copied out and counted — and the record written: the prefix (once out, once kept), the target
-count, the selected declarations and the separators. `SEL` is the selected declarations' tokens. -/
-def candStepBound (SM W PF SEL : Nat) : Nat := 2 * SM + 4 * W + 2 * PF + SEL + 10
+count, the selected declarations and the separators. The selected declarations' tokens are charged at the whole declaration store, which bounds them. -/
+def candStepBound (SM W PF : Nat) : Nat := 3 * SM + 4 * W + 2 * PF + 10
 
 /-- **The masks spent**: the kept prefix dropped and the candidate records laid on the store
 stack. `SC` is the candidate store's symbols. -/
@@ -2440,7 +2444,14 @@ def candFinishBound (PF SC : Nat) : Nat := PF + SC + 3
 
 /-- **The whole serialization**: the setup, one record a mask, and the finish. `NB` bounds the
 masks — the canonical cap does, at `2 ^ W`. -/
-def candBound (SM SL W PF SEL SC NB : Nat) : Nat :=
-  candSetupBound SM SL PF + NB * candStepBound SM W PF SEL + candFinishBound PF SC
+def candBound (SM SL W PF SC NB : Nat) : Nat :=
+  candSetupBound SM SL PF + NB * candStepBound SM W PF + candFinishBound PF SC
+
+/-- **The candidate edges one rule's fold proposes**: one edge per mask of the fold's output, with
+the rule's source tagged as a control state, the symbol it pops, and the declarations the mask
+selects — in declaration order. -/
+def candEdges (states : List (Nat ⊕ Nat)) (source pop : Nat) (ms : List (List Bool)) :
+    List (Edge (Nat ⊕ Nat) Nat) :=
+  ms.map fun m => ⟨Sum.inl source, pop, maskOf states m⟩
 
 end Silmaril.Computability.Pds.Store

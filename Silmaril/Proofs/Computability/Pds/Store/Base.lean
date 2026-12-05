@@ -2686,25 +2686,21 @@ theorem step_lhd_cmark (w : WSt) (s : WStk → List WSym) (xs : List WSym)
     Bool.cond_true, Function.update_idem, Function.update_self]
   rfl
 
-/-- **The count spent**: the loop reads the counter's terminator, puts it back, hands the rule's
-head, the frozen table and the declaration records back to the frame, and halts — with the
-accumulator it carried still on the store stack and **no target read**. The record comes back
-exactly as it went in, its count exhausted. -/
-theorem targetHalt_run (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
-    (source pop : Nat) (trailer st : List WSym) (w : WSt)
-    (htr : ∀ x ∈ trailer.head?, x ≠ WSym.cmark) :
+/-- **The count found spent**: the declaration records and the frozen table parked, the rule's
+source and popped symbol moved aside, and the counter's terminator taken — the dig the halt and
+the candidate serializer share, with what follows the record on top of the frame. -/
+theorem targetDig_run (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
+    (source pop : Nat) (trailer st : List WSym) (w : WSt) :
     ∃ (j : Nat) (w' : WSt),
-      j ≤ targetLoopHaltBound (stateStore states).length (edgeStore A.edges).length
+      j ≤ targetLoopDigBound (stateStore states).length (edgeStore A.edges).length
             ((encNat source ++ encNat pop).map WSym.tok).length ∧
       RunsTo wProgram j
         (wcfg .lp0 w (wska [] [] st []
           (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ WSym.ssep
             :: ((encNat source ++ encNat pop).map WSym.tok
               ++ ((encNat 0).map WSym.tok ++ trailer)))) [] [] [] [] []))
-        (whlt w' (wska [] [] st []
-          (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ WSym.ssep
-            :: ((encNat source ++ encNat pop).map WSym.tok
-              ++ ((encNat 0).map WSym.tok ++ trailer)))) [] [] [] [] [])) := by
+        (wcfg .lhd w' (wska [] ((encNat source ++ encNat pop).map WSym.tok).reverse st
+          (stateStore states).reverse trailer [] [] (edgeStore A.edges).reverse [] [])) := by
   have hzero : (encNat 0).map WSym.tok ++ trailer = WSym.tok Tok.s :: trailer := by
     rw [encNat_zero_map, List.singleton_append]
   rw [hzero]
@@ -2748,9 +2744,41 @@ theorem targetHalt_run (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat
       (stateStore states).reverse (WSym.tok Tok.s :: trailer) [] []
       (edgeStore A.edges).reverse [] []) trailer (wska_at_cand ..)
   simp only [wska_cand] at h4
+  have c0 := RunsTo.trans h0 h1
+  have c1 := RunsTo.trans c0 h2
+  have c2 := RunsTo.trans c1 h3
+  have hchain := RunsTo.trans c2 (RunsTo.one h4)
+  rw [← hsplit] at hchain
+  refine ⟨_, _, ?_, hchain⟩
+  have hsp : ((encNat source ++ encNat pop).map WSym.tok).length = source + pop + 2 := by
+    simp only [List.length_map, List.length_append, encNat, List.length_replicate,
+      List.length_singleton]
+    omega
+  simp only [targetLoopDigBound, hsp]
+  omega
+
+/-- **The count spent**: the loop reads the counter's terminator, hands the rule's head, the
+frozen table and the declaration records back to the frame, and halts — with the accumulator it
+carried still on the store stack and **no target read**. The record comes back exactly as it went
+in, its count exhausted. -/
+theorem targetHalt_end (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
+    (source pop : Nat) (trailer st : List WSym) (w3 : WSt)
+    (htr : ∀ x ∈ trailer.head?, x ≠ WSym.cmark) :
+    ∃ (j : Nat) (w' : WSt),
+      j ≤ targetLoopHaltBound (stateStore states).length (edgeStore A.edges).length
+            ((encNat source ++ encNat pop).map WSym.tok).length
+          - targetLoopDigBound (stateStore states).length (edgeStore A.edges).length
+            ((encNat source ++ encNat pop).map WSym.tok).length ∧
+      RunsTo wProgram j
+        (wcfg .lhd w3 (wska [] ((encNat source ++ encNat pop).map WSym.tok).reverse st
+          (stateStore states).reverse trailer [] [] (edgeStore A.edges).reverse [] []))
+        (whlt w' (wska [] [] st []
+          (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ WSym.ssep
+            :: ((encNat source ++ encNat pop).map WSym.tok
+              ++ ((encNat 0).map WSym.tok ++ trailer)))) [] [] [] [] [])) := by
   -- and the dispatch: nothing asked for, so the loop halts as it did
   obtain ⟨wd, hd⟩ : ∃ wd, TM2.step wProgram
-      (wcfg .lhd { w3 with sym := some (WSym.tok Tok.s) }
+      (wcfg .lhd w3
         (wska [] ((encNat source ++ encNat pop).map WSym.tok).reverse st
           (stateStore states).reverse trailer [] []
           (edgeStore A.edges).reverse [] []))
@@ -2817,24 +2845,18 @@ theorem targetHalt_run (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat
       (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ WSym.ssep
         :: ((encNat source ++ encNat pop).map WSym.tok ++ WSym.tok Tok.s :: trailer)))
       [] [] [] [] [])
-  have c0 := RunsTo.trans h0 h1
-  have c1 := RunsTo.trans c0 h2
-  have c2 := RunsTo.trans c1 h3
-  have c3 := RunsTo.trans c2 (RunsTo.one h4)
-  have c3d := RunsTo.trans c3 (RunsTo.one hd)
-  have c4 := RunsTo.trans c3d h5
+  have c4 := RunsTo.trans (RunsTo.one hd) h5
   have c5 := RunsTo.trans c4 (RunsTo.one h6)
   have c6 := RunsTo.trans c5 h7
   have c7 := RunsTo.trans c6 (RunsTo.one h8)
   have c8 := RunsTo.trans c7 h9
   have hchain := RunsTo.trans c8 (RunsTo.one h10)
-  rw [← hsplit] at hchain
   refine ⟨_, _, ?_, hchain⟩
   have hsp : ((encNat source ++ encNat pop).map WSym.tok).length = source + pop + 2 := by
     simp only [List.length_map, List.length_append, encNat, List.length_replicate,
       List.length_singleton]
     omega
-  simp only [targetLoopHaltBound, hsp]
+  simp only [targetLoopHaltBound, targetLoopDigBound, hsp]
   omega
 
 /-- **A declared state, declared once, canonicalizes to itself.** This is what makes the machine's
@@ -2892,6 +2914,30 @@ theorem maskStore_length_le (states : List (Nat ⊕ Nat)) (ms : List (List Bool)
   rw [List.length_map] at h
   exact Nat.le_trans h
     (Nat.mul_le_mul_right _ (maskList_length_le_two_pow states ms hnodup hm))
+
+
+/-- **The count spent, end to end**: the dig and the halt — the record back exactly as it went
+in, its count exhausted, and the accumulator still on the store stack. -/
+theorem targetHalt_run (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
+    (source pop : Nat) (trailer st : List WSym) (w : WSt)
+    (htr : ∀ x ∈ trailer.head?, x ≠ WSym.cmark) :
+    ∃ (j : Nat) (w' : WSt),
+      j ≤ targetLoopHaltBound (stateStore states).length (edgeStore A.edges).length
+            ((encNat source ++ encNat pop).map WSym.tok).length ∧
+      RunsTo wProgram j
+        (wcfg .lp0 w (wska [] [] st []
+          (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ WSym.ssep
+            :: ((encNat source ++ encNat pop).map WSym.tok
+              ++ ((encNat 0).map WSym.tok ++ trailer)))) [] [] [] [] []))
+        (whlt w' (wska [] [] st []
+          (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ WSym.ssep
+            :: ((encNat source ++ encNat pop).map WSym.tok
+              ++ ((encNat 0).map WSym.tok ++ trailer)))) [] [] [] [] [])) := by
+  obtain ⟨j0, w3, hj0, hdig⟩ := targetDig_run states A source pop trailer st w
+  obtain ⟨j1, w', hj1, hend⟩ := targetHalt_end states A source pop trailer st w3 htr
+  refine ⟨j0 + j1, w', ?_, RunsTo.trans hdig hend⟩
+  simp only [targetLoopHaltBound, targetLoopDigBound] at hj0 hj1 ⊢
+  omega
 
 theorem encTarget_map_tok (tg : Target Nat Nat) :
     (encTarget tg).map WSym.tok
