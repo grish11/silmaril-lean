@@ -4,33 +4,65 @@ name: Lake pool
 # with its seed, for pull requests, prove sessions and hosts that never installed silmaril-lean.
 # hiloop's prove worker builds the commit next to the pool and publishes it
 # (`hiloop-prove publish-build`, hiloop devops/deploy/hosted/prove.md), so this runner downloads no
-# build. Main's CI run starts it (ci.yml `publications`) once that run's jobs are done, so it does
-# not share the worker with CI's checks; it also runs by hand on main. CI starts it by
-# workflow_dispatch because the prove api accepts no `workflow_run` token (it runs on input a fork
-# controls). `publish-build` publishes only a build that passes with --wfail.
+# build. Main's CI run dispatches it for the exact commit it checked (ci.yml `publications`), once
+# `result` and `lean` succeeded; it stays a workflow of its own, so CI's measured attempt holds no
+# publication. By hand it publishes main's head. CI dispatches it because the prove api accepts no
+# `workflow_run` token (it runs on input a fork controls). The run's title names the commit it
+# publishes; scripts/ci-lake-publication.py decides whether it does, and `publish-build` publishes
+# only a build that passes with --wfail.
 on:
   workflow_dispatch:
     inputs:
       commit:
-        description: >-
-          The main commit CI read; the job is skipped if main's head is no longer it. Empty by hand.
+        description: The main commit to publish, as 40 hex digits (main CI's checked commit); empty publishes main's head.
         type: string
         default: ""
+
+run-name: Lake pool ${{ inputs.commit || github.sha }}
 
 permissions:
   contents: read
 
-# One publication at a time; a newer main waits for the running one.
+# One publication at a time, under the group every publication of main has held, so runs of the
+# earlier workflow exclude these too; a newer main waits for the running one.
 concurrency:
   group: lake-publish
   cancel-in-progress: false
 
 jobs:
+  # While this run holds the group: skip when this commit, or a newer one, is already published (a
+  # publish step that succeeded), or when an earlier attempt of this run published it. The script
+  # is main's head's, not the older commit's.
+  guard:
+    name: Decide whether to publish
+    if: github.repository == 'hiloopai/silmaril-lean' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      publish: ${{ steps.guard.outputs.publish }}
+      commit: ${{ steps.guard.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: /scripts/ci-lake-publication.py
+          sparse-checkout-cone-mode: false
+      - id: guard
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ inputs.commit || github.sha }}
+        run: >-
+          python3 scripts/ci-lake-publication.py --repo "$GITHUB_REPOSITORY" --guard "$COMMIT"
+          --branch-head "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID" --run-attempt "$GITHUB_RUN_ATTEMPT"
+          --output "$GITHUB_OUTPUT"
+
   publish:
     name: Publish main's Lake build
-    if: >-
-      github.repository == 'hiloopai/silmaril-lean' && github.ref == 'refs/heads/main' &&
-      (inputs.commit == '' || inputs.commit == github.sha)
+    needs: guard
+    if: needs.guard.outputs.publish == 'true'
     runs-on: ubuntu-24.04
     # A publication after a toolchain change builds cold on the worker.
     timeout-minutes: 90
@@ -46,6 +78,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ needs.guard.outputs.commit }}
           # The client diffs against the nearest commit main's CI published.
           fetch-depth: 65
       - name: Assume the Lean CAS role
