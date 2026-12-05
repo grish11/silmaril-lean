@@ -3058,18 +3058,21 @@ The continuation cannot jump back to its own label.
        - finite coproducts with pure injections, `case` copairing and `abort`.
          The inclusion preserves finite coproducts, including the initial
          object (`PreservesFiniteCoproducts`).
-       Remaining for `DistributiveFreydCategory` on the inclusion:
-       - `DistributiveTensor` on `Value`;
-       - the `Functor.StrongPremonoidal` comparisons: unit and tensor isos
-         (identities, since the objects are shared), tensor naturality in each
-         argument, associativity and the unitalities against the cartesian
-         structure maps;
-       - braiding compatibility (`StrongSymmetricPremonoidal`) and
-         `obj_bijective`;
-       - then `CentralUnit` from the identity unit comparison.
-       `map_central` is `pureHoms_central`.
+       Freyd functor
+       ([`valueDistributiveFreydCategory`](../../Silmaril/SSA/Isotope/LetCase/Syntactic/ValueFreyd/Thms.lean)):
+       - on pure homs, native whiskering is the cartesian whiskering of
+         `Value`. Keeping the whiskered component holds for any arrow;
+         discarding it uses purity;
+       - the native associator, unitors and braiding are the cartesian ones
+         (checked against the projections; the unitors coincide
+         syntactically);
+       - `Functor.StrongSymmetricPremonoidal` with identity unit and tensor
+         comparisons, since the objects are shared definitionally;
+         `FreydCategory` (identity on objects) and `CentralUnit`;
+       - `DistributiveTensor` on `Value`: the native value distributor is the
+         computation one, with the pure inverse `distInvTm`;
+       - a checked `DistributiveFreydCategory` instance on the inclusion.
        Still needed:
-       - the Freyd functor (above);
        - the type and instruction models and the denotation of derivations;
        - reflection at arbitrary contexts;
        - the model hypotheses (coherence, shared comparisons, central unit,

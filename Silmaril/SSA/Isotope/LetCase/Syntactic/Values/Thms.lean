@@ -28,9 +28,10 @@ On the native LetCase syntactic category (one-variable terms modulo repaired
   (`value_tensorObj_obj`, `value_tensorUnit_obj`).
 - `Value.braidedCategory` and the resulting `SymmetricCategory`.
 
-Not yet covered here: finite coproducts in `Value` and their preservation by
-the inclusion, `DistributiveTensor` on `Value`, and the strong symmetric
-premonoidal structure of the inclusion (`FreydCategory`).
+Finite coproducts in `Value` and their preservation are in
+`LetCase.Syntactic.ValueCoproducts`. `DistributiveTensor` on `Value` and the
+distributive Freyd structure of the inclusion are in
+`LetCase.Syntactic.ValueFreyd`.
 -/
 
 public section
