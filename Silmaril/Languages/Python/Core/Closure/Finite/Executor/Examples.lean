@@ -902,8 +902,9 @@ private def classInitStart : State :=
   let before := preparation.allocate heap (.dictionaryData [(key "__module__", key "fixture")])
   let call : Closure.Executor.ExplicitTypeNew callerLayout :=
     ⟨.global "type", .global "M", .global "name", .global "bases", .global "namespace"⟩
+  let body : Class.Prepared.Plan := ⟨"K", 17, []⟩
   .running ⟨before, frame⟩ (.defineClass output plan (.storeGlobal "M" (.read output)
-    (.ret (.explicitTypeNew call)))) []
+    (.store output (.preparedClassBody (.global "namespace") body) (.ret (.explicitTypeNew call))))) []
 
 #guard match runPrefixWith classInitRows directNewGlobals .stock 12 classInitStart with
   | (_, .finished before (.ok (.linkedClass allocated))) =>
@@ -918,6 +919,32 @@ private def classInitStart : State :=
         after.next == before.next && skipped.next == before.next
       | _, _ => false
     | _ => false
+  | _ => false
+
+private def ownedStoreStart (before : HeapTable) (allocated : LinkedClass) (field : String) : State :=
+  let receiver := Closure.Executor.Operand.literal (.linkedClass allocated)
+  .running ⟨before, frame⟩ (.mutate (.storeAttribute receiver field (.literal (.int 3)))
+    (.ret (.readReceiverAttribute receiver field))) []
+
+example (fuel : Nat) (before : HeapTable) (allocated : LinkedClass) (field : String) :
+    let source := ownedStoreStart before allocated field
+    let reached := runPrefixWith classInitRows directNewGlobals .stock fuel source
+    (reached.1, reached.2.project) = Closure.Executor.runPrefixWith classInitRows.project
+      directNewGlobals .stock fuel source.project :=
+  runPrefixWith_project classInitRows directNewGlobals .stock fuel (ownedStoreStart before allocated field)
+
+#guard match runPrefixWith classInitRows directNewGlobals .stock 16 classInitStart with
+  | (_, .finished before (.ok (.linkedClass allocated))) =>
+    match runPrefixWith classInitRows directNewGlobals .stock 16 (ownedStoreStart before allocated "c"),
+        runPrefixWith classInitRows directNewGlobals .stock 16 (ownedStoreStart before allocated "mro") with
+    | (_, .finished after (.ok (.int 3))), (_, .faulted rejected _ .unsupportedClass) =>
+      let object := ⟨heap.next⟩
+      after.next == before.next && rejected.next == before.next &&
+        after.project.namespaceDictionaryEntries? object == before.project.namespaceDictionaryEntries? object &&
+        (match Class.Heap.liveClassDefinition after.project allocated with
+         | some live => live.identity == allocated.identity && Class.ownedField live "c" == some (.int 3)
+         | none => false)
+    | _, _ => false
   | _ => false
 
 end Silmaril.Languages.Python.Core.Closure.Finite.Executor

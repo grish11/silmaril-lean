@@ -219,10 +219,13 @@ structure CopiedClassNamespace where
   /-- The checked ordered input keys surviving the copy, not a public
   type dictionary or mapping proxy. The qualname is held separately. -/
   entries : List Core.Module.Dictionary.NamespaceEntry
+  /-- Live scalar updates to the class's own copy, not the original namespace.
+  Only the reached heap witness is authoritative for these writes. -/
+  ownedWrites : List (String × Core.Module.TupleDispatch.Element) := []
   deriving DecidableEq, Repr
 
-/-- Immutable class data for the ordinary linked class profile. The heap
-contains the same value at its identity while references can be copied. -/
+/-- Class references carry stable creation metadata. Only the checked
+class-owned scalar overlay can change at the heap witness. -/
 structure LinkedClass where
   identity : CellId
   name : String
@@ -240,6 +243,17 @@ structure LinkedClass where
   hooks : List HookBinding := []
   copiedNamespace : Option CopiedClassNamespace := none
   deriving DecidableEq, Repr
+
+/-- The stable part of the class witness, compared with every saved alias. -/
+def LinkedClass.withoutOwnedWrites (cls : LinkedClass) : LinkedClass :=
+  { cls with copiedNamespace := cls.copiedNamespace.map fun copy => { copy with ownedWrites := [] } }
+
+/-- Observe the ordered surviving keys of the class-owned copy. This is not
+an exposed mapping or a full stock type dictionary. -/
+def CopiedClassNamespace.ownedEntries (copy : CopiedClassNamespace) :
+    List Core.Module.Dictionary.NamespaceEntry :=
+  copy.ownedWrites.foldl (fun entries (name, value) =>
+    Core.Module.Dictionary.insertEntry (.text (Core.Text.ofString name), .atom value) entries) copy.entries
 
 /-- A copied instance reference carries only its stable identity and class. -/
 structure LinkedInstance where

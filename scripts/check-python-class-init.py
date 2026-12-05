@@ -17,6 +17,12 @@ private def sameResult : Value → Value → Bool
 private def compareInit (label : String) (retained : Source.Module) (source : PreparedClass.LocatedBody)
     (profile : String) : IO Unit := do
   let emit (value : Json) := IO.println ("PY_REPLAY " ++ (Json.mkObj [("path", toJson label), ("data", value)]).compress)
+  if profile == "metaclass_refusal" then
+    emit (toJson (match compile retained with | .ok _ => false | .error _ => true))
+    return
+  if profile == "user_base_refusal" then
+    emit (toJson (PreparedClass.check? source).isNone)
+    return
   let .ok compiled := compile retained | throw (IO.userError s!"retained compile {label}")
   let seed := Seeded.linkedClassSeed ⟨[], [("type", .stockTypeClass)]⟩ (Core.Text.ofString "fixture")
   let (_, state) := Run.runPrefix compiled.table 4096 (.ready (Seeded.callbackSession seed .empty) compiled.instructions)
@@ -40,12 +46,13 @@ private def compareInit (label : String) (retained : Source.Module) (source : Pr
     | .failed after (.defined error) => pure (after, runtimeView error, Json.null)
     | .failed after .unsupportedClass => pure (after, toJson "profile refusal", Json.null)
     | .pending (.faulted after _ .unsupportedClass) => do
-      unless profile == "attribute_cutoff" do throw (IO.userError "unexpected attribute refusal")
+      unless ["mro_refusal", "nonatomic_refusal"].contains profile do throw (IO.userError "unexpected attribute refusal")
+      let target := if profile == "mro_refusal" then "mro" else "other"
       let reachesStore := (List.range 64).any fun fuel => match (run fuel).2 with
-        | .pending (.running _ _ (.mutate (.storeAttribute _ "c" _) _) _) => true
+        | .pending (.running _ _ (.mutate (.storeAttribute _ field _) _) _) => field == target
         | _ => false
-      unless reachesStore do throw (IO.userError "fixture did not reach self.c")
-      pure (after, toJson "class attribute cutoff", Json.null)
+      unless reachesStore do throw (IO.userError "did not reach the unsupported store")
+      pure (after, toJson "class attribute refusal", Json.null)
     | .completed after returned route => do
       unless sameResult returned allocated do throw (IO.userError "init substituted result")
       let name := match route with | .initialized => "initialized" | .skippedForeign => "foreign"
@@ -67,15 +74,23 @@ private def compareInit (label : String) (retained : Source.Module) (source : Pr
   let escaped := after.lookupGlobal globals "observed"
   if let some value := escaped then
     unless sameResult value allocated do throw (IO.userError "incorrect receiver identity")
-  let copied ← match allocated with
+  let (copied, readC) ← match allocated with
     | .linkedClass cls => do
-      unless Core.Closure.Class.Heap.liveClass after cls do throw (IO.userError "class identity lost")
-      let some ns := cls.copiedNamespace | throw (IO.userError "missing copy")
-      pure (Json.mkObj [("qualname", toJson (text ns.qualname)), ("entries", orderedView ns.entries)])
-    | _ => pure Json.null
+      let some live := Core.Closure.Class.Heap.liveClassDefinition after cls | throw (IO.userError "class identity lost")
+      let some ns := live.copiedNamespace | throw (IO.userError "missing copy")
+      let readC ← match Core.Closure.Class.readAttribute after allocated "c" with
+        | .ok (.int n) => do
+          let .ok (.bool true) := Core.Closure.Class.Observation.eval
+            (fun _ => some allocated) after (.equalField "old_alias" "c" (.int n))
+            | throw (IO.userError "module observation did not read via the saved alias")
+          pure (toJson n)
+        | .error (.defined _) => pure Json.null
+        | _ => throw (IO.userError "unexpected class read")
+      pure (Json.mkObj [("qualname", toJson (text ns.qualname)), ("entries", orderedView ns.ownedEntries)], readC)
+    | _ => pure (Json.null, Json.null)
   let marker := match after.lookupGlobal globals "marker" with | some (.int n) => toJson n | _ => Json.null
   emit (Json.mkObj [("error", error), ("route", route), ("marker", marker), ("escaped", toJson escaped.isSome),
-    ("seen", seen), ("space", orderedView (← liveEntries after object)), ("copy", copied)])
+    ("seen", seen), ("space", orderedView (← liveEntries after object)), ("copy", copied), ("read_c", readC)])
 '''
 
 
@@ -85,7 +100,7 @@ class Cutoff(Exception):
 
 def stock(retained, source, profile, copied_view):
     env = {'__name__': 'fixture', 'C': 13}
-    if profile != 'attribute_cutoff':
+    if profile != 'fixture':
         exec(compile(retained, '<retained>', 'exec'), env)
     metaclass = env.get('M2')
     reached = {}
@@ -111,9 +126,11 @@ def stock(retained, source, profile, copied_view):
                 if 'kwargs' in f:
                     assert f['kwargs'] is not new_kw and f['kwargs'] is not reached['prepare'][1]
                 reached['init'] = True
-            if profile == 'attribute_cutoff' and event == 'line' and frame.f_lineno == 23:
-                assert not hasattr(f['self'], 'c') and 'c' not in f['classdict'] and env['C'] == 13
-                raise Cutoff
+            if profile in ('mro_refusal', 'nonatomic_refusal') and event == 'line':
+                field = 'mro' if profile == 'mro_refusal' else 'other'
+                if retained.splitlines()[frame.f_lineno - 1].strip().startswith(f'self.{field} = '):
+                    assert f['self'].c == 3 and 'c' not in f['classdict'] and env['C'] == 13
+                    raise Cutoff
         return trace
 
     out = dict(error=None, route=None)
@@ -121,8 +138,8 @@ def stock(retained, source, profile, copied_view):
     try:
         exec(compile(source, '<statement>', 'exec'), env)
     except Cutoff:
-        out['error'] = 'class attribute cutoff'
-    except (AssertionError, TypeError) as exc:
+        out['error'] = 'class attribute refusal'
+    except (AssertionError, TypeError, NameError) as exc:
         assert env['C'] == 13
         out['error'] = [type(exc).__name__, str(exc)]
     else:
@@ -144,7 +161,8 @@ def stock(retained, source, profile, copied_view):
     init_kw = env.get('seen_kw')
     return out | dict(marker=env.get('marker'), escaped='observed' in env,
                       seen=None if init_kw is None else list(init_kw.items()),
-                      space=list(reached['prepare'][0].items()), copy=copied_view(value) if type(value) is metaclass else None)
+                      space=list(reached['prepare'][0].items()), copy=copied_view(value) if type(value) is metaclass else None,
+                      read_c=getattr(value, 'c', None) if type(value) is metaclass else None)
 
 
 def retained(init, new='return type.__new__(cls, name, bases, classdict)',
@@ -154,6 +172,21 @@ def retained(init, new='return type.__new__(cls, name, bases, classdict)',
         return f' def {name}({args}):\n' + ''.join('  ' + line + '\n' for line in body.splitlines())
     return ('class M2(type):\n' + hook('__prepare__', 'label, parents, **kwargs', prepare) + hook('__new__', new_formals, new) +
             ('' if init is None else hook('__init__', init_formals, init)))
+
+
+def stock_refusal(body, source, label):
+    env = {'__name__': 'fixture'}
+    exec(compile(body, '<retained>', 'exec'), env)
+    exec(compile(source, '<statement>', 'exec'), env)
+    cls = env['C']
+    if label == 'custom_setattr_source_refusal':
+        assert env['effects'] == [('c', 3)] and 'c' not in vars(cls)
+        return {'effects': env['effects'], 'owned': False}
+    if label == 'metaclass_data_descriptor_source_refusal':
+        assert cls.c == 7 and 'c' not in vars(cls) and env['effects'] == [3]
+        return {'effects': env['effects'], 'owned': False, 'read_c': cls.c}
+    assert env['Base'].c == 7 and vars(cls)['c'] == 3
+    return {'base_c': env['Base'].c, 'owned_c': vars(cls)['c']}
 
 
 def main():
@@ -176,7 +209,23 @@ def main():
     stmt = 'class C(metaclass=M2, x=5): pass'
     no_kw = 'class C(metaclass=M2): pass'
     cases = {
-        'unchanged_fixture_reaches_attr_store': (prefix.decode('ascii'), exact.decode('ascii'), 'attribute_cutoff'),
+        'unchanged_fixture_staged_init_and_alias_read': (prefix.decode('ascii'), pin.decode('ascii'), 'fixture'),
+        'owned_replacement_alias_and_read_before_store': (retained(
+            'global observed\nobserved = self\nself.c = 3\nobserved.c = 5\nself.d = observed.c',
+            prepare='return {"c": 1}'), stmt, 'normal'),
+        'rhs_failure_precedes_receiver_lookup': (retained('absent.c = missing'), stmt, 'normal'),
+        'receiver_failure_after_rhs': (retained('absent.c = 7'), stmt, 'normal'),
+        'owned_effect_survives_later_assertion': (retained(
+            'global observed\nobserved = self\nself.c = 3\nassert False'), stmt, 'normal'),
+        'inherited_stock_mro_refused_after_store': (retained('self.c = 3\nself.mro = 5'), stmt, 'mro_refusal'),
+        'reference_write_refused_after_store': (retained('self.c = 3\nself.other = classdict'), stmt, 'nonatomic_refusal'),
+        'custom_setattr_source_refusal': ('effects = []\nclass M2(type):\n def __setattr__(self, field, value):\n'
+            '  effects.append((field, value))\n def __init__(self, name, bases, space): self.c = 3\n', no_kw, 'metaclass_refusal'),
+        'metaclass_data_descriptor_source_refusal': ('effects = []\nclass M2(type):\n @property\n def c(self): return 7\n'
+            ' @c.setter\n def c(self, value): effects.append(value)\n def __init__(self, name, bases, space): self.c = 3\n',
+            no_kw, 'metaclass_refusal'),
+        'inherited_user_name_outside_profile': ('class Base: c = 7\n' + retained('self.c = 3'),
+            'class C(Base, metaclass=M2): pass', 'user_base_refusal'),
         'live_receiver_alias_and_original_keywords': (retained(
             'global observed, seen_kw\nobserved = self\nassert kwargs["x"] == 5\nassert classdict["b"] == 2\n'
             'assert classdict["x"] == 19\nclassdict["late"] = 9\nkwargs["z"] = 3\nseen_kw = kwargs',
@@ -197,12 +246,16 @@ def main():
     }
     stock_rows, expected, snippets = {}, {}, []
     for i, (label, (body, source, profile)) in enumerate(cases.items()):
-        observed = stock_rows[label] = stock(body, source, profile, bridge['copied_view'])
-        if profile in ('missing_init', 'unknown_route'):
-            assert observed['route'] == ('stock init' if profile == 'missing_init' else 'foreign dict')
-            expected[label] = observed | dict(error='profile refusal', route=None)
+        if profile in ('metaclass_refusal', 'user_base_refusal'):
+            stock_rows[label] = stock_refusal(body, source, label)
+            expected[label] = True
         else:
-            expected[label] = observed
+            observed = stock_rows[label] = stock(body, source, profile, bridge['copied_view'])
+            if profile in ('missing_init', 'unknown_route'):
+                assert observed['route'] == ('stock init' if profile == 'missing_init' else 'foreign dict')
+                expected[label] = observed | dict(error='profile refusal', route=None)
+            else:
+                expected[label] = observed
         _, marker, tail = emitter['emit'](ast.parse(body), body).partition('public def pythonSource')
         assert marker
         located = emitter['located_class_body'](ast.parse(source), 'C')
@@ -218,7 +271,7 @@ def main():
     for label in rows:
         assert rows[label] == expected[label], (label, rows[label], expected[label])
     args.output.write_text(json.dumps({'stock': stock_rows, 'lean': rows}, indent=2, sort_keys=True) + '\n')
-    print(f'passed: {len(rows)} live init, routing, failure and exact attribute-cutoff comparisons')
+    print(f'passed: {len(rows)} live init, class-owned stores, alias, failure, and refusal comparisons')
 
 
 if __name__ == '__main__':

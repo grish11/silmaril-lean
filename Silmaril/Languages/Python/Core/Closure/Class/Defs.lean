@@ -97,10 +97,19 @@ def runBody {layout : Layout} (globals : String → Option Value) (heap : Heap)
     let some scalar := value.tupleElement? | throw .unsupportedClass
     return bindField fields name scalar
 
-def Heap.liveClass (heap : Heap) (definition : LinkedClass) : Bool :=
+/-- Resolve stable class identity at its live cell. A saved alias may carry
+an older overlay, but must agree on all creation metadata and hooks. -/
+def Heap.liveClassDefinition (heap : Heap) (definition : LinkedClass) : Option LinkedClass :=
   match heap.lookup definition.identity with
-  | some (some (.linkedClass stored)) => decide (stored = definition)
-  | _ => false
+  | some (some (.linkedClass stored)) =>
+    if stored.withoutOwnedWrites = definition.withoutOwnedWrites then some stored else none
+  | _ => none
+
+def Heap.liveClass (heap : Heap) (definition : LinkedClass) : Bool :=
+  (Heap.liveClassDefinition heap definition).isSome
+
+def ownedField (live : LinkedClass) (field : String) : Option Core.Module.TupleDispatch.Element :=
+  ((live.copiedNamespace.bind fun copy => copy.ownedWrites.lookup field).orElse fun _ => live.attributes.lookup field)
 
 def typeError (message : String) : RuntimeError :=
   .raisedInstance (.message .typeError (Core.Text.ofString message))
@@ -568,18 +577,38 @@ def readObservedClass (globals : String → Option Value) (heap : Heap) (name : 
   let .linkedClass definition := value | throw .unsupportedClass
   if Heap.liveClass heap definition then return definition else throw .unsupportedClass
 
+/-- The bounded writable profile has no user base, stock native layout,
+class methods, metaclass data descriptors or custom setattr. In stock
+`type` and `object` the only public non-dunder name is `mro`; keep it out
+as well. We do not generalize the reasoning to user ancestors. -/
+def ownedScalarName (field : String) : Bool := !reserved field && field != "mro"
+
+def ownedClassProfile (heap : Heap) (live : LinkedClass) : Bool :=
+  live.copiedNamespace.isSome && live.base.isNone && live.method.isNone && live.hooks.isEmpty &&
+    live.hierarchy == some ⟨[.object], .object, [.object]⟩ &&
+    live.metaclass.any fun id => (actualMetaclassAt heap live id).toOption.any (·.method.isNone)
+
+def checkedOwnedClass (heap : Heap) (receiver : LinkedClass) : Except Failure LinkedClass :=
+  match Heap.liveClassDefinition heap receiver with
+  | some live => if ownedClassProfile heap live then .ok live else .error .unsupportedClass
+  | none => .error .unsupportedClass
+
 def observeMroField (heap : Heap) (definition : LinkedClass) (field : String) :
     List ClassIdentity → Except Failure (Option Core.Module.TupleDispatch.Element)
   | [] => .ok none
   | .object :: rest => observeMroField heap definition field rest
   | .linked id :: rest => do
     let cls ← checkedParent heap definition id
-    if let some value := cls.attributes.lookup field then return some value
+    if let some value := ownedField cls field then return some value
     else observeMroField heap definition field rest
   | _ => .error .unsupportedClass -- Stock native descriptor lookup is not modeled.
 
 def observeScalarField (heap : Heap) (definition : LinkedClass) (field : String) :
-    Except Failure Core.Module.TupleDispatch.Element :=
+    Except Failure Core.Module.TupleDispatch.Element := do
+  let definition ← if definition.copiedNamespace.isSome then do
+    let some live := Heap.liveClassDefinition heap definition | throw .unsupportedClass
+    pure live
+  else pure definition
   match field with
   | "__name__" => .ok (.text (Core.Text.ofString definition.name))
   | "__module__" => .ok (.text definition.moduleName)
@@ -592,7 +621,7 @@ def observeScalarField (heap : Heap) (definition : LinkedClass) (field : String)
     let value ← match definition.hierarchy with
       | none => lookupMember heap select heap.next definition
       | some hierarchy =>
-        if let some own := definition.attributes.lookup field then pure (some (.ok own))
+        if let some own := ownedField definition field then pure (some (.ok own))
         else (observeMroField heap definition field hierarchy.mro).map (Option.map Except.ok)
     if let some observed := value then observed
     else if definition.name.toUTF8.size > 100 then throw .unsupportedClass
@@ -916,6 +945,10 @@ def readAttribute (heap : Heap) (receiver : Value) (field : String) : Except Fai
   | .linkedInstance instanceValue =>
     let (definition, value) ← instanceAttribute heap instanceValue (Core.Text.ofString field)
     value.elim (.error (missingAttribute definition.name field)) .ok
+  | .linkedClass receiver =>
+    unless ownedScalarName field do throw .unsupportedClass
+    let live ← checkedOwnedClass heap receiver
+    (observeScalarField heap live field).map Value.ofTupleElement
   | _ => throw .unsupportedClass
 
 /-- The source expression of a store precedes target evaluation. For item
@@ -945,10 +978,26 @@ def materializeDictionary (heap : Heap) (instanceValue : LinkedInstance)
   (object, ⟨instanceValue.identity, .linkedInstanceData instanceValue (some object),
     some (.dictionaryData entries)⟩)
 
+def storeOwnedAttribute (heap : Heap) (receiver : LinkedClass) (field : String)
+    (source : Value) : Except Failure HeapUpdate :=
+  if !ownedScalarName field then .error .unsupportedClass else
+    match checkedOwnedClass heap receiver with
+    | .error failure => .error failure
+    | .ok live =>
+      match live.copiedNamespace, source.tupleElement? with
+      | some copy, some value =>
+        let ownedWrites := bindField copy.ownedWrites field value
+        if ownedWrites.length ≤ 32 then
+          let updated := { live with copiedNamespace := some { copy with ownedWrites } }
+          .ok ⟨live.identity, .linkedClass updated, none⟩
+        else .error .unsupportedClass
+      | _, _ => .error .unsupportedClass
+
 def storeAttribute (heap : Heap) (receiver : Value) (field : String)
     (source : Value) : Except Failure HeapUpdate := do
   if reserved field then throw .unsupportedClass
   match receiver with
+  | .linkedClass cls => storeOwnedAttribute heap cls field source
   | .stockObject _ => throw (receiver.rejectStockAttributeStore heap field)
   | .linkedInstance instanceValue =>
     let (_, dictionary, entries) ← instanceParts heap instanceValue
