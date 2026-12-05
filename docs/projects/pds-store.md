@@ -1745,19 +1745,100 @@ snapshot nor the first round's candidates, because `lr2` only adds `⟨inl 1, 0,
 that round. One round is one generation against one frozen table. That fourth edge is what a
 second round is for, and nothing here claims it.
 
-### What the round does not do
+## The bounded iteration
 
-1. **Bounded iteration.** The exit is the next round's entry with the table region missing;
-   dropping the new table into that region is one order-preserving transfer (park the
-   declarations, lay the table down, hand them back). Neither that transfer nor a round counter is
-   written.
-2. **The stability test.** Deciding that a round changed nothing — what a fixed point needs — is
-   not built. `insertAll_nodup` keeps the table duplicate-free, which is what such a test would
-   compare.
+The round's exit is the next round's entry with only the table region missing. The iteration's
+turn closes that gap, and the loop is counted.
+
+### The turn
+
+`.over`'s dispatch gains one branch: the **iteration's mark**, which the round's transfer writes
+just above the frame it rebuilds, routes the union loop's exit to `.it0` instead of halting. From
+there (`.it0`–`.it10`, or `.ith0`–`.ith4` when the count is spent):
+
+* the declaration records and the system's rule list are parked, the round's mark is dropped, and
+  **one symbol of the carried count is read**;
+* a unit spent: the mark and the separators go back, the rule list goes back, the round's table is
+  moved from the store stack **into** the frame in order (two passes, so its own order survives),
+  the declarations go back — and that is the round entry again, with the store stack empty;
+* the terminator: the count goes back where it was, the frame is handed back exactly as it came,
+  and the machine halts with the last round's table on the store stack.
+
+The count lives below the round's mark, inside what the driver carries and the union loop keeps
+below its stop mark, so no round touches it. Only **one** encoded rule list is ever present: the
+copy the driver's entry keeps.
+
+### Edge membership is all a round reads
+
+A machine that inserts candidates one record at a time leaves a table that is *member-equal* to
+`satStep`'s, not equal to it — so iterating needs to know that a round depends on its table only
+through membership. It does: `Automaton.Leads` mentions the automaton only through
+`e ∈ A.edges`, and `Saturation.leads_edges_congr`, `satCandidates_mem_congr`, `satStep_mem_congr`
+and `saturate_mem_congr` carry that through the round and the iteration. With
+`saturate_succ_shift` (rounding then iterating is iterating then rounding) that is exactly what
+the loop's induction needs.
+
+### The exact theorem
+
+```lean
+theorem satIter_machine (states) (sys) (A) (RD TB k : Nat) (trailer) (w)
+    (P : Automaton (Nat ⊕ Nat) Nat → Prop)
+    (hruns : ∀ B, P B → roundRuns states sys RD TB trailer B)
+    (hclosed : ∀ B es, P B → (∀ x, x ∈ es ↔ x ∈ (Saturation.satStep states sys B).edges) →
+      es.Nodup → (edgeStore es).length ≤ TB → P ⟨es, B.final⟩)
+    (hA : P A) (hnd : A.edges.Nodup) (hTB : (edgeStore A.edges).length ≤ TB) :
+    ∃ j w' es,
+      j ≤ satIterBound (stateStore states).length
+            ((encListWith encRule sys.rules).map WSym.tok).length TB RD k ∧
+      RunsTo wProgram j
+        (wcfg .it0 w (wsk [] [] (edgeStore A.edges) []
+          (iterFrame states sys ((encNat k).map WSym.tok) trailer) []))
+        (whlt w' (wsk [] [] (edgeStore es) []
+          (iterFrame states sys ((encNat 0).map WSym.tok) trailer) [])) ∧
+      (∀ x, x ∈ es ↔ x ∈ (Saturation.saturate states sys A k).edges) ∧
+      es.Nodup ∧ (edgeStore es).length ≤ TB
+```
+
+`roundRuns` is one round's run — `satRound_machine`'s own conclusion, which
+`roundRuns_of_satRound` discharges from the caps a caller already keeps — assumed for **every**
+table the iteration reaches. That is what makes the charge `RD` and the record bound `TB` uniform
+over the rounds, and the loop's own charge a product:
+`K · (iterDigBound + iterStepBound + RD + 1) + (iterDigBound + iterStopBound)`.
+
+The count is supplied **encoded**, as data on the frame. Computing a sufficient count from the raw
+input is a different obligation, and `satIter_machine` claims only the rounds it is given.
+
+And a sufficient count needs no stability test: `satIter_fixed` says that if round `k + 1` adds
+nothing, what the machine leaves holds every edge of every later round. That is a conditional
+statement about `Saturation.saturate` — it assumes the stability, it does not decide it.
+
+### Computed — rounds, counted
+
+| Run | Transitions | What it shows |
+| --- | --- | --- |
+| `⟨[lr0, lr2]⟩`, fuel 0 | 79 | zero rounds: the table is the input's, the frame handed back |
+| `⟨[lr0, lr2]⟩`, fuel 1 | 13 693 | one round, `Saturation.saturate … 1` member for member |
+| `⟨[lrP, lrQ]⟩`, fuel 1 | 7 009 | the first round **cannot** see the edge it is itself adding |
+| `⟨[lrP, lrQ]⟩`, fuel 2 | 15 366 | the second round proposes it: `⟨inl 1, 2, ∅⟩` arrives |
+| `⟨[lrP, lrQ]⟩`, fuel 1 + trailer | 7 009 | the same count, the trailer back |
+
+`lrP = ⟨1, 1, []⟩` adds `⟨inl 1, 1, ∅⟩`, which the snapshot lacks; `lrQ = ⟨1, 2, [⟨1, [1]⟩]⟩`
+reads that same letter from `inl 1`, so the delayed edge `⟨inl 1, 2, ∅⟩` is in the machine's table
+after two rounds and in neither the machine's nor the semantics' first round. Charges:
+`iterDigBound 11 20 = 35`, `iterStepBound 11 20 57 = 152`, `iterStopBound 11 20 = 36`.
+
+### What the iteration does not do
+
+1. **The count, from the raw input.** The fuel is supplied encoded. A machine that computes a
+   sufficient round count from the system and the state list — the finite-universe bound — is not
+   written, and the distinction is deliberate.
+2. **Deciding stability.** `satIter_fixed` assumes that round `k + 1` adds nothing; comparing two
+   tables on the machine is not built. A valid fixed sufficient bound is what makes that test
+   unnecessary — not a proof that a particular count is sufficient.
 3. **Acceptance**, as before.
 
-None of 1–3 is built, and nothing claims them. No fixed point, no full reachability and no
-complexity-class claim.
+None of 1–3 is built, and nothing claims them. No fixed point is computed, no full reachability
+and no complexity-class claim.
 
 ## What a general round still needs
 
@@ -1866,16 +1947,17 @@ model, the obligation DP's own layer entry, and the charged cost model.
    count, and its masks are **serialized as the round's candidate edge records**. The base layer,
    the **canonical word's preparation**, the **rule slice**, one target's gather and join from a
    carried accumulator, the **whole per-rule fold** and the **candidate records** are
-   machine-built, and so are the **rule list** and the **round**: a whole system's candidates and
-   the table they build are one run, with the handoff into the union loop written and counted.
-   What remains at the boundary is the **capped iteration** — the round's exit is the next
-   round's entry with the table region missing, one order-preserving transfer away — the
-   **stability test**, and the acceptance check (the shortest path is spelled out above).
-2. **No saturation loop, no fixed point, no reachability checker.** **One** round — generation
-   against a frozen snapshot, then one insertion pass — not `saturateFix`, and nothing here
-   decides acceptance. A kernel regression shows exactly what the frozen snapshot costs: a rule
-   whose candidates grow once the round's own new edge is in the table proposes that fourth edge
-   only in a **second** round, which is not built.
+   machine-built, and so are the **rule list**, the **round** and the **counted iteration**: a
+   whole system's candidates, the table they build, and as many rounds as a carried count holds
+   are one run. What remains at the boundary is the **count itself** — computing a sufficient
+   round bound from the raw input, rather than being handed it encoded — the **stability test**,
+   and the acceptance check (the shortest path is spelled out above).
+2. **No fixed point, no reachability checker.** The iteration runs **exactly the rounds its
+   carried count holds** — `Saturation.saturate`, member for member — and nothing here computes a
+   sufficient count from the input or decides that a round changed nothing. A kernel regression
+   shows what the frozen snapshot costs round by round: an edge one round adds is proposed only by
+   the **next** round. `satIter_fixed` is conditional on stability, and nothing here decides
+   acceptance.
    [`Checker.valid_reach_iff`](pds-encoded-checker.md) is the semantic bridge this is all aimed
    at — for a valid query, the tabulated acceptance check on the **fixed point** holds exactly
    when the queried configuration is reachable. The machine reaches one round of that fixed

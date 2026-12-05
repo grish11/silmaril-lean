@@ -2050,9 +2050,9 @@ def rndobs (sts : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat) (sys : S
     (trailer : List WSym) (n : Nat) : Option (Bool × Bool × Bool × Bool) :=
   (runSteps wProgram n (rdentry sts A sys WSym.xmark trailer)).map fun c =>
     (c.l == some WLbl.over, c.stk WStk.str == edgeStore (rndexp sts A sys),
-      c.stk WStk.cand == stateStore sts ++ WSym.ssep
+      c.stk WStk.cand == WSym.imark :: (stateStore sts ++ WSym.ssep
         :: ((encListWith encRule sys.rules).map WSym.tok
-          ++ WSym.ssep :: WSym.xmark :: trailer),
+          ++ WSym.ssep :: WSym.xmark :: trailer)),
       c.stk WStk.key == [] && c.stk WStk.kbk == [] && c.stk WStk.sbk == []
         && c.stk WStk.cbk == [] && c.stk WStk.out == [] && c.stk WStk.obk == []
         && c.stk WStk.npre == [] && c.stk WStk.pbk == [])
@@ -2218,4 +2218,134 @@ example : ruleListHaltBound 11 57 18 = 96 := by decide
 
 example : roundTransferBound 11 57 18 20 = 141 := by decide
 
+/-! ## The bounded iteration, round after round
+
+With the round's table carried back into the frame and a count carried below the round's mark,
+the machine runs **exactly** as many rounds as that count holds. Each round reads the table the
+previous one left — from the frame, as its own frozen snapshot — so what the iteration computes is
+`Saturation.saturate`.
+
+The count is supplied encoded, as data: these runs claim the rounds they are given, nothing
+more. -/
+
+/-- A rule popping a symbol `lA2` **does** carry, with no targets: it proposes one edge that the
+snapshot lacks, and that edge is what the next round's lead sets can use. -/
+def lrP : Rule Nat Nat := ⟨1, 1, []⟩
+
+/-- And a rule popping a symbol no edge carries, reading that same letter: in the first round it
+sees only `lA2`'s own `⟨inl 1, 1, {inr 1}⟩`, and in the second it also sees what `lrP` added. -/
+def lrQ : Rule Nat Nat := ⟨1, 2, [⟨1, [1]⟩]⟩
+
+/-- The entry: the input table on the store stack, and in the frame the declaration records, the
+system's canonically encoded rule list, the round's mark, the carried count and the trailer. -/
+def itentry (sts : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat) (sys : System Nat Nat)
+    (k : Nat) (trailer : List WSym) : TM2.Cfg wAlph WLbl WSt :=
+  wcfg .it0 wStart (wsk [] [] (edgeStore A.edges) []
+    (iterFrame sts sys ((encNat k).map WSym.tok) trailer) [])
+
+/-- The table the machine should hold after `k` rounds: each round's candidates inserted, one
+record at a time, into the table the round read. -/
+def ittbl (sts : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat) (sys : System Nat Nat) :
+    Nat → Automaton (Nat ⊕ Nat) Nat
+  | 0 => A
+  | k + 1 =>
+      ⟨insertAll (rdexp sts (ittbl sts A sys k) sys) (ittbl sts A sys k).edges, A.final⟩
+
+/-- What we observe at the halt: the last round's table on the store stack, and the frame — the
+declarations, the one encoded rule list, the round's mark, the spent count and the trailer —
+handed back exactly as it came. -/
+def itobs (sts : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat) (sys : System Nat Nat)
+    (k : Nat) (trailer : List WSym) (n : Nat) : Option (Bool × Bool × Bool × Bool) :=
+  (runSteps wProgram n (itentry sts A sys k trailer)).map fun c =>
+    (c.l.isNone, c.stk WStk.str == edgeStore (ittbl sts A sys k).edges,
+      c.stk WStk.cand == iterFrame sts sys ((encNat 0).map WSym.tok) trailer,
+      c.stk WStk.key == [] && c.stk WStk.kbk == [] && c.stk WStk.sbk == []
+        && c.stk WStk.cbk == [] && c.stk WStk.out == [] && c.stk WStk.obk == []
+        && c.stk WStk.npre == [] && c.stk WStk.pbk == [])
+
+/-! ### Zero fuel: no round
+
+The count is found spent before anything is read: seventy-nine transitions — the frame dug and
+handed back — and the table is the input's, untouched. Zero rounds is `Saturation.saturate … 0`,
+which is the automaton itself. -/
+
+example : itobs jstates lA2 ⟨[lr0, lr2]⟩ 0 [] 79 = some (true, true, true, true) := by decide
+
+example : (ittbl jstates lA2 ⟨[lr0, lr2]⟩ 0).edges = lA2.edges := by decide
+
+example : (Saturation.saturate jstates ⟨[lr0, lr2]⟩ lA2 0).edges = lA2.edges := by decide
+
+/-! ### One round
+
+The same system for one round: thirteen thousand six hundred and ninety-three transitions, and
+the table the single round leaves — `Saturation.saturate … 1`, member for member. -/
+
+example : itobs jstates lA2 ⟨[lr0, lr2]⟩ 1 [] 13693 = some (true, true, true, true) := by decide
+
+example : ((ittbl jstates lA2 ⟨[lr0, lr2]⟩ 1).edges.all
+      (fun e => e ∈ (Saturation.saturate jstates ⟨[lr0, lr2]⟩ lA2 1).edges))
+    && ((Saturation.saturate jstates ⟨[lr0, lr2]⟩ lA2 1).edges.all
+      (fun e => e ∈ (ittbl jstates lA2 ⟨[lr0, lr2]⟩ 1).edges)) := by decide
+
+/-! ### Two rounds, and the edge the first must not see
+
+`lrP` proposes `⟨inl 1, 1, ∅⟩`, which `lA2` lacks. `lrQ` reads that same letter from `inl 1`, so
+its candidates depend on what the table says about it — and in the **first** round the table is
+the frozen snapshot, where the only such edge is `⟨inl 1, 1, {inr 1}⟩`. So the first round
+proposes `⟨inl 1, 2, {inr 1}⟩` and **not** `⟨inl 1, 2, ∅⟩`; the second round, reading the table
+the first one left, proposes it.
+
+One round: seven thousand and nine transitions. Two: fifteen thousand three hundred and
+sixty-six — and the delayed edge is there. -/
+
+example : itobs jstates lA2 ⟨[lrP, lrQ]⟩ 1 [] 7009 = some (true, true, true, true) := by decide
+
+example : itobs jstates lA2 ⟨[lrP, lrQ]⟩ 2 [] 15366 = some (true, true, true, true) := by decide
+
+/-- The delayed edge is **not** in the machine's table after one round, -/
+example : (⟨Sum.inl 1, 2, []⟩ : Edge (Nat ⊕ Nat) Nat)
+    ∉ (ittbl jstates lA2 ⟨[lrP, lrQ]⟩ 1).edges := by decide
+
+/-- and it **is** there after two. -/
+example : (⟨Sum.inl 1, 2, []⟩ : Edge (Nat ⊕ Nat) Nat)
+    ∈ (ittbl jstates lA2 ⟨[lrP, lrQ]⟩ 2).edges := by decide
+
+/-- Which is exactly what the semantics says: the snapshot's own round proposes it in round two,
+not in round one. -/
+example : (⟨Sum.inl 1, 2, []⟩ : Edge (Nat ⊕ Nat) Nat)
+    ∉ (Saturation.saturate jstates ⟨[lrP, lrQ]⟩ lA2 1).edges := by decide
+
+example : (⟨Sum.inl 1, 2, []⟩ : Edge (Nat ⊕ Nat) Nat)
+    ∈ (Saturation.saturate jstates ⟨[lrP, lrQ]⟩ lA2 2).edges := by decide
+
+/-- And the machine's two-round table is `Saturation.saturate … 2`, member for member. -/
+example : ((ittbl jstates lA2 ⟨[lrP, lrQ]⟩ 2).edges.all
+      (fun e => e ∈ (Saturation.saturate jstates ⟨[lrP, lrQ]⟩ lA2 2).edges))
+    && ((Saturation.saturate jstates ⟨[lrP, lrQ]⟩ lA2 2).edges.all
+      (fun e => e ∈ (ittbl jstates lA2 ⟨[lrP, lrQ]⟩ 2).edges)) := by decide
+
+example : (ittbl jstates lA2 ⟨[lrP, lrQ]⟩ 2).edges.Nodup := by decide
+
+/-! ### The trailer, untouched
+
+The same one-round run with two symbols below the carried count: the **same** count, and the
+trailer comes back where the next round's entry reads it. -/
+
+example : itobs jstates lA2 ⟨[lrP, lrQ]⟩ 1 [WSym.sep, WSym.ssep] 7009
+    = some (true, true, true, true) := by decide
+
+/-! ### The charges
+
+One dig, one rebuild, one whole round and the union loop's own dispatch per unit of the carried
+count, then the count found spent. -/
+
+example : iterDigBound 11 20 = 35 := by decide
+
+example : iterStepBound 11 20 57 = 152 := by decide
+
+example : iterStopBound 11 20 = 36 := by decide
+
+example : satIterBound 11 20 57 14000 2 = 28447 := by decide
+
 end Silmaril.Computability.Pds.Store.Examples
+
