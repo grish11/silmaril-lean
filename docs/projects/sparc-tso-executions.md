@@ -86,12 +86,42 @@ They belong to the footprint development and are not reproved here.
   * Prop. 3.5 (SP shape, row F13, done) is not needed: both pomsets are
     parallel compositions of chains.
 
-  With these, the paper's arguments reduce to finite footstep computations:
-  * IRIW: the reader `y=1 → x=0` under `Λ₄` with `x:=1 <_{Λ₄} y:=1`.
-  * Peterson: `{([x:0],[x:2])} ◁ ⟦x=1⟧ = ∅`.
+  The litmus proofs need these in the following form. The names are placeholders
+  for whatever the footprint development publishes.
+  * *Component inversion.* Let `P` be finite and `D` a union of connected
+    components of `<_P`: no `D`-event is comparable with a non-`D` event, as in
+    `FP.par`. Then every `s ∈ FP P Λ s` arises from `FP.par` at that `D`:
+    `s = (σ₁ ∪ σ₂, τ₁ ∪ τ₂)`, where `(σ₁, τ₁)` and `(σ₂, τ₂)` are footsteps of
+    `P↾D` and `P↾¬D` under `Λ.filterMap (Slot.parProj D)` and its complement,
+    all four states satisfy `ζ`, and `σ₁ ⇑ σ₂`. The statement must hold for
+    *every* such `D`, not just the cut a given derivation happened to use.
+    IRIW's four threads would otherwise need re-association (`pomsetFp_par_assoc`
+    is on `main`).
+  * *Chain inversion.* Let `P` be linear, listed by `es` (`Pairwise P.lt`,
+    covering), and let `Λ = E₀;{e₁};E₁;⋯;{eₙ};Eₙ` with foreign writes `Eᵢ`. Then
+    `FP P Λ ⊆ ⟦E₀⟧* ◁ ⟦λ₁⟧ ◁ ⟦E₁⟧* ◁ ⋯ ◁ ⟦λₙ⟧ ◁ ⟦Eₙ⟧*`. This is the converse of
+    the internal `Execution.chain_mem`. #7811 already gives the outer
+    `⟦E₀⟧* ◁ – ◁ ⟦E₁⟧*` (`pomsetFp_env`).
 
-  `Footprint.Thms` already provides `seqFp_read_buffered`, `mem_envFp_iff` and
-  Prop. 3.9 for those computations.
+  Given these, the remaining steps are finite set-level computations in this
+  module. They need nothing more from the footprint development:
+  * **Peterson.** Take `Λ ∈ Lin(P)`. By symmetry, `x:=1 <_Λ x:=2`. Component
+    inversion at `D` = the first row puts the foreign write `x:=1` before
+    `x:=2` in `Λ₂`. Chain inversion reduces to footsteps of
+    `⟦E₀⟧* ◁ ⟦x̄:=2⟧ ◁ ⟦E₁⟧* ◁ ⟦x:=2⟧ ◁ ⟦x=1⟧` with an empty-buffer requirement.
+    `ζ` forces `x̄:2₁`, so `x:=2` leaves `x:2, x̄:v₀`, and `⟦x=1⟧` then needs
+    `x:1` or `x̄:1ₙ₊₁`. Both contradict the `◁` side condition. This is the
+    paper's `{([x:0],[x:2])} ◁ ⟦x=1⟧ = ∅`, without fixing the initial value.
+  * **IRIW.** By symmetry, `x:=1 <_Λ y:=1`. Component inversion isolates the
+    fourth thread `y=1 → x=0` under `Λ₄`, whose foreign writes are `x:=1, y:=1`
+    in that order. The read `y=1` with an empty buffer must follow `y:=1`, hence
+    `x:=1`. The read `x=0` comes later still, with no buffered `x`, and
+    contradicts `x:1`.
+* **Exec interface stability.** `Exec`, `Lin`, `zeroFp`, `BState.Sub`,
+  `Cmd.exec`/`FCmd.exec` and the laws in `Execution.Thms` are the interface for
+  the FIFO/SC bridges and for §4. The litmus work adds theorems only; it does not
+  change these definitions. Any change goes through a separate pull request that
+  names those consumers.
 * **X7 (programs)** no longer waits on isomorphism invariance. Row F12a
   (`FP.iso_iff`, `Gamma.iso_iff`) is done, and `Exec.iso` transports executions
   along `Pomset.Iso`, so `Cmd.ptso`'s concrete `Sum`/`Subtype` carriers can be
