@@ -73,6 +73,7 @@ for i in "${!selected[@]}"; do
 done
 # Keep at most `jobs` workers running, starting the next as soon as any has finished. Each
 # worker's status is collected exactly once with `wait PID`, as before; `wait -n` is not used.
+# `kill -0` only decides when to wait: bash keeps a finished worker's status until `wait PID`.
 pids=()
 failed=0
 reap_finished() {

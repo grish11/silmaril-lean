@@ -1068,14 +1068,14 @@ sys.exit(1 if module == os.environ["REPLAY_FAIL"] else 0)
 
     def test_listed_order_in_either_discovery_order(self):
         # The real driver prints its selection in reverse; launch order follows `modules`.
-        # Serially the start order is the launch order; with workers they race to log.
+        # The order is fixed before any worker starts. Serially the logged start order is the
+        # launch order; with several workers the stubs race to log, so only the set is checked.
         for order in ("forward", "reverse"):
             result, lines = self.run_replay("1", REPLAY_ORDER=order)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(self.starts(lines), list(self.expected_targets))
             result, lines = self.run_replay("4", REPLAY_ORDER=order)
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertIn(self.expected_targets[0], self.starts(lines)[:4])
             self.assertCountEqual(self.starts(lines), self.expected_targets)
 
     def test_next_worker_starts_without_waiting_for_a_batch(self):
