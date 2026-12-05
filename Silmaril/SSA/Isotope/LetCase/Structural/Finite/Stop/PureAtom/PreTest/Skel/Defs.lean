@@ -18,6 +18,10 @@ A `Skel Γ A` is a finite tree shared by two terms over `PreTest.TSig`:
 `S.left` and `S.right` are the two terms. `pruneSlot x b S` resolves every test of
 the slot `x` in `S` to its branch `b`, following `x` under the request binders.
 `TAvoid Pk S` says no test of `S` is on a slot satisfying `Pk`.
+
+**One-sided trees.** A skeleton read only on its left side (`S.term true`) is an
+independent request/test tree of one term; `VLeaf` says its leaves are symbolic
+values. Two such trees need not share their test order.
 -/
 
 @[expose] public section
@@ -97,6 +101,13 @@ def TAvoid : {n : Nat} → {Γ : BoundCtx (Ty α) n} → {A : Ty α} → (Fin n 
   | _, _, _, _, .leaf _ _ _ _ => True
   | _, _, _, Pk, .test i _ L R => ¬ Pk i ∧ L.TAvoid Pk ∧ R.TAvoid Pk
   | _, _, _, Pk, .req _ _ _ _ _ _ _ N => N.TAvoid (Fin.cases False Pk)
+
+/-- Read as a one-sided tree (the left term), every leaf is a symbolic value:
+pure, test-free and request-free. -/
+def VLeaf : {n : Nat} → {Γ : BoundCtx (Ty α) n} → {A : Ty α} → SK Γ A → Prop
+  | _, Γ, A, .leaf (t := t) _ _ _ _ => ∃ v : Free Σ' false Γ A, t = v.term
+  | _, _, _, .test _ _ L R => L.VLeaf ∧ R.VLeaf
+  | _, _, _, .req _ _ _ _ _ _ _ N => N.VLeaf
 
 /-- Equal leaves and ordered labels: refinement by congruence alone. -/
 def Mono [∀ k, Preorder (P k)] : {n : Nat} → {Γ : BoundCtx (Ty α) n} → {A : Ty α} → SK Γ A → Prop
