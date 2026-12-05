@@ -290,7 +290,8 @@ The opt-in still affects only stock `set` name resolution.
 A saved method and other aliases see the same cell; exporting the method
 also freezes its receiver. The opt-in flag still only gates resolution of
 the stock `set` name. `.add` on a non-set receiver is a missing attribute;
-the checked set method surface is `add`, `discard`, `remove`, `clear`, `pop`, and `union`.
+the checked set method surface is `add`, `discard`, `remove`, `clear`, `pop`,
+`union`, and `intersection`.
 
 The ordinary call path evaluates the callee and then the admitted arguments
 and spreads. Their faults win over builtin checks. `add` rejects keywords,
@@ -486,6 +487,36 @@ operand effects persist on fault; refusal adds no cell and edits nothing.
 `unionAt_fresh_frame` certify those properties. No set operators, other
 iterable consumers, key families, or default provisioning are added.
 [Rules and proof](../../Silmaril/Languages/Starlark/Lists/GoSet/Union/Thms.lean) · [Same-source oracle](../../scripts/starlark/unicode/README.md#bound-setunion)
+
+### Bound `set.intersection`
+
+The pinned method rejects keywords, then requires exactly one positional
+argument, then requires an iterable. It acquires the operand's iterator,
+queries the receiver for each yielded value, and inserts the **yielded value**
+on a hit. The result therefore follows the **operand's** insertion order and
+uses the operand's stored representatives, not the receiver's. For example,
+`set([1.0, -0.0, 7]).intersection(set([7, 0, 1]))` gives `set([7, 0, 1])`;
+reversing the call gives `set([1.0, -0.0, 7])`. Go retires the temporary
+iterator after success or fault and never returns a partially built result.
+[Pinned wrapper](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L2243-L2257) · [Pinned loop](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/value.go#L1366-L1382)
+
+The checked call uses normal callee/operand/spread evaluation and the same
+keyword/arity priority. It then requires one exact reached set reference,
+checks its cell before the receiver's, validates the receiver codes, and
+walks the operand in order. Both scalar snapshots are bounded at 1,024
+members, even for no hits; this is a checked limit, not a Go limit. Lookup
+uses codes only for matching. `SelectsHits` retains the original operand
+values, and the detached ordered collector keeps the first matching
+representative and its order. The result is bounded by the input and is
+appended as one fresh mutable cell, even for empty, aliased, frozen or
+actively iterated inputs. Neither input is mutated. The checked call takes
+no language iterator and preserves the caller's guard stack exactly.
+`intersections_iff` proves exact agreement; `intersectionAt_error_preserves`
+shows a refusal does not allocate or edit anything. Caller effects that
+already happened are retained, and no module is published on a fault.
+No wider keys, iterable consumers, set operators, or default provisioning
+are admitted.
+[Rules and proof](../../Silmaril/Languages/Starlark/Lists/GoSet/Intersection/Thms.lean) · [Same-source oracle](../../scripts/starlark/unicode/README.md#bound-setintersection)
 
 ### Ordered set text
 

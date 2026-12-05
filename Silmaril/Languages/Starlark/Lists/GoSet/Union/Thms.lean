@@ -19,6 +19,16 @@ theorem scansUnion_input_bound {fuel : Nat} {values : List Value} {initial entri
     (ran : ScansUnion fuel values initial (.ok entries)) : values.length ≤ fuel :=
   Proofs.Languages.Starlark.Lists.GoSet.scansUnion_input_bound ran
 
+theorem scansUnion_output_bound {fuel : Nat} {values : List Value} {initial entries : List Entry}
+    (ran : ScansUnion fuel values initial (.ok entries)) : entries.length ≤ initial.length + values.length :=
+  Proofs.Languages.Starlark.Lists.GoSet.scansUnion_output_bound ran
+
+/-- The reusable empty-seeded scan projects the first representatives in order. -/
+theorem collect_keys_iff (heap : Heap) (fuel : Nat) (values : List Value) (out : Except Error (List Value)) :
+    (∃ entries, ScansUnion fuel values [] entries ∧ entries.map (List.map Entry.key) = out) ↔
+      (Runtime.collect heap fuel values empty).map Storage.elements = out :=
+  Proofs.Languages.Starlark.Lists.GoSet.collect_keys_iff heap fuel values out
+
 theorem plansUnion_iff (heap : Heap) (receiver : Address) (operand : Option Value) (out : Except Error (List Value)) :
     PlansUnion heap receiver operand out ↔ planUnion heap receiver operand = out :=
   Proofs.Languages.Starlark.Lists.GoSet.plansUnion_iff heap receiver operand out

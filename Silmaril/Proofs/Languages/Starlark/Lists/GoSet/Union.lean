@@ -32,6 +32,18 @@ theorem scansUnion_input_bound {fuel : Nat} {values : List Value} {initial entri
   | work | badKey => cases outEq
   | scalar _ ih => simpa using Nat.succ_le_succ (ih outEq)
 
+theorem scansUnion_output_bound {fuel : Nat} {values : List Value} {initial entries : List Entry}
+    (ran : ScansUnion fuel values initial (.ok entries)) : entries.length ≤ initial.length + values.length := by
+  generalize outEq : Except.ok entries = out at ran
+  induction ran with
+  | done => cases outEq; simp
+  | work | badKey => cases outEq
+  | @scalar _ _ key initial _ _ ih =>
+    have bound := ih outEq
+    have step := congrArg List.length (put_union_keys ⟨.scalar key, [.scalar (ScalarKey.ofValue key)], .scalar .none⟩ initial)
+    simp only [List.length_map] at step
+    split at step <;> simp only [List.length_append, List.length_map, List.length_cons, List.length_nil] at * <;> omega
+
 private theorem scan_total (fuel : Nat) (members : List Value) (entries : List Entry) :
     ∃ out, ScansUnion fuel members entries out := by
   induction fuel generalizing members entries with
@@ -130,6 +142,27 @@ private theorem elements_eq {heap : Heap} {storage : Storage} {entries : List En
     (related : Related heap scalarProfile storage.table entries) : storage.elements = entries.map Entry.key := by
   simpa [Storage.elements, GoDictionary.Deletion.Table.keys, List.map_map, Function.comp_def] using
     congrArg (List.map Prod.fst) (ordered_key_values heap scalarProfile storage.table entries related)
+
+private theorem collect_keys_eq (heap : Heap) {fuel : Nat} {values : List Value} {entries : Except Error (List Entry)}
+    (ran : ScansUnion fuel values [] entries) :
+    (Runtime.collect heap fuel values empty).map Storage.elements = entries.map (List.map Entry.key) := by
+  have related := scan_agrees (storage := empty) ran (empty_related heap scalarProfile)
+  cases entries with
+  | error => rw [result_error related]; rfl
+  | ok =>
+    obtain ⟨_, computed, good⟩ := result_ok related
+    rw [computed]
+    exact congrArg Except.ok (elements_eq good)
+
+theorem collect_keys_iff (heap : Heap) (fuel : Nat) (values : List Value) (out : Except Error (List Value)) :
+    (∃ entries, ScansUnion fuel values [] entries ∧ entries.map (List.map Entry.key) = out) ↔
+      (Runtime.collect heap fuel values empty).map Storage.elements = out := by
+  constructor
+  · rintro ⟨_, ran, rfl⟩
+    exact collect_keys_eq heap ran
+  · intro same
+    obtain ⟨_, ran⟩ := scan_total fuel values []
+    exact ⟨_, ran, (collect_keys_eq heap ran).symm.trans same⟩
 
 private theorem plans_total (heap : Heap) (receiver : Address) (operand : Option Value) :
     ∃ out, PlansUnion heap receiver operand out := by
