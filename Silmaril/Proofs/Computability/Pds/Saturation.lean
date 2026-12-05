@@ -602,6 +602,14 @@ theorem saturate_succ_shift {states : List (P ⊕ X)} {s : System P Γ} :
     rw [ih A]
     rfl
 
+/-- **Saturation only adds edges**: the final states are the input's, at every round. -/
+theorem saturate_final {states : List (P ⊕ X)} {s : System P Γ} :
+    ∀ (n : Nat) (A : Automaton (P ⊕ X) Γ), (saturate states s A n).final = A.final := by
+  intro n
+  induction n with
+  | zero => intro A; rfl
+  | succ n ih => intro A; exact ih A
+
 /-- **Rounds compose**: `k + n` rounds are `n` rounds on what `k` rounds leave. -/
 theorem saturate_add {states : List (P ⊕ X)} {s : System P Γ} :
     ∀ (n k : Nat) (A : Automaton (P ⊕ X) Γ),
@@ -730,6 +738,25 @@ theorem accepts_iff_exists_leads_final {A : Automaton S Γ} (q : S) (w : List Γ
     have h := accepts_append_of_leads w q T hT (fun p hp => (accepts_nil_iff).2 (hfin p hp))
     rw [List.append_nil] at h
     exact h
+
+omit [DecidableEq S] [DecidableEq Γ] in
+/-- **Acceptance reads the edges only through membership.** Two automata with the same final
+states whose edge lists have the same members accept the same words — which is what lets a machine
+whose table is only *member-equal* to the saturation's decide the saturation's own question. -/
+theorem accepts_edges_congr {B C : Automaton S Γ} (h : ∀ x, x ∈ B.edges ↔ x ∈ C.edges)
+    (hf : B.final = C.final) (q : S) (w : List Γ) : B.Accepts q w ↔ C.Accepts q w := by
+  rw [accepts_iff_exists_leads_final, accepts_iff_exists_leads_final]
+  constructor
+  · intro ⟨T, hT, hall⟩
+    exact ⟨T, leads_edges_congr h w q T hT, fun p hp => hf ▸ hall p hp⟩
+  · intro ⟨T, hT, hall⟩
+    exact ⟨T, leads_edges_congr (fun x => (h x).symm) w q T hT, fun p hp => hf ▸ hall p hp⟩
+
+/-- **And so does the executable check.** -/
+theorem acceptsCheck_edges_congr {B C : Automaton S Γ} (h : ∀ x, x ∈ B.edges ↔ x ∈ C.edges)
+    (hf : B.final = C.final) (q : S) (w : List Γ) : acceptsCheck B q w = acceptsCheck C q w := by
+  rw [Bool.eq_iff_iff, acceptsCheck_eq_true_iff, acceptsCheck_eq_true_iff]
+  exact accepts_edges_congr h hf q w
 
 omit [DecidableEq S] [DecidableEq Γ] in
 /-- Each part of a `LeadsEach` is some state's. -/

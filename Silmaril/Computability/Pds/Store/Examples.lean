@@ -2781,6 +2781,102 @@ example : coupleSelBound 6 2 = 9 := by decide
 
 example : coupleMoveBound 2 6 1 4 6 4 = 120 := by decide
 
+/-! ## The prepared query, end to end
+
+One run, from the canonical query regions to the answer: the count computed from the declaration
+and letter records, that many saturation rounds, the saturated table moved into the word driver's
+edge region, the word turned around, the base layer built, the suffix table computed, the initial
+state's slot selected by the control tag and decided.
+
+Nothing in the entry is something the machine should compute — no fuel, no saturated table, no base
+layer, no reversed word, no slot, no mask, no answer. The runs below show the two things that
+matter: an answer that **only saturation can give**, and a run that genuinely **rejects**. -/
+
+/-- One declaration: the control root. -/
+def qstates : List (Nat ⊕ Nat) := [Sum.inl 0]
+
+/-- One rule, popping the one letter and pushing nothing: it derives the edge
+`⟨inl 0, 0, ∅⟩` — the empty obligation set. -/
+def qsys : System Nat Nat := ⟨[⟨0, 0, []⟩]⟩
+
+/-- The input automaton has **no edges and no final states**. Every answer below is therefore the
+saturation's. -/
+def qA : Automaton (Nat ⊕ Nat) Nat := ⟨[], []⟩
+
+/-- And one letter, which is the letter scope the count is computed from. -/
+def qlet : List Nat := [0]
+
+/-- The entry: the prepared query's own frame, and the machine's initial state. -/
+def pqentry (word : List Nat) (trailer : List WSym) : TM2.Cfg wAlph WLbl WSt :=
+  wcfg .fg0 wStart (wska [] [] [] []
+    (queryFrame qstates qsys qA qlet (Sum.inl 0) word trailer) [] [] [] [] [])
+
+/-- What we observe at the halt: the answer on the key stack — compared against
+`Saturation.acceptsCheck` on the **saturated** automaton, at the count the machine itself wrote —
+the final-state declarations and the trailer preserved, and every borrowed stack empty. -/
+def pqobs (word : List Nat) (trailer : List WSym) (n : Nat) :
+    Option (Bool × Bool × Bool × Bool) :=
+  (runSteps wProgram n (pqentry word trailer)).map fun c =>
+    (c.l.isNone,
+      c.stk WStk.key
+        == [bitSym (Saturation.acceptsCheck (Saturation.saturate qstates qsys qA
+              (qstates.length * (qlet.length * 2 ^ qstates.length))) (Sum.inl 0) word)],
+      c.stk WStk.cand == trailer && c.stk WStk.str == stateStore qA.final,
+      c.stk WStk.kbk == [] && c.stk WStk.sbk == [] && c.stk WStk.cbk == []
+        && c.stk WStk.out == [] && c.stk WStk.obk == [] && c.stk WStk.npre == []
+        && c.stk WStk.pbk == [])
+
+/-! ### The count the machine writes, and the table it reaches -/
+
+example : qstates.length * (qlet.length * 2 ^ qstates.length) = 2 := by decide
+
+example : (Saturation.saturate qstates qsys qA 2).edges
+    = [⟨Sum.inl 0, 0, []⟩] := by decide
+
+/-! ### An answer only saturation can give
+
+The input automaton accepts nothing: it has no edges. The rule derives `⟨inl 0, 0, ∅⟩`, and reading
+the one-letter stack word `[0]` from the control root along that edge demands **nothing** — the
+empty obligation set — so the saturated automaton accepts. The machine, given no fuel and no table,
+reaches that answer in 1318 transitions. -/
+
+example : Saturation.acceptsCheck qA (Sum.inl 0) [0] = false := by decide
+
+example : Saturation.acceptsCheck (Saturation.saturate qstates qsys qA 2) (Sum.inl 0) [0]
+    = true := by decide
+
+example : pqobs [0] [] 1318 = some (true, true, true, true) := by decide
+
+example : (runSteps wProgram 1318 (pqentry [0] [])).map (fun c => c.stk WStk.key)
+    = some [WSym.tok Tok.s] := by decide
+
+/-! ### And a run that rejects
+
+The **empty** stack word asks whether the control root is final, and it is not: the automaton has
+no final states and saturation adds none. The same machine, the same frame shape, 935
+transitions — and `u`. -/
+
+example : Saturation.acceptsCheck (Saturation.saturate qstates qsys qA 2) (Sum.inl 0)
+    ([] : List Nat) = false := by decide
+
+example : pqobs [] [] 935 = some (true, true, true, true) := by decide
+
+example : (runSteps wProgram 935 (pqentry [] [])).map (fun c => c.stk WStk.key)
+    = some [WSym.tok Tok.u] := by decide
+
+/-! ### The trailer, untouched
+
+The same query with two symbols below the frame: the **same** count, and the trailer comes
+back. -/
+
+example : pqobs [0] [WSym.sep, WSym.ssep] 1318 = some (true, true, true, true) := by decide
+
+/-! ### The charges -/
+
+example : queryMoveBound 2 1 6 3 = 31 := by decide
+
+example : satRoundsBound 2 6 1 100 2 = 260 := by decide
+
 end Silmaril.Computability.Pds.Store.Examples
 
 

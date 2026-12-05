@@ -10,7 +10,9 @@ The [public theorem](../../Silmaril/Cerberus/Bmc/WitnessSmt/Thms.lean) `script_s
 
 The [regressions](../../Silmaril/Cerberus/Bmc/WitnessSmt/Tests.lean) accept a two-event witness where an active read selects an initial write, and prove actual script unsatisfiability after appending an equality that forces that read to select itself (a bounded but invalid source).
 
-This is not generation of candidate inputs, a source realization theorem, SMT-LIB serialization or external solver equivalence, report extraction, or full bounded Core. It does not check a Preexec partition or change Preexec. CAT still inlines its terms, so expanded AST size can grow exponentially.
+This is not generation of candidate inputs, a source realization theorem, SMT-LIB serialization or external solver equivalence, report extraction, or full bounded Core. It does not check a Preexec partition or change Preexec. CAT still inlines its terms, so expanded AST size can grow exponentially. The
+[Preexec adapter](cerberus-bmc-preexec-smt.md) supplies the fixed inputs from
+existing guarded actions and connects decoded satisfying models to Lean extraction.
 
 ```sh
 lake build --wfail +Silmaril.Cerberus.Bmc.WitnessSmt.Tests \
