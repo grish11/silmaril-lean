@@ -1655,6 +1655,7 @@ def integerAugment? : Source.BinaryOperator → Option Core.Closure.IntegerAugme
 
 inductive Action (scope : Scope) where
   | classBody (body : ModuleClass.Code)
+  | methodClassBody (body : Code ModuleClass.layout)
   | localImport (statement : LocalModules.Statement)
   | scalar (action : ModuleEntry.Action scope)
   | augAssign (name : Name) (reference : GlobalReference scope name)
@@ -1719,6 +1720,12 @@ inductive Translation (tree : ScopeTree) : Nat → List Source.Stmt → List (Ac
       (checked : ModuleClass.define? tree.scope child.scope name bases source = some code)
       (remaining : Translation tree (index + 1) rest tail) :
       Translation tree index (.classDef name bases source [] [] :: rest) (.classBody code :: tail)
+  | classDefMethod {index name bases source rest child code tail}
+      (found : tree.children[index]? = some child)
+      (located : child.scope.context.path = tree.scope.context.path ++ [index])
+      (checked : ModuleClass.defineMethod? tree.scope child name bases source = some code)
+      (later : Translation tree (index + 1) rest tail) :
+      Translation tree index (.classDef name bases source [] [] :: rest) (.methodClassBody code :: tail)
   | classUse {index classes statement rest use tail}
       (checked : ModuleClass.use? tree.scope classes statement = some use)
       (remaining : Translation tree index rest tail) :
@@ -1931,11 +1938,17 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
     | none => throw (.functionScope path)
     | some child =>
       if located : child.scope.context.path = path then
+        let after := { receivers with classes := name :: receivers.classes }
         match checked : ModuleClass.define? tree.scope child.scope name bases body with
-        | none => throw (.moduleClassProfile name)
         | some code =>
-          let tail ← lowerPlan tree (index + 1) rest { receivers with classes := name :: receivers.classes }
+          let tail ← lowerPlan tree (index + 1) rest after
           return ⟨.classBody code :: tail.val, .classDef found located checked tail.property⟩
+        | none =>
+          match method : ModuleClass.defineMethod? tree.scope child name bases body with
+          | none => throw (.moduleClassProfile name)
+          | some code =>
+            let tail ← lowerPlan tree (index + 1) rest after
+            return ⟨.methodClassBody code :: tail.val, .classDefMethod found located method tail.property⟩
       else throw (.functionScope path)
   | .classDef name .. :: _ => .error (.moduleClassProfile name)
   | .functionDef name declaration body [] none :: rest => do
