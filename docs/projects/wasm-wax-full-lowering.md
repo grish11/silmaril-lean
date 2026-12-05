@@ -90,6 +90,29 @@ What the script does:
 Branch-hint offsets in the binary count from the start of the function body, including the
 locals vector. The tests check that convention.
 
+## Text-instance foundation (for T3/T4)
+
+The text spelling is published separately, so that the text resolver (T3) and the WAT
+printer (T4) can build on it without duplicating it:
+
+- `Full.Compile.Target.Text.Defs` defines `Spelling.text`, the counterpart of `Ast.Text`.
+  Indices are `TIdx`, either a number or a symbolic `$id`. Labels are `Option String`.
+  Type uses are `Option TIdx × Option TFuncType`. Aliases are the alias's name. Constants
+  are literal text (`TConst`, `TV128`). `TInstr` is the text instance's instruction type.
+- `Full.Compile.Target.TextModule.Defs` defines the text module, the counterpart of
+  `Ast.Text.modulefield` and `module_`. It has inline exports, typed numeric data runs,
+  string globals, `(@feature)`, `(@type)` aliases and `(@if)` fields. Hints stay on the
+  instructions as `hinted` nodes, which correspond to the WAT `(@metadata.code.…)`
+  annotations.
+
+Each track uses the text module in one direction:
+
+| Track | Use |
+| --- | --- |
+| T8 lowering | produces it |
+| T3 resolver | consumes it and produces `Target.Output` (`Target.Module.Defs` in the T2 shape) |
+| T4 printer | prints it |
+
 ## Target gap analysis: Silmaril's Wasm stack
 
 The table below covers `Silmaril.Wasm.Module` and its certified tools:
