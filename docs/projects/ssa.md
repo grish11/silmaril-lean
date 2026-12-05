@@ -3579,15 +3579,26 @@ The continuation cannot jump back to its own label.
          type-preserving renaming of primitives collapses every closure
          instance to a diagonal pair, which reduces them to the empty theory.
          Refinement is repaired equality of the collapses.
-       Blocker for directed theories (for example `op f t ⊑ op g t` or the coin
-       axiom): collapsing gives only a necessary condition. A proof needs an
-       order-reflecting model in the ordered strong Elgot class satisfying
-       the theory. The only non-discrete model there, Kleisli `SetM`, forgets
-       request traces. Candidate routes:
-       - an ordered pending-request trace model, interpreting `g` as the union
-         of `g`- and `f`-requests, with ordered `Laws` for its Kleisli category
-         and an inclusion version of the `prun` faithfulness argument;
-       - an iteration completion of the native ordered syntactic model.
+       Directed theories, first slice
+       ([`Directed.not_valid_reverse`](../../Silmaril/SSA/Isotope/LetCase/Ordered/Directed/Thms.lean)):
+       - the Kleisli category of nondeterministic tagged traces, ordered by
+         inclusion of outcomes, satisfies the ordered `Laws`, iteration
+         included
+         ([`TraceModel.traceLaws`](../../Silmaril/SSA/Isotope/LetIter/Categorical/Ordered/TraceModel/Thms.lean));
+       - for one inequality `op lo t ⊑ op hi t` between two primitives of the
+         same type, added to any signature, #6781's pending-request trace
+         model with `hi` also answering as `lo` satisfies the theory. It
+         distinguishes the reverse, so the reverse is neither valid in the
+         ordered Elgot class nor natively derivable;
+       - conservativity is **not** proved. It needs trace inclusion in this
+         model to reflect native refinement, through reply branches, pending
+         requests and empty replies.
+       Remaining blocker for directed theories (for example `op f t ⊑ op g t`
+       or the coin axiom): an order-reflecting separator. The trace model above
+       is the candidate for one primitive inequality. What is missing is an
+       inclusion version of the `prun` faithfulness argument: trace inclusion
+       at canonical environments must imply native refinement. Another route
+       is an iteration completion of the native ordered syntactic model.
     4. LetSeq, through `Morphism.SeqCase.embed_refinement`, once 1 to 3
        hold for LetCase.
     5. Acyclic native SSA regions over LetCase, through the acyclic encoders,
