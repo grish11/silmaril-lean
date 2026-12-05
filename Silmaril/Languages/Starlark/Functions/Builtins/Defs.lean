@@ -12,7 +12,7 @@ public import Silmaril.Languages.Starlark.Functions.Builtins.StringFormat.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringJoin.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringPartition.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringRemoveAffix.Defs
-public import Silmaril.Languages.Starlark.Functions.Builtins.StringRender.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.StringRender.Aggregate.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringReplace.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringSplit.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringSplitLines.Defs
@@ -221,7 +221,7 @@ def unary : Builtin → Lists.Value → Meaning Lists.Value
   | .abs, value => absValue value
   | .any, value => quantify .any true value
   | .all, value => quantify .all false value
-  | .stringRender kind, value => stringRenderAt kind value
+  | .stringRender kind, value => stringRenderInAt kind value
   | .listAppend address, value => appendAt address value
   | .listExtend address, value => extendAt address value
   | .listPop address, value => popListAt address (some value)

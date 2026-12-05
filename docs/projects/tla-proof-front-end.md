@@ -18,9 +18,10 @@ lists the outermost assertions before QED. Each assertion has its own
   Each admitted hypothesis and goal must have constant level and lower in the
   existing core data profile without external primitives. Definitions and
   declarations use the existing resolver and level checks. Module composition,
-  `NEW`, boxed forms, nested `ASSUME … PROVE` hypotheses and general expression
-  labels are outside this profile. `USE` and `HIDE` are admitted in the subset
-  described below.
+  `NEW`, boxed forms and nested `ASSUME … PROVE` hypotheses are outside this
+  profile. `USE`, `HIDE`, labels in operator definitions and single label
+  selections are admitted in the subset described below, as are unnamed
+  `WITNESS` steps with one bounded witness.
   [Semantic coverage baseline](tla-semantic-coverage.md) ·
   [Data lowering](tla-data-elab.md)
 - For expression statements the projection uses the equivalent nullary
@@ -74,6 +75,24 @@ lists the outermost assertions before QED. Each assertion has its own
   Hiding a name that is not usable has no effect. A directive makes known facts
   usable. It adds no premise.
   [TLA+ Version 2, §§7.2.1, 7.5.3](https://lamport.azurewebsites.net/tla/tla2-guide.pdf#page=22)
+- A label `lab(x, y) :: e` can appear in the body of a top-level operator
+  definition `F(p) == …` with an identifier head, including a `LOCAL` one.
+  As in the TLA+2 fine print, its parameters must be distinct and exactly the
+  identifiers bound between the label and its containing label, or the start
+  of the body. The formals of `F` are not label parameters. Labels with the same
+  containing label, or none, must have different names. An expression
+  `F(A)!lab(B, C)` names `e` with `A` for `p` and `B`, `C` for the label's
+  parameters in their written order. It can appear in a definition after `F`,
+  a theorem or assumption, a hypothesis or a step assertion. `lab` must have
+  no containing label, and the numbers of arguments must match. A forward or
+  self selection, a nested label, a hypothesis label such as `T!H`, a label of
+  a constant and a wrong arity are rejected. So are labels in statements, in
+  `LET`, `LAMBDA` or `EXCEPT`, in arguments of action or temporal operators
+  such as prime and `ENABLED`, and in non-identifier definitions. Chained
+  (`F!l1!l2`), positional, structural and argument selectors are outside the
+  profile. A selection is not a fact and cannot be named in `BY`, `USE` or
+  `DEF`.
+  [TLA+ Version 2, §6.1](https://lamport.azurewebsites.net/tla/tla2-guide.pdf#page=12)
 - `OBVIOUS` and every `BY` leaf use the leaf's own facts followed by the
   usable facts it does not cite. `BY ONLY` leaves out the usable facts.
   The leaf's `DEF` names and the usable definitions are unfolded, under
@@ -90,7 +109,8 @@ lists the outermost assertions before QED. Each assertion has its own
   `QED` with a leaf proof. An assertion can itself have a proof block. The
   surface parser allows up to 99 blocks followed by a leaf on a path.
   Assertions use explicit
-  numeric headers such as `<1>a.`. A child block's level must exceed its
+  numeric headers such as `<1>a.`. A block can also contain unnamed `USE`,
+  `HIDE` and `WITNESS` steps. A child block's level must exceed its
   parent's. QED may carry a fresh numeric label or be anonymous.
   Headers and references use canonical decimal spelling and levels below
   SANY's integer limit of `2^31`. Unnamed assertions, non-formula steps,
@@ -180,6 +200,23 @@ formulas from declarations.
   the expanded terms. Only the expanded equality enters `ExactCertificate`,
   so soundness does not depend on the views. They only restrict which facts
   a leaf may use. Usable definitions from `USE … DEF` expand in the same way.
+- **Label selection.** The projection adds, after `F`, a definition
+  `F!lab(p, x, y) == e` that source cannot name, and removes labels from the
+  body of `F`. A selection becomes a call of that definition. The existing
+  resolver resolves its actuals where the selection is written, and the
+  lowerer substitutes them by binding identity with fresh binder slots. A
+  binder in `e` therefore cannot capture a variable of an actual, and an
+  actual that names a caller binder with the name of a formal or label
+  parameter keeps the caller's binder. A selection always expands, even when
+  `F` is hidden. Source definitions inside `e` stay folded unless the leaf
+  can use them. The checker, its matcher and the certificates are unchanged.
+  Soundness does not depend on how a selection is projected: certificates
+  relate the lowered terms, whatever source produced them.
+- **Witness steps.** `ExactCertificate.witness` proves `\E x \in S : P` from
+  a certificate for `e \in S` and one for an instance of `P`, when
+  `instantiatesAt` checks that the instance is `P` with `e` for `x`. The
+  check is proved sound in Lean: the instance evaluates like `P` with `x`
+  bound to the value of `e`. See [WITNESS steps](#witness-steps).
 - **Usable context.** `USE`, `HIDE` and `ONLY` only choose the facts and
   definitions offered to the checks above. Every certificate still names an
   in-scope assumption or hypothesis, a certified step, or a certified earlier
@@ -264,6 +301,33 @@ THEOREM Only == E = 2 BY ONLY A, One
 ====
 ```
 
+In `LabelSelection`, `F(C)!lab(1)` is `1 = C` and certifies from `H`
+without `DEF F`. `Inner` stays unresolved because `Id` inside the selected
+expression is hidden. `Order` passes the actuals in the label's parameter
+order `lab(y, x)`. In `Shadowed`, the caller's `c` is the actual and is not
+replaced by the formal's actual `2`. In `Actual`, the actual `y` is not
+captured by the selected expression's `\E y`, and `Captured` stays unresolved.
+
+```tla
+---- MODULE LabelSelection ----
+CONSTANT C, D
+Id(p) == p
+F(c) == \A x \in {0, 1} : lab(x) :: x = c
+THEOREM Selected == ASSUME H :: 1 = C PROVE F(C)!lab(1) BY Selected!H
+G(c) == \A x \in {0, 1} : lab(x) :: Id(x) = c
+THEOREM Inner == ASSUME H :: 1 = C PROVE G(C)!lab(1) BY Inner!H
+Swap(c) == \A x, y \in {0, 1} : lab(y, x) :: x = c /\ y = D
+THEOREM Order == ASSUME H :: 0 = C /\ 1 = D PROVE Swap(C)!lab(1, 0) BY Order!H
+THEOREM Shadowed == ASSUME H :: \A c \in {0, 1} : c = 2
+  PROVE \A c \in {0, 1} : F(2)!lab(c) BY Shadowed!H
+Ex(a) == \A x \in {0, 1} : lab(x) :: \E y \in D : y = x
+THEOREM Actual == ASSUME H :: \A y \in {0, 1} : \E z \in D : z = y
+  PROVE \A y \in {0, 1} : Ex(C)!lab(y) BY Actual!H
+THEOREM Captured == ASSUME H :: \A y \in {0, 1} : \E z \in D : z = z
+  PROVE \A y \in {0, 1} : Ex(C)!lab(y) BY Captured!H
+====
+```
+
 The soundness theorem covers these exact rules over the landed data
 denotation. General source proof checking, TLAPS correspondence and
 whole-module validity are outside the contract.
@@ -271,6 +335,72 @@ whole-module validity are outside the contract.
 The TLA+ Version 2 guide cited here is dated 11 December 2018, with PDF
 SHA-256 `ace1b572ff0c80965de6db654dae69847ec63debe11c595c428d7367ea194951`.
 [Reference PDF](https://lamport.azurewebsites.net/tla/tla2-guide.pdf)
+
+## WITNESS steps
+
+TLA+2 §7.5.6 lets `WITNESS e \in S` prove a current goal `\E x \in S : P`.
+The domain formula `e \in S` must be easily provable from the usable facts,
+and the instance of `P` at `e` becomes the goal. The profile admits an
+unnamed `<n> WITNESS e \in S` step whose current goal, after label
+rewriting, is written as one bounded `\E` with one identifier. The current
+goal is the theorem's goal or, in a subproof, its assertion.
+[TLA+ Version 2, §7.5.6](https://lamport.azurewebsites.net/tla/tla2-guide.pdf#page=32)
+
+- **Scope.** The projection adds `e \in S` and `LET x == e IN P` as generated
+  expression definitions in the statement's scope. The resolver therefore
+  resolves `e` where the step is written, outside the binder. The bound `x`,
+  a `LET`-local name of `P` and a later definition are not in scope and fail
+  with a resolution diagnostic. The lowerer substitutes `e` by binding
+  identity with fresh binder slots, so a binder in `P` or in an unfolded
+  definition cannot capture a name in `e`. Both formulas must lower at
+  constant level, so a `VARIABLE` witness is rejected.
+- **Domain.** The domain formula is an implicit `OBVIOUS` leaf over the
+  facts and definitions usable at the step. It certifies like any other leaf,
+  for example from a usable module assumption or a hypothesis made usable by
+  `USE`. The folded goal domain and the folded `S` of the step must agree, so
+  a hidden definition such as `Dom == D` must be usable when the step writes
+  `D`. The domain formula then does not become usable. tlapm proves it inside
+  the generated `SUFFICES` proof, which differs from the guide's text.
+- **Instance.** The rest of the block, including its QED, proves the
+  instance. Its leaves use the instance as their goal. Every assertion and QED
+  must still certify.
+- **Rule.** Both checkers combine the domain and instance
+  certificates when the lowered goal is `\E` with slot `s`, domain `S` and
+  body `P`, and the lowered domain formula is `e \in S`. `instantiatesAt s e`
+  first requires `e` to be witness-free. It then compares the instance with `P`
+  and relates their binder slots. Each occurrence of `s` in `P` must be `e`.
+  The fragment is rigid declarations, numerals, Boolean literals, `BOOLEAN`,
+  equality, membership, negation, binary connectives, junction lists, set
+  enumerations and bounded or unbounded `\A`/`\E`. In `e` it has no binders.
+  A failed check leaves the theorem unresolved. The soundness proof shows that
+  the instance evaluates like `P` with `s` bound to the value of `e`, so
+  the domain and the instance give an element of `S` that satisfies `P`.
+- **Limits.** `WITNESS` without `\in`, with `\notin`, with several
+  expressions, on an unbounded or non-existential goal, on a goal named by a
+  definition, a second `WITNESS` on the instance, and a named `WITNESS` step
+  fail with `unsupportedWitness`, or `unsupportedProof` for the named step.
+  A domain that differs from the goal's stays unresolved, where tlapm would
+  require `T \subseteq S`.
+
+In `Witness`, `USE` makes `H` usable for the domain formula `1 \in D`, and
+`K` proves the instance `C = 1`. `Captured` stays unresolved, because `P(1)`
+is `\E y \in D : y = 1`, not the captured reading.
+
+```tla
+---- MODULE Witness ----
+CONSTANT C, D
+P(a) == \E y \in D : y = a
+THEOREM Witness == ASSUME H :: 1 \in D, K :: C = 1 PROVE \E x \in D : C = x
+<1> USE Witness!H
+<1> WITNESS 1 \in D
+<1> QED BY ONLY Witness!K
+THEOREM Captured == ASSUME H :: 1 \in D, K :: \E z \in D : z = z
+  PROVE \E y \in D : P(y)
+<1> USE Captured!H
+<1> WITNESS 1 \in D
+<1> QED BY ONLY Captured!K DEF P
+====
+```
 
 ## Verification
 
@@ -305,6 +435,31 @@ effect from their position, and a usable certified rule is applied unless
 `ONLY` drops it. Forward, private and current steps, the theorem being
 proved, later or `LET`-local definitions and hypotheses outside their proof
 are rejected at the directive.
+The label regression module has 21 theorems. It certifies selections in goals,
+hypotheses, steps and a rule's premise and conclusion. It covers `DEF` of the
+owner and of an inner definition, `USE … DEF` and `HIDE DEF` inside the
+selected expression, an outer label with a nested one, an operator argument,
+parameter order, a shadowing caller binder and the capture pair. Wrong
+actuals, reversed order, hidden inner definitions and the captured reading
+stay unresolved. Other regressions show that labels are transparent in an
+unfolded definition, that labels under different containing labels can share
+a name, and that a labelled domain and a `LOCAL` definition's label can be
+selected. They reject missing, extra, formal, repeated and outer-scope label
+parameters, duplicate labels, wrong arities, actuals that are bound only at
+the label, forward, self, nested, hypothesis and constant selections, labels
+in statements, `LET`, `LAMBDA`, `EXCEPT`, prime, `ENABLED` and infix
+definitions, chained and positional selectors, and selections in `BY` and
+`DEF`.
+The witness regression module has 17 theorems. It certifies a domain formula
+from a hypothesis or a module assumption, a hidden goal domain made usable,
+a hidden witness definition made usable, a step in a subproof, a body with
+its own binder, a binder whose domain mentions `x`, and an instance through
+`DEF P` that does not capture. Missing usable domain facts, an invalid
+witness, a wrong instance, another domain, a hidden goal domain, use of the
+domain formula after the step, the captured reading, a hidden witness
+definition and an extra usable fact stay unresolved. Other regressions
+reject a bound, `LET`-local, later or `VARIABLE` witness and the unsupported
+shapes listed above.
 The same module proves an example of separately supplied Lean evidence.
 [Regressions](../../Silmaril/Logic/Temporal/TLA/ProofFrontEnd/Examples.lean)
 
@@ -343,6 +498,41 @@ accept `USE` of the current step, of the theorem being proved, of `T!H`
 outside its proof, of a formula and in a named step, and SANY accepts
 `USE MODULE M`. TLAPS reports a parse error for `USE MODULE M`. The profile
 rejects all of those forms.
+For the label regression module
+(SHA-256 `d6579859f076f616f052d3d90f2ad086ebe5dcfaa7169569ff68982f112f97a5`,
+the text of `labelSelection` in the regressions with a final newline), SANY
+v1.7.4 accepts the source. The same TLAPS proves every leaf of the 14
+theorems this profile certifies, including `Selected` without `DEF F`. It
+fails on the 7 leaves the profile leaves unresolved: `WrongActual`, `Inner`, `Reversed`, `ShadowedWrong`,
+`Captured`, `ArgumentHidden` and the QED of `UsableHidden`. In tlapm, label
+selections are always expanded while the definitions inside them keep their
+usability. SANY accepts the transparency module with the shared inner name,
+the labelled domain and the `LOCAL` definition, and TLAPS proves its four
+theorems, which the profile certifies. SANY rejects missing, extra, formal,
+repeated and outer-scope label parameters, duplicate sibling labels, wrong
+label and operator arities, forward and self selections, a nested label named
+without its containing label, a label in a `LET` definition, labels in
+`EXCEPT`, a selection from a constant and `DEF F!lab`. It accepts labels under
+prime, `ENABLED`, `LAMBDA` and in a `LET` body, labels in theorem statements
+and infix definitions, `T!H` as an expression, chained and positional selectors
+and selections in `BY`. The profile rejects all of those forms.
+For the witness regression module (SHA-256
+`6e9a7cc496cddbe10e2e6b0904f97e5ef8bfe08dd8971a4a786095bd466dbc4c`, the
+text of `witnessSteps` in the regressions with a final newline), SANY v1.7.4
+accepts the source. The same TLAPS proves the 8 theorems this profile
+certifies. It fails on 7 of the 9 the profile leaves unresolved: `Invalid`,
+`WrongInstance`, `OtherDomain`, `HiddenDomain`, `DomainFact`, `Captured` and
+`HiddenWitness`. For `OtherDomain` and `HiddenDomain` it fails on the
+generated `E \subseteq D` and `D \subseteq Dom`. In `Invalid`, it proves
+`2 \in D` inside the generated `SUFFICES` proof, where the goal `C = 2` and
+`C = 1` are contradictory, and fails on QED. It proves `NoDomain`, because
+tlapm uses the theorem's hypotheses by default, and `ExtraFact`, which
+combines two usable facts. See `Witness` in `Proof.Simplify` at the pinned
+commit. The rejection regressions use `CONSTANT C, D` and `VARIABLE v`. SANY
+rejects the bound, `LET`-local and later witnesses. It accepts the others.
+TLAPS proves the `VARIABLE`, unbounded, two-name, second `WITNESS` and named
+step forms. It fails on `WITNESS 1`, `\notin`, a universal goal and a goal
+named by a hidden definition. The profile rejects all of those forms.
 The
 `tla2tools.jar` SHA-256 is
 `936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88`.

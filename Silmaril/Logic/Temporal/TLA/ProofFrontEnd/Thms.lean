@@ -13,7 +13,10 @@ certificate holds expanded-term equalities only, so a leaf's `DEF` list and
 its folded views restrict which certificates are built but are not premises
 of this theorem. `USE` and `HIDE` only choose which known facts and definitions
 a leaf may use. The certificate still names an in-scope module assumption, local
-hypothesis, certified step or certified earlier theorem. -/
+hypothesis, certified step or certified earlier theorem. A label selection is
+projected to a call of a generated definition before lowering, so it only
+changes which terms are compared. A `WITNESS` certificate combines certificates
+for the domain formula and the instance with the checked `instantiatesAt` rule. -/
 public theorem ExactCertificate.sound {V : Type u} {obligation : Obligation}
     (certificate : ExactCertificate obligation) (model : Interpretation V) :
     obligation.Valid model :=

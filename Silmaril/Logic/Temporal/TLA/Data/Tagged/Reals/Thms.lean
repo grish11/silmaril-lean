@@ -72,6 +72,130 @@ theorem div_bad_right {x y : Value.{u}} (h : y.asReal = none) :
     div policy x y = policy .div [x, y] := by
   cases hx : x.asReal <;> simp [div, hx, h]
 
+/-! ### Ordered-field operations on reals
+
+Each operation computes in Mathlib's `ℝ` on two real operands, whether they
+are integral, non-integral or mixed. -/
+
+@[simp] theorem realAdd_real (a b : ℝ) : realAdd policy (real a) (real b) = real (a + b) := by
+  simp [realAdd]
+
+@[simp] theorem realSub_real (a b : ℝ) : realSub policy (real a) (real b) = real (a - b) := by
+  simp [realSub]
+
+@[simp] theorem realMul_real (a b : ℝ) : realMul policy (real a) (real b) = real (a * b) := by
+  simp [realMul]
+
+@[simp] theorem realNeg_real (a : ℝ) : realNeg policy (real a) = real (-a) := by
+  simp [realNeg]
+
+@[simp] theorem realLe_real (a b : ℝ) : realLe policy (real a) (real b) = ofProp (a ≤ b) := by
+  simp [realLe]
+
+@[simp] theorem realLt_real (a b : ℝ) : realLt policy (real a) (real b) = ofProp (a < b) :=
+  RealProofs.realLt_real policy a b
+
+/-- A mixed sum: the integer operand is the real `n`. -/
+theorem realAdd_real_integer (a : ℝ) (n : ℤ) :
+    realAdd policy (real a) (integer n) = real (a + n) := by
+  rw [← real_intCast, realAdd_real]
+
+theorem realMul_integer_real (n : ℤ) (a : ℝ) :
+    realMul policy (integer n) (real a) = real (n * a) := by
+  rw [← real_intCast, realMul_real]
+
+/-- A mixed comparison: the integer operand is the real `n`. -/
+theorem realLt_integer_real (n : ℤ) (a : ℝ) :
+    realLt policy (integer n) (real a) = ofProp ((n : ℝ) < a) := by
+  rw [← real_intCast, realLt_real]
+
+theorem realLe_real_integer (a : ℝ) (n : ℤ) :
+    realLe policy (real a) (integer n) = ofProp (a ≤ n) := by
+  rw [← real_intCast, realLe_real]
+
+/-! ### Integer conservativity
+
+The real operations return the integer operations' results whenever the
+operands are not two reals with a non-integral one. This covers two tagged
+integers, where both compute the same integer or truth value, and every
+operand pair with a non-real member, where both take the same policy branch. -/
+
+theorem realAdd_eq_add {x y : Value.{u}}
+    (h : ∀ a b, x.asReal = some a → y.asReal = some b → x.asInt.isSome ∧ y.asInt.isSome) :
+    realAdd policy x y = add policy x y := RealProofs.realAdd_eq_add policy h
+
+theorem realSub_eq_sub {x y : Value.{u}}
+    (h : ∀ a b, x.asReal = some a → y.asReal = some b → x.asInt.isSome ∧ y.asInt.isSome) :
+    realSub policy x y = sub policy x y := RealProofs.realSub_eq_sub policy h
+
+theorem realMul_eq_mul {x y : Value.{u}}
+    (h : ∀ a b, x.asReal = some a → y.asReal = some b → x.asInt.isSome ∧ y.asInt.isSome) :
+    realMul policy x y = mul policy x y := RealProofs.realMul_eq_mul policy h
+
+theorem realLe_eq_le {x y : Value.{u}}
+    (h : ∀ a b, x.asReal = some a → y.asReal = some b → x.asInt.isSome ∧ y.asInt.isSome) :
+    realLe policy x y = le policy x y := RealProofs.realLe_eq_le policy h
+
+theorem realLt_eq_lt {x y : Value.{u}}
+    (h : ∀ a b, x.asReal = some a → y.asReal = some b → x.asInt.isSome ∧ y.asInt.isSome) :
+    realLt policy x y = lt policy x y := RealProofs.realLt_eq_lt policy h
+
+theorem realNeg_eq_intNeg {x : Value.{u}} (h : ∀ a, x.asReal = some a → x.asInt.isSome) :
+    realNeg policy x = intNeg policy x := RealProofs.realNeg_eq_intNeg policy h
+
+@[simp] theorem realAdd_integer (a b : ℤ) :
+    realAdd policy (integer a) (integer b) = integer (a + b) := by
+  rw [realAdd_eq_add policy (by simp), add_integer]
+
+@[simp] theorem realSub_integer (a b : ℤ) :
+    realSub policy (integer a) (integer b) = integer (a - b) := by
+  rw [realSub_eq_sub policy (by simp), sub_integer]
+
+@[simp] theorem realMul_integer (a b : ℤ) :
+    realMul policy (integer a) (integer b) = integer (a * b) := by
+  rw [realMul_eq_mul policy (by simp), mul_integer]
+
+@[simp] theorem realNeg_integer (a : ℤ) : realNeg policy (integer a) = integer (-a) := by
+  rw [realNeg_eq_intNeg policy (by simp), intNeg_integer]
+
+@[simp] theorem realLe_integer (a b : ℤ) :
+    realLe policy (integer a) (integer b) = ofProp (a ≤ b) := by
+  rw [realLe_eq_le policy (by simp), le_integer]
+
+@[simp] theorem realLt_integer (a b : ℤ) :
+    realLt policy (integer a) (integer b) = ofProp (a < b) := by
+  rw [← real_intCast, ← real_intCast, realLt_real, Int.cast_lt]
+
+/-! ### Fixed policy on non-real operands -/
+
+theorem realAdd_bad_left {x y : Value.{u}} (h : x.asReal = none) :
+    realAdd policy x y = policy .add [x, y] := by
+  simp [realAdd, h]
+
+theorem realAdd_bad_right {x y : Value.{u}} (h : y.asReal = none) :
+    realAdd policy x y = policy .add [x, y] := by
+  cases hx : x.asReal <;> simp [realAdd, hx, h]
+
+theorem realSub_bad_left {x y : Value.{u}} (h : x.asReal = none) :
+    realSub policy x y = policy .sub [x, y] := by
+  simp [realSub, h]
+
+theorem realMul_bad_right {x y : Value.{u}} (h : y.asReal = none) :
+    realMul policy x y = policy .mul [x, y] := by
+  cases hx : x.asReal <;> simp [realMul, hx, h]
+
+theorem realNeg_bad {x : Value.{u}} (h : x.asReal = none) :
+    realNeg policy x = policy .intNeg [x] := by
+  simp [realNeg, h]
+
+/-- The reference `a = b → TRUE` arm of `\leq`, for every value. -/
+@[simp] theorem realLe_self (x : Value.{u}) : realLe policy x x = boolean true :=
+  RealProofs.realLe_self policy x
+
+theorem realLe_bad_left {x y : Value.{u}} (h : x.asReal = none) (hne : x ≠ y) :
+    realLe policy x y = policy .le [x, y] := by
+  simp [realLe, h, hne]
+
 end Value
 
 theorem SetData.mem_reals {x : Value.{u}} : reals.mem x ↔ ∃ r : ℝ, Value.real r = x := by

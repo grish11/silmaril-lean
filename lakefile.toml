@@ -125,13 +125,13 @@ globs = [
   "Silmaril.Wasm.Scalar.+", "Silmaril.Wasm.SingleThreaded.+", "Silmaril.Wasm.Spec.+",
   "Silmaril.Wasm.Text.+", "Silmaril.Wasm.Tools.+", "Silmaril.Wasm.TypeUse", "Silmaril.Wasm.Types",
   "Silmaril.Wasm.V1.+", "Silmaril.Wasm.V2.+", "Silmaril.Wasm.Validation.+",
-  "Silmaril.Wasm.Verify.+", "Silmaril.Wasm.Wac.+", "Silmaril.Wasm.Wat.*", "Silmaril.WasmSpec.+",
+  "Silmaril.Wasm.Verify.+", "Silmaril.Wasm.Wac.+", "Silmaril.Wasm.Wat.*", "Silmaril.Wasm.Wax.+", "Silmaril.WasmSpec.+",
   "Silmaril.X86.+",
   "Silmaril.Proofs.Parse.+", "Silmaril.Proofs.Wasm.Component.+",
   "Silmaril.Proofs.Wasm.Instantiation.+", "Silmaril.Proofs.Wasm.Jco.+",
   "Silmaril.Proofs.Wasm.JcoTool.+", "Silmaril.Proofs.Wasm.LimeCompile.+",
   "Silmaril.Proofs.Wasm.Models.+", "Silmaril.Proofs.Wasm.Perf.+",
-  "Silmaril.Proofs.Wasm.Resource.+", "Silmaril.Proofs.Wasm.V1.+", "Silmaril.Proofs.Wasm.Validation.+", "Silmaril.Proofs.Wasm.Wac.+", "Silmaril.Proofs.Wasm.Wit.+",
+  "Silmaril.Proofs.Wasm.Resource.+", "Silmaril.Proofs.Wasm.V1.+", "Silmaril.Proofs.Wasm.Validation.+", "Silmaril.Proofs.Wasm.Wac.+", "Silmaril.Proofs.Wasm.Wax.+", "Silmaril.Proofs.Wasm.Wit.+",
   "Silmaril.Raw.Wasm.Component.+", "Silmaril.Raw.Wasm.Tools.+", "Silmaril.Raw.Wasm.Versions.+",
   "Silmaril.Raw.Wasm.Wit.+", "Silmaril.Raw.Wasm.Logic.+", "Silmaril.Wasm.Atlas.+", "Silmaril.Wasm.Category.+",
   "Silmaril.Wasm.InstObs.+", "Silmaril.Wasm.Instantiation.+", "Silmaril.Wasm.Jco.+",
@@ -191,7 +191,9 @@ globs = [
   "Silmaril.Proofs.Compiler.+", "Silmaril.Raw.Cerberus.+", "Silmaril.Raw.Compiler.+",
   # Servers as specifications: traces, the server institution and its instances
   # (docs/projects/http-servers.md).
-  "Silmaril.Servers.+", "Silmaril.Proofs.Servers.+"
+  "Silmaril.Servers.+", "Silmaril.Proofs.Servers.+",
+  # Full Wax lowering and target integration (docs/projects/wasm-wax-full-lowering.md).
+  "Silmaril.Wasm.Wax.Full.Compile.+", "Silmaril.Proofs.Wasm.Wax.Full.Compile.+"
 ]
 
 # The SpecTec trees. Their reading modules (`spectec_import`, `spectec_check_stream`,
@@ -1007,6 +1009,11 @@ root = "MetadataTests"
 name = "arrow_ipc_zstd_resource"
 srcDir = "tools/arrow-ipc-zstd"
 root = "ArrowIpcZstdRead"
+
+[[lean_exe]]
+name = "wax-lean"
+srcDir = "tools/wax"
+root = "WaxLean"
 
 [[lean_exe]]
 name = "messagepack-timestamp-regression"

@@ -100,6 +100,13 @@ For a sequence of assertions, the final leaf is the proof of QED. -/
 inductive FormulaProof where
   | leaf (status : Unresolved) (usable : Usable) (views : LeafViews)
   | step (name : StepName) (goal : Proposition) (proof rest : FormulaProof)
+  /-- `WITNESS e \in S` on the current goal `\E x \in S : P`. `domain` is the
+  implicit `OBVIOUS` proof of `membership`, which is `e \in S`, from the usable
+  facts. `shape` holds the folded current goal and membership, which must have
+  the same domain. The rest of the block proves `instantiated`, the instance of
+  `P` at `e`. -/
+  | witness (membership : Proposition) (domain : FormulaProof) (shape : LeafViews)
+      (instantiated : Proposition) (rest : FormulaProof)
 
 structure FormulaStep where
   label : Surface.Ident
@@ -108,16 +115,17 @@ structure FormulaStep where
 
 def FormulaProof.conclusion : FormulaProof → Unresolved
   | .leaf status _ _ => status
-  | .step _ _ _ rest => rest.conclusion
+  | .step _ _ _ rest | .witness _ _ _ _ rest => rest.conclusion
 
 /-- What the flat proof leaf or the QED leaf may use. -/
 def FormulaProof.usable : FormulaProof → Usable
   | .leaf _ usable _ => usable
-  | .step _ _ _ rest => rest.usable
+  | .step _ _ _ rest | .witness _ _ _ _ rest => rest.usable
 
 def FormulaProof.steps : FormulaProof → List FormulaStep
   | .leaf .. => []
   | .step name goal proof rest => ⟨name.label, goal, proof⟩ :: rest.steps
+  | .witness _ _ _ _ rest => rest.steps
 
 /-- The flat proof leaf or the QED leaf of this assertion. -/
 def FormulaStep.sourceProof (step : FormulaStep) : Unresolved :=
@@ -192,6 +200,107 @@ structure SuppliedEvidence {V : Type u} (obligation : Obligation)
     (model : Interpretation V) : Prop where
   valid : obligation.Valid model
 
+/-! ### Witness instantiation
+
+`WITNESS e \in S` (TLA+2 §7.5.6) replaces a goal `\E x \in S : P` with the
+instance of `P` at `e`. The instance is lowered separately, so its binder slots
+need not be the goal's. `instantiatesAt` checks that the instance
+evaluates like the body with the goal's slot set to the value of `e`. It covers
+a small fragment, and `e` must be witness-free. -/
+
+/-- Both junctions are conjunctions or both are disjunctions. -/
+@[expose] def sameJunction : Surface.Junction → Surface.Junction → Bool
+  | .conjunction, .conjunction | .disjunction, .disjunction => true
+  | _, _ => false
+
+/-- Both quantifiers are existential or both are universal. -/
+@[expose] def sameQuantifier : Surface.Quantifier → Surface.Quantifier → Bool
+  | .exists, .exists | .forall, .forall => true
+  | _, _ => false
+
+mutual
+/-- The same witness-free term built from rigid declarations, numerals,
+Booleans, `BOOLEAN`, equality, membership, negation, binary connectives,
+junction lists and set enumerations. -/
+@[expose] def closedMatch {signature : DataElab.ExternalSignature} :
+    (left right : Term signature) → Bool
+  | .rigid x, .rigid y => decide (x = y)
+  | .numeral x, .numeral y => decide (x = y)
+  | .boolean x, .boolean y => x == y
+  | .booleanSet, .booleanSet => true
+  | .eq n l r, .eq m l' r' => n == m && closedMatch l l' && closedMatch r r'
+  | .mem n l r, .mem m l' r' => n == m && closedMatch l l' && closedMatch r r'
+  | .not x, .not y => closedMatch x y
+  | .logic op l r, .logic op' l' r' => decide (op = op') && closedMatch l l' && closedMatch r r'
+  | .junction kind xs, .junction kind' ys => sameJunction kind kind' && closedMatchList xs ys
+  | .enum xs, .enum ys => closedMatchList xs ys
+  | _, _ => false
+
+@[expose] def closedMatchList {signature : DataElab.ExternalSignature} :
+    (left right : List (Term signature)) → Bool
+  | [], [] => true
+  | x :: xs, y :: ys => closedMatch x y && closedMatchList xs ys
+  | _, _ => false
+end
+
+mutual
+/-- `instantiated` is `body` with `element` for the witness `slot`. `pairs` relates
+the instance's binder slots to the body's, newest first. A body binder cannot
+reuse `slot`, and each occurrence of `slot` must be `element` itself. The
+fragment is that of `closedMatch` with witnesses and bounded or unbounded
+`\A`/`\E`. -/
+@[expose] def instantiates {signature : DataElab.ExternalSignature} (slot : Nat)
+    (element : Term signature) (pairs : List (Nat × Nat))
+    (instantiated body : Term signature) : Bool :=
+  match body, instantiated with
+  | .witness b, inst =>
+    if b = slot then closedMatch inst element
+    else match inst with
+      | .witness a => (pairs.find? (·.2 == b)).any (·.1 == a)
+      | _ => false
+  | .rigid y, .rigid x => decide (x = y)
+  | .numeral y, .numeral x => decide (x = y)
+  | .boolean y, .boolean x => x == y
+  | .booleanSet, .booleanSet => true
+  | .eq m l' r', .eq n l r =>
+    n == m && instantiates slot element pairs l l' && instantiates slot element pairs r r'
+  | .mem m l' r', .mem n l r =>
+    n == m && instantiates slot element pairs l l' && instantiates slot element pairs r r'
+  | .not y, .not x => instantiates slot element pairs x y
+  | .logic op' l' r', .logic op l r =>
+    decide (op = op') && instantiates slot element pairs l l' &&
+      instantiates slot element pairs r r'
+  | .junction kind' ys, .junction kind xs =>
+    sameJunction kind kind' && instantiatesList slot element pairs xs ys
+  | .enum ys, .enum xs => instantiatesList slot element pairs xs ys
+  | .quant kind' b bound' body', .quant kind a bound inner =>
+    sameQuantifier kind kind' && b != slot &&
+      instantiatesBound slot element pairs bound bound' &&
+      instantiates slot element
+        ((a, b) :: pairs.filter (fun pair => pair.1 != a && pair.2 != b)) inner body'
+  | _, _ => false
+
+@[expose] def instantiatesList {signature : DataElab.ExternalSignature} (slot : Nat)
+    (element : Term signature) (pairs : List (Nat × Nat)) :
+    (instances bodies : List (Term signature)) → Bool
+  | [], [] => true
+  | x :: xs, y :: ys =>
+    instantiates slot element pairs x y && instantiatesList slot element pairs xs ys
+  | _, _ => false
+
+@[expose] def instantiatesBound {signature : DataElab.ExternalSignature} (slot : Nat)
+    (element : Term signature) (pairs : List (Nat × Nat)) :
+    (instantiated body : Option (Term signature)) → Bool
+  | none, none => true
+  | some x, some y => instantiates slot element pairs x y
+  | _, _ => false
+end
+
+/-- `instantiated` is `body` with the witness-free `element` for `slot`. -/
+@[expose] def instantiatesAt {signature : DataElab.ExternalSignature} (slot : Nat)
+    (element instantiated body : Term signature) : Bool :=
+  closedMatch element element && instantiates slot element [] instantiated body
+
 /-- Exact reuse of in-scope facts and independently certified theorems. -/
 inductive ExactCertificate : Obligation → Type where
   | assumption {obligation : Obligation} (premise : Assumption)
@@ -213,6 +322,17 @@ inductive ExactCertificate : Obligation → Type where
   | step {obligation : Obligation} (goal : Proposition)
       (certificate : ExactCertificate (obligation.withGoal goal))
       (termEq : goal.term = obligation.goal.term) : ExactCertificate obligation
+  /-- `WITNESS e \in S` for the goal `\E x \in S : P`: certificates for the
+  domain formula `e \in S` and for the instance of `P` at `e`, in the same
+  context. -/
+  | witness {obligation : Obligation} (membership instantiated : Proposition)
+      (domainCertificate : ExactCertificate (obligation.withGoal membership))
+      (instanceCertificate : ExactCertificate (obligation.withGoal instantiated))
+      (slot : Nat) (element domain body : Term noPrimitives)
+      (goalEq : obligation.goal.term = .quant .exists slot (some domain) body)
+      (membershipEq : membership.term = .mem false element domain)
+      (instantiates : instantiatesAt slot element instantiated.term body = true) :
+      ExactCertificate obligation
 
 inductive Diagnostic where
   | parse (error : Surface.Parser.Diagnostic)
@@ -230,6 +350,24 @@ inductive Diagnostic where
   /-- `DEF` must name a source operator definition declared before the citing theorem. -/
   | definitionNotInScope (unit : Nat) (name : Surface.Ident)
   | stepNotInScope (unit level : Nat) (label : Surface.Ident)
+  /-- A label outside the body of a top-level identifier operator definition, or
+  inside `LET`, `LAMBDA`, `EXCEPT` or an argument of an action or temporal operator. -/
+  | unsupportedLabel (unit : Nat) (label : Surface.Ident)
+  /-- A label's parameters must be distinct and be exactly the identifiers bound
+  between it and its containing label, or the start of the definition body. -/
+  | labelParameters (unit : Nat) (label : Surface.Ident)
+  /-- Labels with the same containing label, or none, need different names. -/
+  | duplicateLabel (unit : Nat) (label : Surface.Ident)
+  /-- `F!lab` must name a label without a containing label in the definition of
+  an operator `F` declared earlier at the top level. -/
+  | labelNotInScope (unit : Nat) (owner label : Surface.Ident)
+  /-- `F(a, …)!lab(b, …)` must give `F` and `lab` their numbers of parameters. -/
+  | selectionArity (unit : Nat) (owner label : Surface.Ident)
+  /-- Chained, positional, structural and argument selectors. -/
+  | unsupportedSelector (unit : Nat)
+  /-- An unnamed `WITNESS e \in S` for a current goal written `\E x \in S : P`,
+  with one bound identifier, is the only admitted `WITNESS` step. -/
+  | unsupportedWitness (unit : Nat)
   | resolution (error : Resolution.Diagnostic)
   | levels (error : Levels.Diagnostic)
   | missingLevel (site : Site)
@@ -250,6 +388,9 @@ private inductive ProofPlan where
   | step (name : StepName) (goal : Nat) (proof rest : ProofPlan)
   /-- An unnamed `USE` or `HIDE` step. It affects the rest of its block. -/
   | directive (value : Directive) (rest : ProofPlan)
+  /-- An unnamed `WITNESS e \in S` step with the projected units of `e \in S`
+  and of the instantiated goal, which the rest of the block proves. -/
+  | witness (membership instantiated : Nat) (rest : ProofPlan)
 
 private structure StatementPlan where
   unit : Nat
@@ -262,33 +403,212 @@ private structure StatementPlan where
 private def expressionUnit (index : Nat) (name : Option Ident) (body : Expr) : ModuleUnit :=
   .definition (.operator .ordinary (.ident (name.getD s!"proof:{index}") []) body)
 
+/-! ### Labelled subexpressions
+
+TLA+2 §6.1: `F(A)!lab(B)` names the expression labelled `lab(x) :: e` in the
+definition of `F(p)`, with `A` substituted for `p` and `B` for `x`. The
+projection adds, after `F`, a generated definition `F!lab(p, x) == e`, whose
+name contains `!` and so cannot be written in source. A selection becomes a
+call of that definition. The resolver then resolves the actuals in the
+caller's scope, and the lowerer substitutes them by binding identity. Labels
+are otherwise transparent, so they are removed from the body of `F`. -/
+
+/-- An outermost label of a top-level operator definition. -/
+private structure LabelDef where
+  owner : Ident
+  name : Ident
+  ownerArity : Nat
+  parameters : List Ident
+
+private def LabelDef.generated (label : LabelDef) : Ident := s!"{label.owner}!{label.name}"
+
+/-- Where a label may appear. `bound` lists the identifiers bound since the
+containing label, or since the start of the definition body. -/
+private structure LabelPosition where
+  admitted : Bool
+  outermost : Bool := true
+  bound : List Ident := []
+
+/-- The names of the labels with the current containing label, and the
+outermost labels found so far, newest first, with their parameters and bodies. -/
+private abbrev LabelM := StateT (List Ident × List (Ident × List Ident × Expr)) (Except Diagnostic)
+
+private instance : Inhabited (LabelM Expr) := ⟨pure .oldValue⟩
+
+private def boundNames : BoundNames → List Ident
+  | .names names | .tuple names => names
+
+private def patternNames : BoundPattern → List Ident
+  | .ident name => [name]
+  | .tuple names => names
+
+/-- Remove labels and rewrite selections. A label is admitted only where
+`position.admitted` holds; arguments of action and temporal operators, `LET`,
+`LAMBDA` and `EXCEPT` updates turn it off. -/
+private partial def rewriteLabels (unit : Nat) (labels : List LabelDef)
+    (position : LabelPosition) (expr : Expr) : LabelM Expr := do
+  let go := rewriteLabels unit labels position
+  let closed := rewriteLabels unit labels { position with admitted := false }
+  let under (names : List Ident) :=
+    rewriteLabels unit labels { position with bound := position.bound ++ names }
+  let arg : OpArg → LabelM OpArg
+    | .expr value => return .expr (← go value)
+    | .lambda parameters body => return .lambda parameters (← closed body)
+    | .symbolic op => return .symbolic op
+  let bounds (groups : List Bound) : LabelM (List Bound) :=
+    groups.mapM fun group => return { group with domain := ← go group.domain }
+  let definition : Definition → LabelM Definition
+    | .operator visibility head body => return .operator visibility head (← closed body)
+    | .function visibility name groups body => do
+      let groups ← groups.mapM fun group => return { group with domain := ← closed group.domain }
+      return .function visibility name groups (← closed body)
+    | other => return other
+  match expr with
+  | .ref (.operator name) args selectors => do
+    let args ← args.mapM arg
+    match name, selectors with
+    | _, [] => return .ref (.operator name) args []
+    | .ident owner, [.named (.ident label) labelArgs] =>
+      let some selected := labels.find? (fun l => l.owner == owner && l.name == label)
+        | throw (.labelNotInScope unit owner label)
+      unless args.length == selected.ownerArity &&
+          labelArgs.length == selected.parameters.length do
+        throw (.selectionArity unit owner label)
+      return .ref (.operator (.ident selected.generated)) (args ++ (← labelArgs.mapM arg)) []
+    | _, _ => throw (.unsupportedSelector unit)
+  | .ref .. | .literal _ | .oldValue => return expr
+  | .prefix op value =>
+    match op with
+    | .enabled | .unchanged | .always | .eventually => return .prefix op (← closed value)
+    | _ => return .prefix op (← go value)
+  | .infix op left right =>
+    match op with
+    | .compose | .leadsTo | .guarantees => return .infix op (← closed left) (← closed right)
+    | .symbol _ => return .infix op (← go left) (← go right)
+  | .postfix op value =>
+    match op with
+    | .prime => return .postfix op (← closed value)
+    | .symbol _ => return .postfix op (← go value)
+  | .cartesian factors => return .cartesian (← factors.mapM go)
+  | .junction kind items => return .junction kind (← items.mapM go)
+  | .ifThenElse condition yes no => return .ifThenElse (← go condition) (← go yes) (← go no)
+  | .cases arms other =>
+    return .cases (← arms.mapM fun arm => return ⟨← go arm.condition, ← go arm.result⟩)
+      (← other.mapM go)
+  | .letIn declarations body =>
+    let declarations ← declarations.mapM fun
+      | .definition value => return .definition (← definition value)
+      | other => return other
+    return .letIn declarations (← closed body)
+  | .rigidQuant quantifier (.unbounded names) body =>
+    return .rigidQuant quantifier (.unbounded names) (← under names body)
+  | .rigidQuant quantifier (.bounded groups) body =>
+    return .rigidQuant quantifier (.bounded (← bounds groups))
+      (← under (groups.flatMap (boundNames ·.names)) body)
+  | .temporalQuant quantifier names body => return .temporalQuant quantifier names (← closed body)
+  | .choose pattern domain predicate =>
+    return .choose pattern (← domain.mapM go) (← under (patternNames pattern) predicate)
+  | .setFilter pattern domain predicate =>
+    return .setFilter pattern (← go domain) (← under (patternNames pattern) predicate)
+  | .setMap body groups =>
+    return .setMap (← under (groups.flatMap (boundNames ·.names)) body) (← bounds groups)
+  | .function groups body =>
+    return .function (← bounds groups) (← under (groups.flatMap (boundNames ·.names)) body)
+  | .setEnum items => return .setEnum (← items.mapM go)
+  | .tuple items => return .tuple (← items.mapM go)
+  | .functionSet domain range => return .functionSet (← go domain) (← go range)
+  | .index fn args => return .index (← go fn) (← args.mapM go)
+  | .record fields => return .record (← fields.mapM fun field => return { field with value := ← go field.value })
+  | .recordSet fields =>
+    return .recordSet (← fields.mapM fun field => return { field with value := ← go field.value })
+  | .field record name => return .field (← go record) name
+  | .except base updates =>
+    let updates ← updates.mapM fun update => do
+      let path ← update.path.mapM fun
+        | .index args => return .index (← args.mapM closed)
+        | component => return component
+      return ⟨path, ← closed update.value⟩
+    return .except (← go base) updates
+  | .action kind body subscript => return .action kind (← closed body) (← closed subscript)
+  | .fairness kind subscript action => return .fairness kind (← closed subscript) (← closed action)
+  | .labeled ⟨label, parameters⟩ body => do
+    unless position.admitted do throw (.unsupportedLabel unit label)
+    -- TLA+2 §6.1 fine print: distinct parameters, exactly the bound identifiers
+    -- introduced since the containing label.
+    unless parameters.Nodup && parameters.all position.bound.contains &&
+        position.bound.all parameters.contains do
+      throw (.labelParameters unit label)
+    let (siblings, found) ← get
+    if siblings.contains label then throw (.duplicateLabel unit label)
+    set (([] : List Ident), found)
+    let body ← rewriteLabels unit labels { admitted := true, outermost := false } body
+    let (_, found) ← get
+    set (label :: siblings, if position.outermost then (label, parameters, body) :: found else found)
+    return body
+
+/-- Rewrite the selections in a statement or step expression. Labels in
+statements are outside the profile. -/
+private def rewriteStatement (unit : Nat) (labels : List LabelDef) (expr : Expr) :
+    Except Diagnostic Expr :=
+  (rewriteLabels unit labels { admitted := false } expr).run' ([], [])
+
+/-- The goal after `WITNESS e \in S` on the goal `\E x \in S : P`, as
+`LET x == e IN P`. The resolver resolves `e` in the scope of the goal, outside
+the binder, and the lowerer substitutes it by binding identity, so a binder in
+`P` cannot capture a name in `e`. Returns `e \in S` and the instance. Only a
+goal written as one bounded `\E` with one identifier is admitted. -/
+private def witnessGoal (unit : Nat) (goal : Expr) : List Expr →
+    Except Diagnostic (Expr × Expr)
+  | [membership@(.infix (.symbol "\\in") element _)] =>
+    match goal with
+    | .rigidQuant .exists (.bounded [⟨.names [name], _⟩]) body =>
+      return (membership,
+        .letIn [.definition (.operator .ordinary (.ident name []) element)] body)
+    | _ => throw (.unsupportedWitness unit)
+  | _ => throw (.unsupportedWitness unit)
+
 mutual
-private def projectProof (unit : Nat) (prefixUnits : Array ModuleUnit) (proof : Option Proof) :
+private def projectProof (rewrite : Expr → Except Diagnostic Expr) (unit : Nat)
+    (goal : Expr) (prefixUnits : Array ModuleUnit) (proof : Option Proof) :
     Except Diagnostic (Array ModuleUnit × ProofPlan) := do
   let some (.steps steps qedLabel qed) := proof | return (prefixUnits, .leaf proof)
   let some { label := ⟨.explicit level, _⟩, .. } := steps.head?
     | throw (.unsupportedProof unit)
   -- SANY reads proof levels as signed Java integers.
   unless level < 2 ^ 31 do throw (.unsupportedProof unit)
-  projectSteps unit level qedLabel qed [] prefixUnits steps
+  projectSteps rewrite unit level qedLabel qed goal [] prefixUnits steps
 termination_by sizeOf proof
 
-private def projectSteps (unit level : Nat) (qedLabel : StepLabel) (qed : Option Proof)
+/-- `goal` is the current goal of the block, after label rewriting. -/
+private def projectSteps (rewrite : Expr → Except Diagnostic Expr) (unit level : Nat)
+    (qedLabel : StepLabel) (qed : Option Proof) (goal : Expr)
     (labels : List Ident) (projected : Array ModuleUnit) (steps : List ProofStep) :
     Except Diagnostic (Array ModuleUnit × ProofPlan) := do
   match steps with
-  | ⟨⟨.explicit stepLevel, some label⟩, .assert (.expr goal) proof⟩ :: rest =>
+  | ⟨⟨.explicit stepLevel, some label⟩, .assert (.expr asserted) proof⟩ :: rest =>
     unless stepLevel == level do throw (.unsupportedProof unit)
     if labels.contains label then
       throw (.duplicateStepLabel unit level label)
     let index := projected.size
-    let (withProof, plan) ← projectProof unit (projected.push (expressionUnit index none goal)) proof
-    let (withRest, tail) ← projectSteps unit level qedLabel qed (label :: labels) withProof rest
+    let asserted ← rewrite asserted
+    let (withProof, plan) ←
+      projectProof rewrite unit asserted (projected.push (expressionUnit index none asserted)) proof
+    let (withRest, tail) ←
+      projectSteps rewrite unit level qedLabel qed goal (label :: labels) withProof rest
     return (withRest, .step ⟨level, label⟩ index plan tail)
   | ⟨⟨.explicit stepLevel, none⟩, .directive directive⟩ :: rest =>
     unless stepLevel == level do throw (.unsupportedProof unit)
-    let (withRest, tail) ← projectSteps unit level qedLabel qed labels projected rest
+    let (withRest, tail) ← projectSteps rewrite unit level qedLabel qed goal labels projected rest
     return (withRest, .directive directive tail)
+  | ⟨⟨.explicit stepLevel, none⟩, .witness values⟩ :: rest =>
+    unless stepLevel == level do throw (.unsupportedProof unit)
+    let (membership, instantiated) ← witnessGoal unit goal (← values.mapM rewrite)
+    let index := projected.size
+    let withUnits := (projected.push (expressionUnit index none membership)).push
+      (expressionUnit (index + 1) none instantiated)
+    let (withRest, tail) ←
+      projectSteps rewrite unit level qedLabel qed instantiated labels withUnits rest
+    return (withRest, .witness index (index + 1) tail)
   | [] =>
     match qedLabel with
     | ⟨.explicit qedLevel, name⟩ =>
@@ -311,7 +631,9 @@ private structure SourceDefinition where
 
 /-- Project expressions to nullary definitions for the existing resolver and lowerer.
 Local hypotheses and step goals get fresh private-to-the-projection names.
-Module-level `USE` and `HIDE` are returned with their source units. -/
+Each outermost label of an operator definition adds a generated definition
+right after it, and selections of earlier labels become calls of those
+definitions. Module-level `USE` and `HIDE` are returned with their source units. -/
 private def project (source : Surface.Module) :
     Except Diagnostic (Surface.Module × List StatementPlan × List SourceDefinition ×
       List (Nat × Directive)) := do
@@ -321,6 +643,7 @@ private def project (source : Surface.Module) :
   let mut definitions := []
   let mut directives := []
   let mut names : List Ident := []
+  let mut labels : List LabelDef := []
   for (unit, index) in source.units.zipIdx do
     let (kind, name, hypotheses, goal) :
         StatementKind (Option Proof) × Option Ident × List (Option Ident × Expr) × Expr ← match unit with
@@ -337,12 +660,20 @@ private def project (source : Surface.Module) :
             | _ => throw (.unsupportedStatement index)
           pure (.theoremDecl proof, name, hypotheses, goal)
         | _ => throw (.unsupportedStatement index)
-      | .definition (.operator _ head _) =>
+      | .definition (.operator visibility head body) =>
         let name := match head with
           | .ident name _ => some name
           | _ => none
+        -- Only identifier definitions have selectable labels.
+        let (body, _, found) ← (rewriteLabels index labels { admitted := name.isSome } body).run ([], [])
         definitions := ⟨name, index, projected.size⟩ :: definitions
-        projected := projected.push unit
+        projected := projected.push (.definition (.operator visibility head body))
+        if let .ident owner parameters := head then
+          for (label, labelParameters, selected) in found.reverse do
+            let entry : LabelDef := ⟨owner, label, parameters.length, labelParameters⟩
+            projected := projected.push (.definition (.operator .ordinary
+              (.ident entry.generated (parameters ++ labelParameters.map (.ident · 0))) selected))
+            labels := entry :: labels
         continue
       | .constants _ | .variables _ =>
         projected := projected.push unit
@@ -355,17 +686,19 @@ private def project (source : Surface.Module) :
       if names.contains name then throw (.nameConflict index name)
       names := name :: names
     let mut locals := []
-    let mut labels := []
+    let mut hypothesisLabels := []
+    let rewrite := rewriteStatement index labels
     for (label, hypothesis) in hypotheses do
       if let some label := label then
-        if labels.contains label then throw (.duplicateHypothesisLabel index label)
-        labels := label :: labels
+        if hypothesisLabels.contains label then throw (.duplicateHypothesisLabel index label)
+        hypothesisLabels := label :: hypothesisLabels
       locals := (projected.size, label) :: locals
-      projected := projected.push (expressionUnit projected.size none hypothesis)
+      projected := projected.push (expressionUnit projected.size none (← rewrite hypothesis))
+    let goal ← rewrite goal
     let (kind, withSteps) : StatementKind ProofPlan × Array ModuleUnit ← match kind with
       | .assumption => pure (.assumption, projected)
       | .theoremDecl proof => do
-        let (withSteps, plan) ← projectProof index projected proof
+        let (withSteps, plan) ← projectProof rewrite index goal projected proof
         pure (.theoremDecl plan, withSteps)
     projected := withSteps
     let goalIndex := projected.size
@@ -520,6 +853,16 @@ private def resolveProof (lowerGoal : Nat → Except Diagnostic Proposition)
     return .step name asserted child tail
   | .directive directive rest => do
     resolveProof lowerGoal names views goal visible (← scope.apply (names visible) directive) rest
+  | .witness membership instantiated rest => do
+    -- TLA+2 §7.5.6: the domain formula must follow from the usable facts, as
+    -- an `OBVIOUS` leaf. As in tlapm, it does not become usable afterwards.
+    let domainFormula ← lowerGoal membership
+    let instantiatedGoal ← lowerGoal instantiated
+    let (status, usable, leafViews) ←
+      resolveLeaf (names visible) scope (views membership) (some .obvious)
+    let shape := views goal (scope.defs.eraseDups.map (·.2)) [(membership, [])]
+    let tail ← resolveProof lowerGoal names views instantiated visible scope rest
+    return .witness domainFormula (.leaf status usable leafViews) shape instantiatedGoal tail
 
 -- The parser converts numeric levels to Nat. SANY resolves a padded reference
 -- such as <01>a differently from <1>a, so require canonical spellings here.
@@ -698,6 +1041,32 @@ private def Obligation.checkFact (obligation : Obligation)
     let ⟨termEq⟩ ← matchTerm goal.term obligation.goal.term
     return .step goal certificate termEq
 
+/-- The folded current goal `\E x \in S : P` and the folded membership `e \in T`
+have the same domain, with only the usable definitions unfolded. -/
+private def LeafViews.sameDomain (views : LeafViews) : Bool :=
+  match views.goal, views.conclusion 0 with
+  | some (.quant .exists _ (some domain) _), some (.mem false _ domain') =>
+    (matchTerm domain domain').isSome
+  | _, _ => false
+
+/-- Combine the certificates of a `WITNESS e \in S` step for the goal
+`\E x \in S : P`: the membership must be `e \in S` with the goal's domain, and
+the instance must be `P` with `e` for `x`. -/
+private def Obligation.witnessCertificate (obligation : Obligation)
+    (membership instantiated : Proposition) (shape : LeafViews)
+    (domainCertificate : ExactCertificate (obligation.withGoal membership))
+    (instanceCertificate : ExactCertificate (obligation.withGoal instantiated)) :
+    Option (ExactCertificate obligation) :=
+  match goalEq : obligation.goal.term, membershipEq : membership.term with
+  | .quant .exists slot (some domain) body, .mem false element domain' => do
+    unless shape.sameDomain do none
+    let ⟨sameDomain⟩ ← matchTerm domain' domain
+    if instantiates : instantiatesAt slot element instantiated.term body = true then
+      return .witness membership instantiated domainCertificate instanceCertificate slot element
+        domain body goalEq (sameDomain ▸ membershipEq) instantiates
+    else none
+  | _, _ => none
+
 private def Obligation.checkProof (obligation : Obligation)
     (checkLeaf : (goal : Proposition) → List (CertifiedStep obligation) → List FactRef →
       LeafViews → Option (ExactCertificate (obligation.withGoal goal)))
@@ -710,6 +1079,11 @@ private def Obligation.checkProof (obligation : Obligation)
     let certificate ← obligation.checkProof checkLeaf asserted checked proof
     -- A child returns evidence for its assertion, and its local steps go out of scope.
     obligation.checkProof checkLeaf goal ((name, ⟨asserted, certificate⟩) :: checked) rest
+  | .witness membership domain shape instantiated rest => do
+    let domainCertificate ← obligation.checkProof checkLeaf membership checked domain
+    let instanceCertificate ← obligation.checkProof checkLeaf instantiated checked rest
+    (obligation.withGoal goal).witnessCertificate membership instantiated shape
+      domainCertificate instanceCertificate
 
 /-- Check leaves whose single usable fact is a module assumption, a local
 hypothesis or an earlier certified step visible in the current proof block.

@@ -347,7 +347,12 @@ def wt_validate(wt, path, features):
     if features:
         argv[2:2] = ["--features", features]
     r = run(argv)
-    return "ok" if r.returncode == 0 else "fail: " + first_line(r.stderr)
+    if r.returncode == 0:
+        return "ok"
+    # The first error line: wasm-tools may log warnings (e.g. about DWARF) before it.
+    lines = r.stderr.decode("utf-8", "replace").splitlines()
+    errs = [l for l in lines if l.startswith("error")]
+    return "fail: " + (errs[0].strip() if errs else first_line(r.stderr))
 
 
 def recompile(wax, text, out, flags, data):
@@ -509,8 +514,8 @@ def cmd_baseline(args):
 # Candidate compiler.
 
 
-def load_xfail(path):
-    """`family/file.wax check  reason` lines; check is one of the candidate checks or `*`."""
+def load_xfail_for(path, checks):
+    """`family/file CHECK reason` lines; CHECK is one of checks or `*`."""
     out = {}
     if not path:
         return out
@@ -520,25 +525,64 @@ def load_xfail(path):
             continue
         parts = line.split(None, 2)
         if len(parts) < 3:
-            raise LintError(f"{path}:{i}: want 'family/file.wax CHECK reason'")
-        if parts[1] not in CANDIDATE_CHECKS + ("*",):
+            raise LintError(f"{path}:{i}: want 'family/file CHECK reason'")
+        if parts[1] not in tuple(checks) + ("*",):
             raise LintError(f"{path}:{i}: unknown check {parts[1]}")
         out[(parts[0], parts[1])] = parts[2]
     return out
 
 
+def load_xfail(path):
+    return load_xfail_for(path, CANDIDATE_CHECKS)
+
+
+def tally(tag, res, checks, xfail, used, counts, problems):
+    """Count one case's candidate results against the expected-failure list."""
+    for check in checks:
+        key = (tag, check) if (tag, check) in xfail else (tag, "*")
+        listed = key in xfail
+        if listed:
+            used.add(key)
+        if check not in res:  # not reached: an earlier check failed
+            continue
+        msg = res[check]
+        if msg == NA:
+            counts["unchecked"] += 1
+            if listed:
+                problems.append(f"XFAIL-NA {tag} {check}: listed, but there is nothing to compare")
+        elif msg is None and listed:
+            counts["xpass"] += 1
+            problems.append(f"XPASS {tag} {check}: listed as expected failure ({xfail[key]})")
+        elif msg is None:
+            counts["pass"] += 1
+        elif listed:
+            counts["xfail"] += 1
+            print(f"xfail {tag} {check}: {msg}")
+        else:
+            counts["fail"] += 1
+            problems.append(f"FAIL {tag} {check}: {msg}")
+
+
 CANDIDATE_CHECKS = ("accept", "core", "metadata", "validate", "wat")
 NA = "n/a"  # no reference output to compare with (a recorded reference crash)
+UNSUPPORTED = "unsupported"  # the candidate declined the input as outside its profile
 
 
-def candidate_checks(exe, wt, d, case, rec, tmp, want_wat, wat_args, strict_metadata):
-    """{check: None (pass) | message (fail)} for one case."""
+def candidate_checks(exe, wt, d, case, rec, tmp, want_wat, wat_args, strict_metadata, unsupported=None):
+    """{check: None (pass) | message (fail)} for one case, or {UNSUPPORTED: message} when the
+    candidate declines the input as outside its profile (see --unsupported)."""
     src = d / case["file"]
     args = case.get("args", [])
     out = tmp / "cand.wasm"
     if out.exists():
         out.unlink()
     r = run([exe, str(src), "-o", str(out), *args])
+    if r.returncode != 0 and unsupported is not None:
+        text = r.stderr.decode("utf-8", "replace")
+        m = unsupported.search(text)
+        if m:  # declined, not judged: neither an agreeing rejection nor a failure
+            line = next((l for l in text.splitlines() if unsupported.search(l)), m.group(0))
+            return {UNSUPPORTED: line.strip()}
     res = {}
     # A recorded reference crash is judged by the outcome the language calls for (intended).
     ref_accept = rec["exit"] == 0 or (rec["exit"] == 125 and case.get("intended") == "accept")
@@ -592,45 +636,52 @@ def cmd_candidate(args):
         raise ToolError(f"candidate {exe} is not executable")
     xfail = load_xfail(args.xfail)
     fams = load_families(args.family)
+    unsupported = re.compile(args.unsupported, re.M) if args.unsupported else None
     counts = {"pass": 0, "xfail": 0, "fail": 0, "xpass": 0, "unchecked": 0}
     problems, used = [], set()
+    profile = {}  # per case: "unsupported: <line>" or {check: "pass" | "xfail" | "fail: …"}
+    fam_rows = []
     with tempfile.TemporaryDirectory() as tmp:
         tmp = pathlib.Path(tmp)
         for d, meta in fams:
             rec = json.loads((d / "baseline.json").read_text())
+            row = {"cases": 0, "unsupported": 0, "tested": 0, "agree": 0}
             for case in meta["case"]:
                 tag = f"{d.name}/{case['file']}"
-                res = candidate_checks(exe, wt, d, case, rec[case["file"]], tmp, args.wat, args.wat_arg or [], args.strict_metadata)
-                for check in CANDIDATE_CHECKS:
-                    if check == "wat" and not args.wat:
-                        continue
-                    key = (tag, check) if (tag, check) in xfail else (tag, "*")
-                    listed = key in xfail
-                    if listed:
-                        used.add(key)
-                    if check not in res:  # not reached: an earlier check failed
-                        continue
-                    msg = res[check]
-                    if msg == NA:
-                        counts["unchecked"] += 1
-                        if listed:
-                            problems.append(f"XFAIL-NA {tag} {check}: listed, but there is nothing to compare")
-                    elif msg is None and listed:
-                        counts["xpass"] += 1
-                        problems.append(f"XPASS {tag} {check}: listed as expected failure ({xfail[key]})")
-                    elif msg is None:
-                        counts["pass"] += 1
-                    elif listed:
-                        counts["xfail"] += 1
-                        print(f"xfail {tag} {check}: {msg}")
-                    else:
-                        counts["fail"] += 1
-                        problems.append(f"FAIL {tag} {check}: {msg}")
+                res = candidate_checks(exe, wt, d, case, rec[case["file"]], tmp, args.wat, args.wat_arg or [],
+                                       args.strict_metadata, unsupported)
+                checks = CANDIDATE_CHECKS if args.wat else tuple(c for c in CANDIDATE_CHECKS if c != "wat")
+                row["cases"] += 1
+                if UNSUPPORTED in res:
+                    row["unsupported"] += 1
+                    profile[tag] = "unsupported: " + res[UNSUPPORTED]
+                    listed = [k for k in xfail if k[0] == tag]
+                    used.update(listed)
+                    problems += [f"XFAIL-UNSUPPORTED {k[0]} {k[1]}: listed, but the candidate declines the case" for k in listed]
+                    continue
+                row["tested"] += 1
+                before = counts["fail"] + counts["xfail"]
+                tally(tag, res, checks, xfail, used, counts, problems)
+                if counts["fail"] + counts["xfail"] == before:
+                    row["agree"] += 1
+                profile[tag] = {c: ("pass" if res[c] is None else "n/a" if res[c] == NA else "fail: " + res[c])
+                                for c in checks if c in res}
+            fam_rows.append((d.name, row))
     stale = set(xfail) - used
     for k in sorted(stale):
         problems.append(f"STALE xfail entry {k[0]} {k[1]}: no such case in the selected families")
     for p in problems:
         print(p)
+    if unsupported is not None:
+        # The overlap the candidate is actually tested on, apart from what it declines.
+        print("family              cases  unsupported  tested  agree-on-all-checks")
+        for name, r in fam_rows:
+            print(f"{name:<20}{r['cases']:>5}{r['unsupported']:>13}{r['tested']:>8}{r['agree']:>21}")
+        tot = {k: sum(r[k] for _, r in fam_rows) for k in ("cases", "unsupported", "tested", "agree")}
+        print(f"{'total':<20}{tot['cases']:>5}{tot['unsupported']:>13}{tot['tested']:>8}{tot['agree']:>21}")
+        counts["unsupported-cases"] = tot["unsupported"]
+    if args.profile_out:
+        pathlib.Path(args.profile_out).write_text(json.dumps(profile, indent=1, sort_keys=True) + "\n")
     print(" ".join(f"{k}={v}" for k, v in counts.items()))
     return 1 if problems else 0
 
@@ -751,6 +802,10 @@ def main():
     c.add_argument("--wat-arg", action="append", help="extra option for the -f wat run (repeatable), e.g. --wat-arg=--desugar")
     c.add_argument("--strict-metadata", action="store_true", help="compare hint section contents")
     c.add_argument("--family", action="append")
+    c.add_argument("--unsupported", metavar="REGEX",
+                   help="a candidate that exits non-zero with a stderr line matching REGEX declines the case "
+                        "as outside its profile: counted as unsupported, never as a pass or an agreeing rejection")
+    c.add_argument("--profile-out", metavar="FILE", help="write each case's outcome (unsupported or per check) as JSON")
     args = ap.parse_args()
     try:
         if args.cmd == "report" and args.write:

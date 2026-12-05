@@ -40,6 +40,53 @@ noncomputable def div (policy : Unspecified.{u}) (x y : Value.{u}) : Value.{u} :
   | some a, some b => if b ≠ 0 then real (a / b) else policy .div [x, y]
   | _, _ => policy .div [x, y]
 
+/-! ## Ordered-field operations
+
+*Specifying Systems* Fig. 18.6 defines `+`, `-`, `*` and `\leq` of Naturals as
+the ProtoReals operators of Fig. 18.5, on every real. `<` is `\leq` together
+with inequality, and Fig. 18.7 defines `-. a` as `0 - a`. These operations
+compute in `ℝ` on any two real operands, integral or not. On any other operand
+they take exactly the fixed-policy branch of the integer operations, with the
+same operation tag and argument list. -/
+
+/-- ProtoReals `a + b` on reals. -/
+noncomputable def realAdd (policy : Unspecified.{u}) (x y : Value.{u}) : Value.{u} :=
+  match x.asReal, y.asReal with
+  | some a, some b => real (a + b)
+  | _, _ => policy .add [x, y]
+
+/-- ProtoReals `a - b`: the real `c` with `c + b = a`. -/
+noncomputable def realSub (policy : Unspecified.{u}) (x y : Value.{u}) : Value.{u} :=
+  match x.asReal, y.asReal with
+  | some a, some b => real (a - b)
+  | _, _ => policy .sub [x, y]
+
+/-- ProtoReals `a * b` on reals. -/
+noncomputable def realMul (policy : Unspecified.{u}) (x y : Value.{u}) : Value.{u} :=
+  match x.asReal, y.asReal with
+  | some a, some b => real (a * b)
+  | _, _ => policy .mul [x, y]
+
+/-- Integers `-. a == 0 - a` on reals. A non-real operand keeps the integer
+negation's policy call. -/
+noncomputable def realNeg (policy : Unspecified.{u}) (x : Value.{u}) : Value.{u} :=
+  match x.asReal with
+  | some a => real (-a)
+  | none => policy .intNeg [x]
+
+/-- ProtoReals `a \leq b`. On non-real operands the reference CASE has the arm
+`a = b → TRUE`; the remaining non-real cases use the fixed policy. The
+`Infinity` arms are not interpreted. -/
+noncomputable def realLe (policy : Unspecified.{u}) (x y : Value.{u}) : Value.{u} :=
+  open Classical in
+  match x.asReal, y.asReal with
+  | some a, some b => ofProp (a ≤ b)
+  | _, _ => if x = y then boolean true else policy .le [x, y]
+
+/-- Naturals `a < b == (a \leq b) /\ (a # b)`. -/
+noncomputable def realLt (policy : Unspecified.{u}) (x y : Value.{u}) : Value.{u} :=
+  ofProp ((realLe policy x y).isTrue ∧ x ≠ y)
+
 end Value
 
 noncomputable def SetData.reals : SetData.{u} :=

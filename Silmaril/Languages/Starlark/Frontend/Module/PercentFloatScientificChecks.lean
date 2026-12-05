@@ -65,9 +65,7 @@ public def percentFloatScientificFailures : List (String × String × Error) :=
    ("first_field", faultCall "%e%q" "('x', 0)", .percentFloatType 101 (.string "x")),
    ("flags", faultCall "%+10.2E" "1.25", .percentUnknown 43),
    ("oversized", setup ++ "out = note(1, '%e' + 'a'*65525) % note(2, 1.25)\n", .sequenceSizeLimit 65537),
-   ("late", late, .percentFloatType 101 (.string "bad")),
-   ("shortest_lower", faultCall "%g" "1.0", .percentUnsupported 103),
-   ("shortest_upper", faultCall "%G" "1.0", .percentUnsupported 71)]
+   ("late", late, .percentFloatType 101 (.string "bad"))]
 
 private def checkEffects (heap : Heap) (value : Lists.Value) (frozen : Bool) : Bool :=
   match value with

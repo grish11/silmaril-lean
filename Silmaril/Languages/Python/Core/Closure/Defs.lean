@@ -168,7 +168,7 @@ def ExceptionInstance.stockStr? : ExceptionInstance → Option Core.Text
 
 /-- Identities of the roots and heap-linked classes in a checked base vector. -/
 inductive ClassIdentity where
-  | object | int | list | linked (identity : CellId)
+  | object | type | int | list | linked (identity : CellId)
   deriving DecidableEq, Repr
 
 /-- Checked direct bases, winning layout base and C3 tail (without the new class). -/
@@ -188,6 +188,11 @@ structure LinkedClass where
   attributes : List (String × Core.Module.TupleDispatch.Element)
   method : Option (String × Function) := none
   hierarchy : Option ClassHierarchy := none
+  /-- `none` is exact stock `type`; a linked identity is distinct from the base. -/
+  metaclass : Option CellId := none
+  /-- Signature metadata for the retained, non-invocable `__prepare__` binding.
+  Its function identity is at this class's one definition site. -/
+  prepareKeywords : Option String := none
   deriving DecidableEq, Repr
 
 /-- A copied instance reference carries only its stable identity and class. -/

@@ -1516,12 +1516,93 @@ direct bases, selects `B` for layout, and has MRO `(C, B, int, A, object)`.
 Unchanged `testbools8.py` still runs with explicit stock seeds.
 `testclasses4.py` keeps its separate bounded `exec` path and obtains
 `__module__` from the supplied builtins mapping. Arbitrary iterables, custom
-`__mro_entries__`, methods, decorators, class mutation, and general
-descriptor access remain excluded.
+`__mro_entries__`, decorators, class mutation, and general descriptor
+access remain excluded.
 
 ```sh
 python3.13 -IB scripts/check-python-module-class.py /path/to/pinned/rigorous /tmp/module-class.json
 ```
+
+### A single method in a module class
+
+A class with no base expression, or one named `object` resolved at run
+time, can contain one undecorated ordinary method or `__init__`. Scalar
+class assignments before and after it still use the reached class
+namespace. The linker assigns the method an ordinary code reference;
+class construction creates its zero-capture function at the definition
+site. Calls use the existing function frame and linked initializer path.
+A name read by the method sees the current module globals and builtins,
+not the ordinary class namespace. A late class-body failure does not
+publish the class, and a scalar assignment can replace a method under
+the same non-reserved name.
+
+Only fixed positional parameters without defaults or annotations are
+admitted. CPython evaluates defaults from left to right in the class
+namespace at definition time, before later class assignments; using the
+module lookup there (or evaluating defaults in the eventual method
+frame) would be incorrect. This profile rejects those definitions; it
+also rejects nested scopes, captures, and references to `__class__` or
+`super` that could require an implicit class cell. There is no added
+metaclass, `__new__`, or descriptor dispatch.
+
+Unchanged `testclasses9.py` runs with a stock builder and `TypeError`
+binding. Its initializer returns an integer; the existing initializer
+check raises `TypeError: __init__() should return None, not 'int'`. The
+allocated instance and its dictionary survive in the modeled heap,
+without publishing the call's destination. `testclasses7.py` and
+`testclasses8.py` require `int` subclasses whose `__new__` returns a
+non-instance and thereby skips `__init__`.
+
+### Direct no-hook `type` subclasses
+
+The module path checks a method-free, empty namespace body over the
+live stock `type` base, including when that value is reached through an
+alias. The resulting class has stock `type` layout, direct base `type`, and
+MRO `(result, type, object)`. Class identity and selected metaclass
+identity are stored separately. Metadata checks can compare `__class__`,
+`__base__`, `__bases__` and `__mro__` without exposing a general tuple of
+classes or running descriptor dispatch.
+
+For an object-layout class with zero or one checked base, the optional
+single `metaclass=Name` operand is read after the base. The winner is
+stock `type` or a live direct child with no methods or custom namespace
+entries. A child wins over stock `type` in either order; distinct children
+conflict before the body. The heap-backed base chain and its earlier
+metaclass links are rechecked. The winner inherits stock namespace
+preparation and type construction unchanged: the class body reads the
+reached `__name__` and performs only checked scalar assignments, then
+layout and MRO settle before allocation and publication. No custom
+namespace or hook is substituted with an ordinary dictionary or a no-op.
+
+Unchanged `testclasses2.py` completes with stock bindings. `M` is an
+instance of `type`, while `A` and `B` are instances of `M` even though `B`
+explicitly requests `type`. This does not admit the hooks in
+`testclasses3.py`, deeper `type` ancestry, multiple or starred bases with
+explicit metaclass keywords, multi-base inheritance through a selected
+child metaclass, class mutation, calls to the resulting metaclass or
+classes with a linked metaclass, or the general metaclass protocol.
+
+### Retained `__prepare__` definition on a direct `type` subclass
+
+Constructing the metaclass and using it are distinct. A module class over
+one live stock `type` name can define a single undecorated `__prepare__`
+with two fixed formals and an optional final `**kwargs` formal. The method
+has a checked ordinary code row, zero captures, no annotations or defaults,
+and no implicit class cell. The compiler retains the keyword-dict formal
+without installing any argument binder for that hook. The function code
+retains module-global reads, not values copied from the class namespace.
+Checked scalar class writes can precede or follow the definition; the class
+is allocated and published only after the body and layout settle.
+
+A live retained method is not a passive metaclass. Selecting it for a
+class, using it as a deeper `type` base, or calling the resulting
+metaclass remains unsupported. The method is not exposed as a general
+callable or descriptor, and neither its body nor stock `__prepare__`
+is run in its place. This admits the byte-exact first valid prefix of
+`testclasses3.py` (lines 1–3). The next line, `assert bases == ()`, is
+outside this function-body profile; the whole pin still rejects at the
+`M2` declaration. Multiple hooks, `__new__` wrapping/slots, custom
+keyword dispatch and prepared mappings remain unsupported.
 
 ### Checked three-argument stock `type`
 

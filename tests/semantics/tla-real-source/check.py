@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Attest the pinned number modules and check exact decimal source denotations."""
+"""Attest the pinned number modules and check exact real source denotations."""
 
 import argparse
 import os
@@ -16,9 +16,17 @@ SOURCES = {
     "Integers.tla": "071da69e5eea383d361ef308ba12ecc931bf968fcea98175c3bca419bbd8cbf2",
     "Reals.tla": "33cc699c0139b39fcee903d4dde255b64a0b430291630aa4825c6dd32b2f2fa2",
 }
-CONSTANTS = ("One Quarter TrailingZero LeadingZero Unequal Thousandth ExactQuotient "
-             "IntegralDecimal FractionalDividend ZeroDivisor BadDividend InReal NotInInt "
-             "IntInReal UsesInfinity")
+# Each Lean gate checks the fixture module of the same name; SANY must give
+# every listed definition constant level.
+GATES = {
+    "ExactDecimals": ("One Quarter TrailingZero LeadingZero Unequal Thousandth ExactQuotient "
+                      "IntegralDecimal FractionalDividend ZeroDivisor BadDividend InReal NotInInt "
+                      "IntInReal UsesInfinity"),
+    "RealArithmetic": ("Sum MixedSum IntegralSum Difference Negation Product MixedProduct "
+                       "IntegerArithmetic Less NotLess LessEq Greater GreaterEq MixedNegative "
+                       "SumInInt BadSum BadNegation BadOrder SameNonreal RealPower "
+                       "FractionalInterval"),
+}
 
 
 def check_sany(staging, work):
@@ -28,10 +36,11 @@ def check_sany(staging, work):
     levels = HERE.parent / "tla-named-functions" / "SanyLevels.java"
     subprocess.run(["javac", "-cp", classes, "-d", str(work), str(syntax), str(levels)], check=True)
     java = ["java", "-cp", os.pathsep.join([str(work), classes])]
-    subprocess.run([*java, "SanySyntax", "ExactDecimals.tla", "accept"], cwd=HERE, check=True)
-    pairs = [arg for name in CONSTANTS.split() for arg in (name, "0")]
-    subprocess.run([*java, "SanyLevels", "ExactDecimals.tla", *pairs], cwd=HERE, check=True)
-    print("Pinned JavaCC syntax and SANY constant levels passed for ExactDecimals", flush=True)
+    for gate, constants in GATES.items():
+        subprocess.run([*java, "SanySyntax", f"{gate}.tla", "accept"], cwd=HERE, check=True)
+        pairs = [arg for name in constants.split() for arg in (name, "0")]
+        subprocess.run([*java, "SanyLevels", f"{gate}.tla", *pairs], cwd=HERE, check=True)
+        print(f"Pinned JavaCC syntax and SANY constant levels passed for {gate}", flush=True)
 
 
 def main():
@@ -57,14 +66,15 @@ def main():
             url = f"{staging['RAW']}/src/tla2sany/StandardModules/{name}"
             staging["download"](url, Path(directory) / name, digest)
             print(f"{name} SHA-256 {digest}", flush=True)
-        subprocess.run(
-            [lake, "env", "lean", "-DautoImplicit=false", "-DwarningAsError=true",
-             str(HERE / "ExactDecimals.lean")],
-            cwd=ROOT,
-            env={**os.environ, "SILMARIL_TLA_REAL_FIXTURES": directory,
-                 "SILMARIL_TLA_REAL_REVISION": staging["REVISION"]},
-            check=True,
-        )
+        for gate in GATES:
+            subprocess.run(
+                [lake, "env", "lean", "-DautoImplicit=false", "-DwarningAsError=true",
+                 str(HERE / f"{gate}.lean")],
+                cwd=ROOT,
+                env={**os.environ, "SILMARIL_TLA_REAL_FIXTURES": directory,
+                     "SILMARIL_TLA_REAL_REVISION": staging["REVISION"]},
+                check=True,
+            )
         if args.sany:
             check_sany(staging, Path(directory))
 

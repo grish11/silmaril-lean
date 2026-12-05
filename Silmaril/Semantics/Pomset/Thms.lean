@@ -8,9 +8,10 @@ import Silmaril.Proofs.Semantics.Pomset.Basic
 
 The identities the paper uses implicitly when it identifies pomsets up to
 isomorphism (arXiv:1711.00931v4, §3.2): parallel composition is commutative and
-associative with unit `∅`, concatenation is associative with unit `∅`, both are
-congruences for `Iso`, and sequential composition is concatenation on a finite
-left operand and the left operand itself otherwise. The finite height property
+associative with unit `∅`; concatenation is associative with unit `∅`; sequential
+composition is concatenation on a finite left operand and the left operand itself
+otherwise, and is separately proved associative with unit `∅` in both cases; all
+three are congruences for `Iso`. The finite height property
 is preserved by every composition. Proofs are in
 `Silmaril.Proofs.Semantics.Pomset.Basic`.
 -/
@@ -32,10 +33,18 @@ def refl (P : Pomset.{u} L) : Iso P P := Proofs.Semantics.Pomset.isoRefl P
 def symm {P : Pomset.{u} L} {Q : Pomset.{w} L} (e : Iso P Q) : Iso Q P :=
   Proofs.Semantics.Pomset.isoSymm e
 
+theorem symm_toEquiv {P : Pomset.{u} L} {Q : Pomset.{w} L} (e : Iso P Q) :
+    e.symm.toEquiv = e.toEquiv.symm :=
+  Equiv.ext fun _ => rfl
+
 /-- Composite isomorphism. -/
 def trans {P : Pomset.{u} L} {Q : Pomset.{w} L} {R : Pomset.{x} L} (e : Iso P Q)
     (f : Iso Q R) : Iso P R :=
   Proofs.Semantics.Pomset.isoTrans e f
+
+theorem trans_toEquiv {P : Pomset.{u} L} {Q : Pomset.{w} L} {R : Pomset.{x} L} (e : Iso P Q)
+    (f : Iso Q R) : (e.trans f).toEquiv = e.toEquiv.trans f.toEquiv :=
+  Equiv.ext fun _ => rfl
 
 end Iso
 
@@ -84,6 +93,31 @@ def seqOfFinite (P Q : Pomset.{u} L) (h : Finite P.E) : Iso (seq P Q) (concat P 
 def seqOfInfinite (P Q : Pomset.{u} L) (h : ¬ Finite P.E) : Iso (seq P Q) P :=
   Proofs.Semantics.Pomset.seqOfInfinite P Q h
 
+/-! ### Laws of `seq`
+
+Unlike `concat`, `seq` drops its right operand when the left one is infinite; these
+laws hold in both cases. -/
+
+theorem finite_iff_of_iso {P : Pomset.{u} L} {Q : Pomset.{w} L} (e : Iso P Q) :
+    Finite P.E ↔ Finite Q.E :=
+  Proofs.Semantics.Pomset.finite_iff_of_iso e
+
+/-- Sequential composition respects isomorphism. -/
+noncomputable def seqCongr {P P' Q Q' : Pomset.{u} L} (e : Iso P P') (f : Iso Q Q') :
+    Iso (seq P Q) (seq P' Q') :=
+  Proofs.Semantics.Pomset.seqCongr e f
+
+/-- `P;∅ ≅ P`, for finite and infinite `P`. -/
+noncomputable def seqEmpty (P : Pomset.{u} L) : Iso (seq P empty) P :=
+  Proofs.Semantics.Pomset.seqEmpty P
+
+/-- `∅;P ≅ P`. -/
+def emptySeq (P : Pomset.{u} L) : Iso (seq empty P) P := Proofs.Semantics.Pomset.emptySeq P
+
+/-- `(P;Q);R ≅ P;(Q;R)`, for finite and infinite operands. -/
+noncomputable def seqAssoc (P Q R : Pomset.{u} L) : Iso (seq (seq P Q) R) (seq P (seq Q R)) :=
+  Proofs.Semantics.Pomset.seqAssoc P Q R
+
 theorem FiniteHeight.of_iso {P : Pomset.{u} L} {Q : Pomset.{w} L} (e : Iso P Q)
     (h : P.FiniteHeight) : Q.FiniteHeight :=
   Proofs.Semantics.Pomset.finiteHeight_of_iso e h
@@ -103,6 +137,19 @@ theorem FiniteHeight.seq {P Q : Pomset.{u} L} (hP : P.FiniteHeight) (hQ : Q.Fini
 theorem FiniteHeight.induced {P : Pomset.{u} L} (S : P.E → Prop) (hP : P.FiniteHeight) :
     (P.induced S).FiniteHeight :=
   Proofs.Semantics.Pomset.finiteHeight_induced S hP
+
+theorem FiniteHeight.omegaSeq {Q : ℕ → Pomset.{u} L} (hQ : ∀ n, (Q n).FiniteHeight) :
+    (omegaSeq Q).FiniteHeight :=
+  Proofs.Semantics.Pomset.finiteHeight_omegaSeq hQ
+
+/-- `ofList (l₁ ++ l₂) ≅ ofList l₁ · ofList l₂`. -/
+def ofListAppend (l₁ l₂ : List L) : Iso (ofList (l₁ ++ l₂)) (concat (ofList l₁) (ofList l₂)) :=
+  Proofs.Semantics.Pomset.ofListAppend l₁ l₂
+
+/-- `Q 0; Q 1; … ≅ Q 0; (Q 1; Q 2; …)`, whether or not `Q 0` is finite. -/
+def omegaSeqUnfold (Q : ℕ → Pomset.{u} L) :
+    Iso (omegaSeq Q) (seq (Q 0) (omegaSeq fun n => Q (n + 1))) :=
+  Proofs.Semantics.Pomset.omegaSeqUnfold Q
 
 theorem isLinear_ofList (l : List L) : (ofList l).IsLinear :=
   Proofs.Semantics.Pomset.isLinear_ofList l

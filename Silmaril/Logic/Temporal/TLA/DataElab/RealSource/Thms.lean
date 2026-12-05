@@ -3,6 +3,7 @@ module
 public import Silmaril.Logic.Temporal.TLA.DataElab.RealSource.Defs
 public import Silmaril.Logic.Temporal.TLA.DataElab.Tagged.Thms
 import all Silmaril.Logic.Temporal.TLA.DataElab.RealSource.Defs
+import Silmaril.Proofs.Logic.Temporal.TLA.DataElab.RealSource
 
 /-! Laws of the exact-decimal source profile. -/
 
@@ -42,6 +43,48 @@ theorem external_real_apply {id : BindingId} {op : RealPrimitive} {arity : Nat}
     (RealPrimitive.interpret policy .reals).apply [] = Value.set SetData.reals := rfl
 
 theorem operatorAt_div : operatorAt divId = some (.inr .div) := by decide
+
+@[simp] theorem add_apply (x y : Value.{u}) :
+    (RealPrimitive.interpret policy .add).apply [x, y] = Value.realAdd policy.numeric x y := rfl
+
+@[simp] theorem sub_apply (x y : Value.{u}) :
+    (RealPrimitive.interpret policy .sub).apply [x, y] = Value.realSub policy.numeric x y := rfl
+
+@[simp] theorem mul_apply (x y : Value.{u}) :
+    (RealPrimitive.interpret policy .mul).apply [x, y] = Value.realMul policy.numeric x y := rfl
+
+@[simp] theorem neg_apply (x : Value.{u}) :
+    (RealPrimitive.interpret policy .neg).apply [x] = Value.realNeg policy.numeric x := rfl
+
+@[simp] theorem le_apply (x y : Value.{u}) :
+    (RealPrimitive.interpret policy .le).apply [x, y] = Value.realLe policy.numeric x y := rfl
+
+@[simp] theorem ge_apply (x y : Value.{u}) :
+    (RealPrimitive.interpret policy .ge).apply [x, y] = Value.realLe policy.numeric y x := rfl
+
+@[simp] theorem lt_apply (x y : Value.{u}) :
+    (RealPrimitive.interpret policy .lt).apply [x, y] = Value.realLt policy.numeric x y := rfl
+
+@[simp] theorem gt_apply (x y : Value.{u}) :
+    (RealPrimitive.interpret policy .gt).apply [x, y] = Value.realLt policy.numeric y x := rfl
+
+/-- Outside the pinned Reals module, the table is the integer profile's table
+with the ordered-field operators routed to their real interpretations. -/
+theorem operatorAt_of_integer {id : BindingId} {op : NumericPrimitive}
+    (found : IntegerSource.operatorAt id = some op) : operatorAt id = some (lift op) :=
+  Proofs.operatorAt_of_integer found
+
+/-- Integer conservativity of the whole profile. At every attested Naturals or
+Integers identity, the real profile returns the integer profile's value on
+arguments that are each a tagged integer or not a real. In particular a
+non-real operand reaches the same fixed policy call. -/
+theorem external_conservative {id : BindingId} {arity : Nat}
+    (admitted : signature id = some arity)
+    (admitted' : IntegerSource.signature id = some arity) (args : List Value.{u})
+    (integral : ∀ x ∈ args, ∀ a, x.asReal = some a → x.asInt.isSome) :
+    (external policy id arity admitted).apply args =
+      (IntegerSource.external policy id arity admitted').apply args :=
+  Proofs.external_conservative policy admitted admitted' args integral
 
 theorem decimalTerm?_isSome {whole : Nat} {digits : List Char} :
     (decimalTerm? whole digits).isSome ↔ Data.Tagged.Decimal.valid digits := by

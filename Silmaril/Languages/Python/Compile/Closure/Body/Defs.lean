@@ -40,6 +40,7 @@ inductive Expr (layout : Core.Closure.Layout) where
   | stockObjectNe (left right : Expr layout)
   /-- Equality against an integer literal in a message-free assertion. -/
   | eqInt (left : Expr layout) (right : Int)
+  | eqText (left : Expr layout) (right : Core.Text)
   | add (left right : Expr layout)
   | mul (left right : Expr layout)
   | tuple (items : List (TupleItem layout))
@@ -316,6 +317,23 @@ def checkParameters (scope : Scope) (declaration : List Source.Parameter) :
     else throw (.scopeTree scope.context.path)
   else throw .parameterProfile
 
+/-- Lay out the two fixed formals and optional keyword-dict formal of a
+retained `__prepare__`. This is the bound frame layout, not a call binder:
+there is no executable entry into this hook in the checked class profile. -/
+def prepareFormals? (scope : Scope) (source : List Source.Parameter) :
+    Option (Parameters (frameLayout scope) × Option Name) := do
+  let first :: second :: tail := source | none
+  if !(fixed first && fixed second) then none else
+    let keywords ← match tail with
+      | [] => some none
+      | [rest] => match rest.kind with
+        | .varKeyword => if rest.defaultValue.isNone && rest.annotation.isNone then some (some rest.name) else none
+        | _ => none
+      | _ => none
+    if scope.context.parameters != source.map Source.Parameter.name then none else
+      let checked ← Source.Closure.Frame.parameterLayout? scope
+      return (parameters checked, keywords)
+
 inductive Assignment : Source.Stmt → Name → Source.Expr → Prop where
   | simple (name : Name) (value : Source.Expr) : Assignment (.assign name value) name value
   | singleTarget (name : Name) (value : Source.Expr) : Assignment (.assignTargets [.name name] value) name value
@@ -567,7 +585,7 @@ def classPlan? (parent child : Scope) (allowGlobals : Bool) (name : Name)
   if child.context.kind != .class_ || Class.reserved name then none else
     let base ← classBase? parent allowGlobals bases
     let assignments ← classAssignments? parent child body
-    return ⟨name, base.toList.map .single, assignments, none⟩
+    return ⟨name, base.toList.map .single, assignments, none, none, none⟩
 
 structure ClassMethodSource (source : List Source.Stmt) where
   before : List Source.Stmt
@@ -669,6 +687,12 @@ inductive Translation : (tree : ScopeTree) → Nat → List Source.Stmt →
       (tail : Translation tree index rest next) :
       Translation tree index (.assert_ (.comparison (.name name) [(.eq, .integer right)]) none :: rest)
         (.assert (.eqInt left right) next)
+  | assertEqText {tree index name points rest left right next}
+      (translated : ExprTranslation tree.scope (.name name) left)
+      (decoded : Core.Text.ofPoints? points = some right)
+      (tail : Translation tree index rest next) :
+      Translation tree index (.assert_ (.comparison (.name name) [(.eq, .text points)]) none :: rest)
+        (.assert (.eqText left right) next)
   | assertFreeVars {tree index source name function member expected rest next}
       (shape : FreeVarsTest source name member expected)
       (read : ExprTranslation tree.scope (.name name) function)
@@ -792,6 +816,13 @@ private def lowerOrdinaryBody (tree : ScopeTree) (allowGlobals : Bool)
     let left ← lowerExprWith tree.scope allowGlobals (.name name)
     let tail ← lowerOrdinaryBody tree allowGlobals ordinary childIndex rest
     return ⟨.assert (.eqInt left.val right) tail.val, .assertEqInt left.property tail.property⟩
+  | .assert_ (.comparison (.name name) [(.eq, .text points)]) none :: rest => do
+    let left ← lowerExprWith tree.scope allowGlobals (.name name)
+    match decoded : Core.Text.ofPoints? points with
+    | none => throw .expressionShape
+    | some right =>
+      let tail ← lowerOrdinaryBody tree allowGlobals ordinary childIndex rest
+      return ⟨.assert (.eqText left.val right) tail.val, .assertEqText left.property decoded tail.property⟩
   | .assert_ test none :: rest => do
     if let some ⟨(function, name, expected), shape⟩ := freeVarsTest? test then
       let read ← lowerExprWith tree.scope allowGlobals (.name function)

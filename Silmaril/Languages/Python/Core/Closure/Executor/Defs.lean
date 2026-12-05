@@ -113,6 +113,7 @@ inductive Operand (layout : Layout) where
   | floatSub (operands : Core.Binary64.FloatOperands)
   | floatMul (operands : Core.Binary64.FloatOperands)
   | eqInt (left : NameRead layout) (right : Int)
+  | eqText (left : NameRead layout) (right : Core.Text)
   | scalarEquality (left right : NameRead layout)
   | dictionaryEquality (left right : NameRead layout)
   | binaryInt (op : IntegerOp) (left right : Operand layout)
@@ -1699,6 +1700,7 @@ def Operand.evalWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (
   | .floatSub operands => fun heap => withHeap heap (Closure.floatSub operands)
   | .floatMul operands => fun heap => withHeap heap (Closure.floatMul operands)
   | .eqInt left right => readHeap ops fun heap => (left.evalIn globals heap frame).bind (·.equalInt right)
+  | .eqText left right => readHeap ops fun heap => (left.evalIn globals heap frame).bind (·.compareScalar (.text right))
   | .scalarEquality left right => readHeap ops fun heap => do
     let first ← left.evalIn globals heap frame
     let second ← right.evalIn globals heap frame
@@ -1783,14 +1785,18 @@ def evalClassWith {H : Type} (ops : Preparation H) (globals : GlobalLookup)
     match prepareArguments (evalClassPartWith ops globals frame) plan.bases heap with
     | .error failure reached => .error failure reached
     | .ok bases reached =>
-      match builder with
-      | .nonCallable => .error (.defined .notCallable) reached
-      | .unsupported => .error .unsupportedClass reached
-      | .missing => .error (.defined .missingBuildClass) reached
-      | .stock =>
-        match Class.buildFromBases globals (ops.project reached) frame plan bases.flatten with
-        | .ok definition => .ok (.linkedClass definition) (ops.allocate reached (.linkedClass definition))
-        | .error failure => .error failure reached
+      match prepareArguments (Operand.evalWith ops globals frame) plan.metaclass.toList reached with
+      | .error failure after => .error failure after
+      | .ok metaclass after =>
+        match builder with
+        | .nonCallable => .error (.defined .notCallable) after
+        | .unsupported => .error .unsupportedClass after
+        | .missing => .error (.defined .missingBuildClass) after
+        | .stock =>
+          let heap := ops.project after
+          match Class.buildFromBases (heap.lookupGlobal globals) heap frame plan bases.flatten metaclass.head? with
+          | .ok definition => .ok (.linkedClass definition) (ops.allocate after (.linkedClass definition))
+          | .error failure => .error failure after
 
 def commitMutationWith {H : Type} (ops : Preparation H)
     (update : Heap → Except Failure Class.HeapUpdate) : EStateM Failure H Unit := fun heap =>
@@ -2160,6 +2166,9 @@ inductive EvaluatesIn (globals : GlobalLookup) (frame : Frame layout) :
   | eqInt (heap : Heap) (left : NameRead layout) (right : Int) :
       EvaluatesIn globals frame heap (.eqInt left right)
         (withHeap heap ((left.evalIn globals heap frame).bind (·.equalInt right)))
+  | eqText (heap : Heap) (left : NameRead layout) (right : Core.Text) :
+      EvaluatesIn globals frame heap (.eqText left right)
+        (withHeap heap ((left.evalIn globals heap frame).bind (·.compareScalar (.text right))))
   | scalarEquality (heap : Heap) (left right : NameRead layout) :
       EvaluatesIn globals frame heap (.scalarEquality left right)
         (withHeap heap (do
