@@ -280,6 +280,30 @@ def hSrc (t1 t2 : String) (use : String) : String :=
     "#[if(p)]\n{ type word = i64; }\n#[else]\n{ type word = i32; }\nfn f(n: word) -> word { n + 1; }\n".toUTF8 with
   | .error (.typing _) => true
   | _ => false
+-- Type definitions inside branches, each branch with its own (`wax` v0.3.0: the same
+-- WAT, byte for byte).
+#guard (compileWat {} .wax ("#[if(p)]\n{ type pt = { x: i32 }; }\n#[else]\n{ type pt = { x: i64 }; }\n" ++
+  "#[export = \"f\"]\nfn f(a: &pt) {}\n").toUTF8).toOption ==
+  some ("(@if $p\n  (@then (type $pt (struct (field $x i32))))\n  (@else (type $pt (struct (field $x i64))))\n)\n" ++
+    "(func $f (export \"f\") (param $a (ref $pt)))\n")
+-- Shared code using a field only one branch's type has: rejected in that configuration.
+#guard match compileWat {} .wax ("#[if(p)]\n{ type pt = { x: i32 }; }\n#[else]\n{ type pt = { y: i32 }; }\n" ++
+    "#[export = \"f\"]\nfn f(a: &pt) -> i32 { a.x; }\n").toUTF8 with
+  | .error (.typing _) => true
+  | _ => false
+-- Imports inside branches. An import after a definition it does not exclude moves to
+-- the front with its guard (`reorder_imports`): `(@if $p (@then (import …)))` before
+-- `(func $d)`, as the reference prints it.
+#guard match compileWat {} .wax ("fn d() {}\n#[if(p)]\n{ import \"env\" { fn log(x: i32); } }\n" ++
+    "#[export = \"f\"]\nfn f() { #[if(p)] { log(1); } }\n").toUTF8 with
+  | .ok w => w.startsWith "(@if $p (@then (import \"env\" \"log\" (func $log (param $x i32)))))\n(func $d)"
+  | .error _ => false
+-- An import in one branch and a definition of the same name in the other exclude each
+-- other: no reordering.
+#guard match compileWat {} .wax ("#[if(p)]\n{ fn k() {} }\n#[else]\n{ import \"env\" { fn k(); } }\n" ++
+    "#[export = \"f\"]\nfn f() { k(); }\n").toUTF8 with
+  | .ok w => w.startsWith "(@if $p (@then (func $k)) (@else (import \"env\" \"k\" (func $k))))"
+  | .error _ => false
 -- A global declared with different types per branch, used inside each branch: accepted.
 #guard (compileWat {} .wax ("#[if(p)]\n{ const g: i64 = 1; fn u() -> i64 { g; } }\n" ++
   "#[else]\n{ const g: i32 = 1; fn u() -> i32 { g; } }\n").toUTF8).toOption.isSome

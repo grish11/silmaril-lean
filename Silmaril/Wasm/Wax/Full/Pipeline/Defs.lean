@@ -339,7 +339,7 @@ def lowerConditional (o : Options) (m : Module Loc) : Except Error Text.Module :
   -- lose a guard-dependent binding or type. So it is never a verdict here.
   let t ← match Lower.lowerModule m (moduleOptions o) with
     | .ok t => pure t
-    | .error msg => match conditionalInBinary (classify msg) with
+    | .error msg => match classify msg with
       | .typing msg => throw (.unsupported "module"
           s!"combined conditional lowering failed after each configuration type-checked: {msg} (module lane)")
       | e => throw e
