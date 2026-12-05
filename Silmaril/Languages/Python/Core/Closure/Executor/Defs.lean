@@ -1923,9 +1923,9 @@ def evalClassWith {H : Type} (ops : Preparation H) (globals : GlobalLookup)
           | .ok definition => .ok (.linkedClass definition) (ops.allocate after (.linkedClass definition))
           | .error failure => .error failure after
 
-/-- Evaluate the sole header operand in place and expand an exact tuple
-before testing the captured builder's callability. The stock route reuses
-only single-base construction, never native layout or metaclass hooks. -/
+/-- Evaluate and expand the sole header operand before testing the captured
+builder's callability. The stock route runs only the checked single-base
+builder or the bounded native layout failure path. -/
 def evalFixedClassWith {H : Type} (ops : Preparation H) (globals : GlobalLookup)
     (builder : Class.Builder) (frame : Frame layout) (plan : Class.FixedPlan layout (Operand layout)) :
     EStateM Failure H Value := fun heap =>
@@ -1939,13 +1939,10 @@ def evalFixedClassWith {H : Type} (ops : Preparation H) (globals : GlobalLookup)
       | .unsupported => .error .unsupportedClass reached
       | .missing => .error (.defined .missingBuildClass) reached
       | .stock =>
-        let expanded := bases.flatten
-        if expanded.length > 1 then .error .unsupportedClass reached
-        else
-          let heap := ops.project reached
-          match Class.build (heap.lookupGlobal globals) heap frame plan.name expanded.head? plan.assignments with
-          | .ok definition => .ok (.linkedClass definition) (ops.allocate reached (.linkedClass definition))
-          | .error failure => .error failure reached
+        let heap := ops.project reached
+        match Class.buildFixed (heap.lookupGlobal globals) heap frame plan.name bases.flatten plan.assignments with
+        | .ok definition => .ok (.linkedClass definition) (ops.allocate reached (.linkedClass definition))
+        | .error failure => .error failure reached
 
 def commitMutationWith {H : Type} (ops : Preparation H)
     (update : Heap → Except Failure Class.HeapUpdate) : EStateM Failure H Unit := fun heap =>

@@ -950,11 +950,12 @@ example (fuel : Nat) (before : HeapTable) (allocated : LinkedClass) (field : Str
 private abbrev protectedLocalLayout : Layout := ⟨1, 0, 0⟩
 
 private def protectedLocalStart (base : Option (Closure.Executor.Operand protectedLocalLayout))
-    (catches : Bool) (expand := false) (heap := HeapTable.empty) : State :=
+    (catches : Bool) (expand := false) (heap := HeapTable.empty)
+    (assignments : Class.Assignments protectedLocalLayout := [("x", .literal (.int 7))]) : State :=
   let before : Frame protectedLocalLayout := ⟨fun _ => some (.int 5), Fin.elim0, Fin.elim0⟩
   let handlers := if catches then [⟨none, [.assert (.read (.local 0))]⟩] else []
   .running ⟨heap, before⟩
-    (.tryClass 0 ⟨"Kid", base, [("x", .literal (.int 7))], expand⟩
+    (.tryClass 0 ⟨"Kid", base, assignments, expand⟩
       ⟨[], handlers, []⟩ (.ret (.read (.local 0)))) []
 
 private def protectedLocalGlobals : Closure.Executor.GlobalLookup :=
@@ -1049,11 +1050,36 @@ example (arguments : List Value) (current : HeapTable) (fuel : Nat) :
 #guard
   match runPrefixWith collectorRows protectedLocalGlobals .stock 16
     (collectorStart [.stockBuiltin .int, .stockBuiltin .float] HeapTable.empty) with
-  | ([.enter _, .fault .unsupportedClass], .faulted reached _ .unsupportedClass) =>
-    reached.next == 1 && match reached.project.lookup ⟨0⟩ with
-    | some (some (.collectedTuple tuple)) =>
+  | (_, .finished reached (.ok (.collectedTuple tuple))) =>
+    reached.next == 1 && reached.project.hasCollectedTuple tuple &&
       tuple.first == .classRef .int && tuple.rest == [.classRef .float]
-    | _ => false
+  | _ => false
+
+#guard
+  let (tuple, heap) := Dispatch.packPositionals HeapTable.empty
+    (.mixed (.classRef .float) [.classRef .int])
+  match runPrefixWith ∅ protectedLocalGlobals .stock 1
+      (protectedLocalStart (some (.literal tuple)) false true heap) with
+  | ([], .delivering reached [] (.error (.raisedInstance (.message .typeError message)))) =>
+    message == Core.Text.ofString "multiple bases have instance lay-out conflict" && reached.next == 1
+  | _ => false
+
+#guard
+  let (tuple, heap) := Dispatch.packPositionals HeapTable.empty
+    (.mixed (.classRef .int) [.classRef .float])
+  let fields : Class.Assignments protectedLocalLayout :=
+    [("tag", .literal (.int 7)), ("copied", .namespaceName "tag"), ("late", .namespaceName "missing")]
+  match runPrefixWith ∅ protectedLocalGlobals .stock 1
+      (protectedLocalStart (some (.literal tuple)) false true heap fields) with
+  | ([], .delivering reached [] (.error (.nameError "missing"))) => reached.next == 1
+  | _ => false
+
+#guard
+  let (tuple, heap) := Dispatch.packPositionals HeapTable.empty
+    (.mixed (.classRef .int) [.classRef .int])
+  match runPrefixWith ∅ protectedLocalGlobals .stock 8
+      (protectedLocalStart (some (.literal tuple)) true true heap) with
+  | ([.fault .unsupportedClass], .faulted reached [] .unsupportedClass) => reached.next == 1
   | _ => false
 
 #guard

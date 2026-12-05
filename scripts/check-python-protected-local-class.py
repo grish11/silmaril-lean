@@ -41,7 +41,8 @@ private def protectedLocal (label mode : String) (source : Source.Module) (names
   let result ← match compile source with
     | .error error => pure (Json.mkObj [("rejected", toJson (reprStr error))])
     | .ok compiled => do
-      let base : Namespace := ⟨[], [("object", .stockObjectClass), ("int", .builtin .int), ("float", .builtin .float),
+      let base : Namespace := ⟨[], [("object", .stockObjectClass), ("type", .stockTypeClass),
+        ("int", .builtin .int), ("float", .builtin .float), ("bool", .builtin .bool),
         ("NameError", .exceptionClass .nameError), ("TypeError", .exceptionClass .typeError),
         ("AssertionError", .exceptionClass .assertionError), ("Exception", .exceptionClass .exception)]⟩
       let stock := Seeded.linkedClassSeed base (Core.Text.ofString "__main__")

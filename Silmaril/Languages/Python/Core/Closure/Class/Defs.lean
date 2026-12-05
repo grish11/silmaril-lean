@@ -60,8 +60,8 @@ structure Plan (layout : Layout) (operand : Type) where
   prepareKeywords : Option String := none
   hooks : List (HookStep layout) := []
 
-/-- A method-free local class with at most one header operand. A starred
-operand must expand to at most one base in the stock builder route. -/
+/-- A method-free local class with at most one header operand. An expanded
+tuple is checked separately by the protected local builder. -/
 structure FixedPlan (layout : Layout) (operand : Type) where
   name : String
   base : Option operand
@@ -148,15 +148,20 @@ def selectBase (heap : Heap) : Option Value → Except Failure Base
     else .error .unsupportedClass
   | _ => .error .unsupportedClass
 
-/-- Evaluate the implicit module read and then the assignments. A rejected
-metaclass call cannot publish the class. The body has a fresh namespace. -/
+/-- The implicit module read precedes the assignments in a fresh private
+namespace. A body failure prevents the later stock construction. -/
+def runPlainBody {layout : Layout} (globals : String → Option Value) (heap : Heap)
+    (frame : Frame layout) (assignments : Assignments layout) : Except Failure (Core.Text × Fields) := do
+  let some value := globals "__name__" | throw (.defined (.nameError "__name__"))
+  let .text moduleName := value | throw .unsupportedClass
+  return (moduleName, ← runBody globals heap frame assignments)
+
+/-- Evaluate the checked body before the metaclass call can publish a class. -/
 def build {layout : Layout} (globals : String → Option Value) (heap : Heap) (frame : Frame layout)
     (name : String) (base : Option Value) (assignments : Assignments layout)
     (method : Option (Method layout × Assignments layout) := none) : Except Failure LinkedClass := do
   let selected ← selectBase heap base
-  let some value := globals "__name__" | throw (.defined (.nameError "__name__"))
-  let .text moduleName := value | throw .unsupportedClass
-  let fields ← runBody globals heap frame assignments
+  let (moduleName, fields) ← runPlainBody globals heap frame assignments
   let (fields, method) ← match method with
     | none => pure (fields, none)
     | some (checked, remaining) => do
@@ -273,10 +278,44 @@ def plainBase (heap : Heap) : Value → Except Failure BaseInfo
     return ⟨.linked definition.identity, .object, ← plainAncestry heap heap.next definition⟩
   | _ => .error .unsupportedClass
 
-def bestBase (left right : BaseInfo) : Except Failure BaseInfo :=
-  if left.solid == right.solid || right.solid == .object then .ok left
-  else if left.solid == .object then .ok right
+/-- Compare two eligible bases by the subtype relation on their solid roots.
+The first base wins a tie; an incomparable pair has the stock layout error. -/
+def chooseBySolidBase {α : Type} (left right : α) (leftSubRight rightSubLeft : Bool) : Except Failure α :=
+  if leftSubRight then .ok left
+  else if rightSubLeft then .ok right
   else .error (.defined (typeError "multiple bases have instance lay-out conflict"))
+
+def bestBase (left right : BaseInfo) : Except Failure BaseInfo :=
+  chooseBySolidBase left right (left.solid == right.solid || right.solid == .object) (left.solid == .object)
+
+/-- Exact, ready, base-eligible native types with the stock `type` metaclass
+and no MRO-entry replacement. Each is its own solid root in CPython 3.13.5;
+neither root is a subtype of the other. No heap class inherits this witness. -/
+inductive FixedNativeSolid where
+  | int | float
+  deriving DecidableEq
+
+def fixedNativeSolid? : Value → Option FixedNativeSolid
+  | .stockBuiltin .int => some .int
+  | .stockBuiltin .float => some .float
+  | _ => none
+
+/-- Build a protected local class from its already expanded bases. For two
+certified native bases, stock namespace acquisition and the body precede
+layout selection. A compatible layout is not permission to run MRO or
+allocate a class; this branch implements only the layout failure. -/
+def buildFixed {layout : Layout} (globals : String → Option Value) (heap : Heap) (frame : Frame layout)
+    (name : String) (bases : List Value) (assignments : Assignments layout) : Except Failure LinkedClass :=
+  match bases with
+  | [] => build globals heap frame name none assignments
+  | [base] => build globals heap frame name (some base) assignments
+  | [first, second] => do
+    let some left := fixedNativeSolid? first | throw .unsupportedClass
+    let some right := fixedNativeSolid? second | throw .unsupportedClass
+    let _ ← runPlainBody globals heap frame assignments
+    let _ ← chooseBySolidBase left right (decide (left = right)) (decide (right = left))
+    throw .unsupportedClass
+  | _ => .error .unsupportedClass
 
 /-- Pick the first remaining head absent from every tail. Fuel can be the
 sum of initial lengths because every emitted identity removes an occurrence. -/
