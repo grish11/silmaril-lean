@@ -92,6 +92,11 @@ structure Hooks where
   may use the expected type (for example to name an omitted struct type); otherwise the
   instruction is elaborated and then checked with `checkWith`. -/
   elabChecked : IValType → Instr Loc → ElabM TypedInstr := fun _ _ => throw ⟨⟨0, 0⟩, "elabChecked not wired"⟩
+  /-- `elabSeq` for a body whose single result type is known (`block_contents`): when
+  the statements before it leave nothing, a trailing construction or parameterless
+  block is elaborated in check position against that type (`classifyTrailing`). -/
+  elabSeqAt : Option IValType → List (Instr Loc) → ElabM (List TypedInstr × Array Cell × Bool) :=
+    fun _ => elabSeq
 
 instance : Inhabited Hooks :=
   ⟨{ elabInstr := fun _ => throw default, elabSeq := fun _ => throw default }⟩
@@ -190,18 +195,48 @@ def withLabel {α : Type} (name : Option String) (targets : Option (Array Cell))
   modify fun s => { s with labels := s.labels.tail, locals := saved }
   return (r, info)
 
+/-- `classify_trailing`: whether a block's trailing instruction takes the block's single
+result type as its expected type. Upstream classifies it as needing the context (a
+construction whose type the context pins: a struct, an array, a string, a cast `null`)
+or as resolving its own type (a nested block without parameters); either qualifies. -/
+def classifyTrailing : InstrDesc Loc → Bool
+  | .struct .. | .structDesc .. | .structDefaultDesc _ | .structDefault _ | .array .. | .arrayDefault ..
+  | .arrayFixed .. | .arraySegment .. | .string .. => true
+  | .if_ _ typ .. | .block _ typ _ | .loop _ typ _ | .tryTable _ typ .. | .try_ _ typ .. | .tryCatch _ typ .. =>
+    typ.params.isEmpty
+  | .cast e _ => isNullInit e
+  -- A `select` qualifies when a branch needs the context; it has no check mode of its
+  -- own, so elaborating it in check position is the same as checking it afterwards.
+  | _ => false
+where
+  isNullInit : Instr Loc → Bool
+    | .mk .null _ _ => true
+    | .mk (.cast e _) _ _ => isNullInit e
+    | _ => false
+
 /-- A statement sequence in a fresh scope, parameterized by the instruction elaborator:
 the typed statements, the values left at the end, and whether the end is reachable.
-Values of statements after the code became unreachable are not part of the stack. -/
-def seqWith (recur : Instr Loc → ElabM TypedInstr) (body : List (Instr Loc)) :
+Values of statements after the code became unreachable are not part of the stack.
+
+With `trailing := some (t, checked)`, the last statement is elaborated with `checked`
+(check position against `t`) when the stack is empty and reachable before it and it
+qualifies (`classifyTrailing`), as upstream's `block_contents` does. -/
+def seqWith (recur : Instr Loc → ElabM TypedInstr) (body : List (Instr Loc))
+    (trailing : Option (IValType × (IValType → Instr Loc → ElabM TypedInstr)) := none) :
     ElabM (List TypedInstr × Array Cell × Bool) := do
   let saved := (← get).locals
   let savedUninit := (← get).uninit
   modify fun s => { s with reachable := true }
   let mut out := #[]
   let mut stack := #[]
-  for j in body do
-    let j' ← recur j
+  let n := body.length
+  for (j, k) in body.zipIdx do
+    let j' ← match trailing with
+      | some (t, checked) =>
+        if k + 1 == n && stack.isEmpty && (← get).reachable && classifyTrailing j.desc then
+          checked t j
+        else recur j
+      | none => recur j
     out := out.push j'
     if (← get).reachable then stack := stack ++ j'.info.cells
   let reach := (← get).reachable
