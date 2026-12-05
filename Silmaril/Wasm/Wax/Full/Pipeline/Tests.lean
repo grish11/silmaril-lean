@@ -666,6 +666,12 @@ def planOf (src : String) : Option (Nat × List Nat) := do
 -- Nested: the inner then-branch under `not(p)` is owned by the run that first takes
 -- the outer then-branch with `not p` satisfiable inside it.
 #guard planOf "#[if(q)] { #[if(not(p))] { fn g() {} } #[else] { fn g() {} } }\n" == some (2, [0, 0, 1])
+-- Completeness inside a dead branch (`cond/owner/dead_nested.wax`): run 0 takes the
+-- outer else; forced run 1 the dead outer then-branch and the inner else; forced run 2,
+-- replaying run 1, the inner then-branch. Every branch has an owner.
+#guard planOf ("#[if(all(p, not(p)))] {\n  #[if(q)] { fn a() -> i64 { 1; } }\n" ++
+  "  #[else] { fn a() -> i32 { 1; } }\n  fn b() -> i32 { 2; }\n}\n#[else] { fn a() -> i32 { 3; } }\n") ==
+  some (3, [1, 2, 1, 0])
 
 -- A synthetic annotation-erasure regression for `compileDecomp`, not a decompiler round
 -- trip: a parsed module is given a width claim on every node, and once the claims are

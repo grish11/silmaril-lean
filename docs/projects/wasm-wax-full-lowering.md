@@ -695,7 +695,11 @@ The full compiler does the same for module-level and statement-level conditional
   conditional (upstream's `Body` items), and no truncation. A planned module needs no
   header heuristic. It is still accepted only when the combined output validates in
   every configuration and passes `commutesWithConfigurations`; a failure stays
-  unsupported.
+  unsupported. Where the plan applies it must be **complete**: a branch without an owner
+  run is reported exactly ("the owner plan leaves the … branch at … without an owner
+  run"), and the lowering never falls back to `branchScope` for it. Phase B makes this
+  unreachable on the fixtures: branches nested in a dead branch are owned by successive
+  forced runs (`cond/owner/dead_nested.wax`, three runs, pinned in `Pipeline.Tests`).
 
   End to end against `wax` v0.3.0, the correlated fixtures `separate`, `inconsistent`
   (a dead then-branch owned by a forced run), `subtype` and `import_branch` are now
@@ -890,7 +894,7 @@ These forms are reported as unsupported, never approximated:
   type-checked (below; observed with contradictory guards).
 
 **Stitched selection against specialization** (`tests/wax-full/text/stitch.py`, run by
-`make check` with the pinned reference and `wasm-tools`). It runs fifteen small
+`make check` with the pinned reference and `wasm-tools`). It runs sixteen small
 fixtures in `tests/wax-full/text/cond/owner/` with boolean guards. For every full
 assignment ρ, the script resolves each compiler's guarded Wax WAT under ρ (expanding
 type aliases, as `--desugar` does) and normalizes it through
@@ -923,14 +927,17 @@ A fake `wasm-tools` checks that a successful but empty or whitespace-only
 `wasm-tools print` is a normalization failure. These tests need no pinned binary.
 Where the pinned `wasm-tools` is fetched, a real normalization error (an invalid
 module) is checked too. The results:
-- **The reference commutes on all 30 assignments** of the thirteen fixtures it accepts
+- **The reference commutes on all 34 assignments** of the fourteen fixtures it accepts
   without `-D`: its stitched output, resolved, equals its `-D` compile. This is an
   observation on these fixtures, not a property of Wax or of upstream in general. `REFERENCE_NONCOMMUTING`, where a non-commuting
   pair would be listed with its reason, is empty, and the script fails on an unlisted or
   stale entry.
 - **Wherever both accept without `-D`, the candidate's resolved stitched output equals
-  the reference's** in every assignment (23 comparisons), and every `-D` output is
-  equal.
+  the reference's** in every assignment (27 comparisons), and every `-D` output is
+  equal. The unresolved Wax WAT itself has the reference's (`--unfold`) token sequence,
+  in order, for all eleven fixtures both accept without `-D`. That includes the dead
+  branches no resolved configuration shows. A difference fails unless pinned in
+  `UNRESOLVED_TOKEN_EXCEPTIONS`, which is empty.
 - **Three fixtures are pinned as exact unsupported**, the reference accepting:
   different stack heights, and two owner-run cases with statement-level conditionals
   (correlated siblings, an inner branch). The owner plan made a separate guarded use, an

@@ -673,10 +673,14 @@ partial def lowerFields (C : FieldCtx) (fields : List (Located (ModuleField Loc)
       -- declarations of the branches that run selects), keeping the globals so far.
       let scope (side : Bool) (fs : List (Located (ModuleField Loc))) :
           Except String (ModuleEnv × Selection) := do
-        match C.opts.owners.bind (·.owner f.loc side) with
-        | some sel =>
-          let (_, env) ← collectEnv (flattenSelected sel C.module_)
-          pure ({ env with globals := st.env.globals }, sel)
+        match C.opts.owners with
+        | some os => match os.owner f.loc side with
+          | some sel =>
+            let (_, env) ← collectEnv (flattenSelected sel C.module_)
+            pure ({ env with globals := st.env.globals }, sel)
+          -- With owner scopes, never fall back to another scope (`Pipeline.ownerScopes?`
+          -- checks the plan is complete; this is the lowering's own guard).
+          | none => throw s!"{f.loc.start}-{f.loc.stop}: not lowered yet: a branch without an owner run (module lane)"
         | none => pure (← branchScope st.env.types fs st.env, C.selection)
       let (envT, selT) ← scope true th.desc
       let stT ← lowerFields (inBranch envT selT) th.desc { st with out := [], env := envT }

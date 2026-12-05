@@ -40,7 +40,11 @@ Checks, each failing the run:
    own specialized compile. A listed pair that commutes is stale and fails too.
    Without `-D` the reference must accept every fixture outside `EXPECT_GAP`, and a `-D`
    configuration both reject must be pinned in `EXPECT_BOTH_REJECT`.
-5. **Resource limits** (`LIMITS`): the reference accepts, with its truncation warning
+5. **Unresolved output.** Where both accept without `-D`, the candidate's Wax WAT has
+   the reference's (`--unfold`) token sequence, in order, comments and layout dropped,
+   unless pinned in `UNRESOLVED_TOKEN_EXCEPTIONS`. A dead branch appears in no resolved
+   configuration, so only this check sees it.
+6. **Resource limits** (`LIMITS`): the reference accepts, with its truncation warning
    exactly where expected; the candidate gives exactly its resource-exit line, or, for
    the 13-input conjunction, accepts with the reference's stitched output.
 """
@@ -70,6 +74,13 @@ FIXTURES = {
     "ty2.wax": ["p"],
     "imp.wax": ["p"],
     "import_branch.wax": ["p"],
+    "dead_nested.wax": ["p", "q"],
+}
+
+# fixture -> why the candidate's unresolved Wax WAT may differ from the reference's
+# (`--unfold`) in its token sequence. Empty: every fixture both accept without `-D` has
+# the reference's tokens, in order; a difference fails unless it is pinned here.
+UNRESOLVED_TOKEN_EXCEPTIONS = {
 }
 
 # fixture -> the candidate's exact diagnostic line without `-D` (the reference accepts).
@@ -146,6 +157,12 @@ def parse(text):
     if len(stack) != 1:
         raise Failure("unbalanced parentheses in a compiler's output")
     return stack[0]
+
+
+def tokens(text):
+    """The token sequence of a WAT text, comments and layout dropped, order kept."""
+    return [t for t in (m.group(0) for m in TOKEN.finditer(text))
+            if not t.isspace() and not t.startswith(";;")]
 
 
 def cond_value(c, rho):
@@ -375,6 +392,17 @@ def check_fixture(fx, vars_, wax, wasm_tools, cand, fail, seen_noncommuting, see
             print(f"{fx}: both accept without -D")
         r_w = r.text if r.kind == "accept" else None
         c_w = c.text if c.kind == "accept" else None
+        if r_w is not None and c_w is not None:
+            # The unresolved output itself, in order: a dead branch is in no resolved
+            # configuration, so only this comparison sees it.
+            same = tokens(r_w) == tokens(c_w)
+            if fx in UNRESOLVED_TOKEN_EXCEPTIONS:
+                if same:
+                    fail(f"{fx}: listed in UNRESOLVED_TOKEN_EXCEPTIONS, but the tokens agree (stale)")
+            elif not same:
+                fail(f"{fx}: the unresolved Wax WAT differs from the reference's in its token sequence")
+            else:
+                print(f"{fx}: unresolved Wax WAT has the reference's tokens, in order")
         for bits in itertools.product([False, True], repeat=len(vars_)):
             rho = dict(zip(vars_, bits))
             key = ",".join(f"{v}={int(b)}" for v, b in rho.items())
