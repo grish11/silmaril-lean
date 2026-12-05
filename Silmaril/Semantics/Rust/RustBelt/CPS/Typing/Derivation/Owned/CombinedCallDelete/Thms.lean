@@ -17,10 +17,75 @@ open Silmaril.Semantics.Rust.RustBelt.CPS.Typing.OpenSort.LayoutBoxSubtypeExampl
 variable {GF : BundledGFunctors} [TypeG GF]
 variable {Δ : List OpenSort.VarSort}
 
-/-- The ordinary syntax-indexed call has an inductive continuation tail. Its
-soundness is supplied by the existing fundamental interpretation of `Body`. -/
-theorem combined_source : MainDerivation "return" ordinaryCallBody :=
-  ordinary_call_derived
+theorem boxed_call_delete_source : MainDerivation "return" boxedCallDeleteBody := by
+  intro parent
+  unfold boxedCallDeleteBody
+  apply Body.new (n := 1) (by decide)
+  apply Body.sumUnit (variants := [.unit]) (tag := 0) (by decide) rfl (.refl _)
+  apply Body.new (n := 2) (by decide)
+  apply Body.letFunction #v["input"] (.fixed moveBoxSignature) (by decide) (by decide) (by decide)
+  · intro _ κ
+    simp [moveBoxSignature, Signature.slots, SignatureScheme.instantiate, SignatureArgument.contents, argumentContext]
+    unfold moveBoxFunctionBody
+    apply Body.new (n := 1) (by decide)
+    apply Body.move (dst := "moved") (src := "input") (ty := .initialized (.sum [.unit]))
+      (by decide) (by decide) (.refl _)
+    apply Body.delete (ty := .uninit 1) (by decide) (.perm (.swap _ _ _))
+    exact Body.returnBox (by decide) (by decide) (.perm (.refl _))
+  · apply Body.letCallDelete (rest := [(.var "moveBox", .function (.fixed moveBoxSignature)),
+      (.var "frame", .whole (.uninit 2))])
+      (.fixed moveBoxSignature) () #v["arg"] (by decide) (by decide) (by decide)
+      (by simp) (by simp) (by simp)
+    · intro κ mem
+      have eq : κ = parent := by simpa using mem
+      subst κ
+      exact .fromParents List.mem_cons_self (by simp)
+    · simp [moveBoxSignature, Signature.borrowLifetimes, SignatureScheme.instantiate, SignatureArgument.lifetime]
+    · exact call_outlives_nil _ _
+    · simpa [moveBoxSignature, Signature.slots, SignatureScheme.instantiate, SignatureArgument.contents, argumentContext] using
+        (ExtractInputs.cons (.perm ((List.Perm.cons _ (.swap _ _ _)).trans (.swap _ _ _))) .nil :
+          ExtractInputs _ [(.var "arg", .whole (.initialized (.sum [.unit])))] _)
+    · apply Body.delete (scope := ["result", "moveBox", "frame", "arg", "return"])
+        (T := [(.var "result", .whole (.initialized (.sum [.unit]))),
+          (.var "moveBox", .function (.fixed moveBoxSignature)), (.var "frame", .whole (.uninit 2))])
+        (rest := [(.var "moveBox", .function (.fixed moveBoxSignature)),
+          (.var "frame", .whole (.uninit 2))]) (p := "result")
+        (ty := .initialized (.sum [.unit])) (by decide) (.perm (.refl _))
+      apply Body.delete (scope := ["result", "moveBox", "frame", "arg", "return"])
+        (T := [(.var "moveBox", .function (.fixed moveBoxSignature)), (.var "frame", .whole (.uninit 2))])
+        (rest := [(.var "moveBox", .function (.fixed moveBoxSignature))]) (p := "frame")
+        (ty := .uninit 2) (by decide) (.perm (.swap _ _ _))
+      apply Body.forgetFunction (p := .var "moveBox") (scheme := .fixed moveBoxSignature)
+        (.perm (.refl _))
+      apply Body.new (n := 0) (by decide)
+      exact Body.jump (ty := .uninit 0) (by decide) (by decide) (.inr rfl) (.refl _)
+
+/-- The represented source expression is checked by the inductive Body rules. -/
+theorem combined_source : MainDerivation "return" boxedCallDeleteBody :=
+  boxed_call_delete_source
+
+/-! Narrow syntax correspondence for the shared call core. Layout `call`
+lowers to `callPaths`, while the owned `Body.call` constructor lowers to
+`callTo`. For a closed continuation value these expressions are definitionally
+the same wrapper. -/
+theorem owned_call_layout_expression (p : Expr) (ps : List Expr) (k : Value) :
+    Typing.callTo p ps k.toExpr = callPaths p ps k := rfl
+
+theorem layout_call_index_bridge (env : Env GF LayoutBoxSubtypeExample.Scope) :
+    (site.code.interp env) =
+      callPaths (site.callee.interp env)
+        (site.args.toList.map (LayoutPath.interp env)) (env.resolveVal site.target) := rfl
+
+theorem layout_call_argument_bridge (env : Env GF LayoutBoxSubtypeExample.Scope) :
+    (site.inputs signature).interp env =
+      callPathInputs (signature.interp env (site.selected.map env.resolveLft))
+        (site.args.toList.map (LayoutPath.interp env)) :=
+  LayoutCallSite.inputs_interp site signature env
+
+theorem layout_call_result_bridge (env : Env GF LayoutBoxSubtypeExample.Scope) (r : Value) :
+    (site.result signature).interp (env.extend (s := .val) r) =
+      .hasty r.toExpr (packedBox (signature.interp env (site.selected.map env.resolveLft)).result) :=
+  LayoutCallSite.result_interp site signature env r
 
 /-- The #7416 layout extraction and actual-result transfer used by the
 boxed-call half of the combined proof. -/
@@ -44,7 +109,7 @@ theorem combined_delete_subst (σ : OpenSort.Substitution
   combined_delete.subst σ
 
 theorem combined_package : CombinedCallDelete (GF := GF) where
-  source := ordinary_call_derived
+  source := boxed_call_delete_source
   extraction := LayoutBoxSubtypeExample.extraction
   transfer := LayoutBoxSubtypeExample.transfer
   deleteWidths := fun _ => ⟨rfl, rfl⟩
