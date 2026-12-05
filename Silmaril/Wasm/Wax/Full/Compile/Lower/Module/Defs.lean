@@ -197,7 +197,7 @@ def lowerModule (m : Module Loc) (opts : ModuleOptions := {}) : Except String Te
     | .import_ md d =>
       let (desc, kind) := importDesc remap d.desc
       let imp : Text.ModuleField :=
-        .import_ md.desc (← importName d.desc) (some d.desc.id.desc) desc (← exports d.desc.id.desc d.desc.attributes)
+        .import_ (← wasmName "an import module name" md.desc) (← importName d.desc) (some d.desc.id.desc) desc (← exports d.desc.id.desc d.desc.attributes)
       out := out ++ [imp] ++ startFields d.desc.id.desc d.desc.attributes ++
         (← guardedExportFields kind d.desc.id.desc d.desc.attributes)
     | .importGroup md ds =>
@@ -209,13 +209,13 @@ def lowerModule (m : Module Loc) (opts : ModuleOptions := {}) : Except String Te
           return (← inlineExportFields k d.desc.id.desc d.desc.attributes) ++
             startFields d.desc.id.desc d.desc.attributes ++
             (← guardedExportFields k d.desc.id.desc d.desc.attributes)
-        out := out ++ [.importGroup1 md.desc items] ++ siblings
+        out := out ++ [.importGroup1 (← wasmName "an import module name" md.desc) items] ++ siblings
       else
         let mut imps := []
         let mut sibs := []
         for d in ds do
           let (desc, kind) := importDesc remap d.desc
-          imps := imps ++ [Text.ModuleField.import_ md.desc (← importName d.desc) (some d.desc.id.desc)
+          imps := imps ++ [Text.ModuleField.import_ (← wasmName "an import module name" md.desc) (← importName d.desc) (some d.desc.id.desc)
             desc (← exports d.desc.id.desc d.desc.attributes)]
           sibs := sibs ++ startFields d.desc.id.desc d.desc.attributes ++
             (← guardedExportFields kind d.desc.id.desc d.desc.attributes)

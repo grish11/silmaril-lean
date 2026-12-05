@@ -45,10 +45,25 @@ def exportName (fieldName : String) (v : Option (Instr Loc)) : Except String Str
 def exports (fieldName : String) (attrs : List Attribute) : Except String (List String) :=
   (attrs.filter fun a => a.name == "export" && a.guard.isNone).mapM (exportName fieldName ·.value)
 
+/-- The bytes of a parsed string: the full AST holds strings as bytes (contract v2,
+#7763); a `String` (contract v1) is read as its UTF-8 bytes. -/
+class SourceBytes (α : Type) where
+  bytes : α → List UInt8
+
+instance : SourceBytes String := ⟨fun s => s.toUTF8.toList⟩
+instance : SourceBytes (List UInt8) := ⟨id⟩
+
+/-- A WebAssembly name from parsed bytes. Names must be valid UTF-8, so invalid bytes
+are an error, not a replacement. -/
+def wasmName {α : Type} [SourceBytes α] (what : String) (s : α) : Except String String :=
+  match String.fromUTF8? ⟨(SourceBytes.bytes s).toArray⟩ with
+  | some n => .ok n
+  | none => .error s!"{what} is not valid UTF-8"
+
 /-- `cond` of the parsed syntax as the text target's condition. -/
 def cond : Full.Cond → Text.Cond
   | .var n => .var n.desc
-  | .string s => .string s.desc
+  | .string s => .string (SourceBytes.bytes s.desc)
   | .version a b c => .version a b c
   | .and cs => .and (cs.attach.map fun ⟨c, _⟩ => cond c)
   | .or cs => .or (cs.attach.map fun ⟨c, _⟩ => cond c)
