@@ -33,7 +33,9 @@ Scope:
   `compiled_of_refinement`) is conservativity of compiled refinement over LetCase
   refinement. For the empty theory it follows from main's equational
   conservativity (`Stop.abortEquiv_iff_valid_empty`, all primitives effectful,
-  free type codes, purity test `false`). For nonempty theories it is open.
+  free type codes, purity test `false`). For the nonempty, symmetric
+  primitive-identification theories it holds by signature collapse
+  (`Identify.refinement_iff_valid`). For directed nonempty theories it is open.
 -/
 
 public section
