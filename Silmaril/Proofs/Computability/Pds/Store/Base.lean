@@ -2965,8 +2965,7 @@ theorem targets_loop (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) 
     (hW : ∀ r ∈ A.edges.map encEdge, r.length ≤ WG)
     (hKQ : ∀ p ∈ states, (encState p).length ≤ KQ)
     (hSPcap : states.length * (2 ^ states.length * (states.length + 1) + 1) ≤ SP)
-    (hnd : states.Nodup) (hLOCKQ : LOC ≤ KQ)
-    (htr : ∀ x ∈ trailer.head?, x ≠ WSym.cmark) :
+    (hnd : states.Nodup) (hLOCKQ : LOC ≤ KQ) :
     ∀ (ts : List (Target Nat Nat)) (accM : List (List Bool)) (D : List (List (Nat ⊕ Nat)))
       (w : WSt),
       ts.length ≤ NTG →
@@ -2996,7 +2995,11 @@ theorem targets_loop (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) 
               (2 ^ states.length) K SW LEN
               (((encNat source ++ encNat pop).map WSym.tok).length + (NTG + 1) + LOC)
               (((encNat source ++ encNat pop).map WSym.tok).length + (NTG + 1))
-              LOC LS (2 ^ states.length * (states.length + 1)) ts.length ∧
+              LOC LS (2 ^ states.length * (states.length + 1)) ts.length
+            - targetLoopHaltBound (stateStore states).length (edgeStore A.edges).length
+                (((encNat source ++ encNat pop).map WSym.tok).length + (NTG + 1))
+            + targetLoopDigBound (stateStore states).length (edgeStore A.edges).length
+                (((encNat source ++ encNat pop).map WSym.tok).length + (NTG + 1)) ∧
         RunsTo wProgram j
           (wcfg .lp0 w (wska [] [] (storeSyms (accM.map maskToks)) []
             (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ WSym.ssep
@@ -3004,10 +3007,9 @@ theorem targets_loop (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) 
                 ++ ((encNat ts.length).map WSym.tok
                   ++ ((ts.flatMap encTarget).map WSym.tok ++ trailer)))))
             [] [] [] [] []))
-          (whlt w' (wska [] [] (storeSyms (res.map maskToks)) []
-            (stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ WSym.ssep
-              :: ((encNat source ++ encNat pop).map WSym.tok
-                ++ ((encNat 0).map WSym.tok ++ trailer)))) [] [] [] [] [])) ∧
+          (wcfg .lhd w' (wska [] ((encNat source ++ encNat pop).map WSym.tok).reverse
+            (storeSyms (res.map maskToks)) (stateStore states).reverse trailer [] []
+            (edgeStore A.edges).reverse [] [])) ∧
         (∀ T, T ∈ Obligation.joinAll states
             (fun tg => Obligation.leadSetsDp states A (Sum.inl tg.location) tg.push) ts D
           ↔ ∃ m ∈ res, T = maskOf states m) ∧
@@ -3017,12 +3019,12 @@ theorem targets_loop (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) 
   induction ts with
   | nil =>
     intro accM D w _ hmask hnodup hDden _
-    obtain ⟨j, w', hj, hrun⟩ := targetHalt_run states A source pop trailer
-      (storeSyms (accM.map maskToks)) w htr
+    obtain ⟨j, w', hj, hrun⟩ := targetDig_run states A source pop trailer
+      (storeSyms (accM.map maskToks)) w
     refine ⟨j, w', accM, ?_, ?_, ?_, hnodup, hmask,
       maskList_length_le_two_pow states accM hnodup hmask⟩
-    · simp only [targetLoopBound, targetLoopHaltBound, List.length_nil, Nat.zero_mul,
-        Nat.zero_add] at hj ⊢
+    · simp only [targetLoopBound, targetLoopHaltBound, targetLoopDigBound, List.length_nil,
+        Nat.zero_mul, Nat.zero_add] at hj ⊢
       omega
     · simpa only [List.length_nil, List.flatMap_nil, List.map_nil, List.nil_append,
         encNat_zero_map] using hrun
@@ -3213,14 +3215,18 @@ theorem ruleSets_machine (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ N
       res.length ≤ 2 ^ states.length := by
   obtain ⟨j, w', res, hj, hrun, hsem, hnd', hmk, hcap⟩ :=
     targets_loop states A NT ST SS KQ WG STL ME SLM SQ K LT SP SW LEN LOC LS
-      r.targets.length r.source r.pop trailer hW hKQ hSPcap hnd hLOCKQ htr r.targets
+      r.targets.length r.source r.pop trailer hW hKQ hSPcap hnd hLOCKQ r.targets
       [maskFor states []] (Obligation.joinStart states) w (le_refl _)
       (fun a ha => ⟨[], by rw [List.mem_singleton] at ha; exact ha⟩) (List.nodup_singleton _)
       (joinStart_den states) hts
   simp only [List.map_cons, List.map_nil] at hrun
-  refine ⟨j, w', res, hj, ?_, ?_, hnd', hmk, hcap⟩
+  obtain ⟨j2, w2, hj2, hend⟩ := targetHalt_end states A r.source r.pop trailer
+    (storeSyms (res.map maskToks)) w' htr
+  refine ⟨j + j2, w2, res, ?_, ?_, ?_, hnd', hmk, hcap⟩
+  · simp only [targetLoopBound, targetLoopHaltBound, targetLoopDigBound] at hj hj2 ⊢
+    omega
   · rw [encRule_map_tok, List.append_assoc, List.append_assoc]
-    simpa only [List.append_assoc] using hrun
+    exact RunsTo.trans (by simpa only [List.append_assoc] using hrun) hend
   · intro T
     rw [Obligation.ruleSets]
     exact hsem T
