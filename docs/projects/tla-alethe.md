@@ -345,9 +345,9 @@ The controls are all kernel-checked:
 
 Limits: the seam handles one `BY ONLY` leaf of a named `ASSUME … PROVE` theorem.
 It covers no `USE`/`HIDE` and no proof steps, `SUFFICES`, `CASE`, `DEF` or
-definitions in scope. The scoping rules are shared (next section), but a shared
-profile would still need `ProofFrontEnd` to accept the pinned integer imports and
-primitives. Certificates are supplied. The
+definitions in scope. The scoping rules are shared (next section), and the same leaf can
+also be resolved by `ProofFrontEnd` itself under the integer lowering profile
+([below](#lowering-profiles-of-the-shared-front-end)). Certificates are supplied. The
 semantics is the tagged-value `Policy` interpretation, as above.
 [Leaf seam](../../Silmaril/Logic/Temporal/TLA/Smt/Integer/Leaf/Thms.lean)
 · [Leaf front end](../../Silmaril/Logic/Temporal/TLA/Smt/Integer/Source/Leaf/Defs.lean)
@@ -395,28 +395,108 @@ Boolean constants, and its leaf is `BY ONLY Keep!Held, Kind`:
   The integer path refuses it: `p` has no sort in the scoped context, and `Kind`
   is not borrowed from the module.
 
-**Remaining configuration gap.** The integer adapter is not yet a parameterized
-profile of `ProofFrontEnd`. A shared profile would need these parameters:
-
-1. an import map and lowering signature, so that `prepare` accepts
-   `EXTENDS Naturals, Integers` and lowers `<`, `+` and `Int` (today it requires no
-   `EXTENDS` and lowers with `noPrimitives`);
-2. theorem-level `NEW c \in S` hypotheses, tagged as declaration domains
-   (`ProofFrontEnd` refuses them);
-3. the leaf forms a backend accepts. The integer leaf reads only `BY ONLY` without
-   `DEF`. Plain `BY`, `USE`/`HIDE` and steps need `ProofFrontEnd`'s private
-   `Scope` and `resolveProof`, which are under active instance-citation work;
-4. theorem citations. `ProofFrontEnd` uses earlier certified theorems as rules;
-   the integer leaf refuses them;
-5. the evidence checker for each leaf: the exact checker, or a bound backend
-   certificate such as `Leaf.Certificate`.
-
-Item 1 is the precondition for the rest. Until it lands, the integer front end
-keeps its own projection and takes only the scoping rules from `LeafScope`. The
-proposed profile adds no surface syntax.
+**Configuration gap.** The integer adapter's own projection remains. The next section adds
+an opt-in lowering profile, so `ProofFrontEnd` itself can resolve the integer leaf.
 
 ```sh
 lake build --wfail +Silmaril.ProofFormats.TLA.LeafScope.Audits
+```
+
+## Lowering profiles of the shared front end
+
+**Audit of the configuration gap.** Before this profile, the integer leaf could not use
+`ProofFrontEnd`, for three reasons. `project` threw `.imports` on any `EXTENDS`, and it refused
+theorem-level `NEW` as `unsupportedStatement`. `prepare` also lowers every statement into
+`CheckedExpr noPrimitives`, so `<`, `+` and `Int` from `Integers` have no lowering. The
+`Context`, `Obligation` and exact checker are all typed at `noPrimitives`. Making them generic
+would change the default API and the exact checker. The profile is therefore a separate,
+additive entry point that reuses the private projection and scoping code. It does not
+parameterise `prepare`.
+
+**The profile.** `ProofFrontEnd.LoweringProfile α` names the modules `EXTENDS` may use (an
+import map to pinned module identities), their signature inputs, the resolver profile, and a
+lowering of each projected nullary definition into the backend's terms `α`, which also checks
+its level. `ProofFrontEnd.prepareLeafWith profile source T` resolves the proof leaf of theorem
+`T`:
+
+- **Projection.** It projects only the units up to and including `T`. Only `T` may declare
+  `NEW c \in S`. Each such declaration becomes `CONSTANT c` and the domain formula
+  `c \in S` at its position, so the constant is visible only to the rest of `T`. A `NEW`
+  in any other theorem stays `unsupportedStatement`. A `NEW` that shadows a module
+  constant is a resolution error.
+- **Resolution.** The leaf goes through `prepare`'s own `Names`, `Scope.apply` (module
+  `USE`/`HIDE`) and `resolveLeaf`. The domain formulas are `Scope.domains`, so `ONLY`
+  keeps them and no citation can name them. Citation diagnostics are those of `prepare`
+  (`hypothesisNotInScope`, `factNotInScope`, `definitionNotInScope`, …).
+- **Refusals.** The profile has no folded view of definitions, so it refuses an operator
+  definition before `T` (`definitionInScope`) rather than unfolding it. It also refuses a
+  structured proof of `T` (`structuredProof`), and `INSTANCE` and `RECURSIVE` as `prepare`
+  does.
+- **Earlier theorems.** These are names only, cited as `FactRef.theoremDecl`. Their proofs
+  are not resolved and their statements are not lowered.
+- **Result.** `ProfiledLeaf α` holds `T`'s context in source order, with each fact's
+  `FactRef`, `LeafScope.Origin` and lowered formula. It also holds the goal, the leaf status
+  and the usable facts `Scope.usable` selected. It is data and certifies nothing.
+
+`prepare`, `prepareWithView` and `prepareWithInstances` are unchanged: `project`'s new
+parameters default to no `EXTENDS` and no `NEW`, and the full example suite and every
+downstream module build unchanged.
+
+**The integer client.** [`Smt.Integer.Profile`](../../Silmaril/Logic/Temporal/TLA/Smt/Integer/Profile/Defs.lean)
+supplies `profile`: the pinned `Naturals`/`Integers` import map, `IntegerSource.inputs` and
+`IntegerSource.lowerState`. The front end's output is compiled and quoted. The kernel then
+evaluates `toLeaf`, which:
+
+1. accepts only `BY ONLY` without `DEF`. Every other status is `Error.status`;
+2. maps each citation to a `LeafScope.Citation`. A citation of anything but `T`'s labelled
+   hypotheses and named assumptions, such as an earlier theorem, is `Error.citation`;
+3. checks that the front end's usable facts are exactly those of `LeafScope.usableFacts`
+   (`Error.selection` otherwise);
+4. returns the `Leaf.ByOnly`.
+
+From there, typing, encoding and the certificate binding are the leaf seam's:
+`ByOnly.obligation` holds only the usable facts, and a `Leaf.Certificate` is bound to exactly
+that obligation.
+
+[The example](../../Silmaril/ProofFormats/TLA/Integer/Profile/Examples.lean) runs
+`ScopedGap` through the profile:
+
+- **Resolution.** The front end keeps the four citations and the domain formulas of `x`,
+  `y` and `flag`. The kernel converts the result, and the typed leaf equals the one the
+  bridge's own projection produces (`same_leaf`).
+- **Certificate.** The kernel types `d` from the cited `Width`, recomputes the CNF, and
+  checks a certificate bound to this leaf's obligation (`leaf_valid`, `gap`).
+- **Default profile.** The default `prepare` still refuses the module (`EXTENDS`), and
+  without `EXTENDS` it still refuses the `NEW`.
+
+The controls are:
+
+- **Front end.** An unpinned `EXTENDS`, `Gap!Uper`, `Other!Upper`, `Smal`, the theorem's own
+  name, `DEF`, a definition in scope, a `<1> QED` proof, a `NEW` in an earlier theorem, and a
+  `NEW` shadowing `d`.
+- **Adapter.** `OMITTED`, `OBVIOUS`, a missing proof, plain `BY`, and a cited earlier
+  theorem.
+- **Scope.** A module `USE Spare` is dropped by `ONLY` (the same usable facts). With plain
+  `BY` it is kept, and the adapter refuses the leaf.
+- **Typing and binding.** Without `Width`, `d` has no sort. Without `Gap!Lower`, the leaf has
+  six usable facts and the certificate is not bound to it (`weaker_unbound`).
+
+**What is still open.** For one leaf, the profile supplies an import map, a lowering
+signature and theorem-level `NEW` domains. These remain:
+
+- **Leaf forms.** Plain `BY`, proof steps, `SUFFICES`, `CASE`, `HAVE`, `TAKE` and `PICK` under
+  a profile. `resolveProof` takes a `noPrimitives` goal lowering, and those steps would also
+  need backend certificates for their rules.
+- **Theorem citations.** The integer client proves no other statement.
+- **Definitions.** A profile has no folded view, so they are refused rather than unfolded.
+- **Exact checker.** It is not generic in the lowering, so a profile leaf has only backend
+  evidence.
+- **Two front ends.** The integer bridge keeps its own projection (`Source.Leaf.leaf`), and
+  both are kept. The kernel checks that they agree on `ScopedGap`.
+- **Trust.** The source stage of both is compiled code whose output is quoted.
+
+```sh
+lake build --wfail +Silmaril.ProofFormats.TLA.Integer.Profile.Audits
 ```
 
 ## Example and trust boundary
