@@ -49,15 +49,15 @@ private theorem elaborates {globals : List String} {definition : Definition}
     (admitted : Admitted globals definition)
     (defaults : List PlainPositionalDefault)
     (identified : defaults.map (fun item => (item.name, item.source)) = definition.parameters.optional)
-    (translated : ∀ item ∈ defaults, resolveTracked ⟨[], globals⟩ item.source = .ok (item.value, item.reads))
+    (translated : ∀ item ∈ defaults, resolveTracked ⟨[], globals, {}⟩ item.source = .ok (item.value, item.reads))
     (program : Program) :
-    elaborateCommand ⟨⟨[], globals⟩, .global⟩ definition.command program =
+    elaborateCommand ⟨⟨[], globals, {}⟩, .global⟩ definition.command program =
       .ok (.exec (.define definition.name program.size),
         program.push (definition.emitted (defaults.map PlainPositionalDefault.value))) := by
   let source : SourceExpr := .scalar (.read definition.returned)
   let body : Statement := .ret (some source)
-  let parent : BlockContext := ⟨⟨[], globals⟩, .global⟩
-  let layout : FunctionLayout := ⟨[], ⟨⟨definition.parameters.names, globals⟩, .local⟩⟩
+  let parent : BlockContext := ⟨⟨[], globals, {}⟩, .global⟩
+  let layout : FunctionLayout := ⟨[], ⟨⟨definition.parameters.names, globals, {}⟩, .local⟩⟩
   have collected : collectFunctionLayout parent.reads definition.parameters.source body = .ok layout := by
     simp [collectFunctionLayout, Statement.localNames, functionLayout, parameter_names, parent, body, layout,
       Except.map, pure, Except.pure]
@@ -86,7 +86,7 @@ private theorem elaborates {globals : List String} {definition : Definition}
 theorem definition_emission {globals : List String} {definition : Definition}
     (admitted : Admitted globals definition) :
     ∃ codes, (∀ program,
-      elaborateCommand ⟨⟨[], globals⟩, .global⟩ definition.command program =
+      elaborateCommand ⟨⟨[], globals, {}⟩, .global⟩ definition.command program =
         .ok (.exec (.define definition.name program.size), program.push (definition.emitted codes))) ∧
       codes.length = definition.parameters.optional.length ∧
       ∀ state, ∃ out, Evaluates globals state (definition.parameters.optional.map Prod.snd) codes out ∧

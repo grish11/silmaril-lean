@@ -290,8 +290,8 @@ The unchanged Go source verifies the same ordered member bytes after
 numeric and nested tuple duplicates, alias removal, a missing discard,
 reinsertion, and growth. The oracle checks Go-only wrapper text (including
 `set([])`), nested and interpolation text, and fault/effect cases. The
-zero-options resolver gate, legacy Go default, and absence of a checked
-Lean source universal are checked separately.
+zero-options resolver gate, legacy Go default, and absence of the Lean
+universal in the default profile are checked separately.
 
 ```bash
 lake build --wfail +Silmaril.Languages.Starlark.Lists.GoSet.Thms \
@@ -329,6 +329,31 @@ lake env lean -DautoImplicit=false -DwarningAsError=true --run \
   cd "$starlark_unicode_check/oracle"
   GOTOOLCHAIN=local go run "$starlark_repo/scripts/starlark/unicode/set-heap-oracle.go" \
     "$set_heap_dir" "$starlark_repo/scripts/starlark/unicode/set-heap.star"
+)
+```
+
+### Opt-in source set constructor
+
+Lean runs the checks with `profile := { set := true }`. The fixture passes
+exactly the same UTF-8 source bytes to pinned Go with modern `Set: true`.
+It compares the ordered individual member bytes via host observations,
+including representative retention and growth, not the text of a set.
+The controls check default rejection, lexical shadowing, alias identity,
+argument order, first faults, and retained effects. Go accepts several
+inputs outside the checked projection/key/occurrence profile. On faults,
+Go's partial globals are inspected only for effects; Lean returns no
+published module and no partially assembled set.
+
+```bash
+lake build --wfail +Silmaril.Languages.Starlark.Frontend.Module.SetConstructorChecks \
+  +Silmaril.Languages.Starlark.Frontend.Module.Thms
+set_constructor_dir="$starlark_unicode_check/set-constructor"
+lake env lean -DautoImplicit=false -DwarningAsError=true --run \
+  scripts/starlark/unicode/SetConstructorFixtures.lean "$set_constructor_dir"
+(
+  cd "$starlark_unicode_check/oracle"
+  GOTOOLCHAIN=local go run "$starlark_repo/scripts/starlark/unicode/set-constructor-oracle.go" \
+    "$set_constructor_dir"
 )
 ```
 

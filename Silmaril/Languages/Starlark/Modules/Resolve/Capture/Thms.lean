@@ -67,7 +67,7 @@ theorem parent_layout (commands : List Command) (globals : List String)
     (parameters occurrences locals : List String) (parameterDecls : ParameterBinders signature parameters)
     (bodyDecls : BodyBinders body occurrences) (localDecls : LocalBinders parameters occurrences locals) :
     collectFunctionLayout (moduleBlock commands).reads signature body =
-      .ok ⟨locals, ⟨⟨parameters ++ locals, globals⟩, .local⟩⟩ :=
+      .ok ⟨locals, ⟨⟨parameters ++ locals, globals, {}⟩, .local⟩⟩ :=
   Proofs.Languages.Starlark.Modules.Resolve.Capture.parent_layout commands globals declared signature body
     parameters occurrences locals parameterDecls bodyDecls localDecls
 
@@ -83,8 +83,8 @@ theorem mixed_definition (parent : BlockContext) (name : String) (parameters loc
       let layout ← collectFunctionLayout parent.reads (.required parameters) body.statement
       elaboratePatternAssignment layout.block.reads layout.block.writes body.target body.rhs program) =
       .ok (assignment, next))
-    (resolvedReturn : resolveTracked (childBlock parent parameters locals).context body.returned =
-      .ok (returned, returnReads)) :
+    (resolvedReturn : resolveTracked ((childBlock parent parameters locals).context parent.reads.profile)
+      body.returned = .ok (returned, returnReads)) :
     ∃ free,
       BodyReads (childBlock parent parameters locals) body.statement
           ((assignment.rhsReads ++ assignment.targetReads) ++ returnReads) ∧
@@ -107,8 +107,8 @@ theorem mixed_definition_linked (parent : BlockContext) (name : String) (paramet
       let layout ← collectFunctionLayout parent.reads (.required parameters) body.statement
       elaboratePatternAssignment layout.block.reads layout.block.writes body.target body.rhs program) =
       .ok (assignment, next))
-    (resolvedReturn : resolveTracked (childBlock parent parameters locals).context body.returned =
-      .ok (returned, returnReads)) :
+    (resolvedReturn : resolveTracked ((childBlock parent parameters locals).context parent.reads.profile)
+      body.returned = .ok (returned, returnReads)) :
     ∃ free,
       LeafCode (childBlock parent parameters locals) body
         (.seq (assignPatternCode assignment.pattern assignment.rhs directStages) (.returnExpr returned)) ∧

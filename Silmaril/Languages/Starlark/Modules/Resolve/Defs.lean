@@ -8,7 +8,7 @@ public section
 namespace Silmaril.Languages.Starlark.Modules.Resolve
 
 open Functions
-open Functions.Lowering.Resolve (Context resolveTracked)
+open Functions.Lowering.Resolve (Context Profile resolveTracked)
 open Lists.Iteration (LoopTarget)
 
 /-- Additional clauses with an element expression or a key/value pair. -/
@@ -238,8 +238,8 @@ structure BlockContext where
   reads : Context
   writes : Scope
 
-@[expose] def moduleBlock (commands : List Command) : BlockContext :=
-  ⟨⟨fileNames commands, globalNames commands⟩, .global⟩
+@[expose] def moduleBlock (commands : List Command) (profile : Profile := {}) : BlockContext :=
+  ⟨⟨fileNames commands, globalNames commands, profile⟩, .global⟩
 
 @[expose] def SourceSignature.parameterNames (signature : SourceSignature) : List String :=
   signature.positional.map SourceParameter.name ++ signature.keywordOnly.map SourceParameter.name ++
@@ -1217,9 +1217,9 @@ theorem compileBody_plainReturn (block : BlockContext) (source : Lowering.Resolv
 
 /-- Elaborate in source order, appending declarations to the supplied linked
 table. Call `resolve` for checked intake. -/
-@[expose] def elaborateCommands (commands : List Command) (linked : Program := #[]) :
-    Except Error (List Modules.Command × Program) :=
-  (commands.mapM (elaborateCommand (moduleBlock commands))) linked
+@[expose] def elaborateCommands (commands : List Command) (linked : Program := #[])
+    (profile : Profile := {}) : Except Error (List Modules.Command × Program) :=
+  (commands.mapM (elaborateCommand (moduleBlock commands profile))) linked
 
 /-- A leading expression statement keeps its position in checked command order. -/
 theorem elaborateCommands_eval_cons (value : Lowering.Resolve.SourceExpr) (rest : List Command)
@@ -1234,8 +1234,9 @@ theorem elaborateCommands_eval_cons (value : Lowering.Resolve.SourceExpr) (rest 
 
 /-- Elaborate and validate the emitted declaration table and commands.
 Input names are normalized identifiers. -/
-@[expose] def resolve (commands : List Command) (linked : Program := #[]) : Except Error ResolvedModule :=
-  match elaborateCommands commands linked with
+@[expose] def resolve (commands : List Command) (linked : Program := #[])
+    (profile : Profile := {}) : Except Error ResolvedModule :=
+  match elaborateCommands commands linked profile with
   | .error error => .error error
   | .ok (code, program) =>
     let source : Modules.Source := ⟨globalNames commands, [], code⟩
@@ -1249,8 +1250,8 @@ abbrev Result := Except Error (Modules.Result Published)
 the resolved module evaluator. When catalog values can contain closures,
 supply their original heap and linked declarations. -/
 @[expose] def runModule (commands : List Command) (host : Catalog) (caller : Lists.State)
-    (linked : Program := #[]) : Result :=
-  match resolve commands linked with
+    (linked : Program := #[]) (profile : Profile := {}) : Result :=
+  match resolve commands linked profile with
   | .error error => .error error
   | .ok resolved => .ok (initializeModule resolved.program host resolved.source caller)
 
