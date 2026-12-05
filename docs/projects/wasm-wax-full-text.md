@@ -188,6 +188,12 @@ uninhabited in the binary instance, and nothing binary-side (encoder, decoder, `
 `Empty.elim`. Wax mode prints it compactly, as upstream does; plain mode and the resolver
 reject it, as they reject `moduleIf`.
 
+`Wat.CondTests` checks statement-level guards on **constructed target IR**, not on production
+lowering: a guarded call, and a nested guard with no `-D`, partially specialized (`-D a`,
+`-D b`) and fully resolved. `modules.py` item 11 ties every expectation to `wax`, and with
+`WAX_CANDIDATE=EXE` it also reports what a candidate compiler's production lowering gives on
+the same configurations.
+
 At the module level:
 
 | Field | Wax mode | Plain mode | Resolver | Upstream | Survives `-D` specialization |

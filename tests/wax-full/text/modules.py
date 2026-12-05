@@ -37,6 +37,7 @@ Then the `(@string …)` / `(@if …)` boundary (`tests/wax-full/text/boundary.w
 Any mismatch in 1–8 is an error, and so is a custom section that `differs`, except for
 the reader defects listed in `KNOWN_READER_DIFFERENCES`.
 """
+import os
 import re
 import subprocess
 import sys
@@ -297,6 +298,59 @@ def conditionals(wax, lean):
     return ok and good
 
 
+COND_DIR = "tests/wax-full/text/cond/"
+COND_TESTS = "Silmaril/Wasm/Wax/Full/Compile/Wat/CondTests.lean"
+# (definition prefix, fixture, -D definitions, every guard resolved?)
+GUARDS = [("callNone", "guarded-call.wax", [], False),
+          ("callTrace", "guarded-call.wax", ["-D", "trace"], True),
+          ("nestNone", "nested-guard.wax", [], False),
+          ("nestA", "nested-guard.wax", ["-D", "a"], False),
+          ("nestB", "nested-guard.wax", ["-D", "b"], False),
+          ("nestNotA", "nested-guard.wax", ["-D", "a=false"], True),
+          ("nestANotB", "nested-guard.wax", ["-D", "a", "-D", "b=false"], True)]
+
+
+def statement_guards(wax, candidate):
+    """11. Statement-level guards (`Wat.CondTests`, constructed target IR): every
+    expectation is the reference's output for its `-D` configuration. Where a guard stays
+    unresolved, the reference refuses `--desugar` and binary output. With
+    WAX_CANDIDATE=EXE, the candidate compiler's production lowering is compared on the same
+    configurations; that comparison is reported, and fails the run only with
+    WAX_CANDIDATE_STRICT=1."""
+    lean = open(COND_TESTS).read()
+    ok = True
+    for name, fx, defs, resolved in GUARDS:
+        path = COND_DIR + fx
+        got = strip_trivia(run(wax, *defs, path, "-f", "wat", "--unfold"))
+        checks = [("wax", got == raw_def(lean, name + "Wax"))]
+        with tempfile.TemporaryDirectory() as d:
+            des = subprocess.run([wax, *defs, path, "-f", "wat", "--unfold", "--desugar"],
+                                 capture_output=True, text=True)
+            binr = subprocess.run([wax, *defs, path, "-o", d + "/o.wasm"],
+                                  capture_output=True, text=True)
+            if resolved:
+                checks.append(("plain", des.returncode == 0 and
+                               strip_trivia(des.stdout) == raw_def(lean, name + "Plain")))
+                checks.append(("bytes", binr.returncode == 0 and
+                               open(d + "/o.wasm", "rb").read().hex() == raw_def(lean, name + "Hex")))
+            else:
+                checks.append(("plain refused", des.returncode != 0))
+                checks.append(("binary refused", binr.returncode != 0))
+            if candidate:
+                cw = subprocess.run([candidate, path, *defs, "-f", "wat", "-o", d + "/c.wat"],
+                                    capture_output=True, text=True)
+                cand = (strip_trivia(open(d + "/c.wat").read()) == got if cw.returncode == 0
+                        else "unsupported" if "unsupported" in cw.stdout + cw.stderr else False)
+                print(f"guards {name} candidate wat: "
+                      f"{'same' if cand is True else cand if cand else 'DIFFERS'}")
+                if os.environ.get("WAX_CANDIDATE_STRICT") == "1":
+                    ok &= cand is True
+        for what, good in checks:
+            print(f"guards {name} {what} {'ok' if good else 'MISMATCH'}")
+            ok &= good
+    return ok
+
+
 def main():
     wax, wasm_tools, lean_file = sys.argv[1:4]
     lean = open(lean_file).read()
@@ -350,6 +404,7 @@ def main():
     ok &= boundary(wax, wasm_tools, lean)
     ok &= pipeline(wax, wasm_tools, sys.argv[4] if len(sys.argv) > 4 else None)
     ok &= conditionals(wax, lean)
+    ok &= statement_guards(wax, os.environ.get("WAX_CANDIDATE"))
     sys.exit(0 if ok else 1)
 
 
