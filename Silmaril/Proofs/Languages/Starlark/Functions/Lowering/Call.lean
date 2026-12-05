@@ -247,6 +247,11 @@ private theorem stringJoinAtAction (separator : Array UInt8) (source : Value) :
     rw [Builtins.stringJoinAt_finishState]
     exact ⟨rfl, rfl⟩
 
+private theorem formatAtAction (template : Array UInt8) (actual : Actual) :
+    FrameAction (Builtins.formatAt template actual) := by
+  have rendered (heap : Heap) := actionExcept (Builtins.formatQuery heap template actual)
+  exact ⟨fun state bindings => (rendered state.heap).1 state bindings, fun state => (rendered state.heap).2 state⟩
+
 private theorem builtinAction (id : Builtin) (actual : Actual) :
     FrameAction (Builtins.invoke id actual) := by
   have truthAction (value : Value) : FrameAction (Iteration.truth value) := by
@@ -254,6 +259,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
     | list => exact actionMap _ (actionList _)
     | tuple => exact actionMap _ (actionTuple _)
     | dict => exact actionMap _ (actionDict _)
+    | set => exact actionThrow _
     | _ => exact actionPure _
   have itemsAction (id : Builtin) (value : Value) : FrameAction (Builtins.items id value) := by
     cases value with
@@ -267,7 +273,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
   cases keywords with
   | cons entry rest =>
     cases entry
-    cases id <;> first | exact actionThrow _ | exact updateCallAction _ _ | exact actionExcept _
+    cases id <;> first | exact actionThrow _ | exact updateCallAction _ _ | exact formatAtAction _ _
   | nil =>
     cases positional with
     | nil =>
@@ -280,7 +286,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
       | dictClear => exact actionBind (editAction _ _) fun () => actionPure _
       | dictPopItem => exact popItemAtAction _
       | dictUpdate => exact updateCallAction _ _
-      | stringFormat => exact actionExcept _
+      | stringFormat => exact formatAtAction _ _
       | dictSnapshot => exact snapshotAtAction _ _
       | stringSplit => exact stringSplitAtAction _ _ none none
       | stringSplitLines => exact actionBind (actionExcept _) actionAllocate
@@ -320,6 +326,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
           · exact actionExcept _
           · exact actionExcept _
           · exact actionThrow _
+        | stringFormat => exact formatAtAction _ _
         | _ => first | exact actionThrow _ | exact actionExcept _
       | nil =>
         cases id with
@@ -345,7 +352,9 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
         | stringRemoveAffix => exact actionExcept _
         | stringSplit => exact stringSplitAtAction _ _ (some value) none
         | stringSplitLines => exact actionBind (actionExcept _) actionAllocate
-        | stringRender => exact actionExcept _
+        | stringRender kind =>
+          have rendered (heap : Heap) := actionExcept (Builtins.stringRenderIn heap kind value)
+          exact ⟨fun state bindings => (rendered state.heap).1 state bindings, fun state => (rendered state.heap).2 state⟩
         | stringJoin => exact stringJoinAtAction _ _
         | stringStrip => exact actionExcept _
         | stringPartition =>
@@ -355,7 +364,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
         | dictPop => exact popAtAction _ _ none
         | dictSetDefault => exact setDefaultAtAction _ _ _
         | dictUpdate => exact updateCallAction _ _
-        | stringFormat => exact actionExcept _
+        | stringFormat => exact formatAtAction _ _
         | listClear | dictClear | dictPopItem | dictSnapshot | listInsert | stringReplace
         | stringIsSpace | stringCharacter | stringCase | stringCaseConversion | stringElems =>
           exact actionThrow _

@@ -453,7 +453,7 @@ theorem baseWord_machine (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ N
     (NT ST SS KQ WG STL ME SLM SQ K LT SP SW : Nat) (cs : List Nat)
     (tab : Obligation.Table (Nat ⊕ Nat)) (outer : List WSym) (w : WSt)
     (hbase : Obligation.baseTable states = tab)
-    (houter : ∀ x ∈ outer.head?, x ≠ WSym.rmark)
+    (houter : ∀ x ∈ outer.head?, x ≠ WSym.rmark ∧ x ≠ WSym.zmark)
     (hW : ∀ r ∈ A.edges.map encEdge, r.length ≤ WG)
     (hKQ : ∀ p ∈ states, (encState p).length ≤ KQ)
     (hSPcap : states.length * (2 ^ states.length * (states.length + 1) + 1) ≤ SP)
@@ -518,7 +518,7 @@ is **not** built here. -/
 theorem baseWord_leadTable (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
     (NT ST SS KQ WG STL ME SLM SQ K LT SP SW : Nat) (word : List Nat)
     (outer : List WSym) (w : WSt)
-    (houter : ∀ x ∈ outer.head?, x ≠ WSym.rmark)
+    (houter : ∀ x ∈ outer.head?, x ≠ WSym.rmark ∧ x ≠ WSym.zmark)
     (hW : ∀ r ∈ A.edges.map encEdge, r.length ≤ WG)
     (hKQ : ∀ p ∈ states, (encState p).length ≤ KQ)
     (hSPcap : states.length * (2 ^ states.length * (states.length + 1) + 1) ≤ SP)
@@ -938,7 +938,7 @@ declaration. -/
 theorem canonWord_leadTable (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
     (NT ST SS KQ WG STL ME SLM SQ K LT SP SW : Nat) (word : List Nat)
     (outer : List WSym) (w : WSt)
-    (houter : ∀ x ∈ outer.head?, x ≠ WSym.rmark)
+    (houter : ∀ x ∈ outer.head?, x ≠ WSym.rmark ∧ x ≠ WSym.zmark)
     (hW : ∀ r ∈ A.edges.map encEdge, r.length ≤ WG)
     (hKQ : ∀ p ∈ states, (encState p).length ≤ KQ)
     (hSPcap : states.length * (2 ^ states.length * (states.length + 1) + 1) ≤ SP)
@@ -1109,7 +1109,8 @@ theorem encNat_map_tok (n : Nat) :
 number, so the word driver's finish reads no continuation mark where a rule's own run puts its
 head — which is why that run is unchanged. -/
 theorem ruleHead_no_rmark (source pop ntg loc : Nat) (tail : List WSym) :
-    ∀ x ∈ (ruleHeadSyms source pop ntg loc ++ tail).head?, x ≠ WSym.rmark := by
+    ∀ x ∈ (ruleHeadSyms source pop ntg loc ++ tail).head?,
+      x ≠ WSym.rmark ∧ x ≠ WSym.zmark := by
   intro x hx
   have hform : ruleHeadSyms source pop ntg loc ++ tail
       = (encNat source).map WSym.tok ++ ((encNat pop ++ encNat ntg ++ encNat loc).map WSym.tok
