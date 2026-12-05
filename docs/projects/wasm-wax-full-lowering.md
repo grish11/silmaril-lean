@@ -128,6 +128,7 @@ that the certified stack can carry (T7). The language options of the reference c
 | --- | --- |
 | `Full.Compile.Target.{Types,Instr}.Defs` | Target types and instructions. The binary instance is `Spelling.binary`; the text instance is `Spelling.text` (`Target.Text.Defs`). |
 | `Full.Compile.Target.Module.Defs` | `Module`, `Metadata`, `Encoding`, `Output` |
+| `Full.Compile.Target.TextModule.Defs` | The text-instance module (`Ast.Text.modulefield`). T8 produces it, T3 resolves it to `Output`, and T4 prints it. Hints stay on instructions there, as WAT annotations do. |
 | `Full.Compile.Target.Walk.Defs` | `preorderList`: instruction ordinals |
 | `Full.Compile.Target.Join.Defs` | `attachHints`, `detachHints` |
 | `Full.Compile.Target.Proposals.Defs` | `Proposal`, `Module.proposals` |
