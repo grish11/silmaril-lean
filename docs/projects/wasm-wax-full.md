@@ -17,8 +17,8 @@ fragment in `Silmaril.Wasm.Wax` is a separate development, and this project does
 | Tokens | `%token`s of `src/lib-wax/parser.mly` | `Full.Token.Defs` | **frozen** |
 | Identifiers | `src/lib-utils/xid.ml`, `src/lib-utils/identifier.ml` | `Full.Identifier.Defs` | **frozen** |
 | Options | `-D` (`Cond_specialize.parse_define`), `-X` (`src/lib-utils/feature.ml`) | `Full.Options.Defs` | **frozen** |
-| UTF-8 decoding | `Sedlexing.Utf8.from_string` in `src/lib-utils/parsing.ml` | `Full.Lex` | provisional |
-| Lexer | `src/lib-wax/lexer.ml`, `src/lib-utils/xid.ml` | `Full.Lex` | provisional |
+| UTF-8 decoding | `Sedlexing.Utf8.from_string` in `src/lib-utils/parsing.ml` | `Full.Lex` | implemented (PR #7702) |
+| Lexer | `src/lib-wax/lexer.ml`, `src/lib-utils/xid.ml` | `Full.Lex` | implemented (PR #7702) |
 | Parser | `src/lib-wax/parser.mly` (semantic actions included) | `Full.Parse` | provisional |
 | Conditional specialization (`-D`) | `src/lib-wasm/cond_specialize.ml`, `src/lib-wax/cond_specialize.ml` | `Full.Preprocess.Defs` | implemented; tests in `Full.Preprocess.Tests` |
 | Typing, symbol resolution, features (`-X`) | `src/lib-wax/typing.ml`, `src/lib-conversion/to_wasm.ml` | lowering project | out of scope |
