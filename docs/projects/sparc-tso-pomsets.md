@@ -230,10 +230,15 @@ open.
     shows that the SC runs of `c` are exactly the TSO-consistent linearisations of
     `P_PO(c)`.
 
+  * Brookes SC stores ([`X86.MemoryModel.BrookesSC`][sc-brookes]): in the
+    homogeneous lock-free world (one value type, no mutexes, no external
+    operations), `SC.Step` is `Concrete.Store.step` event by event, and SC
+    executions are exactly interference-free Brookes `Runs` (`execution_iff_runs`).
+
   Open: infinite program orders and executions (`while` beyond its finite
-  unrollings, termination); relating `Exec(p)` of §3.4 to SC runs of `p`; and Track A / TreeSC traces of `Silmaril.Logic.BrookesSC`, whose
-  `Concrete.Store.step` is a separate SC store with mutexes and per-cell value
-  types (not yet related). Neither the axioms nor `SC.Step` has read-modify-write.
+  unrollings, termination); relating `Exec(p)` of §3.4 to SC runs of `p`; and
+  BrookesSC worlds with per-cell value types, mutexes or external operations.
+  Neither the axioms nor `SC.Step` has read-modify-write.
 * **Operational FIFO TSO** ([definitions][fifo-defs], [theorems][fifo-thms]).
   A TSO action of thread `t` is a transition of the word-granular machine
   `Silmaril.X86.MemoryModel.Tso`: `x̄ := v` is `Step` with `store t x v`, `x = v`
@@ -298,6 +303,7 @@ open.
 [buffered-thms]: ../../Silmaril/Semantics/SparcTso/Buffered/Thms.lean
 [sc-concurrent]: ../../Silmaril/X86/MemoryModel/SparcTsoSC/Concurrent/Thms.lean
 [sc-ppo]: ../../Silmaril/X86/MemoryModel/SparcTsoSC/ProgramOrder/Thms.lean
+[sc-brookes]: ../../Silmaril/X86/MemoryModel/BrookesSC/Thms.lean
 [fifo-defs]: ../../Silmaril/X86/MemoryModel/SparcTsoFifo/Defs.lean
 [fifo-thms]: ../../Silmaril/X86/MemoryModel/SparcTsoFifo/Thms.lean
 [fifo-fp-thms]: ../../Silmaril/X86/MemoryModel/SparcTsoFifoFootprint/Thms.lean
