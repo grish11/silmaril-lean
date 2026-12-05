@@ -423,8 +423,9 @@ frontEnd (#7751, #7763) → Lower.lowerModule (#7730) → Resolve.module_ (#7744
 
 ## C2 evidence: the full compiler against the reference
 
-This section is the durable record of the full compiler's conformance evidence. It owns
-the candidate's results. The corpus, the harness and the reference records belong to
+This section is the durable record of the full compiler's conformance evidence. It is
+evidence for C2, not its closure: it records what the run on one commit shows and what
+it leaves open (Gaps, below). It owns the candidate's results. The corpus, the harness and the reference records belong to
 the conformance lane (`docs/projects/wasm-wax-conformance.md`), which this section does
 not restate.
 
@@ -487,8 +488,11 @@ These are separate claims and are reported separately.
   on the resolved IR before writing any bytes. In this run it rejected no payload and
   found none outside its scope. Independently, every binary the candidate wrote for an
   accept-path case was checked with `wasm-tools validate --features all`: 197 of 197
-  are valid. The `core` check then compares those bytes with the reference's (196
-  equal; one reference crash).
+  are valid. The `core` check then compares the **core sections** of those binaries,
+  every non-custom section, with the reference's: 196 are byte-identical, and one is the
+  reference crash. The **full binaries** are not claimed identical. Custom sections are
+  compared only as the `metadata` check describes: hint sections by presence, or byte
+  for byte with `--strict-metadata`. The `name` section is not compared.
 - **WAT.** The candidate's `-f wat --desugar` output (plain WAT) was read back with
   `wasm-tools parse`, and the result was validated with `--features all`. 190 of 197
   parse and validate. 175 also reassemble to exactly the candidate's binary (the `wat`
@@ -553,27 +557,20 @@ The candidate rejects it, and that is its only check.
 
 | entry point | input | tested by |
 | --- | --- | --- |
-| `Pipeline.compile` | Wax source bytes → binary | the whole corpus run (through `wax-full-lean`), and `Pipeline.Tests` (a byte-golden module, rejections, conditionals, validation, repeated parameter names on all six declaration paths) |
-| `Pipeline.compileWat` | source bytes → WAT | the corpus `wat` check (plain mode, `--desugar`), and `Pipeline.Tests` (wax mode: unresolved conditionals and guarded exports, compared with the reference) |
-| `frontEndString` / `frontEnd` | a string or bytes → `Module Loc` | `Pipeline.Tests` (validation guard, `compileDecomp` guard) |
-| `Pipeline.compileDecomp` | a decompiler's `Module DecompInfo` → binary | `Pipeline.Tests`: a module carrying width claims compiles to the same bytes as its source |
+| `Pipeline.compile` | Wax source bytes → binary | the whole corpus run (through `wax-full-lean`), and `Pipeline.Tests` (one module whose **full binary**, name section included, equals `wax` v0.3.0's byte for byte; rejections; conditionals, validation, repeated parameter names on all six declaration paths) |
+| `Pipeline.compileWat` | source bytes → WAT | the corpus `wat` check (plain mode, `--desugar`). `Pipeline.Tests` checks both outcomes for an unresolved conditional: the **rejections** (plain mode, and binary through `compile`) by message, and the **successful** Wax WAT `(@if …)` output against the reference's text. At the evidence commit `104d577b` only a rejection was tested, and Wax WAT reported the conditional as unsupported; the successful output came with #8057 (see "Unresolved conditionals"). |
+| `frontEndString` / `frontEnd` | a string or bytes → `Module Loc` | `Pipeline.Tests` (validation guard, annotation-erasure guard) |
+| `Pipeline.compileDecomp` | a decompiler's `Module DecompInfo` → binary | `Pipeline.Tests`: a **synthetic annotation-erasure regression**. A parsed module is given a width claim on every node (`.contextual`) and compiles to the same bytes as its source. It is not a decompiler round trip: no decompiler output is involved. |
 | `Lower.lowerModule` | the AST → the text module | `Lower.ModuleTests`, `BodyTests` and the lane tests |
 
 ### Gaps
 
 These are the known real gaps, not expected failures counted as passes:
-1. **Unresolved conditionals, partly.** Module-level `#[if]` fields and guarded
-   attributes left open by `-D` print as `(@if …)` in Wax WAT, after every configuration
-   is type-checked ("Unresolved conditionals" below). Still reported as unsupported:
-   - statement-level `#[if]` in bodies, which needs an instruction-level conditional in
-     the shared target IR;
-   - conditions that compare values (`target = "wasi"`, versions);
-   - more than 8 condition variables;
-   - a name declared differently in two branches;
-   - types, imports, segments or module annotations inside a branch.
-
-   No corpus case asks for these; `Pipeline.Tests` pins the supported forms against the
-   reference.
+1. **Unresolved conditionals.** At the evidence commit, `#[if]` left open by `-D` was not
+   lowered to WAT, and no corpus case asks for it. This is separate implementation work,
+   recorded in its own section ("Unresolved conditionals"). #8057 lands the module-level
+   part after this run; statement-level `#[if]` and the other forms listed there remain
+   open.
 2. **Error messages are compared as verdicts only.** Matching messages and locations are
    tested for a few rules, such as repeated parameter names, but not in general.
 3. **Corpus scope.** Agreement is on these cases and these checks. Constructs no case
