@@ -87,7 +87,7 @@ Status: **done** (checked, no `sorry`) or **open**.
 | 21 | §3.5 fences as a command | 15 | — | open |
 | 22 | §3.6 infinite executions, phased executions, termination axiom | 20 | — | open |
 | 23 | `U`; `U(P_TSO p) = P_PO p` up to `Iso`, finite and infinite | 13, 15 | `unbuffer`, `Cmd.unbuffer_pt`, `Cmd.exists_ptso_unbuffer`, `Cmd.unbuffer_ptso_iff`, `Cmd.finite_of_finite_unbuffer` | done |
-| 23a | Lemma 4.1 `ω` (well-balancedness) | 15 | `Balancing`, `WellBalanced`; printed form refuted for infinite `P` by `Lemma41.exists_ptso_not_wellBalanced` | open (finite `P`) |
+| 23a | Lemma 4.1 `ω` (well-balancedness), corrected to finite `P` | 15 | `Balancing`, `WellBalanced`, `Lemma41.wellBalanced_of_finite`; printed form refuted for infinite `P` by `Lemma41.exists_ptso_not_wellBalanced` | done (uniqueness of `ω` open) |
 | 24 | Lemmas 4.2, 4.3 and Theorem 4.4 soundness of `T` | 8, 19, 23 | — | open |
 | 25 | `s(P,L)`, Lemmas 4.5–4.7 and Theorem 4.8 completeness of `T` | 8, 19, 23 | — | open |
 
@@ -136,9 +136,13 @@ Import `Silmaril.Semantics.SparcTso.Unbuffer.Thms`.
   with `b <_P ω(b)`. **Correction:** as printed, Lemma 4.1 claims an `ω` for every
   `P ∈ P_TSO(p)`. `I^ω_L` returns `[]` whatever is still buffered, so
   `x := v; while true do skip` has a `P_TSO` pomset with a buffer write and no
-  global write (`Lemma41.exists_ptso_not_wellBalanced`). The proposed restatement,
-  which is still open, is Lemma 4.1 for *finite* `P ∈ P_TSO(p)`. The soundness and
-  completeness theorems use only finite pomsets. Fences (§3.5) are not `Cmd`
+  global write (`Lemma41.exists_ptso_not_wellBalanced`). The corrected statement,
+  Lemma 4.1 for *finite* `P ∈ P_TSO(p)`, is `Lemma41.wellBalanced_of_finite`. It
+  is what Theorems 4.4 and 4.8 use, since they consider only finite pomsets. The
+  proof carries a pairing of the initial buffer and the buffer writes with the
+  global writes and the final buffer, both ordered lexicographically, through
+  every clause. A finite pomset never comes from `I^ω`. The paper's remark that
+  finite pomsets have a *unique* `ω` is not formalized. Fences (§3.5) are not `Cmd`
   constructors yet. `fencePt` flushes the whole buffer, as fork does, so it adds
   no new pairing case.
 
