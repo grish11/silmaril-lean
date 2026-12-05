@@ -323,6 +323,12 @@ def hSrc (t1 t2 : String) (use : String) : String :=
         compileWat {} .plain "#[if(p)]\n{ #![feature = \"custom-descriptors\"] }\nfn f() {}\n".toUTF8].all fun
   | .error (.typing m) => (m.splitOn "must appear at the top level, not inside a conditional").length == 2
   | _ => false
+-- An anonymous `_ = e` (a drop) in a branch binds nothing and is allowed (upstream's
+-- `check_let_in_conditionals`): `(@if $a (@then i32.add) (@else drop))`.
+#guard match compileWat {} .wax
+    "fn f(x: i32, y: i32) -> i32 {\n    x; y;\n    #[if(a)] { _ + _; } #[else] { _ = _; }\n}\n".toUTF8 with
+  | .ok w => (w.splitOn "(@if $a (@then i32.add) (@else drop))").length == 2
+  | .error _ => false
 -- A global declared with different types per branch, used inside each branch: accepted.
 #guard (compileWat {} .wax ("#[if(p)]\n{ const g: i64 = 1; fn u() -> i64 { g; } }\n" ++
   "#[else]\n{ const g: i32 = 1; fn u() -> i32 { g; } }\n").toUTF8).toOption.isSome

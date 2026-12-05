@@ -231,7 +231,10 @@ whether a branch binds with `let` directly (upstream's `let_in_conditional`). -/
 partial def instrConds (i : Instr Loc) : List (Cond × Bool) :=
   let own := match i.desc with
     | .ifAnnotation c t e =>
-      let lets (b : List (Instr Loc)) := b.any fun s => s.desc matches .let_ ..
+      -- Only a binding that introduces a name; an anonymous `_ = e` (a drop) is allowed.
+      let lets (b : List (Instr Loc)) := b.any fun s => match s.desc with
+        | .let_ pats _ => pats.any (·.1.isSome)
+        | _ => false
       [(c, lets t.desc || ((e.map (lets ·.desc)).getD false))]
     | _ => []
   own ++ (instrChildren i.desc).flatMap instrConds
