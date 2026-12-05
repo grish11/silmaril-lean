@@ -16,7 +16,7 @@ inductive RenderAncestor where
   deriving DecidableEq
 
 /-- A continuation carries the active ancestors, not a global visited set.
-Tuple descent does not extend that path. The final delimiter is its own task. -/
+Tuple and set descent do not extend that path. The final delimiter is its own task. -/
 inductive RenderTask where
   | visit (depth : Nat) (active : List RenderAncestor) (value : Lists.Value)
   | fields (depth : Nat) (active : List RenderAncestor) (values : List Lists.Value) (first : Bool)
@@ -77,6 +77,17 @@ def renderTask (heap : Heap) (kind : StringRender) (task : RenderTask) (rest : L
       | .error error => .error error
       | .ok values =>
         .ok (.fields depth active values true :: .emit (tupleEnd values) :: rest, some (.byte 40))
+  | .visit depth active (.set address) =>
+    match depth with
+    | 0 => .error .renderDepthLimit
+    | depth + 1 =>
+      match heap[address]? with
+      | none => .error (.danglingAddress address)
+      | some ⟨.set members, _⟩ =>
+        -- Use the stored representatives, not hash codes or bucket order.
+        .ok (.fields depth active members true :: .emit (.bytes #[93, 41]) :: rest,
+          some (.bytes #[115, 101, 116, 40, 91]))
+      | some _ => .error (.wrongCellKind address)
   | .visit _ _ value =>
     match renderFormat true value with
     | .ok piece => .ok (rest, some piece)
@@ -105,7 +116,7 @@ def packAggregate (pieces : List FormatPiece) : Except Error Lists.Value :=
     return Lists.Value.ofStringBytes (pieces.flatMap FormatPiece.contents).toArray
 
 def isRenderAggregate : Lists.Value → Bool
-  | .list _ | .tuple _ | .dict _ => true
+  | .list _ | .tuple _ | .dict _ | .set _ => true
   | _ => false
 
 /-- The stock call reads the heap reached by operand preparation. Both stock

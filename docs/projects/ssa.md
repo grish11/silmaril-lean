@@ -2562,9 +2562,9 @@ The continuation cannot jump back to its own label.
     transports are monotone and order-reflecting via `inv (J.map contextMap)`
     and `encSum`. Quantifying over all such orders collapses refinement to
     equality (`le_forall_orders_iff`), so a refinement class must fix the
-    order. Soundness of syntactic LetIter refinement for these orders remains
-    open: it needs monotone whiskering, case and `contextualLoop`, which main
-    does not provide for strong Elgot Freyd models.
+    order. Composition monotonicity alone does not give soundness of
+    syntactic LetIter refinement: that also needs monotone whiskering, case
+    and `contextualLoop`, as below.
     Syntactic LetIter refinement is sound in ordered strong Elgot Freyd models
     ([`Ordered.denote_le_of_refinement`](../../Silmaril/SSA/Isotope/LetIter/Categorical/Ordered/Thms.lean)).
     `Ordered.Laws` fixes the four semantic premises: monotone composition,
@@ -2583,6 +2583,40 @@ The continuation cannot jump back to its own label.
     `br 0 (flip ())` satisfy `denoteRegion` `≤` by the transported soundness
     theorem, and the reverse inequality fails
     ([`exitInl_le_exitFlip`, `not_exitFlip_le_exitInl`](../../Silmaril/SSA/Isotope/Bridge/RegionIter/Order/SetModel/Thms.lean)).
+    Refinement also has institutions
+    ([`orderedRegionInst`, `orderedEncodeComorphism`](../../Silmaril/SSA/Isotope/Bridge/RegionIter/Institution/Ordered/Thms.lean)).
+    Sentences are inequalities between typed native regions (full syntax) or
+    compiled LetIter terms. Each model carries its own chosen hom preorder on
+    `C` and a proof of `Ordered.Laws` for it (`HomOrder`); no sentence
+    quantifies over all orders on a fixed model. Reducts along signature maps
+    restrict instructions and keep the order and laws (`reduct_order`).
+    `orderedEncodeComorphism` compiles by `encodeRegion`, and its satisfaction
+    condition (`encodeLe_iff`) is #7827's `denoteRegion_le_iff` in the
+    model's order. Regression
+    ([`Example`](../../Silmaril/SSA/Isotope/Bridge/RegionIter/Institution/Ordered/Example/Thms.lean)):
+    the coin model satisfies `br 0 (inl ()) ⊑ br 0 (flip ())` natively and
+    after compilation, and does not satisfy the converse in either. These are
+    categorical hom-order institutions. They are separate from the
+    undefined-behaviour ordered-algebra and observational institutions.
+    Completeness is not claimed.
+    Toward completeness
+    ([`Ordered.Separation`](../../Silmaril/SSA/Isotope/LetIter/Categorical/Ordered/Separation/Thms.lean)):
+    `Refinement` is incomplete for ordered validity even with no primitive
+    refinements. The direct and sequenced aborts of an effectful empty
+    scrutinee are equal in every lawful ordered model of the locally small
+    coherent class, but no `Refinement` derivation relates them
+    (`Counterexample.refinement_incomplete`). Over the empty theory
+    `Refinement` is `Equiv`, so the obstruction is the equational base, not the
+    order laws. Adding `AbortSequence` to the primitive theory keeps
+    refinement sound (`orderedValidity_of_refinement`). For the empty theory
+    the repaired relation `AbortEquiv` is complete
+    (`abortEquiv_iff_orderedValidity_empty`), via the discrete order
+    (`discreteLaws`) and the existing syntactic completeness. This case is
+    degenerate: ordered validity with no primitive refinements is equational
+    validity. Open: completeness for a nonempty primitive theory. It needs the
+    repaired syntactic strong Elgot Freyd category, ordered by refinement over
+    the theory and `AbortSequence`, with `Ordered.Laws` for that order and
+    reflection of the order to derivations.
     Consequently ([`Table.nativeAgree_iff_iterAbortEquiv`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/Positional/Iter/Validity/Thms.lean))
     two cyclic tables agree natively in every repaired-class model exactly
     when their compiled loops are LetIter abort-equivalent (an equational
