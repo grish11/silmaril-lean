@@ -108,7 +108,7 @@ Status: **done** (checked, no `sorry`) or **open**.
 | 22b | §3.6 item 4 (a finite `E` composes to an execution of `P₁;…;Pₙ`, needs `Exec(P₁);Exec(P₂) ⊆ Exec(P₁;P₂)`); the termination counterexample for the literal reading | 20, 22a | — | open |
 | 23 | `U`; `U(P_TSO p) = P_PO p` up to `Iso`, finite and infinite | 13, 15 | `unbuffer`, `Cmd.unbuffer_pt`, `Cmd.exists_ptso_unbuffer`, `Cmd.unbuffer_ptso_iff`, `Cmd.finite_of_finite_unbuffer` | done |
 | 23a | Lemma 4.1 `ω` (well-balancedness), corrected to finite `P` | 15 | `Balancing`, `WellBalanced`, `Lemma41.wellBalanced_of_finite`; printed form refuted for infinite `P` by `Lemma41.exists_ptso_not_wellBalanced` | done (uniqueness of `ω` open) |
-| 24 | Lemmas 4.2, 4.3 and Theorem 4.4 soundness of `T` ([soundness page](sparc-tso-soundness.md)) | 8, 19, 23, 23a | `Balancing.candOrder`, `candOrder_axO/L/S/F/J/V`, `TsoConsistent.iso`; conditional `soundness_of`, `soundness_ppo_of` | partial: candidate order, axioms O/L/S done, F/J/V from stated hypotheses; Lemmas 4.2, 4.3, the Vc step and the flushing properties of `ω` open, so Thm 4.4 is not done |
+| 24 | Lemmas 4.2, 4.3 and Theorem 4.4 soundness of `T` ([soundness page](sparc-tso-soundness.md)) | 8, 19, 23, 23a | `Balancing.candOrder`, `candOrder_axO/L/S/F/J/V`, `TsoConsistent.iso`; conditional `soundness_of`, `soundness_ppo_of` | partial: candidate order, axioms O/L/S done, F/J/V from stated hypotheses; Vc step proved (`Task.readInitial_holds`); Lemmas 4.2, 4.3 and the flushing properties of `ω` open, so Thm 4.4 is not done |
 | 25 | `s(P,L)`, Lemmas 4.5–4.7 and Theorem 4.8 completeness of `T` | 8, 19, 23 | — | open |
 
 ## §3.6 phased executions: readings and dependencies
