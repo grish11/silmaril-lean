@@ -34,6 +34,9 @@ def refl (P : Pomset.{u} L) : Iso P P := Proofs.Semantics.Pomset.isoRefl P
 def symm {P : Pomset.{u} L} {Q : Pomset.{w} L} (e : Iso P Q) : Iso Q P :=
   Proofs.Semantics.Pomset.isoSymm e
 
+theorem refl_toEquiv (P : Pomset.{u} L) : (Iso.refl P).toEquiv = Equiv.refl P.E :=
+  Equiv.ext fun _ => rfl
+
 theorem symm_toEquiv {P : Pomset.{u} L} {Q : Pomset.{w} L} (e : Iso P Q) :
     e.symm.toEquiv = e.toEquiv.symm :=
   Equiv.ext fun _ => rfl
