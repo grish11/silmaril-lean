@@ -167,7 +167,11 @@ certificate shape is not a claim about ACL2's measure heuristics.
 - **Larger blocks:** blocks with members of different arities or
   non-CDR measures are not covered.
 
-## Entering the world interface as one event (`Upstream/Book.lean`)
+## Entering the world interface in one checked step (`Upstream/Book.lean`)
+
+"One step" here means one checked `World.Extension`: the members are added
+together by a single `Block.extendWorld`. It is not a `Book`/`Event`
+constructor, and `Event` and `Book` are unchanged.
 
 ### Where the existing interface stops
 
@@ -188,10 +192,14 @@ certificate shape is not a claim about ACL2's measure heuristics.
 
 ### The adapter
 
-`Recursive.AdmittedBlock W` (`Recursive/Admitted`) pairs a block with
-theorem-name freshness, a measure argument and a block certificate accepted
-for **every** member. Its `world` is `Block.extendWorld`. Its theorems reuse
-existing proofs:
+`Recursive.AdmittedBlock W` (`Recursive/Admitted`) pairs a block with two
+pieces of evidence:
+- **Theorem-name freshness** for every member (`TheoremNamesFresh`).
+  Function-name freshness is already part of `Block` (`Block.fresh`).
+- **Acceptance:** a measure argument and block certificate accepted for every
+  member (`BlockCertificate.Accepted` quantifies over every member symbol).
+
+Its `world` is `Block.extendWorld`. Its theorems reuse existing proofs:
 - `terminates` comes from `BlockCertificate.terminates`;
 - `models` comes from `modelBy_models`;
 - `checked` comes from `extendWorld_checked`;
@@ -200,6 +208,17 @@ existing proofs:
 There is no new reader, lowering, evaluator, certificate or `Event`
 constructor.
 
+Requirements and limits:
+- **`CdrSize`:** `terminates`, `models` and `book_expand` need a `CdrSize` for
+  the carrier, because certificates check CDR decreases only. This example
+  uses `objectCdrSize`. Input-world models without one get no expansion from
+  this adapter.
+- **No guard table:** worlds have no guard table, and the adapter carries no
+  guard evidence.
+- **No later worlds:** the block must already be a `Block W.signature`. The
+  adapter does not move a block past a preceding book (see "Still
+  missing").
+
 ### SIL-EVENS and SIL-ODDS
 
 - **`admitted`:** #8162's block, measure argument, certificate and
@@ -207,12 +226,19 @@ constructor.
 - **`atomic`:** neither name is in the initial world, and both are in
   `mutualWorld`, the single extension. `equations_mem` puts both defining
   equations in that world.
-- **`world_models`:** the admitted interpretation is a model of
-  `mutualWorld`.
+- **`worldModel_interpret` and `worldModel_reduct`:** the world model is the
+  intended admitted interpretation. It interprets SIL-EVENS and SIL-ODDS by
+  #8162's `evensTotal` and `oddsTotal` (by `rfl`). Its reduct to the initial
+  signature is the initial model.
+- **`world_models`:** that interpretation is a model of `mutualWorld`.
 - **`world_guarded`:** in that model, each member's value on a proper list is
-  what guarded execution of its translated body returns (from `evens_guarded`
-  and `odds_guarded`). The world has no guard table, so guards stay with the
-  translated interpretation.
+  what guarded execution of its translated body, run once, returns.
+  - This is single-body agreement: `evens_guarded` and `odds_guarded`, via
+    `RecursiveGuards.guarded_agrees`.
+  - It does not use the activation closure (`mutual_activations`) or the
+    guard bridge `lowerBodyWith_guards`.
+  - The world has no guard table, so guards stay with the translated
+    interpretation.
 
 ### A following toy book
 
@@ -227,23 +253,29 @@ The book contains:
 block's SIL-ODDS equation, carried into the new world by `equations_map`. It
 uses the core rules `subst`, `congr`, `conspCons`, `cdrCons` and `ifTruth`.
 
-The development from the initial world (`development`) is checked
-(`development_checked`). It has a model whose reduct is the admitted model
-(`development_model`).
+`skipEvens_from_equations` restates the derivation from the expanded world's
+defining equations alone. No named theorem is assumed.
 
-### The rejected edit
+The development from the initial world (`development`) is checked
+(`development_checked`). It has a model whose reduct along the book's
+extension is `worldModel`, the admitted interpretation (`development_model`).
+
+### The rejected edit (scoped to this adapter and these lowered bodies)
 
 - **`stuck_not_admitted`:** no `AdmittedBlock` over the initial world has the
   edited block. Its certificate would have to accept SIL-ODDS-STUCK's body,
   which `stuck_rejected` rules out.
-- **`stuck_members_alone`:** neither edited member lowers alone. Each body
-  calls the other, which is then neither a member nor in the initial world.
-- **Conclusion:** the translated edited bodies give no admitted world, with
-  one name or both.
-- **Caveat:** `Block.extendWorld` itself still accepts the edited block as an
-  unadmitted extension (an `example` in `Tests.lean`). The gate is
-  `AdmittedBlock`, and the claim covers these translated bodies, not
-  arbitrary hand-written ones.
+- **`stuck_members_alone`:** neither edited member lowers alone through the
+  shared lowering. Each body calls the other, which is then neither a member
+  nor in `Signature.empty`.
+- **Conclusion:** these translated edited bodies give no `AdmittedBlock`
+  world, with one name or both.
+- **What this does not show:**
+  - The bare `Block.extendWorld` API remains ungated. It still builds an
+    unadmitted extension from the edited block (an `example` in
+    `Tests.lean`).
+  - A hand-written one-member block, or bodies not produced by the shared
+    lowering, are not ruled out.
 
 ### Still missing
 

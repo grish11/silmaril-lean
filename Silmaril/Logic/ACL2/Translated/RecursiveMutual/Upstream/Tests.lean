@@ -33,10 +33,13 @@ namespace Silmaril.Logic.ACL2.Translated.RecursiveMutual.Upstream
 #print axioms Recursive.AdmittedBlock.book_expand
 #print axioms atomic
 #print axioms equations_mem
+#print axioms worldModel_interpret
+#print axioms worldModel_reduct
 #print axioms world_models
 #print axioms world_guarded
 #print axioms odds_term
 #print axioms skipEvensProof
+#print axioms skipEvens_from_equations
 #print axioms development
 #print axioms development_checked
 #print axioms development_model

@@ -9,24 +9,33 @@ import Silmaril.Logic.ACL2.Books.Thms
 @[expose] public section
 
 /-!
-SIL-EVENS and SIL-ODDS enter the existing world interface as one admitted block, and a following
-toy book uses both names.
+SIL-EVENS and SIL-ODDS enter the existing world interface in one checked world-extension step, a
+`World.Extension` (not a `Book`/`Event` constructor), and a following toy book uses both names.
 
 - **Admission:** `admitted` is the block lowered from the pinned translated bodies, with the
   certificate accepted for both members (`accepted`). Its world (`mutualWorld`) is the single
   `Block.extendWorld` extension of the initial world: both names are declared together
   (`atomic`), and both defining equations are in it.
-- **Model:** the admitted interpretation is a model of `mutualWorld` (`world_models`). There, each
-  member's value on a proper list is the value guarded execution of its translated body returns
-  (`world_guarded`), from the guard bridge results of `Upstream.Thms`.
+- **Model:** the admitted interpretation, with SIL-EVENS and SIL-ODDS interpreted by `evensTotal` and
+  `oddsTotal` (`worldModel_interpret`), is a model of `mutualWorld` (`world_models`). There, each
+  member's value on a proper list is what guarded execution of its translated body, run once,
+  returns (`world_guarded`). That is single-body agreement (`evens_guarded`, `odds_guarded`, via
+  `RecursiveGuards.guarded_agrees`), not the activation closure `mutual_activations`. The world has
+  no guard table, so guards stay with the translated interpretation.
 - **Following book:** `(defun sil-skip (x) (sil-odds (cons nil x)))` and the theorem
   `(equal (sil-skip x) (sil-evens x))`, derived from SIL-SKIP's definition and the block's SIL-ODDS
-  equation. The development from the initial world is checked and has a model extending the
-  admitted one.
-- **Rejected edit:** no `AdmittedBlock` has the edited block (`stuck_not_admitted`), and neither
-  edited member lowers on its own (`stuck_members_alone`). So the translated edited bodies give no
-  admitted world, partial or complete. `Block.extendWorld` itself is not gated; the gate is
-  `AdmittedBlock`.
+  equation (`skipEvens_from_equations`: from the expanded world's defining equations alone). The
+  development from the initial world is checked and has a model whose reduct is the admitted
+  one.
+- **Rejected edit, scoped to this adapter and these lowered bodies:** no `AdmittedBlock` has the
+  edited block (`stuck_not_admitted`), and neither edited member lowers on its own through the
+  shared lowering (`stuck_members_alone`). So these translated edited bodies give no
+  `AdmittedBlock` world, partial or complete. The bare `Block.extendWorld` API remains ungated and
+  still builds an unadmitted extension from the edited block; hand-written bodies are not covered.
+
+Requirements and limits: the model results need a `CdrSize` for the carrier (here `objectCdrSize`);
+the world has no guard table; and translated blocks are lowered over `Signature.empty`, so they
+enter only the initial world, not after a preceding book.
 -/
 
 namespace Silmaril.Logic.ACL2.Translated.RecursiveMutual.Upstream
@@ -63,6 +72,15 @@ theorem initial_models : World.initial.Models oldModel :=
 
 /-- The admitted interpretation, from #8162's admission evidence. -/
 def worldModel : Model mutualWorld.signature := terminates.model
+
+/-- The world model is the intended admitted interpretation: it interprets SIL-EVENS and SIL-ODDS
+by #8162's `evensTotal` and `oddsTotal`, and restricts to the initial model. -/
+theorem worldModel_interpret (args : Fin 1 → Object) :
+    worldModel.interpret evensSymbol args = evensTotal args ∧
+      worldModel.interpret oddsSymbol args = oddsTotal args :=
+  ⟨rfl, rfl⟩
+
+theorem worldModel_reduct : worldModel.reduct block.inclusion = oldModel := terminates.model_reduct
 
 theorem world_models : mutualWorld.Models worldModel := by
   have models := admitted.models (M := oldModel) objectCdrSize initial_models
@@ -132,6 +150,12 @@ theorem skipEvensProof : skipWorld.Provable skipEvens := by
       · exact .cdrCons _ _)
   exact skipDef.trans (unfold.trans (reduce.trans (.ifTruth _ _)))
 
+/-- The theorem follows from the defining equations of the expanded world alone: SIL-SKIP's and the
+block's. No named theorem is assumed. -/
+theorem skipEvens_from_equations : Derives skipWorld.presentation.equations skipEvens :=
+  ((Book.cons (.defun skipFresh skipBody) (.nil _)).checked
+    (admitted.checked (World.checked_bare _))).discharge skipEvensProof
+
 def bookWorld : World := skipWorld.addTheorem skipEvensName ⟨rfl, rfl⟩ skipEvens skipEvensProof
 
 def book : Book mutualWorld bookWorld :=
@@ -157,8 +181,9 @@ def stuckBlock : Recursive.Block World.initial.signature where
   fresh _ := rfl
   body f := stuckArity f ▸ (if f.val = evensStuckName then evensStuckLowered else oddsStuckLowered)
 
-/-- No admitted block is the edited clique: its certificate would have to accept SIL-ODDS-STUCK's
-body, which no certificate does (`stuck_rejected`). -/
+/-- No `AdmittedBlock` is the edited clique: its certificate would have to accept SIL-ODDS-STUCK's
+lowered body, which no certificate does (`stuck_rejected`). This concerns the adapter's gate only;
+the bare `Block.extendWorld` still accepts `stuckBlock`. -/
 theorem stuck_not_admitted (a : Recursive.AdmittedBlock World.initial) : a.block ≠ stuckBlock := by
   obtain ⟨blk, fresh, arg, cert, acc⟩ := a
   rintro (rfl : blk = stuckBlock)
@@ -166,8 +191,9 @@ theorem stuck_not_admitted (a : Recursive.AdmittedBlock World.initial) : a.block
   have rejects := (stuck_rejected arg (cert ⟨oddsStuckName, rfl⟩)).2.1
   exact Bool.false_ne_true (rejects.symm.trans accepts)
 
-/-- Neither edited member lowers alone: each body calls the other, which is then neither a member
-nor in the initial world. So the translated edited bodies give no one-member block either. -/
+/-- Neither edited member lowers alone through the shared lowering: each body calls the other, which
+is then neither a member nor in `Signature.empty`. So these translated bodies give no one-member
+block either. A hand-written one-member block is not ruled out. -/
 theorem stuck_members_alone :
     Translated.Recursive.lowerBody (Signature.empty.add evensStuckName 1) evensStuckB = none ∧
       Translated.Recursive.lowerBody (Signature.empty.add oddsStuckName 1) oddsStuckB = none :=
