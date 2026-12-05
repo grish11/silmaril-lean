@@ -1611,14 +1611,38 @@ indexed by the owning class and is not the raw function's identity.
 `__prepare__` and `__init__` remain ordinary function bindings. No
 partially constructed class or wrapper is published on a failed body.
 
-The hash-verified `testclasses3.py` prefix is admitted through line 15,
-including the second definition. Line 16, the explicit
-`type.__new__(cls, name, bases, classdict)` call, remains outside the
-profile, so the full fixture still rejects at `M2`. Name-to-name body
-equality can compare two live linked classes only under stock `type`
-metaclasses; it does not dispatch a custom equality method. Deeper
-metaclass ancestry, slot invocation, custom keyword dispatch, prepared
-mappings and general descriptor access remain unsupported.
+Name-to-name body equality can compare two live linked classes only under
+stock `type` metaclasses; it does not dispatch custom equality.
+
+#### Explicit stock `type.__new__`
+
+A linked body can return `receiver.__new__(cls, name, bases, namespace)`
+with four positional name operands. Only an exact live stock `type`
+receiver supplies the checked builtin wrapper. Resolve the receiver
+before reading the four operands in order. The wrapper checks the explicit
+subtype before parsing the remaining three arguments. A validated direct
+`type` subclass without scalar class attributes can be used as that
+subtype, even if it retains `__new__` or `__init__`. The result records
+that exact metaclass identity. This is not `type(...)` or metaclass
+selection through `__build_class__`: no custom `__new__` or `__init__` is
+called, and the wrapper does not escape as a value.
+
+This slice consumes an already-reached exact scalar dictionary with an
+explicit text `__module__` and ordinary text keys. It copies the checked
+fields and leaves the input dictionary unchanged. The empty base tuple
+uses `object`, with settlement through the checked stock layout/C3 path.
+Custom base metaclasses, general tuples of classes, missing module lookup,
+reserved keys other than `__module__`, descriptors and broader attribute
+lookup or call binding remain outside this profile.
+
+The hash-verified `testclasses3.py` prefix now retains the explicit return
+on line 16 and all three definitions through line 24. The full fixture
+still rejects at `class C(metaclass=M2, x=5)`. Internal raw-body tests use
+caller-supplied scalar dictionaries, not the fixture's prepared namespace.
+That actual namespace also has `__qualname__`, `__firstlineno__` and
+`__static_attributes__ = ()`; it is not a supported input to the checked
+call. Prepared namespace construction and custom hook/keyword dispatch
+remain separate prerequisites.
 
 The body reuses the checked stock operands. Equality against a flat
 `tuple` display reads the left name, then evaluates the display's items
