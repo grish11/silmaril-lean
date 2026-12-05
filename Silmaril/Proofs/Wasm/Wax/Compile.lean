@@ -94,14 +94,33 @@ theorem encodeLowered_sound {w : Wasm.Module} {b : ByteArray} (h : encodeLowered
     subst h
     simpa using Binaryen.Exe.encodeModule?_sound he
 
-theorem toWasm_sound {m : Module} {b : ByteArray} (h : toWasm m = .ok b) :
-    ∃ w, lower m = .ok w ∧ Binary.Core.Encodes b.data.toList w := by
-  unfold toWasm at h
+theorem lowerValid_ok {m : Module} {w : Wasm.Module} (h : lowerValid m = .ok w) :
+    lower m = .ok w ∧ Validation.ModuleValid w := by
+  unfold lowerValid at h
   cases hl : lower m with
+  | error e => simp [hl, bind, Except.bind] at h
+  | ok w' =>
+    simp only [hl, bind, Except.bind] at h
+    split at h
+    · rename_i mt hv
+      cases h
+      exact ⟨rfl, Validation.validate_sound (by simp [hv])⟩
+    · cases h
+
+theorem toWasm_valid {m : Module} {b : ByteArray} (h : toWasm m = .ok b) :
+    ∃ w, lower m = .ok w ∧ Validation.ModuleValid w ∧ Binary.Core.Encodes b.data.toList w := by
+  unfold toWasm at h
+  cases hl : lowerValid m with
   | error e => simp [hl, bind, Except.bind] at h
   | ok w =>
     simp only [hl, bind, Except.bind] at h
-    exact ⟨w, rfl, encodeLowered_sound h⟩
+    obtain ⟨h₁, h₂⟩ := lowerValid_ok hl
+    exact ⟨w, h₁, h₂, encodeLowered_sound h⟩
+
+theorem toWasm_sound {m : Module} {b : ByteArray} (h : toWasm m = .ok b) :
+    ∃ w, lower m = .ok w ∧ Binary.Core.Encodes b.data.toList w := by
+  obtain ⟨w, h₁, _, h₃⟩ := toWasm_valid h
+  exact ⟨w, h₁, h₃⟩
 
 theorem toWasm_eq_iff {m₁ m₂ : Module} {b₁ b₂ : ByteArray} (h₁ : toWasm m₁ = .ok b₁)
     (h₂ : toWasm m₂ = .ok b₂) : b₁ = b₂ ↔ lower m₁ = lower m₂ := by
@@ -111,10 +130,9 @@ theorem toWasm_eq_iff {m₁ m₂ : Module} {b₁ b₂ : ByteArray} (h₁ : toWas
   · rintro rfl
     rw [hl₁, hl₂, Binary.Core.functional he₁ he₂]
   · intro h
+    have hl : lowerValid m₁ = lowerValid m₂ := by unfold lowerValid; rw [h]
     unfold toWasm at h₁ h₂
-    rw [h, hl₂] at h₁
-    rw [hl₂] at h₂
-    simp only [bind, Except.bind] at h₁ h₂
+    rw [hl] at h₁
     rw [h₁] at h₂
     cases h₂
     rfl

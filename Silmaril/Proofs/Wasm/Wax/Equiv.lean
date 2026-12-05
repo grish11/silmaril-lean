@@ -30,6 +30,9 @@ mutual
 theorem step_desugar : ∀ (a b : Instr), Step a b → desugar a = desugar b
   | _, _, .while_ l c s b => by rw [desugar, desugar_lowerWhile]
   | _, _, .compound x op v => by rw [desugar, desugar_compoundExpansion]
+  | _, _, .emptyBlock l b => by simp only [desugar, normBlockType]
+  | _, _, .emptyLoop l b => by simp only [desugar, normBlockType]
+  | _, _, .emptyIf l c a e => by simp only [desugar, normBlockType]
   | _, _, .block h => by simp only [desugar, steps_desugar _ _ h]
   | _, _, .loop h => by simp only [desugar, steps_desugar _ _ h]
   | _, _, .whileCond h => by simp only [desugar, step_desugar _ _ h]
@@ -121,6 +124,10 @@ theorem lower_of_moduleSugarEq {m m' : Module} (h : ModuleSugarEq m m') : lower 
   unfold lower
   rw [moduleSugarEq_desugar h]
 
+theorem normBlockType_idem (t : Option BlockType) :
+    normBlockType (normBlockType t) = normBlockType t := by
+  rcases t with _ | ⟨_ | _, _ | _⟩ <;> rfl
+
 mutual
 theorem desugar_idem : ∀ (a : Instr), desugar (desugar a) = desugar a
   | .while_ l c s b => by
@@ -128,9 +135,9 @@ theorem desugar_idem : ∀ (a : Instr), desugar (desugar a) = desugar a
   | .set x none v => by simp only [desugar, desugar_idem v]
   | .set x (some op) v => by
     rw [desugar, desugar_compoundExpansion, desugar_idem v]
-  | .block l t b => by simp only [desugar, desugarList_idem b]
-  | .loop l t b => by simp only [desugar, desugarList_idem b]
-  | .if_ l t c a e => by simp only [desugar, desugar_idem c, desugarList_idem a, desugarOptList_idem e]
+  | .block l t b => by simp only [desugar, normBlockType_idem, desugarList_idem b]
+  | .loop l t b => by simp only [desugar, normBlockType_idem, desugarList_idem b]
+  | .if_ l t c a e => by simp only [desugar, normBlockType_idem, desugar_idem c, desugarList_idem a, desugarOptList_idem e]
   | .tee x v => by simp only [desugar, desugar_idem v]
   | .call f as => by simp only [desugar, desugar_idem f, desugarList_idem as]
   | .tailCall f as => by simp only [desugar, desugar_idem f, desugarList_idem as]
@@ -188,6 +195,22 @@ theorem desugarFields_idem : ∀ (a : List (String × Option Instr)),
   | (x, v) :: fs => by simp only [desugarFields, desugarOpt_idem v, desugarFields_idem fs]
 end
 
+theorem blockNorm (l : Option String) (t : Option BlockType) (b : List Instr) :
+    Relation.ReflTransGen Step (.block l t b) (.block l (normBlockType t) b) := by
+  rcases t with _ | ⟨_ | _, _ | _⟩
+  all_goals first | exact .refl | exact .single (.emptyBlock l b)
+
+theorem loopNorm (l : Option String) (t : Option BlockType) (b : List Instr) :
+    Relation.ReflTransGen Step (.loop l t b) (.loop l (normBlockType t) b) := by
+  rcases t with _ | ⟨_ | _, _ | _⟩
+  all_goals first | exact .refl | exact .single (.emptyLoop l b)
+
+theorem ifNorm (l : Option String) (t : Option BlockType) (c : Instr) (a : List Instr)
+    (e : Option (List Instr)) :
+    Relation.ReflTransGen Step (.if_ l t c a e) (.if_ l (normBlockType t) c a e) := by
+  rcases t with _ | ⟨_ | _, _ | _⟩
+  all_goals first | exact .refl | exact .single (.emptyIf l c a e)
+
 abbrev RT (α : Type) (r : α → α → Prop) : α → α → Prop := Relation.ReflTransGen r
 
 mutual
@@ -206,17 +229,19 @@ theorem toNormal : ∀ (a : Instr), RT Instr Step a (desugar a)
   | .set x (some op) v =>
     ((toNormal v).lift (fun y => Instr.set x (some op) y) (fun _ _ h => .set h)).tail
       (.compound _ _ _)
-  | .block l t b => ((toNormalList b).lift (fun y => Instr.block l t y) (fun _ _ h => .block h))
-  | .loop l t b => ((toNormalList b).lift (fun y => Instr.loop l t y) (fun _ _ h => .loop h))
+  | .block l t b => (((toNormalList b).lift (fun y => Instr.block l t y) (fun _ _ h => .block h)).trans (blockNorm l t (desugarList b)))
+  | .loop l t b => (((toNormalList b).lift (fun y => Instr.loop l t y) (fun _ _ h => .loop h)).trans (loopNorm l t (desugarList b)))
   | .if_ l t c a none =>
     ((toNormal c).lift (fun y => Instr.if_ l t y a none) (fun _ _ h => .ifCond h)).trans
       ((toNormalList a).lift (fun y => Instr.if_ l t (desugar c) y none) (fun _ _ h => .ifThen h))
+    |>.trans (ifNorm l t (desugar c) (desugarList a) none)
   | .if_ l t c a (some e) =>
     (((toNormal c).lift (fun y => Instr.if_ l t y a (some e)) (fun _ _ h => .ifCond h)).trans
       ((toNormalList a).lift (fun y => Instr.if_ l t (desugar c) y (some e))
         (fun _ _ h => .ifThen h))).trans
       ((toNormalList e).lift (fun y => Instr.if_ l t (desugar c) (desugarList a) (some y))
         (fun _ _ h => .ifElse h))
+    |>.trans (ifNorm l t (desugar c) (desugarList a) (some (desugarList e)))
   | .tee x v => ((toNormal v).lift (fun y => Instr.tee x y) (fun _ _ h => .tee h))
   | .call f as => (((toNormal f).lift (fun y => Instr.call y as) (fun _ _ h => .callee h)).trans ((toNormalList as).lift (fun y => Instr.call (desugar f) y) (fun _ _ h => .callArgs h)))
   | .tailCall f as => (((toNormal f).lift (fun y => Instr.tailCall y as) (fun _ _ h => .tailCallee h)).trans ((toNormalList as).lift (fun y => Instr.tailCall (desugar f) y) (fun _ _ h => .tailCallArgs h)))
