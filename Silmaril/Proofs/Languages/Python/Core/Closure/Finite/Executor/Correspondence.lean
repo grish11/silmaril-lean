@@ -21,6 +21,7 @@ open Silmaril.Languages.Python.Core.Closure.Executor
     evalCallIn evalCallWith evalPreparedCall evalPreparedWith prepareArguments prepareCall invokePrepared withHeap readHeap
     callLinkedClass prepareLinkedClass initializerCaller evalClassPartWith expandClassStar evalClassWith afterClass
     evalMutationWith commitMutationWith afterMutation applyHeapUpdateWith dictionaryWith readDictionaryWith
+    preparedClassBodyInputs finishPreparedClassBody evalPreparedClassBody
     linkedHasattrOperands? linkedHasattrWith applyIteratorAction invokeImmediate invokeStockExec invokeStockExecWith stockExecTarget
     prepareExecNamespace executeStockExecText runExecStatements prepareExecStatement checkExecSource ExecNamespace
     allocateReference applyDictionaryDisplay prepareDictionaryView invokeDictionaryView applyStockSet prepareStockSet invokeStockSet
@@ -142,6 +143,28 @@ private theorem applyHeapUpdateWith_project (heap : HeapTable) (update : Class.H
     cases update.append with
     | none => rfl
     | some value => exact congrArg (EStateM.Result.ok (ε := Failure) ()) (allocate_project reached value)
+
+private theorem finishPreparedClassBody_project (heap : HeapTable) (object : Core.Module.Dictionary.Object)
+    (before after : Class.Prepared.Entries) (result : Except Failure Unit) :
+    Try.mapReached HeapTable.project (finishPreparedClassBody preparation heap object before after result) =
+      finishPreparedClassBody Preparation.ordinary heap.project object before after result := by
+  unfold finishPreparedClassBody
+  split
+  · exact withHeap_project heap _
+  · rw [← applyHeapUpdateWith_project]
+    cases applyHeapUpdateWith preparation heap ⟨⟨object.address⟩, namespaceDictionaryData after, none⟩ with
+    | error => rfl
+    | ok _ reached => exact withHeap_project reached _
+
+private theorem evalPreparedClassBody_project {layout : Layout} (globals : GlobalLookup) (frame : Frame layout)
+    (heap : HeapTable) (receiver : NameRead layout) (plan : Class.Prepared.Plan) :
+    Try.mapReached HeapTable.project (evalPreparedClassBody preparation globals frame heap receiver plan) =
+      evalPreparedClassBody Preparation.ordinary globals frame heap.project receiver plan := by
+  simp only [evalPreparedClassBody, show preparation.project heap = heap.project from rfl,
+    show Preparation.ordinary.project heap.project = heap.project from rfl]
+  split
+  · rfl
+  · split <;> exact finishPreparedClassBody_project heap _ _ _ _
 
 private theorem dictionaryWith_project (heap : HeapTable) (receiver : Value) :
     Try.mapReached HeapTable.project (dictionaryWith preparation heap receiver) =
@@ -547,6 +570,44 @@ private theorem preparedArgument_project {layout : Layout} (globals : GlobalLook
     | ok saved => exact invokePrepared_project heap saved []
     | error => rfl
 
+open Silmaril.Languages.Python.Core.Closure.Executor.ClassPrepare
+  (evalKeywordWith buildInvocationWith bindHeader Header Binding Invocation)
+
+private theorem keywordEval_project {layout : Layout} (globals : GlobalLookup) (frame : Frame layout)
+    (entry : String × PreparedArgument layout) (heap : HeapTable) :
+    Try.mapReached HeapTable.project (evalKeywordWith preparation globals frame entry heap) =
+      evalKeywordWith Preparation.ordinary globals frame entry heap.project := by
+  simp only [evalKeywordWith, ← preparedArgument_project]
+  cases entry.2.evalWith preparation globals frame heap <;> rfl
+
+private theorem invocation_project (heap : HeapTable) (name : String) (binding : Binding) :
+    Try.mapReached HeapTable.project (buildInvocationWith preparation heap name binding) =
+      buildInvocationWith Preparation.ordinary heap.project name binding := by
+  simp only [buildInvocationWith, preparation, Preparation.ordinary, id_eq]
+  split
+  · exact congrArg (EStateM.Result.ok (ε := Failure) _) (allocate_project heap _)
+  · rfl
+
+private theorem classHeader_project {layout : Layout} (rows : CodeRows) (globals : GlobalLookup)
+    (builder : Class.Builder) (frame : Frame layout) (header : Header layout) (heap : HeapTable) :
+    Try.mapReached HeapTable.project (header.prepareWith preparation rows.project globals builder frame heap) =
+      header.prepareWith Preparation.ordinary rows.project globals builder frame heap.project := by
+  cases builder <;> simp only [Header.prepareWith]
+  · rfl
+  · split
+    · rfl
+    · rw [← prepareArguments_project (keywordEval_project globals frame)]
+      cases prepareArguments (evalKeywordWith preparation globals frame) header.keywords heap with
+      | error => rfl
+      | ok values reached =>
+        simp only [Try.mapReached, show preparation.project reached = reached.project from rfl,
+          show Preparation.ordinary.project reached.project = reached.project from rfl]
+        cases bindHeader rows.project reached.project values with
+        | error => rfl
+        | ok binding => exact invocation_project reached header.name binding
+  · rfl
+  · rfl
+
 private theorem commitFlatListCall_project (heap : HeapTable)
     (method : FlatListMethod) (object : FlatList) (argument : Value) :
     Try.mapReached HeapTable.project (commitFlatListCall preparation heap method object argument) =
@@ -690,6 +751,7 @@ private theorem evalWith_project {layout : Layout} (globals : GlobalLookup) (fra
     | error => rfl
     | ok _ reached => exact withHeap_project reached _
   | classObservation _ => exact withHeap_project heap _
+  | preparedClassBody receiver plan => exact evalPreparedClassBody_project globals frame heap receiver plan
   | explicitTypeNew call => exact explicitTypeNew_project globals heap frame call
   | stockTypeCall call => exact stockTypeCall_project globals heap frame call
   | localModuleRead operation =>
@@ -1119,6 +1181,21 @@ theorem runPrefixWith_project (rows : CodeRows) (globals : GlobalLookup) (builde
       change (_, _) = (label.toList ++ (coreRunPrefixWith rows.project globals builder fuel target.project).1,
         (coreRunPrefixWith rows.project globals builder fuel target.project).2)
       rw [← agrees]
+
+theorem runClassPrepare_project {layout : Layout} (rows : CodeRows) (globals : GlobalLookup)
+    (builder : Class.Builder) (frame : Frame layout) (header : Header layout) (fuel : Nat) (heap : HeapTable) :
+    runClassPrepare rows globals builder frame header fuel heap =
+      Silmaril.Languages.Python.Core.Closure.Executor.ClassPrepare.run
+        rows.project globals builder frame header fuel heap.project := by
+  simp only [runClassPrepare, Silmaril.Languages.Python.Core.Closure.Executor.ClassPrepare.run,
+    ← classHeader_project rows globals builder frame header heap]
+  cases header.prepareWith preparation rows.project globals builder frame heap with
+  | error => rfl
+  | ok invocation reached =>
+    simp only [Try.mapReached]
+    exact congrArg
+      (Silmaril.Languages.Python.Core.Closure.Executor.ClassPrepare.settle invocation)
+      (runPrefixWith_project rows globals builder fuel (.running ⟨reached, frame⟩ (invocation.body layout) []))
 
 theorem runPrefixIn_project (rows : CodeRows) (globals : GlobalLookup) (fuel : Nat) (source : State) :
     let next := runPrefixIn rows globals fuel source

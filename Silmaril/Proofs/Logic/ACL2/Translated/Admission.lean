@@ -22,7 +22,12 @@ theorem objectTerm_eval {n : Nat} (env : Fin n → Object) :
     subst h
     show Object.cons (th.eval (objectModel S I) env) (tt.eval (objectModel S I) env) = .cons head tail
     rw [objectTerm_eval env head th hh, objectTerm_eval env tail tt ht]
-  | .symbol s, t, h | .character c, t, h | .string s, t, h | .rational q, t, h
+  | .rational q, t, h => by
+    simp only [objectTerm] at h
+    split_ifs at h with integral
+    cases h
+    exact integral
+  | .symbol s, t, h | .character c, t, h | .string s, t, h
   | .complexRational r i ne, t, h => by
     simp only [objectTerm] at h
     split_ifs at h with hnil htruth <;> cases h <;>

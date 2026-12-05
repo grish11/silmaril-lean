@@ -3,6 +3,8 @@ module
 public import Silmaril.Proofs.Semantics.SparcTso.Soundness.Value
 public import Silmaril.Proofs.Semantics.SparcTso.Soundness.Iso
 public import Silmaril.Proofs.Semantics.SparcTso.Soundness.ReadInitial
+public import Silmaril.Proofs.Semantics.SparcTso.Soundness.Flushed
+public import Silmaril.Proofs.Semantics.SparcTso.Soundness.ReadMemory
 public import Silmaril.Semantics.SparcTso.Unbuffer.Thms
 
 /-!
@@ -46,22 +48,20 @@ theorem tsoConsistent_of_tasks (h42 : Task.lemma42 Loc Val) (h43 : Task.lemma43 
   tsoConsistent_of_at ω hΛ _ hfl (h42 P ω Λ hΛ.1 s hs z₁ z₂) (h43 P ω Λ hΛ.1 s hs z₁ z₂)
     (readInitial_holds P Λ hΛ.1 s hs z₁ z₂)
 
-theorem soundness_of (h41 : Task.ptsoFlushed Loc Val) (h42 : Task.lemma42 Loc Val)
-    (h43 : Task.lemma43 Loc Val) {p : Cmd Loc Val}
+theorem soundness_of (h43 : Task.lemma43 Loc Val) {p : Cmd Loc Val}
     {P : TPomset Loc Val} (hP : P ∈ p.ptso) {Λ : List (Slot P)} (hΛ : Lin P Λ)
     {s : Footstep Loc Val} (hs : FP P Λ s) (z₁ : Zeta s.1) (z₂ : Zeta s.2) :
     ∃ ω : Balancing P, ω.Flushed ∧
       TsoConsistent (unbuffer P) (ω.candOrder hΛ.1.pos) (fun x => s.1 (.glob x)) := by
-  obtain ⟨ω, hfl⟩ := h41 p P hP (finite_of_gamma hΛ.1)
-  exact ⟨ω, hfl, tsoConsistent_of_tasks h42 h43 ω hfl hΛ hs z₁ z₂⟩
+  obtain ⟨ω, hfl⟩ := ptsoFlushed_holds p P hP (finite_of_gamma hΛ.1)
+  exact ⟨ω, hfl, tsoConsistent_of_tasks lemma42_holds h43 ω hfl hΛ hs z₁ z₂⟩
 
-theorem soundness_ppo_of (h41 : Task.ptsoFlushed Loc Val) (h42 : Task.lemma42 Loc Val)
-    (h43 : Task.lemma43 Loc Val) {p : Cmd Loc Val}
+theorem soundness_ppo_of (h43 : Task.lemma43 Loc Val) {p : Cmd Loc Val}
     {P : TPomset Loc Val} (hP : P ∈ p.ptso) {Λ : List (Slot P)} (hΛ : Lin P Λ)
     {s : Footstep Loc Val} (hs : FP P Λ s) (z₁ : Zeta s.1) (z₂ : Zeta s.2) :
     ∃ Q ∈ p.ppo, ∃ e : Iso (unbuffer P) Q, ∃ ω : Balancing P,
       TsoConsistent Q (isoOrder e (ω.candOrder hΛ.1.pos)) (fun x => s.1 (.glob x)) := by
-  obtain ⟨ω, -, h⟩ := soundness_of h41 h42 h43 hP hΛ hs z₁ z₂
+  obtain ⟨ω, -, h⟩ := soundness_of h43 hP hΛ hs z₁ z₂
   obtain ⟨Q, hQ, ⟨e⟩⟩ := Cmd.unbuffer_ptso hP
   exact ⟨Q, hQ, e, ω, TsoConsistent.iso e h⟩
 

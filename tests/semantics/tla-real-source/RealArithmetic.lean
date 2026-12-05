@@ -71,6 +71,9 @@ private def requireUses (registry : CheckedRegistry) (declaration : ModuleId →
   requireReference registry [.unit 21, .body, .operand 0] (naturals 4)
   requireReference registry [.unit 23, .body] (naturals 4)
   requireReference registry [.unit 29, .body] (naturals 4)
+  requireReference registry [.unit 34, .body, .operand 0] (naturals 4)
+  requireReference registry [.unit 36, .body] (naturals 4)
+  requireReference registry [.unit 39, .body] (naturals 4)
 
 /-- The attested members that the real profile routes to real operations. -/
 private def lifted : List (ModuleId × Nat × RealPrimitive) :=
@@ -120,7 +123,7 @@ run_cmd Elab.Command.liftTermElabM do
   requireUses full unitId
   requireUses projected memberId
   let levels ← ofExcept ((Levels.check projected (RealSource.levels projected)).mapError reprStr)
-  for index in List.range 34 do
+  for index in List.range 40 do
     unless (levels.operatorAt (unitId root index)).map (·.result.floor) == some .constant do
       throwError "unexpected level for unit {index}"
   logInfo "Pinned declarations, real interpretation table, resolver uses and constant levels checked"
@@ -165,6 +168,7 @@ run_cmd Elab.Command.liftTermElabM do
 EXTENDS Integers
 MixedSum == 0.5 + 1
 RealPower == 0.5 ^ 2
+IntegerReciprocal == 2 ^ (-1)
 ====
 "
   let registry ← resolveGraph source [("Integers", IntegerSource.integersId)] IntegerSource.inputs
@@ -174,7 +178,18 @@ RealPower == 0.5 ^ 2
       unless home == root && path == [.unit index, .body, .operand 0] do
         throwError "wrong literal diagnostic site"
     | _ => throwError "expected the integer profile to reject a decimal operand"
-  logInfo "Integer profile rejects a decimal operand of + and ^"
+  -- A negative integer exponent lowers to the same attested `^`, whose integer
+  -- interpretation keeps the fixed policy (`parsed_integer_profile_negative`).
+  requireReference registry [.unit 2, .body] (memberId IntegerSource.naturalsId 4)
+  match IntegerSource.lowerState registry 32 (unitId root 2) with
+  | .ok checked =>
+    let .external id _ _ [.numeral 2, .external neg _ _ [.numeral 1]] := checked.term
+      | throwError "unexpected integer-profile term"
+    unless id == memberId IntegerSource.naturalsId 4 && neg == memberId IntegerSource.integersId 1 do
+      throwError "unexpected integer-profile identities"
+    unless IntegerSource.operatorAt id == some .pow do throwError "integer ^ not routed to pow"
+  | .error e => throwError "expected the integer profile to lower 2 ^ (-1): {reprStr e}"
+  logInfo "Integer profile rejects a decimal operand of + and ^ and lowers 2 ^ (-1) to its ^"
 
 -- Quote the actual lowered term for kernel-checked equations.
 private partial def quoteTerm (term : RealTerm) : TermElabM Lean.Expr := do
@@ -409,30 +424,76 @@ theorem parsed_power_zero :
   · rw [realPow_real _ _ _ 3 (by norm_num) (by norm_num)]
     exact real_int 0 _ (by norm_num)
 
+/-- A parsed integer exponent arrives as the real numeral `n`. -/
+private theorem realPow_real_int (p : Unspecified.{0}) (a b : ℝ) (n : ℤ) (hb : (n : ℝ) = b)
+    (h : a ≠ 0) : Value.realPow p (Value.real a) (Value.real b) = Value.real (a ^ n) := by
+  rw [real_int n b hb, Value.realPow_real_intCast p a n (.inl h)]
+
+/-- Negative integer exponents of a nonzero base take Mathlib's integer power,
+the reciprocal of a natural power: `2.5 ^ (-2) = 0.16` (non-integral base),
+`(-2) ^ (-3) = -0.125` (negative base) and `2 ^ (-1)` is `real (1/2)`
+(integer base, where the integer profile calls the policy). `0.5 ^ (-1)` is
+the integer `2` and `(-0.5) ^ (-3)` is the integer `-8`. -/
+theorem parsed_power_negative :
+    eval policy valuation (by_elab emitReal 34) = Value.boolean true ∧
+      eval policy valuation (by_elab emitReal 35) = Value.boolean true ∧
+      eval policy valuation (by_elab emitReal 39) = Value.real (1 / 2) ∧
+      eval policy valuation (by_elab emitReal 29) = Value.integer 2 ∧
+      eval policy valuation (by_elab emitReal 36) = Value.integer (-8) := by
+  simpReal
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩
+  · rw [realPow_real_int _ _ _ (-2) (by norm_num) (by norm_num)]
+    exact ofProp_of (by norm_num)
+  · rw [realPow_real_int _ _ _ (-3) (by norm_num) (by norm_num)]
+    exact ofProp_of (by norm_num)
+  · rw [realPow_real_int _ _ _ (-1) (by norm_num) (by norm_num)]
+    norm_num
+  · rw [realPow_real_int _ _ _ (-1) (by norm_num) (by norm_num)]
+    exact real_int 2 _ (by norm_num)
+  · rw [realPow_real_int _ _ _ (-3) (by norm_num) (by norm_num)]
+    exact real_int (-8) _ (by norm_num)
+
 /-- Out-of-domain and deferred exponents reach the integer power's fixed policy
-on the original operands: `0.0 ^ 0` (outside the reference domain),
-`0.5 ^ (-1)` (negative exponent), `4 ^ 0.5` and `0 ^ 0.5` (non-integral
-exponent) and `TRUE ^ 2` (non-real base). -/
+on the original operands: `0.0 ^ 0` and `0.0 ^ (-2)` (outside the reference
+domain), `4 ^ 0.5`, `0 ^ 0.5` and `4 ^ (-0.5)` (non-integral exponent) and
+`TRUE ^ 2` (non-real base). -/
 theorem parsed_power_policy :
     eval policy valuation (by_elab emitReal 28) =
         policy.numeric .pow [Value.integer 0, Value.integer 0] ∧
-      eval policy valuation (by_elab emitReal 29) =
-        policy.numeric .pow [Value.real (5 / 10), Value.integer (-1)] ∧
+      eval policy valuation (by_elab emitReal 37) =
+        policy.numeric .pow [Value.integer 0, Value.integer (-2)] ∧
       eval policy valuation (by_elab emitReal 30) =
         policy.numeric .pow [Value.integer 4, Value.real (5 / 10)] ∧
       eval policy valuation (by_elab emitReal 31) =
         policy.numeric .pow [Value.integer 0, Value.real (5 / 10)] ∧
+      eval policy valuation (by_elab emitReal 38) =
+        policy.numeric .pow [Value.integer 4, Value.real (-(5 / 10))] ∧
       eval policy valuation (by_elab emitReal 32) =
         policy.numeric .pow [Value.boolean true, Value.integer 2] := by
   simpReal
   have h := Value.asInt_real_of_not_integral.{0} half_not_integral
-  refine ⟨?_, ?_, ?_, ?_, ?_⟩
+  have h' : (Value.real.{0} (-(5 / 10))).asInt = none :=
+    Value.asInt_real_of_not_integral fun n hn => half_not_integral (-n) (by push_cast; linarith)
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
   · rw [real_int 0 _ (by norm_num), real_int 0 (0 : ℕ) (by norm_num), Value.realPow_zero_zero]
-  · rw [real_int (-1) (-((1 : ℕ) : ℝ)) (by norm_num), Value.realPow_neg_exponent _ _ (by norm_num)]
+  · rw [real_int 0 _ (by norm_num), real_int (-2) _ (by norm_num), Value.realPow_zero_neg _ (by norm_num)]
   · rw [real_int 4 _ (by norm_num), Value.realPow_bad_right _ h]
   · rw [real_int 0 _ (by norm_num), Value.realPow_bad_right _ h]
+  · rw [real_int 4 _ (by norm_num), Value.realPow_bad_right _ h']
   · rw [real_int 2 2 (by norm_num)]
     exact Value.realPow_bad_left (x := Value.boolean true) _ (Value.asReal_boolean _)
+
+/-- The integer-only profile is unchanged at the attested `^`: `2 ^ (-1)`
+keeps its fixed policy call there, while the real profile returns `1/2`. -/
+theorem parsed_integer_profile_negative :
+    (IntegerSource.external policy (memberId IntegerSource.naturalsId 4) 2 (by decide)).apply
+        [Value.integer 2, Value.integer (-1)] =
+      policy.numeric .pow [Value.integer 2, Value.integer (-1)] ∧
+    (RealSource.external policy (memberId IntegerSource.naturalsId 4) 2 (by decide)).apply
+        [Value.integer 2, Value.integer (-1)] = Value.real (1 / 2) := by
+  refine ⟨integer_external_pow_neg policy rfl _ _ (by norm_num), ?_⟩
+  rw [← Value.real_intCast 2, external_pow_nonzero policy rfl _ (by norm_num) (-1)]
+  norm_num
 
 /-- Local `+`, `<` and `^` expand their own bodies, not the standard interpretation. -/
 theorem parsed_lookalike :
@@ -458,7 +519,13 @@ run_cmd do
     ``parsed_negation, ``parsed_product, ``parsed_mixed_product, ``parsed_integer_arithmetic,
     ``Value.realPow_real_natCast, ``Value.realPow_real_zero, ``Value.realPow_real_one,
     ``Value.realPow_zero_natCast, ``Value.realPow_zero_zero, ``Value.realPow_succ,
-    ``Value.realPow_eq_pow, ``Value.realPow_integer, ``Value.realPow_neg_exponent,
+    ``Value.realPow_eq_pow, ``Value.realPow_integer, ``Value.realPow_zero_neg,
+    ``Value.realPow_real_intCast, ``Value.realPow_real_neg_natCast, ``Value.realPow_neg,
+    ``Value.realPow_integer_neg, ``Value.realPow_intCast_eq_of_one_add_zero,
+    ``Value.realPow_eq_of_powAlgebra, ``Value.realPow_intCast_eq_rpow,
+    ``ProtoReals.intPow_of_one_add, ``ProtoReals.intPow_of_one_add_zero,
+    ``ProtoReals.PowAlgebra.intPow, ``ProtoReals.powDomain_intCast,
+    ``RealSource.external_pow_nonzero, ``RealSource.integer_external_pow_neg,
     ``Value.realPow_bad_left, ``Value.realPow_bad_right, ``Value.realPow_eq_of_one_add_zero,
     ``Value.realPow_eq_rpow, ``ProtoReals.not_powMonotone,
     ``ProtoReals.not_exists_powAlgebra_powMonotone, ``ProtoReals.powAlgebra_rpow,
@@ -466,6 +533,7 @@ run_cmd do
     ``ProtoReals.powDomain_natCast, ``ProtoReals.not_powDomain_zero,
     ``parsed_order, ``parsed_sum_in_int, ``parsed_malformed, ``parsed_power_and_interval,
     ``parsed_power_exact, ``parsed_power_integral, ``parsed_power_zero, ``parsed_power_policy,
+    ``parsed_power_negative, ``parsed_integer_profile_negative,
     ``parsed_lookalike]
   for name in declarations do
     let axioms ← collectAxioms name

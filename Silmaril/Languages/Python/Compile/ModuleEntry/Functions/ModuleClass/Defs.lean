@@ -119,6 +119,7 @@ structure HookBody where
   keywordCollector : Option String
   body : Compile.Closure.Body.Code frameLayout
   after : Class.Assignments layout
+  keywordFormals : List String
 
 structure HookClass where
   name : String
@@ -156,7 +157,12 @@ private def hookBodies? (child : ScopeTree) (fuel index : Nat) (stmts : List Stm
         let (formals, keywords) ← Compile.Closure.Body.hookFormals? arity method.scope source.parameters
         let body ← (Compile.Closure.Body.lowerBodyWith method true 0 source.body).toOption
         let (after, rest) ← hookBodies? child fuel (index + 1) source.after
-        return (before, ⟨kind, method.scope.context.path, frameLayout, formals, keywords, body.val, after⟩ :: rest)
+        let keywordFormals := (source.parameters.take arity).filterMap fun param =>
+          match param.kind with
+          | .positionalOrKeyword => some param.name
+          | _ => none
+        return (before, ⟨kind, method.scope.context.path, frameLayout, formals, keywords, body.val, after,
+          keywordFormals⟩ :: rest)
 
 private def defineHooks? (scope : Scope) (child : ScopeTree) (name : String) (bases : List Expr)
     (body : List Stmt) : Option HookClass := do

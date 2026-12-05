@@ -45,6 +45,7 @@ structure HookStep (layout : Layout) where
   ref : CodeRef
   keywordCollector : Option String
   after : Assignments layout
+  keywordFormals : List String := []
 
 structure Plan (layout : Layout) (operand : Type) where
   name : String
@@ -149,8 +150,8 @@ def build {layout : Layout} (globals : String → Option Value) (heap : Heap) (f
       pure (after, if (after.lookup checked.name).isSome then none else method)
   match selected with
   | .rejects error => throw (.defined error)
-  | .object => return ⟨⟨heap.next⟩, name, moduleName, none, fields, method, none, none, none, []⟩
-  | .linked identity => return ⟨⟨heap.next⟩, name, moduleName, some identity, fields, method, none, none, none, []⟩
+  | .object => return ⟨⟨heap.next⟩, name, moduleName, none, fields, method, none, none, none, [], none⟩
+  | .linked identity => return ⟨⟨heap.next⟩, name, moduleName, some identity, fields, method, none, none, none, [], none⟩
 
 def instanceParts (heap : Heap) (instanceValue : LinkedInstance) :
     Except Failure (LinkedClass × Option Core.Module.Dictionary.Object × List Core.Module.Dictionary.Entry) := do
@@ -323,7 +324,7 @@ def buildVector {layout : Layout} (globals : String → Option Value) (heap : He
   let .text moduleName := value | throw .unsupportedClass
   let fields ← runBody globals heap frame assignments
   let (hierarchy, _) ← settleHierarchy heap first rest
-  return ⟨⟨heap.next⟩, name, moduleName, none, fields, none, some hierarchy, none, none, []⟩
+  return ⟨⟨heap.next⟩, name, moduleName, none, fields, none, some hierarchy, none, none, [], none⟩
 
 def typeBase : BaseInfo := ⟨.type, .type, [.type, .object]⟩
 
@@ -421,10 +422,10 @@ def buildDelegating {layout : Layout} {α : Type} (globals : String → Option V
       pure (fields, method)
   let (hierarchy, _) ← settleHierarchy heap base []
   match base.identity, winner with
-  | .object, none => return ⟨⟨heap.next⟩, plan.name, moduleName, none, fields, none, none, none, none, []⟩
-  | .linked id, none => return ⟨⟨heap.next⟩, plan.name, moduleName, some id, fields, none, none, none, none, []⟩
+  | .object, none => return ⟨⟨heap.next⟩, plan.name, moduleName, none, fields, none, none, none, none, [], none⟩
+  | .linked id, none => return ⟨⟨heap.next⟩, plan.name, moduleName, some id, fields, none, none, none, none, [], none⟩
   | _, _ => return ⟨⟨heap.next⟩, plan.name, moduleName, none, fields, method, some hierarchy, winner,
-      plan.prepareKeywords, []⟩
+      plan.prepareKeywords, [], none⟩
 
 /-- Materialize the raw function at its definition point. Scalar statements
 between definitions use the same reached class fields, and cannot read or
@@ -438,7 +439,7 @@ def retainHooks {layout : Layout} (globals : String → Option Value) (heap : He
       let fn := frame.closure hook.ref (fun i => Fin.elim0 (empty ▸ i))
       let after ← runBody globals heap frame hook.after fields
       let (final, tail) ← retainHooks globals heap frame rest after
-      return (final, (hook.kind, ⟨fn, hook.keywordCollector⟩) :: tail)
+      return (final, (hook.kind, ⟨fn, hook.keywordCollector, hook.keywordFormals⟩) :: tail)
     else throw .unsupportedClass
 
 def installHook (owner : CellId) : HookKind × RetainedFunction → HookBinding
@@ -460,7 +461,7 @@ def buildHooks {layout : Layout} {α : Type} (globals : String → Option Value)
   let owner : CellId := ⟨heap.next⟩
   let installed := raw.map (installHook owner)
   let (hierarchy, _) ← settleHierarchy heap typeBase []
-  return ⟨owner, plan.name, moduleName, none, fields, none, some hierarchy, none, none, installed⟩
+  return ⟨owner, plan.name, moduleName, none, fields, none, some hierarchy, none, none, installed, none⟩
 
 def needsMetaclassSelection : Value → Bool
   | .stockTypeClass => true
@@ -510,7 +511,7 @@ def buildStockType (heap : Heap) (name : Core.Text) (bases : List Value)
     (moduleName : Option Core.Text) : Except Failure LinkedClass := do
   let (name, hierarchy) ← settleStockType heap name bases
   let some moduleName := moduleName | throw .unsupportedClass
-  return ⟨⟨heap.next⟩, name, moduleName, none, [], none, some hierarchy, none, none, []⟩
+  return ⟨⟨heap.next⟩, name, moduleName, none, [], none, some hierarchy, none, none, [], none⟩
 
 /-- Copy the checked scalar namespace into the result; the original dictionary
 is not mutated or installed as the class dictionary. Existing C3 is used
@@ -520,7 +521,7 @@ def buildExplicitTypeNew (heap : Heap) (name : Core.Text) (bases : List Value)
     (metaclass : Option CellId) (moduleName : Core.Text) (fields : Fields) : Except Failure LinkedClass := do
   unless !bases.any scalarBaseInstance && fields.all (fun (key, _) => !reserved key) do throw .unsupportedClass
   let (name, hierarchy) ← settleStockType heap name bases
-  return ⟨⟨heap.next⟩, name, moduleName, none, fields, none, some hierarchy, metaclass, none, []⟩
+  return ⟨⟨heap.next⟩, name, moduleName, none, fields, none, some hierarchy, metaclass, none, [], none⟩
 
 /-- Legacy instance and method operations cannot treat a base vector as a
 single-inheritance record. -/

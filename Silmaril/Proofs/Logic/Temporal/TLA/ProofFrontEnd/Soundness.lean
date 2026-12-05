@@ -382,6 +382,74 @@ end
 
 end Freshness
 
+section BooleanValued
+
+variable {V : Type u} {signature : ExternalSignature} (ops : Operations V .core) (B : Booleans V)
+  (external : ExternalInterpretation V signature)
+
+private theorem logic_isBoolean (op : Logic) {left right : V} (hl : B.IsBoolean left)
+    (hr : B.IsBoolean right) : B.IsBoolean (op.eval B left right) := by
+  have both : (B.IsBoolean left ∧ B.IsBoolean right) = True := eq_true ⟨hl, hr⟩
+  cases op <;> simp only [Logic.eval, both, ite_true] <;> (try split) <;>
+    first | exact Or.inl rfl | exact Or.inr rfl | exact B.isBoolean_ofProp _
+
+mutual
+/-- A Boolean-valued term evaluates to the true or the false value. -/
+private theorem booleanValued_eval : (term : Term signature) → booleanValued term = true →
+    ∀ (valuation : Valuation V) (w : Nat → V) target,
+      B.IsBoolean (term.eval ops B external valuation w target)
+  | .boolean b, _, _, _, _ => by
+    cases b
+    · exact Or.inr rfl
+    · exact Or.inl rfl
+  | .eq .., _, _, _, _ | .mem .., _, _, _, _ => by
+    simp only [Term.eval]
+    exact B.isBoolean_ofProp _
+  | .quant kind _ bound _, _, _, _, _ => by
+    cases kind <;> cases bound <;> simp only [Term.eval] <;> exact B.isBoolean_ofProp _
+  | .not x, valued, valuation, w, target => by
+    simp only [booleanValued] at valued
+    simp only [Term.eval, booleanValued_eval x valued valuation w target, ite_true]
+    exact B.isBoolean_ofProp _
+  | .logic op l r, valued, valuation, w, target => by
+    simp only [booleanValued, Bool.and_eq_true] at valued
+    simp only [Term.eval]
+    exact logic_isBoolean B op (booleanValued_eval l valued.1 valuation w target)
+      (booleanValued_eval r valued.2 valuation w target)
+  | .junction kind xs, valued, valuation, w, target => by
+    simp only [booleanValued] at valued
+    have all := booleanValuedList_eval xs valued valuation w target
+    cases kind <;> simp only [Term.eval] <;> split <;> (try split) <;>
+      first | exact Or.inl rfl | exact Or.inr rfl | exact absurd all ‹_›
+  | .rigid .., valued, _, _, _ | .flexible .., valued, _, _, _ | .witness .., valued, _, _, _
+  | .prime .., valued, _, _, _ | .numeral .., valued, _, _, _ | .booleanSet, valued, _, _, _
+  | .ite .., valued, _, _, _ | .cases .., valued, _, _, _ | .enum .., valued, _, _, _
+  | .setUnion .., valued, _, _, _ | .setInter .., valued, _, _, _
+  | .setDiff .., valued, _, _, _ | .subsetEq .., valued, _, _, _
+  | .powerset .., valued, _, _, _ | .sUnion .., valued, _, _, _
+  | .cartesian .., valued, _, _, _ | .filter .., valued, _, _, _
+  | .image .., valued, _, _, _ | .choose .., valued, _, _, _
+  | .chooseTuple .., valued, _, _, _ | .bounded .., valued, _, _, _
+  | .function .., valued, _, _, _ | .functionSet .., valued, _, _, _
+  | .record .., valued, _, _, _ | .recordSet .., valued, _, _, _
+  | .graphDomain .., valued, _, _, _ | .index .., valued, _, _, _
+  | .tuple .., valued, _, _, _ | .string .., valued, _, _, _ | .except .., valued, _, _, _
+  | .oldValue .., valued, _, _, _ | .external .., valued, _, _, _ => by
+    simp [booleanValued] at valued
+
+private theorem booleanValuedList_eval : (terms : List (Term signature)) →
+    booleanValuedList terms = true → ∀ (valuation : Valuation V) (w : Nat → V) target,
+      ∀ value ∈ Term.evalList ops B external valuation terms w target, B.IsBoolean value
+  | [], _, _, _, _ => by simp [Term.evalList]
+  | x :: xs, valued, valuation, w, target => by
+    simp only [booleanValuedList, Bool.and_eq_true] at valued
+    simp only [Term.evalList, List.mem_cons, forall_eq_or_imp]
+    exact ⟨booleanValued_eval x valued.1 valuation w target,
+      booleanValuedList_eval xs valued.2 valuation w target⟩
+end
+
+end BooleanValued
+
 /-- A fresh proposition holds at a valuation iff it holds after changing the
 value of the fresh declaration. -/
 private theorem holds_update {V : Type u} {model : Interpretation V} {id : BindingId}
@@ -479,6 +547,59 @@ public theorem exact_sound {V : Type u} {obligation : Obligation}
     simp only [Term.eval, updated] at reducedHolds
     rw [← freshIn_eval _ _ _ eigen body freshParts.2 valuation updated rfl agree] at reducedHolds
     exact reducedHolds ▸ model.booleans.holds_true
+  | pick existential membership instantiated _ _ _ _ eigen slot domain body existentialEq
+      membershipEq instantiates booleanBody freshExistential freshGoal freshAssumptions freshHypotheses
+      provedExistential provedRest =>
+    intro valuation assumptions hypotheses
+    -- `ofProp p` is true only when `p` holds.
+    have truth : ∀ p : Prop, model.booleans.ofProp p = model.booleans.trueValue → p := by
+      intro p equal
+      exact (model.booleans.holds_ofProp p).mp (equal ▸ model.booleans.holds_true)
+    unfold Obligation.Valid at provedRest
+    simp only [Obligation.withContext_assumptions, Obligation.withContext_hypotheses,
+      Obligation.withContext_goal] at provedRest
+    have freshParts : freshIn eigen domain = true ∧ freshIn eigen body = true := by
+      rw [existentialEq] at freshExistential
+      simpa [freshIn, freshInBound] using freshExistential
+    -- The justification gives a value `v \in S` with `P` at `v`.
+    have existsHolds := Obligation.holds_of_valid_withGoal provedExistential assumptions hypotheses
+    unfold Proposition.holds CheckedExpr.eval at existsHolds
+    rw [existentialEq] at existsHolds
+    simp only [Term.eval] at existsHolds
+    obtain ⟨value, inDomain, bodyHolds⟩ := truth _ existsHolds
+    -- Give the fresh declaration the value `v`. The context and the goal do not
+    -- change, and the domain formula and the instance hold.
+    let updated : Valuation V :=
+      { valuation with rigid := fun other => if other = eigen then value else valuation.rigid other }
+    have agree : ∀ other, other ≠ eigen → valuation.rigid other = updated.rigid other :=
+      fun _ ne => by simp only [updated, ne, ↓reduceIte]
+    have goalHolds := provedRest updated
+      (fun fact member => (holds_update (freshAssumptions fact member) valuation value).mpr
+        (assumptions fact member))
+      (fun hypothesis member => by
+        rcases List.mem_append.mp member with member | member
+        · exact (holds_update (freshHypotheses hypothesis member) valuation value).mpr
+            (hypotheses hypothesis member)
+        simp only [List.mem_cons, List.not_mem_nil, or_false] at member
+        rcases member with rfl | rfl
+        · show membership.holds model updated
+          unfold Proposition.holds CheckedExpr.eval
+          rw [membershipEq]
+          simp only [Term.eval]
+          rw [← freshIn_eval _ _ _ eigen domain freshParts.1 valuation updated rfl agree]
+          simp only [updated, ↓reduceIte]
+          exact (congrArg model.booleans.ofProp (eq_true inDomain)).trans
+            model.booleans.ofProp_true
+        · show instantiated.holds model updated
+          unfold Proposition.holds CheckedExpr.eval
+          rw [instantiatesAt_eval model.operations model.booleans _ updated _ instantiates]
+          simp only [Term.eval, updated, ↓reduceIte]
+          rw [← freshIn_eval _ _ _ eigen body freshParts.2 valuation updated rfl agree]
+          -- A Boolean value that holds is the true value.
+          rcases booleanValued_eval _ model.booleans _ body booleanBody _ _ _ with isTrue | isFalse
+          · exact isTrue
+          · exact absurd (isFalse ▸ bodyHolds) model.booleans.not_holds_false)
+    exact (holds_update freshGoal valuation value).mp goalHolds
   | witness membership instantiated _ _ slot element domain body goalEq membershipEq instantiates
       provedDomain provedInstance =>
     intro valuation assumptions hypotheses

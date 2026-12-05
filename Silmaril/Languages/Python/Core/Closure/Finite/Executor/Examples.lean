@@ -541,7 +541,7 @@ private def moduleClassGlobals : Closure.Executor.GlobalLookup
 -- MRO metadata cannot be reused as the ancestry of a new class.
 #guard
   let definition : LinkedClass := ⟨⟨0⟩, "Bad", Core.Text.ofString "example", none, [], none,
-    some ⟨[.int, .object], .int, [.object, .int]⟩, none, none, []⟩
+    some ⟨[.int, .object], .int, [.object, .int]⟩, none, none, [], none⟩
   let (_, reached) := Closure.Heap.empty.allocate (.linkedClass definition)
   match Class.vectorBase reached (.linkedClass definition) with
   | .error .unsupportedClass => true
@@ -573,7 +573,7 @@ private def metaclassPlan (name : String) (base explicit : Option String) :
 -- A forged namespace entry cannot be skipped, even at a matching live identity.
 #guard
   let cls : LinkedClass := ⟨⟨0⟩, "M", Core.Text.ofString "example", none,
-    [("__prepare__", .int 1)], none, some Class.typeHierarchy, none, none, []⟩
+    [("__prepare__", .int 1)], none, some Class.typeHierarchy, none, none, [], none⟩
   let (_, reached) := Closure.Heap.empty.allocate (.linkedClass cls)
   match Class.requestedMetaclass reached (some (.linkedClass cls)) with
   | .error .unsupportedClass => true
@@ -719,8 +719,8 @@ example (fuel : Nat) (bases kwargs : Value) :
 private def retainedHooks (late : Class.Assignments callerLayout) : State :=
   let plan := { metaclassPlan "C" (some "type") none with
     assignments := [("x", .literal (.int 4))]
-    hooks := [⟨.prepare, prepareRef, some "kwargs", [("y", .namespaceName "x")]⟩,
-      ⟨.allocate, ⟨1, ⟨5, 0, 0⟩⟩, some "kwargs", late⟩] }
+    hooks := [⟨.prepare, prepareRef, some "kwargs", [("y", .namespaceName "x")], ["name", "bases"]⟩,
+      ⟨.allocate, ⟨1, ⟨5, 0, 0⟩⟩, some "kwargs", late, []⟩] }
   .running ⟨heap, frame⟩ (.defineClass output plan (.storeGlobal "C" (.read output) (.ret (.read output)))) []
 
 example (fuel : Nat) (late : Class.Assignments callerLayout) :
@@ -754,7 +754,7 @@ private def directNewGlobals : Closure.Executor.GlobalLookup
 
 private def directNewStart (receiver : String) : State :=
   let plan := { metaclassPlan "M" (some "type") none with
-    hooks := [⟨.allocate, prepareRef, none, []⟩, ⟨.initialize, prepareRef, none, []⟩] }
+    hooks := [⟨.allocate, prepareRef, none, [], []⟩, ⟨.initialize, prepareRef, none, [], []⟩] }
   let key (s : String) : Core.Module.Dictionary.Atom := .text (Core.Text.ofString s)
   let input := preparation.allocate heap (.dictionaryData
     [(key "__module__", key "from_input"), (key "a", .int 7)])
@@ -781,6 +781,80 @@ example (fuel : Nat) (receiver : String) :
 
 #guard match runPrefixWith (∅ : CodeRows) directNewGlobals .stock 12 (directNewStart "absent") with
   | (_, .finished reached (.error (.nameError "absent"))) => reached.next == heap.next + 2
+  | _ => false
+
+private def preparedBridgeStart (assignments : List (String × Class.Prepared.Read)) : State :=
+  let plan := metaclassPlan "M" (some "type") none
+  let key := Class.Prepared.key
+  let input := preparation.allocate heap (.dictionaryData [(key "a", .int 7)])
+  let body : Class.Prepared.Plan := ⟨"K", 17, assignments⟩
+  let call : Closure.Executor.ExplicitTypeNew callerLayout :=
+    ⟨.global "type", .global "M", .global "name", .global "bases", .global "namespace"⟩
+  .running ⟨input, frame⟩ (.defineClass output plan (.storeGlobal "M" (.read output)
+    (.store output (.preparedClassBody (.global "namespace") body) (.ret (.explicitTypeNew call))))) []
+
+example (fuel : Nat) (assignments : List (String × Class.Prepared.Read)) :
+    let reached := runPrefixWith (∅ : CodeRows) directNewGlobals .stock fuel (preparedBridgeStart assignments)
+    (reached.1, reached.2.project) = Closure.Executor.runPrefixWith (∅ : CodeRows).project
+      directNewGlobals .stock fuel (preparedBridgeStart assignments).project :=
+  runPrefixWith_project (∅ : CodeRows) directNewGlobals .stock fuel (preparedBridgeStart assignments)
+
+#guard match runPrefixWith (∅ : CodeRows) directNewGlobals .stock 16
+    (preparedBridgeStart [("b", .name "a")]) with
+  | (_, .finished reached (.ok (.linkedClass cls))) =>
+    let lookup := Core.Module.Dictionary.namespaceLookup
+    let key := Class.Prepared.key
+    match reached.project.namespaceDictionaryEntries? ⟨heap.next⟩, cls.copiedNamespace with
+    | some original, some copied =>
+      reached.next == heap.next + 3 && cls.metaclass == some ⟨heap.next + 1⟩ &&
+        lookup original (key "__qualname__") == some (.atom (key "K")) &&
+        lookup copied.entries (key "__qualname__") == none &&
+        lookup copied.entries (key "__firstlineno__") == some (.atom (.int 17)) &&
+        lookup copied.entries (key "__static_attributes__") == some .emptyTuple &&
+        cls.attributes.lookup "b" == some (.int 7)
+    | _, _ => false
+  | _ => false
+
+#guard match runPrefixWith (∅ : CodeRows) directNewGlobals .stock 16
+    (preparedBridgeStart [("b", .name "a"), ("late", .name "absent")]) with
+  | (_, .finished reached (.error (.nameError "absent"))) =>
+    let lookup := Core.Module.Dictionary.namespaceLookup
+    let key := Class.Prepared.key
+    match reached.project.namespaceDictionaryEntries? ⟨heap.next⟩ with
+    | some entries => reached.next == heap.next + 2 && lookup entries (key "b") == some (.atom (.int 7)) &&
+        lookup entries (key "__static_attributes__") == none
+    | none => false
+  | _ => false
+
+private def classPrepareRows : CodeRows := (∅ : CodeRows).insert prepareRef.key
+  ⟨prepareLayout, {
+    parameters := ⟨[.local ⟨0, by decide⟩, .local ⟨1, by decide⟩, .local ⟨2, by decide⟩], by decide⟩
+    body := prepareBody }⟩
+
+private def classPrepareMeta : State :=
+  let plan := { metaclassPlan "M" (some "type") none with
+    hooks := [⟨.prepare, prepareRef, some "kwargs", [], ["name", "bases"]⟩] }
+  .running ⟨heap, frame⟩ (.defineClass output plan (.storeGlobal "M" (.read output) (.ret (.literal .none)))) []
+
+private def classPrepareHeader (keyword : String) : Closure.Executor.ClassPrepare.Header callerLayout :=
+  ⟨"C", [(keyword, .atom (.int 5)), ("metaclass", .name (.global "M"))]⟩
+
+#guard match runPrefixWith classPrepareRows typeGlobals .stock 12 classPrepareMeta with
+  | (_, .finished before (.ok .none)) =>
+    match runClassPrepare classPrepareRows typeGlobals .stock frame (classPrepareHeader "x") 24 before with
+    | (.enter (.function function) :: _, .reached after invocation object) =>
+      function.code == prepareRef && invocation.binding.selected.identity.address == heap.next &&
+        after.next == before.next + 2 &&
+        after.dictionaryEntries? object == some [(Class.Prepared.key "a", .int 1)]
+    | _ => false
+  | _ => false
+
+#guard match runPrefixWith classPrepareRows typeGlobals .stock 12 classPrepareMeta with
+  | (_, .finished before (.ok .none)) =>
+    match runClassPrepare classPrepareRows typeGlobals .stock frame (classPrepareHeader "name") 24 before with
+    | ([], .failed after (.defined error)) =>
+      after.next == before.next && error == Class.typeError "M.__prepare__() got multiple values for argument 'name'"
+    | _ => false
   | _ => false
 
 end Silmaril.Languages.Python.Core.Closure.Finite.Executor
