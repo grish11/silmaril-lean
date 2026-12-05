@@ -74,7 +74,7 @@ def Error.message : Error → String
 
 /-- The language options as the stages read them. -/
 def moduleOptions (o : Options) : Lower.ModuleOptions :=
-  { compactImports := o.featureEnabled .compactImportSection }
+  { compactImports := o.featureEnabled .compactImportSection, features := o.features }
 
 def resolveOptions (o : Options) : Resolve.Options :=
   { compactImports := o.featureEnabled .compactImportSection }

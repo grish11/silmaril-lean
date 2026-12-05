@@ -29,7 +29,7 @@ def run (src : String) : String :=
   "0061736d0100000001070160027f7f017f030201000707010361646400000a09010700200020016a0b0018046e616d6501060100036164640209010002000178010179"
 
 -- A construct whose lane is not wired is reported as unsupported, naming its owner.
-#guard match compile {} "fn f() { _ = {x: 1}; }".toUTF8 with
+#guard match compile {} "table ops: &?func [2];".toUTF8 with
   | .error (.unsupported _ _) => true
   | _ => false
 

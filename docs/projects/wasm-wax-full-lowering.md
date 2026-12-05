@@ -419,8 +419,8 @@ frontEnd (#7751, #7763) → Lower.lowerModule (#7730) → Resolve.module_ (#7744
   the candidate's `--unsupported '^unsupported'`.
 
 **Candidate run** (2026-12-05). The pipeline was built on the staging integration
-`wax/full-staging`: this PR, #7836, #7763, #7744. It was run against the
-410-case corpus (`docs/projects/wasm-wax-conformance.md`):
+`wax/full-staging`: main plus the gc wiring (#7868), #7763 and #7744. It was run against
+the 410-case corpus (`docs/projects/wasm-wax-conformance.md`):
 
 ```sh
 lake build wax-full-lean
@@ -430,25 +430,33 @@ python3 -I tests/wax-full/harness.py candidate --compiler .lake/build/bin/wax-fu
 
 | | cases |
 | --- | --- |
-| tested (in profile) | 278 |
-| agree with the reference on every check | 266 |
-| expected failures, all in T3/T4 (#7744), listed in `tests/wax-full/xfail/wax-full-lean.txt` | 12 |
-| unsupported, never counted as passing | 132 |
+| tested (in profile) | 335 |
+| agree with the reference on every check | 322 |
+| expected failures, listed with reasons in `tests/wax-full/xfail/wax-full-lean.txt` | 13 |
+| unsupported, never counted as passing | 75 |
 
-The 12 expected failures are 8 WAT round trips through the plain renderer and 4 float
-literals that the resolver rejects and the reference accepts (an f64 overflow to
-infinity, NaN payloads).
+The 13 expected failures are 12 in T3/T4 (#7744) and 1 in gc:
+- 8 WAT round trips through the plain renderer;
+- 4 float literals that the resolver rejects and the reference accepts (an f64 overflow to
+  infinity, NaN payloads);
+- 1 exact reference to an inline-signature import, which needs structurally equal types to
+  be identified.
 
 The unsupported cases by owner:
-- **gc, 85:** the lane is not wired yet, and until it is, declarations with supertypes or
-  descriptor clauses are reported rather than emitted unchecked.
 - **Module fields, 45:** tables, data and element segments, `#[if]` fields.
-- **Stack holes and block parameters, 10.**
+- **gc, 21:** mostly declarations with supertypes or descriptor clauses. They are reported
+  until the type section is validated.
+- **Stack holes and block parameters, 13.**
 - **`br_table`, `dispatch` and `match`, 5.**
+- **Other lane gaps, 5.**
 
 No case is accepted that the reference rejects, and no emitted binary fails validation.
-The run that first exposed such cases led to `Lower.Check`, to `br_if` with values, and
-to typing a function's final divergent block.
+The runs that exposed such cases led to:
+- `Lower.Check`;
+- the custom-descriptors gate;
+- uninitialized non-null locals;
+- `br_if` with values;
+- typing a function's final divergent block.
 
 ## Target gap analysis: Silmaril's Wasm stack
 
