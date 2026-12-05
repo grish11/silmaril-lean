@@ -625,13 +625,22 @@ The full compiler does the same for module-level and statement-level conditional
   primary run that skips an inconsistent then-branch.
   The stitched output is then validated in every configuration
   (`Pipeline.checkStitched`: its `(@if …)` resolved, then `Resolve.module_` and
-  `Validate.checkModule`), as upstream validates its stitched output. A failure is a
-  **decisive** rejection only where our stitching provably matches upstream's choice
-  (`Pipeline.stitchingMatches`). That holds when no name is declared twice, or when
-  there is a single top-level conditional with no nested conditionals, no conditional in
-  a function body, and a configuration selecting its then-branch. Otherwise the module is
-  **unsupported** ("its stitching may differ from upstream's owner runs"). Owner-run
-  selection is not implemented. So code outside the branches that depends on a
+  `Validate.checkModule`), as upstream validates its stitched output. Either outcome
+  counts only where our stitching provably matches upstream's choice
+  (`Pipeline.stitchingMatches`). That holds when no name is declared twice with
+  declarations a use could tell apart (`distinguishedDuplicate`: different headers by
+  `declHeader`, which compares function and tag signatures, global, memory, table and
+  element types, and aliases, with locations erased; type definitions, imports and
+  globals with an inferred type are never compared). It also holds when there is a single
+  top-level conditional with no nested conditionals, no conditional in a function body,
+  and a configuration selecting its then-branch. Otherwise the module is
+  **unsupported**, whether the stitched output fails ("its stitching may differ from
+  upstream's owner runs") or **passes**. Passing stitched validation does not show
+  faithful branch selection. Example: upstream's primary run skips an inconsistent
+  then-branch returning `&?any` and types `let y = h()` with the else-branch's `&?eq`;
+  the then-first union types `y` as `anyref`, which validates too, but the output
+  differs. **Open:** owner-run selection is not implemented, so these modules stay
+  unsupported. So code outside the branches that depends on a
   declaration the branches make differently is rejected where upstream rejects it, in
   the decisive case. As upstream does for such modules, no declarative
   element segment is emitted. Type definitions and imports may sit in branches: a
@@ -646,6 +655,28 @@ The full compiler does the same for module-level and statement-level conditional
 The driver follows the reference's command line: `-f wat` is Wax WAT, and `-f wat
 --desugar` is plain WAT. The conformance run compares plain WAT, so it passes
 `--wat-arg=--desugar`.
+
+**Nested reorder (#8113 follow-up).** The source has an unconditional `fn u`, then
+`#[if(a)]` holding an inner `#[if(b)]` (an import and a function) with `#[else]` (an
+import and a `const`), an import and a function, then a surviving outer `#[else]` (an
+import and a function). It was run without `-D`, and with `-D a`, `-D a=false`, `-D b`,
+`-D b=false`, `-D a -D b=false` and `-D a=false -D b`, against `wax` v0.3.0. A second
+source put the definitions before the imports in every branch.
+- Every run is accepted by both.
+- Each import leaf moves first under its full guard path, opposite-branch paths keep
+  their contents, and the token sequence is the same as upstream's in every `-f wat`
+  run.
+- Six of the fourteen `-f wat` runs (those without the global) and every fully resolved `--desugar`/`-f wasm`
+  run without the global are byte-identical; `-f wasm` is byte-identical with the global
+  too.
+- The bounded difference is layout: the global's initializer is printed flat
+  (`i32.const 0`, not `(i32.const 0)`), which happens for any global, conditional or
+  not, and the guarded global's `(@if …)` is broken across lines. That belongs to the
+  text printer, not to reordering.
+
+Across the earlier conditional fixtures, every output both compilers accept (267 runs)
+has the same token multiset as upstream's, up to comments, blank lines and the elem
+`(item …)` abbreviation. That is evidence, not a proof of equal output.
 
 **The configuration model** (`Conditions`) follows upstream's `Cond_solver`
 (`src/lib-wasm/cond_solver.ml`) and its exhaustive `Cond_plan`. The atoms are:
@@ -751,6 +782,8 @@ row of each kind):
 | **inconsistent primary then-branch**: `#[if(all(p, not(p)))]` `h: i64`, else `h: i32`, then `h() + 1` returned as `i32` | none; `-D q` | reference: `-f wat` **accepts** (the primary run takes the else branch) | Lean: **unsupported** |
 | **single conditional, outside use**: `memory m: i64` under `p`, `i32` under else, then `fn f() -> i32 { m.size(); }` | none; `-D p`; `-D p=false` | reference: rejects except with `-D p=false` | the same (decisive: the stitching matches) |
 | **branch-local memories**: each branch declares `m` and a `g` using `m.size()` | none; `-D p`; `-D p=false` | reference: `-f wat` accepts; `--desugar` refuses without `-D` | the same |
+| **silent selection**: inconsistent then `h() -> &?any`, else `h() -> &?eq`, `fn f() { let y = h(); }` | none; `-D q` | reference: accepts, `(local $y eqref)` | Lean: **unsupported** (before: accepted with `(local $y anyref)`, which validates in every configuration) |
+| **interchangeable duplicates**: `h() -> i32` under `a` and under `not(a)`, statement guards in `f` | none; `-D a`; `-D a=false` | accepts | accepts; same tokens up to folding |
 
 The last row is the remaining divergence, reported separately for each side:
 - **Reference:** accepts in `-f wat`, and refuses in the other two modes.

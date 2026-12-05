@@ -429,6 +429,40 @@ def memoryBranches : String :=
 #guard (compileWat {} .wax ("#[if(p)] { memory m: i64 [1]; fn g() -> i64 { m.size(); } }\n" ++
   "#[else] { memory m: i32 [1]; fn g() -> i32 { m.size(); } }\n").toUTF8).toOption.isSome
 
+-- A pass of the stitched output does not show that each use selected upstream's
+-- declaration. Here the primary run skips the inconsistent then-branch, so upstream types
+-- `y` as `eqref`; the then-first union would give `anyref`, which also validates. Such a
+-- module is unsupported, not accepted with different output.
+#guard [({} : Options), { defines := [("q", .bool true)] }].all fun o => unsupportedModule
+  (compileWat o .wax ("#[if(all(p, not(p)))] { fn h() -> &?any { null; } }\n" ++
+    "#[else] { fn h() -> &?eq { null; } }\n#[export = \"f\"]\nfn f() { let y = h(); }\n").toUTF8)
+-- Declarations sharing one header are interchangeable: any selection types a use alike.
+-- (Accepted by `wax` v0.3.0, with the same tokens up to folding.)
+#guard (compileWat {} .wax ("#[if(a)] { fn h() -> i32 { 1; } }\n#[if(not(a))] { fn h() -> i32 { 2; } }\n" ++
+  "#[export = \"f\"]\nfn f() -> i32 { #[if(a)] { h(); } #[else] { h() + 1; } }\n").toUTF8).toOption.isSome
+
+-- Nested reorder (#8113): an unconditional definition, then an outer guard holding nested
+-- imports and non-import leaves, with a surviving else. Upstream's `reorder_imports` moves
+-- each import leaf first under its full guard path; compared with `wax` v0.3.0, the output
+-- has the same tokens in the same order (the global's initializer is printed flat and the
+-- line broken, a layout difference only), and also with `-D a`, `-D b=false` and both.
+def nestedReorder : String :=
+  "fn u() {}\n#[if(a)] {\n  #[if(b)] { import \"env\" fn i1(); fn g() {} }\n" ++
+  "  #[else] { import \"env\" fn i2(); const x: i32 = 0; }\n  import \"env\" fn i4();\n  fn k() {}\n}\n" ++
+  "#[else] { import \"env\" fn i3(); fn m() {} }\n"
+#guard (compileWat {} .wax nestedReorder.toUTF8).toOption == some
+  ("(@if $a (@then (@if $b (@then (import \"env\" \"i1\" (func $i1))))))\n" ++
+   "(@if $a (@then (@if $b (@then) (@else (import \"env\" \"i2\" (func $i2))))))\n" ++
+   "(@if $a (@then (import \"env\" \"i4\" (func $i4))))\n" ++
+   "(@if $a (@then) (@else (import \"env\" \"i3\" (func $i3))))\n(func $u)\n" ++
+   "(@if $a (@then (@if $b (@then (func $g)))))\n" ++
+   "(@if $a\n  (@then (@if $b (@then) (@else (global $x i32 i32.const 0))))\n)\n" ++
+   "(@if $a (@then (func $k)))\n(@if $a (@then) (@else (func $m)))\n")
+-- Partially defined, the surviving branch keeps its leaves and their order.
+#guard (compileWat { defines := [("a", .bool true), ("b", .bool false)] } .plain
+  nestedReorder.toUTF8).toOption == some
+  "(import \"env\" \"i2\" (func $i2))\n(import \"env\" \"i4\" (func $i4))\n(func $u)\n(global $x i32\n  i32.const 0\n)\n(func $k)\n"
+
 -- A synthetic annotation-erasure regression for `compileDecomp`, not a decompiler round
 -- trip: a parsed module is given a width claim on every node, and once the claims are
 -- erased (contract v2) it compiles to the same bytes as its source.
