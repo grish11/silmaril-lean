@@ -3076,8 +3076,8 @@ record's separator. -/
 def acceptStepBound (W : Nat) : Nat := 2 * W + 2
 
 /-- **The whole decision**: one set at a time, then the answer written and what is left of the
-entry dropped. `NM` bounds the entry's sets, `EN` the entry's symbols and `MF` the final mask. -/
-def acceptBound (W NM EN MF : Nat) : Nat := NM * acceptStepBound W + EN + MF + 7
+entry dropped. `NM` bounds the entry's sets and `EN` its symbols. -/
+def acceptBound (W NM EN : Nat) : Nat := NM * acceptStepBound W + 2 * EN + 2 * W + 10
 
 /-- **What the iteration asks of one round**: from the frame a round starts in — the declaration
 records, this table as its snapshot, the system's own counted rule list, the round's mark, the
