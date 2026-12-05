@@ -75,10 +75,9 @@ theorem protectedStarredFailure_scalar_project (space : Namespace) (context : Ca
   · cases argument <;> simp [protectedStarredFailure, readStarredName, target, embed, recorded,
       protectedStarredNonListWith, Core.Closure.Value.scalar?, resolved, eligible]
 
-theorem matchHandler_starredStock_project (space : Namespace) (heap : Core.Closure.Heap)
-    (closure : Function) (argument : Core.Module.Value) (filter : String) (kind : Option Core.Closure.ExceptionClass)
+theorem matchHandler_runtimeStock_project (space : Namespace) (heap : Core.Closure.Heap)
+    (error : Core.Closure.RuntimeError) (filter : String) (kind : Option Core.Closure.ExceptionClass)
     (visible : space.lookupGlobal filter = kind.map Core.Module.SeededCall.Value.exceptionClass) :
-    let error := Core.Closure.RuntimeError.starredArgumentNotIterable closure argument
     ((Compile.ModuleEntry.Functions.Run.matchHandler (callbackSession space heap) (.raised error) filter).mapError
       (fun | .raised raised => ModuleFailure.raised (.runtime raised) | _ => .unsupported)) =
         matchHandler space (.raised (.runtime error)) filter := by
@@ -87,6 +86,40 @@ theorem matchHandler_starredStock_project (space : Namespace) (heap : Core.Closu
     Compile.ModuleEntry.Functions.ExceptionalTry.matchClass, Core.Closure.Exception.matchClass,
     Core.Closure.Exception.HandlerClass.checked, Core.Module.SeededCall.Raised.classify, Except.map, Except.mapError]
   rfl
+
+theorem protectedArityFailure_project (space : Namespace) (context : CallContext)
+    {name : String} {arguments : List Core.Module.Functions.Operand} {closure : Function}
+    {actuals : List Core.Closure.Value} {heap : Core.Closure.Heap}
+    {definition : Core.Closure.Dispatch.Definition Core.Closure.Executor.Body closure.code.layout}
+    (checked : protectedArityOperands arguments = true)
+    (prepared : prepareProtectedArityInputs (callbackSession space context.heap) name arguments =
+      .ok (.function closure, actuals) heap)
+    (recorded : closure ∈ context.published) (integers : actuals.all exactArityActual = true)
+    (resolved : Core.Closure.Dispatch.resolve context.table closure.code = .ok definition)
+    (fixed : definition.collectPositionals = false) (noDefaults : definition.savedPositionals = none)
+    (positive : 0 < definition.parameters.slots.length) (bounded : definition.parameters.slots.length ≤ 3)
+    (mismatch : actuals.length ≠ definition.parameters.slots.length)
+    (live : Core.Closure.Call.firstDangling closure heap = none) :
+    let error := Core.Closure.RuntimeError.positionalArity definition.parameters.slots.length actuals.length
+    let ordinary := ((callbackSession space context.heap).prepareCall .discard (.readGlobal name) arguments).runPrefix
+      context.table 2
+    prepareProtectedArityFailure? space context name arguments = some (.raised (.runtime error), heap) ∧
+      (ordinary.1, ordinary.2.state) = ([.complete (.error error)], .finished heap (.error error)) := by
+  have binding : Core.Closure.Dispatch.bindDefinition closure definition actuals heap =
+      .error (.defined (.positionalArity definition.parameters.slots.length actuals.length)) := by
+    simp [Core.Closure.Dispatch.bindDefinition, Core.Closure.Dispatch.prepareInputs, Core.Closure.Call.bindPositional,
+      live, fixed, noDefaults, mismatch]
+  constructor
+  · simp [prepareProtectedArityFailure?, checked, prepared, recorded, integers, protectedArityFailure,
+      resolved, protectedStarredSignature, fixed, noDefaults, positive, bounded, mismatch, binding]
+  · have evaluated : Core.Closure.Executor.evalCallIn (callbackSession space context.heap).globals
+        (callbackSession space context.heap).heap (⟨fun _ => none, Fin.elim0, Fin.elim0⟩ : Core.Closure.Frame ⟨1, 0, 0⟩)
+        (Core.Module.Functions.Operand.readGlobal name).lower (arguments.map (·.lower)) =
+          .ok (.function closure, actuals) heap := prepared
+    simp [Core.Module.Functions.Session.prepareCall, Core.Module.Functions.Invocation.runPrefix,
+      Core.Closure.Executor.runPrefixWith, Core.Closure.Executor.advanceWith, Core.Closure.Executor.invoke,
+      evaluated, Core.Closure.Value.nativeCallable?, Core.Closure.Dispatch.dispatch,
+      resolved, binding, Core.Closure.Executor.failDispatch, Core.Closure.Executor.fail, Core.Closure.Call.finish]
 
 theorem observeNestedCallIn_instance {space : Namespace} {context : CallContext}
     {outer inner className : String} {operand : Core.Module.Functions.Operand}
