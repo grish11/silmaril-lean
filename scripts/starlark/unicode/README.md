@@ -515,6 +515,31 @@ lake env lean -DautoImplicit=false -DwarningAsError=true --run \
 )
 ```
 
+### Bound `set.pop`
+
+Compare unchanged sources with `Set: true`: zero-argument and empty-spread
+calls, saved receivers and aliases, repeated pop in insertion order, stored
+numeric representatives, refill, rendering, comprehensions and the
+1,024-member boundary. Fault cases cover callee and argument effects,
+keyword/arity priority, empty virgin and drained receivers, and nested and
+comprehension guards. Host checks cover frozen and active priority even on
+empty sets; original NaN and negative-zero words, and wider/tuple receivers
+accepted only by Go are separate controls. Checked host fixtures also cover
+malformed snapshots and no partial result or edit on refusal.
+
+```bash
+lake build --wfail +Silmaril.Languages.Starlark.Frontend.Module.SetPopChecks \
+  +Silmaril.Languages.Starlark.Lists.GoSet.Pop.Thms \
+  +Silmaril.Languages.Starlark.Frontend.Module.Thms
+set_pop_dir="$starlark_unicode_check/set-pop"
+lake env lean -DautoImplicit=false -DwarningAsError=true --run \
+  scripts/starlark/unicode/SetPopFixtures.lean "$set_pop_dir"
+(
+  cd "$starlark_unicode_check/oracle"
+  GOTOOLCHAIN=local go run "$starlark_repo/scripts/starlark/unicode/set-pop-oracle.go" "$set_pop_dir"
+)
+```
+
 ### Ordered set text
 
 The same UTF-8 sources run in Lean and pinned Go with the stock constructor

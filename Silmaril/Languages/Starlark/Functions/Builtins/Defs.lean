@@ -21,6 +21,7 @@ public import Silmaril.Languages.Starlark.Functions.Builtins.StringWhitespace.De
 public import Silmaril.Languages.Starlark.Lists.GoSet.Add.Defs
 public import Silmaril.Languages.Starlark.Lists.GoSet.Remove.Defs
 public import Silmaril.Languages.Starlark.Lists.GoSet.Clear.Defs
+public import Silmaril.Languages.Starlark.Lists.GoSet.Pop.Defs
 
 @[expose] public section
 
@@ -48,14 +49,14 @@ def minArity : Builtin → Nat
   | .setAdd _ | .setDiscard _ | .setRemove _ | .len | .type | .range | .abs | .any | .all | .listAppend _ | .listExtend _
   | .dictGet _ | .dictPop _ | .dictSetDefault _ | .listRemove _ | .listIndex _ | .stringAffix _ _ | .stringSearch _ _ | .stringPartition _ _
   | .stringRemoveAffix _ _ | .stringJoin _ | .stringRender _ => 1
-  | .bool | .list | .tuple | .set | .setClear _ | .listClear _ | .dictClear _ | .dictPopItem _ | .dictSnapshot _ _
+  | .bool | .list | .tuple | .set | .setClear _ | .setPop _ | .listClear _ | .dictClear _ | .dictPopItem _ | .dictSnapshot _ _
   | .listPop _ | .dictUpdate _ | .stringFormat _ | .stringSplit _ _ | .stringSplitLines _ | .stringStrip _ _
   | .stringIsSpace _ | .stringCharacter _ _ | .stringCase _ _ | .stringCaseConversion _ _ | .stringElems _ => 0
   | .listInsert _ | .stringReplace _ => 2
 
 def maxArity : Builtin → Nat
   | .range | .listIndex _ | .stringAffix _ _ | .stringSearch _ _ | .stringReplace _ => 3
-  | .setClear _ | .listClear _ | .dictClear _ | .dictPopItem _ | .dictSnapshot _ _
+  | .setClear _ | .setPop _ | .listClear _ | .dictClear _ | .dictPopItem _ | .dictSnapshot _ _
   | .stringIsSpace _ | .stringCharacter _ _ | .stringCase _ _ | .stringCaseConversion _ _ | .stringElems _ => 0
   | .dictGet _ | .dictPop _ | .dictSetDefault _ | .listInsert _ | .stringSplit _ _ => 2
   | _ => 1
@@ -248,7 +249,7 @@ def unary : Builtin → Lists.Value → Meaning Lists.Value
   | .dictSetDefault address, key => setDefaultAt address key (.scalar .none)
   | .dictUpdate address, source => updateAt address (some source) []
   | .stringFormat template, value => formatAt template ⟨[value], []⟩
-  | id@(.setClear _), _ | id@(.listClear _), _ | id@(.dictClear _), _ | id@(.listInsert _), _
+  | id@(.setClear _), _ | id@(.setPop _), _ | id@(.listClear _), _ | id@(.dictClear _), _ | id@(.listInsert _), _
   | id@(.dictPopItem _), _ | id@(.dictSnapshot _ _), _ | id@(.stringReplace _), _
   | id@(.stringIsSpace _), _ | id@(.stringCharacter _ _), _
   | id@(.stringCase _ _), _ | id@(.stringCaseConversion _ _), _
@@ -273,6 +274,7 @@ def invoke (id : Builtin) (actual : Actual) : Meaning Lists.Value :=
     | .listPop address => popListAt address none
     | .dictClear address => clearDictAt address
     | .setClear address => GoSet.clearAt address
+    | .setPop address => GoSet.popAt address
     | .dictPopItem address => popItemAt address
     | .dictUpdate address => updateAt address none []
     | .stringFormat template => formatAt template ⟨[], []⟩

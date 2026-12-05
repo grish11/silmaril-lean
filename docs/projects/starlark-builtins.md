@@ -290,7 +290,7 @@ The opt-in still affects only stock `set` name resolution.
 A saved method and other aliases see the same cell; exporting the method
 also freezes its receiver. The opt-in flag still only gates resolution of
 the stock `set` name. `.add` on a non-set receiver is a missing attribute;
-the checked set method surface is `add`, `discard`, `remove`, and `clear`.
+the checked set method surface is `add`, `discard`, `remove`, `clear`, and `pop`.
 
 The ordinary call path evaluates the callee and then the admitted arguments
 and spreads. Their faults win over builtin checks. `add` rejects keywords,
@@ -426,6 +426,35 @@ iterable boundary is widened.
 frame and idempotence. The guard rules and call correspondence establish
 priority and argument effect preservation.
 [Rules and proof](../../Silmaril/Languages/Starlark/Lists/GoSet/Clear/Thms.lean) · [Same-source oracle](../../scripts/starlark/unicode/README.md#bound-setclear)
+
+### Bound `set.pop`
+
+`.pop` on a set binds its actual address, without changing list or dictionary
+`.pop`. After ordinary callee and argument evaluation and admitted spread
+expansion, it rejects keywords, then requires zero positional values. The
+pinned Go method reads the insertion chain's head (`ht.first`), not a hash
+bucket. A missing head gives `pop: empty set` before any mutation check,
+even when frozen or actively iterated. A present head goes through
+`Set.Delete`, which checks frozen before active iteration, then hashes and
+compares the stored key to unlink it. The wrapper returns the original head,
+not the dictionary payload, canonical key, or a newly chosen representative.
+[Pinned method](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L2312-L2327) · [Head, delete and guards](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/hashtable.go#L270-L340)
+
+The checked method first reads a typed receiver (bad address or kind is not
+emptiness). For a live nonempty set it applies the existing guarded edit,
+validates the entire snapshot of at most 1,024 scalar members, and replaces
+only that cell with its original tail. `planPop_discards_head` relates the
+tail to checked deletion of the validated first member without a second
+lookup. The result is the stored `Value`, preserving e.g. float `1.0` over
+an equal later `1`, signed zero and NaN payloads. Repeated pop, iteration,
+text and later insertion observe the exact surviving sequence at the same
+address. `pops_iff`, `popAt_empty`, `popAt_nonempty_alias`, and
+`popAt_error_preserves` establish exact outcomes, frame and fault behavior.
+The call and module agreement preserve earlier effects without publishing
+a failed module. Go can pop wider host sets; malformed or oversized checked
+snapshots refuse without returning a value or editing the cell. This is
+not a physical bucket equivalence or a language-wide ordering guarantee.
+[Rules and proof](../../Silmaril/Languages/Starlark/Lists/GoSet/Pop/Thms.lean) · [Same-source oracle](../../scripts/starlark/unicode/README.md#bound-setpop)
 
 ### Ordered set text
 

@@ -376,10 +376,11 @@ tuple elements, dictionary keys in insertion order, lazy range values,
 or members of a [bounded reached set snapshot](starlark-builtins.md#bounded-set-iteration).
 Bound [`set.add`](starlark-builtins.md#bound-setadd),
 [`set.discard`](starlark-builtins.md#bound-setdiscard),
-[`set.remove`](starlark-builtins.md#bound-setremove), and
-[`set.clear`](starlark-builtins.md#bound-setclear) methods keep their receiver
-address and cannot edit it during guarded iteration. Empty `set.clear`
-is a no-op even under a guard.
+[`set.remove`](starlark-builtins.md#bound-setremove),
+[`set.clear`](starlark-builtins.md#bound-setclear), and
+[`set.pop`](starlark-builtins.md#bound-setpop) methods keep their receiver
+address and cannot edit it during guarded iteration. On a typed empty set,
+`clear` is a no-op and `pop` reports emptiness, both before any mutation guard.
 Set acquisition is also shared by comprehension clauses, but not by
 unpacking the set itself, spreads, or iterable builtins. For each item,
 each sequence node checks its arity before writing
