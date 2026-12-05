@@ -252,15 +252,18 @@ def checkValue (loc : Loc) (c : Cell) (expected : IValType) : ElabM Unit := do
       | none => check loc c expected
   | _, _ => checkWith h loc c expected
 
-/-- `typed_call_args` at known parameter types. The count is checked first. -/
+/-- `typed_call_args` at known parameter types, in check position (`Hooks.elabChecked`).
+The count is checked first. -/
 def elabArgs (loc : Loc) (params : List ValType) (args : List (Instr Loc)) :
     ElabM (List TypedInstr) := do
   unless params.length == args.length do
     fail loc s!"expected {params.length} arguments, {args.length} provided"
   (args.zip params).mapM fun (a, p) => do
-    let a' ← elabArg h a
-    checkValue h a.info (← oneValue a') (← resolveValType a.info p)
-    return a'
+    -- `typed_check`: each argument is elaborated in check position against its
+    -- parameter, so a lane can use the expected type (a struct literal `{x: 1}` takes
+    -- the parameter's struct type, `annotate_omitted_block` types a diverging block).
+    if let .labelled _ _ := a.desc then fail a.info labelledMessage
+    h.elabChecked (← resolveValType a.info p) a
 
 def resultCells (loc : Loc) (results : List ValType) : ElabM (Array Cell) := do
   let cs ← results.mapM fun r => do fresh (.valtype (← resolveValType loc r))

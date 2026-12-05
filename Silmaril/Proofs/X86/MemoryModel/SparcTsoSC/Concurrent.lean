@@ -330,24 +330,26 @@ end Chain
 
 /-! ## Execution depends only on actions -/
 
-theorem step_congr [DecidableEq Addr] {h₀ h₁ : Addr → Val} {e e' : Ev}
+theorem step_congr [DecidableEq Addr] {Tid' : Type*} {h₀ h₁ : Addr → Val} {e : Ev}
+    {e' : Silmaril.Memory.Event Tid' Addr Val}
     (he : eventAct e = eventAct e') (s : Silmaril.Memory.SC.Step h₀ e h₁) :
     Silmaril.Memory.SC.Step h₀ e' h₁ := by
   cases s <;> cases e' <;> simp [eventAct] at he
   all_goals (obtain ⟨rfl, rfl⟩ := he; constructor)
 
 theorem execution_congr [DecidableEq Addr] {es : List Ev} :
-    ∀ {es' : List Ev} {h : Addr → Val}, es.map eventAct = es'.map eventAct →
+    ∀ {Tid' : Type*} {es' : List (Silmaril.Memory.Event Tid' Addr Val)} {h : Addr → Val},
+      es.map eventAct = es'.map eventAct →
       ((∃ h', Silmaril.Memory.Execution Silmaril.Memory.SC.Step h es h') →
         ∃ h', Silmaril.Memory.Execution Silmaril.Memory.SC.Step h es' h') := by
   induction es with
   | nil =>
-    intro es' h hm ⟨h', _⟩
+    intro Tid' es' h hm ⟨h', _⟩
     cases es' with
     | nil => exact ⟨h, .nil h⟩
     | cons => simp at hm
   | cons e es ih =>
-    intro es' h hm ⟨h', hx⟩
+    intro Tid' es' h hm ⟨h', hx⟩
     cases es' with
     | nil => simp at hm
     | cons e' es' =>

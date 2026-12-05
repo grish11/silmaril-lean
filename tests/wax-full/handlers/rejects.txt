@@ -23,3 +23,4 @@ fn a(c: &k0) -> i32 { c.resume() on [sw -> 'nope]; }
 fn a(f: &ft0) -> &k1 { k1::new(f); }
 fn a(c: &k2) -> &k2 { c.switch(tag: yield); }
 fn a() { try { nop; } catch { yield => { } }; }
+fn op_throw(k: i32) { throw myexn(try { return; } catch []); }

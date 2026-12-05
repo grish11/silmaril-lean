@@ -46,6 +46,12 @@ theorem Env.observe_iff {n : Nat} (η : Env n) (r : Matrix n) (a b : Fin n) :
       (η.active b = true ∧ η.visible b = true) ∧ r.Holds a b :=
   Proofs.observe_iff η r a b
 
+/-- A successful report's labelled checks project to the ordinary checks;
+UB and output diagnostics do not enter those results. -/
+theorem Program.run_checks {n : Nat} (p : Program) (η : Env n) (r : Report n)
+    (h : p.run η = .ok r) : p.evalChecks η = .ok (r.checks.map Prod.snd) :=
+  Proofs.run_checks p η r h
+
 /-- Every vertex of a nonempty guarded path, not just its endpoints, is active. -/
 theorem Env.guarded_path_iff {n : Nat} (η : Env n) (r : Fin n → Fin n → Prop) (a b : Fin n) :
     Relation.TransGen (η.guarded r) a b ↔

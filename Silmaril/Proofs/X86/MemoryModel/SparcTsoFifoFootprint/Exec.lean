@@ -9,7 +9,7 @@ public import Silmaril.Semantics.SparcTso.Execution.Thms
 A run of footprint steps composes into one footstep of the chain footprint
 `chainFp`; its states only mention the locations of the run; restricted to a finite set
 of locations, a single-thread machine run from and to an empty buffer of a chain
-pomset's linearisation is an execution `Exec(P)` (via `FP.of_chain`).
+pomset's linearisation is an execution `Exec(P)` (via `Exec.of_chain`).
 -/
 
 @[expose] public section
@@ -253,29 +253,17 @@ theorem mem_exec_of_threadRun {P : TPomset Loc Val} (es : List P.E) (hne : es �
   have hlbl : (es.map fun e => (e, ([] : List (Loc × Val)))).map
       (fun p => (P.label p.1, p.2)) = (es.map P.label).map (·, []) := by
     simp [List.map_map, Function.comp_def]
-  have hfp : FP P (chainEnv [] (es.map (·, []))) s := by
-    refine FP.of_chain _ (by simpa using hne) (by rw [hfst]; exact hpw)
-      (fun e => by rw [hfst]; exact hall e) [] s ?_
-    rw [envFp, unitFp_seqFp, hlbl]
-    exact hs
-  have henv : chainEnv [] (es.map fun e => (e, ([] : List (Loc × Val)))) =
-      es.map (Sum.inl : P.E → Slot P) := by
-    simp only [chainEnv, List.map_nil, List.nil_append]
-    clear hfp hfst hlbl hall hpw hne h hsub he hs hdom hDS
-    induction es with
-    | nil => rfl
-    | cons e es ih => simp [ih]
-  rw [henv] at hfp
-  have hlin : Lin P (es.map .inl) :=
-    lin_of_pairwise es (hpw.imp fun {a b} (h : P.lt a b) (e : a = b) => by
-        subst e; exact P.lt_irrefl _ h) hall
-      (hpw.imp fun h h' => P.lt_irrefl _ (P.lt_trans h h'))
   have hz₁ : Zeta s.1 := zeta_of_sub (zeta_encode_nil m) hsub
   have hz₂ : Zeta s.2 := zeta_effect (he ▸ zeta_encode_nil m')
-  refine ⟨restrictTo_finite D _, es.map .inl, hlin, s, ⟨hfp, hz₁, hz₂⟩,
-    sub_restrictTo hsub (domIn_mono hDS hdom.1), ?_⟩
-  change encodeOn D m' [] = upd (encodeOn D m []) s.2
-  rw [encodeOn, encodeOn, upd_restrictTo _ _ (domIn_mono hDS hdom.2), he]
+  have hx := Exec.of_chain (P := P) (es.map (·, [])) (by simpa using hne)
+    (by rw [hfst]; exact hpw) (fun e => by rw [hfst]; exact hall e) (by simp)
+    (by rw [hlbl]; exact hs) hz₁ hz₂ (restrictTo_finite D (encode m []))
+    (sub_restrictTo hsub (domIn_mono hDS hdom.1))
+  have hfin : upd (restrictTo D (encode m [])) s.2 = encodeOn D m' [] := by
+    rw [upd_restrictTo _ _ (domIn_mono hDS hdom.2), ← he]
+    rfl
+  rw [← hfin]
+  exact hx
 
 omit [DecidableEq Loc] in
 /-- A linearisation of a linear pomset lists its events in `<_P` order. -/
