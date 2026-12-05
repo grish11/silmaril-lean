@@ -20,11 +20,14 @@ across operators. Upstream rejects a handful of syntactically representable but
 non-existent instructions at encoding time (`i32.extend32_s`, `f32x4.all_true`,
 `i8x16.mul`, …); here they stay representable and the encoder reports them as errors.
 
-Two representation differences, neither observable in the emitted formats:
+Representation differences, none observable in the emitted formats:
 * Upstream keeps an instruction's advisory hints (`Hints.t`, the branch-hinting and
   compilation-hints proposals) in a record field; here a `hinted` node wraps the
   instruction it decorates. The encoder records the hints at the inner opcode's offset,
   exactly where upstream's `hint_sink` puts them.
+* Immediates are in text order in both instances: `memoryInit mem data` and
+  `tableInit table elem`. Upstream's binary instance swaps them to the wire order
+  (`text_to_binary.ml`); here the binary encoder writes the wire order.
 * Source locations and the `Folded` wrapper (a WAT layout device, no opcode of its own)
   are not modelled; WAT folding is a printer option.
 -/

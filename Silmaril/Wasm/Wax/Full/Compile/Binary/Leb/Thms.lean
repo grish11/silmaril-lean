@@ -17,4 +17,9 @@ theorem ulebValue_uleb (n : Nat) : ulebValue (uleb n) = n :=
 theorem slebValue_sleb (i : Int) : slebValue (sleb i) = i :=
   Proofs.Wasm.Wax.Full.Compile.Binary.slebValue_sleb i
 
+/-- A nonnegative value written with the signed writer reads back unsigned: upstream's
+habit of writing some indices with `sint` produces valid (if not always minimal) `u32`s. -/
+theorem ulebValue_sleb {i : Int} (h : 0 ≤ i) : (ulebValue (sleb i) : Int) = i :=
+  Proofs.Wasm.Wax.Full.Compile.Binary.ulebValue_sleb i h
+
 end Silmaril.Wasm.Wax.Full.Binary

@@ -41,4 +41,18 @@ theorem slebValue_sleb (i : Int) : slebValue (sleb i) = i := by
       rw [hrec, Nat.toUInt8, UInt8.toNat_ofNat']
       omega
 
+theorem ulebValue_sleb (i : Int) (h : 0 ≤ i) : (ulebValue (sleb i) : Int) = i := by
+  induction hk : i.natAbs using Nat.strongRecOn generalizing i with
+  | _ k ih =>
+    rw [sleb]
+    split
+    · simp only [ulebValue]
+      rw [Nat.toUInt8, UInt8.toNat_ofNat']
+      omega
+    · have hrec := ih _ (by omega) (i / 128) (by omega) rfl
+      simp only [ulebValue]
+      rw [Nat.toUInt8, UInt8.toNat_ofNat']
+      push_cast
+      omega
+
 end Silmaril.Proofs.Wasm.Wax.Full.Compile.Binary

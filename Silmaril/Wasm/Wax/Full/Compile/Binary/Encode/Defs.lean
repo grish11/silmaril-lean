@@ -521,7 +521,7 @@ def instr : BInstr → Enc Unit
   | .tableGrow x => do byte 0xFC; byte 0x0F; u32 x "table index"
   | .tableFill x => do byte 0xFC; byte 0x11; u32 x "table index"
   | .tableCopy a b => do byte 0xFC; byte 0x0E; u32 a "table index"; u32 b "table index"
-  | .tableInit a b => do byte 0xFC; byte 0x0C; u32 a "table index"; u32 b "element index"
+  | .tableInit t e => do byte 0xFC; byte 0x0C; u32 e "element index"; u32 t "table index"
   | .elemDrop x => do byte 0xFC; byte 0x0D; u32 x "element index"
   | .load mem m t => do byte (loadCode t); memArg m mem
   | .loadS mem m t w s => do
@@ -535,7 +535,7 @@ def instr : BInstr → Enc Unit
   | .memoryGrow x => do byte 0x40; u32 x "memory index"
   | .memoryFill x => do byte 0xFC; byte 0x0B; u32 x "memory index"
   | .memoryCopy a b => do byte 0xFC; byte 0x0A; u32 a "memory index"; u32 b "memory index"
-  | .memoryInit a b => do byte 0xFC; byte 0x08; u32 a "data index"; u32 b "memory index"
+  | .memoryInit mem d => do byte 0xFC; byte 0x08; u32 d "data index"; u32 mem "memory index"
   | .dataDrop x => do byte 0xFC; byte 0x09; u32 x "data index"
   | .const (.i32 b) => do byte 0x41; sN 32 (signedOf 32 b.toNat) "i32 constant"
   | .const (.i64 b) => do byte 0x42; sN 64 (signedOf 64 b.toNat) "i64 constant"

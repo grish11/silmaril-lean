@@ -37,7 +37,10 @@ produced by calling an external tool.
 | `Full.Compile.Target.Atomics.{Defs,Thms}` | The threads opcode table and mnemonics. Proved: 66 entries, opcodes and operations each pairwise distinct, `ofOpcode?`/`opcode?` inverse on the table, distinct mnemonics. | `atomics.ml` |
 | `Full.Compile.Binary.Leb.{Defs,Thms}` | LEB128 writers with `u32`/`u64`/`sN` range checks. Proved: `ulebValue (uleb n) = n`, `slebValue (sleb i) = i`. | `wasm_output.ml` `Encoder.uint`/`sint` |
 | `Full.Compile.Binary.Encode.Defs` | Type and instruction encoder. It collects hints with their opcode offsets. | `wasm_output.ml` `Encoder` |
+| `Full.Compile.Target.Module.Defs` | The binary module. Covers import groups (compact import section), exact function imports, element and data modes, code with compilation priority, the extended `name` maps, and `target_features`. | `ast.mli` `Binary` |
+| `Full.Compile.Binary.Module.Defs` | Module writer. Covers: section order and the data count; `shared_type_groups`; the element-segment flag choice; local coalescing; the four `metadata.code.*` sections with body-relative offsets; `target_features`; the `name` section (sorted, duplicate indices rejected). | `wasm_output.ml` `module_`, `hints.ml` payloads |
 | `Full.Compile.Binary.Tests` | Golden function bodies from the reference compiler for nine feature families, plus twelve rejected encodings. | — |
+| `Full.Compile.Binary.ModuleTests` | The whole binary of `module.wat`, byte for byte against the reference compiler. | — |
 
 ### Deliberate differences from upstream
 
@@ -50,6 +53,15 @@ produced by calling an external tool.
   - `v128` immediates that are not 16 bytes.
 - **Hints are a wrapper node.** Upstream stores hints in a record field; here they are a
   `hinted` wrapper node. The recorded offset is the same.
+- **Immediates use text order.** `memoryInit` and `tableInit` keep their immediates in text
+  order in both instances. Upstream's binary instance swaps them; here the encoder writes the
+  wire order.
+- **Indices use the signed writer, as upstream does.** Upstream writes some indices with its
+  signed writer: function types, export and start indices, tag and import type indices. The
+  writer here does the same, which keeps byte equality with the reference. For an index in
+  `[64, 128)` this gives a valid two-byte `u32`.
+- **Not modelled.** Source maps, and the `coalesce_imports` path for binary input, which Wax
+  compilation does not use.
 
 ### Evidence
 
@@ -58,7 +70,10 @@ produced by calling an external tool.
 ```sh
 python3 -I tests/wax-full/encode/golden.py path/to/wax-linux-x86_64 path/to/wasm-tools \
   tests/wax-full/encode/families.wat
+python3 -I tests/wax-full/encode/golden.py path/to/wax-linux-x86_64 path/to/wasm-tools \
+  tests/wax-full/encode/module.wat --module
 lake build --wfail Silmaril.Wasm.Wax.Full.Compile.Binary.Tests \
+  Silmaril.Wasm.Wax.Full.Compile.Binary.ModuleTests \
   Silmaril.Wasm.Wax.Full.Compile.Binary.Leb.Thms Silmaril.Wasm.Wax.Full.Compile.Target.Atomics.Thms
 ```
 
@@ -67,8 +82,10 @@ What the script does:
 1. Compiles `families.wat` with the `v0.3.0` release binary `wax-linux-x86_64`, using
    `-X custom-descriptors --validate`. The binary's SHA-256 is checked against the release's
    `SHA256SUMS`.
-2. Validates the result with `wasm-tools validate --features all` (1.243.0).
-3. Prints each function body.
+   With `--module`, it also passes `-X compact-import-section`.
+2. Validates the result with `wasm-tools validate --features all` (1.264.0; older releases
+   reject the compact import section).
+3. Prints each function body, or with `--module` the whole binary.
 
 Branch-hint offsets in the binary count from the start of the function body, including the
 locals vector. The tests check that convention.
@@ -112,7 +129,7 @@ The tracks are separable. Each one owns its own modules.
 | Track | Scope | Depends on | Upstream |
 | --- | --- | --- | --- |
 | T1 ✓ | Target syntax, opcode tables, instruction encoder (this change) | — | `ast.mli`, `atomics.ml`, `wasm_output.ml` `Encoder` |
-| T2 | Module writer. Covers: sections 1–13; data count; imports (including compact groups and exact function imports, `0x20`); the `name` section with extended subsections; `metadata.code.{branch_hint,instr_freq,call_targets,compilation_priority}` sections. | T1 | `wasm_output.ml` `module_`, `hints.ml` |
+| T2 ✓ | Module writer. Covers: sections 1–13; data count; imports (including compact groups and exact function imports, `0x20`); the `name` section with extended subsections; `metadata.code.{branch_hint,instr_freq,call_targets,compilation_priority}` sections. | T1 | `wasm_output.ml` `module_`, `hints.ml` |
 | T3 | Text instance and resolver (`Spelling.text`): name resolution, implicit type uses, alias expansion, desugaring of `String`/`Char` | T1 | `text_to_binary.ml`, `resolve.ml`, `desugar.ml` |
 | T4 | WAT printer for the text instance, flat and folded | T3 | `output.ml`, `folding.ml` |
 | T5 | Target validator for the families Silmaril cannot validate: stack switching, wide arithmetic, threads, descriptors, page sizes | T1 | `validation.ml` |

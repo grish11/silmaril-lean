@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Print the golden function bodies of a reference Wax binary.
 
-Usage: golden.py WAX WASM_TOOLS FIXTURE.wat
+Usage: golden.py WAX WASM_TOOLS FIXTURE.wat [--module]
 
 Compiles FIXTURE.wat with the reference compiler (`WAX`, release v0.3.0,
 `-X custom-descriptors --validate`), validates it with `WASM_TOOLS validate
@@ -9,7 +9,8 @@ Compiles FIXTURE.wat with the reference compiler (`WAX`, release v0.3.0,
 its instruction bytes (after the locals, without the final `end`), then the
 `metadata.code.branch_hint` entries (function index, offset, payload). The Lean
 test `Silmaril.Wasm.Wax.Full.Compile.Binary.Tests` checks the encoder against
-these lines.
+these lines. With `--module`, prints the hex of the whole binary instead (the
+compact-import-section feature is enabled as well).
 """
 import subprocess
 import sys
@@ -44,12 +45,19 @@ def name_of(p, i):
 
 def main():
     wax, wasm_tools, fixture = sys.argv[1:4]
+    whole = sys.argv[4:] == ["--module"]
+    features = ["-X", "custom-descriptors"]
+    if whole:
+        features += ["-X", "compact-import-section"]
     with tempfile.TemporaryDirectory() as d:
         out = d + "/out.wasm"
-        subprocess.run([wax, "-X", "custom-descriptors", "--validate", fixture, "-o", out],
+        subprocess.run([wax, *features, "--validate", fixture, "-o", out],
                        check=True, capture_output=True)
         subprocess.run([wasm_tools, "validate", "--features", "all", out], check=True)
         b = open(out, "rb").read()
+    if whole:
+        print(b.hex())
+        return
     imported = 0
     names = {}
     bodies = []
