@@ -169,6 +169,69 @@ not about any particular value the reference assigns. The TLC rejections are
 tool behavior, not reference semantics. In particular `SubSeq(TRUE, 2, 1)` is
 `<< >>` in the reference body.
 
+### Qualified calls
+
+The same profile lowers qualified calls through a nullary named instance
+`Q == INSTANCE Sequences`, which may be LOCAL. The resolver gives each
+Sequences export a member ID owned by the caller's INSTANCE unit, with its
+pinned declaration as home. The LOCAL INSTANCE of Naturals inside Sequences
+contributes no member, so `Q!Nat` is an unknown name. A named instance
+binds no unqualified names: with only `Q`, a bare `SubSeq` is unknown, and a
+caller may declare its own `SubSeq` next to `Q!SubSeq`.
+
+`Checked.lowerState` passes qualified calls to the checked INSTANCE replay
+that the instance lowering already uses. Replay looks up the resolved member,
+prepares its substitutions in the caller's frame and calls the home binding
+with the caller's actuals. Sequences declares no constants or variables, so
+there are none to substitute here. The home then takes the unqualified path.
+`Len`, `\o` and `SubSeq` expand from their pinned bodies, and every other
+member fails at its pinned ID. Each actual is lowered in the caller's scope
+before the body is expanded. A caller name spelled like a formal or the body
+binder `i` therefore keeps its own binding. Calls are matched by resolved
+binding IDs and never by spelling.
+
+Pinned SANY accepts `Q!\o(s, t)` and rejects the infix form `s Q!\o t` with a
+parse error. The native parser rejects the infix form too. Qualified
+concatenation is the prefix call.
+[Pinned grammar](https://github.com/tlaplus/tlaplus/blob/bc1b506bdcad80bb518bf3776a9161c34ff0fc4c/tlatools/org.lamport.tlatools/javacc/tla%2B.jj)
+
+The [qualified fixture](../../Silmaril/Logic/Temporal/TLA/DataElab/Sequences/Slices/Fixtures/QualifiedSource.tla)
+extends only Naturals and defines `S` and `T` as in the unqualified fixture.
+The test module checks the following.
+
+- The plan targets the reserved Sequences identity and has no parameters or
+  substitutions. It has eight caller-owned members whose homes are units 1–8.
+- `Q!SubSeq(S, 2, 3)`, `Q!\o(S, T)`, `Q!SubSeq(Q!\o(S, T), 3, 4)` and
+  `Q!SubSeq(TRUE, 2, 1)` lower to the same terms as the unqualified
+  `SubSeq(S, 2, 3)`, `S \o T`, `SubSeq(S \o T, 3, 4)` and `SubSeq(TRUE, 2, 1)`.
+  `qualified_eq_unqualified` proves this by `rfl`, so the values follow from
+  the unqualified equations.
+- `Q!SubSeq(<<s, i, m>>, m, n) = <<i, m>>` holds, where the caller defines
+  `s`, `m`, `n` and `i`.
+- `Q!\o(Q!SubSeq(x, 1, 1), Q!SubSeq(x, 2, Q!Len(x))) = x` holds in every
+  state where `x` is a nonempty sequence.
+- `Q!Seq`, `Q!Append`, `Q!Head` and `Q!Tail` fail at their pinned IDs.
+  `Q!SelectSeq` fails with an unsupported primitive signature, and `*` in an
+  actual fails at its Naturals ID.
+- `Q!Nat` and `Q!Foo` are unknown names. `Q!SubSeq(<<1>>, 1)` is an arity
+  mismatch, and a bare `SubSeq` is unknown.
+- A caller's own `SubSeq` expands its own body and `Q!SubSeq` the pinned one.
+  A LOCAL `Q` lowers in its host, and a module that extends the host cannot
+  name `Q!SubSeq`.
+- A named instance of a module called `Sequences` under another identity
+  expands that module's bodies (`5` and `7`).
+
+The axiom audit covers these theorems. The reference check has pinned SANY
+accept the fixture, the LOCAL host and the caller's own `SubSeq`. SANY rejects
+`Q!Nat`, `Q!Foo`, the arity mismatch, the bare `SubSeq`, the infix form and
+the extender, as above. TLC checks `Middle`, `Joined`, `Spanning`, `Shadowed`
+and `StateSplit` from `x = <<1, 2>>`.
+
+The equivalence is proved for each fixture by `rfl` on the lowered terms.
+There is no general theorem about the lowering function yet. Parameterized
+instances `Q(a) == INSTANCE Sequences`, instances inside `LET`, nested
+qualification and qualified operator arguments are not part of this profile.
+
 ## Library identity and source check
 
 The adapter uses separate revision-qualified identities for `Sequences` and

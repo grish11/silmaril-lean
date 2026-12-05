@@ -2404,6 +2404,21 @@ The continuation cannot jump back to its own label.
     derivations, full reflection is expected to fail for signatures with
     product-valued pure primitives and a pure test. That argument is cited,
     not formalized. The case without pure sum-valued tests is open.
+    Equal observations of one-request loops invert to a step relation
+    ([`oneStep_inversion`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/FlatLetCase/Iter/Observe/Invert/Thms.lean)).
+    For a loop that makes exactly one visible request per step, equal
+    outcomes from two states give the same first request. For every reply
+    they also give the same exit, or continuation states with equal
+    outcomes. The proof cancels the leading event, and the pending first
+    request separates exits from continuations. Regression: the two parity
+    states of a flipping polling loop differ (`flip_states_differ`).
+    Loop-free runs make boundedly many visible events
+    ([`obs_embed_bounded`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/FlatLetCase/Iter/Observe/Bound/Thms.lean),
+    at most `opCount` per outcome). So a program with unboundedly long
+    observed histories is not `AbortEquiv` to any loop-free term
+    (`not_abortEquiv_embed`) and has no finite-unfolding certificate. This
+    holds for the polling loop and the compiled `pollG`
+    (`pollLoop_not_finite`, `pollG_not_finite`).
     Loops that do not unfold finitely reflect when an observed one-step
     simulation exists
     ([`iter_abortEquiv_of_obsQuotient`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/FlatLetCase/Iter/Observe/Simulate/Thms.lean)).
@@ -2418,6 +2433,17 @@ The continuation cannot jump back to its own label.
     (`pollLoop_pending`, `parityLoop_pending`). The premises are discharged
     by computing single-step runs. Not covered: loops matched only by
     regrouping steps, e.g. polling twice per iteration against once.
+    For original flat graphs whose entry jumps to a block, the compiled
+    graph is natively one loop
+    ([`graphTm_equiv_iter`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/FlatLetCase/Iter/Observe/Simulate/Graph/Thms.lean)),
+    so an observed common quotient of the compiled loops gives native
+    repaired region validity of the `.cfg` regions
+    (`Witness.regionValidity_of_obsQuotient`). Regression: `pollG` and a
+    parity-tracking polling graph are region-valid
+    (`pollG_parityG_regionValidity`). By soundness, the parity graph's
+    original run has every pending history of `pollG`
+    (`parityG_region_pending`). The state maps are supplied, not derived
+    from whole-run observations.
     The converse of `denoteRegion_eq_of_valid` also holds on the original regions
     ([`Witness.regionValidity_iff_valid`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/FlatLetCase/Iter/Graph/RegionValidity/Thms.lean)).
     Over free type codes `Ty α`, the `.cfg` regions of two flat graphs have
@@ -2447,6 +2473,22 @@ The continuation cannot jump back to its own label.
     outer block. Its compiled program unfolds by native LetIter equations to
     `inl ()` (`nested_cert`), so it equals the direct exit `br 0 ()`
     natively in every repaired-class model (`nested_regionValidity`).
+    The same compiler also preserves raw runs on full native syntax
+    ([`runTm_encodeRegion`](../../Silmaril/SSA/Isotope/Bridge/RegionIter/Run/Thms.lean)).
+    For every raw primitive and environment, the LetIter run of
+    `encodeRegion r` equals the native interaction run `Interaction.region r`
+    with the exit packed, as a weak bisimilarity. The proof is by induction on
+    the region, with #7677's uniformity argument at each CFG binder and a
+    scope lemma (`region_bind_congr`) for re-emitted nested exits. The older
+    `Raw` results `encodeRegion_eval_iff` and `encodeRegion_diverges_iff`
+    concern the relational big-step semantics and are not used. Consequently
+    (`region_obs_eq_of_regionValidity`), over `Ty α`, native regions valid in
+    the repaired class have native runs with equal typed finite histories
+    under every total choice-induced primitive (with #7708); reflection is not
+    claimed. Regressions: `nested_obs`, and `effNested`, a nested region whose
+    inner block calls a primitive and jumps back to the outer block. Its
+    native run equals that of `let y = f () in br 0 y` under every primitive
+    (`region_effNested`), so their compiled programs have equal raw trees.
     Consequently ([`Table.nativeAgree_iff_iterAbortEquiv`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/Positional/Iter/Validity/Thms.lean))
     two cyclic tables agree natively in every repaired-class model exactly
     when their compiled loops are LetIter abort-equivalent (an equational

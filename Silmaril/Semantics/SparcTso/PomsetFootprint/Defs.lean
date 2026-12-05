@@ -41,7 +41,7 @@ Representation choices:
 
 namespace Silmaril.Semantics.SparcTso
 
-universe u v w
+universe u u' v w
 
 open Pomset BState Footstep
 
@@ -75,6 +75,10 @@ noncomputable def parProj (D : P.E → Prop) : Slot P → Option (Slot (P.induce
       | .write x v => some (.inr (x, v))
       | _ => none
   | .inr w => some (.inr w)
+
+/-- Positions transported along an isomorphism `P ≅ Q`. -/
+def map {Q : Pomset.{u'} (Act Loc Val)} (e : Iso P Q) : Slot P → Slot Q :=
+  Sum.map e.toEquiv id
 
 end Slot
 

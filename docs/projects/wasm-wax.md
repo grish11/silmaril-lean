@@ -149,6 +149,10 @@ python3 -I tests/wax-full/harness.py candidate --compiler .lake/build/bin/wax-le
   --unsupported 'unsupported|^usage: wax-lean' --xfail tests/wax/wax-full.xfail.txt
 ```
 
+`make check` runs this command whenever `wax-lean` is among the check targets, which
+includes any change under `Silmaril/Wasm/Wax`. An expected failure that starts passing
+(XPASS), or any new failure, fails the check.
+
 Result: `pass=431 xfail=5 fail=0 xpass=0`, with 234 cases counted as unsupported. The 5
 expected failures are four float literals that the reference accepts against WAT's rules
 and the non-ASCII identifier divergence.

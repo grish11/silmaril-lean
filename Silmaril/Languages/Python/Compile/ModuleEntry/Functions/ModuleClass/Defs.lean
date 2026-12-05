@@ -67,7 +67,7 @@ def define? (scope child : Scope) (name : String) (bases : List Expr) (body : Li
           pure (ordered.map Class.BasePart.single, some (Executor.Operand.readGlobal requested))
       | _ => none
     let plan : Class.Plan layout BaseOperand :=
-      ⟨name, ordered, ← assignments? child body, none, metaclass⟩
+      ⟨name, ordered, ← assignments? child body, none, metaclass, none⟩
     return .defineClass (.local 0) plan (.storeGlobal name (.read (.local 0)) done)
 
 /-- The single method is linked as ordinary function code. The class frame
@@ -85,22 +85,29 @@ def defineMethod? (scope : Scope) (child : ScopeTree) (name : String)
         then none else
       let methodLayout := Compile.Closure.frameLayout method.scope
       if empty : methodLayout.captures = 0 then
-        let base : Option (Option (Compile.Closure.Body.Expr layout)) := match bases with
-          | [] => some none
-          | [.name "object"] => (globalReference? scope "object").map fun _ => some (.globalName "object")
-          | _ => none
-        let base ← base
         let source ← Compile.Closure.Body.classMethod? body
-        if (Class.reserved source.name && source.name != "__init__") ||
-            child.scope.access source.name != some .className || source.parameters.isEmpty then none else
+        if child.scope.access source.name != some .className then none else
+          let isPrepare := source.name == "__prepare__"
+          let base : Option (Option (Compile.Closure.Body.Expr layout)) := match bases with
+            | [] => if isPrepare then none else some none
+            | [.name key] => if isPrepare || key == "object" then
+                (globalReference? scope key).map fun _ => some (.globalName key) else none
+            | _ => none
+          let base ← base
+          let (formals, keywords) ← if isPrepare then
+              Compile.Closure.Body.prepareFormals? method.scope source.parameters
+            else if (Class.reserved source.name && source.name != "__init__") || source.parameters.isEmpty then
+              none
+            else
+              ((Compile.Closure.Body.checkParameters method.scope source.parameters).toOption).map
+                fun checked => (checked.val, none)
           let before ← assignments? child.scope source.before
           let after ← assignments? child.scope source.after
-          let parameters ← (Compile.Closure.Body.checkParameters method.scope source.parameters).toOption
           let lowered ← (Compile.Closure.Body.lowerBodyWith method true 0 source.body).toOption
           let plan : Class.Plan layout (Compile.Closure.Body.Expr layout) :=
-            ⟨name, base.toList.map .single, before, none, none⟩
+            ⟨name, base.toList.map .single, before, none, none, keywords⟩
           return .defineClassMethod (.local 0) plan after source.name method.scope.context.path methodLayout
-            parameters.val (fun position => Fin.elim0 (empty ▸ position)) lowered.val
+            formals (fun position => Fin.elim0 (empty ▸ position)) lowered.val
             (.assignGlobal name (.read (.local 0)) (.ret .none))
       else none
 
