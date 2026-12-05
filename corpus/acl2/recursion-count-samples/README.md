@@ -89,6 +89,20 @@ declares only BINARY-+.
   - SIL-COUNT-NESTED does not lower, because a recursive call argument must be
     an old term (`nested_rejected`).
 
+## The source equation from generic lowering soundness
+
+`Translated.Recursive.lowerBodyWith_sound` states that a successful
+lowering, run with a member semantics `recur`, evaluates to the checked
+source's value. It holds under the profile `Laws` and the `MemberLaw`, and
+assumes no termination.
+
+`count_equation_generic` derives SIL-COUNT's source equation from that theorem with:
+- the profile laws for its interpretation;
+- the member law, with `recur` set to the admitted interpretation;
+- admission's own unfolding (`Terminates.interpret_unfold`).
+
+The per-definition correspondence proof is not used.
+
 ## Model assumptions
 
 - The old model interprets `plus` as `Object.binaryAdd`.

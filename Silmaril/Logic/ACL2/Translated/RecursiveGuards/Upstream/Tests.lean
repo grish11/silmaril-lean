@@ -20,5 +20,8 @@ namespace Silmaril.Logic.ACL2.Translated.RecursiveGuards.Upstream
 #print axioms weak_rejected
 #print axioms weak_clause
 #print axioms copy_clauses
+#print axioms copyLaws
+#print axioms copyMember
+#print axioms copy_equation_generic
 
 end Silmaril.Logic.ACL2.Translated.RecursiveGuards.Upstream
