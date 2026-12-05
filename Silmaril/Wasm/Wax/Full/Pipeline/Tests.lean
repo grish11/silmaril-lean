@@ -196,11 +196,69 @@ def letSrc : String := "fn f() -> i32 {\n    #[if(debug)]\n    { let s: i32 = 16
   | .error (.typing _) => true
   | _ => false
 
--- Reported, not approximated: a condition comparing a value, and a name declared
--- differently per branch (`conditional/alias-narrow`, without its `-D`).
-#guard match compileWat {} .wax "#[if(target = \"wasi\")]\n{ fn f() {} }\n".toUTF8 with
-  | .error (.unsupported "module" _) => true
+/-! ### Value conditions (`Conditions`), compared with `wax` v0.3.0 -/
+
+def strSrc : String :=
+  "#[if(target = \"wasi\")] { fn f() -> i32 { 1; } }\n#[if(target = \"web\")] { fn f() -> i32 { 2; } }\n"
+-- String equality partitions `target` into `"wasi"`, `"web"` and neither.
+#guard (compileWat {} .wax strSrc.toUTF8).toOption.map (·.startsWith "(@if (= $target \"wasi\")") == some true
+-- Typing every configuration: `f` is unbound when `target` is neither (rejected), and a
+-- branch's type error under `target != "wasi"` is found.
+#guard match compileWat {} .wax (strSrc ++ "#[export = \"g\"]\nfn g() -> i32 { f(); }\n").toUTF8 with
+  | .error (.typing _) => true
   | _ => false
+#guard match compileWat {} .wax
+    "#[if(target = \"wasi\")] { fn f() -> i32 { 1; } }\n#[if(target != \"wasi\")] { fn f() -> i32 { 1.5; } }\n".toUTF8 with
+  | .error (.typing _) => true
+  | _ => false
+-- Versions in the dense order of their constants: `=`/`!=` cover every case, so `f` is
+-- always bound; a gap with no integer inside, and the region below `(0, 0, 0)`, are
+-- configurations upstream explores, so their type errors reject.
+#guard (compileWat {} .wax ("#[if(v = (2, 0, 0))] { fn f() -> i32 { 1; } }\n" ++
+  "#[if(v != (2, 0, 0))] { fn f() -> i32 { 2; } }\n#[export = \"f\"]\nfn g() -> i32 { f(); }\n").toUTF8).toOption.isSome
+#guard [ "#[if(all(v > (1, 0, 0), v < (1, 0, 1)))] { fn f() -> i32 { 1.5; } }\n",
+         "#[if(v < (0, 0, 0))] { fn f() -> i32 { 1.5; } }\n",
+         "#[if(all(debug, target = \"wasi\", v >= (2, 0, 0)))] { fn f() -> i32 { 1.5; } }\n" ].all fun src =>
+  match compileWat {} .wax src.toUTF8 with
+  | .error (.typing _) => true
+  | _ => false
+-- Ill-formed conditions are upstream's errors.
+#guard compileWat {} .wax "#[if(target = \"wasi\")] { fn f() {} }\n#[if(target)] { fn g() {} }\n".toUTF8 |>.toOption.isNone
+#guard match compileWat {} .wax "#[if(target = \"wasi\")] { fn f() {} }\n#[if(target)] { fn g() {} }\n".toUTF8 with
+  | .error (.typing m) => m == "Variable $target is used with inconsistent types."
+  | _ => false
+#guard match compileWat {} .wax "#[if(target < \"wasi\")] { fn f() {} }\n".toUTF8 with
+  | .error (.typing m) => m == "Strings can only be compared with = or <> in a condition."
+  | _ => false
+-- Partial `-D`: resolving `debug` or `target` leaves the rest open.
+def partialSrc : String :=
+  "#[if(all(debug, target = \"wasi\"))] { fn f() -> i32 { 1.5; } }\n#[if(any(not(debug), v >= (1, 2, 3)))] { fn g() -> i32 { 1; } }\n"
+#guard [compileWat {} .wax partialSrc.toUTF8,
+        compileWat { defines := [("debug", .bool true)] } .wax partialSrc.toUTF8,
+        compileWat { defines := [("target", .string "wasi".toUTF8.toList)] } .wax partialSrc.toUTF8].all fun
+  | .error (.typing _) => true
+  | _ => false
+#guard (compileWat { defines := [("debug", .bool false)] } .wax partialSrc.toUTF8).toOption.isSome
+#guard (compileWat { defines := [("target", .string "web".toUTF8.toList)] } .wax partialSrc.toUTF8).toOption.isSome
+-- More than 8 variables are explored: 10 independent guards (1024 configurations), the
+-- last one ill-typed, reject as upstream.
+def manySrc (n : Nat) (bad : Bool) : String :=
+  String.join ((List.range n).map fun i =>
+    if bad && i + 1 == n then s!"#[if(a{i})] \{ fn f{i}() -> i32 \{ 1.5; } }\n"
+    else s!"#[if(a{i})] \{ fn f{i}() \{} }\n")
+#guard match compileWat {} .wax (manySrc 10 true).toUTF8 with
+  | .error (.typing _) => true
+  | _ => false
+-- 13 independent guards are 8192 configurations: upstream truncates at 4096 and warns;
+-- here it is a resource exit, unsupported.
+#guard match compileWat {} .wax (manySrc 13 false).toUTF8 with
+  | .error (.unsupported "module" m) => (m.splitOn "8192 condition configurations exceed").length == 2
+  | _ => false
+
+-- A value condition alone is explored like a boolean one.
+#guard (compileWat {} .wax "#[if(target = \"wasi\")]\n{ fn f() {} }\n".toUTF8).toOption.isSome
+-- Reported, not approximated: a name declared differently per branch
+-- (`conditional/alias-narrow`, without its `-D`).
 #guard match compileWat {} .wax
     "#[if(p)]\n{ type word = i64; }\n#[else]\n{ type word = i32; }\nfn f(n: word) -> word { n; }\n".toUTF8 with
   | .error (.unsupported "module" _) => true
