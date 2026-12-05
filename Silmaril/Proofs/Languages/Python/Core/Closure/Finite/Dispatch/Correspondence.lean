@@ -94,7 +94,11 @@ private theorem prepare_project (fn : Function)
   | some => rfl
   | none =>
     cases definition.collectPositionals with
-    | false => rfl
+    | false =>
+      cases definition.savedPositionals with
+      | none => rfl
+      | some saved =>
+        cases completed : saved.complete arguments <;> simp [completed, Except.map]
     | true =>
       simp only [↓reduceIte]
       split

@@ -3,6 +3,7 @@ module
 public import Silmaril.Languages.Python.Compile.Closure.Thms
 public import Silmaril.Languages.Python.Core.Closure.Try.Defs
 public import Silmaril.Languages.Python.Core.Closure.Class.Defs
+public import Silmaril.Languages.Python.Core.Closure.Call.PositionalDefaults.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Dictionary.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.DecimalLiteral.Defs
 
@@ -401,6 +402,23 @@ def checkParameters (scope : Scope) (declaration : List Source.Parameter) :
       return ⟨parameters checked, profile, (parameters_order checked).trans names⟩
     else throw (.scopeTree scope.context.path)
   else throw .parameterProfile
+
+/-- An undecorated module definition can save one or two exact integer
+literals on its trailing positionals. Layout is still declaration-ordered,
+including any owned parameter cells. No default expression is run at call time. -/
+def savedIntDefaults? (scope : Scope) (declaration : List Source.Parameter) :
+    Option (Σ formals : Parameters (frameLayout scope), Core.Closure.Call.PositionalDefaults formals) := do
+  unless declaration.length ≤ 8 && scope.context.parameters == declaration.map Source.Parameter.name &&
+      declaration.all (fun parameter => parameter.annotation.isNone &&
+        match parameter.kind with | .positionalOnly | .positionalOrKeyword => true | _ => false) do none
+  let optional := declaration.dropWhile (·.defaultValue.isNone)
+  unless !optional.isEmpty && optional.length ≤ 2 do none
+  let values ← optional.mapM fun parameter => match parameter.defaultValue with
+    | some (.integer value) => some (Core.Closure.Value.int value)
+    | _ => none
+  let checked ← Source.Closure.Frame.parameterLayout? scope
+  let formals := parameters checked
+  if fits : values.length ≤ formals.slots.length then return ⟨formals, ⟨values, fits⟩⟩ else none
 
 /-- The bounded source profile has exactly one unannotated `*rest`
 formal, in an ordinary local slot. Fixed prefixes, keyword collectors,

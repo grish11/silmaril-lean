@@ -197,7 +197,8 @@ theorem resolve_reference {source : Source.Module} (compiled : Compiled source)
           cellvars := definition.cellvars
           codeNames := definition.codeNames
           varnames := definition.varnames
-          collectPositionals := definition.collectPositionals } := by
+          collectPositionals := definition.collectPositionals
+          savedPositionals := definition.savedPositionals } := by
   obtain ⟨definition, original, resolved⟩ := Link.resolve_reference compiled.sourceBody emitted
   obtain ⟨target, translated, lookup⟩ := table_entry compiled.lowered original
   exact ⟨definition, target, resolved, translated, resolve_iff.mpr lookup⟩

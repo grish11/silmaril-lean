@@ -1828,6 +1828,7 @@ inductive Action (scope : Scope) where
       (parameters : Core.Closure.Parameters (frameLayout child.scope)) (code : Code (frameLayout child.scope))
       (keywordDefault : Option (Fin (frameLayout child.scope).locals × Int) := none)
       (collectPositionals : Bool := false)
+      (savedPositionals : Option (Core.Closure.Call.PositionalDefaults parameters) := none)
   | call (destination : Destination scope) (name : Name) (reference : GlobalReference scope name)
       (arguments : List (Operand scope))
   | callTupleIdentity (destination : Destination scope) (name : Name) (reference : GlobalReference scope name)
@@ -2052,6 +2053,15 @@ inductive Translation (tree : ScopeTree) : Nat → List Source.Stmt → List (Ac
       (remaining : Translation tree (index + 1) rest tail) :
       Translation tree index (.functionDef name declaration body [] none :: rest)
         (.define name reference child parameters code none true :: tail)
+  | defineSavedPositionals {index name declaration body rest child reference parameters code saved tail}
+      (found : tree.children[index]? = some child)
+      (located : child.scope.context.path = tree.scope.context.path ++ [index])
+      (functionScope : child.scope.context.kind = .function)
+      (signature : Compile.Closure.Body.savedIntDefaults? child.scope declaration = some ⟨parameters, saved⟩)
+      (checked : Compile.Closure.Body.Translation child 0 body code)
+      (remaining : Translation tree (index + 1) rest tail) :
+      Translation tree index (.functionDef name declaration body [] none :: rest)
+        (.define name reference child parameters code none false (some saved) :: tail)
   | define {index name declaration body rest child reference parameters code tail}
       (definition : DefinitionTranslation tree index declaration body child parameters code)
       (remaining : Translation tree (index + 1) rest tail) :
@@ -2143,6 +2153,13 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
               .defineLiteralKeywordDefault located scopeMatches.1 scopeMatches.2 checked.property
                 (bound ▸ destination.property) code.property tail.property⟩
           | _ => throw (.functionBody .parameterProfile)
+        match signature : Compile.Closure.Body.savedIntDefaults? child.scope declaration with
+        | some ⟨parameters, saved⟩ =>
+          let code ← (Compile.Closure.Body.lowerBodyWith child true 0 body).mapError .functionBody
+          let tail ← lowerPlan tree (index + 1) rest receivers
+          return ⟨.define name reference child parameters code.val none false (some saved) :: tail.val,
+            .defineSavedPositionals located scopeMatches.1 scopeMatches.2 signature code.property tail.property⟩
+        | none => pure ()
         match checked : Compile.Closure.Body.positionalCollector? child.scope declaration with
         | some parameters =>
           let code ← (Compile.Closure.Body.lowerBodyWith child true 0 body).mapError .functionBody

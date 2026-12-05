@@ -675,18 +675,28 @@ theorem run_directDiscard_unsupported {scope : Source.Scope} {space : Namespace}
 theorem run_publication {scope : Source.Scope} {space : Namespace} {context : CallContext}
     {name : String} {function : TopFunction} {rest : List (Instruction scope)}
     {definition : Core.Closure.Dispatch.Definition Core.Closure.Executor.Body function.ref.layout}
-    (resolved : Core.Closure.Dispatch.resolve context.table function.ref = .ok definition) :
+    (resolved : Core.Closure.Dispatch.resolve context.table function.ref = .ok definition)
+    (fixed : definition.savedPositionals.isSome = false) :
     runInstructionsIn space context (.publish name function :: rest) =
       runInstructionsIn (space.bindGlobal name (.function function.closure))
         { context with published := function.closure :: context.published } rest :=
-  by simp [runInstructionsIn, effectWithLists, effect, resolved, Except.map, Except.mapError]
+  by simp [runInstructionsIn, effectWithLists, effect, resolved, fixed]
+
+theorem run_publication_saved_refused {scope : Source.Scope} {space : Namespace} {context : CallContext}
+    {name : String} {function : TopFunction} {rest : List (Instruction scope)}
+    {definition : Core.Closure.Dispatch.Definition Core.Closure.Executor.Body function.ref.layout}
+    (resolved : Core.Closure.Dispatch.resolve context.table function.ref = .ok definition)
+    (saved : definition.savedPositionals.isSome = true) :
+    runInstructionsIn space context (.publish name function :: rest) =
+      ⟨space, .error .unsupported, [], context.heap, Core.Module.ListHeap.empty⟩ :=
+  by simp [runInstructionsIn, effectWithLists, effect, resolved, saved]
 
 theorem run_publication_fault {scope : Source.Scope} {space : Namespace} {context : CallContext}
     {name : String} {function : TopFunction} {rest : List (Instruction scope)} {error : Core.Closure.Dispatch.Failure}
     (failed : Core.Closure.Dispatch.resolve context.table function.ref = .error error) :
     runInstructionsIn space context (.publish name function :: rest) =
       ⟨space, .error (.publicationFault error), [], context.heap, Core.Module.ListHeap.empty⟩ :=
-  by simp [runInstructionsIn, effectWithLists, effect, failed, Except.map, Except.mapError]
+  by simp [runInstructionsIn, effectWithLists, effect, failed]
 
 theorem tupleOperand_read_failure {space : Namespace} {items : List Core.Closure.GlobalTupleItem}
     {error : Failure} (failed : items.mapM (Core.Module.SeededCall.readTupleItem space) = .error error) :
