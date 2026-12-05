@@ -90,7 +90,7 @@ The SC bridge is checked; the others are planned.
     linearisation requirement.
 
   Open: infinite program orders and executions; the `P_PO` denotation of §3.2
-  (#7726), relating `Exec(p)` to SC runs of `p`; the two-thread `Concurrent`
+  (`Cmd.ppo`), relating `Exec(p)` to SC runs of `p`; the two-thread `Concurrent`
   interface (a linearisation of `ofList l ∥ ofList r` is a `shuffles l r` trace);
   and Track A / TreeSC traces of `Silmaril.Logic.BrookesSC`, whose
   `Concrete.Store.step` is a separate SC store with mutexes and per-cell value
