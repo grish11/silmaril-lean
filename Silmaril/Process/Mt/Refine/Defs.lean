@@ -67,9 +67,12 @@ permissive multithreaded model back to the single-threaded process.
 * Reflection along `scTso` (a TSO fault comes from an SC fault, and TSO runs are matched by SC
   runs) is false in general and is the DRF-SC theorem `Task.drfSc` under `RaceFree`; with it,
   `Csl/Proc`'s thread-modular SC adequacy would transfer to TSO through `safe_reflect`.
-* The many-thread to one-thread direction for more than one thread is the `Csl/Proc`
-  decomposition, which is stated over `sc` only; it factors through these arrows once the
-  reflection above is available.
+* `Mt/Single` packages these arrows as a category of models with functors to transition
+  systems: the single-threaded process (through the ISA), the multithreaded process, and its
+  restriction to singleton executions, plus the class of models whose one-thread restriction
+  is the single-threaded SC process (instances `sc`, and `tso` under `ScOk`). Decomposing runs
+  of more than one thread is a different statement: it needs interference or race-freedom
+  hypotheses (`Csl/Proc` over `sc`; reflection, i.e. `Task.drfSc`, for `tso`).
 -/
 
 @[expose] public section
