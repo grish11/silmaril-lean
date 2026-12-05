@@ -64,9 +64,6 @@ These are reported as errors, never accepted:
 * Subtyping between two different declared types (`&t₁ ≤ &t₂`), and between a declared
   non-continuation type and an abstract type, unless the wiring passes the gc lane's
   relation as `Env.sharedRefSub`. Both need the gc lane's type table.
-* Upstream fills the omitted result of an operand that is a block construct from the type
-  its consumer expects (`annotate_omitted_blocks`). Here such a block is elaborated as
-  written.
 
 Reachability is the control lane's `State.reachable`. `throw` and `throw_ref` clear it. A
 `try`'s end is reachable when its body or one of its handlers completes, or when a branch
@@ -454,6 +451,43 @@ def finishSwitch (ct tag : Ident) (ops : List TypedInstr) : ElabM TypedInstr := 
 
 end Finish
 
+/-- Whether an operand is a block construct, the shapes `annotate_omitted_block` fills. -/
+def blockConstruct {ι : Type} : InstrDesc ι → Bool
+  | .block .. | .loop .. | .tryTable .. | .try_ .. | .tryCatch .. | .if_ .. => true
+  | _ => false
+
+/-- `annotate_omitted_blocks`: elaborate the operands, sending a block-construct operand
+through check position at the type its consumer expects (so an omitted result is filled
+from it), when the expected types are known and their count matches. Other operands are
+elaborated as written. Upstream does this for `suspend`, the resume family, `switch` and
+`k::bind`, and not for `throw`. -/
+def elabOperands (h : Elab.Hooks) (args : List (Instr Loc)) (srcs : Option (Array IValType)) :
+    ElabM (List TypedInstr) :=
+  match srcs with
+  | some ts =>
+    if ts.size == args.length then
+      (args.zip ts.toList).mapM fun (a, t) =>
+        if blockConstruct a.desc then h.elabChecked t a else h.elabInstr a
+    else args.mapM h.elabInstr
+  | none => args.mapM h.elabInstr
+
+/-- The expected types of a stack-switching call's value operands
+(`cont_operand_source_types`), or `none` when they cannot be resolved. -/
+def contOperandSources (env : Env) (meth : String) (tag : Option Ident) (ct : Ident) :
+    ElabM (Option (Array IValType)) := do
+  match meth with
+  | "resume_throw_ref" => return some #[nullExnRef]
+  | "resume_throw" => match tag.bind (env.tags.lookup ·.desc) with
+    | some s => return some (← resolveAll ct.loc s.params)
+    | none => return none
+  | "resume" => match env.conts.lookup ct.desc with
+    | some ci => return some (← resolveAll ct.loc ci.sig.params)
+    | none => return none
+  | "switch" => match env.conts.lookup ct.desc with
+    | some ci => return some (← resolveAll ct.loc ci.sig.params.dropLast)
+    | none => return none
+  | _ => return none
+
 /-- The receiver forms of the resume family and `switch` (`type_cont_method_call`). The
 receiver is elaborated first and placed last. -/
 def elabContMethod (env : Env) (h : Elab.Hooks) (i : Instr Loc) (handlers : List OnClause)
@@ -474,7 +508,7 @@ def elabContMethod (env : Env) (h : Elab.Hooks) (i : Instr Loc) (handlers : List
     | _ => pure (none, args)
   let recv' ← h.elabInstr recv
   let ct ← contOperandType env recv'
-  let args' ← args.mapM h.elabInstr
+  let args' ← elabOperands h args (← contOperandSources env meth.desc tag ct)
   let ops := args' ++ [recv']
   match meth.desc, tag with
   | "resume", _ => finishResume env i.info i.hints ct handlers ops
@@ -490,7 +524,14 @@ def elabContConstruct (env : Env) (h : Elab.Hooks) (i : Instr Loc) (callee : Loc
   | "bind", c :: revBound => do
     let c' ← h.elabInstr c
     let src ← contOperandType env c'
-    let bound' ← revBound.reverse.mapM h.elabInstr
+    -- `bind_bound_types`: the leading parameters of `src` that `ns` binds away.
+    let srcs ← match env.conts.lookup src.desc, env.conts.lookup ns.desc with
+      | some s, some d =>
+        if d.sig.params.length ≤ s.sig.params.length then
+          pure (some (← resolveAll src.loc (s.sig.params.take (s.sig.params.length - d.sig.params.length))))
+        else pure none
+      | _, _ => pure none
+    let bound' ← elabOperands h revBound.reverse srcs
     finishContBind env i.info i.hints src ns (bound' ++ [c'])
   | "new", [f] => do finishContNew env i.info i.hints ns (← h.elabInstr f)
   | "new", _ => fail callee s!"This instruction expects 1 operand(s) but {args.length} was/were provided."
@@ -600,7 +641,10 @@ def elab? (env : Env) (h : Elab.Hooks) (i : Instr Loc) : Option (ElabM TypedInst
     setReachable out
     return mk (.tryCatch label typ ⟨body, blk.loc⟩ arms'.toList) (← freshAll rs)
   | .suspend tag args => some do
-    let args' ← args.mapM h.elabInstr
+    let srcs ← match env.tags.lookup tag.desc with
+      | some s => pure (some (← resolveAll tag.loc s.params))
+      | none => pure none
+    let args' ← elabOperands h args srcs
     let ts ← tagSig env tag
     checkOperands env loc args' (← resolveAll tag.loc ts.params)
     return mk (.suspend tag args') (← freshAll (← resolveAll tag.loc ts.results))

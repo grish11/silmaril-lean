@@ -21,7 +21,7 @@ with `Handlers.lane` registered in front of the published lanes (`Elab.lanes`,
 the control lane's, and handler constructs nest under any construct the dispatcher
 recurses through.
 
-The rejected bodies are the 25 bodies of `tests/wax-full/handlers/rejects.txt`, each of
+The rejected bodies are the 26 bodies of `tests/wax-full/handlers/rejects.txt` (the 26th is tested with the operands), each of
 which the reference compiler rejects too. The last block of tests checks that what the
 lane does not implement is reported as such.
 -/
@@ -680,9 +680,68 @@ get an empty block type. -/
   local.get $y
 )"
 
+/-! ## Operands: `annotate_omitted_blocks`
+
+An unannotated block-construct operand of `suspend`, the resume family, `switch` or
+`k::bind` takes the type its consumer expects (through `Hooks.elabChecked` and the lane's
+check mode), as upstream fills it. `throw` does not: upstream rejects an unannotated
+diverging `try` payload, and so does the lane. Goldens from `wax` v0.3.0
+(`tests/wax-full/handlers/operands.wax`). -/
+
+#guard compile "op_resume" [("c", ref "k1")] [.i32]
+    [meth (get "c") "resume" [e (.try_ none (ft []) (blk [e (.return_ (some (int "0")))]) [] (some (blk [e (.return_ (some (int "1")))])))]] == golden "
+(func $op_resume (param $c (ref $k1)) (result i32)
+  try (result i32)
+    i32.const 0
+    return
+  catch_all
+    i32.const 1
+    return
+  end
+  local.get $c
+  resume $k1
+)"
+
+#guard compile "op_suspend" [] [.i32]
+    [e (.suspend (id "yield") [tryT none [] [e (.return_ (some (int "2")))] []])] == golden "
+(func $op_suspend (result i32)
+  try_table (result i32)
+    i32.const 2
+    return
+  end
+  suspend $yield
+)"
+
+#guard compile "op_bind" [("c", ref "k1"), ("d", ref "k0")] [ref "k0"]
+    [path "k0" "bind" [tryT none [] [e (.return_ (some (get "d")))] [], get "c"]] == golden "
+(func $op_bind (param $c (ref $k1)) (param $d (ref $k0)) (result (ref $k0))
+  try_table (result i32)
+    local.get $d
+    return
+  end
+  local.get $c
+  cont.bind $k1 $k0
+)"
+
+#guard compile "op_rthrow" [("c", ref "k0")] [.i32]
+    [meth (get "c") "resume_throw" [e (.call (get "myexn") [tryT none [] [e (.return_ (some (int "3")))] []])]] == golden "
+(func $op_rthrow (param $c (ref $k0)) (result i32)
+  try_table (result i32)
+    i32.const 3
+    return
+  end
+  local.get $c
+  resume_throw $k0 $myexn
+)"
+
+-- `throw` takes its payload as written (upstream: "This instruction expects 1 operand(s)
+-- but 0 was/were provided.").
+#guard compile "op_throw" [("k", .i32)] [] [throw "myexn" [tryT none [] [e (.return_ none)] []]] ==
+  "elab error: This instruction expects 1 operand(s) but 0 was/were provided."
+
 /-! ## Compiler boundaries versus upstream language restrictions
 
-The 25 rejected bodies above are **upstream language restrictions**: `wax` v0.3.0 rejects
+The 26 rejected bodies (25 above, `op_throw` with the operands) are **upstream language restrictions**: `wax` v0.3.0 rejects
 each one too, with the same message except case 23. The bodies below are **compiler
 boundaries**: upstream accepts each one (`tests/wax-full/handlers/boundaries.txt`, checked
 by `check.sh`), and this lane reports it as not implemented, naming the lane or the
