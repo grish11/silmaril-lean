@@ -5,6 +5,7 @@ public import Silmaril.Process.Mt.Refine.Thms
 public import Silmaril.Process.Mt.Thms
 public import Silmaril.Process.Mt.Prim.Defs
 public import Silmaril.Process.Mt.Csl.Proc.Thms
+public import Silmaril.Process.Mt.X86.Acc.Thms
 public import Mathlib.CategoryTheory.Functor.Basic
 import Silmaril.Proofs.Process.Mt.Single
 
@@ -29,11 +30,15 @@ PROVED (standard axioms; proofs in `Silmaril.Proofs.Process.Mt.Single`):
   configuration), `SoloSc.solo_safe_along` (along any model arrow `A ⟶ B`).
 * **Instances**: `SoloSc.sc` (every ISA, on `sc`) and **`SoloSc.tso`** (on `tso`, for `ScOk`
   ISAs and `PreRegions` primitive tables), with `PreRegions.table`.
+* **x86**: `SoloSc.x86Tso` (`⟨mtX X.withAcc, tso⟩`, from `X86.plainOk_scOk`) and
+  **`x86_tso_safe_of_solo`**, for the standard primitives (`PreRegions.table`): no premise on
+  the ISA or the primitives is left, only single-threaded safety and `NoThreadSys`.
 * **`tso_safe_of_solo`**: a safe single-threaded process (no `clone`/`futex` requested along
   its runs) is safe on one-thread x86-TSO, however its writes are buffered and flushed.
 * **Many threads, conditionally**: `csl_reflect` transfers `Csl/Proc`'s thread-modular SC
-  adequacy along an arrow `⟨U, sc⟩ ⟶ ⟨V, N⟩` **given** the reflection hypotheses
-  `Reflects` (for `N = tso` these are the content of the open DRF-SC statement). It is not a
+  adequacy along an arrow `⟨U, sc⟩ ⟶ ⟨V, N⟩` **given** step and fault reflection
+  (`Reflects`) for the arrow's `CfgRel`. This is stronger than `Task.drfSc` (drained end
+  states only), and for `MtModel.scTso` it is false even for race-free programs. It is not a
   decomposition of `N`'s runs into single-thread runs.
 -/
 
@@ -427,15 +432,39 @@ theorem tso_safe_of_solo {U : UIsa γ} {P : PrimTable γ} {base : Base γ} {tid 
     (h : MtReach U tso P base (MtCfg.init tid s ⟨m, fun _ => []⟩ g) D) : ¬ MtFault U tso P D :=
   (SoloSc.tso (base := base) hok hP).mt_safe soloTso_init hn hsafe h
 
+/-! ## The x86 instance -/
+
+/-- **The x86 ISA with extracted access lists is in the one-thread SC class on TSO**, for every
+environment and every primitive table whose preconditions read only the mapping list. -/
+def SoloSc.x86Tso (X : X86.Env γ) {P : PrimTable γ} {base : Base γ} {tid : Nat}
+    (hP : PreRegions P) : SoloSc P base tid ⟨X86.mtX X.withAcc, Mt.tso⟩ :=
+  SoloSc.tso (X86.plainOk_scOk X) hP
+
+/-- **One-thread x86-TSO is invisible, for the standard primitives**: a single-threaded x86
+process (access lists `X.withAcc`, primitives `Prim.table`) that never faults and never requests
+`clone` or `futex` has a fault-free one-thread TSO process. -/
+theorem x86_tso_safe_of_solo (X : X86.Env γ) {base : Base γ} {tid : Nat}
+    {s : (X86.mtX X.withAcc).St} {m : Memory} {g : γ}
+    (hn : ∀ y, Relation.ReflTransGen (SoloStep (X86.mtX X.withAcc) Prim.table base tid)
+      ⟨s, m, {}, g, none⟩ y → NoThreadSys (X86.mtX X.withAcc) tid y)
+    (hsafe : ∀ y, Relation.ReflTransGen (SoloStep (X86.mtX X.withAcc) Prim.table base tid)
+      ⟨s, m, {}, g, none⟩ y → ¬ SoloFault (X86.mtX X.withAcc) Prim.table tid y)
+    {D : MtCfg (X86.mtX X.withAcc).St γ tso.S}
+    (h : MtReach (X86.mtX X.withAcc) tso Prim.table base (MtCfg.init tid s ⟨m, fun _ => []⟩ g) D) :
+    ¬ MtFault (X86.mtX X.withAcc) tso Prim.table D :=
+  tso_safe_of_solo (X86.plainOk_scOk X) PreRegions.table hn hsafe h
+
 /-! ## Many threads: conditional on reflection -/
 
 open Silmaril.Process.Mt.Csl.Proc in
 /-- **Thread-modular SC adequacy, carried along an arrow by reflection.** `Csl/Proc`'s global
 invariant proves the SC process from `C₀` safe; **given** the reflection hypotheses for the
 arrow's configuration relation (every step and fault of the permissive process comes from the
-SC process), the permissive process from a related `D₀` is safe. For `N = tso` the reflection
-hypotheses are the DRF-SC content (false for racy programs: `Mt/Drf/Litmus`); nothing here
-proves them. -/
+SC process), the permissive process from a related `D₀` is safe. Nothing here proves the
+reflection hypotheses. They are per-configuration step and fault matching for the given
+relation, stronger than `Task.drfSc` (which recovers only drained end states). For
+`MtModel.scTso` they fail even for race-free programs (`ScTsoR` needs empty buffers); a TSO
+transfer needs a relation that installs buffered writes. -/
 theorem csl_reflect {U V : UIsa γ} {N : MemSys} {P : PrimTable γ} {base : Base γ}
     (f : (⟨U, sc⟩ : MtModel γ) ⟶ ⟨V, N⟩)
     (hr : Reflects (MtStep U sc P base) (MtFault U sc P) (MtStep V N P base) (MtFault V N P)
