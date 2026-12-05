@@ -1649,30 +1649,22 @@ def evalCallIn (globals : GlobalLookup) (heap : Heap) (frame : Frame layout) (ca
     (arguments : List (Operand layout)) : EStateM.Result Failure Heap (Value × List Value) :=
   evalCallWith Preparation.ordinary globals frame callee arguments heap
 
-def evalClassBaseWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (frame : Frame layout) :
-    Option (Operand layout) → EStateM Failure H (Option Value)
-  | none => pure none
-  | some operand => fun heap =>
-    match operand.evalWith ops globals frame heap with
-    | .ok value reached => .ok (some value) reached
-    | .error failure reached => .error failure reached
-
-/-- Resolve the builtin before the base expression. Validation of the
-captured callable follows argument preparation, including any allocation. -/
+/-- Resolve the builtin before evaluating the ordered base operands. Validation
+of the captured callable follows base preparation, including any allocation. -/
 def evalClassWith {H : Type} (ops : Preparation H) (globals : GlobalLookup)
     (builder : Class.Builder) (frame : Frame layout) (plan : Class.Plan layout (Operand layout)) :
     EStateM Failure H Value := fun heap =>
   if builder == .missing then .error (.defined .missingBuildClass) heap
   else
-    match evalClassBaseWith ops globals frame plan.base heap with
+    match prepareArguments (Operand.evalWith ops globals frame) plan.bases heap with
     | .error failure reached => .error failure reached
-    | .ok value reached =>
+    | .ok bases reached =>
       match builder with
       | .nonCallable => .error (.defined .notCallable) reached
       | .unsupported => .error .unsupportedClass reached
       | .missing => .error (.defined .missingBuildClass) reached
       | .stock =>
-        match Class.build globals (ops.project reached) frame plan.name value plan.assignments plan.method with
+        match Class.buildFromBases globals (ops.project reached) frame plan bases with
         | .ok definition => .ok (.linkedClass definition) (ops.allocate reached (.linkedClass definition))
         | .error failure => .error failure reached
 

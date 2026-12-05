@@ -20,10 +20,10 @@ PINS = {
     'testclasses9': '7492f493143c479e04adb23eb6405b4d1be6af8d23f8ab519e3b14e497a98abb',
     'testbools8': '7c7c858aff9404e9d49fbb471abcec1c5f13956a59f0efe41050f3c4e473e758',
 }
-NAMES = ['saved', 'A', 'alias', 'before', 'after', 'x', 'y']
+NAMES = ['saved', 'A', 'alias', 'B', 'C', 'D', 'before', 'after', 'x', 'y']
 
 LEAN = r'''
-open Core.Closure (Heap RuntimeError ExceptionInstance Value)
+open Core.Closure (ClassIdentity ClassPair Heap RuntimeError ExceptionInstance Value)
 open Core.Module.SeededCall (Namespace)
 
 private def text (value : Core.Text) : String :=
@@ -43,11 +43,22 @@ private def runtimeView (value : RuntimeError) : Json :=
   | .missingBuildClass => toJson ("NameError", "__build_class__ not found")
   | _ => value.handlerInstance?.elim (toJson (reprStr value)) errorView
 
+private def identity : ClassIdentity → Json
+  | .object => toJson "object"
+  | .int => toJson "int"
+  | .list => toJson "list"
+  | .linked id => toJson id.address
+
+private def pairView (pair : ClassPair) : Json :=
+  Json.mkObj [("bases", toJson [identity pair.left, identity pair.right]),
+    ("best", identity pair.bestBase), ("tail", toJson (pair.mro.map identity))]
+
 private def snapshot (heap : Heap) (lookup : String → Option Value) (names : List String) (error : Json) : Json :=
   let binding : Option Value → Json
     | some (.int n) => toJson n
     | some (.linkedClass cls) => Json.mkObj [("id", toJson cls.identity.address), ("name", toJson cls.name),
         ("module", toJson (text cls.moduleName)), ("base", toJson (cls.base.map fun c => c.address)),
+        ("pair", cls.pair.elim Json.null pairView),
         ("fields", Json.mkObj (cls.attributes.map fun (key, field) =>
           (key, match field with | .int n => toJson n | _ => toJson (reprStr field))))]
     | _ => Json.null
@@ -58,7 +69,8 @@ private def compareClass (label mode : String) (source : Source.Module) (names :
   let result ← match compile source with
     | .error error => pure (Json.mkObj [("rejected", toJson (reprStr error))])
     | .ok compiled => do
-      let base : Namespace := ⟨[], [("object", .stockObjectClass), ("exec", .builtin .exec)]⟩
+      let base : Namespace := ⟨[], [("object", .stockObjectClass), ("exec", .builtin .exec),
+        ("int", .builtin .int), ("list", .builtin .list)]⟩
       let stock := Seeded.linkedClassSeed base (Core.Text.ofString "__main__")
       let space := if mode == "no_builder" then
           { stock with builtins := base.builtins }
@@ -110,12 +122,20 @@ def oracle(source, mode):
     if mode == 'exec':
         return {'exec_normal': error is None}
     ids = {}
+    roots = {object: 'object', int: 'int', list: 'list'}
+
+    def identity(value):
+        return roots[value] if value in roots else ids.setdefault(value, len(ids))
+
     def view(value):
         if not isinstance(value, type):
             return value if type(value) is int else None
-        identity = ids.setdefault(value, len(ids))
-        return {'id': identity, 'name': value.__name__, 'module': value.__module__,
-                'base': ids.setdefault(value.__base__, len(ids)) if value.__base__ is not object else None,
+        address = identity(value)
+        pair = len(value.__bases__) == 2
+        return {'id': address, 'name': value.__name__, 'module': value.__module__,
+                'base': None if pair or value.__base__ is object else identity(value.__base__),
+                'pair': {'bases': [identity(b) for b in value.__bases__], 'best': identity(value.__base__),
+                         'tail': [identity(b) for b in value.__mro__[1:]]} if pair else None,
                 'fields': {k: v for k, v in vars(value).items() if not k.startswith('__')}}
     bindings = {name: view(env.get(name)) for name in NAMES}
     return dict(bindings=bindings, cells=len(ids), error=error)
@@ -141,7 +161,8 @@ def main():
         'testbools8': ('stock', pins['testbools8']),
         'testclasses4': ('exec', pins['testclasses4']),
         'testclasses1_A_prefix': ('stock', pins['testclasses1'].split('class B(', 1)[0]),
-        'testclasses1_full': ('reject:B', pins['testclasses1']),
+        'testclasses1_B_prefix': ('stock', pins['testclasses1'].split('class C(', 1)[0]),
+        'testclasses1_full': ('reject:C', pins['testclasses1']),
         **{f'testclasses{i}': (f'reject:{name}', pins[f'testclasses{i}'])
            for i, name in [(2, 'A'), (3, 'M2'), (7, 'A'), (8, 'A'), (9, 'A')]},
         'live_namespace_and_identity': ('stock', '''before = 3
@@ -168,6 +189,37 @@ assert A.x == 5
         'invalid_base_after_body': ('stock', 'A = 13\nclass A(1):\n  x = 5\nafter = 7\n'),
         'missing_class_field': ('stock', 'class A: pass\nassert A.absent == 5\nafter = 7\n'),
         'missing_lineage_operand': ('stock', 'class A: pass\nassert A.__mro__ == (A, missing)\nafter = 7\n'),
+        'pair_diamond': ('stock', '''class A:
+  x = 3
+class B(A): pass
+class C(A):
+  x = 8
+before = 7
+class D(B, C):
+  y = before
+assert D.__mro__ == (D, B, C, A, object)
+assert D.__bases__ == (B, C)
+assert D.x == 8
+assert D.y == 7
+'''),
+        'pair_layout_right_wins': ('stock', '''class A: pass
+class B(A, int):
+  x = 8
+assert B.__mro__ == (B, A, int, object)
+assert B.x == 8
+'''),
+        'pair_list_layout': ('stock', '''class A: pass
+class B(list, A): pass
+assert B.__mro__ == (B, list, A, object)
+'''),
+        'pair_base_order': ('stock', 'D = 13\nclass D(first_missing, second_missing): pass\nafter = 7\n'),
+        'pair_second_before_body': ('stock', 'D = 13\nclass D(int, missing):\n  x = body_missing\nafter = 7\n'),
+        'pair_builder_before_operands': ('no_builder', 'D = 13\nclass D(first_missing, second_missing): pass\n'),
+        'pair_layout_conflict': ('stock', 'D = 13\nclass D(int, list): pass\nafter = 7\n'),
+        'pair_body_before_layout': ('stock', 'D = 13\nclass D(int, list):\n  x = body_missing\nafter = 7\n'),
+        'pair_mro_conflict': ('stock', 'class A: pass\nclass B(A): pass\nD = 13\nclass D(A, B): pass\nafter = 7\n'),
+        'pair_body_before_mro': ('stock', 'class A: pass\nclass B(A): pass\nD = 13\nclass D(A, B):\n  x = body_missing\nafter = 7\n'),
+        'pair_duplicate_alias': ('stock', 'class A: pass\nalias = A\nD = 13\nclass D(A, alias): pass\nafter = 7\n'),
     }
     snippets, expected = [], {}
     for i, (label, (mode, source)) in enumerate(cases.items()):
@@ -185,6 +237,7 @@ assert A.x == 5
                         + f'#eval compareClass {quote(label)} {quote(mode)} program_{i} {names}\nend\n')
     rows = replay['run_batch'](repo, replay['PREAMBLE'] + LEAN, snippets)
     args.output.write_text(json.dumps(dict(cpython=expected, lean=rows, pins=PINS), indent=2, sort_keys=True) + '\n')
+    assert rows.keys() == cases.keys()
     for label, observed in rows.items():
         if cases[label][0].startswith('reject:'):
             name = cases[label][0].split(':')[1]
@@ -193,7 +246,8 @@ assert A.x == 5
             assert observed == expected[label] == {'exec_normal': True}, observed
         else:
             assert observed == {runner: expected[label] for runner in ('ordinary', 'seeded')}, (label, observed, expected[label])
-    print('passed: 20 Ordinary/Seeded observations, unchanged bounded exec, and six audited rejection cutoffs')
+    count = sum(mode not in ('exec',) and not mode.startswith('reject:') for mode, _ in cases.values())
+    print(f'passed: {2 * count} Ordinary/Seeded observations, unchanged bounded exec, and six rejection cutoffs')
 
 
 if __name__ == '__main__':
