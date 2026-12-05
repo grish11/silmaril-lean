@@ -172,6 +172,83 @@ A round-trip theorem must allow them, as an index or local permutation or a prov
 instruction equivalence, or the decompiler must avoid them. Those choices belong to the
 decompilation track.
 
+## Typing (T6): environment, contract and lanes
+
+| Module | Contents |
+| --- | --- |
+| `Full.Elab.Infer.Defs` | `infer.ml`: the inferred-type lattice (`number`, `int`, `largeInt`, `float`, `null`, `unknown`, …) and union-find cells in a pure `Store` (`make`, `get`, `set`, `merge`), defaults |
+| `Full.Elab.Typed.Defs` | The T6→T8 contract. `Annot` holds a node's cells and span; `Typing` holds the store and `TypeInfo` (`make_type_remap`, `struct_field_names`). `Typing.types` is upstream's `typed_module_annotation`, `valType?` is `expr_opt_valtype`. |
+| `Full.Elab.Env.Defs` | `typing_env.mli`: `ModuleEnv` (aliases, functions, globals), the per-function `State` (store, scope, labels, returns), `ElabM`, `resolveValType` (`unalias`), `resolveVariable`, `check` (settling a flexible value at an expected type). Also the lane table. |
+| `Full.Elab.Literal.Defs` | Literal classification. An integer fits u32 → `number`; fits u64 → `largeInt`. A float is `float` if it is a valid f32, decided by an exact rational comparison with `2¹²⁸ − 2¹⁰³`; otherwise `f64`. |
+| `Full.Elab.Numeric.Defs` | Numeric lane: `type_arith` with `check_num_concrete`/`check_int_bin_op`/`check_float_bin_op` |
+| `Full.Elab.Body.Defs` | Locals lane and dispatcher: literals, `char`, operators, `get`/`set`/`x op= e`/`tee`, `let` (any number of bindings, annotated or not, with or without initializer), `sequence`, `nop`, function bodies |
+| `Full.Compile.Lower.{Namespace,Body}.Defs` | `namespace.ml`, and `to_wasm.ml` for these lanes plus the `Func` field |
+
+**Lanes.** The lanes are independent: each owns a set of instructions and extends the
+dispatcher. An instruction whose lane is not implemented is reported as "not elaborated
+yet: owned by the X lane". Implemented so far: numeric and locals.
+
+| Lane | Status | Upstream |
+| --- | --- | --- |
+| numeric | operators and literals done; `as` conversions and numeric methods next | `type_arith`, `type_cast` (numeric part) |
+| locals | done, except stack holes `_` | `type_variable_access`, `type_let` |
+| control | open | `type_block_construct`, `type_branch` |
+| calls | open | call paths, `path` intrinsics |
+| gc | open | `type_aggregate_access`, `type_cast` (references), reference `==`, subtyping |
+| memory | open | `type_mem_method_call`, `type_atomic_method_call`, `type_simd_*` |
+| handlers | open | `type_exception`, `type_stack_switching` |
+| module | open | `Typing.f` field passes, `#[if]` |
+
+**Evidence.** `Lower.BodyTests` elaborates and lowers five functions. The output matches
+the reference compiler's WAT instruction for instruction (unfolded):
+- flexible literals settled by an operator and by the result type (`1 << 40` in an `i64`
+  function);
+- `largeInt`;
+- an f32 multiply;
+- negative literal folding;
+- compound assignment;
+- shadowing renamed `$n_2`;
+- `!` as `eqz`.
+
+Six ill-typed or unsupported bodies are rejected. Literal classification is tested at the
+f32 boundary, in decimal and in hex.
+
+### Policies for the decompiler
+
+These policies follow from the lowering. The decompiler targets exact Core + SIMD, up to
+necessary normalization.
+
+1. **Locals: order and names.** Parameters are named first. A single-binding `let` reserves
+   its name, renamed `x_2`, `x_3`, … on a clash or a keyword (`Namespace`), and declares
+   the local at that point. A `let` without initializer declares in binding order. A
+   multi-binding `let` stores its values in reverse and allocates in that reverse order.
+   To reproduce a module's local declaration order, emit the declarations in that order.
+   A leading `let a: t; let b: u;` group does this.
+2. **Explicit and implicit types.** An unannotated `let x = e` takes `e`'s type, with
+   flexible literals at their defaults: integer `i32`, past u32 `i64`, float `f64`,
+   `null` `&?none`. A value read from an alias-declared variable carries the alias.
+   Annotate a binding whenever the local's type differs from that. Examples: an `i64`
+   initialized from a small literal, a reference supertype, an alias.
+3. **Typed `select`** (`to_wasm.ml` L1353–58 and L2061–70). `c ? a : b` lowers to untyped
+   `select` (`0x1B`) for a numeric or vector result, and to `select (result t)` for a
+   reference result. A typed `select` at a numeric or vector type arises only from an
+   alias ascription `(c ? a : b : t)` with `type t = i32;`. Reproducing it exactly needs
+   that ascription. Without it, the round trip normalizes `0x1C … i32` to `0x1B` (same
+   semantics, different bytes).
+4. **Holes and sequences: no fusion.** The lowering is compositional:
+   - `_` emits nothing (its value is already on the stack);
+   - a sequence is the concatenation of its parts;
+   - every construct has one fixed instruction pattern.
+
+   The lowering never fuses instructions. Any rewrite in a round trip is therefore the
+   decompiler's choice. The reference decompiler's `table.get` + `call_ref` →
+   `call_indirect` and its dropped declarative segment are examples
+   ("Round-trip normalization"). An exact decompiler should emit holes and sequences
+   instead.
+5. **`char`.** `'a'` lowers to `i32.const 97`. Upstream keeps a WAT-only `(@char "a")`
+   node, which the shared text spelling does not have (T3/T4 may add it). The binary is
+   the same.
+
 ## Target gap analysis: Silmaril's Wasm stack
 
 The table below covers `Silmaril.Wasm.Module` and its certified tools:
@@ -215,9 +292,9 @@ The tracks are separable. Each one owns its own modules.
 | T3 | Text instance and resolver (`Spelling.text`): name resolution, implicit type uses, alias expansion, desugaring of `String`/`Char` | T1 | `text_to_binary.ml`, `resolve.ml`, `desugar.ml` |
 | T4 | WAT printer for the text instance, flat and folded | T3 | `output.ml`, `folding.ml` |
 | T5 | Target validator for the families Silmaril cannot validate: stack switching, wide arithmetic, threads, descriptors, page sizes | T1 | `validation.ml` |
-| T6 | Elaboration (`Full/Elab`). Subtracks: type and namespace environment; numeric operators and conversions; references and casts; control and labels; memory, SIMD and atomic intrinsics; exceptions and stack switching; module fields and attributes; conditional compilation | grammar track's AST | `typing.ml`, `typing_env.ml`, `simd.ml`, `infer.ml` |
+| T6 (started) | Elaboration (`Full/Elab`), split into lanes (see "Typing (T6)"). Done: the environment, the inference store, and the numeric and locals lanes. | grammar track's AST (#7688) | `typing.ml`, `typing_env.ml`, `simd.ml`, `infer.ml` |
 | T7 | Bridge to `Silmaril.Wasm.Module` on the Core 3.0 + SIMD subset, and a theorem that the full encoder agrees with `Binaryen.Exe` there | T1, T2 | — |
-| T8 (started) | Lowering from typed Wax to the text instance (`Full/Compile/Lower`). Done so far: types (`Lower.Types`) and attributes (`Lower.Attributes`: exports, guarded exports, start, compilation priority, module name, features). Next: module fields, then instructions. | text module shape (T2), T6 | `to_wasm.ml` |
+| T8 (started) | Lowering from typed Wax to the text instance (`Full/Compile/Lower`). Done: types (`Lower.Types`), attributes (`Lower.Attributes`: exports, guarded exports, start, compilation priority, module name, features), names (`Lower.Namespace`), and the numeric and locals lanes with the function field (`Lower.Body`). Next: the remaining module fields and lanes. | text module shape (T2), T6 | `to_wasm.ml` |
 | T9 | Differential harness over upstream's test corpus (reference binary and `wasm-tools`) | T2, T4, T8 | `test/` |
 
 ## Integration contract with the grammar track

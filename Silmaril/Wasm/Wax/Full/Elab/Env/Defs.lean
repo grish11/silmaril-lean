@@ -1,0 +1,152 @@
+module
+
+public import Silmaril.Wasm.Wax.Full.Elab.Typed.Defs
+
+@[expose] public section
+
+/-! # The typing environment
+
+The context of the typer, modelled on `src/lib-wax/typing_env.mli` of
+[ocsigen/wax](https://github.com/ocsigen/wax/blob/a7cd5b177c3b0a4bfcc9b492e4cc2fca5a280047/src/lib-wax/typing_env.mli)
+(commit `a7cd5b177c3b0a4bfcc9b492e4cc2fca5a280047`):
+* `ModuleEnv` is the module-wide name tables (`module_context`): value-type aliases,
+  functions, globals, and the tables of the other lanes (tags, memories, tables,
+  segments).
+* `State` is the per-function state: the inference store, the local scope, the
+  labels with their result cells, and the return cells.
+* `ElabM` is the elaboration monad. The first diagnostic aborts elaboration. Upstream
+  recovers and reports every error, but it accepts or rejects the same modules.
+
+## Lanes
+
+The typer is split into lanes that share this environment and can be developed
+independently. Each lane owns the instructions in its row; an instruction no lane
+handles yet is an error, never accepted silently.
+
+| Lane | Upstream (`typing.ml`) | Instructions |
+| --- | --- | --- |
+| numeric | `type_arith`, literals, `type_cast` (numeric part) | `int`, `float`, `char`, `binOp`, `unOp`, numeric `as`, numeric methods |
+| locals | `type_variable_access`, `type_let` | `get`, `set`, `tee`, `let_`, `sequence`, `hole` |
+| control | `type_block_construct`, `type_branch` | blocks, `if`, `loop`, `while`, `br*`, `return`, `select`, `dispatch`, `match` |
+| calls | `type_call` paths | `call`, `tailCall`, `path` functions |
+| gc | `type_aggregate_access`, `type_cast` (references), struct/array literals | `struct*`, `array*`, `cast`, `test`, `nonNull`, `null`, `br_on_cast*` |
+| memory | `type_mem_method_call`, `type_atomic_method_call`, `type_simd_*` | memory, table, atomic and SIMD methods |
+| handlers | `type_exception`, `type_stack_switching` | `throw*`, `try*`, `cont*`, `suspend`, `resume*`, `switch`, `on` |
+| module | `Typing.f` field passes | declarations, imports, exports, aliases, `#[if]` |
+
+The numeric and locals lanes are implemented (`Elab.Numeric`, `Elab.Body`).
+-/
+
+namespace Silmaril.Wasm.Wax.Full.Elab
+
+/-- A diagnostic: the first error met. -/
+structure Diag where
+  loc : Loc
+  message : String
+  deriving Repr, Inhabited
+
+/-- A function's signature. -/
+structure FuncSig where
+  params : List ValType
+  results : List ValType
+  deriving Repr, Inhabited
+
+/-- The module-wide tables (`module_context`). -/
+structure ModuleEnv where
+  aliases : List (String × ValType) := []
+  functions : List (String × FuncSig) := []
+  /-- Mutability and type. -/
+  globals : List (String × Bool × ValType) := []
+  deriving Inhabited
+
+/-- A local: its cell and where it was declared. -/
+structure LocalInfo where
+  cell : Cell
+  decl : Loc
+  deriving Inhabited
+
+/-- The per-function state. -/
+structure State where
+  store : Store := {}
+  /-- The scope, innermost binding first. -/
+  locals : List (String × LocalInfo) := []
+  /-- `control_types`: each enclosing label with its branch-target cells. -/
+  labels : List (Option String × Array Cell) := []
+  returns : Array Cell := #[]
+  deriving Inhabited
+
+abbrev ElabM := ReaderT ModuleEnv (StateT State (Except Diag))
+
+def fail {α : Type} (loc : Loc) (message : String) : ElabM α := throw ⟨loc, message⟩
+
+def fresh (v : InferredType) : ElabM Cell :=
+  modifyGet fun s => let (c, st) := s.store.make v; (c, { s with store := st })
+
+def getT (c : Cell) : ElabM InferredType := return (← get).store.get c
+def setT (c : Cell) (v : InferredType) : ElabM Unit :=
+  modify fun s => { s with store := s.store.set c v }
+def mergeT (a b : Cell) (v : InferredType) : ElabM Unit :=
+  modify fun s => { s with store := s.store.merge a b v }
+
+/-- `unalias`: expand an alias use to the value type it stands for, recording the alias.
+A cyclic or unknown alias is an error. -/
+def resolveValType (loc : Loc) (t : ValType) : ElabM IValType := do
+  let env ← read
+  let rec go : Nat → ValType → Option String → ElabM IValType
+    | 0, _, _ => fail loc "a value-type alias is cyclic"
+    | n + 1, .alias a, first => match env.aliases.lookup a.desc with
+      | some t' => go n t' (first <|> some a.desc)
+      | none => fail a.loc s!"unknown type alias `{a.desc}`"
+    | _, t, first => pure ⟨t, first⟩
+  go (env.aliases.length + 1) t none
+
+/-- Bring a local into scope (shadowing). -/
+def bindLocal (name : String) (c : Cell) (loc : Loc) : ElabM Unit :=
+  modify fun s => { s with locals := (name, ⟨c, loc⟩) :: s.locals }
+
+/-- Run with the scope restored afterwards. -/
+def withScope {α : Type} (k : ElabM α) : ElabM α := do
+  let saved := (← get).locals
+  let r ← k
+  modify fun s => { s with locals := saved }
+  return r
+
+/-- `resolve_variable`: a local first, then a global, then a function. -/
+inductive Variable where
+  | local_ (info : LocalInfo)
+  | global (mutable : Bool) (typ : ValType)
+  | func (sig : FuncSig)
+
+def resolveVariable (x : Ident) : ElabM Variable := do
+  match (← get).locals.lookup x.desc with
+  | some l => return .local_ l
+  | none =>
+    let env ← read
+    match env.globals.lookup x.desc with
+    | some (m, t) => return .global m t
+    | none => match env.functions.lookup x.desc with
+      | some f => return .func f
+      | none => fail x.loc s!"unbound variable `{x.desc}`"
+
+/-- Whether `actual` is accepted where `expected` is required, settling a flexible or
+unknown value at the expected type (the numeric and null arms of upstream `subtype`).
+Reference subtyping beyond equality belongs to the gc lane and is reported. -/
+def check (loc : Loc) (c : Cell) (expected : IValType) : ElabM Unit := do
+  let ok ← match ← getT c, expected.typ with
+    | .valtype t, e =>
+      if t.typ == e then pure true
+      else match t.typ, e with
+        | .ref _, .ref _ => fail loc "reference subtyping is not elaborated yet (gc lane)"
+        | _, _ => pure false
+    | .number, .i32 | .number, .i64 | .number, .f32 | .number, .f64
+    | .int, .i32 | .int, .i64 | .float, .f32 | .float, .f64
+    | .largeInt, .i64 | .largeInt, .f32 | .largeInt, .f64 => do
+      setT c (.valtype expected); pure true
+    | .null, .ref r => if r.nullable then do setT c (.valtype expected); pure true else pure false
+    | .unknown, _ => do setT c (.valtype expected); pure true
+    | .unknownRef, .ref _ => do setT c (.valtype expected); pure true
+    | .error, _ => pure true
+    | _, _ => pure false
+  unless ok do fail loc "type mismatch"
+
+end Silmaril.Wasm.Wax.Full.Elab

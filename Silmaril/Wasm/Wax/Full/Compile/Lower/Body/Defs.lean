@@ -1,0 +1,205 @@
+module
+
+public import Silmaril.Wasm.Wax.Full.Elab.Body.Defs
+public import Silmaril.Wasm.Wax.Full.Compile.Lower.Types.Defs
+public import Silmaril.Wasm.Wax.Full.Compile.Lower.Attributes.Defs
+public import Silmaril.Wasm.Wax.Full.Compile.Lower.Namespace.Defs
+
+@[expose] public section
+
+/-! # Lowering typed bodies: the numeric and locals lanes
+
+`instruction` of `src/lib-conversion/to_wasm.ml` in
+[ocsigen/wax](https://github.com/ocsigen/wax/blob/a7cd5b177c3b0a4bfcc9b492e4cc2fca5a280047/src/lib-conversion/to_wasm.ml)
+(commit `a7cd5b177c3b0a4bfcc9b492e4cc2fca5a280047`) for the constructs the elaborator
+handles (`Elab.Body`), and the function field (`Func` in `module_`). The output is the
+text instance's flat instruction list. Upstream's `Folded` wrapper is only a WAT layout
+device, so the operands come first and the operator last.
+
+* A literal becomes a constant of its typed width, its text kept. `-literal` becomes one
+  negative constant when the negation fits (`neg_int_const_fits`). Otherwise `-e` on an
+  integer is `0 - e`.
+* `binop` picks the instruction from the left operand's type. With no type (dead code)
+  it falls back to `i32`, as upstream does.
+* `!e` is `eqz` on an integer and `ref.is_null` on a reference.
+* Locals are allocated by a per-function `Namespace` in upstream's order:
+  - a single-binding `let` reserves its name before lowering the initializer, but
+    brings the name into scope only after it;
+  - a multi-binding `let` stores its values in reverse;
+  - parameters are named first.
+* A `char` becomes `i32.const` with its code point. Upstream keeps a WAT-only `Char`
+  node, which the text spelling does not have; the two resolve to the same binary.
+-/
+
+namespace Silmaril.Wasm.Wax.Full.Lower
+
+open Target Elab
+
+/-- The lowering state of one function. -/
+structure LState where
+  ns : Namespace := .make
+  /-- Wax local name to its Wasm name, innermost first. -/
+  locals : List (String × String) := []
+  /-- Allocated locals, most recent first (`allocated_locals`). -/
+  allocated : List (Option String × TValType) := []
+  deriving Inhabited
+
+abbrev LowerM := ReaderT Typing (StateT LState (Except String))
+
+def allocLocal (name : String) (t : TValType) : LowerM String :=
+  modifyGet fun s =>
+    let (w, ns) := s.ns.add name
+    (w, { s with ns, allocated := (some w, t) :: s.allocated })
+
+def bindName (name w : String) : LowerM Unit :=
+  modify fun s => { s with locals := (name, w) :: s.locals }
+
+/-- `binop`: the instruction for an operator at an operand type. -/
+def binop (op : BinOp) (t : ValType) : Except String TInstr :=
+  let int (is64 : Bool) (o : IntBinOp) : TInstr := .binOp (if is64 then .i64 o else .i32 o)
+  let flt (is64 : Bool) (o : FloatBinOp) : TInstr := .binOp (if is64 then .f64 o else .f32 o)
+  let sg : Full.Signage → Target.Signage | .signed => .signed | .unsigned => .unsigned
+  match t with
+  | .i32 | .i64 =>
+    let w := t == .i64
+    match op with
+    | .add => .ok (int w .add) | .sub => .ok (int w .sub) | .mul => .ok (int w .mul)
+    | .div (some s) => .ok (int w (.div (sg s))) | .rem s => .ok (int w (.rem (sg s)))
+    | .and => .ok (int w .and) | .or => .ok (int w .or) | .xor => .ok (int w .xor)
+    | .shl => .ok (int w .shl) | .shr s => .ok (int w (.shr (sg s)))
+    | .eq => .ok (int w .eq) | .ne => .ok (int w .ne)
+    | .lt (some s) => .ok (int w (.lt (sg s))) | .gt (some s) => .ok (int w (.gt (sg s)))
+    | .le (some s) => .ok (int w (.le (sg s))) | .ge (some s) => .ok (int w (.ge (sg s)))
+    | _ => .error "no integer instruction for this operator"
+  | .f32 | .f64 =>
+    let w := t == .f64
+    match op with
+    | .add => .ok (flt w .add) | .sub => .ok (flt w .sub) | .mul => .ok (flt w .mul)
+    | .div none => .ok (flt w .div) | .eq => .ok (flt w .eq) | .ne => .ok (flt w .ne)
+    | .lt none => .ok (flt w .lt) | .gt none => .ok (flt w .gt)
+    | .le none => .ok (flt w .le) | .ge none => .ok (flt w .ge)
+    | _ => .error "no float instruction for this operator"
+  | _ => .error "no numeric instruction at a non-numeric type"
+
+/-- A constant of a numeric type with its literal text. -/
+def const (t : ValType) (lit : String) : Except String TInstr :=
+  match t with
+  | .i32 => .ok (.const (.i32 lit)) | .i64 => .ok (.const (.i64 lit))
+  | .f32 => .ok (.const (.f32 lit)) | .f64 => .ok (.const (.f64 lit))
+  | _ => .error "a literal at a non-numeric type"
+
+/-- `neg_int_const_fits`: `-n` is representable in `bits` bits. -/
+def negFits (bits : Nat) (s : String) : Bool :=
+  match Literal.int64? s with
+  | some v => v ≤ 2 ^ (bits - 1)
+  | none => false
+
+def liftE {α : Type} (e : Except String α) : LowerM α :=
+  match e with
+  | .ok a => pure a
+  | .error m => throw m
+
+/-- The value type of a one-value node, defaulting dead code to `i32` (upstream's
+fallback for an operand with no type). -/
+def operandType (i : TypedInstr) : LowerM ValType := do
+  match (← read).valType? i with
+  | some t => pure t
+  | none => pure .i32
+
+partial def lowerInstr (i : TypedInstr) : LowerM (List TInstr) := do
+  let t ← read
+  match i.desc with
+  | .int s | .float s => return [← liftE (const (← operandType i) s)]
+  | .char c => return [.const (.i32 (toString c.toNat))]
+  | .nop => return [.nop]
+  | .binOp op a b => do
+    let ca ← lowerInstr a
+    let cb ← lowerInstr b
+    let ty ← operandType a
+    return ca ++ cb ++ [← liftE (binop op.desc ty)]
+  | .unOp op a => do
+    let ty ← operandType a
+    match op.desc, a.desc with
+    | .neg, .int n | .neg, .float n =>
+      let fits := match ty with | .i32 => negFits 32 n | .i64 => negFits 64 n | _ => true
+      if fits then return [← liftE (const ty ("-" ++ n))]
+      else negGeneral ty (← lowerInstr a)
+    | .neg, _ => negGeneral ty (← lowerInstr a)
+    | .pos, _ => lowerInstr a
+    | .not, _ =>
+      let ca ← lowerInstr a
+      match ty with
+      | .i32 => return ca ++ [.unOp (.i32 .eqz)]
+      | .i64 => return ca ++ [.unOp (.i64 .eqz)]
+      | .ref _ => return ca ++ [.refIsNull]
+      | _ => throw "`!` on a non-integer, non-reference value"
+  | .get x =>
+    match (← get).locals.lookup x.desc with
+    | some w => return [.localGet (.id w)]
+    | none => return [.globalGet (index t.info.remap x)]
+  | .set x op v => do
+    let cv ← lowerInstr v
+    let (store, load) : TInstr × TInstr := match (← get).locals.lookup x.desc with
+      | some w => (.localSet (.id w), .localGet (.id w))
+      | none => (.globalSet (index t.info.remap x), .globalGet (index t.info.remap x))
+    match op with
+    | none => return cv ++ [store]
+    | some o => return [load] ++ cv ++ [← liftE (binop o.desc (← operandType v)), store]
+  | .tee x v => do
+    let cv ← lowerInstr v
+    match (← get).locals.lookup x.desc with
+    | some w => return cv ++ [.localTee (.id w)]
+    | none => throw "tee of a non-local"
+  | .let_ pats none => do
+    for (n, ty) in pats.reverse do
+      match n, ty with
+      | some n, some ty => do
+        let w ← allocLocal n.desc (valType t.info.remap ty)
+        bindName n.desc w
+      | _, _ => pure ()
+    return []
+  | .let_ [(n, ty)] (some v) => do
+    let ty := ty.getD .i32
+    match n with
+    | some n =>
+      let w ← allocLocal n.desc (valType t.info.remap ty)
+      let cv ← lowerInstr v
+      bindName n.desc w
+      return cv ++ [.localSet (.id w)]
+    | none => return (← lowerInstr v) ++ [.drop]
+  | .let_ pats (some v) => do
+    let cv ← lowerInstr v
+    let mut stores := []
+    for (n, ty) in pats.reverse do
+      match n with
+      | some n =>
+        let w ← allocLocal n.desc (valType t.info.remap (ty.getD .i32))
+        bindName n.desc w
+        stores := stores ++ [(Instr.localSet (.id w) : TInstr)]
+      | none => stores := stores ++ [(Instr.drop : TInstr)]
+    return cv ++ stores
+  | .sequence is => return (← is.mapM lowerInstr).flatten
+  | _ => throw "not lowered yet: the instruction's lane is not implemented"
+where
+  negGeneral (ty : ValType) (ca : List TInstr) : LowerM (List TInstr) :=
+    match ty with
+    | .i32 => return [.const (.i32 "0")] ++ ca ++ [.binOp (.i32 .sub)]
+    | .i64 => return [.const (.i64 "0")] ++ ca ++ [.binOp (.i64 .sub)]
+    | .f32 => return ca ++ [.unOp (.f32 .neg)]
+    | .f64 => return ca ++ [.unOp (.f64 .neg)]
+    | _ => throw "`-` on a non-numeric value"
+
+/-- `Func` of `module_`: name the parameters, lower the body, declare the allocated
+locals in allocation order. -/
+def lowerFunc (t : Typing) (name : Ident) (typ : Option Ident) (sign : Option FuncType)
+    (body : List TypedInstr) (attrs : List Attribute) : Except String Text.ModuleField := do
+  let params := (sign.map (·.params)).getD []
+  let st0 : LState := params.foldl (fun s p => match p.desc.1 with
+    | some id => let (w, ns) := s.ns.add id.desc; { s with ns, locals := (id.desc, w) :: s.locals }
+    | none => s) {}
+  let (code, st) ← ((body.mapM lowerInstr).run t).run st0
+  let tu : TTypeUse := (typ.map (index t.info.remap), sign.map (funcType t.info.remap))
+  return .func (some name.desc) tu st.allocated.reverse code.flatten
+    (← exports name.desc attrs) (compilationPriority attrs)
+
+end Silmaril.Wasm.Wax.Full.Lower
