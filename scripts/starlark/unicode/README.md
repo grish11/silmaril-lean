@@ -307,6 +307,31 @@ lake env lean -DautoImplicit=false -DwarningAsError=true --run \
 )
 ```
 
+### Host set heap
+
+The Lean fixture calls the certified post-operand allocator directly,
+then reads its fresh set cells. It compares ordered scalar-member bytes
+against unchanged source under pinned Go's explicit `Set: true` option,
+not against a Lean source constructor or whole-set rendering. Separate
+controls audit Go argument/keyword precedence, freeze and active-iterator
+errors, retained effects, and the checked-only input and key limits. Both
+default profiles still reject the stock universal, but accept a lexical
+binding named `set`.
+
+```bash
+lake build --wfail +Silmaril.Languages.Starlark.Lists.GoSet.Runtime.Thms \
+  +Silmaril.Languages.Starlark.Lists.GoSet.Runtime.Checks \
+  +Silmaril.Languages.Starlark.Frontend.Module.Defs
+set_heap_dir="$starlark_unicode_check/set-heap"
+lake env lean -DautoImplicit=false -DwarningAsError=true --run \
+  scripts/starlark/unicode/SetHeapFixtures.lean "$set_heap_dir"
+(
+  cd "$starlark_unicode_check/oracle"
+  GOTOOLCHAIN=local go run "$starlark_repo/scripts/starlark/unicode/set-heap-oracle.go" \
+    "$set_heap_dir" "$starlark_repo/scripts/starlark/unicode/set-heap.star"
+)
+```
+
 ## String percent formatting
 
 Export the same UTF-8 modules used by Lean. Pinned Go checks the exact
