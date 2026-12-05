@@ -60,6 +60,17 @@ variable [DecidableEq Loc]
 def zeroFp (P : Pomset.{u} (Act Loc Val)) (Λ : List (Slot P)) : Set (Footstep Loc Val) :=
   {s | FP P Λ s ∧ Zeta s.1 ∧ Zeta s.2}
 
+/-- `⟦λ₁⟧ ◁ ⟦E₁⟧* ◁ ⋯ ◁ ⟦λₙ⟧ ◁ ⟦Eₙ⟧*` for a chain of actions with foreign writes
+`Eᵢ` after each, right-nested, with unit `{([ ],[ ])}`. -/
+def chainFp : List (Act Loc Val × List (Loc × Val)) → Set (Footstep Loc Val)
+  | [] => unitFp
+  | (a, E) :: r => seqFp (seqFp a.footprint (envFp E)) (chainFp r)
+
+/-- The environment `E₀;{e₁};E₁;⋯;{eₙ};Eₙ` for events `eᵢ` and foreign writes `Eᵢ`. -/
+def chainEnv {P : Pomset.{u} (Act Loc Val)} (E₀ : List (Loc × Val))
+    (segs : List (P.E × List (Loc × Val))) : List (Slot P) :=
+  E₀.map .inr ++ segs.flatMap fun p => .inl p.1 :: p.2.map .inr
+
 /-- `Exec(P)`: the TSO executions of a (finite) pomset `P`,
 `{(σ, [σ|τ]) | σ ∈ Σ, Λ ∈ Lin(P), (σ', τ) ∈ ⟦P⟧⁰_Λ, σ' ⊆ σ}`. -/
 def Exec (P : Pomset.{u} (Act Loc Val)) : Set (BState Loc Val × BState Loc Val) :=
