@@ -229,6 +229,12 @@ def embedImportDecl (l : Loc) (d : Wax.ImportDecl) : Located Full.ImportDecl :=
   ⟨{ id := ident l d.name, kind := embedImportKind l d.kind,
      attributes := d.attributes.map (embedAttribute l) }, l⟩
 
+/-- An import module name: UTF-8 text in the fragment, bytes in the full AST. -/
+def moduleBytes (m : String) : List UInt8 := m.toUTF8.data.toList
+
+/-- The fragment requires a module name to be valid UTF-8, as its parser does. -/
+def moduleText (b : List UInt8) : Option String := String.fromUTF8? ⟨b.toArray⟩
+
 def embedField (l : Loc) : Wax.Field → Full.ModuleField Loc
   | .types g => .type_ (g.map (embedTypeDef l))
   | .typeAlias x t => .typeAlias (ident l x) (embedValType l t)
@@ -238,8 +244,8 @@ def embedField (l : Loc) : Wax.Field → Full.ModuleField Loc
   | .global x isMut t init attrs =>
     .global (ident l x) isMut (t.map (embedValType l)) (embedInstr l init)
       (attrs.map (embedAttribute l))
-  | .import_ m d => .import_ ⟨m, l⟩ (embedImportDecl l d)
-  | .importGroup m ds => .importGroup ⟨m, l⟩ (ds.map (embedImportDecl l))
+  | .import_ m d => .import_ ⟨moduleBytes m, l⟩ (embedImportDecl l d)
+  | .importGroup m ds => .importGroup ⟨moduleBytes m, l⟩ (ds.map (embedImportDecl l))
 
 /-- **The inclusion** of the Wax Core Fragment into full Wax, with every location `l`. -/
 def embedModule (l : Loc) (m : Wax.Module) : Full.Module Loc :=
@@ -554,8 +560,8 @@ def retractField : Full.ModuleField Loc → Option Wax.Field
   | .global x isMut t init attrs => do
     return .global x.desc isMut (← t.mapM retractValType) (← retractInstr init)
       (← attrs.mapM retractAttribute)
-  | .import_ m d => (retractImportDecl d).map (.import_ m.desc)
-  | .importGroup m ds => (ds.mapM retractImportDecl).map (.importGroup m.desc)
+  | .import_ m d => do return .import_ (← moduleText m.desc) (← retractImportDecl d)
+  | .importGroup m ds => do return .importGroup (← moduleText m.desc) (← ds.mapM retractImportDecl)
   | .tag .. | .memory .. | .data .. | .table .. | .elem .. | .moduleAnnotation ..
   | .conditional .. => none
 
@@ -676,8 +682,8 @@ def inImageField : Full.ModuleField Loc → Bool
   | .typeAlias _ t => okValType t
   | .func _ _ s (_, body) as => s.all okFuncType && inImageInstrs body && as.all okAttribute
   | .global _ _ t init as => t.all okValType && inImageInstr init && as.all okAttribute
-  | .import_ _ d => okImportDecl d
-  | .importGroup _ ds => ds.all okImportDecl
+  | .import_ m d => (moduleText m.desc).isSome && okImportDecl d
+  | .importGroup m ds => (moduleText m.desc).isSome && ds.all okImportDecl
   | .tag .. | .memory .. | .data .. | .table .. | .elem .. | .moduleAnnotation ..
   | .conditional .. => false
 
