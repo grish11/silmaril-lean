@@ -115,9 +115,8 @@ def selectHandler (load : read → Except Failure Value) (actual : ExceptionClas
 
 /-- A selected handler receives the exact pending error. Its own completion
 leaves the handler list. Profile failures never enter the Python handlers. -/
-def run (ops : Operations layout environment operand read) (before : environment)
-    (plan : Plan layout operand read) : Outcome environment :=
-  let protectedSuite := runSuite ops none before plan.body
+def settle (ops : Operations layout environment operand read) (plan : Plan layout operand read)
+    (protectedSuite : Outcome environment) : Outcome environment :=
   match protectedSuite.completion with
   | .ok () => runSuite ops none protectedSuite.reached plan.otherwise
   | .error (.defined pending) =>
@@ -126,5 +125,17 @@ def run (ops : Operations layout environment operand read) (before : environment
     | .ok none => protectedSuite
     | .error failure => ⟨protectedSuite.reached, .error failure⟩
   | .error _ => protectedSuite
+
+def run (ops : Operations layout environment operand read) (before : environment)
+    (plan : Plan layout operand read) : Outcome environment :=
+  settle ops plan (runSuite ops none before plan.body)
+
+/-- A leading discarded call is executed by the ordinary dispatcher. Only
+an actual delivered Python exception goes to the handlers. -/
+def afterCall (ops : Operations layout environment operand read) (before : environment)
+    (plan : Plan layout operand read) (result : Except RuntimeError Value) : Outcome environment :=
+  match result with
+  | .ok _ => run ops before plan
+  | .error pending => settle ops plan ⟨before, .error (.defined pending)⟩
 
 end Silmaril.Languages.Python.Core.Closure.Try

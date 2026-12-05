@@ -149,6 +149,7 @@ inductive Destination (layout : Layout) where
   | discard
   | initializer (instanceValue : LinkedInstance) (destination : Option (Destination layout))
   | intNew (destination : Option (Destination layout))
+  | protectedCall (plan : Try.Plan layout (Operand layout) (NameRead layout))
 
 /-- A body ends in a return or a final call. Continuing calls can store
 or discard their returned value. -/
@@ -164,6 +165,8 @@ inductive Body (layout : Layout) where
   | defineClass (destination : Slot layout) (plan : Class.Plan layout (Operand layout)) (next : Body layout)
   | mutate (mutation : Class.Mutation (Operand layout)) (next : Body layout)
   | tryExcept (plan : Try.Plan layout (Operand layout) (NameRead layout)) (next : Body layout)
+  | tryCall (callee : Operand layout) (plan : Try.Plan layout (Operand layout) (NameRead layout))
+      (next : Body layout)
   | invoke (callee : Operand layout) (arguments : List (Operand layout))
       (continuation : Option (Destination layout × Body layout))
 
@@ -202,6 +205,12 @@ def intNewCaller (caller : Call.Saved Continuation) : Call.Saved Continuation :=
 def afterInitializerCaller (caller : Call.Saved Continuation) (destination : Option (Destination caller.layout))
     (body : Body caller.layout) : Call.Saved Continuation :=
   { caller with continuation := destination.map fun target => (target, body) }
+
+/-- A result boundary separate from the dispatcher: pre-entry failures
+and results from a callee both reach the same handlers. -/
+def protectedCaller {layout : Layout} (frame : Frame layout) (plan : Try.Plan layout (Operand layout) (NameRead layout))
+    (next : Body layout) : Call.Saved Continuation :=
+  ⟨layout, frame, some (.protectedCall plan, next)⟩
 
 abbrev Stack := List (Call.Saved Continuation)
 abbrev CodeTable := Dispatch.CodeTable Body
@@ -2093,6 +2102,37 @@ def afterMutation (globals : GlobalLookup) (heap : Heap) (frame : Frame layout)
   | .ok _ reached => (none, .running reached frame next stack)
   | .error failure reached => fail reached stack failure
 
+def invoke (table : CodeTable) (globals : GlobalLookup) (heap : Heap) (frame : Frame layout)
+    (callee : Operand layout) (arguments : List (Operand layout)) (continuation : Continuation layout)
+    (stack : Stack) : Transition :=
+  match evalCallIn globals heap frame callee arguments with
+  | .error error reached => fail reached stack error
+  | .ok (value, values) reached =>
+    let caller := ⟨_, frame, continuation⟩
+    match value.nativeCallable? with
+    | some native => invokeNative table reached caller stack values native
+    | none =>
+      match Dispatch.dispatch table value values reached caller stack with
+      | .ok active => (some (.enter value), enter active)
+      | .error error => failDispatch reached stack error
+
+def receive (globals : GlobalLookup) (heap : Heap) (caller : Call.Saved Continuation)
+    (stack : Stack) (result : Except RuntimeError Value) : Transition :=
+  match caller.continuation with
+  | some (.protectedCall plan, next) =>
+    afterTry (Try.afterCall (tryOperations globals) (heap, caller.frame) plan result) next stack
+  | continuation =>
+    match result with
+    | .error error => (none, .delivering heap stack (.error error))
+    | .ok value =>
+      match continuation with
+      | some (.store slot, body) => resumeStore heap caller.frame slot value body stack
+      | some (.discard, body) => (none, .running heap caller.frame body stack)
+      | some (.initializer instanceValue destination, body) =>
+        receiveInitializer heap caller stack instanceValue destination body value
+      | some (.intNew destination, body) => receiveIntNew heap caller stack destination body value
+      | some (.protectedCall _, _) | none => (none, .delivering heap stack (.ok value))
+
 /-- Execute one transition, preserving the heap in terminal states. -/
 def advanceWith (table : CodeTable) (globals : GlobalLookup) (builder : Class.Builder) : State → Option Transition
   | .running heap frame (.ret operand) stack =>
@@ -2137,31 +2177,16 @@ def advanceWith (table : CodeTable) (globals : GlobalLookup) (builder : Class.Bu
     some (afterMutation globals heap frame mutation next stack)
   | .running heap frame (.tryExcept plan next) stack =>
     some (afterTry (Try.run (tryOperations globals) (heap, frame) plan) next stack)
+  | .running heap frame (.tryCall callee plan next) stack =>
+    some (invoke table globals heap frame callee [] none (protectedCaller frame plan next :: stack))
   | .running heap frame (.invoke callee arguments continuation) stack =>
-    some <| match evalCallIn globals heap frame callee arguments with
-    | .error error reached => fail reached stack error
-    | .ok (value, values) reached =>
-      let caller := ⟨_, frame, continuation⟩
-      match value.nativeCallable? with
-      | some native => invokeNative table reached caller stack values native
-      | none =>
-        match Dispatch.dispatch table value values reached caller stack with
-        | .ok active => (some (.enter value), enter active)
-        | .error error => failDispatch reached stack error
+    some (invoke table globals heap frame callee arguments continuation stack)
   | .delivering heap stack result =>
     let exit := Call.finish heap stack result
     some <| match exit.delivery with
     | .terminal observed => (some (.complete observed), .finished exit.heap observed)
     | .resume caller observed => (some (.resume observed), .receiving exit.heap caller exit.stack observed)
-  | .receiving heap caller stack (.ok value) =>
-    some <| match caller.continuation with
-    | some (.store slot, body) => resumeStore heap caller.frame slot value body stack
-    | some (.discard, body) => (none, .running heap caller.frame body stack)
-    | some (.initializer instanceValue destination, body) =>
-      receiveInitializer heap caller stack instanceValue destination body value
-    | some (.intNew destination, body) => receiveIntNew heap caller stack destination body value
-    | none => (none, .delivering heap stack (.ok value))
-  | .receiving heap _ stack (.error error) => some (none, .delivering heap stack (.error error))
+  | .receiving heap caller stack result => some (receive globals heap caller stack result)
   | .finished .. | .faulted .. => none
 
 abbrev advanceIn (table : CodeTable) (globals : GlobalLookup) := advanceWith table globals .missing
@@ -2588,6 +2613,10 @@ inductive StepWith (table : CodeTable) (globals : GlobalLookup) (builder : Class
       StepWith table globals builder (.running heap frame (.tryExcept plan next) stack)
         (afterTry (Try.run (tryOperations globals) (heap, frame) plan) next stack).1
         (afterTry (Try.run (tryOperations globals) (heap, frame) plan) next stack).2
+  | tryCall {heap stack layout} {frame : Frame layout} {callee plan next} :
+      StepWith table globals builder (.running heap frame (.tryCall callee plan next) stack)
+        (invoke table globals heap frame callee [] none (protectedCaller frame plan next :: stack)).1
+        (invoke table globals heap frame callee [] none (protectedCaller frame plan next :: stack)).2
   | call {heap reached stack layout} {frame : Frame layout} {callee arguments continuation value values active} :
       InputsIn globals frame heap callee arguments (.ok (value, values) reached) →
       Dispatch.Dispatches table values reached ⟨layout, frame, continuation⟩ stack value active →
@@ -2632,8 +2661,15 @@ inductive StepWith (table : CodeTable) (globals : GlobalLookup) (builder : Class
       StepWith table globals builder (.receiving heap caller stack (.ok value))
         (receiveIntNew heap caller stack destination body value).1
         (receiveIntNew heap caller stack destination body value).2
+  | receiveProtected {heap caller stack value plan next} :
+      caller.continuation = some (.protectedCall plan, next) →
+      StepWith table globals builder (.receiving heap caller stack (.ok value))
+        (afterTry (Try.afterCall (tryOperations globals) (heap, caller.frame) plan (.ok value)) next stack).1
+        (afterTry (Try.afterCall (tryOperations globals) (heap, caller.frame) plan (.ok value)) next stack).2
   | receiveError (heap : Heap) (caller : Call.Saved Continuation) (stack : Stack) (error : RuntimeError) :
-      StepWith table globals builder (.receiving heap caller stack (.error error)) none (.delivering heap stack (.error error))
+      StepWith table globals builder (.receiving heap caller stack (.error error))
+        (Executor.receive globals heap caller stack (.error error)).1
+        (Executor.receive globals heap caller stack (.error error)).2
 
 abbrev StepIn (table : CodeTable) (globals : GlobalLookup) := StepWith table globals .missing
 
