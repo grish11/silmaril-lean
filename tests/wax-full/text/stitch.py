@@ -89,6 +89,8 @@ FIXTURES = {
     "stack_samevalues.wax": ["a"],
     "stack_nested_owner.wax": ["a", "b"],
     "stack_eqtype_consume.wax": ["a"],
+    "replay_globals.wax": ["p"],
+    "replay_globals_inferred.wax": ["p"],
 }
 
 # fixture -> why the candidate's unresolved Wax WAT may differ from the reference's

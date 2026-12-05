@@ -797,10 +797,15 @@ The full compiler does the same for module-level and statement-level conditional
   - `stack_samevalues`: same-type stack values of different heights;
   - `stack_nested_owner`: nested guards owned by different runs.
 
-  Not replayed: during replay, the runs other than the scope's see the scope's globals
-  (the running list at the function), not globals recomputed for their own selection;
-  field-level scopes do recompute them (`ownerGlobals`). This is the remaining gap the
-  planned diagnostic names. Fixtures are the evidence; no general theorem is claimed.
+  **Rolling globals in replay.** Each replayed run other than the scope's sees **its own
+  selection's globals**: its imports, then the globals defined so far on the branches it
+  takes (`ownerGlobalsOf`, as field-level scopes compute them). It does not see the
+  scope's list. Against `wax` v0.3.0, `cond/owner/replay_globals` (`g: i64` under `p`,
+  `i32` otherwise, read in a statement `#[else]` owned by the `not p` run) and
+  `replay_globals_inferred` (`g` inferred `i32`/`f64`) were unsupported before and are
+  accepted with upstream's tokens in order, compared per assignment. Fixtures are the
+  evidence; no general theorem is claimed. The planned undecided diagnostic still names
+  owner-specific rolling globals; replay now covers the cases above.
 
   **Replay covers function bodies only.** A statement-level conditional cannot reach a
   global initializer from Wax source in either compiler. A bare `#[if]` there does not
