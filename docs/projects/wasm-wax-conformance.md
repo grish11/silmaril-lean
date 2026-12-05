@@ -295,15 +295,15 @@ Every family has accepted and rejected cases. The rejected cases are ordinary in
 | lexical | Lexical structure | 10 | 11 | 0 | 21 |
 | literals | Literals | 15 | 16 | 0 | 22 |
 | locals-globals | Locals and globals | 10 | 12 | 1 | 30 |
-| memory-data | Memories and data segments | 12 | 9 | 1 | 28 |
+| memory-data | Memories and data segments | 13 | 10 | 1 | 35 |
 | operators | Operators and conversions | 13 | 13 | 0 | 40 |
-| simd | SIMD (v128) | 11 | 10 | 0 | 31 |
+| simd | SIMD (v128) | 13 | 10 | 1 | 34 |
 | stack-switching | Stack switching | 9 | 11 | 0 | 18 |
 | strings | String and character literals | 12 | 12 | 0 | 17 |
 | tables-elem | Tables and element segments | 12 | 8 | 0 | 26 |
-| threads-wide | Threads, atomics and wide arithmetic | 7 | 11 | 0 | 17 |
+| threads-wide | Threads, atomics and wide arithmetic | 7 | 12 | 0 | 18 |
 | utf8 | UTF-8 source text | 6 | 19 | 0 | 18 |
-| **total** | | **196** | **212** | **2** | |
+| **total** | | **199** | **214** | **3** | |
 
 Declared limits and recorded reference crashes:
 
@@ -347,6 +347,7 @@ Declared limits and recorded reference crashes:
 | `memory-data/numeric_run_leading.wax` | wat | the reference prints a passive segment starting with a numeric run as `(data $words (i32 1 2 3) ...)`, which wasm-tools 1.262 parses as an active segment's folded offset expression and rejects (unknown operator) |
 | `memory-data/crash_drop_block_segment.wax` | crash | intended accept: data.drop of a segment declared in a memory block: the reference fails an assertion (exit 125) on a valid program; a candidate should accept it, so this is an expected candidate disagreement. |
 | `simd/data_v128.wax` | wat | the reference always emits a data count section when the module has data segments, while wasm-tools 1.262 emits it only when memory.init or data.drop needs it, so the module parsed from the printed WAT lacks that section |
+| `simd/crash_laneselect_float.wax` | crash | intended reject: relaxed_laneselect has no f32x4/f64x2 instruction: the reference types the call, then fails an encoder assertion (exit 125). A candidate should reject it when typing. |
 | `stack-switching/resume_throw.wax` | wat | the reference numbers the implicit function types of functions before those of tags, while wasm-tools numbers inline type uses in text order; the printed WAT declares a tag before the functions, so the parsed type section is permuted |
 | `stack-switching/switch.wax` | wat | the reference numbers the implicit function types of functions before those of tags, while wasm-tools numbers inline type uses in text order; the printed WAT declares a tag before the functions, so the parsed type section is permuted |
 | `strings/default_type.wax` | wat_self | --desugar expands a (@char ...) operand to a bare `i32.const N` inside a folded instruction; the reference WAT parser rejects its own output (wasm-tools 1.262 tolerates it, so wat passes) |

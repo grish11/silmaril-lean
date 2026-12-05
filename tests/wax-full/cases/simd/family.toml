@@ -137,3 +137,23 @@ expect = "reject"
 error = "Expected struct."
 covers = ["lanewise-arith"]
 note = "mul_i8x16 does not exist (Wasm has no i8x16.mul); the method falls back to a field access and is rejected."
+
+[[case]]
+file = "all_ops.wax"
+expect = "accept"
+covers = ["all-vector-ops", "lanewise-arith", "relaxed-simd", "extract-lane", "replace-lane", "shuffle"]
+note = "One function per vector-op method that exists (232, generated from Elab.Simd.Kind.all by tests/wax-full/simd/GenOps.lean), each with the largest valid lane index, so every op's name, signature, opcode and immediate is compared."
+
+[[case]]
+file = "const_edges.wax"
+expect = "accept"
+covers = ["v128-const", "lane-literal-spellings", "shuffle"]
+note = "v128 constants at both ends of each integer lane range, hex and `_` lanes, inf/-nan/nan:0x4 float lanes; hex lane indices for extract_lane and shuffle; literal operands settled by the op; chained ops and a constant receiver."
+
+[[case]]
+file = "crash_laneselect_float.wax"
+expect = "crash"
+intended = "reject"
+error = 'wasm_output.ml", line 1206'
+covers = ["relaxed-simd", "reference-crash"]
+note = "relaxed_laneselect has no f32x4/f64x2 instruction: the reference types the call, then fails an encoder assertion (exit 125). A candidate should reject it when typing."
