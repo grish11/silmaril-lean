@@ -86,12 +86,17 @@ private theorem orPartial_true_mem (xs : List Partial) (h : .known true ∈ xs) 
         · exact ih h
       | true => simp [orPartial]
 
-partial def evalPartial (ρ : Config) : Cond → Partial
+mutual
+
+/-- A condition's value when `ρ` fixes it, `.unknown` otherwise. Structural over the
+condition (`evalPartialList` is `cs.map (evalPartial ρ)`); `Conditions.Thms` proves it
+sound against every lookup-preserving extension of `ρ`. -/
+def evalPartial (ρ : Config) : Cond → Partial
   | .var v => match ρ.lookup v.desc with
     | some (.bool b) => .known b
     | _ => .unknown
-  | .and cs => andPartial (cs.map (evalPartial ρ))
-  | .or cs => orPartial (cs.map (evalPartial ρ))
+  | .and cs => andPartial (evalPartialList ρ cs)
+  | .or cs => orPartial (evalPartialList ρ cs)
   | .not c => match evalPartial ρ c with
     | .known b => .known (!b)
     | .unknown => .unknown
@@ -118,6 +123,13 @@ partial def evalPartial (ρ : Config) : Cond → Partial
       match evalPartial ρ a, evalPartial ρ b with
       | .known x, .known y => .known (cmpBool op x y)
       | _, _ => .unknown
+
+/-- `cs.map (evalPartial ρ)`. -/
+def evalPartialList (ρ : Config) : List Cond → List Partial
+  | [] => []
+  | c :: cs => evalPartial ρ c :: evalPartialList ρ cs
+
+end
 
 def firstRegion (i : VarInfo) : Region := (regions i).head!
 

@@ -1,9 +1,11 @@
 module
 
 public import Silmaril.Wasm.Wax.Full.Conditions.Defs
+public import Silmaril.Wasm.Wax.Full.Conditions.Bounded
 import Silmaril.Proofs.Wasm.Wax.Full.Conditions
 import Silmaril.Proofs.Wasm.Wax.Full.Conditions.Outcomes
 import Silmaril.Proofs.Wasm.Wax.Full.Conditions.Complete
+import Silmaril.Proofs.Wasm.Wax.Full.Conditions.Partial
 
 public section
 
@@ -165,5 +167,48 @@ theorem configurations_complete {conds : List Cond} {vs : Vars} {cap budget : Na
 theorem eval_congr (vs : Vars) (ρ ρ' : Config) (c : Cond)
     (h : ∀ x ∈ condVars c, ρ.lookup x = ρ'.lookup x) : eval vs ρ c = eval vs ρ' c :=
   Proofs.Wasm.Wax.Full.Conditions.Complete.eval_congr vs ρ ρ' c h
+
+/-! # Partial evaluation (`Conditions.Bounded`)
+
+`evalPartial ρ c` is the value `ρ` fixes for `c`, or `.unknown`; the pruned search
+represents a subtree by it.
+
+* `evalPartial_sound`: a known value is `eval`'s value in every lookup-preserving extension
+  of `ρ` (`Config.Extends`). No hypothesis on the variables or the condition is needed:
+  `evalPartial` answers only from a binding of the kind the atom reads (`.bool` for a
+  variable, `.version` for a version comparison, `.string` for `=`/`!=` with a string),
+  or from literals, and otherwise says `.unknown`; an extension keeps those bindings.
+  `fixedOutcomes_sound` lifts this to an outcome vector.
+* `evalPartial_complete` and `fixedOutcomes_decode`: on a numbered combination, which
+  binds every scanned variable to a region of its kind, `evalPartial` is known on every
+  well-formed condition, equal to `eval`; so every scanned outcome is fixed. This is
+  where the scanned-variable hypotheses (`WellFormed`, from `scan`) are used: a variable
+  bound at another kind, or a comparison `scan` rejects (an ordered string comparison,
+  an ordered comparison of sub-conditions), would be `.unknown` or differ.
+
+These are ingredients for the pruned search's exactness, not that exactness: nothing
+here is about `prunedConfigurations` itself, its budget, or its order, and nothing is
+about upstream's runs or truncation. -/
+
+/-- A known partial value holds in every lookup-preserving extension. -/
+theorem evalPartial_sound (vs : Vars) {ρ ρ' : Config} (hx : ρ.Extends ρ') {c : Cond} {b : Bool}
+    (h : evalPartial ρ c = .known b) : eval vs ρ' c = b :=
+  Proofs.Wasm.Wax.Full.Conditions.PartialEval.sound vs hx c b h
+
+/-- Fixed outcomes hold in every lookup-preserving extension. -/
+theorem fixedOutcomes_sound (vs : Vars) {ρ ρ' : Config} (hx : ρ.Extends ρ') (conds : List Cond)
+    (v : List Bool) (h : fixedOutcomes conds ρ = some v) : outcomes vs conds ρ' = v :=
+  Proofs.Wasm.Wax.Full.Conditions.PartialEval.fixedOutcomes_sound vs hx conds v h
+
+/-- On a numbered combination, `evalPartial` is known on every well-formed condition. -/
+theorem evalPartial_complete (vs : Vars) (k : Nat) {c : Cond} (hc : WellFormed vs c) :
+    evalPartial (decode vs k) c = .known (eval vs (decode vs k) c) :=
+  Proofs.Wasm.Wax.Full.Conditions.PartialEval.complete_decode vs k hc
+
+/-- On a numbered combination, every scanned condition's outcome is fixed. -/
+theorem fixedOutcomes_decode {conds : List Cond} {vs : Vars}
+    (hscan : conds.foldlM scan [] = .ok vs) (k : Nat) :
+    fixedOutcomes conds (decode vs k) = some (outcomes vs conds (decode vs k)) :=
+  Proofs.Wasm.Wax.Full.Conditions.PartialEval.fixedOutcomes_decode hscan k
 
 end Silmaril.Wasm.Wax.Full.Conditions
