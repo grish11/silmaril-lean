@@ -12,6 +12,11 @@ module. `Infinity` is declared with its source identity but has no
 interpretation, so a call to it is a missing-primitive diagnostic. Decimal
 literals lower to the attested `/` applied to two natural numerals, following
 *Specifying Systems* §16.1.11.
+
+The Naturals and Integers identities of `+`, binary `-`, `*`, `<`, `>`,
+`\leq`, `\geq` and `-.` take the ordered-field operations on every real
+(Figs. 18.6–18.7). `Nat`, `Int`, `^`, `%`, `\div` and `..` keep their integer
+contracts.
 -/
 
 namespace Silmaril.Logic.Temporal.TLA.DataElab.RealSource
@@ -27,11 +32,13 @@ def realsId : ModuleId := "tlaplus/" ++ IntegerSource.revision ++ "/real-signatu
 
 inductive RealPrimitive where
   | reals | div
+  | add | sub | mul | neg | le | lt | ge | gt
   deriving DecidableEq, Repr
 
 def RealPrimitive.arity : RealPrimitive → Nat
   | .reals => 0
-  | .div => 2
+  | .neg => 1
+  | .div | .add | .sub | .mul | .le | .lt | .ge | .gt => 2
 
 /-- Reals members in original source unit order, with arity and admitted interpretation. -/
 def members : List (Name × Nat × Option RealPrimitive) :=
@@ -50,12 +57,25 @@ def Operator.arity : Operator → Nat
   | .inl op => op.arity
   | .inr op => op.arity
 
+/-- Route the attested Naturals and Integers ordered-field operators to their
+real interpretations. Every other integer primitive is unchanged. -/
+def lift : NumericPrimitive → Operator
+  | .add => .inr .add
+  | .sub => .inr .sub
+  | .mul => .inr .mul
+  | .intNeg => .inr .neg
+  | .le => .inr .le
+  | .lt => .inr .lt
+  | .ge => .inr .ge
+  | .gt => .inr .gt
+  | op => .inl op
+
 def operatorAt : BindingId → Option Operator
   | id@(.declared ⟨moduleId, [.member index]⟩) =>
     if moduleId = realsId then do
       let (_, _, op) ← members[index]?
       return .inr (← op)
-    else (IntegerSource.operatorAt id).map .inl
+    else (IntegerSource.operatorAt id).map lift
   | _ => none
 
 def signature : ExternalSignature := fun id => (operatorAt id).map Operator.arity
@@ -105,6 +125,27 @@ public def lowerState (registry : CheckedRegistry) (maxDepth : Nat) (id : Bindin
     rintro _ _ a b rfl hb
     exact Value.div_real policy a b hb
 
+/-- A binary operation with an equation on every pair of reals. -/
+@[expose] public def realBinary (run : Value.{u} → Value.{u} → Value.{u})
+    (law : ℝ → ℝ → Value.{u}) (sound : ∀ a b, run (Value.real a) (Value.real b) = law a b) :
+    Primitive Value.{u} 2 where
+  apply
+    | [a, b] => run a b
+    | _ => Value.set SetData.empty
+  spec args result := ∀ a b : ℝ, args = [Value.real a, Value.real b] → result = law a b
+  sound := by
+    rintro _ _ a b rfl
+    exact sound a b
+
+@[expose] public noncomputable def realNegation (policy : Unspecified.{u}) : Primitive Value.{u} 1 where
+  apply
+    | [a] => Value.realNeg policy a
+    | _ => Value.set SetData.empty
+  spec args result := ∀ a : ℝ, args = [Value.real a] → result = Value.real (-a)
+  sound := by
+    rintro _ _ a rfl
+    exact Value.realNeg_real policy a
+
 @[expose] public def constantPrimitive (value : Value.{u}) : Primitive Value.{u} 0 where
   apply := fun _ => value
   spec := fun _ result => result = value
@@ -114,6 +155,21 @@ public def lowerState (registry : CheckedRegistry) (maxDepth : Nat) (id : Bindin
     (op : RealPrimitive) → Primitive Value.{u} op.arity
   | .reals => constantPrimitive (Value.set SetData.reals)
   | .div => realDivision policy.numeric
+  | .add => realBinary (Value.realAdd policy.numeric) (fun a b => Value.real (a + b))
+      (Value.realAdd_real policy.numeric)
+  | .sub => realBinary (Value.realSub policy.numeric) (fun a b => Value.real (a - b))
+      (Value.realSub_real policy.numeric)
+  | .mul => realBinary (Value.realMul policy.numeric) (fun a b => Value.real (a * b))
+      (Value.realMul_real policy.numeric)
+  | .neg => realNegation policy.numeric
+  | .le => realBinary (Value.realLe policy.numeric) (fun a b => Value.ofProp (a ≤ b))
+      (Value.realLe_real policy.numeric)
+  | .ge => realBinary (fun x y => Value.realLe policy.numeric y x) (fun a b => Value.ofProp (b ≤ a))
+      (fun a b => Value.realLe_real policy.numeric b a)
+  | .lt => realBinary (Value.realLt policy.numeric) (fun a b => Value.ofProp (a < b))
+      (Value.realLt_real policy.numeric)
+  | .gt => realBinary (fun x y => Value.realLt policy.numeric y x) (fun a b => Value.ofProp (b < a))
+      (fun a b => Value.realLt_real policy.numeric b a)
 
 @[expose] public noncomputable def interpretOperator (policy : Policy.{u}) (arity : Nat) :
     (op : Option Operator) → op.map Operator.arity = some arity → Primitive Value.{u} arity

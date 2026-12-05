@@ -87,4 +87,88 @@ theorem value_zeros (whole k : Nat) : Decimal.value whole (List.replicate k '0')
   | zero => simp [Decimal.value, Decimal.numerator, Decimal.denominator, Decimal.digitsValue]
   | succ k ih => rw [List.replicate_succ', value_append_zero, ih]
 
+/-! ## Ordered-field operations -/
+
+theorem asReal_eq_none_of_asInt {x : Value.{u}} (h : x.asReal = none) : x.asInt = none := by
+  cases hx : x.asInt with
+  | none => rfl
+  | some n =>
+    rw [← (decode_eq_some Value.integer_injective).mp hx, decode_real_integer] at h
+    cases h
+
+/-- Exactly one of: both operands are tagged integers, or some operand is not a
+real (and hence not an integer). -/
+theorem operands_cases {x y : Value.{u}}
+    (h : ∀ a b, x.asReal = some a → y.asReal = some b → x.asInt.isSome ∧ y.asInt.isSome) :
+    (∃ m n : ℤ, x = Value.integer m ∧ y = Value.integer n) ∨
+      (x.asReal = none ∧ x.asInt = none) ∨ (y.asReal = none ∧ y.asInt = none) := by
+  cases hx : x.asReal with
+  | none => exact .inr (.inl ⟨rfl, asReal_eq_none_of_asInt hx⟩)
+  | some a =>
+    cases hy : y.asReal with
+    | none => exact .inr (.inr ⟨rfl, asReal_eq_none_of_asInt hy⟩)
+    | some b =>
+      obtain ⟨hxi, hyi⟩ := h a b hx hy
+      obtain ⟨m, hm⟩ := Option.isSome_iff_exists.mp hxi
+      obtain ⟨n, hn⟩ := Option.isSome_iff_exists.mp hyi
+      exact .inl ⟨m, n, ((decode_eq_some Value.integer_injective).mp hm).symm,
+        ((decode_eq_some Value.integer_injective).mp hn).symm⟩
+
+theorem asReal_real (r : ℝ) : (Value.real.{u} r).asReal = some r :=
+  (decode_eq_some real_injective).mpr rfl
+
+theorem realLt_real (policy : Unspecified.{u}) (a b : ℝ) :
+    Value.realLt policy (Value.real a) (Value.real b) = Value.ofProp (a < b) := by
+  simp only [Value.realLt, Value.realLe, asReal_real, Value.isTrue_ofProp, ne_eq,
+    real_injective.eq_iff, lt_iff_le_and_ne]
+
+variable (policy : Unspecified.{u})
+
+section
+variable {x y : Value.{u}}
+  (h : ∀ a b, x.asReal = some a → y.asReal = some b → x.asInt.isSome ∧ y.asInt.isSome)
+include h
+
+theorem realAdd_eq_add : Value.realAdd policy x y = Value.add policy x y := by
+  rcases operands_cases h with ⟨m, n, rfl, rfl⟩ | ⟨hx, hx'⟩ | ⟨hy, hy'⟩
+  · simp [Value.realAdd, decode_real_integer, ← Int.cast_add, real_intCast]
+  · simp [Value.realAdd, Value.add, hx, hx']
+  · simp [Value.realAdd, Value.add, hy, hy']
+
+theorem realSub_eq_sub : Value.realSub policy x y = Value.sub policy x y := by
+  rcases operands_cases h with ⟨m, n, rfl, rfl⟩ | ⟨hx, hx'⟩ | ⟨hy, hy'⟩
+  · simp [Value.realSub, decode_real_integer, ← Int.cast_sub, real_intCast]
+  · simp [Value.realSub, Value.sub, hx, hx']
+  · simp [Value.realSub, Value.sub, hy, hy']
+
+theorem realMul_eq_mul : Value.realMul policy x y = Value.mul policy x y := by
+  rcases operands_cases h with ⟨m, n, rfl, rfl⟩ | ⟨hx, hx'⟩ | ⟨hy, hy'⟩
+  · simp [Value.realMul, decode_real_integer, ← Int.cast_mul, real_intCast]
+  · simp [Value.realMul, Value.mul, hx, hx']
+  · simp [Value.realMul, Value.mul, hy, hy']
+
+theorem realLe_eq_le : Value.realLe policy x y = Value.le policy x y := by
+  rcases operands_cases h with ⟨m, n, rfl, rfl⟩ | ⟨hx, hx'⟩ | ⟨hy, hy'⟩
+  · simp [Value.realLe, Value.le, decode_real_integer]
+  · simp [Value.realLe, Value.le, hx, hx']
+  · simp [Value.realLe, Value.le, hy, hy']
+
+theorem realLt_eq_lt : Value.realLt policy x y = Value.lt policy x y := by
+  rw [Value.realLt, Value.lt, realLe_eq_le policy h]
+
+end
+
+theorem realNeg_eq_intNeg {x : Value.{u}} (h : ∀ a, x.asReal = some a → x.asInt.isSome) :
+    Value.realNeg policy x = Value.intNeg policy x := by
+  cases hx : x.asReal with
+  | none => simp [Value.realNeg, Value.intNeg, hx, asReal_eq_none_of_asInt hx]
+  | some a =>
+    obtain ⟨n, hn⟩ := Option.isSome_iff_exists.mp (h a hx)
+    obtain rfl := ((decode_eq_some Value.integer_injective).mp hn).symm
+    simp [Value.realNeg, decode_real_integer, ← Int.cast_neg, real_intCast]
+
+theorem realLe_self (x : Value.{u}) : Value.realLe policy x x = Value.boolean true := by
+  classical
+  cases h : x.asReal <;> simp [Value.realLe, h, Value.ofProp]
+
 end Silmaril.Logic.Temporal.TLA.Data.Tagged.RealProofs
