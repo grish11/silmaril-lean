@@ -216,6 +216,13 @@ To make the proofs possible, `checkCovered` is split into `checkTypes`, `checkDe
 `Validate/MetadataJoin`; nothing depends on them):
 - `Task.typeDefsWf`: type definitions passing their checks imply `Wf`. Assuming it,
   `checkTypes_eq_of_typeDefsWf` shows the run-time `checkWf` never rejects.
+  - Three of the four fields are now proved (`typeDefs_wf_parts`): every type has a
+    canonical class, supertypes are declared earlier, and supertypes have the same kind.
+  - The remaining field is `Task.canonCoherent`: equivalent types have the same kind and
+    equivalent supertypes. `typeDefsWf_of_canonCoherent` reduces `Task.typeDefsWf` to it.
+  - To make these proofs possible, `checkTypeDefs` and `canonTable` are now structurally
+    recursive (`checkGroups`/`checkMembers`/`checkTypeDef`, `canonStep`). They make the
+    same checks in the same order, and every fixture keeps its verdict.
 - `Task.metadataReadback`: the writer's bytes of an output with accepted metadata decode
   to `Norm.code` of its metadata. This is the byte-offset step.
 

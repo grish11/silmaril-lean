@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Wasm.Wax.Full.Compile.Validate.Obligations.Defs
 import Silmaril.Proofs.Wasm.Wax.Full.Compile.Validate.SubLaws
+import Silmaril.Proofs.Wasm.Wax.Full.Compile.Validate.TypeWf
 
 public section
 
@@ -23,5 +24,20 @@ theorem checkTypes_eq_of_typeDefsWf (T : Task.typeDefsWf) (gs : List BRecType) :
     have hw := (_root_.Silmaril.Proofs.Wasm.Wax.Full.Compile.Validate.TypeEnv.checkWf_iff).mpr
       (T gs h)
     simp [hw, bind, Except.bind, pure, Except.pure]
+
+/-- **Proved fields of `Wf`.** Accepted type definitions give every type a canonical
+class, declare supertypes earlier, and give supertypes the same kind. -/
+theorem typeDefs_wf_parts {gs : List BRecType} (h : checkTypeDefs (gs.map eraseRec) = .ok ()) :
+    (TypeEnv.ofGroups gs).canon.size = (TypeEnv.ofGroups gs).types.size ∧
+    (∀ x s, (TypeEnv.ofGroups gs).sup? x = some s → s < x) ∧
+    (∀ x s, (TypeEnv.ofGroups gs).sup? x = some s →
+      (TypeEnv.ofGroups gs).kindOf s = (TypeEnv.ofGroups gs).kindOf x) :=
+  Proofs.Wasm.Wax.Full.Compile.Validate.typeDefs_wf_parts h
+
+/-- `Task.typeDefsWf` reduces to the coherence of the canonical classes. -/
+theorem typeDefsWf_of_canonCoherent (T : Task.canonCoherent) : Task.typeDefsWf := by
+  intro gs h
+  obtain ⟨h₁, h₂, h₃⟩ := typeDefs_wf_parts h
+  exact ⟨h₁, h₂, h₃, T gs h⟩
 
 end Silmaril.Wasm.Wax.Full.Validate
