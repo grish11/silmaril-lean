@@ -180,6 +180,16 @@ whereas the formula would give `⟦E₀⟧*`.
   follows by applying `pomsetFp_par` repeatedly; I have not stated it as a single
   Lean theorem. Components must be nonempty, as in Prop. 3.6.
 
+## The value in `τ(x̄)` (Prop. 3.15(3)/(4))
+
+`lastBufWrite Λ x` is the value of the last buffer write `x̄ := v` in `Λ`. If
+`τ(x̄) = w_{n+1}` for `(σ, τ) ∈ ⟦P⟧_Λ`, then `FP.buf_last` gives
+`lastBufWrite Λ x = some w`, or `lastBufWrite Λ x = none` and `σ(x̄) = w_{m+1}`. When
+`P` has no buffer write to `x`, the first case cannot occur
+(`lastBufWrite_eq_none`). This is (4) for a positive count, and (3)'s value
+statement. The paper's bound `n ≥ b` follows from the characteristic and is still
+open.
+
 ## `n`-ary forms
 
 * **Prop. 3.6.** `FPR.seq_blocks` / `pomsetFp_blocks` take blocks `(Tᵢ, Λᵢ, Eᵢ)`.
@@ -241,7 +251,8 @@ Status: **done** (checked, no `sorry`), **next**, **open**.
 | F13d | Prop. 3.8: footprints decompose along parallel splits | `FPR.par_split`, `pomsetFp_par`, `pomsetFp_par_par`, `Slot.parLeftProj`/`parRightProj`, `PomsetFootprintExamples.skip_par_skip` | done |
 | F14a | Cor. 3.16: `τ↾Loc = β(Λ↾A_w)` for every footstep (no `Γ` hypothesis needed); the `Par` premise `τ₁ ⇑ τ₂` is derivable | `globalWrites`, `FP.final_glob`, `FP.final_eq_lookup`, `FP.compat_final`, `FP.par_of_zeta`, `globalWrites_parProj` | done |
 | F14b | Prop. 3.11 (buffer counts, no truncated subtraction); Prop. 3.15(3) buffer domain; `x̄ ∈ dom τ → x̄ ∈ dom σ` | `bufWriteCount`, `writeCount`, `FP.buf_count`, `FP.buf_dom`, `FP.buf_sub`, `FPR.buf_count`, `FPR.buf_dom`, `FPR.buf_sub`, `PomsetFootprintExamples.flush_counts` | done |
-| F14 | Characteristic and differential; Prop. 3.10, Cor. 3.12, Lemma 3.13, Cor. 3.14, Prop. 3.15 (remaining items) | — | open |
+| F14c | Prop. 3.15(3)/(4), value part: the value in `τ(x̄)` | `Act.bufWriteVal`, `Slot.bufWriteVal`, `lastBufWrite`, `FP.buf_last`, `FPR.buf_last`, `lastBufWrite_eq_none`, `flush_lastBuf` | done |
+| F14 | Characteristic and differential; Prop. 3.10, Cor. 3.12, Lemma 3.13, Cor. 3.14, Prop. 3.15 (1), (2) and the `n ≥ b` bounds | — | open |
 
 ## Notes and potential corrections
 
