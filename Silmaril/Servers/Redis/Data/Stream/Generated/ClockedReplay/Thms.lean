@@ -104,4 +104,13 @@ theorem clockInsensitive_step (store : Store) (tc : UInt64 × Generated.Command)
     Generated.timedStep store tc = Generated.timedStep store (eraseTime tc) :=
   Proofs.Servers.Redis.Data.Stream.Generated.ClockedReplay.clockInsensitive_step store tc h
 
+/-- If every command in a trace is clock-insensitive, then erasing all timestamps
+produces the same replay responses and the same final store. This lifts the per-step
+`clockInsensitive_step` to full traces by induction. -/
+theorem clockInsensitive_trace (store : Store) (trace : SnapshotTrace)
+    (h : ∀ tc ∈ trace, isClockInsensitive tc.2 = true) :
+    replayResponses store trace = replayResponses store (trace.map eraseTime) ∧
+    (replayTrace store trace).2 = (replayTrace store (trace.map eraseTime)).2 :=
+  Proofs.Servers.Redis.Data.Stream.Generated.ClockedReplay.clockInsensitive_trace store trace h
+
 end Silmaril.Servers.Redis.Data.Stream.Generated.ClockedReplay

@@ -209,4 +209,38 @@ theorem clockInsensitive_step (store : Store) (tc : UInt64 × Generated.Command)
     | milliseconds ms => rfl
   | explicit cmd => rfl
 
+/-- Auxiliary: `runSchedule timedStep` over a schedule and its time-erased counterpart
+produce the same responses and final store when every command is clock-insensitive. -/
+private theorem runSchedule_eraseTime_aux :
+    ∀ (n : Nat) (store : Store) (trace : SnapshotTrace)
+      (_ : ∀ tc ∈ trace, isClockInsensitive tc.2 = true),
+    let sched := SnapshotTrace.schedule.go n trace
+    let esched := SnapshotTrace.schedule.go n (trace.map eraseTime)
+    (Silmaril.Servers.Redis.runSchedule Generated.timedStep store sched).1.map
+        Silmaril.Servers.State.Op.resp =
+      (Silmaril.Servers.Redis.runSchedule Generated.timedStep store esched).1.map
+        Silmaril.Servers.State.Op.resp ∧
+    (Silmaril.Servers.Redis.runSchedule Generated.timedStep store sched).2 =
+      (Silmaril.Servers.Redis.runSchedule Generated.timedStep store esched).2
+  | _, _, [], _ => ⟨rfl, rfl⟩
+  | n, store, tc :: rest, h => by
+    have htc : isClockInsensitive tc.2 = true := h tc (.head rest)
+    have hrest : ∀ tc' ∈ rest, isClockInsensitive tc'.2 = true :=
+      fun tc' hmem => h tc' (.tail tc hmem)
+    simp only [SnapshotTrace.schedule.go, List.map_cons,
+      Silmaril.Servers.Redis.runSchedule, List.map_cons]
+    rw [clockInsensitive_step store tc htc]
+    have ih := runSchedule_eraseTime_aux (n + 1)
+      (Generated.timedStep store (eraseTime tc)).2 rest hrest
+    exact ⟨congrArg _ ih.1, ih.2⟩
+
+/-- If every command in a trace is clock-insensitive, then erasing all timestamps
+produces the same replay responses and the same final store. The proof proceeds by
+induction over the trace, applying `clockInsensitive_step` at each position. -/
+theorem clockInsensitive_trace (store : Store) (trace : SnapshotTrace)
+    (h : ∀ tc ∈ trace, isClockInsensitive tc.2 = true) :
+    replayResponses store trace = replayResponses store (trace.map eraseTime) ∧
+    (replayTrace store trace).2 = (replayTrace store (trace.map eraseTime)).2 :=
+  runSchedule_eraseTime_aux 0 store trace h
+
 end Silmaril.Proofs.Servers.Redis.Data.Stream.Generated.ClockedReplay
