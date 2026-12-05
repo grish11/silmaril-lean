@@ -320,6 +320,36 @@ memory (table) before segment for `init`. -/
   | .ok [.localGet (.id "q"), .load (.id "m64") ⟨18446744073709551615, 8⟩ .i64] => true
   | _ => false
 
+/-! ## Table element types
+
+A declared reference type written in two places (different source spans) is the same
+type. Subtyping between distinct heap types is the gc lane's (`Env.refSub`): without it
+the lane reports it, with it the lane defers to it. -/
+
+def sAt (k : Nat) : RefType := ⟨true, .type_ ⟨"s", ⟨k, k + 1⟩⟩⟩
+
+def elabWith (env : Memory.Env) (params : List (String × ValType)) (body : Instr Loc) : Bool :=
+  match Elab.run {} (do
+      for (n, t) in params do bindLocal n (← fresh (.valtype ⟨t, none⟩)) l
+      Memory.elab? env elabInstr body) with
+  | .ok (some _, _) => true
+  | _ => false
+
+def tenv (sub : Option (RefType → RefType → Bool) := none) : Memory.Env :=
+  { tables := [("ts", .i32, sAt 10), ("tf", .i32, ⟨false, .func⟩), ("tn", .i32, ⟨true, .noFunc⟩)],
+    elems := [("es", sAt 20)], refSub := sub }
+
+#guard elabWith (tenv) [("r", .ref (sAt 30))] (call "ts" "fill" [int "0", get "r", int "1"])
+#guard elabWith (tenv) [] (call "ts" "init" [get "es", int "0", int "0", int "0"])
+-- `&?nofunc` into `&func`'s table: nullable into non-nullable is rejected outright...
+#guard !elabWith (tenv) [] (call "tf" "copy" [get "tn", int "0", int "0", int "0"])
+-- ...and `&?nofunc` into `&?func` needs the gc lane's subtyping.
+#guard !elabWith { tenv with tables := tenv.tables ++ [("tg", .i32, ⟨true, .func⟩)] } []
+    (call "tg" "copy" [get "tn", int "0", int "0", int "0"])
+#guard elabWith { tenv (some fun s d => s.typ == .noFunc && d.typ == .func) with
+    tables := tenv.tables ++ [("tg", .i32, ⟨true, .func⟩)] } []
+    (call "tg" "copy" [get "tn", int "0", int "0", int "0"])
+
 /-! ## Rejections
 
 Each body below is also rejected by the reference compiler (`tests/wax-full/memory/reject/`,

@@ -55,9 +55,9 @@ a migration message.
 * The first error aborts (`ElabM`), as in the other lanes; upstream recovers and
   reports all errors, accepting and rejecting the same bodies.
 * Table element compatibility (`check_elem_subtype`, and an element value against a
-  table's reference type) is decided here only when the two reference types are
-  equal or differ only by nullability. Other reference subtyping belongs to the gc
-  lane and is reported, never accepted silently.
+  table's reference type) uses the gc lane's subtyping when `Env.refSub` provides it.
+  Without it, only equal heap types (by name) and nullability widening are decided;
+  other reference subtyping is reported, never accepted silently.
 
 ## Module environment
 
@@ -77,6 +77,10 @@ structure Env where
   tables : List (String × AddrType × RefType) := []
   datas : List String := []
   elems : List (String × RefType) := []
+  /-- Reference subtyping (`val_subtype` on references), when the gc lane provides it
+  (`Elab.GC`'s `TypeTable.refSub`). Without it, this lane decides only equal heap
+  types and nullability widening. -/
+  refSub : Option (RefType → RefType → Bool) := none
   deriving Inhabited
 
 /-! ## Method tables -/
@@ -499,18 +503,27 @@ def minAddr : AddrType → AddrType → AddrType
   | .i64, .i64 => .i64
   | _, _ => .i32
 
-/-- `check_elem_subtype` and an element value's check, on the part of reference
-subtyping this lane decides: equal heap types, nullability widening. -/
-def refSub (loc : Loc) (src dst : RefType) : ElabM Unit := do
-  if src.typ == dst.typ && (dst.nullable || !src.nullable) then return
-  if src.typ == dst.typ then fail loc "a nullable reference where a non-nullable one is required"
+/-- Heap types compared by name: a type index's source location does not count. -/
+def sameHeap : HeapType → HeapType → Bool
+  | .type_ a, .type_ b | .exact a, .exact b => a.desc == b.desc
+  | a, b => a == b
+
+/-- `check_elem_subtype` and an element value's check. With the gc lane's subtyping
+(`Env.refSub`) it is decided there; otherwise only equal heap types and nullability
+widening are decided, and anything else is reported as the gc lane's. -/
+def refSub (env : Env) (loc : Loc) (src dst : RefType) : ElabM Unit := do
+  if let some sub := env.refSub then
+    unless sub src dst do fail loc "the reference type is not a subtype of the table's element type"
+    return
+  if sameHeap src.typ dst.typ && (dst.nullable || !src.nullable) then return
+  if sameHeap src.typ dst.typ then fail loc "a nullable reference where a non-nullable one is required"
   fail loc "reference subtyping between distinct heap types is not elaborated yet (gc lane)"
 
 /-- A table element operand: settle it at the table's reference type. -/
-def checkElem (v : TypedInstr) (rt : RefType) : ElabM Unit := do
+def checkElem (env : Env) (v : TypedInstr) (rt : RefType) : ElabM Unit := do
   let c ← one v
   match ← getT c with
-  | .valtype ⟨.ref r, _⟩ => refSub v.info.loc r rt
+  | .valtype ⟨.ref r, _⟩ => refSub env v.info.loc r rt
   | _ => check v.info.loc c ⟨.ref rt, none⟩
 
 /-- A 4-argument `copy`/`init` whose first argument names a memory, table or
@@ -566,11 +579,11 @@ def elabTableMgmt (env : Env) (recur : Instr Loc → ElabM TypedInstr) (i f : In
   | "size", [] => return call [] #[← fresh (.valtype addr)]
   | "grow", [v, n] => do
     let v' ← recur v; let n' ← recur n
-    checkElem v' rt; checkAt n' addr
+    checkElem env v' rt; checkAt n' addr
     return call [v', n'] #[← fresh (.valtype addr)]
   | "fill", [d, v, n] => do
     let d' ← recur d; let v' ← recur v; let n' ← recur n
-    checkAt d' addr; checkElem v' rt; checkAt n' addr
+    checkAt d' addr; checkElem env v' rt; checkAt n' addr
     return call [d', v', n'] #[]
   | "copy", [d, s, n] => do
     let d' ← recur d; let s' ← recur s; let n' ← recur n
@@ -579,7 +592,7 @@ def elabTableMgmt (env : Env) (recur : Instr Loc → ElabM TypedInstr) (i f : In
   | "copy", args => do
     let some (src, sloc, rest) := namedFirst? args | fail i.info s!"invalid arguments to `{meth.desc}`"
     let some (srcAt, srcRt) ← table? env src | fail i.info s!"invalid arguments to `{meth.desc}`"
-    refSub i.info srcRt rt
+    refSub env i.info srcRt rt
     let rest' ← rest.mapM recur
     if let [d', s', n'] := rest' then
       checkAt d' addr; checkAt s' (addrType srcAt); checkAt n' (addrType (minAddr at_ srcAt))
@@ -587,7 +600,7 @@ def elabTableMgmt (env : Env) (recur : Instr Loc → ElabM TypedInstr) (i f : In
   | "init", args => do
     let some (seg, sloc, rest) := namedFirst? args | fail i.info s!"invalid arguments to `{meth.desc}`"
     let some segRt := env.elems.lookup seg.desc | fail seg.loc s!"unknown element segment `{seg.desc}`"
-    refSub i.info segRt rt
+    refSub env i.info segRt rt
     let rest' ← rest.mapM recur
     if let [d', s', n'] := rest' then
       checkAt d' addr; checkAt s' i32; checkAt n' i32
@@ -639,7 +652,7 @@ def elab? (env : Env) (recur : Instr Loc → ElabM TypedInstr) (i : Instr Loc) :
     let idx' ← recur idx
     checkAt idx' (addrType at_)
     let v' ← recur v
-    checkElem v' rt
+    checkElem env v' rt
     return some (mk i (.arraySet (static x r.info) idx' v') #[])
   | _ => return none
 

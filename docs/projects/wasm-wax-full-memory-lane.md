@@ -106,7 +106,7 @@ The fixture covers:
 
 Every memory, table and segment the fixture uses is at a nonzero index. More tests
 check the symbolic output: the names are kept, and the operand order is destination
-before source. Twenty-six bodies are rejected. `tests/wax-full/memory/reject/` holds
+before source. Twenty-seven bodies are rejected. `tests/wax-full/memory/reject/` holds
 one file per case, and the reference compiler rejects each with the matching
 diagnostic. The cases are:
 - alignments;
@@ -115,6 +115,7 @@ diagnostic. The cases are:
 - positional, unknown, duplicate and non-literal immediates;
 - address, value, cmpxchg and element types;
 - wrong segment and receiver kinds;
+- a nullable table copied into a non-nullable one;
 - arity;
 - a shadowed receiver;
 - a bare narrow load;
@@ -150,8 +151,10 @@ These are not implemented here yet:
 - **Dispatcher wiring** and **`Env` population.** The wiring belongs to the dispatcher's
   owner. `Env` is filled from module fields and imports by the module lane. Until then
   the tests run the lane and its cast hooks under a local dispatcher.
-- **Reference subtyping.** A table element value and `check_elem_subtype` are decided
-  only when the heap types are equal, with nullability widening. Any other reference
+- **Reference subtyping.** A table element value and `check_elem_subtype` use the gc
+  lane's subtyping when the wiring passes it in (`Env.refSub`, e.g. `Elab.GC`'s
+  `TypeTable.refSub`). Without it, only equal heap types (compared by name, not by
+  source location) with nullability widening are decided. Any other reference
   subtyping is reported as the gc lane's, never accepted. Likewise, a struct or array
   literal does not take its type from the table's element type (gc lane).
 - **Stack holes.** `_` as an operand is the locals lane's. The atomic value check
