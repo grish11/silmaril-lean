@@ -81,8 +81,8 @@ Status: **done** (checked, no `sorry`) or **open**.
 | 4 | Laws used implicitly: `∥` comm/assoc/unit; concatenation assoc/unit; congruence | 3 | `parComm`, `parAssoc`, `parEmpty`, `emptyPar`, `parCongr`, `concatAssoc`, `concatEmpty`, `emptyConcat`, `concatCongr` | done |
 | 4a | `;` versus concatenation; `;` assoc/unit/congruence for finite and infinite operands | 3 | `seqOfFinite`, `seqOfInfinite`, `seqAssoc`, `seqEmpty`, `emptySeq`, `seqCongr` | done |
 | 5 | Finite height preserved by compositions | 2, 3 | `FiniteHeight.of_iso/par/concat/seq/induced/omegaSeq` | done |
-| 5a | ω-fold sequential composition (for `I^ω`) and its one-step unfolding | 3 | `omegaConcat`, `omegaSeq`, `omegaSeqUnfold` | done |
-| 6 | Lists as linear pomsets; linearisations `Lin(P)` | 1 | `ofList`, `isLinear_ofList`, `IsLinearization` | done (defs) |
+| 5a | ω-fold sequential composition (for `I^ω`), its one-step unfolding and congruence | 3 | `omegaConcat`, `omegaSeq`, `omegaSeqUnfold`, `omegaSeqCongr` | done |
+| 6 | Lists as linear pomsets; linearisations `Lin(P)` and their laws | 1 | `ofList`, `isLinear_ofList`, `IsLinearization`, `IsLinearization.{finite,of_iso,exists_label,eq_of_ofList,eq_of_single,split_concat,split_seq,concat_append,seq_append}`, `not_isLinearization_of_infinite` | done |
 | 7 | Actions `A_w`, `A_r`, `δ`, `A_b`; Def. 2.2 program order | 2 | `SparcTso.Act`, `Act.IsPo`, `ProgramOrder` | done |
 | 8 | Def. 2.3 TSO-consistency, axioms O, Va, Vb, Vc, L, S, F, J | 2, 7 | `AxO` … `AxJ`, `TsoConsistent`, `TsoConsistentSome` | done |
 | 9 | §2.2 example `(x:=2→x=2) ∥ (x:=3→x=3)` | 8 | `Example22.tso`, `tso_not_extends`, `lin_extends`, `lin_not_tso` | done |
@@ -100,14 +100,15 @@ Status: **done** (checked, no `sorry`) or **open**.
 | 16b | §3.3.1 `while b do c ≡ if b then (c; while b do c) else skip`: holds up to `δ`-identification, fails up to isomorphism alone | 14, 15, 5a | `CmdEquivSkip.while_unfold`, `Cmd.pt_while_kequiv`, `not_cmdEquiv_while_false`, `Pomset.omegaSeqUnfold` | done |
 | 17 | §3.4 buffered states `Σ`, `≈`, footprints of actions, `◁`, `⟦Λ⟧*`, `ζ`, Prop. 3.8 `∥`, Prop. 3.9 ([footprint page](sparc-tso-footprints.md)) | 7 | `BState`, `BEntry`, `Act.footprint`, `seqFp`, `envFp`, `BState.Zeta`, `parFp`, `seqFp_assoc`, `mem_envFp_iff` | done |
 | 18 | Def. 3.4 footprint `⟦P⟧_Λ` (Act/Seq/Par), `Γ(P)` ([footprint page](sparc-tso-footprints.md)) | 6, 17 | `Gamma`, `FP`, `pomsetFp`, `pomsetFp_single` | done |
-| 19 | Props. 3.5, 3.6, 3.10, 3.11, 3.15, Cors. 3.7, 3.12, 3.14, 3.16, Lemma 3.13 (SP shape, decomposition, characteristic, differential, read-off values) ([footprint page](sparc-tso-footprints.md)) | 18 | `SP.of_pomsetFp_nonempty` (Prop. 3.5), `FP.iso_iff` | partial (Prop. 3.5 done) |
-| 20 | TSO executions `Exec(P)`, `Exec(p)`; IRIW, Dekker, Peterson | 15, 18 | — | open |
+| 19 | Props. 3.5, 3.6, 3.10, 3.11, 3.15, Cors. 3.7, 3.12, 3.14, 3.16, Lemma 3.13 (SP shape, decomposition, characteristic, differential, read-off values) ([footprint page](sparc-tso-footprints.md)) | 18 | `SP.of_pomsetFp_nonempty` (Prop. 3.5), `FP.iso_iff`, `pomsetFp_env` (Prop. 3.6, `n = 1`), `FP.final_glob` (Cor. 3.16) | partial (Prop. 3.5, Prop. 3.6 for `n = 1`, Cor. 3.16 done) |
+| 20 | TSO executions `Exec(P)`, `Exec(p)`; IRIW, Dekker, Peterson ([execution page](sparc-tso-executions.md)) | 15, 18 | `zeroFp`, `Lin`, `Exec`, `Cmd.exec`, `Exec.buf_eq_zero`, `ExecutionExamples.dekker_exec` | done (defs, Dekker pomset); IRIW, Peterson blocked on row 19 |
 | 21 | §3.5 fences as a command | 15 | `FCmd`, `FCmd.ofCmd`, `FCmd.pb/pt/ptso`, `FCmd.ofCmd_pt`, `FCmd.pt_fence`, `FCmd.pt_seq_fence_buf`, `FCmd.assign_skip_buffered` | done |
 | 22 | §3.6 phased executions `P_E(σ)` (literal coinductive and sequence readings) over an abstract finite `Exec`; termination axiom; `π₂`; correction: the literal reading admits `ω·2` pomsets without finite height | 3, 5a | `TerminationAxiom`, `Phased.PhasedFrom`, `Phased.PhasedSeq`, `Phased.proj`, `Pomset.flatten`, `Pomset.ofStream`, `phasedFrom_of_phasedSeq`, `phasedFrom_omegaTwo`, `not_finiteHeight_omegaTwo` | done |
-| 22a | §3.6 instantiated with the TSO `Exec` of row 20; Prop. on phased executions (items 1–4); `π₂(E)` satisfies the termination axiom (sequence reading) and the literal-reading counterexample | 20, 22 | — | open |
+| 22a | §3.6 with the TSO `Exec` (sequence reading): items 1–3 of the proposition; `π₂(E)` satisfies the termination axiom | 20, 22 | `PhasedSeq.terminationAxiom/finite_iff_proj/isLinear/finiteHeight/validPhase/single`, `Exec.nonempty`, `tso_terminationAxiom`, `tso_finite_of_proj`, `tso_proj_finite`, `tso_single` | done |
+| 22b | §3.6 item 4 (a finite `E` composes to an execution of `P₁;…;Pₙ`, needs `Exec(P₁);Exec(P₂) ⊆ Exec(P₁;P₂)`); the termination counterexample for the literal reading | 20, 22a | — | open |
 | 23 | `U`; `U(P_TSO p) = P_PO p` up to `Iso`, finite and infinite | 13, 15 | `unbuffer`, `Cmd.unbuffer_pt`, `Cmd.exists_ptso_unbuffer`, `Cmd.unbuffer_ptso_iff`, `Cmd.finite_of_finite_unbuffer` | done |
 | 23a | Lemma 4.1 `ω` (well-balancedness), corrected to finite `P` | 15 | `Balancing`, `WellBalanced`, `Lemma41.wellBalanced_of_finite`; printed form refuted for infinite `P` by `Lemma41.exists_ptso_not_wellBalanced` | done (uniqueness of `ω` open) |
-| 24 | Lemmas 4.2, 4.3 and Theorem 4.4 soundness of `T` | 8, 19, 23 | — | open |
+| 24 | Lemmas 4.2, 4.3 and Theorem 4.4 soundness of `T` ([soundness page](sparc-tso-soundness.md)) | 8, 19, 23, 23a | `Balancing.candOrder`, `candOrder_axO/L/S/F/J/V`, `TsoConsistent.iso`; conditional `soundness_of`, `soundness_ppo_of` | partial: candidate order, axioms O/L/S done, F/J/V from stated hypotheses; Lemmas 4.2, 4.3, the Vc step and the flushing properties of `ω` open, so Thm 4.4 is not done |
 | 25 | `s(P,L)` (§4.2): printed generators, corrected generators, `U(s(P,L)) ≅ P`; printed form refuted by two checked witnesses | 8, 11, 23 | `Schedule.GenLit`, `Schedule.Gen`, `Schedule.SkipOp`, `Schedule.ident`, `Schedule.sched`, `Schedule.schedLt_irrefl`, `Schedule.schedLt_inl_iff`, `Schedule.unbuffer_sched`, `Schedule.LiteralSkip.literal_fails`, `Schedule.LiteralStore.literal_fails` | done (corrected) |
 | 25a | Lemma 4.5, corrected (rule 5 restricted, `SkipOp`, finite `P`, total `L`), with event identity | 25 | `Schedule.lemma_4_5`, `Schedule.lemma_4_5_lin` | done |
 | 25b | Lemma 4.6 `s(P,L) ∈ P_TSO(p)` | 13, 15, 25 | — | open |
@@ -131,10 +132,12 @@ have finite height and are series-parallel. Two readings are formalized:
 `α` from `σ` exists, `α₀ α₁ … · β₀ β₁ …` (order type `ω·2`, with `β` arbitrary and
 not even required to be executions) is in the literal `P_E(σ)`, because unfolding
 never reaches `β`, and it violates the finite height property (both checked).
-With a write in `β` and infinitely many reads in `α`, its `π₂` is expected to
-violate the termination axiom that the paper derives for every `E ∈ P_E(σ)`, so
-that derivation should be read for the sequence reading. Checking both, with the
-TSO `Exec`, is row 22a.
+For the sequence reading the paper's claims are proved: linearity, finite
+height, the termination axiom for `π₂(E)`, and, with the TSO `Exec`, items 1–3
+of the proposition (row 22a). With a write in `β` and infinitely many reads in
+`α`, the literal reading is expected to violate the termination axiom too; that
+counterexample and item 4 are row 22b. The paper's item 4 writes `(σ₁,P₁,τ₂)`
+for `(σ₁,P₁,τ₁)` (TeX line 983).
 
 ## Interface for §3.4 and the TSO bridge
 
@@ -286,10 +289,15 @@ open.
     shows that the SC runs of `c` are exactly the TSO-consistent linearisations of
     `P_PO(c)`.
 
+  * Brookes SC stores ([`X86.MemoryModel.BrookesSC`][sc-brookes]): in the
+    homogeneous lock-free world (one value type, no mutexes, no external
+    operations), `SC.Step` is `Concrete.Store.step` event by event, and SC
+    executions are exactly interference-free Brookes `Runs` (`execution_iff_runs`).
+
   Open: infinite program orders and executions (`while` beyond its finite
-  unrollings, termination); relating `Exec(p)` of §3.4 to SC runs of `p`; and Track A / TreeSC traces of `Silmaril.Logic.BrookesSC`, whose
-  `Concrete.Store.step` is a separate SC store with mutexes and per-cell value
-  types (not yet related). Neither the axioms nor `SC.Step` has read-modify-write.
+  unrollings, termination); relating `Exec(p)` of §3.4 to SC runs of `p`; and
+  BrookesSC worlds with per-cell value types, mutexes or external operations.
+  Neither the axioms nor `SC.Step` has read-modify-write.
 * **Operational FIFO TSO** ([definitions][fifo-defs], [theorems][fifo-thms]).
   A TSO action of thread `t` is a transition of the word-granular machine
   `Silmaril.X86.MemoryModel.Tso`: `x̄ := v` is `Step` with `store t x v`, `x = v`
@@ -324,6 +332,11 @@ open.
     denotation allows any `v`. Store buffering is a tagged machine run (no
     pomset involved) and reproduces `store_buffering_allowed` through
     `concurrent_of_tagged`.
+  * SC as immediate flushing ([`SparcTsoSC.Fifo`][sc-fifo]). `flushImm` sends
+    `load` to `x = v`, `store` to `x̄ := v` then `x := v`, and `fence` to `δ`.
+    From empty buffers these `TStep` runs are exactly `SC.Step` executions and end
+    with empty buffers (`exec_flatMap_flushImm_iff`). Deleting buffer writes leaves
+    the program-order labels `eventAct` (`eraseBuf_flatMap_flushImm`).
   * Scope. These results are operational soundness of the denotation: every
     linearisation of a `P_T` pomset is a run of the machine, subject to
     `ReadsShared`. The command-level converse is not claimed: that every machine
@@ -331,6 +344,15 @@ open.
     operational reading of `Cmd`, and `exec_tag_iff` states what it must produce.
     The footprint-validated executions `Exec(P)` of §3.4 are not yet related to
     `ReadsShared`.
+  * Footprints, single-action slice ([theorems][fifo-fp-thms]). `encode m L` reads
+    a thread's memory and buffer as a §3.4 buffered state (`x̄ : v_n` with `v` the
+    newest of `n` buffered writes to `x`). Every machine action is a footprint step
+    (`fpStep_of_threadStep`), so linearisations of `P_T` pomsets give runs of
+    footprint steps (`fpRun_of_pt`). The converse holds for reads, buffer writes and
+    `δ` (`threadStep_of_fpStep`), and fails for global writes
+    (`write_fpStep_not_threadStep`): the footprint keeps no FIFO order across
+    locations. Open: membership in `Exec(P)` (#7800), which needs the chain
+    decomposition of `⟦P⟧_Λ` (Cor. 3.7) and a finite restriction of `encode`.
   * Not covered: fences (`FCmd` of §3.5 is not bridged), locked RMW and byte-granular `XState`,
     and infinite executions.
 * **Axiomatic x86-TSO.** `Silmaril.X86.MemoryModel.Axiomatic` uses `rf`/`co`
@@ -345,5 +367,8 @@ open.
 [buffered-thms]: ../../Silmaril/Semantics/SparcTso/Buffered/Thms.lean
 [sc-concurrent]: ../../Silmaril/X86/MemoryModel/SparcTsoSC/Concurrent/Thms.lean
 [sc-ppo]: ../../Silmaril/X86/MemoryModel/SparcTsoSC/ProgramOrder/Thms.lean
+[sc-brookes]: ../../Silmaril/X86/MemoryModel/BrookesSC/Thms.lean
+[sc-fifo]: ../../Silmaril/X86/MemoryModel/SparcTsoSC/Fifo/Thms.lean
 [fifo-defs]: ../../Silmaril/X86/MemoryModel/SparcTsoFifo/Defs.lean
 [fifo-thms]: ../../Silmaril/X86/MemoryModel/SparcTsoFifo/Thms.lean
+[fifo-fp-thms]: ../../Silmaril/X86/MemoryModel/SparcTsoFifoFootprint/Thms.lean

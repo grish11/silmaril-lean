@@ -74,7 +74,7 @@ out = note(1, saved_str)(note(2, b))
    ("first_leaf", setup ++ r#"
 a = []
 a.append(a)
-bad = {}
+bad = range(3)
 out = note(1, saved_repr)(note(2, ['a'*65534, bad, a]))
 "#),
    ("byte_limit", call "note(1, saved_repr)(note(2, ['a'*65533]))"),
@@ -102,8 +102,8 @@ private def expectedFault (name : String) (frame : State) (error : Error) : Bool
   | "arity", .builtinArity (.stringRender .str) 1 1 2 => true
   | "cycle_tuple", .renderListCycle address => (frame.bindingValue (globalSlot "a")).toOption == some (.list address)
   | "cycle_cross", .renderListCycle address => (frame.bindingValue (globalSlot "b")).toOption == some (.list address)
-  | "first_leaf", .builtinType (.stringRender .repr) (.dict address) =>
-    (frame.bindingValue (globalSlot "bad")).toOption == some (.dict address)
+  | "first_leaf", .builtinType (.stringRender .repr) value =>
+    (frame.bindingValue (globalSlot "bad")).toOption == some value
   | "byte_limit", .sequenceSizeLimit 65537 | "depth_limit", .renderDepthLimit
   | "work_limit", .renderWorkLimit | "quote_work", .renderWorkLimit => true
   | _, _ => false

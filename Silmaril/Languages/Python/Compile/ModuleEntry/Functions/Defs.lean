@@ -1655,7 +1655,7 @@ def integerAugment? : Source.BinaryOperator → Option Core.Closure.IntegerAugme
 
 inductive Action (scope : Scope) where
   | classBody (body : ModuleClass.Code)
-  | methodClassBody (body : Code ModuleClass.layout)
+  | methodClassBody (body : ModuleClass.MethodCode)
   | localImport (statement : LocalModules.Statement)
   | scalar (action : ModuleEntry.Action scope)
   | augAssign (name : Name) (reference : GlobalReference scope name)
@@ -1723,7 +1723,7 @@ inductive Translation (tree : ScopeTree) : Nat → List Source.Stmt → List (Ac
   | classDefMethod {index name bases source rest child code tail}
       (found : tree.children[index]? = some child)
       (located : child.scope.context.path = tree.scope.context.path ++ [index])
-      (checked : ModuleClass.defineMethod? tree.scope child name bases source = some code)
+      (checked : ModuleClass.defineMethods? tree.scope child name bases source = some code)
       (later : Translation tree (index + 1) rest tail) :
       Translation tree index (.classDef name bases source [] [] :: rest) (.methodClassBody code :: tail)
   | classUse {index classes statement rest use tail}
@@ -1945,7 +1945,7 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
           return ⟨.classBody code :: tail.val, .classDef found located checked tail.property⟩
         | none =>
           if empty : keywords = [] then
-            match method : ModuleClass.defineMethod? tree.scope child name bases body with
+            match method : ModuleClass.defineMethods? tree.scope child name bases body with
             | none => throw (.moduleClassProfile name)
             | some code =>
               let tail ← lowerPlan tree (index + 1) rest after

@@ -68,6 +68,9 @@ theorem operatorAt_div : operatorAt divId = some (.inr .div) := by decide
 @[simp] theorem gt_apply (x y : Value.{u}) :
     (RealPrimitive.interpret policy .gt).apply [x, y] = Value.realLt policy.numeric y x := rfl
 
+@[simp] theorem pow_apply (x y : Value.{u}) :
+    (RealPrimitive.interpret policy .pow).apply [x, y] = Value.realPow policy.numeric x y := rfl
+
 /-- Outside the pinned Reals module, the table is the integer profile's table
 with the ordered-field operators routed to their real interpretations. -/
 theorem operatorAt_of_integer {id : BindingId} {op : NumericPrimitive}
@@ -75,8 +78,8 @@ theorem operatorAt_of_integer {id : BindingId} {op : NumericPrimitive}
   Proofs.operatorAt_of_integer found
 
 /-- Integer conservativity of the whole profile. At every attested Naturals or
-Integers identity, the real profile returns the integer profile's value on
-arguments that are each a tagged integer or not a real. In particular a
+Integers identity, including `^`, the real profile returns the integer
+profile's value on arguments that are each a tagged integer or not a real. In particular a
 non-real operand reaches the same fixed policy call. -/
 theorem external_conservative {id : BindingId} {arity : Nat}
     (admitted : signature id = some arity)

@@ -167,6 +167,21 @@ theorem realNeg_eq_intNeg {x : Value.{u}} (h : ∀ a, x.asReal = some a → x.as
     obtain rfl := ((decode_eq_some Value.integer_injective).mp hn).symm
     simp [Value.realNeg, decode_real_integer, ← Int.cast_neg, real_intCast]
 
+/-- The base is a tagged integer or not a real; the exponent is decoded alike. -/
+theorem realPow_eq_pow {x y : Value.{u}} (h : ∀ a, x.asReal = some a → x.asInt.isSome) :
+    Value.realPow policy x y = Value.pow policy x y := by
+  cases hx : x.asReal with
+  | none => simp [Value.realPow, Value.pow, hx, asReal_eq_none_of_asInt hx]
+  | some a =>
+    obtain ⟨m, hm⟩ := Option.isSome_iff_exists.mp (h a hx)
+    obtain rfl := ((decode_eq_some Value.integer_injective).mp hm).symm
+    cases hy : y.asInt with
+    | none => simp [Value.realPow, Value.pow, hy, decode_real_integer]
+    | some b =>
+      by_cases hb : 0 ≤ b ∧ (m ≠ 0 ∨ b ≠ 0)
+      · simp [Value.realPow, Value.pow, hy, decode_real_integer, hb, ← Int.cast_pow, real_intCast]
+      · simp [Value.realPow, Value.pow, hy, decode_real_integer, hb]
+
 theorem realLe_self (x : Value.{u}) : Value.realLe policy x x = Value.boolean true := by
   classical
   cases h : x.asReal <;> simp [Value.realLe, h, Value.ofProp]

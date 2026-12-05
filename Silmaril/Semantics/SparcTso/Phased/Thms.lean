@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Semantics.SparcTso.Phased.Defs
 import Silmaril.Proofs.Semantics.SparcTso.Phased.Basic
+import Silmaril.Proofs.Semantics.SparcTso.Phased.Termination
 
 /-!
 # SPARC TSO phased executions: the two readings of `P_E(σ)`
@@ -18,6 +19,13 @@ relation `Exec` and state update `upd`. Proofs are in
   infinite chain `α` from `σ` exists, with `β` arbitrary: unfolding never reaches
   `β` (`phasedFrom_omegaTwo`). They violate the finite height property
   (`not_finiteHeight_omegaTwo`). The sequence reading `PhasedSeq` excludes them.
+* For the sequence reading the paper's claims hold: `E` is linear with finite
+  height and valid phases (`PhasedSeq.isLinear`, `PhasedSeq.finiteHeight`,
+  `PhasedSeq.validPhase`), `π₂(E)` satisfies the termination axiom
+  (`PhasedSeq.terminationAxiom`), `E` is finite exactly when `π₂(E)` is, provided
+  valid phases are non-empty (`PhasedSeq.finite_iff_proj`), and a single valid
+  phase is a phased execution with `π₂` its pomset (`PhasedSeq.single`,
+  `projSingle`).
 -/
 
 public section
@@ -42,5 +50,35 @@ theorem phasedFrom_omegaTwo {σ : S} {α : ℕ → Triple Loc Val S} (hα : Chai
 theorem not_finiteHeight_omegaTwo (α β : ℕ → Triple Loc Val S) :
     ¬ (omegaTwo α β).FiniteHeight :=
   Proofs.Semantics.SparcTso.Phased.not_finiteHeight_omegaTwo α β
+
+theorem PhasedSeq.validPhase {σ : S} {E : EPomset Loc Val S} (h : PhasedSeq Exec upd σ E)
+    (e : E.E) : ValidPhase Exec (E.label e) :=
+  Proofs.Semantics.SparcTso.Phased.labels_valid Exec upd h e
+
+theorem PhasedSeq.isLinear {σ : S} {E : EPomset Loc Val S} (h : PhasedSeq Exec upd σ E) :
+    E.IsLinear :=
+  (Proofs.Semantics.SparcTso.Phased.linear_finiteHeight Exec upd h).1
+
+theorem PhasedSeq.finiteHeight {σ : S} {E : EPomset Loc Val S} (h : PhasedSeq Exec upd σ E) :
+    E.FiniteHeight :=
+  (Proofs.Semantics.SparcTso.Phased.linear_finiteHeight Exec upd h).2
+
+/-- `π₂(E)` satisfies the termination axiom (sequence reading). -/
+theorem PhasedSeq.terminationAxiom {σ : S} {E : EPomset Loc Val S}
+    (h : PhasedSeq Exec upd σ E) : TerminationAxiom (proj E) :=
+  Proofs.Semantics.SparcTso.Phased.terminationAxiom_of_phasedSeq Exec upd h
+
+theorem PhasedSeq.finite_iff_proj {σ : S} {E : EPomset Loc Val S} (h : PhasedSeq Exec upd σ E)
+    (hne : ∀ t, ValidPhase Exec t → Nonempty t.2.1.E) : Finite E.E ↔ Finite (proj E).E :=
+  Proofs.Semantics.SparcTso.Phased.finite_iff_proj Exec upd h hne
+
+theorem PhasedSeq.single {σ : S} {P : TPomset Loc Val} {τ : S} (hv : ValidPhase Exec (σ, P, τ)) :
+    PhasedSeq Exec upd σ (Pomset.single.{0} (σ, P, τ)) :=
+  Proofs.Semantics.SparcTso.Phased.phasedSeq_single Exec upd hv
+
+omit Exec upd in
+/-- `π₂({t}) ≅ t.P`. -/
+def projSingle (t : Triple Loc Val S) : Pomset.Iso (proj (Pomset.single.{0} t)) t.2.1 :=
+  Proofs.Semantics.SparcTso.Phased.projSingle t
 
 end Silmaril.Semantics.SparcTso.Phased

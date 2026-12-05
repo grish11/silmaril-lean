@@ -5,6 +5,8 @@ import Silmaril.Proofs.Semantics.SparcTso.PomsetFootprint.Basic
 import Silmaril.Proofs.Semantics.SparcTso.PomsetFootprint.Examples
 import Silmaril.Proofs.Semantics.SparcTso.PomsetFootprint.Iso
 import Silmaril.Proofs.Semantics.SparcTso.PomsetFootprint.Shape
+import Silmaril.Proofs.Semantics.SparcTso.PomsetFootprint.Final
+import Silmaril.Proofs.Semantics.SparcTso.PomsetFootprint.EnvRight
 public import Silmaril.Semantics.Pomset.Split.Thms
 public import Silmaril.Semantics.Pomset.Thms
 
@@ -25,6 +27,11 @@ Kavanagh–Brookes (arXiv:1711.00931v4) §3.4, Def. 3.4.
   `⟦(P₁∥P₂)∥P₃⟧_Λ = ⟦P₁∥(P₂∥P₃)⟧_Λ` (`pomsetFp_seq_assoc`, `pomsetFp_par_assoc`).
 * Prop. 3.5: a pomset with a footstep is series-parallel (`SP.of_pomsetFp_nonempty`),
   and finite (`FP.finite_events`).
+* Cor. 3.16: `τ(x)` is the last global write to `x` in `Λ` (`FP.final_glob`), for
+  every `Λ`. Hence the `τ₁ ⇑ τ₂` premise of `Par` is derivable (`FP.par_of_zeta`).
+* Every event of `P` occurs in `Λ` (`FP.mem`).
+* Prop. 3.6 for one component: `⟦P⟧_{E₀;Λ;E₁} = ⟦E₀⟧* ◁ ⟦P⟧_Λ ◁ ⟦E₁⟧*`
+  (`pomsetFp_env_left`, `pomsetFp_env_right`, `pomsetFp_env`).
 * Regressions: a buffered write and its flush, by `Seq`, and `δ ∥ δ`, by `Par`.
 
 Proofs are in `Silmaril.Proofs.Semantics.SparcTso.PomsetFootprint`.
@@ -110,6 +117,85 @@ theorem FP.sp {P : Pomset.{u} (Act Loc Val)} {Λ : List (Slot P)} {s : Footstep 
 theorem SP.of_pomsetFp_nonempty {P : Pomset.{u} (Act Loc Val)} {Λ : List (Slot P)}
     (h : (pomsetFp P Λ).Nonempty) : SP P :=
   h.elim fun _ hs => FP.sp hs
+
+theorem lastWrite_append (L₁ L₂ : List (Loc × Val)) (x : Loc) :
+    lastWrite (L₁ ++ L₂) x = (lastWrite L₂ x).or (lastWrite L₁ x) :=
+  Proofs.Semantics.SparcTso.PomsetFootprint.lastWrite_append L₁ L₂ x
+
+omit [DecidableEq Loc] in
+theorem globalWrites_append {P : Pomset.{u} (Act Loc Val)} (Λ₁ Λ₂ : List (Slot P)) :
+    globalWrites (Λ₁ ++ Λ₂) = globalWrites Λ₁ ++ globalWrites Λ₂ :=
+  Proofs.Semantics.SparcTso.PomsetFootprint.globalWrites_append Λ₁ Λ₂
+
+omit [DecidableEq Loc] in
+/-- `Par` keeps every global write: `Λᵢ↾A_w = Λ↾A_w`. -/
+theorem globalWrites_parProj {P : Pomset.{u} (Act Loc Val)} (D : P.E → Prop)
+    (Λ : List (Slot P)) : globalWrites (Λ.filterMap (Slot.parProj D)) = globalWrites Λ :=
+  Proofs.Semantics.SparcTso.PomsetFootprint.globalWrites_parProj D Λ
+
+/-- Cor. 3.16: for `(σ, τ) ∈ ⟦P⟧_Λ`, `τ(x)` is the last global write to `x` in `Λ`,
+i.e. `τ↾Loc = β(Λ↾A_w)`. No hypothesis `Λ ∈ Γ(P)` is needed. -/
+theorem FP.final_glob {P : Pomset.{u} (Act Loc Val)} {Λ : List (Slot P)} {s : Footstep Loc Val}
+    (h : FP P Λ s) (x : Loc) : s.2 (.glob x) = lastWrite (globalWrites Λ) x :=
+  Proofs.Semantics.SparcTso.PomsetFootprint.fp_final h x
+
+/-- Footsteps under environments with the same global writes and empty final
+buffers have consistent final states. -/
+theorem FP.compat_final {P Q : Pomset.{u} (Act Loc Val)} {Λ : List (Slot P)}
+    {M : List (Slot Q)} {s t : Footstep Loc Val} (hs : FP P Λ s) (ht : FP Q M t)
+    (hW : globalWrites Λ = globalWrites M) (zs : Zeta s.2) (zt : Zeta t.2) :
+    Compat s.2 t.2 :=
+  Proofs.Semantics.SparcTso.PomsetFootprint.compat_final hs ht hW zs zt
+
+/-- The `Par` rule without its `τ₁ ⇑ τ₂` premise, which is derivable. -/
+theorem FP.par_of_zeta (P : Pomset.{u} (Act Loc Val)) (D : P.E → Prop)
+    (hD : ∀ a b, D a → ¬ D b → ¬ P.lt a b ∧ ¬ P.lt b a) (Λ : List (Slot P))
+    (s₁ s₂ : Footstep Loc Val) (h₁ : FP (P.induced D) (Λ.filterMap (Slot.parProj D)) s₁)
+    (h₂ : FP (P.induced fun e => ¬ D e) (Λ.filterMap (Slot.parProj _)) s₂)
+    (z₁ : Zeta s₁.1) (z₁' : Zeta s₁.2) (z₂ : Zeta s₂.1) (z₂' : Zeta s₂.2)
+    (c : Compat s₁.1 s₂.1) : FP P Λ (union s₁.1 s₂.1, union s₁.2 s₂.2) :=
+  Proofs.Semantics.SparcTso.PomsetFootprint.fp_par_of_zeta P D hD Λ s₁ s₂ h₁ h₂ z₁ z₁' z₂ z₂' c
+
+/-- Every event of `P` occurs in `Λ`. -/
+theorem FP.mem {P : Pomset.{u} (Act Loc Val)} {Λ : List (Slot P)} {s : Footstep Loc Val}
+    (h : FP P Λ s) (e : P.E) : .inl e ∈ Λ :=
+  Proofs.Semantics.SparcTso.PomsetFootprint.fp_mem h e
+
+/-- Prop. 3.6, leading foreign writes: `⟦P⟧_{E;Λ} = ⟦E⟧* ◁ ⟦P⟧_Λ`. -/
+theorem pomsetFp_env_left (P : Pomset.{u} (Act Loc Val)) (E : List (Loc × Val))
+    (Λ : List (Slot P)) :
+    pomsetFp P (E.map Sum.inr ++ Λ) = seqFp (envFp E) (pomsetFp P Λ) :=
+  Proofs.Semantics.SparcTso.PomsetFootprint.env_left P E Λ
+
+/-- Prop. 3.6, trailing foreign writes: `⟦P⟧_{Λ;E} = ⟦P⟧_Λ ◁ ⟦E⟧*`. -/
+theorem pomsetFp_env_right (P : Pomset.{u} (Act Loc Val)) (E : List (Loc × Val))
+    (Λ : List (Slot P)) :
+    pomsetFp P (Λ ++ E.map Sum.inr) = seqFp (pomsetFp P Λ) (envFp E) :=
+  Proofs.Semantics.SparcTso.PomsetFootprint.env_right P E Λ
+
+/-- Prop. 3.6 with `n = 1`: `⟦P⟧_{E₀;Λ;E₁} = ⟦E₀⟧* ◁ ⟦P⟧_Λ ◁ ⟦E₁⟧*`. -/
+theorem pomsetFp_env (P : Pomset.{u} (Act Loc Val)) (E₀ E₁ : List (Loc × Val))
+    (Λ : List (Slot P)) :
+    pomsetFp P (E₀.map Sum.inr ++ Λ ++ E₁.map Sum.inr) =
+      seqFp (seqFp (envFp E₀) (pomsetFp P Λ)) (envFp E₁) := by
+  rw [pomsetFp_env_right, pomsetFp_env_left]
+
+/-- `⟦∅⟧_Λ = ∅`. With `δ ≅ δ;∅`, this refutes Prop. 3.6 when some `Pᵢ` is empty:
+`⟦δ⟧_{[δ]} ∋ ([ ],[ ])`, but the right-hand side `⟦δ⟧_{[δ]} ◁ ⟦∅⟧_{[]}` is empty. -/
+theorem pomsetFp_empty (Λ : List (Slot (Pomset.empty.{u} (L := Act Loc Val)))) :
+    pomsetFp Pomset.empty Λ = ∅ :=
+  Set.eq_empty_of_forall_notMem fun _ h => (FP.nonempty h).elim fun e => e.elim
+
+/-- `([ ],[ ]) ∈ ⟦δ⟧_{[δ]}`. -/
+theorem unit_mem_skip : ((BState.empty, BState.empty) : Footstep Loc Val) ∈
+    pomsetFp (Pomset.single.{u} (Act.skip : Act Loc Val)) [.inl PUnit.unit] := by
+  have := pomsetFp_single (P := Pomset.single.{u} (Act.skip : Act Loc Val)) PUnit.unit
+    (fun _ => rfl) [] []
+  simp only [List.map_nil, List.nil_append] at this
+  rw [this]
+  change _ ∈ seqFp (seqFp unitFp unitFp) unitFp
+  rw [seqFp_unitFp, unitFp_seqFp]
+  rfl
 
 namespace PomsetFootprintExamples
 

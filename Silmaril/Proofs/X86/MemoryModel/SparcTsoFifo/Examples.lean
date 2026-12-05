@@ -22,9 +22,9 @@ open Silmaril.X86.MemoryModel.Tso (State Execution WeakStep Concurrent)
 theorem store_lin : storePomset.IsLinearization storeTrace := by
   have h₀ := lin_bufPomset_self ([] : Buf Bool ℤ)
   have h₁ := lin_bufPomset_self ([(false, 1)] : Buf Bool ℤ)
-  have := lin_seq_append (lin_seq_append h₀ (lin_seq_append (lin_seq_append
-    (lin_seq_append h₀ (lin_single_self (Act.skip : Act Bool ℤ))) h₀)
-    (lin_single_self (Act.bufWrite false (1 : ℤ))))) h₁
+  have := IsLinearization.seq_append (IsLinearization.seq_append h₀ (IsLinearization.seq_append (IsLinearization.seq_append
+    (IsLinearization.seq_append h₀ (isLinearization_single (Act.skip : Act Bool ℤ))) h₀)
+    (isLinearization_single (Act.bufWrite false (1 : ℤ))))) h₁
   simpa [storeTrace] using this
 
 theorem store_mem : storePomset ∈ (Cmd.assign false (.val (1 : ℤ))).ptso :=
@@ -52,8 +52,8 @@ theorem forward_exec : Execution TStep buffered (tag false [.read false 3]) buff
   have hP := Example33.read_noflush (x := false) (y := true) (by decide)
   have hΛ : (seq (seq (Buf.pomset []) (single (Act.read false (3 : ℤ)))) (Buf.pomset ([] :
       Buf Bool ℤ))).IsLinearization [.read false 3] := by
-    simpa [flushActs] using lin_seq_append (lin_seq_append (lin_bufPomset_self [])
-      (lin_single_self _)) (lin_bufPomset_self [])
+    simpa [flushActs] using IsLinearization.seq_append (IsLinearization.seq_append (lin_bufPomset_self [])
+      (isLinearization_single _)) (lin_bufPomset_self [])
   have h := exec_of_vexp_pt (Tid := Bool) (.var false) hP hΛ (s := buffered) (t := false) rfl
     ⟨fun _ _ h hl => by cases h; simp [buffered, Buf.lookup] at hl, trivial⟩
   convert h using 1
@@ -64,8 +64,8 @@ theorem forward_exec : Execution TStep buffered (tag false [.read false 3]) buff
 theorem flushRead_lin (v : ℤ) :
     (seq (seq (Buf.pomset [(false, 3)]) (single (Act.read false v))) (Buf.pomset ([] :
       Buf Bool ℤ))).IsLinearization [.write false 3, .read false v] := by
-  simpa [flushActs] using lin_seq_append (lin_seq_append
-    (lin_bufPomset_self [((false, 3) : Bool × ℤ)]) (lin_single_self _)) (lin_bufPomset_self [])
+  simpa [flushActs] using IsLinearization.seq_append (IsLinearization.seq_append
+    (lin_bufPomset_self [((false, 3) : Bool × ℤ)]) (isLinearization_single _)) (lin_bufPomset_self [])
 
 /-- The denotation allows any value after flushing `x := 3` (`Example33.flush_read`); the
 machine run of that linearisation exists exactly when the value is `3`, the memory
