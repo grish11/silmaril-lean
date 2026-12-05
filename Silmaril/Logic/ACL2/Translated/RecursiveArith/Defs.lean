@@ -35,7 +35,7 @@ def oldSignature : Signature := Signature.empty.add Primitive.binaryAdd.name 2
 def plus : oldSignature.Symbol 2 := ⟨Primitive.binaryAdd.name, rfl⟩
 
 /-- The pure CDR-recursive profile with quoted integers and BINARY-+. -/
-def arithProfile : Profile := ⟨oldSignature, true, some plus⟩
+def arithProfile : Profile := ⟨oldSignature, true, some plus, false⟩
 
 variable {S : Signature} {scope : List Name}
 

@@ -24,9 +24,8 @@ SIL-EVENS and SIL-ODDS admitted after a preceding toy book.
   model is #8162's block model over the restricted model (`after_models`). One such development
   model exists over the initial object model (`after_model`).
 
-Calling an earlier definition is a separate ability. A body calling SIL-PAIR would have to be
-lowered over `prefixWorld`'s signature. The shared lowering's `oldTermWith` turns only CONSP, CDR,
-CAR, EQ, EQUAL (and BINARY-+ with `plus`) into old terms, so it cannot produce that call.
+Calling an earlier definition is a separate ability: a body calling SIL-PAIR has to be lowered over
+`prefixWorld`'s signature with a profile that has `calls`. `Upstream/Calls.lean` does that.
 -/
 
 namespace Silmaril.Logic.ACL2.Translated.RecursiveMutual.Upstream
