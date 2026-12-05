@@ -1833,18 +1833,113 @@ reads that same letter from `inl 1`, so the delayed edge `⟨inl 1, 2, ∅⟩` i
 after two rounds and in neither the machine's nor the semantics' first round. Charges:
 `iterDigBound 11 20 = 35`, `iterStepBound 11 20 57 = 152`, `iterStopBound 11 20 = 36`.
 
-### What the iteration does not do
+### What the iteration itself does not do
 
-1. **The count, from the raw input.** The fuel is supplied encoded. A machine that *computes*
-   the finite-universe count from the system and the state list is not written —
-   `satIter_satClosed` takes that count as a hypothesis — and the distinction is deliberate.
-2. **Deciding stability.** Comparing two tables on the machine is not built, and with a valid
+1. **Deciding stability.** Comparing two tables on the machine is not built, and with a valid
    fixed bound it is not needed. What is **not** claimed is that any count smaller than the
    finite-universe bound suffices.
-3. **Acceptance**, as before.
+2. **Acceptance**, as before.
 
-None of 1–3 is built, and nothing claims them. No fixed point is computed, no full reachability
-and no complexity-class claim.
+Neither is built. No full reachability and no complexity-class claim.
+
+## The fuel, computed on the machine
+
+`satIter_machine` reads its round count off the frame. That count is now **computed there**, from
+the canonical data the instance already carries: nothing exponential is supplied.
+
+### Three passes and three loops
+
+| Pass | What it reads | What it writes |
+| --- | --- | --- |
+| `tally` | a framed store | one `u` per record — the number, off the records themselves |
+| `dbl` | a unary number | the same number twice over |
+| `tick` | a counter | one unit spent, or the exit |
+
+`.fg0`–`.fg3` **dig and count**: the declaration records are parked and counted, the snapshot and
+the rule list are parked, the letter records are parked and counted. Both factors come off the
+records; nothing is handed to the machine as a number.
+
+`.fg5`–`.fg7` **the doubling loop**: one pass a declaration, each pass linear in the value it
+doubles, leaving `2 ^ |states|`. `.fg8`–`.fg10` **the first multiplication**: one copy of that per
+letter, leaving `|letters| · 2 ^ |states|`. `.fg12`–`.fg13` count the declarations **again**, off
+the records themselves, and `.fg14`–`.fg16` **the second multiplication** leaves
+`|states| · (|letters| · 2 ^ |states|)` — `Saturation.satClosed_saturate_of_le`'s own round bound.
+
+`.fg18`–`.fg26` **build the frame**: the letter records go back below everything the rounds touch,
+the count is written with its terminator where the loop reads it, the rule list and the round's
+mark go back, the snapshot is laid on the store stack, and the declarations go back. That is the
+iteration's entry, exactly.
+
+### Where the letter scope comes from
+
+The letters arrive as a **canonical counted letter region** — `letterStore letters`, the encoding
+the replacement-word machinery already uses — sitting between the rule list and the trailer. The
+generator counts its records. That region is part of the **prepared** query data: reading it (and
+the declarations, the rules and the snapshot) out of a *raw query* is
+[the validator's](pds-validator.md) job, and that integration is **not** done here. The
+distinction matters and is kept explicit in the theorem's own input (`genFrame`).
+
+### The exact theorems
+
+```lean
+theorem fuelGen_run (states) (sys) (A) (letters) (trailer) (w) :
+    ∃ j w',
+      j ≤ fuelGenBound (stateStore states).length (edgeStore A.edges).length
+            ((encListWith encRule sys.rules).map WSym.tok).length
+            (letterStore letters).length states.length letters.length ∧
+      RunsTo wProgram j
+        (wcfg .fg0 w (wska [] [] [] [] (genFrame states sys A letters trailer) …))
+        (wcfg .it0 w' (wsk [] [] (edgeStore A.edges) []
+          (iterFrame states sys
+            ((encNat (states.length * (letters.length * 2 ^ states.length))).map WSym.tok)
+            (letterStore letters ++ .ssep :: trailer)) []))
+```
+
+and, composed with the iteration at that count:
+
+```lean
+theorem satQuery_machine … :
+    ∃ j w' es, j ≤ fuelGenBound … + satIterBound … ∧
+      RunsTo wProgram j
+        (wcfg .fg0 w (wska [] [] [] [] (genFrame states sys A letters trailer) …))
+        (whlt w' (wsk [] [] (edgeStore es) [] (iterFrame states sys ((encNat 0).map WSym.tok) …)
+          [])) ∧
+      (∀ x, x ∈ es ↔ x ∈ (Saturation.saturate states sys A K).edges) ∧
+      Saturation.SatClosed sys (Saturation.saturate states sys A K) ∧ es.Nodup ∧ …
+```
+
+— one run from the prepared canonical query regions **with no fuel** to a **saturated** edge
+store. The uniform obligations stay visible in the hypotheses: `roundRuns` for every table the
+rounds reach (one round's charge `RD`, the intermediate record bound `TB`), that predicate's
+closure under a round, and the finite-universe facts.
+
+The charge is `fuelDigBound + 1 + fuelDoubleBound + fuelMulBound + … + fuelFrameBound`, every
+pass counted, in terms of the input regions' lengths and the two counts the machine reads off
+them. It is **exponential in the declaration count** — as the fuel it writes is.
+
+### Computed — the generator, and whole queries
+
+| Run | Transitions | What it shows |
+| --- | --- | --- |
+| no letters, one declaration | 54 → count 0 | an empty factor: the product is zero, and the loop runs no round (79 to the halt) |
+| no declarations, one letter | 42 → count 0 | the other empty factor (61 to the halt) |
+| one declaration, one letter | 73 → count **2** | a nontrivial factor: doubling gives 2, both multiplications by one |
+| the same, to the halt | 613 | two rounds on an **empty** table: `⟨inl 0, 0, ∅⟩` derived, then nothing — saturated |
+| the same with a trailer | 613 | the same count, the trailer back |
+
+Charges: `fuelDoubleBound 3 = 34`, `fuelMulBound 8 2 = 39`, `fuelGenBound 4 0 6 3 1 1 = 85`.
+
+### What the fuel generator does not do
+
+1. **Raw-query validator integration.** The prepared regions are the input; reading them out of a
+   raw query and composing the two machines is the handoff spelled out below. Not built.
+2. **Acceptance.** The run leaves a saturated store; deciding a configuration against it is
+   [`Checker.valid_reach_iff`](pds-encoded-checker.md)'s business.
+3. **Any complexity-class statement.** The generator's bound is exponential in the declaration
+   count, the round charge is assumed uniformly, and nothing here is a time bound for a query. No
+   EXPTIME claim follows.
+
+None of 1–3 is built, and nothing claims them.
 
 ## What a general round still needs
 
@@ -1953,17 +2048,19 @@ model, the obligation DP's own layer entry, and the charged cost model.
    count, and its masks are **serialized as the round's candidate edge records**. The base layer,
    the **canonical word's preparation**, the **rule slice**, one target's gather and join from a
    carried accumulator, the **whole per-rule fold** and the **candidate records** are
-   machine-built, and so are the **rule list**, the **round** and the **counted iteration**: a
-   whole system's candidates, the table they build, and as many rounds as a carried count holds
-   are one run. What remains at the boundary is the **count itself** — computing a sufficient
-   round bound from the raw input, rather than being handed it encoded — the **stability test**,
-   and the acceptance check (the shortest path is spelled out above).
-2. **No fixed point, no reachability checker.** The iteration runs **exactly the rounds its
-   carried count holds** — `Saturation.saturate`, member for member — and nothing here computes a
-   sufficient count from the input or decides that a round changed nothing. A kernel regression
+   machine-built, and so are the **rule list**, the **round**, the **counted iteration** and the
+   **count itself**: a whole system's candidates, the table they build, as many rounds as the
+   finite-universe bound calls for, and that bound computed on the machine from the declaration
+   and letter records, are one run — from prepared canonical regions with no fuel to a saturated
+   store. What remains at the boundary is **raw-query integration** (the validator reading those
+   regions out of a query) and the acceptance check.
+2. **A saturated store, not a decision.** The iteration runs exactly the rounds its count holds —
+   `Saturation.saturate`, member for member — and the count is now computed on the machine from
+   the prepared declaration and letter records, at the finite-universe bound, which makes the
+   result `Saturation.SatClosed`. What is **not** done: reading those regions out of a raw query
+   (the validator's job), and deciding acceptance against the saturated store. A kernel regression
    shows what the frozen snapshot costs round by round: an edge one round adds is proposed only by
-   the **next** round. `satIter_fixed` is conditional on stability, and nothing here decides
-   acceptance.
+   the **next** round.
    [`Checker.valid_reach_iff`](pds-encoded-checker.md) is the semantic bridge this is all aimed
    at — for a valid query, the tabulated acceptance check on the **fixed point** holds exactly
    when the queried configuration is reachable. The machine reaches one round of that fixed

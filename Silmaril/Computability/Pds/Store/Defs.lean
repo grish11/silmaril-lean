@@ -985,6 +985,60 @@ inductive WLbl where
   | ith3
   /-- and the machine halts, the last round's table on the store stack. -/
   | ith4
+  /-- **The fuel generator's dig**: the declaration records parked **and counted**, -/
+  | fg0
+  /-- the edge snapshot parked, -/
+  | fg1
+  /-- the rule list parked, -/
+  | fg2
+  /-- the letter records parked and counted, -/
+  | fg3
+  /-- and the doubling accumulator started at one. -/
+  | fg4
+  /-- **The doubling loop**: one unit of the declaration count spent a turn, -/
+  | fg5
+  /-- the accumulator doubled, -/
+  | fg6
+  /-- and turned back around: `2 ^ |states|` when the count is spent. -/
+  | fg7
+  /-- **The first multiplication**: one unit of the letter count spent a turn, -/
+  | fg8
+  /-- a copy of the multiplicand added to the product, -/
+  | fg9
+  /-- and the multiplicand restored: `|letters| · 2 ^ |states|`. -/
+  | fg10
+  /-- The spent multiplicand dropped, -/
+  | fg11
+  /-- the declaration records counted **again**, from the records themselves, -/
+  | fg12
+  /-- and turned back around. -/
+  | fg13
+  /-- **The second multiplication**: one unit of that count spent a turn, -/
+  | fg14
+  /-- a copy of the product added, -/
+  | fg15
+  /-- and restored: `|states| · (|letters| · 2 ^ |states|)`. -/
+  | fg16
+  /-- The spent multiplicand dropped, -/
+  | fg17
+  /-- and the frame built: the letter records' own mark, -/
+  | fg18
+  /-- the letter records put back below everything the rounds touch, -/
+  | fg19
+  /-- the count's own separator and terminator, -/
+  | fg20
+  /-- the count itself, -/
+  | fg21
+  /-- the round's mark and the rule region's separator, -/
+  | fg22
+  /-- the rule list back, -/
+  | fg23
+  /-- the table region's separator, -/
+  | fg24
+  /-- the snapshot laid on the store stack, where the first round reads it, -/
+  | fg25
+  /-- and the declaration records back: the iteration's own entry, with the fuel it needs. -/
+  | fg26
   /-- **A rule is done**: the declaration records parked, -/
   | dr0
   /-- the frozen table parked, -/
@@ -1073,6 +1127,8 @@ instance : Fintype WLbl where
     .lh3, .lh4, .lh5, .n11a, .n11b, .n11c, .lhd, .cq0, .cq1, .cq2, .cq3, .cq4, .cq5, .cq6,
     .cq7, .cs0, .cs1, .ce1, .ce2, .ce3, .ce4, .ce5, .ce6, .ce6b, .ce7, .ce8, .ce9, .csf,
     .csf2, .csf3, .dv0, .dv1, .ds2, .ds3, .ds4, .ds5, .ds6, .ds7, .ds8, .ds9, .ds10, .ds11,
+    .fg0, .fg1, .fg2, .fg3, .fg4, .fg5, .fg6, .fg7, .fg8, .fg9, .fg10, .fg11, .fg12, .fg13,
+    .fg14, .fg15, .fg16, .fg17, .fg18, .fg19, .fg20, .fg21, .fg22, .fg23, .fg24, .fg25, .fg26,
     .dfm, .rn0, .rn1, .rn2, .rn3, .rn4, .rn5, .rn6, .rn7, .rn8, .rn9, .rn10, .it0, .it1,
     .it2, .it3, .it4, .it5, .it6, .it7, .it8, .it9, .it10, .ith0, .ith1, .ith2, .ith3, .ith4,
     .dr0, .dr1, .dr2, .dr3, .dr4, .dv2, .dv3, .dv4, .dv5, .dv6,
@@ -1236,6 +1292,37 @@ def moveNum (src dst : WStk) (self cont : WLbl) : TM2.Stmt wAlph WLbl WSt :=
         (TM2.Stmt.branch (fun w => w.sym == some (.tok .s))
           (TM2.Stmt.goto fun _ => cont)
           (TM2.Stmt.goto fun _ => self))))
+
+/-- Move a framed store from `src` to `dst`, stopping at the store mark or the end of the stack,
+and **count its records** on `cnt`: one `u` per record separator. This is how the machine reads a
+number — the declaration count, the letter count — off canonical data instead of being handed
+it. -/
+def tally (src dst cnt : WStk) (self cont : WLbl) : TM2.Stmt wAlph WLbl WSt :=
+  TM2.Stmt.pop src (fun w v => { w with sym := v })
+    (TM2.Stmt.branch (fun w => w.sym.isNone)
+      (TM2.Stmt.goto fun _ => cont)
+      (TM2.Stmt.branch (fun w => w.sym == some .ssep)
+        (TM2.Stmt.goto fun _ => cont)
+        (TM2.Stmt.push dst (fun w => w.sym.getD .sep)
+          (TM2.Stmt.branch (fun w => w.sym == some .sep)
+            (TM2.Stmt.push cnt (fun _ => .tok .u) (TM2.Stmt.goto fun _ => self))
+            (TM2.Stmt.goto fun _ => self)))))
+
+/-- Move a unary number from `src` to `dst`, writing **two** symbols for each one read: the
+doubling pass, whose cost is its own output. -/
+def dbl (src dst : WStk) (self cont : WLbl) : TM2.Stmt wAlph WLbl WSt :=
+  TM2.Stmt.pop src (fun w v => { w with sym := v })
+    (TM2.Stmt.branch (fun w => w.sym.isNone)
+      (TM2.Stmt.goto fun _ => cont)
+      (TM2.Stmt.push dst (fun w => w.sym.getD (.tok .u))
+        (TM2.Stmt.push dst (fun w => w.sym.getD (.tok .u)) (TM2.Stmt.goto fun _ => self))))
+
+/-- Spend one unit of a counter: the loop body if there is one, the exit if there is not. -/
+def tick (src : WStk) (body done : WLbl) : TM2.Stmt wAlph WLbl WSt :=
+  TM2.Stmt.pop src (fun w v => { w with sym := v })
+    (TM2.Stmt.branch (fun w => w.sym.isNone)
+      (TM2.Stmt.goto fun _ => done)
+      (TM2.Stmt.goto fun _ => body))
 
 /-- Drop one record of `src`, its separator included, and continue at `cont`: how an
 append-if-absent is undone when the lookup's answer was the only thing wanted. -/
@@ -2021,6 +2108,35 @@ def wProgram : WLbl → TM2.Stmt wAlph WLbl WSt
   | .ith2 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .ith3)
   | .ith3 => xfer .sbk .cand .ith3 .ith4 (fun w => { w with sym := none })
   | .ith4 => TM2.Stmt.halt
+  | .fg0 => tally .cand .sbk .key .fg0 .fg1
+  | .fg1 => scanStore .cand .obk .fg1 .fg2
+  | .fg2 => scanStore .cand .cbk .fg2 .fg3
+  | .fg3 => tally .cand .pbk .out .fg3 .fg4
+  | .fg4 => TM2.Stmt.push .str (fun _ => .tok .u) (TM2.Stmt.goto fun _ => .fg5)
+  | .fg5 => tick .key .fg6 .fg8
+  | .fg6 => dbl .str .npre .fg6 .fg7
+  | .fg7 => xfer .npre .str .fg7 .fg5 (fun w => { w with sym := none })
+  | .fg8 => tick .out .fg9 .fg11
+  | .fg9 => xfer2 .str .npre .kbk .fg9 .fg10 (fun w => { w with sym := none })
+  | .fg10 => xfer .npre .str .fg10 .fg8 (fun w => { w with sym := none })
+  | .fg11 => drain .str .fg11 .fg12
+  | .fg12 => tally .sbk .npre .key .fg12 .fg13
+  | .fg13 => xfer .npre .sbk .fg13 .fg14 (fun w => { w with sym := none })
+  | .fg14 => tick .key .fg15 .fg17
+  | .fg15 => xfer2 .kbk .npre .str .fg15 .fg16 (fun w => { w with sym := none })
+  | .fg16 => xfer .npre .kbk .fg16 .fg14 (fun w => { w with sym := none })
+  | .fg17 => drain .kbk .fg17 .fg18
+  | .fg18 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .fg19)
+  | .fg19 => xfer .pbk .cand .fg19 .fg20 (fun w => { w with sym := none })
+  | .fg20 => TM2.Stmt.push .cand (fun _ => .ssep)
+      (TM2.Stmt.push .cand (fun _ => .tok .s) (TM2.Stmt.goto fun _ => .fg21))
+  | .fg21 => xfer .str .cand .fg21 .fg22 (fun w => { w with sym := none })
+  | .fg22 => TM2.Stmt.push .cand (fun _ => .xmark)
+      (TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .fg23))
+  | .fg23 => xfer .cbk .cand .fg23 .fg24 (fun w => { w with sym := none })
+  | .fg24 => TM2.Stmt.push .cand (fun _ => .ssep) (TM2.Stmt.goto fun _ => .fg25)
+  | .fg25 => xfer .obk .str .fg25 .fg26 (fun w => { w with sym := none })
+  | .fg26 => xfer .sbk .cand .fg26 .it0 (fun w => { w with sym := none })
   | .dr0 => scanStore .cand .sbk .dr0 .dr1
   | .dr1 => scanStore .cand .obk .dr1 .dr2
   | .dr2 => dropNum .cand .dr2 .dr3
@@ -2864,6 +2980,42 @@ def ruleRuns (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat) (RB
       (edgeStore cands).length ≤ SC ∧
       (∀ e ∈ cands, e.source = Sum.inl r.source ∧ e.letter = r.pop
         ∧ ∃ T, e.targets = Saturation.canon states T)
+
+/-- **The frame the fuel generator starts from**: the declaration records, the edge snapshot, the
+system's own canonically encoded counted rule list, the **letter records** and the trailer — the
+prepared canonical query regions, with no fuel anywhere. -/
+def genFrame (states : List (Nat ⊕ Nat)) (sys : System Nat Nat) (A : Automaton (Nat ⊕ Nat) Nat)
+    (letters : List Nat) (trailer : List WSym) : List WSym :=
+  stateStore states ++ WSym.ssep :: (edgeStore A.edges ++ WSym.ssep
+    :: ((encListWith encRule sys.rules).map WSym.tok ++ WSym.ssep
+      :: (letterStore letters ++ WSym.ssep :: trailer)))
+
+/-- **The generator's dig**: the declarations and the letters counted off their own records, the
+snapshot and the rule list parked. -/
+def fuelDigBound (SM SL RS LS : Nat) : Nat := SM + SL + RS + LS + 4
+
+/-- **The doubling loop**: one pass a declaration, each pass linear in the value it doubles, so
+the whole loop is linear in its own output. -/
+def fuelDoubleBound (W : Nat) : Nat := 3 * 2 ^ W + 3 * W + 1
+
+/-- **One multiplication**: one copy of the multiplicand `M` per unit of the multiplier `N`, and
+the multiplicand restored each time. -/
+def fuelMulBound (M N : Nat) : Nat := N * (2 * M + 3) + 1
+
+/-- **The frame built**, with the count written into it and the snapshot laid on the store
+stack. -/
+def fuelFrameBound (SM SL RS LS K : Nat) : Nat := SM + SL + RS + LS + K + 10
+
+/-- **The whole generator**: the digs, the doubling, the two multiplications with their spent
+multiplicands dropped, the declarations counted again off their own records, and the frame built
+with the count in it. Everything is in terms of the input regions' lengths and the two counts the
+machine reads off them. -/
+def fuelGenBound (SM SL RS LS W L : Nat) : Nat :=
+  fuelDigBound SM SL RS LS + 1 + fuelDoubleBound W
+    + fuelMulBound (2 ^ W) L + (2 ^ W + 1)
+    + (2 * SM + 2)
+    + fuelMulBound (L * 2 ^ W) W + (L * 2 ^ W + 1)
+    + fuelFrameBound SM SL RS LS (W * (L * 2 ^ W))
 
 /-- **What the iteration asks of one round**: from the frame a round starts in — the declaration
 records, this table as its snapshot, the system's own counted rule list, the round's mark, the

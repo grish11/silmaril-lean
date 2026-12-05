@@ -9,6 +9,7 @@ import Silmaril.Proofs.Computability.Pds.Store.Base
 import Silmaril.Proofs.Computability.Pds.Store.Cands
 import Silmaril.Proofs.Computability.Pds.Store.Rules
 import Silmaril.Proofs.Computability.Pds.Store.Iter
+import Silmaril.Proofs.Computability.Pds.Store.Fuel
 
 public section
 
@@ -3575,6 +3576,187 @@ theorem satIterBound_def (SM CP TB RD K : Nat) :
     satIterBound SM CP TB RD K
       = K * (iterDigBound SM CP + iterStepBound SM CP TB + RD + 1)
         + (iterDigBound SM CP + iterStopBound SM CP) := rfl
+
+/-! ## The fuel, computed on the machine
+
+The saturation loop reads its round count off the frame. This section **computes** that count on
+the same machine, from the canonical data the instance already carries.
+
+| Pass | What it reads | What it writes |
+| --- | --- | --- |
+| `tally` | a framed store | one `u` per record — the number, off the records |
+| `dbl` | a unary number | the same number twice over |
+| `tick` | a counter | one unit spent, or the exit |
+
+Three counted loops: one doubling a declaration (`2 ^ |states|`), one copy of that a letter
+(`|letters| · 2 ^ |states|`), one copy of **that** a declaration. The product is
+`Saturation.satClosed_saturate_of_le`'s own round bound, so the loop that follows needs no
+stability test.
+
+**Where the letter scope comes from**, stated plainly: the letters arrive as a canonical counted
+letter region — `letterStore letters`, the encoding the replacement-word machinery already uses —
+between the rule list and the trailer, and the generator counts its records. That region is part
+of the **prepared** query data; reading it out of a raw query is the validator's job and is not
+done here. -/
+
+/-- **The tally pass, run**: a framed store moved aside and its records counted, one `u` per
+record separator. -/
+theorem tally_run {src dst cnt : WStk} {self cont : WLbl}
+    (hL : wProgram self = tally src dst cnt self cont) (h1 : src ≠ dst) (h2 : src ≠ cnt)
+    (h3 : dst ≠ cnt) {tl after : List WSym} (hm : StopMark tl after)
+    (xs : List WSym) (hxs : ∀ x ∈ xs, x ≠ WSym.ssep) (w : WSt) (s : WStk → List WSym)
+    (hs : s src = xs ++ tl) :
+    ∃ (w' : WSt), RunsTo wProgram (xs.length + 1) (wcfg self w s)
+      (wcfg cont w' (Function.update (Function.update (Function.update s src after)
+        dst (xs.reverse ++ s dst)) cnt
+        (List.replicate (xs.count WSym.sep) (WSym.tok Tok.u) ++ s cnt))) :=
+  Proofs.Computability.Pds.Store.tally_run hL h1 h2 h3 hm xs hxs w s hs
+
+/-- **The doubling pass, run**: a unary number read off one stack and written twice onto
+another. -/
+theorem dbl_run {src dst : WStk} {self cont : WLbl}
+    (hL : wProgram self = dbl src dst self cont) (hne : src ≠ dst) (x : WSym) (n : Nat)
+    (w : WSt) (s : WStk → List WSym) (hs : s src = List.replicate n x) :
+    ∃ (w' : WSt), RunsTo wProgram (n + 1) (wcfg self w s)
+      (wcfg cont w' (Function.update (Function.update s src []) dst
+        (List.replicate (2 * n) x ++ s dst))) :=
+  Proofs.Computability.Pds.Store.dbl_run hL hne x n w s hs
+
+/-- **The doubling loop**: one pass a declaration, each linear in the value it doubles, so the
+loop's whole cost is three times the growth it produces plus three a turn. -/
+theorem doubleLoop_run (W n : Nat) (kb sb ca cb ou ob pb : List WSym) (w : WSt) :
+    ∃ (j : Nat) (w' : WSt),
+      j + 3 * n ≤ 3 * (n * 2 ^ W) + 3 * W + 1 ∧
+      RunsTo wProgram j
+        (wcfg .fg5 w (wska (List.replicate W (WSym.tok Tok.u)) kb
+          (List.replicate n (WSym.tok Tok.u)) sb ca cb ou ob [] pb))
+        (wcfg .fg8 w' (wska [] kb (List.replicate (n * 2 ^ W) (WSym.tok Tok.u)) sb ca cb ou ob
+          [] pb)) :=
+  Proofs.Computability.Pds.Store.doubleLoop_run W n kb sb ca cb ou ob pb w
+
+/-- **The first multiplication**: one copy of `2 ^ |states|` per letter. -/
+theorem mul1_run (L M a : Nat) (ky sb ca cb ob pb : List WSym) (w : WSt) :
+    ∃ (j : Nat) (w' : WSt),
+      j ≤ L * (2 * M + 3) + 1 ∧
+      RunsTo wProgram j
+        (wcfg .fg8 w (wska ky (List.replicate a (WSym.tok Tok.u))
+          (List.replicate M (WSym.tok Tok.u)) sb ca cb
+          (List.replicate L (WSym.tok Tok.u)) ob [] pb))
+        (wcfg .fg11 w' (wska ky (List.replicate (a + L * M) (WSym.tok Tok.u))
+          (List.replicate M (WSym.tok Tok.u)) sb ca cb [] ob [] pb)) :=
+  Proofs.Computability.Pds.Store.mul1_run L M a ky sb ca cb ob pb w
+
+/-- **The second multiplication**: one copy of that per declaration. -/
+theorem mul2_run (W M a : Nat) (sb ca cb ou ob pb : List WSym) (w : WSt) :
+    ∃ (j : Nat) (w' : WSt),
+      j ≤ W * (2 * M + 3) + 1 ∧
+      RunsTo wProgram j
+        (wcfg .fg14 w (wska (List.replicate W (WSym.tok Tok.u))
+          (List.replicate M (WSym.tok Tok.u)) (List.replicate a (WSym.tok Tok.u)) sb ca cb ou ob
+          [] pb))
+        (wcfg .fg17 w' (wska [] (List.replicate M (WSym.tok Tok.u))
+          (List.replicate (a + W * M) (WSym.tok Tok.u)) sb ca cb ou ob [] pb)) :=
+  Proofs.Computability.Pds.Store.mul2_run W M a sb ca cb ou ob pb w
+
+/-- **The fuel, computed.** From the prepared canonical query regions — the declaration records,
+the edge snapshot, the system's counted rule list, the canonical letter records and a trailer,
+with **no fuel** anywhere — to the saturation loop's own entry, with the count
+`|states| · (|letters| · 2 ^ |states|)` written where that loop reads it.
+
+Both factors are read off the records themselves; the exponential is produced by the doubling
+loop. The letter records are handed back below everything the rounds touch, and the bound is in
+terms of the input regions' lengths and those two counts. -/
+theorem fuelGen_run (states : List (Nat ⊕ Nat)) (sys : System Nat Nat)
+    (A : Automaton (Nat ⊕ Nat) Nat) (letters : List Nat) (trailer : List WSym) (w : WSt) :
+    ∃ (j : Nat) (w' : WSt),
+      j ≤ fuelGenBound (stateStore states).length (edgeStore A.edges).length
+            ((encListWith encRule sys.rules).map WSym.tok).length
+            (letterStore letters).length states.length letters.length ∧
+      RunsTo wProgram j
+        (wcfg .fg0 w (wska [] [] [] [] (genFrame states sys A letters trailer) [] [] [] [] []))
+        (wcfg .it0 w' (wsk [] [] (edgeStore A.edges) []
+          (iterFrame states sys
+            ((encNat (states.length * (letters.length * 2 ^ states.length))).map WSym.tok)
+            (letterStore letters ++ WSym.ssep :: trailer)) [])) :=
+  Proofs.Computability.Pds.Store.fuelGen_run states sys A letters trailer w
+
+/-- **One run, from the prepared canonical query regions to a saturated edge store.** The machine
+counts the declarations and the letters off their own records, doubles once per declaration,
+multiplies twice, writes the count where the saturation loop reads it, and runs that many rounds.
+
+What it halts with denotes `Saturation.saturate` at the finite-universe round bound, which
+`Saturation.satClosed_saturate_of_le` makes `Saturation.SatClosed` — a saturated store, member for
+member, duplicate-free, with the rule list, the letter records and the trailer handed back.
+
+This is **not** an end-to-end query decision: nothing here reads a raw query, decides acceptance,
+or claims a complexity class. The time bound is explicit and exponential in the declaration count,
+as the fuel itself is. -/
+theorem satQuery_machine (states : List (Nat ⊕ Nat)) (letters : List Nat)
+    (sys : System Nat Nat) (A : Automaton (Nat ⊕ Nat) Nat) (RD TB : Nat)
+    (trailer : List WSym) (w : WSt) (P : Automaton (Nat ⊕ Nat) Nat → Prop)
+    (hruns : ∀ B, P B →
+      roundRuns states sys RD TB (letterStore letters ++ WSym.ssep :: trailer) B)
+    (hclosed : ∀ (B : Automaton (Nat ⊕ Nat) Nat) (es : List (Edge (Nat ⊕ Nat) Nat)), P B →
+      (∀ x, x ∈ es ↔ x ∈ (Saturation.satStep states sys B).edges) → es.Nodup →
+      (edgeStore es).length ≤ TB → P ⟨es, B.final⟩)
+    (hA : P A) (hnd : A.edges.Nodup) (hTB : (edgeStore A.edges).length ≤ TB)
+    (huniv : ∀ e ∈ A.edges, e ∈ Saturation.candidateEdges states letters)
+    (hsource : ∀ r ∈ sys.rules, (Sum.inl r.source : Nat ⊕ Nat) ∈ states)
+    (hpop : ∀ r ∈ sys.rules, r.pop ∈ letters)
+    (hroots : ∀ r ∈ sys.rules, ∀ tg ∈ r.targets,
+      (Sum.inl tg.location : Nat ⊕ Nat) ∈ states) :
+    ∃ (j : Nat) (w' : WSt) (es : List (Edge (Nat ⊕ Nat) Nat)),
+      j ≤ fuelGenBound (stateStore states).length (edgeStore A.edges).length
+            ((encListWith encRule sys.rules).map WSym.tok).length
+            (letterStore letters).length states.length letters.length
+          + satIterBound (stateStore states).length
+              ((encListWith encRule sys.rules).map WSym.tok).length TB RD
+              (states.length * (letters.length * 2 ^ states.length)) ∧
+      RunsTo wProgram j
+        (wcfg .fg0 w (wska [] [] [] [] (genFrame states sys A letters trailer) [] [] [] [] []))
+        (whlt w' (wsk [] [] (edgeStore es) []
+          (iterFrame states sys ((encNat 0).map WSym.tok)
+            (letterStore letters ++ WSym.ssep :: trailer)) [])) ∧
+      (∀ x, x ∈ es ↔ x ∈ (Saturation.saturate states sys A
+        (states.length * (letters.length * 2 ^ states.length))).edges) ∧
+      Saturation.SatClosed sys (Saturation.saturate states sys A
+        (states.length * (letters.length * 2 ^ states.length))) ∧
+      es.Nodup ∧ (edgeStore es).length ≤ TB :=
+  Proofs.Computability.Pds.Store.satQuery_machine states letters sys A RD TB trailer w P hruns
+    hclosed hA hnd hTB huniv hsource hpop hroots
+
+theorem fuelDigBound_def (SM SL RS LS : Nat) :
+    fuelDigBound SM SL RS LS = SM + SL + RS + LS + 4 := rfl
+
+theorem fuelDoubleBound_def (W : Nat) : fuelDoubleBound W = 3 * 2 ^ W + 3 * W + 1 := rfl
+
+theorem fuelMulBound_def (M N : Nat) : fuelMulBound M N = N * (2 * M + 3) + 1 := rfl
+
+theorem fuelFrameBound_def (SM SL RS LS K : Nat) :
+    fuelFrameBound SM SL RS LS K = SM + SL + RS + LS + K + 10 := rfl
+
+theorem fuelGenBound_def (SM SL RS LS W L : Nat) :
+    fuelGenBound SM SL RS LS W L
+      = fuelDigBound SM SL RS LS + 1 + fuelDoubleBound W
+        + fuelMulBound (2 ^ W) L + (2 ^ W + 1)
+        + (2 * SM + 2)
+        + fuelMulBound (L * 2 ^ W) W + (L * 2 ^ W + 1)
+        + fuelFrameBound SM SL RS LS (W * (L * 2 ^ W)) := rfl
+
+/-! ### What the fuel generator does not do
+
+1. **Raw-query validator integration.** The letters arrive as a canonical counted letter region
+   in the prepared frame. Reading that region — and the declarations, the rules and the snapshot —
+   out of a **raw query** is [the validator's](pds-validator.md) job, and composing the two
+   machines is the handoff spelled out in the topic page. Not built.
+2. **Acceptance.** `satQuery_machine` leaves a saturated store. Deciding a configuration against
+   it is [`Checker.valid_reach_iff`](../../../docs/projects/pds-encoded-checker.md)'s business, and
+   nothing here does it.
+3. **Any complexity-class statement.** The generator's own bound is exponential in the declaration
+   count, because the count it writes is; the round charge `RD` is assumed uniformly. Nothing here
+   is a time bound for a query, and no EXPTIME claim follows.
+
+None of 1–3 is built, and nothing claims them. -/
 
 /-! ### What the iteration does not do
 
