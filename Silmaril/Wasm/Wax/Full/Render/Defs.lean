@@ -273,7 +273,7 @@ def importDecl (d : ImportDecl) : R String := do
 def field : ModuleField Loc → R String
   | .type_ [⟨(x, s), _⟩] => do pure s!"type {x.desc} = {← subType s};\n"
   | .type_ _ => unsupported "recursion groups"
-  | .import_ m d => do pure s!"import {stringLit m.desc.toUTF8.toList} {← importDecl d.desc}\n"
+  | .import_ m d => do pure s!"import {stringLit m.desc} {← importDecl d.desc}\n"
   | .global x isMut t init attrs => do
     let ts ← match t with
       | some t => do pure s!": {← valType t}"

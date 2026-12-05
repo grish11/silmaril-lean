@@ -472,12 +472,12 @@ def importField (m : Wasm.Module) (counts : Nat × Nat) (im : Wasm.Import) :
     let decl : ImportDecl := ⟨ident (funcName nf),
       .func (some (ident (typeName t.toNat))) none false,
       nameAttr :: exportAttrs m (.func ⟨idx nf⟩)⟩
-    pure (L (.import_ (L im.moduleName) (L decl)), (nf + 1, ng))
+    pure (L (.import_ (L im.moduleName.toUTF8.toList) (L decl)), (nf + 1, ng))
   | .global gt =>
     let decl : ImportDecl := ⟨ident (globalName ng),
       .global (gt.mutability == .var) (← valType gt.value),
       nameAttr :: exportAttrs m (.global ⟨idx ng⟩)⟩
-    pure (L (.import_ (L im.moduleName) (L decl)), (nf, ng + 1))
+    pure (L (.import_ (L im.moduleName.toUTF8.toList) (L decl)), (nf, ng + 1))
   | _ => unsupported "imports other than functions and globals"
 
 /-- A literal without its ascription: in a typed global initializer the declared type fixes
