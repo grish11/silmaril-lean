@@ -50,7 +50,8 @@ inductive Error where
 - the dispatcher's "not elaborated yet: owned by the X lane" and "not lowered yet";
 - a lane's "… is elaborated by the X lane", "(X lane)" or "not implemented";
 - the module driver's "… not lowered yet (module lane)";
-- an unexpanded `..` splice, which the gc lane expands once wired.
+- an unexpanded `..` splice reaching the lowering (the module driver expands splices,
+  so this marks a bug).
 
 Everything else is a typing verdict. -/
 def classify (message : String) : Error :=
