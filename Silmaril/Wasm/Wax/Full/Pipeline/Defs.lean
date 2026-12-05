@@ -451,8 +451,8 @@ def commutesWithConfigurations (o : Options) (vars : Conditions.Vars)
     | _, _ => false
 
 /-- Owner scopes from upstream's plan (`Conditions.plan`), where it is modelled: every
-variable boolean, no statement-level conditional, a field-level one, and fewer than
-upstream's 4096 runs (`none` otherwise; the heuristic path then applies). Where it is
+variable boolean, no statement-level conditional, a field-level one, and Phase A within
+upstream's 4096-run limit (`none` otherwise; the heuristic path then applies). Where it is
 modelled, the plan must be complete: every branch has an owner run. A branch without one
 is reported, never lowered in another scope. -/
 def ownerScopes? (m : Module Loc) (vars : Conditions.Vars) (configs : List Conditions.Config) :

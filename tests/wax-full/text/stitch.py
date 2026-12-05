@@ -138,11 +138,25 @@ def strip_comments(text):
 TOKEN = re.compile(r'\s+|;;[^\n]*|\(|\)|"(?:[^"\\]|\\.)*"|[^\s()";]+')
 
 
+def scan(text):
+    """Every token of `text`, comments and whitespace included, consuming the whole input:
+    a character no token matches (a bare `;`, say) raises `Failure` instead of being
+    skipped. Fixture-scoped: line comments (`;;`), strings, parentheses and atoms only;
+    block comments `(; … ;)` are not supported and fail here."""
+    out, pos = [], 0
+    while pos < len(text):
+        m = TOKEN.match(text, pos)
+        if not m or not m.group(0):
+            raise Failure(f"unscannable output at offset {pos}: {text[pos:pos + 20]!r}")
+        out.append(m.group(0))
+        pos = m.end()
+    return out
+
+
 def parse(text):
     """S-expressions: lists for parenthesized nodes, strings for atoms."""
     stack = [[]]
-    for m in TOKEN.finditer(text):
-        t = m.group(0)
+    for t in scan(text):
         if t.isspace() or t.startswith(";;"):
             continue
         if t == "(":
@@ -160,9 +174,9 @@ def parse(text):
 
 
 def tokens(text):
-    """The token sequence of a WAT text, comments and layout dropped, order kept."""
-    return [t for t in (m.group(0) for m in TOKEN.finditer(text))
-            if not t.isspace() and not t.startswith(";;")]
+    """The token sequence of a WAT text, comments and layout dropped, order kept; the
+    whole text must scan (`scan`)."""
+    return [t for t in scan(text) if not t.isspace() and not t.startswith(";;")]
 
 
 def cond_value(c, rho):
