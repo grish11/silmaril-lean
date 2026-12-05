@@ -26,7 +26,9 @@ as the assertion. A `PICK x \in S : P` certificate eliminates a certified
 instance of the Boolean-valued `P` at a rigid constant `c` that `freshIn` shows
 neither the existential, the goal nor the context mentions. A `HAVE F`
 certificate on the goal `H => G` combines a certificate of `F` from `H` with one
-of `G` from `F`, for a Boolean-valued `H`. -/
+of `G` from `F`, for a Boolean-valued `H`. A `CASE` split combines two
+certificates of the goal, each with its step's condition as a further
+hypothesis, for conditions that `Complementary` shows one of is always true. -/
 public theorem ExactCertificate.sound {V : Type u} {obligation : Obligation}
     (certificate : ExactCertificate obligation) (model : Interpretation V) :
     obligation.Valid model :=
