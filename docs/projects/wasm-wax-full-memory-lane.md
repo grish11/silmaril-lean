@@ -57,13 +57,12 @@ any source path), with local shadowing already decided. `Lower.Memory.lane` read
 so the lowering needs no module environment. It runs `lower?`, then `lowerCast?` on a cast.
 The pure parts (`elab?`, `lower?`, `lowerCast?`) also stay usable on their own.
 
-**Registration order.** The memory lane must come before the gc lane, which takes every
-`a[i]` and array `fill`/`copy`/`init`. It must also come before the calls lane of #7746,
-which takes every method call no other lane claims. Upstream's `call_instruction` tries
-memory, table and segment receivers first. **Casts:** the core dispatcher handles `as`
-before offering an instruction to the lanes, so `m.load8(p) as i32_s` never reaches the
-lane. The core has to offer casts to the lanes first; `Lower.MemoryTests` does that
-locally until it does.
+**Registration order.** The memory lane comes after the numeric methods and before the
+SIMD, gc, handlers and calls lanes. It must come before the gc lane, which takes every
+`a[i]` and array `fill`/`copy`/`init`, and before the calls lane of #7746, which takes
+every method call no other lane claims. Upstream's `call_instruction` tries memory,
+table and segment receivers first. Since `a337b217` the core offers `as` to the lanes
+before its own conversion, so the fused narrow loads go through the dispatcher.
 
 ## Hints
 
@@ -93,7 +92,8 @@ with the wording "A frequency hint …"; the bodies accepted and rejected are th
 ## Evidence
 
 `Lower.MemoryTests` runs the shared dispatcher (`Elab.elabWith`/`Lower.lowerWith`) with
-the memory lane registered before the integrator's control and calls lanes. It lowers the 34 functions of `tests/wax-full/memory/memory.wax` and
+the lanes in the registry order of #7730 (control, numeric methods, memory, handlers,
+direct calls). It lowers the 34 functions of `tests/wax-full/memory/memory.wax` and
 checks them against the reference compiler. For each function it:
 1. elaborates and lowers the function;
 2. resolves the names by position;
@@ -164,9 +164,9 @@ Outside this lane's scope: the SIMD **value** intrinsics. That is, `v128::const_
 owner is being settled on #7730.
 
 These are not implemented here yet:
-- **Registration** in `Elab.Registry`/`Lower.Registry`, and casts offered to lanes, belong
-  to the integrator. Until then the tests run the shared dispatcher with the memory lane
-  added locally.
+- **Registration** in `Elab.Registry`/`Lower.Registry` belongs to the integrator. The tests
+  run the shared dispatcher with the lanes in the registry's order and the memory lane in
+  its slot.
 - **Whole-module goldens.** `Lower.Module` handles memories, but its registries do not
   include this lane yet, and tables, data and element segments are not lowered yet.
 - **Reference subtyping.** A table element value and `check_elem_subtype` use the

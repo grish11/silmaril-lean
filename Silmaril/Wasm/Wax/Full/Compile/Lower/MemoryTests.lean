@@ -30,11 +30,10 @@ distinct ones, so a lowering that dropped, renumbered or swapped an index would 
 the bytes.
 
 The functions run through the shared dispatcher (`Elab.elabWith`, `Lower.lowerWith`)
-with the memory lane registered first and then the integrator's lanes (`Elab.lanes`,
-`Lower.lanes`: control, numeric methods and direct calls), so the order of the lanes is what is tested. The one
-local difference: a `cast` is offered to the lanes before the core's conversion arm (the
-order the memory lane asks the integrator for), since the core does not offer casts to
-lanes yet. The memories, tables and segments come from `ModuleEnv`.
+with the lanes in the registry order of #7730 (control, numeric methods, memory, handlers,
+direct calls), so the order of the lanes is what is tested. The core offers casts to the
+lanes before its own conversion, so the fused narrow loads go through the dispatcher too.
+The memories, tables and segments come from `ModuleEnv`.
 -/
 
 namespace Silmaril.Wasm.Wax.Full.Lower.MemoryTests
@@ -80,23 +79,15 @@ def modEnv : ModuleEnv where
 
 /-! ## The dispatcher -/
 
-def elabLanes : List ElabLane := Elab.Memory.lane :: Elab.lanes
-def lowerLanes : List LowerLane := Lower.Memory.lane :: Lower.lanes
+/-- The registry order of #7730: control, numeric methods, **memory**, handlers, then the
+(interim) direct calls. -/
+def elabLanes : List ElabLane :=
+  [Elab.Control.lane, Elab.Methods.lane, Elab.Memory.lane, Elab.Handlers.lane, Elab.DirectCall.lane]
+def lowerLanes : List LowerLane :=
+  [Lower.Control.lane, Lower.Methods.lane, Lower.Memory.lane, Lower.Handlers.lane, Lower.DirectCall.lane]
 
-/-- The shared dispatcher, with casts offered to the lanes first. -/
-partial def elabT (i : Instr Loc) : ElabM TypedInstr := do
-  if let .cast .. := i.desc then
-    let hooks : Hooks := ⟨elabT, elabSeqWith { lanes := elabLanes }, {}⟩
-    for ln in elabLanes do
-      if let some r ← ln.run hooks i then return r
-  Elab.elabWith { lanes := elabLanes } i
-
-partial def lowerT (i : TypedInstr) : LowerM (List TInstr) := do
-  if let .cast .. := i.desc then
-    let hooks : LowerHooks := ⟨lowerT, fun is => return (← is.mapM lowerT).flatten⟩
-    for ln in lowerLanes do
-      if let some r ← ln.run hooks i then return r
-  lowerWith lowerLanes i
+def elabT (i : Instr Loc) : ElabM TypedInstr := Elab.elabWith { lanes := elabLanes } i
+def lowerT (i : TypedInstr) : LowerM (List TInstr) := Lower.lowerWith lowerLanes i
 
 def elabFuncT (params : List (String × ValType)) (results : List ValType)
     (body : List (Instr Loc)) : ElabM (List TypedInstr) := withScope do
