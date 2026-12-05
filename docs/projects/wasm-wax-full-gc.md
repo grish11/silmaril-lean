@@ -19,24 +19,27 @@ The reference is `ocsigen/wax` at commit `a7cd5b177c3b0a4bfcc9b492e4cc2fca5a2800
 | `Full.Elab.GC.Defs` | The lane: `elab?`, `elabChecked?`, `checkSub`, and the hooks `signedCastRef?` and `refEq?` | `typing.ml` `subtype`, `cast`, `signed_cast`, `type_cast`, `type_aggregate_access`, `check_instruction`, `type_arith` (reference arms) |
 | `Full.Compile.Lower.GC.Defs` | `lower?`, `lowerSignedCast?`, `refEq?` | `to_wasm.ml` `instruction` |
 | `Full.Compile.Lower.GC.Thms` | Lossless immediates (`refType` injective under an injective remap); every reference cast lowers; a cast within `any` is one `ref.cast`; boxing; `ref.eq` | — |
-| `Full.Compile.Lower.GC.Tests` | 39 functions matching the reference WAT instruction for instruction. 22 rejections, each one the reference compiler also rejects. The 3 unimplemented constructs are reported. Iso-recursive equality and declared-subtyping checks. | — |
+| `Full.Compile.Lower.GC.Tests` | 40 functions matching the reference WAT instruction for instruction. 22 rejections, each one the reference compiler also rejects. The 3 unimplemented constructs are reported. Iso-recursive equality and declared-subtyping checks. | — |
 
 ## Interface
 
 The lane is open-recursive. It takes the dispatcher as a callback (`Recur`, `LRecur`), so
 it imports neither `Elab.Body` nor `Lower.Body`, and the dispatcher can call it.
+`elab?` and `lower?` are monadic. A cast to an alias is claimed only when the alias
+resolves to a reference type. When they answer `none`, they have not touched the
+state, and the instruction goes on to the next lane.
 
 ```lean
 -- Elab.GC
 structure GCEnv where types : TypeTable; customDescriptors : Bool
 abbrev Recur := Instr Loc → ElabM TypedInstr
-def elab?          : GCEnv → Recur → Instr Loc → Option (ElabM TypedInstr)
+def elab?          : GCEnv → Recur → Instr Loc → ElabM (Option TypedInstr)
 def elabChecked?   : GCEnv → Recur → IValType → Instr Loc → Option (ElabM TypedInstr)
 def checkSub       : GCEnv → Loc → Cell → IValType → ElabM Unit
 def signedCastRef? : GCEnv → Loc → Cell → NumType → ElabM (Option Cell)
 def refEq?         : GCEnv → Loc → Cell → Cell → ElabM (Option Cell)
 -- Lower.GC (generic in the lowering monad: it reads `Typing`, it throws `String`)
-def lower?           : LRecur m → TypedInstr → Option (m (List TInstr))
+def lower?           : LRecur m → TypedInstr → m (Option (List TInstr))
 def lowerSignedCast? : LRecur m → TypedInstr → Option (m (List TInstr))
 def refEq?           : BinOp → ValType → List TInstr → List TInstr → Option (List TInstr)
 ```
@@ -61,7 +64,7 @@ Wiring into the shared dispatcher (owned by the dispatcher track; not done here)
 
 | Construct | Status |
 | --- | --- |
-| `null`, `e!`, `e is r`, `e as r`, `(e : t)` | done |
+| `null`, `e!`, `e is r`, `e as r` (also through an alias), `(e : t)` | done |
 | `i32`/`i64 as &i31`, `as &extern`; `r as i32_s/u`, `i64_s/u` | done |
 | `any.convert_extern`, `extern.convert_any`, and the casts through them | done |
 | `{t \| …}` (name written, or inferred from the field set, or from the expected type), punned fields, `{t \| ..}` | done |

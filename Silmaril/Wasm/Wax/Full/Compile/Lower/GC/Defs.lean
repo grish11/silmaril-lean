@@ -98,8 +98,27 @@ def castTo (remap : String → String) (inTy : ValType) (r : RefType) : Option (
     if externHeap s.typ && anyHeap h then some [.anyConvertExtern, cast] else some [cast]
   | _, _ => none
 
-/-- Lower a gc construct; `none` for an instruction the lane does not own. -/
-def lower? (recur : LRecur m) (i : TypedInstr) : Option (m (List TInstr)) :=
+/-- `default_cast` and its `null` special case, at the reference type the typer
+resolved the target to (a cast to an alias is a cast to that type). -/
+def lowerCast (recur : LRecur m) (i v : TypedInstr) : m (List TInstr) := do
+  let t ← read
+  let r ← match t.valType? i with
+    | some (.ref r) => pure r
+    | _ => throw "a reference cast without a reference type"
+  match v.desc with
+  | .null =>
+    let null : TInstr := .refNull (heapType t.info.remap r.typ)
+    return if r.nullable then [null] else [null, .refCast (refType t.info.remap r)]
+  | _ =>
+    let code ← recur v
+    match t.valType? v with
+    | none => return code
+    | some inTy => match castTo t.info.remap inTy r with
+      | some tail => return code ++ tail
+      | none => throw "no instruction for this reference cast"
+
+/-- The constructs whose ownership is decided by their syntax alone. -/
+def claim? (recur : LRecur m) (i : TypedInstr) : Option (m (List TInstr)) :=
   match i.desc with
   | .null => some do
     let t ← read
@@ -111,23 +130,7 @@ def lower? (recur : LRecur m) (i : TypedInstr) : Option (m (List TInstr)) :=
   | .cast v (.ascribed _) => match v.desc with
     | .select .. => none
     | _ => some (recur v)
-  | .cast v (.valtype _) => some do
-    let t ← read
-    -- A cast to an alias is a cast to the type the typer resolved it to.
-    let r ← match t.valType? i with
-      | some (.ref r) => pure r
-      | _ => throw "a reference cast without a reference type"
-    match v.desc with
-    | .null =>
-      let null : TInstr := .refNull (heapType t.info.remap r.typ)
-      return if r.nullable then [null] else [null, .refCast (refType t.info.remap r)]
-    | _ =>
-      let code ← recur v
-      match t.valType? v with
-      | none => return code
-      | some inTy => match castTo t.info.remap inTy r with
-        | some tail => return code ++ tail
-        | none => throw "no instruction for this reference cast"
+  | .cast v (.valtype (.ref _)) => some (lowerCast recur i v)
   | .struct ty fields => some do
     let t ← read
     let name ← constructed ty i
@@ -165,6 +168,18 @@ def lower? (recur : LRecur m) (i : TypedInstr) : Option (m (List TInstr)) :=
     let name ← typeName a
     return (← recur a) ++ (← recur ix) ++ (← recur x) ++ [.arraySet (index (← read).info.remap name)]
   | _ => none
+
+/-- Lower a gc construct; `none` for an instruction the lane does not own, including a
+cast to an alias of a numeric type. -/
+def lower? (recur : LRecur m) (i : TypedInstr) : m (Option (List TInstr)) := do
+  match claim? recur i with
+  | some k => return some (← k)
+  | none => match i.desc with
+    | .cast v (.valtype (.alias _)) =>
+      match (← read).valType? i with
+      | some (.ref _) => return some (← lowerCast recur i v)
+      | _ => return none
+    | _ => return none
 
 /-- A signed cast whose operand is a packed read or a reference (`Elab.GC.signedCastRef?`
 typed it); `none` otherwise, for the numeric lane. -/

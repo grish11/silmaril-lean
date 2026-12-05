@@ -64,9 +64,9 @@ def info : TypeInfo := { structFields := fun n => (types.structFields? n).map (�
 
 /-! ## The local composition -/
 
-partial def dispatch (i : Instr Loc) : ElabM TypedInstr :=
-  match Elab.GC.elab? G dispatch i with
-  | some m => m
+partial def dispatch (i : Instr Loc) : ElabM TypedInstr := do
+  match ← Elab.GC.elab? G dispatch i with
+  | some t => return t
   | none => match i.desc with
     | .cast v (.signedtype t s strict) => do
       let v' ← dispatch v
@@ -101,9 +101,9 @@ def elabFn (params : List (String × ValType)) (results : List ValType) (body : 
   for (c, r) in stack.toList.zip results do checkSub G l c ⟨r, none⟩
   return out
 
-partial def lowerD (i : TypedInstr) : LowerM (List TInstr) :=
-  match Lower.GC.lower? lowerD i with
-  | some m => m
+partial def lowerD (i : TypedInstr) : LowerM (List TInstr) := do
+  match ← Lower.GC.lower? lowerD i with
+  | some code => return code
   | none => match Lower.GC.lowerSignedCast? lowerD i with
     | some m => m
     | none => match i.desc with
@@ -146,8 +146,8 @@ def showI : TInstr → String
 
 /-- Elaborate and lower one function; render its body as `unfold.py` does. -/
 def compile (params : List (String × ValType)) (results : List ValType)
-    (body : List (Instr Loc)) : String :=
-  match Elab.run {} (elabFn params results body) with
+    (body : List (Instr Loc)) (env : ModuleEnv := {}) : String :=
+  match Elab.run env (elabFn params results body) with
   | .error d => "elab error: " ++ d.message
   | .ok (typed, store) =>
     let st0 : LState := params.foldl (fun s (n, _) =>
@@ -265,6 +265,21 @@ def scast (v : Instr Loc) (t : NumType) (s : Signage) : Instr Loc := e (.cast v 
   "local.get $e; any.convert_extern; ref.cast (ref $point)"
 #guard compile [] [aref .i31] [cast (int "5") (aref .i31)] == "i32.const 5; ref.i31"
 
+/-! ## Casts to an alias
+
+A cast to an alias of a reference type is the gc lane's, lowered at the resolved type;
+a cast to an alias of a numeric type is left to the numeric lane, with the state
+untouched. -/
+
+def aliasEnv : ModuleEnv := { aliases := [("pr", tref "point"), ("num", .i32)] }
+#guard compile [("p", tref "point3")] [tref "point"] [cast (get "p") (.alias (id "pr"))] aliasEnv ==
+  "local.get $p; ref.cast (ref $point)"
+#guard (Elab.run aliasEnv (do
+    bindLocal "x" (← fresh (.valtype ⟨.i64, none⟩)) l
+    let before := (← (MonadState.get : ElabM State)).store.nodes.size
+    let r ← Elab.GC.elab? G dispatch (cast (get "x") (.alias (id "num")))
+    return (r.isNone, (← (MonadState.get : ElabM State)).store.nodes.size == before))).toOption.map (·.1) == some (true, true)
+
 /-! ## Rejections
 
 The reference compiler rejects each of these (its message after `--`). -/
@@ -321,7 +336,7 @@ The reference compiler rejects each of these (its message after `--`). -/
 #guard (Elab.run {} (do
     let T := TypeTable.ofRecTypes [def1 "ro" (.array ⟨false, .value .i32⟩)]
     bindLocal "a" (← fresh (.valtype ⟨tref "ro", none⟩)) l
-    let _ ← (Elab.GC.elab? { types := T } dispatch (e (.arraySet (get "a") (int "0") (int "1")))).getD (fail l "not claimed")
+    let _ ← Elab.GC.elab? { types := T } dispatch (e (.arraySet (get "a") (int "0") (int "1")))
     pure ())).toOption.isNone
 
 /-- With several struct types sharing a field set, the expected type picks one (upstream

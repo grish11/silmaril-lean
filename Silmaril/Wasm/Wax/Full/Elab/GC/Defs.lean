@@ -243,9 +243,21 @@ def refTarget (loc : Loc) (t : ValType) : ElabM (Option (RefType × IValType)) :
   | .ref r => pure (some (r, it))
   | _ => pure none
 
-/-- The non-allocating constructs. `none` for an instruction the lane does not own
-(including a numeric cast). -/
-partial def elab? (G : GCEnv) (recur : Recur) (i : Instr Loc) : Option (ElabM TypedInstr) :=
+/-- `e as t` for a reference target `t` (possibly an alias of one). -/
+def castRef (G : GCEnv) (recur : Recur) (i v : Instr Loc) (t : ValType) : ElabM TypedInstr := do
+  let loc := i.info
+  match ← refTarget loc t with
+  | none => fail loc "not a reference cast"
+  | some (r, it) =>
+    checkHeap G r.typ
+    if G.types.topHeap r.typ == some .cont then
+      fail loc "not elaborated yet: a continuation ascription is owned by the handlers lane"
+    let v' ← recur v
+    unless ← castable G (← single v') r do fail loc "this value cannot be cast to the target type"
+    return node i (.cast v' (.valtype t)) #[← fresh (.valtype it)]
+
+/-- The constructs whose ownership is decided by their syntax alone. -/
+partial def claim? (G : GCEnv) (recur : Recur) (i : Instr Loc) : Option (ElabM TypedInstr) :=
   let loc := i.info
   match construct? G recur none i with
   | some m => some m
@@ -268,20 +280,7 @@ partial def elab? (G : GCEnv) (recur : Recur) (i : Instr Loc) : Option (ElabM Ty
     | some t => checkSub G v.info (← single v') ⟨ref true t, none⟩
     | none => pure ()
     return node i (.test v' rt) #[← fresh (vt .i32)]
-  | .cast v (.valtype t) => (do
-    -- Only a reference target is the gc lane's; a numeric `as` is the numeric lane's.
-    match t with
-    | .ref _ | .alias _ => some do
-      match ← refTarget loc t with
-      | none => fail loc "not elaborated yet: owned by the numeric lane (numeric `as`)"
-      | some (r, it) =>
-        checkHeap G r.typ
-        if G.types.topHeap r.typ == some .cont then
-          fail loc "not elaborated yet: a continuation ascription is owned by the handlers lane"
-        let v' ← recur v
-        unless ← castable G (← single v') r do fail loc "this value cannot be cast to the target type"
-        return node i (.cast v' (.valtype t)) #[← fresh (.valtype it)]
-    | _ => none)
+  | .cast v (.valtype (.ref r)) => some (castRef G recur i v (.ref r))
   | .cast _ (.functype ..) => some do
     fail loc "not elaborated yet: a cast to an inline function type needs a synthesized type (module lane)"
   | .cast v (.ascribed t) => (do
@@ -327,6 +326,20 @@ partial def elab? (G : GCEnv) (recur : Recur) (i : Instr Loc) : Option (ElabM Ty
   | .arraySegment .. | .string .. => some do
     fail loc "not elaborated yet: array segments and strings need the module lane's segment tables"
   | _ => none
+
+/-- Elaborate a gc construct; `none`, with the state untouched, for an instruction the
+lane does not own: a numeric `as` (also through an alias of a numeric type), or an
+ascription of a hole. -/
+def elab? (G : GCEnv) (recur : Recur) (i : Instr Loc) : ElabM (Option TypedInstr) := do
+  match claim? G recur i with
+  | some m => return some (← m)
+  | none => match i.desc with
+    | .cast v (.valtype (.alias a)) =>
+      -- Resolving the alias only reads the module environment.
+      match ← refTarget i.info (.alias a) with
+      | some _ => return some (← castRef G recur i v (.alias a))
+      | none => return none
+    | _ => return none
 
 /-- A construction where a value of type `e` is expected; `none` if `i` is not one. -/
 def elabChecked? (G : GCEnv) (recur : Recur) (e : IValType) (i : Instr Loc) :
