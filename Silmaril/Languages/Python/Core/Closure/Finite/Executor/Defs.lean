@@ -197,6 +197,8 @@ def resumeCall (globals : GlobalLookup) (heap : HeapTable) (caller : Call.Saved 
       match continuation with
       | some (.store slot, body) => resumeStore ⟨heap, caller.frame⟩ slot value body stack
       | some (.discard, body) => (none, .running ⟨heap, caller.frame⟩ body stack)
+      | some (.assertEqual expected, body) =>
+        (none, .running ⟨heap, caller.frame⟩ (body.checkReturnedEquality value expected) stack)
       | some (.initializer instanceValue destination, body) =>
         receiveInitializer heap caller stack instanceValue destination body value
       | some (.intNew destination, body) =>

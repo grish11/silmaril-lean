@@ -345,6 +345,7 @@ arguments and the capture operands retain their source order. -/
 inductive Code : Core.Closure.Layout → Type where
   | ret {layout} (value : Expr layout) : Code layout
   | assert {layout} (test : Expr layout) (next : Code layout) : Code layout
+  | assertCallEqual {layout} (callee : Expr layout) (expected : Value) (next : Code layout) : Code layout
   | assertFreeVars {layout} (receiver : Expr layout) (needle : List UInt32) (expected : Bool)
       (next : Code layout) : Code layout
   | assertCellVars {layout} (receiver : Expr layout) (needle : List UInt32) (next : Code layout) : Code layout
@@ -375,7 +376,8 @@ inductive Code : Core.Closure.Layout → Type where
 /-- Child code paths in lexical preorder. -/
 def Code.childPaths {layout : Core.Closure.Layout} : Code layout → List BlockPath
   | .ret _ => []
-  | .assign _ _ next | .assignGlobal _ _ next | .assert _ next | .assertFreeVars _ _ _ next
+  | .assign _ _ next | .assignGlobal _ _ next | .assert _ next | .assertCallEqual _ _ next
+  | .assertFreeVars _ _ _ next
   | .assertCellVars _ _ next | .assertCodeNames _ _ next | .discardCall _ _ next
   | .tryExcept _ next | .tryCall _ _ next | .tryClass _ _ _ next
   | .defineClass _ _ next | .mutate _ next => next.childPaths
@@ -776,6 +778,21 @@ def deadAssertion : Source.Stmt → Bool
   | .assert_ _ none => true
   | _ => false
 
+def nullaryCallName? : Source.Expr → Option Name
+  | .call (.name name) [] | .callWith (.name name) [] => some name
+  | _ => none
+
+def numericComparisonLiteral? : Source.Expr → Option Value
+  | .integer value => some (.int value)
+  | .boolean value => some (.bool value)
+  | _ => none
+
+/-- Exactly one named nullary call, on the left of one stock numeric equality. -/
+def callEquality? : Source.Expr → Option (Name × Value)
+  | .comparison callee [(.eq, source)] => do
+    return (← nullaryCallName? callee, ← numericComparisonLiteral? source)
+  | _ => none
+
 inductive Translation : (tree : ScopeTree) → Nat → List Source.Stmt →
     Code (frameLayout tree.scope) → Prop where
   | ret {tree index source target rest} (ordinary : tree.scope.context.containsYield = false)
@@ -797,6 +814,11 @@ inductive Translation : (tree : ScopeTree) → Nat → List Source.Stmt →
   | assert {tree index source target rest next}
       (test : ExprTranslation tree.scope source target) (tail : Translation tree index rest next) :
       Translation tree index (.assert_ source none :: rest) (.assert target next)
+  | assertCallEqual {tree index source name callee expected rest next}
+      (shape : callEquality? source = some (name, expected))
+      (read : ExprTranslation tree.scope (.name name) callee)
+      (tail : Translation tree index rest next) :
+      Translation tree index (.assert_ source none :: rest) (.assertCallEqual callee expected next)
   | assertBoolean {tree index value rest next} (tail : Translation tree index rest next) :
       Translation tree index (.assert_ (.boolean value) none :: rest) (.assert (.boolean value) next)
   | assertEqInt {tree index name left right rest next}
@@ -967,7 +989,13 @@ private def lowerOrdinaryBody (tree : ScopeTree) (allowGlobals : Bool)
       let tail ← lowerOrdinaryBody tree allowGlobals ordinary childIndex rest
       return ⟨.assert (.eqText left.val right) tail.val, .assertEqText left.property decoded tail.property⟩
   | .assert_ test none :: rest => do
-    if let some ⟨(function, name, expected), shape⟩ := freeVarsTest? test then
+    if shape : (callEquality? test).isSome then
+      let pair := (callEquality? test).get shape
+      let callee ← lowerExprWith tree.scope allowGlobals (.name pair.1)
+      let tail ← lowerOrdinaryBody tree allowGlobals ordinary childIndex rest
+      return ⟨.assertCallEqual callee.val pair.2 tail.val,
+        .assertCallEqual (Option.some_get shape).symm callee.property tail.property⟩
+    else if let some ⟨(function, name, expected), shape⟩ := freeVarsTest? test then
       let read ← lowerExprWith tree.scope allowGlobals (.name function)
       let tail ← lowerOrdinaryBody tree allowGlobals ordinary childIndex rest
       return ⟨.assertFreeVars read.val name expected tail.val,

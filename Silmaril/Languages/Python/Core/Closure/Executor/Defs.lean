@@ -148,6 +148,8 @@ abbrev Operand.addInt {layout : Layout} := @Operand.binaryInt layout .add
 inductive Destination (layout : Layout) where
   | store (slot : Slot layout)
   | discard
+  /-- Check a successful call result against an already evaluated stock literal. -/
+  | assertEqual (expected : Value)
   | initializer (instanceValue : LinkedInstance) (destination : Option (Destination layout))
   | intNew (destination : Option (Destination layout))
   | protectedCall (plan : Try.Plan layout (Operand layout) (NameRead layout))
@@ -189,6 +191,10 @@ abbrev Body.returnCall {layout : Layout} (callee : Operand layout) (arguments : 
 abbrev Body.call {layout : Layout} (destination : Slot layout) (callee : Operand layout)
     (arguments : List (Operand layout)) (next : Body layout) : Body layout :=
   .callTo (.store destination) callee arguments next
+
+/-- Resume the ordinary stock comparison without a synthetic local slot. -/
+def Body.checkReturnedEquality {layout : Layout} (value expected : Value) (next : Body layout) : Body layout :=
+  .assert (.stockEquality false (.literal value) (.literal expected)) next
 
 /-- Keep the constructor's original continuation while the initializer
 runs as an ordinary Python frame. -/
@@ -2258,6 +2264,8 @@ def receive (globals : GlobalLookup) (heap : Heap) (caller : Call.Saved Continua
       match continuation with
       | some (.store slot, body) => resumeStore heap caller.frame slot value body stack
       | some (.discard, body) => (none, .running heap caller.frame body stack)
+      | some (.assertEqual expected, body) =>
+        (none, .running heap caller.frame (body.checkReturnedEquality value expected) stack)
       | some (.initializer instanceValue destination, body) =>
         receiveInitializer heap caller stack instanceValue destination body value
       | some (.intNew destination, body) => receiveIntNew heap caller stack destination body value
@@ -2796,6 +2804,10 @@ inductive StepWith (table : CodeTable) (globals : GlobalLookup) (builder : Class
       caller.continuation = some (.discard, body) →
       StepWith table globals builder (.receiving heap caller stack (.ok value)) none
         (.running heap caller.frame body stack)
+  | receiveAssertEqual {heap caller stack value expected body} :
+      caller.continuation = some (.assertEqual expected, body) →
+      StepWith table globals builder (.receiving heap caller stack (.ok value)) none
+        (.running heap caller.frame (body.checkReturnedEquality value expected) stack)
   | receiveReturn {heap caller stack value} :
       caller.continuation = none →
       StepWith table globals builder (.receiving heap caller stack (.ok value)) none (.delivering heap stack (.ok value))

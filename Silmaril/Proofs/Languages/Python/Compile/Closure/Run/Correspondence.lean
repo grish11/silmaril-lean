@@ -119,7 +119,7 @@ theorem lower_complete {layout : Layout} {source : Link.Code layout}
   | retGlobalCall arguments => simp [lowerCode, arguments_complete arguments]
 
 
-  | assert test _ remaining => simp [lowerCode, operand_complete test, remaining]
+  | assert test _ remaining | assertCallEqual test _ remaining => simp [lowerCode, operand_complete test, remaining]
   | assertFreeVars read _ remaining => simp [lowerCode, name_read_complete read, remaining]
   | assertCellVars read _ remaining => simp [lowerCode, name_read_complete read, remaining]
   | assertCodeNames read _ remaining => simp [lowerCode, name_read_complete read, remaining]
