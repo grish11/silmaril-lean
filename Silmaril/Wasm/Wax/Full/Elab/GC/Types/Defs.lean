@@ -59,6 +59,51 @@ namespace TypeTable
 def ofRecTypes (gs : List RecType) : TypeTable :=
   (gs.zipIdx.map fun (g, gi) => g.zipIdx.map fun (m, p) => ⟨m.desc.1.desc, gi, p, m.desc.2⟩).flatten
 
+/-- The type names a definition refers to. -/
+def subRefs (s : SubType) : List String :=
+  let heap : HeapType → List String
+    | .type_ x | .exact x => [x.desc]
+    | _ => []
+  let val : ValType → List String
+    | .ref r => heap r.typ
+    | _ => []
+  let stor : StorageType → List String
+    | .value v => val v
+    | .packed _ => []
+  let comp := match s.typ with
+    | .func f => f.params.flatMap (val ·.desc.2) ++ f.results.flatMap val
+    | .struct fs => fs.flatMap (stor ·.desc.2.typ)
+    | .array f => stor f.typ
+    | .cont x => [x.desc]
+  comp ++ ([s.supertype, s.descriptor, s.describes].filterMap id).map (·.desc)
+
+/-- A table from a flat list of definitions, without their recursion groups (the shape
+of `ModuleEnv.types`). Groups are reconstructed as the smallest contiguous runs closed
+under forward references: a definition that refers to a later one shares its group.
+This is exact unless the source put a member in a `rec` group that no other member
+refers to forward (then the group is split here, and equality with another module's
+type may differ); `ofRecTypes` is exact. -/
+def ofFlat (ds : List (String × SubType)) : TypeTable := Id.run do
+  let arr := ds.toArray
+  let idx (n : String) : Option Nat := arr.findIdx? (·.1 == n)
+  let mut out : Array TypeDef := #[]
+  let mut i := 0
+  let mut g := 0
+  while i < arr.size do
+    let mut stop := i
+    let mut k := i
+    while k ≤ stop && k < arr.size do
+      for r in subRefs arr[k]!.2 do
+        if let some j := idx r then
+          if j > stop then stop := j
+      k := k + 1
+    for p in [0:stop + 1 - i] do
+      let (n, sub) := arr[i + p]!
+      out := out.push ⟨n, g, p, sub⟩
+    i := stop + 1
+    g := g + 1
+  return out.toList
+
 def lookup (T : TypeTable) (n : String) : Option TypeDef := T.find? (·.name == n)
 
 def kind? (T : TypeTable) (n : String) : Option Kind :=
@@ -256,5 +301,84 @@ def fieldHasDefault (f : FieldType) : Bool :=
   | .packed _ => true
   | .value (.ref r) => r.nullable
   | .value _ => true
+
+/-! ## Least upper bounds (`heap_lub`, `val_lub`) and `diff_ref_type`
+
+Pure, so that the shared join (`Elab.Lane.joinCells`) can use them as well as the gc
+lane. -/
+
+/-- `immediate_supertype`. -/
+def immediateSuper (d : TypeDef) : HeapType :=
+  match d.sub.supertype, d.sub.typ with
+  | some t, _ => .type_ t
+  | none, .struct _ => .struct
+  | none, .array _ => .array
+  | none, .func _ => .func
+  | none, .cont _ => .cont
+
+/-- The interned id of a declared name: the first entry equivalent to it. -/
+def canonIdx (T : TypeTable) (n : String) : Option Nat :=
+  T.findIdx? fun d => T.equiv d.name n
+
+def isBottom : HeapType → Bool
+  | .none | .noFunc | .noExtern | .noExn | .noCont => true
+  | _ => false
+
+/-- `heap_lub` on the abstract heap types. -/
+def abstractLub : HeapType → HeapType → Option HeapType
+  | .none, .none => some .none
+  | .none, .i31 | .i31, .i31 | .i31, .none => some .i31
+  | .none, .struct | .struct, .struct | .struct, .none => some .struct
+  | .none, .array | .array, .array | .array, .none => some .array
+  | .none, .eq | .i31, .eq | .struct, .eq | .array, .eq | .eq, .eq
+  | .eq, .none | .eq, .i31 | .eq, .struct | .eq, .array
+  | .struct, .i31 | .array, .i31 | .i31, .struct | .i31, .array
+  | .struct, .array | .array, .struct => some .eq
+  | .none, .any | .i31, .any | .struct, .any | .array, .any | .eq, .any | .any, .any
+  | .any, .none | .any, .eq | .any, .i31 | .any, .struct | .any, .array => some .any
+  | .noFunc, .noFunc => some .noFunc
+  | .noFunc, .func | .func, .func | .func, .noFunc => some .func
+  | .noExtern, .noExtern => some .noExtern
+  | .noExtern, .extern | .extern, .extern | .extern, .noExtern => some .extern
+  | .noExn, .noExn => some .noExn
+  | .noExn, .exn | .exn, .exn | .exn, .noExn => some .exn
+  | .noCont, .noCont => some .noCont
+  | .noCont, .cont | .cont, .cont | .cont, .noCont => some .cont
+  | _, _ => none
+
+/-- `heap_lub`: walk the later-declared side up its supertypes until both meet. -/
+def heapLub (T : TypeTable) (h₁ h₂ : HeapType) : Option HeapType :=
+  go (2 * T.length + 4) h₁ h₂
+where
+  go : Nat → HeapType → HeapType → Option HeapType
+    | 0, _, _ => none
+    | n + 1, h₁, h₂ =>
+      if isBottom h₁ && T.topHeap h₁ == T.topHeap h₂ then some h₂
+      else if isBottom h₂ && T.topHeap h₁ == T.topHeap h₂ then some h₁
+      else match h₁, h₂ with
+      | .exact a, .exact b => if T.equiv a.desc b.desc then some h₁ else go n (.type_ a) (.type_ b)
+      | .exact a, h => go n (.type_ a) h
+      | h, .exact b => go n h (.type_ b)
+      | .type_ a, .type_ b =>
+        match T.lookup a.desc, T.lookup b.desc, canonIdx T a.desc, canonIdx T b.desc with
+        | some da, some db, some i, some j =>
+          if i > j then go n (immediateSuper da) h₂
+          else if j > i then go n h₁ (immediateSuper db)
+          else some h₁
+        | _, _, _, _ => none
+      | .type_ a, h => match T.lookup a.desc with
+        | some da => go n (immediateSuper da) h
+        | none => none
+      | h, .type_ b => match T.lookup b.desc with
+        | some db => go n h (immediateSuper db)
+        | none => none
+      | a, b => abstractLub a b
+
+/-- `val_lub` on references. -/
+def refLub (T : TypeTable) (a b : RefType) : Option RefType :=
+  (heapLub T a.typ b.typ).map fun h => ⟨a.nullable || b.nullable, h⟩
+
+/-- `diff_ref_type`: what remains of `a` once the values of `b` are removed. -/
+def diffRef (a b : RefType) : RefType := ⟨a.nullable && !b.nullable, a.typ⟩
 
 end Silmaril.Wasm.Wax.Full.Elab.GC

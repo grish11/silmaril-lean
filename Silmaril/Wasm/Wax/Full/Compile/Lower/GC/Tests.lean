@@ -2,10 +2,10 @@ module
 
 import Silmaril.Wasm.Wax.Full.Elab.GC.Defs
 import Silmaril.Wasm.Wax.Full.Compile.Lower.GC.Defs
-import Silmaril.Wasm.Wax.Full.Compile.Lower.Body.Defs
+import Silmaril.Wasm.Wax.Full.Compile.Lower.Registry.Defs
 meta import Silmaril.Wasm.Wax.Full.Elab.GC.Defs
 meta import Silmaril.Wasm.Wax.Full.Compile.Lower.GC.Defs
-meta import Silmaril.Wasm.Wax.Full.Compile.Lower.Body.Defs
+meta import Silmaril.Wasm.Wax.Full.Compile.Lower.Registry.Defs
 
 /-! # Tests of the gc lane, end to end
 
@@ -65,29 +65,24 @@ def L : LEnv := { elems := ["e"] }
 def infoOf (T : TypeTable) : TypeInfo :=
   { structFields := fun n => (T.structFields? n).map (·.map (·.1.desc)) }
 
-/-! ## The local composition -/
+/-! ## The composition
+
+The gc lane is registered with the shared dispatcher's lanes (`Elab.GC.laneWith`,
+`Lower.GC.lane`), before the calls lane. The shared dispatcher still types casts and
+`==`/`!=` itself before offering them to the lanes; `dispatch` and `lowerD` model the
+change requested on #7730 by offering those two shapes to the gc lane first. Function
+results are checked with `checkSub`, which the shared `check` does not yet call. -/
+
+def gcLane (G : GCEnv) : ElabLane := Elab.GC.laneWith fun _ => G
+def lanesFor (G : GCEnv) : List ElabLane := [gcLane G, Elab.Control.lane, Elab.Calls.lane]
 
 partial def dispatch (G : GCEnv) (i : Instr Loc) : ElabM TypedInstr := do
-  match ← Elab.GC.elab? G (dispatch G) i with
-  | some t => return t
-  | none => match ← arrayMethod? G (dispatch G) i with
-  | some t => return t
-  | none => match i.desc with
-    | .cast v (.signedtype t s strict) => do
-      let v' ← dispatch G v
-      match ← signedCastRef? G i.info (← single v') t with
-      | some c => return node i (.cast v' (.signedtype t s strict)) #[c]
-      | none => fail i.info "numeric lane"
-    | .binOp op a b => do
-      match op.desc with
-      | .eq | .ne =>
-        let a' ← dispatch G a
-        let b' ← dispatch G b
-        match ← Elab.GC.refEq? G op.loc (← single a') (← single b') with
-        | some c => return node i (.binOp op a' b') #[c]
-        | none => elabInstr i
-      | _ => elabInstr i
-    | _ => elabInstr i
+  match i.desc with
+  | .cast .. | .binOp .. =>
+    match ← (gcLane G).run ⟨dispatch G, elabSeqWith (lanesFor G)⟩ i with
+    | some t => return t
+    | none => elabWith (lanesFor G) i
+  | _ => elabWith (lanesFor G) i
 
 def elabFn (G : GCEnv) (params : List (String × ValType)) (results : List ValType)
     (body : List (Instr Loc)) : ElabM (List TypedInstr) := withScope do
@@ -106,19 +101,16 @@ def elabFn (G : GCEnv) (params : List (String × ValType)) (results : List ValTy
   for (c, r) in stack.toList.zip results do checkSub G l c ⟨r, none⟩
   return out
 
+def lowerLanes (L : LEnv) : List LowerLane := [Lower.GC.lane L, Lower.Control.lane, Lower.Calls.lane]
+
 partial def lowerD (L : LEnv) (i : TypedInstr) : LowerM (List TInstr) := do
-  match ← Lower.GC.lower? L (lowerD L) i with
-  | some code => return code
-  | none => match ← lowerArrayMethod? L (lowerD L) i with
-  | some code => return code
-  | none => match Lower.GC.lowerSignedCast? (lowerD L) i with
-    | some m => m
-    | none => match i.desc with
-      | .binOp op a b => do
-        match Lower.GC.refEq? op.desc (← operandType a) (← lowerD L a) (← lowerD L b) with
-        | some code => return code
-        | none => lowerInstr i
-      | _ => lowerInstr i
+  match i.desc with
+  | .cast .. | .binOp .. =>
+    let hooks : LowerHooks := ⟨lowerD L, fun is => do return (← is.mapM (lowerD L)).flatten⟩
+    match ← (Lower.GC.lane L).run hooks i with
+    | some code => return code
+    | none => lowerWith (lowerLanes L) i
+  | _ => lowerWith (lowerLanes L) i
 
 /-! ## Rendering, as `unfold.py` prints -/
 
@@ -640,6 +632,15 @@ def GI : GCEnv := { types := TypeTable.ofRecTypes isoRecs }
 def iso (a b : String) : String :=
   s!"{a} -> {b}: " ++
     if compile [("v", tref a)] [tref b] [get "v"] (G := GI) == "local.get $v" then "accept" else "reject"
+
+-- The flat table of `ModuleEnv.types` regroups these declarations exactly.
+def flatten (rs : List RecType) : List (String × SubType) := rs.flatMap (·.map fun m => (m.desc.1.desc, m.desc.2))
+#guard ((TypeTable.ofFlat (flatten isoRecs)).map fun d => (d.name, d.group, d.pos)) ==
+  ((TypeTable.ofRecTypes isoRecs).map fun d => (d.name, d.group, d.pos))
+#guard ((TypeTable.ofFlat (flatten descRecs)).map fun d => (d.name, d.group, d.pos)) ==
+  ((TypeTable.ofRecTypes descRecs).map fun d => (d.name, d.group, d.pos))
+-- What the flat table cannot recover: a `rec` group with no forward reference.
+#guard ((TypeTable.ofFlat (flatten [grp [("u", sub (.struct [])), ("v", sub (.struct []))]])).map (·.group)) == [0, 1]
 
 -- The lines of `iso.expected`, in order.
 #guard [iso "a1" "a2", iso "b1" "b2", iso "a1" "b3", iso "a1" "a3", iso "s" "a1", iso "a1" "s",

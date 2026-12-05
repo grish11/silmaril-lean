@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Wasm.Wax.Full.Elab.Env.Defs
+public import Silmaril.Wasm.Wax.Full.Elab.Lane.Defs
 public import Silmaril.Wasm.Wax.Full.Elab.GC.Types.Defs
 
 @[expose] public section
@@ -600,80 +600,6 @@ owns labels. The reference part is here: the source immediate `rt₁` is the lea
 upper bound of the operand's type and the target (`val_lub`), and the value that
 does not take the cast continues at `diff(rt₁, t)` (`diff_ref_type`). -/
 
-/-- `immediate_supertype`. -/
-def immediateSuper (d : TypeDef) : HeapType :=
-  match d.sub.supertype, d.sub.typ with
-  | some t, _ => .type_ t
-  | none, .struct _ => .struct
-  | none, .array _ => .array
-  | none, .func _ => .func
-  | none, .cont _ => .cont
-
-/-- The interned id of a declared name: the first entry equivalent to it. -/
-def canonIdx (T : TypeTable) (n : String) : Option Nat :=
-  T.findIdx? fun d => T.equiv d.name n
-
-def isBottom : HeapType → Bool
-  | .none | .noFunc | .noExtern | .noExn | .noCont => true
-  | _ => false
-
-/-- `heap_lub` on the abstract heap types. -/
-def abstractLub : HeapType → HeapType → Option HeapType
-  | .none, .none => some .none
-  | .none, .i31 | .i31, .i31 | .i31, .none => some .i31
-  | .none, .struct | .struct, .struct | .struct, .none => some .struct
-  | .none, .array | .array, .array | .array, .none => some .array
-  | .none, .eq | .i31, .eq | .struct, .eq | .array, .eq | .eq, .eq
-  | .eq, .none | .eq, .i31 | .eq, .struct | .eq, .array
-  | .struct, .i31 | .array, .i31 | .i31, .struct | .i31, .array
-  | .struct, .array | .array, .struct => some .eq
-  | .none, .any | .i31, .any | .struct, .any | .array, .any | .eq, .any | .any, .any
-  | .any, .none | .any, .eq | .any, .i31 | .any, .struct | .any, .array => some .any
-  | .noFunc, .noFunc => some .noFunc
-  | .noFunc, .func | .func, .func | .func, .noFunc => some .func
-  | .noExtern, .noExtern => some .noExtern
-  | .noExtern, .extern | .extern, .extern | .extern, .noExtern => some .extern
-  | .noExn, .noExn => some .noExn
-  | .noExn, .exn | .exn, .exn | .exn, .noExn => some .exn
-  | .noCont, .noCont => some .noCont
-  | .noCont, .cont | .cont, .cont | .cont, .noCont => some .cont
-  | _, _ => none
-
-/-- `heap_lub`: walk the later-declared side up its supertypes until both meet. -/
-def heapLub (T : TypeTable) (h₁ h₂ : HeapType) : Option HeapType :=
-  go (2 * T.length + 4) h₁ h₂
-where
-  go : Nat → HeapType → HeapType → Option HeapType
-    | 0, _, _ => none
-    | n + 1, h₁, h₂ =>
-      if isBottom h₁ && T.topHeap h₁ == T.topHeap h₂ then some h₂
-      else if isBottom h₂ && T.topHeap h₁ == T.topHeap h₂ then some h₁
-      else match h₁, h₂ with
-      | .exact a, .exact b => if T.equiv a.desc b.desc then some h₁ else go n (.type_ a) (.type_ b)
-      | .exact a, h => go n (.type_ a) h
-      | h, .exact b => go n h (.type_ b)
-      | .type_ a, .type_ b =>
-        match T.lookup a.desc, T.lookup b.desc, canonIdx T a.desc, canonIdx T b.desc with
-        | some da, some db, some i, some j =>
-          if i > j then go n (immediateSuper da) h₂
-          else if j > i then go n h₁ (immediateSuper db)
-          else some h₁
-        | _, _, _, _ => none
-      | .type_ a, h => match T.lookup a.desc with
-        | some da => go n (immediateSuper da) h
-        | none => none
-      | h, .type_ b => match T.lookup b.desc with
-        | some db => go n h (immediateSuper db)
-        | none => none
-      | a, b => abstractLub a b
-
-/-- `val_lub` on references. -/
-def refLub (T : TypeTable) (a b : RefType) : Option RefType :=
-  (heapLub T a.typ b.typ).map fun h => ⟨a.nullable || b.nullable, h⟩
-
-/-- `diff_ref_type`: what remains of `a` once the values of `b` are removed. -/
-def diffRef (a b : RefType) : RefType := ⟨a.nullable && !b.nullable, a.typ⟩
-
 /-- The reference part of `br_on_cast`/`br_on_cast_fail` on an operand of type `op`
 and target `t`: the source immediate `rt₁` and the residual `diff(rt₁, t)`. A
 `br_on_cast` branches with `t` and falls through with the residual;
@@ -726,5 +652,54 @@ def joinRef? (G : GCEnv) (loc : Loc) (a b : Cell) : ElabM (Option Cell) := do
     let c ← fresh (vt (.ref { r with nullable := true }))
     setT a (← getT c); return some c
   | _, _ => fail loc "the branches of this construct have different types"
+
+/-! ## The lane (`Elab.Lane` API) -/
+
+/-- The gc lane's view of the module tables. `ModuleEnv.types` is flat, so the
+recursion groups are reconstructed (`TypeTable.ofFlat`). -/
+def GCEnv.ofModuleEnv (env : ModuleEnv) (customDescriptors : Bool) : GCEnv :=
+  { types := TypeTable.ofFlat env.types, customDescriptors, elems := env.elems, datas := env.datas }
+
+/-- Run `k`; when it declines, restore the state, so the lane declines without
+changing state even after typing an operand to decide. -/
+def tentatively {α : Type} (k : ElabM (Option α)) : ElabM (Option α) := do
+  let saved ← get
+  let r ← k
+  if r.isNone then set saved
+  return r
+
+/-- The gc lane, for `Elab.Registry`, reading its tables through `env`. It must come before the calls lane (array
+methods before calls through struct fields). Casts and `==`/`!=` reach it only if the
+dispatcher offers them to the lanes before its numeric arms (requested on #7730): it
+claims a cast to a reference type outright, and a signed cast or a comparison only when
+an operand turns out to be a reference or a packed read, declining otherwise with the
+state restored. -/
+def laneWith (env : ModuleEnv → GCEnv) : ElabLane where
+  name := "gc"
+  run hooks i := do
+    let G := env (← read)
+    let recur := hooks.elabInstr
+    if let some t ← arrayMethod? G recur i then return some t
+    if let some t ← elab? G recur i then return some t
+    match i.desc with
+    | .cast v (.signedtype t s strict) => tentatively do
+      let v' ← recur v
+      match ← signedCastRef? G i.info (← single v') t with
+      | some c => return some (node i (.cast v' (.signedtype t s strict)) #[c])
+      | none => return none
+    | .binOp op a b =>
+      match op.desc with
+      | .eq | .ne => tentatively do
+        let a' ← recur a
+        let b' ← recur b
+        match ← refEq? G op.loc (← single a') (← single b') with
+        | some c => return some (node i (.binOp op a' b') #[c])
+        | none => return none
+      | _ => return none
+    | _ => return none
+
+/-- The gc lane over the module tables (`GCEnv.ofModuleEnv`). -/
+def lane (customDescriptors : Bool := false) : ElabLane :=
+  laneWith (GCEnv.ofModuleEnv · customDescriptors)
 
 end Silmaril.Wasm.Wax.Full.Elab.GC

@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Wasm.Wax.Full.Elab.Typed.Defs
 public import Silmaril.Wasm.Wax.Full.Compile.Lower.Types.Defs
+public import Silmaril.Wasm.Wax.Full.Compile.Lower.Lane.Defs
 
 @[expose] public section
 
@@ -216,31 +217,29 @@ def lower? (L : LEnv) (recur : LRecur m) (i : TypedInstr) : m (Option (List TIns
     | _ => return none
 
 /-- A signed cast whose operand is a packed read or a reference (`Elab.GC.signedCastRef?`
-typed it); `none` otherwise, for the numeric lane. -/
-def lowerSignedCast? (recur : LRecur m) (i : TypedInstr) : Option (m (List TInstr)) :=
-  match i.desc with
-  | .cast v (.signedtype t s _) =>
-    let widen : List TInstr := match t with | .i64 => [.i64ExtendI32 (signage s)] | _ => []
-    let packed (t : Typing) := match t.inferred? v with
-      | some .int8 | some .int16 => true
-      | _ => false
-    some do
-      let ty ← read
-      match v.desc, packed ty, ty.valType? v with
-      | .structGet o f, true, _ =>
-        let name ← typeName o
-        return (← recur o) ++
-          [.structGet (some (signage s)) (index ty.info.remap name) (index ty.info.remap f)] ++ widen
-      | .arrayGet a ix, true, _ =>
-        let name ← typeName a
-        return (← recur a) ++ (← recur ix) ++ [.arrayGet (some (signage s)) (index ty.info.remap name)] ++ widen
-      | _, _, some (.ref r) =>
-        let toI31 : List TInstr := match r.typ with
-          | .i31 => []
-          | _ => [.refCast ⟨false, .i31⟩]
-        return (← recur v) ++ toI31 ++ [.i31Get (signage s)] ++ widen
-      | _, _, _ => throw "not lowered here: a numeric signed conversion (numeric lane)"
-  | _ => none
+typed it); `none` otherwise, for the numeric lane. Decided from the typing alone. -/
+def lowerSignedCast? (recur : LRecur m) (i : TypedInstr) : m (Option (List TInstr)) := do
+  let .cast v (.signedtype t s _) := i.desc | return none
+  let ty ← read
+  let widen : List TInstr := match t with | .i64 => [.i64ExtendI32 (signage s)] | _ => []
+  let packed := match ty.inferred? v with
+    | some .int8 | some .int16 => true
+    | _ => false
+  match v.desc, packed, ty.valType? v with
+  | .structGet o f, true, _ =>
+    let name ← typeName o
+    return some ((← recur o) ++
+      [.structGet (some (signage s)) (index ty.info.remap name) (index ty.info.remap f)] ++ widen)
+  | .arrayGet a ix, true, _ =>
+    let name ← typeName a
+    return some ((← recur a) ++ (← recur ix) ++
+      [.arrayGet (some (signage s)) (index ty.info.remap name)] ++ widen)
+  | _, _, some (.ref r) =>
+    let toI31 : List TInstr := match r.typ with
+      | .i31 => []
+      | _ => [.refCast ⟨false, .i31⟩]
+    return some ((← recur v) ++ toI31 ++ [.i31Get (signage s)] ++ widen)
+  | _, _, _ => return none
 
 /-- `==`/`!=` with a reference left operand: `ref.eq`, negated for `!=` (there is no
 `ref.ne`). `none` for a numeric operand. -/
@@ -292,5 +291,22 @@ def castBranchImmediates (remap : String → String) (operand : Option ValType) 
       | _ => r
     | _ => target
   (refType remap src, refType remap target)
+
+/-- The gc lane, for `Lower.Registry`, before the calls lane. Casts and `==`/`!=` reach
+it only if the dispatcher offers them to the lanes before its numeric arms (requested
+on #7730). -/
+def lane (L : LEnv := {}) : LowerLane where
+  name := "gc"
+  run hooks i := do
+    let recur := hooks.lowerInstr
+    if let some c ← lower? L recur i then return some c
+    if let some c ← lowerArrayMethod? L recur i then return some c
+    if let some c ← lowerSignedCast? recur i then return some c
+    match i.desc with
+    | .binOp op a b =>
+      match (← read).valType? a with
+      | some ty@(.ref _) => return refEq? op.desc ty (← recur a) (← recur b)
+      | _ => return none
+    | _ => return none
 
 end Silmaril.Wasm.Wax.Full.Lower.GC

@@ -25,6 +25,14 @@ The reference is `ocsigen/wax` at commit `a7cd5b177c3b0a4bfcc9b492e4cc2fca5a2800
 
 ## Interface
 
+The lane plugs into the lane API of #7730 (`Elab.Lane`, `Lower.Lane`):
+- `Elab.GC.lane customDescriptors : ElabLane` reads its tables from `ModuleEnv`
+  (`GCEnv.ofModuleEnv`); `laneWith` takes them explicitly.
+- `Lower.GC.lane (L : LEnv) : LowerLane`.
+
+Both must be registered before the calls lane. The entry points below are what the
+lanes are made of, and the hooks other lanes call.
+
 The lane is open-recursive. It takes the dispatcher as a callback (`Recur`, `LRecur`), so
 it imports neither `Elab.Body` nor `Lower.Body`, and the dispatcher can call it.
 
@@ -60,8 +68,20 @@ def castBranchImmediates : (String → String) → Option ValType → RefType �
 
 Wiring into the shared dispatcher is owned by the dispatcher track, in #7730, and is not
 done here:
-1. `ModuleEnv` carries a `GCEnv`, or its fields. The module lane fills the type table
-   (with aliases and `..` splices expanded) and the segment tables.
+1. Register the lanes in `Elab.Registry` and `Lower.Registry`, before the calls lane.
+   The dispatcher currently types `.cast` and `.binOp` itself before offering an
+   instruction to the lanes, so reference casts, signed casts of references and packed
+   reads, and `==`/`!=` on references never reach the gc lane. It should offer those
+   two shapes to the lanes first. The gc lane declines numeric ones with the state
+   restored. The tests model exactly this.
+   `ModuleEnv` already has `types`, `elems` and `datas`. It still needs the
+   custom-descriptors flag, and the lowering needs the element-segment names (`LEnv`).
+   `ModuleEnv.types` is flat. `TypeTable.ofFlat` rebuilds the recursion groups as the
+   smallest runs closed under forward references. That is exact for every fixture here,
+   but **not** for a `rec` group whose members do not refer forward: it would split
+   `rec { type u = {}; type v = {}; }` and then treat `u` as equal to a lone
+   `type w = {};`, which upstream distinguishes. `ModuleEnv.types` should therefore
+   carry each type's group and position.
 2. `Env.check` delegates the reference arm to `valSub`, or calls `checkSub`. The
    current arm compares `ValType`s with `==`, which includes the source location of
    type names. As a result, the same named reference written in two places does not
