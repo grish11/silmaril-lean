@@ -6,8 +6,9 @@ import Silmaril.Proofs.Wasm.Wax.Equiv
 
 /-! # The lowering respects sugar equivalence
 
-* Each sugar rule is identified by the normalizer `desugar`, and `desugar` is a congruence:
-  sugar-equivalent programs have the same normal form (`desugar_of_sugarEq`).
+* `desugar` decides sugar equivalence: two programs are sugar-equivalent exactly when they
+  have the same normal form (`sugarEq_iff`, `moduleSugarEq_iff`); every program is
+  sugar-equivalent to its normal form, and `desugar` is idempotent.
 * Hence sugar-equivalent modules lower to the same Core module (`lower_of_moduleSugarEq`),
   and so, by `toWasm_eq_iff`, to the same binary.
 
@@ -31,6 +32,21 @@ theorem desugar_of_step {a b : Instr} (h : Step a b) : desugar a = desugar b :=
 
 theorem desugar_of_sugarEq {a b : Instr} (h : SugarEq a b) : desugar a = desugar b :=
   Proofs.sugarEq_desugar h
+
+/-- Every program rewrites (forwards) to its normal form. -/
+theorem sugarEq_desugar (a : Instr) : SugarEq a (desugar a) :=
+  Proofs.sugarEq_toNormal a
+
+/-- Sugar equivalence is decided by normal forms. -/
+theorem sugarEq_iff {a b : Instr} : SugarEq a b ↔ desugar a = desugar b :=
+  Proofs.sugarEq_iff
+
+theorem desugar_idem (a : Instr) : desugar (desugar a) = desugar a :=
+  Proofs.desugar_idem a
+
+theorem moduleSugarEq_iff {m m' : Module} :
+    ModuleSugarEq m m' ↔ desugarModule m = desugarModule m' :=
+  Proofs.moduleSugarEq_iff
 
 theorem not_sugarEq_of_desugar_ne {a b : Instr} (h : desugar a ≠ desugar b) : ¬ SugarEq a b :=
   fun e => h (desugar_of_sugarEq e)

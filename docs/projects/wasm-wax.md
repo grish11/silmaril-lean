@@ -51,7 +51,7 @@ All are kernel-checked with only `propext`, `Classical.choice` and `Quot.sound`.
 | `Fold.flattenForest_injective`, `Fold.decode_flattenForest` | for any arity, postfix flattening is injective on well-formed folded forests, with `decode` as inverse |
 | `Fold.image_iff`, `Fold.decode_isSome_iff`, `Fold.flatten_decode` | the image of flattening is exactly the sequences passing the stack-height check `Stackable`, on which `decode` is a right inverse |
 | `Fold.moduleStackable_sound` | a module passing `moduleStackable` has every body equal to the flattening of a well-formed forest of Core instructions |
-| `desugar_of_sugarEq`, `not_sugarEq_of_desugar_ne` | sugar-equivalent programs have the same normal form |
+| `sugarEq_iff`, `moduleSugarEq_iff`, `sugarEq_desugar`, `desugar_idem` | sugar equivalence holds exactly between programs with the same `desugar` normal form; every program is equivalent to its normal form, which is a fixed point |
 | `lower_of_moduleSugarEq` | sugar-equivalent modules lower to the same Core module |
 
 ### The three equivalences
@@ -79,8 +79,6 @@ Injectivity is proved where it holds: from the folded structure to the instructi
   tree-shaped (`moduleStackable`), and that lowering agrees with the reference compiler.
 * The lexer and parser are tested, not proved against a grammar; there is no Wax printer
   and no parse/print round trip.
-* There is no proof that every program is sugar-equivalent to its normal form (the
-  converse of `desugar_of_sugarEq`), nor a proof that `desugar` is idempotent.
 * Decompilation (Wasm/WAT to Wax), the formatter, trivia, source maps and the constructs
   listed as unsupported above are not formalized.
 
