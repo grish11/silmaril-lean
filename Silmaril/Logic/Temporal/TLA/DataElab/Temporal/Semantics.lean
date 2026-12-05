@@ -64,13 +64,27 @@ inductive Predicate (signature : ExternalSignature) (fragment : Fragment := .cor
   | unchanged (obs : Observation signature fragment)
   | bracket (kind : Surface.ActionBracket) (p : Predicate signature fragment) (obs : Observation signature fragment)
   | enabled (p : Predicate signature fragment)
+  /-- `I!(ENABLED A)` under INSTANCE replay (book §17.8, p. 337). `p` reads each
+  home variable of `binds` at its own coordinate. The source overrides those
+  coordinates with their state-level host replacements, and the successor ranges
+  over every valuation, so primed home variables are bound rather than substituted. -/
+  | enabledFrom (binds : List (BindingId × ScopedExpr signature fragment)) (p : Predicate signature fragment)
   /-- `p \cdot q`: one intermediate state of the selected space joins the steps. -/
   | compose (p q : Predicate signature fragment)
+
+/-- The home source of a replayed ENABLED: each bound home coordinate takes its
+host replacement at `σ`; every other coordinate keeps its value in `σ`. -/
+noncomputable def substituteState (binds : List (BindingId × ScopedExpr signature fragment))
+    (I : Interpretation V signature fragment) (ρ : RigidEnv V) (witnesses : Witnesses V)
+    (σ : State V) : State V :=
+  fun id => match binds.lookup id with
+    | some e => e.eval I ρ witnesses σ σ
+    | none => σ id
 
 open Classical in
 mutual
 
-noncomputable def Predicate.evalIn (I : Interpretation V signature fragment) (ρ : RigidEnv V)
+noncomputable def Predicate.evalIn {S : Type u} (I : Interpretation V signature fragment) (ρ : RigidEnv V)
     (witnesses : Witnesses V) (read : S → State V)
     (p : Predicate signature fragment) (s t : S) : V :=
   let B := I.booleans
@@ -96,13 +110,16 @@ noncomputable def Predicate.evalIn (I : Interpretation V signature fragment) (ρ
       | .square => A.bracket f s t
       | .angle => A.angle f s t)
   | .enabled p => B.ofProp (Action.enabled (fun source target => B.holds (p.evalIn I ρ witnesses read source target)) s)
+  | .enabledFrom binds p =>
+    let source := substituteState binds I ρ witnesses (read s)
+    B.ofProp (Action.enabled (fun a b => B.holds (p.evalIn (S := State V) I ρ witnesses id a b)) source)
   | .compose p q =>
     let A : Action S := fun source target => B.holds (p.evalIn I ρ witnesses read source target)
     let C : Action S := fun source target => B.holds (q.evalIn I ρ witnesses read source target)
     B.ofProp (A.compose C s t)
 termination_by structural p
 
-noncomputable def Predicate.evalListIn (I : Interpretation V signature fragment) (ρ : RigidEnv V)
+noncomputable def Predicate.evalListIn {S : Type u} (I : Interpretation V signature fragment) (ρ : RigidEnv V)
     (witnesses : Witnesses V) (read : S → State V)
     (items : List (Predicate signature fragment)) (s t : S) : List V :=
   match items with

@@ -108,6 +108,10 @@ instead of substituting. -/
 private def replayBoundOperators : List Name :=
   [.symbol .prefix "ENABLED", .symbol .infix "\\cdot", .symbol .infix "-+->"]
 
+/-- The one replay-bound operator a caller can opt in to: a direct `ENABLED`
+application, which the temporal lowering replays with its own bound successor. -/
+private def replayEnabledOperator : Name := .symbol .prefix "ENABLED"
+
 private structure Analysis where
   term : LevelTerm := {}
   requirements : List Requirement := []
@@ -191,6 +195,9 @@ private structure Context where
   registry : CheckedRegistry
   sourceModule : CheckedModule
   replaying : Bool
+  /-- Admit a direct `ENABLED` application while replaying. Its consumer must
+  bind the primed home variables (book §17.8) instead of substituting them. -/
+  replayEnabled : Bool := false
   oldValues : List (BindingId × LevelTerm) := []
   /-- The original summaries of the checked registry, used to classify an instancee. -/
   base : OperatorTable
@@ -306,7 +313,8 @@ private def applyBinding (context : Context) (site : Site) (binding : Binding)
     (operands : List CallArgument) : CheckM Analysis := do
   match binding.id, binding.kind with
   | .builtin name, _ =>
-    if context.replaying && name ∈ replayBoundOperators then
+    if context.replaying && name ∈ replayBoundOperators &&
+        !(context.replayEnabled && name == replayEnabledOperator) then
       failAt site (.unsupported .instanceImplicitBinding)
     let expressions ← operands.mapM fun
       | .expression source position operand => pure (source, position, operand)
@@ -634,7 +642,7 @@ private instance : Inhabited (CheckM (List Requirement)) := ⟨pure []⟩
 
 -- Replay follows dependency edges of the already cycle-checked registry.
 private partial def checkModule (registry : CheckedRegistry) (external : ExternalLevels)
-    (base replacements : OperatorTable) (replaying : Bool) (id : ModuleId)
+    (replayEnabled : Bool) (base replacements : OperatorTable) (replaying : Bool) (id : ModuleId)
     (resolved : CheckedModule) (selectedUnit : Option Nat) : CheckM (List Requirement) := do
   for binding in resolved.bindings do
     if let some summary := replacements.lookup binding.id then
@@ -645,9 +653,9 @@ private partial def checkModule (registry : CheckedRegistry) (external : Externa
   let moduleSite : Site := ⟨id, []⟩
   let replay (target : ModuleId) (actual : OperatorTable) : CheckM (List Requirement) := do
     let requirements ← (registry.extendedModules target).mapM fun (dep, mod) =>
-      checkModule registry external base actual true dep mod none
+      checkModule registry external replayEnabled base actual true dep mod none
     return requirements.flatten
-  let context : Context := { registry, sourceModule := resolved, replaying, base, replay }
+  let context : Context := { registry, sourceModule := resolved, replaying, replayEnabled, base, replay }
   let mut requirements := []
   for (unit, index) in source.units.zipIdx do
     unless selectedUnit.all (· == index) do continue
@@ -681,7 +689,7 @@ private def validateExternal (registry : CheckedRegistry) (external : ExternalLe
     seen := id :: seen
 
 private def checkRegistry (registry : CheckedRegistry) (external : ExternalLevels)
-    (selection : Option UnitKind) :
+    (selection : Option UnitKind) (replayEnabled : Bool := false) :
     Except Diagnostic CheckedLevels := do
   let verify : CheckM Unit := do
     validateExternal registry external
@@ -689,15 +697,18 @@ private def checkRegistry (registry : CheckedRegistry) (external : ExternalLevel
       let expected := if id == registry.root then selection else none
       unless mod.selection.map (·.kind) == expected do
         failAt ⟨id, []⟩ (.unsupported .declaration)
-      discard <| checkModule registry external (← get).operators [] false id mod mod.selectedUnit
+      discard <| checkModule registry external replayEnabled (← get).operators [] false id mod
+        mod.selectedUnit
   let (_, state) ← verify.run {}
   return ⟨state.expressions.reverse, state.operators.reverse, state.replays⟩
 
 /-- Check every reachable module and every body in its resolved syntax profile.
-Signature-only operator declarations must have a supplied level signature. -/
-public def check (registry : CheckedRegistry) (external : ExternalLevels := []) :
-    Except Diagnostic CheckedLevels :=
-  checkRegistry registry external none
+Signature-only operator declarations must have a supplied level signature.
+`replayEnabled` admits a direct `ENABLED` in a replayed body; its consumer must
+bind the primed home variables. `\cdot`, `-+->`, fairness and `\AA` stay rejected. -/
+public def check (registry : CheckedRegistry) (external : ExternalLevels := [])
+    (replayEnabled : Bool := false) : Except Diagnostic CheckedLevels :=
+  checkRegistry registry external none replayEnabled
 
 /-- Check the selected root operator and its import closure. Skipped operator
 bodies supply no level summaries. A call to one requires a summary and fails. -/
