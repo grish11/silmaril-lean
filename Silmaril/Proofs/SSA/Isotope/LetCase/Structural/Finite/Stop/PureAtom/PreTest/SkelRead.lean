@@ -167,12 +167,12 @@ theorem fresh_separated {n : Nat} {Γ : BoundCtx (Ty α) n} {ρ : BoundEnv (CVal
   exact MixedProofs.Shape.cfreshEnv_separated (Φ := Σ') (Shape.atom a) sep bnd
 
 /-- Transparent separation: atom slots of one sort with equal codes are equal. -/
-def TSep {n : Nat} {Γ : BoundCtx (Ty α) n} (ρ : BoundEnv (CVal α Σ') Γ) : Prop :=
+@[expose] def TSep {n : Nat} {Γ : BoundCtx (Ty α) n} (ρ : BoundEnv (CVal α Σ') Γ) : Prop :=
   ∀ (i j : Fin n) (a : α) (hi : Γ.get i = .base a) (hj : Γ.get j = .base a),
     cast (congrArg (CVal α Σ') hi) (ρ i) = cast (congrArg (CVal α Σ') hj) (ρ j) → i = j
 
 /-- Transparent bound: every atom slot carries an input code below `N`. -/
-def TBnd {n : Nat} {Γ : BoundCtx (Ty α) n} (ρ : BoundEnv (CVal α Σ') Γ) (N : Nat) : Prop :=
+@[expose] def TBnd {n : Nat} {Γ : BoundCtx (Ty α) n} (ρ : BoundEnv (CVal α Σ') Γ) (N : Nat) : Prop :=
   ∀ (i : Fin n) (a : α) (hi : Γ.get i = .base a),
     ∃ m < N, cast (congrArg (CVal α Σ') hi) (ρ i) = (Code.input m : Code Σ')
 
@@ -304,7 +304,7 @@ theorem avoid_prune : {n : Nat} → {Γ : BoundCtx (Ty α) n} → {A : Ty α} �
 /-! ## Readback -/
 
 /-- A test model consistent with a partial assignment. -/
-def Cons (π : Code Σ' → Option Bool) (δ : Code Σ' → Bool) : Prop :=
+@[expose] def Cons (π : Code Σ' → Option Bool) (δ : Code Σ' → Bool) : Prop :=
   ∀ c b, π c = some b → δ c = b
 
 omit [∀ k, Preorder (P k)] in
@@ -312,7 +312,7 @@ theorem cons_extend (π : Code Σ' → Option Bool) : Cons π (fun c => (π c).g
   fun c b h => by simp [h]
 
 /-- The slots of the test sort already answered by `π`. -/
-def Known {n : Nat} {Γ : BoundCtx (Ty α) n} (ρ : BoundEnv (CVal α Σ') Γ)
+@[expose] def Known {n : Nat} {Γ : BoundCtx (Ty α) n} (ρ : BoundEnv (CVal α Σ') Γ)
     (π : Code Σ' → Option Bool) (i : Fin n) : Prop :=
   ∃ h : Γ.get i = .base a₀, (π (codeOf ρ i h)).isSome
 
