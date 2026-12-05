@@ -31,7 +31,7 @@ declaration-stack entry.
 | `bool` | Zero or one | Existing truth rules for all supported values. The zero-argument result is `False`. |
 | `len` | Exactly one | List, tuple or range length, dictionary entry count, or string and element-view byte length. Other represented types give a type error. |
 | `type` | Exactly one | A string naming the existing value tag, including `NoneType`, `function` and `builtin_function_or_method`. |
-| `repr` | Exactly one | Bounded quoted string text, scalar spellings, and bounded acyclic list, tuple, and dictionary text. |
+| `repr` | Exactly one | Bounded quoted string text, scalar spellings, and bounded acyclic list, tuple, dictionary, and set text. |
 | `str` | Exactly one | Passes existing Starlark strings through and shares scalar and aggregate spellings with `repr`. |
 | `list` | Zero or one | Allocates a fresh mutable list. The optional iterable is a list, tuple, dictionary, range or string element view. |
 | `tuple` | Zero or one | Returns an immutable tuple over the same iterable domain. The internal tuple cell carries its structural key when hashable. |
@@ -132,8 +132,7 @@ rather than Go's `{...}`. The depth and traversal budgets also apply to
 keys and values, and both contribute to the quoted-input allowance. A key
 or value without checked text support remains a first reached fault.
 
-Go sets also use the table's insertion chain. The checked library has an
-[opt-in constructor](#opt-in-set-constructor), but no set rendering.
+Go sets also use the table's insertion chain; see [ordered set text](#ordered-set-text).
 [Source and oracle controls](../../scripts/starlark/unicode/README.md#aggregate-interpolation-fields)
 
 ### Ordered set storage prerequisite
@@ -141,8 +140,7 @@ Go sets also use the table's insertion chain. The checked library has an
 Pinned Go's `Set.Insert` inserts an element as a key with `None` as the
 payload. Its writer emits `set([`, the live stored members' recursive
 `repr` spellings in insertion order separated by `, `, then `])`.
-The empty spelling is `set([])`. This specifies the observed Go-shaped
-text, not a checked set renderer. Duplicate insertion leaves the original
+The empty spelling is `set([])`. Duplicate insertion leaves the original
 representative and its position intact (including `1.0` followed by `1`).
 Removal unlinks the selected member, reinsertion appends, and growth
 rehashes in the existing chain order.
@@ -168,8 +166,8 @@ All faults preserve the full reached state. Existing aliases share an
 address and freeze flag; distinct allocations do not. A guard-only check
 reads a correctly typed cell before checking frozen and active iteration,
 in that order. No code can edit a published set through the generic cell
-edit, and the new layer does not acquire a language iterator or expose
-methods, general set operators, or rendering.
+edit. The allocator does not acquire a language iterator or expose
+methods or general set operators.
 
 [Storage rules and proofs](../../Silmaril/Languages/Starlark/Lists/GoSet/Thms.lean) · [Storage oracle](../../scripts/starlark/unicode/README.md#ordered-set-storage) · [Heap oracle](../../scripts/starlark/unicode/README.md#host-set-heap)
 
@@ -196,13 +194,36 @@ The module returns the restored residual state without publication on error.
 
 Only omitted, list and tuple constructor operands, the scalar-key profile,
 and at most 1,024 input occurrences are checked. Go accepts additional
-iterables and keys and has no such occurrence bound. The differential
-oracle executes unchanged source under both implementations and compares
-**individual ordered members** through host observation, not whole-set
-text or language iteration. It uses Go's partial globals only to observe
-effects on an error, not as a Lean publication model. Set mutation, language
-iteration, operators, and rendering are outside this profile.
-[Source and oracle controls](../../scripts/starlark/unicode/README.md#opt-in-source-set-constructor)
+iterables and keys and has no such occurrence bound. The constructor
+oracle compares **individual ordered members** through host observation,
+not whole-set text or language iteration. It uses Go's partial globals only
+to observe effects on an error, not as a Lean publication model.
+[Constructor source and oracle controls](../../scripts/starlark/unicode/README.md#opt-in-source-set-constructor)
+
+### Ordered set text
+
+Stock `str` and `repr`, percent `%s`/`%r`, and brace default/`!s`/`!r`
+all use the same reached-heap plan for set values, including sets nested
+inside lists, tuples, or dictionary values. The set visit emits `set([`,
+then recursively renders the stored representatives in order, then emits
+`])`. No key is recanonicalized or rehashed. For example, a set built from
+`[1.0, 1, -0.0, 0]` renders as `set([1.0, -0.0])`. Members use ordinary
+nested quoting and spelling. Sets, like tuples, retain the incoming path;
+existing list and dictionary cycle faults and sibling alias handling are
+unchanged. The constructor cannot make cyclic set members; a malformed
+host self-reference is bounded by depth, not by a Go cycle placeholder.
+
+`setRuns_iff` ties the independent traversal to the exact stored member
+sequence. The allocator stores the ordered representatives certified by the
+storage rules; read-only rendering never replaces them. A set counts as one
+container against the existing 64-container branch depth; the synthetic
+`[` in its spelling is not another heap node. Traversal tasks and quoted
+input bytes have the existing 262,144 allowances, and packing applies the
+65,536-byte cap to the final output, not individual fields. Scanning and
+operand effects retain their existing order. These bounds are checked-profile
+limits, not Go behavior. Set mutation, language iteration, operators and
+Go cycle placeholders are not part of this slice.
+[Plan and state theorems](../../Silmaril/Languages/Starlark/Functions/Builtins/StringRender/Aggregate/Thms.lean) · [Whole-set source controls](../../scripts/starlark/unicode/README.md#ordered-set-text)
 
 ### Aggregate interpolation fields
 
@@ -474,8 +495,6 @@ fault takes precedence over subsequent fields and the total size
 check. The shared renderer keeps the 65,536-byte preflight and preserves
 the full reached state on either exit.
 [Character and interpolation proofs](../../Silmaril/Languages/Starlark/Lists/PercentFormat/Thms.lean)
-
-Set rendering remains outside the checked profile.
 
 ## Materializing ranges
 

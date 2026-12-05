@@ -14,9 +14,10 @@ This page is row 24 of the paper tracker [sparc-tso-pomsets.md](sparc-tso-pomset
 It depends on `U` and `Balancing` (Lemma 4.1's `ω`, rows 23–23a), on the pomset
 footprints `FP` and `Gamma` (rows 17–18), and on `Lin` from the executions (row 20).
 
-**Status: partial.** Theorem 4.4 is *not* proved. `soundness_of` and
-`soundness_ppo_of` are conditional on the one open obligation below
-(`Task.lemma43`, Lemma 4.3), and are not full soundness.
+**Status: done.** Theorem 4.4 is `soundness` / `soundness_ppo`, for every finite
+`P' ∈ P_TSO(p)`, every `Λ ∈ Lin(P')`, every `(σ,τ) ∈ ⟦P'⟧^ζ_Λ` and every `ω`, with no
+open hypothesis. Lemma 4.3 is proved with one added hypothesis on `ω`
+(`JoinFlushed`), which every `ω` of a finite `P_TSO` pomset satisfies; see the notes.
 
 ## The candidate order
 
@@ -45,32 +46,23 @@ The paper identifies the entries of `Λ↾A_PO` with the events of `U(P')`: a re
 | Axiom V: choice of the Va, Vb or Vc witness | `candOrder_axV` | done (conditional on the three value equations) |
 | Def. 2.3 invariant under isomorphism | `TsoConsistent.iso` | done |
 | Regression: `x̄:=1 → x:=1` has a flushed `ω` and a TSO-consistent candidate order | `SoundnessExamples.flush_tsoConsistent` | done |
-| Theorem 4.4 | `soundness_of`, `soundness_ppo_of` | conditional on the tasks below |
+| Theorem 4.4 | `soundness`, `soundness_ppo`; over executions `soundness_exec` (`Exec(P)` of #7800, initial state `σ ⊇ σ'`) | done |
 | Lemma 4.2 (restricted to `x̄`), for the actual footprint `FP` | `Task.lemma42_holds`: `read_memory` (induction on `FP`, using `FP.buf_count`/`buf_dom`/`buf_sub` of #7873 and `FP.final_glob`) and the `ω`-bijection `bufBelow_eq_writeBelow` | done |
-| Lemma 4.3 | `Task.lemma43` | open |
+| Lemma 4.3 (with `ω.JoinFlushed`), for the actual footprint `FP` | `Task.lemma43_holds`: `read_buffer` (induction on `FP`, using `FP.buf_count`/`buf_dom`/`buf_sub` and `FP.buf_last` of #7873/#7889), `writeBelow_lt_bufBelow` | done |
 | Vc step (paper: Prop. 3.15), for the actual footprint `FP` | `Task.readInitial_holds` (induction on `FP`, with `FP.final_glob` and the frame lemma `buf_final_none`) | done |
 | Flushing properties of `ω` for finite `P_TSO` pomsets: fork, join, read-comparable (each separately, for every `ω`) | `Lemma41.flush_lt_fork`, `Lemma41.flush_lt_join`, `Lemma41.flush_comparable`; `Task.ptsoFlushed_holds` | done |
 
 All checked results use only `propext`, `Classical.choice` and `Quot.sound`.
 
-## Open obligations
+## Former obligations (all discharged)
 
-* **`Task.ptsoFlushed` (done).** Proved in the `U` topic
-  (`Silmaril.Proofs.Semantics.SparcTso.Unbuffer.Flushed`) by three separate pairing
-  invariants (`ForkInv`, `JoinInv`, `CompInv`). Each is preserved by every
-  constructor of the Lemma 4.1 pairing (`PairingInv`), so it holds for the pairing of
-  every finite `P_T` pomset (`inv_cmd_pt_pairing`, the Lemma 4.1 induction made generic
-  in the invariant). Uniqueness of `ω` (`Lemma41.balancing_unique`) transfers the
-  three properties to every `ω`. No extra side condition was needed: the fork and
-  join clauses hold for all events, not only those that are not global writes.
-* **`Task.lemma43`** (Lemma 4.2 is done). Lemma 4.3 also needs the *value* held in
-  `x̄` while the count is positive: the value of the `<_Λ`-last buffer write to `x`
-  (Prop. 3.15(3)/(4) in value form, planned upstream as `FP.buf_last`). The read-side
-  induction will extend `read_memory` with the positive-count case. A `<_P`-maximal
-  buffer write below a read is `<_Λ`-last among those still pending only if no
-  incomparable buffer write to `x` lies below the read; for `P_TSO` this follows from
-  `JoinFlushed`, so the statement used will add that hypothesis (available from
-  `Task.ptsoFlushed_holds`) and is documented as such.
+* `Task.readInitial` (Vc step): `read_initial`, induction on `FP` with Cor. 3.16.
+* `Task.ptsoFlushed`: three pairing invariants in the `U` topic
+  (`Silmaril.Proofs.Semantics.SparcTso.Unbuffer.Flushed`) and uniqueness of `ω`.
+* `Task.lemma42`: `read_memory` (count zero ⇒ memory) and the `ω`-bijection
+  `bufBelow_eq_writeBelow`.
+* `Task.lemma43`: `read_buffer` (count positive ⇒ greatest buffered write) and
+  `writeBelow_lt_bufBelow`.
 
 ## Notes on the statements
 
@@ -94,6 +86,12 @@ All checked results use only `propext`, `Classical.choice` and `Quot.sound`.
   Another thread can buffer a write to `x` before the read, so `Task.readInitial`
   states the step directly: a read with no global write to `x` before it in `Λ`
   and no buffer write to `x` below it in `<_P` reads `σ(x)`.
+* **Lemma 4.3's added hypothesis.** The proof reads "the maximal such `b'`" as the
+  greatest buffer write to `x` below `r`. `Task.lemma43` therefore assumes
+  `ω.JoinFlushed`, which rules out buffer writes to `x` below `r` that are
+  incomparable with `b`. Every `ω` of a finite `P_TSO` pomset satisfies it
+  (`Lemma41.flush_lt_join`). Whether the printed statement holds without it for
+  arbitrary pomsets is not settled here; no correction is claimed.
 * **Axioms F and J for `δ`.** The paper treats the case where `α₁` is a read
   "by L". The same argument covers `α₁ = δ`.
 
