@@ -42,7 +42,9 @@ Constants are read with the WebAssembly text format's literal relations through
 ## Differences from upstream
 
 Upstream raises on several inputs; here they are errors: an unknown identifier, label,
-field or alias, a type use with neither index nor signature, an unreadable literal.
+field or alias, an unreadable literal. A type use with neither index nor signature is the
+empty signature, as in the text format (upstream's parser fills it in; its resolver
+would assert).
 These checks are stricter than upstream: a symbolic name bound twice in one space is an
 error (upstream silently takes the last binding), and so is a mismatched inline
 signature. Numeric indices are passed through unchecked, as upstream does; checking
@@ -160,7 +162,7 @@ def typeUse (env : Env) (t : TTypeUse) : RM Nat := do
       else throw s!"inline signature does not match type {n}"
     | none => throw s!"type {n} is not a known function type"
   | none, some s => internFuncType (← liftM (funcType env s))
-  | none, none => throw "type use with neither index nor signature"
+  | none, none => internFuncType ⟨#[], #[]⟩
 where
   liftM {α : Type} (e : Except String α) : RM α := StateT.lift e
 
