@@ -1,5 +1,6 @@
 module
 
+import Silmaril.Languages.Starlark.Lists.GoSet.Runtime.Thms
 public import Silmaril.Languages.Starlark.Functions.Builtins.Operational.Defs
 import Silmaril.Languages.Starlark.Lists.Iteration.Thms
 import Silmaril.Languages.Starlark.Binary64.Thms
@@ -19,7 +20,7 @@ import Silmaril.Languages.Starlark.Functions.Builtins.StringFormat.Thms
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringJoin
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringPartition
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringRemoveAffix
-import Silmaril.Languages.Starlark.Functions.Builtins.StringRender.Thms
+import Silmaril.Languages.Starlark.Functions.Builtins.StringRender.Aggregate.Thms
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringReplace
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringSplit
 import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.StringSplitLines
@@ -75,7 +76,7 @@ private theorem reads_items (id : Builtin) (state : State) (value : Value) :
   | dict address => exact items_eq_of_reads (.dict address) ▸ Items.dict address
   | range => exact .range ((cursorCollects_iff_collect _ _).mpr rfl)
   | stringElems => exact .stringElems ((stringElemsCursor_iff ..).mpr rfl)
-  | scalar | string | rawString | builtin | function => exact .invalid (by simp [IsCollection])
+  | scalar | string | rawString | builtin | function | set => exact .invalid (by simp [IsCollection])
 
 theorem truthCursor_eq_of_scans {stop : Bool} {cursor : Cursor} {state : State} {out : Outcome Value}
     (scan : TruthScans stop cursor state out) : truthCursor stop cursor state = out := by
@@ -201,6 +202,14 @@ private theorem clearEdits (state : State) (address : Address) (out : Outcome Un
       editList address (fun _ => .ok []) state = out :=
   listEdits_iff_editList state address (fun _ _ => eq_comm) out
 
+theorem set_error_preserves {state final : State} {args : Actual} {error : Error}
+    (ran : Invokes state .set args (.error error final)) : final = state := by
+  cases ran with
+  | setEmpty allocated | setOne allocated => cases allocated <;> rfl
+  | keyword | extra => rfl
+  | missing arity | unaryMissing arity => simp [minArity] at arity
+  | unaryExtra arity => simp [maxArity] at arity
+
 theorem invoke_eq_of_invokes {state : State} {id : Builtin} {args : Actual} {out : Outcome Value}
     (h : Invokes state id args out) : invoke id args state = out := by
   cases h with
@@ -251,7 +260,8 @@ theorem invoke_eq_of_invokes {state : State} {id : Builtin} {args : Actual} {out
   | stringReplace ran | stringReplaceLimited ran => exact (stringReplaces_iff_stringReplaceAt ..).mp ran
   | stringSplitDefault ran | stringSplitSeparator ran | stringSplitLimited ran =>
     exact (stringSplits_iff_stringSplitAt ..).mp ran
-  | stringRender ran => exact stringRenderAt_eq_of_renders state ran
+  | setEmpty ran | setOne ran => exact (GoSet.Runtime.allocates_iff ..).mp ran
+  | stringRender ran => exact stringRenderInAt_eq_of_renders state ran
   | stringJoin ran => exact (stringJoins_iff_stringJoinAt ..).mp ran
   | stringIsSpace ran => exact (stringSpaceTests_iff_stringIsSpace ..).mp ran
   | stringCharacter ran => exact (stringCharacterTests_iff_stringHasCharacterClass ..).mp ran
@@ -294,6 +304,7 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
       | bool => exact .emptyBool
       | list => exact .emptyList
       | tuple => exact .emptyTuple
+      | set => exact .setEmpty ((GoSet.Runtime.allocates_iff ..).mpr rfl)
       | listClear =>
         simp only [invoke, clearAt, runBind]
         exact .listClear ((clearEdits ..).mpr rfl)
@@ -407,6 +418,7 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
           change Invokes state .tuple ⟨[value], []⟩ ((items .tuple value >>= allocateTuple) state)
           rw [runBind]
           exact .tuple (reads_items .tuple state value)
+        | set => exact .setOne ((GoSet.Runtime.allocates_iff ..).mpr rfl)
         | range => exact .rangeOne
         | any => exact .any (quantifies_quantify .any true state value)
         | all => exact .all (quantifies_quantify .all false state value)
@@ -420,7 +432,7 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
         | stringSearch => exact .stringSearch ((stringSearches_iff_stringSearchAt ..).mpr rfl)
         | stringPartition => exact .stringPartition ((stringPartitions_iff_stringPartitionAt ..).mpr rfl)
         | stringSplit => exact .stringSplitSeparator ((stringSplits_iff_stringSplitAt ..).mpr rfl)
-        | stringRender => exact .stringRender ((stringRenders_iff ..).mpr rfl)
+        | stringRender => exact .stringRender ((heapStringRenders_iff ..).mpr rfl)
         | stringJoin => exact .stringJoin ((stringJoins_iff_stringJoinAt ..).mpr rfl)
         | stringSplitLines => exact .stringSplitLinesKeepEnds ((stringSplitLines_iff_stringSplitLinesAt ..).mpr rfl)
         | stringStrip => exact .stringStripCutset ((stringStrips_iff_stringStripAt ..).mpr rfl)
@@ -448,7 +460,7 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
           | range => exact .lenRange
           | rawString => exact .lenRawString
           | stringElems => exact .lenStringElems
-          | scalar | list | tuple | dict | function | builtin =>
+          | scalar | list | tuple | dict | function | builtin | set =>
             change Invokes state .len ⟨[_], []⟩ (((countValue ∘ List.length) <$> items .len _) state)
             rw [runMap]
             exact .lenCollection (by intro _ equality; cases equality)

@@ -12,12 +12,13 @@ public import Silmaril.Languages.Starlark.Functions.Builtins.StringFormat.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringJoin.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringPartition.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringRemoveAffix.Defs
-public import Silmaril.Languages.Starlark.Functions.Builtins.StringRender.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.StringRender.Aggregate.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringReplace.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringSplit.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringSplitLines.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringStrip.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringWhitespace.Defs
+public import Silmaril.Languages.Starlark.Lists.GoSet.Runtime.Defs
 
 @[expose] public section
 
@@ -37,6 +38,7 @@ def typeName : Lists.Value → String
   | .list _ => "list"
   | .tuple _ => "tuple"
   | .dict _ => "dict"
+  | .set _ => "set"
   | .function _ => "function"
   | .builtin _ => "builtin_function_or_method"
 
@@ -44,7 +46,7 @@ def minArity : Builtin → Nat
   | .len | .type | .range | .abs | .any | .all | .listAppend _ | .listExtend _
   | .dictGet _ | .dictPop _ | .dictSetDefault _ | .listRemove _ | .listIndex _ | .stringAffix _ _ | .stringSearch _ _ | .stringPartition _ _
   | .stringRemoveAffix _ _ | .stringJoin _ | .stringRender _ => 1
-  | .bool | .list | .tuple | .listClear _ | .dictClear _ | .dictPopItem _ | .dictSnapshot _ _
+  | .bool | .list | .tuple | .set | .listClear _ | .dictClear _ | .dictPopItem _ | .dictSnapshot _ _
   | .listPop _ | .dictUpdate _ | .stringFormat _ | .stringSplit _ _ | .stringSplitLines _ | .stringStrip _ _
   | .stringIsSpace _ | .stringCharacter _ _ | .stringCase _ _ | .stringCaseConversion _ _ | .stringElems _ => 0
   | .listInsert _ | .stringReplace _ => 2
@@ -217,11 +219,12 @@ def unary : Builtin → Lists.Value → Meaning Lists.Value
   | .type, value => pure (.string (typeName value))
   | .list, value => items .list value >>= allocate
   | .tuple, value => items .tuple value >>= allocateTuple
+  | .set, value => GoSet.Runtime.allocate (some value)
   | .range, value => fromExcept (rangeArgs [value])
   | .abs, value => absValue value
   | .any, value => quantify .any true value
   | .all, value => quantify .all false value
-  | .stringRender kind, value => stringRenderAt kind value
+  | .stringRender kind, value => stringRenderInAt kind value
   | .listAppend address, value => appendAt address value
   | .listExtend address, value => extendAt address value
   | .listPop address, value => popListAt address (some value)
@@ -260,6 +263,7 @@ def invoke (id : Builtin) (actual : Actual) : Meaning Lists.Value :=
     | .bool => pure (boolValue false)
     | .list => allocate []
     | .tuple => allocateTuple []
+    | .set => GoSet.Runtime.allocate none
     | .listClear address => clearAt address
     | .listPop address => popListAt address none
     | .dictClear address => clearDictAt address

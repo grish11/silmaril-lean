@@ -31,8 +31,8 @@ declaration-stack entry.
 | `bool` | Zero or one | Existing truth rules for all supported values. The zero-argument result is `False`. |
 | `len` | Exactly one | List, tuple or range length, dictionary entry count, or string and element-view byte length. Other represented types give a type error. |
 | `type` | Exactly one | A string naming the existing value tag, including `NoneType`, `function` and `builtin_function_or_method`. |
-| `repr` | Exactly one | Bounded quoted text for UTF-8 or raw Starlark strings and exact spellings for the admitted scalars. |
-| `str` | Exactly one | Passes existing Starlark strings through and shares the admitted scalar spellings with `repr`. |
+| `repr` | Exactly one | Bounded quoted string text, scalar spellings, and bounded acyclic list, tuple, dictionary, and set text. |
+| `str` | Exactly one | Passes existing Starlark strings through and shares scalar and aggregate spellings with `repr`. |
 | `list` | Zero or one | Allocates a fresh mutable list. The optional iterable is a list, tuple, dictionary, range or string element view. |
 | `tuple` | Zero or one | Returns an immutable tuple over the same iterable domain. The internal tuple cell carries its structural key when hashable. |
 | `range` | One to three | Checks integer parameters in order, rejects a zero step, and returns an immutable range without allocating a heap cell. |
@@ -62,8 +62,9 @@ reached keyword or arity. Dispatch adds no language heap cell and
 preserves the full state reached during argument preparation.
 [Pinned repr spec][spec-repr] · [Pinned str spec][spec-str] · [Pinned Go repr][go-repr] · [Pinned Go str][go-str] · [Pinned positional checks][go-positional-unpack]
 
-Both builtins share the decimal integer, Boolean, and `None` spellings
-with `format`. For Starlark strings, `repr` uses the same
+Both builtins share the decimal integer, Boolean, `None`, and
+[scalar float spellings](#scalar-float-text) with `format`. For Starlark
+strings, `repr` uses the same
 [checked quoting](#bound-string-format) as `!r`. It returns ordinary
 UTF-8 text, including for raw inputs. It escapes malformed bytes and
 preserves the valid encoding of U+FFFD where printable. The quoting
@@ -77,11 +78,172 @@ check on that identity path. A separate host control checks this on a
 transcoding rule remain outside the admitted domain.
 [Renderer and state theorems](../../Silmaril/Languages/Starlark/Functions/Builtins/StringRender/Thms.lean) · [UTF-8 quote theorem](../../Silmaril/Languages/Starlark/Functions/Builtins/StringQuote/Thms.lean)
 
-Floats, collections including cycles, ranges, views and callables raise
-a typed operand fault in the checked profile. Pinned Go additionally
-renders these inputs. The same-source oracle checks Go's cyclic-list
-and float results alongside the reached operand effects.
-[Source controls](../../Silmaril/Languages/Starlark/Frontend/Module/StringRenderChecks.lean) · [Oracle reproduction](../../scripts/starlark/unicode/README.md#stock-repr-and-str)
+[Scalar and call controls](../../Silmaril/Languages/Starlark/Frontend/Module/StringRenderChecks.lean) · [Oracle reproduction](../../scripts/starlark/unicode/README.md#stock-repr-and-str)
+
+### Acyclic list and tuple text
+
+Pinned Go's stock `repr` and `str` call the list/tuple's `String` method,
+which starts `writeValue` with an empty ancestor path. Lists use brackets;
+tuples use parentheses, with a comma before the closing parenthesis only
+for a singleton. Both join fields in order with `, ` and quote nested
+strings even under `str`. The scalar float spelling is unchanged. A list
+address on the active path marks a cycle, including through a tuple.
+Sibling references to the same list are not cycles: each renders the
+contents of that address in the reached heap. Go writes `[...]` for the
+reentered list; the checked slice rejects it with `renderListCycle`, not
+an abbreviated output. Tuples do not add a path entry in either renderer.
+[Pinned Go writer][go-write-value] · [Pinned list][go-list-string] · [Pinned tuple][go-tuple-string]
+
+The renderer computes an ordered plan in the reached heap without
+changing it, for stock `repr` and `str` and for the supported text fields.
+It reuses the checked scalar and string quote rules and visits children
+left to right. Unsupported leaf values, including ranges, views, and
+callables, fault at that leaf. Reached address and kind errors are distinct.
+The checked profile allows 64 entering containers on a branch and
+262,144 traversal tasks per call (visits, continuations, and separately
+emitted delimiters).
+After a successful traversal it also limits the sum of quoted input bytes
+across occurrences to 262,144, then measures the exact output and checks
+the existing 65,536-byte cap before assembly. Call argument/arity faults
+still precede rendering, and reached leaf or cycle faults precede output
+preflight. Go does not impose these profile limits.
+
+[Stock heap and reached-state agreement](../../Silmaril/Languages/Starlark/Functions/Builtins/StringRender/Aggregate/Thms.lean) · [Stock source controls](../../Silmaril/Languages/Starlark/Frontend/Module/AggregateTextChecks.lean) · [Oracle reproduction](../../scripts/starlark/unicode/README.md#acyclic-list-and-tuple-text)
+
+### Ordered dictionary text
+
+A dictionary renders as `{key: value, ...}` in the order of its live
+entries. Its stored key is printed before its value, using the same
+recursive quoting and scalar spelling for both; cached equality codes are
+not printed or used to sort. Pinned Go follows the table's insertion chain:
+new entries append, an overwrite retains the key and its position, deletion
+unlinks it, and rehashing reinserts in chain order. The checked heap already
+stores entries in this order (`putEntry` retains the old key on overwrite,
+`eraseEntry` removes it, and reinsertion appends). For example, writing `1`
+over a stored `1.0` keeps `1.0` in the rendering until that entry is deleted.
+[Pinned writer](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/value.go#L1473-L1502) · [Insertion and growth](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/hashtable.go#L78-L175) · [Deletion](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/hashtable.go#L285-L326)
+
+The ancestor path distinguishes lists and dictionaries, including cycles
+that go through both and through tuples. As in Go, dictionary value descent
+adds its dictionary to the path; key descent retains the incoming path
+(checked hashable keys cannot contain mutable containers). Sibling aliases
+render independently. Reentering a dictionary faults with `renderDictCycle`
+rather than Go's `{...}`. The depth and traversal budgets also apply to
+keys and values, and both contribute to the quoted-input allowance. A key
+or value without checked text support remains a first reached fault.
+
+Go sets also use the table's insertion chain; see [ordered set text](#ordered-set-text).
+[Source and oracle controls](../../scripts/starlark/unicode/README.md#aggregate-interpolation-fields)
+
+### Ordered set storage prerequisite
+
+Pinned Go's `Set.Insert` inserts an element as a key with `None` as the
+payload. Its writer emits `set([`, the live stored members' recursive
+`repr` spellings in insertion order separated by `, `, then `])`.
+The empty spelling is `set([])`. Duplicate insertion leaves the original
+representative and its position intact (including `1.0` followed by `1`).
+Removal unlinks the selected member, reinsertion appends, and growth
+rehashes in the existing chain order.
+[Pinned insertion](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/value.go#L1229-L1236) · [Pinned writer][go-write-value]
+
+`Lists.GoSet.Storage` reuses the checked Go table model. Its detached
+operations read key data from the reached heap and return separate
+successor storage without editing the language state; the independent
+rules specify the linked member sequence, updates, faults, and exact
+reached-state behavior. The inherited hash/probe profile admits scalars
+and supported tuple keys, and admits supported text keys with a supplied
+hash seed. The detached model does not mutate the runtime heap.
+
+The [heap allocator](../../Silmaril/Languages/Starlark/Lists/GoSet/Runtime/Thms.lean)
+projects omitted, list, or tuple operands from the reached state. Its
+seed-free scalar-key profile admits `None`, Booleans, integers, and floats.
+List, dictionary, set, and range keys fault as unhashable; other key
+families are outside this profile. It charges one step per input occurrence,
+even for a duplicate, and stops before reading key 1,025. It inserts into
+ordered storage and appends one fresh set cell only after success. That cell
+stores the live member projection, not a reconstructed bucket layout.
+All faults preserve the full reached state. Existing aliases share an
+address and freeze flag; distinct allocations do not. A guard-only check
+reads a correctly typed cell before checking frozen and active iteration,
+in that order. No code can edit a published set through the generic cell
+edit. The allocator does not acquire a language iterator or expose
+methods or general set operators.
+
+[Storage rules and proofs](../../Silmaril/Languages/Starlark/Lists/GoSet/Thms.lean) · [Storage oracle](../../scripts/starlark/unicode/README.md#ordered-set-storage) · [Heap oracle](../../scripts/starlark/unicode/README.md#host-set-heap)
+
+### Opt-in set constructor
+
+`Frontend.Module.runUtf8 source (profile := { set := true })` admits the
+stock `set` value; the default still rejects an unbound `set`. The flag
+only affects the universal lookup after lexical resolution rules out a
+shadowing binding. The builtin can be aliased and called through that alias.
+This matches the gate of pinned modern Go's `ExecFileOptions` with
+`FileOptions{Set: true}` (legacy `ExecFile` has a different default).
+[Pinned resolver](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/resolve/resolve.go#L438-L447)
+
+The ordinary call rules evaluate the callee and admitted argument expressions
+in order and expand admitted spreads before builtin dispatch. The constructor
+then rejects the first keyword, checks for at most one positional operand,
+and only then projects it from the reached heap. An earlier argument fault
+wins over these checks. The independent `Invokes` rules compose with the
+ordered argument and expansion rules and the heap allocator's `Allocates`
+judgment; `invokes_iff_invoke` includes the full result and state, and
+`invoke_set_error_preserves` rules out any edit by a failed constructor.
+The module returns the restored residual state without publication on error.
+[Pinned constructor](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L998-L1015) · [Pinned call checks](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/unpack.go#L205-L235)
+
+Only omitted, list and tuple constructor operands, the scalar-key profile,
+and at most 1,024 input occurrences are checked. Go accepts additional
+iterables and keys and has no such occurrence bound. The constructor
+oracle compares **individual ordered members** through host observation,
+not whole-set text or language iteration. It uses Go's partial globals only
+to observe effects on an error, not as a Lean publication model.
+[Constructor source and oracle controls](../../scripts/starlark/unicode/README.md#opt-in-source-set-constructor)
+
+### Ordered set text
+
+Stock `str` and `repr`, percent `%s`/`%r`, and brace default/`!s`/`!r`
+all use the same reached-heap plan for set values, including sets nested
+inside lists, tuples, or dictionary values. The set visit emits `set([`,
+then recursively renders the stored representatives in order, then emits
+`])`. No key is recanonicalized or rehashed. For example, a set built from
+`[1.0, 1, -0.0, 0]` renders as `set([1.0, -0.0])`. Members use ordinary
+nested quoting and spelling. Sets, like tuples, retain the incoming path;
+existing list and dictionary cycle faults and sibling alias handling are
+unchanged. The constructor cannot make cyclic set members; a malformed
+host self-reference is bounded by depth, not by a Go cycle placeholder.
+
+`setRuns_iff` ties the independent traversal to the exact stored member
+sequence. The allocator stores the ordered representatives certified by the
+storage rules; read-only rendering never replaces them. A set counts as one
+container against the existing 64-container branch depth; the synthetic
+`[` in its spelling is not another heap node. Traversal tasks and quoted
+input bytes have the existing 262,144 allowances, and packing applies the
+65,536-byte cap to the final output, not individual fields. Scanning and
+operand effects retain their existing order. These bounds are checked-profile
+limits, not Go behavior. Set mutation, language iteration, operators and
+Go cycle placeholders are not part of this slice.
+[Plan and state theorems](../../Silmaril/Languages/Starlark/Functions/Builtins/StringRender/Aggregate/Thms.lean) · [Whole-set source controls](../../scripts/starlark/unicode/README.md#ordered-set-text)
+
+### Aggregate interpolation fields
+
+Go percent `%s`/`%r` and brace default/`!s`/`!r` use the same recursive
+writer. The checked scanners select and validate fields in their original
+order, then plan the selected value against the reached heap. Each
+aggregate field starts a fresh ancestor path, with the same depth and
+traversal-task allowance as stock rendering. A reached cycle, bad cell,
+unsupported leaf, or traversal exhaustion faults at that field.
+
+A successful field contributes fragments, not a packed string. The
+262,144-byte quoted-input allowance is shared across aggregate field
+occurrences and checked only after a successful scan, before measuring
+quotes. Top-level scalar fields do not use this new allowance. The
+65,536-byte output cap applies once to the exact complete byte count,
+including literals and scalar fields. Neither size check can mask a later
+semantic field fault or the percent surplus-argument check. These limits
+are checked-profile bounds, not Go behavior. `print` and string `%=` are
+not added here.
+[Fragment rules](../../Silmaril/Languages/Starlark/Functions/Builtins/StringRender/Fragments/Thms.lean) · [Percent agreement](../../Silmaril/Languages/Starlark/Lists/PercentFormat/Thms.lean) · [Brace agreement](../../Silmaril/Languages/Starlark/Functions/Builtins/StringFormat/Thms.lean) · [Oracle reproduction](../../scripts/starlark/unicode/README.md#aggregate-interpolation-fields)
 
 ## String percent formatting
 
@@ -90,20 +252,23 @@ The written interpolation grammar uses a single conversion byte after
 an operand. A tuple on the right supplies its immediate fields in order.
 Every other value supplies one positional argument. To use a tuple as a
 single conversion argument, the source must wrap it in a singleton tuple.
-The inner tuple then reaches the rendering rule, where aggregate values
-remain outside the checked profile.
+The inner tuple then reaches the [aggregate text rule](#aggregate-interpolation-fields)
+for `%s` or `%r`.
 [Pinned interpolation spec][spec-percent] · [Pinned Go parser][go-percent]
 
 Ordinary `%` with a text or raw Starlark string on the left uses the
 same checked rendering pieces as `format`. `%s` copies string bytes
-and uses the common integer, Boolean and `None` spellings. `%r`
-quotes Starlark strings, including malformed bytes. The integer forms
+and uses the common integer, Boolean, `None`, and float spellings. `%r`
+shares those scalar spellings and quotes Starlark strings, including malformed bytes. The integer forms
 `%d`, `%i`, `%o`, `%x`, and `%X` use exact signed integer
 spellings without prefixes. They accept integers and truncate finite
-binary64 values toward zero. Booleans fault in those forms. The fixed decimal
-fields follow the pinned Go behavior described below. Aggregate rendering
-and the remaining float forms stay outside this slice.
-Flags, width, precision and length modifiers are outside the grammar.
+binary64 values toward zero. Booleans fault in those forms. The `%f`, `%F`,
+`%e`, `%E`, `%g`, and `%G` fields follow the pinned Go behavior described
+below. The written format grammar uses a single conversion
+letter, not flags, width, or padding specifiers. Pinned Go likewise
+supports no precision, width, flag, or length syntax: at a reached field
+it reports the first such byte as an unknown conversion (for example,
+`%.2g` faults on `.`), after positional availability or named lookup.
 Numeric modulo and the existing augmentation rules retain their dispatch.
 
 Pinned Go adds `%(key)` to the written positional grammar. The checked
@@ -168,30 +333,105 @@ grid compares both fields against Go across all exponents, both signs,
 and eight representative fractions.
 [Source controls](../../Silmaril/Languages/Starlark/Frontend/Module/PercentFloatDecimalChecks.lean) · [Oracle reproduction](../../scripts/starlark/unicode/README.md#fixed-precision-float-fields)
 
-#### Remaining float spelling sites
+#### Scientific float fields
 
-Pinned `%e` and `%E` round to seven significant digits, printing one
-digit before the point and six after it. They normalize the exponent
-after carry, retain the finite sign, and print a signed exponent with
-at least two digits. The marker uses the conversion's case.
-`%g` and `%G` instead request the shortest round-tripping significand.
-Go's shortest-mode threshold for scientific notation is a decimal
-exponent below −4 or at least 6. Otherwise it uses fixed notation.
-Starlark appends `.0` when the shortest result has neither a point nor
-an exponent. The marker is uppercase for `%G`, and the special spellings
-remain lowercase for all six conversions.
-[Pinned Starlark-Go renderer][go-float-display] · [Go shortest and notation code][go-decimal-dispatch] · [Go exponent spelling][go-decimal-exponent]
+Checked `%e` and `%E` start from the exact represented binary64 value, not
+from the source token or a shortest decimal. For a nonzero magnitude `x`,
+the independent rules locate the unique decade `k` with `10^k ≤ x < 10^(k+1)`
+by inequalities on integers after clearing denominators. They round
+`(x / 10^k) × 10^6` to the nearest integer (even at a tie). A coefficient
+of `10^7` becomes `10^6` and increments `k`; every other nonzero result
+already has seven digits. Zero prints `0.000000` at exponent `+00`, with
+its original sign bit. The suffix has the conversion's `e`/`E`, an
+explicit sign, and at least two decimal digits. The Lean theorem proves
+agreement for every input word, including signed zeros, infinities and
+NaNs. The percent proof then connects those rules to field dispatch and
+the same first-fault scan, reached state, and 65,536-byte cap.
+[Scientific rules and agreement](../../Silmaril/Languages/Starlark/Binary64/ScientificFormat/Thms.lean)
 
-Stock `str(float)` and `repr(float)` use the lowercase shortest path
-in pinned Go. The same spelling applies to percent `%s` and `%r`, and to
-default, `!s`, or `!r` format fields for float operands. Stock calls check
-expanded arguments, keywords and arity before rendering. A reached format
-field resolves its operand before validating its spec and conversion.
-Nonempty format specs remain unsupported by pinned Go. The checked
-profile still excludes these float operands at those sites. Scientific
-normalization and its carry rule are the next fixed-precision step.
-Shortest roundtrip selection is a separate proof obligation, as is
-recursive aggregate rendering.
+The [written spec][spec-percent] specifies exponential format and case,
+but leaves the detailed `%e` rules unspecified. Pinned Starlark-Go uses
+`AsFloat`: float operands keep their represented value, integers round
+once to binary64 (including signed overflow to infinity), and Booleans
+fault. Go passes finite operands to `strconv.FormatFloat` with precision
+six; it intercepts nonfinite operands first and prints `+inf`, `-inf`,
+and `nan` in both cases. CPython agrees on the sampled finite default
+spellings but omits the positive-infinity sign, prints uppercase specials
+for `%E`, accepts Booleans and flags/width/precision, and raises
+`OverflowError` for integers that overflow binary64.
+[Pinned Go parser][go-percent] · [Go integer conversion][go-int-float] · [Go exponent spelling][go-decimal-exponent] · [Source and oracle controls](../../scripts/starlark/unicode/README.md#scientific-float-fields)
+
+#### General float fields
+
+`shortestDecimal?` takes stored bits and returns a sign and a normalized
+coefficient/exponent pair for each finite value, including signed zero.
+It returns `none` for either infinity or any NaN. Its exact rational
+selection reuses the Numeric library's 1–17 digit search, not its CPython
+text layout. For nonzero magnitudes the cell is bounded by neighboring
+midpoints, with both endpoints included only for an even low bit. The
+cell handles unequal spacing at powers of two and excludes the overflow
+midpoint at maximum finite. Zero's cell starts at zero and includes the
+tie with the least positive subnormal. The cell theorem works in both
+directions against nearest-even conversion. The selected coefficient and
+exponent round back via the checked source literal converter with the sign
+reattached. The normalized result is globally shortest and nearest among
+shortest round-trippers; equal-distance neighbors on the selected decimal
+grid use the even coefficient **before** normalization.
+[Selection and conversion proofs](../../Silmaril/Languages/Starlark/Binary64/ShortestDecimal/Thms.lean) · [Decimal grid tie proof](../../Silmaril/Numeric/Ieee754/DecimalTie.lean)
+
+Pinned Starlark-Go routes `%g` and `%G` through the same `AsFloat` coercion
+as the fixed-precision fields: integers round once to binary64 with
+nearest-even ties and signed infinity at overflow; Booleans fault. It
+intercepts specials and calls `strconv.FormatFloat` on finite operands
+with precision `-1`. Go's Ryū path uses asymmetric
+bounds at normal powers of two (except the smallest normal), parity to
+admit exact binary endpoints, and decimal coefficient parity for exact
+rounding ties. The multiprecision fallback has corresponding midpoint
+and shortest-digit rules. This audit and the differential oracle are not
+an equivalence proof for these Go algorithms.
+[Go Ryū bounds and tie logic][go-ryu-shortest] · [Go multiprecision fallback][go-shortest-fallback]
+
+Notation is a separate decision, made from the **selected** digits. The
+checked layout uses scientific notation when `decimalPoint - 1 < -4` or
+`decimalPoint - 1 ≥ 6`; otherwise it uses fixed notation. The scientific
+significand has a point only if it has fractional digits. Its exponent
+has an explicit sign, at least two digits, and `E` for `%G`. Fixed layout
+inserts the point within the digits or pads the appropriate side with
+zeros. It ends in `.0` when the unadorned fixed result would be integral,
+including `0.0` and `-0.0`. Both cases spell the specials `+inf`, `-inf`,
+and `nan`. The written spec describes compact, shortest notation but
+does not fix these thresholds or special spellings.
+
+Independent layout rules characterize each point placement and scientific
+spelling. The Lean theorem equates them with the executable for all
+encodings and both markers, using the exact selector above. The existing
+percent agreement uses that result without changing dispatch priority,
+operand effects, or the 65,536-byte cap. The oracle compares actual
+checked formatter bytes against pinned Go, not just parsed decimal values.
+[Pinned Starlark-Go renderer][go-float-display] · [Go notation][go-decimal-dispatch] · [Go exponent spelling][go-decimal-exponent] · [Layout and spelling proof](../../Silmaril/Languages/Starlark/Binary64/GeneralFormat/Thms.lean) · [Oracle reproduction](../../scripts/starlark/unicode/README.md#general-float-fields)
+
+#### Scalar float text
+
+Pinned Go's `Float.String()` calls the same lowercase shortest formatter
+as `%g`. `str(float)` and `repr(float)` use `Float.String()` directly;
+percent `%s`/`%r` and `.format` default/`!s`/`!r` reach it via `writeValue`.
+There is no spelling difference from `%g` for float operands: fixed integral
+text ends in `.0` (including `0.0` and `-0.0`), the scientific thresholds
+are exponent `< -4` or `≥ 6`, and specials are `+inf`, `-inf`, and `nan`.
+`%G` alone uses an uppercase exponent marker. Unlike `%g`/`%G`, the scalar
+routes do not coerce integer operands to binary64; they print the exact integer.
+[Pinned float formatter][go-float-display] · [Pinned `writeValue`][go-write-value]
+
+The checked paths share one scalar branch and the existing independent
+`GeneralFloatText` rules. The `str`/`repr` call and the percent and `.format`
+result/reached-state agreements still apply with these float rules. No
+argument checks, first-fault priority, or output bounds changed. The
+source oracle also checks Go's `print`: `writeValue` shares the same float
+spelling, but keyword handling, separators and delivery through `Thread.Print`
+are outside the checked builtin profile. [List and tuple text](#acyclic-list-and-tuple-text)
+and [ordered dictionary text](#ordered-dictionary-text) also serve the
+admitted interpolation fields; string `%=` remains outside.
+[Renderer and state theorems](../../Silmaril/Languages/Starlark/Functions/Builtins/StringRender/Thms.lean) · [Pinned print][go-print] · [Oracle reproduction](../../scripts/starlark/unicode/README.md#scalar-float-text)
 [Stock calls](#stock-repr-and-str) · [Format field order](#bound-string-format) · [Pinned Go repr][go-repr] · [Pinned Go str][go-str] · [Pinned Go format][go-string-format]
 
 ### Float operands in integer percent fields
@@ -255,9 +495,6 @@ fault takes precedence over subsequent fields and the total size
 check. The shared renderer keeps the 65,536-byte preflight and preserves
 the full reached state on either exit.
 [Character and interpolation proofs](../../Silmaril/Languages/Starlark/Lists/PercentFormat/Thms.lean)
-
-The remaining float spellings and aggregate rendering are tracked with
-the [fixed-precision fields](#fixed-precision-float-fields).
 
 ## Materializing ranges
 
@@ -978,7 +1215,8 @@ nested opening brace. Nonempty specifications and conversions other than
 `s` and `r` raise typed faults.
 
 Default substitution and `!s` copy Starlark strings byte for byte, including
-raw fragments. Both conversions admit `None`, Booleans, and integers.
+raw fragments. All three conversions admit `None`, Booleans, integers, and
+[scalar floats](#scalar-float-text).
 `!r` quotes ordinary UTF-8 and raw-byte Starlark strings using the pinned
 Go rules. It always escapes double quotes and backslashes. Printable
 scalars retain their UTF-8. Named controls use the corresponding
@@ -1568,7 +1806,13 @@ git -C "$oracle" checkout --detach 4f4267fb140d1e8b91c9bce55cee2f809e8840dd
 [go-percent]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/eval.go#L1525-L1646
 
 [go-float-display]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/value.go#L435-L471
+[go-write-value]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/value.go#L1407-L1507
+[go-list-string]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/value.go#L985
+[go-tuple-string]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/value.go#L1166
+[go-print]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L798-L822
 [go-int-float]: https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/int.go#L207-L236
 [go-decimal-dispatch]: https://github.com/golang/go/blob/go1.25.14/src/strconv/ftoa.go#L106-L235
 [go-decimal-tie]: https://github.com/golang/go/blob/go1.25.14/src/strconv/decimal.go#L335-L357
 [go-decimal-exponent]: https://github.com/golang/go/blob/go1.25.14/src/strconv/ftoa.go#L381-L418
+[go-ryu-shortest]: https://github.com/golang/go/blob/go1.25.14/src/strconv/ftoaryu.go#L227-L364
+[go-shortest-fallback]: https://github.com/golang/go/blob/go1.25.14/src/strconv/ftoa.go#L236-L378

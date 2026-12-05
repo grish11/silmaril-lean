@@ -427,4 +427,40 @@ def okb (b : String) : Bool := ok ("fn f() { " ++ b ++ " }")
 #guard mod ";;" == ""
 #guard !ok "fn f() {} }"
 
+/-! ## Value boundaries (checked against `wax format` 0.3.0)
+
+Version components are OCaml `int`s: decimal up to `max_int = 2^62 - 1`, hexadecimal up to
+`2^63 - 1` with wrap-around from `2^62`. String values are bytes. -/
+
+/-- The first statement's condition in `fn f() { … }`. -/
+def firstCond (b : String) : Option Cond :=
+  match parseString ("fn f() { " ++ b ++ " }") with
+  | .ok [⟨.func _ _ _ (_, i :: _) _, _⟩] =>
+    match i.desc with
+    | .ifAnnotation c _ _ => some c
+    | _ => none
+  | _ => none
+
+#guard firstCond "#[if(v = (4611686018427387903, 0x3fff_ffff_ffff_ffff, 0x4000_0000_0000_0000))] {}" ==
+  some (.cmp .eq (.var ⟨"v", ⟨14, 15⟩⟩)
+    (.version 4611686018427387903 4611686018427387903 (-4611686018427387904)))
+#guard (firstCond "#[if(x = \"\\xff\")] {}").map (fun
+    | .cmp _ _ (.string s) => s.desc
+    | _ => []) == some [0xff]
+#guard (firstCond "#[if(x = \"\\u{e9}\")] {}").map (fun
+    | .cmp _ _ (.string s) => s.desc
+    | _ => []) == some [0xc3, 0xa9]
+
+/-- The module names of a source's imports. -/
+def importNames (src : String) : List (List UInt8) :=
+  match parseString src with
+  | .ok m => m.filterMap fun f => match f.desc with
+    | .import_ n _ => some n.desc
+    | .importGroup n _ => some n.desc
+    | _ => none
+  | .error _ => []
+
+#guard importNames "import \"\\xff\\x00a\" { fn f(); } import \"\\u{e9}\" fn g();" ==
+  [[0xff, 0x00, 0x61], [0xc3, 0xa9]]
+
 end Silmaril.Wasm.Wax.Full.ParseTests

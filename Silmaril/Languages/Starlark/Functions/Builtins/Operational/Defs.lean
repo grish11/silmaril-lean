@@ -13,12 +13,13 @@ public import Silmaril.Languages.Starlark.Functions.Builtins.StringFormat.Operat
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringJoin.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringPartition.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringRemoveAffix.Operational.Defs
-public import Silmaril.Languages.Starlark.Functions.Builtins.StringRender.Operational.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.StringRender.Aggregate.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringReplace.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringSplit.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringSplitLines.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringStrip.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringWhitespace.Operational.Defs
+public import Silmaril.Languages.Starlark.Lists.GoSet.Runtime.Operational.Defs
 public import Silmaril.Languages.Starlark.Lists.Iteration.Operational.Defs
 public import Silmaril.Languages.Starlark.Lists.Operational.Defs
 
@@ -291,6 +292,10 @@ inductive ListInserts (state : State) (address : Address) (index value : Lists.V
 /-- Built-in calls on expanded arguments, with independent arity, type and
 store premises. Collection allocation reuses the shared heap primitives. -/
 inductive Invokes (state : State) : Builtin → Actual → Outcome Lists.Value → Prop where
+  | setEmpty {out : Outcome Lists.Value} : GoSet.Runtime.Allocates state none out →
+      Invokes state .set ⟨[], []⟩ out
+  | setOne {operand : Lists.Value} {out : Outcome Lists.Value} :
+      GoSet.Runtime.Allocates state (some operand) out → Invokes state .set ⟨[operand], []⟩ out
   | keyword {id : Builtin} {values : List Lists.Value} {name : String}
       {value : Lists.Value} {rest : List (String × Lists.Value)} :
       (∀ address, id ≠ .dictUpdate address) → (∀ template, id ≠ .stringFormat template) →
@@ -413,7 +418,7 @@ inductive Invokes (state : State) : Builtin → Actual → Outcome Lists.Value �
       StringSplits state kind receiver (some sep) (some count) out →
       Invokes state (.stringSplit kind receiver) ⟨[sep, count], []⟩ out
   | stringRender {kind : StringRender} {value : Lists.Value} {out : Except Error Lists.Value} :
-      StringRenders kind value out → Invokes state (.stringRender kind) ⟨[value], []⟩ (fromExcept out state)
+      HeapStringRenders state.heap kind value out → Invokes state (.stringRender kind) ⟨[value], []⟩ (fromExcept out state)
   | stringJoin {receiver : Array UInt8} {source : Lists.Value} {out : Outcome Lists.Value} :
       StringJoins state receiver source out → Invokes state (.stringJoin receiver) ⟨[source], []⟩ out
   | stringElems {bytes : Array UInt8} :
@@ -457,7 +462,7 @@ inductive Invokes (state : State) : Builtin → Actual → Outcome Lists.Value �
   | dictUpdate {address : Address} {actual : Actual} {out : Outcome Lists.Value} :
       DictUpdates address state actual out → Invokes state (.dictUpdate address) actual out
   | stringFormat {template : Array UInt8} {actual : Actual} {out : Except Error Lists.Value} :
-      Formats template actual out → Invokes state (.stringFormat template) actual (fromExcept out state)
+      Formats state.heap template actual out → Invokes state (.stringFormat template) actual (fromExcept out state)
   | dictClear {address : Address} {out : Outcome Unit} :
       DictClears state address out →
       Invokes state (.dictClear address) ⟨[], []⟩ (Outcome.resume out fun () => pure (.scalar .none))

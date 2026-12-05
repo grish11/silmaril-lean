@@ -101,6 +101,9 @@ private structure Lowering (signature : ExternalSignature) (fragment : Fragment)
   namedLet : LowerNamedLet signature fragment := fun _ _ site _ _ _ =>
     fail (site.child (.letDecl 0)) (.unsupported .letDeclaration)
   parsedPrimitive : BindingId → Bool := fun _ => false
+  /-- Lower a decimal literal from its whole part and fractional digit text. -/
+  decimal : Site → Nat → String → LowerM (Term signature fragment) := fun site _ _ =>
+    fail site (.unsupported .literal)
 
 private abbrev GlobalApply (signature : ExternalSignature) (fragment : Fragment) :=
   Site → Binding → List (Local signature fragment) → LowerM (Term signature fragment)
@@ -494,7 +497,7 @@ private def lowerWith (registry : CheckedRegistry) (fragment : Fragment)
     | .literal (.string value) =>
       if enabled : fragment = .collections then pure (.string enabled value)
       else unsupported .literal
-    | .literal _ => unsupported .literal
+    | .literal (.decimal whole digits) => profile.decimal site whole digits
     | .cartesian factors =>
       if enabled : fragment = .collections then return .cartesian enabled (← operands factors)
       else unsupported .cartesian
@@ -572,5 +575,17 @@ public def lowerDefinition (registry : CheckedRegistry) (signature : ExternalSig
     (maxDepth : Nat) (id : BindingId) : Except Diagnostic (CheckedExpr signature) := do
   let (home, body) ← definitionBody registry id
   lowerBody registry signature .core false maxDepth home body
+
+/-- Expand a nullary source definition as `lowerDefinition` does, except that
+parsed operators selected by `keep` stay external applications. A kept
+operator needs expression parameters and an arity admitted by `signature`.
+Other operators expand through the same binding-identity environments, so
+actuals keep their call-site bindings and each binder expansion gets a fresh
+witness slot. -/
+public def lowerDefinitionKeeping (registry : CheckedRegistry) (signature : ExternalSignature)
+    (maxDepth : Nat) (keep : BindingId → Bool) (id : BindingId) :
+    Except Diagnostic (CheckedExpr signature) := do
+  let (home, body) ← definitionBody registry id
+  lowerBody registry signature .core false maxDepth home body (profile := { parsedPrimitive := keep })
 
 end Silmaril.Logic.Temporal.TLA.DataElab

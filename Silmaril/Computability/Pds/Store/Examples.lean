@@ -2611,6 +2611,272 @@ example : acceptStepBound 3 = 8 := by decide
 
 example : acceptBound 3 2 9 = 50 := by decide
 
+/-! ## The word run, coupled to the acceptance decision
+
+The word machinery leaves the **whole** suffix table on the store stack. These runs start where it
+finishes and end at the answer: the machine writes the one-state mask of the canonical encoded
+initial control tag, scans the layer with it, keeps the one store the mask sets, and decides that
+store.
+
+Nothing is handed over as an index, a slot or a mask. The tag is compared as a **record**, so the
+runs below include two declarations with the same index and different tags. -/
+
+/-- The entry: exactly the configuration the word driver's finish reaches — the suffix table on
+the store stack, the declaration records parked on both sides, the frozen edge store in hand — with
+the coupling's mark, the encoded initial control tag, the final-state declarations and a trailer on
+the frame. -/
+def cpentry (sts finals : List (Nat ⊕ Nat)) (q0 : Nat ⊕ Nat) (tbl : List WSym)
+    (stores : List (List (List Bool))) (trailer : List WSym) : TM2.Cfg wAlph WLbl WSt :=
+  wcfg .g18 wStart (wska [] (stateStore sts).reverse (layerSyms stores) (stateStore sts).reverse
+    (WSym.zmark :: (stateStore [q0] ++ WSym.ssep :: (stateStore finals ++ WSym.ssep :: trailer)))
+    [] [] tbl.reverse [] [])
+
+/-- What we observe at the halt: the answer on the key stack — read off the store the tag's own
+mask **selects**, not off a slot we chose — the final-state declarations and the trailer preserved,
+and every borrowed stack empty, the frozen edge store included. -/
+def cpobs (sts finals : List (Nat ⊕ Nat)) (q0 : Nat ⊕ Nat) (tbl : List WSym)
+    (stores : List (List (List Bool))) (trailer : List WSym) (n : Nat) :
+    Option (Bool × Bool × Bool × Bool) :=
+  (runSteps wProgram n (cpentry sts finals q0 tbl stores trailer)).map fun c =>
+    (c.l.isNone,
+      c.stk WStk.key
+        == [bitSym (decide (∃ m ∈ (selectStores (maskFor sts [q0]) stores).flatten,
+              ∀ q ∈ maskOf sts m, q ∈ finals))],
+      c.stk WStk.cand == trailer && c.stk WStk.str == stateStore finals,
+      c.stk WStk.kbk == [] && c.stk WStk.sbk == [] && c.stk WStk.cbk == []
+        && c.stk WStk.out == [] && c.stk WStk.obk == [] && c.stk WStk.npre == []
+        && c.stk WStk.pbk == [])
+
+/-- A layer whose two slots disagree: the first demands the non-final declaration, the second the
+final one. -/
+def cstores : List (List (List Bool)) :=
+  [[maskFor astates [Sum.inr 1]], [maskFor astates [Sum.inr 0]]]
+
+/-! ### A slot that is not the first
+
+`inr 1` is the **second** declaration, so its slot is the second store — which accepts. The same
+layer read from `inr 0` takes the first store, which rejects. The two answers differ on one layer,
+so the selection is doing the work. -/
+
+example : selectStores (maskFor astates [Sum.inr 1]) cstores
+    = [[maskFor astates [Sum.inr 0]]] := by decide
+
+example : selectStores (maskFor astates [Sum.inr 0]) cstores
+    = [[maskFor astates [Sum.inr 1]]] := by decide
+
+example : cpobs astates afinals (Sum.inr 1) [WSym.sep] cstores [] 304
+    = some (true, true, true, true) := by decide
+
+example : (runSteps wProgram 304 (cpentry astates afinals (Sum.inr 1) [WSym.sep] cstores [])).map
+    (fun c => c.stk WStk.key) = some [WSym.tok Tok.s] := by decide
+
+example : cpobs astates afinals (Sum.inr 0) [WSym.sep] cstores [] 303
+    = some (true, true, true, true) := by decide
+
+example : (runSteps wProgram 303 (cpentry astates afinals (Sum.inr 0) [WSym.sep] cstores [])).map
+    (fun c => c.stk WStk.key) = some [WSym.tok Tok.u] := by decide
+
+/-! ### Two declarations at the same index
+
+`inl 1` and `inr 1` are different declarations with the same index. Their encodings differ, and
+the mask writer compares encoded records, so the tag `inr 1` selects the second slot and the tag
+`inl 1` the first — opposite answers from one layer. An index-keyed selection could not tell them
+apart. -/
+
+/-- A control root and a state, both numbered one. -/
+def estates : List (Nat ⊕ Nat) := [Sum.inl 1, Sum.inr 1]
+
+/-- Of which only the state is final. -/
+def efinals : List (Nat ⊕ Nat) := [Sum.inr 1]
+
+/-- Each declaration's slot demands that declaration. -/
+def estores : List (List (List Bool)) :=
+  [[maskFor estates [Sum.inl 1]], [maskFor estates [Sum.inr 1]]]
+
+example : encState (Sum.inl 1) ≠ encState (Sum.inr 1) := by decide
+
+example : maskFor estates [Sum.inl 1] = [true, false] := by decide
+
+example : maskFor estates [Sum.inr 1] = [false, true] := by decide
+
+example : cpobs estates efinals (Sum.inr 1) [] estores [] 329
+    = some (true, true, true, true) := by decide
+
+example : (runSteps wProgram 329 (cpentry estates efinals (Sum.inr 1) [] estores [])).map
+    (fun c => c.stk WStk.key) = some [WSym.tok Tok.s] := by decide
+
+example : cpobs estates efinals (Sum.inl 1) [] estores [] 333
+    = some (true, true, true, true) := by decide
+
+example : (runSteps wProgram 333 (cpentry estates efinals (Sum.inl 1) [] estores [])).map
+    (fun c => c.stk WStk.key) = some [WSym.tok Tok.u] := by decide
+
+/-! ### The empty word
+
+The base layer is the suffix table of the empty word: every declaration leads to itself and
+nothing else. So the answer is whether the initial declaration is final — accepted from `inr 0`,
+rejected from `inr 1` — and the machine reads it off the base layer's own slots. -/
+
+example : layerStores astates (Obligation.baseTable astates)
+    = [[maskFor astates [Sum.inr 0]], [maskFor astates [Sum.inr 1]]] := by decide
+
+example : cpobs astates afinals (Sum.inr 0) []
+      (layerStores astates (Obligation.baseTable astates)) [] 298
+    = some (true, true, true, true) := by decide
+
+example : (runSteps wProgram 298 (cpentry astates afinals (Sum.inr 0) []
+      (layerStores astates (Obligation.baseTable astates)) [])).map
+    (fun c => c.stk WStk.key) = some [WSym.tok Tok.s] := by decide
+
+example : cpobs astates afinals (Sum.inr 1) []
+      (layerStores astates (Obligation.baseTable astates)) [] 307
+    = some (true, true, true, true) := by decide
+
+example : (runSteps wProgram 307 (cpentry astates afinals (Sum.inr 1) []
+      (layerStores astates (Obligation.baseTable astates)) [])).map
+    (fun c => c.stk WStk.key) = some [WSym.tok Tok.u] := by decide
+
+/-! ### Accepted and rejected on the same automaton
+
+`lA2` reading the letter `1` from the control root `inl 1`: the real suffix table
+`Obligation.leadTable` of that word, selected and decided on the machine, **rejects**. One
+saturation round of the system `⟨[lrP]⟩` adds `⟨inl 1, 1, ∅⟩`, and the same word's table on the
+saturated automaton **accepts**. One tag, one word, one pass; the answer is a fact about the
+table. -/
+
+example : Saturation.acceptsCheck lA2 (Sum.inl 1) [1] = false := by decide
+
+example : Saturation.acceptsCheck (Saturation.satStep jstates ⟨[lrP]⟩ lA2) (Sum.inl 1) [1]
+    = true := by decide
+
+example : cpobs jstates lA2.final (Sum.inl 1) (edgeStore lA2.edges)
+      (layerStores jstates (Obligation.leadTable jstates lA2 [1])) [] 508
+    = some (true, true, true, true) := by decide
+
+example : (runSteps wProgram 508 (cpentry jstates lA2.final (Sum.inl 1) (edgeStore lA2.edges)
+      (layerStores jstates (Obligation.leadTable jstates lA2 [1])) [])).map
+    (fun c => c.stk WStk.key) = some [WSym.tok Tok.u] := by decide
+
+example : cpobs jstates lA2.final (Sum.inl 1) (edgeStore lA2.edges)
+      (layerStores jstates
+        (Obligation.leadTable jstates (Saturation.satStep jstates ⟨[lrP]⟩ lA2) [1])) [] 527
+    = some (true, true, true, true) := by decide
+
+example : (runSteps wProgram 527 (cpentry jstates lA2.final (Sum.inl 1) (edgeStore lA2.edges)
+      (layerStores jstates
+        (Obligation.leadTable jstates (Saturation.satStep jstates ⟨[lrP]⟩ lA2) [1])) [])).map
+    (fun c => c.stk WStk.key) = some [WSym.tok Tok.s] := by decide
+
+/-! ### The trailer, untouched
+
+The same selection and the same decision with two symbols below the frame: the **same** count, and
+the trailer comes back. -/
+
+example : cpobs astates afinals (Sum.inr 1) [WSym.sep] cstores [WSym.sep, WSym.ssep] 304
+    = some (true, true, true, true) := by decide
+
+/-! ### The charges -/
+
+example : coupleSelBound 6 2 = 9 := by decide
+
+example : coupleMoveBound 2 6 1 4 6 4 = 120 := by decide
+
+/-! ## The prepared query, end to end
+
+One run, from the canonical query regions to the answer: the count computed from the declaration
+and letter records, that many saturation rounds, the saturated table moved into the word driver's
+edge region, the word turned around, the base layer built, the suffix table computed, the initial
+state's slot selected by the control tag and decided.
+
+Nothing in the entry is something the machine should compute — no fuel, no saturated table, no base
+layer, no reversed word, no slot, no mask, no answer. The runs below show the two things that
+matter: an answer that **only saturation can give**, and a run that genuinely **rejects**. -/
+
+/-- One declaration: the control root. -/
+def qstates : List (Nat ⊕ Nat) := [Sum.inl 0]
+
+/-- One rule, popping the one letter and pushing nothing: it derives the edge
+`⟨inl 0, 0, ∅⟩` — the empty obligation set. -/
+def qsys : System Nat Nat := ⟨[⟨0, 0, []⟩]⟩
+
+/-- The input automaton has **no edges and no final states**. Every answer below is therefore the
+saturation's. -/
+def qA : Automaton (Nat ⊕ Nat) Nat := ⟨[], []⟩
+
+/-- And one letter, which is the letter scope the count is computed from. -/
+def qlet : List Nat := [0]
+
+/-- The entry: the prepared query's own frame, and the machine's initial state. -/
+def pqentry (word : List Nat) (trailer : List WSym) : TM2.Cfg wAlph WLbl WSt :=
+  wcfg .fg0 wStart (wska [] [] [] []
+    (queryFrame qstates qsys qA qlet (Sum.inl 0) word trailer) [] [] [] [] [])
+
+/-- What we observe at the halt: the answer on the key stack — compared against
+`Saturation.acceptsCheck` on the **saturated** automaton, at the count the machine itself wrote —
+the final-state declarations and the trailer preserved, and every borrowed stack empty. -/
+def pqobs (word : List Nat) (trailer : List WSym) (n : Nat) :
+    Option (Bool × Bool × Bool × Bool) :=
+  (runSteps wProgram n (pqentry word trailer)).map fun c =>
+    (c.l.isNone,
+      c.stk WStk.key
+        == [bitSym (Saturation.acceptsCheck (Saturation.saturate qstates qsys qA
+              (qstates.length * (qlet.length * 2 ^ qstates.length))) (Sum.inl 0) word)],
+      c.stk WStk.cand == trailer && c.stk WStk.str == stateStore qA.final,
+      c.stk WStk.kbk == [] && c.stk WStk.sbk == [] && c.stk WStk.cbk == []
+        && c.stk WStk.out == [] && c.stk WStk.obk == [] && c.stk WStk.npre == []
+        && c.stk WStk.pbk == [])
+
+/-! ### The count the machine writes, and the table it reaches -/
+
+example : qstates.length * (qlet.length * 2 ^ qstates.length) = 2 := by decide
+
+example : (Saturation.saturate qstates qsys qA 2).edges
+    = [⟨Sum.inl 0, 0, []⟩] := by decide
+
+/-! ### An answer only saturation can give
+
+The input automaton accepts nothing: it has no edges. The rule derives `⟨inl 0, 0, ∅⟩`, and reading
+the one-letter stack word `[0]` from the control root along that edge demands **nothing** — the
+empty obligation set — so the saturated automaton accepts. The machine, given no fuel and no table,
+reaches that answer in 1318 transitions. -/
+
+example : Saturation.acceptsCheck qA (Sum.inl 0) [0] = false := by decide
+
+example : Saturation.acceptsCheck (Saturation.saturate qstates qsys qA 2) (Sum.inl 0) [0]
+    = true := by decide
+
+example : pqobs [0] [] 1318 = some (true, true, true, true) := by decide
+
+example : (runSteps wProgram 1318 (pqentry [0] [])).map (fun c => c.stk WStk.key)
+    = some [WSym.tok Tok.s] := by decide
+
+/-! ### And a run that rejects
+
+The **empty** stack word asks whether the control root is final, and it is not: the automaton has
+no final states and saturation adds none. The same machine, the same frame shape, 935
+transitions — and `u`. -/
+
+example : Saturation.acceptsCheck (Saturation.saturate qstates qsys qA 2) (Sum.inl 0)
+    ([] : List Nat) = false := by decide
+
+example : pqobs [] [] 935 = some (true, true, true, true) := by decide
+
+example : (runSteps wProgram 935 (pqentry [] [])).map (fun c => c.stk WStk.key)
+    = some [WSym.tok Tok.u] := by decide
+
+/-! ### The trailer, untouched
+
+The same query with two symbols below the frame: the **same** count, and the trailer comes
+back. -/
+
+example : pqobs [0] [WSym.sep, WSym.ssep] 1318 = some (true, true, true, true) := by decide
+
+/-! ### The charges -/
+
+example : queryMoveBound 2 1 6 3 = 31 := by decide
+
+example : satRoundsBound 2 6 1 100 2 = 260 := by decide
+
 end Silmaril.Computability.Pds.Store.Examples
 
 

@@ -118,7 +118,7 @@ def StringRender.name : StringRender → String
 /-- Built-in callables supported by the resolved shared-store profile. Only
 receiver-free entries can be resolved as universal names. -/
 inductive Builtin where
-  | bool | len | type | list | tuple | range | abs | any | all
+  | bool | len | type | list | tuple | range | abs | any | all | set
   | stringRender (kind : StringRender)
   | listAppend (receiver : Address)
   | listExtend (receiver : Address)
@@ -157,6 +157,7 @@ def Builtin.name : Builtin → String
   | .type => "type"
   | .list => "list"
   | .tuple => "tuple"
+  | .set => "set"
   | .range => "range"
   | .abs => "abs"
   | .any => "any"
@@ -235,6 +236,7 @@ inductive Value where
   | list (address : Address)
   | tuple (address : Address)
   | dict (address : Address)
+  | set (address : Address)
   | function (address : Address)
   | builtin (id : Builtin)
   | string (text : String)
@@ -258,7 +260,7 @@ def Value.stringBytes? : Value → Option (Array UInt8)
 
 /-- The heap edge followed when a value is published or frozen. -/
 def Value.address? : Value → Option Address
-  | .list address | .tuple address | .dict address | .function address => some address
+  | .list address | .tuple address | .dict address | .set address | .function address => some address
   | .builtin (.listAppend receiver) | .builtin (.listExtend receiver)
   | .builtin (.listClear receiver) | .builtin (.dictGet receiver)
   | .builtin (.listPop receiver) | .builtin (.listInsert receiver)
@@ -319,12 +321,14 @@ inductive Contents where
   | list (elements : List Value)
   | tuple (elements : List Value) (keyCode : Option Key)
   | dict (entries : List Entry)
+  /-- Published ordered member snapshot. No same-kind write is admitted. -/
+  | set (members : List Value)
   | binding (value : Option Value)
   | function (closure : Closure)
   deriving DecidableEq, Repr
 
 def Contents.children : Contents → List Address
-  | .list elements | .tuple elements _ => elements.filterMap Value.address?
+  | .list elements | .tuple elements _ | .set elements => elements.filterMap Value.address?
   | .dict entries => (entries.flatMap fun entry => [entry.key, entry.value]).filterMap Value.address?
   | .binding value => value.toList.filterMap Value.address?
   | .function closure =>
@@ -420,6 +424,14 @@ inductive Error where
   | formatSpec (specification : List UInt8)
   | formatConversion (conversion : List UInt8)
   | formatValue (value : Value) (quoted : Bool)
+  | renderListCycle (address : Address)
+  | renderDictCycle (address : Address)
+  | renderDepthLimit
+  | renderWorkLimit
+  | setOperand (value : Value)
+  | setKeyProfile (value : Value)
+  | setWorkLimit
+  | setTruthUnsupported
   | stringStripCutsetType (kind : StringStrip) (value : Value)
   | listValueNotFound (method : Builtin) (value : Value)
   | invalidIndexUTF8
@@ -570,7 +582,7 @@ def State.keyOf (state : State) (value : Value) : Except Error Key :=
     | some ⟨.tuple _ (some key), _⟩ => .ok key
     | some ⟨.tuple _ none, _⟩ => .error (.unhashableKey value)
     | some _ => .error (.wrongCellKind address)
-  | .list _ | .dict _ | .range _ | .stringElems _ => .error (.unhashableKey value)
+  | .list _ | .dict _ | .set _ | .range _ | .stringElems _ => .error (.unhashableKey value)
   | .function address => .ok [.function address]
   | .builtin (.listAppend _) | .builtin (.listExtend _)
   | .builtin (.listClear _) | .builtin (.listPop _) | .builtin (.listInsert _) | .builtin (.dictGet _)
@@ -844,7 +856,7 @@ def readDict (address : Address) (key : Value) : Meaning Value := do
 
 def readIndex (receiver index : Value) : Meaning Value :=
   match receiver with
-  | .scalar _ | .function _ | .builtin _ => throw .indexTarget
+  | .scalar _ | .function _ | .builtin _ | .set _ => throw .indexTarget
   | .string text => fromExcept do
     let bytes := text.toUTF8
     let offset ← normalizeIndex bytes.size index
@@ -989,7 +1001,8 @@ def insertDisplayEntry (receiver key value : Value) : Meaning Unit :=
 
 def writeIndex (receiver index value : Value) : Meaning Unit :=
   match receiver with
-  | .scalar _ | .tuple _ | .function _ | .builtin _ | .string _ | .rawString _ | .stringElems _ | .range _ => throw .assignmentTarget
+  | .scalar _ | .tuple _ | .function _ | .builtin _ | .string _ | .rawString _
+  | .stringElems _ | .range _ | .set _ => throw .assignmentTarget
   | .list address =>
     updateCell address fun elements => do
       let i ← normalizeIndex elements.length index

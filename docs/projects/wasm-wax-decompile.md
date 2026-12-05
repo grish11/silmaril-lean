@@ -1,0 +1,364 @@
+# Wax decompilation conformance: Wasm to Wax and back
+
+This is the decompilation lane of the Wax conformance work. It covers WebAssembly binaries
+decompiled to [Wax](https://tarides.com/blog/2026-11-26-wax/) and recompiled, in both directions,
+for the pinned reference `wax` 0.3.0
+([ocsigen/wax](https://github.com/ocsigen/wax) `a7cd5b177c3b0a4bfcc9b492e4cc2fca5a280047`).
+
+The compilation lane, Wax to Wasm, is described in
+[Wax conformance](wasm-wax-conformance.md). This lane shares that lane's pins, tool checks and CI
+job. Its files are in `tests/wax-full/decompile/`. It does not depend on any Lean implementation.
+It defines the command line a Lean decompiler has to provide to be measured the same way
+([Running a candidate](#running-a-candidate)).
+
+The checks compare the reference against independent inputs and an independent validator. They
+show agreement on the cases tested, not correctness in general.
+
+## The two directions
+
+- **Binary direction** (`decompile.py baseline`). An input module is decompiled to Wax
+  (`wax IN.wasm -f wax`), the Wax is recompiled (`wax OUT.wax`), and the result is compared with the
+  input. No input module is produced by Wax:
+  - `.wat` inputs are assembled by the pinned `wasm-tools`.
+  - `.wasm` inputs are written byte by byte by `binaries.py`, using neither Wax nor wasm-tools.
+    `binaries.py --check` verifies that the committed bytes still match their definitions.
+- **Source direction** (`decompile.py sources`). Each accepted case of the compilation corpus
+  (`tests/wax-full/cases`) goes through three steps:
+  1. compile it to W1;
+  2. decompile W1 to Wax;
+  3. recompile that Wax to W2.
+
+  W2 is compared with W1, and decompiling W2 must give the same Wax text again. Exceptions are
+  declared in `sources.toml`, one reason per group of cases. A declared exception that starts
+  passing is an error.
+
+## Checks
+
+| check | what it compares |
+|---|---|
+| `roundtrip` | the module recompiled from the default decompilation, against the input, at a [level](#levels) |
+| `faithful` | the same comparison for `--faithful` decompilation. Upstream says `--faithful` recompiles opcode for opcode, apart from local order, the name section and type numbering. |
+| `names` | every name in the input's `name` section is kept at the same index |
+| `custom` | every custom section other than `name` comes back with the same content |
+| `fixpoint` | decompiling the recompiled module reproduces the same Wax text |
+| `validate` | `wasm-tools validate` accepts the recompiled module |
+| decompile outcome | the reference decompiles the input, or rejects it with the declared diagnostic. Each input is also marked `valid`, `invalid` or `malformed`, and wasm-tools must agree. |
+
+Rules for `names`:
+- Synthesized names may be added, such as `x` for an unnamed parameter.
+- A name that cannot be written in Wax may be renamed, but only as a declared normalization with a
+  reason.
+
+## Levels
+
+- **`bytes`:** the non-custom sections are byte-identical.
+- **`normalized`:** the two modules are identical after one fixed normalization, N:
+  1. drop all custom sections;
+  2. print the module with the pinned wasm-tools;
+  3. parse it back with the same wasm-tools.
+
+  N removes differences that are purely about encoding:
+  - over-long LEB128 in sizes, counts, indices and immediates;
+  - empty sections;
+  - a data count section that no instruction needs. The reference always emits one when the
+    module has data segments.
+
+  N does **not** merge split local runs, and does not rewrite block types given by type index.
+  Those differences are reported, not hidden.
+- **`differs: section ids …`:** the modules are not equal even after N. The ids say which
+  sections still differ.
+
+A case may expect `normalized` only when the note says which encoding difference it is. Anything
+worse is declared as `limit: <reason>`.
+
+## Corpus
+
+- **Feature families** (`.wat`): Core 1.0/2.0 code, the name section, references and calls, GC,
+  exceptions (including legacy), SIMD (including relaxed), the memory proposals (memory64,
+  multi-memory, custom page sizes, threads, wide arithmetic) and stack switching.
+- **`noncanonical`:** valid modules in non-minimal encodings that another producer may legally emit:
+  - LEB128 sizes, counts and indices padded to 5 bytes;
+  - signed immediates at their maximum length (5 bytes for s32, 10 for s64);
+  - split local runs, including an empty run;
+  - a block type given by index;
+  - padded memory arguments with below-natural alignment;
+  - present but empty sections.
+- **`metadata`:**
+  - unknown custom sections before, between and after the other sections;
+  - `producers` and `target_features`;
+  - a name section, also placed first;
+  - `sourceMappingURL`.
+- **`rejects`:** malformed bytes and well-formed but invalid modules:
+  - a LEB128 one byte too long;
+  - a section that runs past the end;
+  - a wrong version;
+  - function and code counts that differ;
+  - a non-UTF-8 export name;
+  - an unknown section id;
+  - a type error;
+  - a local index out of range.
+
+  These are ordinary decoder and validator cases, not exploit fixtures.
+
+<!-- BEGIN harness.py report -->
+
+Binary direction:
+
+| family | title | inputs | decompiled | bytes | normalized | differs (declared) |
+|---|---|---|---|---|---|---|
+| exceptions | Exception handling | 12 | 10 | 7 | 0 | 3 |
+| gc | Garbage collection | 13 | 13 | 8 | 0 | 5 |
+| memory-proposals | Memory proposals | 13 | 13 | 9 | 0 | 4 |
+| metadata | Custom sections and names | 5 | 5 | 5 | 0 | 0 |
+| mvp | Core 1.0 modules | 16 | 16 | 8 | 2 | 6 |
+| names | Name section | 12 | 12 | 9 | 2 | 1 |
+| noncanonical | Valid non-canonical encodings | 7 | 7 | 0 | 5 | 2 |
+| refs-calls | References, tables and calls | 12 | 12 | 5 | 0 | 7 |
+| rejects | Malformed and invalid binaries | 8 | 0 | 0 | 0 | 0 |
+| simd | SIMD and relaxed SIMD | 12 | 12 | 9 | 0 | 3 |
+| stack-switching | Stack switching | 8 | 8 | 7 | 0 | 1 |
+| **total** | | **118** | **108** | **67** | **9** | **32** |
+
+Declared limits (binary direction):
+
+| case | check | reason |
+|---|---|---|
+| `exceptions/catch_all_ref.wat` | roundtrip | documented divergence 7: the exnref local and the landing-pad block result, only ever holding catch_all_ref's (ref exn), tighten to (ref exn) |
+| `exceptions/structured_try.wat` | names | the recovered structured try renames the per-arm handler labels (on_overflow->catch, on_div_zero->catch_1) |
+| `exceptions/tags_multi.wat` | roundtrip | export order is not preserved (undocumented): the tag export "chained", first in the input's export section, is recompiled after the function exports; and (divergence 7) the exnref local and landing-pad block result tighten to (ref exn) |
+| `exceptions/tags_multi.wat` | faithful | export order is not preserved (undocumented): the tag export "chained" moves after the function exports |
+| `exceptions/finally_pending.wat` | roundtrip | documented divergence 7: the landing-pad block declared (result exnref) tightens to (result (ref exn)), the type catch_all_ref delivers |
+| `exceptions/finally_pending.wat` | faithful | divergence 7 is not gated by --faithful: the landing-pad block result tightens to (ref exn) |
+| `exceptions/finally_pending.wat` | names | the block/try_table pair is recovered as a structured try, whose lowering renames the labels (done->join, pad->catch) |
+| `gc/array_ops.wat` | roundtrip | local order is not preserved (documented divergence 1): sum_s declares $i before $s, the decompiler scopes $i inside the loop block and recompiles $s first, swapping local indices 1 and 2 |
+| `gc/array_ops.wat` | faithful | local order is not preserved (documented divergence 1), as for roundtrip |
+| `gc/array_ops.wat` | names | the local names follow their locals to the swapped indices (sum_s locals 1 and 2) |
+| `gc/cast_ladder.wat` | names | match recovery replaces the ladder's label names with the lowering's own (escape->default, on_null->arm_3, on_pair->arm_2, on_box->arm_1, on_i31->arm) |
+| `gc/cast_fail_chain.wat` | roundtrip | documented divergence 3, only partly: the last br_on_cast_fail block (whose arm drops the cast value) is recovered as a one-arm match and re-lowers to a br_on_cast ladder with an escape block; the two earlier blocks, whose arms consume the cast value inline, stay flat |
+| `gc/cast_fail_chain.wat` | names | the recovered match renames the last block's label (not_node->default) |
+| `gc/subtype_chain.wat` | roundtrip | documented divergence 7: struct.set $Any on a (ref $Rect) operand recompiles with the more precise immediate struct.set $Rect |
+| `gc/subtype_chain.wat` | faithful | documented divergence 7 is not gated by --faithful: struct.set $Any becomes struct.set $Rect |
+| `gc/vtables.wat` | roundtrip | the elem declare segment is dropped because the only ref.func uses are in global initializers, which do not need a declaration; undocumented in round_trip.md, recompiled module still validates |
+| `gc/vtables.wat` | faithful | the elem declare segment is dropped, as for roundtrip |
+| `gc/redundant_casts.wat` | roundtrip | documented divergence 4: the non-null upcast, identity and nullable upcast ref.casts are erased, and struct.get $base 0 on the uncast (ref $derived) operand tightens to struct.get $derived 0 (divergence 7) |
+| `gc/redundant_casts.wat` | faithful | --faithful keeps the two non-null redundant casts but, as documented, still erases the nullable upcast ref.cast (ref null $base) |
+| `memory-proposals/memory_import_export.wat` | roundtrip | the inline export of the defined memory, first in the input's export section, is emitted last (the reference orders exports by its Wax item order: the import, the function, then the defined memory) |
+| `memory-proposals/memory_import_export.wat` | faithful | --faithful keeps the same export reordering |
+| `memory-proposals/atomics_rmw.wat` | roundtrip | the memory export, first in the input's export section, is emitted after the function export (the reference orders exports by its Wax item order) |
+| `memory-proposals/atomics_rmw.wat` | faithful | --faithful keeps the same export reordering |
+| `memory-proposals/atomics_sync.wat` | roundtrip | the memory export, first in the input's export section, is emitted after the function exports (the reference orders exports by its Wax item order) |
+| `memory-proposals/atomics_sync.wat` | faithful | --faithful keeps the same export reordering |
+| `memory-proposals/atomics_sync.wat` | names | the reference names the unnamed memory `m` and renames the input's parameters `m` to `m_2`, so the recompiled name section loses the input's local names |
+| `memory-proposals/wasm_init_memory.wat` | names | the data segment names `.tdata` and `.rodata` are not Wax identifiers, so the decompiler names them `d` and `d_2` and the recompiled name section carries those |
+| `memory-proposals/table64.wat` | roundtrip | the flag-0 element segment `(i64.const 0) func 0 1` (funcref, index list) decompiles at the tightened type `&func` and recompiles as a flag-6 segment with an explicit table and `(ref func)` expressions |
+| `memory-proposals/table64.wat` | faithful | --faithful re-encodes the element segment the same way (flag 6, `(ref func)` expressions) |
+| `metadata/custom_interleaved.wasm` | custom | Wax has no syntax for an arbitrary custom section, so the decompiler drops unknown custom sections; they carry no semantics, but the information is lost |
+| `metadata/producers_target_features.wasm` | custom | producers and target_features are dropped on decompilation (a source-level #![feature] regenerates target_features on compilation, but not from a decompiled binary) |
+| `metadata/source_mapping_url.wasm` | custom | the sourceMappingURL section is dropped; the source map would not describe the Wax text anyway, so dropping it is justified |
+| `mvp/locals_mixed.wat` | roundtrip | locals are renumbered: the reference declares each Wax local at its binding, so the recompiled local declarations come out in a different order (round_trip.md divergence 1); the opcode stream is otherwise identical |
+| `mvp/locals_mixed.wat` | faithful | locals are renumbered: the reference declares each Wax local at its binding, so the recompiled local declarations come out in a different order (round_trip.md divergence 1); the opcode stream is otherwise identical |
+| `mvp/select_return.wat` | roundtrip | the numeric typed select (select (result f64)) recompiles as an untyped select (round_trip.md divergence 5); the funcref typed select keeps its immediate |
+| `mvp/select_return.wat` | faithful | --faithful does not gate divergence 5, so the numeric typed select loses its (result f64) immediate as well |
+| `mvp/memory_ops.wat` | roundtrip | the export section order changes: the memory export, first in the input as an LLVM-style producer emits it, is attached to the memory item, which the reference prints after the functions, so it moves to the end of the export section |
+| `mvp/memory_ops.wat` | faithful | same as roundtrip: --faithful also prints the memory item after the functions, so the memory export moves to the end of the export section |
+| `mvp/imports_start.wat` | roundtrip | the export section order cannot be kept: Wax exports are attributes of the items, printed in index order (abort_alias on import 1, _initialize on func 2, write on func 3), while the input lists write, _initialize, abort_alias |
+| `mvp/imports_start.wat` | faithful | same as roundtrip: the export order follows the item order in --faithful output too |
+| `mvp/multivalue.wat` | roundtrip | locals are renumbered: the reference declares each Wax local at its binding (`let (q, r) = divmod(...)`), so the recompiled local declarations come out in a different order (round_trip.md divergence 1); the opcode stream is otherwise identical |
+| `mvp/multivalue.wat` | faithful | same local renumbering as roundtrip |
+| `mvp/multivalue.wat` | names | the local names q and r move with their locals, which the reference renumbers (q becomes local 3, r local 2), so they are not at their input indices |
+| `mvp/deep_nesting.wat` | roundtrip | locals are renumbered: the reference declares each Wax local at its binding (acc at the function top, i inside the outer block), so the recompiled local declarations come out in a different order (round_trip.md divergence 1); the opcode stream is otherwise identical |
+| `mvp/deep_nesting.wat` | faithful | same local renumbering as roundtrip |
+| `mvp/deep_nesting.wat` | names | the local names i and acc move with their locals, which the reference renumbers, so they are not at their input indices |
+| `names/hyphen_names.wat` | names | names with -, ., :: or * cannot be written as Wax identifiers; the reference replaces function, global and local names with generated ones (portable-int -> f, stack-pointer -> g, in-val -> x) without a naming warning, but sanitizes the label loop-exit to loop_exit, so all 7 names differ |
+| `names/digit_names.wat` | names | names that start with a digit ($1x, $42, $0, $2nd) cannot be written as Wax identifiers; the reference replaces all four with generated names (f, f_2, x, x_2) rather than a sanitized form |
+| `names/quoted_names.wat` | names | quoted names with a space or a double quote cannot be written as Wax identifiers and are replaced by generated names (quoted name -> f, with"quote -> f_2, locals -> x, x_2); the quoted name that is a valid identifier ($"plain") survives, and the export name "quoted name" is kept |
+| `names/keyword_names.wat` | names | Wax reserved words (loop, fn, br, let, if, return, dispatch) cannot name Wax items or locals; the reference renames them with a _2 suffix (reserved-word-rename warning); the type name i32 and the label do are accepted as written and survive |
+| `names/duplicate_names.wat` | names | Wax requires distinct names where the name section allows duplicates; the second function helper becomes helper_1 and the second local v becomes v_1, without a naming-conflict warning |
+| `names/export_names.wat` | roundtrip | the export whose name equals the item's Wax name (f) is printed as a bare #[export] ahead of the item's other export attributes, so it moves from fifth to first among f's exports in the export section |
+| `names/export_names.wat` | faithful | same as roundtrip: --faithful also hoists the bare #[export] ahead of the other export attributes |
+| `names/generated_clash.wat` | names | real loss for the function d, renamed d_2 although data segments have their own namespace (language.md, Names and Scope) and Wax accepts fn d beside data d; the renames of the parameters x and m to x_2 and m_2 are justified, since they would shadow the global x and memory m that the bodies use |
+| `noncanonical/split_local_runs.wasm` | roundtrip | the decompiler sinks local declarations to their first use, so the recompiled locals come in another order (i32 f64 f64 i32 for i32 i32 f64 f64); the input encoding itself (split runs, an empty run) is decoded correctly |
+| `noncanonical/split_local_runs.wasm` | faithful | local order is not preserved by --faithful (upstream documents it) |
+| `noncanonical/blocktype_index.wasm` | roundtrip | the block type given by index comes back in the value-type short form (block (result i32)); equivalent, but N keeps the indexed form, so the code sections differ |
+| `noncanonical/blocktype_index.wasm` | faithful | as for roundtrip, --faithful also re-encodes the block type in short form |
+| `refs-calls/call_indirect_c.wat` | roundtrip | the elem segment in the function-index encoding (elemkind func, flags 0) decompiles to a &func segment and re-encodes in the expression encoding with element type (ref func) and an explicit table 0; same elements, different encoding that N does not canonicalize |
+| `refs-calls/call_indirect_c.wat` | faithful | same as roundtrip: --faithful re-encodes the function-index elem segment the same way |
+| `refs-calls/ref_func_call_ref.wat` | roundtrip | call_ref of an immediate ref.func recompiles as call (round_trip.md divergence 6), the synthesized declarative segment lists negate before square (first ref.func use order), and the local declared (ref null $handler) tightens to (ref $handler) (divergence 7) |
+| `refs-calls/ref_func_call_ref.wat` | faithful | --faithful keeps the nullable local but still fuses call_ref of ref.func into call and reorders the declarative segment |
+| `refs-calls/tail_calls.wat` | roundtrip | return_call_ref of an immediate ref.func recompiles as return_call (divergence 6), so the declarative segment that only served that ref.func is dropped |
+| `refs-calls/tail_calls.wat` | faithful | same as roundtrip: --faithful also fuses return_call_ref of ref.func and drops the declarative segment |
+| `refs-calls/elem_modes.wat` | roundtrip | the declarative segment (elem 2) is dropped, because Wax has no declarative segments and ref.func $c is already declared by the passive segment, so the later segments and the table.init immediates shift down by one and the elem names declared/nulls/typed are no longer at their indices |
+| `refs-calls/elem_modes.wat` | faithful | same as roundtrip: --faithful drops the declarative segment too |
+| `refs-calls/elem_modes.wat` | names | the elem names after the dropped declarative segment move down one index (nulls 3 -> 2, typed 4 -> 3) and the name declared is lost |
+| `refs-calls/elem_index_forms.wat` | roundtrip | each elem segment in the function-index encoding (flags 0, 1, 2) decompiles to a &func segment and re-encodes in the expression encoding with element type (ref func), the active one on table 0 with an explicit table index; same elements, different encoding that N does not canonicalize; the declarative segment (flags 3) is dropped because the passive segment already declares $b |
+| `refs-calls/elem_index_forms.wat` | faithful | same as roundtrip under --faithful |
+| `refs-calls/declare_used.wat` | roundtrip | a declarative segment named by elem.drop and table.init decompiles to an empty passive segment (elem decl: &func = []) and a fresh declarative segment is appended for ref.func $cb; both behave as a length-0 segment, so behaviour is unchanged, but the elem section differs |
+| `refs-calls/declare_used.wat` | faithful | same as roundtrip under --faithful |
+| `refs-calls/table_import_export.wat` | roundtrip | the active segment's explicit (table 0) (expression encoding, flags 6) re-encodes without the table index (flags 4), and the table export moves after the function export because exports follow the Wax item order (functions before tables) |
+| `refs-calls/table_import_export.wat` | faithful | same as roundtrip under --faithful |
+| `simd/shuffle_swizzle.wat` | names | the parameter name `table` is a Wax keyword, so the decompiler renames it `table_2` and the recompiled name section carries the new name |
+| `simd/dot_kernel.wat` | roundtrip | the memory export is moved after the function export because the reference emits exports in its Wax item order (functions before memories), and the locals are renumbered by first assignment (end before acc) |
+| `simd/dot_kernel.wat` | faithful | --faithful also moves the memory export after the function export and renumbers the locals (end before acc) |
+| `simd/dot_kernel.wat` | names | the local renumbering swaps indices 3 and 4, so `acc` and `end` are named at each other's index |
+| `simd/memcpy_kernel.wat` | roundtrip | the memory export, first in the input's export section, is emitted after the function export (the reference orders exports by its Wax item order, memories after functions) |
+| `simd/memcpy_kernel.wat` | faithful | --faithful keeps the same export reordering (memory export after the function export) |
+| `simd/simd_globals_data.wat` | roundtrip | the typed `select (result v128)` recompiles as an untyped `select` (round_trip.md divergence 5) |
+| `simd/simd_globals_data.wat` | faithful | --faithful also drops the typed select's immediate (round_trip.md divergence 5) |
+| `stack-switching/symmetric_switch.wat` | roundtrip | the elem declare segment is not preserved but regenerated from ref.func uses in code order (undocumented): the input's declare func $ping $pong recompiles as declare func $pong $ping |
+| `stack-switching/symmetric_switch.wat` | faithful | the elem declare segment is regenerated in ref.func use order, as for roundtrip |
+
+Source direction (196 accepted cases of tests/wax-full/cases):
+
+| check | outcomes over the accepted source cases |
+|---|---|
+| roundtrip | bytes: 182, differs: 14 |
+| faithful | bytes: 186, differs: 10 |
+| names | lost 1 of 13: 1, lost 1 of 2: 1, lost 1 of 3: 1, lost 1 of 6: 1, lost 5 of 12: 1, lost 5 of 7: 1, ok: 190 |
+| custom | ok: 196 |
+| fixpoint | differs: 2, ok: 194 |
+
+Declared limits (source direction, sources.toml):
+
+| check | cases | reason |
+|---|---|---|
+| roundtrip | 7 | the decompiler attaches each export to its item and the recompiled export section lists them in item order, not source order; export order is visible (e.g. the order of a JS API exports object) |
+| faithful | 7 | --faithful keeps instructions, not the export section order (see roundtrip) |
+| roundtrip | 2 | the decompiler sinks each local's declaration to its first use, so the recompiled locals come in another order (upstream documents that local ordering is not preserved, even by --faithful) |
+| faithful | 2 | local order is not preserved by --faithful (upstream: 'divergences from local ordering ... remain') |
+| names | 2 | the local names follow the reordered locals, so the name at each local index changes |
+| roundtrip | 2 | the decompiler infers a local's type from its initializer, so a local declared at an abstract supertype ((ref eq), (ref struct)) is recompiled at the narrower concrete type; --faithful keeps the declared type |
+| roundtrip | 1 | the simplifier folds ref.func f; ref.cast; call_ref into call f (the normalization --faithful turns off) |
+| roundtrip | 2 | a function whose type is structurally equal to a named function type used by a reference is decompiled without that type name, and recompiling adds a new function type; each further decompile/recompile cycle adds one more (7, 8, 9, 10 types over four cycles) |
+| faithful | 1 | as for roundtrip: an added function type, and a (ref func) local recompiled as (ref $t) |
+| fixpoint | 2 | each cycle adds a function type (see roundtrip), so the Wax text never reaches a fixpoint |
+| names | 2 | names the compiler synthesizes that are not Wax identifiers ($<func:add>, $<string>) are renamed (t) on decompilation; a justified normalization since such a name cannot be written in Wax |
+| names | 1 | an empty module name is dropped by the decompiler (#![module = ""] is not printed) |
+| names | 1 | the decompiler recovers the labelled loop as an unlabelled while with a continue-expression; recompiling names the loop label 'loop' instead of the original 'l' |
+
+<!-- END harness.py report -->
+
+## Findings about the reference
+
+The tables above list each finding with its case. Of the 108 accepted inputs, the default
+round trip gives:
+
+| outcome | inputs |
+|---|---|
+| byte-identical | 67 |
+| identical after N | 9 |
+| a declared difference | 32 |
+
+Every accepted input reaches a fixpoint, and every recompiled module validates. Taken together:
+
+- **Encoding is canonicalised.**
+  - Padded LEB128, empty sections and padded memory arguments come back at `normalized`.
+  - Split local runs, including an empty run, decode correctly but come back reordered (see local
+    order below).
+  - An indexed block type comes back in the short form.
+  - Element segments in the function-index form (the usual clang shape) come back in the expression
+    form, with element type `(ref func)` and an explicit table index. `--faithful` does this too.
+- **Local order is not preserved, even by `--faithful`.** The decompiler moves each local's
+  declaration to its first use, and each name moves with its local. Upstream documents this.
+- **Export order follows item order.** Exports are written after their items, in item order, so the
+  memory export that LLVM puts first moves to the end. Export order is visible, for example in a
+  JavaScript exports object. This is the most common difference in the corpus.
+- **Typed selects lose their type annotation.** `select (result t)` of a number or vector type
+  comes back as an untyped `select`.
+- **The default mode simplifies code.**
+  - `ref.func f; call_ref` becomes `call f`, and `return_call_ref` of a `ref.func` becomes
+    `return_call`.
+  - Redundant casts are erased.
+  - Types are tightened: locals, exnref blocks and `struct.get` / `struct.set` type immediates.
+
+  `--faithful` turns off most of this. It still erases nullable upcasts and still tightens some
+  immediates, as upstream documents.
+- **Declarative element segments are rebuilt.** The decompiler regenerates them from the `ref.func`
+  uses in function bodies:
+  - a segment needed only by global initialisers is dropped;
+  - a segment nothing needs is dropped, so later segment indices shift;
+  - the order of the functions follows their first use.
+- **Repeated cycles keep adding a function type** (source direction). When a function's type is
+  structurally equal to a named function type used by a reference, the decompiler drops the type
+  name. Each decompile/recompile cycle then adds one more function type, so these modules never
+  reach a fixpoint.
+- **Names are kept where Wax can express them**, across every index space: module, functions,
+  locals, labels, types, tables, memories, globals, data, element segments, fields and tags. This
+  includes non-ASCII identifiers. Some renames are justified, because the name cannot be written in
+  Wax:
+  - keywords get a `_2` suffix;
+  - names that are not identifiers get generated names;
+  - duplicates get a `_1` suffix.
+
+  Some renames are real losses:
+  - a function is renamed because a data segment shares its name, although the two are in
+    separate namespaces;
+  - labels are replaced when a `match` or structured `try` is recovered;
+  - names move when local order or segment indices change.
+- **Custom sections other than `name` and the hint sections are dropped.** This includes unknown
+  sections, `producers`, `target_features` and `sourceMappingURL`. Wax has no syntax for them.
+- **Inputs that are not valid are rejected:**
+  - malformed inputs get decoder diagnostics;
+  - invalid ones get type errors, although the CLI documentation says binary input is trusted and
+    not validated;
+  - `rethrow` is rejected as an unknown opcode;
+  - `delegate` is rejected by name.
+
+## Running
+
+```sh
+tools/wasm-tools/tests/fetch-pins.sh wasm-tools
+python3 -I tests/wax-full/harness.py fetch
+python3 -I tests/wax-full/decompile/binaries.py --check
+python3 -I tests/wax-full/decompile/decompile.py lint
+python3 -I tests/wax-full/decompile/decompile.py selftest
+python3 -I tests/wax-full/decompile/decompile.py baseline     # binary direction
+python3 -I tests/wax-full/decompile/decompile.py sources      # source direction
+python3 -I tests/wax-full/decompile/decompile.py report --check
+```
+
+To change the records, run `baseline --update [--family F]` or `sources --update`. The expectations
+in `family.toml` and `sources.toml` are still enforced during an update.
+
+### Running a candidate
+
+A candidate must provide the reference's command line:
+
+- `EXE IN.wasm -i wasm -f wax -o OUT.wax [--faithful] [-X …]` decompiles;
+- `EXE IN.wax -o OUT.wasm [-X …]` compiles.
+
+The command is:
+
+```sh
+python3 -I tests/wax-full/decompile/decompile.py candidate --compiler EXE [--xfail FILE] [--family F …]
+```
+
+For each binary input it runs these checks:
+
+| check | passes when |
+|---|---|
+| `decompile` | the candidate decompiles the input exactly when the reference does |
+| `self` | the candidate compiles its own Wax output, at a level at least as good as the reference's `roundtrip` |
+| `cross_ref` | the reference compiles the candidate's Wax, at least as well: the candidate's output is ordinary Wax |
+| `cross_cand` | the candidate compiles the reference's Wax, at least as well: the candidate reads what upstream writes |
+| `names` | the candidate keeps every input name, wherever the reference does |
+| `validate` | wasm-tools validates the candidate's recompiled module, wherever it validates the reference's |
+
+Levels are always measured against the input, never against the reference's output. So a
+candidate that preserves local order passes wherever the reference does.
+
+The expected-failure file follows the compilation lane's rules:
+- one `family/file CHECK reason` line per expected failure;
+- a listed check that passes (XPASS) is an error;
+- an entry that matches no case is an error.
+
+CI runs the reference as its own candidate.
+
+## Limits of this evidence
+
+- **No execution:** modules are not run, so behaviour is not compared. `bytes` and `normalized` are
+  syntactic equalities, which imply the same behaviour. A `differs` result is not evidence of
+  different behaviour.
+- **Reference-specific records:** the Wax text the reference prints is recorded only by hash. It
+  pins the reference's output and is not a requirement on a candidate.
+- **Tool dependence:** N depends on the pinned wasm-tools printer and parser. A change to the
+  wasm-tools pin can move cases between `normalized` and `differs`, and the baseline will report it.

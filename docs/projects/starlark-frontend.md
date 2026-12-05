@@ -65,6 +65,14 @@ It emits a normalized declaration for each `def` and a
 normalized `.call` expression for each application. A top-level `pass`
 produces no command. [Module adapter](../../Silmaril/Languages/Starlark/Frontend/Module/Defs.lean)
 
+The default profile is unchanged. To admit the stock `set` binding, pass
+`(profile := { set := true })` to `Frontend.Module.runUtf8` (or to
+`ParsedModule.run` after parsing). The setting follows lexical resolution
+into admitted defaults and function bodies. Local and module bindings still shadow
+`set`, and a reference to the universal produces the same builtin identity
+when called directly or through an alias. See the
+[bounded constructor contract](starlark-builtins.md#opt-in-set-constructor).
+
 ```starlark
 # 雪
 def id(x):
@@ -657,7 +665,16 @@ Ordinary UTF-8 source resolves `repr` and `str` as first-class universal
 values when their names are unshadowed. Both accept one positional
 argument after ordinary call expansion. `repr` applies the same byte
 quoting as `!r`, and `str` preserves existing text and raw-string values.
-Both also admit integers, Booleans and `None`.
+Both also admit integers, Booleans, `None`, and binary64 floats. Float
+text is the same lowercase shortest spelling as `%g`. Bounded, acyclic
+list, tuple, dictionary, and set operands render recursively from the reached
+heap. Dictionaries and sets retain the order and spelling of stored keys
+or members. Source construction of sets is still [opt-in](starlark-builtins.md#opt-in-set-constructor).
+Both calls quote nested strings, including keys. Aliases render
+at each occurrence; a list or dictionary on its active ancestor path
+faults, including through another container kind. Percent
+`%s`/`%r` and brace default/`!s`/`!r` use the same aggregate plans, checking
+quote-input and output size only after the full field scan succeeds.
 [Dispatch, bounds and proof](starlark-builtins.md#stock-repr-and-str) · [Source controls](../../Silmaril/Languages/Starlark/Frontend/Module/StringRenderChecks.lean)
 
 ### Bound string format
@@ -667,7 +684,8 @@ supported positional and keyword spreads. Templates may be ordinary text
 or raw Starlark strings. Escaped braces, positional and keyword selection,
 and default or explicit `!s` substitution preserve UTF-8 and raw bytes.
 Checked `!r` quotes Unicode and raw Starlark strings and also admits
-integers, Booleans and `None`.
+integers, Booleans, `None`, and floats. All three admitted conversions
+share the scalar float spelling.
 Formatting preserves reached argument effects on faults and allocates
 no language heap cell. The frontend still requires supported source
 literals and method operands.
@@ -1333,11 +1351,13 @@ pinned Go's named forms. Interpolation starts after both operands run,
 reads their reached store, and preserves raw bytes where the conversion
 copies them. The `%c` field supports Go’s integer code-point and
 single-decoding-unit string rules. The integer fields truncate
-finite binary64 operands toward zero. The checked fixed-precision fields
-follow pinned Go, including its finite `%F` spelling. Ordinary numeric
-modulo uses its existing rules. String
-`%=` is outside this slice.
-[Admitted conversions, priority and proof](starlark-builtins.md#string-percent-formatting) · [Same-source controls](../../Silmaril/Languages/Starlark/Frontend/Module/PercentFormatChecks.lean)
+finite binary64 operands toward zero. The checked float fields follow
+pinned Go, including finite `%F`, normalized `%e`/`%E`, and shortest
+`%g`/`%G`. Scalar float operands to `%s` and `%r` use the same spelling
+as `%g`. A reached flag, width or precision byte is an unknown
+conversion, not an option. Ordinary numeric modulo uses its existing
+rules. String `%=` is outside this slice.
+[Admitted conversions, priority and proof](starlark-builtins.md#string-percent-formatting) · [Same-source controls](../../Silmaril/Languages/Starlark/Frontend/Module/PercentFormatChecks.lean) · [Scientific controls](../../Silmaril/Languages/Starlark/Frontend/Module/PercentFloatScientificChecks.lean) · [General controls](../../Silmaril/Languages/Starlark/Frontend/Module/PercentFloatGeneralChecks.lean)
 
 ### Sequence concatenation and repetition
 

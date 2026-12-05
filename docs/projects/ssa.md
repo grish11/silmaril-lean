@@ -2362,6 +2362,261 @@ The continuation cannot jump back to its own label.
     is silent divergence with no observation (`spin_obs`). This preserves
     behavior between a graph and its compilation; it is not an adequacy
     criterion between different programs.
+    Valid LetIter equations, loops included, hold in every admissible choice
+    model: `irun` runs a LetIter derivation in the finite-history monad
+    `CObs`, whose Elgot iteration is the least fixed point of finite runs, and
+    [`irun_choice_eq_of_valid`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/FlatLetCase/Iter/Observe/Thms.lean)
+    applies repaired validity to the existing Kleisli model of `CObs`.
+    The raw run computes those typed runs, loops included
+    ([`irun_obs`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/FlatLetCase/Iter/Observe/Run/Thms.lean)):
+    under the primitive of a total choice, at the encoding of a typed
+    environment, the typed finite histories of `runTm` are exactly the outcomes
+    of `irun (choiceModel pe ch)`. There is no certificate or ranking: both
+    iterations are unions of their finite unrollings (finite traces of weak
+    iteration; least-fixed-point iterates of `CObs`), which agree level by
+    level. Regression: the compiled `pollG` and `spinG` loops
+    (`poll_irun_pending`, `poll_irun_done`, `spin_irun`).
+    Hence cyclic observational soundness
+    ([`obs_eq_of_abortEquiv`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/FlatLetCase/Iter/Observe/Sound/Thms.lean)):
+    repaired validity or LetIter `AbortEquiv` gives equal typed histories of
+    the raw runs under every total choice, at every encoded environment. For
+    typed flat graphs this holds of the original flat runs
+    (`Witness.region_obs_eq_of_valid`), in particular when their `.cfg`
+    regions are valid (`Witness.region_obs_eq_of_regionValidity`). Regression: programs abort-equivalent
+    to the compiled `pollG` loop have its unbounded pending histories.
+    Neither `pollG` nor `spinG` is abort-equivalent to an immediate return.
+    The converse is pinned as `CyclicReflection pe`
+    ([`Observe/Reflect`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/FlatLetCase/Iter/Observe/Reflect/Thms.lean)):
+    for fixed `pe` and signature, equal raw observations (`ObsRuns`, at
+    separated encoded environments) imply LetIter `AbortEquiv`. `ObsRuns` is
+    exactly equality of the typed runs `irun` (`obsRuns_iff_irun`). Without an
+    inhabitation hypothesis the converse is false: with a pure
+    `f : atom → empty`, no choice is total, and a Kleisli model with empty
+    atoms separates `inl ()` from `inr ()` (`not_cyclicReflection`). Under
+    `PureInhabited`, loops with finite-unfolding certificates reflect
+    (`abortEquiv_iff_obsRuns_of_unfold`, through the acyclic separating
+    theorem). Regression: the twice-iterating loop `loop k1 k2` has raw
+    observations different from `k2(k1(x))` (`loop_not_obsRuns_nest21`).
+    General loops are not covered. The choice models are Herbrand
+    interpretations of the pure primitives, so by Luckham–Park–Paterson
+    (divergence of flowchart schemes under all interpretations is not
+    partially decidable) and the recursive enumerability of LetIter
+    derivations, full reflection is expected to fail for signatures with
+    product-valued pure primitives and a pure test. That argument is cited,
+    not formalized. The case without pure sum-valued tests is open.
+    Equal observations of one-request loops invert to a step relation
+    ([`oneStep_inversion`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/FlatLetCase/Iter/Observe/Invert/Thms.lean)).
+    For a loop that makes exactly one visible request per step, equal
+    outcomes from two states give the same first request. For every reply
+    they also give the same exit, or continuation states with equal
+    outcomes. The proof cancels the leading event, and the pending first
+    request separates exits from continuations. Regression: the two parity
+    states of a flipping polling loop differ (`flip_states_differ`).
+    In a sharply scoped fragment the quotient is constructed rather than
+    supplied
+    ([`iter_abortEquiv_of_obsRuns_oneStep`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/FlatLetCase/Iter/Observe/Quotient/Thms.lean)).
+    The fragment: a fully visible signature, closed programs, enumeration
+    states, and loop-free bodies making exactly one visible request per step.
+    There, equal raw observations of two loops give LetIter `AbortEquiv`
+    (`abortEquiv_iff_obsRuns_oneStep`). The construction:
+    - the loops are combined into one loop on `S + S'`;
+    - `repC` picks a canonical representative of each class of equal
+      outcomes;
+    - the state maps and the dispatcher are pure case trees (`realize`)
+      built from `repC`;
+    - by inversion, the uniformity squares hold observationally.
+    Regression: a polling loop and a parity-tracking one, equated from
+    semantic whole-run equality (`parity_poll_abortEquiv`). Out of scope:
+    regrouped steps, pure tests, captured variables and non-enumeration
+    states.
+    Regrouped requests reduce to one request per step
+    ([`regroup_abortEquiv`](../../Silmaril/SSA/Isotope/LetIter/Regroup/Thms.lean)).
+    A two-phase loop is natively equal to its phase-split loop on `S + M`,
+    whose enumeration component records the next phase. The phases are
+    one-variable terms `p₁ : S ⊢ B + M` and `p₂ : M ⊢ B + S`. The derivation
+    is a dinaturality instance from the LetIter axioms (uniformity along
+    `inl`, `fixpoint`, `codiagonal`, commuting conversions); no observation
+    is used. Composed with the constructed quotient, a loop polling twice
+    per iteration (`twoPoll`, exiting after any terminal reply) equals the
+    one-poll loop (`two_one_poll_abortEquiv`). #7831 alone does not apply,
+    because one step of `twoPoll` completes two exchanges
+    (`twoBody_not_oneStep`). Scope: two phases that read only their input.
+    Bounded chains of visible phases split the same way
+    ([`Chain.regroup_equiv`](../../Silmaril/SSA/Isotope/LetIter/Regroup/Chain/Thms.lean)).
+    A `Chain` lists `k` one-variable phases `p₀ : S ⊢ B + M₁`, …,
+    `p_{k-1} : M_{k-1} ⊢ B + S`. Its intermediate types `Mᵢ` are explicit,
+    and every phase may exit to `B`. The batched loop runs all phases per
+    iteration. It is natively equal to the phase-split loop on
+    `((S + M₁) + …) + M_{k-1}`, which runs one phase per iteration
+    (`regroup_three_equiv` spells out `k = 3`). The proof is induction on
+    the chain depth. The first phase is split off by `regroup`. Each later
+    phase is split off by a passive-summand variant, which regroups the
+    active summand of `C + A` behind a dispatcher for `C`; case-of-case
+    moves the remaining batch's injection into its last phase. No
+    observation, rank or outer-loop induction is used. Limits: phases read
+    only their input (captures must be threaded through the `Mᵢ`); dispatch
+    is on the continuation tag a phase chooses, and no pure test is moved
+    between phases; the phases form a chain, so silent cycles between
+    phases are not represented (loops inside one phase are allowed); no
+    finiteness of state is needed. Composing with the constructed quotient
+    to equate two batched programs from whole-run observations would also
+    need the split bodies in its finite one-request fragment; that is not
+    stated.
+    Loop-free runs make boundedly many visible events
+    ([`obs_embed_bounded`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/FlatLetCase/Iter/Observe/Bound/Thms.lean),
+    at most `opCount` per outcome). So a program with unboundedly long
+    observed histories is not `AbortEquiv` to any loop-free term
+    (`not_abortEquiv_embed`) and has no finite-unfolding certificate. This
+    holds for the polling loop and the compiled `pollG`
+    (`pollLoop_not_finite`, `pollG_not_finite`).
+    Loops that do not unfold finitely reflect when an observed one-step
+    simulation exists
+    ([`iter_abortEquiv_of_obsQuotient`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/FlatLetCase/Iter/Observe/Simulate/Thms.lean)).
+    Take loop-free bodies and pure state maps into a common loop-free
+    dispatcher. If each uniformity square (one step then the map, against
+    the map then one dispatcher step) and the mapped start states have equal
+    raw observations, the loops are `AbortEquiv`. The squares are loop-free,
+    so they reflect through the certified fragment, and
+    `repaired_uniformity` then derives the loop equation. Regression: a
+    polling loop and a parity-tracking polling loop
+    (`parity_poll_abortEquiv`), both recurring without bound
+    (`pollLoop_pending`, `parityLoop_pending`). The premises are discharged
+    by computing single-step runs. Not covered: loops matched only by
+    regrouping steps, e.g. polling twice per iteration against once.
+    For original flat graphs whose entry jumps to a block, the compiled
+    graph is natively one loop
+    ([`graphTm_equiv_iter`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/FlatLetCase/Iter/Observe/Simulate/Graph/Thms.lean)),
+    so an observed common quotient of the compiled loops gives native
+    repaired region validity of the `.cfg` regions
+    (`Witness.regionValidity_of_obsQuotient`). Regression: `pollG` and a
+    parity-tracking polling graph are region-valid
+    (`pollG_parityG_regionValidity`). By soundness, the parity graph's
+    original run has every pending history of `pollG`
+    (`parityG_region_pending`). The state maps are supplied, not derived
+    from whole-run observations.
+    The converse of `denoteRegion_eq_of_valid` also holds on the original regions
+    ([`Witness.regionValidity_iff_valid`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/FlatLetCase/Iter/Graph/RegionValidity/Thms.lean)).
+    Over free type codes `Ty α`, the `.cfg` regions of two flat graphs have
+    equal `denoteRegion` in every repaired-class model exactly when the
+    compiled loops are valid, hence LetIter abort-equivalent. The proof
+    cancels the invertible `contextMap` and `unpackLabel`, and gets
+    `RegionTypingCoherent` in every model from `RegionTypingCoherent.freeCodes`.
+    Graphs with zero blocks (`cfgZero`) are included (`Witness.graphD_denotes_zero`),
+    so `loopT_exitT_regionValidity` equates the cyclic `loopT` region with a
+    zero-block region that exits at once. For an arbitrary `TypeFormers τ` the
+    equivalence is proved only within `RegionTypingCoherent` models
+    (`Witness.regionValidity_iff_coherentValidity`). Extending it would need,
+    for example, the repaired syntactic model to be `RegionTypingCoherent`.
+    Full native syntax (nested CFGs anywhere, any block counts, cross-level
+    back edges) is covered by the existing native compiler `SSAIter.encodeRegion`
+    ([`encodeRegion_denotes`](../../Silmaril/SSA/Isotope/Bridge/RegionIter/Thms.lean)):
+    for every exactly typed native region, the compiled LetIter program's arrow,
+    after `contextMap` and decoded by `decSum`, is a structural `RegionDenotes`
+    arrow of the original region. The model is a central-unit strong Elgot Freyd
+    model with central transported diagonals, and the result holds without
+    `RegionTypingCoherent`. The proof goes by induction on the region, with
+    sound emitters and a generic assembly of each CFG binder. Over free type
+    codes `Ty α`, two native regions therefore have equal `denoteRegion` in
+    every repaired-class model exactly when their compiled programs are
+    LetIter abort-equivalent (`encodeRegion_regionValidity_iff_iterAbortEquiv`).
+    The regression `Example.nested` has a back edge from an inner CFG to its
+    outer block. Its compiled program unfolds by native LetIter equations to
+    `inl ()` (`nested_cert`), so it equals the direct exit `br 0 ()`
+    natively in every repaired-class model (`nested_regionValidity`).
+    The same compiler also preserves raw runs on full native syntax
+    ([`runTm_encodeRegion`](../../Silmaril/SSA/Isotope/Bridge/RegionIter/Run/Thms.lean)).
+    For every raw primitive and environment, the LetIter run of
+    `encodeRegion r` equals the native interaction run `Interaction.region r`
+    with the exit packed, as a weak bisimilarity. The proof is by induction on
+    the region, with #7677's uniformity argument at each CFG binder and a
+    scope lemma (`region_bind_congr`) for re-emitted nested exits. The older
+    `Raw` results `encodeRegion_eval_iff` and `encodeRegion_diverges_iff`
+    concern the relational big-step semantics and are not used. Consequently
+    (`region_obs_eq_of_regionValidity`), over `Ty α`, native regions valid in
+    the repaired class have native runs with equal typed finite histories
+    under every total choice-induced primitive (with #7708); reflection is not
+    claimed. Regressions: `nested_obs`, and `effNested`, a nested region whose
+    inner block calls a primitive and jumps back to the outer block. Its
+    native run equals that of `let y = f () in br 0 y` under every primitive
+    (`region_effNested`), so their compiled programs have equal raw trees.
+    Full native regions also have an institution
+    ([`regionInst`, `encodeComorphism`](../../Silmaril/SSA/Isotope/Bridge/RegionIter/Institution/Thms.lean)).
+    Its sentences are equations between typed native regions (nested CFGs
+    included). Its models are the coherent region models of `ssaInst`, with
+    the same reduct, and the satisfaction condition is the existing
+    `denoteRegion_reduct`. `iterInst` has typed LetIter equations, in coherent
+    models whose LetIter denotation is typing-coherent; its satisfaction
+    condition uses `denote_relabel`. `encodeComorphism` translates sentences by
+    `encodeRegion` and models by forgetting LetIter coherence. Its
+    satisfaction (`encodeSat_iff`) is #7745's transport, model by model, for a
+    fixed `J` with central diagonals. Its naturality is the syntactic
+    commutation of compilation with instruction relabelling
+    (`encodeRegion_mapInstr`). Regression: `Example.nested_sat` derives the
+    nested cross-level equation through the corridor from LetIter soundness
+    and the certificate.
+    Refinement transfers too, model by model
+    ([`denoteRegion_le_iff`](../../Silmaril/SSA/Isotope/Bridge/RegionIter/Order/Thms.lean)).
+    In a computation category with hom preorders and monotone composition
+    (the hypothesis form of `LetParIter.Refinement`), native region arrows
+    are ordered exactly when the arrows of their compiled programs are. The
+    transports are monotone and order-reflecting via `inv (J.map contextMap)`
+    and `encSum`. Quantifying over all such orders collapses refinement to
+    equality (`le_forall_orders_iff`), so a refinement class must fix the
+    order. Composition monotonicity alone does not give soundness of
+    syntactic LetIter refinement: that also needs monotone whiskering, case
+    and `contextualLoop`, as below.
+    Syntactic LetIter refinement is sound in ordered strong Elgot Freyd models
+    ([`Ordered.denote_le_of_refinement`](../../Silmaril/SSA/Isotope/LetIter/Categorical/Ordered/Thms.lean)).
+    `Ordered.Laws` fixes the four semantic premises: monotone composition,
+    monotone left whiskering, monotone copairing and monotone categorical
+    iteration. Monotonicity of `extend`, `bind`, `pair`, `caseWithContext` and
+    `contextualLoop` is derived from these, not assumed. Equational soundness
+    comes from the existing `denote_equiv_of_coherent_shared_tensor`.
+    Through #7827 this gives `denoteRegion_le_of_refinement`: a refinement
+    between compiled programs orders the original native regions.
+    Completeness is not claimed.
+    The laws hold in a concrete non-discrete model: Kleisli `SetM`, ordered by
+    pointwise inclusion of result sets, with least-fixed-point iteration
+    ([`SetModel.setLaws`](../../Silmaril/SSA/Isotope/LetIter/Categorical/Ordered/SetModel/Thms.lean)).
+    With a coin signature (`flip ()` returns both tags) and the primitive step
+    `inl () ⊑ flip ()`, the native regions `br 0 (inl ())` and
+    `br 0 (flip ())` satisfy `denoteRegion` `≤` by the transported soundness
+    theorem, and the reverse inequality fails
+    ([`exitInl_le_exitFlip`, `not_exitFlip_le_exitInl`](../../Silmaril/SSA/Isotope/Bridge/RegionIter/Order/SetModel/Thms.lean)).
+    Refinement also has institutions
+    ([`orderedRegionInst`, `orderedEncodeComorphism`](../../Silmaril/SSA/Isotope/Bridge/RegionIter/Institution/Ordered/Thms.lean)).
+    Sentences are inequalities between typed native regions (full syntax) or
+    compiled LetIter terms. Each model carries its own chosen hom preorder on
+    `C` and a proof of `Ordered.Laws` for it (`HomOrder`); no sentence
+    quantifies over all orders on a fixed model. Reducts along signature maps
+    restrict instructions and keep the order and laws (`reduct_order`).
+    `orderedEncodeComorphism` compiles by `encodeRegion`, and its satisfaction
+    condition (`encodeLe_iff`) is #7827's `denoteRegion_le_iff` in the
+    model's order. Regression
+    ([`Example`](../../Silmaril/SSA/Isotope/Bridge/RegionIter/Institution/Ordered/Example/Thms.lean)):
+    the coin model satisfies `br 0 (inl ()) ⊑ br 0 (flip ())` natively and
+    after compilation, and does not satisfy the converse in either. These are
+    categorical hom-order institutions. They are separate from the
+    undefined-behaviour ordered-algebra and observational institutions.
+    Completeness is not claimed.
+    Toward completeness
+    ([`Ordered.Separation`](../../Silmaril/SSA/Isotope/LetIter/Categorical/Ordered/Separation/Thms.lean)):
+    `Refinement` is incomplete for ordered validity even with no primitive
+    refinements. The direct and sequenced aborts of an effectful empty
+    scrutinee are equal in every lawful ordered model of the locally small
+    coherent class, but no `Refinement` derivation relates them
+    (`Counterexample.refinement_incomplete`). Over the empty theory
+    `Refinement` is `Equiv`, so the obstruction is the equational base, not the
+    order laws. Adding `AbortSequence` to the primitive theory keeps
+    refinement sound (`orderedValidity_of_refinement`). For the empty theory
+    the repaired relation `AbortEquiv` is complete
+    (`abortEquiv_iff_orderedValidity_empty`), via the discrete order
+    (`discreteLaws`) and the existing syntactic completeness. This case is
+    degenerate: ordered validity with no primitive refinements is equational
+    validity. Open: completeness for a nonempty primitive theory. It needs the
+    repaired syntactic strong Elgot Freyd category, ordered by refinement over
+    the theory and `AbortSequence`, with `Ordered.Laws` for that order and
+    reflection of the order to derivations.
     Consequently ([`Table.nativeAgree_iff_iterAbortEquiv`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/Positional/Iter/Validity/Thms.lean))
     two cyclic tables agree natively in every repaired-class model exactly
     when their compiled loops are LetIter abort-equivalent (an equational

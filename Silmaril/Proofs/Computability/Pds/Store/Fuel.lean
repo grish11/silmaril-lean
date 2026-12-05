@@ -499,20 +499,120 @@ theorem letterStore_count_sep (letters : List Nat) :
     (letterStore letters).count WSym.sep = letters.length := by
   rw [letterStore, storeSyms_count_sep, List.length_map]
 
-/-- **The fuel, computed.** -/
-theorem fuelGen_run (states : List (Nat ⊕ Nat)) (sys : System Nat Nat)
-    (A : Automaton (Nat ⊕ Nat) Nat) (letters : List Nat) (trailer : List WSym) (w : WSt) :
+/-! ### The query's mark, carried above the letter records
+
+The generator reaches the trailer when it has counted the letters, and lays the letters back when
+it builds the iteration's frame. A **query's mark** at the head of that trailer is taken off there
+and written back **above** the letters, next to the count's own terminator — which is where the
+iteration's stop can see it in one transition. Both dispatches are nested in statements the
+generator already executes, so neither costs a transition and the mark-free run is unchanged. -/
+
+theorem step_fg18_nil {w : WSt} {key kbk str sbk cbk out obk npre pbk : List WSym} :
+    TM2.step wProgram (wcfg .fg18 w (wska key kbk str sbk [] cbk out obk npre pbk))
+      = some (wcfg .fg19 { w with sym := none }
+          (wska key kbk str sbk [WSym.ssep] cbk out obk npre pbk)) := by
+  show some (TM2.stepAux (wProgram .fg18) w _) = _
+  simp only [wProgram, TM2.stepAux, wska_at_cand, wska_cand, List.head?_nil, List.tail_nil,
+    Option.isNone_none, Bool.cond_true]
+  rfl
+
+theorem step_fg18_keep {w : WSt} {key kbk str sbk cbk out obk npre pbk : List WSym} {x : WSym}
+    {xs : List WSym} (hx : x ≠ WSym.vmark) :
+    TM2.step wProgram (wcfg .fg18 w (wska key kbk str sbk (x :: xs) cbk out obk npre pbk))
+      = some (wcfg .fg19 { w with sym := some x }
+          (wska key kbk str sbk (WSym.ssep :: x :: xs) cbk out obk npre pbk)) := by
+  show some (TM2.stepAux (wProgram .fg18) w _) = _
+  have hb : ((some x == some WSym.vmark) = false) := by
+    simp only [beq_eq_false_iff_ne, ne_eq, Option.some.injEq]
+    exact hx
+  simp only [wProgram, TM2.stepAux, wska_at_cand, wska_cand, List.head?_cons, List.tail_cons,
+    hb, Bool.cond_false, Option.isNone_some]
+  rfl
+
+theorem step_fg18_vmark {w : WSt} {key kbk str sbk cbk out obk npre pbk : List WSym}
+    {xs : List WSym} :
+    TM2.step wProgram (wcfg .fg18 w
+        (wska key kbk str sbk (WSym.vmark :: xs) cbk out obk npre pbk))
+      = some (wcfg .fg19 { w with sym := some WSym.vmark }
+          (wska key kbk str sbk (WSym.ssep :: xs) cbk out obk (WSym.vmark :: npre) pbk)) := by
+  show some (TM2.stepAux (wProgram .fg18) w _) = _
+  simp only [wProgram, TM2.stepAux, wska_at_cand, wska_at_npre, wska_cand, wska_npre,
+    List.head?_cons, List.tail_cons, beq_self_eq_true, Bool.cond_true]
+  rfl
+
+theorem step_fg20_nil {w : WSt} {key kbk str sbk cand cbk out obk pbk : List WSym} :
+    TM2.step wProgram (wcfg .fg20 w (wska key kbk str sbk cand cbk out obk [] pbk))
+      = some (wcfg .fg21 { w with sym := none }
+          (wska key kbk str sbk (WSym.tok Tok.s :: WSym.ssep :: cand) cbk out obk [] pbk)) := by
+  show some (TM2.stepAux (wProgram .fg20) w _) = _
+  simp only [wProgram, TM2.stepAux, wska_at_cand, wska_at_npre, wska_cand, wska_npre,
+    List.head?_nil, List.tail_nil, Option.isNone_none, Bool.cond_true]
+  rfl
+
+theorem step_fg20_mark {w : WSt} {key kbk str sbk cand cbk out obk pbk : List WSym} {x : WSym}
+    {xs : List WSym} :
+    TM2.step wProgram (wcfg .fg20 w (wska key kbk str sbk cand cbk out obk (x :: xs) pbk))
+      = some (wcfg .fg21 { w with sym := some x }
+          (wska key kbk str sbk (WSym.tok Tok.s :: WSym.ssep :: x :: cand) cbk out obk xs pbk)) := by
+  show some (TM2.stepAux (wProgram .fg20) w _) = _
+  simp only [wProgram, TM2.stepAux, wska_at_cand, wska_at_npre, wska_cand, wska_npre,
+    List.head?_cons, List.tail_cons, Option.isNone_some, Bool.cond_false, Option.getD_some]
+  rfl
+
+/-- A store's symbols are records and separators: never a query mark. -/
+theorem storeSyms_no_vmark :
+    ∀ (rs : List (List Tok)), ∀ x ∈ storeSyms rs, x ≠ WSym.vmark := by
+  intro rs
+  induction rs with
+  | nil => intro x hx; simp [storeSyms] at hx
+  | cons r rs ih =>
+    intro x hx
+    rw [storeSyms_cons] at hx
+    rcases List.mem_append.1 hx with h | h
+    · rw [recSyms] at h
+      rcases List.mem_append.1 h with h' | h'
+      · obtain ⟨t, _, ht⟩ := List.mem_map.1 h'
+        rw [← ht]
+        simp
+      · rw [List.mem_singleton] at h'
+        rw [h']
+        simp
+    · exact ih x h
+
+/-- And so the head of the region the generator hands the iteration is never one. -/
+theorem letterStore_head_no_vmark (letters : List Nat) (trailer : List WSym) :
+    ∀ x ∈ (letterStore letters ++ WSym.ssep :: trailer).head?, x ≠ WSym.vmark := by
+  intro x hx
+  rw [letterStore] at hx
+  cases hc : storeSyms (letters.map encNat) with
+  | nil =>
+    rw [hc, List.nil_append, List.head?_cons, Option.mem_some_iff] at hx
+    rw [← hx]
+    simp
+  | cons y ys =>
+    rw [hc, List.cons_append, List.head?_cons, Option.mem_some_iff] at hx
+    have hy : y ∈ storeSyms (letters.map encNat) := by rw [hc]; exact List.mem_cons_self ..
+    rw [← hx]
+    exact storeSyms_no_vmark _ y hy
+
+/-- **The fuel, computed**, with the trailer's optional query mark carried through: `mk` is
+either nothing or that mark, and it comes out above the letter records. -/
+theorem fuelGen_gen (states : List (Nat ⊕ Nat)) (sys : System Nat Nat)
+    (A : Automaton (Nat ⊕ Nat) Nat) (letters : List Nat) (mk rest : List WSym) (w : WSt)
+    (hmk : mk = [] ∧ (∀ x ∈ rest.head?, x ≠ WSym.vmark) ∨ mk = [WSym.vmark]) :
     ∃ (j : Nat) (w' : WSt),
       j ≤ fuelGenBound (stateStore states).length (edgeStore A.edges).length
             ((encListWith encRule sys.rules).map WSym.tok).length
             (letterStore letters).length states.length letters.length ∧
       RunsTo wProgram j
-        (wcfg .fg0 w (wska [] [] [] [] (genFrame states sys A letters trailer) [] [] [] [] []))
+        (wcfg .fg0 w (wska [] [] [] [] (genFrame states sys A letters (mk ++ rest)) [] [] [] [] []))
         (wcfg .it0 w' (wsk [] [] (edgeStore A.edges) []
           (iterFrame states sys
             ((encNat (states.length * (letters.length * 2 ^ states.length))).map WSym.tok)
-            (letterStore letters ++ WSym.ssep :: trailer)) [])) := by
+            (mk ++ (letterStore letters ++ WSym.ssep :: rest))) [])) := by
   rw [genFrame, iterFrame, wsk]
+  obtain ⟨trailer, htr⟩ : ∃ t, mk ++ rest = t := ⟨_, rfl⟩
+  rw [htr]
   set cp := (encListWith encRule sys.rules).map WSym.tok with hcp
   set W := states.length with hW
   set L := letters.length with hLL
@@ -604,29 +704,52 @@ theorem fuelGen_run (states : List (Nat ⊕ Nat)) (sys : System Nat Nat)
       cp.reverse [] (edgeStore A.edges).reverse [] (letterStore letters).reverse) rfl
   simp only [wska_kbk, List.length_replicate] at h11
   -- and the frame built, with the count in it
-  have h12 := step_pushc (k := WStk.cand) (x := WSym.ssep) (L := WLbl.fg18) (L' := WLbl.fg19)
-    rfl { sym := none, eq := w10.eq, hit := w10.hit }
-    (wska [] [] (List.replicate (W * (L * 2 ^ W)) (WSym.tok Tok.u)) (stateStore states).reverse
-      trailer cp.reverse [] (edgeStore A.edges).reverse [] (letterStore letters).reverse)
-  simp only [wska_at_cand, wska_cand] at h12
+  obtain ⟨w12, h12⟩ : ∃ w12, TM2.step wProgram (wcfg .fg18
+      { sym := none, eq := w10.eq, hit := w10.hit }
+      (wska [] [] (List.replicate (W * (L * 2 ^ W)) (WSym.tok Tok.u)) (stateStore states).reverse
+        trailer cp.reverse [] (edgeStore A.edges).reverse [] (letterStore letters).reverse))
+      = some (wcfg .fg19 w12
+        (wska [] [] (List.replicate (W * (L * 2 ^ W)) (WSym.tok Tok.u))
+          (stateStore states).reverse (WSym.ssep :: rest) cp.reverse []
+          (edgeStore A.edges).reverse mk (letterStore letters).reverse)) := by
+    rcases hmk with ⟨hmk0, hrest⟩ | hmk1
+    · subst hmk0
+      rw [List.nil_append] at htr
+      subst htr
+      cases rest with
+      | nil => exact Exists.intro _ step_fg18_nil
+      | cons x xs => exact Exists.intro _ (step_fg18_keep (hrest x (by simp)))
+    · subst hmk1
+      rw [← htr, List.singleton_append]
+      exact Exists.intro _ step_fg18_vmark
   obtain ⟨w13, h13⟩ := xfer_cfg (src := WStk.pbk) (dst := WStk.cand) (self := WLbl.fg19)
     (cont := WLbl.fg20) (upd := fun w => { w with sym := none }) rfl (by decide)
-    (letterStore letters).reverse { sym := none, eq := w10.eq, hit := w10.hit }
+    (letterStore letters).reverse w12
     (wska [] [] (List.replicate (W * (L * 2 ^ W)) (WSym.tok Tok.u)) (stateStore states).reverse
-      (WSym.ssep :: trailer) cp.reverse [] (edgeStore A.edges).reverse []
+      (WSym.ssep :: rest) cp.reverse [] (edgeStore A.edges).reverse mk
       (letterStore letters).reverse) rfl
   simp only [wska_at_cand, wska_pbk, wska_cand, List.reverse_reverse, List.length_reverse] at h13
-  have h14 := step_push2 (k := WStk.cand) (x := WSym.ssep) (y := WSym.tok Tok.s)
-    (L := WLbl.fg20) (L' := WLbl.fg21) rfl w13
-    (wska [] [] (List.replicate (W * (L * 2 ^ W)) (WSym.tok Tok.u)) (stateStore states).reverse
-      (letterStore letters ++ WSym.ssep :: trailer) cp.reverse [] (edgeStore A.edges).reverse []
-      [])
-  simp only [wska_at_cand, wska_cand] at h14
+  obtain ⟨w14, h14⟩ : ∃ w14, TM2.step wProgram (wcfg .fg20 w13
+      (wska [] [] (List.replicate (W * (L * 2 ^ W)) (WSym.tok Tok.u)) (stateStore states).reverse
+        (letterStore letters ++ WSym.ssep :: rest) cp.reverse [] (edgeStore A.edges).reverse mk
+        []))
+      = some (wcfg .fg21 w14
+        (wska [] [] (List.replicate (W * (L * 2 ^ W)) (WSym.tok Tok.u))
+          (stateStore states).reverse
+          (WSym.tok Tok.s :: WSym.ssep :: (mk ++ (letterStore letters ++ WSym.ssep :: rest)))
+          cp.reverse [] (edgeStore A.edges).reverse [] [])) := by
+    rcases hmk with ⟨hmk0, _⟩ | hmk1
+    · subst hmk0
+      rw [List.nil_append]
+      exact Exists.intro _ step_fg20_nil
+    · subst hmk1
+      rw [List.singleton_append]
+      exact Exists.intro _ step_fg20_mark
   obtain ⟨w15, h15⟩ := xfer_cfg (src := WStk.str) (dst := WStk.cand) (self := WLbl.fg21)
     (cont := WLbl.fg22) (upd := fun w => { w with sym := none }) rfl (by decide)
-    (List.replicate (W * (L * 2 ^ W)) (WSym.tok Tok.u)) w13
+    (List.replicate (W * (L * 2 ^ W)) (WSym.tok Tok.u)) w14
     (wska [] [] (List.replicate (W * (L * 2 ^ W)) (WSym.tok Tok.u)) (stateStore states).reverse
-      (WSym.tok Tok.s :: WSym.ssep :: (letterStore letters ++ WSym.ssep :: trailer)) cp.reverse
+      (WSym.tok Tok.s :: WSym.ssep :: (mk ++ (letterStore letters ++ WSym.ssep :: rest))) cp.reverse
       [] (edgeStore A.edges).reverse [] []) rfl
   simp only [wska_at_cand, wska_str, wska_cand, List.reverse_replicate,
     List.length_replicate] at h15
@@ -634,21 +757,21 @@ theorem fuelGen_run (states : List (Nat ⊕ Nat)) (sys : System Nat Nat)
     (L' := WLbl.fg23) rfl w15
     (wska [] [] [] (stateStore states).reverse
       (List.replicate (W * (L * 2 ^ W)) (WSym.tok Tok.u)
-        ++ WSym.tok Tok.s :: WSym.ssep :: (letterStore letters ++ WSym.ssep :: trailer))
+        ++ WSym.tok Tok.s :: WSym.ssep :: (mk ++ (letterStore letters ++ WSym.ssep :: rest)))
       cp.reverse [] (edgeStore A.edges).reverse [] [])
   simp only [wska_at_cand, wska_cand] at h16
   obtain ⟨w17, h17⟩ := xfer_cfg (src := WStk.cbk) (dst := WStk.cand) (self := WLbl.fg23)
     (cont := WLbl.fg24) (upd := fun w => { w with sym := none }) rfl (by decide) cp.reverse w15
     (wska [] [] [] (stateStore states).reverse
       (WSym.ssep :: WSym.xmark :: (List.replicate (W * (L * 2 ^ W)) (WSym.tok Tok.u)
-        ++ WSym.tok Tok.s :: WSym.ssep :: (letterStore letters ++ WSym.ssep :: trailer)))
+        ++ WSym.tok Tok.s :: WSym.ssep :: (mk ++ (letterStore letters ++ WSym.ssep :: rest))))
       cp.reverse [] (edgeStore A.edges).reverse [] []) rfl
   simp only [wska_at_cand, wska_cbk, wska_cand, List.reverse_reverse, List.length_reverse] at h17
   have h18 := step_pushc (k := WStk.cand) (x := WSym.ssep) (L := WLbl.fg24) (L' := WLbl.fg25)
     rfl w17
     (wska [] [] [] (stateStore states).reverse
       (cp ++ WSym.ssep :: WSym.xmark :: (List.replicate (W * (L * 2 ^ W)) (WSym.tok Tok.u)
-        ++ WSym.tok Tok.s :: WSym.ssep :: (letterStore letters ++ WSym.ssep :: trailer))) []
+        ++ WSym.tok Tok.s :: WSym.ssep :: (mk ++ (letterStore letters ++ WSym.ssep :: rest)))) []
       [] (edgeStore A.edges).reverse [] [])
   simp only [wska_at_cand, wska_cand] at h18
   obtain ⟨w19, h19⟩ := xfer_cfg (src := WStk.obk) (dst := WStk.str) (self := WLbl.fg25)
@@ -657,7 +780,7 @@ theorem fuelGen_run (states : List (Nat ⊕ Nat)) (sys : System Nat Nat)
     (wska [] [] [] (stateStore states).reverse
       (WSym.ssep :: (cp ++ WSym.ssep :: WSym.xmark
         :: (List.replicate (W * (L * 2 ^ W)) (WSym.tok Tok.u)
-          ++ WSym.tok Tok.s :: WSym.ssep :: (letterStore letters ++ WSym.ssep :: trailer)))) []
+          ++ WSym.tok Tok.s :: WSym.ssep :: (mk ++ (letterStore letters ++ WSym.ssep :: rest))))) []
       [] (edgeStore A.edges).reverse [] []) rfl
   simp only [wska_at_str, wska_obk, wska_str, List.reverse_reverse, List.append_nil,
     List.length_reverse] at h19
@@ -667,7 +790,7 @@ theorem fuelGen_run (states : List (Nat ⊕ Nat)) (sys : System Nat Nat)
     (wska [] [] (edgeStore A.edges) (stateStore states).reverse
       (WSym.ssep :: (cp ++ WSym.ssep :: WSym.xmark
         :: (List.replicate (W * (L * 2 ^ W)) (WSym.tok Tok.u)
-          ++ WSym.tok Tok.s :: WSym.ssep :: (letterStore letters ++ WSym.ssep :: trailer)))) []
+          ++ WSym.tok Tok.s :: WSym.ssep :: (mk ++ (letterStore letters ++ WSym.ssep :: rest))))) []
       [] [] [] []) rfl
   simp only [wska_at_cand, wska_sbk, wska_cand, List.reverse_reverse, List.length_reverse] at h20
   have hfuel : (encNat (W * (L * 2 ^ W))).map WSym.tok
@@ -692,6 +815,45 @@ theorem fuelGen_run (states : List (Nat ⊕ Nat)) (sys : System Nat Nat)
   have hsts : (stateStore states).length = (stateStore states).length := rfl
   simp only [fuelGenBound, fuelDigBound, fuelDoubleBound, fuelMulBound, fuelFrameBound]
   omega
+
+/-- **The generator, mark-free**: the trailer comes back below the letter records, exactly as it
+went in. -/
+theorem fuelGen_run (states : List (Nat ⊕ Nat)) (sys : System Nat Nat)
+    (A : Automaton (Nat ⊕ Nat) Nat) (letters : List Nat) (trailer : List WSym) (w : WSt)
+    (htr : ∀ x ∈ trailer.head?, x ≠ WSym.vmark) :
+    ∃ (j : Nat) (w' : WSt),
+      j ≤ fuelGenBound (stateStore states).length (edgeStore A.edges).length
+            ((encListWith encRule sys.rules).map WSym.tok).length
+            (letterStore letters).length states.length letters.length ∧
+      RunsTo wProgram j
+        (wcfg .fg0 w (wska [] [] [] [] (genFrame states sys A letters trailer) [] [] [] [] []))
+        (wcfg .it0 w' (wsk [] [] (edgeStore A.edges) []
+          (iterFrame states sys
+            ((encNat (states.length * (letters.length * 2 ^ states.length))).map WSym.tok)
+            (letterStore letters ++ WSym.ssep :: trailer)) [])) := by
+  obtain ⟨j, w', hj, hrun⟩ := fuelGen_gen states sys A letters [] trailer w (Or.inl ⟨rfl, htr⟩)
+  rw [List.nil_append, List.nil_append] at hrun
+  exact ⟨j, w', hj, hrun⟩
+
+/-- **And with the query's mark on the trailer**: the same run, at the same charge, with the mark
+lifted above the letter records — where the iteration's stop reads it. -/
+theorem fuelGenQ_run (states : List (Nat ⊕ Nat)) (sys : System Nat Nat)
+    (A : Automaton (Nat ⊕ Nat) Nat) (letters : List Nat) (rest : List WSym) (w : WSt) :
+    ∃ (j : Nat) (w' : WSt),
+      j ≤ fuelGenBound (stateStore states).length (edgeStore A.edges).length
+            ((encListWith encRule sys.rules).map WSym.tok).length
+            (letterStore letters).length states.length letters.length ∧
+      RunsTo wProgram j
+        (wcfg .fg0 w (wska [] [] [] []
+          (genFrame states sys A letters (WSym.vmark :: rest)) [] [] [] [] []))
+        (wcfg .it0 w' (wsk [] [] (edgeStore A.edges) []
+          (iterFrame states sys
+            ((encNat (states.length * (letters.length * 2 ^ states.length))).map WSym.tok)
+            (WSym.vmark :: (letterStore letters ++ WSym.ssep :: rest))) [])) := by
+  obtain ⟨j, w', hj, hrun⟩ :=
+    fuelGen_gen states sys A letters [WSym.vmark] rest w (Or.inr rfl)
+  rw [List.singleton_append, List.singleton_append] at hrun
+  exact ⟨j, w', hj, hrun⟩
 
 /-! ## From the prepared query regions to a saturated store
 
@@ -725,7 +887,8 @@ or claims a complexity class. The time bound is explicit and exponential in the 
 count, as the fuel itself is. -/
 theorem satQuery_machine (states : List (Nat ⊕ Nat)) (letters : List Nat)
     (sys : System Nat Nat) (A : Automaton (Nat ⊕ Nat) Nat) (RD TB : Nat)
-    (trailer : List WSym) (w : WSt) (P : Automaton (Nat ⊕ Nat) Nat → Prop)
+    (trailer : List WSym) (w : WSt) (htr : ∀ x ∈ trailer.head?, x ≠ WSym.vmark)
+    (P : Automaton (Nat ⊕ Nat) Nat → Prop)
     (hruns : ∀ B, P B →
       roundRuns states sys RD TB (letterStore letters ++ WSym.ssep :: trailer) B)
     (hclosed : ∀ (B : Automaton (Nat ⊕ Nat) Nat) (es : List (Edge (Nat ⊕ Nat) Nat)), P B →
@@ -754,11 +917,12 @@ theorem satQuery_machine (states : List (Nat ⊕ Nat)) (letters : List Nat)
       Saturation.SatClosed sys (Saturation.saturate states sys A
         (states.length * (letters.length * 2 ^ states.length))) ∧
       es.Nodup ∧ (edgeStore es).length ≤ TB := by
-  obtain ⟨j1, w1, hj1, h1⟩ := fuelGen_run states sys A letters trailer w
+  obtain ⟨j1, w1, hj1, h1⟩ := fuelGen_run states sys A letters trailer w htr
   obtain ⟨j2, w2, es, hj2, h2, hmem, hsat, hnde, hTBe⟩ :=
     satIter_satClosed states letters sys A RD TB
       (states.length * (letters.length * 2 ^ states.length))
-      (letterStore letters ++ WSym.ssep :: trailer) w1 P hruns hclosed hA hnd hTB huniv hsource
+      (letterStore letters ++ WSym.ssep :: trailer) w1
+      (letterStore_head_no_vmark letters trailer) P hruns hclosed hA hnd hTB huniv hsource
       hpop hroots (le_refl _)
   exact ⟨j1 + j2, w2, es, by omega, RunsTo.trans h1 h2, hmem, hsat, hnde, hTBe⟩
 
