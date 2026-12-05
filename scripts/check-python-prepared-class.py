@@ -59,11 +59,12 @@ private def compareBridge (label : String) (retained : Source.Module) (source : 
   let some (.linkedClass metaclass) := reached.globals "M2" | throw (IO.userError "missing M2")
   let (kwargs, heap) := reached.heap.materializeDictionary [(.text (Core.Text.ofString "x"), .int 5)]
   let (object, heap) ← if profile == "fixture" then do
-    let some (.prepare fn) := metaclass.hooks.find? (·.kind == .prepare) | throw (IO.userError "missing prepare")
-    let (heap, result) ← runBridgeRow compiled.table reached.globals heap fn.function
-      [bridgeText destination, .tuple [], .dictionary kwargs]
-    let .ok (.dictionary object) := result | throw (IO.userError "prepare did not return exact dict")
-    pure (object, heap)
+    let some header := PreparedClass.checkHeader? source | throw (IO.userError "header profile rejected")
+    let frame : Frame ⟨0, 0, 0⟩ := ⟨Fin.elim0, Fin.elim0, Fin.elim0⟩
+    let (_, outcome) := Core.Closure.Executor.ClassPrepare.run compiled.table reached.globals .stock frame header 4096 heap
+    let .reached after invocation object := outcome | throw (IO.userError "prepare did not return exact dict")
+    unless invocation.binding.selected = metaclass do throw (IO.userError "wrong selected metaclass")
+    pure (object, after)
   else pure (heap.materializeDictionary initial)
   let before ← liveEntries heap object
   let globals : GlobalLookup := fun name =>
