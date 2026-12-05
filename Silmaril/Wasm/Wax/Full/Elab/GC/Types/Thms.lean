@@ -54,4 +54,19 @@ theorem heapSub_trans_abstract (T : TypeTable) (a b c : HeapType)
     (h₁ : T.heapSub a b) (h₂ : T.heapSub b c) : T.heapSub a c := by
   cases a <;> cases b <;> cases c <;> simp_all [abstractHeap, heapSub]
 
+/-! ### Continuation types (the facts the handlers lane relies on without the table) -/
+
+theorem heapSub_cont (T : TypeTable) (k : Ident) (h : T.isKind .cont k.desc) :
+    T.heapSub (.type_ k) .cont = true := by
+  simp [heapSub, h]
+
+theorem heapSub_noCont (T : TypeTable) (k : Ident) (h : T.isKind .cont k.desc) :
+    T.heapSub .noCont (.type_ k) = true := by
+  simp [heapSub, h]
+
+/-- A continuation type is below no abstract heap type other than `cont`. -/
+theorem heapSub_cont_abstract (T : TypeTable) (k : Ident) (h : T.isKind .cont k.desc)
+    (a : HeapType) (ha : abstractHeap a) (hne : a ≠ .cont) : T.heapSub (.type_ k) a = false := by
+  cases a <;> simp_all [abstractHeap, heapSub, isKind]
+
 end Silmaril.Wasm.Wax.Full.Elab.GC.TypeTable
