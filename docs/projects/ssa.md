@@ -3238,13 +3238,32 @@ The continuation cannot jump back to its own label.
        - `native_separating`: lawful ordered distributive Freyd
          (`FreydLaws`), typing-coherent, central unit, and satisfaction is
          exactly refinement.
+       All-model soundness and completeness
+       ([`refinement_iff_modelValid`, `closure_refinement_iff_modelValid`](../../Silmaril/SSA/Isotope/LetCase/Syntactic/Completeness/Thms.lean)),
+       for closed syntax:
+       - `ModelValid pe R β a b A` quantifies over lawful ordered distributive
+         Freyd models in `Type`. They are typing-coherent, have shared tensor
+         comparisons, a central unit and pure primitives as value maps, and
+         satisfy `R`. These are exactly the hypotheses of direct soundness,
+         and the native model meets them;
+       - for a substitution-closed `R`: `Refinement (theory R) ↔ ModelValid`;
+       - for an **arbitrary** `R`:
+         `Refinement (theory (SubstClosure R)) ↔ ModelValid R`, through the
+         least typed pure-substitution closure (inclusion, minimality,
+         closedness). A model satisfies the closure iff it satisfies `R`, by
+         the direct substitution denotation lemma. Completeness is for the
+         saturated relation. Refinement over `R` itself is contained in it, and
+         they coincide when `R` is substitution-closed; in general the
+         unsaturated relation is only shown sound;
+       - a nonempty check: the single instance `op f x ≤ x` is not
+         substitution-closed, but every lawful model satisfying it satisfies
+         `op f t ≤ t` for every pure `t`.
        Still needed:
        - open terms over a nonempty name universe: transport the theory to
          closed one-variable terms. The assembly term needs every free slot
          named and unshadowed;
-       - theories that are not substitution-closed (by closure), and
-         conservativity over the Elgot subclass (3 below), as separate
-         statements;
+       - conservativity over the Elgot subclass (3 below), as a separate
+         statement;
        - the remaining model hypotheses for the intended class (shared
          comparisons, pure primitives, smallness).
     3. Conservativity of compiled refinement over LetCase refinement, which is
