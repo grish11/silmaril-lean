@@ -4,6 +4,7 @@ public import Silmaril.Wasm.Wax.Full.Elab.Body.Defs
 public import Silmaril.Wasm.Wax.Full.Elab.Control.Defs
 public import Silmaril.Wasm.Wax.Full.Elab.Methods.Defs
 public import Silmaril.Wasm.Wax.Full.Elab.DirectCall.Defs
+public import Silmaril.Wasm.Wax.Full.Elab.Handlers.Defs
 
 @[expose] public section
 
@@ -30,7 +31,7 @@ calls lane until #7746 is wired.
 namespace Silmaril.Wasm.Wax.Full.Elab
 
 def config : Config where
-  lanes := [Control.lane, Methods.lane, DirectCall.lane]
+  lanes := [Control.lane, Methods.lane, Handlers.lane, DirectCall.lane]
 
 def lanes : List ElabLane := config.lanes
 
