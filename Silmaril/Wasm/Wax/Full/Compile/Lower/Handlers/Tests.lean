@@ -77,15 +77,13 @@ def menv : ModuleEnv where
 /-- The lane's view of it. -/
 def henv : Handlers.Env := Handlers.Env.ofModule menv
 
-/-- The registered lanes with the handlers lane in its slot (lane interface v2): after
-control and the method lanes, before the calls lane (here the interim `DirectCall`),
-which must stay last because it takes every method call nobody claimed as a
-struct-field call. -/
+/-- The registered lanes (`Elab.Registry`, `Lower.Registry`), where the handlers lane sits
+after control and the method lanes and before the calls slot. Only the reference relation
+varies between tests. -/
 def elabCfg (refSub : Option (RefType → RefType → Bool) := none) : Elab.Config :=
   { Elab.config with
-    lanes := [Elab.Control.lane, Elab.Methods.lane, Handlers.laneWith refSub, Elab.DirectCall.lane] }
-def lowerLanes : List LowerLane :=
-  [Lower.Control.lane, Lower.Methods.lane, Handlers.lane, Lower.DirectCall.lane]
+    lanes := Elab.config.lanes.map fun ln => if ln.name == "handlers" then Handlers.laneWith refSub else ln }
+def lowerLanes : List LowerLane := Lower.lanes
 
 /-! ## A WAT printer for the instructions these tests produce -/
 
@@ -143,13 +141,7 @@ def compile (name : String) (params : List (String × ValType)) (results : List 
     (body : List (Instr Loc)) (mod : ModuleEnv := menv)
     (refSub : Option (RefType → RefType → Bool) := none) (label : Option String := none) : String :=
   let ps : List (Option Ident × ValType) := params.map fun (n, t) => (some (id n), t)
-  -- `elabFuncWith` takes no body label yet; push it as a block label carrying the results.
-  let prog : ElabM (List TypedInstr) := do
-    if let some f := label then
-      let rs ← Handlers.freshAll (← Handlers.resolveAll l results)
-      modify fun st => { st with labels := [⟨some f, some rs, [], false⟩] }
-    Elab.elabFuncWith (elabCfg refSub) ps results body l
-  match Elab.run mod prog with
+  match Elab.run mod (Elab.elabFuncWith (elabCfg refSub) ps results body l (label.map id)) with
   | .error d => "elab error: " ++ d.message
   | .ok (typed, store) =>
     let sign : FuncType := ⟨ps.map (⟨·, l⟩), results⟩
@@ -595,13 +587,12 @@ These need the dispatcher's recursion through the core and the other lanes. Gold
   i32.const 1
   i32.add
 )"
--- Registration order: the published lanes all decline a continuation method, so even
--- registered last the handlers lane takes it. Once #7746's calls lane is registered it
--- takes unclaimed method calls as struct-field calls, so handlers must come before it.
-#guard (match Elab.run menv (Elab.elabFuncWith { Elab.config with lanes := Elab.lanes ++ [Elab.Handlers.lane] }
-      [(some (id "c"), ref "k0")] [.i32] [meth (get "c") "resume" []] l) with
-    | .ok ([.mk (.resume ⟨"k0", _⟩ [] _) _ _], _) => true
-    | _ => false)
+-- Registration order: the handlers lane comes before the calls slot (the last lane), which
+-- takes unclaimed method calls as struct-field calls.
+#guard let ns := Elab.config.lanes.map (·.name)
+  ns.contains "handlers" && ns.idxOf "handlers" + 1 < ns.length
+#guard let ns := Lower.lanes.map (·.name)
+  ns.contains "handlers" && ns.idxOf "handlers" + 1 < ns.length
 
 /-! ## Compiler boundaries versus upstream language restrictions
 
