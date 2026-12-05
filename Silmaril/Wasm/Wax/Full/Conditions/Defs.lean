@@ -24,7 +24,7 @@ two kinds.
 
 A configuration here is a **region** per variable: a truth value; for a string, one of
 its constants or "other"; for a version, one of the `2n + 1` regions of the dense order
-its `n` constants cut (each constant, the gap below each, the gap above the last). Every
+its `n` distinct constants cut (each constant, the gap just below each, above them all). Every
 atom's value depends only on the regions (`Conditions.Thms`), and every combination of
 regions is a consistent configuration upstream, since the theories are per variable. So
 enumerating combinations gives exactly upstream's consistent configurations, the
@@ -94,42 +94,45 @@ partial def scan (vs : Vars) : Cond → Except String Vars
 
 /-! ## Regions -/
 
-/-- A variable's region in a configuration. For a version with sorted distinct
-constants `c₀ < … < cₙ₋₁`, region `2i + 1` is `cᵢ` and region `2i` the gap below `cᵢ`
-(region `2n` is above `cₙ₋₁`). -/
+/-- A version variable's region among its constants, in the dense order upstream's
+`Leq` theory decides: a constant itself, the gap just below a constant (above the next
+smaller one), or above them all. -/
+inductive VRegion where
+  | below (c : Int × Int × Int)
+  | at (c : Int × Int × Int)
+  | above
+  deriving DecidableEq, Repr, Inhabited
+
+/-- A variable's region in a configuration. -/
 inductive Region where
   | bool (b : Bool)
   | string (s : Option (List UInt8))
-  | version (k : Nat)
+  | version (r : VRegion)
   deriving DecidableEq, Repr, Inhabited
 
-/-- Insertion of a version into a sorted list without duplicates. -/
-def insertVersion (v : Int × Int × Int) : List (Int × Int × Int) → List (Int × Int × Int)
-  | [] => [v]
-  | c :: cs => match compareVersion v c with
-    | .lt => v :: c :: cs
-    | .eq => c :: cs
-    | .gt => c :: insertVersion v cs
+/-- The regions of a version variable with constants `cs`. -/
+def versionRegions (cs : List (Int × Int × Int)) : List VRegion :=
+  let cs := cs.eraseDups
+  cs.map .below ++ cs.map .at ++ [.above]
 
-/-- The sorted distinct constants of a version variable. -/
-def sortedVersions (vs : List (Int × Int × Int)) : List (Int × Int × Int) :=
-  vs.foldl (fun acc v => insertVersion v acc) []
+/-- The regions of a string variable with constants `cs`. -/
+def stringRegions (cs : List (List UInt8)) : List (Option (List UInt8)) :=
+  cs.eraseDups.map some ++ [none]
 
 /-- The regions of a variable. -/
 def regions (i : VarInfo) : List Region :=
   match i.kind with
   | .bool => [.bool false, .bool true]
-  | .string => (i.strings.eraseDups.map (.string ∘ some)) ++ [.string none]
-  | .version => (List.range (2 * (sortedVersions i.versions).length + 1)).map .version
+  | .string => (stringRegions i.strings).map .string
+  | .version => (versionRegions i.versions).map .version
 
-/-- How a version region compares with constant `c`: the region's points all compare
-the same way with every constant (`Conditions.Thms`). -/
-def compareRegion (cs : List (Int × Int × Int)) (k : Nat) (c : Int × Int × Int) : Ordering :=
-  match cs.findIdx? (compareVersion · c == .eq) with
-  | none => .eq  -- unreachable: every constant is in `cs`
-  | some j =>
-    if k % 2 == 1 then compare (k / 2) j
-    else if k / 2 ≤ j then .lt else .gt
+/-- How every value of a version region compares with constant `c` (`Conditions.Thms`):
+the gap below `c₀` lies under every constant `≥ c₀` and over every constant `< c₀`. -/
+def compareRegion (r : VRegion) (c : Int × Int × Int) : Ordering :=
+  match r with
+  | .below c₀ => if compareVersion c₀ c == .gt then .gt else .lt
+  | .at c₀ => compareVersion c₀ c
+  | .above => .gt
 
 /-! ## Evaluating a condition in a configuration -/
 
@@ -146,9 +149,9 @@ partial def eval (vs : Vars) (ρ : Config) : Cond → Bool
   | .string _ | .version .. => false
   | .cmp op a b =>
     let ver (v : Located String) (o : CmpOp) (x : Int × Int × Int) : Bool :=
-      match ρ.lookup v.desc, vs.lookup v.desc with
-      | some (.version k), some i => o.applyOrder (compareRegion (sortedVersions i.versions) k x)
-      | _, _ => false
+      match ρ.lookup v.desc with
+      | some (.version r) => o.applyOrder (compareRegion r x)
+      | _ => false
     let str (v : Located String) (o : CmpOp) (s : List UInt8) : Bool :=
       match ρ.lookup v.desc with
       | some (.string r) => if o == .eq then r == some s else r != some s

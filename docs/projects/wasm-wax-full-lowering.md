@@ -651,9 +651,15 @@ the region below `(0, 0, 0)`, are configurations upstream explores, and so are t
 No `-D` value is needed: the configuration rewrites each condition to `.and []` or
 `.or []`.
 
-The model replaces the previous truth-assignment enumeration with its 8-variable cap. It
-is evidence, not proof, that this is upstream's exploration: the region independence is
-argued from the theories' definitions, and checked by the differential below.
+The model replaces the previous truth-assignment enumeration with its 8-variable cap.
+One direction is checked (`Conditions.Thms`):
+- `version_region_complete`: every version value lies in a region of
+  `versionRegions cs` that compares with every constant as the value does;
+- `string_region_complete`: the same for strings and equality.
+
+So the enumeration misses no assignment of values. The converse, that upstream also
+explores every combination (including integer-free gaps, since its `Leq` theory is
+dense), rests on the theories' definitions and on the differential below.
 
 **Value conditions, compared with `wax` v0.3.0** in `-f wat`, `--desugar` and `-f wasm`:
 
