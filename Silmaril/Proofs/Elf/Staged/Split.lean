@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Elf.Staged.Defs
+public import Silmaril.Elf.Staged.Split.Defs
 
 /-! # Splitting a parse into stage views: proofs
 

@@ -3,7 +3,7 @@ module
 public import Silmaril.Elf.Bridge.Defs
 public import Silmaril.Elf.Link.ElfBind.Thms
 public import Silmaril.Elf.Check.Thms
-public import Silmaril.Elf.Staged.Defs
+public import Silmaril.Elf.Staged.Split.Defs
 public import Silmaril.Proofs.Elf.Bridge.Silmaril
 import Silmaril.Proofs.Elf.Bridge.Projections
 
