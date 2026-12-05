@@ -28,9 +28,10 @@ distinct ones, so a lowering that dropped, renumbered or swapped an index would 
 the bytes.
 
 The dispatcher wiring belongs to `Elab.Body`/`Lower.Body`. Until it lands, this file
-runs the lane under a local dispatcher: the memory lane first, then a stub of the
-numeric lane's `as` on a narrow load (the only cast the fixture uses), then the
-numeric and locals lanes (`Elab.elabInstr`, `Lower.lowerInstr`) for the operands.
+runs the lane under a local dispatcher: the memory lane and its cast hooks
+(`Elab.Memory.elabCast?`, `Lower.Memory.lowerCast?`) first, then the conversion lane
+(`Elab.typeConversion`) with its operand through the same dispatcher, then the
+remaining lanes (`Elab.elabInstr`, `Lower.lowerInstr`).
 -/
 
 namespace Silmaril.Wasm.Wax.Full.Lower.MemoryTests
@@ -69,19 +70,17 @@ def menv : Memory.Env where
 
 /-! ## The local dispatcher -/
 
-/-- The memory lane, then a cast stub, then the numeric and locals lanes. -/
+/-- The memory lane and its cast hook, the conversion lane, then the numeric, locals
+and control lanes. -/
 partial def elabT (i : Instr Loc) : ElabM TypedInstr := do
   if let some t ← Memory.elab? menv elabT i then return t
+  if let some t ← Memory.elabCast? menv elabT i then return t
   match i.desc with
-  | .cast inner (.signedtype nt sg strict) =>
-    -- Stub of the numeric lane's `as` on a narrow load.
-    if sg == .signed then
-      if (← Memory.atomicNarrowLoad? menv inner).isSome then
-        fail i.info "only the zero-extending casts apply to an atomic narrow load"
-    let inner' ← elabT inner
-    let t : IValType ← match nt with
-      | .i32 => pure i32 | .i64 => pure i64 | _ => fail i.info "cast stub: integer targets only"
-    return .mk (.cast inner' (.signedtype nt sg strict)) ⟨#[← fresh (.valtype t)], i.info⟩ i.hints
+  | .cast v typ =>
+    -- `Elab.Body`'s conversion arm, with the operand through this dispatcher.
+    let v' ← elabT v
+    let c ← typeConversion i.info (← Memory.one v') typ
+    return .mk (.cast v' typ) ⟨#[c], i.info⟩ i.hints
   | _ => elabInstr i
 
 /-- The memory lane, then the cast hook, then the numeric and locals lanes. -/
@@ -359,6 +358,8 @@ one file per case, checked by `tests/wax-full/memory/check.sh`). -/
 -- A bare narrow load is `i8`, not `i32`; there is no signed atomic narrow load.
 #guard rejected [p] [.i32] [call "m1" "load8" [get "p"]]
 #guard rejected [p] [.i32] [as_ (call "sm" "atomic_load8" [get "p"]) .i32 .signed]
+#guard rejected [p] [.i32] [e (.cast (call "m1" "load8" [get "p"]) (.valtype .i32))]
+#guard rejected [p] [.f32] [as_ (call "m1" "load16" [get "p"]) .f32 .signed]
 
 end
 

@@ -9,7 +9,7 @@ elaborates and lowers the memory, table, segment, atomic and SIMD memory operati
 
 | Module | Contents | Upstream |
 | --- | --- | --- |
-| `Full.Elab.Memory.Defs` | `Env` (memories, tables, data and element segments); the method tables `Scalar`, `Family`, `SimdKind`; immediate checks; `elab?`, `atomicNarrowLoad?` | `typing.ml`: `type_mem_method_call`, `type_atomic_method_call`, `type_simd_mem_method_call`, `type_mem_mgmt_call`, `type_table_mgmt_call`, the table arms of `type_aggregate_access`, `drop` and `atomic::fence` in `call_instruction`/`type_path_intrinsic_call`; `atomics.ml`; `simd.ml` `mem_method` |
+| `Full.Elab.Memory.Defs` | `Env` (memories, tables, data and element segments); the method tables `Scalar`, `Family`, `SimdKind`; immediate checks; `elab?`, `elabCast?`, `atomicNarrowLoad?` | `typing.ml`: `type_mem_method_call`, `type_atomic_method_call`, `type_simd_mem_method_call`, `type_mem_mgmt_call`, `type_table_mgmt_call`, the table arms of `type_aggregate_access`, `drop` and `atomic::fence` in `call_instruction`/`type_path_intrinsic_call`; `atomics.ml`; `simd.ml` `mem_method` |
 | `Full.Compile.Lower.Memory.Defs` | The immediate maps `memArg`, `scalarInstr`, `atomicOp`, `simdInstr` and their inverses; `lower?`, `lowerCast?` | `to_wasm.ml`: the `StructGet` arms on memory, table and segment receivers, `TableGet`/`TableSet`, the narrow-load arms of `Cast`, `atomic_op`, `memarg_of_labels` |
 | `Full.Compile.Lower.Memory.Thms` | Laws (below) | — |
 | `Full.Compile.Lower.MemoryTests` | End-to-end golden and rejection tests | — |
@@ -48,8 +48,14 @@ Elab.Memory.elab? (env : Elab.Memory.Env) (recur : Instr Loc → ElabM TypedInst
 Lower.Memory.lower? [Monad M] [MonadExcept String M] (env : Elab.Memory.Env)
     (ctx : Lower.Memory.Ctx) (recur : TypedInstr → M (List TInstr)) (i : TypedInstr) :
     M (Option (List TInstr))
+Elab.Memory.elabCast? (env : Elab.Memory.Env) (recur : Instr Loc → ElabM TypedInstr)
+    (i : Instr Loc) : ElabM (Option TypedInstr)
 Lower.Memory.lowerCast? … (inner : TypedInstr) (target : CastType) : M (Option (List TInstr))
 ```
+
+`Elab.Conversion` leaves `i8`/`i16` operands of `as` to the memory and gc lanes.
+`elabCast?` types `m.load8/16(…) as iN_s/u` and `m.atomic_load8/16(…) as iN_u`; the
+dispatcher tries it before the conversion lane.
 
 The hooks return `none` when the instruction is not a memory-lane form, and the
 dispatcher then tries the next lane. They must come before the gc lane (array
@@ -100,7 +106,7 @@ The fixture covers:
 
 Every memory, table and segment the fixture uses is at a nonzero index. More tests
 check the symbolic output: the names are kept, and the operand order is destination
-before source. Twenty-four bodies are rejected. `tests/wax-full/memory/reject/` holds
+before source. Twenty-six bodies are rejected. `tests/wax-full/memory/reject/` holds
 one file per case, and the reference compiler rejects each with the matching
 diagnostic. The cases are:
 - alignments;
@@ -112,7 +118,8 @@ diagnostic. The cases are:
 - arity;
 - a shadowed receiver;
 - a bare narrow load;
-- a signed atomic narrow load.
+- a signed atomic narrow load;
+- a narrow load cast to a plain or float type.
 
 ```sh
 tests/wax-full/memory/check.sh path/to/wax-linux-x86_64 path/to/wasm-tools
@@ -142,8 +149,7 @@ These are upstream limitations, and the lane keeps them:
 These are not implemented here yet:
 - **Dispatcher wiring** and **`Env` population.** The wiring belongs to the dispatcher's
   owner. `Env` is filled from module fields and imports by the module lane. Until then
-  the tests run the lane under a local dispatcher, with a stub of the numeric lane's
-  `as` limited to narrow loads.
+  the tests run the lane and its cast hooks under a local dispatcher.
 - **Reference subtyping.** A table element value and `check_elem_subtype` are decided
   only when the heap types are equal, with nullability widening. Any other reference
   subtyping is reported as the gc lane's, never accepted. Likewise, a struct or array

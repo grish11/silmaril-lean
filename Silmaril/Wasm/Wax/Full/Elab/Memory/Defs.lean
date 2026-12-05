@@ -37,8 +37,8 @@ passes the instruction on. This is how the spellings shared with other lanes sta
 apart:
 * `fill`/`copy`/`init` on an array reference, and `x[i]` on an array, are the gc lane's;
 * `s.f(…)` on a struct with a function field is the calls lane's;
-* a narrow load under `as iN_s`/`as iN_u` is fused by the numeric lane's cast through
-  `atomicNarrowLoad?` and `Lower.Memory.lowerCast?`.
+* a narrow load under `as iN_s`/`as iN_u` is typed by `elabCast?` (the conversion lane
+  leaves `i8`/`i16` operands to this lane) and fused by `Lower.Memory.lowerCast?`.
 
 ## Immediates
 
@@ -659,5 +659,36 @@ def atomicNarrowLoad? (env : Env) (i : Instr Loc) : ElabM (Option AWidth) := do
       | _ => return none
     | _ => return none
   | _ => return none
+
+/-- Whether `i` is a narrow (`i8`/`i16`) read of a memory: `m.load8/16(…)`, or
+`m.atomic_load8/16(…)` (`some true`). -/
+def narrowLoad? (env : Env) (i : Instr Loc) : ElabM (Option Bool) := do
+  let .call f _ := i.desc | return none
+  let .structGet r meth := f.desc | return none
+  let some x := receiver? r | return none
+  if (← memory? env x).isNone then return none
+  if (← atomicNarrowLoad? env i).isSome then return some true
+  match Scalar.ofName? meth.desc with
+  | some .load8 | some .load16 => return some false
+  | _ => return none
+
+/-- The numeric lane's `as` on a narrow memory read (`signed_cast` on an `i8`/`i16`
+operand, which `Elab.Conversion` leaves to this lane): only `as i32_s/u` and
+`as i64_s/u` apply, and only the zero-extending ones to an atomic read. The result is
+the target type. `none` when `i` is not such a cast; the conversion lane then handles
+it. Packed struct and array reads are the gc lane's. -/
+def elabCast? (env : Env) (recur : Instr Loc → ElabM TypedInstr) (i : Instr Loc) :
+    ElabM (Option TypedInstr) := do
+  let .cast inner target := i.desc | return none
+  let some atomic ← narrowLoad? env inner | return none
+  let t : IValType ← match target with
+    | .signedtype .i32 _ _ => pure i32
+    | .signedtype .i64 _ _ => pure i64
+    | _ => fail i.info "a narrow memory read is converted with `as i32_s/u` or `as i64_s/u`"
+  if let .signedtype _ .signed _ := target then
+    if atomic then
+      fail i.info "an atomic load zero-extends: use `as i32_u` or `as i64_u`"
+  let inner' ← recur inner
+  return some (mk i (.cast inner' target) #[← fresh (.valtype t)])
 
 end Silmaril.Wasm.Wax.Full.Elab.Memory
