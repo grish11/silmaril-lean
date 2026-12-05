@@ -276,6 +276,11 @@ open.
     denotation allows any `v`. Store buffering is a tagged machine run (no
     pomset involved) and reproduces `store_buffering_allowed` through
     `concurrent_of_tagged`.
+  * SC as immediate flushing ([`SparcTsoSC.Fifo`][sc-fifo]). `flushImm` sends
+    `load` to `x = v`, `store` to `x̄ := v` then `x := v`, and `fence` to `δ`.
+    From empty buffers these `TStep` runs are exactly `SC.Step` executions and end
+    with empty buffers (`exec_flatMap_flushImm_iff`). Deleting buffer writes leaves
+    the program-order labels `eventAct` (`eraseBuf_flatMap_flushImm`).
   * Scope. These results are operational soundness of the denotation: every
     linearisation of a `P_T` pomset is a run of the machine, subject to
     `ReadsShared`. The command-level converse is not claimed: that every machine
@@ -307,6 +312,7 @@ open.
 [sc-concurrent]: ../../Silmaril/X86/MemoryModel/SparcTsoSC/Concurrent/Thms.lean
 [sc-ppo]: ../../Silmaril/X86/MemoryModel/SparcTsoSC/ProgramOrder/Thms.lean
 [sc-brookes]: ../../Silmaril/X86/MemoryModel/BrookesSC/Thms.lean
+[sc-fifo]: ../../Silmaril/X86/MemoryModel/SparcTsoSC/Fifo/Thms.lean
 [fifo-defs]: ../../Silmaril/X86/MemoryModel/SparcTsoFifo/Defs.lean
 [fifo-thms]: ../../Silmaril/X86/MemoryModel/SparcTsoFifo/Thms.lean
 [fifo-fp-thms]: ../../Silmaril/X86/MemoryModel/SparcTsoFifoFootprint/Thms.lean
