@@ -312,28 +312,71 @@ taking the last parameter if a name repeats.
   `lowerEntry` and the resolver's local space satisfy `LocalsAgree`. That space is the
   parameter ids of the emitted type use (`funcType_paramIds`), then the allocated locals.
 
-**Counterexample: repeated parameter names.** The fragment compiler accepts
-`fn f(x: i32, x: i32) -> i32 { x }`, reading the second parameter. The full pipeline fails in
-resolution with `unknown local $x_2`.
-- `lowerFuncWith` renames the repeated parameter with `Namespace.add`.
-- The type use it emits keeps the source names (`Lower.funcType`).
+**Counterexample: repeated parameter names.** Take `fn f(x: i32, x: i32) -> i32 { x }`.
+- **Upstream Wax v0.3.0** (the pinned release binary, SHA-256 `b30db250…7c9ed`) rejects it with
+  `Several parameters have the same name 'x'`. No binding is selected.
+- **The full pipeline** also rejects it, but only in resolution, with `unknown local $x_2`.
+  `lowerFuncWith` renames the repeated parameter with `Namespace.add`, while the type use it
+  emits keeps the source names (`Lower.funcType`).
+- **The fragment compiler** accepts it, binding the last parameter. That is outside upstream's
+  language.
 
-So `LocalsAgree` is proved only for distinct names. The same renaming would apply to reserved
-words. The full parser rejected those tried as parameter names (`on`, `nan`, `open`).
+The comparison is on #7861 for the lowering owner, and the production fix is tracked in #8013;
+it should follow upstream. `LocalsAgree` keeps its premise that parameter names are distinct and
+not reserved. Upstream's parser and the full parser both reject `on` as a parameter name.
+
+### Proved next: check position (`Fragment.LowerScalar.Checked`)
+
+- `checkWith_numeric`: checking a cell settled at a scalar type, against any expected type,
+  only reads the state.
+- `elabCheckedAt_scalar_keeps`: in check position (`Elab.elabCheckedAt`), a scalar statement
+  keeps `EnvOk` and frames the store, if each lane's check mode does.
+- `configWith_checked_keeps`: for the production configuration, all three check modes (control,
+  gc, handlers) decline scalar statements. The gc check mode does so through its total syntactic
+  guard `GC.constructForm` (`gc_elabChecked_none`), before the partial `GC.construct?`.
+  An earlier version (#8023) assumed this as the hypothesis `GCCheckDeclines`; the hypothesis
+  is now removed.
+- `elabSeqAt_scalar_frame`: so a sequence of scalar statements frames the store also when its
+  trailing statement is checked against a single result, as in a function body.
+
+### Proved next: scalar function bodies (`Fragment.LowerScalar.Body`)
+
+- `funcBody_body`: whenever the production `funcBody` succeeds, it elaborated the body's
+  statement sequence from a state that keeps the scope invariant and frames the entry store.
+  The steps before it are covered: the result cells, `returns`, and the body label.
+- `elabFunc_scalar_body`: take `Elab.run` of a production function (`Elab.configWith`) with
+  scalar parameters and scalar statements. The body's statement sequence runs from a state
+  satisfying `EnvOk (paramsΓ ps)`, and the parameters' settled types survive to its end.
+- The final check of the body's values against the results is covered by the next section.
+
+### Proved next: the full scalar sequencing law (`Fragment.LowerScalar.Function`)
+
+A function body relates to its source expressions by `List.Forall₂ (StmtOf Γ) body es`.
+- `countHoles_scalar`: a scalar statement has no holes (by `holeEvents_eq`), so `seqWith`'s
+  hole and block-parameter paths are not taken.
+- `elabChecked_scalar_settled`: in check position, with the production configuration, a scalar
+  statement elaborates to the same `Settled` tree as in synthesis.
+- `seqAt_scalar_settled`, **the sequencing law**: `elabSeqAt` returns the statements' trees in
+  order, each `Settled` for its source expression at the final store. The stack is exactly
+  their result cells, the end is reachable, and the store is framed.
+- `checkValues_settled`: the function's final check of values against result cells only reads
+  the state.
+- `elabFunc_scalar` and `elabFunc_scalar_typedAs`: `Elab.run` of a production function with
+  scalar parameters and statements returns trees that are `Settled` (so `TypedAs`) in order, at
+  a store that frames the parameters' entry store.
 
 ### Next proof obligations
 1. **Frame for more statements.** Discharge `Keeps (FrameKeep P)` for each further statement
-   form: literal settling, `let`/`set`/`tee`, `check` (the trailing hypothesis of
-   `seqWith_frame`), and block joins. Reference statements need a weaker frame, by the
+   form: literal settling, `let`/`set`/`tee`, and block joins. Check position is done for
+   scalar statements, with no hypothesis on the gc lane. Reference statements need a weaker frame, by the
    counterexample above.
-   The relation of `seqWith`'s result list to the statements (tree `i` is `Settled` for
-   statement `i`) is not yet stated.
-2. **Locals.** Entry is done for scalar parameters. Remaining:
-   - carry `EnvOk` through `funcBody`'s prelude (result cells and the body label) into
-     `seqWith`, whose trailing statement is checked against a single result;
+   For scalar statements, the relation of `seqWith`'s result list to the statements and the
+   function's final `checkValues` are now proved (`seqAt_scalar_settled`, `elabFunc_scalar`).
+2. **Locals.** Entry and the function prelude are done for scalar parameters. Remaining:
    - relate the elaborator's and the lowering's parameter lists (`funcSigOf`);
    - `let`/`set`/`tee`, with allocation order;
-   - repeated parameter names: a fix in full lowering, or an exclusion.
+   - repeated parameter names: upstream rejects them, and the fix belongs in the full pipeline
+     (#8013, #7861).
 3. **Literals.** The encoding layer is #7968 (fragment owner): `int_agrees`, `neg_int_agrees`,
    `float_agrees`. Still needed: literal typing (flexible literals and the elaborator's literal
    cells), and adding literal nodes to `scalarCode`, `Settled` and both dispatcher proofs.
@@ -362,5 +405,8 @@ of these, and can follow.
 lake build --wfail Silmaril.Wasm.Wax.Full.Fragment.Thms
 lake build --wfail Silmaril.Wasm.Wax.Full.Fragment.LowerScalar.Sequence.Thms
 lake build --wfail Silmaril.Wasm.Wax.Full.Fragment.LowerScalar.Entry.Thms
+lake build --wfail Silmaril.Wasm.Wax.Full.Fragment.LowerScalar.Checked.Thms
+lake build --wfail Silmaril.Wasm.Wax.Full.Fragment.LowerScalar.Body.Thms
+lake build --wfail Silmaril.Wasm.Wax.Full.Fragment.LowerScalar.Function.Thms
 bash scripts/check-layout.sh
 ```

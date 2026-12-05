@@ -89,7 +89,9 @@ public def builtinSignature (name : Name) : Option ExternalSignature :=
   | .symbol .prefix "ENABLED" => some (weighted .state [⟨.action, false⟩])
   | .symbol .prefix "UNCHANGED" => some (weighted .action [⟨.state, false⟩])
   | .symbol .prefix "[]" | .symbol .prefix "<>" => some (weighted .temporal [⟨.temporal, false⟩])
-  | .symbol .infix "~>" => some (weighted .temporal [⟨.temporal, false⟩, ⟨.temporal, false⟩])
+  -- Pinned SANY: level 3, operand ceilings 3 and weights 0 for both `~>` and `-+->`.
+  | .symbol .infix "~>" | .symbol .infix "-+->" =>
+    some (weighted .temporal [⟨.temporal, false⟩, ⟨.temporal, false⟩])
   -- Pinned SANY: level 2, operand ceilings 2 and weights 0.
   | .symbol .infix "\\cdot" => some (weighted .action [⟨.action, false⟩, ⟨.action, false⟩])
   | .symbol .infix spelling =>
@@ -100,10 +102,11 @@ public def builtinSignature (name : Name) : Option ExternalSignature :=
   | _ => none
 
 /-- These operators bind state implicitly, so substitution does not distribute
-over them: `ENABLED` binds the successor and `\cdot` the intermediate state.
-INSTANCE replay rejects them instead of substituting. -/
+over them: `ENABLED` binds the successor, `\cdot` the intermediate state and
+`-+->` the extending behaviors of its prefixes. INSTANCE replay rejects them
+instead of substituting. -/
 private def replayBoundOperators : List Name :=
-  [.symbol .prefix "ENABLED", .symbol .infix "\\cdot"]
+  [.symbol .prefix "ENABLED", .symbol .infix "\\cdot", .symbol .infix "-+->"]
 
 private structure Analysis where
   term : LevelTerm := {}
@@ -160,7 +163,9 @@ private def isMatchingBracket (name : Name) : Expr → Bool
 private def builtinCallRequirements (site : Site) (name : Name) (operands : List (Site × LevelTerm)) :
     List Requirement :=
   match name with
-  | .symbol .infix "~>" => operands.map fun (argSite, term) => ⟨argSite, .nonAction term⟩
+  -- Pinned SANY rejects an action-level operand of either binary temporal operator.
+  | .symbol .infix "~>" | .symbol .infix "-+->" =>
+    operands.map fun (argSite, term) => ⟨argSite, .nonAction term⟩
   | .symbol .infix spelling =>
     if spelling ∈ logicalNames then [⟨site, .noMixedActionTemporal (operands.map Prod.snd)⟩] else []
   | _ => []

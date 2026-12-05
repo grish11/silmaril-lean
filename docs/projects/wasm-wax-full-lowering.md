@@ -421,9 +421,9 @@ frontEnd (#7751, #7763) → Lower.lowerModule (#7730) → Resolve.module_ (#7744
 - The driver prints `unsupported (OWNER): …` or `error: …`. Only the former matches
   the candidate's `--unsupported '^unsupported'`.
 
-**Candidate run** (2026-12-05). The pipeline was built on the staging integration
-`wax/full-staging`: main, with the gc wiring and type-section check (#7868), the module fields and `<string>` (#7894), trailing values in check position (#7910), stack holes and block parameters (#7917), and `br_table`/`dispatch`/`match` (#7921). It was run against
-the 410-case corpus (`docs/projects/wasm-wax-conformance.md`):
+**Candidate run** (2026-12-05), on main at `27f5b738` (all of the pipeline, lanes and
+fixes merged), against the 410-case corpus (`docs/projects/wasm-wax-conformance.md`) and
+the pinned reference `wax` v0.3.0 release binary:
 
 ```sh
 lake build wax-full-lean
@@ -439,13 +439,19 @@ python3 -I tests/wax-full/harness.py candidate --compiler .lake/build/bin/wax-fu
 | unsupported, never counted as passing | 0 |
 
 The 21 expected failures are all `wat` checks of cases whose `family.toml` declares a
-WAT limit: the reference's own WAT fails the same reassembly check. In 19 of them the
+WAT limit: the reference's own WAT fails the same reassembly check. In 18 of them the
 candidate's WAT equals `wax -f wat --unfold`, ignoring comment and blank lines. In the
-other two (`lexical/comment-only`, `lexical/module-name-empty`) the tokens are the same,
-and only the layout and a source comment differ.
+other three it differs only in layout or comments:
+- `tables-elem/call_indirect`: the reference wraps the long `elem` and `func` lines;
+- `lexical/module-name-empty`: the reference keeps a source comment and breaks the module
+  line;
+- `lexical/comment-only`: the candidate prints nothing, and the reference prints only the
+  source comments.
 
-The 3 unchecked results belong to a case where the reference crashed when it was
-recorded.
+The 3 unchecked results are the `core`, `metadata` and `wat` checks of
+`memory-data/crash_drop_block_segment`. The reference crashes on it (an assertion at
+`to_wasm.ml` line 223, exit 125), so there is no reference output to compare. Its intended
+outcome is accept. The candidate accepts it, and its binary passes `wasm-tools validate`.
 
 No case is unsupported: every case of the corpus is in the profile.
 
@@ -456,7 +462,18 @@ unsupported.
 
 No case is accepted that the reference rejects. Every binary the run emits passes the
 target validator, and none is out of its scope.
-The runs that exposed such cases led to:
+
+**What this run claims, and what it does not.** It is a differential test on a
+410-case corpus, not a proof and not full coverage of upstream. Each case is compared on
+the checks the harness defines: the accept/reject verdict, the core sections of the
+binary, metadata, validation, and WAT reassembly. A case agreeing does not mean every
+module of its family agrees. Constructs that no case exercises are untested. Known
+examples:
+- conditionals left unresolved by `-D`, emitted as WAT (`(@if …)`): reported as
+  unsupported, and no case asks for them;
+- the reference's error messages: compared only as a verdict, never as text.
+
+Earlier runs did expose such disagreements, and fixing them led to:
 - `Lower.Check`;
 - the custom-descriptors gate;
 - the type-section check (`Elab.GC.TypeTable.checkDefs`) after `..` splices are expanded;

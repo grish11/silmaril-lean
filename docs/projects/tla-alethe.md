@@ -147,6 +147,50 @@ implication rules and reordering, which the reader still refuses.
 · [Pinned SMT-LIB forms](../../tests/alethe/cvc5-1.4.2/tla-transitivity.smt2)
 · [Full cvc5 trace](../../tests/alethe/cvc5-1.4.2/tla-transitivity.alethe)
 
+## Theory erasure to LRAT
+
+The same admitted obligation can be closed without Alethe.
+`(TLA.Smt.reduction model).comp Resolution.Erasure.reduction` emits one DIMACS
+CNF for the encoded assertions. Each SMT atom `pᵢ` is one DIMACS variable, and
+each connective node gets a Tseitin variable. Under a TLA+ valuation, the
+induced assignment gives `pᵢ` the truth of its equality. It satisfies the CNF
+whenever the premises hold and the goal fails. `SoundReduction.certifyChecked`
+with `ATP.LRAT.checker` turns an accepted refutation into `Obligation.Valid`.
+
+For `Disjunction.FromEither`, the CNF has 9 variables and 19 clauses. A
+CaDiCaL 2.1.3 run on its DIMACS file supplied a 6-step LRAT refutation. The
+kernel checks three things: the DIMACS fixture equals `Dimacs.write` of the
+CNF it computes from the obligation, the refutation passes `LRAT.check` on that
+CNF, and the composed reduction gives `fromEither`. The solver's verdict is not
+used; an empty certificate is rejected.
+
+The controls cover these cases:
+- `C = 0` occurs three times and keeps one variable.
+- Renaming one occurrence of `p2` apart gives a satisfiable abstraction that
+  the certificate no longer refutes.
+- A consistent renaming of the SMT atoms emits the same CNF, and so does a
+  renaming of the TLA+ constants.
+- The certificate is refused on these changed inputs and certificates:
+  - a dropped goal clause
+  - the obligation without its local hypothesis
+  - a changed hint
+  - a missing final step
+
+`Transitivity.Chain` shows the limit of erasure. Its three equalities become
+independent atoms. Making `a = b` and `b = c` true and `a = c` false satisfies
+the erased CNF, so no certificate can refute it (`transitivity_no_certificate`).
+The obligation is still valid through the typed rigid-equality path
+(`RigidEquality.chain`). A satisfying assignment of the abstraction is not a
+theory countermodel.
+[Erasure](../../Silmaril/Logic/Consequence/Resolution/Erasure/Thms.lean)
+· [Example](../../Silmaril/ProofFormats/TLA/Erasure/Examples.lean)
+· [Fixtures and receipt](../../tests/erasure/cadical-2.1.3/receipt.json)
+
+```sh
+lake build --wfail +Silmaril.ProofFormats.TLA.Erasure.Examples
+CADICAL=/path/to/cadical-rel-2.1.3/build/cadical scripts/erasure/check-fixtures.sh
+```
+
 ## Example and trust boundary
 
 [`Examples.lean`](../../Silmaril/ProofFormats/TLA/Alethe/Examples.lean) parses

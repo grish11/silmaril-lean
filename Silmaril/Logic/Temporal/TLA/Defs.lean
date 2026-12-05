@@ -29,7 +29,25 @@ def suffix (σ : Behavior S) (n : Nat) : Behavior S := fun i => σ (n + i)
 
 def map (f : S → V) (σ : Behavior S) : Behavior V := fun i => f (σ i)
 
+/-- `PrefixSat(n, H)` of book §16.2.4 (p. 316): some behavior over the whole state
+space agrees with `σ` on the `n` states `σ 0, …, σ (n - 1)` and satisfies `H`.
+Prefix lengths count states. The prefix of length `0` is empty, so
+`σ.PrefixSat 0 H` only says that `H` is satisfiable. -/
+def PrefixSat (σ : Behavior S) (n : Nat) (H : Behavior S → Prop) : Prop :=
+  ∃ τ : Behavior S, (∀ i, i < n → τ i = σ i) ∧ H τ
+
+/-- The linear-time safety closure of `H`: every finite prefix of `σ` extends to an
+`H` behavior. Book §10.7 calls it the safety property of `H`. -/
+def closure (H : Behavior S → Prop) (σ : Behavior S) : Prop := ∀ n, σ.PrefixSat n H
+
 end Behavior
+
+/-- The guarantee operator `F -+-> G` of book §16.2.4 (p. 316): `F ⇒ G` holds, and
+whenever the first `n` states of `σ` extend to an `F` behavior, the first `n + 1`
+states extend to a `G` behavior. `n` ranges over every natural number, including
+the empty prefix `n = 0`. -/
+def guarantees (F G : Behavior S → Prop) (σ : Behavior S) : Prop :=
+  (F σ → G σ) ∧ ∀ n, σ.PrefixSat n F → σ.PrefixSat (n + 1) G
 
 namespace Action
 

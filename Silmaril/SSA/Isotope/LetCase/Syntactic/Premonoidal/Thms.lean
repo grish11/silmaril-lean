@@ -25,9 +25,9 @@ On the native LetCase syntactic category (one-variable terms modulo repaired
   copairing monotone. This is `LetCase`'s `FreydLaws` interface, with no
   iteration.
 
-The braiding is in `LetCase.Syntactic.Braiding`. Not covered here: the
-distributor, the value category and the Freyd functor, and the interpretation
-and reflection of LetCase derivations.
+The braiding is in `LetCase.Syntactic.Braiding` and the left distributor in
+`LetCase.Syntactic.Distributor`. Not covered here: the value category and the
+Freyd functor, and the interpretation and reflection of LetCase derivations.
 -/
 
 public section

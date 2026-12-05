@@ -512,10 +512,21 @@ def elab? (G : GCEnv) (recur : Recur) (i : Instr Loc) : ElabM (Option TypedInstr
       | none => return none
     | _ => return none
 
-/-- A construction where a value of type `e` is expected; `none` if `i` is not one. -/
+/-- The forms `construct?` claims: the allocations. This is a total syntactic dispatch, listing
+exactly the arms of `construct?` that return `some`; its fallback `_ => none` covers the rest.
+Check mode tests it before entering the partial mutual block, so proofs can see that check mode
+declines every other form. `Compile/Lower/GC/Tests.lean` compares it with `construct?` on
+every recognized form and on non-construction forms. -/
+def constructForm : InstrDesc Loc → Bool
+  | .struct .. | .structDefault .. | .structDesc .. | .structDefaultDesc .. | .string ..
+  | .arraySegment .. | .array .. | .arrayDefault .. | .arrayFixed .. => true
+  | _ => false
+
+/-- A construction where a value of type `e` is expected; `none` if `i` is not one. Forms that
+are not constructions (`constructForm`) are declined without entering `construct?`. -/
 def elabChecked? (G : GCEnv) (recur : Recur) (e : IValType) (i : Instr Loc) :
     Option (ElabM TypedInstr) :=
-  construct? G recur (some e) i
+  if constructForm i.desc then construct? G recur (some e) i else none
 
 /-- Hook for the numeric lane's signed casts (`signed_cast`): when the operand is a
 packed read (`int8`/`int16`) or a reference, the result cell of `e as t_s`/`t_u`;
@@ -798,10 +809,16 @@ def elabBranch? (G : GCEnv) (h : Hooks) (i : Instr Loc) : ElabM (Option TypedIns
 
 /-! ## The lane (`Elab.Lane` API) -/
 
-/-- The gc lane's view of the module tables. `ModuleEnv.types` is flat, so the
-recursion groups are reconstructed (`TypeTable.ofFlat`). -/
+/-- The gc lane's view of the module tables. The type table is built from the recorded
+recursion groups (`ModuleEnv.recGroups`, `TypeTable.ofRecTypes`); an environment that
+does not record them falls back to reconstructing groups from the flat list
+(`TypeTable.ofFlat`). -/
 def GCEnv.ofModuleEnv (env : ModuleEnv) (customDescriptors : Bool) : GCEnv :=
-  { types := TypeTable.ofFlat env.types, customDescriptors, elems := env.elems, datas := env.datas }
+  let types :=
+    if env.recGroups.isEmpty then TypeTable.ofFlat env.types
+    else TypeTable.ofRecTypes (env.recGroups.map fun g => g.filterMap fun n =>
+      (env.types.lookup n).map fun st => ⟨(⟨n, ⟨0, 0⟩⟩, st), ⟨0, 0⟩⟩)
+  { types, customDescriptors, elems := env.elems, datas := env.datas }
 
 /-- Whether `i` is an access or method call on a memory, table or segment name not
 shadowed by a local (`table_receiver`, `memory_receiver`, `segment_receiver`): the

@@ -47,5 +47,24 @@ theorem CheckedFormula.sat_stutterInvariant (formula : CheckedFormula signature 
     StutterInvariant (formula.toFormula I ρ).Sat :=
   (formula.toFormula I ρ).sat_stutterInvariant
 
+/-- A parsed `F -+-> G` is the reference equation of book §16.2.4: every prefix of
+`n` states that some behavior of full valuations extends to `F` has its `n + 1`
+state prefix extended to `G` by some such behavior, from the empty prefix on. -/
+theorem CheckedGuarantee.sat_iff (g : CheckedGuarantee signature fragment) (σ : Behavior (State V)) :
+    g.Sat I ρ σ ↔
+      ((g.assumption.toFormula I ρ).Sat σ → (g.guarantee.toFormula I ρ).Sat σ) ∧ ∀ n,
+        (∃ τ : Behavior (State V), (∀ i, i < n → τ i = σ i) ∧ (g.assumption.toFormula I ρ).Sat τ) →
+          ∃ τ : Behavior (State V), (∀ i, i < n + 1 → τ i = σ i) ∧ (g.guarantee.toFormula I ρ).Sat τ :=
+  Iff.rfl
+
+/-- The §10.7 reading of a parsed guarantee through the safety closures of its operands. -/
+theorem CheckedGuarantee.sat_iff_closure (g : CheckedGuarantee signature fragment)
+    (σ : Behavior (State V)) :
+    g.Sat I ρ σ ↔
+      ((g.assumption.toFormula I ρ).Sat σ → (g.guarantee.toFormula I ρ).Sat σ) ∧ ∀ n,
+        σ.PrefixSat n (Behavior.closure (g.assumption.toFormula I ρ).Sat) →
+          σ.PrefixSat (n + 1) (Behavior.closure (g.guarantee.toFormula I ρ).Sat) :=
+  guarantees.iff_closure
+
 end
 end Silmaril.Logic.Temporal.TLA.DataElab.Temporal

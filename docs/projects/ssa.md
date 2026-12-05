@@ -2522,6 +2522,49 @@ The continuation cannot jump back to its own label.
     fully visible signature (`Witness.block_phaseOneStep'`). Regression: the
     three-block polling chain, with every block discharged by `rfl`
     (`poll3_poll1_iff_syntactic`).
+    Single flat blocks may also make several requests in a bounded straight
+    line
+    ([`chainGraph_regionValidity_iff_obs`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/FlatLetCase/Iter/Observe/Inline/Thms.lean)).
+    A `SegChain` is a typed chain of syntactic one-request segments. Label
+    `0` continues to the next segment or, from the last, back to the loop
+    head. Intermediate values pass through one typed variable. The block
+    `SegChain.code` inlines the chain (`Flat.inline0`). For two or more
+    segments it is not a one-request block.
+    - *Normalization, derivable*:
+      - `inline_equiv'`: inlining at label `0` is natively (LetIter `Equiv`)
+        a case on the segment's result. The proof uses only commuting
+        conversions, sum β laws and the empty-initial law.
+      - `chain_equiv'`: by induction, the compiled block's packed dispatch
+        is the #7913 batched phase chain of the segments.
+      - `chainGraph_equiv_batch'`: so the compiled one-block graph is
+        natively that batched loop, which #7888 splits into one request per
+        step.
+    - *Hypotheses that survive*: typing (`Body.inline0`, `chainGraphW`),
+      the one-request phase witnesses (`SegChain.steps'`), and enumeration
+      intermediates (`SegChain.pchain_enum'`). The `steps'` lemma needs a
+      fully visible signature and an inhabited exit packet.
+    - *Simulation vs derivable equivalence*: the converse transfers only
+      along the derivable equivalence. Equal observations with a normal form
+      would not give `AbortEquiv`.
+    - *Converses*: `chainGraph_regionValidity_iff_obs` compares two such
+      graphs, with enumeration head parameters and intermediates and
+      entries running to fixed values. Their compiled regions are
+      repaired-valid iff their flat runs have equal typed weak observations
+      under every total choice. `oneRequest_chainGraph_regionValidity_iff_obs`
+      gives the same iff between a syntactic one-request-block graph, with
+      any number of blocks, and a single-block chain.
+    - *Regression*
+      ([`one_two_valid`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/FlatLetCase/Iter/Observe/Inline/Example/Thms.lean)):
+      - a block polling up to twice per iteration inlines to the written
+        `twoBlock`, which is not a one-request block;
+      - its iff against the split two-block graph is instantiated
+        (`splitTwo_two_iff`);
+      - against polling once, the observations are computed without a
+        validity premise (`one_two_obs'`), so the regions are valid.
+    - *Excluded*: multi-block graphs whose blocks make several requests,
+      hand-off of more than one variable, silent or divergent blocks, mixed
+      pure signatures, non-enumeration states, captures, and RTL validity or
+      refinement.
     On the RTL side, `NamedFlat.elaborate` maps a named cyclic RTL table
     whose blocks are `x := f(a); β` with call-free `β`
     (`CFG.oneRequestBlocks`) to a graph whose compiled blocks are all
@@ -2986,10 +3029,71 @@ The continuation cannot jump back to its own label.
          interchange of two arbitrary arrows;
        - both hexagons and centrality;
        - a checked `SymmetricPremonoidalCategory` instance.
+       Left distributor
+       ([`distributivePremonoidalCategory`](../../Silmaril/SSA/Isotope/LetCase/Syntactic/Distributor/Thms.lean)):
+       - `nativeDistributor`: the copairing of the whiskered injections, with
+         the pure inverse `let₂ x (case x₀ (inl (pair x₂ x₀)) (inr (pair x₂ x₀)))`
+         by case and pairing;
+       - Mathlib's canonical `DistributiveTensor.leftHom` on the chosen
+         coproducts is the native distributor conjugated by the coproduct
+         comparisons (`leftHom_eq`), so it is invertible;
+       - checked `DistributiveTensor` and `DistributivePremonoidalCategory`
+         instances.
+       The interface has no nullary obligation (`X ⊗ 0 ≅ 0`). Its initial
+       object is the native `empty`. Preservation of finite coproducts,
+       including the initial object, is a field of `DistributiveFreydCategory`
+       on the Freyd functor.
+       Value category
+       ([`Value`](../../Silmaril/SSA/Isotope/LetCase/Syntactic/Values/Thms.lean),
+       [coproducts](../../Silmaril/SSA/Isotope/LetCase/Syntactic/ValueCoproducts/Thms.lean)):
+       - the wide subcategory of classes with a pure representative, with no new
+         quotient. Pure homs are central, but pure is not identified with
+         central;
+       - terminal `unit` (a pure unit-typed term is `()`);
+       - binary products with the pure projections and pairing. Uniqueness is
+         product eta for pure terms, from surjective pairing of variables
+         (pure `letBeta`, `pairBeta`, `pairEta`, `bindLetPair`);
+       - `CartesianMonoidalCategory` and `SymmetricCategory` on `Value`, with
+         tensor objects and unit equal to the computation ones by `rfl`;
+       - finite coproducts with pure injections, `case` copairing and `abort`.
+         The inclusion preserves finite coproducts, including the initial
+         object (`PreservesFiniteCoproducts`).
+       Freyd functor
+       ([`valueDistributiveFreydCategory`](../../Silmaril/SSA/Isotope/LetCase/Syntactic/ValueFreyd/Thms.lean)):
+       - on pure homs, native whiskering is the cartesian whiskering of
+         `Value`. Keeping the whiskered component holds for any arrow;
+         discarding it uses purity;
+       - the native associator, unitors and braiding are the cartesian ones
+         (checked against the projections; the unitors coincide
+         syntactically);
+       - `Functor.StrongSymmetricPremonoidal` with identity unit and tensor
+         comparisons, since the objects are shared definitionally;
+         `FreydCategory` (identity on objects) and `CentralUnit`;
+       - `DistributiveTensor` on `Value`: the native value distributor is the
+         computation one, with the pure inverse `distInvTm`;
+       - a checked `DistributiveFreydCategory` instance on the inclusion.
+       Type and instruction models
+       ([`nativeTypeModel`, `nativeInstructionModel`](../../Silmaril/SSA/Isotope/LetCase/Syntactic/NativeModel/Thms.lean)):
+       - a type denotes its native object. The product and unit comparisons
+         are identities, the coproduct comparison is the native/chosen
+         comparison, and `empty` is initial;
+       - a primitive denotes the class of `op f x`, which is pure when `f` is;
+       - representative equations: `extend` and `bind` on classes
+         (`extend_mk`, `bind_mk`); the `unit`, `op`, `inl`, `inr`, `abort` and
+         `let₁` cases; bound variables denote their projection paths
+         (`denote_bv`); free variables denote pure classes.
+       Still needed for `TypingCoherent` and the reflection bridge:
+       - the `pair` case (`pair J [a] [b] = [pair a b]`), the `let₂` case
+         (with `envPairHom`), and the `case` case (with the inverse value
+         distributor and the inverse coproduct comparison of `J`);
+       - the canonical packing `pack : Tm ν Φ n → Tm Empty Φ 1` (bound
+         variables by `boundVarTm`, free names by their context paths) and
+         `denote d = [pack t]` by induction on derivations. `TypingCoherent`
+         follows, since the right side does not depend on `d`;
+       - then reflection: relate the satisfied refinements of this model to
+         `classLe` on packed terms.
        Still needed:
-       - the distributor;
-       - the value category and Freyd functor;
-       - the type and instruction models and the denotation of derivations;
+       - the denotation of derivations (above);
        - reflection at arbitrary contexts;
        - the model hypotheses (coherence, shared comparisons, central unit,
          pure primitives, smallness for the intended class).

@@ -88,19 +88,23 @@ documentation, image and module identities are in [reference.json](reference.jso
   handler errors, with exact B3 clean (`5 ≤ limits.maxBulkLen`) and fixed-clock
   persistent legacy `SessionTransaction` overlaps (`ClockedTransaction`,
   `ClockedTransaction.Wire`, `ClockedTransaction.Overlap`).
-- **[Experimental standalone clocked replay for bare-`*` `XADD`](experimental/stream-clocked-replay.md)**
+- **[Experimental standalone clocked replay and generated-`XADD` wire profile](experimental/stream-clocked-replay.md)**
   ([PR #7932](https://github.com/hiloopai/silmaril-lean/pull/7932), merged on
-  `main` at `79b449c6449684d5c9713b4b73f28e871daecce7`)
-  adds a `semantic-only` execution-order typed snapshot trace layer
-  (`Data.Stream.Generated.ClockedReplay`) with fixed-trace relational/runner
-  equivalence (`replayTrace_iff`), bare-`*` backward-clock compensation under
-  an unconstrained `UInt64` overapproximation of signed `mstime_t` (separated
-  at the model level from the nondecreasing expiry clock without claiming
-  distinct runtime samples), and time erasure for `<ms>-*` and explicit-ID
-  commands (`clockInsensitive_step`, `clockInsensitive_trace`); bare-`*` wire
-  admission and `EXEC` batching remain outside #7932 (`EXEC` snapshot sharing
-  is source-audited only).
-  [Evidence shard](experimental/stream-clocked-replay.toml)
+  `main` at `79b449c6449684d5c9713b4b73f28e871daecce7`; wire profile
+  [PR #8008](https://github.com/hiloopai/silmaril-lean/pull/8008), merged on
+  `main` at `4f0717e5d1259afcf1c8b726eb7ab0eff02fa123`)
+  adds the `semantic-only` execution-order typed snapshot trace layer
+  (`Data.Stream.Generated.ClockedReplay`, `replayTrace_iff`, bare-`*`
+  backward-clock compensation, `<ms>-*`/explicit time erasure) and the
+  independently named generated-`XADD`-only serial prefix wire profile
+  (`StreamArgv.ClockedGenerated`, `wireReplay_spec`) for
+  `XADD key [NOMKSTREAM] (* | <ms>-*) field value ...` over RESP2 and inline
+  frames with one explicit time per execution; full client scheduling, `EXEC`
+  batching (source-audited only), raw Redis time-trace extraction, and bare-`*`
+  admission in `StreamArgv`/`WireHistory.Streams`/`WireExec.Streams` remain
+  outside both tranches.
+  [Semantic evidence](experimental/stream-clocked-replay.toml) ·
+  [Wire evidence](experimental/stream-clocked-wire.toml)
 - **[Final coverage reconciliation (post-#6615 / #6647 / #6792)](reconciliation.md)**
   reconciles this pinned `8.12.0` baseline against `main` (`13a1241e2a`; last
   Redis merge `#6792` at `a463eb1677`), separating formal models (**150 / 468**,

@@ -1,12 +1,18 @@
 # Standalone clocked replay for bare-`*` `XADD`
 
 > **Landing status (merged on `main`):**
-> [PR #7932](https://github.com/hiloopai/silmaril-lean/pull/7932)
-> (main merge commit [`79b449c6449684d5c9713b4b73f28e871daecce7`](https://github.com/hiloopai/silmaril-lean/commit/79b449c6449684d5c9713b4b73f28e871daecce7),
-> PR head `8922eb6019a121337ae18aa92bb222c660480bc7`).
-> Scope: **`semantic-only`** for standalone clocked replay. Bare-`*` byte wire
-> admission (`StreamArgv` / `WireHistory.Streams` / `WireExec.Streams`) and
-> `EXEC` batched replay are **not** part of PR #7932.
+> - **Semantic-only standalone clocked replay:**
+>   [PR #7932](https://github.com/hiloopai/silmaril-lean/pull/7932)
+>   (main merge commit [`79b449c6449684d5c9713b4b73f28e871daecce7`](https://github.com/hiloopai/silmaril-lean/commit/79b449c6449684d5c9713b4b73f28e871daecce7),
+>   PR head `8922eb6019a121337ae18aa92bb222c660480bc7`).
+> - **Standalone generated-`XADD` clocked wire profile (`wire-profile`):**
+>   [PR #8008](https://github.com/hiloopai/silmaril-lean/pull/8008)
+>   (main merge commit [`4f0717e5d1259afcf1c8b726eb7ab0eff02fa123`](https://github.com/hiloopai/silmaril-lean/commit/4f0717e5d1259afcf1c8b726eb7ab0eff02fa123),
+>   PR head `0837dc1a422d7ab3f87cc965e2f24b0b7906bb48`).
+>
+> Neither tranche claims full client scheduling, `MULTI`/`EXEC` batched replay,
+> raw Redis time-trace extraction, or bare-`*` admission in the broader
+> `StreamArgv` / `WireHistory.Streams` / `WireExec.Streams` profiles.
 
 This experimental profile extends the typed generated stream ID model
 ([PR #6791](https://github.com/hiloopai/silmaril-lean/pull/6791),
@@ -15,11 +21,18 @@ clocked-replay layer for standalone `XADD key [NOMKSTREAM] * field value ...`
 and interleaved `<ms>-*` / explicit-ID stream commands against pinned Redis OSS
 **8.12.0 GA** (`215f2e33da9dfb2e0783cdd3a7acd29f8f6e9dd2`, [reference.json](../reference.json)).
 
-[Evidence TOML](stream-clocked-replay.toml) ·
-[Definitions](../../../../Silmaril/Servers/Redis/Data/Stream/Generated/ClockedReplay/Defs.lean) ·
-[Theorems](../../../../Silmaril/Servers/Redis/Data/Stream/Generated/ClockedReplay/Thms.lean) ·
-[Proofs](../../../../Silmaril/Proofs/Servers/Redis/Data/Stream/Generated/ClockedReplay/Basic.lean) ·
-[Kernel checks](../../../../Silmaril/Servers/Redis/Data/Stream/Generated/ClockedReplay/Checks.lean) ·
+[Evidence TOML (semantic)](stream-clocked-replay.toml) ·
+[Definitions (semantic)](../../../../Silmaril/Servers/Redis/Data/Stream/Generated/ClockedReplay/Defs.lean) ·
+[Theorems (semantic)](../../../../Silmaril/Servers/Redis/Data/Stream/Generated/ClockedReplay/Thms.lean) ·
+[Proofs (semantic)](../../../../Silmaril/Proofs/Servers/Redis/Data/Stream/Generated/ClockedReplay/Basic.lean) ·
+[Kernel checks (semantic)](../../../../Silmaril/Servers/Redis/Data/Stream/Generated/ClockedReplay/Checks.lean) ·
+[Evidence TOML (wire)](stream-clocked-wire.toml) ·
+[Definitions (wire)](../../../../Silmaril/Servers/Redis/StreamArgv/ClockedGenerated/Defs.lean) ·
+[Theorems (wire)](../../../../Silmaril/Servers/Redis/StreamArgv/ClockedGenerated/Thms.lean) ·
+[Proofs (wire)](../../../../Silmaril/Proofs/Servers/Redis/StreamArgv/ClockedGenerated.lean) ·
+[Kernel checks (wire)](../../../../Silmaril/Servers/Redis/StreamArgv/ClockedGenerated/Checks.lean) ·
+[Wire axiom audit](../../../../tests/servers/redis-data/ClockedGeneratedWireAxioms.lean) ·
+[Wire runtime probe](../../../../tests/servers/redis-data/probe_stream_clocked_wire.py) ·
 [Generated-ID profile](stream-generated-ids.toml) ·
 [Wire stream profile](wire-streams.md)
 
@@ -221,21 +234,145 @@ Lean nor runtime-measured by this tranche):
 - `streamNextID` ([`src/t_stream.c` lines 349–358][t-stream-nextid]) reads
   `commandTimeSnapshot()` for bare-`*` ID derivation.
 
+## Standalone generated-`XADD` wire profile (PR #8008)
+
+[PR #8008](https://github.com/hiloopai/silmaril-lean/pull/8008)
+([`4f0717e5d1259afcf1c8b726eb7ab0eff02fa123`](https://github.com/hiloopai/silmaril-lean/commit/4f0717e5d1259afcf1c8b726eb7ab0eff02fa123),
+[stream-clocked-wire.toml](stream-clocked-wire.toml)) adds an independently
+named wire layer in namespace
+`Silmaril.Servers.Redis.StreamArgv.ClockedGenerated`
+([Defs.lean](../../../../Silmaril/Servers/Redis/StreamArgv/ClockedGenerated/Defs.lean),
+[Thms.lean](../../../../Silmaril/Servers/Redis/StreamArgv/ClockedGenerated/Thms.lean),
+[Proofs](../../../../Silmaril/Proofs/Servers/Redis/StreamArgv/ClockedGenerated.lean))
+that connects framed wire bytes to `ClockedReplay.replayTrace`.
+
+### Generated-`XADD`-only grammar and both byte encodings
+
+- **Admitted forms (`Spec`, `decodeArgs`, `decode`):** only
+  `XADD key [NOMKSTREAM] (* | <ms>-*) field value [field value ...]`:
+  - `XADD` is matched case-insensitively (`foldName`).
+  - `NOMKSTREAM` is an optional case-insensitive prefix (`Keyword`) immediately
+    before the ID token.
+  - `idSpec?` admits only bare `*` (`auto?`, `[0x2a]`) and canonical `<ms>-*`
+    (`StreamArgv.Generated.milliseconds?`, where `<ms>` is a canonical unsigned
+    64-bit decimal with no leading zeros except `0` and value `< 2^64`).
+  - Entry payloads reuse `StreamArgv.Generated.readEntry`: at least one
+    `field value` pair, an even number of trailing arguments, and
+    `payloadSize ≤ maxEntryBytes`.
+  - Non-`XADD` commands, explicit IDs, trim options, and other option orders
+    are **unclaimed** (`decode` returns `none`). Claimed-but-malformed forms
+    (e.g., missing/odd field-value pairs or oversized payload) return
+    `some (.error e)`.
+- **Both wire encodings and suffix preservation on rejected arguments:**
+  `decodeFrame` composes `Wire.readFrame` (admitting both RESP2 multibulk
+  arrays and inline command lines) with `decode`. For any syntactically valid
+  wire frame, `decodeFrame bytes` returns `.ok (decode argv, rest)` with `rest`
+  equal to the exact bytes following the consumed frame. In particular, when a
+  frame is claimed by this profile but its arguments are rejected
+  (`.ok (some (.error e), rest)`), the following bytes in `rest` are preserved
+  intact for both RESP2 and inline encodings.
+
+### Serial prefix replay with one explicit time per execution
+
+- **One explicit timestamp per execution:**
+  `wireReplay store bytes timestamps` calls
+  `decodeLog bytes timestamps.length`, pairs decoded command `i` with
+  `timestamps[i]` in predefined serial order (`timestamps.zip commands`), and
+  runs `ClockedReplay.replayTrace store trace`, returning
+  `some (responses, finalStore, suffix)`.
+- **No silent truncation:** `decodeLog_length` proves that any successful
+  `decodeLog bytes n = some (cmds, suffix)` yields `cmds.length = n`, so
+  `timestamps.zip commands` always pairs every supplied timestamp with a
+  decoded command.
+- **Excess timestamps fail on a too-short log:** if `bytes` does not begin with
+  `timestamps.length` consecutive valid claimed `XADD` frames (too few frames,
+  framing error, unclaimed command, or argument error), `decodeLog` and
+  `wireReplay` return `none`.
+- **Fewer timestamps leave the exact suffix (prefix semantics):** if `bytes`
+  contains more frames than `timestamps.length`, `wireReplay` consumes only the
+  first `timestamps.length` frames and returns the exact unprocessed remaining
+  bytes as `suffix`.
+
+### Wire profile evidence classes (strictly separated)
+
+1. **Universal relational and algebraic Lean theorems**
+   ([Thms.lean](../../../../Silmaril/Servers/Redis/StreamArgv/ClockedGenerated/Thms.lean),
+   proved in
+   [Proofs/ClockedGenerated.lean](../../../../Silmaril/Proofs/Servers/Redis/StreamArgv/ClockedGenerated.lean),
+   audited by
+   [ClockedGeneratedWireAxioms.lean](../../../../tests/servers/redis-data/ClockedGeneratedWireAxioms.lean)):
+   - `decode_iff` and `decode_full_iff` establish exact equivalence between
+     `decodeArgs`/`decode` and `Spec`.
+   - `decodeLog_iff` proves `decodeLog bytes n = some (cmds, suffix) ↔ DecodeLogSpec bytes n cmds suffix`,
+     where `DecodeLogSpec` is the inductive relational specification over
+     `Wire.Frame` and `decode`.
+   - `decodeLog_length` proves `cmds.length = n`.
+   - `wireReplay_iff` equates `wireReplay` to `decodeLog` composed with
+     `ClockedReplay.replayResponses` and `ClockedReplay.replayTrace`.
+   - `wireReplay_spec` gives the end-to-end relational theorem:
+     `wireReplay store bytes timestamps = some (responses, store', suffix)`
+     **if and only if** there exist `cmds` and `ops` such that
+     `DecodeLogSpec bytes timestamps.length cmds suffix`,
+     `ClockedReplay.TraceResult store (timestamps.zip cmds) ops store'`, and
+     `ops.map State.Op.resp = responses`.
+2. **Concrete kernel-checked Lean witnesses**
+   ([Checks.lean](../../../../Silmaril/Servers/Redis/StreamArgv/ClockedGenerated/Checks.lean)):
+   finite `rfl` / `decide` / `cbv` examples—separate from the universal
+   theorems above—covering `idSpec?` parsing, `decodeArgs`/`decode` agreement,
+   RESP2 and inline `Wire.readFrame`, clock-sensitive bare-`*` replies,
+   behind-retained compensation, `NOMKSTREAM` missing/existing behavior, a
+   serial order cut mismatch boundary (`[(5, cmd), (10, cmd)]` producing
+   `[5-0, 10-0]` vs. `[(10, cmd), (5, cmd)]` producing `[10-0, 10-1]`),
+   `<ms>-*` clock erasure, `decodeFrame` (RESP2 and inline), end-to-end
+   `wireReplay` agreement across RESP2 and inline encodings, nonempty suffix
+   preservation on rejected arguments, excess timestamps failing (`none`), and
+   fewer timestamps returning the exact remaining suffix.
+3. **Pinned Redis 8.12.0 runtime evidence (independent of Lean)**
+   ([probe_stream_clocked_wire.py](../../../../tests/servers/redis-data/probe_stream_clocked_wire.py),
+   recorded under `[runtime_probes]` in
+   [stream-clocked-wire.toml](stream-clocked-wire.toml)):
+   finite empirical checks against the pinned Redis 8.12.0 Docker image
+   (`docker.io/library/redis@sha256:29f0fcb48d8fe958e80767ca3f92d30aae798f940f257764620be3eec1b2fce5`)
+   covering 8 scenarios (`bare_auto`, `bare_ms`, `nomkstream_missing`,
+   `nomkstream_existing`, `clock_sensitivity`, `compensation`, `wrong_type`,
+   and `exhaustion`). As in the semantic probe, `TIME` bracketing bounds
+   real-clock bare-`*` replies while far-future explicit IDs exercise
+   compensation and `ID.max` exhaustion without host-clock manipulation; this
+   is independent empirical evidence and does not extract raw Redis server time
+   traces or prove C refinement.
+
+```sh
+lake build --wfail +Silmaril.Servers.Redis.StreamArgv.ClockedGenerated.Checks
+lake env lean --run tests/servers/redis-data/ClockedGeneratedWireAxioms.lean
+cd tests/servers/redis-data && python3 -B probe_stream_clocked_wire.py
+```
+
 ## Exclusions and scope boundaries
 
-Recorded under `[excluded]` in [stream-clocked-replay.toml](stream-clocked-replay.toml),
-the following are **outside PR #7932**:
+Recorded under `[excluded]` in [stream-clocked-replay.toml](stream-clocked-replay.toml)
+and [stream-clocked-wire.toml](stream-clocked-wire.toml), the following remain
+**outside both PR #7932 and PR #8008**:
 
-- **Bare-`*` wire and command-parser admission:** `StreamArgv`,
-  `WireHistory.Streams`, and `WireExec.Streams` do not admit bare-`*`
-  (the separately named generated-aware wire profile in
-  [wire-streams.md](wire-streams.md) covers clock-free `<ms>-*` only).
+- **Broader wire profiles and non-admitted forms:** `StreamArgv.ClockedGenerated`
+  (PR #8008) is a standalone generated-`XADD`-only serial prefix profile; it
+  does not admit explicit IDs, trim options, other option orders, or other
+  command families, and the broader `StreamArgv`, `WireHistory.Streams`, and
+  `WireExec.Streams` profiles still do not admit bare-`*` (the separately named
+  generated-aware profile in [wire-streams.md](wire-streams.md) covers
+  clock-free `<ms>-*` only).
+- **Full client scheduling / concurrent interleaving:** replay consumes a
+  predefined serial order with externally supplied timestamps; multi-client
+  scheduling and reordered schedules are outside this profile (the serial order
+  cut boundary is witnessed in `ClockedGenerated/Checks.lean`).
 - **`EXEC` batched replay** (the nesting-guard time-sharing seam above is
   source-audited only, not implemented).
+- **Raw Redis time-trace extraction:** timestamps are explicit `List UInt64`
+  inputs supplied to `wireReplay` / `replayTrace`, not extracted from live
+  Redis wire captures or server internals.
 - **`WATCH`**, key-expiry integration, and `ClockedSession.Millis` unification.
 - **Generated trimming** (bare-`*` or `<ms>-*` combined with `MAXLEN`/`MINID`).
 - **`Data.Sequential` routing** of bare-`*`.
-- **Concurrent/reordered scheduling** and **Redis C refinement** (unproved).
+- **Redis C refinement** (unproved).
 
 [server-h-mstime]: https://github.com/redis/redis/blob/215f2e33da9dfb2e0783cdd3a7acd29f8f6e9dd2/src/server.h#L47
 [server-c-snap]: https://github.com/redis/redis/blob/215f2e33da9dfb2e0783cdd3a7acd29f8f6e9dd2/src/server.c#L263-L277

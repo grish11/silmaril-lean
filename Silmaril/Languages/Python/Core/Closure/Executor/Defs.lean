@@ -327,7 +327,7 @@ def readMetadata (field : MetadataField) (table : CodeTable) : Value → Except 
       match field.select definition with
       | some names => .ok names
       | none => .error (field.unavailable fn.code definition)
-  | .localModule _ | .int _ | .bool _ | .none | .float64 _ | .text _ | .bytes _ | .exceptionClass _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .flatListData .. | .nestedListData .. | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ | .exceptionInstance _ | .tuple _ | .functionTuple .. | .tupleObject _
+  | .localModule _ | .int _ | .bool _ | .none | .float64 _ | .text _ | .bytes _ | .exceptionClass _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .flatListData .. | .nestedListData .. | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ | .exceptionInstance _ | .tuple _ | .functionTuple .. | .tupleObject _ | .collectedTuple _
   | .tupleIterator _ | .listIterator _ | .tupleIteratorData _ | .listIteratorData _ => .error .nonFunction
   | .dictionary _ | .dictionaryData _ | .namespaceDictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _
   | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertIsHelper | .assertIsNotHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockBuiltin _ | .stockStrClass | .stockBoolClass | .stockListClass | .stockDictClass | .stockSetClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => .error .nonFunction
@@ -1878,6 +1878,8 @@ def evalCallIn (globals : GlobalLookup) (heap : Heap) (frame : Frame layout) (ca
   evalCallWith Preparation.ordinary globals frame callee arguments heap
 
 def expandClassStar (heap : Heap) (value : Value) : Except Failure (List Value) := do
+  if let .collectedTuple tuple := value then
+    return ← (Dispatch.readCollectedTuple heap tuple).elim (.error .unsupportedClass) .ok
   if let some ("tuple", items) := sequenceValues? heap value then return items
   if let some name := nonIterableSetOperandName? value then
     throw (.defined (Class.typeError s!"Value after * must be an iterable, not {name}"))
@@ -1921,15 +1923,15 @@ def evalClassWith {H : Type} (ops : Preparation H) (globals : GlobalLookup)
           | .ok definition => .ok (.linkedClass definition) (ops.allocate after (.linkedClass definition))
           | .error failure => .error failure after
 
-/-- The local protected profile reuses the single-base builder, not the native
-layout/MRO or the metaclass-hook paths. Evaluate the base before testing the
-captured builder's callability, as for an ordinary class statement. -/
+/-- Evaluate the sole header operand in place and expand an exact tuple
+before testing the captured builder's callability. The stock route reuses
+only single-base construction, never native layout or metaclass hooks. -/
 def evalFixedClassWith {H : Type} (ops : Preparation H) (globals : GlobalLookup)
     (builder : Class.Builder) (frame : Frame layout) (plan : Class.FixedPlan layout (Operand layout)) :
     EStateM Failure H Value := fun heap =>
   if builder == .missing then .error (.defined .missingBuildClass) heap
   else
-    match prepareArguments (Operand.evalWith ops globals frame) plan.base.toList heap with
+    match prepareArguments (evalClassPartWith ops globals frame) plan.parts heap with
     | .error failure reached => .error failure reached
     | .ok bases reached =>
       match builder with
@@ -1937,10 +1939,13 @@ def evalFixedClassWith {H : Type} (ops : Preparation H) (globals : GlobalLookup)
       | .unsupported => .error .unsupportedClass reached
       | .missing => .error (.defined .missingBuildClass) reached
       | .stock =>
-        let heap := ops.project reached
-        match Class.build (heap.lookupGlobal globals) heap frame plan.name bases.head? plan.assignments with
-        | .ok definition => .ok (.linkedClass definition) (ops.allocate reached (.linkedClass definition))
-        | .error failure => .error failure reached
+        let expanded := bases.flatten
+        if expanded.length > 1 then .error .unsupportedClass reached
+        else
+          let heap := ops.project reached
+          match Class.build (heap.lookupGlobal globals) heap frame plan.name expanded.head? plan.assignments with
+          | .ok definition => .ok (.linkedClass definition) (ops.allocate reached (.linkedClass definition))
+          | .error failure => .error failure reached
 
 def commitMutationWith {H : Type} (ops : Preparation H)
     (update : Heap → Except Failure Class.HeapUpdate) : EStateM Failure H Unit := fun heap =>
@@ -2515,6 +2520,8 @@ inductive Rejects (table : CodeTable) (arguments : List Value) (heap : Heap) :
       Rejects table arguments heap (.functionTuple first rest) (.call (.defined .notCallable))
   | nonCallableTupleObject (object : Core.Module.TupleDispatch.Object) :
       Rejects table arguments heap (.tupleObject object) (.call (.defined .notCallable))
+  | collectedTuple {object} :
+      Rejects table arguments heap (.collectedTuple object) (.call (.defined .notCallable))
   | nonCallableDictionary (object : Core.Module.Dictionary.Object) :
       Rejects table arguments heap (.dictionary object) (.call (.defined .notCallable))
   | nonCallableInstance (value : ExceptionInstance) :

@@ -118,16 +118,13 @@ end
 
 private def levelSyntaxOperators : List Name :=
   [.symbol .prefix "ENABLED", .symbol .prefix "UNCHANGED", .symbol .prefix "[]",
-   .symbol .prefix "<>", .symbol .infix "~>", .symbol .infix "\\cdot"]
+   .symbol .prefix "<>", .symbol .infix "~>", .symbol .infix "\\cdot", .symbol .infix "-+->"]
 
 private def Profile.allowsInstances (profile : Profile) : Bool :=
   profile = .instanceSyntax || profile = .namedFunctionInstanceSyntax
 
 private def Profile.allowsNamedFunctions (profile : Profile) : Bool :=
   profile = .namedFunctionSyntax || profile = .namedFunctionInstanceSyntax
-
-private def deferredOperators : List Name :=
-  [.symbol .infix "-+->"]
 
 /-- Named built-ins recognized by the pinned SANY frontend. Structural syntax
 such as IF, records and junction lists has its own Surface constructors. -/
@@ -139,7 +136,7 @@ private def builtins : Scope :=
   (["=", "/=", "\\land", "\\lor", "\\equiv", "=>", "\\subseteq", "\\in", "\\notin",
     "\\", "\\intersect", "\\union", "\\times"].map fun name => bind (.symbol .infix name) 2) ++
   [bind (.symbol .postfix "'") 1] ++
-  (levelSyntaxOperators ++ deferredOperators).map fun name =>
+  levelSyntaxOperators.map fun name =>
     bind name (match name with | .symbol .infix _ => 2 | _ => 1)
 
 public def CheckedRegistry.findBinding (checked : CheckedRegistry) : BindingId → Option Binding
@@ -189,8 +186,7 @@ private def recordUse (profile : Profile) (scope : Scope) (site : Site) (name : 
     | throw (diagnostic site (.unknownName name))
   if binding.kind = .instanceNamespace then
     throw (diagnostic site (.incompleteInstanceName name))
-  if binding.name ∈ deferredOperators ||
-      (profile = .core && binding.name ∈ levelSyntaxOperators) then
+  if profile = .core && binding.name ∈ levelSyntaxOperators then
     throw (diagnostic site (.unsupported .actionOrTemporal))
   modify fun state =>
     { state with references := (site.path, ⟨binding.id, role⟩) :: state.references }

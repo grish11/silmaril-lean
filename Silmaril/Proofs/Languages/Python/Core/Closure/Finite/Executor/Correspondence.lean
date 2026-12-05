@@ -912,10 +912,10 @@ private theorem evalFixedClassWith_project {layout : Layout} (globals : GlobalLo
     (frame : Frame layout) (plan : Class.FixedPlan layout (Operand layout)) (heap : HeapTable) :
     Try.mapReached HeapTable.project (evalFixedClassWith preparation globals builder frame plan heap) =
       evalFixedClassWith Preparation.ordinary globals builder frame plan heap.project := by
-  simp only [evalFixedClassWith, ← prepareArguments_project (evalWith_project globals frame)]
+  simp only [evalFixedClassWith, ← prepareArguments_project (evalClassPartWith_project globals frame)]
   split
   · rfl
-  · cases prepareArguments (Operand.evalWith preparation globals frame) plan.base.toList heap with
+  · cases prepareArguments (evalClassPartWith preparation globals frame) plan.parts heap with
     | error => rfl
     | ok bases reached =>
       cases builder with
@@ -923,10 +923,13 @@ private theorem evalFixedClassWith_project {layout : Layout} (globals : GlobalLo
         have projection : preparation.project reached = reached.project := rfl
         have ordinaryProjection : Preparation.ordinary.project reached.project = reached.project := rfl
         simp only [Try.mapReached, projection, ordinaryProjection]
-        cases Class.build (reached.project.lookupGlobal globals) reached.project frame plan.name
-            bases.head? plan.assignments with
-        | error => rfl
-        | ok definition => simp [allocate_project]
+        by_cases wide : bases.flatten.length > 1
+        · simp only [ite_eq_left wide]
+        · simp only [ite_eq_right wide]
+          cases Class.build (reached.project.lookupGlobal globals) reached.project frame plan.name
+              bases.flatten.head? plan.assignments with
+          | error => rfl
+          | ok definition => simp [allocate_project]
       | _ => rfl
 
 private theorem evalCallWith_project {layout : Layout} (globals : GlobalLookup) (frame : Frame layout)

@@ -190,6 +190,7 @@ def truth (value : Value) (heap : Heap := .empty) : Bool :=
   | .exceptionTypeTuple classes => !classes.isEmpty
   | .updateSequence value => !value.items.isEmpty
   | .tupleObject object => !object.contents.isEmpty
+  | .collectedTuple _ => true
   | .dictionary object => (Core.Closure.Value.dictionary object).truth heap
   | .dictionaryViewData .. | .stockSetData _ | .nestedListData .. | .dictionaryData _ | .namespaceDictionaryData _ | .linkedInstanceData .. | .tupleIteratorData _ | .listIteratorData _ => false
 
@@ -254,6 +255,7 @@ def ordinaryValue? : Value → Option Core.Closure.Value
   | .returnedTuple items => some (.tuple items)
   | .functionTuple first rest => some (.functionTuple first rest)
   | .tupleObject object => some (.tupleObject object)
+  | .collectedTuple object => some (.collectedTuple object)
   | .dictionary object => some (.dictionary object)
   | .dictionaryData entries => some (.dictionaryData entries)
   | .namespaceDictionaryData entries => some (.namespaceDictionaryData entries)
@@ -348,6 +350,7 @@ def seededValue : Core.Closure.Value → Value
   | .tuple items => .returnedTuple items
   | .functionTuple first rest => .functionTuple first rest
   | .tupleObject object => .tupleObject object
+  | .collectedTuple object => .collectedTuple object
   | .dictionary object => .dictionary object
   | .dictionaryData entries => .dictionaryData entries
   | .namespaceDictionaryData entries => .namespaceDictionaryData entries
@@ -712,7 +715,7 @@ def observeFactory (space : Namespace) (state : Core.Closure.Executor.State) :
   | .finished heap (.ok (.exceptionInstance _)) | .finished heap (.ok (.exceptionTypeTuple _)) | .finished heap (.ok (.updateSequence _))
   | .finished heap (.ok (.functionTuple ..))
   | .finished heap (.ok (.localModule _)) | .finished heap (.ok (.bytes _))
-  | .finished heap (.ok (.text _)) | .finished heap (.ok (.tuple _)) | .finished heap (.ok (.tupleObject _))
+  | .finished heap (.ok (.text _)) | .finished heap (.ok (.tuple _)) | .finished heap (.ok (.tupleObject _)) | .finished heap (.ok (.collectedTuple _))
   | .finished heap (.ok (.flatListData ..)) | .finished heap (.ok (.nestedListData ..))
   | .finished heap (.ok (.flatList _)) | .finished heap (.ok .stockListClass)
   | .finished heap (.ok .stockDictClass) | .finished heap (.ok .stockSetClass)
@@ -1348,7 +1351,7 @@ def readSequenceLength (space : Namespace) (length : Nat) : Except Failure Int :
   | none => .error (.raised (.runtime (.nameError "len")))
   | some (.builtin .len) => .ok (Int.ofNat length)
   | some (.int _) | some (.bool _) | some (.float64 _) | some (.text _) | some .none | some (.returnedTuple _)
-  | some (.tupleObject _) | some (.exceptionInstance _) | some (.dictionary _) | some (.dictionaryData _) | some (.namespaceDictionaryData _) | some (.linkedInstanceData ..)
+  | some (.tupleObject _) | some (.collectedTuple _) | some (.exceptionInstance _) | some (.dictionary _) | some (.dictionaryData _) | some (.namespaceDictionaryData _) | some (.linkedInstanceData ..)
   | some (.stockObject _) =>
     .error (.raised (.runtime .notCallable))
   | some _ => .error .unsupported
@@ -1428,7 +1431,7 @@ def constructList (space : Namespace) (heap : ListHeap) (argument : ListConstruc
       let (object, updated) := reached.allocate contents
       (.ok object, updated)
     | .int _ | .bool _ | .float64 _ | .text _ | .none | .listObject _ | .returnedTuple _
-    | .tupleObject _ | .exceptionInstance _ | .dictionary _ | .dictionaryData _ | .namespaceDictionaryData _ | .linkedInstanceData .. | .stockObject _ =>
+    | .tupleObject _ | .exceptionInstance _ | .dictionary _ | .dictionaryData _ | .namespaceDictionaryData _ | .linkedInstanceData .. | .stockObject _ | .collectedTuple _ =>
       (.error (.raised (.runtime .notCallable)), reached)
     | _ => (.error .unsupported, reached)
 
@@ -1469,7 +1472,7 @@ def tupleBinding (space : Namespace) : Option Core.Module.TupleDispatch.TypeBind
     | .builtin .tuple => .stockTuple
     | .none => .noneValue
     | .localModule _ | .int _ | .bool _ | .float64 _ | .text _ | .bytes _ | .returnedTuple _ | .functionTuple .. | .listObject _ | .flatList _ | .nestedListData ..
-    | .tupleObject _ | .exceptionInstance _ | .dictionary _ | .dictionaryData _ | .namespaceDictionaryData _ | .linkedInstanceData .. | .stockObject _ | .linkedInstance _
+    | .tupleObject _ | .collectedTuple _ | .exceptionInstance _ | .dictionary _ | .dictionaryData _ | .namespaceDictionaryData _ | .linkedInstanceData .. | .stockObject _ | .linkedInstance _
     | .tupleIterator _ | .listIterator _ | .tupleIteratorData _ | .listIteratorData _ | .exceptionTypeTuple _ | .updateSequence _ | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ => .nonCallable
     | .exceptionClass _ | .helper _ | .builtin _ | .function _ | .boundMethod _ | .boundIteratorNext _ | .boundDictionary .. | .stockObjectClass | .stockTypeClass | .linkedClass _ => .outsideProfile
 
@@ -1609,7 +1612,7 @@ def exceptionalStep {scope : Scope} (heap : Heap) (space : Namespace) : Exceptio
 
 def handlerClass : Value → ExceptionalTry.HandlerClass
   | .exceptionClass kind => .stock kind
-  | .returnedTuple _ | .functionTuple .. | .tupleObject _ => .outsideProfile
+  | .returnedTuple _ | .functionTuple .. | .tupleObject _ | .collectedTuple _ => .outsideProfile
   | _ => .invalid
 
 def matchHandler (space : Namespace) (error : ModuleFailure) (name : String) : Except ModuleFailure Bool :=

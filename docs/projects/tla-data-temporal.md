@@ -12,7 +12,8 @@ theorem expression at its resolved module-unit site. Each selector uses
 the core data fragment by default and also accepts `.collections` with the
 matching collection interpretation. `lowerState`, `lowerAction` and
 `lowerFormula` also take `composition := true` to admit
-[action composition](#action-composition).
+[action composition](#action-composition). `lowerGuarantee` selects a
+definition whose body is [`F -+-> G`](#guarantees).
 [Entry points](../../Silmaril/Logic/Temporal/TLA/DataElab/Temporal/Defs.lean) ·
 [Level checking](tla-expression-levels.md)
 
@@ -37,6 +38,7 @@ and the same rigid valuation.
 | `A \cdot B` (opt-in) | Exists one intermediate flexible valuation that ends an `A` step from the source and starts a `B` step to the target. The witness ranges over the whole carrier at each coordinate, as for ENABLED. |
 | Temporal Boolean composition | Negation, conjunction, disjunction, implication, equivalence and junction lists. State children contribute their truth at the current instant. |
 | `[]F`, `<>F`, `F ~> G` | Standalone always, eventually and leads-to. The matching action forms are `[][A]_e` and `<><<A>>_e`. |
+| `F -+-> G` (`lowerGuarantee` only) | The whole body of the selected definition. `guarantees` of the two lowered formulas: `F => G`, and for every `n`, including `0`, if some behavior of full valuations extends the first `n` states and satisfies `F`, then some such behavior extends the first `n + 1` states and satisfies `G`. |
 | Rigid `\A` and `\E` | A temporal body may bind one or more ordinary names, with or without domains. Each witness ranges over the interpretation's value carrier and stays fixed throughout the body, including visits to later suffixes. |
 | Flexible `\EE` and `\AA` | A comma-separated list of unbounded variable names. The body is a supported constant, state or temporal formula. Each existential takes a behavior with one additional state coordinate and hides that coordinate up to stuttering. The universal is the negated existential of the negated body. |
 | `WF_e(A)` and `SF_e(A)` | Standalone weak and strong fairness of the changing steps of `A` under observation `e`. Fairness uses the same full successor space as ENABLED. |
@@ -110,7 +112,8 @@ binders. Lifting modal forms through parameterized calls, LET, value
 constructors or IF is a further slice. Below temporal level, quantifiers
 use the selected data fragment. Tuple patterns in temporal binders are outside
 this source profile. Other boundaries include temporal primitives, action
-composition outside nullary aliases, guarantees and checking source proofs.
+composition outside nullary aliases, guarantees below the top of a
+definition and checking source proofs.
 This is a mathematical semantics with a source admission check.
 There is no general source adequacy or finite model-checking claim.
 
@@ -191,6 +194,100 @@ claim.
 ```sh
 python3 -I tests/semantics/tla-temporal-source/check.py --sany --tlc
 ```
+
+## Guarantees
+
+`lowerGuarantee` selects a nullary definition whose body is the resolved
+built-in `-+->`, spelled in ASCII or as `⇸`. It lowers each operand as
+`lowerFormula` would. `CheckedGuarantee.Sat` is the core `guarantees` of the
+two formulas' satisfaction over behaviors of `State V`.
+[Core definitions](../../Silmaril/Logic/Temporal/TLA/Defs.lean) ·
+[Laws](../../Silmaril/Logic/Temporal/TLA/Thms.lean) ·
+[Entry point](../../Silmaril/Logic/Temporal/TLA/DataElab/Temporal/Defs.lean)
+
+| Reference | Definition |
+| --- | --- |
+| *Specifying Systems* §16.2.4, p. 316 | `σ ⊨ F -+-> G` is `(σ ⊨ F ⇒ G) ∧ ∀ n ∈ Nat : PrefixSat(n, F) ⇒ PrefixSat(n + 1, G)`, where `PrefixSat(n, H)` is `∃ behavior τ : (∀ i ∈ 0 .. (n - 1) : τ[i] = σ[i]) ∧ τ ⊨ H`. [p. 316](https://lamport.azurewebsites.net/tla/book-21-07-04.pdf#page=334) |
+| §16.2.4, p. 315 | A formula is true of a finite prefix iff it is true of some infinite behavior extending that prefix. It is true of the empty prefix iff it is satisfiable. [p. 315](https://lamport.azurewebsites.net/tla/book-21-07-04.pdf#page=333) |
+| §10.7, pp. 156–157 | `E -+-> M` means that `E` implies `M` and, for every `n`, if the safety property of `E` is not violated by the first `n` states, then the safety property of `M` is not violated by the first `n + 1` states. [p. 156](https://lamport.azurewebsites.net/tla/book-21-07-04.pdf#page=174) |
+
+`Behavior.PrefixSat σ n H` is the book's `PrefixSat(n, H)`. A prefix length counts
+states: length `n` fixes `σ 0, …, σ (n - 1)`, and length `0` fixes nothing. So
+`prefixSat_zero` says that the empty prefix extends to `H` iff `H` is satisfiable,
+and `prefixSat_one` reduces length one to the initial state.
+`guarantees F G σ` quantifies `n` over every natural number, so the empty prefix
+is included. `guarantees.iff` is the reference equation with the quantifiers
+spelled out.
+
+`Behavior.closure H` is the linear-time safety closure, which holds when every
+finite prefix extends to `H`. Neither this library nor the pinned CSLib had one
+to reuse. `prefixSat_closure` shows that a prefix extends to `closure H` iff it
+extends to `H`. So `guarantees.iff_closure` gives the §10.7 reading, with the
+safety properties of `F` and `G` in place of `F` and `G`. `guarantees.closure`
+shows that a behavior that never violates the safety property of `F` never
+violates that of `G`. `guarantees.initial` applies the empty prefix: when `F` is
+satisfiable, the initial state extends to `G`. `guarantees.of_unsat` makes an
+unsatisfiable assumption guarantee anything, and `guarantees.true_left_iff`
+reduces `TRUE -+-> G` to `G`.
+
+The premises of this slice are:
+
+- **Universe of behaviors.** The extending behaviors range over every
+  `Nat → State V`: total valuations of every flexible declaration over the
+  interpretation's carrier. This is the same full-state space as the ENABLED
+  successor. The operands read only their own coordinates.
+- **Top-level only.** The guarantee must be the body of the selected
+  definition. `lowerFormula` still rejects `-+->` as `unsupportedFormula`,
+  both at the top and inside a formula such as `[]P /\ (F -+-> G)`. Lifting it
+  into `Formula` would need its meaning at later instants and its stuttering
+  behavior. Neither is proved here, so the core `Formula` keeps its
+  constructors. `CheckedFormula.sat_stutterInvariant` covers each operand,
+  not the guarantee.
+- **INSTANCE replay.** The prefix extensions quantify over whole behaviors of
+  the target space, so level replay of an instancee rejects `-+->` with
+  `instanceImplicitBinding`, as it rejects ENABLED and `\cdot`. Pinned SANY
+  accepts the replayed host, so this is a deliberate gap.
+- **Levels.** `-+->` has the `~>` signature. Its result is temporal for any
+  operands, and an action-level operand fails a `nonAction` requirement. The
+  default `.core` resolver profile still rejects it as `actionOrTemporal`.
+
+The fixture parses `Guarantees.tla` with `VARIABLES x, y`, `Env == [](y = TRUE)`
+and `Sys == [](x = TRUE)`. `Contract == Env -+-> Sys` lowers to the lowered
+bodies of `Env` and `Sys`, and `⇸` lowers to the same pair. `contract_iff`
+proves that `Contract` holds iff, for every `n`, `y` holding at states
+`0 .. n - 1` makes `x` hold at state `n`.
+
+| Behavior (states as `(x, y)`) | Checked |
+| --- | --- |
+| `(T,T)`, `(T,F)`, then `(F,F)` | `late_contract`: `Contract` holds while `Env` and `Sys` both fail. `-+->` does not require `G` to hold. |
+| `(T,T)`, then `(F,F)` | `same_implication_not_contract`: `Env => Sys` holds, but `Contract` fails because both fail at state 1. `every_extension_differs`: under a reading in which every extension of a prefix must satisfy the property, no prefix satisfies `Env`, so `Contract` would hold. |
+| `(T,T)`, then `(F,T)` | `initial_not_leadsTo`: `Initial == (y = TRUE) -+-> (x = TRUE)` holds, but `(y = TRUE) ~> (x = TRUE)` fails. |
+| `(F,F)`, then `(T,F)` | `empty_prefix`: `Initial` fails only through the empty prefix. No prefix of one or more states extends to `y = TRUE`. Leads-to and the implication at state 0 both hold. |
+| Any | `vacuous_all`: `FALSE -+-> Sys` holds. `valid_iff`: `TRUE -+-> Sys` holds iff `Sys` does. |
+
+Controls cover `lowerFormula` on `Contract` and on the nested form, and
+`lowerGuarantee` on leads-to, implication, a conjunction and a plain formula.
+They also cover an action-level operand on either side and INSTANCE replay
+through both entry points. All 36 core, entry-point and fixture declarations
+pass a transitive axiom audit.
+[Lean fixture](../../tests/semantics/tla-temporal-source/Guarantees.lean) ·
+[Sources and controls](../../tests/semantics/tla-temporal-source/guarantees)
+
+Pinned SANY gives `-+->` level 3, with operand ceilings 3 and weights 0, the
+same signature as `~>`. It matches all 10 fixture levels. For an
+action-level operand on either side it reports "Action used where only
+temporal formula or state predicate allowed". It accepts the replayed host.
+Pinned TLC has no `-+->` evaluator: its predicate and ENABLED evaluators stop
+on it, and its liveness translation has no case for it. With
+`PROPERTY [](y = TRUE) -+-> [](x = TRUE)`, TLC stops with "TLC cannot handle
+the temporal formula" at the span of the guarantee. So there is no TLC
+agreement claim.
+[SANY level table](https://github.com/tlaplus/tlaplus/blob/bc1b506bdcad80bb518bf3776a9161c34ff0fc4c/tlatools/org.lamport.tlatools/src/tla2sany/semantic/BuiltInOperators.java#L112) ·
+[SANY operand check](https://github.com/tlaplus/tlaplus/blob/bc1b506bdcad80bb518bf3776a9161c34ff0fc4c/tlatools/org.lamport.tlatools/src/tla2sany/semantic/OpApplNode.java#L1074-L1087) ·
+[TLC evaluator](https://github.com/tlaplus/tlaplus/blob/bc1b506bdcad80bb518bf3776a9161c34ff0fc4c/tlatools/org.lamport.tlatools/src/tlc2/tool/impl/Tool.java#L2835-L2839) ·
+[TLC liveness](https://github.com/tlaplus/tlaplus/blob/bc1b506bdcad80bb518bf3776a9161c34ff0fc4c/tlatools/org.lamport.tlatools/src/tlc2/tool/liveness/Liveness.java#L548-L567)
+
+The same `check.py --sany --tlc` command runs these oracles.
 
 ## Intact LiveHourClock
 

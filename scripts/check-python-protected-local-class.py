@@ -205,8 +205,8 @@ def main():
         outer()
     '''
     cases = {
-        'unchanged_pin': (exact, 'protectedClassBaseProfile'),
-        'exact_helper_prefix': (first, 'protectedClassBaseProfile'),
+        'unchanged_pin': (exact, 'expressionProfile'),
+        'exact_helper_prefix': (first, 0),
         'unstarred_control_executes_assertion': (first.replace('class A(* t)', 'class A') + 'helper()\n', (1, 'ordinary')),
         'fixed_base_live_alias_and_fresh_result': (ok, 3),
         'capture_read_and_next_linked_child': (captures, 2),
@@ -233,8 +233,7 @@ def main():
             'assert A == 5\n                A = 9', 'raise'), (0, 'missing')),
         'noncallable_builder_reads_base_first': (fail.replace('A(object)', 'A(missing_base)').replace(
             'assert A == 5\n                A = 9', 'raise'), (0, 'noncallable')),
-        'starred_control_refused': (first.replace('* t', '*items', 1).replace('class A(* t)', 'class A(*items)'),
-                                    'protectedClassBaseProfile'),
+        'starred_control_links': (first.replace('* t', '*items', 1).replace('class A(* t)', 'class A(*items)'), 0),
         'multiple_native_bases_not_layout_error_in_lean': (first.replace('class A(* t)', 'class A(int, float)'),
                                                            'protectedClassBaseProfile'),
         'call_base_refused': (fail.replace('A(object)', 'A(factory())'), 'protectedClassBaseProfile'),

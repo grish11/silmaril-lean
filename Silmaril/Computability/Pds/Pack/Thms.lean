@@ -34,6 +34,22 @@ import Silmaril.Proofs.Computability.Pds.Pack
   rejects a malformed edge list within `4 * |bits| + 4`.
 * `pack4_run`, `pack4_encQuery`, `pack4_rawQuery`, `pack4_rawFrame`, `pack4_reject` — all three
   tranches composed, from raw bits.
+* `pack_full_run` — **the whole syntax**: whenever `rawQuery bs = some q`, one exact run from
+  the initial configuration on `bs` to the syntax-success label `ok`, with every region of the
+  prepared frame on its record stack (`recsAll q`), the input exhausted and echo, counters,
+  scratch and accumulator empty.
+  No validity premise, and none is checked: a syntactically complete but semantically invalid
+  query reaches `ok` too.
+* `pack_full_reject` — whenever `rawQuery bs = none` (odd or truncated bits, a malformed field,
+  trailing bits after a complete query) the packer halts in `reject` within `4 * |bits| + 7`.
+* `assemble_run`, `pack_assemble` — **physical assembly**: from syntax success, every region
+  moved onto one frame stack in `frameOf`'s order with its marks, to the handoff label `hand`
+  with `Store.queryFrame` on the frame stack and every other stack empty; from raw bits in
+  `fullCost q + asmCost (recsAll q)` transitions, at most `5 * |bits| + 24`, with a frame of at
+  most `(|bits| + 12) / 2` symbols (`pack_assemble_le`).
+* `pack_full_rawFrame` — under `rawFrame`'s own validity premise, the frame it packs is
+  `frameOf (recsAll q) trailer`: exactly the regions the machine wrote, in `queryFrame`'s
+  layout.
 
 The grammar's runs come from #7500's field theorems for `gHalt` and `gStay`, carried to the
 packer by the wiring's `runs_running` and `runs_halted`.
@@ -394,6 +410,135 @@ theorem pack4_reject {bs : List Bool} (h : specHead4 bs = none) :
         RunsTo packProgram j (pcfg .start packEntry bs [] noCtr noRec)
           (phlt .reject bs' o' cs' E') :=
   Proofs.Computability.Pds.Pack.pack4_reject h
+
+/-! ## Finals, queried state, stack word: the whole syntax -/
+
+/-- **The last tranche**, from the final-state field's entry: the final-state records, the
+queried state's record and the stack word written, the complete-input check passed. -/
+theorem tail_run {bs : List Bool} {fs : List (Nat ⊕ Nat)} {x : Nat ⊕ Nat} {w : List Nat}
+    (h : specTail bs = some ((fs, (x, w)), [])) (E : Dst → List WSym) :
+    RunsTo packProgram (tailCost fs x w) (pcfg .start (.q (.lst .final .l1)) bs [] noCtr E)
+      (pcfg .start .ok [] [] noCtr
+        (Function.update (Function.update (Function.update E .fin (stateStore fs ++ E .fin))
+          .root (stateStore [x] ++ E .root)) .word (wordSyms w ++ E .word))) :=
+  Proofs.Computability.Pds.Pack.tail_run h E
+
+/-- **The last tranche rejects** an unreadable final-state list, queried state or stack word,
+and bits left over after the word, within `3 * |bits| + 4`. -/
+theorem tail_reject {bs : List Bool} (h : ∀ t, specTail bs ≠ some (t, []))
+    (E : Dst → List WSym) :
+    ∃ (j : Nat) (bs' o' : List Bool) (cs' : Ctr → List Unit) (E' : Dst → List WSym),
+      j ≤ 3 * bs.length + 4 ∧
+        RunsTo packProgram j (pcfg .start (.q (.lst .final .l1)) bs [] noCtr E)
+          (phlt .reject bs' o' cs' E') :=
+  Proofs.Computability.Pds.Pack.tail_reject h E
+
+/-- **A complete read is a string `rawQuery` accepts**, and denotes the query it returns. -/
+theorem specAll_rawQuery {bs : List Bool} {t} (h : specAll bs = some (t, [])) :
+    rawQuery bs = some (queryOf t) :=
+  Proofs.Computability.Pds.Pack.specAll_rawQuery h
+
+/-- **From raw bits to syntax success.** Whenever `rawQuery bs = some q`: exactly `fullCost q`
+transitions from the packer's initial configuration on `bs` to the label `ok`, with every region
+of the prepared frame on its record stack, the input exhausted, and echo, counters, scratch and
+accumulator empty. There is no validity premise: validity is a later phase. -/
+theorem pack_full_run {bs : List Bool} {q : Query} (h : rawQuery bs = some q) :
+    RunsTo packProgram (fullCost q) (pcfg .start packEntry bs [] noCtr noRec)
+      (pcfg .start .ok [] [] noCtr (recsAll q)) :=
+  Proofs.Computability.Pds.Pack.pack_full_run h
+
+/-- From `Turing.initList`, the bundled machine's own start. -/
+theorem packer_full_run {bs : List Bool} {q : Query} (h : rawQuery bs = some q) :
+    RunsTo packProgram (fullCost q) (Turing.initList packer bs)
+      (pcfg .start .ok [] [] noCtr (recsAll q)) := by
+  rw [packer_initList]; exact pack_full_run h
+
+/-- **Bounded rejection on arbitrary bits.** Whenever `rawQuery bs = none` — odd or truncated
+bits, a malformed field, a missing field, or bits left over after a complete query — the packer
+halts in `reject` within `4 * |bits| + 7` transitions. -/
+theorem pack_full_reject {bs : List Bool} (h : rawQuery bs = none) :
+    ∃ (j : Nat) (bs' o' : List Bool) (cs' : Ctr → List Unit) (E' : Dst → List WSym),
+      j ≤ 4 * bs.length + 7 ∧
+        RunsTo packProgram j (pcfg .start packEntry bs [] noCtr noRec)
+          (phlt .reject bs' o' cs' E') :=
+  Proofs.Computability.Pds.Pack.pack_full_reject h
+
+/-- **Against #7936's frame, under its validity premise**: when `rawFrame` packs a frame, the
+machine reaches syntax success and that frame is `frameOf` the regions it wrote. Without the
+premise the machine still reaches `ok`; `rawFrame` does not produce a frame. -/
+theorem pack_full_rawFrame {bs : List Bool} {trailer frame : List WSym}
+    (h : rawFrame bs trailer = some frame) :
+    ∃ q : Query, rawQuery bs = some q ∧ valid q = true ∧
+      RunsTo packProgram (fullCost q) (pcfg .start packEntry bs [] noCtr noRec)
+        (pcfg .start .ok [] [] noCtr (recsAll q)) ∧
+      frame = frameOf (recsAll q) trailer :=
+  Proofs.Computability.Pds.Pack.pack_full_rawFrame h
+
+/-- `frameOf` of the packer's regions **is** `Store.queryFrame` of the query. -/
+theorem frameOf_recsAll (q : Query) (trailer : List WSym) :
+    frameOf (recsAll q) trailer = queryFrame q.states q.system q.automaton q.letters
+      q.queryState q.stack trailer := rfl
+
+/-! ## Physical assembly -/
+
+/-- **One region onto the frame**: to scratch reversed, then back reversed onto the frame, so
+its order survives. -/
+theorem move_run (R : Dst → List WSym) (F : List WSym) (m : Dst → Bool) (d : Dst)
+    (hr : regionD d = true) (hm : m d = false) (hp : ∀ x ∈ R d, Plain x) :
+    RunsTo packProgram (2 * (R d).length + 1) (pcfg .start (.a1 d) [] [] noCtr (asmState R F m))
+      (pcfg .start (.a2 d) [] [] noCtr (asmState R (R d ++ F) (Function.update m d true))) :=
+  Proofs.Computability.Pds.Pack.move_run R F m d hr hm hp
+
+/-- **The assembly, for any regions of plain symbols**: from syntax success to the handoff,
+with `frameOf R F` on the frame stack. -/
+theorem asm_run (R : Dst → List WSym) (hp : ∀ d, regionD d = true → ∀ x ∈ R d, Plain x)
+    (F : List WSym) :
+    RunsTo packProgram (asmCost R) (pcfg .start .ok [] [] noCtr (asmState R F (fun _ => false)))
+      (pcfg .start .hand [] [] noCtr (asmState R (frameOf R F) (fun _ => true))) :=
+  Proofs.Computability.Pds.Pack.asm_run R hp F
+
+/-- **The assembly of a query's regions**, any trailer already on the frame stack: the handoff,
+with `Store.queryFrame` on the frame stack and every other stack empty. -/
+theorem assemble_run (q : Query) (trailer : List WSym) :
+    RunsTo packProgram (asmCost (recsAll q))
+      (pcfg .start .ok [] [] noCtr (Function.update (recsAll q) .frame trailer))
+      (pcfg .start .hand [] [] noCtr (handE (queryFrame q.states q.system q.automaton q.letters
+        q.queryState q.stack trailer))) :=
+  Proofs.Computability.Pds.Pack.assemble_run q trailer
+
+/-- **From raw bits to the assembled frame.** Whenever `rawQuery bs = some q`: one exact run from
+the initial configuration on `bs` to the handoff, `Store.queryFrame` of the query on the frame
+stack and every other stack — input, echo, counters, scratch, accumulator, every record stack —
+empty. No validity premise: validity is not checked here. -/
+theorem pack_assemble {bs : List Bool} {q : Query} (h : rawQuery bs = some q) :
+    RunsTo packProgram (fullCost q + asmCost (recsAll q))
+      (pcfg .start packEntry bs [] noCtr noRec)
+      (pcfg .start .hand [] [] noCtr (handE (queryFrame q.states q.system q.automaton q.letters
+        q.queryState q.stack []))) :=
+  Proofs.Computability.Pds.Pack.pack_assemble h
+
+/-- From `Turing.initList`, the bundled machine's own start. -/
+theorem packer_assemble {bs : List Bool} {q : Query} (h : rawQuery bs = some q) :
+    RunsTo packProgram (fullCost q + asmCost (recsAll q)) (Turing.initList packer bs)
+      (pcfg .start .hand [] [] noCtr (handE (queryFrame q.states q.system q.automaton q.letters
+        q.queryState q.stack []))) := by
+  rw [packer_initList]; exact pack_assemble h
+
+/-- **The handoff halts in `accept`**, the frame in place. -/
+theorem pack_assemble_accept {bs : List Bool} {q : Query} (h : rawQuery bs = some q) :
+    RunsTo packProgram (fullCost q + asmCost (recsAll q) + 1)
+      (pcfg .start packEntry bs [] noCtr noRec)
+      (phlt .accept [] [] noCtr (handE (queryFrame q.states q.system q.automaton q.letters
+        q.queryState q.stack []))) :=
+  Proofs.Computability.Pds.Pack.pack_assemble_accept h
+
+/-- **Uniformly linear in the raw input**: at most `5 * |bits| + 24` transitions to the
+handoff, and a frame of at most `(|bits| + 12) / 2` symbols. -/
+theorem pack_assemble_le {bs : List Bool} {q : Query} (h : rawQuery bs = some q) :
+    fullCost q + asmCost (recsAll q) ≤ 5 * bs.length + 24 ∧
+      2 * (queryFrame q.states q.system q.automaton q.letters q.queryState q.stack []).length
+        ≤ bs.length + 12 :=
+  Proofs.Computability.Pds.Pack.pack_assemble_le h
 
 end Silmaril.Computability.Pds.Pack
 

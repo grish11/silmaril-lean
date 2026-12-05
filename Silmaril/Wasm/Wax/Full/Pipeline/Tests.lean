@@ -58,6 +58,26 @@ def cdOpts : Options := { features := [(.customDescriptors, true)] }
     | .error _ => false
   | .error _ => false
 
+-- Repeated parameter names (`check_unique_param_names`) on every declaration path, each
+-- checked against `wax` v0.3.0 (`-f wasm`): the reference rejects all six with "Several
+-- parameters have the same name", at the repeated name (the byte offsets below are its
+-- `line:col` positions), and accepts the controls with identical core sections.
+def dupAt (src : String) (msg : String) : Bool :=
+  match compile {} src.toUTF8 with
+  | .error (.typing m) => m == msg
+  | _ => false
+#guard dupAt "fn f(x: i32, x: i32) -> i32 { x; }\n" "13-14: Several parameters have the same name 'x'."
+#guard dupAt "tag t(a: i32, a: i32);\n" "14-15: Several parameters have the same name 'a'."
+#guard dupAt "import \"env\" fn g(a: i32, a: i32);\n" "26-27: Several parameters have the same name 'a'."
+#guard dupAt "import \"env\" { fn g(a: i32, a: i64); fn h(b: i32); }\n"
+  "28-29: Several parameters have the same name 'a'."
+#guard dupAt "import \"env\" { tag e(a: i32, a: i32); }\n" "29-30: Several parameters have the same name 'a'."
+#guard dupAt "type ft = fn(a: i32, a: i32) -> i32;\n" "21-22: Several parameters have the same name 'a'."
+-- Controls: distinct names on every path, and unnamed parameters, are accepted.
+#guard (compile {} ("tag t(a: i32, b: i32);\nimport \"env\" { fn g(a: i32, b: i32); }\n" ++
+  "type ft = fn(a: i32, b: i32) -> i32;\nfn f(a: i32, b: i32) -> i32 { a; }\n").toUTF8).toOption.isSome
+#guard (compile {} "type ft = fn(i32, i32) -> i32;\ntag t(i32, i32);\n".toUTF8).toOption.isSome
+
 -- A syntax error is reported by the front end.
 #guard match compile {} "fn f( {".toUTF8 with
   | .error (.parse _) => true

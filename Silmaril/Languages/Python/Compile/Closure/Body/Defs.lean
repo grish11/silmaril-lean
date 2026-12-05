@@ -683,18 +683,22 @@ def classPlan? (parent child : Scope) (allowGlobals : Bool) (name : Name)
 
 def fixedClassHeader : List Source.Expr → Bool
   | [] => true
-  | [.name name] => name != "__debug__"
+  | [.name name] | [.starred (.name name)] => name != "__debug__"
   | _ => false
 
 def fixedClassPlan? (parent child : Scope) (allowGlobals : Bool) (name : Name)
     (bases : List Source.Expr) (body : List Source.Stmt) :
     Option (Class.FixedPlan (frameLayout parent) (Expr (frameLayout parent))) := do
-  if !fixedClassHeader bases || body.length > 32 then none else
-    let plan ← classPlan? parent child allowGlobals name bases body
-    match plan.bases with
-    | [] => some ⟨name, none, plan.assignments⟩
-    | [.single base] => some ⟨name, some base, plan.assignments⟩
-    | _ => none
+  if !fixedClassHeader bases || body.length > 32 || child.context.kind != .class_ || Class.reserved name then none else
+    let read operand expand := (lowerExprWith parent allowGlobals (.name operand)).toOption.map fun checked =>
+      (some checked.val, expand)
+    let (base, expand) ← match bases with
+      | [] => some (none, false)
+      | [.name operand] => read operand false
+      | [.starred (.name operand)] => read operand true
+      | _ => none
+    let assignments ← classAssignments? parent child body
+    return ⟨name, base, assignments, expand⟩
 
 structure ClassMethodSource (source : List Source.Stmt) where
   before : List Source.Stmt
