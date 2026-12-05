@@ -613,8 +613,13 @@ The full compiler does the same for module-level and statement-level conditional
   condition is upstream's error.
 - **Lowering.** `Lower.lowerModule` lowers a `#[if]` field to `Text.ModuleField.moduleIf`
   with each branch lowered in turn (`Lower.lowerFields`). The module-wide environment is
-  the union of the branches' declarations, so a name declared differently in two places
-  is reported (`consistentDecls`). As upstream does for such modules, no declarative
+  the union of the branches' declarations, with each branch lowered in its own scope
+  (`branchScope`, its declarations first). The code after a conditional sees the
+  then-branch's first, as upstream's primary run does. The stitched output is then
+  validated in every configuration (`Pipeline.checkStitched`: its `(@if …)` resolved,
+  then `Resolve.module_` and `Validate.checkModule`), as upstream validates its stitched
+  output. So code outside the branches that depends on a declaration the branches make
+  differently is rejected where upstream rejects it. As upstream does for such modules, no declarative
   element segment is emitted, and imports are not reordered: an import after a
   definition is reported.
 - **Printing.** `Pipeline.compileWat .wax` prints `(@if …)` through #7744's renderer.
@@ -686,7 +691,6 @@ These forms are reported as unsupported, never approximated:
   at 4096 runs and warns);
 - a statement-level `#[if]` whose branches leave different numbers of values, or a
   value-leaving branch without `#[else]`;
-- a name declared differently in two branches;
 - types, imports, segments or module annotations inside a branch;
 - an import after a definition;
 - a module whose combined conditional lowering fails after each configuration

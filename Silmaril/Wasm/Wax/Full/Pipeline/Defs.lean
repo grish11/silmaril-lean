@@ -247,13 +247,15 @@ partial def bodyConds (m : Module Loc) : List (Cond × Bool) :=
 /-- Every condition a module leaves open: module-level and statement-level. -/
 def openConds (m : Module Loc) : List Cond := moduleConds m ++ (bodyConds m).map (·.1)
 
-/-- Type-check every configuration of `m`'s open conditionals. A `let` directly inside
-a surviving statement-level branch is rejected first, as upstream rejects it. -/
-def checkConfigurations (o : Options) (m : Module Loc) : Except Error Unit := do
+/-- Type-check every configuration of `m`'s open conditionals, returning the variables and
+the configurations. A `let` directly inside a surviving statement-level branch is
+rejected first, as upstream rejects it. -/
+def checkConfigurations (o : Options) (m : Module Loc) :
+    Except Error (Conditions.Vars × List Conditions.Config) := do
   if (bodyConds m).any (·.2) then
     throw (.typing "A let binding is not allowed inside a conditional annotation; declare the local before the conditional.")
   let conds := openConds m
-  if conds.isEmpty then return
+  if conds.isEmpty then return ([], [])
   let vars ← (conds.foldlM Conditions.scan []).mapError .typing
   let configs ← match Conditions.configurations vars with
     | .ok cs => pure cs
@@ -266,6 +268,83 @@ def checkConfigurations (o : Options) (m : Module Loc) : Except Error Unit := do
     if seen.contains mc then continue
     seen := mc :: seen
     discard <| (Lower.lowerModule mc (moduleOptions o)).mapError classify
+  return (vars, configs)
+
+/-! ## The stitched output, validated per configuration
+
+Upstream lowers a module with open conditionals once: each branch from the run that owns
+it, the code outside the branches from the primary run (`Cond_plan`). It then validates
+that stitched output in every configuration, so code outside the branches that depends
+on a declaration the branches make differently is rejected (`fn f() { let x = h(); }`
+with `h` returning `i64` in one branch and `i32` in the other: "Type mismatch …,
+reachable when not $p"). Here the combined lowering plays the stitched output's part,
+and each configuration's text (its `(@if …)` resolved, `specializeText`) is resolved and
+validated (`Validate.checkModule`, T5). -/
+
+/-- A text condition as a source condition, to evaluate it in a configuration. -/
+partial def ofTextCond : Text.Cond → Cond
+  | .var n => .var ⟨n, ⟨0, 0⟩⟩
+  | .string b => .string ⟨b, ⟨0, 0⟩⟩
+  | .version a b c => .version a b c
+  | .and cs => .and (cs.map ofTextCond)
+  | .or cs => .or (cs.map ofTextCond)
+  | .not c => .not (ofTextCond c)
+  | .cmp op a b =>
+    .cmp (match op with | .eq => .eq | .ne => .ne | .lt => .lt | .gt => .gt | .le => .le | .ge => .ge)
+      (ofTextCond a) (ofTextCond b)
+
+/-- A text module with every `(@if …)` resolved by `decide`, its branch spliced in. -/
+partial def specializeText (decide : Text.Cond → Bool) (m : Text.Module) : Text.Module :=
+  { m with fields := fields m.fields }
+where
+  instrs (is : List TInstr) : List TInstr := is.flatMap instr
+  instr : TInstr → List TInstr
+    | .ifAnnotation c t e => if decide c then instrs t else instrs (e.getD [])
+    | .block l t b => [.block l t (instrs b)]
+    | .loop l t b => [.loop l t (instrs b)]
+    | .if l t a b => [.if l t (instrs a) (instrs b)]
+    | .tryTable l t cs b => [.tryTable l t cs (instrs b)]
+    | .try l t b cs ca => [.try l t (instrs b) (cs.map fun (x, b) => (x, instrs b)) (ca.map instrs)]
+    | .hinted h i => (instr i).map (.hinted h)
+    | i => [i]
+  fields (fs : List Text.ModuleField) : List Text.ModuleField :=
+    fs.flatMap fun
+      | .moduleIf c t e => if decide c then fields t else fields (e.getD [])
+      | .func id ty ls b ex p => [.func id ty ls (instrs b) ex p]
+      | f => [f]
+
+/-- Validate the stitched output `t` in every configuration. A configuration where it
+does not resolve or validate is a rejection, as upstream's per-configuration
+validation; a payload the validator does not cover is unsupported. -/
+def checkStitched (o : Options) (m : Module Loc) (vars : Conditions.Vars)
+    (configs : List Conditions.Config) (t : Text.Module) : Except Error Unit := do
+  let cd := Lower.customDescriptorsOn m (moduleOptions o)
+  for ρ in configs do
+    let tm := specializeText (fun c => Conditions.eval vars ρ (ofTextCond c)) t
+    let out ← (Resolve.module_ (resolveOptions o) tm).mapError fun e =>
+      .typing s!"in a configuration of the conditionals: {e}"
+    match Validate.checkModule out.payload cd with
+    | .ok => pure ()
+    | .invalid msg => throw (.typing s!"in a configuration of the conditionals: {msg}")
+    | .outOfScope msg => throw (.unsupported "T5" s!"not validated: {msg}")
+
+/-- A module with open conditionals: every configuration type-checked, the combined
+lowering, and that output validated in every configuration. -/
+def lowerConditional (o : Options) (m : Module Loc) : Except Error Text.Module := do
+  let (vars, configs) ← checkConfigurations o m
+  -- Every configuration is well typed, but the combined lowering elaborates all
+  -- branches over the union of their declarations. Its failure proves nothing about
+  -- where the fault is: the observed case is a branch contradictory guards make
+  -- unreachable (`#[if(a)] { #[if(not(a))] { … } }`), but the union context could also
+  -- lose a guard-dependent binding or type. So it is never a verdict here.
+  let t ← match Lower.lowerModule m (moduleOptions o) with
+    | .ok t => pure t
+    | .error msg => match conditionalInBinary (classify msg) with
+      | .typing msg => throw (.unsupported "module"
+          s!"combined conditional lowering failed after each configuration type-checked: {msg} (module lane)")
+      | e => throw e
+  checkStitched o m vars configs t
+  return t
 
 /-- **Wax bytes → WebAssembly binary.** -/
 def compile (o : Options) (src : ByteArray) : Except Error ByteArray := do
@@ -273,10 +352,10 @@ def compile (o : Options) (src : ByteArray) : Except Error ByteArray := do
     | .parse e => .parse e
     | .specialize s => .specialize s
   unless (openConds m).isEmpty do
-    -- Upstream types every configuration, then refuses to emit a module that still has
-    -- conditionals (`Conditional_in_binary`): a configuration's type error comes
-    -- first, and the refusal holds whatever the exploration covers.
-    match checkConfigurations o m with
+    -- Upstream types and validates every configuration, then refuses to emit a module
+    -- that still has conditionals (`Conditional_in_binary`): an error in a
+    -- configuration comes first, and the refusal holds whatever the exploration covers.
+    match lowerConditional o m with
     | .error e@(.typing _) => throw e
     | _ => throw (.resolve "Conditional annotations cannot be emitted to the WebAssembly binary format.")
   let out ← toOutput o m
@@ -290,22 +369,12 @@ def compileWat (o : Options) (mode : Wat.Mode) (src : ByteArray) : Except Error 
     | .specialize s => .specialize s
   if (openConds m).isEmpty then return ← toWat o mode m
   if mode == .plain then
-    -- As in binary, upstream types every configuration before refusing: a
-    -- configuration's type error comes first.
-    match checkConfigurations o m with
+    -- As in binary, an error in a configuration comes before the refusal.
+    match lowerConditional o m with
     | .error e@(.typing _) => throw e
     | _ => throw (.resolve "A conditional annotation cannot be desugared to plain WebAssembly text.")
-  checkConfigurations o m
-  -- Every configuration is well typed, but the combined lowering elaborates all
-  -- branches over the union of their declarations. Its failure proves nothing about
-  -- where the fault is: the observed case is a branch contradictory guards make
-  -- unreachable (`#[if(a)] { #[if(not(a))] { … } }`), but the union context could also
-  -- lose a guard-dependent binding or type. So it is never a verdict here.
-  match toWat o mode m with
-  | .error (.typing msg) =>
-    throw (.unsupported "module"
-      s!"combined conditional lowering failed after each configuration type-checked: {msg} (module lane)")
-  | r => r
+  let t ← lowerConditional o m
+  (Wat.renderModule mode t).mapError .encode
 
 /-- A decompiler's module: erase the width expectations, then compile. -/
 def compileDecomp (o : Options) (m : Module DecompInfo) : Except Error ByteArray := do
