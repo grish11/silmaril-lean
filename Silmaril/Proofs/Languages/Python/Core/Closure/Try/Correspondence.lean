@@ -128,4 +128,19 @@ theorem afterCall_project
   | ok => exact run_project eval reads heaps write env plan
   | error pending => exact settle_project eval reads heaps write ⟨env, .error (.defined pending)⟩ plan
 
+theorem afterStore_project
+    (eval : ∀ env input, mapReached project (left.eval env input) = right.eval (project env) input)
+    (reads : ∀ env, left.readName env = right.readName (project env))
+    (heaps : ∀ env, left.heap env = right.heap (project env))
+    (write : ∀ env slot value, (left.write env slot value).map project = right.write (project env) slot value)
+    (slot : Slot layout) (plan : Plan layout operand read) (result : EStateM.Result Failure first Value) :
+    (afterStore left slot plan result).map project = afterStore right slot plan (mapReached project result) := by
+  cases result with
+  | error failure reached => exact settle_project eval reads heaps write ⟨reached, .error failure⟩ plan
+  | ok value reached =>
+    simp only [afterStore, mapReached, ← write]
+    cases left.write reached slot value with
+    | ok bound => exact run_project eval reads heaps write bound plan
+    | error failure => exact settle_project eval reads heaps write ⟨reached, .error failure⟩ plan
+
 end Silmaril.Proofs.Languages.Python.Core.Closure.Try

@@ -947,4 +947,42 @@ example (fuel : Nat) (before : HeapTable) (allocated : LinkedClass) (field : Str
     | _, _ => false
   | _ => false
 
+private abbrev protectedLocalLayout : Layout := ⟨1, 0, 0⟩
+
+private def protectedLocalStart (base : Option (Closure.Executor.Operand protectedLocalLayout))
+    (catches : Bool) : State :=
+  let before : Frame protectedLocalLayout := ⟨fun _ => some (.int 5), Fin.elim0, Fin.elim0⟩
+  let handlers := if catches then [⟨none, [.assert (.read (.local 0))]⟩] else []
+  .running ⟨HeapTable.empty, before⟩
+    (.tryClass 0 ⟨"Kid", base, [("x", .literal (.int 7))]⟩ ⟨[], handlers, []⟩ (.ret (.read (.local 0)))) []
+
+private def protectedLocalGlobals : Closure.Executor.GlobalLookup :=
+  fun name => if name == "__name__" then some (.text (Core.Text.ofString "local_class")) else none
+
+example (base : Option (Closure.Executor.Operand protectedLocalLayout)) (catches : Bool) (fuel : Nat) :
+    let source := protectedLocalStart base catches
+    let reached := runPrefixWith ∅ protectedLocalGlobals .stock fuel source
+    (reached.1, reached.2.project) =
+      Silmaril.Languages.Python.Core.Closure.Executor.runPrefixWith
+        ((∅ : CodeRows).project) protectedLocalGlobals .stock fuel source.project :=
+  runPrefixWith_project (∅ : CodeRows) protectedLocalGlobals .stock fuel (protectedLocalStart base catches)
+
+#guard match runPrefixWith ∅ protectedLocalGlobals .stock 8 (protectedLocalStart none true) with
+  | (_, .finished reached (.ok (.linkedClass value))) =>
+    reached.next == 1 && value.identity.address == 0 && Class.ownedField value "x" == some (.int 7)
+  | _ => false
+
+#guard match runPrefixWith ∅ protectedLocalGlobals .stock 8 (protectedLocalStart (some (.readGlobal "missing")) true) with
+  | (_, .finished reached (.ok (.int 5))) => reached.next == 0
+  | _ => false
+
+#guard match runPrefixWith ∅ protectedLocalGlobals .stock 1 (protectedLocalStart (some (.readGlobal "missing")) false) with
+  | ([], .delivering reached [] (.error (.nameError "missing"))) => reached.next == 0
+  | _ => false
+
+#guard match runPrefixWith ∅ protectedLocalGlobals .stock 8
+    (protectedLocalStart (some (.literal (.stockBuiltin .int))) true) with
+  | ([.fault .unsupportedClass], .faulted reached [] .unsupportedClass) => reached.next == 0
+  | _ => false
+
 end Silmaril.Languages.Python.Core.Closure.Finite.Executor

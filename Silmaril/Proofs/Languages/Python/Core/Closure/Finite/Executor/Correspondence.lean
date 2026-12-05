@@ -20,7 +20,7 @@ open Silmaril.Languages.Python.Core.Closure.Executor
   (Continuation Event GlobalLookup MetadataFailure MetadataField Stack Operand NameRead PreparedArgument Preparation LocalModuleRead loadedLocalModule? coldLoad
     evalCallIn evalCallWith evalPreparedCall evalPreparedWith prepareArguments prepareCall invokePrepared withHeap readHeap
     callLinkedClass prepareLinkedClass initializerCaller prepareIntNew intNewCaller finishIntNew
-    evalClassPartWith expandClassStar evalClassWith afterClass
+    evalClassPartWith expandClassStar evalClassWith afterClass evalFixedClassWith afterFixedClass
     evalMutationWith commitMutationWith afterMutation applyHeapUpdateWith dictionaryWith readDictionaryWith
     preparedClassBodyInputs finishPreparedClassBody evalPreparedClassBody
     linkedHasattrOperands? linkedHasattrWith applyIteratorAction invokeImmediate invokeStockExec invokeStockExecWith stockExecTarget
@@ -908,6 +908,27 @@ private theorem evalClassWith_project {layout : Layout} (globals : GlobalLookup)
           | ok definition => simp [allocate_project]
         | _ => rfl
 
+private theorem evalFixedClassWith_project {layout : Layout} (globals : GlobalLookup) (builder : Class.Builder)
+    (frame : Frame layout) (plan : Class.FixedPlan layout (Operand layout)) (heap : HeapTable) :
+    Try.mapReached HeapTable.project (evalFixedClassWith preparation globals builder frame plan heap) =
+      evalFixedClassWith Preparation.ordinary globals builder frame plan heap.project := by
+  simp only [evalFixedClassWith, ← prepareArguments_project (evalWith_project globals frame)]
+  split
+  · rfl
+  · cases prepareArguments (Operand.evalWith preparation globals frame) plan.base.toList heap with
+    | error => rfl
+    | ok bases reached =>
+      cases builder with
+      | stock =>
+        have projection : preparation.project reached = reached.project := rfl
+        have ordinaryProjection : Preparation.ordinary.project reached.project = reached.project := rfl
+        simp only [Try.mapReached, projection, ordinaryProjection]
+        cases Class.build (reached.project.lookupGlobal globals) reached.project frame plan.name
+            bases.head? plan.assignments with
+        | error => rfl
+        | ok definition => simp [allocate_project]
+      | _ => rfl
+
 private theorem evalCallWith_project {layout : Layout} (globals : GlobalLookup) (frame : Frame layout)
     (callee : Operand layout) (arguments : List (Operand layout)) (heap : HeapTable) :
     Try.mapReached HeapTable.project (evalCallWith preparation globals frame callee arguments heap) =
@@ -1117,6 +1138,13 @@ theorem advanceWith_project (rows : CodeRows) (globals : GlobalLookup) (builder 
         (right := coreTryOperations globals)
         (try_eval_project globals) (fun _ => rfl) (fun _ => rfl) Snapshot.write_project]
       rfl
+    | tryClass destination classPlan plan next =>
+      simp only [advanceWith, coreAdvanceWith, afterFixedClass, State.project, Option.map_some]
+      rw [afterTry_project, Try.afterStore_project (left := tryOperations globals)
+        (right := coreTryOperations globals)
+        (try_eval_project globals) (fun _ => rfl) (fun _ => rfl) Snapshot.write_project]
+      rw [← evalFixedClassWith_project]
+      cases evalFixedClassWith preparation globals builder environment.frame classPlan environment.heap <;> rfl
     | tryCall callee plan next =>
       exact congrArg some (invoke_project rows globals environment callee [] none
         (Silmaril.Languages.Python.Core.Closure.Executor.protectedCaller environment.frame plan next :: stack))

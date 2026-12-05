@@ -1507,11 +1507,35 @@ this slice; it adds no Seeded call adapter.
 
 `python3.13 -IB scripts/check-python-rest-positional.py <corpus> <output>`
 compares the binder, tuple identity, and refusal controls with CPython
-3.13.5. Unchanged `testclasses5.py` now passes the formal check and stops
-in the line-3 class statement inside the helper's `try`, before its body
-can be linked. Local class construction inside that protected suite,
-starred class bases, and packing the live `int` and `float` class objects
-into a tuple are separate, unsupported operations.
+3.13.5. Starred class bases and packing class objects into a collector
+are distinct operations; neither is provided by positional collection.
+
+### Fixed-base local class in a function `try`
+
+A class may lead a checked function `try` suite with at least one handler
+and no `finally`. The destination is an ordinary function local, not an
+owned cell, a nonlocal or a global. The plain class has zero or one
+unexpanded named base and a method-free body of up to 32 `pass` or
+checked scalar/name-read assignment statements. Its body runs in a fresh
+namespace through the single-base builder. Methods, decorators,
+keywords, additional or computed bases, general class body effects and
+native layout selection are outside this profile.
+
+The builder is looked up before the base; a present noncallable builder
+is rejected only after the base read. A successful build writes the
+local and then executes the protected suffix. Failure leaves any old
+local binding intact, does not run the suffix or `else`, and passes the
+actual defined error to the existing same-frame filter logic. Handler
+and else errors are not matched again by the same `try`. A profile fault
+bypasses all handlers, preserving the reached heap. Finite projection
+covers class allocation, the local write, and delivery or fault.
+
+`python3.13 -IB scripts/check-python-protected-local-class.py <corpus> <output>`
+compares both runners with CPython 3.13.5. The unchanged `testclasses5.py`
+and exact five-line helper prefix reject at `class A(* t)` on line 3
+(`protectedClassBaseProfile`). No part of that class header is skipped;
+starred expansion, class-valued collector elements and native layout
+conflicts are not admitted by this slice.
 
 ### Module class statements
 
