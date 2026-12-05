@@ -180,4 +180,10 @@ structure LowerLane where
   /-- Lower an owned instruction, or decline with `none` without changing state. -/
   run : LowerHooks → TypedInstr → LowerM (Option (List TInstr))
 
+/-- A lane written against the `lower? typing recur i` signature. -/
+def LowerLane.ofRecur (name : String)
+    (f : Typing → (TypedInstr → LowerM (List TInstr)) → TypedInstr → LowerM (Option (List TInstr))) :
+    LowerLane :=
+  ⟨name, fun h i => do f (← read) h.lowerInstr i⟩
+
 end Silmaril.Wasm.Wax.Full.Lower

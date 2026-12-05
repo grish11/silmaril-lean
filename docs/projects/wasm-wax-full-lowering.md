@@ -234,18 +234,78 @@ To implement a lane:
 
 | Lane | Status | Owner | Upstream |
 | --- | --- | --- | --- |
-| numeric | done: operators, literals, conversions, ascriptions, method intrinsics | integrator (core) | `type_arith`, `type_cast` (numeric part), `type_*_intrinsic_call` |
+| numeric, including the scalar methods (`Elab.Methods`, `Lower.Methods`) | done | integrator | `type_arith`, `type_cast` (numeric part), `type_*_intrinsic_call` |
 | locals | done, except stack holes `_` | integrator (core) | `type_variable_access`, `type_let` |
 | holes and block parameters | in progress | integrator: changes the shared stack model | hole handling in `instruction`, `type_block_construct` |
-| control | done: `do`, `loop`, `if`, `while`, `br`, `br_if` without values, `return`, `unreachable`, `?:` | integrator (`Elab.Control`, `Lower.Control`) | `type_block_construct`, `type_branch` |
-| control-ext: `br_table`, `dispatch`, `match` | open, can be claimed | — | `type_branch`, `lower_dispatch`, `lower_match` |
-| calls | done for direct and tail calls (`Elab.Calls`, `Lower.Calls`) | integrator | call paths |
-| gc: references, `call_ref`, `ref.func`, struct/array, casts and tests, `null`, reference `==`, subtyping and joins | open, can be claimed | — | `type_aggregate_access`, `type_cast` (references), `val_lub` |
-| memory and atomics: memory/table methods, loads and stores, atomics | open, can be claimed | — | `type_mem_method_call`, `type_atomic_method_call`, `type_*_mgmt_call` |
-| SIMD: `v128` methods and `v128::…` | open, can be claimed | — | `type_simd_*`, `simd.ml` |
-| handlers: exceptions, stack switching | open, can be claimed | — | `type_exception`, `type_stack_switching` |
-| path intrinsics: `i64::add128` and the other wide-arithmetic paths, `atomic::fence` | open, can be claimed | — | `Path` cases |
+| control | done: `do`, `loop`, `if`, `while`, `br`, `br_if` without values, `return`, `unreachable`, `?:`. Next: `br_table`, `dispatch`, `match` | integrator (`Elab.Control`, `Lower.Control`) | `type_block_construct`, `type_branch` |
+| calls: direct, tail, indirect and `call_ref` calls, struct-field calls, `i64::` paths, call hints | #7746 (2859b737). The interim `DirectCall` lane stands in until it is wired. | calls worker | call paths, `type_indirect_call` |
+| gc: references, `ref.func`, structs and arrays, array methods, casts and tests, `null`, reference `==`, **`br_on_null`, `br_on_non_null`, `br_on_cast*`, `br_on_cast_desc_eq*`**, subtyping and joins (`RefOps`) | #7749 (d5685e87) | gc worker | `type_aggregate_access`, `type_cast`, `join_value_types` |
+| memory: memory and table methods, loads and stores, atomics, SIMD memory accesses, `atomic::fence` | #7748 (1e11e4e7) | memory worker | `type_mem_method_call`, `type_atomic_method_call`, `type_*_mgmt_call` |
+| SIMD values: vector-op methods, `v128::…` | #7783 | memory worker | `type_simd_*`, `simd.ml` |
+| handlers: exceptions, stack switching, `k::new`/`k::bind` | #7747 (a97b0e07) | handlers worker | `type_exception`, `type_stack_switching` |
 | module fields: data and element segments, tables, conditional fields, the declarative segment for `ref.func` | in progress | integrator | `module_` |
+
+**Ownership of shared shapes**
+- **`br_on_*` belong to the gc lane.** They are reference instructions, and the label
+  side goes through the public control primitives `deliver`, `findLabel` and
+  `markUnreachable`.
+- **Method calls `recv.m(…)`** are claimed by the first lane, in registry order, that
+  recognizes the method name and a receiver of the right kind:
+  1. numeric methods (scalar receiver);
+  2. memory (memory, table or segment receiver), then SIMD values (vector-op names);
+  3. gc (array methods on an array receiver);
+  4. handlers (continuation methods);
+  5. calls, last, which treats any other `recv.m(…)` as a struct-field `call_ref`.
+
+  A lane that must elaborate the receiver to decide restores the state before
+  declining. All the numeric, SIMD and memory method names are distinct.
+- **Paths `ns::m(…)`** go by namespace: `v128::` to SIMD values, `atomic::` to memory,
+  `i64::` to calls, and continuation types (`k::new`, `k::bind`) to handlers.
+
+**Callback and state interface** (`Elab.Lane`, `Lower.Lane`)
+
+Elaboration:
+- `Hooks` carries `elabInstr`, `elabSeq` and `refs : RefOps`.
+- `RefOps` holds three operations, which the gc lane supplies and the registry puts into
+  `Config.refs`:
+  - `join : Loc → Cell → Cell → ElabM (Option Cell)`, the reference arms of
+    `join_value_types`, returning a fresh bound cell;
+  - `sub : Loc → Cell → IValType → ElabM (Option Bool)`, reference subtyping;
+  - `eq : Loc → Cell → Cell → ElabM (Option Cell)`, `==`/`!=` on references
+    (`ref.eq`). The core calls it before the numeric operator rules.
+- `Hooks.elabChecked e i` elaborates in check position (`check_instruction`). It is used
+  for a single annotated `let` and for `x = e`. Lanes with a check mode are listed in
+  `Config.checked`, for example the gc lane naming an omitted struct type from the
+  expected type. Otherwise the instruction is elaborated, then checked.
+- A `cast`, and in the lowering a `binOp` whose left operand is a reference, are offered
+  to the lanes before the core's numeric rules. This covers the memory lane's fused
+  narrow loads and the gc lane's reference casts, `i31.get`, packed reads and `ref.eq`.
+- The lowering attaches each instruction's own hints to the last instruction it emitted
+  (`attachHintsLast`). Lanes don't attach them.
+- Shared helpers:
+  - `joinCells h` (returns the joined cell) and `joinExits h` (collects the joined
+    cells);
+  - `checkWith h`, `checkValues h`;
+  - `deliver h`, `findLabel`, `markUnreachable`;
+  - `withLabel name targets k`, which returns `k`'s result and the final `LabelInfo`;
+  - `seqWith recur body`;
+  - `resolveOmitted`, `one`, `annot`.
+- `ElabLane.ofRecur name f` adapts a lane written as `elab? recur i`.
+
+Lowering:
+- `LowerHooks` carries `lowerInstr` and `lowerSeq`.
+- `LowerLane.ofRecur name f` adapts `lower? typing recur i`.
+- Shared helpers: `labelIdx`, `inside`, `pushLabel`, `blockTypeOf`, `freshLoopLabel`,
+  `labelsIn`, `allocLocal`, `bindName`, `operandType`, `liftE`.
+
+State (`Elab.Env`):
+- `State` holds `store`, `locals`, `labels : List LabelInfo` (each with `name`,
+  `targets`, `collected` and `taken`), `returns` and `reachable`.
+- `ModuleEnv` holds `aliases`, `types`, `functions`, `globals`, `tags`, `memories`,
+  `tables`, `elems` and `datas`.
+- `Lower.LState` holds `ns`, `locals`, `allocated`, `retLabel` and `labels`.
+
+These are stable. A change is announced on #7730 before it lands.
 
 To claim a lane early, comment on #7730 with the lane name. Pushing a branch named
 `wax/full-lane-<lane>` also counts as a claim.
@@ -325,6 +385,17 @@ Each track uses the text module in one direction:
 | T8 lowering | produces it |
 | T3 resolver | consumes it and produces `Target.Output` (`Target.Module.Defs` in the T2 shape) |
 | T4 printer | prints it |
+
+Conventions of the text contract, as T3 (#7744) relies on them:
+- **Absent type use.** A function or tag with no type use may be `(none, none)`, which
+  reads as the empty signature. Upstream's parser produces `(None, Some empty)`; both
+  denote the same type.
+- **Immediate order.** `memoryInit` and `tableInit` carry their immediates in text order
+  (memory or table first, then the segment) in both instances. The binary encoder
+  writes the wire order.
+- **Hints and priorities.** Hints stay on instructions as `hinted` nodes, and
+  compilation priorities stay on `.func`. The resolver moves both to the
+  ordinal-keyed `Metadata`.
 
 ## Target gap analysis: Silmaril's Wasm stack
 

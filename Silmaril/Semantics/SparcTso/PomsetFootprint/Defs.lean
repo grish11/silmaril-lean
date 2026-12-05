@@ -41,7 +41,7 @@ Representation choices:
 
 namespace Silmaril.Semantics.SparcTso
 
-universe u v w
+universe u u' v w
 
 open Pomset BState Footstep
 
@@ -76,7 +76,21 @@ noncomputable def parProj (D : P.E → Prop) : Slot P → Option (Slot (P.induce
       | _ => none
   | .inr w => some (.inr w)
 
+/-- The global write at a position, if any. -/
+def globalWrite (x : Slot P) : Option (Loc × Val) :=
+  match x.label with
+  | .write y v => some (y, v)
+  | _ => none
+
+/-- Positions transported along an isomorphism `P ≅ Q`. -/
+def map {Q : Pomset.{u'} (Act Loc Val)} (e : Iso P Q) : Slot P → Slot Q :=
+  Sum.map e.toEquiv id
+
 end Slot
+
+/-- `Λ↾A_w`: the global writes of `Λ`, in order, as an environment list. -/
+def globalWrites {P : Pomset.{u} (Act Loc Val)} (Λ : List (Slot P)) : List (Loc × Val) :=
+  Λ.filterMap Slot.globalWrite
 
 /-- `Λ ∈ Γ(P)`: every event of `P` occurs exactly once in `Λ`, in an order extending `<_P`;
 the remaining entries are foreign global writes. -/

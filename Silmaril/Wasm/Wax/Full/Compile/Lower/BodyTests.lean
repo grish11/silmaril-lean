@@ -253,6 +253,14 @@ def sqEnv : ModuleEnv := { functions := [("sq", ⟨[.f64], [.f64]⟩)] }
 #guard (compile "bad" [("x", .i32)] [.i32] [meth (get "x") "sqrt" []]).startsWith "elab error"
 #guard (compile "bad" [] [] [e (.call (get "nope") [])]).startsWith "elab error"
 
+-- Regressions from the memory lane's report (#7730): the same type index written at two
+-- places is the same type (upstream: `fn h(a: &?s) -> &?s { a; }` lowers to
+-- `(local.get $a)`), and digit separators are kept in constants.
+#guard compile "h" [("a", .ref ⟨true, .type_ ⟨"s", ⟨33, 34⟩⟩⟩)]
+    [.ref ⟨true, .type_ ⟨"s", ⟨42, 43⟩⟩⟩] [get "a"] == "local.get $a"
+#guard compile "f" [] [.i32] [int "1_000"] == "i32.const 1_000"
+#guard compile "g" [] [.i32] [un .neg (int "1_000")] == "i32.const -1_000"
+
 -- Literal classification: `3000000000` is still a number (it fits u32), a literal past
 -- u32 is a large integer, and `1e39` does not fit f32.
 #guard Literal.intType "3000000000" == .number && Literal.intType "5000000000" == .largeInt
@@ -266,7 +274,7 @@ def sqEnv : ModuleEnv := { functions := [("sq", ⟨[.f64], [.f64]⟩)] }
 #guard (compile "bad" [] [] [int "1"]).startsWith "elab error"
 #guard (compile "bad" [] [.i32] [get "nope"]).startsWith "elab error"
 -- An instruction of an unimplemented lane is reported with its lane.
-#guard compile "bad" [] [] [e (.throwRef (int "1"))] == "elab error: not elaborated yet: owned by the handlers lane"
+#guard compile "bad" [] [] [e (.structDefault none)] == "elab error: not elaborated yet: owned by the gc lane"
 
 end
 

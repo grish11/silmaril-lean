@@ -30,13 +30,13 @@ namespace Silmaril.Wasm.Wax.Full.Elab
 
 mutual
 
-partial def elabWith (lanes : List ElabLane) (i : Instr Loc) : ElabM TypedInstr := do
+partial def elabWith (cfg : Config) (i : Instr Loc) : ElabM TypedInstr := do
   let loc := i.info
   let mk (d : InstrDesc Annot) (cells : Array Cell) : TypedInstr := .mk d (annot cells loc) i.hints
   -- Offer the instruction to the registered lanes.
+  let hooks := mkHooks cfg
   let offer : ElabM TypedInstr := do
-    let hooks : Hooks := ⟨elabWith lanes, elabSeqWith lanes⟩
-    for l in lanes do
+    for l in cfg.lanes do
       if let some r ← l.run hooks i then return r
     fail loc s!"not elaborated yet: owned by the {laneOf i.desc} lane"
   match i.desc with
@@ -45,16 +45,31 @@ partial def elabWith (lanes : List ElabLane) (i : Instr Loc) : ElabM TypedInstr 
   | .char c => return mk (.char c) #[← fresh (.valtype i32)]
   | .nop => return mk .nop #[]
   | .binOp op a b => do
-    let a' ← elabWith lanes a
-    let b' ← elabWith lanes b
-    let c ← typeBinOp op (← one a') (← one b')
+    let a' ← elabWith cfg a
+    let b' ← elabWith cfg b
+    let ca ← one a'
+    let cb ← one b'
+    let isRefish (t : InferredType) : Bool := match t with
+      | .valtype ⟨.ref _, _⟩ | .null | .unknownRef => true
+      | _ => false
+    let refOperand := isRefish (← getT ca) || isRefish (← getT cb)
+    let c ← match op.desc, refOperand with
+      | .eq, true | .ne, true => do
+        match ← cfg.refs.eq op.loc ca cb with
+        | some c => pure c
+        | none => typeBinOp op ca cb
+      | _, _ => typeBinOp op ca cb
     return mk (.binOp op a' b') #[c]
   | .unOp op a => do
-    let a' ← elabWith lanes a
+    let a' ← elabWith cfg a
     let c ← typeUnOp op (← one a')
     return mk (.unOp op a') #[c]
   | .cast v typ => do
-    let v' ← elabWith lanes v
+    -- A lane may own a conversion of its own forms (the memory lane's narrow atomic
+    -- loads, the gc lane's reference casts); otherwise it is numeric.
+    for l in cfg.lanes do
+      if let some r ← l.run hooks i then return r
+    let v' ← elabWith cfg v
     let c ← typeConversion loc (← one v') typ
     return mk (.cast v' typ) #[c]
   | .get x => do
@@ -64,26 +79,26 @@ partial def elabWith (lanes : List ElabLane) (i : Instr Loc) : ElabM TypedInstr 
     -- A function used as a value (`ref.func`) belongs to the gc lane.
     | .func _ => offer
   | .set x op v => do
-    let v' ← elabWith lanes v
-    let cv ← one v'
     let target ← match ← resolveVariable x with
       | .local_ l => match ← getT l.cell with
         | .valtype t => pure t
         | _ => fail x.loc "a local's type is not settled"
       | .global m t => if m then resolveValType x.loc t else fail x.loc s!"global `{x.desc}` is immutable"
       | .func _ => fail x.loc s!"cannot assign to function `{x.desc}`"
+    let v' ← if op.isNone then hooks.elabChecked target v else elabWith cfg v
+    let cv ← one v'
     match op with
-    | none => check v.info cv target
+    | none => checkWith hooks v.info cv target
     | some o => do
       let cx ← fresh (.valtype target)
       let r ← typeBinOp o cx cv
-      check o.loc r target
+      checkWith hooks o.loc r target
     return mk (.set x op v') #[]
   | .tee x v => do
-    let v' ← elabWith lanes v
+    let v' ← elabWith cfg v
     match ← resolveVariable x with
     | .local_ l => match ← getT l.cell with
-      | .valtype t => do check v.info (← one v') t; return mk (.tee x v') #[← fresh (.valtype t)]
+      | .valtype t => do checkWith hooks v.info (← one v') t; return mk (.tee x v') #[← fresh (.valtype t)]
       | _ => fail x.loc "a local's type is not settled"
     | _ => fail x.loc "only a local can be teed"
   | .let_ pats none => do
@@ -93,14 +108,17 @@ partial def elabWith (lanes : List ElabLane) (i : Instr Loc) : ElabM TypedInstr 
         bindLocal n.desc (← fresh (.valtype ity)) n.loc
     return mk (.let_ pats none) #[]
   | .let_ pats (some v) => do
-    let v' ← elabWith lanes v
+    -- A single annotated binding elaborates its initializer in check position.
+    let v' ← match pats with
+      | [(_, some t)] => do hooks.elabChecked (← resolveValType v.info t) v
+      | _ => elabWith cfg v
     let cells := v'.info.cells
     unless cells.size == pats.length do
       fail v.info s!"expected {pats.length} values, the initializer provides {cells.size}"
     let mut pats' := #[]
     for ((n, t), c) in pats.zip cells.toList do
       let ity ← match t with
-        | some t => do let ity ← resolveValType v.info t; check v.info c ity; pure ity
+        | some t => do let ity ← resolveValType v.info t; checkWith hooks v.info c ity; pure ity
         | none => resolveOmitted v.info c
       if let some n := n then bindLocal n.desc (← fresh (.valtype ity)) n.loc
       -- The typed tree records the binding's settled type for the lowering; a type
@@ -108,41 +126,48 @@ partial def elabWith (lanes : List ElabLane) (i : Instr Loc) : ElabM TypedInstr 
       pats' := pats'.push (n, some (t.getD ity.toValType))
     return mk (.let_ pats'.toList (some v')) #[]
   | .sequence is => do
-    let is' ← is.mapM (elabWith lanes)
+    let is' ← is.mapM (elabWith cfg)
     return mk (.sequence is') (is'.foldl (fun acc j => acc ++ j.info.cells) #[])
   | _ => offer
 
-/-- A statement sequence in a fresh scope: the typed statements, the values left, and
-whether the end is reachable. -/
-partial def elabSeqWith (lanes : List ElabLane) (body : List (Instr Loc)) : ElabM (List TypedInstr × Array Cell × Bool) := do
-  let saved := (← get).locals
-  modify fun s => { s with reachable := true }
-  let mut out := #[]
-  let mut stack := #[]
-  for j in body do
-    let j' ← elabWith lanes j
-    out := out.push j'
-    if (← get).reachable then stack := stack ++ j'.info.cells
-  let reach := (← get).reachable
-  modify fun s => { s with locals := saved }
-  return (out.toList, stack, reach)
+/-- `check_instruction`: offer the instruction to the lanes' check modes, else
+elaborate it and check it against the expected type. -/
+partial def elabCheckedWith (cfg : Config) (e : IValType) (i : Instr Loc) : ElabM TypedInstr := do
+  let hooks := mkHooks cfg
+  for ck in cfg.checked do
+    if let some r ← ck hooks e i then return r
+  let i' ← elabWith cfg i
+  checkWith hooks i.info (← one i') e
+  return i'
 
+/-- The hooks of this dispatcher. -/
+partial def mkHooks (cfg : Config) : Hooks :=
+  { elabInstr := elabWith cfg, elabSeq := elabSeqWith cfg, refs := cfg.refs
+    elabChecked := elabCheckedWith cfg }
+
+/-- A statement sequence in a fresh scope, with this dispatcher (`seqWith`). -/
+partial def elabSeqWith (cfg : Config) (body : List (Instr Loc)) :
+    ElabM (List TypedInstr × Array Cell × Bool) :=
+  seqWith (elabWith cfg) body
 
 end
 
 /-- A function: bind the named parameters, elaborate the statements in a fresh scope,
 and check the values they leave against the results. -/
-def elabFuncWith (lanes : List ElabLane) (params : List (Option Ident × ValType)) (results : List ValType)
-    (body : List (Instr Loc)) (loc : Loc) : ElabM (List TypedInstr) := withScope do
+def elabFuncWith (cfg : Config) (params : List (Option Ident × ValType)) (results : List ValType)
+    (body : List (Instr Loc)) (loc : Loc) (label : Option Label := none) :
+    ElabM (List TypedInstr) := withScope do
   for (n, t) in params do
     if let some n := n then bindLocal n.desc (← fresh (.valtype (← resolveValType n.loc t))) n.loc
   let rets ← results.mapM fun r => do fresh (.valtype (← resolveValType loc r))
   modify fun s => { s with returns := rets.toArray }
-  let (body', stack, reach) ← elabSeqWith lanes body
+  -- The body's label (`fn f() -> t 'f: { … }`) is a branch target delivering the results.
+  let ((body', stack, reach), _) ← withLabel (label.map (·.desc)) (some rets.toArray) do
+    elabSeqWith cfg body
   if reach then
     unless stack.size == results.length do
       fail loc s!"the body leaves {stack.size} values, the function returns {results.length}"
-    checkValues loc stack rets.toArray
+    checkValues (mkHooks cfg) loc stack rets.toArray
   return body'
 
 /-- Run an elaboration from an empty function state. -/

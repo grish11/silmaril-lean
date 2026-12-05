@@ -31,8 +31,8 @@ declaration-stack entry.
 | `bool` | Zero or one | Existing truth rules for all supported values. The zero-argument result is `False`. |
 | `len` | Exactly one | List, tuple or range length, dictionary entry count, or string and element-view byte length. Other represented types give a type error. |
 | `type` | Exactly one | A string naming the existing value tag, including `NoneType`, `function` and `builtin_function_or_method`. |
-| `repr` | Exactly one | Bounded quoted string text, scalar spellings, and bounded acyclic list/tuple text. |
-| `str` | Exactly one | Passes existing Starlark strings through and shares scalar and list/tuple spellings with `repr`. |
+| `repr` | Exactly one | Bounded quoted string text, scalar spellings, and bounded acyclic list, tuple, and dictionary text. |
+| `str` | Exactly one | Passes existing Starlark strings through and shares scalar and aggregate spellings with `repr`. |
 | `list` | Zero or one | Allocates a fresh mutable list. The optional iterable is a list, tuple, dictionary, range or string element view. |
 | `tuple` | Zero or one | Returns an immutable tuple over the same iterable domain. The internal tuple cell carries its structural key when hashable. |
 | `range` | One to three | Checks integer parameters in order, rejects a zero step, and returns an immutable range without allocating a heap cell. |
@@ -94,26 +94,69 @@ reentered list; the checked slice rejects it with `renderListCycle`, not
 an abbreviated output. Tuples do not add a path entry in either renderer.
 [Pinned Go writer][go-write-value] · [Pinned list][go-list-string] · [Pinned tuple][go-tuple-string]
 
-Only `repr` and `str` admit these aggregate values. The renderer computes
-an ordered plan in the reached heap without changing it. It reuses the
-checked scalar and string quote rules, and visits children left to right.
-Unsupported leaf values (including dictionaries, ranges, views, and
-callables) give a typed fault at that leaf; no dictionary or set traversal
-is admitted. Reached address and kind errors are distinct. The checked
-profile allows 64 entering containers on a branch and 262,144 traversal
-tasks per call (visits, field continuations, and closing fragments).
+The renderer computes an ordered plan in the reached heap without
+changing it, for stock `repr` and `str` and for the supported text fields.
+It reuses the checked scalar and string quote rules and visits children
+left to right. Unsupported leaf values, including ranges, views, and
+callables, fault at that leaf. Reached address and kind errors are distinct.
+The checked profile allows 64 entering containers on a branch and
+262,144 traversal tasks per call (visits, continuations, and separately
+emitted delimiters).
 After a successful traversal it also limits the sum of quoted input bytes
 across occurrences to 262,144, then measures the exact output and checks
 the existing 65,536-byte cap before assembly. Call argument/arity faults
 still precede rendering, and reached leaf or cycle faults precede output
 preflight. Go does not impose these profile limits.
 
-Go percent `%s`/`%r` and brace default/`!s`/`!r` also use `writeValue` for
-aggregates. The checked field planners still reject aggregate operands.
-They need to incorporate the reached heap (for brace fields) and append
-the aggregate plan without running a standalone byte cap before later
-fields. Neither `print` nor string `%=` is added here.
-[Heap and reached-state agreement](../../Silmaril/Languages/Starlark/Functions/Builtins/StringRender/Aggregate/Thms.lean) · [Source controls](../../Silmaril/Languages/Starlark/Frontend/Module/AggregateTextChecks.lean) · [Oracle reproduction](../../scripts/starlark/unicode/README.md#acyclic-list-and-tuple-text)
+[Stock heap and reached-state agreement](../../Silmaril/Languages/Starlark/Functions/Builtins/StringRender/Aggregate/Thms.lean) · [Stock source controls](../../Silmaril/Languages/Starlark/Frontend/Module/AggregateTextChecks.lean) · [Oracle reproduction](../../scripts/starlark/unicode/README.md#acyclic-list-and-tuple-text)
+
+### Ordered dictionary text
+
+A dictionary renders as `{key: value, ...}` in the order of its live
+entries. Its stored key is printed before its value, using the same
+recursive quoting and scalar spelling for both; cached equality codes are
+not printed or used to sort. Pinned Go follows the table's insertion chain:
+new entries append, an overwrite retains the key and its position, deletion
+unlinks it, and rehashing reinserts in chain order. The checked heap already
+stores entries in this order (`putEntry` retains the old key on overwrite,
+`eraseEntry` removes it, and reinsertion appends). For example, writing `1`
+over a stored `1.0` keeps `1.0` in the rendering until that entry is deleted.
+[Pinned writer](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/value.go#L1473-L1502) · [Insertion and growth](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/hashtable.go#L78-L175) · [Deletion](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/hashtable.go#L285-L326)
+
+The ancestor path distinguishes lists and dictionaries, including cycles
+that go through both and through tuples. As in Go, dictionary value descent
+adds its dictionary to the path; key descent retains the incoming path
+(checked hashable keys cannot contain mutable containers). Sibling aliases
+render independently. Reentering a dictionary faults with `renderDictCycle`
+rather than Go's `{...}`. The depth and traversal budgets also apply to
+keys and values, and both contribute to the quoted-input allowance. A key
+or value without checked text support remains a first reached fault.
+
+Go sets also use the table's insertion chain, writing only keys in
+`set([...])` including `set([])` when empty. The source oracle checks
+this separately; the checked runtime has no set values and does not admit
+set rendering.
+[Source and oracle controls](../../scripts/starlark/unicode/README.md#aggregate-interpolation-fields)
+
+### Aggregate interpolation fields
+
+Go percent `%s`/`%r` and brace default/`!s`/`!r` use the same recursive
+writer. The checked scanners select and validate fields in their original
+order, then plan the selected value against the reached heap. Each
+aggregate field starts a fresh ancestor path, with the same depth and
+traversal-task allowance as stock rendering. A reached cycle, bad cell,
+unsupported leaf, or traversal exhaustion faults at that field.
+
+A successful field contributes fragments, not a packed string. The
+262,144-byte quoted-input allowance is shared across aggregate field
+occurrences and checked only after a successful scan, before measuring
+quotes. Top-level scalar fields do not use this new allowance. The
+65,536-byte output cap applies once to the exact complete byte count,
+including literals and scalar fields. Neither size check can mask a later
+semantic field fault or the percent surplus-argument check. These limits
+are checked-profile bounds, not Go behavior. `print` and string `%=` are
+not added here.
+[Fragment rules](../../Silmaril/Languages/Starlark/Functions/Builtins/StringRender/Fragments/Thms.lean) · [Percent agreement](../../Silmaril/Languages/Starlark/Lists/PercentFormat/Thms.lean) · [Brace agreement](../../Silmaril/Languages/Starlark/Functions/Builtins/StringFormat/Thms.lean) · [Oracle reproduction](../../scripts/starlark/unicode/README.md#aggregate-interpolation-fields)
 
 ## String percent formatting
 
@@ -122,8 +165,8 @@ The written interpolation grammar uses a single conversion byte after
 an operand. A tuple on the right supplies its immediate fields in order.
 Every other value supplies one positional argument. To use a tuple as a
 single conversion argument, the source must wrap it in a singleton tuple.
-The inner tuple then reaches the rendering rule, where aggregate values
-remain outside the checked profile.
+The inner tuple then reaches the [aggregate text rule](#aggregate-interpolation-fields)
+for `%s` or `%r`.
 [Pinned interpolation spec][spec-percent] · [Pinned Go parser][go-percent]
 
 Ordinary `%` with a text or raw Starlark string on the left uses the
@@ -134,8 +177,7 @@ shares those scalar spellings and quotes Starlark strings, including malformed b
 spellings without prefixes. They accept integers and truncate finite
 binary64 values toward zero. Booleans fault in those forms. The `%f`, `%F`,
 `%e`, `%E`, `%g`, and `%G` fields follow the pinned Go behavior described
-below. Recursive aggregate rendering stays outside this slice. The written
-format grammar uses a single conversion
+below. The written format grammar uses a single conversion
 letter, not flags, width, or padding specifiers. Pinned Go likewise
 supports no precision, width, flag, or length syntax: at a reached field
 it reports the first such byte as an unknown conversion (for example,
@@ -300,7 +342,8 @@ argument checks, first-fault priority, or output bounds changed. The
 source oracle also checks Go's `print`: `writeValue` shares the same float
 spelling, but keyword handling, separators and delivery through `Thread.Print`
 are outside the checked builtin profile. [List and tuple text](#acyclic-list-and-tuple-text)
-is checked separately for the stock calls only; string `%=` remains outside.
+and [ordered dictionary text](#ordered-dictionary-text) also serve the
+admitted interpolation fields; string `%=` remains outside.
 [Renderer and state theorems](../../Silmaril/Languages/Starlark/Functions/Builtins/StringRender/Thms.lean) · [Pinned print][go-print] · [Oracle reproduction](../../scripts/starlark/unicode/README.md#scalar-float-text)
 [Stock calls](#stock-repr-and-str) · [Format field order](#bound-string-format) · [Pinned Go repr][go-repr] · [Pinned Go str][go-str] · [Pinned Go format][go-string-format]
 
@@ -366,7 +409,7 @@ check. The shared renderer keeps the 65,536-byte preflight and preserves
 the full reached state on either exit.
 [Character and interpolation proofs](../../Silmaril/Languages/Starlark/Lists/PercentFormat/Thms.lean)
 
-Aggregate percent operands remain outside the checked profile.
+Set rendering remains outside the checked profile.
 
 ## Materializing ranges
 

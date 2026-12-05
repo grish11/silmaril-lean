@@ -33,10 +33,18 @@ def refl (P : Pomset.{u} L) : Iso P P := Proofs.Semantics.Pomset.isoRefl P
 def symm {P : Pomset.{u} L} {Q : Pomset.{w} L} (e : Iso P Q) : Iso Q P :=
   Proofs.Semantics.Pomset.isoSymm e
 
+theorem symm_toEquiv {P : Pomset.{u} L} {Q : Pomset.{w} L} (e : Iso P Q) :
+    e.symm.toEquiv = e.toEquiv.symm :=
+  Equiv.ext fun _ => rfl
+
 /-- Composite isomorphism. -/
 def trans {P : Pomset.{u} L} {Q : Pomset.{w} L} {R : Pomset.{x} L} (e : Iso P Q)
     (f : Iso Q R) : Iso P R :=
   Proofs.Semantics.Pomset.isoTrans e f
+
+theorem trans_toEquiv {P : Pomset.{u} L} {Q : Pomset.{w} L} {R : Pomset.{x} L} (e : Iso P Q)
+    (f : Iso Q R) : (e.trans f).toEquiv = e.toEquiv.trans f.toEquiv :=
+  Equiv.ext fun _ => rfl
 
 end Iso
 
@@ -137,6 +145,16 @@ theorem FiniteHeight.omegaSeq {Q : ℕ → Pomset.{u} L} (hQ : ∀ n, (Q n).Fini
 /-- `ofList (l₁ ++ l₂) ≅ ofList l₁ · ofList l₂`. -/
 def ofListAppend (l₁ l₂ : List L) : Iso (ofList (l₁ ++ l₂)) (concat (ofList l₁) (ofList l₂)) :=
   Proofs.Semantics.Pomset.ofListAppend l₁ l₂
+
+/-- `Q 0; Q 1; … ≅ Q 0; (Q 1; Q 2; …)`, whether or not `Q 0` is finite. -/
+def omegaSeqUnfold (Q : ℕ → Pomset.{u} L) :
+    Iso (omegaSeq Q) (seq (Q 0) (omegaSeq fun n => Q (n + 1))) :=
+  Proofs.Semantics.Pomset.omegaSeqUnfold Q
+
+/-- ω-fold `;` respects componentwise isomorphism. -/
+def omegaSeqCongr {Q : ℕ → Pomset.{u} L} {Q' : ℕ → Pomset.{w} L} (e : ∀ n, Iso (Q n) (Q' n)) :
+    Iso (omegaSeq Q) (omegaSeq Q') :=
+  Proofs.Semantics.Pomset.omegaSeqCongr e
 
 theorem isLinear_ofList (l : List L) : (ofList l).IsLinear :=
   Proofs.Semantics.Pomset.isLinear_ofList l

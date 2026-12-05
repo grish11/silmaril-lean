@@ -46,6 +46,11 @@ meta section
 open Target Elab
 
 def l : Loc := ⟨0, 0⟩
+
+/-- A string literal at the AST's string type (`String` in contract v1, bytes in v2). -/
+class OfStr (α : Type) where ofStr : String → α
+instance : OfStr String := ⟨id⟩
+instance : OfStr (List UInt8) := ⟨fun s => s.toUTF8.toList⟩
 def e (d : InstrDesc Loc) : Instr Loc := .mk d l {}
 def id (s : String) : Ident := ⟨s, l⟩
 def get (s : String) : Instr Loc := e (.get (id s))
@@ -78,7 +83,7 @@ def sig (ps : List (String × ValType)) (rs : List ValType) : FuncType :=
 def demo : Module Loc := [
   fld (.moduleAnnotation [attr "module" (str "demo")]),
   fld (.typeAlias (id "word") .i64),
-  fld (.importGroup ⟨"env", l⟩ [⟨⟨id "log", .func none (some (sig [("x", .i32)] [])) false, []⟩, l⟩]),
+  fld (.importGroup ⟨OfStr.ofStr "env", l⟩ [⟨⟨id "log", .func none (some (sig [("x", .i32)] [])) false, []⟩, l⟩]),
   fld (.global (id "base") false (some .i32) (int "40") []),
   fld (.global (id "counter") true none (int "0") []),
   fld (.func (id "add") none (some (sig [("x", .i32), ("y", .i32)] [.i32]))
