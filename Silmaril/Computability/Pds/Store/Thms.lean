@@ -12,6 +12,7 @@ import Silmaril.Proofs.Computability.Pds.Store.Iter
 import Silmaril.Proofs.Computability.Pds.Store.Fuel
 import Silmaril.Proofs.Computability.Pds.Store.Accept
 import Silmaril.Proofs.Computability.Pds.Store.Couple
+import Silmaril.Proofs.Computability.Pds.Store.Query
 
 public section
 
@@ -3443,7 +3444,8 @@ theorem iterStep_run (states : List (Nat ⊕ Nat)) (sys : System Nat Nat) (m : N
 /-- **The count spent**: the frame handed back exactly as it came, and the machine halts with the
 last round's table on the store stack. -/
 theorem iterStop_run (states : List (Nat ⊕ Nat)) (sys : System Nat Nat)
-    (tbl trailer : List WSym) (w : WSt) :
+    (tbl trailer : List WSym) (w : WSt)
+    (htr : ∀ x ∈ trailer.head?, x ≠ WSym.vmark) :
     ∃ (j : Nat) (w' : WSt),
       j ≤ iterDigBound (stateStore states).length
             ((encListWith encRule sys.rules).map WSym.tok).length
@@ -3454,7 +3456,7 @@ theorem iterStop_run (states : List (Nat ⊕ Nat)) (sys : System Nat Nat)
           (iterFrame states sys ((encNat 0).map WSym.tok) trailer) []))
         (whlt w' (wsk [] [] tbl []
           (iterFrame states sys ((encNat 0).map WSym.tok) trailer) [])) :=
-  Proofs.Computability.Pds.Store.iterStop_run states sys tbl trailer w
+  Proofs.Computability.Pds.Store.iterStop_run states sys tbl trailer w htr
 
 /-- **One round's run, from the round theorem**: how a caller discharges `roundRuns` for a table,
 with the round's charge and the table's record bound supplied as caps for the candidate lists the
@@ -3496,6 +3498,7 @@ the rounds, which is what `roundRuns` being assumed for every table the iteratio
 means. -/
 theorem satIter_machine (states : List (Nat ⊕ Nat)) (sys : System Nat Nat)
     (A : Automaton (Nat ⊕ Nat) Nat) (RD TB k : Nat) (trailer : List WSym) (w : WSt)
+    (htr : ∀ x ∈ trailer.head?, x ≠ WSym.vmark)
     (P : Automaton (Nat ⊕ Nat) Nat → Prop)
     (hruns : ∀ B, P B → roundRuns states sys RD TB trailer B)
     (hclosed : ∀ (B : Automaton (Nat ⊕ Nat) Nat) (es : List (Edge (Nat ⊕ Nat) Nat)), P B →
@@ -3512,7 +3515,8 @@ theorem satIter_machine (states : List (Nat ⊕ Nat)) (sys : System Nat Nat)
           (iterFrame states sys ((encNat 0).map WSym.tok) trailer) [])) ∧
       (∀ x, x ∈ es ↔ x ∈ (Saturation.saturate states sys A k).edges) ∧
       es.Nodup ∧ (edgeStore es).length ≤ TB :=
-  Proofs.Computability.Pds.Store.satIter_machine states sys A RD TB k trailer w P hruns hclosed
+  Proofs.Computability.Pds.Store.satIter_machine states sys A RD TB k trailer w htr P hruns
+    hclosed
     hA hnd hTB
 
 /-- **And a sufficient count needs no stability test.** If the rounds have stopped changing the
@@ -3542,7 +3546,8 @@ complexity-class claim: the fuel is still supplied encoded, and the work inside 
 separately by `RD`. -/
 theorem satIter_satClosed (states : List (Nat ⊕ Nat)) (letters : List Nat)
     (sys : System Nat Nat) (A : Automaton (Nat ⊕ Nat) Nat) (RD TB K : Nat)
-    (trailer : List WSym) (w : WSt) (P : Automaton (Nat ⊕ Nat) Nat → Prop)
+    (trailer : List WSym) (w : WSt) (htr : ∀ x ∈ trailer.head?, x ≠ WSym.vmark)
+    (P : Automaton (Nat ⊕ Nat) Nat → Prop)
     (hruns : ∀ B, P B → roundRuns states sys RD TB trailer B)
     (hclosed : ∀ (B : Automaton (Nat ⊕ Nat) Nat) (es : List (Edge (Nat ⊕ Nat) Nat)), P B →
       (∀ x, x ∈ es ↔ x ∈ (Saturation.satStep states sys B).edges) → es.Nodup →
@@ -3565,7 +3570,7 @@ theorem satIter_satClosed (states : List (Nat ⊕ Nat)) (letters : List Nat)
       (∀ x, x ∈ es ↔ x ∈ (Saturation.saturate states sys A K).edges) ∧
       Saturation.SatClosed sys (Saturation.saturate states sys A K) ∧
       es.Nodup ∧ (edgeStore es).length ≤ TB :=
-  Proofs.Computability.Pds.Store.satIter_satClosed states letters sys A RD TB K trailer w P
+  Proofs.Computability.Pds.Store.satIter_satClosed states letters sys A RD TB K trailer w htr P
     hruns hclosed hA hnd hTB huniv hsource hpop hroots hK
 
 theorem iterDigBound_def (SM CP : Nat) : iterDigBound SM CP = SM + CP + 4 := rfl
@@ -3670,7 +3675,8 @@ Both factors are read off the records themselves; the exponential is produced by
 loop. The letter records are handed back below everything the rounds touch, and the bound is in
 terms of the input regions' lengths and those two counts. -/
 theorem fuelGen_run (states : List (Nat ⊕ Nat)) (sys : System Nat Nat)
-    (A : Automaton (Nat ⊕ Nat) Nat) (letters : List Nat) (trailer : List WSym) (w : WSt) :
+    (A : Automaton (Nat ⊕ Nat) Nat) (letters : List Nat) (trailer : List WSym) (w : WSt)
+    (htr : ∀ x ∈ trailer.head?, x ≠ WSym.vmark) :
     ∃ (j : Nat) (w' : WSt),
       j ≤ fuelGenBound (stateStore states).length (edgeStore A.edges).length
             ((encListWith encRule sys.rules).map WSym.tok).length
@@ -3681,7 +3687,7 @@ theorem fuelGen_run (states : List (Nat ⊕ Nat)) (sys : System Nat Nat)
           (iterFrame states sys
             ((encNat (states.length * (letters.length * 2 ^ states.length))).map WSym.tok)
             (letterStore letters ++ WSym.ssep :: trailer)) [])) :=
-  Proofs.Computability.Pds.Store.fuelGen_run states sys A letters trailer w
+  Proofs.Computability.Pds.Store.fuelGen_run states sys A letters trailer w htr
 
 /-- **One run, from the prepared canonical query regions to a saturated edge store.** The machine
 counts the declarations and the letters off their own records, doubles once per declaration,
@@ -3696,7 +3702,8 @@ or claims a complexity class. The time bound is explicit and exponential in the 
 as the fuel itself is. -/
 theorem satQuery_machine (states : List (Nat ⊕ Nat)) (letters : List Nat)
     (sys : System Nat Nat) (A : Automaton (Nat ⊕ Nat) Nat) (RD TB : Nat)
-    (trailer : List WSym) (w : WSt) (P : Automaton (Nat ⊕ Nat) Nat → Prop)
+    (trailer : List WSym) (w : WSt) (htr : ∀ x ∈ trailer.head?, x ≠ WSym.vmark)
+    (P : Automaton (Nat ⊕ Nat) Nat → Prop)
     (hruns : ∀ B, P B →
       roundRuns states sys RD TB (letterStore letters ++ WSym.ssep :: trailer) B)
     (hclosed : ∀ (B : Automaton (Nat ⊕ Nat) Nat) (es : List (Edge (Nat ⊕ Nat) Nat)), P B →
@@ -3725,8 +3732,8 @@ theorem satQuery_machine (states : List (Nat ⊕ Nat)) (letters : List Nat)
       Saturation.SatClosed sys (Saturation.saturate states sys A
         (states.length * (letters.length * 2 ^ states.length))) ∧
       es.Nodup ∧ (edgeStore es).length ≤ TB :=
-  Proofs.Computability.Pds.Store.satQuery_machine states letters sys A RD TB trailer w P hruns
-    hclosed hA hnd hTB huniv hsource hpop hroots
+  Proofs.Computability.Pds.Store.satQuery_machine states letters sys A RD TB trailer w htr P
+    hruns hclosed hA hnd hTB huniv hsource hpop hroots
 
 theorem fuelDigBound_def (SM SL RS LS : Nat) :
     fuelDigBound SM SL RS LS = SM + SL + RS + LS + 4 := rfl
@@ -4021,37 +4028,316 @@ theorem coupleBound_def (NS SM TB TG L FN KQ NB FL : Nat) :
       = coupleMoveBound NS SM TB TG L FN + maskBound NS TG KQ 1
         + (maskBound NS FN KQ FL + acceptBound NS NB L) := rfl
 
-/-! ### What the coupling does not do, and the interface to the saturation exit
+/-! ### What the coupling does not do
 
 `wordAccept_machine` is a **query decided from prepared regions**: the word, the declarations, the
-edge store, the finals and the initial control tag. It is not a query decided from a raw input,
-and it is not composed with saturation. What is still missing, named:
+edge store, the finals and the initial control tag. The section below wires it to the saturation
+exit; what is still missing after that, named:
 
-1. **The saturation exit, wired in.** `satQuery_machine` halts with the saturated edge store on
-   the **store stack** and, on the frame, `iterFrame states sys (encNat 0) …` — the declaration
-   records, the spent count and the canonical rule list — above the letter region and the trailer.
-   `wordAccept_machine` needs, at `.g0`: the **base layer** on the store stack, and on the frame
-   the declaration records, the edge store, the canonical word framed last letter first, then this
-   section's regions. Three things are therefore not built: the transfer that moves the saturated
-   store off the store stack into the frame's edge-store position, a machine pass that writes the
-   base layer (`Obligation.baseTable`'s own layer) from the declaration records, and the pass that
-   frames a supplied word last letter first. Every region either exit retains is named above; the
-   gap is exactly those three passes.
-2. **Reachability on the prepared query.** With the three passes of 1 built, the answer would be
-   about the *saturated* automaton, and `Saturation.satClosed_reach_iff`'s premises would have to
-   be carried across a table that is only **member-equal** to `Saturation.saturate`'s — which
-   needs an `Obligation.leadSetsDp` congruence under edge membership, the analogue of
-   `Saturation.saturate_mem_congr`. Not proved; so no reachability statement is made here.
-3. **The raw-query validator handoff.** The regions are the prepared canonical ones, as everywhere
+1. **The raw-query validator handoff.** The regions are the prepared canonical ones, as everywhere
    in this topic. Reading them out of a raw query is [the validator's](pds-validator.md) job and
    is not built.
-4. **Any complexity-class statement.** The coupling's own charge is linear in the layer, the
+2. **Any complexity-class statement.** The coupling's own charge is linear in the layer, the
    declarations and the tag; the word run's is polynomial in those and the word, with the single
-   exponential the canonical store cap carries; the saturation that would precede it is charged
-   separately and is exponential in the declaration count. Nothing here is an end-to-end query
-   bound, and no EXPTIME claim follows.
+   exponential the canonical store cap carries; the saturation before it is charged separately and
+   is exponential in the declaration count. No EXPTIME claim follows.
 
-None of 1–4 is built, and nothing claims them. -/
+Neither is built, and nothing claims them. -/
+
+/-! ## The prepared query, end to end
+
+The saturation leaves a saturated edge store on the store stack; the word-and-acceptance run takes
+a canonically encoded word to the exact Boolean of `Automaton.Accepts`. This section is the join,
+on the same machine.
+
+The query's own regions ride below the generator's frame with the **query's mark** at their head:
+the canonically encoded stack word, the coupling's mark, the encoded initial control tag, the
+final-state declarations and the trailer. Two dispatches make the join, and neither costs a
+transition, because both are nested in statements the machine already executes:
+
+* the generator (`.fg18`/`.fg20`) takes that mark off the trailer and writes it back **above** the
+  letter records, next to the count's own terminator;
+* the iteration's stop (`.ith0`) reads it there and hands over to the query's transfer instead of
+  halting — and with no mark, puts the symbol back and halts exactly as before.
+
+The transfer then drops the spent rule list and the letter records, moves the saturated table into
+the word driver's own edge region and lays the declaration records down twice: the word startup's
+entry. Nothing that the machine should compute is supplied — no fuel, no saturated table, no base
+layer, no reversed word, no slot, no mask, no answer. -/
+
+/-- **The query's handoff**, from the stop's dispatch to the word startup's own entry. -/
+theorem queryPre_run (sms rl ls tbl qt : List WSym) (w : WSt)
+    (hls : ∀ x ∈ ls, x ≠ WSym.ssep) :
+    ∃ (j : Nat) (w' : WSt),
+      j ≤ queryMoveBound sms.length tbl.length rl.length ls.length ∧
+      RunsTo wProgram j
+        (wcfg .qc0 w (wska [] [] tbl sms.reverse (ls ++ WSym.ssep :: qt) rl.reverse [] [] [] []))
+        (wcfg .k0 w' (wska [] [] [] []
+          (sms ++ WSym.ssep :: (sms ++ WSym.ssep :: (tbl ++ WSym.esep :: qt)))
+          [] [] [] [] [])) :=
+  Proofs.Computability.Pds.Store.queryPre_run sms rl ls tbl qt w hls
+
+/-- **The count spent with a query's mark below it**: the mark is consumed and the saturated table,
+the declaration records, the spent rule list and the query's regions are handed to the transfer —
+one transition past the iteration's own dig. -/
+theorem iterStop_cont (states : List (Nat ⊕ Nat)) (sys : System Nat Nat)
+    (tbl trailer : List WSym) (w : WSt) :
+    ∃ (w' : WSt),
+      RunsTo wProgram (iterDigBound (stateStore states).length
+            ((encListWith encRule sys.rules).map WSym.tok).length + 1)
+        (wcfg .it0 w (wsk [] [] tbl []
+          (iterFrame states sys ((encNat 0).map WSym.tok) (WSym.vmark :: trailer)) []))
+        (wcfg .qc0 w' (wska [] [] tbl (stateStore states).reverse trailer
+          ((encListWith encRule sys.rules).map WSym.tok).reverse [] [] [] [])) :=
+  Proofs.Computability.Pds.Store.iterStop_cont states sys tbl trailer w
+
+/-- **The generator, with the query's mark carried above the letter records.** The same run at the
+same charge as `fuelGen_run`: the mark is lifted to where the iteration's stop can read it in one
+transition. -/
+theorem fuelGenQ_run (states : List (Nat ⊕ Nat)) (sys : System Nat Nat)
+    (A : Automaton (Nat ⊕ Nat) Nat) (letters : List Nat) (rest : List WSym) (w : WSt) :
+    ∃ (j : Nat) (w' : WSt),
+      j ≤ fuelGenBound (stateStore states).length (edgeStore A.edges).length
+            ((encListWith encRule sys.rules).map WSym.tok).length
+            (letterStore letters).length states.length letters.length ∧
+      RunsTo wProgram j
+        (wcfg .fg0 w (wska [] [] [] []
+          (genFrame states sys A letters (WSym.vmark :: rest)) [] [] [] [] []))
+        (wcfg .it0 w' (wsk [] [] (edgeStore A.edges) []
+          (iterFrame states sys
+            ((encNat (states.length * (letters.length * 2 ^ states.length))).map WSym.tok)
+            (WSym.vmark :: (letterStore letters ++ WSym.ssep :: rest))) [])) :=
+  Proofs.Computability.Pds.Store.fuelGenQ_run states sys A letters rest w
+
+/-- **The rounds alone**: the iteration's loop from the carried count to the spent one, with the
+stop's dispatch left to the caller — the halt, or the query's handoff. -/
+theorem satIter_rounds (states : List (Nat ⊕ Nat)) (sys : System Nat Nat) (RD TB : Nat)
+    (trailer : List WSym) (P : Automaton (Nat ⊕ Nat) Nat → Prop)
+    (hruns : ∀ B, P B → roundRuns states sys RD TB trailer B)
+    (hclosed : ∀ (B : Automaton (Nat ⊕ Nat) Nat) (es : List (Edge (Nat ⊕ Nat) Nat)), P B →
+      (∀ x, x ∈ es ↔ x ∈ (Saturation.satStep states sys B).edges) → es.Nodup →
+      (edgeStore es).length ≤ TB → P ⟨es, B.final⟩) :
+    ∀ (k : Nat) (B : Automaton (Nat ⊕ Nat) Nat) (w : WSt), P B → B.edges.Nodup →
+      (edgeStore B.edges).length ≤ TB →
+      ∃ (j : Nat) (w' : WSt) (es : List (Edge (Nat ⊕ Nat) Nat)),
+        j ≤ satRoundsBound (stateStore states).length
+              ((encListWith encRule sys.rules).map WSym.tok).length TB RD k ∧
+        RunsTo wProgram j
+          (wcfg .it0 w (wsk [] [] (edgeStore B.edges) []
+            (iterFrame states sys ((encNat k).map WSym.tok) trailer) []))
+          (wcfg .it0 w' (wsk [] [] (edgeStore es) []
+            (iterFrame states sys ((encNat 0).map WSym.tok) trailer) [])) ∧
+        (∀ x, x ∈ es ↔ x ∈ (Saturation.saturate states sys B k).edges) ∧
+        es.Nodup ∧ (edgeStore es).length ≤ TB :=
+  Proofs.Computability.Pds.Store.satIter_rounds states sys RD TB trailer P hruns hclosed
+
+/-- **From a canonically encoded word to the acceptance answer, in one run.** The startup turns the
+word around, the builder writes the base layer, the driver computes the suffix table, the coupling
+selects the initial state's slot and the acceptance pass decides it. -/
+theorem canonWord_accept (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
+    (q0 : Nat ⊕ Nat) (NT ST SS KQ WG STL ME SLM SQ K LT SP SW : Nat) (word : List Nat)
+    (trailer : List WSym) (w : WSt)
+    (hnd : states.Nodup) (hq0 : q0 ∈ states)
+    (hstates : ∀ e ∈ A.edges, ∀ p ∈ e.targets, p ∈ states)
+    (hW : ∀ r ∈ A.edges.map encEdge, r.length ≤ WG)
+    (hKQ : ∀ p ∈ states, (encState p).length ≤ KQ)
+    (hSPcap : states.length * (2 ^ states.length * (states.length + 1) + 1) ≤ SP)
+    (hSW : (letterStore word.reverse).length ≤ SW)
+    (hLT : ∀ γ ∈ word, (encNat γ).length ≤ LT)
+    (hcs : ∀ γ ∈ word, (encNat γ).length ≤ LT
+      ∧ (∀ q ∈ states, (edgeHead q γ).length ≤ WG ∧ (encState q).length ≤ KQ
+          ∧ (storeSyms (genRecs (edgeHead q γ) [] (A.edges.map encEdge)).reverse).length ≤ STL
+          ∧ (Obligation.edgesFrom A q γ).length ≤ ME
+          ∧ (storeSyms ((edgeMasks states A q γ).map maskToks)).length ≤ SLM
+          ∧ (∀ e ∈ Obligation.edgesFrom A q γ, e.targets.length ≤ NT
+              ∧ (encListWith encState e.targets).length ≤ ST
+              ∧ (stateStore e.targets).length ≤ SS))
+      ∧ (maskSeqSyms (states.map fun q => edgeMasks states A q γ)).length ≤ SQ
+      ∧ (∀ q ∈ states, ∀ e ∈ Obligation.edgesFrom A q γ,
+          e.targets = Saturation.canon states e.targets)
+      ∧ (∀ q ∈ states, (Obligation.edgesFrom A q γ).length ≤ K)) :
+    ∃ (j : Nat) (w' : WSt),
+      j ≤ wordPrepBound (stateStore states).length (edgeStore A.edges).length LT
+            (letterStore word.reverse).length word.length
+          + (baseBound states.length (stateStore states).length KQ
+            + (wordBound states.length NT ST (stateStore states).length SS KQ WG
+                (A.edges.map encEdge).length (edgeStore A.edges).length STL ME LT SLM SQ SP
+                (2 ^ states.length) K SW word.length
+              + coupleBound states.length (stateStore states).length (edgeStore A.edges).length
+                  (stateStore [q0]).length SP (stateStore A.final).length KQ
+                  (2 ^ states.length) A.final.length)) ∧
+      RunsTo wProgram j
+        (wcfg .k0 w (wska [] [] [] [] (startFrame states A q0 word trailer) [] [] [] [] []))
+        (whlt w' (wska [bitSym (Saturation.acceptsCheck A q0 word)] [] (stateStore A.final) []
+          trailer [] [] [] [] [])) :=
+  Proofs.Computability.Pds.Store.canonWord_accept states A q0 NT ST SS KQ WG STL ME SLM SQ K LT
+    SP SW word trailer w hnd hq0 hstates hW hKQ hSPcap hSW hLT hcs
+
+/-- **The whole prepared query, as one bounded `RunsTo`.** From the canonical query regions and
+nothing else — declarations, input edge store, rule list, letter enumeration, the query's mark, the
+canonically encoded stack word, the coupling's mark, the encoded initial control tag, the finals
+and the trailer — the machine computes the finite-universe round count, runs that many rounds,
+hands the saturated table to the word startup, turns the word around, builds the base layer,
+computes the suffix table, selects the initial state's slot by the tag and decides it, halting with
+the exact Boolean `Saturation.acceptsCheck` gives for the **saturated** automaton.
+
+The table the rounds leave is only *member-equal* to `Saturation.saturate`'s, and acceptance reads
+the edges only through membership (`Saturation.acceptsCheck_edges_congr`), which is what makes the
+answer the saturation's own. Both uniform obligations stay visible: `hruns` charges one round, and
+`hword` charges the word-and-acceptance run for every table the rounds could reach —
+`wordAccepts_of_caps` discharges it. -/
+theorem query_machine (states : List (Nat ⊕ Nat)) (letters : List Nat) (sys : System Nat Nat)
+    (A : Automaton (Nat ⊕ Nat) Nat) (q0 : Nat ⊕ Nat) (word : List Nat) (RD TB JW : Nat)
+    (trailer : List WSym) (w : WSt) (P : Automaton (Nat ⊕ Nat) Nat → Prop)
+    (hruns : ∀ B, P B → roundRuns states sys RD TB
+      (WSym.vmark :: (letterStore letters ++ WSym.ssep :: (wordSyms word ++ WSym.ssep
+        :: WSym.zmark :: (stateStore [q0] ++ WSym.ssep
+          :: (stateStore A.final ++ WSym.ssep :: trailer))))) B)
+    (hclosed : ∀ (B : Automaton (Nat ⊕ Nat) Nat) (es : List (Edge (Nat ⊕ Nat) Nat)), P B →
+      (∀ x, x ∈ es ↔ x ∈ (Saturation.satStep states sys B).edges) → es.Nodup →
+      (edgeStore es).length ≤ TB → P ⟨es, B.final⟩)
+    (hA : P A) (hnd : A.edges.Nodup) (hTB : (edgeStore A.edges).length ≤ TB)
+    (huniv : ∀ e ∈ A.edges, e ∈ Saturation.candidateEdges states letters)
+    (hsource : ∀ r ∈ sys.rules, (Sum.inl r.source : Nat ⊕ Nat) ∈ states)
+    (hpop : ∀ r ∈ sys.rules, r.pop ∈ letters)
+    (hroots : ∀ r ∈ sys.rules, ∀ tg ∈ r.targets,
+      (Sum.inl tg.location : Nat ⊕ Nat) ∈ states)
+    (hword : ∀ es : List (Edge (Nat ⊕ Nat) Nat),
+      (∀ x, x ∈ es ↔ x ∈ (Saturation.saturate states sys A
+        (states.length * (letters.length * 2 ^ states.length))).edges) → es.Nodup →
+      (edgeStore es).length ≤ TB →
+      wordAccepts states q0 word trailer JW ⟨es, A.final⟩) :
+    ∃ (j : Nat) (w' : WSt),
+      j ≤ queryBound (stateStore states).length (edgeStore A.edges).length
+            ((encListWith encRule sys.rules).map WSym.tok).length (letterStore letters).length
+            states.length letters.length TB RD
+            (states.length * (letters.length * 2 ^ states.length)) JW ∧
+      RunsTo wProgram j
+        (wcfg .fg0 w (wska [] [] [] []
+          (queryFrame states sys A letters q0 word trailer) [] [] [] [] []))
+        (whlt w' (wska [bitSym (Saturation.acceptsCheck (Saturation.saturate states sys A
+            (states.length * (letters.length * 2 ^ states.length))) q0 word)] []
+          (stateStore A.final) [] trailer [] [] [] [] [])) ∧
+      Saturation.SatClosed sys (Saturation.saturate states sys A
+        (states.length * (letters.length * 2 ^ states.length))) :=
+  Proofs.Computability.Pds.Store.query_machine states letters sys A q0 word RD TB JW trailer w P
+    hruns hclosed hA hnd hTB huniv hsource hpop hroots hword
+
+/-- **The query's obligation, discharged from caps on a table.** The table the saturation leaves
+is existential, so the caps the word run is charged against cannot be stated about it in advance;
+this is how a caller supplies them for a given table, the same device `roundRuns_of_satRound` is
+for a round. -/
+theorem wordAccepts_of_caps (states : List (Nat ⊕ Nat)) (A : Automaton (Nat ⊕ Nat) Nat)
+    (q0 : Nat ⊕ Nat) (NT ST SS KQ WG STL ME SLM SQ K LT SP SW JW : Nat) (word : List Nat)
+    (trailer : List WSym)
+    (hnd : states.Nodup) (hq0 : q0 ∈ states)
+    (hstates : ∀ e ∈ A.edges, ∀ p ∈ e.targets, p ∈ states)
+    (hW : ∀ r ∈ A.edges.map encEdge, r.length ≤ WG)
+    (hKQ : ∀ p ∈ states, (encState p).length ≤ KQ)
+    (hSPcap : states.length * (2 ^ states.length * (states.length + 1) + 1) ≤ SP)
+    (hSW : (letterStore word.reverse).length ≤ SW)
+    (hLT : ∀ γ ∈ word, (encNat γ).length ≤ LT)
+    (hcs : ∀ γ ∈ word, (encNat γ).length ≤ LT
+      ∧ (∀ q ∈ states, (edgeHead q γ).length ≤ WG ∧ (encState q).length ≤ KQ
+          ∧ (storeSyms (genRecs (edgeHead q γ) [] (A.edges.map encEdge)).reverse).length ≤ STL
+          ∧ (Obligation.edgesFrom A q γ).length ≤ ME
+          ∧ (storeSyms ((edgeMasks states A q γ).map maskToks)).length ≤ SLM
+          ∧ (∀ e ∈ Obligation.edgesFrom A q γ, e.targets.length ≤ NT
+              ∧ (encListWith encState e.targets).length ≤ ST
+              ∧ (stateStore e.targets).length ≤ SS))
+      ∧ (maskSeqSyms (states.map fun q => edgeMasks states A q γ)).length ≤ SQ
+      ∧ (∀ q ∈ states, ∀ e ∈ Obligation.edgesFrom A q γ,
+          e.targets = Saturation.canon states e.targets)
+      ∧ (∀ q ∈ states, (Obligation.edgesFrom A q γ).length ≤ K))
+    (hJW : wordPrepBound (stateStore states).length (edgeStore A.edges).length LT
+            (letterStore word.reverse).length word.length
+          + (baseBound states.length (stateStore states).length KQ
+            + (wordBound states.length NT ST (stateStore states).length SS KQ WG
+                (A.edges.map encEdge).length (edgeStore A.edges).length STL ME LT SLM SQ SP
+                (2 ^ states.length) K SW word.length
+              + coupleBound states.length (stateStore states).length (edgeStore A.edges).length
+                  (stateStore [q0]).length SP (stateStore A.final).length KQ
+                  (2 ^ states.length) A.final.length)) ≤ JW) :
+    wordAccepts states q0 word trailer JW A :=
+  Proofs.Computability.Pds.Store.wordAccepts_of_caps states A q0 NT ST SS KQ WG STL ME SLM SQ K
+    LT SP SW JW word trailer hnd hq0 hstates hW hKQ hSPcap hSW hLT hcs hJW
+
+/-- **And the answer decides reachability.** With the premises of the repository's own saturation
+decision procedure — `Saturation.reaches_iff_acceptsCheck`, whose round bound is exactly the count
+this machine computes — the token the run halts with is `s` precisely when the queried
+configuration is reachable.
+
+This is a statement about the **prepared** query: reading those regions out of a raw query is the
+validator's job and is not done here, the two charges `RD` and `JW` are assumed uniformly, and
+nothing about complexity classes follows. -/
+theorem query_reaches (states : List (Nat ⊕ Nat)) (letters : List Nat) (sys : System Nat Nat)
+    (A : Automaton (Nat ⊕ Nat) Nat) (RD TB JW : Nat) (tgt : Config Nat Nat → Prop)
+    (c : Config Nat Nat) (trailer : List WSym) (w : WSt) (P : Automaton (Nat ⊕ Nat) Nat → Prop)
+    (hruns : ∀ B, P B → roundRuns states sys RD TB
+      (WSym.vmark :: (letterStore letters ++ WSym.ssep :: (wordSyms c.stack ++ WSym.ssep
+        :: WSym.zmark :: (stateStore [(Sum.inl c.location : Nat ⊕ Nat)] ++ WSym.ssep
+          :: (stateStore A.final ++ WSym.ssep :: trailer))))) B)
+    (hclosed : ∀ (B : Automaton (Nat ⊕ Nat) Nat) (es : List (Edge (Nat ⊕ Nat) Nat)), P B →
+      (∀ x, x ∈ es ↔ x ∈ (Saturation.satStep states sys B).edges) → es.Nodup →
+      (edgeStore es).length ≤ TB → P ⟨es, B.final⟩)
+    (hA : P A) (hnd : A.edges.Nodup) (hTB : (edgeStore A.edges).length ≤ TB)
+    (huniv : ∀ e ∈ A.edges, e ∈ Saturation.candidateEdges states letters)
+    (hsource : ∀ r ∈ sys.rules, (Sum.inl r.source : Nat ⊕ Nat) ∈ states)
+    (hpop : ∀ r ∈ sys.rules, r.pop ∈ letters)
+    (hroots : ∀ r ∈ sys.rules, ∀ tg ∈ r.targets,
+      (Sum.inl tg.location : Nat ⊕ Nat) ∈ states)
+    (hword : ∀ es : List (Edge (Nat ⊕ Nat) Nat),
+      (∀ x, x ∈ es ↔ x ∈ (Saturation.saturate states sys A
+        (states.length * (letters.length * 2 ^ states.length))).edges) → es.Nodup →
+      (edgeStore es).length ≤ TB →
+      wordAccepts states (Sum.inl c.location) c.stack trailer JW ⟨es, A.final⟩)
+    (hroot : Saturation.NoRootTargets A)
+    (hdenote : ∀ d, Saturation.configSet A d → tgt d)
+    (hdenote' : ∀ d, tgt d → Saturation.configSet A d) :
+    ∃ (j : Nat) (w' : WSt) (b : Bool),
+      j ≤ queryBound (stateStore states).length (edgeStore A.edges).length
+            ((encListWith encRule sys.rules).map WSym.tok).length (letterStore letters).length
+            states.length letters.length TB RD
+            (states.length * (letters.length * 2 ^ states.length)) JW ∧
+      RunsTo wProgram j
+        (wcfg .fg0 w (wska [] [] [] []
+          (queryFrame states sys A letters (Sum.inl c.location) c.stack trailer)
+          [] [] [] [] []))
+        (whlt w' (wska [bitSym b] [] (stateStore A.final) [] trailer [] [] [] [] [])) ∧
+      (b = true ↔ sys.Reaches tgt c) :=
+  Proofs.Computability.Pds.Store.query_reaches states letters sys A RD TB JW tgt c trailer w P
+    hruns hclosed hA hnd hTB huniv hsource hpop hroots hword hroot hdenote hdenote'
+
+theorem satRoundsBound_def (SM CP TB RD K : Nat) :
+    satRoundsBound SM CP TB RD K
+      = K * (iterDigBound SM CP + iterStepBound SM CP TB + RD + 1) := rfl
+
+theorem queryMoveBound_def (SM TB RL LS : Nat) :
+    queryMoveBound SM TB RL LS = RL + 2 * LS + 2 * TB + 3 * SM + 11 := rfl
+
+theorem queryBound_def (SM SL RS LS W L TB RD K JW : Nat) :
+    queryBound SM SL RS LS W L TB RD K JW
+      = fuelGenBound SM SL RS LS W L + satRoundsBound SM RS TB RD K
+        + (iterDigBound SM RS + 1) + queryMoveBound SM TB RS LS + JW := rfl
+
+/-! ### What the prepared query does not do
+
+`query_machine` and `query_reaches` are about a **prepared** query: canonical encoded regions, laid
+out as `queryFrame` says. What is not claimed:
+
+1. **Raw-query validation.** Reading the declarations, the rules, the letter scope, the input
+   automaton, the word and the control tag out of a raw input, and checking that they are
+   well-formed, is [the validator's](pds-validator.md) job. This run assumes the prepared regions
+   and nothing checks them here.
+2. **Uniform bounds.** Two charges are **assumed** uniformly, as hypotheses: `RD` for one round
+   (over every table the rounds reach) and `JW` for the word-and-acceptance run (over every table
+   the rounds could leave). `roundRuns_of_satRound` and `wordAccepts_of_caps` discharge them for a
+   *given* table from caps on that table; a closed-form bound in the query's own size — which is
+   what a complexity statement would need — is not proved.
+3. **Any complexity-class statement.** The count the machine writes is exponential in the
+   declaration count, and so is the charge. Nothing here is an EXPTIME claim.
+
+None of 1–3 is built, and nothing claims them. -/
 
 /-! ### What the acceptance pass does not do
 

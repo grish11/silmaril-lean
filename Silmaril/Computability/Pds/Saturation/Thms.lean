@@ -147,6 +147,10 @@ theorem satCandidates_mem_congr {states : List (P ⊕ X)} {s : System P Γ}
     e ∈ satCandidates states s B ↔ e ∈ satCandidates states s C :=
   Proofs.Computability.Pds.Saturation.satCandidates_mem_congr h e
 
+theorem saturate_final {states : List (P ⊕ X)} {s : System P Γ} (n : Nat)
+    (A : Automaton (P ⊕ X) Γ) : (saturate states s A n).final = A.final :=
+  Proofs.Computability.Pds.Saturation.saturate_final n A
+
 theorem satStep_mem_congr {states : List (P ⊕ X)} {s : System P Γ}
     {B C : Automaton (P ⊕ X) Γ} (h : ∀ x, x ∈ B.edges ↔ x ∈ C.edges)
     (x : Edge (P ⊕ X) Γ) :
@@ -276,6 +280,19 @@ theorem leads_mem_states {A : Automaton S Γ} {states : List S}
     (hstates : ∀ e ∈ A.edges, ∀ q ∈ e.targets, q ∈ states) (w : List Γ) (q : S)
     (hq : q ∈ states) (T : List S) (hL : A.Leads q w T) : ∀ p ∈ T, p ∈ states :=
   Proofs.Computability.Pds.Saturation.leads_mem_states hstates w q hq T hL
+
+omit [DecidableEq S] [DecidableEq Γ] in
+/-- **Acceptance reads the edges only through membership.** Two automata with the same final
+states whose edge lists have the same members accept the same words — which is what lets a machine
+whose table is only *member-equal* to the saturation's decide the saturation's own question. -/
+theorem accepts_edges_congr {B C : Automaton S Γ} (h : ∀ x, x ∈ B.edges ↔ x ∈ C.edges)
+    (hf : B.final = C.final) (q : S) (w : List Γ) : B.Accepts q w ↔ C.Accepts q w :=
+  Proofs.Computability.Pds.Saturation.accepts_edges_congr h hf q w
+
+/-- **And so does the executable check.** -/
+theorem acceptsCheck_edges_congr {B C : Automaton S Γ} (h : ∀ x, x ∈ B.edges ↔ x ∈ C.edges)
+    (hf : B.final = C.final) (q : S) (w : List Γ) : acceptsCheck B q w = acceptsCheck C q w :=
+  Proofs.Computability.Pds.Saturation.acceptsCheck_edges_congr h hf q w
 
 /-- **The Boolean acceptance check decides acceptance.** -/
 theorem acceptsCheck_eq_true_iff {A : Automaton S Γ} {w : List Γ} {q : S} :
