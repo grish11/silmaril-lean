@@ -215,9 +215,9 @@ Requirements and limits:
   this adapter.
 - **No guard table:** worlds have no guard table, and the adapter carries no
   guard evidence.
-- **No later worlds:** the block must already be a `Block W.signature`. The
-  adapter does not move a block past a preceding book (see "Still
-  missing").
+- **Later worlds:** the block must already be a `Block W.signature`. To use a
+  block lowered over an earlier signature, move it with `Block.mapOld` (see
+  "After a preceding book").
 
 ### SIL-EVENS and SIL-ODDS
 
@@ -277,15 +277,88 @@ extension is `worldModel`, the admitted interpretation (`development_model`).
   - A hand-written one-member block, or bodies not produced by the shared
     lowering, are not ruled out.
 
+## After a preceding book (`Upstream/After.lean`)
+
+### Weakening a block (`Recursive/Transport`)
+
+`Body.mapOld σ` maps a body's old-world terms along a signature inclusion
+`σ : S ⟶ T`: its tests, base terms, contexts and call arguments. Member calls
+are left unchanged.
+
+- **No renaming:** signature arrows are name-preserving inclusions, so the
+  map cannot merge names.
+- **Collision condition:** `Block.mapOld` requires the members to be fresh in
+  `T` (`MembersFreshIn`), since `T` may declare names `S` does not.
+  Theorem-name freshness in the later world remains `AdmittedBlock`'s
+  condition.
+- **Induced arrow:** `Block.mapOldHom` includes the old block's signature in
+  the moved block's.
+
+Commuting theorems:
+- **Terms and equations:** `Body.toTerm_mapOld` and `Block.equation_mapOld`.
+  The moved term or equation is the original one, mapped along `mapOldHom`.
+- **Evaluation:** `Body.callsSatisfy_mapOld` and `Body.evalWith_mapOld`. In a
+  model of `T`, the moved body makes the same calls and returns the same value
+  as the original in the reduct along `σ`.
+- **Blocks:** `Block.terminatesBy_mapOld` and `Block.interpretBy_mapOld`
+  lift this to the whole block. `Block.modelBy_mapOld_reduct` shows the moved
+  block's model, restricted along `mapOldHom`, is the original block's model
+  over the reduct.
+
+### SIL-EVENS and SIL-ODDS after `(defun sil-pair (x) (cons x x))`
+
+- **Preceding book:** `prefixBook` defines the unrelated SIL-PAIR, giving
+  `prefixWorld`.
+- **Moving the block:** #8162's block is moved along the initial world's
+  inclusion into `prefixWorld` (`blockAfter`).
+  - `membersFresh` checks the collision condition: neither member is
+    SIL-PAIR.
+  - `admittedAfter` admits the moved block with #8162's measure argument and
+    certificate. Its acceptance is checked by evaluation (`rfl`) on the moved
+    bodies, not transported by a theorem.
+- **`after_checked`:** the preceding book, then the admitted block, is
+  checked.
+- **`after_equations` and `pair_equation_mem`:** the final world's block
+  equations are #8162's equations, mapped. SIL-PAIR's definition is still one
+  of its defining equations.
+- **`after_models`:** take any model `N` of `prefixWorld` with a `CdrSize`.
+  - The admitted model is a model of the final world.
+  - Its reduct to `prefixWorld` is `N`, so SIL-PAIR keeps its interpretation,
+    and SIL-PAIR's equation holds in the admitted model.
+  - Its reduct to #8162's block signature is #8162's block model over `N`'s
+    reduct.
+- **`after_model`:** such a model exists for the whole development. It
+  restricts to the initial object model, using `Book.expand` for the
+  preceding book.
+- **Collision tests:** two examples in `Tests.lean` refuse a collision rather
+  than resolve it.
+  - A preceding definition named SIL-EVENS breaks `MembersFreshIn`.
+  - A preceding theorem named SIL-ODDS breaks `TheoremNamesFresh`.
+
+### Weakening, not calling earlier definitions
+
+`after_body` states that the moved bodies are #8162's bodies with their old
+terms mapped. They call no function that the preceding book added.
+
+Calling an earlier definition such as SIL-PAIR needs a body lowered over
+`prefixWorld`'s signature. That is a separate ability, and it is not
+available:
+- **Exact boundary:** `Translated.Recursive.oldTermWith`
+  (`Translated/Recursive/Defs.lean`) turns only CONSP, CDR, CAR, EQ and EQUAL
+  into old terms, plus BINARY-+ when the profile has `plus`. Any other call
+  gives `none`, even with a profile whose `old` signature declares SIL-PAIR.
+- **Source signature:** the translated source would also have to declare and
+  interpret SIL-PAIR.
+
 ### Still missing
 
-- **Later worlds:** translated recursive bodies are lowered only over
-  `Signature.empty`. A block cannot yet enter after an earlier book or call
-  previously defined functions.
-- **Best next reusable proof:** a `Recursive.Body.map` along a signature
-  morphism `S ⟶ T`, commuting with `Body.toTerm`, `CallsSatisfy` and
-  `evalWith`. That would move a lowered block to any world whose signature
-  extends `Signature.empty` and has the members fresh.
+- **Calling earlier definitions:** an `oldTermWith` case for calls to
+  declared old symbols, with its `oldTermWith_sound` and
+  `lowerBodyWith_guards` cases.
+- **Certificate transport:** a theorem that `Certificate.check` is unchanged
+  by `Body.mapOld`, so that an `AdmittedBlock` moves without re-checking. The
+  example re-checks by evaluation.
+- **Guards:** worlds have no guard table, and the CDR size is still required.
 - **Block events in books:** making a block an entry of `Book` would change
   `Event`. `Book.valid`, `expand` and `entails_iff` would then need
   termination evidence for every model. That is a redesign, not an adapter.

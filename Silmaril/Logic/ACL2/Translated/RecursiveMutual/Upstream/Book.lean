@@ -34,8 +34,8 @@ SIL-EVENS and SIL-ODDS enter the existing world interface in one checked world-e
   still builds an unadmitted extension from the edited block; hand-written bodies are not covered.
 
 Requirements and limits: the model results need a `CdrSize` for the carrier (here `objectCdrSize`);
-the world has no guard table; and translated blocks are lowered over `Signature.empty`, so they
-enter only the initial world, not after a preceding book.
+the world has no guard table; and translated blocks are lowered over `Signature.empty`. Here the block
+enters the initial world; `Upstream/After.lean` moves it past a preceding book with `Block.mapOld`.
 -/
 
 namespace Silmaril.Logic.ACL2.Translated.RecursiveMutual.Upstream
