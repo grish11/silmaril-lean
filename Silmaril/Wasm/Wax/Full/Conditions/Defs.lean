@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Wasm.Wax.Full.Preprocess.Defs
+public import Std.Data.HashSet
 
 @[expose] public section
 
@@ -24,17 +25,32 @@ two kinds.
 
 A configuration here is a **region** per variable: a truth value; for a string, one of
 its constants or "other"; for a version, one of the `2n + 1` regions of the dense order
-its `n` distinct constants cut (each constant, the gap just below each, above them all). Every
-atom's value depends only on the regions (`Conditions.Thms`), and every combination of
-regions is a consistent configuration upstream, since the theories are per variable. So
-enumerating combinations gives exactly upstream's consistent configurations, the
-`Cond_plan` exhaustive runs, without needing a `-D` value for each: a gap with no integer
-inside, which upstream still explores, is explored here too.
+its `n` distinct constants cut (each constant, the gap just below each, above them all).
 
-A configuration is applied by rewriting every open condition to a constant
-(`.and []` or `.or []`) and specializing. Upstream stops exploring after 4096 runs
-(`Cond_plan.max_runs`) and warns. Here more than 4096 combinations is a resource exit,
-reported as unsupported, never a truncated check.
+What is checked, at the level of atoms (`Conditions.Thms`): every value of a variable
+lies in one of its regions, which compares with every constant as the value does. So the
+region combinations cover every assignment of values, and a gap with no integer inside
+is covered without a `-D` value for it.
+
+What is argued, not checked: that every combination is also consistent for upstream's
+solver (its theories are per variable, and `Leq` is dense), so no combination
+explores a world upstream would not.
+
+Combinations are not runs. Upstream's exhaustive `Cond_plan` makes one run per
+reachable side of each conditional it meets, deduplicated by seed; many combinations
+give the same guard outcomes. `configurations` keeps one combination per distinct vector
+of guard outcomes (over every open condition, reachable or not), which is what decides
+the specialization. That count is not shown to equal upstream's run count.
+
+A configuration is applied by rewriting every open condition to a constant (`.and []`
+or `.or []`) and specializing. There are two resource exits, reported as unsupported,
+never a truncated check:
+- more than 262144 region combinations to enumerate;
+- more than 4096 distinct guard outcomes.
+
+Upstream instead stops after 4096 runs and warns. Neither exit claims to be at the same
+point as upstream's truncation: a module with many guard outcomes but few reachable
+runs is accepted there and reported here.
 -/
 
 namespace Silmaril.Wasm.Wax.Full.Conditions
@@ -165,136 +181,184 @@ partial def eval (vs : Vars) (ρ : Config) : Cond → Bool
     | .string s1, .string s2 => if op == .eq then s1.desc == s2.desc else s1.desc != s2.desc
     | _, _ => cmpBool op (eval vs ρ a) (eval vs ρ b)
 
-/-- Every combination of the variables' regions, at most `cap` of them. -/
-def configurations (vs : Vars) (cap : Nat := 4096) : Except Nat (List Config) :=
-  let n := vs.foldl (fun acc (_, i) => acc * (regions i).length) 1
-  if n > cap then .error n
-  else .ok <| vs.foldr (fun (x, i) acc => (regions i).flatMap fun r => acc.map ((x, r) :: ·)) [[]]
+/-- Why the exploration stopped. -/
+inductive Exit where
+  /-- More region combinations than `budget` to enumerate. -/
+  | budget (combinations : Nat)
+  /-- More distinct guard outcomes than `cap`. -/
+  | cap (outcomes : Nat)
+  deriving Repr, Inhabited
 
-/-! ## Rewriting a module's open conditions -/
+/-- The region combination numbered `k` (mixed radix over the variables' regions). -/
+def decode (vs : Vars) (k : Nat) : Config :=
+  (vs.foldl (fun (acc, k) (x, i) =>
+    let rs := regions i
+    (acc ++ [(x, rs[k % rs.length]!)], k / rs.length)) ([], k)).1
+
+/-- The configurations to type: one region combination per distinct vector of guard
+outcomes (`conds` evaluated in order). Region combinations giving the same outcomes give
+the same specialization, so one stands for all. At most `budget` combinations are
+enumerated and at most `cap` distinct outcome vectors kept; past either, a resource
+exit. -/
+def configurations (vs : Vars) (conds : List Cond) (cap : Nat := 4096) (budget : Nat := 262144) :
+    Except Exit (List Config) := Id.run do
+  let n := vs.foldl (fun acc (_, i) => acc * (regions i).length) 1
+  if n > budget then return .error (.budget n)
+  let mut seen : Std.HashSet (List Bool) := {}
+  let mut out : Array Config := #[]
+  for k in [0:n] do
+    let ρ := decode vs k
+    let v := conds.map (eval vs ρ)
+    if seen.contains v then continue
+    seen := seen.insert v
+    out := out.push ρ
+    if out.size > cap then return .error (.cap out.size)
+  return .ok out.toList
+
+/-! ## The module's open conditions: one traversal
+
+`mapModuleM` visits every condition of a module, in source order: conditional fields at
+any depth, attribute guards (and attribute values), and statement-level conditionals in
+function bodies, global initializers, segment offsets and initializers, and table
+initializers. The pipeline collects the open conditions with it (`collect`) and applies a
+configuration with it (`apply`), so the two cannot disagree on which conditions there
+are. -/
 
 section
-variable (g : Cond → Cond)
+variable {M : Type → Type} [Monad M] (g : Cond → M Cond)
 
-partial def mapInstr : Instr Loc → Instr Loc
-  | .mk d info hints => .mk (mapDesc d) info hints
+partial def mapInstrM : Instr Loc → M (Instr Loc)
+  | .mk d info hints => do return .mk (← mapDesc d) info hints
 where
-  mi (i : Instr Loc) : Instr Loc := mapInstr i
-  mo (i : Option (Instr Loc)) : Option (Instr Loc) := i.map mapInstr
-  ml (is : List (Instr Loc)) : List (Instr Loc) := is.map mapInstr
-  mb (b : Located (List (Instr Loc))) : Located (List (Instr Loc)) := ⟨b.desc.map mapInstr, b.loc⟩
-  mbo (b : Option (Located (List (Instr Loc)))) : Option (Located (List (Instr Loc))) :=
-    b.map fun b => ⟨b.desc.map mapInstr, b.loc⟩
-  mlab (l : List (Ident × Located (List (Instr Loc)))) : List (Ident × Located (List (Instr Loc))) :=
-    l.map fun (x, b) => (x, ⟨b.desc.map mapInstr, b.loc⟩)
+  mi (i : Instr Loc) : M (Instr Loc) := mapInstrM i
+  mo (i : Option (Instr Loc)) : M (Option (Instr Loc)) := i.mapM mapInstrM
+  ml (is : List (Instr Loc)) : M (List (Instr Loc)) := is.mapM mapInstrM
+  mb (b : Located (List (Instr Loc))) : M (Located (List (Instr Loc))) := do
+    return ⟨← b.desc.mapM mapInstrM, b.loc⟩
+  mbo (b : Option (Located (List (Instr Loc)))) : M (Option (Located (List (Instr Loc)))) :=
+    b.mapM fun b => do return ⟨← b.desc.mapM mapInstrM, b.loc⟩
+  mlab (l : List (Ident × Located (List (Instr Loc)))) : M (List (Ident × Located (List (Instr Loc)))) :=
+    l.mapM fun (x, b) => do return (x, ⟨← b.desc.mapM mapInstrM, b.loc⟩)
   marms (l : List (MatchPattern × Located (List (Instr Loc)))) :
-      List (MatchPattern × Located (List (Instr Loc))) :=
-    l.map fun (p, b) => (p, ⟨b.desc.map mapInstr, b.loc⟩)
-  mfields (l : List (Ident × Option (Instr Loc))) : List (Ident × Option (Instr Loc)) :=
-    l.map fun (x, e) => (x, e.map mapInstr)
-  mtc (l : List (TryCatchArm Loc)) : List (TryCatchArm Loc) :=
-    l.map fun | .mk t r ts b => .mk t r ts ⟨b.desc.map mapInstr, b.loc⟩
-  mapDesc : InstrDesc Loc → InstrDesc Loc
-    | .block x0 x1 x2 => .block x0 x1 (mb x2)
-    | .loop x0 x1 x2 => .loop x0 x1 (mb x2)
-    | .while_ x0 x1 x2 x3 => .while_ x0 (mi x1) (mo x2) (mb x3)
-    | .if_ x0 x1 x2 x3 x4 => .if_ x0 x1 (mi x2) (mb x3) (mbo x4)
-    | .tryTable x0 x1 x2 x3 => .tryTable x0 x1 x2 (mb x3)
-    | .try_ x0 x1 x2 x3 x4 => .try_ x0 x1 (mb x2) (mlab x3) (mbo x4)
-    | .tryCatch x0 x1 x2 x3 => .tryCatch x0 x1 (mb x2) (mtc x3)
-    | .unreachable => .unreachable
-    | .nop => .nop
-    | .hole => .hole
-    | .null => .null
-    | .get x0 => .get x0
-    | .path x0 x1 => .path x0 x1
-    | .set x0 x1 x2 => .set x0 x1 (mi x2)
-    | .tee x0 x1 => .tee x0 (mi x1)
-    | .call x0 x1 => .call (mi x0) (ml x1)
-    | .tailCall x0 x1 => .tailCall (mi x0) (ml x1)
-    | .labelled x0 x1 => .labelled x0 (mi x1)
-    | .char x0 => .char x0
-    | .string x0 x1 => .string x0 x1
-    | .int x0 => .int x0
-    | .float x0 => .float x0
-    | .cast x0 x1 => .cast (mi x0) x1
-    | .castDesc x0 x1 x2 => .castDesc (mi x0) x1 (mi x2)
-    | .test x0 x1 => .test (mi x0) x1
-    | .nonNull x0 => .nonNull (mi x0)
-    | .struct x0 x1 => .struct x0 (mfields x1)
-    | .structDefault x0 => .structDefault x0
-    | .structDesc x0 x1 => .structDesc (mi x0) (mfields x1)
-    | .structDefaultDesc x0 => .structDefaultDesc (mi x0)
-    | .structGet x0 x1 => .structGet (mi x0) x1
-    | .getDescriptor x0 => .getDescriptor (mi x0)
-    | .structSet x0 x1 x2 => .structSet (mi x0) x1 (mi x2)
-    | .array x0 x1 x2 => .array x0 (mi x1) (mi x2)
-    | .arrayDefault x0 x1 => .arrayDefault x0 (mi x1)
-    | .arrayFixed x0 x1 => .arrayFixed x0 (ml x1)
-    | .arraySegment x0 x1 x2 x3 => .arraySegment x0 x1 (mi x2) (mi x3)
-    | .arrayGet x0 x1 => .arrayGet (mi x0) (mi x1)
-    | .arraySet x0 x1 x2 => .arraySet (mi x0) (mi x1) (mi x2)
-    | .binOp x0 x1 x2 => .binOp x0 (mi x1) (mi x2)
-    | .unOp x0 x1 => .unOp x0 (mi x1)
-    | .let_ x0 x1 => .let_ x0 (mo x1)
-    | .br x0 x1 => .br x0 (mo x1)
-    | .brIf x0 x1 => .brIf x0 (mi x1)
-    | .brTable x0 x1 => .brTable x0 (mi x1)
-    | .dispatch x0 x1 x2 x3 => .dispatch (mi x0) x1 x2 (mlab x3)
-    | .match_ x0 x1 x2 => .match_ (mi x0) (marms x1) (mb x2)
-    | .brOnNull x0 x1 => .brOnNull x0 (mi x1)
-    | .brOnNonNull x0 x1 => .brOnNonNull x0 (mi x1)
-    | .brOnCast x0 x1 x2 => .brOnCast x0 x1 (mi x2)
-    | .brOnCastFail x0 x1 x2 => .brOnCastFail x0 x1 (mi x2)
-    | .brOnCastDescEq x0 x1 x2 x3 => .brOnCastDescEq x0 x1 (mi x2) (mi x3)
-    | .brOnCastDescEqFail x0 x1 x2 x3 => .brOnCastDescEqFail x0 x1 (mi x2) (mi x3)
-    | .throw x0 x1 => .throw x0 (ml x1)
-    | .throwRef x0 => .throwRef (mi x0)
-    | .contNew x0 x1 => .contNew x0 (mi x1)
-    | .contBind x0 x1 x2 => .contBind x0 x1 (ml x2)
-    | .suspend x0 x1 => .suspend x0 (ml x1)
-    | .resume x0 x1 x2 => .resume x0 x1 (ml x2)
-    | .resumeThrow x0 x1 x2 x3 => .resumeThrow x0 x1 x2 (ml x3)
-    | .resumeThrowRef x0 x1 x2 => .resumeThrowRef x0 x1 (ml x2)
-    | .switch x0 x1 x2 => .switch x0 x1 (ml x2)
-    | .on x0 x1 => .on (mi x0) x1
-    | .return_ x0 => .return_ (mo x0)
-    | .sequence x0 => .sequence (ml x0)
-    | .select x0 x1 x2 => .select (mi x0) (mi x1) (mi x2)
-    | .ifAnnotation x0 x1 x2 => .ifAnnotation (g x0) (mb x1) (mbo x2)
+      M (List (MatchPattern × Located (List (Instr Loc)))) :=
+    l.mapM fun (p, b) => do return (p, ⟨← b.desc.mapM mapInstrM, b.loc⟩)
+  mfields (l : List (Ident × Option (Instr Loc))) : M (List (Ident × Option (Instr Loc))) :=
+    l.mapM fun (x, e) => do return (x, ← e.mapM mapInstrM)
+  mtc (l : List (TryCatchArm Loc)) : M (List (TryCatchArm Loc)) :=
+    l.mapM fun | .mk t r ts b => do return .mk t r ts ⟨← b.desc.mapM mapInstrM, b.loc⟩
+  mapDesc : InstrDesc Loc → M (InstrDesc Loc)
+    | .block x0 x1 x2 => return .block x0 x1 (← mb x2)
+    | .loop x0 x1 x2 => return .loop x0 x1 (← mb x2)
+    | .while_ x0 x1 x2 x3 => return .while_ x0 (← mi x1) (← mo x2) (← mb x3)
+    | .if_ x0 x1 x2 x3 x4 => return .if_ x0 x1 (← mi x2) (← mb x3) (← mbo x4)
+    | .tryTable x0 x1 x2 x3 => return .tryTable x0 x1 x2 (← mb x3)
+    | .try_ x0 x1 x2 x3 x4 => return .try_ x0 x1 (← mb x2) (← mlab x3) (← mbo x4)
+    | .tryCatch x0 x1 x2 x3 => return .tryCatch x0 x1 (← mb x2) (← mtc x3)
+    | .unreachable => return .unreachable
+    | .nop => return .nop
+    | .hole => return .hole
+    | .null => return .null
+    | .get x0 => return .get x0
+    | .path x0 x1 => return .path x0 x1
+    | .set x0 x1 x2 => return .set x0 x1 (← mi x2)
+    | .tee x0 x1 => return .tee x0 (← mi x1)
+    | .call x0 x1 => return .call (← mi x0) (← ml x1)
+    | .tailCall x0 x1 => return .tailCall (← mi x0) (← ml x1)
+    | .labelled x0 x1 => return .labelled x0 (← mi x1)
+    | .char x0 => return .char x0
+    | .string x0 x1 => return .string x0 x1
+    | .int x0 => return .int x0
+    | .float x0 => return .float x0
+    | .cast x0 x1 => return .cast (← mi x0) x1
+    | .castDesc x0 x1 x2 => return .castDesc (← mi x0) x1 (← mi x2)
+    | .test x0 x1 => return .test (← mi x0) x1
+    | .nonNull x0 => return .nonNull (← mi x0)
+    | .struct x0 x1 => return .struct x0 (← mfields x1)
+    | .structDefault x0 => return .structDefault x0
+    | .structDesc x0 x1 => return .structDesc (← mi x0) (← mfields x1)
+    | .structDefaultDesc x0 => return .structDefaultDesc (← mi x0)
+    | .structGet x0 x1 => return .structGet (← mi x0) x1
+    | .getDescriptor x0 => return .getDescriptor (← mi x0)
+    | .structSet x0 x1 x2 => return .structSet (← mi x0) x1 (← mi x2)
+    | .array x0 x1 x2 => return .array x0 (← mi x1) (← mi x2)
+    | .arrayDefault x0 x1 => return .arrayDefault x0 (← mi x1)
+    | .arrayFixed x0 x1 => return .arrayFixed x0 (← ml x1)
+    | .arraySegment x0 x1 x2 x3 => return .arraySegment x0 x1 (← mi x2) (← mi x3)
+    | .arrayGet x0 x1 => return .arrayGet (← mi x0) (← mi x1)
+    | .arraySet x0 x1 x2 => return .arraySet (← mi x0) (← mi x1) (← mi x2)
+    | .binOp x0 x1 x2 => return .binOp x0 (← mi x1) (← mi x2)
+    | .unOp x0 x1 => return .unOp x0 (← mi x1)
+    | .let_ x0 x1 => return .let_ x0 (← mo x1)
+    | .br x0 x1 => return .br x0 (← mo x1)
+    | .brIf x0 x1 => return .brIf x0 (← mi x1)
+    | .brTable x0 x1 => return .brTable x0 (← mi x1)
+    | .dispatch x0 x1 x2 x3 => return .dispatch (← mi x0) x1 x2 (← mlab x3)
+    | .match_ x0 x1 x2 => return .match_ (← mi x0) (← marms x1) (← mb x2)
+    | .brOnNull x0 x1 => return .brOnNull x0 (← mi x1)
+    | .brOnNonNull x0 x1 => return .brOnNonNull x0 (← mi x1)
+    | .brOnCast x0 x1 x2 => return .brOnCast x0 x1 (← mi x2)
+    | .brOnCastFail x0 x1 x2 => return .brOnCastFail x0 x1 (← mi x2)
+    | .brOnCastDescEq x0 x1 x2 x3 => return .brOnCastDescEq x0 x1 (← mi x2) (← mi x3)
+    | .brOnCastDescEqFail x0 x1 x2 x3 => return .brOnCastDescEqFail x0 x1 (← mi x2) (← mi x3)
+    | .throw x0 x1 => return .throw x0 (← ml x1)
+    | .throwRef x0 => return .throwRef (← mi x0)
+    | .contNew x0 x1 => return .contNew x0 (← mi x1)
+    | .contBind x0 x1 x2 => return .contBind x0 x1 (← ml x2)
+    | .suspend x0 x1 => return .suspend x0 (← ml x1)
+    | .resume x0 x1 x2 => return .resume x0 x1 (← ml x2)
+    | .resumeThrow x0 x1 x2 x3 => return .resumeThrow x0 x1 x2 (← ml x3)
+    | .resumeThrowRef x0 x1 x2 => return .resumeThrowRef x0 x1 (← ml x2)
+    | .switch x0 x1 x2 => return .switch x0 x1 (← ml x2)
+    | .on x0 x1 => return .on (← mi x0) x1
+    | .return_ x0 => return .return_ (← mo x0)
+    | .sequence x0 => return .sequence (← ml x0)
+    | .select x0 x1 x2 => return .select (← mi x0) (← mi x1) (← mi x2)
+    | .ifAnnotation x0 x1 x2 => return .ifAnnotation (← g x0) (← mb x1) (← mbo x2)
 
+def mapAttrM (a : Attribute) : M Attribute := do
+  return { a with value := ← a.value.mapM (mapInstrM g)
+                  guard := ← a.guard.mapM fun c => do return ⟨← g c.desc, c.loc⟩ }
 
-def mapAttr (a : Attribute) : Attribute :=
-  { a with value := a.value.map (mapInstr g), guard := a.guard.map fun c => ⟨g c.desc, c.loc⟩ }
+def mapDeclM (d : Located ImportDecl) : M (Located ImportDecl) := do
+  return ⟨{ d.desc with attributes := ← d.desc.attributes.mapM (mapAttrM g) }, d.loc⟩
 
-def mapDecl (d : Located ImportDecl) : Located ImportDecl :=
-  ⟨{ d.desc with attributes := d.desc.attributes.map (mapAttr g) }, d.loc⟩
-
-/-- Rewrite every condition of a module: conditional fields, attribute guards and
-statement-level conditionals, at any depth. -/
-partial def mapModule (m : Module Loc) : Module Loc :=
-  m.map fun f => ⟨mapField f.desc, f.loc⟩
+/-- Visit (and rewrite) every condition of a module, in source order. -/
+partial def mapModuleM (m : Module Loc) : M (Module Loc) :=
+  m.mapM fun f => do return ⟨← mapField f.desc, f.loc⟩
 where
-  mapField : ModuleField Loc → ModuleField Loc
-    | .func n t s (l, b) a => .func n t s (l, b.map (mapInstr g)) (a.map (mapAttr g))
-    | .global n mu t i a => .global n mu t (mapInstr g i) (a.map (mapAttr g))
-    | .tag n t s a => .tag n t s (a.map (mapAttr g))
-    | .memory n at_ l p sh d a =>
-      .memory n at_ l p sh (d.map fun x => { x with offset := mapInstr g x.offset }) (a.map (mapAttr g))
-    | .data n md i a =>
-      .data n (match md with | .passive => .passive | .active x o => .active x (mapInstr g o)) i
-        (a.map (mapAttr g))
-    | .table n at_ r l i a => .table n at_ r l (i.map (mapInstr g)) (a.map (mapAttr g))
-    | .elem n r md i a =>
-      .elem n r (match md with | .passive => .passive | .active x o => .active x (mapInstr g o))
-        (i.map (mapInstr g)) (a.map (mapAttr g))
-    | .import_ md d => .import_ md (mapDecl g d)
-    | .importGroup md ds => .importGroup md (ds.map (mapDecl g))
-    | .conditional c th el =>
-      .conditional (g c) ⟨mapModule th.desc, th.loc⟩ (el.map fun e => ⟨mapModule e.desc, e.loc⟩)
-    | f => f
+  attrs (a : List Attribute) : M (List Attribute) := a.mapM (mapAttrM g)
+  mode (md : DataMode Loc) : M (DataMode Loc) := match md with
+    | .passive => pure .passive
+    | .active x o => do return .active x (← mapInstrM g o)
+  emode (md : ElemMode Loc) : M (ElemMode Loc) := match md with
+    | .passive => pure .passive
+    | .active x o => do return .active x (← mapInstrM g o)
+  mapField : ModuleField Loc → M (ModuleField Loc)
+    | .func n t s (l, b) a => do return .func n t s (l, ← b.mapM (mapInstrM g)) (← attrs a)
+    | .global n mu t i a => do return .global n mu t (← mapInstrM g i) (← attrs a)
+    | .tag n t s a => do return .tag n t s (← attrs a)
+    | .memory n at_ l p sh d a => do
+      return .memory n at_ l p sh (← d.mapM fun x => do return { x with offset := ← mapInstrM g x.offset })
+        (← attrs a)
+    | .data n md i a => do return .data n (← mode md) i (← attrs a)
+    | .table n at_ r l i a => do return .table n at_ r l (← i.mapM (mapInstrM g)) (← attrs a)
+    | .elem n r md i a => do return .elem n r (← emode md) (← i.mapM (mapInstrM g)) (← attrs a)
+    | .import_ md d => do return .import_ md (← mapDeclM g d)
+    | .importGroup md ds => do return .importGroup md (← ds.mapM (mapDeclM g))
+    | .conditional c th el => do
+      let c' ← g c
+      return .conditional c' ⟨← mapModuleM th.desc, th.loc⟩ (← el.mapM fun e => do return ⟨← mapModuleM e.desc, e.loc⟩)
+    | f => pure f
 
 end
+
+/-- Every condition of a module, in source order (`mapModuleM`). -/
+def collect (m : Module Loc) : List Cond :=
+  ((mapModuleM (M := StateM (List Cond)) (fun c => do modify (c :: ·); pure c) m).run []).2.reverse
+
+/-- Rewrite every condition of a module (`mapModuleM`). -/
+def mapModule (g : Cond → Cond) (m : Module Loc) : Module Loc :=
+  Id.run (mapModuleM (M := Id) (fun c => pure (g c)) m)
 
 /-- The constant form of a condition's value: `.and []` is true, `.or []` false. -/
 def constCond (b : Bool) : Cond := if b then .and [] else .or []
