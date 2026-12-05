@@ -636,6 +636,15 @@ The full compiler does the same for module-level and statement-level conditional
     differential gap where upstream's own stitched output is invalid. Examples: a
     function or an alias with different types per branch used outside them
     (`cond/owner/fn_sig.wax`, `glob.wax`), which upstream rejects.
+  - **The reasons name what is missing.** With the owner plan, branch selection follows
+    upstream's owner runs. An invalid combined output is then reported as "with
+    upstream's owner plan; the combined lowering is not shown to equal upstream's
+    stitched output (per-run stack and local state are not replayed)". A refused valid
+    one is reported as "built with upstream's owner plan, differs in a configuration
+    from that configuration's own lowering; the acceptance guard compares with isolated
+    lowerings, not owner runs". Without the plan, both say "owner-run selection is not
+    implemented". `Pipeline.Tests` and `stitch.py` pin both forms exactly. Acceptance is
+    unchanged.
   - **A valid combined output is not a correctness claim.** It is accepted only when two
     further checks pass:
     1. a syntactic heuristic (`Pipeline.heuristicAdmits`, not a checked criterion) admits
@@ -672,7 +681,8 @@ The full compiler does the same for module-level and statement-level conditional
   does not show faithful branch selection. Example: upstream's primary run skips an
   inconsistent then-branch returning `&?any` and types `let y = h()` with the
   else-branch's `&?eq`; the then-first union types `y` as `anyref`, which validates
-  too, but the output differs. **Open:** owner-run selection is not implemented.
+  too, but the output differs. **Open** (when this was written): owner-run selection.
+  The owner plan below now covers boolean conditions at field and statement level.
 
   Measured against the reference, these rules cost the following, compared with
   `main` at #8145:
@@ -1034,8 +1044,10 @@ module) is checked too. The results:
   an observation on these fixtures, not a property of Wax or of upstream in general.
   The exception is listed with its reason in `REFERENCE_NONCOMMUTING`:
   `primary_then.wax` under `p = false`, where the primary run's then-preference gives
-  `anyref` and the `-D p=false` compile `eqref`. The script fails on an unlisted or
-  stale entry.
+  `anyref` and the `-D p=false` compile `eqref`. The entry pins those contents
+  (`(local $y anyref)` in the resolved stitched output, `(local $y eqref)` under `-D`),
+  not only that the outputs differ. The script fails on an unlisted or stale entry, or
+  one whose contents do not match.
 - **Wherever both accept without `-D`, the candidate's resolved stitched output equals
   the reference's** in every assignment (48 comparisons on fixtures, plus the `LIMITS` conjunction), and every `-D` output is
   equal. The unresolved Wax WAT itself has the reference's (`--unfold`) token sequence,

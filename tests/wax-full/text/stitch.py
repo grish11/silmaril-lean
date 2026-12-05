@@ -100,15 +100,18 @@ EXPECT_UNSUPPORTED = {
     # here (`REFERENCE_NONCOMMUTING`): the guard is conservative where upstream's
     # stitched output differs from its own specialization.
     "primary_then.wax": (
-        "unsupported (module): the combined output, resolved in a configuration, differs from that "
-        "configuration's own lowering; owner-run selection is not implemented (module lane)"),
+        "unsupported (module): the combined output, built with upstream's owner plan, differs in a "
+        "configuration from that configuration's own lowering; the acceptance guard compares with "
+        'isolated lowerings, not owner runs, so it is not accepted (module lane)'),
     # Per-run stack replay is not implemented. A consumer owned by the non-primary run
     # (`#[if(not(a))]`) needs that run's entry stack (an `i64`; upstream emits `i64.add`),
     # but is elaborated from the primary path's (two `i32`s).
     "stack_consumer.wax": (
-        "unsupported (module): the combined output is invalid in a configuration (in a configuration of "
-        "the conditionals: function 0: type mismatch) after each configuration type-checked on its own; "
-        "owner-run selection is not implemented, so this is not decided (module lane)"),
+        'unsupported (module): the combined output is invalid in a configuration (in a configuration '
+        'of the conditionals: function 0: type mismatch) after each configuration type-checked on its '
+        "own, with upstream's owner plan; the combined lowering is not shown to equal upstream's "
+        'stitched output (per-run stack and local state are not replayed), so this is not decided '
+        '(module lane)'),
     # Equal heights, different types (`i32` under `a`, `i64` otherwise): the exits are
     # joined, which fails; upstream types each run on its own (`i32.add` / `i64.add`).
     "stack_eqtype.wax": (
@@ -122,13 +125,17 @@ EXPECT_UNSUPPORTED = {
 # known to be the same stitching, so it does not reject.
 EXPECT_GAP = {
     "fn_sig.wax": (
-        "unsupported (module): the combined output is invalid in a configuration (in a configuration of "
-        "the conditionals: function 1: type mismatch) after each configuration type-checked on its own; "
-        "owner-run selection is not implemented, so this is not decided (module lane)"),
+        'unsupported (module): the combined output is invalid in a configuration (in a configuration '
+        'of the conditionals: function 1: type mismatch) after each configuration type-checked on its '
+        "own, with upstream's owner plan; the combined lowering is not shown to equal upstream's "
+        'stitched output (per-run stack and local state are not replayed), so this is not decided '
+        '(module lane)'),
     "glob.wax": (
-        "unsupported (module): the combined output is invalid in a configuration (in a configuration of "
-        "the conditionals: function 0: type mismatch) after each configuration type-checked on its own; "
-        "owner-run selection is not implemented, so this is not decided (module lane)"),
+        'unsupported (module): the combined output is invalid in a configuration (in a configuration '
+        'of the conditionals: function 0: type mismatch) after each configuration type-checked on its '
+        "own, with upstream's owner plan; the combined lowering is not shown to equal upstream's "
+        'stitched output (per-run stack and local state are not replayed), so this is not decided '
+        '(module lane)'),
 }
 
 # (fixture, rho as "v=0,w=1") -> why both compilers reject that `-D` configuration. Any
@@ -140,9 +147,12 @@ EXPECT_BOTH_REJECT = {
 # (fixture, rho as "v=0,w=1") -> why the reference's stitched output, resolved under rho,
 # differs from its own `-D rho` compile.
 REFERENCE_NONCOMMUTING = {
+    # (reason, text the reference's resolved stitched output must contain, text its `-D`
+    # compile must contain): the difference itself is pinned, not only its presence.
     ("primary_then.wax", "p=0"): (
         "the primary run (then-first) types `f`'s `y` as `anyref`; the `-D p=false` compile "
-        "types it as `eqref`"),
+        "types it as `eqref`",
+        "(local $y anyref)", "(local $y eqref)"),
 }
 
 
@@ -464,11 +474,15 @@ def check_fixture(fx, vars_, wax, wasm_tools, cand, fail, seen_noncommuting, see
             commutes = n_rs == n_rd
             if (fx, key) in REFERENCE_NONCOMMUTING:
                 seen_noncommuting.add((fx, key))
+                reason, in_stitched, in_specialized = REFERENCE_NONCOMMUTING[(fx, key)]
                 if commutes:
                     fail(f"{fx} [{key}]: listed as not commuting, but it does (stale entry)")
+                elif in_stitched not in n_rs or in_specialized not in n_rd:
+                    fail(f"{fx} [{key}]: the reference does not commute, but not as listed: "
+                         f"expected {in_stitched!r} stitched and {in_specialized!r} under -D")
                 else:
-                    print(f"{fx} [{key}]: reference does not commute (known: "
-                          f"{REFERENCE_NONCOMMUTING[(fx, key)]})")
+                    print(f"{fx} [{key}]: reference does not commute (known: {reason}; "
+                          f"{in_stitched} vs {in_specialized})")
             elif commutes:
                 print(f"{fx} [{key}]: reference commutes")
             else:
