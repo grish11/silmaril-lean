@@ -30,15 +30,20 @@ import subprocess
 import sys
 import tempfile
 
+# (name, fixture, reference compiler flags, explicit features, number of explicit types)
 FIXTURES = [
     ("text", "tests/wax-full/text/text.wat", ["-X", "custom-descriptors"],
      "mvp,mutable-global,saturating-float-to-int,sign-extension,reference-types,multi-value,"
-     "bulk-memory,simd,gc,exceptions,memory64,multi-memory,function-references"),
+     "bulk-memory,simd,gc,exceptions,memory64,multi-memory,function-references", 3),
+    ("families", "tests/wax-full/encode/families.wat", ["-X", "custom-descriptors"],
+     "mvp,mutable-global,saturating-float-to-int,sign-extension,reference-types,multi-value,"
+     "bulk-memory,simd,relaxed-simd,gc,exceptions,legacy-exceptions,memory64,multi-memory,"
+     "function-references,tail-call,threads,stack-switching,wide-arithmetic,custom-descriptors", 6),
     ("module", "tests/wax-full/encode/module.wat",
      ["-X", "custom-descriptors", "-X", "compact-import-section"],
      "mvp,mutable-global,saturating-float-to-int,sign-extension,reference-types,multi-value,"
      "bulk-memory,simd,gc,exceptions,memory64,multi-memory,function-references,threads,"
-     "custom-descriptors,custom-page-sizes,compact-imports"),
+     "custom-descriptors,custom-page-sizes,compact-imports", 3),
 ]
 
 
@@ -123,11 +128,50 @@ def expand_imports(mod):
     return out
 
 
-def payload_print(wasm_tools, wasm, d):
+def renumber_implicit(mod, explicit):
+    """Number the implicit types (those after the first `explicit` type definitions) in
+    order of first use outside the type section. Upstream and the text format append
+    them in different orders (see `docs/projects/wasm-wax-full-text.md`); this makes the
+    two numberings comparable without hiding any other difference."""
+    defs = [f for f in mod if isinstance(f, list) and f[:1] in (["type"], ["rec"])]
+    count = sum(len(f) - 1 if f[0] == "rec" else 1 for f in defs)
+    rest = [f for f in mod if f not in defs]
+    order = []
+
+    def scan(x):
+        if isinstance(x, list):
+            if len(x) == 2 and x[0] == "type" and x[1].isdigit() and int(x[1]) >= explicit:
+                if int(x[1]) not in order:
+                    order.append(int(x[1]))
+            for y in x:
+                scan(y)
+    scan(rest)
+    order += [i for i in range(explicit, count) if i not in order]
+    new = {old: explicit + k for k, old in enumerate(order)}
+
+    def sub(x):
+        if isinstance(x, list):
+            if len(x) == 2 and x[0] == "type" and x[1].isdigit() and int(x[1]) in new:
+                return ["type", str(new[int(x[1])])]
+            return [sub(y) for y in x]
+        return x
+    flat = []
+    for f in defs:
+        flat += f[1:] if f[0] == "rec" else [f]
+    implicit = flat[explicit:]
+    by_new = sorted(range(len(implicit)), key=lambda k: new[explicit + k])
+    reordered = [implicit[k] for k in by_new]
+    return [f for f in defs if f not in implicit] + reordered + [sub(f) for f in rest]
+
+
+def payload_print(wasm_tools, wasm, d, explicit, renumber):
     stripped = d + "/stripped.wasm"
     run(wasm_tools, "strip", "-a", wasm, "-o", stripped)
     mod = parse(run(wasm_tools, "print", stripped))[0]
-    return "\n".join(show(f) for f in expand_imports(mod))
+    mod = expand_imports(mod)
+    if renumber:
+        mod = renumber_implicit(mod, explicit)
+    return "\n".join(show(f) for f in mod)
 
 
 def custom_sections(wasm_tools, wasm):
@@ -144,7 +188,7 @@ def main():
     wax, wasm_tools, lean_file = sys.argv[1:4]
     lean = open(lean_file).read()
     ok = True
-    for fx, path, flags, features in FIXTURES:
+    for fx, path, flags, features, explicit in FIXTURES:
         assert "all" not in features.split(",")
         exp_wax, exp_plain, exp_hex = (raw_def(lean, fx + k) for k in ("Wax", "Plain", "Hex"))
         unfold = strip_trivia(run(wax, *flags, "-i", "wat", "-f", "wat", "--unfold", path))
@@ -161,8 +205,17 @@ def main():
             reread = d + "/reread.wasm"
             run(wasm_tools, "parse", plain, "-o", reread)
             run(wasm_tools, "validate", "--features", features, reread)
-            checks.append(("wasm-tools read-back payload",
-                           payload_print(wasm_tools, reread, d) == payload_print(wasm_tools, ref, d)))
+            same = (payload_print(wasm_tools, reread, d, explicit, False) ==
+                    payload_print(wasm_tools, ref, d, explicit, False))
+            renumbered = (payload_print(wasm_tools, reread, d, explicit, True) ==
+                          payload_print(wasm_tools, ref, d, explicit, True))
+            if same:
+                checks.append(("wasm-tools read-back payload", True))
+            else:
+                print(f"{fx} wasm-tools read-back payload differs in implicit type numbering only: "
+                      f"{'yes' if renumbered else 'NO'}")
+                checks.append(("wasm-tools read-back payload up to implicit type numbering",
+                               renumbered))
             ours = d + "/wax.wat"
             open(ours, "w").write(exp_wax)
             back = d + "/back.wasm"

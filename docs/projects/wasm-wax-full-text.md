@@ -1,134 +1,160 @@
 # Wax full lowering: text layer (tracks T3 and T4)
 
 This is the text side of the full Wax 0.3.0 lowering described in
-[wasm-wax-full-lowering.md](wasm-wax-full-lowering.md). It turns the target syntax of track T1
-(`Full.Compile.Target`) into WAT, and resolves its text instance into the binary instance that
-T1's encoder writes. The reference is [ocsigen/wax](https://github.com/ocsigen/wax) at commit
+[wasm-wax-full-lowering.md](wasm-wax-full-lowering.md). The reference is
+[ocsigen/wax](https://github.com/ocsigen/wax) at commit
 `a7cd5b177c3b0a4bfcc9b492e4cc2fca5a280047` (release `v0.3.0`), introduced in
 [Wax: A User-Friendly Syntax for WebAssembly](https://tarides.com/blog/2026-11-26-wax/).
 
-The modules depend only on T1's `Target` and `Binary.Encode` headers and on
-`Silmaril.Wasm.Tools.Wast.Json` (literal readers). They do not use the full source AST, the
-grammar track, the module shape of T2, or the Wax renderer, and they define no second target
-syntax.
+It works on the published contracts and defines no data types of its own:
+- the text-instance spelling and module, `Target.Text.Defs` and `Target.TextModule.Defs`
+  (`Spelling.text`, `TIdx`, `TTypeUse`, `TConst`, `TV128`, `Text.Module`);
+- the target shape, `Target.Module.Defs` (`Output`: payload, metadata and encoding);
+- the writer, `Binary.Module.Defs`, and the hint join, `Target.Join.Defs`.
+
+It provides two things:
+- **T3**, a resolver from `Text.Module` to `Output`;
+- **T4**, a WAT printer for `Text.Module`, with two output modes.
 
 ## Modules
 
 | Module | Contents | Upstream |
 | --- | --- | --- |
-| `Full.Compile.Text.Spelling.Defs` | `Spelling.text`, the text instance of T1's `Spelling`: `TIdx` (numeric or `$id`), labels, `TypeUse` (index and/or inline signature), aliases by name, constants as literal text, `V128Lit` | `ast.mli` `Text` |
-| `Full.Compile.Text.Escape.{Defs,Thms}` | String-literal escaping (readable UTF-8 or all-`\hh` binary), `idchar`, `$id` / `$"…"` spelling, and readers for both | `unicode.ml` `escape_string`, `lexer.ml` `is_valid_identifier`, `output.ml` `id_string` |
-| `Full.Compile.Text.Resolve.Defs` | Name and label resolution, alias expansion, block-type normalization, type-use resolution with implicit types, literal reading, `TInstr → BInstr` | `text_to_binary.ml`, `parser.mly` `block_type` |
-| `Full.Compile.Wat.Mnemonic.{Defs,Thms}` | Mnemonic and natural-alignment tables for every operator family | `output.ml`, `simd.ml` `wat_mnemonic` |
-| `Full.Compile.Wat.Render.Defs` | Types, type uses, block types, limits, hint annotations, `(@feature …)`, `(@type …)`, and flat instruction sequences with upstream's line filling | `output.ml`, `printer.ml` |
-| `Full.Compile.Wat.Tests` | Golden tests against the reference compiler, described below | — |
+| `Text.Escape.{Defs,Thms}` | String-literal escaping (readable UTF-8, or every byte as `\hh` for non-text bytes), `idchar`, the `$id` / `$"…"` spelling, and readers for both | `unicode.ml` `escape_string`, `lexer.ml`, `output.ml` `id_string` |
+| `Text.Resolve.Defs` | Instruction-level resolution: names, labels, fields, aliases, block-type normalization, type uses with implicit types, literals, `TInstr → BInstr` | `text_to_binary.ml` `instr`, `parser.mly` `block_type` |
+| `Text.Resolve.Module.Defs` | `module_ : Options → Text.Module → Except String Output` | `text_to_binary.ml` `module_` |
+| `Text.DeclareRefs.Defs` | Declares the functions that bodies reference with `ref.func` | `declare_refs.ml` |
+| `Text.Aliases.Defs` | Expands value-type aliases and drops their definitions | `Ast_utils.expand_type_aliases` |
+| `Wat.Mnemonic.{Defs,Thms}` | Mnemonic and natural-alignment tables. Each is defined exactly where T1's encoder has an opcode. | `output.ml`, `simd.ml` |
+| `Wat.Render.Defs` | Types, type uses, limits, hints, and flat instruction lines with upstream's 78-column line filling | `output.ml`, `printer.ml` |
+| `Wat.Module.Defs` | `renderModule : Mode → Text.Module → Except String String` | `output.ml` `modulefield`, `prepare` |
+| `Wat.Tests`, `Wat.ModuleTests` | Golden tests, described below | — |
 
-## What is proved, what is tested, what is neither
+## Output modes
 
-There are three separate claims, with separate evidence.
+- **`Mode.wax`** prints what `wax -i wat -f wat --unfold` prints, Wax extensions included:
+  `(@type $a)` alias uses and definitions, `(@feature …)`, `(@string …)` and `(@if …)`.
+- **`Mode.plain`** prints standard WAT, with no Wax-only syntax. It prints what
+  `wax --unfold --desugar` prints:
+  - aliases are expanded;
+  - functions referenced only from bodies are declared, which strict reference validation
+    requires;
+  - `(@feature …)` is dropped. It affects only the `target_features` custom section.
+  - `(@string …)` and `(@if …)` are rejected, because plain WAT cannot express them
+    unresolved.
 
-1. **Compiler output.** The renderer prints what upstream prints. This is checked by golden
-   tests (`#guard`), not proved. For the 15 functions of two fixtures, the rendering equals
-   `wax -i wat -f wat --unfold` byte for byte (`families.wat`'s `$id` shares `$callee`'s body). The fixtures cover every T1 feature family,
-   type-index and inline block types, all hint kinds, quoted identifiers, memory and table
-   operands, literals, and line filling at the 78-column margin. Resolving the same ASTs and
-   encoding them with T1's encoder gives the reference compiler's function bytes and hint
-   offsets. That includes the implicit type indices, when the type uses are threaded in
-   upstream's order.
-2. **Text image.** Rendered strings and identifiers read back to what was rendered. This is
-   proved in `Text.Escape.Thms`:
-   - `readStringBody_escapeChars`: a rendered string body followed by its quote reads back as
-     the original bytes, and reading resumes right after the quote. This holds both for
-     readable text and for non-text bytes.
-   - `readId_idSpelling`: a rendered `$id` reads back as the identifier and stops where it
-     ends.
+  The `(@metadata.code.…)` hint annotations are kept: they are the hinting proposals' own
+  text format.
 
-   The readers are this module's own grammar, not a WAT lexer: they do not accept `\u{…}`,
-   which the renderer never writes. Each mnemonic table is defined exactly where the encoder
-   has an opcode (`Wat.Mnemonic.Thms`, `*_isSome`). So the renderer prints only instructions
-   that exist, and rejects the others.
-3. **Reader soundness.** Neither the instruction renderer nor the resolver is proved to be
-   inverted by any WAT reader. As external evidence, `golden.py` has `wasm-tools parse` read
-   the reference rendering and compares the resulting function bytes. They agree for every
-   function except `families.wat`'s `switching`, whose implicit block type the two tools
-   number differently (see below).
+Both modes keep type uses as written: an explicit `(type $t)` stays, and so does an inline
+signature. Both modes also keep hints on their instructions.
 
-   `(@type $a)` alias uses and `(@feature …)` are Wax extensions of WAT that standard readers
-   reject. `golden.py` therefore reads the `--desugar`ed rendering, and it reports per
-   function whether that rendering is identical to the plain one (`standard yes`).
+The layout is flat: one instruction per line. The flat layout is lossless; the folded layout
+of `folding.ml` is not reproduced. Fields are laid out as upstream lays them out, including
+upstream's breaks of long type definitions and recursion groups.
 
-Constants are read with the WebAssembly text format's literal relations, through
-`Tools.Wast.Json.intLit?`, `natLit?` and `floatLitFast?`. These are sound for `Text.IN`,
-`Text.UN` and `Text.FN` (`Tools.Wast.Json.Thms`). This is the repository's existing
-supported path for literals; upstream uses its own number parser instead.
+## Resolution (T3)
 
-## Differences from upstream
+`module_` follows upstream's `module_` field for field.
+- **Pass 1.** It builds every index space in field order, with imports expanded from their
+  compact groups, and the struct field names and alias definitions.
+- **Pass 2.** It then fills the target shape:
+  - **Payload.** Bodies carry no hints. Names inside types are erased.
+  - **Implicit types.** These are appended after the explicit types as singleton final
+    groups, in upstream's order: imports, function declarations, function bodies, table
+    initializers, globals, element segments, data segments, then tags. This is not the
+    text format's textual order (see below).
+  - **Inline definitions.** Inline table segments and inline memory data become active
+    segments, in field order. Inline exports are placed in field order.
+  - **Metadata.** Hints are keyed by instruction ordinal (`Target.detachHints`). It also
+    holds each function's compilation priority and the `name` maps: module, functions,
+    locals with parameters, labels in pre-order, types, fields, tags, globals, tables,
+    memories, data and elements. Each distinct `(@feature …)` becomes one `+name`
+    `target_features` entry.
+  - **Encoding.** Compact import groups become `ImportGroup`s when
+    `Options.compactImports` is set (`-X compact-import-section`).
+- **`Declare_refs`.** By default, upstream's `Declare_refs` pass runs first, as `wax` does
+  for WAT input.
 
-- **Errors instead of crashes.** Upstream raises an exception for an unknown identifier,
-  label, field or alias, and for a type use with neither an index nor a signature. Here
-  these are errors. Rendering an operator that has no opcode is also an error; upstream
-  either prints it or crashes.
-- **Stricter resolution.**
-  - A name bound twice in one index space is an error; upstream takes the last binding.
-  - An inline signature after `(type x)` must match type `x`, as the text format requires;
-    upstream ignores the signature.
-  - A cyclic alias is an error.
-- **Shared syntax.** T1's `Instr` has no `Folded`, `String`, `Char` or `If_annotation`
-  nodes. So the renderer prints the flat (`--unfold`) layout only. `@string`, `@char` and
-  `@if` are not handled here.
-- **`i8x16.shuffle` lanes.** In the text instance these are a `V128Lit` of shape `i8x16`,
-  because T1's constructor carries an `R.V128`.
-- **Line filling.** The renderer reproduces the filling between an instruction's items, and
-  the all-or-nothing break of a parenthesised group wider than the line. It does not break
-  inside a group nested in another group.
+Constants are read through the repository's literal readers
+`Tools.Wast.Json.{intLit?, natLit?, floatLitFast?}`. These are sound for the spec's
+`Text.IN`, `Text.UN` and `Text.FN`.
 
-## Integration prerequisites
+Compared with upstream, resolution is stricter in two places:
+- a name bound twice in one space is an error;
+- an inline signature after `(type x)` must match type `x`.
 
-- **T1 (#7691) must merge first.** This branch is stacked on it and will be retargeted to
-  `main` once T1 merges.
-- **T2 (module shape) supplies the `Env` index spaces and drives the type uses.** For each
-  function body the caller passes the spaces of upstream's pass 1: types, functions,
-  tables, memories, globals, tags, data and element segments, locals including parameters,
-  struct field names, aliases, and explicit function types. The caller also threads one
-  `TypeUses` state through the module and places `TypeUses.added` after the explicit types.
-- **Upstream's implicit-type order is not the text format's.** Upstream numbers implicit
-  types in this order: imports, function declarations, function bodies, table
-  initializers, globals, element segments, data segments, then tags. `wasm-tools` numbers
-  them in textual order. To reproduce upstream's bytes, T2 must thread `TypeUses` in
-  upstream's order. The tests do so.
-- **Operand order of `memory.init` and `table.init`.** The text instance keeps WAT's order,
-  `(memory, data)` and `(table, elem)`. The resolver swaps them into the binary order that
-  T1's encoder writes, as upstream does. T1's constructor names, `memoryInit (mem data)` and
-  `tableInit (t e)`, describe only the text order.
-- **Module fields** (functions with locals and `compilation_priority`, data, elem, tags,
-  imports, exports) are printed by the module shape's printer. It can use the helpers here:
-  - `priorityHint`, `featureAnnotation`, `typeAliasDef`, `recType`, `subType`, `limits`;
-  - `quoteBytes` for data segments.
+It is also more lenient in one: a type use with neither part is the empty signature.
+Unknown names, cyclic or unknown aliases, unreadable literals, `(@string …)` globals and
+`(@if …)` fields are errors.
 
-## Evidence
+## Evidence: what is proved, what is tested, what is neither
+
+1. **Compiler output (golden tests, not proofs).**
+   - `Wat.ModuleTests` holds three whole modules as `Text.Module` values:
+     `tests/wax-full/text/text.wat`, and T1's and T2's `tests/wax-full/encode/families.wat`
+     and `module.wat`.
+   - Its `#guard`s check, for each module:
+     - the wax-mode and plain-mode renderings, against the expected texts embedded in that
+       file;
+     - the bytes of `Binary.outputBytes (module_ opts m)`, against the expected hex.
+   - `tests/wax-full/text/modules.py` checks those embedded expectations against `wax`
+     v0.3.0:
+     - the wax-mode rendering equals `--unfold`, and the plain-mode rendering equals
+       `--unfold --desugar`, both byte for byte once comment and blank lines are dropped;
+     - the bytes equal the reference binary: payload, names, hints, `target_features` and
+       import groups, including `Declare_refs`'s added segment in `families`.
+   - `Wat.Tests` checks the instruction lines and the function bytes of each function on
+     their own.
+2. **Text image (proved).** In `Text.Escape.Thms`:
+   - `readStringBody_escapeChars`: a rendered string reads back as its bytes, in both the
+     readable and the binary mode, and stops at its closing quote;
+   - `readId_idSpelling`: a rendered `$id` reads back as the identifier and stops at the
+     end of the token.
+3. **Reader soundness (independent read-back, not proved).** `modules.py` has
+   `wasm-tools` 1.262.0 `parse` each plain rendering, then validates the result with an
+   explicit feature list. It compares the module, printed without custom sections and
+   with compact groups expanded, against the reference binary's. It also reports each
+   custom section as `same`, `differs` or `absent`. It also has `wax` read each wax-mode
+   rendering back, which gives the expected bytes.
+
+   Results:
+   - The payload is the same for `text` and `module`.
+   - For `families`, it is the same once implicit types are numbered by first use.
+     `wasm-tools` appends implicit types in textual order and upstream in its own order,
+     so the block type of `$switching` gets a different index.
+   - `branch_hint` and `name` sections are the same, except for one known `wasm-tools`
+     defect. With a compact import group, `wasm-tools` keys `module`'s branch hint to
+     function 1 instead of 2.
+   - `instr_freq`, `call_targets`, `compilation_priority` and `target_features` are not
+     produced by `wasm-tools`.
 
 ```sh
-# Reference compiler: release asset wax-linux-x86_64 of ocsigen/wax v0.3.0, whose SHA-256
-# b30db250acb3f50f38e46177120fe43de22a296fd263f8cef61681987dd7c9ed matches the release's
-# SHA256SUMS. wasm-tools 1.262.0 (x86_64-linux archive SHA-256
-# 655b8df67d54c3ef9b52fc237c4e94bbfbb5f5f43825245cb0940a7002a9ed65).
-python3 -I tests/wax-full/text/golden.py WAX WASM_TOOLS tests/wax-full/text/text.wat \
-  mvp,mutable-global,saturating-float-to-int,sign-extension,reference-types,multi-value,bulk-memory,simd,gc,exceptions,memory64,multi-memory,function-references
-python3 -I tests/wax-full/text/golden.py WAX WASM_TOOLS tests/wax-full/encode/families.wat \
-  mvp,mutable-global,saturating-float-to-int,sign-extension,reference-types,multi-value,bulk-memory,simd,relaxed-simd,gc,exceptions,legacy-exceptions,memory64,multi-memory,function-references,tail-call,threads,stack-switching,wide-arithmetic,custom-descriptors
-lake build --wfail Silmaril.Wasm.Wax.Full.Compile.Wat.Tests \
+# wax-linux-x86_64 of ocsigen/wax v0.3.0 (SHA-256 b30db250acb3f50f38e46177120fe43de22a296fd263f8cef61681987dd7c9ed,
+# as in the release's SHA256SUMS); wasm-tools 1.262.0 x86_64-linux.
+python3 -I tests/wax-full/text/modules.py WAX WASM_TOOLS Silmaril/Wasm/Wax/Full/Compile/Wat/ModuleTests.lean
+python3 -I tests/wax-full/text/golden.py WAX WASM_TOOLS tests/wax-full/text/text.wat FEATURES   # per function
+lake build --wfail Silmaril.Wasm.Wax.Full.Compile.Wat.ModuleTests Silmaril.Wasm.Wax.Full.Compile.Wat.Tests \
   Silmaril.Wasm.Wax.Full.Compile.Text.Escape.Thms Silmaril.Wasm.Wax.Full.Compile.Wat.Mnemonic.Thms
 ```
 
-The feature lists are explicit; `all` is rejected by the script. `wasm-tools` 1.243.0 cannot
-read `ref.cast_desc_eq`, so the reader check needs 1.262.0. That is also the version
-`Tools.Wast` follows.
+## Notes for the other tracks
 
-## Next steps
+- **T8 (lowering).**
+  - Producing the published `Text.Module` is enough: `module_` and `renderModule` take it
+    as it is.
+  - An absent function type use may be `(none, none)` or `(none, some ⟨#[], #[]⟩)`.
+  - Single-instruction offsets print folded and items print as `(item …)`, as upstream
+    prints them after `--unfold`.
+- **T2 (shape).** The resolver fills every `Output` field. It needs no change to the
+  published types.
+- **T9 (differential harness).** `modules.py` is the per-module check, and the harness can
+  reuse its `renumber_implicit` and `expand_imports` normalizations.
 
-- The folded layout (`folding.ml`), once the shared syntax or a printer option provides
-  operand grouping.
-- Module-field rendering on T2's module shape.
-- A differential harness over upstream's corpus (T9).
-- On the Core 3.0 + SIMD subset, agreement with `Tools.Print.printModule`, the certified
-  printer whose output is checked by read-back (T7).
+## Not done
+
+- the folded layout;
+- `@string` desugaring (upstream's string-type interning) and `@if` specialization;
+- a WAT reader in Lean: the read-back check above uses external readers;
+- agreement with the certified `Tools.Print.printModule` on the Core 3.0 + SIMD subset
+  (T7).

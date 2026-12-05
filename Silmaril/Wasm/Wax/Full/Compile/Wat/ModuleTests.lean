@@ -474,6 +474,347 @@ def modulePlain : String := r#"(module $m
 
 def moduleHex : String := r#"0061736d01000000011c044e0260017f017f50005f027f0063010060000060017f0060017e0002310403656e760167200003656e76007e037f000201610162036c6962007f02017800020179020001047461677301650400030303020002040d02700002400063000001d0000b050802030104088020000d030100040607017f0141c0000b071003036d656d02010166000202743204010801030920040041000b020200057002d2020bd0700b03000103060141000b630001d2020b0c01030020196d657461646174612e636f64652e6272616e63685f68696e740102010c0100001f186d657461646174612e636f64652e696e7374725f6672657101020122012300221a6d657461646174612e636f64652e63616c6c5f746172676574730102012b02024b002a226d657461646174612e636f64652e636f6d70696c6174696f6e5f7072696f726974790102010002037f0a4c022e02027f017e024003402000450d01200120006a2101200041016b21000c000b0b410010001a20014100250114000b1b00230023016a24021001410041004102fc080101fc0901fc0d010b0b1403020141080b02686901020001020241000b017a00a601046e616d650002016d0110040001670101780201660304696e6974021301020400016e01036163630203746d70030177030f01020200036f75740105616761696e040e030002667401046e6f6465020176050802000174010274720611030002796d01036d656d0205736d616c6c070b030001610101620202676c08040101017009090200026430010264310a0e010102000376616c01046e6578740b080200016501027432"#
 
+def familiesWax : String := r#"(rec (type $ft (func (param i32) (result i32))) (type $ct (cont $ft)))
+(type $pt (struct (field $x (mut i32)) (field $y i8)))
+(type $arr (array (mut i64)))
+(rec
+  (type $obj (descriptor $vt) (struct (field i32)))
+  (type $vt (describes $obj) (struct (field (ref $ft))))
+)
+(tag $yield (param i32) (result i32))
+(tag $exn (param i32))
+(memory $m 1 2 shared)
+(memory $m64 i64 1)
+(table $tb 1 funcref)
+(func $id (type $ft)
+  local.get 0
+)
+(func $switching (param $k (ref $ct)) (result i32)
+  block $h (result i32 (ref $ct))
+    i32.const 7
+    local.get $k
+    resume $ct (on $yield $h)
+    return
+  end
+  drop
+  drop
+  ref.func $id
+  cont.new $ct
+  drop
+  i32.const 1
+  suspend $yield
+)
+(func $wide (param i64 i64 i64 i64) (result i64 i64)
+  local.get 0
+  local.get 1
+  local.get 2
+  local.get 3
+  i64.add128
+  local.get 2
+  local.get 3
+  i64.sub128
+  drop
+  drop
+  local.get 0
+  local.get 1
+  i64.mul_wide_s
+  drop
+  drop
+  local.get 0
+  local.get 1
+  i64.mul_wide_u
+)
+(func $atomics (param $p i32) (result i32)
+  local.get $p
+  i32.const 1
+  i32.atomic.rmw.add $m
+  drop
+  local.get $p
+  i64.const 1
+  i64.const 2
+  i64.atomic.rmw16.cmpxchg_u $m offset=8
+  drop
+  local.get $p
+  i32.const 3
+  i32.atomic.store8 $m
+  atomic.fence
+  local.get $p
+  i32.const 1
+  memory.atomic.notify $m
+  drop
+  local.get $p
+  i32.const 0
+  i64.const -1
+  memory.atomic.wait32 $m
+)
+(func $descriptors (param $v (ref (exact $vt))) (result (ref null $obj))
+  i32.const 1
+  local.get $v
+  struct.new_desc $obj
+  ref.get_desc $obj
+  drop
+  ref.null none
+  local.get $v
+  ref.cast_desc_eq (ref null $obj)
+)
+(func $gc (param $a (ref null $arr)) (param $o anyref) (result i32)
+  i32.const 1
+  i32.const 2
+  struct.new $pt
+  struct.get_s $pt $y
+  drop
+  local.get $a
+  i32.const 0
+  i64.const -5
+  array.set $arr
+  i64.const 1
+  i64.const 2
+  array.new_fixed $arr 2
+  drop
+  block $l (result (ref i31))
+    local.get $o
+    br_on_cast $l anyref (ref i31)
+    drop
+    i32.const 0
+    ref.i31
+  end
+  drop
+  local.get $o
+  ref.cast (ref i31)
+  i31.get_u
+)
+(func $exceptions (result i32)
+  block $c (result i32)
+    try_table
+      (catch $exn $c)
+      i32.const 4
+      throw $exn
+    end
+    unreachable
+  end
+  try (result i32)
+    i32.const 1
+  catch $exn
+  catch_all
+    i32.const 2
+  end
+  i32.add
+)
+(func $simd (param $p i32) (result i32)
+  v128.const i32x4 1 2 3 4
+  i64.const 0
+  v128.load $m64 offset=16
+  i32x4.add
+  f32.const 1.5
+  f32x4.splat
+  f32.const 2
+  f32x4.splat
+  f32.const 3
+  f32x4.splat
+  f32x4.relaxed_madd
+  i8x16.shuffle 0 17 2 19 4 21 6 23 8 25 10 27 12 29 14 31
+  i8x16.extract_lane_u 3
+  v128.const i64x2 0 -1
+  i32x4.all_true
+  i32.add
+)
+(func $numeric (param $p i32) (result f64)
+  local.get $p
+  f64.const -2.5
+  i32.trunc_sat_f64_s
+  i64.extend_i32_u
+  i64.store32 $m offset=4
+  i64.const 3
+  i64.load16_s $m64 align=1
+  f64.convert_i64_s
+)
+(func $hints (param $p i32) (result i32)
+  block $b
+    local.get $p
+    (@metadata.code.branch_hint "\01") br_if $b
+  end
+  local.get $p
+  (@metadata.code.branch_hint "\00")
+  if (result i32)
+    i32.const 1
+  else
+    i32.const 2
+  end
+)
+"#
+
+def familiesPlain : String := r#"(rec (type $ft (func (param i32) (result i32))) (type $ct (cont $ft)))
+(type $pt (struct (field $x (mut i32)) (field $y i8)))
+(type $arr (array (mut i64)))
+(rec
+  (type $obj (descriptor $vt) (struct (field i32)))
+  (type $vt (describes $obj) (struct (field (ref $ft))))
+)
+(tag $yield (param i32) (result i32))
+(tag $exn (param i32))
+(memory $m 1 2 shared)
+(memory $m64 i64 1)
+(table $tb 1 funcref)
+(func $id (type $ft)
+  local.get 0
+)
+(func $switching (param $k (ref $ct)) (result i32)
+  block $h (result i32 (ref $ct))
+    i32.const 7
+    local.get $k
+    resume $ct (on $yield $h)
+    return
+  end
+  drop
+  drop
+  ref.func $id
+  cont.new $ct
+  drop
+  i32.const 1
+  suspend $yield
+)
+(func $wide (param i64 i64 i64 i64) (result i64 i64)
+  local.get 0
+  local.get 1
+  local.get 2
+  local.get 3
+  i64.add128
+  local.get 2
+  local.get 3
+  i64.sub128
+  drop
+  drop
+  local.get 0
+  local.get 1
+  i64.mul_wide_s
+  drop
+  drop
+  local.get 0
+  local.get 1
+  i64.mul_wide_u
+)
+(func $atomics (param $p i32) (result i32)
+  local.get $p
+  i32.const 1
+  i32.atomic.rmw.add $m
+  drop
+  local.get $p
+  i64.const 1
+  i64.const 2
+  i64.atomic.rmw16.cmpxchg_u $m offset=8
+  drop
+  local.get $p
+  i32.const 3
+  i32.atomic.store8 $m
+  atomic.fence
+  local.get $p
+  i32.const 1
+  memory.atomic.notify $m
+  drop
+  local.get $p
+  i32.const 0
+  i64.const -1
+  memory.atomic.wait32 $m
+)
+(func $descriptors (param $v (ref (exact $vt))) (result (ref null $obj))
+  i32.const 1
+  local.get $v
+  struct.new_desc $obj
+  ref.get_desc $obj
+  drop
+  ref.null none
+  local.get $v
+  ref.cast_desc_eq (ref null $obj)
+)
+(func $gc (param $a (ref null $arr)) (param $o anyref) (result i32)
+  i32.const 1
+  i32.const 2
+  struct.new $pt
+  struct.get_s $pt $y
+  drop
+  local.get $a
+  i32.const 0
+  i64.const -5
+  array.set $arr
+  i64.const 1
+  i64.const 2
+  array.new_fixed $arr 2
+  drop
+  block $l (result (ref i31))
+    local.get $o
+    br_on_cast $l anyref (ref i31)
+    drop
+    i32.const 0
+    ref.i31
+  end
+  drop
+  local.get $o
+  ref.cast (ref i31)
+  i31.get_u
+)
+(func $exceptions (result i32)
+  block $c (result i32)
+    try_table
+      (catch $exn $c)
+      i32.const 4
+      throw $exn
+    end
+    unreachable
+  end
+  try (result i32)
+    i32.const 1
+  catch $exn
+  catch_all
+    i32.const 2
+  end
+  i32.add
+)
+(func $simd (param $p i32) (result i32)
+  v128.const i32x4 1 2 3 4
+  i64.const 0
+  v128.load $m64 offset=16
+  i32x4.add
+  f32.const 1.5
+  f32x4.splat
+  f32.const 2
+  f32x4.splat
+  f32.const 3
+  f32x4.splat
+  f32x4.relaxed_madd
+  i8x16.shuffle 0 17 2 19 4 21 6 23 8 25 10 27 12 29 14 31
+  i8x16.extract_lane_u 3
+  v128.const i64x2 0 -1
+  i32x4.all_true
+  i32.add
+)
+(func $numeric (param $p i32) (result f64)
+  local.get $p
+  f64.const -2.5
+  i32.trunc_sat_f64_s
+  i64.extend_i32_u
+  i64.store32 $m offset=4
+  i64.const 3
+  i64.load16_s $m64 align=1
+  f64.convert_i64_s
+)
+(func $hints (param $p i32) (result i32)
+  block $b
+    local.get $p
+    (@metadata.code.branch_hint "\01") br_if $b
+  end
+  local.get $p
+  (@metadata.code.branch_hint "\00")
+  if (result i32)
+    i32.const 1
+  else
+    i32.const 2
+  end
+)
+(elem declare func $id)
+"#
+
+def familiesHex : String := r#"0061736d0100000001580d4e0260017f017f5d005f027f0178005e7e014e024d055f017f004c045f0164000060016401017f60047e7e7e7e027e7e60017f017f6001646205016304600263036e017f6000017f60017f017c6000027f640160017f00030b0a00060708090a0b080c0804040170000105060203010204010d05020008000e090501030001000023196d657461646174612e636f64652e6272616e63685f68696e740109020501010a01000af7020a040020000b1b00020d41072000e301010000000f0b1a1ad200e0011a4101e2000b22002000200120022003fc1320022003fc141a1a20002001fc151a1a20002001fc160b340020004101fe1e02001a200042014202fe4d01081a20004103fe190000fe030020004101fe0002001a20004100427ffe0102000b140041012000fb2004fb22041ad0712000fb24040b390041014102fb0002fb0302011a20004100427bfb0e0342014202fb0803021a02646c2001fb1801006e6c1a4100fb1c0b1a2001fb166cfb1e0b1c00027f1f4001000100410408010b000b067f410107011941020b6a0b6100fd0c010000000200000003000000040000004200fd00440110fdae01430000c03ffd134300000040fd134300004040fd13fd8502fd0d001102130415061708190a1b0c1d0e1ffd1603fd0c0000000000000000fffffffffffffffffda3016a0b1a0020004400000000000004c0fc02ad3e0204420332400100b90b1300024020000d000b2000047f41010541020b0b00e201046e616d6501520a000269640109737769746368696e67020477696465030761746f6d696373040b64657363726970746f727305026763060a657863657074696f6e73070473696d6408076e756d65726963090568696e7473022707010100016b03010001700401000176050200016101016f0701000170080100017009010001700315040101000168050100016c06010001630901000162041b06000266740102637402027074030361727204036f626a050276740505010002746206090200016d01036d36340a090102020001780101790b0d0200057969656c64010365786e"#
+
 /-! ## `tests/wax-full/text/text.wat` as a whole module -/
 
 def textModule : Target.Text.Module where
@@ -563,6 +904,44 @@ def moduleModule : Target.Text.Module where
   modulePlain
 #guard bytesM { compactImports := true } moduleModule ==
   moduleHex
+
+/-! ## `tests/wax-full/encode/families.wat` (track T1's fixture)
+
+`ref.func $id` in `$switching` is declared by nothing else, so upstream's `Declare_refs`
+appends `(elem declare func $id)` before resolving; the bytes check that. -/
+
+def unnamed (ps : List TValType) (rs : List TValType) : TFuncType := sig ps rs
+
+def familiesModule : Target.Text.Module where
+  fields := [
+    .types #[(some "ft", ⟨.func (sig [.i32] [.i32]), none, true, none, none⟩),
+      (some "ct", ⟨.cont (v "ft"), none, true, none, none⟩)],
+    .types (sub1 "pt" (.struct #[(some "x", ⟨true, .value .i32⟩), (some "y", ⟨false, .packed .i8⟩)])),
+    .types (sub1 "arr" (.array ⟨true, .value .i64⟩)),
+    .types #[(some "obj", ⟨.struct #[(none, ⟨false, .value .i32⟩)], none, true, some (v "vt"), none⟩),
+      (some "vt", ⟨.struct #[(none, ⟨false, .value (.ref (ref false (.type (v "ft"))))⟩)], none, true,
+        none, some (v "obj")⟩)],
+    .tag (some "yield") (none, some (sig [.i32] [.i32])) [],
+    .tag (some "exn") (none, some (sig [.i32] [])) [],
+    .memory (some "m") (lim 1 (some 2) true) none [],
+    .memory (some "m64") ⟨1, none, .i64, none, false⟩ none [],
+    .table (some "tb") ⟨lim 1, ref true .func⟩ .default [],
+    fn "id" (some (v "ft"), none) [lg (n 0)],
+    fn "switching" (none, some (named [("k", .ref (ref false (.type (v "ct"))))] [.i32])) switching,
+    fn "wide" (none, some (unnamed [.i64, .i64, .i64, .i64] [.i64, .i64])) wide,
+    fn "atomics" (none, some (named [("p", .i32)] [.i32])) atomics,
+    fn "descriptors" (none, some (named [("v", .ref (ref false (.exact (v "vt"))))]
+      [.ref (ref true (.type (v "obj")))])) descriptors,
+    fn "gc" (none, some (named [("a", .ref (ref true (.type (v "arr")))), ("o", .ref (ref true .any))]
+      [.i32])) gc,
+    fn "exceptions" (none, some (unnamed [] [.i32])) exceptions,
+    fn "simd" (none, some (named [("p", .i32)] [.i32])) simd,
+    fn "numeric" (none, some (named [("p", .i32)] [.f64])) numeric,
+    fn "hints" (none, some (named [("p", .i32)] [.i32])) hints]
+
+#guard renderM .wax familiesModule == familiesWax
+#guard renderM .plain familiesModule == familiesPlain
+#guard bytesM {} familiesModule == familiesHex
 
 end
 
