@@ -180,6 +180,16 @@ whereas the formula would give `⟦E₀⟧*`.
   follows by applying `pomsetFp_par` repeatedly; I have not stated it as a single
   Lean theorem. Components must be nonempty, as in Prop. 3.6.
 
+## Buffer counts (Prop. 3.11)
+
+`bufWriteCount P x` (`b_x`) and `writeCount P x` (`g_x`) count events with
+`Nat.card`. A pomset with footsteps is finite, so the counts are the paper's.
+`FP.buf_count` states Prop. 3.11 as `σ[x̄] + b_x = τ[x̄] + g_x`, for
+`x̄ ∈ dom σ ∩ dom τ`; this avoids truncated subtraction in `τ[x̄] = σ[x̄] + b_x − g_x`.
+Its proof by induction on the derivation also proves `FP.buf_dom` (the domain
+part of Prop. 3.15(3)) and `FP.buf_sub`. None of these uses the characteristic
+or a `Γ` hypothesis. The `FPR` forms apply to sub-pomsets such as `⌊r⌋_P`.
+
 ## Coverage
 
 Numbers follow the v4 PDF, where definitions and results of §3 share one counter:
@@ -215,7 +225,8 @@ Status: **done** (checked, no `sorry`), **next**, **open**.
 | F13c | Cor. 3.7: footprints of linear pomsets (`n ≥ 1`) | `linFp`, `linEnv`, `FPR.lin`, `pomsetFp_lin`, `PomsetFootprintExamples.flush_lin` | done |
 | F13d | Prop. 3.8: footprints decompose along parallel splits | `FPR.par_split`, `pomsetFp_par`, `pomsetFp_par_par`, `Slot.parLeftProj`/`parRightProj`, `PomsetFootprintExamples.skip_par_skip` | done |
 | F14a | Cor. 3.16: `τ↾Loc = β(Λ↾A_w)` for every footstep (no `Γ` hypothesis needed); the `Par` premise `τ₁ ⇑ τ₂` is derivable | `globalWrites`, `FP.final_glob`, `FP.final_eq_lookup`, `FP.compat_final`, `FP.par_of_zeta`, `globalWrites_parProj` | done |
-| F14 | Characteristic and differential; Props. 3.10, 3.11, Cor. 3.12, Lemma 3.13, Cor. 3.14, Prop. 3.15 | — | open |
+| F14b | Prop. 3.11 (buffer counts, no truncated subtraction); Prop. 3.15(3) buffer domain; `x̄ ∈ dom τ → x̄ ∈ dom σ` | `bufWriteCount`, `writeCount`, `FP.buf_count`, `FP.buf_dom`, `FP.buf_sub`, `FPR.buf_count`, `FPR.buf_dom`, `FPR.buf_sub`, `PomsetFootprintExamples.flush_counts` | done |
+| F14 | Characteristic and differential; Prop. 3.10, Cor. 3.12, Lemma 3.13, Cor. 3.14, Prop. 3.15 (remaining items) | — | open |
 
 ## Notes and potential corrections
 
