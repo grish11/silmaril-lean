@@ -1189,7 +1189,7 @@ theorem advanceWith_project (rows : CodeRows) (globals : GlobalLookup) (builder 
         cases result with
         | ok value => exact congrArg some (resumeStore_project ⟨heap, caller.frame⟩ slot value body stack)
         | error => rfl
-      | discard => cases result <;> rfl
+      | discard | assertEqual => cases result <;> rfl
       | initializer instanceValue destination =>
         cases result with
         | error => rfl

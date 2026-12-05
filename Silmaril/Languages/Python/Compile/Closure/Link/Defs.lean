@@ -105,6 +105,9 @@ def linkBody {layout : Layout} (first : Nat) (tree : ScopeTree) : Body.Code layo
   | .assert test rest =>
     let tail := linkBody first tree rest
     ⟨.assert test tail.code, tail.children⟩
+  | .assertCallEqual callee expected rest =>
+    let tail := linkBody first tree rest
+    ⟨.assertCallEqual callee expected tail.code, tail.children⟩
   | .assertFreeVars receiver needle expected rest =>
     let tail := linkBody first tree rest
     ⟨.assertFreeVars receiver needle expected tail.code, tail.children⟩

@@ -49,6 +49,7 @@ private theorem link_targets {layout : Layout} (tree : Source.ScopeTree) (first 
   induction code generalizing first with
   | ret => simp [linkBody, Code.references, blockReferences]
   | assign _ _ _ tail | assignGlobal _ _ _ tail | assert _ _ tail | assertFreeVars _ _ _ _ tail
+  | assertCallEqual _ _ _ tail
   | assertCellVars _ _ _ tail | assertCodeNames _ _ _ tail | discardCall _ _ _ tail | tryExcept _ _ tail | tryCall _ _ _ tail | defineClass _ _ _ tail | mutate _ _ tail
   | tryClass _ _ _ _ tail =>
     simpa [linkBody, Code.references] using tail first
@@ -101,6 +102,7 @@ private theorem link_paths {layout : Layout} (tree : Source.ScopeTree) (first : 
   induction code generalizing first with
   | ret => rfl
   | assign _ _ _ tail | assignGlobal _ _ _ tail | assert _ _ tail | assertFreeVars _ _ _ _ tail
+  | assertCallEqual _ _ _ tail
   | assertCellVars _ _ _ tail | assertCodeNames _ _ _ tail | discardCall _ _ _ tail | tryExcept _ _ tail | tryCall _ _ _ tail | defineClass _ _ _ tail | mutate _ _ tail
   | tryClass _ _ _ _ tail =>
     simpa [linkBody, Body.Code.childPaths] using tail first

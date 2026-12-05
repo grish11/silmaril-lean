@@ -11,6 +11,7 @@ open Core.Closure (CaptureSlot CodeRef Layout Slot)
 inductive Code (layout : Layout) where
   | ret (value : Body.Expr layout)
   | assert (test : Body.Expr layout) (next : Code layout)
+  | assertCallEqual (callee : Body.Expr layout) (expected : Core.Closure.Value) (next : Code layout)
   | assertFreeVars (receiver : Body.Expr layout) (needle : List UInt32) (expected : Bool) (next : Code layout)
   | assertCellVars (receiver : Body.Expr layout) (needle : List UInt32) (next : Code layout)
   | assertCodeNames (receiver : Body.Expr layout) (needle : List UInt32) (next : Code layout)
@@ -33,7 +34,8 @@ inductive Code (layout : Layout) where
 
 def Code.references {layout : Layout} : Code layout → List (BlockPath × CodeRef)
   | .ret _ => []
-  | .assign _ _ next | .assignGlobal _ _ next | .assert _ next | .assertFreeVars _ _ _ next
+  | .assign _ _ next | .assignGlobal _ _ next | .assert _ next | .assertCallEqual _ _ next
+  | .assertFreeVars _ _ _ next
   | .assertCellVars _ _ next | .assertCodeNames _ _ next | .discardCall _ _ next
   | .tryExcept _ next | .tryCall _ _ next | .tryClass _ _ _ next | .mutate _ next => next.references
   | .defineClass _ _ method next => method.toList ++ next.references

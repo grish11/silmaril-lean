@@ -334,6 +334,9 @@ inductive Translation {layout : Layout} :
   | assert {source target rest next}
       (test : OperandTranslation source target) (tail : Translation rest next) :
       Translation (.assert source rest) (.assert target next)
+  | assertCallEqual {callee function expected rest next}
+      (read : OperandTranslation callee function) (tail : Translation rest next) :
+      Translation (.assertCallEqual callee expected rest) (.callTo (.assertEqual expected) function [] next)
   | assertFreeVars {source receiver needle expected rest next}
       (read : NameReadTranslation source receiver) (tail : Translation rest next) :
       Translation (.assertFreeVars source needle expected rest)
@@ -401,6 +404,11 @@ def lowerCode {layout : Layout} : (code : Link.Code layout) →
     let operand ← operand? test
     let tail ← lowerCode rest
     return ⟨.assert operand.val tail.val, .assert operand.property tail.property⟩
+  | .assertCallEqual callee expected rest => do
+    let function ← operand? callee
+    let tail ← lowerCode rest
+    return ⟨.callTo (.assertEqual expected) function.val [] tail.val,
+      .assertCallEqual function.property tail.property⟩
   | .assertFreeVars source needle expected rest => do
     let receiver ← nameRead? source
     let tail ← lowerCode rest

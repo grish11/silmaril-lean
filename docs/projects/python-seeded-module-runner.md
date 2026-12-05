@@ -165,7 +165,7 @@ factory path for the lambda input.
 | 1 | `mixed-freevars-and-cellvars.py` and `lambda4.py` each assign the result of a three-integer factory, then call that saved result with three integers to obtain a second closure. | The empty reference raises the missing-helper `NameError` after both writes. Builtin and preamble references finish normally. The named-definition row uses closure multiplication and a final call through a live global. The lambda row lowers three nested function blocks and uses a zero-argument escaped call inside the equality helper. |
 | 2 | `lambda1.py`, `lambda2.py` and `lambda3.py` construct factories with lambdas. | Both supplied profiles finish normally. The empty profile reaches the missing helper after binding the resulting closures. The first uses a fixed nested lambda chain. The second uses a checked final call to a lexical lambda and forwards its captured cell. The third binds one exact `None` through the checked factory adapter and reads `global_x` live in the returned function. |
 | 3 | `nesting-plus-free-ref-to-global.py` assigns a declared global in an outer factory. | The checked writes reach the one module namespace from both factory calls. The byte-exact pin completes in both supplied helper placements, and the empty reference reaches the missing helper after the writes. |
-| 4 | `testfunctions8.py` compares named call results in assertions. `testscope1.py` immediately calls a returned closure inside an assertion. | Both complete normally in every reference. They need checked call results as comparison operands. The first also uses a standalone Boolean assignment in the seeded namespace. The second needs a call-result callee and the assertion-message evaluation rule. |
+| 4 | `testfunctions8.py` compares named call results in assertions. `testscope1.py` immediately calls a returned closure inside an assertion. | Both complete normally in CPython. `testfunctions8.py` now completes unchanged in Ordinary: `h` evaluates `assert b() == False` on line 7, and the existing module assertion path handles lines 10 and 12. Seeded already binds the Boolean on line 1 and publishes `h`, but refuses the bound call at line 9 before entering `h`. `testscope1.py` still needs a call-result callee and the assertion-message evaluation rule. |
 | 5 | `testfunctions11.py` omits two trailing literal positional defaults after six supplied values. | All references finish normally. It needs a saved-default positional binder, a conjunctive assertion, and a seeded ordinary discard with the completed argument list. Larger default and unpacking rows also require tuple, mapping or exception semantics. |
 
 The byte-exact `original/lambda-py/python-reference/scope/lambda3.py` pin
@@ -176,6 +176,18 @@ helpers and Seeded with an empty namespace bind `inc` and then raise
 `NameError` for `___assertEqual`. This changes standard replay coverage
 without implicitly provisioning stock `types` for the class fixtures.
 Use `python3.13 -IB scripts/check-python-none-factory.py <corpus> <output>`.
+
+The rank-4 body rule accepts a message-free `assert f() == literal` with
+one named nullary call (not through a formal parameter) and a Boolean or
+integer literal. The live callee
+is resolved and called once. On success only, the continuation runs the
+existing stock equality assertion in the reached heap, without adding a
+local slot. A callee error takes priority over comparison; an unsupported
+comparison remains a fault, not an `AssertionError`. This does not add
+module assertion lowering, general call expressions in comparisons, or
+a Seeded adapter. Reproduce the unchanged `testfunctions8.py` Ordinary
+completion and Seeded cutoff with
+`python3.13 -IB scripts/check-python-call-comparison.py <corpus> <output>`.
 
 ### Flat tuple module values
 
