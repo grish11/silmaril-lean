@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Languages.Starlark.Binary64.GeneralFormat.Operational.Defs
+import Silmaril.Languages.Starlark.Binary64.GeneralFormat.Selection.Thms
 import Silmaril.Languages.Starlark.Binary64.ScientificFormat.Thms
 import Silmaril.Languages.Starlark.Binary64.ShortestDecimal.Thms
 import Init.Data.List.Nat.TakeDrop
@@ -10,7 +11,6 @@ public section
 namespace Silmaril.Proofs.Languages.Starlark.Binary64
 
 open Silmaril.Languages.Starlark.Binary64
-open Silmaril.Numeric.Ieee754.Binary64Signs (magnitudeBits)
 
 private theorem mantissa_eq {digits : List Char} {text : String} (h : GeneralMantissas digits text) :
     generalMantissa digits = text := by
@@ -86,7 +86,7 @@ theorem generalLayouts_iff (upper : Bool) (digits : List Char) (point : Int) (te
     obtain ⟨_, h⟩ := layout_total upper digits point nonempty
     exact (layout_eq h).symm ▸ h
 
-private theorem decimal_eq {upper : Bool} {selected : ShortestDecimal} {text : String}
+private theorem decimal_eq {upper : Bool} {selected : GeneralDecimal} {text : String}
     (h : GeneralDecimalTexts upper selected text) : generalDecimalText upper selected = text := by
   cases h with
   | zero zero => simp [generalDecimalText, zero]
@@ -94,9 +94,9 @@ private theorem decimal_eq {upper : Bool} {selected : ShortestDecimal} {text : S
     subst digits
     simp only [generalDecimalText, ite_eq_right (Nat.ne_of_gt positive), layout_eq layout]
 
-private theorem decimal_run (upper : Bool) (selected : ShortestDecimal) :
+private theorem decimal_run (upper : Bool) (selected : GeneralDecimal) :
     GeneralDecimalTexts upper selected (generalDecimalText upper selected) := by
-  by_cases zero : selected.number.coefficient = 0
+  by_cases zero : selected.coefficient = 0
   · simpa only [generalDecimalText, ite_eq_left zero] using (GeneralDecimalTexts.zero (upper := upper) zero)
   · have ran := GeneralDecimalTexts.nonzero (Nat.pos_of_ne_zero zero) rfl
         ((generalLayouts_iff upper _ _ _ Nat.toDigits_ne_nil).mpr rfl)
@@ -104,11 +104,16 @@ private theorem decimal_run (upper : Bool) (selected : ShortestDecimal) :
 
 private theorem infinity_toNat : (0x7ff0000000000000 : UInt64).toNat = 0x7ff0000000000000 := rfl
 
-private theorem infinity_none {bits : UInt64} (inf : magnitudeBits bits = 0x7ff0000000000000) :
-    shortestDecimal? bits = none := (shortestDecimal?_none_iff bits).mpr (by rw [inf, infinity_toNat]; decide)
+private theorem candidate_none_iff (bits : UInt64) :
+    generalCandidate bits = none ↔ 0x7fefffffffffffff < (abs bits).toNat := by
+  rw [generalCandidate_eq, Option.map_eq_none_iff, shortestDecimal?_none_iff]
+  rfl
 
-private theorem nan_none {bits : UInt64} (nan : 0x7ff0000000000000 < (magnitudeBits bits).toNat) :
-    shortestDecimal? bits = none := (shortestDecimal?_none_iff bits).mpr (by omega)
+private theorem infinity_none {bits : UInt64} (inf : abs bits = 0x7ff0000000000000) :
+    generalCandidate bits = none := (candidate_none_iff bits).mpr (by rw [inf, infinity_toNat]; decide)
+
+private theorem nan_none {bits : UInt64} (nan : 0x7ff0000000000000 < (abs bits).toNat) :
+    generalCandidate bits = none := (candidate_none_iff bits).mpr (by omega)
 
 private theorem text_eq {bits : UInt64} {upper : Bool} {text : String} (h : GeneralFloatText bits upper text) :
     generalFloatText upper bits = text := by
@@ -116,7 +121,7 @@ private theorem text_eq {bits : UInt64} {upper : Bool} {text : String} (h : Gene
   | finite read layout => simp only [generalFloatText, read, decimal_eq layout]
   | infinity inf => simp only [generalFloatText, infinity_none inf, ite_eq_left inf]
   | nan nan =>
-    have different : magnitudeBits bits ≠ 0x7ff0000000000000 := by
+    have different : abs bits ≠ 0x7ff0000000000000 := by
       intro h
       rw [h, infinity_toNat] at nan
       omega
@@ -127,14 +132,14 @@ theorem generalFloatText_iff (bits : UInt64) (upper : Bool) (text : String) :
   constructor
   · exact text_eq
   · rintro rfl
-    cases h : shortestDecimal? bits with
+    cases h : generalCandidate bits with
     | some selected =>
       exact text_eq (.finite h (decimal_run upper selected)) ▸ GeneralFloatText.finite h (decimal_run upper selected)
     | none =>
-      by_cases inf : magnitudeBits bits = 0x7ff0000000000000
+      by_cases inf : abs bits = 0x7ff0000000000000
       · exact text_eq (.infinity inf) ▸ GeneralFloatText.infinity inf
-      · have above := (shortestDecimal?_none_iff bits).mp h
-        have ne : (magnitudeBits bits).toNat ≠ 0x7ff0000000000000 := fun eq =>
+      · have above := (candidate_none_iff bits).mp h
+        have ne : (abs bits).toNat ≠ 0x7ff0000000000000 := fun eq =>
           inf (UInt64.toNat_inj.mp (eq.trans infinity_toNat.symm))
         have ran : GeneralFloatText bits upper "nan" := .nan (by omega)
         exact text_eq ran ▸ ran

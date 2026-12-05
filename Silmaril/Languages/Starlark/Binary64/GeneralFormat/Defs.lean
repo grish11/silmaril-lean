@@ -1,14 +1,22 @@
 module
 
 public import Silmaril.Languages.Starlark.Binary64.ScientificFormat.Defs
-public import Silmaril.Languages.Starlark.Binary64.ShortestDecimal.Defs
+import Silmaril.Languages.Starlark.Binary64.ShortestDecimal.Defs
 
 @[expose] public section
 
 namespace Silmaril.Languages.Starlark.Binary64
 
-open Silmaril.Numeric.Ieee754 (F64)
-open Silmaril.Numeric.Ieee754.Binary64Signs (magnitudeBits)
+/-- Only the sign, coefficient and exponent are needed by the public layout
+rules. The exact rational search is a private import of this module. -/
+structure GeneralDecimal where
+  negative : Bool
+  coefficient : Nat
+  exponent : Int
+
+@[no_expose] def generalCandidate (bits : UInt64) : Option GeneralDecimal :=
+  (shortestDecimal? bits).map fun selected =>
+    ⟨selected.negative, selected.number.coefficient, selected.number.exponent⟩
 
 def generalZeros (count : Nat) : String := String.ofList (List.replicate count '0')
 
@@ -27,21 +35,21 @@ def generalLayout (upper : Bool) (digits : List Char) (point : Int) : String :=
     String.ofList (digits.take point.toNat) ++ "." ++ String.ofList (digits.drop point.toNat)
   else String.ofList digits ++ generalZeros (point.toNat - digits.length) ++ ".0"
 
-def generalDecimalText (upper : Bool) (selected : ShortestDecimal) : String :=
+def generalDecimalText (upper : Bool) (selected : GeneralDecimal) : String :=
   let sign := if selected.negative then "-" else ""
-  if selected.number.coefficient = 0 then sign ++ "0.0"
+  if selected.coefficient = 0 then sign ++ "0.0"
   else
-    let digits := Nat.toDigits 10 selected.number.coefficient
-    sign ++ generalLayout upper digits ((digits.length : Int) + selected.number.exponent)
+    let digits := Nat.toDigits 10 selected.coefficient
+    sign ++ generalLayout upper digits ((digits.length : Int) + selected.exponent)
 
 /-- Pinned Go's general percent layout, applied to a separately selected
 exact shortest candidate. This is not the stock `str`/`repr` dispatcher. -/
 def generalFloatText (upper : Bool) (bits : UInt64) : String :=
-  match shortestDecimal? bits with
+  match generalCandidate bits with
   | some selected => generalDecimalText upper selected
   | none =>
-    if magnitudeBits bits = 0x7ff0000000000000 then
-      if (F64.ofBits bits).signBit then "-inf" else "+inf"
+    if abs bits = 0x7ff0000000000000 then
+      if 2 ^ 63 ≤ bits.toNat then "-inf" else "+inf"
     else "nan"
 
 end Silmaril.Languages.Starlark.Binary64

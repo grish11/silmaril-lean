@@ -1,7 +1,6 @@
 module
 
 public import Silmaril.Languages.Starlark.Lists.PercentFormat.Operational.Defs
-import all Silmaril.Languages.Starlark.Lists.PercentFormat.Defs
 import Silmaril.Languages.Starlark.Binary64.Truncation.Thms
 import Silmaril.Languages.Starlark.Binary64.DecimalFormat.Thms
 import Silmaril.Languages.Starlark.Binary64.ScientificFormat.Thms

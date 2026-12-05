@@ -7,9 +7,6 @@ public import Silmaril.Languages.Starlark.Binary64.ScientificFormat.Operational.
 
 namespace Silmaril.Languages.Starlark.Binary64
 
-open Silmaril.Numeric.Ieee754 (F64)
-open Silmaril.Numeric.Ieee754.Binary64Signs (magnitudeBits)
-
 /-- A decimal point occurs in a scientific significand only if it has a tail. -/
 inductive GeneralMantissas : List Char → String → Prop where
   | single (digit : Char) : GeneralMantissas [digit] (String.singleton digit)
@@ -33,20 +30,20 @@ inductive GeneralLayouts (upper : Bool) : List Char → Int → String → Prop 
       0 < point → point - 1 < 6 → point = (digits.length : Int) + zeros →
       GeneralLayouts upper digits point (String.ofList digits ++ String.ofList (List.replicate zeros '0') ++ ".0")
 
-inductive GeneralDecimalTexts (upper : Bool) (selected : ShortestDecimal) : String → Prop where
-  | zero : selected.number.coefficient = 0 →
+inductive GeneralDecimalTexts (upper : Bool) (selected : GeneralDecimal) : String → Prop where
+  | zero : selected.coefficient = 0 →
       GeneralDecimalTexts upper selected ((if selected.negative then "-" else "") ++ "0.0")
-  | nonzero {digits : List Char} {body : String} : 0 < selected.number.coefficient →
-      digits = Nat.toDigits 10 selected.number.coefficient →
-      GeneralLayouts upper digits ((digits.length : Int) + selected.number.exponent) body →
+  | nonzero {digits : List Char} {body : String} : 0 < selected.coefficient →
+      digits = Nat.toDigits 10 selected.coefficient →
+      GeneralLayouts upper digits ((digits.length : Int) + selected.exponent) body →
       GeneralDecimalTexts upper selected ((if selected.negative then "-" else "") ++ body)
 
 inductive GeneralFloatText (bits : UInt64) (upper : Bool) : String → Prop where
-  | finite {selected : ShortestDecimal} {text : String} :
-      shortestDecimal? bits = some selected → GeneralDecimalTexts upper selected text →
+  | finite {selected : GeneralDecimal} {text : String} :
+      generalCandidate bits = some selected → GeneralDecimalTexts upper selected text →
       GeneralFloatText bits upper text
-  | infinity : magnitudeBits bits = 0x7ff0000000000000 →
-      GeneralFloatText bits upper (if (F64.ofBits bits).signBit then "-inf" else "+inf")
-  | nan : 0x7ff0000000000000 < (magnitudeBits bits).toNat → GeneralFloatText bits upper "nan"
+  | infinity : abs bits = 0x7ff0000000000000 →
+      GeneralFloatText bits upper (if 2 ^ 63 ≤ bits.toNat then "-inf" else "+inf")
+  | nan : 0x7ff0000000000000 < (abs bits).toNat → GeneralFloatText bits upper "nan"
 
 end Silmaril.Languages.Starlark.Binary64

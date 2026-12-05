@@ -1,9 +1,8 @@
 module
 
 public import Silmaril.Languages.Starlark.Binary64.Truncation.Defs
-public import Silmaril.Languages.Starlark.Binary64.ScientificFormat.Defs
+public import Silmaril.Languages.Starlark.Binary64.GeneralFormat.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringRender.Defs
-import Silmaril.Languages.Starlark.Binary64.GeneralFormat.Defs
 
 @[expose] public section
 
@@ -64,9 +63,7 @@ def percentScientific (conversion : UInt8) (upper : Bool) (value : Value) : Exce
   (percentFloatOperand conversion value).map fun bits =>
     .bytes (Binary64.scientificFloatText upper bits).toUTF8.data
 
-/-- Keep the decimal selection implementation private to the formatter so
-its numerical imports do not broaden the frontend runtime API. -/
-@[no_expose] def percentGeneral (conversion : UInt8) (upper : Bool) (value : Value) : Except Error FormatPiece :=
+def percentGeneral (conversion : UInt8) (upper : Bool) (value : Value) : Except Error FormatPiece :=
   (percentFloatOperand conversion value).map fun bits =>
     .bytes (Binary64.generalFloatText upper bits).toUTF8.data
 
