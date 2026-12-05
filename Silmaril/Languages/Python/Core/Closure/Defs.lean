@@ -610,6 +610,9 @@ inductive RuntimeError where
   | integerAttributeName
   | notCallable
   | tupleArgumentNotIterable
+  /-- The checked function and actual noniterable scalar, before call entry.
+  The live function's `__module__` and `__qualname__` rendering is not modeled. -/
+  | starredArgumentNotIterable (callee : Function) (argument : Core.Module.Value)
   | zeroSliceStep
   | additionTypeError
   | multiplicationTypeError
@@ -636,7 +639,7 @@ inductive RuntimeError where
   | .unboundCapture _ | .nameError _ | .missingBuildClass => .nameError
   | .missingDictionaryKey _ => .keyError
   | .positionalArity .. | .typeArity _ | .integerAttributeName | .notCallable | .additionTypeError | .multiplicationTypeError
-  | .tupleArgumentNotIterable | .invalidHandlerClass | .invalidRaiseOperand => .typeError
+  | .tupleArgumentNotIterable | .starredArgumentNotIterable .. | .invalidHandlerClass | .invalidRaiseOperand => .typeError
   | .zeroSliceStep => .valueError
   | .arithmetic .zeroDivisionError => .zeroDivisionError
   | .overflowError => .overflowError

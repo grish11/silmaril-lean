@@ -2000,6 +2000,7 @@ def tryCallStep {scope : Scope} (space : Namespace) (context : CallContext)
       let (raised, reached) := recordFreshStop (inactiveBody && active.isNone && directExhaustion before.heap globals plan) heap error
       settleTryCall before current false { item with binding := .error (.raised (.runtime raised)) } reached
     | _ => settleTryCall before current false item heap
+  | .starredDiscard .. => ⟨before, .error .unsupported⟩
   | .flat destination name arguments =>
     let (item, heap) := observeFlatCallIn current context destination name arguments
     settleTryCall before current true item heap

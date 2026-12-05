@@ -17,16 +17,28 @@ theorem augAssign_missing_target (session : Core.Module.Functions.Session)
   simp [prepareAugmentedAssignment, Core.Module.Functions.Invocation.runPrefix, runPrefixWith, advanceWith,
     Operand.prepareIn, Operand.evalWith, readHeap, Preparation.ordinary, NameRead.evalIn, withHeap, fail, missing]
 
-theorem prepareStarredListAssertion_live (session : Core.Module.Functions.Session)
+theorem prepareStarredCall_live (session : Core.Module.Functions.Session)
+    (nonList : Core.Closure.Value → Core.Closure.Value → Completion)
     {callee spread : String} {selected : Core.Closure.Value} {object : Core.Closure.FlatList}
     {contents : List Core.Module.TupleDispatch.Element}
     (target : session.heap.lookupGlobal session.globals callee = some selected)
     (argument : session.heap.lookupGlobal session.globals spread = some (.flatList object))
     (live : session.heap.flatListContents? object = some contents) (bounded : contents.length ≤ 8) :
-    prepareStarredListAssertion session callee spread =
+    prepareStarredCall session callee (.inl spread) nonList =
       .ok (session.prepareCall .discard (.literal selected)
         (contents.map fun item => .literal (Core.Closure.Value.ofTupleElement item))) := by
-  simp [prepareStarredListAssertion, target, argument, live, bounded]
+  simp [prepareStarredCall, target, argument, live, bounded]
+
+theorem prepareProtectedStarredDiscard_scalar (session : Core.Module.Functions.Session)
+    (table : Core.Closure.Executor.CodeTable) {name : String} {closure : Core.Closure.Function}
+    {definition : Core.Closure.Dispatch.Definition Core.Closure.Executor.Body closure.code.layout}
+    (target : session.heap.lookupGlobal session.globals name = some (.function closure))
+    (resolved : Core.Closure.Dispatch.resolve table closure.code = .ok definition)
+    (value : Core.Module.Value) :
+    prepareProtectedStarredDiscard session table name (.inr value) =
+      .error (.raised (.starredArgumentNotIterable closure value)) := by
+  cases value <;> simp [prepareProtectedStarredDiscard, prepareStarredCall, protectedStarredNonList,
+    target, embed, Core.Closure.Value.scalar?, resolved]
 
 theorem lowerInstructions_scalarPrefix {scope : Source.Scope} (tree : Source.ScopeTree) (key : Nat)
     (actions : List (Compile.ModuleEntry.Action scope))

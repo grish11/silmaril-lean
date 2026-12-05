@@ -114,6 +114,7 @@ inductive TryStep (scope : Scope) where
   | enter (plan : ExceptionalTry.Plan (TryStep scope))
   | reraise
   | assertCall (plan : CallAssertionPlan)
+  | starredDiscard (callee : String) (input : Sum String Core.Module.Value)
   | flat (destination : Core.Module.Functions.Destination) (name : String) (arguments : List Core.Module.Functions.Operand)
   | nested (destination : Core.Module.Functions.Destination) (name : String) (arguments : List Argument)
 
@@ -339,6 +340,7 @@ def lowerTryStep {scope : Scope} (manifest : Option LocalModules.Manifest) : Exc
     return .itemMutation checked
   | .reraise => .ok .reraise
   | .assertCall plan => (lowerCallAssertion plan).elim (.error .callOperand) (fun code => .ok (.assertCall code))
+  | .starredDiscard plan => .ok (.starredDiscard plan.callee (plan.input.map (·.1) id))
   | .flat target name _ operands =>
     (operands.mapM callOperand?).elim (.error .callOperand) fun arguments =>
       .ok (.flat (destination target) name arguments)
@@ -1043,6 +1045,42 @@ def finishTrySuite {scope : Scope} (session : Session) (completion : Completion)
     | .done reached .normal => .suite reached rest outer
     | .done reached failed => finishTrySuite reached failed outer
 
+/-- Preserve the selected value, then read the sole spread and its live
+list contents. The policy for non-list values is supplied by the checked
+entry point; bad list witnesses and out-of-bound lists always refuse. -/
+def prepareStarredCall (session : Session) (callee : String) (spread : Sum String Core.Module.Value)
+    (nonList : Value → Value → Completion) : Except Completion Invocation :=
+  let read := session.heap.lookupGlobal session.globals
+  match read callee with
+  | none => .error (.raised (.nameError callee))
+  | some selected =>
+    let actual := spread.elim (fun name => (read name).elim (.error (.raised (.nameError name))) Except.ok)
+      (Except.ok ∘ embed)
+    match actual with
+    | .error error => .error error
+    | .ok (.flatList object) =>
+      match session.heap.flatListContents? object with
+      | some contents =>
+        if contents.length ≤ 8 then
+          .ok (session.prepareCall .discard (.literal selected) (contents.map fun item => .literal (Value.ofTupleElement item)))
+        else .error .scalarProfile
+      | none => .error .scalarProfile
+    | .ok argument => .error (nonList selected argument)
+
+/-- For an actual resolved function, exact int/bool/None have no iteration
+protocol. Keep the structured error instead of inventing a live qualname. -/
+def protectedStarredNonList (table : CodeTable) (selected argument : Value) : Completion :=
+  match selected, argument.scalar? with
+  | .function closure, some scalar =>
+    match Core.Closure.Dispatch.resolve table closure.code with
+    | .ok _ => .raised (.starredArgumentNotIterable closure scalar)
+    | .error fault => .codeFault fault
+  | _, _ => .scalarProfile
+
+def prepareProtectedStarredDiscard (session : Session) (table : CodeTable) (callee : String)
+    (spread : Sum String Core.Module.Value) : Except Completion Invocation :=
+  prepareStarredCall session callee spread (protectedStarredNonList table)
+
 def advanceTry {scope : Scope} (table : CodeTable) : TryState scope → List Event × TryState scope
   | .done session completion => ([], .done session completion)
   | .suite session [] phase => ([], finishTrySuite session .normal phase)
@@ -1077,6 +1115,10 @@ def advanceTry {scope : Scope} (table : CodeTable) : TryState scope → List Eve
     | .assertCall plan =>
       let fresh := phase.inactiveBody && phase.active?.isNone && directExhaustion session.heap session.globals plan
       ([], .calling (prepareCallAssertion session plan) rest phase fresh)
+    | .starredDiscard callee spread =>
+      ([], match prepareProtectedStarredDiscard session table callee spread with
+        | .ok invocation => .calling invocation rest phase false
+        | .error completion => finishTrySuite session completion phase)
     | .flat destination name arguments =>
       ([], .calling (session.prepareCall destination (.readGlobal name) arguments) rest phase false)
     | .nested destination name arguments =>
@@ -1181,24 +1223,10 @@ def settleChainedAssertion {scope : Scope} (stage : AssertionStage) (rest : List
       | some instanceValue => .finished reached (.raised (.raisedInstance instanceValue))
       | none => .finished reached (.executorFault .unsupportedAssertionMessage)
 
-/-- Select the callee, read the live list, and supply its exact elements in
-order. Nothing dispatches until this bounded preparation succeeds. The
-transient CPython argument vector has no published tuple identity. -/
+/-- The assertion entry admits only live lists. The transient argument
+vector has no published tuple identity. -/
 def prepareStarredListAssertion (session : Session) (callee spread : String) : Except Completion Invocation :=
-  let read := session.heap.lookupGlobal session.globals
-  match read callee with
-  | none => .error (.raised (.nameError callee))
-  | some selected =>
-    match read spread with
-    | none => .error (.raised (.nameError spread))
-    | some (.flatList object) =>
-      match session.heap.flatListContents? object with
-      | some contents =>
-        if contents.length ≤ 8 then
-          .ok (session.prepareCall .discard (.literal selected) (contents.map fun item => .literal (Value.ofTupleElement item)))
-        else .error .scalarProfile
-      | none => .error .scalarProfile
-    | some _ => .error .scalarProfile
+  prepareStarredCall session callee (.inl spread) (fun _ _ => .scalarProfile)
 
 def bindTuple (session : Session) (name : String) (items : List Core.Closure.GlobalTupleItem)
     (trackClosed : Bool := false) : Except Completion Session :=
