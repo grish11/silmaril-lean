@@ -30,12 +30,10 @@ primitive is answered as a request of itself. `hi` may also behave as `lo`
 - `not_refinement_reverse`: by soundness, native LetCase refinement over the
   directed theory does not derive the reverse.
 
-**Not proved: conservativity.** That needs trace inclusion in this model to
-reflect native derivable refinement. The reflection argument must cover
-branches on replies, pending requests and empty replies. #6781's faithfulness
-argument for `prun` is for equality and must be redone for inclusion.
-Arbitrary directed theories, with several inequalities or non-primitive sides,
-are also not covered.
+Conservativity at atomic bound contexts is proved separately: trace inclusion
+reflects native refinement there (`Finite.Stop.refinement_iff_valid_atomic`).
+Non-atomic contexts and arbitrary directed theories, with several
+inequalities or non-primitive sides, are not covered.
 -/
 
 public section

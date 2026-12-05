@@ -34,7 +34,7 @@ For a directed primitive theory such as `op f t ⊑ op g t`, collapsing gives
 only a necessary condition. Conservativity there needs an order-reflecting
 separator in the ordered Elgot class satisfying the theory. The ordered
 pending-request trace model of `Directed` satisfies one such inequality and
-distinguishes its reverse. Its order reflection is open.
+reflects it at atomic contexts (`Finite.Stop.refinement_iff_valid_atomic`).
 -/
 
 public section

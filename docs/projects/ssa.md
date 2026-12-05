@@ -3619,15 +3619,27 @@ The continuation cannot jump back to its own label.
          model with `hi` also answering as `lo` satisfies the theory. It
          distinguishes the reverse, so the reverse is neither valid in the
          ordered Elgot class nor natively derivable;
-       - conservativity is **not** proved. It needs trace inclusion in this
-         model to reflect native refinement, through reply branches, pending
-         requests and empty replies.
-       Remaining blocker for directed theories (for example `op f t ⊑ op g t`
-       or the coin axiom): an order-reflecting separator. The trace model above
-       is the candidate for one primitive inequality. What is missing is an
-       inclusion version of the `prun` faithfulness argument: trace inclusion
-       at canonical environments must imply native refinement. Another route
-       is an iteration completion of the native ordered syntactic model.
+       - **ordered readback and conservativity at atomic contexts**
+         ([`refinement_iff_valid_atomic`](../../Silmaril/SSA/Isotope/LetCase/Structural/Finite/Stop/Directed/Thms.lean)).
+         At an atomic bound context, the empty one included, inclusion of
+         directed runs at the canonical environment reflects into native
+         refinement over `lo ⊑ hi`.
+         - Pending tags at the empty log identify heads. The left `lo` may
+           match a right `hi` at the same operand.
+         - The left head's own exchange cancels continuations, including
+           through `hi`'s `lo` alternative.
+         - Empty replies have no shape.
+         - Shape extensionality for refinement closes each slot.
+         Hence refinement over this theory is exactly validity in the ordered
+         strong Elgot class there. Regression: two requests with a branch,
+         forward valid and derivable, reverse neither.
+       Still open:
+       - non-atomic bound contexts for `lo ⊑ hi`. These need refinement
+         versions of #6781's slot-exchange reduction;
+       - arbitrary directed theories: several inequalities, non-primitive
+         sides, or primitives of different types;
+       - an iteration completion of the native ordered syntactic model, as
+         an alternative route.
     4. LetSeq, through `Morphism.SeqCase.embed_refinement`, once 1 to 3
        hold for LetCase.
     5. Acyclic native SSA regions over LetCase, through the acyclic encoders,
