@@ -169,6 +169,14 @@ where
         | none => [[l]]) []
     groups.map inlineText
 
+/-- A field `(head… item…)` on one line if it fits within the margin; otherwise, as
+upstream's broken list, the head on its own line, one item per line one level in, and the
+closing parenthesis alone. -/
+def listLines (d : Nat) (head items : List String) : List Line :=
+  let one := paren (head ++ items)
+  if 2 * d + one.length ≤ margin then [⟨d, one⟩]
+  else [⟨d, "(" ++ " ".intercalate head⟩] ++ items.map (⟨d + 1, ·⟩) ++ [⟨d, ")"⟩]
+
 /-- The lines of one module field at depth `d`. -/
 def fieldLines (mode : Mode) (d : Nat) : ModuleField → Except String (List Line)
   | .types r => pure (recLines d r)
@@ -178,11 +186,11 @@ def fieldLines (mode : Mode) (d : Nat) : ModuleField → Except String (List Lin
     let (k, ts) := importParts desc
     pure [⟨d, paren (k :: optId id ++ exportToks ex ++ [paren ["import", quote m, quote n]] ++ ts)⟩]
   | .importGroup1 m items =>
-    pure [⟨d, paren ("import" :: quote m :: items.map fun (n, id, desc) =>
-      paren ["item", quote n, importDescTok id desc])⟩]
+    pure (listLines d ["import", quote m] (items.map fun (n, id, desc) =>
+      paren ["item", quote n, importDescTok id desc]))
   | .importGroup2 m desc items =>
-    pure [⟨d, paren ("import" :: quote m :: items.map (fun n => paren ["item", quote n]) ++
-      [importDescTok none desc])⟩]
+    pure (listLines d ["import", quote m] (items.map (fun n => paren ["item", quote n]) ++
+      [importDescTok none desc]))
   | .func id tu locals body ex prio => do
     let head := "func" :: optId id ++ exportToks ex ++ funDecl tu
     let pre := (prio.map fun p => [priorityHint p]).getD [] ++

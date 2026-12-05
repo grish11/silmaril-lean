@@ -37,9 +37,9 @@ and join clauses ("by the definition of TSO pomsets for parallel compositions").
 
 The footprint facts behind axiom V are stated as `Task.lemma42`, `Task.lemma43` and
 `Task.readInitial`, and the existence of a flushed `ω` for finite `P_TSO` pomsets as
-`Task.ptsoFlushed`. `Task.readInitial` and `Task.ptsoFlushed` are proved
-(`Task.readInitial_holds`, `Task.ptsoFlushed_holds`). The Lemma 4.2 and 4.3 tasks are
-open, and the theorems that use them take them as hypotheses. See `Silmaril.Semantics.SparcTso.Soundness.Thms` and the tracker
+`Task.ptsoFlushed`. `Task.readInitial`, `Task.ptsoFlushed` and `Task.lemma42` are proved
+(`Task.readInitial_holds`, `Task.ptsoFlushed_holds`, `Task.lemma42_holds`).
+`Task.lemma43` is open, and the theorems that use it take it as a hypothesis. See `Silmaril.Semantics.SparcTso.Soundness.Thms` and the tracker
 `docs/projects/sparc-tso-soundness.md`.
 -/
 

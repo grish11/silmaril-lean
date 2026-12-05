@@ -10,17 +10,18 @@ Convert checked translated terms into the core `Term` syntax used by `Books` adm
 Lambdas become simultaneous substitutions. CONS, EQUAL and IF map to the core constructors.
 External calls map to applications of their declared symbols. BINARY-+ maps to an application
 only when the signature declares it with arity two; the core syntax has no arithmetic of its
-own. A quotation converts only if it is NIL, T, or a cons of such quotations, since the core
-syntax has no other literals. Every other term is rejected with `none`.
+own. A quotation converts only if it is NIL, T, an integer, or a cons of such quotations, since
+the core syntax has no other literals. Every other term is rejected with `none`.
 -/
 
 namespace Silmaril.Logic.ACL2.Translated.Admission
 
 open Standard
 
-/-- A quoted object as a core term: only NIL, T and their conses. -/
+/-- A quoted object as a core term: only NIL, T, integers and their conses. -/
 def objectTerm {S : Signature} {n : Nat} : Object → Option (Term S n)
   | .cons head tail => return .cons (← objectTerm head) (← objectTerm tail)
+  | .rational q => if Object.integer q.num = .rational q then some (.int q.num) else none
   | value => if value = Object.nil then some .nil else if value = Object.truth then some .truth else none
 
 variable {S : Signature}
