@@ -224,6 +224,9 @@ def normalize(wasm_tools, text, d, what):
     r = run(wasm_tools, "print", wasm)
     if r.returncode != 0:
         raise Failure(f"{what}: wasm-tools print failed (exit {r.returncode})")
+    if not r.stdout.strip():
+        # Every module prints at least `(module)`: an empty print is a tool failure.
+        raise Failure(f"{what}: wasm-tools print succeeded with empty output")
     return r.stdout
 
 
@@ -256,7 +259,9 @@ def invoke(tool, exe, path, args, d, name, candidate):
     if r.returncode == 0:
         if not os.path.isfile(out):
             raise Failure(f"{what}: exit 0 without writing {name}.wat")
-        return Outcome("accept", text=open(out).read(), stderr=r.stderr)
+        with open(out) as f:
+            text = f.read()
+        return Outcome("accept", text=text, stderr=r.stderr)
     if candidate:
         lines = r.stderr.splitlines()
         if r.returncode != CANDIDATE_DIAGNOSTIC or r.stdout or len(lines) != 1:

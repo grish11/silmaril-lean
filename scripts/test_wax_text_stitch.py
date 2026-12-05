@@ -104,6 +104,20 @@ class LimitsTests(Fakes):
         stitch.limits(self.exe[wax], wasm_tools, self.exe[cand], msgs.append)
         return msgs
 
+    def test_one_reference_call_per_limit(self):
+        # A counting fake reference: one line per call, then an output.
+        count = os.path.join(self.dir.name, "count")
+        fake = os.path.join(self.dir.name, "counting")
+        with open(fake, "w") as f:
+            f.write(f'#!/bin/sh\necho x >> "{count}"\nfor a; do out=$a; done; echo "(func)" > "$out"\n')
+        os.chmod(fake, 0o755)
+        if os.path.exists(count):
+            os.remove(count)
+        msgs = []
+        stitch.limits(fake, "/nonexistent/wasm-tools", self.exe["crash"], msgs.append)
+        with open(count) as f:
+            self.assertEqual(len(f.read().splitlines()), len(stitch.LIMITS))
+
     def test_crashing_candidate_fails_every_limit(self):
         msgs = self.limits("writes", "crash")
         self.assertEqual(len(msgs), len(stitch.LIMITS))
@@ -117,6 +131,33 @@ class LimitsTests(Fakes):
         msgs = self.limits("silent", "writes")
         self.assertEqual(len(msgs), len(stitch.LIMITS))
         self.assertTrue(all("without writing" in m for m in msgs), msgs)
+
+
+class FakeWasmToolsTests(unittest.TestCase):
+    """`normalize` against a fake `wasm-tools`, so it runs without the pinned binary."""
+
+    def fake(self, print_body):
+        d = self.enterContext(tempfile.TemporaryDirectory())
+        path = os.path.join(d, "wasm-tools")
+        with open(path, "w") as f:
+            f.write("#!/bin/sh\n"
+                    'case "$1" in\n'
+                    '  parse) for a; do out=$a; done; printf "\\0asm" > "$out";;\n'
+                    "  validate) exit 0;;\n"
+                    f"  print) {print_body};;\n"
+                    "esac\n")
+        os.chmod(path, 0o755)
+        return path, d
+
+    def test_empty_print_is_a_failure(self):
+        for body in ("exit 0", 'printf "  \\n"'):
+            tool, d = self.fake(body)
+            with self.assertRaisesRegex(stitch.Failure, "empty output"):
+                stitch.normalize(tool, "(module)", d, "case")
+
+    def test_nonempty_print_is_returned(self):
+        tool, d = self.fake('echo "(module)"')
+        self.assertEqual(stitch.normalize(tool, "(func)", d, "case"), "(module)\n")
 
 
 WASM_TOOLS = os.path.join(os.environ.get("SIL_TOOLS", os.path.expanduser("~/.cache/silmaril-tools")),

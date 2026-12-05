@@ -913,9 +913,16 @@ Every invocation is checked before it is classified:
 The resource-limit fixtures (`LIMITS`) go through the same checks: their truncation
 warning is read from the same classified invocation, and an unbalanced output is a
 failure, not a crash of the script. `scripts/test_wax_text_stitch.py` (CI `helpers`)
-pins this classification with fake compilers, for the fixtures and for `LIMITS`: a
-crashing candidate, a reference success without output, unbalanced output, and (where
-`wasm-tools` is fetched) a normalization error. The results:
+pins this classification with fake compilers, for the fixtures and for `LIMITS`:
+- a crashing candidate;
+- a reference success without output;
+- unbalanced output;
+- exactly one reference invocation per `LIMITS` case, counted by a fake reference.
+
+A fake `wasm-tools` checks that a successful but empty or whitespace-only
+`wasm-tools print` is a normalization failure. These tests need no pinned binary.
+Where the pinned `wasm-tools` is fetched, a real normalization error (an invalid
+module) is checked too. The results:
 - **The reference commutes on all 30 assignments** of the thirteen fixtures it accepts
   without `-D`: its stitched output, resolved, equals its `-D` compile. This is an
   observation on these fixtures, not a property of Wax or of upstream in general. `REFERENCE_NONCOMMUTING`, where a non-commuting
