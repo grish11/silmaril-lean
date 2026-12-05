@@ -33,10 +33,18 @@ def refl (P : Pomset.{u} L) : Iso P P := Proofs.Semantics.Pomset.isoRefl P
 def symm {P : Pomset.{u} L} {Q : Pomset.{w} L} (e : Iso P Q) : Iso Q P :=
   Proofs.Semantics.Pomset.isoSymm e
 
+theorem symm_toEquiv {P : Pomset.{u} L} {Q : Pomset.{w} L} (e : Iso P Q) :
+    e.symm.toEquiv = e.toEquiv.symm :=
+  Equiv.ext fun _ => rfl
+
 /-- Composite isomorphism. -/
 def trans {P : Pomset.{u} L} {Q : Pomset.{w} L} {R : Pomset.{x} L} (e : Iso P Q)
     (f : Iso Q R) : Iso P R :=
   Proofs.Semantics.Pomset.isoTrans e f
+
+theorem trans_toEquiv {P : Pomset.{u} L} {Q : Pomset.{w} L} {R : Pomset.{x} L} (e : Iso P Q)
+    (f : Iso Q R) : (e.trans f).toEquiv = e.toEquiv.trans f.toEquiv :=
+  Equiv.ext fun _ => rfl
 
 end Iso
 
