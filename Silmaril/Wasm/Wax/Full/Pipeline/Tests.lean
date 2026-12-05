@@ -343,19 +343,26 @@ def undecided {α : Type} (detail : String) : Except Error α → Bool
       "#[export = \"f\"]\nfn f() -> i32 { m.size(); }\n").toUTF8 with
   | .error (.typing _) => true
   | _ => false
--- The acceptance guard (`commutesWithConfigurations`): an import in one branch is not
--- shadowed by `branchScope`, so the else-branch's `f` would type `y` with the
--- then-branch's `h` (`anyref`), where its own lowering (and upstream) gives `eqref`. The
--- combined output validates, the heuristic admits it (one top-level conditional), and
--- the guard refuses it; `--desugar` and binary give upstream's refusals.
+-- An import in one branch: with the owner plan (boolean guards, field conditionals) the
+-- else-branch is typed in its owner run's environment, which holds the import, so `y`
+-- is `eqref`, as upstream (`stitch.py`: `import_branch.wax`).
 def importBranch : String :=
   "#[if(p)] { fn h() -> &?any { null; } }\n" ++
   "#[else] { import \"env\" fn h() -> &?eq; #[export = \"f\"] fn f() { let y = h(); } }\n"
-#guard match compileWat {} .wax importBranch.toUTF8 with
+#guard (compileWat {} .wax importBranch.toUTF8).toOption.map
+  (·.splitOn "(local $y eqref)" |>.length) == some 2
+-- The acceptance guard (`commutesWithConfigurations`) where the plan is not modelled (a
+-- string condition): `branchScope` does not shadow the import, the combined output types
+-- `y` as `anyref` and validates, the heuristic admits it, and the guard refuses it.
+-- `--desugar` gives upstream's refusal.
+def importBranchStr : String :=
+  "#[if(t = \"x\")] { fn h() -> &?any { null; } }\n" ++
+  "#[else] { import \"env\" fn h() -> &?eq; #[export = \"f\"] fn f() { let y = h(); } }\n"
+#guard match compileWat {} .wax importBranchStr.toUTF8 with
   | .error (.unsupported "module" m) => m ==
     "the combined output, resolved in a configuration, differs from that configuration's own lowering; owner-run selection is not implemented (module lane)"
   | _ => false
-#guard match compileWat {} .plain importBranch.toUTF8 with
+#guard match compileWat {} .plain importBranchStr.toUTF8 with
   | .error (.resolve m) => m == "A conditional annotation cannot be desugared to plain WebAssembly text."
   | _ => false
 -- The same shape with a defined `h` in each branch is shadowed, commutes, and is accepted
@@ -526,9 +533,19 @@ def ownerInner : String :=
 def ownerInconsistent : String :=
   "#[if(all(p, not(p)))] { fn h() -> i64 { 1; } }\n#[else] { fn h() -> i32 { 1; } }\n" ++
   "#[export = \"f\"]\nfn f() -> i32 { h() + 1; }\n"
-#guard [ownerSiblings, ownerInner, ownerInconsistent].all fun src =>
+-- Siblings and the inner branch have statement-level conditionals, which the owner plan
+-- does not model: unsupported.
+#guard [ownerSiblings, ownerInner].all fun src =>
   [({} : Options), { defines := [("q", .bool true)] }].all fun o =>
     unsupportedModule (compileWat o .wax src.toUTF8)
+-- The inconsistent then-branch: the primary run takes the else branch (`h: i32`) for
+-- `f`, and a forced run owns the dead then-branch, as upstream (the same Wax WAT tokens,
+-- in order, `stitch.py`: `inconsistent.wax`).
+#guard [({} : Options), { defines := [("q", .bool true)] }].all fun o =>
+  (compileWat o .wax ownerInconsistent.toUTF8).toOption ==
+    some ("(@if (and $p (not $p))\n  (@then (func $h (result i64) i64.const 1))\n" ++
+      "  (@else (func $h (result i32) i32.const 1))\n)\n" ++
+      "(func $f (export \"f\") (result i32)\n  call $h\n  i32.const 1\n  i32.add\n)\n")
 -- Fully defined, each source is a plain single configuration and compiles.
 #guard [ownerSiblings, ownerInner, ownerInconsistent].all fun src =>
   [true, false].all fun b =>
@@ -546,11 +563,12 @@ def memoryBranches : String :=
 
 -- A pass of the stitched output does not show that each use selected upstream's
 -- declaration. Here the primary run skips the inconsistent then-branch, so upstream types
--- `y` as `eqref`; the then-first union would give `anyref`, which also validates. Such a
--- module is unsupported, not accepted with different output.
-#guard [({} : Options), { defines := [("q", .bool true)] }].all fun o => unsupportedModule
-  (compileWat o .wax ("#[if(all(p, not(p)))] { fn h() -> &?any { null; } }\n" ++
-    "#[else] { fn h() -> &?eq { null; } }\n#[export = \"f\"]\nfn f() { let y = h(); }\n").toUTF8)
+-- `y` as `eqref`; the then-first union would give `anyref`, which also validates (see
+-- `stitchedAt` below). With the owner plan the code outside is typed in the primary
+-- run's environment: `eqref`, as upstream.
+#guard [({} : Options), { defines := [("q", .bool true)] }].all fun o => (compileWat o .wax ("#[if(all(p, not(p)))] { fn h() -> &?any { null; } }\n" ++
+    "#[else] { fn h() -> &?eq { null; } }\n#[export = \"f\"]\nfn f() { let y = h(); }\n").toUTF8).toOption.map
+    (·.splitOn "(local $y eqref)" |>.length) == some 2
 -- Duplicates sharing one header pass the header filter (an unproved acceptance filter)
 -- and the commutation guard, and are accepted. `wax` v0.3.0 accepts too; `stitch.py`
 -- (`interchangeable.wax`) compares the outputs in order, resolved per assignment.
@@ -619,6 +637,27 @@ def subtypeSrc : String :=
 #guard [false, true].all fun a => commutesAt
   ("#[if(a)] { fn h() -> i32 { 1; } }\n#[if(not(a))] { fn h() -> i32 { 2; } }\n" ++
    "#[export = \"f\"]\nfn f() -> i32 { #[if(a)] { h(); } #[else] { h() + 1; } }\n") [("a", a)]
+
+-- The owner plan (`Conditions.plan`, upstream's `Cond_plan`), on the correlated fixtures:
+-- `(runs, owner of each branch in source order)`.
+def planOf (src : String) : Option (Nat × List Nat) := do
+  let m ← (frontEndString {} src).toOption
+  let conds := openConds m
+  let vars ← (conds.foldlM Conditions.scan []).toOption
+  let configs ← (Conditions.configurations vars conds).toOption
+  let is := Conditions.items m
+  let p := Conditions.plan vars configs is
+  (Conditions.branches is).mapM (fun (k, side) => p.owner k side) |>.map (p.runs, ·)
+-- `#[if(p)] h:i64 #[else] h:i32` and `#[if(not(p))] f`: run 0 takes `p` (then), run 1
+-- (`not p`) owns the else-branch and the second conditional's then-branch.
+#guard planOf ("#[if(p)] { fn h() -> i64 { 1; } }\n#[else] { fn h() -> i32 { 1; } }\n" ++
+  "#[if(not(p))] { fn f() -> i32 { h() + 1; } }\n") == some (2, [0, 1, 1])
+-- An inconsistent then-branch: run 0 takes the else branch; no world reaches the
+-- then-branch, so Phase B forces it (run 1).
+#guard planOf ownerInconsistent == some (2, [1, 0])
+-- Nested: the inner then-branch under `not(p)` is owned by the run that first takes
+-- the outer then-branch with `not p` satisfiable inside it.
+#guard planOf "#[if(q)] { #[if(not(p))] { fn g() {} } #[else] { fn g() {} } }\n" == some (2, [0, 0, 1])
 
 -- A synthetic annotation-erasure regression for `compileDecomp`, not a decompiler round
 -- trip: a parsed module is given a width claim on every node, and once the claims are

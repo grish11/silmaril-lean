@@ -367,4 +367,151 @@ def constCond (b : Bool) : Cond := if b then .and [] else .or []
 def apply (vs : Vars) (ρ : Config) (m : Module Loc) : Module Loc :=
   mapModule (fun c => constCond (eval vs ρ c)) m
 
+/-! ## The owner plan
+
+Upstream's `Cond_plan` (`src/lib-wasm/cond_plan.ml`), over a module's field-level
+conditionals, each identified by its field's source span. A **run** walks the
+conditionals in stream order, deciding each one it reaches. A branch is **owned** by the
+first run that selects it, and each conditional sits directly in a branch owned by some
+run (`nodeOwner`, run 0 for a top-level one).
+
+- **Phase A**, the worlds that exist. Run 0, the primary run, starts from `true`. At
+  each conditional a run takes the then-branch when its assumption and the condition are
+  satisfiable. It queues a run seeded with the other side when that side is a branch (or
+  the then-side), no run owns it or has it queued, and the seed is satisfiable. Seeds
+  are deduplicated by the configurations they hold.
+- **Phase B**, the branches no world reaches, outermost first. A forced run replays the
+  decisions of the run owning the enclosing branch, selects the dead branch, and takes
+  `else` at every other conditional the owner did not decide.
+
+Satisfiability is decided over `configurations`, which keep one region combination per
+distinct outcome vector of the module's conditions. That is exact for the conjunctions
+of those conditions that runs build. Upstream deduplicates seeds by BDD identity;
+seeds are deduplicated here by the configurations they hold. The two agree when the
+BDDs are canonical, which holds for boolean variables. So `Pipeline` uses the plan only
+when every variable is boolean, and only for modules without statement-level
+conditionals (upstream's `Body` items), which this plan does not model. Past 4096 runs
+upstream truncates; the plan reports it (`truncated`). -/
+
+/-- A field-level conditional and the conditionals directly in its branches. -/
+inductive Item where
+  | cond (key : Loc) (c : Cond) (then_ : List Item) (else_ : Option (List Item))
+  deriving Inhabited
+
+/-- The shape of a module's field-level conditionals, in order. -/
+partial def items (m : Module Loc) : List Item :=
+  m.filterMap fun f => match f.desc with
+    | .conditional c th el => some (.cond f.loc c (items th.desc) (el.map (items ·.desc)))
+    | _ => none
+
+/-- The conditionals directly in a list of items. -/
+def direct (is : List Item) : List Loc := is.map fun | .cond k .. => k
+
+/-- Every branch, outermost first (`branches`). -/
+partial def branches (is : List Item) : List (Loc × Bool) :=
+  is.flatMap fun
+    | .cond k _ th el => ((k, true) :: branches th) ++ ((el.map fun e => (k, false) :: branches e).getD [])
+
+/-- A run's assumption: the decisions it made, as literals. -/
+abbrev Literals := List (Cond × Bool)
+
+structure PlanState where
+  decisions : List ((Nat × Loc) × Bool) := []
+  owners : List ((Loc × Bool) × Nat) := []
+  nodeOwner : List (Loc × Nat) := []
+  queue : List Literals := []
+  pending : List (Loc × Bool) := []
+  deriving Inhabited
+
+/-- The plan: every run's decisions, the owner of each branch, and whether upstream's
+4096-run limit was reached. -/
+structure Plan where
+  runs : Nat
+  decisions : List ((Nat × Loc) × Bool)
+  owners : List ((Loc × Bool) × Nat)
+  truncated : Bool
+  deriving Inhabited
+
+/-- Whether some configuration satisfies every literal. -/
+def satisfiable (vs : Vars) (configs : List Config) (lits : Literals) : Bool :=
+  configs.any fun ρ => lits.all fun (c, b) => eval vs ρ c == b
+
+abbrev PlanM := StateM PlanState
+
+def claim (r : Nat) (k : Loc) (side : Bool) (inside : List Item) : PlanM Unit :=
+  modify fun st =>
+    if st.owners.any (·.1 == (k, side)) then st
+    else { st with owners := st.owners ++ [((k, side), r)]
+                   nodeOwner := (direct inside).map (·, r) ++ st.nodeOwner }
+
+/-- One run over `is` from assumption `asm`; `decide k asm c hasElse` picks a side. -/
+partial def walk (r : Nat) (decide : Loc → Literals → Cond → Bool → PlanM Bool)
+    (asm : Literals) (is : List Item) : PlanM Literals := do
+  let mut asm := asm
+  for it in is do
+    match it with
+    | .cond k c th el =>
+      let d ← decide k asm c el.isSome
+      modify fun st => { st with decisions := ((r, k), d) :: st.decisions }
+      asm := asm ++ [(c, d)]
+      let inside := if d then some th else el
+      if let some ins := inside then
+        claim r k d ins
+        asm ← walk r decide asm ins
+  return asm
+
+/-- `Cond_plan.make` (a covering plan) over `is`. -/
+def plan (vs : Vars) (configs : List Config) (is : List Item) (maxRuns : Nat := 4096) : Plan := Id.run do
+  let sat := satisfiable vs configs
+  let key (lits : Literals) : List Bool := configs.map fun ρ => lits.all fun (c, b) => eval vs ρ c == b
+  let mut st : PlanState := { nodeOwner := (direct is).map (·, 0), queue := [[]] }
+  let mut seen : List (List Bool) := []
+  let mut runs := 0
+  let mut truncated := false
+  -- Phase A. Every queued seed is a distinct (branch, side), so the queue is finite.
+  for _ in [0:2 * (branches is).length + 2] do
+    match st.queue with
+    | [] => break
+    | seed :: rest =>
+      st := { st with queue := rest }
+      if seen.contains (key seed) then continue
+      if runs ≥ maxRuns then truncated := true; break
+      seen := key seed :: seen
+      let r := runs
+      runs := runs + 1
+      let decide (k : Loc) (asm : Literals) (c : Cond) (hasElse : Bool) : PlanM Bool := do
+        let d := sat (asm ++ [(c, true)])
+        let other := !d
+        let s ← get
+        if (other || hasElse) && !(s.owners.any (·.1 == (k, other))) && !(s.pending.contains (k, other)) then
+          let seed' := asm ++ [(c, other)]
+          if sat seed' then
+            set { s with pending := (k, other) :: s.pending, queue := s.queue ++ [seed'] }
+        return d
+      st := ((walk r decide seed is).run st).2
+  -- Phase B, outermost first, until every branch with a known parent is owned.
+  let all := branches is
+  for _ in [0:all.length + 1] do
+    let mut progress := false
+    for (k, side) in all do
+      if st.owners.any (·.1 == (k, side)) then continue
+      match st.nodeOwner.lookup k with
+      | none => pure ()
+      | some parent =>
+        progress := true
+        let r := runs
+        runs := runs + 1
+        let dec := st.decisions
+        let decide (k' : Loc) (_ : Literals) (_ : Cond) (_ : Bool) : PlanM Bool :=
+          pure (if k' == k then side else (dec.lookup (parent, k')).getD false)
+        st := ((walk r decide [] is).run st).2
+    if !progress then break
+  return { runs, decisions := st.decisions, owners := st.owners, truncated }
+
+/-- A run's selection: its decision at each conditional it reached. -/
+def Plan.selection (p : Plan) (r : Nat) (k : Loc) : Option Bool := p.decisions.lookup (r, k)
+
+/-- The run owning a branch. -/
+def Plan.owner (p : Plan) (k : Loc) (side : Bool) : Option Nat := p.owners.lookup (k, side)
+
 end Silmaril.Wasm.Wax.Full.Conditions

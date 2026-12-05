@@ -675,14 +675,37 @@ The full compiler does the same for module-level and statement-level conditional
   wrong local type before, is unsupported. No verdict differs from the reference other
   than as an explicit unsupported.
 
-  **Proposed first slice of owner provenance.** Each top-level branch would be lowered
-  in the environment of its owner configuration, and the code outside branches in the
-  primary configuration's. The owner configuration is the first configuration
-  selecting the branch, in upstream's then-first order. Both environments would come
-  from the specialized modules `checkConfigurations` already lowers, instead of the
-  flattened union. This covers branch imports, correlated siblings and the inner-branch
-  fixtures. Acceptance would stay behind `commutesWithConfigurations`, and the pinned
-  unsupported lines in `stitch.py` would show each case it turns into a comparison. As upstream does for such modules, no declarative
+  **Owner plan, first slice** (`Conditions.plan`, `Lower.OwnerScopes`). The plan is
+  upstream's `Cond_plan`, ported over field-level conditionals identified by source
+  span:
+  - Phase A: a queue of seeds from `true`. A run takes the then-branch when it is
+    satisfiable, and queues the other side when nobody owns it or has it queued.
+  - Ownership: the first run selecting a branch owns it.
+  - Phase B: forced runs for dead branches, outermost first.
+
+  Satisfiability is decided over the enumerated configurations. Seeds are deduplicated
+  by the configurations they hold, which agrees with upstream's hash-consed, reduced
+  BDDs for boolean variables.
+
+  With the plan, the code outside branches is typed in the environment of the primary
+  run's selection (the declarations of the branches run 0 selects), and each branch in
+  its owner run's. Globals are the exception: they keep the running list, and after a
+  conditional only the current run's side adds its globals. `Pipeline.ownerScopes?`
+  uses the plan only where it is modelled: every variable boolean, no statement-level
+  conditional (upstream's `Body` items), and no truncation. A planned module needs no
+  header heuristic. It is still accepted only when the combined output validates in
+  every configuration and passes `commutesWithConfigurations`; a failure stays
+  unsupported.
+
+  End to end against `wax` v0.3.0, the correlated fixtures `separate`, `inconsistent`
+  (a dead then-branch owned by a forced run), `subtype` and `import_branch` are now
+  accepted. They were unsupported before. Their unresolved Wax WAT has upstream's token
+  sequence, in order, dead branch included, and `stitch.py` compares their resolved
+  outputs per assignment. Not covered: statement-level conditionals (`siblings`,
+  `inner`, pinned unsupported), string and version variables, and an exact diagnostic
+  path for upstream's stitched-output rejections (`fn_sig`, `glob`, pinned gaps).
+
+  As upstream does for such modules, no declarative
   element segment is emitted. Type definitions and imports may sit in branches: a
   branch's types shadow the others' while it is lowered, and imports are reordered as
   upstream's `reorder_imports` does (`Lower.reorderGuarded`). When an import follows a
@@ -867,23 +890,25 @@ These forms are reported as unsupported, never approximated:
   type-checked (below; observed with contradictory guards).
 
 **Stitched selection against specialization** (`tests/wax-full/text/stitch.py`, run by
-`make check` with the pinned reference and `wasm-tools`). It runs fourteen small
+`make check` with the pinned reference and `wasm-tools`). It runs fifteen small
 fixtures in `tests/wax-full/text/cond/owner/` with boolean guards. For every full
 assignment ρ, the script resolves each compiler's guarded Wax WAT under ρ (expanding
 type aliases, as `--desugar` does) and normalizes it through
 `wasm-tools parse | wasm-tools print`. It then compares the result with the module
 compiled independently with `-D ρ`.
-- **The reference commutes on all 28 assignments** of the twelve fixtures it accepts
+- **The reference commutes on all 30 assignments** of the thirteen fixtures it accepts
   without `-D`: its stitched output,
   resolved, equals its `-D` compile. `REFERENCE_NONCOMMUTING`, where a non-commuting
   pair would be listed with its reason, is empty, and the script fails on an unlisted or
   stale entry.
 - **Wherever both accept without `-D`, the candidate's resolved stitched output equals
-  the reference's** in every assignment (14 comparisons), and every `-D` output is
+  the reference's** in every assignment (23 comparisons), and every `-D` output is
   equal.
-- **Six fixtures are pinned as exact unsupported**, the reference accepting: different
-  stack heights, and five owner-run cases (correlated siblings, a separate guarded use,
-  an inconsistent then-branch, an inner branch, and the subtype case).
+- **Three fixtures are pinned as exact unsupported**, the reference accepting:
+  different stack heights, and two owner-run cases with statement-level conditionals
+  (correlated siblings, an inner branch). The owner plan made a separate guarded use, an
+  inconsistent then-branch, the subtype case and an import branch comparisons. Two
+  sources the reference rejects are pinned as gaps (`EXPECT_GAP`).
 
 `stitch.py` cannot see a valid but different result, because the candidate refuses
 those. `Pipeline.Tests` therefore checks the combined lowering **without** the gate
@@ -931,10 +956,10 @@ row of each kind):
 | **contradictory guards**: `#[if(a)] { #[if(not(a))] { ill-typed } }`, `#[if(all(a, not(a)))] { ill-typed }`, and a mix with a well-typed sibling | none | reference: `-f wat` **accepts** and prints the ill-typed function as written; `--desugar` and `-f wasm` refuse | Lean: `-f wat` **unsupported** ("combined conditional lowering failed after each configuration type-checked"); `--desugar` and `-f wasm` refuse as upstream |
 | **owner stitching, correlated siblings**: `h` returns `i64` under `p` and `i32` under else; `f` has `#[if(p)] { _ = h() + 1; } #[else] { _ = h() + 1; }` | none; `-D q` | reference: `-f wat` **accepts** | Lean: `-f wat` **unsupported** (the combined output fails in a configuration; never decisive. Before #8128, a wrong rejection) |
 | **owner stitching, inner branch**: the same `h`, with `#[if(q)] { fn f() { #[if(not(p))] { _ = h() + 1; } } }` | none; `-D q` | reference: `-f wat` **accepts** | Lean: **unsupported** (before: a wrong rejection) |
-| **inconsistent primary then-branch**: `#[if(all(p, not(p)))]` `h: i64`, else `h: i32`, then `h() + 1` returned as `i32` | none; `-D q` | reference: `-f wat` **accepts** (the primary run takes the else branch) | Lean: **unsupported** |
+| **inconsistent primary then-branch**: `#[if(all(p, not(p)))]` `h: i64`, else `h: i32`, then `h() + 1` returned as `i32` | none; `-D q` | reference: `-f wat` **accepts** (the primary run takes the else branch) | Lean: accepts with the owner plan; the same Wax WAT tokens, in order |
 | **single conditional, outside use**: `memory m: i64` under `p`, `i32` under else, then `fn f() -> i32 { m.size(); }` | none; `-D p`; `-D p=false` | reference: rejects except with `-D p=false` | the same (decisive: the `p` configuration fails on its own) |
 | **branch-local memories**: each branch declares `m` and a `g` using `m.size()` | none; `-D p`; `-D p=false` | reference: `-f wat` accepts; `--desugar` refuses without `-D` | the same |
-| **silent selection**: inconsistent then `h() -> &?any`, else `h() -> &?eq`, `fn f() { let y = h(); }` | none; `-D q` | reference: accepts, `(local $y eqref)` | Lean: **unsupported** (before: accepted with `(local $y anyref)`, which validates in every configuration) |
+| **silent selection**: inconsistent then `h() -> &?any`, else `h() -> &?eq`, `fn f() { let y = h(); }` | none; `-D q` | reference: accepts, `(local $y eqref)` | Lean: accepts with the owner plan, `(local $y eqref)` (#8133 made it unsupported; before that, accepted with `anyref`) |
 | **duplicates with one header**: `h() -> i32` under `a` and under `not(a)`, statement guards in `f` | none; `-D a`; `-D a=false` | accepts | accepts; `stitch.py`: resolved per assignment and normalized in order, equal to upstream's |
 
 The last row is the remaining divergence, reported separately for each side:
