@@ -325,7 +325,8 @@ def undecidedStitch (detail : String) (planned : Bool := true) : String :=
   "the combined output is invalid in a configuration (in a configuration of the conditionals: " ++
   detail ++ ") after each configuration type-checked on its own, " ++
   (if planned then "with upstream's owner plan; the combined lowering is not shown to equal " ++
-      "upstream's stitched output (owner-specific rolling globals are not replayed), so this is not decided"
+      "upstream's stitched output (the acceptance guard compares with isolated lowerings, not owner " ++
+      "runs), so this is not decided"
    else "owner-run selection is not implemented, so this is not decided") ++ " (module lane)"
 def undecided {α : Type} (detail : String) (r : Except Error α) (planned : Bool := true) : Bool :=
   match r with

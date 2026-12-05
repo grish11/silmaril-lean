@@ -639,9 +639,10 @@ The full compiler does the same for module-level and statement-level conditional
   - **The reasons name what is missing.** With the owner plan, branch selection follows
     upstream's owner runs. An invalid combined output is then reported as "with
     upstream's owner plan; the combined lowering is not shown to equal upstream's
-    stitched output (owner-specific rolling globals are not replayed)". Owner
-    replay now covers the stack and locals of function bodies, so the remaining gap the
-    message names is owner-specific rolling globals. A refused valid
+    stitched output (the acceptance guard compares with isolated lowerings, not owner
+    runs)". Owner replay now covers the stack, locals and rolling globals of function
+    bodies, so the remaining gap the message names is the acceptance guard. A refused
+    valid
     one is reported as "built with upstream's owner plan, differs in a configuration
     from that configuration's own lowering; the acceptance guard compares with isolated
     lowerings, not owner runs". Without the plan, both say "owner-run selection is not
@@ -799,13 +800,26 @@ The full compiler does the same for module-level and statement-level conditional
 
   **Rolling globals in replay.** Each replayed run other than the scope's sees **its own
   selection's globals**: its imports, then the globals defined so far on the branches it
-  takes (`ownerGlobalsOf`, as field-level scopes compute them). It does not see the
-  scope's list. Against `wax` v0.3.0, `cond/owner/replay_globals` (`g: i64` under `p`,
-  `i32` otherwise, read in a statement `#[else]` owned by the `not p` run) and
-  `replay_globals_inferred` (`g` inferred `i32`/`f64`) were unsupported before and are
-  accepted with upstream's tokens in order, compared per assignment. Fixtures are the
-  evidence; no general theorem is claimed. The planned undecided diagnostic still names
-  owner-specific rolling globals; replay now covers the cases above.
+  takes. It does not see the scope's list. `rollingGlobals` is the pure filter shared
+  with the field-level scopes. It takes the imports from the environment already
+  collected for the selection, so each selection is collected once, and a collect
+  failure is still reported naming the run. Against `wax` v0.3.0:
+  - `cond/owner/replay_globals`: `g: i64` under `p`, `i32` otherwise, read in a statement
+    `#[else]` owned by the `not p` run;
+  - `replay_globals_inferred`: `g` inferred `i32`/`f64`.
+
+  Both were unsupported before and are accepted with upstream's tokens in order,
+  compared per assignment. `replay_import` pins that a replayed run reads its own
+  selected import (`import "env" const g: i32` in the else-branch). Fixtures are the
+  evidence; no general theorem is claimed.
+
+  **Known gap, outside conditionals: globals defined later.** Upstream lets a function
+  body read a global defined after it (`fn f() -> i32 { g; }` then
+  `const g: i32 = 1;` is accepted). The full compiler rejects it ("unbound variable
+  `g`"), because function bodies are elaborated with the globals defined so far. It is
+  a wrong rejection and is fixed separately. Until then the rolling globals, at field
+  level and in replay, include only earlier definitions, as the rest of the lowering
+  does.
 
   **Replay covers function bodies only.** A statement-level conditional cannot reach a
   global initializer from Wax source in either compiler. A bare `#[if]` there does not

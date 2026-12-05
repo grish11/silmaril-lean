@@ -537,6 +537,14 @@ def branchScope (types : List (String × SubType)) (fs : List (Located (ModuleFi
                     memories := memories ++ env.memories, tables := tables ++ env.tables
                     elems := elems ++ env.elems }
 
+/-- The rolling globals of a run with selection `sel`, from its already-collected imported
+globals (`collectEnv` of its selection): those imports, then the globals defined so far
+(`defined`, each with the field-level branches enclosing it) on the branches `sel`
+takes. Pure: the selection is collected once, by the caller. -/
+def rollingGlobals (imports : List (String × Bool × ValType)) (sel : Selection)
+    (defined : List ((String × Bool × ValType) × List (Loc × Bool))) : List (String × Bool × ValType) :=
+  imports ++ (defined.filter fun (_, p) => p.all fun (k, s) => sel k == some s).map (·.1)
+
 /-- With owner scopes, the globals a run's selection holds: its imported globals, then the
 globals defined so far (`defined`, each with the field-level branches enclosing it) on
 the branches it takes, not another run's running list. -/
@@ -544,7 +552,7 @@ def ownerGlobalsOf (module_ : List (Located (ModuleField Loc))) (sel : Selection
     (defined : List ((String × Bool × ValType) × List (Loc × Bool))) :
     Except String (List (String × Bool × ValType)) := do
   let (_, e) ← collectEnv (flattenSelected sel module_)
-  pure (e.globals ++ (defined.filter fun (_, p) => p.all fun (k, s) => sel k == some s).map (·.1))
+  pure (rollingGlobals e.globals sel defined)
 
 /-- The fixed context of the field loop. -/
 structure FieldCtx where
@@ -608,12 +616,11 @@ partial def lowerFields (C : FieldCtx) (fields : List (Located (ModuleField Loc)
               let (_, e) ← match collectEnv (flattenSelected sel C.module_) with
                 | .ok r => pure r
                 | .error msg => throw s!"{f.loc.start}-{f.loc.stop}: not lowered yet: the environment of owner run {r} cannot be collected: {msg} (module lane)"
-              -- The run's own rolling globals: its imports and the globals defined so far
-              -- on the branches it takes (not the scope's list).
-              let globals ← match ownerGlobalsOf C.module_ sel st.defined with
-                | .ok g => pure g
-                | .error msg => throw s!"{f.loc.start}-{f.loc.stop}: not lowered yet: the globals of owner run {r} cannot be collected: {msg} (module lane)"
-              let er : ModuleEnv := { e with globals, selection := sel, run := r, replayFinal := false }
+              -- The run's own rolling globals: its imports (from the environment just
+              -- collected, `e.globals`) and the globals defined so far on the branches it
+              -- takes, not the scope's list. The selection is collected once.
+              let er : ModuleEnv := { e with globals := rollingGlobals e.globals sel st.defined,
+                                             selection := sel, run := r, replayFinal := false }
               envs := envs ++ [(r, er)]
             envs := envs ++ [(C.run, { st.env with run := C.run, replayFinal := true })]
             let cfgR := { C.cfg with replay := some os.ownerRun }
@@ -751,7 +758,7 @@ partial def lowerFields (C : FieldCtx) (fields : List (Located (ModuleField Loc)
         | some os => match os.owner f.loc side with
           | some sel =>
             let (_, env) ← collectEnv (flattenSelected sel C.module_)
-            pure ({ env with globals := ← ownerGlobals sel st.defined, selection := sel }, sel)
+            pure ({ env with globals := rollingGlobals env.globals sel st.defined, selection := sel }, sel)
           -- With owner scopes, never fall back to another scope (`Pipeline.ownerScopes?`
           -- checks the plan is complete; this is the lowering's own guard).
           | none => throw s!"{f.loc.start}-{f.loc.stop}: not lowered yet: a branch without an owner run (module lane)"
