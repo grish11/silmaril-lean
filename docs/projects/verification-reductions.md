@@ -137,7 +137,9 @@ policy. `mixedReduction` composes this with `clausifiedReduction` above, and
 PROVE flag` is proved this way (`gap`). `TLA.Smt.Integer.Leaf` certifies a parsed `BY ONLY`
 leaf instead: it selects the cited facts and `NEW` domains before typing, and binds the
 certificates to that obligation (`Leaf.Certificate.valid_of_lrat`). The selection rules are `TLA.LeafScope`, which
-`ProofFrontEnd` also uses.
+`ProofFrontEnd` also uses. Under the opt-in integer lowering profile
+(`TLA.Smt.Integer.Profile`), `ProofFrontEnd` itself resolves that leaf, and the kernel binds the
+same kind of certificate to the leaf it returns.
 [Typed encoding](../../Silmaril/Logic/Temporal/TLA/Smt/Integer/Thms.lean)
 · [Parsed example](../../Silmaril/ProofFormats/TLA/Integer/Examples.lean)
 · [TLA+ details](tla-alethe.md#typed-integer-obligations)

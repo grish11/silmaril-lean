@@ -3,7 +3,7 @@ module
 public import Silmaril.Logic.Temporal.TLA.DataElab.Defs
 public import Silmaril.Logic.Temporal.TLA.Resolution.Levels.Defs
 public import Silmaril.Logic.Temporal.TLA.Surface.Parser.Defs
-import Silmaril.Logic.Temporal.TLA.LeafScope.Defs
+public import Silmaril.Logic.Temporal.TLA.LeafScope.Defs
 import Silmaril.Logic.Temporal.TLA.Surface.Parser.Lexer
 
 /-! Scoped, constant-level TLA+ proof obligations over the data denotation. -/
@@ -62,7 +62,9 @@ inductive FactRef where
   whose formula is projected unit `unit`, or of the `TAKE x \in S` step whose
   domain formula is projected unit `unit`. It is usable in the rest of the
   block, under `ONLY` as well. For a `PICK x \in S : P` step, `unit` is the
-  projected unit of `\E x \in S : P`. -/
+  projected unit of `\E x \in S : P`. Under a lowering profile (`prepareLeafWith`), it is
+  also the domain formula, projected unit `unit`, of a `NEW x \in S` hypothesis of the
+  theorem whose leaf is resolved; it is usable in that leaf, under `ONLY` as well. -/
   | domain (unit : Nat)
   /-- The body `P` of the unnamed `PICK x \in S : P` step whose existential
   `\E x \in S : P` is projected unit `unit`, at the picked constant. It is
@@ -752,6 +754,15 @@ private structure StatementPlan where
   name : Option Ident
   goal : Nat
   hypotheses : List (Nat × Option Ident)
+  /-- The projected units of the domain formulas of the statement's own `NEW c \in S`
+  declarations. Only a lowering profile (`prepareLeafWith`) admits them. -/
+  domains : List Nat := []
+
+/-- A hypothesis of a theorem's `ASSUME` list, as projected. -/
+private inductive ProjectedHypothesis where
+  | fact (label : Option Ident) (body : Expr)
+  /-- `NEW c \in S`, admitted only for the theorem a lowering profile reads. -/
+  | domain (constant : Ident) (domain : Expr)
 
 /-- A generated identifier containing a colon cannot be named by the parser. -/
 private def expressionUnit (index : Nat) (name : Option Ident) (body : Expr) : ModuleUnit :=
@@ -1178,11 +1189,16 @@ Each outermost label of an operator definition adds a generated definition
 right after it, and selections of earlier labels become calls of those
 definitions. Module-level `USE` and `HIDE` are returned with their source units.
 With `instances`, named nullary `INSTANCE` definitions are returned instead of
-rejected, and are not projected. -/
-private def project (source : Surface.Module) (instances : Bool := false) :
+rejected, and are not projected. `EXTENDS` may name only modules in `extensible`, and
+only the theorem named `declaring` may have `NEW c \in S` hypotheses: each becomes
+`CONSTANT c` and the domain formula `c \in S`, at the hypothesis's position. Both are
+empty by default, so the default profile refuses every `EXTENDS` and every theorem-level
+`NEW`. -/
+private def project (source : Surface.Module) (instances : Bool := false)
+    (extensible : List Ident := []) (declaring : Option Ident := none) :
     Except Diagnostic (Surface.Module × List StatementPlan × List SourceDefinition ×
       List (Nat × Directive) × List InstanceDeclaration) := do
-  unless source.extendsModules.isEmpty do throw .imports
+  unless source.extendsModules.all extensible.contains do throw .imports
   let mut declarations := []
   let mut projected := #[]
   let mut plans := []
@@ -1192,7 +1208,7 @@ private def project (source : Surface.Module) (instances : Bool := false) :
   let mut labels : List LabelDef := []
   for (unit, index) in source.units.zipIdx do
     let (kind, name, hypotheses, goal) :
-        StatementKind (Option Proof) × Option Ident × List (Option Ident × Expr) × Expr ← match unit with
+        StatementKind (Option Proof) × Option Ident × List ProjectedHypothesis × Expr ← match unit with
       | .assumption name body => pure (.assumption, name, [], body)
       | .theoremDecl ⟨name, statement, proof⟩ =>
         match statement with
@@ -1200,9 +1216,13 @@ private def project (source : Surface.Module) (instances : Bool := false) :
         | .assumeProve .plain hypotheses .plain goal =>
           let hypotheses ← hypotheses.mapM fun
             | .statement (.expr (.labeled ⟨label, []⟩ expression)) =>
-              if name.isSome then pure (some label, expression) else throw (.unsupportedStatement index)
+              if name.isSome then pure (.fact (some label) expression)
+              else throw (.unsupportedStatement index)
             | .statement (.expr (.labeled ..)) => throw (.unsupportedStatement index)
-            | .statement (.expr expression) => pure (none, expression)
+            | .statement (.expr expression) => pure (.fact none expression)
+            | .newBoundConstant constant domain =>
+              if declaring.isSome && name == declaring then pure (.domain constant domain)
+              else throw (.unsupportedStatement index)
             | _ => throw (.unsupportedStatement index)
           pure (.theoremDecl proof, name, hypotheses, goal)
         | _ => throw (.unsupportedStatement index)
@@ -1238,14 +1258,25 @@ private def project (source : Surface.Module) (instances : Bool := false) :
       if names.contains name then throw (.nameConflict index name)
       names := name :: names
     let mut locals := []
+    let mut domains := []
     let mut hypothesisLabels := []
     let rewrite := rewriteStatement index labels
-    for (label, hypothesis) in hypotheses do
-      if let some label := label then
-        if hypothesisLabels.contains label then throw (.duplicateHypothesisLabel index label)
-        hypothesisLabels := label :: hypothesisLabels
-      locals := (projected.size, label) :: locals
-      projected := projected.push (expressionUnit projected.size none (← rewrite hypothesis))
+    for hypothesis in hypotheses do
+      match hypothesis with
+      | .fact label hypothesis =>
+        if let some label := label then
+          if hypothesisLabels.contains label then throw (.duplicateHypothesisLabel index label)
+          hypothesisLabels := label :: hypothesisLabels
+        locals := (projected.size, label) :: locals
+        projected := projected.push (expressionUnit projected.size none (← rewrite hypothesis))
+      | .domain constant domain =>
+        -- TLA+2 §7.3: `NEW c \in S` declares `c` for the rest of the statement and
+        -- makes `c \in S` a declaration domain.
+        projected := projected.push (.constants [.ident constant 0])
+        let membership : Expr :=
+          .infix (.symbol "\\in") (.ref (.operator (.ident constant)) [] []) domain
+        domains := projected.size :: domains
+        projected := projected.push (expressionUnit projected.size none (← rewrite membership))
     let goal ← rewrite goal
     let (kind, withSteps) : StatementKind ProofPlan × Array ModuleUnit ← match kind with
       | .assumption => pure (.assumption, projected)
@@ -1257,7 +1288,7 @@ private def project (source : Surface.Module) (instances : Bool := false) :
     -- Steps see the preceding module declarations. Only formula statements bind an expression name.
     projected := projected.push (expressionUnit goalIndex
       (if hypotheses.isEmpty then name else none) goal)
-    plans := ⟨index, kind, name, goalIndex, locals.reverse⟩ :: plans
+    plans := ⟨index, kind, name, goalIndex, locals.reverse, domains.reverse⟩ :: plans
   return ({ source with units := projected.toList }, plans.reverse, definitions.reverse,
     directives.reverse, declarations.reverse)
 
@@ -1667,6 +1698,134 @@ public def prepareWithInstances (source : String) (maxDepth : Nat := 64) :
 is scoped here and can be passed to the separate exact checker. -/
 public def prepare (source : String) (maxDepth : Nat := 64) : Except Diagnostic Context :=
   Prod.fst <$> prepareWithView source maxDepth
+
+/-! ### Opt-in lowering profiles
+
+`prepare` lowers with no primitives and refuses `EXTENDS` and theorem-level `NEW`. A
+backend whose terms have primitives (the pinned `Integers`, say) still needs this front
+end's projection, name resolution and leaf scoping (`Names`, `Scope`, `resolveLeaf`, and
+the shared `LeafScope` rules), not a copy of them. `prepareLeafWith` runs exactly those
+for one theorem's proof leaf, under a `LoweringProfile` that supplies the pinned modules
+`EXTENDS` may name and the lowering of each projected formula into the backend's terms.
+It returns what the leaf may use, as data; it checks no evidence, and it certifies
+nothing. `prepare` and its diagnostics are unchanged. -/
+
+/-- The modules `EXTENDS` may name, bound to their pinned module identities (`imports`),
+the signature inputs they resolve against (`inputs`), and the lowering of a nullary
+projected definition (`lower`), which must also check its level. -/
+public structure LoweringProfile (α : Type) where
+  imports : Resolution.ImportMap
+  inputs : Resolution.Registry
+  resolution : Resolution.Profile := .core
+  lower : CheckedRegistry → (maxDepth : Nat) → BindingId → Except String α
+
+/-- A fact of the theorem's context: how a leaf can cite it (`ref`; an unlabelled
+hypothesis cannot be cited), how it is retained (`origin`), and its lowered formula. -/
+public structure ProfiledFact (α : Type) where
+  ref : Option FactRef
+  origin : LeafScope.Origin
+  formula : α
+
+/-- One leaf of the theorem `name`, resolved by this front end under a profile.
+`context` is the theorem's context in source order: the module assumptions before it,
+then its `NEW` domain formulas and hypotheses as written. `status` is the leaf as
+`resolveLeaf` reads it (its citations), and `usable` the facts `Scope.usable` keeps for
+it (citations first, then retained facts, as for the exact checker). -/
+public structure ProfiledLeaf (α : Type) where
+  name : Surface.Ident
+  context : List (ProfiledFact α)
+  goal : α
+  status : Unresolved
+  usable : List FactRef
+
+public inductive ProfileDiagnostic where
+  | frontEnd (error : Diagnostic)
+  | missingTheorem (name : Surface.Ident)
+  /-- A theorem whose proof is not a single leaf. -/
+  | structuredProof (unit : Nat)
+  /-- An operator definition before the theorem, at a source unit. Lowering expands
+  definitions, so the backend's terms would unfold it whether or not the leaf says `DEF`;
+  a profile has no folded view, so it refuses the module instead. -/
+  | definitionInScope (unit : Nat)
+  | lowering (unit : Nat) (message : String)
+  deriving Repr
+
+/-- Resolve the proof leaf of the theorem `name` under `profile`.
+
+* Only the units up to and including the theorem are projected, so its `NEW`
+  constants are visible to nothing else. Only this theorem may declare `NEW c \in S`;
+  `NEW` elsewhere, operator definitions, `INSTANCE` and `RECURSIVE` are refused.
+* The proof must be one leaf (`BY`, `OBVIOUS`, `OMITTED` or missing). Its citations,
+  module `USE`/`HIDE` and the `ONLY` rule are those of `prepare`. The `NEW` domain
+  formulas are declaration domains: usable under `ONLY` and never cited.
+* Earlier theorems are names a leaf can cite (as `FactRef.theoremDecl`); their proofs are
+  not resolved and their statements are not lowered. Assumptions before the theorem are
+  lowered as facts of its context.
+
+The result is the input of a backend adapter, which decides which leaves it accepts and
+binds its own evidence to them. -/
+public def prepareLeafWith {α : Type} (profile : LoweringProfile α) (source : String)
+    (name : Surface.Ident) (maxDepth : Nat := 64) :
+    Except ProfileDiagnostic (ProfiledLeaf α) := do
+  let parsed ← (Surface.Parser.parseModule source).mapError (.frontEnd ∘ .parse)
+  let some target := parsed.units.findIdx? (fun
+      | .theoremDecl ⟨some named, _, _⟩ => named == name
+      | _ => false)
+    | throw (.missingTheorem name)
+  if let some (.theoremDecl ⟨_, _, some (.steps ..)⟩) := parsed.units[target]? then
+    throw (.structuredProof target)
+  let prefixModule := { parsed with units := parsed.units.take (target + 1) }
+  let (projected, plans, definitions, directives, _) ←
+    (project prefixModule false (profile.imports.map (·.1)) (some name)).mapError .frontEnd
+  if let some definition := definitions.head? then throw (.definitionInScope definition.unit)
+  let registry ← (Resolution.resolveWith profile.resolution
+    ((parsed.name, .parsed projected profile.imports) :: profile.inputs)
+    parsed.name).mapError (.frontEnd ∘ .resolution)
+  let lower (unit : Nat) : Except ProfileDiagnostic α :=
+    (profile.lower registry maxDepth (.declared ⟨registry.root, [.unit unit]⟩)).mapError
+      (.lowering unit)
+  let mut known : List (Ident × CitedFact) := []
+  let mut context : List (ProfiledFact α) := []
+  let mut moduleScope : Scope := {}
+  let mut pending : List (Nat × Directive) := directives
+  for plan in plans do
+    for (unit, directive) in pending.takeWhile (·.1 < plan.unit) do
+      moduleScope ← (moduleScope.apply ⟨unit, none, [], known, [], [], [], [], 0⟩
+        directive).mapError .frontEnd
+    pending := pending.dropWhile (·.1 < plan.unit)
+    match plan.kind with
+    | .assumption =>
+      context := context ++ [⟨some (.assumption plan.unit), .assumption plan.name,
+        ← lower plan.goal⟩]
+      if let some named := plan.name then
+        known := (named, (.assumption plan.unit, plan.goal, [])) :: known
+    | .theoremDecl proof =>
+      if plan.unit != target then
+        if let some named := plan.name then
+          known := (named, (.theoremDecl plan.unit, plan.goal, plan.hypotheses.map (·.1))) ::
+            known
+        continue
+      -- A theorem with hypotheses or `NEW` declarations binds no name in the projection.
+      if (!plan.hypotheses.isEmpty || !plan.domains.isEmpty) &&
+          ((registry.moduleAt parsed.name).bind (·.bindingAt (.ident name))).isSome then
+        throw (.frontEnd (.nameConflict plan.unit name))
+      let .leaf leaf := proof | throw (.structuredProof plan.unit)
+      let names : Names :=
+        { unit := plan.unit, owner := plan.name, hypotheses := plan.hypotheses,
+          known := known, definitions := [], visible := [], goal := plan.goal }
+      let scope := { moduleScope with
+        domains := moduleScope.domains ++ plan.domains.map fun unit => (.domain unit, unit, []) }
+      let (status, usable, _) ←
+        (resolveLeaf names scope (fun _ _ => .empty) leaf).mapError .frontEnd
+      -- The theorem's own context in source order: domains and hypotheses by unit.
+      let own :=
+        (plan.domains.map fun unit => (unit, some (FactRef.domain unit), LeafScope.Origin.domain)) ++
+        plan.hypotheses.map fun (unit, label) =>
+          (unit, label.map FactRef.hypothesis, LeafScope.Origin.hypothesis label)
+      let own ← (own.mergeSort (·.1 ≤ ·.1)).mapM fun (unit, ref, origin) => do
+        return (⟨ref, origin, ← lower unit⟩ : ProfiledFact α)
+      return ⟨name, context ++ own, ← lower plan.goal, status, usable.facts⟩
+  throw (.missingTheorem name)
 
 private def matchQuantifier : (left right : Surface.Quantifier) → Option (PLift (left = right))
   | .exists, .exists | .forall, .forall => some ⟨rfl⟩

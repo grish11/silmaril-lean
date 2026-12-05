@@ -232,6 +232,7 @@ PROOF_SOLVER_TARGETS := +Silmaril.Logic.Institution.Specification.Examples \
 	+Silmaril.Logic.Temporal.TLA.Smt.Integer.Thms +Silmaril.ProofFormats.TLA.Integer.Audits \
 	+Silmaril.Logic.Temporal.TLA.Smt.Integer.Leaf.Thms +Silmaril.ProofFormats.TLA.Integer.Leaf.Audits \
 	+Silmaril.Logic.Temporal.TLA.LeafScope.Thms +Silmaril.ProofFormats.TLA.LeafScope.Audits \
+	+Silmaril.Logic.Temporal.TLA.Smt.Integer.Profile.Defs +Silmaril.ProofFormats.TLA.Integer.Profile.Audits \
 	+Silmaril.Logic.Smt.NelsonOppen +Silmaril.Logic.Smt.NelsonOppen.Examples \
 	+Silmaril.Logic.Smt.NelsonOppen.Audits \
 	+Silmaril.Logic.LinArith.Integer.Examples +Silmaril.Logic.LinArith.Integer.Audits
