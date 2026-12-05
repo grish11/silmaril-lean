@@ -21,6 +21,7 @@ fragment in `Silmaril.Wasm.Wax` is a separate development, and this project does
 | Lexer | `src/lib-wax/lexer.ml`, `src/lib-utils/xid.ml` | `Full.Lex` | implemented (PR #7702) |
 | Parser | `src/lib-wax/parser.mly` (semantic actions included) | `Full.Parse` | implemented (`parseTokens`, `parseBytes`, `parseString`) |
 | Conditional specialization (`-D`) | `src/lib-wasm/cond_specialize.ml`, `src/lib-wax/cond_specialize.ml` | `Full.Preprocess.Defs` | implemented; tests in `Full.Preprocess.Tests` |
+| Front end (parse, then `-D`) | `wax_to_wat` and siblings in `src/bin/main.ml` | `Full.FrontEnd.Defs` | implemented; tests in `Full.FrontEnd.Tests` |
 | Typing, symbol resolution, features (`-X`) | `src/lib-wax/typing.ml`, `src/lib-conversion/to_wasm.ml` | lowering project | out of scope |
 
 The upstream driver (`src/bin/main.ml`, `wax_to_wat` and siblings) runs, in this order:
@@ -58,8 +59,9 @@ def parseDefine : String → Except String (String × CondValue)
 inductive CondResult | true_ | false_ | residual (c : Cond)
 def evalCond : List (String × CondValue) → Cond → Except String CondResult
 def specialize : List (String × CondValue) → Module Loc → Except String (Module Loc)
--- Front end: parse, then specialize under `o.defines` (identity when there are none)
-def frontEnd (o : Options) : ByteArray → Except ParseError (Module Loc)
+-- Full.FrontEnd: parse, then specialize under `o.defines` (identity when there are none)
+inductive FrontEndError | parse (e : ParseError) | specialize (message : String)
+def frontEnd (o : Options) : ByteArray → Except FrontEndError (Module Loc)
 ```
 
 `lex` consumes the whole input before parsing starts. Upstream lexes lazily, but the Wax lexer
