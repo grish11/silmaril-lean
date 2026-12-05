@@ -6,6 +6,7 @@ import Silmaril.Proofs.Wasm.Wax.Full.Compile.Binary.Decode.Readback.Join
 import Silmaril.Proofs.Wasm.Wax.Full.Compile.Binary.Decode.Readback.InstrAll
 import Silmaril.Proofs.Wasm.Wax.Full.Compile.Binary.Decode.Readback.Hints
 import Silmaril.Proofs.Wasm.Wax.Full.Compile.Binary.Decode.Readback.Sections
+import Silmaril.Proofs.Wasm.Wax.Full.Compile.Binary.Decode.Readback.ModuleRoundtrip
 
 public section
 
@@ -250,6 +251,22 @@ theorem rb_codeBody (c : Target.Code) (hn : c.locals.length ≤ maxLocals)
       (∀ off, decodeBodies.runLocals off ⟨o.bytes⟩ = .ok ((c.locals, true), u)) ∧
       ∀ origin, exprOf ((⟨o.bytes⟩ : ByteArray).extract u o.bytes.size) #[] origin = .ok c.body :=
   Proofs.Wasm.Wax.Full.Compile.Binary.Decode.rb_codeBody c hn hl hb
+
+/-! ## Whole modules (first scope) -/
+
+/-- **Module readback, without metadata or import groups.** If the writer's bytes for an
+output exist, and its payload satisfies `Fits.module`, has no metadata and writes every
+import alone, then `decodeModule` reads the bytes back to the same payload (type names
+erased), empty metadata, the decoder's default encoding, and no normalization, nothing
+outside the shape and no kept-aside sections. -/
+theorem decodeModule_outputBytes (o : Target.Output) (hf : Fits.module o.payload)
+    (hmd : o.metadata = {}) (hg : o.encoding.importGroups = []) {b : ByteArray}
+    (hb : Binary.outputBytes o = .ok b) :
+    ∃ d, decodeModule b = .ok d ∧
+      d.output.payload = { o.payload with types := o.payload.types.map Norm.recType } ∧
+      d.output.metadata = {} ∧ d.output.encoding = { importGroups := [], labelNames := true } ∧
+      d.outside = [] ∧ d.normalized = [] ∧ d.extras = [] :=
+  Proofs.Wasm.Wax.Full.Compile.Binary.Decode.decodeModule_outputBytes o hf hmd hg hb
 
 end
 

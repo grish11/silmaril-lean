@@ -25,43 +25,6 @@ The proof has three layers.
    `decodeBodies` (`decodeBodies_ok`) after the walk.
 -/
 
-namespace Silmaril.Wasm.Wax.Full.Binary.Decode
-
-open Target
-
-/-- The bounds under which the module writer's output is read back by `decodeModule`:
-the per-section bounds of the readback laws (`Readback.Defs`), and the structural facts
-the decoder checks. -/
-structure Fits.module (m : Target.Module) : Prop where
-  types_len : m.types.length < 2 ^ 32
-  types : ∀ t ∈ m.types, Fits.recType t
-  imports_len : m.imports.length < 2 ^ 32
-  imports : ∀ i ∈ m.imports, Fits.importEntry (.single i)
-  functions_len : m.functions.length < 2 ^ 32
-  functions : ∀ f ∈ m.functions, f < 2 ^ 32
-  tables_len : m.tables.length < 2 ^ 32
-  tables : ∀ t ∈ m.tables, Fits.table t
-  memories_len : m.memories.length < 2 ^ 32
-  memories : ∀ l ∈ m.memories, Fits.limits true l
-  tags_len : m.tags.length < 2 ^ 32
-  tags : ∀ t ∈ m.tags, t < 2 ^ 32
-  globals_len : m.globals.length < 2 ^ 32
-  globals : ∀ g ∈ m.globals, Fits.globalType g.type ∧ Fits.instrs g.init
-  exports_len : m.exports.length < 2 ^ 32
-  exports : ∀ e ∈ m.exports, e.name.utf8ByteSize < 2 ^ 32 ∧ e.index < 2 ^ 32
-  start : ∀ s, m.start = some s → s < 2 ^ 32
-  elem_len : m.elem.length < 2 ^ 32
-  elem : ∀ e ∈ m.elem, Fits.elem e
-  data_len : m.data.length < 2 ^ 32
-  /-- Includes that no data segment is declarative (`Fits.data`). -/
-  data : ∀ d ∈ m.data, Fits.data d
-  code_len : m.code.length < 2 ^ 32
-  code : ∀ c ∈ m.code, c.locals.length ≤ maxLocals ∧ (∀ v ∈ c.locals, Fits.valType v) ∧
-    Fits.instrs c.body
-  /-- The function and code sections have the same number of entries. -/
-  functions_code : m.functions.length = m.code.length
-
-end Silmaril.Wasm.Wax.Full.Binary.Decode
 
 namespace Silmaril.Proofs.Wasm.Wax.Full.Compile.Binary.Decode
 
