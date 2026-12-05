@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Semantics.SparcTso.Footprint.Defs
+public import Mathlib.SetTheory.Cardinal.Finite
 
 /-!
 # SPARC TSO: footprints of pomsets
@@ -217,6 +218,16 @@ def Slot.parRightProj {P₁ P₂ : Pomset.{u} (Act Loc Val)} (x : Slot (Pomset.p
     | .write y v => some (.inr (y, v))
     | _ => none
   | .inr w => some (.inr w)
+
+/-! ## Write counts (Prop. 3.11) -/
+
+/-- The number `b_x` of buffer writes `x̄ := _` in `P`. -/
+noncomputable def bufWriteCount (P : Pomset.{u} (Act Loc Val)) (x : Loc) : ℕ :=
+  Nat.card {a : P.E // ∃ v, P.label a = .bufWrite x v}
+
+/-- The number `g_x` of global writes `x := _` in `P`. -/
+noncomputable def writeCount (P : Pomset.{u} (Act Loc Val)) (x : Loc) : ℕ :=
+  Nat.card {a : P.E // ∃ v, P.label a = .write x v}
 
 /-! ## Linear pomsets (Cor. 3.7) -/
 
