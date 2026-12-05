@@ -208,13 +208,13 @@ decompilation track.
 
 **Lanes.** The lanes are independent: each owns a set of instructions and extends the
 dispatcher. An instruction whose lane is not implemented is reported as "not elaborated
-yet: owned by the X lane". Implemented so far: numeric and locals.
+yet: owned by the X lane". Implemented so far: numeric, locals and most of control.
 
 | Lane | Status | Upstream |
 | --- | --- | --- |
-| numeric | operators and literals done; `as` conversions and numeric methods next | `type_arith`, `type_cast` (numeric part) |
+| numeric | operators, literals, `as` conversions (plain, signed, strict) and ascriptions done; numeric methods next | `type_arith`, `type_cast` (numeric part) |
 | locals | done, except stack holes `_` | `type_variable_access`, `type_let` |
-| control | open | `type_block_construct`, `type_branch` |
+| control | `do`, `loop`, `if`, `while`, `br`, `br_if` (no values), `return`, `unreachable` and `?:` done, with inferred block results. Still open: block parameters and `br_if` with values (they need stack holes), `br_table`, `dispatch`, `match`. | `type_block_construct`, `type_branch` |
 | calls | open | call paths, `path` intrinsics |
 | gc | open | `type_aggregate_access`, `type_cast` (references), reference `==`, subtyping |
 | memory | open | `type_mem_method_call`, `type_atomic_method_call`, `type_simd_*` |
@@ -232,7 +232,10 @@ the reference compiler's WAT instruction for instruction (unfolded):
 - shadowing renamed `$n_2`;
 - `!` as `eqz`.
 
-Six ill-typed or unsupported bodies are rejected. Literal classification is tested at the
+Ten conversions and six control functions also match the reference: inferred `if`
+results, `while` lowered to `loop $loop`/`if`/`br`, a labelled block with `br_if` and
+`return`, `?:` as untyped `select`, and `loop` with an early `return`. Nine ill-typed or
+unsupported bodies are rejected. Literal classification is tested at the
 f32 boundary, in decimal and in hex.
 
 ### Policies for the decompiler

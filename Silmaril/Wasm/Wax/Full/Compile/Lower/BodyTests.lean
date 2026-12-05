@@ -68,11 +68,29 @@ def showI : TInstr → String
   | .unOp (.i64 (.trunc .f64 .unsigned)) => "i64.trunc_f64_u"
   | .unOp (.f32 (.convert .i64 .signed)) => "f32.convert_i64_s"
   | .f64PromoteF32 => "f64.promote_f32" | .unOp (.i64 (.extendS .w32)) => "i64.extend32_s"
-  | .drop => "drop"
+  | .drop => "drop" | .unreachable => "unreachable" | .return => "return"
+  | .br l => "br " ++ showIdx l | .brIf l => "br_if " ++ showIdx l
+  | .select none => "select"
+  | .i64ExtendI32 .signed => "i64.extend_i32_s"
   | _ => "?"
+
 def showTy : TValType → String
   | .i32 => "i32" | .i64 => "i64" | .f32 => "f32" | .f64 => "f64" | _ => "?"
 
+def showLabel (l : Option String) : String := (l.map (" $" ++ ·)).getD ""
+def showBT : Option (BlockType Spelling.text) → String
+  | none => ""
+  | some (.valType v) => " (result " ++ showTy v ++ ")"
+  | some _ => " (type …)"
+
+/-- Nested rendering: `block $l (result t) … end`, `if … else … end`. -/
+partial def showIs (is : List TInstr) : String :=
+  " ".intercalate (is.map fun
+    | .block l bt b => "block" ++ showLabel l ++ showBT bt ++ " " ++ showIs b ++ " end"
+    | .loop l bt b => "loop" ++ showLabel l ++ showBT bt ++ " " ++ showIs b ++ " end"
+    | .if l bt th el => "if" ++ showLabel l ++ showBT bt ++ " " ++ showIs th ++
+        (if el.isEmpty then "" else " else " ++ showIs el) ++ " end"
+    | j => showI j)
 /-- Elaborate and lower one function; render its locals and body. -/
 def compile (name : String) (params : List (String × ValType)) (results : List ValType)
     (body : List (Instr Loc)) : String :=
@@ -82,7 +100,8 @@ def compile (name : String) (params : List (String × ValType)) (results : List 
   | .ok (typed, store) =>
     match lowerFunc ⟨store, {}⟩ (id name) none (some sign) typed [] with
     | .ok (.func _ _ locals code _ _) =>
-      " ".intercalate (locals.map (fun (n, t) => s!"(local ${n.getD "?"} {showTy t})") ++ code.map showI)
+      " ".intercalate (locals.map (fun (n, t) => s!"(local ${n.getD "?"} {showTy t})") ++
+        (if code.isEmpty then [] else [showIs code]))
     | .ok _ => "?"
     | .error m => "lower error: " ++ m
 
@@ -138,6 +157,64 @@ def x1 (t : ValType) (r : ValType) (c : CastType) : String := compile "x" [("x",
 #guard x1 .i32 .i32 (.ascribed .i32) == "local.get $x"
 #guard (x1 .i32 .i64 (.valtype .i64)).startsWith "elab error"
 
+/-! Control, against the reference WAT (`tests` input `ctl.wax`):
+```
+fn a(c: i32) -> i32 { if c { 1; } else { 2; } }
+fn b(c: i32) -> i64 { let x = if c { 1; } else { 2; }; x as i64_s; }
+fn w(n: i32) -> i32 { let s = 0; while n { s += n; n -= 1; } s; }
+fn l(n: i32) -> i32 { 'out: do { br_if 'out n; return 5; } 7; }
+fn s(c: i32, x: f64, y: f64) -> f64 { c ? x : y; }
+fn lp(n: i32) { loop { if n { return; } n = n - 1; } }
+```
+```
+(func $a … (if (result i32) (local.get $c) (then (i32.const 1)) (else (i32.const 2))))
+(func $b … (local $x i32) (local.set $x (if (result i32) (local.get $c) (then (i32.const 1))
+  (else (i32.const 2)))) (i64.extend_i32_s (local.get $x)))
+(func $w … (local $s i32) (local.set $s (i32.const 0)) (loop $loop (if (local.get $n) (then
+  (local.set $s (i32.add (local.get $s) (local.get $n)))
+  (local.set $n (i32.sub (local.get $n) (i32.const 1))) (br $loop)))) (local.get $s))
+(func $l … (block $out (br_if $out (local.get $n)) (return (i32.const 5))) (i32.const 7))
+(func $s … (select (local.get $x) (local.get $y) (local.get $c)))
+(func $lp … (loop (if (local.get $n) (then (return)))
+  (local.set $n (i32.sub (local.get $n) (i32.const 1)))))
+```
+-/
+
+def none0 : FuncType := ⟨[], []⟩
+def body (is : List (Instr Loc)) : Located (List (Instr Loc)) := ⟨is, l⟩
+def ifE (c : Instr Loc) (t : List (Instr Loc)) (el : Option (List (Instr Loc))) : Instr Loc :=
+  e (.if_ none none0 c (body t) (el.map body))
+def setOp (x : String) (op : Option BinOp) (v : Instr Loc) : Instr Loc :=
+  e (.set (id x) (op.map (⟨·, l⟩)) v)
+def lab (s : String) : Label := id s
+
+#guard compile "a" [("c", .i32)] [.i32] [ifE (get "c") [int "1"] (some [int "2"])] ==
+  "local.get $c if (result i32) i32.const 1 else i32.const 2 end"
+#guard compile "b" [("c", .i32)] [.i64]
+    [let1 "x" none (ifE (get "c") [int "1"] (some [int "2"])),
+     cast (get "x") (.signedtype .i64 .signed false)] ==
+  "(local $x i32) local.get $c if (result i32) i32.const 1 else i32.const 2 end local.set $x local.get $x i64.extend_i32_s"
+#guard compile "w" [("n", .i32)] [.i32]
+    [let1 "s" none (int "0"),
+     e (.while_ none (get "n") none (body [setOp "s" (some .add) (get "n"), setOp "n" (some .sub) (int "1")])),
+     get "s"] ==
+  "(local $s i32) i32.const 0 local.set $s loop $loop local.get $n if local.get $s local.get $n i32.add local.set $s local.get $n i32.const 1 i32.sub local.set $n br $loop end end local.get $s"
+#guard compile "l" [("n", .i32)] [.i32]
+    [e (.block (some (lab "out")) none0 (body [e (.brIf (lab "out") (get "n")), e (.return_ (some (int "5")))])),
+     int "7"] ==
+  "block $out local.get $n br_if $out i32.const 5 return end i32.const 7"
+#guard compile "s" [("c", .i32), ("x", .f64), ("y", .f64)] [.f64] [e (.select (get "c") (get "x") (get "y"))] ==
+  "local.get $x local.get $y local.get $c select"
+#guard compile "lp" [("n", .i32)] []
+    [e (.loop none none0 (body [ifE (get "n") [e (.return_ none)] none,
+       setOp "n" none (bin .sub (get "n") (int "1"))]))] ==
+  "loop local.get $n if return end local.get $n i32.const 1 i32.sub local.set $n end"
+
+-- Control errors: branches of different types, an unknown label, a non-i32 condition.
+#guard (compile "bad" [("c", .i32)] [.i32] [ifE (get "c") [int "1"] (some [flt "2.5"])]).startsWith "elab error"
+#guard (compile "bad" [] [] [e (.br (lab "nowhere") none)]).startsWith "elab error"
+#guard (compile "bad" [("x", .f64)] [] [ifE (get "x") [] none]).startsWith "elab error"
+
 -- Literal classification: `3000000000` is still a number (it fits u32), a literal past
 -- u32 is a large integer, and `1e39` does not fit f32.
 #guard Literal.intType "3000000000" == .number && Literal.intType "5000000000" == .largeInt
@@ -151,7 +228,7 @@ def x1 (t : ValType) (r : ValType) (c : CastType) : String := compile "x" [("x",
 #guard (compile "bad" [] [] [int "1"]).startsWith "elab error"
 #guard (compile "bad" [] [.i32] [get "nope"]).startsWith "elab error"
 -- An instruction of an unimplemented lane is reported with its lane.
-#guard compile "bad" [] [] [e .unreachable] == "elab error: not elaborated yet: owned by the control lane"
+#guard compile "bad" [] [] [e (.throwRef (int "1"))] == "elab error: not elaborated yet: owned by the handlers lane"
 
 end
 
