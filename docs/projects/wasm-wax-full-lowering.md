@@ -422,7 +422,7 @@ frontEnd (#7751, #7763) → Lower.lowerModule (#7730) → Resolve.module_ (#7744
   the candidate's `--unsupported '^unsupported'`.
 
 **Candidate run** (2026-12-05). The pipeline was built on the staging integration
-`wax/full-staging`: main, with the gc wiring and type-section check (#7868), the module fields and `<string>` (#7894), trailing values in check position (#7910), and stack holes and block parameters (#7917). It was run against
+`wax/full-staging`: main, with the gc wiring and type-section check (#7868), the module fields and `<string>` (#7894), trailing values in check position (#7910), stack holes and block parameters (#7917), and `br_table`/`dispatch`/`match` (#7921). It was run against
 the 410-case corpus (`docs/projects/wasm-wax-conformance.md`):
 
 ```sh
@@ -433,10 +433,10 @@ python3 -I tests/wax-full/harness.py candidate --compiler .lake/build/bin/wax-fu
 
 | | cases |
 | --- | --- |
-| tested (in profile) | 405 |
-| agree with the reference on every check | 384 |
+| tested (in profile) | 410 |
+| agree with the reference on every check | 389 |
 | expected failures, listed with reasons in `tests/wax-full/xfail/wax-full-lean.txt` | 21 |
-| unsupported, never counted as passing | 5 |
+| unsupported, never counted as passing | 0 |
 
 The 21 expected failures are all `wat` checks of cases whose `family.toml` declares a
 WAT limit: the reference's own WAT fails the same reassembly check. In 19 of them the
@@ -447,8 +447,7 @@ and only the layout and a source comment differ.
 The 3 unchecked results belong to a case where the reference crashed when it was
 recorded.
 
-The unsupported cases by owner:
-- **`br_table`, `dispatch` and `match`, 5:** #7921.
+No case is unsupported: every case of the corpus is in the profile.
 
 Unresolved conditionals (`#[if]` that `-D` leaves open) are not lowered yet. For binary
 output the reference always rejects them (`Conditional_in_binary`, after typing every
