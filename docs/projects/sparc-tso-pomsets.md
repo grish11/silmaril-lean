@@ -110,7 +110,7 @@ Status: **done** (checked, no `sorry`) or **open**.
 | 23 | `U`; `U(P_TSO p) = P_PO p` up to `Iso`, finite and infinite | 13, 15 | `unbuffer`, `unbufferIso`, `Cmd.unbuffer_pt`, `Cmd.exists_ptso_unbuffer`, `Cmd.exists_finite_ptso_unbuffer`, `Cmd.unbuffer_ptso_iff`, `Cmd.finite_unbuffer_iff` | done |
 | 23a | Lemma 4.1 **as printed** (every `P ∈ P_TSO(p)`, finite or infinite, has `ω`) | 15, 5a | Refuted: `Lemma41.exists_ptso_not_wellBalanced` (`x := v; while true do skip` has an infinite, non-well-balanced `P_TSO` pomset) | **false** |
 | 23b | Lemma 4.1 **corrected**: every *finite* `P ∈ P_TSO(p)` has `ω` (order isomorphism `A_b → A_w`, labels `x̄:=v ↦ x:=v`, `b < ω(b)`); with buffers, every finite `P_T_L` pomset ending with `L'` has a FIFO `BufPairing` | 15 | `Balancing`, `WellBalanced`, `BufPairing`, `Lemma41.wellBalanced_of_finite`, `Lemma41.finite_ptso`, `VExp/BExp/Cmd.bufPairing_of_finite`, `BufPairing.balancing`, `Balancing.toBufPairing`, `Balancing.equiv/label_equiv/lt_equiv/lt_equiv_iff`, `WellBalanced.of_iso` | done |
-| 23c | Uniqueness of `ω` for finite `P ∈ P_TSO(p)` (stated in the remark after Lemma 4.1) | 23b | — | open |
+| 23c | Uniqueness of `ω` for finite `P ∈ P_TSO(p)` (stated in the remark after Lemma 4.1) | 23b | `Lemma41.balancing_unique` | done |
 | 24 | Lemmas 4.2, 4.3 and Theorem 4.4 soundness of `T` ([soundness page](sparc-tso-soundness.md)) | 8, 19, 23, 23a | `Balancing.candOrder`, `candOrder_axO/L/S/F/J/V`, `TsoConsistent.iso`; conditional `soundness_of`, `soundness_ppo_of` | partial: candidate order, axioms O/L/S done, F/J/V from stated hypotheses; Vc step proved (`Task.readInitial_holds`); Lemmas 4.2, 4.3 and the flushing properties of `ω` open, so Thm 4.4 is not done |
 | 25 | `s(P,L)` (§4.2): printed generators, corrected generators, `U(s(P,L)) ≅ P`; printed form refuted by two checked witnesses | 8, 11, 23 | `Schedule.GenLit`, `Schedule.Gen`, `Schedule.SkipOp`, `Schedule.ident`, `Schedule.sched`, `Schedule.schedLt_irrefl`, `Schedule.schedLt_inl_iff`, `Schedule.unbuffer_sched`, `Schedule.LiteralSkip.literal_fails`, `Schedule.LiteralStore.literal_fails` | done (corrected) |
 | 25a | Lemma 4.5, corrected (rule 5 restricted, `SkipOp`, finite `P`, total `L`), with event identity | 25 | `Schedule.lemma_4_5`, `Schedule.lemma_4_5_lin` | done |
@@ -207,7 +207,13 @@ Import `Silmaril.Semantics.SparcTso.Unbuffer.Thms`.
   finite program order. `Balancing.equiv`, `label_equiv`, `lt_equiv` and
   `lt_equiv_iff` unpack `ω`. `WellBalanced.of_iso` and `unbufferIso` move both
   along the paper's identification up to isomorphism.
-* The remark that finite pomsets have a *unique* `ω` (row 23c) is open. The results are stated for the
+* The remark that finite pomsets have a *unique* `ω` (row 23c) is
+  `Lemma41.balancing_unique`. The pairing built from the denotation is *tight*.
+  First, a buffer write below another buffer write's global write is comparable
+  with it. Second, a buffer write still pending at the end is comparable with every
+  buffer write. Any other `ω'` then differs from it by an order automorphism of the
+  buffer writes that moves each one to a comparable one, and on a finite pomset
+  such an automorphism is the identity. The results are stated for the
   core language `Cmd`. Fences live in `FCmd` (§3.5). Their clause `L;{δ}` flushes
   the whole buffer and ends empty, as fork does, so carrying recovery and Lemma 4.1
   over to `FCmd` adds one base case: `U(L;{δ}) ≅ {δ}`, and the pairing
