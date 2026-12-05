@@ -264,8 +264,9 @@ retires the remaining iterators on return or error. A frozen table can be
 iterated without counting a mutable guard.
 [Pinned set](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/value.go#L1229-L1238) · [Hash-table guard](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/hashtable.go#L330-L340) · [Iterator](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/hashtable.go#L393-L418) · [Compiler](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/internal/compile/compile.go#L1174-L1195) · [Interpreter](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/interp.go#L397-L425) · [Deferred cleanup](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/interp.go#L105-L112)
 
-The checked snapshot is safe to traverse because published sets have no
-runtime edit operation. Unfrozen acquisitions install one address guard
+The checked snapshot is safe to traverse: frozen sets reject edits, and
+`set.add` rejects edits to any set with an active address guard.
+Unfrozen acquisitions install one address guard
 per loop; nested aliases own separate cursors and duplicate guards. A
 frozen acquisition installs no guard. `acquiresSet_iff` gives exact typed
 read, snapshot validation, and cursor/guard agreement. `setForRuns_iff`
@@ -277,10 +278,49 @@ existing expression, suite, and module correspondence; a failing module
 still does not publish.
 
 Only the loop/comprehension acquisition path is extended. Unpacking a set
-itself, positional spread, list extension, other iterable builtins, set
-mutation, wider keys, other operators, and cycle text are not added.
+itself, positional spread, list extension, and other iterable builtins
+remain unsupported. Wider keys, other set operators, and cycle text are not added.
 The opt-in still affects only stock `set` name resolution.
 [Iteration rules](../../Silmaril/Languages/Starlark/Lists/Iteration/Thms.lean) · [Same-source Go oracle](../../scripts/starlark/unicode/README.md#bounded-set-iteration)
+
+### Bound `set.add`
+
+`target.add` binds the set address without inspecting its current members.
+A saved method and other aliases see the same cell; exporting the method
+also freezes its receiver. The opt-in flag still only gates resolution of
+the stock `set` name. `.add` on a non-set receiver is a missing attribute;
+other set methods are outside this slice.
+
+The ordinary call path evaluates the callee and then the admitted arguments
+and spreads. Their faults win over builtin checks. `add` rejects keywords,
+then requires exactly one positional value. On that reached state it
+checks cell kind, frozen status and active iteration, in that order,
+before key validation, even for an equal existing key. The positional key
+uses the constructor's scalar profile. Lists, dictionaries, sets and ranges
+are unhashable; strings, tuples, functions, methods and other non-scalars
+are outside the profile, even when Go would accept them.
+
+The edit checks the entire ordered snapshot up to 1,024 members. A duplicate
+returns `None` without writing, preserving the representative (including
+`1.0` or `-0.0`) and its position, even at exactly 1,024 members. A fresh
+member appends at the same address if there is room; otherwise it faults
+with `.setWorkLimit`. No fault writes or rolls back earlier receiver or
+argument effects. This is a per-edit member bound, not a Go bound or a
+bound on exact scalar arithmetic. No set unpack/spread or other iterable
+path is widened.
+
+At the Go pin, `Set.Attr` selects `add` from `setMethods` and binds the
+actual receiver. After argument normalization, `set_add` checks mutability
+before `Has`, returns `None` on a hit without calling `Insert`, and otherwise
+inserts `None` as the payload, appending on the insertion chain. The runtime
+uses the ordered projection and shared scalar codes, not reconstructed
+buckets. `planAdd_related` connects the duplicate and fresh cases below the
+cap to detached scalar storage. `adds_iff` covers exact outcomes and full
+reached state; `addAt_append_alias` identifies the sole updated cell and
+proves the frame and bound. The existing builtin, expression and module
+correspondences account for argument effects and module nonpublication.
+
+[Go method table and binding](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L143-L165) · [Go `set_add`](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L2190-L2213) · [Rules and proof](../../Silmaril/Languages/Starlark/Lists/GoSet/Add/Thms.lean) · [Same-source oracle](../../scripts/starlark/unicode/README.md#bound-setadd)
 
 ### Ordered set text
 

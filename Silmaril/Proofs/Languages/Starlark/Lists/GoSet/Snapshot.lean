@@ -31,7 +31,7 @@ theorem observes_iff (heap : Heap) (address : Address) (out : Except Error (List
     | set => simpa [readCell, found] using Observes.live found
     | _ => simpa [readCell, found] using Observes.wrong found (by simp)
 
-private theorem codesKey_iff (key : Value) (out : Except Error ScalarKey) :
+theorem codesKey_iff (key : Value) (out : Except Error ScalarKey) :
     CodesKey key out ↔ keyCode key = out := by
   constructor
   · intro coded

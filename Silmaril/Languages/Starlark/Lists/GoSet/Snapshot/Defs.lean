@@ -6,14 +6,15 @@ public import Silmaril.Languages.Starlark.Lists.Core.Defs
 
 namespace Silmaril.Languages.Starlark.Lists.GoSet.Runtime
 
-/-- Bound constructor input occurrences, including duplicates, not just live member count. -/
+/-- The set budget counts input occurrences for construction and live members
+for snapshot validation. -/
 def inputLimit : Nat := 1024
 
 def keyFault : Value → Error
   | key@(.list _) | key@(.dict _) | key@(.set _) | key@(.range _) => .unhashableKey key
   | key => .setKeyProfile key
 
-/-- The seed-free scalar profile shared by construction and membership. -/
+/-- The seed-free scalar profile shared by construction and snapshot operations. -/
 def checkKey : Value → Except Error Unit
   | .scalar _ => .ok ()
   | key => .error (keyFault key)

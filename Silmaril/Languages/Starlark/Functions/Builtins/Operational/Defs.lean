@@ -19,7 +19,7 @@ public import Silmaril.Languages.Starlark.Functions.Builtins.StringSplit.Operati
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringSplitLines.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringStrip.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringWhitespace.Operational.Defs
-public import Silmaril.Languages.Starlark.Lists.GoSet.Runtime.Operational.Defs
+public import Silmaril.Languages.Starlark.Lists.GoSet.Add.Operational.Defs
 public import Silmaril.Languages.Starlark.Lists.Iteration.Operational.Defs
 public import Silmaril.Languages.Starlark.Lists.Operational.Defs
 
@@ -470,6 +470,8 @@ inductive Invokes (state : State) : Builtin → Actual → Outcome Lists.Value �
       Snapshots state address kind out → Invokes state (.dictSnapshot kind address) ⟨[], []⟩ out
   | unaryExtra {id : Builtin} {value : Lists.Value} : maxArity id = 0 →
       Invokes state id ⟨[value], []⟩ (.error (arityError id 1) state)
+  | setAdd {address : Address} {key : Lists.Value} {out : Outcome Lists.Value} :
+      GoSet.Adds state address key out → Invokes state (.setAdd address) ⟨[key], []⟩ out
   | listAppend {address : Address} {value : Lists.Value} {out : Outcome Lists.Value} :
       Appends state address value out → Invokes state (.listAppend address) ⟨[value], []⟩ out
 

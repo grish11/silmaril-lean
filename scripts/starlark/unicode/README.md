@@ -411,6 +411,32 @@ lake env lean -DautoImplicit=false -DwarningAsError=true --run \
 )
 ```
 
+### Bound `set.add`
+
+Pass unchanged UTF-8 sources with `Set: true` to the pinned oracle. Compare
+exact exported bytes, call order and reached effects for first-class methods,
+aliases, edits to an unrelated set during iteration, numeric duplicates,
+iteration and rendering after edits, and duplicate insertion at capacity.
+Shared faults cover callee and argument evaluation, keywords and arity,
+unhashable keys and active iteration; the published method controls check
+frozen priority and freezing through a method-only reference. Go's partial
+globals are only evidence of reached effects; checked modules do not publish
+on error. Text keys and fresh insertion past 1,024 members are checked-only
+refusals; the host freeze-during-iteration probe is Go-only.
+
+```bash
+lake build --wfail +Silmaril.Languages.Starlark.Frontend.Module.SetAddChecks \
+  +Silmaril.Languages.Starlark.Lists.GoSet.Add.Thms \
+  +Silmaril.Languages.Starlark.Frontend.Module.Thms
+set_add_dir="$starlark_unicode_check/set-add"
+lake env lean -DautoImplicit=false -DwarningAsError=true --run \
+  scripts/starlark/unicode/SetAddFixtures.lean "$set_add_dir"
+(
+  cd "$starlark_unicode_check/oracle"
+  GOTOOLCHAIN=local go run "$starlark_repo/scripts/starlark/unicode/set-add-oracle.go" "$set_add_dir"
+)
+```
+
 ### Ordered set text
 
 The same UTF-8 sources run in Lean and pinned Go with the stock constructor
