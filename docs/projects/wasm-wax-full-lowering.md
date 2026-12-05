@@ -771,6 +771,22 @@ The full compiler does the same for module-level and statement-level conditional
 
   Neither gives a wrong output. Per-run replay of stack and local state is not claimed.
 
+  **Where the boundary lies** (fresh branch-entry evidence, all against `wax` v0.3.0 in
+  `stitch.py`).
+  - Divergent entry state is **handled** when it differs only in definite
+    initialization (`init_complement`: `x` assigned under complementary guards, read
+    after; `init_correlated`: assigned under `a`, read under a correlated `a`). It is
+    also handled when it differs only in stack values of the same type
+    (`stack_samevalues`: two `i32`s or none, consumed under a correlated guard;
+    `stack_nested_owner`: nested guards owned by different runs). All four are accepted
+    with upstream's tokens in order, and per assignment.
+  - Divergent state is a **gap** when the stack differs in type at a branch's entry or
+    exit: `stack_consumer`, `stack_eqtype`, and `stack_eqtype_consume`, where exits of
+    equal height and types `i32`/`i64` are each consumed by a branch its own run owns.
+    These need the owner run's own entry stack. Continuing with the selected side's
+    exit, as for heights, would not be enough: a branch owned by the other run would
+    still start from the primary path's types.
+
   `Pipeline.ownerScopes?` uses the plan only where it is modelled:
   every variable boolean, conditionals only at field level, in function bodies and in
   global initializers (`condsInOtherInitializers` excludes tables, segments and memory
@@ -1006,7 +1022,7 @@ These forms are reported as unsupported, never approximated:
   type-checked (below; observed with contradictory guards).
 
 **Stitched selection against specialization** (`tests/wax-full/text/stitch.py`, run by
-`make check` with the pinned reference and `wasm-tools`). It runs twenty-five small
+`make check` with the pinned reference and `wasm-tools`). It runs thirty small
 fixtures in `tests/wax-full/text/cond/owner/` with boolean guards. For every full
 assignment ρ, the script resolves each compiler's guarded Wax WAT under ρ (expanding
 type aliases, as `--desugar` does) and normalizes it through
@@ -1039,7 +1055,7 @@ A fake `wasm-tools` checks that a successful but empty or whitespace-only
 `wasm-tools print` is a normalization failure. These tests need no pinned binary.
 Where the pinned `wasm-tools` is fetched, a real normalization error (an invalid
 module) is checked too. The results:
-- **The reference commutes on 53 of the 54 assignments** of the twenty-three fixtures it
+- **The reference commutes on 65 of the 66 assignments** of the twenty-eight fixtures it
   accepts without `-D`: its stitched output, resolved, equals its `-D` compile. This is
   an observation on these fixtures, not a property of Wax or of upstream in general.
   The exception is listed with its reason in `REFERENCE_NONCOMMUTING`:
@@ -1051,14 +1067,15 @@ module) is checked too. The results:
 - **Wherever both accept without `-D`, the candidate's resolved stitched output equals
   the reference's** in every assignment (48 comparisons on fixtures, plus the `LIMITS` conjunction), and every `-D` output is
   equal. The unresolved Wax WAT itself has the reference's (`--unfold`) token sequence,
-  in order, for all twenty fixtures both accept without `-D`. The scan must consume the
+  in order, for all twenty-four fixtures both accept without `-D`. The scan must consume the
   whole output: a character no token matches (a stray `;`) fails instead of being
   skipped. The scanner is fixture-scoped, and block comments `(; ;)` are not supported. That includes the dead
   branches no resolved configuration shows. A difference fails unless pinned in
   `UNRESOLVED_TOKEN_EXCEPTIONS`, which is empty.
-- **Three fixtures the reference accepts are pinned as unsupported** (`EXPECT_UNSUPPORTED`):
+- **Four fixtures the reference accepts are pinned as unsupported** (`EXPECT_UNSUPPORTED`):
   `primary_then`, refused by the acceptance guard where upstream does not commute
-  (above), and the two per-run stack gaps `stack_consumer` and `stack_eqtype`. The owner stacks made the stack-height fixtures comparisons, and the
+  (above), and the three per-run stack type gaps `stack_consumer`, `stack_eqtype` and
+  `stack_eqtype_consume`. The owner stacks made the stack-height fixtures comparisons, and the
   owner-globals change did the same for the imported-global gap. The owner plan's `Body` items made correlated siblings and the inner
   branch comparisons. The field-level owner plan earlier did the same for a separate
   guarded use, an

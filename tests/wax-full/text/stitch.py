@@ -84,6 +84,11 @@ FIXTURES = {
     "primary_then.wax": ["p"],
     "stack_consumer.wax": ["a"],
     "stack_eqtype.wax": ["a"],
+    "init_complement.wax": ["a"],
+    "init_correlated.wax": ["a"],
+    "stack_samevalues.wax": ["a"],
+    "stack_nested_owner.wax": ["a", "b"],
+    "stack_eqtype_consume.wax": ["a"],
 }
 
 # fixture -> why the candidate's unresolved Wax WAT may differ from the reference's
@@ -117,6 +122,11 @@ EXPECT_UNSUPPORTED = {
     "stack_eqtype.wax": (
         "unsupported (module): combined conditional lowering failed after each configuration "
         "type-checked: 27-61: the branches of this construct have different types (module lane)"),
+    # Exits of equal height and different types (`i32` / `i64`), each consumed by a
+    # branch its own run owns: the join fails; per-run entry replay is not implemented.
+    "stack_eqtype_consume.wax": (
+        'unsupported (module): combined conditional lowering failed after each configuration '
+        'type-checked: 34-68: the branches of this construct have different types (module lane)'),
 }
 
 # fixture -> the candidate's exact diagnostic line without `-D`, where the reference
