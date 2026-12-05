@@ -1,0 +1,167 @@
+module
+
+public import Silmaril.Computability.Pds.Pack.Thms
+public import Silmaril.Computability.Pds.Raw.Examples
+
+/-!
+# Raw query packing, run in the kernel
+
+The kernel executes `packProgram` on actual `Encode.encQuery` bits — not on a Lean-produced
+region — and checks the records it writes, the bits it leaves, where it stops and where it
+rejects. Each probe steps the real `Turing.TM2.step` until the machine halts or reaches the rule
+list's entry, the continuation this tranche hands over to.
+-/
+
+set_option maxRecDepth 20000
+
+@[expose] public section
+
+namespace Silmaril.Computability.Pds.Pack.Examples
+
+open Silmaril.Computability.Pds
+open Silmaril.Computability.Pds.Checker
+open Silmaril.Computability.Pds.Encode
+open Silmaril.Computability.Pds.Grammar
+open Silmaril.Computability.Pds.Machine
+open Silmaril.Computability.Pds.Pack
+open Silmaril.Computability.Pds.Raw
+open Silmaril.Computability.Pds.Stage
+open Silmaril.Computability.Pds.Store
+open Turing
+
+/-- The rule list's entry: where this tranche hands over. -/
+def ruleEntry : PLbl := .q (.lst .rules .l1)
+
+/-- Step the packer from its entry on `bs` until it halts or reaches the rule list's entry. -/
+def drive : Nat → Nat → TM2.Cfg palph PLbl St → Option (Nat × TM2.Cfg palph PLbl St)
+  | 0, _, _ => none
+  | fuel + 1, k, c =>
+      if c.l = none ∨ c.l = some ruleEntry then some (k, c)
+      else (TM2.step packProgram c).bind (drive fuel (k + 1))
+
+/-- Where the packer stops on `bs`: the step count, the label (`none` when halted) and the
+state. -/
+def probe (bs : List Bool) : Option (Nat × Option PLbl × St) :=
+  (drive 400 0 (pcfg .start packEntry bs [] noCtr noRec)).map fun p => (p.1, p.2.l, p.2.var)
+
+/-- What the packer leaves at the handover: input, echo, declaration and letter records. -/
+def handover (bs : List Bool) :
+    Option (List Bool × List Bool × List WSym × List WSym) :=
+  (drive 400 0 (pcfg .start packEntry bs [] noCtr noRec)).map fun p =>
+    (p.2.stk (.inl .inp), p.2.stk (.inl .out), p.2.stk (.inr .decl), p.2.stk (.inr .letr))
+
+/-! ## A whole query's bits
+
+`Integrate.Examples.q1`: two declarations of different tags at the same index, one letter. -/
+
+def b1 : List Bool := tokensBits (encQuery Integrate.Examples.q1)
+
+example : b1.length = 78 := by decide
+
+example : packCost Integrate.Examples.q1.states Integrate.Examples.q1.letters = 42 := by decide
+
+/-- **The exact cost, at the continuation.** -/
+example : probe b1 = some (42, some ruleEntry, .start) := by decide
+
+/-- The declaration records, the letter records, the echo consumed, and the later fields' bits
+unread. -/
+example : handover b1 = some (tokensBits (tailToks Integrate.Examples.q1), [],
+    stateStore Integrate.Examples.q1.states, letterStore Integrate.Examples.q1.letters) := by
+  decide
+
+/-- The records, spelled out: `l s ·`, `r s ·` and the letter `s ·`. -/
+example : handover b1 = some (tokensBits (tailToks Integrate.Examples.q1), [],
+    [.tok .l, .tok .s, .sep, .tok .r, .tok .s, .sep], [.tok .s, .sep]) := by decide
+
+/-- The theorem, instantiated. -/
+example : RunsTo packProgram 42 (pcfg .start packEntry b1 [] noCtr noRec)
+    (pcfg .start ruleEntry (tokensBits (tailToks Integrate.Examples.q1)) [] noCtr
+      (recs Integrate.Examples.q1.states Integrate.Examples.q1.letters)) :=
+  pack_encQuery Integrate.Examples.q1
+
+/-! ## Several records, multi-unit indexes, repeated and empty lists -/
+
+/-- Three declarations, mixed tags, `inl 1` and `inr 1` both present; two letters, one of them
+zero. The later fields are arbitrary: they are not read. -/
+def q3 : Query where
+  states := [Sum.inr 2, Sum.inl 1, Sum.inr 1]
+  letters := [3, 0]
+  rules := []
+  edges := []
+  final := []
+  queryState := Sum.inl 0
+  stack := []
+
+def b3 : List Bool := tokensBits (encQuery q3)
+
+example : probe b3 = some (packCost q3.states q3.letters, some ruleEntry, .start) := by decide
+
+example : handover b3 = some (tokensBits (tailToks q3), [],
+    [.tok .r, .tok .u, .tok .u, .tok .s, .sep, .tok .l, .tok .u, .tok .s, .sep,
+      .tok .r, .tok .u, .tok .s, .sep],
+    [.tok .u, .tok .u, .tok .u, .tok .s, .sep, .tok .s, .sep]) := by decide
+
+/-- No declarations and no letters: empty record stores, and still the handover. -/
+def q0 : Query := { q3 with states := [], letters := [] }
+
+example : handover (tokensBits (encQuery q0)) = some (tokensBits (tailToks q0), [], [], []) := by
+  decide
+
+example : probe (tokensBits (encQuery q0)) = some (4 + 2 + (4 + 2), some ruleEntry, .start) := by
+  decide
+
+/-! ## Truncated, odd and malformed bits
+
+`q1`'s declarations take 14 bits and its letters 6, so its first 20 bits are the tranche's
+fields. -/
+
+/-- Cut inside the declarations: rejected there, no record written. -/
+example : probe (b1.take 9) = some (11, none, .reject) := by decide
+
+example : (handover (b1.take 9)).map (fun h => (h.2.2.1, h.2.2.2)) = some ([], []) := by decide
+
+/-- Cut inside the letters, at an odd length: the declarations are already written, the letters
+are rejected. -/
+example : probe (b1.take 17) = some (32, none, .reject) := by decide
+
+example : (handover (b1.take 17)).map (fun h => h.2.2.1)
+    = some (stateStore Integrate.Examples.q1.states) := by
+  decide
+
+/-- Cut exactly after the letters: both fields are complete, so the tranche hands over with no
+bits left. Nothing later is claimed: the rule list's reader starts on empty input. -/
+example : handover (b1.take 20) = some ([], [],
+    stateStore Integrate.Examples.q1.states, letterStore Integrate.Examples.q1.letters) := by
+  decide
+
+/-- A declaration whose tag pair is `00` (a `u`, not `l` or `r`) is rejected by the tag kernel. -/
+example : probe (tokensBits [.u, .s, .u, .s, .s]) = some (7, none, .reject) := by decide
+
+/-- A letter list whose element is cut before its terminator. -/
+example : probe (tokensBits [.s, .u, .s, .u]) = some (14, none, .reject) := by decide
+
+/-- The rejection bound. -/
+example : (11 : Nat) ≤ 3 * (b1.take 9).length + 3 ∧ 32 ≤ 3 * (b1.take 17).length + 3 := by
+  decide
+
+/-! ## Against #7936's frame
+
+`Raw.Examples.qValid` passes `Checker.valid`, so `rawFrame` packs a frame; the machine's records
+are that frame's declaration and letter regions. -/
+
+def bV : List Bool := tokensBits (encQuery Raw.Examples.qValid)
+
+example : (rawFrame bV Raw.Examples.trailer).map
+      (fun f => f.take (stateStore Raw.Examples.qValid.states).length)
+    = (handover bV).map fun h => h.2.2.1 := by decide
+
+example : ∃ q : Query, rawQuery bV = some q ∧ valid q = true ∧
+    RunsTo packProgram (packCost q.states q.letters) (pcfg .start packEntry bV [] noCtr noRec)
+      (pcfg .start ruleEntry (tokensBits (tailToks q)) [] noCtr (recs q.states q.letters)) := by
+  obtain ⟨q, hq, hv, hr, _⟩ :=
+    pack_rawFrame (bs := bV) (trailer := Raw.Examples.trailer) (rawFrame_encQuery (by decide))
+  exact ⟨q, hq, hv, hr⟩
+
+end Silmaril.Computability.Pds.Pack.Examples
+
+end
