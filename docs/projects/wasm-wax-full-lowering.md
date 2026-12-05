@@ -1087,6 +1087,49 @@ These forms are reported as unsupported, never approximated:
 - a module whose combined conditional lowering fails after each configuration
   type-checked (below; observed with contradictory guards).
 
+**Owner-run parity (design, first part).** In owner mode, acceptance is to move from
+isolated-`-D` byte equality to parity with the plan's runs. That applies only to
+outputs whose owner-run provenance is complete. Outside owner mode the isolated check
+stays, and every enumerated configuration is still validated, with invalidity and error
+precedence unchanged.
+- **Provenance** (`Pipeline.Provenance.Piece`): one piece per output field.
+  - `leaf r`: a field lowered by run `r`.
+  - `cond then else`: a field-level `(@if …)` with its branches' pieces.
+  - `func r owners`: a function lowered by run `r`, with the owner of each side of each
+    statement-level `(@if …)` in pre-order.
+  - `hole`: off a run's chosen path.
+- **References.** A run's reference lowering types its own chosen path and leaves holes
+  everywhere else. A hole may never stand for a piece that run owns.
+- **`checkOwnerParity`** accepts a combined output only when every piece equals the
+  same piece of its owner's reference, compared as rendered Wax WAT:
+  - a field by itself;
+  - a conditional's own node against the scope's run;
+  - a function's code outside its statement branches, branches emptied, against the
+    function's run;
+  - each statement branch against its owner.
+
+  Accounting is total. A piece the provenance does not cover, a hole in the combined
+  output, a hole in an owner's reference, a missing reference, a shape mismatch or a
+  difference fails, with the reason. This is a comparison policy over rendered text,
+  not semantic equivalence.
+- **Tests.** `Pipeline.Provenance.Tests` pins the checker on one lowered module: a
+  field-level and a statement-level `#[if(p)]`, two runs. Correct provenance passes,
+  and each of these fails with its reason:
+  - a skipped piece;
+  - a wrong owner (field-level and statement-level);
+  - a hole standing for an owned piece;
+  - a missing run;
+  - swapped branch contents;
+  - a hole in the combined output;
+  - a differing statement branch;
+  - a differing function outside its branches.
+
+**Not yet wired.** The lowering does not emit provenance or per-run reference lowerings
+yet, and the pipeline still uses the isolated guard. That comes in the second part, which
+will also cover: excluding import reordering and differing synthesized fields from the
+domain; a still-invalid configuration keeping its precedence; and promoting
+`primary_then` only on exact pinned-upstream stitched parity.
+
 **Stitched selection against specialization** (`tests/wax-full/text/stitch.py`, run by
 `make check` with the pinned reference and `wasm-tools`). It runs thirty small
 fixtures in `tests/wax-full/text/cond/owner/` with boolean guards. For every full
