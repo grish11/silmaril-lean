@@ -111,7 +111,7 @@ Status: **done** (checked, no `sorry`) or **open**.
 | 23a | Lemma 4.1 **as printed** (every `P ∈ P_TSO(p)`, finite or infinite, has `ω`) | 15, 5a | Refuted: `Lemma41.exists_ptso_not_wellBalanced` (`x := v; while true do skip` has an infinite, non-well-balanced `P_TSO` pomset) | **false** |
 | 23b | Lemma 4.1 **corrected**: every *finite* `P ∈ P_TSO(p)` has `ω` (order isomorphism `A_b → A_w`, labels `x̄:=v ↦ x:=v`, `b < ω(b)`); with buffers, every finite `P_T_L` pomset ending with `L'` has a FIFO `BufPairing` | 15 | `Balancing`, `WellBalanced`, `BufPairing`, `Lemma41.wellBalanced_of_finite`, `Lemma41.finite_ptso`, `VExp/BExp/Cmd.bufPairing_of_finite`, `BufPairing.balancing`, `Balancing.toBufPairing`, `Balancing.equiv/label_equiv/lt_equiv/lt_equiv_iff`, `WellBalanced.of_iso` | done |
 | 23c | Uniqueness of `ω` for finite `P ∈ P_TSO(p)` (stated in the remark after Lemma 4.1) | 23b | `Lemma41.balancing_unique`; in v4's own words (any bijection `A_b → A_w` that is an order isomorphism, sends `x̄:=v` to `x:=v` and satisfies `b < ω(b)`): `IsOmegaV4`, `isOmegaV4_iff`, `Lemma41.exists_isOmegaV4`, `Lemma41.isOmegaV4_unique` | done |
-| 24 | Lemmas 4.2, 4.3 and Theorem 4.4 soundness of `T` ([soundness page](sparc-tso-soundness.md)) | 8, 19, 23, 23a | `Balancing.candOrder`, `candOrder_axO/L/S/F/J/V`, `TsoConsistent.iso`; conditional `soundness_of`, `soundness_ppo_of` | partial: candidate order, axioms O/L/S done, F/J/V from stated hypotheses; Vc step (`Task.readInitial_holds`) and flushing properties of `ω` (`Task.ptsoFlushed_holds`, `Lemma41.flush_lt_fork/flush_lt_join/flush_comparable`) proved; Lemmas 4.2 and 4.3 open, so Thm 4.4 is not done |
+| 24 | Lemmas 4.2, 4.3 and Theorem 4.4 soundness of `T` ([soundness page](sparc-tso-soundness.md)) | 8, 19, 23, 23a | `Balancing.candOrder`, `candOrder_axO/L/S/F/J/V`, `TsoConsistent.iso`, `Task.readInitial_holds`, `Task.ptsoFlushed_holds`, `Task.lemma42_holds`, `Task.lemma43_holds` (Lemma 4.3 with `ω.JoinFlushed`), `soundness`, `soundness_ppo` | done (for finite `P' ∈ P_TSO(p)`; readings on the soundness page) |
 | 25 | `s(P,L)` (§4.2): printed generators, corrected generators, `U(s(P,L)) ≅ P`; printed form refuted by two checked witnesses | 8, 11, 23 | `Schedule.GenLit`, `Schedule.Gen`, `Schedule.SkipOp`, `Schedule.ident`, `Schedule.sched`, `Schedule.schedLt_irrefl`, `Schedule.schedLt_inl_iff`, `Schedule.unbuffer_sched`, `Schedule.LiteralSkip.literal_fails`, `Schedule.LiteralStore.literal_fails` | done (corrected) |
 | 25a | Lemma 4.5, corrected (rule 5 restricted, `SkipOp`, finite `P`, total `L`), with event identity | 25 | `Schedule.lemma_4_5`, `Schedule.lemma_4_5_lin` | done |
 | 25b | Lemma 4.6 `s(P,L) ∈ P_TSO(p)`: sequencing invariant, guards of `P_PO` and of `;`-cuts (generic cuts refuted), `ω` for `s(P,L)`, `;` clause as buffer-indexed membership done; windows and other clauses open | 13, 15, 23b, 25 | `Schedule.first_lt`, `sched_iso_concat`, `Cmd.ppo_guarded`, `seq_cutGuarded`, `LiteralSkip.not_cutGuarded`, `schedLt_inr_iff`, `schedBalancing`, `schedBufPairing`, `PtIn`, `ptIn_seq`, `sched_ptIn_seq`; statement `Task.lemma46` | partial |
@@ -439,8 +439,10 @@ open.
     `h →es→ h'` read off `P_PO(c)` gives `(encodeOn D h [], encodeOn D h' []) ∈
     c.exec` for every finite `D` containing its locations (`scRun_mem_exec`). It
     composes the immediate-flush witness, the FIFO bridge and
-    `mem_exec_of_ptso`. Parallel commands, non-chain pomsets and the converse are
-    open.
+    `mem_exec_of_ptso`. Top-level `c₁ ∥ c₂` with `SeqChain` components
+    ([`SparcTsoSC.ExecPar`][sc-exec-par], `scRun_par_mem_exec`) feeds a two-thread
+    immediately flushed run to `mem_exec_par_of_run` unchanged. Nested `∥`, non-chain
+    pomsets and the converse are open.
   * Scope. These results are operational soundness of the denotation: every
     linearisation of a `P_T` pomset is a run of the machine, subject to
     `ReadsShared`. The command-level converse is not claimed: that every machine
@@ -489,6 +491,7 @@ open.
 [sc-fifo]: ../../Silmaril/X86/MemoryModel/SparcTsoSC/Fifo/Thms.lean
 [sc-ptso]: ../../Silmaril/X86/MemoryModel/SparcTsoSC/Ptso/Thms.lean
 [sc-exec]: ../../Silmaril/X86/MemoryModel/SparcTsoSC/Exec/Thms.lean
+[sc-exec-par]: ../../Silmaril/X86/MemoryModel/SparcTsoSC/ExecPar/Thms.lean
 [fifo-defs]: ../../Silmaril/X86/MemoryModel/SparcTsoFifo/Defs.lean
 [fifo-thms]: ../../Silmaril/X86/MemoryModel/SparcTsoFifo/Thms.lean
 [fifo-fp-thms]: ../../Silmaril/X86/MemoryModel/SparcTsoFifoFootprint/Thms.lean

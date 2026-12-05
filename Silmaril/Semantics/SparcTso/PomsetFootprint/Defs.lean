@@ -251,6 +251,22 @@ noncomputable def bufWriteCount (P : Pomset.{u} (Act Loc Val)) (x : Loc) : ℕ :
 noncomputable def writeCount (P : Pomset.{u} (Act Loc Val)) (x : Loc) : ℕ :=
   Nat.card {a : P.E // ∃ v, P.label a = .write x v}
 
+/-- The value of a buffer write `x̄ := v`, if the action is one. -/
+def Act.bufWriteVal (x : Loc) : Act Loc Val → Option Val
+  | .bufWrite y v => if y = x then some v else none
+  | _ => none
+
+/-- The value of a buffer write to `x` at a position, if any. -/
+def Slot.bufWriteVal {P : Pomset.{u} (Act Loc Val)} (x : Loc) :
+    Slot P → Option Val
+  | .inl e => (P.label e).bufWriteVal x
+  | .inr _ => none
+
+/-- The value of the last buffer write `x̄ := v` in `Λ`, if any. -/
+def lastBufWrite {P : Pomset.{u} (Act Loc Val)} (Λ : List (Slot P))
+    (x : Loc) : Option Val :=
+  (Λ.filterMap (Slot.bufWriteVal x)).getLast?
+
 /-! ## Linear pomsets (Cor. 3.7) -/
 
 /-- `⟦λ₁⟧ ◁ ⟦E₁⟧* ◁ ⋯ ◁ ⟦λₙ⟧ ◁ ⟦Eₙ⟧*` for the steps `(λᵢ, Eᵢ)`. -/

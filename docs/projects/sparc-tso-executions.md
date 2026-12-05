@@ -63,8 +63,8 @@ dependency), **open**.
 | X1 | `⟦P⟧⁰_Λ`, `Exec(P)`, `Exec(p)`, TSO executable | `zeroFp`, `Lin`, `BState.Sub`, `Exec`, `Executable`, `Cmd.exec`, `Cmd.Executable`, `FCmd.exec`, `Exec.mem_iff`, `Cmd.mem_exec_iff` | done |
 | X2 | Basic laws of executions; well-defined up to isomorphism; `⊇` of Cor. 3.7 for chains; composition along `;` | `Exec.seq`, `Exec.concat`, `FP.concat`, `Lin.concat`, `Lin.iff_pairwise`, `Exec.of_chain`, `FP.of_chain`, `chainFp`, `chainEnv`, `Lin.gamma`, `Lin.finite`, `Lin.iso`, `Exec.iso`, `lin_of_pairwise`, `Exec.finite_events`, `Exec.finite`, `Exec.zeta`, `Exec.upd_snd`, `FP.buf_isSome`, `Exec.buf_eq_zero` | done |
 | X3 | Dekker fails under TSO: the second Dekker TSO pomset of §3.3 is executable from `x = y = 0` (with `Λ` such that `y=0 < y:=1`, `x=0 < x:=1`, by `Par` then `Seq`) | `ExecutionExamples.dekker₂`, `dekkerΛ`, `allAt`, `dekker_lin`, `dekker_fp`, `dekker_exec`, `dekker_executable`, `dekker_final` | done (pomset level) |
-| X4 | IRIW: the pomset `x̄:=1→x:=1 ∥ ȳ:=1→y:=1 ∥ x=1→y=0 ∥ y=1→x=0` is not executable | `read_env`, `iriw_reader` (reader contradiction, in `Litmus.Thms`) | groundwork done; assembly blocked: F13a |
-| X5 | Peterson: `x̄:=1→x:=1→x=2 ∥ x̄:=2→x:=2→x=1` is not executable; intended initial state is not vacuous | `peterson_chain` (thread contradiction); `ExecutionExamples.petersonOk_exec` (a Peterson-shaped pomset executes from `[x:0, x̄:v₀]`) | groundwork done; assembly blocked: F13a |
+| X4 | IRIW: the pomset `x̄:=1→x:=1 ∥ ȳ:=1→y:=1 ∥ x=1→y=0 ∥ y=1→x=0` is not executable | `ExecutionExamples.iriw`, `iriw_not_executable`; `read_env`, `second_read`, `iriw_reader` | done (pomset level, any initial state) |
+| X5 | Peterson: `x̄:=1→x:=1→x=2 ∥ x̄:=2→x:=2→x=1` is not executable; the intended initial state is not vacuous | `ExecutionExamples.peterson₂`, `peterson_not_executable`, `peterson_chain`; `petersonOk_exec` | done (pomset level, any initial state) |
 | X6 | Peterson reduction: `x̄:=v → x=v' → x:=v` in a command's TSO pomset forces `v = v'` | — | open (§3.3 only) |
 | X7 | Program-level statements: `Exec(dekker) ∋ (σ₀, σ)` with `z = w = 1`; IRIW and Peterson for the programs | `BExp.rel_pt_flush` | Dekker: not derivable from the printed clauses (see the note on relational tests); IRIW, Peterson: open |
 | X8 | §3.6 phased executions instantiated with `Exec` | `TsoPhasedFrom`, `TsoPhasedSeq`, `Phased.validPhase_exec_iff`, `Phased.chain_exec_next` | done (instantiation); items 1–4 open |
@@ -76,47 +76,26 @@ Not in scope here: soundness and completeness (§4).
 Row numbers `F…` refer to [sparc-tso-footprints.md](sparc-tso-footprints.md).
 They belong to the footprint development and are not reproved here.
 
-* **X4 and X5 (non-executability)** need the `⊆` (inversion) halves of the
-  decomposition results for `⟦P⟧_Λ` (row F13a):
-  * Prop. 3.8, `⟦P₁ ∥ ⋯ ∥ Pₙ⟧_Λ = ⟦P₁⟧_{Λ₁} ∥ ⋯ ∥ ⟦Pₙ⟧_{Λₙ}` with `Λᵢ` given by
-    `Slot.parProj`. In particular, every footstep of a parallel composition of
-    chains comes from `Par` along its components.
-  * Cor. 3.7, `⟦λ₁;⋯;λₙ⟧_Λ = ⟦E₀⟧* ◁ ⟦λ₁⟧ ◁ ⟦E₁⟧* ◁ ⋯ ◁ ⟦λₙ⟧ ◁ ⟦Eₙ⟧*`, with
-    the `⊆` direction for chains.
-  * Prop. 3.5 (SP shape, row F13, done) is not needed: both pomsets are
-    parallel compositions of chains.
-
-  The litmus proofs need these in the following form. The names are placeholders
-  for whatever the footprint development publishes.
-  * *Component inversion.* Let `P` be finite and `D` a union of connected
-    components of `<_P`: no `D`-event is comparable with a non-`D` event, as in
-    `FP.par`. Then every `s ∈ FP P Λ s` arises from `FP.par` at that `D`:
-    `s = (σ₁ ∪ σ₂, τ₁ ∪ τ₂)`, where `(σ₁, τ₁)` and `(σ₂, τ₂)` are footsteps of
-    `P↾D` and `P↾¬D` under `Λ.filterMap (Slot.parProj D)` and its complement,
-    all four states satisfy `ζ`, and `σ₁ ⇑ σ₂`. The statement must hold for
-    *every* such `D`, not just the cut a given derivation happened to use.
-    IRIW's four threads would otherwise need re-association (`pomsetFp_par_assoc`
-    is on `main`).
-  * *Chain inversion.* Let `P` be linear, listed by `es` (`Pairwise P.lt`,
-    covering), and let `Λ = E₀;{e₁};E₁;⋯;{eₙ};Eₙ` with foreign writes `Eᵢ`. Then
-    `FP P Λ ⊆ ⟦E₀⟧* ◁ ⟦λ₁⟧ ◁ ⟦E₁⟧* ◁ ⋯ ◁ ⟦λₙ⟧ ◁ ⟦Eₙ⟧*`. This is the converse of
-    `FP.of_chain`. #7811 already gives the outer
-    `⟦E₀⟧* ◁ – ◁ ⟦E₁⟧*` (`pomsetFp_env`).
-
-  Given these, the remaining steps are finite set-level computations in this
-  module. They need nothing more from the footprint development:
-  * **Peterson.** Take `Λ ∈ Lin(P)`. By symmetry, `x:=1 <_Λ x:=2`. Component
-    inversion at `D` = the first row puts the foreign write `x:=1` before
-    `x:=2` in `Λ₂`. Chain inversion reduces to footsteps of
-    `⟦E₀⟧* ◁ ⟦x̄:=2⟧ ◁ ⟦E₁⟧* ◁ ⟦x:=2⟧ ◁ ⟦x=1⟧` with an empty-buffer requirement.
-    `ζ` forces `x̄:2₁`, so `x:=2` leaves `x:2, x̄:v₀`, and `⟦x=1⟧` then needs
-    `x:1` or `x̄:1ₙ₊₁`. Both contradict the `◁` side condition. This is the
-    paper's `{([x:0],[x:2])} ◁ ⟦x=1⟧ = ∅`, without fixing the initial value.
-  * **IRIW.** By symmetry, `x:=1 <_Λ y:=1`. Component inversion isolates the
-    fourth thread `y=1 → x=0` under `Λ₄`, whose foreign writes are `x:=1, y:=1`
-    in that order. The read `y=1` with an empty buffer must follow `y:=1`, hence
-    `x:=1`. The read `x=0` comes later still, with no buffered `x`, and
-    contradicts `x:1`.
+* **X4 and X5 (done).** The proofs use the footprint development's Prop. 3.8
+  (`pomsetFp_par`, `FPR.par_split`, #7863/#7879) and Cor. 3.7 (`FPR.lin`,
+  `FP.chain_inv`, #7879). Each thread's environment is read off as a chain with
+  `Litmus.splitEnv`. Both results hold from *every* initial state.
+  * **Peterson** (`peterson_not_executable`). Take the thread whose global write
+    comes later in `Λ`. Its environment is
+    `E₀;{x̄:=a};E₁;{x:=a};{x=b}`: the other thread's only global write lies before
+    `x:=a`. `peterson_chain` shows that this chain has no footstep with
+    empty-buffer requirements.
+  * **IRIW** (`iriw_not_executable`). By symmetry, `x:=1` precedes `y:=1`.
+    * Reader `y=1 → x=0` either sees `y:=1`, and then also `x:=1`
+      (`iriw_reader`), or requires `y : 1` initially (`read_env`).
+    * Reader `x=1 → y=0` cannot see `y:=1` and so requires `y : 0` initially
+      (`second_read`).
+    * The two requirements are compatible (`σ₁ ⇑ σ₂` from `Par`), which is a
+      contradiction.
+  * **Disambiguation (checked).** The paper's IRIW argument looks only at
+    `y=1 → x=0` and assumes the zero initial state. From an arbitrary initial
+    state that reader alone can read an initial `y = 1`. Excluding every initial
+    state needs the second reader as well, as above.
 * **Exec interface stability.** `Exec`, `Lin`, `zeroFp`, `BState.Sub`,
   `Cmd.exec`/`FCmd.exec` and the laws in `Execution.Thms` are the interface for
   the FIFO/SC bridges and for §4. The litmus work adds theorems only; it does not
@@ -196,8 +175,7 @@ Still open (tracker row 22a):
   * `iriw_reader` covers the IRIW reader `y=b → x=c` once `x:=a` precedes it.
   * `read_env` says what the reader's first read sees.
 
-  The whole-pomset results only need F13a to split `⟦P⟧_Λ` into these thread
-  chains.
+  These assemble into `peterson_not_executable` and `iriw_not_executable`.
 
 * **Initial states must list buffer locations (checked).** Every action footprint
   `⟦x=v⟧`, `⟦x̄:=v⟧` and `⟦x:=v⟧` requires `x̄`. Environment steps never remove

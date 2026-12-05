@@ -40,7 +40,7 @@ func effects(gs starlark.StringDict, want string) {
 	require(v != nil && v.String() == want, "effects: got %v, want %s", v, want)
 }
 
-// Set observations are Go-only: the checked runtime has no set values.
+// This Go-only control uses text/tuple keys and set mutation outside the checked profile.
 func auditSets() {
 	const source = `
 empty = repr(set())

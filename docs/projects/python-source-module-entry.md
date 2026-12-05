@@ -1664,15 +1664,74 @@ and leaves the original ordered dictionary unchanged and live. This is
 not a mapping-proxy API or a model of all type-generated attributes.
 No destination is published by either phase.
 
-`python3.13 -IB scripts/check-python-prepared-class.py <corpus> <output>`
-compares the hash-verified prefix through line 26 in stock CPython 3.13.5
-with the separated body and raw rows in Lean. The Lean test enters the
-retained `__prepare__` and `__new__` code with already-bound frames and
-uses the same reached dictionary throughout; it does not implement their
-calls. The next cutoff is still the actual class statement on line 26:
-header keyword processing and the live `__prepare__` invocation/binding
-must precede the body. Custom new/init dispatch, publication through the
-class statement, and the later class attribute write are not enabled.
+#### Ordered header and live ordinary `__prepare__`
+
+`PreparedClass.checkHeader?` separately checks an undecorated, empty-base
+module class header with a required explicit `metaclass` and up to eight
+unique explicit keywords. Operands are reached names, scalar literals or
+existing checked stock nullary calls. No starred bases, `**` expansion,
+arbitrary header calls or other builder implementations are admitted.
+With the stock builder, all values are read once in source order before
+selection and binding. A missing builder fails before those reads.
+
+The selected class must be a live direct stock-`type` subclass with a
+retained ordinary `__prepare__` row in the ordered-hook representation.
+In this case CPython finds the function on that class and returns it
+unbound: the call receives the class name and the empty bases tuple,
+not an implicit `cls`. The binder excludes `metaclass` from the forwarded
+entries, checks collisions with positional-or-keyword formals, and
+installs a fresh ordered scalar dictionary for a `**kwargs` formal.
+Positional-only names can appear in that dictionary. A function without
+a collector is checked only with no forwarded keywords. The original
+forwarded entries are not modified when the hook changes its collector.
+
+`ClassPrepare.run` enters the retained row with the ordinary executor and
+returns the **same** reached exact dictionary after validation, including
+aliases or a returned keyword dictionary. Failures preserve reached
+argument and body effects. Bound descriptors, inherited/default prepare,
+the earlier single-method retention profile and broader mapping results
+are not supported by this phase. It runs no class body and publishes no
+destination. The matching finite run projects to the same event log,
+result and reached state.
+
+`python3.13 -IB scripts/check-python-class-prepare.py <corpus> <output>`
+compares this phase with stock CPython 3.13.5 on the hash-verified prefix
+through line 26 and focused controls.
+
+#### Live custom `__new__` up to its return
+
+After the empty-base class body succeeds, `ClassNew.run` takes the saved
+selection, class name, original ordered forwarded keywords and the same
+live namespace dictionary. It revalidates the selected direct stock-`type`
+subclass against the reached heap; a global rebind cannot change the
+selection, and stale or shadowed class metadata is refused. The admitted
+slot is the owner's retained `staticmethod` wrapping the original
+ordinary function. The descriptor gives no bound receiver; the stock
+allocation slot itself prepends the selected metaclass once. Name, empty
+bases and the namespace follow. As for prepare, the checked binder
+handles fixed positions, positional-only names, collisions, and a fresh
+scalar keyword collector where declared. The ordinary executor enters
+the resulting function, whose explicit `type.__new__` expression, if
+reached, uses the separate checked stock operation. The original
+namespace is neither substituted nor copied by the slot; stock
+`type.__new__` still copies it when it constructs the class.
+
+The boundary preserves the hook result and reached state. It recognizes
+a live class with the exact selected metaclass as eligible for init, and a
+known stock scalar as foreign. Other result types are returned with
+unchecked init routing. No init, fallback lookup, arbitrary descriptor
+replacement, or publication is performed, even for a foreign return.
+`runClassNew_project` relates the finite and ordinary runs including
+failures, returned values and event logs.
+
+`check-python-prepared-class.py` stages the byte-exact fixture prefix
+through live prepare, body and live custom new. The returned class needs
+init; it does not yet have `c`. `check-python-class-new.py` checks focused
+slot, failure, alias and refusal controls. The full statement still
+rejects at line 26: module entry does not compose these phases, and the
+next dispatch boundary is the returned object's `tp_init` with the same
+name, bases, dictionary and original keywords. The retained init body
+must support `self.c = 3` and finish successfully before publication.
 
 The body reuses the checked stock operands. Equality against a flat
 `tuple` display reads the left name, then evaluates the display's items

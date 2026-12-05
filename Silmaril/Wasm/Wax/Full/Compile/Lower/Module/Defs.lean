@@ -3,6 +3,8 @@ module
 public import Silmaril.Wasm.Wax.Full.Compile.Lower.Registry.Defs
 public import Silmaril.Wasm.Wax.Full.Compile.Target.Walk.Defs
 public import Silmaril.Wasm.Wax.Full.Compile.Lower.Check.Defs
+public import Silmaril.Wasm.Wax.Full.Compile.Lower.HashOrder.Defs
+public import Silmaril.Wasm.Wax.Full.Compile.Lower.Segments.Defs
 
 @[expose] public section
 
@@ -22,29 +24,38 @@ The fields handled:
 * single imports of functions, globals, memories, tables and tags;
 * import blocks, flattened unless compact imports are enabled, in which case a block
   of two or more becomes one per-item group;
-* memories without data, and tags;
+* memories, with their data segments, and tags;
+* tables, with an optional initializer;
+* data and element segments, passive or active;
 * module annotations (`#![module = …]`, `#![feature = …]`).
 
 Each field also brings its sibling fields: inline exports, guarded exports and
 `#[start]`. Field order follows upstream: features first, imports moved to the front
 when a definition precedes one (`reorder_imports`, without conditionals).
 
-Data and element segments, tables with initializers, memory data, conditional fields
-(`#[if]`), and the declarative element segment that `ref.func` needs are not handled
-yet. They are reported, never dropped.
+Conditional fields (`#[if]`) are not handled yet. They are reported, never dropped.
 
 The environment is built in source order:
 * functions and imports are visible everywhere;
-* a global is visible to the globals after it and to every function body.
+* a global is visible to the globals after it and to every function body;
+* a table initializer sees only the imported globals;
+* segment offsets and element initializers see every global. They are typed after all
+  the globals (upstream's `After`), and their fields keep their source position.
+
+Segment offsets, element initializers and table initializers are constant expressions,
+checked against the expected type: the address type for an offset, the element type
+for an initializer.
 -/
 
 namespace Silmaril.Wasm.Wax.Full.Lower
 
 open Target Elab
 
-/-- Module options: `-X compact-import-section`. -/
+/-- Module options: `-X compact-import-section`, and the `-X` features the lanes read
+(`custom-descriptors`). -/
 structure ModuleOptions where
   compactImports : Bool := false
+  features : List (Full.Feature × Bool) := []
 
 /-- The function type a declaration refers to: its signature, or its named type. -/
 def funcSigOf (types : List (String × SubType)) (typ : Option Ident) (sign : Option FuncType) :
@@ -80,6 +91,9 @@ def importDesc (remap : String → String) (d : ImportDecl) : Text.ImportDesc ×
   | .memory a l p sh => (.memory (limitsOf a l p sh), .memory)
   | .table a rt l => (.table ⟨limitsOf a l none false, refType remap rt⟩, .table)
 
+/-- The synthesized `<string>` type: `(array (mut i8))`, final. -/
+def stringType : SubType := ⟨.array ⟨true, .packed .i8⟩, none, true, none, none⟩
+
 /-- The module-wide environment of a module, in source order. Global types that need
 inference are filled in by `lowerModule` as it goes. -/
 def collectEnv (fields : List (Located (ModuleField Loc))) : Except String (List (String × SubType) × ModuleEnv) := do
@@ -99,6 +113,9 @@ def collectEnv (fields : List (Located (ModuleField Loc))) : Except String (List
       if let .func typ sign _ := d.kind then
         let s ← funcSigOf types typ sign
         env := { env with functions := env.functions ++ [(d.id.desc, sigOf s)] }
+        -- An imported function with an inline signature also declares `<func:f>`.
+        if typ.isNone then
+          types := types ++ [(s!"<func:{d.id.desc}>", ⟨.func s, none, true, none, none⟩)]
       if let .global m t := d.kind then
         env := { env with globals := env.globals ++ [(d.id.desc, m, t)] }
       if let .tag typ sign := d.kind then
@@ -124,6 +141,13 @@ def collectEnv (fields : List (Located (ModuleField Loc))) : Except String (List
     | .elem n rt _ _ _ => env := { env with elems := env.elems ++ [(n.desc, rt)] }
     | .data (some n) _ _ _ => env := { env with datas := env.datas ++ [n.desc] }
     | _ => pure ()
+  -- `<string>`: the type of an untyped string literal, a final `(array (mut i8))` alone
+  -- in its group, synthesized only when no declared type is one (the gc lane builds
+  -- strings with the last such type).
+  let groups := fields.filterMap fun f => match f.desc with | .type_ r => some r | _ => none
+  let declared := Elab.GC.TypeTable.ofRecTypes groups
+  unless declared.any (Elab.GC.isDefaultString declared ·.name) do
+    types := types ++ [("<string>", stringType)]
   return (types, { env with types })
 
 def liftDiag {α : Type} (e : Except Diag α) : Except String α :=
@@ -201,6 +225,10 @@ def typeRefs : TInstr → List String
 def fieldInstrs : Text.ModuleField → List TInstr
   | .func _ _ _ body _ _ => preorderList body
   | .global _ _ init _ => preorderList init
+  | .table _ _ (.expr e) _ => preorderList e
+  | .elem _ _ init mode =>
+    init.flatMap preorderList ++ match mode with | .active _ off => preorderList off | _ => []
+  | .data _ _ (.active _ off) => preorderList off
   | _ => []
 
 /-- `ref.func` targets in a list of instructions. -/
@@ -212,30 +240,168 @@ declared with an inline signature. -/
 def synthesizedFields (remap : String → String) (sigs : List (String × FuncType))
     (fields : List Text.ModuleField) : List Text.ModuleField :=
   let insns := fields.flatMap fieldInstrs
-  let referenced := (insns.flatMap typeRefs).eraseDups
+  -- Both lists come out in the reference's hash-table traversal order (`HashOrder`).
+  let referenced := HashOrder.foldOrder ((insns.flatMap typeRefs).filter
+    fun n => n.startsWith "<func:" || n == "<string>")
   let extra := referenced.filterMap fun n =>
-    if !n.startsWith "<func:" then none else
+    if n == "<string>" then
+      some (.types #[(some n, { typ := .array (fieldType remap ⟨true, .packed .i8⟩), supertype := none, final := true })])
+    else
     let f := ((n.drop 6).dropEnd 1).toString
     (sigs.lookup f).map fun sg =>
       Text.ModuleField.types #[(some n, { typ := .func (funcType remap sg), supertype := none, final := true })]
   -- `elem_declare`: functions used as values inside functions and not outside.
   let inFuncs := (fields.flatMap fun | .func _ _ _ b _ _ => refFuncs (preorderList b) | _ => []).eraseDups
-  let outside := fields.flatMap fun | .global _ _ init _ => refFuncs (preorderList init) | _ => []
-  let declared := inFuncs.filter (!outside.contains ·)
+  let outside := fields.flatMap fun | .func .. => [] | f => refFuncs (fieldInstrs f)
+  let declared := (HashOrder.foldOrder inFuncs).filter (!outside.contains ·)
   let elem : List Text.ModuleField :=
     if declared.isEmpty then [] else
       [.elem none ⟨false, .func⟩ (declared.map fun f => [.refFunc (.id f)]) .declare]
   extra ++ elem
 
+/-- `expand_splices`: replace the leading `..` of a struct with its supertype's fields.
+Groups are expanded in source order, and members within a group too, so a parent is
+already expanded when a child inherits from it. A supertype later in the same group (or
+the type itself) contributes nothing: it is reported as unbound by the type-section
+check. -/
+def expandSplices (m : Module Loc) : Except String (Module Loc) := do
+  let mut done : List (String × SubType) := []
+  let mut out : Module Loc := []
+  for f in m do
+    match f.desc with
+    | .type_ r =>
+      let mut group : List (String × SubType) := []
+      let mut r' : RecType := []
+      for x in r do
+        let (n, st) := x.desc
+        let mut st := st
+        if let .struct (s :: delta) := st.typ then
+          if isSpliceField s then
+            let parent ← match st.supertype with
+              | none => throw s!"{s.loc.start}-{s.loc.stop}: `..` requires a supertype to inherit fields from (write `type t: super = \{ .., ... }`)."
+              | some sup =>
+                -- An earlier member of this group, else an earlier group.
+                match group.lookup sup.desc <|> (if r.any (·.desc.1.desc == sup.desc) then none
+                    else done.lookup sup.desc) with
+                | some { typ := .struct pf, .. } => pure pf
+                | some _ => throw s!"{sup.loc.start}-{sup.loc.stop}: `..` can only inherit fields from a struct supertype; '{sup.desc}' is not a struct."
+                | none => pure []
+            st := { st with typ := .struct (parent ++ delta) }
+        group := group ++ [(n.desc, st)]
+        r' := r' ++ [{ x with desc := (n, st) }]
+      done := done ++ group
+      out := out ++ [{ f with desc := .type_ r' }]
+    | _ => out := out ++ [f]
+  return out
+
+/-- A constant expression of a module field (`type_data_offset`, an element or table
+initializer): elaborated, checked against `expected`, checked constant against `env`'s
+globals, and lowered. -/
+def constExpr (env : ModuleEnv) (cfg : Config) (lanes : List LowerLane) (info : TypeInfo)
+    (expected : ValType) (e : Instr Loc) : Except String (List TInstr) := do
+  let (code, _) ← liftDiag <| Elab.run env do
+    let i' ← elabWith cfg e
+    let ity ← resolveValType e.info expected
+    checkWith (mkHooks cfg) e.info (← one i') ity
+    let store := (← get).store
+    if let .error msg := Check.constant ⟨store, {}⟩ (env.globals.map fun (g, m, _) => (g, m)) i' then
+      fail e.info msg
+    match ((lowerWith lanes i').run ⟨store, info⟩).run {} with
+    | .ok (code, _) => pure code
+    | .error msg => fail e.info msg
+  return code
+
+def addrValType : AddrType → ValType | .i32 => .i32 | .i64 => .i64
+
+/-- The literal text of an offset written as an integer literal (`derive_min_pages`). -/
+def literalOffset (e : Instr Loc) : Option String :=
+  match e.desc with | .int s => some s | _ => none
+
+/-- `table` limits (`check_limits` with `max_table_size`). -/
+def checkTableLimits (a : AddrType) (l : Option Full.Limits) : Except String Unit := do
+  let max : Nat := match a with | .i32 => 2 ^ 32 - 1 | .i64 => 2 ^ 64 - 1
+  if let some (mi, ma) := l then
+    match ma with
+    | none => if mi.toNat > max then throw s!"The table size is too large. It should be less than {max}."
+    | some ma =>
+      if mi.toNat > ma.toNat then throw "The table maximum size should be larger than the minimal size."
+      if ma.toNat > max then throw s!"The table size is too large. It should be less than {max}."
+
+/-- The deferred part of a field: data and element segments, typed once every global
+is known. -/
+def segmentFields (env : ModuleEnv) (cfg : Config) (lanes : List LowerLane) (info : TypeInfo)
+    (f : Located (ModuleField Loc)) : Except String (List Text.ModuleField) := do
+  let offsetIn (kind : String) (n : Ident) (a? : Option AddrType) (off : Instr Loc) := do
+    match a? with
+    | some a => constExpr env cfg lanes info (addrValType a) off
+    | none => throw s!"{locPrefix n.loc}The {kind} '{n.desc}' is not bound."
+  match f.desc with
+  | .memory n a _ _ _ data _ =>
+    data.mapM fun d => do
+      d.init.forM checkDataElem
+      let off ← constExpr env cfg lanes info (addrValType a) d.offset
+      return .data (d.name.map (·.desc)) (d.init.map (dataElem id)) (.active (.id n.desc) off)
+  | .data n mode init _ => do
+    init.forM checkDataElem
+    let mode ← match mode with
+      | .passive => pure .passive
+      | .active mem off => do
+        let a? := (env.memories.lookup mem.desc).map (·.1)
+        pure (Text.DataMode.active (.id mem.desc) (← offsetIn "memory" mem a? off))
+    return [.data (n.map (·.desc)) (init.map (dataElem id)) mode]
+  | .elem n rt mode init _ => do
+    let mode ← match mode with
+      | .passive => pure .passive
+      | .active tab off => do
+        let a? := (env.tables.lookup tab.desc).map (·.1)
+        -- The segment's type must be a subtype of the table's (Wasm validation).
+        if let some (_, trt) := env.tables.lookup tab.desc then
+          let (ok, _) ← liftDiag <| Elab.run env do
+            let c ← fresh (.valtype (← resolveValType f.loc (.ref rt)))
+            let t ← resolveValType f.loc (.ref trt)
+            return (← cfg.refs.sub f.loc c t) != some false
+          unless ok do
+            throw s!"{locPrefix f.loc}Type mismatch: the element segment's type is not a subtype of the table element type."
+        pure (Text.ElemMode.active (.id tab.desc) (← offsetIn "table" tab a? off))
+    let init ← init.mapM (constExpr env cfg lanes info (.ref rt))
+    return [.elem (some n.desc) (refType id rt) init mode]
+  | _ => return []
+
+/-- An imported function declared with an inline signature. -/
+def importSig (d : ImportDecl) : List (String × FuncType) := match d.kind with
+  | .func none (some sg) _ => [(d.id.desc, sg)]
+  | _ => []
+
 /-- `module_`: elaborate and lower a whole module. -/
 def lowerModule (m : Module Loc) (opts : ModuleOptions := {}) : Except String Text.Module := do
+  let m ← expandSplices m
   Check.checkModule m
   let (types, env0) ← collectEnv m
-  let cfg := configFor (funcRefsOf m)
+  -- `-X custom-descriptors`, or a module that declares it (`apply_declared_features`).
+  let declared := m.any fun f => match f.desc with
+    | .moduleAnnotation attrs => attrs.any fun a =>
+        a.name == "feature" && (stringValue? a.value).any (fun r => r.toOption == some "custom-descriptors")
+    | _ => false
+  let cli := (opts.features.reverse.find? (·.1 == .customDescriptors)).map (·.2)
+  let cd := declared || cli.getD false
+  Check.checkFeatures m declared (cli == some false) cd
+  let cfg := configWith (funcRefsOf m) cd
+  -- The gc lowering reads the element-segment names and the `describes` clauses.
+  let L : GC.LEnv :=
+    { elems := env0.elems.map (·.1)
+      describes := types.filterMap fun (n, st) => st.describes.map fun d => (n, d.desc) }
+  let lanesL := Lower.lanesWith L
+  -- `struct_field_names`: the declared field names of each struct type.
+  let info : TypeInfo :=
+    { structFields := fun n => match types.lookup n with
+        | some { typ := .struct fs, .. } => some (fs.map (·.desc.1.desc))
+        | _ => none }
   let remap : String → String := id
   let mut env := env0
   let mut out : List Text.ModuleField := []
   let mut name : Option String := none
+  -- Segments, typed after the loop, with the position of `out` they belong at.
+  let mut pending : Array (Nat × Located (ModuleField Loc)) := #[]
   for f in m do
     match f.desc with
     | .type_ r =>
@@ -246,20 +412,24 @@ def lowerModule (m : Module Loc) (opts : ModuleOptions := {}) : Except String Te
       let s ← funcSigOf types typ sign
       let params := s.params.map (·.desc)
       let (typed, store) ← liftDiag (Elab.run env (elabFuncWith cfg params s.results body f.loc label))
-      let field ← lowerFunc ⟨store, {}⟩ n typ sign typed attrs label
+      let field ← lowerFuncWith lanesL ⟨store, info⟩ n typ sign typed attrs label
       let guarded ← guardedExportFields .func n.desc attrs
       out := out ++ [field] ++ startFields n.desc attrs ++ guarded
     | .global n mutable typ init attrs =>
       let ((ty, code), _) ← liftDiag <| Elab.run env do
-        let i' ← elabWith cfg init
-        let c ← one i'
-        let ity ← match typ with
-          | some t => do let it ← resolveValType f.loc t; checkWith (mkHooks cfg) f.loc c it; pure it
-          | none => resolveOmitted f.loc c
+        -- An annotated global's initializer is typed in check position against the
+        -- annotation, as a `let` binding's is.
+        let (i', ity) ← match typ with
+          | some t => do
+            let it ← resolveValType f.loc t
+            pure (← elabCheckedWith cfg it init, it)
+          | none => do
+            let i' ← elabWith cfg init
+            pure (i', ← resolveOmitted f.loc (← one i'))
         let store := (← get).store
         if let .error e := Check.constant ⟨store, {}⟩ (env.globals.map fun (g, m, _) => (g, m)) i' then
           fail f.loc e
-        match ((lowerWith Lower.lanes i').run ⟨store, {}⟩).run {} with
+        match ((lowerWith lanesL i').run ⟨store, info⟩).run {} with
         | .ok (code, _) => pure ((typ.getD ity.toValType), code)
         | .error e => fail f.loc e
       env := { env with globals := env.globals ++ [(n.desc, mutable, ty)] }
@@ -270,8 +440,28 @@ def lowerModule (m : Module Loc) (opts : ModuleOptions := {}) : Except String Te
       out := out ++ [.tag (some n.desc) (typ.map (index remap), sign.map (funcType remap))
         (← exports n.desc attrs)] ++ guarded
     | .memory n a l p sh data attrs =>
-      unless data.isEmpty do throw "memory data segments are not lowered yet (module lane)"
-      out := out ++ [.memory (some n.desc) (limitsOf a l p sh) none (← exports n.desc attrs)]
+      -- Without limits, the minimum covers the data at literal offsets.
+      let limits := match l with
+        | some _ => limitsOf a l p sh
+        | none =>
+          { min := deriveMinPages p (data.map fun d => (literalOffset d.offset, d.init)), max := none,
+            addressType := addrType a, pageSizeLog2 := p, shared := sh }
+      let guarded ← guardedExportFields .memory n.desc attrs
+      out := out ++ [.memory (some n.desc) limits none (← exports n.desc attrs)] ++ guarded
+      pending := pending.push (out.length, f)
+    | .table n a rt l init attrs =>
+      checkTableLimits a l
+      if init.isNone && !rt.nullable then
+        throw "A table with a non-nullable element type must have an initializer."
+      -- A table initializer may read only the imported globals.
+      let init ← match init with
+        | none => pure Text.TableInit.default
+        | some e => do
+          pure (.expr (← constExpr { env with globals := env0.globals } cfg lanesL info (.ref rt) e))
+      let guarded ← guardedExportFields .table n.desc attrs
+      out := out ++ [.table (some n.desc) ⟨limitsOf a l none false, refType remap rt⟩ init
+        (← exports n.desc attrs)] ++ guarded
+    | .data .. | .elem .. => pending := pending.push (out.length, f)
     | .import_ md d =>
       let (desc, kind) := importDesc remap d.desc
       let imp : Text.ModuleField :=
@@ -300,12 +490,16 @@ def lowerModule (m : Module Loc) (opts : ModuleOptions := {}) : Except String Te
         out := out ++ imps ++ sibs
     | .moduleAnnotation attrs =>
       if name.isNone then name ← moduleName attrs
-    | .data .. | .elem .. => throw "data and element segments are not lowered yet (module lane)"
-    | .table .. => throw "tables are not lowered yet (module lane)"
     | .conditional .. => throw "conditional fields are not lowered yet (module lane)"
-  let sigs := m.filterMap fun f => match f.desc with
-    | .func n none (some sg) _ _ => some (n.desc, sg)
-    | _ => none
+  -- Insert the segments at their positions, last first so earlier positions hold.
+  for (pos, f) in pending.reverse do
+    let segs ← segmentFields env cfg lanesL info f
+    out := out.take pos ++ segs ++ out.drop pos
+  let sigs := m.flatMap fun f => match f.desc with
+    | .func n none (some sg) _ _ => [(n.desc, sg)]
+    | .import_ _ d => importSig d.desc
+    | .importGroup _ ds => ds.flatMap (importSig ·.desc)
+    | _ => []
   out := out ++ synthesizedFields remap sigs out
   return { name, fields := (← featureAnnotations m) ++ reorderImports out }
 

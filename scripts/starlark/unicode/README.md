@@ -357,6 +357,30 @@ lake env lean -DautoImplicit=false -DwarningAsError=true --run \
 )
 ```
 
+### Ordered set text
+
+The same UTF-8 sources run in Lean and pinned Go with the stock constructor
+explicitly enabled. Successful exports are compared as whole output byte
+strings: empty sets, original representatives after numeric duplicates,
+growth order, nested aliases, stock calls, and percent and brace fields.
+The controls cover default rejection, lexical shadowing, reached list effects,
+scanner priority, depth/task/quoted-input limits, and 65,535/65,536/65,537-byte
+boundaries. Go's success or later fault where it has no corresponding bound
+is checked separately. The oracle does not exercise set mutation, language
+iteration, or operators.
+
+```bash
+lake build --wfail +Silmaril.Languages.Starlark.Frontend.Module.SetTextChecks \
+  +Silmaril.Languages.Starlark.Frontend.Module.Thms
+set_text_dir="$starlark_unicode_check/set-text"
+lake env lean -DautoImplicit=false -DwarningAsError=true --run \
+  scripts/starlark/unicode/SetTextFixtures.lean "$set_text_dir"
+(
+  cd "$starlark_unicode_check/oracle"
+  GOTOOLCHAIN=local go run "$starlark_repo/scripts/starlark/unicode/set-text-oracle.go" "$set_text_dir"
+)
+```
+
 ## String percent formatting
 
 Export the same UTF-8 modules used by Lean. Pinned Go checks the exact

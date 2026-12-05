@@ -118,11 +118,34 @@ def check (n : String) (b : ByteArray) : Bool :=
   d.extras.map fun e => (e.name, e.offset, e.after)) ==
   some [("acme.first", 8, 0), ("acme.between", 32, 2), ("acme.last", 76, 6)]
 
--- Counts: 110 decode, 94 of them byte for byte.
+-- Counts: 110 decode, 94 of them byte for byte by the writer alone (no extras).
 #guard (Data.entries.filter fun (_, s) => (decodeModule (unhex s)).toOption.isSome).length == 110
 #guard (Data.entries.filter fun (_, s) => match decodeModule (unhex s) with
   | .ok d => (outputBytes d.output).toOption.map (·.data) == some (unhex s).data
   | .error _ => false).length == 94
+
+/-! ## Byte identity, writer fixpoint and validity are three properties
+
+Restoring the kept-aside custom sections (`restoreExtras`) makes the three custom-section
+boundaries byte-identical too: 97 of the 110 decodable modules re-encode to their exact
+input. All 110 reach a writer fixpoint. The 13 that are fixpoints without being
+byte-identical are exactly the normalized inputs. The two invalid modules are
+byte-identical: byte identity says nothing about validity. -/
+
+#guard (Data.entries.filter fun (_, s) => byteIdentical (unhex s)).length == 97
+#guard (Data.entries.filter fun (_, s) => writerFixpoint (unhex s)).length == 110
+#guard (Data.entries.filter fun (_, s) => writerFixpoint (unhex s) && !byteIdentical (unhex s)).map
+  (·.1) ==
+  ["metadata/name_section_first.wasm", "mvp/factorial.wat", "mvp/unnamed.wat",
+   "names/core_kinds.wat", "names/generated_clash.wat", "noncanonical/empty_sections.wasm",
+   "noncanonical/padded_immediates.wasm", "noncanonical/padded_memarg.wasm",
+   "noncanonical/padded_signed.wasm", "noncanonical/padded_sizes.wasm",
+   "noncanonical/split_local_runs.wasm", "refs-calls/table_import_export.wat",
+   "simd/simd_globals_data.wat"]
+#guard byteIdentical (bytesOf "metadata/custom_interleaved.wasm")
+#guard byteIdentical (bytesOf "metadata/producers_target_features.wasm")
+#guard byteIdentical (bytesOf "rejects/type_mismatch.wasm")
+#guard byteIdentical (bytesOf "rejects/local_out_of_range.wasm")
 
 end
 

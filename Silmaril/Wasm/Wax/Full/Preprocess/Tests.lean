@@ -21,11 +21,14 @@ private instance {ε α : Type} [BEq ε] [BEq α] : BEq (Except ε α) where
     | .error a, .error b => a == b
     | _, _ => false
 
+/-- The UTF-8 bytes of a string. -/
+def B (s : String) : List UInt8 := s.toUTF8.toList
+
 /-- A located value at a dummy location. -/
 def L {α : Type} (x : α) : Located α := ⟨x, ⟨0, 0⟩⟩
 
 /-- An unhinted instruction at a dummy location. -/
-def I (d : InstrDesc Loc) : Instr Loc := .mk d ⟨0, 0⟩ {}
+def I (d : InstrDesc Loc) : Instr Loc := .ofDesc d ⟨0, 0⟩
 
 /-- A condition variable. -/
 def v (x : String) : Cond := .var (L x)
@@ -47,11 +50,11 @@ def evErr (env : List (String × CondValue)) (c : Cond) : Bool :=
 #guard parseDefine "debug=false" == .ok ("debug", .bool false)
 #guard parseDefine "v=1.2.3" == .ok ("v", .version 1 2 3)
 #guard parseDefine "v=0x10.0b1.1_000" == .ok ("v", .version 16 1 1000)
-#guard parseDefine "v=1.2" == .ok ("v", .string "1.2")
-#guard parseDefine "v=1.-2.3" == .ok ("v", .string "1.-2.3")
-#guard parseDefine "v=1.2.3.4" == .ok ("v", .string "1.2.3.4")
-#guard parseDefine "os=linux=x" == .ok ("os", .string "linux=x")
-#guard parseDefine "os=" == .ok ("os", .string "")
+#guard parseDefine "v=1.2" == .ok ("v", .string (B "1.2"))
+#guard parseDefine "v=1.-2.3" == .ok ("v", .string (B "1.-2.3"))
+#guard parseDefine "v=1.2.3.4" == .ok ("v", .string (B "1.2.3.4"))
+#guard parseDefine "os=linux=x" == .ok ("os", .string (B "linux=x"))
+#guard parseDefine "os=" == .ok ("os", .string (B ""))
 #guard (parseDefine "=1" matches .error _)
 #guard (parseDefine "1x=1" matches .error _)
 #guard (parseDefine "_" matches .error _)
@@ -78,7 +81,7 @@ def evErr (env : List (String × CondValue)) (c : Cond) : Bool :=
 #guard ev [("d", .bool true)] (v "d") == some .true_
 #guard ev [("d", .bool true), ("d", .bool false)] (v "d") == some .false_
 #guard ev [] (v "d") == some (.residual (v "d"))
-#guard evErr [("d", .string "s")] (v "d")
+#guard evErr [("d", .string (B "s"))] (v "d")
 #guard evErr [("d", .version 1 0 0)] (v "d")
 
 -- all/any/not, with the residual simplified to the unknown part.
@@ -103,13 +106,13 @@ def evErr (env : List (String × CondValue)) (c : Cond) : Bool :=
 #guard evErr [("v", .bool true)] (.cmp .ge (v "v") (.version 1 0 0))
 
 -- Strings: equality folds, ordering stays residual.
-#guard ev [("os", .string "linux")] (.cmp .eq (v "os") (.string (L "linux"))) == some .true_
-#guard ev [("os", .string "mac")] (.cmp .ne (.string (L "linux")) (v "os")) == some .true_
-#guard ev [("os", .string "mac")] (.cmp .lt (v "os") (.string (L "z"))) ==
-  some (.residual (.cmp .lt (v "os") (.string (L "z"))))
-#guard ev [] (.cmp .lt (.string (L "a")) (.string (L "b"))) ==
-  some (.residual (.cmp .lt (.string (L "a")) (.string (L "b"))))
-#guard evErr [("os", .version 1 0 0)] (.cmp .eq (v "os") (.string (L "linux")))
+#guard ev [("os", .string (B "linux"))] (.cmp .eq (v "os") (.string (L "linux".toUTF8.toList))) == some .true_
+#guard ev [("os", .string (B "mac"))] (.cmp .ne (.string (L "linux".toUTF8.toList)) (v "os")) == some .true_
+#guard ev [("os", .string (B "mac"))] (.cmp .lt (v "os") (.string (L "z".toUTF8.toList))) ==
+  some (.residual (.cmp .lt (v "os") (.string (L "z".toUTF8.toList))))
+#guard ev [] (.cmp .lt (.string (L "a".toUTF8.toList)) (.string (L "b".toUTF8.toList))) ==
+  some (.residual (.cmp .lt (.string (L "a".toUTF8.toList)) (.string (L "b".toUTF8.toList))))
+#guard evErr [("os", .version 1 0 0)] (.cmp .eq (v "os") (.string (L "linux".toUTF8.toList)))
 
 -- `=`/`!=` between boolean sub-conditions (`combine_bool`).
 #guard ev [("a", .bool true)] (.cmp .eq (v "a") (v "b")) == some (.residual (v "b"))
@@ -120,8 +123,8 @@ def evErr (env : List (String × CondValue)) (c : Cond) : Bool :=
   some (.residual (.cmp .lt (v "a") (v "b")))
 #guard ev [] (.cmp .eq (v "a") (.version 1 0 0)) ==
   some (.residual (.cmp .eq (v "a") (.version 1 0 0)))
-#guard ev [] (.cmp .eq (.string (L "s")) (.version 1 0 0)) ==
-  some (.residual (.cmp .eq (.string (L "s")) (.version 1 0 0)))
+#guard ev [] (.cmp .eq (.string (L "s".toUTF8.toList)) (.version 1 0 0)) ==
+  some (.residual (.cmp .eq (.string (L "s".toUTF8.toList)) (.version 1 0 0)))
 
 /-! ## Splicing
 
@@ -152,7 +155,7 @@ def ifAnn (c : Cond) (t : List (Instr Loc)) (e : Option (List (Instr Loc))) : In
   I (.ifAnnotation c (L t) (e.map L))
 
 def verGe : Cond := .cmp .ge (v "version") (.version 1 2 3)
-def osLinux : Cond := .cmp .eq (v "os") (.string (L "linux"))
+def osLinux : Cond := .cmp .eq (v "os") (.string (L "linux".toUTF8.toList))
 
 def sample : Module Loc :=
   [ L (.conditional (v "debug") (L [fn "dbg" []]) (some (L [fn "nodbg" []]))),
@@ -162,14 +165,14 @@ def sample : Module Loc :=
 
 /- `wax a.wax -f wax -D debug -D version=1.2.3 -D os=linux` prints
 `fn dbg() {}`, then `g` with its guarded export kept and body `nop; unreachable;`. -/
-#guard specialize [("debug", .bool true), ("version", .version 1 2 3), ("os", .string "linux")]
+#guard specialize [("debug", .bool true), ("version", .version 1 2 3), ("os", .string (B "linux"))]
     sample ==
   .ok [fn "dbg" [], fn "g" [I .nop, I .unreachable] [exportIf (some (.not (v "portable")))]]
 
 /- `wax a.wax -f wax -D debug=false -D portable -D x=false -D os=mac` prints `fn nodbg() {}` and
 `fn g() { nop; }`: the false guard drops the export attribute. -/
 #guard specialize [("debug", .bool false), ("portable", .bool true), ("x", .bool false),
-    ("os", .string "mac")] sample ==
+    ("os", .string (B "mac"))] sample ==
   .ok [fn "nodbg" [], fn "g" [I .nop] []]
 
 /- `wax a.wax -f wax -D x` keeps the field conditional and the first statement conditional
@@ -181,7 +184,7 @@ def sample : Module Loc :=
 
 /- `wax a.wax -f wax -D debug=s` fails: "Variable $debug is set to a non-boolean value but
 used as a boolean here." -/
-#guard (specialize [("debug", .string "s")] sample matches .error _)
+#guard (specialize [("debug", .string (B "s"))] sample matches .error _)
 
 /- A true guard is removed, keeping the attribute. -/
 #guard specialize [("portable", .bool false)] [fn "g" [] [exportIf (some (.not (v "portable")))]] ==
@@ -212,5 +215,23 @@ and `if` branches, are specialized. -/
 #guard specialize [("a", .bool false)]
     [fn "f" [ifAnn (v "u") [ifAnn (v "a") [I .nop] (some [I .unreachable, I .nop])] none]] ==
   .ok [fn "f" [ifAnn (v "u") [I .unreachable, I .nop] none]]
+
+/-! ## Byte boundaries
+
+`-D` values and condition strings are OCaml strings, so they compare as bytes. These mirror
+`wax cs.wax -f wax -D …` (0.3.0) on `#[if(x = "\xc3\xbf")]` and `#[if(x = "\xff")]`. -/
+
+-- `-D x=ÿ` (UTF-8 `C3 BF`) equals `"\xc3\xbf"` and differs from `"\xff"`.
+#guard ev [("x", .string (B "ÿ"))] (.cmp .eq (v "x") (.string (L [0xc3, 0xbf]))) == some .true_
+#guard ev [("x", .string (B "ÿ"))] (.cmp .eq (v "x") (.string (L [0xff]))) == some .false_
+-- A raw `-D x=\xff` argument (not UTF-8) is kept as bytes and equals `"\xff"`.
+#guard parseDefineBytes [0x78, 0x3d, 0xff] == .ok ("x", .string [0xff])
+#guard ev [("x", .string [0xff])] (.cmp .eq (v "x") (.string (L [0xff]))) == some .true_
+#guard ev [("x", .string [0xff])] (.cmp .eq (v "x") (.string (L [0xc3, 0xbf]))) == some .false_
+-- A non-UTF-8 name is never an identifier; a non-UTF-8 value is never a version or boolean.
+#guard (parseDefineBytes [0xff, 0x3d, 0x31] matches .error _)
+#guard parseDefineBytes [0x76, 0x3d, 0x31, 0x2e, 0x32, 0x2e, 0xff] ==
+  .ok ("v", .string [0x31, 0x2e, 0x32, 0x2e, 0xff])
+#guard parseDefine "x=ÿ" == parseDefineBytes (B "x=ÿ")
 
 end Silmaril.Wasm.Wax.Full.PreprocessTests

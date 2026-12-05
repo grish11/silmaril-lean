@@ -11,6 +11,7 @@ import Silmaril.Proofs.Semantics.SparcTso.PomsetFootprint.Cut
 import Silmaril.Proofs.Semantics.SparcTso.PomsetFootprint.Lin
 import Silmaril.Proofs.Semantics.SparcTso.PomsetFootprint.Par
 import Silmaril.Proofs.Semantics.SparcTso.PomsetFootprint.BufCount
+import Silmaril.Proofs.Semantics.SparcTso.PomsetFootprint.BufLast
 import Silmaril.Proofs.Semantics.SparcTso.PomsetFootprint.Blocks
 public import Silmaril.Semantics.Pomset.Split.Thms
 import Mathlib.Tactic.FinCases
@@ -410,6 +411,38 @@ theorem pomsetFp_parBlocks {P : Pomset.{u} (Act Loc Val)} (Ts : List (P.E → Pr
   exact FPR.par_blocks Ts _ Λ hne hnonempty hpw (fun a => ⟨fun _ => hall a, fun _ => trivial⟩)
     (fun _ _ => trivial) s
 
+/-- With no buffer write to `x` in `P`, `Λ` has none. -/
+theorem lastBufWrite_eq_none {P : Pomset.{u} (Act Loc Val)} (Λ : List (Slot P)) (x : Loc)
+    (h : ∀ a v, P.label a ≠ .bufWrite x v) : lastBufWrite Λ x = none :=
+  Proofs.Semantics.SparcTso.PomsetFootprint.lastBufWrite_eq_none Λ x h
+
+theorem lastBufWrite_append {P : Pomset.{u} (Act Loc Val)} (A B : List (Slot P)) (x : Loc) :
+    lastBufWrite (A ++ B) x = (lastBufWrite B x).or (lastBufWrite A x) :=
+  Proofs.Semantics.SparcTso.PomsetFootprint.lastBufWrite_append A B x
+
+theorem lastBufWrite_map_lift {P : Pomset.{u} (Act Loc Val)} (D : P.E → Prop)
+    (Λ : List (Slot (P.induced D))) (x : Loc) :
+    lastBufWrite (Λ.map (Slot.lift D)) x = lastBufWrite Λ x :=
+  Proofs.Semantics.SparcTso.PomsetFootprint.lastBufWrite_map_lift D Λ x
+
+/-- Prop. 3.15(3)/(4), value part: if `τ(x̄) = w_{n+1}`, then `w` is the value of the
+last buffer write to `x` in `Λ`; if `Λ` has none, `σ(x̄) = w_{m+1}`. -/
+theorem FP.buf_last {P : Pomset.{u} (Act Loc Val)} {Λ : List (Slot P)} {s : Footstep Loc Val}
+    (h : FP P Λ s) (x : Loc) {w : Val} {n : ℕ} (hτ : s.2 (.buf x) = some (.succ w n)) :
+    lastBufWrite Λ x = some w ∨
+      (lastBufWrite Λ x = none ∧ ∃ m, s.1 (.buf x) = some (.succ w m)) :=
+  Proofs.Semantics.SparcTso.PomsetFootprint.fp_buf_last h x hτ
+
+/-- `FP.buf_last` for the sub-pomset `P↾S`. -/
+theorem FPR.buf_last {P : Pomset.{u} (Act Loc Val)} {S : P.E → Prop} {Λ : List (Slot P)}
+    {s : Footstep Loc Val} (h : FPR P S Λ s) (x : Loc) {w : Val} {n : ℕ}
+    (hτ : s.2 (.buf x) = some (.succ w n)) :
+    lastBufWrite Λ x = some w ∨
+      (lastBufWrite Λ x = none ∧ ∃ m, s.1 (.buf x) = some (.succ w m)) := by
+  obtain ⟨Λ', rfl, f⟩ := Proofs.Semantics.SparcTso.PomsetFootprint.fpr_to_fp h
+  rw [lastBufWrite_map_lift]
+  exact f.buf_last x hτ
+
 namespace PomsetFootprintExamples
 
 /-- `[x̄:=1, x:=1] ∈ Γ(x̄:=1 → x:=1)`. -/
@@ -460,6 +493,11 @@ theorem flush_blocks : pomsetFp flushPomset [.inl (0 : Fin 2), .inl (1 : Fin 2)]
       intro b hb a ha
       rcases List.mem_pair.1 hb with rfl | rfl <;> simpa using ha) []
   exact this
+
+/-- Prop. 3.15(3) on `x̄:=1 → x:=1` (one buffered then flushed write): the last buffer
+write in `[x̄:=1, x:=1]` has value `1`. -/
+theorem flush_lastBuf : lastBufWrite (P := flushPomset) [.inl (0 : Fin 2), .inl (1 : Fin 2)] () =
+    some 1 := rfl
 
 /-- Prop. 3.8 on `δ ∥ δ` under `[δ, δ]`: each component sees only its own `δ`. -/
 theorem skip_par_skip :

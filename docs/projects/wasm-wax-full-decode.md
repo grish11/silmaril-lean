@@ -300,6 +300,181 @@ The payload layer is checked rather than proved, by the tests below.
     - an absent data count;
     - the four `padded_*` cases, whose non-minimal LEB128 is normalized without a flag.
 
+## Readback proofs: the payload layer
+
+`Decode.Readback.Thms` proves readback laws for section payloads, in dependency order.
+Each law has the same form: for an input within the stated `Fits.*` bounds, the
+writer's encoder succeeds and appends some bytes `bs` (`Emits`). The decoder's reader
+then reads exactly `bs` back (`Reads`) as the input, up to `Norm.*`.
+
+Three ingredients appear in the statements:
+
+- **`Emits` and `Reads`** (`Decode.Readback.Defs`) are judgements over a byte list.
+  `Reads` holds for any cursor position and any bytes that follow, so the laws compose
+  with `>>=`.
+- **`Fits.*`** are the bounds under which the writer succeeds and the reader agrees:
+  - every index fits a `u32`, every limit a `u64`, every vector length a `u32`;
+  - a page-size exponent is at most 64, and tables have no page size (the reader
+    rejects both, as upstream does);
+  - locals are at most `maxLocals`;
+  - an import group is non-empty, and a `0x7F` group of two or more does not share one
+    description. The writer's `importEntries` guarantees the latter by writing such
+    groups as `0x7E`.
+- **`Norm.*`** erases what the binary format cannot carry:
+  - the names of types, struct fields and parameters;
+  - the grouping choice between `byModule n` and `byModuleAndDesc n` for `n ≥ 2`
+    (`Norm.importGroup`).
+
+| Layer | Theorems |
+| --- | --- |
+| Primitives (proof module) | `reads_readU`/`reads_readS` on `uleb`/`sleb`, `reads_readU_sleb` for the indices upstream writes with its signed writer, byte strings, vectors (`rb_vec`). |
+| Types | `rb_heapType`, `rb_refType`, `rb_valType`, `rb_storageType`, `rb_fieldType`, `rb_globalType`, `rb_limits`, `rb_tableType`, `rb_subType`, `rb_recType`, and `rb_types` for the type section. |
+| Imports | `rb_importDesc` covers exact function imports (`0x20`) and tags. `rb_importEntry` covers single, `0x7F` and `0x7E` entries, and `rb_importSection` the section. |
+| Declarations | `rb_functions`, `rb_table_noInit`, `rb_memories`, `rb_tags`, `rb_exports`, `rb_start`, and `rb_name` (in the proof module). |
+| Code | `rb_locals`: the writer coalesces local runs, and the reader expands them and reports the runs as maximal. |
+| Instructions (fragment) | `rb_instr`, on `Fits.instr`: the control skeleton (`block`, `loop`, `if`, at any depth) and every instruction whose immediates are indices, a label table or nothing. The writer's bytes start with a non-terminator, and `instr` reads them back with fuel above three times their length. `rb_expr` and `exprOf_expr` cover whole expressions: the writer's `expr` bytes decode back with `exprOf` when there is no hint table. |
+| Hint join | `detach_attach`: on a hint-free body (`HintFree.list`), detaching what `Target.attachHints` attached gives back the body and the hints, sorted by ordinal (`HintsSorted`). `detachHints_hintFree`: the body `detachHints` returns is always hint-free, so decoded payload bodies never carry a `hinted` node (the T7 bridge's `NonRep.hint` cannot fire on decoder output). |
+
+The section framing above these payloads is proved by `splitModule_write`
+(`Sections.Thms`). The proofs use only `propext`, `Classical.choice` and `Quot.sound`.
+
+**Not proved yet.** These are checked by tests, not proved:
+
+- the instructions outside `Fits.instr`, and with them the initializer expressions of
+  tables, globals, element and data segments, and the remaining function bodies. The
+  instructions outside are memory and SIMD instructions, constants, numeric operators,
+  casts, exception handlers, resume tables and typed `select`.
+- the `metadata.code.*` offset tables. The ordinal side of the join is proved; the
+  offset side depends on instruction readback.
+- the composition of all layers into one module-level theorem.
+
+The next steps are:
+
+1. Extend `Fits.instr` to the remaining constructors. The table-driven ones (numeric,
+   SIMD, atomics) reuse the opcode-table inversions of `Decode.Ops.Thms`; they also need
+   a disjointness check between the tables, decided in the kernel.
+2. Decode with a hint table (`ReadsN` without `hints = #[]`). Combined with
+   `detach_attach`, this gives the composed metadata law.
+
+**Resolver goldens.** `Wat.ModuleTests` (#7744) now decodes each byte golden the
+resolver and writer produce, and checks four things for each:
+
+- the bytes are byte-identical under `Decoded.reencode`;
+- `outside`, `normalized` and `extras` are empty;
+- the metadata and encoding equal the resolver's, up to `Norm.metadata` and
+  `Norm.encoding`;
+- the payload writes the same bytes as the resolver's.
+
+`Norm.code` is the normal form for the composed law with T5's `checkMetadata` (#7742).
+`checkMetadata` requires distinct ordinals and distinct functions, but not sorted or
+non-empty entries; `Norm.code` adds both.
+
+## Byte identity, writer fixpoint and validity
+
+`Decode.Module.Defs` keeps three properties of a binary `b` apart:
+
+- **`ByteIdentical b`**: `b` decodes, and re-encoding gives back `b` exactly.
+  Re-encoding (`Decoded.reencode`) is the writer's `outputBytes` with the kept-aside
+  custom sections spliced back in by `restoreExtras`.
+- **`WriterFixpoint b`**: decoding `b` and writing it gives bytes `w`, and decoding `w`
+  and writing it gives `w` again. Every normalized input reaches a fixpoint without
+  being byte-identical.
+- **Validity** is a third property, decided by the target validator (#7705). The
+  intended composition is `decodeModule b` followed by
+  `checkModule d.output.payload cd`. The decoder never validates, and byte identity
+  implies nothing about validity: the corpus's two invalid modules are byte-identical.
+
+On the independent corpus (#7729):
+
+| Modules | Count |
+| --- | --- |
+| Decode successfully | 110 |
+| Writer fixpoint | all 110 |
+| Byte-identical | 97 (94 from the writer alone, 3 more once their extras are restored) |
+| Fixpoint only | 13, each listed in `Decode.Module.Corpus.Tests` |
+
+`byteIdentical` and `writerFixpoint` are decidable versions of the two properties for
+tests.
+
+## Preserved and unobservable distinctions
+
+The decoded model `Decoded` is the `Output` together with its `layout`, `extras`,
+`outside` and `normalized`. An input distinction falls into one of three classes.
+
+**Preserved in `Output`.** The re-encoded bytes keep these distinctions:
+
+- block types given by type index;
+- exact references and exact function imports;
+- shared, memory64 and custom-page-size limits;
+- `describes` and `descriptor` clauses;
+- legacy `try`;
+- hints, by ordinal;
+- names and `target_features`;
+- import groups up to `Norm.importGroup`.
+
+**Preserved in `extras`.** Custom sections outside the shape are kept verbatim with
+their position (`Extra.after`), and `restoreExtras` puts them back. They are also
+reported in `outside`. This covers producers, `sourceMappingURL`, unknown names, and a
+second `name` section.
+
+**Reported, but not in `Output`.** These distinctions are lost from the model. A flag
+in `normalized` or `outside` says they were there:
+
+| Input distinction | Flag |
+| --- | --- |
+| Placement of `name`, `target_features` and `metadata.code.*` | `normalized placement` (plus `layout`) |
+| An empty non-custom section | `normalized emptySection` |
+| A data count absent with data, or present without data | `normalized dataCount` |
+| Local runs that are not maximal | `normalized localRuns` |
+| A `0x7F` group with a shared description | `normalized importGroupShared` |
+| Element and data segment flags | `normalized elemFlags`, `dataFlags` |
+| A branch-hint byte above 1 | `normalized branchHintValue` |
+| A repeated `target_features` section | `normalized targetFeaturesMerged` |
+| A hint payload tail, or a priority at a nonzero offset | `outside` |
+| A `name` subsection the reader skipped | `outside nameIssue` |
+| An empty import group | `outside emptyImportGroup` |
+
+**Not observable at all.** The decoded model cannot see these, and nothing flags them:
+
+- non-minimal LEB128 anywhere: section sizes, counts, indices, immediates, constants,
+  and the prefix sub-opcodes of `0xFB`/`0xFC`/`0xFD`/`0xFE`;
+- `0x63 ht` for a nullable abstract reference type;
+- a two-byte abstract heap type;
+- `0x4F 0x00` (final, no supertype);
+- a one-member `0x4E` recursion group;
+- an explicit empty `else`;
+- `memarg` bit 6 with memory 0;
+- the order of hint entries in the input, since `Metadata.code` hints are sorted by
+  ordinal;
+- `byModuleAndDesc n` versus `byModule n` for `n ≥ 2` on the writer side.
+
+The corpus's `padded_*` cases exercise the first class: they reach a writer fixpoint
+without any flag. The `Norm.*` functions make the type-name and import-group cases
+precise.
+
+## Decoder API (for the decompiler, #7753)
+
+All names are in `Silmaril.Wasm.Wax.Full.Binary.Decode`.
+
+- **Whole modules.** `decodeModule : ByteArray → Except Error Decoded` returns:
+  - `output : Target.Output`: the payload with hint-free bodies, the metadata (names,
+    `target_features`, hints by ordinal, priorities), and the encoding (import groups);
+  - `layout`, `extras`, `outside` and `normalized`, as above.
+- **Errors.** `Error` is `{ offset, kind : ErrorKind }`, always a malformedness and
+  never a validation failure. `delegate` and `outsideTarget "rethrow"` mark
+  well-formed input that the target syntax cannot represent.
+- **Pieces.** `exprOf` and `instrsOf` decode one instruction sequence, with an optional
+  hint table and origin. `run` applies any reader to a whole payload. `splitModule`
+  frames a module into sections.
+- **Re-encoding.** `Decoded.reencode` writes a decoded module back, with its extras;
+  `byteIdentical` and `writerFixpoint` are the two checks above.
+
+The decompiler (#7753) decodes through the certified Core input stage (#7689), so it
+handles only `Wasm.Module`s. For inputs outside that subset (threads, stack switching,
+descriptors, wide arithmetic, legacy EH, custom page sizes, hints), `decodeModule`
+provides the full target model. `outside` and `normalized` say what a decompiled module
+cannot reproduce.
+
 ## Integration prerequisites
 
 1. **T1 (#7691) must merge first,** then #7704 (module shape) and #7724 (instruction
@@ -313,9 +488,8 @@ The payload layer is checked rather than proved, by the tests below.
    changes the `Output` record, `Decode.Module` follows.
 3. **Name section.** It is parsed by `Binary.Names.readNameData` (#7707), which is on
    `main`; this decoder only maps its result into `Target.Names`.
-4. **LEB128 readback proof.** `readU`/`readS` use the algorithm of
-   `Binary.Core.Decode.readU`/`readS`, whose soundness against the `UN`/`SN` grammar is
-   proved in `Binary/Core/Decode/Leb.lean`. The generic law that they read back the
-   writer's `uleb n`/`sleb i` belongs to the LEB proof lane and is not duplicated here.
-   With that law, the opcode-table theorems above extend to per-instruction readback
-   theorems.
+4. **LEB128 readback.** The laws that `readU` and `readS` read back the writer's
+   `uleb n` and `sleb i` are proved in `Proofs/…/Decode/Readback/Basic.lean`, for this
+   decoder's own readers. `readU` and `readS` use the algorithm of
+   `Binary.Core.Decode.readU`/`readS`, whose grammar soundness is proved separately in
+   `Binary/Core/Decode/Leb.lean`.

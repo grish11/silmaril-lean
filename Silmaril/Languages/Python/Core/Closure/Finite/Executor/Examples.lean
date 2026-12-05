@@ -719,8 +719,8 @@ example (fuel : Nat) (bases kwargs : Value) :
 private def retainedHooks (late : Class.Assignments callerLayout) : State :=
   let plan := { metaclassPlan "C" (some "type") none with
     assignments := [("x", .literal (.int 4))]
-    hooks := [⟨.prepare, prepareRef, some "kwargs", [("y", .namespaceName "x")]⟩,
-      ⟨.allocate, ⟨1, ⟨5, 0, 0⟩⟩, some "kwargs", late⟩] }
+    hooks := [⟨.prepare, prepareRef, some "kwargs", [("y", .namespaceName "x")], ["name", "bases"]⟩,
+      ⟨.allocate, ⟨1, ⟨5, 0, 0⟩⟩, some "kwargs", late, []⟩] }
   .running ⟨heap, frame⟩ (.defineClass output plan (.storeGlobal "C" (.read output) (.ret (.read output)))) []
 
 example (fuel : Nat) (late : Class.Assignments callerLayout) :
@@ -754,7 +754,7 @@ private def directNewGlobals : Closure.Executor.GlobalLookup
 
 private def directNewStart (receiver : String) : State :=
   let plan := { metaclassPlan "M" (some "type") none with
-    hooks := [⟨.allocate, prepareRef, none, []⟩, ⟨.initialize, prepareRef, none, []⟩] }
+    hooks := [⟨.allocate, prepareRef, none, [], []⟩, ⟨.initialize, prepareRef, none, [], []⟩] }
   let key (s : String) : Core.Module.Dictionary.Atom := .text (Core.Text.ofString s)
   let input := preparation.allocate heap (.dictionaryData
     [(key "__module__", key "from_input"), (key "a", .int 7)])
@@ -824,6 +824,70 @@ example (fuel : Nat) (assignments : List (String × Class.Prepared.Read)) :
     | some entries => reached.next == heap.next + 2 && lookup entries (key "b") == some (.atom (.int 7)) &&
         lookup entries (key "__static_attributes__") == none
     | none => false
+  | _ => false
+
+private def classPrepareRows : CodeRows := (∅ : CodeRows).insert prepareRef.key
+  ⟨prepareLayout, {
+    parameters := ⟨[.local ⟨0, by decide⟩, .local ⟨1, by decide⟩, .local ⟨2, by decide⟩], by decide⟩
+    body := prepareBody }⟩
+
+private def classPrepareMeta : State :=
+  let plan := { metaclassPlan "M" (some "type") none with
+    hooks := [⟨.prepare, prepareRef, some "kwargs", [], ["name", "bases"]⟩] }
+  .running ⟨heap, frame⟩ (.defineClass output plan (.storeGlobal "M" (.read output) (.ret (.literal .none)))) []
+
+private def classPrepareHeader (keyword : String) : Closure.Executor.ClassPrepare.Header callerLayout :=
+  ⟨"C", [(keyword, .atom (.int 5)), ("metaclass", .name (.global "M"))]⟩
+
+#guard match runPrefixWith classPrepareRows typeGlobals .stock 12 classPrepareMeta with
+  | (_, .finished before (.ok .none)) =>
+    match runClassPrepare classPrepareRows typeGlobals .stock frame (classPrepareHeader "x") 24 before with
+    | (.enter (.function function) :: _, .reached after invocation object) =>
+      function.code == prepareRef && invocation.binding.selected.identity.address == heap.next &&
+        after.next == before.next + 2 &&
+        after.dictionaryEntries? object == some [(Class.Prepared.key "a", .int 1)]
+    | _ => false
+  | _ => false
+
+#guard match runPrefixWith classPrepareRows typeGlobals .stock 12 classPrepareMeta with
+  | (_, .finished before (.ok .none)) =>
+    match runClassPrepare classPrepareRows typeGlobals .stock frame (classPrepareHeader "name") 24 before with
+    | ([], .failed after (.defined error)) =>
+      after.next == before.next && error == Class.typeError "M.__prepare__() got multiple values for argument 'name'"
+    | _ => false
+  | _ => false
+
+private def classNewRef : CodeRef := ⟨3, ⟨4, 0, 0⟩⟩
+
+private def classNewRows : CodeRows := (∅ : CodeRows).insert classNewRef.key
+  ⟨⟨4, 0, 0⟩, {
+    parameters := ⟨[.local 0, .local 1, .local 2, .local 3], by decide⟩
+    body := .ret (.literal (.int 7)) }⟩
+
+private def classNewMeta : State :=
+  let plan := { metaclassPlan "M" (some "type") none with
+    hooks := [⟨.allocate, classNewRef, none, [], ["cls", "name", "bases", "space"]⟩] }
+  let before := preparation.allocate heap (.dictionaryData [])
+  .running ⟨before, frame⟩ (.defineClass output plan (.ret (.read output))) []
+
+#guard match runPrefixWith classNewRows typeGlobals .stock 12 classNewMeta with
+  | (_, .finished before (.ok (.linkedClass cls))) =>
+    match runClassNew classNewRows typeGlobals frame ⟨"C", cls, ⟨heap.next⟩, []⟩ 24 before with
+    | (.enter (.function fn) :: _, .returned after (.int 7) .foreignScalar) =>
+      fn.code == classNewRef && after.next == before.next
+    | _ => false
+  | _ => false
+
+-- A stale wrapper snapshot must not call code, even if its row remains linked.
+#guard match runPrefixWith classNewRows typeGlobals .stock 12 classNewMeta with
+  | (_, .finished before (.ok (.linkedClass cls))) =>
+    let updated := { cls with attributes := [("__new__", .int 7)] }
+    if within : cls.identity.address < before.next then
+      let shadowed := before.bind cls.identity (.linkedClass updated) within
+      match runClassNew classNewRows typeGlobals frame ⟨"C", cls, ⟨heap.next⟩, []⟩ 24 shadowed with
+      | ([], .failed after .unsupportedClass) => after.next == shadowed.next
+      | _ => false
+    else false
   | _ => false
 
 end Silmaril.Languages.Python.Core.Closure.Finite.Executor
