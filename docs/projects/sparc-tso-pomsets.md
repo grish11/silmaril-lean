@@ -8,8 +8,9 @@ and which reusable APIs each part adds. Statements follow the v4 TeX source.
 Import `Silmaril.Semantics.Pomset.Thms` for the pomset API,
 `Silmaril.Semantics.SparcTso.Axioms.Thms` for the axiomatic account and
 `Silmaril.Semantics.SparcTso.ProgramOrder.Thms` for the language and its
-program-order denotation, and `Silmaril.Semantics.SparcTso.Buffered.Thms` for
-the buffered TSO denotation.
+program-order denotation, `Silmaril.Semantics.SparcTso.Buffered.Thms` for
+the buffered TSO denotation, and `Silmaril.Semantics.SparcTso.Unbuffer.Thms`
+for `U`.
 [Pomset definitions][pomset-defs] · [Pomset laws][pomset-thms] ·
 [Axioms][axioms-defs] · [Checked example][axioms-thms] ·
 [Buffered denotation][buffered-defs] · [Buffered laws][buffered-thms]
@@ -85,7 +86,8 @@ Status: **done** (checked, no `sorry`) or **open**.
 | 20 | TSO executions `Exec(P)`, `Exec(p)`; IRIW, Dekker, Peterson | 15, 18 | — | open |
 | 21 | §3.5 fences as a command | 15 | — | open |
 | 22 | §3.6 infinite executions, phased executions, termination axiom | 20 | — | open |
-| 23 | Lemma 4.1 well-balancedness; `U`; `U(P_TSO p) = P_PO p` | 13, 15 | — | open |
+| 23 | `U`; `U(P_TSO p) = P_PO p` up to `Iso`, finite and infinite | 13, 15 | `unbuffer`, `Cmd.unbuffer_pt`, `Cmd.exists_ptso_unbuffer`, `Cmd.unbuffer_ptso_iff`, `Cmd.finite_of_finite_unbuffer` | done |
+| 23a | Lemma 4.1 `ω` (well-balancedness) | 15 | `Balancing`, `WellBalanced`; printed form refuted for infinite `P` by `Lemma41.exists_ptso_not_wellBalanced` | open (finite `P`) |
 | 24 | Lemmas 4.2, 4.3 and Theorem 4.4 soundness of `T` | 8, 19, 23 | — | open |
 | 25 | `s(P,L)`, Lemmas 4.5–4.7 and Theorem 4.8 completeness of `T` | 8, 19, 23 | — | open |
 
@@ -117,6 +119,28 @@ Published ahead of the proofs so that parallel work can target it.
   `Silmaril.X86.MemoryModel.Tso.Defs`. Buffer writes correspond to `Step.store`,
   global writes to `Flush`, reads to `Step.load`, and `split` to a thread's
   `Flushes`.
+
+## `U` and Lemma 4.1 (§4.1)
+
+Import `Silmaril.Semantics.SparcTso.Unbuffer.Thms`.
+
+* `unbuffer P` is `U(P)`: the induced sub-pomset on the events that are not global
+  writes, relabelled by `x̄ := v ↦ x := v`. The paper's identification of the events
+  of `P` with those of `U(P)` is this subtype inclusion.
+* `U(P_TSO(p)) = P_PO(p)` holds up to `Iso` for finite and infinite pomsets, with
+  no `δ`-identification. Fork/join flushes become `∅;(P₁ ∥ P₂) ≅ P₁ ∥ P₂`. For
+  `⊆`, a `P_T` pomset with finite `U(P)` is itself finite, so `U` commutes with the
+  truncating `;` and with `I^ω`. For `⊇`, every phrase flushes its whole buffer
+  right after it runs.
+* `Balancing P` is Lemma 4.1's `ω`: an `Iso` from `P↾A_b`, relabelled, to `P↾A_w`,
+  with `b <_P ω(b)`. **Correction:** as printed, Lemma 4.1 claims an `ω` for every
+  `P ∈ P_TSO(p)`. `I^ω_L` returns `[]` whatever is still buffered, so
+  `x := v; while true do skip` has a `P_TSO` pomset with a buffer write and no
+  global write (`Lemma41.exists_ptso_not_wellBalanced`). The proposed restatement,
+  which is still open, is Lemma 4.1 for *finite* `P ∈ P_TSO(p)`. The soundness and
+  completeness theorems use only finite pomsets. Fences (§3.5) are not `Cmd`
+  constructors yet. `fencePt` flushes the whole buffer, as fork does, so it adds
+  no new pairing case.
 
 ## Bridges to existing models
 
