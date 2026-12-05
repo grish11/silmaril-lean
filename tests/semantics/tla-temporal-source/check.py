@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Check parsed flexible quantification, LiveHourClock and pinned cache theorems."""
+"""Check parsed flexible quantification, action composition, guarantees, LiveHourClock and pinned cache theorems."""
 
+import argparse
 import os
 from pathlib import Path
 import runpy
@@ -14,9 +15,108 @@ REVISION = "bc1b506bdcad80bb518bf3776a9161c34ff0fc4c"
 LIVENESS = "test-model/examples/SpecifyingSystems/Liveness/"
 TLCE = "src/tla2sany/StandardModules/TLCExt.tla"
 TLCE_SHA256 = "6c3e7e54cf1b8a4d2d1c7a5fd088f06452edce68ec28d8be99392cc0037a5399"
+COMPOSITION = HERE / "composition"
+# Pinned SANY levels for every definition of the composition fixture: `\cdot`
+# has level 2 whatever its operands, ENABLED lowers it to 1 and `[]` raises it to 3.
+COMPOSITION_LEVELS = {
+    "Set": 2, "Copy": 2, "Chain": 2, "Unicode": 2, "Left": 2, "Right": 2, "Mismatch": 2,
+    "Unframed": 2, "Constant": 2, "CanChain": 1, "Spec": 3,
+}
+# Each control is a semantic error of the pinned SANY and a level rejection in Lean.
+EXCEEDS = "The level of argument 1 exceeds the maximum level allowed by the operator."
+COMPOSITION_REJECTED = {
+    "CompositionTemporal": EXCEEDS,
+    "CompositionPrimed": EXCEEDS,
+    "CompositionUnchanged": EXCEEDS,
+    "CompositionBox": "[] followed by action not of form [A]_v.",
+}
+# SANY accepts INSTANCE replay of `\cdot`; the Lean level checker rejects it.
+COMPOSITION_REPLAY = {"Replayed": 2}
+# Pinned TLC has no default action composition. Its experimental
+# `tlc2.tool.impl.Tool.cdot` path is incomplete under substitution and unused here.
+TLC_COMPOSITION = "The current version of TLC does not support action composition."
+GUARANTEES = HERE / "guarantees"
+# Pinned SANY levels: `-+->` has level 3 whatever its operands, like `~>`.
+GUARANTEE_LEVELS = {
+    "Env": 3, "Sys": 3, "Contract": 3, "Unicode": 3, "Initial": 3, "LeadsTo": 3,
+    "Implication": 3, "Vacuous": 3, "Valid": 3, "Nested": 3,
+}
+GUARANTEE_ACTION = "Action used where only temporal formula or state predicate allowed."
+GUARANTEE_REJECTED = {"GuaranteeAction": GUARANTEE_ACTION, "GuaranteeActionRight": GUARANTEE_ACTION}
+# SANY accepts INSTANCE replay of `-+->`; the Lean level checker rejects it.
+GUARANTEE_REPLAY = {"Replayed": 3}
+# Pinned TLC has no `-+->` case in its liveness translation; the span is the whole guarantee.
+TLC_GUARANTEE = ("TLC cannot handle the temporal formula line 6, col 13 to line 6, col 42 "
+                 "of module TlcGuarantee")
+
+
+def check_composition_sany(classes, work):
+    """Compare the composition fixture and controls with the pinned semantic frontend."""
+    oracles = [HERE / "SanyComposition.java", HERE.parent / "tla-parser" / "SanySyntax.java"]
+    subprocess.run(["javac", "-cp", classes, "-d", str(work), *map(str, oracles)], check=True)
+    java = ["java", "-cp", os.pathsep.join([str(work), classes])]
+
+    def run(*args):
+        subprocess.run([*java, *args], cwd=COMPOSITION, check=True)
+
+    run("SanySyntax", "ActionComposition.tla", "accept")
+    levels = [str(item) for pair in COMPOSITION_LEVELS.items() for item in pair]
+    run("SanyComposition", "accept", "ActionComposition.tla", *levels)
+    for module, message in COMPOSITION_REJECTED.items():
+        run("SanyComposition", "reject", f"{module}.tla", message)
+    replay = [str(item) for pair in COMPOSITION_REPLAY.items() for item in pair]
+    run("SanyComposition", "accept", "CompositionHost.tla", *replay)
+    print("Pinned SANY verdicts passed for the action composition fixture", flush=True)
+
+
+def check_guarantees_sany(classes, work):
+    """Compare the guarantee fixture and controls with the pinned semantic frontend."""
+    java = ["java", "-cp", os.pathsep.join([str(work), classes])]
+
+    def run(*args):
+        subprocess.run([*java, *args], cwd=GUARANTEES, check=True)
+
+    run("SanySyntax", "Guarantees.tla", "accept")
+    levels = [str(item) for pair in GUARANTEE_LEVELS.items() for item in pair]
+    run("SanyComposition", "accept", "Guarantees.tla", *levels)
+    for module, message in GUARANTEE_REJECTED.items():
+        run("SanyComposition", "reject", f"{module}.tla", message)
+    replay = [str(item) for pair in GUARANTEE_REPLAY.items() for item in pair]
+    run("SanyComposition", "accept", "GuaranteeHost.tla", *replay)
+    print("Pinned SANY verdicts passed for the guarantee fixture", flush=True)
+
+
+def check_guarantees_tlc(classes, work):
+    """Run the pinned TLC with a `-+->` property."""
+    lib = Path(classes).parent / "lib"
+    path = os.pathsep.join([classes, *sorted(str(jar) for jar in lib.rglob("*.jar"))])
+    result = subprocess.run(
+        ["java", "-cp", path, "tlc2.TLC", "-workers", "1", "-metadir", str(work / "guarantee-states"),
+         "-config", "TlcGuarantee.cfg", "TlcGuarantee.tla"],
+        cwd=GUARANTEES / "tlc", capture_output=True, text=True)
+    if result.returncode == 0 or TLC_GUARANTEE not in result.stdout:
+        raise RuntimeError(f"unexpected TLC verdict for TlcGuarantee:\n{result.stdout}{result.stderr}")
+    print("Pinned TLC rejects a guarantee property", flush=True)
+
+
+def check_composition_tlc(classes, work):
+    """Run the pinned TLC on a composed next-state relation."""
+    lib = Path(classes).parent / "lib"
+    path = os.pathsep.join([classes, *sorted(str(jar) for jar in lib.rglob("*.jar"))])
+    result = subprocess.run(
+        ["java", "-cp", path, "tlc2.TLC", "-workers", "1", "-metadir", str(work / "states"),
+         "-config", "TlcComposition.cfg", "TlcComposition.tla"],
+        cwd=COMPOSITION / "tlc", capture_output=True, text=True)
+    if result.returncode == 0 or TLC_COMPOSITION not in result.stdout:
+        raise RuntimeError(f"unexpected TLC verdict for TlcComposition:\n{result.stdout}{result.stderr}")
+    print("Pinned TLC rejects action composition by default", flush=True)
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--sany", action="store_true", help="also run the pinned SANY composition and guarantee checks")
+    parser.add_argument("--tlc", action="store_true", help="also run the pinned TLC composition and guarantee probes")
+    args = parser.parse_args()
     lake = os.environ.get("LAKE", "lake")
     staging = runpy.run_path(str(HERE.parent / "tla-parser" / "check.py"))
     clock = runpy.run_path(str(HERE.parent / "tla-source-acceptance" / "check.py"))
@@ -50,12 +150,13 @@ def main():
         cwd=ROOT,
         check=True,
     )
-    subprocess.run(
-        [lake, "env", "lean", "-DautoImplicit=false", "-DwarningAsError=true",
-         str(HERE / "Flexible.lean")],
-        cwd=ROOT,
-        check=True,
-    )
+    for fixture in ("Flexible", "ActionComposition", "Guarantees"):
+        subprocess.run(
+            [lake, "env", "lean", "-DautoImplicit=false", "-DwarningAsError=true",
+             str(HERE / f"{fixture}.lean")],
+            cwd=ROOT,
+            check=True,
+        )
     with tempfile.TemporaryDirectory(prefix="silmaril-tla-temporal-") as temporary:
         for path, digest in files.items():
             staging["download"](
@@ -90,6 +191,14 @@ def main():
                 env={**os.environ, "LEAN_PATH": lean_path, "SILMARIL_TLA_MEMORY_FIXTURES": temporary},
                 check=True,
             )
+        if args.sany or args.tlc:
+            classes = staging["build_sany"](Path(temporary))
+            if args.sany:
+                check_composition_sany(classes, Path(temporary))
+                check_guarantees_sany(classes, Path(temporary))
+            if args.tlc:
+                check_composition_tlc(classes, Path(temporary))
+                check_guarantees_tlc(classes, Path(temporary))
 
 
 if __name__ == "__main__":

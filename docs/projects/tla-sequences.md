@@ -219,7 +219,7 @@ equations above and the state split from `x = <<1, 2>>`.
 | `n > Len(s)` with `m ≤ n`, e.g. `SubSeq(S, 3, 4)` | Length 2. `s[4]` is unspecified. | Position 1 is `30` and position 2 is `numeric .apply [S, 4]`. | Error: the third argument must be in the domain of the first. |
 | Non-sequence operand of `\o`, e.g. `S \o TRUE` | `Len(TRUE)` is an unspecified choice, so the result is unspecified. | Goes through the body's own `DOMAIN`, choice, `+`, `..` and constructor policies. With policies whose results are not integers or sets, it is `collection (.function (numeric .interval [1, numeric .add [3, noWitness]]))`. | Error: `t \o s` when s is not a sequence. |
 | Non-integer `m` or `n` | Unspecified arithmetic. | The fixed numeric policy, through `eval_subSeqTerm`'s integer premises. Not separately tested. | Error per the pinned override: the argument should be a natural number. Not tested. |
-| Strings | `"ab" \o "c"` is a character sequence. | Not covered: the `STRING`/character model is separate work. | TLC concatenates and slices its string values. Not tested. |
+| Strings | `"ab" \o "c"` is a character sequence. | Not in this profile. The opt-in [`StringSequences` profile](tla-strings.md#sequence-operators-on-strings) adds `STRING` to it and proves `Len`, `\o` and `SubSeq` on string literals. | TLC concatenates and slices its string values. It rejects mixed string and tuple operands, and its `Len` counts UTF-16 code units. [Compared](tla-strings.md#sequence-operators-on-strings) |
 
 The out-of-domain results are statements about the fixed tagged policies,
 not about any particular value the reference assigns. The TLC rejections are
@@ -364,8 +364,8 @@ rejects both empty-operand definitions.
 The compositions are proved per fixture. There is no general theorem about
 the lowering function. `SelectSeq` stays withheld inside lowered expressions:
 its pinned body is a recursive function definition. A checked endpoint call
-composes it with this profile, as described in the next section. Strings,
-richer INSTANCE forms and closed-form `Append` values on non-sequence
+composes it with this profile, as described in the next section. Strings
+in this profile, richer INSTANCE forms and closed-form `Append` values on non-sequence
 operands are not covered.
 [Lean equations and audit](../../Silmaril/Logic/Temporal/TLA/DataElab/Sequences/Slices/MixedTests.lean) ·
 [Pins and oracle](../../scripts/tla-sequence-slices/check.py)

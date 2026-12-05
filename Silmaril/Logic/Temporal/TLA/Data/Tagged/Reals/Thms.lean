@@ -30,6 +30,11 @@ theorem asReal_eq_some {x : Value.{u}} {r : ℝ} : x.asReal = some r ↔ real r 
 @[simp] theorem asReal_integer (n : ℤ) : (integer.{u} n).asReal = some (n : ℝ) :=
   RealProofs.decode_real_integer n
 
+/-- A real is a tagged integer or carries the real tag, never another kind. -/
+theorem real_ne_tagged (r : ℝ) {k : Kind} (hk : k ≠ .integer) (hk' : k ≠ .real) (a : ZFSet.{u}) :
+    real.{u} r ≠ tagged k a :=
+  RealProofs.real_ne_tagged hk hk' a
+
 theorem real_ne_boolean (r : ℝ) (b : Bool) : real.{u} r ≠ boolean b :=
   RealProofs.real_ne_tagged (by decide) (by decide) _
 
@@ -295,6 +300,104 @@ theorem SetData.mem_reals {x : Value.{u}} : reals.mem x ↔ ∃ r : ℝ, Value.r
 /-- `Int ⊆ Real`, as in §18.4. -/
 theorem SetData.integer_mem_reals (n : ℤ) : reals.mem (Value.integer.{u} n) :=
   mem_reals.mpr ⟨n, Value.real_intCast n⟩
+
+/-! ### Intervals with real bounds
+
+Fig. 18.6 defines `a .. b` as `{i ∈ Int : (a ≤ i) ∧ (i ≤ b)}`. On real bounds
+this is a set of integers: the integers from `⌈a⌉` to `⌊b⌋`, and no
+non-integral real. -/
+
+namespace SetData
+
+/-- The comprehension: the members of `a .. b` are the integers `n` with
+`a ≤ n ≤ b` in `ℝ`. -/
+theorem mem_realRange {a b : ℝ} {v : Value.{u}} :
+    (realRange a b).mem v ↔ ∃ n : ℤ, Value.integer n = v ∧ a ≤ n ∧ (n : ℝ) ≤ b :=
+  RealProofs.mem_realRange
+
+@[simp] theorem integer_mem_realRange (a b : ℝ) (n : ℤ) :
+    (realRange a b).mem (Value.integer.{u} n) ↔ a ≤ n ∧ (n : ℝ) ≤ b := by
+  simp [mem_realRange, Value.integer_injective.eq_iff]
+
+/-- Only integers are members: a non-integral real never is. -/
+theorem real_not_mem_realRange {r : ℝ} (hr : ∀ n : ℤ, (n : ℝ) ≠ r) (a b : ℝ) :
+    ¬ (realRange a b).mem (Value.real.{u} r) := fun h =>
+  let ⟨n, hn, _⟩ := mem_realRange.mp h
+  hr n (Value.real_eq_integer_iff.mp hn.symm).symm
+
+/-- Floor and ceiling description: `a .. b` is the integer interval `⌈a⌉ .. ⌊b⌋`. -/
+theorem realRange_eq_intRange (a b : ℝ) : realRange.{u} a b = intRange ⌈a⌉ ⌊b⌋ :=
+  RealProofs.realRange_eq_intRange a b
+
+/-- Integer bounds give the integer interval. -/
+@[simp] theorem realRange_intCast (lo hi : ℤ) : realRange.{u} lo hi = intRange lo hi := by
+  rw [realRange_eq_intRange, Int.ceil_intCast, Int.floor_intCast]
+
+/-- The range is empty exactly when no integer lies between the bounds, which
+can happen with `a ≤ b`, as in `0.25 .. 0.75`. -/
+theorem realRange_eq_empty_iff (a b : ℝ) :
+    realRange.{u} a b = empty ↔ ⌊b⌋ < ⌈a⌉ :=
+  RealProofs.realRange_eq_empty_iff a b
+
+end SetData
+
+namespace Value
+
+variable (policy : Unspecified.{u})
+
+@[simp] theorem realInterval_real (a b : ℝ) :
+    realInterval policy (real a) (real b) = set (SetData.realRange a b) := by
+  simp [realInterval]
+
+/-- Mixed bounds: the integer bound is the real `n`. -/
+theorem realInterval_real_integer (a : ℝ) (n : ℤ) :
+    realInterval policy (real a) (integer n) = set (SetData.intRange ⌈a⌉ n) := by
+  rw [← real_intCast n, realInterval_real, SetData.realRange_eq_intRange, Int.floor_intCast]
+
+theorem realInterval_integer_real (n : ℤ) (b : ℝ) :
+    realInterval policy (integer n) (real b) = set (SetData.intRange n ⌊b⌋) := by
+  rw [← real_intCast n, realInterval_real, SetData.realRange_eq_intRange, Int.ceil_intCast]
+
+/-- Fig. 18.6 read with the profile's own `\leq`: on real bounds `x` and `y`,
+the members are the integers `n` with `x \leq n` and `n \leq y`. -/
+theorem mem_realInterval_iff_realLe {x y : Value.{u}} {a b : ℝ} (hx : x.asReal = some a)
+    (hy : y.asReal = some b) (v : Value.{u}) :
+    v.mem (realInterval policy x y) ↔ ∃ n : ℤ, integer n = v ∧
+      (realLe policy x (integer n)).isTrue ∧ (realLe policy (integer n) y).isTrue :=
+  RealProofs.mem_realInterval_iff_realLe policy hx hy v
+
+/-- Integer coherence: unless both bounds are reals and one is non-integral,
+`realInterval` is the integer profile's `interval`, including its policy calls. -/
+theorem realInterval_eq_interval {x y : Value.{u}}
+    (h : ∀ a b, x.asReal = some a → y.asReal = some b → x.asInt.isSome ∧ y.asInt.isSome) :
+    realInterval policy x y = interval policy x y := RealProofs.realInterval_eq_interval policy h
+
+@[simp] theorem realInterval_integer (lo hi : ℤ) :
+    realInterval policy (integer lo) (integer hi) = set (SetData.intRange lo hi) := by
+  rw [realInterval_eq_interval policy (by simp), interval_integer]
+
+/-- Where the profiles differ: with a non-integral real bound the real profile
+gives the set of integers between the bounds, while the integer `interval`
+calls the policy. -/
+theorem realInterval_not_integral_left {r : ℝ} (hr : ∀ n : ℤ, (n : ℝ) ≠ r) (b : ℝ) :
+    realInterval policy (real r) (real b) = set (SetData.realRange r b) ∧
+      interval policy (real r) (real b) = policy .interval [real r, real b] := by
+  simp [interval, asInt_real_of_not_integral hr]
+
+theorem realInterval_not_integral_right (a : ℝ) {r : ℝ} (hr : ∀ n : ℤ, (n : ℝ) ≠ r) :
+    realInterval policy (real a) (real r) = set (SetData.realRange a r) ∧
+      interval policy (real a) (real r) = policy .interval [real a, real r] := by
+  cases h : (real.{u} a).asInt <;> simp [interval, h, asInt_real_of_not_integral hr]
+
+theorem realInterval_bad_left {x y : Value.{u}} (h : x.asReal = none) :
+    realInterval policy x y = policy .interval [x, y] := by
+  simp [realInterval, h]
+
+theorem realInterval_bad_right {x y : Value.{u}} (h : y.asReal = none) :
+    realInterval policy x y = policy .interval [x, y] := by
+  cases hx : x.asReal <;> simp [realInterval, hx, h]
+
+end Value
 
 namespace Decimal
 

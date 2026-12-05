@@ -130,4 +130,17 @@ theorem stringElemsForIn_iff (target : LoopTarget) (bytes : Array UInt8) (state 
       denoteForIn target body (.ok (.stringElems bytes) state) = out :=
   Proofs.Languages.Starlark.Lists.Iteration.stringElemsForIn_iff target bytes state body runs agrees out
 
+/-- Setup is a typed bounded read with an exact cursor or error and no edit. -/
+theorem acquiresSet_iff (state : State) (address : Address) (out : Outcome (Option Address × Cursor)) :
+    AcquiresSet state address out ↔ acquireForIn (.set address) state = out :=
+  Proofs.Languages.Starlark.Lists.Iteration.acquiresSet_iff state address out
+
+/-- Match the exact result or fault and complete reached state of a set loop
+when its operand has successfully evaluated. -/
+theorem setForRuns_iff (target : LoopTarget) (address : Address) (state : State)
+    (body : Meaning Flow) (runs : State → Outcome Flow → Prop)
+    (agrees : ∀ s result, runs s result ↔ body s = result) (out : Outcome Flow) :
+    SetForRuns runs target state address out ↔ denoteForIn target body (.ok (.set address) state) = out :=
+  Proofs.Languages.Starlark.Lists.Iteration.setForRuns_iff target address state body runs agrees out
+
 end Silmaril.Languages.Starlark.Lists.Iteration

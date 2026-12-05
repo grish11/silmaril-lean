@@ -118,6 +118,7 @@ inductive TryStep (scope : Scope) where
 
 inductive Instruction (scope : Scope) where
   | classBody (body : ModuleClass.Code)
+  | preparedClass (plan : Core.Closure.Executor.ClassStatement.Plan)
   | localImport (body : LocalImportBody)
   | scalar (action : ModuleEntry.Action scope)
   | augAssign (name : String) (operator : Core.Closure.IntegerAugment) (right : Argument) (trackTuple : Bool := false)
@@ -235,6 +236,7 @@ def lowerCallAssertion {scope : Scope}
   let test ← match plan.test with
     | .equal (.scalar .none_) => some (.equal (.literal .none))
     | .equal operand => (callValue? operand).map CallAssertion.Test.equal
+    | .classIs name => some (.classIs name)
     | .dictionaryEqual operand => (callArgument? operand).map CallAssertion.Test.dictionaryEqual
     | .andBoolean value => some (.andBoolean value)
   return ⟨call, test⟩
@@ -356,7 +358,8 @@ def linkHooks (tree : Source.ScopeTree) (first : Nat) : List ModuleClass.HookBod
       ⟨hook.frameLayout, { parameters := hook.formals, body := linked.code }⟩
     let block : Compile.Closure.Link.Block := ⟨hook.path, entry⟩
     let (tail, blocks) := linkHooks tree (first + 1 + linked.children.length) rest
-    (⟨hook.kind, ⟨first, hook.frameLayout⟩, hook.keywordCollector, hook.after, hook.keywordFormals⟩ :: tail,
+    (⟨hook.kind, ⟨first, hook.frameLayout⟩, hook.keywordCollector, hook.after, hook.keywordFormals,
+        hook.intSubclass, hook.metaclass⟩ :: tail,
       ((block.withFreeVars tree).withCellVars tree).withCodeNames tree :: (linked.children ++ blocks))
 
 def lowerInstructions {scope : Scope} (tree : Source.ScopeTree) (next : Nat) (actions : List (Functions.Action scope))
@@ -381,6 +384,9 @@ def lowerInstructions {scope : Scope} (tree : Source.ScopeTree) (next : Nat) (ac
   | .classBody body :: rest => do
     let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.classBody body :: instructions, blocks)
+  | .preparedClass plan :: rest => do
+    let (instructions, blocks) ← lowerInstructions tree next rest manifest
+    return (.preparedClass plan :: instructions, blocks)
   | .localImport statement :: rest => do
     let body ← lowerLocalImport manifest statement
     let (instructions, blocks) ← lowerInstructions tree next rest manifest
@@ -500,13 +506,13 @@ def lowerInstructions {scope : Scope} (tree : Source.ScopeTree) (next : Nat) (ac
     let some arguments := operands.mapM callArgument? | throw .callOperand
     let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.attributeCall (destination target) (lowerAttribute read) arguments :: instructions, blocks)
-  | .define name _ child parameters code keywordDefault :: rest => do
+  | .define name _ child parameters code keywordDefault collectPositionals :: rest => do
     let layout := frameLayout child.scope
     if captures : layout.captures = 0 then
       let nested := Compile.Closure.Link.linkBody (next + 1) tree (initializeKeywordDefault code keywordDefault)
       let (instructions, blocks) ← lowerInstructions tree (next + 1 + nested.children.length) rest manifest
       let root : Compile.Closure.Link.Block :=
-        ⟨child.scope.context.path, ⟨layout, { parameters, body := nested.code }⟩⟩
+        ⟨child.scope.context.path, ⟨layout, { parameters, body := nested.code, collectPositionals }⟩⟩
       let profiled := match keywordDefault with
         | none => ((root.withFreeVars tree).withCellVars tree).withCodeNames tree
         | some _ => root
@@ -579,7 +585,7 @@ inductive Completion where
 def tupleBinding (session : Session) : Option Core.Module.TupleDispatch.TypeBinding :=
   (session.globals "tuple").map fun
     | .none => .noneValue
-    | .localModule _ | .int _ | .bool _ | .float64 _ | .text _ | .bytes _ | .tuple _ | .functionTuple .. | .tupleObject _
+    | .localModule _ | .int _ | .bool _ | .float64 _ | .text _ | .bytes _ | .tuple _ | .functionTuple .. | .tupleObject _ | .collectedTuple _
     | .exceptionInstance _ | .dictionary _ | .dictionaryData _ | .namespaceDictionaryData _ | .linkedInstanceData .. | .stockObject _ => .nonCallable
     | .linkedInstance _ | .tupleIterator _ | .listIterator _ | .tupleIteratorData _ | .listIteratorData _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .flatListData .. | .nestedListData .. | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ => .nonCallable
     | .exceptionClass _ | .function _ | .linkedClass _ | .boundMethod _ | .stockObjectClass | .stockTypeClass | .assertEqualHelper | .assertIsHelper | .assertIsNotHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockBuiltin _ | .stockStrClass | .stockBoolClass | .stockListClass | .stockDictClass | .stockSetClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => .outsideProfile
@@ -797,6 +803,7 @@ def prepareCallAssertion (session : Session) (plan : CallAssertionPlan) : Invoca
   let rhs := Core.Closure.Executor.NameRead.slot (.local right)
   let tail := match plan.test with
     | .equal operand => Body.store (.local right) operand.lower (.ret (.scalarEquality lhs rhs))
+    | .classIs name => .ret (.classIs lhs (.global name))
     | .dictionaryEqual operand => operand.emit right scratch (.ret (.dictionaryEquality lhs rhs))
     | .andBoolean true => .ret (.read (.local left))
     | .andBoolean false => .ret (.literal (.bool false))
@@ -1154,12 +1161,33 @@ def advanceListDisplayCall {scope : Scope} (session : Session) (destination : Co
             | .exceptionClass _ | .function _ => .scalarProfile
             | _ => .raised .notCallable)
 
+def classStatementFailure : Core.Closure.Executor.ClassStatement.Stop → Completion
+  | .rejected _ failure => operandFailure failure
+  | .fault _ failure => .executorFault failure
+  | .fuel _ => .scalarProfile
+
+/-- The only destination write is the successful branch, after the hook's
+reached globals have been replayed. Failure never rolls back hook writes. -/
+def settleClassStatement {scope : Scope} (session : Session) (destination : String)
+    (rest : List (Instruction scope)) :
+    EStateM.Result Core.Closure.Executor.ClassStatement.Stop Heap Value → State scope
+  | .ok value heap =>
+    let reached := Core.Module.Functions.reachedSession session.globals heap session.lists session.classBuilder
+    .ready (reached.bindGlobal destination value) rest
+  | .error failure heap =>
+    let reached := Core.Module.Functions.reachedSession session.globals heap session.lists session.classBuilder
+    .finished reached (classStatementFailure failure)
+
 def advance {scope : Scope} (table : CodeTable) : State scope → List Event × State scope
   | .finished session completion => ([], .finished session completion)
   | .ready session [] => ([], .finished session .normal)
   | .ready session (instruction :: rest) =>
     match instruction with
     | .localImport body | .classBody body => ([], .calling (prepareNativeModuleBody session body) rest)
+    | .preparedClass plan =>
+      let (events, result) := Core.Closure.Executor.ClassStatement.run table session.globals session.classBuilder
+        plan Core.Closure.Executor.ClassStatement.hookFuel session.heap
+      (events, settleClassStatement session plan.destination rest result)
     | .scalar action => ([], match scalarStep session action with
       | .ok reached => .ready reached rest
       | .error error => .finished session error)

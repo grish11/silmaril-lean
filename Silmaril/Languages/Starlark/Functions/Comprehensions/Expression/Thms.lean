@@ -570,7 +570,7 @@ theorem generatorBind_failure (program : Program) (available : List DeclarationI
     (state ready entered stopped : State) (value item : Lists.Value) (guard : Option Lists.Address)
     (cursor tail : Lists.Iteration.Cursor) (error : Lists.Error)
     (evaluated : denote iterable state = .ok value ready)
-    (acquired : Lists.Iteration.acquireIterator value ready = .ok (guard, cursor) entered)
+    (acquired : Lists.Iteration.acquireForIn value ready = .ok (guard, cursor) entered)
     (advanced : cursor.advance = some (item, tail))
     (failed : denoteBody program available (pattern.code Body.assignExpr generatorItem 1)
       ((Lists.Iteration.enterIterator entered guard).write generatorItem item) = .error error stopped) :

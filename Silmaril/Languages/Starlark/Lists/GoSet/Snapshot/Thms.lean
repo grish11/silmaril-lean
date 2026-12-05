@@ -15,6 +15,10 @@ end Silmaril.Languages.Starlark.Lists.GoSet.Runtime
 
 namespace Silmaril.Languages.Starlark.Lists.GoSet.Snapshot
 
+theorem codesMembers_iff (fuel : Nat) (members : List Value) (out : Except Error (List ScalarKey)) :
+    CodesMembers fuel members out ↔ memberCodes fuel members = out :=
+  Proofs.Languages.Starlark.Lists.GoSet.Snapshot.codesMembers_iff fuel members out
+
 theorem contains_iff (heap : Heap) (address : Address) (key : Value) (out : Except Error Bool) :
     Contains heap address key out ↔ contains heap address key = out :=
   Proofs.Languages.Starlark.Lists.GoSet.Snapshot.contains_iff heap address key out

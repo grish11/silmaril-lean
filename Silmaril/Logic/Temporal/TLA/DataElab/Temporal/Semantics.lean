@@ -64,6 +64,8 @@ inductive Predicate (signature : ExternalSignature) (fragment : Fragment := .cor
   | unchanged (obs : Observation signature fragment)
   | bracket (kind : Surface.ActionBracket) (p : Predicate signature fragment) (obs : Observation signature fragment)
   | enabled (p : Predicate signature fragment)
+  /-- `p \cdot q`: one intermediate state of the selected space joins the steps. -/
+  | compose (p q : Predicate signature fragment)
 
 open Classical in
 mutual
@@ -94,6 +96,10 @@ noncomputable def Predicate.evalIn (I : Interpretation V signature fragment) (ρ
       | .square => A.bracket f s t
       | .angle => A.angle f s t)
   | .enabled p => B.ofProp (Action.enabled (fun source target => B.holds (p.evalIn I ρ witnesses read source target)) s)
+  | .compose p q =>
+    let A : Action S := fun source target => B.holds (p.evalIn I ρ witnesses read source target)
+    let C : Action S := fun source target => B.holds (q.evalIn I ρ witnesses read source target)
+    B.ofProp (A.compose C s t)
 termination_by structural p
 
 noncomputable def Predicate.evalListIn (I : Interpretation V signature fragment) (ρ : RigidEnv V)

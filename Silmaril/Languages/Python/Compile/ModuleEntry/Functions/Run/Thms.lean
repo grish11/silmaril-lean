@@ -11,6 +11,23 @@ import Silmaril.Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.Prefix
 public section
 namespace Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run
 
+/-- On failure the module gets exactly the hook's reached session, without
+any write from the class statement to the destination. -/
+theorem settleClassStatement_error {scope : Source.Scope} (session : Core.Module.Functions.Session)
+    (destination : String) (rest : List (Instruction scope))
+    (failure : Core.Closure.Executor.ClassStatement.Stop) (heap : Core.Closure.Heap) :
+    settleClassStatement session destination rest (.error failure heap) =
+      .finished (Core.Module.Functions.reachedSession session.globals heap session.lists session.classBuilder)
+        (classStatementFailure failure) := rfl
+
+/-- Publication uses the actual returned value after replaying reached writes. -/
+theorem settleClassStatement_success {scope : Source.Scope} (session : Core.Module.Functions.Session)
+    (destination : String) (rest : List (Instruction scope))
+    (value : Core.Closure.Value) (heap : Core.Closure.Heap) :
+    settleClassStatement session destination rest (.ok value heap) =
+      .ready ((Core.Module.Functions.reachedSession session.globals heap session.lists session.classBuilder).bindGlobal
+        destination value) rest := rfl
+
 /-- Missing target lookup faults in the first native step, before the
 RHS can enter a call or change the heap. -/
 theorem augAssign_missing_target (session : Core.Module.Functions.Session)

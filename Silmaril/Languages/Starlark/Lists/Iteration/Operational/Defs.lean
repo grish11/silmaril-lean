@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Languages.Starlark.Lists.Iteration.Defs
+public import Silmaril.Languages.Starlark.Lists.GoSet.Snapshot.Operational.Defs
 public import Silmaril.Languages.Starlark.Lists.Operational.Defs
 
 public section
@@ -89,6 +90,31 @@ inductive CursorRuns (body : State → Outcome Flow → Prop) (target : LoopTarg
       cursor.advance = some (value, rest) → BindsTarget s value target (.error error t) →
       CursorRuns body target cursor s (.error error t)
 
+/-- A successful setup supplies the original insertion sequence, with one
+mutable guard to install; setup itself leaves the entire state unchanged. -/
+inductive AcquiresSet (state : State) (address : Address) : Outcome (Option Address × Cursor) → Prop where
+  | readFault {error : Error} : GoSet.Runtime.Observes state.heap address (.error error) →
+      AcquiresSet state address (.error error state)
+  | invalid {members : List Value} {frozen : Bool} {error : Error} :
+      GoSet.Runtime.Observes state.heap address (.ok (members, frozen)) →
+      GoSet.Snapshot.CodesMembers GoSet.Runtime.inputLimit members (.error error) →
+      AcquiresSet state address (.error error state)
+  | ready {members : List Value} {frozen : Bool} {codes : List ScalarKey} :
+      GoSet.Runtime.Observes state.heap address (.ok (members, frozen)) →
+      GoSet.Snapshot.CodesMembers GoSet.Runtime.inputLimit members (.ok codes) →
+      AcquiresSet state address (.ok (if frozen then none else some address, .items members) state)
+
+/-- Rules after evaluating a set operand. Retirement restores the incoming
+stack without dropping any other reached effects, for any cursor exit. -/
+inductive SetForRuns (body : State → Outcome Flow → Prop) (target : LoopTarget)
+    (state : State) (address : Address) : Outcome Flow → Prop where
+  | setupFault {error : Error} : AcquiresSet state address (.error error state) →
+      SetForRuns body target state address (.error error state)
+  | iterate {guard : Option Address} {cursor : Cursor} {out : Outcome Flow} :
+      AcquiresSet state address (.ok (guard, cursor) state) →
+      CursorRuns body target cursor (enterIterator state guard) out →
+      SetForRuns body target state address (restoreIterators state.iterators out)
+
 /-- Suite and cursor judgments share one induction principle. -/
 inductive Work where
   | suite {depth : Nat} (code : Suite depth)
@@ -124,12 +150,12 @@ inductive Runs : State → Work → Outcome Flow → Prop where
   | forIn {depth : Nat} {s t : State} {target : LoopTarget} {iterable : Expr}
       {body : Suite (depth + 1)} {value : Outcome Value} {guard : Option Address}
       {cursor : Cursor} {out : Outcome Flow} :
-      Eval s iterable value → Outcome.resume value acquireIterator = .ok (guard, cursor) t →
+      Eval s iterable value → Outcome.resume value acquireForIn = .ok (guard, cursor) t →
       Runs (enterIterator t guard) (.cursor target body cursor) out →
       Runs s (.suite (.forIn target iterable body)) (restoreIterators t.iterators out)
   | forError {depth : Nat} {s t : State} {target : LoopTarget} {iterable : Expr}
       {body : Suite (depth + 1)} {value : Outcome Value} {error : Error} :
-      Eval s iterable value → Outcome.resume value acquireIterator = .error error t →
+      Eval s iterable value → Outcome.resume value acquireForIn = .error error t →
       Runs s (.suite (.forIn target iterable body)) (.error error t)
   | breakLoop {depth : Nat} {s : State} :
       Runs s (.suite (.breakLoop (depth := depth))) (.ok .breakLoop s)

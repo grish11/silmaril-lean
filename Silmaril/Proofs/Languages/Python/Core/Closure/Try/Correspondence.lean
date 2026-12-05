@@ -82,16 +82,14 @@ private theorem suite_project
     | error error reached => rfl
     | ok result reached => exact ih reached
 
-theorem run_project
+private theorem settle_project
     (eval : ∀ env input, mapReached project (left.eval env input) = right.eval (project env) input)
     (reads : ∀ env, left.readName env = right.readName (project env))
     (heaps : ∀ env, left.heap env = right.heap (project env))
     (write : ∀ env slot value, (left.write env slot value).map project = right.write (project env) slot value)
-    (env : first) (plan : Plan layout operand read) :
-    (run left env plan).map project = run right (project env) plan := by
-  unfold run
-  rw [← suite_project eval heaps write]
-  generalize runSuite left none env plan.body = protectedSuite
+    (protectedSuite : Outcome first) (plan : Plan layout operand read) :
+    (settle left plan protectedSuite).map project = settle right plan (protectedSuite.map project) := by
+  unfold settle
   obtain ⟨reached, result⟩ := protectedSuite
   cases result with
   | ok result =>
@@ -108,5 +106,41 @@ theorem run_project
         | none => rfl
         | some body => exact suite_project eval heaps write (some pending) reached body
     | _ => rfl
+
+theorem run_project
+    (eval : ∀ env input, mapReached project (left.eval env input) = right.eval (project env) input)
+    (reads : ∀ env, left.readName env = right.readName (project env))
+    (heaps : ∀ env, left.heap env = right.heap (project env))
+    (write : ∀ env slot value, (left.write env slot value).map project = right.write (project env) slot value)
+    (env : first) (plan : Plan layout operand read) :
+    (run left env plan).map project = run right (project env) plan := by
+  unfold run
+  rw [settle_project eval reads heaps write, suite_project eval heaps write]
+
+theorem afterCall_project
+    (eval : ∀ env input, mapReached project (left.eval env input) = right.eval (project env) input)
+    (reads : ∀ env, left.readName env = right.readName (project env))
+    (heaps : ∀ env, left.heap env = right.heap (project env))
+    (write : ∀ env slot value, (left.write env slot value).map project = right.write (project env) slot value)
+    (env : first) (plan : Plan layout operand read) (result : Except RuntimeError Value) :
+    (afterCall left env plan result).map project = afterCall right (project env) plan result := by
+  cases result with
+  | ok => exact run_project eval reads heaps write env plan
+  | error pending => exact settle_project eval reads heaps write ⟨env, .error (.defined pending)⟩ plan
+
+theorem afterStore_project
+    (eval : ∀ env input, mapReached project (left.eval env input) = right.eval (project env) input)
+    (reads : ∀ env, left.readName env = right.readName (project env))
+    (heaps : ∀ env, left.heap env = right.heap (project env))
+    (write : ∀ env slot value, (left.write env slot value).map project = right.write (project env) slot value)
+    (slot : Slot layout) (plan : Plan layout operand read) (result : EStateM.Result Failure first Value) :
+    (afterStore left slot plan result).map project = afterStore right slot plan (mapReached project result) := by
+  cases result with
+  | error failure reached => exact settle_project eval reads heaps write ⟨reached, .error failure⟩ plan
+  | ok value reached =>
+    simp only [afterStore, mapReached, ← write]
+    cases left.write reached slot value with
+    | ok bound => exact run_project eval reads heaps write bound plan
+    | error failure => exact settle_project eval reads heaps write ⟨reached, .error failure⟩ plan
 
 end Silmaril.Proofs.Languages.Python.Core.Closure.Try

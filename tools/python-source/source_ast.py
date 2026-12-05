@@ -222,12 +222,16 @@ def statement(node, *, module_body=False):
             path = [] if module is None else module.split(".")
             return constructor("importFrom", lean_list(map(quote, path)), str(level), lean_list(map(import_name, names)))
         case ast.FunctionDef(name=name, args=args, body=body, decorator_list=decorators, returns=returns):
+            if getattr(node, 'type_params', []):
+                raise UnsupportedSyntax(node)
             return constructor("functionDef", quote(name), parameters(args), suite(body),
                                lean_list(map(expression, decorators)), option(returns, expression))
         case ast.ClassDef(name=name, bases=bases, keywords=keywords, body=body, decorator_list=decorators):
+            if getattr(node, 'type_params', []):
+                raise UnsupportedSyntax(node)
             keywords = (pair(option(keyword.arg, quote), expression(keyword.value)) for keyword in keywords)
             return constructor("classDef", quote(name), lean_list(map(expression, bases)), suite(body),
-                               lean_list(map(expression, decorators)), lean_list(keywords))
+                               lean_list(map(expression, decorators)), lean_list(keywords), str(node.lineno))
     raise UnsupportedSyntax(node)
 
 
@@ -261,8 +265,6 @@ def located_class_body(module, name):
     if len(matches) != 1:
         raise ValueError(f"expected one module-level class {name!r}")
     node = matches[0]
-    if getattr(node, 'type_params', []):
-        raise UnsupportedSyntax(node)
     return f"{{ declaration := {statement(node)}, firstLine := {node.lineno} }}"
 
 

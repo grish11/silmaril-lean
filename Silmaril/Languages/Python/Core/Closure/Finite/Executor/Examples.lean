@@ -719,8 +719,8 @@ example (fuel : Nat) (bases kwargs : Value) :
 private def retainedHooks (late : Class.Assignments callerLayout) : State :=
   let plan := { metaclassPlan "C" (some "type") none with
     assignments := [("x", .literal (.int 4))]
-    hooks := [⟨.prepare, prepareRef, some "kwargs", [("y", .namespaceName "x")], ["name", "bases"]⟩,
-      ⟨.allocate, ⟨1, ⟨5, 0, 0⟩⟩, some "kwargs", late, []⟩] }
+    hooks := [⟨.prepare, prepareRef, some "kwargs", [("y", .namespaceName "x")], ["name", "bases"], false, true⟩,
+      ⟨.allocate, ⟨1, ⟨5, 0, 0⟩⟩, some "kwargs", late, [], false, true⟩] }
   .running ⟨heap, frame⟩ (.defineClass output plan (.storeGlobal "C" (.read output) (.ret (.read output)))) []
 
 example (fuel : Nat) (late : Class.Assignments callerLayout) :
@@ -754,7 +754,7 @@ private def directNewGlobals : Closure.Executor.GlobalLookup
 
 private def directNewStart (receiver : String) : State :=
   let plan := { metaclassPlan "M" (some "type") none with
-    hooks := [⟨.allocate, prepareRef, none, [], []⟩, ⟨.initialize, prepareRef, none, [], []⟩] }
+    hooks := [⟨.allocate, prepareRef, none, [], [], false, true⟩, ⟨.initialize, prepareRef, none, [], [], false, true⟩] }
   let key (s : String) : Core.Module.Dictionary.Atom := .text (Core.Text.ofString s)
   let input := preparation.allocate heap (.dictionaryData
     [(key "__module__", key "from_input"), (key "a", .int 7)])
@@ -833,7 +833,7 @@ private def classPrepareRows : CodeRows := (∅ : CodeRows).insert prepareRef.ke
 
 private def classPrepareMeta : State :=
   let plan := { metaclassPlan "M" (some "type") none with
-    hooks := [⟨.prepare, prepareRef, some "kwargs", [], ["name", "bases"]⟩] }
+    hooks := [⟨.prepare, prepareRef, some "kwargs", [], ["name", "bases"], false, true⟩] }
   .running ⟨heap, frame⟩ (.defineClass output plan (.storeGlobal "M" (.read output) (.ret (.literal .none)))) []
 
 private def classPrepareHeader (keyword : String) : Closure.Executor.ClassPrepare.Header callerLayout :=
@@ -866,7 +866,7 @@ private def classNewRows : CodeRows := (∅ : CodeRows).insert classNewRef.key
 
 private def classNewMeta : State :=
   let plan := { metaclassPlan "M" (some "type") none with
-    hooks := [⟨.allocate, classNewRef, none, [], ["cls", "name", "bases", "space"]⟩] }
+    hooks := [⟨.allocate, classNewRef, none, [], ["cls", "name", "bases", "space"], false, true⟩] }
   let before := preparation.allocate heap (.dictionaryData [])
   .running ⟨before, frame⟩ (.defineClass output plan (.ret (.read output))) []
 
@@ -897,13 +897,14 @@ private def classInitRows : CodeRows := (∅ : CodeRows).insert classNewRef.key
 
 private def classInitStart : State :=
   let plan := { metaclassPlan "M" (some "type") none with
-    hooks := [⟨.initialize, classNewRef, none, [], []⟩] }
+    hooks := [⟨.initialize, classNewRef, none, [], [], false, true⟩] }
   let key := Class.Prepared.key
   let before := preparation.allocate heap (.dictionaryData [(key "__module__", key "fixture")])
   let call : Closure.Executor.ExplicitTypeNew callerLayout :=
     ⟨.global "type", .global "M", .global "name", .global "bases", .global "namespace"⟩
+  let body : Class.Prepared.Plan := ⟨"K", 17, []⟩
   .running ⟨before, frame⟩ (.defineClass output plan (.storeGlobal "M" (.read output)
-    (.ret (.explicitTypeNew call)))) []
+    (.store output (.preparedClassBody (.global "namespace") body) (.ret (.explicitTypeNew call))))) []
 
 #guard match runPrefixWith classInitRows directNewGlobals .stock 12 classInitStart with
   | (_, .finished before (.ok (.linkedClass allocated))) =>
@@ -919,5 +920,172 @@ private def classInitStart : State :=
       | _, _ => false
     | _ => false
   | _ => false
+
+private def ownedStoreStart (before : HeapTable) (allocated : LinkedClass) (field : String) : State :=
+  let receiver := Closure.Executor.Operand.literal (.linkedClass allocated)
+  .running ⟨before, frame⟩ (.mutate (.storeAttribute receiver field (.literal (.int 3)))
+    (.ret (.readReceiverAttribute receiver field))) []
+
+example (fuel : Nat) (before : HeapTable) (allocated : LinkedClass) (field : String) :
+    let source := ownedStoreStart before allocated field
+    let reached := runPrefixWith classInitRows directNewGlobals .stock fuel source
+    (reached.1, reached.2.project) = Closure.Executor.runPrefixWith classInitRows.project
+      directNewGlobals .stock fuel source.project :=
+  runPrefixWith_project classInitRows directNewGlobals .stock fuel (ownedStoreStart before allocated field)
+
+#guard match runPrefixWith classInitRows directNewGlobals .stock 16 classInitStart with
+  | (_, .finished before (.ok (.linkedClass allocated))) =>
+    match runPrefixWith classInitRows directNewGlobals .stock 16 (ownedStoreStart before allocated "c"),
+        runPrefixWith classInitRows directNewGlobals .stock 16 (ownedStoreStart before allocated "mro") with
+    | (_, .finished after (.ok (.int 3))), (_, .faulted rejected _ .unsupportedClass) =>
+      let object := ⟨heap.next⟩
+      after.next == before.next && rejected.next == before.next &&
+        after.project.namespaceDictionaryEntries? object == before.project.namespaceDictionaryEntries? object &&
+        (match Class.Heap.liveClassDefinition after.project allocated with
+         | some live => live.identity == allocated.identity && Class.ownedField live "c" == some (.int 3)
+         | none => false)
+    | _, _ => false
+  | _ => false
+
+private abbrev protectedLocalLayout : Layout := ⟨1, 0, 0⟩
+
+private def protectedLocalStart (base : Option (Closure.Executor.Operand protectedLocalLayout))
+    (catches : Bool) (expand := false) (heap := HeapTable.empty) : State :=
+  let before : Frame protectedLocalLayout := ⟨fun _ => some (.int 5), Fin.elim0, Fin.elim0⟩
+  let handlers := if catches then [⟨none, [.assert (.read (.local 0))]⟩] else []
+  .running ⟨heap, before⟩
+    (.tryClass 0 ⟨"Kid", base, [("x", .literal (.int 7))], expand⟩
+      ⟨[], handlers, []⟩ (.ret (.read (.local 0)))) []
+
+private def protectedLocalGlobals : Closure.Executor.GlobalLookup :=
+  fun name => if name == "__name__" then some (.text (Core.Text.ofString "local_class")) else none
+
+example (base : Option (Closure.Executor.Operand protectedLocalLayout)) (catches expand : Bool)
+    (heap : HeapTable) (fuel : Nat) :
+    let source := protectedLocalStart base catches expand heap
+    let reached := runPrefixWith ∅ protectedLocalGlobals .stock fuel source
+    (reached.1, reached.2.project) =
+      Silmaril.Languages.Python.Core.Closure.Executor.runPrefixWith
+        ((∅ : CodeRows).project) protectedLocalGlobals .stock fuel source.project :=
+  runPrefixWith_project (∅ : CodeRows) protectedLocalGlobals .stock fuel
+    (protectedLocalStart base catches expand heap)
+
+#guard match runPrefixWith ∅ protectedLocalGlobals .stock 8 (protectedLocalStart none true) with
+  | (_, .finished reached (.ok (.linkedClass value))) =>
+    reached.next == 1 && value.identity.address == 0 && Class.ownedField value "x" == some (.int 7)
+  | _ => false
+
+#guard match runPrefixWith ∅ protectedLocalGlobals .stock 8 (protectedLocalStart (some (.readGlobal "missing")) true) with
+  | (_, .finished reached (.ok (.int 5))) => reached.next == 0
+  | _ => false
+
+#guard match runPrefixWith ∅ protectedLocalGlobals .stock 1 (protectedLocalStart (some (.readGlobal "missing")) false) with
+  | ([], .delivering reached [] (.error (.nameError "missing"))) => reached.next == 0
+  | _ => false
+
+#guard match runPrefixWith ∅ protectedLocalGlobals .stock 8
+    (protectedLocalStart (some (.literal (.stockBuiltin .int))) true) with
+  | ([.fault .unsupportedClass], .faulted reached [] .unsupportedClass) => reached.next == 0
+  | _ => false
+
+#guard match runPrefixWith ∅ protectedLocalGlobals .stock 8
+    (protectedLocalStart (some (.literal (.tuple []))) false true) with
+  | (_, .finished reached (.ok (.linkedClass value))) => reached.next == 1 && value.base.isNone
+  | _ => false
+
+#guard
+  let items : List Core.Module.TupleDispatch.Element := [.int 4, .int 5]
+  let (tuple, heap) := Dispatch.packPositionals HeapTable.empty (.flat items)
+  match runPrefixWith ∅ protectedLocalGlobals .stock 8
+      (protectedLocalStart (some (.literal tuple)) true true heap) with
+  | ([.fault .unsupportedClass], .faulted reached [] .unsupportedClass) =>
+    reached.next == heap.next && reached.project.flatTupleContents? tuple == some items
+  | _ => false
+
+private def collectorBase : LinkedClass :=
+  { identity := ⟨0⟩, name := "Base", moduleName := Core.Text.ofString "local_class", base := none,
+    attributes := [] }
+
+private def collectorCode : CodeRef := ⟨98, protectedLocalLayout⟩
+
+private def collectorRows : CodeRows :=
+  (∅ : CodeRows).insert collectorCode.key ⟨protectedLocalLayout, {
+    parameters := ⟨[.local 0], by decide⟩
+    body := .tryClass 0 ⟨"Kid", some (.read (.local 0)), [], true⟩
+      ⟨[], [⟨none, []⟩], []⟩ (.ret (.read (.local 0)))
+    collectPositionals := true }⟩
+
+private def collectorStart (arguments : List Value) (current : HeapTable) : State :=
+  let before : Frame protectedLocalLayout := ⟨fun _ => none, Fin.elim0, Fin.elim0⟩
+  .running ⟨current, before⟩ (.call (.local 0) (.closure collectorCode Fin.elim0)
+    (arguments.map Closure.Executor.Operand.literal) (.ret (.read (.local 0)))) []
+
+example (arguments : List Value) (current : HeapTable) :
+    (advanceWith collectorRows protectedLocalGlobals .stock (collectorStart arguments current)).map
+      Transition.project = Closure.Executor.advanceWith collectorRows.project protectedLocalGlobals
+        .stock (collectorStart arguments current).project :=
+  advanceWith_project collectorRows protectedLocalGlobals .stock _
+
+example (arguments : List Value) (current : HeapTable) (fuel : Nat) :
+    let start := collectorStart arguments current
+    let result := runPrefixWith collectorRows protectedLocalGlobals .stock fuel start
+    (result.1, result.2.project) = Closure.Executor.runPrefixWith collectorRows.project
+      protectedLocalGlobals .stock fuel start.project :=
+  runPrefixWith_project collectorRows protectedLocalGlobals .stock fuel _
+
+#guard
+  let base := collectorBase
+  let current := (HeapTable.empty.reserve 1).bind base.identity (.linkedClass base) (by decide)
+  match runPrefixWith collectorRows protectedLocalGlobals .stock 16
+    (collectorStart [.linkedClass base] current) with
+  | (_, .finished reached (.ok (.linkedClass child))) =>
+    reached.next == 3 && child.base == some base.identity &&
+    match reached.project.lookup ⟨1⟩ with
+    | some (some (.collectedTuple tuple)) =>
+      tuple.identity.address == 1 && tuple.first == .classRef (.linked base.identity) && tuple.rest.isEmpty
+    | _ => false
+  | _ => false
+
+#guard
+  match runPrefixWith collectorRows protectedLocalGlobals .stock 16
+    (collectorStart [.stockBuiltin .int, .stockBuiltin .float] HeapTable.empty) with
+  | ([.enter _, .fault .unsupportedClass], .faulted reached _ .unsupportedClass) =>
+    reached.next == 1 && match reached.project.lookup ⟨0⟩ with
+    | some (some (.collectedTuple tuple)) =>
+      tuple.first == .classRef .int && tuple.rest == [.classRef .float]
+    | _ => false
+  | _ => false
+
+#guard
+  match runPrefixWith collectorRows protectedLocalGlobals .stock 16
+    (collectorStart [.linkedClass collectorBase] HeapTable.empty) with
+  | ([.fault .unsupportedTupleElement], .faulted reached [] .unsupportedTupleElement) => reached.next == 0
+  | _ => false
+
+#guard
+  let base := collectorBase
+  let current := (HeapTable.empty.reserve 1).bind base.identity (.linkedClass base) (by decide)
+  let mismatched := { base with name := "other" }
+  match runPrefixWith collectorRows protectedLocalGlobals .stock 16
+    (collectorStart [.linkedClass mismatched] current) with
+  | ([.fault .unsupportedTupleElement], .faulted reached [] .unsupportedTupleElement) => reached.next == 1
+  | _ => false
+
+#guard
+  let copy : CopiedClassNamespace := ⟨Core.Text.ofString "Base", [], []⟩
+  let base := { collectorBase with copiedNamespace := some copy }
+  let current := (HeapTable.empty.reserve 1).bind base.identity (.linkedClass base) (by decide)
+  let items := Closure.Dispatch.Positionals.mixed (.classRef (.linked base.identity))
+    [.scalar (.bool false), .classRef (.linked base.identity)]
+  let (value, packed) := Dispatch.packPositionals current items
+  let live := { base with copiedNamespace := some { copy with ownedWrites := [("tag", .int 7)] } }
+  match packed.write base.identity (.linkedClass live), value with
+  | some reached, .collectedTuple tuple =>
+    match Closure.Dispatch.readCollectedTuple reached.project tuple with
+    | some [.linkedClass first, .bool false, .linkedClass last] =>
+      reached.next == 2 && first.identity == base.identity && last.identity == base.identity &&
+        Class.ownedField first "tag" == some (.int 7) && Class.ownedField last "tag" == some (.int 7)
+    | _ => false
+  | _, _ => false
 
 end Silmaril.Languages.Python.Core.Closure.Finite.Executor

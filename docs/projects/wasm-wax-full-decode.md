@@ -332,29 +332,45 @@ Three ingredients appear in the statements:
 | Imports | `rb_importDesc` covers exact function imports (`0x20`) and tags. `rb_importEntry` covers single, `0x7F` and `0x7E` entries, and `rb_importSection` the section. |
 | Declarations | `rb_functions`, `rb_table_noInit`, `rb_memories`, `rb_tags`, `rb_exports`, `rb_start`, and `rb_name` (in the proof module). |
 | Code | `rb_locals`: the writer coalesces local runs, and the reader expands them and reports the runs as maximal. |
-| Instructions (fragment) | `rb_instr`, on `Fits.instr`: the control skeleton (`block`, `loop`, `if`, at any depth) and every instruction whose immediates are indices, a label table or nothing. The writer's bytes start with a non-terminator, and `instr` reads them back with fuel above three times their length. `rb_expr` and `exprOf_expr` cover whole expressions: the writer's `expr` bytes decode back with `exprOf` when there is no hint table. |
+| Instructions | `rb_instr` covers every hint-free instruction the writer accepts (`Fits.instr`), at any depth. That includes `try_table` and legacy `try`, memory, atomics, SIMD and relaxed SIMD, constants, numeric operators, casts, typed `select` and resume tables. The proofs are split by family across `Instr`, `InstrRef`, `InstrControl`, `InstrNumeric`, `InstrMemory` and `InstrSimd`, and assembled in `InstrAll`. The writer's bytes start with a non-terminator, and `instr` reads them back with fuel above three times their length. `rb_expr` and `exprOf_expr` cover whole expressions without a hint table. |
+| Section entries with expressions | `rb_table` (with or without an initializer), `rb_global`, `rb_elem` (every writer encoding; no flag normalization reported), `rb_data`, and `rb_codeBody` (locals and a hint-free body, through the calls `decodeBodies` makes). |
 | Hint join | `detach_attach`: on a hint-free body (`HintFree.list`), detaching what `Target.attachHints` attached gives back the body and the hints, sorted by ordinal (`HintsSorted`). `detachHints_hintFree`: the body `detachHints` returns is always hint-free, so decoded payload bodies never carry a `hinted` node (the T7 bridge's `NonRep.hint` cannot fire on decoder output). |
 
 The section framing above these payloads is proved by `splitModule_write`
 (`Sections.Thms`). The proofs use only `propext`, `Classical.choice` and `Quot.sound`.
 
-**Not proved yet.** These are checked by tests, not proved:
+**Module level (proved).** `decodeModule_outputBytes` gives module readback, scoped to outputs without metadata and import groups. If `outputBytes o = .ok b`, `Fits.module o.payload`, `o.metadata = {}` and `o.encoding.importGroups = []`, then `decodeModule b = .ok d` with:
+- `d.output.payload = o.payload` with type names erased (`Norm.recType`);
+- empty metadata;
+- encoding `{ importGroups := [], labelNames := true }`;
+- empty `outside`, `normalized` and `extras`.
 
-- the instructions outside `Fits.instr`, and with them the initializer expressions of
-  tables, globals, element and data segments, and the remaining function bodies. The
-  instructions outside are memory and SIMD instructions, constants, numeric operators,
-  casts, exception handlers, resume tables and typed `select`.
-- the `metadata.code.*` offset tables. The ordinal side of the join is proved; the
-  offset side depends on instruction readback.
-- the composition of all layers into one module-level theorem.
+`Fits.module` (in `Readback.Defs`) collects the per-section bounds and `functions.length = code.length`. The section and body sizes come from writer success.
 
-The next steps are:
+**Module level with names, features and import groups (proved).** `decodeModule_outputBytes_meta` extends it to outputs without code metadata. If `outputBytes o = .ok b`, `Fits.module o.payload`, `o.metadata.code = []`, and every import group is non-empty (`groupSize g ≠ 0`) and the groups do not run past the imports (`(gs.map groupSize).sum ≤ imports.length`), then `decodeModule b = .ok d` with:
+- `d.output.payload = o.payload` with type names erased;
+- `d.output.metadata = Norm.metadata o` (sorted name maps, label names as the encoding writes them, the target features);
+- `d.output.encoding = Norm.encoding o.payload.imports.length o.encoding`;
+- empty `outside`, `normalized` and `extras`.
 
-1. Extend `Fits.instr` to the remaining constructors. The table-driven ones (numeric,
-   SIMD, atomics) reuse the opcode-table inversions of `Decode.Ops.Thms`; they also need
-   a disjointness check between the tables, decided in the kernel.
-2. Decode with a hint table (`ReadsN` without `hints = #[]`). Combined with
-   `detach_attach`, this gives the composed metadata law.
+The feature and name bounds come from writer success. The proof (`Proofs/…/Readback/ModuleMetadata.lean`) composes the import-grouping laws, `rb_targetFeatures` and `readNameData_namePayload` with the custom-section walk and `placementIssues` at the `target_features` and `name` positions.
+
+**Hint offsets (proved separately).** `exprOf_attachHints` and `detach_exprOf_attachHints` decode against the writer's own hint table. `exprOf_expr_hints_agree` generalizes them to any table and any origin `k`: the decoder sees a table only through `hintsAt` (the hints at one offset, in table order), so any table with the same `hintsAt` at every offset as the writer's table moved `k` bytes on gives the same expression. For tables with distinct offsets, `hintsAt_perm` shows a permutation is such a table. `attachHints_hints_sorted` shows the writer's table for a body has strictly increasing offsets, so its offsets are distinct. `detach_attach_sortByIdx` drops `detach_attach`'s sortedness hypothesis: hints with distinct ordinals, in any order, detach to `sortByIdx hs`, the order `Norm.code` uses. `readHintSections_codeHints` reads the writer's four `metadata.code.*` sections into a `HintTable` that agrees with the writer's non-empty hints offset by offset (`hintsAt`), with its priorities and no flags; `decodeBodies_ok_table` and `rb_codeBody_hints` run the bodies against such a table.
+
+**Module level with code metadata (proved).** `decodeModule_outputBytes_code` composes these. Besides the hypotheses of `decodeModule_outputBytes_meta` without `o.metadata.code = []`, it asks that the code metadata name each function at most once, give each function distinct ordinals, carry hints that fit (`Fits.hints`: a frequency is a byte, call targets and their payload size fit a `u32`), and have `u32` priorities. Empty hint records (`{}`) are allowed: `outputBytes_dropEmptyHints` shows that the writer gives the same bytes for `dropEmptyHints o`, which removes them, and `Norm.code` drops them too (`EmptyHints.lean`). The conclusion is the same, with `Norm.metadata o` now including `Norm.code o.metadata.code`. Writer success gives that every metadata index names a body, that every body's hints attach, and the body, section and function-index bounds. The proof (`ModuleMetadata.lean`) locates the writer's sections in the walk (`runs_hints`), reads `decodeModule`'s loop as `readHintSections`, checks `placementIssues` for the sections between the data count and code (`placement_hints`), and decodes the bodies against the table. Two facts it needs beyond the hint-table laws: the values of the writer's per-body hint table are the attached hints (`HintValues.lean`), and a function whose index does not fit a `u32` carries no hint and no priority (`big_no_hints`).
+
+**Not proved yet:**
+- **Empty hints in code metadata:** a hint with no field is not written, and `Norm.code` drops it, but the module theorem assumes there are none (the decoder's table then agrees with the writer's at every offset).
+- **Several `hinted` wrappers on one instruction:** not covered, since `attachHints` never produces them.
+
+**Hypotheses.** `Fits.instr` collects the writer's acceptance conditions:
+
+- indices and vector lengths fit a `u32`;
+- opcode tables have an entry: `unOpCode`, `loadSCode`, `storeSCode`, the atomics table and the SIMD tables;
+- lanes are below their lane count;
+- `v128` immediates have 16 bytes, and shuffle lanes are below 32.
+
+It adds one bound of the reader's own: in `Fits.memArg`, `log2 align < 64`. `hinted` nodes are excluded. The section predicates `Fits.table`, `Fits.elem` and `Fits.data` add `u32` lengths and exclude declarative data segments, which the writer rejects.
 
 **Resolver goldens.** `Wat.ModuleTests` (#7744) now decodes each byte golden the
 resolver and writer produce, and checks four things for each:
@@ -493,3 +509,20 @@ cannot reproduce.
    decoder's own readers. `readU` and `readS` use the algorithm of
    `Binary.Core.Decode.readU`/`readS`, whose grammar soundness is proved separately in
    `Binary/Core/Decode/Leb.lean`.
+
+## The decompiler's byte entry
+
+`Decode/Bridge/Thms` composes the module readback with T7's codec bridge
+(`Bridge.Codec`). The decompiler's byte entry `Bridge.decodeTarget`, like the decompiler's
+input stage, reads bytes with the certified Core decoder, which drops every custom section.
+`decodeModule_encodeChecked`: on the bytes of `encodeChecked o`, under the writer bounds of
+`decodeModule_outputBytes_code`:
+- the Wax reader returns exactly `o.payload` (`toCoreModule` rejects type names, so
+  `Norm.recType` is the identity there: `types_norm_of_toCoreModule`), its Core projection
+  is the checked module `m`, and it also returns `Norm.metadata o` and `Norm.encoding` with no
+  flags;
+- with core framing, the Core decoder returns `m`, and `decodeTarget` returns exactly
+  `toTarget m`.
+
+This is a composition, not decompiler reconstruction. Bytes the Wax writer did not
+produce are outside it. With compact-import framing only the Wax-reader half applies.

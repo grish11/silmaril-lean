@@ -555,6 +555,19 @@ def value (fuel : Nat) (ctx : FCtx) (e : Instr) (exp : Option Wasm.ValType) :
   | .cast a (.signed k s strict) =>
     let dst := numKindType k
     let ext : Code := if k == .i64 then [.convert (.extend (sign s))] else []
+    -- `(e as i32) as i64_s` with `e : i64` is `i64.extend32_s` (`to_wasm.ml`, the fusion
+    -- before `default_cast`); an unsigned widening or an `i32` source falls through.
+    let fused ← match a, k, s with
+      | .cast inner (.val .i32), .i64, .signed =>
+        let saved ← get
+        let probe ← tryCatch (some <$> value fuel ctx inner none) (fun _ => pure none)
+        match probe with
+        | some (c, t) =>
+          if t == VT.i64 then pure (some (c ++ [Wasm.Instr.intUnOp .i64 (.extend .i32)]))
+          else do set saved; pure none
+        | none => do set saved; pure none
+      | _, _, _ => pure none
+    if let some c := fused then return (c, dst)
     match a with
     | .structGet r f =>
       let (cr, tr) ← value fuel ctx r none
