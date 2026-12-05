@@ -91,6 +91,7 @@ FIXTURES = {
     "stack_eqtype_consume.wax": ["a"],
     "replay_globals.wax": ["p"],
     "replay_globals_inferred.wax": ["p"],
+    "replay_import.wax": ["p"],
 }
 
 # fixture -> why the candidate's unresolved Wax WAT may differ from the reference's
@@ -121,14 +122,14 @@ EXPECT_GAP = {
         'unsupported (module): the combined output is invalid in a configuration (in a configuration '
         'of the conditionals: function 1: type mismatch) after each configuration type-checked on its '
         "own, with upstream's owner plan; the combined lowering is not shown to equal upstream's "
-        'stitched output (owner-specific rolling globals are not replayed), so this is not decided '
-        '(module lane)'),
+        'stitched output (the acceptance guard compares with isolated lowerings, not owner runs), so '
+        'this is not decided (module lane)'),
     "glob.wax": (
         'unsupported (module): the combined output is invalid in a configuration (in a configuration '
         'of the conditionals: function 0: type mismatch) after each configuration type-checked on its '
         "own, with upstream's owner plan; the combined lowering is not shown to equal upstream's "
-        'stitched output (owner-specific rolling globals are not replayed), so this is not decided '
-        '(module lane)'),
+        'stitched output (the acceptance guard compares with isolated lowerings, not owner runs), so '
+        'this is not decided (module lane)'),
 }
 
 # fixture -> (its variables, a substring of the reference's error, the candidate's exact

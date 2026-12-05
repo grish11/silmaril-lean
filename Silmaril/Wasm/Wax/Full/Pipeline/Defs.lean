@@ -461,10 +461,10 @@ def lowerConditional (o : Options) (m : Module Loc) : Except Error Text.Module :
   -- selected otherwise than upstream's owner runs select it, so it is never decisive.
   -- The reasons differ with the plan: without it, branch selection itself is the
   -- heuristic's; with it, selection follows upstream's owner runs and function bodies are
-  -- replayed per run (`Elab.Config.replay`), and what is missing is owner-specific rolling
-  -- globals, and an acceptance test against owner runs rather than isolated lowerings.
+  -- replayed per run with their own rolling globals (`Elab.Config.replay`), and what is
+  -- missing is an acceptance test against owner runs rather than isolated lowerings.
   let undecidedReason := if owners.isSome
-    then "with upstream's owner plan; the combined lowering is not shown to equal upstream's stitched output (owner-specific rolling globals are not replayed), so this is not decided"
+    then "with upstream's owner plan; the combined lowering is not shown to equal upstream's stitched output (the acceptance guard compares with isolated lowerings, not owner runs), so this is not decided"
     else "owner-run selection is not implemented, so this is not decided"
   let commutes ← match checkStitchedCommuting o m vars lowered t with
     | .error (.typing msg) => throw (.unsupported "module"
