@@ -565,17 +565,19 @@ theorem exStmtModule_attrGuards : AttrGuards exVars exStmtModule :=
 
 /-! # Specialization under the same bindings is idempotent
 
-Under bindings `e` that give every scanned variable a value of its kind, the evaluator
-answers a well-formed condition without diagnostic, and a residual answer `c'` is
-evaluated by `e` to `c'` itself (`evalCond_idem`); so `specialize e` of a `FieldGuards`
-module succeeds and specializing its result again under `e` gives it back, at exact
-`Module Loc` equality (`specialize_idem_fields`). An empty `e` is the identity (`specialize
-[]` does not walk). This is not the composition law: `e` repeated is not disjoint from
-itself.
+Under bindings `e` whose present bindings agree with the scanned kinds (every binding of a
+scanned variable has that variable's kind; variables may be unbound), the evaluator
+answers a well-formed condition without diagnostic, and when the answer is `.residual c'`,
+evaluating `c'` under the same `e` answers `.residual c'` (`evalCond_idem`). So
+`specialize e` of a `FieldGuards` module succeeds and specializing its result again under
+`e` gives it back, at exact `Module Loc` equality (`specialize_idem_fields`). An empty `e`
+is the identity (`specialize []` does not walk). This is not the composition law: `e`
+repeated is not disjoint from itself.
 
-The premises are sufficient, not shown necessary: `Conditions.Defines.Tests` observes
-idempotence where a binding of the wrong kind is short-circuited, or a residual is not
-well-formed, and finds no counterexample where the first pass succeeds. Statement guards
+The premises are sufficient, not shown necessary. On a finite set of probes,
+`Conditions.Defines.Tests` observes idempotence where a binding of the wrong kind is
+short-circuited, or a residual is not well-formed; those probes found no counterexample
+where the first pass succeeds, which is not a proof for all such inputs. Statement guards
 and guarded attributes are not covered here. -/
 
 /-- **Residual guards are fixed points** under the same well-kinded bindings. -/

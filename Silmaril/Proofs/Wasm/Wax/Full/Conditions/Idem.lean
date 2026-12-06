@@ -9,8 +9,9 @@ public import Silmaril.Proofs.Wasm.Wax.Full.Conditions.ComposeStmts
 /-! # Proofs: specialization under the same bindings is idempotent
 
 Proofs of the idempotence theorems of `Silmaril.Wasm.Wax.Full.Conditions.Thms`. `fixed`,
-by induction on `WellFormed`: under well-kinded bindings `e` the evaluator answers without
-diagnostic, and a residual answer is a condition `e` evaluates to itself (an atom stays
+by induction on `WellFormed`: under bindings `e` whose present bindings agree with the
+scanned kinds, the evaluator answers without diagnostic, and a residual answer
+`.residual c'` is answered again by `.residual c'` when `c'` is evaluated under `e` (an atom stays
 residual because its variable is unbound; `not` and `=`/`!=` rebuild the same residual;
 `all`/`any` re-evaluate a residual list whose elements are each fixed, by
 `Compose.andWith_noFalse`). `fields_idem` lifts this through `specFields`: a decided guard
@@ -25,8 +26,8 @@ open Compose (andWith orWith resOf foldAnd foldOr evalAnd_with evalOr_with andWi
   combine_false_right neg_nonLit ofBool_ne_residual)
 
 /-- The fixed-point property of one condition under bindings `e`: the evaluator returns a
-result without diagnostic, and a residual result is a non-literal condition that `e`
-evaluates to itself. -/
+result without diagnostic, and for a residual result `.residual c'`, `c'` is non-literal and
+evaluating it under `e` answers `.residual c'`. -/
 def FP (e : List (String × CondValue)) (c : Cond) : Prop :=
   ∃ r, (∀ d, (evalCondM e c).run d = pure (r, d)) ∧
     ∀ c', r = .residual c' → (∀ d, (evalCondM e c').run d = pure (.residual c', d)) ∧

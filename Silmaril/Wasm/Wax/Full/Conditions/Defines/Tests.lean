@@ -192,6 +192,15 @@ def idem (src : String) (e : List (String × CondValue)) : Bool :=
 -- The residual `all(b, c)` is re-evaluated to itself.
 #guard idem src4 [("a", B true)]
 #guard idem src2 [("t", .string "w".toUTF8.toList)]
+-- A decided outer conditional exposing an undecided inner guard: `a := true` splices the
+-- outer branch, whose `#[if(b)]` stays open; the second pass leaves it as it is.
+def src11 : String := "#[if(a)] { #[if(b)] { fn f() {} } #[else] { fn g() {} } }\nfn k() {}\n"
+#guard idem src11 [("a", B true)]
+#guard openShapes (parse src11 >>= specialize [("a", B true)]) == some ["b"]
+#guard openShapes (parse src11 >>= specialize [("a", B true)] >>= specialize [("a", B true)]) == some ["b"]
+-- An empty `-D`: `specialize []` returns the module as it is.
+#guard okSame (parse src11 >>= specialize []) (parse src11)
+#guard openShapes (parse src11 >>= specialize []) == some ["a", "b"]
 -- Outside the premises, observed (not proved): a binding of the wrong kind that a
 -- short-circuit skips, with a residual elsewhere; and a residual that is not well-formed.
 #guard idem "#[if(any(a, t = \"x\"))] { fn f() {} }\n#[if(c)] { fn h() {} }\n" [("a", B true), ("t", B true)]
