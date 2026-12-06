@@ -29,6 +29,7 @@ inductive Action where
   | reuseLive (identity : CellId)
   | advanceLive (identity : CellId) (cursor : LiveIteratorCursor) (item : Option Core.Module.TupleDispatch.Element)
   | failLive (identity : CellId) (cursor : LiveIteratorCursor) (error : RuntimeError)
+  | allocateRangeGenerator (cursor : RangeCursor)
   | yieldRangeGenerator (generator iterator : CellId) (next : RangeCursor) (value : Int)
   deriving DecidableEq, Repr
 
@@ -131,6 +132,12 @@ def acquire (heap : Heap) (value : Value) : Except Failure Action :=
     match nonIterableType? heap value with
     | some name => .error (.defined (Class.typeError s!"'{name}' object is not iterable"))
     | none => .error .unsupportedPreparedCall
+
+/-- A checked outer acquisition, not a call to the global name `iter`.
+Only a fresh exact stock range iterator can initialize this frame. -/
+def prepareIdentityGenerator (heap : Heap) (source : Value) : Except Failure Action := do
+  let .allocateRange cursor ← acquire heap source | throw .unsupportedPreparedCall
+  return .allocateRangeGenerator cursor
 
 /-- The first failed bounds check detaches the receiver. An unsupported
 heap witness leaves the active cursor untouched. -/

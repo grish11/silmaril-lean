@@ -92,6 +92,7 @@ inductive Operand (layout : Layout) where
   | explicitRangeList (inputs : List Int)
   | explicitRangeListStop (stop : String)
   | rangeStop (stop : String)
+  | identityGenerator (source : Slot layout)
   | storeDictionaryLoopItem (receiver : String) (index : Slot layout) (source : GlobalTupleItem)
   | preparedClassBody (receiver : NameRead layout) (plan : Class.Prepared.Plan)
   | explicitTypeNew (call : ExplicitTypeNew layout)
@@ -749,6 +750,11 @@ def applyIteratorAction {H : Type} (ops : Preparation H) (heap : H) :
     match ops.write heap identity (.liveIteratorData cursor) with
     | none => .error .unsupportedPreparedCall heap
     | some reached => .error (.defined error) reached
+  | .ok (.allocateRangeGenerator cursor) =>
+    let iterator : CellId := ⟨(ops.project heap).next⟩
+    let acquired := ops.allocate heap (.rangeState .iterator cursor)
+    let generator : CellId := ⟨(ops.project acquired).next⟩
+    .ok (.liveIterator generator) (ops.allocate acquired (.liveIteratorData (.rangeGenerator iterator none)))
   | .ok (.yieldRangeGenerator generator iterator next value) =>
     match ops.write heap iterator (.rangeState .iterator next) with
     | none => .error .unsupportedPreparedCall heap
@@ -2109,6 +2115,9 @@ def Operand.evalWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (
         (fun name => (NameRead.global name).evalIn globals (ops.project heap) frame) stop)
   | .storeDictionaryLoopItem receiver index source => fun heap =>
     applyDictionaryLoopItem ops heap (prepareDictionaryLoopItem (ops.project heap) globals frame receiver index source)
+  | .identityGenerator source => fun heap =>
+    let reached := ops.project heap
+    applyIteratorAction ops heap ((frame.read reached source).bind (Iterator.prepareIdentityGenerator reached))
   | .rangeStop stop => fun heap => allocatePreparedRange ops heap
       (prepareRangeStop (ops.project heap)
         (fun name => (NameRead.global name).evalIn globals (ops.project heap) frame) stop)
@@ -2801,6 +2810,9 @@ inductive EvaluatesIn (globals : GlobalLookup) (frame : Frame layout) :
   | storeDictionaryLoopItem (heap : Heap) (receiver : String) (index : Slot layout) (source : GlobalTupleItem) :
       EvaluatesIn globals frame heap (.storeDictionaryLoopItem receiver index source)
         (applyDictionaryLoopItem .ordinary heap (prepareDictionaryLoopItem heap globals frame receiver index source))
+  | identityGenerator (heap : Heap) (source : Slot layout) :
+      EvaluatesIn globals frame heap (.identityGenerator source)
+        (applyIteratorAction .ordinary heap ((frame.read heap source).bind (Iterator.prepareIdentityGenerator heap)))
   | rangeStop (heap : Heap) (stop : String) :
       EvaluatesIn globals frame heap (.rangeStop stop) (allocatePreparedRange .ordinary heap
         (prepareRangeStop heap (fun name => (NameRead.global name).evalIn globals heap frame) stop))

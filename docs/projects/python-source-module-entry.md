@@ -1538,7 +1538,28 @@ and the reached loop variable. In the explicit `list(d.keys())` actual,
 `list` is looked up before evaluating the bound stock `keys` call. Only
 that stock consumer materializes the live view, up to 64 keys; exceeding
 the bound is a model refusal, not truncation. Arbitrary mapping protocols,
-captured linked callback expansion, and generator suspension are separate.
+and captured linked callback expansion remain outside that profile.
+
+### Suspended identity generator expressions
+
+The checked module binding `g = (i for i in range(stop))` admits one
+synchronous clause, with no filter, and only the read of its private
+loop local as the yielded expression. The compiler does not promote that
+local into the containing scope. Creation resolves the live stock `range`
+constructor and named endpoint and acquires the outer stock iterator before
+publishing the generator. It neither advances the iterator nor reads `i`.
+
+The generator has its own heap identity and retains the acquired iterator
+handle. The first resume validates reuse of that handle (CPython 3.13's
+inner `GET_ITER`); each successful resume advances it once, binds the
+private local and saves the suspension after yield. A later resume runs
+from that continuation, not from the constructor. Exact exhaustion closes
+the generator and releases the handle; a bad heap witness is a model
+failure, not `StopIteration`. `iter(g)` does not create a new generator.
+The explicit `range` call retains its Seeded receipt; implicit acquisition
+and yield steps do not synthesize receipts. Arbitrary element expressions,
+filters, multiple clauses, generator functions, `send`, `throw`, and
+captured linked generator consumers are outside this profile.
 
 ## Explicit stock super argument errors
 
