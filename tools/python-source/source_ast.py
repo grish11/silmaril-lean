@@ -206,6 +206,10 @@ def statement(node, *, module_body=False, function_body=False):
             (module_body and type(op) is not ast.MatMult) or (function_body and type(op) in (ast.Add, ast.Sub))
         ):
             return constructor("augAssign", quote(name), BINARY[type(op)], expression(value))
+        case ast.AugAssign(target=ast.Subscript(value=ast.Name(id=name), slice=key), op=op, value=value) if (
+            module_body and type(op) in (ast.Add, ast.Sub)
+        ):
+            return constructor("augAssignItem", quote(name), expression(key), BINARY[type(op)], expression(value))
         case ast.Delete(targets=targets):
             return constructor("deleteTargets", lean_list(map(binding_target, targets)))
         case ast.Expr(value=value):

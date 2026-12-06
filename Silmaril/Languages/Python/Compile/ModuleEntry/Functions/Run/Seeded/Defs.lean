@@ -1126,7 +1126,8 @@ def observeArgument (space : Namespace) : Argument → Result × List CallEvent
     (event.observation.result, [event])
   | .scalar operand => ((lowerCallOperand operand).eval space #v[], [])
   | .reciprocalDyadic value => (.ok (.float64 value), [])
-  | .chainedNullary _ | .attribute _ | .attributeCall .. | .callAttribute .. => (.error .unsupported, [])
+  | .chainedNullary _ | .attribute _ | .attributeCall .. | .callAttribute .. | .listIntIndex .. =>
+    (.error .unsupported, [])
   | .call name arguments =>
     let event := observeNamedCall space name arguments
     (event.observation.result, [event])
@@ -1328,6 +1329,15 @@ def observeArgumentIn (space : Namespace) (context : CallContext) (argument : Ar
   | .dictionaryGet test =>
     let event := observeDictionaryGet space context.heap test
     (event.observation.result.mapError .ofCall, [event], context.heap)
+  | .listIntIndex name index =>
+    let result : Result := do
+      let value ← (lowerCallOperand (.global name)).eval space #v[]
+      let some receiver := ordinaryValue? value | throw .unsupported
+      match Core.Closure.Executor.readListIntIndex context.heap receiver index with
+      | .ok item => return seededValue item
+      | .error (.defined error) => throw (callbackError space error)
+      | .error _ => throw .unsupported
+    (result.mapError .ofCall, [], context.heap)
   | .attribute read =>
     let (value, heap) := resolveAttribute space context.heap read
     (value, [], heap)

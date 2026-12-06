@@ -61,6 +61,7 @@ inductive Argument where
   | dictionaryGet (test : Core.Module.Dictionary.Get)
   | dictionaryDisplay (entries : List Core.Module.Dictionary.Entry)
   | flatListDisplay (items : List Core.Closure.GlobalTupleItem)
+  | listIntIndex (receiver : Name) (index : Int)
   | setAlgebra (operator : SetOperator) (left right : SetSide)
   | setDisplay (items : List (Core.Module.Dictionary.UpdateItem Core.Closure.GlobalTupleItem))
   | updateSequence (value : Core.Module.Dictionary.UpdateSequence Core.Closure.GlobalTupleItem)
@@ -265,6 +266,7 @@ def callArgument? {scope : Scope} : CallArgument scope → Option Argument
   | .dictionaryGet test => some (.dictionaryGet test)
   | .dictionaryDisplay entries => some (.dictionaryDisplay entries)
   | .flatListDisplay items => some (.flatListDisplay items)
+  | .listIntIndex name _ index => some (.listIntIndex name index)
   | .setAlgebra op left right => return .setAlgebra op (← lowerSetSide left) (← lowerSetSide right)
   | .setDisplay items => some (.setDisplay items)
   | .updateSequence value => some (.updateSequence value)
@@ -786,6 +788,7 @@ def Argument.emit {layout : Layout} (destination scratch : Fin layout.locals) (n
   | .scalar operand => .store (.local destination) operand.lower next
   | .reciprocalDyadic value => .store (.local destination) (.literal (.float64 value)) next
   | .dictionaryGet test => .store (.local destination) (.dictionaryGet test) next
+  | .listIntIndex receiver index => .store (.local destination) (.listIntIndex receiver index) next
   | .dictionaryDisplay entries => .storeDictionary destination entries next
   | .flatListDisplay items =>
     .store (.local destination) (.flatListDisplay (items.map Core.Closure.GlobalTupleItem.lower)) next
@@ -895,6 +898,8 @@ def prepareItemMutation (session : Session) (operation : ItemMutation Argument) 
       value.emit source scratch (target.emit receiver scratch (index.emit key scratch store))
     | .delete target index =>
       target.emit receiver scratch (index.emit key scratch (finish (.delete (read receiver) (read key))))
+    | .augmentListInt name target index delta =>
+      target.emit receiver scratch (finish (.augmentListInt name (read receiver) index delta))
   let frame : Frame layout := ⟨fun _ => none, Fin.elim0, Fin.elim0⟩
   ⟨session.globals, .discard, .running session.heap frame body [], session.lists, session.classBuilder⟩
 

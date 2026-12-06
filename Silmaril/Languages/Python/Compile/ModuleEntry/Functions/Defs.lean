@@ -796,6 +796,7 @@ inductive CallArgument (scope : Scope) where
   | dictionaryGet (test : Core.Module.Dictionary.Get)
   | dictionaryDisplay (entries : List Core.Module.Dictionary.Entry)
   | flatListDisplay (items : List Core.Closure.GlobalTupleItem)
+  | listIntIndex (name : Name) (reference : GlobalReference scope name) (index : Int)
   | setAlgebra (operator : SetOperator) (left right : SetOperand scope)
   | setDisplay (items : List (Core.Module.Dictionary.UpdateItem Core.Closure.GlobalTupleItem))
   | updateSequence (value : Core.Module.Dictionary.UpdateSequence Core.Closure.GlobalTupleItem)
@@ -818,6 +819,9 @@ inductive ArgumentTranslation (scope : Scope) : Source.Expr → CallArgument sco
       ArgumentTranslation scope (.dictionary source) (.dictionaryDisplay entries)
   | flatListDisplay {source items} (checked : FlatTupleItems scope source items) :
       ArgumentTranslation scope (.list_ source) (.flatListDisplay items)
+  | listIntIndex {name source index} (reference : GlobalReference scope name)
+      (literal : integerLiteral? source = some index) (bound : index.natAbs ≤ 64) :
+      ArgumentTranslation scope (.subscript (.name name) source) (.listIntIndex name reference index)
   | setAlgebra {sourceOp operator left right lhs rhs}
       (op : setOperator? sourceOp = some operator)
       (first : SetOperandTranslation scope left lhs) (second : SetOperandTranslation scope right rhs) :
@@ -885,17 +889,18 @@ structure ModuleReceivers where
   dictionaries : List Name := []
   localModules : List Name := []
   classes : List Name := []
+  indexedLists : List Name := []
 
 def ModuleReceivers.afterLoop {scope : Scope} (receivers : ModuleReceivers) (code : TupleFor.Code scope) : ModuleReceivers :=
   let keep := fun name => !TupleFor.mayWrite name code
   ⟨receivers.instances.filter keep, receivers.dictionaries.filter keep,
-    receivers.localModules.filter keep, receivers.classes.filter keep⟩
+    receivers.localModules.filter keep, receivers.classes.filter keep, receivers.indexedLists.filter keep⟩
 
 def ModuleReceivers.afterResidual (receivers : ModuleReceivers) (names : StarredResidual.TargetNames) : ModuleReceivers :=
   let writes := names.before ++ names.starred :: names.after
   let keep := fun name => !writes.contains name
   ⟨receivers.instances.filter keep, receivers.dictionaries.filter keep,
-    receivers.localModules.filter keep, receivers.classes.filter keep⟩
+    receivers.localModules.filter keep, receivers.classes.filter keep, receivers.indexedLists.filter keep⟩
 
 def lowerDictionaryMembership (scope : Scope) (negated : Bool) (key : Source.Expr) (receiver : Name) :
     Except Error {argument // ArgumentTranslation scope
@@ -961,6 +966,12 @@ def lowerCallArgument (scope : Scope) (receivers : ModuleReceivers) : (source : 
     lowerDictionaryMembership scope true key receiver
   | .subscript (.name receiver) key => do
     let some reference := globalReference? scope receiver | throw (.unresolvedGlobal receiver)
+    if receivers.indexedLists.contains receiver then
+      match literal : integerLiteral? key with
+      | some index =>
+        if bound : index.natAbs ≤ 64 then
+          return ⟨.listIntIndex receiver reference index, .listIntIndex reference literal bound⟩
+      | none => pure ()
     let checked ← lowerCallValue scope key
     let read : AttributeRead scope :=
       ⟨.global receiver reference, Core.Module.Dictionary.getItemAttribute, .inr (.inl rfl)⟩
@@ -1658,6 +1669,7 @@ prepared in Python evaluation order. -/
 inductive ItemMutation (operand : Type) where
   | store (source receiver key : operand)
   | delete (receiver key : operand)
+  | augmentListInt (name : Name) (receiver : operand) (index delta : Int)
 
 def ItemMutation.mapM {α β : Type} {m : Type → Type} [Monad m] (prepare : α → m β) :
     ItemMutation α → m (ItemMutation β)
@@ -1670,10 +1682,20 @@ def ItemMutation.mapM {α β : Type} {m : Type → Type} [Monad m] (prepare : α
     let target ← prepare receiver
     let index ← prepare key
     return .delete target index
+  | .augmentListInt name receiver index delta =>
+    return .augmentListInt name (← prepare receiver) index delta
 
 def ItemMutation.native {α : Type} : ItemMutation α → Core.Closure.Class.Mutation α
   | .store source receiver key => .storeItem receiver key source
   | .delete receiver key => .deleteItem receiver key
+  | .augmentListInt _ receiver index delta => .augmentListInt receiver index delta
+
+def listAugmentDelta? (operator : Source.BinaryOperator) (value : Source.Expr) : Option Int := do
+  let delta ← integerLiteral? value
+  match operator with
+  | .add => some delta
+  | .sub => some (-delta)
+  | _ => none
 
 inductive ItemMutationTranslation (scope : Scope) :
     Source.Stmt → ItemMutation (CallArgument scope) → Prop where
@@ -1684,6 +1706,11 @@ inductive ItemMutationTranslation (scope : Scope) :
   | delete {receiver key target index}
       (object : ArgumentTranslation scope receiver target) (subscript : ArgumentTranslation scope key index) :
       ItemMutationTranslation scope (.deleteTargets [.subscript receiver key]) (.delete target index)
+  | augmentListInt {name key op value receiver index delta}
+      (object : ArgumentTranslation scope (.name name) receiver)
+      (subscript : integerLiteral? key = some index) (rhs : listAugmentDelta? op value = some delta)
+      (bound : index.natAbs ≤ 64) :
+      ItemMutationTranslation scope (.augAssignItem name key op value) (.augmentListInt name receiver index delta)
 
 def lowerItemMutation (scope : Scope) (receivers : ModuleReceivers) : (statement : Source.Stmt) →
     Option (Except Error {operation // ItemMutationTranslation scope statement operation})
@@ -1696,6 +1723,14 @@ def lowerItemMutation (scope : Scope) (receivers : ModuleReceivers) : (statement
     let target ← lowerCallArgument scope receivers receiver
     let index ← lowerCallArgument scope receivers key
     return ⟨.delete target.val index.val, .delete target.property index.property⟩
+  | .augAssignItem name key op value => some do
+    let target ← lowerCallArgument scope receivers (.name name)
+    match subscript : integerLiteral? key, rhs : listAugmentDelta? op value with
+    | some index, some delta =>
+      if bound : index.natAbs ≤ 64 then
+        return ⟨.augmentListInt name target.val index delta, .augmentListInt target.property subscript rhs bound⟩
+      else throw .statementProfile
+    | _, _ => throw .statementProfile
   | _ => none
 
 namespace ExceptionalTry
@@ -2725,7 +2760,10 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
       return ⟨.sequenceRead checked.val.1 checked.val.2 :: tail.val, .sequenceRead checked.property tail.property⟩
     else if let some checked := lowerItemMutation tree.scope receivers statement then
       let operation ← checked
-      let tail ← lowerPlan tree index rest receivers
+      let after := match operation.val with
+        | .augmentListInt name .. => { receivers with indexedLists := name :: receivers.indexedLists }
+        | _ => receivers
+      let tail ← lowerPlan tree index rest after
       return ⟨.itemMutation operation.val :: tail.val, .itemMutation operation.property tail.property⟩
     else if let some ⟨(target, name, arguments), site⟩ := callSite? statement then
       -- Checked class probes consume the prepared tuple leaves at the
