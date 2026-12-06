@@ -9,6 +9,7 @@ public import Silmaril.Languages.Starlark.Functions.Builtins.Sorted.Operational.
 public import Silmaril.Languages.Starlark.Functions.Builtins.Extremum.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.IntConversion.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringHash.Operational.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.Fail.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.FloatConversion.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.Reversed.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.ListSearch.Operational.Defs
@@ -327,7 +328,7 @@ inductive Invokes (state : State) : Builtin → Actual → Outcome Lists.Value �
   | keyword {id : Builtin} {values : List Lists.Value} {name : String}
       {value : Lists.Value} {rest : List (String × Lists.Value)} :
       (∀ address, id ≠ .dictUpdate address) → (∀ template, id ≠ .stringFormat template) → id ≠ .sorted → id ≠ .dict →
-      (∀ kind, id ≠ .extremum kind) → id ≠ .intConvert → id ≠ .floatConvert →
+      (∀ kind, id ≠ .extremum kind) → id ≠ .intConvert → id ≠ .floatConvert → id ≠ .fail →
       Invokes state id ⟨values, (name, value) :: rest⟩ (.error (.builtinKeyword id name) state)
   | missing {id : Builtin} : (0 < minArity id ∧ id ≠ .sorted ∧ ∀ kind, id ≠ .extremum kind) →
       Invokes state id ⟨[], []⟩ (.error (arityError id 0) state)
@@ -335,7 +336,7 @@ inductive Invokes (state : State) : Builtin → Actual → Outcome Lists.Value �
       Invokes state id ⟨[value], []⟩ (.error (arityError id 1) state)
   | extra {id : Builtin} {first second : Lists.Value} {rest : List Lists.Value} :
       id ≠ .range → (maxArity id < (first :: second :: rest).length ∧ id ≠ .zip ∧ id ≠ .sorted) →
-      (∀ template, id ≠ .stringFormat template) → (∀ kind, id ≠ .extremum kind) →
+      (∀ template, id ≠ .stringFormat template) → (∀ kind, id ≠ .extremum kind) → id ≠ .fail →
       Invokes state id ⟨first :: second :: rest, []⟩
         (.error (arityError id (first :: second :: rest).length) state)
   | rangeExtra {a b c d : Lists.Value} {rest : List Lists.Value} :
@@ -355,6 +356,8 @@ inductive Invokes (state : State) : Builtin → Actual → Outcome Lists.Value �
       IntCalls actual state out → Invokes state .intConvert actual out
   | floatConvert {actual : Actual} {out : Outcome Lists.Value} :
       FloatCalls actual state out → Invokes state .floatConvert actual out
+  | fail {actual : Actual} {out : Outcome Lists.Value} :
+      FailCalls actual state out → Invokes state .fail actual out
   | dict {actual : Actual} {out : Outcome Lists.Value} :
       ConstructsDict state actual out → Invokes state .dict actual out
   | zip {values : List Lists.Value} {out : Outcome Lists.Value} :

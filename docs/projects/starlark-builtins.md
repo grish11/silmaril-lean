@@ -2496,6 +2496,36 @@ signed 32-bit representative and the exact outcome/state. The full pinned
 bytes from the [checked `\0` literal](starlark-frontend.md#ordinary-quoted-string-literals).
 A separate `%c` witness keeps testing NUL produced at runtime.
 
+## Explicit failure
+
+`fail(*args, sep=" ")` is a default-profile builtin. The ordinary call path
+evaluates operands and validates and expands the argument groups before
+entering `fail`. It then examines the delivered keywords in order. Only
+`sep` is accepted, at most once, with an ordinary string value (including
+raw string bytes). `None` is not omission. Repeated explicit keyword syntax
+is still rejected before evaluation; a duplicate delivered by `**` is a
+runtime fault. Keyword faults retain their typed names and values rather
+than implementing Go's diagnostic spelling suggestions.
+
+Once keywords are valid, `fail` renders positional arguments left to right
+against the reached heap. Top-level strings are unquoted bytes; nonstrings
+use the checked stock renderer, which quotes nested strings. The result is
+always an error, not a write to a sink. An explicit failure carries the
+complete bytes, including `fail: `, separators between arguments only,
+and any NUL or split UTF-8 bytes. No result is published, and `fail` itself
+changes no state and owns no iteration guards or frames.
+
+The existing stock-renderer limits still apply per argument, including
+its cycle refusals and unsupported carriers. The complete message uses
+the existing 65,536-byte sequence limit, including prefix and reached
+separators. A render fault takes priority over the append check for that
+argument; either fault suppresses later renders. Go can render cycles and
+ranges and produce longer messages, so these remain wider controls.
+[`FailSeparates`, `FailWrites`, and `FailCalls`](../../Silmaril/Languages/Starlark/Functions/Builtins/Fail/Thms.lean)
+relate exact validation, rendering and state to the ordinary dispatch rule.
+The four unchanged blocks of `builtins.star:233–240` include the unreachable
+division after `fail()`.
+
 ## Reversed
 
 Default `reversed(iterable)` takes exactly one positional argument. After
@@ -2911,10 +2941,9 @@ guides.
 Calls can [spread ranges as positional arguments](starlark-functions.md#argument-binding).
 Loops can [unpack items into nested name patterns](starlark-functions.md#loop-target-patterns).
 Additional value types include bytes, sets, other iterable views and host values.
-The other pinned universal
-functions are `bytes`, `dir`,
-`fail`, `getattr`, `hasattr`, `hash`,
-`print`, and `set`. Larger inputs to `sorted` or `reversed`, and more than
+Other pending pinned universal functions are `bytes`, `dir`, `getattr`,
+`hasattr`, and `print`. Sets remain optional, and `hash` for `bytes` is
+separate from string `hash`. Larger inputs to `sorted` or `reversed`, and more than
 1,024 visits by `min` or `max`, are also open. The coverage guide lists the remaining methods.
 [Lazy range subscript reads](starlark-functions.md#lazy-range-subscript-reads) · [Coverage obligations](starlark.md#coverage-obligations)
 

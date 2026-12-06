@@ -134,7 +134,7 @@ inductive Builtin where
   | extremum (kind : ExtremumKind)
   | intConvert
   | floatConvert
-  | hash
+  | hash | fail
   | reversed
   | stringRender (kind : StringRender)
   | setAdd (receiver : Address)
@@ -201,6 +201,7 @@ def Builtin.name : Builtin → String
   | .intConvert => "int"
   | .floatConvert => "float"
   | .hash => "hash"
+  | .fail => "fail"
   | .reversed => "reversed"
   | .stringRender kind => kind.name
   | .setAdd _ => "add"
@@ -247,7 +248,7 @@ def Builtin.name : Builtin → String
 /-- Resolve a name after lexical lookup has ruled out a shadowing binding. -/
 def Builtin.resolve (name : String) : Option Builtin :=
   ([.bool, .len, .type, .list, .tuple, .dict, .range, .abs, .any, .all, .enumerate, .zip, .sorted,
-    .extremum .minimum, .extremum .maximum, .intConvert, .floatConvert, .hash, .reversed,
+    .extremum .minimum, .extremum .maximum, .intConvert, .floatConvert, .hash, .fail, .reversed,
     .stringRender .repr, .stringRender .str] : List Builtin).find?
     (fun id => id.name == name)
 
@@ -558,6 +559,9 @@ inductive Error where
   | builtinArity (id : Builtin) (minimum maximum supplied : Nat)
   | builtinKeyword (id : Builtin) (name : String)
   | builtinType (id : Builtin) (value : Value)
+  | failSeparatorType (value : Value)
+  /-- The complete explicit `fail` message, including the fixed prefix. -/
+  | explicitFail (message : Array UInt8)
   | enumerateStartType (value : Value)
   | enumerateStartOverflow (index : Int)
   | enumerateWorkLimit (items : Nat)
