@@ -1033,6 +1033,24 @@ theorem settleSavedHelperArgument_int (space : Namespace) (context : CallContext
   simp [settleSavedHelperArgument, observeRemainingCallIn, observeArgumentsIn, observeArgumentIn,
     lowerCallOperand, Core.Module.SeededCall.Operand.eval, invokeNestedTarget, Except.mapError, Except.map]
 
+/-- A failed captured filter lookup retains the state reached by the indexed
+operation; neither the arm nor a later filter runs. The separate cleanup
+rule still applies if cleanup was present. -/
+theorem finishTryPlan_capturedFilter_lookupError {scope : Source.Scope} (space : Namespace)
+    (step : Bool → Option ModuleFailure → TryReached → TryStep scope → ExceptionalTry.Outcome TryReached ModuleFailure)
+    (before : TryReached) (object : Core.Module.Dictionary.Object) (pending : Raised)
+    (name : String) (error : ModuleFailure) (plan : ExceptionalTry.Plan (TryStep scope))
+    (first : ∃ arm rest target, plan.handlers = .named name arm target :: rest)
+    (noCleanup : plan.cleanup = [])
+    (lookup : capturedNativeRead (applyGlobalWrites (before.namespaceIn space) before.heap)
+      before.heap object name = .error error) :
+    finishTryPlan space step none ⟨before, .error (.raised pending)⟩ plan (some object) =
+      ⟨before, .error error⟩ := by
+  obtain ⟨arm, rest, target, first⟩ := first
+  simp [finishTryPlan, ExceptionalTry.afterBodyWith, ExceptionalTry.selectHandler, first, matchCapturedHandler, lookup,
+    ModuleFailure.isPythonError, ExceptionalTry.runCleanup, ExceptionalTry.Outcome.canEnterCleanup,
+    ExceptionalTry.runReachedSuite, noCleanup, ExceptionalTry.Outcome.afterCleanup, bind, Except.bind]
+
 theorem observeCapturedNestedEquality_lookupError {space : Namespace} {context : CallContext}
     {object : Core.Module.Dictionary.Object} {name : String} {arguments : List Argument} {error : ModuleFailure}
     (lookup : capturedNativeRead (applyGlobalWrites space context.heap) context.heap object name = .error error) :
