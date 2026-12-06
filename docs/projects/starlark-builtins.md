@@ -2477,15 +2477,18 @@ immutable immediate byte array with no heap edge. It is never an ordinary
 string, even if the payload is valid UTF-8 or happens to match an ordinary
 raw string byte-for-byte. Direct `==`/`!=` compare the entire byte sequences
 of two binary operands; exactly one binary operand compares unequal.
-Composite equality, membership, and ordering do not use this direct rule.
+Composite equality, collection element comparison, and ordering do not use
+this direct rule. [Binary membership](starlark-lists.md#binary-bytes-membership)
+and [subscript reads](starlark-functions.md#binary-subscript-reads) have their
+own byte-level rules.
 `type` returns `"bytes"` and `len` counts bytes, including NUL and invalid
 UTF-8. The reached observations use ordinary operand evaluation and call
 delivery, then leave the reached state unchanged.
 
 [`BinaryEquals`](../../Silmaril/Languages/Starlark/Lists/Comparison/Thms.lean)
 and [`bytesObservations_exact`, `bytesComparison_exact`](../../Silmaril/Languages/Starlark/Frontend/Module/Bytes/Thms.lean)
-state those results. Truth, rendering, hashing (including dictionary keys),
-indexing, slicing, arithmetic, ordering, and iteration over binary carriers
+state the direct observations. Truth, rendering, hashing (including dictionary
+keys), arithmetic, ordering, and iteration over binary carriers
 remain outside this profile.
 
 ## Bytes construction
