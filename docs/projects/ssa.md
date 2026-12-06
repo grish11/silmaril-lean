@@ -5168,10 +5168,20 @@ The continuation cannot jump back to its own label.
          from application/cast agreement `translate_eq_relabelOperand`,
          pack-encode naturality and compilation naturality). With it, the
          written-exit corridors form a bundled comorphism into the realized
-         institution (`exitRealizedComorphism`).
+         institution (`exitRealizedComorphism`);
+       - for **all** ordered region models
+         ([`Reflection`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/Native/Ordered/Reflection/Thms.lean)),
+         each carrier of the arrow algebra is reflected to its posetal
+         quotient (mutually `≤` arrows identified; operations descended
+         through representatives). The quotient map preserves and reflects
+         `≤` and commutes with evaluation and signature reducts. Satisfaction
+         of written exit sentences is exact (`exit_holds_reflected`). The
+         bundled comorphism into the reflected institution is
+         `exitReflectedComorphism`, with a forgetful comparison from LetCase
+         refinement and a restriction to posetal models that recovers the
+         posetal corridor (`exitReflected_realized`).
 
        Open:
-       - non-posetal models, which would need a posetal quotient;
        - reflection at a single fixed `J`. Completeness quantifies over the
          admissible models of every `J`.
        Operational reflection of flat RTL tables is separate work.
