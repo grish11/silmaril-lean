@@ -493,6 +493,11 @@ abbrev savedDiscardProfile {layout : Core.Closure.Layout}
     (definition : Core.Closure.Dispatch.Definition Core.Closure.Executor.Body layout) : Bool :=
   SelectedTupleEquality.savedDiscardProfile definition
 
+def savedCollectorProfile {layout : Core.Closure.Layout}
+    (definition : Core.Closure.Dispatch.Definition Core.Closure.Executor.Body layout) : Bool :=
+  definition.collectPositionals &&
+    (definition.savedPositionals.bind Core.Closure.Call.PositionalDefaults.collectorFixed?).isSome
+
 def CallContext.recordPublication (context : CallContext) (function : Core.Module.Functions.TopFunction) : CallContext :=
   match Core.Closure.Dispatch.resolve context.table function.ref with
   | .error _ => context
@@ -867,6 +872,16 @@ def prepareSavedPositionals? (context : CallContext) (closure : Function) (value
   unless closure ∈ context.savedPublished ∧ closure ∉ context.published do none
   let .ok definition := Core.Closure.Dispatch.resolve context.table closure.code | none
   if savedDiscardProfile definition && decide (values.length ≤ 9) then values.mapM factoryOperand else none
+
+/-- Mixed defaults/collector support is only a flat discard route. The
+ordinary binder retains sole responsibility for filling and packing. -/
+def prepareSavedCollector? (context : CallContext) (closure : Function) (values : List Value) :
+    Option (List Core.Module.Functions.Operand) := do
+  unless closure ∈ context.savedPublished ∧ closure ∉ context.published do none
+  unless context.frameBuiltins.isNone && decide (values.length ≤ 9) do none
+  let .ok definition := Core.Closure.Dispatch.resolve context.table closure.code | none
+  unless savedCollectorProfile definition && closure.closureTuple.isNone do none
+  values.mapM factoryOperand
 
 /-- The fixed factory slice supplies at most three exact integers. The
 ordinary binder checks the slot count and initializes destinations in order. -/
@@ -2014,7 +2029,7 @@ def invokeSavedDiscard? (space : Namespace) (context : CallContext)
   let .discard := destination | none
   let .function closure := callee | none
   if closure ∈ context.savedPublished ∧ closure ∉ context.published then
-    match prepareSavedPositionals? context closure values with
+    match (prepareSavedPositionals? context closure values).orElse fun _ => prepareSavedCollector? context closure values with
     | some actuals => some (observeDirectCall space (ordinaryCall space context closure actuals))
     | none => some (.ok ⟨.error .unsupported, none⟩, context.heap)
   else none
@@ -2544,7 +2559,8 @@ def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruct
     let binding := match Core.Closure.Dispatch.resolve context.table function.ref with
       | .error error => .error (.publicationFault error)
       | .ok definition =>
-        if definition.savedPositionals.isSome && !savedDiscardProfile definition then .error .unsupported
+        if definition.savedPositionals.isSome && !(savedDiscardProfile definition || savedCollectorProfile definition) then
+          .error .unsupported
         else .ok (some (name, .function function.closure))
     (⟨binding, [], none⟩, context.heap)
   | .call destination name arguments =>
