@@ -25,6 +25,16 @@ open Core.Closure (Function Heap)
 open Core.Module (ListHeap ListObject)
 open Core.Closure.Executor (Fault labelledIn)
 
+/-- Reuse the same allocation and ordered stores as Ordinary. Namespace
+settlement replays the stores and produces no call observation. -/
+theorem effect_residual {scope : Source.Scope} (space : Namespace) (context : CallContext)
+    (plan : StarredResidual.Plan) :
+    let value := Core.Closure.Value.flatList ⟨context.heap.next, plan.residual.map Core.Module.TupleDispatch.Element.int⟩
+    let writes := residualWrites plan value
+    let reached := writes.foldl (fun heap (name, value) => heap.writeGlobal name value) (context.heap.allocate value).2
+    effect (scope := scope) space context (.starredResidual plan) =
+      finishGlobalWrites space (⟨.ok none, [], none⟩, reached) := rfl
+
 /-- The direct-call observation retains the reached heap and the integer
 message, rather than normalizing it to an empty assertion payload. -/
 theorem observeDirectCall_integerMessage (space : Namespace) (heap : Heap) (argument : Int) :

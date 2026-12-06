@@ -188,6 +188,7 @@ inductive Instruction (scope : Scope) where
   | textAssertion (plan : TextAssertion.Plan)
   | sequenceRead (destination : Core.Module.Functions.Destination) (read : SequenceIndex)
   | evaluateList (action : ModuleEvaluation)
+  | starredResidual (plan : StarredResidual.Plan)
   | bindTuple (name : String) (items : List Core.Closure.GlobalTupleItem) (trackClosed : Bool := false)
   | assertNot (condition : Operand scope)
   | assertIntegerBuiltin (test : IntegerBuiltinTest scope)
@@ -486,6 +487,9 @@ def lowerInstructions {scope : Scope} (tree : Source.ScopeTree) (next : Nat) (ac
   | .clearDictionary destination call :: rest => do
     let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.clearDictionary destination call :: instructions, blocks)
+  | .starredResidual plan :: rest => do
+    let (instructions, blocks) ← lowerInstructions tree next rest manifest
+    return (.starredResidual plan :: instructions, blocks)
   | .flatList action :: rest => do
     let some code := lowerFlatListAction action | throw .callOperand
     let (instructions, blocks) ← lowerInstructions tree next rest manifest
@@ -1388,6 +1392,19 @@ def evaluateTuple (session : Session) (items : List Core.Closure.GlobalTupleItem
   let frame : Frame ⟨0, 0, 0⟩ := ⟨Fin.elim0, Fin.elim0, Fin.elim0⟩
   Core.Closure.Executor.evalTupleContentsIn session.globals session.heap frame items
 
+def residualWrites (plan : StarredResidual.Plan) (list : Value) : List (String × Value) :=
+  let first := (plan.names.before.zip plan.first).map fun (name, value) => (name, Value.int value)
+  let last := (plan.names.after.zip plan.last).map fun (name, value) => (name, Value.int value)
+  first ++ (plan.names.starred, list) :: last
+
+/-- Construct the list before any store, then hand off the ordered writes.
+The closed tuple has no escaping reference; the fresh list always does. -/
+def prepareResidualWith {H : Type} (ops : Core.Closure.Executor.Preparation H) (heap : H)
+    (plan : StarredResidual.Plan) : EStateM.Result Core.Closure.Failure H (List (String × Value)) :=
+  match Core.Closure.Executor.allocateFlatList ops heap (plan.residual.map Core.Module.TupleDispatch.Element.int) with
+  | .ok list reached => .ok (residualWrites plan list) reached
+  | .error failure reached => .error failure reached
+
 def bindDictionary (session : Session) (name : String) (display : List Core.Module.Dictionary.Entry) : Session :=
   let (object, heap) := session.heap.materializeDictionary display
   { session.bindGlobal name (.dictionary object) with heap }
@@ -1685,6 +1702,10 @@ def advance {scope : Scope} (table : CodeTable) : State scope → List Event × 
     | .sequenceUnpack plan => ([], .calling (prepareUnpack session plan) rest)
     | .itemMutation operation => ([], .calling (prepareItemMutation session operation) rest)
     | .evaluateList action => ([], .calling (prepareModuleEvaluation session action) rest)
+    | .starredResidual plan => ([], match prepareResidualWith .ordinary session.heap plan with
+      | .ok writes heap => .ready (writes.foldl (fun reached (name, value) => reached.bindGlobal name value)
+          { session with heap }) rest
+      | .error fault heap => .finished { session with heap } (operandFailure fault))
     | .sequenceRead destination read => ([], .calling (prepareSequenceRead session destination read) rest)
     | .bindComputedDictionary name items =>
       ([], .calling (prepareComputedDictionary session name items) rest)

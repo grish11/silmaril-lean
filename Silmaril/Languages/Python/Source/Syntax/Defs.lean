@@ -82,6 +82,7 @@ end
 
 inductive Target where
   | name (identifier : Name)
+  | starredName (identifier : Name)
   | attribute (receiver : Expr) (field : Name)
   | subscript (receiver index : Expr)
   | tuple (elements : List Target)

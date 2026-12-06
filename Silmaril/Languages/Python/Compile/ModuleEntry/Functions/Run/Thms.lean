@@ -73,6 +73,20 @@ theorem settleClassStatement_error {scope : Source.Scope} (session : Core.Module
       .finished (Core.Module.Functions.reachedSession session.globals heap session.lists session.classBuilder)
         (classStatementFailure failure) := rfl
 
+/-- Preparation allocates exactly one list, even when the middle is empty.
+The ordered writes use that very object and do not allocate replacements. -/
+theorem prepareResidual_exact {H : Type} (ops : Core.Closure.Executor.Preparation H) (heap : H)
+    (plan : StarredResidual.Plan) :
+    let value := Core.Closure.Value.flatList ⟨(ops.project heap).next,
+      plan.residual.map Core.Module.TupleDispatch.Element.int⟩
+    prepareResidualWith ops heap plan = .ok (residualWrites plan value) (ops.allocate heap value) := rfl
+
+/-- The reached binding step is shared by Ordinary and Finite. -/
+theorem advanceFinite_residual {scope : Source.Scope} (rows : Core.Closure.Finite.Executor.CodeRows)
+    (session : Core.Module.Functions.Session) (plan : StarredResidual.Plan) (tail : List (Instruction scope)) :
+    advanceFinite rows (.ready session (.starredResidual plan :: tail)) =
+      advance rows.project (.ready session (.starredResidual plan :: tail)) := rfl
+
 /-- Publication uses the actual returned value after replaying reached writes. -/
 theorem settleClassStatement_success {scope : Source.Scope} (session : Core.Module.Functions.Session)
     (destination : String) (rest : List (Instruction scope))

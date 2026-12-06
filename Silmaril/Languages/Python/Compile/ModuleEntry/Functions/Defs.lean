@@ -13,6 +13,7 @@ public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.ModuleClas
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.NormalTry.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.NumericArgument.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.PreparedClass.Defs
+public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.StarredResidual.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.TextAssertion.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.TextSlice.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.TupleChain.Defs
@@ -877,6 +878,12 @@ def ModuleReceivers.afterLoop {scope : Scope} (receivers : ModuleReceivers) (cod
   ⟨receivers.instances.filter keep, receivers.dictionaries.filter keep,
     receivers.localModules.filter keep, receivers.classes.filter keep⟩
 
+def ModuleReceivers.afterResidual (receivers : ModuleReceivers) (names : StarredResidual.TargetNames) : ModuleReceivers :=
+  let writes := names.before ++ names.starred :: names.after
+  let keep := fun name => !writes.contains name
+  ⟨receivers.instances.filter keep, receivers.dictionaries.filter keep,
+    receivers.localModules.filter keep, receivers.classes.filter keep⟩
+
 def lowerDictionaryMembership (scope : Scope) (negated : Bool) (key : Source.Expr) (receiver : Name) :
     Except Error {argument // ArgumentTranslation scope
       (.comparison key [(if negated then .notIn else .in_, .name receiver)]) argument} := do
@@ -1209,21 +1216,28 @@ namespace ComparisonConjunction
 inductive Check (scope : Scope) where
   | scalar (operand : Operand scope)
   | call (plan : CallAssertion.Plan (CallArgument scope) (CallValue scope))
+  | listEqual (left right : SequenceReceiver scope)
 
 inductive Checked (scope : Scope) : Source.Expr → Check scope → Prop where
   | scalar {left links operand} (checked : TestTranslation scope (.comparison left links) operand) :
       Checked scope (.comparison left links) (.scalar operand)
   | call {left links plan} (checked : CallAssertion.Translation scope (.assert_ (.comparison left links) none) plan) :
       Checked scope (.comparison left links) (.call plan)
+  | listEqual {left links lhs rhs}
+      (checked : FlatListTranslation scope (.assert_ (.comparison left links) none) (.equal lhs rhs)) :
+      Checked scope (.comparison left links) (.listEqual lhs rhs)
 
 def comparison? (scope : Scope) (receivers : ModuleReceivers) :
     (source : Source.Expr) → Option {check // Checked scope source check}
   | .comparison left links =>
     if let some plan := CallAssertion.check scope receivers (.assert_ (.comparison left links) none) then
       some ⟨.call plan.val, .call plan.property⟩
-    else
-      (lowerTest scope (.comparison left links)).toOption.map fun operand =>
-        ⟨.scalar operand.val, .scalar operand.property⟩
+    else if let some operand := (lowerTest scope (.comparison left links)).toOption then
+      some ⟨.scalar operand.val, .scalar operand.property⟩
+    else do
+      let some ⟨.equal lhs rhs, checked⟩ := flatListAction? scope receivers.instances
+        (.assert_ (.comparison left links) none) | none
+      return ⟨.listEqual lhs rhs, .listEqual checked⟩
   | _ => none
 
 inductive Checks (scope : Scope) : List Source.Expr → List (Check scope) → Prop where
@@ -1778,6 +1792,7 @@ inductive CallStep (scope : Scope) where
 def CallStep.conjunct {scope : Scope} : ComparisonConjunction.Check scope → CallStep scope
   | .scalar operand => .plain (.scalar (.assertion operand))
   | .call plan => .assertCall plan
+  | .listEqual lhs rhs => .flatList (.equal lhs rhs)
 
 inductive CallSuite (scope : Scope) (inactive : Bool) : List Source.Stmt → List (CallStep scope) → Prop where
   | nil : CallSuite scope inactive [] []
@@ -2026,6 +2041,7 @@ inductive Action (scope : Scope) where
   | itemMutation (operation : ItemMutation (CallArgument scope))
   | sequenceUnpack (plan : SequenceUnpack (CallArgument scope))
   | textAssertion (plan : TextAssertion.Plan)
+  | starredResidual (plan : StarredResidual.Plan)
   | sequenceRead (destination : Destination scope) (read : SequenceRead scope)
   | flatList (action : FlatListAction scope)
   | bindTuple (name : Name) (reference : GlobalReference scope name) (items : List Core.Closure.GlobalTupleItem)
@@ -2069,6 +2085,7 @@ inductive Action (scope : Scope) where
 def Action.conjunct {scope : Scope} : ComparisonConjunction.Check scope → Action scope
   | .scalar operand => .scalar (.assertion operand)
   | .call plan => .assertCall plan
+  | .listEqual lhs rhs => .flatList (.equal lhs rhs)
 
 abbrev Action.assertSequenceLength {scope : Scope} (test : SequenceLengthTest scope) : Action scope :=
   .assertIntegerBuiltin test.toIntegerBuiltin
@@ -2118,6 +2135,10 @@ inductive Translation (tree : ScopeTree) : Nat → List Source.Stmt → List (Ac
       (right : ArgumentTranslation tree.scope source value)
       (remaining : Translation tree index rest tail) :
       Translation tree index (.augAssign name operator source :: rest) (.augAssign name reference op value :: tail)
+  | starredResidual {index statement rest plan tail}
+      (checked : StarredResidual.Translation tree.scope statement plan)
+      (remaining : Translation tree index rest tail) :
+      Translation tree index (statement :: rest) (.starredResidual plan :: tail)
   | unpack {index statement rest actions tail}
       (checked : Unpack.Translation tree.scope statement actions) (remaining : Translation tree index rest tail) :
       Translation tree index (statement :: rest) (actions.map .scalar ++ tail)
@@ -2581,6 +2602,9 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
     else if let some checked := ComparisonConjunction.check tree.scope receivers statement then
       let tail ← lowerPlan tree index rest receivers
       return ⟨checked.val.map Action.conjunct ++ tail.val, .assertConjunction checked.property tail.property⟩
+    else if let some checked := StarredResidual.check? tree.scope statement then
+      let tail ← lowerPlan tree index rest (receivers.afterResidual checked.val.names)
+      return ⟨.starredResidual checked.val :: tail.val, .starredResidual checked.property tail.property⟩
     else if let some checked := Unpack.check tree.scope statement then
       let tail ← lowerPlan tree index rest receivers
       return ⟨checked.val.map .scalar ++ tail.val, .unpack checked.property tail.property⟩

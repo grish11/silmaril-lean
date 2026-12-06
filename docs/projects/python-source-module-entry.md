@@ -87,8 +87,18 @@ handler class after unpacking fails. Run the CPython 3.13.5 comparison
 and the ordinary/Finite controls with
 `python3.13 -I scripts/check-python-sequence-unpack.py --upstream /path/to/pinned/rigorous`.
 
+A single flat module target can also unpack a closed tuple of at most
+12 signed integers into fixed names and one starred name. The checker
+requires enough items for both fixed segments. The runner allocates
+one fresh list for the remainder, even if empty, before applying the
+stores in left-to-right target order. There is no runtime `list` lookup
+or call receipt. A module prefix can stop before this step or observe
+the entire assignment; it cannot observe a partial store from this
+closed, non-failing path. Live RHS values, nested starred targets, and
+attribute or subscript targets are not selected.
+
 A message-free assertion can combine checked comparisons with `and`.
-Each term uses the existing scalar or call assertion. The first false
+Each term uses the existing scalar, call, or list-display assertion. The first false
 term or reached error ends the assertion and skips the rest. The same
 sequence is available in checked protected suites, with their existing
 dispatch and cleanup rules. Live dictionary lookups and named calls
@@ -99,6 +109,11 @@ complete in ordinary execution and all three fixed seeded profiles.
 The first two lines of `testdicts1.py` exercise the indexed-read
 conjunction. Run the CPython 3.13.5 comparison and the ordinary/Finite controls with
 `python3.13 -I scripts/check-python-unpack-conjunction.py --upstream /path/to/pinned/rigorous`.
+The unchanged `testassign9.py` completes even with no helpers or
+builtins, including its final empty-list comparison. The first line of
+`testassign8.py` binds its nonempty residual; the whole file's assertion
+message is outside this profile. The starred-assignment differential is
+`python3.13 -I scripts/check-python-starred-residuals.py --upstream /path/to/pinned/rigorous --output /tmp/residuals.json`.
 
 The same integer-result assertion path accepts `ord` with one positional
 text literal containing exactly one Unicode code point. The checker

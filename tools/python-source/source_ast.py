@@ -168,6 +168,22 @@ def binding_target(node):
     raise UnsupportedSyntax(node)
 
 
+def module_assignment_target(target):
+    # Only one flat starred name in a single module assignment target is
+    # represented here. Other target forms retain the old intake boundary.
+    if isinstance(target, (ast.Tuple, ast.List)):
+        elements = target.elts
+        if sum(isinstance(item, ast.Starred) for item in elements) == 1 and all(
+            isinstance(item, ast.Name) or isinstance(item, ast.Starred) and isinstance(item.value, ast.Name)
+            for item in elements
+        ):
+            kind = "tuple" if isinstance(target, ast.Tuple) else "list_"
+            return constructor(kind, lean_list(
+                constructor("starredName", quote(item.value.id)) if isinstance(item, ast.Starred) else binding_target(item)
+                for item in elements))
+    return binding_target(target)
+
+
 def suite(nodes, *, function_body=False):
     return lean_list(statement(node, function_body=function_body) for node in nodes)
 
@@ -184,7 +200,8 @@ def import_name(alias):
 def statement(node, *, module_body=False, function_body=False):
     match node:
         case ast.Assign(targets=targets, value=value):
-            return constructor("assignTargets", lean_list(map(binding_target, targets)), expression(value))
+            lower_target = module_assignment_target if module_body and len(targets) == 1 else binding_target
+            return constructor("assignTargets", lean_list(map(lower_target, targets)), expression(value))
         case ast.AugAssign(target=ast.Name(id=name), op=op, value=value) if (
             (module_body and type(op) is not ast.MatMult) or (function_body and type(op) in (ast.Add, ast.Sub))
         ):
