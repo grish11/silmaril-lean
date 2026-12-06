@@ -120,10 +120,13 @@ unconditional writer theorem, built in stages:
 3. structured instructions and expressions (`block`, `loop`, `if`, `try_table`);
 4. the writer: `Full.Binary.outputBytes o = .ok b → framing o.encoding = .core →
    toCoreModule o.payload = .ok (m, l) → Binary.Core.Encodes b.data.toList m`.
+   Stated in this form, it composes directly with `Binary.Core.decode?_of_encodes`
+   (decoding returns `m` exactly within the locals limit, and fails otherwise) and
+   `Binary.Core.canonical?_of_encodes`; no further decoder work is needed.
 
 Boundaries with neighbouring tracks:
 
-- The Wax Core fragment's codec laws (#7769, `Wax.Theory.Codec`) are about binaries
+- The Wax Core Fragment's codec laws (`Wax.CoreFragment.Codec`, fragment only) are about binaries
   written by `Binaryen.Exe`. There, writer soundness is `encodeModule?_sound`. Their
   `toWasm_conforms_iff` is the counterpart of `decodeTarget_encodeChecked` here.
 - The whole-module decoder into the `Output` shape (#7762) reads the full target grammar.
