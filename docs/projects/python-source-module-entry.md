@@ -1691,7 +1691,8 @@ it still refuses the fixture's native calls.
 ### Bounded parallel assignment in linked functions
 
 A single flat tuple target of names can unpack a private tuple display of
-up to eight literals or name reads into up to eight destinations. The
+up to eight integer, Boolean or `None` literals or name reads into up to
+eight destinations. The
 compiler resolves each destination to its fast-local slot, owned/captured
 cell, or declared module global. Implicit globals are not destinations.
 
