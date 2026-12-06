@@ -177,17 +177,19 @@ inductive Globals (state : State) : List String → List (String × Value) → P
       state.bindingValue (globalSlot name) = .error error → Globals state names rest →
       Globals state (name :: names) rest
 
-/-- Failure restores the caller with the exact residual heap and has
-no publication. Success exports public initialized names and freezes
-everything reachable from all initialized globals. -/
+/-- Failure restores the caller with the exact residual heap and report trace
+and has no publication. Success keeps the trace, exports public initialized
+names and freezes everything reachable from all initialized globals. -/
 inductive Finishes (names : List String) (caller : State) :
     Modules.Result Unit → Modules.Result Modules.Published → Prop where
   | failed {state : State} {error : Modules.Error} :
-      Finishes names caller (.error error state) (.error error { caller with heap := state.heap })
+      Finishes names caller (.error error state)
+        (.error error { caller with heap := state.heap, reports := state.reports })
   | published {state : State} {values : List (String × Value)} {heap : Lists.Heap} :
       Globals state names values →
       Lists.Freezes state.heap (values.filterMap fun (_, value) => value.address?) heap →
       Finishes names caller (.ok () state)
-        (.ok ⟨values.filter (fun (name, _) => Modules.isPublic name)⟩ { caller with heap })
+        (.ok ⟨values.filter (fun (name, _) => Modules.isPublic name)⟩
+          { caller with heap, reports := state.reports })
 
 end Silmaril.Languages.Starlark.Modules.Resolve.Capture.Leaf

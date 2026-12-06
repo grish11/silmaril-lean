@@ -51,9 +51,8 @@ theorem read_set (context : Silmaril.Languages.Starlark.Functions.Lowering.Resol
     cases h : HostBuiltin.resolve context.profile.host "set" with
     | none => rfl
     | some id =>
-      cases id
       have named := HostBuiltin.resolve_name h
-      simp [HostBuiltin.sourceName] at named
+      cases id <;> simp [HostBuiltin.sourceName] at named
   by_cases localName : "set" ∈ context.locals <;> by_cases globalName : "set" ∈ context.globals <;>
     by_cases enabled : context.profile.set <;>
     simp [resolveReadValue, Silmaril.Languages.Starlark.resolveName, localName, globalName, absent, enabled, noHost]

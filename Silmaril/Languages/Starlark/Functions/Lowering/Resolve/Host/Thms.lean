@@ -27,4 +27,22 @@ theorem hostLookup_mem {profile : Profile} {name : String} {id : Lists.HostBuilt
     (found : Lists.HostBuiltin.resolve profile.host name = some id) : id ∈ profile.host :=
   List.mem_of_find?_eq_some found
 
+/-- No profile lacking the reporter can resolve an otherwise unbound
+`error`. A producer's profile or the presence of a runtime sink is irrelevant. -/
+theorem resolveRead_noReporter (context : Context)
+    (unbound : Starlark.resolveName context.locals context.globals "error" = .error (.undefinedName "error"))
+    (absent : .report ∉ context.profile.host) :
+    resolveReadValue context "error" = .error (.lexical (.undefinedName "error")) := by
+  have noHost : Lists.HostBuiltin.resolve context.profile.host "error" = none := by
+    cases found : Lists.HostBuiltin.resolve context.profile.host "error" with
+    | none => rfl
+    | some id =>
+      have name := Lists.HostBuiltin.resolve_name found
+      cases id with
+      | floatEq => simp [Lists.HostBuiltin.sourceName] at name
+      | report => exact (absent (hostLookup_mem found)).elim
+  have regular : Lists.Builtin.resolve "error" = none := rfl
+  have notSet : ("error" == "set") = false := rfl
+  simp [resolveReadValue, unbound, noHost, notSet, regular]
+
 end Silmaril.Languages.Starlark.Functions.Lowering.Resolve

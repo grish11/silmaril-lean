@@ -131,10 +131,12 @@ def ExtremumKind.order : ExtremumKind → OrderOp
 module. None is a universal name, and no entry carries an external callback. -/
 inductive HostBuiltin where
   | floatEq
+  | report
   deriving DecidableEq, BEq, ReflBEq, LawfulBEq, Repr
 
 def HostBuiltin.sourceName : HostBuiltin → String
   | .floatEq => "_floateq"
+  | .report => "error"
 
 /-- Find an explicitly supplied capability by its canonical source name. -/
 def HostBuiltin.resolve (supplied : List HostBuiltin) (name : String) : Option HostBuiltin :=
@@ -223,6 +225,7 @@ def Builtin.name : Builtin → String
   | .hash => "hash"
   | .ord => "ord"
   | .host .floatEq => "floateq"
+  | .host .report => "error"
   | .bytesConvert => "bytes"
   | .fail => "fail"
   | .reversed => "reversed"
@@ -455,8 +458,13 @@ structure State where
   slots : Binding → Option Slot := fun _ => none
   /-- One entry per guarded iterator, with the innermost iterator first. -/
   iterators : List Address := []
+  /-- Explicit report sink, in emission order. `none` installs no sink.
+  Entries are body bytes, not stack traces or formatted diagnostics. -/
+  reports : Option (Array (Array UInt8)) := none
 
 inductive Error where
+  | reportSinkMissing
+  | reportLimit (limit : Nat)
   | uninitialized (binding : Binding)
   | danglingAddress (address : Address)
   | indexTarget
