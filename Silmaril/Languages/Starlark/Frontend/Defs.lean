@@ -1,7 +1,7 @@
 module
 
 public import Silmaril.Languages.Starlark.Defs
-public import Silmaril.Languages.Starlark.Frontend.Lexer.Defs
+public import Silmaril.Languages.Starlark.Frontend.InlineSuite.Defs
 public import Silmaril.Languages.Starlark.Lists.Defs
 
 /-! # Scalar Starlark source text
@@ -583,6 +583,21 @@ private structure SuiteGrammar (Stmt Test : Type) where
   continueLoop : Option Stmt := none
   define : Option (LocatedFunction Stmt → Stmt) := none
   defaultValue : Option DefaultParser := none
+  inlineDefinition : Bool := false
+
+-- A logical line, not a slice of physical source: quoted semicolons and
+-- newlines within delimiters have already been handled by the lexer.
+private def parseInlineDefinition {Stmt Test : Type} (grammar : SuiteGrammar Stmt Test)
+    (exprFuel : Nat) (s : Stream) : Except Diagnostic (List (LocatedStmt Stmt) × Stream) := do
+  match s.peek.kind with
+  | .keyword "def" | .keyword "if" | .keyword "for" | .keyword "elif" | .keyword "else" =>
+    failAt (.unsupported .inlineSuite) s
+  | _ =>
+    let parsed : Except Diagnostic (LocatedStmt Stmt × List Token) := do
+      let (stmt, rest) ← grammar.small exprFuel true s
+      return (⟨⟨s.peek.span.start, rest.lastEnd⟩, stmt⟩, rest.remaining)
+    let (body, tail) ← InlineSuite.normalize parsed
+    return (body, ⟨tail, (body.head?.map (·.span.stop)).getD s.lastEnd⟩)
 
 private def scalarSuite : SuiteGrammar SourceStmt SourceExpr :=
   { small := parseSmallStmt, test := fun fuel => parseExpr fuel 0,
@@ -669,7 +684,12 @@ private def parseFunctionAt {Stmt Test : Type} (grammar : SuiteGrammar Stmt Test
     let (name, rest) ← parseName s.pop
     let (parameters, keywordOnly, kwargs, rest) ←
       parseParameters exprFuel grammar.defaultValue exprFuel (← consumeSymbol "(" rest) [] none
-    let (body, rest) ← parseSuite grammar exprFuel fuel (← consumeSymbol ":" rest)
+    let start ← consumeSymbol ":" rest
+    let (body, rest) ←
+      match start.peek.kind with
+      | .newline | .eof => parseSuite grammar exprFuel fuel start
+      | _ => if grammar.inlineDefinition then parseInlineDefinition grammar exprFuel start
+             else parseSuite grammar exprFuel fuel start
     return (⟨name, parameters, ⟨s.peek.span.start, rest.lastEnd⟩, body, keywordOnly, kwargs⟩, rest)
 
 end
@@ -1089,6 +1109,7 @@ private def moduleSuite : SuiteGrammar FunctionStmt CallOperand where
   continueLoop := some .continueLoop
   define := some .define
   defaultValue := some parseModuleDefault
+  inlineDefinition := true
 
 private def parseFileSmall (exprFuel : Nat) (s : Stream) : Except Diagnostic (FileCommand × Stream) := do
   match s.remaining with
