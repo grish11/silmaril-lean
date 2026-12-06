@@ -5,6 +5,7 @@ import Silmaril.Languages.Starlark.Functions.Builtins.Zip.Thms
 import Silmaril.Languages.Starlark.Functions.Builtins.Sorted.Thms
 import Silmaril.Languages.Starlark.Functions.Builtins.Extremum.Thms
 import Silmaril.Languages.Starlark.Functions.Builtins.IntConversion.Thms
+import Silmaril.Languages.Starlark.Functions.Builtins.BytesConstruction.Thms
 import Silmaril.Languages.Starlark.Functions.Builtins.StringHash.Thms
 import Silmaril.Languages.Starlark.Functions.Builtins.Fail.Thms
 import Silmaril.Languages.Starlark.Functions.Builtins.FloatConversion.Thms
@@ -321,6 +322,7 @@ theorem invoke_eq_of_invokes {state : State} {id : Builtin} {args : Actual} {out
   | hash ran => exact (hashes_iff ..).mp ran
   | intConvert ran => exact (intCalls_iff ..).mp ran
   | floatConvert ran => exact (floatCalls_iff ..).mp ran
+  | bytesConvert ran => exact (bytesCalls_iff ..).mp ran
   | fail ran => exact (failCalls_iff ..).mp ran
   | dict ran => exact (constructsDict_iff ..).mp ran
   | @zip values out ran =>
@@ -401,6 +403,9 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
   by_cases noFloat : id = .floatConvert
   · subst id
     exact .floatConvert ((floatCalls_iff ..).mpr rfl)
+  by_cases noBytes : id = .bytesConvert
+  · subst id
+    exact .bytesConvert ((bytesCalls_iff ..).mpr rfl)
   by_cases noFail : id = .fail
   · subst id
     exact .fail ((failCalls_iff ..).mpr rfl)
@@ -430,6 +435,7 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
       | extremum => exact (noExtremum _ rfl).elim
       | intConvert => exact (noInt rfl).elim
       | floatConvert => exact (noFloat rfl).elim
+      | bytesConvert => exact (noBytes rfl).elim
       | fail => exact (noFail rfl).elim
       | dict => exact (noDict rfl).elim
       | set => exact .setEmpty ((GoSet.Runtime.allocates_iff ..).mpr rfl)
@@ -474,6 +480,7 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
         | extremum => exact (noExtremum _ rfl).elim
         | intConvert => exact (noInt rfl).elim
         | floatConvert => exact (noFloat rfl).elim
+        | bytesConvert => exact (noBytes rfl).elim
         | fail => exact (noFail rfl).elim
         | dict => exact (noDict rfl).elim
         | enumerate =>
@@ -580,6 +587,7 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
         | extremum => exact (noExtremum _ rfl).elim
         | intConvert => exact (noInt rfl).elim
         | floatConvert => exact (noFloat rfl).elim
+        | bytesConvert => exact (noBytes rfl).elim
         | fail => exact (noFail rfl).elim
         | dict => exact (noDict rfl).elim
         | any => exact .any (quantifies_quantify .any true state value)

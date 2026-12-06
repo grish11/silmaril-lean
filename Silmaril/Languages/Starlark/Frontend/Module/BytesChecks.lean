@@ -47,7 +47,7 @@ out = (mark(1, result) == mark(2, b"\377"), type(mark(3, result)), len(mark(4, r
 "#, "wider", some "True", none, "", none⟩,
   ⟨"repr_wider", r#"out = repr(b"\xff")
 "#, "wider", some "\"b\\\"\\\\xff\\\"\"", none, "", none⟩,
-  ⟨"constructor_wider", "out = bytes([65, 66, 67])\n", "wider", some "b\"ABC\"", none, "", none⟩,
+  ⟨"constructor_wider", "out = bytes([65, 66, 67])\n", "shared", some "b\"ABC\"", none, "", none⟩,
   ⟨"key_wider", "out = {b'abc': 7}\n", "wider", some "{b\"abc\": 7}", none, "", none⟩,
   ⟨"index_wider", "out = b'abc'[0]\n", "wider", some "b\"a\"", none, "", none⟩,
   ⟨"nested_compare_wider", "out = [b'abc'] == [b'abc']\n", "wider", some "True", none, "", none⟩]
@@ -62,16 +62,16 @@ private def check (fixture : InlineDefinitionChecks.Fixture) : Bool := Id.run do
     let .error (.frontend diagnostic) := runUtf8 fixture.source.toUTF8 | return false
     return diagnostic.kind == kind
   let .ok parsed := parseUtf8 fixture.source.toUTF8 | return false
-  if fixture.name == "constructor_wider" then
-    let .error _ := Resolve.resolve parsed.toCommands | return false
-    return true
   let .ok resolved := Resolve.resolve parsed.toCommands | return false
   let caller : State := { iterators := [91, 91] }
   match initializeModule resolved.program (fun _ => none) resolved.source caller with
   | .ok _ state =>
     let reached := { state with slots := (enter resolved.source caller).slots }
-    return fixture.category == "shared" && render reached "out" == fixture.result &&
-      render reached "events" == fixture.events && state.iterators == caller.iterators
+    let outOK := if fixture.name == "constructor_wider" then
+      (reached.bindingValue (globalSlot "out")).toOption == some (.bytes #[65, 66, 67])
+      else render reached "out" == fixture.result
+    return fixture.category == "shared" && outOK && render reached "events" == fixture.events &&
+      state.iterators == caller.iterators
   | .error (.runtime error) state =>
     let reached := { state with slots := (enter resolved.source caller).slots }
     let refused := match fixture.name, error with

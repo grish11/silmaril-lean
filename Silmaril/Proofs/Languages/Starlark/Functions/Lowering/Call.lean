@@ -455,6 +455,16 @@ private theorem floatCallAction (actual : Actual) : FrameAction (Builtins.floatC
   | ok => exact actionPure _
   | error => exact actionThrow _
 
+private theorem bytesCallAction (actual : Actual) : FrameAction (Builtins.bytesCall actual) := by
+  have read (source : Value) : FrameAction (Builtins.bytesAt source) := by
+    have sequence : FrameAction (do
+        let (guard, cursor) ← Iteration.acquireIterator source
+        fun s => Iteration.restoreIterators s.iterators
+          (Builtins.bytesFromCursor cursor (Iteration.enterIterator s guard))) :=
+      actionBind (acquireAction source) fun (guard, cursor) => scopedCursorAction (actionExcept _) guard
+    cases source <;> first | exact sequence | exact actionPure _ | exact actionThrow _
+  exact actionBind (actionExcept _) read
+
 private theorem failCallAction (actual : Actual) : FrameAction (Builtins.failCall actual) := by
   constructor
   · intro state bindings
@@ -683,7 +693,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
     cases entry
     cases id <;> first | exact actionThrow _ | exact updateCallAction _ _ | exact formatAtAction _ _ |
       exact sortedCallAction _ | exact constructDictAction _ | exact extremumCallAction _ _ | exact intCallAction _ |
-      exact floatCallAction _ | exact failCallAction _
+      exact floatCallAction _ | exact bytesCallAction _ | exact failCallAction _
   | nil =>
     cases positional with
     | nil =>
@@ -697,6 +707,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
       | extremum => exact extremumCallAction _ ⟨[], []⟩
       | intConvert => exact intCallAction ⟨[], []⟩
       | floatConvert => exact floatCallAction ⟨[], []⟩
+      | bytesConvert => exact bytesCallAction ⟨[], []⟩
       | fail => exact failCallAction ⟨[], []⟩
       | set => exact setAllocateAction none
       | setClear => exact setClearAction _
@@ -726,6 +737,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
         | extremum => exact extremumCallAction _ ⟨value :: second :: tail, []⟩
         | intConvert => exact intCallAction ⟨value :: second :: tail, []⟩
         | floatConvert => exact floatCallAction ⟨value :: second :: tail, []⟩
+        | bytesConvert => exact bytesCallAction ⟨value :: second :: tail, []⟩
         | fail => exact failCallAction ⟨value :: second :: tail, []⟩
         | enumerate =>
           cases tail with
@@ -785,6 +797,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
         | extremum => exact extremumCallAction _ ⟨[value], []⟩
         | intConvert => exact intCallAction ⟨[value], []⟩
         | floatConvert => exact floatCallAction ⟨[value], []⟩
+        | bytesConvert => exact bytesCallAction ⟨[value], []⟩
         | fail => exact failCallAction ⟨[value], []⟩
         | setAdd | setDiscard | setRemove => exact setEditAction _ _
         | setUnion => exact setUnionAction _ (some _)

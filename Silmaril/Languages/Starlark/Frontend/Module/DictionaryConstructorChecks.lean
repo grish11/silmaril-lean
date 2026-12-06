@@ -84,10 +84,6 @@ private def check (fixture : InlineDefinitionChecks.Fixture) : Bool := Id.run do
   if let some expected := fixture.rejected then
     let .error (.frontend diagnostic) := runUtf8 fixture.source.toUTF8 | return false
     return diagnostic.kind == expected
-  if fixture.category == "wider" then
-    let .error (.validation (.expression (.lexical (.undefinedName "bytes")))) :=
-      runUtf8 fixture.source.toUTF8 | return false
-    return true
   let .ok parsed := parseUtf8 fixture.source.toUTF8 | return false
   let .ok resolved := Resolve.resolve parsed.toCommands | return false
   let scratch := Comprehensions.expressionSlot
@@ -98,6 +94,7 @@ private def check (fixture : InlineDefinitionChecks.Fixture) : Bool := Id.run do
     | .error error state => (state, some error)
   let reached := { state with slots := (enter resolved.source caller).slots }
   let matched := match fixture.name, err with
+    | "wider_bytes_key", some (.runtime (.unhashableKey (.bytes payload))) => payload == #[120]
     | "corpus_duplicate", some (.runtime (.multipleArgumentValues "a")) => true
     | "corpus_bad_source", some (.runtime (.builtinType .dict (.scalar .none))) => true
     | "arity_before_source", some (.runtime (.builtinArity .dict 0 1 2)) => true
@@ -109,7 +106,8 @@ private def check (fixture : InlineDefinitionChecks.Fixture) : Bool := Id.run do
     | _, _ => false
   return matched && state.iterators == caller.iterators &&
     (state.bindingValue scratch).toOption == some sentinel &&
-    render reached "events" == fixture.events && render reached "out" == fixture.result
+    render reached "events" == fixture.events &&
+    render reached "out" == (if fixture.category == "wider" then none else fixture.result)
 
 #guard fixtures.all check
 

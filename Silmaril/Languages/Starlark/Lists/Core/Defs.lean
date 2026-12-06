@@ -134,7 +134,7 @@ inductive Builtin where
   | extremum (kind : ExtremumKind)
   | intConvert
   | floatConvert
-  | hash | fail
+  | hash | fail | bytesConvert
   | reversed
   | stringRender (kind : StringRender)
   | setAdd (receiver : Address)
@@ -201,6 +201,7 @@ def Builtin.name : Builtin → String
   | .intConvert => "int"
   | .floatConvert => "float"
   | .hash => "hash"
+  | .bytesConvert => "bytes"
   | .fail => "fail"
   | .reversed => "reversed"
   | .stringRender kind => kind.name
@@ -248,7 +249,7 @@ def Builtin.name : Builtin → String
 /-- Resolve a name after lexical lookup has ruled out a shadowing binding. -/
 def Builtin.resolve (name : String) : Option Builtin :=
   ([.bool, .len, .type, .list, .tuple, .dict, .range, .abs, .any, .all, .enumerate, .zip, .sorted,
-    .extremum .minimum, .extremum .maximum, .intConvert, .floatConvert, .hash, .fail, .reversed,
+    .extremum .minimum, .extremum .maximum, .intConvert, .floatConvert, .hash, .fail, .bytesConvert, .reversed,
     .stringRender .repr, .stringRender .str] : List Builtin).find?
     (fun id => id.name == name)
 
@@ -598,6 +599,9 @@ inductive Error where
   | floatIntegerRange
   | floatTextRange
   | floatTextLimit (bytes : Nat)
+  | bytesElementType (index : Nat) (value : Value)
+  | bytesElementRange (index : Nat) (value : Int)
+  | bytesWorkLimit (limit : Nat)
   | floatExponentLimit (adjusted : Int)
   | reversedWorkLimit (length : Nat)
   | reversedSequentialLimit (limit : Nat)
