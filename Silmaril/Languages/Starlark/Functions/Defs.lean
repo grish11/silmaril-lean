@@ -248,6 +248,7 @@ inductive NamedSetOperation where
   | union (left right : Address)
   | difference (left right : Address)
   | intersection (left right : Address)
+  | symmetricDifference (left right : Address)
 
 /-- Only source-level names admit these set augmentations. The temporary
 name used to stage an indexed store must not select a set operation. -/
@@ -255,6 +256,7 @@ def namedSetOperation : Bool → AugmentedOp → Lists.Value → Lists.Value →
   | true, .bitOr, .set left, .set right => some (.union left right)
   | true, .sub, .set left, .set right => some (.difference left right)
   | true, .bitAnd, .set left, .set right => some (.intersection left right)
+  | true, .bitXor, .set left, .set right => some (.symmetricDifference left right)
   | _, _, _, _ => none
 
 /-- Apply the operation to the saved old value in the RHS's reached state,
@@ -266,6 +268,7 @@ def finishNameAugment (named : Bool) (op : AugmentedOp) (target : Binding)
       | some (.union left right) => GoSet.unionAt left (some (.set right)) state
       | some (.difference left right) => GoSet.differenceAt left (.set right) state
       | some (.intersection left right) => GoSet.intersectionAt left (.set right) state
+      | some (.symmetricDifference left right) => GoSet.symmetricDifferenceAt left (.set right) state
       | none => applyAugmented op previous value state
     Outcome.resume applied fun result next => .ok .next (next.write target result)
 

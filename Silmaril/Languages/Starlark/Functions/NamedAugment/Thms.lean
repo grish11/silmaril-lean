@@ -4,6 +4,7 @@ public import Silmaril.Languages.Starlark.Functions.Operational.Defs
 public import Silmaril.Languages.Starlark.Lists.GoSet.Union.Operational.Defs
 public import Silmaril.Languages.Starlark.Lists.GoSet.Difference.Operational.Defs
 public import Silmaril.Languages.Starlark.Lists.GoSet.Intersection.Operational.Defs
+public import Silmaril.Languages.Starlark.Lists.GoSet.SymmetricDifference.Operational.Defs
 import Silmaril.Proofs.Languages.Starlark.Functions.NamedAugment
 
 public section
@@ -64,5 +65,20 @@ theorem nameIntersection_error_keeps_reached {target : Binding} {left right : Ad
     {error : Error} (failed : finishNameAugment true .bitAnd target (.set left) (.ok (.set right) reached) =
       .error error final) : final = reached :=
   Proofs.Languages.Starlark.Functions.nameIntersection_error_keeps_reached failed
+
+/-- A successful set `^=` appends one fresh mutable symmetric difference
+and then writes just the lexical target, leaving both operand cells intact. -/
+theorem nameSymmetricDifference_success_iff (target : Binding) (left right : Address) (reached final : State) :
+    finishNameAugment true .bitXor target (.set left) (.ok (.set right) reached) = .ok .next final ↔
+      ∃ members, GoSet.PlansSymmetricDifference reached.heap left (.set right) (.ok members) ∧
+        final = ({ reached with heap := reached.heap.push ⟨.set members, false⟩ } : State).write
+          target (.set reached.heap.size) :=
+  Proofs.Languages.Starlark.Functions.nameSymmetricDifference_success_iff target left right reached final
+
+/-- A refused set symmetric difference performs no store and preserves RHS effects. -/
+theorem nameSymmetricDifference_error_keeps_reached {target : Binding} {left right : Address} {reached final : State}
+    {error : Error} (failed : finishNameAugment true .bitXor target (.set left) (.ok (.set right) reached) =
+      .error error final) : final = reached :=
+  Proofs.Languages.Starlark.Functions.nameSymmetricDifference_error_keeps_reached failed
 
 end Silmaril.Languages.Starlark.Functions

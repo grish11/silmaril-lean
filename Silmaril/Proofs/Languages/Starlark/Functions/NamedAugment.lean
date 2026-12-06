@@ -4,6 +4,7 @@ public import Silmaril.Languages.Starlark.Functions.Operational.Defs
 import Silmaril.Languages.Starlark.Lists.GoSet.Union.Thms
 import Silmaril.Languages.Starlark.Lists.GoSet.Difference.Thms
 import Silmaril.Languages.Starlark.Lists.GoSet.Intersection.Thms
+import Silmaril.Languages.Starlark.Lists.GoSet.SymmetricDifference.Thms
 
 public section
 
@@ -28,6 +29,8 @@ theorem finishesNameAugment_iff (named : Bool) (op : AugmentedOp) (target : Bind
       simp only [finishNameAugment, dispatch, Outcome.resume, (GoSet.differences_iff ..).mp ran]
     | intersection dispatch ran =>
       simp only [finishNameAugment, dispatch, Outcome.resume, (GoSet.intersections_iff ..).mp ran]
+    | symmetricDifference dispatch ran =>
+      simp only [finishNameAugment, dispatch, Outcome.resume, (GoSet.symmetricDifferences_iff ..).mp ran]
   · intro eq
     subst out
     cases rhs with
@@ -44,6 +47,9 @@ theorem finishesNameAugment_iff (named : Bool) (op : AugmentedOp) (target : Bind
             (FinishesNameAugment.difference (target := target) dispatch ((GoSet.differences_iff state left _ _).mpr rfl))
         | intersection left right => simpa only [finishNameAugment, dispatch, Outcome.resume] using
             (FinishesNameAugment.intersection (target := target) dispatch ((GoSet.intersections_iff state left _ _).mpr rfl))
+        | symmetricDifference left right => simpa only [finishNameAugment, dispatch, Outcome.resume] using
+            (FinishesNameAugment.symmetricDifference (target := target) dispatch
+              ((GoSet.symmetricDifferences_iff state left _ _).mpr rfl))
 
 theorem nameUnion_success_iff (target : Binding) (left right : Address) (reached final : State) :
     finishNameAugment true .bitOr target (.set left) (.ok (.set right) reached) = .ok .next final ↔
@@ -94,6 +100,24 @@ theorem nameIntersection_error_keeps_reached {target : Binding} {left right : Ad
       .error error final) : final = reached := by
   cases plan : GoSet.planIntersection reached.heap left (.set right) <;>
     simp [finishNameAugment, Outcome.resume, namedSetOperation, GoSet.intersectionAt, plan] at failed
+  exact failed.2.symm
+
+theorem nameSymmetricDifference_success_iff (target : Binding) (left right : Address) (reached final : State) :
+    finishNameAugment true .bitXor target (.set left) (.ok (.set right) reached) = .ok .next final ↔
+      ∃ members, GoSet.PlansSymmetricDifference reached.heap left (.set right) (.ok members) ∧
+        final = ({ reached with heap := reached.heap.push ⟨.set members, false⟩ } : State).write
+          target (.set reached.heap.size) := by
+  simp only [finishNameAugment, Outcome.resume, namedSetOperation, GoSet.symmetricDifferenceAt,
+    GoSet.plansSymmetricDifference_iff]
+  cases GoSet.planSymmetricDifference reached.heap left (.set right) with
+  | error => simp
+  | ok => simp [eq_comm]
+
+theorem nameSymmetricDifference_error_keeps_reached {target : Binding} {left right : Address} {reached final : State}
+    {error : Error} (failed : finishNameAugment true .bitXor target (.set left) (.ok (.set right) reached) =
+      .error error final) : final = reached := by
+  cases plan : GoSet.planSymmetricDifference reached.heap left (.set right) <;>
+    simp [finishNameAugment, Outcome.resume, namedSetOperation, GoSet.symmetricDifferenceAt, plan] at failed
   exact failed.2.symm
 
 end Silmaril.Proofs.Languages.Starlark.Functions
