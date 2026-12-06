@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Languages.Starlark.Lists.Denotation.Defs
 public import Silmaril.Languages.Starlark.Lists.GoSet.Snapshot.Defs
+public import Silmaril.Languages.Starlark.Lists.Iteration.Sequential.Defs
 
 @[expose] public section
 
@@ -66,73 +67,6 @@ def iterationSource : Value → Meaning (Address × List Value)
   | .tuple address => (fun elements => (address, elements)) <$> tupleElements address
   | .dict address => (fun entries => (address, entries.map Entry.key)) <$> dictEntries address
 
-/-- An acquired collection snapshot, arithmetic range, or immutable string element view. -/
-inductive Cursor where
-  | items (remaining : List Value)
-  | dictKeys (remaining : List Entry)
-  | range (current step : Int) (remaining : Nat)
-  | stringElems (bytes : Array UInt8) (offset : Nat)
-  | stringElemOrds (bytes : Array UInt8) (offset : Nat)
-
-def Cursor.ofRange (span : RangeValue) : Cursor :=
-  .range span.start span.step span.length
-
-def Cursor.remaining : Cursor → Nat
-  | .items values => values.length
-  | .dictKeys rows => rows.length
-  | .range _ _ count => count
-  | .stringElems bytes offset | .stringElemOrds bytes offset => bytes.size - offset
-
-/-- Test exhaustion without a cursor step or walking a list suffix. -/
-def Cursor.exhausted : Cursor → Bool
-  | .items values => values.isEmpty
-  | .dictKeys rows => rows.isEmpty
-  | .range _ _ count => count == 0
-  | .stringElems bytes offset | .stringElemOrds bytes offset => bytes.size ≤ offset
-
-def Cursor.advance : Cursor → Option (Value × Cursor)
-  | .items [] | .dictKeys [] | .range _ _ 0 => none
-  | .items (value :: rest) => some (value, .items rest)
-  | .dictKeys (row :: rest) => some (row.key, .dictKeys rest)
-  | .range current step (count + 1) =>
-    some (.scalar (.int current), .range (current + step) step count)
-  | .stringElems bytes offset =>
-    if inBounds : offset < bytes.size then
-      some (Value.ofStringBytes #[bytes[offset]'inBounds], .stringElems bytes (offset + 1))
-    else none
-  | .stringElemOrds bytes offset =>
-    if inBounds : offset < bytes.size then
-      some (byteOrdinal (bytes[offset]'inBounds), .stringElemOrds bytes (offset + 1))
-    else none
-
-theorem Cursor.advance_remaining {cursor next : Cursor} {value : Value}
-    (step : cursor.advance = some (value, next)) : next.remaining + 1 = cursor.remaining := by
-  cases cursor with
-  | items values => cases values <;> simp [Cursor.advance] at step <;> simp [← step.2, Cursor.remaining]
-  | dictKeys rows => cases rows <;> simp [Cursor.advance] at step <;> simp [← step.2, Cursor.remaining]
-  | range current stride count => cases count <;> simp [Cursor.advance] at step <;> simp [← step.2, Cursor.remaining]
-  | stringElems bytes offset | stringElemOrds bytes offset =>
-    by_cases inBounds : offset < bytes.size
-    · simp [Cursor.advance, inBounds] at step
-      rw [← step.2]
-      simp only [Cursor.remaining]
-      omega
-    · simp [Cursor.advance, inBounds] at step
-
-theorem Cursor.advance_decreases {cursor next : Cursor} {value : Value}
-    (step : cursor.advance = some (value, next)) : next.remaining < cursor.remaining :=
-  Cursor.advance_remaining step ▸ Nat.lt_succ_self _
-
-/-- Collect the cursor in yield order for operations that materialize an iterable. -/
-def Cursor.collect (cursor : Cursor) : List Value := go cursor []
-where
-  go (cursor : Cursor) (reversed : List Value) : List Value :=
-    match _step : cursor.advance with
-    | none => reversed.reverse
-    | some (value, rest) => go rest (value :: reversed)
-  termination_by cursor.remaining
-  decreasing_by exact Cursor.advance_decreases _step
-
 /-- Ranges and string element views begin at their first element with no heap guard. -/
 def acquireIterator : Value → Meaning (Option Address × Cursor)
   | .range span => pure (none, .ofRange span)
@@ -148,11 +82,20 @@ def setCursor (heap : Heap) (address : Address) : Except Error (Option Address �
   let _ ← GoSet.Snapshot.memberCodes GoSet.Runtime.inputLimit members
   .ok (if frozen then none else some address, .items members)
 
-/-- The loop (and comprehension) boundary only. Materialization, unpacking,
-spreads, and iterable builtins still use `acquireIterator`. -/
-def acquireForIn : Value → Meaning (Option Address × Cursor)
+/-- Counted setup used by the loop boundary, preserving the existing set
+validation and guard selection. -/
+def acquireCountedForIn : Value → Meaning (Option Address × Cursor)
   | .set address => fun state => fromExcept (setCursor state.heap address) state
   | value => acquireIterator value
+
+def liftCounted (entry : Option Address × Cursor) : Option Address × SequentialCursor :=
+  (entry.1, .counted entry.2)
+
+/-- Acquire for ordinary loops and lowered comprehensions. Immutable rune
+views need no guard, and do not count or decode any bytes during setup. -/
+def acquireForIn : Value → Meaning (Option Address × SequentialCursor)
+  | .stringCodepoints ordinal bytes => pure (none, .runes ordinal ⟨⟨bytes⟩, 0⟩)
+  | value => liftCounted <$> acquireCountedForIn value
 
 /-- Check whether the value has an admitted materialization iterator, without reading the heap. -/
 def isIterable : Value → Bool
@@ -203,7 +146,7 @@ decreasing_by all_goals (simp_wf <;> omega)
 end
 
 /-- Consume one item, advancing only if the body permits another iteration. -/
-def denoteCursor (target : LoopTarget) (body : Meaning Flow) (cursor : Cursor) (state : State) : Outcome Flow :=
+def denoteCursor (target : LoopTarget) (body : Meaning Flow) (cursor : SequentialCursor) (state : State) : Outcome Flow :=
   match _step : cursor.advance with
   | none => .ok .next state
   | some (value, rest) =>
@@ -212,11 +155,11 @@ def denoteCursor (target : LoopTarget) (body : Meaning Flow) (cursor : Cursor) (
     | .ok .breakLoop next => .ok .next next
     | .ok (.returned result) next => .ok (.returned result) next
     | .error error next => .error error next
-termination_by cursor.remaining
-decreasing_by all_goals exact Cursor.advance_decreases _step
+termination_by cursor.measure
+decreasing_by all_goals exact SequentialCursor.advance_decreases _step
 
 abbrev denoteItems (target : Binding) (body : Meaning Flow) (items : List Value) : Meaning Flow :=
-  denoteCursor target body (.items items)
+  denoteCursor target body (.counted (.items items))
 
 /-- Acquire an iterator from a completed operand, run its cursor,
 and restore the previous guard stack on every exit. -/

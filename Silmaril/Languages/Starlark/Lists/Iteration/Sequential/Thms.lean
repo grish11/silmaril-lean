@@ -1,15 +1,11 @@
 module
 
-public import Silmaril.Languages.Starlark.Lists.Iteration.Sequential.Defs
+public import Silmaril.Languages.Starlark.Lists.Iteration.Sequential.Steps.Thms
 import Silmaril.Proofs.Languages.Starlark.Lists.Iteration.Sequential
 
 public section
 
 namespace Silmaril.Languages.Starlark.Lists.Iteration
-
-theorem sequentialSteps_iff (cursor : SequentialCursor) (out : Option (Value × SequentialCursor)) :
-    SequentialSteps cursor out ↔ cursor.advance = out :=
-  Proofs.Languages.Starlark.Lists.Iteration.sequentialSteps_iff cursor out
 
 theorem sequentialExhausted_iff (cursor : SequentialCursor) :
     cursor.exhausted = true ↔ SequentialSteps cursor none :=

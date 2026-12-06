@@ -139,8 +139,8 @@ An operand failure propagates its effects with
 no loop target write or new guard.
 
 `Body.forInExpr`, the call-free `Body.forIn`, and collection suites share
-the same cursor and cleanup semantics for list, tuple, dictionary and
-range operands. Each iteration assigns its target before running
+the same cursor and cleanup semantics for list, tuple, dictionary, range,
+and string view operands. Each iteration assigns its target before running
 the body. A callee shares heap identities and active
 iterators with its caller, so the guard covers mutations through aliases.
 The loop restores the guard stack left by operand evaluation on every
@@ -155,6 +155,24 @@ offset and uses host `int` arithmetic. The common-profile fixtures exit
 early from a billion-element range and check empty and sliced ranges,
 operand effects, and cleanup after a nested failure.
 [Pinned for statements][for-stmts] · [Pinned range spec][range] · [Go range iterator][go-range-iterator] · [Pinned Go fixtures](../../examples/starlark/call-loops/check.go)
+
+### Codepoint-view traversal
+
+`for` and the existing lowered generator clauses share `SequentialCursor`.
+A `codepoints()` or `codepoint_ords()` acquisition starts at byte offset zero,
+leaves state unchanged, and installs no guard. Each iteration decodes just
+one scalar or one malformed byte, binds the item, then runs the body in the
+reached state. Fall-through and `continue` resume the tail; `break`, return,
+and binding or body faults do not. The loop restores the iterator stack
+left by the operand, including when an enclosing counted loop owns the cell
+a callback tries to mutate. Re-entering a view starts an independent cursor.
+The well-founded measure is bytes left for a rune cursor and remaining items
+for a counted cursor. It is not a visit count exposed to consumers, and
+this adds no loop cutoff. Existing comprehension temporary binding and
+result allocation rules are unchanged, including on an interrupted generator.
+Neither `enumerate` nor `zip` uses this loop runner; their unknown-length
+materialization and partial-row schedules remain out of scope.
+[Cursor/loop agreement](../../Silmaril/Languages/Starlark/Lists/Iteration/Thms.lean) · [Comprehension scope proofs](../../Silmaril/Languages/Starlark/Functions/Comprehensions/Expression/Thms.lean) · [Source controls](../../Silmaril/Languages/Starlark/Frontend/Module/CodepointLoopChecks.lean)
 
 `runChecked` validates calls in the operand and checks break and continue
 in each declaration's own lexical loop context, including unreachable

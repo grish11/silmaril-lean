@@ -281,13 +281,18 @@ private theorem keeps_acquire (value : Value) : Preserves (acquireIterator value
 
 theorem iterators_denoteForIn (target : LoopTarget) (body : Meaning Flow) (operand : Outcome Value) :
     (finishState (denoteForIn target body operand)).iterators = (finishState operand).iterators := by
-  have keeps_loop (value : Value) : Preserves (acquireForIn value) := by
+  have keeps_counted (value : Value) : Preserves (acquireCountedForIn value) := by
     cases value with
     | set address =>
       intro state
       change (finishState (fromExcept (setCursor state.heap address) state)).iterators = state.iterators
       cases setCursor state.heap address <;> rfl
-    | _ => unfold acquireForIn; exact keeps_acquire _
+    | _ => unfold acquireCountedForIn; exact keeps_acquire _
+  have keeps_loop (value : Value) : Preserves (acquireForIn value) := by
+    cases value with
+    | stringCodepoints => exact keeps_pure _
+    | _ => rw [acquireForIn] <;>
+        first | exact keeps_map _ (keeps_counted _) | intro _ _ eq; cases eq
   unfold denoteForIn
   refine (resume_preserves (Outcome.resume operand acquireForIn) _ ?_).trans
     (resume_preserves _ _ keeps_loop)

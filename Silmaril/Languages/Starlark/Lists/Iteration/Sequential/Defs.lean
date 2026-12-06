@@ -1,6 +1,6 @@
 module
 
-public import Silmaril.Languages.Starlark.Lists.Iteration.Defs
+public import Silmaril.Languages.Starlark.Lists.Iteration.Cursor.Defs
 public import Silmaril.Languages.Starlark.Lists.Iteration.Codepoints.Defs
 
 @[expose] public section
@@ -21,6 +21,32 @@ def SequentialCursor.exhausted : SequentialCursor → Bool
 def SequentialCursor.advance : SequentialCursor → Option (Value × SequentialCursor)
   | .counted cursor => cursor.advance.map fun (item, rest) => (item, .counted rest)
   | .runes ordinal cursor => cursor.advance.map fun (c, rest) => (runeValue ordinal c, .runes ordinal rest)
+
+/-- A termination measure only. The counted branch counts items, the rune
+branch counts bytes, and neither is a traversal budget. -/
+def SequentialCursor.measure : SequentialCursor → Nat
+  | .counted cursor => cursor.remaining
+  | .runes _ cursor => cursor.bytesLeft
+
+theorem SequentialCursor.advance_decreases {cursor rest : SequentialCursor} {item : Value}
+    (step : cursor.advance = some (item, rest)) : rest.measure < cursor.measure := by
+  cases cursor with
+  | counted cursor =>
+    cases read : cursor.advance with
+    | none => simp [advance, read] at step
+    | some pair =>
+      obtain ⟨value, next⟩ := pair
+      simp only [advance, read, Option.map_some, Option.some.injEq, Prod.mk.injEq] at step
+      rw [← step.2]
+      exact Cursor.advance_decreases read
+  | runes ordinal cursor =>
+    cases read : cursor.advance with
+    | none => simp [advance, read] at step
+    | some pair =>
+      obtain ⟨char, next⟩ := pair
+      simp only [advance, read, Option.map_some, Option.some.injEq, Prod.mk.injEq] at step
+      rw [← step.2]
+      exact RuneCursor.advance_decreases read
 
 /-- A finite observation of all yields, for specifications of ordered
 prefixes and returned representatives. Streaming consumers need not call it. -/

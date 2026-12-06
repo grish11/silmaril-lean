@@ -17,7 +17,7 @@ open Silmaril.Languages.Starlark (Binding)
 open Silmaril.Languages.Starlark.Functions
 open Silmaril.Languages.Starlark.Lists
 open Silmaril.Languages.Starlark.Lists.Iteration
-  (Flow Runs Cursor LoopTarget runs_iff_denoteSuite truth acquireForIn enterIterator denoteCursor denoteForIn
+  (Flow Runs SequentialCursor LoopTarget runs_iff_denoteSuite truth acquireForIn enterIterator denoteCursor denoteForIn
     cursor_eq_of_runs cursor_runs_denote bindTarget bindsTarget_iff_bindTarget)
 
 private theorem branch_apply (program : Program) (available : List DeclarationId)
@@ -81,7 +81,7 @@ theorem denote_eq_of_exec {program : Program} {available : List DeclarationId} {
 
 private theorem exec_cursor (program : Program) (available : List DeclarationId) (target : LoopTarget)
     (body : Body) (meaning : Meaning Flow)
-    (runBody : ∀ s, Exec program available s body (meaning s)) (cursor : Cursor)
+    (runBody : ∀ s, Exec program available s body (meaning s)) (cursor : SequentialCursor)
     (state : State) :
     ExecCursor program available target body cursor state (denoteCursor target meaning cursor state) :=
   .runs (bodyRuns := fun s out => meaning s = out) (fun s _ eq => eq ▸ runBody s)

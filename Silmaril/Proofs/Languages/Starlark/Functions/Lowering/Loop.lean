@@ -123,7 +123,7 @@ theorem preservesAssignTarget {program : Program} {available : List DeclarationI
 
 private theorem cursorMatch (sourceBody loweredBody : Meaning Flow)
     (bodyMatch : ∀ s t, StateMatch 0 s t → OutcomeMatch 0 (sourceBody s) (loweredBody t))
-    (target : LoopTarget) (cursor : Cursor) (s t : State) (same : StateMatch 0 s t) :
+    (target : LoopTarget) (cursor : SequentialCursor) (s t : State) (same : StateMatch 0 s t) :
     OutcomeMatch 0 (denoteCursor target sourceBody cursor s) (denoteCursor target loweredBody cursor t) := by
   rw [denoteCursor.eq_def target sourceBody cursor s, denoteCursor.eq_def target loweredBody cursor t]
   cases step : cursor.advance with
@@ -150,8 +150,8 @@ private theorem cursorMatch (sourceBody loweredBody : Meaning Flow)
         | next | continueLoop => exact cursorMatch sourceBody loweredBody bodyMatch target rest s' t' next
         | breakLoop | returned _ => exact .ok next
       | error next => exact .error next
-termination_by cursor.remaining
-decreasing_by all_goals exact Cursor.advance_decreases step
+termination_by cursor.measure
+decreasing_by all_goals exact SequentialCursor.advance_decreases step
 
 private theorem forInMatch (sourceBody loweredBody : Meaning Flow)
     (bodyMatch : ∀ s t, StateMatch 0 s t → OutcomeMatch 0 (sourceBody s) (loweredBody t))
@@ -258,7 +258,7 @@ end
 
 private theorem cursor_exact (target : LoopTarget) (source lowered : Meaning Flow)
     (body : ∀ s, ScratchFree s → source s = lowered s ∧ (finishState (source s)).slots = s.slots)
-    (cursor : Cursor) (state : State) (free : ScratchFree state) :
+    (cursor : SequentialCursor) (state : State) (free : ScratchFree state) :
     denoteCursor target source cursor state = denoteCursor target lowered cursor state ∧
       (finishState (denoteCursor target source cursor state)).slots = state.slots := by
   rw [denoteCursor.eq_def target source cursor state, denoteCursor.eq_def target lowered cursor state]
@@ -290,8 +290,8 @@ private theorem cursor_exact (target : LoopTarget) (source lowered : Meaning Flo
             (fun index => (congrFun finalSlots (temporary index)).trans (free index))
           exact ⟨out, after.trans finalSlots⟩
         | breakLoop | returned => exact ⟨rfl, finalSlots⟩
-termination_by cursor.remaining
-decreasing_by all_goals exact Cursor.advance_decreases step
+termination_by cursor.measure
+decreasing_by all_goals exact SequentialCursor.advance_decreases step
 
 theorem forIn_exact (target : LoopTarget) (source lowered : Meaning Flow)
     (body : ∀ s, ScratchFree s → source s = lowered s ∧ (finishState (source s)).slots = s.slots)

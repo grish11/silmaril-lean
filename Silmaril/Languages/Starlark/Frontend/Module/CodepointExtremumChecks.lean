@@ -24,7 +24,7 @@ out = max(("a" + "😿"[:1] + "z").codepoints(), key=key)
 "#,
     "shared", none, some "[\"a\", \"�\"]", "max: string > int not implemented", none⟩, some (.comparisonType (.string "fault") (.scalar (.int 1)))⟩,
   ⟨⟨"comprehension_candidate", "out = [x for x in (\"é\"[:1] + \"a\").codepoints() if x != \"a\"]\n",
-    "wider", some "[\"�\"]", none, "", none⟩, some .notIterable⟩,
+    "shared", some "[\"�\"]", none, "", none⟩, none⟩,
   ⟨⟨"empty_ordinal", "out = max(\"\".codepoint_ords())\n",
     "shared", none, none, "max: argument is an empty sequence", none⟩, some (.extremumEmpty .maximum)⟩,
   ⟨⟨"empty_text", "out = min(\"\".codepoints())\n",
@@ -63,7 +63,7 @@ out = max((("😿" * 1023) + "za").codepoint_ords(), key=key)
         return x
 out = run()
 "#,
-    "wider", some "65533", none, "", none⟩, some .notIterable⟩,
+    "shared", some "65533", none, "", none⟩, none⟩,
   ⟨⟨"outer_guard", r#"events = []
 xs = [1]
 def key(x):

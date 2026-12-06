@@ -49,16 +49,22 @@ theorem acquireAction (value : Value) : FrameAction (Iteration.acquireIterator v
   | range | stringElems | stringElemOrds => exact actionPure _
   | _ => exact actionMap _ (actionThrow _)
 
-theorem acquireForAction (value : Value) : FrameAction (Iteration.acquireForIn value) := by
+private theorem acquireCountedForAction (value : Value) : FrameAction (Iteration.acquireCountedForIn value) := by
   cases value with
   | set address =>
-    unfold Iteration.acquireForIn
+    unfold Iteration.acquireCountedForIn
     constructor
     · intro state bindings
       exact (actionExcept (Iteration.setCursor state.heap address)).1 state bindings
     · intro state
       exact (actionExcept (Iteration.setCursor state.heap address)).2 state
-  | _ => unfold Iteration.acquireForIn; exact acquireAction _
+  | _ => unfold Iteration.acquireCountedForIn; exact acquireAction _
+
+theorem acquireForAction (value : Value) : FrameAction (Iteration.acquireForIn value) := by
+  cases value with
+  | stringCodepoints => exact actionPure _
+  | _ => rw [Iteration.acquireForIn] <;>
+      first | exact actionMap _ (acquireCountedForAction _) | intro _ _ eq; cases eq
 
 theorem actionAllocate (xs : List Value) : FrameAction (allocate xs) :=
   ⟨fun _ _ => rfl, fun _ => ⟨rfl, rfl⟩⟩

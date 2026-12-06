@@ -10,7 +10,7 @@ namespace Silmaril.Languages.Starlark.Functions
 
 open Lists
 open Lists.Iteration
-  (Flow Suite Runs Cursor CursorRuns LoopTarget BindsTarget truth acquireForIn restoreIterators enterIterator)
+  (Flow Suite Runs SequentialCursor CursorRuns LoopTarget BindsTarget truth acquireForIn restoreIterators enterIterator)
 
 /-- A named-target operation either propagates the RHS fault, takes the
 existing augmentation path, or plans a detached set result before the store. -/
@@ -204,7 +204,7 @@ inductive Exec (program : Program) : List DeclarationId → State → Body → O
       Exec program available s (.branchExpr test yes no) (.error error t)
   | forIn {available : List DeclarationId} {s t : State} {target : LoopTarget} {iterable : Lists.Expr}
       {body : Body} {value : Outcome Lists.Value} {guard : Option Address}
-      {cursor : Cursor} {out : Outcome Flow} :
+      {cursor : SequentialCursor} {out : Outcome Flow} :
       Eval s iterable value → Outcome.resume value acquireForIn = .ok (guard, cursor) t →
       ExecCursor program available target body cursor (enterIterator t guard) out →
       Exec program available s (.forIn target iterable body) (restoreIterators t.iterators out)
@@ -214,7 +214,7 @@ inductive Exec (program : Program) : List DeclarationId → State → Body → O
       Exec program available s (.forIn target iterable body) (.error error t)
   | forInExpr {available : List DeclarationId} {s t : State} {target : LoopTarget}
       {iterable : Lowering.Expr} {body : Body} {value : Outcome Lists.Value} {guard : Option Address}
-      {cursor : Cursor} {out : Outcome Flow} :
+      {cursor : SequentialCursor} {out : Outcome Flow} :
       ExecExpr program available s iterable value → Outcome.resume value acquireForIn = .ok (guard, cursor) t →
       ExecCursor program available target body cursor (enterIterator t guard) out →
       Exec program available s (.forInExpr target iterable body) (restoreIterators t.iterators out)
@@ -256,8 +256,8 @@ inductive Exec (program : Program) : List DeclarationId → State → Body → O
 
 /-- Cursor bodies execute under the caller's available declaration set. -/
 inductive ExecCursor (program : Program) :
-    List DeclarationId → LoopTarget → Body → Cursor → State → Outcome Flow → Prop where
-  | runs {available : List DeclarationId} {target : LoopTarget} {body : Body} {cursor : Cursor}
+    List DeclarationId → LoopTarget → Body → SequentialCursor → State → Outcome Flow → Prop where
+  | runs {available : List DeclarationId} {target : LoopTarget} {body : Body} {cursor : SequentialCursor}
       {s : State} {out : Outcome Flow} {bodyRuns : State → Outcome Flow → Prop} :
       (∀ state result, bodyRuns state result → Exec program available state body result) →
       CursorRuns bodyRuns target cursor s out → ExecCursor program available target body cursor s out
@@ -287,6 +287,6 @@ end
 
 abbrev ExecItems (program : Program) (available : List DeclarationId) (target : Binding)
     (body : Body) (items : List Lists.Value) : State → Outcome Flow → Prop :=
-  ExecCursor program available target body (.items items)
+  ExecCursor program available target body (.counted (.items items))
 
 end Silmaril.Languages.Starlark.Functions

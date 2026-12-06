@@ -860,7 +860,7 @@ theorem generator_order (program : Program) (available : List DeclarationId)
 theorem generator_bind_failure (program : Program) (available : List DeclarationId)
     (pattern : AssignmentPattern) (iterable : Silmaril.Languages.Starlark.Lists.Expr) (rest : Body)
     (state ready entered stopped : State) (value item : Value) (guard : Option Address)
-    (cursor tail : Cursor) (error : Error)
+    (cursor tail : SequentialCursor) (error : Error)
     (evaluated : denote iterable state = .ok value ready)
     (acquired : acquireForIn value ready = .ok (guard, cursor) entered)
     (advanced : cursor.advance = some (item, tail))
@@ -930,7 +930,7 @@ theorem mixed_for_iterators (program : Program) (available : List DeclarationId)
     | breakLoop | continueLoop | returned => rfl
 
 theorem mixed_for_cursor_step (program : Program) (available : List DeclarationId)
-    (pattern : AssignmentPattern) (body : Body) (cursor tail : Cursor) (state : State) (item : Value)
+    (pattern : AssignmentPattern) (body : Body) (cursor tail : SequentialCursor) (state : State) (item : Value)
     (advanced : cursor.advance = some (item, tail)) :
     let step := denoteBody program available (bindGeneratorItem pattern body)
     denoteCursor (.name generatorItem) step cursor state =
