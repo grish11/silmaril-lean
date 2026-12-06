@@ -2229,6 +2229,16 @@ grammar or argument normalization. This is not an assertion about Go heap layout
 [Source and state checks](../../Silmaril/Languages/Starlark/Frontend/Module/EnumerateChecks.lean) ·
 [Pinned Go][go-library]
 
+To replay the source controls, build `+Silmaril.Languages.Starlark.Frontend.Module.EnumerateChecks`
+with `lake build --wfail`, then run
+`lake env lean --run scripts/starlark/frontend/EnumerateFixtures.lean <output-dir>`.
+In the pinned starlark-go checkout, run `go run` on this repository's
+[`inline-def-oracle.go`](../../scripts/starlark/frontend/inline-def-oracle.go)
+with that output directory. The first two fixtures preserve the exact corpus
+call expressions but replace the test-host assertions with `out` assignments.
+The oracle reports the 1,025-item case and unprovisioned `zip`/`sorted` as wider
+Go controls, not shared successes.
+
 ## Bound dictionary get and clear
 
 `get` accepts one or two positional arguments. Call preparation evaluates

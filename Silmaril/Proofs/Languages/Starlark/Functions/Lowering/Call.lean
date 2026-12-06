@@ -395,6 +395,7 @@ private theorem enumerateAction (source : Value) (start : Option Value) : FrameA
       · exact actionThrow _
   next => exact actionThrow _
 
+set_option maxHeartbeats 400000 in
 private theorem builtinAction (id : Builtin) (actual : Actual) :
     FrameAction (Builtins.invoke id actual) := by
   have truthAction (value : Value) : FrameAction (Iteration.truth value) := by
@@ -446,7 +447,10 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
       cases rest with
       | cons second tail =>
         cases id with
-        | enumerate => cases tail <;> first | exact enumerateAction _ _ | exact actionThrow _
+        | enumerate =>
+          cases tail with
+          | nil => exact enumerateAction value (some second)
+          | cons => exact actionThrow _
         | dictGet => cases tail <;> first | exact getAtAction _ _ _ | exact actionThrow _
         | dictPop => cases tail <;> first | exact popAtAction _ _ (some second) | exact actionThrow _
         | dictSetDefault => cases tail <;> first | exact setDefaultAtAction _ _ _ | exact actionThrow _
