@@ -75,15 +75,16 @@ Exact coverage and side conditions:
   terms with tests inside opaque subterms, or tests on non-slot expressions, are
   outside it.
 
-Composite replies proved so far: the reply shapes **atom**, **atom × atom**
+Composite replies in `Skel` trees: the reply shapes **atom**, **atom × atom**
 and **atom + atom** (summands of any two atom sorts), each against the same
-shape (tree against tree) and against an opaque leaf in both directions. Not
-claimed: **unit** replies and **nested** products or sums. Those need the
-finite shape decomposition of the reply type (`Shape R`, with
-`MixedProofs.Shape.cfreshEnv` for one fresh canonical value per shape) and
-reassembly by shape extensionality (`PreProdProofs.refine_shape_ext_at`); the
-proved shapes use dedicated reindexings instead (`Equiv.bindPair` with
-`pair_replay`, `Equiv.bindCase` with `split_slot`).
+shape (tree against tree) and against an opaque leaf in both directions, with
+dedicated reindexings (`Equiv.bindPair` with `pair_replay`, `Equiv.bindCase`
+with `split_slot`). **Arbitrary** finite reply types (atoms, unit, products,
+sums, nested) are handled generically, through the finite shape decomposition
+and `refine_shape_ext_at`, by the per-shape request interface and the
+`GTree` frontend of `PreTest/Shape/Thms` (generic requests aligned with
+generic requests, or against test-free terms); `Skel` itself has no generic
+request node.
 -/
 
 public section
