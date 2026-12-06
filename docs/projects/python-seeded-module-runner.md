@@ -256,6 +256,28 @@ nested call or result-binding routes are unchanged. Run
 `scripts/check-python-saved-default-helper-actual.py` with the same options
 for the priority, refusal and reached-state controls.
 
+`Core.Closure.TupleEquality` certifies a read-only precursor for the next
+boundary: a nonempty fresh tuple with a matching allocation witness, and a
+nonallocating literal expectation, each with at most three exact integers.
+Ordered comparison agrees with the existing tuple comparator on that domain
+and preserves the two ordered payloads on inequality. A constant-origin or
+malformed descriptor is not a fresh witness; booleans and other elements
+are outside this profile even where Python would compare them. The literal
+preparation preserves the heap in Ordinary and Finite, and the rule reads
+only a successfully returned value from their projected reached state.
+
+This rule is not installed in either runner. At `lambda_defaults.py:10`,
+with the explicitly supplied helper, Ordinary enters `f2` and allocates the
+return before faulting at equality; Seeded refuses the inner call on the
+existing tuple-argument route before entry. Installing the rule needs a
+scoped Ordinary/Finite continuation carrying the already selected helper
+and a same-run saved-publication witness (Ordinary's generic call currently
+has neither restriction), plus a corresponding Seeded settlement. The
+continuation must prepare the expectation only on return, validate against
+the reached heap, and pass the equality result or the exact tuple-pair
+exception through the existing outcomes, without changing global helper
+dispatch or the fallback for another descriptor.
+
 The rank-5 body conjunction checks two or three single numeric comparisons
 in a message-free `assert`, in source order. Each element uses either the
 existing name-versus-integer read or the checked named nullary call versus
