@@ -706,6 +706,57 @@ def planOf (src : String) : Option (Nat × List Nat) := do
 -- along its own path (`cond/owner/height*.wax` in `stitch.py`).
 #guard (compileWat {} .wax "fn f(x: i32) -> i32 {\n    #[if(a)] { x; }\n    #[if(not(a))] { 3; }\n}\n".toUTF8).toOption ==
   some "(func $f (param $x i32) (result i32)\n  (@if $a (@then local.get $x))\n  (@if (not $a) (@then i32.const 3))\n)\n"
+-- The end-of-body retry is narrowed to Phase B's forced runs (`OwnerScopes.forced`). In
+-- `height`, Phase A has run 0 only (`a`); the `not(a)` then-branch is reached by forced
+-- run 1, which replays `a` and so leaves two values: it alone may skip the end check.
+-- With no run marked forced, the same failure is the lowering's error (fail closed).
+def heightSrc : String := "fn f(x: i32) -> i32 {\n    #[if(a)] { x; }\n    #[if(not(a))] { 3; }\n}\n"
+def scopesOf (src : String) : Option (Module Loc × Lower.OwnerScopes) := do
+  let m ← (frontEndString {} src).toOption
+  let conds := openConds m
+  let vars ← (conds.foldlM Conditions.scan []).toOption
+  let configs ← (Conditions.configurations vars conds).toOption
+  let os ← (ownerScopes? m vars configs).toOption.join
+  pure (m, os)
+#guard (scopesOf heightSrc).map (fun (_, os) => (os.runs, os.forced 0, os.forced 1, os.forced os.runs)) ==
+  some (2, false, true, false)
+#guard match scopesOf heightSrc with
+  | some (m, os) => (Lower.lowerModule m { owners := some os }).toOption.isSome &&
+      match Lower.lowerModule m { owners := some { os with forced := fun _ => false } } with
+      | .error msg => msg == "0-68: the body leaves 2 values, the function returns 1"
+      | .ok _ => false
+  | none => false
+-- A Phase A run is not retried. Here run 1 (`not a`, a world) leaves `x` and `7`, and
+-- upstream rejects the module ("This value remains on the stack"). The broad retry
+-- (every run treated as forced) used to lower it anyway. Now the combined lowering fails
+-- with run 1's error, and the pipeline's rejection is unchanged.
+def phaseAEndSrc : String := "fn f(x: i32) -> i32 {\n    x;\n    #[if(a)] { _ + 1; } #[else] { _; 7; }\n}\n"
+#guard match scopesOf phaseAEndSrc with
+  | some (m, os) => os.runs == 2 && !(os.forced 0) && !(os.forced 1) && !(os.forced os.runs) &&
+      (Lower.lowerModule m { owners := some { os with forced := fun _ => true } }).toOption.isSome &&
+      match Lower.lowerModule m { owners := some os } with
+      | .error msg => msg == "0-72: the body leaves 2 values, the function returns 1"
+      | .ok _ => false
+  | none => false
+#guard match compileWat {} .wax phaseAEndSrc.toUTF8 with
+  | .error (.typing m) => m == "0-72: the body leaves 2 values, the function returns 1"
+  | _ => false
+-- Adversarial: the retry cannot turn a genuine replay failure into an acceptance. Run 1
+-- (`not p`) keeps its own path through `f` but selects the field-level then-branch, so its
+-- `g` is the `i64` global; every run is marked forced. Its `let y: i32 = g;` fails in the middle of the body, not at its end:
+-- the partial elaboration repeats the body and fails there too, so the lowering fails.
+-- With the plan's own scopes the module lowers.
+def replayMismatchSrc : String :=
+  "#[if(p)] { const g: i64 = 1; }\n#[else] { const g: i32 = 2; }\n" ++
+  "fn f() -> i32 { #[if(p)] { 0; } #[else] { let y: i32 = g; y; } }\n"
+#guard match scopesOf replayMismatchSrc with
+  | some (m, os) => (Lower.lowerModule m { owners := some os }).toOption.isSome &&
+      match Lower.lowerModule m { owners := some { os with
+          runSelection := fun r k => if k.start == 0 then some true else os.runSelection r k,
+          forced := fun _ => true } } with
+      | .error msg => msg == "116-117: type mismatch"
+      | .ok _ => false
+  | none => false
 -- Outside the plan (a string condition), differing heights stay unsupported, exactly.
 #guard match compileWat {} .wax "fn f(x: i32) -> i32 {\n    #[if(t = \"x\")] { x; }\n    #[if(t != \"x\")] { 3; }\n}\n".toUTF8 with
   | .error (.unsupported "module" m) =>
@@ -739,6 +790,17 @@ def planLowered (src : String) : Option String := do
   let t ← (Lower.lowerModule m { owners := some os }).toOption
   (Wat.renderModule .wax t).toOption
 #guard firstConfigSelects primaryThen == some false
+-- `later_global_differing_types` (the fixture whose Phase A run must be checked to its end):
+-- its output with the narrowed retry, which `stitch.py` compares with `wax` v0.3.0 per
+-- assignment.
+#guard (compileWat {} .wax ("#[export = \"f\"]\nfn f() -> i64 { #[if(p)] { g + 1; } #[else] { 0; } }\n" ++
+  "#[export = \"k\"]\nfn k() -> i32 { #[if(p)] { 0; } #[else] { g + 1; } }\n" ++
+  "#[if(p)] { const g: i64 = 1; }\n#[else] { const g: i32 = 2; }\n").toUTF8).toOption == some
+  ("(func $f (export \"f\") (result i64)\n  (@if $p (@then global.get $g i64.const 1 i64.add) (@else i64.const 0))\n)\n" ++
+   "(func $k (export \"k\") (result i32)\n  (@if $p (@then i32.const 0) (@else global.get $g i32.const 1 i32.add))\n)\n" ++
+   "(@if $p\n  (@then (global $g i64 i64.const 1))\n  (@else (global $g i32 i32.const 2))\n)\n")
+-- `primary_then` has no forced run: both runs are Phase A worlds.
+#guard (scopesOf primaryThen).map (fun (_, os) => (os.runs, (List.range os.runs).any os.forced)) == some (2, false)
 #guard (planLowered primaryThen).map (·.splitOn "(local $y anyref)" |>.length) == some 2
 -- With owner-run parity (below), the pipeline accepts it, with the primary run's
 -- `anyref`, as upstream's stitched output.

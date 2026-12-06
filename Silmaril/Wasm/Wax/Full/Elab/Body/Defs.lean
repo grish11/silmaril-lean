@@ -337,11 +337,34 @@ where
       | .block _ t _ | .loop _ t _ | .if_ _ t _ _ _ => t.params.isEmpty && t.results.isEmpty
       | _ => false
 
-/-- Owner replay's elaboration of a body by a run that is not lowered (`Config.replay`):
-`elabFuncWith` without its end-of-body check. Such a run only supplies the branches it
-owns; a forced run (upstream's Phase B, an inconsistent path) may end with any stack, as
-upstream types it. `elabFuncWith` itself is unchanged, and the lowered run uses it. -/
-def elabFuncPartial (cfg : Config) (params : List (Option Ident × ValType)) (results : List ValType)
+/-- The end of `elabFuncWith`, after its body: the end-of-body check (stack height and
+value types against the results) and the typing of a divergent inferred last block.
+It is the same code as `elabFuncWith`'s tail, which is left as written (a Fragment-lane
+proof, `FragmentLowerScalarEntry`, unfolds `elabFuncWith`). -/
+def finishFunc (cfg : Config) (loc : Loc) (results : List ValType) (rets : Array Cell)
+    (body' : List TypedInstr) (stack : Array Cell) (reach : Bool) : ElabM (List TypedInstr) := do
+  if reach then
+    unless stack.size == results.length do
+      fail loc s!"the body leaves {stack.size} values, the function returns {results.length}"
+    checkValues (mkHooks cfg) loc stack rets
+    return body'
+  match body'.reverse with
+  | last :: rest =>
+    if elabFuncWith.divergentInferred last && !rets.isEmpty then
+      let typed : TypedInstr := .mk last.desc ⟨rets, last.info.loc⟩ last.hints
+      return (typed :: rest).reverse
+    else return body'
+  | [] => return body'
+
+/-- Owner replay's elaboration of a body by one of Phase B's **forced** runs, which is
+not lowered (`Config.replay`, `Lower.OwnerScopes.forced`). It elaborates the body as
+`elabFuncWith` does; then only the finalization (`finishFunc`) may fail without failing
+the run, because a forced run's path may be inconsistent and end with any stack, as
+upstream types it. An error while elaborating the body is not caught: it is the run's,
+and the lowering's, error. When the finalization fails, the state after the body is kept
+(`tryCatch` restores it) and the body is returned without the end's typing. Every other
+run uses `elabFuncWith`. -/
+def elabFuncForced (cfg : Config) (params : List (Option Ident × ValType)) (results : List ValType)
     (body : List (Instr Loc)) (loc : Loc) (label : Option Label := none) :
     ElabM (List TypedInstr) := withScope do
   for (n, t) in params do
@@ -351,9 +374,9 @@ def elabFuncPartial (cfg : Config) (params : List (Option Ident × ValType)) (re
   let single ← match results with
     | [r] => some <$> resolveValType loc r
     | _ => pure none
-  let ((body', _, _), _) ← withLabel (label.map (·.desc)) (some rets.toArray) do
+  let ((body', stack, reach), _) ← withLabel (label.map (·.desc)) (some rets.toArray) do
     (mkHooks cfg).elabSeqAt single body
-  return body'
+  tryCatch (finishFunc cfg loc results rets.toArray body' stack reach) fun _ => pure body'
 
 /-- Run an elaboration from an empty function state. -/
 def run {α : Type} (env : ModuleEnv) (k : ElabM α) : Except Diag (α × Store) :=

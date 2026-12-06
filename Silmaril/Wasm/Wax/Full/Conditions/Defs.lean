@@ -979,6 +979,9 @@ structure PlanState where
 reached upstream's 4096-run limit (Phase B's forced runs are not counted). -/
 structure Plan where
   runs : Nat
+  /-- Phase A's runs, `0` to `seeded - 1`; the runs from `seeded` on are Phase B's forced
+  runs. -/
+  seeded : Nat
   decisions : List ((Nat × Loc) × Bool)
   owners : List ((Loc × Bool) × Nat)
   truncated : Bool
@@ -1058,6 +1061,7 @@ def plan (vs : Vars) (configs : List Config) (is : List Item) (maxRuns : Nat := 
         return d
       st := ((walk r decide seed is).run st).2
   -- Phase B, outermost first, until every branch with a known parent is owned.
+  let seeded := runs
   let all := branches is
   for _ in [0:all.length + 1] do
     let mut progress := false
@@ -1074,10 +1078,14 @@ def plan (vs : Vars) (configs : List Config) (is : List Item) (maxRuns : Nat := 
           pure (if k' == k then side else (dec.lookup (parent, k')).getD false)
         st := ((walk r decide [] is).run st).2
     if !progress then break
-  return { runs, decisions := st.decisions, owners := st.owners, truncated }
+  return { runs, seeded, decisions := st.decisions, owners := st.owners, truncated }
 
 /-- A run's selection: its decision at each conditional it reached. -/
 def Plan.selection (p : Plan) (r : Nat) (k : Loc) : Option Bool := p.decisions.lookup (r, k)
+
+/-- Whether run `r` is one of Phase B's forced runs: from `seeded` up to, not including,
+`runs`. A number past the plan's runs is no run, so it is not forced. -/
+def Plan.forced (p : Plan) (r : Nat) : Bool := decide (p.seeded ≤ r ∧ r < p.runs)
 
 /-- The run owning a branch. -/
 def Plan.owner (p : Plan) (k : Loc) (side : Bool) : Option Nat := p.owners.lookup (k, side)

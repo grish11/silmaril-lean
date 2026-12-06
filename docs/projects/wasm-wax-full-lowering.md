@@ -767,10 +767,17 @@ The full compiler does the same for module-level and statement-level conditional
   - an owner environment that cannot be built is an error.
 
   `Pipeline.Tests` pins all three by driving `Lower.lowerModule` with broken owner
-  scopes. A run that is not lowered may end its body with any stack, as Phase B's forced
-  runs (inconsistent paths) do upstream, so its end of body is not checked: it is elaborated by
-  `elabFuncPartial`, while the lowered run uses `elabFuncWith` itself, unchanged (a
-  Fragment-lane proof, `FragmentLowerScalarEntry`, unfolds it).
+  scopes. Every run's body is checked to its end (`elabFuncWith`, unchanged: a
+  Fragment-lane proof, `FragmentLowerScalarEntry`, unfolds it). The one exception is a
+  run that is not lowered and is one of Phase B's forced runs (`Plan.forced`, carried
+  as `OwnerScopes.forced`). Its path may be inconsistent and end with any stack, as
+  upstream types it, so it is elaborated by `elabFuncForced`, which separates the body
+  from its finalization:
+  - it elaborates the body as `elabFuncWith` does, and an error there fails the run and
+    the lowering;
+  - then it runs the finalization (`finishFunc`, the same code as `elabFuncWith`'s tail:
+    the stack height, the value types, a divergent last block's typing), and only a
+    failure there is caught, keeping the state after the body.
 
   Against `wax` v0.3.0, the type-divergence fixtures, unsupported before, are accepted
   with upstream's tokens in order and compared per assignment:
@@ -858,9 +865,28 @@ The full compiler does the same for module-level and statement-level conditional
   That last fixture exposed a replay flaw, now fixed. A run that is not lowered was
   elaborated without the end-of-body check, so a trailing literal it owned (`0;` in
   `f`'s `#[else]`, owned by the `not p` run) took `i32` instead of the function's `i64`.
-  Such a run is now checked to the end of its body when its path allows. Only a forced
-  run on an inconsistent path, such as `height`'s, falls back to the partial
-  elaboration (`tryCatch` restores the state before the attempt). In owner mode, a
+  Such a run is now checked to the end of its body. Only a forced run (Phase B, whose
+  path may be inconsistent, such as `height`'s run 1) falls back to the partial
+  elaboration when that check fails; the `tryCatch` wraps the finalization alone.
+
+  As first merged, the fallback was broader than this text. It retried any run that was
+  not lowered, Phase A runs included, and its `tryCatch` wrapped the whole `elabFuncWith`.
+  The retry is now limited to the plan's forced runs, and any other run's failure is the
+  lowering's error. For forced runs it covers the finalization only. (Before, a body
+  error was repeated by the fallback's identical body elaboration, so only the end could
+  differ; that now holds by construction.)
+  - Across the owner and conditional fixtures and 107 further sources, the narrowed
+    retry gives the same combined lowering as the broad one in every case but one.
+  - The fixtures that need the retry are `height`, `height_consume`, `height_nested`,
+    `stack_nested_owner` and `stack_samevalues`. In each, the run that needs it is a
+    forced run.
+  - The exception is a Phase A world that leaves two values, a module upstream rejects.
+    The broad retry lowered it; now the combined lowering fails. The pipeline rejected
+    it before and still does, through the per-configuration check.
+  - `Pipeline.Tests` pins `height`'s forced run, the fail-closed result with no run
+    forced, and that exception.
+
+  In owner mode, a
   function's rolling globals now use the imports its scope collected when it was
   entered (`FieldCtx.scopeImports`), with no module-wide collection per function.
 

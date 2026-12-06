@@ -423,7 +423,8 @@ def ownerScopes? (m : Module Loc) (vars : Conditions.Vars) (configs : List Condi
                 owner := fun k side => (p.owner k side).map p.selection
                 ownerRun := p.owner
                 runSelection := p.selection
-                runs := p.runs }
+                runs := p.runs
+                forced := p.forced }
 
 /-- The scopes of run `r`'s partial reference lowering (`Pipeline.Provenance`): every
 side `r` selects is lowered by `r`, every other side is a hole, and the top level is
@@ -436,7 +437,8 @@ def referenceScopes (os : Lower.OwnerScopes) (r : Nat) : Lower.OwnerScopes :=
     runSelection := fun _ => sel
     runs := os.runs
     partialRef := true
-    topRun := r }
+    topRun := r
+    forced := os.forced }
 
 /-- The plan's owners in the canonical order of `Provenance.ownerSequence`, walked over the
 plan's own items from the source (`Conditions.items`: field-level conditionals, and the
