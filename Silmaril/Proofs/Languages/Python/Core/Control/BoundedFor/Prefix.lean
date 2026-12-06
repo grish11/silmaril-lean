@@ -34,10 +34,9 @@ theorem resume {target atom test state error : Type} (ops : Operations target at
 iteration frame are untouched. In particular an inner exit does not unwind
 the outer loop or accidentally run the inner exhaustion suite. -/
 theorem unwindAfter {target atom test : Type} (keep : Bool) (pending : List (Suite target atom test))
-    (binding : target) (items : List Int) (body exhausted next : Suite target atom test)
-    (outer : List (Frame target atom test)) :
-    unwind keep (pending.map Frame.after ++ .iteration binding items body exhausted next :: outer) =
-      some ⟨if keep then .each binding items body exhausted next else next, outer⟩ := by
+    (again next : Suite target atom test) (outer : List (Frame target atom test)) :
+    unwind keep (pending.map Frame.after ++ .iteration again next :: outer) =
+      some ⟨if keep then again else next, outer⟩ := by
   induction pending with
   | nil => rfl
   | cons statement rest ih => exact ih

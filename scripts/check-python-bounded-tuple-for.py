@@ -72,9 +72,9 @@ def cpython(tag, code):
                                         for n in NAMES}}
 
 
-def observe(upstream):
-    hashes, cases, stock, lean = {}, dict(CONTROLS), {}, {}
-    for name, digest in PINS.items():
+def observe(upstream, pins=PINS, controls=CONTROLS, lean_observer=LEAN):
+    hashes, cases, stock, lean = {}, dict(controls), {}, {}
+    for name, digest in pins.items():
         raw = (upstream / PREFIX / name).read_bytes()
         assert hashlib.sha256(raw).hexdigest() == digest, name
         lines = raw.splitlines(keepends=True)
@@ -97,7 +97,7 @@ def observe(upstream):
                         + f'\n#eval observe "{tag}" "{profile}" p{index}\nend\n')
     replay = PEER['REPLAY']
     for i in range(0, len(snippets), 16):
-        lean.update(replay['run_batch'](ROOT, replay['PREAMBLE'] + LEAN, snippets[i:i+16]))
+        lean.update(replay['run_batch'](ROOT, replay['PREAMBLE'] + lean_observer, snippets[i:i+16]))
     return dict(revision=subprocess.check_output(['git','rev-parse','HEAD'], cwd=ROOT, text=True).strip(),
                 hashes=hashes, cpython=stock, lean=lean)
 

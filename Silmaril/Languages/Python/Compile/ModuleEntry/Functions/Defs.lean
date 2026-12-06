@@ -871,6 +871,11 @@ structure ModuleReceivers where
   localModules : List Name := []
   classes : List Name := []
 
+def ModuleReceivers.afterLoop {scope : Scope} (receivers : ModuleReceivers) (code : TupleFor.Code scope) : ModuleReceivers :=
+  let keep := fun name => !TupleFor.mayWrite name code
+  ⟨receivers.instances.filter keep, receivers.dictionaries.filter keep,
+    receivers.localModules.filter keep, receivers.classes.filter keep⟩
+
 def lowerDictionaryMembership (scope : Scope) (negated : Bool) (key : Source.Expr) (receiver : Name) :
     Except Error {argument // ArgumentTranslation scope
       (.comparison key [(if negated then .notIn else .in_, .name receiver)]) argument} := do
@@ -2081,6 +2086,10 @@ inductive Translation (tree : ScopeTree) : Nat → List Source.Stmt → List (Ac
       (checked : TupleFor.Checked tree.scope 0 [.for_ target iterator body otherwise] code)
       (remaining : Translation tree index rest tail) :
       Translation tree index (.for_ target iterator body otherwise :: rest) (.tupleFor code :: tail)
+  | whileLoop {index condition body otherwise rest code tail}
+      (checked : TupleFor.Checked tree.scope 0 [.while_ condition body otherwise] code)
+      (remaining : Translation tree index rest tail) :
+      Translation tree index (.while_ condition body otherwise :: rest) (.tupleFor code :: tail)
   | augAssign {index name operator source op value reference rest tail}
       (checked : integerAugment? operator = some op)
       (right : ArgumentTranslation tree.scope source value)
@@ -2337,13 +2346,13 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
   | .for_ target iterator body otherwise :: rest => do
     let some code := TupleFor.check tree.scope 0 [.for_ target iterator body otherwise] |
       throw (.scalar .statementProfile)
-    let keep := fun name => !TupleFor.mayWrite name code.val
-    let tail ← lowerPlan tree index rest {
-      instances := receivers.instances.filter keep
-      dictionaries := receivers.dictionaries.filter keep
-      localModules := receivers.localModules.filter keep
-      classes := receivers.classes.filter keep }
+    let tail ← lowerPlan tree index rest (receivers.afterLoop code.val)
     return ⟨.tupleFor code.val :: tail.val, .tupleFor code.property tail.property⟩
+  | .while_ condition body otherwise :: rest => do
+    let some code := TupleFor.check tree.scope 0 [.while_ condition body otherwise] |
+      throw (.scalar .statementProfile)
+    let tail ← lowerPlan tree index rest (receivers.afterLoop code.val)
+    return ⟨.tupleFor code.val :: tail.val, .whileLoop code.property tail.property⟩
   | .augAssign name operator source :: rest => do
     match checked : integerAugment? operator with
     | none => throw (.scalar .statementProfile)
