@@ -192,10 +192,31 @@ where
       | .conditional _ th el => inBranch th.desc <|> (el.bind (inBranch ·.desc))
       | _ => none
 
+/-- Upstream's configuration-form check for struct field accesses
+(`report_configuration_forms`, `Field_form`). The forms are every configuration's
+(`Lower.FieldForm`), keyed by the access's source span. An access is rejected when two
+of its forms name different struct types with the field at different positions: its
+`struct.get` or `struct.set` of one type, which the module lowered as one would use in
+every configuration, then reads or writes another field. The same position in different
+types is accepted (the access is valid on the others, or validating the lowered module
+reports it), and so is the same type name at different positions (a type redefined per
+configuration is named, and its field resolves in each). The first rejected access in
+source order is reported. -/
+def configurationFormError (forms : List Lower.FieldForm) : Option String :=
+  let spans := (forms.map (·.span)).eraseDups.mergeSort fun a b => a.1 < b.1 || (a.1 == b.1 && a.2 ≤ b.2)
+  spans.findSome? fun sp =>
+    let seen := (forms.filter (·.span == sp)).map fun f => (f.typeName, f.index)
+    if seen.any (fun (t, k) => seen.any fun (t', k') => t != t' && k != k') then
+      (forms.find? (·.span == sp)).map fun f =>
+        s!"{sp.1}-{sp.2}: The field `{f.field}` is at a different position in the struct types this value has under different conditional annotations, so this access has no single WebAssembly form."
+    else none
+
 /-- Type-check every configuration of `m`'s open conditionals, returning the variables and
 each configuration with its own isolated lowering (the specialized module lowered on its
 own, as `-D` would). A `let` directly inside a surviving statement-level branch is
-rejected first, as upstream rejects it. -/
+rejected first, as upstream rejects it. Once every configuration has type-checked, a
+struct field access whose form differs between them is rejected
+(`configurationFormError`), as upstream reports it after checking the configurations. -/
 def checkConfigurations (o : Options) (m : Module Loc) :
     Except Error (Conditions.Vars × List (Conditions.Config × Text.Module)) := do
   if let some msg := annotationInConditional m then throw (.typing msg)
@@ -210,18 +231,21 @@ def checkConfigurations (o : Options) (m : Module Loc) :
         s!"{n} region combinations exceed the enumeration budget of 262144 (resource exit, module lane)")
     | .error (.cap n) => throw (.unsupported "module"
         s!"more than 4096 distinct guard outcomes ({n} found before stopping); not explored (resource exit, module lane)")
-  let mut seen : List (Module Loc × Text.Module) := []
+  let mut seen : List (Module Loc × (Text.Module × List Lower.FieldForm)) := []
   let mut out : List (Conditions.Config × Text.Module) := []
+  let mut forms : List Lower.FieldForm := []
   for ρ in configs do
     -- A non-empty environment makes `specialize` evaluate the now constant conditions.
     let mc ← (specialize [("<configuration>", .bool true)] (Conditions.apply vars ρ m)).mapError .specialize
-    let t ← match seen.lookup mc with
-      | some t => pure t
+    let (t, fs) ← match seen.lookup mc with
+      | some r => pure r
       | none => do
-        let t ← (Lower.lowerModule mc (moduleOptions o)).mapError classify
-        seen := (mc, t) :: seen
-        pure t
+        let (t, _, _, fs) ← (Lower.lowerModuleAll mc { moduleOptions o with collectForms := true }).mapError classify
+        seen := (mc, (t, fs)) :: seen
+        pure (t, fs)
     out := out ++ [(ρ, t)]
+    forms := forms ++ fs
+  if let some msg := configurationFormError forms then throw (.typing msg)
   return (vars, out)
 
 /-! ## The stitched output, validated per configuration

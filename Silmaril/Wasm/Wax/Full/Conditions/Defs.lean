@@ -954,8 +954,9 @@ inductive FieldGuards (vs : Vars) : List (Located (ModuleField Loc)) → Prop wh
 
 
 /-- The direct sub-instructions of an instruction: operands and bodies, in source order
-(the positions `InstrDesc.mapInfo` maps). -/
-def instrChildren : InstrDesc Loc → List (Instr Loc)
+(the positions `InstrDesc.mapInfo` maps), over any annotation (source spans, or a typed
+tree's `Annot`). -/
+def instrChildren {ι : Type} : InstrDesc ι → List (Instr ι)
   | .block _ _ x2 => x2.desc
   | .loop _ _ x2 => x2.desc
   | .while_ _ x1 x2 x3 => [x1] ++ x2.toList ++ x3.desc

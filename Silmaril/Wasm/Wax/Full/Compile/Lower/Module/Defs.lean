@@ -87,6 +87,43 @@ structure ModuleOptions where
   /-- When set, each branch is typed in its owner run's environment and the code outside
   branches in the primary run's, instead of the union with `branchScope`. -/
   owners : Option OwnerScopes := none
+  /-- Record each function body's struct field accesses (`FieldForm`), for the
+  configuration-form check of a module with open conditionals
+  (`Pipeline.checkConfigurations`). Off by default; it changes no output. -/
+  collectForms : Bool := false
+
+/-- The form a struct field access takes in one lowering (upstream's `Field_form`, from
+`record_configuration_forms`): the access's source span (its `struct.get`/`struct.set`
+node, the key across configurations), the field's name, the receiver's declared struct
+type and the field's numeric position in that type (its first field of that name, `..`
+splices expanded). -/
+structure FieldForm where
+  span : Nat × Nat
+  field : String
+  typeName : String
+  index : Nat
+  deriving Repr, BEq, Inhabited
+
+/-- The field accesses of a typed body, in tree order (`Conditions.instrChildren`, every
+operand and body): each `structGet`/`structSet` whose receiver has a declared type
+(`ref $t` or exact) that is a struct with the field. As upstream, an access whose
+receiver is not such a type (an abstract heap type, or a method dispatch on a value
+without that field) records nothing. -/
+partial def fieldForms (t : Typing) (is : List TypedInstr) : List FieldForm :=
+  is.flatMap go
+where
+  go (i : TypedInstr) : List FieldForm :=
+    let own := match i.desc with
+      | .structGet v f | .structSet v f _ => form v f i.info.loc
+      | _ => []
+    own ++ (Conditions.instrChildren i.desc).flatMap go
+  form (v : TypedInstr) (f : Ident) (loc : Loc) : List FieldForm :=
+    match t.valType? v with
+    | some (.ref ⟨_, .type_ x⟩) | some (.ref ⟨_, .exact x⟩) =>
+      match (t.info.structFields x.desc).bind (·.findIdx? (· == f.desc)) with
+      | some k => [{ span := (loc.start, loc.stop), field := f.desc, typeName := x.desc, index := k }]
+      | none => []
+    | _ => []
 
 /-- The function type a declaration refers to: its signature, or its named type. -/
 def funcSigOf (types : List (String × SubType)) (typ : Option Ident) (sign : Option FuncType) :
@@ -627,6 +664,8 @@ structure FieldState where
   conditional the plan does not own (an attribute guard's `(@if …)` export), which the
   parity check does not cover. -/
   provComplete : Bool := true
+  /-- With `collectForms`, the field accesses of the function bodies lowered so far. -/
+  forms : List FieldForm := []
 
 /-- The fields of `module_`, in order; a conditional lowers each branch in turn. -/
 partial def lowerFields (C : FieldCtx) (fields : List (Located (ModuleField Loc))) (st0 : FieldState) :
@@ -706,7 +745,9 @@ partial def lowerFields (C : FieldCtx) (fields : List (Located (ModuleField Loc)
           | none => liftDiag (Elab.run fenv (elabFuncWith C.cfg params s.results body f.loc label))
         let field ← lowerFuncWith C.lanes ⟨store, C.info⟩ n typ sign typed attrs label
         let guarded ← guardedExportFields .func n.desc attrs
-        st := { st with out := st.out ++ [field] ++ startFields n.desc attrs ++ guarded }
+        st := { st with out := st.out ++ [field] ++ startFields n.desc attrs ++ guarded
+                        forms := if C.opts.collectForms then st.forms ++ fieldForms ⟨store, C.info⟩ typed
+                          else st.forms }
     | .global n mutable typ init attrs =>
       -- Owner replay covers function bodies only. A statement-level conditional cannot
       -- reach a global initializer from Wax source: a bare `#[if]` there does not parse,
@@ -875,11 +916,12 @@ partial def lowerFields (C : FieldCtx) (fields : List (Located (ModuleField Loc)
                       provComplete := st.provComplete && !(emitted.any (· matches .moduleIf ..)) }
   return st
 
-/-- `lowerModule` with its provenance (`Pipeline.Provenance`, one piece per field) and
-whether that provenance is complete: false when `reorderGuarded` changed the field order
-(its moved imports are not accounted for). -/
-def lowerModuleProv (m : Module Loc) (opts : ModuleOptions := {}) :
-    Except String (Text.Module × List Pipeline.Provenance.Piece × Bool) := do
+/-- `lowerModule` with its provenance (`Pipeline.Provenance`, one piece per field),
+whether that provenance is complete (false when `reorderGuarded` changed the field order:
+its moved imports are not accounted for), and, with `collectForms`, the function bodies'
+field accesses (`FieldForm`). -/
+def lowerModuleAll (m : Module Loc) (opts : ModuleOptions := {}) :
+    Except String (Text.Module × List Pipeline.Provenance.Piece × Bool × List FieldForm) := do
   let m ← expandSplices m
   Check.checkModule m
   -- Declarations inside conditional branches belong to the module-wide environment.
@@ -940,7 +982,12 @@ def lowerModuleProv (m : Module Loc) (opts : ModuleOptions := {}) :
   let prov := feats.map (fun _ => Pipeline.Provenance.Piece.leaf top) ++ st.prov ++
     synth.map (fun _ => Pipeline.Provenance.Piece.leaf top)
   return ({ name := st.name, fields := feats ++ reordered }, prov,
-    sameOrder && st.provComplete && prov.length == feats.length + out.length)
+    sameOrder && st.provComplete && prov.length == feats.length + out.length, st.forms)
+
+/-- `lowerModuleAll` without the field accesses. -/
+def lowerModuleProv (m : Module Loc) (opts : ModuleOptions := {}) :
+    Except String (Text.Module × List Pipeline.Provenance.Piece × Bool) :=
+  (lowerModuleAll m opts).map fun (t, p, c, _) => (t, p, c)
 
 /-- `module_`: elaborate and lower a whole module. -/
 def lowerModule (m : Module Loc) (opts : ModuleOptions := {}) : Except String Text.Module :=
