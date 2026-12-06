@@ -545,13 +545,9 @@ its guard succeeds.
 These lemmas do not prove that the parametric module `i32.const b` round-trips. The remaining gap
 on that path, for an arbitrary `b`:
 
-1. **Decompile.** `Convert.decompile` of the parametric module equals the AST with
-   `Convert.intLit .i32 b`. Validation reduces by kernel `rfl` for a symbolic `b`; the module-name
-   strings (`Nat.repr` in `t_0`, `f_0`) block the whole-term `rfl`. The singleton proofs rewrite
-   those by hand for `b = 7`.
-2. **Parse.** `parseString` reads the rendered text, with an arbitrary digit string, as the same
-   AST. This needs a lexer lemma for decimal `INT` tokens. Parser discharge is coordinated with
-   task 30dccb84.
+1. **Decompile.** Now proved: `decompile_constI32` (`Parametric decompile equation` below).
+2. **Parse.** Now proved: `parseString_constText` (`Parametric parse equation` below), with the
+   lexer lane's `LexInt.lex_constText`.
 3. **Lower.** This is a future composition. The guard proved by `negFits_neg` is consumed in the
    `.unOp` case of `Lower.lowerDescWith` (`if fits then return [const ty ("-" ++ n)]`). Two things
    are missing. The first is an equation lemma for that case, with the operand typed `i32`. The
@@ -579,8 +575,24 @@ values.
 `Decompile.Literal` proves. `decompile_render_constI32` composes the render equation with the
 decompile equation. The proof unfolds the renderer by kernel evaluation, splits on the sign of `b`,
 and normalizes through character lists. Its one digit lemma is that `toString n` never starts
-with `-`, `+` or `!`. Parsing the text back (task 30dccb84) and lowering (#8417) are the remaining
-stages.
+with `-`, `+` or `!`. Parsing the text back is proved next (`Parametric parse equation`, with the
+lexer lane's `LexInt.lex_constText`); lowering (#8417) is the remaining stage.
+
+### Parametric parse equation
+
+`Silmaril.Wasm.Wax.Full.Decompile.Param.Parse` proves `parseTokens_constToks`. For every
+`b : BitVec 32`, the production `parseTokens` reads the shared token stream
+`LexInt.constToks (decide (b.toInt < 0)) (toString b.toInt.natAbs)` back as `constAst b`, up to
+locations. `Decompile.Param.ParseString` composes it with the lexer lane's
+`LexInt.lex_constText`, which shows that the production `lex` of `constText b` is exactly that
+stream:
+
+- `parseString_constText`: `parseString (constText b)` equals `constAst b` up to locations;
+- `parseString_constText_sameUpToLoc`: the same, stated with `SameUpToLoc`;
+- `sourcePrefix_constI32`: the production prefix `RoundTrip.sourcePrefix` (`Convert.decompile`,
+  `Render.render`, `parseString`) of `constI32 b` returns `constAst b` up to locations.
+
+Lowering of the parsed AST back to the Core module is the remaining stage (#8417).
 
 ## Input stage
 
