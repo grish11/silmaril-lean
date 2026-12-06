@@ -469,6 +469,9 @@ private theorem bytesCallAction (actual : Actual) : FrameAction (Builtins.bytesC
 private theorem catchBareAction (actual : Actual) : FrameAction (Builtins.Catch.withoutDispatch actual) :=
   actionExcept _
 
+private theorem matchesCallAction (actual : Actual) : FrameAction (Builtins.Matches.call actual) :=
+  actionExcept _
+
 private theorem reportCallAction (actual : Actual) : FrameAction (Builtins.Report.call actual) := by
   rcases actual with ⟨args, keywords⟩
   rcases args with _ | ⟨value, _ | ⟨second, rest⟩⟩
@@ -725,7 +728,8 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
     cases id <;> first | exact actionThrow _ | exact updateCallAction _ _ | exact formatAtAction _ _ |
       exact sortedCallAction _ | exact constructDictAction _ | exact extremumCallAction _ _ | exact intCallAction _ |
       exact floatCallAction _ | exact bytesCallAction _ | exact failCallAction _ |
-      (rename_i host; cases host <;> first | exact actionThrow _ | exact reportCallAction _ | exact catchBareAction _)
+      (rename_i host; cases host <;> first
+        | exact actionThrow _ | exact reportCallAction _ | exact catchBareAction _ | exact matchesCallAction _)
   | nil =>
     cases positional with
     | nil =>
@@ -741,7 +745,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
       | floatConvert => exact floatCallAction ⟨[], []⟩
       | bytesConvert => exact bytesCallAction ⟨[], []⟩
       | fail => exact failCallAction ⟨[], []⟩
-      | host host => cases host <;> exact actionThrow _
+      | host host => cases host <;> first | exact actionThrow _ | exact matchesCallAction _
       | set => exact setAllocateAction none
       | setClear => exact setClearAction _
       | setPop => exact setPopAction _
@@ -834,7 +838,8 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
         | floatConvert => exact floatCallAction ⟨[value], []⟩
         | bytesConvert => exact bytesCallAction ⟨[value], []⟩
         | fail => exact failCallAction ⟨[value], []⟩
-        | host host => cases host <;> first | exact actionThrow _ | exact reportCallAction _ | exact catchBareAction _
+        | host host => cases host <;> first
+            | exact actionThrow _ | exact reportCallAction _ | exact catchBareAction _ | exact matchesCallAction _
         | setAdd | setDiscard | setRemove => exact setEditAction _ _
         | setUnion => exact setUnionAction _ (some _)
         | setUpdate => exact setUpdateAction _ (some _)

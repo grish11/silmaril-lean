@@ -14,6 +14,7 @@ public import Silmaril.Languages.Starlark.Functions.Builtins.FloatConversion.Def
 public import Silmaril.Languages.Starlark.Functions.Builtins.FloatEq.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.Report.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.Catch.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.Matches.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.Reversed.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.ListSearch.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringAffix.Defs
@@ -76,7 +77,7 @@ def minArity : Builtin → Nat
   | .stringRemoveAffix _ _ | .stringJoin _ | .stringRender _ | .extremum _ | .intConvert | .bytesConvert | .hash | .ord | .host .report => 1
   | .bool | .list | .tuple | .dict | .zip | .set | .fail | .floatConvert | .setUnion _ | .setUpdate _ | .setClear _ | .setPop _ | .listClear _ | .dictClear _ | .dictPopItem _ | .dictSnapshot _ _
   | .listPop _ | .dictUpdate _ | .stringFormat _ | .stringSplit _ _ | .stringSplitLines _ | .stringStrip _ _
-  | .stringIsSpace _ | .stringCharacter _ _ | .stringCase _ _ | .stringCaseConversion _ _ | .stringElems _ | .stringElemOrds _ | .stringCodepoints _ _ | .host .catchError => 0
+  | .stringIsSpace _ | .stringCharacter _ _ | .stringCase _ _ | .stringCaseConversion _ _ | .stringElems _ | .stringElemOrds _ | .stringCodepoints _ _ | .host .catchError | .host .matches => 0
   | .listInsert _ | .stringReplace _ | .host .floatEq => 2
 
 /-- Bounds for fixed-arity checks; variadic `zip`, `min`, `max` and `fail` do not use a maximum. -/
@@ -85,13 +86,14 @@ def maxArity : Builtin → Nat
   | .setClear _ | .setPop _ | .listClear _ | .dictClear _ | .dictPopItem _ | .dictSnapshot _ _
   | .stringIsSpace _ | .stringCharacter _ _ | .stringCase _ _ | .stringCaseConversion _ _ | .stringElems _ | .stringElemOrds _ | .stringCodepoints _ _ => 0
   | .enumerate | .intConvert | .dictGet _ | .dictPop _ | .dictSetDefault _ | .listInsert _ | .stringSplit _ _
-  | .host .floatEq => 2
+  | .host .floatEq | .host .matches => 2
   | _ => 1
 
 def arityError (id : Builtin) (supplied : Nat) : Error :=
   match id, supplied with
   | .intConvert, 0 => .missingArguments ["x"]
   | .host .catchError, _ => .builtinArity id 1 1 supplied
+  | .host .matches, _ => .builtinArity id 2 2 supplied
   | _, _ => .builtinArity id (minArity id) (maxArity id) supplied
 
 def rangeInteger : Lists.Value → Except Error Int
@@ -279,6 +281,7 @@ def unary : Builtin → Lists.Value → Meaning Lists.Value
   | .fail, value => failCall ⟨[value], []⟩
   | .host .report, value => Report.call ⟨[value], []⟩
   | .host .catchError, value => Catch.withoutDispatch ⟨[value], []⟩
+  | .host .matches, value => Matches.call ⟨[value], []⟩
   | .hash, value => hashAt value
   | .ord, value => ordAt value
   | .dict, value => constructDict ⟨[value], []⟩
@@ -334,6 +337,7 @@ def invoke (id : Builtin) (actual : Actual) : Meaning Lists.Value :=
   | .fail, _, _ => failCall actual
   | .host .report, _, _ => Report.call actual
   | .host .catchError, _, _ => Catch.withoutDispatch actual
+  | .host .matches, _, _ => Matches.call actual
   | _, (name, _) :: _, _ => throw (.builtinKeyword id name)
   | _, [], [value] => unary id value
   | _, [], [] =>
@@ -349,6 +353,7 @@ def invoke (id : Builtin) (actual : Actual) : Meaning Lists.Value :=
     | .floatConvert => floatCall ⟨[], []⟩
     | .fail => failCall ⟨[], []⟩
     | .host .catchError => Catch.withoutDispatch actual
+    | .host .matches => Matches.call actual
     | .set => GoSet.Runtime.allocate none
     | .listClear address => clearAt address
     | .listPop address => popListAt address none

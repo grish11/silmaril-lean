@@ -39,10 +39,27 @@ theorem resolveRead_noReporter (context : Context)
     | some id =>
       have name := Lists.HostBuiltin.resolve_name found
       cases id with
-      | floatEq | catchError => simp [Lists.HostBuiltin.sourceName] at name
+      | floatEq | catchError | «matches» => simp [Lists.HostBuiltin.sourceName] at name
       | report => exact (absent (hostLookup_mem found)).elim
   have regular : Lists.Builtin.resolve "error" = none := rfl
   have notSet : ("error" == "set") = false := rfl
+  simp [resolveReadValue, unbound, noHost, notSet, regular]
+
+/-- `matches` is neither a standard builtin nor inherited from another source entry. -/
+theorem resolveRead_noMatches (context : Context)
+    (unbound : Starlark.resolveName context.locals context.globals "matches" = .error (.undefinedName "matches"))
+    (absent : .matches ∉ context.profile.host) :
+    resolveReadValue context "matches" = .error (.lexical (.undefinedName "matches")) := by
+  have noHost : Lists.HostBuiltin.resolve context.profile.host "matches" = none := by
+    cases found : Lists.HostBuiltin.resolve context.profile.host "matches" with
+    | none => rfl
+    | some id =>
+      have name := Lists.HostBuiltin.resolve_name found
+      cases id with
+      | floatEq | report | catchError => simp [Lists.HostBuiltin.sourceName] at name
+      | «matches» => exact (absent (hostLookup_mem found)).elim
+  have regular : Lists.Builtin.resolve "matches" = none := rfl
+  have notSet : ("matches" == "set") = false := rfl
   simp [resolveReadValue, unbound, noHost, notSet, regular]
 
 end Silmaril.Languages.Starlark.Functions.Lowering.Resolve

@@ -13,6 +13,7 @@ public import Silmaril.Languages.Starlark.Functions.Builtins.StringHash.Operatio
 public import Silmaril.Languages.Starlark.Functions.Builtins.Ordinal.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.Fail.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.Report.Operational.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.Matches.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.FloatConversion.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.Reversed.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.ListSearch.Operational.Defs
@@ -332,7 +333,7 @@ inductive Invokes (state : State) : Builtin → Actual → Outcome Lists.Value �
       {value : Lists.Value} {rest : List (String × Lists.Value)} :
       (∀ address, id ≠ .dictUpdate address) → (∀ template, id ≠ .stringFormat template) → id ≠ .sorted → id ≠ .dict →
       (∀ kind, id ≠ .extremum kind) → id ≠ .intConvert → id ≠ .floatConvert → id ≠ .fail →
-      id ≠ .host .report → id ≠ .host .catchError →
+      id ≠ .host .report → id ≠ .host .catchError → id ≠ .host .matches →
       Invokes state id ⟨values, (name, value) :: rest⟩ (.error (.builtinKeyword id name) state)
   | missing {id : Builtin} : (0 < minArity id ∧ id ≠ .sorted ∧ ∀ kind, id ≠ .extremum kind) →
       Invokes state id ⟨[], []⟩ (.error (arityError id 0) state)
@@ -366,6 +367,8 @@ inductive Invokes (state : State) : Builtin → Actual → Outcome Lists.Value �
       FailCalls actual state out → Invokes state .fail actual out
   | catchBare {actual : Actual} :
       Invokes state (.host .catchError) actual (Catch.withoutDispatch actual state)
+  | matches {actual : Actual} {out : Outcome Lists.Value} :
+      Matches.Calls actual state out → Invokes state (.host .matches) actual out
   | report {actual : Actual} {out : Outcome Lists.Value} :
       Report.Calls actual state out → Invokes state (.host .report) actual out
   | dict {actual : Actual} {out : Outcome Lists.Value} :
