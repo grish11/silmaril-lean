@@ -1118,6 +1118,11 @@ structure Plan where
 def satisfiable (vs : Vars) (configs : List Config) (lits : Literals) : Bool :=
   configs.any fun ρ => lits.all fun (c, b) => eval vs ρ c == b
 
+/-- A seed's key: which configurations satisfy every literal, in order. `plan` skips a
+queued seed whose key an earlier run's seed had. -/
+def seedKey (vs : Vars) (configs : List Config) (lits : Literals) : List Bool :=
+  configs.map fun ρ => lits.all fun (c, b) => eval vs ρ c == b
+
 abbrev PlanM := StateM PlanState
 
 def claim (r : Nat) (k : Loc) (side : Bool) (inside : List Item) : PlanM Unit :=
@@ -1161,7 +1166,7 @@ partial def walk (r : Nat) (decide : Loc → Literals → Cond → Bool → Plan
 /-- `Cond_plan.make` (a covering plan) over `is`. -/
 def plan (vs : Vars) (configs : List Config) (is : List Item) (maxRuns : Nat := 4096) : Plan := Id.run do
   let sat := satisfiable vs configs
-  let key (lits : Literals) : List Bool := configs.map fun ρ => lits.all fun (c, b) => eval vs ρ c == b
+  let key := seedKey vs configs
   let mut st : PlanState := { nodeOwner := (direct is).map (·, 0), queue := [[]] }
   let mut seen : List (List Bool) := []
   let mut runs := 0
@@ -1312,5 +1317,16 @@ def exAttrModule : Module Loc :=
    ⟨.global ⟨"g", ⟨93, 94⟩⟩ false none (.mk (.int "1") ⟨97, 98⟩ {})
       [attr (lit "g" ⟨70, 73⟩) (.not (.var ⟨"b", ⟨83, 84⟩⟩)) ⟨75, 86⟩ ⟨59, 87⟩],
     ⟨59, 99⟩⟩]
+/-- Example data for `seedKey`: the four region combinations of `exVars`. -/
+def exConfigs : List Config :=
+  [[("a", .bool true), ("b", .bool true)], [("a", .bool true), ("b", .bool false)],
+   [("a", .bool false), ("b", .bool true)], [("a", .bool false), ("b", .bool false)]]
+
+/-- Two different seeds holding the same configurations: `a`, and `not(not(a))`. -/
+def exSeed₁ : Literals := [(.var ⟨"a", ⟨0, 1⟩⟩, true)]
+def exSeed₂ : Literals := [(.not (.not (.var ⟨"a", ⟨8, 9⟩⟩)), true)]
+
+/-- A suffix that cuts the configurations a seed holds: `b`. -/
+def exSuffix : Literals := [(.var ⟨"b", ⟨12, 13⟩⟩, true)]
 
 end Silmaril.Wasm.Wax.Full.Conditions
