@@ -22,4 +22,9 @@ theorem resolveRead_shadow (context : Context) (name : String) (slot : Binding)
     resolveReadValue context name = .ok (.atom (.read (.bound slot)), some slot) := by
   simp [resolveReadValue, legal, bound]
 
+/-- A successful capability lookup recovers an entry in the caller's finite supply. -/
+theorem hostLookup_mem {profile : Profile} {name : String} {id : Lists.HostBuiltin}
+    (found : Lists.HostBuiltin.resolve profile.host name = some id) : id ∈ profile.host :=
+  List.mem_of_find?_eq_some found
+
 end Silmaril.Languages.Starlark.Functions.Lowering.Resolve
