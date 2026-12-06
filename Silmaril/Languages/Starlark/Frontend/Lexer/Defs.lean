@@ -402,7 +402,8 @@ private def finish (layout : Layout) (eof : Position) : Except Diagnostic (List 
 private def scan (profile : IdentifierProfile) : Nat → Cursor → Layout → Except Diagnostic (List Token)
   | 0, s, _ => failAt .exhausted s.pos s.pos
   | fuel + 1, s, layout => do
-    let (s, layout) ← if layout.lineStart then startLine s layout else pure (s, layout)
+    let start := if layout.lineStart then startLine s layout else .ok (s, layout)
+    let (s, layout) ← start
     match s.rest with
     | [] => finish layout s.pos
     | c :: cs =>

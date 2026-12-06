@@ -49,6 +49,38 @@ proofs still begin at the resolved scalar AST, and static and dynamic failures
 retain their existing types. Parser soundness and completeness remain open.
 [Lean checks](../../Silmaril/Languages/Starlark/Frontend/Checks.lean)
 
+## Opt-in identifier policy
+
+`Frontend.IdentifierProfile.pinnedGo` admits `assert` as an ordinary ASCII
+identifier, like the [pinned Go scanner][go]. Use `Frontend.lexUtf8With`,
+`parseModuleUtf8With`, `parseFunctionUtf8With`, or `parseFileUtf8With` for source
+intake, and `Frontend.Module.parseUtf8With` / `runUtf8With` for normalized
+modules. `Frontend.Module.Loader.prepareWith` / `loadUtf8With` apply the same
+policy to every entry of a caller-supplied finite text graph. This also applies
+to the local identifier and quoted export of a renamed `load`; the usual
+binding and private-export checks still apply. `isAsciiIdentifierWith` exposes
+the same spelling policy. The original entry points (including
+`isAsciiIdentifier`) retain the legacy policy. This setting is independent of
+resolver options such as `set`.
+
+[The refinement theorems](../../Silmaril/Languages/Starlark/Frontend/IdentifierProfile/Thms.lean)
+state that successful legacy lexing, file parsing, and normalization retain their
+exact results and spans, and that both policies have the same run result on such
+normalized input. A previously refused spelling can expose a later diagnostic.
+This policy does not provision loaders, add attributes, or enable non-ASCII
+identifiers or tab indentation.
+
+On the pinned Go `starlark/testdata/bytes.star`, this policy lexes the entire
+file in Lean. Whole-file parsing then stops at the dot in the first
+`assert.fails` (`10:7`, bytes `[307,308)`). The unchanged prefix through line 9
+normalizes and reaches an unavailable `assert.star` at initialization with no
+catalog. Supplying the pinned `starlarktest/assert.star` bytes explicitly is not
+sufficient: the producer itself hits tab indentation (`17:1`, bytes
+`[668,669)`), and Go's stock harness also supplies host builtins and a reporter.
+Go without a loader stops at the load for both inputs; with the actual stock
+`starlarktest` loader and reporter both execute successfully. Thus this profile
+extends frontend coverage, not stock-harness execution in Lean.
+
 ## Module initialization
 
 `Frontend.Module.parseUtf8` and `Frontend.Module.parse` lower complete files

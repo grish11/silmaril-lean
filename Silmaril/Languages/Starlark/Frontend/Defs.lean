@@ -1226,10 +1226,11 @@ private def parseFileCommands (profile : IdentifierProfile) (exprFuel : Nat) :
       else failAt (.unsupported .compoundStatement) s
     | _ =>
       let isLoad := s.peek.kind == .keyword "load"
-      let (command, rest) ← if isLoad then do
+      let small := if isLoad then do
           unless leading do return ← failAt (.unsupported .lateLoad) s
           parseLoad profile exprFuel s
         else parseFileSmall exprFuel s
+      let (command, rest) ← small
       let located := ⟨⟨s.peek.span.start, rest.lastEnd⟩, command⟩
       let (lineStart, next) ← finishSmallStmt rest
       parseFileCommands profile exprFuel fuel lineStart isLoad next (located :: commands)
