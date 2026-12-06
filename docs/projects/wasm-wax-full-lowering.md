@@ -658,10 +658,14 @@ Earlier runs exposed disagreements that are now fixed:
       signatures in both arms, and with nested statement conditionals
       (`reuse_replay_global_*`).
     - Still unsupported where upstream accepts: such a side whose synthesized type has no
-      declared type to reuse (`reuse_replay_global_noreuse`). `<func:get>` there is not
-      emitted as an extra type, because `Instr.preorder` (which `fieldInstrs` walks) does
-      not descend into statement-level `(@if …)` sides; the owner-run parity refuses the
-      module.
+      declared type to reuse (`reuse_replay_global_noreuse`). The combined output has
+      upstream's tokens, including `(type $<func:get> (func (result i64)))`, which is
+      emitted through `fieldTypeRefs` from the else arm's field-level global. The
+      refusal is owner-run parity: that top-level synthesized field belongs to run 0,
+      whose reference lowering has no `<func:get>` (3 top-level fields against 4). This
+      is the synthesized-types parity gap of `ord2`. `Instr.preorder` does not descend
+      into statement-level `(@if …)` sides, but that is not the cause here: no reachable
+      source is known that refers to a synthesized type only from such a side.
   - **Emission:** when an instruction refers to it, or a value type of a function,
     global, table or element segment does, at any depth of `(@if …)`. Imports, tags and
     type definitions are not visited, since a synthesized name cannot be written there.
