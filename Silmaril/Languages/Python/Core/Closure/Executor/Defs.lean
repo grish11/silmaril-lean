@@ -132,6 +132,7 @@ inductive Operand (layout : Layout) where
   | scalarEquality (left right : NameRead layout)
   | dictionaryEquality (left right : NameRead layout)
   | binaryInt (op : IntegerOp) (left right : Operand layout)
+  | augmentName (op : IntegerAugment) (left right : TupleItem layout)
   | augment (op : IntegerAugment) (left right : Slot layout)
   | tuple (items : List (TupleItem layout))
   | trackedTuple (items : List (TupleItem layout)) (origin : Bool)
@@ -374,6 +375,14 @@ def TupleItem.evalIn (globals : GlobalLookup) (heap : Heap) (frame : Frame layou
   | .literal value => .ok (Value.ofTupleElement value)
   | .read slot => frame.read heap slot
   | .global name => (NameRead.global name).evalIn globals heap frame
+
+/-- Read the old binding first and read the right operand once. The exact
+integer check follows both reads; the enclosing store commits on success. -/
+def evalNameAugmentIn (globals : GlobalLookup) (heap : Heap) (frame : Frame layout)
+    (op : IntegerAugment) (left right : TupleItem layout) : Except Failure Value := do
+  let saved ← TupleItem.evalIn globals heap frame left
+  let operand ← TupleItem.evalIn globals heap frame right
+  op.eval saved operand
 
 /-- Resolve every reached item in order. The scalar profile check follows
 successful reads, so an earlier non-scalar value does not mask a later read error. -/
@@ -1891,6 +1900,7 @@ def Operand.evalWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (
     let lhs ← left.evalWith ops globals frame
     let rhs ← right.evalWith ops globals frame
     fun heap => withHeap heap (Value.binaryInt op lhs rhs)
+  | .augmentName op left right => readHeap ops (fun heap => evalNameAugmentIn globals heap frame op left right)
   | .sequenceIndex receiver index => do
     let target ← receiver.evalWith ops globals frame
     let key ← index.evalWith ops globals frame
@@ -2553,6 +2563,9 @@ inductive EvaluatesIn (globals : GlobalLookup) (frame : Frame layout) :
       EvaluatesIn globals frame heap left (.ok lhs afterLeft) →
       EvaluatesIn globals frame afterLeft right (.ok rhs reached) →
       EvaluatesIn globals frame heap (.binaryInt op left right) (withHeap reached (Value.binaryInt op lhs rhs))
+  | augmentName (heap : Heap) (op : IntegerAugment) (left right : TupleItem layout) :
+      EvaluatesIn globals frame heap (.augmentName op left right)
+        (withHeap heap (evalNameAugmentIn globals heap frame op left right))
   | updateSequence (heap : Heap) (value : Core.Module.Dictionary.UpdateSequence (TupleItem layout)) :
       EvaluatesIn globals frame heap (.updateSequence value)
         (withHeap heap (evalUpdateSequenceIn globals heap frame value))

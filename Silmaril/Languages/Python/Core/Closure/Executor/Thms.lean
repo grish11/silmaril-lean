@@ -65,6 +65,21 @@ theorem evalTupleLen_values {H : Type} (ops : Preparation H) (globals : GlobalLo
   simp [evalTupleLen, evalPreparedWith, prepareCall, prepareArguments, PreparedArgument.evalWith,
     readHeap, withHeap, read, input]
 
+/-- An unbound old target wins before the right operand can be read. -/
+theorem evalNameAugment_leftError {layout : Layout} (globals : GlobalLookup) (heap : Heap)
+    (frame : Frame layout) (op : IntegerAugment) (left right : TupleItem layout) (failure : Failure)
+    (read : TupleItem.evalIn globals heap frame left = .error failure) :
+    evalNameAugmentIn globals heap frame op left right = .error failure := by
+  simp only [evalNameAugmentIn, read]; rfl
+
+/-- A reached right-hand lookup failure precedes the integer tag check. -/
+theorem evalNameAugment_rightError {layout : Layout} (globals : GlobalLookup) (heap : Heap)
+    (frame : Frame layout) (op : IntegerAugment) (left right : TupleItem layout)
+    (saved : Value) (failure : Failure) (read : TupleItem.evalIn globals heap frame left = .ok saved)
+    (input : TupleItem.evalIn globals heap frame right = .error failure) :
+    evalNameAugmentIn globals heap frame op left right = .error failure := by
+  simp only [evalNameAugmentIn, read, input]; rfl
+
 theorem tupleIndex_receiverError {H : Type} (ops : Preparation H) (globals : GlobalLookup)
     {layout : Layout} (frame : Frame layout) (receiver index : Operand layout)
     (before reached : H) (error : Failure) (left : receiver.evalWith ops globals frame before = .error error reached) :

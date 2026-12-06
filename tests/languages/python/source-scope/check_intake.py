@@ -159,15 +159,21 @@ private def hasYield (path : BlockPath) : Option Bool :=
         rejected = emit(source, destination, "with resource: pass\n", check=False)
         assert rejected.returncode == 1 and "unsupported With" in rejected.stderr, rejected
         assert not destination.exists()
-        emit(source, destination, "x += y\n")
+        emit(source, destination, "x += y\ndef f():\n    x += y\n    x -= 1\n")
         check_lean(destination, """
+private def augUses (scope : Scope) :=
+  (scope.occurrences.filter (fun use => use.occurrence.name != "f")).map
+    (fun use => (use.occurrence.name, use.occurrence.use))
 #guard match analyze pythonSource with
-  | .ok tree => tree.scope.occurrences.map (fun use => (use.occurrence.name, use.occurrence.use)) ==
-      [("x", .read), ("y", .read), ("x", .assign)]
+  | .ok tree => augUses tree.scope == [("x", .read), ("y", .read), ("x", .assign)]
   | .error _ => false
+#guard match (analyze pythonSource).toOption.bind (·.atPath [0]) with
+  | some scope => augUses scope == [("x", .read), ("y", .read), ("x", .assign), ("x", .read), ("x", .assign)]
+  | none => false
 """)
         destination.unlink()
-        for outside in ("x[0] += 1\n", "x.value += 1\n", "x @= y\n", "def f():\n    x += 1\n"):
+        for outside in ("x[0] += 1\n", "x.value += 1\n", "x @= y\n", "def f():\n    x *= 2\n",
+                        "def f():\n    if x:\n        x += 1\n"):
             rejected = emit(source, destination, outside, check=False)
             assert rejected.returncode == 1 and "unsupported AugAssign" in rejected.stderr, rejected
             assert not destination.exists()
