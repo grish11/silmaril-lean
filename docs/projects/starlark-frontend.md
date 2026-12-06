@@ -2064,9 +2064,10 @@ it restores the caller frame while retaining the already-reached heap.
 Checked-only controls inspect the activated body before call completion:
 the earlier default's list and effects survive, a shadowed formal and
 private binding are restored, the iterator guard is released, and there
-is no new closure cell. The byte-identical `staged_default.star` predecessor
-now returns `[2]`; the additional pinned-Go controls exercise saved identity,
-reached branches only, explicit arguments, and positional/keyword order.
+is no new closure cell. The byte-identical `staged_default.star` and
+`staged_nested_default.star` predecessors now return `[2]`; the additional
+pinned-Go controls exercise saved identity, reached branches only, explicit
+arguments, and positional/keyword order.
 
 ```sh
 lake build --wfail +Silmaril.Languages.Starlark.Frontend.Module.LambdaDefaultChecks \
