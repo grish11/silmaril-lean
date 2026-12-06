@@ -34,6 +34,19 @@ theorem finishIndexSet_after_plan (receiver : Address) (index previous value : L
         Outcome.resume (writeIndex (.list receiver) index (.set reached.heap.size) allocated) fun _ => pure .next :=
   Proofs.Languages.Starlark.Functions.finishIndexSet_after_plan receiver index previous value op reached operation selected
 
+/-- The direct dictionary continuation has the same plan/allocate/store phases.
+The store uses the saved key against the reached dictionary, not old rows. -/
+theorem finishDictSet_after_plan (receiver : Address) (key previous value : Lists.Value) (op : AugmentedOp)
+    (reached : State) (operation : IndexedSetOperation)
+    (selected : indexedSetOperation (.dict receiver) op previous value = some operation) :
+    finishIndexAugment (.dict receiver) key op previous (.ok value reached) =
+      match operation.plan reached.heap with
+      | .error error => .error error reached
+      | .ok members =>
+        let allocated : State := { reached with heap := reached.heap.push ⟨.set members, false⟩ }
+        Outcome.resume (writeDict receiver key (.set reached.heap.size) allocated) fun _ => pure .next :=
+  Proofs.Languages.Starlark.Functions.finishDictSet_after_plan receiver key previous value op reached operation selected
+
 /-- The original direct indexed union law is a special case. -/
 theorem finishIndexUnion_after_plan (receiver left right : Address) (index : Lists.Value) (reached : State) :
     finishIndexAugment (.list receiver) index .bitOr (.set left) (.ok (.set right) reached) =

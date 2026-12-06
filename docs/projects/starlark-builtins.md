@@ -829,8 +829,7 @@ this retention is a checked-heap fact, not an observation of Go's garbage
 collector. A successful write changes only the selected list slot in addition
 to allocating the union; it does not edit either operand.
 
-Comprehension-staged indexed set `|=` and dictionary targets containing
-sets remain outside the checked profile. [Continuation correspondence](../../Silmaril/Languages/Starlark/Functions/IndexedAugment/Thms.lean) · [Write-back and fault frame](../../Silmaril/Languages/Starlark/Functions/AugmentedSequence/Thms.lean) · [Same-source oracle](../../scripts/starlark/unicode/README.md#direct-list-indexed-set-union-assignment)
+Comprehension-staged indexed set `|=` remains outside the checked profile. [Continuation correspondence](../../Silmaril/Languages/Starlark/Functions/IndexedAugment/Thms.lean) · [Write-back and fault frame](../../Silmaril/Languages/Starlark/Functions/AugmentedSequence/Thms.lean) · [Same-source oracle](../../scripts/starlark/unicode/README.md#direct-list-indexed-set-union-assignment)
 
 ### Named set subtraction (`name -= right`)
 
@@ -910,9 +909,33 @@ allocation and store. A successful plan allocates before normalizing the
 saved raw index against the reached list length and checking store guards.
 A failed store retains the fresh set and all earlier effects in the checked
 heap. Integer and other non-set paths are unchanged. Comprehension-staged
-and dictionary targets containing sets remain unsupported for these
-operations; no keys, iterables or default provisioning are widened.
+targets containing sets remain unsupported for these operations; no keys,
+iterables or default provisioning are widened.
 [Shared exact-state law](../../Silmaril/Languages/Starlark/Functions/IndexedAugment/Thms.lean) · [Per-operator oracle](../../scripts/starlark/unicode/README.md#direct-list-indexed-set-difference-intersection-and-symmetric-difference)
+
+### Direct dictionary-slot set augmentation
+
+For direct `table[key] op= rhs` with exact sets and `|=`, `-=`, `&=`, or
+`^=`, evaluate the dictionary and key once and read the old value before
+RHS evaluation. Missing and invalid keys fail at this read; neither runs
+the RHS. The set operation uses the saved old set and the RHS set in the
+reached heap, not a fresh lookup of the row. `|=` on two sets takes the
+ordinary union branch, not the mutating dictionary-pair branch.
+
+On a valid plan, append one fresh set and attempt the ordinary dictionary
+store with the saved key. If an equal key is present, its reached row
+keeps its key object and position. If the RHS removed the row, the saved
+key is appended at the tail. For example, an integer `1` can replace a
+row whose stored key is `1.0`; after removal the same write appends `1`.
+The final store checks frozen, then active, before key validation. A
+refused plan appends nothing; a refused store retains the fresh set and
+all previous effects in the checked heap. Other dictionary rows, operand
+set objects, and old aliases are not changed by the augmentation.
+
+This reuses the existing dictionary key profile and ordered writes, and
+adds no iterable or default builtin. Direct list paths, non-set paths,
+and comprehension-staged set augmentation are unchanged.
+[Exact dictionary continuation](../../Silmaril/Languages/Starlark/Functions/IndexedAugment/Thms.lean) · [Same-source oracle](../../scripts/starlark/unicode/README.md#direct-dictionary-slot-set-augmentation)
 
 ### Ordered set text
 
