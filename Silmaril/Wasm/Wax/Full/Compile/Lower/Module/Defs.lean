@@ -913,6 +913,10 @@ structure FieldCtx where
   allGlobals : List (String × Bool × ValType) := []
   /-- The declared types a synthesized function type reuses here (`Reuse`). -/
   reuse : Reuse := {}
+  /-- The elaboration configuration of a run, from its fields (selection flattened): each
+  function name's reference type is the declaration that run sees (`funcRefsOf`), a named
+  type kept by name. Used with owner scopes; without them, `cfg` is the module's. -/
+  cfgOf : List (Located (ModuleField Loc)) → Config := fun _ => configWith []
   /-- With owner scopes, the imported globals of this scope's selection, collected once
   when the scope is entered (the top level, or a side), for its functions' rolling
   globals. -/
@@ -980,10 +984,11 @@ partial def lowerFields (C : FieldCtx) (fields : List (Located (ModuleField Loc)
             else do
               let owners := ((Conditions.branches items).filterMap fun (k, side) => os.ownerRun k side).eraseDups
               let others := (owners.filter (· != C.run)).mergeSort (· ≥ ·)
-              let mut envs : List (Nat × ModuleEnv) := []
+              let mut envs : List (Nat × ModuleEnv × Config) := []
               for r in others do
                 let sel := os.runSelection r
-                let (_, e) ← match collectEnv (flattenSelected sel C.module_) with
+                let run := flattenSelected sel C.module_
+                let (_, e) ← match collectEnv run with
                   | .ok r => pure r
                   | .error msg => throw s!"{f.loc.start}-{f.loc.stop}: not lowered yet: the environment of owner run {r} cannot be collected: {msg} (module lane)"
                 -- The run's own rolling globals: its imports (from the environment just
@@ -991,15 +996,17 @@ partial def lowerFields (C : FieldCtx) (fields : List (Located (ModuleField Loc)
                 -- takes, not the scope's list. The selection is collected once.
                 let er : ModuleEnv := { e with globals := rollingGlobals e.globals sel C.allDefined,
                                                selection := sel, run := r, replayFinal := false }
-                envs := envs ++ [(r, er)]
-              envs := envs ++ [(C.run, { fenv with run := C.run, replayFinal := true })]
-              let cfgR := { C.cfg with replay := some os.ownerRun, replayPartial := os.partialRef }
+                -- Its functions' reference types are those it sees, as its environment's.
+                envs := envs ++ [(r, er, C.cfgOf run)]
+              envs := envs ++ [(C.run, { fenv with run := C.run, replayFinal := true }, C.cfg)]
+              let replayCfg (c : Config) : Config := { c with replay := some os.ownerRun, replayPartial := os.partialRef }
               liftDiag (Elab.run fenv do
                 -- Each run starts from the function's entry state; only the inference
                 -- store and the recordings carry over.
                 let entry ← get
                 let mut result := []
-                for (r, e) in envs do
+                for (r, e, cfgRun) in envs do
+                  let cfgR := replayCfg cfgRun
                   let now ← get
                   set { entry with store := now.store, replayed := now.replayed, unfilled := now.unfilled }
                   -- The lowered run is checked to the end of its body, also in a partial
@@ -1135,10 +1142,12 @@ partial def lowerFields (C : FieldCtx) (fields : List (Located (ModuleField Loc)
       -- (`Pipeline.checkStitchedCommuting`).
       let inBranch (env : ModuleEnv) (sel : Selection) (side : Bool)
           (imports : List (String × Bool × ValType)) (fs : List (Located (ModuleField Loc)))
-          (visible : Option (List (String × FuncType))) : FieldCtx :=
-        -- With owner scopes, `<func:f>` resolves with the function the side's run sees.
-        let reuse := C.reuse.enter fs visible
+          (run : Option (List (Located (ModuleField Loc)))) : FieldCtx :=
+        -- With owner scopes, `<func:f>` resolves with the function the side's run sees, and
+        -- each function name's reference type is the declaration that run sees.
+        let reuse := C.reuse.enter fs (run.map Reuse.sigsOf)
         { C with inBranch := true, info := { typeInfo env.types with remap := reuse.remap },
+                 cfg := (run.map C.cfgOf).getD C.cfg,
                  reuse, selection := sel, scopeImports := imports
                  path := C.path ++ [(f.loc, side)]
                  run := ((C.opts.owners.bind (·.ownerRun f.loc side)).getD C.run) }
@@ -1146,18 +1155,18 @@ partial def lowerFields (C : FieldCtx) (fields : List (Located (ModuleField Loc)
         ownerGlobalsOf C.module_ sel defined
       -- With owner scopes, a branch is typed in its owner run's environment (the
       -- declarations of the branches that run selects), keeping the globals so far.
-      -- With owner scopes, also the signatures the run sees (`Reuse.visibleSigs`), from the
-      -- same flattened selection.
+      -- With owner scopes, also the run's flattened selection, for the signatures and
+      -- function reference types it sees (`Reuse.visibleSigs`, `FieldCtx.cfgOf`).
       let scope (side : Bool) (fs : List (Located (ModuleField Loc))) :
           Except String (ModuleEnv × Selection × List (String × Bool × ValType) ×
-            Option (List (String × FuncType))) := do
+            Option (List (Located (ModuleField Loc)))) := do
         match C.opts.owners with
         | some os => match os.owner f.loc side with
           | some sel =>
             let run := flattenSelected sel C.module_
             let (_, env) ← collectEnv run
             pure ({ env with globals := rollingGlobals env.globals sel st.defined, selection := sel }, sel,
-              env.globals, some (Reuse.sigsOf run))
+              env.globals, some run)
           -- With owner scopes, never fall back to another scope (`Pipeline.ownerScopes?`
           -- checks the plan is complete; this is the lowering's own guard).
           | none => throw s!"{f.loc.start}-{f.loc.stop}: not lowered yet: a branch without an owner run (module lane)"
@@ -1229,7 +1238,7 @@ def lowerModuleAll (m : Module Loc) (opts : ModuleOptions := {}) :
   let opts := { opts with compactImports := DeclaredFeatures.compactImportsOn m opts.compactImports }
   -- With owner scopes, statement-level `#[if]`s are elaborated by owner replay (in the
   -- `.func` case of `lowerFields`).
-  let cfg := configWith (funcRefsOf flat cd) cd
+  let cfgOf (run : List (Located (ModuleField Loc))) : Config := configWith (funcRefsOf run cd) cd
   -- The gc lowering reads the element-segment names and the `describes` clauses.
   let L : GC.LEnv :=
     { elems := env0.elems.map (·.1)
@@ -1245,6 +1254,10 @@ def lowerModuleAll (m : Module Loc) (opts : ModuleOptions := {}) :
   -- environment: the declarations of the branches it selects (flattened once, for the
   -- environment and the signatures the run sees).
   let primaryRun := opts.owners.map fun os => flattenSelected os.primary m
+  -- Each function name's reference type: with owner scopes, the declaration the top
+  -- level's run sees (a named type by name, an inline signature as `<func:f>`); otherwise
+  -- the module's first declaration.
+  let cfg := cfgOf (primaryRun.getD flat)
   let reuse := { Reuse.top m sigs with visibleSigs := primaryRun.map Reuse.sigsOf }
   let info : TypeInfo := { typeInfo types with remap := reuse.remap }
   let remap : String → String := info.remap
@@ -1253,7 +1266,7 @@ def lowerModuleAll (m : Module Loc) (opts : ModuleOptions := {}) :
       let (_, e) ← collectEnv run
       pure ({ e with selection := os.primary }, os.primary)
     | _, _ => pure (env0, fun _ => none)
-  let C : FieldCtx := { types, env0, cfg, lanes := lanesL, info, opts, module_ := m, selection := selOut, reuse,
+  let C : FieldCtx := { types, env0, cfg, cfgOf, lanes := lanesL, info, opts, module_ := m, selection := selOut, reuse,
                         scopeImports := envOut.globals,
                         run := (opts.owners.map (·.topRun)).getD 0 }
   -- Two passes, as upstream types every global before any function body: the first

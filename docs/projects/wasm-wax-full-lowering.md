@@ -636,11 +636,24 @@ Earlier runs exposed disagreements that are now fixed:
     - Still a gap: a use outside both branches, and two signatures with no declared type
       to reuse (one extra `<func:get>` type). Upstream rejects its own stitched output
       in both; here they are unsupported (`EXPECT_GAP`).
-    - Still unsupported where upstream accepts: one branch's `get` declared with a named
-      type (`fn get: ti`), the other inline (`reuse_same_name_named`,
-      `EXPECT_UNSUPPORTED`). Each function name has one reference type (`funcRefsOf`,
-      the first declaration's), so the else branch's global is typed `ti`. That is the
-      elaboration's per-module function table, not the reuse.
+    - One branch's `get` declared with a named type (`fn get: ti`), the other inline
+      (`reuse_same_name_named`). Each function name's reference type, in elaboration,
+      used to be one per module (`funcRefsOf` over the flattened module: the first
+      declaration's, `ti`), so the else branch's global was typed `ti` and the combined
+      output invalid. With owner scopes it is now the declaration the scope's run sees
+      (`FieldCtx.cfgOf`), with the same flattened selection as the run's environment and
+      visible signatures. This covers the top level (primary run), each side (its owner
+      run), and each replayed run of a body. A named type keeps its identity (`$ti` by
+      name); an inline signature is `<func:get>`, then reused by `Reuse`. Upstream's
+      tokens hold in either arm order, imported or defined, named in both arms, from a
+      nested branch, and through replay (`stitch.py`, `reuse_named_*`). Without owner
+      scopes the module's table is unchanged (`Pipeline.Tests`).
+    - Still unsupported where upstream accepts: a statement-level conditional calling a
+      per-branch global in each run (`reuse_named_replay_global`, `EXPECT_UNSUPPORTED`).
+      The body's statement branches are elaborated per run, but lowered once with the
+      scope's synthesized-type remap, so the else run's `call_ref $<func:get>` is not
+      remapped to `$tl`, as upstream's owner run types it. A per-branch remap within one
+      body is needed; this was unsupported before too.
   - **Emission:** when an instruction refers to it, or a value type of a function,
     global, table or element segment does, at any depth of `(@if …)`. Imports, tags and
     type definitions are not visited, since a synthesized name cannot be written there.

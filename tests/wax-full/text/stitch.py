@@ -132,6 +132,22 @@ FIXTURES = {
     "reuse_visible_top.wax": ["p"],
     "reuse_same_name_import.wax": ["p"],
     "reuse_same_name_named.wax": ["p"],
+    # A named type in one arm and an inline signature in the other: each function name's
+    # reference type is the declaration the scope's run sees (`FieldCtx.cfgOf`): in either
+    # order, imported or defined, named in both arms, from a nested branch, and through
+    # owner replay (calls in a statement-level conditional per run).
+    "reuse_named_reversed.wax": ["p"],
+    "reuse_named_import.wax": ["p"],
+    "reuse_named_import_inline.wax": ["p"],
+    "reuse_named_both.wax": ["p"],
+    "reuse_named_nested.wax": ["p", "q"],
+    "reuse_named_replay.wax": ["p"],
+    "reuse_named_replay_global.wax": ["p"],
+    # Structurally identical, distinct nominal function types (`ti`, `tj`, both
+    # `fn() -> i32`) selected in disjoint arms: each arm keeps its own name, not just the
+    # signature (on main the else arm took `ti`, valid but not upstream's).
+    "reuse_named_nominal.wax": ["p"],
+    "reuse_named_nominal_swapped.wax": ["p"],
     "reuse_same_name_outside.wax": ["p"],
     "reuse_same_name_extra.wax": ["p"],
 }
@@ -144,15 +160,15 @@ UNRESOLVED_TOKEN_EXCEPTIONS = {
 
 # fixture -> the candidate's exact diagnostic line without `-D` (the reference accepts).
 EXPECT_UNSUPPORTED = {
-    # Same-name functions in disjoint branches, one declared with a named type
-    # (`fn get: ti`), the other inline: each function name has one reference type
-    # (`funcRefsOf`, the first declaration's), so the else-branch's global is typed with
-    # `ti` and the combined output is invalid under `not p` (as on main).
-    "reuse_same_name_named.wax": (
+    # Same-name functions in disjoint branches with a statement-level conditional calling
+    # a per-branch global in each run: the body is lowered once with its scope's remap, so
+    # the else run's `call_ref $<func:get>` is not remapped to `$tl` as upstream's owner
+    # run types it (unsupported, as on main; a per-branch remap within one body is needed).
+    "reuse_named_replay_global.wax": (
         "unsupported (module): the combined output is invalid in a configuration (in a "
-        "configuration of the conditionals: type mismatch) after each configuration "
-        "type-checked on its own, with upstream's owner plan; only configurations typed on "
-        "their own reject, so this is not decided (module lane)"),
+        "configuration of the conditionals: unknown type $<func:get>) after each "
+        "configuration type-checked on its own, with upstream's owner plan; only "
+        "configurations typed on their own reject, so this is not decided (module lane)"),
 }
 
 # fixture -> the candidate's exact diagnostic line without `-D`, where the reference
