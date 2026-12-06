@@ -10,7 +10,9 @@ terms, each given by its **own** request/test tree, a `Skel` read on its left
 side only (`T.term true`, `U.term true`):
 - requests `let x = r_p(v) in …` on a typed `PreProd` symbolic operand `v` (a
   slot, tuple, injection or pure generator application), with an atom reply,
-  or `let (y, z) = r_p(v) in …` with a reply that is a pair of atoms;
+  `let (y, z) = r_p(v) in …` with a reply that is a pair of atoms, or
+  `case r_p(v) of inl y => … | inr z => …` with a reply that is a sum of atoms
+  (one request, then one subtree per reply tag);
 - tests `case test(x) of inl _ => … | inr _ => …` of an available atom slot of
   the test sort, an input or an earlier reply;
 - leaves that are **symbolic values** (`VLeaf`): pure, test-free and
@@ -33,15 +35,16 @@ Method (`PreTestProofs.tree_read`, by induction on the total size):
   requests are **reflected**: the left request's pending tag occurs on the right
   only at the same key and the same symbolic operand (equal codes at a separated
   environment give equal symbolic values), with `p ≤ p'`. The key fixes the
-  reply type, so an atom-reply node never meets a pair-reply node; the
-  continuations are read at a fresh canonical reply code, or at a pair of
-  distinct fresh codes for a pair reply. A request against a value contradicts
+  reply type, so nodes with different reply shapes never meet; the
+  continuations are read at a fresh canonical reply code, at a pair of
+  distinct fresh codes for a pair reply, and for a sum reply branch by branch,
+  at `inl (input N)` and at `inr (input N)`. A request against a value contradicts
   the runs, and two values are read back by `PreProd`.
 
 Coverage is exactly this restricted iff. Not covered: opaque or effectful
 leaves and arbitrary effect schedules outside the tree's requests, replies
-other than an atom or a pair of atoms, non-atomic contexts, tests on non-slot
-expressions, and pure equations or orders. No term-level atom equality is used.
+other than an atom, a pair of atoms or a sum of atoms, non-atomic contexts,
+tests on non-slot expressions, and pure equations or orders. No term-level atom equality is used.
 -/
 
 public section

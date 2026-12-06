@@ -245,6 +245,31 @@ theorem prune_known : {n : Nat} → {Γ : BoundCtx (Ty α) n} → {A : Ty α} �
     rw [replTest_tfree _ _ _ _ hvt]
     exact .let₂ (.refl hop) ih
 
+  | _, Γ, _, .reqS kk p q v a c ha L R, s, _, Γ', w, x, hinj, b, j, hj, ix, k, hk => by
+    have hinj₁ : ∀ (X : Ty α) (i' : Fin _), (w.up X).toFun i' = (w.up X).toFun x.succ →
+        i' = x.succ := fun X i' e => by
+      cases i' using Fin.cases with
+      | zero => exact absurd e (Fin.succ_ne_zero _).symm
+      | succ i' => exact congrArg Fin.succ (hinj i' (Fin.succ_inj.mp e))
+    have hk₁ : ∀ X : Ty α, ((w.up X).toFun x.succ).val = (k + 1) + ix := fun X => by
+      change (w.toFun x).succ.val = _
+      simp only [Fin.val_succ]
+      omega
+    have ihL := prune_known L s (w.up (.base a)) x.succ (hinj₁ _) b j.succ hj ix (k + 1) (hk₁ _)
+    have ihR := prune_known R s (w.up (.base c)) x.succ (hinj₁ _) b j.succ hj ix (k + 1) (hk₁ _)
+    have eb : (injB b (Tm.bv j : Tm Empty Σ' _)).lift = injB b (.bv j.succ) := by cases b <;> rfl
+    rw [← eb] at ihL ihR
+    have hvt : TFree ((v.term).rename w.toFun) := tfree_rename _ _ (free_tfree v)
+    have hv : HasType Σ' Γ₀ Γ' ((v.term).rename w.toFun) (src kk) := v.derivation.toHasType.rename w
+    have hop : HasType Σ' Γ₀ Γ' (.op (TSig.eprim kk (bif s then p else q) : Σ')
+        ((v.term).rename w.toFun)) (.coprod (.base a) (.base c)) :=
+      ha ▸ .op (f := (TSig.eprim kk (bif s then p else q) : Σ')) hv
+    change Equiv _ _ _ (Tm.case (Tm.op _ (replTest ix k (injB b (.bv j)) ((v.term).rename w.toFun)))
+      (replTest ix (k + 1) (injB b (.bv j)).lift ((L.term s).rename (Tm.up w.toFun)))
+      (replTest ix (k + 1) (injB b (.bv j)).lift ((R.term s).rename (Tm.up w.toFun)))) _ _
+    rw [replTest_tfree _ _ _ _ hvt]
+    exact .case (.refl hop) ihL ihR
+
 /-- **Pruning both branches of a test**, derivably. -/
 theorem test_prune {n : Nat} {Γ : BoundCtx (Ty α) n} {A : Ty α} (x : Fin n)
     (hx : Γ.get x = .base a₀) (L R : SK Γ A) (s : Bool) :
