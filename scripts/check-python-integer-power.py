@@ -128,6 +128,9 @@ def replay(checkout, paths):
                   f'#guard ordinaryArguments pythonSource "{missing}" []',
                   NUMERIC['seeded']('Namespace.empty', missing, '[]', NUMERIC['receipts'](
                       HELPER, f'.error (.raised (.runtime (.nameError "{HELPER}")))'))]
+        guards += ['#guard capturedPower pythonSource .builtin [] '
+                   '(.error (.raised (.runtime (.nameError "___assertEqual")))) 0',
+                   f'#guard capturedPower pythonSource .preamble [] (.ok ()) {n}']
         if n < len(values):
             guards.append(NUMERIC['literal_guard'](HELPER, values[:n]))
         for placement in ('builtin', 'preamble'):
