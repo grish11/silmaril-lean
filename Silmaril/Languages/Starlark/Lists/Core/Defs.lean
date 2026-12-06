@@ -131,6 +131,7 @@ inductive Builtin where
   | setSymmetricDifference (receiver : Address)
   | setSuperset (receiver : Address)
   | setSubset (receiver : Address)
+  | setUpdate (receiver : Address)
   | listAppend (receiver : Address)
   | listExtend (receiver : Address)
   | listClear (receiver : Address)
@@ -184,6 +185,7 @@ def Builtin.name : Builtin → String
   | .setSymmetricDifference _ => "symmetric_difference"
   | .setSuperset _ => "issuperset"
   | .setSubset _ => "issubset"
+  | .setUpdate _ => "update"
   | .listAppend _ => "append"
   | .listExtend _ => "extend"
   | .listClear _ | .dictClear _ => "clear"
@@ -285,7 +287,8 @@ def Value.address? : Value → Option Address
   | .builtin (.setAdd receiver) | .builtin (.setDiscard receiver)
   | .builtin (.setRemove receiver) | .builtin (.setClear receiver) | .builtin (.setPop receiver)
   | .builtin (.setUnion receiver) | .builtin (.setIntersection receiver) | .builtin (.setDifference receiver)
-  | .builtin (.setSymmetricDifference receiver) | .builtin (.setSuperset receiver) | .builtin (.setSubset receiver) => some receiver
+  | .builtin (.setSymmetricDifference receiver) | .builtin (.setSuperset receiver) | .builtin (.setSubset receiver)
+  | .builtin (.setUpdate receiver) => some receiver
   | .builtin (.listAppend receiver) | .builtin (.listExtend receiver)
   | .builtin (.listClear receiver) | .builtin (.dictGet receiver)
   | .builtin (.listPop receiver) | .builtin (.listInsert receiver)
@@ -464,6 +467,7 @@ inductive Error where
   | setSymmetricDifferenceOperand (value : Value)
   | setSupersetOperand (value : Value)
   | setSubsetOperand (value : Value)
+  | setUpdateOperand (value : Value)
   | setTruthUnsupported
   | stringStripCutsetType (kind : StringStrip) (value : Value)
   | listValueNotFound (method : Builtin) (value : Value)
@@ -618,7 +622,7 @@ def State.keyOf (state : State) (value : Value) : Except Error Key :=
   | .list _ | .dict _ | .set _ | .range _ | .stringElems _ => .error (.unhashableKey value)
   | .function address => .ok [.function address]
   | .builtin (.setAdd _) | .builtin (.setDiscard _) | .builtin (.setRemove _) | .builtin (.setClear _) | .builtin (.setPop _)
-  | .builtin (.setUnion _) | .builtin (.setIntersection _) | .builtin (.setDifference _) | .builtin (.setSymmetricDifference _) | .builtin (.setSuperset _) | .builtin (.setSubset _)
+  | .builtin (.setUnion _) | .builtin (.setIntersection _) | .builtin (.setDifference _) | .builtin (.setSymmetricDifference _) | .builtin (.setSuperset _) | .builtin (.setSubset _) | .builtin (.setUpdate _)
   | .builtin (.listAppend _) | .builtin (.listExtend _)
   | .builtin (.listClear _) | .builtin (.listPop _) | .builtin (.listInsert _) | .builtin (.dictGet _)
   | .builtin (.listRemove _) | .builtin (.listIndex _)
@@ -759,6 +763,7 @@ def Attribute.bind : Attribute → Value → Option Builtin
   | .popitem, .dict address => some (.dictPopItem address)
   | .setdefault, .dict address => some (.dictSetDefault address)
   | .update, .dict address => some (.dictUpdate address)
+  | .update, .set address => some (.setUpdate address)
   | .snapshot kind, .dict address => some (.dictSnapshot kind address)
   | .affix kind, .string text => some (.stringAffix kind text)
   | .removeAffix kind, .string text => some (.stringRemoveAffix kind text)

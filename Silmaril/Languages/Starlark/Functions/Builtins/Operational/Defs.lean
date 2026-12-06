@@ -29,6 +29,7 @@ public import Silmaril.Languages.Starlark.Lists.GoSet.Difference.Operational.Def
 public import Silmaril.Languages.Starlark.Lists.GoSet.SymmetricDifference.Operational.Defs
 public import Silmaril.Languages.Starlark.Lists.GoSet.Superset.Operational.Defs
 public import Silmaril.Languages.Starlark.Lists.GoSet.Subset.Operational.Defs
+public import Silmaril.Languages.Starlark.Lists.GoSet.Update.Operational.Defs
 public import Silmaril.Languages.Starlark.Lists.Iteration.Operational.Defs
 public import Silmaril.Languages.Starlark.Lists.Operational.Defs
 
@@ -491,6 +492,10 @@ inductive Invokes (state : State) : Builtin → Actual → Outcome Lists.Value �
       GoSet.SupersetRuns state address operand out → Invokes state (.setSuperset address) ⟨[operand], []⟩ out
   | setSubset {address : Address} {operand : Lists.Value} {out : Outcome Lists.Value} :
       GoSet.SubsetRuns state address operand out → Invokes state (.setSubset address) ⟨[operand], []⟩ out
+  | setUpdateZero {address : Address} {out : Outcome Lists.Value} :
+      GoSet.Updates state address none out → Invokes state (.setUpdate address) ⟨[], []⟩ out
+  | setUpdateOne {address : Address} {operand : Lists.Value} {out : Outcome Lists.Value} :
+      GoSet.Updates state address (some operand) out → Invokes state (.setUpdate address) ⟨[operand], []⟩ out
   | setDifference {address : Address} {operand : Lists.Value} {out : Outcome Lists.Value} :
       GoSet.Differences state address operand out → Invokes state (.setDifference address) ⟨[operand], []⟩ out
   | setIntersection {address : Address} {operand : Lists.Value} {out : Outcome Lists.Value} :
