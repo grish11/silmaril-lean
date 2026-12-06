@@ -240,7 +240,7 @@ theorem exec_augmentIndex_iff_denoteOrder (program : Program) (available : List 
           (next (subscript.compile stages (argumentSlot 1))
             (next readIndexForAugment
               (next (rhs.compile stages (argumentSlot 3))
-                (next (augmentSaved op (argumentSlot 2) (argumentSlot 3)) (eval writeSavedIndex))))) state) = out := by
+                (next (augmentSaved op (argumentSlot 2) (argumentSlot 3) false) (eval writeSavedIndex))))) state) = out := by
   dsimp only
   rw [exec_iff_denoteBody,
     Proofs.Languages.Starlark.Functions.Comprehensions.augment_index_order] <;> rfl

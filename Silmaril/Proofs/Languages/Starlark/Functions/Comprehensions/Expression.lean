@@ -631,7 +631,7 @@ theorem augment_index_order (program : Program) (available : List DeclarationId)
           (next (subscript.compile stages (argumentSlot 1))
             (next readIndexForAugment
               (next (rhs.compile stages (argumentSlot 3))
-                (next (augmentSaved op (argumentSlot 2) (argumentSlot 3)) (eval writeSavedIndex))))) state) := by
+                (next (augmentSaved op (argumentSlot 2) (argumentSlot 3) false) (eval writeSavedIndex))))) state) := by
   dsimp only
   rw [augmentIndexCode, stageIndexAugment, denoteBody]
   change completeCall state none (denoteBody program available (.seq _ _) state) = _

@@ -727,7 +727,8 @@ Compare unchanged `left | right` sources for effect order and fault priority,
 left representative retention, right-only append order, fresh allocation,
 frozen/active/aliased inputs, and the 1,024-member limits. Integer and
 ordered dictionary `|` are positive controls; mixed types still fault.
-Go's set `|=` and a final result of 1,025 are labeled wider controls.
+A final result of 1,025 is a wider Go control. Named set `|=` has its own
+corpus below.
 
 ```bash
 lake build --wfail +Silmaril.Languages.Starlark.Frontend.Module.SetPipeChecks \
@@ -781,6 +782,27 @@ lake env lean -DautoImplicit=false -DwarningAsError=true --run \
 (
   cd "$starlark_unicode_check/oracle"
   GOTOOLCHAIN=local go run "$starlark_repo/scripts/starlark/unicode/set-xor-oracle.go" "$set_xor_dir"
+)
+```
+
+### Named set union assignment
+
+Compare unchanged `name |= right` sources for load/RHS/store order, binding
+replacement versus mutation, original aliases, self-union, frozen and
+active operands, mixed-type faults, and unchanged integer and dictionary
+branches. Indexed set `|=` (direct and staged), set `^=`, and uncapped Go
+results are labeled wider controls. Checked-only cases exercise malformed
+cells, independent input and final caps, and a lexical owned-slot write.
+
+```bash
+lake build --wfail +Silmaril.Languages.Starlark.Frontend.Module.SetIorChecks \
+  +Silmaril.Languages.Starlark.Functions.NamedAugment.Thms
+set_ior_dir="$starlark_unicode_check/set-ior"
+lake env lean -DautoImplicit=false -DwarningAsError=true --run \
+  scripts/starlark/unicode/SetIorFixtures.lean "$set_ior_dir"
+(
+  cd "$starlark_unicode_check/oracle"
+  GOTOOLCHAIN=local go run "$starlark_repo/scripts/starlark/unicode/set-ior-oracle.go" "$set_ior_dir"
 )
 ```
 

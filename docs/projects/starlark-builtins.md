@@ -740,7 +740,7 @@ one unfrozen cell without changing either input or the caller's frame.
 Refusal appends nothing and preserves earlier operand effects. There is
 no checked iterator acquisition. The caps and malformed snapshot errors
 are checked-only; integer and dictionary dispatch, mixed-type refusal,
-set `|=`, other operators, keys and default provisioning are unchanged.
+other operators, keys and default provisioning are unchanged.
 [Operator correspondence](../../Silmaril/Languages/Starlark/Lists/Thms.lean) · [Same-source oracle](../../scripts/starlark/unicode/README.md#ordinary-set-union)
 
 ### Ordinary set intersection (`left & right`)
@@ -788,6 +788,29 @@ the caller's frame, even with frozen or active inputs. Refusal adds no
 result and preserves earlier operand effects. Integer XOR, set `^=`,
 other operators, keys, iterables and default provisioning are unchanged.
 [Operator correspondence](../../Silmaril/Languages/Starlark/Lists/Thms.lean) · [Same-source oracle](../../scripts/starlark/unicode/README.md#ordinary-set-symmetric-difference)
+
+### Named set union assignment (`name |= right`)
+
+Pinned Go compiles a named augmented target as load, RHS, `INPLACE_PIPE`,
+then store. [Only dictionary pairs mutate in `INPLACE_PIPE`](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/interp.go#L245-L272).
+Exact set pairs fall back to ordinary binary union: clone the saved old
+left set in its reached state, retain its representatives, and append
+unseen right values. The final store rebinds the name to a fresh set. Old
+aliases keep the old set, including for self-union, and frozen or active
+operands do not prevent rebinding. Integer `|=` and in-place dictionary
+`|=` still use their existing branches. A target-load fault skips the RHS;
+a RHS fault precedes the operation; a mixed pair faults without a store.
+
+Only existing local named targets are admitted for set `|=`. The checked
+branch runs the same bounded union plan on two reached sets, then performs
+only the ordinary lexical write. A local stored in an owned binding cell
+writes that cell; neither operand cell is edited. Faults
+leave the reached RHS state intact. Each snapshot and the final result cap
+at 1,024. A staged indexed store's temporary name is explicitly excluded,
+so neither direct nor comprehension-staged indexed set `|=` is admitted.
+No new target syntax, other augmentation, keys, iterables, or provisioning
+is added.
+[Exact continuation and frame](../../Silmaril/Languages/Starlark/Functions/NamedAugment/Thms.lean) · [Same-source oracle](../../scripts/starlark/unicode/README.md#named-set-union-assignment)
 
 ### Ordered set text
 

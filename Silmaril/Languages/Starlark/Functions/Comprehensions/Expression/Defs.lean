@@ -276,8 +276,8 @@ def writeIndexSum : Body :=
   .seq (.assignIntegerAdd (argumentSlot 2) (argumentSlot 2) (argumentSlot 3)) writeSavedIndex
 
 /-- Apply the ordinary checked augmentation to the saved old value. -/
-def augmentSaved (op : AugmentedOp) (previous rhs : Binding) : Body :=
-  .augmentNameExpr op previous (.atom (readSaved rhs))
+def augmentSaved (op : AugmentedOp) (previous rhs : Binding) (named : Bool := true) : Body :=
+  .augmentNameExpr op previous (.atom (readSaved rhs)) named
 
 /-- Read the old value before starting the RHS and keep the original
 receiver and raw subscript for the continuation. -/
@@ -289,7 +289,7 @@ def stageIndexAugment (receiver subscript rhs : Expression) (stages : Expression
 
 def augmentIndexCode (op : AugmentedOp) (receiver subscript rhs : Expression) (stages : ExpressionStages) : Body :=
   stageIndexAugment receiver subscript rhs stages
-    (.seq (augmentSaved op (argumentSlot 2) (argumentSlot 3)) writeSavedIndex)
+    (.seq (augmentSaved op (argumentSlot 2) (argumentSlot 3) false) writeSavedIndex)
 
 def addIndexCode (receiver subscript rhs : Expression) (stages : ExpressionStages) : Body :=
   stageIndexAugment receiver subscript rhs stages writeIndexSum

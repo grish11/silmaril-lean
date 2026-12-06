@@ -166,7 +166,12 @@ theorem exec_name_writeback
     (rhsRan : denoteExpr program available rhs loaded = .ok value evaluated)
     (operation : applyAugmented op previous value evaluated = .ok result updated) :
     Exec program available initial (.augmentNameExpr op target rhs) (.ok .next (updated.write target result)) := by
+  have unselected : namedUnionOperands true op previous value = none := by
+    unfold namedUnionOperands
+    split
+    · exact nomatch operation
+    · rfl
   rw [Lowering.exec_augmentNameExpr_iff_denoteExpr]
-  simp only [read, rhsRan, operation, Outcome.resume]
+  simp only [read, rhsRan, finishNameAugment, Outcome.resume, unselected, operation]
 
 end Silmaril.Proofs.Languages.Starlark.Functions.AugmentedSequence
