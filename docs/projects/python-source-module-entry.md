@@ -1564,7 +1564,8 @@ captured linked generator consumers are outside this profile.
 ### Suspended generator functions
 
 A separate source guard accepts uncaptured fixed positional parameters and
-private local slots, plain `yield` statements, integer updates, checked
+private local slots, plain `yield` statements and single-local yield-result
+assignments, integer updates, checked
 empty-list creation and append, and single flat loops over a live stock
 `range` binding. A call checks and binds the arguments before allocating the
 generator identity; it does not execute any part of the body. On `next`, the
@@ -1577,9 +1578,18 @@ is read when the loop is first reached, not at generator creation.
 Normal completion closes the generator and delivers `StopIteration`. A
 reached Python exception also closes it but delivers the original exception;
 a model refusal blocks replay without reporting exhaustion. The checked
-body requests cannot reenter the generator. Yield expressions that consume a
-resume value, captured lexical cells, and `send`, `throw` or `close` are
-outside this profile.
+body requests cannot reenter the generator. For `target = yield value`, the
+operand is read before pausing and the target is retained without a store.
+The next `next` or stock `__next__` supplies `None` to that local once, before
+the retained suffix. No resume value is passed on ordinary completion.
+
+The checked body can invoke the live exact equality helper with supported
+operands. An assignment from a global positional call has only an arity-error
+route: the interpreter saves the live callee, reads its actuals left to right,
+and rejects nonempty arguments to an exact linked nullary declaration without
+entering its body. Without that witness the route refuses; ordinary callback
+execution is not available here. Captured lexical cells, `send`, `throw`, and
+`close` remain outside the profile.
 
 ## Explicit stock super argument errors
 

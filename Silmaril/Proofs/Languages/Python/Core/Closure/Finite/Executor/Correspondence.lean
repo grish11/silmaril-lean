@@ -19,7 +19,7 @@ open Silmaril.Languages.Python.Core.Closure
 open Silmaril.Languages.Python.Core.Closure.Finite
 open Silmaril.Languages.Python.Core.Closure.Finite.Executor
 open Silmaril.Languages.Python.Core.Closure.Executor
-  (Continuation Event GlobalLookup MetadataFailure MetadataField Stack Operand NameRead PreparedArgument Preparation LocalModuleRead loadedLocalModule? coldLoad
+  (CodeTable Continuation Event GlobalLookup MetadataFailure MetadataField Stack Operand NameRead PreparedArgument Preparation LocalModuleRead loadedLocalModule? coldLoad
     evalCallIn evalCallWith evalPreparedCall evalPreparedWith evalTupleLen prepareArguments prepareCall invokePrepared withHeap readHeap
     callLinkedClass prepareLinkedClass initializerCaller prepareIntNew intNewCaller finishIntNew
     evalClassPartWith expandClassStar evalClassWith afterClass evalFixedClassWith afterFixedClass
@@ -423,10 +423,13 @@ private theorem stockTypeCall_project {layout : Layout} (globals : GlobalLookup)
     · exact stockTypeDispatch_project heap _ _
     · rw [stockTypeDispatch_project, allocate_project]
 
-private theorem performGenerator_project (globals : GlobalLookup) (heap : HeapTable) (request : Generator.Request) :
-    Try.mapReached HeapTable.project (performGenerator preparation globals heap request) =
-      performGenerator Preparation.ordinary globals heap.project request := by
+private theorem performGenerator_project (globals : GlobalLookup) (table : CodeTable)
+    (heap : HeapTable) (request : Generator.Request) :
+    Try.mapReached HeapTable.project (performGenerator preparation globals table heap request) =
+      performGenerator Preparation.ordinary globals table heap.project request := by
   cases request with
+  | assertEqual => exact withHeap_project heap _
+  | rejectCall => rfl
   | emptyList =>
     exact congrArg (EStateM.Result.ok (ε := Failure) (Generator.Reply.value (.list heap.next)))
       (allocate_project heap (.flatList ⟨heap.next, []⟩))
@@ -479,24 +482,29 @@ private theorem storeGeneratorOutcome_project (heap : HeapTable) (id : CellId)
   cases heap.write id (.liveIteratorData cursor) <;> cases result <;> rfl
 
 private theorem resumeFunctionGenerator_project (globals : GlobalLookup) (heap : HeapTable)
-    (id : CellId) (frame : Generator.Frame) :
-    Try.mapReached HeapTable.project (resumeFunctionGenerator preparation globals heap id frame) =
-      resumeFunctionGenerator Preparation.ordinary globals heap.project id frame := by
+    (id : CellId) (frame : Generator.Frame) (table : CodeTable) :
+    Try.mapReached HeapTable.project (resumeFunctionGenerator preparation globals heap id frame table) =
+      resumeFunctionGenerator Preparation.ordinary globals heap.project id frame table := by
   unfold resumeFunctionGenerator
-  have agrees (source : HeapTable) (request : Generator.Request) :
-      Generator.projectReply HeapTable.project (performGenerator preparation globals source request) =
-        performGenerator Preparation.ordinary globals source.project request := by
-    have aligned := performGenerator_project globals source request
-    cases h : performGenerator preparation globals source request <;>
-      simpa only [h, Try.mapReached, Generator.projectReply] using aligned
-  rw [← Generator.run_project HeapTable.project (performGenerator preparation globals)
-    (performGenerator Preparation.ordinary globals) agrees 128 frame heap]
-  cases Generator.run (performGenerator preparation globals) 128 frame heap with
-  | mk outcome reached => cases outcome <;> exact storeGeneratorOutcome_project reached id _ _
+  cases frame.resumeNext with
+  | error => exact storeGeneratorOutcome_project heap id _ _
+  | ok ready =>
+    dsimp only
+    have agrees (source : HeapTable) (request : Generator.Request) :
+        Generator.projectReply HeapTable.project (performGenerator preparation globals table source request) =
+          performGenerator Preparation.ordinary globals table source.project request := by
+      have aligned := performGenerator_project globals table source request
+      cases h : performGenerator preparation globals table source request <;>
+        simpa only [h, Try.mapReached, Generator.projectReply] using aligned
+    rw [← Generator.run_project HeapTable.project (performGenerator preparation globals table)
+      (performGenerator Preparation.ordinary globals table) agrees 128 ready heap]
+    cases Generator.run (performGenerator preparation globals table) 128 ready heap with
+    | mk outcome reached => cases outcome <;> exact storeGeneratorOutcome_project reached id _ _
 
-private theorem advanceIteratorWith_project (globals : GlobalLookup) (heap : HeapTable) (iterator : Value) :
-    Try.mapReached HeapTable.project (advanceIteratorWith preparation globals heap iterator) =
-      advanceIteratorWith Preparation.ordinary globals heap.project iterator := by
+private theorem advanceIteratorWith_project (globals : GlobalLookup) (heap : HeapTable) (iterator : Value)
+    (table : CodeTable := fun _ => none) :
+    Try.mapReached HeapTable.project (advanceIteratorWith preparation globals heap iterator table) =
+      advanceIteratorWith Preparation.ordinary globals heap.project iterator table := by
   cases iterator <;> try (simp only [advanceIteratorWith]; exact applyIteratorAction_project heap _)
   case liveIterator id =>
     have finiteHeap : preparation.project heap = heap.project := rfl
@@ -505,12 +513,12 @@ private theorem advanceIteratorWith_project (globals : GlobalLookup) (heap : Hea
     cases Iterator.liveCursor? heap.project id with
     | none => exact applyIteratorAction_project heap _
     | some cursor =>
-      cases cursor <;> first | exact resumeFunctionGenerator_project globals heap id _ | exact applyIteratorAction_project heap _
+      cases cursor <;> first | exact resumeFunctionGenerator_project globals heap id _ table | exact applyIteratorAction_project heap _
 
 private theorem expectNativeException_project (heap : HeapTable) (onReturn : Option String) (arguments : List Value)
-    (globals : GlobalLookup) :
-    Try.mapReached HeapTable.project (expectNativeException preparation heap onReturn arguments globals) =
-      expectNativeException Preparation.ordinary heap.project onReturn arguments globals := by
+    (globals : GlobalLookup) (table : CodeTable) :
+    Try.mapReached HeapTable.project (expectNativeException preparation heap onReturn arguments globals table) =
+      expectNativeException Preparation.ordinary heap.project onReturn arguments globals table := by
   cases arguments with
   | nil => rfl
   | cons expected rest =>
@@ -677,9 +685,9 @@ theorem invokeStockExecWith_project (heap : HeapTable) (callerBuiltins : Option 
         | ok _ reached => exact executeStockExecText_project reached object target (some input)
 
 private theorem invokeImmediate_project (heap : HeapTable) (arguments : List Value) (native : NativeCallable)
-    (globals : GlobalLookup) :
-    Try.mapReached HeapTable.project (invokeImmediate preparation heap arguments native globals) =
-      invokeImmediate Preparation.ordinary heap.project arguments native globals := by
+    (globals : GlobalLookup) (table : CodeTable := fun _ => none) :
+    Try.mapReached HeapTable.project (invokeImmediate preparation heap arguments native globals table) =
+      invokeImmediate Preparation.ordinary heap.project arguments native globals table := by
   cases native with
   | generatorFunction code =>
     simp only [invokeImmediate, createFunctionGenerator]
@@ -722,20 +730,20 @@ private theorem invokeImmediate_project (heap : HeapTable) (arguments : List Val
       | nil => rfl
       | cons first rest =>
         cases rest with
-        | nil => exact advanceIteratorWith_project globals heap first
+        | nil => exact advanceIteratorWith_project globals heap first table
         | cons => exact applyIteratorAction_project heap _
   | boundIteratorNext id =>
     have finiteHeap : preparation.project heap = heap.project := rfl
     have ordinaryHeap : Preparation.ordinary.project heap.project = heap.project := rfl
     simp only [invokeImmediate, finiteHeap, ordinaryHeap]
     split
-    · exact resumeFunctionGenerator_project globals heap id _
+    · exact resumeFunctionGenerator_project globals heap id _ table
     · exact applyIteratorAction_project heap _
   | stockList => exact applyFlatList_project heap _
   | stockDict => exact invokeStockDict_project heap arguments
   | stockSet => exact applyStockSet_project heap _
   | boundDictionary method object => exact invokeBoundDictionary_project heap method object arguments
-  | assertRaises onReturn => exact expectNativeException_project heap onReturn arguments globals
+  | assertRaises onReturn => exact expectNativeException_project heap onReturn arguments globals table
   | _ => first | rfl | exact withHeap_project heap _
 
 private theorem invokePrepared_project (heap : HeapTable) (callee : Value) (arguments : List Value)
@@ -1319,15 +1327,16 @@ private theorem finallyStep_project {layout : Layout} (globals : GlobalLookup) (
     | inr => rfl
 
 private theorem immediateCall_project (heap : HeapTable) (caller : Call.Saved Continuation)
-    (stack : Stack) (arguments : List Value) (native : NativeCallable) (globals : GlobalLookup) :
-    Transition.project (match invokeImmediate preparation heap arguments native globals with
+    (stack : Stack) (arguments : List Value) (native : NativeCallable) (globals : GlobalLookup)
+    (table : CodeTable) :
+    Transition.project (match invokeImmediate preparation heap arguments native globals table with
       | .ok value reached => (none, .receiving reached caller stack (.ok value))
       | .error failure reached => fail reached stack failure) =
-    match invokeImmediate Preparation.ordinary heap.project arguments native globals with
+    match invokeImmediate Preparation.ordinary heap.project arguments native globals table with
       | .ok value reached => (none, .receiving reached caller stack (.ok value))
       | .error failure reached => coreFail reached stack failure := by
-  rw [← invokeImmediate_project]
-  cases invokeImmediate preparation heap arguments native globals with
+  rw [← invokeImmediate_project heap arguments native globals table]
+  cases invokeImmediate preparation heap arguments native globals table with
   | ok => rfl
   | error failure reached => exact fail_project reached stack failure
 
@@ -1394,7 +1403,7 @@ private theorem invokeNative_project (rows : CodeRows) (heap : HeapTable) (calle
           heap caller stack with
       | ok => rfl
       | error failure => exact failDispatch_project heap stack failure
-  | _ => exact immediateCall_project heap caller stack arguments _ globals
+  | _ => exact immediateCall_project heap caller stack arguments _ globals rows.project
 
 private theorem enter_project (active : Silmaril.Languages.Python.Core.Closure.Finite.Dispatch.Active CoreBody Continuation) :
     (enter active).project = coreEnter active.project := rfl
