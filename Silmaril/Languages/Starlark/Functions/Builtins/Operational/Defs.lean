@@ -5,6 +5,7 @@ public import Silmaril.Languages.Starlark.Functions.Builtins.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.DictionaryUpdate.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.IterableRows.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.Zip.Operational.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.Sorted.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.ListSearch.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringAffix.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringSearch.Operational.Defs
@@ -310,14 +311,14 @@ inductive Invokes (state : State) : Builtin → Actual → Outcome Lists.Value �
       GoSet.Runtime.Allocates state (some operand) out → Invokes state .set ⟨[operand], []⟩ out
   | keyword {id : Builtin} {values : List Lists.Value} {name : String}
       {value : Lists.Value} {rest : List (String × Lists.Value)} :
-      (∀ address, id ≠ .dictUpdate address) → (∀ template, id ≠ .stringFormat template) →
+      (∀ address, id ≠ .dictUpdate address) → (∀ template, id ≠ .stringFormat template) → id ≠ .sorted →
       Invokes state id ⟨values, (name, value) :: rest⟩ (.error (.builtinKeyword id name) state)
-  | missing {id : Builtin} : 0 < minArity id →
+  | missing {id : Builtin} : (0 < minArity id ∧ id ≠ .sorted) →
       Invokes state id ⟨[], []⟩ (.error (arityError id 0) state)
   | unaryMissing {id : Builtin} {value : Lists.Value} : 1 < minArity id →
       Invokes state id ⟨[value], []⟩ (.error (arityError id 1) state)
   | extra {id : Builtin} {first second : Lists.Value} {rest : List Lists.Value} :
-      id ≠ .range → (maxArity id < (first :: second :: rest).length ∧ id ≠ .zip) →
+      id ≠ .range → (maxArity id < (first :: second :: rest).length ∧ id ≠ .zip ∧ id ≠ .sorted) →
       (∀ template, id ≠ .stringFormat template) →
       Invokes state id ⟨first :: second :: rest, []⟩
         (.error (arityError id (first :: second :: rest).length) state)
@@ -328,6 +329,8 @@ inductive Invokes (state : State) : Builtin → Actual → Outcome Lists.Value �
       Enumerates state source none out → Invokes state .enumerate ⟨[source], []⟩ out
   | enumerateTwo {source start : Lists.Value} {out : Outcome Lists.Value} :
       Enumerates state source (some start) out → Invokes state .enumerate ⟨[source, start], []⟩ out
+  | sorted {actual : Actual} {out : Outcome Lists.Value} :
+      Sorts state actual out → Invokes state .sorted actual out
   | zip {values : List Lists.Value} {out : Outcome Lists.Value} :
       Zips state values out → Invokes state .zip ⟨values, []⟩ out
   | rangeOne {stop : Lists.Value} :

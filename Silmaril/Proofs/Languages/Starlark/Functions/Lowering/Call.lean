@@ -424,6 +424,33 @@ private theorem zipAction (values : List Value) : FrameAction (Builtins.zipAt va
   · exact actionBind (tupleRowsAction _) actionAllocate
   · exact actionThrow _
 
+private theorem sortedCursorAction (reverse : Bool) (cursor : Cursor) :
+    FrameAction (Builtins.sortedCursor reverse cursor) := by
+  constructor
+  · intro state bindings
+    unfold Builtins.sortedCursor
+    split
+    · cases Lists.StableSort.sort (Builtins.sortedBefore state.heap reverse) cursor.collect with
+      | mk values fault => cases fault <;> rfl
+    · rfl
+  · intro state
+    unfold Builtins.sortedCursor
+    split
+    · cases Lists.StableSort.sort (Builtins.sortedBefore state.heap reverse) cursor.collect with
+      | mk values fault => cases fault <;> exact ⟨rfl, rfl⟩
+    · exact ⟨rfl, rfl⟩
+
+private theorem sortedCallAction (actual : Actual) : FrameAction (Builtins.sortedCall actual) := by
+  unfold Builtins.sortedCall
+  cases Builtins.sortedArgs actual with
+  | error => exact actionThrow _
+  | ok pair =>
+    obtain ⟨source, reverse⟩ := pair
+    unfold Builtins.sortedAt
+    apply actionBind (acquireAction source)
+    rintro ⟨guard, cursor⟩
+    exact scopedCursorAction (sortedCursorAction reverse cursor) guard
+
 private theorem builtinAction (id : Builtin) (actual : Actual) :
     FrameAction (Builtins.invoke id actual) := by
   have truthAction (value : Value) : FrameAction (Iteration.truth value) := by
@@ -445,7 +472,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
   cases keywords with
   | cons entry rest =>
     cases entry
-    cases id <;> first | exact actionThrow _ | exact updateCallAction _ _ | exact formatAtAction _ _
+    cases id <;> first | exact actionThrow _ | exact updateCallAction _ _ | exact formatAtAction _ _ | exact sortedCallAction _
   | nil =>
     cases positional with
     | nil =>
@@ -454,6 +481,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
       | list => exact actionAllocate _
       | tuple => exact actionAllocateTuple _
       | zip => exact zipAction []
+      | sorted => exact sortedCallAction ⟨[], []⟩
       | set => exact setAllocateAction none
       | setClear => exact setClearAction _
       | setPop => exact setPopAction _
@@ -477,6 +505,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
       | cons second tail =>
         cases id with
         | zip => exact zipAction (value :: second :: tail)
+        | sorted => exact sortedCallAction ⟨value :: second :: tail, []⟩
         | enumerate =>
           cases tail with
           | nil => exact enumerateAction value (some second)
@@ -528,6 +557,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
         | any | all => exact quantifyAction _ _ _
         | enumerate => exact enumerateAction value none
         | zip => exact zipAction [value]
+        | sorted => exact sortedCallAction ⟨[value], []⟩
         | setAdd | setDiscard | setRemove => exact setEditAction _ _
         | setUnion => exact setUnionAction _ (some _)
         | setUpdate => exact setUpdateAction _ (some _)

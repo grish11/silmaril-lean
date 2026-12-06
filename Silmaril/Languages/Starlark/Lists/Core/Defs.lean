@@ -118,7 +118,7 @@ def StringRender.name : StringRender → String
 /-- Built-in callables supported by the resolved shared-store profile. Only
 receiver-free entries can be resolved as universal names. -/
 inductive Builtin where
-  | bool | len | type | list | tuple | range | abs | any | all | set | enumerate | zip
+  | bool | len | type | list | tuple | range | abs | any | all | set | enumerate | zip | sorted
   | stringRender (kind : StringRender)
   | setAdd (receiver : Address)
   | setDiscard (receiver : Address)
@@ -176,6 +176,7 @@ def Builtin.name : Builtin → String
   | .all => "all"
   | .enumerate => "enumerate"
   | .zip => "zip"
+  | .sorted => "sorted"
   | .stringRender kind => kind.name
   | .setAdd _ => "add"
   | .setDiscard _ => "discard"
@@ -218,7 +219,7 @@ def Builtin.name : Builtin → String
 
 /-- Resolve a name after lexical lookup has ruled out a shadowing binding. -/
 def Builtin.resolve (name : String) : Option Builtin :=
-  ([.bool, .len, .type, .list, .tuple, .range, .abs, .any, .all, .enumerate, .zip, .stringRender .repr, .stringRender .str] : List Builtin).find?
+  ([.bool, .len, .type, .list, .tuple, .range, .abs, .any, .all, .enumerate, .zip, .sorted, .stringRender .repr, .stringRender .str] : List Builtin).find?
     (fun id => id.name == name)
 
 /-- A checked immutable range, represented without an element list or heap cell. -/
@@ -527,6 +528,10 @@ inductive Error where
   | enumerateWorkLimit (items : Nat)
   | zipIterable (position : Nat) (value : Value)
   | zipWorkLimit (rows : Nat)
+  | sortedKeyType (value : Value)
+  | sortedReverseType (value : Value)
+  | sortedKeyUnsupported
+  | sortedWorkLimit (items : Nat)
   deriving DecidableEq, Repr
 
 abbrev Outcome := EStateM.Result Error State

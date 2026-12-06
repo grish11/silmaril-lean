@@ -2195,8 +2195,8 @@ in either storage representation remain noniterable.
 Further byte-aware string operations remain open, including ordinary
 concatenation, slicing, membership, text methods and raw
 keyword names. The standalone Go dictionary bridge retains its UTF-8 key
-family. Other iterable consumers such as `sorted` and `reversed`
-still need their checked builtin implementations. Starlark `bytes` and Go's
+family. Other iterable consumers such as `reversed` still need checked
+builtin implementations. Starlark `bytes` and Go's
 other string views remain separate families.
 
 ## Enumerate
@@ -2236,8 +2236,8 @@ In the pinned starlark-go checkout, run `go run` on this repository's
 [`inline-def-oracle.go`](../../scripts/starlark/frontend/inline-def-oracle.go)
 with that output directory. The first two fixtures preserve the exact corpus
 call expressions but replace the test-host assertions with `out` assignments.
-The oracle reports the 1,025-item case and unprovisioned `sorted` as wider Go
-controls, not shared successes. The existing `zip` source now runs unchanged.
+The oracle reports the 1,025-item case as a wider Go control, not a shared
+success. The existing `zip` and no-key `sorted` sources now run unchanged.
 
 ## Zip
 
@@ -2281,6 +2281,54 @@ then run the same pinned [`inline-def-oracle.go`](../../scripts/starlark/fronten
 on that directory. Corpus controls use exact call expressions without the
 test host, plus a standalone path pairing program using the `paths.star`
 loop header.
+
+## Sorted without a key
+
+Default `sorted(iterable[, reverse=bool])` uses the standard evaluated and
+expanded call operands. It checks at most three positional arguments, then
+types of supplied positional parameters, keywords in call order (unknown
+names and duplicates included), and finally the required `iterable`. The
+keyword spelling `iterable=` is accepted. A supplied `key` must be callable
+(`None` is not omitted). Even a valid callable is refused explicitly after
+validation, before acquiring the iterator. Effects of evaluating the key
+*operand* are preserved; no key callback runs in this slice.
+
+The checked cursor is held through collection and ordering. The **20-item
+cap** is the pinned Go toolchain's single stable-insertion block. It keeps
+Go's adjacent-comparison order on inputs within that size, including the
+last reached fault: a failed comparison behaves like false for ordering
+but records the error, and later insertions can replace it. Descending order
+swaps comparator operands; it does not reverse the result and hence does not
+reverse ties. Above the cap the checked runtime stops after acquisition but
+before collection or comparison; larger Go sorts use an additional merge
+schedule. This is not an equivalence for all Go comparators or sizes.
+
+Successful sorting allocates one fresh mutable list containing a permutation
+of the original cursor yields, including their references. The stable
+insertion rules preserve the exact input subsequence of each tie class.
+Comparison and acquisition faults and the work cutoff allocate no result
+and return exactly the state reached after argument evaluation. Retirement
+restores the exact enclosing iterator stack. The certified checked comparator
+retains its existing carrier and depth limits.
+
+Pinned Go collects the input before calling a key once per item in iteration
+order; it holds the iterable guard during key calls as well as comparisons.
+A key fault stops later key calls, whereas a comparison fault occurs after
+all keys were evaluated. Supporting these effects requires dispatching
+ordinary callbacks with the enclosing recursion/frame policy and the live
+iterator guard. This slice does not provision such callbacks, optional sets,
+or host iterators.
+
+[Stable insertion laws](../../Silmaril/Languages/Starlark/Lists/StableSort/Thms.lean) ·
+[Exact state agreement](../../Silmaril/Languages/Starlark/Functions/Builtins/Sorted/Thms.lean) ·
+[UTF-8 controls](../../Silmaril/Languages/Starlark/Frontend/Module/SortedChecks.lean) ·
+[Pinned Go sorted](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L1019-L1087)
+
+Replay via `+Silmaril.Languages.Starlark.Frontend.Module.SortedChecks`,
+`lake env lean --run scripts/starlark/frontend/SortedFixtures.lean <output-dir>`,
+and the pinned [Go oracle](../../scripts/starlark/frontend/inline-def-oracle.go).
+The source controls use exact corpus call expressions without the test host,
+and a standalone program iterating dictionary keys in sorted order.
 
 ## Bound dictionary get and clear
 
@@ -2484,8 +2532,8 @@ Additional value types include bytes, sets, other iterable views and host values
 The other pinned universal
 functions are `bytes`, `dict`, `dir`,
 `fail`, `float`, `getattr`, `hasattr`, `hash`, `int`,
-`max`, `min`, `print`, `reversed`, `set`,
-and `sorted`. The coverage guide lists the remaining methods.
+`max`, `min`, `print`, `reversed`, and `set`. Callback keys and larger
+inputs to `sorted` are also open. The coverage guide lists the remaining methods.
 [Lazy range subscript reads](starlark-functions.md#lazy-range-subscript-reads) · [Coverage obligations](starlark.md#coverage-obligations)
 
 ## Checks
