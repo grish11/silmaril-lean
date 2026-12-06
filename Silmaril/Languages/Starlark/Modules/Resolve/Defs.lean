@@ -60,7 +60,7 @@ structure DictComp where
   iterable : Lowering.Resolve.SourceExpr
   rest : CompTail (Lowering.Resolve.SourceExpr × Lowering.Resolve.SourceExpr)
 
-/-- Lambda bodies and default operands in the ordinary (unstaged) grammar. -/
+/-- Lambda defaults use the ordinary (unstaged) grammar. -/
 structure LambdaSignature where
   positional : List (String × Option Lowering.Resolve.SourceExpr)
   keywordOnly : List (String × Option Lowering.Resolve.SourceExpr)
@@ -95,7 +95,7 @@ inductive CompExpr where
   | scalarOp (op : Lists.ScalarOp) (operands : List CompExpr)
   | compare (op : Lists.ComparisonOp) (left right : CompExpr)
   | negate (operand : CompExpr)
-  | lambda (signature : LambdaSignature) (body : Lowering.Resolve.SourceExpr)
+  | lambda (signature : LambdaSignature) (body : CompExpr)
 
 instance : Coe Lowering.Resolve.SourceExpr CompExpr := ⟨.plain⟩
 
@@ -283,10 +283,9 @@ def LambdaSignature.source (header : LambdaSignature) : SourceSignature :=
   let parameter := fun (name, value) => (⟨name, value.map CompExpr.plain⟩ : SourceParameter)
   ⟨header.positional.map parameter, header.keywordOnly.map parameter, header.varargs, header.kwargs⟩
 
-/-- Resolve defaults in the defining frame, the body in its own parameter
-scope, and link a declaration without introducing any lexical name. -/
-def resolveLambda (parent : Context) (header : LambdaSignature) (body : Lowering.Resolve.SourceExpr) :
-    Except Error (Declaration × List Binding) := do
+/-- Resolve the default operands in the defining frame, not the parameter frame. -/
+def resolveLambdaHeader (parent : Context) (header : LambdaSignature) :
+    Except Error (Signature × List Binding) := do
   let readParameter (parameter : String × Option Lowering.Resolve.SourceExpr) :
       Except Error (Functions.Parameter × List Binding) := do
     let resolved ← parameter.2.mapM fun expression => (resolveTracked parent expression).mapError Error.expression
@@ -295,15 +294,31 @@ def resolveLambda (parent : Context) (header : LambdaSignature) (body : Lowering
   let keywords ← header.keywordOnly.mapM readParameter
   let signature : Functions.Signature := ⟨positional.map Prod.fst, keywords.map Prod.fst,
     header.varargs.map fileSlot, header.kwargs.map fileSlot⟩
-  let layout ← collectFunctionLayout parent header.source (.ret (some body))
-  let (value, reads) ← (resolveTracked layout.block.reads body).mapError Error.expression
-  let captures := captureNames header.source.parameterNames reads
-  return (⟨signature, [], captures, .returnExpr value⟩,
-    (positional ++ keywords).flatMap Prod.snd ++ captures.map FreeName.source)
+  return (signature, (positional ++ keywords).flatMap Prod.snd)
 
-def compileLambda (parent : Context) (header : LambdaSignature) (body : Lowering.Resolve.SourceExpr) :
-    StateT Program (Except Error) (DeclarationId × List Binding) := fun program =>
-  (resolveLambda parent header body).map fun (declaration, reads) => ((program.size, reads), program.push declaration)
+def lambdaContext (parent : Context) (header : LambdaSignature) : Context :=
+  (functionLayout parent header.source []).block.reads
+
+/-- Only the free body reads become captures. Header reads are passed directly
+outward because defaults execute before entry. Free body reads are also
+passed outward, including those needed solely to make a descendant closure. -/
+def finishLambda (header : LambdaSignature) (signature : Signature) (defaultReads : List Binding)
+    (body : Comprehensions.Expression) (reads : List Binding) : Declaration × List Binding :=
+  let captures := captureNames header.source.parameterNames reads
+  let code := match body with
+    | .plain expr => .returnExpr expr
+    | _ => body.returnCode Comprehensions.directStages
+  (⟨signature, [], captures, code⟩, defaultReads ++ captures.map FreeName.source)
+
+/-- Resolve the body under its parameter frame and append the anonymous
+parent after any declarations produced while linking that body. -/
+def compileLambdaWith (parent : Context) (header : LambdaSignature)
+    (compile : Context → StateT Program (Except Error) (Comprehensions.Expression × List Binding)) :
+    StateT Program (Except Error) (Comprehensions.Expression × List Binding) := fun program => do
+  let (signature, defaultReads) ← resolveLambdaHeader parent header
+  let ((value, reads), linked) ← compile (lambdaContext parent header) program
+  let (declaration, reads) := finishLambda header signature defaultReads value reads
+  return ((.closure linked.size, reads), linked.push declaration)
 
 private def compTarget :=
   resolveTarget fileSlot .unsupportedComprehensionTarget
@@ -526,9 +541,8 @@ private def compileCompExpr (context : Context) :
   | .negate operand => do
     let (operand, reads) ← compileCompExpr context operand
     return (.negate operand, reads)
-  | .lambda header body => do
-    let (id, reads) ← compileLambda context header body
-    return (.closure id, reads)
+  | .lambda header body =>
+    compileLambdaWith context header (fun inner => compileCompExpr inner body)
 termination_by expr => sizeOf expr
 decreasing_by all_goals first | assumption | (simp_wf <;> omega)
 
@@ -551,13 +565,10 @@ def elaborateAssignmentRhs (context : Context) (rhs : CompExpr) :
   compileCompExpr context rhs
 
 theorem elaborateAssignmentRhs_lambda (context : Context) (header : LambdaSignature)
-    (body : Lowering.Resolve.SourceExpr) (program : Program) :
-    elaborateAssignmentRhs context (.lambda header body) program =
-      (resolveLambda context header body).map
-        (fun (declaration, reads) => ((.closure program.size, reads), program.push declaration)) := by
-  simp only [elaborateAssignmentRhs, compileCompExpr.eq_def]
-  cases h : resolveLambda context header body <;>
-    simp [compileLambda, h, bind, StateT.bind, Except.bind, pure, StateT.pure, Except.pure, Except.map]
+    (body : CompExpr) : elaborateAssignmentRhs context (.lambda header body) =
+      compileLambdaWith context header (fun inner => elaborateAssignmentRhs inner body) := by
+  unfold elaborateAssignmentRhs
+  rw [compileCompExpr.eq_def] <;> rfl
 
 theorem elaborateAssignmentRhs_plain (context : Context) (operand : Lowering.Resolve.SourceExpr)
     (program : Program) :

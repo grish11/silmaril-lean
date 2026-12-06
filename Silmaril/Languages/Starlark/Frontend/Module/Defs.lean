@@ -373,7 +373,7 @@ def lowerComprehension (head : ComprehensionHead CallOperand) (target : TargetPa
 abbrev LoweredPlacement :=
   (Functions.Lowering.Resolve.SourceExpr ⊕ Modules.Resolve.CompExpr) × List ApplicationSpans
 
-private def placedExpr (operand : LoweredPlacement) : Modules.Resolve.CompExpr :=
+def placedExpr (operand : LoweredPlacement) : Modules.Resolve.CompExpr :=
   operand.1.elim .plain id
 
 private def placedTail {Yield : Type} (yielded : Yield) :
@@ -404,56 +404,48 @@ def lowerLambdaHeader (positional : List LocatedParameter) (keywordOnly : Option
       kwargs.map LocatedKeywordCollector.name⟩
   return (header, (positional ++ keywords).flatMap Prod.snd)
 
-/-- Lower header operands and body without evaluating them. This first profile
-uses ordinary (non-staged) operands within the anonymous declaration. -/
-def lowerLambda (positional : List LocatedParameter) (keywordOnly : Option LocatedKeywordOnly)
-    (kwargs : Option LocatedKeywordCollector) (body : CallOperand) : Except Diagnostic LoweredPlacement := do
+def lowerLambdaWith (positional : List LocatedParameter) (keywordOnly : Option LocatedKeywordOnly)
+    (kwargs : Option LocatedKeywordCollector) (body : Unit → Except Diagnostic LoweredPlacement) :
+    Except Diagnostic LoweredPlacement := do
   let (header, calls) ← lowerLambdaHeader positional keywordOnly kwargs
-  let body ← lowerOperand body
-  return (.inr (.lambda header body.expression), calls ++ body.applications)
-
-inductive NormalizesLambda (positional : List LocatedParameter) (keywordOnly : Option LocatedKeywordOnly)
-    (kwargs : Option LocatedKeywordCollector) (body : CallOperand) : Except Diagnostic LoweredPlacement → Prop where
-  | headerError {error} : lowerLambdaHeader positional keywordOnly kwargs = .error error →
-      NormalizesLambda positional keywordOnly kwargs body (.error error)
-  | bodyError {header calls error} : lowerLambdaHeader positional keywordOnly kwargs = .ok (header, calls) →
-      lowerOperand body = .error error → NormalizesLambda positional keywordOnly kwargs body (.error error)
-  | emit {header calls value} : lowerLambdaHeader positional keywordOnly kwargs = .ok (header, calls) →
-      lowerOperand body = .ok value → NormalizesLambda positional keywordOnly kwargs body
-        (.ok (.inr (.lambda header value.expression), calls ++ value.applications))
+  let value ← body ()
+  return (.inr (.lambda header (placedExpr value)), calls ++ value.2)
 
 /-- Lower an operand using the ordinary path where possible. A nested comprehension
 or lambda selects the checked placement grammar for its ancestors and preserves ordinary sibling subtrees. -/
-def lowerPlacement : CallOperand → Except Diagnostic LoweredPlacement
-  | .group _ body => lowerPlacement body
-  | .lambda _ parameters keywordOnly kwargs body => lowerLambda parameters keywordOnly kwargs body
+def lowerPlacementWith (allowComprehensions : Bool) : CallOperand → Except Diagnostic LoweredPlacement
+  | .group _ body => lowerPlacementWith allowComprehensions body
+  | .lambda _ parameters keywordOnly kwargs body =>
+    lowerLambdaWith parameters keywordOnly kwargs (fun () => lowerPlacementWith false body)
   | operand => do
     let error ← match lowerOperand operand with
       | .ok value => return (.inl value.expression, value.applications)
       | .error error => pure error
-    unless error.kind == .unsupported .comprehensionPosition || error.kind == .unsupported .lambda do throw error
+    unless (allowComprehensions && error.kind == .unsupported .comprehensionPosition) ||
+        error.kind == .unsupported .lambda do throw error
     match operand with
     | .comprehension _ head target iterable clauses => do
+      unless allowComprehensions do throw error
       let error ← match lowerComprehension head target iterable clauses with
         | .ok (expr, applications) => return (.inr expr, applications)
         | .error error => pure error
       unless error.kind == .unsupported .comprehensionPosition || error.kind == .unsupported .lambda do throw error
       let head : ComprehensionHead LoweredPlacement ← match head with
-        | .list element => pure (.list (← lowerPlacement element))
-        | .dict key value => pure (.dict (← lowerPlacement key) (← lowerPlacement value))
+        | .list element => pure (.list (← lowerPlacementWith allowComprehensions element))
+        | .dict key value => pure (.dict (← lowerPlacementWith allowComprehensions key) (← lowerPlacementWith allowComprehensions value))
       let (target, targetCalls) ← lowerGenerator target
-      let first ← lowerPlacement iterable
+      let first ← lowerPlacementWith allowComprehensions iterable
       let clauses : List (ComprehensionClause LoweredPlacement (TargetPattern ⊕ CallOperand)) ← clauses.attach.mapM fun ⟨clause, member⟩ => do
         have smaller := List.sizeOf_lt_of_mem member
         match shape : clause with
         | .forIn target iterable =>
           have : sizeOf (ComprehensionClause.forIn target iterable) < sizeOf clauses := by
             simpa only [shape] using smaller
-          return .forIn target (← lowerPlacement iterable)
+          return .forIn target (← lowerPlacementWith allowComprehensions iterable)
         | .filter test =>
           have : sizeOf (ComprehensionClause.filter test) < sizeOf clauses := by
             simpa only [shape] using smaller
-          return .filter (← lowerPlacement test)
+          return .filter (← lowerPlacementWith allowComprehensions test)
       match head with
       | .list element =>
         let (rest, applications) ← placedTail (placedExpr element) clauses
@@ -466,7 +458,7 @@ def lowerPlacement : CallOperand → Except Diagnostic LoweredPlacement
     | .list _ elements | .tuple _ elements =>
       let values ← elements.attach.mapM fun ⟨element, member⟩ => do
         have := List.sizeOf_lt_of_mem member
-        lowerPlacement element
+        lowerPlacementWith allowComprehensions element
       let display := match operand with
         | .tuple .. => Modules.Resolve.CompExpr.tupleDisplay
         | _ => Modules.Resolve.CompExpr.listDisplay
@@ -474,46 +466,46 @@ def lowerPlacement : CallOperand → Except Diagnostic LoweredPlacement
     | .dict _ entries =>
       let pairs ← entries.attach.mapM fun ⟨(key, value), member⟩ => do
         have := List.sizeOf_lt_of_mem member
-        return (← lowerPlacement key, ← lowerPlacement value)
+        return (← lowerPlacementWith allowComprehensions key, ← lowerPlacementWith allowComprehensions value)
       return (.inr (.dictDisplay (pairs.map fun (key, value) => (placedExpr key, placedExpr value))),
         pairs.flatMap fun (key, value) => key.2 ++ value.2)
     | .index _ receiver subscript =>
-      let receiver ← lowerPlacement receiver
-      let subscript ← lowerPlacement subscript
+      let receiver ← lowerPlacementWith allowComprehensions receiver
+      let subscript ← lowerPlacementWith allowComprehensions subscript
       return (.inr (.index (placedExpr receiver) (placedExpr subscript)), receiver.2 ++ subscript.2)
     | .slice _ receiver start stop stride =>
-      let receiver ← lowerPlacement receiver
-      let start ← start.mapM lowerPlacement
-      let stop ← stop.mapM lowerPlacement
-      let stride ← stride.mapM lowerPlacement
+      let receiver ← lowerPlacementWith allowComprehensions receiver
+      let start ← start.mapM (lowerPlacementWith allowComprehensions)
+      let stop ← stop.mapM (lowerPlacementWith allowComprehensions)
+      let stride ← stride.mapM (lowerPlacementWith allowComprehensions)
       return (.inr (.slice (placedExpr receiver) (start.map placedExpr) (stop.map placedExpr) (stride.map placedExpr)),
         receiver.2 ++ (start.toList ++ stop.toList ++ stride.toList).flatMap Prod.snd)
     | .logical _ op left right =>
-      let lhs ← lowerPlacement left
-      let rhs ← lowerPlacement right
+      let lhs ← lowerPlacementWith allowComprehensions left
+      let rhs ← lowerPlacementWith allowComprehensions right
       return (.inr (.logical op (placedExpr lhs) (placedExpr rhs)), lhs.2 ++ rhs.2)
     | .conditional _ test yes no =>
-      let yes ← lowerPlacement yes
-      let test ← lowerPlacement test
-      let no ← lowerPlacement no
+      let yes ← lowerPlacementWith allowComprehensions yes
+      let test ← lowerPlacementWith allowComprehensions test
+      let no ← lowerPlacementWith allowComprehensions no
       return (.inr (.branch (placedExpr test) (placedExpr yes) (placedExpr no)), yes.2 ++ test.2 ++ no.2)
     | .call span callee arguments =>
       let root : ApplicationSpans := ⟨span, callee.span, LocatedCallArguments.spans arguments⟩
-      let callable ← lowerPlacement callee
+      let callable ← lowerPlacementWith allowComprehensions callee
       let positional ← arguments.positional.attach.mapM fun ⟨argument, member⟩ => do
         have := List.sizeOf_lt_of_mem member
         have : sizeOf argument < sizeOf arguments := by cases arguments; simp_all <;> omega
-        lowerPlacement argument
+        lowerPlacementWith allowComprehensions argument
       let named ← arguments.named.attach.mapM fun ⟨argument, member⟩ => do
         have := List.sizeOf_lt_of_mem member
         have : sizeOf argument.value < sizeOf arguments := by cases arguments; cases argument; simp_all <;> omega
-        return (argument.name, ← lowerPlacement argument.value)
+        return (argument.name, ← lowerPlacementWith allowComprehensions argument.value)
       let star ← arguments.star.attach.mapM fun ⟨spread, member⟩ => do
         have : sizeOf spread.operand < sizeOf arguments := by cases arguments; cases spread; simp_all <;> omega
-        lowerPlacement spread.operand
+        lowerPlacementWith allowComprehensions spread.operand
       let starStar ← arguments.starStar.attach.mapM fun ⟨spread, member⟩ => do
         have : sizeOf spread.operand < sizeOf arguments := by cases arguments; cases spread; simp_all <;> omega
-        lowerPlacement spread.operand
+        lowerPlacementWith allowComprehensions spread.operand
       return (.inr (.call (placedExpr callable) (positional.map placedExpr)
         (named.map fun (name, argument) => (name, placedExpr argument)) (star.map placedExpr) (starStar.map placedExpr)),
         root :: (callable.2 ++ positional.flatMap Prod.snd ++ named.flatMap (·.2.2) ++
@@ -521,28 +513,44 @@ def lowerPlacement : CallOperand → Except Diagnostic LoweredPlacement
     | .scalarOp _ op operands =>
       let values ← operands.attach.mapM fun ⟨operand, member⟩ => do
         have := List.sizeOf_lt_of_mem member
-        lowerPlacement operand
+        lowerPlacementWith allowComprehensions operand
       return (.inr (.scalarOp op (values.map placedExpr)), values.flatMap Prod.snd)
     | .compare _ op left right =>
-      let lhs ← lowerPlacement left
-      let rhs ← lowerPlacement right
+      let lhs ← lowerPlacementWith allowComprehensions left
+      let rhs ← lowerPlacementWith allowComprehensions right
       return (.inr (.compare op (placedExpr lhs) (placedExpr rhs)), lhs.2 ++ rhs.2)
     | .negate _ operand =>
-      let value ← lowerPlacement operand
+      let value ← lowerPlacementWith allowComprehensions operand
       return (.inr (.negate (placedExpr value)), value.2)
     | _ => throw error
 termination_by operand => sizeOf operand
 decreasing_by all_goals (simp_all <;> omega)
 
-theorem lowerPlacement_lambda (span : Span) (positional : List LocatedParameter)
-    (keywordOnly : Option LocatedKeywordOnly) (kwargs : Option LocatedKeywordCollector) (body : CallOperand) :
-    lowerPlacement (.lambda span positional keywordOnly kwargs body) = lowerLambda positional keywordOnly kwargs body :=
-  lowerPlacement.eq_2 span positional keywordOnly kwargs body
+abbrev lowerPlacement := lowerPlacementWith true
 
-/-- Parentheses are transparent to comprehension placement. -/
+/-- Lambda bodies admit ordinary operands composed with lambdas, not comprehensions. -/
+abbrev lowerLambdaBody := lowerPlacementWith false
+
+inductive NormalizesLambda (positional : List LocatedParameter) (keywordOnly : Option LocatedKeywordOnly)
+    (kwargs : Option LocatedKeywordCollector) (body : CallOperand) : Except Diagnostic LoweredPlacement → Prop where
+  | headerError {error} : lowerLambdaHeader positional keywordOnly kwargs = .error error →
+      NormalizesLambda positional keywordOnly kwargs body (.error error)
+  | bodyError {header calls error} : lowerLambdaHeader positional keywordOnly kwargs = .ok (header, calls) →
+      lowerLambdaBody body = .error error → NormalizesLambda positional keywordOnly kwargs body (.error error)
+  | emit {header calls value} : lowerLambdaHeader positional keywordOnly kwargs = .ok (header, calls) →
+      lowerLambdaBody body = .ok value → NormalizesLambda positional keywordOnly kwargs body
+        (.ok (.inr (.lambda header (placedExpr value)), calls ++ value.2))
+
+theorem lowerPlacement_lambda (allowComprehensions : Bool) (span : Span) (positional : List LocatedParameter)
+    (keywordOnly : Option LocatedKeywordOnly) (kwargs : Option LocatedKeywordCollector) (body : CallOperand) :
+    lowerPlacementWith allowComprehensions (.lambda span positional keywordOnly kwargs body) =
+      lowerLambdaWith positional keywordOnly kwargs (fun () => lowerLambdaBody body) :=
+  lowerPlacementWith.eq_2 allowComprehensions span positional keywordOnly kwargs body
+
+/-- Parentheses are transparent to expression placement. -/
 theorem lowerPlacement_group (span : Span) (operand : CallOperand) :
     lowerPlacement (.group span operand) = lowerPlacement operand :=
-  lowerPlacement.eq_1 span operand
+  lowerPlacementWith.eq_1 true span operand
 
 open Modules.Resolve in
 private def finishIndexedAssignment {Assignment : Type}

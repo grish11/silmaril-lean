@@ -70,8 +70,8 @@ out = f()
     "index 0 out of range: empty list", none⟩,
   ⟨"nested", r#"f = lambda x: lambda: x
 out = f(4)()
-"#, "wider", (some "4"), none,
-    "", (some (.unsupported .lambda))⟩,
+"#, "shared", (some "4"), none,
+    "", none⟩,
   ⟨"collectors", r#"f = lambda a, *args, k=2, **kwargs: (a, args, k, kwargs)
 out = f(4, 5, 6, k=7, extra=8)
 "#, "shared", some "(4, (5, 6), 7, {\"extra\": 8})", none, "", none⟩,

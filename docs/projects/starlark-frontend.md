@@ -1984,16 +1984,17 @@ lake env lean -DautoImplicit=false -DwarningAsError=true --run \
 
 ## Lambda expressions
 
-UTF-8 module expressions admit `lambda parameters: body` with one ordinary
-expression as the body and ordinary default operands. The header uses the
+UTF-8 module expressions admit `lambda parameters: body` with ordinary
+default operands and an ordinary expression body that can contain nested
+lambdas. The header uses the
 existing formal-parameter grammar with a colon terminator, including
 positional defaults, keyword-only formals and both collectors. The body
 extends through a conditional expression: `lambda x: 1 if x else 0` places
 the conditional inside the closure, whereas `(lambda x: 1) if x else 0`
 selects the closure in the surrounding frame. The standalone scalar grammar
-is unchanged. Lambda bodies or defaults requiring recursive staging (such as
-nested lambdas or comprehensions) are outside this profile. A bare lambda
-in a comprehension filter is also outside the profile: Go uses a separate
+is unchanged. Comprehension-bearing bodies, lambda- or comprehension-bearing
+defaults *of a lambda*, and a bare lambda in a comprehension filter remain
+outside this profile. For the last case, Go uses a separate
 no-conditional lambda grammar there. This does not extend the claim of Go
 comprehension-slot agreement.
 
@@ -2009,6 +2010,26 @@ destination. The private binding used by expression placement is restored
 on every exit. The existing binder, call cutoff and call-time body interpreter
 apply to the closure; building it never runs its body.
 
+For a nested body, `normalizesNestedLambda_iff` applies the same ordered
+normalization while excluding comprehension placement. `linksLambda_iff`
+appends the anonymous parent after its body declarations; the declaration
+indices are not language names. `forwardsThroughLambda` passes on reads
+needed only by a descendant, including reads of a child's defaults. The
+body's own formals shadow the defining context, and `forwardsLambdaAddress`
+reuses the captured cell when no intermediate formal owns it.
+`lambdaDefaultAndCaptureAtSite` distinguishes the value saved by a default
+read at creation from the address retained for a live body read. Saved
+values are not deep copies. `returnedLambda_iff` and
+`returnedLambda_defaultError` bridge the existing return and closure rules
+on the exact reached state, including an error before a child is published.
+
+The nested-lambda fixture runs the byte-identical `fibgen` declaration at
+pinned `function.star:65` with a nonrecursive observing callable. It also
+checks forwarding through three lambdas, formal shadowing, saved versus
+live values, conditional and short-circuit selection, faults, and recursive
+cutoff in a child's defaults. The separate checked-only observations inspect
+cell addresses, closure allocation, and caller restoration.
+
 The same-source fixture includes unchanged sections of pinned
 `function.star:87–88,137–142` with standalone observing calls, and
 separates wider and invalid input from shared observations. Checked-only
@@ -2017,12 +2038,13 @@ frame restoration, and the recursion cutoff.
 
 ```sh
 lake build --wfail +Silmaril.Languages.Starlark.Functions.Closure.Thms \
-  +Silmaril.Languages.Starlark.Frontend.Module.LambdaChecks \
+  +Silmaril.Languages.Starlark.Modules.Resolve.Lambda.Thms \
+  +Silmaril.Languages.Starlark.Frontend.Module.NestedLambdaChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.Thms
 lake env lean -DautoImplicit=false -DwarningAsError=true --run \
-  scripts/starlark/frontend/LambdaFixtures.lean /tmp/starlark-lambda
+  scripts/starlark/frontend/NestedLambdaFixtures.lean /tmp/starlark-nested-lambda
 (cd "$pinned_go_checkout" && GOTOOLCHAIN=local go run \
-  "$silmaril_repo/scripts/starlark/frontend/inline-def-oracle.go" /tmp/starlark-lambda)
+  "$silmaril_repo/scripts/starlark/frontend/inline-def-oracle.go" /tmp/starlark-nested-lambda)
 ```
 
 ## Pinned parser comparison
@@ -2091,7 +2113,7 @@ reports those errors at its source boundary.
 
 ## Next parser boundary
 
-- Nested lambdas and recursively staged lambda bodies/defaults remain separate.
+- Comprehension-bearing lambda bodies and lambda- or comprehension-bearing lambda defaults remain separate.
   Extend the normalized module adapter with additional call positions.
   Broader load spellings and
   positions can extend the leading-load profile.
