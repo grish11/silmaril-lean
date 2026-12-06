@@ -93,7 +93,8 @@ theorem capturedKeywordRefusal_noReceipt (space : Namespace) (context : CallCont
 
 /-- No tuple operand is prepared if the captured outer read fails. -/
 theorem observeCapturedTupleResult_lookupError {space : Namespace} {context : CallContext}
-    {publication : AdjacentPublication} {site : Site} {entries : List Core.Module.Dictionary.NamespaceEntry} {stop : Stop}
+    {publication : AdjacentPublication} {site : Site} {entries : List Core.Module.Dictionary.NamespaceEntry}
+    {stop : SelectedTupleEquality.Stop}
     (h : capturedKeywordLookup space context.heap entries site.outer = .error stop) :
     observeCapturedTupleResult space context publication site entries =
       ⟨capturedKeywordRefusal space context stop, none⟩ := by
