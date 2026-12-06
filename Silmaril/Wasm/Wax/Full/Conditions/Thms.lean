@@ -11,6 +11,7 @@ import Silmaril.Proofs.Wasm.Wax.Full.Conditions.Bridge
 import Silmaril.Proofs.Wasm.Wax.Full.Conditions.Resolve
 import Silmaril.Proofs.Wasm.Wax.Full.Conditions.Compose
 import Silmaril.Proofs.Wasm.Wax.Full.Conditions.ComposeFields
+import Silmaril.Proofs.Wasm.Wax.Full.Conditions.ComposeStmts
 
 public section
 
@@ -369,5 +370,53 @@ theorem exModule_compose :
         .ok m₁ ∧ specialize [("a", .bool true)] m₁ = .ok m' ∧
       specialize ([("b", .bool false)] ++ [("a", .bool true)]) exModule = .ok m' :=
   Proofs.Wasm.Wax.Full.Conditions.ComposeFields.exModule_compose
+
+/-! # Two specializations are one, with statement-level guards
+
+The same law on `StmtGuards`: conditional fields, plus statement-level `#[if]` in function
+bodies and global initializers, every guard `WellFormed`, no guarded attribute.
+
+Statement and operand positions are walked differently, and need separate premises:
+`specInstrs` walks a statement list and splices the statements of a selected `#[if]`
+branch into it (several siblings in place of one), while `specOne` walks an operand
+position, where an `#[if]` is an internal error. `OkStmt`/`OkOperand` say every `#[if]`
+sits in a statement position, by the positions `specDesc` walks (a block used as an
+operand, such as `do { #[if(a)] { … } 1; }`, holds a statement list). In the examples checked
+(`h(#[if(a)] {…})`, `1 + #[if…]`, `let x = #[if…]`), the parser rejects an `#[if]` in an
+operand position; that is an observation, not proved for all parsed input, so
+`OkStmt`/`OkOperand` stay hypotheses.
+
+As for fields, both sides are built by the production walk: a selected branch's
+statements are spliced in, the `#[if]` wrapper dropped, in the same way on both sides;
+an `#[if]` still residual after both steps keeps its location and its bodies'.
+`exStmtModule_compose` instantiates the law on a concrete function with nested statement
+guards and source locations. Guarded attributes and idempotence are not covered. -/
+
+/-- **Two specializations are one** with statement-level guards: every step succeeds,
+and the two-step result is the one-step result, at exact `Module Loc` equality. -/
+theorem specialize_compose_stmts_ok {vs : Vars} {e₁ e₂ : List (String × CondValue)}
+    (hdis : ∀ x, lookupDefine e₁ x ≠ none → lookupDefine e₂ x = none)
+    (hk : ∀ x i v, vs.lookup x = some i → lookupDefine (e₁ ++ e₂) x = some v → kindOf v = i.kind)
+    {m : Module Loc} (h : StmtGuards vs m) :
+    ∃ m₁ m', specialize e₁ m = .ok m₁ ∧ specialize e₂ m₁ = .ok m' ∧
+      specialize (e₁ ++ e₂) m = .ok m' :=
+  Proofs.Wasm.Wax.Full.Conditions.ComposeStmts.specialize_compose_stmts_ok hdis hk h
+
+/-- The field-guard profile is a special case of the statement-guard profile. -/
+theorem fieldGuards_stmtGuards {vs : Vars} {m : Module Loc} (h : FieldGuards vs m) :
+    StmtGuards vs m :=
+  Proofs.Wasm.Wax.Full.Conditions.ComposeStmts.fieldGuards_stmtGuards h
+
+/-- A concrete member of the domain: `fn k() { #[if(a)] { #[if(b)] { nop; } #[else]
+{ unreachable; } } }`, with source locations. -/
+theorem exStmtModule_guards : StmtGuards exVars exStmtModule :=
+  Proofs.Wasm.Wax.Full.Conditions.ComposeStmts.exStmtModule_guards
+
+/-- The law on that module: `b := false`, then `a := true`. -/
+theorem exStmtModule_compose :
+    ∃ m₁ m', specialize [("b", .bool false)] exStmtModule = .ok m₁ ∧
+      specialize [("a", .bool true)] m₁ = .ok m' ∧
+      specialize ([("b", .bool false)] ++ [("a", .bool true)]) exStmtModule = .ok m' :=
+  Proofs.Wasm.Wax.Full.Conditions.ComposeStmts.exStmtModule_compose
 
 end Silmaril.Wasm.Wax.Full.Conditions

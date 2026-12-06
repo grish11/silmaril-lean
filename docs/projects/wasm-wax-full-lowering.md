@@ -1443,8 +1443,11 @@ arises. An overlap and a wrong-kind binding under a short-circuit are witnesses 
 the law (`Conditions.Defines.Tests`). For whole modules,
 `specialize_compose_fields` proves `specialize e₂ ∘ specialize e₁ = specialize (e₁ ++ e₂)`
 at exact `Module Loc` equality on modules whose only conditions are field-level guards
-(`FieldGuards`); statement-level and attribute guards, and idempotence of `specialize`, are
-checked on fixtures only (`Conditions.Defines.Tests`). Guards on a module annotation's attributes are not visited, so
+(`FieldGuards`), and `specialize_compose_stmts_ok` extends it, with every step's success, to
+statement-level `#[if]` in function bodies and global initializers (`StmtGuards`: every
+`#[if]` in a statement position, `OkStmt`/`OkOperand`, since the walk splices statement
+lists but rejects an `#[if]` operand). Guarded attributes and idempotence of `specialize`
+are checked on fixtures only (`Conditions.Defines.Tests`). Guards on a module annotation's attributes are not visited, so
 `apply` leaves them unchanged. No source can write one: upstream's inner-attribute
 grammar (`parser.mly` 877–883) has no guard, `Parse` matches it, and both reject
 `#![module = "m", if(a)]` (`Conditions.Traversal.Tests`). Instruction-hint guards are

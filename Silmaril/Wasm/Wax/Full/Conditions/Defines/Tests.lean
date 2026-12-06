@@ -124,6 +124,20 @@ def src6 : String :=
 #guard law src6 [("b", B true)] [("zz", B false)]
 #guard openShapes (seq src6 [("b", B true)] [("zz", B false)]) == some ["a", "v ? (…)"]
 
+/-! ## The proved domain with statement guards (`specialize_compose_stmts_ok`) -/
+
+def src7 : String :=
+  "fn f() { #[if(a)] { #[if(b)] { nop; } #[else] { unreachable; } nop; } #[else] { #[if(t = \"w\")] { nop; } } }\n" ++
+  "const g: i32 = do { #[if(b)] { nop; } 1; };\n"
+
+-- Statements spliced in the second step, inside a body the first left open.
+#guard law src7 [("b", B false)] [("a", B true)]
+-- The else body selected in the second step, its guard decided in the first.
+#guard law src7 [("t", .string "w".toUTF8.toList)] [("a", B false)]
+-- Still residual after both steps (locations kept).
+#guard law src7 [("b", B true)] [("zz", B false)]
+#guard openShapes (seq src7 [("b", B true)] [("zz", B false)]) == some ["a", "t ? \"…\""]
+
 /-! ## The evaluator itself: one witness per dropped hypothesis of `evalCond_compose` -/
 
 def L (s : String) : Located String := ⟨s, ⟨0, 0⟩⟩
