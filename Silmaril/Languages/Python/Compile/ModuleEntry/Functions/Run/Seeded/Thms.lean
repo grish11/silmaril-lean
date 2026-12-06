@@ -1047,7 +1047,8 @@ theorem observeModuleNestedCallIn_capturedLookupError {space : Namespace} {conte
     (lookup : capturedNativeRead (applyGlobalWrites space context.heap) context.heap object name = .error error) :
     observeModuleNestedCallIn space context .discard name arguments =
       (⟨.error error, [], none⟩, context.heap) := by
-  simp [observeModuleNestedCallIn, captured, numeric, checked, observeCapturedNestedEquality_lookupError lookup]
+  simp [observeModuleNestedCallIn, captured, Option.filter, numeric, checked,
+    observeCapturedNestedEquality, lookup]
 
 theorem observeModuleNestedCallIn_missing {space : Namespace} {context : CallContext}
     {destination : Core.Module.Functions.Destination} {name : String} {arguments : List Argument}
