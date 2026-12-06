@@ -141,8 +141,7 @@ def faults : List Fault :=
      .sharedFault "unknown binary op: set - int"⟩,
    ⟨"dict_isub_set", "def f():\n    current = {}\n    current -= note(1, right)\nout = f()", [1], .type .sub, initialText,
      .sharedFault "unknown binary op: dict - set"⟩,
-   ⟨"staged_index_not_admitted", "def f():\n    cells = [left]\n    cells[0] -= set([v for v in note(1, right)])\n    return repr((cells, left))\nout = f()", [1], .type .sub, initialText,
-     .widerSuccess "([set([None, 7.0])], set([1.0, -0.0, None, True, 7.0]))"⟩]
+]
 
 private def int (value : Int) : Lists.Value := .scalar (.int value)
 private def eventsMatch (heap : Heap) (value : Lists.Value) (frozen : Bool) (want : List Int) : Bool :=

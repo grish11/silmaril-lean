@@ -140,6 +140,15 @@ inductive Exec (program : Program) : List DeclarationId → State → Body → O
       {receiver subscript rhs : Lowering.Expr} {error : Error} :
       ExecExpr program available s receiver (.error error t) →
       Exec program available s (.augmentIndexExpr op receiver subscript rhs) (.error error t)
+  | augmentSavedIndex {available : List DeclarationId} {state : State} {op : AugmentedOp}
+      {receiver subscript previous rhs : Binding} {target index old value : Lists.Value} {out : Outcome Flow} :
+      savedIndexOperands state receiver subscript previous rhs = .ok (target, index, old, value) →
+      FinishesIndexAugment target index op old (.ok value state) out →
+      Exec program available state (.augmentSavedIndex op receiver subscript previous rhs) out
+  | augmentSavedIndexReadError {available : List DeclarationId} {state : State} {op : AugmentedOp}
+      {receiver subscript previous rhs : Binding} {error : Error} :
+      savedIndexOperands state receiver subscript previous rhs = .error error →
+      Exec program available state (.augmentSavedIndex op receiver subscript previous rhs) (.error error state)
   | augmentNameExpr {available : List DeclarationId} {s t : State} {op : AugmentedOp}
       {target : Binding} {rhs : Lowering.Expr} {previous : Lists.Value} {named : Bool}
       {rhsOut : Outcome Lists.Value} {out : Outcome Flow} :

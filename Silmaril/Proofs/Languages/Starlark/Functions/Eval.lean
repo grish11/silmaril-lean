@@ -59,6 +59,9 @@ theorem denote_eq_of_exec {program : Program} {available : List DeclarationId} {
   case augmentIndexExpr _ _ read _ finished selected indexed evaluated =>
     simpa only [denoteBody, selected, indexed, read, Outcome.resume, evaluated] using
       (finishesIndexAugment_iff ..).mp finished
+  case augmentSavedIndex read finished =>
+    simpa only [denoteBody, finishSavedIndexAugment, read] using (finishesIndexAugment_iff ..).mp finished
+  case augmentSavedIndexReadError read => simp only [denoteBody, finishSavedIndexAugment, read]
   case augmentNameExpr read _ finished evaluated =>
     simpa only [denoteBody, read, Outcome.resume, evaluated] using (finishesNameAugment_iff ..).mp finished
   all_goals
@@ -175,6 +178,13 @@ theorem exec_denote (program : Program) (available : List DeclarationId) (body :
         | ok previous ready =>
           exact .augmentIndexExpr (selected ▸ receiverRun) (indexed ▸ subscriptRun) read
             (exprRun rhs ready) ((finishesIndexAugment_iff ..).mpr rfl)
+  | augmentSavedIndex op receiver subscript previous rhs =>
+    rw [denoteBody, finishSavedIndexAugment]
+    cases read : savedIndexOperands state receiver subscript previous rhs with
+    | error error => exact .augmentSavedIndexReadError read
+    | ok saved =>
+      obtain ⟨target, index, old, value⟩ := saved
+      exact .augmentSavedIndex read ((finishesIndexAugment_iff ..).mpr rfl)
   | augmentNameExpr op target rhs named =>
     rw [denoteBody]
     change Exec program available state (.augmentNameExpr op target rhs named)

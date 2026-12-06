@@ -29,7 +29,9 @@ inductive Body where
   | assignTargetScoped (target : LoopTarget) (rhs : Body)
   | setIndexExpr (receiver subscript rhs : Lowering.Expr)
   | augmentIndexExpr (op : AugmentedOp) (receiver subscript rhs : Lowering.Expr)
-  /-- `named` distinguishes lexical targets from temporary names used to stage an indexed store. -/
+  /-- Finish a staged indexed operation without reading the destination slot again. -/
+  | augmentSavedIndex (op : AugmentedOp) (receiver subscript previous rhs : Binding)
+  /-- A false `named` flag uses only the ordinary non-set augmentation paths. -/
   | augmentNameExpr (op : AugmentedOp) (target : Binding) (rhs : Lowering.Expr) (named : Bool := true)
   /-- Add two saved values using the integer augmented-assignment profile. -/
   | assignIntegerAdd (target left right : Binding)
@@ -171,7 +173,7 @@ def Body.validateIn (inLoop : Bool) : Body → Except CallStaticError Unit
     receiver.validateCalls
     subscript.validateCalls
     rhs.validateCalls
-  | .define .. | .assignIntegerAdd .. | .insertDictEntry .. | .total _ => pure ()
+  | .define .. | .assignIntegerAdd .. | .insertDictEntry .. | .augmentSavedIndex .. | .total _ => pure ()
 
 def Body.validateCalls (body : Body) : Except CallStaticError Unit := body.validateIn false
 
@@ -248,8 +250,8 @@ inductive IndexedSetOperation where
   | intersection (left right : Address)
   | symmetricDifference (left right : Address)
 
-/-- Only direct list or dictionary targets select these operations on
-exact set pairs. The earlier slot read already checked the key. -/
+/-- Only list or dictionary destinations select these operations on exact
+set pairs. The earlier slot read already checked the index or key. -/
 def indexedSetOperation (target : Lists.Value) (op : AugmentedOp) (previous value : Lists.Value) : Option IndexedSetOperation :=
   match target with
   | .list _ | .dict _ =>
@@ -288,14 +290,27 @@ def finishIndexAugment (target index : Lists.Value) (op : AugmentedOp)
     Outcome.resume (applyIndexedAugment target op previous value next) fun result next =>
       Outcome.resume (writeIndex target index result next) fun _ => pure .next
 
+/-- Read only the staged bindings, never the current target slot. -/
+def savedIndexOperands (state : State) (receiver subscript previous rhs : Binding) :
+    Except Error (Lists.Value × Lists.Value × Lists.Value × Lists.Value) := do
+  let target ← state.bindingValue receiver
+  let index ← state.bindingValue subscript
+  let old ← state.bindingValue previous
+  let value ← state.bindingValue rhs
+  pure (target, index, old, value)
+
+def finishSavedIndexAugment (op : AugmentedOp) (receiver subscript previous rhs : Binding) : Meaning Flow :=
+  fun state => match savedIndexOperands state receiver subscript previous rhs with
+    | .error error => .error error state
+    | .ok (target, index, old, value) => finishIndexAugment target index op old (.ok value state)
+
 inductive NamedSetOperation where
   | union (left right : Address)
   | difference (left right : Address)
   | intersection (left right : Address)
   | symmetricDifference (left right : Address)
 
-/-- Only source-level names admit these set augmentations. The temporary
-name used to stage an indexed store must not select a set operation. -/
+/-- Select the exact-set operation for a source-level lexical target. -/
 def namedSetOperation : Bool → AugmentedOp → Lists.Value → Lists.Value → Option NamedSetOperation
   | true, .bitOr, .set left, .set right => some (.union left right)
   | true, .sub, .set left, .set right => some (.difference left right)

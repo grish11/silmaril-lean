@@ -829,7 +829,7 @@ this retention is a checked-heap fact, not an observation of Go's garbage
 collector. A successful write changes only the selected list slot in addition
 to allocating the union; it does not edit either operand.
 
-Comprehension-staged indexed set `|=` remains outside the checked profile. [Continuation correspondence](../../Silmaril/Languages/Starlark/Functions/IndexedAugment/Thms.lean) · [Write-back and fault frame](../../Silmaril/Languages/Starlark/Functions/AugmentedSequence/Thms.lean) · [Same-source oracle](../../scripts/starlark/unicode/README.md#direct-list-indexed-set-union-assignment)
+[Continuation correspondence](../../Silmaril/Languages/Starlark/Functions/IndexedAugment/Thms.lean) · [Write-back and fault frame](../../Silmaril/Languages/Starlark/Functions/AugmentedSequence/Thms.lean) · [Same-source oracle](../../scripts/starlark/unicode/README.md#direct-list-indexed-set-union-assignment)
 
 ### Named set subtraction (`name -= right`)
 
@@ -908,9 +908,8 @@ final distinct result, not the intermediate clone size. A plan refusal skips
 allocation and store. A successful plan allocates before normalizing the
 saved raw index against the reached list length and checking store guards.
 A failed store retains the fresh set and all earlier effects in the checked
-heap. Integer and other non-set paths are unchanged. Comprehension-staged
-targets containing sets remain unsupported for these operations; no keys,
-iterables or default provisioning are widened.
+heap. Integer and other non-set paths are unchanged; no keys, iterables
+or default provisioning are widened.
 [Shared exact-state law](../../Silmaril/Languages/Starlark/Functions/IndexedAugment/Thms.lean) · [Per-operator oracle](../../scripts/starlark/unicode/README.md#direct-list-indexed-set-difference-intersection-and-symmetric-difference)
 
 ### Direct dictionary-slot set augmentation
@@ -933,9 +932,29 @@ all previous effects in the checked heap. Other dictionary rows, operand
 set objects, and old aliases are not changed by the augmentation.
 
 This reuses the existing dictionary key profile and ordered writes, and
-adds no iterable or default builtin. Direct list paths, non-set paths,
-and comprehension-staged set augmentation are unchanged.
+adds no iterable or default builtin. Direct list and non-set paths are
+unchanged by the dictionary extension.
 [Exact dictionary continuation](../../Silmaril/Languages/Starlark/Functions/IndexedAugment/Thms.lean) · [Same-source oracle](../../scripts/starlark/unicode/README.md#direct-dictionary-slot-set-augmentation)
+
+### Comprehension-staged indexed set augmentation
+
+The existing comprehension-bearing receiver, index and RHS placements
+also support `|=`, `-=`, `&=`, and `^=` on exact sets in list or dictionary
+slots. The same stages evaluate the receiver and raw index or key once,
+read the old slot, and evaluate the RHS. The final instruction reads the
+four saved values without reloading the slot. It uses the same independent
+set rules and ordinary indexed store as the direct route. For example, a
+yield expression can change the old set, replace the slot, or shrink the
+list; the operation sees the mutated old set and the store can still fail.
+
+A comprehension or enclosing RHS error (including a set-constructor
+limit) skips the operation and store. The stage restores the caller's
+bindings and slot map, keeping the reached heap and iterator state after
+the comprehension's own cleanup. If the plan succeeds but the store
+fails, the checked heap still contains the fresh result. Ordinary integer
+and mixed-type dispatch, key and iterable profiles, placements, and
+default provisioning are unchanged.
+[Exact evaluation order and RHS handoff](../../Silmaril/Languages/Starlark/Functions/Comprehensions/Expression/Thms.lean) · [Same-source oracle](../../scripts/starlark/unicode/README.md#comprehension-staged-indexed-set-augmentation)
 
 ### Ordered set text
 

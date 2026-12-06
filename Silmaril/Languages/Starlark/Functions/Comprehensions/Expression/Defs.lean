@@ -287,9 +287,11 @@ def stageIndexAugment (receiver subscript rhs : Expression) (stages : Expression
       (.seq readIndexForAugment
         (.seq (rhs.compile stages (argumentSlot 3)) finish))))
 
+def finishStagedIndex (op : AugmentedOp) : Body :=
+  .augmentSavedIndex op (argumentSlot 0) (argumentSlot 1) (argumentSlot 2) (argumentSlot 3)
+
 def augmentIndexCode (op : AugmentedOp) (receiver subscript rhs : Expression) (stages : ExpressionStages) : Body :=
-  stageIndexAugment receiver subscript rhs stages
-    (.seq (augmentSaved op (argumentSlot 2) (argumentSlot 3) false) writeSavedIndex)
+  stageIndexAugment receiver subscript rhs stages (finishStagedIndex op)
 
 def addIndexCode (receiver subscript rhs : Expression) (stages : ExpressionStages) : Body :=
   stageIndexAugment receiver subscript rhs stages writeIndexSum

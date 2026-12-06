@@ -425,8 +425,11 @@ allocates before the ordinary indexed store, which can still fail.
 [Direct dictionary-slot set augmentation](starlark-builtins.md#direct-dictionary-slot-set-augmentation)
 uses the same capture/compute/store order with the existing key profile.
 The store preserves an equal reached row's key and position, or appends
-using the saved key if no equal row remains. Comprehension-staged set
-augmentation and other augmented set operators remain outside this profile.
+using the saved key if no equal row remains. [Comprehension-staged indexed set augmentation](starlark-builtins.md#comprehension-staged-indexed-set-augmentation)
+uses the same four operations after the existing stages complete. A
+failure in the RHS skips computation and store, restores the
+caller bindings, and keeps earlier heap effects. Other augmented set
+operators remain outside this profile.
 Set acquisition is also shared by comprehension clauses, but not by
 unpacking the set itself, spreads, or iterable builtins. For each item,
 each sequence node checks its arity before writing

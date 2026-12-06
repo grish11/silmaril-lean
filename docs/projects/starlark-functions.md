@@ -1015,17 +1015,20 @@ that same reference, including when the RHS aliases it.
 
 `augmentIndexCompExpr op receiver subscript rhs` compiles the three
 operands into the existing scoped body in target-first order. It reads the
-old indexed value before the RHS. The ordinary checked augmentation rule
-operates on the saved old value and RHS in private bindings, then the
-ordinary indexed store writes through the saved receiver and raw subscript.
+old indexed value before the RHS. `augmentSavedIndex` reads the four
+private bindings and uses the ordinary indexed continuation without
+rereading the slot. For exact sets, `|=`, `-=`, `&=`, and `^=` on list or
+dictionary slots share the direct set rules and store. The other operand
+pairs still use the existing non-set dispatch.
 `augmentNameCompExpr op name rhs` uses the same operation on a saved local
 value, committing the result to the local binding on success.
 
 `exec_augmentIndex_iff_denoteOrder` and `exec_augmentName_iff_denoteOrder`
 characterize the independent body rules with the exact denotation,
 including the reached allocations, edits, errors and restored caller
-bindings. They apply to ordinary numeric and immutable sequence
-operations and the supported in-place list and dictionary operations.
+bindings. `augmentIndex_rhs_refuses` gives the exact early exit, and
+`finishSavedIndex_agrees` relates the completed handoff to the independent
+indexed operation and store.
 The existing checked size, count, target and comprehension-local policies
 apply unchanged.
 [Elaboration](../../Silmaril/Languages/Starlark/Modules/Resolve/Thms.lean) · [Runtime theorems](../../Silmaril/Languages/Starlark/Functions/Comprehensions/Expression/Thms.lean) · [UTF-8 scope and oracle controls](starlark-frontend.md#augmented-stores-containing-comprehensions)

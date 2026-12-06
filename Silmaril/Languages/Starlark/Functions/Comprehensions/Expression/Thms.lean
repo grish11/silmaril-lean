@@ -239,11 +239,61 @@ theorem exec_augmentIndex_iff_denoteOrder (program : Program) (available : List 
         (next (receiver.compile stages (argumentSlot 0))
           (next (subscript.compile stages (argumentSlot 1))
             (next readIndexForAugment
-              (next (rhs.compile stages (argumentSlot 3))
-                (next (augmentSaved op (argumentSlot 2) (argumentSlot 3) false) (eval writeSavedIndex))))) state) = out := by
+              (next (rhs.compile stages (argumentSlot 3)) (eval (finishStagedIndex op))))) state) = out := by
   dsimp only
   rw [exec_iff_denoteBody,
     Proofs.Languages.Starlark.Functions.Comprehensions.augment_index_order] <;> rfl
+
+/-- A completed staged RHS call (such as `set([...])`) restores the caller's
+slot map and does not overwrite a distinct saved direct binding. -/
+theorem compileCall_keeps_saved (program : Program) (available : List DeclarationId)
+    (dest saved : Binding) (callee : Body) (shape : ArgumentShape) (operands : List (Binding → Body))
+    (state reached : State) (signal : Flow) (other : saved ≠ dest) (unowned : state.slots dest = none)
+    (done : denoteBody program available (compileCall dest callee shape operands) state = .ok signal reached) :
+    reached.slots = state.slots ∧ reached.bindings saved = state.bindings saved :=
+  Proofs.Languages.Starlark.Functions.Comprehensions.compileCall_keeps_saved
+    program available dest saved callee shape operands state reached signal other unowned done
+
+/-- After the once-only target stages and old-value read, an unfinished RHS
+short-circuits the whole continuation. Completion always restores the caller
+bindings and slots, retaining the reached heap and iterator stack. -/
+theorem augmentIndex_rhs_handoff (program : Program) (available : List DeclarationId)
+    (op : AugmentedOp) (receiver subscript rhs : Expression) (stages : ExpressionStages)
+    (state selected indexed loaded : State)
+    (recv : denoteBody program available (receiver.compile stages (argumentSlot 0)) state = .ok .next selected)
+    (key : denoteBody program available (subscript.compile stages (argumentSlot 1)) selected = .ok .next indexed)
+    (old : denoteBody program available readIndexForAugment indexed = .ok .next loaded) :
+    denoteBody program available (augmentIndexCode op receiver subscript rhs stages) state =
+      completeCall state none (Outcome.resume (denoteBody program available (rhs.compile stages (argumentSlot 3)) loaded) fun
+        | .next => finishSavedIndexAugment op (argumentSlot 0) (argumentSlot 1) (argumentSlot 2) (argumentSlot 3)
+        | signal => pure signal) :=
+  Proofs.Languages.Starlark.Functions.Comprehensions.augment_index_rhs_handoff
+    program available op receiver subscript rhs stages state selected indexed loaded recv key old
+
+/-- RHS refusal, including a work limit, restores the caller frame and
+returns the exact RHS heap without attempting the operation or store. -/
+theorem augmentIndex_rhs_refuses (program : Program) (available : List DeclarationId)
+    (op : AugmentedOp) (receiver subscript rhs : Expression) (stages : ExpressionStages)
+    (state selected indexed loaded failed : State) (error : Lists.Error)
+    (recv : denoteBody program available (receiver.compile stages (argumentSlot 0)) state = .ok .next selected)
+    (key : denoteBody program available (subscript.compile stages (argumentSlot 1)) selected = .ok .next indexed)
+    (old : denoteBody program available readIndexForAugment indexed = .ok .next loaded)
+    (ran : denoteBody program available (rhs.compile stages (argumentSlot 3)) loaded = .error error failed) :
+    denoteBody program available (augmentIndexCode op receiver subscript rhs stages) state =
+      .error error (restoreCaller state failed) := by
+  rw [augmentIndex_rhs_handoff program available op receiver subscript rhs stages state selected indexed loaded recv key old, ran]
+  rfl
+
+/-- Changing the existing operand stages to scratch-lowered code preserves
+both exits, including the exact heap and restored frame. -/
+theorem augmentIndex_preserves (program : Program) (available : List DeclarationId) (op : AugmentedOp)
+    (receiver subscript rhs : Expression) (receiverAdmitted : receiver.Admitted)
+    (subscriptAdmitted : subscript.Admitted) (rhsAdmitted : rhs.Admitted)
+    (state : State) (free : Lowering.ScratchFree state) (start : Nat := 0) :
+    denoteBody program available (augmentIndexCode op receiver subscript rhs (loweredStages start)) state =
+      denoteBody program available (augmentIndexCode op receiver subscript rhs directStages) state :=
+  Proofs.Languages.Starlark.Functions.Comprehensions.stage_index_augment_exact
+    program available receiver subscript rhs receiverAdmitted subscriptAdmitted rhsAdmitted state free start _
 
 /-- The independent rules capture the local value before the RHS. The ordinary
 operator runs on the saved pair and only a successful result is committed

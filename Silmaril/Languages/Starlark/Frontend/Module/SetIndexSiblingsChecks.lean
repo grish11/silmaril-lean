@@ -44,7 +44,7 @@ private def rightText := "set([8, 0, 1, 9.0])"
 private def reached (events cells : String) : List String := [events, cells, "[" ++ cells ++ "]", oldText, rightText]
 private def unchanged (events : String) := reached events ("[" ++ oldText ++ ", set([22])]")
 
-private def casesFor (family token : String) (op : AugmentedOp) (captured grown self staged integers : String) :
+private def casesFor (family token : String) (op : AugmentedOp) (captured grown self integers : String) :
     List Fixture := Id.run do
   let mk := fun label tail expected fault wider => Fixture.mk family label op (tail.replace "@=" (token ++ "=")) expected fault wider
   let rhs := "def rhs():\n    events.append(3)\n    return right\n"
@@ -75,22 +75,19 @@ private def casesFor (family token : String) (op : AugmentedOp) (captured grown 
     mk "mixed_before_guard" ("def rhs():\n    events.append(3)\n    return []\n" ++ active) (unchanged "[1, 2, 3]")
       (some ("unknown binary op: set " ++ token ++ " list")) none,
     mk "rhs_failure" ("def rhs():\n    events.append(3)\n    return [][0]\n" ++ direct "0") (unchanged "[1, 2, 3]")
-      (some "index 0 out of range: empty list") none,
-    mk "staged_refused" (rhs ++ "def f():\n    [x for x in holder][0][index(0)] @= rhs()\nf()") (unchanged "[2, 3]") none
-      (some (reached "[2, 3]" ("[" ++ staged ++ ", set([22])]")))]
+      (some "index 0 out of range: empty list") none]
 
 def fixtures : List Fixture :=
-  casesFor "minus" "-" .sub "set([17, 6.0])" "set([22])" "set([44])" "set([7.0, 17])" "7" ++
-  casesFor "amp" "&" .bitAnd "set([0, 1, 7])" "set([])" "set([1.0, -0.0, 7.0, 17, 44])" "set([0, 1])" "4" ++
+  casesFor "minus" "-" .sub "set([17, 6.0])" "set([22])" "set([44])" "7" ++
+  casesFor "amp" "&" .bitAnd "set([0, 1, 7])" "set([])" "set([1.0, -0.0, 7.0, 17, 44])" "4" ++
   casesFor "xor" "^" .bitXor "set([17, 6.0, 8, 9.0, 10])" "set([22, 8, 0, 1, 9.0])" "set([44])"
-    "set([7.0, 17, 8, 9.0])" "11"
+    "11"
 
 private def correctFault (f : Fixture) (error : Lists.Error) : Bool :=
   match f.label, error with
   | "initial_index", .indexRange 2 2 | "shortened_index", .indexRange (-2) 1
   | "rhs_failure", .indexRange 0 0 | "active_store", .activeIteration _ => true
-  | "mixed_before_guard", .augmentedType op (.set _) (.list _)
-  | "staged_refused", .augmentedType op (.set _) (.set _) => op == f.op
+  | "mixed_before_guard", .augmentedType op (.set _) (.list _) => op == f.op
   | _, _ => false
 
 private def check (f : Fixture) : Bool := Id.run do
