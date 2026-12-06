@@ -45,8 +45,9 @@ Carried: all posetal ordered region models (antisymmetric hom orders), all
 LetCase inequalities and conjunctions, all written finite-exit inequalities.
 The syntactic square `packedPair (mapExit g e) = Pair.map (casePres.map g)
 (packedPair e)` and the bundled exit-to-realized comorphism are in
-`PackedNaturality` (`packedPair_map`, `exitRealizedComorphism`). Non-posetal models reach ordered algebras only through a
-posetal quotient, which is not constructed here.
+`PackedNaturality` (`packedPair_map`, `exitRealizedComorphism`). Non-posetal models reach ordered algebras through the posetal reflection
+of their arrow algebras (`Reflection`: `exit_holds_reflected`,
+`exitReflectedComorphism`).
 -/
 
 public section
@@ -200,6 +201,23 @@ refinement institution to the realized institution (identity on signatures). -/
   ρ := { app := forgetCorridor, naturality := fun _ _ g => forgetCorridor_natural g }
 
 variable [FreydCategory.CentralUnit J]
+
+/-- **Exact satisfaction in every ordered model, before reflection**: a written
+finite-exit sentence holds natively exactly when its packed LetCase sentence
+is ordered in the categorical arrow algebra, for the model's preorder. -/
+theorem OrderedRegionModel.exit_le_eval_iff (K : OrderedRegionModel J P) (e : ExitInequality P) :
+    RegionLe J K (nativeSentence e) ↔
+      (K.order.ord _ _).le (Refinement.PSig.eval _ K.model.caseAlgebra (packedPair e).2.1)
+        (Refinement.PSig.eval _ K.model.caseAlgebra (packedPair e).2.2) :=
+  exit_le_iff K e
+
+/-- The same for reified LetCase sentences. -/
+theorem OrderedRegionModel.reified_le_eval_iff (K : OrderedRegionModel J P)
+    (φ : Refinement.Pair (Refinement.casePSig P.Instr Γ₀)) :
+    RegionLe J K (reifiedSentence φ) ↔
+      (K.order.ord _ _).le (Refinement.PSig.eval _ K.model.caseAlgebra φ.2.1)
+        (Refinement.PSig.eval _ K.model.caseAlgebra φ.2.2) :=
+  reified_le_iff K φ
 
 /-- **Exact model-wise satisfaction for written finite-exit sentences.** -/
 theorem PosetalModel.exit_holds_iff (M : PosetalModel J P) (e : ExitInequality P) :
