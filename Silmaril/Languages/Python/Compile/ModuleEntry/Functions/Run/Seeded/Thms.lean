@@ -32,6 +32,14 @@ theorem seededTupleForOps_assignText {scope : Source.Scope} (context : CallConte
     (seededTupleForOps scope context).perform space (.assignText binding value) =
       .ok (space.bindGlobal binding.val (.text value)) := rfl
 
+/-- The Seeded cursor uses the very same checked append on the live heap
+and leaves the namespace bindings (including all aliases) unchanged. -/
+theorem seededTupleForOps_appendInt {scope : Source.Scope} (context : CallContext)
+    (space : Namespace) (heap : Heap) (receiver : TupleFor.Target scope) (value : Operand scope) :
+    (seededTupleForLiveOps scope context).perform (space, heap) (.appendInt receiver value) =
+      (tupleForScalar space { context with heap } (fun session => tupleForAppend session receiver value)).map
+        (space, ·) := rfl
+
 /-- The Seeded instruction observes the guard at the live frame and
 preserves the heap reached while preparing the two operands. -/
 theorem effect_listIdentityGuard {scope : Source.Scope} (space : Namespace) (context : CallContext)

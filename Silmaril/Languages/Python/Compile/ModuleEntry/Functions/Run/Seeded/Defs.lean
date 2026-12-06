@@ -1676,9 +1676,24 @@ def capturedSavedOverride? (space : Namespace) (context : CallContext) :
     | _ => false
   | _, _, _ => false
 
+/-- A comparison after a checked write can observe a stock module list at
+its original address. A saved constructor result or an ambient binding
+is not evidence for this path; this check evaluates neither operand. -/
+def capturedMutatedListEquality? (space : Namespace) (context : CallContext) :
+    Core.Module.Functions.Destination → String → List Argument → Bool
+  | .discard, "___assertEqual", [.scalar (.readGlobal receiver), .flatListDisplay items] => Id.run do
+    let some (.flatList object) := Core.Module.SeededCall.lookupBinding
+      (applyGlobalWrites space context.heap).moduleGlobals receiver | return false
+    let some (.flatListData _ _) := context.heap.contents object.address | return false
+    return decide (items.length ≤ 8) && items.all fun
+      | .literal (.scalar (.int _)) => true
+      | _ => false
+  | _, _, _ => false
+
 def capturedNestedRoute? (space : Namespace) (context : CallContext)
     (destination : Core.Module.Functions.Destination) (name : String) (arguments : List Argument) : Bool :=
-  capturedNestedEquality? destination name arguments || capturedSavedOverride? space context destination name arguments
+  capturedNestedEquality? destination name arguments || capturedSavedOverride? space context destination name arguments ||
+    capturedMutatedListEquality? space context destination name arguments
 
 /-- This callback bridge permits only direct linked calls, simple operand
 reads, closure construction and ordered stores. No admitted step changes
@@ -1788,6 +1803,12 @@ def observeCapturedNestedEquality (space : Namespace) (context : CallContext)
     | [.listIntIndex receiver index, second] =>
       let checked := observeListIntIndex (applyGlobalWrites space context.heap) context receiver index
       settleCapturedNested context name callee second (checked, [], context.heap)
+    | [.scalar (.readGlobal receiver), second@(.flatListDisplay _)] =>
+      let first : Except ModuleFailure Value := do
+        let .flatList list ← read receiver | throw .unsupported
+        let some _ := context.heap.flatListContents? list | throw .unsupported
+        return .flatList list
+      settleCapturedNested context name callee second (first, [], context.heap)
     | [.attributeCall (read := attr@⟨.global receiver, _⟩) [], second] =>
       match read receiver with
       | .error error => (⟨.error error, [], none⟩, context.heap)
@@ -2977,28 +2998,52 @@ def tupleForScalar {value : Type} (space : Namespace) (context : CallContext)
       | .unsupported => .scalarProfile
     | completion => completion
 
-def seededTupleForOps (scope : Scope) (context : CallContext) :
+def seededTupleForLiveOps (scope : Scope) (context : CallContext) :
     Core.Control.BoundedFor.Operations (TupleFor.Target scope) (TupleFor.Atom scope) (TupleFor.Test scope)
-      Namespace Completion where
-  bind := fun space binding value => space.bindGlobal binding.val (.int value)
-  perform := fun space action => match action with
+      (Namespace × Heap) Completion where
+  bind := fun (space, heap) binding value => (space.bindGlobal binding.val (.int value), heap)
+  perform := fun (space, heap) action =>
+    let context := { context with heap }
+    match action with
     | .assign binding operand =>
       (tupleForScalar space context (fun session => tupleForAssignment session operand)).map fun value =>
-        space.bindGlobal binding.val (.int value)
-    | .assignText binding value => .ok (space.bindGlobal binding.val (.text value))
+        (space.bindGlobal binding.val (.int value), heap)
+    | .assignText binding value => .ok (space.bindGlobal binding.val (.text value), heap)
     | .subtract binding left right =>
       (tupleForScalar space context (fun session => tupleForDifference session left right)).map fun value =>
-        space.bindGlobal binding.val (.int value)
+        (space.bindGlobal binding.val (.int value), heap)
+    | .augment binding op delta =>
+      (tupleForScalar space context (fun session => tupleForAugment session binding op delta)).map fun value =>
+        (space.bindGlobal binding.val (.int value), heap)
+    | .appendInt receiver operand =>
+      (tupleForScalar space context (fun session => tupleForAppend session receiver operand)).map (space, ·)
     | .assertion test => do
-      if ← tupleForScalar space context (fun session => tupleForTest session test) then return space
+      if ← tupleForScalar space context (fun session => tupleForTest session test) then return (space, heap)
       else throw .assertionError
     | .raiseName operand =>
-      (tupleForScalar space context (fun session => tupleForRaiseName session operand)).map fun _ => space
-  decide := fun space test => tupleForScalar space context (fun session => tupleForTest session test)
-  matchError := fun space error filter => tupleForScalar space context (fun session => Run.matchHandler session error filter.val)
+      (tupleForScalar space context (fun session => tupleForRaiseName session operand)).map fun _ => (space, heap)
+  decide := fun (space, heap) test => tupleForScalar space { context with heap } (fun session => tupleForTest session test)
+  matchError := fun (space, heap) error filter =>
+    tupleForScalar space { context with heap } (fun session => Run.matchHandler session error filter.val)
   deliverable := Completion.isPythonError
   inactiveRaise := .raised .noActiveException
   invalidExit := .scalarProfile
+
+/-- Scalar-only client retained for callers that carry only the module names.
+A heap-writing atom needs the live client and is never projected away here. -/
+def seededTupleForOps (scope : Scope) (context : CallContext) :
+    Core.Control.BoundedFor.Operations (TupleFor.Target scope) (TupleFor.Atom scope) (TupleFor.Test scope)
+      Namespace Completion :=
+  let live := seededTupleForLiveOps scope context
+  { bind := fun space binding value => (live.bind (space, context.heap) binding value).1
+    perform := fun space action => match action with
+      | .appendInt .. => .error .scalarProfile
+      | _ => (live.perform (space, context.heap) action).map Prod.fst
+    decide := fun space test => live.decide (space, context.heap) test
+    matchError := fun space error filter => live.matchError (space, context.heap) error filter
+    deliverable := live.deliverable
+    inactiveRaise := live.inactiveRaise
+    invalidExit := live.invalidExit }
 
 def tupleForFailure : Completion → ModuleFailure
   | .raised error => .raised (.runtime error)
@@ -3007,12 +3052,12 @@ def tupleForFailure : Completion → ModuleFailure
 
 def observeTupleFor {scope : Scope} (space : Namespace) (context : CallContext)
     (progress : TupleFor.Progress scope Completion) : Effect × Heap :=
-  let (reached, outcome) := Core.Control.BoundedFor.runPrefix (seededTupleForOps scope context)
-    context.fuel (applyGlobalWrites space context.heap) progress
+  let (reached, outcome) := Core.Control.BoundedFor.runPrefix (seededTupleForLiveOps scope context)
+    context.fuel (applyGlobalWrites space context.heap, context.heap.clearGlobalWrites) progress
   let completion := (outcome.mapError tupleForFailure).bind fun
     | none => .ok none
     | some _ => .error .tupleForFuelExhausted
-  (⟨completion, [], some reached.moduleGlobals⟩, context.heap.clearGlobalWrites)
+  (⟨completion, [], some reached.1.moduleGlobals⟩, reached.2)
 
 def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruction : Instruction scope)
     (lists : ListHeap := .empty) : Effect × Heap :=
