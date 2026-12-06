@@ -20,4 +20,9 @@ theorem parses_iff {Cursor Stmt : Type} (g : Grammar Cursor Stmt) (fuel : Nat) (
     Parses g fuel start out ↔ parse g fuel start = out :=
   Silmaril.Proofs.Languages.Starlark.Frontend.InlineSuite.parses_iff g fuel start out
 
+/-- A continuation arm is taken exactly at the reached cursor, never across
+any intervening token. -/
+theorem follows_iff (kind : TokenKind) (arm : Arm) : Follows kind arm ↔ armAfter kind = arm :=
+  Silmaril.Proofs.Languages.Starlark.Frontend.InlineSuite.follows_iff kind arm
+
 end Silmaril.Languages.Starlark.Frontend.InlineSuite

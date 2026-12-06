@@ -460,9 +460,10 @@ Indented function suites also admit simple subscript targets and mixed
 name/subscript patterns through `forInMixed`. They reuse the
 [ordinary assignment plan](#mixed-name-and-subscript-destructuring).
 Receiver and index operands use the ordinary checked expression grammar.
-The iterable can use recursive comprehension placement. Module-level
-loops, inline suites, slice targets, and attribute stores remain outside
-this profile. The standalone scalar parser keeps its existing scope.
+The iterable can use recursive comprehension placement. A loop body can
+also use a [bounded inline control suite](#inline-control-suites). Module-level
+loops, slice targets, and attribute stores remain outside this profile.
+The standalone scalar parser keeps its existing scope.
 [Loop agreement](../../Silmaril/Languages/Starlark/Frontend/Module/Thms.lean) · [Normalized binder](starlark-functions.md#loop-target-patterns) · [Lean controls](../../Silmaril/Languages/Starlark/Frontend/Module/ForChecks.lean) · [Go guard and write controls](../../scripts/starlark/frontend/loops.go) · [Pinned prose](https://github.com/bazelbuild/starlark/blob/c0af0ea03dc90d3bbc021394b693e6957cc15030/spec.md#for-statements) · [Pinned Go target grammar](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/syntax/parse.go#L282-L301) · [Pinned Go unpack instruction](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/interp.go#L508-L533)
 
 #### Mixed subscript targets
@@ -1254,8 +1255,9 @@ grammar up to the suite colon. This includes postfix calls, `and`, `or`,
 and conditional expressions. An `elif` lowers to a branch in the preceding
 false suite, and a missing alternative lowers to `pass`. The frontend
 keeps each heading's test span and records applications in heading and
-suite source order. Multiline suites may nest. Top-level `if` and inline
-suites remain outside the profile.
+suite source order. Multiline suites may nest, and [inline and indented
+arms](#inline-control-suites) can be mixed. Top-level `if` remains outside
+the profile.
 
 `compileBody_plainBranch` shows how the normalized statement resolves
 its test in the collected block and compiles both suites into one resolved
@@ -1912,8 +1914,8 @@ their existing delimiter rules. Each statement's span excludes separators;
 the definition ends at the last statement token, before any trailing
 semicolon, comment or logical newline. Indentation and the next statement
 belong to the enclosing parser. Empty segments, compound statements in the
-sequence, inline `if`/`for` bodies, and standalone scalar inline functions
-stay outside this profile.
+sequence and standalone scalar inline functions stay outside this profile.
+The same logical-line boundary is also used for [control suites](#inline-control-suites).
 
 [`InlineSuite.parses_iff`](../../Silmaril/Languages/Starlark/Frontend/InlineSuite/Thms.lean)
 relates the entire located statement list and reached token cursor (or first
@@ -1941,6 +1943,42 @@ lake env lean -DautoImplicit=false -DwarningAsError=true --run \
   scripts/starlark/frontend/InlineSequenceFixtures.lean /tmp/starlark-inline-multi
 (cd "$pinned_go_checkout" && GOTOOLCHAIN=local go run \
   "$silmaril_repo/scripts/starlark/frontend/inline-def-oracle.go" /tmp/starlark-inline-multi)
+```
+
+## Inline control suites
+
+Inside a module function, `if`, `elif`, `else`, and `for` use the same
+bounded simple-statement list as an inline definition. A branch can mix
+inline and indented arms. An `elif` or `else` attaches only at the cursor
+returned by the preceding suite. A same-line `; else` is a refused compound
+suffix; an intervening layout token is not skipped to find a later arm.
+`break` and `continue` in control suites use the existing function-body
+parser and still require an enclosing loop, even in an unreachable arm.
+Top-level controls, `for`-`else`, compound inline suffixes, lambdas, and
+the standalone scalar grammar are unchanged.
+
+`InlineSuite.parses_iff` certifies the complete located statement list and
+`InlineSuite.follows_iff` certifies the arm selection on the reached cursor.
+`normalizesBranch_iff` specifies lowering of the test and the two statement
+lists or the first diagnostic, regardless of layout. `denoteBranchExpr_order`
+and `exec_branchExpr_iff_denoteExpr` give the exact reached test and selected
+arm outcome; a false test can enter `elif`, while a true or failing test
+skips later tests. `forIn_agrees` and the existing cursor cleanup theorems
+apply unchanged to inline loop bodies. There is no new evaluator.
+
+The same-source fixture includes an exact `dict.star:128–132` excerpt with
+an observing call, mixed layouts, guard short-circuiting, loop exits and
+retained fault effects. Wider Go and invalid-source controls are separate;
+checked spans, restored iterator guards and heap facts are not Go claims.
+
+```sh
+lake build --wfail +Silmaril.Languages.Starlark.Frontend.InlineSuite.Thms \
+  +Silmaril.Languages.Starlark.Frontend.Module.InlineControlChecks \
+  +Silmaril.Languages.Starlark.Frontend.Module.Thms
+lake env lean -DautoImplicit=false -DwarningAsError=true --run \
+  scripts/starlark/frontend/InlineControlFixtures.lean /tmp/starlark-inline-control
+(cd "$pinned_go_checkout" && GOTOOLCHAIN=local go run \
+  "$silmaril_repo/scripts/starlark/frontend/inline-def-oracle.go" /tmp/starlark-inline-control)
 ```
 
 ## Pinned parser comparison
@@ -2009,7 +2047,7 @@ reports those errors at its source boundary.
 
 ## Next parser boundary
 
-- Inline control-statement suites and expression-level lambda closure creation remain separate.
+- Expression-level lambda closure creation remains separate from inline suites.
   Extend the normalized module adapter with additional call positions.
   Broader load spellings and
   positions can extend the leading-load profile.

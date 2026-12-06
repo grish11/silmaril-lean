@@ -49,8 +49,15 @@ func main() {
 			got := fmt.Sprint(globals[name])
 			requireInline(got == rows[i+2], "%s: %s wanted %q, got %q", path, name, rows[i+2], got)
 		}
-		if kind == "shared" && err != nil {
-			requireInline(globals["f"] == nil, "%s: failed definition became visible", path)
+		// A default fault prevents publication; a reached guard or body fault
+		// after a call must not be mistaken for a failed definition.
+		if kind == "shared" {
+			switch filepath.Base(path) {
+			case "default_fault.star":
+				requireInline(err != nil && globals["f"] == nil, "%s: failed definition became visible", path)
+			case "arm_fault.star", "guard_fault.star", "loop_fault.star", "loop_iter_fault.star":
+				requireInline(err != nil && globals["f"] != nil, "%s: reached fault lost the earlier definition", path)
+			}
 		}
 		fmt.Printf("%s: %s; out=%s events=%s error=%q\n", filepath.Base(path), kind, rows[2], rows[3], message)
 	}

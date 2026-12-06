@@ -103,4 +103,17 @@ theorem parses_iff {Cursor Stmt : Type} (g : Grammar Cursor Stmt) (fuel : Nat) (
               simpa [parse, h, step, suffix, bind, Except.bind, pure, Except.pure] using
                 (Parses.cons h ((advances_iff _ _).mpr step) trace)
 
+theorem follows_iff (kind : TokenKind) (arm : Arm) : Follows kind arm ↔ armAfter kind = arm := by
+  constructor
+  · intro attached
+    cases attached with
+    | elifArm | elseArm => simp [armAfter]
+    | none notElif notElse => simp [armAfter, notElif, notElse]
+  · rintro rfl
+    by_cases isElif : kind = .keyword "elif"
+    · subst kind; simpa [armAfter] using Follows.elifArm
+    · by_cases isElse : kind = .keyword "else"
+      · subst kind; simpa [armAfter] using Follows.elseArm
+      · simpa [armAfter, isElif, isElse] using (Follows.none isElif isElse)
+
 end Silmaril.Proofs.Languages.Starlark.Frontend.InlineSuite

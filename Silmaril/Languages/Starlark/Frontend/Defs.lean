@@ -583,20 +583,32 @@ private structure SuiteGrammar (Stmt Test : Type) where
   continueLoop : Option Stmt := none
   define : Option (LocatedFunction Stmt → Stmt) := none
   defaultValue : Option DefaultParser := none
-  inlineDefinition : Bool := false
+  inlineSuite : Bool := false
+
+private def parseLocatedSmall {Stmt Test : Type} (grammar : SuiteGrammar Stmt Test)
+    (exprFuel : Nat) (inFunction loopControl : Bool) (start : Stream) :
+    Except Diagnostic (LocatedStmt Stmt × Stream) := do
+  -- Recognize control tokens here; the resolver checks whether a loop encloses them.
+  let control := if !loopControl then none else
+    match start.peek.kind with
+    | .keyword "break" => grammar.breakLoop
+    | .keyword "continue" => grammar.continueLoop
+    | _ => none
+  let (stmt, rest) ← match control with
+    | some stmt => pure (stmt, start.pop)
+    | none => grammar.small exprFuel inFunction start
+  return (⟨⟨start.peek.span.start, rest.lastEnd⟩, stmt⟩, rest)
 
 -- A logical line, not a slice of physical source: quoted semicolons and
 -- newlines within delimiters have already been handled by the lexer.
-private def parseInlineDefinition {Stmt Test : Type} (grammar : SuiteGrammar Stmt Test)
-    (exprFuel : Nat) (s : Stream) : Except Diagnostic (List (LocatedStmt Stmt) × Stream) :=
+private def parseInlineSuite {Stmt Test : Type} (grammar : SuiteGrammar Stmt Test)
+    (exprFuel : Nat) (loopControl : Bool) (s : Stream) : Except Diagnostic (List (LocatedStmt Stmt) × Stream) :=
   InlineSuite.parse {
-    small := fun start => do
+    small := fun start =>
       match start.peek.kind with
       | .keyword "def" | .keyword "if" | .keyword "for" | .keyword "elif" | .keyword "else" =>
         failAt (.unsupported .inlineSuite) start
-      | _ =>
-        let (stmt, rest) ← grammar.small exprFuel true start
-        return (⟨⟨start.peek.span.start, rest.lastEnd⟩, stmt⟩, rest)
+      | _ => parseLocatedSmall grammar exprFuel true loopControl start
     tokens := Stream.remaining
     resume := fun reached tail => { reached with remaining := tail }
     point := fun start => start.peek.span
@@ -629,7 +641,7 @@ private def parseBlock {Stmt Test : Type} (grammar : SuiteGrammar Stmt Test) (ex
       unless inFunction do return ← failAt (.unsupported .compoundStatement) s
       let (target, marker) ← grammar.loopTarget exprFuel s.pop
       let (iterable, afterIterable) ← grammar.iterable exprFuel marker.pop
-      let (body, rest) ← parseSuite grammar exprFuel fuel (← consumeSymbol ":" afterIterable)
+      let (body, rest) ← parseSuite grammar exprFuel true fuel (← consumeSymbol ":" afterIterable)
       let located := ⟨⟨s.peek.span.start, rest.lastEnd⟩, loop target iterable body⟩
       parseBlock grammar exprFuel inFunction fuel true rest (located :: statements)
     | .keyword "if" =>
@@ -639,18 +651,12 @@ private def parseBlock {Stmt Test : Type} (grammar : SuiteGrammar Stmt Test) (ex
       let located := ⟨⟨s.peek.span.start, rest.lastEnd⟩, stmt⟩
       parseBlock grammar exprFuel inFunction fuel true rest (located :: statements)
     | _ =>
-      let control := match s.peek.kind with
-        | .keyword "break" => grammar.breakLoop
-        | .keyword "continue" => grammar.continueLoop
-        | _ => none
-      let (stmt, rest) ← match control with
-        | some stmt => pure (stmt, s.pop)
-        | none => grammar.small exprFuel inFunction s
-      let statements := ⟨⟨s.peek.span.start, rest.lastEnd⟩, stmt⟩ :: statements
+      let (stmt, rest) ← parseLocatedSmall grammar exprFuel inFunction true s
       let (lineStart, next) ← finishSmallStmt rest
-      parseBlock grammar exprFuel inFunction fuel lineStart next statements
+      parseBlock grammar exprFuel inFunction fuel lineStart next (stmt :: statements)
 
-private def parseSuite {Stmt Test : Type} (grammar : SuiteGrammar Stmt Test) (exprFuel : Nat) :
+private def parseSuite {Stmt Test : Type} (grammar : SuiteGrammar Stmt Test) (exprFuel : Nat)
+    (loopControl : Bool) :
     Nat → Stream → Except Diagnostic (List (LocatedStmt Stmt) × Stream)
   | 0, s => failAt .exhausted s
   | fuel + 1, s => do
@@ -663,20 +669,22 @@ private def parseSuite {Stmt Test : Type} (grammar : SuiteGrammar Stmt Test) (ex
       if body.isEmpty then return ← failAt .expectedIndentedSuite rest
       unless rest.peek.kind = .outdent do return ← expect "an outdent" rest
       return (body, rest.pop)
-    | _ => failAt (.unsupported .inlineSuite) s
+    | _ =>
+      if grammar.inlineSuite then parseInlineSuite grammar exprFuel loopControl s
+      else failAt (.unsupported .inlineSuite) s
 
 private def parseBranch {Stmt Test : Type} (grammar : SuiteGrammar Stmt Test) (exprFuel : Nat) :
     Nat → Stream → Except Diagnostic (Stmt × Stream)
   | 0, s => failAt .exhausted s
   | fuel + 1, s => do
     let (test, afterTest) ← grammar.test exprFuel s.pop
-    let (yes, rest) ← parseSuite grammar exprFuel fuel (← consumeSymbol ":" afterTest)
-    let (no, rest) ← match rest.peek.kind with
-      | .keyword "elif" => do
+    let (yes, rest) ← parseSuite grammar exprFuel true fuel (← consumeSymbol ":" afterTest)
+    let (no, rest) ← match InlineSuite.armAfter rest.peek.kind with
+      | .elifArm => do
         let (stmt, afterElif) ← parseBranch grammar exprFuel fuel rest
         pure ([⟨⟨rest.peek.span.start, afterElif.lastEnd⟩, stmt⟩], afterElif)
-      | .keyword "else" => parseSuite grammar exprFuel fuel (← consumeSymbol ":" rest.pop)
-      | _ => pure ([], rest)
+      | .elseArm => parseSuite grammar exprFuel true fuel (← consumeSymbol ":" rest.pop)
+      | .none => pure ([], rest)
     return (grammar.branch test yes no, rest)
 
 private def parseFunctionAt {Stmt Test : Type} (grammar : SuiteGrammar Stmt Test) (exprFuel : Nat) :
@@ -687,12 +695,7 @@ private def parseFunctionAt {Stmt Test : Type} (grammar : SuiteGrammar Stmt Test
     let (name, rest) ← parseName s.pop
     let (parameters, keywordOnly, kwargs, rest) ←
       parseParameters exprFuel grammar.defaultValue exprFuel (← consumeSymbol "(" rest) [] none
-    let start ← consumeSymbol ":" rest
-    let (body, rest) ←
-      match start.peek.kind with
-      | .newline | .eof => parseSuite grammar exprFuel fuel start
-      | _ => if grammar.inlineDefinition then parseInlineDefinition grammar exprFuel start
-             else parseSuite grammar exprFuel fuel start
+    let (body, rest) ← parseSuite grammar exprFuel false fuel (← consumeSymbol ":" rest)
     return (⟨name, parameters, ⟨s.peek.span.start, rest.lastEnd⟩, body, keywordOnly, kwargs⟩, rest)
 
 end
@@ -1112,7 +1115,7 @@ private def moduleSuite : SuiteGrammar FunctionStmt CallOperand where
   continueLoop := some .continueLoop
   define := some .define
   defaultValue := some parseModuleDefault
-  inlineDefinition := true
+  inlineSuite := true
 
 private def parseFileSmall (exprFuel : Nat) (s : Stream) : Except Diagnostic (FileCommand × Stream) := do
   match s.remaining with
