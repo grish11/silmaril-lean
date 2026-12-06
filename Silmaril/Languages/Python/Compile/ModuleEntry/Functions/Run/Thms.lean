@@ -469,6 +469,13 @@ theorem assertOperand_scalarResult {scope : Source.Scope} (session : Core.Module
   by_cases holds : value.truth = expected <;>
     simp [assertOperand, checkAssertion, evaluate_scalarResult, Except.bind, truth, holds]
 
+/-- Both module cursors run the guard at the same step, before deciding
+whether to continue with the reached heap. -/
+theorem advanceFinite_listIdentityGuard {scope : Source.Scope} (rows : Core.Closure.Finite.Executor.CodeRows)
+    (session : Core.Module.Functions.Session) (guard : ListIdentity.Guard scope) (rest : List (Instruction scope)) :
+    advanceFinite rows (.ready session (.listIdentityGuard guard :: rest)) =
+      advance rows.project (.ready session (.listIdentityGuard guard :: rest)) := rfl
+
 theorem advance_textSliceGuard {scope : Source.Scope} (table : Core.Closure.Executor.CodeTable)
     (session : Core.Module.Functions.Session) (test : TextSlice.Guard) (rest : List (Instruction scope)) :
     advance table (.ready session (.textSliceGuard test :: rest)) =
