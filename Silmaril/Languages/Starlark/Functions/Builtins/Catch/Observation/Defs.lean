@@ -1,0 +1,73 @@
+module
+
+public import Silmaril.Languages.Starlark.Functions.Builtins.Defs
+
+@[expose] public section
+
+namespace Silmaril.Languages.Starlark.Functions.Builtins.Catch
+
+open Lists
+open Lists.Iteration (restoreIterators)
+
+/-- The pinned spelling rule specialized to the sole candidate `fn`. For a
+folded word of length two, distance must be zero. For length three it must
+be one (one extra byte); earlier/later lengths cannot beat the threshold.
+Only ASCII can contribute `f`, `n` or a single extra byte after folding. -/
+def suggestsFn (name : String) : Bool :=
+  match (name.toList.filter (· != '_')).map Char.toLower with
+  | ['f', 'n'] => true
+  | [a, b, c] => a.toNat < 128 && b.toNat < 128 && c.toNat < 128 &&
+    ((a == 'f' && b == 'n') || (a == 'f' && c == 'n') || (b == 'f' && c == 'n'))
+  | _ => false
+
+/-- A deliberately partial `EvalError.Error()` projection. Constructors that
+lose the source value kind (e.g. generic index-range faults), implementation
+limits, and rejected or unsupported operations must not become messages. -/
+def errorBytes? : Error → Option (Array UInt8)
+  | .explicitFail bytes => some bytes
+  | .catchMissing => some "catch: missing argument for fn".toUTF8.data
+  | .catchDuplicate => some "catch: got multiple values for keyword argument \"fn\"".toUTF8.data
+  | .catchKeyword name => some ("catch: unexpected keyword argument ".toUTF8.data ++
+      (quoteStringBytes name.toUTF8).toArray ++
+      (if suggestsFn name then " (did you mean fn?)" else "").toUTF8.data)
+  | .catchType keyword value =>
+    let label := if keyword then "\"fn\"" else "fn"
+    some s!"catch: for parameter {label}: got {typeName value}, want callable".toUTF8.data
+  | .builtinArity (.host .catchError) 1 1 supplied =>
+    some s!"catch: got {supplied} arguments, want at most 1".toUTF8.data
+  | .builtinArity (.host .report) 1 1 supplied =>
+    some s!"error: got {supplied} arguments, want 1".toUTF8.data
+  | .bytesElementRange index value =>
+    some s!"bytes: at index {index}, {value} out of range (want value in unsigned 8-bit range)".toUTF8.data
+  | .bytesElementType index value => some s!"bytes: at index {index}, got {typeName value}, want int".toUTF8.data
+  | .builtinType .bytesConvert value =>
+    match value with
+    | .scalar _ | .function _ | .builtin _ =>
+      some s!"bytes: got {typeName value}, want string, bytes, or iterable of ints".toUTF8.data
+    | _ => none
+  | .bytesMembershipNeedle value =>
+    some s!"'in bytes' requires bytes or int as left operand, not {typeName value}".toUTF8.data
+  | .bytesMembershipRange value =>
+    some s!"int in bytes: {value} out of range (want value in unsigned 8-bit range)".toUTF8.data
+  | .ordBytesLength bytes => some s!"ord: bytes has length {bytes}, want 1".toUTF8.data
+  | _ => none
+
+/-- Do not catch implementation faults or fabricate their text. For a real
+message, report its original bytes, not a traceback or string representation. -/
+def finish : Outcome Lists.Value → Outcome Lists.Value
+  | .ok _ state => .ok (.scalar .none) state
+  | .error err state =>
+    match errorBytes? err with
+    | none => .error err state
+    | some bytes =>
+      if bytes.size ≤ sequenceSizeLimit then .ok (Lists.Value.ofStringBytes bytes) state
+      else .error (.sequenceSizeLimit bytes.size) state
+
+/-- A validated zero-argument call runs on the same reached state. The call
+boundary retires its guards and retains the heap and report observation. -/
+def run (callback : Lists.Value → Meaning Lists.Value) (actual : Actual) : Meaning Lists.Value := fun state =>
+  match unpack actual with
+  | .error err => .error err state
+  | .ok fn => finish (restoreIterators state.iterators (callback fn state))
+
+end Silmaril.Languages.Starlark.Functions.Builtins.Catch

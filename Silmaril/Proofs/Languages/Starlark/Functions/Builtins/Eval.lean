@@ -273,14 +273,14 @@ theorem set_error_preserves {state final : State} {args : Actual} {error : Error
 theorem invoke_eq_of_invokes {state : State} {id : Builtin} {args : Actual} {out : Outcome Value}
     (h : Invokes state id args out) : invoke id args state = out := by
   cases h with
-  | keyword allowed noFormat noSorted noDict noExtremum noInt noFloat noFail noReport =>
+  | keyword allowed noFormat noSorted noDict noExtremum noInt noFloat noFail noReport noCatch =>
     cases id <;> first | rfl | exact (allowed _ rfl).elim | exact (noFormat _ rfl).elim |
       exact (noSorted rfl).elim | exact (noDict rfl).elim | exact (noExtremum _ rfl).elim |
       exact (noInt rfl).elim | exact (noFloat rfl).elim | exact (noFail rfl).elim |
-      (rename_i host; cases host <;> first | rfl | exact (noReport rfl).elim)
+      (rename_i host; cases host <;> first | rfl | exact (noReport rfl).elim | exact (noCatch rfl).elim)
   | missing h =>
     cases id with
-    | host host => cases host <;> rfl
+    | host host => cases host <;> first | rfl | simp [minArity] at h
     | _ => simp_all [minArity] <;> rfl
   | unaryMissing h =>
     cases id with
@@ -302,7 +302,7 @@ theorem invoke_eq_of_invokes {state : State} {id : Builtin} {args : Actual} {out
     | host host =>
       cases host with
       | floatEq => cases rest <;> simp_all [invoke, maxArity] <;> rfl
-      | report => rfl
+      | report | catchError => rfl
     | dictGet address | dictPop address | dictSetDefault address | listInsert address | stringSplit _ address =>
       cases rest <;> simp_all [invoke, maxArity]
       rfl
@@ -346,6 +346,7 @@ theorem invoke_eq_of_invokes {state : State} {id : Builtin} {args : Actual} {out
   | bytesConvert ran => exact (bytesCalls_iff ..).mp ran
   | fail ran => exact (failCalls_iff ..).mp ran
   | report ran => exact (Report.call_iff ..).mp ran
+  | catchBare => rfl
   | dict ran => exact (constructsDict_iff ..).mp ran
   | @zip values out ran =>
     have agreed := (zips_iff state values out).mp ran
@@ -434,13 +435,16 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
   by_cases noReport : id = .host .report
   · subst id
     exact .report ((Report.call_iff ..).mpr rfl)
+  by_cases noCatch : id = .host .catchError
+  · subst id
+    exact .catchBare
   obtain ⟨positional, keywords⟩ := args
   cases keywords with
   | cons entry rest =>
     cases entry
     cases id <;> first
       | exact (noSorted rfl).elim
-      | exact .keyword regular noFormat noSorted noDict noExtremum noInt noFloat noFail noReport
+      | exact .keyword regular noFormat noSorted noDict noExtremum noInt noFloat noFail noReport noCatch
       | exact (noInt rfl).elim
       | exact (noFloat rfl).elim
       | exact (noFail rfl).elim
@@ -449,8 +453,9 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
       | exact (regular _ rfl).elim
       | exact (noFormat _ rfl).elim
       | (rename_i host; cases host <;> first
-          | exact .keyword regular noFormat noSorted noDict noExtremum noInt noFloat noFail noReport
-          | exact (noReport rfl).elim)
+          | exact .keyword regular noFormat noSorted noDict noExtremum noInt noFloat noFail noReport noCatch
+          | exact (noReport rfl).elim
+          | exact (noCatch rfl).elim)
   | nil =>
     cases positional with
     | nil =>
@@ -465,7 +470,8 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
       | floatConvert => exact (noFloat rfl).elim
       | bytesConvert => exact (noBytes rfl).elim
       | fail => exact (noFail rfl).elim
-      | host host => cases host <;> first | exact .missing (by simp [minArity]) | exact (noReport rfl).elim
+      | host host => cases host <;> first
+          | exact .missing (by simp [minArity]) | exact (noReport rfl).elim | exact (noCatch rfl).elim
       | dict => exact (noDict rfl).elim
       | set => exact .setEmpty ((GoSet.Runtime.allocates_iff ..).mpr rfl)
       | setClear => exact .setClear ((GoSet.clears_iff ..).mpr rfl)
@@ -514,6 +520,7 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
         | host host =>
           cases host with
           | report => exact (noReport rfl).elim
+          | catchError => exact (noCatch rfl).elim
           | floatEq =>
             cases rest with
             | nil => exact .hostFloatEq ((FloatEq.pair_iff ..).mpr rfl)
@@ -600,7 +607,8 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
         | type => exact .type
         | hash => exact .hash ((hashes_iff ..).mpr rfl)
         | ord => exact .ord ((ordinals_iff ..).mpr rfl)
-        | host host => cases host <;> first | exact .unaryMissing (by decide) | exact (noReport rfl).elim
+        | host host => cases host <;> first
+            | exact .unaryMissing (by decide) | exact (noReport rfl).elim | exact (noCatch rfl).elim
         | list =>
           change Invokes state .list ⟨[value], []⟩ ((items .list value >>= allocate) state)
           rw [runBind]

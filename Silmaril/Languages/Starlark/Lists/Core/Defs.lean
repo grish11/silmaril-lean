@@ -469,7 +469,7 @@ inductive Error where
   | catchMissing
   | catchDuplicate
   | catchKeyword (name : String)
-  | catchType (value : Value)
+  | catchType (keyword : Bool) (value : Value)
   | catchNeedsDispatch
   | reportSinkMissing
   | reportLimit (limit : Nat)

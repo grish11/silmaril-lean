@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Languages.Starlark.Functions.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.Sorted.Key.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.Catch.Observation.Defs
 
 @[expose] public section
 
@@ -34,8 +35,16 @@ def denoteUnary (program : Program) (available : List DeclarationId)
     (bodyMeaning : ClosureMeaning available) (callee item : Lists.Value) : Meaning Lists.Value :=
   denoteDispatchUsing program available bodyMeaning Builtins.invoke callee ⟨[item], []⟩
 
+/-- Zero-argument application uses ordinary checked preparation. A directly
+reached builtin has no actuals for its own callback parameter. Calls inside
+a reached closure still use full dispatch with the smaller available set. -/
+def denoteNullary (program : Program) (available : List DeclarationId)
+    (bodyMeaning : ClosureMeaning available) (callee : Lists.Value) : Meaning Lists.Value :=
+  denoteDispatchUsing program available bodyMeaning Builtins.invoke callee ⟨[], []⟩
+
 def denoteBuiltinWith (program : Program) (available : List DeclarationId)
     (bodyMeaning : ClosureMeaning available) (id : Lists.Builtin) (actual : Actual) : Meaning Lists.Value :=
+  if id = .host .catchError then Builtins.Catch.run (denoteNullary program available bodyMeaning) actual else
   match Builtins.keyedSortArgs id actual with
   | none =>
     match Builtins.keyedExtremumArgs id actual with

@@ -26,7 +26,20 @@ theorem expandsStar_iff_expandStar (state : State) (star : Option Lists.Value)
     (out : Outcome (List Lists.Value)) : ExpandsStar state star out ↔ expandStar star state = out :=
   Proofs.Languages.Starlark.Functions.Expressions.expandsStar_iff_expandStar state star out
 
-/-- Operational expansion and executable expansion give the same outcome. -/
+/-- A zero-argument call enters only a checked closure. Both outcomes retain
+reached effects and restore precisely the caller's slots and bindings. -/
+theorem denoteNullary_closure (program : Program) (available : List DeclarationId)
+    (body : ClosureMeaning available) (fn : Lists.Value) (caller entered : State)
+    (plan : Prepared available)
+    (ready : prepareExpanded program available ⟨[], []⟩ fn caller = .ok (.closure plan) entered) :
+    denoteNullary program available body fn caller =
+      match body plan entered with
+      | .ok flow next => .ok (callValue flow) (restoreCaller caller next)
+      | .error err next => .error err (restoreCaller caller next) := by
+  simp only [denoteNullary, denoteDispatchUsing, ready]
+  cases body plan entered <;> rfl
+
+/-- Operational dispatch and executable dispatch give the same outcome. -/
 theorem builtin_eq {program : Program} {available : List DeclarationId}
     {calls : ClosureRuns available} {bodyMeaning : ClosureMeaning available}
     (closureEq : ∀ plan state out, calls plan state out → bodyMeaning plan state = out)
