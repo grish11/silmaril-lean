@@ -25,13 +25,27 @@ local notation "T" => tTheory (G := Empty) (gsrc := fun e => e.elim) (gtrg := fu
   (K := Bool) (P := fun _ => Lv) (src := fun _ => N) (trg := rtrg) (a₀ := ())
 local notation "Ref" => Refinement TEff.pure Γ₀ (Ordered.caseTheory T) Δa
 
+theorem retW_tl {n : Nat} {Γ : BoundCtx (Ty Unit) n} : ∀ σ : Shape N, (retW (Γ := Γ) σ).TLeaves
+  | .atom _ => trivial
+
+theorem cont_tl {pl pr : BT Γp} (hl : pl.TLeaves) (hr : pr.TLeaves) :
+    ∀ σ : Shape R, (cont pl pr σ).TLeaves
+  | .inl (.pair (.atom _) (.atom _)) => ⟨hl, hr⟩
+  | .inr .unit => trivial
+
+theorem tree_tl (l : Lv) {c₁ e₁ e₂ c₂ : BT Γp} (h₁ : c₁.TLeaves) (h₂ : e₁.TLeaves)
+    (h₃ : e₂.TLeaves) (h₄ : c₂.TLeaves) : (tree l c₁ e₁ e₂ c₂).TLeaves :=
+  ⟨cont_tl h₁ h₂, cont_tl h₃ h₄⟩
+
 /-- **An effect change on a contradictory branch is irrelevant**, derivably: both
 trees split on `a` with the re-test pruned through the request to the same
 trees. -/
 theorem contra_equiv_proof (l m : Lv) :
     Equiv TEff.pure Γ₀ Δa (base l m).term (contra l m).term N := by
   have e1 := BTree.split_equiv 0 rfl (base l m)
+    (tree_tl l retW_tl trivial trivial trivial)
   have e2 := BTree.split_equiv 0 rfl (contra l m)
+    (tree_tl l retW_tl retW_tl trivial trivial)
   have heq : (BTree.test 0 rfl ((base l m).pruneSlot 0 true)
       ((base l m).pruneSlot 0 false)).term =
       (BTree.test 0 rfl ((contra l m).pruneSlot 0 true) ((contra l m).pruneSlot 0 false)).term := rfl
@@ -40,8 +54,8 @@ theorem contra_equiv_proof (l m : Lv) :
 theorem leaf_ok (δ : Code Sig → Bool) (ρ : BoundEnv (CVal Unit Sig) Γp) :
     (Except.ok (ρ 0), (1 : FreeMonoid (CEvent Unit Sig))) ∈
       Tagged.outcomes (trun δ yy.termDer ρ) := by
-  change _ ∈ Tagged.outcomes (trun δ (Free.var (Φ := Sig) (pe := false) (0 : Fin 3) () rfl).derivation ρ)
-  rw [PreTestProofs.trun_eq_ocrun _ _ (PreTestProofs.free_tfree _), PreProdProofs.ocrun_free]
+  change _ ∈ Tagged.outcomes (trun δ (varDerivation (Φ := Sig) (Δ := Γp) (0 : Fin 3) rfl) ρ)
+  rw [PreTestProofs.trun_var]
   exact MixedProofs.mem_pure.mpr ⟨rfl, rfl⟩
 
 /-- In the models answering `inr` at `a`, the pair continuations of two trees
@@ -87,9 +101,8 @@ theorem reach_not'_proof (l l' m m' : Lv) : ¬ Ref (reach l m).term (base l' m')
       (elimDer N (Γp.snoc N) 0 rfl (fun s => (retW s).termDer.rename (BTree.contRen s)))) _)
     rw [PreTestProofs.trun_requestF]
     exact own_tag m _ _)
-  change _ ∈ Tagged.outcomes (trun _ (Free.var (Φ := Sig) (pe := false) (0 : Fin 3) () rfl).derivation _)
-    at hm
-  rw [PreTestProofs.trun_eq_ocrun _ _ (PreTestProofs.free_tfree _), PreProdProofs.ocrun_free] at hm
+  change _ ∈ Tagged.outcomes (trun _ (varDerivation (Φ := Sig) (Δ := Γp) (0 : Fin 3) rfl) _) at hm
+  rw [PreTestProofs.trun_var] at hm
   cases (MixedProofs.mem_pure.mp hm).1
 
 end Silmaril.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreTestBTreeExample
