@@ -1360,6 +1360,22 @@ def retainSavedLambdaResult {layout : Core.Closure.Layout} : Code layout → Cod
   | .ret (.tuple items) => .ret (.freshTuple items)
   | body => body
 
+def savedDefinitionReturn? : List Source.Stmt → Option Source.Expr
+  | [.return_ (some (.tuple items))] => some (.tuple items)
+  | _ => none
+
+/-- The source body of a named mixed signature must be a single tuple
+return that passes the same own-local check as a lambda display. -/
+def savedDefinitionCollector? (scope : Scope) (declaration : List Source.Parameter) (body : List Source.Stmt) :
+    Option (Σ formals : Core.Closure.Parameters (frameLayout scope), Core.Closure.Call.PositionalDefaults formals) :=
+  (savedDefinitionReturn? body).bind (savedLambdaCollector? scope declaration)
+
+/-- Share fresh-return lowering for the equivalent checked `def` body.
+Other saved-default bodies keep their original lowering. -/
+def retainSavedDefinitionResult (scope : Scope) (declaration : List Source.Parameter)
+    (body : List Source.Stmt) (code : Code (frameLayout scope)) : Code (frameLayout scope) :=
+  if (savedDefinitionReturn? body).any (savedLambdaReturn scope declaration) then retainSavedLambdaResult code else code
+
 /-- The ordinary definition checks used with or without an adjacent call. -/
 structure DefinitionTranslation (tree : ScopeTree) (index : Nat) (declaration : List Source.Parameter)
     (body : List Source.Stmt) (child : ScopeTree) (parameters : Core.Closure.Parameters (frameLayout child.scope))
@@ -2245,7 +2261,18 @@ inductive Translation (tree : ScopeTree) : Nat → List Source.Stmt → List (Ac
       (checked : Compile.Closure.Body.Translation child 0 body code)
       (remaining : Translation tree (index + 1) rest tail) :
       Translation tree index (.functionDef name declaration body [] none :: rest)
-        (.define name reference child parameters code none false (some saved) :: tail)
+        (.define name reference child parameters (retainSavedDefinitionResult child.scope declaration body code)
+          none false (some saved) :: tail)
+  | defineSavedDefinitionCollector {index name declaration body rest child reference parameters code saved tail}
+      (found : tree.children[index]? = some child)
+      (located : child.scope.context.path = tree.scope.context.path ++ [index])
+      (functionScope : child.scope.context.kind = .function)
+      (signature : savedDefinitionCollector? child.scope declaration body = some ⟨parameters, saved⟩)
+      (checked : Compile.Closure.Body.Translation child 0 body code)
+      (remaining : Translation tree (index + 1) rest tail) :
+      Translation tree index (.functionDef name declaration body [] none :: rest)
+        (.define name reference child parameters (retainSavedDefinitionResult child.scope declaration body code)
+          none true (some saved) :: tail)
   | define {index name declaration body rest child reference parameters code tail}
       (definition : DefinitionTranslation tree index declaration body child parameters code)
       (remaining : Translation tree (index + 1) rest tail) :
@@ -2361,8 +2388,17 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
         | some ⟨parameters, saved⟩ =>
           let code ← (Compile.Closure.Body.lowerBodyWith child true 0 body).mapError .functionBody
           let tail ← lowerPlan tree (index + 1) rest receivers
-          return ⟨.define name reference child parameters code.val none false (some saved) :: tail.val,
+          return ⟨.define name reference child parameters (retainSavedDefinitionResult child.scope declaration body code.val)
+              none false (some saved) :: tail.val,
             .defineSavedPositionals located scopeMatches.1 scopeMatches.2 signature code.property tail.property⟩
+        | none => pure ()
+        match signature : savedDefinitionCollector? child.scope declaration body with
+        | some ⟨parameters, saved⟩ =>
+          let code ← (Compile.Closure.Body.lowerBodyWith child true 0 body).mapError .functionBody
+          let tail ← lowerPlan tree (index + 1) rest receivers
+          return ⟨.define name reference child parameters (retainSavedDefinitionResult child.scope declaration body code.val)
+              none true (some saved) :: tail.val,
+            .defineSavedDefinitionCollector located scopeMatches.1 scopeMatches.2 signature code.property tail.property⟩
         | none => pure ()
         match checked : Compile.Closure.Body.positionalCollector? child.scope declaration with
         | some parameters =>
