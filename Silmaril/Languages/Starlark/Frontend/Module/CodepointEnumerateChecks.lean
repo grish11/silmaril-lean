@@ -110,22 +110,22 @@ out = (first, second)
     "shared", some "[(9223372036854775807, \"a\"), (-9223372036854775808, \"é\"), (-9223372036854775807, \"😿\")]", none, "", none⟩, none⟩,
   ⟨⟨"zip_empty_unknown", r#"out = zip(["a", "b"], "".codepoint_ords(), [1])
 "#,
-    "wider", some "[]", none, "", none⟩, some (.zipIterable 2 (.stringCodepoints true #[]))⟩,
+    "shared", some "[]", none, "", none⟩, none⟩,
   ⟨⟨"zip_known_control", r#"out = zip("ab".elems(), [1])
 "#,
     "shared", some "[(\"a\", 1)]", none, "", none⟩, none⟩,
   ⟨⟨"zip_mixed", r#"out = zip(("é"[:1] + "ab").codepoints(), [7, 8], "😿ay".codepoint_ords())
 "#,
-    "wider", some "[(\"�\", 7, 128575), (\"a\", 8, 97)]", none, "", none⟩, some (.zipIterable 1 (.stringCodepoints false #[195, 97, 98]))⟩,
+    "shared", some "[(\"�\", 7, 128575), (\"a\", 8, 97)]", none, "", none⟩, none⟩,
   ⟨⟨"zip_validate_late", r#"out = zip([], "é".codepoints(), 3)
 "#,
-    "wider", none, none, "zip: argument #3 is not iterable: int", none⟩, some (.zipIterable 2 (.stringCodepoints false #[195, 169]))⟩,
+    "shared", none, none, "zip: argument #3 is not iterable: int", none⟩, some (.zipIterable 3 (.scalar (.int 3)))⟩,
   ⟨⟨"zip_zero_left", r#"out = zip([], ("é"[:1] + "a").codepoints())
 "#,
-    "wider", some "[]", none, "", none⟩, some (.zipIterable 2 (.stringCodepoints false #[195, 97]))⟩,
+    "shared", some "[]", none, "", none⟩, none⟩,
   ⟨⟨"zip_zero_right", r#"out = zip(("é"[:1] + "a").codepoints(), [])
 "#,
-    "wider", some "[]", none, "", none⟩, some (.zipIterable 1 (.stringCodepoints false #[195, 97]))⟩]
+    "shared", some "[]", none, "", none⟩, none⟩]
 
 def fixtures : List InlineDefinitionChecks.Fixture := controls.map Prod.fst
 

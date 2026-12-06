@@ -162,7 +162,7 @@ out = run()
 "#,
     "shared", none, some "[1]", "got string in sequence assignment", none⟩, some (.unpackTarget (.string "é"))⟩,
   ⟨⟨"zip_candidate", "out = zip((\"é\"[:1] + \"a\").codepoints(), [7])\n",
-    "wider", some "[(\"�\", 7)]", none, "", none⟩, some (.zipIterable 1 (.stringCodepoints false #[195, 97]))⟩]
+    "shared", some "[(\"�\", 7)]", none, "", none⟩, none⟩]
 
 def fixtures : List InlineDefinitionChecks.Fixture := controls.map Prod.fst
 

@@ -3,6 +3,7 @@ module
 public import Silmaril.Languages.Starlark.Functions.Builtins.Zip.Operational.Defs
 import Silmaril.Languages.Starlark.Functions.Builtins.IterableRows.Thms
 import Silmaril.Languages.Starlark.Lists.Iteration.Synchronized.Thms
+import Silmaril.Languages.Starlark.Lists.Iteration.Synchronized.Sequential.Thms
 import Silmaril.Languages.Starlark.Lists.Iteration.Thms
 
 public section
@@ -13,8 +14,9 @@ open Silmaril.Languages.Starlark.Lists
 open Silmaril.Languages.Starlark.Lists.Iteration
 open Silmaril.Languages.Starlark.Functions.Builtins
 
-private theorem acquires_sound {position : Nat} {values : List Value} {state : State} {out : Outcome (List Cursor)}
-    (ran : AcquiresZip position values state out) : zipAcquire position values state = out := by
+private theorem acquires_sound {position : Nat} {values : List Value} {state : State}
+    {out : Outcome (List SequentialCursor)} {guards : List Address}
+    (ran : AcquiresZip position values state out guards) : zipAcquire position values state = out := by
   induction ran with
   | empty => rfl
   | carrier admitted => simp [zipAcquire, admitted]; rfl
@@ -23,21 +25,24 @@ private theorem acquires_sound {position : Nat} {values : List Value} {state : S
     simp [zipAcquire, admitted, read, bind, EStateM.bind, ih, pure, EStateM.pure]
 
 private theorem acquires_complete (position : Nat) (values : List Value) (state : State) :
-    AcquiresZip position values state (zipAcquire position values state) := by
+    ∃ guards, AcquiresZip position values state (zipAcquire position values state) guards := by
   induction values generalizing position state with
-  | nil => exact .empty _ _
+  | nil => exact ⟨[], .empty _ _⟩
   | cons value rest ih =>
-    cases admitted : isIterable value with
+    cases admitted : zipIterable value with
     | false =>
       simp only [zipAcquire, admitted, Bool.false_eq_true, ite_false]
-      exact .carrier admitted
+      exact ⟨[], .carrier admitted⟩
     | true =>
-      cases read : acquireIterator value state with
-      | error => simpa [zipAcquire, admitted, read, bind, EStateM.bind] using
+      cases read : acquireZipColumn value state with
+      | error =>
+        refine ⟨[], ?_⟩
+        simpa [zipAcquire, admitted, read, bind, EStateM.bind] using
           (AcquiresZip.readError (position := position) (rest := rest) admitted read)
       | ok pair next =>
         obtain ⟨guard, cursor⟩ := pair
-        have tail := ih (position + 1) (enterIterator next guard)
+        obtain ⟨guards, tail⟩ := ih (position + 1) (enterIterator next guard)
+        refine ⟨guard.toList ++ guards, ?_⟩
         cases zipped : zipAcquire (position + 1) rest (enterIterator next guard) with
         | error =>
           rw [zipped] at tail
@@ -47,9 +52,9 @@ private theorem acquires_complete (position : Nat) (values : List Value) (state 
           simpa [zipAcquire, admitted, read, bind, EStateM.bind, zipped, pure, EStateM.pure] using
             AcquiresZip.column admitted read tail
 
-theorem acquires_iff (position : Nat) (values : List Value) (state : State) (out : Outcome (List Cursor)) :
-    AcquiresZip position values state out ↔ zipAcquire position values state = out :=
-  ⟨acquires_sound, fun h => h ▸ acquires_complete position values state⟩
+theorem acquires_iff (position : Nat) (values : List Value) (state : State) (out : Outcome (List SequentialCursor)) :
+    (∃ guards, AcquiresZip position values state out guards) ↔ zipAcquire position values state = out :=
+  ⟨fun ⟨_, ran⟩ => acquires_sound ran, fun h => h ▸ acquires_complete position values state⟩
 
 theorem rows_iff (cursors : List Cursor) (state : State) (out : Outcome Value) :
     ZipsRows cursors state out ↔ zipRows cursors state = out := by
@@ -67,42 +72,95 @@ theorem rows_iff (cursors : List Cursor) (state : State) (out : Outcome Value) :
     · rw [zipRows, ite_eq_right bound]
       exact .cutoff (Nat.lt_of_not_ge bound)
 
+private theorem columns_sound {columns result} (ran : ZipColumns columns result) :
+    zipCountedColumns columns = result := by
+  induction ran with
+  | empty | unknown => rfl
+  | counted _ _ ih => simp [zipCountedColumns, ih]
+
+private theorem columns_total (columns : List SequentialCursor) : ZipColumns columns (zipCountedColumns columns) := by
+  induction columns with
+  | nil => exact .empty
+  | cons cursor rest ih =>
+    cases cursor with
+    | counted cursor => exact .counted cursor ih
+    | runes ordinal cursor => exact .unknown ordinal cursor rest
+
+theorem columns_iff (columns : List SequentialCursor) (result : Option (List Cursor)) :
+    ZipColumns columns result ↔ zipCountedColumns columns = result :=
+  ⟨columns_sound, fun eq => eq ▸ columns_total columns⟩
+
+theorem sequential_iff (columns : List SequentialCursor) (state : State) (out : Outcome Value) :
+    ZipsSequentialRows columns state out ↔ zipSequentialRows columns state = out := by
+  constructor
+  · intro ran
+    cases ran with
+    | counted schedule rows => simp [zipSequentialRows, columns_sound schedule, (rows_iff ..).mp rows]
+    | cutoff schedule stepped =>
+      simp only [zipSequentialRows, columns_sound schedule, (scansSequentialRows_iff ..).mp stepped]
+      rfl
+    | rows schedule stepped done allocated =>
+      have alloc := (allocatesTupleRows_iff ..).mp allocated
+      cases ‹SequentialRowsStop› <;>
+        simp_all [zipSequentialRows, columns_sound schedule, (scansSequentialRows_iff ..).mp stepped, bind, EStateM.bind]
+  · rintro rfl
+    cases schedule : zipCountedColumns columns with
+    | some cursors => simpa only [zipSequentialRows, schedule] using
+        ZipsSequentialRows.counted ((columns_iff ..).mpr schedule) ((rows_iff cursors state _).mpr rfl)
+    | none =>
+      have unknown := (columns_iff ..).mpr schedule
+      rcases scan : scanSequentialRows zipLimit columns with ⟨rows, stop⟩
+      have stepped := (scansSequentialRows_iff ..).mpr scan
+      cases stop with
+      | limit =>
+        simp only [zipSequentialRows, schedule, scan]
+        exact .cutoff unknown stepped
+      | eof | empty =>
+        obtain ⟨_, _, allocated⟩ := allocatesTupleRows_total rows state
+        simpa [zipSequentialRows, schedule, scan, (allocatesTupleRows_iff ..).mp allocated, bind, EStateM.bind] using
+          ZipsSequentialRows.rows unknown stepped trivial allocated
+
 theorem zip_iff (state : State) (values : List Value) (out : Outcome Value) :
     Zips state values out ↔ zipAt values state = out := by
   constructor
   · intro ran
     cases ran with
     | setupError setup => simp [zipAt, acquires_sound setup, bind, EStateM.bind, restoreIterators]
-    | run setup rows => simp [zipAt, acquires_sound setup, bind, EStateM.bind, (rows_iff ..).mp rows]
+    | run setup rows => simp [zipAt, acquires_sound setup, bind, EStateM.bind, (sequential_iff ..).mp rows]
   · rintro rfl
     cases setup : zipAcquire 1 values state with
-    | error => simpa [zipAt, setup, bind, EStateM.bind, restoreIterators] using
-        Zips.setupError ((acquires_iff ..).mpr setup)
-    | ok => simpa [zipAt, setup, bind, EStateM.bind] using
-        Zips.run ((acquires_iff ..).mpr setup) ((rows_iff ..).mpr rfl)
+    | error =>
+      obtain ⟨_, ran⟩ := (acquires_iff ..).mpr setup
+      simpa [zipAt, setup, bind, EStateM.bind, restoreIterators] using Zips.setupError ran
+    | ok =>
+      obtain ⟨_, ran⟩ := (acquires_iff ..).mpr setup
+      simpa [zipAt, setup, bind, EStateM.bind] using Zips.run ran ((sequential_iff ..).mpr rfl)
 
-private theorem enter_retire (state : State) (guard : Option Address) (stack : List Address) :
-    { enterIterator state guard with iterators := stack } = { state with iterators := stack } := by
-  cases guard <;> rfl
+private theorem acquire_readonly {value : Value} {state : State}
+    {out : Outcome (Option Address × SequentialCursor)} (read : acquireZipColumn value state = out) :
+    finishState out = state := by
+  rw [← read]
+  cases value <;> simp only [acquireZipColumn.eq_def, map_finishState, acquireIterator_finishState]
+  rfl
 
-private theorem acquire_readonly {value : Value} {state : State} {out : Outcome (Option Address × Cursor)}
-    (read : acquireIterator value state = out) : finishState out = state :=
-  read ▸ acquireIterator_finishState value state
-
-/-- Acquisition can enter guards but cannot write any other part of the state. -/
-theorem acquires_readonly {position : Nat} {values : List Value} {state : State} {out : Outcome (List Cursor)}
-    (ran : AcquiresZip position values state out) : { finishState out with iterators := state.iterators } = state := by
+/-- Guards are pushed in acquisition order; the reached stack reads in reverse. -/
+theorem acquires_state {position : Nat} {values : List Value} {state : State}
+    {out : Outcome (List SequentialCursor)} {guards : List Address}
+    (ran : AcquiresZip position values state out guards) :
+    finishState out = { state with iterators := guards.reverse ++ state.iterators } := by
   induction ran with
   | empty | carrier => rfl
-  | readError _ read =>
-    have kept := acquire_readonly read
-    cases kept
-    rfl
-  | @tailError _ _ _ before next _ _ _ _ _ read _ ih | @column _ _ _ before next _ _ _ _ _ read _ ih =>
+  | readError _ read => exact acquire_readonly read
+  | @tailError _ _ _ before next _ guard _ _ guards _ read _ ih
+    | @column _ _ _ before next _ guard _ _ guards _ read _ ih =>
     have kept : next = before := acquire_readonly read
     subst next
-    have retired := congrArg (fun s : State => { s with iterators := before.iterators }) ih
-    simpa only [finishState, enter_retire] using retired
+    cases guard <;> simpa [finishState, enterIterator, pushIterator, List.append_assoc] using ih
+
+theorem acquires_readonly {position : Nat} {values : List Value} {state : State}
+    {out : Outcome (List SequentialCursor)} {guards : List Address}
+    (ran : AcquiresZip position values state out guards) : { finishState out with iterators := state.iterators } = state := by
+  rw [acquires_state ran]
 
 theorem errors_preserve {state final : State} {values : List Value} {error : Error}
     (ran : Zips state values (.error error final)) : final = state := by
@@ -116,10 +174,11 @@ theorem errors_preserve {state final : State} {values : List Value} {error : Err
     cases rows with
     | cutoff => exact kept
     | rows => trivial
+    | counted _ rows => cases rows <;> first | exact kept | trivial
 
 theorem restores (state : State) (values : List Value) : (finishState (zipAt values state)).iterators = state.iterators := by
   unfold zipAt
-  cases (zipAcquire 1 values >>= zipRows) state <;> rfl
+  cases (zipAcquire 1 values >>= zipSequentialRows) state <;> rfl
 
 theorem rows_layout {cursors : List Cursor} {state final : State} {value : Value}
     (ran : ZipsRows cursors state (.ok value final)) :

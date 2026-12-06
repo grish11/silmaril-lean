@@ -9,18 +9,34 @@ namespace Silmaril.Languages.Starlark.Functions.Builtins
 
 open Lists Lists.Iteration
 
-theorem acquiresZip_iff (position : Nat) (values : List Lists.Value) (state : State) (out : Outcome (List Cursor)) :
-    AcquiresZip position values state out ↔ zipAcquire position values state = out :=
+theorem acquiresZip_iff (position : Nat) (values : List Lists.Value) (state : State)
+    (out : Outcome (List SequentialCursor)) :
+    (∃ guards, AcquiresZip position values state out guards) ↔ zipAcquire position values state = out :=
   Silmaril.Proofs.Languages.Starlark.Functions.Builtins.Zip.acquires_iff position values state out
 
+/-- Setup logs owned guards in argument order on success and on later failure. -/
+theorem acquiresZip_state {position : Nat} {values : List Lists.Value} {state : State}
+    {out : Outcome (List SequentialCursor)} {guards : List Address} (ran : AcquiresZip position values state out guards) :
+    finishState out = { state with iterators := guards.reverse ++ state.iterators } :=
+  Silmaril.Proofs.Languages.Starlark.Functions.Builtins.Zip.acquires_state ran
+
 /-- The acquisition phase changes only the iterator stack. -/
-theorem acquiresZip_readonly {position : Nat} {values : List Lists.Value} {state : State} {out : Outcome (List Cursor)}
-    (ran : AcquiresZip position values state out) : { finishState out with iterators := state.iterators } = state :=
+theorem acquiresZip_readonly {position : Nat} {values : List Lists.Value} {state : State}
+    {out : Outcome (List SequentialCursor)} {guards : List Address} (ran : AcquiresZip position values state out guards) :
+    { finishState out with iterators := state.iterators } = state :=
   Silmaril.Proofs.Languages.Starlark.Functions.Builtins.Zip.acquires_readonly ran
 
 theorem zipsRows_iff (cursors : List Cursor) (state : State) (out : Outcome Lists.Value) :
     ZipsRows cursors state out ↔ zipRows cursors state = out :=
   Silmaril.Proofs.Languages.Starlark.Functions.Builtins.Zip.rows_iff cursors state out
+
+theorem zipColumns_iff (columns : List SequentialCursor) (result : Option (List Cursor)) :
+    ZipColumns columns result ↔ zipCountedColumns columns = result :=
+  Silmaril.Proofs.Languages.Starlark.Functions.Builtins.Zip.columns_iff columns result
+
+theorem zipsSequentialRows_iff (columns : List SequentialCursor) (state : State) (out : Outcome Lists.Value) :
+    ZipsSequentialRows columns state out ↔ zipSequentialRows columns state = out :=
+  Silmaril.Proofs.Languages.Starlark.Functions.Builtins.Zip.sequential_iff columns state out
 
 /-- Phase order, row materialization and cleanup agree on exact outcomes. -/
 theorem zips_iff (state : State) (values : List Lists.Value) (out : Outcome Lists.Value) :

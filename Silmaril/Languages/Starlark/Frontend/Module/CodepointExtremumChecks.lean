@@ -113,7 +113,7 @@ out = max(view, key=key)
   ⟨⟨"scan_text", "out = (min(\"Йé😿a\".codepoints()), max(\"Йé😿a\".codepoints()))\n",
     "shared", some "(\"a\", \"😿\")", none, "", none⟩, none⟩,
   ⟨⟨"zip_candidate", "out = zip((\"é\"[:1] + \"a\").codepoints(), [7])\n",
-    "wider", some "[(\"�\", 7)]", none, "", none⟩, some (.zipIterable 1 (.stringCodepoints false #[195,97]))⟩]
+    "shared", some "[(\"�\", 7)]", none, "", none⟩, none⟩]
 
 def fixtures : List InlineDefinitionChecks.Fixture := controls.map Prod.fst
 

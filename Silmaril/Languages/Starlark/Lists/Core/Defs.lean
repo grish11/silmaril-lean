@@ -562,6 +562,7 @@ inductive Error where
   | enumerateSequentialLimit (limit : Nat)
   | zipIterable (position : Nat) (value : Value)
   | zipWorkLimit (rows : Nat)
+  | zipSequentialLimit (limit : Nat)
   | sortedKeyType (value : Value)
   | sortedReverseType (value : Value)
   | sortedKeyUnsupported
