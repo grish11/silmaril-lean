@@ -214,6 +214,30 @@ compares `testloopfinally1.py`, `testloopfinally5.py` and `testtry12.py`,
 with true-empty inputs and with explicitly supplied classes in each
 placement. It also checks selection failures and a cutoff inside an arm.
 
+## Linked returns through `finally`
+
+A linked function can run a checked, straight-line `try/finally` using the
+same protected-suite actions for local and cell stores and assertions.
+Explicit global stores use the existing live global-write overlay. A
+return evaluates its operand once in the current frame and saves the
+actual value. Cleanup runs in the reached frame: ordinary completion
+restores the saved return or Python error, while a cleanup return or
+error replaces it. Bare `raise` in cleanup sees a pending Python error,
+not a pending return. Profile faults do not run cleanup.
+
+Each reached action advances the cursor once. A cutoff inside cleanup
+retains both its pending completion and the reached writes, without a
+completed Seeded receipt. On completion, the existing caller unwind
+and result transport run unchanged. Ordinary and Finite share the
+cursor, with a proof that the finite step projects to the ordinary
+step. This slice does not add linked iterators, nested protected suites,
+handlers in the returning suite, or new provisioning.
+
+The [linked return differential](../../scripts/check-python-linked-return-finally.py)
+checks the unchanged `testfuncfinally2.py` and `testfuncfinally3.py`,
+their physical prefixes, and reached state and frame controls against
+CPython 3.13.5.
+
 ## Remaining call and closure inventory
 
 ### Re-ranked after the two starred/defaulted lambda fixtures

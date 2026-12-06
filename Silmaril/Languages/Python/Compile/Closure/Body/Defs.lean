@@ -1,7 +1,7 @@
 module
 
 public import Silmaril.Languages.Python.Compile.Closure.Thms
-public import Silmaril.Languages.Python.Core.Closure.Try.Defs
+public import Silmaril.Languages.Python.Core.Closure.Try.Finally.Defs
 public import Silmaril.Languages.Python.Core.Closure.Class.Defs
 public import Silmaril.Languages.Python.Core.Closure.Call.PositionalDefaults.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Dictionary.Defs
@@ -404,6 +404,7 @@ def lowerTaggedArguments (scope : Scope) := lowerTaggedArgumentsWith scope false
 
 abbrev TryAction (layout : Core.Closure.Layout) := Core.Closure.Try.Action layout (Expr layout)
 abbrev TryPlan (layout : Core.Closure.Layout) := Core.Closure.Try.Plan layout (Expr layout) (Expr layout)
+abbrev FinallyStep (layout : Core.Closure.Layout) := Core.Closure.Try.Finally.Step layout (Expr layout)
 
 /-- Path references are resolved by a later code linker. Both the call
 arguments and the capture operands retain their source order. -/
@@ -424,6 +425,7 @@ inductive Code : Core.Closure.Layout → Type where
       (body : Code methodLayout) (next : Code layout) : Code layout
   | mutate {layout} (mutation : Class.Mutation (Expr layout)) (next : Code layout) : Code layout
   | tryExcept {layout} (plan : TryPlan layout) (next : Code layout) : Code layout
+  | tryFinally {layout} (body cleanup : List (FinallyStep layout)) (next : Code layout) : Code layout
   | tryClass {layout} (destination : Fin layout.locals) (plan : Class.FixedPlan layout (Expr layout))
       (suite : TryPlan layout) (next : Code layout) : Code layout
   | tryCall {layout} (callee : Expr layout) (plan : TryPlan layout) (next : Code layout) : Code layout
@@ -444,7 +446,7 @@ def Code.childPaths {layout : Core.Closure.Layout} : Code layout → List BlockP
   | .assign _ _ next | .assignGlobal _ _ next | .assert _ next | .assertCallEqual _ _ next
   | .assertFreeVars _ _ _ next
   | .assertCellVars _ _ next | .assertCodeNames _ _ next | .discardCall _ _ next
-  | .tryExcept _ next | .tryCall _ _ next | .tryClass _ _ _ next
+  | .tryExcept _ next | .tryFinally _ _ next | .tryCall _ _ next | .tryClass _ _ _ next
   | .defineClass _ _ next | .mutate _ next => next.childPaths
   | .closure _ path _ _ _ child next | .defineClassMethod _ _ _ _ path _ _ _ child next =>
     path :: (child.childPaths ++ next.childPaths)
@@ -978,6 +980,40 @@ def linkedAugment? : Source.BinaryOperator → Option IntegerAugment
   | .sub => some .sub
   | _ => none
 
+inductive FinallySuite (scope : Scope) : List Source.Stmt → List (FinallyStep (frameLayout scope)) → Prop where
+  | done : FinallySuite scope [] []
+  | step {statement rest actions next} (checked : TrySuite scope [statement] actions)
+      (tail : FinallySuite scope rest next) :
+      FinallySuite scope (statement :: rest) (actions.map Core.Closure.Try.Finally.Step.action ++ next)
+  | globalStore {statement name source rest value next} (assignment : Assignment statement name source)
+      (declared : scope.access name = some .declaredGlobal) (translated : ExprTranslation scope source value)
+      (tail : FinallySuite scope rest next) :
+      FinallySuite scope (statement :: rest) (.storeGlobal name value :: next)
+  | ret {source rest value} (read : ExprTranslation scope source value) (dead : rest.all deadAssertion = true) :
+      FinallySuite scope (.return_ (some source) :: rest) [.ret value]
+  | retNone {rest} (dead : rest.all deadAssertion = true) :
+      FinallySuite scope (.return_ none :: rest) [.ret .none]
+
+def finallySuite (scope : Scope) (allowGlobals : Bool) :
+    (source : List Source.Stmt) → Except Error {actions // FinallySuite scope source actions}
+  | [] => .ok ⟨[], .done⟩
+  | .return_ (some source) :: rest => do
+    let value ← lowerExprWith scope allowGlobals source
+    if dead : rest.all deadAssertion = true then
+      return ⟨[.ret value.val], .ret value.property dead⟩
+    else throw .bodyShape
+  | .return_ none :: rest =>
+    if dead : rest.all deadAssertion = true then .ok ⟨[.ret .none], .retNone dead⟩ else .error .bodyShape
+  | statement :: rest => do
+    if let some ⟨(name, source), assignment⟩ := assignment? statement then
+      if declared : allowGlobals = true ∧ scope.access name = some .declaredGlobal then
+        let value ← lowerExprWith scope allowGlobals source
+        let tail ← finallySuite scope allowGlobals rest
+        return ⟨.storeGlobal name value.val :: tail.val, .globalStore assignment declared.2 value.property tail.property⟩
+    let checked ← trySuite scope allowGlobals [statement]
+    let tail ← finallySuite scope allowGlobals rest
+    return ⟨checked.val.map Core.Closure.Try.Finally.Step.action ++ tail.val, .step checked.property tail.property⟩
+
 inductive Translation : (tree : ScopeTree) → Nat → List Source.Stmt →
     Code (frameLayout tree.scope) → Prop where
   | ret {tree index source target rest} (ordinary : tree.scope.context.containsYield = false)
@@ -1070,6 +1106,10 @@ inductive Translation : (tree : ScopeTree) → Nat → List Source.Stmt →
       (protectedSuite : TrySuite tree.scope body first) (checkedHandlers : TryHandlers tree.scope handlers arms)
       (normalSuite : TrySuite tree.scope otherwise normal) (tail : Translation tree index rest next) :
       Translation tree index (.try_ body handlers otherwise [] :: rest) (.tryExcept ⟨first, arms, normal⟩ next)
+  | tryFinally {tree index body cleanup first final rest next}
+      (hasCleanup : cleanup.isEmpty = false) (protectedSuite : FinallySuite tree.scope body first)
+      (cleanupSuite : FinallySuite tree.scope cleanup final) (tail : Translation tree index rest next) :
+      Translation tree index (.try_ body [] [] cleanup :: rest) (.tryFinally first final next)
   | tryClass {tree index name bases classBody firstLine body handlers otherwise first arms normal
       rest child destination classPlan next allowGlobals}
       (hasHandlers : handlers.isEmpty = false)
@@ -1289,6 +1329,13 @@ private def lowerOrdinaryBody (tree : ScopeTree) (allowGlobals : Bool)
       let tail ← lowerOrdinaryBody tree allowGlobals ordinary childIndex rest
       return ⟨.tryExcept ⟨first.val, arms.val, normal.val⟩ tail.val,
         .tryExcept hasHandlers first.property arms.property normal.property tail.property⟩
+    else throw .bodyShape
+  | .try_ body [] [] cleanup :: rest => do
+    if hasCleanup : cleanup.isEmpty = false then
+      let first ← finallySuite tree.scope allowGlobals body
+      let final ← finallySuite tree.scope allowGlobals cleanup
+      let tail ← lowerOrdinaryBody tree allowGlobals ordinary childIndex rest
+      return ⟨.tryFinally first.val final.val tail.val, .tryFinally hasCleanup first.property final.property tail.property⟩
     else throw .bodyShape
   | .pass :: rest => do
     let tail ← lowerOrdinaryBody tree allowGlobals ordinary childIndex rest

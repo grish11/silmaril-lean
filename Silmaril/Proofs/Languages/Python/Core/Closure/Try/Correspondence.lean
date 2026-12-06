@@ -12,7 +12,7 @@ variable {layout : Layout} {first second operand read : Type}
   {left : Operations layout first operand read} {right : Operations layout second operand read}
   {project : first → second}
 
-private theorem step_project
+theorem step_project
     (eval : ∀ env input, mapReached project (left.eval env input) = right.eval (project env) input)
     (heaps : ∀ env, left.heap env = right.heap (project env))
     (write : ∀ env slot value, (left.write env slot value).map project = right.write (project env) slot value)

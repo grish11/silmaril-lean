@@ -10,6 +10,14 @@ variable {layout : Layout} {first second operand read : Type}
   {left : Operations layout first operand read} {right : Operations layout second operand read}
   {project : first → second}
 
+theorem step_project
+    (eval : ∀ env input, mapReached project (left.eval env input) = right.eval (project env) input)
+    (heaps : ∀ env, left.heap env = right.heap (project env))
+    (write : ∀ env slot value, (left.write env slot value).map project = right.write (project env) slot value)
+    (active : Option RuntimeError) (env : first) (action : Action layout operand) :
+    mapReached project (step left active env action) = step right active (project env) action :=
+  Proofs.Languages.Python.Core.Closure.Try.step_project eval heaps write active env action
+
 theorem run_project
     (eval : ∀ env input, mapReached project (left.eval env input) = right.eval (project env) input)
     (reads : ∀ env, left.readName env = right.readName (project env))

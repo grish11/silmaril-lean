@@ -283,6 +283,21 @@ def tryAction? {layout : Layout} : (source : Body.TryAction layout) →
     return ⟨.assertIntegerMessage tests.val payload.val, .assertIntegerMessage tests.property payload.property⟩
   | .reraise => some ⟨.reraise, .reraise⟩
 
+inductive FinallyStepTranslation {layout : Layout} :
+    Body.FinallyStep layout → Core.Closure.Try.Finally.Step layout (Operand layout) → Prop where
+  | action {source target} (checked : TryActionTranslation source target) :
+      FinallyStepTranslation (.action source) (.action target)
+  | storeGlobal {name source target} (read : OperandTranslation source target) :
+      FinallyStepTranslation (.storeGlobal name source) (.storeGlobal name target)
+  | ret {source target} (read : OperandTranslation source target) :
+      FinallyStepTranslation (.ret source) (.ret target)
+
+def finallyStep? {layout : Layout} : (source : Body.FinallyStep layout) →
+    Option {target // FinallyStepTranslation source target}
+  | .action source => (tryAction? source).map fun step => ⟨.action step.val, .action step.property⟩
+  | .storeGlobal name source => (operand? source).map fun read => ⟨.storeGlobal name read.val, .storeGlobal read.property⟩
+  | .ret source => (operand? source).map fun read => ⟨.ret read.val, .ret read.property⟩
+
 inductive TryFilterTranslation {layout : Layout} :
     Filter (Body.Expr layout) → Filter (NameRead layout) → Prop where
   | named {source name} (read : NameReadTranslation source name) :
@@ -396,6 +411,10 @@ inductive Translation {layout : Layout} :
       Translation (.mutate source rest) (.mutate target next)
   | tryExcept {source target rest next} (plan : TryPlanTranslation source target) (tail : Translation rest next) :
       Translation (.tryExcept source rest) (.tryExcept target next)
+  | tryFinally {body cleanup first final rest next}
+      (bodySteps : ListTranslation FinallyStepTranslation body first)
+      (cleanupSteps : ListTranslation FinallyStepTranslation cleanup final) (tail : Translation rest next) :
+      Translation (.tryFinally body cleanup rest) (.tryFinally (.inBody first final) next)
   | tryClass {destination sourceClass targetClass source target rest next}
       (checked : fixedClassPlan? sourceClass = some targetClass)
       (plan : TryPlanTranslation source target) (tail : Translation rest next) :
@@ -481,6 +500,11 @@ def lowerCode {layout : Layout} : (code : Link.Code layout) →
     let plan ← tryPlan? source
     let tail ← lowerCode rest
     return ⟨.tryExcept plan.val tail.val, .tryExcept plan.property tail.property⟩
+  | .tryFinally body cleanup rest => do
+    let first ← translateList? finallyStep? body
+    let final ← translateList? finallyStep? cleanup
+    let tail ← lowerCode rest
+    return ⟨.tryFinally (.inBody first.val final.val) tail.val, .tryFinally first.property final.property tail.property⟩
   | .tryClass destination sourceClass source rest => do
     match checked : fixedClassPlan? sourceClass with
     | none => none
