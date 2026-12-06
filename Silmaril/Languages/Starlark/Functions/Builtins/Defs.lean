@@ -11,6 +11,7 @@ public import Silmaril.Languages.Starlark.Functions.Builtins.StringHash.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.Ordinal.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.Fail.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.FloatConversion.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.FloatEq.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.Reversed.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.ListSearch.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringAffix.Defs
@@ -74,14 +75,15 @@ def minArity : Builtin → Nat
   | .bool | .list | .tuple | .dict | .zip | .set | .fail | .floatConvert | .setUnion _ | .setUpdate _ | .setClear _ | .setPop _ | .listClear _ | .dictClear _ | .dictPopItem _ | .dictSnapshot _ _
   | .listPop _ | .dictUpdate _ | .stringFormat _ | .stringSplit _ _ | .stringSplitLines _ | .stringStrip _ _
   | .stringIsSpace _ | .stringCharacter _ _ | .stringCase _ _ | .stringCaseConversion _ _ | .stringElems _ | .stringElemOrds _ | .stringCodepoints _ _ => 0
-  | .listInsert _ | .stringReplace _ => 2
+  | .listInsert _ | .stringReplace _ | .host .floatEq => 2
 
 /-- Bounds for fixed-arity checks; variadic `zip`, `min`, `max` and `fail` do not use a maximum. -/
 def maxArity : Builtin → Nat
   | .range | .sorted | .listIndex _ | .stringAffix _ _ | .stringSearch _ _ | .stringReplace _ => 3
   | .setClear _ | .setPop _ | .listClear _ | .dictClear _ | .dictPopItem _ | .dictSnapshot _ _
   | .stringIsSpace _ | .stringCharacter _ _ | .stringCase _ _ | .stringCaseConversion _ _ | .stringElems _ | .stringElemOrds _ | .stringCodepoints _ _ => 0
-  | .enumerate | .intConvert | .dictGet _ | .dictPop _ | .dictSetDefault _ | .listInsert _ | .stringSplit _ _ => 2
+  | .enumerate | .intConvert | .dictGet _ | .dictPop _ | .dictSetDefault _ | .listInsert _ | .stringSplit _ _
+  | .host .floatEq => 2
   | _ => 1
 
 def arityError (id : Builtin) (supplied : Nat) : Error :=
@@ -309,7 +311,7 @@ def unary : Builtin → Lists.Value → Meaning Lists.Value
   | id@(.stringIsSpace _), _ | id@(.stringCharacter _ _), _
   | id@(.stringCase _ _), _ | id@(.stringCaseConversion _ _), _
   | id@(.stringElems _), _ | id@(.stringElemOrds _), _
-  | id@(.stringCodepoints _ _), _ => throw (arityError id 1)
+  | id@(.stringCodepoints _ _), _ | id@(.host .floatEq), _ => throw (arityError id 1)
 
 /-- Apply a built-in callable to expanded arguments. Dictionary construction
 and update, string format, sorted, extrema, int, float and fail handle their complete argument lists. The other builtins reject
@@ -365,7 +367,7 @@ def invoke (id : Builtin) (actual : Actual) : Meaning Lists.Value :=
     | .len | .type | .range | .abs | .hash | .ord | .any | .all | .enumerate | .sorted | .reversed | .listAppend _ | .listExtend _
     | .dictGet _ | .dictPop _ | .dictSetDefault _ | .listInsert _ | .listRemove _ | .listIndex _
     | .stringAffix _ _ | .stringSearch _ _ | .stringPartition _ _ | .stringRemoveAffix _ _ | .stringReplace _
-    | .stringJoin _ | .stringRender _ =>
+    | .stringJoin _ | .stringRender _ | .host .floatEq =>
       throw (arityError id 0)
   | _, [], first :: second :: rest =>
     match id with
@@ -376,6 +378,10 @@ def invoke (id : Builtin) (actual : Actual) : Meaning Lists.Value :=
     | .bytesConvert => bytesCall actual
     | .floatConvert => floatCall actual
     | .fail => failCall actual
+    | .host .floatEq =>
+      match rest with
+      | [] => fromExcept (FloatEq.pair first second)
+      | _ => throw (arityError id actual.positional.length)
     | .enumerate =>
       match rest with
       | [] => enumerateAt first (some second)

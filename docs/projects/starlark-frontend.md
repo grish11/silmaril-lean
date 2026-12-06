@@ -177,6 +177,64 @@ this exact producer as entry 0 fails there before consumer execution. Without
 that entry, `bytes.star` still stops at the load. This does not supply any
 predeclared host names or run the stock Go assertion harness in Lean.
 
+## Explicit host capabilities
+
+The lexical resolver's existing predeclared scalar constants and builtin
+names are not an application environment. A `Modules.Catalog` supplies
+already published values to `load`, and the finite loader links source
+entries with caller-supplied label tables; neither makes callable names
+available while resolving a producer. Use `Lowering.Resolve.Profile.host`
+for a finite list of `Lists.HostBuiltin` capabilities. The default list is
+empty. Lexical bindings and scalar constants still take precedence, and a
+capability resolves at its canonical source name only. It embeds a closed
+builtin value, not a capture, a name-only exception, or a host callback.
+`Loader.prepareConfigured` takes the quoted-default file profile and a
+resolve profile per explicit source entry. Imports do not inherit a
+producer's predeclared names, although a published resolved function can
+retain its own builtin operands. The caller still supplies every load label.
+
+The only installed operation implemented here is `.floatEq`, exposed at
+`_floateq` when supplied; the builtin's displayed name is `floateq`. It
+rejects keywords before arity and arity before the two positional type
+checks. Only actual floats are accepted. Two NaNs compare true; one NaN
+compares false; the signed zeros compare true. Otherwise equality or raw
+adjacency under wrapping `UInt64` addition suffices. Thus each sign's last
+finite encoding neighbors its infinity. This is not a monotone bit-distance
+across signs. The operation leaves all state reached by call operands intact.
+[Checked outcomes](../../Silmaril/Languages/Starlark/Functions/Builtins/FloatEq/Observation/Thms.lean)
+and the error-text projection concern this capability, not stack traces or
+failures during general argument evaluation and expansion.
+
+### Pinned assertion host audit
+
+The original Go `starlarktest.LoadAssertModule` supplies six builtin values:
+
+| Source name | Go operation and effect |
+| --- | --- |
+| `_floateq` | Two actual floats; pure comparison as above. |
+| `error` | One positional value, converted via string-or-`String()`; report with the current call stack minus the builtin frame on a configured thread reporter, then return `None`. The implementation does not unpack its keywords. |
+| `catch` | Unpack callable `fn`, call it with no arguments on the same thread; keep reached effects and return an evaluation error's text (not its traceback), or `None`. |
+| `matches` | Unpack `pattern` and `str`, apply Go regexp matching, return a Boolean or regexp error. |
+| `_freeze` | `freeze`: reject keywords, take one positional value, recursively freeze it and return that same value. |
+| `module` | Make a named module value from one positional ordinary string and a keyword member map. |
+
+Go's `starlarkstruct.Module` is a truthy, unhashable carrier of type `module`,
+with representation `<module "assert">`, member lookup and sorted attribute
+names, and recursive freezing of members. The `assert` export holds six
+Starlark functions (`contains`, `eq`, `fails`, `lt`, `ne`, `true`) and the
+reporter builtin (`fail`). A separate `freeze` global aliases `_freeze`.
+This carrier is distinct from a published `load` catalog entry.
+
+All six host names are needed to resolve the unchanged producer. In the
+successful unchanged `bytes.star` run, construction calls `module` once;
+negative tests reach `catch` and `matches` twelve times each. `_floateq`,
+`error`, and `_freeze` are not invoked. With no loader the consumer stops at
+line 3. With an explicit unprovisioned producer, preparation stops at
+`_floateq`; when supplying only `.floatEq`, it instead stops at `error`
+(pinned Go `20:3`). These failures are before producer initialization or
+consumer execution. Lean does not provide the remaining five operations or
+execute the stock harness.
+
 ## Module initialization
 
 `Frontend.Module.parseUtf8` and `Frontend.Module.parse` lower complete files

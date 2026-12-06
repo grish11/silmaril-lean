@@ -7,6 +7,7 @@ public section
 namespace Silmaril.Proofs.Languages.Starlark.Modules.Resolve.Assignment
 
 open Silmaril.Languages.Starlark (Binding Scope)
+open Silmaril.Languages.Starlark.Lists (HostBuiltin)
 open Silmaril.Languages.Starlark.Modules.Resolve
 open Silmaril.Languages.Starlark.Modules.Resolve.Assignment
 open Silmaril.Languages.Starlark.Functions (Program)
@@ -46,9 +47,16 @@ theorem read_set (context : Silmaril.Languages.Starlark.Functions.Lowering.Resol
       else if context.profile.set then .ok (.atom (.builtin .set), none)
       else .error (.lexical (.undefinedName "set")) := by
   have absent : Silmaril.Languages.Starlark.Lists.Builtin.resolve "set" = none := rfl
+  have noHost : HostBuiltin.resolve context.profile.host "set" = none := by
+    cases h : HostBuiltin.resolve context.profile.host "set" with
+    | none => rfl
+    | some id =>
+      cases id
+      have named := HostBuiltin.resolve_name h
+      simp [HostBuiltin.sourceName] at named
   by_cases localName : "set" ∈ context.locals <;> by_cases globalName : "set" ∈ context.globals <;>
     by_cases enabled : context.profile.set <;>
-    simp [resolveReadValue, Silmaril.Languages.Starlark.resolveName, localName, globalName, absent, enabled]
+    simp [resolveReadValue, Silmaril.Languages.Starlark.resolveName, localName, globalName, absent, enabled, noHost]
 
 theorem read_sound (block : LexicalBlock) (name : String) (value : ResolvedOperand) (slot : Option Binding)
     {dialect : Profile} (ran : resolveReadValue (block.context dialect) name = .ok (value, slot)) :
@@ -98,21 +106,28 @@ theorem read_sound (block : LexicalBlock) (name : String) (value : ResolvedOpera
     simp [localAbsent, globalAbsent]
   change Silmaril.Languages.Starlark.resolveName (block.owned ++ block.enclosing) block.globals name = _ at undefined
   simp only [resolveReadValue, legal, ite_false, LexicalBlock.context, undefined] at ran
-  by_cases enabled : (dialect.set && name == "set") = true
-  · have named : name = "set" := by
-      simp only [Bool.and_eq_true, beq_iff_eq] at enabled
-      exact enabled.2
-    simp only [enabled, ite_true, Except.ok.injEq, Prod.mk.injEq] at ran
+  cases host : HostBuiltin.resolve dialect.host name with
+  | some id =>
+    simp only [host, Except.ok.injEq, Prod.mk.injEq] at ran
     rcases ran with ⟨rfl, rfl⟩
-    exact .builtin owned enclosing global named.symm
-  simp only [enabled, Bool.false_eq_true, ite_false] at ran
-  split at ran
-  · rename_i builtin found
-    cases ran
-    exact .builtin owned enclosing global (by
-      have matching := List.find?_some found
-      exact beq_iff_eq.mp matching)
-  · contradiction
+    exact .host owned enclosing global (HostBuiltin.resolve_name host)
+  | none =>
+    simp only [host] at ran
+    by_cases enabled : (dialect.set && name == "set") = true
+    · have named : name = "set" := by
+        simp only [Bool.and_eq_true, beq_iff_eq] at enabled
+        exact enabled.2
+      simp only [enabled, ite_true, Except.ok.injEq, Prod.mk.injEq] at ran
+      rcases ran with ⟨rfl, rfl⟩
+      exact .builtin owned enclosing global named.symm
+    simp only [enabled, Bool.false_eq_true, ite_false] at ran
+    split at ran
+    · rename_i builtin found
+      cases ran
+      exact .builtin owned enclosing global (by
+        have matching := List.find?_some found
+        exact beq_iff_eq.mp matching)
+    · contradiction
 
 private theorem operand_from_accumulator (block : LexicalBlock) {source : SourceOperand}
     (profile : OperandInProfile source) (initial : List Binding) (value : ResolvedOperand) (final : List Binding)

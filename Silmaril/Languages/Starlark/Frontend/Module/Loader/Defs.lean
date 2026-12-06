@@ -25,12 +25,14 @@ inductive Error where
   | intake (id : Modules.Loader.ModuleId) (error : IntakeError)
   deriving DecidableEq, Repr
 
-def prepareUsing (parseEntry : ByteArray → Except Diagnostic ParsedModule) (sources : Array TextEntry) :
-    Except Error Prepared :=
+/-- Profiles apply by entry index. An unspecified entry has the ordinary
+host-free resolution profile, regardless of its importer's profile. -/
+def prepareUsing (parseEntry : ByteArray → Except Diagnostic ParsedModule) (sources : Array TextEntry)
+    (profiles : Array Functions.Lowering.Resolve.Profile := #[]) : Except Error Prepared :=
   sources.foldlM (fun prepared entry => do
     let id := prepared.manifest.size
     let parsed ← (parseEntry entry.source).mapError (fun error => .intake id (.frontend error))
-    let resolved ← (Modules.Resolve.resolve parsed.toCommands prepared.program).mapError
+    let resolved ← (Modules.Resolve.resolve parsed.toCommands prepared.program (profiles[id]?.getD {})).mapError
       (fun error => .intake id (.validation error))
     return ⟨resolved.program, prepared.manifest.push ⟨resolved.source, entry.labels⟩,
       prepared.sources.push parsed⟩) {}
@@ -51,6 +53,16 @@ def prepareWithProfile (profile : FileProfile) (sources : Array TextEntry) : Exc
 /-- Admit directly quoted defaults in explicitly supplied sources only. -/
 def prepareWithQuotedDefaults (profile : FileProfile) (sources : Array TextEntry) : Except Error Prepared :=
   prepareUsing (parseUtf8WithQuotedDefaults profile) sources
+
+/-- A caller supplies each source, its labels, and its own resolve profile. -/
+structure ConfiguredEntry where
+  text : TextEntry
+  resolve : Functions.Lowering.Resolve.Profile := {}
+
+/-- Host capabilities belong to the source being checked, not a load label
+or an ambient environment. Exports and labels still use the finite loader. -/
+def prepareConfigured (profile : FileProfile) (entries : Array ConfiguredEntry) : Except Error Prepared :=
+  prepareUsing (parseUtf8WithQuotedDefaults profile) (entries.map (·.text)) (entries.map (·.resolve))
 
 @[expose] def prepare (sources : Array TextEntry) : Except Error Prepared := prepareWith .legacy sources
 

@@ -26,9 +26,11 @@ inductive SourceExpr where
   | negate (operand : SourceExpr)
   | scalarOp (op : Lists.ScalarOp) (operands : List SourceExpr)
 
-/-- Opt-ins for checked universal names. The default admits no stock `set`. -/
+/-- Opt-ins for `set` and explicitly supplied closed host operations.
+The default supplies no host operation. -/
 structure Profile where
   set : Bool := false
+  host : List Lists.HostBuiltin := []
   deriving DecidableEq, Repr
 
 /-- Names from the caller's already collected lexical scope. A nearer
@@ -55,9 +57,12 @@ abbrev Tracked := StateT (List Binding) (Except Error)
     | .ok (.bound binding) => .ok (.atom (.read (.bound binding)), some binding)
     | .ok (.predeclared value) => .ok (.atom (.read (.predeclared value)), none)
     | .error error =>
-      match (if context.profile.set && name == "set" then some .set else Lists.Builtin.resolve name) with
-      | some builtin => .ok (.atom (.builtin builtin), none)
-      | none => .error (.lexical error)
+      match Lists.HostBuiltin.resolve context.profile.host name with
+      | some id => .ok (.atom (.builtin (.host id)), none)
+      | none =>
+        match (if context.profile.set && name == "set" then some .set else Lists.Builtin.resolve name) with
+        | some builtin => .ok (.atom (.builtin builtin), none)
+        | none => .error (.lexical error)
 
 @[expose] def resolveRead (context : Context) (name : String) : Tracked Expr := fun reads =>
   (resolveReadValue context name).map fun (value, slot) => (value, slot.elim reads (· :: reads))

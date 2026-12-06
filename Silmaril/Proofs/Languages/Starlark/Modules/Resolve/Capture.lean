@@ -39,7 +39,7 @@ private theorem read_origin {block : LexicalBlock} {name : String}
   | global hidden outer global =>
     cases List.mem_singleton.mp member
     exact ⟨_, .module hidden outer global⟩
-  | constant | builtin => simp at member
+  | constant | builtin | host => simp at member
 
 private theorem known_append {block : LexicalBlock} {first rest : List Binding}
     (left : Known block first) (right : Known block rest) : Known block (first ++ rest) :=
