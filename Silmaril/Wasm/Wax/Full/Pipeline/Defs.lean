@@ -206,7 +206,8 @@ source order is reported.
 The forms are sorted by span once (stably, so each group keeps its forms' order) and
 grouped. Within a group, with `(t₀, k₀)` its first form, two forms differ in both type
 and position exactly when some form differs from the first in both, or the group has
-both a `(t₀, k)` with `k ≠ k₀` and a `(t, k₀)` with `t ≠ t₀` (`formsConflict`). -/
+both a `(t₀, k)` with `k ≠ k₀` and a `(t, k₀)` with `t ≠ t₀` (`formsConflict`: linear,
+at most three scans of the group). -/
 def configurationFormError (forms : List Lower.FieldForm) : Option String :=
   let sorted := forms.mergeSort fun a b => a.span.1 < b.span.1 || (a.span.1 == b.span.1 && a.span.2 ≤ b.span.2)
   (sorted.splitBy (·.span == ·.span)).findSome? fun
@@ -217,7 +218,7 @@ def configurationFormError (forms : List Lower.FieldForm) : Option String :=
     | [] => none
 where
   /-- Whether a group (first form `f`, then `rest`) has two forms differing in both type
-  and position, in one pass. -/
+  and position: linear, at most three scans of `rest`. -/
   formsConflict (f : Lower.FieldForm) (rest : List Lower.FieldForm) : Bool :=
     rest.any (fun g => g.typeName != f.typeName && g.index != f.index) ||
       (rest.any (fun g => g.typeName == f.typeName && g.index != f.index) &&
@@ -245,8 +246,9 @@ def checkConfigurations (o : Options) (m : Module Loc) :
         s!"more than 4096 distinct guard outcomes ({n} found before stopping); not explored (resource exit, module lane)")
   let mut seen : List (Module Loc × Text.Module) := []
   let mut out : List (Conditions.Config × Text.Module) := []
-  -- Each distinct specialization's forms, once: a repeated one adds no new pair.
-  let mut forms : List Lower.FieldForm := []
+  -- Each distinct specialization's forms, once (a repeated one adds no new pair), one
+  -- batch per specialization, latest first; flattened once, in order.
+  let mut batches : List (List Lower.FieldForm) := []
   for ρ in configs do
     -- A non-empty environment makes `specialize` evaluate the now constant conditions.
     let mc ← (specialize [("<configuration>", .bool true)] (Conditions.apply vars ρ m)).mapError .specialize
@@ -255,10 +257,10 @@ def checkConfigurations (o : Options) (m : Module Loc) :
       | none => do
         let (t, _, _, fs) ← (Lower.lowerModuleAll mc { moduleOptions o with collectForms := true }).mapError classify
         seen := (mc, t) :: seen
-        forms := forms ++ fs
+        batches := fs :: batches
         pure t
     out := out ++ [(ρ, t)]
-  if let some msg := configurationFormError forms then throw (.typing msg)
+  if let some msg := configurationFormError batches.reverse.flatten then throw (.typing msg)
   return (vars, out)
 
 /-! ## The stitched output, validated per configuration

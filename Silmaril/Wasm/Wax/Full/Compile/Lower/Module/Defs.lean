@@ -89,7 +89,9 @@ structure ModuleOptions where
   owners : Option OwnerScopes := none
   /-- Record each function body's struct field accesses (`FieldForm`), for the
   configuration-form check of a module with open conditionals
-  (`Pipeline.checkConfigurations`). Off by default; it changes no output. -/
+  (`Pipeline.checkConfigurations`, on specializations, which hold no field-level
+  conditional: a conditional field's branches' accesses are not kept). Off by default; it
+  changes no output. -/
   collectForms : Bool := false
 
 /-- The form a struct field access takes in one lowering (upstream's `Field_form`, from
@@ -664,8 +666,9 @@ structure FieldState where
   conditional the plan does not own (an attribute guard's `(@if …)` export), which the
   parity check does not cover. -/
   provComplete : Bool := true
-  /-- With `collectForms`, the field accesses of the function bodies lowered so far. -/
-  forms : List FieldForm := []
+  /-- With `collectForms`, the field accesses of the function bodies lowered so far, one
+  batch per body, latest first (flattened once, in order, by `lowerModuleAll`). -/
+  formBatches : List (List FieldForm) := []
 
 /-- The fields of `module_`, in order; a conditional lowers each branch in turn. -/
 partial def lowerFields (C : FieldCtx) (fields : List (Located (ModuleField Loc))) (st0 : FieldState) :
@@ -746,8 +749,8 @@ partial def lowerFields (C : FieldCtx) (fields : List (Located (ModuleField Loc)
         let field ← lowerFuncWith C.lanes ⟨store, C.info⟩ n typ sign typed attrs label
         let guarded ← guardedExportFields .func n.desc attrs
         st := { st with out := st.out ++ [field] ++ startFields n.desc attrs ++ guarded
-                        forms := if C.opts.collectForms then st.forms ++ fieldForms ⟨store, C.info⟩ typed
-                          else st.forms }
+                        formBatches := if C.opts.collectForms then fieldForms ⟨store, C.info⟩ typed :: st.formBatches
+                          else st.formBatches }
     | .global n mutable typ init attrs =>
       -- Owner replay covers function bodies only. A statement-level conditional cannot
       -- reach a global initializer from Wax source: a bare `#[if]` there does not parse,
@@ -982,7 +985,7 @@ def lowerModuleAll (m : Module Loc) (opts : ModuleOptions := {}) :
   let prov := feats.map (fun _ => Pipeline.Provenance.Piece.leaf top) ++ st.prov ++
     synth.map (fun _ => Pipeline.Provenance.Piece.leaf top)
   return ({ name := st.name, fields := feats ++ reordered }, prov,
-    sameOrder && st.provComplete && prov.length == feats.length + out.length, st.forms)
+    sameOrder && st.provComplete && prov.length == feats.length + out.length, st.formBatches.reverse.flatten)
 
 /-- `lowerModuleAll` without the field accesses. -/
 def lowerModuleProv (m : Module Loc) (opts : ModuleOptions := {}) :
