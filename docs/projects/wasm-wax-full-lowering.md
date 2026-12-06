@@ -1533,9 +1533,12 @@ Under the same well-kinded bindings, `specialize e` maps `AttrGuards vs` into it
 (`evalCond_residual_wf`), a decided statement `#[if]` splices a statement list into a
 statement list, a decided conditional field splices a branch already in `AttrGuards`, and
 residual statement `#[if]`s, conditional fields and attribute guards keep their specialized
-branches and residual guards. Positions outside the walk are returned unchanged and asked
-nothing. Nothing is claimed without the kind premise, and closure of `StmtGuards` or
-`FieldGuards` is not stated.
+branches and residual guards. Positions outside the walk are left unchanged and outside the
+theorem's guard requirements. Nothing is claimed without the kind premise, and closure of
+`StmtGuards` or `FieldGuards` is not stated. A checked instance: `b := true` on
+`exAttrModule` splices `f`'s decided statement branch, keeps `f`'s `export` with the
+residual guard `a`, drops `g`'s `export`, and gives exactly `exAttrSpecialized`, which is
+in `AttrGuards exVars` (`exAttrModule_specialized`, `exAttrSpecialized_attrGuards`).
 
 **`apply`** (`Conditions.mapModuleM`): a separate traversal from `specialize`, whose
 `specField` walks a module annotation's attributes with `specAttrs`. Guards on a module annotation's

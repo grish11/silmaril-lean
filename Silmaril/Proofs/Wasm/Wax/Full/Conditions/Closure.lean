@@ -551,4 +551,28 @@ theorem specialize_attrGuards {m : Module Loc} (h : AttrGuards vs m) :
 
 end
 
+/-! ## A concrete instance -/
+
+/-- `b := true` on `exAttrModule`, computed by the production equations. -/
+theorem exAttrModule_specialized :
+    specialize [("b", .bool true)] exAttrModule = .ok exAttrSpecialized := by
+  simp [specialize, exAttrModule, exAttrSpecialized, specFields, specField, specInstrs, specInstr,
+    specAttrs, specEval, evalCondM, evalAnd, lookupDefine, specBodyInstrs, specDesc, specOne,
+    CondResult.ofBool]
+  rfl
+
+theorem exB_kinded : Compose.Kinded exVars [("b", .bool true)] := by
+  intro x i v hi hv
+  by_cases hb : x = "b"
+  · subst hb; simp [lookupDefine] at hv; subst hv
+    rw [ComposeStmts.exVars_b] at hi; cases hi; rfl
+  · have h : ("b" = x) = False := by simp; exact fun h => hb h.symm
+    simp [lookupDefine, h] at hv
+
+/-- The closure law on that instance: the output is in `AttrGuards exVars`. -/
+theorem exAttrSpecialized_attrGuards : AttrGuards exVars exAttrSpecialized := by
+  obtain ⟨m₁, h1, h2⟩ := specialize_attrGuards exB_kinded ComposeAttrs.exAttrModule_guards
+  rw [exAttrModule_specialized] at h1
+  cases h1; exact h2
+
 end Silmaril.Proofs.Wasm.Wax.Full.Conditions.Closure

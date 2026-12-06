@@ -632,8 +632,8 @@ specialized branches; operand positions keep their constructors. A decided condi
 field splices a branch that is itself in `AttrGuards`, and a residual one keeps the
 residual guard and its specialized branches. Attribute guards are dropped, removed with
 their attribute, or replaced by their residual. Positions outside the walk (data and
-element segments, memory data, table initializers, attribute values) are returned
-unchanged and asked nothing. Nothing is claimed without `hk`, nor for `StmtGuards` or
+element segments, memory data, table initializers, attribute values) are left unchanged
+and outside the theorem's guard requirements. Nothing is claimed without `hk`, nor for `StmtGuards` or
 `FieldGuards` closure. -/
 
 /-- **A residual guard is well-formed**: under well-kinded bindings, a well-formed guard
@@ -651,5 +651,16 @@ theorem specialize_attrGuards {vs : Vars} {e : List (String × CondValue)}
     {m : Module Loc} (h : AttrGuards vs m) :
     ∃ m₁, specialize e m = .ok m₁ ∧ AttrGuards vs m₁ :=
   Proofs.Wasm.Wax.Full.Conditions.Closure.specialize_attrGuards hk h
+
+/-- A checked instance: `b := true` on `exAttrModule` (in `AttrGuards exVars`,
+`exAttrModule_guards`) splices `f`'s decided `#[if(b)]` branch, keeps `f`'s `export` with the
+residual guard `a`, and drops `g`'s `export`, giving exactly `exAttrSpecialized`. -/
+theorem exAttrModule_specialized :
+    specialize [("b", .bool true)] exAttrModule = .ok exAttrSpecialized :=
+  Proofs.Wasm.Wax.Full.Conditions.Closure.exAttrModule_specialized
+
+/-- `specialize_attrGuards` on that instance: the output is in `AttrGuards exVars`. -/
+theorem exAttrSpecialized_attrGuards : AttrGuards exVars exAttrSpecialized :=
+  Proofs.Wasm.Wax.Full.Conditions.Closure.exAttrSpecialized_attrGuards
 
 end Silmaril.Wasm.Wax.Full.Conditions
