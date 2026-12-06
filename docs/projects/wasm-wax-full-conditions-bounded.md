@@ -19,24 +19,15 @@ Duplicate variable names use the existing enumerator. Its lookup semantics can
 shadow an earlier binding, which is outside the unique-name assumption needed by
 the pruning traversal.
 
-The next integration step belongs to owner task `b06e2003`. Its Pipeline change
-should replace the direct `Conditions.configurations` call with
-`Conditions.boundedConfigurations`, while retaining the current diagnostic
-mapping. The owner plan can continue to consume the returned representatives
-because satisfiability and outcome-vector deduplication remain exact. The
-representative order is preserved for isolated per-configuration lowering.
+`Conditions.PrunedGuarantees` proves the exact sequence theorem for this model.
+`greedyFrom_flatten_blocks` shows that, for `BlocksConstant` blocks, greedy
+search over the flattened list returns the same full `(seen, accepted)` pair as
+search over the block heads. `FixedSound` remains the outcome contract for a
+later evaluator instantiation, where a block whose outcomes are fixed has one
+outcome for every completion.
 
-`Conditions.PrunedGuarantees` is a separate composition contract. Its
-`FixedSound` assumption says that a suffix whose outcomes are fixed has one
-outcome for every completion. `prune_sound` and `prune_first` justify emitting
-the suffix's first mixed-radix configuration. `work_le_exhaustive` bounds the
-number of searched blocks by the exhaustive leaf count. `FirstUniqueVectors`
-states the parity target explicitly. When both searches finish, their first
-unique outcome vectors must be equal in this order.
-
-The exhaustive path rejects a product above its region-combination budget before
-searching. The pruned path can accept that product when fixed suffixes reduce
-search work, and returns a budget exit when the number of searched blocks exceeds
-its budget. The distinct-outcome cap remains the same. The contract is
-parameterized over fixed-outcome soundness and does not define or totalize
-`evalPartial`.
+The exhaustive product budget, pruned search work, and distinct-outcome cap are
+separate from this theorem. The module makes no claim about the production
+visitor or its budget accounting, and it does not define or totalize
+`evalPartial`. `nonempty_blocks_le_flatten_length` remains a standalone
+list-length fact.
