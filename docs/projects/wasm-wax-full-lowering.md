@@ -1248,9 +1248,11 @@ precedence unchanged.
     (`descend`).
   - Statement navigation requires the reference to have selected every ancestor on the
     path.
-  - Sibling alignment: before navigating to a statement side, the owner's reference must
+  - Sibling count: before navigating to a statement side, the owner's reference must
     have the same number of statement conditionals as the combined output at that
-    side's parent level, so the ordinal names the same node.
+    side's parent level. This rejects count mismatches (an extra or a missing sibling).
+    It does not establish that an ordinal names the same node: an equal-count
+    reordering passes it.
   - `Pipeline.Provenance.Tests` pins empty, foreign and ancestor cases.
   - `Pipeline.Tests` pins the plan-derived labels at the integration boundary: the
     provenance of `primary_then`, of each of its run references, and of `siblings`.
