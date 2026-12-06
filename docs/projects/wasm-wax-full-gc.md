@@ -167,13 +167,14 @@ accepts it. Fixing it needs the shared `Elab.Lane.beforeHole`; it is pinned in
 `Lower.GC.Tests` and in `tests/wax-full/gc/holes/known.txt`.
 
 Evidence (`tests/wax-full/gc/holes/holes.sh WAX WAX_FULL_LEAN`):
-- `holes.wax` and `holes_desc.wax` (9 and 2 functions) compile to binaries byte-identical
-  to wax v0.3.0's;
-- the 11 cases of `rejects.txt` are rejected by both, with "occurs before a hole" at the
-  same expression, or a type mismatch;
+- `holes.wax` and `holes_desc.wax` (10 and 2 functions) compile to binaries byte-identical
+  to wax v0.3.0's. They include `both_reversed`, where the enclosing and the nested fields
+  are both reversed after a statement hole;
+- the 12 cases of `rejects.txt` are rejected by both, each with a diagnostic of its listed
+  category ("occurs before a hole", or a type mismatch);
 - `known.txt` holds the false rejection above.
 `Lower.GC.Tests` runs the same cases through `elabFuncWith` and the lowering, and checks
-which stack value each hole of a same-typed literal is bound to.
+which stack value each hole is bound to, for a same-typed literal and for `both_reversed`.
 
 ### Type equality
 

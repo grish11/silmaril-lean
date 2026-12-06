@@ -940,7 +940,9 @@ def holeRecs : List RecType := [
   def1 "In" (.struct [fld "p" false (.value .i32), fld "q" false (.value .f32)]),
   def1 "Out" (.struct [fld "j" false (.value .i64), fld "i" false (.value (tref "In"))]),
   def1 "Out2" (.struct [fld "i" false (.value (tref "In")), fld "j" false (.value .i64)]),
-  def1 "Y" (.struct [fld "y" false (.value .i32), fld "x" false (.value .i32)])]
+  def1 "Y" (.struct [fld "y" false (.value .i32), fld "x" false (.value .i32)]),
+  def1 "Out3" (.struct [fld "j" false (.value .i64), fld "k" false (.value .i32),
+    fld "i" false (.value (tref "In"))])]
 def GH : GCEnv := { types := TypeTable.ofRecTypes holeRecs }
 
 def showH : TInstr → String
@@ -1025,6 +1027,51 @@ def holeCells (body : List (Instr Loc)) (fields : List String) : Option (List Bo
 -- `values`: two holes of one type with distinct values, written in reverse.
 #guard holeCells [int "10", int "20", lit (some "P") [fv "b" (hh 30), fv "a" (hh 31)]] ["a", "b"] == some [true, true]
 #guard holeCells [int "10", int "20", lit (some "P") [fv "a" (hh 32), fv "b" (hh 33)]] ["a", "b"] == some [true, true]
+
+/-! `both_reversed`: the enclosing fields (`k`, `j`) and the nested ones (`q`, `p`) are both
+written in reverse, after a statement hole. In declared order the values are `_` 5, `j` 3,
+`k` 4, `p` 1, `q` 2.5. `k` and `p` share a type, so a wrong grouping (permuting the outer
+fields' cells across the nested run, or the nested ones across the outer) still type-checks:
+`bothCells` checks the cell each hole is bound to. -/
+
+def bothBody (vals : List (Instr Loc)) : List (Instr Loc) :=
+  vals ++ [e (.binOp ⟨.add, l⟩ (hh 100) (e (.structGet (lit (some "Out3")
+    [fv "k" (hh 101), fv "j" (hh 102), fv "i" (lit (some "In") [fv "q" (hh 103), fv "p" (hh 104)])]) (id "k"))))]
+def bothVals : List (Instr Loc) := [int "5", as64 (int "3"), int "4", int "1", cast (flt "2.5") .f32]
+
+#guard compileSeq [] [.i32] (bothBody bothVals) ==
+  "i32.const 5; i64.const 3; i32.const 4; i32.const 1; f32.const 2.5; struct.new $In; struct.new $Out3; " ++
+  "struct.get $Out3 $k; i32.add"
+-- `both_reversed_mismatch` (`rejects.txt`): `j` (i64) and `k` (i32) swapped on the stack.
+#guard rejectsSeq [] [.i32] (bothBody [int "5", int "4", as64 (int "3"), int "1", cast (flt "2.5") .f32])
+  "type mismatch"
+
+/-- The holes of a typed tree with the cells they were bound to. -/
+partial def typedHoles : TypedInstr → List (Loc × Cell)
+  | .mk .hole a _ => (a.cells[0]?.map fun c => [(a.loc, c)]).getD []
+  | .mk (.binOp _ x y) _ _ => typedHoles x ++ typedHoles y
+  | .mk (.structGet x _) _ _ => typedHoles x
+  | .mk (.struct _ fs) _ _ => fs.flatMap fun (_, v) => match v with
+    | some v => typedHoles v
+    | none => []
+  | _ => []
+
+/-- For `both_reversed`: whether each hole (by its location, in the order `_`, `j`, `k`, `p`,
+`q`) is bound to the cell of the corresponding leading statement. -/
+def bothCells : Option (List Bool) :=
+  match seqRun [] [.i32] (bothBody bothVals) with
+  | .error _ => none
+  | .ok (typed, store) =>
+    let leading := (typed.take 5).filterMap fun t => t.info.cells[0]?
+    let hs := match typed.getLast? with
+      | some t => typedHoles t
+      | none => []
+    some <| [100, 102, 101, 104, 103].zipIdx.map fun (n, k) =>
+      match hs.lookup ⟨1000 + n, 1001 + n⟩, leading[k]? with
+      | some h, some c => store.find h == store.find c
+      | _, _ => false
+
+#guard bothCells == some [true, true, true, true, true]
 
 -- Rejected, as the reference rejects them (`rejects.txt`).
 -- `value_before`, the pinned upstream `holes.t/bad3`: `x: 1` is emitted before `y`'s hole.
