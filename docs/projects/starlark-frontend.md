@@ -1862,13 +1862,17 @@ recursion guard bounded from input length and token count.
 
 ## Ordinary quoted string literals
 
-The module expression frontend admits single- or double-delimited ordinary
-strings and the lowercase `r` raw form. It finds the closing quote first:
-unterminated strings or a bare physical newline fault before body decoding.
-Backslash consumes the next source scalar during delimiter search, even in
-raw mode; a continued CR, LF, or CRLF is normalized to one LF. Only cooked
-mode drops that backslash-newline pair. Raw mode preserves other body
-characters, including backslashes, without validating escapes.
+The module expression frontend admits ordinary strings with one or three
+matching single or double quote characters, and their lowercase `r` raw
+forms. It finds the closing delimiter first: an unterminated literal, or a
+bare physical newline in a single-delimited literal, faults before body
+decoding. A triple closes at the first three consecutive unescaped copies
+of the opening quote, leaving any further quotes to the lexer. One or two
+matching quotes inside its body are text. Backslash consumes the next
+physical source unit during delimiter search, even in raw mode. CR, LF, and
+CRLF normalize to one LF inside a triple or after a backslash; only cooked
+mode drops a backslash followed by LF. Raw mode keeps the backslash and
+other normalized body characters without validating escapes.
 
 Cooked strings admit the pinned simple escapes, one to three greedy octal
 digits, exactly two ASCII hex digits after `x`, and four/eight after `u`/`U`.
@@ -1878,16 +1882,25 @@ checks remaining **bytes** for truncation before digit validity. The first
 bad escape reports the half-open original token span (Go reports its start).
 A decoded or literal NUL is data, not EOF. Successful output is ordinary
 text: indexed or sliced split bytes still use the existing raw-string
-carrier. Triple-quoted strings, Go's distinct `b`/`rb` forms, and escaped
-load operands remain outside this profile.
+carrier. Go's distinct `b`/`rb` forms and non-plain load operands remain
+outside this profile. The triple scanner uses the existing source-derived
+lexer budget, not a fixed limit on lines or decoded bytes.
 
 [`OctalRuns`, `Escapes`, and `Decodes`](../../Silmaril/Languages/Starlark/Frontend/Lexer/Quoted/Thms.lean)
 characterize maximal consumption, exact decoded text, or the first reached
 body fault. [`lowersDecodedString` and `rejectsDecodedString`](../../Silmaril/Languages/Starlark/Frontend/Module/Quoted/Thms.lean)
 connect that result and source span to the existing string operand lowerer.
-The pinned checks include the full `string.star:162–169` hash block and
-extracted raw, split, strip, and splitlines expressions; the frontend does
-not approximate Go's broader literal grammar.
+[`TripleScans`](../../Silmaril/Languages/Starlark/Frontend/Lexer/Quoted/Triple/Thms.lean)
+selects the close or reached untermination over the original source cursor.
+`lowersTripleString`, `tripleString_scanFault`, and `tripleString_decodeFault`
+compose that scan with decoding and lowering, retaining original byte,
+line, and column positions.
+
+The pinned checks include the full `string.star:162–169` hash block,
+three unchanged `paths.star` functions with docstrings, the multiline
+`.splitlines()` operand of `set` in `float.star:476–501`, and two expected
+text operands in `json.star:176–192`. These fragments do not enable `print`
+for the whole paths module, optional sets, or the host JSON/assert harness.
 
 ## Indented nested function definitions
 
@@ -2266,7 +2279,7 @@ reports those errors at its source boundary.
 - Extend attribute selection beyond the admitted list and dictionary methods, including discovery.
   String formatting, bytes and set carriers, and lambdas have separate
   evaluation and validation prerequisites.
-- Extend literal validation for triple-quoted strings, byte literals, and
+- Extend literal validation for byte literals and
   decimal literal spellings beyond the checked exponent budget. Add Unicode
   letter and decimal-digit classification for identifiers and carry nested
   source locations through the eventual module adapter.
