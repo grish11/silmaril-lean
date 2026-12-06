@@ -193,7 +193,7 @@ resolve profile per explicit source entry. Imports do not inherit a
 producer's predeclared names, although a published resolved function can
 retain its own builtin operands. The caller still supplies every load label.
 
-The only installed operation implemented here is `.floatEq`, exposed at
+The `.floatEq` capability is exposed at
 `_floateq` when supplied; the builtin's displayed name is `floateq`. It
 rejects keywords before arity and arity before the two positional type
 checks. Only actual floats are accepted. Two NaNs compare true; one NaN
@@ -204,6 +204,38 @@ across signs. The operation leaves all state reached by call operands intact.
 [Checked outcomes](../../Silmaril/Languages/Starlark/Functions/Builtins/FloatEq/Observation/Thms.lean)
 and the error-text projection concern this capability, not stack traces or
 failures during general argument evaluation and expansion.
+
+### Explicit report payloads
+
+`.report` makes the callable `error` available in that entry. An observer
+must separately supply `State.reports := some #[]` (or a previously reached
+trace), for example in the runtime of the session passed to `Prepared.load`.
+Having a sink does not grant a resolver name, and having the name does not
+install a sink. The default state has no sink.
+
+The builtin checks the number of **positional** arguments after ordinary
+call preparation. Exactly one is required. It ignores the expanded keyword
+values, but their evaluation and expansion still run and may fault before
+the builtin. Ordinary strings, including non-UTF-8 strings, contribute their
+exact bytes. Other admitted values use the checked `repr` renderer on the
+reached heap, not `str` or an address kept for later rendering. One successful
+report appends that byte snapshot and returns Starlark `None`. Earlier events
+survive a later expression, function or module failure; frame and iterator
+restoration do not roll back the trace. The lowering simulation compares
+it exactly, even when compiler scratch bindings are projected out.
+
+The sink is finite (1,024 events and at most 65,536 bytes per new event,
+with the existing repr depth and work bounds). Rendering faults precede a
+missing or full sink; neither emits an event. A missing sink gives a checked
+Lean fault, whereas Go's `GetReporter` panics on that path. This models the
+**body** of the Go report, not `Error: ` or the formatted traceback. Go
+copies the enclosing call stack, drops the receiving builtin frame, and
+formats function names and current source positions before appending the
+prefix and body. Calling it directly from Go has no enclosing stack. Lean
+does not synthesize frames or predict a reporter's presentation. Binary,
+function and cyclic-container representations outside the existing checked
+renderer still fault rather than silently approximating the Go report.
+See the [report outcome contract](../../Silmaril/Languages/Starlark/Functions/Builtins/Report/Thms.lean).
 
 ### Pinned assertion host audit
 
@@ -231,9 +263,12 @@ negative tests reach `catch` and `matches` twelve times each. `_floateq`,
 `error`, and `_freeze` are not invoked. With no loader the consumer stops at
 line 3. With an explicit unprovisioned producer, preparation stops at
 `_floateq`; when supplying only `.floatEq`, it instead stops at `error`
-(pinned Go `20:3`). These failures are before producer initialization or
-consumer execution. Lean does not provide the remaining five operations or
-execute the stock harness.
+(pinned Go `20:3`). With `.floatEq` and `.report` it stops at `catch`
+(pinned Go `42:11`). These failures are before producer initialization or
+consumer execution. The remaining operations are separate: `catch` needs a
+same-thread call/error boundary, `matches` a checked regexp contract,
+`_freeze` the recursive freeze capability, and `module` a carrier with
+coherent field observations. Lean does not execute the stock harness.
 
 ## Module initialization
 

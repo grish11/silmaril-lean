@@ -465,6 +465,33 @@ private theorem bytesCallAction (actual : Actual) : FrameAction (Builtins.bytesC
     cases source <;> first | exact sequence | exact actionPure _ | exact actionThrow _
   exact actionBind (actionExcept _) read
 
+private theorem reportCallAction (actual : Actual) : FrameAction (Builtins.Report.call actual) := by
+  rcases actual with ⟨args, keywords⟩
+  rcases args with _ | ⟨value, _ | ⟨second, rest⟩⟩
+  · exact actionThrow _
+  · constructor
+    · intro state bindings
+      simp only [Builtins.Report.call, rebind]
+      cases Builtins.Report.payload state.heap value with
+      | error => rfl
+      | ok bytes =>
+        cases hs : state.reports with
+        | none => simp [Builtins.Report.emit, hs, mapFrame]
+        | some trace =>
+          by_cases bound : trace.size < Builtins.Report.limit <;>
+            simp [Builtins.Report.emit, hs, bound, mapFrame]
+    · intro state
+      simp only [Builtins.Report.call]
+      cases Builtins.Report.payload state.heap value with
+      | error => exact ⟨rfl, rfl⟩
+      | ok bytes =>
+        cases hs : state.reports with
+        | none => simp [Builtins.Report.emit, hs, SameScope, Iteration.finishState]
+        | some trace =>
+          by_cases bound : trace.size < Builtins.Report.limit <;>
+            simp [Builtins.Report.emit, hs, bound, SameScope, Iteration.finishState]
+  · exact actionThrow _
+
 private theorem failCallAction (actual : Actual) : FrameAction (Builtins.failCall actual) := by
   constructor
   · intro state bindings
@@ -693,7 +720,8 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
     cases entry
     cases id <;> first | exact actionThrow _ | exact updateCallAction _ _ | exact formatAtAction _ _ |
       exact sortedCallAction _ | exact constructDictAction _ | exact extremumCallAction _ _ | exact intCallAction _ |
-      exact floatCallAction _ | exact bytesCallAction _ | exact failCallAction _
+      exact floatCallAction _ | exact bytesCallAction _ | exact failCallAction _ |
+      (rename_i host; cases host <;> first | exact actionThrow _ | exact reportCallAction _)
   | nil =>
     cases positional with
     | nil =>
@@ -709,7 +737,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
       | floatConvert => exact floatCallAction ⟨[], []⟩
       | bytesConvert => exact bytesCallAction ⟨[], []⟩
       | fail => exact failCallAction ⟨[], []⟩
-      | host host => cases host; exact actionThrow _
+      | host host => cases host <;> exact actionThrow _
       | set => exact setAllocateAction none
       | setClear => exact setClearAction _
       | setPop => exact setPopAction _
@@ -740,7 +768,8 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
         | floatConvert => exact floatCallAction ⟨value :: second :: tail, []⟩
         | bytesConvert => exact bytesCallAction ⟨value :: second :: tail, []⟩
         | fail => exact failCallAction ⟨value :: second :: tail, []⟩
-        | host host => cases host; cases tail <;> first | exact actionExcept _ | exact actionThrow _
+        | host host =>
+          cases host <;> cases tail <;> first | exact actionExcept _ | exact actionThrow _
         | enumerate =>
           cases tail with
           | nil => exact enumerateAction value (some second)
@@ -801,7 +830,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
         | floatConvert => exact floatCallAction ⟨[value], []⟩
         | bytesConvert => exact bytesCallAction ⟨[value], []⟩
         | fail => exact failCallAction ⟨[value], []⟩
-        | host host => cases host; exact actionThrow _
+        | host host => cases host <;> first | exact actionThrow _ | exact reportCallAction _
         | setAdd | setDiscard | setRemove => exact setEditAction _ _
         | setUnion => exact setUnionAction _ (some _)
         | setUpdate => exact setUpdateAction _ (some _)

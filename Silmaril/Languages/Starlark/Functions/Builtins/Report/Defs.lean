@@ -40,7 +40,10 @@ def emit (bytes : Array UInt8) : Meaning Lists.Value := fun state =>
 have already been evaluated and checked by the ordinary call machinery. -/
 def call (actual : Actual) : Meaning Lists.Value := fun state =>
   match actual.positional with
-  | [value] => Outcome.resume (fromExcept (payload state.heap value) state) emit
+  | [value] =>
+    match payload state.heap value with
+    | .ok bytes => emit bytes state
+    | .error error => .error error state
   | values => .error (.builtinArity (.host .report) 1 1 values.length) state
 
 end Silmaril.Languages.Starlark.Functions.Builtins.Report

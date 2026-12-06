@@ -9,6 +9,7 @@ import Silmaril.Languages.Starlark.Functions.Builtins.BytesConstruction.Thms
 import Silmaril.Languages.Starlark.Functions.Builtins.StringHash.Thms
 import Silmaril.Languages.Starlark.Functions.Builtins.Ordinal.Thms
 import Silmaril.Languages.Starlark.Functions.Builtins.Fail.Thms
+import Silmaril.Languages.Starlark.Functions.Builtins.Report.Thms
 import Silmaril.Languages.Starlark.Functions.Builtins.FloatConversion.Thms
 import Silmaril.Languages.Starlark.Functions.Builtins.FloatEq.Thms
 import Silmaril.Languages.Starlark.Functions.Builtins.Reversed.Thms
@@ -272,12 +273,19 @@ theorem set_error_preserves {state final : State} {args : Actual} {error : Error
 theorem invoke_eq_of_invokes {state : State} {id : Builtin} {args : Actual} {out : Outcome Value}
     (h : Invokes state id args out) : invoke id args state = out := by
   cases h with
-  | keyword allowed noFormat noSorted noDict noExtremum noInt noFloat noFail =>
+  | keyword allowed noFormat noSorted noDict noExtremum noInt noFloat noFail noReport =>
     cases id <;> first | rfl | exact (allowed _ rfl).elim | exact (noFormat _ rfl).elim |
       exact (noSorted rfl).elim | exact (noDict rfl).elim | exact (noExtremum _ rfl).elim |
-      exact (noInt rfl).elim | exact (noFloat rfl).elim | exact (noFail rfl).elim
-  | missing h => cases id <;> simp_all [minArity] <;> rfl
-  | unaryMissing h => cases id <;> simp_all [minArity] <;> rfl
+      exact (noInt rfl).elim | exact (noFloat rfl).elim | exact (noFail rfl).elim |
+      (rename_i host; cases host <;> first | rfl | exact (noReport rfl).elim)
+  | missing h =>
+    cases id with
+    | host host => cases host <;> rfl
+    | _ => simp_all [minArity] <;> rfl
+  | unaryMissing h =>
+    cases id with
+    | host host => cases host <;> simp_all [minArity] <;> rfl
+    | _ => simp_all [minArity] <;> rfl
   | @extra id first second rest excluded arity noFormat noExtremum noFail =>
     cases id with
     | fail => exact (noFail rfl).elim
@@ -291,12 +299,18 @@ theorem invoke_eq_of_invokes {state : State} {id : Builtin} {args : Actual} {out
       rcases rest with _ | ⟨_, _ | ⟨_, _⟩⟩ <;> simp_all [invoke, maxArity]
       rfl
     | enumerate => cases rest <;> simp_all [invoke, maxArity] <;> rfl
-    | host host => cases host; cases rest <;> simp_all [invoke, maxArity] <;> rfl
+    | host host =>
+      cases host with
+      | floatEq => cases rest <;> simp_all [invoke, maxArity] <;> rfl
+      | report => rfl
     | dictGet address | dictPop address | dictSetDefault address | listInsert address | stringSplit _ address =>
       cases rest <;> simp_all [invoke, maxArity]
       rfl
     | _ => simp_all [invoke] <;> rfl
-  | unaryExtra arity => cases id <;> simp_all [maxArity] <;> rfl
+  | unaryExtra arity =>
+    cases id with
+    | host host => cases host <;> simp [maxArity] at arity
+    | _ => simp_all [maxArity] <;> rfl
   | bool => exact runMap _ _ _
   | @lenCollection value out noString noRawString noStringElems noStringElemOrds noRange noBytes reads =>
     have read := items_eq_of_reads reads
@@ -331,6 +345,7 @@ theorem invoke_eq_of_invokes {state : State} {id : Builtin} {args : Actual} {out
   | floatConvert ran => exact (floatCalls_iff ..).mp ran
   | bytesConvert ran => exact (bytesCalls_iff ..).mp ran
   | fail ran => exact (failCalls_iff ..).mp ran
+  | report ran => exact (Report.call_iff ..).mp ran
   | dict ran => exact (constructsDict_iff ..).mp ran
   | @zip values out ran =>
     have agreed := (zips_iff state values out).mp ran
@@ -416,13 +431,16 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
   by_cases noFail : id = .fail
   · subst id
     exact .fail ((failCalls_iff ..).mpr rfl)
+  by_cases noReport : id = .host .report
+  · subst id
+    exact .report ((Report.call_iff ..).mpr rfl)
   obtain ⟨positional, keywords⟩ := args
   cases keywords with
   | cons entry rest =>
     cases entry
     cases id <;> first
       | exact (noSorted rfl).elim
-      | exact .keyword regular noFormat noSorted noDict noExtremum noInt noFloat noFail
+      | exact .keyword regular noFormat noSorted noDict noExtremum noInt noFloat noFail noReport
       | exact (noInt rfl).elim
       | exact (noFloat rfl).elim
       | exact (noFail rfl).elim
@@ -430,6 +448,9 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
       | exact (noDict rfl).elim
       | exact (regular _ rfl).elim
       | exact (noFormat _ rfl).elim
+      | (rename_i host; cases host <;> first
+          | exact .keyword regular noFormat noSorted noDict noExtremum noInt noFloat noFail noReport
+          | exact (noReport rfl).elim)
   | nil =>
     cases positional with
     | nil =>
@@ -444,7 +465,7 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
       | floatConvert => exact (noFloat rfl).elim
       | bytesConvert => exact (noBytes rfl).elim
       | fail => exact (noFail rfl).elim
-      | host host => cases host; exact .missing (by simp [minArity])
+      | host host => cases host <;> first | exact .missing (by simp [minArity]) | exact (noReport rfl).elim
       | dict => exact (noDict rfl).elim
       | set => exact .setEmpty ((GoSet.Runtime.allocates_iff ..).mpr rfl)
       | setClear => exact .setClear ((GoSet.clears_iff ..).mpr rfl)
@@ -491,10 +512,12 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
         | bytesConvert => exact (noBytes rfl).elim
         | fail => exact (noFail rfl).elim
         | host host =>
-          cases host
-          cases rest with
-          | nil => exact .hostFloatEq ((FloatEq.pair_iff ..).mpr rfl)
-          | cons => exact .extra (by simp) (by simp [maxArity]) noFormat noExtremum noFail
+          cases host with
+          | report => exact (noReport rfl).elim
+          | floatEq =>
+            cases rest with
+            | nil => exact .hostFloatEq ((FloatEq.pair_iff ..).mpr rfl)
+            | cons => exact .extra (by simp) (by simp [maxArity]) noFormat noExtremum noFail
         | dict => exact (noDict rfl).elim
         | enumerate =>
           cases rest with
@@ -577,7 +600,7 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
         | type => exact .type
         | hash => exact .hash ((hashes_iff ..).mpr rfl)
         | ord => exact .ord ((ordinals_iff ..).mpr rfl)
-        | host host => cases host; exact .unaryMissing (by decide)
+        | host host => cases host <;> first | exact .unaryMissing (by decide) | exact (noReport rfl).elim
         | list =>
           change Invokes state .list ⟨[value], []⟩ ((items .list value >>= allocate) state)
           rw [runBind]
