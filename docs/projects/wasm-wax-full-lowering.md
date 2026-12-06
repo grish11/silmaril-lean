@@ -771,8 +771,13 @@ The full compiler does the same for module-level and statement-level conditional
   Fragment-lane proof, `FragmentLowerScalarEntry`, unfolds it). The one exception is a
   run that is not lowered and is one of Phase B's forced runs (`Plan.forced`, carried
   as `OwnerScopes.forced`). Its path may be inconsistent and end with any stack, as
-  upstream types it, so when its end check fails it is elaborated again by
-  `elabFuncPartial`, which omits that check.
+  upstream types it, so it is elaborated by `elabFuncForced`, which separates the body
+  from its finalization:
+  - it elaborates the body as `elabFuncWith` does, and an error there fails the run and
+    the lowering;
+  - then it runs the finalization (`finishFunc`, the same code as `elabFuncWith`'s tail:
+    the stack height, the value types, a divergent last block's typing), and only a
+    failure there is caught, keeping the state after the body.
 
   Against `wax` v0.3.0, the type-divergence fixtures, unsupported before, are accepted
   with upstream's tokens in order and compared per assignment:
@@ -862,12 +867,14 @@ The full compiler does the same for module-level and statement-level conditional
   `f`'s `#[else]`, owned by the `not p` run) took `i32` instead of the function's `i64`.
   Such a run is now checked to the end of its body. Only a forced run (Phase B, whose
   path may be inconsistent, such as `height`'s run 1) falls back to the partial
-  elaboration when that check fails (`tryCatch` restores the state before the
-  attempt).
+  elaboration when that check fails; the `tryCatch` wraps the finalization alone.
 
-  As first merged, the fallback was broader than this text: it retried any run that
-  was not lowered, Phase A runs included. The retry is now limited to the plan's forced
-  runs, and any other run's failure is the lowering's error.
+  As first merged, the fallback was broader than this text. It retried any run that was
+  not lowered, Phase A runs included, and its `tryCatch` wrapped the whole `elabFuncWith`.
+  The retry is now limited to the plan's forced runs, and any other run's failure is the
+  lowering's error. For forced runs it covers the finalization only. (Before, a body
+  error was repeated by the fallback's identical body elaboration, so only the end could
+  differ; that now holds by construction.)
   - Across the owner and conditional fixtures and 107 further sources, the narrowed
     retry gives the same combined lowering as the broad one in every case but one.
   - The fixtures that need the retry are `height`, `height_consume`, `height_nested`,

@@ -692,15 +692,14 @@ partial def lowerFields (C : FieldCtx) (fields : List (Located (ModuleField Loc)
                   -- The lowered run is checked to the end of its body, also in a partial
                   -- reference: its own path is complete, and the end types its values (a
                   -- trailing literal takes the function's result type). A run that is not
-                  -- lowered is checked to the end too. Only a forced run (upstream's Phase
-                  -- B, `os.forced`), whose path may be inconsistent, is retried on failure
-                  -- without the end-of-body check (`tryCatch` on this state monad restores
-                  -- the state before the try). Any other run's failure, a Phase A run's
-                  -- included, is the lowering's error: it fails closed.
+                  -- lowered is checked to the end too, and any failure, a Phase A run's
+                  -- included, is the lowering's error: it fails closed. Only a forced run
+                  -- (upstream's Phase B, `os.forced`), whose path may be inconsistent, may
+                  -- fail its finalization alone (`elabFuncForced`); an error in its body
+                  -- still fails.
                   let b ← withReader (fun _ => e) <|
                     if r != C.run && os.forced r then
-                      tryCatch (elabFuncWith cfgR params s.results body f.loc label)
-                        fun _ => elabFuncPartial cfgR params s.results body f.loc label
+                      elabFuncForced cfgR params s.results body f.loc label
                     else elabFuncWith cfgR params s.results body f.loc label
                   if r == C.run then result := b
                 pure result)
