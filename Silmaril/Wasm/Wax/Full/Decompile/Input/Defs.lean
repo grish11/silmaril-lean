@@ -20,9 +20,11 @@ what the decompiler accepts and how it reports what it rejects, before any conve
 The two rejections are reported separately (`InputError`):
 
 * `undecodable d`: the decoder rejected the bytes with diagnostic `d`. The decoder is sound
-  but not proved complete, so this covers both malformed bytes and well-formed binaries
-  outside the decoder's coverage (for example, sections or opcodes it does not read).
-  It does **not** claim that the bytes are malformed.
+  and complete for the Core 3.0 binary grammar up to its locals limit
+  (`Binary.Core.decode?_eq_none_iff`), so the bytes encode no module with at most
+  `Decode.maxLocals` locals per function: they are malformed, use something outside Core 3.0
+  (for example threads or stack switching), or exceed the locals limit
+  (`ofBytes_undecodable_malformed`).
 * `invalid`: the bytes encode a module, and that module is not valid. This is exact:
   `validate?` is sound and complete (`Validation.validate?_isSome_iff`).
 
