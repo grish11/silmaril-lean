@@ -352,7 +352,8 @@ def readMetadata (field : MetadataField) (table : CodeTable) : Value → Except 
       | none => .error (field.unavailable fn.code definition)
   | .closureTuple _ | .closureCell _ | .closureTupleData _
   | .localModule _ | .int _ | .bool _ | .none | .float64 _ | .text _ | .bytes _ | .exceptionClass _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .flatListData .. | .nestedListData .. | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ | .exceptionInstance _ | .tuple _ | .functionTuple .. | .tupleObject _ | .collectedTuple _ | .listPairTuple _
-  | .tupleIterator _ | .listIterator _ | .tupleIteratorData _ | .listIteratorData _ => .error .nonFunction
+  | .tupleIterator _ | .listIterator _ | .tupleIteratorData _ | .listIteratorData _
+  | .rangeRef .. | .rangeState .. => .error .nonFunction
   | .dictionary _ | .dictionaryData _ | .namespaceDictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _
   | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertIsHelper | .assertIsNotHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockBuiltin _ | .stockStrClass | .stockBoolClass | .stockListClass | .stockDictClass | .stockSetClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => .error .nonFunction
 
@@ -716,6 +717,14 @@ def applyIteratorAction {H : Type} (ops : Preparation H) (heap : H) :
       match item with
       | some value => .ok value.value reached
       | none => .error (.defined (.raisedInstance (.empty .stopIteration))) reached
+  | .ok (.allocateRange cursor) =>
+    let identity : CellId := ⟨(ops.project heap).next⟩
+    .ok (.rangeRef .iterator identity) (ops.allocate heap (.rangeState .iterator cursor))
+  | .ok (.reuseRange identity) => .ok (.rangeRef .iterator identity) heap
+  | .ok (.advanceRange identity item cursor) =>
+    match ops.write heap identity (.rangeState .iterator cursor) with
+    | some reached => .ok (.int item) reached
+    | none => .error .unsupportedPreparedCall heap
 
 /-- The saved receiver is checked against the reached heap. Arity is decided
 after argument evaluation and before any dictionary write. -/
@@ -1174,11 +1183,13 @@ def prepareStockRange {Input : Type} (heap : Heap) (project : Input → Option V
   | arguments =>
     .error (.defined (Class.typeError s!"range expected at most 3 arguments, got {arguments.length}"))
 
-/-- Direct calls expose checked constructor errors. A successful call
-would need a represented range object, so it stays outside this profile. -/
-def invokeStockRange {Input : Type} (heap : Heap) (project : Input → Option Value)
-    (arguments : List Input) : Except Failure Value :=
-  (prepareStockRange heap project arguments).bind fun _ => .error .unsupportedPreparedCall
+/-- Validate the prepared inputs before allocating one immutable range witness. -/
+def invokeStockRangeWith {H Input : Type} (ops : Preparation H) (heap : H) (project : Input → Option Value)
+    (arguments : List Input) : EStateM.Result Failure H Value :=
+  match prepareStockRange (ops.project heap) project arguments with
+  | .error failure => .error failure heap
+  | .ok input => allocateReference ops heap (.rangeRef .value)
+      (.rangeState .value ⟨input.start, input.stop, input.step⟩)
 
 /-- Save the live list callee first. Validate the inner stock constructor
 before attempting list invocation. Only the checked stock list consumer
@@ -1457,7 +1468,7 @@ def invokeImmediate {H : Type} (ops : Preparation H) (heap : H) (arguments : Lis
   | .stockBuiltin .issubclass =>
     withHeap heap (Class.ClassTest.invoke (ops.project heap) .subclassOf arguments)
   | .stockBuiltin .len => withHeap heap (invokeStockLen (ops.project heap) some arguments)
-  | .stockBuiltin .range => withHeap heap (invokeStockRange (ops.project heap) some arguments)
+  | .stockBuiltin .range => invokeStockRangeWith ops heap some arguments
   | .stockBuiltin .super => withHeap heap (Class.invokeStockSuper (ops.project heap) some arguments)
   | .stockBuiltin .exec => invokeStockExec ops heap some arguments
   | .stockBuiltin .cellType => invokeStockEmptyCell ops heap arguments
@@ -2877,6 +2888,10 @@ inductive Rejects (table : CodeTable) (arguments : List Value) (heap : Heap) :
       Rejects table arguments heap (.listIterator identity) (.call (.defined .notCallable))
   | listIteratorData (cursor : ListIteratorCursor) :
       Rejects table arguments heap (.listIteratorData cursor) (.call (.defined .notCallable))
+  | rangeRef (kind : Iterator.RangeKind) (identity : CellId) :
+      Rejects table arguments heap (.rangeRef kind identity) (.call (.defined .notCallable))
+  | rangeState (kind : Iterator.RangeKind) (cursor : Iterator.RangeCursor) :
+      Rejects table arguments heap (.rangeState kind cursor) (.call (.defined .notCallable))
   | dictionaryData (entries : List Core.Module.Dictionary.Entry) :
       Rejects table arguments heap (.dictionaryData entries) (.call (.defined .notCallable))
   | namespaceDictionaryData (entries : List Core.Module.Dictionary.NamespaceEntry) :

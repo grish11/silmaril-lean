@@ -190,7 +190,8 @@ def truth (value : Value) (heap : Heap := .empty) : Bool :=
   | .stockSet identity => (Core.Closure.Value.stockSet identity).truth heap
   | .localModule _ | .exceptionClass _ | .exceptionInstance _ | .helper _ | .builtin _ | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ => true
   | .function closure => (Core.Closure.Value.function closure).truth heap
-  | .boundMethod _ | .tupleIterator _ | .listIterator _ | .boundIteratorNext _ | .boundDictionary .. => true
+  | .boundMethod _ | .tupleIterator _ | .listIterator _ | .boundIteratorNext _ | .boundDictionary ..
+  | .rangeRef .. => true
   | .returnedTuple items => !items.isEmpty
   | .functionTuple .. => true
   | .exceptionTypeTuple classes => !classes.isEmpty
@@ -201,7 +202,7 @@ def truth (value : Value) (heap : Heap := .empty) : Bool :=
   | .closureCell identity => decide (identity.address < heap.next)
   | .closureTupleData _ => false
   | .dictionary object => (Core.Closure.Value.dictionary object).truth heap
-  | .dictionaryViewData .. | .stockSetData _ | .nestedListData .. | .dictionaryData _ | .namespaceDictionaryData _ | .linkedInstanceData .. | .tupleIteratorData _ | .listIteratorData _ => false
+  | .dictionaryViewData .. | .stockSetData _ | .nestedListData .. | .dictionaryData _ | .namespaceDictionaryData _ | .linkedInstanceData .. | .tupleIteratorData _ | .listIteratorData _ | .rangeState .. => false
 
 def assertTruthAs (expected : Bool) (value : Value) (heap : Heap := .empty) : Except Failure Unit :=
   if truth value heap = expected then .ok () else .error (.raised (.assertionError .empty))
@@ -274,7 +275,8 @@ def ordinaryValue? : Value → Option Core.Closure.Value
   | .dictionary object => some (.dictionary object)
   | .dictionaryData entries => some (.dictionaryData entries)
   | .namespaceDictionaryData entries => some (.namespaceDictionaryData entries)
-  | .linkedInstanceData .. | .tupleIteratorData _ | .listIteratorData _ => none
+  | .linkedInstanceData .. | .tupleIteratorData _ | .listIteratorData _ | .rangeState .. => none
+  | .rangeRef kind identity => some (.rangeRef kind identity)
   | .tupleIterator identity => some (.tupleIterator identity)
   | .listIterator identity => some (.listIterator identity)
   | .boundIteratorNext receiver => some (.boundIteratorNext receiver)
@@ -415,6 +417,8 @@ def seededValue : Core.Closure.Value → Value
   | .stockIterator operation => .builtin (.iterator operation)
   | .tupleIterator identity => .tupleIterator identity
   | .listIterator identity => .listIterator identity
+  | .rangeRef kind identity => .rangeRef kind identity
+  | .rangeState kind cursor => .rangeState kind cursor
   | .listIteratorData cursor => .listIteratorData cursor
   | .boundIteratorNext receiver => .boundIteratorNext receiver
   | .boundDictionary method receiver => .boundDictionary method receiver
@@ -797,7 +801,9 @@ def invokeDescriptor (heap : Heap) (callee : Value) (arguments : List Value)
       | none => .error .unsupported
     (⟨result, none⟩, heap)
   | .builtin .range, values =>
-    (⟨observeNativeValue (Core.Closure.Executor.invokeStockRange heap ordinaryValue? values), none⟩, heap)
+    match Core.Closure.Executor.invokeStockRangeWith .ordinary heap ordinaryValue? values with
+    | .ok value reached => (⟨.ok (seededValue value), none⟩, reached)
+    | .error failure reached => (⟨observeNativeValue (.error failure), none⟩, reached)
   | .builtin .super, values =>
     (⟨observeNativeValue (Core.Closure.Class.invokeStockSuper heap ordinaryValue? values), none⟩, heap)
   | .builtin .exec, values =>
@@ -921,6 +927,7 @@ def observeFactory (space : Namespace) (state : Core.Closure.Executor.State) :
   | .finished heap (.ok (.stockIterator _)) | .finished heap (.ok (.tupleIterator _))
   | .finished heap (.ok (.listIterator _)) | .finished heap (.ok (.listIteratorData _))
   | .finished heap (.ok (.tupleIteratorData _)) | .finished heap (.ok (.boundIteratorNext _))
+  | .finished heap (.ok (.rangeRef ..)) | .finished heap (.ok (.rangeState ..))
   | .finished heap (.ok (.boundDictionary ..)) | .finished heap (.ok (.assertRaisesHelper _))
   | .finished heap (.ok .stockStrClass) | .finished heap (.ok .stockBoolClass) | .finished heap (.ok .assertInHelper)
   | .finished heap (.ok .assertNotInHelper)
@@ -2248,7 +2255,8 @@ def tupleBinding (space : Namespace) : Option Core.Module.TupleDispatch.TypeBind
     | .localModule _ | .int _ | .bool _ | .float64 _ | .text _ | .bytes _ | .returnedTuple _ | .functionTuple .. | .listObject _ | .flatList _ | .nestedListData ..
     | .closureTuple _ | .closureCell _ | .closureTupleData _
     | .tupleObject _ | .collectedTuple _ | .listPairTuple _ | .exceptionInstance _ | .dictionary _ | .dictionaryData _ | .namespaceDictionaryData _ | .linkedInstanceData .. | .stockObject _ | .linkedInstance _
-    | .tupleIterator _ | .listIterator _ | .tupleIteratorData _ | .listIteratorData _ | .exceptionTypeTuple _ | .updateSequence _ | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ => .nonCallable
+    | .tupleIterator _ | .listIterator _ | .tupleIteratorData _ | .listIteratorData _ | .exceptionTypeTuple _ | .updateSequence _ | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _
+    | .rangeRef .. | .rangeState .. => .nonCallable
     | .exceptionClass _ | .helper _ | .builtin _ | .function _ | .boundMethod _ | .boundIteratorNext _ | .boundDictionary .. | .stockObjectClass | .stockTypeClass | .linkedClass _ => .outsideProfile
 
 def tupleLookup (space : Namespace) : TupleChain.Lookup :=

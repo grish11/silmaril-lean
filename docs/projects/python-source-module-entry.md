@@ -1484,9 +1484,18 @@ The `list` binding is read before `range`, but constructor errors are
 reported before invoking the saved `list` target. Captured reads use the
 actual frame dictionary without an ambient fallback.
 
-Returning a range object to Python code, using it as an iterable outside
-that explicit `list` consumer, keyword calls and custom `__index__` remain
-outside the checked profile.
+The direct stock constructor returns an immutable heap-backed range value
+only after validation succeeds. Stock `iter` on the range creates a new
+iterator cell with its own arithmetic position; `iter` on the reached
+iterator returns the same handle. Stock `next` and a saved stock `__next__`
+wrapper read and update that one cell. A successful read advances it once;
+exhaustion leaves the reached position unchanged. A bare range value is
+not an iterator. The direct constructor and iterator do not allocate an
+element collection, even for bounds wider than machine integers.
+
+General `for` and nested argument transport for lazy range values, list
+construction from a stored range, range/iterator class observations, keyword
+calls and custom `__index__` remain outside this checked profile.
 
 ## Explicit stock super argument errors
 

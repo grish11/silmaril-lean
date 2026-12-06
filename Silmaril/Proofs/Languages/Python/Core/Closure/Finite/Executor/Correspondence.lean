@@ -28,7 +28,7 @@ open Silmaril.Languages.Python.Core.Closure.Executor
     prepareExecNamespace executeStockExecText runExecStatements prepareExecStatement checkExecSource ExecNamespace
     allocateReference createClosureWith applyDictionaryDisplay prepareDictionaryView invokeDictionaryView applyStockSet prepareStockSet invokeStockSet
     allocateFlatList applyFlatList invokeStockList invokeStockDict clearBoundDictionary prepareBoundDictionaryClear updateBoundDictionary prepareBoundDictionaryUpdate updateDictionaryPairs prepareDictionaryPair invokeBoundDictionary settleNativeExpectation
-    expectNativeException StockTypeCall ExplicitTypeNew checkFlatListReceiver prepareFlatListCall commitFlatListCall
+    expectNativeException invokeStockRangeWith prepareStockRange StockTypeCall ExplicitTypeNew checkFlatListReceiver prepareFlatListCall commitFlatListCall
     readListSliceOperand evalListSliceChain
     allocateTrackedTuple evalAugmentWith evalTrackedTupleWith prepareAugment AugmentResult
     allocateListMembers applyListDisplay evalNestedListDisplayWith evalListDisplayItemWith prepareListMember)
@@ -229,6 +229,14 @@ private theorem applyIteratorAction_project (heap : HeapTable) (action : Except 
       simp only [applyIteratorAction, preparation, Preparation.ordinary]
       rw [← HeapTable.write_project]
       cases heap.write identity (.listIteratorData cursor) <;> cases item <;> rfl
+    | reuseRange => rfl
+    | allocateRange cursor =>
+      exact congrArg (EStateM.Result.ok (ε := Failure) (Value.rangeRef .iterator ⟨heap.next⟩))
+        (allocate_project heap (.rangeState .iterator cursor))
+    | advanceRange identity item cursor =>
+      simp only [applyIteratorAction, preparation, Preparation.ordinary]
+      rw [← HeapTable.write_project]
+      cases heap.write identity (.rangeState .iterator cursor) <;> rfl
 
 private theorem clearBoundDictionary_project (heap : HeapTable) (object : Core.Module.Dictionary.Object) (arity : Nat) :
     Try.mapReached HeapTable.project (clearBoundDictionary preparation heap object arity) =
@@ -546,6 +554,13 @@ private theorem invokeImmediate_project (heap : HeapTable) (arguments : List Val
           (HeapTable.reserve_project heap 1)
       | cons => rfl
     | exec => exact invokeStockExecWith_project heap none arguments
+    | range =>
+      have finiteHeap : preparation.project heap = heap.project := rfl
+      have ordinaryHeap : Preparation.ordinary.project heap.project = heap.project := rfl
+      simp only [invokeImmediate, invokeStockRangeWith, finiteHeap, ordinaryHeap]
+      cases prepareStockRange heap.project some arguments with
+      | error => rfl
+      | ok _ => exact allocateReference_project heap _ _
     | _ => exact withHeap_project heap _
   | stockIterator | boundIteratorNext => exact applyIteratorAction_project heap _
   | stockList => exact applyFlatList_project heap _
