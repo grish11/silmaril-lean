@@ -15,6 +15,7 @@ import Silmaril.Proofs.Wasm.Wax.Full.Conditions.ComposeStmts
 import Silmaril.Proofs.Wasm.Wax.Full.Conditions.ComposeAttrs
 import Silmaril.Proofs.Wasm.Wax.Full.Conditions.PlanKey
 import Silmaril.Proofs.Wasm.Wax.Full.Conditions.Profiles
+import Silmaril.Proofs.Wasm.Wax.Full.Conditions.Idem
 
 public section
 
@@ -561,5 +562,37 @@ theorem exAttrModule_not_stmtGuards : ¬ StmtGuards exVars exAttrModule :=
 /-- An inhabited instance through the inclusion. -/
 theorem exStmtModule_attrGuards : AttrGuards exVars exStmtModule :=
   Proofs.Wasm.Wax.Full.Conditions.Profiles.exStmtModule_attrGuards
+
+/-! # Specialization under the same bindings is idempotent
+
+Under bindings `e` whose present bindings agree with the scanned kinds (every binding of a
+scanned variable has that variable's kind; variables may be unbound), the evaluator
+answers a well-formed condition without diagnostic, and when the answer is `.residual c'`,
+evaluating `c'` under the same `e` answers `.residual c'` (`evalCond_idem`). So
+`specialize e` of a `FieldGuards` module succeeds and specializing its result again under
+`e` gives it back, at exact `Module Loc` equality (`specialize_idem_fields`). An empty `e`
+is the identity (`specialize []` does not walk). This is not the composition law: `e`
+repeated is not disjoint from itself.
+
+The premises are sufficient, not shown necessary. On a finite set of probes,
+`Conditions.Defines.Tests` observes idempotence where a binding of the wrong kind is
+short-circuited, or a residual is not well-formed; those probes found no counterexample
+where the first pass succeeds, which is not a proof for all such inputs. Statement guards
+and guarded attributes are not covered here. -/
+
+/-- **Residual guards are fixed points** under the same well-kinded bindings. -/
+theorem evalCond_idem {vs : Vars} {e : List (String × CondValue)}
+    (hk : ∀ x i v, vs.lookup x = some i → lookupDefine e x = some v → kindOf v = i.kind)
+    {c : Cond} (hc : WellFormed vs c) :
+    ∃ r, evalCond e c = .ok r ∧ ∀ c', r = .residual c' → evalCond e c' = .ok (.residual c') :=
+  Proofs.Wasm.Wax.Full.Conditions.Idem.evalCond_idem hk hc
+
+/-- **Idempotence** of `specialize e` on field-level guards: it succeeds, and specializing
+its result again under the same `e` gives it back. -/
+theorem specialize_idem_fields {vs : Vars} {e : List (String × CondValue)}
+    (hk : ∀ x i v, vs.lookup x = some i → lookupDefine e x = some v → kindOf v = i.kind)
+    {m : Module Loc} (h : FieldGuards vs m) :
+    ∃ m₁, specialize e m = .ok m₁ ∧ specialize e m₁ = .ok m₁ :=
+  Proofs.Wasm.Wax.Full.Conditions.Idem.specialize_idem_fields hk h
 
 end Silmaril.Wasm.Wax.Full.Conditions
