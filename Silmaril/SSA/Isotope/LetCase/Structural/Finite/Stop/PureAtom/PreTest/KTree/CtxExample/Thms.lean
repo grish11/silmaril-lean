@@ -65,7 +65,7 @@ theorem t_t2 (l m : Lv) : Ref Γ2 (t l m) (t2 l m) N ∧ Ref Γ2 (t2 l m) (t l m
 theorem t_t2_valid (l m : Lv) :
     OrderedLocallySmallValidity TEff.pure (Ordered.embedTheory T)
       (Morphism.CaseIter.derivation (dt l m)) (Morphism.CaseIter.derivation (dt2 l m)) :=
-  (PreTest.kctx_iff_valid (dt l m) (dt2 l m) (t_frag l m) (t2_frag l m)).mp (t_t2 l m).1
+  (PreTest.kctx_iff_valid (dt l m) (dt2 l m)).mp (t_t2 l m).1
 
 theorem t_tW_not (l m l' m' : Lv) : ¬ Ref Γ2 (t l m) (tW l' m') N := t_tW_not_proof l m l' m'
 

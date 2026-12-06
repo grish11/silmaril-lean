@@ -4,62 +4,64 @@ public import Silmaril.SSA.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreTe
 public import Silmaril.SSA.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreTest.KTree.Thms
 import Silmaril.Proofs.SSA.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreTest.KTreeNorm
 
-/-! # Normalizing mixed syntax into keyed trees: symbolic generator test keys
+/-! # The keyed normalizer: every typed term, symbolic generator test keys
 
 `ktree_iff_valid` compares given `KTree`s. Here the trees, and their symbolic
-generator test keys, are **computed** from typed terms of the syntactic
-fragment `FragK` by `KTree.knorm`, and the comparison is stated about the
-original terms.
+generator test keys, are **computed** from **every** typed term of the
+signature (generators, tests, requests, `abort`) by `KTree.knorm`, and the
+comparison is stated about the original terms. There is no syntactic
+side condition: free names cannot occur (`Tm Empty`), and every other
+constructor is normalized.
 
-**Recognized syntax** (`isCompK`): variables and unit; generator
-applications `g(M)`, tests `test(M)`, requests `r_p(M)`, pairs `(M, N)` and
-injections whose operands or components are themselves recognized
-computations, **effectful ones included** (`test(g(s(a)))`, `r_p(g(s(a)))`,
-`(s(a), s'(a))`); and `let`, `let₂` and `case` built from recognized
-computations. So a request's result may feed a generator, a test or another
-request directly, without being let-bound first; a generator result may also be
-let-bound, read from a reply, and passed to a request. The fragment `FragK` is
-as `Frag` with these computations: every other subterm is test-free and
-becomes a leaf; every test-free term is in it (`fragK_of_tfree`).
+**Sequencing** (`normKK`, continuation-passing, left to right, each effect
+once): an operation's operand is normalized before the operation, a pair's left
+component before its right one, an injection's payload before the injection;
+`let`, `let₂` and `case` continue through the bound term or scrutinee. The
+continuation receives the symbolic value (`Free`) of the result: a generator
+application's tuple of leaf projections, a test's branch, a request's reply
+shape over fresh atoms. So a request's result may feed a generator, a test or
+another request directly, and a test is keyed by the symbolic atom of its
+operand (`g(x)` for an earlier reply `x`, `g(y)` for a reply component).
 
-**Effects are neither duplicated nor reordered.** `normKK` normalizes an
-operand before its operation, and a pair's left component before its right
-one, each exactly once, in continuation-passing style; the continuation
-receives the symbolic value (`Free`) of the result.
+**Abort.** `abort a` (for `a` of the empty type) runs `a` and never returns
+(the denotation binds `a`'s value into the empty eliminator). It is **not**
+bottom: `a`'s effects stay observable. Its normal form is `a`'s, with the
+continuation dropped: a computation of the empty type ends in a request whose
+reply type is empty (built body `abort x`, no continuation), or in branches
+that all do; there is no `Free` value of the empty type to continue with. So
+work sequenced after an `abort` disappears from the normal form (derivably, by
+the empty sequencing `abort a = let x = a in abort x` of `AbortEquiv`), while
+requests before it remain.
 
 **Results.**
-- `KTree.knorm_equiv`: for **every** derivation and assignment of symbolic
+- `KTree.knorm_equiv`: for every derivation and assignment of symbolic
   values, the substituted term is derivably equal (`AbortEquiv` at
-  `TEff.pure`) to the term of its keyed normal form. The proof is syntactic,
-  as `BTree.norm_equiv`, plus: an operation's operand is sequenced first by
-  `bindOp`; a pair's components by pair eta and pair beta
-  (`(a, b) = let x = a in let y = b in (x, y)`); an injection's payload by case
-  eta and case beta (`inl a = let x = a in inl x`); a generator application is
-  the tuple of its leaf projections (`PreProd` decoding roundtrip); a test is the
-  test node keyed by the symbolic atom of its operand, and a request the request
-  node on the symbolic operand (shape extensionality against the built body).
-  It does not use runs;
-- `KTree.knorm_tleaves`: on the fragment, the normal form has test-free
-  leaves (a syntax criterion, no supplied tree); `KTree.knorm_spec` combines
-  both at an atomic context under the identity assignment;
-- **`kfrag_iff`** / **`kfrag_iff_valid`**: at an atomic context, refinement of
-  two fragment terms is exactly inclusion of their runs in every test model at
-  the canonical codes, and exactly ordered strong Elgot validity of the
-  **original** typed terms;
-- `kfrag_iff_norm` / `kfrag_iff_norm_valid`: refinement is refinement of the
+  `TEff.pure`) to the term of its keyed normal form. The proof is syntactic:
+  an operation's operand is sequenced by `bindOp`; a pair's components by pair
+  eta and pair beta (`(a, b) = let x = a in let y = b in (x, y)`); an
+  injection's payload by case eta and case beta (`inl a = let x = a in inl x`);
+  `abort` by empty sequencing; a generator application is the tuple of its
+  leaf projections (`PreProd` decoding roundtrip); a test is the test node
+  keyed by the symbolic atom of its operand, and a request the request node on
+  the symbolic operand (shape extensionality against the built body); let
+  associativity and the commuting conversions at `let`, `let₂`, `case`. It does
+  not use runs;
+- `KTree.knorm_tleaves`: **every** leaf of the normal form is a symbolic value,
+  so test-free (no fragment hypothesis); `KTree.knorm_spec` combines both at
+  an atomic context under the identity assignment;
+- **`kterm_iff`** / **`kterm_iff_valid`**: at an atomic context, refinement of
+  **any two typed terms** is exactly inclusion of their runs in every test
+  model at the canonical codes, and exactly ordered strong Elgot validity of
+  the original typed terms;
+- `kterm_iff_norm` / `kterm_iff_norm_valid`: refinement is refinement of the
   computed normal forms (under the identity assignment `FAssign.ofAtomic`, the
   normal forms of concrete terms compute), and, by `ktree_iff_valid`, validity
   of the computed trees.
 
-**Not covered** (outside `FragK` unless the subterm is test-free):
-- equations between generators (distinct symbolic keys stay distinct; a
-  generator application is never identified with a slot or another
-  application);
-- operands or components that are opaque computations (for instance a
-  `let`, `case` or `abort` inside an argument: these are leaves unless the whole
-  bound term is recognized), and free names;
-- input contexts other than atomic ones here; `KTree.Ctx` extends these
-  results to every finite input context, with generated plans.
+**Assumptions.** There are no equations between generators (distinct symbolic
+keys stay distinct; a generator application is never identified with a slot
+or another application). Input contexts are atomic here; `KTree.Ctx` extends
+the results to every finite input context, with generated plans.
 -/
 
 public section
@@ -83,23 +85,19 @@ theorem KTree.knorm_equiv {n : Nat} {Γ : BoundCtx (Ty α) n} {t : Tm Empty Σ' 
     AbortEquiv TEff.pure Γ₀ Δ (t.bsubst (FAssign.terms σ)) (KTree.knorm d σ).term A :=
   PreTestProofs.knorm_equiv d σ
 
-/-- **On the fragment, the keyed normal form has test-free leaves.** -/
+/-- **Every leaf of the keyed normal form is test-free.** -/
 theorem KTree.knorm_tleaves {n : Nat} {Γ : BoundCtx (Ty α) n} {t : Tm Empty Σ' n} {A : Ty α}
-    (d : Derivation Σ' Γ₀ Γ t A) (hF : FragK t) {m : Nat} {Δ : BoundCtx (Ty α) m}
-    (σ : FAssign Σ' Γ Δ) : (KTree.knorm d σ).TLeaves :=
-  PreTestProofs.knorm_tleaves d hF σ
+    (d : Derivation Σ' Γ₀ Γ t A) {m : Nat} {Δ : BoundCtx (Ty α) m} (σ : FAssign Σ' Γ Δ) :
+    (KTree.knorm d σ).TLeaves :=
+  PreTestProofs.knorm_tleaves d σ
 
-/-- Test-free terms are in the fragment. -/
-theorem fragK_of_tfree {n : Nat} {t : Tm Empty Σ' n} (h : TFree t) : FragK t :=
-  PreTestProofs.fragK_of_tfree t h
-
-/-- **At an atomic context, the keyed normal form of a fragment term** (under
-the identity assignment) has test-free leaves and is derivably the term. -/
+/-- **At an atomic context, the keyed normal form of a term** (under the
+identity assignment) has test-free leaves and is derivably the term. -/
 theorem KTree.knorm_spec {n : Nat} {Γ : BoundCtx (Ty α) n} {t : Tm Empty Σ' n} {A : Ty α}
-    (hΓ : Atomic Γ) (d : Derivation Σ' Γ₀ Γ t A) (hF : FragK t) :
+    (hΓ : Atomic Γ) (d : Derivation Σ' Γ₀ Γ t A) :
     (KTree.knorm d (FAssign.ofAtomic hΓ)).TLeaves ∧
       AbortEquiv TEff.pure Γ₀ Γ t (KTree.knorm d (FAssign.ofAtomic hΓ)).term A :=
-  PreTestProofs.knorm_spec hΓ d hF
+  PreTestProofs.knorm_spec hΓ d
 
 variable [∀ k, Preorder (P k)]
 
@@ -109,44 +107,41 @@ local notation "V" => OrderedLocallySmallValidity TEff.pure
   (Ordered.embedTheory (tTheory (G := G) (gsrc := gsrc) (gtrg := gtrg) (K := K) (P := P)
     (src := src) (trg := trg) (a₀ := a₀)))
 
-/-- **Fragment terms are compared through their keyed normal forms.** -/
-theorem kfrag_iff_norm {n : Nat} {Γ : BoundCtx (Ty α) n} {t u : Tm Empty Σ' n} {A : Ty α}
+/-- **Terms are compared through their keyed normal forms.** -/
+theorem kterm_iff_norm {n : Nat} {Γ : BoundCtx (Ty α) n} {t u : Tm Empty Σ' n} {A : Ty α}
     (hΓ : Atomic Γ) (d : Derivation Σ' Γ₀ Γ t A) (e : Derivation Σ' Γ₀ Γ u A) :
     Refinement TEff.pure Γ₀ Q Γ t u A ↔
       Refinement TEff.pure Γ₀ Q Γ (KTree.knorm d (FAssign.ofAtomic hΓ)).term
         (KTree.knorm e (FAssign.ofAtomic hΓ)).term A :=
-  PreTestProofs.kfrag_iff_norm hΓ d e
+  PreTestProofs.kterm_iff_norm hΓ d e
 
-/-- **Fragment terms, by ordered strong Elgot validity of their computed keyed
-trees** (`ktree_iff_valid` at the normal forms). -/
-theorem kfrag_iff_norm_valid {n : Nat} {Γ : BoundCtx (Ty α) n} {t u : Tm Empty Σ' n} {A : Ty α}
-    (hΓ : Atomic Γ) (d : Derivation Σ' Γ₀ Γ t A) (e : Derivation Σ' Γ₀ Γ u A) (hd : FragK t)
-    (he : FragK u) :
+/-- **Terms, by ordered strong Elgot validity of their computed keyed trees**
+(`ktree_iff_valid` at the normal forms). -/
+theorem kterm_iff_norm_valid {n : Nat} {Γ : BoundCtx (Ty α) n} {t u : Tm Empty Σ' n} {A : Ty α}
+    (hΓ : Atomic Γ) (d : Derivation Σ' Γ₀ Γ t A) (e : Derivation Σ' Γ₀ Γ u A) :
     Refinement TEff.pure Γ₀ Q Γ t u A ↔
       V (Morphism.CaseIter.derivation (KTree.knorm d (FAssign.ofAtomic hΓ)).termDer)
         (Morphism.CaseIter.derivation (KTree.knorm e (FAssign.ofAtomic hΓ)).termDer) :=
-  (kfrag_iff_norm hΓ d e).trans
-    (ktree_iff_valid hΓ _ _ (KTree.knorm_tleaves d hd _) (KTree.knorm_tleaves e he _))
+  (kterm_iff_norm hΓ d e).trans
+    (ktree_iff_valid hΓ _ _ (KTree.knorm_tleaves d _) (KTree.knorm_tleaves e _))
 
-/-- **Keyed fragment terms at an atomic context, by runs at the canonical
+/-- **Any two typed terms at an atomic context, by runs at the canonical
 codes.** -/
-theorem kfrag_iff {n : Nat} {Γ : BoundCtx (Ty α) n} {t u : Tm Empty Σ' n} {A : Ty α}
-    (hΓ : Atomic Γ) (d : Derivation Σ' Γ₀ Γ t A) (e : Derivation Σ' Γ₀ Γ u A) (hd : FragK t)
-    (he : FragK u) :
+theorem kterm_iff {n : Nat} {Γ : BoundCtx (Ty α) n} {t u : Tm Empty Σ' n} {A : Ty α}
+    (hΓ : Atomic Γ) (d : Derivation Σ' Γ₀ Γ t A) (e : Derivation Σ' Γ₀ Γ u A) :
     Refinement TEff.pure Γ₀ Q Γ t u A ↔
       ∀ δ : Code Σ' → Bool, Tagged.outcomes (trun δ d (codeEnv hΓ)) ⊆
         Tagged.outcomes (trun δ e (codeEnv hΓ)) :=
-  ⟨fun h δ => trun_le_of_refinement δ d e h _, PreTestProofs.kfrag_refine hΓ d e hd he⟩
+  ⟨fun h δ => trun_le_of_refinement δ d e h _, PreTestProofs.kterm_refine hΓ d e⟩
 
-/-- **Ordered strong Elgot conservativity for keyed fragment terms**, of the
-original typed terms. -/
-theorem kfrag_iff_valid {n : Nat} {Γ : BoundCtx (Ty α) n} {t u : Tm Empty Σ' n} {A : Ty α}
-    (hΓ : Atomic Γ) (d : Derivation Σ' Γ₀ Γ t A) (e : Derivation Σ' Γ₀ Γ u A) (hd : FragK t)
-    (he : FragK u) :
+/-- **Ordered strong Elgot conservativity for any two typed terms** at an
+atomic context. -/
+theorem kterm_iff_valid {n : Nat} {Γ : BoundCtx (Ty α) n} {t u : Tm Empty Σ' n} {A : Ty α}
+    (hΓ : Atomic Γ) (d : Derivation Σ' Γ₀ Γ t A) (e : Derivation Σ' Γ₀ Γ u A) :
     Refinement TEff.pure Γ₀ Q Γ t u A ↔
       V (Morphism.CaseIter.derivation d) (Morphism.CaseIter.derivation e) :=
   ⟨fun h => Ordered.valid_of_refinement TEff.pure h d e,
-    fun hv => PreTestProofs.kfrag_refine hΓ d e hd he
+    fun hv => PreTestProofs.kterm_refine hΓ d e
       (fun δ => PreTestProofs.trun_le_of_valid δ d e hv _)⟩
 
 end Silmaril.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreTest

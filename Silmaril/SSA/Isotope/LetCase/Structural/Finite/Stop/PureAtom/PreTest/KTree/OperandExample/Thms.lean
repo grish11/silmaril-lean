@@ -60,8 +60,7 @@ theorem t_u (l m : Lv) : Ref (t l m) (u l m) N ∧ Ref (u l m) (t l m) N := t_u_
 theorem t_u_valid (l m : Lv) :
     OrderedLocallySmallValidity TEff.pure (Ordered.embedTheory T)
       (Morphism.CaseIter.derivation (dt l m)) (Morphism.CaseIter.derivation (du l m)) :=
-  (PreTest.kfrag_iff_valid PreTestBTreeNormExample.Δa_atom (dt l m) (du l m) (t_frag l m)
-    (u_frag l m)).mp (t_u l m).1
+  (PreTest.kterm_iff_valid PreTestBTreeNormExample.Δa_atom (dt l m) (du l m)).mp (t_u l m).1
 
 theorem t_tE_not (l m l' m' : Lv) : ¬ Ref (t l m) (tE l' m') N := t_tE_not_proof l m l' m'
 

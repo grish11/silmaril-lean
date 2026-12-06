@@ -18,9 +18,9 @@ The hand-written term `t l m` binds `z = g(a)`, tests `z` before the request
   is `tSwap l m` (the key `g(a)` over the reply's slots);
 - `t_normal`: the computed tree has test-free leaves and is derivably `t`;
 - **`t_iff`**: refinement between two instances holds exactly when the labels
-  are ordered (through `kfrag_iff_norm` and `one_iff`);
+  are ordered (through `kterm_iff_norm` and `one_iff`);
 - **`t_tA_not`**: **changing the second test to `g(a)` is rejected**
-  (through `kfrag_iff_norm` and `one_swap_not`: at the canonical fresh reply,
+  (through `kterm_iff_norm` and `one_swap_not`: at the canonical fresh reply,
   `g(y)` and `g(a)` have different codes).
 -/
 

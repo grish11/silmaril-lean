@@ -36,8 +36,8 @@ newest position and back by typed renamings; a leaf compares its witnesses by
 Restrictions: the plan and its witnesses are **assumed**: nothing here
 normalizes arbitrary mixed syntax into trees or constructs plans (for terms of
 the syntactic fragment `Frag`, `BTree.Norm` computes the witnesses of one
-composite slot after an atomic prefix; for the keyed fragment `FragK`,
-`KTree.Ctx` generates keyed plans for every context). Witnesses
+composite slot after an atomic prefix; for the keyed normalizer, which is
+total, `KTree.Ctx` generates keyed plans for every context and term). Witnesses
 satisfy the restrictions of `btree_iff` (given syntax, test-free leaves).
 -/
 
