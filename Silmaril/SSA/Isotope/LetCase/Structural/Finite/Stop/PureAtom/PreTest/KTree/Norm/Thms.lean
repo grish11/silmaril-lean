@@ -51,8 +51,8 @@ other subterm is test-free and becomes a leaf; every test-free term is in it
   application);
 - operands built from effectful results other than bound slots (requests or
   tests inside arguments), `abort` and free names inside bound computations;
-- input contexts other than atomic ones (general context plans, `CPlan`, take
-  witnesses).
+- input contexts other than atomic ones here; `KTree.Ctx` extends these
+  results to every finite input context, with generated plans.
 -/
 
 public section
