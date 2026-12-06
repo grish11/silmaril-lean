@@ -190,6 +190,7 @@ def truth (value : Value) (heap : Heap := .empty) : Bool :=
   | .stockSet identity => (Core.Closure.Value.stockSet identity).truth heap
   | .localModule _ | .exceptionClass _ | .exceptionInstance _ | .helper _ | .builtin _ | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ => true
   | .function closure => (Core.Closure.Value.function closure).truth heap
+  | .generatorFunction _ => true
   | .boundMethod _ | .tupleIterator _ | .listIterator _ | .boundIteratorNext _ | .boundDictionary ..
   | .rangeRef .. | .liveIterator _ => true
   | .returnedTuple items => !items.isEmpty
@@ -264,6 +265,7 @@ def ordinaryValue? : Value → Option Core.Closure.Value
   | .bytes contents => some (.bytes contents)
   | .none => some .none
   | .function closure => some (.function closure)
+  | .generatorFunction definition => some (.generatorFunction definition)
   | .returnedTuple items => some (.tuple items)
   | .functionTuple first rest => some (.functionTuple first rest)
   | .tupleObject object => some (.tupleObject object)
@@ -383,6 +385,7 @@ def seededValue : Core.Closure.Value → Value
   | .exceptionInstance value => .exceptionInstance value
   | .none => .none
   | .function closure => .function closure
+  | .generatorFunction definition => .generatorFunction definition
   | .tuple items => .returnedTuple items
   | .functionTuple first rest => .functionTuple first rest
   | .tupleObject object => .tupleObject object
@@ -686,12 +689,18 @@ def invokeCallback (space : Namespace) (context : CallContext)
   let invocation := callbackInvocation space context.heap closure
   observeCallback space expectation (invocation.runPrefix context.table context.fuel).2.state
 
+def functionGeneratorHandle (heap : Heap) : Value → Bool
+  | .liveIterator id => match Core.Closure.Iterator.liveCursor? heap id with
+    | some (.functionGenerator _) | some .closedGenerator | some .blockedGenerator => true
+    | _ => false
+  | _ => false
+
 def invokeIterator (heap : Heap) (native : Core.Closure.NativeCallable)
-    (arguments : List Value) : CallObservation × Heap :=
+    (arguments : List Value) (globals : Core.Closure.Executor.GlobalLookup := fun _ => none) : CallObservation × Heap :=
   match arguments.mapM ordinaryValue? with
   | none => (⟨.error .unsupported, none⟩, heap)
   | some values =>
-    match Core.Closure.Executor.invokeImmediate .ordinary heap values native with
+    match Core.Closure.Executor.invokeImmediate .ordinary heap values native globals with
     | .ok value reached => (⟨.ok (seededValue value), none⟩, reached)
     | .error (.defined error) reached => (⟨.error (.raised (.runtime error)), none⟩, reached)
     | .error _ reached => (⟨.error .unsupported, none⟩, reached)
@@ -731,10 +740,20 @@ def observeNativeExpectation {α : Type} (classes : List Core.Closure.ExceptionC
 /-- A stock text conversion materializes one tuple element per stored
 Python code point. Scalar helper dispatch keeps its existing receipts. -/
 def invokeDescriptor (heap : Heap) (callee : Value) (arguments : List Value)
-    (frameBuiltins : Option Core.Module.Dictionary.Object := none) : CallObservation × Heap :=
+    (frameBuiltins : Option Core.Module.Dictionary.Object := none)
+    (globals : Core.Closure.Executor.GlobalLookup := fun _ => none) : CallObservation × Heap :=
   match callee, arguments with
-  | .builtin (.iterator operation), values => invokeIterator heap (.stockIterator operation) values
-  | .boundIteratorNext receiver, values => invokeIterator heap (.boundIteratorNext receiver) values
+  | .generatorFunction definition, values => invokeIterator heap (.generatorFunction definition) values globals
+  | .builtin (.iterator operation), values => invokeIterator heap (.stockIterator operation) values globals
+  | .boundIteratorNext receiver, values => invokeIterator heap (.boundIteratorNext receiver) values globals
+  | .helper (.assertRaises onReturn), [expected, .builtin (.iterator .next), iterator] =>
+    if functionGeneratorHandle heap iterator then
+      match (ordinaryValue? expected).bind Core.Closure.Value.exceptionTargets? with
+      | none => (⟨.error .unsupported, none⟩, heap)
+      | some classes =>
+        let (observed, reached) := invokeIterator heap (.stockIterator .next) [iterator] globals
+        (observeNativeExpectation classes onReturn observed.result, reached)
+    else (Core.Module.SeededCall.invokeObserved callee arguments, heap)
   | .boundDictionary method receiver, values =>
     let (result, reached) := observeBoundDictionary heap method receiver values
     (⟨result, none⟩, reached)
@@ -836,13 +855,40 @@ def invokeDescriptor (heap : Heap) (callee : Value) (arguments : List Value)
     | _, _ => (Core.Module.SeededCall.invokeObserved callee arguments, heap)
   | _, _ => (Core.Module.SeededCall.invokeObserved callee arguments, heap)
 
+/-- No ambient fallback: resolve a module binding first, then read the
+live captured dictionary. Missing keys and unprojectable values differ. -/
+def capturedNativeRead (space : Namespace) (heap : Heap) (object : Core.Module.Dictionary.Object)
+    (name : String) : Except ModuleFailure Value := do
+  if let some value := Core.Module.SeededCall.lookupBinding space.moduleGlobals name then return value
+  let some entries := heap.namespaceDictionaryEntries? object | throw .unsupported
+  let some entry := Core.Module.Dictionary.namespaceLookup entries (Core.Closure.Class.attributeKey name)
+    | throw (.raised (.runtime (.nameError name)))
+  match entry with
+  | .atom _ | .dictionary _ | .emptyTuple =>
+    let .ok value := heap.readNamespaceValue entry | throw .unsupported
+    return seededValue value
+  | .buildClass | .linkedClass _ => throw .unsupported
+
+/-- A non-projectable but present binding must refuse a stock-only body
+request; only absence delivers a `NameError`. -/
+def generatorGlobals (space : Namespace) (context : CallContext) : Core.Closure.Executor.GlobalLookup :=
+  match context.frameBuiltins with
+  | none => (callbackSession space context.heap).globals
+  | some object => fun key =>
+    match capturedNativeRead space context.heap object key with
+    | .ok bound => (ordinaryValue? bound).orElse (fun _ => some .none)
+    | .error .unsupported => some .none
+    | .error _ => none
+
 def invokeCall (space : Namespace) (context : CallContext) (callee : Value) (arguments : List Value) :
     Except ModuleFailure CallObservation × Heap :=
   match Core.Module.SeededCall.Request.decode callee arguments with
   | .expect expectation (.function closure) [] _ =>
     if context.acceptsPublishedCall closure then invokeCallback space context expectation closure
     else (.ok ⟨.error .unsupported, none⟩, context.heap)
-  | _ => let (result, heap) := invokeDescriptor context.heap callee arguments context.frameBuiltins; (.ok result, heap)
+  | _ => let (result, heap) := invokeDescriptor context.heap callee arguments context.frameBuiltins
+          (generatorGlobals space context)
+         (.ok result, heap)
 
 /-- Only a finished invocation issues a receipt. Faults and live prefixes
 carry the exact heap reached by ordinary execution. -/
@@ -910,7 +956,7 @@ def observeFactory (space : Namespace) (state : Core.Closure.Executor.State) :
   | .finished heap (.ok (.int _)) | .finished heap (.ok (.bool _)) | .finished heap (.ok .none)
   | .finished heap (.ok (.float64 _)) | .finished heap (.ok (.exceptionClass _))
   | .finished heap (.ok (.exceptionInstance _)) | .finished heap (.ok (.exceptionTypeTuple _)) | .finished heap (.ok (.updateSequence _))
-  | .finished heap (.ok (.functionTuple ..))
+  | .finished heap (.ok (.functionTuple ..)) | .finished heap (.ok (.generatorFunction _))
   | .finished heap (.ok (.closureTuple _)) | .finished heap (.ok (.closureCell _))
   | .finished heap (.ok (.closureTupleData _)) | .finished heap (.ok (.listPairTuple _))
   | .finished heap (.ok (.localModule _)) | .finished heap (.ok (.bytes _))
@@ -1206,7 +1252,9 @@ def invokeArgumentIn (space : Namespace) (context : CallContext) (allowEscaped :
   | .linkedClass definition, _ => invokeOrdinaryValue space context (.linkedClass definition) values
   | .linkedInstance instanceValue, _ => invokeLinkedInstance space context instanceValue values
   | .boundMethod method, _ => invokeOrdinaryValue space context (.boundMethod method) values
-  | _, _ => let (result, heap) := invokeDescriptor context.heap callee values context.frameBuiltins; (.ok result, heap)
+  | _, _ => let (result, heap) := invokeDescriptor context.heap callee values context.frameBuiltins
+             (if context.frameBuiltins.isNone then (callbackSession space context.heap).globals else fun _ => none)
+            (.ok result, heap)
 
 def resolveAttribute (space : Namespace) (heap : Heap) (read : Attribute) :
     Except ModuleFailure Value × Heap :=
@@ -1311,20 +1359,6 @@ def readIndexIn (space : Namespace) (heap : Heap) (receiver : Core.Closure.Value
   | .ok value => return seededValue value
   | .error (.defined error) => throw (callbackError space error)
   | .error _ => throw .unsupported
-
-/-- No ambient fallback: resolve a module binding first, then read the
-live captured dictionary. Missing keys and unprojectable values differ. -/
-def capturedNativeRead (space : Namespace) (heap : Heap) (object : Core.Module.Dictionary.Object)
-    (name : String) : Except ModuleFailure Value := do
-  if let some value := Core.Module.SeededCall.lookupBinding space.moduleGlobals name then return value
-  let some entries := heap.namespaceDictionaryEntries? object | throw .unsupported
-  let some entry := Core.Module.Dictionary.namespaceLookup entries (Core.Closure.Class.attributeKey name)
-    | throw (.raised (.runtime (.nameError name)))
-  match entry with
-  | .atom _ | .dictionary _ | .emptyTuple =>
-    let .ok value := heap.readNamespaceValue entry | throw .unsupported
-    return seededValue value
-  | .buildClass | .linkedClass _ => throw .unsupported
 
 def readIndexedReceiver (space : Namespace) (context : CallContext) (name : String) :
     Except ModuleFailure Value :=
@@ -1463,6 +1497,31 @@ def observeListIntIndex (space : Namespace) (context : CallContext) (name : Stri
   | .error (.defined error) => throw (.ofCall (callbackError space error))
   | .error _ => throw .unsupported
 
+def bindsFunctionGenerator (space : Namespace) (context : CallContext) (name : String) : Bool :=
+  let reached := applyGlobalWrites space context.heap
+  match Core.Module.SeededCall.lookupBinding reached.moduleGlobals name with
+  | some value => functionGeneratorHandle context.heap value
+  | none => false
+
+def generatorArgument (space : Namespace) (context : CallContext) : Argument → Bool
+  | .call _ [.readGlobal name] => bindsFunctionGenerator space context name
+  | _ => false
+
+/-- The saved callee is read before the actual. Only a checked native call
+resumes the frame; the live captured lookup is never replaced by ambient
+helpers or builtins. -/
+def observeGeneratorArgument (space : Namespace) (context : CallContext) (name input : String) :
+    Except ModuleFailure Value × List CallEvent × Heap := Id.run do
+  let live := applyGlobalWrites space context.heap
+  let read := readIndexedReceiver live context
+  let callee := read name
+  let .ok saved := callee | return (callee, [], context.heap)
+  let argument := read input
+  let .ok value := argument | return (argument, [], context.heap)
+  let (result, reached) := invokeDescriptor context.heap saved [value] context.frameBuiltins
+    (generatorGlobals live context)
+  return argumentObservation name (.ok result, reached)
+
 def observeArgumentIn (space : Namespace) (context : CallContext) (argument : Argument)
     (allowEscaped : Bool := false) : Except ModuleFailure Value × List CallEvent × Heap :=
   match argument with
@@ -1532,7 +1591,12 @@ def observeArgumentIn (space : Namespace) (context : CallContext) (argument : Ar
         let (outcome, finalCalls, reached) := argumentObservation name
           (invokeArgumentIn space { context with heap } allowEscaped callee [value])
         (outcome, calls ++ finalCalls, reached)
-  | .call name arguments => observeNamedArgument space context allowEscaped name arguments
+  | .call name arguments =>
+    if context.frameBuiltins.isSome && (generatorArgument space context (.call name arguments)) then
+      match arguments with
+      | [.readGlobal input] => observeGeneratorArgument space context name input
+      | _ => observeNamedArgument space context allowEscaped name arguments
+    else observeNamedArgument space context allowEscaped name arguments
   -- This assertion operand has no checked Seeded returned-callee bridge.
   | .chainedNullary _ => (.error .unsupported, [], context.heap)
   | .callIndex name argument index =>
@@ -1719,7 +1783,9 @@ def invokeNestedTarget (space : Namespace) (context : CallContext)
   | .linkedClass definition, _ => invokeOrdinaryValue space context (.linkedClass definition) values
   | .linkedInstance instanceValue, _ => invokeLinkedInstance space context instanceValue values
   | .boundMethod method, _ => invokeOrdinaryValue space context (.boundMethod method) values
-  | _, _ => let (result, heap) := invokeDescriptor context.heap callee values context.frameBuiltins; (.ok result, heap)
+  | _, _ => let (result, heap) := invokeDescriptor context.heap callee values context.frameBuiltins
+              (generatorGlobals space context)
+            (.ok result, heap)
 
 /-- The callee and any earlier argument values have already been resolved.
 Later arguments retain the closure heap reached by the existing executor. -/
@@ -2083,7 +2149,11 @@ def observeLinkedTextActual (space : Namespace) (context : CallContext) (name : 
 helper bridge and other nested shapes retain their original routes. -/
 def observeModuleNestedCallIn (space : Namespace) (context : CallContext)
     (destination : Core.Module.Functions.Destination) (name : String) (arguments : List Argument) : Effect × Heap :=
-  if let some object := context.frameBuiltins.filter (fun _ => arguments.any Argument.isRangeArgument) then
+  if let some object := context.frameBuiltins.filter (fun _ => arguments.any (generatorArgument space context)) then
+    match capturedNativeRead (applyGlobalWrites space context.heap) context.heap object name with
+    | .error failure => (⟨.error failure, [], none⟩, context.heap)
+    | .ok callee => observeRemainingCallIn space context destination name callee [] arguments
+  else if let some object := context.frameBuiltins.filter (fun _ => arguments.any Argument.isRangeArgument) then
     match capturedNativeRead (applyGlobalWrites space context.heap) context.heap object name with
     | .error failure => (⟨.error failure, [], none⟩, context.heap)
     | .ok callee =>
@@ -2422,6 +2492,7 @@ def tupleBinding (space : Namespace) : Option Core.Module.TupleDispatch.TypeBind
     | .tupleObject _ | .collectedTuple _ | .listPairTuple _ | .exceptionInstance _ | .dictionary _ | .dictionaryData _ | .namespaceDictionaryData _ | .linkedInstanceData .. | .stockObject _ | .linkedInstance _
     | .tupleIterator _ | .listIterator _ | .tupleIteratorData _ | .listIteratorData _ | .exceptionTypeTuple _ | .updateSequence _ | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _
     | .rangeRef .. | .rangeState .. | .liveIterator _ | .liveIteratorData _ => .nonCallable
+    | .generatorFunction _
     | .exceptionClass _ | .helper _ | .builtin _ | .function _ | .boundMethod _ | .boundIteratorNext _ | .boundDictionary .. | .stockObjectClass | .stockTypeClass | .linkedClass _ => .outsideProfile
 
 def tupleLookup (space : Namespace) : TupleChain.Lookup :=
@@ -3547,6 +3618,7 @@ def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruct
     (⟨(checkVarNames space context.table receiver needle).map fun _ => none, [], none⟩, context.heap)
   | .assertCodeMetadata field receiver needle =>
     (⟨(checkCodeMetadata space context.table field receiver needle).map fun _ => none, [], none⟩, context.heap)
+  | .publishGenerator name definition => (⟨.ok (some (name, .generatorFunction definition)), [], none⟩, context.heap)
   | .publish name function =>
     let binding := match Core.Closure.Dispatch.resolve context.table function.ref with
       | .error error => .error (.publicationFault error)

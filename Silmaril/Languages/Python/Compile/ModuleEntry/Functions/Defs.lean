@@ -9,6 +9,7 @@ public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Dictionary
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.ExceptionalTry.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.ListDisplay.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.KeywordTuple.Defs
+public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Generator.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.LocalModules.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.ModuleClass.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.NormalTry.Defs
@@ -2212,6 +2213,7 @@ def CodeMetadata.field : CodeMetadata → Core.Closure.Executor.MetadataField
   | .codeNames => .codeNames
 
 inductive Action (scope : Scope) where
+  | defineGenerator (name : Name) (definition : Generator.Program)
   | classBody (body : ModuleClass.Code)
   | methodClassBody (body : ModuleClass.MethodCode)
   | preparedClass (plan : Core.Closure.Executor.ClassStatement.Plan)
@@ -2289,6 +2291,13 @@ abbrev Action.assertSequenceLength {scope : Scope} (test : SequenceLengthTest sc
   .assertIntegerBuiltin test.toIntegerBuiltin
 
 inductive Translation (tree : ScopeTree) : Nat → List Source.Stmt → List (Action tree.scope) → Prop where
+  | defineGenerator {index name declaration body rest child code tail}
+      (located : tree.children[index]? = some child)
+      (matched : child.scope.context.path = tree.scope.context.path ++ [index] ∧ child.scope.context.kind = .function)
+      (reference : GlobalReference tree.scope name)
+      (checked : Generator.check child.scope name declaration body = some code)
+      (remaining : Translation tree (index + 1) rest tail) :
+      Translation tree index (.functionDef name declaration body [] none :: rest) (.defineGenerator name code :: tail)
   | done {index} (covered : index = tree.children.length) : Translation tree index [] []
   | classDef {index name bases source keywords firstLine rest child code tail}
       (found : tree.children[index]? = some child)
@@ -2687,6 +2696,13 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
     | some child =>
       if scopeMatches : child.scope.context.path = path ∧ child.scope.context.kind = .function then
         let some reference := globalReference? tree.scope name | throw (.unresolvedGlobal name)
+        if h : (Generator.check child.scope name declaration body).isSome then
+          let code := (Generator.check child.scope name declaration body).get h
+          have checked : Generator.check child.scope name declaration body = some code :=
+            (Option.some_get h).symm
+          let tail ← lowerPlan tree (index + 1) rest receivers
+          return ⟨.defineGenerator name code :: tail.val,
+            .defineGenerator located scopeMatches reference checked tail.property⟩
         if let some checked := literalKeywordDefault? declaration body then
           let destination ← (Compile.Closure.Body.lowerSlot child.scope checked.val.1).mapError .functionBody
           match bound : destination.val with

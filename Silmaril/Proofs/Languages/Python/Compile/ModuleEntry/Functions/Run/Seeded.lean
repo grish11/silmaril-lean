@@ -892,7 +892,7 @@ theorem observeNestedCallIn_instance {space : Namespace} {context : CallContext}
       Core.Module.SeededCall.invoke_assertTrue_false]
   cases result <;>
     simp [observeNestedCallIn, observeRemainingCallIn, observeArgumentsIn, observeArgumentIn, observeNamedArgument,
-      argumentObservation,
+      generatorArgument, argumentObservation,
       resolved, helper, invokeArgumentIn, invokeNestedTarget, invokeDescriptor, acceptObservation,
       acceptCall, testedObservation, assertionObservation, Except.bind, Except.map, Except.mapError,
       ModuleFailure.ofCall]
@@ -911,13 +911,14 @@ theorem observeNestedCallIn_intInstance {space : Namespace} {context : CallConte
 theorem observeNestedCallIn_innerPreparationError {space : Namespace} {context : CallContext}
     {outer inner : String} {operands : List Core.Module.Functions.Operand} {callee : Value} {error : Failure}
     (outerFound : space.lookupGlobal outer = some callee)
+    (ambient : context.frameBuiltins = none)
     (failed : Core.Module.SeededCall.resolveCall space #v[] (.global inner) (operands.map lowerCallOperand) =
       .error error) :
     observeNestedCallIn space context .discard outer [.call inner operands] =
       (⟨.error (.ofCall error), [⟨inner, ⟨.error error, none⟩⟩], none⟩, context.heap) := by
   simp [observeNestedCallIn, observeRemainingCallIn, observeArgumentsIn, observeArgumentIn, observeNamedArgument,
     argumentObservation,
-    outerFound, failed, Except.mapError]
+    outerFound, ambient, failed, Except.mapError]
 
 theorem evalDictionaryGet_agrees (space : Namespace) (heap : Core.Closure.Heap)
     (globals : Core.Closure.Executor.GlobalLookup) (test : Core.Module.Dictionary.Get)

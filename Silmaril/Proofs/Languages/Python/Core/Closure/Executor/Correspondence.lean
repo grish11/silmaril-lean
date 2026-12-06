@@ -129,7 +129,7 @@ private theorem prepared_arguments_eval (arguments : List (PreparedArgument layo
 theorem eval_prepared_call (callee : NameRead layout) (arguments : List (PreparedArgument layout)) :
     evalPreparedCall Preparation.ordinary globals frame callee arguments heap =
       match evalCallIn globals heap frame callee.operand (arguments.map PreparedArgument.operand) with
-      | .ok (saved, values) reached => invokePrepared Preparation.ordinary reached saved values
+      | .ok (saved, values) reached => invokePrepared Preparation.ordinary reached saved values globals
       | .error failure reached => .error failure reached := by
   have read : callee.operand.evalWith Preparation.ordinary globals frame =
       readHeap Preparation.ordinary (callee.evalIn globals · frame) :=
@@ -452,7 +452,7 @@ private theorem rejected_rule (native : callee.nativeCallable? = none)
     simp [Dispatch.dispatch] at rejected
     subst failure
     exact .linkedInstanceData instanceValue dictionary
-  | linkedClass _ | stockObjectClass | stockTypeClass | assertEqualHelper | assertIsHelper | assertIsNotHelper | assertTrueHelper | assertFalseHelper | assertFailHelper | stockHasattr | stockIsinstance | stockBuiltin _ | stockStrClass | stockBoolClass | stockListClass | stockDictClass | stockSetClass | assertInHelper | assertNotInHelper | stockIterator _ | boundIteratorNext _ | boundDictionary _ _ | assertRaisesHelper _ => simp [Value.nativeCallable?] at native
+  | generatorFunction _ | linkedClass _ | stockObjectClass | stockTypeClass | assertEqualHelper | assertIsHelper | assertIsNotHelper | assertTrueHelper | assertFalseHelper | assertFailHelper | stockHasattr | stockIsinstance | stockBuiltin _ | stockStrClass | stockBoolClass | stockListClass | stockDictClass | stockSetClass | assertInHelper | assertNotInHelper | stockIterator _ | boundIteratorNext _ | boundDictionary _ _ | assertRaisesHelper _ => simp [Value.nativeCallable?] at native
   | linkedInstance _ | boundMethod _ => simp [Value.nativeCallable?] at native
   | stockObject identity =>
     simp [Dispatch.dispatch] at rejected

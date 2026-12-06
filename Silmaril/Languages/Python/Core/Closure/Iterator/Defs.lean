@@ -197,6 +197,8 @@ def advanceLive (heap : Heap) (identity : CellId) : Except Failure Action := do
   | none => throw .unsupportedPreparedCall
   | some .exhausted | some .closedGenerator => throw (.defined (.raisedInstance (.empty .stopIteration)))
   | some (.rangeGenerator iterator localAfterYield) => resumeRangeGenerator heap identity iterator localAfterYield
+  -- Function frames require the executor's live global lookup and operations.
+  | some (.functionGenerator _) | some .blockedGenerator => throw .unsupportedPreparedCall
   | some (.text text) => return advanceText identity text
   | some (.invalidDictionarySize _) => throw (.defined changedDictionarySize)
   | some (.dictionary receiver expectedSize index) =>

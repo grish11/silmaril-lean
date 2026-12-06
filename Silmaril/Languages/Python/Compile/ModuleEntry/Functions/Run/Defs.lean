@@ -215,6 +215,7 @@ inductive Instruction (scope : Scope) where
   | assertVarNames (receiver : String) (needle : List UInt32)
   | assertCodeMetadata (field : CodeMetadata) (receiver : String) (needle : List UInt32)
   | publish (name : String) (function : TopFunction)
+  | publishGenerator (name : String) (definition : Generator.Program)
   | call (destination : Core.Module.Functions.Destination) (name : String) (operands : List Core.Module.Functions.Operand)
   | callTupleIdentity (destination : Core.Module.Functions.Destination) (name : String) (test : TupleIdentity.Test)
   | callTupleFromListDisplay (destination : Core.Module.Functions.Destination) (contents : List Core.Module.Value)
@@ -675,6 +676,9 @@ def lowerInstructions {scope : Scope} (tree : Source.ScopeTree) (next : Nat) (ac
     let some arguments := operands.mapM callArgument? | throw .callOperand
     let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.attributeCall (destination target) (lowerAttribute read) arguments :: instructions, blocks)
+  | .defineGenerator name definition :: rest => do
+    let (instructions, blocks) ← lowerInstructions tree next rest manifest
+    return (.publishGenerator name definition :: instructions, blocks)
   | .define name _ child parameters code keywordDefault collectPositionals savedPositionals fixedNames :: rest => do
     let layout := frameLayout child.scope
     if captures : layout.captures = 0 then
@@ -750,6 +754,7 @@ def tupleBinding (session : Session) : Option Core.Module.TupleDispatch.TypeBind
     | .exceptionInstance _ | .dictionary _ | .dictionaryData _ | .namespaceDictionaryData _ | .linkedInstanceData .. | .stockObject _ => .nonCallable
     | .linkedInstance _ | .tupleIterator _ | .listIterator _ | .tupleIteratorData _ | .listIteratorData _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .flatListData .. | .nestedListData .. | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _
     | .rangeRef .. | .rangeState .. | .liveIterator _ | .liveIteratorData _ => .nonCallable
+    | .generatorFunction _
     | .exceptionClass _ | .function _ | .linkedClass _ | .boundMethod _ | .stockObjectClass | .stockTypeClass | .assertEqualHelper | .assertIsHelper | .assertIsNotHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockBuiltin _ | .stockStrClass | .stockBoolClass | .stockListClass | .stockDictClass | .stockSetClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => .outsideProfile
 
 def tupleLookup (session : Session) : TupleChain.Lookup :=
@@ -1912,6 +1917,7 @@ def advance {scope : Scope} (table : CodeTable) : State scope → List Event × 
     | .assertCodeMetadata field receiver needle => ([], match checkCodeMetadata table session field receiver needle with
       | .ok () => .ready session rest
       | .error completion => .finished session completion)
+    | .publishGenerator name definition => ([], .ready (session.bindGlobal name (.generatorFunction definition)) rest)
     | .publish name function => ([], match session.publish table name function with
       | .ok updated => afterPublication updated name function rest
       | .error fault => .finished session (.codeFault fault))

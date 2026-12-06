@@ -10,7 +10,7 @@ public import Silmaril.Languages.Python.Core.Closure.Finite.Dispatch.Defs
 namespace Silmaril.Languages.Python.Core.Closure.Finite.Executor
 
 open Closure.Executor (Continuation Event Fault GlobalLookup MetadataFailure MetadataField Operand Stack
-  applyIteratorAction finishIterationStep prepareLinkedIteration)
+  advanceIteratorWith applyIteratorAction finishIterationStep prepareLinkedIteration)
 
 abbrev CodeRows := Dispatch.CodeRows Closure.Executor.Body
 
@@ -105,7 +105,9 @@ def callStockObject (heap : HeapTable) (caller : Call.Saved Closure.Executor.Con
   | .error error reached => fail reached stack error
 
 def invokeNative (rows : CodeRows) (heap : HeapTable) (caller : Call.Saved Closure.Executor.Continuation)
-    (stack : Stack) (arguments : List Value) : NativeCallable → Transition
+    (stack : Stack) (arguments : List Value) (native : NativeCallable)
+    (globals : GlobalLookup := fun _ => none) : Transition :=
+  match native with
   | .stockObject => callStockObject heap caller stack arguments.length
   | .linkedClass definition =>
     match Closure.Executor.prepareIntNew rows.project heap.project definition arguments.length with
@@ -144,7 +146,7 @@ def invokeNative (rows : CodeRows) (heap : HeapTable) (caller : Call.Saved Closu
       | .ok active => (some (.enter callee), enter active)
       | .error failure => failDispatch heap stack failure
   | native =>
-    match Closure.Executor.invokeImmediate preparation heap arguments native with
+    match Closure.Executor.invokeImmediate preparation heap arguments native globals with
     | .ok value reached => (none, .receiving reached caller stack (.ok value))
     | .error error reached => fail reached stack error
 
@@ -168,7 +170,7 @@ def tryOperations {layout : Layout} (globals : GlobalLookup) :
       (applyIteratorAction preparation environment.heap (prepareLinkedIteration environment.heap.project input))
   nextIteration environment iterator :=
     Try.mapReached (fun heap => { environment with heap }) (finishIterationStep
-      (applyIteratorAction preparation environment.heap (Iterator.advance environment.heap.project iterator)))
+      (advanceIteratorWith preparation globals environment.heap iterator))
 
 def afterTry {layout : Layout} (outcome : Try.Outcome (Snapshot layout))
     (next : Closure.Executor.Body layout) (stack : Stack) : Transition :=
@@ -196,7 +198,7 @@ def invoke {layout : Layout} (rows : CodeRows) (globals : GlobalLookup) (source 
   | .ok (value, values) reached =>
     let caller := ⟨_, source.frame, continuation⟩
     match value.nativeCallable? with
-    | some native => invokeNative rows reached caller stack values native
+    | some native => invokeNative rows reached caller stack values native globals
     | none =>
       match Dispatch.dispatch rows value values reached caller stack with
       | .ok active => (some (.enter value), enter active)
