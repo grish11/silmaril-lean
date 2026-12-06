@@ -294,9 +294,12 @@ Normal Ordinary module execution also uses the checked call at the unchanged
 line 10. A successful publication retains its descriptor for an immediately
 adjacent bounded discarded call to that binding. The first statement of an
 immediately adjacent protected body is also eligible: entering the `try`
-advances control without writing the namespace. No intervening statement
-carries the witness, and the live helper and inner descriptor are checked
-in that order before entry. Other shapes and descriptors take the original
+advances control without writing the namespace. A successful direct
+comparison with no pending global writes may pass the same descriptor to
+the next adjacent direct comparison. An intervening statement, protected
+body exit, or unsuccessful comparison cannot pass it. Each next site checks
+the live helper and inner descriptor in that order before entry. Other
+shapes and descriptors take the original
 nested-call path, with no helper fallback. An unequal reached return uses
 the existing handler state machine; a suspended invocation consumes only
 module fuel and cannot select a handler.
@@ -305,7 +308,8 @@ module fuel and cannot select a handler.
 association-list heap and code steps for the selected invocation. Other
 module instructions still use the existing module semantics.
 
-Seeded module execution now uses the same adjacency check at line 10. Its
+Seeded module execution uses the same adjacency check, including consecutive
+direct comparisons. Its
 witness is the actual successful publication binding, checked against both
 the saved-only ledger and the reached lookup after overlay writes. The
 historical ledger alone does not authorize the call. The scoped invocation
@@ -314,9 +318,14 @@ heap but cannot enter a handler or produce either receipt. For protected
 bodies the first reached result is passed to the same handler and cleanup
 routine as other protected calls. Frame-builtins mode keeps its previous
 route. Run `scripts/check-python-module-tuple-equality.py` for the exact
-prefix, three-presentation state comparisons, cutoff, protected-body,
-receipt, and refusal controls. The exact prefix still requires the explicit
-helper. Neither whole lambda fixture is newly admitted.
+prefixes, three-presentation state comparisons, cutoff, protected-body,
+receipt, and refusal controls. With the explicit helper, all three
+presentations now complete the unchanged `lambda_defaults.py` prefix
+through line 12. Each `f2` return is a distinct allocated tuple; Seeded
+records each inner return and helper success separately. The default
+configuration still fails at the first missing helper. This does not extend
+the closure arity helper path, three-default signatures, or starred calls;
+neither whole lambda fixture is newly admitted.
 
 The rank-5 body conjunction checks two or three single numeric comparisons
 in a message-free `assert`, in source order. Each element uses either the

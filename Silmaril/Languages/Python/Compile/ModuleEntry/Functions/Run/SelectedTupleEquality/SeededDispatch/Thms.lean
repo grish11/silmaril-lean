@@ -34,7 +34,21 @@ theorem observeAdjacentTuple_checked {scope : Source.Scope} (space : Namespace) 
     (prepared : selectAdjacentTuple? space context publication candidate.site = some selected) :
     observeAdjacentTuple? space context publication instruction = some
       (settleSeeded space candidate.site (runSelected (callbackSession space context.heap) context.table context.fuel selected)) := by
-  simp [observeAdjacentTuple?, adjacent, prepared, bind, Option.bind, pure]
+  simp [observeAdjacentTuple?, observeAdjacentTupleResult?, adjacent, prepared, bind, Option.bind, pure]
+
+/-- A successful direct comparison passes the original witness and the
+original settlement. There is no new binding or replay of publication. -/
+theorem observeAdjacentTuple_carries {scope : Source.Scope} (space : Namespace) (context : CallContext)
+    (publication : AdjacentPublication) (instruction : Instruction scope) (candidate : AdjacentTupleSite scope)
+    (selected : Selected)
+    (adjacent : AdjacentTupleSite.check? publication.name instruction = some candidate)
+    (prepared : selectAdjacentTuple? space context publication candidate.site = some selected)
+    (direct : candidate.target = .direct)
+    (success : (runSelected (callbackSession space context.heap) context.table context.fuel selected).retainsPublication = true) :
+    observeAdjacentTupleResult? space context publication instruction = some
+      ⟨settleSeeded space candidate.site (runSelected (callbackSession space context.heap) context.table context.fuel selected),
+        some publication⟩ := by
+  simp [observeAdjacentTupleResult?, adjacent, prepared, direct, success, bind, Option.bind, pure]
 
 /-- Refusal does not change the original operands, namespace or adapter. -/
 theorem runAdjacentTuple_fallback {scope : Source.Scope} (space : Namespace) (context : CallContext)
@@ -43,7 +57,9 @@ theorem runAdjacentTuple_fallback {scope : Source.Scope} (space : Namespace) (co
     (refused : observeAdjacentTuple? (scope := scope) space context publication (.nestedCall destination name arguments) = none) :
     runInstructionsIn space context (.nestedCall destination name arguments :: tail) lists (some publication) =
       runInstructionsIn space context (.nestedCall destination name arguments :: tail) lists := by
-  simp [runInstructionsIn, refused]
+  have absent : observeAdjacentTupleResult? (scope := scope) space context publication (.nestedCall destination name arguments) = none := by
+    simpa [observeAdjacentTuple?] using refused
+  simp [runInstructionsIn, absent]
 
 /-- An intervening scalar step cannot carry adjacency into its tail. -/
 theorem runScalar_dropsAdjacency {scope : Source.Scope} (space : Namespace) (context : CallContext)
@@ -57,18 +73,19 @@ once, before considering the next instruction. -/
 theorem runAdjacentTuple {scope : Source.Scope} (space : Namespace) (context : CallContext)
     (publication : AdjacentPublication) (destination : Core.Module.Functions.Destination) (name : String)
     (arguments : List Argument) (tail : List (Instruction scope)) (lists : Core.Module.ListHeap)
-    (item : Effect) (heap : Heap)
-    (observed : observeAdjacentTuple? (scope := scope) space context publication (.nestedCall destination name arguments) =
-      some (item, heap)) :
+    (item : Effect) (heap : Heap) (retained : Option AdjacentPublication)
+    (observed : observeAdjacentTupleResult? (scope := scope) space context publication (.nestedCall destination name arguments) =
+      some ⟨(item, heap), retained⟩) :
     runInstructionsIn space context (.nestedCall destination name arguments :: tail) lists (some publication) =
       let reached := item.reachedNamespace space
       match item.binding with
       | .error failure => ⟨reached, .error failure, item.calls, heap, lists⟩
       | .ok binding =>
         let rest := runInstructionsIn (applyBinding reached binding) {context with heap} tail lists
+          (carriedAdjacent? (some ⟨(item, heap), retained⟩) tail)
         {rest with calls := item.calls ++ rest.calls} :=
   Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.SeededAdjacentTuple.runAdjacentTuple
-    space context publication destination name arguments tail lists item heap observed
+    space context publication destination name arguments tail lists item heap retained observed
 
 /-- Skip the original first statement exactly once when it already ran via
 selection. The original handler operations receive its reached outcome. -/

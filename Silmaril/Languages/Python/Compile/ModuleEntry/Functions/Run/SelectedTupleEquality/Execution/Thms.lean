@@ -68,6 +68,24 @@ theorem selected_step_project (rows : Core.Closure.Finite.Executor.CodeRows) (se
       concrete.2.observation? = ordinary.2.observation? :=
   Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.SelectedTupleDispatch.selected_step_project rows session selected state
 
+/-- The next direct site inherits the actual selected descriptor and reached
+state only after both return and successful comparison with no overlay writes. -/
+theorem settleSelected_carries {scope : Source.Scope} (call : Progress) (observed : Observation)
+    (tail rest : List (Instruction scope)) (next : AdjacentTupleSite scope)
+    (terminal : call.observation? = some observed) (completion : observed.completion = .ok ())
+    (retained : observed.retainsPublication = true)
+    (adjacent : AdjacentTupleSite.nextDirect? call.selected.site.inner tail = some (next, rest)) :
+    settleSelected call .direct tail = .afterPublication
+      (reachedSession call.session.globals observed.heap call.session.lists call.session.classBuilder)
+      call.selected.closure next rest := by
+  simp [settleSelected, terminal, projectCompletion, completion, afterSettledTuple, retained, adjacent]
+
+theorem afterSettledTuple_dropsWrites {scope : Source.Scope} (reached : Session) (selected : Selected)
+    (observed : Observation) (rest : List (Instruction scope)) (writes : observed.heap.globalWrites.isEmpty = false) :
+    afterSettledTuple reached selected observed rest = .ready reached rest := by
+  cases completion : observed.completion <;> cases helper : observed.helper <;>
+    simp [afterSettledTuple, Observation.retainsPublication, completion, helper, writes]
+
 /-- Without a terminal observation there is no handler delivery, completion,
 or extra step beyond module fuel. -/
 theorem settleSelected_pending {scope : Source.Scope} (call : Progress) (target : SelectedTarget scope)

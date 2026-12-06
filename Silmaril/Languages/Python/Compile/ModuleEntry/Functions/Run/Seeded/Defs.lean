@@ -556,8 +556,8 @@ open Core.Closure.Executor (CodeTable Fault)
 open Core.Module (ListHeap ListObject)
 open Core.Module.SeededCall (AssertionArgument Bindings CallObservation Expectation Failure Namespace Raised Result Value)
 
-/-- A one-use witness of the actual binding returned by the preceding
-publication. Historical ledger membership alone does not authorize the call. -/
+/-- Witness of the actual binding returned by a successful publication.
+Historical ledger membership alone does not authorize a call. -/
 structure AdjacentPublication where
   name : String
   closure : Function
@@ -570,14 +570,37 @@ def selectAdjacentTuple? (space : Namespace) (context : CallContext) (publicatio
         context.table [publication.closure] site).toOption
     else none
 
-/-- Shape, adjacency and descriptor checks are pure. Falling back means the
-original call adapter starts from the very same state and arguments. -/
-def observeAdjacentTuple? {scope : Scope} (space : Namespace) (context : CallContext)
-    (publication : AdjacentPublication) (instruction : Instruction scope) : Option (Effect × Heap) := do
+structure AdjacentTupleResult where
+  outcome : Effect × Heap
+  retained : Option AdjacentPublication
+
+/-- Shape, adjacency and descriptor checks are pure. Retention reads the
+original reached write overlay, before Seeded settlement clears it. -/
+def observeAdjacentTupleResult? {scope : Scope} (space : Namespace) (context : CallContext)
+    (publication : AdjacentPublication) (instruction : Instruction scope) : Option AdjacentTupleResult := do
   let candidate ← AdjacentTupleSite.check? publication.name instruction
   let selected ← selectAdjacentTuple? space context publication candidate.site
   let observed := SelectedTupleEquality.runSelected (callbackSession space context.heap) context.table context.fuel selected
-  return SelectedTupleEquality.settleSeeded space candidate.site observed
+  let retained := match candidate.target with
+    | .direct => if observed.retainsPublication then some publication else none
+    | .protectedBody .. => none
+  return ⟨SelectedTupleEquality.settleSeeded space candidate.site observed, retained⟩
+
+def observeAdjacentTuple? {scope : Scope} (space : Namespace) (context : CallContext)
+    (publication : AdjacentPublication) (instruction : Instruction scope) : Option (Effect × Heap) :=
+  (observeAdjacentTupleResult? space context publication instruction).map (·.outcome)
+
+/-- As in Ordinary, only a following direct candidate can inherit the
+witness. Its live selection is still performed by the next transition. -/
+def carriedAdjacent? {scope : Scope} (pending : Option AdjacentTupleResult) (rest : List (Instruction scope)) :
+    Option AdjacentPublication := do
+  let observed ← pending
+  let witness ← observed.retained
+  let _ ← AdjacentTupleSite.nextDirect? witness.name rest
+  return witness
+
+@[simp] theorem carriedAdjacent_none {scope : Scope} (rest : List (Instruction scope)) :
+    carriedAdjacent? none rest = none := rfl
 
 /-- A bad reference is left to the ordinary executor after the descriptor
 has passed the same-run ledger check. -/
@@ -2589,10 +2612,10 @@ def runInstructionsIn {scope : Scope} (space : Namespace) (context : CallContext
   | instruction :: rest =>
     let pending := match adjacent with
       | none => none
-      | some publication => observeAdjacentTuple? space context publication instruction
+      | some publication => observeAdjacentTupleResult? space context publication instruction
     let ((item, heap), updatedLists) := match pending with
       | none => effectWithLists space context instruction lists
-      | some effect => (effect, lists)
+      | some observed => (observed.outcome, lists)
     let reached := item.reachedNamespace space
     match item.binding with
     | .error error => ⟨reached, .error error, item.calls, heap, updatedLists⟩
@@ -2608,7 +2631,7 @@ def runInstructionsIn {scope : Scope} (space : Namespace) (context : CallContext
         | _, _ => context.escaped
       let next := match instruction, binding with
         | .publish name _, some (_, .function closure) => some (⟨name, closure⟩ : AdjacentPublication)
-        | _, _ => none
+        | _, _ => carriedAdjacent? pending rest
       let tail := runInstructionsIn updated { recorded with heap, escaped } rest updatedLists next
       { tail with calls := item.calls ++ tail.calls }
 

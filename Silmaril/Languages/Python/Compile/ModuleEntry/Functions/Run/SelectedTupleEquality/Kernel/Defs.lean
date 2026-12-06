@@ -90,6 +90,14 @@ structure Observation where
   inner : Option (Except Core.Closure.RuntimeError Value) := none
   helper : Option HelperObservation := none
 
+/-- A settled comparison may preserve adjacency only after success, with
+no invocation writes to the module namespace. The next site must independently
+check both live operands and the original descriptor again. -/
+def Observation.retainsPublication (observed : Observation) : Bool :=
+  match observed.completion, observed.helper with
+  | .ok (), some _ => observed.heap.globalWrites.isEmpty
+  | _, _ => false
+
 def SelectionFailure (heap : Heap) (stop : Stop) : Observation := ⟨.error stop, heap, [], none, none⟩
 
 def expectation (globals : Core.Closure.Executor.GlobalLookup) (heap : Heap) (items : List Int) : Except Core.Closure.Failure Value :=
