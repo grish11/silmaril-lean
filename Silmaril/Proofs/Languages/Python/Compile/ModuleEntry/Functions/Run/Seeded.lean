@@ -87,7 +87,7 @@ theorem matchHandler_runtimeStock_project (space : Namespace) (heap : Core.Closu
     Core.Closure.Exception.HandlerClass.checked, Core.Module.SeededCall.Raised.classify, Except.map, Except.mapError]
   rfl
 
-theorem protectedArityFailure_project (space : Namespace) (context : CallContext)
+theorem protectedArityFailure_withinProfile_project (space : Namespace) (context : CallContext)
     {name : String} {arguments : List Core.Module.Functions.Operand} {closure : Function}
     {actuals : List Core.Closure.Value} {heap : Core.Closure.Heap}
     {definition : Core.Closure.Dispatch.Definition Core.Closure.Executor.Body closure.code.layout}
@@ -97,7 +97,8 @@ theorem protectedArityFailure_project (space : Namespace) (context : CallContext
     (recorded : closure ∈ context.published) (integers : actuals.all exactArityActual = true)
     (resolved : Core.Closure.Dispatch.resolve context.table closure.code = .ok definition)
     (fixed : definition.collectPositionals = false) (noDefaults : definition.savedPositionals = none)
-    (positive : 0 < definition.parameters.slots.length) (bounded : definition.parameters.slots.length ≤ 3)
+    (profile : 0 < definition.parameters.slots.length ∨ actuals.length = 1)
+    (bounded : definition.parameters.slots.length ≤ 3)
     (mismatch : actuals.length ≠ definition.parameters.slots.length)
     (live : Core.Closure.Call.firstDangling closure heap = none) :
     let error := Core.Closure.RuntimeError.positionalArity definition.parameters.slots.length actuals.length
@@ -111,7 +112,7 @@ theorem protectedArityFailure_project (space : Namespace) (context : CallContext
       live, fixed, noDefaults, mismatch]
   constructor
   · simp [prepareProtectedArityFailure?, checked, prepared, recorded, integers, protectedArityFailure,
-      resolved, protectedStarredSignature, fixed, noDefaults, positive, bounded, mismatch, binding]
+      resolved, protectedStarredSignature, fixed, noDefaults, profile, bounded, mismatch, binding]
   · have evaluated : Core.Closure.Executor.evalCallIn (callbackSession space context.heap).globals
         (callbackSession space context.heap).heap (⟨fun _ => none, Fin.elim0, Fin.elim0⟩ : Core.Closure.Frame ⟨1, 0, 0⟩)
         (Core.Module.Functions.Operand.readGlobal name).lower (arguments.map (·.lower)) =
@@ -120,6 +121,26 @@ theorem protectedArityFailure_project (space : Namespace) (context : CallContext
       Core.Closure.Executor.runPrefixWith, Core.Closure.Executor.advanceWith, Core.Closure.Executor.invoke,
       evaluated, Core.Closure.Value.nativeCallable?, Core.Closure.Dispatch.dispatch,
       resolved, binding, Core.Closure.Executor.failDispatch, Core.Closure.Executor.fail, Core.Closure.Call.finish]
+
+theorem protectedNullaryArityFailure_project (space : Namespace) (context : CallContext)
+    {name : String} {arguments : List Core.Module.Functions.Operand} {closure : Function}
+    {argument : Int} {heap : Core.Closure.Heap}
+    {definition : Core.Closure.Dispatch.Definition Core.Closure.Executor.Body closure.code.layout}
+    (checked : protectedArityOperands arguments = true)
+    (prepared : prepareProtectedArityInputs (callbackSession space context.heap) name arguments =
+      .ok (.function closure, [.int argument]) heap)
+    (recorded : closure ∈ context.published)
+    (resolved : Core.Closure.Dispatch.resolve context.table closure.code = .ok definition)
+    (fixed : definition.collectPositionals = false) (noDefaults : definition.savedPositionals = none)
+    (nullary : definition.parameters.slots.length = 0)
+    (live : Core.Closure.Call.firstDangling closure heap = none) :
+    let error := Core.Closure.RuntimeError.positionalArity 0 1
+    let ordinary := ((callbackSession space context.heap).prepareCall .discard (.readGlobal name) arguments).runPrefix
+      context.table 2
+    prepareProtectedArityFailure? space context name arguments = some (.raised (.runtime error), heap) ∧
+      (ordinary.1, ordinary.2.state) = ([.complete (.error error)], .finished heap (.error error)) := by
+  simpa [nullary] using protectedArityFailure_withinProfile_project space context checked prepared recorded
+    (by simp [exactArityActual]) resolved fixed noDefaults (Or.inr rfl) (by simp [nullary]) (by simp [nullary]) live
 
 theorem observeNestedCallIn_instance {space : Namespace} {context : CallContext}
     {outer inner className : String} {operand : Core.Module.Functions.Operand}

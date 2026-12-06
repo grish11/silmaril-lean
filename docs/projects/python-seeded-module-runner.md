@@ -283,7 +283,9 @@ name call discarded in a try body with no active exception. At most three
 literal integers or live name reads yielding exact integers are prepared
 left to right by the Ordinary operand evaluator. Only an exact same-run
 published function with a resolved fixed signature of one to three
-parameters and a mismatched count reaches the ordinary binder. Code and
+parameters and a mismatched count reaches the ordinary binder. A fixed
+nullary signature also reaches that binder for exactly one integer actual;
+other nullary counts still use the existing adapter. Code and
 capture faults remain noncatchable. No function enters, no receipt is
 added, and no exception payload is invented for `except ... as target`.
 Other call forms, matching arities, collectors and saved defaults keep

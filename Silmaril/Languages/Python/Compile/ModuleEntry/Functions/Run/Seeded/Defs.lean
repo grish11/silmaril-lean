@@ -2047,8 +2047,9 @@ def prepareProtectedArityInputs (session : Core.Module.Functions.Session) (name 
   let frame : Core.Closure.Frame ⟨1, 0, 0⟩ := ⟨fun _ => none, Fin.elim0, Fin.elim0⟩
   Core.Closure.Executor.evalCallIn session.globals session.heap frame (.readGlobal name) (arguments.map (·.lower))
 
-/-- Bind only an already prepared mismatch. The ordinary binder still
-checks the actual descriptor's capture witnesses before reporting arity. -/
+/-- Bind only an already prepared mismatch. The fixed nullary slice takes
+one actual; other admitted signatures have one to three slots. The ordinary
+binder checks the actual descriptor's capture witnesses before reporting arity. -/
 def protectedArityFailure (table : Core.Closure.Executor.CodeTable) (closure : Function)
     (arguments : List Core.Closure.Value) (heap : Heap) : Option ModuleFailure :=
   match Core.Closure.Dispatch.resolve table closure.code with
@@ -2056,8 +2057,9 @@ def protectedArityFailure (table : Core.Closure.Executor.CodeTable) (closure : F
   | .error (.layoutMismatch expected actual) => some (.directCallFault (.layoutMismatch expected actual))
   | .error _ => none
   | .ok definition =>
-    if protectedStarredSignature definition && decide (0 < definition.parameters.slots.length) &&
-        decide (definition.parameters.slots.length ≤ 3) && arguments.length != definition.parameters.slots.length then
+    let slots := definition.parameters.slots.length
+    if protectedStarredSignature definition && decide (0 < slots ∨ arguments.length = 1) &&
+        decide (slots ≤ 3) && arguments.length != slots then
       match Core.Closure.Dispatch.bindDefinition closure definition arguments heap with
       | .error (.defined (.positionalArity expected actual)) => some (.raised (.runtime (.positionalArity expected actual)))
       | .error (.danglingCell identity) => some (.directCallFault (.danglingCell identity))
