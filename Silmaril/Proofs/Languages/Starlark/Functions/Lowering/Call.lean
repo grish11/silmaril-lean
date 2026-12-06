@@ -709,6 +709,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
       | floatConvert => exact floatCallAction ⟨[], []⟩
       | bytesConvert => exact bytesCallAction ⟨[], []⟩
       | fail => exact failCallAction ⟨[], []⟩
+      | host host => cases host; exact actionThrow _
       | set => exact setAllocateAction none
       | setClear => exact setClearAction _
       | setPop => exact setPopAction _
@@ -739,6 +740,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
         | floatConvert => exact floatCallAction ⟨value :: second :: tail, []⟩
         | bytesConvert => exact bytesCallAction ⟨value :: second :: tail, []⟩
         | fail => exact failCallAction ⟨value :: second :: tail, []⟩
+        | host host => cases host; cases tail <;> first | exact actionExcept _ | exact actionThrow _
         | enumerate =>
           cases tail with
           | nil => exact enumerateAction value (some second)
@@ -799,6 +801,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
         | floatConvert => exact floatCallAction ⟨[value], []⟩
         | bytesConvert => exact bytesCallAction ⟨[value], []⟩
         | fail => exact failCallAction ⟨[value], []⟩
+        | host host => cases host; exact actionThrow _
         | setAdd | setDiscard | setRemove => exact setEditAction _ _
         | setUnion => exact setUnionAction _ (some _)
         | setUpdate => exact setUpdateAction _ (some _)

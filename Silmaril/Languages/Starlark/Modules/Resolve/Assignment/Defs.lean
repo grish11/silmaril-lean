@@ -43,6 +43,9 @@ inductive ReadResolves (block : LexicalBlock) : String → ResolvedOperand → L
   | builtin {name : String} {builtin : Lists.Builtin} :
       name ∉ block.owned → name ∉ block.enclosing → name ∉ block.globals → builtin.name = name →
       ReadResolves block name (.atom (.builtin builtin)) []
+  | host {name : String} {id : Lists.HostBuiltin} :
+      name ∉ block.owned → name ∉ block.enclosing → name ∉ block.globals → id.sourceName = name →
+      ReadResolves block name (.atom (.builtin (.host id))) []
 
 /-- The expression boundary of the independent assignment judgment. -/
 inductive OperandInProfile : SourceOperand → Prop where

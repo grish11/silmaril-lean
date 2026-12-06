@@ -127,6 +127,25 @@ def ExtremumKind.order : ExtremumKind → OrderOp
   | .minimum => .lt
   | .maximum => .gt
 
+/-- Closed host operations that can be explicitly installed for a source
+module. None is a universal name, and no entry carries an external callback. -/
+inductive HostBuiltin where
+  | floatEq
+  deriving DecidableEq, BEq, ReflBEq, LawfulBEq, Repr
+
+def HostBuiltin.sourceName : HostBuiltin → String
+  | .floatEq => "_floateq"
+
+/-- Find an explicitly supplied capability by its canonical source name. -/
+def HostBuiltin.resolve (supplied : List HostBuiltin) (name : String) : Option HostBuiltin :=
+  supplied.find? (fun id => id.sourceName == name)
+
+@[simp] theorem HostBuiltin.resolve_empty (name : String) : HostBuiltin.resolve [] name = none := rfl
+
+theorem HostBuiltin.resolve_name {supplied : List HostBuiltin} {name : String} {id : HostBuiltin}
+    (found : HostBuiltin.resolve supplied name = some id) : id.sourceName = name :=
+  beq_iff_eq.mp (List.find?_some (p := fun entry : HostBuiltin => entry.sourceName == name) found)
+
 /-- Built-in callables supported by the resolved shared-store profile. Only
 receiver-free entries can be resolved as universal names. -/
 inductive Builtin where
@@ -135,6 +154,7 @@ inductive Builtin where
   | intConvert
   | floatConvert
   | hash | ord | fail | bytesConvert
+  | host (id : HostBuiltin)
   | reversed
   | stringRender (kind : StringRender)
   | setAdd (receiver : Address)
@@ -202,6 +222,7 @@ def Builtin.name : Builtin → String
   | .floatConvert => "float"
   | .hash => "hash"
   | .ord => "ord"
+  | .host .floatEq => "floateq"
   | .bytesConvert => "bytes"
   | .fail => "fail"
   | .reversed => "reversed"
@@ -573,6 +594,7 @@ inductive Error where
   | builtinArity (id : Builtin) (minimum maximum supplied : Nat)
   | builtinKeyword (id : Builtin) (name : String)
   | builtinType (id : Builtin) (value : Value)
+  | floatEqArgument (position : Nat) (value : Value)
   | failSeparatorType (value : Value)
   /-- The complete explicit `fail` message, including the fixed prefix. -/
   | explicitFail (message : Array UInt8)

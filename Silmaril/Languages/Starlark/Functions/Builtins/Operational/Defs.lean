@@ -385,6 +385,9 @@ inductive Invokes (state : State) : Builtin → Actual → Outcome Lists.Value �
       Hashes state value out → Invokes state .hash ⟨[value], []⟩ out
   | ord {value : Lists.Value} {out : Outcome Lists.Value} :
       Ordinals state value out → Invokes state .ord ⟨[value], []⟩ out
+  | hostFloatEq {left right : Lists.Value} {result : Except Error Lists.Value} :
+      FloatEq.ChecksPair left right result →
+      Invokes state (.host .floatEq) ⟨[left, right], []⟩ (fromExcept result state)
   | lenString {text : String} :
       Invokes state .len ⟨[.string text], []⟩ (.ok (countValue text.utf8ByteSize) state)
   | lenRawString {text : RawString} :

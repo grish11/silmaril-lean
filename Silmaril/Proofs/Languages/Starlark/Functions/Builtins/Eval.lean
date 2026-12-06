@@ -10,6 +10,7 @@ import Silmaril.Languages.Starlark.Functions.Builtins.StringHash.Thms
 import Silmaril.Languages.Starlark.Functions.Builtins.Ordinal.Thms
 import Silmaril.Languages.Starlark.Functions.Builtins.Fail.Thms
 import Silmaril.Languages.Starlark.Functions.Builtins.FloatConversion.Thms
+import Silmaril.Languages.Starlark.Functions.Builtins.FloatEq.Thms
 import Silmaril.Languages.Starlark.Functions.Builtins.Reversed.Thms
 
 import Silmaril.Languages.Starlark.Lists.GoSet.Runtime.Thms
@@ -290,6 +291,7 @@ theorem invoke_eq_of_invokes {state : State} {id : Builtin} {args : Actual} {out
       rcases rest with _ | ⟨_, _ | ⟨_, _⟩⟩ <;> simp_all [invoke, maxArity]
       rfl
     | enumerate => cases rest <;> simp_all [invoke, maxArity] <;> rfl
+    | host host => cases host; cases rest <;> simp_all [invoke, maxArity] <;> rfl
     | dictGet address | dictPop address | dictSetDefault address | listInsert address | stringSplit _ address =>
       cases rest <;> simp_all [invoke, maxArity]
       rfl
@@ -322,6 +324,9 @@ theorem invoke_eq_of_invokes {state : State} {id : Builtin} {args : Actual} {out
   | extremum ran => exact (extremumCalls_iff ..).mp ran
   | hash ran => exact (hashes_iff ..).mp ran
   | ord ran => exact (ordinals_iff ..).mp ran
+  | @hostFloatEq left right result ran =>
+    change fromExcept (FloatEq.pair left right) state = fromExcept result state
+    rw [(FloatEq.pair_iff ..).mp ran]
   | intConvert ran => exact (intCalls_iff ..).mp ran
   | floatConvert ran => exact (floatCalls_iff ..).mp ran
   | bytesConvert ran => exact (bytesCalls_iff ..).mp ran
@@ -439,6 +444,7 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
       | floatConvert => exact (noFloat rfl).elim
       | bytesConvert => exact (noBytes rfl).elim
       | fail => exact (noFail rfl).elim
+      | host host => cases host; exact .missing (by simp [minArity])
       | dict => exact (noDict rfl).elim
       | set => exact .setEmpty ((GoSet.Runtime.allocates_iff ..).mpr rfl)
       | setClear => exact .setClear ((GoSet.clears_iff ..).mpr rfl)
@@ -484,6 +490,11 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
         | floatConvert => exact (noFloat rfl).elim
         | bytesConvert => exact (noBytes rfl).elim
         | fail => exact (noFail rfl).elim
+        | host host =>
+          cases host
+          cases rest with
+          | nil => exact .hostFloatEq ((FloatEq.pair_iff ..).mpr rfl)
+          | cons => exact .extra (by simp) (by simp [maxArity]) noFormat noExtremum noFail
         | dict => exact (noDict rfl).elim
         | enumerate =>
           cases rest with
@@ -566,6 +577,7 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
         | type => exact .type
         | hash => exact .hash ((hashes_iff ..).mpr rfl)
         | ord => exact .ord ((ordinals_iff ..).mpr rfl)
+        | host host => cases host; exact .unaryMissing (by decide)
         | list =>
           change Invokes state .list ⟨[value], []⟩ ((items .list value >>= allocate) state)
           rw [runBind]
