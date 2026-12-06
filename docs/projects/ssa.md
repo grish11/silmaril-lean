@@ -5161,12 +5161,16 @@ The continuation cannot jump back to its own label.
          the existing LetCase refinement institution (`forgetComorphism`),
          and a corridor from written exits (`exitRealizedCorridor`);
        - `ExitLe` holds in every admissible arrow algebra
-         (`exitLe_holds_arrow`).
+         (`exitLe_holds_arrow`);
+       - the syntactic square `packedPair (mapExit g e) = Pair.map
+         (casePres.map g) (packedPair e)` holds, derivations included
+         ([`PackedNaturality`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/Native/Ordered/PackedNaturality/Thms.lean),
+         from application/cast agreement `translate_eq_relabelOperand`,
+         pack-encode naturality and compilation naturality). With it, the
+         written-exit corridors form a bundled comorphism into the realized
+         institution (`exitRealizedComorphism`).
 
        Open:
-       - the bundled exit-to-realized comorphism. It needs a syntactic
-         naturality square between `caseRelabel` and the LetCase syntax
-         translation;
        - non-posetal models, which would need a posetal quotient;
        - reflection at a single fixed `J`. Completeness quantifies over the
          admissible models of every `J`.
