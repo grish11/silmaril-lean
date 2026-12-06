@@ -2667,6 +2667,13 @@ def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruct
   | .sequenceUnpack plan => finishGlobalWrites space (observeTopLevelUnpack space context plan)
   | .itemMutation operation => finishGlobalWrites space (observeItemMutation space context operation)
   | .evaluateList action => observeModuleEvaluation space context.heap action
+  | .starredResidual plan =>
+    match prepareResidualWith .ordinary context.heap plan with
+    | .ok writes heap =>
+      let reached := writes.foldl (fun heap (name, value) => heap.writeGlobal name value) heap
+      finishGlobalWrites space (⟨.ok none, [], none⟩, reached)
+    | .error (.defined error) heap => (⟨.error (.ofCall (callbackError space error)), [], none⟩, heap)
+    | .error _ heap => (⟨.error .unsupported, [], none⟩, heap)
   | .sequenceRead destination read => observeSequenceRead space context.heap destination read
   | .readDictionary name test =>
     let event := observeDictionaryGet space context.heap test

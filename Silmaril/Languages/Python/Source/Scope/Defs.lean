@@ -365,7 +365,7 @@ mutual
     | some expr => collectExpr block expr
 
   private def collectTarget (use : NameUse) (block : Collecting) : Target → Except Diagnostic Collecting
-    | .name name => .ok (block.bindName name use)
+    | .name name | .starredName name => .ok (block.bindName name use)
     | .attribute receiver _ => collectExpr block receiver
     | .subscript receiver index => do collectExpr (← collectExpr block receiver) index
     | .tuple targets | .list_ targets => collectTargets use block targets
