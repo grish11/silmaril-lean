@@ -132,7 +132,13 @@ private def render (state : State) (name : String) : Option String := do
   String.fromUTF8? ⟨← rendered.stringBytes?⟩
 
 private def check (fixture : InlineDefinitionChecks.Fixture) : Bool := Id.run do
-  if let some kind := fixture.rejected then
+  -- These unchanged wider controls now reach a distinct value, but still
+  -- require Go-only rendering. Keep their original source and oracle output.
+  let binary : Option (Array UInt8) := match fixture.name with
+    | "bytes_only" => some #[0, 255]
+    | "raw_bytes_only" => some "\\000\\xff".toUTF8.data
+    | _ => none
+  if let some kind := fixture.rejected.filter (fun _ => binary.isNone) then
     let .error (.frontend diagnostic) := runUtf8 fixture.source.toUTF8 | return false
     return diagnostic.kind == kind && (faultSpans.lookup fixture.name).all (· == diagnostic.span)
   let .ok parsed := parseUtf8 fixture.source.toUTF8 | return false
@@ -140,7 +146,12 @@ private def check (fixture : InlineDefinitionChecks.Fixture) : Bool := Id.run do
   let caller : State := { iterators := [91, 91] }
   let .ok _ state := initializeModule resolved.program (fun _ => none) resolved.source caller | return false
   let reached := { state with slots := (enter resolved.source caller).slots }
-  return render reached "out" == fixture.result && render reached "events" == fixture.events &&
+  let outOK := match binary with
+    | none => render reached "out" == fixture.result
+    | some payload =>
+      (reached.bindingValue (globalSlot "out")).toOption == some (.bytes payload) &&
+        (render reached "out").isNone
+  return outOK && render reached "events" == fixture.events &&
     state.iterators == caller.iterators
 
 #guard fixtures.all check
