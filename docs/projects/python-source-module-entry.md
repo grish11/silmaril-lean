@@ -580,7 +580,19 @@ Filter order, handler targets, and cleanup retain their existing rules.
 Thus `testlists3.py`, `testlists4.py`, `testlists11.py`, `testtuples10.py`,
 and `testdicts1.py` retain the reached list or dictionary state and stop
 at their first missing filter in captured profiles. Noncaptured runs and
-other checked protected-body shapes keep their previous path.
+other checked protected-body shapes keep their previous path, except for the
+closed unpack profile below.
+
+The same captured filter lookup applies when the first protected statement
+is a checked flat unpack of a literal non-iterable or a closed list or tuple
+of at most eight items into at most eight module names. It selects the
+lookup only after the existing unpack check delivers the corresponding
+`TypeError` or arity `ValueError`; successful unpacking does not change the
+routing of a later failure. No target is written on a failed unpack, and
+any already prepared list remains in the reached heap. The unchanged
+`testassign5.py`, `testassign6.py`, and `testassign7.py` therefore stop on
+the missing filter, before the handler starts, in captured profiles.
+Dynamic sources and starred targets are not part of this filter profile.
 
 The full unchanged `dict-getitem.py` finishes with the pinned equality
 and exception helpers and stock TypeError in either supplemental
