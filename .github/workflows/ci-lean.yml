@@ -51,6 +51,7 @@ env:
     scripts/check-python-explicit-range-list.py
     scripts/check-python-lazy-range.py
     scripts/check-python-linked-range-loop.py
+    scripts/check-python-linked-next-break.py
     scripts/check-python-linked-parallel-assignment.py
     scripts/check-python-class-literal-unpack.py
     scripts/check-python-protected-name-augment.py
