@@ -14,6 +14,8 @@ REPLAY = PEER['REPLAY']
 LEAN = PEER['LEAN'].replace('  if profile == "builtin" then', '''  if profile == "stock" then
     Seeded.linkedClassSeed ⟨[], [("object", .stockObjectClass), ("type", .stockTypeClass),
       ("list", .builtin .list)]⟩ (Core.Text.ofString "__main__")
+  else if profile == "iterator" then
+    ⟨[], [("iter", .builtin (.iterator .iter)), ("next", .builtin (.iterator .next))]⟩
   else if profile == "builtin" then''').replace('private def outcome', r'''
 private def listElement : Core.Module.TupleDispatch.Element → Json
   | .text value => toJson (String.ofList (value.points.map (fun p => Char.ofNat p.toNat)))
@@ -87,10 +89,20 @@ CONTROLS = {
             x = a
         f()
     '''),
-    'receiver_profile_masks_argument': ('unsupportedPreparedCall', 0, 1, '''
+    'receiver_profile_masks_argument': ('unsupportedPreparedCall', 0, 0, '''
         def f():
             x = 4
             x.append(absent)
+        f()
+    '''),
+    'iterator_sees_append': (None, 1, 1, '''
+        def f():
+            global x, marker
+            x = []
+            it = iter(x)
+            x.append(3)
+            item = next(it)
+            marker = item
         f()
     '''),
     'class_rebind': (None, 1, 1, '''
@@ -122,11 +134,13 @@ def main():
     snippets, stock = [], {}
     for i, (name, (failure, _, _, raw)) in enumerate(CONTROLS.items()):
         source = textwrap.dedent(raw).strip() + '\n'
-        profile = 'stock' if name == 'class_rebind' else 'empty'
+        profile = {'class_rebind': 'stock', 'iterator_sees_append': 'iterator'}.get(name, 'empty')
         env = {'__builtins__': {}}
         if profile == 'stock':
             env['__builtins__'].update(object=object, type=type, list=list, __build_class__=__build_class__)
             env['__name__'] = '__main__'
+        elif profile == 'iterator':
+            env['__builtins__'].update(iter=iter, next=next)
         try:
             exec(compile(source, name, 'exec', dont_inherit=True), env)
             assert failure in (None, 'compiler'), name
@@ -151,6 +165,9 @@ def main():
         assert ordinary == row['finite'] and row['prefix_parity'], (name, row)
         assert ordinary['heap'] == row['heap'] and ordinary['lists'] == row['lists'], (name, row)
         assert ordinary['allocations'] == allocations, (name, row)
+        for binding in ('marker', 'tail'):
+            if type(stock[name].get(binding)) is int:
+                assert ordinary['globals'][binding] == row['globals'][binding] == stock[name][binding], (name, row)
         callee = 'O' if name == 'class_rebind' else 'f'
         assert [receipt[0] for receipt in row['receipts']] == [callee] * receipts, (name, row)
         if failure is None:
