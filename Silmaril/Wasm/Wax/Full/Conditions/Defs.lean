@@ -809,6 +809,132 @@ end
 /-- The conditions where `collect` and `-D` specialization walk differently. -/
 def occUnwalkedModule (m : Module Loc) : List Cond := occUnwalkedLocatedFields m
 
+/-! ## Statement and operand positions
+
+`Preprocess.specialize` walks statement lists with `specInstrs`, which splices the
+statements of a selected `#[if]` branch into the enclosing list, and operand positions
+with `specOne`, where an `#[if]` is an internal error (the parser never puts one there).
+`OkStmt`/`OkOperand` say every `#[if]` of an instruction sits in a statement position, by
+the positions `specDesc` itself walks. -/
+
+mutual
+
+/-- An instruction in a statement position. -/
+def OkStmt : Instr Loc → Prop
+  | .mk (.ifAnnotation _ t e) _ _ => OkBlock t ∧ OkOptBlock e
+  | .mk d _ _ => OkDesc d
+
+/-- An instruction in an operand position: not an `#[if]`. -/
+def OkOperand : Instr Loc → Prop
+  | .mk (.ifAnnotation ..) _ _ => False
+  | .mk d _ _ => OkDesc d
+
+def OkDesc : InstrDesc Loc → Prop
+  | .block _ _ block => OkBlock block
+  | .loop _ _ block => OkBlock block
+  | .while_ _ cond step block => OkOperand cond ∧ OkOptOperand step ∧ OkBlock block
+  | .if_ _ _ cond ifBlock elseBlock => OkOperand cond ∧ OkBlock ifBlock ∧ OkOptBlock elseBlock
+  | .tryTable _ _ _ block => OkBlock block
+  | .try_ _ _ block catches catchAll => OkBlock block ∧ OkNamed catches ∧ OkOptBlock catchAll
+  | .tryCatch _ _ block arms => OkBlock block ∧ OkArms arms
+  | .set _ _ v => OkOperand v
+  | .tee _ v => OkOperand v
+  | .labelled _ v => OkOperand v
+  | .call t args => OkOperand t ∧ OkOperands args
+  | .tailCall t args => OkOperand t ∧ OkOperands args
+  | .cast v _ => OkOperand v
+  | .castDesc v _ d => OkOperand v ∧ OkOperand d
+  | .test v _ => OkOperand v
+  | .nonNull v => OkOperand v
+  | .struct _ fields => OkInits fields
+  | .structDesc d fields => OkOperand d ∧ OkInits fields
+  | .structDefaultDesc d => OkOperand d
+  | .structGet v _ => OkOperand v
+  | .getDescriptor v => OkOperand v
+  | .structSet v _ w => OkOperand v ∧ OkOperand w
+  | .array _ a b => OkOperand a ∧ OkOperand b
+  | .arrayDefault _ v => OkOperand v
+  | .arrayFixed _ l => OkOperands l
+  | .arraySegment _ _ a b => OkOperand a ∧ OkOperand b
+  | .arrayGet a b => OkOperand a ∧ OkOperand b
+  | .arraySet a b c => OkOperand a ∧ OkOperand b ∧ OkOperand c
+  | .binOp _ a b => OkOperand a ∧ OkOperand b
+  | .unOp _ v => OkOperand v
+  | .let_ _ body => OkOptOperand body
+  | .br _ v => OkOptOperand v
+  | .brIf _ v => OkOperand v
+  | .brTable _ v => OkOperand v
+  | .dispatch index _ _ arms => OkOperand index ∧ OkNamed arms
+  | .match_ scrutinee arms default => OkOperand scrutinee ∧ OkMatchArms arms ∧ OkBlock default
+  | .brOnNull _ v => OkOperand v
+  | .brOnNonNull _ v => OkOperand v
+  | .brOnCast _ _ v => OkOperand v
+  | .brOnCastFail _ _ v => OkOperand v
+  | .brOnCastDescEq _ _ v d => OkOperand v ∧ OkOperand d
+  | .brOnCastDescEqFail _ _ v d => OkOperand v ∧ OkOperand d
+  | .throw _ args => OkOperands args
+  | .throwRef v => OkOperand v
+  | .contNew _ v => OkOperand v
+  | .contBind _ _ l => OkOperands l
+  | .suspend _ l => OkOperands l
+  | .resume _ _ l => OkOperands l
+  | .resumeThrow _ _ _ l => OkOperands l
+  | .resumeThrowRef _ _ l => OkOperands l
+  | .switch _ _ l => OkOperands l
+  | .on e _ => OkOperand e
+  | .return_ v => OkOptOperand v
+  | .sequence l => OkStmts l
+  | .select c t e => OkOperand c ∧ OkOperand t ∧ OkOperand e
+  | .ifAnnotation .. => False
+  | .unreachable => True
+  | .nop => True
+  | .hole => True
+  | .null => True
+  | .get _ => True
+  | .path _ _ => True
+  | .char _ => True
+  | .string _ _ => True
+  | .int _ => True
+  | .float _ => True
+  | .structDefault _ => True
+
+def OkBlock : Located (List (Instr Loc)) → Prop
+  | ⟨is, _⟩ => OkStmts is
+
+def OkOptBlock : Option (Located (List (Instr Loc))) → Prop
+  | none => True
+  | some b => OkBlock b
+
+def OkOptOperand : Option (Instr Loc) → Prop
+  | none => True
+  | some i => OkOperand i
+
+def OkStmts : List (Instr Loc) → Prop
+  | [] => True
+  | i :: is => OkStmt i ∧ OkStmts is
+
+def OkOperands : List (Instr Loc) → Prop
+  | [] => True
+  | i :: is => OkOperand i ∧ OkOperands is
+
+def OkNamed : List (Ident × Located (List (Instr Loc))) → Prop
+  | [] => True
+  | (_, b) :: bs => OkBlock b ∧ OkNamed bs
+
+def OkMatchArms : List (MatchPattern × Located (List (Instr Loc))) → Prop
+  | [] => True
+  | (_, b) :: bs => OkBlock b ∧ OkMatchArms bs
+
+def OkInits : List (Ident × Option (Instr Loc)) → Prop
+  | [] => True
+  | (_, v) :: fs => OkOptOperand v ∧ OkInits fs
+
+def OkArms : List (TryCatchArm Loc) → Prop
+  | [] => True
+  | .mk _ _ _ b :: as => OkBlock b ∧ OkArms as
+
+end
+
 /-- Modules whose only conditions are the guards of conditional fields (at any nesting):
 every other field holds no condition, and a module annotation has no guarded attribute.
 Each guard is `WellFormed`. The domain of the two-step specialization law
@@ -1082,6 +1208,30 @@ def Plan.selection (p : Plan) (r : Nat) (k : Loc) : Option Bool := p.decisions.l
 /-- The run owning a branch. -/
 def Plan.owner (p : Plan) (k : Loc) (side : Bool) : Option Nat := p.owners.lookup (k, side)
 
+/-- Modules whose conditions are guards of conditional fields and statement-level `#[if]`
+guards in function bodies and global initializers, each `WellFormed`, with every `#[if]`
+in a statement position (`OkStmt`): no attribute is guarded, and other fields hold no
+condition. The domain of `Conditions.Thms.specialize_compose_stmts`. -/
+inductive StmtGuards (vs : Vars) : List (Located (ModuleField Loc)) → Prop where
+  | nil : StmtGuards vs []
+  | plain {f : ModuleField Loc} {loc : Loc} {rest : List (Located (ModuleField Loc))} :
+      (∀ c th el, f ≠ .conditional c th el) → occField f = [] → occUnwalkedField f = [] →
+      StmtGuards vs rest → StmtGuards vs (⟨f, loc⟩ :: rest)
+  | func {n : Ident} {t : Option Ident} {sg : Option FuncType} {l : Option Label}
+      {body : List (Instr Loc)} {a : List Attribute} {loc : Loc}
+      {rest : List (Located (ModuleField Loc))} :
+      (∀ c ∈ occInstrs body, WellFormed vs c) → OkStmts body → occAttrs a = [] →
+      StmtGuards vs rest → StmtGuards vs (⟨.func n t sg (l, body) a, loc⟩ :: rest)
+  | global {n : Ident} {mu : Bool} {t : Option ValType} {init : Instr Loc} {a : List Attribute}
+      {loc : Loc} {rest : List (Located (ModuleField Loc))} :
+      (∀ c ∈ occInstr init, WellFormed vs c) → OkOperand init → occAttrs a = [] →
+      StmtGuards vs rest → StmtGuards vs (⟨.global n mu t init a, loc⟩ :: rest)
+  | cond {c : Cond} {th : Located (List (Located (ModuleField Loc)))}
+      {el : Option (Located (List (Located (ModuleField Loc))))} {loc : Loc}
+      {rest : List (Located (ModuleField Loc))} :
+      WellFormed vs c → StmtGuards vs th.desc → (∀ b ∈ el, StmtGuards vs b.desc) →
+      StmtGuards vs rest → StmtGuards vs (⟨.conditional c th el, loc⟩ :: rest)
+
 /-- An example member of `FieldGuards`: `#[if(a)] { #[if(b)] { fn f() {} } #[else]
 { fn g() {} } }`, with source locations (`Conditions.Thms.exModule_fieldGuards`). -/
 def exModule : Module Loc :=
@@ -1093,5 +1243,13 @@ def exModule : Module Loc :=
 
 /-- The variables of `exModule`. -/
 def exVars : Vars := [("a", { kind := .bool }), ("b", { kind := .bool })]
+
+/-- An example member of `StmtGuards`: `fn k() { #[if(a)] { #[if(b)] { nop; } #[else]
+{ unreachable; } } }`, with source locations (`Conditions.Thms.exStmtModule_guards`). -/
+def exStmtModule : Module Loc :=
+  let inner : Instr Loc := .mk (.ifAnnotation (.var ⟨"b", ⟨25, 26⟩⟩)
+    ⟨[.mk .nop ⟨30, 33⟩ {}], ⟨28, 36⟩⟩ (some ⟨[.mk .unreachable ⟨46, 57⟩ {}], ⟨44, 60⟩⟩)) ⟨19, 60⟩ {}
+  let outer : Instr Loc := .mk (.ifAnnotation (.var ⟨"a", ⟨14, 15⟩⟩) ⟨[inner], ⟨17, 62⟩⟩ none) ⟨9, 62⟩ {}
+  [⟨.func ⟨"k", ⟨3, 4⟩⟩ none none (none, [outer]) [], ⟨0, 64⟩⟩]
 
 end Silmaril.Wasm.Wax.Full.Conditions
