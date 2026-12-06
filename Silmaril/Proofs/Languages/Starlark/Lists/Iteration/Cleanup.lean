@@ -257,8 +257,8 @@ private theorem keeps_code {α : Type} (code : Code α) : Preserves (denote code
 
 private theorem keeps_truth (value : Value) : Preserves (truth value) := by
   cases value with
-  | scalar | function | builtin | string | rawString | stringElems | stringElemOrds | stringCodepoints | range => exact keeps_pure _
-  | set | bytes => exact keeps_throw _
+  | scalar | function | builtin | string | bytes | rawString | stringElems | stringElemOrds | stringCodepoints | range => exact keeps_pure _
+  | set => exact keeps_throw _
   | list | tuple | dict =>
     rw [truth]
     exact keeps_map _ (keeps_project _ _)

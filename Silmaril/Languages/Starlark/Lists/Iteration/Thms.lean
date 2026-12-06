@@ -28,6 +28,11 @@ theorem truth_finishState (value : Value) (state : State) :
     finishState (truth value state) = state :=
   Proofs.Languages.Starlark.Lists.Iteration.truth_finishState value state
 
+/-- Exact reached Boolean and state for binary truth, without an iterator. -/
+theorem bytesTruth_iff (state : State) (payload : Array UInt8) (out : Outcome Bool) :
+    BytesTruth state payload out ↔ truth (.bytes payload) state = out :=
+  Proofs.Languages.Starlark.Lists.Iteration.bytesTruth_iff state payload out
+
 /-- The constant-time exhaustion test agrees with absence of a next yield. -/
 theorem cursor_exhausted_iff (cursor : Cursor) : cursor.exhausted = true ↔ cursor.advance = none :=
   Proofs.Languages.Starlark.Lists.Iteration.cursor_exhausted_iff cursor

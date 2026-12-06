@@ -53,7 +53,7 @@ def truth : Value → Meaning Bool
   | .scalar value => pure value.truth
   | .function _ | .builtin _ => pure true
   | .string text => pure (!text.isEmpty)
-  | .bytes payload => throw (.builtinType .bool (.bytes payload))
+  | .bytes payload => pure (!payload.isEmpty)
   | .rawString text => pure (!text.bytes.isEmpty)
   | .stringElems _ | .stringElemOrds _ | .stringCodepoints _ _ => pure true
   | .range span => pure (span.length != 0)
