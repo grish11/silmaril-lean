@@ -5061,11 +5061,26 @@ The continuation cannot jump back to its own label.
        sharing `g(a)` across a request continuation is one pure β step;
        pruning a repeated `test(g(a))` across a request is pure β, case
        extensionality (`caseValue`), `caseInl`/`caseInr`, `letValue` and pure
-       β, giving native ordered validity both ways. Still open for
-       completeness: the second-component `pair` congruence (closure under
-       renaming); `abort` congruence and empty sequencing; the native round
-       trip of written code to its compiled rendering. Also open: multi-exit
-       endpoints; other signatures and purity tests.
+       β, giving native ordered validity both ways. Typed renaming is
+       admissible (`CodeLe.rename`, through `Code.rename` and
+       [`Code.guardedSSA_rename`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/Rename/Thms.lean)),
+       so both `pair` components replay by the native left-to-right A-normal
+       form. Native empty sequencing (`PureReplayEqv.abort_seq`, the existing
+       sound seed `ReturnStep.splitAbort`) gives the `abort` congruence. So
+       every compiled refinement replays natively
+       (`CodeLe.of_refinement`): on reified renderings `CodeLe` is exactly
+       LetCase refinement and native ordered validity
+       (`CodeLe.ofLetCase_iff`, `CodeLe.ofLetCase_iff_valid`). Regressions:
+       [`Ordered.PairExample`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/Native/Ordered/PairExample/Thms.lean)
+       (strict request refinement in a pair's second component under a
+       request first component) and
+       [`Ordered.AbortExample`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/Native/Ordered/AbortExample/Thms.lean)
+       (a request with an empty reply followed by unreachable code, natively
+       equal to a direct `abort`; moving an observable request before the
+       `abort` is not derivable). Still open for completeness on arbitrary
+       written code: the native round trip of written code to its compiled
+       rendering. Also open: multi-exit endpoints; other signatures and
+       purity tests.
        Operational reflection of flat RTL tables is separate work.
     Consequently ([`Table.nativeAgree_iff_iterAbortEquiv`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/Positional/Iter/Validity/Thms.lean))
     two cyclic tables agree natively in every repaired-class model exactly

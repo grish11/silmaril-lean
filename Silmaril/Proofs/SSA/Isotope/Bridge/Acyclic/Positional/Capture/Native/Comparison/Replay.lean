@@ -620,7 +620,7 @@ theorem return_equiv_proof (beta : PureLetBetaReplayIn pe RS)
 omit pe in
 private theorem admitted (t : Tm Φ) : Recursive.Admitted t := by induction t <;> simp_all [Recursive.Admitted]
 
-private theorem returned_to_reified {n : Nat} {β : BoundCtx (Ty α) n}
+theorem returned_to_reified {n : Nat} {β : BoundCtx (Ty α) n}
     {a : LetCase.LocallyNameless.Tm Empty Φ n} {A : Ty α} (d : Derivation Φ Γ₀ β a A) :
     Extension.Eqv RS β.toList (returnOnce (erase a)) ((Code.ofLetCase d).guardedSSA 0) [A] := by
   obtain ⟨_, _, _, original, reified⟩ := Recursive.normalize (pe := pe) (rfl : At [A] 0 A)
