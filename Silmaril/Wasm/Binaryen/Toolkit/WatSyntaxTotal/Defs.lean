@@ -49,6 +49,17 @@ inductive NumVal : ValType → Prop
 def numericType (ps rs : List ValType) : RecType :=
   ⟨[⟨true, [], .func { params := ps, results := rs }⟩]⟩
 
+/-- The module whose only field is the singleton numeric function type `numericType ps rs`. -/
+def typeOnlyModule (ps rs : List ValType) : Wasm.Module where
+  types := [numericType ps rs]
+
+/-- Type-only modules covered by the canonical syntax-tree read-back increment: numeric
+parameter and result lists (`NumVal`, per value type) whose lengths the text format writes as a
+`u32`. -/
+def NumericTypeOnly (m : Wasm.Module) : Prop :=
+  ∃ ps rs, (∀ t ∈ ps, NumVal t) ∧ (∀ t ∈ rs, NumVal t) ∧
+    ps.length < 2 ^ 32 ∧ rs.length < 2 ^ 32 ∧ m = typeOnlyModule ps rs
+
 /-- Lists whose length the text format writes as a `u32`. -/
 def U32Len {α : Type} (xs : List α) : Prop := xs.length < 2 ^ 32
 
