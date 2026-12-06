@@ -96,6 +96,8 @@ inductive OperandTranslation {layout : Layout} : Body.Expr layout → Operand la
       OperandTranslation (.add left right) (.addInt lhs rhs)
   | mulInt {left right lhs rhs} (first : OperandTranslation left lhs) (second : OperandTranslation right rhs) :
       OperandTranslation (.mul left right) (.binaryInt .mul lhs rhs)
+  | augmentName (op : Core.Closure.IntegerAugment) (left right : Core.Closure.TupleItem layout) :
+      OperandTranslation (.augmentName op left right) (.augmentName op left right)
 
 def operand? {layout : Layout} : (source : Body.Expr layout) →
     Option {target // OperandTranslation source target}
@@ -164,6 +166,7 @@ def operand? {layout : Layout} : (source : Body.Expr layout) →
     let lhs ← operand? left
     let rhs ← operand? right
     return ⟨.binaryInt .mul lhs.val rhs.val, .mulInt lhs.property rhs.property⟩
+  | .augmentName op left right => some ⟨.augmentName op left right, .augmentName op left right⟩
   | _ => none
 
 inductive PreparedArgumentTranslation {layout : Layout} :

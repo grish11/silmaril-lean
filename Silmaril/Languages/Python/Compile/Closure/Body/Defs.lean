@@ -55,6 +55,7 @@ inductive Expr (layout : Core.Closure.Layout) where
   | dictLacks (key : Core.Text) (receiver : Expr layout)
   | add (left right : Expr layout)
   | mul (left right : Expr layout)
+  | augmentName (op : IntegerAugment) (left right : TupleItem layout)
   | tuple (items : List (TupleItem layout))
   /-- A checked return display whose result retains its fresh heap identity. -/
   | freshTuple (items : List (TupleItem layout))
@@ -92,8 +93,8 @@ inductive TupleItemsTranslation (scope : Scope) :
       (head : TupleItemTranslation scope item operand) (tail : TupleItemsTranslation scope items operands) :
       TupleItemsTranslation scope (item :: items) (operand :: operands)
 
-/-- The linked subscript accepts a live name or a signed integer literal as
-its key. A live name is checked again for the exact integer tag at runtime. -/
+/-- A linked subscript key or augmented-assignment right operand may be a
+live name or a signed integer literal. Runtime checks the live value. -/
 inductive TupleIndexKey (scope : Scope) : Source.Expr → TupleItem (frameLayout scope) → Prop where
   | literal {source value} (checked : Compile.ModuleEntry.integerLiteral? source = some value) :
       TupleIndexKey scope source (.literal (.int value))
@@ -970,6 +971,13 @@ def checkConjuncts (scope : Scope) (allowGlobals : Bool) : (source : List Source
     let tail ← checkConjuncts scope allowGlobals rest
     return ⟨operand.val :: tail.val, .cons operand.property tail.property⟩
 
+/-- Only the linked name addition and subtraction profile; the module
+runner's broader arithmetic and mutable-container rules are separate. -/
+def linkedAugment? : Source.BinaryOperator → Option IntegerAugment
+  | .add => some .add
+  | .sub => some .sub
+  | _ => none
+
 inductive Translation : (tree : ScopeTree) → Nat → List Source.Stmt →
     Code (frameLayout tree.scope) → Prop where
   | ret {tree index source target rest} (ordinary : tree.scope.context.containsYield = false)
@@ -988,6 +996,18 @@ inductive Translation : (tree : ScopeTree) → Nat → List Source.Stmt →
       (assignment : Assignment statement name source) (destination : SlotTranslation tree.scope name slot)
       (value : ExprTranslation tree.scope source target) (tail : Translation tree index rest next) :
       Translation tree index (statement :: rest) (.assign slot target next)
+  | augmentSlot {tree index name operator source rest slot rhs op next}
+      (operation : linkedAugment? operator = some op)
+      (destination : SlotTranslation tree.scope name slot)
+      (right : TupleIndexKey tree.scope source rhs) (tail : Translation tree index rest next) :
+      Translation tree index (.augAssign name operator source :: rest)
+        (.assign slot (.augmentName op (.read slot) rhs) next)
+  | augmentGlobal {tree index name operator source rest rhs op next}
+      (operation : linkedAugment? operator = some op)
+      (destination : tree.scope.access name = some .declaredGlobal)
+      (right : TupleIndexKey tree.scope source rhs) (tail : Translation tree index rest next) :
+      Translation tree index (.augAssign name operator source :: rest)
+        (.assignGlobal name (.augmentName op (.global name) rhs) next)
   | assert {tree index source target rest next}
       (test : ExprTranslation tree.scope source target) (tail : Translation tree index rest next) :
       Translation tree index (.assert_ source none :: rest) (.assert target next)
@@ -1336,6 +1356,19 @@ private def lowerOrdinaryBody (tree : ScopeTree) (allowGlobals : Bool)
           .closure found scopeMatches.1 scopeMatches.2 destination.property parameterSlots.property.1
             parameterSlots.property.2 captures code.property next.property⟩
       else throw (.scopeTree path)
+  | .augAssign name operator source :: rest => do
+    match operation : linkedAugment? operator with
+    | none => throw .bodyShape
+    | some op =>
+      let right ← lowerTupleIndexKey tree.scope allowGlobals source
+      let tail ← lowerOrdinaryBody tree allowGlobals ordinary childIndex rest
+      if declared : allowGlobals = true ∧ tree.scope.access name = some .declaredGlobal then
+        return ⟨.assignGlobal name (.augmentName op (.global name) right.val) tail.val,
+          .augmentGlobal operation declared.2 right.property tail.property⟩
+      else
+        let destination ← lowerSlot tree.scope name
+        return ⟨.assign destination.val (.augmentName op (.read destination.val) right.val) tail.val,
+          .augmentSlot operation destination.property right.property tail.property⟩
   | statement :: rest => do
     match found : mutation? tree.scope allowGlobals statement with
     | some mutation =>

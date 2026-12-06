@@ -771,6 +771,7 @@ operands have been saved. The divisor and shift errors retain their stock payloa
 inductive IntegerAugment where
   | add | sub | mul | trueDiv | floorDiv | modulo | pow
   | bitAnd | bitOr | bitXor | shiftLeft | shiftRight
+  deriving Repr
 
 def IntegerAugment.eval (op : IntegerAugment) (left right : Value) : Except Failure Value := do
   let .int lhs := left | throw .unsupportedAugmentedAssignment

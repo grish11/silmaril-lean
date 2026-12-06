@@ -168,8 +168,8 @@ def binding_target(node):
     raise UnsupportedSyntax(node)
 
 
-def suite(nodes):
-    return lean_list(map(statement, nodes))
+def suite(nodes, *, function_body=False):
+    return lean_list(statement(node, function_body=function_body) for node in nodes)
 
 
 def handler(node):
@@ -181,11 +181,13 @@ def import_name(alias):
     return f"{{ member := {quote(alias.name)}, «alias» := {option(alias.asname, quote)} }}"
 
 
-def statement(node, *, module_body=False):
+def statement(node, *, module_body=False, function_body=False):
     match node:
         case ast.Assign(targets=targets, value=value):
             return constructor("assignTargets", lean_list(map(binding_target, targets)), expression(value))
-        case ast.AugAssign(target=ast.Name(id=name), op=op, value=value) if module_body and type(op) is not ast.MatMult:
+        case ast.AugAssign(target=ast.Name(id=name), op=op, value=value) if (
+            (module_body and type(op) is not ast.MatMult) or (function_body and type(op) in (ast.Add, ast.Sub))
+        ):
             return constructor("augAssign", quote(name), BINARY[type(op)], expression(value))
         case ast.Delete(targets=targets):
             return constructor("deleteTargets", lean_list(map(binding_target, targets)))
@@ -224,7 +226,7 @@ def statement(node, *, module_body=False):
         case ast.FunctionDef(name=name, args=args, body=body, decorator_list=decorators, returns=returns):
             if getattr(node, 'type_params', []):
                 raise UnsupportedSyntax(node)
-            return constructor("functionDef", quote(name), parameters(args), suite(body),
+            return constructor("functionDef", quote(name), parameters(args), suite(body, function_body=True),
                                lean_list(map(expression, decorators)), option(returns, expression))
         case ast.ClassDef(name=name, bases=bases, keywords=keywords, body=body, decorator_list=decorators):
             if getattr(node, 'type_params', []):
