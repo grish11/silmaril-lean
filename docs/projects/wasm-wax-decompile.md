@@ -770,6 +770,38 @@ included, as executable regressions. The following are not covered:
 * more parameters, other value types, and unary, comparison and conversion operators;
 * lowering and bytes.
 
+### Parsing a rendered operator tree back, token level
+
+`Silmaril.Wasm.Wax.Full.Decompile.Param.OpTreeParse` proves that production precedence climbing
+reads back every token sequence of the renderer model. `OpTree.kinds p e` (in
+`OpTreeParse.Defs`, proof-free) models the token kinds the renderer prints for `OpTree.wax e` at
+precedence `p`:
+
+* the infix levels `|` 5, `^` 6, `&` 7, shifts 8, `+ -` 9 and `* /s /u %s %u` 10;
+* the left operand at the operator's level and the right one a level higher;
+* parentheses exactly when the context level is higher than the operator's;
+* rotations as `a.rotl(b)` / `a.rotr(b)`.
+
+`expr_opTree_kinds` concerns any token array whose kinds, from position `i`, are `e.kinds p`,
+then a token `u` with `Stops p u`, then anything. `Stops p u` means `u` is a closing token or an
+operator below level `p`. On such an array, production `Parse.expr` at level `p` consumes exactly
+`e.kinds p` and returns `OpTree.wax e` up to locations, with kind `.plain` or `.call`:
+
+* at any locations and with any suffix;
+* at explicit fuel `n + 16 · e.size + 16`, as received by `expr` at the call. Showing that an
+  enclosing grammar passes this much fuel down is each caller's obligation.
+
+The proof splits a printed tree into a primary and tail items. It steps the production
+`exprTail` loop body, which is restated as `etBody` and proved equal by `rfl`, through the items,
+and inducts on tree size.
+
+That production render followed by `lex` yields `e.kinds p` remains a separate obligation.
+`OpTreeParse.Tests` checks it on complete enumerations: all trees of depth at most 1 over every
+operator, and all trees of depth at most 2 over `-`, `*` and `.rotl`. On each, lexing gives
+exactly the modeled kinds around the expression, and `parseString` gives `treeAst t e` up to
+locations. The statement, function field and module around the expression are not lifted
+here, and no full round trip is claimed.
+
 ## Input stage
 
 `Input.ofModule` and `Input.ofBytes` define what the decompiler accepts. Their errors are separate:
