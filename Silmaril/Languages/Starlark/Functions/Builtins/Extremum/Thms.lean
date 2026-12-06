@@ -8,7 +8,7 @@ public section
 namespace Silmaril.Languages.Starlark.Functions.Builtins
 
 open Lists
-open Lists.Iteration (SequentialCursor finishState)
+open Lists.Iteration (RuneCursor SequentialCursor finishState)
 
 variable {kind : ExtremumKind} {calls : Lists.Value → State → Outcome Lists.Value → Prop}
   {key : Lists.Value → Meaning Lists.Value}
@@ -63,5 +63,21 @@ theorem scan_visits_prefix {fuel : Nat} {cursor : SequentialCursor} {best : Opti
     (run : ScansExtremum kind calls fuel cursor best s visits out) :
     visits.length ≤ fuel ∧ ∃ tail, cursor.collect = visits ++ tail :=
   Proofs.Languages.Starlark.Functions.Builtins.scan_visits_prefix run
+
+/-- An immutable view captures no heap guard, does not inspect the source,
+and leaves the reached state unchanged. -/
+theorem acquireExtremum_runes (kind : ExtremumKind) (ordinal : Bool) (bytes : Array UInt8) (state : State) :
+    acquireExtremum kind (.iterable (.stringCodepoints ordinal bytes)) state =
+      .ok (none, .runes ordinal ⟨⟨bytes⟩, 0⟩) state := rfl
+
+/-- At the cap only EOF matters. The next byte is not decoded and no key is
+called, even if the next item would have faulted. -/
+theorem scanExtremum_rune_limit (kind : ExtremumKind) (key : Lists.Value → Meaning Lists.Value)
+    (ordinal : Bool) (cursor : RuneCursor) (best : Option Candidate) (state : State) :
+    scanExtremum kind key 0 (.runes ordinal cursor) best state =
+      if cursor.source.size ≤ cursor.offset then finishExtremum kind best state
+      else .error (.extremumWorkLimit kind extremumBudget) state := by
+  by_cases ended : cursor.source.size ≤ cursor.offset <;>
+    simp [scanExtremum, SequentialCursor.exhausted, ended] <;> rfl
 
 end Silmaril.Languages.Starlark.Functions.Builtins
