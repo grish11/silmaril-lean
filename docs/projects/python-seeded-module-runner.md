@@ -386,7 +386,26 @@ original explicitly provided helpers and stock `TypeError`. Line 32 uses
 the existing callback transport: the real binder raises
 `positionalArity 1 0` without entering `f4` or allocating a tuple, and the
 helper catches it. The default environment still fails at the first
-missing `___assertEqual`; `lambda_stararg.py` still fails compilation.
+missing `___assertEqual`.
+
+For a named call used as another call's actual, the source checker may
+expand one final `*` applied to a closed tuple of exact integer literals.
+The preceding actuals must also be exact positional integer literals, and
+the total after expansion is at most four. The checker retains the original
+expressions in order and lowers them through the ordinary positional-actual
+translation. There is no runtime spread object in this profile: evaluating
+and expanding the closed tuple has no observable effect, and the tuple
+itself is never passed to the callee. The live outer callee is read first;
+the inner call uses the existing saved defaults, collector allocation,
+arity checks and helper transport. No rule is added for a named or computed
+spread, a list spread, multiple spreads, or keyword binding.
+
+This admits and executes the unchanged `lambda_stararg.py` with both
+explicit helper placements, including the final caught shortage. Without
+the helpers the newly admitted file instead stops at the original missing
+`___assertEqual`. The [differential](../../scripts/check-python-lambda-tuple-spread.py)
+checks all physical prefixes of both lambda fixtures and the refusal and
+cutoff boundaries.
 
 The rank-5 body conjunction checks two or three single numeric comparisons
 in a message-free `assert`, in source order. Each element uses either the
@@ -725,10 +744,11 @@ lambda probes is recorded in the focused comparison below; a defaulted flat
 discard does not support their result-binding, assertion or callback routes.
 Whole execution also needs nested tuple results, tuple
 equality in the helper, and `___assertRaises(TypeError, ...)` with
-positional callback arguments. `lambda_stararg.py` additionally needs
-starred source lowering. CPython reaches a missing `TypeError` when
-given only the helper names. Both inputs complete once that class is
-supplied. Run the focused comparison with CPython 3.13.5 using
+positional callback arguments. The checked lambda profiles described above
+now cover those routes, including the final literal tuple spread in
+`lambda_stararg.py`. CPython reaches a missing `TypeError` when given only
+the helper names. Both lambda inputs complete with that class explicitly
+supplied. The core binder controls are in
 `python3 -I scripts/check-python-variadic-positional.py`.
 
 The decorator row completes normally in CPython with no helpers. Its

@@ -396,6 +396,19 @@ def lowerCallValues (scope : Scope) : (source : List (Source.ArgumentKind × Sou
     return ⟨value.val :: tail.val, .cons value.property tail.property⟩
   | _ => .error .argumentProfile
 
+def exactIntActual? : Source.ArgumentKind × Source.Expr → Option Int
+  | (.positional, expression) => integerLiteral? expression
+  | _ => none
+
+/-- A named nested call can expand one final closed tuple of exact integers.
+Keep the original operand expressions in order. No dynamic iterable,
+keyword, or observable tuple construction is admitted. -/
+def literalTupleExpansion? (arguments : List (Source.ArgumentKind × Source.Expr)) :
+    Option (List (Source.ArgumentKind × Source.Expr)) := do
+  let some (.unpackIterable, .tuple items) := arguments.getLast? | none
+  let flat := arguments.dropLast ++ items.map (.positional, ·)
+  if flat.length ≤ 4 && flat.all (fun argument => (exactIntActual? argument).isSome) then some flat else none
+
 inductive CallTargetExpression : Source.Expr → Source.Expr → List (Source.ArgumentKind × Source.Expr) → Prop where
   | plain (callee : Source.Expr) (arguments : List Source.Expr) :
       CallTargetExpression (.call callee arguments) callee (arguments.map (.positional, ·))
@@ -817,6 +830,11 @@ inductive ArgumentTranslation (scope : Scope) : Source.Expr → CallArgument sco
   | call {source name arguments reference operands}
       (shape : CallExpression source name arguments) (translated : PositionalValues scope arguments operands) :
       ArgumentTranslation scope source (.call name reference operands)
+  | literalTupleCall {source name arguments reference flattened operands}
+      (shape : CallExpression source name arguments)
+      (expanded : literalTupleExpansion? arguments = some flattened)
+      (translated : PositionalValues scope flattened operands) :
+      ArgumentTranslation scope source (.call name reference operands)
   | attribute (read : AttributeRead scope) :
       ArgumentTranslation scope read.source (.attribute read)
   | attributeCall {source arguments read operands}
@@ -932,6 +950,10 @@ def lowerCallArgument (scope : Scope) (receivers : ModuleReceivers) : (source : 
   | source => do
     if let some ⟨(name, arguments), shape⟩ := callExpression? source then
       let some reference := globalReference? scope name | throw (.unresolvedGlobal name)
+      if expanded : (literalTupleExpansion? arguments).isSome then
+        let flattened := (literalTupleExpansion? arguments).get expanded
+        let operands ← lowerCallValues scope flattened
+        return ⟨.call name reference operands.val, .literalTupleCall shape (Option.some_get expanded).symm operands.property⟩
       match shapeArguments : arguments with
       | [(.positional, .dictionary entries)] =>
         match checked : entries.mapM Dictionary.entry? with
@@ -1150,12 +1172,7 @@ def StarredListAssertion.check (scope : Scope) :
     return ⟨⟨callee, spread, target, argument⟩, .checked shape target argument⟩
   | _ => none
 
-/-- Exactly the positional arguments of a small, named singleton assertion.
-The live call target is resolved by the ordinary call path, not by this checker. -/
-def exactIntActual? : Source.ArgumentKind × Source.Expr → Option Int
-  | (.positional, expression) => integerLiteral? expression
-  | _ => none
-
+/-- The live call target is resolved by the ordinary call path. -/
 structure PositionalNoneAssertion (scope : Scope) where
   callee : Name
   actuals : List Int
