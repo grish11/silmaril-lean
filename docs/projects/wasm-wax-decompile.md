@@ -1043,6 +1043,47 @@ they are not instances of this profile. Only decompile is covered: render, lex, 
 resolve and bytes are not claimed for this profile. `CTrees.Tests` checks decompile and
 validation on a small sample.
 
+### Direct calls through reified operands
+
+`Silmaril.Wasm.Wax.Full.Decompile.Param.Reify` gives a reusable per-expression interface for
+decompile. `Reifies C code nt x w` (proof-free) says that, in validation context `C`, `code`
+behaves at every production stage as one inline operand of numeric type `nt` that needs no
+hoisting:
+
+* production `checkSeq` on `code ++ rest` equals `checkSeq` on `rest` with `nt` pushed, for every
+  stack, goal and continuation;
+* production `Fold.foldSeq Stack.oracle` pushes the single-value tree `(x, 1)`, for every stack,
+  work stack and continuation;
+* production `Convert.term` turns `x` into `w` with no hoisted statements or label uses;
+* `w` has no block parameters.
+
+`reifies_ctree` proves it for every constant tree in any context whose locals 0 and 1 have the
+tree's type, from the existing single-tree facts. `reifies_call` proves it for a direct `call f`
+on reified operands when the context gives `f` a function type whose parameters are the
+operands' numeric types in order and whose result is exactly one numeric type. The expression is
+`f_f(w₁, …, wₙ)` in operand order, and zero operands are included. `fold_reified` and
+`forest_reified` give the whole-body consequences.
+
+These are reconstruction guarantees: they fix the stack values, fold tree and Wax expression the
+decompiler produces. They are not effect or semantic-equivalence results, and a direct call may
+have observable effects. There is no acyclicity premise: decompile does not depend on whether
+calls recurse.
+
+Not covered:
+
+* calls whose callee has zero or several results (`reifies_call` requires exactly one);
+* operands that need hoisting;
+* reference-typed parameters;
+* the indirect and tail-call forms, which production rejects;
+* module assembly from reified bodies, and render, parse, lowering and readback.
+
+`Reify.Tests` checks three things on samples:
+
+* an asymmetric `(i32, i64)` call with a zero-argument operand;
+* a self-call;
+* one two-result and one zero-result call, each giving a two-statement body rather than one
+  inline call. This shows the single-result premise is not vacuous on those samples only.
+
 ### Byte entry for the operator-tree family
 
 `Silmaril.Wasm.Wax.Full.Decompile.Param.OpTreeBytes.Thms` lifts `decompile_treeMod` to the byte
