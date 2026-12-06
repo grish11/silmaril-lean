@@ -749,7 +749,7 @@ faults, reversed operands, right-hand representatives, and fresh results
 from frozen, active, and aliased operands. Integer `&` is a positive
 control. Host probes check stored float words in both orientations and
 label uncapped Go snapshots separately from checked-only refusal. Go's set
-`&=` is a wider control only.
+`&=` has its own named-target corpus below.
 
 ```bash
 lake build --wfail +Silmaril.Languages.Starlark.Frontend.Module.SetAmpChecks \
@@ -824,6 +824,27 @@ lake env lean -DautoImplicit=false -DwarningAsError=true --run \
 (
   cd "$starlark_unicode_check/oracle"
   GOTOOLCHAIN=local go run "$starlark_repo/scripts/starlark/unicode/set-isub-oracle.go" "$set_isub_dir"
+)
+```
+
+### Named set intersection
+
+Compare unchanged `name &= right` sources for load/RHS/store priority,
+fresh rebinding, right-hand order and stored values, aliases/self,
+frozen and active inputs, mixed-type faults, and unchanged integer AND.
+Indexed set `&=` (direct and staged), set `^=`, and uncapped Go snapshot
+sizes are wider controls. Lean host checks cover malformed cells, both
+input caps even with no hits, exact float words, and lexical slot writeback.
+
+```bash
+lake build --wfail +Silmaril.Languages.Starlark.Frontend.Module.SetIandChecks \
+  +Silmaril.Languages.Starlark.Functions.NamedAugment.Thms
+set_iand_dir="$starlark_unicode_check/set-iand"
+lake env lean -DautoImplicit=false -DwarningAsError=true --run \
+  scripts/starlark/unicode/SetIandFixtures.lean "$set_iand_dir"
+(
+  cd "$starlark_unicode_check/oracle"
+  GOTOOLCHAIN=local go run "$starlark_repo/scripts/starlark/unicode/set-iand-oracle.go" "$set_iand_dir"
 )
 ```
 

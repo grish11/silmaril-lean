@@ -87,13 +87,12 @@ def expected : List (String × String) :=
 def successEffects : List Int := [1,2]
 
 inductive Failure where
-  | type | index | augmented
+  | type | index
 
 def Failure.matches (failure : Failure) (error : Lists.Error) : Bool :=
   match failure with
   | .type => error == .scalarOperation (.binaryType .bitAnd)
   | .index => error == .indexRange 0 0
-  | .augmented => match error with | .augmentedType .bitAnd (.set _) (.set _) => true | _ => false
 
 inductive GoExpected where
   | sharedFault (diagnostic : String)
@@ -129,8 +128,6 @@ def faults : List Fault :=
      .sharedFault "index 0 out of range: empty list"⟩,
    ⟨"right_fault_beats_type", "out = note(1, []) & fail(2 if left.pop() == 1 else 3)", [1,2], .index, trimmed,
      .sharedFault "index 0 out of range: empty list"⟩,
-   ⟨"augmented_not_admitted", "def f():\n    current = left\n    current &= note(1, right)\n    return repr((current, left))\nout = f()", [1],
-     .augmented, initialText, .widerSuccess "(set([0, True, 1]), set([1.0, -0.0, None, True, 7]))"⟩,
    ⟨"dictionary_is_not_an_amp_branch", "out = note(1, {1: 2}) & note(2, {1: 3})", [1,2], .type, initialText,
      .sharedFault "unknown binary op: dict & dict"⟩]
 
