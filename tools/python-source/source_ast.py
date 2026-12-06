@@ -193,20 +193,25 @@ def module_assignment_target(target):
     return binding_target(target)
 
 
-def suite(nodes, *, function_body=False, loop_body=False):
-    return lean_list(statement(node, function_body=function_body, loop_body=loop_body) for node in nodes)
+def suite(nodes, *, function_body=False, loop_body=False, module_scope=False, protected_module=False):
+    return lean_list(statement(node, function_body=function_body, loop_body=loop_body,
+                               module_scope=module_scope, protected_module=protected_module) for node in nodes)
 
 
-def handler(node):
+def handler(node, *, module_scope=False, protected_module=False):
     return ("{ condition := " + option(node.type, expression)
-            + ", target := " + option(node.name, quote) + ", body := " + suite(node.body) + " }")
+            + ", target := " + option(node.name, quote) + ", body := "
+            + suite(node.body, module_scope=module_scope, protected_module=protected_module) + " }")
 
 
 def import_name(alias):
     return f"{{ member := {quote(alias.name)}, «alias» := {option(alias.asname, quote)} }}"
 
 
-def statement(node, *, module_body=False, function_body=False, loop_body=False):
+def statement(node, *, module_body=False, function_body=False, loop_body=False,
+              module_scope=False, protected_module=False):
+    module_scope = module_scope or module_body
+    nested = dict(module_scope=module_scope, protected_module=protected_module)
     match node:
         case ast.Assign(targets=targets, value=value):
             lower_target = module_assignment_target if module_body and len(targets) == 1 else binding_target
@@ -214,7 +219,7 @@ def statement(node, *, module_body=False, function_body=False, loop_body=False):
         case ast.AugAssign(target=ast.Name(id=name), op=op, value=value) if (
             (module_body and type(op) is not ast.MatMult)
             or (function_body and type(op) in (ast.Add, ast.Sub))
-            or (loop_body and type(op) in (ast.Add, ast.Sub)
+            or ((loop_body or protected_module) and type(op) in (ast.Add, ast.Sub)
                 and (delta := signed_integer_literal(value)) is not None and abs(delta) <= 64)
         ):
             return constructor("augAssign", quote(name), BINARY[type(op)], expression(value))
@@ -245,13 +250,18 @@ def statement(node, *, module_body=False, function_body=False, loop_body=False):
             return constructor(kind, lean_list(map(quote, names)))
         case ast.If(test=test, body=body, orelse=otherwise) | ast.While(test=test, body=body, orelse=otherwise):
             kind = "if_" if isinstance(node, ast.If) else "while_"
-            return constructor(kind, expression(test), suite(body, loop_body=loop_body or kind == "while_"),
-                               suite(otherwise, loop_body=loop_body))
+            return constructor(kind, expression(test), suite(body, loop_body=loop_body or kind == "while_", **nested),
+                               suite(otherwise, loop_body=loop_body, **nested))
         case ast.For(target=target, iter=iterator, body=body, orelse=otherwise):
-            return constructor("for_", binding_target(target), expression(iterator), suite(body, loop_body=True),
-                               suite(otherwise, loop_body=loop_body))
+            return constructor("for_", binding_target(target), expression(iterator), suite(body, loop_body=True, **nested),
+                               suite(otherwise, loop_body=loop_body, **nested))
         case ast.Try(body=body, handlers=handlers, orelse=otherwise, finalbody=cleanup):
-            return constructor("try_", suite(body), lean_list(map(handler, handlers)), suite(otherwise), suite(cleanup))
+            # The bounded module cursor checks finally-only or one unbound named filter.
+            checked = (not handlers and bool(cleanup) or len(handlers) == 1
+                       and isinstance(handlers[0].type, ast.Name) and handlers[0].name is None)
+            protected = dict(module_scope=module_scope, protected_module=module_scope and checked)
+            return constructor("try_", suite(body, **protected), lean_list(handler(h, **protected) for h in handlers),
+                               suite(otherwise, **protected), suite(cleanup, **protected))
         case ast.Import(names=[name]):
             return constructor("importModule", import_name(name))
         case ast.ImportFrom(module=module, level=level, names=[ast.alias(name="*", asname=None)]):

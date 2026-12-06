@@ -131,7 +131,7 @@ inductive Checked (scope : Scope) : Nat → List Stmt → Code scope → Prop wh
       (next : Checked scope depth rest tail) :
       Checked scope depth (.assignTargets [.name name] (.binary .sub left right) :: rest)
         (.step (.subtract ⟨name, reference⟩ lhs rhs) tail)
-  | augment {depth name operator source rest op delta tail} (live : 0 < depth)
+  | augment {depth name operator source rest op delta tail}
       (reference : GlobalReference scope name) (operation : counterOperator? operator = some op)
       (amount : signedInt? source = some delta) (bounded : delta.natAbs ≤ 64)
       (next : Checked scope depth rest tail) :
@@ -257,10 +257,10 @@ def check (scope : Scope) (depth : Nat) : (source : List Stmt) → Option {code 
     let reference ← globalReference? scope name
     match operation : counterOperator? operator, amount : signedInt? source with
     | some op, some delta =>
-      if bounded : 0 < depth ∧ delta.natAbs ≤ 64 then
+      if bounded : delta.natAbs ≤ 64 then
         let next ← check scope depth rest
         return ⟨.step (.augment ⟨name, reference⟩ op delta) next.val,
-          .augment bounded.1 reference operation amount bounded.2 next.property⟩
+          .augment reference operation amount bounded next.property⟩
       else none
     | _, _ => none
   | .expression (.callWith (.attribute (.name name) "append") [(.positional, source)]) :: rest => do
