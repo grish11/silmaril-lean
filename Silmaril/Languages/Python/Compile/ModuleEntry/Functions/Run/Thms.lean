@@ -81,6 +81,26 @@ theorem settleClassStatement_success {scope : Source.Scope} (session : Core.Modu
       .ready ((Core.Module.Functions.reachedSession session.globals heap session.lists session.classBuilder).bindGlobal
         destination value) rest := rfl
 
+/-- The original Ordinary nested call saves the outer descriptor first,
+then calls the inner function once, evaluates the expected integer and
+invokes the saved descriptor. This is the same program in Finite. -/
+theorem prepareSavedHelperActual_project (session : Core.Module.Functions.Session)
+    (heap : Core.Closure.Finite.HeapTable) (rows : Core.Closure.Finite.Executor.CodeRows)
+    (fuel : Nat) (outer inner : String) (inputs : List Core.Module.Functions.Operand) (expected : Int) :
+    let frame : Core.Closure.Frame ⟨4, 0, 0⟩ := ⟨fun _ => none, Fin.elim0, Fin.elim0⟩
+    let slot (index : Fin 4) : Core.Closure.Slot ⟨4, 0, 0⟩ := .local index
+    let body : Core.Closure.Executor.Body ⟨4, 0, 0⟩ :=
+      .store (slot 0) (.readGlobal outer) <|
+      .call (slot 2) (.readGlobal inner) (inputs.map Core.Module.Functions.Operand.lower) <|
+      .store (slot 3) (.literal (.int expected)) <|
+      .call (slot 1) (.read (slot 0)) [.read (slot 2), .read (slot 3)] (.ret (.read (slot 1)))
+    let finite := Core.Closure.Finite.Executor.runPrefixWith rows session.globals session.classBuilder fuel
+      (.running ⟨heap, frame⟩ body [])
+    let ordinary := (prepareNestedCall { session with heap := heap.project } .discard outer
+      [.call inner inputs, .scalar (.literal (.int expected))]).runPrefix rows.project fuel
+    (finite.1, finite.2.project) = (ordinary.1, ordinary.2.state) :=
+  Core.Closure.Finite.Executor.runPrefixWith_project rows session.globals session.classBuilder fuel _
+
 /-- Both calls and the equality continuation have the ordinary finite
 prefix projection, using only private slots for the intermediate values. -/
 theorem prepareChainedAssertion_project (session : Core.Module.Functions.Session)

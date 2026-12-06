@@ -198,8 +198,8 @@ does not allow computed defaults, `__defaults__` mutation or observation,
 keyword/unpacked calls, or nested default declarations.
 
 Seeded records the exact descriptor on successful publication of this
-profile, separate from its fixed-arity and escape ledgers. Only the flat
-module discard consults the saved ledger: it selects the live callee and
+profile, separate from its fixed-arity and escape ledgers. The flat module
+discard consults the saved ledger: it selects the live callee and
 resolves supplied operands in order, then passes up to nine exact integers
 unchanged to the Ordinary invocation (the ninth can exercise excess arity).
 No adapter supplies placeholder/default arguments or checks for exact arity
@@ -226,18 +226,35 @@ These exact integer literals require no runtime reads or writes at definition
 time; publication does not enter the body, allocate a frame, or emit a call
 receipt. The lambda uses the same existing call routes as a checked `def`:
 Ordinary uses the shared binder, and Seeded consults the saved ledger only
-on the flat integer discard route. There is no new Seeded authorization for
-binding a result, asserting on a call, or passing through a helper. Signed
+on the flat integer discard route and the bounded helper actual described
+below. This adds no Seeded authorization for binding a result or asserting
+on a call. Signed
 unary expressions, general default expressions, collectors, other body
 shapes and default-object introspection remain outside this slice. The
 unchanged `lambda_defaults.py:2` and `lambda_stararg.py:2` publish `f1`.
-`lambda_defaults.py:8` also checks and links `f2`; the unchanged prefix in an
-empty seed stops at the earlier missing `___assertEqual`, before publishing
-`f2`. Supplying the explicit legacy helper does not authorize its nested saved-
-default call. Neither whole file is admitted. Run the
+`lambda_defaults.py:8` also checks and links `f2`. In an empty seed the
+unchanged prefix still stops at the earlier missing `___assertEqual`, before
+publishing `f2`. With the explicit legacy equality helper it enters `f1`
+with `11`, then with the override `22`, and publishes `f2` without entering
+it. Neither whole file is admitted. Run the
 `scripts/check-python-literal-default-lambda.py` and
 `scripts/check-python-literal-default-tuple-lambda.py` controls with CPython
 3.13.5, `--upstream <corpus>` and `--output <json>`.
+
+The helper bridge is only for a top-level discarded call whose selected
+value is the explicit legacy equality helper. Its first actual is a named
+call with zero or one literal integer actual; its second actual is a literal
+integer. The bridge uses the same resolved, same-run saved descriptor check
+and Ordinary binder as discard, with no extra frame-builtins path. It saves
+the outer descriptor before looking up the inner one and uses the returned
+value, not an expected-value substitute. Reached writes and heap survive
+inner errors, faults and cutoffs; only settled observations retain their
+existing receipts. An inner failure skips the outer helper. A missing helper
+precedes inner lookup; a nonmatching descriptor uses the original route,
+not a hidden helper fallback. Protected calls, starred actuals, and other
+nested call or result-binding routes are unchanged. Run
+`scripts/check-python-saved-default-helper-actual.py` with the same options
+for the priority, refusal and reached-state controls.
 
 The rank-5 body conjunction checks two or three single numeric comparisons
 in a message-free `assert`, in source order. Each element uses either the
