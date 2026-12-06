@@ -61,7 +61,9 @@ picks fresh codes.
 
 Restrictions: trees are given syntax, with no normalization of arbitrary mixed syntax
 into them and no completeness claim for arbitrary mixed syntax; the input
-context is atomic; `Skel`, `GTree` and `HTree` and their theorems are unchanged.
+context is atomic (composite input contexts are opened by shape down to these
+trees in `BTree.Ctx`); `Skel`, `GTree` and `HTree` and their theorems are
+unchanged.
 -/
 
 public section
