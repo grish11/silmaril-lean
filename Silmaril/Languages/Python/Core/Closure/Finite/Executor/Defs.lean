@@ -146,7 +146,7 @@ def invokeNative (rows : CodeRows) (heap : HeapTable) (caller : Call.Saved Closu
       | .ok active => (some (.enter callee), enter active)
       | .error failure => failDispatch heap stack failure
   | native =>
-    match Closure.Executor.invokeImmediate preparation heap arguments native globals with
+    match Closure.Executor.invokeImmediate preparation heap arguments native globals rows.project with
     | .ok value reached => (none, .receiving reached caller stack (.ok value))
     | .error error reached => fail reached stack error
 

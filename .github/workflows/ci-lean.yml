@@ -55,6 +55,7 @@ env:
     scripts/check-python-live-cursors.py
     scripts/check-python-identity-generator.py
     scripts/check-python-function-generator.py
+    scripts/check-python-yield-assignment.py
     scripts/check-python-linked-parallel-assignment.py
     scripts/check-python-class-literal-unpack.py
     scripts/check-python-protected-name-augment.py

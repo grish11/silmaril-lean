@@ -1260,6 +1260,7 @@ def generatorValue : Generator.Local → Value
   | .int value => .int value
   | .none => .none
   | .list address => .flatList ⟨address, []⟩
+  | .text value => .text value
 
 def generatorFault : Generator.Fault → Failure
   | .unbound slot => .defined (.unboundLocal slot)
@@ -1290,10 +1291,45 @@ def prepareGeneratorAppend (heap : Heap) (address : Nat) (value : Generator.Loca
   let some item := (generatorValue value).tupleElement? | throw .unsupportedPreparedCall
   return .flatListData origin (contents ++ [item])
 
+def readGeneratorGlobal (globals : GlobalLookup) (heap : Heap) (name : String) : Except Failure Value :=
+  match heap.lookupGlobal globals name with
+  | some value => .ok value
+  | none => .error (.defined (.nameError name))
+
+def generatorAssertEqual (globals : GlobalLookup) (heap : Heap) (frame : Generator.Frame)
+    (name : String) (left right : Generator.Read) : Except Failure Generator.Reply := do
+  let callee ← readGeneratorGlobal globals heap name
+  let lhs ← (frame.read left).mapError generatorFault
+  let rhs ← (frame.read right).mapError generatorFault
+  let .assertEqualHelper := callee | throw .unsupportedPreparedCall
+  match lhs, rhs with
+  | .none, .none => return .unit
+  | _, _ => (invokeAssertEqual heap [generatorValue lhs, generatorValue rhs]).map fun _ => .unit
+
+/-- Resolve the live callee, evaluate the reached operands once in order, and
+check a linked exact-nullary declaration before any binding or body entry.
+No successful arbitrary call out of the suspended frame is supplied. -/
+def generatorRejectCall (table : CodeTable) (globals : GlobalLookup) (heap : Heap) (frame : Generator.Frame)
+    (name : String) (arguments : List Generator.Read) : Failure :=
+  let checked : Except Failure Unit := do
+    let callee ← readGeneratorGlobal globals heap name
+    let actuals ← (arguments.mapM frame.read).mapError generatorFault
+    let .function fn := callee | throw .unsupportedPreparedCall
+    let .ok definition := Dispatch.resolve table fn.code | throw .unsupportedPreparedCall
+    unless definition.exactNullary && definition.parameters.slots.isEmpty && !definition.collectPositionals &&
+        definition.savedPositionals.isNone && (Call.firstDangling fn heap).isNone && !actuals.isEmpty do
+      throw .unsupportedPreparedCall
+    throw (.defined (.positionalArity 0 actuals.length))
+  match checked with
+  | .error failure => failure
+  | .ok () => .unsupportedPreparedCall
+
 /-- Each request performs at most one pull. Reads of the body constructor
 are late, and neither the generator nor the range is materialized. -/
-def performGenerator {H : Type} (ops : Preparation H) (globals : GlobalLookup) (heap : H) :
+def performGenerator {H : Type} (ops : Preparation H) (globals : GlobalLookup) (table : CodeTable) (heap : H) :
     Generator.Request → EStateM.Result Failure H Generator.Reply
+  | .assertEqual name left right frame => withHeap heap (generatorAssertEqual globals (ops.project heap) frame name left right)
+  | .rejectCall name arguments frame => .error (generatorRejectCall table globals (ops.project heap) frame name arguments) heap
   | .emptyList =>
     let address := (ops.project heap).next
     .ok (.value (.list address)) (ops.allocate heap (.flatList ⟨address, []⟩))
@@ -1346,14 +1382,16 @@ def finishFunctionGenerator {H : Type} (ops : Preparation H) (identity : CellId)
     storeGeneratorOutcome ops reached identity cursor (.error error)
 
 def resumeFunctionGenerator {H : Type} (ops : Preparation H) (globals : GlobalLookup) (heap : H)
-    (identity : CellId) (frame : Generator.Frame) : EStateM.Result Failure H Value :=
-  finishFunctionGenerator ops identity (Generator.run (performGenerator ops globals) 128 frame heap)
+    (identity : CellId) (frame : Generator.Frame) (table : CodeTable) : EStateM.Result Failure H Value :=
+  finishFunctionGenerator ops identity (match frame.resumeNext with
+    | .error fault => (.refused fault, heap)
+    | .ok ready => Generator.run (performGenerator ops globals table) 128 ready heap)
 
 def advanceIteratorWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (heap : H)
-    (iterator : Value) : EStateM.Result Failure H Value :=
+    (iterator : Value) (table : CodeTable := fun _ => none) : EStateM.Result Failure H Value :=
   match iterator with
   | .liveIterator id => match Iterator.liveCursor? (ops.project heap) id with
-    | some (.functionGenerator frame) => resumeFunctionGenerator ops globals heap id frame
+    | some (.functionGenerator frame) => resumeFunctionGenerator ops globals heap id frame table
     | _ => applyIteratorAction ops heap (Iterator.advance (ops.project heap) iterator)
   | _ => applyIteratorAction ops heap (Iterator.advance (ops.project heap) iterator)
 
@@ -1396,14 +1434,15 @@ def settleNativeExpectation {H Result : Type} (expected : List ExceptionClass) (
   | .error failure reached => .error failure reached
 
 def expectNativeException {H : Type} (ops : Preparation H) (heap : H) (onReturn : Option String)
-    (arguments : List Value) (globals : GlobalLookup := fun _ => none) : EStateM.Result Failure H Value :=
+    (arguments : List Value) (globals : GlobalLookup := fun _ => none)
+    (table : CodeTable := fun _ => none) : EStateM.Result Failure H Value :=
   match arguments with
   | expected :: .stockIterator .next :: actuals =>
     match actuals with
     | [iterator@(.liveIterator identity)] =>
       match expected.exceptionTargets?, Iterator.liveCursor? (ops.project heap) identity with
       | some classes, some (.functionGenerator ..) | some classes, some .closedGenerator =>
-        settleNativeExpectation classes onReturn (advanceIteratorWith ops globals heap iterator)
+        settleNativeExpectation classes onReturn (advanceIteratorWith ops globals heap iterator table)
       | _, _ => .error .unsupportedPreparedCall heap
     | _ => .error .unsupportedPreparedCall heap
   | expected :: .boundDictionary method object :: arguments =>
@@ -1644,7 +1683,8 @@ def invokeStockEmptyCell {H : Type} (ops : Preparation H) (heap : H) :
 /-- Immediate natives can mutate the reached heap without entering a
 Python frame. -/
 def invokeImmediate {H : Type} (ops : Preparation H) (heap : H) (arguments : List Value)
-    (native : NativeCallable) (globals : GlobalLookup := fun _ => none) : EStateM.Result Failure H Value :=
+    (native : NativeCallable) (globals : GlobalLookup := fun _ => none)
+    (table : CodeTable := fun _ => none) : EStateM.Result Failure H Value :=
   match native with
   | .generatorFunction definition => createFunctionGenerator ops heap definition arguments
   | .stockHasattr =>
@@ -1664,14 +1704,14 @@ def invokeImmediate {H : Type} (ops : Preparation H) (heap : H) (arguments : Lis
   | .stockDict => invokeStockDict ops heap some arguments
   | .stockSet => invokeStockSet ops heap some arguments
   | .stockIterator operation => match operation, arguments with
-    | .next, [iterator] => advanceIteratorWith ops globals heap iterator
+    | .next, [iterator] => advanceIteratorWith ops globals heap iterator table
     | _, _ => applyIteratorAction ops heap (Iterator.prepare (ops.project heap) operation arguments)
   | .boundIteratorNext receiver =>
     match arguments, Iterator.liveCursor? (ops.project heap) receiver with
-    | [], some (.functionGenerator frame) => resumeFunctionGenerator ops globals heap receiver frame
+    | [], some (.functionGenerator frame) => resumeFunctionGenerator ops globals heap receiver frame table
     | _, _ => applyIteratorAction ops heap (Iterator.prepareBoundNext (ops.project heap) receiver arguments)
   | .boundDictionary method object => invokeBoundDictionary ops heap some method object arguments
-  | .assertRaises onReturn => expectNativeException ops heap onReturn arguments globals
+  | .assertRaises onReturn => expectNativeException ops heap onReturn arguments globals table
   | native => withHeap heap (native.invokePure (ops.project heap) arguments)
 
 def invokePrepared {H : Type} (ops : Preparation H) (heap : H) (callee : Value)
@@ -2596,7 +2636,7 @@ def invokeNative (table : CodeTable) (heap : Heap) (caller : Call.Saved Continua
       | .ok active => (some (.enter callee), enter active)
       | .error failure => failDispatch heap stack failure
   | native =>
-    match invokeImmediate Preparation.ordinary heap arguments native globals with
+    match invokeImmediate Preparation.ordinary heap arguments native globals table with
     | .ok value reached => (none, .receiving reached caller stack (.ok value))
     | .error error reached => fail reached stack error
 

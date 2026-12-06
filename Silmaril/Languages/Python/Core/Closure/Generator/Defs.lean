@@ -1,5 +1,7 @@
 module
 
+public import Silmaril.Languages.Python.Core.Text.Defs
+
 /-! # Checked generator-function frames
 
 The program and frame do not contain host continuations or executor values.
@@ -16,6 +18,7 @@ inductive Local where
   | none
   | int (value : Int)
   | list (address : Nat)
+  | text (value : Core.Text)
   deriving DecidableEq, Repr
 
 inductive Read where
@@ -30,6 +33,9 @@ inductive Step where
   | add (slot : Nat) (rhs : Read)
   | yieldValue (value : Read)
   | yieldAssign (target : Nat) (value : Read)
+  | assertEqual (name : String) (left right : Read)
+  /-- Only a checked positional arity rejection is implemented. -/
+  | callAssign (target : Nat) (name : String) (arguments : List Read)
   deriving DecidableEq, Repr
 
 inductive Clause where
@@ -101,6 +107,8 @@ inductive Request where
   | append (address : Nat) (argument : Local)
   | acquireRange (arguments : List Read) (frame : Frame)
   | pull (iterator : Nat)
+  | assertEqual (name : String) (left right : Read) (frame : Frame)
+  | rejectCall (name : String) (arguments : List Read) (frame : Frame)
   deriving DecidableEq, Repr
 
 inductive Reply where
@@ -136,6 +144,11 @@ def decideStep (frame continuation : Frame) : Step → Except Fault Decision
   | .yieldValue value => do return .yielded (← frame.read value) continuation
   | .yieldAssign target value => do
     return .yielded (← frame.read value) { continuation with resumeSlot := some target }
+  | .assertEqual name left right => return .request (.assertEqual name left right frame) fun
+      | .unit => .ok continuation
+      | _ => .error .reply
+  | .callAssign _ name arguments =>
+    return .request (.rejectCall name arguments frame) (fun _ => .error .reply)
 
 def decide (frame : Frame) : Except Fault Decision :=
   match frame.loop with

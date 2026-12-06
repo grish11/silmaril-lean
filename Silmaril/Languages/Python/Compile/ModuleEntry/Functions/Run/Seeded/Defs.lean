@@ -696,11 +696,12 @@ def functionGeneratorHandle (heap : Heap) : Value → Bool
   | _ => false
 
 def invokeIterator (heap : Heap) (native : Core.Closure.NativeCallable)
-    (arguments : List Value) (globals : Core.Closure.Executor.GlobalLookup := fun _ => none) : CallObservation × Heap :=
+    (arguments : List Value) (globals : Core.Closure.Executor.GlobalLookup := fun _ => none)
+    (table : Core.Closure.Executor.CodeTable := fun _ => none) : CallObservation × Heap :=
   match arguments.mapM ordinaryValue? with
   | none => (⟨.error .unsupported, none⟩, heap)
   | some values =>
-    match Core.Closure.Executor.invokeImmediate .ordinary heap values native globals with
+    match Core.Closure.Executor.invokeImmediate .ordinary heap values native globals table with
     | .ok value reached => (⟨.ok (seededValue value), none⟩, reached)
     | .error (.defined error) reached => (⟨.error (.raised (.runtime error)), none⟩, reached)
     | .error _ reached => (⟨.error .unsupported, none⟩, reached)
@@ -741,17 +742,18 @@ def observeNativeExpectation {α : Type} (classes : List Core.Closure.ExceptionC
 Python code point. Scalar helper dispatch keeps its existing receipts. -/
 def invokeDescriptor (heap : Heap) (callee : Value) (arguments : List Value)
     (frameBuiltins : Option Core.Module.Dictionary.Object := none)
-    (globals : Core.Closure.Executor.GlobalLookup := fun _ => none) : CallObservation × Heap :=
+    (globals : Core.Closure.Executor.GlobalLookup := fun _ => none)
+    (table : Core.Closure.Executor.CodeTable := fun _ => none) : CallObservation × Heap :=
   match callee, arguments with
-  | .generatorFunction definition, values => invokeIterator heap (.generatorFunction definition) values globals
-  | .builtin (.iterator operation), values => invokeIterator heap (.stockIterator operation) values globals
-  | .boundIteratorNext receiver, values => invokeIterator heap (.boundIteratorNext receiver) values globals
+  | .generatorFunction definition, values => invokeIterator heap (.generatorFunction definition) values globals table
+  | .builtin (.iterator operation), values => invokeIterator heap (.stockIterator operation) values globals table
+  | .boundIteratorNext receiver, values => invokeIterator heap (.boundIteratorNext receiver) values globals table
   | .helper (.assertRaises onReturn), [expected, .builtin (.iterator .next), iterator] =>
     if functionGeneratorHandle heap iterator then
       match (ordinaryValue? expected).bind Core.Closure.Value.exceptionTargets? with
       | none => (⟨.error .unsupported, none⟩, heap)
       | some classes =>
-        let (observed, reached) := invokeIterator heap (.stockIterator .next) [iterator] globals
+        let (observed, reached) := invokeIterator heap (.stockIterator .next) [iterator] globals table
         (observeNativeExpectation classes onReturn observed.result, reached)
     else (Core.Module.SeededCall.invokeObserved callee arguments, heap)
   | .boundDictionary method receiver, values =>
@@ -887,7 +889,7 @@ def invokeCall (space : Namespace) (context : CallContext) (callee : Value) (arg
     if context.acceptsPublishedCall closure then invokeCallback space context expectation closure
     else (.ok ⟨.error .unsupported, none⟩, context.heap)
   | _ => let (result, heap) := invokeDescriptor context.heap callee arguments context.frameBuiltins
-          (generatorGlobals space context)
+          (generatorGlobals space context) context.table
          (.ok result, heap)
 
 /-- Only a finished invocation issues a receipt. Faults and live prefixes
@@ -1253,7 +1255,7 @@ def invokeArgumentIn (space : Namespace) (context : CallContext) (allowEscaped :
   | .linkedInstance instanceValue, _ => invokeLinkedInstance space context instanceValue values
   | .boundMethod method, _ => invokeOrdinaryValue space context (.boundMethod method) values
   | _, _ => let (result, heap) := invokeDescriptor context.heap callee values context.frameBuiltins
-             (if context.frameBuiltins.isNone then (callbackSession space context.heap).globals else fun _ => none)
+             (generatorGlobals space context) context.table
             (.ok result, heap)
 
 def resolveAttribute (space : Namespace) (heap : Heap) (read : Attribute) :
@@ -1519,7 +1521,7 @@ def observeGeneratorArgument (space : Namespace) (context : CallContext) (name i
   let argument := read input
   let .ok value := argument | return (argument, [], context.heap)
   let (result, reached) := invokeDescriptor context.heap saved [value] context.frameBuiltins
-    (generatorGlobals live context)
+    (generatorGlobals live context) context.table
   return argumentObservation name (.ok result, reached)
 
 def observeArgumentIn (space : Namespace) (context : CallContext) (argument : Argument)
@@ -1784,7 +1786,7 @@ def invokeNestedTarget (space : Namespace) (context : CallContext)
   | .linkedInstance instanceValue, _ => invokeLinkedInstance space context instanceValue values
   | .boundMethod method, _ => invokeOrdinaryValue space context (.boundMethod method) values
   | _, _ => let (result, heap) := invokeDescriptor context.heap callee values context.frameBuiltins
-              (generatorGlobals space context)
+              (generatorGlobals space context) context.table
             (.ok result, heap)
 
 /-- The callee and any earlier argument values have already been resolved.

@@ -55,4 +55,20 @@ theorem resumeNext_clears_target (frame reached : Frame) (resumed : frame.resume
       rw [← h]
     · simp [Frame.resumeNext, pending, Frame.write, valid] at resumed
 
+/-- The resume-input store does not change the loop cursor or its exact suffix. -/
+theorem resumeNext_control (frame reached : Frame) (resumed : frame.resumeNext = .ok reached) :
+    reached.pending = frame.pending ∧ reached.loop = frame.loop := by
+  cases pending : frame.resumeSlot with
+  | none =>
+    have equal : frame = reached := by simpa [Frame.resumeNext, pending] using resumed
+    subst reached
+    exact ⟨rfl, rfl⟩
+  | some slot =>
+    by_cases valid : slot < frame.locals.length
+    · have h : { frame with locals := frame.locals.set slot (some .none), resumeSlot := none } = reached := by
+        simpa [Frame.resumeNext, pending, Frame.write, valid] using resumed
+      rw [← h]
+      exact ⟨rfl, rfl⟩
+    · simp [Frame.resumeNext, pending, Frame.write, valid] at resumed
+
 end Silmaril.Languages.Python.Core.Closure.Generator
