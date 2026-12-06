@@ -567,6 +567,21 @@ and captured-builtin runs stop on the missing equality helper with
 module helper, not an ambient builtin. Dynamic indices, effectful
 RHSs, and overloaded item updates are outside this profile.
 
+In a captured Seeded frame, a reached range or missing-key fault from
+certain first operations in a checked `try` body uses that frame's live
+namespace to resolve named filters. These operations are closed list or
+tuple reads at bounded signed integer indices, literal text-key reads of
+live module dictionaries, and bounded literal integer-index stores of
+literal values into live module lists. The operation still runs once using
+the original read or mutation rules. Only the corresponding `IndexError`
+or `KeyError` selects the captured handler lookup. Module definitions
+shadow the captured dictionary; no ambient exception class is supplied.
+Filter order, handler targets, and cleanup retain their existing rules.
+Thus `testlists3.py`, `testlists4.py`, `testlists11.py`, `testtuples10.py`,
+and `testdicts1.py` retain the reached list or dictionary state and stop
+at their first missing filter in captured profiles. Noncaptured runs and
+other checked protected-body shapes keep their previous path.
+
 The full unchanged `dict-getitem.py` finishes with the pinned equality
 and exception helpers and stock TypeError in either supplemental
 placement. It inserts and replaces items, deletes one key, checks the

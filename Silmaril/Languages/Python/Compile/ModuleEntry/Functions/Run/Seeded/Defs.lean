@@ -2270,6 +2270,15 @@ def matchHandler (space : Namespace) (error : ModuleFailure) (name : String) : E
       (fun failure => failure.elim .unsupported (.raised ∘ .runtime))
   | _ => .error .unsupported
 
+/-- Test a named filter in the reached frame. A module binding, even an
+invalid filter, shadows the captured dictionary; the ambient seeds do not. -/
+def matchCapturedHandler (space : Namespace) (heap : Heap) (object : Core.Module.Dictionary.Object)
+    (error : ModuleFailure) (name : String) : Except ModuleFailure Bool := do
+  let .raised raised := error | throw .unsupported
+  let value ← capturedNativeRead (applyGlobalWrites space heap) heap object name
+  (ExceptionalTry.matchClass (fun _ => some value) handlerClass raised.classify name).mapError
+    (fun failure => failure.elim .unsupported (.raised ∘ .runtime))
+
 def ModuleFailure.handlerInstance? : ModuleFailure → Option Core.Closure.ExceptionInstance
   | .raised error => error.handlerInstance?
   | _ => none
@@ -2842,9 +2851,13 @@ def tryCallStep {scope : Scope} (space : Namespace) (context : CallContext)
 def finishTryPlan {scope : Scope} (space : Namespace)
     (step : Bool → Option ModuleFailure → TryReached → TryStep scope → ExceptionalTry.Outcome TryReached ModuleFailure)
     (inherited : Option ModuleFailure) (body : ExceptionalTry.Outcome TryReached ModuleFailure)
-    (plan : ExceptionalTry.Plan (TryStep scope)) : ExceptionalTry.Outcome TryReached ModuleFailure :=
+    (plan : ExceptionalTry.Plan (TryStep scope)) (indexedBuiltins : Option Core.Module.Dictionary.Object := none) :
+    ExceptionalTry.Outcome TryReached ModuleFailure :=
   let operations : ExceptionalTry.HandlerOperations TryReached ModuleFailure :=
-    { testClass := fun before => matchHandler (before.namespaceIn space)
+    { testClass := fun before =>
+        match indexedBuiltins with
+        | none => matchHandler (before.namespaceIn space)
+        | some object => matchCapturedHandler (before.namespaceIn space) before.heap object
       bindCaught := fun before name pending =>
         (bindCaught (before.namespaceIn space) name pending).map
           (fun reached => { before with globals := reached.moduleGlobals })
@@ -2857,20 +2870,59 @@ def finishTryPlan {scope : Scope} (space : Namespace)
     | .error failure => some failure
   ExceptionalTry.runCleanup (suite active) ModuleFailure.isPythonError pending plan.cleanup
 
+/-- Classify a checked first indexed operation without evaluating it. In
+particular, the named receiver must already be a live module binding, not a
+value supplied by the ambient builtin table. No overload is selected here. -/
+def indexedHandlerOrigin? {scope : Scope} (space : Namespace) (heap : Heap) :
+    TryStep scope → Option Core.Closure.ExceptionClass :=
+  let lookup name := Core.Module.SeededCall.lookupBinding (applyGlobalWrites space heap).moduleGlobals name
+  let closed (items : List Core.Closure.GlobalTupleItem) := items.all fun
+    | .literal _ => true
+    | _ => false
+  let bounded (index : Int) : Bool := decide (index.natAbs ≤ 64)
+  fun
+  | .sequenceRead _ ⟨.list items, .literal (.int index)⟩
+  | .sequenceRead _ ⟨.tuple items, .literal (.int index)⟩ =>
+    if bounded index && closed items then some .indexError else none
+  | .sequenceRead _ ⟨.global name, .literal (.text _)⟩ =>
+    match lookup name with
+    | some (.dictionary object) => (heap.dictionaryEntries? object).map (fun _ => .keyError)
+    | _ => none
+  | .itemMutation (.store (.scalar (.literal _)) (.scalar (.readGlobal name)) (.scalar (.literal (.int index)))) =>
+    match lookup name with
+    | some (.flatList object) => if bounded index then (heap.flatListContents? object).map (fun _ => .indexError) else none
+    | _ => none
+  | _ => none
+
 def runTryPlan {scope : Scope} (space : Namespace)
     (step : Bool → Option ModuleFailure → TryReached → TryStep scope → ExceptionalTry.Outcome TryReached ModuleFailure)
     (inherited : Option ModuleFailure) (initial : TryReached)
-    (plan : ExceptionalTry.Plan (TryStep scope)) : ExceptionalTry.Outcome TryReached ModuleFailure :=
-  finishTryPlan space step inherited (ExceptionalTry.runReachedSuite (step true inherited) initial plan.body) plan
+    (plan : ExceptionalTry.Plan (TryStep scope)) (frameBuiltins : Option Core.Module.Dictionary.Object := none) :
+    ExceptionalTry.Outcome TryReached ModuleFailure :=
+  let execute := step true inherited
+  let finish body capture := finishTryPlan space step inherited body plan capture
+  match frameBuiltins, plan.body with
+  | some object, first :: rest =>
+    match indexedHandlerOrigin? (initial.namespaceIn space) initial.heap first with
+    | none => finish (ExceptionalTry.runReachedSuite execute initial plan.body) none
+    | some expected =>
+      let reached := execute initial first
+      match reached.completion with
+      | .ok () => finish (ExceptionalTry.runReachedSuite execute reached.reached rest) none
+      | .error (.raised raised) =>
+        finish reached (if raised.classify = expected then some object else none)
+      | .error _ => finish reached none
+  | _, _ => finish (ExceptionalTry.runReachedSuite execute initial plan.body) none
 
 def tryPlanStep {scope : Scope} (space : Namespace) (context : CallContext) :=
   let step := tryCallStep (scope := scope) space context
-  let leaf := runTryPlan space (step (fun before _ _ => ⟨before, .error .unsupported⟩))
-  step (fun before active nested => leaf active before nested)
+  step (fun before active nested =>
+    runTryPlan space (step (fun state _ _ => ⟨state, .error .unsupported⟩)) active before nested context.frameBuiltins)
 
 def runTryCalls {scope : Scope} (space : Namespace) (context : CallContext)
     (plan : ExceptionalTry.Plan (TryStep scope)) : ExceptionalTry.Outcome TryReached ModuleFailure :=
   runTryPlan space (tryPlanStep space context) none ⟨space.moduleGlobals, context.heap, context.escaped, []⟩ plan
+    context.frameBuiltins
 
 /-- Entering the adjacent protected body changes no live binding. Only the
 first body statement can spend the witness; residual body, arms and cleanup
