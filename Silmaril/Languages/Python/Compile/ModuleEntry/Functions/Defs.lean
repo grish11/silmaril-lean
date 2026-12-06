@@ -15,6 +15,7 @@ public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.PreparedCl
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.TextAssertion.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.TextSlice.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.TupleChain.Defs
+public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.TupleFor.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.TupleIdentity.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Unpack.Defs
 public import Silmaril.Languages.Python.Core.Closure.Iterator.Defs
@@ -1987,6 +1988,7 @@ inductive Action (scope : Scope) where
   | preparedClass (plan : Core.Closure.Executor.ClassStatement.Plan)
   | localImport (statement : LocalModules.Statement)
   | scalar (action : ModuleEntry.Action scope)
+  | tupleFor (code : TupleFor.Code scope)
   | augAssign (name : Name) (reference : GlobalReference scope name)
       (operator : Core.Closure.IntegerAugment) (right : CallArgument scope)
   | exceptionalTry (plan : ExceptionalTry.Plan (ExceptionalTry.Step scope))
@@ -2075,6 +2077,10 @@ inductive Translation (tree : ScopeTree) : Nat → List Source.Stmt → List (Ac
   | scalar {index statement rest actions tail}
       (first : ModuleEntry.Translation tree.scope [statement] actions) (remaining : Translation tree index rest tail) :
       Translation tree index (statement :: rest) (actions.map .scalar ++ tail)
+  | tupleFor {index target iterator body otherwise rest code tail}
+      (checked : TupleFor.Checked tree.scope 0 [.for_ target iterator body otherwise] code)
+      (remaining : Translation tree index rest tail) :
+      Translation tree index (.for_ target iterator body otherwise :: rest) (.tupleFor code :: tail)
   | augAssign {index name operator source op value reference rest tail}
       (checked : integerAugment? operator = some op)
       (right : ArgumentTranslation tree.scope source value)
@@ -2328,6 +2334,16 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
   | [] =>
     if covered : index = tree.children.length then .ok ⟨[], .done covered⟩
     else .error (.functionScope tree.scope.context.path)
+  | .for_ target iterator body otherwise :: rest => do
+    let some code := TupleFor.check tree.scope 0 [.for_ target iterator body otherwise] |
+      throw (.scalar .statementProfile)
+    let keep := fun name => !TupleFor.mayWrite name code.val
+    let tail ← lowerPlan tree index rest {
+      instances := receivers.instances.filter keep
+      dictionaries := receivers.dictionaries.filter keep
+      localModules := receivers.localModules.filter keep
+      classes := receivers.classes.filter keep }
+    return ⟨.tupleFor code.val :: tail.val, .tupleFor code.property tail.property⟩
   | .augAssign name operator source :: rest => do
     match checked : integerAugment? operator with
     | none => throw (.scalar .statementProfile)

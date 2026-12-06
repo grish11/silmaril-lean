@@ -149,6 +149,31 @@ closed execution and the catch payload.
 [Runner theorems](../../Silmaril/Languages/Python/Compile/ModuleEntry/Functions/Run/Seeded/Thms.lean)
 
 
+## Bounded module `for` over integer tuples
+
+A module `for name in (<signed integer literals>)` can use up to eight
+items and two nested loop levels. The checker witnesses each name binding
+and admits an effect-free scalar guard, integer assignment, assertion,
+`pass`, `if`, and terminal `break`/`continue` in their suite. Two-term
+`and` short-circuits and `<=` checks exact integer tags. Dynamic iterators,
+linked function bodies, protected suites, destructuring, and arbitrary
+calls or mutations are not part of this profile.
+
+Ordinary and Finite use the same stepper as Seeded. Each item writes the
+live module name before entering its body; an empty iterable never writes
+it. Break drops only the innermost iteration and bypasses its `else`;
+continue resumes that iteration's remaining items. Exhaustion runs `else`
+with its loop frame already removed. Each step preserves the reached
+namespace and heap, and produces no call receipt. Seeded uses its supplied
+fuel for this stepper and reports `tupleForFuelExhausted` separately from a
+Python exception or unsupported operands. An explicit captured builtin
+object stays the fallback for loop reads when one was supplied.
+
+The [bounded-loop differential](../../scripts/check-python-bounded-tuple-for.py)
+compares the unchanged `testfor1.py`–`testfor4.py` and their exact physical
+prefixes with CPython 3.13.5, plus ordered name reads/writes, nested exits,
+exhaustion, short-circuiting, and cutoff controls.
+
 ## Remaining call and closure inventory
 
 ### Re-ranked after the two starred/defaulted lambda fixtures

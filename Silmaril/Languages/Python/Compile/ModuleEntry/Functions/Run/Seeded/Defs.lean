@@ -229,6 +229,7 @@ inductive ModuleFailure where
   | callbackFuelExhausted
   | directCallFault (fault : Fault)
   | directCallFuelExhausted
+  | tupleForFuelExhausted
   deriving DecidableEq, Repr
 
 def ModuleFailure.ofCall : Failure → ModuleFailure
@@ -2532,12 +2533,47 @@ def runTryCallsAdjacent {scope : Scope} (space : Namespace) (context : CallConte
         | .ok () => ExceptionalTry.runReachedSuite (step true none) first.reached plan.body.tail
       finishTryPlan space step none body plan
 
+/-- Use the same scalar evaluator and the selected frame's live name
+lookup. In particular, a captured builtin object does not fall back to
+an unrelated explicit builtin table. -/
+def tupleForScalar {value : Type} (space : Namespace) (context : CallContext)
+    (read : Core.Module.Functions.Session → Except Completion value) : Except ModuleFailure value := do
+  let some session := collectorSession? space context | throw .unsupported
+  (read session).mapError fun
+    | .raised error => .ofCall (collectorError space context context.heap error)
+    | .assertionError => .raised (.assertionError .empty)
+    | _ => .unsupported
+
+def seededTupleForOps (scope : Scope) (context : CallContext) :
+    Core.Control.BoundedFor.Operations (TupleFor.Target scope) (TupleFor.Atom scope) (TupleFor.Test scope)
+      Namespace ModuleFailure where
+  bind := fun space binding value => space.bindGlobal binding.val (.int value)
+  perform := fun space action => match action with
+    | .assign binding operand =>
+      (tupleForScalar space context (fun session => tupleForAssignment session operand)).map fun value =>
+        space.bindGlobal binding.val (.int value)
+    | .assertion test => do
+      if ← tupleForScalar space context (fun session => tupleForTest session test) then return space
+      else throw (.raised (.assertionError .empty))
+  decide := fun space test => tupleForScalar space context (fun session => tupleForTest session test)
+  invalidExit := .unsupported
+
+def observeTupleFor {scope : Scope} (space : Namespace) (context : CallContext)
+    (progress : TupleFor.Progress scope) : Effect × Heap :=
+  let (reached, outcome) := Core.Control.BoundedFor.runPrefix (seededTupleForOps scope context)
+    context.fuel (applyGlobalWrites space context.heap) progress
+  let completion := outcome.bind fun
+    | none => .ok none
+    | some _ => .error .tupleForFuelExhausted
+  (⟨completion, [], some reached.moduleGlobals⟩, context.heap.clearGlobalWrites)
+
 def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruction : Instruction scope)
     (lists : ListHeap := .empty) : Effect × Heap :=
   match instruction with
   | .localImport body | .classBody body => finishGlobalWrites space (observeNativeModuleBody space context body)
   | .preparedClass plan => finishGlobalWrites space (observeClassStatement space context plan)
   | .scalar action => (⟨scalarBinding space context.heap action, [], none⟩, context.heap)
+  | .tupleFor progress => observeTupleFor space context progress
   | .exceptionalTry plan =>
     let outcome := runExceptionalTry space plan context.heap
     (⟨outcome.completion.map (fun _ => none), [], some outcome.reached.moduleGlobals⟩, context.heap)

@@ -154,6 +154,7 @@ inductive Instruction (scope : Scope) where
   | preparedClass (plan : Core.Closure.Executor.ClassStatement.Plan)
   | localImport (body : LocalImportBody)
   | scalar (action : ModuleEntry.Action scope)
+  | tupleFor (progress : TupleFor.Progress scope)
   | augAssign (name : String) (operator : Core.Closure.IntegerAugment) (right : Argument) (trackTuple : Bool := false)
   | exceptionalTry (plan : ExceptionalTry.Plan (ExceptionalTry.Step scope))
   | tryCalls (plan : ExceptionalTry.Plan (TryStep scope))
@@ -437,6 +438,9 @@ def lowerInstructions {scope : Scope} (tree : Source.ScopeTree) (next : Nat) (ac
   | .scalar action :: rest => do
     let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.scalar action :: instructions, blocks)
+  | .tupleFor code :: rest => do
+    let (instructions, blocks) ← lowerInstructions tree next rest manifest
+    return (.tupleFor ⟨code, []⟩ :: instructions, blocks)
   | .augAssign name _ op right :: rest => do
     let some operand := callArgument? right | throw .callOperand
     let (instructions, blocks) ← lowerInstructions tree next rest manifest
@@ -1057,6 +1061,30 @@ def scalarStep {scope : Scope} (session : Session) : ModuleEntry.Action scope �
   | .assign name _ operand => (evaluate session operand).map (session.bindGlobal name)
   | .assertion operand => (checkAssertion session operand true).map fun _ => session
 
+def tupleForInt? : Value → Option Int
+  | .int value => some value
+  | _ => none
+
+def tupleForTest {scope : Scope} (session : Session) (test : TupleFor.Test scope) : Except Completion Bool :=
+  test.eval (evaluate session) (fun value => Core.Module.Functions.truth value session.heap) tupleForInt? .scalarProfile
+
+def tupleForAssignment {scope : Scope} (session : Session) (operand : Operand scope) : Except Completion Int := do
+  let value ← evaluate session operand
+  match tupleForInt? value with
+  | some result => return result
+  | none => throw .scalarProfile
+
+def tupleForOps (scope : Scope) :
+    Core.Control.BoundedFor.Operations (TupleFor.Target scope) (TupleFor.Atom scope) (TupleFor.Test scope) Session Completion where
+  bind := fun session binding value => session.bindGlobal binding.val (.int value)
+  perform := fun session action => match action with
+    | .assign binding operand =>
+      (tupleForAssignment session operand).map fun value => session.bindGlobal binding.val (.int value)
+    | .assertion test => do
+      if ← tupleForTest session test then return session else throw .assertionError
+  decide := tupleForTest
+  invalidExit := .scalarProfile
+
 def Completion.isPythonError : Completion → Bool
   | .raised _ | .assertionError => true
   | _ => false
@@ -1591,6 +1619,12 @@ def advance {scope : Scope} (table : CodeTable) : State scope → List Event × 
     | .scalar action => ([], match scalarStep session action with
       | .ok reached => .ready reached rest
       | .error error => .finished session error)
+    | .tupleFor progress =>
+      let (reached, outcome) := Core.Control.BoundedFor.advance (tupleForOps scope) session progress
+      ([], match outcome with
+        | .ok none => .ready reached rest
+        | .ok (some next) => .ready reached (.tupleFor next :: rest)
+        | .error error => .finished reached error)
     | .augAssign name op right trackTuple => ([], .calling (prepareAugmentedAssignment session name op right trackTuple) rest)
     | .exceptionalTry plan =>
       let outcome := runExceptionalTry session plan
