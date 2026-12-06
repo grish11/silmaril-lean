@@ -14,6 +14,7 @@ import Silmaril.Proofs.Wasm.Wax.Full.Conditions.ComposeFields
 import Silmaril.Proofs.Wasm.Wax.Full.Conditions.ComposeStmts
 import Silmaril.Proofs.Wasm.Wax.Full.Conditions.ComposeAttrs
 import Silmaril.Proofs.Wasm.Wax.Full.Conditions.PlanKey
+import Silmaril.Proofs.Wasm.Wax.Full.Conditions.Profiles
 
 public section
 
@@ -438,8 +439,7 @@ attribute values are outside the walk: both passes return them as they are, so t
 holds there with no premise, and says nothing about what they mean. The hypotheses on the
 bindings are those of `evalCond_compose`; a binding of the wrong kind under a
 short-circuit in an attribute guard is a counterexample (`Conditions.Defines.Tests`).
-How `AttrGuards` relates to `StmtGuards` and `FieldGuards` is not stated here. Idempotence
-is not covered. -/
+The profiles nest (`stmtGuards_attrGuards`, below). Idempotence is not covered. -/
 
 /-- One guarded attribute: kept without its guard, dropped, or kept with the residual
 guard, its name, value and span unchanged. -/
@@ -528,5 +528,38 @@ theorem exSuffix_unsat :
     satisfiable exVars exConfigs (exSeed₁ ++ exSuffixFalse) = false ∧
       satisfiable exVars exConfigs (exSeed₂ ++ exSuffixFalse) = false :=
   Proofs.Wasm.Wax.Full.Conditions.PlanKey.exSuffix_unsat
+
+/-! # The staged-specialization profiles nest
+
+`FieldGuards ⊆ StmtGuards ⊆ AttrGuards`, strictly at the last step, so the composition laws
+`specialize_compose_fields_ok`, `specialize_compose_stmts_ok` and
+`specialize_compose_attrs_ok` are stated on nested domains. The inclusions only relate the
+premises: a non-conditional field with both `occField f = []` and `occUnwalkedField f = []`
+meets `FieldWalkOk` (no `#[if]` in it, by `ok_of_occ_nil`, and no guard to check). The second
+equation is not redundant: `occField` does not record a module annotation's attribute
+guards, and `occUnwalkedField` does. Positions outside the walk stay outside it. -/
+
+/-- An instruction holding no condition has no `#[if]`, so it meets both premises. -/
+theorem ok_of_occ_nil (y : Instr Loc) (h : occInstr y = []) : OkStmt y ∧ OkOperand y :=
+  Proofs.Wasm.Wax.Full.Conditions.Profiles.ok_of_occ_nil y h
+
+/-- `StmtGuards` is included in `AttrGuards`. -/
+theorem stmtGuards_attrGuards {vs : Vars} {m : Module Loc} (h : StmtGuards vs m) :
+    AttrGuards vs m :=
+  Proofs.Wasm.Wax.Full.Conditions.Profiles.stmtGuards_attrGuards h
+
+/-- `FieldGuards` is included in `AttrGuards`. -/
+theorem fieldGuards_attrGuards {vs : Vars} {m : Module Loc} (h : FieldGuards vs m) :
+    AttrGuards vs m :=
+  Proofs.Wasm.Wax.Full.Conditions.Profiles.fieldGuards_attrGuards h
+
+/-- The last inclusion is strict: `exAttrModule`'s guarded `export` attributes keep it out
+of `StmtGuards`. -/
+theorem exAttrModule_not_stmtGuards : ¬ StmtGuards exVars exAttrModule :=
+  Proofs.Wasm.Wax.Full.Conditions.Profiles.exAttrModule_not_stmtGuards
+
+/-- An inhabited instance through the inclusion. -/
+theorem exStmtModule_attrGuards : AttrGuards exVars exStmtModule :=
+  Proofs.Wasm.Wax.Full.Conditions.Profiles.exStmtModule_attrGuards
 
 end Silmaril.Wasm.Wax.Full.Conditions
