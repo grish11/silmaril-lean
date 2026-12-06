@@ -2643,6 +2643,10 @@ def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruct
     (⟨((checkTupleChain space test).map fun _ => none).mapError ModuleFailure.ofCall, [], none⟩, context.heap)
   | .textSliceGuard test =>
     (⟨((checkTextSliceGuard space test).map fun _ => none).mapError ModuleFailure.ofCall, [], none⟩, context.heap)
+  | .keywordTuple site =>
+    let current := applyGlobalWrites space context.heap
+    let stop := site.unselectedKeyword (SelectedTupleEquality.seededLookup current)
+    (⟨.error (stop.seededFailure current context.heap), [], none⟩, context.heap)
   | .assertVarNames receiver needle =>
     (⟨(checkVarNames space context.table receiver needle).map fun _ => none, [], none⟩, context.heap)
   | .assertCodeMetadata field receiver needle =>

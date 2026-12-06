@@ -51,13 +51,14 @@ or a structurally eligible return body. Refusal takes the original path. -/
 theorem stale_direct_fallback {scope : Source.Scope} (table : CodeTable) (session : Session)
     (published substituted : Function) (candidate : AdjacentTupleSite scope) (tail : List (Instruction scope))
     (direct : candidate.enterTry = false) (target : candidate.target = .direct)
+    (positional : candidate.site.keywordActuals = none)
     (helper : ordinaryLookup session candidate.site.outer = .ok .assertEqualHelper)
     (inner : ordinaryLookup session candidate.site.inner = .ok (.function substituted))
     (changed : substituted ≠ published) :
     advance table (.afterPublication session published candidate tail) =
       ([], .calling (prepareNestedCall session candidate.destination candidate.site.outer candidate.arguments) tail) :=
   Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.SelectedTupleDispatch.stale_direct_fallback
-    table session published substituted candidate tail direct target helper inner changed
+    table session published substituted candidate tail direct target positional helper inner changed
 
 /-- The actual one-step call loops agree on events, reached executor state,
 and the optional observation passed to module settlement. -/

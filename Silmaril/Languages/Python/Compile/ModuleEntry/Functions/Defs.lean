@@ -7,6 +7,7 @@ public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.DecimalLit
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Dictionary.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.ExceptionalTry.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.ListDisplay.Defs
+public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.KeywordTuple.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.LocalModules.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.ModuleClass.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.NormalTry.Defs
@@ -2035,6 +2036,8 @@ inductive Action (scope : Scope) where
   | assertTupleChain (test : TupleChainTest scope)
   | textSliceGuard (test : TextSlice.Guard)
   /-- Read the current module binding once at this assertion. -/
+  | keywordTuple (code : KeywordTuple.Code) (outer : GlobalReference scope "___assertEqual")
+      (inner : GlobalReference scope code.inner)
   | assertVarNames (receiver : Name) (reference : GlobalReference scope receiver) (needle : List UInt32)
   | assertCodeMetadata (field : CodeMetadata) (receiver : Name)
       (reference : GlobalReference scope receiver) (needle : List UInt32)
@@ -2043,6 +2046,7 @@ inductive Action (scope : Scope) where
       (keywordDefault : Option (Fin (frameLayout child.scope).locals × Int) := none)
       (collectPositionals : Bool := false)
       (savedPositionals : Option (Core.Closure.Call.PositionalDefaults parameters) := none)
+      (fixedNames : Option (List Name) := none)
   | call (destination : Destination scope) (name : Name) (reference : GlobalReference scope name)
       (arguments : List (Operand scope))
   | callTupleIdentity (destination : Destination scope) (name : Name) (reference : GlobalReference scope name)
@@ -2229,6 +2233,9 @@ inductive Translation (tree : ScopeTree) : Nat → List Source.Stmt → List (Ac
   | omittedIf {index statement value rest tail}
       (first : ClosedGuard.Omitted statement value) (remaining : Translation tree index rest tail) :
       Translation tree index (statement :: rest) tail
+  | keywordTuple {index statement rest code tail} (checked : KeywordTuple.check? statement = some code)
+      (remaining : Translation tree index rest tail) {outer inner} :
+      Translation tree index (statement :: rest) (.keywordTuple code outer inner :: tail)
   | assertVarNames {index receiver needle rest tail} (reference : GlobalReference tree.scope receiver)
       (remaining : Translation tree index rest tail) :
       Translation tree index
@@ -2302,7 +2309,7 @@ inductive Translation (tree : ScopeTree) : Nat → List Source.Stmt → List (Ac
       (remaining : Translation tree (index + 1) rest tail) :
       Translation tree index (.functionDef name declaration body [] none :: rest)
         (.define name reference child parameters (retainSavedDefinitionResult child.scope declaration body code)
-          none false (some saved) :: tail)
+          none false (some saved) ((Compile.Closure.fixedNames? child.scope parameters declaration).map (·.val)) :: tail)
   | defineSavedDefinitionCollector {index name declaration body rest child reference parameters code saved tail}
       (found : tree.children[index]? = some child)
       (located : child.scope.context.path = tree.scope.context.path ++ [index])
@@ -2439,7 +2446,7 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
           let code ← (Compile.Closure.Body.lowerBodyWith child true 0 body).mapError .functionBody
           let tail ← lowerPlan tree (index + 1) rest receivers
           return ⟨.define name reference child parameters (retainSavedDefinitionResult child.scope declaration body code.val)
-              none false (some saved) :: tail.val,
+              none false (some saved) ((Compile.Closure.fixedNames? child.scope parameters declaration).map (·.val)) :: tail.val,
             .defineSavedPositionals located scopeMatches.1 scopeMatches.2 signature code.property tail.property⟩
         | none => pure ()
         match signature : savedDefinitionCollector? child.scope declaration body with
@@ -2511,7 +2518,14 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
         let tail ← lowerPlan tree index rest receivers
         return ⟨.textAssertion checked.val :: tail.val, .textAssertion checked.property tail.property⟩
   | statement :: rest => do
-    if let some checked := LocalModules.check tree.scope receivers.localModules statement then
+    if checked : (KeywordTuple.check? statement).isSome then
+      let code := (KeywordTuple.check? statement).get checked
+      let some outer := globalReference? tree.scope "___assertEqual" | throw (.unresolvedGlobal "___assertEqual")
+      let some inner := globalReference? tree.scope code.inner | throw (.unresolvedGlobal code.inner)
+      let tail ← lowerPlan tree index rest receivers
+      return ⟨.keywordTuple code outer inner :: tail.val,
+        .keywordTuple (Option.some_get checked).symm tail.property⟩
+    else if let some checked := LocalModules.check tree.scope receivers.localModules statement then
       let after := { receivers with localModules := checked.val.moduleNames receivers.localModules }
       let tail ← lowerPlan tree index rest after
       return ⟨.localImport checked.val :: tail.val, .localImport checked.property tail.property⟩

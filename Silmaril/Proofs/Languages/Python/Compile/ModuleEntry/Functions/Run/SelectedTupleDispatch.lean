@@ -58,6 +58,7 @@ theorem afterPublication_consumed {scope : Source.Scope} (session reached : Sess
 theorem stale_direct_fallback {scope : Source.Scope} (table : CodeTable) (session : Session)
     (published substituted : Function) (candidate : AdjacentTupleSite scope) (tail : List (Instruction scope))
     (direct : candidate.enterTry = false) (target : candidate.target = .direct)
+    (positional : candidate.site.keywordActuals = none)
     (helper : ordinaryLookup session candidate.site.outer = .ok .assertEqualHelper)
     (inner : ordinaryLookup session candidate.site.inner = .ok (.function substituted))
     (changed : substituted ≠ published) :
@@ -65,7 +66,7 @@ theorem stale_direct_fallback {scope : Source.Scope} (table : CodeTable) (sessio
       ([], .calling (prepareNestedCall session candidate.destination candidate.site.outer candidate.arguments) tail) := by
   have outside : substituted ∉ [published] := by simpa using changed
   have failed := select_unrecorded (ordinaryLookup session) table [published] candidate.site substituted helper inner outside
-  simp [advance, activatePublication, direct, target, failed]
+  simp [advance, activatePublication, direct, target, failed, positional]
 
 theorem selected_step_project (rows : Core.Closure.Finite.Executor.CodeRows) (session : Session) (selected : Selected)
     (state : Core.Closure.Finite.Executor.State) :

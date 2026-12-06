@@ -33,10 +33,10 @@ theorem select_checked (lookup : String → Except Stop Value) (table : CodeTabl
     (helper : lookup site.outer = .ok .assertEqualHelper) (inner : lookup site.inner = .ok (.function closure))
     (recorded : closure ∈ published ∧ closure.closureTuple.isNone = true)
     (resolved : Core.Closure.Dispatch.resolve table closure.code = .ok definition) (checked : returnProfile definition = true)
-    (flat : site.nestedExpected = none)
+    (flat : site.nestedExpected = none) (positional : site.keywordActuals = none)
     (bounded : site.actuals.length ≤ 3 ∧ 0 < site.expected.length ∧ site.expected.length ≤ 3) :
     select lookup table published site = .ok ⟨site, .assertEqual, closure⟩ := by
-  simp [select, helper, inner, recorded.1, recorded.2, resolved, flat, checked, bounded, bind, Except.bind, pure,
+  simp [select, helper, inner, recorded.1, recorded.2, resolved, flat, checked, bounded, positional, bind, Except.bind, pure,
     Except.pure]
 
 theorem select_unrecorded (lookup : String → Except Stop Value) (table : CodeTable) (published : List Function)

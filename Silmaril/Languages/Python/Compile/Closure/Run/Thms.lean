@@ -44,6 +44,7 @@ theorem Compiled.resolve_reference {source : Source.Module} (compiled : Compiled
           cellvars := definition.cellvars
           codeNames := definition.codeNames
           varnames := definition.varnames
+          fixedNames := definition.fixedNames
           collectPositionals := definition.collectPositionals
           savedPositionals := definition.savedPositionals,
           exactNullary := definition.exactNullary } :=

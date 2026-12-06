@@ -30,6 +30,9 @@ structure Definition (Body : Layout → Type) (layout : Layout) where
   codeNames : Option ProfiledCodeNames := none
   /-- Exact profiled CPython 3.13.5 fast-local tuple for a module code read. -/
   varnames : Option (List String) := none
+  /-- Checked names for the fixed slots, in the binder's declaration order.
+  Independent of the CPython fast-local introspection profile. -/
+  fixedNames : Option (List String) := none
   /-- A sole collector uses one slot. A collector alongside saved fixed
   defaults must pass the linked fixed-prefix check. -/
   collectPositionals : Bool := false

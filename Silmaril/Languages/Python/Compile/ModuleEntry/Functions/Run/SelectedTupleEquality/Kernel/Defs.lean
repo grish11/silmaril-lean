@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Languages.Python.Core.Module.Functions.Defs
 public import Silmaril.Languages.Python.Core.Closure.TupleEquality.Defs
+public import Silmaril.Languages.Python.Core.Closure.Call.IntegerKeywords.Defs
 
 /-! # Shared selected tuple-helper call and terminal comparison -/
 
@@ -19,6 +20,7 @@ structure Site where
   actuals : List Int
   expected : List Int
   nestedExpected : Option (List Element) := none
+  keywordActuals : Option Core.Closure.Call.IntegerKeywords.Actuals := none
 
 /-- Definition-side projection of the shared integer-suffix profile. -/
 def savedDiscardProfile {layout : Layout} (definition : Core.Closure.Dispatch.Definition Body layout) : Bool :=
@@ -63,6 +65,14 @@ structure Selected where
   helper : Helper
   closure : Function
 
+def completeKeywordActuals? {layout : Layout} (definition : Core.Closure.Dispatch.Definition Body layout)
+    (actuals : Core.Closure.Call.IntegerKeywords.Actuals) : Option (List Int) := do
+  let names ← definition.fixedNames
+  unless names.length = definition.parameters.slots.length ∧ names.length ≤ 3 do none
+  let saved ← definition.savedPositionals
+  let defaults ← saved.values.mapM fun | .int n => some n | _ => none
+  Core.Closure.Call.IntegerKeywords.prepare? names defaults actuals
+
 /-- Do not replace a present nonmatching value with a stock helper. The
 inner lookup is reached only after the selected descriptor was recognized. -/
 def select (lookup : String → Except Stop Value) (table : CodeTable) (published : List Function)
@@ -78,7 +88,23 @@ def select (lookup : String → Except Stop Value) (table : CodeTable) (publishe
   | some expected =>
     unless collectorReturnProfile definition && decide (site.actuals.length ≤ 4) &&
         Core.Closure.TupleEquality.nestedLiteralProfile expected do throw .unsupported
-  return ⟨site, .assertEqual, closure⟩
+  match site.keywordActuals with
+  | none => return ⟨site, .assertEqual, closure⟩
+  | some named =>
+    unless site.nestedExpected.isNone do throw .unsupported
+    let some full := completeKeywordActuals? definition named | throw .unsupported
+    return ⟨{ site with actuals := full }, .assertEqual, closure⟩
+
+/-- An unselected keyword site cannot run the positional fallback. Preserve
+missing-name priority within the selected descriptor shape, without forging
+an argument error or inventing a receipt. -/
+def Site.unselectedKeyword (site : Site) (lookup : String → Except Stop Value) : Stop :=
+  match lookup site.outer with
+  | .error stop => stop
+  | .ok .assertEqualHelper => match lookup site.inner with
+    | .error stop => stop
+    | .ok _ => .unsupported
+  | .ok _ => .unsupported
 
 def ordinaryLookup (session : Session) (name : String) : Except Stop Value :=
   (session.heap.lookupGlobal session.globals name).elim (.error (.raised (.nameError name))) .ok
