@@ -13,9 +13,13 @@ meta import Silmaril.Wasm.Wax.Full.Relocate.Defs
 
 For each module below, the decompiler's AST `a` is rendered, the text is read back with
 the full parser (`Full.parseString`), and the result must equal `a` up to source locations:
-both sides are compared after `relocModule` (the executable form of `SameUpToLoc`). This checks
-that the renderer's parenthesization, statement shapes, literals, holes, branch tuples and
-block types are read back as the same syntax, on every construct slice 1 produces. -/
+both sides are compared with `==` after `relocModule ⟨0, 0⟩` (the executable form of
+`SameUpToLoc`). The modules exercise representative slice-1 constructs: parenthesization,
+statement shapes, literals, holes, branch tuples and block types.
+
+These are executable regression checks on these eight modules, not a theorem about all ASTs
+the decompiler produces, and they are not an inventory of every slice-1 construct. They also
+say nothing about elaboration, lowering or recompilation of the parsed text. -/
 
 namespace Silmaril.Wasm.Wax.Full.Render.Tests
 
