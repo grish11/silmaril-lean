@@ -199,13 +199,10 @@ theorem numericTypeOnly_profile {m : Wasm.Module} (h : NumericTypeOnly m) : WatP
   Proofs.Wasm.Binaryen.Toolkit.WatSyntaxTotal.numericTypeOnly_profile h
 
 /-- **Executable round trip.** Parser completeness on the subprofile and renderer totality give
-read-back (`canonicalReadback?_exists_of`), and `canonicalReadback?_eq` identifies it with the
-source module. -/
+read-back, and `canonicalReadback?_eq` identifies it with the source module. -/
 theorem numericTypeOnly_canonicalReadback {m : Wasm.Module} (h : NumericTypeOnly m) :
-    canonicalReadback? m = some m := by
-  obtain ⟨m', hm⟩ := canonicalReadback?_exists_of numericTypeOnly_parserComplete
-    (numericTypeOnly_profile h) h
-  rwa [canonicalReadback?_eq hm] at hm
+    canonicalReadback? m = some m :=
+  Proofs.Wasm.Binaryen.Toolkit.WatSyntaxTotal.numericTypeOnly_canonicalReadback h
 
 /-- The round trip with every executable stage named: canonical tree, rendered WAT text, exact
 lexical read-back of the tree, and the supported parser returning the source module. -/
