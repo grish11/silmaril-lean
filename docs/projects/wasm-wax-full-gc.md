@@ -160,11 +160,32 @@ in **source** order: it runs before the struct type is known. Once the type is r
   each of their holes is bound once, so missing, extra and duplicate field errors are
   reported as before.
 
+A fast path keeps literals without holes cheap: `structHoles` returns after one walk of the
+literal's operands when none has a hole. Before it, every literal paid two quadratic field
+scans (about 4 ms per 800-field literal, compiled). Testing the statement's bound holes
+instead would be O(1), but is unsound for a literal outside any statement (a global's
+initializer has no bound hole, yet a value emitted before its hole must be reported):
+`crossboundary.txt`, `global_initializer`.
+
+`structHoles` checks its fields' subtrees in the **witness** order (`witnessEvents`): a
+nested literal's holes (for `{descriptor(d) | …}`, the fields' and the descriptor's) before
+its emissions. Each literal then checks only its own level, and a nested level is checked
+once, by the nested literal.
+
 **Remaining false rejection.** `seqWith`'s shared check still runs in source order first.
 A literal whose source order puts an emitted field before a hole that the declared order
 puts first, such as `{t| x: 2, y: _}` with `y` declared first, is rejected while upstream
 accepts it. Fixing it needs the shared `Elab.Lane.beforeHole`; it is pinned in
-`Lower.GC.Tests` and in `tests/wax-full/gc/holes/known.txt`.
+`Lower.GC.Tests` and in `tests/wax-full/gc/holes/known.txt`. #8400 proposes running that
+check on `witnessEvents`: `Lower.GC.Tests` checks, over 18,252 statements (literals nested
+two deep, every field order, holes, values and puns, with an emission before or a hole
+after the literal), that the witness plus the per-level checks decide exactly the declared
+rule, and that today's check rejects 546 of the valid ones; likewise over 11,400 descriptor
+allocations (157 false rejections per declared order). `crossboundary.txt` and
+`descriptor.txt` pin reference verdicts and positions across the literal's boundary. The
+witness fixes verdicts, not every position: when the first value emitted before a hole lies
+inside a literal written out of declared order, the check reports it in source order
+(`position` in the fixtures); upstream checks in emission order as it types.
 
 Evidence (`tests/wax-full/gc/holes/holes.sh WAX WAX_FULL_LEAN`):
 - `holes.wax` and `holes_desc.wax` (10 and 2 functions) compile to binaries byte-identical

@@ -1126,6 +1126,177 @@ def sd (d : Instr Loc) (fs : List (Ident × Option (Instr Loc))) : Instr Loc := 
   beforeHoleMsg (G := GHD)
 
 
+/-! ### Descriptor holes with no field hole left bound (`descriptor.txt`)
+
+`descOperand` elaborates the descriptor first, so its holes are consumed before
+`structHoles` runs: the statement may have no bound hole left. The fast path then still
+checks a literal whose descriptor has a hole (it is emitted last, after the fields). -/
+
+def holeDesc3Recs : List RecType := [
+  grp [("o3", sub (.struct [fld "x" false (.value .i32), fld "y" false (.value .f64)]) (desc := some "od3")),
+       ("od3", sub (.struct [fld "k" false (.value .i32)]) (descr := some "o3"))],
+  grp [("e0", sub (.struct []) (desc := some "ed0")), ("ed0", sub (.struct []) (descr := some "e0"))],
+  def1 "W3" (.struct [fld "a" false (.value .i32), fld "b" false (.value (tref "o3"))])]
+def GHD3 : GCEnv := { types := TypeTable.ofRecTypes holeDesc3Recs, customDescriptors := true }
+
+-- `desc_hole_no_fields`: only the descriptor is a hole.
+#guard compileSeq [("d", xref "ed0")] [tref "e0"] [get "d", sd (hh 200) []] (G := GHD3) ==
+  "local.get $d; struct.new_desc $e0"
+-- `desc_hole_values_before`, `desc_hole_puns_before`: a field value or pun is emitted before the
+-- descriptor's hole; no field hole is bound when the fields are checked.
+#guard rejectsSeq [("d", xref "od3")] [tref "o3"] [get "d", sd (hh 201) [fv "y" (flt "2.0"), fv "x" (int "1")]]
+  beforeHoleMsg (G := GHD3)
+#guard rejectsSeq [("d", xref "od3"), ("x", .i32), ("y", .f64)] [tref "o3"] [get "d", sd (hh 202) [pn "y", pn "x"]]
+  beforeHoleMsg (G := GHD3)
+-- `desc_literal_hole_field_holes`: a literal as the descriptor; its hole takes the last value.
+#guard compileSeq [] [tref "o3"] [int "1", flt "2.0", int "7",
+    sd (lit (some "od3") [fv "k" (hh 203)]) [fv "y" (hh 204), fv "x" (hh 205)]] (G := GHD3) ==
+  "i32.const 1; f64.const 2.0; i32.const 7; struct.new $od3; struct.new_desc $o3"
+#guard rejectsSeq [] [tref "o3"] [int "7", sd (lit (some "od3") [fv "k" (hh 206)]) [fv "y" (flt "2.0"), fv "x" (int "1")]]
+  beforeHoleMsg (G := GHD3)
+-- `nested_desc_hole_descriptor` and its pun variant: a descriptor allocation as a field.
+#guard compileSeq [("d", xref "od3")] [tref "W3"] [int "5", int "1", flt "2.0", get "d",
+    lit (some "W3") [fv "a" (hh 207), fv "b" (sd (hh 208) [fv "y" (hh 209), fv "x" (hh 210)])]] (G := GHD3) ==
+  "i32.const 5; i32.const 1; f64.const 2.0; local.get $d; struct.new_desc $o3; struct.new $W3"
+#guard rejectsSeq [("d", xref "od3"), ("x", .i32)] [tref "W3"] [int "5", flt "2.0", get "d",
+    lit (some "W3") [fv "a" (hh 211), fv "b" (sd (hh 212) [fv "y" (hh 213), pn "x"])]] beforeHoleMsg (G := GHD3)
+
+/-! ## The order witness for the shared `before_hole` (#8400), exhaustively
+
+The design of #8400: the shared `seqWith` check runs on `witnessEvents` (a struct literal's
+holes grouped before its emissions) instead of `holeEvents`, and each literal checks its own
+level in declared order (`structHoles`, `declaredEvents`). Below, over every statement of a
+bounded family, that combination is compared with the true rule, emission before a hole in
+the **declared** emission order of every literal (upstream's): they agree on all of them.
+Today's combination (`holeEvents` globally) rejects a superset, the known false rejections.
+
+The family: an outer literal `{T| …}` of two fields, declared in either order and written in
+either order; each field a hole, a value, a pun, or a nested literal `{U| …}` (declared in
+either order, written in either order) whose fields are each a hole, a value or a pun; the
+literal alone, after an emitted value (`1 + lit`), or before a hole (`lit + _`). -/
+
+def mT (n : String) (fs : List String) : RecType := def1 n (.struct (fs.map fun f => fld f false (.value .i32)))
+def mTypes : TypeTable := TypeTable.ofRecTypes
+  [mT "T12" ["f1", "f2"], mT "T21" ["f2", "f1"], mT "U12" ["g1", "g2"], mT "U21" ["g2", "g1"]]
+
+/-- The true emission events: `holeEvents` with every literal in declared order and a pun
+emitted. -/
+partial def trueEvents (dd : String := "T12") (i : Instr Loc) : List (Bool × Loc) :=
+  let fieldsIn (decl : List (Ident × FieldType)) (fs : List (Ident × Option (Instr Loc))) :=
+    decl.flatMap (fun (f, _) => match fieldFor fs f with
+      | some (_, some v) => trueEvents dd v
+      | some (p, none) => [(false, p.loc)]
+      | none => [])
+  match i.desc with
+  | .hole => [(true, i.info)]
+  | .struct (some n) fs => fieldsIn ((mTypes.structFields? n.desc).getD []) fs ++ [(false, i.info)]
+  -- A descriptor allocation of the type `dd` describes: the fields, then the descriptor.
+  | .structDesc d fs => fieldsIn ((mTypes.structFields? dd).getD []) fs ++ trueEvents dd d ++ [(false, i.info)]
+  | d => holeEvents.prefix d ++ (holeEvents.children d).flatMap (trueEvents dd) ++ [(false, i.info)]
+
+/-- The struct literals of a statement, at every depth. -/
+partial def literals (i : Instr Loc) : List (Instr Loc) :=
+  (if isStructLit i.desc then [i] else []) ++ (holeEvents.children i.desc).flatMap literals
+
+def violates (ev : List (Bool × Loc)) : Bool :=
+  match ev.findIdx? (!·.1) with
+  | some k => (ev.drop k).any (·.1)
+  | none => false
+
+/-- What every literal checks at its own level when it is elaborated (`structHoles`). -/
+def levelChecks (i : Instr Loc) (dd : String := "T12") : Bool :=
+  (literals i).any fun lit => match lit.desc with
+    | .struct (some n) fs =>
+      let decl := (mTypes.structFields? n.desc).getD []
+      exactFields decl fs && violates (declaredEvents decl fs none)
+    | .structDesc d fs =>
+      let decl := (mTypes.structFields? dd).getD []
+      exactFields decl fs && violates (declaredEvents decl fs (some d))
+    | _ => false
+
+def proposed (i : Instr Loc) (dd : String := "T12") : Bool := violates (witnessEvents i) || levelChecks i dd
+def today (i : Instr Loc) (dd : String := "T12") : Bool := violates (holeEvents i) || levelChecks i dd
+def truth (i : Instr Loc) (dd : String := "T12") : Bool := violates (trueEvents dd i)
+
+def mLit (t : String) (fs : List (Ident × Option (Instr Loc))) : Instr Loc := e (.struct (some (id t)) fs)
+def leafChoices (f : String) : List (Ident × Option (Instr Loc)) :=
+  [(id f, some (hh 0)), (id f, some (int "1")), (id f, none)]
+def nestedChoices (f : String) : List (Ident × Option (Instr Loc)) :=
+  ["U12", "U21"].flatMap fun u => (leafChoices "g1").flatMap fun a => (leafChoices "g2").flatMap fun b =>
+    [(id f, some (mLit u [a, b])), (id f, some (mLit u [b, a]))]
+def fieldChoices (f : String) : List (Ident × Option (Instr Loc)) := leafChoices f ++ nestedChoices f
+def family : List (Instr Loc) :=
+  ["T12", "T21"].flatMap fun t => (fieldChoices "f1").flatMap fun a => (fieldChoices "f2").flatMap fun b =>
+    [mLit t [a, b], mLit t [b, a]].flatMap fun lit =>
+      [lit, e (.binOp ⟨.add, l⟩ (int "1") lit), e (.binOp ⟨.add, l⟩ lit (hh 9))]
+
+#guard family.length == 2 * 39 * 39 * 2 * 3
+-- The proposal decides exactly the true rule on every statement of the family.
+#guard family.all fun i => proposed i == truth i
+-- Today's rule never accepts a violation, and rejects some valid statements: the gap.
+#guard family.all fun i => !truth i || today i
+#guard (family.filter fun i => today i && !truth i).length > 0
+#guard (family.filter truth).length == 14672 && (family.filter fun i => today i && !truth i).length == 546
+
+/-- A level check whose nested literals use their source order (`holeEvents`), as `structHoles`
+did before: it reintroduces false rejections inside nested literals, so the per-level check
+must use the witness for subtrees. -/
+def levelChecksSource (i : Instr Loc) : Bool :=
+  (literals i).any fun lit => match lit.desc with
+    | .struct (some n) fs =>
+      let decl := (mTypes.structFields? n.desc).getD []
+      let ev := decl.flatMap (fun (f, _) => match fieldFor fs f with
+        | some (_, some v) => holeEvents v
+        | some (p, none) => [(false, p.loc)]
+        | none => [])
+      exactFields decl fs && violates ev
+    | _ => false
+#guard (family.filter fun i => (violates (witnessEvents i) || levelChecksSource i) != truth i).length == 152
+-- The witness alone drops only violations inside a literal (each found by a level check),
+-- never one with an event outside: with the level checks off, a statement whose literals'
+-- own levels are all fine is rejected by the witness exactly when it is truly rejected.
+#guard family.all fun i => levelChecks i || violates (witnessEvents i) == truth i
+
+/-! ### Descriptor allocations
+
+The same comparison for `{descriptor(d) | f1: …, f2: …}`. The descriptor is typed first but
+emitted last, after the fields; `witnessEvents` groups its holes with the fields' (it is an
+operand of the literal), and the level check includes it last (`declaredEvents … (some d)`).
+The family: the described type declared `(f1, f2)` or `(f2, f1)`, fields written in either
+order, each a hole, a value, a pun, or a nested ordinary literal; the descriptor a hole, a
+value, or a nested literal (as a descriptor-typed allocation would be); alone, after an
+emitted value, or before a hole. -/
+
+def descFieldChoices (f : String) : List (Ident × Option (Instr Loc)) :=
+  leafChoices f ++ [(id f, some (mLit "U12" [(id "g2", some (hh 0)), (id "g1", some (hh 0))])),
+    (id f, some (mLit "U12" [(id "g2", some (int "1")), (id "g1", some (hh 0))]))]
+def descChoices : List (Instr Loc) :=
+  [hh 0, int "1"] ++ ["U12", "U21"].flatMap fun u => (leafChoices "g1").flatMap fun a =>
+    (leafChoices "g2").flatMap fun b => [mLit u [a, b], mLit u [b, a]]
+def descFamily : List (Instr Loc) :=
+  descChoices.flatMap fun d => (descFieldChoices "f1").flatMap fun a => (descFieldChoices "f2").flatMap fun b =>
+    [e (.structDesc d [a, b]), e (.structDesc d [b, a])].flatMap fun lit =>
+      [lit, e (.binOp ⟨.add, l⟩ (int "1") lit), e (.binOp ⟨.add, l⟩ lit (hh 9))]
+
+#guard descFamily.length == 38 * 5 * 5 * 2 * 3
+#guard ["T12", "T21"].all fun dd => descFamily.all fun i => proposed i dd == truth i dd
+#guard ["T12", "T21"].all fun dd => descFamily.all fun i => !truth i dd || today i dd
+-- 5,700 statements per declared order: 5,096 truly rejected; today's check also rejects 157
+-- valid ones.
+#guard (["T12", "T21"].map fun dd => ((descFamily.filter (truth · dd)).length,
+    (descFamily.filter fun i => today i dd && !truth i dd).length)) == [(5096, 157), (5096, 157)]
+-- A witness that left the descriptor out of the grouping (fields' holes, fields' emissions,
+-- then the descriptor's events in place) would still be exact here: the descriptor is
+-- emitted last, and the level check covers it either way. Grouping it is the simpler rule.
+def witnessDescLast (i : Instr Loc) : List (Bool × Loc) :=
+  match i.desc with
+  | .structDesc d fs =>
+    let ev := (fs.filterMap (·.2)).flatMap witnessEvents
+    ev.filter (·.1) ++ ev.filter (!·.1) ++ witnessEvents d ++ [(false, i.info)]
+  | _ => witnessEvents i
+#guard ["T12", "T21"].all fun dd => descFamily.all fun i =>
+  !(i.desc matches .structDesc ..) || (violates (witnessDescLast i) || levelChecks i dd) == truth i dd
+
 end
 
 end Silmaril.Wasm.Wax.Full.Lower.GC.Tests
