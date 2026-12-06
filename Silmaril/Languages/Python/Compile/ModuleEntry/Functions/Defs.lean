@@ -1311,6 +1311,18 @@ def literalKeywordDefault? : (declaration : List Source.Parameter) → (body : L
     else none
   | _, _ => none
 
+/-- Literal-default lambdas at module assignment may return one of their
+own local formals. The existing definition checker supplies the ordered saved
+suffix; this rule introduces neither default-expression evaluation nor a new
+call or nested-closure profile. -/
+def savedLambdaDefaults? (scope : Scope) (declaration : List Source.Parameter) : Source.Expr →
+    Option (Σ formals : Core.Closure.Parameters (frameLayout scope), Core.Closure.Call.PositionalDefaults formals)
+  | .name formal => do
+    unless declaration.any (fun parameter => parameter.name == formal) do none
+    let .ok ⟨.local _, _⟩ := Compile.Closure.Body.lowerSlot scope formal | none
+    Compile.Closure.Body.savedIntDefaults? scope declaration
+  | _ => none
+
 /-- The ordinary definition checks used with or without an adjacent call. -/
 structure DefinitionTranslation (tree : ScopeTree) (index : Nat) (declaration : List Source.Parameter)
     (body : List Source.Stmt) (child : ScopeTree) (parameters : Core.Closure.Parameters (frameLayout child.scope))
@@ -2202,6 +2214,16 @@ inductive Translation (tree : ScopeTree) : Nat → List Source.Stmt → List (Ac
       (remaining : Translation tree (index + 1) rest tail) :
       Translation tree index (.functionDef name declaration body [] none :: rest)
         (.define name reference child parameters code :: tail)
+  | defineSavedLambda {index statement name declaration body rest child reference parameters code saved tail}
+      (binding : Compile.Closure.Body.Assignment statement name (.lambda declaration body))
+      (found : tree.children[index]? = some child)
+      (located : child.scope.context.path = tree.scope.context.path ++ [index])
+      (functionScope : child.scope.context.kind = .function)
+      (signature : savedLambdaDefaults? child.scope declaration body = some ⟨parameters, saved⟩)
+      (checked : Compile.Closure.Body.Translation child 0 [.return_ (some body)] code)
+      (remaining : Translation tree (index + 1) rest tail) :
+      Translation tree index (statement :: rest)
+        (.define name reference child parameters code none false (some saved) :: tail)
   | defineLambda {index statement name declaration body rest child reference parameters code tail}
       (binding : Compile.Closure.Body.Assignment statement name (.lambda declaration body))
       (definition : DefinitionTranslation tree index declaration [.return_ (some body)] child parameters code)
@@ -2433,22 +2455,32 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
       return ⟨.bindTuple name reference items.val :: tail.val,
         .bindTuple binding items.property tail.property⟩
     else if let some ⟨(name, .lambda declaration body), binding⟩ := Compile.Closure.Body.assignment? statement then
-      unless declaration.all Compile.Closure.Body.fixed do throw (.functionBody .parameterProfile)
+      let fixed := declaration.all Compile.Closure.Body.fixed
       let path := tree.scope.context.path ++ [index]
+      let mismatch := if fixed then Error.functionScope path else .functionBody .parameterProfile
       match located : tree.children[index]? with
-      | none => throw (.functionScope path)
+      | none => throw mismatch
       | some child =>
         if scopeMatches : child.scope.context.path = path ∧ child.scope.context.kind = .function then
-          let some reference := globalReference? tree.scope name | throw (.unresolvedGlobal name)
-          let parameters ← (Compile.Closure.Body.checkParameters child.scope declaration).mapError .functionBody
-          let code ← (Compile.Closure.Body.lowerBodyWith child true 0 [.return_ (some body)]).mapError .functionBody
-          let tail ← lowerPlan tree (index + 1) rest receivers
-          let definition : DefinitionTranslation tree index declaration [.return_ (some body)] child
-              parameters.val code.val :=
-            ⟨located, scopeMatches.1, scopeMatches.2, parameters.property.1, parameters.property.2, code.property⟩
-          return ⟨.define name reference child parameters.val code.val :: tail.val,
-            .defineLambda binding definition tail.property⟩
-        else throw (.functionScope path)
+          match signature : savedLambdaDefaults? child.scope declaration body with
+          | some ⟨parameters, saved⟩ =>
+            let some reference := globalReference? tree.scope name | throw (.unresolvedGlobal name)
+            let code ← (Compile.Closure.Body.lowerBodyWith child true 0 [.return_ (some body)]).mapError .functionBody
+            let tail ← lowerPlan tree (index + 1) rest receivers
+            return ⟨.define name reference child parameters code.val none false (some saved) :: tail.val,
+              .defineSavedLambda binding located scopeMatches.1 scopeMatches.2 signature code.property tail.property⟩
+          | none =>
+            unless fixed do throw (.functionBody .parameterProfile)
+            let some reference := globalReference? tree.scope name | throw (.unresolvedGlobal name)
+            let parameters ← (Compile.Closure.Body.checkParameters child.scope declaration).mapError .functionBody
+            let code ← (Compile.Closure.Body.lowerBodyWith child true 0 [.return_ (some body)]).mapError .functionBody
+            let tail ← lowerPlan tree (index + 1) rest receivers
+            let definition : DefinitionTranslation tree index declaration [.return_ (some body)] child
+                parameters.val code.val :=
+              ⟨located, scopeMatches.1, scopeMatches.2, parameters.property.1, parameters.property.2, code.property⟩
+            return ⟨.define name reference child parameters.val code.val :: tail.val,
+              .defineLambda binding definition tail.property⟩
+        else throw mismatch
     else if let some get := (dictionaryBinding? tree.scope statement).filter (fun binding =>
         !receivers.instances.contains binding.test.receiver) then
       let some reference := globalReference? tree.scope get.name | throw (.unresolvedGlobal get.name)

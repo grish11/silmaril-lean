@@ -6,6 +6,7 @@ public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.NumericArg
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Thms
 import Silmaril.Languages.Python.Core.Binary64.Thms
 import Silmaril.Proofs.Languages.Python.Compile.ModuleEntry.Functions.TextSlice
+import Silmaril.Proofs.Languages.Python.Compile.ModuleEntry.Functions.LiteralDefaultLambda
 
 public section
 namespace Silmaril.Languages.Python.Compile.ModuleEntry.Functions
@@ -33,6 +34,20 @@ theorem lowerArgumentOperand_numeric (scope : Source.Scope) {source : Source.Exp
   unfold lowerArgumentOperand
   split <;> rename_i found <;> simp [checked] at found
   cases found; rfl
+
+/-- The new lambda profile selects an own formal and stores exactly the same
+ordered literal suffix as a checked definition. -/
+theorem savedLambdaDefaults_readback {scope : Source.Scope} {declaration : List Source.Parameter}
+    {body : Source.Expr} {parameters : Core.Closure.Parameters (Compile.Closure.frameLayout scope)}
+    {saved : Core.Closure.Call.PositionalDefaults parameters}
+    (checked : savedLambdaDefaults? scope declaration body = some ⟨parameters, saved⟩) :
+    (∃ formal slot, body = .name formal ∧ declaration.any (fun parameter => parameter.name == formal) = true ∧
+      ∃ binding, Compile.Closure.Body.lowerSlot scope formal = .ok ⟨.local slot, binding⟩) ∧
+    Compile.Closure.Body.savedIntDefaults? scope declaration = some ⟨parameters, saved⟩ ∧
+    (declaration.dropWhile (·.defaultValue.isNone)).mapM (fun parameter => match parameter.defaultValue with
+      | some (.integer value) => some (Core.Closure.Value.int value)
+      | _ => none) = some saved.values :=
+  Proofs.Languages.Python.Compile.ModuleEntry.Functions.LiteralDefaultLambda.savedLambdaDefaults_readback checked
 
 theorem Positional.length {scope : Source.Scope} {sources targets}
     (translated : Positional scope sources targets) : targets.length = sources.length :=

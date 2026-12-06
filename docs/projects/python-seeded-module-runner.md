@@ -215,6 +215,22 @@ Run `scripts/check-python-saved-positional-defaults.py` with CPython 3.13.5,
 paired controls. `scripts/check-python-seeded-saved-defaults.py --output <json>`
 checks the discarded call, structured errors, effects and refusal boundary.
 
+A module assignment can also publish a lambda with that same literal-default
+signature when its body returns one of its own positional formals directly.
+The checked suffix is stored in declaration order in the lexical code row.
+These exact integer literals require no runtime reads or writes at definition
+time; publication does not enter the body, allocate a frame, or emit a call
+receipt. The lambda uses the same existing call routes as a checked `def`:
+Ordinary uses the shared binder, and Seeded consults the saved ledger only
+on the flat integer discard route. There is no new Seeded authorization for
+binding a result, asserting on a call, or passing through a helper. Signed
+unary expressions, general default expressions, collectors, other body
+shapes and default-object introspection remain outside this slice. The
+unchanged `lambda_defaults.py:2` and `lambda_stararg.py:2` now publish `f1`;
+whole-file admission and completion are distinct. Run
+`scripts/check-python-literal-default-lambda.py --upstream <corpus> --output <json>`
+with CPython 3.13.5 for the exact prefixes and paired controls.
+
 The rank-5 body conjunction checks two or three single numeric comparisons
 in a message-free `assert`, in source order. Each element uses either the
 existing name-versus-integer read or the checked named nullary call versus
