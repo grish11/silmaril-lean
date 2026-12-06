@@ -713,8 +713,35 @@ preserves the reached state, including operand effects. The checked
 operation does not acquire a language iterator. Caps and malformed host
 cells are checked-only; they do not describe Go table errors. Mixed
 operands keep the ordinary binary type rejection. Numeric subtraction,
-`-=`, the other set operators, and default provisioning are unchanged.
+`-=`, and default provisioning are unchanged.
 [Operator correspondence](../../Silmaril/Languages/Starlark/Lists/Thms.lean) · [Same-source oracle](../../scripts/starlark/unicode/README.md#ordinary-set-subtraction)
+
+### Ordinary set union (`left | right`)
+
+The pinned [binary `|` branch](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/eval.go#L1049-L1068)
+keeps the integer and dictionary cases separate and requires two exact
+sets for set union. The left expression runs before the right; a fault
+in either operand preempts type dispatch. Go acquires the right iterator,
+then [`Set.Union`](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/value.go#L1304-L1321)
+clones the left in insertion order and inserts the yielded right keys.
+Equal keys keep their left representative and position; unseen keys append
+in right order as yielded. The right iterator is retired on exit. The
+bound `union` method has a different wrapper (clone before argument checks
+and acquisition), but on one already reached exact set, it has the same
+ordered fresh result and leaves both inputs unchanged. Frozen, active and
+aliased inputs all work because only the fresh clone is written.
+
+The checked exact-set operator reuses the one-set union plan and independent
+`Unions` judgment after dispatch. It types and scans the reached left
+snapshot before looking up the right cell, then scans the right snapshot.
+Each input is capped at 1,024 members; the distinct final result is capped
+at 1,024 too, so full self-union still succeeds. Success appends exactly
+one unfrozen cell without changing either input or the caller's frame.
+Refusal appends nothing and preserves earlier operand effects. There is
+no checked iterator acquisition. The caps and malformed snapshot errors
+are checked-only; integer and dictionary dispatch, mixed-type refusal,
+set `|=`, other operators, keys and default provisioning are unchanged.
+[Operator correspondence](../../Silmaril/Languages/Starlark/Lists/Thms.lean) · [Same-source oracle](../../scripts/starlark/unicode/README.md#ordinary-set-union)
 
 ### Ordered set text
 
