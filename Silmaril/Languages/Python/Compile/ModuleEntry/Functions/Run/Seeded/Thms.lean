@@ -1961,6 +1961,7 @@ theorem observeNestedCallIn_settledArguments {space : Namespace} {context : Call
     {destination : Core.Module.Functions.Destination} {name : String} {callee : Value}
     {arguments : List Argument} {values : List Value} {calls : List CallEvent} {heap : Heap}
     (found : space.lookupGlobal name = some callee)
+    (ordinary : arguments.any Argument.isIteratorArgument = false)
     (evaluated : observeArgumentsIn space context arguments (allowsEscapedArgument destination callee) =
       (.ok values, calls, heap)) :
     observeNestedCallIn space context destination name arguments =
@@ -1969,7 +1970,7 @@ theorem observeNestedCallIn_settledArguments {space : Namespace} {context : Call
         let outer := acceptObservation destination name result residual
         ({ outer with calls := calls ++ outer.calls }, residual)
       | (.error error, residual) => (⟨.error error, calls, none⟩, residual) := by
-  simp [observeNestedCallIn, observeRemainingCallIn, found, evaluated]
+  simp [observeNestedCallIn, observeRemainingCallIn, found, ordinary, evaluated]
   rfl
 
 end Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded

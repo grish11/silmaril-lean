@@ -1123,7 +1123,8 @@ def observeUpdateSequence (space : Namespace)
   (value.prepare (Core.Module.SeededCall.readTupleItem space) Value.tupleElement? .unsupported).map .updateSequence
 
 def observeArgument (space : Namespace) : Argument → Result × List CallEvent
-  | .explicitRangeList _ | .explicitRangeListStop _ | .callRangeStop .. => (.error .unsupported, [])
+  | .explicitRangeList _ | .explicitRangeListStop _ | .callRangeStop .. | .iterRange _ | .iterListDisplay _ | .iterTuple _ =>
+    (.error .unsupported, [])
   | .setAlgebra .. | .setDisplay _ | .flatListDisplay _ | .dictionaryDisplay _ | .dictionaryNot _ | .callDictionary .. | .callIndex .. =>
     (.error .unsupported, [])
   | .argumentTuple items => (observeArgumentTuple space items, [])
@@ -1364,6 +1365,44 @@ def observeRangeList (space : Namespace) (heap : Heap)
   | .error (.defined error) heap => (.error (.ofCall (callbackError space error)), [], heap)
   | .error _ heap => (.error .unsupported, [], heap)
 
+/-- Finish a saved iterator acquisition only after its sole operand settles. -/
+def finishIteratorActual (context : CallContext) (saved : Value) :
+    Except ModuleFailure Value × List CallEvent × Heap → Except ModuleFailure Value × List CallEvent × Heap
+  | (.error error, calls, heap) => (.error error, calls, heap)
+  | (.ok input, calls, heap) =>
+    match saved with
+    | .builtin (.iterator .iter) =>
+      let (observed, reached) := invokeDescriptor heap saved [input] context.frameBuiltins
+      let (result, entered, reached) := argumentObservation "iter" (.ok observed, reached)
+      (result, calls ++ entered, reached)
+    | _ => (.error .unsupported, calls, heap)
+
+/-- Save `iter` before the constructor, and pass a real range witness. -/
+def observeIterRange (space : Namespace) (context : CallContext) (inputs : List Int) :
+    Except ModuleFailure Value × List CallEvent × Heap :=
+  let read := readIndexedReceiver (applyGlobalWrites space context.heap) context
+  match read "iter" with
+  | .error failure => (.error failure, [], context.heap)
+  | .ok saved =>
+    match read "range" with
+    | .error failure => (.error failure, [], context.heap)
+    | .ok (constructor@(.builtin .range)) =>
+      let (result, reached) := invokeDescriptor context.heap constructor (inputs.map Value.int) context.frameBuiltins
+      finishIteratorActual context saved (argumentObservation "range" (.ok result, reached))
+    | .ok _ => (.error .unsupported, [], context.heap)
+
+def observeIterListDisplay (space : Namespace) (context : CallContext) (items : List Core.Closure.GlobalTupleItem) :
+    Except ModuleFailure Value × List CallEvent × Heap :=
+  match readIndexedReceiver (applyGlobalWrites space context.heap) context "iter" with
+  | .error failure => (.error failure, [], context.heap)
+  | .ok saved =>
+    match Core.Module.SeededCall.evalTupleContents space items with
+    | .error error => (.error (.ofCall error), [], context.heap)
+    | .ok contents =>
+      match Core.Closure.Executor.allocateFlatList .ordinary context.heap contents with
+      | .ok value reached => finishIteratorActual context saved (.ok (seededValue value), [], reached)
+      | .error _ reached => (.error .unsupported, [], reached)
+
 def observeListIntIndex (space : Namespace) (context : CallContext) (name : String) (index : Int) :
     Except ModuleFailure Value := do
   let value ← readIndexedReceiver space context name
@@ -1379,6 +1418,12 @@ def observeArgumentIn (space : Namespace) (context : CallContext) (argument : Ar
   | .scalar operand =>
     (((lowerCallOperand operand).eval space #v[]).mapError .ofCall, [], context.heap)
   | .reciprocalDyadic value => (.ok (.float64 value), [], context.heap)
+  | .iterRange inputs => observeIterRange space context inputs
+  | .iterListDisplay items => observeIterListDisplay space context items
+  | .iterTuple items =>
+    match readIndexedReceiver (applyGlobalWrites space context.heap) context "iter" with
+    | .ok saved => finishIteratorActual context saved (.ok (seededValue (.tuple items)), [], context.heap)
+    | .error failure => (.error failure, [], context.heap)
   | .explicitRangeList inputs => observeRangeList space context.heap
       (Core.Closure.Executor.prepareExplicitRangeList context.heap (readRangeArgument space context) inputs)
   | .explicitRangeListStop stop => observeRangeList space context.heap
@@ -1629,7 +1674,22 @@ def observeRemainingCallIn (space : Namespace) (context : CallContext)
   match values with
   | .error error => (⟨.error error, calls, none⟩, heap)
   | .ok values =>
-    match invokeNestedTarget (applyGlobalWrites space heap) { context with heap } callee (initial ++ values) with
+    let next := { context with heap }
+    let current := applyGlobalWrites space heap
+    let fallback := fun _ : Unit => invokeNestedTarget current next callee (initial ++ values)
+    let invocation := if arguments.any Argument.isIteratorArgument then
+      match callee, initial ++ values with
+      | .function closure, [iterator, list@(.flatList _)] =>
+        if next.frameBuiltins.isNone && next.acceptsPublishedCall closure 2 &&
+            (match iterator with | .rangeRef .iterator _ | .listIterator _ | .tupleIterator _ => true | _ => false) then
+          match ordinaryValue? iterator, ordinaryValue? list with
+          | some first, some second => observeDirectCall current
+              (ordinaryCall current next closure [.literal first, .literal second])
+          | _, _ => (.error .unsupported, heap)
+        else (.error .unsupported, heap)
+      | _, _ => fallback ()
+    else fallback ()
+    match invocation with
     | (.ok result, residual) =>
       let observed := acceptObservation destination name result residual
       ({ observed with calls := calls ++ observed.calls }, residual)
@@ -1969,8 +2029,8 @@ def observeModuleNestedCallIn (space : Namespace) (context : CallContext)
     | .error failure => (⟨.error failure, [], none⟩, context.heap)
     | .ok callee =>
       if arguments.all (fun
-          | .explicitRangeList _ | .explicitRangeListStop _ | .callRangeStop .. => true
-          | .flatListDisplay items => items.all (fun | .literal _ => true | _ => false)
+          | .explicitRangeList _ | .explicitRangeListStop _ | .callRangeStop .. | .iterRange _ | .iterTuple _ => true
+          | .flatListDisplay items | .iterListDisplay items => items.all (fun | .literal _ => true | _ => false)
           | _ => false) then
         observeRemainingCallIn space context destination name callee [] arguments
       else (⟨.error .unsupported, [], none⟩, context.heap)
@@ -2383,11 +2443,17 @@ def checkCodeMetadata (space : Namespace) (table : CodeTable) (field : CodeMetad
   (assertTruth (.bool member)).mapError ModuleFailure.ofCall
 
 def observeTupleIdentityCall (space : Namespace) (context : CallContext)
-    (destination : Core.Module.Functions.Destination) (name : String) (test : TupleIdentity.Test) : Effect × Heap :=
+    (destination : Core.Module.Functions.Destination) (name : String) (test : TupleIdentity.Test)
+    (allowIterator : Bool := true) : Effect × Heap :=
   let read name := (Core.Module.SeededCall.Operand.global name).eval space #v[]
+  let project : Value → Option Core.Closure.Value := match allowIterator with
+    | true => ordinaryValue?
+    | false => fun
+      | .tupleIterator _ | .listIterator _ | .rangeRef .iterator _ => none
+      | other => ordinaryValue? other
   let checked : Except Failure (Value × Bool) := do
     let callee ← read name
-    let answer ← test.evaluate context.heap (fun name => (read name).map ordinaryValue?) .unsupported
+    let answer ← test.evaluate context.heap (fun name => (read name).map project) .unsupported
     return (callee, answer)
   match checked with
   | .error error => (⟨.error (.ofCall error), [], none⟩, context.heap)
@@ -2838,6 +2904,14 @@ def observeModuleEvaluation (space : Namespace) (heap : Heap) (action : ModuleEv
   | .error (.defined error) reached => (⟨.error (.ofCall (callbackError space error)), [], none⟩, reached)
   | .error _ reached => (⟨.error .unsupported, [], none⟩, reached)
 
+def observeFlatListAction (space : Namespace) (context : CallContext) (action : ModuleEvaluation) : Effect × Heap :=
+  match action.operand with
+  | .explicitRangeList inputs =>
+    let (result, calls, reached) := observeRangeList space context.heap
+      (Core.Closure.Executor.prepareExplicitRangeList context.heap (readRangeArgument space context) inputs)
+    (⟨result.bind (fun value => (acceptCall action.destination value reached).mapError .ofCall), calls, none⟩, reached)
+  | _ => observeModuleEvaluation space context.heap action
+
 def observeTextAssertion (space : Namespace) (heap : Heap) :
     TextAssertion.Plan → Effect × Heap
   | .discard call => observeModuleEvaluation space heap ⟨.discard, call⟩
@@ -3061,7 +3135,7 @@ def tryCallLeaf {scope : Scope} (space : Namespace) (context : CallContext) (liv
     let (item, heap) := observeSequenceRead current before.heap destination read
     settleTryCall before current false item heap
   | .evaluateList action =>
-    let (item, reached) := observeModuleEvaluation current before.heap action
+    let (item, reached) := observeFlatListAction current context action
     settleTryCall before current false item reached
   | .textAssertion plan =>
     let (item, reached) := observeTextAssertion current before.heap plan
@@ -3347,7 +3421,7 @@ def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruct
   | .textAssertion plan => observeTextAssertion space context.heap plan
   | .sequenceUnpack plan => finishGlobalWrites space (observeTopLevelUnpack space context plan)
   | .itemMutation operation => finishGlobalWrites space (observeItemMutation space context operation)
-  | .evaluateList action => observeModuleEvaluation space context.heap action
+  | .evaluateList action => observeFlatListAction space context action
   | .starredResidual plan =>
     match prepareResidualWith .ordinary context.heap plan with
     | .ok writes heap =>
@@ -3399,7 +3473,8 @@ def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruct
     (⟨binding, [], none⟩, context.heap)
   | .call destination name arguments =>
     finishGlobalWrites space (observeModuleFlatCallIn space context destination name arguments)
-  | .callTupleIdentity destination name test => finishGlobalWrites space (observeTupleIdentityCall space context destination name test)
+  | .callTupleIdentity destination name test =>
+    finishGlobalWrites space (observeTupleIdentityCall space context destination name test context.frameBuiltins.isNone)
   | .callTupleFromListDisplay destination contents outer =>
     (observeTupleFromListDisplayCall space context destination contents outer lists).1
   | .callListDisplay destination name display =>
