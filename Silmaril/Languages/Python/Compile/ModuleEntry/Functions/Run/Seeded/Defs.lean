@@ -1643,12 +1643,12 @@ def capturedNestedEquality? : Core.Module.Functions.Destination → String → L
 reads, closure construction and ordered stores. No admitted step changes
 namespace dictionary contents. The existing executor still owns frames,
 returns, faults and fuel. -/
-private def capturedCallbackOperand {layout : Core.Closure.Layout} : Core.Closure.Executor.Operand layout → Bool
+def capturedCallbackOperand {layout : Core.Closure.Layout} : Core.Closure.Executor.Operand layout → Bool
   | .literal _ | .read _ | .readGlobal _ | .closure .. | .augment .. | .augmentName .. => true
   | .binaryInt _ left right => capturedCallbackOperand left && capturedCallbackOperand right
   | _ => false
 
-private def capturedCallbackStep (globals : Core.Closure.Executor.GlobalLookup) : Core.Closure.Executor.State → Bool
+def capturedCallbackStep (globals : Core.Closure.Executor.GlobalLookup) : Core.Closure.Executor.State → Bool
   | .running heap frame body _ =>
     match body with
     | .ret operand | .store _ operand _ | .storeGlobal _ operand _ => capturedCallbackOperand operand
@@ -1664,7 +1664,7 @@ private def capturedCallbackStep (globals : Core.Closure.Executor.GlobalLookup) 
     | _ => false
   | _ => true
 
-private def capturedCallbackError (space : Namespace) (object : Core.Module.Dictionary.Object)
+def capturedCallbackError (space : Namespace) (object : Core.Module.Dictionary.Object)
     (heap : Heap) (error : Core.Closure.RuntimeError) : Failure :=
   match error with
   | .nameError name =>
@@ -1677,7 +1677,7 @@ private def capturedCallbackError (space : Namespace) (object : Core.Module.Dict
 /-- The live heap at each step supplies the captured reads. An unsupported
 step is stopped before execution, keeping the reached heap and withholding a
 settled receipt. The overlay is applied by the ordinary global reader. -/
-private def runCapturedCallback (space : Namespace) (object : Core.Module.Dictionary.Object)
+def runCapturedCallback (space : Namespace) (object : Core.Module.Dictionary.Object)
     (table : Core.Closure.Executor.CodeTable) : Nat → Core.Closure.Executor.State → Except ModuleFailure CallObservation × Heap
   | 0, state => observeDirectCallWith (capturedCallbackError space object) state
   | fuel + 1, state =>
@@ -1690,7 +1690,7 @@ private def runCapturedCallback (space : Namespace) (object : Core.Module.Dictio
       | some (_, next) => runCapturedCallback space object table fuel next
       | none => observeDirectCallWith (capturedCallbackError space object) state
 
-private def observeCapturedNullary (space : Namespace) (context : CallContext)
+def observeCapturedNullary (space : Namespace) (context : CallContext)
     (object : Core.Module.Dictionary.Object) (name : String) (allowEscaped : Bool) :
     Except ModuleFailure Value × List CallEvent × Heap :=
   match capturedNativeRead (applyGlobalWrites space context.heap) context.heap object name with
@@ -1707,7 +1707,7 @@ private def observeCapturedNullary (space : Namespace) (context : CallContext)
 
 /-- Use the value selected before either operand. A first-operand error
 keeps its effects but never prepares the second operand or calls the outer target. -/
-private def settleCapturedNested (context : CallContext) (name : String) (callee : Value) (second : Argument)
+def settleCapturedNested (context : CallContext) (name : String) (callee : Value) (second : Argument)
     (first : Except ModuleFailure Value × List CallEvent × Heap) : Effect × Heap :=
   match first with
   | (.error error, calls, heap) => (⟨.error error, calls, none⟩, heap)
@@ -1727,7 +1727,8 @@ def observeCapturedNestedEquality (space : Namespace) (context : CallContext)
   match read name with
   | .error error => (⟨.error error, [], none⟩, context.heap)
   | .ok callee =>
-    match arguments with
+    if !capturedNestedEquality? .discard name arguments then (⟨.error .unsupported, [], none⟩, context.heap)
+    else match arguments with
     | [.call inner [], second] =>
       settleCapturedNested context name callee second
         (observeCapturedNullary space context object inner (allowsEscapedArgument .discard callee))
