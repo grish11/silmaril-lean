@@ -132,6 +132,7 @@ receiver-free entries can be resolved as universal names. -/
 inductive Builtin where
   | bool | len | type | list | tuple | dict | range | abs | any | all | set | enumerate | zip | sorted
   | extremum (kind : ExtremumKind)
+  | intConvert
   | stringRender (kind : StringRender)
   | setAdd (receiver : Address)
   | setDiscard (receiver : Address)
@@ -192,6 +193,7 @@ def Builtin.name : Builtin → String
   | .zip => "zip"
   | .sorted => "sorted"
   | .extremum kind => kind.name
+  | .intConvert => "int"
   | .stringRender kind => kind.name
   | .setAdd _ => "add"
   | .setDiscard _ => "discard"
@@ -235,7 +237,7 @@ def Builtin.name : Builtin → String
 /-- Resolve a name after lexical lookup has ruled out a shadowing binding. -/
 def Builtin.resolve (name : String) : Option Builtin :=
   ([.bool, .len, .type, .list, .tuple, .dict, .range, .abs, .any, .all, .enumerate, .zip, .sorted,
-    .extremum .minimum, .extremum .maximum, .stringRender .repr, .stringRender .str] : List Builtin).find?
+    .extremum .minimum, .extremum .maximum, .intConvert, .stringRender .repr, .stringRender .str] : List Builtin).find?
     (fun id => id.name == name)
 
 /-- A checked immutable range, represented without an element list or heap cell. -/
@@ -554,6 +556,13 @@ inductive Error where
   | extremumKeyType (kind : ExtremumKind) (value : Value)
   | extremumKeyUnsupported (kind : ExtremumKind)
   | extremumWorkLimit (kind : ExtremumKind) (limit : Nat)
+  | intExplicitBase
+  | intBaseType (value : Value)
+  | intBaseRange (base : Int)
+  | intLiteral (base : Nat) (text : Value)
+  | intTextLimit (bytes : Nat)
+  | intInfinity
+  | intNaN
   deriving DecidableEq, Repr
 
 abbrev Outcome := EStateM.Result Error State

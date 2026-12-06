@@ -438,6 +438,12 @@ private theorem extremumAction (kind : ExtremumKind) (key : Value → Meaning Va
     Iteration.restoreIterators s.iterators (Builtins.scanExtremum kind key Builtins.extremumBudget cursor none
       (Iteration.enterIterator s guard))) acquire (fun (guard, cursor) => scopedCursorAction (scan _ cursor none) guard)
 
+private theorem intCallAction (actual : Actual) : FrameAction (Builtins.intCall actual) := by
+  unfold Builtins.intCall
+  cases Builtins.intCallResult actual with
+  | ok => exact actionPure _
+  | error => exact actionThrow _
+
 private theorem extremumCallAction (kind : ExtremumKind) (actual : Actual) :
     FrameAction (Builtins.extremumCall kind actual) := by
   unfold Builtins.extremumCall
@@ -571,7 +577,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
   | cons entry rest =>
     cases entry
     cases id <;> first | exact actionThrow _ | exact updateCallAction _ _ | exact formatAtAction _ _ |
-      exact sortedCallAction _ | exact constructDictAction _ | exact extremumCallAction _ _
+      exact sortedCallAction _ | exact constructDictAction _ | exact extremumCallAction _ _ | exact intCallAction _
   | nil =>
     cases positional with
     | nil =>
@@ -583,6 +589,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
       | zip => exact zipAction []
       | sorted => exact sortedCallAction ⟨[], []⟩
       | extremum => exact extremumCallAction _ ⟨[], []⟩
+      | intConvert => exact intCallAction ⟨[], []⟩
       | set => exact setAllocateAction none
       | setClear => exact setClearAction _
       | setPop => exact setPopAction _
@@ -609,6 +616,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
         | dict => exact constructDictAction _
         | sorted => exact sortedCallAction ⟨value :: second :: tail, []⟩
         | extremum => exact extremumCallAction _ ⟨value :: second :: tail, []⟩
+        | intConvert => exact intCallAction ⟨value :: second :: tail, []⟩
         | enumerate =>
           cases tail with
           | nil => exact enumerateAction value (some second)
@@ -663,6 +671,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
         | dict => exact constructDictAction _
         | sorted => exact sortedCallAction ⟨[value], []⟩
         | extremum => exact extremumCallAction _ ⟨[value], []⟩
+        | intConvert => exact intCallAction ⟨[value], []⟩
         | setAdd | setDiscard | setRemove => exact setEditAction _ _
         | setUnion => exact setUnionAction _ (some _)
         | setUpdate => exact setUpdateAction _ (some _)
