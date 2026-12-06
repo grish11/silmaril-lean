@@ -54,12 +54,14 @@ theorem observeAdjacentTuple_carries {scope : Source.Scope} (space : Namespace) 
 theorem runAdjacentTuple_fallback {scope : Source.Scope} (space : Namespace) (context : CallContext)
     (publication : AdjacentPublication) (destination : Core.Module.Functions.Destination) (name : String)
     (arguments : List Argument) (tail : List (Instruction scope)) (lists : Core.Module.ListHeap)
-    (refused : observeAdjacentTuple? (scope := scope) space context publication (.nestedCall destination name arguments) = none) :
+    (refused : observeAdjacentTuple? (scope := scope) space context publication (.nestedCall destination name arguments) = none)
+    (captured : observeCapturedPositionalTuple? (scope := scope) space context publication
+      (.nestedCall destination name arguments) = none) :
     runInstructionsIn space context (.nestedCall destination name arguments :: tail) lists (some publication) =
       runInstructionsIn space context (.nestedCall destination name arguments :: tail) lists := by
   have absent : observeAdjacentTupleResult? (scope := scope) space context publication (.nestedCall destination name arguments) = none := by
     simpa [observeAdjacentTuple?] using refused
-  simp [runInstructionsIn, absent, observeCapturedKeyword?, observeAdjacentCallbackResult?,
+  simp [runInstructionsIn, absent, captured, observeCapturedKeyword?, observeAdjacentCallbackResult?,
     SelectedCallback.Site.check?, bind, Option.bind]
 
 /-- A captured miss never consults the ambient Seeded builtin table. -/

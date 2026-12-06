@@ -1632,7 +1632,7 @@ def observeCapturedNativeCall (space : Namespace) (context : CallContext)
 /-- Select only a discarded equality with a nullary named actual and an
 integer literal, or a `keys()` actual and a closed, bounded text set. -/
 def capturedNestedEquality? : Core.Module.Functions.Destination → String → List Argument → Bool
-  | .discard, "___assertEqual", [.call _ [], .scalar (.literal (.int _))] => true
+  | .discard, "___assertEqual", [.call _ inputs, .scalar (.literal (.int _))] => savedHelperInputs inputs
   | .discard, "___assertEqual", [.attributeCall ⟨.global _, "keys"⟩ [], .setDisplay items] =>
     decide (items.length ≤ 8) && items.all fun
       | .element (.literal (.text value)) => decide (value.points.length ≤ 128)
@@ -1690,20 +1690,32 @@ def runCapturedCallback (space : Namespace) (object : Core.Module.Dictionary.Obj
       | some (_, next) => runCapturedCallback space object table fuel next
       | none => observeDirectCallWith (capturedCallbackError space object) state
 
-def observeCapturedNullary (space : Namespace) (context : CallContext)
-    (object : Core.Module.Dictionary.Object) (name : String) (allowEscaped : Bool) :
+def observeCapturedNamedActual (space : Namespace) (context : CallContext)
+    (object : Core.Module.Dictionary.Object) (name : String) (inputs : List Core.Module.Functions.Operand)
+    (allowEscaped : Bool) :
     Except ModuleFailure Value × List CallEvent × Heap :=
   match capturedNativeRead (applyGlobalWrites space context.heap) context.heap object name with
   | .error error => (.error error, [], context.heap)
-  | .ok callee => argumentObservation name <| match callee with
-    | .function closure =>
-      if context.acceptsPublishedCall closure || (allowEscaped && context.acceptsEscapedArgument closure 0) then
-        let invocation := (callbackSession space context.heap).prepareCall .discard (.literal (.function closure)) []
-        runCapturedCallback space object context.table context.fuel invocation.state
-      else (.error .unsupported, context.heap)
-    | .int _ | .bool _ | .text _ | .none =>
-      (.ok (Core.Module.SeededCall.invokeObserved callee []), context.heap)
-    | _ => (.error .unsupported, context.heap)
+  | .ok callee =>
+    let values := inputs.mapM fun
+      | .literal (.int value) => some (.int value : Value)
+      | _ => none
+    match values with
+    | none => (.error .unsupported, [], context.heap)
+    | some values => argumentObservation name <| match callee with
+      | .function closure =>
+        let ordinary :=
+          (inputs.isEmpty && context.acceptsPublishedCall closure) ||
+            (allowEscaped && context.acceptsEscapedArgument closure inputs.length)
+        let operands := if ordinary then some inputs else prepareSavedPositionals? context closure values
+        match operands with
+        | none => (.error .unsupported, context.heap)
+        | some operands =>
+          let invocation := (callbackSession space context.heap).prepareCall .discard (.literal (.function closure)) operands
+          runCapturedCallback space object context.table context.fuel invocation.state
+      | .int _ | .bool _ | .text _ | .none =>
+        (.ok (Core.Module.SeededCall.invokeObserved callee values), context.heap)
+      | _ => (.error .unsupported, context.heap)
 
 /-- Use the value selected before either operand. A first-operand error
 keeps its effects but never prepares the second operand or calls the outer target. -/
@@ -1729,9 +1741,9 @@ def observeCapturedNestedEquality (space : Namespace) (context : CallContext)
   | .ok callee =>
     if !capturedNestedEquality? .discard name arguments then (⟨.error .unsupported, [], none⟩, context.heap)
     else match arguments with
-    | [.call inner [], second] =>
+    | [.call inner inputs, second] =>
       settleCapturedNested context name callee second
-        (observeCapturedNullary space context object inner (allowsEscapedArgument .discard callee))
+        (observeCapturedNamedActual space context object inner inputs (allowsEscapedArgument .discard callee))
     | [.attributeCall (read := attr@⟨.global receiver, _⟩) [], second] =>
       match read receiver with
       | .error error => (⟨.error error, [], none⟩, context.heap)
@@ -2338,8 +2350,33 @@ def capturedKeywordRefusal (space : Namespace) (context : CallContext)
     (stop : SelectedTupleEquality.Stop) : Effect × Heap :=
   finishGlobalWrites space (⟨.error (capturedKeywordStop space context.heap stop), [], none⟩, context.heap)
 
-/-- Only the closed keyword site may consume this captured-frame route.
-Selection still resolves the live published descriptor and checks the
+def observeCapturedTupleResult (space : Namespace) (context : CallContext)
+    (publication : AdjacentPublication) (site : SelectedTupleEquality.Site)
+    (entries : List Core.Module.Dictionary.NamespaceEntry) : AdjacentCallResult :=
+  let lookup := capturedKeywordLookup space context.heap entries
+  match SelectedTupleEquality.select lookup context.table [publication.closure] site with
+  | .error stop => ⟨capturedKeywordRefusal space context stop, none⟩
+  | .ok selected =>
+    let session := { callbackSession space context.heap with
+      globals := fun name => (lookup name).toOption, classBuilder := .missing }
+    let observed := SelectedTupleEquality.runSelected session context.table context.fuel selected
+    let retained := if observed.retainsPublication then some publication else none
+    ⟨SelectedTupleEquality.settleSeeded space site observed, retained⟩
+
+/-- Positional sites use the same selected local tuple return, restricted
+here to direct flat comparisons (no new protected or collector path). -/
+def observeCapturedPositionalTuple? {scope : Scope} (space : Namespace) (context : CallContext)
+    (publication : AdjacentPublication) (instruction : Instruction scope) : Option AdjacentCallResult := do
+  let .nestedCall destination outer arguments := instruction | none
+  let object ← context.frameBuiltins
+  let site ← SelectedTupleEquality.Site.check? destination outer arguments
+  unless site.outer == "___assertEqual" && site.nestedExpected.isNone && site.inner == publication.name &&
+      decide (publication.closure ∈ context.savedPublished ∧ publication.closure ∉ context.published) do none
+  match context.heap.namespaceDictionaryEntries? object with
+  | some entries => return observeCapturedTupleResult space context publication site entries
+  | none => return ⟨capturedKeywordRefusal space context .unsupported, none⟩
+
+/-- Selection resolves the live published descriptor and checks the
 capture-free saved-default local tuple body, not an arbitrary callable. -/
 def observeCapturedKeyword? {scope : Scope} (space : Namespace) (context : CallContext)
     (publication : AdjacentPublication) (instruction : Instruction scope) : Option AdjacentCallResult := do
@@ -2348,15 +2385,7 @@ def observeCapturedKeyword? {scope : Scope} (space : Namespace) (context : CallC
   unless site.keywordActuals.isSome && site.inner == publication.name &&
       decide (publication.closure ∈ context.savedPublished ∧ publication.closure ∉ context.published) do none
   let entries ← context.heap.namespaceDictionaryEntries? object
-  let lookup := capturedKeywordLookup space context.heap entries
-  match SelectedTupleEquality.select lookup context.table [publication.closure] site with
-  | .error stop => return ⟨capturedKeywordRefusal space context stop, none⟩
-  | .ok selected =>
-    let session := { callbackSession space context.heap with
-      globals := fun name => (lookup name).toOption }
-    let observed := SelectedTupleEquality.runSelected session context.table context.fuel selected
-    let retained := if observed.retainsPublication then some publication else none
-    return ⟨SelectedTupleEquality.settleSeeded space site observed, retained⟩
+  return observeCapturedTupleResult space context publication site entries
 
 def unselectedKeywordEffect (space : Namespace) (context : CallContext)
     (site : SelectedTupleEquality.Site) : Effect × Heap :=
@@ -3012,16 +3041,27 @@ def observeAdjacentCallbackResult? {scope : Scope} (space : Namespace) (context 
     (adjacent : Option AdjacentPublication) (instruction : Instruction scope) : Option AdjacentCallResult := do
   let witness ← adjacent
   let site ← SelectedCallback.Site.check? witness.name instruction
-  unless context.frameBuiltins.isNone && decide (witness.closure ∈ context.savedPublished ∧
-      witness.closure ∉ context.published) do none
+  unless witness.closure ∈ context.savedPublished ∧ witness.closure ∉ context.published do none
   let current := applyGlobalWrites space context.heap
-  let lookup := SelectedTupleEquality.seededLookup current
-  let .ok (.assertRaisesHelper diagnostic) := lookup site.outer | none
+  let session := callbackSession space context.heap
+  let (lookup, session, captured) ← match context.frameBuiltins with
+    | none => some (SelectedTupleEquality.seededLookup current, session, false)
+    | some object => do
+      unless site.outer == "___assertRaises" do none
+      let lookup := match context.heap.namespaceDictionaryEntries? object with
+        | some entries => capturedKeywordLookup space context.heap entries
+        | none => fun _ => .error .unsupported
+      some (lookup, { session with globals := fun name => (lookup name).toOption, classBuilder := .missing }, true)
+  let fallback := if captured then some ⟨capturedKeywordRefusal space context .unsupported, none⟩ else none
+  let outer := lookup site.outer
+  let .ok (.assertRaisesHelper diagnostic) := outer | match outer with
+    | .error stop => if captured then some ⟨capturedKeywordRefusal space context stop, none⟩ else none
+    | .ok _ => fallback
   match SelectedCallback.select lookup context.table witness.closure site diagnostic with
   | .error stop =>
-    return ⟨finishGlobalWrites space (⟨.error (stop.seededFailure current context.heap), [], none⟩, context.heap), none⟩
+    if captured then return ⟨capturedKeywordRefusal space context stop, none⟩
+    else return ⟨finishGlobalWrites space (⟨.error (stop.seededFailure current context.heap), [], none⟩, context.heap), none⟩
   | .ok selected =>
-    let session := callbackSession space context.heap
     let state := (Core.Closure.Executor.runPrefixWith context.table session.globals session.classBuilder context.fuel
       (.running context.heap SelectedTupleEquality.callerFrame selected.body [])).2
     return settleAdjacentCallback space session.globals witness site.outer selected state
@@ -3055,7 +3095,8 @@ def runInstructionsIn {scope : Scope} (space : Namespace) (context : CallContext
       | some publication =>
         (observeAdjacentTupleResult? space context publication instruction).orElse fun _ =>
           (observeCapturedKeyword? space context publication instruction).orElse fun _ =>
-            observeAdjacentCallbackResult? space context adjacent instruction
+            (observeCapturedPositionalTuple? space context publication instruction).orElse fun _ =>
+              observeAdjacentCallbackResult? space context adjacent instruction
     let ((item, heap), updatedLists) := match pending with
       | none => effectWithLists space context instruction lists
       | some observed => (observed.outcome, lists)
