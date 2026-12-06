@@ -134,6 +134,7 @@ inductive Builtin where
   | extremum (kind : ExtremumKind)
   | intConvert
   | floatConvert
+  | hash
   | reversed
   | stringRender (kind : StringRender)
   | setAdd (receiver : Address)
@@ -199,6 +200,7 @@ def Builtin.name : Builtin → String
   | .extremum kind => kind.name
   | .intConvert => "int"
   | .floatConvert => "float"
+  | .hash => "hash"
   | .reversed => "reversed"
   | .stringRender kind => kind.name
   | .setAdd _ => "add"
@@ -245,7 +247,7 @@ def Builtin.name : Builtin → String
 /-- Resolve a name after lexical lookup has ruled out a shadowing binding. -/
 def Builtin.resolve (name : String) : Option Builtin :=
   ([.bool, .len, .type, .list, .tuple, .dict, .range, .abs, .any, .all, .enumerate, .zip, .sorted,
-    .extremum .minimum, .extremum .maximum, .intConvert, .floatConvert, .reversed,
+    .extremum .minimum, .extremum .maximum, .intConvert, .floatConvert, .hash, .reversed,
     .stringRender .repr, .stringRender .str] : List Builtin).find?
     (fun id => id.name == name)
 
