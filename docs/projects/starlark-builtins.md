@@ -2484,9 +2484,37 @@ delivery, then leave the reached state unchanged.
 
 [`BinaryEquals`](../../Silmaril/Languages/Starlark/Lists/Comparison/Thms.lean)
 and [`bytesObservations_exact`, `bytesComparison_exact`](../../Silmaril/Languages/Starlark/Frontend/Module/Bytes/Thms.lean)
-state those results. The `bytes(...)` constructor, truth, rendering,
-hashing (including dictionary keys), indexing, slicing, arithmetic,
-ordering, and iterable admission remain outside this profile.
+state those results. Truth, rendering, hashing (including dictionary keys),
+indexing, slicing, arithmetic, ordering, and iteration over binary carriers
+remain outside this profile.
+
+## Bytes construction
+
+`bytes(x)` uses ordinary operand evaluation and spread delivery. On the
+reached actuals it rejects keywords first, then requires exactly one
+positional argument. An existing binary payload passes through unchanged,
+even when it contains invalid UTF-8. Valid ordinary text contributes its UTF-8
+bytes. A raw *ordinary string* is scanned over the complete joined byte input:
+valid prefixes keep their encoding, and each malformed byte contributes one
+UTF-8 U+FFFD. This distinguishes an encoded replacement scalar, an invalid
+sequence's individual bytes, and NUL. The text path is linear in input size
+and has no extra work cap.
+
+For list and tuple inputs, the constructor borrows the ordinary cursor in
+yield order. Each visited element must be an actual integer in `0..255`;
+there is no wrapping, coercion from bool or float, or suffix validation after
+a reached fault. At the 1,024-visit limit, EOF succeeds; a live frontier
+refuses without stepping or inspecting the next value. No result is published
+before successful completion, and the constructor retires its cursor on every
+exit. This admits neither the pin's general iterable path (including ranges,
+dictionaries and string views) nor `.elems()` on binary values.
+
+[`TranscodesBytes`, `ReadsByte`, `ScansBytes`, `BuildsBytes`, and `BytesCalls`](../../Silmaril/Languages/Starlark/Functions/Builtins/BytesConstruction/Thms.lean)
+characterize the exact payload or reached failure. `bytesCall_state` leaves
+the complete reached state unchanged, preserving earlier operand effects and
+all enclosing guards, including duplicate addresses. `bytes.star:6–9` are
+checked as unchanged statements; the rest of the constructor/control evidence
+uses original operands in wrappers rather than the upstream `assert` harness.
 
 ## Deterministic string hash
 
