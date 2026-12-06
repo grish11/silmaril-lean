@@ -41,6 +41,32 @@ theorem prepareProtectedStarredDiscard_scalar (session : Core.Module.Functions.S
     protectedStarredNonListWith,
     target, embed, Core.Closure.Value.scalar?, resolved]
 
+open Core.Closure.Executor in
+private theorem prepareIntActuals {layout : Core.Closure.Layout} (session : Core.Module.Functions.Session)
+    (frame : Core.Closure.Frame layout) (actuals : List Int) :
+    evalArgumentsIn session.globals session.heap frame
+      ((positionalIntOperands actuals).map Core.Module.Functions.Operand.lower) =
+        .ok (actuals.map Core.Closure.Value.int) session.heap := by
+  induction actuals with
+  | nil => rfl
+  | cons value rest ih =>
+    simp only [evalArgumentsIn] at ih ⊢
+    simp [positionalIntOperands] at ih
+    simp [positionalIntOperands, Core.Module.Functions.Operand.lower, prepareArguments,
+      Operand.evalWith, pure, EStateM.pure, ih]
+
+open Core.Closure.Executor in
+theorem preparePositionalNoneInputs {layout : Core.Closure.Layout} (session : Core.Module.Functions.Session)
+    (frame : Core.Closure.Frame layout) (callee : String) (actuals : List Int) :
+    evalCallIn session.globals session.heap frame (.readGlobal callee)
+      ((positionalIntOperands actuals).map Core.Module.Functions.Operand.lower) =
+      match session.heap.lookupGlobal session.globals callee with
+      | none => .error (.defined (.nameError callee)) session.heap
+      | some saved => .ok (saved, actuals.map Core.Closure.Value.int) session.heap := by
+  change prepareCall _ (fun heap => evalArgumentsIn session.globals heap frame _) session.heap = _
+  cases h : session.heap.lookupGlobal session.globals callee <;>
+    simp [prepareCall, Operand.evalWith, readHeap, withHeap, NameRead.evalIn, Preparation.ordinary, h, prepareIntActuals]
+
 theorem lowerInstructions_scalarPrefix {scope : Source.Scope} (tree : Source.ScopeTree) (key : Nat)
     (actions : List (Compile.ModuleEntry.Action scope))
     (rest : List (Compile.ModuleEntry.Functions.Action scope)) :

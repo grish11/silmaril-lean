@@ -130,6 +130,7 @@ inductive Instruction (scope : Scope) where
   | assertCall (plan : CallAssertionPlan)
   | assertChainedMessage (test : CallAssertionPlan) (message : String)
   | assertStarredListNone (callee spread : String)
+  | assertPositionalNone (callee : String) (actuals : List Int)
   | bindText (name : String) (value : Core.Text)
   | bindDictionary (name : String) (display : List Core.Module.Dictionary.Entry)
   | bindComputedDictionary (name : String) (items : List Argument)
@@ -469,6 +470,9 @@ def lowerInstructions {scope : Scope} (tree : Source.ScopeTree) (next : Nat) (ac
   | .assertStarredListNone test :: rest => do
     let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.assertStarredListNone test.callee test.spread :: instructions, blocks)
+  | .assertPositionalNone test :: rest => do
+    let (instructions, blocks) ← lowerInstructions tree next rest manifest
+    return (.assertPositionalNone test.callee test.actuals :: instructions, blocks)
   | .assertIntegerBuiltin test :: rest => do
     let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.assertIntegerBuiltin test :: instructions, blocks)
@@ -1284,6 +1288,14 @@ vector has no published tuple identity. -/
 def prepareStarredListAssertion (session : Session) (callee spread : String) : Except Completion Invocation :=
   prepareStarredCall session callee (.inl spread) (fun _ _ => .scalarProfile)
 
+def positionalIntOperands (actuals : List Int) : List Core.Module.Functions.Operand :=
+  actuals.map fun value => .literal (.int value)
+
+/-- Keep the result of the existing call path for identity settlement. The
+callee is not resolved when the checked statement is lowered. -/
+def preparePositionalNoneAssertion (session : Session) (callee : String) (actuals : List Int) : Invocation :=
+  session.prepareCall .discard (.readGlobal callee) (positionalIntOperands actuals)
+
 def bindTuple (session : Session) (name : String) (items : List Core.Closure.GlobalTupleItem)
     (trackClosed : Bool := false) : Except Completion Session :=
   match evaluateTuple session items with
@@ -1453,6 +1465,8 @@ def advance {scope : Scope} (table : CodeTable) : State scope → List Event × 
       ([], match prepareStarredListAssertion session callee spread with
         | .ok invocation => .callingAssertion invocation .returnedNone rest
         | .error error => .finished session error)
+    | .assertPositionalNone callee actuals =>
+      ([], .callingAssertion (preparePositionalNoneAssertion session callee actuals) .returnedNone rest)
     | .nestedCall destination name arguments =>
       ([], .calling (prepareNestedCall session destination name arguments) rest)
     | .chainedCall destination factory inputs arguments =>

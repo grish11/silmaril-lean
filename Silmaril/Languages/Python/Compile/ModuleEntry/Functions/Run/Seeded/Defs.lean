@@ -1885,6 +1885,30 @@ def observeFlatCallIn (space : Namespace) (context : CallContext)
     | .ok result => (acceptObservation destination name result heap, heap)
     | .error error => (⟨.error error, [], none⟩, heap)
 
+def positionalNoneCollector (table : CodeTable) : Value → Bool
+  | .function closure =>
+    match Core.Closure.Dispatch.resolve table closure.code with
+    | .ok definition => definition.collectPositionals
+    | .error _ => false
+  | _ => false
+
+/-- Use the existing Seeded flat-call profile, without granting a new entry
+or the discard-only saved-default adapter. Keep its actual result and receipt
+separate from the enclosing assertion's completion. -/
+def observePositionalNoneIn (space : Namespace) (context : CallContext) (name : String)
+    (actuals : List Int) : Effect × Heap :=
+  let arguments := (positionalIntOperands actuals).map lowerCallOperand
+  let observed := match Core.Module.SeededCall.resolveCall space #v[] (.global name) arguments with
+    | .ok (callee, values) =>
+      if positionalNoneCollector context.table callee then (.ok ⟨.error .unsupported, none⟩, context.heap)
+      else invokeFlatCall space context .discard callee values
+    | .error error => (.ok ⟨.error error, none⟩, context.heap)
+  let (result, calls, heap) := argumentObservation name observed
+  let checked := result.bind fun
+    | .none => .ok none
+    | _ => .error (.raised (.assertionError .empty))
+  (⟨checked, calls, none⟩, heap)
+
 structure TryReached where
   globals : Bindings
   heap : Heap
@@ -2244,6 +2268,7 @@ def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruct
   | .assertNot operand => (assertOperand space operand false context.heap, context.heap)
   | .assertCall plan => finishGlobalWrites space (observeCallAssertionIn space context plan true)
   | .assertStarredListNone callee spread => finishGlobalWrites space (observeStarredListIn space context callee spread)
+  | .assertPositionalNone callee actuals => finishGlobalWrites space (observePositionalNoneIn space context callee actuals)
   | .assertChainedMessage test message => finishGlobalWrites space (observeChainedMessageIn space context test message)
   | .assertIntegerBuiltin test => (assertIntegerBuiltin space test, context.heap)
   | .assertBoolIdentity test => (assertBoolIdentity space test, context.heap)

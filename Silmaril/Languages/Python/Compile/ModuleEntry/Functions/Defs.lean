@@ -1150,6 +1150,36 @@ def StarredListAssertion.check (scope : Scope) :
     return ⟨⟨callee, spread, target, argument⟩, .checked shape target argument⟩
   | _ => none
 
+/-- Exactly the positional arguments of a small, named singleton assertion.
+The live call target is resolved by the ordinary call path, not by this checker. -/
+def exactIntActual? : Source.ArgumentKind × Source.Expr → Option Int
+  | (.positional, expression) => integerLiteral? expression
+  | _ => none
+
+structure PositionalNoneAssertion (scope : Scope) where
+  callee : Name
+  actuals : List Int
+  reference : GlobalReference scope callee
+
+inductive PositionalNoneAssertion.Translation (scope : Scope) :
+    Source.Stmt → PositionalNoneAssertion scope → Prop where
+  | checked {left callee arguments actuals} (call : CallExpression left callee arguments)
+      (target : GlobalReference scope callee) (bounded : arguments.length ≤ 3)
+      (values : arguments.mapM exactIntActual? = some actuals) :
+      Translation scope (.assert_ (.comparison left [(.is_, .none_)]) none) ⟨callee, actuals, target⟩
+
+def PositionalNoneAssertion.check (scope : Scope) :
+    (statement : Source.Stmt) → Option {plan // Translation scope statement plan}
+  | .assert_ (.comparison left [(.is_, .none_)]) none => do
+    let ⟨(callee, arguments), shape⟩ ← callExpression? left
+    let target ← globalReference? scope callee
+    if bounded : arguments.length ≤ 3 then
+      match values : arguments.mapM exactIntActual? with
+      | some actuals => some ⟨⟨callee, actuals, target⟩, .checked shape target bounded values⟩
+      | none => none
+    else none
+  | _ => none
+
 namespace ComparisonConjunction
 
 inductive Check (scope : Scope) where
@@ -1899,6 +1929,7 @@ inductive Action (scope : Scope) where
   | assertCall (plan : CallAssertion.Plan (CallArgument scope) (CallValue scope))
   | assertChainedMessage (test : CallAssertion.Plan (CallArgument scope) (CallValue scope)) (message : Name)
   | assertStarredListNone (test : StarredListAssertion scope)
+  | assertPositionalNone (test : PositionalNoneAssertion scope)
   | bindText (name : Name) (reference : GlobalReference scope name) (value : Core.Text)
   | bindDictionary (name : Name) (reference : GlobalReference scope name)
       (display : List Core.Module.Dictionary.Entry)
@@ -2072,6 +2103,10 @@ inductive Translation (tree : ScopeTree) : Nat → List Source.Stmt → List (Ac
       (checked : StarredListAssertion.Translation tree.scope statement test)
       (remaining : Translation tree index rest tail) :
       Translation tree index (statement :: rest) (.assertStarredListNone test :: tail)
+  | assertPositionalNone {index statement rest test tail}
+      (checked : PositionalNoneAssertion.Translation tree.scope statement test)
+      (remaining : Translation tree index rest tail) :
+      Translation tree index (statement :: rest) (.assertPositionalNone test :: tail)
   | assertIntegerBuiltin {index statement test rest tail}
       (checked : IntegerBuiltinTranslation tree.scope statement test)
       (remaining : Translation tree index rest tail) :
@@ -2352,6 +2387,9 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
     else if let some checked := StarredListAssertion.check tree.scope statement then
       let tail ← lowerPlan tree index rest receivers
       return ⟨.assertStarredListNone checked.val :: tail.val, .assertStarredListNone checked.property tail.property⟩
+    else if let some checked := PositionalNoneAssertion.check tree.scope statement then
+      let tail ← lowerPlan tree index rest receivers
+      return ⟨.assertPositionalNone checked.val :: tail.val, .assertPositionalNone checked.property tail.property⟩
     else if let some checked := CallAssertion.checkChainedMessage tree.scope statement then
       let tail ← lowerPlan tree index rest receivers
       return ⟨.assertChainedMessage checked.val.1 checked.val.2 :: tail.val,
