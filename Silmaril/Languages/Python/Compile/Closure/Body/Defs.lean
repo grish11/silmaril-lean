@@ -466,6 +466,15 @@ def checkParameters (scope : Scope) (declaration : List Source.Parameter) :
     else throw (.scopeTree scope.context.path)
   else throw .parameterProfile
 
+def savedIntFormal (parameter : Source.Parameter) : Bool :=
+  parameter.annotation.isNone &&
+    match parameter.kind with | .positionalOnly | .positionalOrKeyword => true | _ => false
+
+def savedIntValues? (declaration : List Source.Parameter) : Option (List Value) :=
+  (declaration.dropWhile (·.defaultValue.isNone)).mapM fun parameter => match parameter.defaultValue with
+    | some (.integer value) => some (.int value)
+    | _ => none
+
 /-- Save a nonempty trailing suffix of exact integer literals on an
 undecorated module definition's bounded positional layout, in declaration
 order and including owned parameter cells. No default expression runs at call time. -/
@@ -473,17 +482,31 @@ def savedIntDefaults? (scope : Scope) (declaration : List Source.Parameter) :
     Option (Σ formals : Parameters (frameLayout scope), Core.Closure.Call.PositionalDefaults formals) := do
   unless declaration.length ≤ Core.Closure.Call.PositionalDefaults.integerSuffixParameterLimit &&
       scope.context.parameters == declaration.map Source.Parameter.name &&
-      declaration.all (fun parameter => parameter.annotation.isNone &&
-        match parameter.kind with | .positionalOnly | .positionalOrKeyword => true | _ => false) do none
-  let optional := declaration.dropWhile (·.defaultValue.isNone)
-  let values ← optional.mapM fun parameter => match parameter.defaultValue with
-    | some (.integer value) => some (Core.Closure.Value.int value)
-    | _ => none
+      declaration.all savedIntFormal do none
+  let values ← savedIntValues? declaration
   let checked ← Source.Closure.Frame.parameterLayout? scope
   let formals := parameters checked
   if fits : values.length ≤ formals.slots.length then
     let saved : Core.Closure.Call.PositionalDefaults formals := ⟨values, fits⟩
     if saved.integerSuffixProfile then some ⟨formals, saved⟩ else none
+  else none
+
+/-- Exact integer defaults belong only to the checked fixed prefix. The
+last declaration is a single unannotated, default-free local `*rest`. -/
+def savedIntCollector? (scope : Scope) (declaration : List Source.Parameter) :
+    Option (Σ formals : Parameters (frameLayout scope), Core.Closure.Call.PositionalDefaults formals) := do
+  let rest ← declaration.getLast?
+  let .varPositional := rest.kind | none
+  let fixed := declaration.dropLast
+  unless rest.annotation.isNone && rest.defaultValue.isNone && fixed.all savedIntFormal &&
+      declaration.length ≤ Core.Closure.Call.PositionalDefaults.integerSuffixParameterLimit &&
+      scope.context.parameters == declaration.map Source.Parameter.name do none
+  let values ← savedIntValues? fixed
+  let checked ← Source.Closure.Frame.parameterLayout? scope
+  let formals := parameters checked
+  if fits : values.length ≤ formals.slots.length then
+    let saved : Core.Closure.Call.PositionalDefaults formals := ⟨values, fits⟩
+    if saved.collectorFixed?.isSome then some ⟨formals, saved⟩ else none
   else none
 
 /-- The bounded source profile has exactly one unannotated `*rest`

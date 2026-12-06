@@ -1267,15 +1267,26 @@ theorem run_publication_saved {scope : Source.Scope} {space : Namespace} {contex
         { context with savedPublished := function.closure :: context.savedPublished } rest .empty (some ⟨name, function.closure⟩) :=
   by simp [runInstructionsIn, effectWithLists, effect, CallContext.recordPublication, resolved, saved, checked]
 
+theorem run_publication_savedCollector {scope : Source.Scope} {space : Namespace} {context : CallContext}
+    {name : String} {function : TopFunction} {rest : List (Instruction scope)}
+    {definition : Core.Closure.Dispatch.Definition Core.Closure.Executor.Body function.ref.layout}
+    (resolved : Core.Closure.Dispatch.resolve context.table function.ref = .ok definition)
+    (saved : definition.savedPositionals.isSome = true)
+    (checked : savedCollectorProfile definition = true) :
+    runInstructionsIn space context (.publish name function :: rest) =
+      runInstructionsIn (space.bindGlobal name (.function function.closure))
+        { context with savedPublished := function.closure :: context.savedPublished } rest .empty (some ⟨name, function.closure⟩) :=
+  by simp [runInstructionsIn, effectWithLists, effect, CallContext.recordPublication, resolved, saved, checked]
+
 theorem run_publication_saved_refused {scope : Source.Scope} {space : Namespace} {context : CallContext}
     {name : String} {function : TopFunction} {rest : List (Instruction scope)}
     {definition : Core.Closure.Dispatch.Definition Core.Closure.Executor.Body function.ref.layout}
     (resolved : Core.Closure.Dispatch.resolve context.table function.ref = .ok definition)
     (saved : definition.savedPositionals.isSome = true)
-    (refused : savedDiscardProfile definition = false) :
+    (refused : savedDiscardProfile definition = false) (mixedRefused : savedCollectorProfile definition = false) :
     runInstructionsIn space context (.publish name function :: rest) =
       ⟨space, .error .unsupported, [], context.heap, Core.Module.ListHeap.empty⟩ :=
-  by simp [runInstructionsIn, effectWithLists, effect, resolved, saved, refused]
+  by simp [runInstructionsIn, effectWithLists, effect, resolved, saved, refused, mixedRefused]
 
 theorem run_publication_fault {scope : Source.Scope} {space : Namespace} {context : CallContext}
     {name : String} {function : TopFunction} {rest : List (Instruction scope)} {error : Core.Closure.Dispatch.Failure}

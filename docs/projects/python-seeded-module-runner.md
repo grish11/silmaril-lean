@@ -349,7 +349,7 @@ cannot pass the witness along.
 
 With the original `___assertEqual` and `___assertRaises` explicitly supplied
 and stock `TypeError` present, the exact `lambda_defaults.py` prefix through
-line 25 completes in all three presentations. The shared saved-suffix rule
+line 27 completes in all three presentations. The shared saved-suffix rule
 publishes `f3` at line 17 with all three default values. Its live descriptor
 then handles each omission/override case on lines 19–22 and the excess
 actual on line 23, which does not enter or allocate a tuple. The binder's
@@ -357,11 +357,25 @@ payload is the existing structured `positionalArity` (expected and supplied
 counts), not CPython's formatted `TypeError.args` string. The [CPython 3.13.5
 differential](../../scripts/check-python-saved-default-callback.py) loads the
 original helpers by hash and checks the reached values, identities and
-receipts. The first remaining compiler blocker is the mixture of saved
-positionals and a `*` collector in `f4` at line 26. No new expression,
-argument or callback class is admitted by the suffix rule; it does not add
-that mixed profile or nested starred calls. Neither whole lambda fixture
-is newly admitted.
+receipts.
+
+The checked module lambda at line 26 combines a nonempty saved integer
+suffix on its fixed positional prefix with one final local `*` collector.
+The linked definition rechecks the fit against the fixed slots **excluding**
+the collector. The shared Ordinary/Finite binder completes `take fixedCount`
+with saved values and packs only `drop fixedCount` using the existing
+collector allocator; an empty overflow uses the empty tuple without a new
+heap cell. Seeded admits the exact successful publication and passes bounded
+integer actuals through the flat discard route. It does not authorize
+mixed lambdas in nested helper arguments or change the separate sole-collector
+and saved-only profiles.
+
+The whole fixture now compiles, but explicit execution first stops at
+line 28. Ordinary/Finite enter `f4`; the fresh return tuple refuses the
+nested collector tuple as an element. Seeded refuses the nested helper
+argument before entering `f4`. Neither runner completes the whole fixture;
+`lambda_stararg.py` still fails compilation. A nested tuple return and its
+helper comparison require their own checked profile.
 
 The rank-5 body conjunction checks two or three single numeric comparisons
 in a message-free `assert`, in source order. Each element uses either the

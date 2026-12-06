@@ -1333,6 +1333,10 @@ def savedLambdaDefaults? (scope : Scope) (declaration : List Source.Parameter) (
     Option (Σ formals : Core.Closure.Parameters (frameLayout scope), Core.Closure.Call.PositionalDefaults formals) :=
   if savedLambdaReturn scope declaration body then Compile.Closure.Body.savedIntDefaults? scope declaration else none
 
+def savedLambdaCollector? (scope : Scope) (declaration : List Source.Parameter) (body : Source.Expr) :
+    Option (Σ formals : Core.Closure.Parameters (frameLayout scope), Core.Closure.Call.PositionalDefaults formals) :=
+  if savedLambdaReturn scope declaration body then Compile.Closure.Body.savedIntCollector? scope declaration else none
+
 /-- Retain the identity of the fresh return display in this checked lambda
 profile. Its items come from the ordinary tuple return translation. -/
 def retainSavedLambdaResult {layout : Core.Closure.Layout} : Code layout → Code layout
@@ -2240,6 +2244,16 @@ inductive Translation (tree : ScopeTree) : Nat → List Source.Stmt → List (Ac
       (remaining : Translation tree (index + 1) rest tail) :
       Translation tree index (statement :: rest)
         (.define name reference child parameters (retainSavedLambdaResult code) none false (some saved) :: tail)
+  | defineSavedLambdaCollector {index statement name declaration body rest child reference parameters code saved tail}
+      (binding : Compile.Closure.Body.Assignment statement name (.lambda declaration body))
+      (found : tree.children[index]? = some child)
+      (located : child.scope.context.path = tree.scope.context.path ++ [index])
+      (functionScope : child.scope.context.kind = .function)
+      (signature : savedLambdaCollector? child.scope declaration body = some ⟨parameters, saved⟩)
+      (checked : Compile.Closure.Body.Translation child 0 [.return_ (some body)] code)
+      (remaining : Translation tree (index + 1) rest tail) :
+      Translation tree index (statement :: rest)
+        (.define name reference child parameters (retainSavedLambdaResult code) none true (some saved) :: tail)
   | defineLambda {index statement name declaration body rest child reference parameters code tail}
       (binding : Compile.Closure.Body.Assignment statement name (.lambda declaration body))
       (definition : DefinitionTranslation tree index declaration [.return_ (some body)] child parameters code)
@@ -2486,16 +2500,24 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
             return ⟨.define name reference child parameters (retainSavedLambdaResult code.val) none false (some saved) :: tail.val,
               .defineSavedLambda binding located scopeMatches.1 scopeMatches.2 signature code.property tail.property⟩
           | none =>
-            unless fixed do throw (.functionBody .parameterProfile)
-            let some reference := globalReference? tree.scope name | throw (.unresolvedGlobal name)
-            let parameters ← (Compile.Closure.Body.checkParameters child.scope declaration).mapError .functionBody
-            let code ← (Compile.Closure.Body.lowerBodyWith child true 0 [.return_ (some body)]).mapError .functionBody
-            let tail ← lowerPlan tree (index + 1) rest receivers
-            let definition : DefinitionTranslation tree index declaration [.return_ (some body)] child
-                parameters.val code.val :=
-              ⟨located, scopeMatches.1, scopeMatches.2, parameters.property.1, parameters.property.2, code.property⟩
-            return ⟨.define name reference child parameters.val code.val :: tail.val,
-              .defineLambda binding definition tail.property⟩
+            match signature : savedLambdaCollector? child.scope declaration body with
+            | some ⟨parameters, saved⟩ =>
+              let some reference := globalReference? tree.scope name | throw (.unresolvedGlobal name)
+              let code ← (Compile.Closure.Body.lowerBodyWith child true 0 [.return_ (some body)]).mapError .functionBody
+              let tail ← lowerPlan tree (index + 1) rest receivers
+              return ⟨.define name reference child parameters (retainSavedLambdaResult code) none true (some saved) :: tail.val,
+                .defineSavedLambdaCollector binding located scopeMatches.1 scopeMatches.2 signature code.property tail.property⟩
+            | none =>
+              unless fixed do throw (.functionBody .parameterProfile)
+              let some reference := globalReference? tree.scope name | throw (.unresolvedGlobal name)
+              let parameters ← (Compile.Closure.Body.checkParameters child.scope declaration).mapError .functionBody
+              let code ← (Compile.Closure.Body.lowerBodyWith child true 0 [.return_ (some body)]).mapError .functionBody
+              let tail ← lowerPlan tree (index + 1) rest receivers
+              let definition : DefinitionTranslation tree index declaration [.return_ (some body)] child
+                  parameters.val code.val :=
+                ⟨located, scopeMatches.1, scopeMatches.2, parameters.property.1, parameters.property.2, code.property⟩
+              return ⟨.define name reference child parameters.val code.val :: tail.val,
+                .defineLambda binding definition tail.property⟩
         else throw mismatch
     else if let some get := (dictionaryBinding? tree.scope statement).filter (fun binding =>
         !receivers.instances.contains binding.test.receiver) then

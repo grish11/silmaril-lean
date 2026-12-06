@@ -30,7 +30,8 @@ structure Definition (Body : Layout → Type) (layout : Layout) where
   codeNames : Option ProfiledCodeNames := none
   /-- Exact profiled CPython 3.13.5 fast-local tuple for a module code read. -/
   varnames : Option (List String) := none
-  /-- A sole positional collector occupies the verified single parameter slot. -/
+  /-- A sole collector uses one slot. A collector alongside saved fixed
+  defaults must pass the linked fixed-prefix check. -/
   collectPositionals : Bool := false
   /-- Immutable saved defaults for this linked definition. The source checker
   admits only literals, so no repeated evaluation or default mutation is modeled. -/
@@ -159,8 +160,25 @@ def packPositionals (heap : Heap) (items : Positionals) : Value × Heap :=
   let (tuple, payload) := items.pack heap.next
   (tuple, payload.elim heap fun value => (heap.allocate value).2)
 
-/-- At most sixteen exact scalar or checked class arguments. No tuple or
-frame is allocated until all already evaluated arguments pass this check. -/
+/-- Check and allocate only the overflow tuple after the fixed prefix has
+passed the same arity/default completion used by a non-collector call. -/
+def prepareSavedCollector {layout : Layout} {parameters : Parameters layout} {H : Type}
+    (project : H → Heap) (pack : H → Positionals → Value × H)
+    (defaults : Call.PositionalDefaults parameters) (arguments : List Value) (heap : H) :
+    Except Closure.Failure (List Value × H) :=
+  match defaults.splitCollector arguments with
+  | .error error => .error error
+  | .ok (fixed, excess) =>
+    if excess.length ≤ 16 then
+      match Positionals.check? (project heap) excess with
+      | none => .error .unsupportedTupleElement
+      | some items =>
+        let (tuple, reached) := pack heap items
+        .ok (fixed ++ [tuple], reached)
+    else .error .unsupportedPreparedCall
+
+/-- No tuple or frame is allocated until the reached, already evaluated
+arguments pass the checked profile. -/
 def prepareInputs {H : Type} (project : H → Heap)
     (pack : H → Positionals → Value × H)
     (fn : Function) (definition : Definition Body fn.code.layout) (arguments : List Value)
@@ -175,7 +193,10 @@ def prepareInputs {H : Type} (project : H → Heap)
         | some items =>
           let (tuple, reached) := pack heap items
           .ok ([tuple], reached)
-      else .error .unsupportedPreparedCall
+      else
+        match definition.savedPositionals.bind Call.PositionalDefaults.collectorFixed? with
+        | some defaults => prepareSavedCollector project pack defaults arguments heap
+        | none => .error .unsupportedPreparedCall
     else match definition.savedPositionals with
       | none => .ok (arguments, heap)
       | some saved => (saved.complete arguments).map fun supplied => (supplied, heap)

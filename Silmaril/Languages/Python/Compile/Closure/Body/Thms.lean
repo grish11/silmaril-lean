@@ -22,6 +22,13 @@ theorem savedIntDefaults_spec {scope : Source.Scope} {declaration : List Source.
       | _ => none) = some saved.values :=
   Proofs.Languages.Python.Compile.Closure.Body.savedIntDefaults_spec signature
 
+theorem savedIntCollector_spec {scope : Source.Scope} {declaration : List Source.Parameter}
+    {parameters : Core.Closure.Parameters (frameLayout scope)}
+    {saved : Core.Closure.Call.PositionalDefaults parameters}
+    (signature : savedIntCollector? scope declaration = some ⟨parameters, saved⟩) :
+    ∃ fixed, saved.collectorFixed? = some fixed ∧ savedIntValues? declaration.dropLast = some fixed.values :=
+  Proofs.Languages.Python.Compile.Closure.Body.savedIntCollector_spec signature
+
 theorem ArgumentsTranslation.length {scope : Source.Scope} {sources targets}
     (translated : ArgumentsTranslation scope sources targets) : targets.length = sources.length :=
   Proofs.Languages.Python.Compile.Closure.Body.arguments_length translated

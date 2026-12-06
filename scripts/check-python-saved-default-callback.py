@@ -80,7 +80,7 @@ private def defaultsAt (table : Core.Closure.Executor.CodeTable) (value : Option
   | some (.function fn) =>
     match Core.Closure.Dispatch.resolve table fn.code with
     | .ok definition => Json.mkObj [("descriptor", toJson (reprStr fn)),
-        ("arity", toJson definition.parameters.slots.length),
+        ("arity", toJson definition.parameters.slots.length), ("collector", toJson definition.collectPositionals),
         ("values", toJson (definition.savedPositionals.map fun saved => saved.values.map viewValue))]
     | .error _ => Json.null
   | _ => Json.null
@@ -119,12 +119,14 @@ private def summarize (tag profile : String) (source : Source.Module) : IO Unit 
           let .some (.function live) := (effect.reachedNamespace published.residual).lookupGlobal name | return false
           return live == other.closure && effect.calls.isEmpty && viewHeap reached == viewHeap heap
         | _ => false
-      let published := fun state : State compiled.checked.tree.scope => match state with
-        | .finished reached _ => defaultsAt compiled.table (reached.globals "f3")
-        | _ => Json.null
-      let seededF3 := (seeded.residual.lookupGlobal "f3").bind Seeded.ordinaryValue?
+      let publications := fun name =>
+        let published := fun state : State compiled.checked.tree.scope => match state with
+          | .finished reached _ => defaultsAt compiled.table (reached.globals name)
+          | _ => Json.null
+        let value := (seeded.residual.lookupGlobal name).bind Seeded.ordinaryValue?
+        [published ordinary.2, published finite.2, defaultsAt compiled.table value]
       Json.mkObj [("ordinary", outcome ordinary), ("finite", outcome finite), ("stale_rejected", toJson stale),
-        ("f3", toJson [published ordinary.2, published finite.2, defaultsAt compiled.table seededF3]),
+        ("f3", toJson (publications "f3")), ("f4", toJson (publications "f4")),
         ("carry_boundary", toJson (tag == "repeat" && carryBoundary compiled.table space initial)),
         ("prefix_parity", toJson (trace == (List.range 128).map fun fuel => outcome (runPrefixFinite rows fuel initial))),
         ("live_prefixes", toJson ((List.range 128).filterMap fun fuel => match runPrefix compiled.table fuel initial with
@@ -144,7 +146,7 @@ def cpython(tag, profile, source, helpers):
     if profile != 'empty':
         (env if profile == 'preamble' else env['__builtins__']).update(helpers)
     helper_code = helpers['___assertRaises'].__code__
-    callbacks, f3_callbacks, raised, entered = [], [], [], []
+    callbacks, f3_callbacks, raised, entered, collector_returns = [], [], [], [], []
 
     def trace(frame, event, arg):
         if frame.f_code is helper_code:
@@ -154,8 +156,12 @@ def cpython(tag, profile, source, helpers):
                 f3_callbacks.append(local['func'] is env.get('f3'))
             elif event == 'exception':
                 raised.append(arg[1])
-        elif event == 'call' and frame.f_code.co_filename == tag and frame.f_code.co_name in ('<lambda>', 'f3'):
-            entered.append(list(frame.f_locals.values()))
+        elif frame.f_code.co_filename == tag and frame.f_code.co_name in ('<lambda>', 'f3'):
+            if event == 'call':
+                entered.append(list(frame.f_locals.values()))
+            elif event == 'return' and 'c' in frame.f_locals and isinstance(frame.f_locals['c'], tuple):
+                c = frame.f_locals['c']
+                collector_returns.append([arg, arg is c or (isinstance(arg, tuple) and len(arg) == 3 and arg[2] is c)])
         return trace
 
     error = None
@@ -170,7 +176,8 @@ def cpython(tag, profile, source, helpers):
     return dict(error=None if error is None else [type(error).__name__, *error.args],
                 same_error=any(error is inner for inner in raised), tail='tail' in env, marker=env.get('marker'),
                 callbacks=callbacks, f3_callbacks=f3_callbacks, f3=getattr(env.get('f3'), '__defaults__', None),
-                entered=entered, raised=[[type(exc).__name__, *exc.args] for exc in raised])
+                entered=entered, collector_returns=collector_returns, f4=getattr(env.get('f4'), '__defaults__', None),
+                raised=[[type(exc).__name__, *exc.args] for exc in raised])
 
 
 def main():
@@ -198,6 +205,11 @@ def main():
         24: '394d5468599d618e1f82ec8e31fcb254f1445964028da190a1d53b195f016608',
         25: 'eecc457f2af63cd60fd21fb946efcc32618e11c7997776d6044bab32a1322fe7',
         26: '21183a1761ea31f248df8dd98f9d5ef160a3be55f5d4dad5b606bda0643dd38a',
+        27: 'd508c80412e1fd1f34124faac27fc51b532ca9b42f1e7a741dffc2e116deb7a4',
+        28: '4df7c45e7707953b0edcf74c8e8e4551d0ec9fc9c7bdcec07e775c3849d24a43',
+        29: 'bdcbe058971a8e2506bea832e1d15571775b7174009ea6952a569b2723252d91',
+        30: 'd78094f55913302a3aab9f7418804a1074fc6d98a141ca7faf0f4ea2b1207d74',
+        31: '5a406eae7e1c8014006c15715716e48848e7bf5cd80bdc68a79f34c7c3fe76fd',
     }
     prefixes = {n: b''.join(raw.splitlines(keepends=True)[:n]) for n in audited}
     assert all(hashlib.sha256(source).hexdigest() == audited[n] for n, source in prefixes.items())
@@ -209,7 +221,22 @@ def main():
     cases.update({f'{p}_whole': (p, raw.decode()) for p in ('builtin', 'preamble')})
     parameters = ','.join(f'{chr(97+i)}={i+1}' for i in range(8))
     all_saved = 'f3=lambda a=1,b=2,c=3:(a,b,c)\n'
+    rest = 'f4=lambda a,b=2,*c:c\n'
+    fixed = 'f4=lambda a,b=2,*c:(a,b)\n'
     cases.update({
+        'collector_default_environment': ('empty', prefixes[27].decode()),
+        'collector_fixed': ('builtin', fixed + 'f4(11)\nf4(11,22)\nf4(11,22,33)\nf4(11,22,33,44)\n'),
+        'collector_rest': ('builtin', rest + 'f4(11)\nf4(11,22,33,44)\nf4(11,22,33,44)\n'),
+        'collector_alias': ('builtin', fixed + 'prior=f4\nf4=lambda a,b=90,*c:(a,b)\nprior(11)\nf4(11)\n'),
+        'collector_missing_required': ('builtin', rest + 'f4()\ntail=1\n'),
+        'collector_actual_first': ('builtin', rest + 'f4(11,22,absent)\ntail=1\n'),
+        'collector_actual_before_arity': ('builtin', 'f4=lambda a,b,c=3,*d:d\nf4(absent)\ntail=1\n'),
+        'collector_callee_first': ('builtin', rest + 'unknown(11,22,absent)\ntail=1\n'),
+        'collector_nested_return': ('builtin', 'f4=lambda a,b=2,*c:(a,b,c)\nf4(11,22,33)\ntail=1\n'),
+        'collector_cutoff': ('cutoff', rest + 'f4(11,22,33)\ntail=1\n'),
+        'collector_bool_actual': ('builtin', rest + 'f4(11,22,True)\n'),
+        'collector_computed_refused': ('builtin', 'f4=lambda a,b=1+1,*c:c\n'),
+        'collector_keyword_refused': ('builtin', 'f4=lambda a,b=2,*c,d=4:c\n'),
         'f3_default_environment': ('empty', prefixes[23].decode()),
         'f3_cutoff': ('cutoff', all_saved + '___assertEqual(f3(),(1,2,3))\n'),
         'f3_wrong_class': ('builtin', all_saved + '___assertRaises(ValueError,f3,1,2,3,4)\n'),
@@ -220,7 +247,7 @@ def main():
         'f3_nine_refused': ('builtin', f'f3=lambda {parameters},i=9:(a,e,i)\n'),
         'f3_computed_refused': ('builtin', 'f3=lambda a=1+1,b=2,c=3:(a,b,c)\n'),
         'f3_boolean_refused': ('builtin', 'f3=lambda a=True,b=2,c=3:(a,b,c)\n'),
-        'f3_variadic_refused': ('builtin', 'f3=lambda a=1,b=2,c=3,*d:(a,b,c)\n'),
+        'f3_variadic': ('builtin', 'f3=lambda a=1,b=2,c=3,*d:(a,b,c)\nf3()\n'),
         'f3_annotated_refused': ('builtin', 'def f3(a:TypeError=1,b=2,c=3):\n return a\n'),
         'f3_def_alias': ('builtin', 'marker=0\ndef f3(a=1,b=2,c=3):\n global marker\n marker=a+b+c\n'
                          'prior=f3\ndef f3(a=11,b=22,c=33):\n global marker\n marker=a+b+c\nprior()\ntail=1\n'),
@@ -255,7 +282,7 @@ def main():
     model = REPLAY['run_batch'](ROOT, REPLAY['PREAMBLE'] + LEAN, fixtures)
     args.output.write_text(json.dumps(dict(cpython=stock, lean=model), indent=2) + '\n')
     for tag, row in model.items():
-        if tag.endswith(('_26', '_whole')) or (tag.startswith('f3_') and tag.endswith('_refused')):
+        if tag.startswith(('f3_', 'collector_')) and tag.endswith('_refused'):
             assert 'parameterProfile' in row['compiler'], (tag, row)
         else:
             assert 'compiler' not in row and row['ordinary'] == row['finite'] and row['prefix_parity'], (tag, row)
@@ -286,7 +313,64 @@ def main():
             if excess:
                 assert receipts[-1][2].endswith('.RuntimeError.positionalArity 3 4)')
                 assert observed['raised'] == stock_base['raised'] + [['TypeError', '<lambda>() takes from 0 to 3 positional arguments but 4 were given']]
-        assert stock[f'{p}_26']['error'] is None and stock[f'{p}_whole']['error'] is None
+        for n in (26, 27):
+            tag = f'{p}_{n}'
+            row = model[tag]
+            assert stock[tag]['error'] is None and stock[tag]['f4'] == (2,)
+            assert row['seeded'] == 'Except.ok ()' and row['ordinary']['detail']['completion'].endswith('.Completion.normal')
+            assert row['f4'][0] == row['f4'][1] == row['f4'][2]
+            assert row['f4'][0]['values'] == [2] and row['f4'][0]['arity'] == 3 and row['f4'][0]['collector']
+            assert row['receipts'] == model[f'{p}_25']['receipts'] and row['seeded_heap'] == model[f'{p}_25']['seeded_heap']
+        published = model[f'{p}_27']
+        for suffix in (28, 29, 30, 31, 'whole'):
+            tag = f'{p}_{suffix}'
+            row = model[tag]
+            assert stock[tag]['error'] is None
+            assert row['f4'] == published['f4'] and row['seeded_heap'] == published['seeded_heap']
+            assert row['ordinary']['detail']['heap'] == published['ordinary']['detail']['heap']
+            assert row['ordinary']['events'][-2][1]['descriptor'] == row['f4'][0]['descriptor']
+            assert row['ordinary']['events'][-1][0] == 'fault' and row['ordinary']['detail']['completion'].endswith('.Fault.unsupportedTupleElement)')
+            assert row['seeded'].endswith('.ModuleFailure.unsupported)')
+            assert row['receipts'][:-1] == published['receipts'] and row['receipts'][-1][0] == 'f4'
+            assert row['receipts'][-1][1].endswith('.Failure.unsupported)') and row['receipts'][-1][2] is None
+        assert stock[f'{p}_whole']['collector_returns'] == [[(11, 2, ()), True], [(11, 22, ()), True],
+                                                          [(11, 22, (33,)), True], [(11, 22, (33, 44)), True]]
+    for tag in ('collector_fixed', 'collector_rest', 'collector_alias', 'f3_variadic'):
+        row = model[tag]
+        assert row['seeded'] == 'Except.ok ()' and row['ordinary']['detail']['completion'].endswith('.Completion.normal')
+        assert stock[tag]['error'] is None and row['seeded_heap'] == row['ordinary']['detail']['heap']
+    assert stock['collector_fixed']['entered'] == [[11, 2, ()], [11, 22, ()], [11, 22, (33,)], [11, 22, (33, 44)]]
+    assert model['collector_fixed']['seeded_heap']['cells'] == [37, [11, 2], [11, 22], [33], [11, 22], [33, 44], [11, 22]]
+    assert model['f3_variadic']['seeded_heap']['cells'] == [37, [1, 2, 3]]
+    assert stock['collector_alias']['entered'] == [[11, 2, ()], [11, 90, ()]]
+    assert model['collector_alias']['seeded_heap']['cells'] == [37, [11, 2], [11, 90]]
+    assert [r[0] for r in model['collector_alias']['receipts']] == ['prior', 'f4']
+    rest = model['collector_rest']
+    assert rest['seeded_heap']['cells'] == [37, [33, 44], [33, 44]]
+    assert stock['collector_rest']['collector_returns'] == [[(), True], [(33, 44), True], [(33, 44), True]]
+    assert rest['receipts'][0][1].endswith('.Value.returnedTuple [])')
+    for address, receipt in enumerate(rest['receipts'][1:], 1):
+        assert f'address := some {address},' in receipt[1]
+        assert f'address := some {address},' in [event[1] for event in rest['ordinary']['events'] if event[0] == 'complete'][address]
+    for tag, error in [('collector_default_environment', 'nameError "___assertEqual"'),
+                       ('collector_missing_required', 'positionalArity 1 0'),
+                       ('collector_callee_first', 'nameError "unknown"'),
+                       ('collector_actual_first', 'nameError "absent"'),
+                       ('collector_actual_before_arity', 'nameError "absent"')]:
+        row = model[tag]
+        assert stock[tag]['error'][0] == ('TypeError' if 'Arity' in error else 'NameError') and not stock[tag]['entered']
+        assert error in row['seeded'] and error in row['ordinary']['detail']['completion']
+        assert row['seeded_heap']['cells'] == [37] and not row['tail']
+        assert not any(r[2] for r in row['receipts']) and not any(e[0] == 'enter' for e in row['ordinary']['events'])
+    for tag, stop in [('collector_nested_return', 'directCallFault'), ('collector_cutoff', 'directCallFuelExhausted')]:
+        row = model[tag]
+        assert stock[tag]['error'] is None and stop in row['seeded']
+        assert row['seeded_heap']['cells'] == [37, [33]] and not row['receipts'] and not row['tail']
+    raw_fault = model['collector_nested_return']['ordinary']['detail']
+    assert 'executorFault' in raw_fault['completion'] and 'unsupportedTupleElement' in raw_fault['completion']
+    assert raw_fault['heap']['cells'] == [37, [33]] and not raw_fault['tail']
+    assert model['collector_bool_actual']['seeded'].endswith('.ModuleFailure.unsupported)')
+    assert stock['collector_bool_actual']['error'] is None
     wide = model['f3_eight']
     assert wide['seeded'] == 'Except.ok ()' and stock['f3_eight']['error'] is None
     assert wide['f3'][0] == wide['f3'][1] == wide['f3'][2] and wide['f3'][0]['values'] == list(range(1, 9))

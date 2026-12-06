@@ -83,6 +83,24 @@ private theorem pack_project (heap : HeapTable) (items : Closure.Dispatch.Positi
       simp only [HeapTable.write, dite_eq_left fresh, Option.map_some, Option.some.injEq] at projected
       exact congrArg (tuple, ·) projected
 
+private theorem prepareSavedCollector_project {layout : Layout} {parameters : Parameters layout}
+    (defaults : Call.PositionalDefaults parameters) (arguments : List Value) (heap : HeapTable) :
+    (Closure.Dispatch.prepareSavedCollector HeapTable.project packPositionals defaults arguments heap).map
+      (fun (values, reached) => (values, reached.project)) =
+      Closure.Dispatch.prepareSavedCollector id Closure.Dispatch.packPositionals defaults arguments heap.project := by
+  unfold Closure.Dispatch.prepareSavedCollector
+  cases defaults.splitCollector arguments with
+  | error _ => rfl
+  | ok result =>
+    obtain ⟨fixed, excess⟩ := result
+    dsimp only [id_eq]
+    split
+    · cases Closure.Dispatch.Positionals.check? heap.project excess with
+      | none => rfl
+      | some items =>
+        exact congrArg (fun (p : Value × Heap) => Except.ok (fixed ++ [p.1], p.2)) (pack_project heap items)
+    · rfl
+
 private theorem prepare_project (fn : Function)
     (definition : Silmaril.Languages.Python.Core.Closure.Dispatch.Definition Body fn.code.layout)
     (arguments : List Value) (heap : HeapTable) :
@@ -106,7 +124,9 @@ private theorem prepare_project (fn : Function)
         | none => rfl
         | some items =>
           exact congrArg (fun (p : Value × Heap) => Except.ok ([p.1], p.2)) (pack_project heap items)
-      · rfl
+      · cases definition.savedPositionals.bind Call.PositionalDefaults.collectorFixed? with
+        | none => rfl
+        | some defaults => exact prepareSavedCollector_project defaults arguments heap
 
 private theorem bindDefinition_project (fn : Function)
     (definition : Silmaril.Languages.Python.Core.Closure.Dispatch.Definition Body fn.code.layout)
