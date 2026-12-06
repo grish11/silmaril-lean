@@ -13,15 +13,18 @@ open Lists.Iteration
   (Flow Suite Runs Cursor CursorRuns LoopTarget BindsTarget truth acquireForIn restoreIterators enterIterator)
 
 /-- A named-target operation either propagates the RHS fault, takes the
-existing augmentation path, or plans a detached set union before the store. -/
+existing augmentation path, or plans a detached set result before the store. -/
 inductive FinishesNameAugment (named : Bool) (op : AugmentedOp) (target : Binding)
     (previous : Lists.Value) : Outcome Lists.Value → Outcome Flow → Prop where
   | rhsFault {error state} : FinishesNameAugment named op target previous (.error error state) (.error error state)
-  | ordinary {value state} : namedUnionOperands named op previous value = none →
+  | ordinary {value state} : namedSetOperation named op previous value = none →
       FinishesNameAugment named op target previous (.ok value state)
         (Outcome.resume (applyAugmented op previous value state) fun result next => .ok .next (next.write target result))
-  | union {value state left right out} : namedUnionOperands named op previous value = some (left, right) →
+  | union {value state left right out} : namedSetOperation named op previous value = some (.union left right) →
       GoSet.Unions state left (some (.set right)) out → FinishesNameAugment named op target previous (.ok value state)
+        (out.resume fun result next => .ok .next (next.write target result))
+  | difference {value state left right out} : namedSetOperation named op previous value = some (.difference left right) →
+      GoSet.Differences state left (.set right) out → FinishesNameAugment named op target previous (.ok value state)
         (out.resume fun result next => .ok .next (next.write target result))
 
 mutual

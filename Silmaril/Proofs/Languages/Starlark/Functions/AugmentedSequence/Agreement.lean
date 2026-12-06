@@ -166,9 +166,10 @@ theorem exec_name_writeback
     (rhsRan : denoteExpr program available rhs loaded = .ok value evaluated)
     (operation : applyAugmented op previous value evaluated = .ok result updated) :
     Exec program available initial (.augmentNameExpr op target rhs) (.ok .next (updated.write target result)) := by
-  have unselected : namedUnionOperands true op previous value = none := by
-    unfold namedUnionOperands
+  have unselected : namedSetOperation true op previous value = none := by
+    unfold namedSetOperation
     split
+    · exact nomatch operation
     · exact nomatch operation
     · rfl
   rw [Lowering.exec_augmentNameExpr_iff_denoteExpr]

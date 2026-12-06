@@ -88,13 +88,12 @@ def expected : List (String × String) :=
 def successEffects : List Int := [1,2]
 
 inductive Failure where
-  | type | index | augmented
+  | type | index
 
 def Failure.matches (failure : Failure) (error : Lists.Error) : Bool :=
   match failure with
   | .type => error == .scalarOperation (.binaryType .sub)
   | .index => error == .indexRange 0 0
-  | .augmented => match error with | .augmentedType .sub (.set _) (.set _) => true | _ => false
 
 inductive GoExpected where
   | sharedFault (diagnostic : String)
@@ -125,9 +124,7 @@ def faults : List Fault :=
    ⟨"left_fault_skips_right", "out = fail(1) - note(2, right)", [1], .index, initialText,
      .sharedFault "index 0 out of range: empty list"⟩,
    ⟨"right_fault_beats_type", "out = note(1, []) - fail(2 if left.pop() == 1 else 3)", [1,2], .index, trimmed,
-     .sharedFault "index 0 out of range: empty list"⟩,
-   ⟨"augmented_not_admitted", "def f():\n    current = left\n    current -= note(1, right)\n    return repr((current, left))\nout = f()", [1],
-     .augmented, initialText, .widerSuccess "(set([None, 41, 11.5]), set([1.0, -0.0, None, True, 7, 41, 11.5]))"⟩]
+     .sharedFault "index 0 out of range: empty list"⟩]
 
 private def int (value : Int) : Lists.Value := .scalar (.int value)
 private def eventsMatch (heap : Heap) (value : Lists.Value) (frozen : Bool) (want : List Int) : Bool :=

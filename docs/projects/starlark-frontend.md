@@ -412,8 +412,10 @@ uses the checked symmetric-difference plan, preserving left-only members
 before right-only members and leaving integer XOR unchanged. A separate
 [named set `|=`](starlark-builtins.md#named-set-union-assignment-name--right)
 route loads the old local before its RHS and rebinds it only after a
-successful exact-set union. Direct and staged indexed set `|=` remain
-outside this profile, as do the other augmented set operators.
+successful exact-set union. [Named set `-=`](starlark-builtins.md#named-set-subtraction-name---right)
+uses the same load/RHS/store order with the checked difference plan.
+Indexed set `|=` and `-=` (direct and staged) and other augmented set
+operators remain outside this profile.
 Set acquisition is also shared by comprehension clauses, but not by
 unpacking the set itself, spreads, or iterable builtins. For each item,
 each sequence node checks its arity before writing

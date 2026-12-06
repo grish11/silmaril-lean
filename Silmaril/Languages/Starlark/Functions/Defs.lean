@@ -244,10 +244,15 @@ def applyAugmented : AugmentedOp → Lists.Value → Lists.Value → Meaning Lis
 
 abbrev applyIndexedAugment := applyAugmented
 
-/-- Only a source-level name admits set `|=`; an indexed store may also
-stage its old value in a temporary name, but must not select this case. -/
-def namedUnionOperands : Bool → AugmentedOp → Lists.Value → Lists.Value → Option (Address × Address)
-  | true, .bitOr, .set left, .set right => some (left, right)
+inductive NamedSetOperation where
+  | union (left right : Address)
+  | difference (left right : Address)
+
+/-- Only source-level names admit these set augmentations. The temporary
+name used to stage an indexed store must not select a set operation. -/
+def namedSetOperation : Bool → AugmentedOp → Lists.Value → Lists.Value → Option NamedSetOperation
+  | true, .bitOr, .set left, .set right => some (.union left right)
+  | true, .sub, .set left, .set right => some (.difference left right)
   | _, _, _, _ => none
 
 /-- Apply the operation to the saved old value in the RHS's reached state,
@@ -255,8 +260,9 @@ and store only a successful result using the ordinary lexical write. -/
 def finishNameAugment (named : Bool) (op : AugmentedOp) (target : Binding)
     (previous : Lists.Value) (rhs : Outcome Lists.Value) : Outcome Flow :=
   rhs.resume fun value state =>
-    let applied := match namedUnionOperands named op previous value with
-      | some (left, right) => GoSet.unionAt left (some (.set right)) state
+    let applied := match namedSetOperation named op previous value with
+      | some (.union left right) => GoSet.unionAt left (some (.set right)) state
+      | some (.difference left right) => GoSet.differenceAt left (.set right) state
       | none => applyAugmented op previous value state
     Outcome.resume applied fun result next => .ok .next (next.write target result)
 

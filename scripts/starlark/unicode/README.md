@@ -706,8 +706,8 @@ lake env lean -DautoImplicit=false -DwarningAsError=true --run \
 Compare the pinned method table and absent names, then use unchanged
 `left - right` sources to check operand effects and fault priority, ordered
 survivors, aliases, fresh mutable results, active/frozen operands, and the
-scalar snapshot bounds. Mixed types fault; Go's augmented subtraction
-is a wider control only.
+scalar snapshot bounds. Mixed types fault. Named set `-=` has its own
+corpus below.
 
 ```bash
 lake build --wfail +Silmaril.Languages.Starlark.Frontend.Module.SetMinusChecks \
@@ -803,6 +803,27 @@ lake env lean -DautoImplicit=false -DwarningAsError=true --run \
 (
   cd "$starlark_unicode_check/oracle"
   GOTOOLCHAIN=local go run "$starlark_repo/scripts/starlark/unicode/set-ior-oracle.go" "$set_ior_dir"
+)
+```
+
+### Named set subtraction
+
+Compare unchanged `name -= right` sources for load/RHS/store order,
+fresh rebinding, ordered left survivors, aliases/self, frozen and active
+inputs, mixed-type faults, and the four numeric operand combinations.
+Indexed set `-=` (direct and staged), set `^=`, and uncapped Go snapshot
+sizes are wider controls. Lean host checks exercise malformed state, both
+input caps, exact survivor words, and owned lexical-slot writeback.
+
+```bash
+lake build --wfail +Silmaril.Languages.Starlark.Frontend.Module.SetIsubChecks \
+  +Silmaril.Languages.Starlark.Functions.NamedAugment.Thms
+set_isub_dir="$starlark_unicode_check/set-isub"
+lake env lean -DautoImplicit=false -DwarningAsError=true --run \
+  scripts/starlark/unicode/SetIsubFixtures.lean "$set_isub_dir"
+(
+  cd "$starlark_unicode_check/oracle"
+  GOTOOLCHAIN=local go run "$starlark_repo/scripts/starlark/unicode/set-isub-oracle.go" "$set_isub_dir"
 )
 ```
 
