@@ -117,8 +117,8 @@ out = outer()(4)
   ⟨"multiple", r#"events = []
 def f(): events.append(1); return 4
 out = f()
-"#, "wider", (some "4"), (some "[1]"),
-    "", (some (.unsupported .inlineSuite))⟩,
+"#, "shared", (some "4"), (some "[1]"),
+    "", none⟩,
   ⟨"compound", r#"def f(): if True: pass
 "#, "invalid", none, none,
     "got if, want primary expression", (some (.unsupported .inlineSuite))⟩,

@@ -588,16 +588,19 @@ private structure SuiteGrammar (Stmt Test : Type) where
 -- A logical line, not a slice of physical source: quoted semicolons and
 -- newlines within delimiters have already been handled by the lexer.
 private def parseInlineDefinition {Stmt Test : Type} (grammar : SuiteGrammar Stmt Test)
-    (exprFuel : Nat) (s : Stream) : Except Diagnostic (List (LocatedStmt Stmt) × Stream) := do
-  match s.peek.kind with
-  | .keyword "def" | .keyword "if" | .keyword "for" | .keyword "elif" | .keyword "else" =>
-    failAt (.unsupported .inlineSuite) s
-  | _ =>
-    let parsed : Except Diagnostic (LocatedStmt Stmt × List Token) := do
-      let (stmt, rest) ← grammar.small exprFuel true s
-      return (⟨⟨s.peek.span.start, rest.lastEnd⟩, stmt⟩, rest.remaining)
-    let (body, tail) ← InlineSuite.normalize parsed
-    return (body, ⟨tail, (body.head?.map (·.span.stop)).getD s.lastEnd⟩)
+    (exprFuel : Nat) (s : Stream) : Except Diagnostic (List (LocatedStmt Stmt) × Stream) :=
+  InlineSuite.parse {
+    small := fun start => do
+      match start.peek.kind with
+      | .keyword "def" | .keyword "if" | .keyword "for" | .keyword "elif" | .keyword "else" =>
+        failAt (.unsupported .inlineSuite) start
+      | _ =>
+        let (stmt, rest) ← grammar.small exprFuel true start
+        return (⟨⟨start.peek.span.start, rest.lastEnd⟩, stmt⟩, rest)
+    tokens := Stream.remaining
+    resume := fun reached tail => { reached with remaining := tail }
+    point := fun start => start.peek.span
+  } exprFuel s
 
 private def scalarSuite : SuiteGrammar SourceStmt SourceExpr :=
   { small := parseSmallStmt, test := fun fuel => parseExpr fuel 0,
