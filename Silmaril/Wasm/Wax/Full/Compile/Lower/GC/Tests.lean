@@ -1126,6 +1126,97 @@ def sd (d : Instr Loc) (fs : List (Ident × Option (Instr Loc))) : Instr Loc := 
   beforeHoleMsg (G := GHD)
 
 
+/-! ## The order witness for the shared `before_hole` (#8400), exhaustively
+
+The design of #8400: the shared `seqWith` check runs on `witnessEvents` (a struct literal's
+holes grouped before its emissions) instead of `holeEvents`, and each literal checks its own
+level in declared order (`structHoles`, `declaredEvents`). Below, over every statement of a
+bounded family, that combination is compared with the true rule, emission before a hole in
+the **declared** emission order of every literal (upstream's): they agree on all of them.
+Today's combination (`holeEvents` globally) rejects a superset, the known false rejections.
+
+The family: an outer literal `{T| …}` of two fields, declared in either order and written in
+either order; each field a hole, a value, a pun, or a nested literal `{U| …}` (declared in
+either order, written in either order) whose fields are each a hole, a value or a pun; the
+literal alone, after an emitted value (`1 + lit`), or before a hole (`lit + _`). -/
+
+def mT (n : String) (fs : List String) : RecType := def1 n (.struct (fs.map fun f => fld f false (.value .i32)))
+def mTypes : TypeTable := TypeTable.ofRecTypes
+  [mT "T12" ["f1", "f2"], mT "T21" ["f2", "f1"], mT "U12" ["g1", "g2"], mT "U21" ["g2", "g1"]]
+
+/-- The true emission events: `holeEvents` with every literal in declared order and a pun
+emitted. -/
+partial def trueEvents (i : Instr Loc) : List (Bool × Loc) :=
+  match i.desc with
+  | .hole => [(true, i.info)]
+  | .struct (some n) fs =>
+    let decl := (mTypes.structFields? n.desc).getD []
+    decl.flatMap (fun (f, _) => match fieldFor fs f with
+      | some (_, some v) => trueEvents v
+      | some (p, none) => [(false, p.loc)]
+      | none => []) ++ [(false, i.info)]
+  | d => holeEvents.prefix d ++ (holeEvents.children d).flatMap trueEvents ++ [(false, i.info)]
+
+/-- The struct literals of a statement, at every depth. -/
+partial def literals (i : Instr Loc) : List (Instr Loc) :=
+  (match i.desc with | .struct .. => [i] | _ => []) ++ (holeEvents.children i.desc).flatMap literals
+
+def violates (ev : List (Bool × Loc)) : Bool :=
+  match ev.findIdx? (!·.1) with
+  | some k => (ev.drop k).any (·.1)
+  | none => false
+
+/-- What every literal checks at its own level when it is elaborated (`structHoles`). -/
+def levelChecks (i : Instr Loc) : Bool :=
+  (literals i).any fun lit => match lit.desc with
+    | .struct (some n) fs =>
+      let decl := (mTypes.structFields? n.desc).getD []
+      exactFields decl fs && violates (declaredEvents decl fs none)
+    | _ => false
+
+def proposed (i : Instr Loc) : Bool := violates (witnessEvents i) || levelChecks i
+def today (i : Instr Loc) : Bool := violates (holeEvents i) || levelChecks i
+def truth (i : Instr Loc) : Bool := violates (trueEvents i)
+
+def mLit (t : String) (fs : List (Ident × Option (Instr Loc))) : Instr Loc := e (.struct (some (id t)) fs)
+def leafChoices (f : String) : List (Ident × Option (Instr Loc)) :=
+  [(id f, some (hh 0)), (id f, some (int "1")), (id f, none)]
+def nestedChoices (f : String) : List (Ident × Option (Instr Loc)) :=
+  ["U12", "U21"].flatMap fun u => (leafChoices "g1").flatMap fun a => (leafChoices "g2").flatMap fun b =>
+    [(id f, some (mLit u [a, b])), (id f, some (mLit u [b, a]))]
+def fieldChoices (f : String) : List (Ident × Option (Instr Loc)) := leafChoices f ++ nestedChoices f
+def family : List (Instr Loc) :=
+  ["T12", "T21"].flatMap fun t => (fieldChoices "f1").flatMap fun a => (fieldChoices "f2").flatMap fun b =>
+    [mLit t [a, b], mLit t [b, a]].flatMap fun lit =>
+      [lit, e (.binOp ⟨.add, l⟩ (int "1") lit), e (.binOp ⟨.add, l⟩ lit (hh 9))]
+
+#guard family.length == 2 * 39 * 39 * 2 * 3
+-- The proposal decides exactly the true rule on every statement of the family.
+#guard family.all fun i => proposed i == truth i
+-- Today's rule never accepts a violation, and rejects some valid statements: the gap.
+#guard family.all fun i => !truth i || today i
+#guard (family.filter fun i => today i && !truth i).length > 0
+#guard (family.filter truth).length == 14672 && (family.filter fun i => today i && !truth i).length == 546
+
+/-- A level check whose nested literals use their source order (`holeEvents`), as `structHoles`
+did before: it reintroduces false rejections inside nested literals, so the per-level check
+must use the witness for subtrees. -/
+def levelChecksSource (i : Instr Loc) : Bool :=
+  (literals i).any fun lit => match lit.desc with
+    | .struct (some n) fs =>
+      let decl := (mTypes.structFields? n.desc).getD []
+      let ev := decl.flatMap (fun (f, _) => match fieldFor fs f with
+        | some (_, some v) => holeEvents v
+        | some (p, none) => [(false, p.loc)]
+        | none => [])
+      exactFields decl fs && violates ev
+    | _ => false
+#guard (family.filter fun i => (violates (witnessEvents i) || levelChecksSource i) != truth i).length == 152
+-- The witness alone drops only violations inside a literal (each found by a level check),
+-- never one with an event outside: with the level checks off, a statement whose literals'
+-- own levels are all fine is rejected by the witness exactly when it is truly rejected.
+#guard family.all fun i => levelChecks i || violates (witnessEvents i) == truth i
+
 end
 
 end Silmaril.Wasm.Wax.Full.Lower.GC.Tests

@@ -267,6 +267,40 @@ rejected; upstream accepts it. Fixing it needs the shared check (`Elab.Lane.befo
 def holeLocs (v : Instr Loc) : List Loc :=
   (holeEvents v).filterMap fun (b, l) => if b then some l else none
 
+/-- The struct literals, whose field order is the declared one. -/
+def isStructLit : InstrDesc Loc → Bool
+  | .struct .. | .structDesc .. => true
+  | _ => false
+
+/-- **The order witness** for `before_hole` (#8400): `holeEvents`, except that at a struct
+literal (`.struct`, `.structDesc`) the hole events of its operands come first, then their
+emission events, then the literal itself. Only the struct literals' own field order is type
+directed; every other operand order is syntactic, so the witness keeps it. Grouping a
+literal's holes first can only drop "emission before hole" pairs that lie wholly inside that
+literal's operands, which `structHoles` checks in declared order when the literal is
+elaborated; every pair with an event outside the literal keeps its order, since the literal's
+events stay contiguous. The shared `seqWith` check does not use it yet (#8400); `structHoles`
+uses it for its fields' subtrees, so each literal checks only its own level. -/
+def witnessEvents (i : Instr Loc) : List (Bool × Loc) :=
+  match _h : i.desc with
+  | .hole => [(true, i.info)]
+  | .cast ⟨.hole, l, _⟩ (.ascribed _) => [(true, l)]
+  | d =>
+    let inner := (holeEvents.children d).attach.flatMap (fun c => witnessEvents c.1)
+    let inner := if isStructLit d then inner.filter (·.1) ++ inner.filter (!·.1) else inner
+    holeEvents.prefix d ++ inner ++ [(false, i.info)]
+termination_by sizeOf i
+decreasing_by
+  cases i
+  have hd : (Instr.mk _ _ _ : Instr Loc).desc = _ := _h
+  dsimp only [Instr.desc] at hd
+  subst hd
+  have := holeEvents.children_sizeOf_lt c.2
+  simp only [Instr.mk.sizeOf_spec]; omega
+
+/-- Whether an operand tree has a hole of its statement (`holeEvents`). -/
+def hasHole (v : Instr Loc) : Bool := (holeEvents v).any (·.1)
+
 /-- Whether the written fields are exactly the declared ones, each written once. -/
 def exactFields (decl : List (Ident × FieldType)) (fields : List (Ident × Option (Instr Loc))) : Bool :=
   let ns := fields.map (·.1.desc)
@@ -277,17 +311,27 @@ def fieldFor (fields : List (Ident × Option (Instr Loc))) (n : Ident) : Option 
   fields.find? (·.1.desc == n.desc)
 
 /-- The emission events of a struct literal's operands in declared order: each field's
-operand tree (a pun is one emitted value), then the trailing descriptor, if any. -/
+operand tree (a pun is one emitted value), then the trailing descriptor, if any. A nested
+literal inside a field contributes its witness order (`witnessEvents`): its own fields are
+checked when it is elaborated, so each level is checked exactly once, by its own literal. -/
 def declaredEvents (decl : List (Ident × FieldType)) (fields : List (Ident × Option (Instr Loc)))
     (trailing : Option (Instr Loc)) : List (Bool × Loc) :=
   decl.flatMap (fun (n, _) => match fieldFor fields n with
-    | some (_, some v) => holeEvents v
+    | some (_, some v) => witnessEvents v
     | some (p, none) => [(false, p.loc)]
-    | none => []) ++ (trailing.map holeEvents).getD []
+    | none => []) ++ (trailing.map witnessEvents).getD []
 
 /-- `with_holes` for a struct literal, in declared field order (see above). -/
 def structHoles (decl : List (Ident × FieldType)) (fields : List (Ident × Option (Instr Loc)))
     (trailing : Option (Instr Loc)) : ElabM Unit := do
+  -- Fast paths. A hole of this literal's fields would still be bound here (`seqWith` binds
+  -- a statement's holes before it is elaborated, and each is consumed only when the hole is
+  -- elaborated, after this), so with no bound hole left the fields have none. A descriptor
+  -- is elaborated first and has already consumed its holes, so it is looked at directly.
+  if (← get).holes.isEmpty && !(trailing.any hasHole) then return
+  -- Otherwise only a literal whose operands (fields or trailing descriptor) contain a hole
+  -- needs the field scans below: one walk of the operands.
+  unless (fields.any fun (_, w) => w.any hasHole) || trailing.any hasHole do return
   unless exactFields decl fields do return
   -- `before_hole`, across the fields in declared order.
   let ev := declaredEvents decl fields trailing
