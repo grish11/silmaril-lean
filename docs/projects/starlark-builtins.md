@@ -2123,7 +2123,7 @@ Their agreement theorems connect the relations to the executable.
 | `enumerate` | [Bounded sequential collection](#enumerate) admits up to 1,024 yields. It uses byte-offset exhaustion only to distinguish equality from exceeding the bound. |
 | `reversed` | Not admitted. Its existing counted collect-and-reverse contract is unchanged. |
 | `sorted` | Not admitted. It must collect before decoration and keep the existing 20-item sort profile and callback/comparison schedule. |
-| `zip` | Not admitted. Go switches to row-wise, left-to-right `Next` as soon as there is an unknown length, and may consume a prefix of the incomplete row. The checked counted path is unchanged. |
+| `zip` | [Mixed rows](#zip) step left to right through the shortest input's first EOF, retaining the discarded prefix in the step trace. Up to 1,024 complete rows; the all-counted path is unchanged. |
 | `min`, `max` | [Streaming extrema](#streaming-min-and-max) use the same 1,024-item budget and visit/key/comparison order as counted inputs, with byte-offset exhaustion. No unused tail is collected. |
 | Loops and lowered comprehensions | [Sequential traversal](starlark-functions.md#codepoint-view-traversal) decodes one item before binding and running the body, with early exits and exact guard restoration. |
 | Unpacking, `*` spread, `join`, collection edits and constructors | The counted cursor paths are unchanged. Convert explicitly with `list` or `tuple` when appropriate. |
@@ -2406,7 +2406,7 @@ The oracle reports the 1,025-item case as a wider Go control, not a shared
 success. `CodepointEnumerateChecks` and `CodepointEnumerateFixtures.lean`
 add unchanged custom rune-view witnesses for signed wraparound, malformed
 UTF-8, exact cap, validation/effect priority, result freshness and enclosing
-guards. Mixed-codepoint `zip` still has separate wider-Go controls.
+guards. Its mixed-codepoint `zip` controls also replay against the mixed-row contract below.
 
 ## Zip
 
@@ -2416,43 +2416,47 @@ preparation evaluates operands (including keyword values) before dispatch;
 column left to right, reporting a one-based position for the first
 noniterable. An earlier empty iterable does not mask a later invalid column.
 
-Each admitted cursor—list, tuple, dictionary keys, range, or string element
-view—has an exact length. Pinned Go sets up iterators left to right, advances
-one cell per column left to right for each of the shortest input's rows, and
-calls `Done` on every acquired iterator in argument order on exit. With no
-arguments it produces no rows. The checked implementation follows that
-known-length path, using `commonRemaining` and `synchronizedRows`. Setup
-uses the existing dictionary key snapshot and length checks may traverse
-snapshot list spines. Neither step advances a cursor. The row scan never
-collects an unused tail. The shortest length is checked against the
-1,024-row cap **after setup and before any advance or row allocation**. Long inputs paired with empty or short
-ones therefore succeed; 1,025 complete rows is a checked cutoff, not a Go
-error.
+For all-counted inputs (list, tuple, dictionary keys, range, or string element
+view), the shortest exact length determines how many rows to advance, in
+left-to-right column order. With no arguments there are no rows. This is the
+pinned Go sized path and the checked `commonRemaining` / `synchronizedRows`
+schedule is unchanged. Setup uses the existing snapshots and advances no
+cursor. The exact shortest length is checked against the 1,024-row cap
+**after setup and before any advance or row allocation**.
+
+Either codepoint view selects the unknown-length path, even alongside a
+known-empty column. There is no rune pre-count. After successful setup, each
+row starts at the first column and stops at the first EOF, even if earlier
+columns already advanced. `zip([], view)` never advances the view, while
+`zip(view, [])` can advance it once and discard that value. The independent
+`SequentialRowSteps` judgment records the yielded values, their advanced
+cursors, the EOF column, and the untouched suffix. Only complete rows are
+candidates for the result.
+
+At 1,024 complete mixed rows, non-decoding exhaustion tests look for the
+first empty frontier. If there is one, the ordinary final partial row still
+steps exactly its prefix and then stops. If all columns can yield, the
+checked path returns `.zipSequentialLimit 1024` without stepping row 1,025
+or allocating any result objects. Thus a later invalid carrier or acquisition
+fault wins before the scan, and EOF at the bound wins over cutoff. The
+lookahead is an intentional difference from unbounded Go, which just calls
+`Next` and would produce the extra complete row. There are no user callbacks
+or step faults in the checked carriers, and no unused suffix is decoded.
 
 Every row is a fresh tuple containing the yielded references in argument
 order, followed by one fresh mutable list. Tuple/list allocation preserves
-the prior heap prefix, not Go's packed tuple representation. Because no user
-callback runs during retirement, the checked machine restores the exact
-incoming guard stack at once, including duplicate enclosing guards. This
-holds after success, late setup failure, and the checked row cutoff. A
-builtin error returns exactly the state reached by argument evaluation.
-The contract excludes unknown-length and host iterators, optional set
-materialization, bytes, and other unprovisioned iterable families.
+the prior heap prefix, not Go's packed tuple representation. Go retires all
+acquired iterators in argument order, including on a later setup failure.
+The checked acquisition judgment records guard occurrences in argument order
+(including aliases); a codepoint cursor owns no guard. With no retirement
+callbacks, the model restores the original iterator stack at once, including
+duplicate enclosing guards. This holds after success, late setup failure,
+and either cutoff. An error returns exactly the state reached by argument
+evaluation. Arbitrary unknown-length and host iterators, optional set
+materialization, bytes, and other unprovisioned families remain excluded.
 
-For mixed unknown/countable inputs, the pinned Go path is not a minimum of
-known positive counts or an early return on a known zero: one `Len == -1`
-selects the unknown-length branch after all preceding columns have been
-validated/acquired, and validation continues through the last column unless
-one fails. Each row tests `Next` left to right and stops on the first EOF.
-Thus `zip([], view)` does not advance `view`, whereas `zip(view, [])` can
-advance it once and discard that value. Only full rows reach the result;
-iterators are retired in argument order even on a later acquisition fault.
-A future checked mixed path needs a partial-row judgment and an explicit
-limit policy distinguishing a full extra row from a discarded final prefix,
-without counting runes or inspecting an unused suffix. The counted scheduler
-and its eager exact-size cutoff do not implement that contract.
-
-[Row steps and shortest-length proof](../../Silmaril/Languages/Starlark/Lists/Iteration/Synchronized/Thms.lean) ·
+[Counted row schedule](../../Silmaril/Languages/Starlark/Lists/Iteration/Synchronized/Thms.lean) ·
+[Mixed row and cutoff trace](../../Silmaril/Languages/Starlark/Lists/Iteration/Synchronized/Sequential/Thms.lean) ·
 [Exact results and cleanup](../../Silmaril/Languages/Starlark/Functions/Builtins/Zip/Thms.lean) ·
 [Checked UTF-8 fixtures](../../Silmaril/Languages/Starlark/Frontend/Module/ZipChecks.lean) ·
 [Pinned Go zip](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L1157-L1210)
@@ -2462,7 +2466,10 @@ To replay, build `+Silmaril.Languages.Starlark.Frontend.Module.ZipChecks` with
 then run the same pinned [`inline-def-oracle.go`](../../scripts/starlark/frontend/inline-def-oracle.go)
 on that directory. Corpus controls use exact call expressions without the
 test host, plus a standalone path pairing program using the `paths.star`
-loop header.
+loop header. For mixed controls, build `CodepointZipChecks` and replay
+`CodepointZipFixtures.lean` with the same commands. Those controls cover
+malformed data, both placements of an empty column, late errors and guard
+retirement, exact-cap EOF at different positions, and wider Go at 1,025 rows.
 
 ## Reversed
 

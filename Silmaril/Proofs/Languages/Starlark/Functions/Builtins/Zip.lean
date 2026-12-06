@@ -90,6 +90,13 @@ theorem columns_iff (columns : List SequentialCursor) (result : Option (List Cur
     ZipColumns columns result ↔ zipCountedColumns columns = result :=
   ⟨columns_sound, fun eq => eq ▸ columns_total columns⟩
 
+theorem counted_schedule (cursors : List Cursor) : zipSequentialRows (cursors.map .counted) = zipRows cursors := by
+  have schedule : zipCountedColumns (cursors.map .counted) = some cursors := by
+    induction cursors with
+    | nil => rfl
+    | cons cursor rest ih => simp [zipCountedColumns, ih]
+  simp [zipSequentialRows, schedule]
+
 theorem sequential_iff (columns : List SequentialCursor) (state : State) (out : Outcome Value) :
     ZipsSequentialRows columns state out ↔ zipSequentialRows columns state = out := by
   constructor
@@ -196,5 +203,19 @@ theorem rows_layout {cursors : List Cursor} {state final : State} {value : Value
     refine ⟨?_, ?_⟩
     · simpa only [allocate, ← collected', synchronizedRows_common_length] using (EStateM.Result.ok.inj identity).1
     · simpa only [allocate, finishState, ← collected', synchronizedRows_common_length] using layout
+
+theorem sequential_layout {columns : List SequentialCursor} {state final : State} {value : Value}
+    (mixed : ZipColumns columns none) (ran : ZipsSequentialRows columns state (.ok value final)) :
+    ∃ rows stop, ScansSequentialRows zipLimit columns rows stop ∧
+      let address := state.heap.size + rows.length
+      value = .list address ∧ final.heap.size = address + 1 ∧
+        (∀ i, i < state.heap.size → final.heap[i]? = state.heap[i]?) ∧
+        final.heap[address]? = some ⟨.list (tupleRowRefs state.heap.size rows), false⟩ ∧
+        tupleRowFields final.heap state.heap.size rows := by
+  cases ran with
+  | counted schedule _ => have h := (columns_sound mixed).symm.trans (columns_sound schedule); contradiction
+  | rows _ stepped _ allocated =>
+    obtain ⟨identity, layout⟩ := materializedTupleRows_layout allocated
+    exact ⟨_, _, stepped, (EStateM.Result.ok.inj identity).1, layout⟩
 
 end Silmaril.Proofs.Languages.Starlark.Functions.Builtins.Zip

@@ -34,6 +34,10 @@ theorem zipColumns_iff (columns : List SequentialCursor) (result : Option (List 
     ZipColumns columns result ↔ zipCountedColumns columns = result :=
   Silmaril.Proofs.Languages.Starlark.Functions.Builtins.Zip.columns_iff columns result
 
+/-- All-counted input reaches exactly the pre-existing row action. -/
+theorem zipSequentialRows_counted (cursors : List Cursor) : zipSequentialRows (cursors.map .counted) = zipRows cursors :=
+  Silmaril.Proofs.Languages.Starlark.Functions.Builtins.Zip.counted_schedule cursors
+
 theorem zipsSequentialRows_iff (columns : List SequentialCursor) (state : State) (out : Outcome Lists.Value) :
     ZipsSequentialRows columns state out ↔ zipSequentialRows columns state = out :=
   Silmaril.Proofs.Languages.Starlark.Functions.Builtins.Zip.sequential_iff columns state out
@@ -65,5 +69,17 @@ theorem zipsRows_layout {cursors : List Cursor} {state final : State} {value : L
       final.heap[address]? = some ⟨.list (tupleRowRefs state.heap.size rows), false⟩ ∧
       tupleRowFields final.heap state.heap.size rows :=
   Silmaril.Proofs.Languages.Starlark.Functions.Builtins.Zip.rows_layout ran
+
+/-- Only complete rows from the mixed scan occupy fresh cells. The fields
+retain their order and original references, and the old heap is unchanged. -/
+theorem zipsSequentialRows_layout {columns : List SequentialCursor} {state final : State} {value : Lists.Value}
+    (mixed : ZipColumns columns none) (ran : ZipsSequentialRows columns state (.ok value final)) :
+    ∃ rows stop, ScansSequentialRows zipLimit columns rows stop ∧
+      let address := state.heap.size + rows.length
+      value = .list address ∧ final.heap.size = address + 1 ∧
+        (∀ i, i < state.heap.size → final.heap[i]? = state.heap[i]?) ∧
+        final.heap[address]? = some ⟨.list (tupleRowRefs state.heap.size rows), false⟩ ∧
+        tupleRowFields final.heap state.heap.size rows :=
+  Silmaril.Proofs.Languages.Starlark.Functions.Builtins.Zip.sequential_layout mixed ran
 
 end Silmaril.Languages.Starlark.Functions.Builtins

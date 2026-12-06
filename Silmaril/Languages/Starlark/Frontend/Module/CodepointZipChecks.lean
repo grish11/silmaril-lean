@@ -167,10 +167,11 @@ private def checkPartialRows : Bool := Id.run do
   let view := SequentialCursor.runes true ⟨⟨#[195, 97]⟩, 0⟩
   let empty := SequentialCursor.counted (.items [])
   let .short [] (.counted _) [.runes _ untouched] := stepSequentialRow [empty, view] | return false
-  let .short [(value, .runes _ advanced)] (.counted _) [] := stepSequentialRow [view, empty] | return false
+  let .short [(value, .runes _ advanced)] (.counted _) [.runes _ unread] :=
+    stepSequentialRow [view, empty, view] | return false
   let ([], .eof [(last, .runes _ after)] (.counted _) []) := scanSequentialRows 0 [view, empty] | return false
   let ([], .limit [.runes _ frontier, .runes _ other]) := scanSequentialRows 0 [view, view] | return false
-  return untouched.offset == 0 && advanced.offset == 1 && after.offset == 1 &&
+  return untouched.offset == 0 && unread.offset == 0 && advanced.offset == 1 && after.offset == 1 &&
     frontier.offset == 0 && other.offset == 0 &&
     value == .scalar (.int 65533) && last == value
 
