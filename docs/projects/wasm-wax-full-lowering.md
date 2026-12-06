@@ -1528,6 +1528,14 @@ residual fixed point `evalCond_idem`) and on `StmtGuards` (`specialize_idem_stmt
 same traversal as composition instantiated with one binding list) and on `AttrGuards`
 (`specialize_idem_attrs`, likewise); positions outside the walk (data and element segments,
 memory data, table initializers, attribute values) are returned as they are by both passes.
+Under the same well-kinded bindings, `specialize e` maps `AttrGuards vs` into itself
+(`specialize_attrGuards`): a residual guard is well-formed and non-literal
+(`evalCond_residual_wf`), a decided statement `#[if]` splices a statement list into a
+statement list, a decided conditional field splices a branch already in `AttrGuards`, and
+residual statement `#[if]`s, conditional fields and attribute guards keep their specialized
+branches and residual guards. Positions outside the walk are returned unchanged and asked
+nothing. Nothing is claimed without the kind premise, and closure of `StmtGuards` or
+`FieldGuards` is not stated.
 
 **`apply`** (`Conditions.mapModuleM`): a separate traversal from `specialize`, whose
 `specField` walks a module annotation's attributes with `specAttrs`. Guards on a module annotation's

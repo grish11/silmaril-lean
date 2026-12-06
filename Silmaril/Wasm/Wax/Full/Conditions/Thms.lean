@@ -16,6 +16,7 @@ import Silmaril.Proofs.Wasm.Wax.Full.Conditions.ComposeAttrs
 import Silmaril.Proofs.Wasm.Wax.Full.Conditions.PlanKey
 import Silmaril.Proofs.Wasm.Wax.Full.Conditions.Profiles
 import Silmaril.Proofs.Wasm.Wax.Full.Conditions.Idem
+import Silmaril.Proofs.Wasm.Wax.Full.Conditions.Closure
 
 public section
 
@@ -619,5 +620,36 @@ theorem specialize_idem_attrs {vs : Vars} {e : List (String × CondValue)}
     {m : Module Loc} (h : AttrGuards vs m) :
     ∃ m₁, specialize e m = .ok m₁ ∧ specialize e m₁ = .ok m₁ :=
   Proofs.Wasm.Wax.Full.Conditions.Idem.specialize_idem_attrs hk h
+
+/-! # Specialization maps `AttrGuards` into itself
+
+Under the same well-kinded bindings as idempotence, a residual guard is well-formed
+against the same `vs` (`residual_wf`: an atom stays residual as itself, `all`/`any` keep
+residual members, `not` and `=`/`!=` rebuild from residual operands, which are
+non-literal). The walk keeps every `#[if]` in a statement position: a decided statement
+`#[if]` splices a statement list into a statement list, and a residual one keeps its
+specialized branches; operand positions keep their constructors. A decided conditional
+field splices a branch that is itself in `AttrGuards`, and a residual one keeps the
+residual guard and its specialized branches. Attribute guards are dropped, removed with
+their attribute, or replaced by their residual. Positions outside the walk (data and
+element segments, memory data, table initializers, attribute values) are returned
+unchanged and asked nothing. Nothing is claimed without `hk`, nor for `StmtGuards` or
+`FieldGuards` closure. -/
+
+/-- **A residual guard is well-formed**: under well-kinded bindings, a well-formed guard
+evaluates without diagnostic, and a residual answer is well-formed and non-literal. -/
+theorem evalCond_residual_wf {vs : Vars} {e : List (String × CondValue)}
+    (hk : ∀ x i v, vs.lookup x = some i → lookupDefine e x = some v → kindOf v = i.kind)
+    {c : Cond} (hc : WellFormed vs c) :
+    ∃ r, evalCond e c = .ok r ∧ ∀ c', r = .residual c' → WellFormed vs c' ∧ isLiteral c' = false :=
+  Proofs.Wasm.Wax.Full.Conditions.Closure.evalCond_residual_wf hk hc
+
+/-- **Closure** of `AttrGuards` under `specialize e`: it succeeds, and its result is again
+in `AttrGuards` for the same `vs`. -/
+theorem specialize_attrGuards {vs : Vars} {e : List (String × CondValue)}
+    (hk : ∀ x i v, vs.lookup x = some i → lookupDefine e x = some v → kindOf v = i.kind)
+    {m : Module Loc} (h : AttrGuards vs m) :
+    ∃ m₁, specialize e m = .ok m₁ ∧ AttrGuards vs m₁ :=
+  Proofs.Wasm.Wax.Full.Conditions.Closure.specialize_attrGuards hk h
 
 end Silmaril.Wasm.Wax.Full.Conditions
