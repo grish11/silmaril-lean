@@ -63,13 +63,13 @@ continue through the bound computation or scrutinee, then the body.
 
 **Not covered** (such terms are outside `Frag` unless the subterm is
 test-free, in which case it is a leaf):
-- tests or tested results that come from a pure generator call `g(v)`, or from
-  any computation that is not recognized (an opaque test-free term is not read
-  as a value);
+- tests or tested results that come from a pure generator call `g(v)` (the
+  keyed normalizer of `KTree.Norm` covers those), or from any computation that
+  is not recognized (an opaque test-free term is not read as a value);
 - `abort`, free names, and pairs or injections whose components are not
   values, inside a bound computation or scrutinee;
-- request or test operands that are not value syntax (e.g. generator
-  applications), and tests inside arguments;
+- request or test operands that are not value syntax (generator applications
+  are covered by `KTree.Norm`), and tests inside arguments;
 - input contexts other than atomic ones and one composite newest slot after an
   atomic prefix (for those, `CPlan` takes witnesses).
 -/

@@ -54,9 +54,10 @@ request against an opaque leaf exposes the leaf's request head; two opaque
 leaves are read back by `PreProd`. Canonical code separation is used only in
 the readback (`←`) direction.
 
-Scope: trees and their keys are given syntax; there are no equations between
-generators; normalization does not produce generator keys; there is no
-`BTree` → `KTree` translation theorem.
+Scope: here trees and their keys are given syntax (`KTree.Norm` computes them,
+generator keys included, from a syntactic fragment of typed terms); there are
+no equations between generators; there is no `BTree` → `KTree` translation
+theorem.
 -/
 
 public section
