@@ -10,8 +10,9 @@ public import Silmaril.Proofs.Wasm.Wax.Full.Conditions.ComposeStmts
 Proofs of the inclusions in `Silmaril.Wasm.Wax.Full.Conditions.Thms`. The one lemma that
 needs an induction is `ok_of_occ_nil`: an instruction holding no condition has no `#[if]`,
 so it meets both `OkStmt` and `OkOperand`. Then each `StmtGuards` constructor gives an
-`AttrGuards` constructor: a plain field (no condition, no guarded module annotation) meets
-`FieldWalkOk` case by case, and empty attribute occurrences leave no guard to check. -/
+`AttrGuards` constructor: a plain field (non-conditional, with `occField f = []` and
+`occUnwalkedField f = []`, the latter recording a module annotation's attribute guards)
+meets `FieldWalkOk` case by case, and empty attribute occurrences leave no guard to check. -/
 
 namespace Silmaril.Proofs.Wasm.Wax.Full.Conditions.Profiles
 
@@ -73,8 +74,8 @@ theorem guardsWF_of_attrs_nil {vs : Vars} {as : List Attribute} (h : occAttrs as
 
 /-! ## The profiles nest -/
 
-/-- A field `StmtGuards` admits as plain (no condition anywhere, no guarded module
-annotation) meets `FieldWalkOk`. -/
+/-- A non-conditional field with `occField f = []` and `occUnwalkedField f = []` (the form
+`StmtGuards.plain` admits) meets `FieldWalkOk`. -/
 theorem fieldWalkOk_of_plain {vs : Vars} {f : ModuleField Loc}
     (hnc : ∀ c th el, f ≠ .conditional c th el) (h0 : occField f = []) (hu : occUnwalkedField f = []) :
     FieldWalkOk vs f := by

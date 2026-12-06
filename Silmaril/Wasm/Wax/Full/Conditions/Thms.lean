@@ -534,8 +534,10 @@ theorem exSuffix_unsat :
 `FieldGuards ⊆ StmtGuards ⊆ AttrGuards`, strictly at the last step, so the composition laws
 `specialize_compose_fields_ok`, `specialize_compose_stmts_ok` and
 `specialize_compose_attrs_ok` are stated on nested domains. The inclusions only relate the
-premises: a field holding no condition meets `FieldWalkOk` (no `#[if]` in it, by
-`ok_of_occ_nil`, and no guard to check); positions outside the walk stay outside it. -/
+premises: a non-conditional field with both `occField f = []` and `occUnwalkedField f = []`
+meets `FieldWalkOk` (no `#[if]` in it, by `ok_of_occ_nil`, and no guard to check). The second
+equation is not redundant: `occField` does not record a module annotation's attribute
+guards, and `occUnwalkedField` does. Positions outside the walk stay outside it. -/
 
 /-- An instruction holding no condition has no `#[if]`, so it meets both premises. -/
 theorem ok_of_occ_nil (y : Instr Loc) (h : occInstr y = []) : OkStmt y ∧ OkOperand y :=
