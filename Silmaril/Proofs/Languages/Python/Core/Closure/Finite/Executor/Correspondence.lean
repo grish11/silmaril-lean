@@ -896,7 +896,6 @@ private theorem evalWith_project {layout : Layout} (globals : GlobalLookup) (fra
     | ok values reached => exact applyListDisplay_project reached values
   | flatListDisplay items => exact applyFlatList_project heap _
   | explicitRangeList _ | explicitRangeListStop _ => exact applyFlatList_project heap _
-  | iteratorIs _ _ => exact withHeap_project heap _
   | rangeStop stop =>
     have finiteHeap : preparation.project heap = heap.project := rfl
     have ordinaryHeap : Preparation.ordinary.project heap.project = heap.project := rfl

@@ -819,7 +819,6 @@ def lowerSetOperand (scope : Scope) (receivers : List Name) : (source : Source.E
 inductive CallArgument (scope : Scope) where
   | iterRange (inputs : List Int)
   | iterListDisplay (items : List Core.Closure.GlobalTupleItem)
-  | iteratorIs (left right : Name)
   | explicitRangeList (inputs : List Int)
   | explicitRangeListStop (stop : Name)
   | callRangeStop (callee stop following : Name)
@@ -844,9 +843,6 @@ inductive CallArgument (scope : Scope) where
       (read : AttributeRead scope) (arguments : List (CallValue scope))
 
 inductive ArgumentTranslation (scope : Scope) : Source.Expr → CallArgument scope → Prop where
-  | iteratorIs {left right}
-      (lhs : GlobalReference scope left) (rhs : GlobalReference scope right) :
-      ArgumentTranslation scope (.comparison (.name left) [(.is_, .name right)]) (.iteratorIs left right)
   | iterRange {source inner arguments inputs}
       (outer : CallExpression source "iter" [(.positional, inner)])
       (range : CallExpression inner "range" arguments)
@@ -984,10 +980,6 @@ def lowerSetAlgebra (scope : Scope) (receivers : ModuleReceivers)
 
 def lowerCallArgument (scope : Scope) (receivers : ModuleReceivers) : (source : Source.Expr) →
     Except Error {argument // ArgumentTranslation scope source argument}
-  | .comparison (.name left) [(.is_, .name right)] => do
-    let some lhs := globalReference? scope left | throw (.unresolvedGlobal left)
-    let some rhs := globalReference? scope right | throw (.unresolvedGlobal right)
-    return ⟨.iteratorIs left right, .iteratorIs lhs rhs⟩
   | .binary op left right => do
     match lowerCallValue scope (.binary op left right) with
     | .ok operand => return ⟨.value operand.val, .value operand.property⟩

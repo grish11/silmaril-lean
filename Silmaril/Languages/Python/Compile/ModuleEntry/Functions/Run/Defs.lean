@@ -58,7 +58,6 @@ inductive SetSide where
 inductive Argument where
   | iterRange (inputs : List Int)
   | iterListDisplay (items : List Core.Closure.GlobalTupleItem)
-  | iteratorIs (left right : String)
   | explicitRangeList (inputs : List Int)
   | explicitRangeListStop (stop : String)
   | callRangeStop (callee stop following : String)
@@ -276,7 +275,6 @@ def callArgument? {scope : Scope} : CallArgument scope → Option Argument
   | .flatListDisplay items => some (.flatListDisplay items)
   | .iterRange inputs => some (.iterRange inputs)
   | .iterListDisplay items => some (.iterListDisplay items)
-  | .iteratorIs left right => some (.iteratorIs left right)
   | .explicitRangeList inputs => some (.explicitRangeList inputs)
   | .explicitRangeListStop stop => some (.explicitRangeListStop stop)
   | .callRangeStop callee stop following => some (.callRangeStop callee stop following)
@@ -308,7 +306,7 @@ def Argument.isIteratorArgument : Argument → Bool
   | _ => false
 
 def Argument.isRangeArgument : Argument → Bool
-  | .explicitRangeList _ | .explicitRangeListStop _ | .callRangeStop .. | .iterRange _ | .iterListDisplay _ | .iteratorIs .. => true
+  | .explicitRangeList _ | .explicitRangeListStop _ | .callRangeStop .. | .iterRange _ | .iterListDisplay _ => true
   | _ => false
 
 def Argument.isReciprocal : Argument → Bool
@@ -821,7 +819,6 @@ def Argument.emit {layout : Layout} (destination scratch : Fin layout.locals) (n
     .store saved (.readGlobal "iter") <|
       .store (.local scratch) (.flatListDisplay (items.map Core.Closure.GlobalTupleItem.lower)) <|
         .call saved (.read saved) [.read (.local scratch)] next
-  | .iteratorIs left right => .store (.local destination) (.iteratorIs left right) next
   | .explicitRangeList inputs => .store (.local destination) (.explicitRangeList inputs) next
   | .explicitRangeListStop stop => .store (.local destination) (.explicitRangeListStop stop) next
   | .callRangeStop callee stop following =>

@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PEER = runpy.run_path(str(ROOT / 'scripts/check-python-linked-list.py'))
 REPLAY = PEER['REPLAY']
 LEAN = PEER['LEAN'].replace('  if profile == "stock" then', '''  if profile.startsWith "next_" then
-    ⟨[], [("iter", .builtin (.iterator .iter)), ("NameError", .exceptionClass .nameError),
+    ⟨[], [("iter", .builtin (.iterator .iter)), ("range", .builtin .range), ("NameError", .exceptionClass .nameError),
       ("TypeError", .exceptionClass .typeError)] ++
       (if profile == "next_missing_callee" then [] else [("next", .builtin (.iterator .next))]) ++
       (if profile == "next_missing_filter" || profile == "next_missing_callee" then []
@@ -50,6 +50,13 @@ CONTROLS = {
     'lazy_filter': (PREFIX + LOOP.replace('while 1:', 'n = 1\n        while n > 0:').replace(
         'global_x.append(item)', 'global_x.append(item)\n            n -= 1'), 'next_missing_filter', None, None),
     'missing_filter_after_detach': (PREFIX + LOOP, 'next_missing_filter', NameError, 'nameError "StopIteration"'),
+    'range_exhaustion_break': (PREFIX.replace('it = iter(x)', 'r = range(2)\n        it = iter(r)') + LOOP,
+        'next_stock', None, None),
+    'range_filter_error_after_exhaustion': (PREFIX.replace('it = iter(x)', 'r = range(2)\n        it = iter(r)') + LOOP,
+        'next_missing_filter', NameError, 'nameError "StopIteration"'),
+    'range_filter_mismatch': (PREFIX.replace('it = iter(x)', 'r = range(2)\n        it = iter(r)') + LOOP.replace(
+        'global_x.append(item)', 'global_x.append(item)\n            StopIteration = TypeError'),
+        'next_stock', StopIteration, '.stopIteration'),
     'callee_then_filter_lookup': (PREFIX + LOOP, 'next_missing_callee', NameError, 'nameError "StopIteration"'),
     'live_nonmatch': (PREFIX + LOOP.replace('global_x.append(item)',
         'global_x.append(item)\n            StopIteration = TypeError'), 'next_stock', StopIteration, '.stopIteration'),
@@ -88,7 +95,7 @@ def main():
     snippets, reference, errors = [], {}, {}
     for index, (name, (raw, profile, kind, _)) in enumerate(CONTROLS.items()):
         source = textwrap.dedent(raw).strip() + '\n'
-        builtins = {'iter': iter, 'NameError': NameError, 'TypeError': TypeError}
+        builtins = {'iter': iter, 'range': range, 'NameError': NameError, 'TypeError': TypeError}
         if profile != 'next_missing_callee':
             builtins['next'] = next
         if profile not in ('next_missing_callee', 'next_missing_filter'):
@@ -131,6 +138,9 @@ def main():
         if name in {'exhaustion_break', 'tuple_filter_at_live_name', 'missing_filter_after_detach', 'live_nonmatch', 'invalid_filter',
                     'nearest_loop_and_cleanup'}:
             assert any('ListIteratorCursor.exhausted' in str(cell) for cell in row['heap']['cells']), (name, row)
+        if name.startswith('range_'):
+            cursors = [cell for cell in row['heap']['cells'] if 'RangeKind.iterator' in str(cell)]
+            assert len(cursors) == 1 and 'current := 2, stop := 2' in cursors[0], (name, row)
         for binding in ('marker', 'tail'):
             assert row['globals'][binding] == reference[name].get(binding), (name, row)
         for binding in ('x', 'global_x'):
