@@ -107,8 +107,9 @@ theorem RangeValue.contains_iff (span : RangeValue) (value : Int) :
   Proofs.Languages.Starlark.Lists.range_contains_iff span value
 
 /-- Freezing is the unique pointwise update prescribed by live graph reachability. -/
-theorem freezes_iff_freeze (heap : Heap) (roots : List Address) (after : Heap) :
-    Freezes heap roots after ↔ heap.freeze roots = after :=
+theorem freezes_iff_freeze (heap : Heap) (roots : List Address) (after : Heap)
+    (mode : FreezeMode := .publication) :
+    Freezes heap roots after mode ↔ heap.freeze roots mode = after :=
   ⟨Proofs.Languages.Starlark.Lists.eq_freeze_of_freezes,
     fun h => h ▸ Proofs.Languages.Starlark.Lists.freezes_freeze heap roots⟩
 
@@ -120,8 +121,9 @@ theorem putEntry_keys (entry : Entry) (entries : List Entry) :
   Proofs.Languages.Starlark.Lists.putEntry_keys entry entries
 
 /-- Freezing preserves key eligibility and the canonical encoding of every key. -/
-theorem keyOf_freeze (state : State) (roots : List Value) (value : Value) :
-    (state.freeze roots).keyOf value = state.keyOf value :=
+theorem keyOf_freeze (state : State) (roots : List Value) (value : Value)
+    (mode : FreezeMode := .publication) :
+    (state.freeze roots mode).keyOf value = state.keyOf value :=
   Proofs.Languages.Starlark.Lists.keyOf_freeze state roots value
 
 /-- A frozen cell rejects an edit without inspecting the edit result. -/

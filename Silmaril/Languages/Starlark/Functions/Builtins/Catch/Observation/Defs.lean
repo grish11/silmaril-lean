@@ -37,6 +37,9 @@ def errorBytes? : Error → Option (Array UInt8)
     some s!"catch: got {supplied} arguments, want at most 1".toUTF8.data
   | .builtinArity (.host .report) 1 1 supplied =>
     some s!"error: got {supplied} arguments, want 1".toUTF8.data
+  | .freezeKeywords => some "freeze does not accept keyword arguments".toUTF8.data
+  | .builtinArity (.host .freeze) 1 1 supplied =>
+    some s!"freeze got {supplied} arguments, wants 1".toUTF8.data
   | .bytesElementRange index value =>
     some s!"bytes: at index {index}, {value} out of range (want value in unsigned 8-bit range)".toUTF8.data
   | .bytesElementType index value => some s!"bytes: at index {index}, got {typeName value}, want int".toUTF8.data

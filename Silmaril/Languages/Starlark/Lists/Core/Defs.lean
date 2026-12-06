@@ -134,6 +134,7 @@ inductive HostBuiltin where
   | report
   | catchError
   | matches
+  | freeze
   deriving DecidableEq, BEq, ReflBEq, LawfulBEq, Repr
 
 def HostBuiltin.sourceName : HostBuiltin → String
@@ -141,6 +142,7 @@ def HostBuiltin.sourceName : HostBuiltin → String
   | .report => "error"
   | .catchError => "catch"
   | .matches => "matches"
+  | .freeze => "_freeze"
 
 /-- Find an explicitly supplied capability by its canonical source name. -/
 def HostBuiltin.resolve (supplied : List HostBuiltin) (name : String) : Option HostBuiltin :=
@@ -232,6 +234,7 @@ def Builtin.name : Builtin → String
   | .host .report => "error"
   | .host .catchError => "catch"
   | .host .matches => "matches"
+  | .host .freeze => "freeze"
   | .bytesConvert => "bytes"
   | .fail => "fail"
   | .reversed => "reversed"
@@ -478,6 +481,9 @@ inductive RegexInvalid where
   deriving Repr, DecidableEq
 
 inductive Error where
+  | freezeKeywords
+  | freezeHeapLimit (size : Nat)
+  | freezeFieldLimit (size : Nat)
   | matchesMissing (parameter : MatchesParameter)
   | matchesDuplicate (parameter : MatchesParameter)
   | matchesKeyword (name : String)
