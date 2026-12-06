@@ -115,6 +115,7 @@ inductive TryStep (scope : Scope) where
   | reraise
   | assertCall (plan : CallAssertionPlan)
   | starredDiscard (callee : String) (input : Sum String Core.Module.Value)
+  | keywordDiscard (callee keyword : String) (input : Sum String Int)
   | flat (destination : Core.Module.Functions.Destination) (name : String) (arguments : List Core.Module.Functions.Operand)
   | nested (destination : Core.Module.Functions.Destination) (name : String) (arguments : List Argument)
 
@@ -341,6 +342,7 @@ def lowerTryStep {scope : Scope} (manifest : Option LocalModules.Manifest) : Exc
   | .reraise => .ok .reraise
   | .assertCall plan => (lowerCallAssertion plan).elim (.error .callOperand) (fun code => .ok (.assertCall code))
   | .starredDiscard plan => .ok (.starredDiscard plan.callee (plan.input.map (·.1) id))
+  | .keywordDiscard plan => .ok (.keywordDiscard plan.callee plan.keyword (plan.input.map (·.1) id))
   | .flat target name _ operands =>
     (operands.mapM callOperand?).elim (.error .callOperand) fun arguments =>
       .ok (.flat (destination target) name arguments)
@@ -539,8 +541,10 @@ def lowerInstructions {scope : Scope} (tree : Source.ScopeTree) (next : Nat) (ac
     if captures : layout.captures = 0 then
       let nested := Compile.Closure.Link.linkBody (next + 1) tree (initializeKeywordDefault code keywordDefault)
       let (instructions, blocks) ← lowerInstructions tree (next + 1 + nested.children.length) rest manifest
-      let root : Compile.Closure.Link.Block :=
-        ⟨child.scope.context.path, ⟨layout, { parameters, body := nested.code, collectPositionals, savedPositionals }⟩⟩
+      let exactNullary := parameters.slots.isEmpty && keywordDefault.isNone && !collectPositionals && savedPositionals.isNone
+      let definition : Core.Closure.Dispatch.Definition Compile.Closure.Link.Code layout := {
+        parameters, body := nested.code, collectPositionals, savedPositionals, exactNullary }
+      let root : Compile.Closure.Link.Block := ⟨child.scope.context.path, ⟨layout, definition⟩⟩
       let profiled := match keywordDefault with
         | none => ((root.withFreeVars tree).withCellVars tree).withCodeNames tree
         | some _ => root
@@ -1094,6 +1098,37 @@ def prepareProtectedStarredDiscard (session : Session) (table : CodeTable) (call
     (spread : Sum String Core.Module.Value) : Except Completion Invocation :=
   prepareStarredCall session callee spread (protectedStarredNonList table)
 
+/-- Both admitted operand forms are pure. Read the selected callee first,
+then the actual once, from the same reached overlay as positional operands. -/
+def prepareKeywordInputs (session : Session) (callee : String) (input : Sum String Int) :
+    Except Core.Closure.RuntimeError (Value × Value) := do
+  let read name := (session.heap.lookupGlobal session.globals name).elim (.error (.nameError name)) Except.ok
+  let selected ← read callee
+  let actual ← input.elim read (Except.ok ∘ Value.int)
+  return (selected, actual)
+
+/-- Only an exact nullary declaration can reject an explicit keyword here.
+Reuse code resolution and the binder's capture validation, but do not
+construct a positional argument list, argument dictionary or callee frame. -/
+def rejectNullaryKeyword (table : CodeTable) (heap : Heap) (keyword : String) : Value → Completion
+  | .function closure =>
+    match Core.Closure.Dispatch.resolve table closure.code with
+    | .error fault => .codeFault fault
+    | .ok definition =>
+      if definition.exactNullary && definition.parameters.slots.isEmpty && !definition.collectPositionals &&
+          definition.savedPositionals.isNone then
+        match Core.Closure.Call.firstDangling closure heap with
+        | some identity => .executorFault (.danglingCell identity)
+        | none => .raised (.unexpectedKeyword closure keyword)
+      else .scalarProfile
+  | _ => .scalarProfile
+
+def prepareProtectedKeywordDiscard (table : CodeTable) (session : Session) (callee keyword : String)
+    (input : Sum String Int) : Completion :=
+  match prepareKeywordInputs session callee input with
+  | .error error => .raised error
+  | .ok (selected, _) => rejectNullaryKeyword table session.heap keyword selected
+
 def advanceTry {scope : Scope} (table : CodeTable) : TryState scope → List Event × TryState scope
   | .done session completion => ([], .done session completion)
   | .suite session [] phase => ([], finishTrySuite session .normal phase)
@@ -1132,6 +1167,10 @@ def advanceTry {scope : Scope} (table : CodeTable) : TryState scope → List Eve
       ([], match prepareProtectedStarredDiscard session table callee spread with
         | .ok invocation => .calling invocation rest phase false
         | .error completion => finishTrySuite session completion phase)
+    | .keywordDiscard callee keyword input =>
+      let completion := prepareProtectedKeywordDiscard table session callee keyword input
+      let reached := Core.Module.Functions.reachedSession session.globals session.heap session.lists session.classBuilder
+      ([], finishTrySuite reached completion phase)
     | .flat destination name arguments =>
       ([], .calling (session.prepareCall destination (.readGlobal name) arguments) rest phase false)
     | .nested destination name arguments =>

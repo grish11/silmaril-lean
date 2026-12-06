@@ -1624,8 +1624,37 @@ def StarredDiscard.check (scope : Scope) :
       | none => none
   | _ => none
 
-/-- Suites reuse the ordinary named positional call check. The remaining
-steps are the existing checked scalar and raise steps. -/
+/-- A discarded call with one explicit keyword, not a positional or
+expanded argument. The callee's signature is checked only at runtime. -/
+structure KeywordDiscard (scope : Scope) where
+  callee : Name
+  reference : GlobalReference scope callee
+  keyword : Name
+  input : Sum (Σ name, GlobalReference scope name) Int
+
+inductive KeywordDiscard.Translation (scope : Scope) : Source.Stmt → KeywordDiscard scope → Prop where
+  | global {source callee keyword name}
+      (site : CallSite source .discard callee [(.keyword keyword, .name name)])
+      (target : GlobalReference scope callee) (argument : GlobalReference scope name) :
+      Translation scope source ⟨callee, target, keyword, .inl ⟨name, argument⟩⟩
+  | integer {source callee keyword value}
+      (site : CallSite source .discard callee [(.keyword keyword, .integer value)])
+      (target : GlobalReference scope callee) :
+      Translation scope source ⟨callee, target, keyword, .inr value⟩
+
+def KeywordDiscard.check (scope : Scope) (source : Source.Stmt) :
+    Option {plan // Translation scope source plan} := do
+  let ⟨(.discard, callee, [(.keyword keyword, value)]), site⟩ ← callSite? source | none
+  let target ← globalReference? scope callee
+  match identified : value with
+  | .name name =>
+    let argument ← globalReference? scope name
+    return ⟨⟨callee, target, keyword, .inl ⟨name, argument⟩⟩, .global (identified ▸ site) target argument⟩
+  | .integer number => return ⟨⟨callee, target, keyword, .inr number⟩, .integer (identified ▸ site) target⟩
+  | _ => none
+
+/-- Suites reuse the ordinary named positional call check and the limited
+protected preparation checks. -/
 inductive CallStep (scope : Scope) where
   | localImport (statement : LocalModules.Statement)
   | plain (step : Step scope)
@@ -1638,6 +1667,7 @@ inductive CallStep (scope : Scope) where
   | reraise
   | assertCall (plan : CallAssertion.Plan (CallArgument scope) (CallValue scope))
   | starredDiscard (plan : StarredDiscard scope)
+  | keywordDiscard (plan : KeywordDiscard scope)
   | flat (destination : Destination scope) (name : Name) (reference : GlobalReference scope name)
       (inputs : List (Operand scope))
   | nested (destination : Destination scope) (name : Name) (reference : GlobalReference scope name)
@@ -1690,6 +1720,9 @@ inductive CallSuite (scope : Scope) (inactive : Bool) : List Source.Stmt → Lis
   | starredDiscard {source rest plan tail} (checked : StarredDiscard.Translation scope source plan)
       (remaining : CallSuite scope inactive rest tail) :
       CallSuite scope inactive (source :: rest) (.starredDiscard plan :: tail)
+  | keywordDiscard {source rest plan tail} (body : inactive = true)
+      (checked : KeywordDiscard.Translation scope source plan) (remaining : CallSuite scope inactive rest tail) :
+      CallSuite scope inactive (source :: rest) (.keywordDiscard plan :: tail)
   | flat {source rest target callee args destination reference inputs tail}
       (site : CallSite source target callee args) (placed : destination.placement = target)
       (arguments : Positional scope args inputs) (remaining : CallSuite scope inactive rest tail) :
@@ -1735,17 +1768,20 @@ def callSuite? (scope : Scope) (receivers : ModuleReceivers) (inactive : Bool) :
       return ⟨.textAssertion checked.val :: tail.val, .textAssertion checked.property tail.property⟩
     else if let some checked := StarredDiscard.check scope statement then
       return ⟨.starredDiscard checked.val :: tail.val, .starredDiscard checked.property tail.property⟩
+    let keyword := KeywordDiscard.check scope statement
+    if body : inactive = true then
+      if let some checked := keyword then
+        return ⟨.keywordDiscard checked.val :: tail.val, .keywordDiscard body checked.property tail.property⟩
+    let ⟨(target, name, args), site⟩ ← callSite? statement
+    let destination ← (lowerDestination scope target).toOption
+    let reference ← globalReference? scope name
+    if let .ok inputs := lowerArguments scope args then
+      return ⟨.flat destination.val name reference inputs.val :: tail.val,
+        .flat site destination.property inputs.property tail.property⟩
     else
-      let ⟨(target, name, args), site⟩ ← callSite? statement
-      let destination ← (lowerDestination scope target).toOption
-      let reference ← globalReference? scope name
-      if let .ok inputs := lowerArguments scope args then
-        return ⟨.flat destination.val name reference inputs.val :: tail.val,
-          .flat site destination.property inputs.property tail.property⟩
-      else
-        let inputs ← (lowerCallArguments scope receivers args).toOption
-        return ⟨.nested destination.val name reference inputs.val :: tail.val,
-          .nested site destination.property inputs.property tail.property⟩
+      let inputs ← (lowerCallArguments scope receivers args).toOption
+      return ⟨.nested destination.val name reference inputs.val :: tail.val,
+        .nested site destination.property inputs.property tail.property⟩
 
 inductive CallPlanTranslation (scope : Scope) {action : Type}
     (suite : Bool → List Source.Stmt → List action → Prop) : Source.Stmt → Plan action → Prop where
