@@ -2121,8 +2121,8 @@ unrelated value pairs.
 
 The default Go oracle runs expressions extracted from `string.star:68–74`
 in `out` assignments, without the host assertion harness. The raw-slice
-expression is a wider-Go control: ordinary string slicing still rejects
-malformed UTF-8, while a raw byte already obtained from `.elems()` works.
+expression now also agrees: [string slicing](starlark-functions.md#string-slice-reads)
+preserves the continuation bytes and ordinary concatenation preserves them.
 Codepoint views, bytes values, optional sets and provisioning are unchanged.
 [Cursor and index theorems](../../Silmaril/Languages/Starlark/Functions/Builtins/StringElems/Thms.lean) · [Source controls](../../Silmaril/Languages/Starlark/Frontend/Module/StringElemOrdsChecks.lean)
 

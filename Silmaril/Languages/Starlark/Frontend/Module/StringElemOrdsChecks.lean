@@ -10,7 +10,7 @@ namespace Silmaril.Languages.Starlark.Frontend.Module.StringElemOrdsChecks
 open Lists Functions Modules
 
 -- Extracted expressions from pinned string.star:68–74 in out assignments.
--- pin_raw additionally reaches the existing UTF-8 slice boundary.
+-- pin_raw exercises the byte-preserving string slice boundary.
 private def controls : List (InlineDefinitionChecks.Fixture × Option Lists.Error) := [
   ⟨⟨"arity", "out = \"hi\".elem_ords(1)\n",
     "shared", none, none, "elem_ords: got 1 arguments, want 0", none⟩, some (.builtinArity (.stringElemOrds #[104, 105]) 0 0 1)⟩,
@@ -79,7 +79,7 @@ out = {v: 1}
   ⟨⟨"pin_list", "out = list(\"abcЙ😿\".elem_ords())\n",
     "shared", some "[97, 98, 99, 208, 153, 240, 159, 152, 191]", none, "", none⟩, none⟩,
   ⟨⟨"pin_raw", "out = list((\"A\" + \"😿Z\"[1:]).elem_ords())\n",
-    "wider", some "[65, 159, 152, 191, 90]", none, "", none⟩, some .invalidSliceUTF8⟩,
+    "shared", some "[65, 159, 152, 191, 90]", none, "", none⟩, none⟩,
   ⟨⟨"pin_str", "out = str(\"abcЙ😿\".elem_ords())\n",
     "shared", some "\"\\\"abcЙ😿\\\".elem_ords()\"", none, "", none⟩, none⟩,
   ⟨⟨"pin_type", "out = type(\"abcЙ😿\".elem_ords())\n",

@@ -31,6 +31,11 @@ theorem lexicographic_first_difference {α : Type} (op : OrderOp)
   simp [lexicographic, different]
 
 /-- Membership recognizes a contiguous substring in the valid-string profile. -/
+theorem byteStringContains_true_iff (bytes fragment : Array UInt8) (value : Value)
+    (read : value.stringBytes? = some fragment) :
+    byteStringContains bytes value = .ok true ↔ fragment.toList <:+: bytes.toList := by
+  simp [byteStringContains, read]
+
 theorem stringContains_true_iff (needle text : String) :
     stringContains text (.string needle) = .ok true ↔ needle.toList <:+: text.toList := by
   simp [stringContains]

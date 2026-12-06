@@ -505,6 +505,9 @@ inductive Error where
   | sliceStartType (value : Value)
   | sliceStopType (value : Value)
   | sliceStrideType (value : Value)
+  | stringSliceStartOverflow (index : Int)
+  | stringSliceStopOverflow (index : Int)
+  | stringSliceStrideOverflow (index : Int)
   | zeroSliceStride
   | zeroRangeStep
   | invalidSliceUTF8
@@ -1009,6 +1012,14 @@ def sliceBound (length low high default : Int) (bound : Option Int) : Int :=
   | none => default
   | some index => max low (min high (offsetIndex length index))
 
+def normalizeSliceBounds (length : Nat) (lo hi : Option Int) (step : Int)
+    (nonzero : step ≠ 0) : RangeValue :=
+  let n : Int := length
+  if step > 0 then
+    ⟨sliceBound n 0 n 0 lo, sliceBound n 0 n n hi, step, nonzero⟩
+  else
+    ⟨sliceBound n (-1) (n - 1) (n - 1) lo, sliceBound n (-1) (n - 1) (-1) hi, step, nonzero⟩
+
 /-- Check stride, start and stop in that order and normalize them in index space. -/
 def normalizeSlice (length : Nat) (start stop stride : Value) : Except Error RangeValue := do
   let step := (← sliceInteger .sliceStrideType stride).getD 1
@@ -1016,28 +1027,47 @@ def normalizeSlice (length : Nat) (start stop stride : Value) : Except Error Ran
   else
     let lo ← sliceInteger .sliceStartType start
     let hi ← sliceInteger .sliceStopType stop
-    let n : Int := length
-    if step > 0 then
-      return ⟨sliceBound n 0 n 0 lo, sliceBound n 0 n n hi, step, zero⟩
-    else
-      return ⟨sliceBound n (-1) (n - 1) (n - 1) lo, sliceBound n (-1) (n - 1) (-1) hi, step, zero⟩
+    return normalizeSliceBounds length lo hi step zero
 
 /-- Visit the input in index order, returning selected elements in stride order. -/
-def sliceElements {α : Type} (elements : List α) (start stop stride : Value) : Except Error (List α) := do
-  let offsets ← normalizeSlice elements.length start stop stride
+def sliceFields {α : Type} (elements : List α) (offsets : RangeValue) : List α :=
   if offsets.step > 0 then
-    return elements.zipIdx.filterMap fun (value, i) =>
+    elements.zipIdx.filterMap fun (value, i) =>
       let index : Int := i
       if offsets.start ≤ index ∧ index < offsets.stop ∧ (index - offsets.start) % offsets.step = 0
       then some value else none
   else
-    return (elements.zipIdx.filterMap fun (value, i) =>
+    (elements.zipIdx.filterMap fun (value, i) =>
       let index : Int := i
       if offsets.stop < index ∧ index ≤ offsets.start ∧ (offsets.start - index) % (-offsets.step) = 0
       then some value else none).reverse
 
+def sliceElements {α : Type} (elements : List α) (start stop stride : Value) : Except Error (List α) := do
+  return sliceFields elements (← normalizeSlice elements.length start stop stride)
+
+def stringSliceInteger (typeError : Value → Error) (overflow : Int → Error)
+    (value : Value) : Except Error (Option Int) := do
+  let bound ← sliceInteger typeError value
+  match bound with
+  | some i => if i < -2147483648 || i > 2147483647 then .error (overflow i) else .ok bound
+  | none => .ok none
+
+/-- String slices follow Go's signed 32-bit conversion without changing the
+existing list, tuple and range index profiles. -/
+def normalizeStringSlice (length : Nat) (start stop stride : Value) : Except Error RangeValue := do
+  let step := (← stringSliceInteger .sliceStrideType .stringSliceStrideOverflow stride).getD 1
+  if zero : step = 0 then throw .zeroSliceStride
+  else
+    let lo ← stringSliceInteger .sliceStartType .stringSliceStartOverflow start
+    let hi ← stringSliceInteger .sliceStopType .stringSliceStopOverflow stop
+    return normalizeSliceBounds length lo hi step zero
+
+def readStringSlice (source : Array UInt8) (start stop stride : Value) : Except Error Value := do
+  let offsets ← normalizeStringSlice source.size start stop stride
+  return Value.ofStringBytes (sliceFields source.toList offsets).toArray
+
 /-- Read a slice after all operands have run. Lists and tuples get a fresh
-shallow copy. Strings validate the selected UTF-8 bytes. Ranges compose descriptors. -/
+shallow copy. Strings preserve the selected bytes. Ranges compose descriptors. -/
 def readSlice (receiver start stop stride : Value) : Meaning Value :=
   match receiver with
   | .list address => do
@@ -1046,9 +1076,8 @@ def readSlice (receiver start stop stride : Value) : Meaning Value :=
   | .tuple address => do
     let elements ← tupleElements address
     allocateTuple (← fromExcept (sliceElements elements start stop stride))
-  | .string text => fromExcept do
-    let bytes ← sliceElements text.toUTF8.toList start stop stride
-    decodeString bytes.toByteArray .invalidSliceUTF8
+  | .string text => fromExcept (readStringSlice text.toUTF8.data start stop stride)
+  | .rawString text => fromExcept (readStringSlice text.bytes start stop stride)
   | .range span => fromExcept do
     let offsets ← normalizeSlice span.length start stop stride
     pure (.range (span.slice offsets))

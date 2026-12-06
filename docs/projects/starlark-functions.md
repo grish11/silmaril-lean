@@ -688,27 +688,31 @@ bounds. Slice reads on bytes remain open.
 
 ### String slice reads
 
-String slices use the same operand and validation order, exact integer
-normalization, and slice selection as lists and tuples. The input elements
-are UTF-8 bytes, consistent with the existing `len`. The evaluator decodes
-the selected bytes only after slicing, including when the stride is
-negative. A valid result is an immutable string value and allocates no
-heap cell. An invalid result raises `invalidSliceUTF8` and retains all
-operand effects. Both outcomes are covered by `evaluates_iff_denoteExpr`
-and `lower_preserves`. The existing resolver and quotation accept string
-receivers through the same expression form.
+String slices read bytes from both text and existing raw string fragments.
+After operand evaluation, Go's signed 32-bit conversion checks the stride
+first, rejects zero, then checks start and stop in order. Missing negative
+bounds retain the reverse-slice defaults; an explicit `-1` is translated.
+Selection uses the exclusive stop in stride order. The same existing string
+representation as `.elems()` retains each selected byte, with no replacement
+or heap allocation. `"é"[:1]` therefore yields raw byte `c3` and
+`"aé🙂z"[1:-1]` still yields `"é🙂"`. Raw results can be resliced.
 
-This is the pinned spec's 8-bit profile that disallows invalid Unicode
-encodings. Pinned Go accepts the malformed bytes from a split sequence or
-byte reversal as a string. For example, `"é"[:1]` yields the byte `c3` in
-Go and raises `invalidSliceUTF8` in Lean. `"aé🙂z"[1:-1]` yields
-`"é🙂"` in both. The distinct `bytes` value type remains open.
+The independent byte selection and validation judgments specify the exact
+result or reached error and state. Ordinary `+` on raw and mixed strings
+checks the existing byte-size limit before joining; a repaired UTF-8 sequence
+becomes ordinary text. Raw membership uses byte subsequences, while key
+lookup and rendering reuse their existing raw-string rules. `lower_preserves`
+continues to cover ordered effects and destination writes. Standalone indexing
+of valid text still rejects a split byte; raw indexing already preserves bytes.
+Raw repetition/augmentation, broader raw method dispatch, and the distinct
+`bytes` value type remain open.
+[Byte-slice theorems](../../Silmaril/Languages/Starlark/Lists/StringSlice/Thms.lean)
 [Pinned strings][strings] · [Pinned slice spec][slice-expr] · [Go string indexing and slicing][go-string-slice] · [Lean fixtures](../../Silmaril/Languages/Starlark/Functions/Expressions/CollectionChecks.lean) · [Pinned Go fixtures](../../examples/starlark/nested-expressions/check.go)
 
 ### Lazy range slice reads
 
 Range slices use the same operand order and checked offset normalization
-as list, tuple and string slices. The normalized offsets form a range in
+as list and tuple slices. The normalized offsets form a range in
 index space. The result maps the normalized start and exclusive stop
 through the receiver's affine map and multiplies the two strides. Its
 stride stays nonzero. `RangeValue.slice_atOffset` proves that the resulting

@@ -128,6 +128,8 @@ inductive ContainsAt (heap : Heap) (depth : Nat) (needle target : Value) : Excep
       ContainsAt heap depth needle target out
   | string {text : String} : MembershipTarget.ofValue target = .string text →
       ContainsAt heap depth needle target (stringContains text needle)
+  | rawString {bytes : Array UInt8} : MembershipTarget.ofValue target = .rawString bytes →
+      ContainsAt heap depth needle target (byteStringContains bytes needle)
   | range {span : RangeValue} : MembershipTarget.ofValue target = .range span →
       ContainsAt heap depth needle target (rangeContains span needle)
 

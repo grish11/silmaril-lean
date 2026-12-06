@@ -36,6 +36,7 @@ inductive MembershipTarget where
   | dictionary (address : Address)
   | set (address : Address)
   | string (text : String)
+  | rawString (bytes : Array UInt8)
   | range (span : RangeValue)
   | unsupported
 
@@ -43,6 +44,7 @@ def MembershipTarget.ofValue : Value → MembershipTarget
   | .dict address => .dictionary address
   | .set address => .set address
   | .string text => .string text
+  | .rawString raw => .rawString raw.bytes
   | .range span => .range span
   | value =>
     match SequenceKind.locate value with
@@ -180,9 +182,14 @@ def probeKeys (heap : Heap) (depth : Nat) (key : Value) (candidates : List Entry
     Except Error (Option Entry) :=
   probe (fun entry => equalAt heap depth key entry.key) candidates
 
+def byteStringContains (bytes : Array UInt8) (needle : Value) : Except Error Bool :=
+  match needle.stringBytes? with
+  | some fragment => .ok (decide (fragment.toList <:+: bytes.toList))
+  | none => .error (.stringMembershipNeedle needle)
+
 def stringContains (text : String) : Value → Except Error Bool
   | .string needle => .ok (text.contains needle)
-  | needle => .error (.stringMembershipNeedle needle)
+  | needle => byteStringContains text.toUTF8.data needle
 
 /-- Range members are integers. A binary64 needle can match only by exact
 numeric equality with such an integer. -/
@@ -202,6 +209,7 @@ def containsAt (heap : Heap) (depth : Nat) (needle target : Value) : Except Erro
   | .dictionary address => Option.isSome <$> lookupDictionary heap address needle
   | .set address => GoSet.Snapshot.contains heap address needle
   | .string text => stringContains text needle
+  | .rawString bytes => byteStringContains bytes needle
   | .range span => rangeContains span needle
   | .unsupported => .error (.membershipTarget target)
 
