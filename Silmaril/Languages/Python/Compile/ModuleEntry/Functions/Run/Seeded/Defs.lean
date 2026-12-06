@@ -1607,9 +1607,10 @@ def observeCapturedReciprocalCall (space : Namespace) (context : CallContext)
   match prepared with
   | .error error => (⟨.error error, [], none⟩, context.heap)
   | .ok (callee, values) =>
-    match invokeNestedTarget (applyGlobalWrites space context.heap) context callee values with
-    | (.ok result, heap) => (acceptObservation destination name result heap, heap)
-    | (.error error, heap) => (⟨.error error, [], none⟩, heap)
+    -- The native descriptor path does not enter an ordinary frame using
+    -- the ambient resolver. Linked targets remain outside this adapter.
+    let result := Core.Module.SeededCall.invokeObserved callee values
+    (acceptObservation destination name result context.heap, context.heap)
 
 /-- Only the top-level discarded two-actual equality helper can use this
 saved-default argument bridge. Other selected descriptors and call shapes
