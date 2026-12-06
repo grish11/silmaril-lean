@@ -4,37 +4,51 @@ public import Silmaril.SSA.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreTe
 public import Silmaril.SSA.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreTest.BTree.Thms
 import Silmaril.Proofs.SSA.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreTest.KTree
 
-/-! # Tests on symbolic pure-generator results
+/-! # Tests on symbolic pure-generator results, with generic requests
 
 Test keys are typed symbolic atoms `e : Free Σ false Γ (base a₀)`: input slots
-and atom-result leaf projections of pure generator applications, nested
-applications included (`KTree`). There are no equations between pure
-generators.
+(`Free.var i`, the slot tests of `BTree`) and atom-result leaf projections of
+pure generator applications, nested applications included (`KTree`). `KTree`
+also has the generic requests of `BTree`: the body is built from one
+continuation per reply shape, over the shape's fresh atom slots. There are no
+equations between pure generators.
 
-**Insertion and pruning** (derivable equalities, no runs):
+**Insertion and pruning, through requests** (derivable equalities, no runs):
 - `KTree.key_insert`: any term is a case on `test(e)` with itself in both
   branches (the test and the key are pure at `TEff.pure`);
 - `KTree.test_prune`: **repeated keys share a test answer**: below `test(e)`,
-  every test keyed by the same symbolic `e` resolves to the branch;
+  every test keyed by the same symbolic `e` resolves to the branch, **also
+  inside request continuations**, where the key is `e.rename (s.weaken Γ)` for
+  the reply shape `s` (a typed renaming). The test call is abstracted into a
+  variable through the built body (`elimAt` under substitution, `elimSub`),
+  the variable is case-split, and the resolved tests reduce by beta;
 - `KTree.split_equiv`: insertion followed by pruning.
 
-**Semantics.** `KTree.trun_test`: a test answers from the code of its key at
-the current valuation. `KTree.trun_prune`: at **every** valuation (aliased
-codes included), pruning a key is exact wherever the model answers at that
-key's code. `KTree.key_code_ne`: at the canonical input codes, distinct
-symbolic keys (a different operand, a different generator, a slot against a
-generator result, …) have distinct codes, so they are never identified.
+**Codes.** `KTree.trun_test`: a test answers from the code of its key at the
+current valuation. `KTree.trun_prune`: at **every** valuation (aliased codes
+included), pruning a key is exact wherever the model answers at that key's
+code, through requests. `KTree.key_code_weaken`: a key's code is kept by a
+reply shape's weakening. `KTree.fresh_key_ne` (and `PreTestProofs.fresh_key_ne`
+at the canonical fresh extension of the canonical input codes): a key over a
+reply's extended context that is not the renaming of an earlier key (for
+instance `g(y)` for a reply atom `y`) has a different code from every earlier
+key, by separation of the codes, not by an assumption on valuations;
+`KTree.gen_code_ne_input`:
+a generator result's code is never an atom's input code.
+`KTree.key_code_ne`: at the canonical input codes, distinct keys have distinct
+codes.
 
 **Readback** (`ktree_iff`, `ktree_iff_all`, `ktree_iff_valid`): at an atomic
-input context, for keyed trees with test-free leaves, refinement is exactly
-inclusion of the runs of every test model at the canonical input codes,
-equivalently at every valuation, and exactly ordered strong Elgot validity.
-Canonical code separation is used only in the readback (`←`) direction.
+input context, for **request-free** keyed trees with test-free leaves,
+refinement is exactly inclusion of the runs of every test model at the
+canonical input codes, equivalently at every valuation, and exactly ordered
+strong Elgot validity. Canonical code separation is used only in the readback
+(`←`) direction.
 
-Scope: keyed trees have no requests (generic requests, opaque leaves exposed
-against requests, and composite input contexts are covered for slot keys by
-`BTree`); keys are given symbolic values, so computed arguments are not
-evaluated here.
+Scope: the readback is for request-free keyed trees; keyed trees with requests
+have the derivable pruning and the code lemmas above, but no readback iff yet
+(requests against requests, and opaque leaves against requests, are read back
+for slot keys by `BTree`). Normalization does not produce generator keys.
 -/
 
 public section
@@ -75,6 +89,32 @@ theorem split_equiv (e : Free Σ' false Γ (.base a₀)) (T : KT Γ A) :
     Equiv TEff.pure Γ₀ Γ T.term (KTree.test e (T.prune e true) (T.prune e false)).term A :=
   PreTestProofs.split_equivK e T
 
+/-- **A key's code is kept by a reply shape's weakening.** -/
+theorem key_code_weaken {R : Ty α} (s : Shape R) (e : Free Σ' false Γ (.base a₀))
+    (ρ : BoundEnv (CVal α Σ') Γ) (ρ' : BoundEnv (CVal α Σ') (s.extend Γ).2)
+    (agree : ∀ i, HEq (ρ' ((s.weaken Γ).toFun i)) (ρ i)) :
+    (e.rename (s.weaken Γ)).eval ρ' = e.eval ρ :=
+  PreTestProofs.key_code_weaken s e ρ ρ' agree
+
+/-- **Fresh reply atoms cannot collide with earlier keys**: over a reply's
+extended (atomic) context, at its canonical codes, a key that is not the
+renaming of an earlier key has a different code from that renaming. (At the
+canonical *fresh extension* of the earlier codes, which keeps the earlier
+keys' codes, see `PreTestProofs.fresh_key_ne`.) -/
+theorem fresh_key_ne {R : Ty α} (s : Shape R) (hΓ' : Atomic (s.extend Γ).2)
+    (e : Free Σ' false Γ (.base a₀)) (e' : Free Σ' false (s.extend Γ).2 (.base a₀))
+    (h : e' ≠ e.rename (s.weaken Γ)) :
+    e'.eval (codeEnv hΓ') ≠ (e.rename (s.weaken Γ)).eval (codeEnv hΓ') := fun hc =>
+  h (MixedProofs.eval_injective_of (MixedProofs.codeEnv_separated hΓ')
+    (MixedProofs.codeEnv_bounded hΓ') hc)
+
+/-- **Generator codes are not atom codes.** -/
+theorem gen_code_ne_input (f : Σ') (hf : IsPure false f) (prod : ProdTy (instrTrg (τ := Ty α) f))
+    (p : LeafPath (instrTrg (τ := Ty α) f) a₀) (x : Free Σ' false Γ (instrSrc (τ := Ty α) f))
+    (ρ : BoundEnv (CVal α Σ') Γ) (k : Nat) :
+    (Free.app f hf prod a₀ p x).eval ρ ≠ (Code.input k : Code Σ') :=
+  PreTestProofs.gen_code_ne_input f hf prod p x ρ k
+
 /-- At the canonical input codes, distinct symbolic keys have distinct codes. -/
 theorem key_code_ne (hΓ : Atomic Γ) {e e' : Free Σ' false Γ (.base a₀)} (h : e ≠ e') :
     e.eval (codeEnv hΓ) ≠ e'.eval (codeEnv hΓ) := fun hc =>
@@ -104,33 +144,34 @@ variable [∀ k, Preorder (P k)]
 local notation "Q" => Ordered.caseTheory (tTheory (G := G) (gsrc := gsrc) (gtrg := gtrg)
   (K := K) (P := P) (src := src) (trg := trg) (a₀ := a₀))
 
-/-- **Keyed test trees, by runs at the canonical input codes.** -/
+/-- **Request-free keyed test trees, by runs at the canonical input codes.** -/
 theorem ktree_iff {n : Nat} {Γ : BoundCtx (Ty α) n} {A : Ty α} (hΓ : Atomic Γ) (T U : KT Γ A)
-    (hT : T.TLeaves) (hU : U.TLeaves) :
+    (fT : T.ReqFree) (fU : U.ReqFree) (hT : T.TLeaves) (hU : U.TLeaves) :
     Refinement TEff.pure Γ₀ Q Γ T.term U.term A ↔
       ∀ δ : Code Σ' → Bool, Tagged.outcomes (trun δ T.termDer (codeEnv hΓ)) ⊆
         Tagged.outcomes (trun δ U.termDer (codeEnv hΓ)) :=
-  ⟨fun h δ => trun_le_of_refinement δ _ _ h _, PreTestProofs.ktree_refine hΓ T U hT hU⟩
+  ⟨fun h δ => trun_le_of_refinement δ _ _ h _, PreTestProofs.ktree_refine hΓ T U fT fU hT hU⟩
 
-/-- **Keyed test trees, by runs at every valuation** (aliased codes included). -/
+/-- **Request-free keyed test trees, by runs at every valuation** (aliased
+codes included). -/
 theorem ktree_iff_all {n : Nat} {Γ : BoundCtx (Ty α) n} {A : Ty α} (hΓ : Atomic Γ)
-    (T U : KT Γ A) (hT : T.TLeaves) (hU : U.TLeaves) :
+    (T U : KT Γ A) (fT : T.ReqFree) (fU : U.ReqFree) (hT : T.TLeaves) (hU : U.TLeaves) :
     Refinement TEff.pure Γ₀ Q Γ T.term U.term A ↔
       ∀ (δ : Code Σ' → Bool) (ρ : BoundEnv (CVal α Σ') Γ),
         Tagged.outcomes (trun δ T.termDer ρ) ⊆ Tagged.outcomes (trun δ U.termDer ρ) :=
   ⟨fun h δ ρ => trun_le_of_refinement δ _ _ h ρ,
-    fun h => PreTestProofs.ktree_refine hΓ T U hT hU (fun δ => h δ _)⟩
+    fun h => PreTestProofs.ktree_refine hΓ T U fT fU hT hU (fun δ => h δ _)⟩
 
-/-- **Ordered strong Elgot conservativity for keyed test trees.** -/
+/-- **Ordered strong Elgot conservativity for request-free keyed test trees.** -/
 theorem ktree_iff_valid {n : Nat} {Γ : BoundCtx (Ty α) n} {A : Ty α} (hΓ : Atomic Γ)
-    (T U : KT Γ A) (hT : T.TLeaves) (hU : U.TLeaves) :
+    (T U : KT Γ A) (fT : T.ReqFree) (fU : U.ReqFree) (hT : T.TLeaves) (hU : U.TLeaves) :
     Refinement TEff.pure Γ₀ Q Γ T.term U.term A ↔
       OrderedLocallySmallValidity TEff.pure
         (Ordered.embedTheory (tTheory (G := G) (gsrc := gsrc) (gtrg := gtrg) (K := K) (P := P)
           (src := src) (trg := trg) (a₀ := a₀)))
         (Morphism.CaseIter.derivation T.termDer) (Morphism.CaseIter.derivation U.termDer) :=
   ⟨fun h => Ordered.valid_of_refinement TEff.pure h _ _,
-    fun hv => PreTestProofs.ktree_refine hΓ T U hT hU
+    fun hv => PreTestProofs.ktree_refine hΓ T U fT fU hT hU
       (fun δ => PreTestProofs.trun_le_of_valid δ _ _ hv _)⟩
 
 end Silmaril.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreTest
