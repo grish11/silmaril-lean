@@ -2,8 +2,8 @@ module
 
 public import Init
 import Silmaril.Languages.Starlark.Binary64.Arithmetic.Defs
-import Silmaril.Numeric.DecimalText
 import Silmaril.Languages.Starlark.IntegerText.Defs
+import Silmaril.Numeric.DecimalText
 
 /-! UTF-8 source positions, diagnostics and tokens for the scalar Starlark frontend. -/
 
