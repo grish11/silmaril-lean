@@ -3,6 +3,7 @@ module
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.Defs
 import Silmaril.Languages.Python.Core.Closure.Finite.Executor.Thms
+import Silmaril.Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.CallbackPublication
 
 public section
 namespace Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.SelectedCallback
@@ -53,5 +54,48 @@ theorem cutoffSuspends {scope : Source.Scope} (session : Session) (selected : Se
     (rest : List (Instruction scope)) :
     settleCallback session selected (.ordinary (.delivering heap stack result)) rest =
       .selectedCallback session selected (.ordinary (.delivering heap stack result)) rest := rfl
+
+theorem selection_keeps_publication (lookup : String → Except Stop Value) (table : CodeTable)
+    (publication : Function) (site : Site) (diagnostic : Option String) (selected : Selected)
+    (checked : select lookup table publication site diagnostic = .ok selected) :
+    selected.closure = publication ∧ selected.callback = site.callback :=
+  Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.CallbackPublication.selection_keeps_publication
+    lookup table publication site diagnostic selected checked
+
+theorem seeded_keeps_publication (space : Core.Module.SeededCall.Namespace)
+    (globals : Core.Closure.Executor.GlobalLookup) (witness next : Seeded.AdjacentPublication)
+    (outer : String) (selected : Selected) (state : Core.Closure.Executor.State)
+    (kept : (Seeded.settleAdjacentCallback space globals witness outer selected state).retained = some next) :
+    next = witness ∧ selected.retainsPublication globals state = true :=
+  Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.CallbackPublication.seeded_keeps_publication
+    space globals witness next outer selected state kept
+
+/-- The write log is the unreplayed log at terminal delivery, not the
+always-cleared log of the next module session. -/
+theorem retainsPublication_iff (selected : Selected) (globals : Core.Closure.Executor.GlobalLookup)
+    (heap : Heap) (error : RuntimeError) :
+    selected.retainsPublication globals (.finished heap (.error error)) = true ↔
+      (Core.Closure.matchingExceptionClass [selected.expected] error.classify).isSome = true ∧
+        heap.globalWrites = [] ∧ heap.lookupGlobal globals selected.callback = some (.function selected.closure) := by
+  cases found : heap.lookupGlobal globals selected.callback with
+  | none => simp [Selected.retainsPublication, found]
+  | some value => cases value <;> simp [Selected.retainsPublication, found, and_assoc]
+
+theorem caughtCarries {scope : Source.Scope} (session : Session) (selected : Selected)
+    (heap : Heap) (error : RuntimeError) (rest : List (Instruction scope))
+    (keep : selected.retainsPublication session.globals (.finished heap (.error error)) = true) :
+    settleCallback session selected (.ordinary (.finished heap (.error error))) rest =
+      afterDirectPublication (Core.Module.Functions.reachedSession session.globals heap session.lists session.classBuilder)
+        selected.callback selected.closure rest := by
+  have h := (retainsPublication_iff selected session.globals heap error).mp keep
+  simp only [settleCallback, Active.project, raised, h.1, ite_true, keep]
+
+theorem caughtWithoutWitness {scope : Source.Scope} (session : Session) (selected : Selected)
+    (heap : Heap) (error : RuntimeError) (rest : List (Instruction scope))
+    (caught : (Core.Closure.matchingExceptionClass [selected.expected] error.classify).isSome = true)
+    (drop : selected.retainsPublication session.globals (.finished heap (.error error)) = false) :
+    settleCallback session selected (.ordinary (.finished heap (.error error))) rest =
+      .ready (Core.Module.Functions.reachedSession session.globals heap session.lists session.classBuilder) rest := by
+  simp only [settleCallback, Active.project, raised, caught, ite_true, drop, Bool.false_eq_true, ite_false]
 
 end Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.SelectedCallback
