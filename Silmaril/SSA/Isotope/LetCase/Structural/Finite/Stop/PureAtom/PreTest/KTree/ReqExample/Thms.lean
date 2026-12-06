@@ -18,7 +18,13 @@ request `s`, input `a`.
 - **`one_swap_not`**: **a changed reachable branch is rejected**: after the
   reply, a test of `g(y)` is not a test of `g(a)`. At the canonical fresh reply
   the reply atom `y` gets a fresh input code, so `g(y)`'s code differs from
-  `g(a)`'s, and a test model answering them differently separates the runs.
+  `g(a)`'s, and a test model answering them differently separates the runs;
+- **`one_iff`**: with `g(a)` tested before the request and `g(y)` on the reply's
+  component after it, refinement holds exactly when the labels are ordered,
+  by `ktree_iff`;
+- **`top_opaque_iff`**: a test of `g(a)` before the request against the
+  **opaque** leaf making the same request behind a pure alias, by `ktree_iff`
+  (its readback splits on `g(a)` and exposes the opaque leaf's request head).
 -/
 
 public section
@@ -43,5 +49,12 @@ theorem dup_equiv (l m : Lv) : Equiv TEff.pure Γ₀ Δa (tDup l m).term (tOne l
 
 theorem one_swap_not (l l' m m' : Lv) : ¬ Ref (tOne l m).term (tSwap l' m').term N :=
   one_swap_not_proof l l' m m'
+
+theorem one_iff (l l' m m' : Lv) : Ref (tOne l m).term (tOne l' m').term N ↔ l ≤ l' ∧ m ≤ m' :=
+  one_iff_proof l l' m m'
+
+theorem top_opaque_iff (l l' m m' : Lv) :
+    Ref (tTop l m).term (leafQ l' m').term N ↔ l ≤ l' ∧ m ≤ m' :=
+  top_opaque_iff_proof l l' m m'
 
 end Silmaril.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreTestKTreeReqExample

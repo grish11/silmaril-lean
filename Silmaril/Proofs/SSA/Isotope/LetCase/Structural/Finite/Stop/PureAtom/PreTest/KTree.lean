@@ -19,10 +19,7 @@ by a key is exact wherever the model answers `b` at the key's code
 (`trun_prune`, at **every** valuation); a tree whose keys avoid a code is
 indifferent to the answer there (`trun_update`).
 
-**Readback** (`kread`): at an atomic context, at the canonical input codes,
-distinct symbolic keys have distinct codes (`free_eval_injective`), so a key
-can be answered either way without affecting the others; both trees are split
-on a key and compared branchwise; two leaves are read back by `PreProd`.
+**Readback** is in `KTreeRead` (`kbread`, `ktree_read`).
 -/
 
 public section
@@ -520,13 +517,6 @@ end Syntax2
 
 section Book
 
-/-- The keys of a request-free tree avoid a code. -/
-def CodeAvoid {n : Nat} {Γ : BoundCtx (Ty α) n} {A : Ty α} (ρ : BoundEnv (CVal α Σ') Γ)
-    (c : Code Σ') : KT Γ A → Prop
-  | .leaf _ => True
-  | .test e' L R => e'.eval ρ ≠ c ∧ CodeAvoid ρ c L ∧ CodeAvoid ρ c R
-  | .req _ _ _ _ => False
-
 theorem prune_avoid (b : Bool) : ∀ {n : Nat} {Γ : BoundCtx (Ty α) n} {A : Ty α}
     (e : Free Σ' false Γ (.base a₀)) (T : KT Γ A), (T.prune e b).Avoid e
   | _, _, _, _, .leaf _ => trivial
@@ -557,53 +547,10 @@ section Flat
 
 variable {n : Nat} {Γ : BoundCtx (Ty α) n} {A : Ty α}
 
-theorem prune_reqFree (e : Free Σ' false Γ (.base a₀)) (b : Bool) :
-    ∀ T : KT Γ A, T.ReqFree → (T.prune e b).ReqFree
-  | .leaf _, h => h
-  | .test e' L R, h => by
-    by_cases he : e' = e
-    · subst he
-      cases b
-      · simpa [KTree.prune] using prune_reqFree e' false R h.2
-      · simpa [KTree.prune] using prune_reqFree e' true L h.1
-    · simp only [KTree.prune, he, ite_false]
-      exact ⟨prune_reqFree e b L h.1, prune_reqFree e b R h.2⟩
-  | .req _ _ _ _, h => h.elim
-
-theorem size_pruneK (e : Free Σ' false Γ (.base a₀)) (b : Bool) :
-    ∀ T : KT Γ A, T.ReqFree → (T.prune e b).size ≤ T.size
-  | .leaf _, _ => le_rfl
-  | .test e' L R, h => by
-    have hL := size_pruneK e b L h.1
-    have hR := size_pruneK e b R h.2
-    by_cases he : e' = e
-    · subst he
-      cases b <;> simp [KTree.prune, KTree.size] <;> omega
-    · simp only [KTree.prune, he, ite_false, KTree.size]
-      omega
-  | .req _ _ _ _, h => h.elim
-
-theorem size_prune_root (e : Free Σ' false Γ (.base a₀)) (b : Bool) (L R : KT Γ A)
-    (hL : L.ReqFree) (hR : R.ReqFree) :
-    ((KTree.test e L R).prune e b).size < (KTree.test e L R).size := by
-  have hL := size_pruneK e b L hL
-  have hR := size_pruneK e b R hR
-  cases b <;> simp [KTree.prune, KTree.size] <;> omega
-
 theorem size_posK : ∀ T : KT Γ A, 1 ≤ T.size
   | .leaf _ => le_rfl
   | .test _ L R => by simp only [KTree.size]; omega
   | .req _ _ _ _ => by simp only [KTree.size]; omega
-
-/-- At a separated valuation, a request-free tree avoiding a key syntactically
-avoids its code. -/
-theorem codeAvoid_of_avoid {ρ : BoundEnv (CVal α Σ') Γ} (sep : MixedProofs.CSeparated ρ) {N : Nat}
-    (bnd : MixedProofs.CBounded ρ N) (e : Free Σ' false Γ (.base a₀)) :
-    ∀ T : KT Γ A, T.ReqFree → T.Avoid e → CodeAvoid ρ (e.eval ρ) T
-  | .leaf _, _, _ => trivial
-  | .test _ L R, hR, h => ⟨fun hc => h.1 (MixedProofs.eval_injective_of sep bnd hc),
-      codeAvoid_of_avoid sep bnd e L hR.1 h.2.1, codeAvoid_of_avoid sep bnd e R hR.2 h.2.2⟩
-  | .req _ _ _ _, hR, _ => hR.elim
 
 end Flat
 
@@ -690,20 +637,6 @@ theorem trun_prune (δ : Code Σ' → Bool) (e : Free Σ' false Γ (.base a₀))
         change (trun δ (.unit : Derivation Σ' Γ₀ Γ _ _) ρ >>= fun x => pure (Sum.inr x)) = _
         exact pure_bind _ _)]
     rfl
-
-open Classical in
-/-- A request-free tree whose keys avoid a code is indifferent to the answer
-there. -/
-theorem trun_update (δ : Code Σ' → Bool) (ρ : BoundEnv (CVal α Σ') Γ) (c : Code Σ') (b : Bool) :
-    ∀ T : KT Γ A, T.TLeaves → CodeAvoid ρ c T →
-      trun (fun x => if x = c then b else δ x) T.termDer ρ = trun δ T.termDer ρ
-  | .leaf d, hT, _ => by
-    change trun _ d ρ = trun δ d ρ
-    rw [trun_eq_ocrun _ d hT, trun_eq_ocrun δ d hT]
-  | .test e' L R, hT, hc => by
-    rw [trun_testK, trun_testK, trun_update δ ρ c b L hT.1 hc.2.1,
-      trun_update δ ρ c b R hT.2 hc.2.2, ite_eq_right hc.1]
-  | .req _ _ _ _, _, hc => hc.elim
 
 end Semantics
 
@@ -796,79 +729,5 @@ theorem cancel_reqK (δ : Code Σ' → Bool) {n : Nat} {Γ : BoundCtx (Ty α) n}
 
 local notation "Qd" => Ordered.caseTheory (tTheory (G := G) (gsrc := gsrc) (gtrg := gtrg)
   (K := K) (P := P) (src := src) (trg := trg) (a₀ := a₀))
-
-/-! ## Readback -/
-
-open Classical in
-/-- **Readback of request-free keyed test trees** at the canonical input codes. -/
-theorem kread {n : Nat} {Γ : BoundCtx (Ty α) n} {A : Ty α} (hΓ : Atomic Γ) :
-    ∀ (N : Nat) (T U : KT Γ A), T.size + U.size ≤ N → T.ReqFree → U.ReqFree → T.TLeaves →
-      U.TLeaves →
-      (∀ δ : Code Σ' → Bool, Tagged.outcomes (trun δ T.termDer (codeEnv hΓ)) ⊆
-        Tagged.outcomes (trun δ U.termDer (codeEnv hΓ))) →
-      Refinement TEff.pure Γ₀ Qd Γ T.term U.term A := by
-  intro N
-  induction N with
-  | zero =>
-    intro T U hs
-    have := size_posK T
-    have := size_posK U
-    omega
-  | succ N ih =>
-    intro T U hs fT fU hT hU h
-    let ρ := codeEnv (Φ := Σ') hΓ
-    have sep := MixedProofs.codeEnv_separated (Φ := Σ') hΓ
-    have bnd := MixedProofs.codeEnv_bounded (Φ := Σ') hΓ
-    have split : ∀ e : Free Σ' false Γ (.base a₀),
-        (∀ b, (T.prune e b).size + (U.prune e b).size ≤ N) →
-        Refinement TEff.pure Γ₀ Qd Γ T.term U.term A := fun e hsz => by
-      have branch : ∀ b, Refinement TEff.pure Γ₀ Qd Γ (T.prune e b).term (U.prune e b).term A :=
-        fun b => ih _ _ (hsz b) (prune_reqFree e b T fT) (prune_reqFree e b U fU)
-          (prune_tleaves b e T hT) (prune_tleaves b e U hU) (fun δ => by
-          let c := e.eval ρ
-          let δ' : Code Σ' → Bool := fun x => if x = c then b else δ x
-          have hb : δ' (e.eval ρ) = b := ite_eq_left rfl
-          have aT := codeAvoid_of_avoid sep bnd e _ (prune_reqFree e b T fT) (prune_avoid b e T)
-          have aU := codeAvoid_of_avoid sep bnd e _ (prune_reqFree e b U fU) (prune_avoid b e U)
-          rw [← trun_update δ ρ c b _ (prune_tleaves b e T hT) aT,
-            ← trun_update δ ρ c b _ (prune_tleaves b e U hU) aU]
-          change Tagged.outcomes (trun δ' _ ρ) ⊆ Tagged.outcomes (trun δ' _ ρ)
-          rw [trun_prune δ' e b ρ hb T, trun_prune δ' e b ρ hb U]
-          exact h δ')
-      have hsT := split_equivK e T
-      have hsU := split_equivK e U
-      exact (Refinement.equiv hsT).trans ((Refinement.case (Refinement.refl (keyTest_typed e))
-        (PreProdProofs.refine_rename_at test_renameStable (branch true)
-          (BoundCtx.Renaming.succ Γ .unit))
-        (PreProdProofs.refine_rename_at test_renameStable (branch false)
-          (BoundCtx.Renaming.succ Γ .unit))).trans (Refinement.equiv hsU.symm))
-    cases T with
-    | req _ _ _ _ => exact fT.elim
-    | test e L R =>
-      exact split e (fun b => by
-        have := size_prune_root e b L R fT.1 fT.2
-        have := size_pruneK e b U fU
-        omega)
-    | leaf d =>
-      cases U with
-      | req _ _ _ _ => exact fU.elim
-      | test e L R =>
-        exact split e (fun b => by
-          have := size_prune_root e b L R fU.1 fU.2
-          have : ((KTree.leaf d : KT Γ A).prune e b).size = 1 := rfl
-          have : (KTree.leaf d : KT Γ A).size = 1 := rfl
-          omega)
-      | leaf d' =>
-        have hi := h (fun _ => false)
-        change Tagged.outcomes (trun _ d ρ) ⊆ Tagged.outcomes (trun _ d' ρ) at hi
-        rw [trun_eq_ocrun _ d hT, trun_eq_ocrun _ d' hU] at hi
-        exact refine_mono_test (refine_sep hΓ d d' ρ sep n bnd hi)
-
-theorem ktree_refine {n : Nat} {Γ : BoundCtx (Ty α) n} {A : Ty α} (hΓ : Atomic Γ) (T U : KT Γ A)
-    (fT : T.ReqFree) (fU : U.ReqFree) (hT : T.TLeaves) (hU : U.TLeaves)
-    (h : ∀ δ : Code Σ' → Bool, Tagged.outcomes (trun δ T.termDer (codeEnv hΓ)) ⊆
-      Tagged.outcomes (trun δ U.termDer (codeEnv hΓ))) :
-    Refinement TEff.pure Γ₀ Qd Γ T.term U.term A :=
-  kread hΓ _ T U le_rfl fT fU hT hU h
 
 end Silmaril.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreTestProofs
