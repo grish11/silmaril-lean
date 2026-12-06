@@ -1266,7 +1266,7 @@ def FieldWalkOk (vs : Vars) : ModuleField Loc → Prop
   | .typeAlias _ _ => True
   | .conditional .. => False
 
-/-- `StmtGuards` with guarded attributes: conditional fields, and fields meeting
+/-- A module profile allowing guarded attributes: conditional fields, and fields meeting
 `FieldWalkOk`. The domain of `Conditions.Thms.specialize_compose_attrs_ok`. -/
 inductive AttrGuards (vs : Vars) : List (Located (ModuleField Loc)) → Prop where
   | nil : AttrGuards vs []

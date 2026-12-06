@@ -427,8 +427,8 @@ guard (true), drops it (false), or keeps it with the residual guard at the guard
 location (undecided); the attribute's name, value and span are kept as they are
 (`specAttrs_guard`). The value is not walked.
 
-`AttrGuards` extends `StmtGuards` with such guards: each field other than a conditional
-meets `FieldWalkOk`, by `specField`'s equations: well-formed guards where the walk
+`AttrGuards` is a module profile allowing such guards: each field other than a
+conditional meets `FieldWalkOk`, by `specField`'s equations: well-formed guards where the walk
 evaluates one (statement guards in function bodies and global initializers, in statement
 positions; the guards of the attributes of functions, globals, tags, memories, tables,
 imports and module annotations). Data and element segments (offsets, initializers and
@@ -437,8 +437,8 @@ attribute values are outside the walk: both passes return them as they are, so t
 holds there with no premise, and says nothing about what they mean. The hypotheses on the
 bindings are those of `evalCond_compose`; a binding of the wrong kind under a
 short-circuit in an attribute guard is a counterexample (`Conditions.Defines.Tests`).
-`StmtGuards` is not shown to be included in `AttrGuards` here (that needs `OkStmts` of a
-body without conditions). Idempotence is not covered. -/
+How `AttrGuards` relates to `StmtGuards` and `FieldGuards` is not stated here. Idempotence
+is not covered. -/
 
 /-- One guarded attribute: kept without its guard, dropped, or kept with the residual
 guard, its name, value and span unchanged. -/
@@ -452,6 +452,18 @@ theorem specAttrs_guard (e : List (String × CondValue)) (a : Attribute) (g : Lo
         | .false_ => []
         | .residual c => [{ a with guard := some ⟨c, g.loc⟩ }]) ++ rest')) :=
   Proofs.Wasm.Wax.Full.Conditions.ComposeAttrs.specAttrs_guard e a g rest hg hr
+
+/-- **The attribute-list law**: under the bindings of `evalCond_compose`, with every guard
+of the list well-formed, both passes and the combined pass of `specAttrs` succeed, and the
+second pass of the first's result is the combined result. -/
+theorem specAttrs_compose {vs : Vars} {e₁ e₂ : List (String × CondValue)}
+    (hdis : ∀ x, lookupDefine e₁ x ≠ none → lookupDefine e₂ x = none)
+    (hk : ∀ x i v, vs.lookup x = some i → lookupDefine (e₁ ++ e₂) x = some v → kindOf v = i.kind)
+    {as : List Attribute} (h : GuardsWF vs as) :
+    ∃ as₁ as', specAttrs e₁ as = pure as₁ ∧ specAttrs e₂ as₁ = pure as' ∧
+      specAttrs (e₁ ++ e₂) as = pure as' := by
+  obtain ⟨r, h1, h2, r', h3⟩ := Proofs.Wasm.Wax.Full.Conditions.ComposeAttrs.attrs_compose hdis hk as h
+  exact ⟨r, r', h1, h2.trans h3, h3⟩
 
 /-- **Two specializations are one** with guarded attributes: every step succeeds, and the
 two-step result is the one-step result, at exact `Module Loc` equality. -/
