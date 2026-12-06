@@ -1218,4 +1218,12 @@ def recMsg (b : String) : String :=
   | .error (.unsupported "module" m) => m == "the combined output is invalid in a configuration (in a configuration of the conditionals: type mismatch) after each configuration type-checked on its own, owner-run selection is not implemented, so this is not decided (module lane)"
   | _ => false
 
+-- A named type in one arm and an inline signature in the other, under a string condition
+-- (no owner plan): the module's function table is unchanged (`FieldCtx.cfgOf` applies
+-- with owner scopes only), so this stays unsupported, as before.
+#guard match compileWat {} .wax ("type ti = fn() -> i32;\ntype tl = fn() -> i64;\n" ++
+    "#[if(t = \"a\")] { fn get: ti { 1; } const f = get; }\n#[else] { fn get() -> i64 { 2; } const f = get; }\n").toUTF8 with
+  | .error (.unsupported "module" m) => m == "the combined output is invalid in a configuration (in a configuration of the conditionals: type mismatch) after each configuration type-checked on its own, owner-run selection is not implemented, so this is not decided (module lane)"
+  | _ => false
+
 end Silmaril.Wasm.Wax.Full.Pipeline.Tests
