@@ -74,7 +74,7 @@ abbrev EvaluatesMany (program : Program) (available : List DeclarationId) :=
   EvaluatesManyWith program available (coreClosureRuns program available) AtomSafe
 
 namespace Dispatches
-export DispatchesWith (reject builtin returned failed)
+export DispatchesUsing (reject builtin returned failed)
 end Dispatches
 
 namespace Applies
