@@ -1062,6 +1062,34 @@ def ff (sp : Nat × Nat) (t : String) (k : Nat) : Lower.FieldForm :=
 #guard configurationFormError [ff (3, 5) "s1" 1, ff (3, 5) "s2" 1] == none
 #guard configurationFormError [ff (3, 5) "s" 0, ff (3, 5) "s" 1] == none
 #guard configurationFormError [ff (3, 5) "s1" 0, ff (4, 5) "s2" 1] == none
+-- The crossed case, starting with `(t₀, k₀)`: no form differs from the first in both, but
+-- `(s1, 1)` and `(s2, 0)` do from each other. Rejected, in either order of the two.
+#guard configurationFormError [ff (3, 5) "s1" 0, ff (3, 5) "s1" 1, ff (3, 5) "s2" 0] ==
+  some "3-5: The field `f` is at a different position in the struct types this value has under different conditional annotations, so this access has no single WebAssembly form."
+#guard configurationFormError [ff (3, 5) "s1" 0, ff (3, 5) "s2" 0, ff (3, 5) "s1" 1] ==
+  some "3-5: The field `f` is at a different position in the struct types this value has under different conditional annotations, so this access has no single WebAssembly form."
+-- Repeats that share a type or a position with every other form: accepted.
+#guard configurationFormError [ff (3, 5) "s1" 0, ff (3, 5) "s1" 0, ff (3, 5) "s2" 0, ff (3, 5) "s2" 0,
+  ff (3, 5) "s3" 0] == none
+#guard configurationFormError [ff (3, 5) "s1" 0, ff (3, 5) "s1" 1, ff (3, 5) "s1" 2, ff (3, 5) "s1" 0] == none
+-- The one-pass predicate agrees with the pairwise rule ("two forms differ in both") on
+-- every group of one to five forms over two types and two positions (1364 groups).
+def pairwiseConflict (fs : List Lower.FieldForm) : Bool :=
+  fs.any fun a => fs.any fun b => a.typeName != b.typeName && a.index != b.index
+def smallGroups : List (List Lower.FieldForm) :=
+  let atoms := [ff (3, 5) "s1" 0, ff (3, 5) "s1" 1, ff (3, 5) "s2" 0, ff (3, 5) "s2" 1]
+  (List.range 4).foldl (fun acc _ => acc ++ (acc.filter (·.length == acc.getLast!.length)).flatMap
+    fun g => atoms.map (g ++ [·])) (atoms.map ([·]))
+#guard smallGroups.length == 4 + 16 + 64 + 256 + 1024
+#guard smallGroups.all fun
+  | f :: rest => configurationFormError.formsConflict f rest == pairwiseConflict (f :: rest)
+  | [] => true
+-- Source order, not the order the forms arrive in: the later span's conflict, listed
+-- first, is not the one reported; spans with equal starts are ordered by their end.
+#guard configurationFormError [ff (20, 25) "s1" 0, ff (20, 25) "s2" 1, ff (7, 9) "s1" 0, ff (7, 9) "s2" 1] ==
+  some "7-9: The field `f` is at a different position in the struct types this value has under different conditional annotations, so this access has no single WebAssembly form."
+#guard configurationFormError [ff (7, 12) "s1" 0, ff (7, 12) "s2" 1, ff (7, 9) "s1" 0, ff (7, 9) "s2" 1] ==
+  some "7-9: The field `f` is at a different position in the struct types this value has under different conditional annotations, so this access has no single WebAssembly form."
 
 def formVerdict (src : String) : Option String :=
   match compileWat {} .wax src.toUTF8 with

@@ -630,7 +630,10 @@ The full compiler does the same for module-level and statement-level conditional
     when two of its forms name different types with the field at different positions.
     The same position in different types is accepted, and so is the same type name at
     different positions (a type redefined per configuration). An access inside a
-    conditional branch is compared across the configurations that select it.
+    conditional branch is compared across the configurations that select it. Each
+    distinct specialization contributes its forms once; they are sorted by span once
+    and grouped, and each group is decided in one pass (`formsConflict`, checked
+    against the pairwise rule on every small group in `Pipeline.Tests`).
   - **Diagnostic and precedence.** The first rejected access in source order is reported,
     with upstream's text and the access's span ("The field `f` is at a different
     position in the struct types this value has under different conditional
