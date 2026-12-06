@@ -1,0 +1,53 @@
+module
+
+public import Silmaril.Languages.Starlark.Functions.Builtins.Zip.Operational.Defs
+import Silmaril.Proofs.Languages.Starlark.Functions.Builtins.Zip
+
+public section
+
+namespace Silmaril.Languages.Starlark.Functions.Builtins
+
+open Lists Lists.Iteration
+
+theorem acquiresZip_iff (position : Nat) (values : List Value) (state : State) (out : Outcome (List Cursor)) :
+    AcquiresZip position values state out ↔ zipAcquire position values state = out :=
+  Silmaril.Proofs.Languages.Starlark.Functions.Builtins.Zip.acquires_iff position values state out
+
+/-- The acquisition phase changes only the iterator stack. -/
+theorem acquiresZip_readonly {position : Nat} {values : List Value} {state : State} {out : Outcome (List Cursor)}
+    (ran : AcquiresZip position values state out) : { finishState out with iterators := state.iterators } = state :=
+  Silmaril.Proofs.Languages.Starlark.Functions.Builtins.Zip.acquires_readonly ran
+
+theorem zipsRows_iff (cursors : List Cursor) (state : State) (out : Outcome Value) :
+    ZipsRows cursors state out ↔ zipRows cursors state = out :=
+  Silmaril.Proofs.Languages.Starlark.Functions.Builtins.Zip.rows_iff cursors state out
+
+/-- Phase order, row materialization and cleanup agree on exact outcomes. -/
+theorem zips_iff (state : State) (values : List Value) (out : Outcome Value) :
+    Zips state values out ↔ zipAt values state = out :=
+  Silmaril.Proofs.Languages.Starlark.Functions.Builtins.Zip.zip_iff state values out
+
+/-- An error, including a row cutoff, returns the state reached by argument evaluation. -/
+theorem zips_error_preserves {state final : State} {values : List Value} {error : Error}
+    (ran : Zips state values (.error error final)) : final = state :=
+  Silmaril.Proofs.Languages.Starlark.Functions.Builtins.Zip.errors_preserve ran
+
+/-- Retirement preserves all outer guards, including aliases and duplicate guards. -/
+theorem zip_iterators (state : State) (values : List Value) :
+    (finishState (zipAt values state)).iterators = state.iterators :=
+  Silmaril.Proofs.Languages.Starlark.Functions.Builtins.Zip.restores state values
+
+/-- A fresh list follows the consecutive tuple cells. The tuple fields are
+exactly the cursor yields, including the identities of referenced objects. -/
+theorem zipsRows_layout {cursors : List Cursor} {state final : State} {value : Value}
+    (ran : ZipsRows cursors state (.ok value final)) :
+    let rows := synchronizedRows (commonRemaining cursors) cursors
+    let address := state.heap.size + commonRemaining cursors
+    value = .list address ∧
+      final.heap.size = address + 1 ∧
+      (∀ i, i < state.heap.size → final.heap[i]? = state.heap[i]?) ∧
+      final.heap[address]? = some ⟨.list (tupleRowRefs state.heap.size rows), false⟩ ∧
+      tupleRowFields final.heap state.heap.size rows :=
+  Silmaril.Proofs.Languages.Starlark.Functions.Builtins.Zip.rows_layout ran
+
+end Silmaril.Languages.Starlark.Functions.Builtins

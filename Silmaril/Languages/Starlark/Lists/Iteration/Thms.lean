@@ -9,6 +9,12 @@ public section
 
 namespace Silmaril.Languages.Starlark.Lists.Iteration
 
+/-- Iterator acquisition reads the reached heap but enters no guard.
+Even an acquisition fault leaves the entire state unchanged. -/
+theorem acquireIterator_finishState (source : Value) (state : State) :
+    finishState (acquireIterator source state) = state :=
+  Proofs.Languages.Starlark.Lists.Iteration.acquireIterator_finishState source state
+
 theorem projectCell_finishState {α : Type} (address : Address) (project : Contents → Option α)
     (state : State) : finishState (projectCell address project state) = state :=
   Proofs.Languages.Starlark.Lists.Iteration.projectCell_finishState address project state

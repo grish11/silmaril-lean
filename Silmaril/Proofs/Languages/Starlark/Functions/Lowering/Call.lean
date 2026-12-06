@@ -395,6 +395,33 @@ private theorem enumerateAction (source : Value) (start : Option Value) : FrameA
       · exact actionThrow _
   next => exact actionThrow _
 
+private theorem zipAcquireAction (position : Nat) (values : List Value) :
+    FrameAction (Builtins.zipAcquire position values) := by
+  induction values generalizing position with
+  | nil => exact actionPure _
+  | cons value rest ih =>
+    rw [Builtins.zipAcquire]
+    split
+    · apply actionBind (acquireAction value)
+      rintro ⟨guard, cursor⟩
+      refine actionBind (act := fun state => Builtins.zipAcquire (position + 1) rest
+        (Iteration.enterIterator state guard)) ?_ (fun cursors => actionPure (cursor :: cursors))
+      cases guard
+      · exact ih _
+      · exact ⟨fun state bindings => (ih _).1 _ bindings, fun state => (ih _).2 _⟩
+    · exact actionThrow _
+
+private theorem zipAction (values : List Value) : FrameAction (Builtins.zipAt values) := by
+  unfold Builtins.zipAt
+  apply scopedCursorAction (guard := none)
+  apply actionBind (zipAcquireAction 1 values)
+  intro cursors
+  unfold Builtins.zipRows
+  dsimp only
+  split
+  · exact actionBind (tupleRowsAction _) actionAllocate
+  · exact actionThrow _
+
 private theorem builtinAction (id : Builtin) (actual : Actual) :
     FrameAction (Builtins.invoke id actual) := by
   have truthAction (value : Value) : FrameAction (Iteration.truth value) := by
@@ -424,6 +451,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
       | bool => exact actionPure _
       | list => exact actionAllocate _
       | tuple => exact actionAllocateTuple _
+      | zip => exact zipAction []
       | set => exact setAllocateAction none
       | setClear => exact setClearAction _
       | setPop => exact setPopAction _
@@ -446,6 +474,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
       cases rest with
       | cons second tail =>
         cases id with
+        | zip => exact zipAction (value :: second :: tail)
         | enumerate =>
           cases tail with
           | nil => exact enumerateAction value (some second)
@@ -496,6 +525,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
           | _ => exact actionThrow _
         | any | all => exact quantifyAction _ _ _
         | enumerate => exact enumerateAction value none
+        | zip => exact zipAction [value]
         | setAdd | setDiscard | setRemove => exact setEditAction _ _
         | setUnion => exact setUnionAction _ (some _)
         | setUpdate => exact setUpdateAction _ (some _)

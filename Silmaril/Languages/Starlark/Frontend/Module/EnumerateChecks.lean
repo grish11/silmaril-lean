@@ -68,7 +68,7 @@ def mark(x): events.append(x); return x
 rows = enumerate(range(mark(1025)))
 out = len(rows)
 "#, "wider", some "1025", some "[1025]", "", none⟩,
-  ⟨"corpus_zip", "out = zip([1, 2, 3])\n", "wider", some "[(1,), (2,), (3,)]", none, "", none⟩,
+  ⟨"corpus_zip", "out = zip([1, 2, 3])\n", "shared", some "[(1,), (2,), (3,)]", none, "", none⟩,
   ⟨"corpus_sorted", "out = sorted([42, 123, 3])\n", "wider", some "[3, 42, 123]", none, "", none⟩,
   ⟨"invalid_arguments", "out = enumerate(start=0, [1])\n", "invalid", none, none,
     "positional argument may not follow named", some (.callOrder .positionalAfterNamed)⟩]
@@ -82,9 +82,9 @@ private def check (fixture : InlineDefinitionChecks.Fixture) : Bool := Id.run do
   if let some expected := fixture.rejected then
     let .error (.frontend diagnostic) := runUtf8 fixture.source.toUTF8 | return false
     return diagnostic.kind == expected
-  if fixture.name == "corpus_zip" || fixture.name == "corpus_sorted" then
-    let .error (.validation (.expression (.lexical (.undefinedName name)))) := runUtf8 fixture.source.toUTF8 | return false
-    return fixture.name == "corpus_" ++ name
+  if fixture.name == "corpus_sorted" then
+    let .error (.validation (.expression (.lexical (.undefinedName "sorted")))) := runUtf8 fixture.source.toUTF8 | return false
+    return true
   let .ok parsed := parseUtf8 fixture.source.toUTF8 | return false
   let .ok resolved := Resolve.resolve parsed.toCommands | return false
   let scratch := Comprehensions.expressionSlot
@@ -117,7 +117,7 @@ private def check (fixture : InlineDefinitionChecks.Fixture) : Bool := Id.run do
 #guard fixtures.all check
 
 #guard Builtin.resolve "enumerate" == some .enumerate &&
-  (Builtin.resolve "zip").isNone && (Builtin.resolve "sorted").isNone && (Builtin.resolve "set").isNone
+  (Builtin.resolve "sorted").isNone && (Builtin.resolve "set").isNone
 
 -- Observe the builtin exit before a call/module boundary can hide a guard
 -- leak. The original stack includes duplicate, already-active guards.

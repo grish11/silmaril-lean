@@ -14,6 +14,10 @@ theorem allocatesTupleRows_iff (state final : State) (rows : List (List Lists.Va
     AllocatesTupleRows state rows refs final ↔ allocateTupleRows rows state = .ok refs final :=
   Silmaril.Proofs.Languages.Starlark.Functions.Builtins.IterableRows.tupleRows_iff state final rows refs
 
+theorem allocatesTupleRows_total (rows : List (List Lists.Value)) (state : State) :
+    ∃ refs final, AllocatesTupleRows state rows refs final :=
+  Silmaril.Proofs.Languages.Starlark.Functions.Builtins.IterableRows.tupleRows_complete rows state
+
 /-- Cursor iteration and materialization agree exactly with the denotation. -/
 theorem enumeratesCursor_iff (index : Int64) (cursor : Cursor) (state : State) (out : Outcome Lists.Value) :
     EnumeratesCursor index cursor state out ↔ enumerateCursor index cursor state = out :=
@@ -33,6 +37,18 @@ theorem allocatesTupleRows_layout {state final : State} {rows : List (List Lists
       (∀ i, i < state.heap.size → final.heap[i]? = state.heap[i]?) ∧
       tupleRowFields final.heap state.heap.size rows :=
   Silmaril.Proofs.Languages.Starlark.Functions.Builtins.IterableRows.tupleRows_layout ran
+
+/-- Allocate a fresh mutable list after already allocated consecutive tuple rows. -/
+theorem materializedTupleRows_layout {state next : State} {rows : List (List Lists.Value)} {refs : List Lists.Value}
+    (ran : AllocatesTupleRows state rows refs next) :
+    let address := state.heap.size + rows.length
+    let final := finishState (allocate refs next)
+    allocate refs next = .ok (.list address) final ∧
+      final.heap.size = address + 1 ∧
+      (∀ i, i < state.heap.size → final.heap[i]? = state.heap[i]?) ∧
+      final.heap[address]? = some ⟨.list (tupleRowRefs state.heap.size rows), false⟩ ∧
+      tupleRowFields final.heap state.heap.size rows :=
+  Silmaril.Proofs.Languages.Starlark.Functions.Builtins.IterableRows.materialize_layout ran
 
 /-- One fresh list follows the ordered fresh pairs. Input cells and the
 identity of each cursor item are preserved. -/
