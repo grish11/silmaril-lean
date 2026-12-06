@@ -562,6 +562,7 @@ def executorEntry (block : Link.Block) (body : Core.Closure.Executor.Body block.
       cellvars := block.entry.definition.cellvars
       codeNames := block.entry.definition.codeNames
       varnames := block.entry.definition.varnames
+      fixedNames := block.entry.definition.fixedNames
       collectPositionals := block.entry.definition.collectPositionals
       savedPositionals := block.entry.definition.savedPositionals,
       exactNullary := block.entry.definition.exactNullary }⟩

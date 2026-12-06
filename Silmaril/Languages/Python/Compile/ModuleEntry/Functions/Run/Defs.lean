@@ -92,14 +92,14 @@ def SelectedTupleEquality.Site.check? (destination : Core.Module.Functions.Desti
     let actuals ← operands.mapM fun | .literal (.int n) => some n | _ => none
     let expected ← items.mapM fun | .literal (.int n) => some n | _ => none
     if actuals.length ≤ 3 ∧ 0 < expected.length ∧ expected.length ≤ 3 then
-      some ⟨outer, inner, actuals, expected, none⟩
+      some ⟨outer, inner, actuals, expected, none, none⟩
     else none
   | [.call inner operands, .updateSequence ⟨.tuple, items⟩] => do
     let .discard := destination | none
     let actuals ← operands.mapM fun | .literal (.int n) => some n | _ => none
     let expected ← items.mapM nestedExpectedItem?
     if decide (actuals.length ≤ 4) && Core.Closure.TupleEquality.nestedLiteralProfile expected then
-      some ⟨outer, inner, actuals, [], some expected⟩
+      some ⟨outer, inner, actuals, [], some expected, none⟩
     else none
   | _ => none
 
@@ -195,6 +195,7 @@ inductive Instruction (scope : Scope) where
   | assertListConstruction (test : ListConstructionTest scope)
   | assertTupleChain (test : TupleChainTest scope)
   | textSliceGuard (test : TextSlice.Guard)
+  | keywordTuple (site : SelectedTupleEquality.Site)
   | assertVarNames (receiver : String) (needle : List UInt32)
   | assertCodeMetadata (field : CodeMetadata) (receiver : String) (needle : List UInt32)
   | publish (name : String) (function : TopFunction)
@@ -539,6 +540,12 @@ def lowerInstructions {scope : Scope} (tree : Source.ScopeTree) (next : Nat) (ac
   | .textSliceGuard test :: rest => do
     let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.textSliceGuard test :: instructions, blocks)
+  | .keywordTuple code _ _ :: rest => do
+    let (instructions, blocks) ← lowerInstructions tree next rest manifest
+    let site : SelectedTupleEquality.Site := {
+      outer := "___assertEqual", inner := code.inner, actuals := [], expected := code.expected,
+      keywordActuals := some code.actuals }
+    return (.keywordTuple site :: instructions, blocks)
   | .assertVarNames receiver _ needle :: rest => do
     let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.assertVarNames receiver needle :: instructions, blocks)
@@ -594,14 +601,14 @@ def lowerInstructions {scope : Scope} (tree : Source.ScopeTree) (next : Nat) (ac
     let some arguments := operands.mapM callArgument? | throw .callOperand
     let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.attributeCall (destination target) (lowerAttribute read) arguments :: instructions, blocks)
-  | .define name _ child parameters code keywordDefault collectPositionals savedPositionals :: rest => do
+  | .define name _ child parameters code keywordDefault collectPositionals savedPositionals fixedNames :: rest => do
     let layout := frameLayout child.scope
     if captures : layout.captures = 0 then
       let nested := Compile.Closure.Link.linkBody (next + 1) tree (initializeKeywordDefault code keywordDefault)
       let (instructions, blocks) ← lowerInstructions tree (next + 1 + nested.children.length) rest manifest
       let exactNullary := parameters.slots.isEmpty && keywordDefault.isNone && !collectPositionals && savedPositionals.isNone
       let definition : Core.Closure.Dispatch.Definition Compile.Closure.Link.Code layout := {
-        parameters, body := nested.code, collectPositionals, savedPositionals, exactNullary }
+        parameters, body := nested.code, collectPositionals, savedPositionals, fixedNames, exactNullary }
       let root : Compile.Closure.Link.Block := ⟨child.scope.context.path, ⟨layout, definition⟩⟩
       let profiled := match keywordDefault with
         | none => ((root.withFreeVars tree).withCellVars tree).withCodeNames tree
@@ -1013,6 +1020,8 @@ def AdjacentTupleSite.check? {scope : Scope} (publishedName : String)
     else none
   match instruction with
   | .nestedCall destination outer arguments => checked destination outer arguments .direct false
+  | .keywordTuple site =>
+    if site.inner = publishedName then some ⟨site, .discard, [], .direct, false⟩ else none
   | .tryCalls plan =>
     match plan.body with
     | .nested destination outer arguments :: steps =>
@@ -1024,7 +1033,8 @@ def AdjacentTupleSite.check? {scope : Scope} (publishedName : String)
 another direct comparison, not into a newly entered protected body. -/
 def AdjacentTupleSite.nextDirect? {scope : Scope} (name : String) :
     List (Instruction scope) → Option (AdjacentTupleSite scope × List (Instruction scope))
-  | (next@(.nestedCall ..)) :: tail => (AdjacentTupleSite.check? name next).map (·, tail)
+  | (next@(.nestedCall ..)) :: tail | (next@(.keywordTuple ..)) :: tail =>
+    (AdjacentTupleSite.check? name next).map (·, tail)
   | _ => none
 
 /-- Only a discarded flat call with names for the exception type and the
@@ -1591,12 +1601,17 @@ def activatePublication {scope : Scope} (table : CodeTable) (finite : Option Cor
   else
     match SelectedTupleEquality.select (SelectedTupleEquality.ordinaryLookup session) table [closure] candidate.site with
     | .ok selected => .selectedTupleCall (.start session selected finite) candidate.target rest
-    | .error _ =>
-      -- Use exactly the original fallback with the same reached session.
-      let call := prepareNestedCall session candidate.destination candidate.site.outer candidate.arguments
-      match candidate.target with
-      | .direct => .calling call rest
-      | .protectedBody steps phase => .trying (.calling call steps phase false) rest
+    | .error stop =>
+      if candidate.site.keywordActuals.isSome then
+        let (reached, completion) := SelectedTupleEquality.projectCompletion session
+          (SelectedTupleEquality.SelectionFailure session.heap stop)
+        .finished reached (completion.getD .scalarProfile)
+      else
+        -- Use exactly the original fallback with the same reached session.
+        let call := prepareNestedCall session candidate.destination candidate.site.outer candidate.arguments
+        match candidate.target with
+        | .direct => .calling call rest
+        | .protectedBody steps phase => .trying (.calling call steps phase false) rest
 
 def activateCallback {scope : Scope} (table : CodeTable)
     (rows : Option Core.Closure.Finite.Executor.CodeRows) (session : Session) (closure : Core.Closure.Function) (site : SelectedCallback.Site)
@@ -1706,6 +1721,11 @@ def advance {scope : Scope} (table : CodeTable) : State scope → List Event × 
     | .textSliceGuard test => ([], match checkTextSliceGuard session test with
       | .ok () => .ready session rest
       | .error error => .finished session error)
+    | .keywordTuple site =>
+      let stop := site.unselectedKeyword (SelectedTupleEquality.ordinaryLookup session)
+      let (reached, completion) := SelectedTupleEquality.projectCompletion session
+        (SelectedTupleEquality.SelectionFailure session.heap stop)
+      ([], .finished reached (completion.getD .scalarProfile))
     | .assertVarNames receiver needle => ([], match checkVarNames table session receiver needle with
       | .ok () => .ready session rest
       | .error completion => .finished session completion)

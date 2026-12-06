@@ -29,13 +29,13 @@ theorem lower_savedPositionals_head {scope : Source.Scope} (tree child : Source.
     (code : Compile.Closure.Body.Code (Compile.Closure.frameLayout child.scope))
     (rest : List (Action scope)) (manifest : Option LocalModules.Manifest)
     (captures : (Compile.Closure.frameLayout child.scope).captures = 0)
-    (instructions : List (Instruction scope)) (blocks : List Compile.Closure.Link.Block)
+    (fixedNames : Option (List String)) (instructions : List (Instruction scope)) (blocks : List Compile.Closure.Link.Block)
     (tail : lowerInstructions tree (next + 1 + (Compile.Closure.Link.linkBody (next + 1) tree code).children.length)
       rest manifest = .ok (instructions, blocks)) :
     let nested := Compile.Closure.Link.linkBody (next + 1) tree code
     let root : Compile.Closure.Link.Block := ⟨child.scope.context.path, ⟨_, {
-      parameters, body := nested.code, savedPositionals := some saved }⟩⟩
-    lowerInstructions tree next (.define name reference child parameters code none false (some saved) :: rest) manifest =
+      parameters, body := nested.code, savedPositionals := some saved, fixedNames }⟩⟩
+    lowerInstructions tree next (.define name reference child parameters code none false (some saved) fixedNames :: rest) manifest =
       .ok (.publish name ⟨⟨next, Compile.Closure.frameLayout child.scope⟩, captures⟩ :: instructions,
         ((root.withFreeVars tree).withCellVars tree).withCodeNames tree :: (nested.children ++ blocks)) := by
   simp [lowerInstructions, captures, initializeKeywordDefault, tail, pure]

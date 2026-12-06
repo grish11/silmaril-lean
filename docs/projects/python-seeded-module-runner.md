@@ -536,6 +536,22 @@ the existing callback transport: the real binder raises
 helper catches it. The default environment still fails at the first
 missing `___assertEqual`.
 
+For an adjacent `___assertEqual(f(...), (...))`, a named saved-default
+publication can also take closed integer keyword inputs. The compiler
+checks the positional-or-keyword declaration against the actual formal
+slots; `co_varnames` introspection is not used for binding. After the live
+helper and callee checks, the pure binder supplies one argument per slot,
+using the saved suffix only for omitted slots. Up to three source operands
+can include closed integer list/tuple `*` displays and text-keyed integer
+`**` displays; at most three integer actuals result. Their intermediate
+displays are not placed in the model heap. Duplicate mapping display keys,
+live spreads and computed inputs are outside the source profile. Duplicate
+assignments, unknown keywords, missing slots, and positional-only
+signatures do not enter the callee or fabricate Python errors or receipts.
+The Ordinary/Finite invocation and Seeded receipt boundary are the same as
+for adjacent tuple comparisons. This does not widen the captured-builtins
+profile or supply missing helpers.
+
 For a named call used as another call's actual, the source checker may
 expand one final `*` applied to a closed tuple of exact integer literals.
 The preceding actuals must also be exact positional integer literals, and
