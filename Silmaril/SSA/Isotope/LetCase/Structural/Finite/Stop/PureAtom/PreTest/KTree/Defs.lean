@@ -96,12 +96,6 @@ def TLeaves : {n : Nat} → {Γ : BoundCtx (Ty α) n} → {A : Ty α} → KT Γ 
   | _, _, _, .test _ L R => L.TLeaves ∧ R.TLeaves
   | _, _, _, .req _ _ _ next => ∀ s, (next s).TLeaves
 
-/-- No request node (the trees of the request-free readback). -/
-def ReqFree : {n : Nat} → {Γ : BoundCtx (Ty α) n} → {A : Ty α} → KT Γ A → Prop
-  | _, _, _, .leaf _ => True
-  | _, _, _, .test _ L R => L.ReqFree ∧ R.ReqFree
-  | _, _, _, .req _ _ _ _ => False
-
 /-- No test is keyed by `e` (renamed into every reply continuation). -/
 def Avoid : {n : Nat} → {Γ : BoundCtx (Ty α) n} → {A : Ty α} →
     Free Σ' false Γ (.base a₀) → KT Γ A → Prop

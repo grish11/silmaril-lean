@@ -17,7 +17,11 @@ and `s : () → ()` (key `false`), one input `a`. After `r`'s pair reply
   the key `g(a)` is tested before the request and **again after the nested
   reply**, around a test of the **distinct** key `g(y)` on a reply atom;
 - `tOne l m` drops the repeated test;
-- `tSwap l m` tests `g(a)` instead of `g(y)` after the reply.
+- `tSwap l m` tests `g(a)` instead of `g(y)` after the reply;
+- `tTop l m = case test(g(a)) of _ => Q | _ => Q` with `Q = let x = r_l(a) in case x of
+  inl (y, z) => S | inr _ => a`, against the **opaque** test-free leaf
+  `leafQ l m = let c = a in Q[c/a]`, which makes the same requests behind a pure
+  alias.
 -/
 
 @[expose] public section
@@ -69,5 +73,21 @@ abbrev tDup (l m : Lv) : KT Δa :=
   .test ga (reqR l (.test ga' (.test gy (sZ m) retY) retY)) retA
 abbrev tOne (l m : Lv) : KT Δa := .test ga (reqR l (.test gy (sZ m) retY)) retA
 abbrev tSwap (l m : Lv) : KT Δa := .test ga (reqR l (.test ga' (sZ m) retY)) retA
+
+/-- The request with a test-free pair continuation. -/
+abbrev reqQ (l m : Lv) : KT Δa := reqR l (sZ m)
+
+abbrev tTop (l m : Lv) : KT Δa := .test ga (reqQ l m) (reqQ l m)
+
+/-- Read `a` through the alias `c`. -/
+abbrev toAliasA : BoundCtx.Renaming Δa (Δa.snoc N) := ⟨fun _ => 0, fun i => by fin_cases i; rfl⟩
+
+/-- `let c = a in t[c/a]`. -/
+abbrev aliasA {t : Tm Empty Sig 1} (d : Derivation Sig Γ₀ Δa t N) :
+    Derivation Sig Γ₀ Δa (.let₁ (.bv 0) (t.rename toAliasA.toFun)) N :=
+  .let₁ (.bv (ι := 0)) (d.rename toAliasA)
+
+/-- The opaque leaf making `reqQ`'s requests behind the alias. -/
+abbrev leafQ (l m : Lv) : KT Δa := .leaf (aliasA (reqQ l m).termDer)
 
 end Silmaril.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreTestKTreeReqExample

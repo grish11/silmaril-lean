@@ -131,8 +131,7 @@ theorem keyed_iff_proof (l l' : Lv) : Ref (keyed ga l).term (keyed ga l').term N
     exact (PreTestProofs.tag_same (G := Unit) (gsrc := fun _ => N) (gtrg := fun _ => PreProd.PTy.atom ())
       (K := Bool) (P := fun _ => Lv) (src := fun _ => N) (trg := fun _ => N) (a₀ := ()) ht).1
   · intro hl
-    refine (ktree_iff Δab_atomic (keyed ga l) (keyed ga l') ⟨trivial, trivial⟩ ⟨trivial, trivial⟩
-      (keyed_tl ga l) (keyed_tl ga l')).mpr
+    refine (ktree_iff Δab_atomic (keyed ga l) (keyed ga l') (keyed_tl ga l) (keyed_tl ga l')).mpr
       (fun δ => ?_)
     rw [KTree.trun_test, KTree.trun_test]
     split_ifs
