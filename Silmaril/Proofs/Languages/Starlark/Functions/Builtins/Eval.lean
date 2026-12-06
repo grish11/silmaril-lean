@@ -115,7 +115,7 @@ private theorem reads_items (id : Builtin) (state : State) (value : Value) :
     · have ran : Items id state (.stringCodepoints ordinal bytes) _ :=
         .codepoints isLen ((runeCollects_iff ..).mpr rfl)
       exact items_eq_of_reads ran ▸ ran
-  | scalar | string | rawString | builtin | function | set => exact .invalid (by simp [IsCollection]) rfl
+  | scalar | string | rawString | bytes | builtin | function | set => exact .invalid (by simp [IsCollection]) rfl
 
 theorem truthCursor_eq_of_scans {stop : Bool} {cursor : Cursor} {state : State} {out : Outcome Value}
     (scan : TruthScans stop cursor state out) : truthCursor stop cursor state = out := by

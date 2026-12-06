@@ -2,7 +2,8 @@ module
 
 public import Silmaril.Languages.Starlark.Frontend.Module.Defs
 public import Silmaril.Languages.Starlark.Frontend.Lexer.Quoted.Bytes.Thms
-public import Silmaril.Languages.Starlark.Lists.Operational.Defs
+public import Silmaril.Languages.Starlark.Lists.Thms
+public import Silmaril.Languages.Starlark.Functions.Builtins.Thms
 
 public section
 
@@ -32,5 +33,22 @@ theorem resolvedBytes_exact (context : Resolve.Context) (payload : Array UInt8)
     Lists.Eval state (.bytes payload) (.ok (.bytes payload) state) := by
   refine ⟨?_, .bytes⟩
   simp only [Resolve.resolveExpr]; rfl
+
+/-- Type and length succeed without changing any component of the reached state. -/
+theorem bytesObservations_exact (payload : Array UInt8) (state : Lists.State) :
+    Functions.Builtins.invoke .type ⟨[.bytes payload], []⟩ state = .ok (.string "bytes") state ∧
+    Functions.Builtins.invoke .len ⟨[.bytes payload], []⟩ state =
+      .ok (.scalar (.int (Int.ofNat payload.size))) state :=
+  ⟨(Functions.Builtins.invokes_iff_invoke ..).mp .type,
+    (Functions.Builtins.invokes_iff_invoke ..).mp .lenBytes⟩
+
+/-- Direct comparisons return the reached binary rule's Boolean without state effects. -/
+theorem bytesComparison_exact {left right : Lists.Value} {flag : Bool}
+    (equal : Lists.Comparison.BinaryEquals left right flag) (state : Lists.State) :
+    Lists.Comparison.apply .eq left right state = .ok (.scalar (.bool flag)) state ∧
+    Lists.Comparison.apply .ne left right state = .ok (.scalar (.bool (!flag))) state := by
+  have result := (Lists.Comparison.equalOperands_iff state.heap left right _).mp (.binary equal)
+  exact ⟨by simp [Lists.Comparison.apply, Lists.Comparison.evaluate, result]; rfl,
+    by simp [Lists.Comparison.apply, Lists.Comparison.evaluate, result]; rfl⟩
 
 end Silmaril.Languages.Starlark.Frontend.Module
