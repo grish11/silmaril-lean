@@ -27,7 +27,7 @@ def mark(x): events.append(x); return x
 f = lambda use, rows: [[(lambda saved=mark(y): saved) for y in row if y > 0] for row in rows] if use else []
 out = (f(False, [[1]]), f(True, []), f(True, [[], [-1], []]))
 "#, "shared", some "([], [], [[], [], []])", some "[]", "", none⟩,
-  ⟨"default_fault", r#"events = []
+  ⟨"yield_default_fault", r#"events = []
 def save(v):
     events.append(v)
     return [v][0 if v < 3 else 1]
@@ -85,7 +85,7 @@ private def check (fixture : InlineDefinitionChecks.Fixture) : Bool := Id.run do
     | .error error state => (state, some error)
   let reached := { state with slots := (enter resolved.source caller).slots }
   let matched := match fixture.name, err with
-    | "default_fault", some (.runtime (.indexRange 1 1)) => true
+    | "yield_default_fault", some (.runtime (.indexRange 1 1)) => true
     | "reenter", some (.runtime (.recursiveCall id)) =>
       (do let .function a ← (reached.bindingValue (globalSlot "f")).toOption | none
           let ⟨.function cl, _⟩ ← state.heap[a]? | none
@@ -103,7 +103,7 @@ private def check (fixture : InlineDefinitionChecks.Fixture) : Bool := Id.run do
 -- with its two closure cells and saved defaults. The rejected item replaced
 -- the captured cell before its own default faulted; it did not create a closure.
 #guard (Id.run do
-  let some fixture := fixtures.find? (·.name == "default_fault") | return false
+  let some fixture := fixtures.find? (·.name == "yield_default_fault") | return false
   let .ok parsed := parseUtf8 fixture.source.toUTF8 | return false
   let .ok resolved := Resolve.resolve parsed.toCommands | return false
   let program := resolved.program
