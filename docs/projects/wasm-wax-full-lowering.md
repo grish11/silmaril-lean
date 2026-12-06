@@ -1219,6 +1219,44 @@ precedence unchanged.
   statement-level ones, in source order). The labels are therefore not trusted from the
   lowering's output alone; a provenance with a side owner other than the plan's fails
   (`Pipeline.Tests`, field-level and statement-level).
+- **Shape anchored to the plan.** The vector fixes the owners in order but not the
+  shape. These provenances all keep the same vector:
+  - a parent with one child, and the same two conditionals recorded as siblings;
+  - a then-nested conditional, and the same one recorded as the parent's absent else;
+  - a function's statement conditional, and the same one recorded as a field-level
+    conditional.
+
+  The owner trees (`Provenance.ownerTree`, `planTree` over the same source items) keep
+  what the vector drops: field-level and statement-level conditionals, each body's
+  statement conditionals as a group, nesting, and an absent else apart from an empty
+  one. They must be equal too, also before any reference is consulted. `Pipeline.Tests`
+  pins each of the three tamperings above, with its vector unchanged, failing on shape.
+
+  **Scope.** A global initializer's conditionals appear in the plan's items (a `.body 0`
+  group) but have no provenance piece. They never reach the check: owner-mode lowering
+  refuses them ("a conditional in a global initializer under owner scopes") before a
+  provenance is formed. The compiler rejects such a module through the
+  per-configuration lowering. Of the fixtures, `global_init_block` parses, and both
+  compilers reject it with "Only constant expressions are allowed here";
+  `global_init_bare` and `global_init_branch` do not parse. Were parity reached with a
+  provenance lacking the initializer, the owner vector would differ first.
+  `Pipeline.Tests` pins this path.
+
+  **What this does not prove.** The trees name positions, not source conditionals: two
+  sibling conditionals of the same shape and owners give the same tree in either order.
+  Their labels agree either way. Which source conditional sits at each position is not
+  checked by the trees, and nothing here proves it:
+  - a `Piece` carries no source span;
+  - `reorderGuardedNeeded` only detects upstream's import reordering (`reorderGuarded`),
+    not any other change of order or identity;
+  - a function's statement nodes are rebuilt from the plan's source items
+    (`Lower.stmtNodes`). For statement conditionals the comparison is therefore source
+    against source (their grouping per function), not evidence that the lowered
+    output's statement conditionals are in source order.
+
+  What the lowered text holds at each position is compared, as a policy over rendered
+  text, by `checkOwnerParity`'s navigation against the run references. `Pipeline.Tests`
+  pins the equal trees of two equal-shape siblings.
 - **Hardened checks** (`checkOwnerParity`).
   - Every side present in the combined output is checked against its owner's reference
     even when it is empty: the owner must have lowered that side itself, with the same
@@ -1226,9 +1264,11 @@ precedence unchanged.
     (`descend`).
   - Statement navigation requires the reference to have selected every ancestor on the
     path.
-  - Sibling alignment: before navigating to a statement side, the owner's reference must
+  - Sibling count: before navigating to a statement side, the owner's reference must
     have the same number of statement conditionals as the combined output at that
-    side's parent level, so the ordinal names the same node.
+    side's parent level. This rejects count mismatches (an extra or a missing sibling).
+    It does not establish that an ordinal names the same node: an equal-count
+    reordering passes it.
   - `Pipeline.Provenance.Tests` pins empty, foreign and ancestor cases.
   - `Pipeline.Tests` pins the plan-derived labels at the integration boundary: the
     provenance of `primary_then`, of each of its run references, and of `siblings`.

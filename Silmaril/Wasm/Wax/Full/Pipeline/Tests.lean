@@ -942,6 +942,61 @@ def thenOnlySrc : String :=
   | some (.error why) => why == "the provenance does not account for every emitted field"
   | _ => false
 #guard (compileWat {} .wax thenOnlySrc.toUTF8).toOption.isSome
+-- The owner vector alone does not fix the shape (`Provenance.OwnerTree`). Each tampering
+-- below keeps `ownerSequence` exactly, so the vector check passes, and fails the shape
+-- check before any reference is consulted.
+def shapeMsg : String :=
+  "the provenance's conditionals differ in shape from the plan's (field and statement groups, nesting or else sides)"
+/-- The provenance's owner vector is unchanged by `tamper`, and the parity fails on shape. -/
+def vectorKeptShapeFails (src : String) (tamper : List Provenance.Piece → List Provenance.Piece) : Bool :=
+  match provOf src none, parityOf src tamper with
+  | some (prov, true), some (.ok (.error m)) =>
+    tamper prov != prov && Provenance.ownerSequence (tamper prov) == Provenance.ownerSequence prov && m == shapeMsg
+  | _, _ => false
+def nestedOwnSrc : String := "#[if(p)] { #[if(q)] { fn a() {} } }\nfn b() {}\n"
+#guard parityOf nestedOwnSrc == some (.ok (.ok ()))
+-- A parent with one child, recorded as two siblings.
+#guard vectorKeptShapeFails nestedOwnSrc fun
+  | [.cond (o, [c]) e, rest] => [.cond (o, []) e, c, rest]
+  | ps => ps
+-- A then-nested conditional (no else on either), recorded as the parent's else side.
+#guard vectorKeptShapeFails nestedOwnSrc fun
+  | [.cond (o, [.cond (io, it) none]) none, rest] => [.cond (o, []) (some (io, it)), rest]
+  | ps => ps
+-- A function's statement conditional, recorded as a field-level conditional.
+#guard vectorKeptShapeFails ownerSiblings fun
+  | [c, .func _ [.node (o, []) (some (eo, []))]] => [c, .cond (o, []) (some (eo, []))]
+  | ps => ps
+-- What the trees do not identify: two sibling conditionals of the same shape and owners
+-- give the same tree in either order. Their labels agree either way; which source
+-- conditional sits at each position rests on the lowering's source order, not on the
+-- trees (a `Piece` carries no source span).
+def twoFieldSrc : String := "#[if(p)] { fn a() {} }\n#[if(p)] { fn b() {} }\n"
+#guard match provOf twoFieldSrc none with
+  | some ([a, b], true) => Provenance.ownerTree [b, a] == Provenance.ownerTree [a, b]
+  | _ => false
+-- Scope of the shape check: a global initializer's conditional. The plan's items hold it
+-- as a `.body 0` group (`planTree` gives `.body [.stmt …]`), while a provenance has no
+-- piece for an initializer's conditionals (`ownerTree` takes `.body` from functions only).
+-- The shape check never sees such a module: owner-mode lowering stops at its guard, so no
+-- provenance or parity is formed, and the compiler rejects the module through the
+-- per-configuration lowering (`global_init_block.wax` in `stitch.py`, both compilers:
+-- "Only constant expressions are allowed here"). Were parity reached with a provenance
+-- lacking the initializer, the owner vector would already differ, before the shape.
+#guard match scopesOf globalInitBlock with
+  | some (m, os) =>
+    (Conditions.items m matches [.body 0 _]) &&
+    (planTree os false (Conditions.items m) matches [.body [.stmt ..]]) &&
+    (match Lower.lowerModuleProv m { owners := some os } with
+     | .error msg => (msg.splitOn "a conditional in a global initializer under owner scopes").length == 2
+     | .ok _ => false) &&
+    (match ownerParity {} m os {} [.leaf 0] true with
+     | .ok (.error msg) => msg == "the provenance's owners differ from the plan's owners for the same conditionals"
+     | _ => false)
+  | none => false
+#guard match compileWat {} .wax globalInitBlock.toUTF8 with
+  | .error (.typing m) => (m.splitOn "Only constant expressions are allowed here").length == 2
+  | _ => false
 -- A reordered field order (an import after a definition, moved first) leaves the
 -- provenance incomplete (`cond/owner/reorder.wax`).
 #guard match frontEndString {} nestedReorder with

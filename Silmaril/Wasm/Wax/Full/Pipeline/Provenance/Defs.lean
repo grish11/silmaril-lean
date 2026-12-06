@@ -75,6 +75,44 @@ where
     ns.flatMap fun
       | .node (o, t) e => o :: stmtOwners t ++ ((e.map fun (eo, es) => eo :: stmtOwners es).getD [])
 
+/-- The shape of the conditionals a provenance (or a plan) records, with their owners:
+`ownerSequence` without the flattening. It keeps what the vector drops:
+* `field` and `stmt`: a field-level or a statement-level conditional;
+* `body`: the statement conditionals of one function body, as a group;
+* nesting: a conditional's children sit inside the side holding them;
+* an absent else (`none`) apart from an empty one (`some (o, [])`).
+
+The trees name positions, not source conditionals. Two sibling conditionals of the same
+shape and owners give the same tree in either order: their labels agree. Which source
+conditional sits at a position is not checked here, and nothing proves it:
+* a `Piece` carries no source span;
+* `Lower.reorderGuardedNeeded` only detects the import reordering (`reorderGuarded`), not
+  any other change of order;
+* a function's `StmtNode`s are rebuilt from the plan's source items (`Lower.stmtNodes`),
+  so for statement conditionals the comparison is source against source (their grouping
+  per function), not evidence about the lowered output's order.
+
+A global initializer's conditionals (a `.body 0` item) have no piece; owner-mode lowering
+refuses them before any provenance is formed. -/
+inductive OwnerTree where
+  | field (then_ : Option Nat × List OwnerTree) (else_ : Option (Option Nat × List OwnerTree))
+  | stmt (then_ : Option Nat × List OwnerTree) (else_ : Option (Option Nat × List OwnerTree))
+  | body (conds : List OwnerTree)
+  deriving Inhabited, Repr, BEq
+
+/-- The owner tree of a provenance. A function without statement conditionals, a leaf
+and a hole contribute nothing, as they hold no conditional. -/
+partial def ownerTree (ps : List Piece) : List OwnerTree :=
+  ps.flatMap fun
+    | .cond (o, t) e => [.field (o, ownerTree t) (e.map fun (eo, es) => (eo, ownerTree es))]
+    | .func _ [] => []
+    | .func _ nodes => [.body (stmtTree nodes)]
+    | _ => []
+where
+  stmtTree (ns : List StmtNode) : List OwnerTree :=
+    ns.map fun
+      | .node (o, t) e => .stmt (o, stmtTree t) (e.map fun (eo, es) => (eo, stmtTree es))
+
 /-- A run's reference lowering: its fields and their provenance. -/
 abbrev Reference := List Text.ModuleField × List Piece
 
