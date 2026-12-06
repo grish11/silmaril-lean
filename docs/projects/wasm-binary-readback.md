@@ -90,12 +90,12 @@ A compiler whose binary output is `encodeModule? (lower s)` (for example the Wax
    custom sections, LEB128 widths, section omission or the optional encoding forms, which a
    byte comparison of stripped binaries would.
 
-For the Wax Core fragment these corollaries are proved in
-[`Wax/Full/Theory/Codec/Thms`](../../Silmaril/Wasm/Wax/Full/Theory/Codec/Thms.lean):
-`toWasm_decode?` (decoding returns the lowered module exactly within the locals limit, and fails
-otherwise), `toWasm_canonical?` and `toWasm_conforms_iff`. They use only `toWasm_sound` and the
-shape `toWasm = encodeLowered ∘ …`, so they hold with or without a validation gate before
-encoding.
+For the **Wax Core Fragment only** (entry point `Silmaril.Wasm.Wax.toWasm`, validated lowering
+`Wax.lowerValid`; not the full Wax development under `Silmaril.Wasm.Wax.Full`) these corollaries
+are in [`Wax/CoreFragment/Codec/Thms`](../../Silmaril/Wasm/Wax/CoreFragment/Codec/Thms.lean),
+namespace `Silmaril.Wasm.Wax.CoreFragment.Codec`: `toWasm_profile` (the output encodes a valid
+lowered module), `toWasm_decode?` (decoding returns it exactly within the locals limit, and fails
+otherwise), `toWasm_canonical?` and `toWasm_conforms_iff`.
 
 ## Round trips (Wasm → Wax → Wasm)
 
