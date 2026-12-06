@@ -48,6 +48,9 @@ theorem clear_dictionary_spec {heap updated : Heap} {call : Silmaril.Languages.P
       ∀ other, other.address ≠ object.address → updated.lookup other = heap.lookup other := by
   unfold clearDictionary at cleared
   rw [prepared] at cleared
+  simp only [bind, Except.bind] at cleared
+  split at cleared
+  · contradiction
   cases written : heap.write ⟨object.address⟩ (.dictionaryData []) with
   | none => simp [written, bind, Except.bind] at cleared
   | some reached =>
