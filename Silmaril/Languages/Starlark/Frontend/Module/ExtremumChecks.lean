@@ -82,6 +82,24 @@ def key(x):
     return [2]
 out = min(1, 2, key=key)
 "#, "shared", some "2", some "[1, 2]", "", none⟩,
+  ⟨"live_keys_not_decorated", r#"box = [9]
+events = []
+def key(x):
+    events.append(x)
+    if x == 1: return box
+    if x == 2: return [5]
+    box[0] = 0
+    return [1]
+out = max([1, 2, 3], key=key)
+"#, "shared", some "3", some "[1, 2, 3]", "", none⟩,
+  ⟨"dictionary_guard", r#"source = {"b": 2, "a": 1}
+events = []
+def key(x):
+    events.append(x)
+    source[x] = 9
+    return x
+out = min(source, key=key)
+"#, "shared", none, some "[\"b\"]", "cannot insert into hash table during iteration", none⟩,
   ⟨"nested_keys", r#"events = []
 def neg(x): events.append(x); return -x
 def key(xs): return min(xs, key=neg)
@@ -131,9 +149,10 @@ private def check (fixture : InlineDefinitionChecks.Fixture) : Bool := Id.run do
     | "maximum_direction", some (.runtime (.comparisonType (.string "z") (.scalar (.int 1))))
     | "minimum_direction", some (.runtime (.comparisonType (.string "z") (.scalar (.int 1)))) => true
     | "compare_before_late_key", some (.runtime (.comparisonType (.scalar (.int 0)) (.string "first"))) => true
-    | "key_guard", some (.runtime (.activeIteration _)) => true
+    | "key_guard", some (.runtime (.activeIteration _))
+    | "dictionary_guard", some (.runtime (.activeIteration _)) => true
     | "callback_fault_first", some (.runtime (.scalarOperation (.zeroDivisor .floorDiv))) => true
-    | "cutoff_before_key", some (.runtime (.extremumWorkLimit .maximum 1)) => true
+    | "cutoff_before_key", some (.runtime (.extremumWorkLimit .maximum 1024)) => true
     | "duplicate", some (.runtime (.multipleArgumentValues "key")) => true
     | _, none => fixture.goError.isEmpty && fixture.category == "shared"
     | _, _ => false
@@ -168,7 +187,7 @@ set_option maxRecDepth 4096 in
   let key (item : Lists.Value) : Meaning Lists.Value := fun s =>
     if s.iterators != 0 :: state.iterators || item == int 0 then .error .notCallable s
     else Outcome.resume (Builtins.invoke (.listAppend 1) ⟨[item], []⟩ s) fun _ => pure item
-  let .error (.extremumWorkLimit .minimum 1) reached := Builtins.extremumAt .minimum key (.iterable (.list 0)) state |
+  let .error (.extremumWorkLimit .minimum 1024) reached := Builtins.extremumAt .minimum key (.iterable (.list 0)) state |
     return false
   return reached.iterators == state.iterators &&
     decide (reached.heap = state.heap.set! 1 ⟨.list (List.replicate 1024 (int 1)), false⟩))

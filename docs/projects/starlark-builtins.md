@@ -2403,10 +2403,11 @@ survive and ordinary caller-frame restoration applies.
 The budget is **1,024 reached items**, not a length preflight. With an
 unvisited tail, the checked scan faults before advancing item 1,025; earlier
 key or comparison faults still take precedence. It does not sort, collect
-cursor yields, or allocate a result container. It uses the existing cursor
-carriers (list/tuple spines, dictionary key snapshots, lazy ranges and string
-element views) and standard checked comparisons at depth 10. Plain strings
-are not iterable. Sets, bytes and host iterators are not added by this
+cursor yields, measure the unchecked tail, or allocate a result container.
+The cursor uses list/tuple spines, dictionary entry spines with keys
+projected on advance, lazy ranges and string element views. Comparisons
+use the existing checked order at depth 10. Plain strings are not
+iterable. Sets, bytes and host iterators are not added by this
 contract. The primitive builtin interface without a closure interpreter
 explicitly refuses callable-key invocations; ordinary source dispatch admits
 them through `denoteUnary`.
@@ -2416,7 +2417,8 @@ rules for strict selection, immediate faults, and a cutoff with no next
 step. `scansExtremum_iff` and `extremizes_iff` identify the exact outcome,
 including state. `scan_reference` certifies input membership and
 `scan_exit_state` accounts for state changes by the last reached callback.
-`extremum_iterators` certifies exact stack restoration. The ordinary builtin
+`identityExtremum_state` proves the unkeyed scan leaves the entire state
+unchanged. `extremum_iterators` certifies exact stack restoration. The ordinary builtin
 agreement and lowering theorems apply to reached keys.
 
 ## Bound dictionary get and clear

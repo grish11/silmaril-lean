@@ -26,9 +26,9 @@ inductive ChoosesExtremum (kind : ExtremumKind) (heap : Heap) (new : Candidate) 
 comparison faults skip the tail. Cutoff does not advance the next item. -/
 inductive ScansExtremum (kind : ExtremumKind) (calls : Lists.Value → State → Outcome Lists.Value → Prop) :
     Nat → Cursor → Option Candidate → State → Outcome Lists.Value → Prop where
-  | spent {cursor : Cursor} {best : Option Candidate} {state : State} : 0 < cursor.remaining →
-      ScansExtremum kind calls 0 cursor best state (.error (.extremumWorkLimit kind cursor.remaining) state)
-  | exactEnd {cursor : Cursor} {best : Option Candidate} {state : State} : cursor.remaining = 0 →
+  | spent {cursor : Cursor} {best : Option Candidate} {state : State} : cursor.advance ≠ none →
+      ScansExtremum kind calls 0 cursor best state (.error (.extremumWorkLimit kind extremumBudget) state)
+  | exactEnd {cursor : Cursor} {best : Option Candidate} {state : State} : cursor.advance = none →
       ScansExtremum kind calls 0 cursor best state (finishExtremum kind best state)
   | exhausted {fuel : Nat} {cursor : Cursor} {best : Option Candidate} {state : State} : cursor.advance = none →
       ScansExtremum kind calls (fuel + 1) cursor best state (finishExtremum kind best state)

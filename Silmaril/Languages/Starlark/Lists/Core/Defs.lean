@@ -553,7 +553,7 @@ inductive Error where
   | extremumIterable (kind : ExtremumKind) (value : Value)
   | extremumKeyType (kind : ExtremumKind) (value : Value)
   | extremumKeyUnsupported (kind : ExtremumKind)
-  | extremumWorkLimit (kind : ExtremumKind) (remaining : Nat)
+  | extremumWorkLimit (kind : ExtremumKind) (limit : Nat)
   deriving DecidableEq, Repr
 
 abbrev Outcome := EStateM.Result Error State

@@ -43,8 +43,13 @@ theorem scansExtremum_iff (agree : ∀ v s o, calls v s o ↔ key v s = o)
   constructor
   · intro ran
     induction ran with
-    | spent remaining => simp only [scanExtremum, ite_eq_right (Nat.ne_of_gt remaining)]; rfl
-    | exactEnd remaining => simp only [scanExtremum, ite_eq_left remaining]
+    | @spent cursor _ _ remaining =>
+      have notEnd : cursor.exhausted = false := by
+        cases h : cursor.exhausted
+        · rfl
+        · exact (remaining ((cursor_exhausted_iff cursor).mp h)).elim
+      simp only [scanExtremum, notEnd]; rfl
+    | exactEnd exhausted => simp only [scanExtremum, (cursor_exhausted_iff _).mpr exhausted, ite_true]
     | exhausted exhausted => simp only [scanExtremum, exhausted]
     | keyFault advance failed => simp only [scanExtremum, advance, (agree ..).mp failed, bind, EStateM.bind]
     | compareFault advance returned compared =>
@@ -58,9 +63,9 @@ theorem scansExtremum_iff (agree : ∀ v s o, calls v s o ↔ key v s = o)
     induction fuel generalizing cursor best s with
     | zero =>
       simp only [scanExtremum]
-      split
-      · exact .exactEnd (by assumption)
-      · exact .spent (Nat.pos_of_ne_zero (by assumption))
+      cases h : cursor.exhausted
+      · exact .spent (fun next => Bool.noConfusion (h.symm.trans ((cursor_exhausted_iff _).mpr next)))
+      · exact .exactEnd ((cursor_exhausted_iff _).mp h)
     | succ fuel ih =>
       simp only [scanExtremum]
       cases advance : cursor.advance with
@@ -132,14 +137,20 @@ theorem extremumCalls_iff (kind : ExtremumKind) (actual : Actual) (s : State) (o
 
 private theorem acquire_preserves (kind : ExtremumKind) (input : ExtremumInput) (s : State) :
     finishState (acquireExtremum kind input s) = s := by
+  have other (value : Value) : finishState (acquireExtremumOther kind value s) = s := by
+    have same := acquireIterator_finishState value s
+    unfold acquireExtremumOther
+    cases h : acquireIterator value s with
+    | ok => simpa only [h, finishState] using same
+    | error error final => cases error <;> simpa only [h, finishState] using same
   cases input with
   | positionals => rfl
   | iterable source =>
-    have same := acquireIterator_finishState source s
-    unfold acquireExtremum
-    cases h : acquireIterator source s with
-    | ok => simpa only [h, finishState] using same
-    | error error final => cases error <;> simpa only [h, finishState] using same
+    cases source with
+    | dict address =>
+      rw [acquireExtremum, map_finishState]
+      exact projectCell_finishState address (fun | .dict rows => some rows | _ => none) s
+    | _ => rw [acquireExtremum] <;> first | apply other | intro _ h; cases h
 
 theorem extremum_iterators (kind : ExtremumKind) (key : Value → Meaning Value) (input : ExtremumInput) (s : State) :
     (finishState (extremumAt kind key input s)).iterators = s.iterators := by

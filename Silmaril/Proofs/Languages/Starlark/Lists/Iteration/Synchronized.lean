@@ -62,6 +62,7 @@ private theorem advance_positive (cursor : Cursor) (positive : 0 < cursor.remain
     ∃ value next, cursor.advance = some (value, next) := by
   cases cursor with
   | items items => cases items <;> simp_all [Cursor.remaining, Cursor.advance]
+  | dictKeys rows => cases rows <;> simp_all [Cursor.remaining, Cursor.advance]
   | range current step count => cases count <;> simp_all [Cursor.remaining, Cursor.advance]
   | stringElems bytes offset =>
     have inBounds : offset < bytes.size := by simp only [Cursor.remaining] at positive; omega

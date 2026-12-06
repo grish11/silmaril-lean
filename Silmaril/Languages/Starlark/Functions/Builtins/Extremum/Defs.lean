@@ -40,14 +40,19 @@ def keyedExtremumArgs : Builtin → Actual → Option (ExtremumKind × ExtremumI
     | _ => none
   | _, _ => none
 
-/-- Like collection used elsewhere, acquisition returns a guard and a
-cursor, not a materialized sequence of results. -/
-def acquireExtremum (kind : ExtremumKind) : ExtremumInput → Meaning (Option Address × Cursor)
-  | .positionals values => pure (none, .items values)
-  | .iterable source => fun state =>
+def acquireExtremumOther (kind : ExtremumKind) (source : Lists.Value) : Meaning (Option Address × Cursor) :=
+  fun state =>
     match acquireIterator source state with
     | .error .notIterable next => .error (.extremumIterable kind source) next
     | out => out
+
+/-- Like collection used elsewhere, acquisition returns a guard and a
+cursor, not a materialized sequence of results. Dicts share the ordered
+entry spine and project keys one at a time, rather than mapping it first. -/
+def acquireExtremum (kind : ExtremumKind) : ExtremumInput → Meaning (Option Address × Cursor)
+  | .positionals values => pure (none, .items values)
+  | .iterable (.dict address) => (fun rows => (some address, .dictKeys rows)) <$> dictEntries address
+  | .iterable source => acquireExtremumOther kind source
 
 /-- Advance at most this many items. This is a reached-work budget, so a
 callback or comparison fault in the prefix still wins over cutoff. -/
@@ -73,7 +78,7 @@ failed key nor a failed comparison allows any further advance. -/
 def scanExtremum (kind : ExtremumKind) (key : Lists.Value → Meaning Lists.Value) :
     Nat → Cursor → Option Candidate → Meaning Lists.Value
   | 0, cursor, best =>
-    if cursor.remaining = 0 then finishExtremum kind best else throw (.extremumWorkLimit kind cursor.remaining)
+    if cursor.exhausted then finishExtremum kind best else throw (.extremumWorkLimit kind extremumBudget)
   | fuel + 1, cursor, best =>
     match cursor.advance with
     | none => finishExtremum kind best

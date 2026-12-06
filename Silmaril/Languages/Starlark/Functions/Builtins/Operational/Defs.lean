@@ -315,7 +315,7 @@ inductive Invokes (state : State) : Builtin → Actual → Outcome Lists.Value �
       (∀ address, id ≠ .dictUpdate address) → (∀ template, id ≠ .stringFormat template) → id ≠ .sorted → id ≠ .dict →
       (∀ kind, id ≠ .extremum kind) →
       Invokes state id ⟨values, (name, value) :: rest⟩ (.error (.builtinKeyword id name) state)
-  | missing {id : Builtin} : (0 < minArity id ∧ id ≠ .sorted) →
+  | missing {id : Builtin} : (0 < minArity id ∧ id ≠ .sorted ∧ ∀ kind, id ≠ .extremum kind) →
       Invokes state id ⟨[], []⟩ (.error (arityError id 0) state)
   | unaryMissing {id : Builtin} {value : Lists.Value} : 1 < minArity id →
       Invokes state id ⟨[value], []⟩ (.error (arityError id 1) state)

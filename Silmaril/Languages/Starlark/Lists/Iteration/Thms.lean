@@ -28,6 +28,10 @@ theorem truth_finishState (value : Value) (state : State) :
     finishState (truth value state) = state :=
   Proofs.Languages.Starlark.Lists.Iteration.truth_finishState value state
 
+/-- The constant-time exhaustion test agrees with absence of a next yield. -/
+theorem cursor_exhausted_iff (cursor : Cursor) : cursor.exhausted = true ↔ cursor.advance = none :=
+  Proofs.Languages.Starlark.Lists.Iteration.cursor_exhausted_iff cursor
+
 /-- Exact agreement between cursor yield rules and materialization. -/
 theorem cursorCollects_iff_collect (cursor : Cursor) (values : List Value) :
     CursorCollects cursor values ↔ cursor.collect = values :=

@@ -386,18 +386,26 @@ private theorem extremumAction (kind : ExtremumKind) (key : Value → Meaning Va
     cases input with
     | positionals => exact actionPure _
     | iterable source =>
-      constructor
-      · intro s bindings
-        simp only [Builtins.acquireExtremum, (acquireAction source).1 s bindings]
-        cases h : acquireIterator source s with
-        | ok => rfl
-        | error e => cases e <;> rfl
-      · intro s
-        have kept := (acquireAction source).2 s
-        simp only [Builtins.acquireExtremum]
-        cases h : acquireIterator source s with
-        | ok => simpa only [h, finishState] using kept
-        | error e => cases e <;> simpa only [h, finishState] using kept
+      have other (value : Value) : FrameAction (Builtins.acquireExtremumOther kind value) := by
+        unfold Builtins.acquireExtremumOther
+        constructor
+        · intro s bindings
+          dsimp only
+          rw [(acquireAction value).1 s bindings]
+          cases acquireIterator value s with
+          | ok => rfl
+          | error e => cases e <;> rfl
+        · intro s
+          have kept := (acquireAction value).2 s
+          cases h : acquireIterator value s with
+          | ok => simpa only [h, finishState] using kept
+          | error e => cases e <;> simpa only [h, finishState] using kept
+      cases source with
+      | dict address =>
+        rw [Builtins.acquireExtremum]
+        exact actionMap (fun rows => (some address, Cursor.dictKeys rows))
+          ⟨frameDict address, scopeProject address (fun | .dict rows => some rows | _ => none)⟩
+      | _ => rw [Builtins.acquireExtremum] <;> first | apply other | intro _ h; cases h
   have finish (best : Option Builtins.Candidate) : FrameAction (Builtins.finishExtremum kind best) := by
     rcases best with _ | ⟨item, orderKey⟩
     · exact actionThrow _
