@@ -74,7 +74,8 @@ def Pair.ofValues : Value → Value → Pair
   | .scalar a, .scalar b => .scalars a b
   | .string a, .string b => .strings a b
   | .rawString a, .rawString b => .byteStrings a.bytes b.bytes
-  | .stringElems a, .stringElems b => .byteStrings a b
+  | .stringElems a, .stringElems b | .stringElemOrds a, .stringElemOrds b => .byteStrings a b
+  | .stringElemOrds _, _ | _, .stringElemOrds _ => .different
   | .tuple a, .tuple b => .sequences .tuple a b
   | .list a, .list b => .sequences .list a b
   | .dict a, .dict b => .dictionaries a b

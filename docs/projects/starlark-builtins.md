@@ -2072,8 +2072,7 @@ standalone checked quotes obey the same 65,536-byte cap. The data is
 generated from Go 1.25.14's Unicode 15.0.0 `strconv.IsPrint`.
 [Renderer and proof](../../Silmaril/Languages/Starlark/Functions/Builtins/StringQuote/Thms.lean) · [Table reproduction and exact-byte oracle](../../scripts/starlark/unicode/README.md#string-quoting)
 
-Float spelling and rendering collections, ranges, views, functions and
-builtins remain open. A reached excluded value raises a format-value
+Rendering ranges, `.elems()` views, functions and builtins remains open. A reached excluded value raises a format-value
 fault. The same renderer serves [stock repr and str](#stock-repr-and-str).
 [String `%`](#string-percent-formatting) also uses the shared rendering pieces.
 
@@ -2093,8 +2092,39 @@ same UTF-8 controls show CPython allowing nonempty format specifications,
 `!a` and element access, choosing different repr quotes, and evaluating a
 starred argument before an earlier explicit keyword in the tested call.
 Raw-fragment controls compare Lean and Go byte observations. Pinned Go's
-`elem_ords`, `codepoints`, and `codepoint_ords` remain unchecked.
+`codepoints` and `codepoint_ords` remain unchecked.
 [Format controls](../../Silmaril/Languages/Starlark/Frontend/Module/StringFormatChecks.lean) · [Unicode and raw quote controls](../../Silmaril/Languages/Starlark/Frontend/Module/StringQuoteChecks.lean) · [Oracle reproduction](../../scripts/starlark/unicode/README.md#string-format)
+
+## Bound string elem_ords
+
+`str.elem_ords()` captures the exact byte source in a saved zero-argument
+method. Actual operands are evaluated and expanded by the ordinary call
+rules; keyword rejection precedes positional arity. Dispatch allocates
+nothing and preserves the reached state on success and failure. The resulting
+immutable `string.elems` view is always truthy, has the byte length, and
+normalizes negative indices using that length. It yields an integer in
+`0..255` per byte, even for invalid UTF-8 fragments. The cursor retains the
+source array and current offset without copying or decoding the suffix, and
+acquisition installs no heap guard. Existing consumers impose their own
+work limits and retain their own guards. The cursor suffix theorem compares
+against an independent map of unsigned bytes; indexing specifies the exact
+error or value and state.
+
+The pinned Go `stringElems` is a comparable value struct with the string
+and ordinal flag. Separately constructed ordinal views of equal byte
+strings compare equal, but an ordinal view and an `.elems()` view do not.
+The ordinal view rejects ordering, slicing, membership as a target, and
+hashing. Stock and field rendering reuse the bounded quote planner: the
+source is quoted and followed by `.elem_ords()`, including inside a
+collection. This is not a general claim about bound-callable equality or
+unrelated value pairs.
+
+The default Go oracle runs expressions extracted from `string.star:68–74`
+in `out` assignments, without the host assertion harness. The raw-slice
+expression is a wider-Go control: ordinary string slicing still rejects
+malformed UTF-8, while a raw byte already obtained from `.elems()` works.
+Codepoint views, bytes values, optional sets and provisioning are unchanged.
+[Cursor and index theorems](../../Silmaril/Languages/Starlark/Functions/Builtins/StringElems/Thms.lean) · [Source controls](../../Silmaril/Languages/Starlark/Frontend/Module/StringElemOrdsChecks.lean)
 
 ## Bound string isspace
 

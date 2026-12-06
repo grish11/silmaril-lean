@@ -86,6 +86,9 @@ private theorem items_eq_of_reads {id : Builtin} {state : State}
   | stringElems yields =>
     exact congrArg (fun values => EStateM.Result.ok values state)
       ((stringElemsCursor_iff ..).mp yields)
+  | stringElemOrds bytes =>
+    exact congrArg (fun values => EStateM.Result.ok values state)
+      (by simpa only [List.drop_zero] using byteOrdinalsSuffix_exact bytes 0)
   | invalid h =>
     cases value <;> simp_all [IsCollection] <;> rfl
 
@@ -97,6 +100,7 @@ private theorem reads_items (id : Builtin) (state : State) (value : Value) :
   | dict address => exact items_eq_of_reads (.dict address) ▸ Items.dict address
   | range => exact .range ((cursorCollects_iff_collect _ _).mpr rfl)
   | stringElems => exact .stringElems ((stringElemsCursor_iff ..).mpr rfl)
+  | stringElemOrds bytes => exact items_eq_of_reads (.stringElemOrds bytes) ▸ Items.stringElemOrds bytes
   | scalar | string | rawString | builtin | function | set => exact .invalid (by simp [IsCollection])
 
 theorem truthCursor_eq_of_scans {stop : Bool} {cursor : Cursor} {state : State} {out : Outcome Value}
@@ -258,12 +262,13 @@ theorem invoke_eq_of_invokes {state : State} {id : Builtin} {args : Actual} {out
     | _ => simp_all [invoke] <;> rfl
   | unaryExtra arity => cases id <;> simp_all [maxArity] <;> rfl
   | bool => exact runMap _ _ _
-  | @lenCollection value out noString noRawString noStringElems noRange reads =>
+  | @lenCollection value out noString noRawString noStringElems noStringElemOrds noRange reads =>
     have read := items_eq_of_reads reads
     cases value with
     | string => exact (noString _ rfl).elim
     | rawString => exact (noRawString _ rfl).elim
     | stringElems => exact (noStringElems _ rfl).elim
+    | stringElemOrds => exact (noStringElemOrds _ rfl).elim
     | range => exact (noRange _ rfl).elim
     | _ => exact (runMap (countValue ∘ List.length) _ state).trans (by rw [read]; rfl)
   | list reads => exact (runBind _ allocate state).trans (by rw [items_eq_of_reads reads])
@@ -407,6 +412,7 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
       | stringSplitLines => exact .stringSplitLinesDefault ((stringSplitLines_iff_stringSplitLinesAt ..).mpr rfl)
       | stringStrip => exact .stringStripDefault ((stringStrips_iff_stringStripAt ..).mpr rfl)
       | stringElems => exact .stringElems
+      | stringElemOrds => exact .stringElemOrds
       | stringIsSpace => exact .stringIsSpace ((stringSpaceTests_iff_stringIsSpace ..).mpr rfl)
       | stringCharacter => exact .stringCharacter ((stringCharacterTests_iff_stringHasCharacterClass ..).mpr rfl)
       | stringCase => exact .stringCase ((stringCaseTests_iff_stringCasePredicate ..).mpr rfl)
@@ -554,7 +560,7 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
         | stringRemoveAffix =>
           exact .stringRemoveAffix ((stringAffixRemovals_iff_stringRemoveAffixAt ..).mpr rfl)
         | setClear | setPop | listClear | dictClear | dictPopItem | dictSnapshot | stringIsSpace | stringCharacter
-        | stringCase | stringCaseConversion | stringElems =>
+        | stringCase | stringCaseConversion | stringElems | stringElemOrds =>
           exact .unaryExtra rfl
         | dictGet => exact .dictGet ((dictGets_iff_getAt ..).mpr rfl)
         | dictPop => exact .dictPop ((dictPops_iff_popAt ..).mpr rfl)
@@ -575,11 +581,13 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
           | range => exact .lenRange
           | rawString => exact .lenRawString
           | stringElems => exact .lenStringElems
+          | stringElemOrds => exact .lenStringElemOrds
           | scalar | list | tuple | dict | function | builtin | set =>
             change Invokes state .len ⟨[_], []⟩ (((countValue ∘ List.length) <$> items .len _) state)
             rw [runMap]
             exact .lenCollection (by intro _ equality; cases equality)
               (by intro _ equality; cases equality) (by intro _ equality; cases equality)
-              (by intro _ equality; cases equality) (reads_items .len state _)
+              (by intro _ equality; cases equality) (by intro _ equality; cases equality)
+              (reads_items .len state _)
 
 end Silmaril.Proofs.Languages.Starlark.Functions.Builtins

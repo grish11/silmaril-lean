@@ -10,12 +10,12 @@ namespace Silmaril.Languages.Starlark.Functions.Builtins
 open Lists
 
 inductive RendersFragment (heap : Heap) (quoted : Bool) : Lists.Value → Except Error FormatFragment → Prop where
-  | base {value out} : isRenderAggregate value = false → RendersFormat quoted value out →
+  | base {value out} : usesRenderPlan value = false → RendersFormat quoted value out →
       RendersFragment heap quoted value (out.map FormatFragment.piece)
-  | plan {value pieces} : isRenderAggregate value = true →
+  | plan {value pieces} : usesRenderPlan value = true →
       AggregateRuns heap .repr aggregateRenderWork [.visit aggregateRenderDepth [] value] [] (.ok pieces) →
       RendersFragment heap quoted value (.ok (.aggregate pieces))
-  | fault {value error} : isRenderAggregate value = true →
+  | fault {value error} : usesRenderPlan value = true →
       AggregateRuns heap .repr aggregateRenderWork [.visit aggregateRenderDepth [] value] [] (.error error) →
       RendersFragment heap quoted value (.error (aggregateFieldError quoted error))
 

@@ -50,7 +50,7 @@ theorem cursor_exhausted_iff (cursor : Cursor) : cursor.exhausted = true ↔ cur
   | items values => cases values <;> simp [Cursor.exhausted, Cursor.advance]
   | dictKeys rows => cases rows <;> simp [Cursor.exhausted, Cursor.advance]
   | range current stride count => cases count <;> simp [Cursor.exhausted, Cursor.advance]
-  | stringElems bytes offset =>
+  | stringElems bytes offset | stringElemOrds bytes offset =>
     by_cases h : offset < bytes.size
     · simp [Cursor.exhausted, Cursor.advance, h, Nat.not_le_of_lt h]
     · simp [Cursor.exhausted, Cursor.advance, h, Nat.le_of_not_lt h]
@@ -63,7 +63,7 @@ theorem cursorCollects_length {cursor : Cursor} {values : List Value}
     | items values => cases values <;> simp [Cursor.advance, Cursor.remaining] at empty ⊢
     | dictKeys rows => cases rows <;> simp [Cursor.advance, Cursor.remaining] at empty ⊢
     | range current stride count => cases count <;> simp [Cursor.advance, Cursor.remaining] at empty ⊢
-    | stringElems bytes offset =>
+    | stringElems bytes offset | stringElemOrds bytes offset =>
       have exhausted : ¬ offset < bytes.size := by
         intro inBounds
         simp [Cursor.advance, inBounds] at empty

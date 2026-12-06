@@ -48,7 +48,7 @@ open Lists
 open Lists.Iteration (Cursor CursorCollects ExtendsFields acquireIterator isIterable truth)
 
 @[expose] def IsCollection : Lists.Value → Prop
-  | .list _ | .tuple _ | .dict _ | .range _ | .stringElems _ => True
+  | .list _ | .tuple _ | .dict _ | .range _ | .stringElems _ | .stringElemOrds _ => True
   | _ => False
 
 /-- Obtain the ordered items of a collection. Dictionaries yield keys;
@@ -63,6 +63,9 @@ inductive Items (id : Builtin) (state : State) :
       CursorCollects (Cursor.ofRange span) values → Items id state (.range span) (.ok values state)
   | stringElems {bytes : Array UInt8} {values : List Lists.Value} :
       StringElements bytes.toList values → Items id state (.stringElems bytes) (.ok values state)
+  | stringElemOrds (bytes : Array UInt8) :
+      Items id state (.stringElemOrds bytes)
+        (.ok (bytes.toList.map fun byte => .scalar (.int byte.toNat)) state)
   | invalid {value : Lists.Value} : ¬ IsCollection value →
       Items id state value (.error (.builtinType id value) state)
 
@@ -369,11 +372,14 @@ inductive Invokes (state : State) : Builtin → Actual → Outcome Lists.Value �
       Invokes state .len ⟨[.rawString text], []⟩ (.ok (countValue text.bytes.size) state)
   | lenStringElems {bytes : Array UInt8} :
       Invokes state .len ⟨[.stringElems bytes], []⟩ (.ok (countValue bytes.size) state)
+  | lenStringElemOrds {bytes : Array UInt8} :
+      Invokes state .len ⟨[.stringElemOrds bytes], []⟩ (.ok (countValue bytes.size) state)
   | lenRange {span : RangeValue} :
       Invokes state .len ⟨[.range span], []⟩ (.ok (countValue span.length) state)
   | lenCollection {value : Lists.Value} {out : Outcome (List Lists.Value)} :
       (∀ text, value ≠ .string text) → (∀ text, value ≠ .rawString text) →
-      (∀ bytes, value ≠ .stringElems bytes) → (∀ span, value ≠ .range span) → Items .len state value out →
+      (∀ bytes, value ≠ .stringElems bytes) → (∀ bytes, value ≠ .stringElemOrds bytes) →
+      (∀ span, value ≠ .range span) → Items .len state value out →
       Invokes state .len ⟨[value], []⟩ (Outcome.resume out fun elements =>
         pure (countValue elements.length))
   | list {value : Lists.Value} {out : Outcome (List Lists.Value)} :
@@ -459,6 +465,8 @@ inductive Invokes (state : State) : Builtin → Actual → Outcome Lists.Value �
       StringJoins state receiver source out → Invokes state (.stringJoin receiver) ⟨[source], []⟩ out
   | stringElems {bytes : Array UInt8} :
       Invokes state (.stringElems bytes) ⟨[], []⟩ (.ok (.stringElems bytes) state)
+  | stringElemOrds {bytes : Array UInt8} :
+      Invokes state (.stringElemOrds bytes) ⟨[], []⟩ (.ok (.stringElemOrds bytes) state)
   | stringIsSpace {receiver : String} {out : Outcome Lists.Value} :
       StringSpaceTests state receiver out → Invokes state (.stringIsSpace receiver) ⟨[], []⟩ out
   | stringCharacter {kind : StringCharacterClass} {receiver : String} {out : Outcome Lists.Value} :

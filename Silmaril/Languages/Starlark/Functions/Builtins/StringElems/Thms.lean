@@ -29,6 +29,24 @@ theorem stringElemsCursor_iff (bytes : Array UInt8) (values : List Lists.Value) 
     StringElements bytes.toList values ↔ stringElemsValues bytes = values :=
   stringElemsSuffix_iff bytes 0 values
 
+/-- A cursor projects unsigned ordinals of exactly the unconsumed bytes, without decoding UTF-8. -/
+theorem byteOrdinalsSuffix_exact (bytes : Array UInt8) (offset : Nat) :
+    (Iteration.Cursor.stringElemOrds bytes offset).collect =
+      (bytes.toList.drop offset).map (fun byte => .scalar (.int byte.toNat)) :=
+  Proofs.Languages.Starlark.Functions.Builtins.byteOrdinalsSuffix_exact bytes offset
+
+theorem acquireByteOrdinals_exact (bytes : Array UInt8) (state : State) :
+    Iteration.acquireIterator (.stringElemOrds bytes) state =
+      .ok (none, .stringElemOrds bytes 0) state := rfl
+
+/-- Indexing and either outcome of validation preserve the entire state. -/
+theorem readStringElemOrds_exact (state : State) (bytes : Array UInt8) (index : Lists.Value) :
+    readIndex (.stringElemOrds bytes) index state =
+      match normalizeIndex bytes.size index with
+      | .error error => .error error state
+      | .ok offset => .ok (.scalar (.int (bytes[offset.val]'(offset.isLt)).toNat)) state :=
+  Proofs.Languages.Starlark.Functions.Builtins.readStringElemOrds_exact state bytes index
+
 theorem stringElements_observe {bytes : List UInt8} {values : List Lists.Value}
     (elements : StringElements bytes values) :
     values.map Lists.Value.stringBytes? = bytes.map (fun byte => some (#[byte] : Array UInt8)) :=

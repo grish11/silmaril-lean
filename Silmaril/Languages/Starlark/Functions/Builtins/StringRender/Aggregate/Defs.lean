@@ -88,6 +88,8 @@ def renderTask (heap : Heap) (kind : StringRender) (task : RenderTask) (rest : L
         .ok (.fields depth active members true :: .emit (.bytes #[93, 41]) :: rest,
           some (.bytes #[115, 101, 116, 40, 91]))
       | some _ => .error (.wrongCellKind address)
+  | .visit _ _ (.stringElemOrds bytes) =>
+    .ok (.emit (.bytes ".elem_ords()".toUTF8.data) :: rest, some (.quoted bytes))
   | .visit _ _ value =>
     match renderFormat true value with
     | .ok piece => .ok (rest, some piece)
@@ -119,10 +121,14 @@ def isRenderAggregate : Lists.Value → Bool
   | .list _ | .tuple _ | .dict _ | .set _ => true
   | _ => false
 
+def usesRenderPlan : Lists.Value → Bool
+  | .stringElemOrds _ => true
+  | value => isRenderAggregate value
+
 /-- The stock call reads the heap reached by operand preparation. Both stock
 conversions quote strings inside containers, just as `repr` does. -/
 def stringRenderIn (heap : Heap) (kind : StringRender) (value : Lists.Value) : Except Error Lists.Value :=
-  if isRenderAggregate value then
+  if usesRenderPlan value then
     (scanAggregate heap kind aggregateRenderWork [.visit aggregateRenderDepth [] value] []).bind packAggregate
   else stringRenderQuery kind value
 

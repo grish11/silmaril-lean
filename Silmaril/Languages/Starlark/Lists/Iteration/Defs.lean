@@ -53,7 +53,7 @@ def truth : Value → Meaning Bool
   | .function _ | .builtin _ => pure true
   | .string text => pure (!text.isEmpty)
   | .rawString text => pure (!text.bytes.isEmpty)
-  | .stringElems _ => pure true
+  | .stringElems _ | .stringElemOrds _ => pure true
   | .range span => pure (span.length != 0)
   | .list address => (fun elements => !elements.isEmpty) <$> listElements address
   | .tuple address => (fun elements => !elements.isEmpty) <$> tupleElements address
@@ -61,7 +61,7 @@ def truth : Value → Meaning Bool
   | .set _ => throw .setTruthUnsupported
 
 def iterationSource : Value → Meaning (Address × List Value)
-  | .scalar _ | .function _ | .builtin _ | .string _ | .rawString _ | .stringElems _ | .range _ | .set _ => throw .notIterable
+  | .scalar _ | .function _ | .builtin _ | .string _ | .rawString _ | .stringElems _ | .stringElemOrds _ | .range _ | .set _ => throw .notIterable
   | .list address => (fun elements => (address, elements)) <$> listElements address
   | .tuple address => (fun elements => (address, elements)) <$> tupleElements address
   | .dict address => (fun entries => (address, entries.map Entry.key)) <$> dictEntries address
@@ -72,6 +72,7 @@ inductive Cursor where
   | dictKeys (remaining : List Entry)
   | range (current step : Int) (remaining : Nat)
   | stringElems (bytes : Array UInt8) (offset : Nat)
+  | stringElemOrds (bytes : Array UInt8) (offset : Nat)
 
 def Cursor.ofRange (span : RangeValue) : Cursor :=
   .range span.start span.step span.length
@@ -80,14 +81,14 @@ def Cursor.remaining : Cursor → Nat
   | .items values => values.length
   | .dictKeys rows => rows.length
   | .range _ _ count => count
-  | .stringElems bytes offset => bytes.size - offset
+  | .stringElems bytes offset | .stringElemOrds bytes offset => bytes.size - offset
 
 /-- Test exhaustion without a cursor step or walking a list suffix. -/
 def Cursor.exhausted : Cursor → Bool
   | .items values => values.isEmpty
   | .dictKeys rows => rows.isEmpty
   | .range _ _ count => count == 0
-  | .stringElems bytes offset => bytes.size ≤ offset
+  | .stringElems bytes offset | .stringElemOrds bytes offset => bytes.size ≤ offset
 
 def Cursor.advance : Cursor → Option (Value × Cursor)
   | .items [] | .dictKeys [] | .range _ _ 0 => none
@@ -99,6 +100,10 @@ def Cursor.advance : Cursor → Option (Value × Cursor)
     if inBounds : offset < bytes.size then
       some (Value.ofStringBytes #[bytes[offset]'inBounds], .stringElems bytes (offset + 1))
     else none
+  | .stringElemOrds bytes offset =>
+    if inBounds : offset < bytes.size then
+      some (byteOrdinal (bytes[offset]'inBounds), .stringElemOrds bytes (offset + 1))
+    else none
 
 theorem Cursor.advance_remaining {cursor next : Cursor} {value : Value}
     (step : cursor.advance = some (value, next)) : next.remaining + 1 = cursor.remaining := by
@@ -106,7 +111,7 @@ theorem Cursor.advance_remaining {cursor next : Cursor} {value : Value}
   | items values => cases values <;> simp [Cursor.advance] at step <;> simp [← step.2, Cursor.remaining]
   | dictKeys rows => cases rows <;> simp [Cursor.advance] at step <;> simp [← step.2, Cursor.remaining]
   | range current stride count => cases count <;> simp [Cursor.advance] at step <;> simp [← step.2, Cursor.remaining]
-  | stringElems bytes offset =>
+  | stringElems bytes offset | stringElemOrds bytes offset =>
     by_cases inBounds : offset < bytes.size
     · simp [Cursor.advance, inBounds] at step
       rw [← step.2]
@@ -132,6 +137,7 @@ where
 def acquireIterator : Value → Meaning (Option Address × Cursor)
   | .range span => pure (none, .ofRange span)
   | .stringElems bytes => pure (none, .stringElems bytes 0)
+  | .stringElemOrds bytes => pure (none, .stringElemOrds bytes 0)
   | value => (fun (address, items) => (some address, .items items)) <$> iterationSource value
 
 /-- Validate the entire bounded scalar snapshot before entering a loop.
@@ -150,7 +156,7 @@ def acquireForIn : Value → Meaning (Option Address × Cursor)
 
 /-- Check whether the value has an admitted materialization iterator, without reading the heap. -/
 def isIterable : Value → Bool
-  | .list _ | .tuple _ | .dict _ | .range _ | .stringElems _ => true
+  | .list _ | .tuple _ | .dict _ | .range _ | .stringElems _ | .stringElemOrds _ => true
   | _ => false
 
 /-- Collect from the reached heap before committing an in-place edit. In

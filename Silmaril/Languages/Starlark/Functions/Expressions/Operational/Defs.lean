@@ -29,6 +29,9 @@ inductive ExpandsStar (state : State) : Option Lists.Value → Outcome (List Lis
   | stringElems {bytes : Array UInt8} {values : List Lists.Value} :
       CursorCollects (.stringElems bytes 0) values →
       ExpandsStar state (some (.stringElems bytes)) (.ok values state)
+  | stringElemOrds {bytes : Array UInt8} {values : List Lists.Value} :
+      CursorCollects (.stringElemOrds bytes 0) values →
+      ExpandsStar state (some (.stringElemOrds bytes)) (.ok values state)
   | invalid {value : Lists.Value} : ¬ Builtins.IsCollection value →
       ExpandsStar state (some value) (.error .invalidStar state)
 

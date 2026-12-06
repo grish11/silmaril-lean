@@ -21,7 +21,7 @@ theorem rendersFragment_iff (heap : Heap) (quoted : Bool) (value : Value)
     | plan h scanned | fault h scanned =>
       simp [renderFragment, h, (aggregateRuns_iff ..).mp scanned, Except.mapError, Except.map]
   · intro eq
-    cases h : isRenderAggregate value with
+    cases h : usesRenderPlan value with
     | false =>
       have ran := RendersFragment.base (heap := heap) h ((rendersFormat_iff quoted value _).mpr rfl)
       exact (show (renderFormat quoted value).map FormatFragment.piece = out from by
