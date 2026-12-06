@@ -81,6 +81,23 @@ class MakeScopeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "source-only make check"):
             ci.run_prove_checks([], 2)
 
+    def test_group_build_is_in_prebuild_and_direct_invocation(self):
+        scope = "+Silmaril.SSA.RVSDG.Theta.Thms"
+        additional_root = "+Silmaril.SSA.RVSDG.Theta.Petri.Thms"
+        group = "check-runtime-rvsdg"
+        plan = self.check_plan(scope)
+        self.assertIn(f": {scope} {additional_root} && : env lean ", plan)
+        self.assertIn("tests/ssa/RVSDGTheta.lean", plan)
+        prebuild = subprocess.check_output(
+            ["make", "--no-print-directory", "check-prebuild", "LAKE=echo", f"CHECK_TARGETS={scope}"],
+            cwd=HERE.parent, text=True,
+        )
+        standalone = subprocess.check_output(
+            ["make", "-n", group, f"CHECK_TARGETS={scope}"], cwd=HERE.parent, text=True,
+        )
+        self.assertIn(f"build --wfail {additional_root}", prebuild)
+        self.assertIn(f"build --wfail {scope} {additional_root} &&", standalone)
+
     def test_prebuilt_is_not_a_make_goal(self):
         result = subprocess.run(["make", "-n", "check-prebuilt"], cwd=HERE.parent,
                                 capture_output=True, text=True)
