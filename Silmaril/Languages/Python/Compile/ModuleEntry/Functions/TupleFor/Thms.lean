@@ -18,6 +18,14 @@ theorem Test.eval_both_false {scope : Source.Scope} {value error : Type}
   rw [Test.eval, stopped]
   rfl
 
+theorem Test.eval_either_true {scope : Source.Scope} {value error : Type}
+    (read : Operand scope → Except error value) (truth : value → Bool) (integer : value → Option Int)
+    (text : value → Option Core.Text) (unsupported : error) (left right : Test scope)
+    (stopped : left.eval read truth integer text unsupported = .ok true) :
+    (Test.either left right).eval read truth integer text unsupported = .ok true := by
+  rw [Test.eval, stopped]
+  rfl
+
 /-- The live lookup takes priority over classification of its result. -/
 theorem Test.eval_text_readError {scope : Source.Scope} {value error : Type} {name : String}
     (reference : GlobalReference scope name) (literal : Core.Text)

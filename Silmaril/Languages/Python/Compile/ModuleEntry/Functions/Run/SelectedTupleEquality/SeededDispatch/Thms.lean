@@ -132,12 +132,13 @@ theorem runTryCallsAdjacent_checked {scope : Source.Scope} (space : Namespace) (
     (publication : AdjacentPublication) (plan : ExceptionalTry.Plan (TryStep scope)) (item : Effect) (heap : Heap)
     (observed : observeAdjacentTuple? space context publication (.tryCalls plan) = some (item, heap)) :
     runTryCallsAdjacent space context plan (some publication) =
-      let step := tryPlanStep space context
+      let live := liveNamePlan plan
+      let step := tryPlanStepIn space context live
       let first := settleTryCall ⟨space.moduleGlobals, context.heap, context.escaped, []⟩ space false item heap
       let body := match first.completion with
         | .error _ => first
         | .ok () => ExceptionalTry.runReachedSuite (step true none) first.reached plan.body.tail
-      finishTryPlan space step none body plan := by
+      finishTryPlan space step none body plan (if live then context.frameBuiltins else none) := by
   simp only [runTryCallsAdjacent, observed]
   cases (settleTryCall ⟨space.moduleGlobals, context.heap, context.escaped, []⟩ space false item heap).completion <;> simp
 

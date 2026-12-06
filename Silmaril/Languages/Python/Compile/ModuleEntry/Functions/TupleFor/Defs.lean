@@ -25,6 +25,7 @@ inductive Test (scope : Scope) where
   | residueEqual (value : Operand scope) (divisor expected : Int)
   | intGreater (orEqual : Bool) (left right : Operand scope)
   | both (left right : Test scope)
+  | either (left right : Test scope)
   | textEqual (name : Name) (reference : GlobalReference scope name) (literal : Core.Text)
 
 def literalText? (points : List UInt32) : Option Core.Text :=
@@ -61,6 +62,8 @@ inductive TestOf (scope : Scope) : Expr → Test scope → Prop where
       TestOf scope (.comparison left [(.ge, right)]) (.intGreater true lhs rhs)
   | both {left right lhs rhs} (first : TestOf scope left lhs) (second : TestOf scope right rhs) :
       TestOf scope (.booleanOp .and_ [left, right]) (.both lhs rhs)
+  | either {left right lhs rhs} (first : TestOf scope left lhs) (second : TestOf scope right rhs) :
+      TestOf scope (.booleanOp .or_ [left, right]) (.either lhs rhs)
   | textEqual {name points literal} (reference : GlobalReference scope name)
       (checked : literalText? points = some literal) :
       TestOf scope (.comparison (.name name) [(.eq, .text points)]) (.textEqual name reference literal)
@@ -103,6 +106,37 @@ def checkTest (scope : Scope) : (source : Expr) → Option {test // TestOf scope
     return ⟨.operand checked.val, .operand checked.property⟩
 termination_by source => sizeOf source
 
+/-- The guarded protected-call path needs only two checked live name reads. -/
+def nameOr? (scope : Scope) : (source : Expr) → Option {test // TestOf scope source test}
+  | .booleanOp .or_ [.name left, .name right] => do
+    let lhs ← globalReference? scope left
+    let rhs ← globalReference? scope right
+    return ⟨.either (.operand (.read left lhs)) (.operand (.read right rhs)),
+      .either (.operand (.read left lhs)) (.operand (.read right rhs))⟩
+  | _ => none
+
+structure Update (scope : Scope) where
+  binding : Target scope
+  operator : Core.Closure.IntegerAugment
+  delta : Int
+
+inductive UpdateOf (scope : Scope) : Stmt → Update scope → Prop where
+  | checked {name operator source op delta} (reference : GlobalReference scope name)
+      (operation : counterOperator? operator = some op) (amount : signedInt? source = some delta)
+      (bounded : delta.natAbs ≤ 64) :
+      UpdateOf scope (.augAssign name operator source) ⟨⟨name, reference⟩, op, delta⟩
+
+def update? (scope : Scope) : (source : Stmt) → Option {update // UpdateOf scope source update}
+  | .augAssign name operator source => do
+    let reference ← globalReference? scope name
+    match operation : counterOperator? operator, amount : signedInt? source with
+    | some op, some delta =>
+      if bounded : delta.natAbs ≤ 64 then
+        return ⟨⟨⟨name, reference⟩, op, delta⟩, .checked reference operation amount bounded⟩
+      else none
+    | _, _ => none
+  | _ => none
+
 inductive Atom (scope : Scope) where
   | assign (binding : Target scope) (value : Operand scope)
   | assignText (binding : Target scope) (value : Core.Text)
@@ -131,12 +165,10 @@ inductive Checked (scope : Scope) : Nat → List Stmt → Code scope → Prop wh
       (next : Checked scope depth rest tail) :
       Checked scope depth (.assignTargets [.name name] (.binary .sub left right) :: rest)
         (.step (.subtract ⟨name, reference⟩ lhs rhs) tail)
-  | augment {depth name operator source rest op delta tail} (live : 0 < depth)
-      (reference : GlobalReference scope name) (operation : counterOperator? operator = some op)
-      (amount : signedInt? source = some delta) (bounded : delta.natAbs ≤ 64)
+  | augment {depth statement update rest tail} (selected : UpdateOf scope statement update)
       (next : Checked scope depth rest tail) :
-      Checked scope depth (.augAssign name operator source :: rest)
-        (.step (.augment ⟨name, reference⟩ op delta) tail)
+      Checked scope depth (statement :: rest)
+        (.step (.augment update.binding update.operator update.delta) tail)
   | appendInt {depth name source value rest tail} (live : 0 < depth)
       (reference : GlobalReference scope name) (argument : OperandTranslation scope source value)
       (next : Checked scope depth rest tail) :
@@ -254,15 +286,10 @@ def check (scope : Scope) (depth : Nat) : (source : List Stmt) → Option {code 
     let next ← check scope depth rest
     return ⟨.step (.assign ⟨name, binding⟩ checked.val) next.val, .assign binding checked.property next.property⟩
   | .augAssign name operator source :: rest => do
-    let reference ← globalReference? scope name
-    match operation : counterOperator? operator, amount : signedInt? source with
-    | some op, some delta =>
-      if bounded : 0 < depth ∧ delta.natAbs ≤ 64 then
-        let next ← check scope depth rest
-        return ⟨.step (.augment ⟨name, reference⟩ op delta) next.val,
-          .augment bounded.1 reference operation amount bounded.2 next.property⟩
-      else none
-    | _, _ => none
+    let update ← update? scope (.augAssign name operator source)
+    let next ← check scope depth rest
+    return ⟨.step (.augment update.val.binding update.val.operator update.val.delta) next.val,
+      .augment update.property next.property⟩
   | .expression (.callWith (.attribute (.name name) "append") [(.positional, source)]) :: rest => do
     if live : 0 < depth then
       let reference ← globalReference? scope name
@@ -376,6 +403,9 @@ def Test.eval {scope : Scope} {value error : Type} (read : Operand scope → Exc
   | .both left right => do
     if ← left.eval read truth integer text unsupported then right.eval read truth integer text unsupported
     else return false
+  | .either left right => do
+    if ← left.eval read truth integer text unsupported then return true
+    else right.eval read truth integer text unsupported
   | .textEqual name reference literal => do
     let actual ← read (.read name reference)
     let some reached := text actual | throw unsupported
