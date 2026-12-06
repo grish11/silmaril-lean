@@ -43,10 +43,9 @@ posetal models:
 
 Carried: all posetal ordered region models (antisymmetric hom orders), all
 LetCase inequalities and conjunctions, all written finite-exit inequalities.
-Remaining obligation for a bundled exit-to-realized comorphism: the syntactic
-square `packedPair (mapExit g e) = Pair.map (casePres.map g) (packedPair e)`,
-which needs the LetCase syntax translation and `caseRelabel` to agree on
-derivations. Non-posetal models reach ordered algebras only through a
+The syntactic square `packedPair (mapExit g e) = Pair.map (casePres.map g)
+(packedPair e)` and the bundled exit-to-realized comorphism are in
+`PackedNaturality` (`packedPair_map`, `exitRealizedComorphism`). Non-posetal models reach ordered algebras only through a
 posetal quotient, which is not constructed here.
 -/
 
