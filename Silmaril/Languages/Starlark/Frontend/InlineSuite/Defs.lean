@@ -94,4 +94,20 @@ inductive Parses {Cursor Stmt : Type} (g : Grammar Cursor Stmt) :
       Advances (g.tokens reached) (.ok (.next tail)) → Parses g n (g.resume reached tail) (.error error) →
       Parses g (n + 1) s (.error error)
 
+inductive Arm where
+  | elifArm | elseArm | none
+
+/-- Peek only at the token returned by the completed suite. An enclosing
+outdent or a following statement cannot be skipped to attach a later arm. -/
+@[inline] def armAfter (kind : TokenKind) : Arm :=
+  if kind = .keyword "elif" then .elifArm
+  else if kind = .keyword "else" then .elseArm
+  else .none
+
+/-- Arm attachment at the reached cursor, independently of suite layout. -/
+inductive Follows : TokenKind → Arm → Prop where
+  | elifArm : Follows (.keyword "elif") .elifArm
+  | elseArm : Follows (.keyword "else") .elseArm
+  | none {kind} : kind ≠ .keyword "elif" → kind ≠ .keyword "else" → Follows kind .none
+
 end Silmaril.Languages.Starlark.Frontend.InlineSuite

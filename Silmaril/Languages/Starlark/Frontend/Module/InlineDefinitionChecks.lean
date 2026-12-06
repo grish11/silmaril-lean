@@ -94,13 +94,13 @@ out = f()
   ⟨"for_inline", r#"def f():
     for x in [4]: return x
 out = f()
-"#, "wider", (some "4"), none,
-    "", (some (.unsupported .inlineSuite))⟩,
+"#, "shared", (some "4"), none,
+    "", none⟩,
   ⟨"if_inline", r#"def f():
     if True: return 4
 out = f()
-"#, "wider", (some "4"), none,
-    "", (some (.unsupported .inlineSuite))⟩,
+"#, "shared", (some "4"), none,
+    "", none⟩,
   ⟨"header_semis", r#"events = []
 def note(x):
     events.append(x)

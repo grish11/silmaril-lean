@@ -36,6 +36,13 @@ theorem initializes_iff_runUtf8 {bytes : ByteArray} {parsed : ParsedModule}
   change _ ↔ (parsed.run profile).mapError IntakeError.validation = out.mapError IntakeError.validation
   cases parsed.run profile <;> cases out <;> simp [Except.mapError]
 
+/-- A parsed branch normalizes to the same ordered test and suites for either
+layout, or reports the first lowering failure. -/
+theorem normalizesBranch_iff (span : Span) (test : CallOperand) (yes no : List (LocatedStmt FunctionStmt))
+    (out : Except Diagnostic LoweredBody) :
+    NormalizesBranch test yes no out ↔ lowerBodyStmt span (.branch test yes no) = out :=
+  Silmaril.Proofs.Languages.Starlark.Frontend.Module.normalizesBranch_iff span test yes no out
+
 /-- A suite with at least two statements sequences its first statement before
 lowering the rest in the same order, regardless of its layout. -/
 theorem loweredBody_sequence_cons (first second : LoweredBody) (rest : List LoweredBody) :

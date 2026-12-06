@@ -21,8 +21,9 @@ for the slice are [Integers][integers], [Name binding and variables][names],
    indented nested definitions for live and forward captures. Those now
    reach the normalized closure semantics from source. [Inline `def`
    suites](starlark-frontend.md#inline-definition-suites) reuse those semantics
-   for semicolon-separated statements; inline `if`/`for` remain separate. Lambdas need
-   expression-level closure creation and the same lexical/default ordering,
+   for semicolon-separated statements. Function-scope [inline `if` and
+   `for` suites](starlark-frontend.md#inline-control-suites) reuse the same
+   boundary. Lambdas need expression-level closure creation and the same lexical/default ordering,
    not desugaring to eagerly executed body expressions.
 2. **Comparison coverage.** Direct [lazy range equality](starlark-lists.md#lazy-range-equality)
    now compares sequences despite different bounds, as in pinned

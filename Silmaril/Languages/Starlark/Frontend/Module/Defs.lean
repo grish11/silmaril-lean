@@ -658,6 +658,40 @@ def lowerBodyStmt (span : Span) (source : FunctionStmt) : Except Diagnostic Lowe
 termination_by sizeOf source
 decreasing_by all_goals (simp_all <;> omega)
 
+theorem lowerBodyStmt_branch_eq (span : Span) (test : CallOperand) (yes no : List (LocatedStmt FunctionStmt)) :
+    lowerBodyStmt span (.branch test yes no) = (do
+      let (operand, calls) ← lowerPlacement test
+      let yes ← yes.mapM fun stmt => lowerBodyStmt stmt.span stmt.stmt
+      let no ← no.mapM fun stmt => lowerBodyStmt stmt.span stmt.stmt
+      let y := LoweredBody.sequence yes
+      let n := LoweredBody.sequence no
+      return ⟨operand.elim (fun expr => .branch expr y n) (fun expr => .branchCompExpr expr y n),
+        calls ++ yes.flatMap LoweredBody.applications ++ no.flatMap LoweredBody.applications⟩) := by
+  rw [lowerBodyStmt.eq_5]
+  rw [List.mapM_subtype (g := fun stmt => lowerBodyStmt stmt.span stmt.stmt) (fun _ _ => rfl),
+    List.unattach_attach,
+    List.mapM_subtype (g := fun stmt => lowerBodyStmt stmt.span stmt.stmt) (fun _ _ => rfl), List.unattach_attach]
+
+/-- Layout-independent normalization. Lower the test, then the true and
+false statement lists. This static order does not execute either list. -/
+inductive NormalizesBranch (test : CallOperand) (yes no : List (LocatedStmt FunctionStmt)) :
+    Except Diagnostic LoweredBody → Prop where
+  | testError {error} : lowerPlacement test = .error error → NormalizesBranch test yes no (.error error)
+  | trueError {operand calls error} : lowerPlacement test = .ok (operand, calls) →
+      (yes.mapM fun stmt => lowerBodyStmt stmt.span stmt.stmt) = .error error →
+      NormalizesBranch test yes no (.error error)
+  | falseError {operand calls trueSuite error} : lowerPlacement test = .ok (operand, calls) →
+      (yes.mapM fun stmt => lowerBodyStmt stmt.span stmt.stmt) = .ok trueSuite →
+      (no.mapM fun stmt => lowerBodyStmt stmt.span stmt.stmt) = .error error →
+      NormalizesBranch test yes no (.error error)
+  | emit {operand calls trueSuite falseSuite} : lowerPlacement test = .ok (operand, calls) →
+      (yes.mapM fun stmt => lowerBodyStmt stmt.span stmt.stmt) = .ok trueSuite →
+      (no.mapM fun stmt => lowerBodyStmt stmt.span stmt.stmt) = .ok falseSuite →
+      NormalizesBranch test yes no (.ok (let y := LoweredBody.sequence trueSuite
+        let n := LoweredBody.sequence falseSuite
+        ⟨operand.elim (fun expr => .branch expr y n) (fun expr => .branchCompExpr expr y n),
+          calls ++ trueSuite.flatMap LoweredBody.applications ++ falseSuite.flatMap LoweredBody.applications⟩))
+
 theorem lowerBodyStmt_define_eq (span : Span) (fn : LocatedFunction FunctionStmt) :
     lowerBodyStmt span (.define fn) = (do
       let (signature, applications) ← lowerFunctionHeader fn
