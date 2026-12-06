@@ -36,8 +36,10 @@ def append (prior : Actuals) : ArgumentKind × Expr → Option Actuals
   | (.keyword name, value) => do
     return { prior with keywords := prior.keywords ++ [(name, ← integer? value)] }
   | (.unpackIterable, .list_ values) | (.unpackIterable, .tuple values) => do
+    unless values.length ≤ 3 do none
     return { prior with positionals := prior.positionals ++ (← values.mapM integer?) }
   | (.unpackMapping, .dictionary entries) => do
+    unless entries.length ≤ 3 do none
     let pairs ← entries.mapM mappingEntry?
     -- Dict displays overwrite duplicate literal keys. Do not flatten such a
     -- display as if the duplicate had occurred at the call binding boundary.
@@ -46,6 +48,7 @@ def append (prior : Actuals) : ArgumentKind × Expr → Option Actuals
   | _ => none
 
 def actuals? (source : List (ArgumentKind × Expr)) : Option Actuals := do
+  unless source.length ≤ 3 do none
   let actuals ← source.foldlM append ⟨[], []⟩
   if !actuals.keywords.isEmpty && decide (actuals.positionals.length + actuals.keywords.length ≤ 3) then
     some actuals
@@ -60,8 +63,8 @@ def checkCall? (inner expected : Expr) : Option Code := do
   let .callWith (.name name) args := inner | none
   let .tuple items := expected | none
   let actuals ← actuals? args
-  let values ← items.mapM integer?
-  if 0 < values.length ∧ values.length ≤ 3 then some ⟨name, actuals, values⟩ else none
+  unless 0 < items.length ∧ items.length ≤ 3 do none
+  return ⟨name, actuals, ← items.mapM integer?⟩
 
 def check? : Stmt → Option Code
   | .expression (.call (.name "___assertEqual") [inner, expected])
