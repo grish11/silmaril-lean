@@ -83,23 +83,24 @@ structure Token where
   span : Span
   deriving DecidableEq, Repr, Inhabited
 
-private def isNewline (c : Char) : Bool := c == '\n' || c == '\r'
+@[expose] def isNewline (c : Char) : Bool := c == '\n' || c == '\r'
 
-private def Position.advance (p : Position) (c : Char) (width : Nat := c.utf8Size) : Position :=
+@[expose] def Position.advance (p : Position) (c : Char) (width : Nat := c.utf8Size) : Position :=
   if isNewline c then ⟨p.byte + width, p.line + 1, 1⟩
   else ⟨p.byte + width, p.line, p.column + 1⟩
 
-private structure Cursor where
+/-- Physical source cursor: a CRLF counts as two bytes but one line break. -/
+structure Cursor where
   rest : List Char
   pos : Position := {}
 
-private def Cursor.pop (s : Cursor) : Cursor :=
+@[expose] def Cursor.pop (s : Cursor) : Cursor :=
   match s.rest with
   | '\r' :: '\n' :: rest => ⟨rest, s.pos.advance '\r' 2⟩
   | c :: rest => ⟨rest, s.pos.advance c⟩
   | [] => s
 
-private def Cursor.popN (s : Cursor) (n : Nat) : Cursor :=
+@[expose] def Cursor.popN (s : Cursor) (n : Nat) : Cursor :=
   match n with
   | 0 => s
   | n + 1 => s.pop.popN n
@@ -237,6 +238,35 @@ private def singleQuoteBody (start : Position) (quote : Char) :
           singleQuoteBody start quote fuel after.pop (normalized :: '\\' :: reversed)
       else singleQuoteBody start quote fuel s.pop (c :: reversed)
 
+/-- A delimiter is three consecutive unescaped copies of the opening quote. -/
+@[expose] def Cursor.startsTriple (s : Cursor) (quote : Char) : Bool :=
+  match s.rest with
+  | a :: b :: c :: _ => a == quote && b == quote && c == quote
+  | _ => false
+
+/-- The value of the next physical source unit. Pair with `Cursor.pop` to
+normalize CRLF and CR without discarding their original byte widths. -/
+@[expose] def Cursor.quotedChar (c : Char) : Char := if isNewline c then '\n' else c
+
+/-- Scan after the opening triple delimiter. Store normalized body characters
+in reverse order and stop at the first unescaped triple close. No escape is
+interpreted yet, so even a malformed escape cannot mask a missing close. -/
+@[expose] def tripleQuoteBody (start : Position) (quote : Char) :
+    Nat → Cursor → List Char → Except Diagnostic (List Char × Cursor)
+  | 0, s, _ => .error ⟨.exhausted, ⟨s.pos, s.pos⟩⟩
+  | fuel + 1, s, reversed =>
+    if s.startsTriple quote then .ok (reversed.reverse, s.popN 3)
+    else match s.rest with
+    | [] => .error ⟨.unterminatedQuote, ⟨start, s.pos⟩⟩
+    | c :: _ =>
+      if c == '\\' then
+        let after := s.pop
+        match after.rest with
+        | [] => .error ⟨.unterminatedQuote, ⟨start, after.pos⟩⟩
+        | escaped :: _ =>
+          tripleQuoteBody start quote fuel after.pop (Cursor.quotedChar escaped :: '\\' :: reversed)
+      else tripleQuoteBody start quote fuel s.pop (Cursor.quotedChar c :: reversed)
+
 /-- Map the body result to a token, retaining the source span rather than
 measuring the decoded string. -/
 @[expose] def decodedToken (raw : Bool) (body : List Char) (span : Span) : Except Diagnostic Token :=
@@ -244,18 +274,29 @@ measuring the decoded string. -/
   | .ok value => .ok ⟨.decodedString value, span⟩
   | .error error => .error ⟨.invalidQuotedEscape error, span⟩
 
+/-- Scan the body and close, then decode. The budget is derived from the
+remaining source, not a literal size limit. -/
+@[expose] def tripleQuotedToken (raw : Bool) (start : Position) (quote : Char) (fuel : Nat)
+    (body : Cursor) : Except Diagnostic (Token × Cursor) := do
+  let (text, next) ← tripleQuoteBody start quote fuel body []
+  let token ← decodedToken raw text ⟨start, next.pos⟩
+  return (token, next)
+
 private def quoted (fuel : Nat) (start : Cursor) (prefixLength : Nat) (c : Char) :
     Except Diagnostic (TokenKind × Cursor) := do
   let opener := start.popN prefixLength
   let long := String.ofList [c, c, c]
-  let triple := containsPrefix opener long
+  let triple := opener.startsTriple c
   let delimiter := if triple then long else String.singleton c
   if prefixLength == 0 && !triple then
     let (text, close) := opener.pop.take (fun ch =>
       ch != c && ch != '\\' && ch != '\x00' && !isNewline ch)
     if close.rest.head? == some c then return (.plainString text, close.pop)
   let raw := prefixLength == 1 && start.rest.head? == some 'r'
-  if !triple && (prefixLength == 0 || raw) then
+  if prefixLength == 0 || raw then
+    if triple then
+      let (token, next) ← tripleQuotedToken raw start.pos c fuel (opener.popN 3)
+      return (token.kind, next)
     let (body, next) ← singleQuoteBody start.pos c fuel opener.pop []
     let token ← decodedToken raw body ⟨start.pos, next.pos⟩
     return (token.kind, next)

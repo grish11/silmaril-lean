@@ -111,7 +111,7 @@ out = (mark("\0A"), mark(r"\0A"), hash(mark("\u00E9")))
   ⟨"wide_triple", r#"out = """\0
 next"""
 "#,
-    "wider", some "\"\\x00\\nnext\"", none, "", some (.unsupported .quotedLiteral)⟩]
+    "shared", some "\"\\x00\\nnext\"", none, "", none⟩]
 
 private def faultSpans : List (String × Span) := [
   ("bad_hex", ⟨⟨6, 1, 7⟩, ⟨12, 1, 13⟩⟩),
