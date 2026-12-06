@@ -21,7 +21,7 @@ def fixtures : List InlineDefinitionChecks.Fixture := [
   ⟨"bytes_triple", r#"out = b"""\x80
 """
 "#,
-    "wider", some "b\"\\x80\\n\"", none, "", some (.unsupported .quotedLiteral)⟩,
+    "wider", some "b\"\\x80\\n\"", none, "", none⟩,
   ⟨"close_leaves_extra_quote", r#"out = """first""""
 "#,
     "invalid", none, none, "unexpected newline in string", some (.unterminatedQuote)⟩,
@@ -165,7 +165,7 @@ with backslash separators or drive letters.
   ⟨"raw_bytes_triple", r#"out = rb'''\z
 '''
 "#,
-    "wider", some "b\"\\\\z\\n\"", none, "", some (.unsupported .quotedLiteral)⟩,
+    "wider", some "b\"\\\\z\\n\"", none, "", none⟩,
   ⟨"raw_lines", "out = (r\"\"\"é\r\n# a\r]\\\r\nZ\\q\\0\x00\"\"\", 7)\n",
     "shared", some "(\"é\\n# a\\n]\\\\\\nZ\\\\q\\\\0\\x00\", 7)", none, "", none⟩,
   ⟨"short_closed_hex", r#"out = '''a
@@ -200,7 +200,7 @@ private def check (fixture : InlineDefinitionChecks.Fixture) : Bool := Id.run do
     | "bytes_triple" => some #[128, 10]
     | "raw_bytes_triple" => some #[92, 122, 10]
     | _ => none
-  if let some kind := fixture.rejected.filter (fun _ => binary.isNone) then
+  if let some kind := fixture.rejected then
     let .error (.frontend diagnostic) := runUtf8 fixture.source.toUTF8 | return false
     return diagnostic.kind == kind && (faultSpans.lookup fixture.name).all (· == diagnostic.span)
   let .ok parsed := parseUtf8 fixture.source.toUTF8 | return false

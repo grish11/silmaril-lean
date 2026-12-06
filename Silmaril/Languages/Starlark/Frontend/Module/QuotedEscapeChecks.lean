@@ -33,7 +33,7 @@ def fixtures : List InlineDefinitionChecks.Fixture := [
     "invalid", none, none, "invalid Unicode code point U+D800", some (.invalidQuotedEscape (.surrogate 0xd800))⟩,
   ⟨"bytes_only", r#"out = b"\000\xff"
 "#,
-    "wider", some "b\"\\x00\\xff\"", none, "", some (.unsupported .quotedLiteral)⟩,
+    "wider", some "b\"\\x00\\xff\"", none, "", none⟩,
   ⟨"controls", r#"out = list("\a\b\f\n\r\t\v".elem_ords())
 "#,
     "shared", some "[7, 8, 12, 10, 13, 9, 11]", none, "", none⟩,
@@ -85,7 +85,7 @@ out = gothash
     "shared", some "\"foo\"", none, "", none⟩,
   ⟨"raw_bytes_only", r#"out = rb"\000\xff"
 "#,
-    "wider", some "b\"\\\\000\\\\xff\"", none, "", some (.unsupported .quotedLiteral)⟩,
+    "wider", some "b\"\\\\000\\\\xff\"", none, "", none⟩,
   ⟨"raw_unknown", r#"out = (r"\w\uD800\xff\400", r'\0\000\x00')
 "#,
     "shared", some "(\"\\\\w\\\\uD800\\\\xff\\\\400\", \"\\\\0\\\\000\\\\x00\")", none, "", none⟩,
@@ -138,7 +138,7 @@ private def check (fixture : InlineDefinitionChecks.Fixture) : Bool := Id.run do
     | "bytes_only" => some #[0, 255]
     | "raw_bytes_only" => some "\\000\\xff".toUTF8.data
     | _ => none
-  if let some kind := fixture.rejected.filter (fun _ => binary.isNone) then
+  if let some kind := fixture.rejected then
     let .error (.frontend diagnostic) := runUtf8 fixture.source.toUTF8 | return false
     return diagnostic.kind == kind && (faultSpans.lookup fixture.name).all (· == diagnostic.span)
   let .ok parsed := parseUtf8 fixture.source.toUTF8 | return false
