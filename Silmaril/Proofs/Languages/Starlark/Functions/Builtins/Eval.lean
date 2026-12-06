@@ -189,6 +189,14 @@ private theorem scans_finishState {stop : Bool} {cursor : Cursor} {state : State
   | @next _ _ value s _ _ _ tested _ ih =>
     exact ih.trans (by simpa only [tested, finishState] using truth_finishState value s)
 
+theorem items_iff (id : Builtin) (state : State) (value : Value) (out : Outcome (List Value)) :
+    Items id state value out ↔ items id value state = out :=
+  ⟨items_eq_of_reads, fun eq => eq ▸ reads_items id state value⟩
+
+theorem quantifies_iff (id : Builtin) (stop : Bool) (state : State) (value : Value) (out : Outcome Value) :
+    Quantifies id stop state value out ↔ quantify id stop value state = out :=
+  ⟨quantify_eq_of_quantifies, fun eq => eq ▸ quantifies_quantify id stop state value⟩
+
 theorem quantify_finishState (id : Builtin) (stop : Bool) (state : State) (value : Value) :
     finishState (quantify id stop value state) = state := by
   have unchanged : finishState (acquireIterator value state) = state := by

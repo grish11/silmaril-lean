@@ -47,6 +47,18 @@ theorem truthScans_iff_truthCursor (stop : Bool) (cursor : Cursor) (state : Stat
   ⟨Proofs.Languages.Starlark.Functions.Builtins.truthCursor_eq_of_scans,
     fun h => h ▸ Proofs.Languages.Starlark.Functions.Builtins.scans_truthCursor stop cursor state⟩
 
+/-- Collection rules give the exact fields or fault and reached state. In
+particular a codepoint view does not advertise a length. -/
+theorem items_iff (id : Builtin) (state : State) (value : Lists.Value) (out : Outcome (List Lists.Value)) :
+    Items id state value out ↔ items id value state = out :=
+  Proofs.Languages.Starlark.Functions.Builtins.items_iff id state value out
+
+/-- The variable-width branch uses the same short-circuit outcome contract
+as the counted branch, without a remaining-yield count. -/
+theorem quantifies_iff (id : Builtin) (stop : Bool) (state : State) (value : Lists.Value) (out : Outcome Lists.Value) :
+    Quantifies id stop state value out ↔ quantify id stop value state = out :=
+  Proofs.Languages.Starlark.Functions.Builtins.quantifies_iff id stop state value out
+
 /-- The quantifiers preserve the entire state reached by operand evaluation, even on error. -/
 theorem quantify_finishState (id : Builtin) (stop : Bool) (state : State) (value : Lists.Value) :
     finishState (quantify id stop value state) = state :=
