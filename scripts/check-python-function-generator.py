@@ -13,7 +13,8 @@ REPLAY = BASE['REPLAY']
 EMIT = BASE['PEER']['PEER']['PEER']['EMIT']
 LEAN = BASE['LEAN'].replace('[("___assertEqual", .helper .assertEqual)] ++', '''
       [("___assertEqual", .helper .assertEqual), ("___assertRaises", .helper (.assertRaises .empty)),
-       ("StopIteration", .exceptionClass .stopIteration), ("next", .builtin (.iterator .next))] ++''')
+       ("StopIteration", .exceptionClass .stopIteration), ("NameError", .exceptionClass .nameError),
+       ("next", .builtin (.iterator .next))] ++''')
 
 PROGRAM = '''\
 def f(n):
@@ -46,6 +47,11 @@ ___assertRaises(StopIteration, next, x)
 ___assertRaises(StopIteration, next, x)
 ''', [[0, 9, 1, 9]], None),
     'late_missing_range': ('next(x)\n', [[]], NameError),
+    'closed_after_error': ('''\
+___assertRaises(NameError, next, x)
+___assertRaises(StopIteration, next, x)
+___assertRaises(StopIteration, next, x)
+''', [[]], None),
 }
 
 
@@ -66,9 +72,10 @@ def main():
     inputs, witnesses = [], {}
     for index, (tag, (suffix, _, error)) in enumerate(CHECKS.items()):
         text = PROGRAM + suffix
-        builtins = {'next': next, 'StopIteration': StopIteration, '___assertEqual': assert_equal,
-                    '___assertRaises': assert_raises}
-        if error is None:
+        builtins = {'next': next, 'StopIteration': StopIteration, 'NameError': NameError,
+                    '___assertEqual': assert_equal, '___assertRaises': assert_raises}
+        with_range = tag not in ('late_missing_range', 'closed_after_error')
+        if with_range:
             builtins['range'] = range
         ns = {'__builtins__': builtins}
         try:
@@ -81,7 +88,7 @@ def main():
         witnesses[tag] = None if frame is None else dict(frame.f_locals)
         _, mark, body = EMIT(ast.parse(text, feature_version=(3, 7)), text).partition('public def pythonSource')
         assert mark
-        profile = 'range_full' if error is None else 'range_no_range'
+        profile = 'range_full' if with_range else 'range_no_range'
         inputs.append('section\nopen Source\n' + f'private def p{index}' + body.replace(' : Module ', ' : Source.Module ', 1)
                       + f'\n#eval observe "{tag}" "{profile}" p{index}\nend\n')
     rows = REPLAY['run_batch'](ROOT, REPLAY['PREAMBLE'] + LEAN, inputs)
@@ -107,8 +114,12 @@ def main():
             assert not generator_lists, (tag, generator_lists)
         if tag == 'created':
             assert witnesses[tag] == {'n': 2} and len(cells) == 2, (witnesses[tag], row)
-        if tag == 'late_missing_range':
+        if tag in ('late_missing_range', 'closed_after_error'):
             assert len(cells) == 3 and 'Value.flatList' in cells[2], row
+        if tag == 'closed_after_error':
+            caught = [receipt[2] for receipt in row['receipts'][1:]]
+            assert len(caught) == 3 and 'nameError "range"' in caught[0], row
+            assert all('ExceptionClass.stopIteration' in value for value in caught[1:]), row
         if tag in ('first', 'suffix', 'second_pull', 'exhausted'):
             current = 1 if tag in ('first', 'suffix') else 2
             assert sum(f'current := {current}, stop := 2' in str(cell) for cell in cells) == 1, (tag, cells)

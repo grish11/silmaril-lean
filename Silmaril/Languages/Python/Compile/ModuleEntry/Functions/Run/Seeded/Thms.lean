@@ -346,17 +346,18 @@ theorem observeNestedCallIn_intInstance {space : Namespace} {context : CallConte
   Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.observeNestedCallIn_intInstance
     value helper probe classBinding
 
-/-- A failed inner preparation records the inner failure and skips the
+/-- With the ambient frame, failed inner preparation records the failure and skips the
 outer invocation, including when its saved value is noncallable. -/
 theorem observeNestedCallIn_innerPreparationError {space : Namespace} {context : CallContext}
     {outer inner : String} {operands : List Core.Module.Functions.Operand} {callee : Value} {error : Failure}
     (outerFound : space.lookupGlobal outer = some callee)
+    (ambient : context.frameBuiltins = none)
     (failed : Core.Module.SeededCall.resolveCall space #v[] (.global inner) (operands.map lowerCallOperand) =
       .error error) :
     observeNestedCallIn space context .discard outer [.call inner operands] =
       (⟨.error (.ofCall error), [⟨inner, ⟨.error error, none⟩⟩], none⟩, context.heap) :=
   Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.observeNestedCallIn_innerPreparationError
-    outerFound failed
+    outerFound ambient failed
 
 theorem evalDictionaryGet_agrees (space : Namespace) (heap : Heap)
     (globals : Core.Closure.Executor.GlobalLookup) (test : Core.Module.Dictionary.Get)
@@ -1039,7 +1040,7 @@ theorem settleSavedHelperArgument_int (space : Namespace) (context : CallContext
     let effect := acceptObservation .discard outer result reached
     ({ effect with calls := calls ++ effect.calls }, reached) := by
   simp [settleSavedHelperArgument, observeRemainingCallIn, observeArgumentsIn, observeArgumentIn,
-    lowerCallOperand, Core.Module.SeededCall.Operand.eval, invokeNestedTarget, Except.mapError, Except.map]
+    lowerCallOperand, Core.Module.SeededCall.Operand.eval, invokeNestedTarget, invokeDescriptor, Except.mapError, Except.map]
 
 /-- A failed captured filter lookup retains the state reached by the protected
 operation; neither the arm nor a later filter runs. The separate cleanup
@@ -1087,21 +1088,26 @@ theorem observeModuleNestedCallIn_capturedLookupError {space : Namespace} {conte
     (lookup : capturedNativeRead (applyGlobalWrites space context.heap) context.heap object name = .error error) :
     observeModuleNestedCallIn space context .discard name arguments =
       (⟨.error error, [], none⟩, context.heap) := by
-  simp [observeModuleNestedCallIn, captured, Option.filter, stock, numeric, capturedNestedRoute?, checked,
-    observeCapturedNestedEquality, lookup]
+  by_cases generator : arguments.any (generatorArgument space context) = true <;>
+    simp [observeModuleNestedCallIn, captured, Option.filter, stock, numeric, capturedNestedRoute?, checked,
+      observeCapturedNestedEquality, lookup, generator]
 
 theorem observeModuleNestedCallIn_missing {space : Namespace} {context : CallContext}
     {destination : Core.Module.Functions.Destination} {name : String} {arguments : List Argument}
+    (generator : context.frameBuiltins.filter (fun _ => arguments.any (generatorArgument space context)) = none)
     (stock : context.frameBuiltins.filter (fun _ => arguments.any Argument.isRangeArgument) = none)
     (ambient : context.frameBuiltins.filter (fun _ => arguments.any Argument.isReciprocal) = none)
     (outside : context.frameBuiltins.filter (fun _ => capturedNestedRoute? space context destination name arguments) = none)
     (missing : space.lookupGlobal name = none) : observeModuleNestedCallIn space context destination name arguments =
       (⟨.error (.raised (.runtime (.nameError name))), [], none⟩, context.heap) := by
-  simp [observeModuleNestedCallIn, stock, ambient, outside, missing]
+  simp [observeModuleNestedCallIn, generator, stock, ambient, outside, missing]
 
 theorem observeModuleNestedCallIn_other {space : Namespace} {context : CallContext}
     {outer inner : String} {callee : Value} {arguments : List Core.Module.Functions.Operand} {expected : Int}
     (found : space.lookupGlobal outer = some callee)
+    (notGenerator : context.frameBuiltins.filter (fun _ =>
+      ([.call inner arguments, .scalar (.literal (.int expected))] : List Argument).any
+        (generatorArgument space context)) = none)
     (notCaptured : context.frameBuiltins.filter (fun _ => capturedNestedRoute? space context .discard outer
       [.call inner arguments, .scalar (.literal (.int expected))]) = none)
     (notLinked : boundedLinkedTextActuals? arguments = false)
@@ -1115,7 +1121,7 @@ theorem observeModuleNestedCallIn_other {space : Namespace} {context : CallConte
   have noStock : context.frameBuiltins.filter (fun _ =>
       ([.call inner arguments, .scalar (.literal (.int expected))] : List Argument).any Argument.isRangeArgument) = none := by
     cases context.frameBuiltins <;> rfl
-  rw [noStock, noReciprocal, notCaptured]
+  rw [notGenerator, noStock, noReciprocal, notCaptured]
   have notLinkedSite : linkedTextEquality? outer [.call inner arguments, .scalar (.literal (.int expected))] = false := by
     by_cases name : outer = "___assertEqual" <;> simp [name, linkedTextEquality?, notLinked]
   simp [observeNestedCallIn, found, outside, notLinkedSite]
@@ -1711,12 +1717,13 @@ theorem observeArgumentIn_escaped {space : Namespace} {context : CallContext}
     {name : String} {closure : Function} {value : Int} {arguments : List Core.Module.Functions.Operand}
     (resolved : Core.Module.SeededCall.resolveCall space #v[] (.global name)
       (arguments.map lowerCallOperand) = .ok (.function closure, [.int value]))
-    (admitted : context.acceptsEscapedArgument closure = true) :
+    (admitted : context.acceptsEscapedArgument closure = true)
+    (ambient : context.frameBuiltins = none) :
     observeArgumentIn space context (.call name arguments) true =
       match observeDirectCall space (ordinaryCall space context closure [.literal (.int value)]) with
       | (.ok observed, heap) => (observed.result.mapError .ofCall, [⟨name, observed⟩], heap)
       | (.error error, heap) => (.error error, [], heap) := by
-  simp [observeArgumentIn, observeNamedArgument, resolved, invokeArgumentIn, admitted, argumentObservation]
+  simp [observeArgumentIn, observeNamedArgument, resolved, invokeArgumentIn, admitted, argumentObservation, ambient]
   rfl
 
 theorem observeArgumentIn_escapedZero {space : Namespace} {context : CallContext}
@@ -1868,11 +1875,12 @@ theorem invokePublishedArgument_unrecorded (space : Namespace) (context : CallCo
 theorem observeArgumentIn_resolutionFailure {space : Namespace} {context : CallContext}
     {allowClosureCalls : Bool} {name : String} {arguments : List Core.Module.Functions.Operand}
     {error : Failure}
+    (ambient : context.frameBuiltins = none)
     (failed : Core.Module.SeededCall.resolveCall space #v[] (.global name)
       (arguments.map lowerCallOperand) = .error error) :
     observeArgumentIn space context (.call name arguments) allowClosureCalls =
       (.error (.ofCall error), [⟨name, ⟨.error error, none⟩⟩], context.heap) := by
-  simp [observeArgumentIn, observeNamedArgument, failed, argumentObservation, Except.mapError]
+  simp [observeArgumentIn, observeNamedArgument, ambient, failed, argumentObservation, Except.mapError]
 
 theorem textSliceOperand_agrees {layout : Core.Closure.Layout} (space : Namespace)
     (globals : Core.Closure.Executor.GlobalLookup) (heap : Heap) (frame : Core.Closure.Frame layout)

@@ -956,7 +956,7 @@ def observeFactory (space : Namespace) (state : Core.Closure.Executor.State) :
   | .finished heap (.ok (.int _)) | .finished heap (.ok (.bool _)) | .finished heap (.ok .none)
   | .finished heap (.ok (.float64 _)) | .finished heap (.ok (.exceptionClass _))
   | .finished heap (.ok (.exceptionInstance _)) | .finished heap (.ok (.exceptionTypeTuple _)) | .finished heap (.ok (.updateSequence _))
-  | .finished heap (.ok (.functionTuple ..))
+  | .finished heap (.ok (.functionTuple ..)) | .finished heap (.ok (.generatorFunction _))
   | .finished heap (.ok (.closureTuple _)) | .finished heap (.ok (.closureCell _))
   | .finished heap (.ok (.closureTupleData _)) | .finished heap (.ok (.listPairTuple _))
   | .finished heap (.ok (.localModule _)) | .finished heap (.ok (.bytes _))
@@ -1592,11 +1592,11 @@ def observeArgumentIn (space : Namespace) (context : CallContext) (argument : Ar
           (invokeArgumentIn space { context with heap } allowEscaped callee [value])
         (outcome, calls ++ finalCalls, reached)
   | .call name arguments =>
-    match arguments with
-    | [.readGlobal input] =>
-      if bindsFunctionGenerator space context input then observeGeneratorArgument space context name input
-      else observeNamedArgument space context allowEscaped name arguments
-    | _ => observeNamedArgument space context allowEscaped name arguments
+    if context.frameBuiltins.isSome && (generatorArgument space context (.call name arguments)) then
+      match arguments with
+      | [.readGlobal input] => observeGeneratorArgument space context name input
+      | _ => observeNamedArgument space context allowEscaped name arguments
+    else observeNamedArgument space context allowEscaped name arguments
   -- This assertion operand has no checked Seeded returned-callee bridge.
   | .chainedNullary _ => (.error .unsupported, [], context.heap)
   | .callIndex name argument index =>
