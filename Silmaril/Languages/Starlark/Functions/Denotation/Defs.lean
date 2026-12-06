@@ -46,9 +46,7 @@ def denoteBody (program : Program) (available : List DeclarationId) (body : Body
     Outcome.resume (evalExpr receiver state) fun target next =>
       Outcome.resume (evalExpr subscript next) fun index next =>
         Outcome.resume (readIndex target index next) fun previous next =>
-          Outcome.resume (evalExpr rhs next) fun value next =>
-            Outcome.resume (applyIndexedAugment op previous value next) fun result next =>
-              Outcome.resume (writeIndex target index result next) fun _ => pure .next
+          finishIndexAugment target index op previous (evalExpr rhs next)
   | .augmentNameExpr op target rhs named =>
     Outcome.resume (state.read (.bound target)) fun previous next =>
       finishNameAugment named op target previous (evalExpr rhs next)

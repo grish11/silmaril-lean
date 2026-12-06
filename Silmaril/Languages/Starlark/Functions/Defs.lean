@@ -242,7 +242,24 @@ def applyAugmented : AugmentedOp → Lists.Value → Lists.Value → Meaning Lis
   | .bitOr, .dict left, .dict right => unionDictInPlace left right
   | op, left, right => applyScalarAugmented op left right
 
-abbrev applyIndexedAugment := applyAugmented
+def indexedUnionOperands : Lists.Value → AugmentedOp → Lists.Value → Lists.Value → Option (Address × Address)
+  | .list _, .bitOr, .set left, .set right => some (left, right)
+  | _, _, _, _ => none
+
+/-- Only a direct list target admits exact-set union. Do not inspect the
+store guard here: the union allocates before the eventual indexed write. -/
+def applyIndexedAugment (target : Lists.Value) (op : AugmentedOp) (previous value : Lists.Value) : Meaning Lists.Value :=
+  match indexedUnionOperands target op previous value with
+  | some (left, right) => GoSet.unionAt left (some (.set right))
+  | none => applyAugmented op previous value
+
+/-- The saved raw index is normalized again by the ordinary write, against
+the reached list length; neither the target expression nor the old slot is reread. -/
+def finishIndexAugment (target index : Lists.Value) (op : AugmentedOp)
+    (previous : Lists.Value) (rhs : Outcome Lists.Value) : Outcome Flow :=
+  rhs.resume fun value next =>
+    Outcome.resume (applyIndexedAugment target op previous value next) fun result next =>
+      Outcome.resume (writeIndex target index result next) fun _ => pure .next
 
 inductive NamedSetOperation where
   | union (left right : Address)

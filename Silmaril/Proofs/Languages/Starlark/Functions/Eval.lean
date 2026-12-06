@@ -7,6 +7,7 @@ public import Silmaril.Languages.Starlark.Functions.Expressions.Thms
 public import Silmaril.Languages.Starlark.Lists.Thms
 public import Silmaril.Languages.Starlark.Lists.Iteration.Thms
 import Silmaril.Languages.Starlark.Functions.NamedAugment.Thms
+import Silmaril.Languages.Starlark.Functions.IndexedAugment.Thms
 
 public section
 
@@ -55,6 +56,9 @@ theorem denote_eq_of_exec {program : Program} {available : List DeclarationId} {
     cases signal with
     | returned value => exact False.elim (other value rfl)
     | next | breakLoop | continueLoop => simp only [denoteBody, evaluated, completeTargetAssignment]
+  case augmentIndexExpr _ _ read _ finished selected indexed evaluated =>
+    simpa only [denoteBody, selected, indexed, read, Outcome.resume, evaluated] using
+      (finishesIndexAugment_iff ..).mp finished
   case augmentNameExpr read _ finished evaluated =>
     simpa only [denoteBody, read, Outcome.resume, evaluated] using (finishesNameAugment_iff ..).mp finished
   all_goals
@@ -155,9 +159,7 @@ theorem exec_denote (program : Program) (available : List DeclarationId) (body :
       (Outcome.resume (evalExpr receiver state) fun target next =>
         Outcome.resume (evalExpr subscript next) fun index next =>
           Outcome.resume (readIndex target index next) fun previous next =>
-            Outcome.resume (evalExpr rhs next) fun value next =>
-              Outcome.resume (applyIndexedAugment op previous value next) fun result next =>
-                Outcome.resume (writeIndex target index result next) fun _ => pure .next)
+            finishIndexAugment target index op previous (evalExpr rhs next))
     have receiverRun := exprRun receiver state
     cases selected : evalExpr receiver state with
     | error error next => exact .augmentIndexExprReceiverError (selected ▸ receiverRun)
@@ -170,7 +172,9 @@ theorem exec_denote (program : Program) (available : List DeclarationId) (body :
         dsimp only
         cases read : readIndex target index last with
         | error error stopped => exact .augmentIndexExprReadError (selected ▸ receiverRun) (indexed ▸ subscriptRun) read
-        | ok previous ready => exact .augmentIndexExpr (selected ▸ receiverRun) (indexed ▸ subscriptRun) read (exprRun rhs ready)
+        | ok previous ready =>
+          exact .augmentIndexExpr (selected ▸ receiverRun) (indexed ▸ subscriptRun) read
+            (exprRun rhs ready) ((finishesIndexAugment_iff ..).mpr rfl)
   | augmentNameExpr op target rhs named =>
     rw [denoteBody]
     change Exec program available state (.augmentNameExpr op target rhs named)

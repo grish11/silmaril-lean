@@ -801,16 +801,37 @@ operands do not prevent rebinding. Integer `|=` and in-place dictionary
 `|=` still use their existing branches. A target-load fault skips the RHS;
 a RHS fault precedes the operation; a mixed pair faults without a store.
 
-Only existing local named targets are admitted for set `|=`. The checked
-branch runs the same bounded union plan on two reached sets, then performs
+For existing local named targets, the checked branch runs the same bounded union plan on two reached sets, then performs
 only the ordinary lexical write. A local stored in an owned binding cell
 writes that cell; neither operand cell is edited. Faults
 leave the reached RHS state intact. Each snapshot and the final result cap
-at 1,024. A staged indexed store's temporary name is explicitly excluded,
-so neither direct nor comprehension-staged indexed set `|=` is admitted.
-No new target syntax, other augmentation, keys, iterables, or provisioning
-is added.
+at 1,024. A staged indexed store's temporary name remains excluded from
+this lexical route.
 [Exact continuation and frame](../../Silmaril/Languages/Starlark/Functions/NamedAugment/Thms.lean) · [Same-source oracle](../../scripts/starlark/unicode/README.md#named-set-union-assignment)
+
+### Direct list-indexed set union assignment (`list[index] |= right`)
+
+The pin evaluates the receiver and index once, duplicates those values,
+reads the old slot, evaluates the RHS, computes ordinary set union, then
+attempts `SETINDEX`. Replacing the source binding or the slot on the RHS
+cannot replace the saved receiver or old set. Mutations to either operand
+set are visible to union. Write-back reuses the raw index and normalizes it
+against the reached list length, so RHS growth can change where `-1` writes
+and shrinkage can make an initially valid index invalid.
+
+For two exact sets, the direct checked list route uses the certified union
+plan (each input and final result independently capped at 1,024). The plan
+preserves original representatives. Refusal allocates nothing and skips the
+store. A successful union appends one fresh mutable cell before attempting
+write-back. Invalid index precedes the frozen/active store guards. If the
+store fails, the checked state retains the fresh cell and all earlier effects;
+this retention is a checked-heap fact, not an observation of Go's garbage
+collector. A successful write changes only the selected list slot in addition
+to allocating the union; it does not edit either operand.
+
+Comprehension-staged indexed set `|=`, dictionary targets containing sets,
+other indexed set operators, keys, iterables and default provisioning are
+unchanged. [Continuation correspondence](../../Silmaril/Languages/Starlark/Functions/IndexedAugment/Thms.lean) · [Write-back and fault frame](../../Silmaril/Languages/Starlark/Functions/AugmentedSequence/Thms.lean) · [Same-source oracle](../../scripts/starlark/unicode/README.md#direct-list-indexed-set-union-assignment)
 
 ### Named set subtraction (`name -= right`)
 

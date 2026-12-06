@@ -468,9 +468,7 @@ theorem augmentModuleIndex_agrees (span : Span) (op : AugmentedOp) (receiver sub
         Modules.afterCode (Lists.Outcome.resume (eval targetCode state) fun target next =>
           Lists.Outcome.resume (eval keyCode next) fun index next =>
             Lists.Outcome.resume (Lists.readIndex target index next) fun previous next =>
-              Lists.Outcome.resume (eval rhsCode next) fun value next =>
-                Lists.Outcome.resume (Functions.applyAugmented op previous value next) fun result next =>
-                  Lists.Outcome.resume (Lists.writeIndex target index result next) fun () => pure .next) = out) := by
+              Functions.finishIndexAugment target index op previous (eval rhsCode next)) = out) := by
   refine ⟨by rw [lowerCommand_augmentIndex,
       Silmaril.Proofs.Languages.Starlark.Frontend.Module.lowerIndexedAugmentation_ordinary
         _ _ _ _ _ _ _ _ targetLowered keyLowered rhsLowered]; rfl,
@@ -567,9 +565,7 @@ theorem augmentIndex_agrees (span : Span) (op : AugmentedOp) (receiver subscript
         (Lists.Outcome.resume (denoteExpr program available targetCode state) fun target next =>
           Lists.Outcome.resume (denoteExpr program available keyCode next) fun index next =>
             Lists.Outcome.resume (Lists.readIndex target index next) fun previous next =>
-              Lists.Outcome.resume (denoteExpr program available rhsCode next) fun value next =>
-                Lists.Outcome.resume (Functions.applyIndexedAugment op previous value next) fun result next =>
-                  Lists.Outcome.resume (Lists.writeIndex target index result next) fun () => pure .next) = out) := by
+              Functions.finishIndexAugment target index op previous (denoteExpr program available rhsCode next)) = out) := by
   refine ⟨?_, rfl, Modules.Resolve.compileBody_augmentIndex _ _ _ _ _ _ _ _ _ _ _ _ targetRead keyRead rhsRead,
     exec_augmentIndexExpr_iff_denoteExpr _ _ _ _ _ _ _ _⟩
   rw [lowerBodyStmt_augmentIndex,
