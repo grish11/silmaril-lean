@@ -620,9 +620,10 @@ Earlier runs exposed disagreements that are now fixed:
   - **Same-name functions in disjoint branches** (several inline signatures for one
     name): `<func:f>` resolves with the function the scope sees. With owner scopes that
     is the function the scope's run selects (`Reuse.visibleSigs`: its selection
-    flattened, one function per name), as each owner run types `<func:f>` upstream.
-    Without them, inside a branch, it is the one the enclosing branches declare
-    (`branchSigs`); elsewhere the name is not reused.
+    flattened, one function per name, shared with that run's environment), as each
+    owner run types `<func:f>` upstream. Without owner scopes (a string or version
+    condition) the heuristic lowering is unchanged: the name is not reused, and such
+    modules stay unsupported as before (`Pipeline.Tests`).
     - Upstream's `reuse_same_name` (`get` returning `i32` or `i64`, each branch's global
       reusing its own declared type): unsupported before this, because both globals
       kept `$<func:get>`, whose one definition took the first signature, so the
@@ -631,9 +632,15 @@ Earlier runs exposed disagreements that are now fixed:
     - Use from a nested branch that declares no `get`: before, accepted with a fresh
       `$<func:get>` where upstream reuses `$ti`, a silent difference. Now it is
       upstream's.
+    - An imported `get` in one branch and a defined one in the other: upstream's tokens.
     - Still a gap: a use outside both branches, and two signatures with no declared type
       to reuse (one extra `<func:get>` type). Upstream rejects its own stitched output
       in both; here they are unsupported (`EXPECT_GAP`).
+    - Still unsupported where upstream accepts: one branch's `get` declared with a named
+      type (`fn get: ti`), the other inline (`reuse_same_name_named`,
+      `EXPECT_UNSUPPORTED`). Each function name has one reference type (`funcRefsOf`,
+      the first declaration's), so the else branch's global is typed `ti`. That is the
+      elaboration's per-module function table, not the reuse.
   - **Emission:** when an instruction refers to it, or a value type of a function,
     global, table or element segment does, at any depth of `(@if …)`. Imports, tags and
     type definitions are not visited, since a synthesized name cannot be written there.

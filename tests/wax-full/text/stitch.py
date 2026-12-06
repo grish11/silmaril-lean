@@ -123,12 +123,15 @@ FIXTURES = {
     # Same-name functions in disjoint branches: `<func:get>` resolves with the function the
     # scope's owner run sees (`Lower.Reuse.visibleSigs`): referred to in a nested branch
     # that declares none (`nested`), in an inner branch of the declaring one (`inner`),
-    # with a parameter in one branch, so only the other reuses (`param`); and a top-level
-    # function referred to in a branch (`visible_top`).
+    # with a parameter in one branch, so only the other reuses (`param`); a top-level
+    # function referred to in a branch (`visible_top`); an imported function in one branch
+    # and a defined one in the other (`import`).
     "reuse_same_name_nested.wax": ["p", "q"],
     "reuse_same_name_inner.wax": ["p", "q"],
     "reuse_same_name_param.wax": ["p"],
     "reuse_visible_top.wax": ["p"],
+    "reuse_same_name_import.wax": ["p"],
+    "reuse_same_name_named.wax": ["p"],
     "reuse_same_name_outside.wax": ["p"],
     "reuse_same_name_extra.wax": ["p"],
 }
@@ -141,6 +144,15 @@ UNRESOLVED_TOKEN_EXCEPTIONS = {
 
 # fixture -> the candidate's exact diagnostic line without `-D` (the reference accepts).
 EXPECT_UNSUPPORTED = {
+    # Same-name functions in disjoint branches, one declared with a named type
+    # (`fn get: ti`), the other inline: each function name has one reference type
+    # (`funcRefsOf`, the first declaration's), so the else-branch's global is typed with
+    # `ti` and the combined output is invalid under `not p` (as on main).
+    "reuse_same_name_named.wax": (
+        "unsupported (module): the combined output is invalid in a configuration (in a "
+        "configuration of the conditionals: type mismatch) after each configuration "
+        "type-checked on its own, with upstream's owner plan; only configurations typed on "
+        "their own reject, so this is not decided (module lane)"),
 }
 
 # fixture -> the candidate's exact diagnostic line without `-D`, where the reference

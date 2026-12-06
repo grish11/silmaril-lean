@@ -449,10 +449,9 @@ since that type is not the function's own ("Type mismatch: this produces a value
 '(ref (func …))', but type '(ref $b)' is expected"). Such a reference is mapped to
 `recSentinel b`, and `lowerModuleAll` reports the module unsupported when any lowered
 field refers to one: not accepted, not upstream's message. A name declared with several
-inline signatures (same-name functions in disjoint branches) resolves with the function
-the scope sees: with owner scopes, the one the scope's run selects (`visibleSigs`, as
-each owner run types `<func:f>` upstream); otherwise, inside a branch, the one the
-enclosing branches declare (`branchSigs`); elsewhere it is not reused.
+inline signatures (same-name functions in disjoint branches) resolves, with owner scopes,
+with the function the scope's run selects (`visibleSigs`), as each owner run types
+`<func:f>` upstream; without them it is not reused (the heuristic lowering is unchanged).
 `<string>` and other names are unchanged.
 
 The scope (`collect_reuse_types`): the top-level types, where of several of the same
@@ -468,11 +467,6 @@ structure Reuse where
   scope : List (List ValType × String × Bool) := []
   /-- The plain aliases (defined outside every conditional), expanded in keys. -/
   plain : List (String × ValType) := []
-  /-- Inside conditional branches: the inline signatures the enclosing branches declare
-  directly, innermost first. A reference to `<func:f>` there resolves `f`'s signature
-  here first, as each owner run types `<func:f>` with the function it sees; `sigKey`
-  (unique signatures only) applies otherwise. -/
-  branchSigs : List (String × FuncType) := []
   /-- With owner scopes: the inline signatures of the functions the current scope's run
   selects (its selection flattened), one per name; they decide alone. -/
   visibleSigs : Option (List (String × FuncType)) := none
@@ -522,10 +516,11 @@ where
     | .func none (some sg) _ => [(d.id.desc, sg)]
     | _ => []
 
-/-- Entering a conditional branch: its own types first (the first of a shape first), and
-its own functions' signatures. -/
-def enter (R : Reuse) (fs : List (Located (ModuleField Loc))) : Reuse :=
-  { R with scope := entries R.plain fs ++ R.scope, branchSigs := sigsOf fs ++ R.branchSigs }
+/-- Entering a conditional branch: its own types first (the first of a shape first), and,
+with owner scopes, the signatures its run sees. -/
+def enter (R : Reuse) (fs : List (Located (ModuleField Loc)))
+    (visible : Option (List (String × FuncType))) : Reuse :=
+  { R with scope := entries R.plain fs ++ R.scope, visibleSigs := visible }
 
 /-- The name a reference to a `rec` group member would take (never a declared name). -/
 def recSentinel (b : String) : String := s!"<rec-reuse:{b}>"
@@ -536,9 +531,7 @@ def remap (R : Reuse) (nm : String) : String :=
     let f := ((nm.drop 6).dropEnd 1).toString
     match (match R.visibleSigs with
       | some vs => (vs.lookup f).bind (key R.plain)
-      | none => match R.branchSigs.lookup f with
-        | some sg => key R.plain sg
-        | none => R.sigKey f) with
+      | none => R.sigKey f) with
     | some k => match R.scope.lookup k with
       | some (b, false) => b
       | some (b, true) => recSentinel b
@@ -695,11 +688,6 @@ def segmentFields (env : ModuleEnv) (cfg : Config) (lanes : List LowerLane) (inf
     let init ← init.mapM (constExpr env cfg lanes info (.ref rt))
     return [.elem (some n.desc) (refType id rt) init mode]
   | _ => return []
-
-/-- An imported function declared with an inline signature. -/
-def importSig (d : ImportDecl) : List (String × FuncType) := match d.kind with
-  | .func none (some sg) _ => [(d.id.desc, sg)]
-  | _ => []
 
 /-- Whether a module declares `#![feature = "custom-descriptors"]` (`apply_declared_features`). -/
 def declaresCustomDescriptors (m : Module Loc) : Bool :=
@@ -1062,11 +1050,10 @@ partial def lowerFields (C : FieldCtx) (fields : List (Located (ModuleField Loc)
       -- pipeline then validates that stitched output in every configuration
       -- (`Pipeline.checkStitchedCommuting`).
       let inBranch (env : ModuleEnv) (sel : Selection) (side : Bool)
-          (imports : List (String × Bool × ValType)) (fs : List (Located (ModuleField Loc))) : FieldCtx :=
+          (imports : List (String × Bool × ValType)) (fs : List (Located (ModuleField Loc)))
+          (visible : Option (List (String × FuncType))) : FieldCtx :=
         -- With owner scopes, `<func:f>` resolves with the function the side's run sees.
-        let reuse := if C.opts.owners.isSome
-          then { C.reuse.enter fs with visibleSigs := some (Reuse.sigsOf (flattenSelected sel C.module_)) }
-          else C.reuse.enter fs
+        let reuse := C.reuse.enter fs visible
         { C with inBranch := true, info := { typeInfo env.types with remap := reuse.remap },
                  reuse, selection := sel, scopeImports := imports
                  path := C.path ++ [(f.loc, side)]
@@ -1075,28 +1062,33 @@ partial def lowerFields (C : FieldCtx) (fields : List (Located (ModuleField Loc)
         ownerGlobalsOf C.module_ sel defined
       -- With owner scopes, a branch is typed in its owner run's environment (the
       -- declarations of the branches that run selects), keeping the globals so far.
+      -- With owner scopes, also the signatures the run sees (`Reuse.visibleSigs`), from the
+      -- same flattened selection.
       let scope (side : Bool) (fs : List (Located (ModuleField Loc))) :
-          Except String (ModuleEnv × Selection × List (String × Bool × ValType)) := do
+          Except String (ModuleEnv × Selection × List (String × Bool × ValType) ×
+            Option (List (String × FuncType))) := do
         match C.opts.owners with
         | some os => match os.owner f.loc side with
           | some sel =>
-            let (_, env) ← collectEnv (flattenSelected sel C.module_)
-            pure ({ env with globals := rollingGlobals env.globals sel st.defined, selection := sel }, sel, env.globals)
+            let run := flattenSelected sel C.module_
+            let (_, env) ← collectEnv run
+            pure ({ env with globals := rollingGlobals env.globals sel st.defined, selection := sel }, sel,
+              env.globals, some (Reuse.sigsOf run))
           -- With owner scopes, never fall back to another scope (`Pipeline.ownerScopes?`
           -- checks the plan is complete; this is the lowering's own guard).
           | none => throw s!"{f.loc.start}-{f.loc.stop}: not lowered yet: a branch without an owner run (module lane)"
-        | none => pure (← branchScope st.env.types fs st.env, C.selection, C.scopeImports)
+        | none => pure (← branchScope st.env.types fs st.env, C.selection, C.scopeImports, none)
       -- A partial reference lowering leaves a side off its run's path as a hole.
       let isHole (side : Bool) : Bool := match C.opts.owners with
         | some os => os.partialRef && (os.owner f.loc side).isNone
         | none => false
       let stT ← if isHole true then pure { st with out := [], prov := [] } else do
-        let (envT, selT, impT) ← scope true th.desc
-        lowerFields (inBranch envT selT true impT th.desc) th.desc { st with out := [], prov := [], env := envT }
+        let (envT, selT, impT, visT) ← scope true th.desc
+        lowerFields (inBranch envT selT true impT th.desc visT) th.desc { st with out := [], prov := [], env := envT }
       let stE ← el.mapM fun e => do
         if isHole false then pure { st with out := [], prov := [] } else do
-        let (envE, selE, impE) ← scope false e.desc
-        lowerFields (inBranch envE selE false impE e.desc) e.desc { st with out := [], prov := [], env := envE }
+        let (envE, selE, impE, visE) ← scope false e.desc
+        lowerFields (inBranch envE selE false impE e.desc visE) e.desc { st with out := [], prov := [], env := envE }
       let own (side : Bool) : Option Nat := C.opts.owners.bind (·.ownerRun f.loc side)
       let newGlobals (s : FieldState) := s.env.globals.drop st.env.globals.length
       let newDefined (s : FieldState) := s.defined.drop st.defined.length
@@ -1159,26 +1151,24 @@ def lowerModuleAll (m : Module Loc) (opts : ModuleOptions := {}) :
     { elems := env0.elems.map (·.1)
       describes := types.filterMap fun (n, st) => st.describes.map fun d => (n, d.desc) }
   let lanesL := Lower.lanesWith L
-  let sigs := flat.flatMap fun f => match f.desc with
-    | .func n none (some sg) _ _ => [(n.desc, sg)]
-    | .import_ _ d => importSig d.desc
-    | .importGroup _ ds => ds.flatMap (importSig ·.desc)
-    | _ => []
+  -- Every inline signature, in source order (`Reuse.sigsOf`, the same extraction).
+  let sigs := Reuse.sigsOf flat
   -- `struct_field_names`: the declared field names of each struct type; `make_type_remap`:
   -- a synthesized function type reuses a declared one where upstream does.
   -- With owner scopes, the top level's `<func:f>` resolves with the function the top
   -- level's run (the primary run, or a reference's run) sees.
-  let reuse := { Reuse.top m sigs with
-    visibleSigs := opts.owners.map fun os => Reuse.sigsOf (flattenSelected os.primary m) }
+  -- With owner scopes, the code outside every branch is typed in the primary run's
+  -- environment: the declarations of the branches it selects (flattened once, for the
+  -- environment and the signatures the run sees).
+  let primaryRun := opts.owners.map fun os => flattenSelected os.primary m
+  let reuse := { Reuse.top m sigs with visibleSigs := primaryRun.map Reuse.sigsOf }
   let info : TypeInfo := { typeInfo types with remap := reuse.remap }
   let remap : String → String := info.remap
-  -- With owner scopes, the code outside every branch is typed in the primary run's
-  -- environment: the declarations of the branches it selects.
-  let (envOut, selOut) ← match opts.owners with
-    | some os => do
-      let (_, e) ← collectEnv (flattenSelected os.primary m)
+  let (envOut, selOut) ← match opts.owners, primaryRun with
+    | some os, some run => do
+      let (_, e) ← collectEnv run
       pure ({ e with selection := os.primary }, os.primary)
-    | none => pure (env0, fun _ => none)
+    | _, _ => pure (env0, fun _ => none)
   let C : FieldCtx := { types, env0, cfg, lanes := lanesL, info, opts, module_ := m, selection := selOut, reuse,
                         scopeImports := envOut.globals,
                         run := (opts.owners.map (·.topRun)).getD 0 }
