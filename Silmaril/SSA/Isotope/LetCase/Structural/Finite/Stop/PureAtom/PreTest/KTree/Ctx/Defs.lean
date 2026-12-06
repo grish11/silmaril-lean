@@ -5,16 +5,15 @@ public import Silmaril.SSA.Isotope.LetCase.Structural.Finite.Stop.Exchange.Defs
 
 /-! # Keyed normal forms over composite input contexts
 
-`kfrag_iff` needs an **atomic** input context. A composite input slot (a
+`kterm_iff` needs an **atomic** input context. A composite input slot (a
 product, a sum, unit, empty, nested) is opened at its finitely many shapes, as
 for `CPlan` (`BTree.Ctx`), but the witnesses at the atomic leaves are the keyed
-normal forms of the fragment `FragK`, so they need not be supplied.
+normal forms (`KTree.knorm`, total), so they need not be supplied.
 
 - `KPlan A Γ t u`: a **keyed opening plan**, the `shape` and `exch` nodes of
-  `CPlan`, ending at atomic contexts where both terms are in `FragK`. It is a
-  proposition: a plan exists for **every** context and every pair of fragment
-  terms (`kplan_synth` in the proofs), so it is never an assumption of the
-  public theorems;
+  `CPlan`, ending at atomic contexts. It is a proposition: a plan exists for
+  **every** context and every pair of terms (`KPlan.synth`), so it is never an
+  assumption of the public theorems;
 - `CShape Γ`: a **canonical context leaf**, one shape per input slot;
   `CShape.flat c` is the atomic context of their fresh atom slots (oldest slot
   first, each shape's atoms on top of the older ones), and
@@ -39,13 +38,13 @@ local notation "Σ'" => TSig G gsrc gtrg K P src trg a₀
 
 /-- **A keyed opening plan** for `t`, `u` over `Γ`: open composite slots by
 their shapes, one at a time (moving a slot to the newest position first if
-needed), down to atomic contexts where both terms are in the fragment. -/
+needed), down to atomic contexts. -/
 inductive KPlan (G : Type) (gsrc : G → Ty α) (gtrg : G → PTy α) (K : Type) (P : K → Type)
     (src trg : K → Ty α) (a₀ : α) (A : Ty α) :
     {n : Nat} → BoundCtx (Ty α) n → Tm Empty (TSig G gsrc gtrg K P src trg a₀) n →
       Tm Empty (TSig G gsrc gtrg K P src trg a₀) n → Prop where
   | leaf {n : Nat} {Γ : BoundCtx (Ty α) n} {t u : Tm Empty (TSig G gsrc gtrg K P src trg a₀) n}
-      (hΓ : Atomic Γ) (ht : FragK t) (hu : FragK u) : KPlan G gsrc gtrg K P src trg a₀ A Γ t u
+      (hΓ : Atomic Γ) : KPlan G gsrc gtrg K P src trg a₀ A Γ t u
   | shape {n : Nat} {Γ : BoundCtx (Ty α) n} {X : Ty α}
       {t u : Tm Empty (TSig G gsrc gtrg K P src trg a₀) (n + 1)}
       (next : ∀ s : Shape X,

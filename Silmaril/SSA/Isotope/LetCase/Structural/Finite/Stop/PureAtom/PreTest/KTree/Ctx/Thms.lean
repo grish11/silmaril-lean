@@ -6,18 +6,17 @@ import Silmaril.Proofs.SSA.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreTe
 
 /-! # Keyed normal forms over composite input contexts
 
-`kfrag_iff` / `kfrag_iff_valid` compare fragment terms (`FragK`) over an
+`kterm_iff` / `kterm_iff_valid` compare any two typed terms over an
 **atomic** input context. Here the input context is **arbitrary**: any finite
 list of slots built from atoms, unit, empty, sums and products, nested.
 
 **Plans are generated, not supplied.** `KPlan.synth`: every context has a keyed
-opening plan (`CPlan`'s `shape` and `exch` nodes) for every pair of fragment
-terms: move a composite slot to the newest position, open it at each of its
-shapes, and recurse on the number of composite slots. The fragment is stable
-under the openings and renamings (`fragK_open`, `fragK_rename`: substituting
-free-value syntax keeps recognized computations recognized).
+opening plan (`CPlan`'s `shape` and `exch` nodes) for every pair of terms:
+move a composite slot to the newest position, open it at each of its shapes,
+and recurse on the number of composite slots. The keyed normalizer is total,
+so the atomic leaves need no syntactic side condition.
 
-**Results** (for fragment terms over any context `Γ`):
+**Results** (for any two typed terms over any context `Γ`):
 - **`kctx_iff_runs`**: refinement is exactly inclusion of the runs of every test
   model at **every** valuation of `Γ` (soundness at every valuation, aliased
   codes included; the canonical codes are used only inside the keyed readback
@@ -38,10 +37,9 @@ free-value syntax keeps recognized computations recognized).
 
 **Assumptions kept explicit.** There are no equations between generators
 (distinct symbolic keys are never identified; generator results are opaque
-codes). The fragment is `FragK`: generator applications, tests, requests,
-pairs and injections on recognized (possibly effectful) operands, sequenced by
-`let`, `let₂` and `case`, with test-free leaves. Its stability under openings
-uses only effect-free substitutions (`isFreeV`).
+codes). The signature is the test signature: pure generators, the test, and
+visible requests (any reply types, the empty one included); `abort` is
+normalized (`KTree.Norm`).
 -/
 
 public section
@@ -61,21 +59,10 @@ variable {α : Type} {K : Type} {G : Type} {gsrc : G → Ty α} {gtrg : G → PT
 local notation "Σ'" => TSig G gsrc gtrg K P src trg a₀
 local notation "KP" => KPlan G gsrc gtrg K P src trg a₀
 
-/-- The fragment is stable under renaming. -/
-theorem fragK_rename {n m : Nat} {t : Tm Empty Σ' n} (ρ : Fin n → Fin m) (h : FragK t) :
-    FragK (t.rename ρ) :=
-  PreTestProofs.fragK_rename t ρ h
-
-/-- The fragment is stable under opening a slot at a shape. -/
-theorem fragK_open {n : Nat} {Γ : BoundCtx (Ty α) n} {X : Ty α} (s : Shape X)
-    {t : Tm Empty Σ' (n + 1)} (h : FragK t) : FragK (s.open Γ t) :=
-  PreTestProofs.fragK_open s t h
-
-/-- **Every context has a keyed opening plan** for every pair of fragment
-terms. -/
-theorem KPlan.synth {A : Ty α} {n : Nat} {Γ : BoundCtx (Ty α) n} {t u : Tm Empty Σ' n}
-    (ht : FragK t) (hu : FragK u) : KP A Γ t u :=
-  PreTestProofs.kplan_synth _ le_rfl ht hu
+/-- **Every context has a keyed opening plan** for every pair of terms. -/
+theorem KPlan.synth {A : Ty α} {n : Nat} {Γ : BoundCtx (Ty α) n} {t u : Tm Empty Σ' n} :
+    KP A Γ t u :=
+  PreTestProofs.kplan_synth _ le_rfl
 
 /-- Every canonical leaf's context is atomic. -/
 theorem CShape.atomic {n : Nat} {Γ : BoundCtx (Ty α) n} (c : CShape Γ) :
@@ -103,44 +90,43 @@ theorem KTree.trun_knorm (δ : Code Σ' → Bool) {n m : Nat} {Γ : BoundCtx (Ty
     trun δ (KTree.knorm d σ).termDer ρ = trun δ d (fun i => (σ i).eval ρ) :=
   PreTestProofs.trun_knorm δ d σ ρ
 
-/-- **Fragment terms over any input context, by runs at every valuation.** -/
+/-- **Any two typed terms over any input context, by runs at every valuation.** -/
 theorem kctx_iff_runs {n : Nat} {Γ : BoundCtx (Ty α) n} {t u : Tm Empty Σ' n} {A : Ty α}
-    (d : Derivation Σ' Γ₀ Γ t A) (e : Derivation Σ' Γ₀ Γ u A) (hd : FragK t) (he : FragK u) :
+    (d : Derivation Σ' Γ₀ Γ t A) (e : Derivation Σ' Γ₀ Γ u A) :
     Refinement TEff.pure Γ₀ Q Γ t u A ↔
       ∀ (δ : Code Σ' → Bool) (ρ : BoundEnv (CVal α Σ') Γ),
         Tagged.outcomes (trun δ d ρ) ⊆ Tagged.outcomes (trun δ e ρ) :=
-  ⟨fun h δ ρ => trun_le_of_refinement δ d e h ρ, PreTestProofs.kctx_refine d e hd he⟩
+  ⟨fun h δ ρ => trun_le_of_refinement δ d e h ρ, PreTestProofs.kctx_refine d e⟩
 
-/-- **Ordered strong Elgot conservativity for fragment terms over any input
+/-- **Ordered strong Elgot conservativity for any two typed terms over any input
 context**, of the original typed terms. -/
 theorem kctx_iff_valid {n : Nat} {Γ : BoundCtx (Ty α) n} {t u : Tm Empty Σ' n} {A : Ty α}
-    (d : Derivation Σ' Γ₀ Γ t A) (e : Derivation Σ' Γ₀ Γ u A) (hd : FragK t) (he : FragK u) :
+    (d : Derivation Σ' Γ₀ Γ t A) (e : Derivation Σ' Γ₀ Γ u A) :
     Refinement TEff.pure Γ₀ Q Γ t u A ↔
       V (Morphism.CaseIter.derivation d) (Morphism.CaseIter.derivation e) :=
   ⟨fun h => Ordered.valid_of_refinement TEff.pure h d e,
-    fun hv => PreTestProofs.kctx_refine d e hd he
+    fun hv => PreTestProofs.kctx_refine d e
       (fun δ ρ => PreTestProofs.trun_le_of_valid δ d e hv ρ)⟩
 
 /-- **Split and reassembly via the canonical context leaves**: refinement is
 refinement of the computed keyed normal forms at every leaf. -/
 theorem kctx_iff_leaves {n : Nat} {Γ : BoundCtx (Ty α) n} {t u : Tm Empty Σ' n} {A : Ty α}
-    (d : Derivation Σ' Γ₀ Γ t A) (e : Derivation Σ' Γ₀ Γ u A) (hd : FragK t) (he : FragK u) :
+    (d : Derivation Σ' Γ₀ Γ t A) (e : Derivation Σ' Γ₀ Γ u A) :
     Refinement TEff.pure Γ₀ Q Γ t u A ↔
       ∀ c : CShape Γ, Refinement TEff.pure Γ₀ Q (CShape.flat c).2
         (KTree.knorm d (CShape.assign c)).term (KTree.knorm e (CShape.assign c)).term A :=
-  PreTestProofs.kctx_iff_leaves d e hd he
+  PreTestProofs.kctx_iff_leaves d e
 
 /-- **Split and reassembly via the canonical context leaves, by validity** of
 the computed keyed trees (`ktree_iff_valid` at every leaf). -/
 theorem kctx_iff_leaves_valid {n : Nat} {Γ : BoundCtx (Ty α) n} {t u : Tm Empty Σ' n}
-    {A : Ty α} (d : Derivation Σ' Γ₀ Γ t A) (e : Derivation Σ' Γ₀ Γ u A) (hd : FragK t)
-    (he : FragK u) :
+    {A : Ty α} (d : Derivation Σ' Γ₀ Γ t A) (e : Derivation Σ' Γ₀ Γ u A) :
     Refinement TEff.pure Γ₀ Q Γ t u A ↔
       ∀ c : CShape Γ,
         V (Morphism.CaseIter.derivation (KTree.knorm d (CShape.assign c)).termDer)
           (Morphism.CaseIter.derivation (KTree.knorm e (CShape.assign c)).termDer) :=
-  (kctx_iff_leaves d e hd he).trans (forall_congr' fun c =>
-    ktree_iff_valid (CShape.atomic c) _ _ (KTree.knorm_tleaves d hd _)
-      (KTree.knorm_tleaves e he _))
+  (kctx_iff_leaves d e).trans (forall_congr' fun c =>
+    ktree_iff_valid (CShape.atomic c) _ _ (KTree.knorm_tleaves d _)
+      (KTree.knorm_tleaves e _))
 
 end Silmaril.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreTest

@@ -19,9 +19,9 @@ The proofs of `BTreeNorm`, over symbolic values with generator applications:
   components left to right (pair eta, pair beta), an injection's payload first
   (case eta, case beta), then the step; let associativity and the commuting
   conversions at `let`, `let₂`, `case`;
-- `knorm_equiv`, `knorm_tleaves`: the normal form is derivably the substituted
-  term, and has test-free leaves on `FragK`;
-- `kfrag_refine`: composition with the keyed readback (`ktree_read`).
+- `knorm_equiv`, `knorm_tleaves`: the normal form of **every** typed term is
+  derivably the substituted term, and its leaves are symbolic values;
+- `kterm_refine`: composition with the keyed readback (`ktree_read`).
 -/
 
 public section
@@ -68,10 +68,6 @@ theorem genValue_equiv (g : G) (x : Free Σ' false Δ (gsrc g)) :
 
 theorem fterms_typed (σ : FAssign Σ' Γ Δ) :
     ∀ j, HasType Σ' Γ₀ Δ (FAssign.terms σ j) (Γ.get j) := fun j => free_typed (σ j)
-
-theorem knormLeaf_tl {t : Tm Empty Σ' n} {A : Ty α} (d : Derivation Σ' Γ₀ Γ t A)
-    (σ : FAssign Σ' Γ Δ) (h : TFree t) : (knormLeaf d σ).TLeaves :=
-  tfree_bsubst t _ h (fun i => free_tfree (σ i))
 
 end FSubst
 
@@ -381,14 +377,14 @@ end Step
 
 /-- **`normKK` is derivably the computation followed by its continuation.** -/
 theorem normKK_equiv {A : Ty α} : ∀ {n : Nat} {Γ : BoundCtx (Ty α) n} {t : Tm Empty Σ' n}
-    {X : Ty α} (d : Derivation Σ' Γ₀ Γ t X) (h : isCompK t = true) {m : Nat}
+    {X : Ty α} (d : Derivation Σ' Γ₀ Γ t X) {m : Nat}
     {Δ : BoundCtx (Ty α) m} (σ : FAssign Σ' Γ Δ) (K : Tm Empty Σ' (m + 1)),
     HasType Σ' Γ₀ (Δ.snoc X) K A →
     ∀ (k : {m' : Nat} → {Δ' : BoundCtx (Ty α) m'} → BoundCtx.Renaming Δ Δ' → Free Σ' false Δ' X →
       KT Δ' A),
     (∀ {m' : Nat} {Δ' : BoundCtx (Ty α) m'} (ρ : BoundCtx.Renaming Δ Δ') (v : Free Σ' false Δ' X),
       AbortEquiv TEff.pure Γ₀ Δ' (K.bsubst (contF ρ v)) (k ρ v).term A) →
-    AbortEquiv TEff.pure Γ₀ Δ (.let₁ (t.bsubst (FAssign.terms σ)) K) (normKK d h σ k).term A := by
+    AbortEquiv TEff.pure Γ₀ Δ (.let₁ (t.bsubst (FAssign.terms σ)) K) (normKK d σ k).term A := by
   have value : ∀ {m : Nat} {Δ : BoundCtx (Ty α) m} {X : Ty α} (K : Tm Empty Σ' (m + 1)),
       HasType Σ' Γ₀ (Δ.snoc X) K A →
       ∀ (k : {m' : Nat} → {Δ' : BoundCtx (Ty α) m'} → BoundCtx.Renaming Δ Δ' →
@@ -402,12 +398,24 @@ theorem normKK_equiv {A : Ty α} : ∀ {n : Nat} {Γ : BoundCtx (Ty α) n} {t : 
     exact (Refinement.equiv ((Equiv.let₁ ht (.refl hK)).trans e)).trans (hk (.id Δ) v)
   intro n Γ t X d
   induction d with
-  | fv h => intro hc; cases hc
-  | abort _ _ => intro hc; cases hc
-  | bv => intro hc m Δ σ K hK k hk; exact value K hK k hk _ (σ _) (.refl (free_typed (σ _)))
-  | unit => intro hc m Δ σ K hK k hk; exact value K hK k hk _ .unit (.refl .unit)
+  | @fv n β x C h => exact x.elim
+  | @abort n Γ a C da ih =>
+    intro m Δ σ K hK k hk
+    have ha' := da.toHasType.bsubst (fterms_typed σ)
+    -- `abort a` is `let x = a in abort x` (empty sequencing), and the
+    -- continuation of an empty-typed computation receives no value
+    have hab : HasType Σ' Γ₀ (Δ.snoc .empty) (.abort (.bv 0)) C := .abort .bv
+    have e0 : AbortEquiv TEff.pure Γ₀ Δ (.abort (a.bsubst (FAssign.terms σ)))
+        (.let₁ (a.bsubst (FAssign.terms σ)) (.abort (.bv 0))) C :=
+      Refinement.primitive (LocallyNameless.AbortSequence.sequence ha') (.abort ha')
+        (.let₁ ha' hab)
+    have e1 := Equiv.bindLet (pureEff := TEff.pure) ha' hab hK
+    exact ((Refinement.let₁ e0 (Refinement.refl hK)).trans (Refinement.equiv e1)).trans
+      (ih σ _ (.let₁ hab hK.underBinder) _ (fun _ v => nomatch v))
+  | bv => intro m Δ σ K hK k hk; exact value K hK k hk _ (σ _) (.refl (free_typed (σ _)))
+  | unit => intro m Δ σ K hK k hk; exact value K hK k hk _ .unit (.refl .unit)
   | @pair n Γ a b A₁ B₁ da db iha ihb =>
-    intro hc m Δ σ K hK k hk
+    intro m Δ σ K hK k hk
     have hθ : ∀ j, HasType Σ' Γ₀ Δ (FAssign.terms σ j) (Γ.get j) := fterms_typed σ
     have ha' := da.toHasType.bsubst hθ
     have hb' := db.toHasType.bsubst hθ
@@ -422,7 +430,7 @@ theorem normKK_equiv {A : Ty α} : ∀ {n : Nat} {Γ : BoundCtx (Ty α) n} {t : 
         (.let₁ (.pair (.bv 1) (.bv 0)) K.underBinder.underBinder)) A :=
       .let₁ hb'.lift (.let₁ hP hK.underBinder.underBinder)
     refine (Refinement.equiv (((Equiv.let₁ ep (.refl hK)).trans e1).trans
-      (Equiv.let₁ (.refl ha') e2))).trans (iha (Bool.and_eq_true _ _ ▸ hc).1 σ _ hK₁ _
+      (Equiv.let₁ (.refl ha') e2))).trans (iha σ _ hK₁ _
         (fun ρ x => ?_))
     change AbortEquiv TEff.pure Γ₀ _ (Tm.let₁
       ((Tm.lift (b.bsubst (FAssign.terms σ))).bsubst (contF ρ x))
@@ -431,7 +439,7 @@ theorem normKK_equiv {A : Ty α} : ∀ {n : Nat} {Γ : BoundCtx (Ty α) n} {t : 
     rw [lift_contF]
     have hK₂ := (HasType.let₁ hP hK.underBinder.underBinder).bsubst
       (upSub_typed (contF_typed ρ x) B₁)
-    refine ihb (Bool.and_eq_true _ _ ▸ hc).2 (FAssign.rename σ ρ) _ hK₂ _ (fun ρ' y => ?_)
+    refine ihb (FAssign.rename σ ρ) _ hK₂ _ (fun ρ' y => ?_)
     rw [upSub_contF_contF]
     change AbortEquiv TEff.pure Γ₀ _ (Tm.let₁ (Tm.pair (x.rename ρ').term y.term)
       ((K.underBinder.underBinder).bsubst
@@ -440,7 +448,7 @@ theorem normKK_equiv {A : Ty α} : ∀ {n : Nat} {Γ : BoundCtx (Ty α) n} {t : 
     exact value_stepK K hK k hk (ρ.comp ρ') _ (.pair (x.rename ρ') y)
       (.refl (free_typed (.pair (x.rename ρ') y)))
   | @inl n Γ a A₁ B₁ da ih =>
-    intro hc m Δ σ K hK k hk
+    intro m Δ σ K hK k hk
     have ha' := da.toHasType.bsubst (fterms_typed σ)
     -- `inl a` is `let x = a in inl x`, by case eta and case beta
     have hl : HasType Σ' Γ₀ (Δ.snoc A₁) (.inl (.bv 0)) (.coprod A₁ B₁) := .inl .bv
@@ -449,13 +457,13 @@ theorem normKK_equiv {A : Ty α} : ∀ {n : Nat} {Γ : BoundCtx (Ty α) n} {t : 
       (Equiv.caseEta (pureEff := TEff.pure) (.inl (B := B₁) ha'))
     have e1 := Equiv.bindLet (pureEff := TEff.pure) ha' hl hK
     refine (Refinement.equiv ((Equiv.let₁ ei.symm (.refl hK)).trans e1)).trans
-      (ih hc σ _ (.let₁ (.inl .bv) hK.underBinder) _ (fun ρ x => ?_))
+      (ih σ _ (.let₁ (.inl .bv) hK.underBinder) _ (fun ρ x => ?_))
     change AbortEquiv TEff.pure Γ₀ _ (Tm.let₁ (Tm.inl x.term)
       ((K.underBinder).bsubst (Tm.upSub (contF ρ x)))) _ A
     rw [underBinder_contF (Y := .coprod A₁ B₁)]
     exact value_stepK K hK k hk ρ _ (.inl x) (.refl (free_typed (.inl (B := B₁) x)))
   | @inr n Γ b A₁ B₁ db ih =>
-    intro hc m Δ σ K hK k hk
+    intro m Δ σ K hK k hk
     have hb' := db.toHasType.bsubst (fterms_typed σ)
     have hl : HasType Σ' Γ₀ (Δ.snoc A₁) (.inl (.bv 0)) (.coprod A₁ B₁) := .inl .bv
     have hr : HasType Σ' Γ₀ (Δ.snoc B₁) (.inr (.bv 0)) (.coprod A₁ B₁) := .inr .bv
@@ -463,13 +471,13 @@ theorem normKK_equiv {A : Ty α} : ∀ {n : Nat} {Γ : BoundCtx (Ty α) n} {t : 
       (Equiv.caseEta (pureEff := TEff.pure) (.inr (A := A₁) hb'))
     have e1 := Equiv.bindLet (pureEff := TEff.pure) hb' hr hK
     refine (Refinement.equiv ((Equiv.let₁ ei.symm (.refl hK)).trans e1)).trans
-      (ih hc σ _ (.let₁ (.inr .bv) hK.underBinder) _ (fun ρ y => ?_))
+      (ih σ _ (.let₁ (.inr .bv) hK.underBinder) _ (fun ρ y => ?_))
     change AbortEquiv TEff.pure Γ₀ _ (Tm.let₁ (Tm.inr y.term)
       ((K.underBinder).bsubst (Tm.upSub (contF ρ y)))) _ A
     rw [underBinder_contF (Y := .coprod A₁ B₁)]
     exact value_stepK K hK k hk ρ _ (.inr y) (.refl (free_typed (.inr (A := A₁) y)))
   | @op n Γ f v dv ih =>
-    intro hc m Δ σ K hK k hk
+    intro m Δ σ K hK k hk
     have hv' := dv.toHasType.bsubst (fterms_typed σ)
     -- `let x = f(v) in K` is `let y = v in let x = f(y) in K`
     have e1 := Equiv.bindOp (pureEff := TEff.pure) (f := f) hv' hK
@@ -480,9 +488,9 @@ theorem normKK_equiv {A : Ty α} : ∀ {n : Nat} {Γ : BoundCtx (Ty α) n} {t : 
           AbortEquiv TEff.pure Γ₀ Δ' (Tm.let₁ (Tm.op f x.term)
             (K.rename (ρ.up (instrTrg (τ := Ty α) f)).toFun)) (k' ρ x).term A) →
         AbortEquiv TEff.pure Γ₀ Δ (.let₁ ((Tm.op f v).bsubst (FAssign.terms σ)) K)
-          (normKK dv hc σ k').term A := fun k' hk' => by
+          (normKK dv σ k').term A := fun k' hk' => by
       refine (Refinement.equiv e1).trans
-        (ih hc σ _ (.let₁ (.op .bv) hK.underBinder) k' (fun ρ x => ?_))
+        (ih σ _ (.let₁ (.op .bv) hK.underBinder) k' (fun ρ x => ?_))
       change AbortEquiv TEff.pure Γ₀ _ (Tm.let₁ (Tm.op f x.term)
         ((K.underBinder).bsubst (Tm.upSub (contF ρ x)))) _ A
       rw [underBinder_contF (Y := instrTrg (τ := Ty α) f)]
@@ -495,20 +503,20 @@ theorem normKK_equiv {A : Ty α} : ∀ {n : Nat} {Γ : BoundCtx (Ty α) n} {t : 
       cases p
       exact step _ (fun ρ x => test_stepK K hK k hk ρ x)
   | @let₁ n Γ a b A₁ B₁ da db iha ihb =>
-    intro hc m Δ σ K hK k hk
+    intro m Δ σ K hK k hk
     have hθ : ∀ j, HasType Σ' Γ₀ Δ (FAssign.terms σ j) (Γ.get j) := fterms_typed σ
     have ha' := da.toHasType.bsubst hθ
     have hb' := db.toHasType.bsubst (upSub_typed hθ A₁)
     have e1 := Equiv.bindLet (pureEff := TEff.pure) ha' hb' hK
-    refine (Refinement.equiv e1).trans (iha _ σ _ (.let₁ hb' hK.underBinder) _ (fun ρ v => ?_))
+    refine (Refinement.equiv e1).trans (iha σ _ (.let₁ hb' hK.underBinder) _ (fun ρ v => ?_))
     change AbortEquiv TEff.pure Γ₀ _ (Tm.let₁ ((b.bsubst (Tm.upSub _)).bsubst (contF ρ v))
       ((K.underBinder).bsubst (Tm.upSub (contF ρ v)))) _ A
     rw [upSub_contF, underBinder_contF (Y := B₁)]
-    exact ihb _ _ _ (hK.rename (ρ.up B₁)) _ (fun ρ' w => by
+    exact ihb _ _ (hK.rename (ρ.up B₁)) _ (fun ρ' w => by
       rw [rename_comp_contF]
       exact hk _ w)
   | @let₂ n Γ e c A₁ B₁ C₁ de dc ihe ihc =>
-    intro hc m Δ σ K hK k hk
+    intro m Δ σ K hK k hk
     have hθ : ∀ j, HasType Σ' Γ₀ Δ (FAssign.terms σ j) (Γ.get j) := fterms_typed σ
     have he' := de.toHasType.bsubst hθ
     have hc' := dc.toHasType.bsubst (upSub_typed (upSub_typed hθ A₁) B₁)
@@ -518,7 +526,7 @@ theorem normKK_equiv {A : Ty α} : ∀ {n : Nat} {Γ : BoundCtx (Ty α) n} {t : 
     have e1 := Equiv.bindLetPair (pureEff := TEff.pure) he' hc' hK
     have e2 := Equiv.bindPair (pureEff := TEff.pure) he' hM
     refine (Refinement.equiv (e1.trans e2)).trans
-      (ihe _ σ _ (.let₂ .bv hM.underTwoBinders) _ (fun ρ v => ?_))
+      (ihe σ _ (.let₂ .bv hM.underTwoBinders) _ (fun ρ v => ?_))
     generalize v = w
     cases w with
     | pair x y =>
@@ -527,11 +535,11 @@ theorem normKK_equiv {A : Ty α} : ∀ {n : Nat} {Γ : BoundCtx (Ty α) n} {t : 
         ((c.bsubst (Tm.upSub (Tm.upSub _))).bsubst (contF₂ ρ x y))
         ((K.underBinder.underBinder).bsubst (Tm.upSub (contF₂ ρ x y)))) _ A
       rw [upSub₂_contF₂, underUnder_contF₂ (X := C₁)]
-      exact ihc _ _ _ (hK.rename (ρ.up C₁)) _ (fun ρ' w => by
+      exact ihc _ _ (hK.rename (ρ.up C₁)) _ (fun ρ' w => by
         rw [rename_comp_contF]
         exact hk _ w)
   | @case n Γ e l r A₁ B₁ C₁ de dl dr ihe ihl ihr =>
-    intro hc m Δ σ K hK k hk
+    intro m Δ σ K hK k hk
     have hθ : ∀ j, HasType Σ' Γ₀ Δ (FAssign.terms σ j) (Γ.get j) := fterms_typed σ
     have he' := de.toHasType.bsubst hθ
     have hl' := dl.toHasType.bsubst (upSub_typed hθ A₁)
@@ -543,7 +551,7 @@ theorem normKK_equiv {A : Ty α} : ∀ {n : Nat} {Γ : BoundCtx (Ty α) n} {t : 
     have e1 := Equiv.bindLetCase (pureEff := TEff.pure) he' hl' hr' hK
     have e2 := Equiv.bindCase (pureEff := TEff.pure) he' hL hR
     refine (Refinement.equiv (e1.trans e2)).trans
-      (ihe _ σ _ (.case .bv hL.underBinder hR.underBinder) _ (fun ρ v => ?_))
+      (ihe σ _ (.case .bv hL.underBinder hR.underBinder) _ (fun ρ v => ?_))
     generalize v = w
     cases w with
     | inl x =>
@@ -551,7 +559,7 @@ theorem normKK_equiv {A : Ty α} : ∀ {n : Nat} {Γ : BoundCtx (Ty α) n} {t : 
       change AbortEquiv TEff.pure Γ₀ _ (Tm.let₁ ((l.bsubst (Tm.upSub _)).bsubst (contF ρ x))
         ((K.underBinder).bsubst (Tm.upSub (contF ρ x)))) _ A
       rw [upSub_contF, underBinder_contF (Y := C₁)]
-      exact ihl _ _ _ (hK.rename (ρ.up C₁)) _ (fun ρ' w => by
+      exact ihl _ _ (hK.rename (ρ.up C₁)) _ (fun ρ' w => by
         rw [rename_comp_contF]
         exact hk _ w)
     | inr y =>
@@ -559,247 +567,73 @@ theorem normKK_equiv {A : Ty α} : ∀ {n : Nat} {Γ : BoundCtx (Ty α) n} {t : 
       change AbortEquiv TEff.pure Γ₀ _ (Tm.let₁ ((r.bsubst (Tm.upSub _)).bsubst (contF ρ y))
         ((K.underBinder).bsubst (Tm.upSub (contF ρ y)))) _ A
       rw [upSub_contF, underBinder_contF (Y := C₁)]
-      exact ihr _ _ _ (hK.rename (ρ.up C₁)) _ (fun ρ' w => by
+      exact ihr _ _ (hK.rename (ρ.up C₁)) _ (fun ρ' w => by
         rw [rename_comp_contF]
         exact hk _ w)
 
 /-- The leaves of `normKK` are the continuation's. -/
 theorem normKK_tleaves {A : Ty α} : ∀ {n : Nat} {Γ : BoundCtx (Ty α) n} {t : Tm Empty Σ' n}
-    {X : Ty α} (d : Derivation Σ' Γ₀ Γ t X) (h : isCompK t = true) {m : Nat}
+    {X : Ty α} (d : Derivation Σ' Γ₀ Γ t X) {m : Nat}
     {Δ : BoundCtx (Ty α) m} (σ : FAssign Σ' Γ Δ)
     (k : {m' : Nat} → {Δ' : BoundCtx (Ty α) m'} → BoundCtx.Renaming Δ Δ' → Free Σ' false Δ' X →
       KT Δ' A),
     (∀ {m' : Nat} {Δ' : BoundCtx (Ty α) m'} (ρ : BoundCtx.Renaming Δ Δ') (v : Free Σ' false Δ' X),
-      (k ρ v).TLeaves) → (normKK d h σ k).TLeaves := by
+      (k ρ v).TLeaves) → (normKK d σ k).TLeaves := by
   intro n Γ t X d
   induction d with
-  | fv h => intro hc; cases hc
-  | abort _ _ => intro hc; cases hc
-  | bv => intro hc m Δ σ k hk; exact hk _ _
-  | unit => intro hc m Δ σ k hk; exact hk _ _
+  | @fv n β x C h => exact x.elim
+  | abort da ih => intro m Δ σ k hk; exact ih σ _ (fun _ v => nomatch v)
+  | bv => intro m Δ σ k hk; exact hk _ _
+  | unit => intro m Δ σ k hk; exact hk _ _
   | pair da db iha ihb =>
-    intro hc m Δ σ k hk
-    exact iha _ σ _ (fun ρ x => ihb _ _ _ (fun ρ' y => hk _ _))
-  | inl da ih => intro hc m Δ σ k hk; exact ih _ σ _ (fun ρ x => hk _ _)
-  | inr db ih => intro hc m Δ σ k hk; exact ih _ σ _ (fun ρ y => hk _ _)
+    intro m Δ σ k hk
+    exact iha σ _ (fun ρ x => ihb _ _ (fun ρ' y => hk _ _))
+  | inl da ih => intro m Δ σ k hk; exact ih σ _ (fun ρ x => hk _ _)
+  | inr db ih => intro m Δ σ k hk; exact ih σ _ (fun ρ y => hk _ _)
   | @op n Γ f v dv ih =>
-    intro hc m Δ σ k hk
+    intro m Δ σ k hk
     rcases f with g | ⟨kk | u, p⟩
-    · exact ih _ σ _ (fun ρ x => hk _ _)
-    · exact ih _ σ _ (fun ρ x => fun s => hk _ _)
+    · exact ih σ _ (fun ρ x => hk _ _)
+    · exact ih σ _ (fun ρ x => fun s => hk _ _)
     · cases u
       change Unit at p
       cases p
-      exact ih _ σ _ (fun ρ x => ⟨hk _ _, hk _ _⟩)
+      exact ih σ _ (fun ρ x => ⟨hk _ _, hk _ _⟩)
   | let₁ da db iha ihb =>
-    intro hc m Δ σ k hk
-    exact iha _ σ _ (fun ρ v => ihb _ _ _ (fun ρ' w => hk _ _))
+    intro m Δ σ k hk
+    exact iha σ _ (fun ρ v => ihb _ _ (fun ρ' w => hk _ _))
   | let₂ de dc ihe ihc =>
-    intro hc m Δ σ k hk
-    refine ihe _ σ _ (fun ρ v => ?_)
+    intro m Δ σ k hk
+    refine ihe σ _ (fun ρ v => ?_)
     generalize v = w
     cases w with
-    | pair x y => exact ihc _ _ _ (fun ρ' w => hk _ _)
+    | pair x y => exact ihc _ _ (fun ρ' w => hk _ _)
   | case de dl dr ihe ihl ihr =>
-    intro hc m Δ σ k hk
-    refine ihe _ σ _ (fun ρ v => ?_)
+    intro m Δ σ k hk
+    refine ihe σ _ (fun ρ v => ?_)
     generalize v = w
     cases w with
-    | inl x => exact ihl _ _ _ (fun ρ' w => hk _ _)
-    | inr y => exact ihr _ _ _ (fun ρ' w => hk _ _)
+    | inl x => exact ihl _ _ (fun ρ' w => hk _ _)
+    | inr y => exact ihr _ _ (fun ρ' w => hk _ _)
 
 /-! ## Derivable correctness of the normalizer -/
 
 /-- **The normalizer is derivably correct**, for every derivation and
 assignment. -/
-theorem knorm_equiv : ∀ {n : Nat} {Γ : BoundCtx (Ty α) n} {t : Tm Empty Σ' n} {A : Ty α}
-    (d : Derivation Σ' Γ₀ Γ t A) {m : Nat} {Δ : BoundCtx (Ty α) m} (σ : FAssign Σ' Γ Δ),
+theorem knorm_equiv {n : Nat} {Γ : BoundCtx (Ty α) n} {t : Tm Empty Σ' n} {A : Ty α}
+    (d : Derivation Σ' Γ₀ Γ t A) {m : Nat} {Δ : BoundCtx (Ty α) m} (σ : FAssign Σ' Γ Δ) :
     AbortEquiv TEff.pure Γ₀ Δ (t.bsubst (FAssign.terms σ)) (KTree.knorm d σ).term A := by
-  intro n Γ t A d
-  induction d with
-  | fv h => intro m Δ σ; exact Refinement.refl (substDer (.fv h) _ (fun i => (σ i).derivation)).toHasType
-  | bv => intro m Δ σ; exact Refinement.refl (substDer .bv _ (fun i => (σ i).derivation)).toHasType
-  | op da _ =>
-    intro m Δ σ; exact Refinement.refl (substDer (.op da) _ (fun i => (σ i).derivation)).toHasType
-  | unit => intro m Δ σ; exact Refinement.refl .unit
-  | pair da db _ _ =>
-    intro m Δ σ
-    exact Refinement.refl (substDer (.pair da db) _ (fun i => (σ i).derivation)).toHasType
-  | inl da _ =>
-    intro m Δ σ
-    exact Refinement.refl (substDer (.inl (B := _) da) _ (fun i => (σ i).derivation)).toHasType
-  | inr db _ =>
-    intro m Δ σ
-    exact Refinement.refl (substDer (.inr (A := _) db) _ (fun i => (σ i).derivation)).toHasType
-  | abort da _ =>
-    intro m Δ σ
-    exact Refinement.refl (substDer (.abort (C := _) da) _ (fun i => (σ i).derivation)).toHasType
-  | @let₁ n Γ a b A B da db _ ihb =>
-    intro m Δ σ
-    have hθ : ∀ j, HasType Σ' Γ₀ Δ (FAssign.terms σ j) (Γ.get j) := fterms_typed σ
-    have hb' := db.toHasType.bsubst (upSub_typed hθ A)
-    change AbortEquiv TEff.pure Γ₀ _ (Tm.let₁ (a.bsubst _) (b.bsubst (Tm.upSub _)))
-      (if h : isCompK a then
-        normKK da h σ (fun ρ v => KTree.knorm db (FAssign.snoc (FAssign.rename σ ρ) v))
-      else knormLeaf (.let₁ da db) σ).term B
-    by_cases h : isCompK a = true
-    · rw [dite_eq_left h]
-      exact normKK_equiv da h σ _ hb' _ (fun ρ v => by
-        rw [upSub_contF]
-        exact ihb _)
-    · rw [dite_eq_right h]
-      exact Refinement.refl (substDer (.let₁ da db) _ (fun i => (σ i).derivation)).toHasType
-  | @let₂ n Γ e c A B C de dc _ ihc =>
-    intro m Δ σ
-    have hθ : ∀ j, HasType Σ' Γ₀ Δ (FAssign.terms σ j) (Γ.get j) := fterms_typed σ
-    have he' := de.toHasType.bsubst hθ
-    have hc' := dc.toHasType.bsubst (upSub_typed (upSub_typed hθ A) B)
-    change AbortEquiv TEff.pure Γ₀ _ (Tm.let₂ (e.bsubst _) (c.bsubst (Tm.upSub (Tm.upSub _))))
-      (if h : isCompK e then
-        normKK de h σ (fun ρ v =>
-          match v with
-          | .pair x y => KTree.knorm dc (FAssign.snoc (FAssign.snoc (FAssign.rename σ ρ) x) y))
-      else knormLeaf (.let₂ de dc) σ).term C
-    by_cases h : isCompK e = true
-    · rw [dite_eq_left h]
-      have e1 := Equiv.bindPair (pureEff := TEff.pure) he' hc'
-      refine (Refinement.equiv e1).trans
-        (normKK_equiv de h σ _ (.let₂ .bv hc'.underTwoBinders) _ (fun ρ v => ?_))
-      generalize v = w
-      cases w with
-      | pair x y =>
-        refine (pair_openF ρ x y hc').trans ?_
-        rw [upSub₂_contF₂]
-        exact ihc _
-    · rw [dite_eq_right h]
-      exact Refinement.refl (substDer (.let₂ de dc) _ (fun i => (σ i).derivation)).toHasType
-  | @case n Γ e l r A B C de dl dr _ ihl ihr =>
-    intro m Δ σ
-    have hθ : ∀ j, HasType Σ' Γ₀ Δ (FAssign.terms σ j) (Γ.get j) := fterms_typed σ
-    have he' := de.toHasType.bsubst hθ
-    have hl' := dl.toHasType.bsubst (upSub_typed hθ A)
-    have hr' := dr.toHasType.bsubst (upSub_typed hθ B)
-    change AbortEquiv TEff.pure Γ₀ _ (Tm.case (e.bsubst _) (l.bsubst (Tm.upSub _)) (r.bsubst (Tm.upSub _)))
-      (if h : isCompK e then
-        normKK de h σ (fun ρ v =>
-          match v with
-          | .inl x => KTree.knorm dl (FAssign.snoc (FAssign.rename σ ρ) x)
-          | .inr y => KTree.knorm dr (FAssign.snoc (FAssign.rename σ ρ) y))
-      else knormLeaf (.case de dl dr) σ).term C
-    by_cases h : isCompK e = true
-    · rw [dite_eq_left h]
-      have e1 := Equiv.bindCase (pureEff := TEff.pure) he' hl' hr'
-      refine (Refinement.equiv e1).trans
-        (normKK_equiv de h σ _ (.case .bv hl'.underBinder hr'.underBinder) _ (fun ρ v => ?_))
-      generalize v = w
-      cases w with
-      | inl x =>
-        refine (inl_openF ρ x hl' hr').trans ?_
-        rw [upSub_contF]
-        exact ihl _
-      | inr y =>
-        refine (inr_openF ρ y hl' hr').trans ?_
-        rw [upSub_contF]
-        exact ihr _
-    · rw [dite_eq_right h]
-      exact Refinement.refl (substDer (.case de dl dr) _ (fun i => (σ i).derivation)).toHasType
+  have ht := d.toHasType.bsubst (fterms_typed σ)
+  exact (Refinement.equiv (Equiv.letEta (pureEff := TEff.pure) ht).symm).trans
+    (normKK_equiv d σ (.bv 0) .bv _ (fun ρ v => Refinement.refl (free_typed v)))
 
-/-! ## Test-free leaves on the fragment -/
+/-- **Every leaf of the normal form is test-free**: leaves are symbolic
+values. -/
+theorem knorm_tleaves {n : Nat} {Γ : BoundCtx (Ty α) n} {t : Tm Empty Σ' n} {A : Ty α}
+    (d : Derivation Σ' Γ₀ Γ t A) {m : Nat} {Δ : BoundCtx (Ty α) m} (σ : FAssign Σ' Γ Δ) :
+    (KTree.knorm d σ).TLeaves :=
+  normKK_tleaves d σ _ (fun _ v => free_tfree v)
 
-/-- **On the fragment, every leaf of the normal form is test-free.** -/
-theorem knorm_tleaves : ∀ {n : Nat} {Γ : BoundCtx (Ty α) n} {t : Tm Empty Σ' n} {A : Ty α}
-    (d : Derivation Σ' Γ₀ Γ t A), FragK t → ∀ {m : Nat} {Δ : BoundCtx (Ty α) m}
-    (σ : FAssign Σ' Γ Δ), (KTree.knorm d σ).TLeaves := by
-  intro n Γ t A d
-  induction d with
-  | fv h => intro hF m Δ σ; exact knormLeaf_tl (.fv h) σ hF
-  | bv => intro hF m Δ σ; exact knormLeaf_tl .bv σ hF
-  | op da _ => intro hF m Δ σ; exact knormLeaf_tl (.op da) σ hF
-  | unit => intro hF m Δ σ; exact knormLeaf_tl .unit σ hF
-  | pair da db _ _ => intro hF m Δ σ; exact knormLeaf_tl (.pair da db) σ hF
-  | inl da _ => intro hF m Δ σ; exact knormLeaf_tl (.inl (B := _) da) σ hF
-  | inr db _ => intro hF m Δ σ; exact knormLeaf_tl (.inr (A := _) db) σ hF
-  | abort da _ => intro hF m Δ σ; exact knormLeaf_tl (.abort (C := _) da) σ hF
-  | @let₁ n Γ a b A B da db _ ihb =>
-    intro hF m Δ σ
-    change (if h : isCompK a then
-        normKK da h σ (fun ρ v => KTree.knorm db (FAssign.snoc (FAssign.rename σ ρ) v))
-      else knormLeaf (.let₁ da db) σ).TLeaves
-    simp only [FragK] at hF
-    by_cases h : isCompK a = true
-    · rw [dite_eq_left h]
-      rw [ite_eq_left h] at hF
-      exact normKK_tleaves da h σ _ (fun ρ v => ihb hF _)
-    · rw [dite_eq_right h]
-      rw [ite_eq_right h] at hF
-      exact knormLeaf_tl (.let₁ da db) σ hF
-  | @let₂ n Γ e c A B C de dc _ ihc =>
-    intro hF m Δ σ
-    change (if h : isCompK e then
-        normKK de h σ (fun ρ v =>
-          match v with
-          | .pair x y => KTree.knorm dc (FAssign.snoc (FAssign.snoc (FAssign.rename σ ρ) x) y))
-      else knormLeaf (.let₂ de dc) σ).TLeaves
-    simp only [FragK] at hF
-    by_cases h : isCompK e = true
-    · rw [dite_eq_left h]
-      rw [ite_eq_left h] at hF
-      refine normKK_tleaves de h σ _ (fun ρ v => ?_)
-      generalize v = w
-      cases w with
-      | pair x y => exact ihc hF _
-    · rw [dite_eq_right h]
-      rw [ite_eq_right h] at hF
-      exact knormLeaf_tl (.let₂ de dc) σ hF
-  | @case n Γ e l r A B C de dl dr _ ihl ihr =>
-    intro hF m Δ σ
-    change (if h : isCompK e then
-        normKK de h σ (fun ρ v =>
-          match v with
-          | .inl x => KTree.knorm dl (FAssign.snoc (FAssign.rename σ ρ) x)
-          | .inr y => KTree.knorm dr (FAssign.snoc (FAssign.rename σ ρ) y))
-      else knormLeaf (.case de dl dr) σ).TLeaves
-    simp only [FragK] at hF
-    by_cases h : isCompK e = true
-    · rw [dite_eq_left h]
-      rw [ite_eq_left h] at hF
-      refine normKK_tleaves de h σ _ (fun ρ v => ?_)
-      generalize v = w
-      cases w with
-      | inl x => exact ihl hF.1 _
-      | inr y => exact ihr hF.2 _
-    · rw [dite_eq_right h]
-      rw [ite_eq_right h] at hF
-      exact knormLeaf_tl (.case de dl dr) σ hF
-
-/-! ## Test-free terms are in the fragment -/
-
-theorem fragK_of_tfree : ∀ {n : Nat} (t : Tm Empty Σ' n), TFree t → FragK t
-  | _, .fv _, h => h
-  | _, .bv _, h => h
-  | _, .unit, h => h
-  | _, .op _ _, h => h
-  | _, .pair _ _, h => h
-  | _, .inl _, h => h
-  | _, .inr _, h => h
-  | _, .abort _, h => h
-  | _, .let₁ a b, h => by
-    simp only [FragK]
-    split
-    · exact fragK_of_tfree b h.2
-    · exact h
-  | _, .let₂ e c, h => by
-    simp only [FragK]
-    split
-    · exact fragK_of_tfree c h.2
-    · exact h
-  | _, .case e l r, h => by
-    simp only [FragK]
-    split
-    · exact ⟨fragK_of_tfree l h.2.1, fragK_of_tfree r h.2.2⟩
-    · exact h
-
-/-! ## Identity assignments -/
 /-! ## The identity assignment -/
 
 theorem ofAtomic_term {n : Nat} {Γ : BoundCtx (Ty α) n} (hΓ : Atomic Γ) (i : Fin n) :
@@ -811,23 +645,23 @@ theorem fterms_id {n : Nat} {Γ : BoundCtx (Ty α) n} (hΓ : Atomic Γ) (t : Tm 
     t.bsubst (FAssign.terms (FAssign.ofAtomic hΓ : FAssign Σ' Γ Γ)) = t :=
   (Tm.bsubst_congr (ofAtomic_term hΓ) t).trans (Tm.bsubst_id t)
 
-/-- At an atomic context, the keyed normal form of a fragment term is a tree
+/-- At an atomic context, the keyed normal form of a term is a tree
 with test-free leaves, derivably equal to the term. -/
 theorem knorm_spec {n : Nat} {Γ : BoundCtx (Ty α) n} {t : Tm Empty Σ' n} {A : Ty α}
-    (hΓ : Atomic Γ) (d : Derivation Σ' Γ₀ Γ t A) (hF : FragK t) :
+    (hΓ : Atomic Γ) (d : Derivation Σ' Γ₀ Γ t A) :
     (KTree.knorm d (FAssign.ofAtomic hΓ)).TLeaves ∧
       AbortEquiv TEff.pure Γ₀ Γ t (KTree.knorm d (FAssign.ofAtomic hΓ)).term A := by
   have e := knorm_equiv d (FAssign.ofAtomic hΓ)
   rw [fterms_id hΓ] at e
-  exact ⟨knorm_tleaves d hF _, e⟩
+  exact ⟨knorm_tleaves d _, e⟩
 
 variable [∀ k, Preorder (P k)]
 
 local notation "Qd" => Ordered.caseTheory (tTheory (G := G) (gsrc := gsrc) (gtrg := gtrg)
   (K := K) (P := P) (src := src) (trg := trg) (a₀ := a₀))
 
-/-- **Fragment terms are compared through their keyed normal forms.** -/
-theorem kfrag_iff_norm {n : Nat} {Γ : BoundCtx (Ty α) n} {t u : Tm Empty Σ' n} {A : Ty α}
+/-- **Terms are compared through their keyed normal forms.** -/
+theorem kterm_iff_norm {n : Nat} {Γ : BoundCtx (Ty α) n} {t u : Tm Empty Σ' n} {A : Ty α}
     (hΓ : Atomic Γ) (d : Derivation Σ' Γ₀ Γ t A) (e : Derivation Σ' Γ₀ Γ u A) :
     Refinement TEff.pure Γ₀ Qd Γ t u A ↔
       Refinement TEff.pure Γ₀ Qd Γ (KTree.knorm d (FAssign.ofAtomic hΓ)).term
@@ -837,15 +671,14 @@ theorem kfrag_iff_norm {n : Nat} {Γ : BoundCtx (Ty α) n} {t u : Tm Empty Σ' n
   rw [fterms_id hΓ] at et eu
   exact refine_iff_of_abortEquiv et eu
 
-/-- **Readback of keyed fragment terms**, with no supplied tree. -/
-theorem kfrag_refine {n : Nat} {Γ : BoundCtx (Ty α) n} {t u : Tm Empty Σ' n} {A : Ty α}
-    (hΓ : Atomic Γ) (d : Derivation Σ' Γ₀ Γ t A) (e : Derivation Σ' Γ₀ Γ u A) (hd : FragK t)
-    (he : FragK u)
+/-- **Readback of terms through their keyed normal forms**, with no supplied tree. -/
+theorem kterm_refine {n : Nat} {Γ : BoundCtx (Ty α) n} {t u : Tm Empty Σ' n} {A : Ty α}
+    (hΓ : Atomic Γ) (d : Derivation Σ' Γ₀ Γ t A) (e : Derivation Σ' Γ₀ Γ u A)
     (h : ∀ δ : Code Σ' → Bool, Tagged.outcomes (trun δ d (codeEnv hΓ)) ⊆
       Tagged.outcomes (trun δ e (codeEnv hΓ))) :
     Refinement TEff.pure Γ₀ Qd Γ t u A := by
-  obtain ⟨hT, et⟩ := knorm_spec hΓ d hd
-  obtain ⟨hU, eu⟩ := knorm_spec hΓ e he
+  obtain ⟨hT, et⟩ := knorm_spec hΓ d
+  obtain ⟨hU, eu⟩ := knorm_spec hΓ e
   refine (refine_iff_of_abortEquiv et eu).mpr (ktree_read hΓ _ _ hT hU (fun δ => ?_))
   rw [← trun_of_abortEquiv δ d _ et, ← trun_of_abortEquiv δ e _ eu]
   exact h δ

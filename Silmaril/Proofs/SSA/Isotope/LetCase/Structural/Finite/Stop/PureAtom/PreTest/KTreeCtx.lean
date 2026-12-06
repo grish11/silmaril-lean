@@ -7,15 +7,12 @@ public import Silmaril.Proofs.SSA.Isotope.LetCase.Structural.Finite.Stop.PureAto
 
 /-! # Proofs: keyed normal forms over composite input contexts
 
-- **Fragment stability**: substituting free-value syntax (`isFreeV`, test-free)
-  for variables keeps recognized computations recognized and keeps `FragK`
-  (`fragK_bsubst`); so do renamings and shape openings.
 - **Readback and reassembly along a keyed plan** (`kplan_refine`): the `shape`
   and `exch` nodes of `CPlan` (runs pulled back by `trun_open_pull` and
   `trun_rename`, refinements reassembled by `refine_shape_ext_at` and the inverse
-  exchange), with the keyed readback `kfrag_refine` at the atomic leaves.
+  exchange), with the keyed readback `kterm_refine` at the atomic leaves.
 - **Plan synthesis** (`kplan_synth`): every context has a keyed plan for every
-  pair of fragment terms, by induction on the number of non-atom slots: move a
+  pair of terms, by induction on the number of non-atom slots: move a
   composite slot to the newest position and open it at each shape.
 - **Canonical context leaves**: running a substitution is running the term at
   the substituted values (`trun_substDer`); every valuation of a context is the
@@ -44,148 +41,6 @@ local notation "Σ'" => TSig G gsrc gtrg K P src trg a₀
 local notation "KT" => KTree G gsrc gtrg K P src trg a₀
 local notation "KP" => KPlan G gsrc gtrg K P src trg a₀
 
-/-! ## Fragment stability under free-value substitution -/
-
-theorem isFreeV_bsubst : ∀ {n m : Nat} (v : Tm Empty Σ' n) (θ : Fin n → Tm Empty Σ' m),
-    (∀ i, isFreeV (θ i) = true) → isFreeV (v.bsubst θ) = isFreeV v
-  | _, _, .fv _, _, _ => rfl
-  | _, _, .bv i, _, hθ => (hθ i).trans rfl
-  | _, _, .unit, _, _ => rfl
-  | _, _, .op f a, θ, hθ => by
-    rcases f with g | ⟨k, p⟩
-    · exact isFreeV_bsubst a θ hθ
-    · rfl
-  | _, _, .let₁ _ _, _, _ => rfl
-  | _, _, .pair a b, θ, hθ => by
-    simp only [Tm.bsubst, isFreeV, isFreeV_bsubst a θ hθ, isFreeV_bsubst b θ hθ]
-  | _, _, .let₂ _ _, _, _ => rfl
-  | _, _, .inl a, θ, hθ => isFreeV_bsubst a θ hθ
-  | _, _, .inr b, θ, hθ => isFreeV_bsubst b θ hθ
-  | _, _, .case _ _ _, _, _ => rfl
-  | _, _, .abort _, _, _ => rfl
-
-theorem isFreeV_rename {n m : Nat} (v : Tm Empty Σ' n) (ρ : Fin n → Fin m) :
-    isFreeV (v.rename ρ) = isFreeV v := by
-  rw [← Tm.bsubst_bv_eq_rename]
-  exact isFreeV_bsubst v _ (fun _ => rfl)
-
-/-- Free-value substitutions: every substituted term is test-free free-value
-syntax. -/
-def FreeSub {n m : Nat} (θ : Fin n → Tm Empty Σ' m) : Prop :=
-  ∀ i, isFreeV (θ i) = true ∧ TFree (θ i)
-
-theorem freeSub_up {n m : Nat} {θ : Fin n → Tm Empty Σ' m} (h : FreeSub θ) :
-    FreeSub (Tm.upSub θ) := fun i => by
-  cases i using Fin.cases with
-  | zero => exact ⟨rfl, trivial⟩
-  | succ j => exact ⟨(isFreeV_rename _ _).trans (h j).1, tfree_rename _ _ (h j).2⟩
-
-theorem isCompK_of_freeV : ∀ {n : Nat} (v : Tm Empty Σ' n), isFreeV v = true →
-    isCompK v = true
-  | _, .bv _, _ => rfl
-  | _, .unit, _ => rfl
-  | _, .pair a b, h => by
-    simp only [isFreeV, Bool.and_eq_true] at h
-    simp only [isCompK, isCompK_of_freeV a h.1, isCompK_of_freeV b h.2, Bool.and_self]
-  | _, .inl a, h => isCompK_of_freeV a h
-  | _, .inr b, h => isCompK_of_freeV b h
-  | _, .op f a, h => by
-    rcases f with g | ⟨k, p⟩
-    · exact isCompK_of_freeV a h
-    · cases h
-  | _, .fv _, h => by cases h
-  | _, .let₁ _ _, h => by cases h
-  | _, .let₂ _ _, h => by cases h
-  | _, .case _ _ _, h => by cases h
-  | _, .abort _, h => by cases h
-
-theorem isCompK_bsubst : ∀ {n m : Nat} (t : Tm Empty Σ' n) (θ : Fin n → Tm Empty Σ' m),
-    FreeSub θ → isCompK (t.bsubst θ) = isCompK t
-  | _, _, .fv _, _, _ => rfl
-  | _, _, .bv i, θ, hθ => isCompK_of_freeV (θ i) (hθ i).1
-  | _, _, .unit, _, _ => rfl
-  | _, _, .op f a, θ, hθ => isCompK_bsubst a θ hθ
-  | _, _, .let₁ a b, θ, hθ => by
-    simp only [Tm.bsubst, isCompK, isCompK_bsubst a θ hθ, isCompK_bsubst b _ (freeSub_up hθ)]
-  | _, _, .pair a b, θ, hθ => by
-    simp only [Tm.bsubst, isCompK, isCompK_bsubst a θ hθ, isCompK_bsubst b θ hθ]
-  | _, _, .let₂ a b, θ, hθ => by
-    simp only [Tm.bsubst, isCompK, isCompK_bsubst a θ hθ,
-      isCompK_bsubst b _ (freeSub_up (freeSub_up hθ))]
-  | _, _, .inl a, θ, hθ => isCompK_bsubst a θ hθ
-  | _, _, .inr b, θ, hθ => isCompK_bsubst b θ hθ
-  | _, _, .case e l r, θ, hθ => by
-    simp only [Tm.bsubst, isCompK, isCompK_bsubst e θ hθ, isCompK_bsubst l _ (freeSub_up hθ),
-      isCompK_bsubst r _ (freeSub_up hθ)]
-  | _, _, .abort _, _, _ => rfl
-
-/-- **The fragment is stable under free-value substitution.** -/
-theorem fragK_bsubst : ∀ {n m : Nat} (t : Tm Empty Σ' n) (θ : Fin n → Tm Empty Σ' m),
-    FragK t → FreeSub θ → FragK (t.bsubst θ)
-  | _, _, .let₁ a b, θ, h, hθ => by
-    change FragK (Tm.let₁ _ _)
-    simp only [FragK, isCompK_bsubst a θ hθ] at h ⊢
-    split
-    · next hc => simp only [hc, ite_true] at h; exact fragK_bsubst b _ h (freeSub_up hθ)
-    · next hc =>
-      simp only [hc] at h
-      exact ⟨tfree_bsubst a θ h.1 (fun i => (hθ i).2),
-        tfree_bsubst b _ h.2 (fun i => (freeSub_up hθ i).2)⟩
-  | _, _, .let₂ a b, θ, h, hθ => by
-    change FragK (Tm.let₂ _ _)
-    simp only [FragK, isCompK_bsubst a θ hθ] at h ⊢
-    split
-    · next hc =>
-      simp only [hc, ite_true] at h; exact fragK_bsubst b _ h (freeSub_up (freeSub_up hθ))
-    · next hc =>
-      simp only [hc] at h
-      exact ⟨tfree_bsubst a θ h.1 (fun i => (hθ i).2),
-        tfree_bsubst b _ h.2 (fun i => (freeSub_up (freeSub_up hθ) i).2)⟩
-  | _, _, .case e l r, θ, h, hθ => by
-    change FragK (Tm.case _ _ _)
-    simp only [FragK, isCompK_bsubst e θ hθ] at h ⊢
-    split
-    · next hc =>
-      simp only [hc, ite_true] at h
-      exact ⟨fragK_bsubst l _ h.1 (freeSub_up hθ), fragK_bsubst r _ h.2 (freeSub_up hθ)⟩
-    · next hc =>
-      simp only [hc] at h
-      exact ⟨tfree_bsubst e θ h.1 (fun i => (hθ i).2),
-        tfree_bsubst l _ h.2.1 (fun i => (freeSub_up hθ i).2),
-        tfree_bsubst r _ h.2.2 (fun i => (freeSub_up hθ i).2)⟩
-  | _, _, .fv x, _, h, _ => fragK_of_tfree _ h
-  | _, _, .bv i, _, _, hθ => fragK_of_tfree _ (hθ i).2
-  | _, _, .unit, _, _, _ => fragK_of_tfree _ trivial
-  | _, _, .op f a, θ, h, hθ => fragK_of_tfree _ (tfree_bsubst (.op f a) θ h (fun i => (hθ i).2))
-  | _, _, .pair a b, θ, h, hθ =>
-    fragK_of_tfree _ (tfree_bsubst (.pair a b) θ h (fun i => (hθ i).2))
-  | _, _, .inl a, θ, h, hθ => fragK_of_tfree _ (tfree_bsubst (.inl a) θ h (fun i => (hθ i).2))
-  | _, _, .inr b, θ, h, hθ => fragK_of_tfree _ (tfree_bsubst (.inr b) θ h (fun i => (hθ i).2))
-  | _, _, .abort a, θ, h, hθ =>
-    fragK_of_tfree _ (tfree_bsubst (.abort a) θ h (fun i => (hθ i).2))
-
-theorem fragK_rename {n m : Nat} (t : Tm Empty Σ' n) (ρ : Fin n → Fin m) (h : FragK t) :
-    FragK (t.rename ρ) := by
-  rw [← Tm.bsubst_bv_eq_rename]
-  exact fragK_bsubst t _ h (fun _ => ⟨rfl, trivial⟩)
-
-theorem symbol_freeV {n : Nat} {Δ : BoundCtx (Ty α) n} {A : Ty α} (v : Symbol Δ A) :
-    isFreeV (v.term : Tm Empty Σ' n) = true ∧ TFree (v.term : Tm Empty Σ' n) := by
-  induction v with
-  | var => exact ⟨rfl, trivial⟩
-  | unit => exact ⟨rfl, trivial⟩
-  | pair _ _ iha ihb =>
-    exact ⟨by simp only [Symbol.term, isFreeV, iha.1, ihb.1, Bool.and_self], iha.2, ihb.2⟩
-  | inl _ ih => exact ih
-  | inr _ ih => exact ih
-
-theorem fragK_open {n : Nat} {Γ : BoundCtx (Ty α) n} {X : Ty α} (s : Shape X)
-    (t : Tm Empty Σ' (n + 1)) (h : FragK t) : FragK (s.open Γ t) :=
-  fragK_bsubst t _ h (fun i => by
-    cases i using Fin.cases with
-    | zero => exact symbol_freeV (s.symbol Γ)
-    | succ j => exact ⟨rfl, trivial⟩)
-
 /-! ## Readback and reassembly along a keyed plan -/
 
 variable [∀ k, Preorder (P k)]
@@ -201,7 +56,7 @@ theorem kplan_refine {A : Ty α} : ∀ {n : Nat} {Γ : BoundCtx (Ty α) n} {t u 
     Refinement TEff.pure Γ₀ Qd Γ t u A := by
   intro n Γ t u W
   induction W with
-  | leaf hΓ ht hu => exact fun d e h => kfrag_refine hΓ d e ht hu (fun δ => h δ _)
+  | leaf hΓ => exact fun d e h => kterm_refine hΓ d e (fun δ => h δ _)
   | @shape n Γ X t u next ih =>
     intro d e h
     refine PreProdProofs.refine_shape_ext_at seq_test test_renameStable X d.toHasType
@@ -288,34 +143,33 @@ theorem exists_nonAtom : ∀ {n : Nat} (Γ : BoundCtx (Ty α) n), nonAtoms Γ �
       cases X <;> simp_all [slotW]
 
 omit [∀ k, Preorder (P k)] in
-/-- **Every context has a keyed plan** for every pair of fragment terms. -/
+/-- **Every context has a keyed plan** for every pair of terms. -/
 theorem kplan_synth {A : Ty α} : ∀ (N : Nat) {n : Nat} {Γ : BoundCtx (Ty α) n}
-    {t u : Tm Empty Σ' n}, nonAtoms Γ ≤ N → FragK t → FragK u → KP A Γ t u := by
+    {t u : Tm Empty Σ' n}, nonAtoms Γ ≤ N → KP A Γ t u := by
   intro N
   induction N with
-  | zero => intro n Γ t u hN ht hu; exact .leaf (atomic_of_nonAtoms Γ (by omega)) ht hu
+  | zero => intro n Γ t u hN; exact .leaf (atomic_of_nonAtoms Γ (by omega))
   | succ N ih =>
-    intro n Γ t u hN ht hu
+    intro n Γ t u hN
     by_cases h0 : nonAtoms Γ = 0
-    · exact .leaf (atomic_of_nonAtoms Γ h0) ht hu
+    · exact .leaf (atomic_of_nonAtoms Γ h0)
     obtain ⟨k, hk⟩ := exists_nonAtom Γ h0
     cases n with
     | zero => exact k.elim0
     | succ n =>
-      refine .exch k (.shape fun s => ih ?_ (fragK_open s _ (fragK_rename t _ ht))
-        (fragK_open s _ (fragK_rename u _ hu)))
+      refine .exch k (.shape fun s => ih ?_)
       rw [nonAtoms_extend]
       have := nonAtoms_remove Γ k
       omega
 
-/-- **Runs included at every valuation give refinement**, for fragment terms
+/-- **Runs included at every valuation give refinement**, for any two terms
 over **any** input context. -/
 theorem kctx_refine {n : Nat} {Γ : BoundCtx (Ty α) n} {t u : Tm Empty Σ' n} {A : Ty α}
-    (d : Derivation Σ' Γ₀ Γ t A) (e : Derivation Σ' Γ₀ Γ u A) (hd : FragK t) (he : FragK u)
+    (d : Derivation Σ' Γ₀ Γ t A) (e : Derivation Σ' Γ₀ Γ u A)
     (h : ∀ (δ : Code Σ' → Bool) (ρ : BoundEnv (CVal α Σ') Γ),
       Tagged.outcomes (trun δ d ρ) ⊆ Tagged.outcomes (trun δ e ρ)) :
     Refinement TEff.pure Γ₀ Qd Γ t u A :=
-  kplan_refine (kplan_synth _ le_rfl hd he) d e h
+  kplan_refine (kplan_synth _ le_rfl) d e h
 
 /-! ## Running substitutions -/
 
@@ -460,18 +314,18 @@ theorem cshape_decomp : ∀ {n : Nat} {Γ : BoundCtx (Ty α) n} (ρ : BoundEnv (
 /-- **Composite input contexts, through the keyed normal forms at the canonical
 leaves.** -/
 theorem kctx_iff_leaves {n : Nat} {Γ : BoundCtx (Ty α) n} {t u : Tm Empty Σ' n} {A : Ty α}
-    (d : Derivation Σ' Γ₀ Γ t A) (e : Derivation Σ' Γ₀ Γ u A) (hd : FragK t) (he : FragK u) :
+    (d : Derivation Σ' Γ₀ Γ t A) (e : Derivation Σ' Γ₀ Γ u A) :
     Refinement TEff.pure Γ₀ Qd Γ t u A ↔
       ∀ c : CShape Γ, Refinement TEff.pure Γ₀ Qd (CShape.flat c).2
         (KTree.knorm d (CShape.assign c)).term (KTree.knorm e (CShape.assign c)).term A := by
   constructor
   · intro h c
-    refine ktree_read (cshape_atomic c) _ _ (knorm_tleaves d hd _) (knorm_tleaves e he _)
+    refine ktree_read (cshape_atomic c) _ _ (knorm_tleaves d _) (knorm_tleaves e _)
       (fun δ => ?_)
     rw [trun_knorm, trun_knorm]
     exact trun_le_of_refinement δ d e h _
   · intro h
-    refine kctx_refine d e hd he (fun δ ρ => ?_)
+    refine kctx_refine d e (fun δ ρ => ?_)
     obtain ⟨c, ρ', hc⟩ := cshape_decomp ρ
     have hs := trun_le_of_refinement δ (KTree.knorm d _).termDer (KTree.knorm e _).termDer (h c) ρ'
     rw [trun_knorm, trun_knorm, hc] at hs

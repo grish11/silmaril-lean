@@ -7,7 +7,7 @@ public import Silmaril.Proofs.SSA.Isotope.LetCase.Structural.Finite.Stop.PureAto
 /-! # Proofs: effectful operands
 
 The keyed trees are computed (`rfl`) from the hand-written terms; the
-comparisons go through `kfrag_iff_norm`.
+comparisons go through `kterm_iff_norm`.
 -/
 
 public section
@@ -38,13 +38,6 @@ local notation "OM" => PreProd.ocodeModel (G := Unit) (gsrc := fun _ => N)
   (gtrg := fun _ => PreProd.PTy.atom ()) (K := Bool ⊕ Unit) (P := TP (fun _ => Lv))
   (src := tsrc () (fun _ => N)) (trg := ttrg rtrg)
 
-theorem t_frag (l m : Lv) : FragK (t l m) := by simp [FragK, isCompK, TFree]
-theorem u_frag (l m : Lv) : FragK (u l m) := by simp [FragK, isCompK, TFree]
-theorem tE_frag (l m : Lv) : FragK (tE l m) := by
-  simp [FragK, isCompK, TFree, LocallyNameless.Tm.lift, LocallyNameless.Tm.rename]
-theorem tS_frag (l m : Lv) : FragK (tS l m) := by simp [FragK, isCompK, TFree]
-theorem tP_frag (m m' : Lv) : FragK (tP m m') := by simp [FragK, isCompK, TFree]
-theorem uP_frag (m m' : Lv) : FragK (uP m m') := by simp [FragK, isCompK, TFree]
 
 /-! ## The computed keyed trees -/
 
@@ -58,14 +51,14 @@ theorem knorm_uP_proof (m m' : Lv) : (KTree.knorm (duP m m') σa).term = (TPair 
 /-! ## Accepted: the explicit let-bound forms -/
 
 theorem t_u_proof (l m : Lv) : Ref (t l m) (u l m) N ∧ Ref (u l m) (t l m) N := by
-  rw [kfrag_iff_norm Δa_atom (dt l m) (du l m), kfrag_iff_norm Δa_atom (du l m) (dt l m)]
+  rw [kterm_iff_norm Δa_atom (dt l m) (du l m), kterm_iff_norm Δa_atom (du l m) (dt l m)]
   change Ref (KTree.knorm (dt l m) σa).term (KTree.knorm (du l m) σa).term N ∧
     Ref (KTree.knorm (du l m) σa).term (KTree.knorm (dt l m) σa).term N
   rw [knorm_t_proof, knorm_u_proof]
   exact ⟨Refinement.refl (TT l m).termDer.toHasType, Refinement.refl (TT l m).termDer.toHasType⟩
 
 theorem tP_uP_proof (m m' : Lv) : Ref (tP m m') (uP m m') N ∧ Ref (uP m m') (tP m m') N := by
-  rw [kfrag_iff_norm Δa_atom (dtP m m') (duP m m'), kfrag_iff_norm Δa_atom (duP m m') (dtP m m')]
+  rw [kterm_iff_norm Δa_atom (dtP m m') (duP m m'), kterm_iff_norm Δa_atom (duP m m') (dtP m m')]
   change Ref (KTree.knorm (dtP m m') σa).term (KTree.knorm (duP m m') σa).term N ∧
     Ref (KTree.knorm (duP m m') σa).term (KTree.knorm (dtP m m') σa).term N
   rw [knorm_tP_proof, knorm_uP_proof]
@@ -88,7 +81,7 @@ common first request `s_m(a)` at its canonical fresh reply, `t` continues with
 the test of `g(x)`, which a model answering `inr` everywhere takes to the pure
 result `a`, while `tE` requests `s_m(a)` again. -/
 theorem t_tE_not_proof (l m l' m' : Lv) : ¬ Ref (t l m) (tE l' m') N := by
-  rw [kfrag_iff_norm Δa_atom (dt l m) (dtE l' m')]
+  rw [kterm_iff_norm Δa_atom (dt l m) (dtE l' m')]
   change ¬ Ref (KTree.knorm (dt l m) σa).term (KTree.knorm (dtE l' m') σa).term N
   rw [knorm_t_proof, knorm_tE_proof]
   intro h
@@ -114,7 +107,7 @@ theorem t_tE_not_proof (l m l' m' : Lv) : ¬ Ref (t l m) (tE l' m') N := by
 `a`, `tS` on the generator result `g(a)`: the pending call of `t` names the
 input code, which no call of `tS` does (generator codes are never input codes). -/
 theorem t_tS_not_proof (l m l' m' : Lv) : ¬ Ref (t l m) (tS l' m') N := by
-  rw [kfrag_iff_norm Δa_atom (dt l m) (dtS l' m')]
+  rw [kterm_iff_norm Δa_atom (dt l m) (dtS l' m')]
   change ¬ Ref (KTree.knorm (dt l m) σa).term (KTree.knorm (dtS l' m') σa).term N
   rw [knorm_t_proof, knorm_tS_proof]
   intro h

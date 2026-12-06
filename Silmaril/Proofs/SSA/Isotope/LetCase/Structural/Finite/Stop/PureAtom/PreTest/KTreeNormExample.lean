@@ -29,9 +29,7 @@ local notation "T" => tTheory (G := Unit) (gsrc := fun _ => N)
   (trg := rtrg) (a₀ := ())
 local notation "Ref" => Refinement TEff.pure Γ₀ (Ordered.caseTheory T) Δa
 
-theorem t_frag (l m : Lv) : FragK (t l m) := by simp [FragK, isCompK, TFree]
 
-theorem tA_frag (l m : Lv) : FragK (tA l m) := by simp [FragK, isCompK, TFree]
 
 /-- The computed tree of `t`: the key `g(a)` before the request, `g(y)` after. -/
 theorem knorm_t_proof (l m : Lv) : (KTree.knorm (dt l m) σa).term = (tOne l m).term := rfl
@@ -41,16 +39,16 @@ theorem knorm_tA_proof (l m : Lv) : (KTree.knorm (dtA l m) σa).term = (tSwap l 
 
 theorem t_normal_proof (l m : Lv) :
     (KTree.knorm (dt l m) σa).TLeaves ∧ AbortEquiv TEff.pure Γ₀ Δa (t l m) (tOne l m).term N := by
-  have h := KTree.knorm_spec Δa_atom (dt l m) (t_frag l m)
+  have h := KTree.knorm_spec Δa_atom (dt l m)
   rw [knorm_t_proof] at h
   exact h
 
 theorem t_iff_proof (l l' m m' : Lv) : Ref (t l m) (t l' m') N ↔ l ≤ l' ∧ m ≤ m' := by
-  rw [kfrag_iff_norm Δa_atom (dt l m) (dt l' m'), knorm_t_proof, knorm_t_proof]
+  rw [kterm_iff_norm Δa_atom (dt l m) (dt l' m'), knorm_t_proof, knorm_t_proof]
   exact one_iff l l' m m'
 
 theorem t_tA_not_proof (l l' m m' : Lv) : ¬ Ref (t l m) (tA l' m') N := by
-  rw [kfrag_iff_norm Δa_atom (dt l m) (dtA l' m'), knorm_t_proof, knorm_tA_proof]
+  rw [kterm_iff_norm Δa_atom (dt l m) (dtA l' m'), knorm_t_proof, knorm_tA_proof]
   exact one_swap_not l l' m m'
 
 end Silmaril.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreTestKTreeNormExample

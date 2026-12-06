@@ -30,9 +30,6 @@ local notation "T" => tTheory (G := Unit) (gsrc := fun _ => N)
   (trg := rtrg) (a₀ := ())
 local notation "Ref" => Refinement TEff.pure Γ₀ (Ordered.caseTheory T)
 
-theorem t_frag (l m : Lv) : FragK (t l m) := by simp [FragK, isCompK, TFree]
-theorem tW_frag (l m : Lv) : FragK (tW l m) := by simp [FragK, isCompK, TFree]
-theorem t2_frag (l m : Lv) : FragK (t2 l m) := by simp [FragK, isCompK, TFree]
 
 /-- The two canonical leaves of `Γ2`. -/
 theorem leaves (c : CShape Γ2) : c = cInl ∨ c = cInr := by
@@ -63,8 +60,8 @@ theorem knorm_tW_inr_proof (l m : Lv) :
 /-! ## Accepted: a different schedule -/
 
 theorem t_t2_proof (l m : Lv) : Ref Γ2 (t l m) (t2 l m) N ∧ Ref Γ2 (t2 l m) (t l m) N := by
-  rw [kctx_iff_leaves (dt l m) (dt2 l m) (t_frag l m) (t2_frag l m),
-    kctx_iff_leaves (dt2 l m) (dt l m) (t2_frag l m) (t_frag l m)]
+  rw [kctx_iff_leaves (dt l m) (dt2 l m),
+    kctx_iff_leaves (dt2 l m) (dt l m)]
   refine ⟨fun c => ?_, fun c => ?_⟩ <;> rcases leaves c with rfl | rfl
   · rw [knorm_t_inl_proof, knorm_t2_inl_proof]
     exact Refinement.refl (TInl l m).termDer.toHasType
@@ -95,7 +92,7 @@ theorem ret_ne : ¬ Ref Δ2 (ret (Γ := Δ2) 0 rfl).term (ret (Γ := Δ2) 1 rfl)
     cases eq_of_heq hh
 
 theorem t_tW_not_proof (l m l' m' : Lv) : ¬ Ref Γ2 (t l m) (tW l' m') N := fun h => by
-  have hc := (kctx_iff_leaves (dt l m) (dtW l' m') (t_frag l m) (tW_frag l' m')).mp h cInr
+  have hc := (kctx_iff_leaves (dt l m) (dtW l' m')).mp h cInr
   rw [knorm_t_inr_proof, knorm_tW_inr_proof] at hc
   exact ret_ne hc
 
