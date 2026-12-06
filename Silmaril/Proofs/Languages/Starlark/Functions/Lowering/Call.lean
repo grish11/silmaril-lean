@@ -529,20 +529,32 @@ private theorem zipAction (values : List Value) : FrameAction (Builtins.zipAt va
     all_goals first | exact actionBind (tupleRowsAction _) actionAllocate | exact actionThrow _
 
 private theorem reversedAction (source : Value) : FrameAction (Builtins.reversedAt source) := by
-  have acquire : FrameAction (Builtins.acquireReversed source) := by
+  have counted : FrameAction (Builtins.acquireReversed source) := by
     cases source <;> simp only [Builtins.acquireReversed.eq_def]
     all_goals try exact acquireAction _
     exact actionMap (fun rows => (some _, Cursor.dictKeys rows))
       ⟨frameDict _, scopeProject _ (fun | .dict rows => some rows | _ => none)⟩
+  have acquire : FrameAction (Builtins.acquireReversedSequential source) := by
+    cases source <;> simp only [Builtins.acquireReversedSequential.eq_def]
+    all_goals first | exact actionPure _ | exact actionMap _ counted
   unfold Builtins.reversedAt
   split
   · apply actionBind acquire
     rintro ⟨guard, cursor⟩
     apply scopedCursorAction _ guard
-    unfold Builtins.reverseCursor
-    split
-    · exact actionAllocate _
-    · exact actionThrow _
+    cases cursor with
+    | counted cursor =>
+      change FrameAction (Builtins.reverseCursor cursor)
+      unfold Builtins.reverseCursor
+      split
+      · exact actionAllocate _
+      · exact actionThrow _
+    | runes ordinal cursor =>
+      rcases scan : (Iteration.SequentialCursor.runes ordinal cursor).boundedPrefix Builtins.reversedLimit with ⟨values, tail⟩
+      simp only [Builtins.reverseSequential, scan]
+      split
+      · exact actionAllocate _
+      · exact actionThrow _
   · exact actionThrow _
 
 private theorem sortedCursorAction (reverse : Bool) (cursor : Cursor) :

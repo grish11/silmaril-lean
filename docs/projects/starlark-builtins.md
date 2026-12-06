@@ -2120,7 +2120,7 @@ Their agreement theorems connect the relations to the executable.
 | `list`, `tuple` | Traverse forward once, then allocate the fresh result; no length query or pre-count. These materializers retain their existing uncapped collection profile. |
 | `any`, `all` | Visit only until decisive or exhausted. An ordinal NUL is false; a one-scalar text value, even NUL, is true. The reached state is unchanged. |
 | `enumerate` | [Bounded sequential collection](#enumerate) admits up to 1,024 yields. It uses byte-offset exhaustion only to distinguish equality from exceeding the bound. |
-| `reversed` | Not admitted. Its existing counted collect-and-reverse contract is unchanged. |
+| `reversed` | [Bounded sequential collection](#reversed) saves up to 1,024 yields in forward order, then reverses them on exhaustion. The existing counted contract is unchanged. |
 | `sorted` | Not admitted. It must collect before decoration and keep the existing 20-item sort profile and callback/comparison schedule. |
 | `zip` | [Mixed rows](#zip) step left to right through the shortest input's first EOF, retaining the discarded prefix in the step trace. Up to 1,024 complete rows; the all-counted path is unchanged. |
 | `min`, `max` | [Streaming extrema](#streaming-min-and-max) use the same 1,024-item budget and visit/key/comparison order as counted inputs, with byte-offset exhaustion. No unused tail is collected. |
@@ -2479,8 +2479,8 @@ arity faults before the carrier check or heap access. The
 unpacks an `Iterable`, not a `Sequence` or an `Indexable`. It acquires the
 iterator before asking `Len` for an optional capacity hint, takes `Next`
 values in forward order until exhaustion, reverses the saved references,
-constructs a new list, and defers `Done`. A length hint does not determine
-the number of yields. Plain strings are not iterable despite having length
+constructs a new list, and then runs deferred `Done`. A length hint does
+not determine the number of yields. Plain strings are not iterable despite having length
 and indexed bytes.
 
 The checked materialization carriers are lists, tuples, ordered dictionary
@@ -2491,7 +2491,15 @@ for these cursors, not a host hint. As for `enumerate` and `zip`, at most
 **1,024** yielded items may be materialized. Oversized cursors fault after
 acquisition and before collecting any elements or allocating a result.
 The range size check does not enumerate a range. Optional sets, bytes
-views, codepoint views and host iterators are not admitted.
+views and host iterators remain outside the contract.
+
+Both codepoint views acquire an unguarded cursor at byte zero. Collection
+records up to 1,024 forward yields, then tests the frontier for exhaustion
+without decoding the next item. On EOF the collector has the complete
+sequence; otherwise `.reversedSequentialLimit 1024` returns before result
+allocation or decoding yield 1,025. This checked bound counts yields, not
+bytes: 1,024 four-byte scalars fit, while malformed bytes can consume the
+budget earlier. Go has no corresponding cutoff.
 
 One fresh mutable list is appended to the reached heap on success, even
 with an empty or frozen source. Its fields are the actual yielded values
@@ -2501,8 +2509,17 @@ both exits, preserving duplicate guards. Read or cutoff faults retain
 operand effects and change none of the state reached by the call.
 [`Reverses`, `reverses_iff`, `reverses_exact`](../../Silmaril/Languages/Starlark/Functions/Builtins/Reversed/Thms.lean)
 certify the rule, exact heap change, and preservation of the rest of the
-state. These claims do not identify checked guards or heap layout with Go's
-implementation.
+state. `reversesRune_trace` additionally identifies the reached forward
+prefix and EOF or live frontier; `boundedPrefix_collect` relates that prefix
+to the full specification without traversing the unused suffix at runtime.
+The model restores the guard stack after reversal and list construction,
+not before them. These claims do not identify checked guards or heap layout
+with Go's implementation.
+
+`CodepointReversedChecks` and `CodepointReversedFixtures.lean` exercise
+malformed and valid inputs, exact-bound success, wider Go, and preservation
+of enclosing guards. The counted corpus expression from `builtins.star:77`
+and plain-string rejection from `string.star:429` retain their meaning.
 
 ## Sorted and callable keys
 

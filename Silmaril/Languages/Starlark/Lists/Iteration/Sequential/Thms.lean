@@ -11,6 +11,9 @@ theorem sequentialExhausted_iff (cursor : SequentialCursor) :
     cursor.exhausted = true ↔ SequentialSteps cursor none :=
   Proofs.Languages.Starlark.Lists.Iteration.sequentialExhausted_iff cursor
 
+theorem sequential_collect_end {cursor : SequentialCursor} (step : SequentialSteps cursor none) : cursor.collect = [] :=
+  Proofs.Languages.Starlark.Lists.Iteration.sequential_collect_end step
+
 theorem sequential_collect_next {cursor rest : SequentialCursor} {item : Value}
     (step : SequentialSteps cursor (some (item, rest))) : cursor.collect = item :: rest.collect :=
   Proofs.Languages.Starlark.Lists.Iteration.sequential_collect_next step

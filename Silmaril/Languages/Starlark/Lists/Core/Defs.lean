@@ -586,6 +586,7 @@ inductive Error where
   | floatTextLimit (bytes : Nat)
   | floatExponentLimit (adjusted : Int)
   | reversedWorkLimit (length : Nat)
+  | reversedSequentialLimit (limit : Nat)
   | intInfinity
   | intNaN
   deriving DecidableEq, Repr
