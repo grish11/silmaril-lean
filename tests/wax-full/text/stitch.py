@@ -169,9 +169,10 @@ UNRESOLVED_TOKEN_EXCEPTIONS = {
 # fixture -> the candidate's exact diagnostic line without `-D` (the reference accepts).
 EXPECT_UNSUPPORTED = {
     # A statement-level side whose synthesized type has no declared type to reuse (no
-    # `tl`): the side is lowered with its owner run's remap, but `<func:get>` there is not
-    # emitted as an extra type (the walk that collects references does not descend into
-    # statement-level `(@if …)` sides), so the owner-run parity refuses it.
+    # `tl`): the combined output has upstream's tokens, `(type $<func:get> …)` included
+    # (emitted from the else arm's global type), but the owner-run parity refuses it:
+    # that top-level synthesized field belongs to run 0, whose reference has none (the
+    # synthesized-types parity gap of `ord2`).
     "reuse_replay_global_noreuse.wax": (
         "unsupported (module): the combined output, built with upstream's owner plan, does "
         "not match its owner runs: top level field 0: run 0's reference has another shape "
