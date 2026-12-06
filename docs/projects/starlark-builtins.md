@@ -712,8 +712,8 @@ exactly one fresh unfrozen cell on success. Refusal allocates nothing and
 preserves the reached state, including operand effects. The checked
 operation does not acquire a language iterator. Caps and malformed host
 cells are checked-only; they do not describe Go table errors. Mixed
-operands keep the ordinary binary type rejection. Numeric subtraction,
-`-=`, and default provisioning are unchanged.
+operands keep the ordinary binary type rejection. Numeric subtraction
+and default provisioning are unchanged.
 [Operator correspondence](../../Silmaril/Languages/Starlark/Lists/Thms.lean) · [Same-source oracle](../../scripts/starlark/unicode/README.md#ordinary-set-subtraction)
 
 ### Ordinary set union (`left | right`)
@@ -811,6 +811,26 @@ so neither direct nor comprehension-staged indexed set `|=` is admitted.
 No new target syntax, other augmentation, keys, iterables, or provisioning
 is added.
 [Exact continuation and frame](../../Silmaril/Languages/Starlark/Functions/NamedAugment/Thms.lean) · [Same-source oracle](../../scripts/starlark/unicode/README.md#named-set-union-assignment)
+
+### Named set subtraction (`name -= right`)
+
+The pinned [compiler](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/internal/compile/compile.go#L1112-L1166)
+loads the name before the RHS, then emits ordinary binary subtraction and
+stores its result. There is no in-place subtraction branch. On two
+exact sets, the ordinary difference clones the reached left set, removes
+equal right keys from the clone, and preserves the left survivors' order
+and stored values. The store rebinds only the name; old aliases keep the
+original set, even for self-subtraction or frozen or active inputs.
+
+For an existing local named target, the checked continuation uses the
+same independent difference rules and plan on the RHS's reached state.
+Both snapshots have a 1,024-member cap; the result is bounded by the left
+snapshot. Success appends one unfrozen cell and performs the lexical
+write. A target-load fault skips the RHS, a RHS fault skips the operation,
+and refusal leaves the whole reached state unchanged without storing.
+Numeric and mixed-type dispatch, indexed targets (direct and staged),
+other operators, keys, iterables and default provisioning are unchanged.
+[Exact continuation and frame](../../Silmaril/Languages/Starlark/Functions/NamedAugment/Thms.lean) · [Same-source oracle](../../scripts/starlark/unicode/README.md#named-set-subtraction)
 
 ### Ordered set text
 

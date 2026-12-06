@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Languages.Starlark.Functions.Operational.Defs
 public import Silmaril.Languages.Starlark.Lists.GoSet.Union.Operational.Defs
+public import Silmaril.Languages.Starlark.Lists.GoSet.Difference.Operational.Defs
 import Silmaril.Proofs.Languages.Starlark.Functions.NamedAugment
 
 public section
@@ -32,5 +33,20 @@ theorem nameUnion_error_keeps_reached {target : Binding} {left right : Address} 
     {error : Error} (failed : finishNameAugment true .bitOr target (.set left) (.ok (.set right) reached) =
       .error error final) : final = reached :=
   Proofs.Languages.Starlark.Functions.nameUnion_error_keeps_reached failed
+
+/-- A successful set `-=` writes just the lexical target after appending
+one fresh mutable difference, never editing either operand cell. -/
+theorem nameDifference_success_iff (target : Binding) (left right : Address) (reached final : State) :
+    finishNameAugment true .sub target (.set left) (.ok (.set right) reached) = .ok .next final ↔
+      ∃ members, GoSet.PlansDifference reached.heap left (.set right) (.ok members) ∧
+        final = ({ reached with heap := reached.heap.push ⟨.set members, false⟩ } : State).write
+          target (.set reached.heap.size) :=
+  Proofs.Languages.Starlark.Functions.nameDifference_success_iff target left right reached final
+
+/-- A refused set difference does not store or roll back RHS effects. -/
+theorem nameDifference_error_keeps_reached {target : Binding} {left right : Address} {reached final : State}
+    {error : Error} (failed : finishNameAugment true .sub target (.set left) (.ok (.set right) reached) =
+      .error error final) : final = reached :=
+  Proofs.Languages.Starlark.Functions.nameDifference_error_keeps_reached failed
 
 end Silmaril.Languages.Starlark.Functions
