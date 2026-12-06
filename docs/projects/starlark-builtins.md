@@ -291,7 +291,8 @@ A saved method and other aliases see the same cell; exporting the method
 also freezes its receiver. The opt-in flag still only gates resolution of
 the stock `set` name. `.add` on a non-set receiver is a missing attribute;
 the checked set method surface is `add`, `discard`, `remove`, `clear`, `pop`,
-`union`, `intersection`, `difference`, `symmetric_difference`, and `issuperset`.
+`union`, `intersection`, `difference`, `symmetric_difference`, `issuperset`,
+and `issubset`.
 
 The ordinary call path evaluates the callee and then the admitted arguments
 and spreads. Their faults win over builtin checks. `add` rejects keywords,
@@ -591,7 +592,7 @@ families, or default provisioning are added.
 
 The pinned `Set: true` [method table](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L143-L157)
 does not expose `isdisjoint`; the checked selector remains absent too.
-Of the two exposed Boolean methods, only `issuperset` is admitted here.
+The checked profile admits the two exposed Boolean inclusion methods.
 After ordinary operand/spread evaluation, the [Go wrapper](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L2274-L2287)
 rejects keywords, requires one positional argument, then checks iterable
 shape. It acquires the right iterator and defers cleanup. The
@@ -614,6 +615,39 @@ allocation, mutation, or checked iterator acquisition. Both success and
 failure preserve the full reached state, including effects of evaluating
 the operands; a failed module does not publish.
 [Rules and proofs](../../Silmaril/Languages/Starlark/Lists/GoSet/Superset/Thms.lean) · [Same-source oracle](../../scripts/starlark/unicode/README.md#bound-setissuperset)
+
+### Bound `set.issubset`
+
+The pinned [wrapper](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L2259-L2272)
+uses the same call priority as `issuperset`: after ordinary callee and
+operand/spread effects, reject keywords, require exactly one positional
+argument, then check `Iterable`. It acquires and defers cleanup of the
+operand iterator. The [count scan](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/hashtable.go#L205-L251)
+hashes yielded operand keys and compares them against stored receiver keys
+in that order. It counts distinct matched receiver entries with temporary
+bitsets; a miss does not stop the scan and duplicate matches do not advance
+coverage. It scans all same-hash entries in the bucket chain, not just up
+to the first hit. Exhaustion returns false unless every receiver entry was
+covered. In `Next(&key) && count != len`, `Next` runs first: full coverage
+can pull one more item without hashing or comparing it. A virgin receiver
+skips all pulls; a cleared initialized receiver can pull once but does not
+hash. Both return true for an empty receiver, with cleanup in either case.
+
+These behaviors are observable with wider operands. For example,
+`set([1]).issubset([88, []])` reaches a list hash fault, whereas `issuperset`
+on those same inputs returns false at `88`. With `[88, 1.0, []]`, `issubset`
+returns true after coverage without hashing the final list.
+
+The checked method requires one exact reached set. It reads the typed
+operand before the receiver, then validates receiver and operand snapshots
+in that order, each capped at 1,024 members. It reuses the scalar-code
+inclusion test with the receiver codes as the keys to test, not the
+`issuperset` call with its arguments flipped. Full validation is checked
+policy even when the receiver is empty or a prefix would suffice for true
+in Go. No allocation, mutation, or checked iterator acquisition occurs;
+success and refusal preserve the full reached state and do not roll back
+any operand effects. No wider iterables or set operators are admitted.
+[Rules and proofs](../../Silmaril/Languages/Starlark/Lists/GoSet/Subset/Thms.lean) · [Same-source oracle](../../scripts/starlark/unicode/README.md#bound-setissubset)
 
 ### Ordered set text
 
