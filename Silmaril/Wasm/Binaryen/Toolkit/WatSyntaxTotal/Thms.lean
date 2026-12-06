@@ -6,6 +6,8 @@ public import Silmaril.Wasm.Binaryen.Toolkit.WatRenderComplete
 public import Silmaril.Wasm.Binaryen.Toolkit.WatSyntaxTotal.Readback
 import Silmaril.Proofs.Wasm.Binaryen.Toolkit.WatSyntaxTotal.Module
 import Silmaril.Proofs.Wasm.Binaryen.Toolkit.WatSyntaxTotal.Readback
+import Silmaril.Proofs.Wasm.Binaryen.Toolkit.WatSyntaxTotal.ParserDispatcher
+import Silmaril.Proofs.Wasm.Binaryen.Toolkit.WatSyntaxTotal.TypeParser
 
 /-! # Totality of canonical WAT syntax on `WatProfile`
 
@@ -108,10 +110,58 @@ theorem canonicalReadback?_eq {m m' : Wasm.Module}
     (hr : canonicalReadback? m = some m') : m' = m :=
   Proofs.Wasm.Binaryen.Toolkit.WatSyntaxTotal.canonicalReadback?_eq hr
 
+/-- A named subprofile's parser-completeness witness gives existence of executable read-back.
+The parser witness is intentionally separate from `WatProfile` renderer totality. -/
+theorem canonicalReadback?_exists_of {P : Wasm.Module → Prop}
+    (hparser : CanonicalTreeParserComplete P) {m : Wasm.Module}
+    (hm : WatProfile m) (hP : P m) : ∃ m', canonicalReadback? m = some m' := by
+  obtain ⟨x, text, hx, ht, hlex⟩ := renderModule_exec_total hm
+  obtain ⟨m', hp⟩ := hparser hP hx
+  refine ⟨m', ?_⟩
+  simp [canonicalReadback?, hx, ht, hlex, hp]
+
+/-- The dispatcher preserves a single type production when its production parser succeeds. -/
+theorem parseFields_single_type {x : Text.SExp} {rt : RecType}
+    (hx : ∃ xs, Formats.SExpEncoding.toList? x =
+      some (.atom (.sym "type") :: xs))
+    (ht : Wat.parseType? x = some rt) :
+    Wat.parseFields? [x] = some { types := [rt] } :=
+  Proofs.Wasm.Binaryen.Toolkit.WatSyntaxTotal.parseFields?_single_type hx ht
+
+/-- The dispatcher preserves a single function production when its production parser succeeds. -/
+theorem parseFields_single_function {x : Text.SExp} {f : Func}
+    (hx : ∃ xs, Formats.SExpEncoding.toList? x =
+      some (.atom (.sym "func") :: xs))
+    (hf : Wat.parseFunction? x = some f) :
+    Wat.parseFields? [x] = some { funcs := [f] } :=
+  Proofs.Wasm.Binaryen.Toolkit.WatSyntaxTotal.parseFields?_single_function hx hf
+
+/-- The dispatcher accumulates a canonical type field followed by a function field. -/
+theorem parseFields_type_function {x y : Text.SExp} {rt : RecType} {f : Func}
+    (hx : ∃ xs, Formats.SExpEncoding.toList? x =
+      some (.atom (.sym "type") :: xs))
+    (ht : Wat.parseType? x = some rt)
+    (hy : ∃ ys, Formats.SExpEncoding.toList? y =
+      some (.atom (.sym "func") :: ys))
+    (hf : Wat.parseFunction? y = some f) :
+    Wat.parseFields? [x, y] = some { types := [rt], funcs := [f] } :=
+  Proofs.Wasm.Binaryen.Toolkit.WatSyntaxTotal.parseFields?_type_function hx ht hy hf
+
+/-- The canonical type parser reads back any singleton final function type whose numeric
+parameter and result lists are supported by the existing value renderer. -/
+theorem type_parser_inverse {ps rs : List ValType}
+    (hp : ∀ t ∈ ps, NumVal t)
+    (hr : ∀ t ∈ rs, NumVal t)
+    (hpl : ps.length < 2 ^ 32) (hrl : rs.length < 2 ^ 32) :
+    ∃ x, Wat.typeSyntax? (numericType ps rs) = some x ∧
+      Wat.parseType? x = some (numericType ps rs) :=
+  Proofs.Wasm.Binaryen.Toolkit.WatSyntaxTotal.type_inverse hp hr hpl hrl
+
 /-!
 `renderModule_exec_total` discharges executable lexer completeness for canonical output on
 `WatProfile`. A total `canonicalReadback?` theorem still needs parser completeness for the
-canonical tree. Once `Wat.parseSupported?` is shown to return a module on that tree,
+canonical tree. `CanonicalTreeParserComplete` names that exact obligation for a subprofile.
+Once `Wat.parseSupported?` is shown to return a module on that tree,
 `parseSupported?_sound` and `Text.Core.encodes_functional` identify it with the source module.
 -/
 
