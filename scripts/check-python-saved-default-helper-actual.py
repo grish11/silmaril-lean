@@ -108,7 +108,7 @@ def main():
     cases = {
         'exact': ('builtin', prefix.decode()),
         'exact_empty': ('empty', prefix.decode()),
-        'tuple_expected_refused': ('builtin', tuple_prefix.decode()),
+        'tuple_expected': ('builtin', tuple_prefix.decode()),
         'omission': ('builtin', single + 'eq(f1(),11)\ntail=9\n'),
         'override': ('preamble', single + 'eq(f1(22),22)\ntail=9\n'),
         'aliased': ('builtin', single + 'prior=f1\nf1=lambda a=33:a\neq(prior(),11)\neq(f1(),33)\n'),
@@ -146,9 +146,9 @@ def main():
         assert len(row['entries']) == sum(item in ('<lambda>', 'note', 'relay') for item in stock[tag]['events']), (tag, row)
         assert row['ordinary_heap']['cells'][0] == row['seeded_heap']['cells'][0] == 37, (tag, row)
         assert not row['seeded_heap']['writes'] and not any(receipt[2] for receipt in row['receipts']), (tag, row)
-        if tag not in ('frame', 'allocated'):
+        if tag not in ('frame', 'allocated', 'tuple_expected'):
             assert row['seeded_heap']['cells'] == [37], (tag, row)
-        if tag not in ('tuple_expected_refused', 'allocated'):
+        if tag not in ('tuple_expected', 'allocated'):
             assert row['ordinary_heap']['cells'] == [37], (tag, row)
     completed = {
         'exact': [('f1',11),('___assertEqual',None),('f1',22),('___assertEqual',None)],
@@ -163,13 +163,13 @@ def main():
             assert name == expected and result.endswith('.Value.none)' if value is None else f'.Value.int {value})'), (tag, row)
     assert model['aliased']['entries'] == [0,1] and model['exact']['entries'] == [0,0]
     assert 'f2' in model['exact']['seeded_globals'] and stock['exact']['f2']
-    tuple_boundary = model['tuple_expected_refused']
+    tuple_boundary = model['tuple_expected']
     assert tuple_boundary['entries'] == [0,0,1] and tuple_boundary['ordinary_heap']['cells'] == [37,[11,2,3]]
     assert tuple_boundary['ordinary'].endswith('.Completion.normal')
-    assert tuple_boundary['seeded'].endswith('.ModuleFailure.unsupported)')
-    assert [receipt[0] for receipt in tuple_boundary['receipts']] == ['f1','___assertEqual','f1','___assertEqual','f2']
-    assert tuple_boundary['receipts'][-1][1].endswith('.Failure.unsupported)')
-    assert 'f2' in tuple_boundary['seeded_globals'] and stock['tuple_expected_refused']['completion'] is None
+    assert tuple_boundary['seeded'] == 'Except.ok ()' and tuple_boundary['seeded_heap'] == tuple_boundary['ordinary_heap']
+    assert [receipt[0] for receipt in tuple_boundary['receipts']] == ['f1','___assertEqual','f1','___assertEqual','f2','___assertEqual']
+    assert '.Value.tupleObject' in tuple_boundary['receipts'][-2][1] and tuple_boundary['receipts'][-1][1].endswith('.Value.none)')
+    assert 'f2' in tuple_boundary['seeded_globals'] and stock['tuple_expected']['completion'] is None
     allocated = model['allocated']
     assert allocated['ordinary_heap'] == allocated['seeded_heap']
     assert len(allocated['ordinary_heap']['cells']) == 3 and allocated['ordinary_heap']['cells'][1] == 11

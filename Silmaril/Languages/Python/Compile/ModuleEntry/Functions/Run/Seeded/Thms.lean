@@ -624,6 +624,7 @@ theorem failing_instruction {scope : Source.Scope} {space : Namespace} {instruct
       ⟨item.reachedNamespace space, .error error, item.calls, heap, reachedLists⟩ := by
   cases instruction <;> simp only [runInstructionsIn, failed]
   case tryCalls plan =>
+    simp only [runTryCallsAdjacent]
     cases completion : (runTryCalls space context plan).completion with
     | ok _ => simp [effectWithLists, effect, completion, Except.map] at failed
     | error actual =>
@@ -1252,7 +1253,7 @@ theorem run_publication {scope : Source.Scope} {space : Namespace} {context : Ca
     (fixed : definition.savedPositionals.isSome = false) :
     runInstructionsIn space context (.publish name function :: rest) =
       runInstructionsIn (space.bindGlobal name (.function function.closure))
-        { context with published := function.closure :: context.published } rest :=
+        { context with published := function.closure :: context.published } rest .empty (some ⟨name, function.closure⟩) :=
   by simp [runInstructionsIn, effectWithLists, effect, CallContext.recordPublication, resolved, fixed]
 
 theorem run_publication_saved {scope : Source.Scope} {space : Namespace} {context : CallContext}
@@ -1263,7 +1264,7 @@ theorem run_publication_saved {scope : Source.Scope} {space : Namespace} {contex
     (checked : savedDiscardProfile definition = true) :
     runInstructionsIn space context (.publish name function :: rest) =
       runInstructionsIn (space.bindGlobal name (.function function.closure))
-        { context with savedPublished := function.closure :: context.savedPublished } rest :=
+        { context with savedPublished := function.closure :: context.savedPublished } rest .empty (some ⟨name, function.closure⟩) :=
   by simp [runInstructionsIn, effectWithLists, effect, CallContext.recordPublication, resolved, saved, checked]
 
 theorem run_publication_saved_refused {scope : Source.Scope} {space : Namespace} {context : CallContext}

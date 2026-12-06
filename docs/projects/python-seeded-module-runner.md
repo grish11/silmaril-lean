@@ -303,12 +303,20 @@ module fuel and cannot select a handler.
 
 `Functions.Run.runPrefixFinite` executes the same module transitions with
 association-list heap and code steps for the selected invocation. Other
-module instructions still use the existing module semantics. Run
-`scripts/check-python-module-tuple-equality.py` for the exact prefix,
-Ordinary/Finite cutoff comparisons, protected-body cases, and refusal
-controls. The exact prefix still requires the explicit helper; Seeded
-instruction dispatch still refuses the tuple-returning inner call before
-entry. Neither whole lambda fixture is newly admitted.
+module instructions still use the existing module semantics.
+
+Seeded module execution now uses the same adjacency check at line 10. Its
+witness is the actual successful publication binding, checked against both
+the saved-only ledger and the reached lookup after overlay writes. The
+historical ledger alone does not authorize the call. The scoped invocation
+uses the existing Seeded callback fuel; suspension retains the reached
+heap but cannot enter a handler or produce either receipt. For protected
+bodies the first reached result is passed to the same handler and cleanup
+routine as other protected calls. Frame-builtins mode keeps its previous
+route. Run `scripts/check-python-module-tuple-equality.py` for the exact
+prefix, three-presentation state comparisons, cutoff, protected-body,
+receipt, and refusal controls. The exact prefix still requires the explicit
+helper. Neither whole lambda fixture is newly admitted.
 
 The rank-5 body conjunction checks two or three single numeric comparisons
 in a message-free `assert`, in source order. Each element uses either the

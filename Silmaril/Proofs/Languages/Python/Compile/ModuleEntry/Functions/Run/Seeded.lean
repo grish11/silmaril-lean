@@ -1085,9 +1085,10 @@ theorem observeArguments_iff {space : Namespace} {arguments : List Argument}
     | next first _ ih => simp [observeArguments, first, ih]
 
 theorem preserves_builtins {scope : Languages.Python.Source.Scope} (space : Namespace)
-    (instructions : List (Instruction scope)) (context : CallContext) (lists : Core.Module.ListHeap) :
-    (runInstructionsIn space context instructions lists).residual.builtins = space.builtins := by
-  induction instructions generalizing space context lists with
+    (instructions : List (Instruction scope)) (context : CallContext) (lists : Core.Module.ListHeap)
+    (adjacent : Option AdjacentPublication := none) :
+    (runInstructionsIn space context instructions lists adjacent).residual.builtins = space.builtins := by
+  induction instructions generalizing space context lists adjacent with
   | nil => rfl
   | cons instruction rest ih =>
     cases instruction <;> simp only [runInstructionsIn]

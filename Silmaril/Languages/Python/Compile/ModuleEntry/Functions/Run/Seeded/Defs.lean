@@ -501,6 +501,84 @@ def CallContext.recordPublication (context : CallContext) (function : Core.Modul
       { context with savedPublished := function.closure :: context.savedPublished }
     else { context with published := function.closure :: context.published }
 
+def acceptObservation (destination : Core.Module.Functions.Destination)
+    (name : String) (observed : CallObservation) (heap : Heap := .empty) : Effect :=
+  ⟨(observed.result.bind fun value => acceptCall destination value heap).mapError ModuleFailure.ofCall, [⟨name, observed⟩], none⟩
+
+end Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded
+
+namespace Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.SelectedTupleEquality
+
+open Core.Closure (Heap Value)
+open Core.Module.SeededCall (Namespace)
+open Core.Module.TupleDispatch (Element)
+
+/-- Missing and unprojectable are different, and a selected shadow never
+falls back to the explicit builtin entry. -/
+def seededLookup (space : Namespace) (name : String) : Except Stop Value :=
+  match space.lookupGlobal name with
+  | none => .error (.raised (.nameError name))
+  | some value => (Seeded.ordinaryValue? value).elim (.error .unsupported) .ok
+
+def HelperObservation.seededResult (observed : HelperObservation) : Core.Module.SeededCall.Result :=
+  match observed.comparison with
+  | .equal => .ok .none
+  | .unequal left right => .error (.raised (.assertionError (.tuplePair (left.map Element.int) (right.map Element.int))))
+
+def Stop.seededFailure (space : Namespace) (heap : Heap) : Stop → Seeded.ModuleFailure
+  | .raised error => .ofCall (Seeded.callbackError (Seeded.applyGlobalWrites space heap) error)
+  | .unsupported => .unsupported
+  | .publicationFault error => .publicationFault error
+  | .executorFault fault => .directCallFault fault
+  | .cutoff => .directCallFuelExhausted
+
+def settleSeeded (space : Namespace) (site : Site) (observed : Observation) : Seeded.Effect × Heap :=
+  let inner := observed.inner.toList.map fun result =>
+    (⟨site.inner, ⟨(result.map Seeded.seededValue).mapError
+      (Seeded.callbackError (Seeded.applyGlobalWrites space observed.heap)), none⟩⟩ : Seeded.CallEvent)
+  -- The runtime instance drives handler delivery; the helper receipt still
+  -- records the genuine legacy tuple-pair result independently.
+  let binding := (observed.completion.map fun _ => none).mapError (Stop.seededFailure space observed.heap)
+  let effect : Seeded.Effect := match observed.helper with
+    | some helper =>
+      let settled := Seeded.acceptObservation .discard site.outer ⟨helper.seededResult, none⟩ observed.heap
+      { settled with binding, calls := inner ++ settled.calls }
+    | none => ⟨binding, inner, none⟩
+  Seeded.finishGlobalWrites space (effect, observed.heap)
+
+end Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.SelectedTupleEquality
+
+namespace Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded
+
+open Source (Scope)
+open Core.Closure (CodeRef Function Heap)
+open Core.Closure.Executor (CodeTable Fault)
+open Core.Module (ListHeap ListObject)
+open Core.Module.SeededCall (AssertionArgument Bindings CallObservation Expectation Failure Namespace Raised Result Value)
+
+/-- A one-use witness of the actual binding returned by the preceding
+publication. Historical ledger membership alone does not authorize the call. -/
+structure AdjacentPublication where
+  name : String
+  closure : Function
+
+def selectAdjacentTuple? (space : Namespace) (context : CallContext) (publication : AdjacentPublication)
+    (site : SelectedTupleEquality.Site) : Option SelectedTupleEquality.Selected := do
+  if context.frameBuiltins.isSome then none else
+    if publication.closure ∈ context.savedPublished ∧ publication.closure ∉ context.published then
+      (SelectedTupleEquality.select (SelectedTupleEquality.seededLookup (applyGlobalWrites space context.heap))
+        context.table [publication.closure] site).toOption
+    else none
+
+/-- Shape, adjacency and descriptor checks are pure. Falling back means the
+original call adapter starts from the very same state and arguments. -/
+def observeAdjacentTuple? {scope : Scope} (space : Namespace) (context : CallContext)
+    (publication : AdjacentPublication) (instruction : Instruction scope) : Option (Effect × Heap) := do
+  let candidate ← AdjacentTupleSite.check? publication.name instruction
+  let selected ← selectAdjacentTuple? space context publication candidate.site
+  let observed := SelectedTupleEquality.runSelected (callbackSession space context.heap) context.table context.fuel selected
+  return SelectedTupleEquality.settleSeeded space candidate.site observed
+
 /-- A bad reference is left to the ordinary executor after the descriptor
 has passed the same-run ledger check. -/
 def CallContext.acceptsCallFrom (context : CallContext) (ledger : List Function)
@@ -957,10 +1035,6 @@ def invokeAdjacentKeywordDiscard (space : Namespace) (context : CallContext)
       observeDirectCall space (invocation.runPrefix context.table context.fuel).2.state
     else (.ok ⟨.error .unsupported, none⟩, context.heap)
   | some _ => (.ok ⟨.error .unsupported, none⟩, context.heap)
-
-def acceptObservation (destination : Core.Module.Functions.Destination)
-    (name : String) (observed : CallObservation) (heap : Heap := .empty) : Effect :=
-  ⟨(observed.result.bind fun value => acceptCall destination value heap).mapError ModuleFailure.ofCall, [⟨name, observed⟩], none⟩
 
 def observeNamedCall (space : Namespace) (name : String)
     (arguments : List Core.Module.Functions.Operand) : CallEvent :=
@@ -2335,9 +2409,9 @@ def tryCallStep {scope : Scope} (space : Namespace) (context : CallContext)
     let (item, heap) := observeNestedCallIn current context destination name arguments
     settleTryCall before current false item heap
 
-def runTryPlan {scope : Scope} (space : Namespace)
+def finishTryPlan {scope : Scope} (space : Namespace)
     (step : Bool → Option ModuleFailure → TryReached → TryStep scope → ExceptionalTry.Outcome TryReached ModuleFailure)
-    (inherited : Option ModuleFailure) (initial : TryReached)
+    (inherited : Option ModuleFailure) (body : ExceptionalTry.Outcome TryReached ModuleFailure)
     (plan : ExceptionalTry.Plan (TryStep scope)) : ExceptionalTry.Outcome TryReached ModuleFailure :=
   let operations : ExceptionalTry.HandlerOperations TryReached ModuleFailure :=
     { testClass := fun before => matchHandler (before.namespaceIn space)
@@ -2346,7 +2420,6 @@ def runTryPlan {scope : Scope} (space : Namespace)
           (fun reached => { before with globals := reached.moduleGlobals })
       unbind := fun before name =>
         { before with globals := ((before.namespaceIn space).unbindGlobal name).moduleGlobals } }
-  let body := ExceptionalTry.runReachedSuite (step true inherited) initial plan.body
   let suite active := ExceptionalTry.runReachedSuite (step false (active.orElse fun _ => inherited))
   let pending := ExceptionalTry.afterBodyWith suite ModuleFailure.isPythonError operations body plan.handlers plan.otherwise
   let active := match pending.completion with
@@ -2354,12 +2427,40 @@ def runTryPlan {scope : Scope} (space : Namespace)
     | .error failure => some failure
   ExceptionalTry.runCleanup (suite active) ModuleFailure.isPythonError pending plan.cleanup
 
+def runTryPlan {scope : Scope} (space : Namespace)
+    (step : Bool → Option ModuleFailure → TryReached → TryStep scope → ExceptionalTry.Outcome TryReached ModuleFailure)
+    (inherited : Option ModuleFailure) (initial : TryReached)
+    (plan : ExceptionalTry.Plan (TryStep scope)) : ExceptionalTry.Outcome TryReached ModuleFailure :=
+  finishTryPlan space step inherited (ExceptionalTry.runReachedSuite (step true inherited) initial plan.body) plan
+
+def tryPlanStep {scope : Scope} (space : Namespace) (context : CallContext) :=
+  let step := tryCallStep (scope := scope) space context
+  let leaf := runTryPlan space (step (fun before _ _ => ⟨before, .error .unsupported⟩))
+  step (fun before active nested => leaf active before nested)
+
 def runTryCalls {scope : Scope} (space : Namespace) (context : CallContext)
     (plan : ExceptionalTry.Plan (TryStep scope)) : ExceptionalTry.Outcome TryReached ModuleFailure :=
-  let step := tryCallStep space context
-  let leaf := runTryPlan space (step (fun before _ _ => ⟨before, .error .unsupported⟩))
-  runTryPlan space (step (fun before active nested => leaf active before nested)) none
-    ⟨space.moduleGlobals, context.heap, context.escaped, []⟩ plan
+  runTryPlan space (tryPlanStep space context) none ⟨space.moduleGlobals, context.heap, context.escaped, []⟩ plan
+
+/-- Entering the adjacent protected body changes no live binding. Only the
+first body statement can spend the witness; residual body, arms and cleanup
+run the original stepper with no adjacency privilege. -/
+def runTryCallsAdjacent {scope : Scope} (space : Namespace) (context : CallContext)
+    (plan : ExceptionalTry.Plan (TryStep scope)) (adjacent : Option AdjacentPublication) :
+    ExceptionalTry.Outcome TryReached ModuleFailure :=
+  match adjacent with
+  | none => runTryCalls space context plan
+  | some publication =>
+    match observeAdjacentTuple? space context publication (.tryCalls plan) with
+    | none => runTryCalls space context plan
+    | some (item, heap) =>
+      let initial : TryReached := ⟨space.moduleGlobals, context.heap, context.escaped, []⟩
+      let step := tryPlanStep space context
+      let first := settleTryCall initial space false item heap
+      let body := match first.completion with
+        | .error _ => first
+        | .ok () => ExceptionalTry.runReachedSuite (step true none) first.reached plan.body.tail
+      finishTryPlan space step none body plan
 
 def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruction : Instruction scope)
     (lists : ListHeap := .empty) : Effect × Heap :=
@@ -2472,11 +2573,12 @@ def effectWithLists {scope : Scope} (space : Namespace) (context : CallContext)
 /-- Settle reached effects before choosing whether to continue.
 A compound instruction can carry several completed writes through a failure. -/
 def runInstructionsIn {scope : Scope} (space : Namespace) (context : CallContext)
-    (instructions : List (Instruction scope)) (lists : ListHeap := .empty) : Observation :=
+    (instructions : List (Instruction scope)) (lists : ListHeap := .empty)
+    (adjacent : Option AdjacentPublication := none) : Observation :=
   match instructions with
   | [] => ⟨space, .ok (), [], context.heap, lists⟩
   | .tryCalls plan :: rest =>
-    let outcome := runTryCalls space context plan
+    let outcome := runTryCallsAdjacent space context plan adjacent
     let reached := outcome.reached
     let residual := reached.namespaceIn space
     match outcome.completion with
@@ -2485,7 +2587,12 @@ def runInstructionsIn {scope : Scope} (space : Namespace) (context : CallContext
       let tail := runInstructionsIn residual { context with heap := reached.heap, escaped := reached.escaped } rest lists
       { tail with calls := reached.calls ++ tail.calls }
   | instruction :: rest =>
-    let ((item, heap), updatedLists) := effectWithLists space context instruction lists
+    let pending := match adjacent with
+      | none => none
+      | some publication => observeAdjacentTuple? space context publication instruction
+    let ((item, heap), updatedLists) := match pending with
+      | none => effectWithLists space context instruction lists
+      | some effect => (effect, lists)
     let reached := item.reachedNamespace space
     match item.binding with
     | .error error => ⟨reached, .error error, item.calls, heap, updatedLists⟩
@@ -2499,7 +2606,10 @@ def runInstructionsIn {scope : Scope} (space : Namespace) (context : CallContext
         | .call (.bindGlobal _) _ _, some (_, .functionTuple first tail) => first :: (tail ++ context.escaped)
         | .sequenceUnpack _, _ => item.returnedFunctions ++ context.escaped
         | _, _ => context.escaped
-      let tail := runInstructionsIn updated { recorded with heap, escaped } rest updatedLists
+      let next := match instruction, binding with
+        | .publish name _, some (_, .function closure) => some (⟨name, closure⟩ : AdjacentPublication)
+        | _, _ => none
+      let tail := runInstructionsIn updated { recorded with heap, escaped } rest updatedLists next
       { tail with calls := item.calls ++ tail.calls }
 
 def runInstructions {scope : Scope} (space : Namespace) (instructions : List (Instruction scope))
