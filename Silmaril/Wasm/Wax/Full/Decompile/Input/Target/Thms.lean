@@ -7,11 +7,14 @@ public import Silmaril.Wasm.Wax.Full.Compile.Bridge.Codec.Thms
 
 /-! # The decompiler's input stage and the Wax target bridge
 
-A module accepted by `Input.ofBytes` is, through the bridge (T7, `Wax.Full.Bridge`), exactly
-the target module the bytes denote: `decodeTarget b` returns `toTarget v.module`, and the
-target projects back to `v.module` with the plain layout (no custom sections, core framing).
-Neither decoding nor validation is repeated. `toTarget` can fail only with a `NonRep`
-(`Bridge.inCoreModule` decides it).
+For bytes `b` accepted by `Input.ofBytes` as `v`, **when `Bridge.toTarget v.module = .ok t`**,
+the bridge (T7, `Wax.Full.Bridge`) returns that same target module from the bytes,
+`decodeTarget b = .ok t`, and `t` projects back to `v.module` with the plain layout (no custom
+sections, core framing). Neither decoding nor validation is repeated.
+
+The `toTarget` success is a hypothesis, not a consequence: `toTarget` can fail with a `NonRep`
+(`Bridge.inCoreModule` decides it in advance), and nothing here is stated for those modules or
+for rejected bytes.
 -/
 
 namespace Silmaril.Wasm.Wax.Full.Decompile.Input
