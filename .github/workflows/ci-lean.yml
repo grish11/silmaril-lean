@@ -49,6 +49,7 @@ env:
     scripts/check-python-linked-for.py
     scripts/check-python-linked-parallel-assignment.py
     scripts/check-python-class-literal-unpack.py
+    scripts/check-python-protected-name-augment.py
     scripts/replay-python-legacy.py
     docs/projects/python-source-module-entry.md
     docs/projects/python-seeded-module-runner.md

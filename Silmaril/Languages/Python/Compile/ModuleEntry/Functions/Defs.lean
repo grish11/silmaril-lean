@@ -1822,6 +1822,7 @@ protected preparation checks. -/
 inductive CallStep (scope : Scope) where
   | localImport (statement : LocalModules.Statement)
   | plain (step : Step scope)
+  | augment (update : TupleFor.Update scope)
   | assertContext (test : ContextTest scope)
   | sequenceRead (destination : Destination scope) (read : SequenceRead scope)
   | flatList (action : FlatListAction scope)
@@ -1847,6 +1848,9 @@ inductive CallSuite (scope : Scope) (inactive : Bool) : List Source.Stmt → Lis
   | plain {source rest steps tail} (checked : Suite scope inactive [source] steps)
       (remaining : CallSuite scope inactive rest tail) :
       CallSuite scope inactive (source :: rest) (steps.map .plain ++ tail)
+  | augment {source rest update tail} (checked : TupleFor.UpdateOf scope source update)
+      (remaining : CallSuite scope inactive rest tail) :
+      CallSuite scope inactive (source :: rest) (.augment update :: tail)
   | assertContext {source rest test tail} (checked : ContextTest.Translation scope source test)
       (remaining : CallSuite scope inactive rest tail) :
       CallSuite scope inactive (source :: rest) (.assertContext test :: tail)
@@ -1914,6 +1918,8 @@ def callSuite? (scope : Scope) (receivers : ModuleReceivers) (inactive : Bool) :
       return ⟨.reraise :: tail.val, .reraise bare.down tail.property⟩
     else if let some plain := suite? scope inactive [statement] then
       return ⟨plain.val.map .plain ++ tail.val, .plain plain.property tail.property⟩
+    else if let some checked := TupleFor.update? scope statement then
+      return ⟨.augment checked.val :: tail.val, .augment checked.property tail.property⟩
     else if let some checked := contextTest? scope statement then
       return ⟨.assertContext checked.val :: tail.val, .assertContext checked.property tail.property⟩
     else if let some checked := flatListAction? scope receivers.instances statement then
@@ -1978,6 +1984,7 @@ def checkCallPlan (scope : Scope) {action : Type}
 inductive ProtectedStep (scope : Scope) where
   | leaf (step : CallStep scope)
   | enter (plan : Plan (CallStep scope))
+  | guarded (test : TupleFor.Test scope) (step : CallStep scope)
 
 inductive ProtectedSuite (scope : Scope) (inactive : Bool) :
     List Source.Stmt → List (ProtectedStep scope) → Prop where
@@ -1988,11 +1995,22 @@ inductive ProtectedSuite (scope : Scope) (inactive : Bool) :
   | enter {statement rest plan tail} (checked : CallPlanTranslation scope (CallSuite scope) statement plan)
       (remaining : ProtectedSuite scope inactive rest tail) :
       ProtectedSuite scope inactive (statement :: rest) (.enter plan :: tail)
+  | guarded {condition statement callee points rest test step tail} (checked : TupleFor.TestOf scope condition test)
+      (call : CallSite statement .discard callee [(.positional, .text points)])
+      (arm : CallSuite scope inactive [statement] [step]) (remaining : ProtectedSuite scope inactive rest tail) :
+      ProtectedSuite scope inactive (.if_ condition [statement] [] :: rest) (.guarded test step :: tail)
 
-/-- One nested checked try may reuse the leaf suite in any reached phase. -/
+/-- One nested checked try may reuse the leaf suite in any reached phase.
+A two-name disjunction can guard one checked discarded call on literal text. -/
 def protectedSuite? (scope : Scope) (receivers : ModuleReceivers) (inactive : Bool) :
     (source : List Source.Stmt) → Option {steps // ProtectedSuite scope inactive source steps}
   | [] => some ⟨[], .nil⟩
+  | .if_ condition [statement] [] :: rest => do
+    let test ← TupleFor.nameOr? scope condition
+    let ⟨(.discard, _, [(.positional, .text _)]), call⟩ ← callSite? statement | none
+    let ⟨[step], arm⟩ ← callSuite? scope receivers inactive [statement] | none
+    let tail ← protectedSuite? scope receivers inactive rest
+    return ⟨.guarded test.val step :: tail.val, .guarded test.property call arm tail.property⟩
   | statement :: rest => do
     let tail ← protectedSuite? scope receivers inactive rest
     if let some nested := checkCallPlan scope (callSuite? scope receivers) statement then

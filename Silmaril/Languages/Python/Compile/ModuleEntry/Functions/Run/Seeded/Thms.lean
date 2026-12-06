@@ -1325,7 +1325,7 @@ theorem tryCallStep_starredDiscard_preparation {scope : Source.Scope} (space : N
       heap := before.heap.clearGlobalWrites }
     let failed := protectedStarredFailure current { context with heap := before.heap, escaped := before.escaped } callee spread
     tryCallStep space context enter inactive active before (.starredDiscard callee spread) =
-      ⟨reached, .error failed⟩ := by simp [tryCallStep, settleTryCall, finishGlobalWrites]
+      ⟨reached, .error failed⟩ := by simp [tryCallStepIn, tryCallLeaf, settleTryCall, finishGlobalWrites]
 
 /-- On the failure-only path, the reached heap is read back without any
 new receipt or escape authorization. -/
@@ -1340,7 +1340,7 @@ theorem tryCallStep_protectedArity_preparation {scope : Source.Scope} (space : N
       globals := (applyGlobalWrites (before.namespaceIn space) heap).moduleGlobals
       heap := heap.clearGlobalWrites }
     tryCallStep space context enter true none before (.flat .discard name arguments) =
-      ⟨reached, .error failure⟩ := by simp [tryCallStep, failed, settleTryCall, finishGlobalWrites]
+      ⟨reached, .error failure⟩ := by simp [tryCallStepIn, tryCallLeaf, failed, settleTryCall, finishGlobalWrites]
 
 /-- A failed keyword preparation settles the reached overlay but keeps all
 prior receipts and leaves the escape ledger untouched. -/
@@ -1355,7 +1355,7 @@ theorem tryCallStep_keywordDiscard_preparation {scope : Source.Scope} (space : N
     let failed := protectedKeywordFailure current { context with heap := before.heap, escaped := before.escaped }
       callee keyword input
     tryCallStep space context enter true none before (.keywordDiscard callee keyword input) =
-      ⟨reached, .error failed⟩ := by simp [tryCallStep, settleTryCall, finishGlobalWrites]
+      ⟨reached, .error failed⟩ := by simp [tryCallStepIn, tryCallLeaf, settleTryCall, finishGlobalWrites]
 
 /-- A failed preparation does not enter the executor or issue a receipt. -/
 theorem effect_starredListAssertion_failed {scope : Source.Scope} (space : Namespace) (context : CallContext)

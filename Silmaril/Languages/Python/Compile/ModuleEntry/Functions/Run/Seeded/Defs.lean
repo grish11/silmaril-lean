@@ -2893,7 +2893,23 @@ def protectedKeywordFailure (space : Namespace) (context : CallContext) (callee 
       | _ => .unsupported
     | .ok _ => .unsupported
 
-def tryCallStep {scope : Scope} (space : Namespace) (context : CallContext)
+/-- Read the selected frame's live names and distinguish an actual miss
+from a selected value outside the model. No ambient fallback. -/
+def tupleForScalar {value : Type} (space : Namespace) (context : CallContext)
+    (read : Core.Module.Functions.Session → Except Completion value) : Except Completion value := do
+  let some session := collectorSession? space context | throw .scalarProfile
+  (read session).mapError fun
+    | .raised error => match collectorError space context context.heap error with
+      | .raised _ => .raised error
+      | .unsupported => .scalarProfile
+    | completion => completion
+
+def tupleForFailure : Completion → ModuleFailure
+  | .raised error => .raised (.runtime error)
+  | .assertionError => .raised (.assertionError .empty)
+  | _ => .unsupported
+
+def tryCallLeaf {scope : Scope} (space : Namespace) (context : CallContext) (liveFrame : Bool)
     (enter : TryReached → Option ModuleFailure → ExceptionalTry.Plan (TryStep scope) →
       ExceptionalTry.Outcome TryReached ModuleFailure)
     (inactiveBody : Bool) (active : Option ModuleFailure) (before : TryReached) :
@@ -2908,6 +2924,12 @@ def tryCallStep {scope : Scope} (space : Namespace) (context : CallContext)
     match exceptionalStep before.heap current action with
     | .ok next => ⟨{ before with globals := next.moduleGlobals }, .ok ()⟩
     | .error error => ⟨before, .error error⟩
+  | .augment update =>
+    match tupleForScalar current context (fun session =>
+        tupleForAugment session update.binding update.operator update.delta) with
+    | .ok value => ⟨{ before with globals := (current.bindGlobal update.binding.val (.int value)).moduleGlobals }, .ok ()⟩
+    | .error failure => ⟨before, .error (tupleForFailure failure)⟩
+  | .guarded .. => ⟨before, .error .unsupported⟩
   | .assertContext test =>
     let globals name := (current.lookupGlobal name).bind ordinaryValue?
     let observed := readContextIdentity before.heap globals test
@@ -2959,8 +2981,29 @@ def tryCallStep {scope : Scope} (space : Namespace) (context : CallContext)
       let (item, heap) := observeFlatCallIn current context destination name arguments
       settleTryCall before current true item heap
   | .nested destination name arguments =>
-    let (item, heap) := observeNestedCallIn current context destination name arguments
+    let (item, heap) := match liveFrame, context.frameBuiltins, destination, arguments with
+      | true, some object, .discard, [.scalar (.literal (.text message))] =>
+        match capturedNativeRead (applyGlobalWrites current before.heap) before.heap object name with
+        | .ok callee => observeRemainingCallIn current context .discard name callee [] [.scalar (.literal (.text message))]
+        | .error failure => (⟨.error failure, [], none⟩, before.heap)
+      | _, _, _, _ => observeNestedCallIn current context destination name arguments
     settleTryCall before current false item heap
+
+def tryCallStepIn {scope : Scope} (space : Namespace) (context : CallContext) (liveFrame : Bool)
+    (enter : TryReached → Option ModuleFailure → ExceptionalTry.Plan (TryStep scope) →
+      ExceptionalTry.Outcome TryReached ModuleFailure)
+    (inactiveBody : Bool) (active : Option ModuleFailure) (before : TryReached) :
+    TryStep scope → ExceptionalTry.Outcome TryReached ModuleFailure
+  | .guarded test selected =>
+    match tupleForScalar (before.namespaceIn space) { context with heap := before.heap }
+        (fun session => protectedNameGuard session test) with
+    | .ok true => tryCallLeaf space context liveFrame enter inactiveBody active before selected
+    | .ok false => ⟨before, .ok ()⟩
+    | .error failure => ⟨before, .error (tupleForFailure failure)⟩
+  | leaf => tryCallLeaf space context liveFrame enter inactiveBody active before leaf
+
+abbrev tryCallStep {scope : Scope} (space : Namespace) (context : CallContext) :=
+  tryCallStepIn (scope := scope) space context false
 
 def finishTryPlan {scope : Scope} (space : Namespace)
     (step : Bool → Option ModuleFailure → TryReached → TryStep scope → ExceptionalTry.Outcome TryReached ModuleFailure)
@@ -3047,14 +3090,30 @@ def runTryPlan {scope : Scope} (space : Namespace)
       | .error _ => finish reached none
   | _, _ => finish (ExceptionalTry.runReachedSuite execute initial plan.body) none
 
-def tryPlanStep {scope : Scope} (space : Namespace) (context : CallContext) :=
-  let step := tryCallStep (scope := scope) space context
-  step (fun before active nested =>
-    runTryPlan space (step (fun state _ _ => ⟨state, .error .unsupported⟩)) active before nested context.frameBuiltins)
+/-- The new live-name body profile uses the same frame for filter lookup
+as for the checked reads. A later delivered fault still tests the reached
+filter; no change is made to legacy-only plans' fault provenance rules. -/
+def runLiveNameTryPlan {scope : Scope} (space : Namespace)
+    (steps : Bool → Bool → Option ModuleFailure → TryReached → TryStep scope → ExceptionalTry.Outcome TryReached ModuleFailure)
+    (inherited : Option ModuleFailure) (initial : TryReached) (plan : ExceptionalTry.Plan (TryStep scope))
+    (frameBuiltins : Option Core.Module.Dictionary.Object) : ExceptionalTry.Outcome TryReached ModuleFailure :=
+  if plan.body.any (fun | .augment _ | .guarded .. => true | _ => false) then
+    let step := steps true
+    let body := ExceptionalTry.runReachedSuite (step true inherited) initial plan.body
+    finishTryPlan space step inherited body plan frameBuiltins
+  else runTryPlan space (steps false) inherited initial plan frameBuiltins
+
+def tryPlanStepIn {scope : Scope} (space : Namespace) (context : CallContext) (liveFrame : Bool) :=
+  tryCallStepIn (scope := scope) space context liveFrame (fun before active nested =>
+    runLiveNameTryPlan space (fun live => tryCallStepIn space context live
+      (fun state _ _ => ⟨state, .error .unsupported⟩)) active before nested context.frameBuiltins)
+
+abbrev tryPlanStep {scope : Scope} (space : Namespace) (context : CallContext) :=
+  tryPlanStepIn (scope := scope) space context false
 
 def runTryCalls {scope : Scope} (space : Namespace) (context : CallContext)
     (plan : ExceptionalTry.Plan (TryStep scope)) : ExceptionalTry.Outcome TryReached ModuleFailure :=
-  runTryPlan space (tryPlanStep space context) none ⟨space.moduleGlobals, context.heap, context.escaped, []⟩ plan
+  runLiveNameTryPlan space (tryPlanStepIn space context) none ⟨space.moduleGlobals, context.heap, context.escaped, []⟩ plan
     context.frameBuiltins
 
 /-- Entering the adjacent protected body changes no live binding. Only the
@@ -3076,20 +3135,6 @@ def runTryCallsAdjacent {scope : Scope} (space : Namespace) (context : CallConte
         | .error _ => first
         | .ok () => ExceptionalTry.runReachedSuite (step true none) first.reached plan.body.tail
       finishTryPlan space step none body plan
-
-/-- Use the same scalar evaluator and the selected frame's live name
-lookup. In particular, a captured builtin object does not fall back to
-an unrelated explicit builtin table. -/
-def tupleForScalar {value : Type} (space : Namespace) (context : CallContext)
-    (read : Core.Module.Functions.Session → Except Completion value) : Except Completion value := do
-  let some session := collectorSession? space context | throw .scalarProfile
-  (read session).mapError fun
-    -- Classify a projection miss at the failing read, before cleanup can
-    -- change the binding. The saved completion is not classified again.
-    | .raised error => match collectorError space context context.heap error with
-      | .raised _ => .raised error
-      | .unsupported => .scalarProfile
-    | completion => completion
 
 def seededTupleForLiveOps (scope : Scope) (context : CallContext) :
     Core.Control.BoundedFor.Operations (TupleFor.Target scope) (TupleFor.Atom scope) (TupleFor.Test scope)
@@ -3137,11 +3182,6 @@ def seededTupleForOps (scope : Scope) (context : CallContext) :
     deliverable := live.deliverable
     inactiveRaise := live.inactiveRaise
     invalidExit := live.invalidExit }
-
-def tupleForFailure : Completion → ModuleFailure
-  | .raised error => .raised (.runtime error)
-  | .assertionError => .raised (.assertionError .empty)
-  | _ => .unsupported
 
 def observeTupleFor {scope : Scope} (space : Namespace) (context : CallContext)
     (progress : TupleFor.Progress scope Completion) : Effect × Heap :=

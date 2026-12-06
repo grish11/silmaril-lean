@@ -34,7 +34,11 @@ a failing assertion or lookup and skipping later statements on failure.
 
 The bounded module loop cursor also accepts exact-integer `<` guards and
 single-name `+=`/`-=` with a signed literal of magnitude at most 64 in a
-loop body. Branches can test equality with the residue of a checked scalar
+loop body or in a supported module `try`, handler, `else`, or `finally`
+suite. The checker keeps the lexical module reference; the runner reads
+its live value before applying the integer operation and stores only on
+success. A missing read is a Python error, whereas a reached non-integer
+receiver is outside this profile. Branches can test equality with the residue of a checked scalar
 operand modulo a positive literal divisor at most 64. A loop can append
 an exact integer to a live stock flat list: the runner saves the receiver
 before reading the argument, uses the existing append operation at the
@@ -43,6 +47,16 @@ receivers are outside the profile. The cursor retains its existing fuel,
 loop-depth, break, continue, exhaustion and cleanup rules, and Seeded
 carries the reached heap as well as the module names across iterations.
 This does not add linked iteration over an arbitrary iterable argument.
+
+The protected call runner shares that update. It can also guard a single
+discarded named call on literal text with `if x or y` for two module name
+reads of stock scalar values. It reads `x` first and only reads `y` if needed; the leaf runs
+only after a true test. In the captured frame, a delivered body error in
+the live-name profile tests its handler in the reached module overlay
+and captured builtins, not the ambient seed table. An absent filter can
+therefore replace the original error before cleanup. In unchanged
+`global_scope.py`, the update reads missing `i` and the `NameError`
+filter is itself missing; the later source is checked but not executed.
 
 After a checked stock list write, for discarded `___assertEqual(live_name,
 [closed integers])` with up to eight display items, the captured runner resolves the helper in the

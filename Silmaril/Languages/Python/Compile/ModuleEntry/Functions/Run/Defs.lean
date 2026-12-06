@@ -137,6 +137,8 @@ abbrev LocalImportBody := Body ⟨1, 0, 0⟩
 inductive TryStep (scope : Scope) where
   | localImport (body : LocalImportBody)
   | plain (step : ExceptionalTry.Step scope)
+  | augment (update : TupleFor.Update scope)
+  | guarded (test : TupleFor.Test scope) (step : TryStep scope)
   | assertContext (test : ExceptionalTry.ContextTest scope)
   | sequenceRead (destination : Core.Module.Functions.Destination) (read : SequenceIndex)
   | evaluateList (action : ModuleEvaluation)
@@ -401,6 +403,7 @@ def lowerLocalImport (manifest : Option LocalModules.Manifest)
 def lowerTryStep {scope : Scope} (manifest : Option LocalModules.Manifest) : ExceptionalTry.CallStep scope → Except CompileError (TryStep scope)
   | .localImport statement => (lowerLocalImport manifest statement).map .localImport
   | .plain step => .ok (.plain step)
+  | .augment update => .ok (.augment update)
   | .assertContext test => .ok (.assertContext test)
   | .sequenceRead target read =>
     (lowerSequenceIndex read).elim (.error .callOperand) fun code =>
@@ -428,6 +431,7 @@ def lowerTryStep {scope : Scope} (manifest : Option LocalModules.Manifest) : Exc
 def lowerProtectedStep {scope : Scope} (manifest : Option LocalModules.Manifest) : ExceptionalTry.ProtectedStep scope → Except CompileError (TryStep scope)
   | .leaf step => lowerTryStep manifest step
   | .enter plan => (plan.mapM (lowerTryStep manifest)).map .enter
+  | .guarded test step => (lowerTryStep manifest step).map (.guarded test)
 
 /-- The literal belongs to the function's linked entry. The zero-positional
 binder must succeed before this store initializes the keyword-only local. -/
@@ -1127,6 +1131,16 @@ def tupleForTest {scope : Scope} (session : Session) (test : TupleFor.Test scope
   test.eval (evaluate session) (fun value => Core.Module.Functions.truth value session.heap)
     tupleForInt? tupleForText? .scalarProfile
 
+/-- The protected disjunction only observes stock scalar truth. An
+unprojectable or user-defined truth operation is not a false guard. -/
+def protectedNameGuard {scope : Scope} (session : Session) (test : TupleFor.Test scope) : Except Completion Bool :=
+  let read operand := do
+    let value ← evaluate session operand
+    match value with
+    | .int _ | .bool _ | .none | .text _ => return value
+    | _ => throw .scalarProfile
+  test.eval read (fun value => Core.Module.Functions.truth value session.heap) tupleForInt? tupleForText? .scalarProfile
+
 def tupleForAssignment {scope : Scope} (session : Session) (operand : Operand scope) : Except Completion Int := do
   let value ← evaluate session operand
   match tupleForInt? value with
@@ -1352,6 +1366,15 @@ def advanceTry {scope : Scope} (table : CodeTable) : TryState scope → List Eve
     | .plain action =>
       ([], match exceptionalStep session action with
         | .ok reached => .suite reached rest phase
+        | .error failure => finishTrySuite session failure phase)
+    | .augment update =>
+      ([], match tupleForAugment session update.binding update.operator update.delta with
+        | .ok value => .suite (session.bindGlobal update.binding.val (.int value)) rest phase
+        | .error failure => finishTrySuite session failure phase)
+    | .guarded test selected =>
+      ([], match protectedNameGuard session test with
+        | .ok true => .suite session (selected :: rest) phase
+        | .ok false => .suite session rest phase
         | .error failure => finishTrySuite session failure phase)
     | .assertContext test =>
       ([], match readContextIdentity session.heap session.globals test with
