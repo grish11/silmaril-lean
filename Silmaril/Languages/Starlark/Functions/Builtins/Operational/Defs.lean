@@ -9,6 +9,7 @@ public import Silmaril.Languages.Starlark.Functions.Builtins.Sorted.Operational.
 public import Silmaril.Languages.Starlark.Functions.Builtins.Extremum.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.IntConversion.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.FloatConversion.Operational.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.Reversed.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.ListSearch.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringAffix.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringSearch.Operational.Defs
@@ -333,6 +334,8 @@ inductive Invokes (state : State) : Builtin → Actual → Outcome Lists.Value �
       Enumerates state source none out → Invokes state .enumerate ⟨[source], []⟩ out
   | enumerateTwo {source start : Lists.Value} {out : Outcome Lists.Value} :
       Enumerates state source (some start) out → Invokes state .enumerate ⟨[source, start], []⟩ out
+  | reversed {source : Lists.Value} {out : Outcome Lists.Value} :
+      Reverses source state out → Invokes state .reversed ⟨[source], []⟩ out
   | sorted {actual : Actual} {out : Outcome Lists.Value} :
       Sorts state actual out → Invokes state .sorted actual out
   | extremum {kind : ExtremumKind} {actual : Actual} {out : Outcome Lists.Value} :

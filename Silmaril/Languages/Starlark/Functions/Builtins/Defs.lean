@@ -7,6 +7,7 @@ public import Silmaril.Languages.Starlark.Functions.Builtins.Sorted.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.Extremum.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.IntConversion.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.FloatConversion.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.Reversed.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.ListSearch.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringAffix.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringElems.Defs
@@ -60,7 +61,7 @@ def typeName : Lists.Value → String
 
 def minArity : Builtin → Nat
   | .setAdd _ | .setDiscard _ | .setRemove _ | .setIntersection _ | .setDifference _ | .setSymmetricDifference _ | .setSuperset _ | .setSubset _
-  | .len | .type | .range | .abs | .any | .all | .enumerate | .sorted | .listAppend _ | .listExtend _
+  | .len | .type | .range | .abs | .any | .all | .enumerate | .sorted | .reversed | .listAppend _ | .listExtend _
   | .dictGet _ | .dictPop _ | .dictSetDefault _ | .listRemove _ | .listIndex _ | .stringAffix _ _ | .stringSearch _ _ | .stringPartition _ _
   | .stringRemoveAffix _ _ | .stringJoin _ | .stringRender _ | .extremum _ | .intConvert => 1
   | .bool | .list | .tuple | .dict | .zip | .set | .floatConvert | .setUnion _ | .setUpdate _ | .setClear _ | .setPop _ | .listClear _ | .dictClear _ | .dictPopItem _ | .dictSnapshot _ _
@@ -245,6 +246,7 @@ def unary : Builtin → Lists.Value → Meaning Lists.Value
   | .any, value => quantify .any true value
   | .all, value => quantify .all false value
   | .enumerate, value => enumerateAt value none
+  | .reversed, value => reversedAt value
   | .zip, value => zipAt [value]
   | .sorted, value => sortedCall ⟨[value], []⟩
   | .extremum kind, value => extremumCall kind ⟨[value], []⟩
@@ -331,7 +333,7 @@ def invoke (id : Builtin) (actual : Actual) : Meaning Lists.Value :=
     | .stringCase kind receiver => pure (boolValue (stringCasePredicate kind receiver))
     | .stringCaseConversion kind receiver => stringCaseConversionAt kind receiver
     | .setAdd _ | .setDiscard _ | .setRemove _ | .setIntersection _ | .setDifference _ | .setSymmetricDifference _ | .setSuperset _ | .setSubset _
-    | .len | .type | .range | .abs | .any | .all | .enumerate | .sorted | .listAppend _ | .listExtend _
+    | .len | .type | .range | .abs | .any | .all | .enumerate | .sorted | .reversed | .listAppend _ | .listExtend _
     | .dictGet _ | .dictPop _ | .dictSetDefault _ | .listInsert _ | .listRemove _ | .listIndex _
     | .stringAffix _ _ | .stringSearch _ _ | .stringPartition _ _ | .stringRemoveAffix _ _ | .stringReplace _
     | .stringJoin _ | .stringRender _ =>

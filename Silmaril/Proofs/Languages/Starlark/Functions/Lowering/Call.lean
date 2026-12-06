@@ -503,6 +503,23 @@ private theorem zipAction (values : List Value) : FrameAction (Builtins.zipAt va
   · exact actionBind (tupleRowsAction _) actionAllocate
   · exact actionThrow _
 
+private theorem reversedAction (source : Value) : FrameAction (Builtins.reversedAt source) := by
+  have acquire : FrameAction (Builtins.acquireReversed source) := by
+    cases source <;> simp only [Builtins.acquireReversed.eq_def]
+    all_goals try exact acquireAction _
+    exact actionMap (fun rows => (some _, Cursor.dictKeys rows))
+      ⟨frameDict _, scopeProject _ (fun | .dict rows => some rows | _ => none)⟩
+  unfold Builtins.reversedAt
+  split
+  · apply actionBind acquire
+    rintro ⟨guard, cursor⟩
+    apply scopedCursorAction _ guard
+    unfold Builtins.reverseCursor
+    split
+    · exact actionAllocate _
+    · exact actionThrow _
+  · exact actionThrow _
+
 private theorem sortedCursorAction (reverse : Bool) (cursor : Cursor) :
     FrameAction (Builtins.sortedCursor reverse cursor) := by
   constructor
@@ -676,6 +693,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
           | _ => exact actionThrow _
         | any | all => exact quantifyAction _ _ _
         | enumerate => exact enumerateAction value none
+        | reversed => exact reversedAction value
         | zip => exact zipAction [value]
         | dict => exact constructDictAction _
         | sorted => exact sortedCallAction ⟨[value], []⟩

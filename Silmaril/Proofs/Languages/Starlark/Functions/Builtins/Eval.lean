@@ -6,6 +6,7 @@ import Silmaril.Languages.Starlark.Functions.Builtins.Sorted.Thms
 import Silmaril.Languages.Starlark.Functions.Builtins.Extremum.Thms
 import Silmaril.Languages.Starlark.Functions.Builtins.IntConversion.Thms
 import Silmaril.Languages.Starlark.Functions.Builtins.FloatConversion.Thms
+import Silmaril.Languages.Starlark.Functions.Builtins.Reversed.Thms
 
 import Silmaril.Languages.Starlark.Lists.GoSet.Runtime.Thms
 import Silmaril.Languages.Starlark.Lists.GoSet.Add.Thms
@@ -276,6 +277,7 @@ theorem invoke_eq_of_invokes {state : State} {id : Builtin} {args : Actual} {out
     | _ => rfl
   | any ran | all ran => exact quantify_eq_of_quantifies ran
   | enumerateOne ran | enumerateTwo ran => exact (enumerates_iff ..).mp ran
+  | reversed ran => exact (reverses_iff ..).mp ran
   | sorted ran => exact (sorts_iff ..).mp ran
   | extremum ran => exact (extremumCalls_iff ..).mp ran
   | intConvert ran => exact (intCalls_iff ..).mp ran
@@ -523,6 +525,7 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
         | setUpdate => exact .setUpdateOne ((GoSet.updates_iff ..).mpr rfl)
         | range => exact .rangeOne
         | enumerate => exact .enumerateOne ((enumerates_iff ..).mpr rfl)
+        | reversed => exact .reversed ((reverses_iff ..).mpr rfl)
         | zip => exact .zip ((zips_iff state [value] _).mpr rfl)
         | sorted => exact (noSorted rfl).elim
         | extremum => exact (noExtremum _ rfl).elim
