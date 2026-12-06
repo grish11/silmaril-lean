@@ -90,6 +90,8 @@ structure ExplicitTypeNew (layout : Layout) where
 
 inductive Operand (layout : Layout) where
   | explicitRangeList (inputs : List Int)
+  | explicitRangeListStop (stop : String)
+  | rangeStop (stop : String)
   | preparedClassBody (receiver : NameRead layout) (plan : Class.Prepared.Plan)
   | explicitTypeNew (call : ExplicitTypeNew layout)
   | stockTypeCall (call : StockTypeCall layout)
@@ -1190,22 +1192,29 @@ def prepareStockRange {Input : Type} (heap : Heap) (project : Input → Option V
   | arguments =>
     .error (.defined (Class.typeError s!"range expected at most 3 arguments, got {arguments.length}"))
 
-/-- Validate the prepared inputs before allocating one immutable range witness. -/
-def invokeStockRangeWith {H Input : Type} (ops : Preparation H) (heap : H) (project : Input → Option Value)
-    (arguments : List Input) : EStateM.Result Failure H Value :=
-  match prepareStockRange (ops.project heap) project arguments with
+def allocatePreparedRange {H : Type} (ops : Preparation H) (heap : H) :
+    Except Failure RangeArguments → EStateM.Result Failure H Value
   | .error failure => .error failure heap
   | .ok input => allocateReference ops heap (.rangeRef .value)
       (.rangeState .value ⟨input.start, input.stop, input.step⟩)
 
-/-- Save the live list callee first. Validate the inner stock constructor
-before attempting list invocation. Only the checked stock list consumer
-may collect elements; this operation never returns a range value. -/
-def prepareExplicitRangeList (heap : Heap) (read : String → Except Failure Value)
-    (inputs : List Int) : Except Failure (List Core.Module.TupleDispatch.Element) := do
-  let outer ← read "list"
-  let .stockBuiltin .range ← read "range" | throw .unsupportedPreparedCall
-  let input ← prepareStockRange heap some (inputs.map Value.int)
+/-- Validate the prepared inputs before allocating one immutable range witness. -/
+def invokeStockRangeWith {H Input : Type} (ops : Preparation H) (heap : H) (project : Input → Option Value)
+    (arguments : List Input) : EStateM.Result Failure H Value :=
+  allocatePreparedRange ops heap (prepareStockRange (ops.project heap) project arguments)
+
+/-- Save the live constructor before reading its one argument. Validate its
+identity and the prepared argument before constructing any range result. -/
+def prepareRangeStop (heap : Heap) (read : String → Except Failure Value) (stop : String) :
+    Except Failure RangeArguments := do
+  let saved ← read "range"
+  let value ← read stop
+  let .stockBuiltin .range := saved | throw .unsupportedPreparedCall
+  prepareStockRange heap some [value]
+
+/-- Only a saved stock list callee may collect the transient explicit result. -/
+def consumeExplicitRangeList (outer : Value) (input : RangeArguments) :
+    Except Failure (List Core.Module.TupleDispatch.Element) := do
   let .stockListClass := outer | throw .unsupportedPreparedCall
   -- Refuse an oversized result rather than returning a truncated prefix.
   let rec collect (cursor : Iterator.RangeCursor) : Nat → Option (List Int)
@@ -1215,6 +1224,21 @@ def prepareExplicitRangeList (heap : Heap) (read : String → Except Failure Val
       | some (item, rest) => (collect rest fuel).map (item :: ·)
   let some items := collect ⟨input.start, input.stop, input.step⟩ 64 | throw .unsupportedPreparedCall
   return items.map Core.Module.TupleDispatch.Element.int
+
+/-- A closed explicit range constructor followed by its saved list invocation. -/
+def prepareExplicitRangeList (heap : Heap) (read : String → Except Failure Value)
+    (inputs : List Int) : Except Failure (List Core.Module.TupleDispatch.Element) := do
+  let outer ← read "list"
+  let .stockBuiltin .range ← read "range" | throw .unsupportedPreparedCall
+  let input ← prepareStockRange heap some (inputs.map Value.int)
+  consumeExplicitRangeList outer input
+
+/-- The named stop is read once, after both callees are saved. -/
+def prepareExplicitRangeListStop (heap : Heap) (read : String → Except Failure Value)
+    (stop : String) : Except Failure (List Core.Module.TupleDispatch.Element) := do
+  let outer ← read "list"
+  let input ← prepareRangeStop heap read stop
+  consumeExplicitRangeList outer input
 
 /-- A normal callback result raises the configured assertion. A matching
 exception returns None. Other failures leave with their reached heap. -/
@@ -2028,6 +2052,12 @@ def Operand.evalWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (
   | .explicitRangeList inputs => fun heap => applyFlatList ops heap
       (prepareExplicitRangeList (ops.project heap)
         (fun name => (NameRead.global name).evalIn globals (ops.project heap) frame) inputs)
+  | .explicitRangeListStop stop => fun heap => applyFlatList ops heap
+      (prepareExplicitRangeListStop (ops.project heap)
+        (fun name => (NameRead.global name).evalIn globals (ops.project heap) frame) stop)
+  | .rangeStop stop => fun heap => allocatePreparedRange ops heap
+      (prepareRangeStop (ops.project heap)
+        (fun name => (NameRead.global name).evalIn globals (ops.project heap) frame) stop)
   | .tupleLen callee actual => evalTupleLen ops globals frame callee actual
   | .classTest callee subject expected => evalClassTest ops globals frame callee subject expected
   | .binaryInt op left right => do
@@ -2710,6 +2740,12 @@ inductive EvaluatesIn (globals : GlobalLookup) (frame : Frame layout) :
   | explicitRangeList (heap : Heap) (inputs : List Int) :
       EvaluatesIn globals frame heap (.explicitRangeList inputs) (applyFlatList .ordinary heap
         (prepareExplicitRangeList heap (fun name => (NameRead.global name).evalIn globals heap frame) inputs))
+  | explicitRangeListStop (heap : Heap) (stop : String) :
+      EvaluatesIn globals frame heap (.explicitRangeListStop stop) (applyFlatList .ordinary heap
+        (prepareExplicitRangeListStop heap (fun name => (NameRead.global name).evalIn globals heap frame) stop))
+  | rangeStop (heap : Heap) (stop : String) :
+      EvaluatesIn globals frame heap (.rangeStop stop) (allocatePreparedRange .ordinary heap
+        (prepareRangeStop heap (fun name => (NameRead.global name).evalIn globals heap frame) stop))
   | preparedCall (heap : Heap) (callee : NameRead layout) (arguments : List (PreparedArgument layout)) :
       EvaluatesIn globals frame heap (.preparedCall callee arguments)
         (evalPreparedCall Preparation.ordinary globals frame callee arguments heap)

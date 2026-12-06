@@ -29,7 +29,7 @@ open Silmaril.Languages.Python.Core.Closure.Executor
     prepareExecNamespace executeStockExecText runExecStatements prepareExecStatement checkExecSource ExecNamespace
     allocateReference createClosureWith applyDictionaryDisplay prepareDictionaryView invokeDictionaryView applyStockSet prepareStockSet invokeStockSet
     allocateFlatList applyFlatList invokeStockList invokeStockDict clearBoundDictionary prepareBoundDictionaryClear updateBoundDictionary prepareBoundDictionaryUpdate updateDictionaryPairs prepareDictionaryPair invokeBoundDictionary settleNativeExpectation
-    expectNativeException invokeStockRangeWith prepareStockRange StockTypeCall ExplicitTypeNew checkFlatListReceiver prepareFlatListCall commitFlatListCall
+    expectNativeException invokeStockRangeWith allocatePreparedRange prepareStockRange prepareRangeStop NameRead StockTypeCall ExplicitTypeNew checkFlatListReceiver prepareFlatListCall commitFlatListCall
     readListSliceOperand evalListSliceChain
     allocateTrackedTuple evalAugmentWith evalTrackedTupleWith prepareAugment AugmentResult
     allocateListMembers applyListDisplay evalNestedListDisplayWith evalListDisplayItemWith prepareListMember)
@@ -895,7 +895,14 @@ private theorem evalWith_project {layout : Layout} (globals : GlobalLookup) (fra
     | error => rfl
     | ok values reached => exact applyListDisplay_project reached values
   | flatListDisplay items => exact applyFlatList_project heap _
-  | explicitRangeList _ => exact applyFlatList_project heap _
+  | explicitRangeList _ | explicitRangeListStop _ => exact applyFlatList_project heap _
+  | rangeStop stop =>
+    have finiteHeap : preparation.project heap = heap.project := rfl
+    have ordinaryHeap : Preparation.ordinary.project heap.project = heap.project := rfl
+    simp only [Operand.prepareIn, Operand.evalWith, finiteHeap, ordinaryHeap]
+    cases prepareRangeStop heap.project (fun name => (NameRead.global name).evalIn globals heap.project frame) stop with
+    | error => rfl
+    | ok _ => exact allocateReference_project heap _ _
   | textRsplit _ => exact applyFlatList_project heap _
   | flatListSliceChain plan => exact listSliceChain_project globals frame plan heap
   | augment op left right =>
