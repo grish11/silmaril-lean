@@ -1770,10 +1770,9 @@ allocations and edits. An operand failure prevents dispatch.
 `partitionMatch_boundaries` proves that a nonempty UTF-8 separator at a
 checked byte occurrence has both endpoints at valid code-point boundaries.
 This makes the checked output decodes succeed for all admitted strings.
-The string carrier contains well-formed UTF-8. A byte-producing operation
-such as indexing into a multibyte scalar can fail before the call if it
-would expose an invalid string. The defensive output rejection is
-unreachable on admitted values. `stringPartitions_iff_stringPartitionAt`
+The checked partition inputs contain well-formed UTF-8. Ordinary indexing
+can also produce raw string fragments; a raw receiver does not yet bind
+this method. The defensive output rejection is unreachable on admitted values. `stringPartitions_iff_stringPartitionAt`
 relates the independent field, failure, and exact fresh-cell rules to the
 regular builtin and tuple allocator.
 [Proof headers](../../Silmaril/Languages/Starlark/Functions/Builtins/Thms.lean) · [UTF-8 source controls](../../Silmaril/Languages/Starlark/Frontend/Module/StringPartitionChecks.lean)

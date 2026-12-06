@@ -429,6 +429,7 @@ inductive Error where
   | indexTarget
   | indexType
   | indexRange (index : Int) (length : Nat)
+  | stringIndexOverflow (index : Int)
   | listPopIndexOverflow (index : Int)
   | listInsertIndexOverflow (index : Int)
   | listIndexBoundType (start : Bool) (value : Value)
@@ -504,7 +505,6 @@ inductive Error where
   | setTruthUnsupported
   | stringStripCutsetType (kind : StringStrip) (value : Value)
   | listValueNotFound (method : Builtin) (value : Value)
-  | invalidIndexUTF8
   | sliceTarget
   | sliceStartType (value : Value)
   | sliceStopType (value : Value)
@@ -993,14 +993,25 @@ def readDict (address : Address) (key : Value) : Meaning Value := do
 /-- A byte ordinal is unsigned, including bytes in a raw string fragment. -/
 def byteOrdinal (byte : UInt8) : Value := .scalar (.int byte.toNat)
 
+/-- Ordinary string indexing converts through a signed 32-bit index before
+checking byte bounds. The selected byte is a string even if it is not UTF-8. -/
+def normalizeStringIndex (length : Nat) (index : Value) : Except Error (Fin length) :=
+  match index with
+  | .scalar (.int i) =>
+    if -2147483648 ≤ i ∧ i ≤ 2147483647 then normalizeIndex length index
+    else .error (.stringIndexOverflow i)
+  | _ => .error .indexType
+
+def readStringIndex (bytes : Array UInt8) (index : Value) : Except Error Value := do
+  let offset ← normalizeStringIndex bytes.size index
+  pure (Value.ofStringBytes #[bytes[offset.val]'(offset.isLt)])
+
 def readIndex (receiver index : Value) : Meaning Value :=
   match receiver with
   | .scalar _ | .function _ | .builtin _ | .set _ | .stringCodepoints _ _ => throw .indexTarget
-  | .string text => fromExcept do
-    let bytes := text.toUTF8
-    let offset ← normalizeIndex bytes.size index
-    decodeString ⟨#[bytes[offset.val]'(offset.isLt)]⟩ .invalidIndexUTF8
-  | .stringElems bytes | .rawString ⟨bytes, _⟩ => fromExcept do
+  | .string text => fromExcept (readStringIndex text.toUTF8.data index)
+  | .rawString text => fromExcept (readStringIndex text.bytes index)
+  | .stringElems bytes => fromExcept do
     let offset ← normalizeIndex bytes.size index
     pure (Value.ofStringBytes #[bytes[offset.val]'(offset.isLt)])
   | .stringElemOrds bytes => fromExcept do

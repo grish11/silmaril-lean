@@ -1541,7 +1541,7 @@ private def retainedTupleWrite (frozen : Bool) : Bool :=
   | .ok (.ok published _) => published.exports.lookup "out" == some (int 0)
   | _ => false
 #guard match runUtf8 incompleteUTF8Subscript.toUTF8 with
-  | .ok (.error (.runtime .invalidIndexUTF8) _) => true
+  | .ok (.ok published _) => published.exports.lookup "out" == some (int 1)
   | _ => false
 
 private def publishesInt (source : String) (result : Int) : Bool :=

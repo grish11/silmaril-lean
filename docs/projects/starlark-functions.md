@@ -619,23 +619,26 @@ The receiver and index evaluate once in that order. A receiver evaluation
 error skips the index, and an index evaluation error takes precedence over
 receiver and index validation. Both operand effects survive a validation
 error. The receiver kind determines whether to apply integer indexing.
-For strings, the evaluator checks the index type and bounds against the UTF-8
-byte length before selecting the byte. Negative indices offset from that
-byte length. A successful read returns a one-byte string, with no heap
-allocation.
-
-The pinned spec allows an implementation to disallow operations that
-produce invalid Unicode. In this valid UTF-8 profile, selecting an isolated
-lead or continuation byte raises `invalidIndexUTF8`. Pinned Go preserves
-that byte in a string. For example, `"éz"[0]` produces raw byte `c3` in Go
-and errors in Lean, while `"éz"[-1]` yields `"z"` in both.
+For ordinary strings (including raw fragments), the index must be an integer
+in the signed 32-bit range, as in pinned Go. The evaluator checks this before
+byte bounds. Negative indices offset from byte length. A read returns exactly
+one byte as a string, with no heap allocation or guard change: `"éz"[0]` is
+the raw byte `c3`, and `"éz"[-1]` is the text `"z"`. The existing canonical
+representation preserves invalid isolated bytes without replacing them.
+Reindexing raw fragments obeys the same rule. Other receivers, including
+byte views and lazy ranges, retain their own index profile; codepoint views
+are not indexable.
 
 The existing subscript rule and direct denotation share this primitive.
 `evaluates_iff_denoteExpr` covers exact outcomes and residual state.
 `lower_preserves` covers the emitted index expression after scratch
 projection, including keeping the destination binding on failure. The
 normalized source and Lean quotation use the existing `receiver[index]` form.
-[Pinned strings][strings] · [Pinned subscripts][subscript] · [Go operand compilation][go-index-compile] · [Go validation][go-index] · [Go byte indexing][go-string-slice] · [Lean fixtures](../../Silmaril/Languages/Starlark/Functions/Expressions/CollectionChecks.lean) · [Pinned Go fixtures](../../examples/starlark/nested-expressions/check.go)
+`StringIndex.Bounds` and `Reads` give independent validation and selection
+rules, exact selected bytes and the full unchanged state for the primitive.
+The `StringByteIndexFixtures.lean` replay uses the unchanged pinned expression
+`repr("Hello, 世界!"[7])` (`string.star:93`) inside an `out` assignment.
+[String-index theorems](../../Silmaril/Languages/Starlark/Lists/StringIndex/Thms.lean) · [Pinned strings][strings] · [Pinned subscripts][subscript] · [Go operand compilation][go-index-compile] · [Go validation][go-index] · [Go byte indexing][go-string-slice] · [Lean fixtures](../../Silmaril/Languages/Starlark/Functions/Expressions/CollectionChecks.lean) · [Pinned Go fixtures](../../examples/starlark/nested-expressions/check.go)
 
 ### Lazy range subscript reads
 
@@ -720,8 +723,8 @@ result or reached error and state. Ordinary `+` on raw and mixed strings
 checks the existing byte-size limit before joining; a repaired UTF-8 sequence
 becomes ordinary text. Raw membership uses byte subsequences, while key
 lookup and rendering reuse their existing raw-string rules. `lower_preserves`
-continues to cover ordered effects and destination writes. Standalone indexing
-of valid text still rejects a split byte; raw indexing already preserves bytes.
+continues to cover ordered effects and destination writes. Ordinary string
+indexing also preserves the selected byte.
 Raw repetition/augmentation, broader raw method dispatch, and the distinct
 `bytes` value type remain open.
 [Byte-slice theorems](../../Silmaril/Languages/Starlark/Lists/StringSlice/Thms.lean)

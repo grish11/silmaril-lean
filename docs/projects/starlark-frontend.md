@@ -1000,15 +1000,15 @@ later index, call argument or display element.
 | --- | --- |
 | List, tuple, or range | Integer offset, with a negative offset counted from the end |
 | Dictionary | An existing entry by a supported hashable key |
-| String | Integer byte offset, with a negative offset counted from the end. The selected byte has to decode as UTF-8. |
+| String | Signed 32-bit integer byte offset, with a negative offset counted from the end. Preserves the selected byte as a string even if it cannot decode by itself. |
 
-Pinned Go uses signed 32-bit sequence offsets via `AsInt32`. Lean uses
-exact integers, so it can read an in-range offset of `2147483648` from
-a sufficiently long lazy range. Dictionary lookup follows key semantics
-without that width restriction. Go also returns a single byte of a string
-even when that byte cannot stand alone as UTF-8. The checked string profile
-reports `invalidIndexUTF8` in that case. Same-source controls cover both
-differences alongside the shared success and first-error cases.
+Pinned Go uses signed 32-bit sequence offsets via `AsInt32`. The checked
+ordinary string path follows that conversion and byte selection. Other
+checked sequences keep their existing widths, so Lean can still read an
+in-range offset of `2147483648` from a sufficiently long lazy range.
+Dictionary lookup follows key semantics without that width restriction.
+Same-source controls cover the range difference and the shared byte results
+and first-error cases.
 Module parameter defaults with subscript expressions and host indexing
 protocols remain outside this grammar.
 [Exact agreement](../../Silmaril/Languages/Starlark/Frontend/Module/Thms.lean) · [Shared controls](../../Silmaril/Languages/Starlark/Frontend/Module/SubscriptAssignmentChecks.lean) · [Pinned Go index dispatch](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/eval.go#L681-L710)

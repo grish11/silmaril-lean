@@ -348,27 +348,27 @@ private def onlyEventsList (state : Lists.State) : Bool :=
     match execute (.index (string text) index) with
     | .error error _ => error == expected
     | _ => false
-  check "aé🙂z" (integer 1) .invalidIndexUTF8 &&
-    check "aé🙂z" (integer (-6)) .invalidIndexUTF8 &&
-    check "aé🙂z" (integer 8) (.indexRange 8 8) &&
+  check "aé🙂z" (integer 8) (.indexRange 8 8) &&
     check "aé🙂z" (integer (-9)) (.indexRange (-9) 8) &&
-    check "aé🙂z" (integer 2147483648) (.indexRange 2147483648 8) &&
+    check "aé🙂z" (integer 2147483648) (.stringIndexOverflow 2147483648) &&
     check "" (integer 0) (.indexRange 0 0)
 
--- Successful and malformed one-byte reads both preserve preceding call effects.
+-- Successful text and raw reads, and bounds errors, preserve call effects.
 #guard
   let target : Binding := ⟨.global, "out"⟩
   let check := fun subscript =>
     let expression := Expr.index (note 1 (string "éz")) (note 2 (integer subscript))
     let initial := root.write target (.string "old")
     (execute expression, run program (.seq setup (lower expression target 5).code) initial)
-  match check (-1), check 0 with
+  match check (-1), check 0, check 3 with
   | (.ok (.string "z") success, .ok .next loweredSuccess),
-    (.error .invalidIndexUTF8 failure, .error .invalidIndexUTF8 loweredFailure) =>
-    observed success [1, 2] && observed failure [1, 2] &&
-      observed loweredSuccess [1, 2] && observed loweredFailure [1, 2] &&
-      decide (success.heap = loweredSuccess.heap ∧ failure.heap = loweredFailure.heap ∧
-        (loweredSuccess.bindingValue target).toOption = some (.string "z") ∧
+    (.ok raw rawSuccess, .ok .next loweredRaw),
+    (.error (.indexRange 3 3) failure, .error (.indexRange 3 3) loweredFailure) =>
+    raw.stringBytes? == some #[195] &&
+      [success, loweredSuccess, rawSuccess, loweredRaw, failure, loweredFailure].all (observed · [1, 2]) &&
+      decide (success.heap = loweredSuccess.heap ∧ rawSuccess.heap = loweredRaw.heap ∧
+        failure.heap = loweredFailure.heap ∧ (loweredSuccess.bindingValue target).toOption = some (.string "z") ∧
+        (loweredRaw.bindingValue target).toOption = some raw ∧
         (loweredFailure.bindingValue target).toOption = some (.string "old"))
   | _, _ => false
 
