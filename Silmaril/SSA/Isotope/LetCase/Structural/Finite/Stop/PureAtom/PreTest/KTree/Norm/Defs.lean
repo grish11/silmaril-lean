@@ -10,19 +10,25 @@ generator applications (`Free`): the assignment `σ : FAssign Γ Δ` gives each 
 of `Γ` a symbolic value over `Δ`, so a slot bound to `g(a)` denotes the
 generator's result, and a test of it produces the **symbolic key** `g(a)`.
 
-**Free-value syntax** (`isFreeV`): variables, unit, pairs and injections of
-free values, and `g(v)` for a pure generator `g` and free-value syntax `v`. Its
-symbolic value (`evalFree`) builds a generator application's result from the
-atom-leaf projections of the call (`genValue`, `Free.app` per leaf path; an
-atom result is the single application node).
+**Recognized computations** (`isCompK`): variables and unit; `g(M)`,
+`test(M)`, `r_p(M)`, `(M, N)`, `inl M` and `inr M` whose operands or components
+are recognized computations; and `let`, `let₂` and `case` built from recognized
+computations. `normKK` sequences one with a continuation, in continuation-
+passing style, **left to right and each effect once**: an operand (or the left,
+then the right component) is normalized first, and the continuation receives
+its symbolic value (`Free`), at a renaming into the context after its effects.
+Then:
+- `g(v)` continues with the generator's symbolic result (`genValue`, one
+  `Free.app` leaf projection per atom leaf of the result; an atom result is the
+  single application node);
+- `test(v)` is the `KTree` test node **keyed by the symbolic atom `v`** (for
+  instance `g(x)` for the reply `x` of an earlier request);
+- `r_p(v)` is the request node on the symbolic operand `v`, continuing at each
+  reply shape with the shape's value over its fresh atoms;
+- pairs and injections continue with the pair or injection of the values.
 
-**Recognized computations** (`isCompK`): free-value syntax, `test(v)` and
-`r_p(v)` on free-value syntax, and `let`, `let₂` and `case` built from
-recognized computations. `normKK` sequences one with a continuation, as
-`normK`: a free value continues with its symbolic value; `test(v)` is the
-`KTree` test node **keyed by the symbolic atom of `v`**; `r_p(v)` is the request
-node with the symbolic operand of `v`, continuing at each reply shape with the
-shape's value.
+`isFreeV` is the effect-free part (variables, unit, pairs, injections and
+generator applications): substituting it for variables keeps the fragment.
 
 `FragK t` is the syntactic fragment: every subterm that becomes a leaf is
 test-free. It is a predicate on the term only.
@@ -80,15 +86,17 @@ def isFreeV : {n : Nat} → Tm Empty Σ' n → Bool
   | _, .case _ _ _ => false
   | _, .abort _ => false
 
-/-- **Recognized computations**: free values, tests and effectful primitives on
-free values, sequenced by `let`, `let₂` and `case`. -/
+/-- **Recognized computations**: variables and unit; generator applications,
+tests, effectful primitives, pairs and injections whose operands or components
+are recognized computations (evaluated left to right); and `let`, `let₂` and
+`case` built from recognized computations. -/
 def isCompK : {n : Nat} → Tm Empty Σ' n → Bool
   | _, .bv _ => true
   | _, .unit => true
-  | _, .pair a b => isFreeV a && isFreeV b
-  | _, .inl a => isFreeV a
-  | _, .inr b => isFreeV b
-  | _, .op _ v => isFreeV v
+  | _, .pair a b => isCompK a && isCompK b
+  | _, .inl a => isCompK a
+  | _, .inr b => isCompK b
+  | _, .op _ v => isCompK v
   | _, .let₁ a b => isCompK a && isCompK b
   | _, .let₂ e c => isCompK e && isCompK c
   | _, .case e l r => isCompK e && (isCompK l && isCompK r)
@@ -137,24 +145,6 @@ def ofAtomic (hΓ : Atomic Γ) : FAssign Σ' Γ Γ :=
 
 end FAssign
 
-/-- Evaluate free-value syntax under symbolic values for its variables. -/
-def evalFree {n m : Nat} {Γ : BoundCtx (Ty α) n} {Δ : BoundCtx (Ty α) m}
-    (σ : FAssign Σ' Γ Δ) : {v : Tm Empty Σ' n} → {C : Ty α} →
-    Derivation Σ' Γ₀ Γ v C → isFreeV v = true → Free Σ' false Δ C
-  | _, _, .bv, _ => σ _
-  | _, _, .unit, _ => .unit
-  | _, _, .pair da db, h => .pair (evalFree σ da (Bool.and_eq_true _ _ ▸ h).1)
-      (evalFree σ db (Bool.and_eq_true _ _ ▸ h).2)
-  | _, _, .inl da, h => .inl (evalFree σ da h)
-  | _, _, .inr db, h => .inr (evalFree σ db h)
-  | _, _, .op (f := .gen g) da, h => genValue g (evalFree σ da h)
-  | _, _, .op (f := .prim _ _) _, h => nomatch h
-  | _, _, .fv _, h => nomatch h
-  | _, _, .let₁ _ _, h => nomatch h
-  | _, _, .let₂ _ _, h => nomatch h
-  | _, _, .case _ _ _, h => nomatch h
-  | _, _, .abort _, h => nomatch h
-
 /-! ## The normalizer -/
 
 /-- The leaf of a term: substituted, with its substituted derivation. -/
@@ -171,18 +161,19 @@ def normKK : {n : Nat} → {Γ : BoundCtx (Ty α) n} → {t : Tm Empty Σ' n} �
       KT Δ' A) → KT Δ A
   | _, _, _, _, .bv, _, _, Δ, σ, _, k => k (.id Δ) (σ _)
   | _, _, _, _, .unit, _, _, Δ, _, _, k => k (.id Δ) .unit
-  | _, _, _, _, .pair da db, h, _, Δ, σ, _, k =>
-    k (.id Δ) (evalFree σ (.pair da db) (by simpa [isCompK, isFreeV] using h))
-  | _, _, _, _, .inl (B := B) da, h, _, Δ, σ, _, k =>
-    k (.id Δ) (evalFree σ (.inl (B := B) da) (by simpa [isCompK, isFreeV] using h))
-  | _, _, _, _, .inr (A := A) db, h, _, Δ, σ, _, k =>
-    k (.id Δ) (evalFree σ (.inr (A := A) db) (by simpa [isCompK, isFreeV] using h))
-  | _, _, _, _, .op (f := .gen g) da, h, _, Δ, σ, _, k =>
-    k (.id Δ) (genValue g (evalFree σ da h))
-  | _, _, _, _, .op (f := .prim (.inr ()) ()) dv, h, _, Δ, σ, _, k =>
-    .test (evalFree σ dv h) (k (.id Δ) (.inl .unit)) (k (.id Δ) (.inr .unit))
-  | _, _, _, _, .op (f := .prim (.inl kk) p) dv, h, _, Δ, σ, _, k =>
-    .req kk p (evalFree σ dv h) (fun s => k (s.weaken Δ) (Free.ofSymbol (s.symbol Δ)))
+  | _, _, _, _, .pair da db, h, _, _, σ, _, k =>
+    normKK da (Bool.and_eq_true _ _ ▸ h).1 σ (fun ρ x =>
+      normKK db (Bool.and_eq_true _ _ ▸ h).2 (FAssign.rename σ ρ) (fun ρ' y =>
+        k (ρ.comp ρ') (.pair (x.rename ρ') y)))
+  | _, _, _, _, .inl da, h, _, _, σ, _, k => normKK da h σ (fun ρ x => k ρ (.inl x))
+  | _, _, _, _, .inr db, h, _, _, σ, _, k => normKK db h σ (fun ρ y => k ρ (.inr y))
+  | _, _, _, _, .op (f := .gen g) da, h, _, _, σ, _, k =>
+    normKK da h σ (fun ρ x => k ρ (genValue g x))
+  | _, _, _, _, .op (f := .prim (.inr ()) ()) dv, h, _, _, σ, _, k =>
+    normKK dv h σ (fun ρ x => .test x (k ρ (.inl .unit)) (k ρ (.inr .unit)))
+  | _, _, _, _, .op (f := .prim (.inl kk) p) dv, h, _, _, σ, _, k =>
+    normKK dv h σ (fun {_} {Δ'} ρ x =>
+      .req kk p x (fun s => k (ρ.comp (s.weaken Δ')) (Free.ofSymbol (s.symbol Δ'))))
   | _, _, _, _, .let₁ da db, h, _, _, σ, _, k =>
     normKK da (Bool.and_eq_true _ _ ▸ h).1 σ (fun ρ v =>
       normKK db (Bool.and_eq_true _ _ ▸ h).2 (FAssign.snoc (FAssign.rename σ ρ) v)

@@ -30,9 +30,9 @@ local notation "T" => tTheory (G := Unit) (gsrc := fun _ => N)
   (trg := rtrg) (a₀ := ())
 local notation "Ref" => Refinement TEff.pure Γ₀ (Ordered.caseTheory T)
 
-theorem t_frag (l m : Lv) : FragK (t l m) := by simp [FragK, isCompK, isFreeV, TFree]
-theorem tW_frag (l m : Lv) : FragK (tW l m) := by simp [FragK, isCompK, isFreeV, TFree]
-theorem t2_frag (l m : Lv) : FragK (t2 l m) := by simp [FragK, isCompK, isFreeV, TFree]
+theorem t_frag (l m : Lv) : FragK (t l m) := by simp [FragK, isCompK, TFree]
+theorem tW_frag (l m : Lv) : FragK (tW l m) := by simp [FragK, isCompK, TFree]
+theorem t2_frag (l m : Lv) : FragK (t2 l m) := by simp [FragK, isCompK, TFree]
 
 /-- The two canonical leaves of `Γ2`. -/
 theorem leaves (c : CShape Γ2) : c = cInl ∨ c = cInr := by
