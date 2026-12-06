@@ -56,6 +56,17 @@ theorem Expression.exec_return_iff_lowered (program : Program) (available : List
   rw [Proofs.Languages.Starlark.Functions.Comprehensions.return_exact program available expr admitted state free start]
   exact exec_iff_denoteBody _ _ _ _ _
 
+/-- A staged return evaluates its expression once. Only normal completion
+enters the final return; failure retains the exact expression outcome. -/
+theorem Expression.exec_return_iff_denoteOrder (program : Program) (available : List DeclarationId)
+    (expr : Expression) (state : State) (out : Outcome Flow) :
+    Exec program available state (expr.returnCode directStages) out ↔
+      Outcome.resume (denoteBody program available (expr.body expressionSlot) state)
+        (fun flow => match flow with
+          | .next => denoteBody program available (returnSaved expressionSlot)
+          | signal => pure signal) = out := by
+  rw [exec_iff_denoteBody, Expression.returnCode, denoteBody.eq_def] <;> rfl
+
 /-- The binder receives the single RHS result after discarding private
 bindings. An RHS error skips binding and retains the residual heap. -/
 theorem Expression.denote_assignTarget (program : Program) (available : List DeclarationId)

@@ -1985,18 +1985,16 @@ lake env lean -DautoImplicit=false -DwarningAsError=true --run \
 ## Lambda expressions
 
 UTF-8 module expressions admit `lambda parameters: body` with ordinary
-default operands and an ordinary expression body that can contain nested
-lambdas. The header uses the
+default operands and a body that can contain nested lambdas and checked
+list or dictionary comprehensions. The header uses the
 existing formal-parameter grammar with a colon terminator, including
 positional defaults, keyword-only formals and both collectors. The body
 extends through a conditional expression: `lambda x: 1 if x else 0` places
 the conditional inside the closure, whereas `(lambda x: 1) if x else 0`
 selects the closure in the surrounding frame. The standalone scalar grammar
-is unchanged. Comprehension-bearing bodies, lambda- or comprehension-bearing
-defaults *of a lambda*, and a bare lambda in a comprehension filter remain
-outside this profile. For the last case, Go uses a separate
-no-conditional lambda grammar there. This does not extend the claim of Go
-comprehension-slot agreement.
+is unchanged. Lambda- or comprehension-bearing defaults *of a lambda*,
+and a bare lambda in a comprehension filter, remain outside this profile.
+Go uses a separate no-conditional grammar for the latter.
 
 `normalizesLambda_iff` relates the located header and body to an anonymous
 normalized expression or its first diagnostic. `elaborateAssignmentRhs_lambda`
@@ -2011,7 +2009,7 @@ on every exit. The existing binder, call cutoff and call-time body interpreter
 apply to the closure; building it never runs its body.
 
 For a nested body, `normalizesNestedLambda_iff` applies the same ordered
-normalization while excluding comprehension placement. `linksLambda_iff`
+normalization outside a comprehension's bound region. `linksLambda_iff`
 appends the anonymous parent after its body declarations; the declaration
 indices are not language names. `forwardsThroughLambda` passes on reads
 needed only by a descendant, including reads of a child's defaults. The
@@ -2036,15 +2034,42 @@ separates wider and invalid input from shared observations. Checked-only
 controls inspect spans, independent activation cells and closure addresses,
 frame restoration, and the recursion cutoff.
 
+### Comprehension-bearing lambda bodies
+
+`lowerLambdaBody_of_ordinaryComprehension` connects the independent lambda
+normalization rules to the existing comprehension clause normalization.
+The body is linked to ordinary scoped return code: `createClosure_ignoresBody`
+shows that allocation after defaults does not depend on the body, and
+`execStagedLambdaReturn_iff` gives exact operational/denotational agreement at
+call time. The existing comprehension scope starts the first iterable before
+allocating the generator bindings, restores those bindings on success or
+failure, and retains the heap and iterator cleanup of the reached computation.
+`execStagedLambdaReturn_error` ensures a failing expression skips the return
+suffix. A checked-only test inspects a failing activated body before the
+outer call can mask a leaked guard or overwritten formal.
+
+Closure literals in the bound region of a comprehension *inside a lambda*
+remain outside this profile. For example, when an inner comprehension is
+visited twice in one activation, an escaping closure can observe whether its
+generator cell is fresh or reused. Pinned Go returns `(2, 2)` for the reuse
+control; bypassing only placement to run the existing checked resolver gives
+`(1, 2)`. The checked frontend refuses that literal at its own span instead
+of claiming slot-reuse agreement. The enclosing comprehension profile is
+otherwise unchanged.
+
+The differential includes the byte-identical `lambda: [x for x in 0.0]`
+from pinned `float.star:22` with a standalone observing call, as well as
+unchanged successful predecessor probes. It separates shared runs from Go-only
+and invalid controls.
+
 ```sh
-lake build --wfail +Silmaril.Languages.Starlark.Functions.Closure.Thms \
-  +Silmaril.Languages.Starlark.Modules.Resolve.Lambda.Thms \
-  +Silmaril.Languages.Starlark.Frontend.Module.NestedLambdaChecks \
+lake build --wfail +Silmaril.Languages.Starlark.Modules.Resolve.Lambda.Thms \
+  +Silmaril.Languages.Starlark.Frontend.Module.LambdaComprehensionChecks \
   +Silmaril.Languages.Starlark.Frontend.Module.Thms
 lake env lean -DautoImplicit=false -DwarningAsError=true --run \
-  scripts/starlark/frontend/NestedLambdaFixtures.lean /tmp/starlark-nested-lambda
+  scripts/starlark/frontend/LambdaComprehensionFixtures.lean /tmp/starlark-lambda-comprehension
 (cd "$pinned_go_checkout" && GOTOOLCHAIN=local go run \
-  "$silmaril_repo/scripts/starlark/frontend/inline-def-oracle.go" /tmp/starlark-nested-lambda)
+  "$silmaril_repo/scripts/starlark/frontend/inline-def-oracle.go" /tmp/starlark-lambda-comprehension)
 ```
 
 ## Pinned parser comparison
@@ -2113,7 +2138,7 @@ reports those errors at its source boundary.
 
 ## Next parser boundary
 
-- Comprehension-bearing lambda bodies and lambda- or comprehension-bearing lambda defaults remain separate.
+- Lambda- or comprehension-bearing lambda defaults and generator-region closure literals remain separate.
   Extend the normalized module adapter with additional call positions.
   Broader load spellings and
   positions can extend the leading-load profile.

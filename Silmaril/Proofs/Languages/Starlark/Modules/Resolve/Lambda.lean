@@ -3,6 +3,7 @@ module
 public import Silmaril.Languages.Starlark.Modules.Resolve.Lambda.Defs
 public import Silmaril.Languages.Starlark.Modules.Resolve.Capture.Thms
 public import Silmaril.Languages.Starlark.Functions.Closure.Thms
+public import Silmaril.Languages.Starlark.Functions.Comprehensions.Expression.Thms
 import all Silmaril.Languages.Starlark.Modules.Resolve.Defs
 
 public section
@@ -100,7 +101,18 @@ theorem returned_child_iff (program : Program) (available : List DeclarationId)
         (fun flow => match flow with
           | .next => denoteBody program available (Comprehensions.returnSaved Comprehensions.expressionSlot)
           | signal => pure signal) = out := by
-  rw [exec_iff_denoteBody, Comprehensions.Expression.returnCode, denoteBody.eq_def] <;> rfl
+  exact (.closure id : Expr).exec_return_iff_denoteOrder program available state out
+
+theorem staged_lambda_return (header : LambdaSignature) (signature : Signature)
+    (defaults reads : List Binding) (body : Expr) (staged : ∀ expr, body ≠ .plain expr) :
+    (finishLambda header signature defaults body reads).1.body = body.returnCode Comprehensions.directStages := by
+  cases body <;> simp_all [finishLambda]
+
+theorem closure_ignores_body (program other : Program) (id : DeclarationId) (decl : Declaration)
+    (body : Functions.Body) (defaults : List Lists.Value) (state : State)
+    (found : program[id]? = some decl) (foundOther : other[id]? = some { decl with body := body }) :
+    createClosure program id defaults state = createClosure other id defaults state := by
+  simp [createClosure, found, foundOther]
 
 theorem returned_child_defaultError (program : Program) (available : List DeclarationId)
     (id : DeclarationId) (state reached : State) (error : Lists.Error)
