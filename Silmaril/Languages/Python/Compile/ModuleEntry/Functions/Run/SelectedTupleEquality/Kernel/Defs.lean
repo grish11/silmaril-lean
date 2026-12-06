@@ -1,0 +1,127 @@
+module
+
+public import Silmaril.Languages.Python.Core.Module.Functions.Defs
+public import Silmaril.Languages.Python.Core.Closure.TupleEquality.Defs
+
+/-! # Shared selected tuple-helper call and terminal comparison -/
+
+@[expose] public section
+namespace Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.SelectedTupleEquality
+
+open Core.Closure (Heap Value Function Frame Layout)
+open Core.Closure.Executor (CodeTable Body Event Fault)
+open Core.Module.Functions (Session)
+
+structure Site where
+  outer : String
+  inner : String
+  actuals : List Int
+  expected : List Int
+
+/-- Shared bound for both module entry paths using saved positionals. -/
+def savedDiscardProfile {layout : Layout} (definition : Core.Closure.Dispatch.Definition Body layout) : Bool :=
+  match definition.savedPositionals with
+  | none => false
+  | some saved => !definition.collectPositionals && decide (definition.parameters.slots.length ≤ 8) &&
+      !saved.values.isEmpty && decide (saved.values.length ≤ 2) &&
+      saved.values.all (fun | .int _ => true | _ => false)
+
+/-- The scoped continuation supports the checked fresh return, not an
+arbitrary saved-default body, collector, or closure. -/
+def returnProfile {layout : Layout} (definition : Core.Closure.Dispatch.Definition Body layout) : Bool :=
+  savedDiscardProfile definition && !definition.exactNullary && layout.owned == 0 && layout.captures == 0 &&
+    (match definition.body with
+    | .ret (.trackedTuple items false) =>
+      !items.isEmpty && decide (items.length ≤ 3) && items.all (fun | .read (.local _) => true | _ => false)
+    | _ => false)
+
+inductive Stop where
+  | raised (error : Core.Closure.RuntimeError)
+  | unsupported
+  | publicationFault (error : Core.Closure.Dispatch.Failure)
+  | executorFault (error : Fault)
+  | cutoff
+  deriving Repr
+
+inductive Helper where
+  | assertEqual
+  deriving DecidableEq, Repr
+
+structure Selected where
+  site : Site
+  helper : Helper
+  closure : Function
+
+/-- Do not replace a present nonmatching value with a stock helper. The
+inner lookup is reached only after the selected descriptor was recognized. -/
+def select (lookup : String → Except Stop Value) (table : CodeTable) (published : List Function)
+    (site : Site) : Except Stop Selected := do
+  let .assertEqualHelper ← lookup site.outer | throw .unsupported
+  let .function closure ← lookup site.inner | throw .unsupported
+  unless closure ∈ published ∧ closure.closureTuple.isNone do throw .unsupported
+  let .ok definition := Core.Closure.Dispatch.resolve table closure.code | throw .unsupported
+  unless returnProfile definition do throw .unsupported
+  unless site.actuals.length ≤ 3 ∧ 0 < site.expected.length ∧ site.expected.length ≤ 3 do throw .unsupported
+  return ⟨site, .assertEqual, closure⟩
+
+def ordinaryLookup (session : Session) (name : String) : Except Stop Value :=
+  (session.heap.lookupGlobal session.globals name).elim (.error (.raised (.nameError name))) .ok
+
+/-- The returned values are those supplied to the reached helper, not
+integer lists converted back into new tuple objects. -/
+structure HelperObservation where
+  descriptor : Helper
+  actual : Value
+  expected : Value
+  comparison : Core.Closure.TupleEquality.Comparison
+
+def HelperObservation.result (observation : HelperObservation) : Except Stop Unit :=
+  match observation.comparison with
+  | .equal => .ok ()
+  | .unequal .. =>
+    match observation.actual, observation.expected with
+    | .tupleObject actual, .tuple expected => .error (.raised (.raisedInstance (.assertionTuplePair actual expected)))
+    | _, _ => .error (.executorFault .unsupportedEqualityOperands)
+
+structure Observation where
+  completion : Except Stop Unit
+  heap : Heap
+  events : List Event := []
+  inner : Option (Except Core.Closure.RuntimeError Value) := none
+  helper : Option HelperObservation := none
+
+def SelectionFailure (heap : Heap) (stop : Stop) : Observation := ⟨.error stop, heap, [], none, none⟩
+
+def expectation (globals : Core.Closure.Executor.GlobalLookup) (heap : Heap) (items : List Int) : Except Core.Closure.Failure Value :=
+  let frame : Frame ⟨0, 0, 0⟩ := ⟨Fin.elim0, Fin.elim0, Fin.elim0⟩
+  Core.Closure.Executor.evalArgumentTupleIn globals heap frame (items.map fun n => .literal (.int n))
+
+/-- A suspended, faulted or Python-error return never evaluates the
+expectation. An unsupported comparison isn't a helper observation. -/
+def settle (selected : Selected) (globals : Core.Closure.Executor.GlobalLookup) (events : List Event) : Core.Closure.Executor.State → Observation
+  | .finished heap (.ok actual) =>
+    match expectation globals heap selected.site.expected with
+    | .error _ => ⟨.error (.executorFault .unsupportedEqualityOperands), heap, events, some (.ok actual), none⟩
+    | .ok expected =>
+      match Core.Closure.TupleEquality.compare heap actual expected with
+      | .error _ => ⟨.error (.executorFault .unsupportedEqualityOperands), heap, events, some (.ok actual), none⟩
+      | .ok comparison =>
+        let helper : HelperObservation := ⟨selected.helper, actual, expected, comparison⟩
+        ⟨helper.result, heap, events, some (.ok actual), some helper⟩
+  | .finished heap (.error error) => ⟨.error (.raised error), heap, events, some (.error error), none⟩
+  | .faulted heap _ fault => ⟨.error (.executorFault fault), heap, events, none, none⟩
+  | .running heap .. | .delivering heap .. | .receiving heap .. => ⟨.error .cutoff, heap, events, none, none⟩
+
+def callerFrame : Frame ⟨1, 0, 0⟩ := ⟨fun _ => none, Fin.elim0, Fin.elim0⟩
+
+def callerBody (selected : Selected) : Body ⟨1, 0, 0⟩ :=
+  let slot : Core.Closure.Slot ⟨1, 0, 0⟩ := .local 0
+  .call slot (.literal (.function selected.closure))
+    (selected.site.actuals.map fun n => .literal (.int n)) (.ret (.read slot))
+
+def runSelected (session : Session) (table : CodeTable) (fuel : Nat) (selected : Selected) : Observation :=
+  let (events, reached) := Core.Closure.Executor.runPrefixWith table session.globals session.classBuilder fuel
+    (.running session.heap callerFrame (callerBody selected) [])
+  settle selected session.globals events reached
+
+end Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.SelectedTupleEquality

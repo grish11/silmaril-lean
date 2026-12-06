@@ -489,13 +489,9 @@ structure CallContext where
 
 /-- Check the saved suffix on the resolved definition, not on a name or
 on the count of values at a particular call site. -/
-def savedDiscardProfile {layout : Core.Closure.Layout}
+abbrev savedDiscardProfile {layout : Core.Closure.Layout}
     (definition : Core.Closure.Dispatch.Definition Core.Closure.Executor.Body layout) : Bool :=
-  match definition.savedPositionals with
-  | none => false
-  | some saved => !definition.collectPositionals && decide (definition.parameters.slots.length ≤ 8) &&
-      !saved.values.isEmpty && decide (saved.values.length ≤ 2) &&
-      saved.values.all (fun | .int _ => true | _ => false)
+  SelectedTupleEquality.savedDiscardProfile definition
 
 def CallContext.recordPublication (context : CallContext) (function : Core.Module.Functions.TopFunction) : CallContext :=
   match Core.Closure.Dispatch.resolve context.table function.ref with

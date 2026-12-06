@@ -61,7 +61,7 @@ theorem advance_publication {scope : Source.Scope} (session : Core.Module.Functi
     (rest : List (Instruction scope)) {definition}
     (resolved : Core.Closure.Dispatch.Resolves table function.ref definition) :
     advance table (.ready session (.publish name function :: rest)) =
-      ([], .ready (session.bindGlobal name function.value) rest) := by
+      ([], afterPublication (session.bindGlobal name function.value) name function rest) := by
   rw [advance, session.publish_iff.mpr ⟨⟨definition, resolved⟩, rfl⟩]
 
 /-- On failure the module gets exactly the hook's reached session, without

@@ -165,7 +165,7 @@ def main():
     assert 'f2' in model['exact']['seeded_globals'] and stock['exact']['f2']
     tuple_boundary = model['tuple_expected_refused']
     assert tuple_boundary['entries'] == [0,0,1] and tuple_boundary['ordinary_heap']['cells'] == [37,[11,2,3]]
-    assert tuple_boundary['ordinary'].endswith('.Fault.unsupportedEqualityOperands)')
+    assert tuple_boundary['ordinary'].endswith('.Completion.normal')
     assert tuple_boundary['seeded'].endswith('.ModuleFailure.unsupported)')
     assert [receipt[0] for receipt in tuple_boundary['receipts']] == ['f1','___assertEqual','f1','___assertEqual','f2']
     assert tuple_boundary['receipts'][-1][1].endswith('.Failure.unsupported)')
