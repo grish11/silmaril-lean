@@ -449,7 +449,10 @@ since that type is not the function's own ("Type mismatch: this produces a value
 '(ref (func …))', but type '(ref $b)' is expected"). Such a reference is mapped to
 `recSentinel b`, and `lowerModuleAll` reports the module unsupported when any lowered
 field refers to one: not accepted, not upstream's message. A name declared with several
-inline signatures (same-name functions in disjoint branches) is not reused.
+inline signatures (same-name functions in disjoint branches) resolves with the function
+the scope sees: with owner scopes, the one the scope's run selects (`visibleSigs`, as
+each owner run types `<func:f>` upstream); otherwise, inside a branch, the one the
+enclosing branches declare (`branchSigs`); elsewhere it is not reused.
 `<string>` and other names are unchanged.
 
 The scope (`collect_reuse_types`): the top-level types, where of several of the same
@@ -465,6 +468,14 @@ structure Reuse where
   scope : List (List ValType × String × Bool) := []
   /-- The plain aliases (defined outside every conditional), expanded in keys. -/
   plain : List (String × ValType) := []
+  /-- Inside conditional branches: the inline signatures the enclosing branches declare
+  directly, innermost first. A reference to `<func:f>` there resolves `f`'s signature
+  here first, as each owner run types `<func:f>` with the function it sees; `sigKey`
+  (unique signatures only) applies otherwise. -/
+  branchSigs : List (String × FuncType) := []
+  /-- With owner scopes: the inline signatures of the functions the current scope's run
+  selects (its selection flattened), one per name; they decide alone. -/
+  visibleSigs : Option (List (String × FuncType)) := none
 
 namespace Reuse
 
@@ -498,9 +509,23 @@ def top (m : Module Loc) (sigs : List (String × FuncType)) : Reuse :=
       | _ => none
     scope := (entries plain m).reverse, plain }
 
-/-- Entering a conditional branch: its own types first (the first of a shape first). -/
+/-- The inline signatures of the functions declared directly in `fs` (defined or
+imported). -/
+def sigsOf (fs : List (Located (ModuleField Loc))) : List (String × FuncType) :=
+  fs.flatMap fun f => match f.desc with
+    | .func n none (some sg) _ _ => [(n.desc, sg)]
+    | .import_ _ d => imp d.desc
+    | .importGroup _ ds => ds.flatMap (imp ·.desc)
+    | _ => []
+where
+  imp (d : ImportDecl) : List (String × FuncType) := match d.kind with
+    | .func none (some sg) _ => [(d.id.desc, sg)]
+    | _ => []
+
+/-- Entering a conditional branch: its own types first (the first of a shape first), and
+its own functions' signatures. -/
 def enter (R : Reuse) (fs : List (Located (ModuleField Loc))) : Reuse :=
-  { R with scope := entries R.plain fs ++ R.scope }
+  { R with scope := entries R.plain fs ++ R.scope, branchSigs := sigsOf fs ++ R.branchSigs }
 
 /-- The name a reference to a `rec` group member would take (never a declared name). -/
 def recSentinel (b : String) : String := s!"<rec-reuse:{b}>"
@@ -508,7 +533,12 @@ def recSentinel (b : String) : String := s!"<rec-reuse:{b}>"
 /-- The remapping (`make_type_remap`), for `<func:f>` names. -/
 def remap (R : Reuse) (nm : String) : String :=
   if nm.startsWith "<func:" then
-    match R.sigKey ((nm.drop 6).dropEnd 1).toString with
+    let f := ((nm.drop 6).dropEnd 1).toString
+    match (match R.visibleSigs with
+      | some vs => (vs.lookup f).bind (key R.plain)
+      | none => match R.branchSigs.lookup f with
+        | some sg => key R.plain sg
+        | none => R.sigKey f) with
     | some k => match R.scope.lookup k with
       | some (b, false) => b
       | some (b, true) => recSentinel b
@@ -1033,8 +1063,12 @@ partial def lowerFields (C : FieldCtx) (fields : List (Located (ModuleField Loc)
       -- (`Pipeline.checkStitchedCommuting`).
       let inBranch (env : ModuleEnv) (sel : Selection) (side : Bool)
           (imports : List (String × Bool × ValType)) (fs : List (Located (ModuleField Loc))) : FieldCtx :=
-        { C with inBranch := true, info := { typeInfo env.types with remap := (C.reuse.enter fs).remap },
-                 reuse := C.reuse.enter fs, selection := sel, scopeImports := imports
+        -- With owner scopes, `<func:f>` resolves with the function the side's run sees.
+        let reuse := if C.opts.owners.isSome
+          then { C.reuse.enter fs with visibleSigs := some (Reuse.sigsOf (flattenSelected sel C.module_)) }
+          else C.reuse.enter fs
+        { C with inBranch := true, info := { typeInfo env.types with remap := reuse.remap },
+                 reuse, selection := sel, scopeImports := imports
                  path := C.path ++ [(f.loc, side)]
                  run := ((C.opts.owners.bind (·.ownerRun f.loc side)).getD C.run) }
       let ownerGlobals (sel : Selection) (defined : List ((String × Bool × ValType) × List (Loc × Bool))) :=
@@ -1132,7 +1166,10 @@ def lowerModuleAll (m : Module Loc) (opts : ModuleOptions := {}) :
     | _ => []
   -- `struct_field_names`: the declared field names of each struct type; `make_type_remap`:
   -- a synthesized function type reuses a declared one where upstream does.
-  let reuse := Reuse.top m sigs
+  -- With owner scopes, the top level's `<func:f>` resolves with the function the top
+  -- level's run (the primary run, or a reference's run) sees.
+  let reuse := { Reuse.top m sigs with
+    visibleSigs := opts.owners.map fun os => Reuse.sigsOf (flattenSelected os.primary m) }
   let info : TypeInfo := { typeInfo types with remap := reuse.remap }
   let remap : String → String := info.remap
   -- With owner scopes, the code outside every branch is typed in the primary run's

@@ -616,8 +616,24 @@ Earlier runs exposed disagreements that are now fixed:
     then rejects the module ("Type mismatch: this produces a value of type '(ref (func
     …))', but type '(ref $b)' is expected"), since that type is not the function's own.
     Here such a reference is reported **unsupported** in every mode, never accepted, and
-    not with upstream's message (`Reuse.recSentinel`). A name with several inline
-    signatures (same-name functions in disjoint branches) is not reused.
+    not with upstream's message (`Reuse.recSentinel`).
+  - **Same-name functions in disjoint branches** (several inline signatures for one
+    name): `<func:f>` resolves with the function the scope sees. With owner scopes that
+    is the function the scope's run selects (`Reuse.visibleSigs`: its selection
+    flattened, one function per name), as each owner run types `<func:f>` upstream.
+    Without them, inside a branch, it is the one the enclosing branches declare
+    (`branchSigs`); elsewhere the name is not reused.
+    - Upstream's `reuse_same_name` (`get` returning `i32` or `i64`, each branch's global
+      reusing its own declared type): unsupported before this, because both globals
+      kept `$<func:get>`, whose one definition took the first signature, so the
+      combined output was invalid under `not p`. Now it has upstream's tokens, and its
+      stitched outputs agree in both configurations.
+    - Use from a nested branch that declares no `get`: before, accepted with a fresh
+      `$<func:get>` where upstream reuses `$ti`, a silent difference. Now it is
+      upstream's.
+    - Still a gap: a use outside both branches, and two signatures with no declared type
+      to reuse (one extra `<func:get>` type). Upstream rejects its own stitched output
+      in both; here they are unsupported (`EXPECT_GAP`).
   - **Emission:** when an instruction refers to it, or a value type of a function,
     global, table or element segment does, at any depth of `(@if …)`. Imports, tags and
     type definitions are not visited, since a synthesized name cannot be written there.
