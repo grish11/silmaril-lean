@@ -39,6 +39,12 @@ theorem boundedPrefix_iff (fuel : Nat) (cursor : SequentialCursor) (values : Lis
   cases eq
   exact ran
 
+theorem boundedPrefix_collect {fuel cursor values tail} (ran : BoundedPrefix fuel cursor values tail) :
+    cursor.collect = values ++ tail.collect := by
+  induction ran with
+  | limit | ended => rfl
+  | next step _ ih => rw [sequential_collect_next step, ih]; rfl
+
 theorem boundedPrefix_length {fuel cursor values tail} (ran : BoundedPrefix fuel cursor values tail) :
     values.length ≤ fuel ∧ (¬ SequentialSteps tail none → values.length = fuel) := by
   induction ran with

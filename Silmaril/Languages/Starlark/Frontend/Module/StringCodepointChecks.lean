@@ -34,7 +34,7 @@ out = "é".codepoint_ords(note(1), key=note(2))
   ⟨⟨"cutoff_min", "out = min(\"éa\".codepoint_ords())\n",
     "shared", some "97", none, "", none⟩, none⟩,
   ⟨⟨"cutoff_reverse", "out = reversed(\"éa\".codepoints())\n",
-    "wider", some "[\"a\", \"é\"]", none, "", none⟩, some (.builtinType .reversed (.stringCodepoints false #[195, 169, 97]))⟩,
+    "shared", some "[\"a\", \"é\"]", none, "", none⟩, none⟩,
   ⟨⟨"cutoff_sort", "out = sorted(\"éa\".codepoints())\n",
     "wider", some "[\"a\", \"é\"]", none, "", none⟩, some (.builtinType .sorted (.stringCodepoints false #[195, 169, 97]))⟩,
   ⟨⟨"cutoff_zip", "out = zip(\"é\".codepoints(), [1])\n",

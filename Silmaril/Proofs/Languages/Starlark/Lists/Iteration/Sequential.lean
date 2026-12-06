@@ -24,6 +24,12 @@ theorem sequentialExhausted_iff (cursor : SequentialCursor) :
     cases h with
     | runeEnd ended => cases ended; assumption
 
+theorem sequential_collect_end {cursor : SequentialCursor} (step : SequentialSteps cursor none) :
+    cursor.collect = [] := by
+  cases step with
+  | countedEnd h => exact (cursorCollects_iff_collect ..).mp (.done h)
+  | runeEnd h => exact (runeCollects_iff ..).mp (.done h)
+
 theorem sequential_collect_next {cursor rest : SequentialCursor} {item : Value}
     (step : SequentialSteps cursor (some (item, rest))) : cursor.collect = item :: rest.collect := by
   cases step with

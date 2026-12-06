@@ -13,6 +13,28 @@ theorem reversesCursor_iff (cursor : Cursor) (state : State) (out : Outcome List
     ReversesCursor cursor state out ↔ reverseCursor cursor state = out :=
   Proofs.Languages.Starlark.Functions.Builtins.reversesCursor_iff cursor state out
 
+theorem acquireReversedSequential_runes (ordinal : Bool) (bytes : Array UInt8) (state : State) :
+    acquireReversedSequential (.stringCodepoints ordinal bytes) state =
+      .ok (none, .runes ordinal ⟨⟨bytes⟩, 0⟩) state := rfl
+
+theorem reverseSequential_counted (cursor : Cursor) : reverseSequential (.counted cursor) = reverseCursor cursor := rfl
+
+theorem reversesSequential_iff (cursor : SequentialCursor) (state : State) (out : Outcome Lists.Value) :
+    ReversesSequential state cursor out ↔ reverseSequential cursor state = out :=
+  Proofs.Languages.Starlark.Functions.Builtins.reversesSequential_iff cursor state out
+
+/-- Successful reversal requires a complete forward traversal; a live
+frontier records exactly the allowed visits and no result allocation. -/
+theorem reversesRune_trace {ordinal : Bool} {cursor : RuneCursor} {state : State} {out : Outcome Lists.Value}
+    (ran : ReversesSequential state (.runes ordinal cursor) out) :
+    ∃ values tail, BoundedPrefix reversedLimit (.runes ordinal cursor) values tail ∧
+      match out with
+      | .error error reached => ¬ SequentialSteps tail none ∧ values.length = reversedLimit ∧
+          error = .reversedSequentialLimit reversedLimit ∧ reached = state
+      | .ok result reached => SequentialSteps tail none ∧ values.length ≤ reversedLimit ∧
+          result = .list state.heap.size ∧ reached = { state with heap := state.heap.push ⟨.list values.reverse, false⟩ } :=
+  Proofs.Languages.Starlark.Functions.Builtins.reversesRune_trace ran
+
 theorem reverses_iff (source : Lists.Value) (state : State) (out : Outcome Lists.Value) :
     Reverses source state out ↔ reversedAt source state = out :=
   Proofs.Languages.Starlark.Functions.Builtins.reverses_iff source state out
@@ -23,10 +45,10 @@ theorem reverses_exact {source : Lists.Value} {state : State} {out : Outcome Lis
     (ran : Reverses source state out) :
     match out with
     | .error _ reached => reached = state
-    | .ok result reached => ∃ guard cursor values,
-        acquireReversed source state = .ok (guard, cursor) state ∧ CursorCollects cursor values ∧
-        values.length ≤ reversedLimit ∧ result = .list state.heap.size ∧
-        reached = { state with heap := state.heap.push ⟨.list values.reverse, false⟩ } :=
+    | .ok result reached => ∃ guard cursor,
+        acquireReversedSequential source state = .ok (guard, cursor) state ∧
+        cursor.collect.length ≤ reversedLimit ∧ result = .list state.heap.size ∧
+        reached = { state with heap := state.heap.push ⟨.list cursor.collect.reverse, false⟩ } :=
   Proofs.Languages.Starlark.Functions.Builtins.reverses_exact ran
 
 theorem reversed_iterators (source : Lists.Value) (state : State) :
