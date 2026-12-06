@@ -18,7 +18,8 @@ def ordinarySuite {scope : Source.Scope} (table : CodeTable) (session : Session)
   | .finished reached .normal => ⟨reached, .ok ()⟩
   | .finished reached failure => ⟨reached, .error failure⟩
   | .ready reached _ => ⟨reached, .error .scalarProfile⟩
-  | .calling _ _ | .callingAssertion .. | .trying _ _ => ⟨session, .error .scalarProfile⟩
+  | .calling _ _ | .callingAssertion .. | .trying _ _ | .afterPublication .. | .selectedTupleCall .. =>
+    ⟨session, .error .scalarProfile⟩
 
 def ordinary {scope : Source.Scope} (table : CodeTable) (session : Session)
     (plan : Plan (ModuleEntry.Action scope)) : Outcome Session Completion :=

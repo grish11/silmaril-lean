@@ -288,17 +288,27 @@ inspection but no completion. Neither creates a settled call receipt.
 Use `scripts/check-python-selected-tuple-equality.py` with the same CPython
 and corpus options to stage the actual line-10 site and publication. This
 standalone route completes on all three presentations with an explicitly
-supplied helper. It does not replace the module instruction or extend general
-nested dispatch. In the unmodified runners on the exact explicit-helper
-prefix, Ordinary still enters `f2` and allocates its return before faulting
-at equality; Seeded still refuses the inner call before entry. Integration
-would require threading equivalent publication evidence through the general
-Ordinary module state and installing the scoped settlement at that boundary
-without changing the fallback for other descriptors or shapes. The next
-executable check is for the unchanged line-10 instruction to use evidence
-from its own `f2` publication, finish normally with an explicit helper, and
-route the reached pair through this adapter on inequality. The standalone
-handler tests do not establish instruction-stream dispatch.
+supplied helper.
+
+Normal Ordinary module execution also uses the checked call at the unchanged
+line 10. A successful publication retains its descriptor for an immediately
+adjacent bounded discarded call to that binding. The first statement of an
+immediately adjacent protected body is also eligible: entering the `try`
+advances control without writing the namespace. No intervening statement
+carries the witness, and the live helper and inner descriptor are checked
+in that order before entry. Other shapes and descriptors take the original
+nested-call path, with no helper fallback. An unequal reached return uses
+the existing handler state machine; a suspended invocation consumes only
+module fuel and cannot select a handler.
+
+`Functions.Run.runPrefixFinite` executes the same module transitions with
+association-list heap and code steps for the selected invocation. Other
+module instructions still use the existing module semantics. Run
+`scripts/check-python-module-tuple-equality.py` for the exact prefix,
+Ordinary/Finite cutoff comparisons, protected-body cases, and refusal
+controls. The exact prefix still requires the explicit helper; Seeded
+instruction dispatch still refuses the tuple-returning inner call before
+entry. Neither whole lambda fixture is newly admitted.
 
 The rank-5 body conjunction checks two or three single numeric comparisons
 in a message-free `assert`, in source order. Each element uses either the

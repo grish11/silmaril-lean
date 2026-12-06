@@ -7,6 +7,7 @@ public import Silmaril.Languages.Python.Compile.ModuleEntry.Run.Defs
 public import Silmaril.Languages.Python.Compile.Closure.Run.Defs
 public import Silmaril.Languages.Python.Compile.Closure.VarNames.Defs
 public import Silmaril.Languages.Python.Core.Module.Functions.Defs
+public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.SelectedTupleEquality.Execution.Defs
 
 /-! # Run lowered module bindings and calls -/
 
@@ -72,6 +73,18 @@ inductive Argument where
   | attribute (read : Attribute)
   | attributeCall (read : Attribute) (arguments : List Core.Module.Functions.Operand)
   | callAttribute (name : String) (read : Attribute) (arguments : List Core.Module.Functions.Operand)
+
+/-- Only the discarded named call with a closed exact-integer expectation. -/
+def SelectedTupleEquality.Site.check? (destination : Core.Module.Functions.Destination)
+    (outer : String) : List Argument → Option SelectedTupleEquality.Site
+  | [.call inner operands, .argumentTuple items] => do
+    let .discard := destination | none
+    let actuals ← operands.mapM fun | .literal (.int n) => some n | _ => none
+    let expected ← items.mapM fun | .literal (.int n) => some n | _ => none
+    if actuals.length ≤ 3 ∧ 0 < expected.length ∧ expected.length ≤ 3 then
+      some ⟨outer, inner, actuals, expected⟩
+    else none
+  | _ => none
 
 inductive SequenceInput where
   | global (name : String)
@@ -950,8 +963,41 @@ inductive AssertionStage where
   | message
   | returnedNone
 
+inductive SelectedTarget (scope : Scope) where
+  | direct
+  | protectedBody (steps : List (TryStep scope)) (phase : TryPhase scope)
+
+structure AdjacentTupleSite (scope : Scope) where
+  site : SelectedTupleEquality.Site
+  destination : Core.Module.Functions.Destination
+  arguments : List Argument
+  target : SelectedTarget scope
+  /-- A protected body has one separate, write-free entry transition. -/
+  enterTry : Bool
+
+def AdjacentTupleSite.check? {scope : Scope} (publishedName : String)
+    (instruction : Instruction scope) : Option (AdjacentTupleSite scope) := do
+  let checked := fun destination outer arguments target enterTry => do
+    let site ← SelectedTupleEquality.Site.check? destination outer arguments
+    if site.inner = publishedName then some (⟨site, destination, arguments, target, enterTry⟩ : AdjacentTupleSite scope)
+    else none
+  match instruction with
+  | .nestedCall destination outer arguments => checked destination outer arguments .direct false
+  | .tryCalls plan =>
+    match plan.body with
+    | .nested destination outer arguments :: steps =>
+      checked destination outer arguments (.protectedBody steps (.body plan.handlers plan.otherwise plan.cleanup)) true
+    | _ => none
+  | _ => none
+
 inductive State (scope : Scope) where
   | ready (session : Session) (instructions : List (Instruction scope))
+  /-- Only a successful publication with an adjacent checked consumer creates
+  this state. No intervening module statement carries this witness. -/
+  | afterPublication (session : Session) (closure : Core.Closure.Function) (site : AdjacentTupleSite scope)
+      (remaining : List (Instruction scope))
+  | selectedTupleCall (progress : SelectedTupleEquality.Progress) (target : SelectedTarget scope)
+      (remaining : List (Instruction scope))
   | calling (invocation : Invocation) (remaining : List (Instruction scope))
   | callingAssertion (invocation : Invocation) (stage : AssertionStage) (remaining : List (Instruction scope))
   | trying (progress : TryState scope) (remaining : List (Instruction scope))
@@ -1377,9 +1423,70 @@ def settleClassStatement {scope : Scope} (session : Session) (destination : Stri
     let reached := Core.Module.Functions.reachedSession session.globals heap session.lists session.classBuilder
     .finished reached (classStatementFailure failure)
 
+/-- Publication alone binds the function. A one-use witness is retained only
+for an adjacent bounded site, never across a potentially mutating step. -/
+def afterPublication {scope : Scope} (updated : Session) (name : String) (function : TopFunction)
+    (rest : List (Instruction scope)) : State scope :=
+  match rest with
+  | next :: tail => match AdjacentTupleSite.check? name next with
+    | some site => .afterPublication updated function.closure site tail
+    | none => .ready updated rest
+  | [] => .ready updated []
+
+def SelectedTupleEquality.projectCompletion (session : Session) (observed : SelectedTupleEquality.Observation) :
+    Session × Option Completion :=
+  (Core.Module.Functions.reachedSession session.globals observed.heap session.lists session.classBuilder,
+  match observed.completion with
+  | .ok () => some .normal
+  | .error (.raised error) => some (.raised error)
+  | .error (.executorFault fault) => some (.executorFault fault)
+  | .error (.publicationFault fault) => some (.codeFault fault)
+  | .error .unsupported => some .scalarProfile
+  | .error .cutoff => none)
+
+def resumeTry {scope : Scope} (residual : TryState scope) (rest : List (Instruction scope)) : State scope :=
+  match residual with
+  | .done session .normal => .ready session rest
+  | .done session failure => .finished session failure
+  | current => .trying current rest
+
+def settleSelected {scope : Scope} (call : SelectedTupleEquality.Progress) (target : SelectedTarget scope)
+    (rest : List (Instruction scope)) : State scope :=
+  let suspended := State.selectedTupleCall call target rest
+  match call.observation? with
+  | none => suspended
+  | some observed =>
+    match SelectedTupleEquality.projectCompletion call.session observed with
+    | (_, none) => suspended
+    | (reached, some completion) =>
+      match target, completion with
+      | .direct, .normal => .ready reached rest
+      | .direct, failure => .finished reached failure
+      | .protectedBody steps phase, .normal => .trying (.suite reached steps phase) rest
+      | .protectedBody _ phase, failure => resumeTry (finishTrySuite reached failure phase) rest
+
+def activatePublication {scope : Scope} (table : CodeTable) (finite : Option Core.Closure.Finite.Executor.CodeRows)
+    (session : Session) (closure : Core.Closure.Function) (candidate : AdjacentTupleSite scope)
+    (rest : List (Instruction scope)) : State scope :=
+  if candidate.enterTry then .afterPublication session closure { candidate with enterTry := false } rest
+  else
+    match SelectedTupleEquality.select (SelectedTupleEquality.ordinaryLookup session) table [closure] candidate.site with
+    | .ok selected => .selectedTupleCall (.start session selected finite) candidate.target rest
+    | .error _ =>
+      -- Use exactly the original fallback with the same reached session.
+      let call := prepareNestedCall session candidate.destination candidate.site.outer candidate.arguments
+      match candidate.target with
+      | .direct => .calling call rest
+      | .protectedBody steps phase => .trying (.calling call steps phase false) rest
+
 def advance {scope : Scope} (table : CodeTable) : State scope → List Event × State scope
   | .finished session completion => ([], .finished session completion)
   | .ready session [] => ([], .finished session .normal)
+  | .afterPublication session closure candidate rest =>
+    ([], activatePublication table none session closure candidate rest)
+  | .selectedTupleCall call target rest =>
+    let (events, reached) := call.advance table
+    (events, settleSelected reached target rest)
   | .ready session (instruction :: rest) =>
     match instruction with
     | .localImport body | .classBody body => ([], .calling (prepareNativeModuleBody session body) rest)
@@ -1444,7 +1551,7 @@ def advance {scope : Scope} (table : CodeTable) : State scope → List Event × 
       | .ok () => .ready session rest
       | .error completion => .finished session completion)
     | .publish name function => ([], match session.publish table name function with
-      | .ok updated => .ready updated rest
+      | .ok updated => afterPublication updated name function rest
       | .error fault => .finished session (.codeFault fault))
     | .call destination name arguments => ([], .calling (session.prepareCall destination (.readGlobal name) arguments) rest)
     | .callTupleIdentity destination name test =>
@@ -1485,10 +1592,7 @@ def advance {scope : Scope} (table : CodeTable) : State scope → List Event × 
       ([], .calling invocation rest)
   | .trying progress rest =>
     let (events, reached) := advanceTry table progress
-    (events, match reached with
-      | .done session .normal => .ready session rest
-      | .done session failure => .finished session failure
-      | current => .trying current rest)
+    (events, resumeTry reached rest)
   | .calling invocation rest =>
     let (log, residual) := invocation.runPrefix table 1
     (log, match residual.finish? with
@@ -1504,12 +1608,28 @@ def advance {scope : Scope} (table : CodeTable) : State scope → List Event × 
       | none => .callingAssertion residual stage rest
       | some observation => settleChainedAssertion stage rest observation)
 
+/-- The finite presentation uses the same module instructions, state and fuel,
+with association-list executor steps for the selected invocation only. -/
+def advanceFinite {scope : Scope} (rows : Core.Closure.Finite.Executor.CodeRows) :
+    State scope → List Event × State scope
+  | .afterPublication session closure candidate rest =>
+    ([], activatePublication rows.project (some rows) session closure candidate rest)
+  | current => advance rows.project current
+
 def runPrefix {scope : Scope} (table : CodeTable) : Nat → State scope → List Event × State scope
   | 0, state => ([], state)
   | _ + 1, .finished session completion => ([], .finished session completion)
   | fuel + 1, state =>
     let (log, next) := advance table state
     let (tail, residual) := runPrefix table fuel next
+    (log ++ tail, residual)
+
+def runPrefixFinite {scope : Scope} (rows : Core.Closure.Finite.Executor.CodeRows) : Nat → State scope → List Event × State scope
+  | 0, state => ([], state)
+  | _ + 1, .finished session completion => ([], .finished session completion)
+  | fuel + 1, state =>
+    let (log, next) := advanceFinite rows state
+    let (tail, residual) := runPrefixFinite rows fuel next
     (log ++ tail, residual)
 
 def Compiled.start {source : Source.Module} (compiled : Compiled source)
