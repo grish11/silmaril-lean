@@ -70,10 +70,16 @@ theorem readStringElems_iff (state : State) (bytes : Array UInt8) (index : Lists
           out = .ok value state) ↔ readIndex (.stringElems bytes) index state = out :=
   Proofs.Languages.Starlark.Functions.Builtins.readStringElems_iff state bytes index out
 
-/-- Direct indexing of a raw string uses the same byte rule as its view. -/
-theorem readRawString_eq_readStringElems (raw : RawString) (index : Lists.Value) :
+/-- After ordinary string index conversion, raw strings and their byte
+views select and preserve the same byte. The view's wider index profile is unchanged. -/
+theorem readRawString_eq_readStringElems (raw : RawString) (index : Lists.Value)
+    (signed : ∀ i, index = .scalar (.int i) → -2147483648 ≤ i ∧ i ≤ 2147483647) :
     readIndex (.rawString raw) index = readIndex (.stringElems raw.bytes) index := by
-  cases raw
-  rfl
+  cases index with
+  | scalar value =>
+    cases value with
+    | int i => simp only [readIndex, readStringIndex, normalizeStringIndex, ite_eq_left (signed i rfl)]
+    | _ => rfl
+  | _ => rfl
 
 end Silmaril.Languages.Starlark.Functions.Builtins
