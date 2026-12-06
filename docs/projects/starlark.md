@@ -33,12 +33,13 @@ for the slice are [Integers][integers], [Name binding and variables][names],
    now compares sequences despite different bounds, as in pinned
    `builtins.star`. Range pairs reached inside aggregates and mixed range
    comparisons remain separate. Pinned Go does not define range ordering.
-3. **Broader standard iterable builtins.** `enumerate`, `zip`, and
-   `sorted` appear in `builtins.star`; extending the existing cursor and
-   call/binder rules is preferable to adding independent ad hoc consumers.
-   Ordering via key callables, cleanup, and materialization bounds need
-   separate controls. Optional Go sets, recursion, and other dialect
-   extensions are not default-profile prerequisites.
+3. **Broader standard iterable builtins.** Bounded [enumerate](starlark-builtins.md#enumerate)
+   now covers the pinned `builtins.star` calls using the existing cursor and
+   call rules. `zip` needs multiple-cursor acquisition and shortest-input
+   termination; `sorted` needs stable ordering and key-call effects. Both
+   still need separate cleanup and materialization contracts. Optional Go
+   sets, recursion, and other dialect extensions are not default-profile
+   prerequisites.
 
 ## Lean entry points
 
