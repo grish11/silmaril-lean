@@ -10,25 +10,36 @@ namespace Silmaril.Proofs.Languages.Starlark.Frontend.Module
 open Silmaril.Languages.Starlark.Frontend Silmaril.Languages.Starlark.Frontend.Module
 
 theorem normalizesLambdaWith_iff (mode : PlacementMode) (outside : mode ≠ .lambdaGenerator)
-    (span : Span) (positional : List LocatedParameter)
+    (outsideModule : mode ≠ .moduleGenerator) (span : Span) (positional : List LocatedParameter)
     (keywordOnly : Option LocatedKeywordOnly) (kwargs : Option LocatedKeywordCollector) (body : CallOperand)
     (out : Except Diagnostic LoweredPlacement) :
     NormalizesLambda positional keywordOnly kwargs body out ↔
       lowerPlacementWith mode (.lambda span positional keywordOnly kwargs body) = out := by
-  rw [lowerPlacement_lambda mode span positional keywordOnly kwargs body outside]
+  rw [lowerPlacement_lambda mode span positional keywordOnly kwargs body outside outsideModule]
   constructor
   · intro h
-    cases h <;> simp [lowerLambdaWith, *, bind, Except.bind, pure, Except.pure]
+    cases h <;> simp [lowerLambdaAt, *, bind, Except.bind, pure, Except.pure]
   · rintro rfl
     cases header : lowerLambdaHeader positional keywordOnly kwargs with
-    | error error => simpa [lowerLambdaWith, header, bind, Except.bind] using
-        (NormalizesLambda.headerError (body := body) header)
+    | error error =>
+      by_cases placement : error.kind = .unsupported .comprehensionPosition
+      · cases staged : lowerPlacedLambdaHeader positional keywordOnly kwargs with
+        | error failed => simpa [lowerLambdaAt, header, placement, staged, bind, Except.bind] using
+            (NormalizesLambda.stagedHeaderError (body := body) header placement staged)
+        | ok normalized =>
+          cases loweredBody : lowerLambdaBody body with
+          | error failed => simpa [lowerLambdaAt, header, placement, staged, loweredBody, bind, Except.bind] using
+              (NormalizesLambda.stagedBodyError header placement staged loweredBody)
+          | ok value => simpa [lowerLambdaAt, header, placement, staged, loweredBody, bind, Except.bind, pure, Except.pure] using
+              (NormalizesLambda.emitStaged header placement staged loweredBody)
+      · simpa [lowerLambdaAt, header, placement, bind, Except.bind] using
+          (NormalizesLambda.headerError (body := body) header placement)
     | ok lowered =>
       obtain ⟨params, calls⟩ := lowered
       cases loweredBody : lowerLambdaBody body with
-      | error error => simpa [lowerLambdaWith, header, loweredBody, bind, Except.bind] using
+      | error error => simpa [lowerLambdaAt, header, loweredBody, bind, Except.bind] using
           (NormalizesLambda.bodyError header loweredBody)
-      | ok value => simpa [lowerLambdaWith, header, loweredBody, bind, Except.bind, pure, Except.pure] using
+      | ok value => simpa [lowerLambdaAt, header, loweredBody, bind, Except.bind, pure, Except.pure] using
           (NormalizesLambda.emit header loweredBody)
 
 theorem lowerLambdaBody_of_ordinaryComprehension (span : Span) (head : ComprehensionHead CallOperand)

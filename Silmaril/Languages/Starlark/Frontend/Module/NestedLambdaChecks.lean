@@ -107,8 +107,7 @@ out = f()[0]()
     "", none⟩,
   ⟨"staged_nested_default", r#"f = lambda: lambda a=[x for x in [2]]: a
 out = f()()
-"#, "wider", (some "[2]"), none,
-    "", (some (.unsupported .comprehensionPosition))⟩,
+"#, "shared", (some "[2]"), none, "", none⟩,
   ]
 
 private def render (state : State) (name : String) : Option String := do

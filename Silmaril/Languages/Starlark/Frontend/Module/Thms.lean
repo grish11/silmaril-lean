@@ -44,7 +44,7 @@ theorem normalizesLambda_iff (span : Span) (positional : List LocatedParameter)
     (out : Except Diagnostic LoweredPlacement) :
     NormalizesLambda positional keywordOnly kwargs body out ↔
       lowerPlacement (.lambda span positional keywordOnly kwargs body) = out :=
-  Silmaril.Proofs.Languages.Starlark.Frontend.Module.normalizesLambdaWith_iff .moduleExpr (by decide)
+  Silmaril.Proofs.Languages.Starlark.Frontend.Module.normalizesLambdaWith_iff .moduleExpr (by decide) (by decide)
     span positional keywordOnly kwargs body out
 
 /-- At a nested lambda site outside a generator's bound region, the same
@@ -54,7 +54,7 @@ theorem normalizesNestedLambda_iff (span : Span) (positional : List LocatedParam
     (out : Except Diagnostic LoweredPlacement) :
     NormalizesLambda positional keywordOnly kwargs body out ↔
       lowerLambdaBody (.lambda span positional keywordOnly kwargs body) = out :=
-  Silmaril.Proofs.Languages.Starlark.Frontend.Module.normalizesLambdaWith_iff .lambdaBody (by decide)
+  Silmaril.Proofs.Languages.Starlark.Frontend.Module.normalizesLambdaWith_iff .lambdaBody (by decide) (by decide)
     span positional keywordOnly kwargs body out
 
 /-- An ordinary comprehension used as a lambda's body keeps exactly its

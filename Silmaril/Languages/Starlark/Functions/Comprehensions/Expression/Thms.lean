@@ -394,6 +394,47 @@ theorem definition_exec_iff_denoteOrder (program : Program) (available : List De
   dsimp only
   rw [exec_iff_denoteBody, Proofs.Languages.Starlark.Functions.Comprehensions.definition_defaults_order] <;> rfl
 
+/-- A reached staged lambda uses exactly the named-definition default code,
+including the same slot reads at closure installation. -/
+theorem closureWithDefaults_compile (stages : ExpressionStages) (target : Binding)
+    (id : DeclarationId) (defaults : List (Binding × Expression)) :
+    (Expression.closureWithDefaults id defaults).compile stages target =
+      definitionWithDefaults stages target id defaults :=
+  Proofs.Languages.Starlark.Functions.Comprehensions.closureWithDefaults_compile stages target id defaults
+
+/-- The independent execution judgment follows the exact staged-default
+order in the enclosing frame, then installs the closure with the saved values. -/
+theorem stagedLambda_exec_iff_denoteOrder (program : Program) (available : List DeclarationId)
+    (target : Binding) (id : DeclarationId) (defaults : List (Binding × Expression))
+    (state : State) (out : Outcome Flow) :
+    let eval := denoteBody program available
+    let install := eval (.seq (.define expressionSlot id) (returnSaved expressionSlot))
+    let step := fun (item : Binding × Expression) (rest : Lists.Meaning Flow) input =>
+      Outcome.resume (eval (item.2.body (defaultSlot item.1)) input) fun
+      | .next => rest
+      | signal => pure signal
+    Exec program available state ((Expression.closureWithDefaults id defaults).body target) out ↔
+      completeCall state (some target) ((defaults.foldr step install) state) = out := by
+  rw [Expression.body, closureWithDefaults_compile]
+  exact definition_exec_iff_denoteOrder program available target id defaults directStages state out
+
+/-- After any successful prefix of defaults, a reached fault or call cutoff
+skips the later defaults and installation. Only the caller frame is restored;
+the failing stage decides the exact retained heap and iterator context. -/
+theorem stagedLambda_default_failure_after (program : Program) (available : List DeclarationId)
+    (target parameter : Binding) (id : DeclarationId) (expr : Expression)
+    (earlier remaining : List (Binding × Expression)) (state ready failed : State) (error : Lists.Error)
+    (reached : Exec program available state (earlier.foldr
+      (fun (param, value) rest => .seq (value.body (defaultSlot param)) rest)
+      (.total (.atomic .pass))) (.ok .next ready))
+    (fault : Exec program available ready (expr.body (defaultSlot parameter)) (.error error failed)) :
+    Exec program available state ((Expression.closureWithDefaults id (earlier ++ (parameter, expr) :: remaining)).body target)
+      (.error error (restoreCaller state failed)) := by
+  rw [Expression.body, closureWithDefaults_compile, exec_iff_denoteBody]
+  exact Proofs.Languages.Starlark.Functions.Comprehensions.definition_default_failure_after
+    program available directStages target parameter id expr earlier remaining state ready failed error
+    ((exec_iff_denoteBody _ _ _ _ _).mp reached) ((exec_iff_denoteBody _ _ _ _ _).mp fault)
+
 /-- A failed staged definition leaves the prior binding layout and direct
 values intact, even after successful earlier defaults changed the heap. -/
 theorem failedDefinition_keeps_bindings (program : Program) (available : List DeclarationId)
