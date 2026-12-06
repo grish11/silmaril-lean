@@ -1,5 +1,6 @@
 module
 
+public import Silmaril.Languages.Starlark.Functions.Builtins.Catch.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.Sorted.Key.Operational.Defs
@@ -75,9 +76,16 @@ abbrev CallsUnary (program : Program) (available : List DeclarationId) (calls : 
     (key item : Lists.Value) (state : State) (out : Outcome Lists.Value) :=
   DispatchesUsing program available calls Builtins.Invokes state key ⟨[item], []⟩ out
 
+abbrev CallsNullary (program : Program) (available : List DeclarationId) (calls : ClosureRuns available)
+    (callee : Lists.Value) (state : State) (out : Outcome Lists.Value) :=
+  DispatchesUsing program available calls Builtins.Invokes state callee ⟨[], []⟩ out
+
 inductive InvokesWith (program : Program) (available : List DeclarationId) (calls : ClosureRuns available)
     (state : State) (id : Lists.Builtin) (actual : Actual) : Outcome Lists.Value → Prop where
-  | primitive {out : Outcome Lists.Value} : Builtins.keyedSortArgs id actual = none →
+  | catchCall {out : Outcome Lists.Value} : id = .host .catchError →
+      Builtins.Catch.Runs (CallsNullary program available calls) actual state out →
+      InvokesWith program available calls state id actual out
+  | primitive {out : Outcome Lists.Value} : id ≠ .host .catchError → Builtins.keyedSortArgs id actual = none →
       Builtins.keyedExtremumArgs id actual = none →
       Builtins.Invokes state id actual out → InvokesWith program available calls state id actual out
   | extremum {kind : Lists.ExtremumKind} {input : Builtins.ExtremumInput} {key : Lists.Value} {out : Outcome Lists.Value} :

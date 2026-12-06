@@ -48,7 +48,7 @@ private theorem lenMark_fails {s t : State} {n : Int}
     (t := t) (values := [.builtin .len, .scalar .none]) ?_ ?_
   · exact .cons (.atom (.builtin _) .builtin) (.cons runs .empty)
   · exact .expanded (.success rfl .empty)
-      (.builtin rfl (.primitive rfl rfl (.lenCollection (by intro _ equal; cases equal) (by intro _ equal; cases equal)
+      (.builtin rfl (.primitive (by decide) rfl rfl (.lenCollection (by intro _ equal; cases equal) (by intro _ equal; cases equal)
         (by intro _ equal; cases equal) (by intro _ equal; cases equal) (by intro _ equal; cases equal)
         (by intro _ equal; cases equal) (.invalid (by intro h; cases h) rfl))))
 
@@ -248,7 +248,7 @@ private theorem rangeCall_runs :
   · exact .cons (.atom (.builtin _) .builtin)
       (.cons (.atom (.bound (global_visible "span")) .read) .empty)
   · exact .expanded (.success (keys := []) (values := [.scalar (.int 9)]) rfl
-      (.range (.next rfl (.done rfl)))) (.builtin rfl (.primitive rfl rfl .type))
+      (.range (.next rfl (.done rfl)))) (.builtin rfl (.primitive (by decide) rfl rfl .type))
 
 example : ∃ final,
     denoteBody #[] [] (lower rangeCall destination).code spanInput = .ok .next final ∧

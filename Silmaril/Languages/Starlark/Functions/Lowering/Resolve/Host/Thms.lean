@@ -39,7 +39,7 @@ theorem resolveRead_noReporter (context : Context)
     | some id =>
       have name := Lists.HostBuiltin.resolve_name found
       cases id with
-      | floatEq => simp [Lists.HostBuiltin.sourceName] at name
+      | floatEq | catchError => simp [Lists.HostBuiltin.sourceName] at name
       | report => exact (absent (hostLookup_mem found)).elim
   have regular : Lists.Builtin.resolve "error" = none := rfl
   have notSet : ("error" == "set") = false := rfl

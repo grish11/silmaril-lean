@@ -332,7 +332,7 @@ inductive Invokes (state : State) : Builtin → Actual → Outcome Lists.Value �
       {value : Lists.Value} {rest : List (String × Lists.Value)} :
       (∀ address, id ≠ .dictUpdate address) → (∀ template, id ≠ .stringFormat template) → id ≠ .sorted → id ≠ .dict →
       (∀ kind, id ≠ .extremum kind) → id ≠ .intConvert → id ≠ .floatConvert → id ≠ .fail →
-      id ≠ .host .report →
+      id ≠ .host .report → id ≠ .host .catchError →
       Invokes state id ⟨values, (name, value) :: rest⟩ (.error (.builtinKeyword id name) state)
   | missing {id : Builtin} : (0 < minArity id ∧ id ≠ .sorted ∧ ∀ kind, id ≠ .extremum kind) →
       Invokes state id ⟨[], []⟩ (.error (arityError id 0) state)
@@ -364,6 +364,8 @@ inductive Invokes (state : State) : Builtin → Actual → Outcome Lists.Value �
       BytesCalls state actual out → Invokes state .bytesConvert actual out
   | fail {actual : Actual} {out : Outcome Lists.Value} :
       FailCalls actual state out → Invokes state .fail actual out
+  | catchBare {actual : Actual} :
+      Invokes state (.host .catchError) actual (Catch.withoutDispatch actual state)
   | report {actual : Actual} {out : Outcome Lists.Value} :
       Report.Calls actual state out → Invokes state (.host .report) actual out
   | dict {actual : Actual} {out : Outcome Lists.Value} :

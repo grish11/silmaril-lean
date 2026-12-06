@@ -13,6 +13,7 @@ public import Silmaril.Languages.Starlark.Functions.Builtins.Fail.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.FloatConversion.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.FloatEq.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.Report.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.Catch.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.Reversed.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.ListSearch.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringAffix.Defs
@@ -75,7 +76,7 @@ def minArity : Builtin → Nat
   | .stringRemoveAffix _ _ | .stringJoin _ | .stringRender _ | .extremum _ | .intConvert | .bytesConvert | .hash | .ord | .host .report => 1
   | .bool | .list | .tuple | .dict | .zip | .set | .fail | .floatConvert | .setUnion _ | .setUpdate _ | .setClear _ | .setPop _ | .listClear _ | .dictClear _ | .dictPopItem _ | .dictSnapshot _ _
   | .listPop _ | .dictUpdate _ | .stringFormat _ | .stringSplit _ _ | .stringSplitLines _ | .stringStrip _ _
-  | .stringIsSpace _ | .stringCharacter _ _ | .stringCase _ _ | .stringCaseConversion _ _ | .stringElems _ | .stringElemOrds _ | .stringCodepoints _ _ => 0
+  | .stringIsSpace _ | .stringCharacter _ _ | .stringCase _ _ | .stringCaseConversion _ _ | .stringElems _ | .stringElemOrds _ | .stringCodepoints _ _ | .host .catchError => 0
   | .listInsert _ | .stringReplace _ | .host .floatEq => 2
 
 /-- Bounds for fixed-arity checks; variadic `zip`, `min`, `max` and `fail` do not use a maximum. -/
@@ -90,6 +91,7 @@ def maxArity : Builtin → Nat
 def arityError (id : Builtin) (supplied : Nat) : Error :=
   match id, supplied with
   | .intConvert, 0 => .missingArguments ["x"]
+  | .host .catchError, _ => .builtinArity id 1 1 supplied
   | _, _ => .builtinArity id (minArity id) (maxArity id) supplied
 
 def rangeInteger : Lists.Value → Except Error Int
@@ -276,6 +278,7 @@ def unary : Builtin → Lists.Value → Meaning Lists.Value
   | .floatConvert, value => floatCall ⟨[value], []⟩
   | .fail, value => failCall ⟨[value], []⟩
   | .host .report, value => Report.call ⟨[value], []⟩
+  | .host .catchError, value => Catch.withoutDispatch ⟨[value], []⟩
   | .hash, value => hashAt value
   | .ord, value => ordAt value
   | .dict, value => constructDict ⟨[value], []⟩
@@ -330,6 +333,7 @@ def invoke (id : Builtin) (actual : Actual) : Meaning Lists.Value :=
   | .floatConvert, _, _ => floatCall actual
   | .fail, _, _ => failCall actual
   | .host .report, _, _ => Report.call actual
+  | .host .catchError, _, _ => Catch.withoutDispatch actual
   | _, (name, _) :: _, _ => throw (.builtinKeyword id name)
   | _, [], [value] => unary id value
   | _, [], [] =>
@@ -344,6 +348,7 @@ def invoke (id : Builtin) (actual : Actual) : Meaning Lists.Value :=
     | .bytesConvert => bytesCall ⟨[], []⟩
     | .floatConvert => floatCall ⟨[], []⟩
     | .fail => failCall ⟨[], []⟩
+    | .host .catchError => Catch.withoutDispatch actual
     | .set => GoSet.Runtime.allocate none
     | .listClear address => clearAt address
     | .listPop address => popListAt address none

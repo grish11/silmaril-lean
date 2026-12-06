@@ -5,6 +5,7 @@ public import Silmaril.Languages.Starlark.Functions.Expressions.Thms
 public import Silmaril.Languages.Starlark.Functions.Builtins.Thms
 public import Silmaril.Languages.Starlark.Lists.Iteration.Thms
 import Silmaril.Proofs.Languages.Starlark.Functions.Lowering.DictionaryUpdate
+import Silmaril.Languages.Starlark.Functions.Builtins.Catch.Thms
 
 public section
 
@@ -15,7 +16,7 @@ open Silmaril.Languages.Starlark.Functions
 open Silmaril.Languages.Starlark.Functions.Lowering
 open Silmaril.Languages.Starlark.Lists
 open Silmaril.Languages.Starlark.Lists.Iteration
-  (Cursor Flow acquireIterator finishState map_finishState projectCell_finishState truth)
+  (Cursor Flow acquireIterator finishState map_finishState projectCell_finishState restoreIterators truth)
 
 private theorem packAction (signature : Signature) (bound : BoundArguments) :
     FrameAction (packArgs signature bound) := by
@@ -465,6 +466,9 @@ private theorem bytesCallAction (actual : Actual) : FrameAction (Builtins.bytesC
     cases source <;> first | exact sequence | exact actionPure _ | exact actionThrow _
   exact actionBind (actionExcept _) read
 
+private theorem catchBareAction (actual : Actual) : FrameAction (Builtins.Catch.withoutDispatch actual) :=
+  actionExcept _
+
 private theorem reportCallAction (actual : Actual) : FrameAction (Builtins.Report.call actual) := by
   rcases actual with ⟨args, keywords⟩
   rcases args with _ | ⟨value, _ | ⟨second, rest⟩⟩
@@ -721,7 +725,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
     cases id <;> first | exact actionThrow _ | exact updateCallAction _ _ | exact formatAtAction _ _ |
       exact sortedCallAction _ | exact constructDictAction _ | exact extremumCallAction _ _ | exact intCallAction _ |
       exact floatCallAction _ | exact bytesCallAction _ | exact failCallAction _ |
-      (rename_i host; cases host <;> first | exact actionThrow _ | exact reportCallAction _)
+      (rename_i host; cases host <;> first | exact actionThrow _ | exact reportCallAction _ | exact catchBareAction _)
   | nil =>
     cases positional with
     | nil =>
@@ -830,7 +834,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
         | floatConvert => exact floatCallAction ⟨[value], []⟩
         | bytesConvert => exact bytesCallAction ⟨[value], []⟩
         | fail => exact failCallAction ⟨[value], []⟩
-        | host host => cases host <;> first | exact actionThrow _ | exact reportCallAction _
+        | host host => cases host <;> first | exact actionThrow _ | exact reportCallAction _ | exact catchBareAction _
         | setAdd | setDiscard | setRemove => exact setEditAction _ _
         | setUnion => exact setUnionAction _ (some _)
         | setUpdate => exact setUpdateAction _ (some _)
@@ -1018,13 +1022,14 @@ private theorem prepare_scope (program : Program) (available : List DeclarationI
           exact kept
   | _ => exact ⟨rfl, rfl⟩
 
-private theorem unaryAction (program : Program) (available : List DeclarationId) (body : ClosureMeaning available)
-    (key item : Value) : FrameAction (denoteUnary program available body key item) := by
+private theorem primitiveDispatchAction (program : Program) (available : List DeclarationId)
+    (body : ClosureMeaning available) (callee : Value) (actual : Actual) :
+    FrameAction (denoteDispatchUsing program available body Builtins.invoke callee actual) := by
   constructor
   · intro s f
-    unfold denoteUnary denoteDispatchUsing
+    unfold denoteDispatchUsing
     rw [prepare_frame]
-    cases prepareExpanded program available ⟨[item], []⟩ key s with
+    cases prepareExpanded program available actual callee s with
     | error => rfl
     | ok plan next =>
       cases plan with
@@ -1033,9 +1038,9 @@ private theorem unaryAction (program : Program) (available : List DeclarationId)
         simp only [transportPlan]
         cases body plan next <;> rfl
   · intro s
-    unfold denoteUnary denoteDispatchUsing
-    have keep := prepare_scope program available ⟨[item], []⟩ key s
-    cases h : prepareExpanded program available ⟨[item], []⟩ key s with
+    unfold denoteDispatchUsing
+    have keep := prepare_scope program available actual callee s
+    cases h : prepareExpanded program available actual callee s with
     | error => simpa only [h, finishState] using keep
     | ok plan next =>
       cases plan with
@@ -1045,6 +1050,36 @@ private theorem unaryAction (program : Program) (available : List DeclarationId)
       | closure plan =>
         dsimp only
         cases body plan next <;> exact ⟨rfl, rfl⟩
+
+private theorem unaryAction (program : Program) (available : List DeclarationId) (body : ClosureMeaning available)
+    (key item : Value) : FrameAction (denoteUnary program available body key item) :=
+  primitiveDispatchAction program available body key ⟨[item], []⟩
+
+private theorem catchAction (callback : Value → Meaning Value) (act : ∀ fn, FrameAction (callback fn))
+    (actual : Actual) : FrameAction (Builtins.Catch.run callback actual) := by
+  constructor
+  · intro state bindings
+    unfold Builtins.Catch.run
+    cases Builtins.Catch.unpack actual with
+    | error => rfl
+    | ok fn =>
+      change Builtins.Catch.finish (restoreIterators state.iterators (callback fn (rebind state bindings))) =
+        mapFrame (rebind · bindings) (Builtins.Catch.finish (restoreIterators state.iterators (callback fn state)))
+      rw [(act fn).1 state bindings]
+      cases callback fn state with
+      | ok => rfl
+      | error err reached =>
+        cases text : Builtins.Catch.errorBytes? err with
+        | none => simp [mapFrame, restoreIterators, Builtins.Catch.finish, text, rebind]
+        | some bytes =>
+          by_cases bound : bytes.size ≤ sequenceSizeLimit <;>
+            simp [mapFrame, restoreIterators, Builtins.Catch.finish, text, rebind, bound]
+  · intro state
+    cases ready : Builtins.Catch.unpack actual with
+    | error => simp [Builtins.Catch.run, ready, finishState, SameScope]
+    | ok fn =>
+      rw [Builtins.Catch.run_retains callback actual state ready]
+      exact (act fn).2 state
 
 private theorem decorateAction (callback : Value → Meaning Value) (action : ∀ value, FrameAction (callback value))
     (items : List Value) : FrameAction (Iteration.decorate callback items) := by
@@ -1085,6 +1120,8 @@ private theorem builtinWithAction (program : Program) (available : List Declarat
     (body : ClosureMeaning available) (id : Builtin) (args : Actual) :
     FrameAction (denoteBuiltinWith program available body id args) := by
   unfold denoteBuiltinWith
+  split
+  · exact catchAction _ (fun fn => primitiveDispatchAction program available body fn ⟨[], []⟩) args
   cases Builtins.keyedSortArgs id args with
   | none =>
     cases Builtins.keyedExtremumArgs id args with

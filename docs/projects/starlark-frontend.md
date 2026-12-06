@@ -237,6 +237,40 @@ function and cyclic-container representations outside the existing checked
 renderer still fault rather than silently approximating the Go report.
 See the [report outcome contract](../../Silmaril/Languages/Starlark/Functions/Builtins/Report/Thms.lean).
 
+### Explicit zero-argument `catch`
+
+Supplying `.catchError` exposes `catch`, without installing a reporter or
+any other host name. After ordinary call operands and spreads have been
+processed, it admits one required callable `fn`, positional or keyword.
+Excess positionals and the positional type check precede ordered keyword
+checks. The validation distinguishes duplicate, unknown, ill-typed and
+missing arguments. An operand, expansion or intake error never invokes
+the callback or becomes a return value of the surrounding `catch`.
+
+Callback entry is ordinary `prepareExpanded` with empty actuals, including
+reached closure identity, capture/default binding, and the shrinking set
+of available declarations. Calls made inside reached closures are ordinary
+full calls; a directly reached builtin gets no arguments to invoke another
+callback. The primitive-only dispatch used by sort/extremum keys still
+does not enter a valid `catch(fn)` there. No new recursion or work budget
+is installed. A successful callback returns `None` through `catch` whatever
+its result. A callback error returns body bytes only when the error carries
+enough information for the checked diagnostic projection. The callback's
+reached heap and reports survive either outcome; the boundary restores the
+guards and checked closure dispatch restores bindings and slots, including
+scratch. An outer continuation observes both the returned value and the
+reached effects.
+
+The projection includes the existing body of `fail`, the host argument
+errors for `catch` and report arity, checked bytes construction/element and
+membership errors, and binary `ord` length errors. It never falls back to a
+Lean representation of the error. Generic index, mixed addition, item
+assignment and binding faults lack diagnostic provenance in this slice.
+Implementation limits, unavailable reporter, recursive-call refusal and
+unsupported inputs are propagated as faults. Delivered diagnostics are
+bounded by the existing 65,536-byte output cap and may be raw ordinary
+strings; no stack traceback is included. See the [catch outcome contract](../../Silmaril/Languages/Starlark/Functions/Builtins/Catch/Thms.lean).
+
 ### Pinned assertion host audit
 
 The original Go `starlarktest.LoadAssertModule` supplies six builtin values:
@@ -263,12 +297,15 @@ negative tests reach `catch` and `matches` twelve times each. `_floateq`,
 `error`, and `_freeze` are not invoked. With no loader the consumer stops at
 line 3. With an explicit unprovisioned producer, preparation stops at
 `_floateq`; when supplying only `.floatEq`, it instead stops at `error`
-(pinned Go `20:3`). With `.floatEq` and `.report` it stops at `catch`
-(pinned Go `42:11`). These failures are before producer initialization or
-consumer execution. The remaining operations are separate: `catch` needs a
-same-thread call/error boundary, `matches` a checked regexp contract,
-`_freeze` the recursive freeze capability, and `module` a carrier with
-coherent field observations. Lean does not execute the stock harness.
+(pinned Go `20:3`). Supplying `.report` as well advances to `catch`
+(Go `42:11`); adding `.catchError` advances to `matches` (Go `45:14`).
+These failures are before producer initialization or consumer execution.
+Of the twelve stock callback diagnostics, eight are reproduced by running
+the exact callback operands in separate wrappers. The remaining four need
+index, mixed-operand, or assignment diagnostic provenance. `matches` still
+needs a checked regexp contract, `_freeze` a recursive freeze capability,
+and `module` a carrier with coherent field observations. Lean does not
+execute the stock harness.
 
 ## Module initialization
 
