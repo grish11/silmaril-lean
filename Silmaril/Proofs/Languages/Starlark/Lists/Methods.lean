@@ -5,6 +5,7 @@ import Silmaril.Languages.Starlark.Lists.PercentFormat.Thms
 import Silmaril.Languages.Starlark.Lists.GoSet.Difference.Thms
 import Silmaril.Languages.Starlark.Lists.GoSet.Union.Thms
 import Silmaril.Languages.Starlark.Lists.GoSet.Intersection.Thms
+import Silmaril.Languages.Starlark.Lists.GoSet.SymmetricDifference.Thms
 
 public section
 
@@ -71,12 +72,23 @@ private theorem setAmpOperands_shape {op : Silmaril.Languages.Starlark.BinaryOp}
   · cases lhs <;> cases rhs <;> cases selected <;> exact ⟨rfl, rfl⟩
   · cases lhs <;> cases rhs <;> cases selected
 
+private theorem setXorOperands_shape {op : Silmaril.Languages.Starlark.BinaryOp}
+    {args : List Value} {left right : Address} (selected : setXorOperands op args = some (left, right)) :
+    op = .bitXor ∧ args = [.set left, .set right] := by
+  cases op <;> try (simp [setXorOperands] at selected)
+  rcases args with _ | ⟨lhs, _ | ⟨rhs, _ | ⟨third, more⟩⟩⟩
+  · cases selected
+  · cases lhs <;> cases selected
+  · cases lhs <;> cases rhs <;> cases selected <;> exact ⟨rfl, rfl⟩
+  · cases lhs <;> cases rhs <;> cases selected
+
 theorem apply_eq_of_runs {op : ScalarOp} {args : Outcome (List Value)} {out : Outcome Value}
     (ran : op.Runs args out) : Outcome.resume args op.apply = out := by
   cases ran with
   | setMinus ran => exact (GoSet.differences_iff ..).mp ran
   | setPipe ran => exact (GoSet.unions_iff ..).mp ran
   | setAmp ran => exact (GoSet.intersections_iff ..).mp ran
+  | setXor ran => exact (GoSet.symmetricDifferences_iff ..).mp ran
   | percent selected formatted =>
     exact (congrFun (apply_eq_of_percentOperands selected) _).trans (percentAt_eq_of_formats _ formatted)
   | select selected =>
@@ -98,7 +110,13 @@ theorem runs_apply (op : ScalarOp) (args : Outcome (List Value)) :
           cases pipe : setPipeOperands op values with
           | none =>
             cases amp : setAmpOperands op values with
-            | none => exact .binary _ _ _ selected minus pipe amp
+            | none =>
+              cases xor : setXorOperands op values with
+              | none => exact .binary _ _ _ selected minus pipe amp xor
+              | some addresses =>
+                obtain ⟨left, right⟩ := addresses
+                obtain ⟨rfl, rfl⟩ := setXorOperands_shape xor
+                exact .setXor ((GoSet.symmetricDifferences_iff ..).mpr rfl)
             | some addresses =>
               obtain ⟨left, right⟩ := addresses
               obtain ⟨rfl, rfl⟩ := setAmpOperands_shape amp

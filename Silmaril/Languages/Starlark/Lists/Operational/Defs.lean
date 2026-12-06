@@ -6,6 +6,7 @@ public import Silmaril.Languages.Starlark.Lists.PercentFormat.Operational.Defs
 public import Silmaril.Languages.Starlark.Lists.GoSet.Difference.Operational.Defs
 public import Silmaril.Languages.Starlark.Lists.GoSet.Union.Operational.Defs
 public import Silmaril.Languages.Starlark.Lists.GoSet.Intersection.Operational.Defs
+public import Silmaril.Languages.Starlark.Lists.GoSet.SymmetricDifference.Operational.Defs
 
 public section
 
@@ -45,7 +46,7 @@ inductive ScalarOp.Runs : ScalarOp → Outcome (List Value) → Outcome Value �
       Runs (.unary op) (.ok args state) ((ScalarOp.unary op).apply args state)
   | binary (op : BinaryOp) (state : State) (args : List Value) :
       percentOperands op args = none → setMinusOperands op args = none →
-      setPipeOperands op args = none → setAmpOperands op args = none →
+      setPipeOperands op args = none → setAmpOperands op args = none → setXorOperands op args = none →
       Runs (.binary op) (.ok args state) ((ScalarOp.binary op).apply args state)
   | setMinus {state : State} {left right : Address} {out : Outcome Value} :
       GoSet.Differences state left (.set right) out → Runs (.binary .sub) (.ok [.set left, .set right] state) out
@@ -53,6 +54,8 @@ inductive ScalarOp.Runs : ScalarOp → Outcome (List Value) → Outcome Value �
       GoSet.Unions state left (some (.set right)) out → Runs (.binary .bitOr) (.ok [.set left, .set right] state) out
   | setAmp {state : State} {left right : Address} {out : Outcome Value} :
       GoSet.Intersections state left (.set right) out → Runs (.binary .bitAnd) (.ok [.set left, .set right] state) out
+  | setXor {state : State} {left right : Address} {out : Outcome Value} :
+      GoSet.SymmetricDifferences state left (.set right) out → Runs (.binary .bitXor) (.ok [.set left, .set right] state) out
   | percent {op : BinaryOp} {state : State} {args : List Value} {template : Array UInt8}
       {rhs : Value} {out : Except Error Value} :
       percentOperands op args = some (template, rhs) → PercentFormats state.heap template rhs out →

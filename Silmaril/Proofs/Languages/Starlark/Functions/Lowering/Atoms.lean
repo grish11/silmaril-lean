@@ -199,6 +199,15 @@ private theorem setAmpAction (left right : Address) : FrameAction (GoSet.interse
     unfold GoSet.intersectionAt
     split <;> exact ⟨rfl, rfl⟩
 
+private theorem setXorAction (left right : Address) : FrameAction (GoSet.symmetricDifferenceAt left (.set right)) := by
+  constructor
+  · intro state bindings
+    simp only [GoSet.symmetricDifferenceAt, rebind]
+    split <;> rfl
+  · intro state
+    unfold GoSet.symmetricDifferenceAt
+    split <;> exact ⟨rfl, rfl⟩
+
 theorem scalarOpAction (op : ScalarOp) (operands : List Value) : FrameAction (op.apply operands) := by
   unfold ScalarOp.apply
   split <;> first
@@ -207,6 +216,7 @@ theorem scalarOpAction (op : ScalarOp) (operands : List Value) : FrameAction (op
   | exact setMinusAction _ _
   | exact setPipeAction _ _
   | exact setAmpAction _ _
+  | exact setXorAction _ _
   | exact actionExcept _
   | exact actionBind (actionExcept _) fun _ => actionPure _
   | exact actionBind (actionDict _) fun _ => actionBind (actionDict _) fun _ => actionAllocateDict _
