@@ -1123,7 +1123,7 @@ def observeUpdateSequence (space : Namespace)
   (value.prepare (Core.Module.SeededCall.readTupleItem space) Value.tupleElement? .unsupported).map .updateSequence
 
 def observeArgument (space : Namespace) : Argument → Result × List CallEvent
-  | .explicitRangeList _ | .explicitRangeListStop _ | .callRangeStop .. | .iterRange _ | .iterListDisplay _ =>
+  | .explicitRangeList _ | .explicitRangeListStop _ | .callRangeStop .. | .iterRange _ | .iterListDisplay _ | .iterTuple _ =>
     (.error .unsupported, [])
   | .setAlgebra .. | .setDisplay _ | .flatListDisplay _ | .dictionaryDisplay _ | .dictionaryNot _ | .callDictionary .. | .callIndex .. =>
     (.error .unsupported, [])
@@ -1420,6 +1420,10 @@ def observeArgumentIn (space : Namespace) (context : CallContext) (argument : Ar
   | .reciprocalDyadic value => (.ok (.float64 value), [], context.heap)
   | .iterRange inputs => observeIterRange space context inputs
   | .iterListDisplay items => observeIterListDisplay space context items
+  | .iterTuple items =>
+    match readIndexedReceiver (applyGlobalWrites space context.heap) context "iter" with
+    | .ok saved => finishIteratorActual context saved (.ok (seededValue (.tuple items)), [], context.heap)
+    | .error failure => (.error failure, [], context.heap)
   | .explicitRangeList inputs => observeRangeList space context.heap
       (Core.Closure.Executor.prepareExplicitRangeList context.heap (readRangeArgument space context) inputs)
   | .explicitRangeListStop stop => observeRangeList space context.heap
@@ -1677,7 +1681,7 @@ def observeRemainingCallIn (space : Namespace) (context : CallContext)
       match callee, initial ++ values with
       | .function closure, [iterator, list@(.flatList _)] =>
         if next.frameBuiltins.isNone && next.acceptsPublishedCall closure 2 &&
-            (match iterator with | .rangeRef .iterator _ | .listIterator _ => true | _ => false) then
+            (match iterator with | .rangeRef .iterator _ | .listIterator _ | .tupleIterator _ => true | _ => false) then
           match ordinaryValue? iterator, ordinaryValue? list with
           | some first, some second => observeDirectCall current
               (ordinaryCall current next closure [.literal first, .literal second])
@@ -2025,7 +2029,7 @@ def observeModuleNestedCallIn (space : Namespace) (context : CallContext)
     | .error failure => (⟨.error failure, [], none⟩, context.heap)
     | .ok callee =>
       if arguments.all (fun
-          | .explicitRangeList _ | .explicitRangeListStop _ | .callRangeStop .. | .iterRange _ => true
+          | .explicitRangeList _ | .explicitRangeListStop _ | .callRangeStop .. | .iterRange _ | .iterTuple _ => true
           | .flatListDisplay items | .iterListDisplay items => items.all (fun | .literal _ => true | _ => false)
           | _ => false) then
         observeRemainingCallIn space context destination name callee [] arguments

@@ -58,6 +58,7 @@ inductive SetSide where
 inductive Argument where
   | iterRange (inputs : List Int)
   | iterListDisplay (items : List Core.Closure.GlobalTupleItem)
+  | iterTuple (items : List Core.Module.TupleDispatch.Element)
   | explicitRangeList (inputs : List Int)
   | explicitRangeListStop (stop : String)
   | callRangeStop (callee stop following : String)
@@ -275,6 +276,7 @@ def callArgument? {scope : Scope} : CallArgument scope → Option Argument
   | .flatListDisplay items => some (.flatListDisplay items)
   | .iterRange inputs => some (.iterRange inputs)
   | .iterListDisplay items => some (.iterListDisplay items)
+  | .iterTuple items => some (.iterTuple items)
   | .explicitRangeList inputs => some (.explicitRangeList inputs)
   | .explicitRangeListStop stop => some (.explicitRangeListStop stop)
   | .callRangeStop callee stop following => some (.callRangeStop callee stop following)
@@ -302,11 +304,11 @@ def callArgument? {scope : Scope} : CallArgument scope → Option Argument
     (operands.mapM callValue?).map (.callAttribute name (lowerAttribute read))
 
 def Argument.isIteratorArgument : Argument → Bool
-  | .iterRange _ | .iterListDisplay _ => true
+  | .iterRange _ | .iterListDisplay _ | .iterTuple _ => true
   | _ => false
 
 def Argument.isRangeArgument : Argument → Bool
-  | .explicitRangeList _ | .explicitRangeListStop _ | .callRangeStop .. | .iterRange _ | .iterListDisplay _ => true
+  | .explicitRangeList _ | .explicitRangeListStop _ | .callRangeStop .. | .iterRange _ | .iterListDisplay _ | .iterTuple _ => true
   | _ => false
 
 def Argument.isReciprocal : Argument → Bool
@@ -819,6 +821,7 @@ def Argument.emit {layout : Layout} (destination scratch : Fin layout.locals) (n
     .store saved (.readGlobal "iter") <|
       .store (.local scratch) (.flatListDisplay (items.map Core.Closure.GlobalTupleItem.lower)) <|
         .call saved (.read saved) [.read (.local scratch)] next
+  | .iterTuple items => .call (.local destination) (.readGlobal "iter") [.literal (.tuple items)] next
   | .explicitRangeList inputs => .store (.local destination) (.explicitRangeList inputs) next
   | .explicitRangeListStop stop => .store (.local destination) (.explicitRangeListStop stop) next
   | .callRangeStop callee stop following =>

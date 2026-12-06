@@ -819,6 +819,7 @@ def lowerSetOperand (scope : Scope) (receivers : List Name) : (source : Source.E
 inductive CallArgument (scope : Scope) where
   | iterRange (inputs : List Int)
   | iterListDisplay (items : List Core.Closure.GlobalTupleItem)
+  | iterTuple (items : List Core.Module.TupleDispatch.Element)
   | explicitRangeList (inputs : List Int)
   | explicitRangeListStop (stop : Name)
   | callRangeStop (callee stop following : Name)
@@ -849,6 +850,11 @@ inductive ArgumentTranslation (scope : Scope) : Source.Expr → CallArgument sco
       (iterRead : GlobalReference scope "iter") (rangeRead : GlobalReference scope "range")
       (checked : arguments.mapM exactIntActual? = some inputs) (bounded : inputs.length ≤ 3) :
       ArgumentTranslation scope source (.iterRange inputs)
+  | iterTuple {source elements items}
+      (site : CallExpression source "iter" [(.positional, .tuple elements)])
+      (reference : GlobalReference scope "iter")
+      (checked : elements.mapM Dictionary.atom? = some items) (bounded : items.length ≤ 16) :
+      ArgumentTranslation scope source (.iterTuple items)
   | iterListDisplay {source elements items}
       (outer : CallExpression source "iter" [(.positional, .list_ elements)])
       (iterRead : GlobalReference scope "iter") (checked : FlatTupleItems scope elements items) :
@@ -1071,6 +1077,13 @@ def lowerCallArgument (scope : Scope) (receivers : ModuleReceivers) : (source : 
             if let .ok items := lowerFlatTupleItems scope elements then
               have site : CallExpression source name [(.positional, .list_ elements)] := display ▸ unary
               return ⟨.iterListDisplay items.val, .iterListDisplay (isIter ▸ site) (isIter ▸ reference) items.property⟩
+          | .tuple elements =>
+            match checked : elements.mapM Dictionary.atom? with
+            | some items =>
+              if bounded : items.length ≤ 16 then
+                have site : CallExpression source name [(.positional, .tuple elements)] := display ▸ unary
+                return ⟨.iterTuple items, .iterTuple (isIter ▸ site) (isIter ▸ reference) checked bounded⟩
+            | none => pure ()
           | _ => pure ()
         if isList : name = "list" then
           if let some ⟨("range", [(.positional, .name stop)]), range⟩ := callExpression? inner then
