@@ -2851,11 +2851,11 @@ def tryCallStep {scope : Scope} (space : Namespace) (context : CallContext)
 def finishTryPlan {scope : Scope} (space : Namespace)
     (step : Bool → Option ModuleFailure → TryReached → TryStep scope → ExceptionalTry.Outcome TryReached ModuleFailure)
     (inherited : Option ModuleFailure) (body : ExceptionalTry.Outcome TryReached ModuleFailure)
-    (plan : ExceptionalTry.Plan (TryStep scope)) (indexedBuiltins : Option Core.Module.Dictionary.Object := none) :
+    (plan : ExceptionalTry.Plan (TryStep scope)) (faultBuiltins : Option Core.Module.Dictionary.Object := none) :
     ExceptionalTry.Outcome TryReached ModuleFailure :=
   let operations : ExceptionalTry.HandlerOperations TryReached ModuleFailure :=
     { testClass := fun before =>
-        match indexedBuiltins with
+        match faultBuiltins with
         | none => matchHandler (before.namespaceIn space)
         | some object => matchCapturedHandler (before.namespaceIn space) before.heap object
       bindCaught := fun before name pending =>
@@ -2870,20 +2870,22 @@ def finishTryPlan {scope : Scope} (space : Namespace)
     | .error failure => some failure
   ExceptionalTry.runCleanup (suite active) ModuleFailure.isPythonError pending plan.cleanup
 
+def closedHandlerItems (items : List Core.Closure.GlobalTupleItem) : Bool :=
+  items.all fun
+    | .literal _ => true
+    | _ => false
+
 /-- Classify a checked first indexed operation without evaluating it. In
 particular, the named receiver must already be a live module binding, not a
 value supplied by the ambient builtin table. No overload is selected here. -/
 def indexedHandlerOrigin? {scope : Scope} (space : Namespace) (heap : Heap) :
     TryStep scope → Option Core.Closure.ExceptionClass :=
   let lookup name := Core.Module.SeededCall.lookupBinding (applyGlobalWrites space heap).moduleGlobals name
-  let closed (items : List Core.Closure.GlobalTupleItem) := items.all fun
-    | .literal _ => true
-    | _ => false
   let bounded (index : Int) : Bool := decide (index.natAbs ≤ 64)
   fun
   | .sequenceRead _ ⟨.list items, .literal (.int index)⟩
   | .sequenceRead _ ⟨.tuple items, .literal (.int index)⟩ =>
-    if bounded index && closed items then some .indexError else none
+    if bounded index && closedHandlerItems items then some .indexError else none
   | .sequenceRead _ ⟨.global name, .literal (.text _)⟩ =>
     match lookup name with
     | some (.dictionary object) => (heap.dictionaryEntries? object).map (fun _ => .keyError)
@@ -2894,6 +2896,23 @@ def indexedHandlerOrigin? {scope : Scope} (space : Namespace) (heap : Heap) :
     | _ => none
   | _ => none
 
+/-- Only a closed, bounded RHS selects the stock unpack filter path. A
+literal non-iterable can deliver `TypeError`; a closed sequence can deliver
+`ValueError` from arity checking. This does not evaluate or unpack the RHS. -/
+def unpackHandlerOrigin? (plan : SequenceUnpack Argument) : Option Core.Closure.ExceptionClass := do
+  guard (plan.names.length ≤ 8)
+  match plan.source with
+  | .scalar (.literal value) =>
+    (Core.Closure.Executor.nonIterableSetOperandName? (embed value)).map (fun _ => .typeError)
+  | .argumentTuple items | .flatListDisplay items =>
+    if items.length ≤ 8 && closedHandlerItems items then some .valueError else none
+  | _ => none
+
+def firstHandlerOrigin? {scope : Scope} (space : Namespace) (heap : Heap) :
+    TryStep scope → Option Core.Closure.ExceptionClass
+  | .sequenceUnpack plan => unpackHandlerOrigin? plan
+  | step => indexedHandlerOrigin? space heap step
+
 def runTryPlan {scope : Scope} (space : Namespace)
     (step : Bool → Option ModuleFailure → TryReached → TryStep scope → ExceptionalTry.Outcome TryReached ModuleFailure)
     (inherited : Option ModuleFailure) (initial : TryReached)
@@ -2903,7 +2922,7 @@ def runTryPlan {scope : Scope} (space : Namespace)
   let finish body capture := finishTryPlan space step inherited body plan capture
   match frameBuiltins, plan.body with
   | some object, first :: rest =>
-    match indexedHandlerOrigin? (initial.namespaceIn space) initial.heap first with
+    match firstHandlerOrigin? (initial.namespaceIn space) initial.heap first with
     | none => finish (ExceptionalTry.runReachedSuite execute initial plan.body) none
     | some expected =>
       let reached := execute initial first
