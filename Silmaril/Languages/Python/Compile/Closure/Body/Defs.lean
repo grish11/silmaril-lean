@@ -60,6 +60,8 @@ inductive Expr (layout : Core.Closure.Layout) where
   /-- A checked return display whose result retains its fresh heap identity. -/
   | freshTuple (items : List (TupleItem layout))
   | loopList (items : List Int)
+  | listDisplay (items : List Core.Module.TupleDispatch.Element)
+  | flatAppend (receiver argument : TupleItem layout)
   | parallelItem (item : TupleItem layout)
   | call (callee : Expr layout) (arguments : List (Expr layout))
   deriving Repr
@@ -114,6 +116,9 @@ mutual
     | integer (value : Int) : ExprTranslation scope (.integer value) (.integer value)
     | float64 {source value} (literal : Compile.ModuleEntry.Functions.DecimalCallLiteral source value) :
         ExprTranslation scope source (.float64 value)
+    | listDisplay {items values} (bounded : items.length ≤ 8)
+        (checked : items.mapM Compile.ModuleEntry.Functions.Dictionary.atom? = some values) :
+        ExprTranslation scope (.list_ items) (.listDisplay values)
     | dictionaryDisplay {entries values}
         (checked : entries.mapM Compile.ModuleEntry.Functions.Dictionary.entry? = some values) :
         ExprTranslation scope (.dictionary entries) (.dictionaryDisplay values)
@@ -231,6 +236,39 @@ def lowerTupleIndexKey (scope : Scope) (allowGlobals : Bool) : (source : Source.
     | some value => .ok ⟨.literal (.int value), .literal checked⟩
     | none => .error .expressionShape
 
+inductive AppendArgument (scope : Scope) : Source.Expr → TupleItem (frameLayout scope) → Prop where
+  | name {name read} (checked : TupleItemTranslation scope (.name name) read) :
+      AppendArgument scope (.name name) read
+  | literal {source value} (checked : Compile.ModuleEntry.Functions.Dictionary.atom? source = some value) :
+      AppendArgument scope source (.literal value)
+
+def lowerAppendArgument (scope : Scope) (allowGlobals : Bool) : (source : Source.Expr) →
+    Except Error {argument // AppendArgument scope source argument}
+  | .name name => (lowerNameRead scope allowGlobals name).map fun hit => ⟨hit.val, .name hit.property⟩
+  | source => match checked : Compile.ModuleEntry.Functions.Dictionary.atom? source with
+    | some value => .ok ⟨.literal value, .literal checked⟩
+    | none => .error .expressionShape
+
+inductive Append (scope : Scope) : Source.Expr → Expr (frameLayout scope) → Prop where
+  | plain {name source receiver item} (read : TupleItemTranslation scope (.name name) receiver)
+      (argument : AppendArgument scope source item) :
+      Append scope (.call (.attribute (.name name) "append") [source]) (.flatAppend receiver item)
+  | tagged {name source receiver item} (read : TupleItemTranslation scope (.name name) receiver)
+      (argument : AppendArgument scope source item) :
+      Append scope (.callWith (.attribute (.name name) "append") [(.positional, source)]) (.flatAppend receiver item)
+
+def lowerAppend (scope : Scope) (allowGlobals : Bool) : (source : Source.Expr) →
+    Except Error {value // Append scope source value}
+  | .call (.attribute (.name name) "append") [source] => do
+    let receiver ← lowerNameRead scope allowGlobals name
+    let argument ← lowerAppendArgument scope allowGlobals source
+    return ⟨.flatAppend receiver.val argument.val, .plain receiver.property argument.property⟩
+  | .callWith (.attribute (.name name) "append") [(.positional, source)] => do
+    let receiver ← lowerNameRead scope allowGlobals name
+    let argument ← lowerAppendArgument scope allowGlobals source
+    return ⟨.flatAppend receiver.val argument.val, .tagged receiver.property argument.property⟩
+  | _ => .error .bodyShape
+
 def lowerTupleIndex (scope : Scope) (allowGlobals : Bool) (name : Name) (key : Source.Expr) :
     Except Error {operands : TupleItem (frameLayout scope) × TupleItem (frameLayout scope) //
       TupleIndexTranslation scope (.subscript (.name name) key) operands.1 operands.2} := do
@@ -264,6 +302,12 @@ mutual
   def lowerExprWith (scope : Scope) (allowGlobals : Bool) : (source : Source.Expr) →
       Except Error {target // ExprTranslation scope source target}
     | .integer value => .ok ⟨.integer value, .integer value⟩
+    | .list_ items =>
+      if bounded : items.length ≤ 8 then
+        match checked : items.mapM Compile.ModuleEntry.Functions.Dictionary.atom? with
+        | some values => .ok ⟨.listDisplay values, .listDisplay bounded checked⟩
+        | none => .error .expressionShape
+      else .error .expressionShape
     | .text points =>
       match checked : Core.Text.ofPoints? points with
       | some value => .ok ⟨.text value, .text checked⟩
@@ -674,6 +718,9 @@ inductive TrySuite (scope : Scope) : List Source.Stmt → List (TryAction (frame
       (destination : SlotTranslation scope name slot) (translated : ExprTranslation scope source value)
       (tail : TrySuite scope rest actions) :
       TrySuite scope (statement :: rest) (.store slot value :: actions)
+  | append {source value rest actions} (checked : Append scope source value)
+      (tail : TrySuite scope rest actions) :
+      TrySuite scope (.expression source :: rest) (.discard value :: actions)
   | storeAttribute {name field source receiver value rest actions}
       (rhs : ExprTranslation scope source value) (target : ExprTranslation scope (.name name) receiver)
       (tail : TrySuite scope rest actions) :
@@ -694,6 +741,10 @@ def trySuite (scope : Scope) (allowGlobals : Bool) :
   | .pass :: rest => do
     let tail ← trySuite scope allowGlobals rest
     return ⟨tail.val, .pass tail.property⟩
+  | .expression source :: rest => do
+    let append ← lowerAppend scope allowGlobals source
+    let tail ← trySuite scope allowGlobals rest
+    return ⟨.discard append.val :: tail.val, .append append.property tail.property⟩
   | .assignTargets [.attribute (.name name) field] source :: rest => do
     let value ← lowerExprWith scope allowGlobals source
     let receiver ← lowerExprWith scope allowGlobals (.name name)
@@ -1269,6 +1320,9 @@ inductive Translation : (tree : ScopeTree) → Nat → List Source.Stmt →
       (prepared : ExprTranslation tree.scope source (.call callee arguments))
       (tail : Translation tree index rest next) :
       Translation tree index (.expression source :: rest) (.discardCall callee arguments next)
+  | append {tree index source value rest next} (checked : Append tree.scope source value)
+      (tail : Translation tree index rest next) :
+      Translation tree index (.expression source :: rest) (.tryExcept ⟨[.discard value], [], []⟩ next)
   | tryExcept {tree index body handlers otherwise first arms normal rest next}
       (hasHandlers : handlers.isEmpty = false)
       (protectedSuite : TrySuite tree.scope body first) (checkedHandlers : TryHandlers tree.scope handlers arms)
@@ -1473,7 +1527,10 @@ private def lowerOrdinaryBody (tree : ScopeTree) (allowGlobals : Bool)
       let tail ← lowerOrdinaryBody tree allowGlobals ordinary childIndex rest
       return ⟨.assert target.val tail.val, .assert target.property tail.property⟩
   | .expression source :: rest => do
-    if named : isNamedCall source = true then
+    if let .ok checked := lowerAppend tree.scope allowGlobals source then
+      let tail ← lowerOrdinaryBody tree allowGlobals ordinary childIndex rest
+      return ⟨.tryExcept ⟨[.discard checked.val], [], []⟩ tail.val, .append checked.property tail.property⟩
+    else if named : isNamedCall source = true then
       let ⟨.call callee arguments, prepared⟩ ← lowerExprWith tree.scope allowGlobals source
         | throw .bodyShape
       let tail ← lowerOrdinaryBody tree allowGlobals ordinary childIndex rest
@@ -1502,13 +1559,21 @@ private def lowerOrdinaryBody (tree : ScopeTree) (allowGlobals : Bool)
     else throw .bodyShape
   | .try_ (.expression source :: body) handlers otherwise [] :: rest => do
     if hasHandlers : handlers.isEmpty = false then
-      let ⟨.call callee [], prepared⟩ ← lowerExprWith tree.scope allowGlobals source | throw .bodyShape
-      let first ← trySuite tree.scope allowGlobals body
-      let arms ← tryHandlers tree.scope allowGlobals handlers
-      let normal ← trySuite tree.scope allowGlobals otherwise
-      let tail ← lowerOrdinaryBody tree allowGlobals ordinary childIndex rest
-      return ⟨.tryCall callee ⟨first.val, arms.val, normal.val⟩ tail.val,
-        .tryCall hasHandlers prepared first.property arms.property normal.property tail.property⟩
+      if let .ok append := lowerAppend tree.scope allowGlobals source then
+        let tail ← lowerOrdinaryBody tree allowGlobals ordinary childIndex rest
+        let body ← trySuite tree.scope allowGlobals body
+        let arms ← tryHandlers tree.scope allowGlobals handlers
+        let normal ← trySuite tree.scope allowGlobals otherwise
+        return ⟨.tryExcept ⟨.discard append.val :: body.val, arms.val, normal.val⟩ tail.val,
+          .tryExcept hasHandlers (.append append.property body.property) arms.property normal.property tail.property⟩
+      else
+        let ⟨.call callee [], prepared⟩ ← lowerExprWith tree.scope allowGlobals source | throw .bodyShape
+        let first ← trySuite tree.scope allowGlobals body
+        let arms ← tryHandlers tree.scope allowGlobals handlers
+        let normal ← trySuite tree.scope allowGlobals otherwise
+        let tail ← lowerOrdinaryBody tree allowGlobals ordinary childIndex rest
+        return ⟨.tryCall callee ⟨first.val, arms.val, normal.val⟩ tail.val,
+          .tryCall hasHandlers prepared first.property arms.property normal.property tail.property⟩
     else throw .bodyShape
   | .try_ body handlers otherwise [] :: rest => do
     match caught : handlers with

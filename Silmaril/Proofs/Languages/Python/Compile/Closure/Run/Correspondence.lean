@@ -78,7 +78,7 @@ private theorem try_action_complete {layout : Layout} {source : Body.TryAction l
     {target : Core.Closure.Try.Action layout (Operand layout)} (checked : TryActionTranslation source target) :
     tryAction? source = some ⟨target, checked⟩ := by
   cases checked with
-  | store value => simp [tryAction?, operand_complete value]
+  | store value | discard value => simp [tryAction?, operand_complete value]
   | storeAttribute value receiver => simp [tryAction?, argument_complete value, operand_complete receiver]
   | assert test => simp [tryAction?, operand_complete test]
   | assertMessage test payload => simp [tryAction?, operand_complete test, argument_complete payload]

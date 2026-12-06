@@ -301,6 +301,12 @@ def use? (scope : Scope) (classes : List String) : Stmt → Option Use
     if !classes.contains receiver || !observableField field then none else
       let _ ← globalReference? scope receiver
       return check (.noneField receiver field)
+  | .assert_ (.comparison (.call (.name "type") [.name actual]) [(.ne, .name expected)]) none
+  | .assert_ (.comparison (.callWith (.name "type") [(.positional, .name actual)]) [(.ne, .name expected)]) none => do
+    let callee ← typeRead? scope "type"
+    let actual ← typeRead? scope actual
+    let expected ← typeRead? scope expected
+    return ⟨.assert (.stockTypeNe callee actual expected) done, none⟩
   | .assert_ (.comparison (.attribute (.call (.name receiver) []) field) [(.eq, expected)]) none
   | .assert_ (.comparison (.attribute (.callWith (.name receiver) []) field) [(.eq, expected)]) none =>
     constructedFieldCheck? scope classes receiver field expected

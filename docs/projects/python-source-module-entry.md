@@ -1720,6 +1720,28 @@ projection apply in Ordinary and Finite, including calls entered by Seeded.
 A materialized iterable, nested or starred target, list target, and attribute
 or item store are outside this linked profile.
 
+### Linked flat list displays and stock append
+
+A linked expression can display up to eight closed scalar literals in a flat
+list. Each evaluation allocates a fresh list, including `[]`. Assigning the
+result uses the existing lexical destination; rebinding a parameter does not
+replace the caller's object. No dynamic or nested display is admitted here.
+
+A discarded `name.append(arg)` statement takes one positional name read or
+closed scalar literal. The executor resolves and checks the reached stock
+list receiver before reading the argument. It then uses the stock append
+transition to update the same heap address in Ordinary and Finite. A missing
+argument leaves that address unchanged, earlier mutations remain visible
+through aliases, and cleanup sees the reached state. Non-stock dispatch is a
+model refusal; no synthetic `AttributeError` substitutes for it. These rules
+do not grant suspension or change which live objects a `for` cursor accepts.
+
+Module assertions of the form `assert type(name) != name` separately require
+the reached stock `type` callee and a stock class on the right. The ordinary
+argument read precedes invocation and the right-hand read follows it. The
+checked receiver is a stock value or a live linked instance of a class with
+stock metaclass behavior.
+
 ### Bounded linked `for` / `else`
 
 Linked functions can iterate exact text (up to 128 code points), flat tuples

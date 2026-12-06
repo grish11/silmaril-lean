@@ -9,6 +9,7 @@ namespace Silmaril.Languages.Python.Core.Closure.Try
 
 inductive Action (layout : Layout) (operand : Type) where
   | store (destination : Slot layout) (value : operand)
+  | discard (value : operand)
   | storeAttribute (receiver : operand) (name : String) (value : operand)
   | assert (test : operand) (message : Option operand := none)
   /-- Separate from the older text-message profile. -/
@@ -89,6 +90,10 @@ def step (ops : Operations layout environment operand read) (active : Option Run
       match ops.write reached destination value with
       | .ok next => .ok () next
       | .error failure => .error failure reached
+    | .error failure reached => .error failure reached
+  | .discard operand =>
+    match ops.eval before operand with
+    | .ok _ reached => .ok () reached
     | .error failure reached => .error failure reached
   | .storeAttribute receiver name source =>
     match ops.eval before source with

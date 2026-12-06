@@ -121,6 +121,7 @@ inductive Operand (layout : Layout) where
   | dictionaryDisplay (entries : List Core.Module.Dictionary.Entry)
   | computedDictionary (items : List (NameRead layout))
   | stockObjectNe (left right : NameRead layout)
+  | stockTypeNe (callee actual expected : NameRead layout)
   | preparedCall (callee : NameRead layout) (arguments : List (PreparedArgument layout))
   | tupleLen (callee actual : NameRead layout)
   | classTest (callee : NameRead layout) (subject : PreparedArgument layout)
@@ -1617,6 +1618,30 @@ def stockTypeWrongCallee (heap : Heap) (value : Value) : Failure :=
     | none => .unsupportedPreparedCall
   else .unsupportedPreparedCall
 
+/-- Bounded `type(value) != stock_class`. Do not replace the callee with an
+attribute read: lookup and argument preparation still happen in call order.
+A linked instance must have a reached stock-metaclass class; no custom class
+comparison is inferred for values outside these profiles. -/
+def evalStockTypeNeWith {Input : Type} (heap : Heap) (read : Input → Except Failure Value)
+    (callee actual expected : Input) : Except Failure Value := do
+  let saved ← read callee
+  let value ← read actual
+  let .stockTypeClass := saved | throw .unsupportedPreparedCall
+  let kind ← match value with
+    | .linkedInstance instanceValue => do
+      let (definition, _, _) ← Class.instanceParts heap instanceValue
+      unless definition.metaclass.isNone && definition.hooks.isEmpty do throw .unsupportedPreparedCall
+      pure none
+    | other =>
+      (Class.exactInstanceClass? heap other).elim (.error .unsupportedPreparedCall) (fun cls => .ok (some cls))
+  let rhs ← read expected
+  let some against := Class.exactClassToken? rhs | throw .unsupportedPreparedCall
+  return .bool (decide (kind ≠ some against))
+
+def evalStockTypeNe (globals : GlobalLookup) (heap : Heap) (frame : Frame layout)
+    (callee actual expected : NameRead layout) : Except Failure Value :=
+  evalStockTypeNeWith heap (fun name => name.evalIn globals heap frame) callee actual expected
+
 def stockTypeBases (heap : Heap) (bases : Sum (List Value) Value) : Except Failure (List Value) :=
   match bases with
     | .inl values => pure values
@@ -2040,6 +2065,7 @@ def Operand.evalWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (
   | .stockObjectNe left right => readHeap ops fun heap =>
     (left.evalIn globals heap frame).bind fun lhs =>
       (right.evalIn globals heap frame).bind (Value.stockObjectNe heap lhs)
+  | .stockTypeNe callee actual expected => readHeap ops (fun heap => evalStockTypeNe globals heap frame callee actual expected)
   | .intTrueDiv numerator divisor => fun heap =>
     withHeap heap ((trueDivideInt numerator divisor).map Value.float64 |>.mapError .defined)
   | .floatDivMod op operands => fun heap =>
@@ -2611,6 +2637,9 @@ inductive EvaluatesIn (globals : GlobalLookup) (frame : Frame layout) :
       EvaluatesIn globals frame heap (.stockObjectNe left right)
         (withHeap heap ((left.evalIn globals heap frame).bind fun a =>
           (right.evalIn globals heap frame).bind (Value.stockObjectNe heap a)))
+  | stockTypeNe (heap : Heap) (callee actual expected : NameRead layout) :
+      EvaluatesIn globals frame heap (.stockTypeNe callee actual expected)
+        (withHeap heap (evalStockTypeNe globals heap frame callee actual expected))
   | tupleLen (heap : Heap) (callee actual : NameRead layout) :
       EvaluatesIn globals frame heap (.tupleLen callee actual)
         (evalTupleLen Preparation.ordinary globals frame callee actual heap)
