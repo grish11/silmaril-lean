@@ -2903,7 +2903,7 @@ def unpackHandlerOrigin? (plan : SequenceUnpack Argument) : Option Core.Closure.
   guard (plan.names.length ≤ 8)
   match plan.source with
   | .scalar (.literal value) =>
-    (Core.Closure.Executor.nonIterableSetOperandName? (embed value)).map (fun _ => .typeError)
+    (Core.Closure.Executor.nonIterableSetOperandName? value).map (fun _ => .typeError)
   | .argumentTuple items | .flatListDisplay items =>
     if items.length ≤ 8 && closedHandlerItems items then some .valueError else none
   | _ => none

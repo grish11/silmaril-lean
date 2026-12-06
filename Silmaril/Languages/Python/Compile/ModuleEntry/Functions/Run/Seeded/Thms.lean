@@ -1033,7 +1033,7 @@ theorem settleSavedHelperArgument_int (space : Namespace) (context : CallContext
   simp [settleSavedHelperArgument, observeRemainingCallIn, observeArgumentsIn, observeArgumentIn,
     lowerCallOperand, Core.Module.SeededCall.Operand.eval, invokeNestedTarget, Except.mapError, Except.map]
 
-/-- A failed captured filter lookup retains the state reached by the indexed
+/-- A failed captured filter lookup retains the state reached by the protected
 operation; neither the arm nor a later filter runs. The separate cleanup
 rule still applies if cleanup was present. -/
 theorem finishTryPlan_capturedFilter_lookupError {scope : Source.Scope} (space : Namespace)
@@ -1050,6 +1050,19 @@ theorem finishTryPlan_capturedFilter_lookupError {scope : Source.Scope} (space :
   simp [finishTryPlan, ExceptionalTry.afterBodyWith, ExceptionalTry.selectHandler, first, matchCapturedHandler, lookup,
     ModuleFailure.isPythonError, ExceptionalTry.runCleanup, ExceptionalTry.Outcome.canEnterCleanup,
     ExceptionalTry.runReachedSuite, noCleanup, ExceptionalTry.Outcome.afterCleanup, bind, Except.bind]
+
+/-- A successful first operation does not authorize captured matching for a
+later fault, even if the first operation admits this filter profile. -/
+theorem runTryPlan_checkedFirst_success {scope : Source.Scope} (space : Namespace)
+    (step : Bool → Option ModuleFailure → TryReached → TryStep scope → ExceptionalTry.Outcome TryReached ModuleFailure)
+    (inherited : Option ModuleFailure) (before ready : TryReached) (object : Core.Module.Dictionary.Object)
+    (plan : ExceptionalTry.Plan (TryStep scope)) (head : TryStep scope) (tail : List (TryStep scope))
+    (body : plan.body = head :: tail) (cls : Core.Closure.ExceptionClass)
+    (origin : firstHandlerOrigin? (before.namespaceIn space) before.heap head = some cls)
+    (success : step true inherited before head = ⟨ready, .ok ()⟩) :
+    runTryPlan space step inherited before plan (some object) =
+      finishTryPlan space step inherited (ExceptionalTry.runReachedSuite (step true inherited) ready tail) plan := by
+  simp [runTryPlan, body, origin, success]
 
 theorem observeCapturedNestedEquality_lookupError {space : Namespace} {context : CallContext}
     {object : Core.Module.Dictionary.Object} {name : String} {arguments : List Argument} {error : ModuleFailure}
