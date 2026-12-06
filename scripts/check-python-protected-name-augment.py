@@ -107,6 +107,15 @@ CASES = {
             cleanup = n
         tail = 7
     '''),
+    'captured_handler_only_update_keeps_actual_filter': (2, '''
+        n = 1
+        try:
+            raise absent
+        except NameError:
+            n += 2
+        finally:
+            cleanup = n
+    '''),
     'cleanup_fault_replaces_original': (0, '''
         n = 5
         try:

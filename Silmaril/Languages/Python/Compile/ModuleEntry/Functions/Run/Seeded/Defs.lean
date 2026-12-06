@@ -3090,14 +3090,22 @@ def runTryPlan {scope : Scope} (space : Namespace)
       | .error _ => finish reached none
   | _, _ => finish (ExceptionalTry.runReachedSuite execute initial plan.body) none
 
-/-- The new live-name body profile uses the same frame for filter lookup
-as for the checked reads. A later delivered fault still tests the reached
-filter; no change is made to legacy-only plans' fault provenance rules. -/
+def planHasStep {action : Type} (test : action → Bool) (plan : ExceptionalTry.Plan action) : Bool :=
+  plan.body.any test || plan.otherwise.any test || plan.cleanup.any test || plan.handlers.any fun
+    | .named _ body _ | .bare body => body.any test
+
+def liveNamePlan {scope : Scope} (plan : ExceptionalTry.Plan (TryStep scope)) : Bool :=
+  let direct : TryStep scope → Bool := fun | .augment _ | .guarded .. => true | _ => false
+  planHasStep (fun | .enter nested => planHasStep direct nested | step => direct step) plan
+
+/-- A live-name protected plan uses the same frame for filter lookup as
+for the checked reads, even if the update itself is in an arm or cleanup.
+Legacy-only plans keep their original fault provenance rules. -/
 def runLiveNameTryPlan {scope : Scope} (space : Namespace)
     (steps : Bool → Bool → Option ModuleFailure → TryReached → TryStep scope → ExceptionalTry.Outcome TryReached ModuleFailure)
     (inherited : Option ModuleFailure) (initial : TryReached) (plan : ExceptionalTry.Plan (TryStep scope))
     (frameBuiltins : Option Core.Module.Dictionary.Object) : ExceptionalTry.Outcome TryReached ModuleFailure :=
-  if plan.body.any (fun | .augment _ | .guarded .. => true | _ => false) then
+  if liveNamePlan plan then
     let step := steps true
     let body := ExceptionalTry.runReachedSuite (step true inherited) initial plan.body
     finishTryPlan space step inherited body plan frameBuiltins
