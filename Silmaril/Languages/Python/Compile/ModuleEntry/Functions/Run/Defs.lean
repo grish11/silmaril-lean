@@ -990,10 +990,17 @@ def AdjacentTupleSite.check? {scope : Scope} (publishedName : String)
     | _ => none
   | _ => none
 
+/-- Unlike initial publication, a settled comparison can only continue into
+another direct comparison, not into a newly entered protected body. -/
+def AdjacentTupleSite.nextDirect? {scope : Scope} (name : String) :
+    List (Instruction scope) → Option (AdjacentTupleSite scope × List (Instruction scope))
+  | (next@(.nestedCall ..)) :: tail => (AdjacentTupleSite.check? name next).map (·, tail)
+  | _ => none
+
 inductive State (scope : Scope) where
   | ready (session : Session) (instructions : List (Instruction scope))
-  /-- Only a successful publication with an adjacent checked consumer creates
-  this state. No intervening module statement carries this witness. -/
+  /-- A live publication witness, first supplied by publication and retained
+  only by a successful direct selected comparison without writes. -/
   | afterPublication (session : Session) (closure : Core.Closure.Function) (site : AdjacentTupleSite scope)
       (remaining : List (Instruction scope))
   | selectedTupleCall (progress : SelectedTupleEquality.Progress) (target : SelectedTarget scope)
@@ -1423,8 +1430,8 @@ def settleClassStatement {scope : Scope} (session : Session) (destination : Stri
     let reached := Core.Module.Functions.reachedSession session.globals heap session.lists session.classBuilder
     .finished reached (classStatementFailure failure)
 
-/-- Publication alone binds the function. A one-use witness is retained only
-for an adjacent bounded site, never across a potentially mutating step. -/
+/-- Publication alone supplies the initial witness. Only an adjacent
+bounded site can consume it. -/
 def afterPublication {scope : Scope} (updated : Session) (name : String) (function : TopFunction)
     (rest : List (Instruction scope)) : State scope :=
   match rest with
@@ -1432,6 +1439,16 @@ def afterPublication {scope : Scope} (updated : Session) (name : String) (functi
     | some site => .afterPublication updated function.closure site tail
     | none => .ready updated rest
   | [] => .ready updated []
+
+/-- A successful direct site can hand the same descriptor to the next
+bounded direct site. No new protected body or unrelated statement inherits it. -/
+def afterSettledTuple {scope : Scope} (reached : Session) (selected : SelectedTupleEquality.Selected)
+    (observed : SelectedTupleEquality.Observation) (rest : List (Instruction scope)) : State scope :=
+  if observed.retainsPublication then
+    match AdjacentTupleSite.nextDirect? selected.site.inner rest with
+    | some (site, tail) => .afterPublication reached selected.closure site tail
+    | none => .ready reached rest
+  else .ready reached rest
 
 def SelectedTupleEquality.projectCompletion (session : Session) (observed : SelectedTupleEquality.Observation) :
     Session × Option Completion :=
@@ -1460,7 +1477,7 @@ def settleSelected {scope : Scope} (call : SelectedTupleEquality.Progress) (targ
     | (_, none) => suspended
     | (reached, some completion) =>
       match target, completion with
-      | .direct, .normal => .ready reached rest
+      | .direct, .normal => afterSettledTuple reached call.selected observed rest
       | .direct, failure => .finished reached failure
       | .protectedBody steps phase, .normal => .trying (.suite reached steps phase) rest
       | .protectedBody _ phase, failure => resumeTry (finishTrySuite reached failure phase) rest

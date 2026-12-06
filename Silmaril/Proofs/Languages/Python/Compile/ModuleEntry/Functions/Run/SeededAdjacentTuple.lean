@@ -27,15 +27,16 @@ theorem selectAdjacentTuple_substituted (space : Namespace) (context : CallConte
 theorem runAdjacentTuple {scope : Source.Scope} (space : Namespace) (context : CallContext)
     (publication : AdjacentPublication) (destination : Core.Module.Functions.Destination) (name : String)
     (arguments : List Argument) (tail : List (Instruction scope)) (lists : Core.Module.ListHeap)
-    (item : Effect) (heap : Heap)
-    (observed : observeAdjacentTuple? (scope := scope) space context publication (.nestedCall destination name arguments) =
-      some (item, heap)) :
+    (item : Effect) (heap : Heap) (retained : Option AdjacentPublication)
+    (observed : observeAdjacentTupleResult? (scope := scope) space context publication (.nestedCall destination name arguments) =
+      some ⟨(item, heap), retained⟩) :
     runInstructionsIn space context (.nestedCall destination name arguments :: tail) lists (some publication) =
       let reached := item.reachedNamespace space
       match item.binding with
       | .error failure => ⟨reached, .error failure, item.calls, heap, lists⟩
       | .ok binding =>
         let rest := runInstructionsIn (applyBinding reached binding) {context with heap} tail lists
+          (carriedAdjacent? (some ⟨(item, heap), retained⟩) tail)
         {rest with calls := item.calls ++ rest.calls} := by
   cases binding : item.binding <;> simp [runInstructionsIn, observed, binding]
 

@@ -126,9 +126,9 @@ private def summarize (tag profile : String) (source : Source.Module) : IO Unit 
       return Json.mkObj [("ordinary", resultView ordinary), ("finite", resultView finite),
         ("ordinary_path", toJson (witnessTrace (advance compiled.table) 256 initial)),
         ("finite_path", toJson (witnessTrace (advanceFinite rows) 256 initial)),
-        ("cutoff_parity", toJson ((List.range 40).all fun fuel =>
+        ("cutoff_parity", toJson ((List.range 64).all fun fuel =>
           resultView (runPrefix compiled.table fuel initial) == resultView (runPrefixFinite rows fuel initial))),
-        ("selected_cutoffs", toJson ((List.range 40).filterMap fun fuel => match runPrefix compiled.table fuel initial with
+        ("selected_cutoffs", toJson ((List.range 64).filterMap fun fuel => match runPrefix compiled.table fuel initial with
           | (events, state@(.selectedTupleCall ..)) => some (resultView (events, state)) | _ => none)),
         ("stale_overlay_fallback",toJson (staleOverlay compiled.table 128 initial)),
         ("seeded",toJson (reprStr seeded.completion)), ("seeded_state",seededView seeded),
@@ -154,6 +154,9 @@ def main():
     prefix = b''.join(raw.splitlines(keepends=True)[:10])
     assert hashlib.sha256(prefix).hexdigest() == prefix_hash
     exact = prefix.decode()
+    sequence_hash = 'b4ed22a807ed7d05dc988a507bbc6d56a3f07a4c6f9eb67108728a2c312bf265'
+    sequence = b''.join(raw.splitlines(keepends=True)[:12])
+    assert hashlib.sha256(sequence).hexdigest() == sequence_hash
     ops = [(op.opname, op.argval) for op in dis.get_instructions(compile(exact, fixture.name, 'exec'))
            if op.positions.lineno == 10 and op.opname in ('LOAD_NAME', 'LOAD_CONST', 'CALL')]
     assert ops == [('LOAD_NAME','___assertEqual'),('LOAD_NAME','f2'),('LOAD_CONST',11),('CALL',1),
@@ -185,6 +188,13 @@ def main():
         'try_after_write': ('builtin', stem+'marker=0\n    '+eq+caught),
         'other_publication': ('builtin', simple+'other=lambda a,b=9,c=3:(a,b,c)\n'+eq),
         'overlay_control': ('builtin', 'other=lambda a,b=9,c=3:(a,b,c)\n'+simple+eq),
+        'run_builtin': ('builtin', sequence.decode()),
+        'run_preamble': ('preamble', sequence.decode()),
+        'run_empty': ('empty', sequence.decode()),
+        'run_second_mismatch': ('builtin', simple+eq+neq+eq),
+        'run_second_arity': ('builtin', simple+eq+eq.replace('f2(11)','f2()')+eq),
+        'run_gap': ('builtin', simple+eq+'marker=0\n'+eq),
+        'run_new_try': ('builtin', simple+eq+'try:\n    '+eq+caught),
     }
     stock, items = {}, []
     for i, (label, (profile, source)) in enumerate(cases.items()):
@@ -225,6 +235,10 @@ def main():
         if label.startswith('exact_') and profile != 'empty':
             assert trace_log[-3:] == ['entry', ['return', (11,2,3)], 'helper']
             assert operands[-1][0] is not operands[-1][1]
+        if label in ('run_builtin', 'run_preamble'):
+            returns = [a for a, _ in operands[-3:]]
+            assert len({id(value) for value in returns}) == 3
+            assert all(actual is not expected for actual, expected in operands[-3:])
         stock[label] = dict(outcome=None if error is None else type(error).__name__,
             args=None if error is None else error.args, saved=None if saved is None else saved.args,
             cleanup=env.get('cleanup'), f2='f2' in env, trace=trace_log, operands=operands)
@@ -242,8 +256,11 @@ def main():
         assert [{**step, 'step':'finite' if step['step']=='ordinary' else step['step']} for step in row['ordinary_path']] == row['finite_path']
         armed = [step for step in row['ordinary_path'] if step['step'] == 'published']
         selected = any(step['step'] == 'ordinary' for step in row['ordinary_path'])
-        assert all(step['live'] and step['heap']['cells'] == [37] for step in armed)
         assert not ordinary['caught'] and not ordinary['wrong'] and ordinary['f2'] == peer['f2']
+        if label.startswith('run_'):
+            sequence_control(label, row, peer, armed)
+            continue
+        assert all(step['live'] and step['heap']['cells'] == [37] for step in armed)
         assert row['stale_overlay_fallback'] == (label == 'overlay_control'), (label, row)
         assert row['seeded_overlaid_substitution_rejected'] == (label == 'overlay_control'), (label, row)
         assert all(not item['caught'] for item in row['receipts'])
@@ -307,8 +324,51 @@ def main():
                 assert paused['state']['heap']['cells'] == ([37] if fuel == 0 else [37,[11,2,3]])
         if label == 'direct_equal':
             assert '.ModuleFailure.unsupported' in row['frame'] and [e['name'] for e in row['frame_receipts']] == ['f2']
-    args.output.write_text(json.dumps(dict(fixture=full_hash, prefix=prefix_hash, line10=ops, stock=stock, model=model),indent=2)+'\n')
+    args.output.write_text(json.dumps(dict(fixture=full_hash, prefix=prefix_hash, prefix12=sequence_hash, line10=ops, stock=stock, model=model),indent=2)+'\n')
     print(f'{len(cases)} live module selected-tuple CPython, Ordinary/Finite/Seeded, fuel, handler and fallback controls passed')
+
+
+def sequence_control(label, row, peer, armed):
+    reached = row['ordinary']
+    receipts = row['receipts']
+    names = [item['name'] for item in receipts]
+    for key in ('saved', 'propagated', 'heap', 'f2', 'cleanup', 'wrong', 'caught'):
+        if label not in ('run_gap', 'run_new_try') or key != 'heap':
+            assert row['seeded_state'][key] == reached[key], (label, key, row)
+    assert reached['heap']['writes'] == [] and all(step['live'] for step in armed)
+    assert all(not item['caught'] for item in receipts)
+    if label in ('run_builtin', 'run_preamble'):
+        results = [[11,2,3], [11,22,3], [11,22,33]]
+        assert [a[0] for a in peer['operands'][-3:]] == results
+        assert reached['entries'] == [0,0,1,1,1] and len(armed) == 3
+        assert [step['heap']['cells'] for step in armed] == [[37]+results[:i] for i in range(3)]
+        assert reached['heap']['cells'] == [37]+results and reached['completion'].endswith('.Completion.normal')
+        assert row['seeded'] == 'Except.ok ()'
+        assert names == ['f1','___assertEqual']*2 + ['f2','___assertEqual']*3
+        assert [item['actual'] for item in receipts[4::2]] == [dict(address=i,items=v) for i,v in enumerate(results,1)]
+        assert all(item['result'].endswith('.Value.none)') for item in receipts[5::2])
+        suspended = row['selected_cutoffs']
+        for i in range(3):
+            assert any(step['entries'] == [0,0]+[1]*i and step['heap']['cells'] == [37]+results[:i]
+                       for step in suspended)
+        assert suspended[-1]['entries'] == reached['entries'] and suspended[-1]['heap'] == reached['heap']
+    elif label == 'run_empty':
+        assert peer['outcome'] == 'NameError' and 'nameError "___assertEqual"' in reached['completion'] and 'nameError "___assertEqual"' in row['seeded']
+        assert not reached['entries'] and not armed and not receipts and not reached['f2']
+    elif label == 'run_second_mismatch':
+        assert peer['outcome'] == 'AssertionError' and len(armed) == 2 and reached['entries'] == [0,0]
+        assert reached['heap']['cells'] == [37,[11,2,3],[11,2,3]]
+        assert reached['propagated'] == [[dict(address=2,items=[11,2,3]),[11,9,3]]]
+        assert names == ['f2','___assertEqual']*2 and '.AssertionArgument.tuplePair' in receipts[-1]['result']
+    elif label == 'run_second_arity':
+        assert peer['outcome'] == 'TypeError' and len(armed) == 2 and reached['entries'] == [0]
+        assert reached['heap']['cells'] == [37,[11,2,3]] and names == ['f2','___assertEqual','f2']
+        assert 'positionalArity 1 0' in reached['completion'] and 'positionalArity 1 0' in receipts[-1]['result']
+    else:
+        assert len(armed) == 1 and reached['entries'] == [0,0] and peer['outcome'] is None
+        assert '.Fault.unsupportedEqualityOperands' in reached['completion'] and '.ModuleFailure.unsupported' in row['seeded']
+        assert reached['heap']['cells'] == [37,[11,2,3],[11,2,3]]
+        assert row['seeded_state']['heap']['cells'] == [37,[11,2,3]] and names == ['f2','___assertEqual','f2']
 
 
 if __name__ == '__main__':
