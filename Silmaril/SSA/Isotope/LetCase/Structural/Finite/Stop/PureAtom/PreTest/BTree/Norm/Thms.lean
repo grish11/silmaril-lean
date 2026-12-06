@@ -10,27 +10,44 @@ import Silmaril.Proofs.SSA.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreTe
 the trees are **computed** from typed terms of the syntactic fragment `Frag`
 by `BTree.norm`, and the comparison is stated about the original terms.
 
-**The fragment** (`Frag`, a predicate on the term alone). Recursively through
-- `let x = v in b` with `v` value syntax (variables, unit, pairs,
-  injections): bound values, in particular **aliases** `let z = a in …`;
-- `let (x, y) = v in c` and `case v of inl x => l | inr y => r` with `v` value
-  syntax: pure unpacking and casing over symbolic values (both branches must be
-  in the fragment);
-- `case test(v) of inl _ => l | inr _ => r` with `v` value syntax: **tests of
-  atoms and their aliases**;
-- `let x = r_p(v) in b` with an effectful primitive and value-syntax operand:
-  **requests**, whose continuation `b` is in the fragment;
+**Recognized computations** (`isComp`, a Boolean test on the syntax): value
+syntax (variables, unit, pairs and injections of values), `test(v)` and
+`r_p(v)` on value syntax `v`, and `let x = M in N`, `let (x, y) = M in N` and
+`case M of inl x => N | inr y => N'` built from recognized computations. They
+return values built from the slots, the test answers and the reply atoms; an
+opaque test-free term is **never** a recognized computation.
 
-every other subterm is test-free (`TFree`), and becomes a leaf. Every test-free
-term is in the fragment (`frag_of_tfree`).
+**The fragment** (`Frag`, a predicate on the term alone). Recursively through
+`let x = M in b`, `let (x, y) = M in c` and `case M of inl x => l | inr y => r`
+whose bound term or scrutinee `M` is a recognized computation (both branches of
+a `case` must be in the fragment); every other subterm is test-free (`TFree`)
+and becomes a leaf. In particular:
+- **aliases** `let z = a in …` and pure unpacking and casing over values;
+- **tests of atoms and their aliases** `case test(v) of …`, and bound tests
+  `let c = test(v) in …`;
+- **requests** `let x = r_p(v) in …`, and requests as scrutinees
+  `case r_p(v) of …`, `let (x, y) = r_p(v) in …`;
+- **computations bound by `let`**, such as
+  `let z = (case test(a) of inl _ => a | inr _ => s(a)) in … test(z) …`.
+Every test-free term is in the fragment (`frag_of_tfree`).
+
+**Covered outputs** of `normK` (the continuation-passing sequencing of a
+recognized computation): a value continues at the identity renaming with its
+symbolic value; `test(v)` is a test node on the atom slot of `v` continuing with
+`inl ()` and `inr ()`; `r_p(v)` is a request node continuing at each reply shape
+with the shape's value over its fresh atom slots; `let`, `let₂` and `case`
+continue through the bound computation or scrutinee, then the body.
 
 **Results.**
 - `BTree.norm_equiv`: for **every** derivation and assignment of symbolic
   values, the substituted term is derivably equal (`AbortEquiv` at
-  `TEff.pure`) to the term of its normal form. The proof is syntactic: let,
-  pair and case beta over the substituted values, unit replay of a test's
-  payload, and at a request, shape extensionality against the openings of the
-  built body (`open_built`). It does not use runs, so the iffs below are not
+  `TEff.pure`) to the term of its normal form. The proof is syntactic: let
+  associativity and the commuting conversions (`bindLet`, `bindLetPair`,
+  `bindPair`, `bindLetCase`, `bindCase`) sequence a computation into its
+  continuation, so each computation runs exactly once and in order; at a
+  request or test (a request with reply `unit + unit`), shape extensionality
+  against the openings of the built body (`open_built`); and let, pair and case
+  beta at returned values. It does not use runs, so the iffs below are not
   circular;
 - `BTree.norm_tleaves`: on the fragment, the normal form has test-free leaves;
 - **`frag_iff`** / **`frag_iff_valid`**: at an atomic context, refinement of two
@@ -46,15 +63,13 @@ term is in the fragment (`frag_of_tfree`).
 
 **Not covered** (such terms are outside `Frag` unless the subterm is
 test-free, in which case it is a leaf):
-- tests whose argument is not value syntax: a test of a pure generator result,
-  of a projection computed by `let₂` on a non-value, or of a let-bound
-  computation;
-- tests below a `let` whose bound term is neither value syntax nor a request on
-  value syntax, e.g. a test in the body of `let y = g(a) in …` for a pure
-  generator `g`, or a test inside the bound term of a `let`;
-- `case`/`let₂` on non-value scrutinees containing tests, request operands
-  that are not value syntax (e.g. pure generator applications), and tests
-  inside arguments;
+- tests or tested results that come from a pure generator call `g(v)`, or from
+  any computation that is not recognized (an opaque test-free term is not read
+  as a value);
+- `abort`, free names, and pairs or injections whose components are not
+  values, inside a bound computation or scrutinee;
+- request or test operands that are not value syntax (e.g. generator
+  applications), and tests inside arguments;
 - input contexts other than atomic ones and one composite newest slot after an
   atomic prefix (for those, `CPlan` takes witnesses).
 -/
