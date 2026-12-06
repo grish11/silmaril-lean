@@ -251,6 +251,24 @@ private theorem applyIteratorAction_project (heap : HeapTable) (action : Except 
       simp only [applyIteratorAction, preparation, Preparation.ordinary]
       rw [← HeapTable.write_project]
       cases heap.write identity (.liveIteratorData cursor) <;> rfl
+    | allocateRangeGenerator cursor =>
+      let source := Value.rangeState .iterator cursor
+      let data := Value.liveIteratorData (.rangeGenerator ⟨heap.next⟩ none)
+      let acquired := preparation.allocate heap source
+      let ordinary := Preparation.ordinary.allocate heap.project source
+      change EStateM.Result.ok (ε := Failure) (Value.liveIterator ⟨acquired.project.next⟩)
+          (preparation.allocate acquired data).project =
+        EStateM.Result.ok (ε := Failure) (Value.liveIterator ⟨ordinary.next⟩) (Preparation.ordinary.allocate ordinary data)
+      simp only [acquired, ordinary, allocate_project]
+    | yieldRangeGenerator generator iterator next value =>
+      simp only [applyIteratorAction, preparation, Preparation.ordinary]
+      rw [← HeapTable.write_project]
+      cases stored : heap.write iterator (.rangeState .iterator next) with
+      | none => rfl
+      | some reached =>
+        simp only [Option.map_some]
+        rw [← HeapTable.write_project]
+        cases reached.write generator (.liveIteratorData (.rangeGenerator iterator (some value))) <;> rfl
 
 private theorem clearBoundDictionary_project (heap : HeapTable) (object : Core.Module.Dictionary.Object) (arity : Nat) :
     Try.mapReached HeapTable.project (clearBoundDictionary preparation heap object arity) =
@@ -919,6 +937,7 @@ private theorem evalWith_project {layout : Layout} (globals : GlobalLookup) (fra
       simp only [applyDictionaryLoopItem]
       rw [← applyHeapUpdateWith_project]
       cases applyHeapUpdateWith preparation heap update <;> rfl
+  | identityGenerator _ => exact applyIteratorAction_project heap _
   | rangeStop stop =>
     have finiteHeap : preparation.project heap = heap.project := rfl
     have ordinaryHeap : Preparation.ordinary.project heap.project = heap.project := rfl

@@ -29,6 +29,8 @@ inductive Action where
   | reuseLive (identity : CellId)
   | advanceLive (identity : CellId) (cursor : LiveIteratorCursor) (item : Option Core.Module.TupleDispatch.Element)
   | failLive (identity : CellId) (cursor : LiveIteratorCursor) (error : RuntimeError)
+  | allocateRangeGenerator (cursor : RangeCursor)
+  | yieldRangeGenerator (generator iterator : CellId) (next : RangeCursor) (value : Int)
   deriving DecidableEq, Repr
 
 def remaining? (heap : Heap) (identity : CellId) : Option Elements :=
@@ -131,6 +133,12 @@ def acquire (heap : Heap) (value : Value) : Except Failure Action :=
     | some name => .error (.defined (Class.typeError s!"'{name}' object is not iterable"))
     | none => .error .unsupportedPreparedCall
 
+/-- A checked outer acquisition, not a call to the global name `iter`.
+Only a fresh exact stock range iterator can initialize this frame. -/
+def prepareIdentityGenerator (heap : Heap) (source : Value) : Except Failure Action := do
+  let .allocateRange cursor ← acquire heap source | throw .unsupportedPreparedCall
+  return .allocateRangeGenerator cursor
+
 /-- The first failed bounds check detaches the receiver. An unsupported
 heap witness leaves the active cursor untouched. -/
 def advanceList (heap : Heap) (identity : CellId) : Except Failure Action := do
@@ -162,6 +170,22 @@ def advanceText (identity : CellId) (text : Core.Text) : Action :=
       (fun p member => List.all_eq_true.mp valid p (List.mem_cons_of_mem _ member))⟩
     .advanceLive identity (.text suffix) (some (.text first))
 
+/-- The genexpr's outer `GET_ITER` has already acquired the cursor.
+The first resume reuses that exact iterator (the inner `GET_ITER`), then
+pulls one value, binds the private local and yields it. Later resumes skip
+the first-resume prologue and continue after the preceding yield. -/
+def resumeRangeGenerator (heap : Heap) (identity source : CellId) (localAfterYield : Option Int) :
+    Except Failure Action := do
+  let iterator ← match localAfterYield with
+    | none => do
+      let .reuseRange reached ← acquire heap (.rangeRef .iterator source) | throw .unsupportedPreparedCall
+      pure reached
+    | some _ => pure source
+  let some current := rangeCursor? heap .iterator iterator | throw .unsupportedPreparedCall
+  match current.advance with
+  | none => return .advanceLive identity .closedGenerator none
+  | some (value, next) => return .yieldRangeGenerator identity iterator next value
+
 def changedDictionarySize : RuntimeError :=
   .raisedInstance (.message .runtimeError (Core.Text.ofString "dictionary changed size during iteration"))
 
@@ -171,7 +195,8 @@ outside the compact-entry profile. A size error sticks to this cursor. -/
 def advanceLive (heap : Heap) (identity : CellId) : Except Failure Action := do
   match liveCursor? heap identity with
   | none => throw .unsupportedPreparedCall
-  | some .exhausted => throw (.defined (.raisedInstance (.empty .stopIteration)))
+  | some .exhausted | some .closedGenerator => throw (.defined (.raisedInstance (.empty .stopIteration)))
+  | some (.rangeGenerator iterator localAfterYield) => resumeRangeGenerator heap identity iterator localAfterYield
   | some (.text text) => return advanceText identity text
   | some (.invalidDictionarySize _) => throw (.defined changedDictionarySize)
   | some (.dictionary receiver expectedSize index) =>

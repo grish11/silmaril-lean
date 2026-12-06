@@ -1195,6 +1195,13 @@ def invokeArgumentIn (space : Namespace) (context : CallContext) (allowEscaped :
     if allowEscaped && context.acceptsEscapedArgument closure then
       observeDirectCall space (ordinaryCall space context closure [.literal (.int value)])
     else (.ok ⟨.error .unsupported, none⟩, context.heap)
+  | .function closure, [.liveIterator id, .int count] =>
+    if allowEscaped && context.frameBuiltins.isNone && context.acceptsPublishedCall closure 2 then
+      match Core.Closure.Iterator.liveCursor? context.heap id with
+      | some (.rangeGenerator ..) | some .closedGenerator =>
+        observeDirectCall space (ordinaryCall space context closure [.literal (.liveIterator id), .literal (.int count)])
+      | _ => (.ok ⟨.error .unsupported, none⟩, context.heap)
+    else (.ok ⟨.error .unsupported, none⟩, context.heap)
   | .function closure, [.float64 value] => invokePublishedFloat space context closure [.float64 value]
   | .linkedClass definition, _ => invokeOrdinaryValue space context (.linkedClass definition) values
   | .linkedInstance instanceValue, _ => invokeLinkedInstance space context instanceValue values
@@ -1360,6 +1367,28 @@ def observeRangeActual (space : Namespace) (context : CallContext) (name stop fo
   let inputs : List Core.Module.Functions.Operand := [.literal (.rangeRef .value identity), .literal actual]
   let (value, entered, heap) := argumentObservation name (observeDirectCall current (ordinaryCall current next closure inputs))
   return (value, calls ++ entered, heap)
+
+/-- Settle the explicit range call before the implicit iterator acquisition.
+Only the real constructor call contributes a Seeded receipt. -/
+def observeIdentityGeneratorBinding (space : Namespace) (context : CallContext) (name stop : String) :
+    Effect × Heap := Id.run do
+  let read := readIndexedReceiver (applyGlobalWrites space context.heap) context
+  let saved := read "range"
+  let .ok constructor := saved | return (⟨saved.map (fun _ => none), [], none⟩, context.heap)
+  let argument := read stop
+  let .ok endpoint := argument | return (⟨argument.map (fun _ => none), [], none⟩, context.heap)
+  let .builtin .range := constructor | return (⟨.error .unsupported, [], none⟩, context.heap)
+  let (called, heap) := invokeDescriptor context.heap constructor [endpoint] context.frameBuiltins
+  let (range, receipts, heap) := argumentObservation "range" (.ok called, heap)
+  match range with
+  | .error error => return (⟨.error error, receipts, none⟩, heap)
+  | .ok value =>
+    let some source := ordinaryValue? value | return (⟨.error .unsupported, receipts, none⟩, heap)
+    let action := Core.Closure.Iterator.prepareIdentityGenerator heap source
+    match Core.Closure.Executor.applyIteratorAction .ordinary heap action with
+    | .ok value reached => return (⟨.ok (some (name, seededValue value)), receipts, none⟩, reached)
+    | .error (.defined error) reached => return (⟨.error (.ofCall (callbackError space error)), receipts, none⟩, reached)
+    | .error _ reached => return (⟨.error .unsupported, receipts, none⟩, reached)
 
 def observeRangeList (space : Namespace) (heap : Heap)
     (checked : Except Core.Closure.Failure (List Core.Module.TupleDispatch.Element)) :
@@ -3463,6 +3492,7 @@ def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruct
     let outcome := runTryCalls space context plan
     (⟨outcome.completion.map (fun _ => none), outcome.reached.calls, some outcome.reached.globals⟩,
       outcome.reached.heap)
+  | .bindIdentityGenerator name stop => observeIdentityGeneratorBinding space context name stop
   | .bindText name value => (⟨.ok (some (name, .text value)), [], none⟩, context.heap)
   | .bindDictionary name display =>
     let (object, heap) := context.heap.materializeDictionary display

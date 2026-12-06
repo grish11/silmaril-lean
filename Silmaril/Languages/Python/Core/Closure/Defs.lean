@@ -387,6 +387,10 @@ inductive LiveIteratorCursor where
   | text (rest : Core.Text)
   | dictionary (receiver : Core.Module.Dictionary.Object) (expectedSize index : Nat)
   | invalidDictionarySize (receiver : Core.Module.Dictionary.Object)
+  /-- A suspended identity genexpr before its first pull, or just after
+  yielding the retained local. The private `.0` is the reached range iterator. -/
+  | rangeGenerator (iterator : CellId) (localAfterYield : Option Int)
+  | closedGenerator
   | exhausted
   deriving DecidableEq, Repr
 

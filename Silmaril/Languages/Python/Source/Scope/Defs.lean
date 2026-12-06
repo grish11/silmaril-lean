@@ -311,6 +311,7 @@ mutual
     | .slice receiver lower upper stride => do
       let block ← collectExpr block receiver
       collectOptional (← collectOptional (← collectOptional block lower) upper) stride
+    | .identityGenerator _ outer => collectExpr block outer
     | .yield_ value =>
       collectOptional { block with context := { block.context with containsYield := true } } value
     | .lambda parameters body => do

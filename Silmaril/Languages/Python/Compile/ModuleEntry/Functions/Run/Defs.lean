@@ -192,6 +192,7 @@ inductive Instruction (scope : Scope) where
   | assertStarredListNone (callee spread : String)
   | assertPositionalNone (callee : String) (actuals : List Int)
   | bindText (name : String) (value : Core.Text)
+  | bindIdentityGenerator (name stop : String)
   | bindDictionary (name : String) (display : List Core.Module.Dictionary.Entry)
   | bindComputedDictionary (name : String) (items : List Argument)
   | readDictionary (name : String) (test : Core.Module.Dictionary.Get)
@@ -534,6 +535,9 @@ def lowerInstructions {scope : Scope} (tree : Source.ScopeTree) (next : Nat) (ac
     let lowered ← plan.mapM (lowerProtectedStep manifest)
     let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.tryCalls lowered :: instructions, blocks)
+  | .bindIdentityGenerator name stop :: rest => do
+    let (instructions, blocks) ← lowerInstructions tree next rest manifest
+    return (.bindIdentityGenerator name stop :: instructions, blocks)
   | .bindText name _ value :: rest => do
     let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.bindText name value :: instructions, blocks)
@@ -891,6 +895,14 @@ def prepareNativeModuleBody (session : Session) (body : Body ⟨1, 0, 0⟩) : In
   ⟨session.globals, .discard, .running session.heap frame body [], session.lists, session.classBuilder⟩
 
 abbrev prepareLocalImport := prepareNativeModuleBody
+
+/-- Evaluate the outer source and acquire the iterator before publishing a
+fresh generator. No generator element is evaluated by this invocation. -/
+def prepareIdentityGeneratorBinding (session : Session) (name stop : String) : Invocation :=
+  let slot : Slot ⟨1, 0, 0⟩ := .local 0
+  let invocation := prepareNativeModuleBody session
+    (.store slot (.rangeStop stop) (.ret (.identityGenerator slot)))
+  { invocation with destination := .bindGlobal name }
 
 def prepareModuleEvaluation (session : Session) (action : ModuleEvaluation) : Invocation :=
   let frame : Frame ⟨0, 0, 0⟩ := ⟨Fin.elim0, Fin.elim0, Fin.elim0⟩
@@ -1839,6 +1851,7 @@ def advance {scope : Scope} (table : CodeTable) : State scope → List Event × 
         | .error error => .finished outcome.reached error)
     | .tryCalls plan =>
       ([], .trying (.suite session plan.body (.body plan.handlers plan.otherwise plan.cleanup)) rest)
+    | .bindIdentityGenerator name stop => ([], .calling (prepareIdentityGeneratorBinding session name stop) rest)
     | .bindText name value => ([], .ready (session.bindGlobal name (.text value)) rest)
     | .bindDictionary name display => ([], .ready (bindDictionary session name display) rest)
     | .textAssertion plan => ([], .calling (prepareTextAssertion session plan) rest)

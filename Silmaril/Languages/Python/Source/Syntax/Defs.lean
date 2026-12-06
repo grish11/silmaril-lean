@@ -68,6 +68,9 @@ mutual
     | subscript (receiver index : Expr)
     | slice (receiver : Expr) (lower upper stride : Option Expr)
     | yield_ (value : Option Expr)
+    /-- A single synchronous clause `target for target in outer`.
+    The only occurrence of the implicit local is the yielded read. -/
+    | identityGenerator (target : Name) (outer : Expr)
     | lambda (parameters : List Parameter) (body : Expr)
     | unsupported (form : UnsupportedExpr)
     deriving Repr

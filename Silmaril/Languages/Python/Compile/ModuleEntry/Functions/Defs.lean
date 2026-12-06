@@ -2228,6 +2228,7 @@ inductive Action (scope : Scope) where
   | assertStarredListNone (test : StarredListAssertion scope)
   | assertPositionalNone (test : PositionalNoneAssertion scope)
   | bindText (name : Name) (reference : GlobalReference scope name) (value : Core.Text)
+  | bindIdentityGenerator (name stop : Name)
   | bindDictionary (name : Name) (reference : GlobalReference scope name)
       (display : List Core.Module.Dictionary.Entry)
   | bindComputedDictionary (name : Name) (reference : GlobalReference scope name)
@@ -2367,6 +2368,12 @@ inductive Translation (tree : ScopeTree) : Nat → List Source.Stmt → List (Ac
       (checked : ExceptionalTry.CallTranslation tree.scope statement plan)
       (remaining : Translation tree index rest tail) :
       Translation tree index (statement :: rest) (.tryCalls plan :: tail)
+  | bindIdentityGenerator {index statement rest name target outer stop tail}
+      (binding : Binding statement name (.identityGenerator target outer))
+      (rangeCall : CallExpression outer "range" [(.positional, .name stop)])
+      (destination : GlobalReference tree.scope name) (constructor : GlobalReference tree.scope "range")
+      (endpoint : GlobalReference tree.scope stop) (remaining : Translation tree index rest tail) :
+      Translation tree index (statement :: rest) (.bindIdentityGenerator name stop :: tail)
   | bindText {index statement rest name points reference value tail}
       (binding : Binding statement name (.text points)) (checked : Core.Text.ofPoints? points = some value)
       (remaining : Translation tree index rest tail) :
@@ -2848,6 +2855,17 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
     else if let some checked := lowerSequenceUnpack tree.scope receivers statement then
       let tail ← lowerPlan tree index rest receivers
       return ⟨.sequenceUnpack checked.val :: tail.val, .sequenceUnpack checked.property tail.property⟩
+    else if let some ⟨(name, .identityGenerator _ outer), binding⟩ := binding? statement then
+      let some ⟨("range", [(.positional, .name stop)]), rangeCall⟩ := callExpression? outer |
+        throw (.scalar .expressionProfile)
+      let some destination := globalReference? tree.scope name | throw (.unresolvedGlobal name)
+      let some constructor := globalReference? tree.scope "range" | throw (.unresolvedGlobal "range")
+      let some endpoint := globalReference? tree.scope stop | throw (.unresolvedGlobal stop)
+      let tail ← lowerPlan tree index rest { receivers with
+        instances := receivers.instances.filter (· != name)
+        dictionaries := receivers.dictionaries.filter (· != name) }
+      return ⟨.bindIdentityGenerator name stop :: tail.val,
+        .bindIdentityGenerator binding rangeCall destination constructor endpoint tail.property⟩
     else if let some ⟨(name, .text points), binding⟩ := binding? statement then
       let some reference := globalReference? tree.scope name | throw (.unresolvedGlobal name)
       match checked : Core.Text.ofPoints? points with
