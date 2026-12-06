@@ -11,8 +11,12 @@ terms with a common skeleton `S : Skel Γ A` (`S.left`, `S.right`):
 - requests with the same key `k` and symbolic operand `v` (a typed `PreProd`
   symbolic value), and possibly different ordered labels `p` (left) and `q`
   (right); the reply is an atom (`trg k = a`, `Skel.req`), bound as a new
-  slot, or a pair of atoms (`trg k = a × b`, `Skel.req2`), bound by
-  `let (y, z) = r(v) in …` as two new slots;
+  slot, a pair of atoms (`trg k = a × b`, `Skel.req2`), bound by
+  `let (y, z) = r(v) in …` as two new slots, or a sum of atoms
+  (`trg k = a + b`, `Skel.reqS`), normalized to **one** request followed by a
+  case on its reply, `case r(v) of inl y => L | inr z => R`, each branch
+  binding its payload as a new slot (the summands may have different atom
+  sorts);
 - tests `case test(x) of inl _ => L | inr _ => R` of any available atom slot of
   the test sort: an input, **or the reply of any earlier request**. Tests and
   requests interleave in any finite pattern; a test decides which later
@@ -33,17 +37,19 @@ Method (`skel_read`, along a partial assignment `π` of test answers on codes):
   test model (`π` extended by `false`);
 - at a request, the tag gives `p ≤ q`, and reply reflection reads the
   continuation at a **fresh canonical reply code** `input N` (for a pair reply,
-  the pair `(input N, input (N + 1))`), beyond every code used so far, with de
-  Bruijn lifts tracked by the skeleton;
+  the pair `(input N, input (N + 1))`; for a sum reply, each branch at its own
+  fresh tagged payload `inl (input N)` or `inr (input N)`), beyond every code
+  used so far, with de Bruijn lifts tracked by the skeleton;
 - at a leaf, `PreProd`'s readback at the separated environment.
 
 Soundness covers every test model and every reply, including replies whose code
-coincides with an input or an earlier reply, and pair replies whose two
-components coincide; readback only uses fresh replies.
+coincides with an input or an earlier reply, pair replies whose two
+components coincide, and sum payloads that alias earlier codes; readback only
+uses fresh replies.
 
 Not covered: terms without a common skeleton (different request or test orders,
-tests on non-variable arguments), replies other than an atom or a pair of
-atoms (unit, sums, nested products), non-atomic contexts, and
+tests on non-variable arguments), replies other than an atom, a pair of atoms
+or a sum of atoms (unit, nested products or sums), non-atomic contexts, and
 pure equations or orders. No term-level equality of atoms is used.
 -/
 

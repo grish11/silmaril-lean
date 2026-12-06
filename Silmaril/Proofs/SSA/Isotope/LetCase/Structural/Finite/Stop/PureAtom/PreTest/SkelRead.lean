@@ -332,6 +332,69 @@ theorem freshPair_cast {X : Ty α} {a b : α} (ha : X = .product (.base a) (.bas
   rw [cast_cast]
   exact cast_eq _ _
 
+/-! ## Sum replies -/
+
+theorem trun_case_cast (δ : Code Σ' → Bool) {n : Nat} {Γ : BoundCtx (Ty α) n} {e : Tm Empty Σ' n}
+    {X A B C : Ty α} (h : X = .coprod A B) (d : Derivation Σ' Γ₀ Γ e X)
+    {l r : Tm Empty Σ' (n + 1)} (dl : Derivation Σ' Γ₀ (Γ.snoc A) l C)
+    (dr : Derivation Σ' Γ₀ (Γ.snoc B) r C) (ρ : BoundEnv (CVal α Σ') Γ) :
+    trun δ (.case (h ▸ d) dl dr) ρ = (trun δ d ρ >>= fun y =>
+      Sum.elim (fun a => trun δ dl (ρ.snoc a)) (fun b => trun δ dr (ρ.snoc b))
+        (cast (congrArg (CVal α Σ') h) y)) := by
+  subst h
+  unfold trun
+  simp only [LocallyNameless.Derivation.denote]
+  congr 1
+  funext y
+  rcases y with y | y <;> rfl
+
+/-- The run of a request with a sum reply, followed by a case on the reply:
+the request runs once, and the reply's tag selects the branch. -/
+theorem trun_requestS (δ : Code Σ' → Bool) (k : K) (p : P k) {n : Nat} {Γ : BoundCtx (Ty α) n}
+    (v : Free Σ' false Γ (src k)) {a b : α} (ha : trg k = .coprod (.base a) (.base b))
+    {l r : Tm Empty Σ' (n + 1)} {C : Ty α}
+    (dl : Derivation Σ' Γ₀ (Γ.snoc (.base a)) l C) (dr : Derivation Σ' Γ₀ (Γ.snoc (.base b)) r C)
+    (ρ : BoundEnv (CVal α Σ') Γ) :
+    trun δ (.case (opDerivation (f := (TSig.eprim k p : Σ')) ha v.derivation) dl dr) ρ =
+      (Isotope.Semantics.InstructionModel.eval
+        (PreProd.ocodeModel (G := G) (gsrc := gsrc) (gtrg := gtrg) (K := K ⊕ Unit) (P := TP P)
+          (src := tsrc a₀ src) (trg := ttrg trg)) (TSig.eprim k p : Σ') (v.eval ρ) >>= fun y =>
+        Sum.elim (fun a => trun δ dl (ρ.snoc a)) (fun b => trun δ dr (ρ.snoc b))
+          (cast (congrArg (CVal α Σ') ha) y)) := by
+  unfold opDerivation
+  rw [trun_case_cast]
+  change (trun δ v.derivation ρ >>= _) >>= _ = _
+  rw [trun_eq_ocrun δ v.derivation (free_tfree v), PreProdProofs.ocrun_free, pure_bind]
+  rfl
+
+/-- The fresh left reply `inl (input N)`. -/
+abbrev freshInl {X : Ty α} {a b : α} (ha : X = .coprod (.base a) (.base b)) (N : Nat) :
+    CVal α Σ' X :=
+  cast (congrArg (CVal α Σ') ha).symm
+    (Sum.inl (Code.input N : Code Σ') : CVal α Σ' (.coprod (.base a) (.base b)))
+
+/-- The fresh right reply `inr (input N)`. -/
+abbrev freshInr {X : Ty α} {a b : α} (ha : X = .coprod (.base a) (.base b)) (N : Nat) :
+    CVal α Σ' X :=
+  cast (congrArg (CVal α Σ') ha).symm
+    (Sum.inr (Code.input N : Code Σ') : CVal α Σ' (.coprod (.base a) (.base b)))
+
+omit [∀ k, Preorder (P k)] in
+theorem freshInl_cast {X : Ty α} {a b : α} (ha : X = .coprod (.base a) (.base b)) (N : Nat) :
+    cast (congrArg (CVal α Σ') ha) (freshInl ha N) =
+      (Sum.inl (Code.input N : Code Σ') : CVal α Σ' (.coprod (.base a) (.base b))) := by
+  unfold freshInl
+  rw [cast_cast]
+  exact cast_eq _ _
+
+omit [∀ k, Preorder (P k)] in
+theorem freshInr_cast {X : Ty α} {a b : α} (ha : X = .coprod (.base a) (.base b)) (N : Nat) :
+    cast (congrArg (CVal α Σ') ha) (freshInr ha N) =
+      (Sum.inr (Code.input N : Code Σ') : CVal α Σ' (.coprod (.base a) (.base b))) := by
+  unfold freshInr
+  rw [cast_cast]
+  exact cast_eq _ _
+
 /-! ## Separated environments -/
 
 omit [∀ k, Preorder (P k)] in
@@ -450,6 +513,10 @@ theorem size_prune : {n : Nat} → {Γ : BoundCtx (Ty α) n} → {A : Ty α} →
   | _, _, _, .req2 _ _ _ _ _ _ _ N, x, b => by
     have := size_prune N x.succ.succ b
     simp [Skel.pruneSlot, Skel.size]; omega
+  | _, _, _, .reqS _ _ _ _ _ _ _ L R, x, b => by
+    have := size_prune L x.succ b
+    have := size_prune R x.succ b
+    simp [Skel.pruneSlot, Skel.size]; omega
 
 omit [∀ k, Preorder (P k)] in
 theorem avoid_mono : {n : Nat} → {Γ : BoundCtx (Ty α) n} → {A : Ty α} → (S : SK Γ A) →
@@ -471,6 +538,13 @@ theorem avoid_mono : {n : Nat} → {Γ : BoundCtx (Ty α) n} → {A : Ty α} →
         cases j using Fin.cases with
         | zero => exact id
         | succ j => exact hPQ j) h
+  | _, _, _, .reqS _ _ _ _ _ _ _ L R, Pk, Qk, hPQ, h =>
+    have f : ∀ i, (Fin.cases False Qk : Fin (_ + 1) → Prop) i →
+        (Fin.cases False Pk : Fin (_ + 1) → Prop) i := fun i => by
+      cases i using Fin.cases with
+      | zero => exact id
+      | succ j => exact hPQ j
+    ⟨avoid_mono L f h.1, avoid_mono R f h.2⟩
 
 omit [∀ k, Preorder (P k)] in
 theorem avoid_false : {n : Nat} → {Γ : BoundCtx (Ty α) n} → {A : Ty α} → (S : SK Γ A) →
@@ -494,6 +568,13 @@ theorem avoid_false : {n : Nat} → {Γ : BoundCtx (Ty α) n} → {A : Ty α} �
         cases j using Fin.cases with
         | zero => exact id
         | succ j => exact id) (avoid_false N)
+  | _, _, _, .reqS _ _ _ _ _ _ _ L R =>
+    have f : ∀ i, (Fin.cases False (fun _ => False) : Fin (_ + 1) → Prop) i →
+        (fun _ => False) i := fun i => by
+      cases i using Fin.cases with
+      | zero => exact id
+      | succ j => exact id
+    ⟨avoid_mono L f (avoid_false L), avoid_mono R f (avoid_false R)⟩
 
 omit [∀ k, Preorder (P k)] in
 /-- Pruning `x` removes every test of `x`. -/
@@ -529,6 +610,16 @@ theorem avoid_prune : {n : Nat} → {Γ : BoundCtx (Ty α) n} → {A : Ty α} �
           exact fun h' => h'.elim Or.inl
             (fun e => Or.inr (congrArg (fun z => Fin.succ (Fin.succ z)) e)))
       (avoid_prune N x.succ.succ b h)
+  | _, _, _, .reqS _ _ _ _ _ _ _ L R, Pk, x, b, h =>
+    have f : ∀ i, (Fin.cases False (fun i => Pk i ∨ i = x) : Fin (_ + 1) → Prop) i →
+        (fun i => (Fin.cases False Pk : Fin (_ + 1) → Prop) i ∨ i = x.succ) i := fun i => by
+      cases i using Fin.cases with
+      | zero => exact fun h' => absurd h' id
+      | succ j => exact fun h' => h'.elim Or.inl (fun e => Or.inr (congrArg Fin.succ e))
+    show (L.pruneSlot x.succ b).TAvoid (Fin.cases False (fun i => Pk i ∨ i = x)) ∧
+      (R.pruneSlot x.succ b).TAvoid (Fin.cases False (fun i => Pk i ∨ i = x)) from
+    ⟨avoid_mono (L.pruneSlot x.succ b) f (avoid_prune L x.succ b h.1),
+      avoid_mono (R.pruneSlot x.succ b) f (avoid_prune R x.succ b h.2)⟩
 
 /-! ## Readback -/
 
@@ -551,6 +642,7 @@ theorem size_pos : {n : Nat} → {Γ : BoundCtx (Ty α) n} → {A : Ty α} → (
   | _, _, _, .test _ _ _ _ => Nat.le_add_left _ _
   | _, _, _, .req _ _ _ _ _ _ _ => Nat.le_add_left _ _
   | _, _, _, .req2 _ _ _ _ _ _ _ _ => Nat.le_add_left _ _
+  | _, _, _, .reqS _ _ _ _ _ _ _ _ _ => Nat.le_add_left _ _
 
 /-- **Readback of a common skeleton** along a partial assignment of test
 answers on the codes of a separated environment. -/
@@ -707,6 +799,67 @@ theorem skel_read : (fuel : Nat) → {n : Nat} → {Γ : BoundCtx (Ty α) n} →
       (Refinement.let₂ (.primitive (Or.inl ⟨k, p, q, v.term, hpq, rfl, rfl⟩) hp hq)
         (Refinement.refl (Nx.termDer false).toHasType))
 
+  | fuel + 1, _, Γ, A, .reqS k p q v a c ha L R, hs, hΓ, ρ, sep, tsep, N, bnd, tbnd, π, hπ,
+      avoid, h => by
+    have eL : ∀ δ, trun δ ((Skel.reqS k p q v a c ha L R : SK Γ A).termDer true) ρ = _ :=
+      fun δ => trun_requestS δ k p v ha (L.termDer true) (R.termDer true) ρ
+    have eR : ∀ δ, trun δ ((Skel.reqS k p q v a c ha L R : SK Γ A).termDer false) ρ = _ :=
+      fun δ => trun_requestS δ k q v ha (L.termDer false) (R.termDer false) ρ
+    have hpq : p ≤ q := by
+      have hm := h _ (cons_extend π) (by
+        rw [eL]
+        exact Tagged.mem_bind.mpr (.inl ⟨_, rfl, PreProdProofs.mem_oeval.mpr ⟨p, le_rfl,
+          MixedProofs.mem_pending.mpr (.inl ⟨rfl, rfl⟩)⟩⟩))
+      rw [eR] at hm
+      exact (tag_same hm).1
+    have hsz : L.size + R.size + 1 ≤ fuel + 1 := hs
+    have branch : ∀ {d : α} (B : SK (Γ.snoc (.base d)) A), B.size ≤ fuel →
+        B.TAvoid (Fin.cases False (Known ρ π)) →
+        (∀ δ, Cons π δ → Tagged.outcomes (trun δ (B.termDer true)
+            (ρ.snoc (freshReply (rfl : Ty.base d = .base d) N))) ⊆
+          Tagged.outcomes (trun δ (B.termDer false)
+            (ρ.snoc (freshReply (rfl : Ty.base d = .base d) N)))) →
+        Refinement TEff.pure Γ₀ Qd (Γ.snoc (.base d)) (B.term true) (B.term false) A := by
+      intro d B hB hav hrun
+      obtain ⟨sep1, bnd1⟩ := fresh_separated sep bnd (rfl : Ty.base d = .base d)
+      exact skel_read fuel B hB (atomic_snoc' hΓ rfl)
+        (ρ.snoc (freshReply (rfl : Ty.base d = .base d) N)) sep1 (tsep_snoc tsep tbnd rfl) (N + 1)
+        bnd1 (tbnd_snoc tbnd rfl) π
+        (fun c' b e => by
+          obtain ⟨m, hm, em⟩ := hπ c' b e
+          exact ⟨m, Nat.lt_succ_of_lt hm, em⟩)
+        (avoid_mono B (fun j hk => by
+          obtain ⟨hj, hs'⟩ := hk
+          cases j using Fin.cases with
+          | zero =>
+            have e0 : codeOf (ρ.snoc (freshReply (rfl : Ty.base d = .base d) N)) 0 hj =
+                Code.input N :=
+              freshReply_cast (G := G) (gsrc := gsrc) (gtrg := gtrg) (K := K) (P := P) (src := src) (trg := trg) (a₀ := a₀) rfl hj N
+            rw [e0] at hs'
+            obtain ⟨b, hb⟩ := Option.isSome_iff_exists.mp hs'
+            obtain ⟨m, hm, em⟩ := hπ _ b hb
+            exact absurd (Code.input.inj em) (by omega)
+          | succ j => exact ⟨hj, hs'⟩) hav)
+        hrun
+    have ihL := branch L (by omega) avoid.1 (fun δ hc => by
+      have := bind_cancelG k p q (v.eval ρ) _ _ (by rw [← eL, ← eR]; exact h δ hc)
+        (freshInl ha N)
+      rw [freshInl_cast] at this
+      exact this)
+    have ihR := branch R (by omega) avoid.2 (fun δ hc => by
+      have := bind_cancelG k p q (v.eval ρ) _ _ (by rw [← eL, ← eR]; exact h δ hc)
+        (freshInr ha N)
+      rw [freshInr_cast] at this
+      exact this)
+    have hv : HasType Σ' Γ₀ Γ v.term (src k) := v.derivation.toHasType
+    have hp : HasType Σ' Γ₀ Γ (.op (TSig.eprim k p : Σ') v.term) (.coprod (.base a) (.base c)) :=
+      ha ▸ .op (f := (TSig.eprim k p : Σ')) hv
+    have hq : HasType Σ' Γ₀ Γ (.op (TSig.eprim k q : Σ') v.term) (.coprod (.base a) (.base c)) :=
+      ha ▸ .op (f := (TSig.eprim k q : Σ')) hv
+    exact (Refinement.case (Refinement.refl hp) ihL ihR).trans
+      (Refinement.case (.primitive (Or.inl ⟨k, p, q, v.term, hpq, rfl, rfl⟩) hp hq)
+        (Refinement.refl (L.termDer false).toHasType) (Refinement.refl (R.termDer false).toHasType))
+
 /-- Equal leaves and ordered labels give refinement by congruence. -/
 theorem skel_mono : {n : Nat} → {Γ : BoundCtx (Ty α) n} → {A : Ty α} → (S : SK Γ A) → S.Mono →
     Refinement TEff.pure Γ₀ Qd Γ (S.term true) (S.term false) A
@@ -743,6 +896,17 @@ theorem skel_mono : {n : Nat} → {Γ : BoundCtx (Ty α) n} → {A : Ty α} → 
     exact (Refinement.let₂ (Refinement.refl hp) (skel_mono N hN)).trans
       (Refinement.let₂ (.primitive (Or.inl ⟨k, p, q, v.term, hpq, rfl, rfl⟩) hp hq)
         (Refinement.refl (N.termDer false).toHasType))
+
+  | _, Γ, _, .reqS k p q v a c ha L R, h => by
+    have hpq : p ≤ q := h.1
+    have hv : HasType Σ' Γ₀ Γ v.term (src k) := v.derivation.toHasType
+    have hp : HasType Σ' Γ₀ Γ (.op (TSig.eprim k p : Σ') v.term) (.coprod (.base a) (.base c)) :=
+      ha ▸ .op (f := (TSig.eprim k p : Σ')) hv
+    have hq : HasType Σ' Γ₀ Γ (.op (TSig.eprim k q : Σ') v.term) (.coprod (.base a) (.base c)) :=
+      ha ▸ .op (f := (TSig.eprim k q : Σ')) hv
+    exact (Refinement.case (Refinement.refl hp) (skel_mono L h.2.1) (skel_mono R h.2.2)).trans
+      (Refinement.case (.primitive (Or.inl ⟨k, p, q, v.term, hpq, rfl, rfl⟩) hp hq)
+        (Refinement.refl (L.termDer false).toHasType) (Refinement.refl (R.termDer false).toHasType))
 
 /-- **Readback of a common skeleton** at the canonical input codes. -/
 theorem skel_refine {n : Nat} {Γ : BoundCtx (Ty α) n} {A : Ty α} (hΓ : Atomic Γ) (S : SK Γ A)
