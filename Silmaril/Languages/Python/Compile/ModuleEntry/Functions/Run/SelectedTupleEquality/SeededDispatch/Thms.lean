@@ -54,12 +54,14 @@ theorem observeAdjacentTuple_carries {scope : Source.Scope} (space : Namespace) 
 theorem runAdjacentTuple_fallback {scope : Source.Scope} (space : Namespace) (context : CallContext)
     (publication : AdjacentPublication) (destination : Core.Module.Functions.Destination) (name : String)
     (arguments : List Argument) (tail : List (Instruction scope)) (lists : Core.Module.ListHeap)
-    (refused : observeAdjacentTuple? (scope := scope) space context publication (.nestedCall destination name arguments) = none) :
+    (refused : observeAdjacentTuple? (scope := scope) space context publication (.nestedCall destination name arguments) = none)
+    (captured : observeCapturedPositionalTuple? (scope := scope) space context publication
+      (.nestedCall destination name arguments) = none) :
     runInstructionsIn space context (.nestedCall destination name arguments :: tail) lists (some publication) =
       runInstructionsIn space context (.nestedCall destination name arguments :: tail) lists := by
   have absent : observeAdjacentTupleResult? (scope := scope) space context publication (.nestedCall destination name arguments) = none := by
     simpa [observeAdjacentTuple?] using refused
-  simp [runInstructionsIn, absent, observeCapturedKeyword?, observeAdjacentCallbackResult?,
+  simp [runInstructionsIn, absent, captured, observeCapturedKeyword?, observeAdjacentCallbackResult?,
     SelectedCallback.Site.check?, bind, Option.bind]
 
 /-- A captured miss never consults the ambient Seeded builtin table. -/
@@ -88,6 +90,15 @@ theorem observeCapturedKeyword_positional {scope : Source.Scope} (space : Namesp
 is replayed before reporting the stop, just as on a selected invocation. -/
 theorem capturedKeywordRefusal_noReceipt (space : Namespace) (context : CallContext)
     (stop : SelectedTupleEquality.Stop) : (capturedKeywordRefusal space context stop).1.calls = [] := rfl
+
+/-- No tuple operand is prepared if the captured outer read fails. -/
+theorem observeCapturedTupleResult_lookupError {space : Namespace} {context : CallContext}
+    {publication : AdjacentPublication} {site : Site} {entries : List Core.Module.Dictionary.NamespaceEntry}
+    {stop : SelectedTupleEquality.Stop}
+    (h : capturedKeywordLookup space context.heap entries site.outer = .error stop) :
+    observeCapturedTupleResult space context publication site entries =
+      ⟨capturedKeywordRefusal space context stop, none⟩ := by
+  simp [observeCapturedTupleResult, select, h, bind, Except.bind]
 
 /-- An intervening scalar step cannot carry adjacency into its tail. -/
 theorem runScalar_dropsAdjacency {scope : Source.Scope} (space : Namespace) (context : CallContext)

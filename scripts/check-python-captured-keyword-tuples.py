@@ -139,12 +139,9 @@ def check(report):
         done, cells, calls = row['completion'], row['heap']['cells'], row['receipts']
         assert row['capture_unchanged'] and cells[0] == 37 and not row['heap']['writes'], tag
         assert row['globals']['marker'] == cp['globals']['marker'], tag
-        if tag == 'no_positional_widening':
-            # Original positional fallback records its failed dispatch, not a
-            # successful callee or a helper observation under capture.
-            assert done.endswith('.unsupported)') and len(cells) == 2, tag
-            assert len(calls) == 1 and calls[0][0] == 'f' and calls[0][1].endswith('.unsupported)'), tag
-        elif tag in refused:
+        # The historical no_positional_widening fixture now exercises the
+        # checked positional sibling route and must match CPython below.
+        if tag in refused:
             assert done.endswith('.unsupported)') and len(cells) == 2 and not calls, tag
             assert row['globals']['tail'] is None, tag
         elif tag == 'cutoff':

@@ -1047,13 +1047,13 @@ theorem observeModuleNestedCallIn_capturedLookupError {space : Namespace} {conte
     (lookup : capturedNativeRead (applyGlobalWrites space context.heap) context.heap object name = .error error) :
     observeModuleNestedCallIn space context .discard name arguments =
       (⟨.error error, [], none⟩, context.heap) := by
-  simp [observeModuleNestedCallIn, captured, Option.filter, numeric, checked,
+  simp [observeModuleNestedCallIn, captured, Option.filter, numeric, capturedNestedRoute?, checked,
     observeCapturedNestedEquality, lookup]
 
 theorem observeModuleNestedCallIn_missing {space : Namespace} {context : CallContext}
     {destination : Core.Module.Functions.Destination} {name : String} {arguments : List Argument}
     (ambient : context.frameBuiltins.filter (fun _ => arguments.any Argument.isReciprocal) = none)
-    (outside : context.frameBuiltins.filter (fun _ => capturedNestedEquality? destination name arguments) = none)
+    (outside : context.frameBuiltins.filter (fun _ => capturedNestedRoute? space context destination name arguments) = none)
     (missing : space.lookupGlobal name = none) : observeModuleNestedCallIn space context destination name arguments =
       (⟨.error (.raised (.runtime (.nameError name))), [], none⟩, context.heap) := by
   simp [observeModuleNestedCallIn, ambient, outside, missing]
@@ -1061,7 +1061,7 @@ theorem observeModuleNestedCallIn_missing {space : Namespace} {context : CallCon
 theorem observeModuleNestedCallIn_other {space : Namespace} {context : CallContext}
     {outer inner : String} {callee : Value} {arguments : List Core.Module.Functions.Operand} {expected : Int}
     (found : space.lookupGlobal outer = some callee)
-    (notCaptured : context.frameBuiltins.filter (fun _ => capturedNestedEquality? .discard outer
+    (notCaptured : context.frameBuiltins.filter (fun _ => capturedNestedRoute? space context .discard outer
       [.call inner arguments, .scalar (.literal (.int expected))]) = none)
     (outside : ¬ (callee = .helper .assertEqual ∧ context.frameBuiltins = none ∧ savedHelperInputs arguments = true)) :
     observeModuleNestedCallIn space context .discard outer [.call inner arguments, .scalar (.literal (.int expected))] =
