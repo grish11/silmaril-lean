@@ -11,10 +11,356 @@ open Silmaril.Languages.Python.Core.Module.SeededCall (Failure Namespace Value)
 open Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run
   (Argument Instruction expandStarredList prepareExpandedStarredCall prepareStarredListAssertion
     prepareStarredCall isStarredListNone prepareProtectedStarredDiscard protectedStarredNonList
-    protectedStarredNonListWith embed)
+    protectedStarredNonListWith positionalIntOperands embed)
 open Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded
 open Silmaril.Languages.Python
 open Silmaril.Languages.Python.Core.Closure (Function)
+
+private theorem seededIntActuals (space : Namespace) (actuals : List Int) :
+    Core.Module.SeededCall.Operand.evalList space #v[] ((positionalIntOperands actuals).map lowerCallOperand) =
+      .ok (actuals.map Value.int) := by
+  induction actuals with
+  | nil => rfl
+  | cons value rest ih =>
+    simp [positionalIntOperands] at ih
+    simp [positionalIntOperands, lowerCallOperand, Core.Module.SeededCall.Operand.evalList,
+      Core.Module.SeededCall.Operand.eval, Except.bind, Except.map, ih]
+
+theorem resolvePositionalNoneInputs (space : Namespace) (name : String) (actuals : List Int) :
+    Core.Module.SeededCall.resolveCall space #v[] (.global name)
+      ((positionalIntOperands actuals).map lowerCallOperand) =
+      match space.lookupGlobal name with
+      | none => .error (.raised (.runtime (.nameError name)))
+      | some callee => .ok (callee, actuals.map Value.int) := by
+  cases lookup : space.lookupGlobal name <;>
+    simp [Core.Module.SeededCall.resolveCall, Core.Module.SeededCall.Operand.eval, lookup,
+      seededIntActuals, Except.bind, Except.map]
+
+private theorem lookupFilteredOther (bindings : Core.Module.SeededCall.Bindings) {query name : String}
+    (other : query ≠ name) :
+    Core.Module.SeededCall.lookupBinding (bindings.filter (fun entry => entry.1 != name)) query =
+      Core.Module.SeededCall.lookupBinding bindings query := by
+  induction bindings with
+  | nil => rfl
+  | cons head rest ih =>
+    obtain ⟨key, value⟩ := head
+    by_cases same : key = name
+    · subst key
+      simpa [Core.Module.SeededCall.lookupBinding, other] using ih
+    · simp only [Core.Module.SeededCall.lookupBinding] at ih ⊢
+      simp [same]
+      by_cases found : query = key <;> simp [found, ih]
+
+private theorem lookupBindOther (space : Namespace) {query name : String} (value : Value) (other : query ≠ name) :
+    (space.bindGlobal name value).lookupGlobal query = space.lookupGlobal query := by
+  unfold Namespace.lookupGlobal Namespace.bindGlobal
+  rw [show Core.Module.SeededCall.lookupBinding ((name, value) ::
+      space.moduleGlobals.filter (fun entry => entry.1 != name)) query =
+        Core.Module.SeededCall.lookupBinding space.moduleGlobals query by
+    simpa [Core.Module.SeededCall.lookupBinding, other] using lookupFilteredOther space.moduleGlobals other]
+
+private theorem lookupWrites (writes : List (String × Core.Closure.Value)) (space : Namespace) (name : String) :
+    let replay := writes.foldr (fun (key, value) reached => reached.bindGlobal key (seededValue value)) space
+    replay.builtins = space.builtins ∧
+    replay.lookupGlobal name = ((writes.findSome? fun (key, value) => if name = key then some value else none).map
+      seededValue).orElse (fun _ => space.lookupGlobal name) := by
+  induction writes with
+  | nil => exact ⟨rfl, rfl⟩
+  | cons head rest ih =>
+    obtain ⟨key, value⟩ := head
+    obtain ⟨builtins, lookup⟩ := ih
+    constructor
+    · exact builtins
+    · by_cases same : name = key
+      · subst key
+        simp [Namespace.lookup_bindGlobal_same]
+      · simpa [lookupBindOther _ _ same, same] using lookup
+
+/-- Replaying the live write overlay preserves the selected function, not
+only the lookup success bit. No arbitrary value round-trip is assumed. -/
+theorem collectorLookup_project (space : Namespace) (heap : Core.Closure.Heap)
+    (name : String) (closure : Function)
+    (selected : (applyGlobalWrites space heap).lookupGlobal name = some (.function closure)) :
+    heap.lookupGlobal (callbackSession space heap).globals name = some (.function closure) := by
+  have ⟨builtins, lookup⟩ := lookupWrites heap.globalWrites space name
+  have rendered : (applyGlobalWrites space heap).lookupGlobal name =
+      ((heap.globalWrites.findSome? fun (key, value) => if name = key then some value else none).map
+        seededValue).orElse (fun _ => space.lookupGlobal name) := by
+    unfold applyGlobalWrites
+    rw [← builtins]
+    exact lookup
+  rw [rendered] at selected
+  unfold Core.Closure.Heap.lookupGlobal
+  cases seen : heap.globalWrites.findSome? (fun (key, value) => if name = key then some value else none) with
+  | none =>
+    simp [seen] at selected
+    simp [callbackSession, selected, ordinaryValue?]
+  | some value =>
+    simp [seen] at selected ⊢
+    cases value <;> simp [seededValue] at selected ⊢
+    exact selected
+
+private theorem intFactoryOperands (actuals : List Int) (bound : actuals.length ≤ 3) :
+    factoryOperands (actuals.map Value.int) = some (positionalIntOperands actuals) := by
+  unfold factoryOperands
+  simp only [List.length_map, bound, ite_true]
+  clear bound
+  induction actuals with
+  | nil => rfl
+  | cons value rest ih => simp [factoryOperand, positionalIntOperands, List.mapM_cons, ih]
+
+theorem prepareDirectCollector_ints (space : Namespace) (context : CallContext) (closure : Function)
+    {definition : Core.Closure.Dispatch.Definition Core.Closure.Executor.Body closure.code.layout}
+    (actuals : List Int) (bound : actuals.length ≤ 3) (published : closure ∈ context.published)
+    (notSaved : closure ∉ context.savedPublished) (frameBuiltins : context.frameBuiltins.isNone = true)
+    (owned : closure.code.layout.owned = 0) (captures : closure.code.layout.captures = 0)
+    (tuple : closure.closureTuple.isNone = true)
+    (resolved : Core.Closure.Dispatch.resolve context.table closure.code = .ok definition)
+    (profile : linkedCollectorProfile definition = true) :
+    prepareDirectCollector? space context closure (actuals.map Value.int) =
+      some ((callbackSession space context.heap).prepareCall .discard (.literal (.function closure))
+        (positionalIntOperands actuals)) := by
+  simp [prepareDirectCollector?, published, notSaved, frameBuiltins, owned, captures, tuple, resolved, profile,
+    intFactoryOperands actuals bound, Option.bind, pure]
+
+private theorem collectIntScalars (actuals : List Int) :
+    (actuals.map Core.Closure.Value.int).mapM Core.Closure.Value.scalar? = some (actuals.map Core.Module.Value.int) := by
+  induction actuals with
+  | nil => rfl
+  | cons value rest ih => simp [Core.Closure.Value.scalar?, List.mapM_cons, ih]
+
+/-- The existing ordinary binder writes the actual packed tuple, with no
+parallel materialization in the Seeded adapter. -/
+theorem directCollector_bindInts (closure : Function)
+    (definition : Core.Closure.Dispatch.Definition Core.Closure.Executor.Body closure.code.layout)
+    (heap : Core.Closure.Heap) (actuals : List Int) (bound : actuals.length ≤ 3)
+    (slot : Fin closure.code.layout.locals) (slots : definition.parameters.slots = [.local slot])
+    (collector : definition.collectPositionals = true) (captures : closure.code.layout.captures = 0) :
+    let packed := Core.Closure.Dispatch.packPositionals heap (.flat (actuals.map Core.Module.TupleDispatch.Element.int))
+    (Core.Closure.Dispatch.bindDefinition closure definition (actuals.map Core.Closure.Value.int) heap).map
+      (fun entered => (entered.1, entered.2.locals slot)) =
+      .ok ((closure.freshFrame packed.2).1, some packed.1) := by
+  have noCaptures : closure.captures.toList = [] :=
+    List.length_eq_zero_iff.mp (by simp [captures])
+  have arity : actuals.length ≤ 16 := by omega
+  have scalars : actuals.mapM (fun value => (Core.Closure.Value.int value).scalar?) =
+      some (actuals.map Core.Module.Value.int) := by simpa [Function.comp_def] using collectIntScalars actuals
+  simp [Core.Closure.Dispatch.bindDefinition, Core.Closure.Dispatch.prepareInputs, Core.Closure.Call.firstDangling,
+    noCaptures, collector, slots, arity, Core.Closure.Dispatch.Positionals.check?, scalars,
+    List.map_map, Function.comp_def, Core.Closure.Call.bindPositional, Core.Closure.Call.writeArguments,
+    Core.Closure.ParameterSlot.slot, Core.Closure.Frame.write, Except.bind, Except.map]
+  exact ⟨rfl, rfl⟩
+
+section CollectorTrace
+
+open Core.Closure.Executor
+
+private theorem nativeIntArguments {layout : Core.Closure.Layout} (session : Core.Module.Functions.Session)
+    (frame : Core.Closure.Frame layout) (actuals : List Int) :
+    evalArgumentsIn session.globals session.heap frame
+      ((positionalIntOperands actuals).map Core.Module.Functions.Operand.lower) =
+        .ok (actuals.map Core.Closure.Value.int) session.heap := by
+  induction actuals with
+  | nil => rfl
+  | cons value rest ih =>
+    simp only [evalArgumentsIn] at ih ⊢
+    simp [positionalIntOperands] at ih
+    simp [positionalIntOperands, Core.Module.Functions.Operand.lower, prepareArguments, Operand.evalWith,
+      pure, EStateM.pure, ih]
+
+/-- A successful checked binder produces the only entry event and installs
+its actual reached frame and heap. -/
+private theorem directCollector_enter (space : Namespace) (context : CallContext) (closure : Function)
+    (actuals : List Int) (definition : Core.Closure.Dispatch.Definition Body closure.code.layout)
+    (environment : Core.Closure.Call.Environment closure.code.layout)
+    (resolved : Core.Closure.Dispatch.resolve context.table closure.code = .ok definition)
+    (bound : Core.Closure.Dispatch.bindDefinition closure definition (actuals.map Core.Closure.Value.int)
+      context.heap = .ok environment) :
+    let frame : Core.Closure.Frame ⟨1, 0, 0⟩ := ⟨fun _ => none, Fin.elim0, Fin.elim0⟩
+    let slot : Core.Closure.Slot ⟨1, 0, 0⟩ := .local 0
+    let caller : Core.Closure.Call.Saved Continuation := ⟨_, frame, some (.store slot, .ret (.read slot))⟩
+    let invocation := (callbackSession space context.heap).prepareCall .discard (.literal (.function closure))
+      (positionalIntOperands actuals)
+    let reached := invocation.runPrefix context.table 1
+    (reached.1, reached.2.state) = ([.enter (.function closure)], .running environment.1 environment.2 definition.body [caller]) := by
+  dsimp only
+  simp only [Core.Module.Functions.Session.prepareCall, Core.Module.Functions.Invocation.runPrefix,
+    runPrefixWith, advanceWith, Core.Module.Functions.Operand.lower, invoke]
+  rw [show evalCallIn (callbackSession space context.heap).globals (callbackSession space context.heap).heap
+      (⟨fun _ => none, Fin.elim0, Fin.elim0⟩ : Core.Closure.Frame ⟨1, 0, 0⟩) (.literal (.function closure))
+      ((positionalIntOperands actuals).map Core.Module.Functions.Operand.lower) =
+        .ok (.function closure, actuals.map Core.Closure.Value.int) context.heap by
+    have evaluated := nativeIntArguments (callbackSession space context.heap)
+      (⟨fun _ => none, Fin.elim0, Fin.elim0⟩ : Core.Closure.Frame ⟨1, 0, 0⟩) actuals
+    simp only [evalArgumentsIn, callbackSession] at evaluated
+    simp [evalCallIn, evalCallWith, prepareCall, Operand.evalWith, pure, EStateM.pure, callbackSession, evaluated]]
+  simp [Core.Closure.Value.nativeCallable?, Core.Closure.Dispatch.dispatch, resolved, bound, enter]
+
+private def storeReturnSafe (caller : Core.Closure.Call.Saved Continuation) : Bool :=
+  match caller.continuation with
+  | some (.store _, next) => collectorBody next
+  | _ => false
+
+private def collectorRestSafe : State → Prop
+  | .running _ _ body stack => collectorBody body = true ∧ stack.all storeReturnSafe = true
+  | .delivering _ stack _ => stack.all storeReturnSafe = true
+  | .receiving _ caller stack _ => storeReturnSafe caller = true ∧ stack.all storeReturnSafe = true
+  | .finished .. | .faulted .. => True
+
+private def notEntry : Event → Bool
+  | .enter _ => false
+  | _ => true
+
+private def safeStep (transition : Transition) : Prop :=
+  transition.1.toList.all notEntry = true ∧ collectorRestSafe transition.2
+
+private theorem collectorFail_safe (heap : Core.Closure.Heap) (stack : Stack)
+    (stackOK : stack.all storeReturnSafe = true) (failure : Core.Closure.Failure) :
+    safeStep (fail heap stack failure) := by
+  cases failure <;> simp [safeStep, fail, fault, collectorRestSafe, notEntry, stackOK]
+
+private theorem collectorResumeStore_safe {layout : Core.Closure.Layout} (heap : Core.Closure.Heap)
+    (frame : Core.Closure.Frame layout) (destination : Core.Closure.Slot layout)
+    (value : Core.Closure.Value) (next : Body layout) (stack : Stack)
+    (nextOK : collectorBody next = true) (stackOK : stack.all storeReturnSafe = true) :
+    safeStep (resumeStore heap frame destination value next stack) := by
+  unfold resumeStore
+  split
+  · simp [safeStep, collectorRestSafe, nextOK, stackOK]
+  · exact collectorFail_safe heap stack stackOK _
+
+private theorem collectorRunStep_safe {layout : Core.Closure.Layout} (table : CodeTable)
+    (globals : GlobalLookup) (builder : Core.Closure.Class.Builder)
+    (heap : Core.Closure.Heap) (frame : Core.Closure.Frame layout) (body : Body layout) (stack : Stack)
+    (bodyOK : collectorBody body = true) (stackOK : stack.all storeReturnSafe = true) :
+    ∀ step, advanceWith table globals builder (.running heap frame body stack) = some step → safeStep step := by
+  intro step advance
+  cases body <;> try simp [collectorBody] at bodyOK
+  case ret value =>
+    simp only [advanceWith, Option.some.injEq] at advance
+    subst step
+    split
+    · simp [safeStep, collectorRestSafe, stackOK]
+    · exact collectorFail_safe _ stack stackOK _
+  case store destination value next =>
+    cases destination <;> simp [collectorBody] at bodyOK
+    simp only [advanceWith, Option.some.injEq] at advance
+    subst step
+    split
+    · exact collectorResumeStore_safe _ _ _ _ next stack bodyOK.2 stackOK
+    · exact collectorFail_safe _ stack stackOK _
+  case storeGlobal name value next =>
+    simp only [advanceWith, Option.some.injEq] at advance
+    subst step
+    split
+    · simp [safeStep, collectorRestSafe, bodyOK.2, stackOK]
+    · exact collectorFail_safe _ stack stackOK _
+  case assert value next =>
+    simp only [advanceWith, Option.some.injEq] at advance
+    subst step
+    split
+    · split <;> simp [safeStep, collectorRestSafe, bodyOK.2, stackOK]
+    · exact collectorFail_safe _ stack stackOK _
+  case tryExcept plan next =>
+    simp only [advanceWith, Option.some.injEq] at advance
+    subst step
+    unfold afterTry
+    split
+    · simp [safeStep, collectorRestSafe, bodyOK.1, stackOK]
+    · exact collectorFail_safe _ stack stackOK _
+
+private theorem collectorStep_safe (table : CodeTable) (globals : GlobalLookup) (builder : Core.Closure.Class.Builder)
+    {state : State} (safe : collectorRestSafe state) {step : Transition}
+    (advance : advanceWith table globals builder state = some step) : safeStep step := by
+  cases state with
+  | running heap frame body stack => exact collectorRunStep_safe table globals builder heap frame body stack safe.1 safe.2 step advance
+  | delivering heap stack result =>
+    cases stack with
+    | nil =>
+      simp only [advanceWith, Core.Closure.Call.finish, Option.some.injEq] at advance
+      subst step
+      simp [safeStep, collectorRestSafe, notEntry]
+    | cons caller rest =>
+      simp only [advanceWith, Core.Closure.Call.finish, Option.some.injEq] at advance
+      subst step
+      simpa [safeStep, collectorRestSafe, notEntry] using safe
+  | receiving heap caller stack result =>
+    obtain ⟨callerOK, stackOK⟩ := safe
+    cases h : caller.continuation with
+    | none => simp [storeReturnSafe, h] at callerOK
+    | some pair =>
+      rcases pair with ⟨destination, next⟩
+      cases destination <;> simp [storeReturnSafe, h] at callerOK
+      cases result with
+      | ok value =>
+        simp [advanceWith, receive, h] at advance
+        subst step
+        exact collectorResumeStore_safe heap _ _ value next stack callerOK stackOK
+      | error error =>
+        simp only [advanceWith, receive, h, Option.some.injEq] at advance
+        subst step
+        simpa [safeStep, collectorRestSafe] using stackOK
+  | finished | faulted => simp [advanceWith] at advance
+
+private theorem collectorSafePrefix (table : CodeTable) (globals : GlobalLookup) (builder : Core.Closure.Class.Builder)
+    (fuel : Nat) (state : State) (safe : collectorRestSafe state) :
+    (runPrefixWith table globals builder fuel state).1.all notEntry = true := by
+  induction fuel generalizing state with
+  | zero => rfl
+  | succ fuel ih =>
+    rw [runPrefixWith]
+    cases h : advanceWith table globals builder state with
+    | none => rfl
+    | some step =>
+      obtain ⟨label, reached⟩ := step
+      obtain ⟨clean, next⟩ := collectorStep_safe table globals builder safe h
+      simp only [List.all_append, Bool.and_eq_true]
+      exact ⟨clean, ih reached next⟩
+
+/-- A reached admitted collector frame can only return to the synthetic
+result store; no additional entry event can occur in that remainder. -/
+private theorem collectorRest_noEntry {layout : Core.Closure.Layout} (table : CodeTable) (globals : GlobalLookup)
+    (builder : Core.Closure.Class.Builder) (fuel : Nat) (heap : Core.Closure.Heap)
+    (frame : Core.Closure.Frame layout) (body : Body layout) (allowed : collectorBody body = true) :
+    let callerFrame : Core.Closure.Frame ⟨1, 0, 0⟩ := ⟨fun _ => none, Fin.elim0, Fin.elim0⟩
+    let slot : Core.Closure.Slot ⟨1, 0, 0⟩ := .local 0
+    let caller : Core.Closure.Call.Saved Continuation := ⟨_, callerFrame, some (.store slot, .ret (.read slot))⟩
+    (runPrefixWith table globals builder fuel (.running heap frame body [caller])).1.all
+      (fun | .enter _ => false | _ => true) = true :=
+  collectorSafePrefix table globals builder fuel _ ⟨allowed, rfl⟩
+
+private theorem runPrefix_fromOne (table : CodeTable) (globals : GlobalLookup) (builder : Core.Closure.Class.Builder)
+    (state : State) (fuel : Nat) :
+    let one := runPrefixWith table globals builder 1 state
+    (runPrefixWith table globals builder (fuel + 1) state).1 =
+      one.1 ++ (runPrefixWith table globals builder fuel one.2).1 := by
+  cases h : advanceWith table globals builder state with
+  | none => cases fuel <;> simp [runPrefixWith, h]
+  | some step => rcases step with ⟨label, reached⟩; simp [runPrefixWith, h]
+
+/-- At positive fuel a checked binder enters once, and the admitted body and
+its return continuation cannot add any other entry event. -/
+theorem directCollectorTrace_once (space : Namespace) (context : CallContext) (closure : Function)
+    (actuals : List Int) (definition : Core.Closure.Dispatch.Definition Body closure.code.layout)
+    (environment : Core.Closure.Call.Environment closure.code.layout) (fuel : Nat)
+    (resolved : Core.Closure.Dispatch.resolve context.table closure.code = .ok definition)
+    (bound : Core.Closure.Dispatch.bindDefinition closure definition (actuals.map Core.Closure.Value.int)
+      context.heap = .ok environment) (allowed : collectorBody definition.body = true) :
+    let invocation := (callbackSession space context.heap).prepareCall .discard (.literal (.function closure))
+      (positionalIntOperands actuals)
+    ∃ tail, (invocation.runPrefix context.table (fuel + 1)).1 = .enter (.function closure) :: tail ∧
+      tail.all (fun | .enter _ => false | _ => true) = true := by
+  let invocation := (callbackSession space context.heap).prepareCall .discard (.literal (.function closure))
+    (positionalIntOperands actuals)
+  change ∃ tail, (runPrefixWith context.table invocation.globals invocation.classBuilder (fuel + 1) invocation.state).1 =
+    .enter (.function closure) :: tail ∧ tail.all (fun | .enter _ => false | _ => true) = true
+  have one := directCollector_enter space context closure actuals definition environment resolved bound
+  change runPrefixWith context.table invocation.globals invocation.classBuilder 1 invocation.state = _ at one
+  rw [runPrefix_fromOne, one]
+  exact ⟨_, rfl, collectorRest_noEntry context.table invocation.globals invocation.classBuilder fuel
+    environment.1 environment.2 definition.body allowed⟩
+
+end CollectorTrace
 
 theorem prepareSeededStarredList_project (space : Namespace) (context : CallContext)
     {callee spread : String} {closure : Function} {object : Core.Closure.FlatList}

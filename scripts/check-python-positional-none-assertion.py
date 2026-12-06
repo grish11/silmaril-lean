@@ -46,6 +46,54 @@ private def verifyNoneCall (source : Source.Module) (stock : Bool) (status : Com
       (reached.globals "tail").isSome == (hasTail && status == .normal) &&
       (seeded.residual.lookupGlobal "tail").isSome == (hasTail && seededStatus.isOk)
 
+private def collectorPreflight (source : Source.Module) : Bool := Id.run do
+  let .ok compiled := compile source | return false
+  let [.publish name top, .assertPositionalNone _ actuals] := compiled.instructions | return false
+  let context : Seeded.CallContext := { table := compiled.table, heap := .empty, fuel := 128 }
+  let stock : Namespace := ⟨[], [("len", .builtin .len)]⟩
+  let published := Seeded.runInstructionsIn stock context [Instruction.publish (scope := compiled.checked.tree.scope) name top]
+  let context := context.recordPublication top
+  let fn := top.closure
+  let values := actuals.map Value.int
+  let prepare := Seeded.prepareDirectCollector? published.residual
+  let accepted := (prepare context fn values).isSome
+  let escaped := prepare { context with published := [], escaped := [fn] } fn values
+  let saved := prepare { context with savedPublished := [fn] } fn values
+  let tuple := { fn with closureTuple := some ⟨0⟩ }
+  let missing := { fn with code := { fn.code with key := fn.code.key + 4 } }
+  let wrongLayout : Core.Closure.Function := ⟨⟨fn.code.key, ⟨0, 0, 0⟩⟩, #v[], none⟩
+  let captured : Core.Closure.Function := ⟨⟨fn.code.key, ⟨1, 0, 1⟩⟩, #v[⟨0⟩], none⟩
+  let captureTable : Core.Closure.Executor.CodeTable := fun _ =>
+    some ⟨⟨1, 0, 1⟩, { parameters := ⟨[.local 0], by decide⟩, body := .ret (.literal .none), collectPositionals := true }⟩
+  let fixedTable : Core.Closure.Executor.CodeTable := fun _ =>
+    some ⟨⟨1, 0, 0⟩, { parameters := ⟨[.local 0], by decide⟩, body := .ret (.literal .none) }⟩
+  let noSlotTable : Core.Closure.Executor.CodeTable := fun _ =>
+    some ⟨⟨1, 0, 0⟩, { parameters := ⟨[], by decide⟩, body := .ret (.literal .none), collectPositionals := true }⟩
+  let overlay := (context.heap.writeGlobal "alias" (.function fn)).writeGlobal "marker" (.int 8)
+  let test : Instruction compiled.checked.tree.scope := .assertPositionalNone "alias" actuals
+  let cutoff := Seeded.runInstructionsIn published.residual { context with heap := overlay, fuel := 1 } [test]
+  let entered := Seeded.runInstructionsIn published.residual { context with heap := overlay } [test]
+  let masked := Seeded.runInstructionsIn (published.residual.bindGlobal "len" (.builtin .callable)) context
+    [Instruction.assertPositionalNone (scope := compiled.checked.tree.scope) name actuals]
+  return accepted && escaped.isNone && saved.isNone &&
+    (prepare { context with published := [tuple] } tuple values).isNone &&
+    (prepare { context with published := [missing] } missing values).isNone &&
+    (prepare { context with published := [wrongLayout] } wrongLayout values).isNone &&
+    (prepare { context with published := [captured], table := captureTable } captured values).isNone &&
+    (prepare { context with frameBuiltins := some ⟨0⟩ } fn values).isNone &&
+    (prepare { context with table := fixedTable } fn values).isNone &&
+    (prepare { context with table := noSlotTable } fn values).isNone &&
+    (prepare context fn [.int 1, .int 2, .int 3, .int 4]).isNone &&
+    (prepare context fn [.int 5, .bool false]).isNone &&
+    cutoff.completion == .error .directCallFuelExhausted && cutoff.calls.isEmpty &&
+    cutoff.residual.lookupGlobal "alias" == some (.function fn) &&
+    cutoff.residual.lookupGlobal "marker" == some (.int 8) &&
+    heapView cutoff.heap == [some (.returnedTuple [.int 5, .int 6])] && cutoff.heap.globalWrites.isEmpty &&
+    entered.completion == .ok () && entered.calls.map (fun call => (call.callee, call.observation.result)) ==
+      [("alias", .ok .none)] && heapView entered.heap == heapView cutoff.heap &&
+    masked.completion == .error .unsupported && heapView masked.heap == heapView entered.heap &&
+    masked.calls.map (fun call => (call.callee, call.observation.result)) == [(name, .error .unsupported)]
+
 private def positionalNoneOutside (source : Source.Module) (message : Bool) : Bool :=
   match compile source with
   | .error (.source (.scalar .expressionProfile)) => !message
@@ -110,29 +158,43 @@ def main():
                             model_marker=model_marker, seeded_marker=seeded_marker)
 
     packed = '[some (.returnedTuple [.int 5, .int 6])]'
-    add('real_len_only', raw.decode(), normal, stock=True, cells=packed, actuals={'x': (5, 6)})
-    add('real_empty', raw.decode(), name_len, '(.raised (.nameError "len"))', cells=packed, actuals={'x': (5, 6)})
+    def collect(label, src, cpython, status='.normal', *, returned=None, error=None, fault=None,
+                cells=packed, marker=5, actuals=(5, 6), stock=False, callee='b'):
+        if error:
+            seeded, calls = f'(.error (.raised {error}))', f'[("{callee}", .error (.raised {error}))]'
+        elif fault:
+            seeded, calls = f'(.error (.directCallFault {fault}))', '[]'
+        elif returned:
+            seeded, calls = assertion_status, f'[("{callee}", .ok {returned})]'
+        else:
+            seeded, calls = '(.ok ())', f'[("{callee}", .ok .none)]'
+        add(label, src, cpython, status, seeded, calls, stock, cells, cells, marker=marker,
+            actuals={'x': actuals}, model_marker=marker, seeded_marker=marker)
+
+    collect('real_len_only', raw.decode(), normal, stock=True, marker=None)
+    collect('real_empty', raw.decode(), name_len, '(.raised (.nameError "len"))',
+            error='(.runtime (.nameError "len"))', marker=None)
     write = 'global marker\nmarker = x[0]\n'
-    add('collector_effect_and_implicit_none', fixture(write.rstrip()), normal, cells=packed,
-        marker=5, actuals={'x': (5, 6)}, model_marker=5, seeded_marker=7)
-    add('collector_actual_false', fixture(write + 'return result', middle='result = False\n'), assertion, '.assertionError', cells=packed,
-        marker=5, actuals={'x': (5, 6)}, model_marker=5, seeded_marker=7)
-    add('collector_actual_zero', fixture(write + 'return 0'), assertion, '.assertionError', cells=packed,
-        marker=5, actuals={'x': (5, 6)}, model_marker=5, seeded_marker=7)
-    add('collector_returns_tuple', fixture(write + 'return x'), assertion, '.assertionError', cells=packed,
-        marker=5, actuals={'x': (5, 6)}, model_marker=5, seeded_marker=7)
-    add('collector_missing_name_before_identity', fixture(write + 'return missing'),
-        ('NameError', ("name 'missing' is not defined",)), '(.raised (.nameError "missing"))', cells=packed,
-        marker=5, actuals={'x': (5, 6)}, model_marker=5, seeded_marker=7)
-    add('collector_index_error_before_identity', fixture(write + 'return x[2]'),
-        ('IndexError', ('tuple index out of range',)), '(.raised (indexError "tuple index out of range"))',
-        cells=packed, marker=5, actuals={'x': (5, 6)}, model_marker=5, seeded_marker=7)
-    add('canonical_empty_collector', fixture('pass', 'assert b() is None'), normal,
-        marker=7, actuals={'x': ()}, model_marker=7, seeded_marker=7)
-    add('signed_single_actual', fixture('pass', 'assert b(-9) is None'), normal,
-        marker=7, actuals={'x': (-9,)}, cells='[some (.returnedTuple [.int (-9)])]')
-    add('three_in_order', fixture('pass', 'assert b(9, -8, 7) is None'), normal,
-        marker=7, actuals={'x': (9, -8, 7)}, cells='[some (.returnedTuple [.int 9, .int (-8), .int 7])]')
+    collect('collector_effect_and_implicit_none', fixture(write.rstrip()), normal)
+    collect('collector_actual_false', fixture(write + 'return result', middle='result = False\n'),
+            assertion, '.assertionError', returned='(.bool false)')
+    collect('collector_actual_zero', fixture(write + 'return 0'), assertion, '.assertionError', returned='(.int 0)')
+    collect('collector_returns_witnessed_tuple', fixture(write + 'return x'), assertion, '.assertionError',
+            returned='(.tupleObject ⟨some 0, [.int 5, .int 6]⟩)')
+    collect('collector_missing_name_before_identity', fixture(write + 'return missing'),
+            ('NameError', ("name 'missing' is not defined",)), '(.raised (.nameError "missing"))',
+            error='(.runtime (.nameError "missing"))')
+    collect('collector_index_error_before_identity', fixture(write + 'return x[2]'),
+            ('IndexError', ('tuple index out of range',)), '(.raised (indexError "tuple index out of range"))',
+            error='(.runtime (indexError "tuple index out of range"))')
+    collect('collector_operand_fault_before_identity', fixture(write + 'return x[key]', middle='key = False\n'),
+            assertion, '(.executorFault .unsupportedPreparedCall)', fault='.unsupportedPreparedCall')
+    collect('canonical_empty_collector', fixture('pass', 'assert b() is None'), normal,
+            marker=7, actuals=(), cells='[]')
+    collect('signed_single_actual', fixture('pass', 'assert b(-9) is None'), normal,
+            marker=7, actuals=(-9,), cells='[some (.returnedTuple [.int (-9)])]')
+    collect('three_in_order', fixture('pass', 'assert b(9, -8, 7) is None'), normal,
+            marker=7, actuals=(9, -8, 7), cells='[some (.returnedTuple [.int 9, .int (-8), .int 7])]')
     add('already_authorized_nullary', fixture('global marker\nmarker = 8', 'assert b() is None', ''),
         normal, seeded='(.ok ())', calls='[("b", .ok .none)]', marker=8, actuals={}, model_marker=8, seeded_marker=8)
     add('nullary_receipt_is_actual_false',
@@ -158,8 +220,15 @@ def main():
         '[("b", .error (.raised (.runtime (.nameError "b"))))]', entries=0)
     add('live_shadow', fixture('pass', middle='b = 0\n'), type_error, '(.raised .notCallable)',
         '(.error (.raised (.runtime .notCallable)))', '[("b", .error (.raised (.runtime .notCallable)))]', entries=0, marker=7)
-    add('live_alias', fixture('pass', 'assert alias(5, 6) is None', middle='alias = b\nb = 0\n'),
-        normal, cells=packed, calls='[("alias", .error .unsupported)]', marker=7, actuals={'x': (5, 6)})
+    collect('live_alias', fixture('pass', 'assert alias(5, 6) is None', middle='alias = b\nb = 0\n'),
+            normal, marker=7, callee='alias')
+    add('nested_call_outside_seeded', fixture('peer()', middle='def peer():\n    pass\n'), normal,
+        cells=packed, marker=7, actuals={'x': (5, 6)}, entries=2)
+    prefix = b''.join(raw.splitlines(keepends=True)[:2]).decode()
+    collect('collector_lazy_false_skips_missing_len', prefix + '\nassert b(4, 6) is None\n',
+            ('AssertionError', (10,)), '(.raised (.raisedInstance (.assertionScalar (.int 10))))',
+            error='(.runtime (.raisedInstance (.assertionScalar (.int 10))))',
+            cells='[some (.returnedTuple [.int 4, .int 6])]', marker=None, actuals=(4, 6))
     for label, text in {
         'four_outside': 'assert b(1, 2, 3, 4) is None',
         'bool_outside': 'assert b(True) is None',
@@ -190,7 +259,10 @@ def main():
             f'verifyNoneCall pythonSource {str(case["stock"]).lower()} {case["status"]} {case["seeded"]} '
             f'{case["cells"]} {case["seedcells"]} {case["entries"]} {str(has_tail).lower()} {binding(case["model_marker"])} '
             f'{binding(case["seeded_marker"])} {case["calls"]}')
-        fixtures.append((case['source'], f'-- {label}\n#guard {check}'))
+        guards = f'-- {label}\n#guard {check}'
+        if label == 'real_len_only':
+            guards += '\n#guard collectorPreflight pythonSource'
+        fixtures.append((case['source'], guards))
         rows[label] = dict(cpython=observations, model_guard=check)
     finite = 'Silmaril.Languages.Python.Core.Closure.Finite.Executor.Defs'
     imports = (*STOCK['IMPORTS'], f'import {finite}', f'meta import {finite}')

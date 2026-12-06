@@ -434,12 +434,22 @@ Only a successful return reaches the singleton test. A non-`None` return
 produces an empty `AssertionError`; call errors, faults and reached writes
 are preserved. No other identity operands or call shapes are added.
 
-The whole unchanged `testfunctions2.py` now compiles. Ordinary execution
-with only stock `len` finishes normally, and with an empty namespace it
-raises `NameError` for `len` after packing `(5, 6)`. Seeded execution uses
-its existing flat-call authorization, not Ordinary collector entry: it
-publishes `b` but still reports the unsupported `b` observation, without
-entering or allocating a tuple, even with stock `len`. See
+For this assertion only, Seeded can also enter a positively marked,
+same-run published sole positional collector with no captures, owned
+cells, closure tuple, or saved defaults. The linked body is limited to
+straight-line checked reads, tuple indexing and stock tuple length,
+integer addition, writes and assertions, including a handler-free lazy
+integer message. The Ordinary binder packs the actual vector. The
+assertion tests the actual returned value independently of its call
+observation. Settled calls retain the returned value or Python exception;
+faults and live prefixes keep the reached heap without a settled receipt.
+This does not authorize discarded calls, arbitrary linked bodies, other
+argument profiles, or invocation with an explicit frame-builtins object.
+
+The whole unchanged `testfunctions2.py` compiles and finishes in both
+runners with only explicitly supplied stock `len`. With an empty
+namespace, both enter once, pack `(5, 6)`, and raise the genuine `NameError`
+for `len`; Seeded records that failed call. See
 `scripts/check-python-positional-none-assertion.py` for differential,
 refusal and reached-state controls.
 

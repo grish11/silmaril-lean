@@ -1892,22 +1892,69 @@ def positionalNoneCollector (table : CodeTable) : Value → Bool
     | .error _ => false
   | _ => false
 
-/-- Use the existing Seeded flat-call profile, without granting a new entry
-or the discard-only saved-default adapter. Keep its actual result and receipt
-separate from the enclosing assertion's completion. -/
-def observePositionalNoneIn (space : Namespace) (context : CallContext) (name : String)
-    (actuals : List Int) : Effect × Heap :=
-  let arguments := (positionalIntOperands actuals).map lowerCallOperand
-  let observed := match Core.Module.SeededCall.resolveCall space #v[] (.global name) arguments with
-    | .ok (callee, values) =>
-      if positionalNoneCollector context.table callee then (.ok ⟨.error .unsupported, none⟩, context.heap)
-      else invokeFlatCall space context .discard callee values
-    | .error error => (.ok ⟨.error error, none⟩, context.heap)
+def collectorOperand {layout : Core.Closure.Layout} : Core.Closure.Executor.Operand layout → Bool
+  | .literal (.int _) | .literal (.bool _) | .literal .none | .read _ | .readGlobal _ | .eqInt ..
+  | .tupleLen .. => true
+  | .tupleIndex left right | .stockEquality _ left right | .binaryInt .add left right =>
+    collectorOperand left && collectorOperand right
+  | _ => false
+
+/-- Only straight-line checked operands, writes and assertions. The single
+handler-free plan is the lowering of a lazy integer assertion message. -/
+def collectorBody {layout : Core.Closure.Layout} : Core.Closure.Executor.Body layout → Bool
+  | .ret value => collectorOperand value
+  | .store (.local _) value next | .storeGlobal _ value next | .assert value next =>
+    collectorOperand value && collectorBody next
+  | .tryExcept plan next => collectorBody next &&
+    (match plan with
+    | ⟨[.assertIntegerMessage tests message], [], []⟩ => tests.all collectorOperand && collectorOperand message
+    | _ => false)
+  | _ => false
+
+def linkedCollectorProfile {layout : Core.Closure.Layout}
+    (definition : Core.Closure.Dispatch.Definition Core.Closure.Executor.Body layout) : Bool :=
+  definition.collectPositionals && definition.savedPositionals.isNone && !definition.exactNullary &&
+    (match definition.parameters.slots with | [.local _] => true | _ => false) && collectorBody definition.body
+
+/-- Positive same-run publication, resolved collector mark and a capture-free
+layout are required. The accepted actuals are sent unchanged to the ordinary
+collector binder, which alone packs the witnessed tuple. -/
+def prepareDirectCollector? (space : Namespace) (context : CallContext) (closure : Function)
+    (values : List Value) : Option Core.Module.Functions.Invocation := do
+  unless closure ∈ context.published ∧ closure ∉ context.savedPublished do none
+  unless context.frameBuiltins.isNone && closure.code.layout.owned == 0 && closure.code.layout.captures == 0 &&
+      closure.closureTuple.isNone do none
+  let .ok definition := Core.Closure.Dispatch.resolve context.table closure.code | none
+  unless linkedCollectorProfile definition do none
+  let actuals ← factoryOperands values
+  return (callbackSession space context.heap).prepareCall .discard (.literal (.function closure)) actuals
+
+def settlePositionalNoneObservation (name : String)
+    (observed : Except ModuleFailure CallObservation × Heap) : Effect × Heap :=
   let (result, calls, heap) := argumentObservation name observed
   let checked := result.bind fun
     | .none => .ok none
     | _ => .error (.raised (.assertionError .empty))
   (⟨checked, calls, none⟩, heap)
+
+/-- Resolve the live name before evaluating the actuals. Only this checked
+assertion site may use the collector entry. Identity consumes the ordinary
+return, while the existing observer independently issues its receipt. -/
+def observePositionalNoneIn (space : Namespace) (context : CallContext) (name : String)
+    (actuals : List Int) : Effect × Heap :=
+  let arguments := (positionalIntOperands actuals).map lowerCallOperand
+  match Core.Module.SeededCall.resolveCall (applyGlobalWrites space context.heap) #v[] (.global name) arguments with
+  | .ok (callee, values) =>
+    if positionalNoneCollector context.table callee then
+      match callee with
+      | .function closure =>
+        match prepareDirectCollector? space context closure values with
+        | some invocation =>
+          settleStarredListIn (reachedArgument name space (invocation.runPrefix context.table context.fuel).2.state)
+        | none => settlePositionalNoneObservation name (.ok ⟨.error .unsupported, none⟩, context.heap)
+      | _ => settlePositionalNoneObservation name (.ok ⟨.error .unsupported, none⟩, context.heap)
+    else settlePositionalNoneObservation name (invokeFlatCall space context .discard callee values)
+  | .error error => settlePositionalNoneObservation name (.ok ⟨.error error, none⟩, context.heap)
 
 structure TryReached where
   globals : Bindings
