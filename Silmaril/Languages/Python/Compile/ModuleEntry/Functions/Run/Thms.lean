@@ -12,6 +12,37 @@ import Silmaril.Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.Prefix
 public section
 namespace Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run
 
+/-- A checked saved-default action publishes the usual lexical code reference
+and keeps the exact saved suffix in that row, with no collector/nullary mark. -/
+theorem lower_savedPositionals_head {scope : Source.Scope} (tree child : Source.ScopeTree)
+    (name : String) (reference : GlobalReference scope name) (next : Nat)
+    (parameters : Core.Closure.Parameters (Compile.Closure.frameLayout child.scope))
+    (saved : Core.Closure.Call.PositionalDefaults parameters)
+    (code : Compile.Closure.Body.Code (Compile.Closure.frameLayout child.scope))
+    (rest : List (Action scope)) (manifest : Option LocalModules.Manifest)
+    (captures : (Compile.Closure.frameLayout child.scope).captures = 0)
+    (instructions : List (Instruction scope)) (blocks : List Compile.Closure.Link.Block)
+    (tail : lowerInstructions tree (next + 1 + (Compile.Closure.Link.linkBody (next + 1) tree code).children.length)
+      rest manifest = .ok (instructions, blocks)) :
+    let nested := Compile.Closure.Link.linkBody (next + 1) tree code
+    let root : Compile.Closure.Link.Block := ⟨child.scope.context.path, ⟨_, {
+      parameters, body := nested.code, savedPositionals := some saved }⟩⟩
+    lowerInstructions tree next (.define name reference child parameters code none false (some saved) :: rest) manifest =
+      .ok (.publish name ⟨⟨next, Compile.Closure.frameLayout child.scope⟩, captures⟩ :: instructions,
+        ((root.withFreeVars tree).withCellVars tree).withCodeNames tree :: (nested.children ++ blocks)) := by
+  simp [lowerInstructions, captures, initializeKeywordDefault, tail, pure]
+  rfl
+
+/-- The existing publication step installs the descriptor without entering it,
+allocating a frame, or changing the reached heap. -/
+theorem advance_publication {scope : Source.Scope} (session : Core.Module.Functions.Session)
+    (table : Core.Closure.Executor.CodeTable) (name : String) (function : Core.Module.Functions.TopFunction)
+    (rest : List (Instruction scope)) {definition}
+    (resolved : Core.Closure.Dispatch.Resolves table function.ref definition) :
+    advance table (.ready session (.publish name function :: rest)) =
+      ([], .ready (session.bindGlobal name function.value) rest) := by
+  rw [advance, session.publish_iff.mpr ⟨⟨definition, resolved⟩, rfl⟩]
+
 /-- On failure the module gets exactly the hook's reached session, without
 any write from the class statement to the destination. -/
 theorem settleClassStatement_error {scope : Source.Scope} (session : Core.Module.Functions.Session)
