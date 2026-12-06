@@ -215,9 +215,16 @@ def lowerDescWith (lanes : List LowerLane) (rec : TypedInstr → LowerM (List TI
   | .sequence is => return (← is.mapM (rec)).flatten
   -- A statement-level `#[if]` left open: upstream's text `If_annotation`, printed as
   -- `(@if …)` in Wax WAT and refused by plain WAT and the binary resolver.
+  -- With owner scopes, each side is lowered with its owner run's `remap`
+  -- (`TypeInfo.sideRemap`): a synthesized type there is the one that run sees.
   | .ifAnnotation c th el => do
-    let t := (← th.desc.mapM rec).flatten
-    let e ← el.mapM fun b => do return (← b.desc.mapM rec).flatten
+    let ty ← read
+    let under (side : Bool) (k : LowerM (List TInstr)) : LowerM (List TInstr) :=
+      match ty.info.sideRemap i.info.loc side with
+      | some r => withReader (fun t => { t with info := { t.info with remap := r } }) k
+      | none => k
+    let t ← under true do return (← th.desc.mapM rec).flatten
+    let e ← el.mapM fun b => under false do return (← b.desc.mapM rec).flatten
     return [.ifAnnotation (Lower.cond c) t e]
   | _ => do
     for l in lanes do

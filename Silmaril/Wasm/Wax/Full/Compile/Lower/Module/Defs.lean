@@ -978,6 +978,9 @@ partial def lowerFields (C : FieldCtx) (fields : List (Located (ModuleField Loc)
         -- in decreasing order: a nested branch's owner is never earlier than its enclosing
         -- branch's, and this scope's run is the earliest to reach the body.
         let items := body.flatMap Conditions.instrItems
+        -- With owner replay, each run's synthesized-type remap, for the statement sides it
+        -- owns (`TypeInfo.sideRemap`).
+        let mut runRemaps : List (Nat × (String → String)) := []
         let (typed, store) ← match C.opts.owners with
           | some os =>
             if items.isEmpty then liftDiag (Elab.run fenv (elabFuncWith C.cfg params s.results body f.loc label))
@@ -996,8 +999,11 @@ partial def lowerFields (C : FieldCtx) (fields : List (Located (ModuleField Loc)
                 -- takes, not the scope's list. The selection is collected once.
                 let er : ModuleEnv := { e with globals := rollingGlobals e.globals sel C.allDefined,
                                                selection := sel, run := r, replayFinal := false }
-                -- Its functions' reference types are those it sees, as its environment's.
+                -- Its functions' reference types are those it sees, as its environment's, and
+                -- likewise the declared types its synthesized ones reuse.
                 envs := envs ++ [(r, er, C.cfgOf run)]
+                runRemaps := runRemaps ++
+                  [(r, ({ C.reuse with visibleSigs := some (Reuse.sigsOf run) } : Reuse).remap)]
               envs := envs ++ [(C.run, { fenv with run := C.run, replayFinal := true }, C.cfg)]
               let replayCfg (c : Config) : Config := { c with replay := some os.ownerRun, replayPartial := os.partialRef }
               liftDiag (Elab.run fenv do
@@ -1024,7 +1030,11 @@ partial def lowerFields (C : FieldCtx) (fields : List (Located (ModuleField Loc)
                   if r == C.run then result := b
                 pure result)
           | none => liftDiag (Elab.run fenv (elabFuncWith C.cfg params s.results body f.loc label))
-        let field ← lowerFuncWith C.lanes ⟨store, C.info⟩ n typ sign typed attrs label
+        let sideRemap : Loc → Bool → Option (String → String) := fun k b =>
+          match C.opts.owners with
+          | some os => (os.ownerRun k b).bind fun r => runRemaps.lookup r
+          | none => none
+        let field ← lowerFuncWith C.lanes ⟨store, { C.info with sideRemap }⟩ n typ sign typed attrs label
         let guarded ← guardedExportFields .func n.desc attrs
         st := { st with out := st.out ++ [field] ++ startFields n.desc attrs ++ guarded
                         formBatches := if C.opts.collectForms then fieldForms ⟨store, C.info⟩ typed :: st.formBatches
