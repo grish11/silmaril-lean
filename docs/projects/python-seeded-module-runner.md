@@ -274,10 +274,16 @@ All three accept only the selected legacy equality helper, up to three
 literal integer actuals, and a fresh return of one to three local reads from
 a checked saved-default row. They preserve the original inner result, then
 prepare the expectation and compare on the reached heap. Successful and
-unequal comparisons keep the actual tuple identity and both operands;
-Seeded's inequality delivers the legacy tuple-pair `AssertionError`.
-An inner error prevents comparison; an unsettled executor fault or cutoff
-has neither a settled inner nor a helper receipt.
+unequal comparisons keep the actual tuple identity and both operands.
+`SelectedTupleEquality.Transport` projects inequality to a raised
+`AssertionError` instance with one tuple-pair argument: the actual returned
+heap descriptor and the literal expectation, in that order. The existing
+handler machine can bind it, re-raise it, or propagate it through cleanup
+unchanged. This is not a general `.args` or exception-identity model. Seeded
+passes the same runtime instance to handlers while preserving separate
+inner-return and legacy-helper receipts. Inner errors prevent comparison.
+Checked faults skip handlers, and cutoff yields the reached state for
+inspection but no completion. Neither creates a settled call receipt.
 
 Use `scripts/check-python-selected-tuple-equality.py` with the same CPython
 and corpus options to stage the actual line-10 site and publication. This
@@ -288,7 +294,11 @@ prefix, Ordinary still enters `f2` and allocates its return before faulting
 at equality; Seeded still refuses the inner call before entry. Integration
 would require threading equivalent publication evidence through the general
 Ordinary module state and installing the scoped settlement at that boundary
-without changing the fallback for other descriptors or shapes.
+without changing the fallback for other descriptors or shapes. The next
+executable check is for the unchanged line-10 instruction to use evidence
+from its own `f2` publication, finish normally with an explicit helper, and
+route the reached pair through this adapter on inequality. The standalone
+handler tests do not establish instruction-stream dispatch.
 
 The rank-5 body conjunction checks two or three single numeric comparisons
 in a message-free `assert`, in source order. Each element uses either the

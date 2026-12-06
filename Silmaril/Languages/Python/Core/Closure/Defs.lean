@@ -192,6 +192,9 @@ inductive ExceptionInstance where
   | assertionDictionary (receiver : Core.Module.Dictionary.Object)
   | assertionBooleanPair (left right : Bool)
   | assertionNumericPair (left right : Core.Binary64.NumericOperand)
+  /-- One argument containing the witnessed fresh return and the closed
+  literal expectation. The actual descriptor retains its heap identity. -/
+  | assertionTuplePair (actual : Core.Module.TupleDispatch.Object) (expected : List Core.Module.TupleDispatch.Element)
   | assertionListPair (left right : CellId)
   | assertionStockClassPair (left right : StockClass)
   | assertionSetPair (left right : CellId)
@@ -208,7 +211,7 @@ def ExceptionInstance.classify : ExceptionInstance → ExceptionClass
   | .message kind _ => kind
   | .invalidEvalSyntax .. => .syntaxError
   | .assertionScalar _ | .assertionTextPair .. | .assertionDictionary .. | .assertionBooleanPair .. | .assertionNumericPair ..
-  | .assertionListPair .. | .assertionStockClassPair .. | .assertionSetPair .. | .assertionDictionaryPair .. =>
+  | .assertionTuplePair .. | .assertionListPair .. | .assertionStockClassPair .. | .assertionSetPair .. | .assertionDictionaryPair .. =>
     .assertionError
   | .unchainedStopIteration _ => .stopIteration
 
@@ -220,7 +223,8 @@ def ExceptionInstance.stockStr? : ExceptionInstance → Option Core.Text
   | .invalidEvalSyntax .. => some (Core.Text.ofString "invalid syntax (<string>, line 1)")
   | .assertionScalar argument => stockScalarStr? argument
   | .message .keyError _ | .assertionTextPair .. | .assertionDictionary ..
-  | .assertionBooleanPair .. | .assertionNumericPair .. | .assertionListPair .. | .assertionStockClassPair .. | .assertionSetPair .. | .assertionDictionaryPair .. => none
+  | .assertionBooleanPair .. | .assertionNumericPair .. | .assertionTuplePair .. | .assertionListPair ..
+  | .assertionStockClassPair .. | .assertionSetPair .. | .assertionDictionaryPair .. => none
   | .message _ payload => some payload
 
 /-- Identities of the roots and heap-linked classes in a checked base vector. -/
