@@ -2383,6 +2383,17 @@ def observeListSliceAssertion (space : Namespace) (context : CallContext)
       (⟨.error (.ofCall (collectorError space context reached.1 error)), [], none⟩, reached.1)
     | .error _ reached => (⟨.error .unsupported, [], none⟩, reached.1)
 
+def observeListIdentityGuard {scope : Source.Scope} (space : Namespace) (context : CallContext)
+    (guard : ListIdentity.Guard scope) : Effect × Heap :=
+  match collectorSession? space context with
+  | none => (⟨.error .unsupported, [], none⟩, context.heap)
+  | some session =>
+    match guard.execute session.globals Run.raiseValue Run.raiseText? session.heap with
+    | .ok () reached => (⟨.ok none, [], none⟩, reached)
+    | .error (.defined error) reached =>
+      (⟨.error (.ofCall (collectorError space context reached error)), [], none⟩, reached)
+    | .error _ reached => (⟨.error .unsupported, [], none⟩, reached)
+
 def settleTryCall (before : TryReached) (space : Namespace) (recordEscape : Bool)
     (item : Effect) (heap : Heap) (recordTuple := false) : ExceptionalTry.Outcome TryReached ModuleFailure :=
   let (item, heap) := finishGlobalWrites space (item, heap)
@@ -2735,6 +2746,7 @@ def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruct
   | .assertListConstruction test => ((evaluateListConstruction space lists test).effect, context.heap)
   | .assertTupleChain test =>
     (⟨((checkTupleChain space test).map fun _ => none).mapError ModuleFailure.ofCall, [], none⟩, context.heap)
+  | .listIdentityGuard guard => observeListIdentityGuard space context guard
   | .textSliceGuard test =>
     (⟨((checkTextSliceGuard space test).map fun _ => none).mapError ModuleFailure.ofCall, [], none⟩, context.heap)
   | .keywordTuple site => unselectedKeywordEffect space context site

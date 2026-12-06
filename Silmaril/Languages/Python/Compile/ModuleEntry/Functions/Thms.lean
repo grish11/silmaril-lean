@@ -6,6 +6,7 @@ public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.NumericArg
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Thms
 import Silmaril.Languages.Python.Core.Binary64.Thms
 import Silmaril.Proofs.Languages.Python.Compile.ModuleEntry.Functions.TextSlice
+import Silmaril.Proofs.Languages.Python.Compile.ModuleEntry.Functions.ListIdentity
 import Silmaril.Proofs.Languages.Python.Compile.ModuleEntry.Functions.LiteralDefaultLambda
 import Silmaril.Proofs.Languages.Python.Compile.ModuleEntry.Functions.LiteralTupleExpansion
 import Silmaril.Proofs.Languages.Python.Compile.ModuleEntry.Functions.SavedDefinitionReturn
@@ -153,6 +154,7 @@ theorem lowerPlan_literalIf {tree : Source.ScopeTree} {index : Nat}
       some (selected.map .scalar ++ tail) := by
   simp [lowerPlan, ClosedGuard.ordinaryIf_omitted_none checked, callSite?, binding?,
     Proofs.Languages.Python.Compile.ModuleEntry.Functions.ordinaryIf_textSliceGuard_none checked,
+    Proofs.Languages.Python.Compile.ModuleEntry.Functions.ordinaryIf_listIdentity_none checked,
     ModuleClass.use_if, ModuleEntry.statements_complete checked, remaining,
     Except.mapError, Except.toOption]; rfl
 

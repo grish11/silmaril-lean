@@ -998,6 +998,20 @@ emits no call receipt. All seven physical prefixes of the unchanged
 `testslice.py` complete with empty builtins. The pinned CPython and reached
 heap controls are in `scripts/check-python-live-list-slice.py`.
 
+A one-arm module guard `if A is B` or `if A is not B` (optionally negated)
+can use the same flat-list operands and a single checked `raise Name(...)`
+branch. Both operands are evaluated once, left to right. Identity checks
+live list addresses, not element equality: independent displays and slices
+have fresh addresses; rebound aliases keep their original address. A lookup
+or slice error leaves its reached heap and skips the branch; a false test
+also skips it, without resolving the exception name. A true test uses the
+existing checked raise constructor and the reached namespace. There is no
+fallback to an ambient class, no arbitrary call, and no synthetic binding
+or receipt. Multi-link identity chains, other suites, and non-list or
+non-flat operand values are outside this guard profile. The unchanged
+`test_list_identity.py` completes with empty builtins while allocating two
+separate lists. Replay: `scripts/check-python-live-list-identity.py`.
+
 A positional call operand can use the same slice core with a validated
 literal text receiver and the same literal bounds and step. Both runners
 evaluate the operand after the live callee lookup, within the usual

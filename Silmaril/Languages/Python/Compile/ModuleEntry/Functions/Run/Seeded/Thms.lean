@@ -25,6 +25,12 @@ open Core.Closure (Function Heap)
 open Core.Module (ListHeap ListObject)
 open Core.Closure.Executor (Fault labelledIn)
 
+/-- The Seeded instruction observes the guard at the live frame and
+preserves the heap reached while preparing the two operands. -/
+theorem effect_listIdentityGuard {scope : Source.Scope} (space : Namespace) (context : CallContext)
+    (guard : ListIdentity.Guard scope) :
+    effect space context (.listIdentityGuard guard) = observeListIdentityGuard space context guard := rfl
+
 /-- No other assertion is redirected to the checked list-slice runner. -/
 theorem effect_listSliceAssertion {scope : Source.Scope} (space : Namespace) (context : CallContext)
     (plan : Core.Closure.ListSlice.Chain) :

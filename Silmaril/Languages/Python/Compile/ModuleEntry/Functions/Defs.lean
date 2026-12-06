@@ -3,6 +3,7 @@ module
 public import Silmaril.Languages.Python.Compile.Closure.Body.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.ClosedGuard.Defs
+public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.ListIdentity.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.DecimalLiteral.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Dictionary.Defs
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.ExceptionalTry.Defs
@@ -2051,6 +2052,7 @@ inductive Action (scope : Scope) where
   | assertListConstruction (test : ListConstructionTest scope)
   | assertTupleChain (test : TupleChainTest scope)
   | textSliceGuard (test : TextSlice.Guard)
+  | listIdentityGuard (guard : ListIdentity.Guard scope)
   /-- Read the current module binding once at this assertion. -/
   | keywordTuple (code : KeywordTuple.Code) (outer : GlobalReference scope "___assertEqual")
       (inner : GlobalReference scope code.inner)
@@ -2247,6 +2249,10 @@ inductive Translation (tree : ScopeTree) : Nat → List Source.Stmt → List (Ac
       (checked : TupleChainTranslation tree.scope statement test)
       (remaining : Translation tree index rest tail) :
       Translation tree index (statement :: rest) (.assertTupleChain test :: tail)
+  | listIdentityGuard {index statement guard rest tail}
+      (checked : ListIdentity.Translation tree.scope statement guard)
+      (remaining : Translation tree index rest tail) :
+      Translation tree index (statement :: rest) (.listIdentityGuard guard :: tail)
   | textSliceGuard {index statement test rest tail}
       (checked : TextSliceGuardTranslation tree.scope statement test)
       (remaining : Translation tree index rest tail) :
@@ -2588,6 +2594,9 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
     else if let some test := tupleChainTest? tree.scope statement then
       let tail ← lowerPlan tree index rest receivers
       return ⟨.assertTupleChain test.val :: tail.val, .assertTupleChain test.property tail.property⟩
+    else if let some guard := ListIdentity.check? tree.scope statement then
+      let tail ← lowerPlan tree index rest receivers
+      return ⟨.listIdentityGuard guard.val :: tail.val, .listIdentityGuard guard.property tail.property⟩
     else if let some test := textSliceGuard? tree.scope statement then
       let tail ← lowerPlan tree index rest receivers
       return ⟨.textSliceGuard test.val :: tail.val, .textSliceGuard test.property tail.property⟩

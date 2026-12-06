@@ -196,6 +196,7 @@ inductive Instruction (scope : Scope) where
   | assertListConstruction (test : ListConstructionTest scope)
   | assertTupleChain (test : TupleChainTest scope)
   | textSliceGuard (test : TextSlice.Guard)
+  | listIdentityGuard (guard : ListIdentity.Guard scope)
   | keywordTuple (site : SelectedTupleEquality.Site)
   | assertVarNames (receiver : String) (needle : List UInt32)
   | assertCodeMetadata (field : CodeMetadata) (receiver : String) (needle : List UInt32)
@@ -544,6 +545,9 @@ def lowerInstructions {scope : Scope} (tree : Source.ScopeTree) (next : Nat) (ac
   | .textSliceGuard test :: rest => do
     let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.textSliceGuard test :: instructions, blocks)
+  | .listIdentityGuard guard :: rest => do
+    let (instructions, blocks) ← lowerInstructions tree next rest manifest
+    return (.listIdentityGuard guard :: instructions, blocks)
   | .keywordTuple code _ _ :: rest => do
     let (instructions, blocks) ← lowerInstructions tree next rest manifest
     let site : SelectedTupleEquality.Site := {
@@ -1739,6 +1743,9 @@ def advance {scope : Scope} (table : CodeTable) : State scope → List Event × 
     | .assertTupleChain test => ([], match checkTupleChain session test with
       | .ok () => .ready session rest
       | .error error => .finished session error)
+    | .listIdentityGuard guard => ([], match guard.execute session.globals raiseValue raiseText? session.heap with
+      | .ok () reached => .ready { session with heap := reached } rest
+      | .error failure reached => .finished { session with heap := reached } (operandFailure failure))
     | .textSliceGuard test => ([], match checkTextSliceGuard session test with
       | .ok () => .ready session rest
       | .error error => .finished session error)
