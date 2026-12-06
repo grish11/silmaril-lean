@@ -443,13 +443,24 @@ integer message. The Ordinary binder packs the actual vector. The
 assertion tests the actual returned value independently of its call
 observation. Settled calls retain the returned value or Python exception;
 faults and live prefixes keep the reached heap without a settled receipt.
-This does not authorize discarded calls, arbitrary linked bodies, other
-argument profiles, or invocation with an explicit frame-builtins object.
+This does not authorize discarded calls, arbitrary linked bodies, or other
+argument profiles. At this same site, a supplied frame-builtins object
+must be a live exact dictionary. Reads in the entered collector consult
+reached global writes, then module globals, then that dictionary—not the
+independent ambient seed. The checked body cannot mutate its dictionary;
+argument packing keeps old storage, and settlement uses the same handle.
+A present unprojectable entry is not a missing name. A dangling or
+non-dictionary handle is refused before entry. The dictionary's existing
+atom, dictionary-reference, and empty-tuple values project; other selected
+entries remain unsupported, not absent.
 
 The whole unchanged `testfunctions2.py` compiles and finishes in both
 runners with only explicitly supplied stock `len`. With an empty
 namespace, both enter once, pack `(5, 6)`, and raise the genuine `NameError`
-for `len`; Seeded records that failed call. See
+for `len`; Seeded records that failed call. In the supplemental replay the
+captured dictionary includes class/exec metadata but no `len`. The ambient
+stock profile is not a fallback for that dictionary, so this run also
+reaches a genuine missing-`len` error. See
 `scripts/check-python-positional-none-assertion.py` for differential,
 refusal and reached-state controls.
 

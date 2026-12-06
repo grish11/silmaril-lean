@@ -94,6 +94,48 @@ private def collectorPreflight (source : Source.Module) : Bool := Id.run do
     masked.completion == .error .unsupported && heapView masked.heap == heapView entered.heap &&
     masked.calls.map (fun call => (call.callee, call.observation.result)) == [(name, .error .unsupported)]
 
+private def collectorFrameGuard (source : Source.Module) : Bool := Id.run do
+  let .ok compiled := compile source | return false
+  let key := Core.Closure.Class.attributeKey
+  let ambient : Namespace := ⟨[], [("len", .builtin .len)]⟩
+  let run (mapping : Core.Closure.Value) (overlay : Bool := false) : Seeded.Observation × Bool :=
+    let (cell, heap) := Core.Closure.Heap.empty.allocate mapping
+    let heap := if overlay then heap.writeGlobal "len" (.stockBuiltin .len) else heap
+    let reached := Seeded.runWithFrameBuiltins ambient compiled heap ⟨cell.address⟩
+    (reached, reprStr (reached.heap.lookup cell) == reprStr (some (some mapping)))
+  let (empty, emptyIntact) := run (.dictionaryData [])
+  let (custom, customIntact) := run (.namespaceDictionaryData [(key "kept", .atom (.int 8))])
+  let (shadow, shadowIntact) := run (.dictionaryData [(key "len", .none)])
+  let (selected, selectedIntact) := run (.namespaceDictionaryData [(key "len", .buildClass)])
+  let (live, liveIntact) := run (.dictionaryData [(key "len", .none)]) true
+  let (bad, badIntact) := run (.int 7)
+  let calls (observed : Seeded.Observation) : List (String × Result) :=
+    observed.calls.map fun item => (item.callee, item.observation.result)
+  let reached (obs : Seeded.Observation) := obs.heap.next == 2 && obs.heap.globalWrites.isEmpty &&
+    (heapView obs.heap).drop 1 == [some (.returnedTuple [.int 5, .int 6])] &&
+    obs.residual.lookupGlobal "marker" == some (.int 5) && obs.residual.builtins == ambient.builtins
+  let absent : Seeded.ModuleFailure := .raised (.runtime (.nameError "len"))
+  return emptyIntact && customIntact && shadowIntact && selectedIntact && liveIntact && badIntact &&
+    [empty, custom].all (fun obs => obs.completion == .error absent && reached obs &&
+      calls obs == [("b", .error (.raised (.runtime (.nameError "len"))))]) &&
+    shadow.completion == .error (.directCallFault .unsupportedPreparedCall) && reached shadow && shadow.calls.isEmpty &&
+    selected.completion == .error .unsupported && reached selected && calls selected == [("b", .error .unsupported)] &&
+    live.completion == .ok () && reached live && calls live == [("b", .ok .none)] &&
+    bad.completion == .error .unsupported && bad.heap.next == 1 && bad.residual.lookupGlobal "marker" == some (.int 7) &&
+    calls bad == [("b", .error .unsupported)]
+
+private def collectorFrameCustom (source : Source.Module) : Bool := Id.run do
+  let .ok compiled := compile source | return false
+  let key := Core.Closure.Class.attributeKey
+  let ambient : Namespace := ⟨[], [("flag", .int 99)]⟩
+  let mapping : Core.Closure.Value := .dictionaryData [(key "flag", .int 8)]
+  let (cell, heap) := Core.Closure.Heap.empty.allocate mapping
+  let reached := Seeded.runWithFrameBuiltins ambient compiled heap ⟨cell.address⟩
+  return reached.completion == .ok () && reached.heap.next == 2 &&
+    reprStr (reached.heap.lookup cell) == reprStr (some (some mapping)) &&
+    reached.residual.lookupGlobal "marker" == some (.int 8) && reached.residual.builtins == ambient.builtins &&
+    reached.calls.map (fun call => (call.callee, call.observation.result)) == [("b", .ok .none)]
+
 private def positionalNoneOutside (source : Source.Module) (message : Bool) : Bool :=
   match compile source with
   | .error (.source (.scalar .expressionProfile)) => !message
@@ -264,6 +306,13 @@ def main():
             guards += '\n#guard collectorPreflight pythonSource'
         fixtures.append((case['source'], guards))
         rows[label] = dict(cpython=observations, model_guard=check)
+    frame_source = fixture('global marker\nmarker = x[0]\nassert len(x) == 2')
+    fixtures.append((frame_source, '#guard collectorFrameGuard pythonSource'))
+    custom_source = fixture('global marker\nmarker = flag')
+    explicit = {'__builtins__': {'flag': 8}}
+    exec(compile(custom_source, 'frame_custom', 'exec', dont_inherit=True), explicit)
+    assert explicit['marker'] == 8 and explicit['b'].__builtins__ is explicit['__builtins__']
+    fixtures.append((custom_source, '#guard collectorFrameCustom pythonSource'))
     finite = 'Silmaril.Languages.Python.Core.Closure.Finite.Executor.Defs'
     imports = (*STOCK['IMPORTS'], f'import {finite}', f'meta import {finite}')
     with tempfile.TemporaryDirectory() as directory:
