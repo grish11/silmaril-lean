@@ -171,6 +171,7 @@ theorem exec_name_writeback
     split
     · exact nomatch operation
     · exact nomatch operation
+    · exact nomatch operation
     · rfl
   rw [Lowering.exec_augmentNameExpr_iff_denoteExpr]
   simp only [read, rhsRan, finishNameAugment, Outcome.resume, unselected, operation]

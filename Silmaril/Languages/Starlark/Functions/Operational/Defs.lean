@@ -26,6 +26,9 @@ inductive FinishesNameAugment (named : Bool) (op : AugmentedOp) (target : Bindin
   | difference {value state left right out} : namedSetOperation named op previous value = some (.difference left right) →
       GoSet.Differences state left (.set right) out → FinishesNameAugment named op target previous (.ok value state)
         (out.resume fun result next => .ok .next (next.write target result))
+  | intersection {value state left right out} : namedSetOperation named op previous value = some (.intersection left right) →
+      GoSet.Intersections state left (.set right) out → FinishesNameAugment named op target previous (.ok value state)
+        (out.resume fun result next => .ok .next (next.write target result))
 
 mutual
 /-- Big-step rules over the available declarations. The same declaration may

@@ -3,6 +3,7 @@ module
 public import Silmaril.Languages.Starlark.Functions.Operational.Defs
 import Silmaril.Languages.Starlark.Lists.GoSet.Union.Thms
 import Silmaril.Languages.Starlark.Lists.GoSet.Difference.Thms
+import Silmaril.Languages.Starlark.Lists.GoSet.Intersection.Thms
 
 public section
 
@@ -25,6 +26,8 @@ theorem finishesNameAugment_iff (named : Bool) (op : AugmentedOp) (target : Bind
       simp only [finishNameAugment, dispatch, Outcome.resume, (GoSet.unions_iff ..).mp ran]
     | difference dispatch ran =>
       simp only [finishNameAugment, dispatch, Outcome.resume, (GoSet.differences_iff ..).mp ran]
+    | intersection dispatch ran =>
+      simp only [finishNameAugment, dispatch, Outcome.resume, (GoSet.intersections_iff ..).mp ran]
   · intro eq
     subst out
     cases rhs with
@@ -39,6 +42,8 @@ theorem finishesNameAugment_iff (named : Bool) (op : AugmentedOp) (target : Bind
             (FinishesNameAugment.union (target := target) dispatch ((GoSet.unions_iff state left _ _).mpr rfl))
         | difference left right => simpa only [finishNameAugment, dispatch, Outcome.resume] using
             (FinishesNameAugment.difference (target := target) dispatch ((GoSet.differences_iff state left _ _).mpr rfl))
+        | intersection left right => simpa only [finishNameAugment, dispatch, Outcome.resume] using
+            (FinishesNameAugment.intersection (target := target) dispatch ((GoSet.intersections_iff state left _ _).mpr rfl))
 
 theorem nameUnion_success_iff (target : Binding) (left right : Address) (reached final : State) :
     finishNameAugment true .bitOr target (.set left) (.ok (.set right) reached) = .ok .next final ↔
@@ -72,6 +77,23 @@ theorem nameDifference_error_keeps_reached {target : Binding} {left right : Addr
       .error error final) : final = reached := by
   cases plan : GoSet.planDifference reached.heap left (.set right) <;>
     simp [finishNameAugment, Outcome.resume, namedSetOperation, GoSet.differenceAt, plan] at failed
+  exact failed.2.symm
+
+theorem nameIntersection_success_iff (target : Binding) (left right : Address) (reached final : State) :
+    finishNameAugment true .bitAnd target (.set left) (.ok (.set right) reached) = .ok .next final ↔
+      ∃ members, GoSet.PlansIntersection reached.heap left (.set right) (.ok members) ∧
+        final = ({ reached with heap := reached.heap.push ⟨.set members, false⟩ } : State).write
+          target (.set reached.heap.size) := by
+  simp only [finishNameAugment, Outcome.resume, namedSetOperation, GoSet.intersectionAt, GoSet.plansIntersection_iff]
+  cases GoSet.planIntersection reached.heap left (.set right) with
+  | error => simp
+  | ok => simp [eq_comm]
+
+theorem nameIntersection_error_keeps_reached {target : Binding} {left right : Address} {reached final : State}
+    {error : Error} (failed : finishNameAugment true .bitAnd target (.set left) (.ok (.set right) reached) =
+      .error error final) : final = reached := by
+  cases plan : GoSet.planIntersection reached.heap left (.set right) <;>
+    simp [finishNameAugment, Outcome.resume, namedSetOperation, GoSet.intersectionAt, plan] at failed
   exact failed.2.symm
 
 end Silmaril.Proofs.Languages.Starlark.Functions

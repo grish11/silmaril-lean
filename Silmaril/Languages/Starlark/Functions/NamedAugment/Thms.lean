@@ -3,6 +3,7 @@ module
 public import Silmaril.Languages.Starlark.Functions.Operational.Defs
 public import Silmaril.Languages.Starlark.Lists.GoSet.Union.Operational.Defs
 public import Silmaril.Languages.Starlark.Lists.GoSet.Difference.Operational.Defs
+public import Silmaril.Languages.Starlark.Lists.GoSet.Intersection.Operational.Defs
 import Silmaril.Proofs.Languages.Starlark.Functions.NamedAugment
 
 public section
@@ -48,5 +49,20 @@ theorem nameDifference_error_keeps_reached {target : Binding} {left right : Addr
     {error : Error} (failed : finishNameAugment true .sub target (.set left) (.ok (.set right) reached) =
       .error error final) : final = reached :=
   Proofs.Languages.Starlark.Functions.nameDifference_error_keeps_reached failed
+
+/-- A successful set `&=` appends one fresh mutable intersection and then
+writes just the lexical target. Neither operand cell is edited. -/
+theorem nameIntersection_success_iff (target : Binding) (left right : Address) (reached final : State) :
+    finishNameAugment true .bitAnd target (.set left) (.ok (.set right) reached) = .ok .next final ↔
+      ∃ members, GoSet.PlansIntersection reached.heap left (.set right) (.ok members) ∧
+        final = ({ reached with heap := reached.heap.push ⟨.set members, false⟩ } : State).write
+          target (.set reached.heap.size) :=
+  Proofs.Languages.Starlark.Functions.nameIntersection_success_iff target left right reached final
+
+/-- A refused set intersection performs no store and preserves RHS effects. -/
+theorem nameIntersection_error_keeps_reached {target : Binding} {left right : Address} {reached final : State}
+    {error : Error} (failed : finishNameAugment true .bitAnd target (.set left) (.ok (.set right) reached) =
+      .error error final) : final = reached :=
+  Proofs.Languages.Starlark.Functions.nameIntersection_error_keeps_reached failed
 
 end Silmaril.Languages.Starlark.Functions

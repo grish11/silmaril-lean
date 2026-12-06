@@ -761,8 +761,8 @@ left, validates the left snapshot, then checks every right key, including
 misses. Each snapshot is capped at 1,024 members, which also bounds the
 result. There is no checked iterator acquisition: success appends one
 unfrozen set cell and preserves the frame; a fault adds no cell and keeps
-all reached operand effects. Integer `&`, set `&=`, other operators, keys,
-iterables and default provisioning are unchanged.
+all reached operand effects. Integer `&`, other operators, keys, iterables
+and default provisioning are unchanged.
 [Operator correspondence](../../Silmaril/Languages/Starlark/Lists/Thms.lean) · [Same-source oracle](../../scripts/starlark/unicode/README.md#ordinary-set-intersection)
 
 ### Ordinary set symmetric difference (`left ^ right`)
@@ -831,6 +831,26 @@ and refusal leaves the whole reached state unchanged without storing.
 Numeric and mixed-type dispatch, indexed targets (direct and staged),
 other operators, keys, iterables and default provisioning are unchanged.
 [Exact continuation and frame](../../Silmaril/Languages/Starlark/Functions/NamedAugment/Thms.lean) · [Same-source oracle](../../scripts/starlark/unicode/README.md#named-set-subtraction)
+
+### Named set intersection (`name &= right`)
+
+Pinned Go loads the local before evaluating the RHS, then runs ordinary
+binary `&` and stores the result. The exact-set branch iterates the
+reached right operand, tests each key against the reached left, and inserts
+matching **right-hand values in right-hand order** into a fresh set.
+The store rebinds the name rather than mutating the original. Old aliases
+still refer to the original set, including for self-intersection; frozen
+and actively iterated inputs are valid. Integer `&=` is unchanged.
+
+The checked local named-target continuation uses the same intersection
+plan and independent rules as ordinary `&`. It takes the RHS's reached
+state, reads the right typed cell before the left, then validates left
+before right. Each snapshot is capped at 1,024 members, including misses.
+Success appends one unfrozen cell and performs only the lexical store.
+Failure leaves the whole reached state intact, without allocation or
+store. This does not admit direct or staged indexed set `&=`, other
+augmented operators, wider keys or iterables, or default provisioning.
+[Exact continuation and frame](../../Silmaril/Languages/Starlark/Functions/NamedAugment/Thms.lean) · [Same-source oracle](../../scripts/starlark/unicode/README.md#named-set-intersection)
 
 ### Ordered set text
 
