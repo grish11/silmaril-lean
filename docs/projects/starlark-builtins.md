@@ -785,8 +785,8 @@ distinct final result are independently capped at 1,024; a transient Go
 clone size of 1,025 is not a checked refusal if the final plan fits.
 Success adds just one unfrozen cell without changing either operand or
 the caller's frame, even with frozen or active inputs. Refusal adds no
-result and preserves earlier operand effects. Integer XOR, set `^=`,
-other operators, keys, iterables and default provisioning are unchanged.
+result and preserves earlier operand effects. Integer XOR, other operators,
+keys, iterables and default provisioning are unchanged.
 [Operator correspondence](../../Silmaril/Languages/Starlark/Lists/Thms.lean) · [Same-source oracle](../../scripts/starlark/unicode/README.md#ordinary-set-symmetric-difference)
 
 ### Named set union assignment (`name |= right`)
@@ -851,6 +851,26 @@ Failure leaves the whole reached state intact, without allocation or
 store. This does not admit direct or staged indexed set `&=`, other
 augmented operators, wider keys or iterables, or default provisioning.
 [Exact continuation and frame](../../Silmaril/Languages/Starlark/Functions/NamedAugment/Thms.lean) · [Same-source oracle](../../scripts/starlark/unicode/README.md#named-set-intersection)
+
+### Named set symmetric difference (`name ^= right`)
+
+Pinned Go loads the old local, evaluates the RHS, runs ordinary binary
+`^`, then stores its result. On exact sets it clones the reached left and
+toggles each reached right key. Equal values cancel, including int/float
+aliases and signed zeros. The result keeps original left-only members in
+left order, followed by original right-only members in right order. The
+store rebinds the name to a fresh result; old aliases still see the original
+set even on self-XOR. Frozen and active inputs work without mutation.
+Integer `^=` and mixed-type dispatch are unchanged.
+
+The checked route uses the certified symmetric difference plan and
+independent rules in the RHS's reached state. It bounds each snapshot and
+the distinct final result at 1,024; transient Go clone size is not the final
+cap. Success appends one mutable result and performs only the ordinary
+lexical store. Refusal appends nothing, skips the store, and preserves the
+reached state. Direct and staged indexed set `^=`, other operators, keys,
+iterables, and default provisioning are unchanged.
+[Exact continuation and frame](../../Silmaril/Languages/Starlark/Functions/NamedAugment/Thms.lean) · [Same-source oracle](../../scripts/starlark/unicode/README.md#named-set-symmetric-difference)
 
 ### Ordered set text
 

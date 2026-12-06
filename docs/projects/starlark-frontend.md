@@ -416,8 +416,10 @@ successful exact-set union. [Named set `-=`](starlark-builtins.md#named-set-subt
 uses the same load/RHS/store order with the checked difference plan, and
 [named set `&=`](starlark-builtins.md#named-set-intersection-name--right)
 uses the intersection plan with right-hand order and representatives.
-Indexed set `|=`, `-=`, and `&=` (direct and staged) and other augmented
-set operators remain outside this profile.
+[Named set `^=`](starlark-builtins.md#named-set-symmetric-difference-name--right)
+uses the symmetric difference plan with left-only values before right-only
+values. Indexed set `|=`, `-=`, `&=`, and `^=` (direct and staged) and
+other augmented set operators remain outside this profile.
 Set acquisition is also shared by comprehension clauses, but not by
 unpacking the set itself, spreads, or iterable builtins. For each item,
 each sequence node checks its arity before writing

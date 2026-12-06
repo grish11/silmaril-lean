@@ -769,7 +769,7 @@ Compare unchanged `left ^ right` sources with the bound method in both
 orientations, including disjoint and aliased inputs. Check cancellation
 of numeric aliases, signed zeros and NaNs, exact survivor words and order,
 frozen and active inputs, integer XOR, and effect/fault priority. Wider Go
-controls include set `^=` and snapshots or final results of 1,025. The
+controls include snapshots or final results of 1,025. The
 shared cap test allows a transient Go size of 1,025 when the final result
 fits the checked limit of 1,024.
 
@@ -790,8 +790,8 @@ lake env lean -DautoImplicit=false -DwarningAsError=true --run \
 Compare unchanged `name |= right` sources for load/RHS/store order, binding
 replacement versus mutation, original aliases, self-union, frozen and
 active operands, mixed-type faults, and unchanged integer and dictionary
-branches. Indexed set `|=` (direct and staged), set `^=`, and uncapped Go
-results are labeled wider controls. Checked-only cases exercise malformed
+branches. Indexed set `|=` (direct and staged) and uncapped Go results
+are labeled wider controls. Checked-only cases exercise malformed
 cells, independent input and final caps, and a lexical owned-slot write.
 
 ```bash
@@ -811,8 +811,8 @@ lake env lean -DautoImplicit=false -DwarningAsError=true --run \
 Compare unchanged `name -= right` sources for load/RHS/store order,
 fresh rebinding, ordered left survivors, aliases/self, frozen and active
 inputs, mixed-type faults, and the four numeric operand combinations.
-Indexed set `-=` (direct and staged), set `^=`, and uncapped Go snapshot
-sizes are wider controls. Lean host checks exercise malformed state, both
+Indexed set `-=` (direct and staged) and uncapped Go snapshot sizes are
+wider controls. Lean host checks exercise malformed state, both
 input caps, exact survivor words, and owned lexical-slot writeback.
 
 ```bash
@@ -832,8 +832,8 @@ lake env lean -DautoImplicit=false -DwarningAsError=true --run \
 Compare unchanged `name &= right` sources for load/RHS/store priority,
 fresh rebinding, right-hand order and stored values, aliases/self,
 frozen and active inputs, mixed-type faults, and unchanged integer AND.
-Indexed set `&=` (direct and staged), set `^=`, and uncapped Go snapshot
-sizes are wider controls. Lean host checks cover malformed cells, both
+Indexed set `&=` (direct and staged) and uncapped Go snapshot sizes are
+wider controls. Lean host checks cover malformed cells, both
 input caps even with no hits, exact float words, and lexical slot writeback.
 
 ```bash
@@ -845,6 +845,29 @@ lake env lean -DautoImplicit=false -DwarningAsError=true --run \
 (
   cd "$starlark_unicode_check/oracle"
   GOTOOLCHAIN=local go run "$starlark_repo/scripts/starlark/unicode/set-iand-oracle.go" "$set_iand_dir"
+)
+```
+
+### Named set symmetric difference
+
+Compare unchanged `name ^= right` sources for load/RHS/store priority,
+fresh rebinding, cancellation of equal keys, ordered survivors, old aliases
+and self-XOR, frozen and active inputs, mixed-type faults, and unchanged
+integer XOR. Indexed set `^=` (direct and staged) and uncapped Go snapshots
+or final results are wider controls. Checked-only cases cover malformed
+cells, separate input and final caps, survivor words, lexical slot writeback,
+and refusal after RHS effects. A shared case reaches a transient Go clone
+size of 1,025 but finishes at 1,024.
+
+```bash
+lake build --wfail +Silmaril.Languages.Starlark.Frontend.Module.SetIxorChecks \
+  +Silmaril.Languages.Starlark.Functions.NamedAugment.Thms
+set_ixor_dir="$starlark_unicode_check/set-ixor"
+lake env lean -DautoImplicit=false -DwarningAsError=true --run \
+  scripts/starlark/unicode/SetIxorFixtures.lean "$set_ixor_dir"
+(
+  cd "$starlark_unicode_check/oracle"
+  GOTOOLCHAIN=local go run "$starlark_repo/scripts/starlark/unicode/set-ixor-oracle.go" "$set_ixor_dir"
 )
 ```
 

@@ -145,9 +145,7 @@ def faults : List Fault :=
    ⟨"direct_index_not_admitted", "def f():\n    cells = [left]\n    cells[0] &= note(1, right)\n    return repr((cells, left))\nout = f()", [1], .type .bitAnd, initialText,
      .widerSuccess "([set([0, True, 1])], set([1.0, -0.0, None, True, 7.0]))"⟩,
    ⟨"staged_index_not_admitted", "def f():\n    cells = [left]\n    cells[0] &= set([v for v in note(1, right)])\n    return repr((cells, left))\nout = f()", [1], .type .bitAnd, initialText,
-     .widerSuccess "([set([0, True, 1])], set([1.0, -0.0, None, True, 7.0]))"⟩,
-   ⟨"xor_not_admitted", "def f():\n    current = left\n    current ^= note(1, right)\n    return repr((current, left))\nout = f()", [1], .type .bitXor, initialText,
-     .widerSuccess "(set([None, 7.0, False, 9.0, 8]), set([1.0, -0.0, None, True, 7.0]))"⟩]
+     .widerSuccess "([set([0, True, 1])], set([1.0, -0.0, None, True, 7.0]))"⟩]
 
 private def int (value : Int) : Lists.Value := .scalar (.int value)
 private def eventsMatch (heap : Heap) (value : Lists.Value) (frozen : Bool) (want : List Int) : Bool :=
