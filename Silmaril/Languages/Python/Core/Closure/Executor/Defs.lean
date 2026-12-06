@@ -172,6 +172,7 @@ inductive Body (layout : Layout) where
   | defineClass (destination : Slot layout) (plan : Class.Plan layout (Operand layout)) (next : Body layout)
   | mutate (mutation : Class.Mutation (Operand layout)) (next : Body layout)
   | tryExcept (plan : Try.Plan layout (Operand layout) (NameRead layout)) (next : Body layout)
+  /-- Shared cursor for straight-line cleanup and bare recovery; both unwind through this step. -/
   | tryFinally (cursor : Try.Finally.Cursor layout (Operand layout)) (next : Body layout)
   | tryClass (destination : Fin layout.locals) (classPlan : Class.FixedPlan layout (Operand layout))
       (plan : Try.Plan layout (Operand layout) (NameRead layout)) (next : Body layout)

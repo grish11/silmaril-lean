@@ -246,6 +246,21 @@ checks the unchanged `testfuncfinally2.py` and `testfuncfinally3.py`,
 their physical prefixes, and reached state and frame controls against
 CPython 3.13.5.
 
+## Linked return in a bare handler’s `else`
+
+For a single bare arm and a straight-line `else` containing a return,
+linked functions reuse the same cursor and checked frame operations.
+Only normal body completion enters `else`. A Python error from the
+body enters the arm with that exact error active; a return or model
+fault bypasses both. The arm and `else` cannot catch their own failures.
+A completed arm discards its active error and continues at the tail;
+return operands are evaluated in the reached frame before unwinding.
+Live cutoffs in either arm preserve the reached frame and writes without
+a completed Seeded receipt. This checker does not add typed filters,
+bound targets, nested protected suites or exception provisioning.
+The [pinned `elseReturn.py` differential](../../scripts/check-python-linked-bare-else.py)
+checks these boundaries against CPython 3.13.5.
+
 ## Remaining call and closure inventory
 
 ### Re-ranked after the two starred/defaulted lambda fixtures

@@ -22,6 +22,7 @@ inductive Code (layout : Layout) where
   | mutate (mutation : Core.Closure.Class.Mutation (Body.Expr layout)) (next : Code layout)
   | tryExcept (plan : Body.TryPlan layout) (next : Code layout)
   | tryFinally (body cleanup : List (Body.FinallyStep layout)) (next : Code layout)
+  | tryBareElse (body handler otherwise : List (Body.FinallyStep layout)) (next : Code layout)
   | tryClass (destination : Fin layout.locals)
       (classPlan : Core.Closure.Class.FixedPlan layout (Body.Expr layout))
       (plan : Body.TryPlan layout) (next : Code layout)
@@ -38,7 +39,7 @@ def Code.references {layout : Layout} : Code layout → List (BlockPath × CodeR
   | .assign _ _ next | .assignGlobal _ _ next | .assert _ next | .assertCallEqual _ _ next
   | .assertFreeVars _ _ _ next
   | .assertCellVars _ _ next | .assertCodeNames _ _ next | .discardCall _ _ next
-  | .tryExcept _ next | .tryFinally _ _ next | .tryCall _ _ next | .tryClass _ _ _ next | .mutate _ next => next.references
+  | .tryExcept _ next | .tryFinally _ _ next | .tryBareElse _ _ _ next | .tryCall _ _ next | .tryClass _ _ _ next | .mutate _ next => next.references
   | .defineClass _ _ method next => method.toList ++ next.references
   | .closure _ path ref _ next => (path, ref) :: next.references
   | .returnClosure path ref _ _ => [(path, ref)]

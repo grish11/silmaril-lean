@@ -21,6 +21,10 @@ private theorem route_project (cursor : Cursor layout operand) (env : first) (cu
   | inBody => rfl
   | inCleanup pending actions =>
     cases selected : adjudicate pending current <;> simp [route, mapReached, selected]
+  | inRecover => cases current with
+    | ok result => cases result <;> rfl
+    | error => rfl
+  | inHandler | inElse => cases current <;> rfl
 
 private theorem failure_project (cursor : Cursor layout operand) (env : first) (failure : Failure) :
     mapReached project (onFailure cursor env failure) = onFailure cursor (project env) failure := by

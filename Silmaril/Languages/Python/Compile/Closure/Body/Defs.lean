@@ -426,6 +426,7 @@ inductive Code : Core.Closure.Layout → Type where
   | mutate {layout} (mutation : Class.Mutation (Expr layout)) (next : Code layout) : Code layout
   | tryExcept {layout} (plan : TryPlan layout) (next : Code layout) : Code layout
   | tryFinally {layout} (body cleanup : List (FinallyStep layout)) (next : Code layout) : Code layout
+  | tryBareElse {layout} (body handler otherwise : List (FinallyStep layout)) (next : Code layout) : Code layout
   | tryClass {layout} (destination : Fin layout.locals) (plan : Class.FixedPlan layout (Expr layout))
       (suite : TryPlan layout) (next : Code layout) : Code layout
   | tryCall {layout} (callee : Expr layout) (plan : TryPlan layout) (next : Code layout) : Code layout
@@ -446,7 +447,7 @@ def Code.childPaths {layout : Core.Closure.Layout} : Code layout → List BlockP
   | .assign _ _ next | .assignGlobal _ _ next | .assert _ next | .assertCallEqual _ _ next
   | .assertFreeVars _ _ _ next
   | .assertCellVars _ _ next | .assertCodeNames _ _ next | .discardCall _ _ next
-  | .tryExcept _ next | .tryFinally _ _ next | .tryCall _ _ next | .tryClass _ _ _ next
+  | .tryExcept _ next | .tryFinally _ _ next | .tryBareElse _ _ _ next | .tryCall _ _ next | .tryClass _ _ _ next
   | .defineClass _ _ next | .mutate _ next => next.childPaths
   | .closure _ path _ _ _ child next | .defineClassMethod _ _ _ _ path _ _ _ child next =>
     path :: (child.childPaths ++ next.childPaths)
@@ -1014,6 +1015,11 @@ def finallySuite (scope : Scope) (allowGlobals : Bool) :
     let tail ← finallySuite scope allowGlobals rest
     return ⟨checked.val.map Core.Closure.Try.Finally.Step.action ++ tail.val, .step checked.property tail.property⟩
 
+/-- The cursor fallback is needed only for the witnessed `else` with a
+return. Ordinary straight-line handlers keep their existing lowering. -/
+def returnsInElse (suite : List Source.Stmt) : Bool :=
+  suite.any fun | .return_ _ => true | _ => false
+
 inductive Translation : (tree : ScopeTree) → Nat → List Source.Stmt →
     Code (frameLayout tree.scope) → Prop where
   | ret {tree index source target rest} (ordinary : tree.scope.context.containsYield = false)
@@ -1110,6 +1116,12 @@ inductive Translation : (tree : ScopeTree) → Nat → List Source.Stmt →
       (hasCleanup : cleanup.isEmpty = false) (protectedSuite : FinallySuite tree.scope body first)
       (cleanupSuite : FinallySuite tree.scope cleanup final) (tail : Translation tree index rest next) :
       Translation tree index (.try_ body [] [] cleanup :: rest) (.tryFinally first final next)
+  | tryBareElse {tree index body handler otherwise first arm normal rest next}
+      (returns : returnsInElse otherwise = true) (protectedSuite : FinallySuite tree.scope body first)
+      (handlerSuite : FinallySuite tree.scope handler arm) (elseSuite : FinallySuite tree.scope otherwise normal)
+      (tail : Translation tree index rest next) :
+      Translation tree index (.try_ body [⟨none, none, handler⟩] otherwise [] :: rest)
+        (.tryBareElse first arm normal next)
   | tryClass {tree index name bases classBody firstLine body handlers otherwise first arms normal
       rest child destination classPlan next allowGlobals}
       (hasHandlers : handlers.isEmpty = false)
@@ -1322,6 +1334,16 @@ private def lowerOrdinaryBody (tree : ScopeTree) (allowGlobals : Bool)
         .tryCall hasHandlers prepared first.property arms.property normal.property tail.property⟩
     else throw .bodyShape
   | .try_ body handlers otherwise [] :: rest => do
+    match caught : handlers with
+    | [⟨none, none, handler⟩] =>
+      if returns : returnsInElse otherwise = true then
+        let first ← finallySuite tree.scope allowGlobals body
+        let arm ← finallySuite tree.scope allowGlobals handler
+        let normal ← finallySuite tree.scope allowGlobals otherwise
+        let tail ← lowerOrdinaryBody tree allowGlobals ordinary childIndex rest
+        return ⟨.tryBareElse first.val arm.val normal.val tail.val,
+          caught.symm ▸ .tryBareElse returns first.property arm.property normal.property tail.property⟩
+    | _ => pure ()
     if hasHandlers : handlers.isEmpty = false then
       let first ← trySuite tree.scope allowGlobals body
       let arms ← tryHandlers tree.scope allowGlobals handlers
