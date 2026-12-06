@@ -370,6 +370,7 @@ def mutation? {layout : Layout} :
     let target ← argument? receiver
     let index ← argument? key
     return .deleteItem target.val index.val
+  | .augmentListInt .. => none
 
 inductive Translation {layout : Layout} :
     Link.Code layout → Core.Closure.Executor.Body layout → Prop where

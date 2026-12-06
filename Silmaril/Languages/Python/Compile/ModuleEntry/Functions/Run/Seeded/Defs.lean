@@ -1292,6 +1292,35 @@ def readIndexIn (space : Namespace) (heap : Heap) (receiver : Core.Closure.Value
   | .error (.defined error) => throw (callbackError space error)
   | .error _ => throw .unsupported
 
+/-- No ambient fallback: resolve a module binding first, then read the
+live captured dictionary. Missing keys and unprojectable values differ. -/
+def capturedNativeRead (space : Namespace) (heap : Heap) (object : Core.Module.Dictionary.Object)
+    (name : String) : Except ModuleFailure Value := do
+  if let some value := Core.Module.SeededCall.lookupBinding space.moduleGlobals name then return value
+  let some entries := heap.namespaceDictionaryEntries? object | throw .unsupported
+  let some entry := Core.Module.Dictionary.namespaceLookup entries (Core.Closure.Class.attributeKey name)
+    | throw (.raised (.runtime (.nameError name)))
+  match entry with
+  | .atom _ | .dictionary _ | .emptyTuple =>
+    let .ok value := heap.readNamespaceValue entry | throw .unsupported
+    return seededValue value
+  | .buildClass | .linkedClass _ => throw .unsupported
+
+def readIndexedReceiver (space : Namespace) (context : CallContext) (name : String) :
+    Except ModuleFailure Value :=
+  match context.frameBuiltins with
+  | some object => capturedNativeRead space context.heap object name
+  | none => ((lowerCallOperand (.readGlobal name)).eval space #v[]).mapError .ofCall
+
+def observeListIntIndex (space : Namespace) (context : CallContext) (name : String) (index : Int) :
+    Except ModuleFailure Value := do
+  let value ← readIndexedReceiver space context name
+  let some receiver := ordinaryValue? value | throw .unsupported
+  match Core.Closure.Executor.readListIntIndex context.heap receiver index with
+  | .ok item => return seededValue item
+  | .error (.defined error) => throw (.ofCall (callbackError space error))
+  | .error _ => throw .unsupported
+
 def observeArgumentIn (space : Namespace) (context : CallContext) (argument : Argument)
     (allowEscaped : Bool := false) : Except ModuleFailure Value × List CallEvent × Heap :=
   match argument with
@@ -1329,15 +1358,7 @@ def observeArgumentIn (space : Namespace) (context : CallContext) (argument : Ar
   | .dictionaryGet test =>
     let event := observeDictionaryGet space context.heap test
     (event.observation.result.mapError .ofCall, [event], context.heap)
-  | .listIntIndex name index =>
-    let result : Result := do
-      let value ← (lowerCallOperand (.global name)).eval space #v[]
-      let some receiver := ordinaryValue? value | throw .unsupported
-      match Core.Closure.Executor.readListIntIndex context.heap receiver index with
-      | .ok item => return seededValue item
-      | .error (.defined error) => throw (callbackError space error)
-      | .error _ => throw .unsupported
-    (result.mapError .ofCall, [], context.heap)
+  | .listIntIndex name index => (observeListIntIndex space context name index, [], context.heap)
   | .attribute read =>
     let (value, heap) := resolveAttribute space context.heap read
     (value, [], heap)
@@ -1505,7 +1526,15 @@ def observeItemMutation (space : Namespace) (context : CallContext) (operation :
       match result with
       | .ok value => .ok value (reached, calls ++ events)
       | .error error => .error error (reached, calls ++ events)
-  match operation.mapM prepare (context.heap, []) with
+  let values : EStateM.Result ModuleFailure (Heap × List CallEvent) (ItemMutation Value) := match operation with
+    | .augmentListInt _ (.scalar (.readGlobal name)) index delta =>
+      let heap := context.heap
+      match readIndexedReceiver (applyGlobalWrites space heap) context name with
+      | .ok value => .ok (.augmentListInt name value index delta) (heap, [])
+      | .error error => .error error (heap, [])
+    | .augmentListInt .. => .error .unsupported (context.heap, [])
+    | _ => operation.mapM prepare (context.heap, [])
+  match values with
   | .error error (heap, calls) => (⟨.error error, calls, none⟩, heap)
   | .ok values (heap, calls) =>
     let layout : Core.Closure.Layout := ⟨0, 0, 0⟩
@@ -1588,20 +1617,6 @@ def settleSavedHelperArgument (space : Namespace) (context : CallContext) (name 
       .discard name callee [value] [.scalar expected]
     ({ effect with calls := calls ++ effect.calls }, reached)
 
-/-- No ambient fallback: resolve a module binding first, then read the
-live captured dictionary. Missing keys and unprojectable values differ. -/
-def capturedNativeRead (space : Namespace) (heap : Heap) (object : Core.Module.Dictionary.Object)
-    (name : String) : Except ModuleFailure Value := do
-  if let some value := Core.Module.SeededCall.lookupBinding space.moduleGlobals name then return value
-  let some entries := heap.namespaceDictionaryEntries? object | throw .unsupported
-  let some entry := Core.Module.Dictionary.namespaceLookup entries (Core.Closure.Class.attributeKey name)
-    | throw (.raised (.runtime (.nameError name)))
-  match entry with
-  | .atom _ | .dictionary _ | .emptyTuple =>
-    let .ok value := heap.readNamespaceValue entry | throw .unsupported
-    return seededValue value
-  | .buildClass | .linkedClass _ => throw .unsupported
-
 inductive CapturedNativeOperand where
   | literal (value : Core.Closure.Value)
   | readGlobal (name : String)
@@ -1639,10 +1654,11 @@ def observeCapturedNativeCall (space : Namespace) (context : CallContext)
     let result := Core.Module.SeededCall.invokeObserved callee values
     (acceptObservation destination name result context.heap, context.heap)
 
-/-- Select only a discarded equality with a nullary named actual and an
-integer literal, or a `keys()` actual and a closed, bounded text set. -/
+/-- Select discarded equality with a nullary named or checked list item
+actual and an integer literal, or a `keys()` actual and a bounded text set. -/
 def capturedNestedEquality? : Core.Module.Functions.Destination → String → List Argument → Bool
   | .discard, "___assertEqual", [.call _ [], .scalar (.literal (.int _))] => true
+  | .discard, "___assertEqual", [.listIntIndex .., .scalar (.literal (.int _))] => true
   | .discard, "___assertEqual", [.attributeCall ⟨.global _, "keys"⟩ [], .setDisplay items] =>
     decide (items.length ≤ 8) && items.all fun
       | .element (.literal (.text value)) => decide (value.points.length ≤ 128)
@@ -1769,6 +1785,9 @@ def observeCapturedNestedEquality (space : Namespace) (context : CallContext)
     | [.call inner inputs, second] =>
       settleCapturedNested context name callee second
         (observeCapturedNamedActual space context object inner inputs (allowsEscapedArgument .discard callee))
+    | [.listIntIndex receiver index, second] =>
+      let checked := observeListIntIndex (applyGlobalWrites space context.heap) context receiver index
+      settleCapturedNested context name callee second (checked, [], context.heap)
     | [.attributeCall (read := attr@⟨.global receiver, _⟩) [], second] =>
       match read receiver with
       | .error error => (⟨.error error, [], none⟩, context.heap)

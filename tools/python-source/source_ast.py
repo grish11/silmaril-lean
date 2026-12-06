@@ -168,6 +168,15 @@ def binding_target(node):
     raise UnsupportedSyntax(node)
 
 
+def signed_integer_literal(node):
+    match node:
+        case ast.Constant(value=value) if type(value) is int:
+            return value
+        case ast.UnaryOp(op=ast.USub(), operand=ast.Constant(value=value)) if type(value) is int:
+            return -value
+    return None
+
+
 def module_assignment_target(target):
     # Only one flat starred name in a single module assignment target is
     # represented here. Other target forms retain the old intake boundary.
@@ -208,6 +217,8 @@ def statement(node, *, module_body=False, function_body=False):
             return constructor("augAssign", quote(name), BINARY[type(op)], expression(value))
         case ast.AugAssign(target=ast.Subscript(value=ast.Name(id=name), slice=key), op=op, value=value) if (
             module_body and type(op) in (ast.Add, ast.Sub)
+            and (index := signed_integer_literal(key)) is not None and abs(index) <= 64
+            and signed_integer_literal(value) is not None
         ):
             return constructor("augAssignItem", quote(name), expression(key), BINARY[type(op)], expression(value))
         case ast.Delete(targets=targets):

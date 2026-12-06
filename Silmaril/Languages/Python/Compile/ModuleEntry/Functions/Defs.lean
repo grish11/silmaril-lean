@@ -1729,8 +1729,8 @@ def lowerItemMutation (scope : Scope) (receivers : ModuleReceivers) : (statement
     | some index, some delta =>
       if bound : index.natAbs ≤ 64 then
         return ⟨.augmentListInt name target.val index delta, .augmentListInt target.property subscript rhs bound⟩
-      else throw .statementProfile
-    | _, _ => throw .statementProfile
+      else throw (.scalar .statementProfile)
+    | _, _ => throw (.scalar .statementProfile)
   | _ => none
 
 namespace ExceptionalTry

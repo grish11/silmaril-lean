@@ -61,7 +61,7 @@ inductive Argument where
   | dictionaryGet (test : Core.Module.Dictionary.Get)
   | dictionaryDisplay (entries : List Core.Module.Dictionary.Entry)
   | flatListDisplay (items : List Core.Closure.GlobalTupleItem)
-  | listIntIndex (receiver : Name) (index : Int)
+  | listIntIndex (receiver : String) (index : Int)
   | setAlgebra (operator : SetOperator) (left right : SetSide)
   | setDisplay (items : List (Core.Module.Dictionary.UpdateItem Core.Closure.GlobalTupleItem))
   | updateSequence (value : Core.Module.Dictionary.UpdateSequence Core.Closure.GlobalTupleItem)

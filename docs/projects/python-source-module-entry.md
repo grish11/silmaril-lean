@@ -550,8 +550,22 @@ handle and retains an equal key's original tag and position. Aliases
 observe the write. A missing deletion raises KeyError with the original
 key. Operand failures and unsupported mutations leave the effects already
 reached, and seeded runs retain receipts from reached operand calls.
-Multiple targets, augmented assignment and non-exact dictionary targets
-remain outside this profile.
+Multiple targets and non-exact dictionary targets remain outside this
+profile.
+
+A separate module-only profile handles `name[index] += integer` and
+`-=` for a live exact flat list and an exact integer old item. The index
+is a signed literal with magnitude at most 64, and the RHS is a signed
+integer literal. Lookup and the old-item read precede addition or
+subtraction. A failed old read does not write; a successful operation
+uses the original list address, so aliases see the update and no new
+list is allocated. Subsequent checked integer-item reads at the same
+source name still check the current receiver and heap. In the unchanged
+`test-dict-aug-assign.py`, both fixed legacy placements finish; empty
+and captured-builtin runs stop on the missing equality helper with
+`a == [2, 2]` already in place. A captured preamble uses its actual
+module helper, not an ambient builtin. Dynamic indices, effectful
+RHSs, and overloaded item updates are outside this profile.
 
 The full unchanged `dict-getitem.py` finishes with the pinned equality
 and exception helpers and stock TypeError in either supplemental
