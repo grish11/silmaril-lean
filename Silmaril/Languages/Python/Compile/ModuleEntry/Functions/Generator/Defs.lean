@@ -5,8 +5,8 @@ public import Silmaril.Languages.Python.Compile.Closure.Body.Defs
 /-! # Checked module generator-function profile
 
 Simple positional formals, uncaptured local slots, a straight-line suite
-with flat range loops, and `yield` statements or assignments to one lexical
-local. Captured cells are not lowered to private locals.
+with flat range loops and integer-guarded while loops, and `yield` statements
+or assignments to one lexical local. Captured cells are not lowered to private locals.
 -/
 
 @[expose] public section
@@ -77,6 +77,8 @@ def clause (scope : Scope) : Stmt → Option Clause
     let operands ← rangeOperands source
     if operands.isEmpty || operands.length > 3 then none else
       return .eachRange (← localSlot scope name) (← operands.mapM (read scope)) (← body.mapM (step scope))
+  | .while_ (.comparison left [(.lt, right)]) body [] =>
+    return .whileLess (← read scope left) (← read scope right) (← body.mapM (step scope))
   | statement => (step scope statement).map .step
 
 def check (scope : Scope) (name : Name) (parameters : List Parameter) (body : List Stmt) : Option Program := do

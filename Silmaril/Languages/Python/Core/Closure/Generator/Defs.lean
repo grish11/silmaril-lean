@@ -41,6 +41,9 @@ inductive Step where
 inductive Clause where
   | step (instruction : Step)
   | eachRange (target : Nat) (arguments : List Read) (body : List Step)
+  | whileLess (left right : Read) (body : List Step)
+  /-- Internal continuation: finish these steps before retesting the guard. -/
+  | whileSuffix (left right : Read) (body pending : List Step)
   deriving DecidableEq, Repr
 
 structure Definition where
@@ -167,6 +170,16 @@ def decide (frame : Frame) : Except Fault Decision :=
     | .eachRange target arguments body :: rest => .ok (.request (.acquireRange arguments frame) fun
       | .cursor iterator => .ok { frame with pending := rest, loop := some ⟨target, iterator, body, none⟩ }
       | _ => .error .reply)
+    | .whileLess left right body :: rest => do
+      let l ← frame.read left
+      let r ← frame.read right
+      let (.int i, .int j) := (l, r) | throw .operand
+      let pending := if i < j then .whileSuffix left right body body :: rest else rest
+      return .proceed { frame with pending }
+    | .whileSuffix left right body (first :: suffix) :: rest =>
+      decideStep frame { frame with pending := .whileSuffix left right body suffix :: rest } first
+    | .whileSuffix left right body [] :: rest =>
+      .ok (.proceed { frame with pending := .whileLess left right body :: rest })
 
 inductive Outcome (Error : Type) where
   | yielded (value : Local) (frame : Frame)
