@@ -1,18 +1,25 @@
 # Struct literals with holes across the struct's boundary, against wax v0.3.0. One case per line:
 # NAME|REFERENCE|LEAN|CATEGORY|SOURCE (\n for a newline). REFERENCE is wax v0.3.0's verdict,
 # LEAN wax-full-lean's on this tree (`gap` = still rejected though the reference accepts, the
-# false rejection #8400 removes). CATEGORY is the rejection's diagnostic: `before_hole`,
+# false rejection #8400 removes; `position` = both reject with the category, but wax-full-lean
+# reports the first emission in source order, not in declared order, also until #8400). CATEGORY is the rejection's diagnostic: `before_hole`,
 # `missing_field` or `field_count`, or `-`. `crossboundary.sh` checks every verdict and
 # category and, for `before_hole`, that both report the same source position.
-# Shared declarations, prepended to every case:
-#   type P = {a: i32, b: i32}; type Y = {y: i32, x: i32};
-#   type In = {p: i32, q: i32}; type InR = {q: i32, p: i32};
-#   type O = {i: &In, j: i32}; type OJ = {j: i32, i: &In}; type OR = {j: i32, i: &InR};
+# The same format serves `descriptor.txt`.
+# `#!decl` lines are prepended to every case; `#!flags` are passed to both compilers.
+#!decl type P = {a: i32, b: i32};
+#!decl type Y = {y: i32, x: i32};
+#!decl type In = {p: i32, q: i32};
+#!decl type InR = {q: i32, p: i32};
+#!decl type O = {i: &In, j: i32};
+#!decl type OJ = {j: i32, i: &In};
+#!decl type OR = {j: i32, i: &InR};
 #
 # An emission outside the struct, before or after its holes.
 out_prod_before|reject|reject|before_hole|fn f() -> i32 { 1; 1 + {P| a: _, b: 2}.a; }
 out_prod_before_declared|reject|reject|before_hole|fn f() -> i32 { 1; 1 + {Y| x: 2, y: _}.x; }
 out_hole_after|reject|reject|before_hole|fn f() -> i32 { 1; {P| a: 1, b: 2}.a + _; }
+out_hole_after_reversed|reject|position|before_hole|fn f() -> i32 { 1; {P| b: 2, a: 1}.a + _; }
 out_hole_before_ok|accept|accept|-|fn f() -> i32 { 1; 2; 3; _ + {P| b: _, a: _}.a; }
 mixed_out_and_in|reject|reject|before_hole|fn f() -> i32 { 1; 1 + {P| b: _, a: 3}.a; }
 # Sibling fields.
@@ -26,6 +33,9 @@ nested_inner_declared_first_emit|reject|reject|before_hole|fn f() -> i32 { 1; 2;
 nested_inner_source_first_emit|accept|gap|before_hole|fn f() -> i32 { 1; 2; {OR| j: _, i: {InR| p: 5, q: _}}.j; }
 nested_outer_hole_declared_first|accept|gap|before_hole|fn f() -> i32 { 1; 2; 3; {OJ| i: {In| p: _, q: _}, j: _}.j; }
 nested_outer_hole_declared_last|reject|reject|before_hole|fn f() -> i32 { 1; 2; 3; {O| j: _, i: {In| p: _, q: _}}.j; }
+# A literal outside any statement (a global's initializer): no hole is bound, and the value
+# emitted before the hole is still reported.
+global_initializer|reject|reject|before_hole|let g: &P = {P| b: _, a: 1};
 # Malformed literals keep their own diagnostics.
 malformed_duplicate|reject|reject|missing_field|fn f() -> i32 { 1; {P| b: _, b: 2}.a; }
 malformed_duplicate_extra|reject|reject|field_count|fn f() -> i32 { 1; {P| b: _, a: 3, a: 4}.a; }
