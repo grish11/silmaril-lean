@@ -762,6 +762,28 @@ lake env lean -DautoImplicit=false -DwarningAsError=true --run \
 )
 ```
 
+### Ordinary set symmetric difference
+
+Compare unchanged `left ^ right` sources with the bound method in both
+orientations, including disjoint and aliased inputs. Check cancellation
+of numeric aliases, signed zeros and NaNs, exact survivor words and order,
+frozen and active inputs, integer XOR, and effect/fault priority. Wider Go
+controls include set `^=` and snapshots or final results of 1,025. The
+shared cap test allows a transient Go size of 1,025 when the final result
+fits the checked limit of 1,024.
+
+```bash
+lake build --wfail +Silmaril.Languages.Starlark.Frontend.Module.SetXorChecks \
+  +Silmaril.Languages.Starlark.Lists.Thms +Silmaril.Languages.Starlark.Frontend.Module.Thms
+set_xor_dir="$starlark_unicode_check/set-xor"
+lake env lean -DautoImplicit=false -DwarningAsError=true --run \
+  scripts/starlark/unicode/SetXorFixtures.lean "$set_xor_dir"
+(
+  cd "$starlark_unicode_check/oracle"
+  GOTOOLCHAIN=local go run "$starlark_repo/scripts/starlark/unicode/set-xor-oracle.go" "$set_xor_dir"
+)
+```
+
 ### Ordered set text
 
 The same UTF-8 sources run in Lean and pinned Go with the stock constructor

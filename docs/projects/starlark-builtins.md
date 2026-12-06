@@ -765,6 +765,30 @@ all reached operand effects. Integer `&`, set `&=`, other operators, keys,
 iterables and default provisioning are unchanged.
 [Operator correspondence](../../Silmaril/Languages/Starlark/Lists/Thms.lean) · [Same-source oracle](../../scripts/starlark/unicode/README.md#ordinary-set-intersection)
 
+### Ordinary set symmetric difference (`left ^ right`)
+
+Pinned [binary `^`](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/eval.go#L1083-L1096)
+keeps integer XOR separate and requires two exact sets for symmetric
+difference. Both operand expressions run left to right before dispatch.
+Like the bound method on a set, the operator acquires the right iterator,
+[clones the left and toggles each yielded key](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/value.go#L1384-L1399),
+and retires the iterator on exit. With unique scalar keys on each side,
+shared keys cancel (including equal int/float values and signed zeros).
+The result retains left-only values in left order and then right-only
+values in right order. Reversing operands swaps these two subsequences.
+Self-XOR returns a fresh empty set.
+
+The checked operator reuses the exact-set symmetric-difference plan and
+its independent rules. It reads the right cell before the left, then
+validates the left and right snapshots in that order. Each input and the
+distinct final result are independently capped at 1,024; a transient Go
+clone size of 1,025 is not a checked refusal if the final plan fits.
+Success adds just one unfrozen cell without changing either operand or
+the caller's frame, even with frozen or active inputs. Refusal adds no
+result and preserves earlier operand effects. Integer XOR, set `^=`,
+other operators, keys, iterables and default provisioning are unchanged.
+[Operator correspondence](../../Silmaril/Languages/Starlark/Lists/Thms.lean) · [Same-source oracle](../../scripts/starlark/unicode/README.md#ordinary-set-symmetric-difference)
+
 ### Ordered set text
 
 Stock `str` and `repr`, percent `%s`/`%r`, and brace default/`!s`/`!r`
