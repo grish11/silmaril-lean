@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Languages.Starlark.Lists.Core.Defs
+public import Silmaril.Languages.Starlark.Lists.Comparison.Range.Defs
 public import Silmaril.Languages.Starlark.Lists.GoSet.Snapshot.Defs
 public import Init.Data.String.Search
 
@@ -242,10 +243,21 @@ def orderedAt (heap : Heap) (op : OrderOp) : Nat → Value → Value → Except 
       lexicographic op (equalAt heap depth) (orderedAt heap op depth) xs ys
     | _ => ordered op left right
 
+/-- Recognize only two directly reached range operands. The recursive
+comparison and key/membership profiles do not use this dispatch. -/
+def rangeOperands : Value → Value → Option (RangeValue × RangeValue)
+  | .range a, .range b => some (a, b)
+  | _, _ => none
+
+def equalOperands (heap : Heap) (left right : Value) : Except Error Bool :=
+  match rangeOperands left right with
+  | some (a, b) => .ok (a.sequenceEquals b)
+  | none => equalAt heap defaultDepth left right
+
 def evaluate (heap : Heap) (op : ComparisonOp) (left right : Value) : Except Error Bool :=
   match op with
-  | .eq => equalAt heap defaultDepth left right
-  | .ne => (! ·) <$> equalAt heap defaultDepth left right
+  | .eq => equalOperands heap left right
+  | .ne => (! ·) <$> equalOperands heap left right
   | .mem => containsAt heap defaultDepth left right
   | .notMem => (! ·) <$> containsAt heap defaultDepth left right
   | .ordered op => orderedAt heap op defaultDepth left right

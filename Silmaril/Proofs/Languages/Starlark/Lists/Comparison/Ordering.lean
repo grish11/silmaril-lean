@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Languages.Starlark.Lists.Comparison.Operational.Defs
 import Silmaril.Proofs.Languages.Starlark.Lists.Comparison.Agreement
+import Silmaril.Languages.Starlark.Lists.Comparison.Range.Thms
 
 public section
 
@@ -85,10 +86,34 @@ theorem orderedAt_iff (heap : Heap) (op : OrderOp) (depth : Nat) (left right : V
             lexicographic_iff op (equalAt_iff heap depth) ih xs ys out
     | _ => rfl
 
+theorem equalOperands_iff (heap : Heap) (left right : Value) (out : Except Error Bool) :
+    EqualOperands heap left right out ↔ equalOperands heap left right = out := by
+  constructor
+  · intro ran
+    cases ran with
+    | rangeSame operands same => simp [equalOperands, operands, (RangeValue.sequenceEquals_iff ..).mpr same]
+    | @rangeDifferent a b operands different =>
+      have no : a.sequenceEquals b = false := by
+        simpa only [Bool.not_eq_true] using mt (RangeValue.sequenceEquals_iff a b).mp different
+      simp [equalOperands, operands, no]
+    | other operands ran => simpa [equalOperands, operands] using (equalAt_iff ..).mp ran
+  · intro result
+    cases operands : rangeOperands left right with
+    | none => exact .other operands ((equalAt_iff ..).mpr (by simpa [equalOperands, operands] using result))
+    | some pair =>
+      obtain ⟨a, b⟩ := pair
+      cases same : a.sequenceEquals b with
+      | false =>
+        simp [equalOperands, operands, same] at result
+        exact result ▸ .rangeDifferent operands (by simp [← RangeValue.sequenceEquals_iff, same])
+      | true =>
+        simp [equalOperands, operands, same] at result
+        exact result ▸ .rangeSame operands ((RangeValue.sequenceEquals_iff ..).mp same)
+
 theorem tests_iff_evaluate (heap : Heap) (left right : Value) (op : ComparisonOp)
     (out : Except Error Bool) :
     Tests heap left right op out ↔ evaluate heap op left right = out := by
-  have eq := equalAt_iff heap defaultDepth left right
+  have eq := equalOperands_iff heap left right
   have mem := containsAt_iff heap defaultDepth left right
   constructor
   · intro runs

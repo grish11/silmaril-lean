@@ -162,12 +162,22 @@ def OrderedAt (heap : Heap) (op : OrderOp) : Nat → Value → Value → Except 
         | .ok ys => Lexicographic op (EqualAt heap depth) (OrderedAt heap op depth) xs ys out
     | _ => ordered op left right = out
 
+/-- Direct range equality observes the yielded sequence, independently of
+the denotation's finite descriptor test. All other pairs keep the old path. -/
+inductive EqualOperands (heap : Heap) (left right : Value) : Except Error Bool → Prop where
+  | rangeSame {a b : RangeValue} : rangeOperands left right = some (a, b) → a.SameSequence b →
+      EqualOperands heap left right (.ok true)
+  | rangeDifferent {a b : RangeValue} : rangeOperands left right = some (a, b) → ¬ a.SameSequence b →
+      EqualOperands heap left right (.ok false)
+  | other {out : Except Error Bool} : rangeOperands left right = none →
+      EqualAt heap defaultDepth left right out → EqualOperands heap left right out
+
 /-- Operator rules yield either a Boolean or the error from the reached test. -/
 inductive Tests (heap : Heap) (left right : Value) : ComparisonOp → Except Error Bool → Prop where
   | eq {out : Except Error Bool} :
-      EqualAt heap defaultDepth left right out → Tests heap left right .eq out
+      EqualOperands heap left right out → Tests heap left right .eq out
   | ne {out : Except Error Bool} :
-      EqualAt heap defaultDepth left right out → Tests heap left right .ne ((! ·) <$> out)
+      EqualOperands heap left right out → Tests heap left right .ne ((! ·) <$> out)
   | mem {out : Except Error Bool} :
       ContainsAt heap defaultDepth left right out → Tests heap left right .mem out
   | notMem {out : Except Error Bool} :

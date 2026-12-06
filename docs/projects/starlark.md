@@ -23,10 +23,10 @@ for the slice are [Integers][integers], [Name binding and variables][names],
    separate grammar gap; lambdas need expression-level closure creation
    and the same lexical/default ordering, not desugaring to eagerly executed
    body expressions.
-2. **Range value equality.** Pinned `builtins.star` compares ranges that
-   denote the same sequence despite different bounds, and rejects range
-   ordering. An exact lazy comparison would also serve nested aggregate
-   equality without materializing ranges.
+2. **Comparison coverage.** Direct [lazy range equality](starlark-lists.md#lazy-range-equality)
+   now compares sequences despite different bounds, as in pinned
+   `builtins.star`. Range pairs reached inside aggregates and mixed range
+   comparisons remain separate. Pinned Go does not define range ordering.
 3. **Broader standard iterable builtins.** `enumerate`, `zip`, and
    `sorted` appear in `builtins.star`; extending the existing cursor and
    call/binder rules is preferable to adding independent ad hoc consumers.

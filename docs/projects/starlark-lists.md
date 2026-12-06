@@ -134,6 +134,46 @@ traversal rules to the bounded executable operation. The existing
 through operand effects, including RHS mutation visible through a left alias.
 [Ordering theorems](../../Silmaril/Languages/Starlark/Lists/Comparison/Thms.lean) · [Exact state controls](../../Silmaril/Languages/Starlark/Lists/Comparison/Checks.lean) · [UTF-8 coverage](starlark-frontend.md#comparison-membership-and-negation)
 
+## Lazy range equality
+
+`==` and `!=` admit two directly reached range operands. They compare the
+lengths, then the first element if nonempty, then the step if there are at
+least two elements. The exclusive stop matters only through the length;
+empty ranges all compare equal, and singletons do not compare their steps.
+The operation computes only descriptor properties: it traverses no cursor
+and does not read or allocate any Starlark heap cell.
+
+`sequenceEquals_iff_collect` proves the descriptor criterion equivalent to
+exact equality of the existing cursor's yielded sequences. `EqualOperands`
+uses a pointwise sequence specification and `tests_iff_evaluate` links it to
+the executable rule. In source, the left operand runs first, the right
+operand runs only after left success, and the comparison runs only after
+both succeed. Earlier effects survive faults and the comparison returns the
+entire reached state unchanged. The recursive equality used inside lists,
+tuples and dictionaries is unchanged, as are mixed operands, membership,
+ordering and range's unhashable status.
+
+The same rule as [pinned Go](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L907-L939)
+applies where the range descriptors agree. Lean retains exact integer range
+construction; no parity is claimed for Go constructor bounds or native-width
+wraparound in its length arithmetic. The differential uses zero-value Go
+options and includes both stride signs, sliced ranges, and sequences with
+billions of elements. Wider mixed/nested cases and checked integer-domain
+controls are separate from the shared comparisons.
+[Sequence theorem](../../Silmaril/Languages/Starlark/Lists/Comparison/Range/Thms.lean) ·
+[Source checks](../../Silmaril/Languages/Starlark/Frontend/Module/RangeEqualityChecks.lean)
+
+From the repository root, using a clean checkout of the pinned Go module:
+
+```sh
+lake build --wfail +Silmaril.Languages.Starlark.Frontend.Module.RangeEqualityChecks \
+  +Silmaril.Languages.Starlark.Lists.Comparison.Thms
+lake env lean -DautoImplicit=false -DwarningAsError=true --run \
+  scripts/starlark/frontend/RangeEqualityFixtures.lean /tmp/starlark-range-equality
+(cd "$pinned_go_checkout" && GOTOOLCHAIN=local go run \
+  "$silmaril_repo/scripts/starlark/frontend/range-equality-oracle.go" /tmp/starlark-range-equality)
+```
+
 ## String and range membership
 
 String membership recognizes contiguous substrings, including the empty

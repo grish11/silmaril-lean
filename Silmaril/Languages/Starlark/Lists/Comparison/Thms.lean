@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Languages.Starlark.Lists.Comparison.Operational.Defs
+public import Silmaril.Languages.Starlark.Lists.Comparison.Range.Thms
 import Silmaril.Proofs.Languages.Starlark.Lists.Comparison.Agreement
 import Silmaril.Proofs.Languages.Starlark.Lists.Comparison.Ordering
 import Init.Data.String.Lemmas.Pattern.Find.String
@@ -113,6 +114,19 @@ theorem orderedAt_iff (heap : Heap) (op : OrderOp) (depth : Nat) (left right : V
     (out : Except Error Bool) :
     OrderedAt heap op depth left right out ↔ orderedAt heap op depth left right = out :=
   Proofs.Languages.Starlark.Lists.Comparison.orderedAt_iff heap op depth left right out
+
+theorem equalOperands_iff (heap : Heap) (left right : Value) (out : Except Error Bool) :
+    EqualOperands heap left right out ↔ equalOperands heap left right = out :=
+  Proofs.Languages.Starlark.Lists.Comparison.equalOperands_iff heap left right out
+
+/-- Once both operands have run, direct range equality returns a Boolean
+without changing any part of the reached state. -/
+theorem apply_rangeEq (left right : RangeValue) (state : State) :
+    apply .eq (.range left) (.range right) state = .ok (.scalar (.bool (left.sequenceEquals right))) state := rfl
+
+/-- Direct range inequality complements the same test, also without effects. -/
+theorem apply_rangeNe (left right : RangeValue) (state : State) :
+    apply .ne (.range left) (.range right) state = .ok (.scalar (.bool (!left.sequenceEquals right))) state := rfl
 
 theorem tests_iff_evaluate (heap : Heap) (left right : Value) (op : ComparisonOp)
     (out : Except Error Bool) :
