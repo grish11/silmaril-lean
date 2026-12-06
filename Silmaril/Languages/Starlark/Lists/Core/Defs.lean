@@ -559,6 +559,7 @@ inductive Error where
   | enumerateStartType (value : Value)
   | enumerateStartOverflow (index : Int)
   | enumerateWorkLimit (items : Nat)
+  | enumerateSequentialLimit (limit : Nat)
   | zipIterable (position : Nat) (value : Value)
   | zipWorkLimit (rows : Nat)
   | sortedKeyType (value : Value)

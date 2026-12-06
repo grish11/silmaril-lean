@@ -79,7 +79,7 @@ out = run()
 "#,
     "shared", some "9", some "[]", "", none⟩, none⟩,
   ⟨⟨"enumerate_candidate", "out = enumerate((\"é\"[:1] + \"a\").codepoint_ords(), 3)\n",
-    "wider", some "[(3, 65533), (4, 97)]", none, "", none⟩, some (.builtinType .enumerate (.stringCodepoints true #[195, 97]))⟩,
+    "shared", some "[(3, 65533), (4, 97)]", none, "", none⟩, none⟩,
   ⟨⟨"outer_list_fault", r#"events = []
 xs = [1]
 def run():

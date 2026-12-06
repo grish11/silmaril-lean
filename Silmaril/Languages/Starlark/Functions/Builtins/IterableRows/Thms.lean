@@ -23,6 +23,17 @@ theorem enumeratesCursor_iff (index : Int64) (cursor : Cursor) (state : State) (
     EnumeratesCursor index cursor state out ↔ enumerateCursor index cursor state = out :=
   Silmaril.Proofs.Languages.Starlark.Functions.Builtins.IterableRows.cursor_iff index cursor state out
 
+/-- Counted traversal and unknown-length bounded-prefix traversal both
+agree with materialization on the entire outcome and reached state. -/
+theorem enumeratesSequential_iff (index : Int64) (cursor : SequentialCursor) (state : State)
+    (out : Outcome Lists.Value) :
+    EnumeratesSequential index cursor state out ↔ enumerateSequential index cursor state = out :=
+  Silmaril.Proofs.Languages.Starlark.Functions.Builtins.IterableRows.sequential_iff index cursor state out
+
+/-- Validated codepoint acquisition starts at byte zero without a guard. -/
+theorem acquireEnumerate_codepoints (ordinal : Bool) (bytes : Array UInt8) (state : State) :
+    acquireEnumerate (.stringCodepoints ordinal bytes) state = .ok (none, .runes ordinal ⟨⟨bytes⟩, 0⟩) state := rfl
+
 /-- Phase order, fault category and the entire reached state agree. -/
 theorem enumerates_iff (state : State) (source : Lists.Value) (start : Option Lists.Value) (out : Outcome Lists.Value) :
     Enumerates state source start out ↔ enumerateAt source start state = out :=
@@ -62,6 +73,21 @@ theorem enumeratesCursor_layout {index : Int64} {cursor : Cursor} {state final :
       final.heap[address]? = some ⟨.list (tupleRowRefs state.heap.size rows), false⟩ ∧
       tupleRowFields final.heap state.heap.size rows :=
   Silmaril.Proofs.Languages.Starlark.Functions.Builtins.IterableRows.cursor_layout ran
+
+/-- Codepoint enumeration materializes exactly the visited values once its
+frontier is exhausted, keeping the heap prefix and ordered row fields. -/
+theorem enumeratesRunes_layout {index : Int64} {ordinal : Bool} {cursor : RuneCursor}
+    {state final : State} {value : Lists.Value}
+    (ran : EnumeratesSequential index (.runes ordinal cursor) state (.ok value final)) :
+    ∃ values tail, BoundedPrefix enumerateLimit (.runes ordinal cursor) values tail ∧
+      SequentialSteps tail none ∧
+      let rows := indexedRows index values
+      let address := state.heap.size + rows.length
+      value = .list address ∧ final.heap.size = address + 1 ∧
+        (∀ i, i < state.heap.size → final.heap[i]? = state.heap[i]?) ∧
+        final.heap[address]? = some ⟨.list (tupleRowRefs state.heap.size rows), false⟩ ∧
+        tupleRowFields final.heap state.heap.size rows :=
+  Silmaril.Proofs.Languages.Starlark.Functions.Builtins.IterableRows.runes_layout ran
 
 /-- Validation errors, acquisition failures and both acquired exits keep the
 exact original guard stack, including duplicate outer guards. -/

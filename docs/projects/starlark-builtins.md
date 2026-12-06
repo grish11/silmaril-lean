@@ -2120,7 +2120,8 @@ Their agreement theorems connect the relations to the executable.
 |---|---|
 | `list`, `tuple` | Traverse forward once, then allocate the fresh result; no length query or pre-count. These materializers retain their existing uncapped collection profile. |
 | `any`, `all` | Visit only until decisive or exhausted. An ordinal NUL is false; a one-scalar text value, even NUL, is true. The reached state is unchanged. |
-| `enumerate`, `reversed` | Not admitted. Both need a yield-counted cap (1,024) for an unknown-length input; neither may use a byte-length sizing hint as a yield count. |
+| `enumerate` | [Bounded sequential collection](#enumerate) admits up to 1,024 yields. It uses byte-offset exhaustion only to distinguish equality from exceeding the bound. |
+| `reversed` | Not admitted. Its existing counted collect-and-reverse contract is unchanged. |
 | `sorted` | Not admitted. It must collect before decoration and keep the existing 20-item sort profile and callback/comparison schedule. |
 | `zip` | Not admitted. Go switches to row-wise, left-to-right `Next` as soon as there is an unknown length, and may consume a prefix of the incomplete row. The checked counted path is unchanged. |
 | `min`, `max` | [Streaming extrema](#streaming-min-and-max) use the same 1,024-item budget and visit/key/comparison order as counted inputs, with byte-offset exhaustion. No unused tail is collected. |
@@ -2359,21 +2360,37 @@ start must be an integer in the signed 64-bit range (not `bool`); the default
 is zero and successive indices wrap as in the pinned Go build on 64-bit hosts.
 
 The existing list, tuple, dictionary-key, range, and string-element-view
-cursors determine row order. Optional set and host iterators are outside this
-materialization cursor contract. A snapshot
-of at most 1,024 items supplies an ordered, fresh two-field tuple per item,
-followed by a fresh outer list, even for empty input. The fields retain the
-original item references. The checked cutoff rejects a longer cursor before
-collection or result allocation but after argument effects. Go has no
-corresponding 1,024-item cutoff. Acquired exits restore the exact incoming
-iterator stack, including already-active guards on the same input.
+cursors determine row order. Their exact-length preflight still rejects over
+1,024 items before any advance. Optional set and host iterators are outside
+this materialization cursor contract.
+
+Both codepoint views use a separate sequential path, starting at byte zero
+without a guard. Each advance yields the original scalar or ordinal (or one
+replacement yield per malformed byte). The index increments per yield, not
+per byte. The collector takes at most 1,024 ordered yields and tests the
+frontier for exhaustion without decoding item 1,025. A live frontier returns
+`.enumerateSequentialLimit 1024` without allocating result objects; no exact
+total is inferred. The counted cutoff retains `.enumerateWorkLimit items`.
+Both happen after argument effects and validation. Go has no corresponding
+cutoff. Its unknown-length branch advances and appends an indexed pair per
+yield until EOF; the checked model stages the shallow values before publishing
+any rows and exposes no allocator or iterator callbacks during collection.
+
+On success both paths allocate fresh two-field tuples in order, then a fresh
+outer list, even for empty input. The fields retain the original item values
+or references. Acquired exits restore the exact incoming iterator stack,
+including already-active guards on the same input.
 
 `enumerates_iff` relates the independent cursor/row rules to
 exact operational outcomes, including allocation and failure priority.
 `enumeratesCursor_layout` gives consecutive row addresses, their fields, the
 fresh list address, and preservation of the old heap prefix. The common builtin
 and call correspondence lemmas compose this boundary without changes to source
-grammar or argument normalization. This is not an assertion about Go heap layout.
+grammar or argument normalization. `boundedPrefix_iff` specifies the reached
+values and frontier independently of collection, and `boundedPrefix_length`
+proves that a live frontier consumed exactly the yield budget. The sequential
+branch uses the same tuple-row allocation judgment. This is not an assertion
+about Go heap layout.
 [Proof contract](../../Silmaril/Languages/Starlark/Functions/Builtins/IterableRows/Thms.lean) ·
 [Source and state checks](../../Silmaril/Languages/Starlark/Frontend/Module/EnumerateChecks.lean) ·
 [Pinned Go][go-library]
@@ -2386,7 +2403,10 @@ In the pinned starlark-go checkout, run `go run` on this repository's
 with that output directory. The first two fixtures preserve the exact corpus
 call expressions but replace the test-host assertions with `out` assignments.
 The oracle reports the 1,025-item case as a wider Go control, not a shared
-success. The existing `zip` and no-key `sorted` sources now run unchanged.
+success. `CodepointEnumerateChecks` and `CodepointEnumerateFixtures.lean`
+add unchanged custom rune-view witnesses for signed wraparound, malformed
+UTF-8, exact cap, validation/effect priority, result freshness and enclosing
+guards. Mixed-codepoint `zip` still has separate wider-Go controls.
 
 ## Zip
 
@@ -2418,6 +2438,19 @@ holds after success, late setup failure, and the checked row cutoff. A
 builtin error returns exactly the state reached by argument evaluation.
 The contract excludes unknown-length and host iterators, optional set
 materialization, bytes, and other unprovisioned iterable families.
+
+For mixed unknown/countable inputs, the pinned Go path is not a minimum of
+known positive counts or an early return on a known zero: one `Len == -1`
+selects the unknown-length branch after all preceding columns have been
+validated/acquired, and validation continues through the last column unless
+one fails. Each row tests `Next` left to right and stops on the first EOF.
+Thus `zip([], view)` does not advance `view`, whereas `zip(view, [])` can
+advance it once and discard that value. Only full rows reach the result;
+iterators are retired in argument order even on a later acquisition fault.
+A future checked mixed path needs a partial-row judgment and an explicit
+limit policy distinguishing a full extra row from a discarded final prefix,
+without counting runes or inspecting an unused suffix. The counted scheduler
+and its eager exact-size cutoff do not implement that contract.
 
 [Row steps and shortest-length proof](../../Silmaril/Languages/Starlark/Lists/Iteration/Synchronized/Thms.lean) ·
 [Exact results and cleanup](../../Silmaril/Languages/Starlark/Functions/Builtins/Zip/Thms.lean) ·
