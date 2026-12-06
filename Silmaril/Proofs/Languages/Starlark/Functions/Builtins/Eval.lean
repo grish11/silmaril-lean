@@ -659,4 +659,14 @@ theorem invokesBoolBytes_iff (state : State) (payload : Array UInt8) (out : Outc
     rw [← eqFlag, ← run]
     exact invokes_invoke ..
 
+theorem invokesBinaryStr_iff (state : State) (payload : Array UInt8) (out : Outcome Value) :
+    Invokes state (.stringRender .str) ⟨[.bytes payload], []⟩ out ↔
+      ∃ converted, BinaryStr.Converts payload converted ∧ out = fromExcept converted state := by
+  constructor
+  · intro h
+    exact ⟨_, (BinaryStr.converts_iff ..).mpr rfl, (invoke_eq_of_invokes h).symm⟩
+  · rintro ⟨_, h, rfl⟩
+    rw [← (BinaryStr.converts_iff ..).mp h]
+    exact invokes_invoke ..
+
 end Silmaril.Proofs.Languages.Starlark.Functions.Builtins

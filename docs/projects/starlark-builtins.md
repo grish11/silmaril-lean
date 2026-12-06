@@ -32,7 +32,7 @@ declaration-stack entry.
 | `len` | Exactly one | List, tuple or range length, dictionary entry count, or string and element-view byte length. Other represented types give a type error. |
 | `type` | Exactly one | A string naming the existing value tag, including `NoneType`, `function` and `builtin_function_or_method`. |
 | `repr` | Exactly one | Bounded quoted string text, scalar spellings, and bounded acyclic list, tuple, dictionary, and set text. |
-| `str` | Exactly one | Passes existing Starlark strings through and shares scalar and aggregate spellings with `repr`. |
+| `str` | Exactly one | Passes existing strings through, transcodes direct `bytes` to ordinary text, and shares the supported scalar and aggregate spellings with `repr`. |
 | `list` | Zero or one | Allocates a fresh mutable list. The optional iterable is a list, tuple, dictionary, range or string element view. |
 | `tuple` | Zero or one | Returns an immutable tuple over the same iterable domain. The internal tuple cell carries its structural key when hashable. |
 | `range` | One to three | Checks integer parameters in order, rejects a zero step, and returns an immutable range without allocating a heap cell. |
@@ -74,8 +74,8 @@ bytes for either new result, whereas pinned Go also returns larger
 results. `str` returns its existing string value with the original
 bytes and carrier. No new string is constructed and there is no size
 check on that identity path. A separate host control checks this on a
-65,537-byte raw string. The Starlark `bytes` type and its `str`
-transcoding rule remain outside the admitted domain.
+65,537-byte raw string. Direct binary arguments use the separate
+[transcoding contract](#binary-str), not this identity or quoting path.
 [Renderer and state theorems](../../Silmaril/Languages/Starlark/Functions/Builtins/StringRender/Thms.lean) · [UTF-8 quote theorem](../../Silmaril/Languages/Starlark/Functions/Builtins/StringQuote/Thms.lean)
 
 [Scalar and call controls](../../Silmaril/Languages/Starlark/Frontend/Module/StringRenderChecks.lean) · [Oracle reproduction](../../scripts/starlark/unicode/README.md#stock-repr-and-str)
@@ -2487,9 +2487,9 @@ delivery, then leave the reached state unchanged.
 
 [`BinaryEquals`](../../Silmaril/Languages/Starlark/Lists/Comparison/Thms.lean)
 and [`bytesObservations_exact`, `bytesComparison_exact`](../../Silmaril/Languages/Starlark/Frontend/Module/Bytes/Thms.lean)
-state the direct observations. Rendering, hashing (including dictionary
-keys), arithmetic, ordering, and iteration over binary carriers remain
-outside this profile.
+state the direct observations. Binary `repr`, aggregate rendering of binary
+leaves, hashing (including dictionary keys), arithmetic, ordering, and direct
+iteration over binary carriers remain outside this profile.
 
 ### Binary truth
 
@@ -2516,6 +2516,33 @@ probes use `bool(hello)`, `bool(goodbye)`, and the unchanged `not empty`
 expression outside the assertion harness. These probes do not establish
 whole-file support. The succeeding `str`, `repr`, ordering, dictionary key,
 and public hash sections are separate contracts.
+
+### Binary str
+
+`str(bytes)` converts a reached binary payload to an ordinary UTF-8 string.
+The shared rune decoder retains valid scalar encodings (including NUL and
+an already encoded U+FFFD), replacing each malformed input byte with one
+U+FFFD. It does not quote, emit `b` syntax, or pass a malformed raw string
+through. The ordinary-string `str` path, including raw strings, is still
+identity. The output cap is 65,536 bytes, measured after transcoding. The
+scan retains only a fitting prefix; once the cap is crossed, it measures
+the remaining decoded widths for the exact `.sequenceSizeLimit` fault
+without building an oversized result. Go has no corresponding cap.
+
+[`BinaryStr.converts_iff`](../../Silmaril/Languages/Starlark/Functions/Builtins/BinaryStr/Thms.lean)
+checks the complete transcode against independent canonical-prefix and
+malformed-byte steps. [`invokesBinaryStr_iff`](../../Silmaril/Languages/Starlark/Functions/Builtins/Thms.lean)
+relates the exact result or fault to the full state after ordinary argument
+preparation. Only direct calls to `str` take this path. Binary `repr`,
+format fields, aggregate leaves, and `fail` use different rendering
+contracts and are not enabled here.
+
+At Go pin `4f4267fb140d1e8b91c9bce55cee2f809e8840dd`, the six calls in
+`bytes.star:50–55` run independently of the assertion host. Line 51 preserves
+`hello, 世` and emits two replacement scalars for the truncated suffix;
+line 55 emits three for `ed b0 80`. These are exact call operands in result
+assignments, not execution of the original assertion statements. The
+[frontend boundary](starlark-frontend.md#leading-loads-and-utf-8-graphs) is unchanged.
 
 ## Bytes construction
 

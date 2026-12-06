@@ -37,6 +37,12 @@ theorem invokesBoolBytes_iff (state : State) (payload : Array UInt8) (out : Outc
       ∃ flag, BytesTruth state payload (.ok flag state) ∧ out = .ok (boolValue flag) state :=
   Proofs.Languages.Starlark.Functions.Builtins.invokesBoolBytes_iff state payload out
 
+/-- Exact success or fault and full reached state at the direct binary `str` call. -/
+theorem invokesBinaryStr_iff (state : State) (payload : Array UInt8) (out : Outcome Lists.Value) :
+    Invokes state (.stringRender .str) ⟨[.bytes payload], []⟩ out ↔
+      ∃ converted, BinaryStr.Converts payload converted ∧ out = fromExcept converted state :=
+  Proofs.Languages.Starlark.Functions.Builtins.invokesBinaryStr_iff state payload out
+
 /-- Dispatch the saved byte view after all operands have been evaluated and expanded. -/
 theorem invokeElemOrds_exact (bytes : Array UInt8) (actual : Actual) (state : State) :
     invoke (.stringElemOrds bytes) actual state =
