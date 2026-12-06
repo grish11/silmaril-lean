@@ -8,9 +8,9 @@ import Silmaril.Proofs.Wasm.Binaryen.Toolkit.WatSyntaxTotal.MemoryGlobal.Readbac
 /-! # Read-back of types, imports, `i32` memories and defined `i32` globals
 
 * **memory field** (`i32Memory_inverse`, `parseFields_cons_memory`, `memories_inverse_append`):
-  `MemoryInverse` for every `i32` memory, from #8379's `memory_parser_inverse`; one
-  `parseFields?` step on a `memory` field; and a generic memories-list step over any
-  already-parsed tail;
+  `MemoryInverse` for every `i32` memory, from #8379's `memory_inverse` and
+  `parseMemory_head`; one `parseFields?` step on a `memory` field; and a generic memories-list
+  step over any already-parsed tail;
 * **composition** in `moduleSyntax?` field order (types, imports, memories, globals): dispatch
   (`typeImportsMemoriesGlobalsModule_syntax_readback`) and the executable text round trip
   (`numericTypeImportsMemoriesGlobals_text_roundtrip`,
