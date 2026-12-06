@@ -1461,9 +1461,11 @@ Other argument sites and the protected-suite unpack route are unchanged. -/
 def observeClosurePairArgument? (space : Namespace) (context : CallContext) (source : Argument) :
     Option (Except ModuleFailure Value × List CallEvent × Heap) := do
   let .call name [.literal (.int input)] := source | none
-  let some (.function closure) := space.lookupGlobal name | none
-  unless context.acceptsPublishedCall closure 1 && closure.closureTuple.isNone do none
+  unless context.frameBuiltins.isNone do none
+  let some (.function closure) := (applyGlobalWrites space context.heap).lookupGlobal name | none
+  unless closure ∈ context.published ∧ closure.closureTuple.isNone do none
   let .ok definition := Core.Closure.Dispatch.resolve context.table closure.code | none
+  unless definition.parameters.slots.length == 1 do none
   let some _ := ClosurePair.check definition.body (fun _ => false) | none
   let state := ordinaryCall space context closure [.literal (.int input)]
   return argumentObservation name (match state with

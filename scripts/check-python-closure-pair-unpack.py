@@ -81,7 +81,7 @@ def observe(upstream):
         'long_unpack': ('empty', 'inc=7\ndec=8\n' + reached + 'inc,dec,h = f(5)\ntail=1\n'),
         'entered_lookup_error': ('empty', reached.replace('    return inc, dec', '    assert missing\n    return inc, dec')
                                  + 'inc,dec=f(4)\ntail=1\n'),
-        'cutoff': ('cutoff', base + unpack + 'tail=1\n'),
+        'cutoff': ('cutoff', reached + 'inc,dec=f(6)\ntail=1\n'),
         'missing_factory': ('empty', 'inc,dec=f(0)\ntail=1\n'),
         'masked_factory': ('empty', base + 'f=90\n' + unpack + 'tail=1\n'),
         'refuse_rebound_slot': ('empty', base.replace('    return inc, dec', '    inc = dec\n    return inc, dec') + unpack),
@@ -160,7 +160,7 @@ def check(report):
     cutoff = model['cutoff']
     assert 'directCallFuelExhausted' in cutoff['seeded'] and not cutoff['receipts']
     assert cutoff['globals']['inc'] is cutoff['globals']['dec'] is cutoff['globals']['tail'] is None
-    assert cutoff['heap']['cells'][0] == 37 and len(cutoff['heap']['cells']) < 4
+    assert cutoff['globals']['marker'] == 6 and cutoff['heap'] == {'cells': [37,6], 'writes': []}
     for tag, error in [('missing_factory','nameError "f"'), ('masked_factory','notCallable')]:
         assert error in model[tag]['seeded'] and model[tag]['heap']['cells'] == [37], tag
     for tag, row in model.items():

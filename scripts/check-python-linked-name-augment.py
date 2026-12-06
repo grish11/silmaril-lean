@@ -184,6 +184,7 @@ def check(report):
     base = 'python-reference/scope/'
     tuple_cell = 'Silmaril.Languages.Python.Core.Closure.Value.closureTupleData [{ address := 1 }]'
     completed = {
+        'nonlocal-function:16': (0, 2, ['f', 'inc', 'inc', 'dec', 'dec']),
         'nonlocal-function-vardef:17': (0, 2, ['f', 'inc', 'inc', 'dec', 'dec']),
         'nonlocal-function-vardef-shadow:18': (3, 1, ['f', 'inc', 'inc', 'dec', 'dec', 'inc']),
         'nested-nonlocal:14': (3, 2, ['f', 'g', 'h']),
@@ -217,9 +218,6 @@ def check(report):
             assert row['heap'] == {'cells': [37], 'writes': []} and row['globals']['global_x'] == 1
             assert len(row['receipts']) == 1 and row['receipts'][0][0] == '___assertRaises'
             assert 'unboundLocal 0' in row['receipts'][0][2]
-        blocked = model[f'{base}nonlocal-function:16:{profile}']
-        assert blocked['ordinary']['completion'].endswith('.Completion.normal') and 'unsupported' in blocked['seeded']
-        assert blocked['heap'] == {'cells': [37], 'writes': []} and [r[0] for r in blocked['receipts']] == ['f']
         later = model[f'python-reference/types/test-add-with-funcs:16:{profile}']
         assert 'expressionProfile' in later['compiler']
         matched(f'python-reference/types/test-add-with-funcs:10:{profile}')
