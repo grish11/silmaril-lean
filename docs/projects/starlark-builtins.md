@@ -1343,6 +1343,49 @@ accumulation. `readsInteger_iff` covers sign and prefix selection;
 `intCall_state` preserves the entire reached operand state on both
 exits, with no heap allocation or change to iterator guards.
 
+## Float conversion
+
+Default `float()` returns positive zero. `float(x)` maps Booleans to zero
+or one, uses exact nearest-even conversion for integers, and returns an
+existing binary64 value unchanged, even for signed zero and NaN payloads.
+After ordinary operand evaluation and expansion, any keyword faults before
+arity or conversion. With no keywords, excess positionals fault before
+conversion. Non-numeric, non-string carriers are rejected.
+
+The [pinned Go builtin](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L391-L444)
+and [Go 1.25.14 text grammar](https://github.com/golang/go/blob/go1.25.14/src/strconv/atof.go)
+separate special spellings from finite numerals. The checked text parser
+accepts an optional ASCII sign, decimal significands with optional `e`
+exponents, and `0x` hexadecimal significands with mandatory `p` exponents.
+Either may use a point; the significand needs at least one digit. Separators
+must join digits, except that a hexadecimal prefix may precede one before a
+hex digit. Exponent digits are decimal. Exact case-insensitive `Inf`,
+`Infinity` and `NaN` accept either sign; signed NaN spellings yield the same
+pinned `0x7ff8000000000001` word. No trimming or Unicode digits/signs are
+admitted. An empty string has its own fault. These are runtime string rules,
+not changes to source tokens.
+
+`FloatText.ReadsToken` specifies signed coefficients and exact scales.
+Only after recognition does rounding use a rational and the certified
+binary64 nearest-even converter, including subnormal ties, carry to the
+least normal, and the overflow midpoint. A finite spelling that rounds to
+infinity faults (as does an overflowing integer, with a distinct fault).
+An invalid suffix wins over overflow. Underflow to zero retains the text
+sign. There is no host floating-point parse or intermediate rounding.
+
+Text is checked up to **768 bytes**; a valid nonzero finite token is rounded
+only when the absolute adjusted exponent is at most **4,096** (decimal or
+binary powers, after subtracting the fractional digit scale). The length
+check precedes scanning; invalid syntax wins over the exponent cutoff; zero
+coefficients need no exponentiation. Bounds are checked-only faults and
+apply neither to integer inputs nor to existing float values. Bytes, host
+values and optional provisioning are unchanged.
+
+See [`readsToken_iff`](../../Silmaril/Languages/Starlark/FloatText/Thms.lean)
+and [`roundsFloat_iff`, `convertsFloat_iff`, `floatCalls_iff` and `floatCall_state`](../../Silmaril/Languages/Starlark/Functions/Builtins/FloatConversion/Thms.lean).
+The call rules preserve the complete state reached by operand evaluation on
+success or failure, with no allocation or guard change.
+
 ## Resolved binary64 values
 
 A resolved client can supply `Starlark.Value.float bits` through the scalar
@@ -2659,7 +2702,7 @@ Loops can [unpack items into nested name patterns](starlark-functions.md#loop-ta
 Additional value types include bytes, sets, other iterable views and host values.
 The other pinned universal
 functions are `bytes`, `dir`,
-`fail`, `float`, `getattr`, `hasattr`, `hash`,
+`fail`, `getattr`, `hasattr`, `hash`,
 `print`, `reversed`, and `set`. Larger inputs to `sorted` and more than
 1,024 visits by `min` or `max` are also open. The coverage guide lists the remaining methods.
 [Lazy range subscript reads](starlark-functions.md#lazy-range-subscript-reads) · [Coverage obligations](starlark.md#coverage-obligations)
