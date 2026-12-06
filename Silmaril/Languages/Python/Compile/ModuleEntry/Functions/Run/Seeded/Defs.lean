@@ -2134,6 +2134,58 @@ def collectorFrameRead (space : Namespace) (heap : Heap) (entries : List Core.Mo
       | .atom _ | .dictionary _ | .emptyTuple => heap.readNamespaceValue value
       | .buildClass | .linkedClass _ => .error .unsupportedPreparedCall
 
+/-- Read the live module overlay and the actual captured dictionary. The
+ambient Seeded builtin table is not a fallback for missing captured keys. -/
+def capturedKeywordLookup (space : Namespace) (heap : Heap) (entries : List Core.Module.Dictionary.NamespaceEntry)
+    (name : String) : Except SelectedTupleEquality.Stop Core.Closure.Value :=
+  match collectorFrameRead (applyGlobalWrites space heap) heap entries name with
+  | none => .error (.raised (.nameError name))
+  | some (.error _) => .error .unsupported
+  | some (.ok value) => .ok value
+
+/-- Lookup has already distinguished a real miss from an unprojectable key.
+Do not re-classify it through the independent ambient builtin table. -/
+def capturedKeywordStop (space : Namespace) (heap : Heap) : SelectedTupleEquality.Stop → ModuleFailure
+  | .raised (.nameError name) => .raised (.runtime (.nameError name))
+  | stop => stop.seededFailure space heap
+
+def capturedKeywordRefusal (space : Namespace) (context : CallContext)
+    (stop : SelectedTupleEquality.Stop) : Effect × Heap :=
+  finishGlobalWrites space (⟨.error (capturedKeywordStop space context.heap stop), [], none⟩, context.heap)
+
+/-- Only the closed keyword site may consume this captured-frame route.
+Selection still resolves the live published descriptor and checks the
+capture-free saved-default local tuple body, not an arbitrary callable. -/
+def observeCapturedKeyword? {scope : Scope} (space : Namespace) (context : CallContext)
+    (publication : AdjacentPublication) (instruction : Instruction scope) : Option AdjacentCallResult := do
+  let .keywordTuple site := instruction | none
+  let object ← context.frameBuiltins
+  unless site.keywordActuals.isSome && site.inner == publication.name &&
+      decide (publication.closure ∈ context.savedPublished ∧ publication.closure ∉ context.published) do none
+  let entries ← context.heap.namespaceDictionaryEntries? object
+  let lookup := capturedKeywordLookup space context.heap entries
+  match SelectedTupleEquality.select lookup context.table [publication.closure] site with
+  | .error stop => return ⟨capturedKeywordRefusal space context stop, none⟩
+  | .ok selected =>
+    let session := { callbackSession space context.heap with
+      globals := fun name => (lookup name).toOption }
+    let observed := SelectedTupleEquality.runSelected session context.table context.fuel selected
+    let retained := if observed.retainsPublication then some publication else none
+    return ⟨SelectedTupleEquality.settleSeeded space site observed, retained⟩
+
+def unselectedKeywordEffect (space : Namespace) (context : CallContext)
+    (site : SelectedTupleEquality.Site) : Effect × Heap :=
+  match context.frameBuiltins with
+  | none =>
+    let current := applyGlobalWrites space context.heap
+    let stop := site.unselectedKeyword (SelectedTupleEquality.seededLookup current)
+    (⟨.error (stop.seededFailure current context.heap), [], none⟩, context.heap)
+  | some object =>
+    let stop := match context.heap.namespaceDictionaryEntries? object with
+      | some entries => site.unselectedKeyword (capturedKeywordLookup space context.heap entries)
+      | none => .unsupported
+    capturedKeywordRefusal space context stop
+
 def collectorSession? (space : Namespace) (context : CallContext) : Option Core.Module.Functions.Session :=
   match context.frameBuiltins with
   | none => some (callbackSession space context.heap)
@@ -2643,10 +2695,7 @@ def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruct
     (⟨((checkTupleChain space test).map fun _ => none).mapError ModuleFailure.ofCall, [], none⟩, context.heap)
   | .textSliceGuard test =>
     (⟨((checkTextSliceGuard space test).map fun _ => none).mapError ModuleFailure.ofCall, [], none⟩, context.heap)
-  | .keywordTuple site =>
-    let current := applyGlobalWrites space context.heap
-    let stop := site.unselectedKeyword (SelectedTupleEquality.seededLookup current)
-    (⟨.error (stop.seededFailure current context.heap), [], none⟩, context.heap)
+  | .keywordTuple site => unselectedKeywordEffect space context site
   | .assertVarNames receiver needle =>
     (⟨(checkVarNames space context.table receiver needle).map fun _ => none, [], none⟩, context.heap)
   | .assertCodeMetadata field receiver needle =>
@@ -2767,7 +2816,8 @@ def runInstructionsIn {scope : Scope} (space : Namespace) (context : CallContext
       | none => none
       | some publication =>
         (observeAdjacentTupleResult? space context publication instruction).orElse fun _ =>
-          observeAdjacentCallbackResult? space context adjacent instruction
+          (observeCapturedKeyword? space context publication instruction).orElse fun _ =>
+            observeAdjacentCallbackResult? space context adjacent instruction
     let ((item, heap), updatedLists) := match pending with
       | none => effectWithLists space context instruction lists
       | some observed => (observed.outcome, lists)

@@ -59,7 +59,35 @@ theorem runAdjacentTuple_fallback {scope : Source.Scope} (space : Namespace) (co
       runInstructionsIn space context (.nestedCall destination name arguments :: tail) lists := by
   have absent : observeAdjacentTupleResult? (scope := scope) space context publication (.nestedCall destination name arguments) = none := by
     simpa [observeAdjacentTuple?] using refused
-  simp [runInstructionsIn, absent, observeAdjacentCallbackResult?, SelectedCallback.Site.check?, bind, Option.bind]
+  simp [runInstructionsIn, absent, observeCapturedKeyword?, observeAdjacentCallbackResult?,
+    SelectedCallback.Site.check?, bind, Option.bind]
+
+/-- A captured miss never consults the ambient Seeded builtin table. -/
+theorem capturedKeywordLookup_missing (space : Namespace) (heap : Heap)
+    (entries : List Core.Module.Dictionary.NamespaceEntry) (name : String)
+    (global : Core.Module.SeededCall.lookupBinding (applyGlobalWrites space heap).moduleGlobals name = none)
+    (captured : Core.Module.Dictionary.namespaceLookup entries (Core.Closure.Class.attributeKey name) = none) :
+    capturedKeywordLookup space heap entries name = .error (.raised (.nameError name)) := by
+  simp [capturedKeywordLookup, collectorFrameRead, global, captured]
+
+/-- The reached module binding wins even when it cannot be projected. -/
+theorem capturedKeywordLookup_global (space : Namespace) (heap : Heap)
+    (entries : List Core.Module.Dictionary.NamespaceEntry) (name : String) (value : Core.Module.SeededCall.Value)
+    (global : Core.Module.SeededCall.lookupBinding (applyGlobalWrites space heap).moduleGlobals name = some value) :
+    capturedKeywordLookup space heap entries name =
+      (ordinaryValue? value).elim (.error .unsupported) .ok := by
+  cases projected : ordinaryValue? value <;> simp [capturedKeywordLookup, collectorFrameRead, global, projected]
+
+/-- Only the keyword action can take the new captured-frame path. -/
+theorem observeCapturedKeyword_positional {scope : Source.Scope} (space : Namespace) (context : CallContext)
+    (publication : AdjacentPublication) (destination : Core.Module.Functions.Destination)
+    (name : String) (arguments : List Argument) :
+    observeCapturedKeyword? (scope := scope) space context publication (.nestedCall destination name arguments) = none := rfl
+
+/-- A lookup stop has no synthetic call receipt. The reached write overlay
+is replayed before reporting the stop, just as on a selected invocation. -/
+theorem capturedKeywordRefusal_noReceipt (space : Namespace) (context : CallContext)
+    (stop : SelectedTupleEquality.Stop) : (capturedKeywordRefusal space context stop).1.calls = [] := rfl
 
 /-- An intervening scalar step cannot carry adjacency into its tail. -/
 theorem runScalar_dropsAdjacency {scope : Source.Scope} (space : Namespace) (context : CallContext)
