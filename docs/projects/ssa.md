@@ -5227,11 +5227,33 @@ The continuation cannot jump back to its own label.
          way only (`flat_strict`), and swapping the join row's exits is
          rejected (`flat_swap_not`), via equal test-model runs with the
          structured two-exit code.
-         Not covered: the reachable-only `FlatLetCase.entryCheck` on
-         `FiniteCFG` rows with `let` bodies. Only erased-tree agreement of
-         `compileReachable` with the original `g.erase` is established. The
-         missing obligation is categorical or native-replay agreement of
-         `g.erase` with `unpackLink (List.ofFn D) ((compileReachable w r).guardedSSA 0)`.
+       - the reachable-only checker on `FiniteCFG` rows with `let` bodies
+         ([`FlatLetCase.Exit`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/FlatLetCase/Exit/Thms.lean),
+         [`FlatReach`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/Native/Ordered/FlatReach/Thms.lean)).
+         - `exitReachable` writes the reachable expansion as `FiniteExit` at
+           the original exits, compiling each row under a renaming.
+         - `exitReachable_replay`: `g.erase` is natively equal to it. The
+           proof applies `reentry` at each entered row and local branch β at
+           each local jump, and discards the whole CFG at each exit
+           (`cfgBrExit`/`cfgZero`/`cfgOutward`). Unreachable rows are only
+           typed, so they may be cyclic.
+         - `exitReachable_term`: its packed term is exactly the term emitted
+           by `compileReachable`.
+         - `compileReachable_unpack`: with the #8569 pack/unpack round trip
+           and `Code.roundTrip_in`, `g.erase` is natively (`PureReplayEqv`)
+           `unpackLink (List.ofFn D) ((compileReachable w r).guardedSSA 0)`.
+           No erased-tree agreement is used.
+         - At `TSig`: `exitLe_iff_valid`, `exitLe_iff_refine` (translated
+           LetCase refinement) and `exitLe_iff_traceValid`.
+         - Not covered: reachable rows with `let₂`. `FiniteExit` has no
+           two-binder destructuring, so these need a multi-exit structured
+           form with pair destructuring.
+         Regression
+         ([`FlatReachExample`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/Native/Ordered/FlatReachExample/Thms.lean)):
+         a table with a reachable join, a `let` row, an unreachable two-row
+         cycle and two `()` exits. `entryCheck` accepts it and the global rank
+         check rejects it. `lo < hi` holds one way only, and the exit swap is
+         rejected natively, by validity and at the fixed `JT`.
        Operational reflection of flat RTL tables is separate work.
     Consequently ([`Table.nativeAgree_iff_iterAbortEquiv`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/Positional/Iter/Validity/Thms.lean))
     two cyclic tables agree natively in every repaired-class model exactly
