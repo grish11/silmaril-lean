@@ -13,6 +13,7 @@ import Silmaril.Proofs.Wasm.Wax.Full.Conditions.Compose
 import Silmaril.Proofs.Wasm.Wax.Full.Conditions.ComposeFields
 import Silmaril.Proofs.Wasm.Wax.Full.Conditions.ComposeStmts
 import Silmaril.Proofs.Wasm.Wax.Full.Conditions.ComposeAttrs
+import Silmaril.Proofs.Wasm.Wax.Full.Conditions.PlanKey
 
 public section
 
@@ -486,5 +487,46 @@ theorem exAttrModule_compose :
       specialize [("a", .bool true)] m₁ = .ok m' ∧
       specialize ([("b", .bool false)] ++ [("a", .bool true)]) exAttrModule = .ok m' :=
   Proofs.Wasm.Wax.Full.Conditions.ComposeAttrs.exAttrModule_compose
+/-! # The owner plan's seed key
+
+`plan` (Phase A) skips a queued seed when an earlier run's seed had the same key
+(`seedKey`: which retained configurations satisfy every literal of the seed; `plan`'s
+local `key` is `seedKey vs configs`). If two seeds with equal keys are tested under the
+same appended literals, they yield the same satisfiability result: `satisfiable` of
+`s ++ l` reads `s` only through its key entries. That is a local property of the plan's
+satisfiability test; it does not say what the skipped run would have done otherwise
+(its decisions, owners or queue), nor anything about the plan as a whole. It is about
+the retained configurations (the ones `configurations` keeps, which `plan` is given),
+not about upstream's seed deduplication by BDD identity. -/
+
+/-- **Equal seed keys, equal satisfiability under every suffix.** -/
+theorem satisfiable_append_of_seedKey {vs : Vars} {configs : List Config} {s₁ s₂ : Literals}
+    (h : seedKey vs configs s₁ = seedKey vs configs s₂) (l : Literals) :
+    satisfiable vs configs (s₁ ++ l) = satisfiable vs configs (s₂ ++ l) :=
+  Proofs.Wasm.Wax.Full.Conditions.PlanKey.satisfiable_append_of_seedKey h l
+
+/-- Equal seed keys stay equal under every suffix. -/
+theorem seedKey_append_of_seedKey {vs : Vars} {configs : List Config} {s₁ s₂ : Literals}
+    (h : seedKey vs configs s₁ = seedKey vs configs s₂) (l : Literals) :
+    seedKey vs configs (s₁ ++ l) = seedKey vs configs (s₂ ++ l) :=
+  Proofs.Wasm.Wax.Full.Conditions.PlanKey.seedKey_append_of_seedKey h l
+
+/-- Example: two different seeds, `a` and `not(not(a))`, with the same key... -/
+theorem exSeeds_ne : exSeed₁ ≠ exSeed₂ := Proofs.Wasm.Wax.Full.Conditions.PlanKey.exSeeds_ne
+
+theorem exSeeds_key : seedKey exVars exConfigs exSeed₁ = seedKey exVars exConfigs exSeed₂ :=
+  Proofs.Wasm.Wax.Full.Conditions.PlanKey.exSeeds_key
+
+/-- ...a suffix, `b`, that cuts the configurations the seed holds from two to one... -/
+theorem exSuffix_cuts :
+    seedKey exVars exConfigs exSeed₁ = [true, true, false, false] ∧
+      seedKey exVars exConfigs (exSeed₁ ++ exSuffix) = [true, false, false, false] :=
+  Proofs.Wasm.Wax.Full.Conditions.PlanKey.exSuffix_cuts
+
+/-- ...and a suffix, `not(a)`, under which both seeds are unsatisfiable. -/
+theorem exSuffix_unsat :
+    satisfiable exVars exConfigs (exSeed₁ ++ exSuffixFalse) = false ∧
+      satisfiable exVars exConfigs (exSeed₂ ++ exSuffixFalse) = false :=
+  Proofs.Wasm.Wax.Full.Conditions.PlanKey.exSuffix_unsat
 
 end Silmaril.Wasm.Wax.Full.Conditions
