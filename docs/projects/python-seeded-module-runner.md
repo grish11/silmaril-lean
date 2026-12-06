@@ -378,11 +378,33 @@ assertions are unchanged.
 Ordinary and Finite share the reached-state suite projection. Seeded
 calls that already enter through the checked Ordinary direct-call route
 retain the exact error and reached heap; this rule adds no call entry
-permission or extra receipt. The unchanged `testfunctions2.py` now
-reaches the body expression check, but still refuses its tuple subscript.
-Live `len` dispatch and the outer call-result identity test are separate
-boundaries. See `scripts/check-python-body-integer-message.py` for CPython
-3.13.5 differential, priority and refusal controls.
+permission or extra receipt. See `scripts/check-python-body-integer-message.py` for CPython 3.13.5
+message, priority and refusal controls.
+
+### Exact tuple subscripts in linked bodies
+
+A named receiver can be subscripted by a signed integer literal or a
+live name. Equality of that result with an integer literal uses the
+existing checked comparison. The operands are read receiver first, then
+index; only then does the tuple profile check the two values. It accepts
+flat tuples (including empty tuples and heap-backed tuples with matching
+witnesses) and exact integer keys. Neither a Boolean key nor a non-tuple
+receiver uses the stock sequence fallback. They remain checked executor
+faults, not Python index errors. The existing sequence evaluator handles
+negative indices and distinguishes in-width out-of-range indices from
+arbitrary integers outside the signed index width. The read does not
+allocate or reconstruct a tuple, and does not change other subscript paths.
+
+The same reached-state projection covers Ordinary and Finite operands.
+An already authorized Seeded direct call can reach the same operation,
+including after the Ordinary binder packs actual scalar `*args` in a
+nested ordinary call. Direct Seeded module calls to a collector do not
+gain authorization. The unchanged `testfunctions2.py` now lowers both
+indexed comparisons and the message addition; it still refuses the third
+comparison (`len(x) == 2`) at compile time. The outer `is None` call-result
+assertion is also outside this rule. See
+`scripts/check-python-linked-tuple-index.py` for differential, projection,
+and refusal controls.
 
 ### Flat tuple module values
 

@@ -43,6 +43,27 @@ theorem defined_call_argument_error {table : CodeTable} {globals : GlobalLookup}
       none (.delivering reached stack (.error error)) :=
   .callError (.argumentError resolved failed)
 
+theorem tupleIndex_receiverError {H : Type} (ops : Preparation H) (globals : GlobalLookup)
+    {layout : Layout} (frame : Frame layout) (receiver index : Operand layout)
+    (before reached : H) (error : Failure) (left : receiver.evalWith ops globals frame before = .error error reached) :
+    (Operand.tupleIndex receiver index).evalWith ops globals frame before = .error error reached := by
+  simp [Operand.evalWith, bind, EStateM.bind, left]
+
+theorem tupleIndex_indexError {H : Type} (ops : Preparation H) (globals : GlobalLookup)
+    {layout : Layout} (frame : Frame layout) (receiver index : Operand layout) (before afterReceiver reached : H)
+    (target : Value) (error : Failure) (left : receiver.evalWith ops globals frame before = .ok target afterReceiver)
+    (right : index.evalWith ops globals frame afterReceiver = .error error reached) :
+    (Operand.tupleIndex receiver index).evalWith ops globals frame before = .error error reached := by
+  simp [Operand.evalWith, bind, EStateM.bind, left, right]
+
+theorem tupleIndex_values {H : Type} (ops : Preparation H) (globals : GlobalLookup)
+    {layout : Layout} (frame : Frame layout) (receiver index : Operand layout) (before afterReceiver reached : H)
+    (target key : Value) (left : receiver.evalWith ops globals frame before = .ok target afterReceiver)
+    (right : index.evalWith ops globals frame afterReceiver = .ok key reached) :
+    (Operand.tupleIndex receiver index).evalWith ops globals frame before =
+      withHeap reached (readTupleIndex (ops.project reached) target key) := by
+  simp [Operand.evalWith, bind, EStateM.bind, left, right, readHeap]
+
 theorem invokeStockBytes_omitted (heap : Heap) (text : Core.Text) :
     invokeImmediate Preparation.ordinary heap [.text text] (.stockBuiltin .bytes) =
       .error (.defined (Class.typeError "string argument without an encoding")) heap := rfl

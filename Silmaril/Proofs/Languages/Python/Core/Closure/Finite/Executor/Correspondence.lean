@@ -732,6 +732,7 @@ private theorem evalWith_project {layout : Layout} (globals : GlobalLookup) (fra
           exact ihRight reached
   | stockEquality _ left right ihLeft ihRight
   | sequenceIndex left right ihLeft ihRight
+  | tupleIndex left right ihLeft ihRight
   | closureIndex left right ihLeft ihRight
   | flatListEqual left right ihLeft ihRight
   | binaryInt op left right ihLeft ihRight
@@ -842,6 +843,12 @@ private theorem evalWith_project {layout : Layout} (globals : GlobalLookup) (fra
     simpa only [Operand.prepareIn, Operand.evalWith, finiteHeap, ordinaryHeap] using
       applyDictionaryDisplay_project heap (Core.Closure.Executor.evalComputedDictionaryIn globals heap.project frame items)
   | _ => first | rfl | exact withHeap_project heap _
+
+theorem tupleIndex_project {layout : Layout} (globals : GlobalLookup) (frame : Frame layout)
+    (receiver index : Operand layout) (heap : HeapTable) :
+    Try.mapReached HeapTable.project ((.tupleIndex receiver index : Operand layout).evalWith
+      preparation globals frame heap) = (.tupleIndex receiver index : Operand layout).prepareIn globals heap.project frame :=
+  evalWith_project globals frame (.tupleIndex receiver index) heap
 
 private theorem bind_project {α β : Type}
     (first : EStateM Failure HeapTable α) (first' : EStateM Failure Heap α)

@@ -19,6 +19,14 @@ theorem invokeStockExecWith_project (heap : HeapTable) (callerBuiltins : Option 
       Closure.Executor.invokeStockExecWith .ordinary heap.project callerBuiltins some arguments :=
   Proofs.Languages.Python.Core.Closure.Finite.Executor.invokeStockExecWith_project heap callerBuiltins arguments
 
+/-- Both successful reads and operand/profile failures project with the exact reached heap. -/
+theorem tupleIndex_project {layout : Layout} (globals : GlobalLookup) (frame : Frame layout)
+    (receiver index : Closure.Executor.Operand layout) (heap : HeapTable) :
+    Try.mapReached HeapTable.project ((.tupleIndex receiver index : Closure.Executor.Operand layout).evalWith
+      preparation globals frame heap) = (.tupleIndex receiver index : Closure.Executor.Operand layout).prepareIn
+        globals heap.project frame :=
+  Proofs.Languages.Python.Core.Closure.Finite.Executor.tupleIndex_project globals frame receiver index heap
+
 theorem advanceWith_project (rows : CodeRows) (globals : GlobalLookup) (builder : Class.Builder)
     (source : State) :
     (advanceWith rows globals builder source).map Transition.project =

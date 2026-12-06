@@ -49,6 +49,8 @@ inductive Expr (layout : Core.Closure.Layout) where
   | eqTuple (left : Expr layout) (right : List (TupleItem layout))
   | eqNames (left right : Expr layout)
   | eqItemInt (receiver : Expr layout) (key : Core.Text) (right : Int)
+  | tupleIndex (receiver index : TupleItem layout)
+  | eqTupleIndexInt (receiver index : TupleItem layout) (right : Int)
   | dictLacks (key : Core.Text) (receiver : Expr layout)
   | add (left right : Expr layout)
   | mul (left right : Expr layout)
@@ -86,6 +88,20 @@ inductive TupleItemsTranslation (scope : Scope) :
   | cons {item items operand operands}
       (head : TupleItemTranslation scope item operand) (tail : TupleItemsTranslation scope items operands) :
       TupleItemsTranslation scope (item :: items) (operand :: operands)
+
+/-- The linked subscript accepts a live name or a signed integer literal as
+its key. A live name is checked again for the exact integer tag at runtime. -/
+inductive TupleIndexKey (scope : Scope) : Source.Expr → TupleItem (frameLayout scope) → Prop where
+  | literal {source value} (checked : Compile.ModuleEntry.integerLiteral? source = some value) :
+      TupleIndexKey scope source (.literal (.int value))
+  | name {name operand} (read : TupleItemTranslation scope (.name name) operand) :
+      TupleIndexKey scope (.name name) operand
+
+inductive TupleIndexTranslation (scope : Scope) : Source.Expr → TupleItem (frameLayout scope) →
+    TupleItem (frameLayout scope) → Prop where
+  | read {name key receiver index} (target : TupleItemTranslation scope (.name name) receiver)
+      (checked : TupleIndexKey scope key index) :
+      TupleIndexTranslation scope (.subscript (.name name) key) receiver index
 
 mutual
   inductive ExprTranslation (scope : Scope) : Source.Expr → Expr (frameLayout scope) → Prop where
@@ -138,6 +154,11 @@ mutual
         (read : ExprTranslation scope (.name name) receiver) (decoded : Core.Text.ofPoints? points = some key) :
         ExprTranslation scope (.comparison (.subscript (.name name) (.text points)) [(.eq, .integer right)])
           (.eqItemInt receiver key right)
+    | tupleIndex {source receiver index} (checked : TupleIndexTranslation scope source receiver index) :
+        ExprTranslation scope source (.tupleIndex receiver index)
+    | eqTupleIndexInt {source receiver index right}
+        (checked : TupleIndexTranslation scope source receiver index) :
+        ExprTranslation scope (.comparison source [(.eq, .integer right)]) (.eqTupleIndexInt receiver index right)
     | dictLacks {name receiver points key}
         (read : ExprTranslation scope (.name name) receiver) (decoded : Core.Text.ofPoints? points = some key) :
         ExprTranslation scope (.comparison (.text points) [(.notIn, .name name)]) (.dictLacks key receiver)
@@ -185,6 +206,21 @@ def lowerNameRead (scope : Scope) (allowGlobals : Bool) (name : Name) :
   else if declared : allowGlobals = true ∧ scope.access name = some .declaredGlobal then
     .ok ⟨.global name, .global (.declared declared.2)⟩
   else (lowerSlot scope name).map fun slot => ⟨.read slot.val, .read slot.property⟩
+
+def lowerTupleIndexKey (scope : Scope) (allowGlobals : Bool) : (source : Source.Expr) →
+    Except Error {index // TupleIndexKey scope source index}
+  | .name name => (lowerNameRead scope allowGlobals name).map fun read => ⟨read.val, .name read.property⟩
+  | source =>
+    match checked : Compile.ModuleEntry.integerLiteral? source with
+    | some value => .ok ⟨.literal (.int value), .literal checked⟩
+    | none => .error .expressionShape
+
+def lowerTupleIndex (scope : Scope) (allowGlobals : Bool) (name : Name) (key : Source.Expr) :
+    Except Error {operands : TupleItem (frameLayout scope) × TupleItem (frameLayout scope) //
+      TupleIndexTranslation scope (.subscript (.name name) key) operands.1 operands.2} := do
+  let receiver ← lowerNameRead scope allowGlobals name
+  let index ← lowerTupleIndexKey scope allowGlobals key
+  return ⟨(receiver.val, index.val), .read receiver.property index.property⟩
 
 def lowerTupleItem (scope : Scope) (allowGlobals : Bool) : (item : Source.Expr) →
     Except Error {operand // TupleItemTranslation scope item operand}
@@ -257,6 +293,12 @@ mutual
       match decoded : Core.Text.ofPoints? points with
       | none => throw .expressionShape
       | some key => return ⟨.eqItemInt receiver.val key right, .eqItemInt receiver.property decoded⟩
+    | .comparison (.subscript (.name name) index) [(.eq, .integer right)] => do
+      let checked ← lowerTupleIndex scope allowGlobals name index
+      return ⟨.eqTupleIndexInt checked.val.1 checked.val.2 right, .eqTupleIndexInt checked.property⟩
+    | .subscript (.name name) index => do
+      let checked ← lowerTupleIndex scope allowGlobals name index
+      return ⟨.tupleIndex checked.val.1 checked.val.2, .tupleIndex checked.property⟩
     | .comparison (.text points) [(.notIn, .name name)] => do
       let receiver ← lowerExprWith scope allowGlobals (.name name)
       match decoded : Core.Text.ofPoints? points with

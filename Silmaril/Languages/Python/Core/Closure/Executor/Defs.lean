@@ -97,6 +97,7 @@ inductive Operand (layout : Layout) where
   | intDivMod (op : IntDivModOp) (numerator divisor : Int)
   | dictionaryGet (test : Core.Module.Dictionary.Get)
   | sequenceIndex (receiver index : Operand layout)
+  | tupleIndex (receiver index : Operand layout)
   | closureIndex (receiver index : Operand layout)
   | checkUnpack (source : NameRead layout) (expected : Nat)
   | textIndex (receiver : Core.Text) (index : Int)
@@ -1728,6 +1729,14 @@ def readSequenceIndex (heap : Heap) (receiver index : Value) : Except Failure Va
     | throw (sequenceIndexError s!"{kind} index out of range")
   return value
 
+/-- The linked-body profile adds no index conversion or fallback dispatch.
+The existing sequence evaluator validates any tuple object's heap witness,
+then handles signed bounds and the stock index error. -/
+def readTupleIndex (heap : Heap) (receiver index : Value) : Except Failure Value :=
+  match receiver, index with
+  | .tuple _, .int _ | .tupleObject _, .int _ => readSequenceIndex heap receiver index
+  | _, _ => .error .unsupportedPreparedCall
+
 /-- Subscribe to the reached singleton tuple, or report the capture-free
 case after index evaluation. A returned cell carries only the live address. -/
 def readClosureIndex (heap : Heap) (receiver index : Value) : Except Failure Value := do
@@ -1859,6 +1868,10 @@ def Operand.evalWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (
     let target ← receiver.evalWith ops globals frame
     let key ← index.evalWith ops globals frame
     readHeap ops (fun heap => readItemIndex heap target key)
+  | .tupleIndex receiver index => do
+    let target ← receiver.evalWith ops globals frame
+    let key ← index.evalWith ops globals frame
+    readHeap ops (fun heap => readTupleIndex heap target key)
   | .closureIndex receiver index => do
     let target ← receiver.evalWith ops globals frame
     let key ← index.evalWith ops globals frame
@@ -2519,6 +2532,13 @@ inductive EvaluatesIn (globals : GlobalLookup) (frame : Frame layout) :
           let target ← receiver.evalWith Preparation.ordinary globals frame
           let key ← index.evalWith Preparation.ordinary globals frame
           readHeap Preparation.ordinary (fun reached => readItemIndex reached target key) :
+            EStateM Failure Heap Value) heap)
+  | tupleIndex (heap : Heap) (receiver index : Operand layout) :
+      EvaluatesIn globals frame heap (.tupleIndex receiver index)
+        ((do
+          let target ← receiver.evalWith Preparation.ordinary globals frame
+          let key ← index.evalWith Preparation.ordinary globals frame
+          readHeap Preparation.ordinary (fun reached => readTupleIndex reached target key) :
             EStateM Failure Heap Value) heap)
   | closureIndex (heap : Heap) (receiver index : Operand layout) :
       EvaluatesIn globals frame heap (.closureIndex receiver index)
