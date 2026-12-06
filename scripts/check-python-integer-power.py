@@ -181,11 +181,11 @@ def controls(paths):
                    'def f(): return 2\n___assertEqual(f()**-2, 0.25)\n'):
         assert cpython(source, stock)[0] == 'normal'
         check(source, paths, NUMERIC['REJECTED'])
-    check_power(b'___assertEqual(2**-2, 0.25)\n', paths,
+    check_power('___assertEqual(2**-2, 0.25)\n', paths,
                 '#guard capturedPower pythonSource .builtin [] (.error (.raised (.runtime (.nameError "___assertEqual")))) 0',
                 '#guard capturedPower pythonSource .builtin [(Core.Closure.Class.attributeKey "___assertEqual", .atom (.int 7))] (.error (.raised (.runtime .notCallable))) 1',
                 '#guard capturedPower pythonSource .preamble [(Core.Closure.Class.attributeKey "___assertEqual", .atom (.int 7))] (.ok ()) 1')
-    check_power(b'___assertEqual((-1)**-2, captured_right)\n', paths,
+    check_power('___assertEqual((-1)**-2, captured_right)\n', paths,
                 '#guard capturedPower pythonSource .preamble [] (.error (.raised (.runtime (.nameError "captured_right")))) 0',
                 '#guard capturedPower pythonSource .preamble [(Core.Closure.Class.attributeKey "captured_right", .atom (.int 1))] (.ok ()) 1')
 
