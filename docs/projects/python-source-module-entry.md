@@ -1517,8 +1517,28 @@ range and cursor remain distinct objects, and a list iterator keeps the
 allocated list witness. The explicit bounded `list(range(...))` consumer
 can also bind its result directly to a module name. An identity argument
 reads both operands in order and compares live iterator cell addresses,
-not contents or cursor positions. Stock text/dictionary cursor extensions
-and generator suspension are separate profiles.
+not contents or cursor positions.
+
+### Stock text and dictionary key cursors
+
+`iter` on exact text advances one stored Python code point, including
+surrogates. Exact dictionaries and stock key views use an attached cursor
+with a receiver, expected size and next position; no key list is collected
+at acquisition. Updating an existing key's value does not move the key.
+Insertion that changes the size delivers a sticky `RuntimeError` on the
+next read. Deletion and nonempty `clear` while a cursor is attached are model
+refusals: the compact entry representation does not preserve tombstones.
+Successful exhaustion detaches the receiver. Stock `iter` on a reached
+cursor returns the same handle, and bound `__next__` shares its state.
+
+The checked module `for i in range(closed_ints...): d[i] = rhs` uses the
+linked loop, publishes each reached `i`, then reads the literal or named
+RHS before resolving the store target. A failure retains earlier writes
+and the reached loop variable. In the explicit `list(d.keys())` actual,
+`list` is looked up before evaluating the bound stock `keys` call. Only
+that stock consumer materializes the live view, up to 64 keys; exceeding
+the bound is a model refusal, not truncation. Arbitrary mapping protocols,
+captured linked callback expansion, and generator suspension are separate.
 
 ## Explicit stock super argument errors
 

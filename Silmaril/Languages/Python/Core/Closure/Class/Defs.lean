@@ -1064,7 +1064,7 @@ def valueTypeName (heap : Heap) : Value → Option String
   | .linkedInstance instanceValue => (instanceParts heap instanceValue).toOption.map
       fun (definition, _, _) => definition.name
   | .exceptionInstance exception => some (exceptionTypeName exception.classify)
-  | .flatListData .. | .nestedListData .. | .dictionaryData _ | .namespaceDictionaryData _ | .dictionaryViewData .. | .stockSetData _ | .linkedInstanceData .. | .tupleIteratorData _ | .listIteratorData _ | .rangeRef .iterator _ | .rangeState .. => none
+  | .flatListData .. | .nestedListData .. | .dictionaryData _ | .namespaceDictionaryData _ | .dictionaryViewData .. | .stockSetData _ | .linkedInstanceData .. | .tupleIteratorData _ | .listIteratorData _ | .rangeRef .iterator _ | .rangeState .. | .liveIterator _ | .liveIteratorData _ => none
 
 def finishInitializer (heap : Heap) (instanceValue : LinkedInstance) :
     Value → Except Failure Value
@@ -1211,6 +1211,7 @@ def storeItem (heap : Heap) (receiver key source : Value) : Except Failure Dicti
 def deleteItem (heap : Heap) (receiver key : Value) : Except Failure DictionaryUpdate := do
   let (dictionary, entries, atom) ← itemTarget heap receiver key
   let some remaining := Core.Module.Dictionary.erase entries atom | throw (.defined (.missingDictionaryKey atom))
+  if heap.hasAttachedKeyCursor dictionary then throw .unsupportedDictionaryOperand
   return (dictionary, remaining)
 
 end Silmaril.Languages.Python.Core.Closure.Class

@@ -59,6 +59,8 @@ inductive Argument where
   | iterRange (inputs : List Int)
   | iterListDisplay (items : List Core.Closure.GlobalTupleItem)
   | iterTuple (items : List Core.Module.TupleDispatch.Element)
+  | iterText (value : Core.Text)
+  | dictionaryKeysList (receiver : String)
   | explicitRangeList (inputs : List Int)
   | explicitRangeListStop (stop : String)
   | callRangeStop (callee stop following : String)
@@ -181,6 +183,7 @@ inductive Instruction (scope : Scope) where
   | localImport (body : LocalImportBody)
   | scalar (action : ModuleEntry.Action scope)
   | tupleFor (progress : TupleFor.Progress scope Completion)
+  | rangeDictionaryStore (body : Body ⟨1, 0, 0⟩)
   | augAssign (name : String) (operator : Core.Closure.IntegerAugment) (right : Argument) (trackTuple : Bool := false)
   | exceptionalTry (plan : ExceptionalTry.Plan (ExceptionalTry.Step scope))
   | tryCalls (plan : ExceptionalTry.Plan (TryStep scope))
@@ -277,6 +280,8 @@ def callArgument? {scope : Scope} : CallArgument scope → Option Argument
   | .iterRange inputs => some (.iterRange inputs)
   | .iterListDisplay items => some (.iterListDisplay items)
   | .iterTuple items => some (.iterTuple items)
+  | .iterText value => some (.iterText value)
+  | .dictionaryKeysList receiver => some (.dictionaryKeysList receiver)
   | .explicitRangeList inputs => some (.explicitRangeList inputs)
   | .explicitRangeListStop stop => some (.explicitRangeListStop stop)
   | .callRangeStop callee stop following => some (.callRangeStop callee stop following)
@@ -304,11 +309,11 @@ def callArgument? {scope : Scope} : CallArgument scope → Option Argument
     (operands.mapM callValue?).map (.callAttribute name (lowerAttribute read))
 
 def Argument.isIteratorArgument : Argument → Bool
-  | .iterRange _ | .iterListDisplay _ | .iterTuple _ => true
+  | .iterRange _ | .iterListDisplay _ | .iterTuple _ | .iterText _ | .dictionaryKeysList _ => true
   | _ => false
 
 def Argument.isRangeArgument : Argument → Bool
-  | .explicitRangeList _ | .explicitRangeListStop _ | .callRangeStop .. | .iterRange _ | .iterListDisplay _ | .iterTuple _ => true
+  | .explicitRangeList _ | .explicitRangeListStop _ | .callRangeStop .. | .iterRange _ | .iterListDisplay _ | .iterTuple _ | .iterText _ | .dictionaryKeysList _ => true
   | _ => false
 
 def Argument.isReciprocal : Argument → Bool
@@ -506,6 +511,15 @@ def lowerInstructions {scope : Scope} (tree : Source.ScopeTree) (next : Nat) (ac
   | .scalar action :: rest => do
     let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.scalar action :: instructions, blocks)
+  | .rangeDictionaryStore target receiver inputs value :: rest => do
+    let slot : Slot ⟨1, 0, 0⟩ := .local 0
+    let actions : List (Core.Closure.Try.Finally.Step ⟨1, 0, 0⟩ (Core.Closure.Executor.Operand ⟨1, 0, 0⟩)) :=
+      [.each slot (.read slot) false
+        [.storeGlobal target (.read slot), .action (.discard (.storeDictionaryLoopItem receiver slot value))] []]
+    let body := Body.call slot (.readGlobal "range") (inputs.map fun n => .literal (.int n))
+      (.tryFinally (.inBody actions []) (.ret (.literal .none)))
+    let (instructions, blocks) ← lowerInstructions tree next rest manifest
+    return (.rangeDictionaryStore body :: instructions, blocks)
   | .tupleFor code :: rest => do
     let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.tupleFor ⟨code, []⟩ :: instructions, blocks)
@@ -731,7 +745,7 @@ def tupleBinding (session : Session) : Option Core.Module.TupleDispatch.TypeBind
     | .localModule _ | .int _ | .bool _ | .float64 _ | .text _ | .bytes _ | .tuple _ | .functionTuple .. | .tupleObject _ | .collectedTuple _ | .listPairTuple _
     | .exceptionInstance _ | .dictionary _ | .dictionaryData _ | .namespaceDictionaryData _ | .linkedInstanceData .. | .stockObject _ => .nonCallable
     | .linkedInstance _ | .tupleIterator _ | .listIterator _ | .tupleIteratorData _ | .listIteratorData _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .flatListData .. | .nestedListData .. | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _
-    | .rangeRef .. | .rangeState .. => .nonCallable
+    | .rangeRef .. | .rangeState .. | .liveIterator _ | .liveIteratorData _ => .nonCallable
     | .exceptionClass _ | .function _ | .linkedClass _ | .boundMethod _ | .stockObjectClass | .stockTypeClass | .assertEqualHelper | .assertIsHelper | .assertIsNotHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockBuiltin _ | .stockStrClass | .stockBoolClass | .stockListClass | .stockDictClass | .stockSetClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => .outsideProfile
 
 def tupleLookup (session : Session) : TupleChain.Lookup :=
@@ -822,6 +836,12 @@ def Argument.emit {layout : Layout} (destination scratch : Fin layout.locals) (n
       .store (.local scratch) (.flatListDisplay (items.map Core.Closure.GlobalTupleItem.lower)) <|
         .call saved (.read saved) [.read (.local scratch)] next
   | .iterTuple items => .call (.local destination) (.readGlobal "iter") [.literal (.tuple items)] next
+  | .iterText value => .call (.local destination) (.readGlobal "iter") [.literal (.text value)] next
+  | .dictionaryKeysList receiver =>
+    let saved := Slot.local destination
+    .store saved (.readGlobal "list") <|
+      .call (.local scratch) (.readAttribute (.global receiver) "keys") [] <|
+        .call saved (.read saved) [.read (.local scratch)] next
   | .explicitRangeList inputs => .store (.local destination) (.explicitRangeList inputs) next
   | .explicitRangeListStop stop => .store (.local destination) (.explicitRangeListStop stop) next
   | .callRangeStop callee stop following =>
@@ -1796,7 +1816,8 @@ def advance {scope : Scope} (table : CodeTable) : State scope → List Event × 
     (events, settleCallback session selected reached rest)
   | .ready session (instruction :: rest) =>
     match instruction with
-    | .localImport body | .classBody body => ([], .calling (prepareNativeModuleBody session body) rest)
+    | .localImport body | .classBody body | .rangeDictionaryStore body =>
+      ([], .calling (prepareNativeModuleBody session body) rest)
     | .preparedClass plan =>
       let (events, result) := Core.Closure.Executor.ClassStatement.run table session.globals session.classBuilder
         plan Core.Closure.Executor.ClassStatement.hookFuel session.heap

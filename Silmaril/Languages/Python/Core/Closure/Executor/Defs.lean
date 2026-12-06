@@ -92,6 +92,7 @@ inductive Operand (layout : Layout) where
   | explicitRangeList (inputs : List Int)
   | explicitRangeListStop (stop : String)
   | rangeStop (stop : String)
+  | storeDictionaryLoopItem (receiver : String) (index : Slot layout) (source : GlobalTupleItem)
   | preparedClassBody (receiver : NameRead layout) (plan : Class.Prepared.Plan)
   | explicitTypeNew (call : ExplicitTypeNew layout)
   | stockTypeCall (call : StockTypeCall layout)
@@ -356,7 +357,7 @@ def readMetadata (field : MetadataField) (table : CodeTable) : Value → Except 
   | .closureTuple _ | .closureCell _ | .closureTupleData _
   | .localModule _ | .int _ | .bool _ | .none | .float64 _ | .text _ | .bytes _ | .exceptionClass _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .flatListData .. | .nestedListData .. | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ | .exceptionInstance _ | .tuple _ | .functionTuple .. | .tupleObject _ | .collectedTuple _ | .listPairTuple _
   | .tupleIterator _ | .listIterator _ | .tupleIteratorData _ | .listIteratorData _
-  | .rangeRef .. | .rangeState .. => .error .nonFunction
+  | .rangeRef .. | .rangeState .. | .liveIterator _ | .liveIteratorData _ => .error .nonFunction
   | .dictionary _ | .dictionaryData _ | .namespaceDictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _
   | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertIsHelper | .assertIsNotHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockBuiltin _ | .stockStrClass | .stockBoolClass | .stockListClass | .stockDictClass | .stockSetClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => .error .nonFunction
 
@@ -734,13 +735,30 @@ def applyIteratorAction {H : Type} (ops : Preparation H) (heap : H) :
     match ops.write heap identity (.rangeState .iterator cursor) with
     | some reached => .ok (.int item) reached
     | none => .error .unsupportedPreparedCall heap
+  | .ok (.allocateLive cursor) =>
+    let identity : CellId := ⟨(ops.project heap).next⟩
+    .ok (.liveIterator identity) (ops.allocate heap (.liveIteratorData cursor))
+  | .ok (.reuseLive identity) => .ok (.liveIterator identity) heap
+  | .ok (.advanceLive identity cursor item) =>
+    match ops.write heap identity (.liveIteratorData cursor) with
+    | none => .error .unsupportedPreparedCall heap
+    | some reached => match item with
+      | some point => .ok (Value.ofTupleElement point) reached
+      | none => .error (.defined (.raisedInstance (.empty .stopIteration))) reached
+  | .ok (.failLive identity cursor error) =>
+    match ops.write heap identity (.liveIteratorData cursor) with
+    | none => .error .unsupportedPreparedCall heap
+    | some reached => .error (.defined error) reached
 
 /-- The saved receiver is checked against the reached heap. Arity is decided
 after argument evaluation and before any dictionary write. -/
 def prepareBoundDictionaryClear (heap : Heap) (object : Core.Module.Dictionary.Object)
     (arity : Nat) : Except Failure Class.HeapUpdate :=
   if (heap.dictionaryEntries? object).isNone then .error .unsupportedDictionaryOperand
-  else if arity = 0 then .ok ⟨⟨object.address⟩, .dictionaryData [], none⟩
+  else if arity = 0 then
+    if (heap.dictionaryEntries? object).any (!·.isEmpty) && heap.hasAttachedKeyCursor object then
+      .error .unsupportedDictionaryOperand
+    else .ok ⟨⟨object.address⟩, .dictionaryData [], none⟩
   else .error (.defined (Class.typeError s!"dict.clear() takes no arguments ({arity} given)"))
 
 /-- Allocate a reference and store its payload at the same fresh address. -/
@@ -874,6 +892,14 @@ def prepareStockList {Input : Type} (project : Input → Option Value) (heap : H
       match heap.dictionaryEntries? receiver with
       | some entries => .ok (entries.map Prod.fst)
       | none => .error .unsupportedDictionaryOperand
+    | some (.dictionaryView id) =>
+      match heap.dictionaryView? id with
+      | some (.keys, receiver) =>
+        match heap.dictionaryEntries? receiver with
+        | some entries =>
+          if entries.length ≤ 64 then .ok (entries.map Prod.fst) else .error .unsupportedPreparedCall
+        | none => .error .unsupportedDictionaryOperand
+      | _ => .error .unsupportedPreparedCall
     | some (value@(.int _)) | some (value@(.bool _)) | some (value@(.none)) =>
       match Class.valueTypeName heap value with
       | some name => .error (.defined (Class.typeError s!"'{name}' object is not iterable"))
@@ -2046,6 +2072,25 @@ def evalListSliceChain {H : Type} (ops : Preparation H) (globals : GlobalLookup)
     ListSlice.compareFrom (readListSliceOperand ops globals frame) (ListSlice.equal ∘ ops.project)
       left (plan.second :: plan.rest) reached
 
+/-- A keyed store in the checked linked module-loop body. Read the RHS
+before the receiver and index; keep the reached loop target on failure. -/
+def prepareDictionaryLoopItem (heap : Heap) (globals : GlobalLookup) (frame : Frame layout)
+    (receiver : String) (index : Slot layout) (source : GlobalTupleItem) : Except Failure Class.HeapUpdate := do
+  let value ← match source with
+    | .literal element => pure (Value.ofTupleElement element)
+    | .global name => (NameRead.global name).evalIn globals heap frame
+  let target ← (NameRead.global receiver).evalIn globals heap frame
+  let key ← frame.read heap index
+  return (← Class.storeItem heap target key value).heapUpdate
+
+def applyDictionaryLoopItem {H : Type} (ops : Preparation H) (heap : H) :
+    Except Failure Class.HeapUpdate → EStateM.Result Failure H Value
+  | .error failure => .error failure heap
+  | .ok update =>
+    match applyHeapUpdateWith ops heap update with
+    | .ok () reached => .ok .none reached
+    | .error failure reached => .error failure reached
+
 def Operand.evalWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (frame : Frame layout) :
     Operand layout → EStateM Failure H Value
   | .preparedCall callee arguments => evalPreparedCall ops globals frame callee arguments
@@ -2055,6 +2100,8 @@ def Operand.evalWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (
   | .explicitRangeListStop stop => fun heap => applyFlatList ops heap
       (prepareExplicitRangeListStop (ops.project heap)
         (fun name => (NameRead.global name).evalIn globals (ops.project heap) frame) stop)
+  | .storeDictionaryLoopItem receiver index source => fun heap =>
+    applyDictionaryLoopItem ops heap (prepareDictionaryLoopItem (ops.project heap) globals frame receiver index source)
   | .rangeStop stop => fun heap => allocatePreparedRange ops heap
       (prepareRangeStop (ops.project heap)
         (fun name => (NameRead.global name).evalIn globals (ops.project heap) frame) stop)
@@ -2432,7 +2479,8 @@ def receiveInitializer (heap : Heap) (caller : Call.Saved Continuation) (stack :
 already-live handles. In particular, never snapshot a shared list or range. -/
 def prepareLinkedIteration (heap : Heap) (value : Value) : Except Failure Iterator.Action :=
   match value with
-  | .flatList _ | .listIterator _ | .tupleIterator _ | .rangeRef .. => Iterator.acquire heap value
+  | .flatList _ | .listIterator _ | .tupleIterator _ | .rangeRef .. | .liveIterator _
+  | .dictionary _ | .dictionaryView _ => Iterator.acquire heap value
   | _ => .error .unsupportedPreparedCall
 
 def finishIterationStep {H : Type} : EStateM.Result Failure H Value → EStateM.Result Failure H (Option Value)
@@ -2743,6 +2791,9 @@ inductive EvaluatesIn (globals : GlobalLookup) (frame : Frame layout) :
   | explicitRangeListStop (heap : Heap) (stop : String) :
       EvaluatesIn globals frame heap (.explicitRangeListStop stop) (applyFlatList .ordinary heap
         (prepareExplicitRangeListStop heap (fun name => (NameRead.global name).evalIn globals heap frame) stop))
+  | storeDictionaryLoopItem (heap : Heap) (receiver : String) (index : Slot layout) (source : GlobalTupleItem) :
+      EvaluatesIn globals frame heap (.storeDictionaryLoopItem receiver index source)
+        (applyDictionaryLoopItem .ordinary heap (prepareDictionaryLoopItem heap globals frame receiver index source))
   | rangeStop (heap : Heap) (stop : String) :
       EvaluatesIn globals frame heap (.rangeStop stop) (allocatePreparedRange .ordinary heap
         (prepareRangeStop heap (fun name => (NameRead.global name).evalIn globals heap frame) stop))
@@ -2954,6 +3005,10 @@ inductive Rejects (table : CodeTable) (arguments : List Value) (heap : Heap) :
       Rejects table arguments heap (.listIteratorData cursor) (.call (.defined .notCallable))
   | rangeRef (kind : Iterator.RangeKind) (identity : CellId) :
       Rejects table arguments heap (.rangeRef kind identity) (.call (.defined .notCallable))
+  | liveIterator (identity : CellId) :
+      Rejects table arguments heap (.liveIterator identity) (.call (.defined .notCallable))
+  | liveIteratorData (cursor : LiveIteratorCursor) :
+      Rejects table arguments heap (.liveIteratorData cursor) (.call (.defined .notCallable))
   | rangeState (kind : Iterator.RangeKind) (cursor : Iterator.RangeCursor) :
       Rejects table arguments heap (.rangeState kind cursor) (.call (.defined .notCallable))
   | dictionaryData (entries : List Core.Module.Dictionary.Entry) :

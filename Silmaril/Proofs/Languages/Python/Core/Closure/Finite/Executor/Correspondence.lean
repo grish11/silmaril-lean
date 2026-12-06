@@ -23,6 +23,7 @@ open Silmaril.Languages.Python.Core.Closure.Executor
     callLinkedClass prepareLinkedClass initializerCaller prepareIntNew intNewCaller finishIntNew
     evalClassPartWith expandClassStar evalClassWith afterClass evalFixedClassWith afterFixedClass
     evalMutationWith commitMutationWith afterMutation applyHeapUpdateWith dictionaryWith readDictionaryWith
+    prepareDictionaryLoopItem applyDictionaryLoopItem
     preparedClassBodyInputs finishPreparedClassBody evalPreparedClassBody
     linkedHasattrOperands? linkedHasattrWith applyIteratorAction prepareLinkedIteration finishIterationStep
     invokeImmediate invokeStockExec invokeStockExecWith stockExecTarget
@@ -238,6 +239,18 @@ private theorem applyIteratorAction_project (heap : HeapTable) (action : Except 
       simp only [applyIteratorAction, preparation, Preparation.ordinary]
       rw [← HeapTable.write_project]
       cases heap.write identity (.rangeState .iterator cursor) <;> rfl
+    | reuseLive => rfl
+    | allocateLive cursor =>
+      exact congrArg (EStateM.Result.ok (ε := Failure) (Value.liveIterator ⟨heap.next⟩))
+        (allocate_project heap (.liveIteratorData cursor))
+    | advanceLive identity cursor item =>
+      simp only [applyIteratorAction, preparation, Preparation.ordinary]
+      rw [← HeapTable.write_project]
+      cases heap.write identity (.liveIteratorData cursor) <;> cases item <;> rfl
+    | failLive identity cursor error =>
+      simp only [applyIteratorAction, preparation, Preparation.ordinary]
+      rw [← HeapTable.write_project]
+      cases heap.write identity (.liveIteratorData cursor) <;> rfl
 
 private theorem clearBoundDictionary_project (heap : HeapTable) (object : Core.Module.Dictionary.Object) (arity : Nat) :
     Try.mapReached HeapTable.project (clearBoundDictionary preparation heap object arity) =
@@ -896,6 +909,16 @@ private theorem evalWith_project {layout : Layout} (globals : GlobalLookup) (fra
     | ok values reached => exact applyListDisplay_project reached values
   | flatListDisplay items => exact applyFlatList_project heap _
   | explicitRangeList _ | explicitRangeListStop _ => exact applyFlatList_project heap _
+  | storeDictionaryLoopItem receiver index source =>
+    have finiteHeap : preparation.project heap = heap.project := rfl
+    have ordinaryHeap : Preparation.ordinary.project heap.project = heap.project := rfl
+    simp only [Operand.prepareIn, Operand.evalWith, finiteHeap, ordinaryHeap]
+    cases prepareDictionaryLoopItem heap.project globals frame receiver index source with
+    | error => rfl
+    | ok update =>
+      simp only [applyDictionaryLoopItem]
+      rw [← applyHeapUpdateWith_project]
+      cases applyHeapUpdateWith preparation heap update <;> rfl
   | rangeStop stop =>
     have finiteHeap : preparation.project heap = heap.project := rfl
     have ordinaryHeap : Preparation.ordinary.project heap.project = heap.project := rfl

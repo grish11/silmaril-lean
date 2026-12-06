@@ -126,6 +126,8 @@ inductive Value where
   | listIterator (identity : Core.Closure.CellId)
   | rangeRef (kind : Core.Closure.Iterator.RangeKind) (identity : Core.Closure.CellId)
   | rangeState (kind : Core.Closure.Iterator.RangeKind) (cursor : Core.Closure.Iterator.RangeCursor)
+  | liveIterator (identity : Core.Closure.CellId)
+  | liveIteratorData (cursor : Core.Closure.LiveIteratorCursor)
   | listIteratorData (cursor : Core.Closure.ListIteratorCursor)
   | boundIteratorNext (receiver : Core.Closure.CellId)
   | boundDictionary (method : Core.Module.Dictionary.Method) (receiver : Dictionary.Object)
@@ -147,7 +149,7 @@ def Value.scalar? : Value → Option Core.Module.Value
   | .closureTuple _ | .closureCell _ | .closureTupleData _
   | .returnedTuple _ | .functionTuple .. | .tupleObject _ | .collectedTuple _ | .listPairTuple _ | .dictionary _ | .dictionaryData _ | .namespaceDictionaryData _ | .linkedInstanceData ..
   | .tupleIterator _ | .listIterator _ | .tupleIteratorData _ | .listIteratorData _ | .boundIteratorNext _ | .boundDictionary ..
-  | .rangeRef .. | .rangeState ..
+  | .rangeRef .. | .rangeState .. | .liveIterator _ | .liveIteratorData _
   | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ | .boundMethod _ => Option.none
 
 def Value.ofScalar : Core.Module.Value → Value
@@ -408,7 +410,7 @@ def Request.decode (callee : Value) (arguments : List Value) : Request arguments
   | .none, _ | .int _, _ | .bool _, _ | .float64 _, _ | .text _, _ | .bytes _, _ | .listObject _, _ | .flatList _, _ | .nestedListData .., _ | .dictionaryView _, _ | .dictionaryViewData .., _ | .stockSet _, _ | .stockSetData _, _ | .returnedTuple _, _ | .functionTuple .., _
   | .closureTuple _, _ | .closureCell _, _ | .closureTupleData _, _
   | .tupleObject _, _ | .collectedTuple _, _ | .listPairTuple _, _ | .exceptionInstance _, _ | .dictionary _, _ | .dictionaryData _, _ | .namespaceDictionaryData _, _ | .linkedInstanceData .., _
-  | .stockObject _, _ | .tupleIterator _, _ | .listIterator _, _ | .tupleIteratorData _, _ | .listIteratorData _, _ | .exceptionTypeTuple _, _ | .updateSequence _, _ | .rangeRef .., _ | .rangeState .., _ => .nonCallable
+  | .stockObject _, _ | .tupleIterator _, _ | .listIterator _, _ | .tupleIteratorData _, _ | .listIteratorData _, _ | .exceptionTypeTuple _, _ | .updateSequence _, _ | .rangeRef .., _ | .rangeState .., _ | .liveIterator _, _ | .liveIteratorData _, _ => .nonCallable
   | _, _ => .unsupported
 
 /-- Invoking an expectation calls the supplied closed callable using the

@@ -294,7 +294,7 @@ private theorem rejected_eq (rejected : Rejects table args heap callee failure) 
   | nonCallableFlatList items | nonCallableUpdateSequence items | nonCallableExceptionTuple items | nonCallableTuple items | nonCallableTupleObject items | nonCallableDictionary items | dictionaryData items | namespaceDictionaryData items => rfl
   | collectedTuple | listPairTuple | closureTuple | closureCell | closureTupleData => rfl
   | linkedInstanceData _ _ | nonCallableIterator _ | tupleIteratorData _ | nonCallableListIterator _ | listIteratorData _
-  | rangeRef _ _ | rangeState _ _ => rfl
+  | rangeRef _ _ | rangeState _ _ | liveIterator _ | liveIteratorData _ => rfl
   | unsupportedCallable kind | nonCallableInstance value | nonCallableStockObject value => rfl
   | missing fn absent => simp [Dispatch.dispatch, Dispatch.resolve_missing absent]
   | mismatch fn entry found different => simp [Dispatch.dispatch, Dispatch.resolve_layout_mismatch found different]
@@ -440,6 +440,14 @@ private theorem rejected_rule (native : callee.nativeCallable? = none)
     simp [Dispatch.dispatch] at rejected
     subst failure
     exact .rangeState kind cursor
+  | liveIterator identity =>
+    simp [Dispatch.dispatch] at rejected
+    subst failure
+    exact .liveIterator identity
+  | liveIteratorData cursor =>
+    simp [Dispatch.dispatch] at rejected
+    subst failure
+    exact .liveIteratorData cursor
   | linkedInstanceData instanceValue dictionary =>
     simp [Dispatch.dispatch] at rejected
     subst failure
