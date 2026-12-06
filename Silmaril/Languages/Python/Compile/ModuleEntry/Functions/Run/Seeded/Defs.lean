@@ -1362,6 +1362,14 @@ def readIndexIn (space : Namespace) (heap : Heap) (receiver : Core.Closure.Value
   | .error (.defined error) => throw (callbackError space error)
   | .error _ => throw .unsupported
 
+/-- Tuple routes read the frame's namespace, not the ambient stock table
+used by other staged adapters. No projection of a present but unsupported
+binding is allowed to fall through to that table. -/
+def readTupleCallName (space : Namespace) (context : CallContext) (name : String) : Except ModuleFailure Value :=
+  match context.frameBuiltins with
+  | none => ((Core.Module.SeededCall.Operand.global name).eval space #v[]).mapError .ofCall
+  | some object => capturedNativeRead (applyGlobalWrites space context.heap) context.heap object name
+
 def readIndexedReceiver (space : Namespace) (context : CallContext) (name : String) :
     Except ModuleFailure Value :=
   match context.frameBuiltins with
@@ -2147,11 +2155,94 @@ def observeLinkedTextActual (space : Namespace) (context : CallContext) (name : 
     else (.error .unsupported, [], context.heap)
   | _ => (.error .unsupported, [], context.heap)
 
+def tupleBindingOf : Value → Core.Module.TupleDispatch.TypeBinding
+  | .builtin .tuple => .stockTuple
+  | .none => .noneValue
+  | .localModule _ | .int _ | .bool _ | .float64 _ | .text _ | .bytes _ | .returnedTuple _ | .functionTuple .. | .listObject _ | .flatList _ | .nestedListData ..
+  | .closureTuple _ | .closureCell _ | .closureTupleData _
+  | .tupleObject _ | .collectedTuple _ | .listPairTuple _ | .exceptionInstance _ | .dictionary _ | .dictionaryData _ | .namespaceDictionaryData _ | .linkedInstanceData .. | .stockObject _ | .linkedInstance _
+  | .tupleIterator _ | .listIterator _ | .tupleIteratorData _ | .listIteratorData _ | .exceptionTypeTuple _ | .updateSequence _ | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _
+  | .rangeRef .. | .rangeState .. | .liveIterator _ | .liveIteratorData _ => .nonCallable
+  | .generatorFunction _
+  | .exceptionClass _ | .helper _ | .builtin _ | .function _ | .boundMethod _ | .boundIteratorNext _ | .boundDictionary .. | .stockObjectClass | .stockTypeClass | .linkedClass _ => .outsideProfile
+
+def readCapturedTupleOperand (space : Namespace) (context : CallContext) :
+    Core.Module.Functions.Operand → Except ModuleFailure Value
+  | .literal value => .ok (seededValue value)
+  | .readGlobal name => readTupleCallName space context name
+  | _ => .error .unsupported
+
+def readCapturedTupleItem (space : Namespace) (context : CallContext) :
+    Core.Closure.GlobalTupleItem → Except ModuleFailure Value
+  | .literal value => .ok (Value.ofTupleElement value)
+  | .global name => readTupleCallName space context name
+  | .read (.local slot) | .read (.owned slot) | .read (.capture slot) => Fin.elim0 slot
+
+def readCapturedTupleTail (space : Namespace) (context : CallContext) : Argument → Except ModuleFailure Value
+  | .scalar operand => readCapturedTupleOperand space context operand
+  | .argumentTuple items => do
+    let values ← items.mapM (readCapturedTupleItem space context)
+    let some ordinary := values.mapM ordinaryValue? | throw .unsupported
+    (observeNativeValue (Core.Closure.Value.preparedTuple ordinary)).mapError .ofCall
+  | _ => .error .unsupported
+
+/-- Read the named tuple constructor before reading its actuals. Only the
+stock implementation is invoked; a reached override never becomes an
+ambient stock call or an unchecked callback. -/
+def observeCapturedTupleConstructor (space : Namespace) (context : CallContext)
+    (inputs : List Core.Module.Functions.Operand) : Except ModuleFailure CallObservation × Heap :=
+  let prepared := do
+    let callee ← readTupleCallName space context "tuple"
+    let values ← inputs.mapM (readCapturedTupleOperand space context)
+    pure (callee, values)
+  match prepared with
+  | .error error => (.error error, context.heap)
+  | .ok (callee, values) =>
+    match tupleBindingOf callee with
+    | .stockTuple =>
+      let (result, heap) := invokeDescriptor context.heap callee values
+      (.ok result, heap)
+    | .noneValue | .nonCallable => (.ok ⟨.error (.raised (.runtime .notCallable)), none⟩, context.heap)
+    | .outsideProfile => (.ok ⟨.error .unsupported, none⟩, context.heap)
+
+def finishCapturedTupleOuter (space : Namespace) (context : CallContext)
+    (destination : Core.Module.Functions.Destination) (name : String) (callee : Value)
+    (converted : CallObservation) (remaining : List Argument) : Effect × Heap :=
+  let receipt : CallEvent := ⟨"tuple", converted⟩
+  let prepared : Except ModuleFailure (List Value) := do
+    let value ← converted.result.mapError ModuleFailure.ofCall
+    let later ← remaining.mapM (readCapturedTupleTail space context)
+    pure (value :: later)
+  match prepared with
+  | .error error => (⟨.error error, [receipt], none⟩, context.heap)
+  | .ok values =>
+    let (result, heap) := invokeDescriptor context.heap callee values context.frameBuiltins
+      (generatorGlobals (applyGlobalWrites space context.heap) context) context.table
+    let observed := acceptObservation destination name result heap
+    ({ observed with calls := receipt :: observed.calls }, heap)
+
+def observeCapturedTupleNested (space : Namespace) (context : CallContext)
+    (destination : Core.Module.Functions.Destination) (name : String)
+    (inputs : List Core.Module.Functions.Operand) (remaining : List Argument) : Effect × Heap :=
+  match readTupleCallName space context name with
+  | .error error => (⟨.error error, [], none⟩, context.heap)
+  | .ok callee =>
+    match observeCapturedTupleConstructor space context inputs with
+    | (.error error, heap) => (⟨.error error, [], none⟩, heap)
+    | (.ok converted, heap) =>
+      finishCapturedTupleOuter space { context with heap } destination name callee converted remaining
+
+def capturedTupleInputs? : List Argument → Option (List Core.Module.Functions.Operand × List Argument)
+  | .call "tuple" inputs :: remaining => some (inputs, remaining)
+  | _ => none
+
 /-- The captured adapters run only at checked sites. The noncaptured saved
 helper bridge and other nested shapes retain their original routes. -/
 def observeModuleNestedCallIn (space : Namespace) (context : CallContext)
     (destination : Core.Module.Functions.Destination) (name : String) (arguments : List Argument) : Effect × Heap :=
-  if let some object := context.frameBuiltins.filter (fun _ => arguments.any (generatorArgument space context)) then
+  if let some (inputs, remaining) := context.frameBuiltins.bind (fun _ => capturedTupleInputs? arguments) then
+    observeCapturedTupleNested space context destination name inputs remaining
+  else if let some object := context.frameBuiltins.filter (fun _ => arguments.any (generatorArgument space context)) then
     match capturedNativeRead (applyGlobalWrites space context.heap) context.heap object name with
     | .error failure => (⟨.error failure, [], none⟩, context.heap)
     | .ok callee => observeRemainingCallIn space context destination name callee [] arguments
@@ -2486,25 +2577,16 @@ def ListConstructionOutcome.effect (outcome : ListConstructionOutcome) : Effect 
   ⟨(outcome.checked.map fun _ => none).mapError ModuleFailure.ofCall, [outcome.receipt], none⟩
 
 def tupleBinding (space : Namespace) : Option Core.Module.TupleDispatch.TypeBinding :=
-  (space.lookupGlobal "tuple").map fun
-    | .builtin .tuple => .stockTuple
-    | .none => .noneValue
-    | .localModule _ | .int _ | .bool _ | .float64 _ | .text _ | .bytes _ | .returnedTuple _ | .functionTuple .. | .listObject _ | .flatList _ | .nestedListData ..
-    | .closureTuple _ | .closureCell _ | .closureTupleData _
-    | .tupleObject _ | .collectedTuple _ | .listPairTuple _ | .exceptionInstance _ | .dictionary _ | .dictionaryData _ | .namespaceDictionaryData _ | .linkedInstanceData .. | .stockObject _ | .linkedInstance _
-    | .tupleIterator _ | .listIterator _ | .tupleIteratorData _ | .listIteratorData _ | .exceptionTypeTuple _ | .updateSequence _ | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _
-    | .rangeRef .. | .rangeState .. | .liveIterator _ | .liveIteratorData _ => .nonCallable
-    | .generatorFunction _
-    | .exceptionClass _ | .helper _ | .builtin _ | .function _ | .boundMethod _ | .boundIteratorNext _ | .boundDictionary .. | .stockObjectClass | .stockTypeClass | .linkedClass _ => .outsideProfile
+  (space.lookupGlobal "tuple").map tupleBindingOf
 
 def tupleLookup (space : Namespace) : TupleChain.Lookup :=
   ⟨fun _ => tupleBinding space, fun name =>
     (space.lookupGlobal name).map fun value =>
       (ordinaryValue? value).elim .outsideProfile TupleChain.Compared.ofClosure⟩
 
-def observeTupleFromListDisplay (space : Namespace) (heap : Heap) (lists : ListHeap)
-    (contents : List Core.Module.Value) : (CallObservation × Heap) × ListHeap :=
-  let (result, reachedLists) := Core.Module.TupleDispatch.constructFromListDisplay lists (tupleBinding space) contents
+def observeTupleFromListDisplayBound (binding : Option Core.Module.TupleDispatch.TypeBinding)
+    (heap : Heap) (lists : ListHeap) (contents : List Core.Module.Value) : (CallObservation × Heap) × ListHeap :=
+  let (result, reachedLists) := Core.Module.TupleDispatch.constructFromListDisplay lists binding contents
   match result with
   | .ok snapshot =>
     let (value, reached) := heap.materializeFreshTuple (snapshot.map .scalar)
@@ -2513,10 +2595,32 @@ def observeTupleFromListDisplay (space : Namespace) (heap : Heap) (lists : ListH
     let failure := (TupleChain.runtimeError? error).elim Failure.unsupported (Failure.raised ∘ .runtime)
     ((⟨.error failure, none⟩, heap), reachedLists)
 
+def observeTupleFromListDisplay (space : Namespace) (heap : Heap) (lists : ListHeap)
+    (contents : List Core.Module.Value) : (CallObservation × Heap) × ListHeap :=
+  observeTupleFromListDisplayBound (tupleBinding space) heap lists contents
+
+def observeCapturedTupleFromListDisplay (space : Namespace) (context : CallContext)
+    (destination : Core.Module.Functions.Destination) (contents : List Core.Module.Value)
+    (outer : Option (String × List Argument)) (lists : ListHeap) : (Effect × Heap) × ListHeap :=
+  let readOuter := outer.mapM (fun (name, rest) => (readTupleCallName space context name).map (name, ·, rest))
+  match readOuter with
+  | .error error => ((⟨.error error, [], none⟩, context.heap), lists)
+  | .ok saved =>
+    match readTupleCallName space context "tuple" with
+    | .error error => ((⟨.error error, [], none⟩, context.heap), lists)
+    | .ok callee =>
+      let ((converted, heap), reached) := observeTupleFromListDisplayBound (some (tupleBindingOf callee))
+        context.heap lists contents
+      match saved with
+      | none => ((acceptObservation destination "tuple" converted, heap), reached)
+      | some (name, outerCallee, remaining) =>
+        (finishCapturedTupleOuter space { context with heap } destination name outerCallee converted remaining, reached)
+
 def observeTupleFromListDisplayCall (space : Namespace) (context : CallContext)
     (destination : Core.Module.Functions.Destination) (contents : List Core.Module.Value)
     (outer : Option (String × List Argument)) (lists : ListHeap) : (Effect × Heap) × ListHeap :=
-  match outer with
+  if context.frameBuiltins.isSome then observeCapturedTupleFromListDisplay space context destination contents outer lists
+  else match outer with
   | none =>
     let ((converted, heap), reached) := observeTupleFromListDisplay space context.heap lists contents
     ((acceptObservation destination "tuple" converted, heap), reached)
@@ -2584,18 +2688,18 @@ def checkCodeMetadata (space : Namespace) (table : CodeTable) (field : CodeMetad
 def observeTupleIdentityCall (space : Namespace) (context : CallContext)
     (destination : Core.Module.Functions.Destination) (name : String) (test : TupleIdentity.Test)
     (allowIterator : Bool := true) : Effect × Heap :=
-  let read name := (Core.Module.SeededCall.Operand.global name).eval space #v[]
+  let read := readTupleCallName space context
   let project : Value → Option Core.Closure.Value := match allowIterator with
     | true => ordinaryValue?
     | false => fun
       | .tupleIterator _ | .listIterator _ | .rangeRef .iterator _ | .liveIterator _ => none
       | other => ordinaryValue? other
-  let checked : Except Failure (Value × Bool) := do
+  let checked : Except ModuleFailure (Value × Bool) := do
     let callee ← read name
     let answer ← test.evaluate context.heap (fun name => (read name).map project) .unsupported
     return (callee, answer)
   match checked with
-  | .error error => (⟨.error (.ofCall error), [], none⟩, context.heap)
+  | .error error => (⟨.error error, [], none⟩, context.heap)
   | .ok (callee, answer) =>
     let (observed, heap) := invokeFlatCall space context destination callee [.bool answer]
     match observed with
@@ -2719,10 +2823,17 @@ def capturedFlatOperands? (context : CallContext) (destination : Core.Module.Fun
   unless name == "___assertEqual" do none
   return (← context.frameBuiltins, operands)
 
+def capturedTupleFlat (context : CallContext) (name : String) : Bool :=
+  context.frameBuiltins.isSome && name == "tuple"
+
 def observeModuleFlatCallIn (space : Namespace) (context : CallContext)
     (destination : Core.Module.Functions.Destination) (name : String)
     (arguments : List Core.Module.Functions.Operand) : Effect × Heap :=
-  match capturedFlatOperands? context destination name arguments with
+  if capturedTupleFlat context name then
+    match observeCapturedTupleConstructor space context arguments with
+    | (.ok result, heap) => (acceptObservation destination name result heap, heap)
+    | (.error error, heap) => (⟨.error error, [], none⟩, heap)
+  else match capturedFlatOperands? context destination name arguments with
   | some (object, operands) => observeCapturedNativeCall space context object destination name operands
   | none => observeFlatCallIn space context destination name arguments true
 

@@ -683,38 +683,47 @@ theorem failing_instruction {scope : Source.Scope} {space : Namespace} {instruct
       simp [effectWithLists, effect, completion, TryReached.namespaceIn,
         Effect.reachedNamespace, Except.map]
 
+theorem readTupleCallName_captured (space : Namespace) (context : CallContext)
+    (name : String) (object : Core.Module.Dictionary.Object) (captured : context.frameBuiltins = some object) :
+    readTupleCallName space context name =
+      capturedNativeRead (applyGlobalWrites space context.heap) context.heap object name := by
+  simp [readTupleCallName, captured]
+
+theorem observeCapturedTupleNested_outer_error (space : Namespace) (context : CallContext)
+    (destination : Core.Module.Functions.Destination) (name : String)
+    (inputs : List Core.Module.Functions.Operand) (remaining : List Argument) (error : ModuleFailure)
+    (lookup : readTupleCallName space context name = .error error) :
+    observeCapturedTupleNested space context destination name inputs remaining =
+      (⟨.error error, [], none⟩, context.heap) := by
+  simp [observeCapturedTupleNested, lookup]
+
 theorem observeTupleIdentityCall_missing (space : Namespace) (context : CallContext)
     (destination : Core.Module.Functions.Destination) {name : String} (test : TupleIdentity.Test)
-    (missing : space.lookupGlobal name = none) :
-    observeTupleIdentityCall space context destination name test =
+    (missing : readTupleCallName space context name = .error (.raised (.runtime (.nameError name))))
+    (allowIterator : Bool := true) :
+    observeTupleIdentityCall space context destination name test allowIterator =
       (⟨.error (.raised (.runtime (.nameError name))), [], none⟩, context.heap) := by
-  simp only [observeTupleIdentityCall, Core.Module.SeededCall.Operand.eval, missing, Option.elim]
+  simp only [observeTupleIdentityCall, missing]
   rfl
 
 theorem observeTupleIdentityCall_argument_failure (space : Namespace) (context : CallContext)
     (destination : Core.Module.Functions.Destination) {name : String} (test : TupleIdentity.Test)
-    {callee : Value} {error : Failure} (found : space.lookupGlobal name = some callee)
+    {callee : Value} {error : ModuleFailure} (saved : readTupleCallName space context name = .ok callee)
     (failed : test.evaluate context.heap
-      (fun name => ((Core.Module.SeededCall.Operand.global name).eval space #v[]).map ordinaryValue?)
-      .unsupported = .error error) :
+      (fun name => (readTupleCallName space context name).map ordinaryValue?) .unsupported = .error error) :
     observeTupleIdentityCall space context destination name test =
-      (⟨.error (.ofCall error), [], none⟩, context.heap) := by
-  have saved : (Core.Module.SeededCall.Operand.global name).eval space #v[] = .ok callee := by
-    simp [Core.Module.SeededCall.Operand.eval, found]
+      (⟨.error error, [], none⟩, context.heap) := by
   simp only [observeTupleIdentityCall, saved, failed]
   rfl
 
 theorem observeTupleIdentityCall_helper (space : Namespace) (context : CallContext)
     {name : String} (test : TupleIdentity.Test) {answer : Bool}
-    (found : space.lookupGlobal name = some (.helper .assertTrue))
+    (saved : readTupleCallName space context name = .ok (.helper .assertTrue))
     (evaluated : test.evaluate context.heap
-      (fun name => ((Core.Module.SeededCall.Operand.global name).eval space #v[]).map ordinaryValue?)
-      .unsupported = .ok answer) :
+      (fun name => (readTupleCallName space context name).map ordinaryValue?) .unsupported = .ok answer) :
     observeTupleIdentityCall space context .discard name test =
       (acceptObservation .discard name
         (Core.Module.SeededCall.invokeObserved (.helper .assertTrue) [.bool answer]), context.heap) := by
-  have saved : (Core.Module.SeededCall.Operand.global name).eval space #v[] = .ok (.helper .assertTrue) := by
-    simp [Core.Module.SeededCall.Operand.eval, found]
   simp only [observeTupleIdentityCall, saved, evaluated]
   rfl
 
@@ -734,7 +743,7 @@ theorem observeTupleFromListDisplay_stock (space : Namespace) (heap : Heap) (lis
     let (value, reached) := heap.materializeFreshTuple (contents.map .scalar)
     observeTupleFromListDisplay space heap lists contents =
       ((⟨.ok (seededValue value), none⟩, reached), (lists.allocate contents).2) := by
-  simp [observeTupleFromListDisplay, tupleBinding, stock, Core.Module.TupleDispatch.constructFromListDisplay_stock]
+  simp [observeTupleFromListDisplay, observeTupleFromListDisplayBound, tupleBinding, tupleBindingOf, stock, Core.Module.TupleDispatch.constructFromListDisplay_stock]
 
 theorem observeTupleFromListDisplay_stock_notList (space : Namespace) (heap : Heap) (lists : ListHeap)
     (contents : List Core.Module.Value) (object : ListObject)
@@ -747,7 +756,7 @@ theorem observeTupleFromListDisplay_mask (space : Namespace) (heap : Heap) (list
     (contents : List Core.Module.Value) (masked : space.lookupGlobal "tuple" = some .none) :
     observeTupleFromListDisplay space heap lists contents =
       ((⟨.error (.raised (.runtime .notCallable)), none⟩, heap), (lists.allocate contents).2) := by
-  simp [observeTupleFromListDisplay, tupleBinding, masked,
+  simp [observeTupleFromListDisplay, observeTupleFromListDisplayBound, tupleBinding, tupleBindingOf, masked,
     (Core.Module.TupleDispatch.constructFromListDisplay_mask lists contents).1, TupleChain.runtimeError?]
 
 theorem observeListDisplayCall_missing (space : Namespace) (context : CallContext)
@@ -782,12 +791,20 @@ theorem observeListDisplayCall_assertTrue (space : Namespace) (context : CallCon
     Core.Module.SeededCall.invokeObserved, Core.Module.SeededCall.Request.decode,
     Core.Module.SeededCall.invoke_assertTrue_listObject, Core.Module.ListHeap.allocate]
 
+theorem observeCapturedTupleFromListDisplay_outer_error (space : Namespace) (context : CallContext)
+    (destination : Core.Module.Functions.Destination) (name : String) (remaining : List Argument)
+    (contents : List Core.Module.Value) (lists : ListHeap) (error : ModuleFailure)
+    (lookup : readTupleCallName space context name = .error error) :
+    observeCapturedTupleFromListDisplay space context destination contents (some (name, remaining)) lists =
+      ((⟨.error error, [], none⟩, context.heap), lists) := by
+  simp [observeCapturedTupleFromListDisplay, Option.mapM, lookup, Except.map]
+
 theorem observeTupleFromListDisplayCall_outer_missing (space : Namespace) (context : CallContext)
     (destination : Core.Module.Functions.Destination) (lists : ListHeap) {name : String}
-    (contents : List Core.Module.Value) (remaining : List Argument) (missing : space.lookupGlobal name = none) :
+    (contents : List Core.Module.Value) (remaining : List Argument) (missing : space.lookupGlobal name = none) (ambient : context.frameBuiltins = none) :
     observeTupleFromListDisplayCall space context destination contents (some (name, remaining)) lists =
       ((⟨.error (.raised (.runtime (.nameError name))), [], none⟩, context.heap), lists) := by
-  simp [observeTupleFromListDisplayCall, missing]
+  simp [observeTupleFromListDisplayCall, ambient, missing]
 
 theorem run_literalArmBoolean {scope : Source.Scope} (space : Namespace) (context : CallContext)
     (value : Bool) (rest : List (Instruction scope)) :
@@ -934,7 +951,8 @@ finished call emits one receipt before its tail, and a failed call skips the tai
 theorem run_directDiscard {scope : Source.Scope} {space : Namespace} {context : CallContext}
     {name : String} {closure : Function} {rest : List (Instruction scope)}
     (found : space.lookupGlobal name = some (.function closure))
-    (admitted : context.acceptsPublishedCall closure = true) :
+    (admitted : context.acceptsPublishedCall closure = true)
+    (nonTuple : capturedTupleFlat context name = false) :
     runInstructionsIn space context (.call .discard name [] :: rest) =
       let invocation := callbackInvocation space context.heap closure
       match (invocation.runPrefix context.table context.fuel).2.state with
@@ -947,16 +965,16 @@ theorem run_directDiscard {scope : Source.Scope} {space : Namespace} {context : 
       | .faulted heap _ fault => ⟨applyGlobalWrites space heap, .error (.directCallFault fault), [], heap.clearGlobalWrites, Core.Module.ListHeap.empty⟩
       | .running heap .. | .delivering heap .. | .receiving heap .. =>
         ⟨applyGlobalWrites space heap, .error .directCallFuelExhausted, [], heap.clearGlobalWrites, Core.Module.ListHeap.empty⟩ :=
-  Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.run_directDiscard found admitted
+  Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.run_directDiscard found admitted nonTuple
 
 theorem run_directDiscard_unsupported {scope : Source.Scope} {space : Namespace} {context : CallContext}
     {name : String} {closure : Function} {rest : List (Instruction scope)}
     (found : space.lookupGlobal name = some (.function closure))
     (rejected : context.acceptsPublishedCall closure = false)
-    (notSaved : closure ∉ context.savedPublished) :
+    (notSaved : closure ∉ context.savedPublished) (nonTuple : capturedTupleFlat context name = false) :
     runInstructionsIn space context (.call .discard name [] :: rest) =
       ⟨applyGlobalWrites space context.heap, .error .unsupported, [⟨name, ⟨.error .unsupported, none⟩⟩], context.heap.clearGlobalWrites, Core.Module.ListHeap.empty⟩ :=
-  Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.run_directDiscard_unsupported found rejected notSaved
+  Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.run_directDiscard_unsupported found rejected notSaved nonTuple
 
 /-- For the sole saved formal, the binder supplies the literal only in the
 absence of an actual; an override occupies the original slot. -/
@@ -1088,23 +1106,26 @@ theorem observeModuleNestedCallIn_capturedLookupError {space : Namespace} {conte
     (lookup : capturedNativeRead (applyGlobalWrites space context.heap) context.heap object name = .error error) :
     observeModuleNestedCallIn space context .discard name arguments =
       (⟨.error error, [], none⟩, context.heap) := by
-  by_cases generator : arguments.any (generatorArgument space context) = true <;>
-    simp [observeModuleNestedCallIn, captured, Option.filter, stock, numeric, capturedNestedRoute?, checked,
-      observeCapturedNestedEquality, lookup, generator]
+  cases constructor : capturedTupleInputs? arguments <;>
+    by_cases generator : arguments.any (generatorArgument space context) = true <;>
+    simp [observeModuleNestedCallIn, captured, constructor, Option.filter, stock, numeric, capturedNestedRoute?,
+      checked, observeCapturedNestedEquality, observeCapturedTupleNested, readTupleCallName, lookup, generator]
 
 theorem observeModuleNestedCallIn_missing {space : Namespace} {context : CallContext}
     {destination : Core.Module.Functions.Destination} {name : String} {arguments : List Argument}
+    (nonTuple : context.frameBuiltins.bind (fun _ => capturedTupleInputs? arguments) = none)
     (generator : context.frameBuiltins.filter (fun _ => arguments.any (generatorArgument space context)) = none)
     (stock : context.frameBuiltins.filter (fun _ => arguments.any Argument.isRangeArgument) = none)
     (ambient : context.frameBuiltins.filter (fun _ => arguments.any Argument.isReciprocal) = none)
     (outside : context.frameBuiltins.filter (fun _ => capturedNestedRoute? space context destination name arguments) = none)
     (missing : space.lookupGlobal name = none) : observeModuleNestedCallIn space context destination name arguments =
       (⟨.error (.raised (.runtime (.nameError name))), [], none⟩, context.heap) := by
-  simp [observeModuleNestedCallIn, generator, stock, ambient, outside, missing]
+  simp [observeModuleNestedCallIn, nonTuple, generator, stock, ambient, outside, missing]
 
 theorem observeModuleNestedCallIn_other {space : Namespace} {context : CallContext}
     {outer inner : String} {callee : Value} {arguments : List Core.Module.Functions.Operand} {expected : Int}
     (found : space.lookupGlobal outer = some callee)
+    (nonTuple : inner ≠ "tuple")
     (notGenerator : context.frameBuiltins.filter (fun _ =>
       ([.call inner arguments, .scalar (.literal (.int expected))] : List Argument).any
         (generatorArgument space context)) = none)
@@ -1122,6 +1143,10 @@ theorem observeModuleNestedCallIn_other {space : Namespace} {context : CallConte
       ([.call inner arguments, .scalar (.literal (.int expected))] : List Argument).any Argument.isRangeArgument) = none := by
     cases context.frameBuiltins <;> rfl
   rw [notGenerator, noStock, noReciprocal, notCaptured]
+  have noTuple : context.frameBuiltins.bind (fun _ => capturedTupleInputs?
+      [.call inner arguments, .scalar (.literal (.int expected))]) = none := by
+    cases context.frameBuiltins <;> simp [capturedTupleInputs?, nonTuple]
+  rw [noTuple]
   have notLinkedSite : linkedTextEquality? outer [.call inner arguments, .scalar (.literal (.int expected))] = false := by
     by_cases name : outer = "___assertEqual" <;> simp [name, linkedTextEquality?, notLinked]
   simp [observeNestedCallIn, found, outside, notLinkedSite]
@@ -1167,7 +1192,8 @@ theorem effect_savedDiscard {scope : Source.Scope} {space : Namespace} {context 
     (recorded : closure ∈ context.savedPublished) (notFixed : closure ∉ context.published)
     (resolved : Core.Closure.Dispatch.resolve context.table closure.code = .ok definition)
     (checked : savedDiscardProfile definition = true)
-    (ambient : capturedFlatOperands? context .discard name arguments = none) :
+    (ambient : capturedFlatOperands? context .discard name arguments = none)
+    (nonTuple : capturedTupleFlat context name = false) :
     effect (scope := scope) space context (.call .discard name arguments) .empty =
       finishGlobalWrites space (
         let actuals := integers.map fun value => Core.Module.Functions.Operand.literal (.int value)
@@ -1175,7 +1201,7 @@ theorem effect_savedDiscard {scope : Source.Scope} {space : Namespace} {context 
         | (.ok result, heap) => (acceptObservation .discard name result heap, heap)
         | (.error error, heap) => (⟨.error error, [], none⟩, heap)) :=
   Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.effect_savedDiscard
-    integers bounded selected recorded notFixed resolved checked ambient
+    integers bounded selected recorded notFixed resolved checked ambient nonTuple
 
 /-- At a checked Seeded assertion, Ordinary uses the very same invocation,
 including its lookup, actuals, heap and subsequent executor prefix. -/
@@ -1629,10 +1655,11 @@ theorem run_factory_unrecorded {scope : Source.Scope} {space : Namespace} {conte
     {values : List Value} {rest : List (Instruction scope)}
     (resolved : Core.Module.SeededCall.resolveCall space #v[] (.global name)
       (arguments.map lowerCallOperand) = .ok (.function closure, values))
-    (unpublished : closure ∉ context.published) (unescaped : closure ∉ context.escaped) :
+    (unpublished : closure ∉ context.published) (unescaped : closure ∉ context.escaped)
+    (nonTuple : capturedTupleFlat context name = false) :
     runInstructionsIn space context (.call (.bindGlobal target) name arguments :: rest) =
       ⟨applyGlobalWrites space context.heap, .error .unsupported, [⟨name, ⟨.error .unsupported, none⟩⟩], context.heap.clearGlobalWrites, Core.Module.ListHeap.empty⟩ :=
-  Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.run_factory_unrecorded resolved unpublished unescaped
+  Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.run_factory_unrecorded resolved unpublished unescaped nonTuple
 
 theorem run_factory {scope : Source.Scope} {space : Namespace} {context : CallContext}
     {name target : String} {closure : Function} {arguments operands : List Core.Module.Functions.Operand}
@@ -1640,7 +1667,8 @@ theorem run_factory {scope : Source.Scope} {space : Namespace} {context : CallCo
     (resolved : Core.Module.SeededCall.resolveCall space #v[] (.global name)
       (arguments.map lowerCallOperand) = .ok (.function closure, values))
     (profile : factoryOperands values = some operands)
-    (admitted : context.acceptsFactory closure operands.length = true) :
+    (admitted : context.acceptsFactory closure operands.length = true)
+    (nonTuple : capturedTupleFlat context name = false) :
     runInstructionsIn space context (.call (.bindGlobal target) name arguments :: rest) =
       match ordinaryCall space context closure operands with
       | .finished heap (.ok (.function result)) =>
@@ -1655,7 +1683,7 @@ theorem run_factory {scope : Source.Scope} {space : Namespace} {context : CallCo
       | .faulted heap _ fault => ⟨applyGlobalWrites space heap, .error (.directCallFault fault), [], heap.clearGlobalWrites, Core.Module.ListHeap.empty⟩
       | .running heap .. | .delivering heap .. | .receiving heap .. =>
         ⟨applyGlobalWrites space heap, .error .directCallFuelExhausted, [], heap.clearGlobalWrites, Core.Module.ListHeap.empty⟩ :=
-  Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.run_factory resolved profile admitted
+  Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.run_factory resolved profile admitted nonTuple
 
 theorem run_class_factory {scope : Source.Scope} {space : Namespace} {context : CallContext}
     {name target : String} {closure : Function} {arguments operands : List Core.Module.Functions.Operand}
@@ -1668,13 +1696,14 @@ theorem run_class_factory {scope : Source.Scope} {space : Namespace} {context : 
     (noTuple : context.acceptsTupleResult closure operands.length = false)
     (origin : context.classFactoryOrigin closure = .classValue)
     (finished : ordinaryCall space context closure operands = .finished heap (.ok (.linkedClass definition)))
-    (live : (Core.Closure.Class.checkedLineage heap definition).isOk = true) :
+    (live : (Core.Closure.Class.checkedLineage heap definition).isOk = true)
+    (nonTuple : capturedTupleFlat context name = false) :
     runInstructionsIn space context (.call (.bindGlobal target) name arguments :: rest) =
       let tail := runInstructionsIn ((applyGlobalWrites space heap).bindGlobal target (.linkedClass definition))
         { context with heap := heap.clearGlobalWrites } rest
       { tail with calls := ⟨name, ⟨.ok (.linkedClass definition), none⟩⟩ :: tail.calls } :=
   Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.run_class_factory
-    resolved profile noClosure noTuple origin finished live
+    resolved profile noClosure noTuple origin finished live nonTuple
 
 theorem run_adjacentKeywordDiscard {scope : Source.Scope} {space : Namespace} {context : CallContext}
     {name : String} {closure : Function} {value : Int} {rest : List (Instruction scope)}
