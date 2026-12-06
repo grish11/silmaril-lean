@@ -478,14 +478,14 @@ private theorem enumerateAction (source : Value) (start : Option Value) : FrameA
       apply scopedCursorAction (guard := guard)
       cases cursor with
       | counted cursor =>
-        unfold Builtins.enumerateSequential Builtins.enumerateCursor
+        change FrameAction (Builtins.enumerateCursor index cursor)
+        unfold Builtins.enumerateCursor
         split
         · exact actionBind (tupleRowsAction _) actionAllocate
         · exact actionThrow _
       | runes ordinal cursor =>
-        unfold Builtins.enumerateSequential
-        rcases (Iteration.SequentialCursor.runes ordinal cursor).boundedPrefix Builtins.enumerateLimit with ⟨values, tail⟩
-        dsimp only
+        rcases scan : (Iteration.SequentialCursor.runes ordinal cursor).boundedPrefix Builtins.enumerateLimit with ⟨values, tail⟩
+        simp only [Builtins.enumerateSequential, scan]
         split
         · exact actionBind (tupleRowsAction _) actionAllocate
         · exact actionThrow _
