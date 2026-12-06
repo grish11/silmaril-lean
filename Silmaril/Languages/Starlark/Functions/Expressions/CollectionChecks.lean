@@ -277,7 +277,7 @@ private def onlyEventsList (state : Lists.State) : Bool :=
     | _, _, _ => false
   | _ => false
 
--- Slicing selects UTF-8 bytes, then checks that the selected byte sequence is valid.
+-- Slicing selects bytes and chooses the corresponding string representation.
 #guard
   let check := fun expression expected => match execute expression with
     | .ok (.string text) _ => text == expected
@@ -289,27 +289,24 @@ private def onlyEventsList (state : Lists.State) : Bool :=
 
 #guard
   let slice := Expr.slice (string "é")
-  let invalid := fun expression => match execute expression with
-    | .error .invalidSliceUTF8 _ => true
+  let raw := fun expression expected => match execute expression with
+    | .ok (.rawString bytes) _ => bytes.bytes == expected
     | _ => false
-  invalid (slice (integer 0) (integer 1) omitted) &&
-    invalid (slice omitted omitted (integer (-1)))
+  raw (slice (integer 0) (integer 1) omitted) #[195] &&
+    raw (slice omitted omitted (integer (-1))) #[169, 195]
 
--- All operand effects survive UTF-8 validation failure. Lowering skips the destination write.
+-- Raw publication retains all operand effects and lowering writes the actual value.
 #guard
   let expression := Expr.slice (note 1 (string "aé🙂z")) (note 2 (integer 1))
     (note 3 (integer 2)) (note 4 omitted)
   let target : Binding := ⟨.global, "out"⟩
   match execute expression, run program (.seq setup (lower expression target 5).code) root with
-  | .error .invalidSliceUTF8 direct, .error .invalidSliceUTF8 lowered =>
-    observed direct [1, 2, 3, 4] && observed lowered [1, 2, 3, 4] &&
-      decide (lowered.heap = direct.heap) &&
-      match lowered.bindingValue target with
-      | .error (.uninitialized binding) => binding == target
-      | _ => false
+  | .ok value@(.rawString bytes) direct, .ok _ lowered =>
+    bytes.bytes == #[195] && observed direct [1, 2, 3, 4] && observed lowered [1, 2, 3, 4] &&
+      decide (lowered.heap = direct.heap) && (lowered.bindingValue target).toOption == some value
   | _, _ => false
 
--- A later evaluation or bound validation error takes precedence over decoding.
+-- A later evaluation or bound validation error takes precedence over selection.
 #guard
   let receiver := note 1 (string "é")
   let start := note 2 (integer 0)

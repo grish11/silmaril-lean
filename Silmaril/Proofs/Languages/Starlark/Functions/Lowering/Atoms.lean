@@ -123,7 +123,7 @@ theorem sliceAction (operands : List Value) : FrameAction (readSliceOperands ope
       exact actionBind (actionList address) fun _ => actionBind (actionExcept _) actionAllocate
     | tuple address =>
       exact actionBind (actionTuple address) fun _ => actionBind (actionExcept _) actionAllocateTuple
-    | string | range => exact actionExcept _
+    | string | rawString | range => exact actionExcept _
     | _ => exact actionThrow _
   next => exact actionThrow _
 

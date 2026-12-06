@@ -1039,16 +1039,16 @@ type errors.
 | List | Fresh, mutable outer list with the original element references |
 | Tuple | Fresh tuple cell in the Lean heap with the original element references |
 | Range | Lazy range descriptor, without enumerating or allocating a heap cell |
-| String | Selected UTF-8 bytes decoded as an immutable string |
+| String | Selected bytes in an immutable string, even if the result is not UTF-8 |
 
 Pinned Go accepts the same carriers plus bytes and host `Sliceable`
 values. Go can reuse the backing array of an immutable tuple at unit
 stride. For explicit bounds and strides, Go uses signed 32-bit
 conversion and composes range descriptors with host `int` arithmetic.
-Lean uses exact integers. Go permits byte fragments in string results,
-while Lean raises `invalidSliceUTF8` if the selected bytes cannot be
-decoded. The shared source tests exercise the width and UTF-8 differences,
-with separate checks for result aliasing and the reached heap. A slice
+Lean uses the signed 32-bit conversion for string slices and retains exact
+integers for the existing list, tuple and range profiles. Both sides preserve
+byte fragments in string results. Source tests cover the retained width
+boundary, raw reslicing, original operand effects and allocations. A slice
 itself cannot be used as an assignment target.
 [Exact agreement](../../Silmaril/Languages/Starlark/Frontend/Module/Thms.lean) · [Core slice semantics](starlark-functions.md#list-and-tuple-slice-reads) · [Shared controls](../../Silmaril/Languages/Starlark/Frontend/Module/SubscriptAssignmentChecks.lean) · [Pinned Go slice compilation](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/internal/compile/compile.go#L1340-L1358) · [Pinned Go validation](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/eval.go#L1266-L1323)
 

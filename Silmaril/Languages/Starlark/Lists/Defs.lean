@@ -38,6 +38,12 @@ def setXorOperands : BinaryOp → List Value → Option (Address × Address)
   | .bitXor, [.set left, .set right] => some (left, right)
   | _, _ => none
 
+/-- Concatenate a string containing raw fragments; the joined bytes may
+once again form valid UTF-8. Check size before appending. -/
+def concatenateStringBytes (left right : Array UInt8) : Meaning Value := fromExcept do
+  checkSequenceSize (left.size + right.size)
+  return Value.ofStringBytes (left ++ right)
+
 /-- The heap expression route also admits sequence operations. Immutable
 sequence augmentation calls these same checked primitives after operand evaluation. -/
 def ScalarOp.apply : ScalarOp → List Value → Meaning Value
@@ -54,6 +60,9 @@ def ScalarOp.apply : ScalarOp → List Value → Meaning Value
   | .binary .add, [.string left, .string right] => do
     fromExcept (checkSequenceSize (left.utf8ByteSize + right.utf8ByteSize))
     pure (.string (left ++ right))
+  | .binary .add, [.rawString left, .rawString right] => concatenateStringBytes left.bytes right.bytes
+  | .binary .add, [.rawString left, .string right] => concatenateStringBytes left.bytes right.toUTF8.data
+  | .binary .add, [.string left, .rawString right] => concatenateStringBytes left.toUTF8.data right.bytes
   | .binary .add, [.list left, .list right] =>
     concatenateContainers listElements allocate left right
   | .binary .add, [.tuple left, .tuple right] =>
