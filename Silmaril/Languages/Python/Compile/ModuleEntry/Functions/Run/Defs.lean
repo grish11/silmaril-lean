@@ -56,6 +56,9 @@ inductive SetSide where
   | attributeCall (read : Attribute) (arguments : List Core.Module.Functions.Operand)
 
 inductive Argument where
+  | iterRange (inputs : List Int)
+  | iterListDisplay (items : List Core.Closure.GlobalTupleItem)
+  | iteratorIs (left right : String)
   | explicitRangeList (inputs : List Int)
   | explicitRangeListStop (stop : String)
   | callRangeStop (callee stop following : String)
@@ -271,6 +274,9 @@ def callArgument? {scope : Scope} : CallArgument scope → Option Argument
   | .dictionaryGet test => some (.dictionaryGet test)
   | .dictionaryDisplay entries => some (.dictionaryDisplay entries)
   | .flatListDisplay items => some (.flatListDisplay items)
+  | .iterRange inputs => some (.iterRange inputs)
+  | .iterListDisplay items => some (.iterListDisplay items)
+  | .iteratorIs left right => some (.iteratorIs left right)
   | .explicitRangeList inputs => some (.explicitRangeList inputs)
   | .explicitRangeListStop stop => some (.explicitRangeListStop stop)
   | .callRangeStop callee stop following => some (.callRangeStop callee stop following)
@@ -297,8 +303,12 @@ def callArgument? {scope : Scope} : CallArgument scope → Option Argument
   | .callAttribute name _ read operands =>
     (operands.mapM callValue?).map (.callAttribute name (lowerAttribute read))
 
+def Argument.isIteratorArgument : Argument → Bool
+  | .iterRange _ | .iterListDisplay _ => true
+  | _ => false
+
 def Argument.isRangeArgument : Argument → Bool
-  | .explicitRangeList _ | .explicitRangeListStop _ | .callRangeStop .. => true
+  | .explicitRangeList _ | .explicitRangeListStop _ | .callRangeStop .. | .iterRange _ | .iterListDisplay _ | .iteratorIs .. => true
   | _ => false
 
 def Argument.isReciprocal : Argument → Bool
@@ -351,6 +361,7 @@ def lowerSequenceIndex {scope : Scope} (read : SequenceRead scope) : Option Sequ
 
 def lowerFlatListAction {scope : Scope} : FlatListAction scope → Option ModuleEvaluation
   | .bind name _ display => some ⟨.bindGlobal name, (lowerSequenceInput display).lower⟩
+  | .bindRange name _ inputs => some ⟨.bindGlobal name, .explicitRangeList inputs⟩
   | .equal left right => some ⟨.assert, .flatListEqual (lowerSequenceInput left).lower (lowerSequenceInput right).lower⟩
   | .call target method receiver _ argument => do
     let operand ← match argument with
@@ -800,6 +811,17 @@ def emitSetAlgebra {layout : Layout} (left right : Slot layout) (op : SetOperato
 
 def Argument.emit {layout : Layout} (destination scratch : Fin layout.locals) (next : Body layout) :
     Argument → Body layout
+  | .iterRange inputs =>
+    let saved := Slot.local destination
+    .store saved (.readGlobal "iter") <|
+      .call (.local scratch) (.readGlobal "range") (inputs.map fun value => .literal (.int value)) <|
+        .call saved (.read saved) [.read (.local scratch)] next
+  | .iterListDisplay items =>
+    let saved := Slot.local destination
+    .store saved (.readGlobal "iter") <|
+      .store (.local scratch) (.flatListDisplay (items.map Core.Closure.GlobalTupleItem.lower)) <|
+        .call saved (.read saved) [.read (.local scratch)] next
+  | .iteratorIs left right => .store (.local destination) (.iteratorIs left right) next
   | .explicitRangeList inputs => .store (.local destination) (.explicitRangeList inputs) next
   | .explicitRangeListStop stop => .store (.local destination) (.explicitRangeListStop stop) next
   | .callRangeStop callee stop following =>

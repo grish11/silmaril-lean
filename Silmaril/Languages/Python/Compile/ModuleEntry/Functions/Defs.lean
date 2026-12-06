@@ -690,6 +690,7 @@ def lowerListCallInput (scope : Scope) : (source : Source.Expr) →
 
 inductive FlatListAction (scope : Scope) where
   | bind (name : Name) (reference : GlobalReference scope name) (display : SequenceReceiver scope)
+  | bindRange (name : Name) (reference : GlobalReference scope name) (inputs : List Int)
   | equal (left right : SequenceReceiver scope)
   | call (destination : Destination scope) (method : FlatListMethod) (receiver : Name)
       (reference : GlobalReference scope receiver) (argument : ListCallInput scope)
@@ -699,6 +700,13 @@ inductive FlatListTranslation (scope : Scope) : Source.Stmt → FlatListAction s
       (binding : Binding statement name (.list_ source))
       (checked : SequenceReceiverTranslation scope (.list_ source) display) :
       FlatListTranslation scope statement (.bind name reference display)
+  | bindRange {statement source inner name reference arguments inputs}
+      (binding : Binding statement name source)
+      (outer : CallExpression source "list" [(.positional, inner)])
+      (range : CallExpression inner "range" arguments)
+      (listRead : GlobalReference scope "list") (rangeRead : GlobalReference scope "range")
+      (checked : arguments.mapM exactIntActual? = some inputs) (bounded : inputs.length ≤ 3) :
+      FlatListTranslation scope statement (.bindRange name reference inputs)
   | equal {left right lhs rhs}
       (first : SequenceReceiverTranslation scope left lhs) (second : SequenceReceiverTranslation scope right rhs)
       (display : (isListDisplay left || isListDisplay right) = true) :
@@ -709,12 +717,29 @@ inductive FlatListTranslation (scope : Scope) : Source.Stmt → FlatListAction s
       (checked : ListCallInputTranslation scope input argument) :
       FlatListTranslation scope statement (.call destination method receiver reference argument)
 
+def flatRangeListBinding? (scope : Scope) (statement : Source.Stmt) :
+    Option {action // FlatListTranslation scope statement action} := do
+  let ⟨(name, source), binding⟩ ← binding? statement
+  let ⟨("list", [(.positional, inner)]), outer⟩ ← callExpression? source | none
+  let ⟨("range", arguments), range⟩ ← callExpression? inner | none
+  let reference ← globalReference? scope name
+  let listRead ← globalReference? scope "list"
+  let rangeRead ← globalReference? scope "range"
+  match checked : arguments.mapM exactIntActual? with
+  | some inputs =>
+    if bounded : inputs.length ≤ 3 then
+      return ⟨.bindRange name reference inputs,
+        .bindRange binding outer range listRead rangeRead checked bounded⟩
+    else none
+  | none => none
+
 def flatListAction? (scope : Scope) (instances : List Name) (statement : Source.Stmt) :
     Option {action // FlatListTranslation scope statement action} := do
   if let some ⟨(name, .list_ elements), binding⟩ := binding? statement then
     let reference ← globalReference? scope name
     let display ← (lowerSequenceReceiver scope (.list_ elements)).toOption
     return ⟨.bind name reference display.val, .bind binding display.property⟩
+  else if let some checked := flatRangeListBinding? scope statement then return checked
   else
     match form : statement with
     | .assert_ (.comparison left [(.eq, right)]) none =>
@@ -792,6 +817,9 @@ def lowerSetOperand (scope : Scope) (receivers : List Name) : (source : Source.E
       return ⟨.value operand.val, .value operand.property⟩
 
 inductive CallArgument (scope : Scope) where
+  | iterRange (inputs : List Int)
+  | iterListDisplay (items : List Core.Closure.GlobalTupleItem)
+  | iteratorIs (left right : Name)
   | explicitRangeList (inputs : List Int)
   | explicitRangeListStop (stop : Name)
   | callRangeStop (callee stop following : Name)
@@ -816,6 +844,19 @@ inductive CallArgument (scope : Scope) where
       (read : AttributeRead scope) (arguments : List (CallValue scope))
 
 inductive ArgumentTranslation (scope : Scope) : Source.Expr → CallArgument scope → Prop where
+  | iteratorIs {left right}
+      (lhs : GlobalReference scope left) (rhs : GlobalReference scope right) :
+      ArgumentTranslation scope (.comparison (.name left) [(.is_, .name right)]) (.iteratorIs left right)
+  | iterRange {source inner arguments inputs}
+      (outer : CallExpression source "iter" [(.positional, inner)])
+      (range : CallExpression inner "range" arguments)
+      (iterRead : GlobalReference scope "iter") (rangeRead : GlobalReference scope "range")
+      (checked : arguments.mapM exactIntActual? = some inputs) (bounded : inputs.length ≤ 3) :
+      ArgumentTranslation scope source (.iterRange inputs)
+  | iterListDisplay {source elements items}
+      (outer : CallExpression source "iter" [(.positional, .list_ elements)])
+      (iterRead : GlobalReference scope "iter") (checked : FlatTupleItems scope elements items) :
+      ArgumentTranslation scope source (.iterListDisplay items)
   | listRange {source inner arguments inputs}
       (outer : CallExpression source "list" [(.positional, inner)])
       (range : CallExpression inner "range" arguments)
@@ -943,6 +984,10 @@ def lowerSetAlgebra (scope : Scope) (receivers : ModuleReceivers)
 
 def lowerCallArgument (scope : Scope) (receivers : ModuleReceivers) : (source : Source.Expr) →
     Except Error {argument // ArgumentTranslation scope source argument}
+  | .comparison (.name left) [(.is_, .name right)] => do
+    let some lhs := globalReference? scope left | throw (.unresolvedGlobal left)
+    let some rhs := globalReference? scope right | throw (.unresolvedGlobal right)
+    return ⟨.iteratorIs left right, .iteratorIs lhs rhs⟩
   | .binary op left right => do
     match lowerCallValue scope (.binary op left right) with
     | .ok operand => return ⟨.value operand.val, .value operand.property⟩
@@ -1020,6 +1065,21 @@ def lowerCallArgument (scope : Scope) (receivers : ModuleReceivers) : (source : 
         | none => throw (.scalar .expressionProfile)
       | [(.positional, inner)] =>
         have unary : CallExpression source name [(.positional, inner)] := shapeArguments ▸ shape
+        if isIter : name = "iter" then
+          if let some ⟨("range", inputs), range⟩ := callExpression? inner then
+            if let some rangeRead := globalReference? scope "range" then
+              match checked : inputs.mapM exactIntActual? with
+              | some values =>
+                if bounded : values.length ≤ 3 then
+                  return ⟨.iterRange values, .iterRange (isIter ▸ unary) range (isIter ▸ reference)
+                    rangeRead checked bounded⟩
+              | none => pure ()
+          match display : inner with
+          | .list_ elements =>
+            if let .ok items := lowerFlatTupleItems scope elements then
+              have site : CallExpression source name [(.positional, .list_ elements)] := display ▸ unary
+              return ⟨.iterListDisplay items.val, .iterListDisplay (isIter ▸ site) (isIter ▸ reference) items.property⟩
+          | _ => pure ()
         if isList : name = "list" then
           if let some ⟨("range", [(.positional, .name stop)]), range⟩ := callExpression? inner then
             if let (some rangeRead, some stopRead) := (globalReference? scope "range", globalReference? scope stop) then

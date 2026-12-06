@@ -91,6 +91,7 @@ structure ExplicitTypeNew (layout : Layout) where
 inductive Operand (layout : Layout) where
   | explicitRangeList (inputs : List Int)
   | explicitRangeListStop (stop : String)
+  | iteratorIs (left right : String)
   | rangeStop (stop : String)
   | preparedClassBody (receiver : NameRead layout) (plan : Class.Prepared.Plan)
   | explicitTypeNew (call : ExplicitTypeNew layout)
@@ -1240,6 +1241,23 @@ def prepareExplicitRangeListStop (heap : Heap) (read : String → Except Failure
   let input ← prepareRangeStop heap read stop
   consumeExplicitRangeList outer input
 
+/-- Compare only verified stock iterator handles. A range value is not
+an iterator; matching contents and matching positions are not identity. -/
+def compareIteratorIdentity (heap : Heap) (lhs rhs : Value) : Except Failure Value := do
+  let handle (value : Value) : Except Failure CellId := do
+    match ← Iterator.acquire heap value with
+    | .reuse id | .reuseList id | .reuseRange id => return id
+    | _ => throw .unsupportedPreparedCall
+  let left ← handle lhs
+  let right ← handle rhs
+  return .bool (left == right)
+
+def readIteratorIdentity (heap : Heap) (read : String → Except Failure Value)
+    (left right : String) : Except Failure Value := do
+  let lhs ← read left
+  let rhs ← read right
+  compareIteratorIdentity heap lhs rhs
+
 /-- A normal callback result raises the configured assertion. A matching
 exception returns None. Other failures leave with their reached heap. -/
 def settleNativeExpectation {H Result : Type} (expected : List ExceptionClass) (onReturn : Option String) :
@@ -2055,6 +2073,9 @@ def Operand.evalWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (
   | .explicitRangeListStop stop => fun heap => applyFlatList ops heap
       (prepareExplicitRangeListStop (ops.project heap)
         (fun name => (NameRead.global name).evalIn globals (ops.project heap) frame) stop)
+  | .iteratorIs left right => fun heap => withHeap heap
+      (readIteratorIdentity (ops.project heap)
+        (fun name => (NameRead.global name).evalIn globals (ops.project heap) frame) left right)
   | .rangeStop stop => fun heap => allocatePreparedRange ops heap
       (prepareRangeStop (ops.project heap)
         (fun name => (NameRead.global name).evalIn globals (ops.project heap) frame) stop)
@@ -2743,6 +2764,9 @@ inductive EvaluatesIn (globals : GlobalLookup) (frame : Frame layout) :
   | explicitRangeListStop (heap : Heap) (stop : String) :
       EvaluatesIn globals frame heap (.explicitRangeListStop stop) (applyFlatList .ordinary heap
         (prepareExplicitRangeListStop heap (fun name => (NameRead.global name).evalIn globals heap frame) stop))
+  | iteratorIs (heap : Heap) (left right : String) :
+      EvaluatesIn globals frame heap (.iteratorIs left right) (withHeap heap
+        (readIteratorIdentity heap (fun name => (NameRead.global name).evalIn globals heap frame) left right))
   | rangeStop (heap : Heap) (stop : String) :
       EvaluatesIn globals frame heap (.rangeStop stop) (allocatePreparedRange .ordinary heap
         (prepareRangeStop heap (fun name => (NameRead.global name).evalIn globals heap frame) stop))
