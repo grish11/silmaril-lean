@@ -645,7 +645,7 @@ The full compiler does the same for module-level and statement-level conditional
     alias defined under a conditional annotation, at any depth
     (`conditionalAliasNames`, from the module before specialization), may stand for
     different types per configuration. Each configuration's lowering records
-    (`Lower.aliasForms`):
+    (`Lower.aliasForms`), in every function body and global initializer:
     - an integer, float or `null` literal whose inferred type carries such an alias,
       keyed by its span (a negated integer or float literal keyed by the literal and
       reported whole, `-1`);
@@ -653,7 +653,12 @@ The full compiler does the same for module-level and statement-level conditional
       carries that alias (the identity in every configuration, which upstream makes an
       ascription).
 
-    Each records the value type it lowers to there. A key that collects two different
+    Each records the value type it lowers to there. **Collection boundary:** function
+    bodies and global initializers (`const`/`let` globals, in the second lowering pass
+    only, since the first types them too). Table, element and data initializers are not
+    walked, for these forms or for field accesses. Upstream's walk
+    (`iter_module_instr`) covers every instruction, so a conditional-alias literal there
+    is a remaining gap; no fixture is known to reach one. A key that collects two different
     types is rejected, with upstream's text at the earliest span recorded: "This literal
     takes the type of the type alias `n` and has no single WebAssembly form: the alias
     stands for different types under a conditional annotation.", or "This cast to the

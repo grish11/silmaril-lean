@@ -1163,6 +1163,27 @@ def aliasTypes : String := "#[if(p)] { type n = i64; }\n#[else] { type n = i32; 
     "fn f(x: r) { let v = x as r; }\n").toUTF8 with
   | .error (.unsupported "module" _) => true
   | _ => false
+-- A negated literal is one form, keyed by the literal and reported whole (both ends): in
+-- `type n = i64; fn f() { _: n = -1; }` with `n` taken as conditional, `-1` is bytes
+-- 30-32 and `1` is 31-32. Likewise in a global initializer (bytes 27-29), collected once
+-- although the first lowering pass types it too.
+def aliasFormsOf (src : String) : Option (List Lower.AliasForm) := do
+  let m ← (frontEndString {} src).toOption
+  let (_, _, _, _, as) ← (Lower.lowerModuleAll m { collectForms := true, conditionalAliases := ["n"] }).toOption
+  pure as
+#guard aliasFormsOf "type n = i64; fn f() { _: n = -1; }\n" ==
+  some [{ span := (31, 32), at_ := (30, 32), cast := false, aliasName := "n", typ := .i64 }]
+#guard aliasFormsOf "type n = i64; const g: n = -1;\n" ==
+  some [{ span := (28, 29), at_ := (27, 29), cast := false, aliasName := "n", typ := .i64 }]
+-- Global initializers, with `wax` v0.3.0's verdicts and positions (3:14, 3:12, 3:14,
+-- 3:14): a `const` and a `let` global, a negated literal (reported whole, `-1`), `null`;
+-- an alias that is `i32` in both branches is accepted.
+#guard formVerdict (aliasTypes ++ "const g: n = 1;\n") == some (litMsg "66-67")
+#guard formVerdict (aliasTypes ++ "let g: n = 1;\n") == some (litMsg "64-65")
+#guard formVerdict (aliasTypes ++ "const g: n = -1;\n") == some (litMsg "66-68")
+#guard formVerdict ("#[if(p)] { type n = &?eq; }\n#[else] { type n = &?extern; }\nconst g: n = null;\n") ==
+  some (litMsg "72-76")
+#guard formVerdict ("#[if(p)] { type n = i32; }\n#[else] { type n = i32; }\nconst g: n = 1;\n") == some "accept"
 -- an alias defined under a conditional but used by no literal or cast: accepted.
 #guard formVerdict (aliasTypes ++ "fn f() -> i32 { return 1; }\n") == some "accept"
 
