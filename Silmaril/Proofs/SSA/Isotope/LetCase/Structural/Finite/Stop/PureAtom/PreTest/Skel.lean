@@ -35,7 +35,7 @@ local notation "Σ'" => TSig G gsrc gtrg K P src trg a₀
 local notation "SK" => Skel G gsrc gtrg K P src trg a₀
 
 /-- The injection selected by a branch. -/
-def injB {n : Nat} (b : Bool) (t : Tm Empty Σ' n) : Tm Empty Σ' n :=
+@[expose] def injB {n : Nat} (b : Bool) (t : Tm Empty Σ' n) : Tm Empty Σ' n :=
   bif b then .inl t else .inr t
 
 theorem injB_lift {n : Nat} (b : Bool) (t : Tm Empty Σ' n) : (injB b t).lift = injB b t.lift := by
