@@ -670,7 +670,7 @@ Only the iterator stack is restored at this boundary. -/
 theorem generatorBind_failure (program : Program) (available : List DeclarationId)
     (pattern : AssignmentPattern) (iterable : Lists.Expr) (rest : Body)
     (state ready entered stopped : State) (value item : Lists.Value) (guard : Option Lists.Address)
-    (cursor tail : Lists.Iteration.Cursor) (error : Lists.Error)
+    (cursor tail : Lists.Iteration.SequentialCursor) (error : Lists.Error)
     (evaluated : denote iterable state = .ok value ready)
     (acquired : Lists.Iteration.acquireForIn value ready = .ok (guard, cursor) entered)
     (advanced : cursor.advance = some (item, tail))
@@ -725,7 +725,7 @@ theorem forInPattern_iterators (program : Program) (available : List Declaration
 /-- A continuing body advances the cursor. Break ends the loop, and return
 and error propagate with the reached state. -/
 theorem forInPattern_cursor_step (program : Program) (available : List DeclarationId)
-    (pattern : AssignmentPattern) (body : Body) (cursor tail : Lists.Iteration.Cursor) (state : State) (item : Lists.Value)
+    (pattern : AssignmentPattern) (body : Body) (cursor tail : Lists.Iteration.SequentialCursor) (state : State) (item : Lists.Value)
     (advanced : cursor.advance = some (item, tail)) :
     let step := denoteBody program available (bindGeneratorItem pattern body)
     Lists.Iteration.denoteCursor (.name generatorItem) step cursor state =

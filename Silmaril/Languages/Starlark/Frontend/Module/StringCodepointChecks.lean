@@ -26,7 +26,7 @@ out = "é".codepoint_ords(note(1), key=note(2))
   ⟨⟨"cutoff_enum", "out = enumerate(\"é\".codepoint_ords())\n",
     "wider", some "[(0, 233)]", none, "", none⟩, some (.builtinType .enumerate (.stringCodepoints true #[195, 169]))⟩,
   ⟨⟨"cutoff_for", "out = [r for r in \"é\".codepoints()]\n",
-    "wider", some "[\"é\"]", none, "", none⟩, some .notIterable⟩,
+    "shared", some "[\"é\"]", none, "", none⟩, none⟩,
   ⟨⟨"cutoff_join", "out = \"!\".join(\"éa\".codepoints())\n",
     "wider", some "\"é!a\"", none, "", none⟩, some (.builtinType (.stringJoin #[33]) (.stringCodepoints false #[195, 169, 97]))⟩,
   ⟨⟨"cutoff_max", "out = max(\"éa\".codepoint_ords())\n",

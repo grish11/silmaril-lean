@@ -2124,7 +2124,8 @@ Their agreement theorems connect the relations to the executable.
 | `sorted` | Not admitted. It must collect before decoration and keep the existing 20-item sort profile and callback/comparison schedule. |
 | `zip` | Not admitted. Go switches to row-wise, left-to-right `Next` as soon as there is an unknown length, and may consume a prefix of the incomplete row. The checked counted path is unchanged. |
 | `min`, `max` | [Streaming extrema](#streaming-min-and-max) use the same 1,024-item budget and visit/key/comparison order as counted inputs, with byte-offset exhaustion. No unused tail is collected. |
-| Loops, comprehensions, unpacking, `*` spread, `join`, collection edits and constructors | The counted cursor paths are unchanged. Convert explicitly with `list` or `tuple` when appropriate. |
+| Loops and lowered comprehensions | [Sequential traversal](starlark-functions.md#codepoint-view-traversal) decodes one item before binding and running the body, with early exits and exact guard restoration. |
+| Unpacking, `*` spread, `join`, collection edits and constructors | The counted cursor paths are unchanged. Convert explicitly with `list` or `tuple` when appropriate. |
 
 The byte-based termination measure is separate from the counted cursor API.
 No mutable iterator guard is acquired by a codepoint view. Host and optional

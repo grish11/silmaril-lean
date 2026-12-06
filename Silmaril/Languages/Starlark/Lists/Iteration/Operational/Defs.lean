@@ -69,25 +69,25 @@ end
 
 /-- Step rules shared by the suite and checked-body loop judgments. -/
 inductive CursorRuns (body : State → Outcome Flow → Prop) (target : LoopTarget) :
-    Cursor → State → Outcome Flow → Prop where
-  | done {cursor : Cursor} {s : State} :
-      cursor.advance = none → CursorRuns body target cursor s (.ok .next s)
-  | advance {cursor rest : Cursor} {s u t : State} {value : Value} {signal : Flow} {out : Outcome Flow} :
-      cursor.advance = some (value, rest) → BindsTarget s value target (.ok () u) → body u (.ok signal t) →
+    SequentialCursor → State → Outcome Flow → Prop where
+  | done {cursor : SequentialCursor} {s : State} :
+      SequentialSteps cursor none → CursorRuns body target cursor s (.ok .next s)
+  | advance {cursor rest : SequentialCursor} {s u t : State} {value : Value} {signal : Flow} {out : Outcome Flow} :
+      SequentialSteps cursor (some (value, rest)) → BindsTarget s value target (.ok () u) → body u (.ok signal t) →
       (signal = .next ∨ signal = .continueLoop) → CursorRuns body target rest t out →
       CursorRuns body target cursor s out
-  | breakLoop {cursor rest : Cursor} {s u t : State} {value : Value} :
-      cursor.advance = some (value, rest) → BindsTarget s value target (.ok () u) → body u (.ok .breakLoop t) →
+  | breakLoop {cursor rest : SequentialCursor} {s u t : State} {value : Value} :
+      SequentialSteps cursor (some (value, rest)) → BindsTarget s value target (.ok () u) → body u (.ok .breakLoop t) →
       CursorRuns body target cursor s (.ok .next t)
-  | returned {cursor rest : Cursor} {s u t : State} {value result : Value} :
-      cursor.advance = some (value, rest) → BindsTarget s value target (.ok () u) →
+  | returned {cursor rest : SequentialCursor} {s u t : State} {value result : Value} :
+      SequentialSteps cursor (some (value, rest)) → BindsTarget s value target (.ok () u) →
       body u (.ok (.returned result) t) →
       CursorRuns body target cursor s (.ok (.returned result) t)
-  | failed {cursor rest : Cursor} {s u t : State} {value : Value} {error : Error} :
-      cursor.advance = some (value, rest) → BindsTarget s value target (.ok () u) → body u (.error error t) →
+  | failed {cursor rest : SequentialCursor} {s u t : State} {value : Value} {error : Error} :
+      SequentialSteps cursor (some (value, rest)) → BindsTarget s value target (.ok () u) → body u (.error error t) →
       CursorRuns body target cursor s (.error error t)
-  | bindingError {cursor rest : Cursor} {s t : State} {value : Value} {error : Error} :
-      cursor.advance = some (value, rest) → BindsTarget s value target (.error error t) →
+  | bindingError {cursor rest : SequentialCursor} {s t : State} {value : Value} {error : Error} :
+      SequentialSteps cursor (some (value, rest)) → BindsTarget s value target (.error error t) →
       CursorRuns body target cursor s (.error error t)
 
 /-- A successful setup supplies the original insertion sequence, with one
@@ -112,16 +112,16 @@ inductive SetForRuns (body : State → Outcome Flow → Prop) (target : LoopTarg
       SetForRuns body target state address (.error error state)
   | iterate {guard : Option Address} {cursor : Cursor} {out : Outcome Flow} :
       AcquiresSet state address (.ok (guard, cursor) state) →
-      CursorRuns body target cursor (enterIterator state guard) out →
+      CursorRuns body target (.counted cursor) (enterIterator state guard) out →
       SetForRuns body target state address (restoreIterators state.iterators out)
 
 /-- Suite and cursor judgments share one induction principle. -/
 inductive Work where
   | suite {depth : Nat} (code : Suite depth)
-  | cursor {depth : Nat} (target : LoopTarget) (body : Suite depth) (remaining : Cursor)
+  | cursor {depth : Nat} (target : LoopTarget) (body : Suite depth) (remaining : SequentialCursor)
 
 abbrev Work.items {depth : Nat} (target : Binding) (body : Suite depth) (remaining : List Value) : Work :=
-  .cursor target body (.items remaining)
+  .cursor target body (.counted (.items remaining))
 
 /-- Collection loops own a guard while the body runs. On exit, every loop
 restores the iterator stack from before it entered. -/
@@ -149,7 +149,7 @@ inductive Runs : State → Work → Outcome Flow → Prop where
       Runs s (.suite (.branch test yes no)) (.error error t)
   | forIn {depth : Nat} {s t : State} {target : LoopTarget} {iterable : Expr}
       {body : Suite (depth + 1)} {value : Outcome Value} {guard : Option Address}
-      {cursor : Cursor} {out : Outcome Flow} :
+      {cursor : SequentialCursor} {out : Outcome Flow} :
       Eval s iterable value → Outcome.resume value acquireForIn = .ok (guard, cursor) t →
       Runs (enterIterator t guard) (.cursor target body cursor) out →
       Runs s (.suite (.forIn target iterable body)) (restoreIterators t.iterators out)
@@ -165,7 +165,7 @@ inductive Runs : State → Work → Outcome Flow → Prop where
       Eval s value out → Runs s (.suite (.ret (depth := depth) value))
         (Outcome.resume out fun result => pure (.returned result))
   | cursor {depth : Nat} {s : State} {target : LoopTarget} {body : Suite depth}
-      {remaining : Cursor} {out : Outcome Flow} {bodyRuns : State → Outcome Flow → Prop} :
+      {remaining : SequentialCursor} {out : Outcome Flow} {bodyRuns : State → Outcome Flow → Prop} :
       (∀ state result, bodyRuns state result → Runs state (.suite body) result) →
       CursorRuns bodyRuns target remaining s out → Runs s (.cursor target body remaining) out
 
