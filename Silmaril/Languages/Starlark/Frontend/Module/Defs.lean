@@ -411,6 +411,68 @@ def lowerLambdaWith (positional : List LocatedParameter) (keywordOnly : Option L
   let value ← body ()
   return (.inr (.lambda header (placedExpr value)), calls ++ value.2)
 
+abbrev PlacedLambdaParameters := List (String × Option Modules.Resolve.CompExpr)
+
+structure PlacedLambdaHeader where
+  positional : PlacedLambdaParameters
+  keywordOnly : PlacedLambdaParameters
+  varargs : Option String
+  kwargs : Option String
+  applications : List ApplicationSpans
+
+/-- Reuse expression placement for each default, in parameter order. The
+size budget witnesses that all these operands are proper lambda subtrees. -/
+def lowerPlacedLambdaHeaderWith (positional : List LocatedParameter) (keywordOnly : Option LocatedKeywordOnly)
+    (kwargs : Option LocatedKeywordCollector)
+    (lower : (operand : CallOperand) → sizeOf operand < sizeOf positional + sizeOf keywordOnly →
+      Except Diagnostic LoweredPlacement) : Except Diagnostic PlacedLambdaHeader := do
+  let parameter (located : LocatedParameter) (smaller : sizeOf located < sizeOf positional + sizeOf keywordOnly) := do
+    let value ← located.defaultValue.attach.mapM fun ⟨operand, present⟩ =>
+      have : sizeOf operand < sizeOf located := by
+        obtain ⟨span, name, stored, nameSpan⟩ := located
+        change stored = some operand at present
+        subst stored
+        simp
+        omega
+      lower operand (by omega)
+    return ((located.name, value.map placedExpr), value.toList.flatMap Prod.snd)
+  let ps ← positional.attach.mapM fun ⟨located, member⟩ =>
+    have := List.sizeOf_lt_of_mem member
+    parameter located (by omega)
+  let ks ← match h : keywordOnly with
+    | none => pure []
+    | some keys => keys.parameters.attach.mapM fun ⟨located, member⟩ => do
+        have small := List.sizeOf_lt_of_mem member
+        have : sizeOf keys.parameters < sizeOf keywordOnly := by
+          change sizeOf (LocatedKeywordOnlyOf.parameters keys) < _
+          rw [h]
+          cases keys
+          simp
+          omega
+        parameter located (by omega)
+  return ⟨ps.map Prod.fst, ks.map Prod.fst,
+    (keywordOnly.bind LocatedKeywordOnlyOf.collector).map LocatedPositionalCollector.name,
+    kwargs.map LocatedKeywordCollector.name, (ps ++ ks).flatMap Prod.snd⟩
+
+def PlacedLambdaHeader.emit (header : PlacedLambdaHeader) (body : LoweredPlacement) : LoweredPlacement :=
+  (.inr (.lambdaWithDefaults header.positional header.keywordOnly header.varargs header.kwargs (placedExpr body)),
+    header.applications ++ body.2)
+
+/-- Preserve the ordinary header route when possible, including its original
+errors. Only a comprehension placement refusal selects the staged path. -/
+def lowerLambdaAt (ordinary : Except Diagnostic (Modules.Resolve.LambdaSignature × List ApplicationSpans))
+    (staged : Unit → Except Diagnostic PlacedLambdaHeader) (body : Unit → Except Diagnostic LoweredPlacement) :
+    Except Diagnostic LoweredPlacement := do
+  match ordinary with
+  | .ok (header, calls) =>
+    let value ← body ()
+    return (.inr (.lambda header (placedExpr value)), calls ++ value.2)
+  | .error error =>
+    if error.kind = .unsupported .comprehensionPosition then
+      let header ← staged ()
+      return header.emit (← body ())
+    else .error error
+
 structure ReusedGeneratorSite where
   outer : String
   inner : String
@@ -471,12 +533,13 @@ bound regions stay outside the profile unless the nested reused site above
 recognizes them. -/
 inductive PlacementMode where
   | moduleExpr
+  | moduleGenerator
   | lambdaBody
   | lambdaGenerator
   deriving DecidableEq
 
 def PlacementMode.inGenerator : PlacementMode → PlacementMode
-  | .moduleExpr => .moduleExpr
+  | .moduleExpr | .moduleGenerator => .moduleGenerator
   | .lambdaBody | .lambdaGenerator => .lambdaGenerator
 
 /-- Preserve ordinary sibling subtrees; use checked placement for operands
@@ -485,7 +548,12 @@ def lowerPlacementWith (mode : PlacementMode) : CallOperand → Except Diagnosti
   | .group _ body => lowerPlacementWith mode body
   | .lambda span parameters keywordOnly kwargs body =>
     if mode = .lambdaGenerator then .error ⟨.unsupported .lambda, span⟩
-    else lowerLambdaWith parameters keywordOnly kwargs (fun () => lowerPlacementWith .lambdaBody body)
+    else if mode = .moduleGenerator then
+      lowerLambdaWith parameters keywordOnly kwargs (fun () => lowerPlacementWith .lambdaBody body)
+    else lowerLambdaAt (lowerLambdaHeader parameters keywordOnly kwargs)
+      (fun () => lowerPlacedLambdaHeaderWith parameters keywordOnly kwargs fun operand _ =>
+        lowerPlacementWith .lambdaGenerator operand)
+      (fun () => lowerPlacementWith .lambdaBody body)
   | operand => do
     let error ← match lowerOperand operand with
       | .ok value => return (.inl value.expression, value.applications)
@@ -602,10 +670,30 @@ abbrev lowerPlacement := lowerPlacementWith .moduleExpr
 /-- The return expression admits checked comprehensions, independently of its defaults. -/
 abbrev lowerLambdaBody := lowerPlacementWith .lambdaBody
 
+/-- Default placement admits comprehensions but does not relax the existing
+restrictions on nested closure literals in a staged default. -/
+def lowerPlacedLambdaHeader (positional : List LocatedParameter) (keywordOnly : Option LocatedKeywordOnly)
+    (kwargs : Option LocatedKeywordCollector) : Except Diagnostic PlacedLambdaHeader :=
+  lowerPlacedLambdaHeaderWith positional keywordOnly kwargs fun operand _ =>
+    lowerPlacementWith .lambdaGenerator operand
+
 inductive NormalizesLambda (positional : List LocatedParameter) (keywordOnly : Option LocatedKeywordOnly)
     (kwargs : Option LocatedKeywordCollector) (body : CallOperand) : Except Diagnostic LoweredPlacement → Prop where
   | headerError {error} : lowerLambdaHeader positional keywordOnly kwargs = .error error →
+      error.kind ≠ .unsupported .comprehensionPosition →
       NormalizesLambda positional keywordOnly kwargs body (.error error)
+  | stagedHeaderError {original error} : lowerLambdaHeader positional keywordOnly kwargs = .error original →
+      original.kind = .unsupported .comprehensionPosition →
+      lowerPlacedLambdaHeader positional keywordOnly kwargs = .error error →
+      NormalizesLambda positional keywordOnly kwargs body (.error error)
+  | stagedBodyError {original header error} : lowerLambdaHeader positional keywordOnly kwargs = .error original →
+      original.kind = .unsupported .comprehensionPosition →
+      lowerPlacedLambdaHeader positional keywordOnly kwargs = .ok header → lowerLambdaBody body = .error error →
+      NormalizesLambda positional keywordOnly kwargs body (.error error)
+  | emitStaged {original header value} : lowerLambdaHeader positional keywordOnly kwargs = .error original →
+      original.kind = .unsupported .comprehensionPosition →
+      lowerPlacedLambdaHeader positional keywordOnly kwargs = .ok header → lowerLambdaBody body = .ok value →
+      NormalizesLambda positional keywordOnly kwargs body (.ok (header.emit value))
   | bodyError {header calls error} : lowerLambdaHeader positional keywordOnly kwargs = .ok (header, calls) →
       lowerLambdaBody body = .error error → NormalizesLambda positional keywordOnly kwargs body (.error error)
   | emit {header calls value} : lowerLambdaHeader positional keywordOnly kwargs = .ok (header, calls) →
@@ -614,11 +702,12 @@ inductive NormalizesLambda (positional : List LocatedParameter) (keywordOnly : O
 
 theorem lowerPlacement_lambda (mode : PlacementMode) (span : Span) (positional : List LocatedParameter)
     (keywordOnly : Option LocatedKeywordOnly) (kwargs : Option LocatedKeywordCollector) (body : CallOperand)
-    (outside : mode ≠ .lambdaGenerator) :
+    (outside : mode ≠ .lambdaGenerator) (outsideModule : mode ≠ .moduleGenerator) :
     lowerPlacementWith mode (.lambda span positional keywordOnly kwargs body) =
-      lowerLambdaWith positional keywordOnly kwargs (fun () => lowerLambdaBody body) := by
+      lowerLambdaAt (lowerLambdaHeader positional keywordOnly kwargs)
+        (fun () => lowerPlacedLambdaHeader positional keywordOnly kwargs) (fun () => lowerLambdaBody body) := by
   rw [lowerPlacementWith.eq_2]
-  simp [outside]
+  simp [outside, outsideModule, lowerPlacedLambdaHeader]
 
 /-- Refuse a closure literal at its own span before entering any header or body. -/
 theorem lowerGeneratorLambda_refused (span : Span) (positional : List LocatedParameter)

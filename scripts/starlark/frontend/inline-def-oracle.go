@@ -53,12 +53,15 @@ func main() {
 		// after a call must not be mistaken for a failed definition.
 		if kind == "shared" {
 			switch filepath.Base(path) {
-			case "default_fault.star":
+			case "default_fault.star", "staged_lambda_guard.star":
 				requireInline(err != nil && globals["f"] == nil, "%s: failed definition became visible", path)
 			case "arm_fault.star", "guard_fault.star", "loop_fault.star", "loop_iter_fault.star", "call_body_fault.star",
 				"inner_default_fault.star", "reenter.star", "corpus_float.star", "head_fault.star", "iterable_fault.star",
 				"mutation_guard.star", "yield_default_fault.star":
 				requireInline(err != nil && globals["f"] != nil, "%s: reached fault lost the earlier definition", path)
+			case "staged_lambda_fault.star", "staged_lambda_cutoff.star":
+				requireInline(err != nil && globals["make"] != nil && globals["out"] == nil,
+					"%s: failed closure creation lost its maker or published a result", path)
 			case "inner_body_fault.star":
 				requireInline(err != nil && globals["f"] != nil && globals["child"] != nil,
 					"%s: reached body fault lost a published closure", path)

@@ -137,6 +137,20 @@ private theorem entries_agree {program : Program} {available : List DeclarationI
         (fun item member => keys item (List.mem_cons_of_mem _ member))
         (fun item member => values item (List.mem_cons_of_mem _ member)))))
 
+private theorem definition_stage_agreement (program : Program) (available : List DeclarationId)
+    (target : Binding) (id : DeclarationId) (defaults : List (Binding × Expression)) (start : Nat)
+    (stages : ∀ item ∈ defaults, Exact program available
+      (item.2.compile directStages (defaultSlot item.1))
+      (item.2.compile (loweredStages start) (defaultSlot item.1))) :
+    Exact program available (definitionWithDefaults directStages target id defaults)
+      (definitionWithDefaults (loweredStages start) target id defaults) := by
+  unfold definitionWithDefaults
+  apply scope_exact target
+  induction defaults with
+  | nil => exact fun _ _ => rfl
+  | cons item rest ih =>
+    exact seq_agrees (stages item (by simp)) (ih (fun default member => stages default (List.mem_cons_of_mem _ member)))
+
 theorem expression_exact (program : Program) (available : List DeclarationId)
     (expr : Expression) (admitted : expr.Admitted) (target : Binding) (start : Nat) :
     Exact program available (expr.body target) (expr.lower target start) := by
@@ -252,6 +266,15 @@ theorem expression_exact (program : Program) (available : List DeclarationId)
     apply scope_exact target
     exact seq_agrees (expression_exact program available _ operand expressionSlot start) (fun _ _ => rfl)
   | closure _ => exact scope_exact target (fun _ _ => rfl)
+  | closureWithDefaults id defaults admitted =>
+    rw [← Expression.compile.eq_def directStages (.closureWithDefaults id defaults),
+      ← Expression.compile.eq_def (loweredStages start) (.closureWithDefaults id defaults),
+      closureWithDefaults_compile, closureWithDefaults_compile]
+    apply definition_stage_agreement
+    intro item member
+    have := List.sizeOf_lt_of_mem member
+    have : sizeOf item.2 < sizeOf item := by cases item; simp; omega
+    exact expression_exact program available item.2 (admitted item member) (defaultSlot item.1) start
 termination_by sizeOf expr
 decreasing_by all_goals first | assumption | (simp_wf <;> omega)
 
@@ -446,14 +469,9 @@ theorem definition_defaults_exact (program : Program) (available : List Declarat
     (admitted : ∀ item ∈ defaults, item.2.Admitted) (start : Nat) :
     Exact program available (definitionWithDefaults directStages target id defaults)
       (definitionWithDefaults (loweredStages start) target id defaults) := by
-  unfold definitionWithDefaults
-  apply scope_exact target
-  induction defaults with
-  | nil => exact fun _ _ => rfl
-  | cons item rest ih =>
-    exact seq_agrees
-      (expression_exact program available item.2 (admitted item (by simp)) (defaultSlot item.1) start)
-      (ih (fun default member => admitted default (List.mem_cons_of_mem _ member)))
+  apply definition_stage_agreement
+  intro item member
+  exact expression_exact program available item.2 (admitted item member) (defaultSlot item.1) start
 
 theorem definition_default_failure (program : Program) (available : List DeclarationId)
     (stages : ExpressionStages) (target parameter : Binding) (id : DeclarationId) (expr : Expression)
@@ -462,7 +480,7 @@ theorem definition_default_failure (program : Program) (available : List Declara
       .error error failed) :
     denoteBody program available (definitionWithDefaults stages target id ((parameter, expr) :: rest)) state =
       .error error (restoreCaller state failed) := by
-  rw [definitionWithDefaults, denoteBody]
+  rw [definitionWithDefaults, closureWithStages, denoteBody]
   change completeCall state (some target)
     (denoteBody program available (.seq _ _) state) = _
   rw [sequenceDenotation, ran]
@@ -596,7 +614,7 @@ theorem definition_defaults_order (program : Program) (available : List Declarat
     eval (definitionWithDefaults stages target id defaults) state =
       completeCall state (some target) ((defaults.foldr step install) state) := by
   dsimp only
-  rw [definitionWithDefaults, denoteBody.eq_def program available (.assignScoped target [] _)]
+  rw [definitionWithDefaults, closureWithStages, denoteBody.eq_def program available (.assignScoped target [] _)]
   change completeCall state (some target) (denoteBody program available _ state) = _
   rw [definition_stages_order] <;> rfl
 

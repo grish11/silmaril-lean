@@ -107,6 +107,8 @@ inductive CompExpr where
   | compare (op : Lists.ComparisonOp) (left right : CompExpr)
   | negate (operand : CompExpr)
   | lambda (signature : LambdaSignature) (body : CompExpr)
+  | lambdaWithDefaults (positional keywordOnly : List (String × Option CompExpr))
+      (varargs kwargs : Option String) (body : CompExpr)
   | reusedGenerator (site : ReusedGenerator)
 
 instance : Coe Lowering.Resolve.SourceExpr CompExpr := ⟨.plain⟩
@@ -356,6 +358,57 @@ def compileReusedGenerator (context : Context) (site : ReusedGenerator) :
   let reads := secondReads ++ (filters.flatMap Prod.snd ++ childReads).filter (· != inner)
   return (body, firstReads ++ reads.filter (· != outer))
 
+private structure ResolvedParameter where
+  slot : Binding
+  value : Option Comprehensions.Expression
+  reads : List Binding
+
+private def ResolvedParameter.plain (parameter : ResolvedParameter) : Option Functions.Parameter :=
+  match parameter.value with
+  | none => some ⟨parameter.slot, none⟩
+  | some (.plain expression) => some ⟨parameter.slot, some expression⟩
+  | some _ => none
+
+private def ResolvedParameter.staged (parameter : ResolvedParameter) : Functions.Parameter :=
+  ⟨parameter.slot, parameter.value.map fun _ =>
+    .atom (Comprehensions.readSaved (Comprehensions.defaultSlot parameter.slot))⟩
+
+/-- A resolved header carries the call signature and any definition-time stages. -/
+structure ResolvedDefinitionSignature where
+  signature : Functions.Signature
+  stagedDefaults : Option (List (Binding × Comprehensions.Expression))
+  reads : List Binding
+
+private def finishDefinitionSignature (positional keywords : List ResolvedParameter)
+    (varargs kwargs : Option String) : ResolvedDefinitionSignature :=
+  let named := positional ++ keywords
+  let (positionalSlots, keywordSlots, stagedDefaults) :=
+    match positional.mapM ResolvedParameter.plain, keywords.mapM ResolvedParameter.plain with
+    | some ps, some ks => (ps, ks, none)
+    | _, _ =>
+      (positional.map ResolvedParameter.staged, keywords.map ResolvedParameter.staged,
+        some (named.filterMap fun parameter => parameter.value.map (parameter.slot, ·)))
+  let signature : Functions.Signature :=
+    ⟨positionalSlots, keywordSlots, varargs.map fileSlot, kwargs.map fileSlot⟩
+  ⟨signature, stagedDefaults, named.flatMap ResolvedParameter.reads⟩
+
+private theorem placedParameterSize (parameter : String × Option CompExpr) (value : CompExpr)
+    (present : some value = parameter.2) : sizeOf value < sizeOf parameter := by
+  obtain ⟨name, stored⟩ := parameter
+  change some value = stored at present
+  subst stored
+  simp
+  omega
+
+private def resolvePlacedParameter (parameter : String × Option CompExpr)
+    (resolve : (value : CompExpr) → some value = parameter.2 →
+      Build (Comprehensions.Expression × List Binding)) : Build ResolvedParameter := do
+  match h : parameter.2 with
+  | none => return ⟨fileSlot parameter.1, none, []⟩
+  | some expr =>
+    let (value, reads) ← resolve expr h.symm
+    return ⟨fileSlot parameter.1, some value, reads⟩
+
 private def compTarget :=
   resolveTarget fileSlot .unsupportedComprehensionTarget
 
@@ -579,6 +632,25 @@ private def compileCompExpr (context : Context) :
     return (.negate operand, reads)
   | .lambda header body =>
     compileLambdaWith context header (fun inner => compileCompExpr inner body)
+  | .lambdaWithDefaults positional keywords varargs kwargs body => do
+    let ps ← positional.attach.mapM fun ⟨parameter, member⟩ =>
+      resolvePlacedParameter parameter fun expr present => do
+        have := List.sizeOf_lt_of_mem member
+        have := placedParameterSize parameter expr present
+        compileCompExpr context expr
+    let ks ← keywords.attach.mapM fun ⟨parameter, member⟩ =>
+      resolvePlacedParameter parameter fun expr present => do
+        have := List.sizeOf_lt_of_mem member
+        have := placedParameterSize parameter expr present
+        compileCompExpr context expr
+    let header := finishDefinitionSignature ps ks varargs kwargs
+    let layout : LambdaSignature := ⟨positional.map (fun p => (p.1, none)),
+      keywords.map (fun p => (p.1, none)), varargs, kwargs⟩
+    let (value, reads) ← compileCompExpr (lambdaContext context layout) body
+    let (decl, reads) := finishLambda layout header.signature header.reads value reads
+    let linked ← get
+    set (linked.push decl)
+    return (header.stagedDefaults.elim (.closure linked.size) (.closureWithDefaults linked.size), reads)
   | .reusedGenerator site => compileReusedGenerator context site
 termination_by expr => sizeOf expr
 decreasing_by all_goals first | assumption | (simp_wf <;> omega)
@@ -720,11 +792,6 @@ private def resolveAugmentIndexCompExpr {α : Type} (context : Context)
   let (rhs, rhsReads) ← compileCompExpr context rhs
   return (emit receiver subscript rhs, receiverReads ++ subscriptReads ++ rhsReads)
 
-private structure ResolvedParameter where
-  slot : Binding
-  value : Option Comprehensions.Expression
-  reads : List Binding
-
 private def readParameter (context : Context) (parameter : SourceParameter) : Build ResolvedParameter := do
   let slot := fileSlot parameter.name
   match parameter.defaultExpr with
@@ -733,24 +800,8 @@ private def readParameter (context : Context) (parameter : SourceParameter) : Bu
     let (value, reads) ← compileCompExpr context expression
     return ⟨slot, some value, reads⟩
 
-private def ResolvedParameter.plain (parameter : ResolvedParameter) : Option Functions.Parameter :=
-  match parameter.value with
-  | none => some ⟨parameter.slot, none⟩
-  | some (.plain expression) => some ⟨parameter.slot, some expression⟩
-  | some _ => none
-
-private def ResolvedParameter.staged (parameter : ResolvedParameter) : Functions.Parameter :=
-  ⟨parameter.slot, parameter.value.map fun _ =>
-    .atom (Comprehensions.readSaved (Comprehensions.defaultSlot parameter.slot))⟩
-
 structure ResolvedBody where
   code : Body
-  reads : List Binding
-
-/-- A resolved header carries the call signature and any definition-time stages. -/
-structure ResolvedDefinitionSignature where
-  signature : Functions.Signature
-  stagedDefaults : Option (List (Binding × Comprehensions.Expression))
   reads : List Binding
 
 /-- Resolve positional then keyword-only defaults in the defining context. -/
@@ -758,17 +809,7 @@ def elaborateDefinitionSignature (parent : Context) (parameters : SourceSignatur
     StateT Program (Except Error) ResolvedDefinitionSignature := do
   let positional ← parameters.positional.mapM (readParameter parent)
   let keywords ← parameters.keywordOnly.mapM (readParameter parent)
-  let named := positional ++ keywords
-  let (positionalSlots, keywordSlots, stagedDefaults) :=
-    match positional.mapM ResolvedParameter.plain, keywords.mapM ResolvedParameter.plain with
-    | some ps, some ks => (ps, ks, none)
-    | _, _ =>
-      (positional.map ResolvedParameter.staged, keywords.map ResolvedParameter.staged,
-        some (named.filterMap fun parameter => parameter.value.map (parameter.slot, ·)))
-  let signature : Functions.Signature :=
-    ⟨positionalSlots, keywordSlots,
-    parameters.varargs.map fileSlot, parameters.kwargs.map fileSlot⟩
-  return ⟨signature, stagedDefaults, named.flatMap ResolvedParameter.reads⟩
+  return finishDefinitionSignature positional keywords parameters.varargs parameters.kwargs
 
 private def compileDefinition (parent : Context) (parameters : SourceSignature) (layout : FunctionLayout)
     (compile : BlockContext → Build ResolvedBody) :
@@ -973,7 +1014,7 @@ theorem compileBody_requiredDefinition (parent : BlockContext) (name : String) (
       .ok (⟨.define (fileSlot name) next.size, captures.map FreeName.source⟩,
         next.push ⟨requiredSignature parameters, layout.locals.map fileSlot, captures, resolved.code⟩) := by
   simp only [SourceSignature.required] at collected
-  simp [compileBody, collected, compileDefinition, elaborateDefinitionSignature, SourceSignature.required, required_names,
+  simp [compileBody, collected, compileDefinition, elaborateDefinitionSignature, finishDefinitionSignature, SourceSignature.required, required_names,
     bind, StateT.bind, lift_ok, get_build, set_build, read_required, plain_required, required_reads,
     Except.bind, pure, StateT.pure, Except.pure, compiled, requiredSignature]
 
@@ -1087,7 +1128,7 @@ theorem elaborateCommand_nativeDefinition (block : BlockContext) (writes : Scope
       obtain ⟨⟨emitted, defaults, foundReads⟩, table⟩ := output
       cases defaults <;>
         simp_all [compileBody, elaborateCommand, bind, StateT.bind, Except.bind, lift_ok,
-          pure, StateT.pure, Except.pure, Comprehensions.definitionWithDefaults]
+          pure, StateT.pure, Except.pure, Comprehensions.definitionWithDefaults, Comprehensions.closureWithStages]
 
 theorem elaborateCommand_requiredDefinition (block : BlockContext) (writes : Scope) (name : String) (parameters : List String)
     (body : Statement) (program next : Program) (id : DeclarationId) (reads : List Binding)
@@ -1177,7 +1218,7 @@ theorem elaborateCommand_plainPositionalDefinition (block : BlockContext) (name 
   have optionalPlain := plain_optional defaults
   rw [List.mapM_map] at optionalPlain
   have requiredPlain := plain_required required
-  simp [elaborateCommand, collected, compileDefinition, elaborateDefinitionSignature, List.mapM_append, List.mapM_map,
+  simp [elaborateCommand, collected, compileDefinition, elaborateDefinitionSignature, finishDefinitionSignature, List.mapM_append, List.mapM_map,
     read_required, optionalRead, requiredPlain, optionalPlain, requiredSignature,
     bind, StateT.bind, Except.bind, lift_ok, get_build, set_build, pure, StateT.pure, Except.pure, bodyCode]
 
@@ -1267,7 +1308,7 @@ theorem compileBody_plainParameterDefinition (block : BlockContext) (name : Stri
   rw [List.mapM_map] at keywordPlain
   have reads := keyword_reads keywords
   rw [List.flatMap_map] at reads
-  simp [compileBody, collected, compileDefinition, elaborateDefinitionSignature, List.mapM_append, List.mapM_map,
+  simp [compileBody, collected, compileDefinition, elaborateDefinitionSignature, finishDefinitionSignature, List.mapM_append, List.mapM_map,
     read_required, optionalRead, keywordRead, plain_required, keywordPlain, requiredSignature,
     required_reads, optionalPlain, bind, StateT.bind, Except.bind, lift_ok, get_build, set_build,
     pure, StateT.pure, Except.pure, bodyCode]

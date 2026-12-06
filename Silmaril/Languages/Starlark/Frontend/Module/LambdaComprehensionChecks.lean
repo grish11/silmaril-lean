@@ -90,8 +90,7 @@ out = (rows[0][0](), rows[1][0]())
 "#, "shared", (some "(2, 2)"), none, "", none⟩,
   ⟨"staged_default", r#"f = lambda saved=[x for x in [2]]: [x for x in saved]
 out = f()
-"#, "wider", (some "[2]"), none,
-    "", (some (.unsupported .comprehensionPosition))⟩,
+"#, "shared", (some "[2]"), none, "", none⟩,
   ⟨"bare_filter", r#"f = lambda: [x for x in [1, 2] if lambda: False if x > 1]
 out = f()
 "#, "wider", (some "[2]"), none,

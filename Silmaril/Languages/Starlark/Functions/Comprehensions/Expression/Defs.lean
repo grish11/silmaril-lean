@@ -39,6 +39,7 @@ inductive Expression where
   | negate (operand : Expression)
   /-- Allocate a linked declaration in the defining frame at this expression site. -/
   | closure (id : DeclarationId)
+  | closureWithDefaults (id : DeclarationId) (defaults : List (Binding × Expression))
 
 /-- A visit owns its accumulator and cursor, but writes an existing slot. -/
 def reusedGeneratorVisit (inner : Binding) (iterable : Lowering.Expr)
@@ -81,6 +82,17 @@ theorem callOperandSize (callee : Expression) (positional : List Expression)
 def expressionSlot : Binding := ⟨.global, "$comp-expression"⟩
 
 def returnSaved (name : Binding) : Body := .returnExpr (.atom (readSaved name))
+
+/-- The declaration's optional parameter reads its staged value from this binding. -/
+def defaultSlot (parameter : Binding) : Binding :=
+  ⟨.global, "$comp-default:" ++ parameter.name⟩
+
+/-- The staged named definition and expression-site closure both create the
+closure only after every default has reached a saved value. -/
+def closureWithStages {α : Type} (target : Binding) (id : DeclarationId)
+    (defaults : List α) (stage : α → Body) : Body :=
+  .assignScoped target [] (defaults.foldr (fun parameter rest => .seq (stage parameter) rest)
+    (.seq (.define expressionSlot id) (returnSaved expressionSlot)))
 
 /-- Evaluate each operand into its own saved binding before the final operation.
 The containing expression scope restores these bindings on both exits. -/
@@ -231,6 +243,11 @@ def Expression.compile (stages : ExpressionStages) (expr : Expression) (target :
     compileNegate target (operand.compile stages)
   | .closure id =>
     .assignScoped target [] (.seq (.createClosureInto expressionSlot id) (returnSaved expressionSlot))
+  | .closureWithDefaults id defaults =>
+    closureWithStages target id defaults.attach fun ⟨(parameter, value), member⟩ =>
+      have := List.sizeOf_lt_of_mem member
+      have : sizeOf value < sizeOf (parameter, value) := by simp; omega
+      value.compile stages (defaultSlot parameter)
 termination_by sizeOf expr
 decreasing_by all_goals first | assumption | (simp_wf <;> omega)
 
@@ -324,17 +341,24 @@ def augmentNameCode (op : AugmentedOp) (target : Binding) (rhs : Expression) (st
 def addNameCode (target : Binding) (rhs : Expression) (stages : ExpressionStages) : Body :=
   stageNameAugment target rhs stages (.assignIntegerAdd (argumentSlot 0) (argumentSlot 0) (argumentSlot 1))
 
-/-- The declaration's optional parameter reads its staged value from this binding. -/
-def defaultSlot (parameter : Binding) : Binding :=
-  ⟨.global, "$comp-default:" ++ parameter.name⟩
-
 /-- Stage defaults in declaration order in the defining frame. The declaration
 reads the saved values via `defaultSlot` when installing the closure. The outer
 scope drops the staging bindings on either exit and commits only the closure. -/
 def definitionWithDefaults (stages : ExpressionStages) (target : Binding) (id : DeclarationId)
     (defaults : List (Binding × Expression)) : Body :=
-  .assignScoped target [] (defaults.foldr
-    (fun (parameter, expr) rest => .seq (expr.compile stages (defaultSlot parameter)) rest)
-    (.seq (.define expressionSlot id) (returnSaved expressionSlot)))
+  closureWithStages target id defaults fun (parameter, expr) => expr.compile stages (defaultSlot parameter)
+
+/-- The attached traversal only witnesses decreasing subexpressions. It
+produces exactly the same default stages as a staged named definition. -/
+theorem closureWithDefaults_compile (stages : ExpressionStages) (target : Binding)
+    (id : DeclarationId) (defaults : List (Binding × Expression)) :
+    (Expression.closureWithDefaults id defaults).compile stages target =
+      definitionWithDefaults stages target id defaults := by
+  rw [Expression.compile.eq_def, definitionWithDefaults]
+  change closureWithStages target id defaults.attach (fun item => item.val.2.compile stages (defaultSlot item.val.1)) = _
+  unfold closureWithStages
+  apply congrArg (Body.assignScoped target [])
+  rw [List.foldr_attach (l := defaults)
+    (f := fun (item : Binding × Expression) rest => Body.seq (item.2.compile stages (defaultSlot item.1)) rest)] <;> rfl
 
 end Silmaril.Languages.Starlark.Functions.Comprehensions
