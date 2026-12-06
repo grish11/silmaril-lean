@@ -1,6 +1,7 @@
 module
 
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.Defs
+public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.ClosurePair.Defs
 public import Silmaril.Languages.Python.Core.Module.SeededCall.Observation.Defs
 
 /-! # Run checked module-call instructions with an explicit closed seed -/
@@ -1434,9 +1435,9 @@ def observeAugmentedAssignment (space : Namespace) (context : CallContext) (name
     return some (name, value)
   finishGlobalWrites space (⟨binding, [], none⟩, reached)
 
-def observeUnpack (space : Namespace) (context : CallContext) (plan : SequenceUnpack Argument) :
-    Effect × Heap :=
-  let (observed, calls, reached) := observeArgumentIn space context plan.source
+def settleUnpack (space : Namespace) (plan : SequenceUnpack Argument)
+    (source : Except ModuleFailure Value × List CallEvent × Heap) : Effect × Heap :=
+  let (observed, calls, reached) := source
   let values : Except ModuleFailure (List Core.Closure.Value) := do
     let source ← observed
     let some native := ordinaryValue? source | throw .unsupported
@@ -1449,6 +1450,32 @@ def observeUnpack (space : Namespace) (context : CallContext) (plan : SequenceUn
   | .ok members =>
     let heap := (plan.names.zip members).foldl (fun heap (name, member) => heap.writeGlobal name member) reached
     (⟨.ok none, calls, none⟩, heap)
+
+def observeUnpack (space : Namespace) (context : CallContext) (plan : SequenceUnpack Argument) :
+    Effect × Heap :=
+  settleUnpack space plan (observeArgumentIn space context plan.source)
+
+/-- A one-integer call directly on the right of a top-level unpack can
+enter a live same-run publication certified to return a fresh closure pair.
+Other argument sites and the protected-suite unpack route are unchanged. -/
+def observeClosurePairArgument? (space : Namespace) (context : CallContext) (source : Argument) :
+    Option (Except ModuleFailure Value × List CallEvent × Heap) := do
+  let .call name [.literal (.int input)] := source | none
+  let some (.function closure) := space.lookupGlobal name | none
+  unless context.acceptsPublishedCall closure 1 && closure.closureTuple.isNone do none
+  let .ok definition := Core.Closure.Dispatch.resolve context.table closure.code | none
+  let some _ := ClosurePair.check definition.body (fun _ => false) | none
+  let state := ordinaryCall space context closure [.literal (.int input)]
+  return argumentObservation name (match state with
+    | .finished _ (.ok (.functionTuple _ [_])) => observeDirectCall space state
+    | .finished heap (.ok _) => (.ok ⟨.error .unsupported, none⟩, heap)
+    | _ => observeDirectCall space state)
+
+def observeTopLevelUnpack (space : Namespace) (context : CallContext) (plan : SequenceUnpack Argument) :
+    Effect × Heap :=
+  match observeClosurePairArgument? space context plan.source with
+  | some observed => settleUnpack space plan observed
+  | none => observeUnpack space context plan
 
 /-- Use the existing reached argument observations and retain their receipts
 before applying the same native mutation as ordinary execution. -/
@@ -2523,7 +2550,7 @@ def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruct
   | .bindComputedDictionary name items => observeComputedDictionary space context name items
   | .augAssign name op right trackTuple => observeAugmentedAssignment space context name op right trackTuple
   | .textAssertion plan => observeTextAssertion space context.heap plan
-  | .sequenceUnpack plan => finishGlobalWrites space (observeUnpack space context plan)
+  | .sequenceUnpack plan => finishGlobalWrites space (observeTopLevelUnpack space context plan)
   | .itemMutation operation => finishGlobalWrites space (observeItemMutation space context operation)
   | .evaluateList action => observeModuleEvaluation space context.heap action
   | .sequenceRead destination read => observeSequenceRead space context.heap destination read

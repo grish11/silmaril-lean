@@ -39,6 +39,12 @@ theorem observeDirectCall_indexError (space : Namespace) (heap : Heap) (message 
     observeDirectCall space (.finished heap (.error error)) =
       (.ok ⟨.error (.raised (.runtime error)), none⟩, heap) := rfl
 
+/-- Leaving the closure-pair profile does not change the previous unpack path. -/
+theorem observeTopLevelUnpack_unselected (space : Namespace) (context : CallContext)
+    (plan : SequenceUnpack Argument) (unselected : observeClosurePairArgument? space context plan.source = none) :
+    observeTopLevelUnpack space context plan = observeUnpack space context plan := by
+  simp [observeTopLevelUnpack, unselected]
+
 theorem observePositionalNoneIn_collectorRefusal (space : Namespace) (context : CallContext) (name : String)
     (actuals : List Int) (closure : Function) (values : List Value)
     (resolved : Core.Module.SeededCall.resolveCall (applyGlobalWrites space context.heap) #v[] (.global name)

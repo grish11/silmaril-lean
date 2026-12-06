@@ -493,16 +493,30 @@ raises `UnboundLocalError` in CPython; the model's linked local read
 preserves that error and the prior nonlocal cell updates. The two
 `unboundlocal-augassign.py` pins catch this same error in Seeded with the
 original exception helper and class supplied; the Ordinary/Finite helper
-call still refuses. The parameterized `nonlocal-function.py` finishes in
-Ordinary/Finite but needs a separate Seeded factory-call bridge. The
-nested arithmetic actual `f() + 0` in `test-add-with-funcs.py` is also a
-separate compiler boundary. None of these changes installs helpers
-implicitly.
+call still refuses. The nested arithmetic actual `f() + 0` in
+`test-add-with-funcs.py` is a separate compiler boundary. None of these
+changes installs helpers implicitly.
 
 The [linked-name differential](../../scripts/check-python-linked-name-augment.py)
 checks original bytes, physical prefixes and both helper placements, plus
 aliasing of shared cells, shadowing, reached updates, error priority,
 refusal, and cutoff against CPython 3.13.5.
+
+Seeded top-level unpack additionally accepts a named call with one signed
+integer literal when the live descriptor is a same-run publication with
+one parameter and a checked straight-line body returning two distinct
+fast locals whose last stores create closures. It uses the ordinary binder
+and the existing sequence unpack, preserving the two descriptors and their
+captured cells. Factory effects and its receipt survive a subsequent
+unpack arity error; faults and cutoffs do not produce completed-call
+receipts. This is not additional flat, nested, or protected-suite call
+admission. Unchanged `nonlocal-function.py` now completes in all three
+runners with the original helpers in either explicit placement. With
+truly empty inputs it unpacks the pair and then reaches the missing
+`___assertEqual`, just as CPython does. The
+[closure-pair differential](../../scripts/check-python-closure-pair-unpack.py)
+checks the exact prefixes, child identities, captured-cell updates, and
+negative controls against CPython 3.13.5.
 
 The rank-5 body conjunction checks two or three single numeric comparisons
 in a message-free `assert`, in source order. Each element uses either the
