@@ -34,17 +34,28 @@ inductive FinishesNameAugment (named : Bool) (op : AugmentedOp) (target : Bindin
       GoSet.SymmetricDifferences state left (.set right) out → FinishesNameAugment named op target previous (.ok value state)
         (out.resume fun result next => .ok .next (next.write target result))
 
+/-- The detached computations are given by the ordinary independent set rules. -/
+inductive AppliesIndexedSet (state : State) : IndexedSetOperation → Outcome Lists.Value → Prop where
+  | union {left right out} : GoSet.Unions state left (some (.set right)) out →
+      AppliesIndexedSet state (.union left right) out
+  | difference {left right out} : GoSet.Differences state left (.set right) out →
+      AppliesIndexedSet state (.difference left right) out
+  | intersection {left right out} : GoSet.Intersections state left (.set right) out →
+      AppliesIndexedSet state (.intersection left right) out
+  | symmetricDifference {left right out} : GoSet.SymmetricDifferences state left (.set right) out →
+      AppliesIndexedSet state (.symmetricDifference left right) out
+
 /-- A direct indexed continuation computes the operation in the RHS state
 before attempting the store through the saved descriptor. -/
 inductive FinishesIndexAugment (target index : Lists.Value) (op : AugmentedOp) (previous : Lists.Value) :
     Outcome Lists.Value → Outcome Flow → Prop where
   | rhsFault {error state} : FinishesIndexAugment target index op previous (.error error state) (.error error state)
-  | ordinary {value state} : indexedUnionOperands target op previous value = none →
+  | ordinary {value state} : indexedSetOperation target op previous value = none →
       FinishesIndexAugment target index op previous (.ok value state)
         (Outcome.resume (applyAugmented op previous value state) fun result next =>
           Outcome.resume (writeIndex target index result next) fun _ => pure .next)
-  | union {value state left right out} : indexedUnionOperands target op previous value = some (left, right) →
-      GoSet.Unions state left (some (.set right)) out →
+  | setOperation {value state operation out} : indexedSetOperation target op previous value = some operation →
+      AppliesIndexedSet state operation out →
       FinishesIndexAugment target index op previous (.ok value state)
         (Outcome.resume out fun result next => Outcome.resume (writeIndex target index result next) fun _ => pure .next)
 

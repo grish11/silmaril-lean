@@ -834,7 +834,7 @@ lake env lean -DautoImplicit=false -DwarningAsError=true --run \
 Compare unchanged `name -= right` sources for load/RHS/store order,
 fresh rebinding, ordered left survivors, aliases/self, frozen and active
 inputs, mixed-type faults, and the four numeric operand combinations.
-Indexed set `-=` (direct and staged) and uncapped Go snapshot sizes are
+Comprehension-staged indexed set `-=` and uncapped Go snapshot sizes are
 wider controls. Lean host checks exercise malformed state, both
 input caps, exact survivor words, and owned lexical-slot writeback.
 
@@ -855,7 +855,7 @@ lake env lean -DautoImplicit=false -DwarningAsError=true --run \
 Compare unchanged `name &= right` sources for load/RHS/store priority,
 fresh rebinding, right-hand order and stored values, aliases/self,
 frozen and active inputs, mixed-type faults, and unchanged integer AND.
-Indexed set `&=` (direct and staged) and uncapped Go snapshot sizes are
+Comprehension-staged indexed set `&=` and uncapped Go snapshot sizes are
 wider controls. Lean host checks cover malformed cells, both
 input caps even with no hits, exact float words, and lexical slot writeback.
 
@@ -876,7 +876,7 @@ lake env lean -DautoImplicit=false -DwarningAsError=true --run \
 Compare unchanged `name ^= right` sources for load/RHS/store priority,
 fresh rebinding, cancellation of equal keys, ordered survivors, old aliases
 and self-XOR, frozen and active inputs, mixed-type faults, and unchanged
-integer XOR. Indexed set `^=` (direct and staged) and uncapped Go snapshots
+integer XOR. Comprehension-staged indexed set `^=` and uncapped Go snapshots
 or final results are wider controls. Checked-only cases cover malformed
 cells, separate input and final caps, survivor words, lexical slot writeback,
 and refusal after RHS effects. A shared case reaches a transient Go clone
@@ -891,6 +891,28 @@ lake env lean -DautoImplicit=false -DwarningAsError=true --run \
 (
   cd "$starlark_unicode_check/oracle"
   GOTOOLCHAIN=local go run "$starlark_repo/scripts/starlark/unicode/set-ixor-oracle.go" "$set_ixor_dir"
+)
+```
+
+### Direct list-indexed set difference, intersection and symmetric difference
+
+Each operator is compared on unchanged sources covering receiver/index/RHS
+effect order, replacement after capture, reached operand mutations, negative
+index write-back after growth, read and store failure, aliases, and integer
+controls. Host cases compare exact surviving float words and frozen/active
+behavior. Separate wider controls are staged and dictionary targets, uncapped
+Go snapshots, and the uncapped XOR result. Lean-only heap cases distinguish
+plan refusal without allocation from retaining a fresh append on failed store.
+
+```bash
+lake build --wfail +Silmaril.Languages.Starlark.Frontend.Module.SetIndexSiblingsChecks \
+  +Silmaril.Languages.Starlark.Functions.IndexedAugment.Thms
+set_index_siblings_dir="$starlark_unicode_check/set-index-siblings"
+lake env lean -DautoImplicit=false -DwarningAsError=true --run \
+  scripts/starlark/unicode/SetIndexSiblingsFixtures.lean "$set_index_siblings_dir"
+(
+  cd "$starlark_unicode_check/oracle"
+  GOTOOLCHAIN=local go run "$starlark_repo/scripts/starlark/unicode/set-index-siblings-oracle.go" "$set_index_siblings_dir"
 )
 ```
 

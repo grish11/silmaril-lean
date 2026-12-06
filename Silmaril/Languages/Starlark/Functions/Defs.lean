@@ -242,15 +242,37 @@ def applyAugmented : AugmentedOp → Lists.Value → Lists.Value → Meaning Lis
   | .bitOr, .dict left, .dict right => unionDictInPlace left right
   | op, left, right => applyScalarAugmented op left right
 
-def indexedUnionOperands : Lists.Value → AugmentedOp → Lists.Value → Lists.Value → Option (Address × Address)
-  | .list _, .bitOr, .set left, .set right => some (left, right)
+inductive IndexedSetOperation where
+  | union (left right : Address)
+  | difference (left right : Address)
+  | intersection (left right : Address)
+  | symmetricDifference (left right : Address)
+
+/-- Only the direct list route selects these operations on exact set pairs. -/
+def indexedSetOperation : Lists.Value → AugmentedOp → Lists.Value → Lists.Value → Option IndexedSetOperation
+  | .list _, .bitOr, .set left, .set right => some (.union left right)
+  | .list _, .sub, .set left, .set right => some (.difference left right)
+  | .list _, .bitAnd, .set left, .set right => some (.intersection left right)
+  | .list _, .bitXor, .set left, .set right => some (.symmetricDifference left right)
   | _, _, _, _ => none
 
-/-- Only a direct list target admits exact-set union. Do not inspect the
-store guard here: the union allocates before the eventual indexed write. -/
+def IndexedSetOperation.plan (heap : Heap) : IndexedSetOperation → Except Error (List Lists.Value)
+  | .union left right => GoSet.planUnion heap left (some (.set right))
+  | .difference left right => GoSet.planDifference heap left (.set right)
+  | .intersection left right => GoSet.planIntersection heap left (.set right)
+  | .symmetricDifference left right => GoSet.planSymmetricDifference heap left (.set right)
+
+def IndexedSetOperation.apply : IndexedSetOperation → Meaning Lists.Value
+  | .union left right => GoSet.unionAt left (some (.set right))
+  | .difference left right => GoSet.differenceAt left (.set right)
+  | .intersection left right => GoSet.intersectionAt left (.set right)
+  | .symmetricDifference left right => GoSet.symmetricDifferenceAt left (.set right)
+
+/-- Do not inspect the store guard here: the set operation allocates before
+attempting the saved indexed write. -/
 def applyIndexedAugment (target : Lists.Value) (op : AugmentedOp) (previous value : Lists.Value) : Meaning Lists.Value :=
-  match indexedUnionOperands target op previous value with
-  | some (left, right) => GoSet.unionAt left (some (.set right))
+  match indexedSetOperation target op previous value with
+  | some operation => operation.apply
   | none => applyAugmented op previous value
 
 /-- The saved raw index is normalized again by the ordinary write, against
