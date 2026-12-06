@@ -648,12 +648,20 @@ Earlier runs exposed disagreements that are now fixed:
       tokens hold in either arm order, imported or defined, named in both arms, from a
       nested branch, and through replay (`stitch.py`, `reuse_named_*`). Without owner
       scopes the module's table is unchanged (`Pipeline.Tests`).
-    - Still unsupported where upstream accepts: a statement-level conditional calling a
-      per-branch global in each run (`reuse_named_replay_global`, `EXPECT_UNSUPPORTED`).
-      The body's statement branches are elaborated per run, but lowered once with the
-      scope's synthesized-type remap, so the else run's `call_ref $<func:get>` is not
-      remapped to `$tl`, as upstream's owner run types it. A per-branch remap within one
-      body is needed; this was unsupported before too.
+    - A statement-level conditional calling a per-arm global in each run
+      (`reuse_named_replay_global`). The body's statement sides were elaborated per run
+      but lowered once with the scope's synthesized-type remap, so the else run's
+      `call_ref $<func:get>` was neither remapped to `$tl` nor emitted (unsupported).
+      Each side of a statement-level conditional is now lowered with the remap of the run
+      owning it (`TypeInfo.sideRemap`, set from the replay's per-run selections, with
+      owner scopes only). Upstream's tokens hold in either arm order, with inline
+      signatures in both arms, and with nested statement conditionals
+      (`reuse_replay_global_*`).
+    - Still unsupported where upstream accepts: such a side whose synthesized type has no
+      declared type to reuse (`reuse_replay_global_noreuse`). `<func:get>` there is not
+      emitted as an extra type, because `Instr.preorder` (which `fieldInstrs` walks) does
+      not descend into statement-level `(@if …)` sides; the owner-run parity refuses the
+      module.
   - **Emission:** when an instruction refers to it, or a value type of a function,
     global, table or element segment does, at any depth of `(@if …)`. Imports, tags and
     type definitions are not visited, since a synthesized name cannot be written there.

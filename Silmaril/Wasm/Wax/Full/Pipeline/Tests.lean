@@ -1226,4 +1226,13 @@ def recMsg (b : String) : String :=
   | .error (.unsupported "module" m) => m == "the combined output is invalid in a configuration (in a configuration of the conditionals: type mismatch) after each configuration type-checked on its own, owner-run selection is not implemented, so this is not decided (module lane)"
   | _ => false
 
+-- A statement-level call through a per-arm global under a string condition (no owner
+-- plan): no side remap applies (`TypeInfo.sideRemap` is set with owner scopes only), so
+-- this stays unsupported with the heuristic path's reason, as before.
+#guard match compileWat {} .wax ("type ti = fn() -> i32;\ntype tl = fn() -> i64;\n" ++
+    "#[if(t = \"a\")] { fn get: ti { 1; } const g = get; }\n#[else] { fn get() -> i64 { 2; } const g = get; }\n" ++
+    "fn h() { #[if(t = \"a\")] { _ = g() + 1; } #[else] { _ = g() + 2; } }\n").toUTF8 with
+  | .error (.unsupported "module" m) => m == "the combined output is invalid in a configuration (in a configuration of the conditionals: type mismatch) after each configuration type-checked on its own, owner-run selection is not implemented, so this is not decided (module lane)"
+  | _ => false
+
 end Silmaril.Wasm.Wax.Full.Pipeline.Tests

@@ -143,6 +143,14 @@ FIXTURES = {
     "reuse_named_nested.wax": ["p", "q"],
     "reuse_named_replay.wax": ["p"],
     "reuse_named_replay_global.wax": ["p"],
+    # Statement-level sides lowered with their owner run's synthesized-type remap
+    # (`TypeInfo.sideRemap`): the arms reversed (already right on main: a control), inline
+    # signatures in both arms, and nested
+    # statement conditionals with per-side owners.
+    "reuse_replay_global_reversed.wax": ["p"],
+    "reuse_replay_global_inline.wax": ["p"],
+    "reuse_replay_global_nested.wax": ["p", "q"],
+    "reuse_replay_global_noreuse.wax": ["p"],
     # Structurally identical, distinct nominal function types (`ti`, `tj`, both
     # `fn() -> i32`) selected in disjoint arms: each arm keeps its own name, not just the
     # signature (on main the else arm took `ti`, valid but not upstream's).
@@ -160,15 +168,14 @@ UNRESOLVED_TOKEN_EXCEPTIONS = {
 
 # fixture -> the candidate's exact diagnostic line without `-D` (the reference accepts).
 EXPECT_UNSUPPORTED = {
-    # Same-name functions in disjoint branches with a statement-level conditional calling
-    # a per-branch global in each run: the body is lowered once with its scope's remap, so
-    # the else run's `call_ref $<func:get>` is not remapped to `$tl` as upstream's owner
-    # run types it (unsupported, as on main; a per-branch remap within one body is needed).
-    "reuse_named_replay_global.wax": (
-        "unsupported (module): the combined output is invalid in a configuration (in a "
-        "configuration of the conditionals: unknown type $<func:get>) after each "
-        "configuration type-checked on its own, with upstream's owner plan; only "
-        "configurations typed on their own reject, so this is not decided (module lane)"),
+    # A statement-level side whose synthesized type has no declared type to reuse (no
+    # `tl`): the side is lowered with its owner run's remap, but `<func:get>` there is not
+    # emitted as an extra type (the walk that collects references does not descend into
+    # statement-level `(@if …)` sides), so the owner-run parity refuses it.
+    "reuse_replay_global_noreuse.wax": (
+        "unsupported (module): the combined output, built with upstream's owner plan, does "
+        "not match its owner runs: top level field 0: run 0's reference has another shape "
+        "(3 fields) (module lane)"),
 }
 
 # fixture -> the candidate's exact diagnostic line without `-D`, where the reference
@@ -374,6 +381,11 @@ REFERENCE_NONCOMMUTING = {
         "such reference",
         "(type $<func:get> (;1;) (func (param $x i32) (result i32)))",
         "(global $f (;0;) (ref $tl) ref.func $get)"),
+    ("reuse_replay_global_noreuse.wax", "p=1"): (
+        "the else run's `<func:get>` (no declared `fn() -> i64` to reuse) is an extra type, "
+        "emitted at the top level of the stitched output; the `-D p` compile has no such "
+        "reference",
+        "(type $<func:get> (;1;) (func (result i64)))", "(type (;1;) (func))"),
 }
 
 
