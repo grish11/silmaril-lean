@@ -28,6 +28,7 @@ x = f(2)
 '''
 CHECKS = {
     'created': ('', [], None),
+    'wrong_arity': ('', [], TypeError),
     'first': ('___assertEqual([0], next(x))\n', [[0]], None),
     'suffix': ('''\
 ___assertEqual([0], next(x))
@@ -35,6 +36,7 @@ ___assertEqual([0, 9], next(x))
 ''', [[0, 9]], None),
     'second_pull': ('''\
 ___assertEqual([0], next(x))
+range = None
 ___assertEqual([0, 9], next(x))
 ___assertEqual([0, 9, 1], next(x))
 ''', [[0, 9, 1]], None),
@@ -71,7 +73,7 @@ def main():
     assert sys.implementation.name == 'cpython' and sys.version_info[:3] == (3, 13, 5)
     inputs, witnesses = [], {}
     for index, (tag, (suffix, _, error)) in enumerate(CHECKS.items()):
-        text = PROGRAM + suffix
+        text = (PROGRAM.replace('x = f(2)', 'x = f()') if tag == 'wrong_arity' else PROGRAM) + suffix
         builtins = {'next': next, 'StopIteration': StopIteration, 'NameError': NameError,
                     '___assertEqual': assert_equal, '___assertRaises': assert_raises}
         with_range = tag not in ('late_missing_range', 'closed_after_error')
@@ -82,9 +84,12 @@ def main():
             exec(compile(text, f'<{tag}>', 'exec'), ns, ns)
         except NameError as raised:
             assert error is NameError and raised.name == 'range'
+        except TypeError as raised:
+            assert tag == 'wrong_arity' and 'missing 1 required positional argument' in str(raised)
+            assert 'x' not in ns
         else:
             assert error is None
-        frame = ns['x'].gi_frame
+        frame = ns['x'].gi_frame if 'x' in ns else None
         witnesses[tag] = None if frame is None else dict(frame.f_locals)
         _, mark, body = EMIT(ast.parse(text, feature_version=(3, 7)), text).partition('public def pythonSource')
         assert mark
@@ -98,6 +103,10 @@ def main():
         assert ordinary == row['finite'] and row['prefix_parity'] and ordinary['heap'] == row['heap'], (tag, row)
         assert ordinary['enters'] == [], (tag, row)  # generator resumes are not ordinary call-entry events
         cells = row['heap']['cells']
+        if tag == 'wrong_arity':
+            assert cells == [37] and row['globals']['x'] is None and witnesses[tag] is None, row
+            assert all('positionalArity 1 0' in result for result in (ordinary['completion'], row['seeded'])), row
+            continue
         frame = cells[1]
         assert frame.startswith('Silmaril.Languages.Python.Core.Closure.Value.liveIteratorData'), (tag, frame)
         assert ('closedGenerator' in frame) == (witnesses[tag] is None), (tag, frame, witnesses[tag])
