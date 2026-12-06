@@ -1208,4 +1208,14 @@ def recMsg (b : String) : String :=
 #guard (compileWat {} .wax (recReuse "type a = fn() -> i32; type b = fn() -> i32;" "x: i32").toUTF8).toOption.map
   (·.splitOn "(type $<func:get> (func (param $x i32) (result i32)))" |>.length) == some 2
 
+-- Same-name functions in disjoint branches under string conditions (no owner plan): the
+-- heuristic lowering is unchanged by `Lower.Reuse.visibleSigs` (owner scopes only), so
+-- these stay unsupported, as before, where upstream accepts.
+#guard ["#[if(t = \"a\")] { import \"m\" { fn get() -> i32; } const f = get; }\n",
+        "#[if(t = \"a\")] { fn get() -> i32 { 1; } const f = get; }\n"].all fun arm =>
+  match compileWat {} .wax ("type ti = fn() -> i32;\ntype tl = fn() -> i64;\n" ++ arm ++
+      "#[else] { fn get() -> i64 { 2; } const f = get; }\n").toUTF8 with
+  | .error (.unsupported "module" m) => m == "the combined output is invalid in a configuration (in a configuration of the conditionals: type mismatch) after each configuration type-checked on its own, owner-run selection is not implemented, so this is not decided (module lane)"
+  | _ => false
+
 end Silmaril.Wasm.Wax.Full.Pipeline.Tests

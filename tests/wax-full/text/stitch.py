@@ -120,6 +120,20 @@ FIXTURES = {
     "reuse_top_in_branch.wax": ["p"],
     "reuse_branch_first.wax": ["p"],
     "reuse_same_name.wax": ["p"],
+    # Same-name functions in disjoint branches: `<func:get>` resolves with the function the
+    # scope's owner run sees (`Lower.Reuse.visibleSigs`): referred to in a nested branch
+    # that declares none (`nested`), in an inner branch of the declaring one (`inner`),
+    # with a parameter in one branch, so only the other reuses (`param`); a top-level
+    # function referred to in a branch (`visible_top`); an imported function in one branch
+    # and a defined one in the other (`import`).
+    "reuse_same_name_nested.wax": ["p", "q"],
+    "reuse_same_name_inner.wax": ["p", "q"],
+    "reuse_same_name_param.wax": ["p"],
+    "reuse_visible_top.wax": ["p"],
+    "reuse_same_name_import.wax": ["p"],
+    "reuse_same_name_named.wax": ["p"],
+    "reuse_same_name_outside.wax": ["p"],
+    "reuse_same_name_extra.wax": ["p"],
 }
 
 # fixture -> why the candidate's unresolved Wax WAT may differ from the reference's
@@ -130,10 +144,11 @@ UNRESOLVED_TOKEN_EXCEPTIONS = {
 
 # fixture -> the candidate's exact diagnostic line without `-D` (the reference accepts).
 EXPECT_UNSUPPORTED = {
-    # Same-name inline functions in disjoint branches with different result types, each
-    # branch's matching a declared type: the combined output is invalid before any reuse
-    # applies (as on main); each `-D` run is the reference's.
-    "reuse_same_name.wax": (
+    # Same-name functions in disjoint branches, one declared with a named type
+    # (`fn get: ti`), the other inline: each function name has one reference type
+    # (`funcRefsOf`, the first declaration's), so the else-branch's global is typed with
+    # `ti` and the combined output is invalid under `not p` (as on main).
+    "reuse_same_name_named.wax": (
         "unsupported (module): the combined output is invalid in a configuration (in a "
         "configuration of the conditionals: type mismatch) after each configuration "
         "type-checked on its own, with upstream's owner plan; only configurations typed on "
@@ -145,6 +160,20 @@ EXPECT_UNSUPPORTED = {
 # rejection comes from its stitched output, and the candidate's combined output is not
 # known to be the same stitching, so it does not reject.
 EXPECT_GAP = {
+    # Same-name inline functions in disjoint branches (`i32` and `i64` results), used
+    # outside both (`const f = get`, typed in the primary run), and used inside each with
+    # no declared type to reuse (one extra `<func:get>` type for two signatures): upstream
+    # rejects its own stitched output in both.
+    "reuse_same_name_outside.wax": (
+        "unsupported (module): the combined output is invalid in a configuration (in a "
+        "configuration of the conditionals: type mismatch) after each configuration "
+        "type-checked on its own, with upstream's owner plan; only configurations typed on "
+        "their own reject, so this is not decided (module lane)"),
+    "reuse_same_name_extra.wax": (
+        "unsupported (module): the combined output is invalid in a configuration (in a "
+        "configuration of the conditionals: type mismatch) after each configuration "
+        "type-checked on its own, with upstream's owner plan; only configurations typed on "
+        "their own reject, so this is not decided (module lane)"),
     "fn_sig.wax": (
         'unsupported (module): the combined output is invalid in a configuration (in a configuration '
         'of the conditionals: function 1: type mismatch) after each configuration type-checked on its '
@@ -323,6 +352,12 @@ REFERENCE_NONCOMMUTING = {
         "inside the branch, the first of two types of one shape is reused (`$a`); the "
         "`-D p` compile splices the branch into the top level, where the last is (`$b`)",
         "(ref $a)", "(ref $b)"),
+    ("reuse_same_name_param.wax", "p=0"): (
+        "the `p` branch's `get` has a parameter, so its `<func:get>` is an extra type, "
+        "emitted at the top level of the stitched output; the `-D p=false` compile has no "
+        "such reference",
+        "(type $<func:get> (;1;) (func (param $x i32) (result i32)))",
+        "(global $f (;0;) (ref $tl) ref.func $get)"),
 }
 
 
