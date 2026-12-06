@@ -707,7 +707,7 @@ Compare the pinned method table and absent names, then use unchanged
 `left - right` sources to check operand effects and fault priority, ordered
 survivors, aliases, fresh mutable results, active/frozen operands, and the
 scalar snapshot bounds. Mixed types fault; Go's augmented subtraction
-is a wider control only. No other set operator is enabled.
+is a wider control only.
 
 ```bash
 lake build --wfail +Silmaril.Languages.Starlark.Frontend.Module.SetMinusChecks \
@@ -718,6 +718,26 @@ lake env lean -DautoImplicit=false -DwarningAsError=true --run \
 (
   cd "$starlark_unicode_check/oracle"
   GOTOOLCHAIN=local go run "$starlark_repo/scripts/starlark/unicode/set-minus-oracle.go" "$set_minus_dir"
+)
+```
+
+### Ordinary set union
+
+Compare unchanged `left | right` sources for effect order and fault priority,
+left representative retention, right-only append order, fresh allocation,
+frozen/active/aliased inputs, and the 1,024-member limits. Integer and
+ordered dictionary `|` are positive controls; mixed types still fault.
+Go's set `|=` and a final result of 1,025 are labeled wider controls.
+
+```bash
+lake build --wfail +Silmaril.Languages.Starlark.Frontend.Module.SetPipeChecks \
+  +Silmaril.Languages.Starlark.Lists.Thms +Silmaril.Languages.Starlark.Frontend.Module.Thms
+set_pipe_dir="$starlark_unicode_check/set-pipe"
+lake env lean -DautoImplicit=false -DwarningAsError=true --run \
+  scripts/starlark/unicode/SetPipeFixtures.lean "$set_pipe_dir"
+(
+  cd "$starlark_unicode_check/oracle"
+  GOTOOLCHAIN=local go run "$starlark_repo/scripts/starlark/unicode/set-pipe-oracle.go" "$set_pipe_dir"
 )
 ```
 

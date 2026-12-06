@@ -3,6 +3,7 @@ module
 public import Silmaril.Languages.Starlark.Lists.Operational.Defs
 import Silmaril.Languages.Starlark.Lists.PercentFormat.Thms
 import Silmaril.Languages.Starlark.Lists.GoSet.Difference.Thms
+import Silmaril.Languages.Starlark.Lists.GoSet.Union.Thms
 
 public section
 
@@ -49,10 +50,21 @@ private theorem setMinusOperands_shape {op : Silmaril.Languages.Starlark.BinaryO
   · cases lhs <;> cases rhs <;> cases selected <;> exact ⟨rfl, rfl⟩
   · cases lhs <;> cases rhs <;> cases selected
 
+private theorem setPipeOperands_shape {op : Silmaril.Languages.Starlark.BinaryOp}
+    {args : List Value} {left right : Address} (selected : setPipeOperands op args = some (left, right)) :
+    op = .bitOr ∧ args = [.set left, .set right] := by
+  cases op <;> try (simp [setPipeOperands] at selected)
+  rcases args with _ | ⟨lhs, _ | ⟨rhs, _ | ⟨third, more⟩⟩⟩
+  · cases selected
+  · cases lhs <;> cases selected
+  · cases lhs <;> cases rhs <;> cases selected <;> exact ⟨rfl, rfl⟩
+  · cases lhs <;> cases rhs <;> cases selected
+
 theorem apply_eq_of_runs {op : ScalarOp} {args : Outcome (List Value)} {out : Outcome Value}
     (ran : op.Runs args out) : Outcome.resume args op.apply = out := by
   cases ran with
   | setMinus ran => exact (GoSet.differences_iff ..).mp ran
+  | setPipe ran => exact (GoSet.unions_iff ..).mp ran
   | percent selected formatted =>
     exact (congrFun (apply_eq_of_percentOperands selected) _).trans (percentAt_eq_of_formats _ formatted)
   | select selected =>
@@ -70,7 +82,13 @@ theorem runs_apply (op : ScalarOp) (args : Outcome (List Value)) :
       cases selected : percentOperands op values with
       | none =>
         cases minus : setMinusOperands op values with
-        | none => exact .binary _ _ _ selected minus
+        | none =>
+          cases pipe : setPipeOperands op values with
+          | none => exact .binary _ _ _ selected minus pipe
+          | some addresses =>
+            obtain ⟨left, right⟩ := addresses
+            obtain ⟨rfl, rfl⟩ := setPipeOperands_shape pipe
+            exact .setPipe ((GoSet.unions_iff ..).mpr rfl)
         | some addresses =>
           obtain ⟨left, right⟩ := addresses
           obtain ⟨rfl, rfl⟩ := setMinusOperands_shape minus

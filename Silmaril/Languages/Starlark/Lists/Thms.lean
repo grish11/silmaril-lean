@@ -10,6 +10,7 @@ import Silmaril.Proofs.Languages.Starlark.Lists.Eval
 import Silmaril.Proofs.Languages.Starlark.Lists.Freeze
 import Silmaril.Proofs.Languages.Starlark.Lists.Methods
 import Silmaril.Languages.Starlark.Lists.GoSet.Difference.Thms
+import Silmaril.Languages.Starlark.Lists.GoSet.Union.Thms
 import Silmaril.Proofs.Languages.Starlark.Lists.Range
 import Silmaril.Proofs.Languages.Starlark.Lists.Sequence
 import Silmaril.Proofs.Languages.Starlark.Lists.Union
@@ -43,6 +44,13 @@ theorem ScalarOp.setMinus_iff (state : State) (left right : Address) (out : Outc
     (ScalarOp.binary .sub).Runs (.ok [.set left, .set right] state) out ↔
       GoSet.Differences state left (.set right) out :=
   (ScalarOp.runs_iff_apply _ _ _).trans (GoSet.differences_iff ..).symm
+
+/-- Ordinary `|` on exactly two reached sets uses the independent one-set
+union judgment, including allocation and refusal outcomes. -/
+theorem ScalarOp.setPipe_iff (state : State) (left right : Address) (out : Outcome Value) :
+    (ScalarOp.binary .bitOr).Runs (.ok [.set left, .set right] state) out ↔
+      GoSet.Unions state left (some (.set right)) out :=
+  (ScalarOp.runs_iff_apply _ _ _).trans (GoSet.unions_iff ..).symm
 
 /-- The append primitive agrees with the live-cell, mutation-guard and update rules. -/
 theorem appends_iff_appendAt (state : State) (address : Address) (value : Value) (out : Outcome Value) :
