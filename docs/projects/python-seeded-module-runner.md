@@ -187,8 +187,10 @@ without implicitly provisioning stock `types` for the class fixtures.
 Use `python3.13 -IB scripts/check-python-none-factory.py <corpus> <output>`.
 
 The rank-5 Ordinary prerequisite checks undecorated top-level definitions
-with up to eight unannotated positional formals and one or two trailing
-integer literals. The linked definition saves the values with its ordered
+with up to eight unannotated positional formals and a nonempty trailing
+suffix of exact integer literals. The compiler and checked module publication
+use the same suffix profile: its length fits the positional layout, with no
+separate cap on the number of defaults. The linked definition saves the values with its ordered
 parameter layout. Dispatch selects the live function, evaluates supplied
 operands in order, checks arity, and fills only the omitted suffix before
 writing callee slots. Aliases use the original definition; owned formal
@@ -347,16 +349,19 @@ cannot pass the witness along.
 
 With the original `___assertEqual` and `___assertRaises` explicitly supplied
 and stock `TypeError` present, the exact `lambda_defaults.py` prefix through
-line 16 completes in all three presentations. Line 14 uses the same binder
-as line 13, with four actuals instead of zero; lines 15 and 16 add no
-statements. The binder's payload is the existing structured `positionalArity`
-(expected and supplied counts), not CPython's formatted `TypeError.args`
-string. The [CPython 3.13.5 differential](../../scripts/check-python-saved-default-callback.py)
-loads the original helpers by hash and checks their reached behavior. The
-first later blocker is compilation at line 17 (three saved defaults).
-This does not admit arbitrary callbacks or exception filters, change
-frame-builtins dispatch, or extend the compiler for three saved defaults or
-nested starred calls. Neither whole lambda fixture is newly admitted.
+line 25 completes in all three presentations. The shared saved-suffix rule
+publishes `f3` at line 17 with all three default values. Its live descriptor
+then handles each omission/override case on lines 19–22 and the excess
+actual on line 23, which does not enter or allocate a tuple. The binder's
+payload is the existing structured `positionalArity` (expected and supplied
+counts), not CPython's formatted `TypeError.args` string. The [CPython 3.13.5
+differential](../../scripts/check-python-saved-default-callback.py) loads the
+original helpers by hash and checks the reached values, identities and
+receipts. The first remaining compiler blocker is the mixture of saved
+positionals and a `*` collector in `f4` at line 26. No new expression,
+argument or callback class is admitted by the suffix rule; it does not add
+that mixed profile or nested starred calls. Neither whole lambda fixture
+is newly admitted.
 
 The rank-5 body conjunction checks two or three single numeric comparisons
 in a message-free `assert`, in source order. Each element uses either the

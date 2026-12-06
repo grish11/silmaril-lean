@@ -22,6 +22,16 @@ namespace PositionalDefaults
 
 variable {layout : Layout} {parameters : Parameters layout}
 
+/-- Existing layout budget for the checked module integer-suffix profile. -/
+def integerSuffixParameterLimit : Nat := 8
+
+/-- Profile shared by source lowering and checked module publication. The
+trailing suffix is already bounded by `fits`; the only size budget is the
+existing bound on the entire positional layout. -/
+def integerSuffixProfile (defaults : PositionalDefaults parameters) : Bool :=
+  decide (parameters.slots.length ≤ integerSuffixParameterLimit) && !defaults.values.isEmpty &&
+    defaults.values.all (fun | .int _ => true | _ => false)
+
 def required (defaults : PositionalDefaults parameters) : Nat :=
   parameters.slots.length - defaults.values.length
 

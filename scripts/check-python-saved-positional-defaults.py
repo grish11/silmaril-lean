@@ -83,7 +83,8 @@ def main():
         'refuse_display_default': 'def f(x=[]): return x\n',
         'refuse_annotation': 'def f(x: int=7): return x\n',
         'refuse_mixed_rest': 'def f(x=7, *rest): return x\n',
-        'refuse_many_defaults': 'def f(x=7, y=8, z=9): return x\n',
+        'refuse_nine_formals': 'def f(a,b,c,d,e,f,g=7,h=8,i=9): return i\n',
+        'three_saved_suffix': 'def f(x=7, y=8, z=9):\n global marker\n marker=x*100+y*10+z\nf()\n',
     })
     repo = Path(__file__).resolve().parents[1]
     replay = runpy.run_path(str(repo / 'scripts/replay-python-legacy.py'))
@@ -128,9 +129,9 @@ def main():
             assert ordinary['heap'] == ([7, {'tuple': [0]}] if label == 'captured_default' else []), (label, row)
             assert row['seeded_heap'] == [], (label, row)
             if label in ('pin_0', 'pin_1', 'pin_2', 'pin_3', 'no_defaults_conjunction',
-                         'preserve_prior_binding', 'rank_arity_control'):
+                         'preserve_prior_binding', 'rank_arity_control', 'three_saved_suffix'):
                 assert row['seeded_error'] is None and row['seeded_bindings'] == ordinary['bindings'], (label, row)
-                assert row['seeded_calls'] == ([['f', True]] if label in ('pin_3', 'rank_arity_control') else []), (label, row)
+                assert row['seeded_calls'] == ([['f', True]] if label in ('pin_3', 'rank_arity_control', 'three_saved_suffix') else []), (label, row)
                 continue
             assert row['seeded_bindings']['after'] is None, (label, row)
             # The saved ledger does not enable result binding. Earlier lookup
@@ -143,6 +144,8 @@ def main():
                 assert row['seeded_error'].endswith('.RuntimeError.notCallable'), (label, row)
             else:
                 assert row['seeded_error'].endswith('.ModuleFailure.unsupported'), (label, row)
+        assert rows['three_saved_suffix']['ordinary']['bindings']['marker'] == 789
+        assert reference['three_saved_suffix']['defaults'] == (7, 8, 9)
         assert rows['rank_arity_control']['ordinary']['bindings']['marker'] == 15
         assert reference['rank_arity_control']['entries'] == reference['pin_3']['entries']
         assert rows['alias']['ordinary']['bindings']['h'] == 981
