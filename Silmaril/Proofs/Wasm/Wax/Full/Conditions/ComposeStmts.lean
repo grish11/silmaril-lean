@@ -157,54 +157,63 @@ macro "desc_case" : tactic => `(tactic| (
     · simp_all [specDesc]
     · (try simp_all [specDesc]) <;> rfl))
 
-section
-variable {vs : Vars} {e₁ e₂ : List (String × CondValue)}
-  (hdis : Compose.Disjoint e₁ e₂) (hk : Compose.Kinded vs (e₁ ++ e₂))
-include hdis hk
+/-- A guard's three evaluations, abstracted: the first pass (`e₁`) answers `r₁`, the
+combined bindings (`E`) answer `r`, and the second pass (`e₂`) on a residual `r₁` answers `r`
+(`Compose.Sec`). Composition is the instance `E = e₁ ++ e₂` (`Compose.compose`), idempotence
+the instance `e₁ = e₂ = E` (`Idem.fixed`). -/
+def QGen (e₁ e₂ E : List (String × CondValue)) (c : Cond) : Prop :=
+  ∃ r₁ r, (∀ d, (evalCondM e₁ c).run d = pure (r₁, d)) ∧
+    (∀ d, (evalCondM E c).run d = pure (r, d)) ∧ Compose.Sec e₂ r₁ r ∧
+    ∀ c', r₁ = .residual c' → isLiteral c' = false
 
-theorem compose_instr (y : Instr Loc) : AllWF vs (occInstr y) →
-    (OkStmt y → Rel (specInstr e₁ y) (specInstrs e₂) (specInstr (e₁ ++ e₂) y)) ∧
-    (OkOperand y → Rel (specOne e₁ y) (specOne e₂) (specOne (e₁ ++ e₂) y)) := by
+section
+variable {vs : Vars} {e₁ e₂ E : List (String × CondValue)}
+  (hq : ∀ c, WellFormed vs c → QGen e₁ e₂ E c)
+include hq
+
+theorem compose_instr_gen (y : Instr Loc) : AllWF vs (occInstr y) →
+    (OkStmt y → Rel (specInstr e₁ y) (specInstrs e₂) (specInstr E y)) ∧
+    (OkOperand y → Rel (specOne e₁ y) (specOne e₂) (specOne E y)) := by
   apply Instr.rec
     (motive_1 := fun d => AllWF vs (occDesc d) →
-      (OkDesc d → Rel (specDesc e₁ d) (specDesc e₂) (specDesc (e₁ ++ e₂) d)) ∧
+      (OkDesc d → Rel (specDesc e₁ d) (specDesc e₂) (specDesc E d)) ∧
       ∀ info hints,
         (OkStmt (.mk d info hints) →
-          Rel (specInstr e₁ (.mk d info hints)) (specInstrs e₂) (specInstr (e₁ ++ e₂) (.mk d info hints))) ∧
+          Rel (specInstr e₁ (.mk d info hints)) (specInstrs e₂) (specInstr E (.mk d info hints))) ∧
         (OkOperand (.mk d info hints) →
-          Rel (specOne e₁ (.mk d info hints)) (specOne e₂) (specOne (e₁ ++ e₂) (.mk d info hints))))
+          Rel (specOne e₁ (.mk d info hints)) (specOne e₂) (specOne E (.mk d info hints))))
     (motive_2 := fun y => AllWF vs (occInstr y) →
-      (OkStmt y → Rel (specInstr e₁ y) (specInstrs e₂) (specInstr (e₁ ++ e₂) y)) ∧
-      (OkOperand y → Rel (specOne e₁ y) (specOne e₂) (specOne (e₁ ++ e₂) y)))
+      (OkStmt y → Rel (specInstr e₁ y) (specInstrs e₂) (specInstr E y)) ∧
+      (OkOperand y → Rel (specOne e₁ y) (specOne e₂) (specOne E y)))
     (motive_3 := fun a => AllWF vs (occArm a) → ∀ rest, OkArms (a :: rest) → OkArms rest ∧
-      (Rel (specArms e₁ rest) (specArms e₂) (specArms (e₁ ++ e₂) rest) →
-        Rel (specArms e₁ (a :: rest)) (specArms e₂) (specArms (e₁ ++ e₂) (a :: rest))))
+      (Rel (specArms e₁ rest) (specArms e₂) (specArms E rest) →
+        Rel (specArms e₁ (a :: rest)) (specArms e₂) (specArms E (a :: rest))))
     (motive_4 := fun b => AllWF vs (occBlock b) → OkBlock b →
-      Rel (specBody e₁ b) (specBody e₂) (specBody (e₁ ++ e₂) b) ∧
-      Rel (specBodyInstrs e₁ b) (specInstrs e₂) (specBodyInstrs (e₁ ++ e₂) b))
+      Rel (specBody e₁ b) (specBody e₂) (specBody E b) ∧
+      Rel (specBodyInstrs e₁ b) (specInstrs e₂) (specBodyInstrs E b))
     (motive_5 := fun o => AllWF vs (occOptInstr o) → OkOptOperand o →
-      Rel (specOneOpt e₁ o) (specOneOpt e₂) (specOneOpt (e₁ ++ e₂) o))
+      Rel (specOneOpt e₁ o) (specOneOpt e₂) (specOneOpt E o))
     (motive_6 := fun o => AllWF vs (occOptBlock o) → OkOptBlock o →
-      Rel (specBodyOpt e₁ o) (specBodyOpt e₂) (specBodyOpt (e₁ ++ e₂) o) ∧
+      Rel (specBodyOpt e₁ o) (specBodyOpt e₂) (specBodyOpt E o) ∧
       Rel (match o with | some b => specBodyInstrs e₁ b | none => pure []) (specInstrs e₂)
-        (match o with | some b => specBodyInstrs (e₁ ++ e₂) b | none => pure []))
+        (match o with | some b => specBodyInstrs E b | none => pure []))
     (motive_7 := fun bs => AllWF vs (occNamedBlocks bs) → OkNamed bs →
-      Rel (specLabelledBodies e₁ bs) (specLabelledBodies e₂) (specLabelledBodies (e₁ ++ e₂) bs))
+      Rel (specLabelledBodies e₁ bs) (specLabelledBodies e₂) (specLabelledBodies E bs))
     (motive_8 := fun as => AllWF vs (occArms as) → OkArms as →
-      Rel (specArms e₁ as) (specArms e₂) (specArms (e₁ ++ e₂) as))
+      Rel (specArms e₁ as) (specArms e₂) (specArms E as))
     (motive_9 := fun is => AllWF vs (occInstrs is) →
-      (OkStmts is → Rel (specInstrs e₁ is) (specInstrs e₂) (specInstrs (e₁ ++ e₂) is)) ∧
-      (OkOperands is → Rel (specOnes e₁ is) (specOnes e₂) (specOnes (e₁ ++ e₂) is)))
+      (OkStmts is → Rel (specInstrs e₁ is) (specInstrs e₂) (specInstrs E is)) ∧
+      (OkOperands is → Rel (specOnes e₁ is) (specOnes e₂) (specOnes E is)))
     (motive_10 := fun fs => AllWF vs (occInits fs) → OkInits fs →
-      Rel (specStructFields e₁ fs) (specStructFields e₂) (specStructFields (e₁ ++ e₂) fs))
+      Rel (specStructFields e₁ fs) (specStructFields e₂) (specStructFields E fs))
     (motive_11 := fun as => AllWF vs (occMatchArms as) → OkMatchArms as →
-      Rel (specMatchArms e₁ as) (specMatchArms e₂) (specMatchArms (e₁ ++ e₂) as))
+      Rel (specMatchArms e₁ as) (specMatchArms e₂) (specMatchArms E as))
     (motive_12 := fun p => AllWF vs (occBlock p.2) → OkBlock p.2 →
-      Rel (specBody e₁ p.2) (specBody e₂) (specBody (e₁ ++ e₂) p.2))
+      Rel (specBody e₁ p.2) (specBody e₂) (specBody E p.2))
     (motive_13 := fun p => AllWF vs (occOptInstr p.2) → OkOptOperand p.2 →
-      Rel (specOneOpt e₁ p.2) (specOneOpt e₂) (specOneOpt (e₁ ++ e₂) p.2))
+      Rel (specOneOpt e₁ p.2) (specOneOpt e₂) (specOneOpt E p.2))
     (motive_14 := fun p => AllWF vs (occBlock p.2) → OkBlock p.2 →
-      Rel (specBody e₁ p.2) (specBody e₂) (specBody (e₁ ++ e₂) p.2))
+      Rel (specBody e₁ p.2) (specBody e₂) (specBody E p.2))
   case ifAnnotation =>
     intro c t el iht ihe hwf
     refine ⟨fun h => by simp [OkDesc] at h, fun info hints => ⟨fun hok => ?_, fun ho => by
@@ -216,7 +225,7 @@ theorem compose_instr (y : Instr Loc) : AllWF vs (occInstr y) →
     obtain ⟨he1, ⟨er, her1, her2, er', her3⟩⟩ := ihe hwf.2 hok.2
     obtain ⟨tb, htb1, htb2, tb', htb3⟩ := ht1
     obtain ⟨eb, heb1, heb2, eb', heb3⟩ := he1
-    obtain ⟨q₁, q, hq1, hq2, hqs, _⟩ := Compose.compose hdis hk hc
+    obtain ⟨q₁, q, hq1, hq2, hqs, _⟩ := hq c hc
     have hs1 := ComposeFields.specEval_pure hq1
     have hs := ComposeFields.specEval_pure hq2
     obtain ⟨tl, tloc⟩ := t
@@ -295,24 +304,24 @@ theorem compose_instr (y : Instr Loc) : AllWF vs (occInstr y) →
         specLabelledBodies, specArms, specStructFields, specMatchArms]; rfl)
 
 
-theorem compose_instrs (is : List (Instr Loc)) (hwf : AllWF vs (occInstrs is)) (hok : OkStmts is) :
-    Rel (specInstrs e₁ is) (specInstrs e₂) (specInstrs (e₁ ++ e₂) is) := by
+theorem compose_instrs_gen (is : List (Instr Loc)) (hwf : AllWF vs (occInstrs is)) (hok : OkStmts is) :
+    Rel (specInstrs e₁ is) (specInstrs e₂) (specInstrs E is) := by
   induction is with
   | nil => exact rel_intro (r := []) (r' := []) (by simp [specInstrs]) (by simp [specInstrs]) (by simp [specInstrs])
   | cons i is ih =>
     simp only [occInstrs, allWF_append] at hwf
     simp only [OkStmts] at hok
-    obtain ⟨x₁, hx1, hx2, x', hx3⟩ := (compose_instr hdis hk i hwf.1).1 hok.1
+    obtain ⟨x₁, hx1, hx2, x', hx3⟩ := (compose_instr_gen hq i hwf.1).1 hok.1
     obtain ⟨xs₁, hxs1, hxs2, xs', hxs3⟩ := ih hwf.2 hok.2
     refine rel_intro (r := x₁ ++ xs₁) (r' := x' ++ xs') ?_ ?_ ?_
     · simp [specInstrs, hx1, hxs1]
     · rw [specInstrs_append]; simp [specInstrs, hx2, hxs2, hx3, hxs3]
     · simp [specInstrs, hx3, hxs3]
 
-theorem fields_compose_stmt
+theorem fields_compose_stmt_gen
     {fs : List (Located (ModuleField Loc))} (h : StmtGuards vs fs) :
     ∃ fs₁ fs', specFields e₁ fs = pure fs₁ ∧ specFields e₂ fs₁ = pure fs' ∧
-      specFields (e₁ ++ e₂) fs = pure fs' := by
+      specFields E fs = pure fs' := by
   induction h with
   | nil => exact ⟨[], [], by simp [specFields], by simp [specFields], by simp [specFields]⟩
   | @plain f loc rest hnc h0 hu _ ih =>
@@ -323,7 +332,7 @@ theorem fields_compose_stmt
     · simp [specFields, ComposeFields.spec_id_field _ f hnc h0 hu loc, h3]
   | @func n t sg l body a loc rest hwf hok ha _ ih =>
     obtain ⟨r₁, r', h1, h2, h3⟩ := ih
-    obtain ⟨b₁, hb1, hb2, b', hb3⟩ := compose_instrs hdis hk body hwf hok
+    obtain ⟨b₁, hb1, hb2, b', hb3⟩ := compose_instrs_gen hq body hwf hok
     have hsa := fun e => ComposeFields.spec_id_attrs e a ha
     refine ⟨⟨.func n t sg (l, b₁) a, loc⟩ :: r₁, ⟨.func n t sg (l, b') a, loc⟩ :: r', ?_, ?_, ?_⟩
     · simp [specFields, specField, hb1, hsa, h1]
@@ -331,7 +340,7 @@ theorem fields_compose_stmt
     · simp [specFields, specField, hb3, hsa, h3]
   | @global n mu t init a loc rest hwf hok ha _ ih =>
     obtain ⟨r₁, r', h1, h2, h3⟩ := ih
-    obtain ⟨i₁, hi1, hi2, i', hi3⟩ := (compose_instr hdis hk init hwf).2 hok
+    obtain ⟨i₁, hi1, hi2, i', hi3⟩ := (compose_instr_gen hq init hwf).2 hok
     have hsa := fun e => ComposeFields.spec_id_attrs e a ha
     refine ⟨⟨.global n mu t i₁ a, loc⟩ :: r₁, ⟨.global n mu t i' a, loc⟩ :: r', ?_, ?_, ?_⟩
     · simp [specFields, specField, hi1, hsa, h1]
@@ -342,16 +351,16 @@ theorem fields_compose_stmt
     obtain ⟨tl, tloc⟩ := th
     simp only at ht1 ht3
     obtain ⟨r₁, r', hr1, hr2, hr3⟩ := ihr
-    obtain ⟨q₁, q, hq1, hq2, hqs, _⟩ := Compose.compose hdis hk hc
+    obtain ⟨q₁, q, hq1, hq2, hqs, _⟩ := hq c hc
     have he1 := ComposeFields.specEval_pure hq1
     have he := ComposeFields.specEval_pure hq2
     -- the else branch, if any
     have hel : ∃ b₁ b' el₁ el',
         (match el with | some b => specFieldsBody e₁ b | none => pure []) = pure b₁ ∧
         specFields e₂ b₁ = pure b' ∧
-        (match el with | some b => specFieldsBody (e₁ ++ e₂) b | none => pure []) = pure b' ∧
+        (match el with | some b => specFieldsBody E b | none => pure []) = pure b' ∧
         specFieldsOpt e₁ el = pure el₁ ∧ specFieldsOpt e₂ el₁ = pure el' ∧
-        specFieldsOpt (e₁ ++ e₂) el = pure el' ∧
+        specFieldsOpt E el = pure el' ∧
         (match el₁ with | some b => specFieldsBody e₂ b | none => pure []) = pure b' := by
       cases el with
       | none =>
@@ -402,6 +411,31 @@ theorem fields_compose_stmt
         · simp [specFields, ComposeFields.spec_cond_res _ _ _ _ _ he2, specFieldsLocated, ht2, ho2, hr2]
         · simp [specFields, ComposeFields.spec_cond_res _ _ _ _ _ he, specFieldsLocated, ht3, ho3, hr3]
 
+
+end
+
+
+section
+variable {vs : Vars} {e₁ e₂ : List (String × CondValue)}
+  (hdis : Compose.Disjoint e₁ e₂) (hk : Compose.Kinded vs (e₁ ++ e₂))
+include hdis hk
+
+theorem qgen_compose : ∀ c, WellFormed vs c → QGen e₁ e₂ (e₁ ++ e₂) c :=
+  fun _ hc => Compose.compose hdis hk hc
+
+theorem compose_instr (y : Instr Loc) (hwf : AllWF vs (occInstr y)) :
+    (OkStmt y → Rel (specInstr e₁ y) (specInstrs e₂) (specInstr (e₁ ++ e₂) y)) ∧
+    (OkOperand y → Rel (specOne e₁ y) (specOne e₂) (specOne (e₁ ++ e₂) y)) :=
+  compose_instr_gen (qgen_compose hdis hk) y hwf
+
+theorem compose_instrs (is : List (Instr Loc)) (hwf : AllWF vs (occInstrs is)) (hok : OkStmts is) :
+    Rel (specInstrs e₁ is) (specInstrs e₂) (specInstrs (e₁ ++ e₂) is) :=
+  compose_instrs_gen (qgen_compose hdis hk) is hwf hok
+
+theorem fields_compose_stmt {fs : List (Located (ModuleField Loc))} (h : StmtGuards vs fs) :
+    ∃ fs₁ fs', specFields e₁ fs = pure fs₁ ∧ specFields e₂ fs₁ = pure fs' ∧
+      specFields (e₁ ++ e₂) fs = pure fs' :=
+  fields_compose_stmt_gen (qgen_compose hdis hk) h
 
 end
 
