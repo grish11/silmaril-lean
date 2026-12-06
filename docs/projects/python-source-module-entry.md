@@ -1688,6 +1688,23 @@ Ordinary. The Seeded runner permits the one-argument discarded call only
 for a live same-run function whose checked code starts with this boundary;
 it still refuses the fixture's native calls.
 
+### Bounded parallel assignment in linked functions
+
+A single flat tuple target of names can unpack a private tuple display of
+up to eight literals or name reads into up to eight destinations. The
+compiler resolves each destination to its fast-local slot, owned/captured
+cell, or declared module global. Implicit globals are not destinations.
+
+The executor reads the RHS left to right before checking arity or performing
+any target write. It then writes left to right, including repeated names.
+Saved values keep their object identities; the private tuple display does
+not leave an escaping object. A missing RHS name takes precedence over an
+arity error. Neither error partially assigns a target, and enclosing cleanup
+still sees the reached frame. The same transition and reached-state
+projection apply in Ordinary and Finite, including calls entered by Seeded.
+A materialized iterable, nested or starred target, list target, and attribute
+or item store are outside this linked profile.
+
 ### Bounded linked `for` / `else`
 
 Linked functions can iterate exact text (up to 128 code points), flat tuples

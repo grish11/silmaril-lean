@@ -47,6 +47,7 @@ env:
     tests/languages/python/source-module-entry/check_return_local_call.py
     scripts/check-python-stock-classinfo.py
     scripts/check-python-linked-for.py
+    scripts/check-python-linked-parallel-assignment.py
     scripts/replay-python-legacy.py
     docs/projects/python-source-module-entry.md
     docs/projects/python-seeded-module-runner.md
