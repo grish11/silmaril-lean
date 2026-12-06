@@ -36,7 +36,7 @@ def controls : List Control := [
   succeeds "pin_assign" r#"hello = bytes("hello, 世界")
 goodbye = bytes("goodbye")
 empty = bytes("")
-nonprinting = bytes("\t\n\x7F\u200D")
+nonprinting = bytes("\t\n\x7F\u200D")  # TAB, NEWLINE, DEL, ZERO_WIDTH_JOINER
 out = (type(hello), len(hello), len(goodbye), len(empty), nonprinting == b"\t\n\x7F\u200D")
 "# "(\"bytes\", 13, 7, 0, True)",
   succeeds "pin_10" "out = bytes(\"hello, 世界\"[:-1]) == b\"hello, 世��\"\n" "True",
