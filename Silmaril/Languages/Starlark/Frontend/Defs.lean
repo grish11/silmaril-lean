@@ -132,6 +132,13 @@ inductive CallOperand where
   | .decodedBytes payload => some (.bytes token.span payload)
   | _ => none
 
+/-- Recognize a single quoted value followed by a named-definition parameter
+boundary. The delimiter is not part of the value and is not consumed here. -/
+@[expose] def Token.quotedDefault? (literal delimiter : Token) : Option CallOperand :=
+  if delimiter.kind == .symbol "," || delimiter.kind == .symbol ")" then
+    literal.stringOperand? <|> literal.bytesOperand?
+  else none
+
 abbrev LocatedCallArguments := CallArguments CallOperand
 
 def CallOperand.span : CallOperand → Span
@@ -1031,9 +1038,8 @@ private def parseModuleExpr (exprFuel : Nat) (s : Stream) : Except Diagnostic (C
 private def parsePlainModuleDefault : DefaultParser := fun fuel s => do
   if s.allowQuotedDefaults then
     let next := s.pop
-    if next.peek.kind == .symbol "," || next.peek.kind == .symbol ")" then
-      if let some operand := s.peek.stringOperand? <|> s.peek.bytesOperand? then
-        return (operand, next)
+    if let some operand := s.peek.quotedDefault? next.peek then
+      return (operand, next)
   match s.remaining with
   | ⟨.name _, _⟩ :: ⟨.symbol "(", _⟩ :: _ =>
     let (value, rest) ← parseModuleExpr fuel s

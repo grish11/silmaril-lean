@@ -123,7 +123,8 @@ check the width rule and retain exact successful space-only lexer, parser,
 module and finite-graph results (including source spans and runtime state).
 This setting does not widen other lexical or grammar rules.
 
-With all three opt-ins, the untouched `bytes.star` and its prefix still reach
+With the three `FileProfile` opt-ins, but without quoted-default admission,
+the untouched `bytes.star` and its prefix still reach
 the line-3 load with no catalog. Supplying the exact pinned producer
 `starlarktest/assert.star` moves producer intake past tab indentation
 (`17:1`, bytes `[668,669)`): Lean lexes all 324 tokens, then refuses the
@@ -134,6 +135,47 @@ resolution at `_floateq`, the same missing host name as in pinned Go without
 predeclareds. Go without a loader stops at the load in both consumer inputs;
 with the actual stock `starlarktest` loader and reporter both execute
 successfully. No stock-harness execution in Lean is claimed.
+
+## Opt-in quoted definition defaults
+
+`parseFileUtf8WithQuotedDefaults`, `Frontend.Module.parseUtf8WithQuotedDefaults` /
+`runUtf8WithQuotedDefaults`, and the finite loader's `prepareWithQuotedDefaults`
+compose with an explicit `FileProfile`. The existing entry points do not
+change. The parser retains all successful profile parses unchanged. On a
+quoted-literal refusal it retries on the same tokens, allowing a directly
+quoted ordinary text or bytes token as the whole default of a named `def`
+parameter. The next token must be `,` or `)`. Grouped or compound quoted
+expressions gain no new admission, existing call and comprehension defaults
+keep their own rules, and lambda headers and load strings do not change.
+
+The default records a `CallOperand` with the literal's original byte span;
+the parameter span ends at that literal, before the delimiter. Text uses the
+existing plain/decoded string rule, preserving canonical UTF-8 and NUL. Bytes
+retain their exact payload, including non-UTF-8, without text transcoding.
+Lexical faults still precede header checks. The header parser checks duplicate
+names before accepting that parameter's default, and normalized validation
+still rejects a required positional parameter after an optional one. Required
+keyword-only parameters can coexist with optional ones.
+
+Normalization uses the ordinary expression placement path for positional
+then keyword-only defaults. The resolver uses the defining environment;
+definition execution evaluates and saves defaults before publishing the
+closure. Calls use saved values only for omitted arguments, after explicit
+positional and keyword binding. The opt-in adds no new runtime default class
+or arbitrary-expression evaluation. The
+[checked refinement](../../Silmaril/Languages/Starlark/Frontend/Module/QuotedDefaults/Thms.lean)
+retains accepted normalized files, exact run results and prepared catalogs;
+it also checks literal lowering and exact closure creation for ordered quoted
+constants with no state effects from evaluating the constants themselves.
+
+With this additional opt-in, the unchanged pinned `starlarktest/assert.star`
+parses and normalizes all nine commands. `_true`'s `msg` default is ordinary
+text `assertion failed` at `28:23–41` (bytes `[991,1009)`). The first reached
+failure is now **resolution**, not a frontend refusal: `_floateq` is undefined
+without host bindings, as in pinned Go (`19:13`). The finite catalog with
+this exact producer as entry 0 fails there before consumer execution. Without
+that entry, `bytes.star` still stops at the load. This does not supply any
+predeclared host names or run the stock Go assertion harness in Lean.
 
 ## Module initialization
 
