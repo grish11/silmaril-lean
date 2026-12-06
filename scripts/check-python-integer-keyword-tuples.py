@@ -25,12 +25,14 @@ CONTROLS = {
     'cutoff': ('builtin', DEFINE + '___assertEqual(f(c=-9, a=5), (5, 2, -9))\ntail = 1\n'),
     'unequal': ('builtin', DEFINE + '___assertEqual(f(c=9, a=5), (5, 2, 0))\ntail = 1\n'),
     'duplicate': ('builtin', DEFINE + '___assertEqual(f(1, a=2), (1, 2, 3))\ntail = 1\n'),
+    'duplicate_spreads': ('builtin', DEFINE + '___assertEqual(f(**{"a": 2}, **{"a": 1}), (1, 2, 3))\n'),
     'unknown': ('builtin', DEFINE + '___assertEqual(f(1, z=2), (1, 2, 3))\ntail = 1\n'),
     'missing': ('builtin', DEFINE + '___assertEqual(f(c=9), (1, 2, 9))\ntail = 1\n'),
     'posonly': ('builtin', DEFINE.replace('a, b=', 'a, /, b=') + '___assertEqual(f(a=1), (1, 2, 3))\n'),
     'refuse_live': ('builtin', DEFINE + '___assertEqual(f(a=marker), (4, 2, 3))\n'),
     'refuse_display_duplicate': ('builtin', DEFINE + '___assertEqual(f(**{"a": 2, "a": 1}), (1, 2, 3))\n'),
     'unselected': ('builtin', DEFINE + 'marker = 5\n___assertEqual(f(a=1), (1, 2, 3))\ntail = 1\n'),
+    'masked_outer': ('builtin', '___assertEqual = 0\n' + DEFINE + '___assertEqual(f(a=1), (1, 2, 3))\n'),
     'missing_outer': ('empty', DEFINE + '___assertEqual(absent(a=1), (1, 2, 3))\ntail = 1\n'),
     'missing_inner': ('builtin', DEFINE + '___assertEqual(absent(a=1), (1, 2, 3))\ntail = 1\n'),
 }
@@ -124,9 +126,11 @@ def check(report):
             # Profile refusals do not continue even if CPython can run them.
             want = None if tag == 'unselected' and name == 'tail' else cp[name]
             assert row['globals'][name] == reached['globals'][name] == want, tag
-        if tag in ('duplicate', 'unknown', 'missing', 'posonly', 'unselected'):
+        if tag in ('duplicate', 'duplicate_spreads', 'unknown', 'missing', 'posonly', 'unselected', 'masked_outer'):
             assert 'scalarProfile' in reached['completion'] and row['seeded'].endswith('.unsupported)'), tag
-            if tag != 'unselected':
+            if tag == 'masked_outer':
+                assert cp['error'][0] == 'TypeError' and cp['returned'] == [[1, 2, 3]], tag
+            elif tag != 'unselected':
                 assert cp['error'][0] == 'TypeError' and not cp['returned'], tag
             assert not reached['enters'] and not row['receipts'] and row['heap']['cells'] == [37], tag
             continue
