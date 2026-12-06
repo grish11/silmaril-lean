@@ -52,6 +52,12 @@ CASES = {
         d[4] = 6
         tail = next(it)
     '''),
+    'clear_with_attached_cursor': (None, 'unsupported', '''
+        d = {3: 2, 1: 4}
+        it = iter(d)
+        d.clear()
+        tail = 1
+    '''),
     'range_store_retains_receiver': (None, None, '''
         d = {3: 2}
         alias = d
@@ -104,6 +110,14 @@ def main():
             assert ordinary['completion'].endswith('.Completion.normal') and row['seeded'] == 'Except.ok ()', (name, row)
         else:
             assert error in ordinary['completion'] and error in row['seeded'], (name, row)
+        if name == 'clear_with_attached_cursor':
+            # Compact entry state cannot simulate subsequent delete/reinsert history.
+            # A model refusal must not look like Python exhaustion or apply the clear.
+            assert env['d'] == {} and env['tail'] == 1
+            entries = next(c for c in row['heap']['cells'] if 'Value.dictionaryData' in str(c))
+            assert 'Value.int 3' in entries and 'Value.int 1' in entries
+            assert row['globals']['tail'] is None
+            continue
         for binding in ('marker', 'tail', 'i'):
             assert ordinary['globals'][binding] == row['globals'][binding] == env.get(binding), (name, row)
         if 'saved' in env:
