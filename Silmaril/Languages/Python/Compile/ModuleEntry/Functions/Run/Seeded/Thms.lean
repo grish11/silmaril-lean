@@ -25,6 +25,12 @@ open Core.Closure (Function Heap)
 open Core.Module (ListHeap ListObject)
 open Core.Closure.Executor (Fault labelledIn)
 
+/-- Dispatch the checked assertion with captured-frame lookup and no call. -/
+theorem effect_listTupleAssertion {scope : Source.Scope} (space : Namespace) (context : CallContext)
+    (test left right : TextAssertion.Input) :
+    effect (scope := scope) space context (.textAssertion (.assertion test (some (.listPairTuple left right)))) =
+      observeListTupleAssertion space context test left right := rfl
+
 /-- Reuse the same allocation and ordered stores as Ordinary. Namespace
 settlement replays the stores and produces no call observation. -/
 theorem effect_residual {scope : Source.Scope} (space : Namespace) (context : CallContext)

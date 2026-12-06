@@ -2784,6 +2784,9 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
           let tail ← lowerPlan tree index rest receivers
           return ⟨.bindSetAlgebra name reference operator lhs.val rhs.val :: tail.val,
             .bindSetAlgebra binding checked lhs.property rhs.property tail.property⟩
+    else if let some checked := TextAssertion.listTupleMessage? tree.scope statement then
+      let tail ← lowerPlan tree index rest receivers
+      return ⟨.textAssertion checked.val :: tail.val, .textAssertion checked.property tail.property⟩
     else if let some checked := (TextAssertion.check tree.scope statement).filter
         (fun _ => !(lowerStatements tree.scope [statement]).isOk) then
       let tail ← lowerPlan tree index rest receivers

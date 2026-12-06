@@ -196,7 +196,7 @@ def truth (value : Value) (heap : Heap := .empty) : Bool :=
   | .exceptionTypeTuple classes => !classes.isEmpty
   | .updateSequence value => !value.items.isEmpty
   | .tupleObject object => !object.contents.isEmpty
-  | .collectedTuple _ => true
+  | .collectedTuple _ | .listPairTuple _ => true
   | .closureTuple identity => (heap.closureCells? identity).isSome
   | .closureCell identity => decide (identity.address < heap.next)
   | .closureTupleData _ => false
@@ -267,6 +267,7 @@ def ordinaryValue? : Value → Option Core.Closure.Value
   | .functionTuple first rest => some (.functionTuple first rest)
   | .tupleObject object => some (.tupleObject object)
   | .collectedTuple object => some (.collectedTuple object)
+  | .listPairTuple object => some (.listPairTuple object)
   | .closureTuple identity => some (.closureTuple identity)
   | .closureCell identity => some (.closureCell identity)
   | .closureTupleData cells => some (.closureTupleData cells)
@@ -383,6 +384,7 @@ def seededValue : Core.Closure.Value → Value
   | .functionTuple first rest => .functionTuple first rest
   | .tupleObject object => .tupleObject object
   | .collectedTuple object => .collectedTuple object
+  | .listPairTuple object => .listPairTuple object
   | .closureTuple identity => .closureTuple identity
   | .closureCell identity => .closureCell identity
   | .closureTupleData cells => .closureTupleData cells
@@ -901,7 +903,7 @@ def observeFactory (space : Namespace) (state : Core.Closure.Executor.State) :
   | .finished heap (.ok (.exceptionInstance _)) | .finished heap (.ok (.exceptionTypeTuple _)) | .finished heap (.ok (.updateSequence _))
   | .finished heap (.ok (.functionTuple ..))
   | .finished heap (.ok (.closureTuple _)) | .finished heap (.ok (.closureCell _))
-  | .finished heap (.ok (.closureTupleData _))
+  | .finished heap (.ok (.closureTupleData _)) | .finished heap (.ok (.listPairTuple _))
   | .finished heap (.ok (.localModule _)) | .finished heap (.ok (.bytes _))
   | .finished heap (.ok (.text _)) | .finished heap (.ok (.tuple _)) | .finished heap (.ok (.tupleObject _)) | .finished heap (.ok (.collectedTuple _))
   | .finished heap (.ok (.flatListData ..)) | .finished heap (.ok (.nestedListData ..))
@@ -1844,7 +1846,7 @@ def constructList (space : Namespace) (heap : ListHeap) (argument : ListConstruc
       (.ok object, updated)
     | .int _ | .bool _ | .float64 _ | .text _ | .none | .listObject _ | .returnedTuple _
     | .closureTuple _ | .closureCell _ | .closureTupleData _
-    | .tupleObject _ | .exceptionInstance _ | .dictionary _ | .dictionaryData _ | .namespaceDictionaryData _ | .linkedInstanceData .. | .stockObject _ | .collectedTuple _ =>
+    | .tupleObject _ | .exceptionInstance _ | .dictionary _ | .dictionaryData _ | .namespaceDictionaryData _ | .linkedInstanceData .. | .stockObject _ | .collectedTuple _ | .listPairTuple _ =>
       (.error (.raised (.runtime .notCallable)), reached)
     | _ => (.error .unsupported, reached)
 
@@ -1886,7 +1888,7 @@ def tupleBinding (space : Namespace) : Option Core.Module.TupleDispatch.TypeBind
     | .none => .noneValue
     | .localModule _ | .int _ | .bool _ | .float64 _ | .text _ | .bytes _ | .returnedTuple _ | .functionTuple .. | .listObject _ | .flatList _ | .nestedListData ..
     | .closureTuple _ | .closureCell _ | .closureTupleData _
-    | .tupleObject _ | .collectedTuple _ | .exceptionInstance _ | .dictionary _ | .dictionaryData _ | .namespaceDictionaryData _ | .linkedInstanceData .. | .stockObject _ | .linkedInstance _
+    | .tupleObject _ | .collectedTuple _ | .listPairTuple _ | .exceptionInstance _ | .dictionary _ | .dictionaryData _ | .namespaceDictionaryData _ | .linkedInstanceData .. | .stockObject _ | .linkedInstance _
     | .tupleIterator _ | .listIterator _ | .tupleIteratorData _ | .listIteratorData _ | .exceptionTypeTuple _ | .updateSequence _ | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ => .nonCallable
     | .exceptionClass _ | .helper _ | .builtin _ | .function _ | .boundMethod _ | .boundIteratorNext _ | .boundDictionary .. | .stockObjectClass | .stockTypeClass | .linkedClass _ => .outsideProfile
 
@@ -2033,7 +2035,7 @@ def exceptionalStep {scope : Scope} (heap : Heap) (space : Namespace) : Exceptio
 
 def handlerClass : Value → ExceptionalTry.HandlerClass
   | .exceptionClass kind => .stock kind
-  | .returnedTuple _ | .functionTuple .. | .tupleObject _ | .collectedTuple _
+  | .returnedTuple _ | .functionTuple .. | .tupleObject _ | .collectedTuple _ | .listPairTuple _
   | .closureTuple _ | .closureCell _ | .closureTupleData _ => .outsideProfile
   | _ => .invalid
 
@@ -2351,6 +2353,22 @@ def observeTextAssertion (space : Namespace) (heap : Heap) :
       (⟨.error (.ofCall (callbackError space error)), [], none⟩, reached.1)
     | .error _ reached => (⟨.error .unsupported, [], none⟩, reached.1)
 
+/-- The newly checked message site uses the actual frame lookup and the same
+assertion step as the ordinary invocation. There is no call or receipt. -/
+def observeListTupleAssertion (space : Namespace) (context : CallContext)
+    (test left right : TextAssertion.Input) : Effect × Heap :=
+  match collectorSession? space context with
+  | none => (⟨.error .unsupported, [], none⟩, context.heap)
+  | some session =>
+    let frame : Core.Closure.Frame ⟨0, 0, 0⟩ := ⟨Fin.elim0, Fin.elim0, Fin.elim0⟩
+    let ops := Core.Closure.Executor.tryOperations session.globals
+    let action := Core.Closure.Try.Action.assert (TextAssertion.checkedTruth test) (some (.listPairTuple left right))
+    match Core.Closure.Try.step ops none (session.heap, frame) action with
+    | .ok () reached => (⟨.ok none, [], none⟩, reached.1)
+    | .error (.defined error) reached =>
+      (⟨.error (.ofCall (collectorError space context reached.1 error)), [], none⟩, reached.1)
+    | .error _ reached => (⟨.error .unsupported, [], none⟩, reached.1)
+
 def settleTryCall (before : TryReached) (space : Namespace) (recordEscape : Bool)
     (item : Effect) (heap : Heap) (recordTuple := false) : ExceptionalTry.Outcome TryReached ModuleFailure :=
   let (item, heap) := finishGlobalWrites space (item, heap)
@@ -2663,6 +2681,8 @@ def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruct
     (⟨.ok (some (name, .dictionary object)), [], none⟩, heap)
   | .bindComputedDictionary name items => observeComputedDictionary space context name items
   | .augAssign name op right trackTuple => observeAugmentedAssignment space context name op right trackTuple
+  | .textAssertion (.assertion test (some (.listPairTuple left right))) =>
+    observeListTupleAssertion space context test left right
   | .textAssertion plan => observeTextAssertion space context.heap plan
   | .sequenceUnpack plan => finishGlobalWrites space (observeTopLevelUnpack space context plan)
   | .itemMutation operation => finishGlobalWrites space (observeItemMutation space context operation)

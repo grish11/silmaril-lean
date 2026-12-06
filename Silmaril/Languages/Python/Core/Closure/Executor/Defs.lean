@@ -105,6 +105,7 @@ inductive Operand (layout : Layout) where
   | textPartition (reverse : Bool) (receiver : Core.Text) (separator : Operand layout)
   | stockEquality (negated : Bool) (left right : Operand layout)
   | shortCircuit (isOr : Bool) (left right : Operand layout)
+  | listPairTuple (left right : Operand layout)
   | checkedTruth (negated : Bool) (operand : Operand layout)
   | dictionaryMembership (negated : Bool) (key receiver : Operand layout)
   | stockNot (operand : Operand layout)
@@ -343,7 +344,7 @@ def readMetadata (field : MetadataField) (table : CodeTable) : Value → Except 
       | some names => .ok names
       | none => .error (field.unavailable fn.code definition)
   | .closureTuple _ | .closureCell _ | .closureTupleData _
-  | .localModule _ | .int _ | .bool _ | .none | .float64 _ | .text _ | .bytes _ | .exceptionClass _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .flatListData .. | .nestedListData .. | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ | .exceptionInstance _ | .tuple _ | .functionTuple .. | .tupleObject _ | .collectedTuple _
+  | .localModule _ | .int _ | .bool _ | .none | .float64 _ | .text _ | .bytes _ | .exceptionClass _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .flatListData .. | .nestedListData .. | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ | .exceptionInstance _ | .tuple _ | .functionTuple .. | .tupleObject _ | .collectedTuple _ | .listPairTuple _
   | .tupleIterator _ | .listIterator _ | .tupleIteratorData _ | .listIteratorData _ => .error .nonFunction
   | .dictionary _ | .dictionaryData _ | .namespaceDictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _
   | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertIsHelper | .assertIsNotHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockBuiltin _ | .stockStrClass | .stockBoolClass | .stockListClass | .stockDictClass | .stockSetClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => .error .nonFunction
@@ -814,6 +815,22 @@ def allocateFlatList {H : Type} (ops : Preparation H) (heap : H)
     (contents : List Core.Module.TupleDispatch.Element) : EStateM.Result Failure H Value :=
   let value := Value.flatList ⟨(ops.project heap).next, contents⟩
   .ok value (ops.allocate heap value)
+
+/-- The reached display is a fresh tuple with two live list identities. Check
+both already evaluated operands before reserving its address. -/
+def listPairTuple? (heap : Heap) (left right : Value) : Option ListPairTuple :=
+  match left, right with
+  | .flatList lhs, .flatList rhs =>
+    if (heap.flatListContents? lhs).isSome && (heap.flatListContents? rhs).isSome then
+      some ⟨⟨heap.next⟩, ⟨lhs.address⟩, ⟨rhs.address⟩⟩
+    else none
+  | _, _ => none
+
+def finishListPairTuple {H : Type} (ops : Preparation H) (heap : H) (left right : Value) :
+    EStateM.Result Failure H Value :=
+  match listPairTuple? (ops.project heap) left right with
+  | some tuple => .ok (.listPairTuple tuple) (ops.allocate heap (.listPairTuple tuple))
+  | none => .error .unsupportedAssertionMessage heap
 
 def applyFlatList {H : Type} (ops : Preparation H) (heap : H) :
     Except Failure (List Core.Module.TupleDispatch.Element) → EStateM.Result Failure H Value
@@ -1932,6 +1949,10 @@ def Operand.evalWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (
     let value ← left.evalWith ops globals frame
     let taken ← readHeap ops (fun heap => checkedOperandTruth heap value)
     if taken = isOr then pure value else right.evalWith ops globals frame
+  | .listPairTuple left right => do
+    let lhs ← left.evalWith ops globals frame
+    let rhs ← right.evalWith ops globals frame
+    fun heap => finishListPairTuple ops heap lhs rhs
   | .dictionaryMembership negated key receiver => do
     let needle ← key.evalWith ops globals frame
     let object ← receiver.evalWith ops globals frame
@@ -2460,6 +2481,12 @@ inductive EvaluatesIn (globals : GlobalLookup) (frame : Frame layout) :
           let taken ← readHeap Preparation.ordinary (fun reached => checkedOperandTruth reached value)
           if taken = isOr then pure value else right.evalWith Preparation.ordinary globals frame :
             EStateM Failure Heap Value) heap)
+  | listPairTuple (heap : Heap) (left right : Operand layout) :
+      EvaluatesIn globals frame heap (.listPairTuple left right)
+        ((do
+          let lhs ← left.evalWith Preparation.ordinary globals frame
+          let rhs ← right.evalWith Preparation.ordinary globals frame
+          (fun h => finishListPairTuple Preparation.ordinary h lhs rhs) : EStateM Failure Heap Value) heap)
   | dictionaryMembership (heap : Heap) (negated : Bool) (key receiver : Operand layout) :
       EvaluatesIn globals frame heap (.dictionaryMembership negated key receiver)
         ((do
@@ -2714,6 +2741,8 @@ inductive Rejects (table : CodeTable) (arguments : List Value) (heap : Heap) :
       Rejects table arguments heap (.tupleObject object) (.call (.defined .notCallable))
   | collectedTuple {object} :
       Rejects table arguments heap (.collectedTuple object) (.call (.defined .notCallable))
+  | listPairTuple {object} :
+      Rejects table arguments heap (.listPairTuple object) (.call (.defined .notCallable))
   | closureTuple (identity : CellId) :
       Rejects table arguments heap (.closureTuple identity) (.call (.defined .notCallable))
   | closureCell (identity : CellId) :

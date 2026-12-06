@@ -19,6 +19,15 @@ theorem invokeStockExecWith_project (heap : HeapTable) (callerBuiltins : Option 
       Closure.Executor.invokeStockExecWith .ordinary heap.project callerBuiltins some arguments :=
   Proofs.Languages.Python.Core.Closure.Finite.Executor.invokeStockExecWith_project heap callerBuiltins arguments
 
+/-- Ordered list reads, allocation and all reached failures project for a
+list-pair tuple operand. The existing try-rule projection lifts this result. -/
+theorem listPairTuple_project {layout : Layout} (globals : GlobalLookup) (frame : Frame layout)
+    (left right : Closure.Executor.Operand layout) (heap : HeapTable) :
+    Try.mapReached HeapTable.project ((.listPairTuple left right : Closure.Executor.Operand layout).evalWith
+      preparation globals frame heap) = (.listPairTuple left right : Closure.Executor.Operand layout).prepareIn
+        globals heap.project frame :=
+  Proofs.Languages.Python.Core.Closure.Finite.Executor.listPairTuple_project globals frame left right heap
+
 /-- Both successful reads and operand/profile failures project with the exact reached heap. -/
 theorem tupleIndex_project {layout : Layout} (globals : GlobalLookup) (frame : Frame layout)
     (receiver index : Closure.Executor.Operand layout) (heap : HeapTable) :

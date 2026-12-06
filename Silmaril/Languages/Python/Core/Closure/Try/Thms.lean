@@ -86,6 +86,33 @@ theorem assert_message_raised
       .error (.defined (.raisedInstance (.message .assertionError text))) after := by
   simp [step, evaluated, truth, assertionFailure, payload]
 
+/-- A condition error is not a false condition: the message is never read. -/
+theorem assert_message_testError
+    (ops : Operations layout first operand read) (active : Option RuntimeError)
+    (before reached : first) (test : operand) (message : Option operand) (failure : Failure)
+    (evaluated : ops.eval before test = .error failure reached) :
+    step ops active before (.assert test message) = .error failure reached := by
+  simp [step, evaluated]
+
+/-- A reached message error supersedes the pending assertion, with its own state. -/
+theorem assert_message_payloadError
+    (ops : Operations layout first operand read) (active : Option RuntimeError)
+    (before reached after : first) (test message : operand) (value : Value) (failure : Failure)
+    (evaluated : ops.eval before test = .ok value reached) (truth : value.truth (ops.heap reached) = false)
+    (payload : ops.eval reached message = .error failure after) :
+    step ops active before (.assert test (some message)) = .error failure after := by
+  simp [step, evaluated, truth, assertionFailure, payload]
+
+/-- The sole argument is the reached tuple object, not the condition's operands. -/
+theorem assert_message_listTuple
+    (ops : Operations layout first operand read) (active : Option RuntimeError)
+    (before reached after : first) (test message : operand) (value : Value) (tuple : ListPairTuple)
+    (evaluated : ops.eval before test = .ok value reached) (truth : value.truth (ops.heap reached) = false)
+    (payload : ops.eval reached message = .ok (.listPairTuple tuple) after) :
+    step ops active before (.assert test (some message)) =
+      .error (.defined (.raisedInstance (.assertionListTuple tuple))) after := by
+  simp [step, evaluated, truth, assertionFailure, payload]
+
 theorem integerMessageStep_true
     (eval : first → operand → EStateM.Result Failure first Value) (heap : first → Heap)
     (message test : operand) (rest : List operand) (before reached : first) (value : Value)

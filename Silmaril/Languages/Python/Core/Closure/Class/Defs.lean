@@ -1032,7 +1032,7 @@ def valueTypeName (heap : Heap) : Value → Option String
   | .boundIteratorNext _ => some "method-wrapper"
   | .boundDictionary .. => some "builtin_function_or_method"
   | .assertRaisesHelper _ => some "function"
-  | .tuple _ | .functionTuple .. | .tupleObject _ | .collectedTuple _ | .exceptionTypeTuple _ => some "tuple"
+  | .tuple _ | .functionTuple .. | .tupleObject _ | .collectedTuple _ | .exceptionTypeTuple _ | .listPairTuple _ => some "tuple"
   | .closureTuple identity => (heap.closureCells? identity).map (fun _ => "tuple")
   | .closureCell identity => if identity.address < heap.next then some "cell" else none
   | .closureTupleData _ => none

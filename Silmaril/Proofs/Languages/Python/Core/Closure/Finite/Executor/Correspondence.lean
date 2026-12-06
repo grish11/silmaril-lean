@@ -755,6 +755,24 @@ private theorem evalWith_project {layout : Layout} (globals : GlobalLookup) (fra
       cases right.evalWith preparation globals frame reached with
       | error => rfl
       | ok rhs after => exact withHeap_project after _
+  | listPairTuple left right ihLeft ihRight =>
+    simp only [Operand.prepareIn, Operand.evalWith, bind, EStateM.bind] at ihLeft ihRight ⊢
+    rw [← ihLeft]
+    cases left.evalWith preparation globals frame heap with
+    | error => rfl
+    | ok lhs reached =>
+      simp only [Try.mapReached]
+      rw [← ihRight]
+      cases right.evalWith preparation globals frame reached with
+      | error => rfl
+      | ok rhs after =>
+        change Try.mapReached HeapTable.project (Core.Closure.Executor.finishListPairTuple preparation after lhs rhs) =
+          Core.Closure.Executor.finishListPairTuple Preparation.ordinary after.project lhs rhs
+        simp only [Core.Closure.Executor.finishListPairTuple, show preparation.project after = after.project from rfl,
+          show Preparation.ordinary.project after.project = after.project from rfl]
+        split
+        · exact congrArg (EStateM.Result.ok (ε := Failure) _) (allocate_project after _)
+        · rfl
   | flatListCall method receiver argument ihReceiver ihArgument =>
     simp only [Operand.prepareIn, Operand.evalWith, bind, EStateM.bind] at ihReceiver ihArgument ⊢
     rw [← ihReceiver]
@@ -851,6 +869,13 @@ private theorem evalWith_project {layout : Layout} (globals : GlobalLookup) (fra
     simpa only [Operand.prepareIn, Operand.evalWith, finiteHeap, ordinaryHeap] using
       applyDictionaryDisplay_project heap (Core.Closure.Executor.evalComputedDictionaryIn globals heap.project frame items)
   | _ => first | rfl | exact withHeap_project heap _
+
+theorem listPairTuple_project {layout : Layout} (globals : GlobalLookup) (frame : Frame layout)
+    (left right : Operand layout) (heap : HeapTable) :
+    Try.mapReached HeapTable.project ((.listPairTuple left right : Operand layout).evalWith
+      preparation globals frame heap) = (.listPairTuple left right : Operand layout).prepareIn
+        globals heap.project frame :=
+  evalWith_project globals frame (.listPairTuple left right) heap
 
 theorem tupleIndex_project {layout : Layout} (globals : GlobalLookup) (frame : Frame layout)
     (receiver index : Operand layout) (heap : HeapTable) :
