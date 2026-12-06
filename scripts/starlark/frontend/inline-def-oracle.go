@@ -55,7 +55,7 @@ func main() {
 			switch filepath.Base(path) {
 			case "default_fault.star":
 				requireInline(err != nil && globals["f"] == nil, "%s: failed definition became visible", path)
-			case "arm_fault.star", "guard_fault.star", "loop_fault.star", "loop_iter_fault.star":
+			case "arm_fault.star", "guard_fault.star", "loop_fault.star", "loop_iter_fault.star", "call_body_fault.star":
 				requireInline(err != nil && globals["f"] != nil, "%s: reached fault lost the earlier definition", path)
 			}
 		}

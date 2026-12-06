@@ -74,6 +74,29 @@ inductive ComprehensionClause (Operand : Type) (Target : Type := TargetPattern �
   | forIn (target : Target) (iterable : Operand)
   | filter (test : Operand)
 
+structure LocatedParameterOf (Operand : Type) where
+  span : Span
+  name : String
+  defaultValue : Option Operand
+  nameSpan : Span := span
+
+structure LocatedPositionalCollector where
+  span : Span
+  nameSpan : Span
+  name : String
+
+/-- The single-star boundary and the keyword-only formals after it. -/
+structure LocatedKeywordOnlyOf (Operand : Type) where
+  separator : Span
+  parameters : List (LocatedParameterOf Operand)
+  collector : Option LocatedPositionalCollector := none
+
+structure LocatedKeywordCollector where
+  span : Span
+  separator : Span
+  nameSpan : Span
+  name : String
+
 /-- Located expression trees for module calls and their supported compositions. -/
 inductive CallOperand where
   | scalar (value : LocatedArgument)
@@ -93,6 +116,9 @@ inductive CallOperand where
   | dict (span : Span) (entries : List (CallOperand × CallOperand))
   | comprehension (span : Span) (head : ComprehensionHead CallOperand)
       (target : TargetPattern ⊕ CallOperand) (iterable : CallOperand) (clauses : List (ComprehensionClause CallOperand))
+  | lambda (span : Span) (parameters : List (LocatedParameterOf CallOperand))
+      (keywordOnly : Option (LocatedKeywordOnlyOf CallOperand)) (kwargs : Option LocatedKeywordCollector)
+      (body : CallOperand)
 
 abbrev LocatedCallArguments := CallArguments CallOperand
 
@@ -101,30 +127,18 @@ def CallOperand.span : CallOperand → Span
   | .display span _ | .call span .. | .logical span .. | .group span _ | .conditional span ..
   | .list span _ | .tuple span _ | .string span _ | .index span .. | .slice span .. => span
   | .compare span .. | .negate span _ | .scalarOp span .. | .dict span _ => span
-  | .comprehension span .. => span
+  | .comprehension span .. | .lambda span .. => span
 
-structure LocatedParameter where
-  span : Span
-  name : String
-  defaultValue : Option CallOperand
-  nameSpan : Span := span
+abbrev LocatedParameter := LocatedParameterOf CallOperand
+abbrev LocatedKeywordOnly := LocatedKeywordOnlyOf CallOperand
 
-structure LocatedPositionalCollector where
-  span : Span
-  nameSpan : Span
-  name : String
-
-/-- The single-star boundary and the keyword-only formals after it. -/
-structure LocatedKeywordOnly where
-  separator : Span
-  parameters : List LocatedParameter
-  collector : Option LocatedPositionalCollector := none
-
-structure LocatedKeywordCollector where
-  span : Span
-  separator : Span
-  nameSpan : Span
-  name : String
+abbrev LocatedParameter.span (p : LocatedParameter) := LocatedParameterOf.span p
+abbrev LocatedParameter.name (p : LocatedParameter) := LocatedParameterOf.name p
+abbrev LocatedParameter.defaultValue (p : LocatedParameter) := LocatedParameterOf.defaultValue p
+abbrev LocatedParameter.nameSpan (p : LocatedParameter) := LocatedParameterOf.nameSpan p
+abbrev LocatedKeywordOnly.separator (p : LocatedKeywordOnly) := LocatedKeywordOnlyOf.separator p
+abbrev LocatedKeywordOnly.parameters (p : LocatedKeywordOnly) := LocatedKeywordOnlyOf.parameters p
+abbrev LocatedKeywordOnly.collector (p : LocatedKeywordOnly) := LocatedKeywordOnlyOf.collector p
 
 structure LocatedFunction (Stmt : Type := SourceStmt) where
   name : String
@@ -279,7 +293,7 @@ private structure ExprGrammar (Expr : Type) where
   compare : Span → Lists.ComparisonOp → Expr → Expr → Option Expr
   negate : Span → Expr → Expr
   tuple : Option (Span → List Expr → Expr) := none
-  atom : Stream → Except Diagnostic (Option (Expr × Stream)) := fun _ => pure none
+  atom : Nat → Stream → Except Diagnostic (Option (Expr × Stream)) := fun _ _ => pure none
   suffix : Stream → Expr → Stream → Except Diagnostic (Expr × Stream) :=
     fun _ value rest => pure (value, rest)
 
@@ -317,7 +331,7 @@ private def parseExprWith {Expr : Type} (grammar : ExprGrammar Expr) :
     let next := s.pop
     let scalar (value : SourceExpr) (rest : Stream) :=
       (grammar.scalar ⟨⟨s.peek.span.start, rest.lastEnd⟩, value⟩, rest)
-    let special ← grammar.atom s
+    let special ← grammar.atom minimum s
     let atom := special.orElse fun () => (scalarAtom s.peek.kind).map (fun value => scalar value next)
     let (left, rest) ← match atom with
       | some parsed => pure parsed
@@ -516,13 +530,13 @@ private def finishParameters (positional : List LocatedParameter) (keywordOnly :
   return (positional.reverse,
     keywordOnly.map (fun group => { group with parameters := group.parameters.reverse }), kwargs, rest)
 
-private def parseParameters (exprFuel : Nat) (parseDefault : Option DefaultParser) :
+private def parseParameters (exprFuel : Nat) (parseDefault : Option DefaultParser) (closing : String) :
     Nat → Stream → List LocatedParameter → Option LocatedKeywordOnly →
       Except Diagnostic (List LocatedParameter × Option LocatedKeywordOnly × Option LocatedKeywordCollector × Stream)
   | 0, s, _, _ => failAt .exhausted s
   | fuel + 1, s, positional, keywordOnly => do
+    if s.peek.kind = .symbol closing then return ← finishParameters positional keywordOnly none s.pop
     match s.peek.kind with
-    | .symbol ")" => finishParameters positional keywordOnly none s.pop
     | .symbol "*" =>
       unless parseDefault.isSome do return ← failAt (.unsupported .parameters) s
       if keywordOnly.isSome then return ← expect "a single '*' parameter boundary" s
@@ -535,10 +549,11 @@ private def parseParameters (exprFuel : Nat) (parseDefault : Option DefaultParse
           pure (some ⟨⟨s.peek.span.start, rest.lastEnd⟩, next.peek.span, name⟩, rest)
         | _ => pure (none, next)
       let group : LocatedKeywordOnly := ⟨s.peek.span, [], collector⟩
-      match rest.peek.kind with
-      | .symbol "," => parseParameters exprFuel parseDefault fuel rest.pop positional (some group)
-      | .symbol ")" => parseParameters exprFuel parseDefault fuel rest positional (some group)
-      | _ => expect (if collector.isSome then "',' or ')'" else "',' after '*'") rest
+      if rest.peek.kind = .symbol "," then
+        parseParameters exprFuel parseDefault closing fuel rest.pop positional (some group)
+      else if rest.peek.kind = .symbol closing then
+        parseParameters exprFuel parseDefault closing fuel rest positional (some group)
+      else expect (if collector.isSome then s!"',' or '{closing}'" else "',' after '*'") rest
     | .symbol "**" =>
       unless parseDefault.isSome do return ← failAt (.unsupported .parameters) s
       let next := s.pop
@@ -546,11 +561,9 @@ private def parseParameters (exprFuel : Nat) (parseDefault : Option DefaultParse
       if hasParameter positional keywordOnly name then
         return ← failAt (.duplicateParameter name) next
       let kwargs := ⟨⟨s.peek.span.start, rest.lastEnd⟩, s.peek.span, next.peek.span, name⟩
-      let close ← match rest.peek.kind with
-        | .symbol "," => pure rest.pop
-        | .symbol ")" => pure rest
-        | _ => expect "',' or ')'" rest
-      unless close.peek.kind = .symbol ")" do return ← expect "')' after keyword collector" close
+      let close ← if rest.peek.kind = .symbol "," then pure rest.pop
+        else if rest.peek.kind = .symbol closing then pure rest else expect s!"',' or '{closing}'" rest
+      unless close.peek.kind = .symbol closing do return ← expect s!"'{closing}' after keyword collector" close
       finishParameters positional keywordOnly (some kwargs) close.pop
     | _ =>
       let (name, rest) ← parseName s
@@ -562,14 +575,12 @@ private def parseParameters (exprFuel : Nat) (parseDefault : Option DefaultParse
           pure (some expr, rest)
         else pure (none, rest)
       let parameter := ⟨⟨s.peek.span.start, rest.lastEnd⟩, name, value, s.peek.span⟩
-      let next ← match rest.peek.kind with
-        | .symbol "," => pure rest.pop
-        | .symbol ")" => pure rest
-        | _ => expect "',' or ')'" rest
+      let next ← if rest.peek.kind = .symbol "," then pure rest.pop
+        else if rest.peek.kind = .symbol closing then pure rest else expect s!"',' or '{closing}'" rest
       match keywordOnly with
-      | none => parseParameters exprFuel parseDefault fuel next (parameter :: positional) none
+      | none => parseParameters exprFuel parseDefault closing fuel next (parameter :: positional) none
       | some group =>
-        parseParameters exprFuel parseDefault fuel next positional
+        parseParameters exprFuel parseDefault closing fuel next positional
           (some { group with parameters := parameter :: group.parameters })
 
 private structure SuiteGrammar (Stmt Test : Type) where
@@ -694,7 +705,7 @@ private def parseFunctionAt {Stmt Test : Type} (grammar : SuiteGrammar Stmt Test
     unless s.peek.kind = .keyword "def" do return ← expect "'def'" s
     let (name, rest) ← parseName s.pop
     let (parameters, keywordOnly, kwargs, rest) ←
-      parseParameters exprFuel grammar.defaultValue exprFuel (← consumeSymbol "(" rest) [] none
+      parseParameters exprFuel grammar.defaultValue ")" exprFuel (← consumeSymbol "(" rest) [] none
     let (body, rest) ← parseSuite grammar exprFuel false fuel (← consumeSymbol ":" rest)
     return (⟨name, parameters, ⟨s.peek.span.start, rest.lastEnd⟩, body, keywordOnly, kwargs⟩, rest)
 
@@ -725,7 +736,7 @@ private def parseFunctionTokens (tokens : List Token) : Except Diagnostic Parsed
   let fuel := parserFuel tokens
   let (fn, rest) ← parseFunctionAt scalarSuite fuel (fuel + 1) ⟨tokens, {}⟩
   unless rest.peek.kind = .eof do return ← failAt (.unsupported .functionFile) rest
-  return ⟨fn.name, fn.parameters.map LocatedParameter.name, fn.span, fn.body⟩
+  return ⟨fn.name, fn.parameters.map LocatedParameterOf.name, fn.span, fn.body⟩
 
 /-- Parse a file containing one scalar function with an indented body. -/
 def parseFunction (source : String) : Except Diagnostic ParsedFunction := do
@@ -765,7 +776,7 @@ private def moduleExpressionGrammar : ExprGrammar CallOperand where
   tuple := some .tuple
 
 private def callableSuffixHead : CallOperand → Bool
-  | .index .. | .slice .. | .scalarOp _ (.select _) _ => true
+  | .index .. | .slice .. | .scalarOp _ (.select _) _ | .lambda .. => true
   | .group _ body => callableSuffixHead body
   | _ => false
 
@@ -894,8 +905,14 @@ private def parseModuleOperand (exprFuel : Nat) :
   | fuel + 1, minimum, s =>
     parseExprWith
       { moduleExpressionGrammar with
-        atom := fun head => do
+        atom := fun minimum head => do
           match head.peek.kind with
+          | .keyword "lambda" =>
+            if minimum != 0 then return none
+            let (parameters, keywordOnly, kwargs, start) ← parseParameters exprFuel
+              (some fun _ => parseModuleOperand exprFuel fuel 0) ":" exprFuel head.pop [] none
+            let (body, rest) ← parseModuleOperand exprFuel fuel 0 start
+            return some (.lambda ⟨head.peek.span.start, rest.lastEnd⟩ parameters keywordOnly kwargs body, rest)
           | .plainString value => return some (.string head.peek.span value, head.pop)
           | .symbol "{" =>
             let entry (next : Stream) := do
@@ -1015,7 +1032,7 @@ private def parseModuleDefault : DefaultParser := fun fuel s => do
 private def startsModuleExpr : TokenKind → Bool
   | .name _ | .integer _ | .float _ | .plainString _ => true
   | .symbol token => ["(", "[", "{", "+", "-", "~"].contains token
-  | .keyword token => token == "not"
+  | .keyword token => token == "not" || token == "lambda"
   | _ => false
 
 private def parseNonScalarModuleExpr (exprFuel : Nat) (s : Stream) :

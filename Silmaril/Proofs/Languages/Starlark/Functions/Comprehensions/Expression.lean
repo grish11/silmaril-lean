@@ -251,6 +251,7 @@ theorem expression_exact (program : Program) (available : List DeclarationId)
     unfold compileNegate
     apply scope_exact target
     exact seq_agrees (expression_exact program available _ operand expressionSlot start) (fun _ _ => rfl)
+  | closure _ => exact scope_exact target (fun _ _ => rfl)
 termination_by sizeOf expr
 decreasing_by all_goals first | assumption | (simp_wf <;> omega)
 

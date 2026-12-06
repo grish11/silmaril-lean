@@ -155,7 +155,7 @@ theorem definition_sound (program : Program) (available : List DeclarationId) (t
         rw [defaults]
         simp [List.map_fst_zip, length]
       have actual := Exec.define (target := target) (operands evaluated)
-      simpa [Outcome.resume, define, found, installs_lookup _ capturesInstalled, keys, install] using actual
+      simpa [Outcome.resume, define, createClosure, found, installs_lookup _ capturesInstalled, keys, install] using actual
   exact ⟨ran, (exec_iff_denoteBody _ _ _ _ _).mp ran⟩
 
 theorem prepare_saved (program : Program) (available : List DeclarationId) (declaration : Declaration)

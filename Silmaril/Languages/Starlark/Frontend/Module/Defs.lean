@@ -192,6 +192,7 @@ def lowerOperand : CallOperand → Except Diagnostic LoweredOperand
     return ⟨.dict (lowered.map fun (key, value) => (key.expression, value.expression)),
       lowered.flatMap fun (key, value) => key.applications ++ value.applications⟩
   | .comprehension span .. => throw ⟨.unsupported .comprehensionPosition, span⟩
+  | .lambda span .. => throw ⟨.unsupported .lambda, span⟩
 termination_by operand => sizeOf operand
 decreasing_by all_goals (simp_all <;> omega)
 
@@ -387,21 +388,56 @@ private def placedTail {Yield : Type} (yielded : Yield) :
     let (rest, applications) ← placedTail yielded clauses
     return (.filter (placedExpr test) rest, test.2 ++ applications)
 
+private def lowerLambdaParameter (parameter : LocatedParameter) :
+    Except Diagnostic ((String × Option Functions.Lowering.Resolve.SourceExpr) × List ApplicationSpans) := do
+  let value ← parameter.defaultValue.mapM lowerOperand
+  return ((parameter.name, value.map LoweredOperand.expression), value.toList.flatMap LoweredOperand.applications)
+
+/-- Normalize defaults as ordinary operands in positional then keyword order. -/
+def lowerLambdaHeader (positional : List LocatedParameter) (keywordOnly : Option LocatedKeywordOnly)
+    (kwargs : Option LocatedKeywordCollector) : Except Diagnostic (Modules.Resolve.LambdaSignature × List ApplicationSpans) := do
+  let positional ← positional.mapM lowerLambdaParameter
+  let keywords ← (keywordOnly.toList.flatMap LocatedKeywordOnlyOf.parameters).mapM lowerLambdaParameter
+  let header : Modules.Resolve.LambdaSignature :=
+    ⟨positional.map Prod.fst, keywords.map Prod.fst,
+      (keywordOnly.bind LocatedKeywordOnlyOf.collector).map LocatedPositionalCollector.name,
+      kwargs.map LocatedKeywordCollector.name⟩
+  return (header, (positional ++ keywords).flatMap Prod.snd)
+
+/-- Lower header operands and body without evaluating them. This first profile
+uses ordinary (non-staged) operands within the anonymous declaration. -/
+def lowerLambda (positional : List LocatedParameter) (keywordOnly : Option LocatedKeywordOnly)
+    (kwargs : Option LocatedKeywordCollector) (body : CallOperand) : Except Diagnostic LoweredPlacement := do
+  let (header, calls) ← lowerLambdaHeader positional keywordOnly kwargs
+  let body ← lowerOperand body
+  return (.inr (.lambda header body.expression), calls ++ body.applications)
+
+inductive NormalizesLambda (positional : List LocatedParameter) (keywordOnly : Option LocatedKeywordOnly)
+    (kwargs : Option LocatedKeywordCollector) (body : CallOperand) : Except Diagnostic LoweredPlacement → Prop where
+  | headerError {error} : lowerLambdaHeader positional keywordOnly kwargs = .error error →
+      NormalizesLambda positional keywordOnly kwargs body (.error error)
+  | bodyError {header calls error} : lowerLambdaHeader positional keywordOnly kwargs = .ok (header, calls) →
+      lowerOperand body = .error error → NormalizesLambda positional keywordOnly kwargs body (.error error)
+  | emit {header calls value} : lowerLambdaHeader positional keywordOnly kwargs = .ok (header, calls) →
+      lowerOperand body = .ok value → NormalizesLambda positional keywordOnly kwargs body
+        (.ok (.inr (.lambda header value.expression), calls ++ value.applications))
+
 /-- Lower an operand using the ordinary path where possible. A nested comprehension
-selects the checked placement grammar for its ancestors and preserves ordinary sibling subtrees. -/
+or lambda selects the checked placement grammar for its ancestors and preserves ordinary sibling subtrees. -/
 def lowerPlacement : CallOperand → Except Diagnostic LoweredPlacement
   | .group _ body => lowerPlacement body
+  | .lambda _ parameters keywordOnly kwargs body => lowerLambda parameters keywordOnly kwargs body
   | operand => do
     let error ← match lowerOperand operand with
       | .ok value => return (.inl value.expression, value.applications)
       | .error error => pure error
-    unless error.kind == .unsupported .comprehensionPosition do throw error
+    unless error.kind == .unsupported .comprehensionPosition || error.kind == .unsupported .lambda do throw error
     match operand with
     | .comprehension _ head target iterable clauses => do
       let error ← match lowerComprehension head target iterable clauses with
         | .ok (expr, applications) => return (.inr expr, applications)
         | .error error => pure error
-      unless error.kind == .unsupported .comprehensionPosition do throw error
+      unless error.kind == .unsupported .comprehensionPosition || error.kind == .unsupported .lambda do throw error
       let head : ComprehensionHead LoweredPlacement ← match head with
         | .list element => pure (.list (← lowerPlacement element))
         | .dict key value => pure (.dict (← lowerPlacement key) (← lowerPlacement value))
@@ -497,6 +533,11 @@ def lowerPlacement : CallOperand → Except Diagnostic LoweredPlacement
     | _ => throw error
 termination_by operand => sizeOf operand
 decreasing_by all_goals (simp_all <;> omega)
+
+theorem lowerPlacement_lambda (span : Span) (positional : List LocatedParameter)
+    (keywordOnly : Option LocatedKeywordOnly) (kwargs : Option LocatedKeywordCollector) (body : CallOperand) :
+    lowerPlacement (.lambda span positional keywordOnly kwargs body) = lowerLambda positional keywordOnly kwargs body :=
+  lowerPlacement.eq_2 span positional keywordOnly kwargs body
 
 /-- Parentheses are transparent to comprehension placement. -/
 theorem lowerPlacement_group (span : Span) (operand : CallOperand) :
