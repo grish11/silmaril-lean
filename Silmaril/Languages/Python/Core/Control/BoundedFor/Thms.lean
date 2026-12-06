@@ -79,6 +79,14 @@ theorem advance_reraise_in_handler {target atom test state error : Type}
   by_cases eligible : ops.deliverable caught <;> simp [advance, activeException?, settle, Completion.refusal?, eligible] <;>
     cases outer <;> simp [settle, Completion.refusal?, eligible]
 
+theorem cutoff_after_handler_step {target atom test state error : Type}
+    (ops : Operations target atom test state error) (s reached : state) (action : atom)
+    (handler next : Suite target atom test) (caught : error)
+    (stack : List (Frame target atom test error)) (executed : ops.perform s action = .ok reached) :
+    runPrefix ops 1 s ⟨.step action handler, .handling caught next :: stack⟩ =
+      stepTo reached handler (.handling caught next :: stack) := by
+  simp [runPrefix, advance, executed, stepTo]
+
 theorem cutoff_in_cleanup {target atom test state error : Type} (ops : Operations target atom test state error)
     (reached : state) (cleanup next : Suite target atom test) (pending : Completion error)
     (stack : List (Frame target atom test error)) :

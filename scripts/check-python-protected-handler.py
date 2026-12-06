@@ -62,12 +62,13 @@ def stock(tag, profile, source):
     if profile == 'preamble':
         space.update(classes)
     checkpoint = []
+    checkpoint_line = source.splitlines().index('    y=9') + 1 if profile == 'cutoff' else None
 
     def bindings():
         return {n: space.get(n) for n in PEER['NAMES']}
 
     def trace(frame, event, arg):
-        if frame.f_code.co_filename == tag and event == 'line' and frame.f_lineno == 8:
+        if frame.f_code.co_filename == tag and event == 'line' and frame.f_lineno == checkpoint_line:
             checkpoint.append(bindings())
         return trace
 
@@ -99,15 +100,16 @@ def gather(upstream):
                 continue
             cases[tag] = prefix.decode()
     snippets = []
-    for i, (tag, source) in enumerate(cases.items()):
+    for tag, source in cases.items():
         _, marker, code = PEER['PEER']['PEER']['EMIT'](ast.parse(source), source).partition('public def pythonSource')
         assert marker, tag
         profiles = ('cutoff',) if tag.startswith('cutoff_') else ('empty', 'builtin', 'preamble')
         for profile in profiles:
             key = f'{tag}:{profile}'
             observed[key] = stock(tag, profile, source)
-            snippets.append(f'section\nopen Source\nprivate def p{i}' + code.replace(' : Module ', ' : Source.Module ', 1)
-                            + f'\n#eval observe "{key}" "{profile}" p{i}\nend\n')
+            index = len(snippets)
+            snippets.append(f'section\nopen Source\nprivate def p{index}' + code.replace(' : Module ', ' : Source.Module ', 1)
+                            + f'\n#eval observe "{key}" "{profile}" p{index}\nend\n')
     replay = PEER['PEER']['REPLAY']
     for i in range(0, len(snippets), 16):
         lean.update(replay['run_batch'](ROOT, replay['PREAMBLE'] + observer(), snippets[i:i+16]))
