@@ -38,6 +38,18 @@ theorem observeDirectCall_indexError (space : Namespace) (heap : Heap) (message 
     observeDirectCall space (.finished heap (.error error)) =
       (.ok ⟨.error (.raised (.runtime error)), none⟩, heap) := rfl
 
+theorem callbackSession_stockLen (space : Namespace) (heap : Heap) (name : String)
+    (binding : space.lookupGlobal name = some (.builtin .len)) :
+    (callbackSession space heap).globals name = some (.stockBuiltin .len) := by
+  simp [callbackSession, binding, ordinaryValue?]
+
+/-- With the same reached tuple descriptor, Seeded's existing native call
+and the linked operand use the same stock payload and witness check. -/
+theorem invokeDescriptor_tupleLen (heap : Heap) (tuple : Core.Module.TupleDispatch.Object) :
+    invokeDescriptor heap (.builtin .len) [.tupleObject tuple] =
+      (⟨observeNativeValue (Core.Closure.Executor.invokeTupleLen heap (.stockBuiltin .len) [.tupleObject tuple]),
+        none⟩, heap) := rfl
+
 theorem legacyNumericIsinstanceSeed_float (placement : SeedPlacement) :
     (legacyNumericIsinstanceSeed placement).lookupGlobal "float" = some (.builtin .float) := by
   cases placement <;> rfl

@@ -116,6 +116,7 @@ inductive Operand (layout : Layout) where
   | computedDictionary (items : List (NameRead layout))
   | stockObjectNe (left right : NameRead layout)
   | preparedCall (callee : NameRead layout) (arguments : List (PreparedArgument layout))
+  | tupleLen (callee actual : NameRead layout)
   | classTest (callee : NameRead layout) (subject : PreparedArgument layout)
       (classInfo : List (PreparedArgument layout))
   | intTrueDiv (numerator divisor : Int)
@@ -1469,6 +1470,18 @@ def evalPreparedCall {H : Type} (ops : Preparation H) (globals : GlobalLookup) (
     (callee : NameRead layout) (arguments : List (PreparedArgument layout)) : EStateM Failure H Value :=
   evalPreparedWith ops globals frame callee arguments (invokePrepared ops)
 
+/-- The linked tuple-length site checks the saved callable, not its spelling.
+The stock implementation validates any heap witness and reads the length. -/
+def invokeTupleLen (heap : Heap) : Value → List Value → Except Failure Value
+  | .stockBuiltin .len, [value@(.tuple _)] | .stockBuiltin .len, [value@(.tupleObject _)] =>
+    invokeStockLen heap some [value]
+  | _, _ => .error .unsupportedPreparedCall
+
+def evalTupleLen {H : Type} (ops : Preparation H) (globals : GlobalLookup) (frame : Frame layout)
+    (callee actual : NameRead layout) : EStateM Failure H Value :=
+  evalPreparedWith ops globals frame callee [.name actual] fun heap saved values =>
+    withHeap heap (invokeTupleLen (ops.project heap) saved values)
+
 /-- Only the two exact builtin identities consume the projected classinfo
 leaves. A different callable would require the original tuple values. -/
 def invokeClassTest (heap : Heap) (saved : Value) : List Value → Except Failure Value
@@ -1859,6 +1872,7 @@ def commitFlatListCall {H : Type} (ops : Preparation H) (heap : H) (method : Fla
 def Operand.evalWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (frame : Frame layout) :
     Operand layout → EStateM Failure H Value
   | .preparedCall callee arguments => evalPreparedCall ops globals frame callee arguments
+  | .tupleLen callee actual => evalTupleLen ops globals frame callee actual
   | .classTest callee subject expected => evalClassTest ops globals frame callee subject expected
   | .binaryInt op left right => do
     let lhs ← left.evalWith ops globals frame
@@ -2470,6 +2484,9 @@ inductive EvaluatesIn (globals : GlobalLookup) (frame : Frame layout) :
       EvaluatesIn globals frame heap (.stockObjectNe left right)
         (withHeap heap ((left.evalIn globals heap frame).bind fun a =>
           (right.evalIn globals heap frame).bind (Value.stockObjectNe heap a)))
+  | tupleLen (heap : Heap) (callee actual : NameRead layout) :
+      EvaluatesIn globals frame heap (.tupleLen callee actual)
+        (evalTupleLen Preparation.ordinary globals frame callee actual heap)
   | classTest (heap : Heap) (callee : NameRead layout) (subject : PreparedArgument layout)
       (expected : List (PreparedArgument layout)) :
       EvaluatesIn globals frame heap (.classTest callee subject expected)

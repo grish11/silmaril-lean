@@ -75,6 +75,10 @@ inductive OperandTranslation {layout : Layout} : Body.Expr layout → Operand la
   | eqTupleIndexInt (receiver index : Core.Closure.TupleItem layout) (right : Int) :
       OperandTranslation (.eqTupleIndexInt receiver index right) (.stockEquality false
         (.tupleIndex (tupleIndexOperand receiver) (tupleIndexOperand index)) (.literal (.int right)))
+  | eqTupleLen {source argument callee actual right}
+      (function : NameReadTranslation source callee) (value : NameReadTranslation argument actual) :
+      OperandTranslation (.eqTupleLen source argument right)
+        (.stockEquality false (.tupleLen callee actual) (.literal (.int right)))
   | dictLacks {source receiver key} (read : NameReadTranslation source receiver) :
       OperandTranslation (.dictLacks key source) (.dictionaryMembership true (.literal (.text key)) receiver.operand)
   | eqTextSlot (slot : Core.Closure.Slot layout) (right : Core.Text) :
@@ -138,6 +142,11 @@ def operand? {layout : Layout} : (source : Body.Expr layout) →
   | .eqTupleIndexInt receiver index right =>
     some ⟨.stockEquality false (.tupleIndex (tupleIndexOperand receiver) (tupleIndexOperand index))
       (.literal (.int right)), .eqTupleIndexInt receiver index right⟩
+  | .eqTupleLen source argument right => do
+    let callee ← nameRead? source
+    let actual ← nameRead? argument
+    return ⟨.stockEquality false (.tupleLen callee.val actual.val) (.literal (.int right)),
+      .eqTupleLen callee.property actual.property⟩
   | .dictLacks key source => (nameRead? source).map fun read =>
       ⟨.dictionaryMembership true (.literal (.text key)) read.val.operand, .dictLacks read.property⟩
   | .eqText (.read slot) right => some ⟨.eqText (.slot slot) right, .eqTextSlot slot right⟩

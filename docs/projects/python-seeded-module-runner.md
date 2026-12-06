@@ -399,12 +399,33 @@ The same reached-state projection covers Ordinary and Finite operands.
 An already authorized Seeded direct call can reach the same operation,
 including after the Ordinary binder packs actual scalar `*args` in a
 nested ordinary call. Direct Seeded module calls to a collector do not
-gain authorization. The unchanged `testfunctions2.py` now lowers both
-indexed comparisons and the message addition; it still refuses the third
-comparison (`len(x) == 2`) at compile time. The outer `is None` call-result
-assertion is also outside this rule. See
-`scripts/check-python-linked-tuple-index.py` for differential, projection,
-and refusal controls.
+gain authorization. See `scripts/check-python-linked-tuple-index.py`
+for differential, projection, and refusal controls.
+
+### Stock tuple length in linked body comparisons
+
+An equality to an integer literal can have a named call with one
+positional name on its left. The existing prepared-call evaluator reads
+the callee and then the actual according to the current frame, global
+write overlay and supplied namespace. Only a saved stock `len` descriptor
+and a flat materialized tuple reach the stock length rule. An alias of
+stock `len` works; its spelling does not grant dispatch. Present non-stock
+bindings or unsupported actuals fault after both reads, while missing or
+unbound names report the reached lookup error. No arbitrary callable or
+`__len__` is invoked.
+
+The previously authorized Seeded direct-call path uses the same body
+and retains the reached state. This includes actual scalar `*args` after
+an Ordinary nested binder packs them; it does not authorize direct Seeded
+collector entry. This correspondence covers values that project through
+the existing callback namespace. A present Seed-only shadow that has no
+Ordinary representation is still a projection refusal, not an absent
+binding or permission to use the shadowed builtin. The unchanged
+`testfunctions2.py` definition prefixes now publish `b` without calling it
+or allocating a tuple. Its whole pin
+still refuses the outer call-result `is None` assertion. See
+`scripts/check-python-linked-tuple-len.py` for stock-only, lookup priority,
+projection and lazy-assertion controls.
 
 ### Flat tuple module values
 

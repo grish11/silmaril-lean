@@ -51,6 +51,7 @@ inductive Expr (layout : Core.Closure.Layout) where
   | eqItemInt (receiver : Expr layout) (key : Core.Text) (right : Int)
   | tupleIndex (receiver index : TupleItem layout)
   | eqTupleIndexInt (receiver index : TupleItem layout) (right : Int)
+  | eqTupleLen (callee actual : Expr layout) (right : Int)
   | dictLacks (key : Core.Text) (receiver : Expr layout)
   | add (left right : Expr layout)
   | mul (left right : Expr layout)
@@ -159,6 +160,16 @@ mutual
     | eqTupleIndexInt {source receiver index right}
         (checked : TupleIndexTranslation scope source receiver index) :
         ExprTranslation scope (.comparison source [(.eq, .integer right)]) (.eqTupleIndexInt receiver index right)
+    | eqTupleLen {name argument callee actual right}
+        (function : ExprTranslation scope (.name name) callee)
+        (value : ExprTranslation scope (.name argument) actual) :
+        ExprTranslation scope (.comparison (.call (.name name) [.name argument]) [(.eq, .integer right)])
+          (.eqTupleLen callee actual right)
+    | eqTupleLenWith {name argument callee actual right}
+        (function : ExprTranslation scope (.name name) callee)
+        (value : ExprTranslation scope (.name argument) actual) :
+        ExprTranslation scope (.comparison (.callWith (.name name) [(.positional, .name argument)])
+          [(.eq, .integer right)]) (.eqTupleLen callee actual right)
     | dictLacks {name receiver points key}
         (read : ExprTranslation scope (.name name) receiver) (decoded : Core.Text.ofPoints? points = some key) :
         ExprTranslation scope (.comparison (.text points) [(.notIn, .name name)]) (.dictLacks key receiver)
@@ -299,6 +310,14 @@ mutual
     | .subscript (.name name) index => do
       let checked ← lowerTupleIndex scope allowGlobals name index
       return ⟨.tupleIndex checked.val.1 checked.val.2, .tupleIndex checked.property⟩
+    | .comparison (.call (.name name) [.name argument]) [(.eq, .integer right)] => do
+      let callee ← lowerExprWith scope allowGlobals (.name name)
+      let actual ← lowerExprWith scope allowGlobals (.name argument)
+      return ⟨.eqTupleLen callee.val actual.val right, .eqTupleLen callee.property actual.property⟩
+    | .comparison (.callWith (.name name) [(.positional, .name argument)]) [(.eq, .integer right)] => do
+      let callee ← lowerExprWith scope allowGlobals (.name name)
+      let actual ← lowerExprWith scope allowGlobals (.name argument)
+      return ⟨.eqTupleLen callee.val actual.val right, .eqTupleLenWith callee.property actual.property⟩
     | .comparison (.text points) [(.notIn, .name name)] => do
       let receiver ← lowerExprWith scope allowGlobals (.name name)
       match decoded : Core.Text.ofPoints? points with
