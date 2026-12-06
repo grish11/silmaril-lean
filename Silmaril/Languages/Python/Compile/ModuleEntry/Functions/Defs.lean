@@ -820,6 +820,7 @@ inductive CallArgument (scope : Scope) where
   | iterRange (inputs : List Int)
   | iterListDisplay (items : List Core.Closure.GlobalTupleItem)
   | iterTuple (items : List Core.Module.TupleDispatch.Element)
+  | iterText (value : Core.Text)
   | explicitRangeList (inputs : List Int)
   | explicitRangeListStop (stop : Name)
   | callRangeStop (callee stop following : Name)
@@ -850,6 +851,10 @@ inductive ArgumentTranslation (scope : Scope) : Source.Expr → CallArgument sco
       (iterRead : GlobalReference scope "iter") (rangeRead : GlobalReference scope "range")
       (checked : arguments.mapM exactIntActual? = some inputs) (bounded : inputs.length ≤ 3) :
       ArgumentTranslation scope source (.iterRange inputs)
+  | iterText {source points value}
+      (site : CallExpression source "iter" [(.positional, .text points)])
+      (reference : GlobalReference scope "iter") (checked : Core.Text.ofPoints? points = some value) :
+      ArgumentTranslation scope source (.iterText value)
   | iterTuple {source elements items}
       (site : CallExpression source "iter" [(.positional, .tuple elements)])
       (reference : GlobalReference scope "iter")
@@ -1083,6 +1088,12 @@ def lowerCallArgument (scope : Scope) (receivers : ModuleReceivers) : (source : 
               if bounded : items.length ≤ 16 then
                 have site : CallExpression source name [(.positional, .tuple elements)] := display ▸ unary
                 return ⟨.iterTuple items, .iterTuple (isIter ▸ site) (isIter ▸ reference) checked bounded⟩
+            | none => pure ()
+          | .text points =>
+            match checked : Core.Text.ofPoints? points with
+            | some value =>
+              have site : CallExpression source name [(.positional, .text points)] := display ▸ unary
+              return ⟨.iterText value, .iterText (isIter ▸ site) (isIter ▸ reference) checked⟩
             | none => pure ()
           | _ => pure ()
         if isList : name = "list" then

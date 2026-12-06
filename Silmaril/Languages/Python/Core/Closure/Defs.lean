@@ -381,6 +381,13 @@ structure CollectedTuple where
   rest : List CollectedElement
   deriving DecidableEq, Repr
 
+/-- A stock cursor retains a suffix of immutable text without constructing
+one-character objects until the cursor is read. -/
+inductive LiveIteratorCursor where
+  | text (rest : Core.Text)
+  | exhausted
+  deriving DecidableEq, Repr
+
 inductive Value where
   | localModule (value : LocalModule)
   | none
@@ -449,6 +456,8 @@ inductive Value where
   | listIterator (identity : CellId)
   | rangeRef (kind : Iterator.RangeKind) (identity : CellId)
   | rangeState (kind : Iterator.RangeKind) (cursor : Iterator.RangeCursor)
+  | liveIterator (identity : CellId)
+  | liveIteratorData (cursor : LiveIteratorCursor)
   /-- Stored at the iterator's address. An exhausted cursor retains no receiver. -/
   | listIteratorData (cursor : ListIteratorCursor)
   /-- Remaining items, stored only in the iterator's heap slot. -/
@@ -545,7 +554,7 @@ def Value.scalar? : Value → Option Core.Module.Value
   | .none => some .none
   | .closureTuple _ | .closureCell _ | .closureTupleData _ | .listPairTuple _ => Option.none
   | .localModule _ | .tupleIterator _ | .listIterator _ | .tupleIteratorData _ | .listIteratorData _
-  | .rangeRef .. | .rangeState .. => Option.none
+  | .rangeRef .. | .rangeState .. | .liveIterator _ | .liveIteratorData _ => Option.none
   | .float64 _ | .text _ | .bytes _ | .exceptionClass _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .flatListData .. | .nestedListData .. | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ | .exceptionInstance _ | .function _ | .tuple _ | .functionTuple .. | .tupleObject _ | .collectedTuple _
   | .dictionary _ | .dictionaryData _ | .namespaceDictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertIsHelper | .assertIsNotHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockBuiltin _ | .stockStrClass | .stockBoolClass | .stockListClass | .stockDictClass | .stockSetClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => Option.none
 
@@ -729,7 +738,7 @@ def Value.asInt? : Value → Option Int
   | .bool true => some 1
   | .closureTuple _ | .closureCell _ | .closureTupleData _ | .listPairTuple _ => Option.none
   | .localModule _ | .tupleIterator _ | .listIterator _ | .tupleIteratorData _ | .listIteratorData _
-  | .rangeRef .. | .rangeState .. => Option.none
+  | .rangeRef .. | .rangeState .. | .liveIterator _ | .liveIteratorData _ => Option.none
   | .none | .float64 _ | .text _ | .bytes _ | .exceptionClass _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .flatListData .. | .nestedListData .. | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ | .exceptionInstance _ | .function _ | .tuple _ | .functionTuple .. | .tupleObject _ | .collectedTuple _
   | .dictionary _ | .dictionaryData _ | .namespaceDictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertIsHelper | .assertIsNotHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockBuiltin _ | .stockStrClass | .stockBoolClass | .stockListClass | .stockDictClass | .stockSetClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => Option.none
 
@@ -745,7 +754,7 @@ def Value.equalInt : Value → Int → Except Failure Value
   | .stockObject _, _ | .linkedClass _, _ | .linkedInstance _, _ | .boundMethod _, _ | .linkedInstanceData .., _
   | .assertEqualHelper, _ | .assertIsHelper, _ | .assertIsNotHelper, _ | .assertTrueHelper, _ | .assertFalseHelper, _ | .assertFailHelper, _ | .stockHasattr, _ | .stockIsinstance, _ | .stockBuiltin _, _ | .stockStrClass, _ | .stockBoolClass, _ | .stockListClass, _ | .stockDictClass, _ | .stockSetClass, _ | .assertInHelper, _ | .assertNotInHelper, _
   | .stockIterator _, _ | .boundIteratorNext _, _ | .boundDictionary .., _ | .assertRaisesHelper _, _ | .tupleIterator _, _ | .listIterator _, _ | .tupleIteratorData _, _ | .listIteratorData _, _ | .listPairTuple _, _
-  | .rangeRef .., _ | .rangeState .., _ => .ok (.bool false)
+  | .rangeRef .., _ | .rangeState .., _ | .liveIterator _, _ | .liveIteratorData _, _ => .ok (.bool false)
 
 /-- Equality reuses the exact flat scalar and text comparison. Evaluate the
 two operands before checking their representations. -/
@@ -1421,7 +1430,7 @@ def Value.truth (value : Value) (heap : Heap) : Bool :=
   | .closureCell identity => decide (identity.address < heap.next)
   | .closureTupleData _ => false
   | .dictionary object => (heap.dictionaryTruth? object).getD false
-  | .tupleIterator _ | .listIterator _ | .rangeRef .iterator _ => true
+  | .tupleIterator _ | .listIterator _ | .rangeRef .iterator _ | .liveIterator _ => true
   | .rangeRef .value identity =>
     match heap.contents identity.address with
     | some (.rangeState .value cursor) => cursor.advance.isSome
@@ -1432,7 +1441,7 @@ def Value.truth (value : Value) (heap : Heap) : Bool :=
   | .flatListData .. | .nestedListData .. => false
   | .dictionaryView identity => (heap.dictionaryViewMembers? identity).any (!·.isEmpty)
   | .stockSet identity => (heap.stockSetMembers? identity).any (!·.isEmpty)
-  | .dictionaryViewData .. | .stockSetData _ | .dictionaryData .. | .namespaceDictionaryData _ | .linkedInstanceData .. | .tupleIteratorData _ | .listIteratorData _ | .rangeState .. => false
+  | .dictionaryViewData .. | .stockSetData _ | .dictionaryData .. | .namespaceDictionaryData _ | .linkedInstanceData .. | .tupleIteratorData _ | .listIteratorData _ | .rangeState .. | .liveIteratorData _ => false
 
 def dictionaryFailure : Core.Module.Dictionary.Failure → Failure
   | .missingName name => .defined (.nameError name)

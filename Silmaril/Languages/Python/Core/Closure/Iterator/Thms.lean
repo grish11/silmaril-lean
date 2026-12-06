@@ -18,9 +18,10 @@ theorem bindNext_live {heap : Heap} {identity : CellId} {items : Elements}
 
 theorem prepareBoundNext_nullary (heap : Heap) (identity : CellId)
     (noList : listCursor? heap identity = none)
-    (noRange : rangeCursor? heap .iterator identity = none) :
+    (noRange : rangeCursor? heap .iterator identity = none)
+    (noLive : liveCursor? heap identity = none) :
     prepareBoundNext heap identity [] = advance heap (.tupleIterator identity) := by
-  simp [prepareBoundNext, noList, noRange]
+  simp [prepareBoundNext, noList, noRange, noLive]
 
 theorem advance_live {heap : Heap} {identity : CellId} {first : Core.Module.TupleDispatch.Element}
     {rest : Elements} (live : remaining? heap identity = some (first :: rest)) :

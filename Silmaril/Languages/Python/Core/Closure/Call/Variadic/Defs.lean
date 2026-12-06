@@ -39,7 +39,7 @@ def expandPositional : Value → Except PositionalInputFailure (List Value)
   | .text _ | .bytes _ | .functionTuple .. | .collectedTuple _ | .dictionary _ | .dictionaryData _ | .namespaceDictionaryData _ | .linkedInstanceData ..
   | .tupleIterator _ | .listIterator _ | .tupleIteratorData _ | .listIteratorData _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .flatListData .. | .nestedListData ..
   | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _
-  | .rangeRef .. | .rangeState .. => .error .unsupportedIterable
+  | .rangeRef .. | .rangeState .. | .liveIterator _ | .liveIteratorData _ => .error .unsupportedIterable
 
 def PositionalOperand.evaluate {Operand State : Type} (read : ReadOperand Operand State)
     (part : PositionalOperand Operand) (state : State) :

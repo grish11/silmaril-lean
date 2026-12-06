@@ -66,6 +66,7 @@ def identify (heap : Heap) : Value → Option Identity
   | .tupleIterator id => (Core.Closure.Iterator.remaining? heap id).map fun _ => .iterator id.address
   | .listIterator id => (Core.Closure.Iterator.listCursor? heap id).map fun _ => .iterator id.address
   | .rangeRef .iterator id => (Core.Closure.Iterator.rangeCursor? heap .iterator id).map fun _ => .iterator id.address
+  | .liveIterator id => (Core.Closure.Iterator.liveCursor? heap id).map fun _ => .iterator id.address
   | _ => none
 
 /-- A saved origin proves only positive identity. Separate origin

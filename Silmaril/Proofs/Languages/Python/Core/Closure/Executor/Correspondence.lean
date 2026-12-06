@@ -440,6 +440,14 @@ private theorem rejected_rule (native : callee.nativeCallable? = none)
     simp [Dispatch.dispatch] at rejected
     subst failure
     exact .rangeState kind cursor
+  | liveIterator identity =>
+    simp [Dispatch.dispatch] at rejected
+    subst failure
+    exact .liveIterator identity
+  | liveIteratorData cursor =>
+    simp [Dispatch.dispatch] at rejected
+    subst failure
+    exact .liveIteratorData cursor
   | linkedInstanceData instanceValue dictionary =>
     simp [Dispatch.dispatch] at rejected
     subst failure

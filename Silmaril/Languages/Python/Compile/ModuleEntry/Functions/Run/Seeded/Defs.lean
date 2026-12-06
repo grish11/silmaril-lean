@@ -191,7 +191,7 @@ def truth (value : Value) (heap : Heap := .empty) : Bool :=
   | .localModule _ | .exceptionClass _ | .exceptionInstance _ | .helper _ | .builtin _ | .stockObjectClass | .stockTypeClass | .stockObject _ | .linkedClass _ | .linkedInstance _ => true
   | .function closure => (Core.Closure.Value.function closure).truth heap
   | .boundMethod _ | .tupleIterator _ | .listIterator _ | .boundIteratorNext _ | .boundDictionary ..
-  | .rangeRef .. => true
+  | .rangeRef .. | .liveIterator _ => true
   | .returnedTuple items => !items.isEmpty
   | .functionTuple .. => true
   | .exceptionTypeTuple classes => !classes.isEmpty
@@ -202,7 +202,7 @@ def truth (value : Value) (heap : Heap := .empty) : Bool :=
   | .closureCell identity => decide (identity.address < heap.next)
   | .closureTupleData _ => false
   | .dictionary object => (Core.Closure.Value.dictionary object).truth heap
-  | .dictionaryViewData .. | .stockSetData _ | .nestedListData .. | .dictionaryData _ | .namespaceDictionaryData _ | .linkedInstanceData .. | .tupleIteratorData _ | .listIteratorData _ | .rangeState .. => false
+  | .dictionaryViewData .. | .stockSetData _ | .nestedListData .. | .dictionaryData _ | .namespaceDictionaryData _ | .linkedInstanceData .. | .tupleIteratorData _ | .listIteratorData _ | .rangeState .. | .liveIteratorData _ => false
 
 def assertTruthAs (expected : Bool) (value : Value) (heap : Heap := .empty) : Except Failure Unit :=
   if truth value heap = expected then .ok () else .error (.raised (.assertionError .empty))
@@ -275,7 +275,8 @@ def ordinaryValue? : Value → Option Core.Closure.Value
   | .dictionary object => some (.dictionary object)
   | .dictionaryData entries => some (.dictionaryData entries)
   | .namespaceDictionaryData entries => some (.namespaceDictionaryData entries)
-  | .linkedInstanceData .. | .tupleIteratorData _ | .listIteratorData _ | .rangeState .. => none
+  | .linkedInstanceData .. | .tupleIteratorData _ | .listIteratorData _ | .rangeState .. | .liveIteratorData _ => none
+  | .liveIterator id => some (.liveIterator id)
   | .rangeRef kind identity => some (.rangeRef kind identity)
   | .tupleIterator identity => some (.tupleIterator identity)
   | .listIterator identity => some (.listIterator identity)
@@ -419,6 +420,8 @@ def seededValue : Core.Closure.Value → Value
   | .listIterator identity => .listIterator identity
   | .rangeRef kind identity => .rangeRef kind identity
   | .rangeState kind cursor => .rangeState kind cursor
+  | .liveIterator id => .liveIterator id
+  | .liveIteratorData cursor => .liveIteratorData cursor
   | .listIteratorData cursor => .listIteratorData cursor
   | .boundIteratorNext receiver => .boundIteratorNext receiver
   | .boundDictionary method receiver => .boundDictionary method receiver
@@ -928,6 +931,7 @@ def observeFactory (space : Namespace) (state : Core.Closure.Executor.State) :
   | .finished heap (.ok (.listIterator _)) | .finished heap (.ok (.listIteratorData _))
   | .finished heap (.ok (.tupleIteratorData _)) | .finished heap (.ok (.boundIteratorNext _))
   | .finished heap (.ok (.rangeRef ..)) | .finished heap (.ok (.rangeState ..))
+  | .finished heap (.ok (.liveIterator _)) | .finished heap (.ok (.liveIteratorData _))
   | .finished heap (.ok (.boundDictionary ..)) | .finished heap (.ok (.assertRaisesHelper _))
   | .finished heap (.ok .stockStrClass) | .finished heap (.ok .stockBoolClass) | .finished heap (.ok .assertInHelper)
   | .finished heap (.ok .assertNotInHelper)
@@ -1123,7 +1127,7 @@ def observeUpdateSequence (space : Namespace)
   (value.prepare (Core.Module.SeededCall.readTupleItem space) Value.tupleElement? .unsupported).map .updateSequence
 
 def observeArgument (space : Namespace) : Argument → Result × List CallEvent
-  | .explicitRangeList _ | .explicitRangeListStop _ | .callRangeStop .. | .iterRange _ | .iterListDisplay _ | .iterTuple _ =>
+  | .explicitRangeList _ | .explicitRangeListStop _ | .callRangeStop .. | .iterRange _ | .iterListDisplay _ | .iterTuple _ | .iterText _ =>
     (.error .unsupported, [])
   | .setAlgebra .. | .setDisplay _ | .flatListDisplay _ | .dictionaryDisplay _ | .dictionaryNot _ | .callDictionary .. | .callIndex .. =>
     (.error .unsupported, [])
@@ -1424,6 +1428,10 @@ def observeArgumentIn (space : Namespace) (context : CallContext) (argument : Ar
     match readIndexedReceiver (applyGlobalWrites space context.heap) context "iter" with
     | .ok saved => finishIteratorActual context saved (.ok (seededValue (.tuple items)), [], context.heap)
     | .error failure => (.error failure, [], context.heap)
+  | .iterText value =>
+    match readIndexedReceiver (applyGlobalWrites space context.heap) context "iter" with
+    | .ok saved => finishIteratorActual context saved (.ok (.text value), [], context.heap)
+    | .error failure => (.error failure, [], context.heap)
   | .explicitRangeList inputs => observeRangeList space context.heap
       (Core.Closure.Executor.prepareExplicitRangeList context.heap (readRangeArgument space context) inputs)
   | .explicitRangeListStop stop => observeRangeList space context.heap
@@ -1681,7 +1689,7 @@ def observeRemainingCallIn (space : Namespace) (context : CallContext)
       match callee, initial ++ values with
       | .function closure, [iterator, list@(.flatList _)] =>
         if next.frameBuiltins.isNone && next.acceptsPublishedCall closure 2 &&
-            (match iterator with | .rangeRef .iterator _ | .listIterator _ | .tupleIterator _ => true | _ => false) then
+            (match iterator with | .rangeRef .iterator _ | .listIterator _ | .tupleIterator _ | .liveIterator _ => true | _ => false) then
           match ordinaryValue? iterator, ordinaryValue? list with
           | some first, some second => observeDirectCall current
               (ordinaryCall current next closure [.literal first, .literal second])
@@ -2029,7 +2037,7 @@ def observeModuleNestedCallIn (space : Namespace) (context : CallContext)
     | .error failure => (⟨.error failure, [], none⟩, context.heap)
     | .ok callee =>
       if arguments.all (fun
-          | .explicitRangeList _ | .explicitRangeListStop _ | .callRangeStop .. | .iterRange _ | .iterTuple _ => true
+          | .explicitRangeList _ | .explicitRangeListStop _ | .callRangeStop .. | .iterRange _ | .iterTuple _ | .iterText _ => true
           | .flatListDisplay items | .iterListDisplay items => items.all (fun | .literal _ => true | _ => false)
           | _ => false) then
         observeRemainingCallIn space context destination name callee [] arguments
@@ -2355,7 +2363,7 @@ def tupleBinding (space : Namespace) : Option Core.Module.TupleDispatch.TypeBind
     | .closureTuple _ | .closureCell _ | .closureTupleData _
     | .tupleObject _ | .collectedTuple _ | .listPairTuple _ | .exceptionInstance _ | .dictionary _ | .dictionaryData _ | .namespaceDictionaryData _ | .linkedInstanceData .. | .stockObject _ | .linkedInstance _
     | .tupleIterator _ | .listIterator _ | .tupleIteratorData _ | .listIteratorData _ | .exceptionTypeTuple _ | .updateSequence _ | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _
-    | .rangeRef .. | .rangeState .. => .nonCallable
+    | .rangeRef .. | .rangeState .. | .liveIterator _ | .liveIteratorData _ => .nonCallable
     | .exceptionClass _ | .helper _ | .builtin _ | .function _ | .boundMethod _ | .boundIteratorNext _ | .boundDictionary .. | .stockObjectClass | .stockTypeClass | .linkedClass _ => .outsideProfile
 
 def tupleLookup (space : Namespace) : TupleChain.Lookup :=
@@ -2449,7 +2457,7 @@ def observeTupleIdentityCall (space : Namespace) (context : CallContext)
   let project : Value → Option Core.Closure.Value := match allowIterator with
     | true => ordinaryValue?
     | false => fun
-      | .tupleIterator _ | .listIterator _ | .rangeRef .iterator _ => none
+      | .tupleIterator _ | .listIterator _ | .rangeRef .iterator _ | .liveIterator _ => none
       | other => ordinaryValue? other
   let checked : Except Failure (Value × Bool) := do
     let callee ← read name

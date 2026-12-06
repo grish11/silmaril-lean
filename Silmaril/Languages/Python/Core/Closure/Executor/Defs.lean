@@ -356,7 +356,7 @@ def readMetadata (field : MetadataField) (table : CodeTable) : Value → Except 
   | .closureTuple _ | .closureCell _ | .closureTupleData _
   | .localModule _ | .int _ | .bool _ | .none | .float64 _ | .text _ | .bytes _ | .exceptionClass _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .flatListData .. | .nestedListData .. | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _ | .exceptionInstance _ | .tuple _ | .functionTuple .. | .tupleObject _ | .collectedTuple _ | .listPairTuple _
   | .tupleIterator _ | .listIterator _ | .tupleIteratorData _ | .listIteratorData _
-  | .rangeRef .. | .rangeState .. => .error .nonFunction
+  | .rangeRef .. | .rangeState .. | .liveIterator _ | .liveIteratorData _ => .error .nonFunction
   | .dictionary _ | .dictionaryData _ | .namespaceDictionaryData _ | .linkedInstanceData .. | .stockObjectClass | .stockTypeClass | .stockObject _
   | .linkedClass _ | .linkedInstance _ | .boundMethod _ | .assertEqualHelper | .assertIsHelper | .assertIsNotHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockBuiltin _ | .stockStrClass | .stockBoolClass | .stockListClass | .stockDictClass | .stockSetClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => .error .nonFunction
 
@@ -734,6 +734,16 @@ def applyIteratorAction {H : Type} (ops : Preparation H) (heap : H) :
     match ops.write heap identity (.rangeState .iterator cursor) with
     | some reached => .ok (.int item) reached
     | none => .error .unsupportedPreparedCall heap
+  | .ok (.allocateLive cursor) =>
+    let identity : CellId := ⟨(ops.project heap).next⟩
+    .ok (.liveIterator identity) (ops.allocate heap (.liveIteratorData cursor))
+  | .ok (.reuseLive identity) => .ok (.liveIterator identity) heap
+  | .ok (.advanceLive identity cursor item) =>
+    match ops.write heap identity (.liveIteratorData cursor) with
+    | none => .error .unsupportedPreparedCall heap
+    | some reached => match item with
+      | some point => .ok (Value.ofTupleElement point) reached
+      | none => .error (.defined (.raisedInstance (.empty .stopIteration))) reached
 
 /-- The saved receiver is checked against the reached heap. Arity is decided
 after argument evaluation and before any dictionary write. -/
@@ -2432,7 +2442,7 @@ def receiveInitializer (heap : Heap) (caller : Call.Saved Continuation) (stack :
 already-live handles. In particular, never snapshot a shared list or range. -/
 def prepareLinkedIteration (heap : Heap) (value : Value) : Except Failure Iterator.Action :=
   match value with
-  | .flatList _ | .listIterator _ | .tupleIterator _ | .rangeRef .. => Iterator.acquire heap value
+  | .flatList _ | .listIterator _ | .tupleIterator _ | .rangeRef .. | .liveIterator _ => Iterator.acquire heap value
   | _ => .error .unsupportedPreparedCall
 
 def finishIterationStep {H : Type} : EStateM.Result Failure H Value → EStateM.Result Failure H (Option Value)
@@ -2954,6 +2964,10 @@ inductive Rejects (table : CodeTable) (arguments : List Value) (heap : Heap) :
       Rejects table arguments heap (.listIteratorData cursor) (.call (.defined .notCallable))
   | rangeRef (kind : Iterator.RangeKind) (identity : CellId) :
       Rejects table arguments heap (.rangeRef kind identity) (.call (.defined .notCallable))
+  | liveIterator (identity : CellId) :
+      Rejects table arguments heap (.liveIterator identity) (.call (.defined .notCallable))
+  | liveIteratorData (cursor : LiveIteratorCursor) :
+      Rejects table arguments heap (.liveIteratorData cursor) (.call (.defined .notCallable))
   | rangeState (kind : Iterator.RangeKind) (cursor : Iterator.RangeCursor) :
       Rejects table arguments heap (.rangeState kind cursor) (.call (.defined .notCallable))
   | dictionaryData (entries : List Core.Module.Dictionary.Entry) :

@@ -59,6 +59,7 @@ inductive Argument where
   | iterRange (inputs : List Int)
   | iterListDisplay (items : List Core.Closure.GlobalTupleItem)
   | iterTuple (items : List Core.Module.TupleDispatch.Element)
+  | iterText (value : Core.Text)
   | explicitRangeList (inputs : List Int)
   | explicitRangeListStop (stop : String)
   | callRangeStop (callee stop following : String)
@@ -277,6 +278,7 @@ def callArgument? {scope : Scope} : CallArgument scope → Option Argument
   | .iterRange inputs => some (.iterRange inputs)
   | .iterListDisplay items => some (.iterListDisplay items)
   | .iterTuple items => some (.iterTuple items)
+  | .iterText value => some (.iterText value)
   | .explicitRangeList inputs => some (.explicitRangeList inputs)
   | .explicitRangeListStop stop => some (.explicitRangeListStop stop)
   | .callRangeStop callee stop following => some (.callRangeStop callee stop following)
@@ -304,11 +306,11 @@ def callArgument? {scope : Scope} : CallArgument scope → Option Argument
     (operands.mapM callValue?).map (.callAttribute name (lowerAttribute read))
 
 def Argument.isIteratorArgument : Argument → Bool
-  | .iterRange _ | .iterListDisplay _ | .iterTuple _ => true
+  | .iterRange _ | .iterListDisplay _ | .iterTuple _ | .iterText _ => true
   | _ => false
 
 def Argument.isRangeArgument : Argument → Bool
-  | .explicitRangeList _ | .explicitRangeListStop _ | .callRangeStop .. | .iterRange _ | .iterListDisplay _ | .iterTuple _ => true
+  | .explicitRangeList _ | .explicitRangeListStop _ | .callRangeStop .. | .iterRange _ | .iterListDisplay _ | .iterTuple _ | .iterText _ => true
   | _ => false
 
 def Argument.isReciprocal : Argument → Bool
@@ -731,7 +733,7 @@ def tupleBinding (session : Session) : Option Core.Module.TupleDispatch.TypeBind
     | .localModule _ | .int _ | .bool _ | .float64 _ | .text _ | .bytes _ | .tuple _ | .functionTuple .. | .tupleObject _ | .collectedTuple _ | .listPairTuple _
     | .exceptionInstance _ | .dictionary _ | .dictionaryData _ | .namespaceDictionaryData _ | .linkedInstanceData .. | .stockObject _ => .nonCallable
     | .linkedInstance _ | .tupleIterator _ | .listIterator _ | .tupleIteratorData _ | .listIteratorData _ | .exceptionTypeTuple _ | .updateSequence _ | .flatList _ | .flatListData .. | .nestedListData .. | .dictionaryView _ | .dictionaryViewData .. | .stockSet _ | .stockSetData _
-    | .rangeRef .. | .rangeState .. => .nonCallable
+    | .rangeRef .. | .rangeState .. | .liveIterator _ | .liveIteratorData _ => .nonCallable
     | .exceptionClass _ | .function _ | .linkedClass _ | .boundMethod _ | .stockObjectClass | .stockTypeClass | .assertEqualHelper | .assertIsHelper | .assertIsNotHelper | .assertTrueHelper | .assertFalseHelper | .assertFailHelper | .stockHasattr | .stockIsinstance | .stockBuiltin _ | .stockStrClass | .stockBoolClass | .stockListClass | .stockDictClass | .stockSetClass | .assertInHelper | .assertNotInHelper | .stockIterator _ | .boundIteratorNext _ | .boundDictionary .. | .assertRaisesHelper _ => .outsideProfile
 
 def tupleLookup (session : Session) : TupleChain.Lookup :=
@@ -822,6 +824,7 @@ def Argument.emit {layout : Layout} (destination scratch : Fin layout.locals) (n
       .store (.local scratch) (.flatListDisplay (items.map Core.Closure.GlobalTupleItem.lower)) <|
         .call saved (.read saved) [.read (.local scratch)] next
   | .iterTuple items => .call (.local destination) (.readGlobal "iter") [.literal (.tuple items)] next
+  | .iterText value => .call (.local destination) (.readGlobal "iter") [.literal (.text value)] next
   | .explicitRangeList inputs => .store (.local destination) (.explicitRangeList inputs) next
   | .explicitRangeListStop stop => .store (.local destination) (.explicitRangeListStop stop) next
   | .callRangeStop callee stop following =>
