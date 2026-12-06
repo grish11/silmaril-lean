@@ -749,6 +749,13 @@ def applyIteratorAction {H : Type} (ops : Preparation H) (heap : H) :
     match ops.write heap identity (.liveIteratorData cursor) with
     | none => .error .unsupportedPreparedCall heap
     | some reached => .error (.defined error) reached
+  | .ok (.yieldRangeGenerator generator iterator next value) =>
+    match ops.write heap iterator (.rangeState .iterator next) with
+    | none => .error .unsupportedPreparedCall heap
+    | some pulled =>
+      match ops.write pulled generator (.liveIteratorData (.rangeGenerator iterator (some value))) with
+      | none => .error .unsupportedPreparedCall pulled
+      | some suspended => .ok (.int value) suspended
 
 /-- The saved receiver is checked against the reached heap. Arity is decided
 after argument evaluation and before any dictionary write. -/

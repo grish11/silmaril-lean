@@ -251,6 +251,15 @@ private theorem applyIteratorAction_project (heap : HeapTable) (action : Except 
       simp only [applyIteratorAction, preparation, Preparation.ordinary]
       rw [← HeapTable.write_project]
       cases heap.write identity (.liveIteratorData cursor) <;> rfl
+    | yieldRangeGenerator generator iterator next value =>
+      simp only [applyIteratorAction, preparation, Preparation.ordinary]
+      rw [← HeapTable.write_project]
+      cases stored : heap.write iterator (.rangeState .iterator next) with
+      | none => rfl
+      | some reached =>
+        simp only [Option.map_some]
+        rw [← HeapTable.write_project]
+        cases reached.write generator (.liveIteratorData (.rangeGenerator iterator (some value))) <;> rfl
 
 private theorem clearBoundDictionary_project (heap : HeapTable) (object : Core.Module.Dictionary.Object) (arity : Nat) :
     Try.mapReached HeapTable.project (clearBoundDictionary preparation heap object arity) =
