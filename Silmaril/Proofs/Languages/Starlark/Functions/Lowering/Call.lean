@@ -472,6 +472,31 @@ private theorem catchBareAction (actual : Actual) : FrameAction (Builtins.Catch.
 private theorem matchesCallAction (actual : Actual) : FrameAction (Builtins.Matches.call actual) :=
   actionExcept _
 
+private theorem freezeCallAction (actual : Actual) : FrameAction (Builtins.Freeze.call actual) := by
+  constructor
+  · intro s f
+    cases h : Builtins.Freeze.unpack actual with
+    | error => simp [Builtins.Freeze.call, h, mapFrame]
+    | ok v =>
+      cases addr : v.address? with
+      | none => simp [Builtins.Freeze.call, h, Builtins.Freeze.valueAt, addr, mapFrame]
+      | some a =>
+        cases check : Builtins.Freeze.admit s.heap a with
+        | error => simp [Builtins.Freeze.call, h, Builtins.Freeze.valueAt, addr, rebind, check, mapFrame]
+        | ok u => cases u; simp [Builtins.Freeze.call, h, Builtins.Freeze.valueAt, addr, rebind,
+            check, mapFrame, State.freeze]
+  · intro s
+    cases h : Builtins.Freeze.unpack actual with
+    | error => simp [Builtins.Freeze.call, h, finishState, SameScope]
+    | ok v =>
+      cases addr : v.address? with
+      | none => simp [Builtins.Freeze.call, h, Builtins.Freeze.valueAt, addr, finishState, SameScope]
+      | some a =>
+        cases check : Builtins.Freeze.admit s.heap a with
+        | error => simp [Builtins.Freeze.call, h, Builtins.Freeze.valueAt, addr, check, finishState, SameScope]
+        | ok u => cases u; simp [Builtins.Freeze.call, h, Builtins.Freeze.valueAt, addr,
+            check, State.freeze, finishState, SameScope]
+
 private theorem reportCallAction (actual : Actual) : FrameAction (Builtins.Report.call actual) := by
   rcases actual with ⟨args, keywords⟩
   rcases args with _ | ⟨value, _ | ⟨second, rest⟩⟩
@@ -729,7 +754,8 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
       exact sortedCallAction _ | exact constructDictAction _ | exact extremumCallAction _ _ | exact intCallAction _ |
       exact floatCallAction _ | exact bytesCallAction _ | exact failCallAction _ |
       (rename_i host; cases host <;> first
-        | exact actionThrow _ | exact reportCallAction _ | exact catchBareAction _ | exact matchesCallAction _)
+        | exact actionThrow _ | exact reportCallAction _ | exact catchBareAction _ | exact matchesCallAction _
+        | exact freezeCallAction _)
   | nil =>
     cases positional with
     | nil =>
@@ -745,7 +771,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
       | floatConvert => exact floatCallAction ⟨[], []⟩
       | bytesConvert => exact bytesCallAction ⟨[], []⟩
       | fail => exact failCallAction ⟨[], []⟩
-      | host host => cases host <;> first | exact actionThrow _ | exact matchesCallAction _
+      | host host => cases host <;> first | exact actionThrow _ | exact matchesCallAction _ | exact freezeCallAction _
       | set => exact setAllocateAction none
       | setClear => exact setClearAction _
       | setPop => exact setPopAction _
@@ -777,7 +803,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
         | bytesConvert => exact bytesCallAction ⟨value :: second :: tail, []⟩
         | fail => exact failCallAction ⟨value :: second :: tail, []⟩
         | host host =>
-          cases host <;> cases tail <;> first | exact actionExcept _ | exact actionThrow _
+          cases host <;> cases tail <;> first | exact actionExcept _ | exact actionThrow _ | exact freezeCallAction _
         | enumerate =>
           cases tail with
           | nil => exact enumerateAction value (some second)
@@ -840,6 +866,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
         | fail => exact failCallAction ⟨[value], []⟩
         | host host => cases host <;> first
             | exact actionThrow _ | exact reportCallAction _ | exact catchBareAction _ | exact matchesCallAction _
+            | exact freezeCallAction _
         | setAdd | setDiscard | setRemove => exact setEditAction _ _
         | setUnion => exact setUnionAction _ (some _)
         | setUpdate => exact setUpdateAction _ (some _)

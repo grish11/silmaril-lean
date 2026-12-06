@@ -39,7 +39,7 @@ theorem resolveRead_noReporter (context : Context)
     | some id =>
       have name := Lists.HostBuiltin.resolve_name found
       cases id with
-      | floatEq | catchError | «matches» => simp [Lists.HostBuiltin.sourceName] at name
+      | floatEq | catchError | «matches» | freeze => simp [Lists.HostBuiltin.sourceName] at name
       | report => exact (absent (hostLookup_mem found)).elim
   have regular : Lists.Builtin.resolve "error" = none := rfl
   have notSet : ("error" == "set") = false := rfl
@@ -56,10 +56,27 @@ theorem resolveRead_noMatches (context : Context)
     | some id =>
       have name := Lists.HostBuiltin.resolve_name found
       cases id with
-      | floatEq | report | catchError => simp [Lists.HostBuiltin.sourceName] at name
+      | floatEq | report | catchError | freeze => simp [Lists.HostBuiltin.sourceName] at name
       | «matches» => exact (absent (hostLookup_mem found)).elim
   have regular : Lists.Builtin.resolve "matches" = none := rfl
   have notSet : ("matches" == "set") = false := rfl
+  simp [resolveReadValue, unbound, noHost, notSet, regular]
+
+/-- `_freeze` is only available in the finite profile of the source entry. -/
+theorem resolveRead_noFreeze (context : Context)
+    (unbound : Starlark.resolveName context.locals context.globals "_freeze" = .error (.undefinedName "_freeze"))
+    (absent : .freeze ∉ context.profile.host) :
+    resolveReadValue context "_freeze" = .error (.lexical (.undefinedName "_freeze")) := by
+  have noHost : Lists.HostBuiltin.resolve context.profile.host "_freeze" = none := by
+    cases found : Lists.HostBuiltin.resolve context.profile.host "_freeze" with
+    | none => rfl
+    | some id =>
+      have name := Lists.HostBuiltin.resolve_name found
+      cases id with
+      | freeze => exact (absent (hostLookup_mem found)).elim
+      | _ => simp [Lists.HostBuiltin.sourceName] at name
+  have regular : Lists.Builtin.resolve "_freeze" = none := rfl
+  have notSet : ("_freeze" == "set") = false := rfl
   simp [resolveReadValue, unbound, noHost, notSet, regular]
 
 end Silmaril.Languages.Starlark.Functions.Lowering.Resolve

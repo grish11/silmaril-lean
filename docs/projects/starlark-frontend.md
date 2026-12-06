@@ -306,6 +306,40 @@ UTF-8 validation covers the whole pattern first, invalid syntax is classified
 rather than rendered, and `catch` does not promise to deliver these new faults
 as Go text. See the [checked call contract](../../Silmaril/Languages/Starlark/Functions/Builtins/Matches/Thms.lean).
 
+### Explicit recursive `_freeze`
+
+A source entry with `.freeze` can read `_freeze`, displayed as builtin
+`freeze`. There is no unqualified `freeze` capability; the stock producer
+binds that name itself. After the usual operand evaluation and expansion,
+any keyword is an error before positional arity; exactly one positional
+value is required. Success returns that same value and identity, not a
+copy of its object graph. An immediate immutable value has no outgoing heap
+edge. A bound mutable method has its receiver as a root.
+
+The existing [heap freeze reachability](../../Silmaril/Languages/Starlark/Lists/Freeze/Defs.lean)
+handles the one root with a finite marked set. Marking an address removes it
+from the unvisited set before its outgoing edges become eligible, so aliases
+and cycles through mutable containers keep their original addresses. Tuple
+members, dictionary keys and values, set members, closure defaults and local
+capture cells are visited; module/global slots are not captured roots. As in
+Go, a list, dict or set already frozen on entry stops traversal through that
+object. A tuple, function or capture cell is still traversed, including a
+rebound local or a function's mutable defaults. This differs from the existing
+all-global publication operation, whose mode and behavior are unchanged.
+The finite model does not assert Go termination on cycles through only
+unguarded function/tuple/capture carriers, nor model foreign Go values.
+
+The heap limit (128 cells) and field limit (1,024 fields) conservatively
+bound the current saturation engine for an explicit heap root. These
+checks include unrelated cells/fields, leave the reached heap untouched on
+refusal, and do not apply to immediate immutable roots or publication. The
+checked [call contract](../../Silmaril/Languages/Starlark/Functions/Builtins/Freeze/Thms.lean)
+preserves non-heap state, all key observations, addresses and contents. It
+sets only the prescribed frozen flags. A subsequent edit uses the existing
+operation's ordering; e.g. frozen dict insertion precedes key hashing and
+list/dict/set mutation guards prefer frozen over active iteration, while
+list item assignment still checks its index before trying the edit.
+
 ### Pinned assertion host audit
 
 The original Go `starlarktest.LoadAssertModule` supplies six builtin values:
@@ -334,15 +368,16 @@ line 3. With an explicit unprovisioned producer, preparation stops at
 `_floateq`; when supplying only `.floatEq`, it instead stops at `error`
 (pinned Go `20:3`). Supplying `.report` as well advances to `catch`
 (Go `42:11`); adding `.catchError` advances to `matches` (Go `45:14`), and
-adding `.matches` advances to `_freeze` (Go `48:10`). These failures are
-before producer initialization or consumer execution. All twelve exact
+adding `.matches` advances to `_freeze` (Go `48:10`). Adding `.freeze`
+advances to `module` (Go `50:10`). These failures are before producer
+initialization or consumer execution. All twelve exact
 Go pattern/message pairs are admitted by the checked regexp grammar, but
 replaying the measured strings is not equivalent to running the original
 callbacks: eight diagnostics are reproduced in separate exact-operand
 wrappers, and four still need index, mixed-operand, or assignment diagnostic
-provenance. `_freeze` still needs recursive freeze and `module` (Go `50:10`
-once `_freeze` is supplied) needs a carrier with coherent field observations.
-Lean does not execute the stock harness.
+provenance. `module` still needs a carrier with coherent field observations.
+The genuine pinned Go run of `bytes.star` does not invoke `_freeze`; it only
+needs the binding during resolution. Lean does not execute the stock harness.
 
 ## Module initialization
 
