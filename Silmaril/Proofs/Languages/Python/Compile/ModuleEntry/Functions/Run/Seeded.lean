@@ -87,6 +87,32 @@ theorem matchHandler_runtimeStock_project (space : Namespace) (heap : Core.Closu
     Core.Closure.Exception.HandlerClass.checked, Core.Module.SeededCall.Raised.classify, Except.map, Except.mapError]
   rfl
 
+/-- The exact selected descriptor and integer use the same pure binding
+failure (or structural fault) on the projected reached heap. -/
+theorem protectedKeywordFailure_project (space : Namespace) (context : CallContext)
+    {callee : String} (keyword : String) {input : Sum String Int} {closure : Function} {value : Int}
+    (target : context.heap.lookupGlobal (callbackSession space context.heap).globals callee = some (.function closure))
+    (actual : input.elim (context.heap.lookupGlobal (callbackSession space context.heap).globals)
+      (some ∘ Core.Closure.Value.int) = some (.int value))
+    (recorded : closure ∈ context.published) :
+    protectedKeywordFailure space context callee keyword input =
+      keywordPreparationFailure (Compile.ModuleEntry.Functions.Run.prepareProtectedKeywordDiscard
+        context.table (callbackSession space context.heap) callee keyword input) := by
+  have projectedTarget : (callbackSession space context.heap).heap.lookupGlobal
+      (callbackSession space context.heap).globals callee = some (.function closure) := target
+  cases input with
+  | inl name =>
+    change context.heap.lookupGlobal (callbackSession space context.heap).globals name = some (.int value) at actual
+    have projectedActual : (callbackSession space context.heap).heap.lookupGlobal
+        (callbackSession space context.heap).globals name = some (.int value) := actual
+    simp [protectedKeywordFailure, readStarredName, Compile.ModuleEntry.Functions.Run.prepareProtectedKeywordDiscard,
+      Compile.ModuleEntry.Functions.Run.prepareKeywordInputs, target, actual, projectedTarget, projectedActual, recorded]
+    rfl
+  | inr literal =>
+    simp [protectedKeywordFailure, readStarredName, Compile.ModuleEntry.Functions.Run.prepareProtectedKeywordDiscard,
+      Compile.ModuleEntry.Functions.Run.prepareKeywordInputs, target, projectedTarget, recorded]
+    rfl
+
 theorem protectedArityFailure_withinProfile_project (space : Namespace) (context : CallContext)
     {name : String} {arguments : List Core.Module.Functions.Operand} {closure : Function}
     {actuals : List Core.Closure.Value} {heap : Core.Closure.Heap}

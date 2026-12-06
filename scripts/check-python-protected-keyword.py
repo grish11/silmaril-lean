@@ -24,6 +24,9 @@ def main():
     cases = {
         'caught': base + suite,
         'live': base + 'actual=0\n' + suite.replace(' marker=7', ' actual=5\n marker=7').replace('x=5)', 'x=actual)'),
+        'seeded_nonint': base + 'actual=False\n' + suite.replace('x=5)', 'x=actual)'),
+        'seeded_seed_only_actual': base + suite.replace('x=5)', 'x=ord)'),
+        'seeded_only_callee_missing_actual': base + suite.replace('f(x=5)', 'ord(x=missing)'),
         'alias_rethrow': base + 'old=f\ndef f(x): pass\n' + suite.replace(' f(', ' old(').replace(' h=marker', ' raise'),
         'selected_rebound': base + 'def f(x): pass\n' + suite,
         'local_not_formal': 'def f():\n x=0\n' + suite,
@@ -55,7 +58,8 @@ def main():
     summary = script('check-python-lazy-chain-message.py')['LEAN']
     summary = summary.replace('      let (events, state)', '''      let space : Core.Module.SeededCall.Namespace := ⟨[],
         [("TypeError", .exceptionClass .typeError), ("NameError", .exceptionClass .nameError),
-         ("ValueError", .exceptionClass .valueError), ("Exception", .exceptionClass .exception)]⟩
+         ("ValueError", .exceptionClass .valueError), ("Exception", .exceptionClass .exception),
+         ("ord", .builtin .ord)]⟩
       let (events, state)''').replace('Seeded.callbackSession .empty .empty', 'Seeded.callbackSession space .empty')
     summary = summary.replace('let seeded := Seeded.run .empty', 'let seeded := Seeded.run space')
     snippets = []
@@ -67,7 +71,7 @@ def main():
     model = replay['run_batch'](repo, replay['PREAMBLE'] + diagnostics + common + summary, snippets)
     peers = {}
     for label, source in cases.items():
-        env = {'__builtins__': {kind.__name__: kind for kind in (TypeError, NameError, ValueError, Exception)}}
+        env = {'__builtins__': {kind.__name__: kind for kind in (TypeError, NameError, ValueError, Exception, ord)}}
         code = compile(source, label, 'exec', optimize=0)
         events = []
 
@@ -94,12 +98,23 @@ def main():
         if label.startswith('syntax_'):
             assert 'rejected' in row, (label, row)
             continue
-        assert row['seeded_error'].endswith('.ModuleFailure.unsupported') and row['seeded_calls'] == [], (label, row)
-        assert row['entries'] == [] and row['heap'] == row['seeded_heap'] == [], (label, row)
+        assert row['seeded_calls'] == [] and row['entries'] == [] and row['heap'] == row['seeded_heap'] == [], (label, row)
         if label in ('selected_rebound', 'nonfunction', 'keyword_only_default', 'positional_collector',
                      'saved_default', 'bound_target_payload'):
             assert row['error'].endswith('.Completion.scalarProfile') and row['bindings']['h'] is None, (label, row)
+            assert row['seeded_error'].endswith('.ModuleFailure.unsupported') and row['seeded_bindings']['h'] is None, (label, row)
+            assert row['seeded_bindings']['marker'] == 7 and row['seeded_bindings']['after'] is None, (label, row)
             continue
+        if label == 'seeded_only_callee_missing_actual':
+            assert row['seeded_error'] == error == ['NameError', "name 'missing' is not defined"], (label, row)
+            assert row['error'] == ['NameError', "name 'ord' is not defined"], (label, row)
+            continue
+        if label.startswith('seeded_'):
+            assert error is None and seen['h'] == 7, (label, row)
+            assert row['error'] == (['NameError', "name 'ord' is not defined"] if label.endswith('only_actual') else None)
+            assert row['seeded_error'].endswith('.ModuleFailure.unsupported') and row['seeded_bindings']['h'] is None, (label, row)
+            continue
+        assert row['seeded_error'] == row['error'] and row['seeded_bindings'] == row['bindings'], (label, row)
         assert row['bindings'] == seen and not any(event[0] == 'entry' for event in events), (label, row)
         if label in ('alias_rethrow', 'nonmatching_filter'):
             assert error == ['TypeError', "f() got an unexpected keyword argument 'x'"], (label, error)
