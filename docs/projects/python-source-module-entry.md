@@ -1815,7 +1815,13 @@ of duplicate/MRO, other layout and other metaclass routes.
 
 The module-level profile uses the same native class operation for a method-free
 body of at most 32 statements (`pass`, literal assignments, or simple name
-reads). The module grammar admits up to three base parts. A part is a
+reads). The same namespace plan admits a flat unpack of up to eight closed
+scalar literals into the same number of non-reserved class-local names.
+The whole display is checked before any namespace store is emitted. The
+private display needs no materialized tuple; stores run in target order,
+including repeated targets. Name reads on the RHS of an unpack, arity
+mismatch, and nested, starred, or non-name targets remain outside this
+profile. The module grammar admits up to three base parts. A part is a
 name, a checked scalar literal, or `*` followed by one of those operands
 or an exact tuple display of up to three of them. It evaluates each part
 once, left to right after resolving the builtin builder. A starred display
@@ -1858,8 +1864,19 @@ Unchanged `testbools8.py` still runs with explicit stock seeds.
 `__mro_entries__`, decorators, class mutation, and general descriptor
 access remain excluded.
 
+For a previously checked class name, an assertion of the form
+`assert C().field == literal` can use the ordinary nullary call and attribute
+read. The name is resolved live, construction (including any admitted
+initializer) happens once, then the read uses that returned object, not a
+shortcut through the class namespace. A construction fault prevents the
+read; a read fault prevents the comparison. This is not a new descriptor or
+constructor dispatch profile. Together these paths cover unchanged
+`destructuring-bind.py`; namespaces without `__build_class__` still fail at
+the class statement.
+
 ```sh
 python3.13 -IB scripts/check-python-module-class.py /path/to/pinned/rigorous /tmp/module-class.json
+python3.13 -IB scripts/check-python-class-literal-unpack.py
 ```
 
 ### A single method in a module class
