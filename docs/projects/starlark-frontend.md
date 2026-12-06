@@ -271,6 +271,41 @@ unsupported inputs are propagated as faults. Delivered diagnostics are
 bounded by the existing 65,536-byte output cap and may be raw ordinary
 strings; no stack traceback is included. See the [catch outcome contract](../../Silmaril/Languages/Starlark/Functions/Builtins/Catch/Thms.lean).
 
+### Explicit checked `matches`
+
+The per-entry `.matches` capability supplies `matches(pattern, str)`. Both
+required parameters accept positional or keyword ordinary strings, including
+raw ordinary strings but not `bytes`. The normal operand and expansion
+pipeline runs first. After expansion, excess positionals win over type
+checking, positional types are checked left to right, then keywords in
+reached order (unexpected name, duplicate or type as applicable), then
+missing parameters in declaration order. Compilation follows successful
+binding. The builtin makes no further calls and leaves the entire reached
+state unchanged on either outcome.
+
+The admitted regexp grammar is a concatenation of Unicode literal runes,
+dot (any rune except LF), ASCII punctuation escaped with a backslash,
+and `\a`, `\f`, `\n`, `\r`, `\t`, `\v`. A piece can have `*`, `+`, or `?`,
+optionally followed by the lazy `?`; greediness cannot change this Boolean
+observation. The empty concatenation is admitted. Unescaped `^` and `$`
+are allowed only at the outer start and end, respectively, and `$` requires
+the actual end (not before a trailing newline). Otherwise matching searches
+over all rune boundaries, including end of input. Grouping, alternation,
+classes, counts, flags, and other escapes/anchors are outside this fragment.
+The pattern must be valid UTF-8; the subject cursor converts each malformed
+byte to a separate U+FFFD, as Go regexp input does. NUL is an ordinary rune.
+
+The reusable [linear regexp checker](../../Silmaril/Semantics/Accept/LinearRegex/Thms.lean)
+proves that its suffix table decides the word-splitting language, not a
+backtracking search. Each piece adds one pass through the subject. The host
+checks at most 256 pattern bytes and then (after compilation) 4,096 subject
+bytes. Recognized invalid regexp syntax, unsupported syntax (which may also
+be malformed outside the admitted fragment), and model limits are separate
+typed faults. This is not an implementation of every Go parser diagnostic:
+UTF-8 validation covers the whole pattern first, invalid syntax is classified
+rather than rendered, and `catch` does not promise to deliver these new faults
+as Go text. See the [checked call contract](../../Silmaril/Languages/Starlark/Functions/Builtins/Matches/Thms.lean).
+
 ### Pinned assertion host audit
 
 The original Go `starlarktest.LoadAssertModule` supplies six builtin values:
@@ -298,14 +333,16 @@ negative tests reach `catch` and `matches` twelve times each. `_floateq`,
 line 3. With an explicit unprovisioned producer, preparation stops at
 `_floateq`; when supplying only `.floatEq`, it instead stops at `error`
 (pinned Go `20:3`). Supplying `.report` as well advances to `catch`
-(Go `42:11`); adding `.catchError` advances to `matches` (Go `45:14`).
-These failures are before producer initialization or consumer execution.
-Of the twelve stock callback diagnostics, eight are reproduced by running
-the exact callback operands in separate wrappers. The remaining four need
-index, mixed-operand, or assignment diagnostic provenance. `matches` still
-needs a checked regexp contract, `_freeze` a recursive freeze capability,
-and `module` a carrier with coherent field observations. Lean does not
-execute the stock harness.
+(Go `42:11`); adding `.catchError` advances to `matches` (Go `45:14`), and
+adding `.matches` advances to `_freeze` (Go `48:10`). These failures are
+before producer initialization or consumer execution. All twelve exact
+Go pattern/message pairs are admitted by the checked regexp grammar, but
+replaying the measured strings is not equivalent to running the original
+callbacks: eight diagnostics are reproduced in separate exact-operand
+wrappers, and four still need index, mixed-operand, or assignment diagnostic
+provenance. `_freeze` still needs recursive freeze and `module` (Go `50:10`
+once `_freeze` is supplied) needs a carrier with coherent field observations.
+Lean does not execute the stock harness.
 
 ## Module initialization
 

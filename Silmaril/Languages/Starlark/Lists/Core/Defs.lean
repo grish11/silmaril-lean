@@ -133,12 +133,14 @@ inductive HostBuiltin where
   | floatEq
   | report
   | catchError
+  | matches
   deriving DecidableEq, BEq, ReflBEq, LawfulBEq, Repr
 
 def HostBuiltin.sourceName : HostBuiltin → String
   | .floatEq => "_floateq"
   | .report => "error"
   | .catchError => "catch"
+  | .matches => "matches"
 
 /-- Find an explicitly supplied capability by its canonical source name. -/
 def HostBuiltin.resolve (supplied : List HostBuiltin) (name : String) : Option HostBuiltin :=
@@ -229,6 +231,7 @@ def Builtin.name : Builtin → String
   | .host .floatEq => "floateq"
   | .host .report => "error"
   | .host .catchError => "catch"
+  | .host .matches => "matches"
   | .bytesConvert => "bytes"
   | .fail => "fail"
   | .reversed => "reversed"
@@ -465,7 +468,24 @@ structure State where
   Entries are body bytes, not stack traces or formatted diagnostics. -/
   reports : Option (Array (Array UInt8)) := none
 
+inductive MatchesParameter where
+  | pattern | str
+  deriving Repr, DecidableEq
+
+/-- Recognized Go regexp syntax errors, not omissions or model bounds. -/
+inductive RegexInvalid where
+  | utf8 | trailingBackslash | escape | missingRepeat | nestedRepeat
+  deriving Repr, DecidableEq
+
 inductive Error where
+  | matchesMissing (parameter : MatchesParameter)
+  | matchesDuplicate (parameter : MatchesParameter)
+  | matchesKeyword (name : String)
+  | matchesType (parameter : MatchesParameter) (keyword : Bool) (value : Value)
+  | regexInvalid (kind : RegexInvalid)
+  | regexUnsupported (token : Char)
+  | regexParserBudget
+  | regexByteLimit (parameter : MatchesParameter) (size : Nat)
   | catchMissing
   | catchDuplicate
   | catchKeyword (name : String)
