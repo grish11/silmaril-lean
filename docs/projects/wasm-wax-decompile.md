@@ -447,6 +447,30 @@ python3 -I tests/wax-full/decompile/roundtrip.py path/to/wax-linux-x86_64 .lake/
 This is evidence, not a proof. The Lean-checked round trip through the repository's own
 lowerer and parser is the `RoundTrip` stage.
 
+## First checked parser/lowerer profile
+
+`Silmaril.Wasm.Wax.Full.Decompile.RoundTrip` names the smallest inhabited singleton profile for
+the next proof. `SingleI32Const` contains one module with one final function type, one exported
+function, no imports or other sections, and a body consisting of one `i32.const`. The profile is
+structural, so membership does not depend on pipeline success. This draft does not claim that the
+production pipeline evaluates to the singleton.
+
+`sourcePrefix_of_stages` proves the lawful Convert → Render → Parse composition under explicit
+success hypotheses. The executable `pipelineExact` guard then runs the complete production
+`pipeline singleI32Const` and checks the resulting Core module's types, sections, function body,
+and export against the singleton profile. This is an executable check, not a kernel proof.
+
+The first missing proof theorem is a lowering readback lemma for the parsed rendering of
+`singleI32Const`, followed by a composition lemma through the resolver and Core projection. This
+is source-input work and does not state a byte-input theorem.
+
+The concrete round trip is currently blocked by the production lowering phase. `Lower.lowerModule`
+depends on `partial def lowerFields` and related partial traversals, so kernel evaluation cannot
+reduce `pipeline singleI32Const`. The smallest missing production theorem is a lowering readback
+lemma for the parsed rendering of `singleI32Const`, yielding the original Core module. A general
+version is the decompiler-specific `LoweringSound` fact. The existing fragment-lane `ParserSound`
+and `LoweringSound` statements do not provide it for `Convert.decompile`.
+
 ## Input stage
 
 `Input.ofModule` and `Input.ofBytes` define what the decompiler accepts. Their errors are separate:
