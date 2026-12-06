@@ -186,3 +186,9 @@ expect = "reject"
 error = "occurs before a hole"
 covers = ["holes", "compound-assign", "type-ascription"]
 note = "`x <<= (_ : i32)`: an ascribed hole is rejected like a bare one."
+
+[[case]]
+file = "compound_hole_block.wax"
+expect = "accept"
+covers = ["holes", "compound-assign", "block"]
+note = "A compound assignment whose right-hand side is a block with its own holes: they take the block's own values, so the target read before the block does not make them out of order."

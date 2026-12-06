@@ -50,6 +50,23 @@
   "wat_sugar": "ok",
   "wax_fmt": "ok"
  },
+ "compound_hole_block.wax": {
+  "core_bytes": 61,
+  "core_sha256": "144adeef9d5b0ea0bd75a32b61240bae919c901a1c1b74ad7d6ff8fcc44d3125",
+  "custom": [
+   [
+    "name",
+    "7cb0412319f6c7c3d90397dece97ddc3f44433caaa02a5b914ee72db5d745dd4"
+   ]
+  ],
+  "exit": 0,
+  "validate": "ok",
+  "wat": "ok",
+  "wat_metadata": "ok",
+  "wat_self": "ok",
+  "wat_sugar": "ok",
+  "wax_fmt": "ok"
+ },
  "crash_let_untyped.wax": {
   "diagnostic": "internal error: Invalid_argument(\"option is None\")",
   "exit": 125

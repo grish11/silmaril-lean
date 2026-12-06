@@ -790,6 +790,13 @@
   "names": "ok",
   "roundtrip": "bytes"
  },
+ "locals-globals/compound_hole_block.wax": {
+  "custom": "ok",
+  "faithful": "bytes",
+  "fixpoint": "ok",
+  "names": "ok",
+  "roundtrip": "bytes"
+ },
  "locals-globals/default_init.wax": {
   "custom": "ok",
   "faithful": "differs: section ids 10",

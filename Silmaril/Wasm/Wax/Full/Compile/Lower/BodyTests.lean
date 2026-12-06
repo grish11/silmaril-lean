@@ -332,6 +332,12 @@ def hole : Instr Loc := e .hole
 -- A hole-free compound assignment is unchanged.
 #guard compile "f" [("x", .i32)] [.i32] [setOp "x" (some .sub) (int "5"), get "x"] ==
   "local.get $x i32.const 5 i32.sub local.set $x local.get $x"
+-- Holes inside a block on the right-hand side are that block's own (`holeEvents` does not
+-- descend into it): they take values pushed inside it, so the target read before the block
+-- is not out of order (`locals-globals/compound_hole_block`, as the reference accepts).
+#guard compile "f" [("x", .i32)] [.i32]
+    [setOp "x" (some .add) (e (.block none ⟨[], [.i32]⟩ (body [int "1", bin .add hole (int "2")]))), get "x"] ==
+  "local.get $x block (result i32) i32.const 1 i32.const 2 i32.add end i32.add local.set $x local.get $x"
 -- After `unreachable` the stack is polymorphic: a hole takes a fresh value.
 #guard (compile "f" [] [.i32] [e .unreachable, bin .mul hole (int "2")]).startsWith "unreachable"
 -- A block with parameters takes them off the stack (`control/block_params`).
