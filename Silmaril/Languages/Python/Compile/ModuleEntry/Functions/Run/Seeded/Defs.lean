@@ -2442,9 +2442,11 @@ def observeTupleIdentityCall (space : Namespace) (context : CallContext)
     (destination : Core.Module.Functions.Destination) (name : String) (test : TupleIdentity.Test)
     (allowIterator : Bool := true) : Effect × Heap :=
   let read name := (Core.Module.SeededCall.Operand.global name).eval space #v[]
-  let project := if allowIterator then ordinaryValue? else fun value => match value with
-    | .tupleIterator _ | .listIterator _ | .rangeRef .iterator _ => none
-    | other => ordinaryValue? other
+  let project : Value → Option Core.Closure.Value := match allowIterator with
+    | true => ordinaryValue?
+    | false => fun
+      | .tupleIterator _ | .listIterator _ | .rangeRef .iterator _ => none
+      | other => ordinaryValue? other
   let checked : Except Failure (Value × Bool) := do
     let callee ← read name
     let answer ← test.evaluate context.heap (fun name => (read name).map project) .unsupported
