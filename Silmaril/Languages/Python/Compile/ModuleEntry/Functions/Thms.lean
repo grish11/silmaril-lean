@@ -7,6 +7,7 @@ public import Silmaril.Languages.Python.Compile.ModuleEntry.Thms
 import Silmaril.Languages.Python.Core.Binary64.Thms
 import Silmaril.Proofs.Languages.Python.Compile.ModuleEntry.Functions.TextSlice
 import Silmaril.Proofs.Languages.Python.Compile.ModuleEntry.Functions.LiteralDefaultLambda
+import Silmaril.Proofs.Languages.Python.Compile.ModuleEntry.Functions.LiteralTupleExpansion
 
 public section
 namespace Silmaril.Languages.Python.Compile.ModuleEntry.Functions
@@ -34,6 +35,15 @@ theorem lowerArgumentOperand_numeric (scope : Source.Scope) {source : Source.Exp
   unfold lowerArgumentOperand
   split <;> rename_i found <;> simp [checked] at found
   cases found; rfl
+
+/-- A successful expansion keeps all expressions in source order and
+admits at most four exact-integer positional actuals. -/
+theorem literalTupleExpansion_spec {arguments flattened : List (Source.ArgumentKind × Source.Expr)}
+    (expanded : literalTupleExpansion? arguments = some flattened) :
+    ∃ leading items, arguments = leading ++ [(.unpackIterable, .tuple items)] ∧
+      flattened = leading ++ items.map (.positional, ·) ∧ flattened.length ≤ 4 ∧
+      flattened.all (fun argument => (exactIntActual? argument).isSome) = true :=
+  Proofs.Languages.Python.Compile.ModuleEntry.Functions.literalTupleExpansion_spec expanded
 
 /-- The lambda profile checks the return separately and stores exactly the
 same ordered literal suffix as a checked definition. -/
