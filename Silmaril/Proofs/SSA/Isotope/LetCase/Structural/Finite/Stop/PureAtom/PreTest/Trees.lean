@@ -100,6 +100,7 @@ theorem vleaf_prune : {n : Nat} → {Γ : BoundCtx (Ty α) n} → {A : Ty α} �
     · simp only [Skel.pruneSlot, e, ite_false]
       exact ⟨vleaf_prune L x b hL, vleaf_prune R x b hR⟩
   | _, _, _, .req _ _ _ _ _ _ N, x, b, h => vleaf_prune N x.succ b h
+  | _, _, _, .req2 _ _ _ _ _ _ _ N, x, b, h => vleaf_prune N x.succ.succ b h
 
 /-- A value leaf runs purely. -/
 theorem leaf_run (δ : Code Σ' → Bool) {n : Nat} {Γ : BoundCtx (Ty α) n} {A : Ty α}
@@ -151,6 +152,53 @@ theorem avoid_snoc {n : Nat} {Γ : BoundCtx (Ty α) n} {A X : Ty α} {a : α} (h
       obtain ⟨m, hm, em⟩ := hπ _ b hb
       exact absurd (Code.input.inj em) (by omega)
     | succ j => exact hk) h
+
+/-- The environment extended by the fresh pair reply `(input N, input (N + 1))`. -/
+abbrev freshEnv2 {n : Nat} {Γ : BoundCtx (Ty α) n} (ρ : BoundEnv (CVal α Σ') Γ) (a c : α)
+    (N : Nat) : BoundEnv (CVal α Σ') ((Γ.snoc (.base a)).snoc (.base c)) :=
+  (ρ.snoc (freshReply (rfl : Ty.base a = .base a) N)).snoc
+    (freshReply (rfl : Ty.base c = .base c) (N + 1))
+
+omit [∀ k, Preorder (P k)] in
+theorem fresh2 {n : Nat} {Γ : BoundCtx (Ty α) n} {ρ : BoundEnv (CVal α Σ') Γ} {N : Nat} {a c : α}
+    (sep : CSeparated ρ) (tsep : TSep ρ) (bnd : CBounded ρ N) (tbnd : TBnd ρ N) :
+    CSeparated (freshEnv2 ρ a c N) ∧ TSep (freshEnv2 ρ a c N) ∧
+      CBounded (freshEnv2 ρ a c N) (N + 1 + 1) ∧ TBnd (freshEnv2 ρ a c N) (N + 1 + 1) := by
+  obtain ⟨sep1, bnd1⟩ := fresh_separated sep bnd (rfl : Ty.base a = .base a)
+  obtain ⟨sep2, bnd2⟩ := fresh_separated sep1 bnd1 (rfl : Ty.base c = .base c)
+  exact ⟨sep2, tsep_snoc (tsep_snoc tsep tbnd rfl) (tbnd_snoc tbnd rfl) rfl, bnd2,
+    tbnd_snoc (tbnd_snoc tbnd rfl) rfl⟩
+
+omit [∀ k, Preorder (P k)] in
+/-- The two fresh reply components are not answered by the assignment. -/
+theorem avoid_snoc2 {n : Nat} {Γ : BoundCtx (Ty α) n} {A : Ty α} {a c : α}
+    {ρ : BoundEnv (CVal α Σ') Γ} {N : Nat} {π : Code Σ' → Option Bool}
+    (hπ : ∀ c b, π c = some b → ∃ m < N, c = Code.input m)
+    (S : SK ((Γ.snoc (.base a)).snoc (.base c)) A)
+    (h : S.TAvoid (Fin.cases False (Fin.cases False (Known ρ π)))) :
+    S.TAvoid (Known (freshEnv2 ρ a c N) π) :=
+  avoid_mono S (fun j hk => by
+    obtain ⟨hj, hs'⟩ := hk
+    cases j using Fin.cases with
+    | zero =>
+      have e0 : codeOf (freshEnv2 ρ a c N) 0 hj = Code.input (N + 1) :=
+        freshReply_cast (G := G) (gsrc := gsrc) (gtrg := gtrg) (K := K) (P := P) (src := src)
+          (trg := trg) (a₀ := a₀) rfl hj (N + 1)
+      rw [e0] at hs'
+      obtain ⟨b, hb⟩ := Option.isSome_iff_exists.mp hs'
+      obtain ⟨m, hm, em⟩ := hπ _ b hb
+      exact absurd (Code.input.inj em) (by omega)
+    | succ j =>
+      cases j using Fin.cases with
+      | zero =>
+        have e0 : codeOf (freshEnv2 ρ a c N) (Fin.succ 0) hj = Code.input N :=
+          freshReply_cast (G := G) (gsrc := gsrc) (gtrg := gtrg) (K := K) (P := P) (src := src)
+            (trg := trg) (a₀ := a₀) rfl hj N
+        rw [e0] at hs'
+        obtain ⟨b, hb⟩ := Option.isSome_iff_exists.mp hs'
+        obtain ⟨m, hm, em⟩ := hπ _ b hb
+        exact absurd (Code.input.inj em) (by omega)
+      | succ j => exact ⟨hj, hs'⟩) h
 
 omit [∀ k, Preorder (P k)] in
 theorem size_prune_test {n : Nat} {Γ : BoundCtx (Ty α) n} {A : Ty α} (x : Fin n)
@@ -242,6 +290,15 @@ theorem tree_read : (fuel : Nat) → {n : Nat} → {Γ : BoundCtx (Ty α) n} →
       · cases ht2
       · obtain ⟨e', rfl⟩ := PreProdProofs.oeval_ok hy
         exact of_mul_ne_one' e' v huv
+    | req2 k' p' q' v' a' c' ha' Un =>
+      exfalso
+      obtain ⟨c, hc⟩ := leaf_run _ dt du ht hu vT ρ
+      have hm := h _ δ0 (by rw [hc]; exact mem_pure.mpr ⟨rfl, rfl⟩)
+      have e : trun (fun c => (π c).getD false)
+          ((Skel.req2 k' p' q' v' a' c' ha' Un : SK Γ A).termDer true) ρ = _ :=
+        trun_request2 _ k' p' v' ha' (Un.termDer true) ρ
+      rw [e] at hm
+      exact ok_not_req hm
   | req k p q v a ha Tn =>
     have eT : ∀ δ, trun δ ((Skel.req k p q v a ha Tn : SK Γ A).termDer true) ρ = _ :=
       fun δ => trun_requestF δ k p v (Tn.termDer true) ρ
@@ -296,6 +353,82 @@ theorem tree_read : (fuel : Nat) → {n : Nat} → {Γ : BoundCtx (Ty α) n} →
             (Refinement.refl (Un.termDer true).toHasType))
       · obtain ⟨e', rfl⟩ := PreProdProofs.oeval_ok hy
         exact absurd huv (of_mul_ne_one' e' v)
+    | req2 k' p' q' v' a' c' ha' Un =>
+      exfalso
+      have hm := h _ δ0 (tag _)
+      have eU : trun (fun c => (π c).getD false)
+          ((Skel.req2 k' p' q' v' a' c' ha' Un : SK Γ A).termDer true) ρ = _ :=
+        trun_request2 _ k' p' v' ha' (Un.termDer true) ρ
+      rw [eU] at hm
+      obtain rfl := tag_key hm
+      exact absurd (ha.symm.trans ha') (by intro e; cases e)
+  | req2 k p q v a c ha Tn =>
+    have eT : ∀ δ, trun δ ((Skel.req2 k p q v a c ha Tn : SK Γ A).termDer true) ρ = _ :=
+      fun δ => trun_request2 δ k p v ha (Tn.termDer true) ρ
+    have tag : ∀ δ, (Except.error ⟨(TSig.eprim k p : Σ'), v.eval ρ⟩,
+        (1 : FreeMonoid (CEvent α Σ'))) ∈
+        Tagged.outcomes (trun δ ((Skel.req2 k p q v a c ha Tn : SK Γ A).termDer true) ρ) := by
+      intro δ
+      rw [eT, Tagged.mem_bind]
+      exact .inl ⟨_, rfl, mem_oeval.mpr ⟨p, le_rfl, mem_pending.mpr (.inl ⟨rfl, rfl⟩)⟩⟩
+    cases U with
+    | test x hx L R =>
+      exact split x hx aU.1 (fun b => by
+        have := size_prune_test x hx L R b
+        have : ((Skel.req2 k p q v a c ha Tn : SK Γ A).pruneSlot x b).size ≤
+          (Skel.req2 k p q v a c ha Tn : SK Γ A).size := size_prune _ x b
+        omega)
+    | leaf et eu ht' hu' =>
+      exfalso
+      obtain ⟨c', hc⟩ := leaf_run _ et eu ht' hu' vU ρ
+      have hm := h _ δ0 (tag _)
+      rw [hc] at hm
+      cases (mem_pure.mp hm).1
+    | req k' p' q' v' a' ha' Un =>
+      exfalso
+      have hm := h _ δ0 (tag _)
+      have eU : trun (fun c => (π c).getD false)
+          ((Skel.req k' p' q' v' a' ha' Un : SK Γ A).termDer true) ρ = _ :=
+        trun_requestF _ k' p' v' (Un.termDer true) ρ
+      rw [eU] at hm
+      obtain rfl := tag_key hm
+      exact absurd (ha'.symm.trans ha) (by intro e; cases e)
+    | req2 k' p' q' v' a' c' ha' Un =>
+      have eU : ∀ δ, trun δ ((Skel.req2 k' p' q' v' a' c' ha' Un : SK Γ A).termDer true) ρ = _ :=
+        fun δ => trun_request2 δ k' p' v' ha' (Un.termDer true) ρ
+      have hm := h _ δ0 (tag _)
+      rw [eU] at hm
+      obtain rfl := tag_key hm
+      obtain ⟨hpp, hcode⟩ := tag_same hm
+      obtain rfl := MixedProofs.eval_injective_of (pe := false) sep bnd hcode
+      have hac := ha.symm.trans ha'
+      injection hac with h1 h2
+      injection h1 with h1
+      injection h2 with h2
+      subst h1
+      subst h2
+      obtain ⟨sep2, tsep2, bnd2, tbnd2⟩ := fresh2 (a := a) (c := c) sep tsep bnd tbnd
+      have ihn := ih Tn Un (by
+          change Tn.size + 1 + (Un.size + 1) ≤ fuel + 1 at hs
+          omega) (atomic_snoc' (atomic_snoc' hΓ rfl) rfl) (freshEnv2 ρ a c N) sep2 tsep2
+        (N + 1 + 1) bnd2 tbnd2 π
+        (fun c' b e => by
+          obtain ⟨m, hm, em⟩ := hπ c' b e
+          exact ⟨m, by omega, em⟩)
+        (avoid_snoc2 hπ Tn aT) (avoid_snoc2 hπ Un aU) vT vU
+        (fun δ hc => by
+          have := bind_cancelG k p p' (v.eval ρ) _ _ (by rw [← eT, ← eU]; exact h δ hc)
+            (freshPair ha N)
+          rw [freshPair_cast] at this
+          exact this)
+      have hv : HasType Σ' Γ₀ Γ v.term (src k) := v.derivation.toHasType
+      have hp : HasType Σ' Γ₀ Γ (.op (TSig.eprim k p : Σ') v.term) (.product (.base a) (.base c)) :=
+        ha ▸ .op (f := (TSig.eprim k p : Σ')) hv
+      have hq : HasType Σ' Γ₀ Γ (.op (TSig.eprim k p' : Σ') v.term) (.product (.base a) (.base c)) :=
+        ha ▸ .op (f := (TSig.eprim k p' : Σ')) hv
+      exact (Refinement.let₂ (Refinement.refl hp) ihn).trans
+        (Refinement.let₂ (.primitive (Or.inl ⟨k, p, p', v.term, hpp, rfl, rfl⟩) hp hq)
+          (Refinement.refl (Un.termDer true).toHasType))
 
 /-- **Readback of two independent request/test trees** at the canonical codes. -/
 theorem tree_refine {n : Nat} {Γ : BoundCtx (Ty α) n} {A : Ty α} (hΓ : Atomic Γ) (T U : SK Γ A)

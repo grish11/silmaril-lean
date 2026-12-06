@@ -175,6 +175,87 @@ theorem operand_var {n : Nat} {Γ : BoundCtx (Ty α) n} (hΓ : Atomic Γ)
   rw [this]
   rfl
 
+/-! ## Pair replies of an opaque leaf -/
+
+omit [∀ k, Preorder (P k)] in
+theorem pair_agree {n : Nat} {Γ : BoundCtx (Ty α) n} {X A B : Ty α} (ρ : BoundEnv (CVal α Σ') Γ)
+    (x : CVal α Σ' X) (y₁ : CVal α Σ' A) (y₂ : CVal α Σ' B) :
+    ∀ i, HEq ((((ρ.snoc x).snoc y₁).snoc y₂)
+      ((BoundCtx.Renaming.underTwoBinders Γ X A B).toFun i)) (((ρ.snoc y₁).snoc y₂) i) :=
+  fun i => Fin.cases HEq.rfl (Fin.cases HEq.rfl (fun _ => HEq.rfl)) i
+
+theorem trun_let₂ (δ : Code Σ' → Bool) {n : Nat} {Γ : BoundCtx (Ty α) n} {e : Tm Empty Σ' n}
+    {A B C : Ty α} (d : Derivation Σ' Γ₀ Γ e (.product A B)) {c : Tm Empty Σ' (n + 2)}
+    (dc : Derivation Σ' Γ₀ ((Γ.snoc A).snoc B) c C) (ρ : BoundEnv (CVal α Σ') Γ) :
+    trun δ (.let₂ d dc) ρ = (trun δ d ρ >>= fun y => trun δ dc ((ρ.snoc y.1).snoc y.2)) :=
+  rfl
+
+theorem trun_bv (δ : Code Σ' → Bool) {n : Nat} {Γ : BoundCtx (Ty α) n} (i : Fin n)
+    (ρ : BoundEnv (CVal α Σ') Γ) :
+    trun δ (Derivation.bv (Φ := Σ') (Γ := Γ₀) (β := Γ) (ι := i)) ρ = pure (ρ i) :=
+  rfl
+
+theorem ocrun_let₂ {n : Nat} {Γ : BoundCtx (Ty α) n} {e : Tm Empty Σ' n}
+    {A B C : Ty α} (d : Derivation Σ' Γ₀ Γ e (.product A B)) {c : Tm Empty Σ' (n + 2)}
+    (dc : Derivation Σ' Γ₀ ((Γ.snoc A).snoc B) c C) (ρ : BoundEnv (CVal α Σ') Γ) :
+    PreProd.ocrun (.let₂ d dc) ρ =
+      (PreProd.ocrun d ρ >>= fun y => PreProd.ocrun dc ((ρ.snoc y.1).snoc y.2)) :=
+  rfl
+
+theorem ocrun_bv {n : Nat} {Γ : BoundCtx (Ty α) n} (i : Fin n) (ρ : BoundEnv (CVal α Σ') Γ) :
+    PreProd.ocrun (Derivation.bv (Φ := Σ') (Γ := Γ₀) (β := Γ) (ι := i)) ρ = pure (ρ i) :=
+  rfl
+
+/-- The run of a continuation on a pair reply is the run of its `pairBody` on
+the two components. -/
+theorem trun_pairBody (δ : Code Σ' → Bool) {n : Nat} {Γ : BoundCtx (Ty α) n} {X : Ty α} {a c : α}
+    (ha : X = .product (.base a) (.base c)) {body : Tm Empty Σ' (n + 1)} {A : Ty α}
+    (db : Derivation Σ' Γ₀ (Γ.snoc X) body A)
+    (dpb : Derivation Σ' Γ₀ ((Γ.snoc (.base a)).snoc (.base c)) (pairBody body) A)
+    (ρ : BoundEnv (CVal α Σ') Γ) (y : CVal α Σ' X) :
+    Tagged.outcomes (trun δ db (ρ.snoc y)) =
+      Tagged.outcomes (trun δ dpb ((ρ.snoc (cast (congrArg (CVal α Σ') ha) y).1).snoc
+        (cast (congrArg (CVal α Σ') ha) y).2)) := by
+  subst ha
+  have eq := Stop.Pure.PureProofs.equiv_of_allTrue (pe := TEff.pure) (pair_replay db.toHasType)
+  rw [trun_of_abortEquiv δ db (Derivation.let₂ (Derivation.bv (ι := 0))
+      (dpb.rename (BoundCtx.Renaming.underTwoBinders Γ _ _ _))) (.equiv eq) _, trun_let₂, trun_bv,
+    pure_bind]
+  exact congrArg Tagged.outcomes (trun_rename δ dpb _ _ _ (pair_agree ρ y _ _))
+
+theorem ocrun_pairBody {n : Nat} {Γ : BoundCtx (Ty α) n} {X : Ty α} {a c : α}
+    (ha : X = .product (.base a) (.base c)) {body : Tm Empty Σ' (n + 1)} {A : Ty α}
+    (db : Derivation Σ' Γ₀ (Γ.snoc X) body A)
+    (dpb : Derivation Σ' Γ₀ ((Γ.snoc (.base a)).snoc (.base c)) (pairBody body) A)
+    (ρ : BoundEnv (CVal α Σ') Γ) (y : CVal α Σ' X) :
+    PreProd.ocrun db (ρ.snoc y) =
+      PreProd.ocrun dpb ((ρ.snoc (cast (congrArg (CVal α Σ') ha) y).1).snoc
+        (cast (congrArg (CVal α Σ') ha) y).2) := by
+  subst ha
+  rw [PreProdProofs.ocrun_of_abortEquiv db (Derivation.let₂ (Derivation.bv (ι := 0))
+      (dpb.rename (BoundCtx.Renaming.underTwoBinders Γ _ _ _)))
+    (.equiv (Stop.Pure.PureProofs.equiv_of_allTrue (pe := false) (pair_replay db.toHasType))) _,
+    ocrun_let₂, ocrun_bv, pure_bind]
+  exact PreProdProofs.ocrun_rename dpb _ _ _ (pair_agree ρ y _ _)
+
+/-- The `pairBody` of an opaque continuation is an opaque leaf. -/
+theorem indiff_pairBody {n : Nat} {Γ : BoundCtx (Ty α) n} {X : Ty α} {a c : α}
+    (ha : X = .product (.base a) (.base c)) {body : Tm Empty Σ' (n + 1)} {A : Ty α}
+    (db : Derivation Σ' Γ₀ (Γ.snoc X) body A)
+    (dpb : Derivation Σ' Γ₀ ((Γ.snoc (.base a)).snoc (.base c)) (pairBody body) A)
+    (hd : Indiff db) : Indiff dpb := fun δ ρ'' => by
+  obtain ⟨ρ, y₁, y₂, rfl⟩ : ∃ (ρ : BoundEnv (CVal α Σ') Γ) (y₁ : CVal α Σ' (.base a))
+      (y₂ : CVal α Σ' (.base c)), ρ'' = (ρ.snoc y₁).snoc y₂ :=
+    ⟨fun j => ρ'' j.succ.succ, ρ'' (Fin.succ 0), ρ'' 0,
+      funext (Fin.cases rfl (Fin.cases rfl (fun _ => rfl)))⟩
+  have e : cast (congrArg (CVal α Σ') ha)
+      (cast (congrArg (CVal α Σ') ha).symm ((y₁, y₂) : CVal α Σ' (.product (.base a) (.base c)))) =
+      (y₁, y₂) := by rw [cast_cast]; exact cast_eq _ _
+  have h1 := trun_pairBody δ ha db dpb ρ (cast (congrArg (CVal α Σ') ha).symm (y₁, y₂))
+  have h2 := ocrun_pairBody ha db dpb ρ (cast (congrArg (CVal α Σ') ha).symm (y₁, y₂))
+  rw [e] at h1 h2
+  rw [← h1, hd δ, h2]
+
 omit [∀ k, Preorder (P k)] in
 /-- An opaque leaf at a separated environment: its normal head, with its runs. -/
 theorem leaf_head {n : Nat} {Γ : BoundCtx (Ty α) n} (hΓ : Atomic Γ) {t : Tm Empty Σ' n}
@@ -311,6 +392,87 @@ theorem readTO : (fuel : Nat) → {n : Nat} → {Γ : BoundCtx (Ty α) n} → {A
       · obtain ⟨e', rfl⟩ := PreProdProofs.oeval_ok hy
         exact absurd huv (of_mul_ne_one₂ e' vv)
 
+  | req2 k p q v a c ha Tn =>
+    obtain ⟨u, ph, hu⟩ := leaf_head hΓ d
+    have hdu := indiff_congr d ph.typing hu hd
+    have eT : ∀ δ, trun δ ((Skel.req2 k p q v a c ha Tn : SK Γ A).termDer true) ρ = _ :=
+      fun δ => trun_request2 δ k p v ha (Tn.termDer true) ρ
+    have runs : ∀ δ, Tagged.outcomes (trun δ d ρ) = Tagged.outcomes (trun δ ph.typing ρ) :=
+      fun δ => by rw [trun_of_abortEquiv δ d ph.typing (abortEquiv_mono hu) ρ]
+    have tagT : (Except.error ⟨(TSig.eprim k p : Σ'), v.eval ρ⟩,
+        (1 : FreeMonoid (CEvent α Σ'))) ∈
+        Tagged.outcomes (PreProd.ocrun ph.typing ρ) := by
+      rw [← hdu (fun c => (π c).getD false) ρ, ← runs]
+      apply h _ δ0
+      rw [eT, Tagged.mem_bind]
+      exact .inl ⟨_, rfl, mem_oeval.mpr ⟨p, le_rfl, mem_pending.mpr (.inl ⟨rfl, rfl⟩)⟩⟩
+    cases ph with
+    | ret w =>
+      exfalso
+      rw [PHead.typing, PreProdProofs.ocrun_free] at tagT
+      cases (mem_pure.mp tagT).1
+    | @request _ _ _ f hf arg body typed next heads replay =>
+      change _ ∈ Tagged.outcomes (PreProd.ocrun (.let₁ (.op arg.derivation) typed) ρ) at tagT
+      rw [PreProdProofs.request_ocrun, Tagged.mem_bind] at tagT
+      cases f with
+      | gen g => exact absurd rfl hf
+      | prim key qf =>
+      rcases tagT with ⟨tc, htc, hmem⟩ | ⟨y, uu, vv, hy, _, huv⟩
+      · obtain ⟨_, p'', hp'', hc⟩ := oeval_error hmem
+        obtain ⟨hf', harg⟩ := CCall.mk.inj ((Except.error.inj htc).trans hc)
+        obtain ⟨hk, hpp⟩ := PrSig.prim.inj hf'
+        subst hk
+        obtain rfl := eq_of_heq hpp
+        have hcode : arg.eval ρ = v.eval ρ := (eq_of_heq harg).symm
+        obtain rfl := MixedProofs.eval_injective_of (pe := false) (A := src k) sep bnd hcode
+        have hd' : Indiff (.let₁ (.op (f := (TSig.eprim k qf : Σ')) arg.derivation) typed) :=
+          indiff_congr d _ hu hd
+        have hbody := indiff_bodyF k qf arg typed hd'
+        have hbP : HasType Σ' Γ₀ (Γ.snoc (.product (.base a) (.base c))) body A :=
+          ha ▸ typed.toHasType
+        obtain ⟨dpb⟩ := Derivation.ofHasType (pairBody_typed hbP)
+        have hpb := indiff_pairBody ha typed dpb hbody
+        have incl : ∀ δ, Cons π δ → Tagged.outcomes (trun δ ((Skel.req2 k p q arg a c ha Tn).termDer true) ρ) ⊆
+            Tagged.outcomes (trun δ (.let₁ (.op (f := (TSig.eprim k qf : Σ')) arg.derivation)
+              typed) ρ) := fun δ hc => by
+          rw [← trun_of_abortEquiv δ d _ (abortEquiv_mono hu) ρ]
+          exact h δ hc
+        obtain ⟨sep2, tsep2, bnd2, tbnd2⟩ := fresh2 (a := a) (c := c) sep tsep bnd tbnd
+        have ihn := ih Tn (by change Tn.size + 1 ≤ fuel + 1 at hs; omega)
+          (atomic_snoc' (atomic_snoc' hΓ rfl) rfl) (freshEnv2 ρ a c N) sep2 tsep2 (N + 1 + 1) bnd2
+          tbnd2 π
+          (fun c' b e => by
+            obtain ⟨m, hm, em⟩ := hπ c' b e
+            exact ⟨m, by omega, em⟩)
+          (avoid_snoc2 hπ Tn aT) dpb hpb
+          (fun δ hc => by
+            have hc1 := incl δ hc
+            rw [eT, trun_requestF] at hc1
+            have := bind_cancelG k p qf (arg.eval ρ) _ _ hc1 (freshPair ha N)
+            rw [trun_pairBody δ ha typed dpb ρ (freshPair ha N), freshPair_cast] at this
+            exact this)
+        have hv : HasType Σ' Γ₀ Γ arg.term (src k) := arg.derivation.toHasType
+        have hpP : HasType Σ' Γ₀ Γ (.op (TSig.eprim k p : Σ') arg.term)
+            (.product (.base a) (.base c)) := ha ▸ .op (f := (TSig.eprim k p : Σ')) hv
+        have hqP : HasType Σ' Γ₀ Γ (.op (TSig.eprim k qf : Σ') arg.term)
+            (.product (.base a) (.base c)) := ha ▸ .op (f := (TSig.eprim k qf : Σ')) hv
+        have hTn : HasType Σ' Γ₀ ((Γ.snoc (.base a)).snoc (.base c)) (Tn.term true) A :=
+          (Tn.termDer true).toHasType
+        have e1 := Equiv.bindPair (pureEff := TEff.pure) hpP hTn
+        have hl2 : HasType Σ' Γ₀ (Γ.snoc (.product (.base a) (.base c)))
+            (.let₂ (.bv 0) (Tn.term true).underTwoBinders) A := .let₂ .bv hTn.underTwoBinders
+        have e4 := Stop.Pure.PureProofs.equiv_of_allTrue (pe := TEff.pure) (pair_replay hbP)
+        exact (Refinement.equiv e1).trans
+          ((Refinement.let₁ (.primitive (Or.inl ⟨k, p, qf, arg.term, hp'', rfl, rfl⟩) hpP hqP)
+            (Refinement.refl hl2)).trans
+          ((Refinement.let₁ (Refinement.refl hqP)
+            ((Refinement.let₂ (Refinement.refl .bv) (PreProdProofs.refine_rename_at
+              test_renameStable ihn (BoundCtx.Renaming.underTwoBinders Γ _ _ _))).trans
+              (Refinement.equiv e4.symm))).trans
+            (refine_of_false (AbortEquiv.symm hu))))
+      · obtain ⟨e', rfl⟩ := PreProdProofs.oeval_ok hy
+        exact absurd huv (of_mul_ne_one₂ e' vv)
+
 /-- **An opaque leaf against a tree.** -/
 theorem readOT : (fuel : Nat) → {n : Nat} → {Γ : BoundCtx (Ty α) n} → {A : Ty α} →
     (T : SK Γ A) → T.size ≤ fuel → Atomic Γ → (ρ : BoundEnv (CVal α Σ') Γ) →
@@ -444,6 +606,88 @@ theorem readOT : (fuel : Nat) → {n : Nat} → {Γ : BoundCtx (Ty α) n} → {A
       · obtain ⟨e', rfl⟩ := PreProdProofs.oeval_ok hy
         exact absurd huv (of_mul_ne_one₂ e' vv)
 
+  | req2 k p q v a c ha Tn =>
+    obtain ⟨u, ph, hu⟩ := leaf_head hΓ d
+    have hdu := indiff_congr d ph.typing hu hd
+    have eT : ∀ δ, trun δ ((Skel.req2 k p q v a c ha Tn : SK Γ A).termDer true) ρ = _ :=
+      fun δ => trun_request2 δ k p v ha (Tn.termDer true) ρ
+    have hle : Tagged.outcomes (PreProd.ocrun ph.typing ρ) ⊆
+        Tagged.outcomes (trun (fun c => (π c).getD false)
+          ((Skel.req2 k p q v a c ha Tn : SK Γ A).termDer true) ρ) := by
+      rw [← hdu (fun c => (π c).getD false) ρ,
+        ← trun_of_abortEquiv _ d ph.typing (abortEquiv_mono hu) ρ]
+      exact h _ δ0
+    rw [eT] at hle
+    cases ph with
+    | ret w =>
+      exfalso
+      have hm := hle (by rw [PHead.typing, PreProdProofs.ocrun_free]; exact mem_pure.mpr ⟨rfl, rfl⟩)
+      exact ok_not_req hm
+    | @request _ _ _ f hf arg body typed next heads replay =>
+      cases f with
+      | gen g => exact absurd rfl hf
+      | prim key qf =>
+      have own : (Except.error ⟨(PrSig.prim key qf : Σ'), arg.eval ρ⟩,
+          (1 : FreeMonoid (CEvent α Σ'))) ∈
+          Tagged.outcomes (PreProd.ocrun (.let₁ (.op arg.derivation) typed) ρ) := by
+        rw [PreProdProofs.request_ocrun, Tagged.mem_bind]
+        exact .inl ⟨_, rfl, mem_oeval.mpr ⟨qf, le_rfl, mem_pending.mpr (.inl ⟨rfl, rfl⟩)⟩⟩
+      rcases Tagged.mem_bind.mp (hle own) with ⟨tc, htc, hmem⟩ | ⟨y, uu, vv, hy, _, huv⟩
+      · obtain ⟨_, p'', hp'', hc⟩ := oeval_error hmem
+        obtain ⟨hf', harg⟩ := CCall.mk.inj ((Except.error.inj htc).trans hc)
+        obtain ⟨hk, hpp⟩ := PrSig.prim.inj hf'
+        subst hk
+        obtain rfl := eq_of_heq hpp
+        have hcode : arg.eval ρ = v.eval ρ := eq_of_heq harg
+        obtain rfl := MixedProofs.eval_injective_of (pe := false) (A := src k) sep bnd hcode
+        have hd' : Indiff (.let₁ (.op (f := (TSig.eprim k qf : Σ')) arg.derivation) typed) :=
+          indiff_congr d _ hu hd
+        have hbody := indiff_bodyF k qf arg typed hd'
+        have hbP : HasType Σ' Γ₀ (Γ.snoc (.product (.base a) (.base c))) body A :=
+          ha ▸ typed.toHasType
+        obtain ⟨dpb⟩ := Derivation.ofHasType (pairBody_typed hbP)
+        have hpb := indiff_pairBody ha typed dpb hbody
+        have incl : ∀ δ, Cons π δ → Tagged.outcomes (trun δ
+            (.let₁ (.op (f := (TSig.eprim k qf : Σ')) arg.derivation) typed) ρ) ⊆
+            Tagged.outcomes (trun δ ((Skel.req2 k p q arg a c ha Tn).termDer true) ρ) :=
+          fun δ hc => by
+            rw [← trun_of_abortEquiv δ d _ (abortEquiv_mono hu) ρ]
+            exact h δ hc
+        obtain ⟨sep2, tsep2, bnd2, tbnd2⟩ := fresh2 (a := a) (c := c) sep tsep bnd tbnd
+        have ihn := ih Tn (by change Tn.size + 1 ≤ fuel + 1 at hs; omega)
+          (atomic_snoc' (atomic_snoc' hΓ rfl) rfl) (freshEnv2 ρ a c N) sep2 tsep2 (N + 1 + 1) bnd2
+          tbnd2 π
+          (fun c' b e => by
+            obtain ⟨m, hm, em⟩ := hπ c' b e
+            exact ⟨m, by omega, em⟩)
+          (avoid_snoc2 hπ Tn aT) dpb hpb
+          (fun δ hc => by
+            have hc1 := incl δ hc
+            rw [trun_requestF, eT] at hc1
+            have := bind_cancelG k qf p (arg.eval ρ) _ _ hc1 (freshPair ha N)
+            rw [trun_pairBody δ ha typed dpb ρ (freshPair ha N), freshPair_cast] at this
+            exact this)
+        have hv : HasType Σ' Γ₀ Γ arg.term (src k) := arg.derivation.toHasType
+        have hpP : HasType Σ' Γ₀ Γ (.op (TSig.eprim k p : Σ') arg.term)
+            (.product (.base a) (.base c)) := ha ▸ .op (f := (TSig.eprim k p : Σ')) hv
+        have hqP : HasType Σ' Γ₀ Γ (.op (TSig.eprim k qf : Σ') arg.term)
+            (.product (.base a) (.base c)) := ha ▸ .op (f := (TSig.eprim k qf : Σ')) hv
+        have hTn : HasType Σ' Γ₀ ((Γ.snoc (.base a)).snoc (.base c)) (Tn.term true) A :=
+          (Tn.termDer true).toHasType
+        have e1 := Equiv.bindPair (pureEff := TEff.pure) hpP hTn
+        have hl2 : HasType Σ' Γ₀ (Γ.snoc (.product (.base a) (.base c)))
+            (.let₂ (.bv 0) (Tn.term true).underTwoBinders) A := .let₂ .bv hTn.underTwoBinders
+        have e4 := Stop.Pure.PureProofs.equiv_of_allTrue (pe := TEff.pure) (pair_replay hbP)
+        exact (refine_of_false hu).trans
+          ((Refinement.let₁ (Refinement.refl hqP)
+            ((Refinement.equiv e4).trans ((Refinement.let₂ (Refinement.refl .bv)
+              (PreProdProofs.refine_rename_at test_renameStable ihn
+                (BoundCtx.Renaming.underTwoBinders Γ _ _ _)))))).trans
+          ((Refinement.let₁ (.primitive (Or.inl ⟨k, qf, p, arg.term, hp'', rfl, rfl⟩) hqP hpP)
+            (Refinement.refl hl2)).trans (Refinement.equiv e1.symm)))
+      · obtain ⟨e', rfl⟩ := PreProdProofs.oeval_ok hy
+        exact absurd huv (of_mul_ne_one₂ e' vv)
+
 /-- **Readback of two independent trees with opaque test-free leaves.** -/
 theorem tree_read_opaque : (fuel : Nat) → {n : Nat} → {Γ : BoundCtx (Ty α) n} → {A : Ty α} →
     (T U : SK Γ A) → T.size + U.size ≤ fuel → Atomic Γ → (ρ : BoundEnv (CVal α Σ') Γ) →
@@ -517,6 +761,9 @@ theorem tree_read_opaque : (fuel : Nat) → {n : Nat} → {Γ : BoundCtx (Ty α)
     | req k' p' q' v' a' ha' Un =>
       exact readOT (Skel.req k' p' q' v' a' ha' Un : SK Γ A).size _ le_rfl hΓ ρ sep tsep N bnd
         tbnd π hπ aU dt (indiff_tfree dt ht) h
+    | req2 k' p' q' v' a' c' ha' Un =>
+      exact readOT (Skel.req2 k' p' q' v' a' c' ha' Un : SK Γ A).size _ le_rfl hΓ ρ sep tsep N bnd
+        tbnd π hπ aU dt (indiff_tfree dt ht) h
   | req k p q v a ha Tn =>
     have eT : ∀ δ, trun δ ((Skel.req k p q v a ha Tn : SK Γ A).termDer true) ρ = _ :=
       fun δ => trun_requestF δ k p v (Tn.termDer true) ρ
@@ -568,6 +815,79 @@ theorem tree_read_opaque : (fuel : Nat) → {n : Nat} → {Γ : BoundCtx (Ty α)
             (Refinement.refl (Un.termDer true).toHasType))
       · obtain ⟨e', rfl⟩ := PreProdProofs.oeval_ok hy
         exact absurd huv (of_mul_ne_one₂ e' v)
+    | req2 k' p' q' v' a' c' ha' Un =>
+      exfalso
+      have hm := h _ δ0 (tag _)
+      have eU : trun (fun c => (π c).getD false)
+          ((Skel.req2 k' p' q' v' a' c' ha' Un : SK Γ A).termDer true) ρ = _ :=
+        trun_request2 _ k' p' v' ha' (Un.termDer true) ρ
+      rw [eU] at hm
+      obtain rfl := tag_key hm
+      exact absurd (ha.symm.trans ha') (by intro e; cases e)
+  | req2 k p q v a c ha Tn =>
+    have eT : ∀ δ, trun δ ((Skel.req2 k p q v a c ha Tn : SK Γ A).termDer true) ρ = _ :=
+      fun δ => trun_request2 δ k p v ha (Tn.termDer true) ρ
+    have tag : ∀ δ, (Except.error ⟨(TSig.eprim k p : Σ'), v.eval ρ⟩,
+        (1 : FreeMonoid (CEvent α Σ'))) ∈
+        Tagged.outcomes (trun δ ((Skel.req2 k p q v a c ha Tn : SK Γ A).termDer true) ρ) := by
+      intro δ
+      rw [eT, Tagged.mem_bind]
+      exact .inl ⟨_, rfl, mem_oeval.mpr ⟨p, le_rfl, mem_pending.mpr (.inl ⟨rfl, rfl⟩)⟩⟩
+    cases U with
+    | test x hx L R =>
+      exact split x hx aU.1 (fun b => by
+        have := size_prune_test x hx L R b
+        have : ((Skel.req2 k p q v a c ha Tn : SK Γ A).pruneSlot x b).size ≤
+          (Skel.req2 k p q v a c ha Tn : SK Γ A).size := size_prune _ x b
+        omega)
+    | leaf et eu ht' hu' =>
+      exact readTO (Skel.req2 k p q v a c ha Tn : SK Γ A).size _ le_rfl hΓ ρ sep tsep N bnd tbnd
+        π hπ aT et (indiff_tfree et ht') h
+    | req k' p' q' v' a' ha' Un =>
+      exfalso
+      have hm := h _ δ0 (tag _)
+      have eU : trun (fun c => (π c).getD false)
+          ((Skel.req k' p' q' v' a' ha' Un : SK Γ A).termDer true) ρ = _ :=
+        trun_requestF _ k' p' v' (Un.termDer true) ρ
+      rw [eU] at hm
+      obtain rfl := tag_key hm
+      exact absurd (ha'.symm.trans ha) (by intro e; cases e)
+    | req2 k' p' q' v' a' c' ha' Un =>
+      have eU : ∀ δ, trun δ ((Skel.req2 k' p' q' v' a' c' ha' Un : SK Γ A).termDer true) ρ = _ :=
+        fun δ => trun_request2 δ k' p' v' ha' (Un.termDer true) ρ
+      have hm := h _ δ0 (tag _)
+      rw [eU] at hm
+      obtain rfl := tag_key hm
+      obtain ⟨hpp, hcode⟩ := tag_same hm
+      obtain rfl := MixedProofs.eval_injective_of (pe := false) sep bnd hcode
+      have hac := ha.symm.trans ha'
+      injection hac with h1 h2
+      injection h1 with h1
+      injection h2 with h2
+      subst h1
+      subst h2
+      obtain ⟨sep2, tsep2, bnd2, tbnd2⟩ := fresh2 (a := a) (c := c) sep tsep bnd tbnd
+      have ihn := ih Tn Un (by
+          change Tn.size + 1 + (Un.size + 1) ≤ fuel + 1 at hs
+          omega) (atomic_snoc' (atomic_snoc' hΓ rfl) rfl) (freshEnv2 ρ a c N) sep2 tsep2
+        (N + 1 + 1) bnd2 tbnd2 π
+        (fun c' b e => by
+          obtain ⟨m, hm, em⟩ := hπ c' b e
+          exact ⟨m, by omega, em⟩)
+        (avoid_snoc2 hπ Tn aT) (avoid_snoc2 hπ Un aU)
+        (fun δ hc => by
+          have := bind_cancelG k p p' (v.eval ρ) _ _ (by rw [← eT, ← eU]; exact h δ hc)
+            (freshPair ha N)
+          rw [freshPair_cast] at this
+          exact this)
+      have hv : HasType Σ' Γ₀ Γ v.term (src k) := v.derivation.toHasType
+      have hp : HasType Σ' Γ₀ Γ (.op (TSig.eprim k p : Σ') v.term) (.product (.base a) (.base c)) :=
+        ha ▸ .op (f := (TSig.eprim k p : Σ')) hv
+      have hq : HasType Σ' Γ₀ Γ (.op (TSig.eprim k p' : Σ') v.term) (.product (.base a) (.base c)) :=
+        ha ▸ .op (f := (TSig.eprim k p' : Σ')) hv
+      exact (Refinement.let₂ (Refinement.refl hp) ihn).trans
+        (Refinement.let₂ (.primitive (Or.inl ⟨k, p, p', v.term, hpp, rfl, rfl⟩) hp hq)
+          (Refinement.refl (Un.termDer true).toHasType))
 
 /-- **Readback of two independent trees with opaque test-free leaves** at the
 canonical codes. -/

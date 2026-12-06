@@ -217,6 +217,121 @@ theorem trun_cancelF (δ : Code Σ' → Bool) (k : K) (p q : P k) {n : Nat} {Γ 
       subst this
       exact hv
 
+/-! ## Head reflection, for any continuation -/
+
+/-- The left request's tag occurs on the right only at the same key. -/
+theorem tag_key {k k' : K} {p : P k} {p' : P k'} {c : CVal α Σ' (src k)}
+    {c' : CVal α Σ' (src k')} {B : Type} {F : CVal α Σ' (trg k') → CObs α Σ' B}
+    (h : (Except.error ⟨(TSig.eprim k p : Σ'), c⟩, (1 : FreeMonoid (CEvent α Σ'))) ∈
+      Tagged.outcomes (Isotope.Semantics.InstructionModel.eval
+        (PreProd.ocodeModel (G := G) (gsrc := gsrc) (gtrg := gtrg) (K := K ⊕ Unit) (P := TP P)
+          (src := tsrc a₀ src) (trg := ttrg trg)) (TSig.eprim k' p' : Σ') c' >>= F)) :
+    k = k' := by
+  rcases Tagged.mem_bind.mp h with ⟨t, ht, hmem⟩ | ⟨y, u, w, hy, _, huv⟩
+  · obtain ⟨_, p'', _, hc⟩ := PreProdProofs.oeval_error hmem
+    obtain ⟨hf, _⟩ := CCall.mk.inj ((Except.error.inj ht).trans hc)
+    exact Sum.inl.inj (PrSig.prim.inj hf).1
+  · obtain ⟨e, rfl⟩ := PreProdProofs.oeval_ok hy
+    exact (of_mul_ne_oneF e w huv).elim
+
+/-- At the same key, the left tag gives the label order and the operand. -/
+theorem tag_same {k : K} {p p' : P k} {c c' : CVal α Σ' (src k)} {B : Type}
+    {F : CVal α Σ' (trg k) → CObs α Σ' B}
+    (h : (Except.error ⟨(TSig.eprim k p : Σ'), c⟩, (1 : FreeMonoid (CEvent α Σ'))) ∈
+      Tagged.outcomes (Isotope.Semantics.InstructionModel.eval
+        (PreProd.ocodeModel (G := G) (gsrc := gsrc) (gtrg := gtrg) (K := K ⊕ Unit) (P := TP P)
+          (src := tsrc a₀ src) (trg := ttrg trg)) (TSig.eprim k p' : Σ') c' >>= F)) :
+    p ≤ p' ∧ c = c' := by
+  rcases Tagged.mem_bind.mp h with ⟨t, ht, hmem⟩ | ⟨y, u, w, hy, _, huv⟩
+  · obtain ⟨_, p'', hp'', hc⟩ := PreProdProofs.oeval_error hmem
+    obtain ⟨hf, harg⟩ := CCall.mk.inj ((Except.error.inj ht).trans hc)
+    obtain ⟨-, hpp⟩ := PrSig.prim.inj hf
+    obtain rfl := eq_of_heq hpp
+    exact ⟨hp'', eq_of_heq harg⟩
+  · obtain ⟨e, rfl⟩ := PreProdProofs.oeval_ok hy
+    exact (of_mul_ne_oneF e w huv).elim
+
+/-- A request never returns at once. -/
+theorem ok_not_req {k : K} {p : P k} {x : CVal α Σ' (src k)} {B : Type}
+    {F : CVal α Σ' (trg k) → CObs α Σ' B} {r : B} :
+    (Except.ok r, (1 : FreeMonoid (CEvent α Σ'))) ∉
+      Tagged.outcomes (Isotope.Semantics.InstructionModel.eval
+        (PreProd.ocodeModel (G := G) (gsrc := gsrc) (gtrg := gtrg) (K := K ⊕ Unit) (P := TP P)
+          (src := tsrc a₀ src) (trg := ttrg trg)) (TSig.eprim k p : Σ') x >>= F) := by
+  intro h
+  rcases Tagged.mem_bind.mp h with ⟨t, ht, _⟩ | ⟨y, u, w, hy, _, huv⟩
+  · cases ht
+  · obtain ⟨e, rfl⟩ := PreProdProofs.oeval_ok hy
+    exact of_mul_ne_oneF e w huv
+
+/-- **Reply cancellation** for any two continuations of the same request. -/
+theorem bind_cancelG (k : K) (p q : P k) (c : CVal α Σ' (src k)) {B : Type}
+    (F G' : CVal α Σ' (trg k) → CObs α Σ' B)
+    (h : Tagged.outcomes (Isotope.Semantics.InstructionModel.eval
+        (PreProd.ocodeModel (G := G) (gsrc := gsrc) (gtrg := gtrg) (K := K ⊕ Unit) (P := TP P)
+          (src := tsrc a₀ src) (trg := ttrg trg)) (TSig.eprim k p : Σ') c >>= F) ⊆
+      Tagged.outcomes (Isotope.Semantics.InstructionModel.eval
+        (PreProd.ocodeModel (G := G) (gsrc := gsrc) (gtrg := gtrg) (K := K ⊕ Unit) (P := TP P)
+          (src := tsrc a₀ src) (trg := ttrg trg)) (TSig.eprim k q : Σ') c >>= G'))
+    (y : CVal α Σ' (trg k)) : Tagged.outcomes (F y) ⊆ Tagged.outcomes (G' y) := by
+  rintro ⟨r, w⟩ hrw
+  have hm := h (Tagged.mem_bind.mpr (.inr ⟨y, _, w,
+    PreProdProofs.mem_oeval.mpr ⟨p, le_rfl, MixedProofs.mem_pending.mpr (.inr ⟨y, rfl, rfl⟩)⟩,
+    hrw, rfl⟩))
+  rcases Tagged.mem_bind.mp hm with ⟨t, _, hmem⟩ | ⟨y', u, v', hy, hv, huv⟩
+  · exact (of_mul_ne_oneF _ w (PreProdProofs.oeval_error hmem).1).elim
+  · obtain ⟨p', _, hp'⟩ := PreProdProofs.mem_oeval.mp hy
+    rcases MixedProofs.mem_pending.mp hp' with ⟨hc, _⟩ | ⟨z, hz, hw⟩
+    · cases hc
+    · obtain rfl := Except.ok.inj hz
+      subst hw
+      obtain ⟨he, rfl⟩ := of_mul_injF huv
+      have : y' = y := eq_of_heq (CEvent.mk.inj he).2.2
+      subst this
+      exact hv
+
+/-! ## Pair replies -/
+
+theorem trun_let₂_cast (δ : Code Σ' → Bool) {n : Nat} {Γ : BoundCtx (Ty α) n} {e : Tm Empty Σ' n}
+    {X A B C : Ty α} (h : X = .product A B) (d : Derivation Σ' Γ₀ Γ e X)
+    {c : Tm Empty Σ' (n + 2)} (dc : Derivation Σ' Γ₀ ((Γ.snoc A).snoc B) c C)
+    (ρ : BoundEnv (CVal α Σ') Γ) :
+    trun δ (.let₂ (h ▸ d) dc) ρ = (trun δ d ρ >>= fun y =>
+      trun δ dc ((ρ.snoc (cast (congrArg (CVal α Σ') h) y).1).snoc
+        (cast (congrArg (CVal α Σ') h) y).2)) := by
+  subst h
+  rfl
+
+/-- The run of a request with a pair reply: the components are bound as slots. -/
+theorem trun_request2 (δ : Code Σ' → Bool) (k : K) (p : P k) {n : Nat} {Γ : BoundCtx (Ty α) n}
+    (v : Free Σ' false Γ (src k)) {a b : α} (ha : trg k = .product (.base a) (.base b))
+    {c : Tm Empty Σ' (n + 2)} {C : Ty α}
+    (dc : Derivation Σ' Γ₀ ((Γ.snoc (.base a)).snoc (.base b)) c C) (ρ : BoundEnv (CVal α Σ') Γ) :
+    trun δ (.let₂ (opDerivation (f := (TSig.eprim k p : Σ')) ha v.derivation) dc) ρ =
+      (Isotope.Semantics.InstructionModel.eval
+        (PreProd.ocodeModel (G := G) (gsrc := gsrc) (gtrg := gtrg) (K := K ⊕ Unit) (P := TP P)
+          (src := tsrc a₀ src) (trg := ttrg trg)) (TSig.eprim k p : Σ') (v.eval ρ) >>= fun y =>
+        trun δ dc ((ρ.snoc (cast (congrArg (CVal α Σ') ha) y).1).snoc
+          (cast (congrArg (CVal α Σ') ha) y).2)) := by
+  unfold opDerivation
+  rw [trun_let₂_cast]
+  change (trun δ v.derivation ρ >>= _) >>= _ = _
+  rw [trun_eq_ocrun δ v.derivation (free_tfree v), PreProdProofs.ocrun_free, pure_bind]
+  rfl
+
+/-- The fresh pair reply `(input N, input (N + 1))`. -/
+abbrev freshPair {X : Ty α} {a b : α} (ha : X = .product (.base a) (.base b)) (N : Nat) :
+    CVal α Σ' X :=
+  cast (congrArg (CVal α Σ') ha).symm ((Code.input N : Code Σ'), (Code.input (N + 1) : Code Σ'))
+
+omit [∀ k, Preorder (P k)] in
+theorem freshPair_cast {X : Ty α} {a b : α} (ha : X = .product (.base a) (.base b)) (N : Nat) :
+    cast (congrArg (CVal α Σ') ha) (freshPair ha N) =
+      ((Code.input N : Code Σ'), (Code.input (N + 1) : Code Σ')) := by
+  unfold freshPair
+  rw [cast_cast]
+  exact cast_eq _ _
+
 /-! ## Separated environments -/
 
 omit [∀ k, Preorder (P k)] in
@@ -332,6 +447,9 @@ theorem size_prune : {n : Nat} → {Γ : BoundCtx (Ty α) n} → {A : Ty α} →
   | _, _, _, .req _ _ _ _ _ _ N, x, b => by
     have := size_prune N x.succ b
     simp [Skel.pruneSlot, Skel.size]; omega
+  | _, _, _, .req2 _ _ _ _ _ _ _ N, x, b => by
+    have := size_prune N x.succ.succ b
+    simp [Skel.pruneSlot, Skel.size]; omega
 
 omit [∀ k, Preorder (P k)] in
 theorem avoid_mono : {n : Nat} → {Γ : BoundCtx (Ty α) n} → {A : Ty α} → (S : SK Γ A) →
@@ -345,6 +463,14 @@ theorem avoid_mono : {n : Nat} → {Γ : BoundCtx (Ty α) n} → {A : Ty α} →
       cases i using Fin.cases with
       | zero => exact id
       | succ j => exact hPQ j) h
+  | _, _, _, .req2 _ _ _ _ _ _ _ N, Pk, Qk, hPQ, h =>
+    avoid_mono N (fun i => by
+      cases i using Fin.cases with
+      | zero => exact id
+      | succ j =>
+        cases j using Fin.cases with
+        | zero => exact id
+        | succ j => exact hPQ j) h
 
 omit [∀ k, Preorder (P k)] in
 theorem avoid_false : {n : Nat} → {Γ : BoundCtx (Ty α) n} → {A : Ty α} → (S : SK Γ A) →
@@ -358,6 +484,16 @@ theorem avoid_false : {n : Nat} → {Γ : BoundCtx (Ty α) n} → {A : Ty α} �
       cases i using Fin.cases with
       | zero => exact id
       | succ j => exact id) (avoid_false N)
+
+
+  | _, _, _, .req2 _ _ _ _ _ _ _ N =>
+    avoid_mono N (fun i => by
+      cases i using Fin.cases with
+      | zero => exact id
+      | succ j =>
+        cases j using Fin.cases with
+        | zero => exact id
+        | succ j => exact id) (avoid_false N)
 
 omit [∀ k, Preorder (P k)] in
 /-- Pruning `x` removes every test of `x`. -/
@@ -380,6 +516,19 @@ theorem avoid_prune : {n : Nat} → {Γ : BoundCtx (Ty α) n} → {A : Ty α} �
       | zero => exact fun h' => absurd h' id
       | succ j => exact fun h' => h'.elim Or.inl (fun e => Or.inr (congrArg Fin.succ e)))
       (avoid_prune N x.succ b h)
+  | _, _, _, .req2 _ _ _ _ _ _ _ N, Pk, x, b, h =>
+    show (N.pruneSlot x.succ.succ b).TAvoid
+      (Fin.cases False (Fin.cases False (fun i => Pk i ∨ i = x))) from
+    avoid_mono (N.pruneSlot x.succ.succ b) (fun i => by
+      cases i using Fin.cases with
+      | zero => exact fun h' => absurd h' id
+      | succ j =>
+        cases j using Fin.cases with
+        | zero => exact fun h' => absurd h' id
+        | succ j =>
+          exact fun h' => h'.elim Or.inl
+            (fun e => Or.inr (congrArg (fun z => Fin.succ (Fin.succ z)) e)))
+      (avoid_prune N x.succ.succ b h)
 
 /-! ## Readback -/
 
@@ -401,6 +550,7 @@ theorem size_pos : {n : Nat} → {Γ : BoundCtx (Ty α) n} → {A : Ty α} → (
   | _, _, _, .leaf _ _ _ _ => le_rfl
   | _, _, _, .test _ _ _ _ => Nat.le_add_left _ _
   | _, _, _, .req _ _ _ _ _ _ _ => Nat.le_add_left _ _
+  | _, _, _, .req2 _ _ _ _ _ _ _ _ => Nat.le_add_left _ _
 
 /-- **Readback of a common skeleton** along a partial assignment of test
 answers on the codes of a separated environment. -/
@@ -497,6 +647,66 @@ theorem skel_read : (fuel : Nat) → {n : Nat} → {Γ : BoundCtx (Ty α) n} →
       (Refinement.let₁ (.primitive (Or.inl ⟨k, p, q, v.term, hpq, rfl, rfl⟩) hp hq)
         (Refinement.refl (Nx.termDer false).toHasType))
 
+  | fuel + 1, _, Γ, A, .req2 k p q v a c ha Nx, hs, hΓ, ρ, sep, tsep, N, bnd, tbnd, π, hπ,
+      avoid, h => by
+    have eL : ∀ δ, trun δ ((Skel.req2 k p q v a c ha Nx : SK Γ A).termDer true) ρ = _ :=
+      fun δ => trun_request2 δ k p v ha (Nx.termDer true) ρ
+    have eR : ∀ δ, trun δ ((Skel.req2 k p q v a c ha Nx : SK Γ A).termDer false) ρ = _ :=
+      fun δ => trun_request2 δ k q v ha (Nx.termDer false) ρ
+    have hpq : p ≤ q := by
+      have hm := h _ (cons_extend π) (by
+        rw [eL]
+        exact Tagged.mem_bind.mpr (.inl ⟨_, rfl, PreProdProofs.mem_oeval.mpr ⟨p, le_rfl,
+          MixedProofs.mem_pending.mpr (.inl ⟨rfl, rfl⟩)⟩⟩))
+      rw [eR] at hm
+      exact (tag_same hm).1
+    obtain ⟨sep1, bnd1⟩ := fresh_separated sep bnd (rfl : Ty.base a = .base a)
+    obtain ⟨sep2, bnd2⟩ := fresh_separated sep1 bnd1 (rfl : Ty.base c = .base c)
+    have ih := skel_read fuel Nx (by change Nx.size + 1 ≤ fuel + 1 at hs; omega)
+      (atomic_snoc' (atomic_snoc' hΓ rfl) rfl)
+      ((ρ.snoc (freshReply (rfl : Ty.base a = .base a) N)).snoc
+        (freshReply (rfl : Ty.base c = .base c) (N + 1))) sep2
+      (tsep_snoc (tsep_snoc tsep tbnd rfl) (tbnd_snoc tbnd rfl) rfl) (N + 1 + 1) bnd2
+      (tbnd_snoc (tbnd_snoc tbnd rfl) rfl) π
+      (fun c' b e => by
+        obtain ⟨m, hm, em⟩ := hπ c' b e
+        exact ⟨m, by omega, em⟩)
+      (avoid_mono Nx (fun j hk => by
+        obtain ⟨hj, hs'⟩ := hk
+        cases j using Fin.cases with
+        | zero =>
+          have e0 : codeOf ((ρ.snoc (freshReply (rfl : Ty.base a = .base a) N)).snoc
+              (freshReply (rfl : Ty.base c = .base c) (N + 1))) 0 hj = Code.input (N + 1) :=
+            freshReply_cast (G := G) (gsrc := gsrc) (gtrg := gtrg) (K := K) (P := P) (src := src) (trg := trg) (a₀ := a₀) rfl hj (N + 1)
+          rw [e0] at hs'
+          obtain ⟨b, hb⟩ := Option.isSome_iff_exists.mp hs'
+          obtain ⟨m, hm, em⟩ := hπ _ b hb
+          exact absurd (Code.input.inj em) (by omega)
+        | succ j =>
+          cases j using Fin.cases with
+          | zero =>
+            have e0 : codeOf ((ρ.snoc (freshReply (rfl : Ty.base a = .base a) N)).snoc
+                (freshReply (rfl : Ty.base c = .base c) (N + 1))) (Fin.succ 0) hj = Code.input N :=
+              freshReply_cast (G := G) (gsrc := gsrc) (gtrg := gtrg) (K := K) (P := P) (src := src) (trg := trg) (a₀ := a₀) rfl hj N
+            rw [e0] at hs'
+            obtain ⟨b, hb⟩ := Option.isSome_iff_exists.mp hs'
+            obtain ⟨m, hm, em⟩ := hπ _ b hb
+            exact absurd (Code.input.inj em) (by omega)
+          | succ j => exact ⟨hj, hs'⟩) avoid)
+      (fun δ hc => by
+        have := bind_cancelG k p q (v.eval ρ) _ _ (by rw [← eL, ← eR]; exact h δ hc)
+          (freshPair ha N)
+        rw [freshPair_cast] at this
+        exact this)
+    have hv : HasType Σ' Γ₀ Γ v.term (src k) := v.derivation.toHasType
+    have hp : HasType Σ' Γ₀ Γ (.op (TSig.eprim k p : Σ') v.term) (.product (.base a) (.base c)) :=
+      ha ▸ .op (f := (TSig.eprim k p : Σ')) hv
+    have hq : HasType Σ' Γ₀ Γ (.op (TSig.eprim k q : Σ') v.term) (.product (.base a) (.base c)) :=
+      ha ▸ .op (f := (TSig.eprim k q : Σ')) hv
+    exact (Refinement.let₂ (Refinement.refl hp) ih).trans
+      (Refinement.let₂ (.primitive (Or.inl ⟨k, p, q, v.term, hpq, rfl, rfl⟩) hp hq)
+        (Refinement.refl (Nx.termDer false).toHasType))
+
 /-- Equal leaves and ordered labels give refinement by congruence. -/
 theorem skel_mono : {n : Nat} → {Γ : BoundCtx (Ty α) n} → {A : Ty α} → (S : SK Γ A) → S.Mono →
     Refinement TEff.pure Γ₀ Qd Γ (S.term true) (S.term false) A
@@ -520,6 +730,18 @@ theorem skel_mono : {n : Nat} → {Γ : BoundCtx (Ty α) n} → {A : Ty α} → 
     have hq := HasType.op (Φ := Σ') (Γ := Γ₀) (f := (TSig.eprim k q : Σ')) hv
     exact (Refinement.let₁ (Refinement.refl hp) (skel_mono N hN)).trans
       (Refinement.let₁ (.primitive (Or.inl ⟨k, p, q, v.term, hpq, rfl, rfl⟩) hp hq)
+        (Refinement.refl (N.termDer false).toHasType))
+
+  | _, Γ, _, .req2 k p q v a c ha N, h => by
+    have hpq : p ≤ q := h.1
+    have hN : N.Mono := h.2
+    have hv : HasType Σ' Γ₀ Γ v.term (src k) := v.derivation.toHasType
+    have hp : HasType Σ' Γ₀ Γ (.op (TSig.eprim k p : Σ') v.term) (.product (.base a) (.base c)) :=
+      ha ▸ .op (f := (TSig.eprim k p : Σ')) hv
+    have hq : HasType Σ' Γ₀ Γ (.op (TSig.eprim k q : Σ') v.term) (.product (.base a) (.base c)) :=
+      ha ▸ .op (f := (TSig.eprim k q : Σ')) hv
+    exact (Refinement.let₂ (Refinement.refl hp) (skel_mono N hN)).trans
+      (Refinement.let₂ (.primitive (Or.inl ⟨k, p, q, v.term, hpq, rfl, rfl⟩) hp hq)
         (Refinement.refl (N.termDer false).toHasType))
 
 /-- **Readback of a common skeleton** at the canonical input codes. -/
