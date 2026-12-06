@@ -30,6 +30,17 @@ namespace Silmaril.Languages.Starlark.Functions.Builtins
 open Lists
 open Lists.Iteration (Cursor finishState)
 
+/-- Dispatch the saved byte view after all operands have been evaluated and expanded. -/
+theorem invokeElemOrds_exact (bytes : Array UInt8) (actual : Actual) (state : State) :
+    invoke (.stringElemOrds bytes) actual state =
+      match actual.keywords, actual.positional with
+      | (name, _) :: _, _ => .error (.builtinKeyword (.stringElemOrds bytes) name) state
+      | [], [] => .ok (.stringElemOrds bytes) state
+      | [], args => .error (.builtinArity (.stringElemOrds bytes) 0 0 args.length) state := by
+  rcases actual with ⟨positional, _ | ⟨⟨name, value⟩, keywords⟩⟩
+  · rcases positional with _ | ⟨one, _ | ⟨two, rest⟩⟩ <;> rfl
+  · rfl
+
 /-- Cursor rules agree with the exact reached truth tests, result or error, and state. -/
 theorem truthScans_iff_truthCursor (stop : Bool) (cursor : Cursor) (state : State) (out : Outcome Lists.Value) :
     TruthScans stop cursor state out ↔ truthCursor stop cursor state = out :=

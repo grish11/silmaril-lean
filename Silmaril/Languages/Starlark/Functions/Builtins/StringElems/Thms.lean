@@ -35,6 +35,10 @@ theorem byteOrdinalsSuffix_exact (bytes : Array UInt8) (offset : Nat) :
       (bytes.toList.drop offset).map (fun byte => .scalar (.int byte.toNat)) :=
   Proofs.Languages.Starlark.Functions.Builtins.byteOrdinalsSuffix_exact bytes offset
 
+theorem acquireByteOrdinals_exact (bytes : Array UInt8) (state : State) :
+    Iteration.acquireIterator (.stringElemOrds bytes) state =
+      .ok (none, .stringElemOrds bytes 0) state := rfl
+
 /-- Indexing and either outcome of validation preserve the entire state. -/
 theorem readStringElemOrds_exact (state : State) (bytes : Array UInt8) (index : Lists.Value) :
     readIndex (.stringElemOrds bytes) index state =
