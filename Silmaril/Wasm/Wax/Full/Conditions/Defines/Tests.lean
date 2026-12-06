@@ -138,6 +138,47 @@ def src7 : String :=
 #guard law src7 [("b", B true)] [("zz", B false)]
 #guard openShapes (seq src7 [("b", B true)] [("zz", B false)]) == some ["a", "t ? \"…\""]
 
+/-! ## Guarded attributes (`specialize_compose_attrs_ok`) -/
+
+def src8 : String :=
+  "#[export = \"f\", if(all(a, b))]\n#[start, if(any(a, c))]\nfn f() { #[if(b)] { nop; } }\n" ++
+  "#[export = \"g\", if(not(b))]\nconst g: i32 = 1;\n" ++
+  "import \"env\" { #[export = \"q\", if(c)] fn q(); }\n"
+
+/-- The guards of a successful result's attributes, by shape, in field order. -/
+def guardShapes (r : Except String (Module Loc)) : Option (List (String × Option String)) :=
+  r.toOption.map fun m => m.flatMap fun f =>
+    let attrs : List Attribute := match f.desc with
+      | .func _ _ _ _ a | .global _ _ _ _ a => a
+      | .import_ _ d => d.desc.attributes
+      | .importGroup _ ds => ds.flatMap (·.desc.attributes)
+      | _ => []
+    attrs.map fun a => (a.name, a.guard.map (shape ·.desc))
+
+-- Kept with a residual guard, kept with its guard dropped, and dropped:
+-- `b := true` leaves `all(a, b)` as `a`, decides `any(a, c)` not at all, drops `not(b)`.
+#guard guardShapes (parse src8 >>= specialize [("b", B true)]) ==
+  some [("export", some "a"), ("start", some "any(a, c)"), ("export", some "c")]
+-- `a := true` next: both remaining function guards are true (kept, guard dropped).
+#guard guardShapes (seq src8 [("b", B true)] [("a", B true)]) ==
+  some [("export", none), ("start", none), ("export", some "c")]
+#guard law src8 [("b", B true)] [("a", B true)]
+#guard law src8 [("a", B false)] [("b", B false), ("c", B true)]
+#guard law src8 [("c", B false)] [("zz", B true)]
+
+-- Outside the walk: a data segment's guarded attribute is returned as it is by both passes.
+def src9 : String := "memory m: i32 [1];\n#[export = \"x\", if(a)]\ndata d @ m[0] = \"ab\";\n"
+#guard law src9 [("a", B true)] [("b", B true)]
+#guard openShapes (seq src9 [("a", B true)] [("b", B true)]) == some ["a"]
+
+-- Negative, a binding of the wrong kind under a short-circuit in an attribute guard: the
+-- staged first pass fails with the kind diagnostic, the combined pass succeeds.
+def src10 : String := "#[export = \"f\", if(any(a, t = \"x\"))]\nfn f() {}\n"
+#guard match seq src10 [("t", B true)] [("a", B true)], comp src10 [("t", B true)] [("a", B true)] with
+  | .error msg, .ok _ => (msg.splitOn "is not set to a string").length == 2 &&
+      (msg.splitOn "parse error").length == 1
+  | _, _ => false
+
 /-! ## The evaluator itself: one witness per dropped hypothesis of `evalCond_compose` -/
 
 def L (s : String) : Located String := ⟨s, ⟨0, 0⟩⟩
