@@ -266,17 +266,29 @@ are outside this profile even where Python would compare them. The literal
 preparation preserves the heap in Ordinary and Finite, and the rule reads
 only a successfully returned value from their projected reached state.
 
-This rule is not installed in either runner. At `lambda_defaults.py:10`,
-with the explicitly supplied helper, Ordinary enters `f2` and allocates the
-return before faulting at equality; Seeded refuses the inner call on the
-existing tuple-argument route before entry. Installing the rule needs a
-scoped Ordinary/Finite continuation carrying the already selected helper
-and a same-run saved-publication witness (Ordinary's generic call currently
-has neither restriction), plus a corresponding Seeded settlement. The
-continuation must prepare the expectation only on return, validate against
-the reached heap, and pass the equality result or the exact tuple-pair
-exception through the existing outcomes, without changing global helper
-dispatch or the fallback for another descriptor.
+`Functions.Run.SelectedTupleEquality` provides a standalone continuation.
+Ordinary and Finite take a session at the publication step, publish the
+checked descriptor, and require the live inner value to be that descriptor.
+Seeded takes the reached namespace and the existing saved-publication ledger.
+All three accept only the selected legacy equality helper, up to three
+literal integer actuals, and a fresh return of one to three local reads from
+a checked saved-default row. They preserve the original inner result, then
+prepare the expectation and compare on the reached heap. Successful and
+unequal comparisons keep the actual tuple identity and both operands;
+Seeded's inequality delivers the legacy tuple-pair `AssertionError`.
+An inner error prevents comparison; an unsettled executor fault or cutoff
+has neither a settled inner nor a helper receipt.
+
+Use `scripts/check-python-selected-tuple-equality.py` with the same CPython
+and corpus options to stage the actual line-10 site and publication. This
+standalone route completes on all three presentations with an explicitly
+supplied helper. It does not replace the module instruction or extend general
+nested dispatch. In the unmodified runners on the exact explicit-helper
+prefix, Ordinary still enters `f2` and allocates its return before faulting
+at equality; Seeded still refuses the inner call before entry. Integration
+would require threading equivalent publication evidence through the general
+Ordinary module state and installing the scoped settlement at that boundary
+without changing the fallback for other descriptors or shapes.
 
 The rank-5 body conjunction checks two or three single numeric comparisons
 in a message-free `assert`, in source order. Each element uses either the
