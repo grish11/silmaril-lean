@@ -14,9 +14,7 @@ theorem run_project {H K Error : Type} (project : H → K)
     (first : H → Request → EStateM.Result Error H Reply)
     (second : K → Request → EStateM.Result Error K Reply)
     (agrees : ∀ heap request,
-      (match first heap request with
-        | .ok response reached => .ok response (project reached)
-        | .error error reached => .error error (project reached)) = second (project heap) request)
+      projectReply project (first heap request) = second (project heap) request)
     (fuel : Nat) (frame : Frame) (heap : H) :
     (run first fuel frame heap).map id project = run second fuel frame (project heap) := by
   induction fuel generalizing frame heap with
@@ -36,7 +34,7 @@ theorem run_project {H K Error : Type} (project : H → K)
         cases first heap query with
         | error => rfl
         | ok reply reached =>
-          dsimp only
+          simp only [projectReply]
           cases next reply with
           | error => rfl
           | ok continuation => exact ih continuation reached

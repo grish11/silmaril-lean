@@ -36,6 +36,13 @@ inductive Clause where
   | eachRange (target : Nat) (arguments : List Read) (body : List Step)
   deriving DecidableEq, Repr
 
+structure Definition where
+  name : String
+  localCount : Nat
+  positionalSlots : List Nat
+  code : List Clause
+  deriving DecidableEq, Repr
+
 structure Loop where
   target : Nat
   iterator : Nat
@@ -72,6 +79,12 @@ def Frame.read (frame : Frame) : Read → Except Fault Local
 def Frame.write (frame : Frame) (slot : Nat) (value : Local) : Except Fault Frame :=
   if slot < frame.locals.length then .ok { frame with locals := frame.locals.set slot (some value) }
   else .error .badSlot
+
+/-- At call time only the supplied positional slots are filled. No body
+request (including an iterator acquisition) runs during binding. -/
+def Definition.bind (definition : Definition) (arguments : List Local) : Except Fault Frame := do
+  let fresh : Frame := ⟨List.replicate definition.localCount none, definition.code, none⟩
+  (definition.positionalSlots.zip arguments).foldlM (fun frame (slot, value) => frame.write slot value) fresh
 
 inductive Request where
   | emptyList
@@ -136,6 +149,11 @@ inductive Outcome (Error : Type) where
   | failed (error : Error)
   | refused (fault : Fault)
   deriving Repr
+
+def projectReply {H K Error : Type} (project : H → K) :
+    EStateM.Result Error H Reply → EStateM.Result Error K Reply
+  | .ok value reached => .ok value (project reached)
+  | .error error reached => .error error (project reached)
 
 /-- Issue only the reached request; commit its effects before deciding the
 next instruction. There is no speculative traversal past a yield or fault. -/

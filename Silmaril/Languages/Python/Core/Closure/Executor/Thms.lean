@@ -27,7 +27,7 @@ theorem eval_prepared_call {layout : Layout} {globals : GlobalLookup} {heap : He
     (callee : NameRead layout) (arguments : List (PreparedArgument layout)) :
     evalPreparedCall Preparation.ordinary globals frame callee arguments heap =
       match evalCallIn globals heap frame callee.operand (arguments.map PreparedArgument.operand) with
-      | .ok (saved, values) reached => invokePrepared Preparation.ordinary reached saved values
+      | .ok (saved, values) reached => invokePrepared Preparation.ordinary reached saved values globals
       | .error failure reached => .error failure reached :=
   Proofs.Languages.Python.Core.Closure.Executor.eval_prepared_call callee arguments
 

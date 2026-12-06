@@ -1561,6 +1561,26 @@ and yield steps do not synthesize receipts. Arbitrary element expressions,
 filters, multiple clauses, generator functions, `send`, `throw`, and
 captured linked generator consumers are outside this profile.
 
+### Suspended generator functions
+
+A separate source guard accepts uncaptured fixed positional parameters and
+private local slots, plain `yield` statements, integer updates, checked
+empty-list creation and append, and single flat loops over a live stock
+`range` binding. A call checks and binds the arguments before allocating the
+generator identity; it does not execute any part of the body. On `next`, the
+heap supplies the suspended frame, including locals, a pending instruction
+suffix and, once reached, the live loop cursor. A yield commits the remainder
+of the current iteration before returning to the caller. Advancing to the
+next item happens only after that remainder finishes. The stock range name
+is read when the loop is first reached, not at generator creation.
+
+Normal completion closes the generator and delivers `StopIteration`. A
+reached Python exception also closes it but delivers the original exception;
+a model refusal blocks replay without reporting exhaustion. The checked
+body requests cannot reenter the generator. Yield expressions that consume a
+resume value, captured lexical cells, and `send`, `throw` or `close` are
+outside this profile.
+
 ## Explicit stock super argument errors
 
 The supplemental runner can bind stock `super`. The ordinary and Finite
