@@ -135,7 +135,12 @@ def check(report):
             assert [row['globals']] == expected['checkpoint'], key
             assert row['ordinary_at_6'] == dict(live=True, heap=row['heap'], globals=row['globals']), key
         elif key.startswith('model_refusal_'):
-            assert error[0] == 'TypeError' and expected['globals']['z'] == 1, key
+            # CPython raises TypeError and runs cleanup; an explicit Exception class catches it.
+            if key.endswith(':empty'):
+                assert error == ['NameError', "name 'Exception' is not defined"] and expected['globals']['marker'] == 0, key
+            else:
+                assert error is None and expected['globals']['marker'] == 1, key
+            assert expected['globals']['z'] == 1, key
             assert reached['completion'].endswith('.scalarProfile') and '.ModuleFailure.unsupported' in row['seeded'], key
             assert row['globals'] == reached['globals'] == dict(x=1, y=None, z=None, marker=0, tail=None), key
         else:
