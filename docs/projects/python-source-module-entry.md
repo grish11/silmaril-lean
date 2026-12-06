@@ -163,10 +163,16 @@ path and retain the existing error and result tags. Run the unchanged
 `bool-compare.py` and `bitwise_test.py` with the CPython 3.13.5 controls using
 `python3.13 -I scripts/check-python-numeric-arguments.py --upstream /path/to/pinned/rigorous`.
 
-The integer-power replay exercises the first five statements of the pinned
-`test_pow.py`. The original still stops at `2**-2` on line 6, whose result
-is the float `0.25` in CPython 3.13.5. Floating-point power and reached true
-division stay outside this integer check. Run
+A positional call operand can also use closed integer `**` with a
+negative exponent of magnitude at most 64 when the nonzero base's
+magnitude is a power of two at most 64. The checker uses the exponent's
+parity for a negative base and checks that the binary64 encoding decodes
+to the exact signed reciprocal. It lowers that value through the existing
+finite float literal path. It does not admit general float power, a live
+operand, an inexact reciprocal, or the zero-base exception. The
+integer-power replay exercises all six unchanged `test_pow.py` prefixes:
+`2**-2` reaches a binary64 `0.25` in both legacy namespaces, while empty
+builtins still stops at the first missing `___assertEqual`. Run
 `python3.13 -I scripts/check-python-integer-power.py --upstream /path/to/pinned/rigorous`.
 
 The Python Core operation `Binary64.trueDivide` takes two integers and returns
