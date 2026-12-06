@@ -7,6 +7,8 @@ public import Silmaril.SSA.Isotope.Bridge.Acyclic.Positional.Capture.Native.Comp
 public import Silmaril.SSA.Isotope.Bridge.Acyclic.Native.PureReplay.Thms
 public import Silmaril.SSA.Isotope.LambdaSSA.Rewrite.Theory.BranchNormalization.Thms
 public import Silmaril.SSA.Isotope.LambdaSSA.Categorical.Coherence.FreeCodes.Thms
+public import Silmaril.SSA.Isotope.Bridge.Acyclic.Rename.Thms
+public import Silmaril.SSA.Isotope.LetCase.Structural.Finite.Stop.PureAtom.ShapeTree.Disp.ANF.Thms
 
 /-! # Proofs: native ordered replay on written structured λSSA -/
 
@@ -109,6 +111,45 @@ theorem codeLe_refine {n : Nat} {β : BoundCtx (Ty α) n} {A : Ty α} {c d : Cod
     exact Refinement.case (opLe_refine he e.2.toHasType) ihl ihr
   | join _ _ ihe ihb => exact Refinement.let₁ ihe ihb
   | trans _ _ ih₁ ih₂ => exact ih₁.trans ih₂
+
+/-! ## Typed renaming -/
+
+/-- The operand order is closed under renaming. -/
+theorem opLe_rename {n : Nat} {a a' : LTm Σ' n} (h : OpLe a a') :
+    ∀ {m : Nat} (σ : Fin n → Fin m), OpLe (a.rename σ) (a'.rename σ) := by
+  induction h with
+  | refl t => exact fun _ => .refl _
+  | label t hpq => exact fun _ => .label _ hpq
+  | op f _ ih => exact fun σ => .op f (ih σ)
+  | let₁ _ _ iha ihb => exact fun σ => .let₁ (iha σ) (ihb _)
+  | pair _ _ iha ihb => exact fun σ => .pair (iha σ) (ihb σ)
+  | let₂ _ _ iha ihc => exact fun σ => .let₂ (iha σ) (ihc _)
+  | inl _ ih => exact fun σ => .inl (ih σ)
+  | inr _ ih => exact fun σ => .inr (ih σ)
+  | case _ _ _ ihe ihl ihr => exact fun σ => .case (ihe σ) (ihl _) (ihr _)
+  | abort _ ih => exact fun σ => .abort (ih σ)
+  | trans _ _ ih₁ ih₂ => exact fun σ => (ih₁ σ).trans (ih₂ σ)
+
+/-- **Native ordered replay is closed under typed renaming** (admissible):
+the native equational step by `Code.guardedSSA_rename` and the closure of the
+contextual relation under variable renaming (`Eqv.renameVars`); the operand
+steps by `opLe_rename`; every binder lifts the renaming. -/
+theorem codeLe_rename {n : Nat} {β : BoundCtx (Ty α) n} {A : Ty α} {c d : Code Σ' β A}
+    (h : CodeLe c d) :
+    ∀ {m : Nat} {δ : BoundCtx (Ty α) m} (ρ : BoundCtx.Renaming β δ), CodeLe (c.rename ρ) (d.rename ρ) := by
+  induction h with
+  | refl c => exact fun _ => .refl _
+  | replay h =>
+    intro m δ ρ
+    refine .replay ?_
+    rw [Code.guardedSSA_rename, Code.guardedSSA_rename]
+    exact h.renameVars (natRename_ren ρ)
+  | br h => exact fun _ => .br (opLe_rename h _)
+  | let₁ ha _ ih => exact fun ρ => .let₁ (opLe_rename ha _) (ih _)
+  | let₂ ha _ ih => exact fun ρ => .let₂ (opLe_rename ha _) (ih _)
+  | case he _ _ ihl ihr => exact fun ρ => .case (opLe_rename he _) (ihl _) (ihr _)
+  | join _ _ ihe ihb => exact fun ρ => .join (ihe ρ) (ihb _)
+  | trans _ _ ih₁ ih₂ => exact fun ρ => (ih₁ ρ).trans (ih₂ ρ)
 
 /-! ## Replay of LetCase refinement constructors -/
 
@@ -244,5 +285,178 @@ theorem codeLe_of_let₂_scrutinee {e e' : LTm Σ' n} {c : LTm Σ' (n + 2)} {X Y
   obtain ⟨dK⟩ := Derivation.ofHasType (HasType.let₂ hv dc.toHasType.underTwoBinders)
   exact codeLe_of_bind (.let₂ de dc) (.let₂ de' dc) de de' dK
     (Equiv.bindPair de.toHasType dc.toHasType) (Equiv.bindPair de'.toHasType dc.toHasType) h
+
+/-- The left-to-right A-normal continuation of a pair, after its first component. -/
+def pairCont {B : Ty α} {b : LTm Σ' n} (X : Ty α) (db : Derivation Σ' Γ₀ β b B) :
+    Derivation Σ' Γ₀ (β.snoc X) (.let₁ b.lift (.pair (.bv 1) (.bv 0))) (.product X B) :=
+  .let₁ (db.rename (BoundCtx.Renaming.succ β X)) (.pair .bv .bv)
+
+/-- A pair's first component replays, through `pair a b = let x = a in let y = b in (x, y)`. -/
+theorem codeLe_of_pair_left {a a' b : LTm Σ' n} {X Y : Ty α}
+    (da : Derivation Σ' Γ₀ β a X) (da' : Derivation Σ' Γ₀ β a' X) (db : Derivation Σ' Γ₀ β b Y)
+    (h : CodeLe (Code.ofLetCase da) (Code.ofLetCase da')) :
+    CodeLe (Code.ofLetCase (.pair da db)) (Code.ofLetCase (.pair da' db)) :=
+  codeLe_of_bind (.pair da db) (.pair da' db) da da' (pairCont X db)
+    (LetCase.Structural.Finite.Stop.PureAtom.EExpr.pair_seq da.toHasType db.toHasType)
+    (LetCase.Structural.Finite.Stop.PureAtom.EExpr.pair_seq da'.toHasType db.toHasType) h
+
+/-- A pair's second component replays, through the same A-normal form: the
+second component sits under the first binder, so its replay is renamed
+(`codeLe_rename`, `Code.ofLetCase_rename`). -/
+theorem codeLe_of_pair_right {a b b' : LTm Σ' n} {X Y : Ty α}
+    (da : Derivation Σ' Γ₀ β a X) (db : Derivation Σ' Γ₀ β b Y) (db' : Derivation Σ' Γ₀ β b' Y)
+    (h : CodeLe (Code.ofLetCase db) (Code.ofLetCase db')) :
+    CodeLe (Code.ofLetCase (.pair da db)) (Code.ofLetCase (.pair da db')) := by
+  have hr : CodeLe (Code.ofLetCase (db.rename (BoundCtx.Renaming.succ β X)))
+      (Code.ofLetCase (db'.rename (BoundCtx.Renaming.succ β X))) := by
+    rw [Code.ofLetCase_rename, Code.ofLetCase_rename]
+    exact codeLe_rename h _
+  exact (codeLe_of_equiv (.pair da db) (.let₁ da (pairCont X db))
+      (LetCase.Structural.Finite.Stop.PureAtom.EExpr.pair_seq da.toHasType db.toHasType)).trans
+    ((CodeLe.join (.refl _) (CodeLe.join hr (.refl _))).trans
+      (codeLe_of_equiv (.let₁ da (pairCont X db')) (.pair da db')
+        (LetCase.Structural.Finite.Stop.PureAtom.EExpr.pair_seq da.toHasType db'.toHasType).symm))
+
+/-! ## Empty sequencing and `abort` -/
+
+omit [∀ k, Preorder (P k)] in
+/-- **Native empty sequencing** of the reified renderings:
+`abort a ≡ let x = a in abort x`. The guarded reification of each side is its
+unary return (`returned_reified_in`); the native seed step
+`ReturnStep.splitAbort` (sound in every model,
+`denote_abort_boundReturn_sequencing`) exposes the producer of the empty type,
+and unary return fusion reads it back as a returned `let`. -/
+theorem abort_seq_replay {a : LTm Σ' n} {D : Ty α} (da : Derivation Σ' Γ₀ β a .empty) :
+    PureReplayEqv TEff.pure β.toList ((Code.ofLetCase (.abort (C := D) da)).guardedSSA 0)
+      ((Code.ofLetCase (.let₁ da (.abort (C := D) (Derivation.bv (β := β.snoc .empty) (ι := 0))))).guardedSSA 0) [D] := by
+  have r1 := Positional.Capture.returned_reified_in (RS := PureReplaySeed (α := α) (Φ := Σ') TEff.pure)
+    (pe := TEff.pure) (.abort (C := D) da)
+  have r2 := Positional.Capture.returned_reified_in (RS := PureReplaySeed (α := α) (Φ := Σ') TEff.pure)
+    (pe := TEff.pure) (.let₁ da (.abort (C := D) (Derivation.bv (β := β.snoc .empty) (ι := 0))))
+  have hA : LambdaSSA.Tm.HasType β.toList (Morphism.CaseSSA.erase a) .empty := by
+    have h := r1.typed.1
+    cases h with
+    | let₁ ha _ => cases ha with | abort ha => exact ha
+  have hv : LambdaSSA.Tm.HasType (Ty.empty :: β.toList) (.abort (.var 0) : LambdaSSA.Tm Σ') D := .abort (.var rfl)
+  have step : PureReplayEqv TEff.pure β.toList
+      (Region.Paper.RetainedLet.returnOnce (.abort (Morphism.CaseSSA.erase a)))
+      (.let₁ (Morphism.CaseSSA.erase a) (Region.Paper.RetainedLet.returnOnce (.abort (.var 0)))) [D] :=
+    .extra (.let₁ (.abort hA) (.br rfl (.var rfl))) (.let₁ hA (.let₁ hv (.br rfl (.var rfl))))
+      (Or.inl (Or.inr (Or.inr (SumBind.Continuation.ReturnStep.splitAbort hA))))
+  have split := Positional.Capture.returnOnce_let_split
+    (RS := PureReplaySeed (α := α) (Φ := Σ') TEff.pure) (pe := TEff.pure) hA hv
+  exact r1.symm.trans (step.trans (split.symm.trans r2))
+
+/-- Empty sequencing as native ordered replay. -/
+theorem codeLe_abort_seq {a : LTm Σ' n} {D : Ty α} (da : Derivation Σ' Γ₀ β a .empty) :
+    CodeLe (Code.ofLetCase (.abort (C := D) da)) (Code.ofLetCase (.let₁ da (.abort (C := D) (Derivation.bv (β := β.snoc .empty) (ι := 0))))) :=
+  .replay (abort_seq_replay da)
+
+/-- **`abort` replays**: empty sequencing, a native `join` congruence on the
+producer, and empty sequencing back. -/
+theorem codeLe_of_abort {a a' : LTm Σ' n} {D : Ty α}
+    (da : Derivation Σ' Γ₀ β a .empty) (da' : Derivation Σ' Γ₀ β a' .empty)
+    (h : CodeLe (Code.ofLetCase da) (Code.ofLetCase da')) :
+    CodeLe (Code.ofLetCase (.abort (C := D) da)) (Code.ofLetCase (.abort (C := D) da')) :=
+  (codeLe_abort_seq da).trans ((CodeLe.join h (.refl _)).trans (.replay (abort_seq_replay da').symm))
+
+/-! ## Completeness on reified renderings -/
+
+/-- Replays between any derivations of the same two terms (by reflexive
+equations at each end). -/
+theorem codeLe_canon {a b : LTm Σ' n} {A : Ty α}
+    {da da' : Derivation Σ' Γ₀ β a A} {db db' : Derivation Σ' Γ₀ β b A}
+    (h : CodeLe (Code.ofLetCase da') (Code.ofLetCase db')) :
+    CodeLe (Code.ofLetCase da) (Code.ofLetCase db) :=
+  (codeLe_of_equiv da da' (.refl da.toHasType)).trans
+    (h.trans (codeLe_of_equiv db' db (.refl db.toHasType)))
+
+/-- **Every compiled refinement replays natively** between the reified
+renderings of any derivations: each generator of `Refinement` over
+`caseTheory tTheory` (equations, the label law, empty (un)sequencing, `trans`
+and every constructor congruence) has a native replay above. -/
+theorem codeLe_of_refinement {n : Nat} {β : BoundCtx (Ty α) n} {a b : LTm Σ' n} {A : Ty α}
+    (h : Refinement TEff.pure Γ₀ Q β a b A) :
+    ∀ (da : Derivation Σ' Γ₀ β a A) (db : Derivation Σ' Γ₀ β b A),
+      CodeLe (Code.ofLetCase da) (Code.ofLetCase db) := by
+  induction h with
+  | equiv h => exact fun da db => codeLe_of_equiv da db h
+  | primitive hr _ _ =>
+    intro da db
+    rcases hr with ⟨k, p, q, t, hpq, rfl, rfl⟩ | hseq
+    · exact codeLe_of_label hpq da db
+    · cases hseq with
+      | sequence hs =>
+        obtain ⟨d0⟩ := Derivation.ofHasType hs
+        exact codeLe_canon (codeLe_abort_seq d0)
+      | unsequence hs =>
+        obtain ⟨d0⟩ := Derivation.ofHasType hs
+        exact codeLe_canon (.replay (abort_seq_replay d0).symm)
+  | trans h₁ _ ih₁ ih₂ =>
+    intro da db
+    obtain ⟨dm⟩ := Derivation.ofHasType h₁.hasType.2
+    exact (ih₁ da dm).trans (ih₂ dm db)
+  | op h ih =>
+    intro da db
+    obtain ⟨d₁⟩ := Derivation.ofHasType h.hasType.1
+    obtain ⟨d₂⟩ := Derivation.ofHasType h.hasType.2
+    exact codeLe_canon (codeLe_of_op _ d₁ d₂ (ih d₁ d₂))
+  | let₁ h₁ h₂ ih₁ ih₂ =>
+    intro da db
+    obtain ⟨a₁⟩ := Derivation.ofHasType h₁.hasType.1
+    obtain ⟨a₂⟩ := Derivation.ofHasType h₁.hasType.2
+    obtain ⟨b₁⟩ := Derivation.ofHasType h₂.hasType.1
+    obtain ⟨b₂⟩ := Derivation.ofHasType h₂.hasType.2
+    exact codeLe_canon (codeLe_of_let₁ a₁ a₂ b₁ b₂ (ih₁ a₁ a₂) (ih₂ b₁ b₂))
+  | pair h₁ h₂ ih₁ ih₂ =>
+    intro da db
+    obtain ⟨a₁⟩ := Derivation.ofHasType h₁.hasType.1
+    obtain ⟨a₂⟩ := Derivation.ofHasType h₁.hasType.2
+    obtain ⟨b₁⟩ := Derivation.ofHasType h₂.hasType.1
+    obtain ⟨b₂⟩ := Derivation.ofHasType h₂.hasType.2
+    exact codeLe_canon ((codeLe_of_pair_left a₁ a₂ b₁ (ih₁ a₁ a₂)).trans
+      (codeLe_of_pair_right a₂ b₁ b₂ (ih₂ b₁ b₂)))
+  | let₂ h₁ h₂ ih₁ ih₂ =>
+    intro da db
+    obtain ⟨e₁⟩ := Derivation.ofHasType h₁.hasType.1
+    obtain ⟨e₂⟩ := Derivation.ofHasType h₁.hasType.2
+    obtain ⟨c₁⟩ := Derivation.ofHasType h₂.hasType.1
+    obtain ⟨c₂⟩ := Derivation.ofHasType h₂.hasType.2
+    exact codeLe_canon ((codeLe_of_let₂_scrutinee e₁ e₂ c₁ (ih₁ e₁ e₂)).trans
+      (codeLe_of_let₂_body e₂ c₁ c₂ (ih₂ c₁ c₂)))
+  | inl h ih =>
+    intro da db
+    obtain ⟨d₁⟩ := Derivation.ofHasType h.hasType.1
+    obtain ⟨d₂⟩ := Derivation.ofHasType h.hasType.2
+    exact codeLe_canon (codeLe_of_inl d₁ d₂ (ih d₁ d₂))
+  | inr h ih =>
+    intro da db
+    obtain ⟨d₁⟩ := Derivation.ofHasType h.hasType.1
+    obtain ⟨d₂⟩ := Derivation.ofHasType h.hasType.2
+    exact codeLe_canon (codeLe_of_inr d₁ d₂ (ih d₁ d₂))
+  | case h₀ h₁ h₂ ih₀ ih₁ ih₂ =>
+    intro da db
+    obtain ⟨e₁⟩ := Derivation.ofHasType h₀.hasType.1
+    obtain ⟨e₂⟩ := Derivation.ofHasType h₀.hasType.2
+    obtain ⟨l₁⟩ := Derivation.ofHasType h₁.hasType.1
+    obtain ⟨l₂⟩ := Derivation.ofHasType h₁.hasType.2
+    obtain ⟨r₁⟩ := Derivation.ofHasType h₂.hasType.1
+    obtain ⟨r₂⟩ := Derivation.ofHasType h₂.hasType.2
+    exact codeLe_canon ((codeLe_of_case_scrutinee e₁ e₂ l₁ r₁ (ih₀ e₁ e₂)).trans
+      (codeLe_of_case_branches e₂ l₁ l₂ r₁ r₂ (ih₁ l₁ l₂) (ih₂ r₁ r₂)))
+  | abort h ih =>
+    intro da db
+    obtain ⟨d₁⟩ := Derivation.ofHasType h.hasType.1
+    obtain ⟨d₂⟩ := Derivation.ofHasType h.hasType.2
+    exact codeLe_canon (codeLe_of_abort d₁ d₂ (ih d₁ d₂))
+
+/-- **Native ordered replay on reified renderings is exactly compiled
+refinement.** -/
+theorem codeLe_ofLetCase_iff {a b : LTm Σ' n} {A : Ty α}
+    (da : Derivation Σ' Γ₀ β a A) (db : Derivation Σ' Γ₀ β b A) :
+    CodeLe (Code.ofLetCase da) (Code.ofLetCase db) ↔ Refinement TEff.pure Γ₀ Q β a b A := by
+  refine ⟨fun h => ?_, fun h => codeLe_of_refinement h da db⟩
+  have := codeLe_refine h
+  rwa [Code.toLetCase_ofLetCase, Code.toLetCase_ofLetCase] at this
 
 end Silmaril.Isotope.LambdaSSA.Acyclic.Native

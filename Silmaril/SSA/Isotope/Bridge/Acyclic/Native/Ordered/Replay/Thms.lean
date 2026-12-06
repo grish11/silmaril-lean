@@ -3,6 +3,7 @@ module
 public import Silmaril.SSA.Isotope.Bridge.Acyclic.Native.Ordered.Replay.Defs
 public import Silmaril.SSA.Isotope.Bridge.Acyclic.Native.Ordered.Thms
 public import Silmaril.SSA.Isotope.Bridge.Acyclic.Native.PureReplay.Thms
+public import Silmaril.SSA.Isotope.Bridge.Acyclic.Rename.Thms
 import Silmaril.Proofs.SSA.Isotope.Bridge.Acyclic.Native.Ordered.Replay
 
 /-! # Native ordered replay on written structured λSSA
@@ -22,6 +23,13 @@ value maps; no equations between generators) and single-exit written code
 - **`CodeLe.sound`**: native ordered replay gives **native ordered validity**
   (`OrderedRegionValidity`) of the written endpoints.
 
+**Typed renaming** (admissible, no new rule): `CodeLe.rename` closes native
+ordered replay under every typed bound renaming (`Code.rename`): the native
+equational step through `Code.guardedSSA_rename` and the renaming closure of
+the contextual relation (`Eqv.renameVars`), the operand steps through
+`opLe_rename`, every binder (`let`, `let₂`, `case` arms, `join` blocks)
+lifting the renaming.
+
 **Replay of LetCase refinement constructors** onto native renderings
 (`Code.ofLetCase`), all unconditional:
 - primitive label law (`CodeLe.of_label`): one native operand step;
@@ -33,19 +41,26 @@ value maps; no equations between generators) and single-exit written code
 - the operand-position congruences `op` (`of_op`), `inl`, `inr`, `case`
   scrutinee and `let₂` scrutinee, each by its A-normal equation
   (`f(a) = let x = a in f(x)`, `inl a = let x = a in inl x`, `bindCase`,
-  `bindPair`) and a native `join` congruence.
+  `bindPair`) and a native `join` congruence;
+- both `pair` components (`of_pair_left`, `of_pair_right`), by the native
+  left-to-right A-normal form `(a, b) = let x = a in let y = b in (x, y)`; the
+  second component is replayed under the first binder by `CodeLe.rename`;
+- empty sequencing `abort a = let x = a in abort x` (`CodeLe.abort_seq`, both
+  directions as native replay) by the existing native seed
+  `ReturnStep.splitAbort` (sound in every model by
+  `denote_abort_boundReturn_sequencing`), and the `abort` congruence
+  (`of_abort`).
 
-**Remaining obligations** for completeness (`OrderedRegionValidity` of the
-written endpoints ⇒ `CodeLe`):
-1. The `pair` congruence in the second component: its A-normal form binds the
-   second component under the first, so the replay needs closure of `CodeLe`
-   under typed renaming of renderings.
-2. The `abort` congruence and the empty-sequencing primitives
-   (`AbortSequence`, part of `caseTheory`): native replay of
-   `abort a = let x = a in abort x` is not in `PureReplayEqv`.
-3. The round trip from written code to the rendering of its compiled term
-   (`c` against `Code.ofLetCase c.toLetCase.2`) inside `PureReplayEqv`
-   (`syntactic_roundTrip` covers admitted code in another seed).
+**Completeness on reified renderings.** `CodeLe.of_refinement`: every compiled
+refinement over `caseTheory tTheory` replays natively; so
+**`CodeLe.ofLetCase_iff`**: `CodeLe` between reified renderings is exactly
+LetCase refinement, and **`CodeLe.ofLetCase_iff_valid`**: exactly native
+ordered validity of their endpoints.
+
+**Remaining obligation** for completeness on arbitrary written code: the round
+trip from written code to the rendering of its compiled term (`c` against
+`Code.ofLetCase c.toLetCase.2`) inside `PureReplayEqv` (`syntactic_roundTrip`
+covers admitted code in another seed).
 -/
 
 public section
@@ -161,5 +176,65 @@ theorem CodeLe.of_let₂_scrutinee {e e' : LTm Σ' n} {c : LTm Σ' (n + 2)} {X Y
     (h : CodeLe (Code.ofLetCase de) (Code.ofLetCase de')) :
     CodeLe (Code.ofLetCase (.let₂ de dc)) (Code.ofLetCase (.let₂ de' dc)) :=
   codeLe_of_let₂_scrutinee de de' dc h
+
+/-! ## Typed renaming, pairs and `abort` -/
+
+/-- **Native ordered replay is closed under typed renaming.** -/
+theorem CodeLe.rename {m : Nat} {δ : BoundCtx (Ty α) m} {A : Ty α} {c d : Code Σ' β A}
+    (h : CodeLe c d) (ρ : BoundCtx.Renaming β δ) : CodeLe (c.rename ρ) (d.rename ρ) :=
+  codeLe_rename h ρ
+
+theorem CodeLe.of_pair_left {a a' b : LTm Σ' n} {X Y : Ty α}
+    (da : Derivation Σ' Γ₀ β a X) (da' : Derivation Σ' Γ₀ β a' X) (db : Derivation Σ' Γ₀ β b Y)
+    (h : CodeLe (Code.ofLetCase da) (Code.ofLetCase da')) :
+    CodeLe (Code.ofLetCase (.pair da db)) (Code.ofLetCase (.pair da' db)) :=
+  codeLe_of_pair_left da da' db h
+
+/-- **The second component of a pair replays**, under the first binder. -/
+theorem CodeLe.of_pair_right {a b b' : LTm Σ' n} {X Y : Ty α}
+    (da : Derivation Σ' Γ₀ β a X) (db : Derivation Σ' Γ₀ β b Y) (db' : Derivation Σ' Γ₀ β b' Y)
+    (h : CodeLe (Code.ofLetCase db) (Code.ofLetCase db')) :
+    CodeLe (Code.ofLetCase (.pair da db)) (Code.ofLetCase (.pair da db')) :=
+  codeLe_of_pair_right da db db' h
+
+omit [∀ k, Preorder (P k)] in
+/-- **Native empty sequencing**, `abort a = let x = a in abort x`, as native
+replay of the reified renderings. -/
+theorem PureReplayEqv.abort_seq {a : LTm Σ' n} {D : Ty α} (da : Derivation Σ' Γ₀ β a .empty) :
+    PureReplayEqv TEff.pure β.toList ((Code.ofLetCase (.abort (C := D) da)).guardedSSA 0)
+      ((Code.ofLetCase (.let₁ da (.abort (C := D) (Derivation.bv (β := β.snoc .empty) (ι := 0))))).guardedSSA
+        0) [D] :=
+  abort_seq_replay da
+
+theorem CodeLe.of_abort {a a' : LTm Σ' n} {D : Ty α}
+    (da : Derivation Σ' Γ₀ β a .empty) (da' : Derivation Σ' Γ₀ β a' .empty)
+    (h : CodeLe (Code.ofLetCase da) (Code.ofLetCase da')) :
+    CodeLe (Code.ofLetCase (.abort (C := D) da)) (Code.ofLetCase (.abort (C := D) da')) :=
+  codeLe_of_abort da da' h
+
+/-! ## Completeness on reified renderings -/
+
+/-- **Every compiled refinement replays natively** between reified renderings. -/
+theorem CodeLe.of_refinement {a b : LTm Σ' n} {A : Ty α} (h : Refinement TEff.pure Γ₀ Q β a b A)
+    (da : Derivation Σ' Γ₀ β a A) (db : Derivation Σ' Γ₀ β b A) :
+    CodeLe (Code.ofLetCase da) (Code.ofLetCase db) :=
+  codeLe_of_refinement h da db
+
+/-- **Native ordered replay on reified renderings is exactly compiled refinement.** -/
+theorem CodeLe.ofLetCase_iff {a b : LTm Σ' n} {A : Ty α}
+    (da : Derivation Σ' Γ₀ β a A) (db : Derivation Σ' Γ₀ β b A) :
+    CodeLe (Code.ofLetCase da) (Code.ofLetCase db) ↔ Refinement TEff.pure Γ₀ Q β a b A :=
+  codeLe_ofLetCase_iff da db
+
+/-- **Native ordered replay on reified renderings is exactly native ordered
+validity** of their endpoints. -/
+theorem CodeLe.ofLetCase_iff_valid {a b : LTm Σ' n} {A : Ty α}
+    (da : Derivation Σ' Γ₀ β a A) (db : Derivation Σ' Γ₀ β b A) :
+    CodeLe (Code.ofLetCase da) (Code.ofLetCase db) ↔
+      Morphism.SSAIter.OrderedRegionValidity TEff.pure R (L := fun _ : Fin 1 => A)
+        (Code.ofLetCase da).endpoint.typed (Code.ofLetCase db).endpoint.typed :=
+  ⟨CodeLe.sound, fun h => (codeLe_ofLetCase_iff da db).mpr (by
+    have := (Code.endpoint_orderedRegionValidity_iff_refine _ _).mp h
+    rwa [Code.toLetCase_ofLetCase, Code.toLetCase_ofLetCase] at this)⟩
 
 end Silmaril.Isotope.LambdaSSA.Acyclic.Native

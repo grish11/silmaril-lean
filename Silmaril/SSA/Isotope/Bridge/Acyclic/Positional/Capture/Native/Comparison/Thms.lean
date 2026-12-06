@@ -95,6 +95,16 @@ theorem returnOnce_let_split {RS : VCtx (Ty α) → Region Φ → Region Φ → 
       (.let₁ a (Region.Paper.RetainedLet.returnOnce b)) [B] :=
   split_let (pe := pe) ha hb
 
+/-- **The guarded reification of a typed term is its unary return**, natively,
+in any contextual extension of the replay seed (no root obligation). -/
+theorem returned_reified_in {RS : VCtx (Ty α) → Region Φ → Region Φ → LCtx (Ty α) → Prop}
+    [ContainsReplay RS pe] {a : LetCase.LocallyNameless.Tm Empty Φ d} {A : Ty α}
+    (da : Derivation Φ Γ₀ β a A) :
+    Region.Paper.Extension.Eqv RS β.toList
+      (Region.Paper.RetainedLet.returnOnce (Morphism.CaseSSA.erase a))
+      ((Code.ofLetCase da).guardedSSA 0) [A] :=
+  returned_to_reified (pe := pe) da
+
 variable (p : Table Φ β L n) (q : Table Φ β L m) (hp : p.check = true) (hq : q.check = true)
   (i : Fin (n + 1)) (j : Fin (m + 1)) (a : Operand Φ β (p.types i)) (b : Operand Φ β (q.types j))
 
