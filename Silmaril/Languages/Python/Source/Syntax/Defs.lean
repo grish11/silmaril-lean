@@ -71,6 +71,8 @@ mutual
     /-- A single synchronous clause `target for target in outer`.
     The only occurrence of the implicit local is the yielded read. -/
     | identityGenerator (target : Name) (outer : Expr)
+    /-- One synchronous, unfiltered clause whose element is its local target. -/
+    | identityList (target : Name) (outer : Expr)
     | lambda (parameters : List Parameter) (body : Expr)
     | unsupported (form : UnsupportedExpr)
     deriving Repr

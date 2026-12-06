@@ -3221,6 +3221,28 @@ def observeListSliceAssertion (space : Namespace) (context : CallContext)
       (⟨.error (.ofCall (collectorError space context reached.1 error)), [], none⟩, reached.1)
     | .error _ reached => (⟨.error .unsupported, [], none⟩, reached.1)
 
+def observeIdentityListAssertion (space : Namespace) (context : CallContext)
+    (plan : Core.Closure.Executor.IdentityList.Assertion) : Effect × Heap := Id.run do
+  let live := applyGlobalWrites space context.heap
+  let name := plan.source.name
+  let source := readIndexedReceiver live context name
+  let .ok saved := source | return (⟨source.map (fun _ => none), [], none⟩, context.heap)
+  let some value := ordinaryValue? saved | return (⟨.error .unsupported, [], none⟩, context.heap)
+  let settle (calls : List CallEvent) : EStateM.Result Core.Closure.Failure Heap Unit → Effect × Heap
+    | .ok () heap => (⟨.ok none, calls, none⟩, heap)
+    | .error (.defined error) heap => (⟨.error (.ofCall (callbackError live error)), calls, none⟩, heap)
+    | .error _ heap => (⟨.error .unsupported, calls, none⟩, heap)
+  let prepared := Core.Closure.Executor.IdentityList.applySource .ordinary context.heap plan.source value
+  let calls := match plan.source, value, prepared with
+    | .nullary _, .generatorFunction _, .ok result _ => [⟨name, ⟨.ok (seededValue result), none⟩⟩]
+    | .nullary _, .generatorFunction _, .error failure _ => [⟨name, ⟨observeNativeValue (.error failure), none⟩⟩]
+    | _, _, _ => []
+  match prepared with
+  | .error failure heap => return settle calls (.error failure heap)
+  | .ok source heap =>
+    return settle calls (Core.Closure.Executor.IdentityList.check .ordinary
+      (generatorGlobals live context) context.table plan.expected source heap)
+
 def observeListIdentityGuard {scope : Source.Scope} (space : Namespace) (context : CallContext)
     (guard : ListIdentity.Guard scope) : Effect × Heap :=
   match collectorSession? space context with
@@ -3677,6 +3699,7 @@ def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruct
     (⟨outcome.completion.map (fun _ => none), outcome.reached.calls, some outcome.reached.globals⟩,
       outcome.reached.heap)
   | .bindIdentityGenerator name stop => observeIdentityGeneratorBinding space context name stop
+  | .assertIdentityList plan => finishGlobalWrites space (observeIdentityListAssertion space context plan)
   | .bindText name value => (⟨.ok (some (name, .text value)), [], none⟩, context.heap)
   | .bindDictionary name display =>
     let (object, heap) := context.heap.materializeDictionary display

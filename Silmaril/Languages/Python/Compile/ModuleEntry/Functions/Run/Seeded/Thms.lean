@@ -683,6 +683,14 @@ theorem failing_instruction {scope : Source.Scope} {space : Namespace} {instruct
       simp [effectWithLists, effect, completion, TryReached.namespaceIn,
         Effect.reachedNamespace, Except.map]
 
+/-- A failed producer read has no receipt or allocation, even when its
+name is present in the unrelated ambient stock table. -/
+theorem observeIdentityListAssertion_lookupError (space : Namespace) (context : CallContext)
+    (plan : Core.Closure.Executor.IdentityList.Assertion) (error : ModuleFailure)
+    (lookup : readIndexedReceiver (applyGlobalWrites space context.heap) context plan.source.name = .error error) :
+    observeIdentityListAssertion space context plan = (⟨.error error, [], none⟩, context.heap) := by
+  simp [observeIdentityListAssertion, lookup, Except.map]
+
 theorem readTupleCallName_captured (space : Namespace) (context : CallContext)
     (name : String) (object : Core.Module.Dictionary.Object) (captured : context.frameBuiltins = some object) :
     readTupleCallName space context name =

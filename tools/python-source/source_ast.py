@@ -145,10 +145,13 @@ def expression(node):
             return constructor("attribute", expression(value), quote(name))
         case ast.Subscript():
             return subscript(node)
-        case ast.GeneratorExp(elt=ast.Name(id=element), generators=[
+        case (ast.GeneratorExp(elt=ast.Name(id=element), generators=[
             ast.comprehension(target=ast.Name(id=target), iter=outer, ifs=[], is_async=0),
-        ]) if element == target:
-            return constructor("identityGenerator", quote(target), expression(outer))
+        ]) | ast.ListComp(elt=ast.Name(id=element), generators=[
+            ast.comprehension(target=ast.Name(id=target), iter=outer, ifs=[], is_async=0),
+        ])) if element == target:
+            kind = "identityGenerator" if isinstance(node, ast.GeneratorExp) else "identityList"
+            return constructor(kind, quote(target), expression(outer))
         case ast.Yield(value=value):
             return constructor("yield_", option(value, expression))
         case ast.Lambda(args=args, body=body):
