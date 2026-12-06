@@ -28,9 +28,17 @@ open Core.Closure.Executor (Fault labelledIn)
 /-- Both loop clients store the same stock text in the same name slot;
 Seeded does not perform a call or modify the heap for this atom. -/
 theorem seededTupleForOps_assignText {scope : Source.Scope} (context : CallContext)
-    (space : Namespace) (binding : TupleFor.Target scope) (value : Core.Text) :
-    (seededTupleForOps scope context).perform space (.assignText binding value) =
-      .ok (space.bindGlobal binding.val (.text value)) := rfl
+    (space : Namespace) (heap : Heap) (binding : TupleFor.Target scope) (value : Core.Text) :
+    (seededTupleForOps scope context).perform (space, heap) (.assignText binding value) =
+      .ok (space.bindGlobal binding.val (.text value), heap) := rfl
+
+/-- The Seeded cursor uses the very same checked append on the live heap
+and leaves the namespace bindings (including all aliases) unchanged. -/
+theorem seededTupleForOps_appendInt {scope : Source.Scope} (context : CallContext)
+    (space : Namespace) (heap : Heap) (receiver : TupleFor.Target scope) (value : Operand scope) :
+    (seededTupleForOps scope context).perform (space, heap) (.appendInt receiver value) =
+      (tupleForScalar space { context with heap } (fun session => tupleForAppend session receiver value)).map
+        (space, ·) := rfl
 
 /-- The Seeded instruction observes the guard at the live frame and
 preserves the heap reached while preparing the two operands. -/

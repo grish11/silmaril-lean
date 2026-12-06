@@ -2979,23 +2979,31 @@ def tupleForScalar {value : Type} (space : Namespace) (context : CallContext)
 
 def seededTupleForOps (scope : Scope) (context : CallContext) :
     Core.Control.BoundedFor.Operations (TupleFor.Target scope) (TupleFor.Atom scope) (TupleFor.Test scope)
-      Namespace Completion where
-  bind := fun space binding value => space.bindGlobal binding.val (.int value)
-  perform := fun space action => match action with
+      (Namespace × Heap) Completion where
+  bind := fun (space, heap) binding value => (space.bindGlobal binding.val (.int value), heap)
+  perform := fun (space, heap) action =>
+    let context := { context with heap }
+    match action with
     | .assign binding operand =>
       (tupleForScalar space context (fun session => tupleForAssignment session operand)).map fun value =>
-        space.bindGlobal binding.val (.int value)
-    | .assignText binding value => .ok (space.bindGlobal binding.val (.text value))
+        (space.bindGlobal binding.val (.int value), heap)
+    | .assignText binding value => .ok (space.bindGlobal binding.val (.text value), heap)
     | .subtract binding left right =>
       (tupleForScalar space context (fun session => tupleForDifference session left right)).map fun value =>
-        space.bindGlobal binding.val (.int value)
+        (space.bindGlobal binding.val (.int value), heap)
+    | .augment binding op delta =>
+      (tupleForScalar space context (fun session => tupleForAugment session binding op delta)).map fun value =>
+        (space.bindGlobal binding.val (.int value), heap)
+    | .appendInt receiver operand =>
+      (tupleForScalar space context (fun session => tupleForAppend session receiver operand)).map (space, ·)
     | .assertion test => do
-      if ← tupleForScalar space context (fun session => tupleForTest session test) then return space
+      if ← tupleForScalar space context (fun session => tupleForTest session test) then return (space, heap)
       else throw .assertionError
     | .raiseName operand =>
-      (tupleForScalar space context (fun session => tupleForRaiseName session operand)).map fun _ => space
-  decide := fun space test => tupleForScalar space context (fun session => tupleForTest session test)
-  matchError := fun space error filter => tupleForScalar space context (fun session => Run.matchHandler session error filter.val)
+      (tupleForScalar space context (fun session => tupleForRaiseName session operand)).map fun _ => (space, heap)
+  decide := fun (space, heap) test => tupleForScalar space { context with heap } (fun session => tupleForTest session test)
+  matchError := fun (space, heap) error filter =>
+    tupleForScalar space { context with heap } (fun session => Run.matchHandler session error filter.val)
   deliverable := Completion.isPythonError
   inactiveRaise := .raised .noActiveException
   invalidExit := .scalarProfile
@@ -3008,11 +3016,11 @@ def tupleForFailure : Completion → ModuleFailure
 def observeTupleFor {scope : Scope} (space : Namespace) (context : CallContext)
     (progress : TupleFor.Progress scope Completion) : Effect × Heap :=
   let (reached, outcome) := Core.Control.BoundedFor.runPrefix (seededTupleForOps scope context)
-    context.fuel (applyGlobalWrites space context.heap) progress
+    context.fuel (applyGlobalWrites space context.heap, context.heap.clearGlobalWrites) progress
   let completion := (outcome.mapError tupleForFailure).bind fun
     | none => .ok none
     | some _ => .error .tupleForFuelExhausted
-  (⟨completion, [], some reached.moduleGlobals⟩, context.heap.clearGlobalWrites)
+  (⟨completion, [], some reached.1.moduleGlobals⟩, reached.2)
 
 def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruction : Instruction scope)
     (lists : ListHeap := .empty) : Effect × Heap :=
