@@ -78,7 +78,7 @@ theorem readRawString_eq_readStringElems (raw : RawString) (index : Lists.Value)
   cases index with
   | scalar value =>
     cases value with
-    | int i => simp only [readIndex, readStringIndex, normalizeStringIndex, if_pos (signed i rfl)]
+    | int i => simp only [readIndex, readStringIndex, normalizeStringIndex, ite_eq_left (signed i rfl)]
     | _ => rfl
   | _ => rfl
 

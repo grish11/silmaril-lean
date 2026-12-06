@@ -370,7 +370,7 @@ private def onlyEventsList (state : Lists.State) : Bool :=
         failure.heap = loweredFailure.heap ∧ (loweredSuccess.bindingValue target).toOption = some (.string "z") ∧
         (loweredRaw.bindingValue target).toOption = some raw ∧
         (loweredFailure.bindingValue target).toOption = some (.string "old"))
-  | _, _ => false
+  | _, _, _ => false
 
 -- Receiver and index evaluation precede dispatch. Dispatch precedes index type checking.
 #guard

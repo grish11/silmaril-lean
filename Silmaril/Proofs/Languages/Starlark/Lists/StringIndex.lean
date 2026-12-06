@@ -18,20 +18,23 @@ private theorem bounds_sound {length index out} (ran : Bounds length index out) 
     | scalar value => cases value <;> first | rfl | exact (notInt _ rfl).elim
     | _ => rfl
   | @overflow i wide =>
-    simp only [normalizeStringIndex, if_neg (show ¬(-2147483648 ≤ i ∧ i ≤ 2147483647) from wide)]
+    simp only [normalizeStringIndex, ite_eq_right (show ¬(-2147483648 ≤ i ∧ i ≤ 2147483647) from wide)]
   | @outside i signed outside =>
     have checked : -2147483648 ≤ i ∧ i ≤ 2147483647 := signed
     have bad : ¬(0 ≤ offsetIndex length i ∧ (offsetIndex length i).toNat < length) := by
       unfold offsetIndex
       split <;> omega
-    simp only [normalizeStringIndex, checked, ite_true, normalizeIndex, dif_neg bad]
+    simp only [normalizeStringIndex, ite_eq_left checked, normalizeIndex, dite_eq_right bad]
   | @selected i offset signed selects =>
     have checked : -2147483648 ≤ i ∧ i ≤ 2147483647 := signed
     have shifted : offsetIndex length i = (offset.val : Int) := by
       rcases selects with ⟨positive, eq⟩ | ⟨negative, eq⟩
-      · simp [offsetIndex, Int.not_lt.mpr positive, eq]
-      · simp [offsetIndex, negative, eq]
-    simp [normalizeStringIndex, normalizeIndex, checked, shifted, offset.isLt]
+      · rw [offsetIndex, ite_eq_right (Int.not_lt.mpr positive)]
+        exact eq
+      · rw [offsetIndex, ite_eq_left negative]
+        exact eq
+    simp only [normalizeStringIndex, ite_eq_left checked, normalizeIndex, shifted]
+    simp [offset.isLt]
 
 private theorem int_bounds (length : Nat) (i : Int) : ∃ out, Bounds length (.scalar (.int i)) out := by
   by_cases signed : Signed i

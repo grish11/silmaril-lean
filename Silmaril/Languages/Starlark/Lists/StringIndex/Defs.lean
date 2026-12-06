@@ -2,7 +2,7 @@ module
 
 public import Silmaril.Languages.Starlark.Lists.Core.Defs
 
-public section
+@[expose] public section
 
 namespace Silmaril.Languages.Starlark.Lists.StringIndex
 
