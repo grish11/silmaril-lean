@@ -64,4 +64,27 @@ theorem type_inverse {ps rs : List ValType}
     rw [hpxp, hrxp]
     rfl
 
+theorem parseType_head {x : Text.SExp} {rt : RecType}
+    (h : parseType? x = some rt) :
+    ∃ xs, toList? x = some (.atom (.sym "type") :: xs) := by
+  unfold parseType? at h
+  cases hx : toList? x with
+  | none => simp [hx] at h
+  | some xs =>
+    cases xs with
+    | nil => simp [hx] at h
+    | cons a rest =>
+      cases a with
+      | atom a =>
+        cases a with
+        | sym s =>
+          by_cases hs : s = "type"
+          · subst hs
+            exact ⟨rest, rfl⟩
+          · simp [hx, hs] at h
+        | str _ => simp [hx] at h
+        | id _ => simp [hx] at h
+      | nil => simp [hx] at h
+      | cons _ _ => simp [hx] at h
+
 end Silmaril.Proofs.Wasm.Binaryen.Toolkit.WatSyntaxTotal
