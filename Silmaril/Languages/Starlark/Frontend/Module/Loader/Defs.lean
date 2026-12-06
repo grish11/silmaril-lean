@@ -48,6 +48,10 @@ def prepareWithFields (identifiers : IdentifierProfile) (sources : Array TextEnt
 def prepareWithProfile (profile : FileProfile) (sources : Array TextEntry) : Except Error Prepared :=
   prepareUsing (parseUtf8WithProfile profile) sources
 
+/-- Admit directly quoted defaults in explicitly supplied sources only. -/
+def prepareWithQuotedDefaults (profile : FileProfile) (sources : Array TextEntry) : Except Error Prepared :=
+  prepareUsing (parseUtf8WithQuotedDefaults profile) sources
+
 @[expose] def prepare (sources : Array TextEntry) : Except Error Prepared := prepareWith .legacy sources
 
 /-- Reuse a session with this same prepared graph and linked table. -/

@@ -132,6 +132,13 @@ inductive CallOperand where
   | .decodedBytes payload => some (.bytes token.span payload)
   | _ => none
 
+/-- Recognize a single quoted value followed by a named-definition parameter
+boundary. The delimiter is not part of the value and is not consumed here. -/
+@[expose] def Token.quotedDefault? (literal delimiter : Token) : Option CallOperand :=
+  if delimiter.kind == .symbol "," || delimiter.kind == .symbol ")" then
+    literal.stringOperand? <|> literal.bytesOperand?
+  else none
+
 abbrev LocatedCallArguments := CallArguments CallOperand
 
 def CallOperand.span : CallOperand → Span
@@ -232,6 +239,7 @@ private structure Stream where
   remaining : List Token
   lastEnd : Position := {}
   allowUnboundFields : Bool := false
+  allowQuotedDefaults : Bool := false
 
 private def Stream.peek (s : Stream) : Token :=
   s.remaining.headD ⟨.eof, ⟨s.lastEnd, s.lastEnd⟩⟩
@@ -1028,6 +1036,10 @@ private def parseModuleExpr (exprFuel : Nat) (s : Stream) : Except Diagnostic (C
 
 -- Keep the scalar default grammar and admit one direct call at its root.
 private def parsePlainModuleDefault : DefaultParser := fun fuel s => do
+  if s.allowQuotedDefaults then
+    let next := s.pop
+    if let some operand := s.peek.quotedDefault? next.peek then
+      return (operand, next)
   match s.remaining with
   | ⟨.name _, _⟩ :: ⟨.symbol "(", _⟩ :: _ =>
     let (value, rest) ← parseModuleExpr fuel s
@@ -1282,11 +1294,36 @@ structure FileProfile where
   unboundFields : Bool := false
   deriving DecidableEq, Repr
 
+private def parseProfileTokens (profile : FileProfile) (tokens : List Token) :
+    Except Diagnostic (List LocatedFileCommand) :=
+  if profile.unboundFields then parseFileFieldTokens profile.identifiers tokens
+  else parseFileTokens profile.identifiers tokens
+
 /-- Parse original bytes with the selected lexical and postfix policies. -/
 def parseFileUtf8WithProfile (profile : FileProfile) (source : ByteArray) :
     Except Diagnostic (List LocatedFileCommand) := do
-  let tokens ← lexUtf8WithIndentation profile.identifiers profile.indentation source
-  if profile.unboundFields then parseFileFieldTokens profile.identifiers tokens
-  else parseFileTokens profile.identifiers tokens
+  parseProfileTokens profile (← lexUtf8WithIndentation profile.identifiers profile.indentation source)
+
+private def parseQuotedDefaultTokens (profile : FileProfile) (tokens : List Token) :
+    Except Diagnostic (List LocatedFileCommand) :=
+  match parseProfileTokens profile tokens with
+  | .error ⟨.unsupported .quotedLiteral, _⟩ =>
+    let fuel := parserFuel tokens
+    parseFileCommands profile.identifiers fuel fuel true true
+      { remaining := tokens, allowUnboundFields := profile.unboundFields, allowQuotedDefaults := true } []
+  | other => other
+
+/-- Opt into whole, directly quoted text or bytes defaults in named definitions.
+Retry only a quoted-literal refusal and use the same spanned tokens. -/
+def parseFileUtf8WithQuotedDefaults (profile : FileProfile) (source : ByteArray) :
+    Except Diagnostic (List LocatedFileCommand) := do
+  parseQuotedDefaultTokens profile (← lexUtf8WithIndentation profile.identifiers profile.indentation source)
+
+/-- Quoted-default admission does not change any previously accepted commands or spans. -/
+theorem parseFileUtf8WithQuotedDefaults_retains {profile : FileProfile} {source : ByteArray}
+    {commands : List LocatedFileCommand} (accepted : parseFileUtf8WithProfile profile source = .ok commands) :
+    parseFileUtf8WithQuotedDefaults profile source = .ok commands := by
+  cases scanned : lexUtf8WithIndentation profile.identifiers profile.indentation source <;>
+    simp_all [parseFileUtf8WithProfile, parseFileUtf8WithQuotedDefaults, parseQuotedDefaultTokens, bind, Except.bind]
 
 end Silmaril.Languages.Starlark.Frontend
