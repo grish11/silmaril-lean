@@ -5114,6 +5114,38 @@ The continuation cannot jump back to its own label.
        `TEff.pure`. Payload types may repeat or be `empty`; any bound
        context. Not claimed: cyclic or non-outward interfaces, other
        signatures and purity tests.
+       In the refinement institutions
+       ([`Native.Ordered.Institution`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/Native/Ordered/Institution/Thms.lean)):
+       written finite-exit inequalities form an institution
+       `orderedExitInstitution` over the existing signature category
+       `InstrSig τ ε` and the existing ordered region models. Sentences are
+       relabelled at the same exit list (`relabelExit`), and models use the
+       existing reduct. There are comorphisms over the identity to the native
+       region refinement institution:
+       - `exitNativeComorphism`: the actual multi-exit regions;
+       - `exitPackComorphism`: the packed single-exit code at the nested exit
+         sum. Its satisfaction law `packLe_iff` is exact in every ordered
+         model, for the model's own order;
+       - `exitCompileComorphism`: the composite with the existing compiler
+         comorphism to compiled LetIter.
+
+       At `TSig`/`TEff.pure`:
+       - request-label reindexings are signature maps (`labelHom`), fixing
+         generators and the test;
+       - order-preserving reindexings carry `ExitLe` (`exitLe_relabel`);
+       - `ExitLe` holds in every admissible model (`regionLe_of_exitLe`);
+       - `ExitLe` is exactly entailment of the packed LetCase sentence in the
+         LetCase refinement institution (`exitLe_iff_entails`).
+
+       Regression
+       ([`Ordered.InstitutionExample`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/Native/Ordered/InstitutionExample/Thms.lean)):
+       two equal-payload exits and the nonidentity reindexing `raise`.
+
+       Open:
+       - a model-level comorphism into the LetCase ordered-algebra models;
+         the LetCase link is at the level of entailment;
+       - reflection at a single fixed `J`. Completeness quantifies over the
+         admissible models of every `J`.
        Operational reflection of flat RTL tables is separate work.
     Consequently ([`Table.nativeAgree_iff_iterAbortEquiv`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/Positional/Iter/Validity/Thms.lean))
     two cyclic tables agree natively in every repaired-class model exactly
