@@ -8,6 +8,7 @@ public import Silmaril.Languages.Starlark.Functions.Builtins.Zip.Operational.Def
 public import Silmaril.Languages.Starlark.Functions.Builtins.Sorted.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.Extremum.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.IntConversion.Operational.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.StringHash.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.FloatConversion.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.Reversed.Operational.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.ListSearch.Operational.Defs
@@ -373,6 +374,8 @@ inductive Invokes (state : State) : Builtin → Actual → Outcome Lists.Value �
       Invokes state .bool ⟨[value], []⟩ (Outcome.resume (truth value state) fun flag =>
         pure (boolValue flag))
   | type {value : Lists.Value} : Invokes state .type ⟨[value], []⟩ (.ok (.string (typeName value)) state)
+  | hash {value : Lists.Value} {out : Outcome Lists.Value} :
+      Hashes state value out → Invokes state .hash ⟨[value], []⟩ out
   | lenString {text : String} :
       Invokes state .len ⟨[.string text], []⟩ (.ok (countValue text.utf8ByteSize) state)
   | lenRawString {text : RawString} :

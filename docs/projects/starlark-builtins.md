@@ -2470,6 +2470,32 @@ loop header. For mixed controls, build `CodepointZipChecks` and replay
 malformed data, both placements of an empty column, late errors and guard
 retirement, exact-cap EOF at different positions, and wider Go at 1,025 rows.
 
+## Deterministic string hash
+
+`hash(x)` accepts one positional string, including raw byte fragments.
+Ordinary call delivery evaluates operands first, rejects keywords before
+arity, then checks the carrier. It returns a signed 32-bit integer and
+changes none of the state reached by the call. It does not expose the
+heap key hash: for example, `hash("Aa") == hash("BB")` while a dictionary
+retains both distinct keys. The separate Go `bytes` carrier remains out.
+
+The [pinned Go implementation](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L507-L545)
+starts from zero and folds `31*h + rune` with signed 32-bit wrapping. Its
+`utf16.IsSurrogate` test is false for decoded Unicode scalars, including
+supplementary characters: the pin returns `128512` for `hash("😀")`, not
+the Java UTF-16 string hash. Each malformed byte yields U+FFFD; an encoded
+U+FFFD yields the same coefficient but consumes three bytes. The checked
+scan uses `RuneCursor`, one pass and a bounded word accumulator, without
+building an intermediate sequence or acquiring a mutable iterator guard.
+There is no new input cap or change to pre-existing string limits.
+
+[`StringHash.Polynomial` and `hashes_iff`](../../Silmaril/Languages/Starlark/Functions/Builtins/StringHash/Thms.lean)
+relate the independent unbounded polynomial over rune steps to its unique
+signed 32-bit representative and the exact outcome/state. The unchanged
+`string.star:169` comprehension runs on the four supported corpus keys.
+The full pinned block remains an explicit wider-Go control due to its
+`\0` literal; a separate `%c` witness exercises NUL at runtime.
+
 ## Reversed
 
 Default `reversed(iterable)` takes exactly one positional argument. After
