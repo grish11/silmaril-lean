@@ -291,7 +291,7 @@ A saved method and other aliases see the same cell; exporting the method
 also freezes its receiver. The opt-in flag still only gates resolution of
 the stock `set` name. `.add` on a non-set receiver is a missing attribute;
 the checked set method surface is `add`, `discard`, `remove`, `clear`, `pop`,
-`union`, `intersection`, `difference`, and `symmetric_difference`.
+`union`, `intersection`, `difference`, `symmetric_difference`, and `issuperset`.
 
 The ordinary call path evaluates the callee and then the admitted arguments
 and spreads. Their faults win over builtin checks. `add` rejects keywords,
@@ -586,6 +586,34 @@ list item can be skipped, but the next such item faults on deletion. These
 are differential controls only. No operators, other iterable access, key
 families, or default provisioning are added.
 [Rules and proof](../../Silmaril/Languages/Starlark/Lists/GoSet/SymmetricDifference/Thms.lean) · [Same-source oracle](../../scripts/starlark/unicode/README.md#bound-setsymmetric_difference)
+
+### Bound `set.issuperset`
+
+The pinned `Set: true` [method table](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L143-L157)
+does not expose `isdisjoint`; the checked selector remains absent too.
+Of the two exposed Boolean methods, only `issuperset` is admitted here.
+After ordinary operand/spread evaluation, the [Go wrapper](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L2274-L2287)
+rejects keywords, requires one positional argument, then checks iterable
+shape. It acquires the right iterator and defers cleanup. The
+[host scan](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/value.go#L1344-L1356)
+checks each yielded key against the receiver and stops at the first miss
+or lookup error. Empty right returns true; empty left still hashes the
+first yielded key, if any. With a wider list, a miss before an unhashable
+key hides the later fault; the reverse order need not do so.
+
+Checked `issuperset` requires an exact reached set operand. It reads the
+operand cell before the receiver cell, validates all receiver codes before
+all operand codes, and caps each snapshot at 1,024 members. Only then does
+it test inclusion of the right codes in the left, stopping at the first
+miss. Full snapshot validation is checked policy, not Go behavior on
+wider iterables: a bad later key in a host-built cell is refused even
+after a would-be miss, and an oversized receiver is refused even for an
+empty operand. Equivalence is the existing scalar code equivalence;
+no representative is rebuilt or changed. The Boolean result has no
+allocation, mutation, or checked iterator acquisition. Both success and
+failure preserve the full reached state, including effects of evaluating
+the operands; a failed module does not publish.
+[Rules and proofs](../../Silmaril/Languages/Starlark/Lists/GoSet/Superset/Thms.lean) · [Same-source oracle](../../scripts/starlark/unicode/README.md#bound-setissuperset)
 
 ### Ordered set text
 

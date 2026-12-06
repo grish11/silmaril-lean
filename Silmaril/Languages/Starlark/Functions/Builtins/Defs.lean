@@ -26,6 +26,7 @@ public import Silmaril.Languages.Starlark.Lists.GoSet.Union.Defs
 public import Silmaril.Languages.Starlark.Lists.GoSet.Intersection.Defs
 public import Silmaril.Languages.Starlark.Lists.GoSet.Difference.Defs
 public import Silmaril.Languages.Starlark.Lists.GoSet.SymmetricDifference.Defs
+public import Silmaril.Languages.Starlark.Lists.GoSet.Superset.Defs
 
 @[expose] public section
 
@@ -50,7 +51,7 @@ def typeName : Lists.Value → String
   | .builtin _ => "builtin_function_or_method"
 
 def minArity : Builtin → Nat
-  | .setAdd _ | .setDiscard _ | .setRemove _ | .setIntersection _ | .setDifference _ | .setSymmetricDifference _
+  | .setAdd _ | .setDiscard _ | .setRemove _ | .setIntersection _ | .setDifference _ | .setSymmetricDifference _ | .setSuperset _
   | .len | .type | .range | .abs | .any | .all | .listAppend _ | .listExtend _
   | .dictGet _ | .dictPop _ | .dictSetDefault _ | .listRemove _ | .listIndex _ | .stringAffix _ _ | .stringSearch _ _ | .stringPartition _ _
   | .stringRemoveAffix _ _ | .stringJoin _ | .stringRender _ => 1
@@ -240,6 +241,7 @@ def unary : Builtin → Lists.Value → Meaning Lists.Value
   | .setIntersection address, value => GoSet.intersectionAt address value
   | .setDifference address, value => GoSet.differenceAt address value
   | .setSymmetricDifference address, value => GoSet.symmetricDifferenceAt address value
+  | .setSuperset address, value => GoSet.supersetAt address value
   | .listAppend address, value => appendAt address value
   | .listExtend address, value => extendAt address value
   | .listPop address, value => popListAt address (some value)
@@ -297,7 +299,7 @@ def invoke (id : Builtin) (actual : Actual) : Meaning Lists.Value :=
     | .stringCharacter kind receiver => pure (boolValue (stringHasCharacterClass kind receiver))
     | .stringCase kind receiver => pure (boolValue (stringCasePredicate kind receiver))
     | .stringCaseConversion kind receiver => stringCaseConversionAt kind receiver
-    | .setAdd _ | .setDiscard _ | .setRemove _ | .setIntersection _ | .setDifference _ | .setSymmetricDifference _
+    | .setAdd _ | .setDiscard _ | .setRemove _ | .setIntersection _ | .setDifference _ | .setSymmetricDifference _ | .setSuperset _
     | .len | .type | .range | .abs | .any | .all | .listAppend _ | .listExtend _
     | .dictGet _ | .dictPop _ | .dictSetDefault _ | .listInsert _ | .listRemove _ | .listIndex _
     | .stringAffix _ _ | .stringSearch _ _ | .stringPartition _ _ | .stringRemoveAffix _ _ | .stringReplace _
