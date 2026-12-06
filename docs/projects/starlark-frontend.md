@@ -1860,6 +1860,45 @@ comments and quoted literals are possible name characters pending Unicode
 category checks. `exhausted` is an internal recursion guard bounded from input
 length and token count.
 
+## Indented nested function definitions
+
+The UTF-8 **module** entry point accepts `def` inside a function, including
+in a branch or a loop. It uses the same header grammar as a module-level
+`def`, including defaults, keyword-only parameters and collectors. The
+nested suite lowers to one lexical `Statement.define`, not a top-level
+command. Source spans retain header applications before suite applications.
+
+Defaults run at each reached definition site in the enclosing frame. Only
+successful default evaluation installs a function with the selected live
+capture addresses. The body runs on call, not on definition. An escaped
+child reads subsequent writes through those same addresses; an
+uninitialized capture fails when read. A default error retains prior heap
+effects but creates no child closure. In a loop, each reached `def` creates
+a new closure and saves fresh defaults, while captures of the loop variable
+refer to the same live cell.
+
+`normalizesNestedDefinition_iff` separates header and suite normalization
+errors from successful emission. `initializes_iff_runUtf8_of_commands`
+then connects the normalized source to the independent module judgment
+for the full result, including publication or the exact restored error
+state. The standalone scalar parser is unchanged. Inline suites and
+lambdas remain outside this slice; no Go option or new stock builtin is enabled.
+[Frontend theorems](../../Silmaril/Languages/Starlark/Frontend/Module/Thms.lean) ·
+[Lexical definition and capture rules](starlark-modules.md#nested-function-captures) ·
+[Same-source fixtures](../../Silmaril/Languages/Starlark/Frontend/Module/NestedDefinitionChecks.lean)
+
+To compare the UTF-8 fixtures, run the oracle from a clean checkout of
+`go.starlark.net` at `4f4267fb140d1e8b91c9bce55cee2f809e8840dd`:
+
+```sh
+lake build --wfail +Silmaril.Languages.Starlark.Frontend.Module.NestedDefinitionChecks \
+  +Silmaril.Languages.Starlark.Frontend.Module.Thms
+lake env lean -DautoImplicit=false -DwarningAsError=true --run \
+  scripts/starlark/frontend/NestedDefinitionFixtures.lean /tmp/starlark-nested-def
+(cd "$pinned_go_checkout" && GOTOOLCHAIN=local go run \
+  "$silmaril_repo/scripts/starlark/frontend/nested-def-oracle.go" /tmp/starlark-nested-def)
+```
+
 ## Pinned parser comparison
 
 ```sh
@@ -1926,7 +1965,7 @@ reports those errors at its source boundary.
 
 ## Next parser boundary
 
-- Add inline suites and nested definitions.
+- Add inline suites and lambdas on separate boundaries.
   Extend the normalized module adapter with additional call positions.
   Broader load spellings and
   positions can extend the leading-load profile.

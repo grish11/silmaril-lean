@@ -9,6 +9,7 @@ import Silmaril.Proofs.Languages.Starlark.Frontend.Module.Branch
 import Silmaril.Proofs.Languages.Starlark.Frontend.Module.CallArguments
 import Silmaril.Proofs.Languages.Starlark.Frontend.Module.DictionaryDisplay
 import Silmaril.Proofs.Languages.Starlark.Frontend.Module.Methods
+import Silmaril.Proofs.Languages.Starlark.Frontend.Module.NestedDefinition
 import Silmaril.Proofs.Languages.Starlark.Frontend.Module.Placement
 import Silmaril.Proofs.Languages.Starlark.Frontend.Module.SequenceDisplay
 import Silmaril.Proofs.Languages.Starlark.Frontend.Module.Target
@@ -33,6 +34,35 @@ theorem initializes_iff_runUtf8 {bytes : ByteArray} {parsed : ParsedModule}
   rw [initializes_iff_run parsed out profile, runUtf8, parsedBytes]
   change _ ↔ (parsed.run profile).mapError IntakeError.validation = out.mapError IntakeError.validation
   cases parsed.run profile <;> cases out <;> simp [Except.mapError]
+
+/-- A nested source definition emits exactly the normalized lexical statement,
+or reports the first header or suite failure. -/
+theorem normalizesNestedDefinition_iff (span : Span) (fn : LocatedFunction FunctionStmt)
+    (out : Except Diagnostic LoweredBody) :
+    NormalizesNestedDefinition fn out ↔ lowerBodyStmt span (.define fn) = out :=
+  Silmaril.Proofs.Languages.Starlark.Frontend.Module.normalizesNestedDefinition_iff span fn out
+
+/-- The installed definition agrees with an independent execution of the
+ordered default operands. In the error case `resume` leaves the exact reached
+state unchanged and never reaches installation. -/
+theorem denoteNestedDefinition_iff (program : Functions.Program) (available : List Functions.DeclarationId)
+    (state : Lists.State) (target : Binding) (id : Functions.DeclarationId)
+    (out : Lists.Outcome Lists.Iteration.Flow) :
+    Functions.denoteBody program available (.define target id) state = out ↔
+      ∃ defaults, Functions.ExecExprs program available state (Functions.defaultOperands program id) defaults ∧
+        out = Lists.Outcome.resume defaults (Functions.define program target id) :=
+  Silmaril.Proofs.Languages.Starlark.Frontend.Module.denoteNestedDefinition_iff
+    program available state target id out
+
+/-- After parser and normalizer intake, including nested definition suites,
+the independent resolver and module evaluator specify the full public outcome. -/
+theorem initializes_iff_runUtf8_of_commands {bytes : ByteArray} {source : List LocatedFileCommand}
+    {lowered : List (Option LocatedCommand)} (parsed : parseFileUtf8 bytes = .ok source)
+    (normalized : source.mapM lowerCommand = .ok lowered) (out : Modules.Resolve.Result)
+    (profile : Functions.Lowering.Resolve.Profile := {}) :
+    Modules.Resolve.InitializesWith profile (ParsedModule.toCommands ⟨lowered.filterMap id⟩)
+      (fun _ => none) {} #[] out ↔ runUtf8 bytes profile = out.mapError IntakeError.validation :=
+  initializes_iff_runUtf8 (parseUtf8_of_commands parsed normalized) out profile
 
 /-- A runtime fault returns the restored reached state, without taking the
 publication or freezing branch. This also applies to opted-in modules. -/
