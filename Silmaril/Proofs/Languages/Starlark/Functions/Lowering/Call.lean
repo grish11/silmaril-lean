@@ -455,6 +455,17 @@ private theorem floatCallAction (actual : Actual) : FrameAction (Builtins.floatC
   | ok => exact actionPure _
   | error => exact actionThrow _
 
+private theorem failCallAction (actual : Actual) : FrameAction (Builtins.failCall actual) := by
+  constructor
+  · intro state bindings
+    simp only [Builtins.failCall, rebind]
+    cases (Builtins.failSeparator none actual.keywords >>= fun sep =>
+      Builtins.failWrite state.heap sep Builtins.failPrefix true actual.positional) <;> rfl
+  · intro state
+    unfold Builtins.failCall
+    cases (Builtins.failSeparator none actual.keywords >>= fun sep =>
+      Builtins.failWrite state.heap sep Builtins.failPrefix true actual.positional) <;> exact ⟨rfl, rfl⟩
+
 private theorem extremumCallAction (kind : ExtremumKind) (actual : Actual) :
     FrameAction (Builtins.extremumCall kind actual) := by
   unfold Builtins.extremumCall
@@ -672,7 +683,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
     cases entry
     cases id <;> first | exact actionThrow _ | exact updateCallAction _ _ | exact formatAtAction _ _ |
       exact sortedCallAction _ | exact constructDictAction _ | exact extremumCallAction _ _ | exact intCallAction _ |
-      exact floatCallAction _
+      exact floatCallAction _ | exact failCallAction _
   | nil =>
     cases positional with
     | nil =>
@@ -686,6 +697,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
       | extremum => exact extremumCallAction _ ⟨[], []⟩
       | intConvert => exact intCallAction ⟨[], []⟩
       | floatConvert => exact floatCallAction ⟨[], []⟩
+      | fail => exact failCallAction ⟨[], []⟩
       | set => exact setAllocateAction none
       | setClear => exact setClearAction _
       | setPop => exact setPopAction _
@@ -714,6 +726,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
         | extremum => exact extremumCallAction _ ⟨value :: second :: tail, []⟩
         | intConvert => exact intCallAction ⟨value :: second :: tail, []⟩
         | floatConvert => exact floatCallAction ⟨value :: second :: tail, []⟩
+        | fail => exact failCallAction ⟨value :: second :: tail, []⟩
         | enumerate =>
           cases tail with
           | nil => exact enumerateAction value (some second)
@@ -772,6 +785,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
         | extremum => exact extremumCallAction _ ⟨[value], []⟩
         | intConvert => exact intCallAction ⟨[value], []⟩
         | floatConvert => exact floatCallAction ⟨[value], []⟩
+        | fail => exact failCallAction ⟨[value], []⟩
         | setAdd | setDiscard | setRemove => exact setEditAction _ _
         | setUnion => exact setUnionAction _ (some _)
         | setUpdate => exact setUpdateAction _ (some _)
