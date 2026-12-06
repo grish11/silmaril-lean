@@ -3,10 +3,13 @@ module
 public import Silmaril.Wasm.Binaryen.Toolkit.WatSyntaxTotal.Thms
 public meta import Silmaril.Wasm.Binaryen.Toolkit.WatSyntaxTotal.Readback
 
-/-! # `WatProfile` is not vacuous
+/-! # `WatProfile` and the type-only round trip are not vacuous
 
 A module with a function type, a function `(i32) → i32` computing `local.get 0 + 1`, and an
-export, satisfies the profile, so the canonical renderer prints it as text encoding it. -/
+export, satisfies the profile, so the canonical renderer prints it as text encoding it.
+
+A type-only module with mixed numeric parameters and results is in `NumericTypeOnly`, so the
+executable text round trip returns it exactly; the rendered text is pinned below. -/
 
 @[expose] public section
 
@@ -51,5 +54,41 @@ theorem incr_render : ∃ x text, moduleSyntax? incr = some x ∧
 
 /- The executable `#guard` checks the existing nonempty `incr` module. -/
 #guard (canonicalReadback? incr).isSome
+
+/-- `(type (func (param i32 f64 i64) (result f32 i32)))`, the only field of the module. -/
+def mixedTypes : Wasm.Module :=
+  typeOnlyModule [.num (.int .i32), .num (.float .f64), .num (.int .i64)]
+    [.num (.float .f32), .num (.int .i32)]
+
+theorem mixedTypes_numericTypeOnly : NumericTypeOnly mixedTypes := by
+  refine ⟨_, _, ?_, ?_, by decide, by decide, rfl⟩
+  · intro t ht
+    rcases List.mem_cons.mp ht with rfl | ht
+    · exact .i32
+    rcases List.mem_cons.mp ht with rfl | ht
+    · exact .f64
+    rcases List.mem_cons.mp ht with rfl | ht
+    · exact .i64
+    simp at ht
+  · intro t ht
+    rcases List.mem_cons.mp ht with rfl | ht
+    · exact .f32
+    rcases List.mem_cons.mp ht with rfl | ht
+    · exact .i32
+    simp at ht
+
+/-- Kernel-checked instance of the executable round trip through rendered WAT text. -/
+theorem mixedTypes_canonicalReadback : canonicalReadback? mixedTypes = some mixedTypes :=
+  numericTypeOnly_canonicalReadback mixedTypes_numericTypeOnly
+
+/- Executable pins: the exact rendered text, the full lexer's reproduction of the canonical
+tree, and the supported parser's result. -/
+#guard (moduleSyntax? mixedTypes).bind Binaryen.Toolkit.renderWatDocument? ==
+  some "(module (type (func (param i32 f64 i64) (result f32 i32))))"
+#guard Formats.SExpEncoding.Wat.sexpWatFullExec? .core3
+    "(module (type (func (param i32 f64 i64) (result f32 i32))))" == moduleSyntax? mixedTypes
+#guard (canonicalReadback? mixedTypes).map (·.types) == some mixedTypes.types
+#guard ((canonicalReadback? mixedTypes).bind moduleSyntax?).isSome &&
+  (canonicalReadback? mixedTypes).bind moduleSyntax? == moduleSyntax? mixedTypes
 
 end Silmaril.Wasm.Binaryen.Toolkit.Wat.Total.Example

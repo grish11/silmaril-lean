@@ -9,6 +9,7 @@ import Silmaril.Proofs.Wasm.Binaryen.Toolkit.WatSyntaxTotal.Readback
 import Silmaril.Proofs.Wasm.Binaryen.Toolkit.WatSyntaxTotal.ParserDispatcher
 import Silmaril.Proofs.Wasm.Binaryen.Toolkit.WatSyntaxTotal.TypeParser
 import Silmaril.Proofs.Wasm.Binaryen.Toolkit.WatSyntaxTotal.TypeOnlyBridge
+import Silmaril.Proofs.Wasm.Binaryen.Toolkit.WatSyntaxTotal.TypeOnlyText
 
 /-! # Totality of canonical WAT syntax on `WatProfile`
 
@@ -186,15 +187,46 @@ theorem typeOnly_syntax_readback {ps rs : List ValType}
 theorem numericTypeOnly_parserComplete : CanonicalTreeParserComplete NumericTypeOnly :=
   Proofs.Wasm.Binaryen.Toolkit.WatSyntaxTotal.numericTypeOnly_parserComplete
 
+/-! ## Executable text round trip of type-only modules
+
+`canonicalReadback?` builds the canonical tree, renders it to WAT text, lexes that text with the
+executable full WAT lexer and runs `Wat.parseSupported?`. On `NumericTypeOnly` it returns exactly
+the source module. -/
+
+/-- Every `NumericTypeOnly` module is in the renderer profile; only its `u32` length bounds are
+used. -/
+theorem numericTypeOnly_profile {m : Wasm.Module} (h : NumericTypeOnly m) : WatProfile m :=
+  Proofs.Wasm.Binaryen.Toolkit.WatSyntaxTotal.numericTypeOnly_profile h
+
+/-- **Executable round trip.** Parser completeness on the subprofile and renderer totality give
+read-back, and `canonicalReadback?_eq` identifies it with the source module. -/
+theorem numericTypeOnly_canonicalReadback {m : Wasm.Module} (h : NumericTypeOnly m) :
+    canonicalReadback? m = some m :=
+  Proofs.Wasm.Binaryen.Toolkit.WatSyntaxTotal.numericTypeOnly_canonicalReadback h
+
+/-- The round trip with every executable stage named: canonical tree, rendered WAT text, exact
+lexical read-back of the tree, and the supported parser returning the source module. -/
+theorem numericTypeOnly_text_roundtrip {m : Wasm.Module} (h : NumericTypeOnly m) :
+    ∃ x text, moduleSyntax? m = some x ∧ renderWatDocument? x = some text ∧
+      Formats.SExpEncoding.Wat.sexpWatFullExec? .core3 text = some x ∧
+      Wat.parseSupported? x = some m :=
+  Proofs.Wasm.Binaryen.Toolkit.WatSyntaxTotal.numericTypeOnly_text_roundtrip h
+
+/-- The executable round trip for explicit parameter and result lists. -/
+theorem typeOnly_canonicalReadback {ps rs : List ValType}
+    (hp : ∀ t ∈ ps, NumVal t) (hr : ∀ t ∈ rs, NumVal t)
+    (hpl : ps.length < 2 ^ 32) (hrl : rs.length < 2 ^ 32) :
+    canonicalReadback? (typeOnlyModule ps rs) = some (typeOnlyModule ps rs) :=
+  numericTypeOnly_canonicalReadback ⟨ps, rs, hp, hr, hpl, hrl, rfl⟩
+
 /-!
 `renderModule_exec_total` discharges executable lexer completeness for canonical output on
-`WatProfile`. A total `canonicalReadback?` theorem still needs parser completeness for the
+`WatProfile`. A total `canonicalReadback?` theorem also needs parser completeness for the
 canonical tree. `CanonicalTreeParserComplete` names that exact obligation for a subprofile;
-`numericTypeOnly_parserComplete` discharges it for `NumericTypeOnly`. Composing it with the
-text layer through `canonicalReadback?_exists_of` also needs `WatProfile` for those modules,
-which is outside this increment.
-Once `Wat.parseSupported?` is shown to return a module on that tree,
-`parseSupported?_sound` and `Text.Core.encodes_functional` identify it with the source module.
+`numericTypeOnly_parserComplete` discharges it for `NumericTypeOnly`, and
+`numericTypeOnly_canonicalReadback` composes the two. Other subprofiles need their own parser
+completeness witness; `parseSupported?_sound` and `Text.Core.encodes_functional` then identify
+the result with the source module (`canonicalReadback?_eq`).
 -/
 
 end Silmaril.Wasm.Binaryen.Toolkit.Wat.Total
