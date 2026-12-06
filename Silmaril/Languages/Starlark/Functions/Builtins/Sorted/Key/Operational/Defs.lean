@@ -29,6 +29,9 @@ inductive SortsKeyItems (calls : Lists.Value → State → Outcome Lists.Value �
       SortsKeyItems calls reverse items state out
 
 abbrev SortsKeyAt (calls : Lists.Value → State → Outcome Lists.Value → Prop) (source : Lists.Value)
-    (reverse : Bool) := WithCollected sortedLimit Error.sortedWorkLimit source (SortsKeyItems calls reverse)
+    (reverse : Bool) : State → Outcome Lists.Value → Prop :=
+  match sortRuneSource source with
+  | some cursor => WithSortRunes cursor (SortsKeyItems calls reverse)
+  | none => WithCollected sortedLimit Error.sortedWorkLimit source (SortsKeyItems calls reverse)
 
 end Silmaril.Languages.Starlark.Functions.Builtins

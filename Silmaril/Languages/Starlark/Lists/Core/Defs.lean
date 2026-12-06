@@ -567,6 +567,7 @@ inductive Error where
   | sortedReverseType (value : Value)
   | sortedKeyUnsupported
   | sortedWorkLimit (items : Nat)
+  | sortedSequentialLimit (limit : Nat)
   | extremumNoArguments (kind : ExtremumKind)
   | extremumEmpty (kind : ExtremumKind)
   | extremumIterable (kind : ExtremumKind) (value : Value)

@@ -3,13 +3,20 @@ module
 public import Silmaril.Languages.Starlark.Functions.Arguments.Defs
 public import Silmaril.Languages.Starlark.Lists.Comparison.Defs
 public import Silmaril.Languages.Starlark.Lists.StableSort.Defs
+public import Silmaril.Languages.Starlark.Lists.Iteration.Sequential.Bounded.Defs
 
 @[expose] public section
 
 namespace Silmaril.Languages.Starlark.Functions.Builtins
 
 open Lists
-open Lists.Iteration (Cursor isIterable acquireIterator enterIterator restoreIterators)
+open Lists.Iteration (Cursor SequentialCursor isIterable acquireIterator enterIterator restoreIterators)
+
+/-- Select only the two immutable codepoint views. Acquisition owns no heap
+iterator and starts at byte zero, without decoding or counting any runes. -/
+def sortRuneSource : Lists.Value → Option SequentialCursor
+  | .stringCodepoints ordinal bytes => some (.runes ordinal ⟨⟨bytes⟩, 0⟩)
+  | _ => none
 
 inductive SortParameter where
   | iterable | key | reverse
@@ -34,7 +41,7 @@ def SortSlots.has (slots : SortSlots) : SortParameter → Bool
 def SortSlots.set (slots : SortSlots) (parameter : SortParameter) (value : Lists.Value) : Except Error SortSlots :=
   match parameter, value with
   | .iterable, value =>
-    if isIterable value then .ok { slots with source := some value }
+    if isIterable value || (sortRuneSource value).isSome then .ok { slots with source := some value }
     else .error (.builtinType .sorted value)
   | .key, value@(.function _) | .key, value@(.builtin _) => .ok { slots with key := some value }
   | .key, value => .error (.sortedKeyType value)
@@ -81,18 +88,31 @@ def sortedBefore (heap : Heap) (reverse : Bool) (left right : Lists.Value) : Exc
   if reverse then Comparison.orderedAt heap .lt Comparison.defaultDepth right left
   else Comparison.orderedAt heap .lt Comparison.defaultDepth left right
 
+def sortedItems (reverse : Bool) (items : List Lists.Value) : Meaning Lists.Value := fun state =>
+  match StableSort.sort (sortedBefore state.heap reverse) items with
+  | (_, some error) => .error error state
+  | (values, none) => allocate values state
+
 def sortedCursor (reverse : Bool) (cursor : Cursor) : Meaning Lists.Value := fun state =>
-  if cursor.remaining ≤ sortedLimit then
-    match StableSort.sort (sortedBefore state.heap reverse) cursor.collect with
-    | (_, some error) => .error error state
-    | (values, none) => allocate values state
+  if cursor.remaining ≤ sortedLimit then sortedItems reverse cursor.collect state
   else .error (.sortedWorkLimit cursor.remaining) state
 
-/-- The acquired guard is held through collection and ordering, then the
-incoming stack is restored on success and all faults. -/
-def sortedAt (source : Lists.Value) (reverse : Bool) : Meaning Lists.Value := do
-  let (guard, cursor) ← acquireIterator source
-  fun state => restoreIterators state.iterators (sortedCursor reverse cursor (enterIterator state guard))
+/-- The unknown-length path does not start the continuation before EOF.
+At the limit a live frontier cuts off without decoding another item. -/
+def withSortRunes {α : Type} (cursor : SequentialCursor) (use : List Lists.Value → Meaning α) : Meaning α :=
+  fun state =>
+    let (items, tail) := cursor.boundedPrefix sortedLimit
+    if tail.exhausted then restoreIterators state.iterators (use items state)
+    else .error (.sortedSequentialLimit sortedLimit) state
+
+/-- A counted guard is held through collection and ordering. Both paths
+restore the incoming stack on success and all faults. -/
+def sortedAt (source : Lists.Value) (reverse : Bool) : Meaning Lists.Value :=
+  match sortRuneSource source with
+  | some cursor => withSortRunes cursor (sortedItems reverse)
+  | none => do
+    let (guard, cursor) ← acquireIterator source
+    fun state => restoreIterators state.iterators (sortedCursor reverse cursor (enterIterator state guard))
 
 def sortedCall (actual : Actual) : Meaning Lists.Value :=
   match sortedArgs actual with

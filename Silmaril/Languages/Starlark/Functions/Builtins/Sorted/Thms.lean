@@ -13,6 +13,44 @@ theorem sortedBefore_iff (heap : Heap) (reverse : Bool) (a b : Lists.Value) (out
     SortedBefore heap reverse a b out ↔ sortedBefore heap reverse a b = out :=
   Silmaril.Proofs.Languages.Starlark.Functions.Builtins.Sorted.before_iff heap reverse a b out
 
+theorem sortsItems_iff (reverse : Bool) (items : List Lists.Value) (state : State) (out : Outcome Lists.Value) :
+    SortsItems reverse items state out ↔ sortedItems reverse items state = out :=
+  Silmaril.Proofs.Languages.Starlark.Functions.Builtins.Sorted.items_iff reverse items state out
+
+theorem sortRuneSource_codepoints (ordinal : Bool) (bytes : Array UInt8) :
+    sortRuneSource (.stringCodepoints ordinal bytes) = some (.runes ordinal ⟨⟨bytes⟩, 0⟩) := rfl
+
+/-- No-key sorting publishes one new mutable cell with the original
+items, and changes no other state. -/
+theorem sortsItems_layout {reverse : Bool} {items : List Lists.Value} {state final : State} {value : Lists.Value}
+    (ran : SortsItems reverse items state (.ok value final)) :
+    ∃ ordered, StableSort.Runs (SortedBefore state.heap reverse) items [] none (ordered, none) ∧
+      ordered.Perm items ∧ value = .list state.heap.size ∧
+      final = { state with heap := state.heap.push ⟨.list ordered, false⟩ } :=
+  Silmaril.Proofs.Languages.Starlark.Functions.Builtins.Sorted.items_layout ran
+
+theorem withSortRunes_iff {α : Type} {use : List Lists.Value → Meaning α}
+    {uses : List Lists.Value → State → Outcome α → Prop}
+    (agree : ∀ items s o, uses items s o ↔ use items s = o)
+    (cursor : SequentialCursor) (state : State) (out : Outcome α) :
+    WithSortRunes cursor uses state out ↔ withSortRunes cursor use state = out :=
+  Silmaril.Proofs.Languages.Starlark.Functions.Builtins.Sorted.withSortRunes_iff agree cursor state out
+
+/-- A live frontier witnesses exactly the permitted visits and no change to
+state. At EOF the continuation receives the complete saved sequence. -/
+theorem withSortRunes_trace {α : Type} {cursor : SequentialCursor}
+    {uses : List Lists.Value → State → Outcome α → Prop} {state : State} {out : Outcome α}
+    (ran : WithSortRunes cursor uses state out) :
+    ∃ items tail, BoundedPrefix sortedLimit cursor items tail ∧
+      ((¬ SequentialSteps tail none ∧ items.length = sortedLimit ∧ out = .error (.sortedSequentialLimit sortedLimit) state) ∨
+       (SequentialSteps tail none ∧ items = cursor.collect ∧ items.length ≤ sortedLimit ∧
+        ∃ reached, uses items state reached ∧ out = restoreIterators state.iterators reached)) :=
+  Silmaril.Proofs.Languages.Starlark.Functions.Builtins.Sorted.withSortRunes_trace ran
+
+theorem withSortRunes_iterators {α : Type} (cursor : SequentialCursor) (use : List Lists.Value → Meaning α) (s : State) :
+    (finishState (withSortRunes cursor use s)).iterators = s.iterators :=
+  Silmaril.Proofs.Languages.Starlark.Functions.Builtins.Sorted.withSortRunes_iterators cursor use s
+
 theorem sortsCursor_iff (reverse : Bool) (cursor : Cursor) (state : State) (out : Outcome Lists.Value) :
     SortsCursor reverse cursor state out ↔ sortedCursor reverse cursor state = out :=
   Silmaril.Proofs.Languages.Starlark.Functions.Builtins.Sorted.cursor_iff reverse cursor state out

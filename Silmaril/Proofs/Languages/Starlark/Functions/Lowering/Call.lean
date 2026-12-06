@@ -561,7 +561,7 @@ private theorem sortedCursorAction (reverse : Bool) (cursor : Cursor) :
     FrameAction (Builtins.sortedCursor reverse cursor) := by
   constructor
   · intro state bindings
-    simp only [Builtins.sortedCursor, rebind]
+    simp only [Builtins.sortedCursor, Builtins.sortedItems, rebind]
     split
     · cases StableSort.sort (Builtins.sortedBefore state.heap reverse) cursor.collect with
       | mk values fault => cases fault <;> rfl
@@ -569,9 +569,38 @@ private theorem sortedCursorAction (reverse : Bool) (cursor : Cursor) :
   · intro state
     unfold Builtins.sortedCursor
     split
-    · cases StableSort.sort (Builtins.sortedBefore state.heap reverse) cursor.collect with
+    · unfold Builtins.sortedItems
+      cases StableSort.sort (Builtins.sortedBefore state.heap reverse) cursor.collect with
       | mk values fault => cases fault <;> exact ⟨rfl, rfl⟩
     · exact ⟨rfl, rfl⟩
+
+private theorem withSortRunesAction (cursor : Iteration.SequentialCursor) (use : List Value → Meaning Value)
+    (action : ∀ items, FrameAction (use items)) : FrameAction (Builtins.withSortRunes cursor use) := by
+  rcases scan : cursor.boundedPrefix Builtins.sortedLimit with ⟨items, tail⟩
+  have atState (s : State) : Builtins.withSortRunes cursor use s =
+      if tail.exhausted then Iteration.restoreIterators s.iterators (use items s)
+      else .error (.sortedSequentialLimit Builtins.sortedLimit) s := by
+    simp only [Builtins.withSortRunes, scan]
+  cases ended : tail.exhausted with
+  | false =>
+    rw [show Builtins.withSortRunes cursor use = throw (.sortedSequentialLimit Builtins.sortedLimit) from
+      funext (fun s => by
+        change Builtins.withSortRunes cursor use s = .error (.sortedSequentialLimit Builtins.sortedLimit) s
+        simpa only [ended, Bool.false_eq_true, ite_false] using atState s)]
+    exact actionThrow _
+  | true =>
+    rw [show Builtins.withSortRunes cursor use = fun s => Iteration.restoreIterators s.iterators (use items s) from
+      funext (fun s => by simpa only [ended, ite_true] using atState s)]
+    exact scopedCursorAction (action items) none
+
+private theorem sortedItemsAction (reverse : Bool) (items : List Value) : FrameAction (Builtins.sortedItems reverse items) := by
+  constructor
+  · intro s f
+    simp only [Builtins.sortedItems, rebind]
+    split <;> rfl
+  · intro s
+    unfold Builtins.sortedItems
+    split <;> exact ⟨rfl, rfl⟩
 
 private theorem sortedCallAction (actual : Actual) : FrameAction (Builtins.sortedCall actual) := by
   unfold Builtins.sortedCall
@@ -579,10 +608,11 @@ private theorem sortedCallAction (actual : Actual) : FrameAction (Builtins.sorte
   | error => exact actionThrow _
   | ok pair =>
     obtain ⟨source, reverse⟩ := pair
-    unfold Builtins.sortedAt
-    apply actionBind (acquireAction source)
-    rintro ⟨guard, cursor⟩
-    exact scopedCursorAction (sortedCursorAction reverse cursor) guard
+    cases setup : Builtins.sortRuneSource source <;> simp only [Builtins.sortedAt, setup]
+    · apply actionBind (acquireAction source)
+      rintro ⟨guard, cursor⟩
+      exact scopedCursorAction (sortedCursorAction reverse cursor) guard
+    · exact withSortRunesAction _ _ (sortedItemsAction reverse)
 
 private theorem constructDictAction (actual : Actual) : FrameAction (Builtins.constructDict actual) := by
   constructor
@@ -984,9 +1014,12 @@ private theorem keyedAction (callback : Value → Meaning Value) (action : ∀ v
     split
     · exact actionBind (decorateAction callback action _) (sortDecoratedAction reverse)
     · exact actionThrow _
-  exact actionBind (next := fun (guard, cursor) state =>
-    Iteration.restoreIterators state.iterators (use cursor (Iteration.enterIterator state guard)))
-    (acquireAction source) (fun (guard, cursor) => scopedCursorAction (uses cursor) guard)
+  cases setup : Builtins.sortRuneSource source <;> simp only [Builtins.sortedKeyAt, setup]
+  · exact actionBind (next := fun (guard, cursor) state =>
+      Iteration.restoreIterators state.iterators (use cursor (Iteration.enterIterator state guard)))
+      (acquireAction source) (fun (guard, cursor) => scopedCursorAction (uses cursor) guard)
+  · exact withSortRunesAction _ _ fun items =>
+      actionBind (decorateAction callback action items) (sortDecoratedAction reverse)
 
 private theorem builtinWithAction (program : Program) (available : List DeclarationId)
     (body : ClosureMeaning available) (id : Builtin) (args : Actual) :

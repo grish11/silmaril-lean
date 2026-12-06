@@ -125,7 +125,7 @@ out = (len(rows), rows[0], rows[-3:])
     "shared", none, none, "reversed: for parameter 1: got string, want iterable", none⟩, some (.builtinType .reversed (.string "abc"))⟩,
   ⟨⟨"sorted_unhandled", r#"out = sorted("éa".codepoints())
 "#,
-    "wider", some "[\"a\", \"é\"]", none, "", none⟩, some (.builtinType .sorted (.stringCodepoints false #[195,169,97]))⟩,
+    "shared", some "[\"a\", \"é\"]", none, "", none⟩, none⟩,
   ⟨⟨"wire_rows", r#"samples = [("id", "A"), ("tag", "é😿"), ("broken", "é"[0] + "Z")]
 out = [(name, reversed(wire.codepoint_ords())) for name, wire in samples]
 "#,
