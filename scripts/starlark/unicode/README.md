@@ -656,6 +656,29 @@ lake env lean -DautoImplicit=false -DwarningAsError=true --run \
 )
 ```
 
+### Bound `set.issubset`
+
+Pinned Go compares unchanged sources for empty, aliased, reversed, frozen
+and active operands, differently stored equal keys and the 1,024-member
+boundary. Wider lists show distinct-match counting, continued scanning
+past misses, hash faults before coverage and ignored hash faults after
+coverage. A host iterator traces the extra `Next` after coverage and
+contrasts virgin and cleared empty receivers. Those are Go-only controls;
+checked full-snapshot validation is tested separately.
+
+```bash
+lake build --wfail +Silmaril.Languages.Starlark.Frontend.Module.SetSubsetChecks \
+  +Silmaril.Languages.Starlark.Lists.GoSet.Subset.Thms \
+  +Silmaril.Languages.Starlark.Frontend.Module.Thms
+set_subset_dir="$starlark_unicode_check/set-issubset"
+lake env lean -DautoImplicit=false -DwarningAsError=true --run \
+  scripts/starlark/unicode/SetSubsetFixtures.lean "$set_subset_dir"
+(
+  cd "$starlark_unicode_check/oracle"
+  GOTOOLCHAIN=local go run "$starlark_repo/scripts/starlark/unicode/set-issubset-oracle.go" "$set_subset_dir"
+)
+```
+
 ### Ordered set text
 
 The same UTF-8 sources run in Lean and pinned Go with the stock constructor

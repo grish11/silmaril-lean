@@ -390,7 +390,9 @@ also requires one exact reached set operand, but keeps the receiver's
 survivors in receiver order. [`set.symmetric_difference`](starlark-builtins.md#bound-setsymmetric_difference)
 keeps receiver-only survivors before operand-only survivors, in their
 respective orders. [`set.issuperset`](starlark-builtins.md#bound-setissuperset)
-validates both snapshots and returns a Boolean without allocating.
+and [`set.issubset`](starlark-builtins.md#bound-setissubset) validate both
+snapshots and return a Boolean without allocating. Their checked inclusion
+tests are dual, not their Go iterable scans.
 `isdisjoint` is absent at the Go pin and remains absent here. These methods
 read snapshots after call operands have run, without acquiring an iterator.
 Set acquisition is also shared by comprehension clauses, but not by
