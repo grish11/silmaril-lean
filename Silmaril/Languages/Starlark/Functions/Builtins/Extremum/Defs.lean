@@ -2,13 +2,14 @@ module
 
 public import Silmaril.Languages.Starlark.Functions.Arguments.Defs
 public import Silmaril.Languages.Starlark.Lists.Comparison.Defs
+public import Silmaril.Languages.Starlark.Lists.Iteration.Sequential.Defs
 
 @[expose] public section
 
 namespace Silmaril.Languages.Starlark.Functions.Builtins
 
 open Lists
-open Lists.Iteration (Cursor acquireIterator enterIterator restoreIterators)
+open Lists.Iteration (SequentialCursor acquireIterator enterIterator restoreIterators)
 
 inductive ExtremumInput where
   | iterable (source : Lists.Value)
@@ -40,18 +41,20 @@ def keyedExtremumArgs : Builtin → Actual → Option (ExtremumKind × ExtremumI
     | _ => none
   | _, _ => none
 
-def acquireExtremumOther (kind : ExtremumKind) (source : Lists.Value) : Meaning (Option Address × Cursor) :=
+def acquireExtremumOther (kind : ExtremumKind) (source : Lists.Value) : Meaning (Option Address × SequentialCursor) :=
   fun state =>
     match acquireIterator source state with
     | .error .notIterable next => .error (.extremumIterable kind source) next
-    | out => out
+    | .error error next => .error error next
+    | .ok (guard, cursor) next => .ok (guard, .counted cursor) next
 
 /-- Like collection used elsewhere, acquisition returns a guard and a
 cursor, not a materialized sequence of results. Dicts share the ordered
 entry spine and project keys one at a time, rather than mapping it first. -/
-def acquireExtremum (kind : ExtremumKind) : ExtremumInput → Meaning (Option Address × Cursor)
-  | .positionals values => pure (none, .items values)
-  | .iterable (.dict address) => (fun rows => (some address, .dictKeys rows)) <$> dictEntries address
+def acquireExtremum (kind : ExtremumKind) : ExtremumInput → Meaning (Option Address × SequentialCursor)
+  | .positionals values => pure (none, .counted (.items values))
+  | .iterable (.dict address) => (fun rows => (some address, .counted (.dictKeys rows))) <$> dictEntries address
+  | .iterable (.stringCodepoints ordinal bytes) => pure (none, .runes ordinal ⟨⟨bytes⟩, 0⟩)
   | .iterable source => acquireExtremumOther kind source
 
 /-- Advance at most this many items. This is a reached-work budget, so a
@@ -76,7 +79,7 @@ def chooseExtremum (kind : ExtremumKind) (heap : Heap) (candidate : Candidate) :
 /-- One advance, one key call, then at most one comparison. Neither a
 failed key nor a failed comparison allows any further advance. -/
 def scanExtremum (kind : ExtremumKind) (key : Lists.Value → Meaning Lists.Value) :
-    Nat → Cursor → Option Candidate → Meaning Lists.Value
+    Nat → SequentialCursor → Option Candidate → Meaning Lists.Value
   | 0, cursor, best =>
     if cursor.exhausted then finishExtremum kind best else throw (.extremumWorkLimit kind extremumBudget)
   | fuel + 1, cursor, best =>

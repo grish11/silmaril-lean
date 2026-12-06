@@ -8,14 +8,14 @@ public section
 namespace Silmaril.Languages.Starlark.Functions.Builtins
 
 open Lists
-open Lists.Iteration (Cursor finishState)
+open Lists.Iteration (SequentialCursor finishState)
 
 variable {kind : ExtremumKind} {calls : Lists.Value → State → Outcome Lists.Value → Prop}
   {key : Lists.Value → Meaning Lists.Value}
 
 theorem scansExtremum_iff (agree : ∀ v s o, calls v s o ↔ key v s = o)
-    (fuel : Nat) (cursor : Cursor) (best : Option Candidate) (s : State) (out : Outcome Lists.Value) :
-    ScansExtremum kind calls fuel cursor best s out ↔ scanExtremum kind key fuel cursor best s = out :=
+    (fuel : Nat) (cursor : SequentialCursor) (best : Option Candidate) (s : State) (out : Outcome Lists.Value) :
+    (∃ visits, ScansExtremum kind calls fuel cursor best s visits out) ↔ scanExtremum kind key fuel cursor best s = out :=
   Proofs.Languages.Starlark.Functions.Builtins.scansExtremum_iff agree fuel cursor best s out
 
 theorem extremizes_iff (agree : ∀ v s o, calls v s o ↔ key v s = o)
@@ -38,8 +38,9 @@ theorem extremum_iterators (kind : ExtremumKind) (key : Lists.Value → Meaning 
 
 /-- The scan introduces no state change of its own, including on exhaustion,
 comparison faults and cutoff. Its state is precisely that of the last key. -/
-theorem scan_exit_state {fuel : Nat} {cursor : Cursor} {best : Option Candidate} {s : State} {out : Outcome Lists.Value}
-    (run : ScansExtremum kind calls fuel cursor best s out) :
+theorem scan_exit_state {fuel : Nat} {cursor : SequentialCursor} {best : Option Candidate} {s : State}
+    {visits : List Lists.Value} {out : Outcome Lists.Value}
+    (run : ScansExtremum kind calls fuel cursor best s visits out) :
     finishState out = s ∨ ∃ v before last, calls v before last ∧ finishState out = finishState last :=
   Proofs.Languages.Starlark.Functions.Builtins.scan_exit_state run
 
@@ -48,11 +49,19 @@ theorem identityExtremum_state (kind : ExtremumKind) (input : ExtremumInput) (s 
     finishState (extremumAt kind pure input s) = s :=
   Proofs.Languages.Starlark.Functions.Builtins.identityExtremum_state kind input s
 
-/-- Starting without an incumbent, success returns an actual cursor yield.
-`collect` is used only to state membership, never to implement the scan. -/
-theorem scan_reference {fuel : Nat} {cursor : Cursor} {best : Option Candidate} {s final : State} {item : Lists.Value}
-    (run : ScansExtremum kind calls fuel cursor best s (.ok item final)) :
-    item ∈ cursor.collect ∨ ∃ chosen, best = some chosen ∧ item = chosen.1 :=
+/-- Starting without an incumbent, success returns a reached yield. -/
+theorem scan_reference {fuel : Nat} {cursor : SequentialCursor} {best : Option Candidate}
+    {s final : State} {visits : List Lists.Value} {item : Lists.Value}
+    (run : ScansExtremum kind calls fuel cursor best s visits (.ok item final)) :
+    item ∈ visits ∨ ∃ chosen, best = some chosen ∧ item = chosen.1 :=
   Proofs.Languages.Starlark.Functions.Builtins.scan_reference run
+
+/-- The operational trace visits a prefix and charges exactly one unit per
+key call, including one that fails. `collect` is a specification only. -/
+theorem scan_visits_prefix {fuel : Nat} {cursor : SequentialCursor} {best : Option Candidate}
+    {s : State} {visits : List Lists.Value} {out : Outcome Lists.Value}
+    (run : ScansExtremum kind calls fuel cursor best s visits out) :
+    visits.length ≤ fuel ∧ ∃ tail, cursor.collect = visits ++ tail :=
+  Proofs.Languages.Starlark.Functions.Builtins.scan_visits_prefix run
 
 end Silmaril.Languages.Starlark.Functions.Builtins

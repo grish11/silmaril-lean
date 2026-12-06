@@ -397,24 +397,25 @@ private theorem extremumAction (kind : ExtremumKind) (key : Value → Meaning Va
           dsimp only
           rw [(acquireAction value).1 s bindings]
           cases acquireIterator value s with
-          | ok => rfl
+          | ok pair => cases pair; rfl
           | error e => cases e <;> rfl
         · intro s
           have kept := (acquireAction value).2 s
           cases h : acquireIterator value s with
-          | ok => simpa only [h, finishState] using kept
+          | ok pair => cases pair; simpa only [h, finishState] using kept
           | error e => cases e <;> simpa only [h, finishState] using kept
       cases source with
       | dict address =>
         rw [Builtins.acquireExtremum]
-        exact actionMap (fun rows => (some address, Cursor.dictKeys rows))
+        exact actionMap (fun rows => (some address, Iteration.SequentialCursor.counted (.dictKeys rows)))
           ⟨frameDict address, scopeProject address (fun | .dict rows => some rows | _ => none)⟩
-      | _ => rw [Builtins.acquireExtremum] <;> first | apply other | intro _ h; cases h
+      | stringCodepoints => exact actionPure _
+      | _ => rw [Builtins.acquireExtremum] <;> first | apply other | intro _ _ eq; cases eq | intro _ eq; cases eq
   have finish (best : Option Builtins.Candidate) : FrameAction (Builtins.finishExtremum kind best) := by
     rcases best with _ | ⟨item, orderKey⟩
     · exact actionThrow _
     · exact actionPure _
-  have scan (fuel : Nat) (cursor : Cursor) (best : Option Builtins.Candidate) :
+  have scan (fuel : Nat) (cursor : Iteration.SequentialCursor) (best : Option Builtins.Candidate) :
       FrameAction (Builtins.scanExtremum kind key fuel cursor best) := by
     induction fuel generalizing cursor best with
     | zero =>
