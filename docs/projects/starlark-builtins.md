@@ -2275,9 +2275,8 @@ in either storage representation remain noniterable.
 Further byte-aware string operations remain open, including ordinary
 concatenation, slicing, membership, text methods and raw
 keyword names. The standalone Go dictionary bridge retains its UTF-8 key
-family. Other iterable consumers such as `reversed` still need checked
-builtin implementations. Starlark `bytes` and Go's
-other string views remain separate families.
+family. [`reversed`](#reversed) also consumes this byte view. Starlark
+`bytes` and Go's other string views remain separate families.
 
 ## Enumerate
 
@@ -2361,6 +2360,40 @@ then run the same pinned [`inline-def-oracle.go`](../../scripts/starlark/fronten
 on that directory. Corpus controls use exact call expressions without the
 test host, plus a standalone path pairing program using the `paths.star`
 loop header.
+
+## Reversed
+
+Default `reversed(iterable)` takes exactly one positional argument. After
+ordinary operand evaluation and expansion, a keyword faults before arity;
+arity faults before the carrier check or heap access. The
+[pinned Go builtin](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L975-L996)
+unpacks an `Iterable`, not a `Sequence` or an `Indexable`. It acquires the
+iterator before asking `Len` for an optional capacity hint, takes `Next`
+values in forward order until exhaustion, reverses the saved references,
+constructs a new list, and defers `Done`. A length hint does not determine
+the number of yields. Plain strings are not iterable despite having length
+and indexed bytes.
+
+The checked materialization carriers are lists, tuples, ordered dictionary
+keys, lazy ranges, and string `.elems()` byte views. Dictionary keys come
+from the original entry spine in insertion order; values are not read and
+the keys are not copied during acquisition. The remaining count is exact
+for these cursors, not a host hint. As for `enumerate` and `zip`, at most
+**1,024** yielded items may be materialized. Oversized cursors fault after
+acquisition and before collecting any elements or allocating a result.
+The range size check does not enumerate a range. Optional sets, bytes
+views, codepoint views and host iterators are not admitted.
+
+One fresh mutable list is appended to the reached heap on success, even
+with an empty or frozen source. Its fields are the actual yielded values
+in reverse order: shared objects are not copied. Acquisition and collection
+run without user callbacks. The enclosing iterator stack is restored on
+both exits, preserving duplicate guards. Read or cutoff faults retain
+operand effects and change none of the state reached by the call.
+[`Reverses`, `reverses_iff`, `reverses_exact`](../../Silmaril/Languages/Starlark/Functions/Builtins/Reversed/Thms.lean)
+certify the rule, exact heap change, and preservation of the rest of the
+state. These claims do not identify checked guards or heap layout with Go's
+implementation.
 
 ## Sorted and callable keys
 
@@ -2703,8 +2736,8 @@ Additional value types include bytes, sets, other iterable views and host values
 The other pinned universal
 functions are `bytes`, `dir`,
 `fail`, `getattr`, `hasattr`, `hash`,
-`print`, `reversed`, and `set`. Larger inputs to `sorted` and more than
-1,024 visits by `min` or `max` are also open. The coverage guide lists the remaining methods.
+`print`, and `set`. Larger inputs to `sorted` or `reversed`, and more than
+1,024 visits by `min` or `max`, are also open. The coverage guide lists the remaining methods.
 [Lazy range subscript reads](starlark-functions.md#lazy-range-subscript-reads) · [Coverage obligations](starlark.md#coverage-obligations)
 
 ## Checks

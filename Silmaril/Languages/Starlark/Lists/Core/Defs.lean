@@ -134,6 +134,7 @@ inductive Builtin where
   | extremum (kind : ExtremumKind)
   | intConvert
   | floatConvert
+  | reversed
   | stringRender (kind : StringRender)
   | setAdd (receiver : Address)
   | setDiscard (receiver : Address)
@@ -196,6 +197,7 @@ def Builtin.name : Builtin → String
   | .extremum kind => kind.name
   | .intConvert => "int"
   | .floatConvert => "float"
+  | .reversed => "reversed"
   | .stringRender kind => kind.name
   | .setAdd _ => "add"
   | .setDiscard _ => "discard"
@@ -239,7 +241,7 @@ def Builtin.name : Builtin → String
 /-- Resolve a name after lexical lookup has ruled out a shadowing binding. -/
 def Builtin.resolve (name : String) : Option Builtin :=
   ([.bool, .len, .type, .list, .tuple, .dict, .range, .abs, .any, .all, .enumerate, .zip, .sorted,
-    .extremum .minimum, .extremum .maximum, .intConvert, .floatConvert,
+    .extremum .minimum, .extremum .maximum, .intConvert, .floatConvert, .reversed,
     .stringRender .repr, .stringRender .str] : List Builtin).find?
     (fun id => id.name == name)
 
@@ -571,6 +573,7 @@ inductive Error where
   | floatTextRange
   | floatTextLimit (bytes : Nat)
   | floatExponentLimit (adjusted : Int)
+  | reversedWorkLimit (length : Nat)
   | intInfinity
   | intNaN
   deriving DecidableEq, Repr
