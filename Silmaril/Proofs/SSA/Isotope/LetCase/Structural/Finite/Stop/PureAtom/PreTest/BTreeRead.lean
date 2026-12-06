@@ -295,17 +295,17 @@ theorem elimLift_fix {R : Ty α} (s : Shape R) : ∀ {m m' : Nat} {Δ : BoundCtx
 
 /-- **Pruning a known test through requests**, generalized over the renaming. -/
 theorem prune_knownB : {n : Nat} → {Γ : BoundCtx (Ty α) n} → {A : Ty α} → (L : BT Γ A) →
-    {n' : Nat} → {Γ' : BoundCtx (Ty α) n'} →
+    L.TLeaves → {n' : Nat} → {Γ' : BoundCtx (Ty α) n'} →
     (w : BoundCtx.Renaming Γ Γ') → (x : Fin n) → (∀ i, w.toFun i = w.toFun x → i = x) →
     (b : Bool) → (j : Fin n') → Γ'.get j = .unit → (ix k : Nat) → (w.toFun x).val = k + ix →
     Equiv TEff.pure Γ₀ Γ' (replTest ix k (injB b (.bv j)) (L.term.rename w.toFun))
       ((L.pruneSlot x b).term.rename w.toFun) A
-  | _, _, _, .leaf v, _, _, w, _, _, _, _, _, _, _, _ => by
+  | _, _, _, .leaf d, hT, _, _, w, _, _, _, _, _, _, _, _ => by
     rw [replTest_tfree _ _ _ _ (tfree_rename (BTree.leaf (G := G) (gsrc := gsrc) (gtrg := gtrg)
-      (K := K) (P := P) (src := src) (trg := trg) (a₀ := a₀) v).term _ (free_tfree v))]
+      (K := K) (P := P) (src := src) (trg := trg) (a₀ := a₀) d).term _ hT)]
     exact .refl ((BTree.leaf (G := G) (gsrc := gsrc) (gtrg := gtrg) (K := K) (P := P) (src := src)
-      (trg := trg) (a₀ := a₀) v).termDer.toHasType.rename w)
-  | _, Γ, _, .test i hi L R, _, Γ', w, x, hinj, b, j, hj, ix, k, hk => by
+      (trg := trg) (a₀ := a₀) d).termDer.toHasType.rename w)
+  | _, Γ, _, .test i hi L R, hT, _, Γ', w, x, hinj, b, j, hj, ix, k, hk => by
     let w₁ : BoundCtx.Renaming Γ (Γ'.snoc .unit) := w.comp (BoundCtx.Renaming.succ Γ' .unit)
     have hinj₁ : ∀ i, w₁.toFun i = w₁.toFun x → i = x := fun i e => hinj i (Fin.succ_inj.mp e)
     have hj₁ : (Γ'.snoc .unit).get j.succ = .unit := hj
@@ -313,8 +313,8 @@ theorem prune_knownB : {n : Nat} → {Γ : BoundCtx (Ty α) n} → {A : Ty α} �
       change (w.toFun x).succ.val = _
       simp only [Fin.val_succ]
       omega
-    have ihL := prune_knownB L w₁ x hinj₁ b j.succ hj₁ ix (k + 1) hk₁
-    have ihR := prune_knownB R w₁ x hinj₁ b j.succ hj₁ ix (k + 1) hk₁
+    have ihL := prune_knownB L hT.1 w₁ x hinj₁ b j.succ hj₁ ix (k + 1) hk₁
+    have ihR := prune_knownB R hT.2 w₁ x hinj₁ b j.succ hj₁ ix (k + 1) hk₁
     have eb : (injB b (Tm.bv j : Tm Empty Σ' _)).lift = injB b (.bv j.succ) := by cases b <;> rfl
     rw [← eb] at ihL ihR
     have eL : (L.term.lift).rename (Tm.up w.toFun) = L.term.rename w₁.toFun :=
@@ -373,7 +373,7 @@ theorem prune_knownB : {n : Nat} → {Γ : BoundCtx (Ty α) n} → {A : Ty α} �
       have ht : HasType Σ' Γ₀ Γ' (.op (TSig.test : Σ') (.bv (w.toFun i))) Bit :=
         test_typed ((w.typed i).trans hi)
       exact Equiv.case (.refl ht) ihL ihR
-  | n₀, Γ, A, .req kk p v next, _, Γ', w, x, hinj, b, j, hj, ix, k, hk => by
+  | n₀, Γ, A, .req kk p v next, hT, _, Γ', w, x, hinj, b, j, hj, ix, k, hk => by
     have hvt : TFree ((v.term).rename w.toFun) := tfree_rename _ _ (free_tfree v)
     let W : (s : Shape (trg kk)) → BoundCtx.Renaming (s.extend Γ).2 (s.elimCtx (Γ'.snoc (trg kk))).2 :=
       fun s => (BTree.contRen s).comp (s.elimLift (w.up (trg kk)))
@@ -414,7 +414,7 @@ theorem prune_knownB : {n : Nat} → {Γ : BoundCtx (Ty α) n} → {A : Ty α} �
         rw [hW, elimWk_val, kAlong_eq]
         simp only [Fin.val_succ]
         omega
-      exact prune_knownB (next s) (W s) ((s.weaken Γ).toFun x) hinj' b _
+      exact prune_knownB (next s) (hT s) (W s) ((s.weaken Γ).toFun x) hinj' b _
         (((s.elimWk _).typed j.succ).trans hj) ix (kAlong s (k + 1)) hk'
     change Equiv _ _ _ (Tm.let₁ (Tm.op _ (replTest ix k (injB b (.bv j)) ((v.term).rename w.toFun)))
       (replTest ix (k + 1) (injB b (.bv j)).lift
@@ -431,14 +431,14 @@ theorem prune_knownB : {n : Nat} → {Γ : BoundCtx (Ty α) n} → {A : Ty α} �
 
 /-- **Pruning both branches of a test**, derivably, through requests. -/
 theorem test_pruneB {n : Nat} {Γ : BoundCtx (Ty α) n} {A : Ty α} (x : Fin n)
-    (hx : Γ.get x = .base a₀) (L R : BT Γ A) :
+    (hx : Γ.get x = .base a₀) (L R : BT Γ A) (hTL : L.TLeaves) (hTR : R.TLeaves) :
     Equiv TEff.pure Γ₀ Γ (BTree.test x hx L R).term
       (BTree.test x hx (L.pruneSlot x true) (R.pruneSlot x false)).term A := by
   have known := branch_known x hx (L.termDer.lift (B := .unit)).toHasType
     (R.termDer.lift (B := .unit)).toHasType
-  have kL := prune_knownB L (BoundCtx.Renaming.succ Γ .unit) x
+  have kL := prune_knownB L hTL (BoundCtx.Renaming.succ Γ .unit) x
     (fun i e => Fin.succ_inj.mp e) true 0 rfl x.val 1 (by change x.val + 1 = 1 + x.val; omega)
-  have kR := prune_knownB R (BoundCtx.Renaming.succ Γ .unit) x
+  have kR := prune_knownB R hTR (BoundCtx.Renaming.succ Γ .unit) x
     (fun i e => Fin.succ_inj.mp e) false 0 rfl x.val 1 (by change x.val + 1 = 1 + x.val; omega)
   have ht : HasType Σ' Γ₀ Γ (.op (TSig.test : Σ') (.bv x)) Bit := test_typed hx
   exact known.trans (Equiv.case (.refl ht) kL kR)
@@ -446,10 +446,22 @@ theorem test_pruneB {n : Nat} {Γ : BoundCtx (Ty α) n} {A : Ty α} (x : Fin n)
 /-! ## Splitting, runs and bookkeeping -/
 
 theorem split_equivB {n : Nat} {Γ : BoundCtx (Ty α) n} {A : Ty α} (x : Fin n)
-    (hx : Γ.get x = .base a₀) (T : BT Γ A) :
+    (hx : Γ.get x = .base a₀) (T : BT Γ A) (hT : T.TLeaves) :
     Equiv TEff.pure Γ₀ Γ T.term
       (BTree.test x hx (T.pruneSlot x true) (T.pruneSlot x false)).term A :=
-  (case_insert x hx T.termDer.toHasType).trans (test_pruneB x hx T T)
+  (case_insert x hx T.termDer.toHasType).trans (test_pruneB x hx T T hT hT)
+
+theorem tleaves_pruneB : {n : Nat} → {Γ : BoundCtx (Ty α) n} → {A : Ty α} → (T : BT Γ A) →
+    (x : Fin n) → (b : Bool) → T.TLeaves → (T.pruneSlot x b).TLeaves
+  | _, _, _, .leaf _, _, _, h => h
+  | _, _, _, .test i hi L R, x, b, h => by
+    by_cases e : i = x
+    · cases b
+      · simpa [BTree.pruneSlot, e] using tleaves_pruneB R x false h.2
+      · simpa [BTree.pruneSlot, e] using tleaves_pruneB L x true h.1
+    · simp only [BTree.pruneSlot, e, ite_false]
+      exact ⟨tleaves_pruneB L x b h.1, tleaves_pruneB R x b h.2⟩
+  | _, Γ, _, .req _ _ _ next, x, b, h => fun s => tleaves_pruneB (next s) ((s.weaken Γ).toFun x) b (h s)
 
 private theorem le_sum_mapB {β : Type} {f : β → Nat} : {l : List β} → {x : β} → x ∈ l →
     f x ≤ (l.map f).sum
@@ -682,24 +694,55 @@ theorem trun_testB (δ : Code Σ' → Bool) {n : Nat} {Γ : BoundCtx (Ty α) n} 
   · simp only [pure_bind]; rfl
   · simp only [pure_bind]; rfl
 
+/-- The readback invariant: a bare leaf is an opaque (test-indifferent) term, a
+semantic condition; any other tree has syntactically test-free leaves. -/
+@[expose] def GoodB : {n : Nat} → {Γ : BoundCtx (Ty α) n} → {A : Ty α} → BT Γ A → Prop
+  | _, _, _, .leaf d => Indiff d
+  | _, _, _, .test _ _ L R => L.TLeaves ∧ R.TLeaves
+  | _, _, _, .req _ _ _ next => ∀ s, (next s).TLeaves
+
+theorem goodB_of_tleaves : {n : Nat} → {Γ : BoundCtx (Ty α) n} → {A : Ty α} → (T : BT Γ A) →
+    T.TLeaves → GoodB T
+  | _, _, _, .leaf d, h => indiff_tfree d h
+  | _, _, _, .test _ _ _ _, h => h
+  | _, _, _, .req _ _ _ _, h => h
+
+theorem goodB_prune {n : Nat} {Γ : BoundCtx (Ty α) n} {A : Ty α} (T : BT Γ A) (x : Fin n)
+    (b : Bool) (h : GoodB T) : GoodB (T.pruneSlot x b) := by
+  cases T with
+  | leaf d => exact h
+  | test i hi L R => exact goodB_of_tleaves _ (tleaves_pruneB (BTree.test i hi L R) x b h)
+  | req k p v next => exact goodB_of_tleaves _ (tleaves_pruneB (BTree.req k p v next) x b h)
+
+/-- **Splitting a tree on a slot**, for the readback invariant: an opaque leaf
+gets the test by `case_insert` and is not pruned. -/
+theorem split_equivG {n : Nat} {Γ : BoundCtx (Ty α) n} {A : Ty α} (x : Fin n)
+    (hx : Γ.get x = .base a₀) (T : BT Γ A) (hg : GoodB T) :
+    Equiv TEff.pure Γ₀ Γ T.term
+      (BTree.test x hx (T.pruneSlot x true) (T.pruneSlot x false)).term A := by
+  cases T with
+  | leaf d => exact case_insert x hx d.toHasType
+  | test i hi L R => exact split_equivB x hx (BTree.test i hi L R) hg
+  | req k p v next => exact split_equivB x hx (BTree.req k p v next) hg
+
 theorem run_splitB (δ : Code Σ' → Bool) {n : Nat} {Γ : BoundCtx (Ty α) n} {A : Ty α} (x : Fin n)
-    (hx : Γ.get x = .base a₀) (T : BT Γ A) (ρ : BoundEnv (CVal α Σ') Γ) (b : Bool)
+    (hx : Γ.get x = .base a₀) (T : BT Γ A) (hg : GoodB T) (ρ : BoundEnv (CVal α Σ') Γ) (b : Bool)
     (hb : δ (codeOf ρ x hx) = b) :
     trun δ T.termDer ρ = trun δ (T.pruneSlot x b).termDer ρ := by
   rw [trun_of_abortEquiv δ _ (BTree.test x hx (T.pruneSlot x true) (T.pruneSlot x false)).termDer
-    (.equiv (split_equivB x hx T)) ρ, trun_testB, hb]
+    (.equiv (split_equivG x hx T hg)) ρ, trun_testB, hb]
   cases b <;> rfl
 
 theorem split_reassembleB {n : Nat} {Γ : BoundCtx (Ty α) n} {A : Ty α} (x : Fin n)
-    (hx : Γ.get x = .base a₀) (T U : BT Γ A)
+    (hx : Γ.get x = .base a₀) (T U : BT Γ A) (gT : GoodB T) (gU : GoodB U)
     (hl : Refinement TEff.pure Γ₀ Qd Γ (T.pruneSlot x true).term (U.pruneSlot x true).term A)
     (hr : Refinement TEff.pure Γ₀ Qd Γ (T.pruneSlot x false).term (U.pruneSlot x false).term A) :
     Refinement TEff.pure Γ₀ Qd Γ T.term U.term A :=
-  (Refinement.equiv (split_equivB x hx T)).trans
+  (Refinement.equiv (split_equivG x hx T gT)).trans
     ((Refinement.case (Refinement.refl (test_typed hx))
       (PreProdProofs.refine_rename_at test_renameStable hl (BoundCtx.Renaming.succ Γ .unit))
       (PreProdProofs.refine_rename_at test_renameStable hr (BoundCtx.Renaming.succ Γ .unit))).trans
-      (Refinement.equiv (split_equivB x hx U).symm))
+      (Refinement.equiv (split_equivG x hx U gU).symm))
 
 omit [∀ k, Preorder (P k)] in
 /-- Known answers carry into a reply continuation: a test of an older slot in
@@ -726,169 +769,5 @@ theorem known_fresh {R : Ty α} (s : Shape R) {n : Nat} {Γ : BoundCtx (Ty α) n
     omega
 
 end Read
-
-/-! ## Readback of independent trees, with re-tests through requests -/
-
-section Main
-
-variable [∀ k, Preorder (P k)]
-
-local notation "Qd" => Ordered.caseTheory (tTheory (G := G) (gsrc := gsrc) (gtrg := gtrg)
-  (K := K) (P := P) (src := src) (trg := trg) (a₀ := a₀))
-
-/-- **Readback of two independent request/test trees with built request bodies**,
-along a partial assignment of test answers. -/
-theorem bread : (fuel : Nat) → {n : Nat} → {Γ : BoundCtx (Ty α) n} → {A : Ty α} →
-    (T U : BT Γ A) → T.size + U.size ≤ fuel → Atomic Γ → (ρ : BoundEnv (CVal α Σ') Γ) →
-    CSeparated ρ → TSep ρ → (N : Nat) → CBounded ρ N → TBnd ρ N →
-    (π : Code Σ' → Option Bool) → (∀ c b, π c = some b → ∃ m < N, c = Code.input m) →
-    T.TAvoid (Known ρ π) → U.TAvoid (Known ρ π) →
-    (∀ δ, Cons π δ → Tagged.outcomes (trun δ T.termDer ρ) ⊆
-      Tagged.outcomes (trun δ U.termDer ρ)) →
-    Refinement TEff.pure Γ₀ Qd Γ T.term U.term A := by
-  intro fuel
-  induction fuel with
-  | zero => intro _ _ _ T U hs; exact absurd (size_posB T) (by omega)
-  | succ fuel ih =>
-  intro n Γ A T U hs hΓ ρ sep tsep N bnd tbnd π hπ aT aU h
-  classical
-  -- Split both trees on a slot not yet answered; the pruning passes through requests.
-  have split : ∀ (x : Fin n) (hx : Γ.get x = .base a₀), ¬ Known ρ π x →
-      (∀ b, (T.pruneSlot x b).size + (U.pruneSlot x b).size ≤ fuel) →
-      Refinement TEff.pure Γ₀ Qd Γ T.term U.term A := by
-    intro x hx hnk hsz
-    let cx := codeOf ρ x hx
-    have hnone : π cx = none := by
-      cases e : π cx with
-      | none => rfl
-      | some b => exact absurd ⟨hx, by simp [cx, e]⟩ hnk
-    have branch : ∀ b : Bool, Refinement TEff.pure Γ₀ Qd Γ (T.pruneSlot x b).term
-        (U.pruneSlot x b).term A := by
-      intro b
-      let π' : Code Σ' → Option Bool := fun c => if c = cx then some b else π c
-      have cons_back : ∀ δ, Cons π' δ → Cons π δ := fun δ hc c b' e => by
-        by_cases hcx : c = cx
-        · subst hcx; rw [hnone] at e; cases e
-        · exact hc c b' (by simp [π', hcx, e])
-      have cons_x : ∀ δ, Cons π' δ → δ cx = b := fun δ hc => hc cx b (by simp [π'])
-      have known' : ∀ i, Known ρ π' i → Known ρ π i ∨ i = x := fun i hk => by
-        obtain ⟨hi, hs'⟩ := hk
-        by_cases hcx : codeOf ρ i hi = cx
-        · exact Or.inr (tsep i x a₀ hi hx hcx)
-        · exact Or.inl ⟨hi, by simpa [π', hcx] using hs'⟩
-      refine ih (T.pruneSlot x b) (U.pruneSlot x b) (hsz b) hΓ ρ sep tsep N bnd tbnd π' ?_
-        (avoid_monoB _ known' (avoid_pruneB T x b aT))
-        (avoid_monoB _ known' (avoid_pruneB U x b aU)) (fun δ hc => ?_)
-      · intro c b' e
-        by_cases hcx : c = cx
-        · obtain ⟨m, hm, em⟩ := tbnd x a₀ hx
-          exact ⟨m, hm, hcx.trans em⟩
-        · exact hπ c b' (by simpa [π', hcx] using e)
-      · rw [← run_splitB δ x hx T ρ b (cons_x δ hc), ← run_splitB δ x hx U ρ b (cons_x δ hc)]
-        exact h δ (cons_back δ hc)
-    exact split_reassembleB x hx T U (branch true) (branch false)
-  have δ0 := cons_extend π
-  have hπ' : ∀ (R : Ty α) (s : Shape R), ∀ c b, π c = some b →
-      ∃ m < N + MixedProofs.shapeSize s, c = Code.input m := fun _ _ c b e => by
-    obtain ⟨m, hm, em⟩ := hπ c b e
-    exact ⟨m, by omega, em⟩
-  have leafRun : ∀ δ (v : Free Σ' false Γ A),
-      trun δ (BTree.leaf (G := G) (gsrc := gsrc) (gtrg := gtrg) (K := K) (P := P) (src := src)
-        (trg := trg) (a₀ := a₀) v).termDer ρ = pure (v.eval ρ) := fun δ v => by
-    change trun δ v.derivation ρ = _
-    rw [trun_eq_ocrun _ _ (free_tfree v), PreProdProofs.ocrun_free]
-  cases T with
-  | test x hx L R =>
-    exact split x hx aT.1 (fun b => by
-      have := size_prune_testB x hx L R b
-      have := size_pruneB U x b
-      omega)
-  | leaf v =>
-    cases U with
-    | test x hx L R =>
-      exact split x hx aU.1 (fun b => by
-        have := size_prune_testB x hx L R b
-        have : ((BTree.leaf v : BT Γ A).pruneSlot x b).size = 1 := rfl
-        have : (BTree.leaf v : BT Γ A).size = 1 := rfl
-        omega)
-    | leaf v' =>
-      have hi := h _ δ0
-      change Tagged.outcomes (trun _ v.derivation ρ) ⊆ Tagged.outcomes (trun _ v'.derivation ρ) at hi
-      rw [trun_eq_ocrun _ _ (free_tfree v), trun_eq_ocrun _ _ (free_tfree v')] at hi
-      exact refine_mono_test (refine_sep hΓ v.derivation v'.derivation ρ sep N bnd hi)
-    | req k p v' next =>
-      exfalso
-      have hm := h _ δ0 (by rw [leafRun]; exact mem_pure.mpr ⟨rfl, rfl⟩)
-      change _ ∈ Tagged.outcomes (trun _ (.let₁ (.op (f := (TSig.eprim k p : Σ')) v'.derivation)
-        (elimDer (trg k) (Γ.snoc (trg k)) 0 rfl
-          (fun s => (next s).termDer.rename (BTree.contRen s)))) ρ) at hm
-      rw [trun_requestF] at hm
-      exact ok_not_req hm
-  | req k p v next =>
-    have tag : (Except.error ⟨(TSig.eprim k p : Σ'), v.eval ρ⟩,
-        (1 : FreeMonoid (CEvent α Σ'))) ∈
-        Tagged.outcomes (trun (fun c => (π c).getD false) (BTree.req k p v next).termDer ρ) := by
-      change _ ∈ Tagged.outcomes (trun _ (.let₁ (.op (f := (TSig.eprim k p : Σ')) v.derivation)
-        (elimDer (trg k) (Γ.snoc (trg k)) 0 rfl
-          (fun s => (next s).termDer.rename (BTree.contRen s)))) ρ)
-      rw [trun_requestF, Tagged.mem_bind]
-      exact .inl ⟨_, rfl, mem_oeval.mpr ⟨p, le_rfl, mem_pending.mpr (.inl ⟨rfl, rfl⟩)⟩⟩
-    cases U with
-    | test x hx L R =>
-      exact split x hx aU.1 (fun b => by
-        have := size_prune_testB x hx L R b
-        have := size_pruneB (BTree.req k p v next : BT Γ A) x b
-        omega)
-    | leaf v' =>
-      exfalso
-      have hm := h _ δ0 tag
-      rw [leafRun] at hm
-      cases (mem_pure.mp hm).1
-    | req k' p' v' next' =>
-      have hm := h _ δ0 tag
-      change _ ∈ Tagged.outcomes (trun _ (.let₁ (.op (f := (TSig.eprim k' p' : Σ')) v'.derivation)
-        (elimDer (trg k') (Γ.snoc (trg k')) 0 rfl
-          (fun s => (next' s).termDer.rename (BTree.contRen s)))) ρ) at hm
-      rw [trun_requestF] at hm
-      have hk := tag_key hm
-      subst hk
-      obtain ⟨hpp, hcode⟩ := tag_same hm
-      have hvv := MixedProofs.eval_injective_of (pe := false) sep bnd hcode
-      subst hvv
-      have each : ∀ s, Refinement TEff.pure Γ₀ Qd (s.extend Γ).2 (next s).term (next' s).term A :=
-        fun s => by
-          obtain ⟨sep', bnd'⟩ := MixedProofs.Shape.cfreshEnv_separated s sep bnd
-          obtain ⟨tsep', tbnd'⟩ := fresh_shape s tsep tbnd
-          have hsz := size_nextB k p v next s
-          have hsz' := size_nextB k p' v next' s
-          exact ih (next s) (next' s) (by omega) (atomic_extend s hΓ) _ sep' tsep' _ bnd' tbnd' π
-            (hπ' _ s) (avoid_monoB _ (known_fresh s ρ N π hπ) (aT s))
-            (avoid_monoB _ (known_fresh s ρ N π hπ) (aU s))
-            (fun δ hc => by
-              rw [← trun_body_shape δ next ρ N s, ← trun_body_shape δ next' ρ N s]
-              exact request_cancel_reply δ k p p' v _ _ ρ (h δ hc) _)
-      have hv : HasType Σ' Γ₀ Γ v.term (src k) := v.derivation.toHasType
-      have hp := HasType.op (Φ := Σ') (Γ := Γ₀) (f := (TSig.eprim k p : Σ')) hv
-      have hq := HasType.op (Φ := Σ') (Γ := Γ₀) (f := (TSig.eprim k p' : Σ')) hv
-      exact (Refinement.let₁ (Refinement.refl hp) (elimAt_refine (trg k) _ 0 rfl (fun s =>
-          PreProdProofs.refine_rename_at test_renameStable (each s) (BTree.contRen s)))).trans
-        (Refinement.let₁ (.primitive (Or.inl ⟨k, p, p', v.term, hpp, rfl, rfl⟩) hp hq)
-          (Refinement.refl (elimDer (trg k) _ 0 rfl
-            (fun s => (next' s).termDer.rename (BTree.contRen s))).toHasType))
-
-/-- **Readback of independent trees with built request bodies** at the canonical
-input codes. -/
-theorem btree_refine {n : Nat} {Γ : BoundCtx (Ty α) n} {A : Ty α} (hΓ : Atomic Γ) (T U : BT Γ A)
-    (h : ∀ δ : Code Σ' → Bool, Tagged.outcomes (trun δ T.termDer (codeEnv hΓ)) ⊆
-      Tagged.outcomes (trun δ U.termDer (codeEnv hΓ))) :
-    Refinement TEff.pure Γ₀ Qd Γ T.term U.term A :=
-  bread (T.size + U.size) T U le_rfl hΓ (codeEnv hΓ) (MixedProofs.codeEnv_separated hΓ)
-    (tsep_codeEnv hΓ) n (MixedProofs.codeEnv_bounded hΓ) (tbnd_codeEnv hΓ) (fun _ => none)
-    (fun _ _ e => by cases e)
-    (avoid_monoB T (fun i hk => by obtain ⟨_, hs⟩ := hk; simp at hs) (avoid_falseB T))
-    (avoid_monoB U (fun i hk => by obtain ⟨_, hs⟩ := hk; simp at hs) (avoid_falseB U))
-    (fun δ _ => h δ)
-
-end Main
 
 end Silmaril.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreTestProofs

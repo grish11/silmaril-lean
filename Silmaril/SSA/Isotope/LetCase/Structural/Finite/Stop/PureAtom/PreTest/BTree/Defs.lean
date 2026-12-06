@@ -6,7 +6,8 @@ public import Silmaril.SSA.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreTe
 
 A `BTree Γ A` is a one-sided request/test tree over `PreTest.TSig`:
 
-- `leaf v`: a typed `PreProd` symbolic value;
+- `leaf d`: a typed term (test-free for user trees, `TLeaves`; the request
+  heads of an opaque leaf are exposed during readback);
 - `test i L R`: `case test(x_i) of inl _ => L | inr _ => R`, on any atom slot of
   the test sort, **anywhere**: before a request, between requests, and on slots
   from before a request inside its reply continuations (re-tests included);
@@ -144,7 +145,9 @@ def elimDer {A : Ty α} : (X : Ty α) → {m : Nat} → (Δ : BoundCtx (Ty α) m
 inductive BTree (G : Type) (gsrc : G → Ty α) (gtrg : G → PTy α) (K : Type) (P : K → Type)
     (src trg : K → Ty α) (a₀ : α) : {n : Nat} → BoundCtx (Ty α) n → Ty α → Type where
   | leaf {n : Nat} {Γ : BoundCtx (Ty α) n} {A : Ty α}
-      (v : Free (TSig G gsrc gtrg K P src trg a₀) false Γ A) : BTree G gsrc gtrg K P src trg a₀ Γ A
+      {t : Tm Empty (TSig G gsrc gtrg K P src trg a₀) n}
+      (d : Derivation (TSig G gsrc gtrg K P src trg a₀) Γ₀ Γ t A) :
+      BTree G gsrc gtrg K P src trg a₀ Γ A
   | test {n : Nat} {Γ : BoundCtx (Ty α) n} {A : Ty α} (i : Fin n) (hi : Γ.get i = .base a₀)
       (L R : BTree G gsrc gtrg K P src trg a₀ Γ A) : BTree G gsrc gtrg K P src trg a₀ Γ A
   | req {n : Nat} {Γ : BoundCtx (Ty α) n} {A : Ty α} (k : K) (p : P k)
@@ -163,7 +166,7 @@ abbrev contRen {n : Nat} {Γ : BoundCtx (Ty α) n} {R : Ty α} (s : Shape R) :
 
 /-- The term of a tree. -/
 def term : {n : Nat} → {Γ : BoundCtx (Ty α) n} → {A : Ty α} → BT Γ A → Tm Empty Σ' n
-  | _, _, _, .leaf v => v.term
+  | _, _, _, .leaf (t := t) _ => t
   | _, _, _, .test i _ L R => .case (.op TSig.test (.bv i)) L.term.lift R.term.lift
   | _, Γ, _, .req k p v next => .let₁ (.op (TSig.eprim k p) v.term)
       (elimAt (trg k) (Γ.snoc (trg k)) 0 (fun s => (next s).term.rename (contRen s).toFun))
@@ -171,7 +174,7 @@ def term : {n : Nat} → {Γ : BoundCtx (Ty α) n} → {A : Ty α} → BT Γ A �
 /-- The derivation of the term. -/
 def termDer : {n : Nat} → {Γ : BoundCtx (Ty α) n} → {A : Ty α} → (T : BT Γ A) →
     Derivation Σ' Γ₀ Γ T.term A
-  | _, _, _, .leaf v => v.derivation
+  | _, _, _, .leaf d => d
   | _, _, _, .test i hi L R => .case (.op (f := (TSig.test : Σ')) (varDerivation i hi))
       (L.termDer.lift (B := .unit)) (R.termDer.lift (B := .unit))
   | _, Γ, _, .req k p v next => .let₁ (.op (f := (TSig.eprim k p : Σ')) v.derivation)
@@ -180,12 +183,18 @@ def termDer : {n : Nat} → {Γ : BoundCtx (Ty α) n} → {A : Ty α} → (T : B
 /-- Resolve every test of the slot `x` to its branch `b`, through requests: in
 each reply continuation `x` sits at its weakened slot. -/
 def pruneSlot : {n : Nat} → {Γ : BoundCtx (Ty α) n} → {A : Ty α} → Fin n → Bool → BT Γ A → BT Γ A
-  | _, _, _, _, _, .leaf v => .leaf v
+  | _, _, _, _, _, .leaf d => .leaf d
   | _, _, _, x, b, .test i hi L R =>
     if i = x then (if b then pruneSlot x b L else pruneSlot x b R)
     else .test i hi (pruneSlot x b L) (pruneSlot x b R)
   | _, Γ, _, x, b, .req k p v next =>
     .req k p v (fun s => pruneSlot ((s.weaken Γ).toFun x) b (next s))
+
+/-- Every leaf is syntactically test-free. -/
+def TLeaves : {n : Nat} → {Γ : BoundCtx (Ty α) n} → {A : Ty α} → BT Γ A → Prop
+  | _, _, _, .leaf (t := t) _ => TFree t
+  | _, _, _, .test _ _ L R => L.TLeaves ∧ R.TLeaves
+  | _, _, _, .req _ _ _ next => ∀ s, (next s).TLeaves
 
 /-- No test, anywhere, is on a slot satisfying `Pk` (transported into each
 reply continuation). -/

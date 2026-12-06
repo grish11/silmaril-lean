@@ -41,7 +41,7 @@ abbrev BT {n : Nat} (Γ : BoundCtx (Ty Unit) n) : Type :=
 
 /-- The leaf returning slot `i`. -/
 abbrev ret {n : Nat} {Γ : BoundCtx (Ty Unit) n} (i : Fin n) (hi : Γ.get i = N) : BT Γ :=
-  .leaf (.var i () hi)
+  .leaf (varDerivation i hi)
 
 /-- The atom-reply continuation of `s`: return the reply. -/
 def retW {n : Nat} {Γ : BoundCtx (Ty Unit) n} : (σ : Shape N) → BT (σ.extend Γ).2
