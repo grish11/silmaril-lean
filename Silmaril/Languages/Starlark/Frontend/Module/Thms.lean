@@ -28,14 +28,21 @@ theorem initializes_iff_run (parsed : ParsedModule) (out : Modules.Resolve.Resul
 
 /-- After successful UTF-8 intake, the module judgment covers validation,
 publication and the exact residual state of the public entry point. -/
+theorem initializes_iff_runUtf8With {identifiers : IdentifierProfile} {bytes : ByteArray}
+    {parsed : ParsedModule} (parsedBytes : parseUtf8With identifiers bytes = .ok parsed)
+    (out : Modules.Resolve.Result) (profile : Functions.Lowering.Resolve.Profile := {}) :
+    Modules.Resolve.InitializesWith profile parsed.toCommands (fun _ => none) {} #[] out ↔
+      runUtf8With identifiers bytes profile = out.mapError IntakeError.validation := by
+  rw [initializes_iff_run parsed out profile, runUtf8With, parsedBytes]
+  change _ ↔ (parsed.run profile).mapError IntakeError.validation = out.mapError IntakeError.validation
+  cases parsed.run profile <;> cases out <;> simp [Except.mapError]
+
 theorem initializes_iff_runUtf8 {bytes : ByteArray} {parsed : ParsedModule}
     (parsedBytes : parseUtf8 bytes = .ok parsed) (out : Modules.Resolve.Result)
     (profile : Functions.Lowering.Resolve.Profile := {}) :
     Modules.Resolve.InitializesWith profile parsed.toCommands (fun _ => none) {} #[] out ↔
-      runUtf8 bytes profile = out.mapError IntakeError.validation := by
-  rw [initializes_iff_run parsed out profile, runUtf8, parsedBytes]
-  change _ ↔ (parsed.run profile).mapError IntakeError.validation = out.mapError IntakeError.validation
-  cases parsed.run profile <;> cases out <;> simp [Except.mapError]
+      runUtf8 bytes profile = out.mapError IntakeError.validation :=
+  initializes_iff_runUtf8With (identifiers := .legacy) parsedBytes out profile
 
 /-- Source lambda normalization retains the header and body applications in
 order, or reports the first refusal, without executing either operand. -/

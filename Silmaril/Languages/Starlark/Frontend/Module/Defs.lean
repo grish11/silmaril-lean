@@ -1141,18 +1141,23 @@ private def lowerCommands (source : List LocatedFileCommand) : Except Diagnostic
   return ⟨(← source.mapM lowerCommand).filterMap id⟩
 
 /-- Parse a file and produce the normalized module commands with their source spans. -/
-def parse (source : String) : Except Diagnostic ParsedModule := do
-  lowerCommands (← parseFile source)
+def parseWith (identifiers : IdentifierProfile) (source : String) : Except Diagnostic ParsedModule := do
+  lowerCommands (← parseFileWith identifiers source)
+
+def parse (source : String) : Except Diagnostic ParsedModule := parseWith .legacy source
 
 /-- Parse and normalize original UTF-8 file bytes. -/
-def parseUtf8 (source : ByteArray) : Except Diagnostic ParsedModule := do
-  lowerCommands (← parseFileUtf8 source)
+def parseUtf8With (identifiers : IdentifierProfile) (source : ByteArray) : Except Diagnostic ParsedModule := do
+  lowerCommands (← parseFileUtf8With identifiers source)
+
+@[expose] def parseUtf8 (source : ByteArray) : Except Diagnostic ParsedModule := parseUtf8With .legacy source
 
 theorem parseUtf8_of_commands {bytes : ByteArray} {source : List LocatedFileCommand}
     {lowered : List (Option LocatedCommand)} (parsed : parseFileUtf8 bytes = .ok source)
     (normalized : source.mapM lowerCommand = .ok lowered) :
     parseUtf8 bytes = .ok ⟨lowered.filterMap id⟩ := by
-  simp [parseUtf8, lowerCommands, parsed, normalized, bind, Except.bind, pure, Except.pure]
+  have accepted : parseFileUtf8With .legacy bytes = .ok source := parsed
+  simp [parseUtf8, parseUtf8With, lowerCommands, accepted, normalized, bind, Except.bind, pure, Except.pure]
 
 /-- Initialize a module with an empty import catalog. Use the finite loader for load graphs. -/
 @[expose] def ParsedModule.run (parsed : ParsedModule)
@@ -1167,10 +1172,13 @@ inductive IntakeError where
 
 /-- Frontend and validation failures precede the runtime result. Runtime failure
 carries the existing residual state and no publication. -/
-@[expose] def runUtf8 (source : ByteArray)
+@[expose] def runUtf8With (identifiers : IdentifierProfile) (source : ByteArray)
     (profile : Functions.Lowering.Resolve.Profile := {}) :
     Except IntakeError (Modules.Result Published) := do
-  let parsed ← (parseUtf8 source).mapError .frontend
+  let parsed ← (parseUtf8With identifiers source).mapError .frontend
   (parsed.run profile).mapError .validation
+
+@[expose] def runUtf8 (source : ByteArray) (profile : Functions.Lowering.Resolve.Profile := {}) :
+    Except IntakeError (Modules.Result Published) := runUtf8With .legacy source profile
 
 end Silmaril.Languages.Starlark.Frontend.Module

@@ -27,14 +27,16 @@ inductive Error where
 
 /-- Parse and resolve in input order, appending declarations to one linked table.
 The manifest and the spanned source commands have the same array indices. -/
-def prepare (sources : Array TextEntry) : Except Error Prepared :=
+def prepareWith (identifiers : IdentifierProfile) (sources : Array TextEntry) : Except Error Prepared :=
   sources.foldlM (fun prepared entry => do
     let id := prepared.manifest.size
-    let parsed ← (parseUtf8 entry.source).mapError (fun error => .intake id (.frontend error))
+    let parsed ← (parseUtf8With identifiers entry.source).mapError (fun error => .intake id (.frontend error))
     let resolved ← (Modules.Resolve.resolve parsed.toCommands prepared.program).mapError
       (fun error => .intake id (.validation error))
     return ⟨resolved.program, prepared.manifest.push ⟨resolved.source, entry.labels⟩,
       prepared.sources.push parsed⟩) {}
+
+@[expose] def prepare (sources : Array TextEntry) : Except Error Prepared := prepareWith .legacy sources
 
 /-- Reuse a session with this same prepared graph and linked table. -/
 @[expose] def Prepared.load (prepared : Prepared) (id : Modules.Loader.ModuleId)
@@ -43,9 +45,12 @@ def prepare (sources : Array TextEntry) : Except Error Prepared :=
 
 /-- Prepare the supplied bytes and start a cold load. Runtime errors retain the
 loader's session, including any dependencies already published. -/
-def loadUtf8 (sources : Array TextEntry) (id : Modules.Loader.ModuleId) :
-    Except Error (Modules.Loader.Result Published) := do
-  let prepared ← prepare sources
+def loadUtf8With (identifiers : IdentifierProfile) (sources : Array TextEntry)
+    (id : Modules.Loader.ModuleId) : Except Error (Modules.Loader.Result Published) := do
+  let prepared ← prepareWith identifiers sources
   return prepared.load id
+
+@[expose] def loadUtf8 (sources : Array TextEntry) (id : Modules.Loader.ModuleId) :
+    Except Error (Modules.Loader.Result Published) := loadUtf8With .legacy sources id
 
 end Silmaril.Languages.Starlark.Frontend.Module.Loader
