@@ -2121,7 +2121,7 @@ Their agreement theorems connect the relations to the executable.
 | `any`, `all` | Visit only until decisive or exhausted. An ordinal NUL is false; a one-scalar text value, even NUL, is true. The reached state is unchanged. |
 | `enumerate` | [Bounded sequential collection](#enumerate) admits up to 1,024 yields. It uses byte-offset exhaustion only to distinguish equality from exceeding the bound. |
 | `reversed` | [Bounded sequential collection](#reversed) saves up to 1,024 yields in forward order, then reverses them on exhaustion. The existing counted contract is unchanged. |
-| `sorted` | Not admitted. It must collect before decoration and keep the existing 20-item sort profile and callback/comparison schedule. |
+| `sorted` | [Bounded sequential collection](#sorted-and-callable-keys) admits up to 20 yields, then runs the ordinary key and stable-insertion phases. A live cutoff does not invoke keys. |
 | `zip` | [Mixed rows](#zip) step left to right through the shortest input's first EOF, retaining the discarded prefix in the step trace. Up to 1,024 complete rows; the all-counted path is unchanged. |
 | `min`, `max` | [Streaming extrema](#streaming-min-and-max) use the same 1,024-item budget and visit/key/comparison order as counted inputs, with byte-offset exhaustion. No unused tail is collected. |
 | Loops and lowered comprehensions | [Sequential traversal](starlark-functions.md#codepoint-view-traversal) decodes one item before binding and running the body, with early exits and exact guard restoration. |
@@ -2531,8 +2531,11 @@ keyword spelling `iterable=` is accepted. A supplied `key` must be callable
 (`None` is not omitted), and `reverse` must be boolean. No iterator is acquired
 on a parameter fault, but effects from operand evaluation survive.
 
-The source cursor is collected before applying the key, but its guard stays
-live through key calls and comparisons. Each reached key receives one
+Pinned Go acquires the iterator, defers `Done`, and uses any positive `Len`
+only as a capacity hint. It collects forward through EOF before applying a
+key, then sorts and constructs the result before deferred `Done`. A key
+fault returns earlier and still runs `Done`. The checked counted guard
+stays live through key calls, comparisons, and result allocation. Each reached key receives one
 positional argument, the original yielded value. Ordinary dispatch binds a
 closure in its own frame, prohibits re-entry under the current declaration
 set, restores the caller frame on either exit, and keeps the callee's heap
@@ -2549,14 +2552,20 @@ Sorting never invokes a key again. The **20-item cap** keeps Go's adjacent
 comparison schedule within the pinned toolchain's single stable-insertion
 block. A failed comparison behaves like false but records the error; a
 later fault can replace it. Descending order swaps comparator operands, so
-it preserves each tie class in input order. Above 20 items the checked
-runtime stops after acquisition, before any collection, callback or
-comparison. Go may perform key effects, report a key fault, or continue
-with a wider merge schedule; this is an intentional checked difference.
+it preserves each tie class in input order. For counted cursors above 20,
+the existing exact-size check stops after acquisition, before collection.
+Both codepoint views acquire an unguarded cursor at byte zero. They collect
+at most 20 yields in forward order and test for EOF without decoding item
+21. Only EOF starts decoration or comparison. A live frontier returns
+`.sortedSequentialLimit 20` with the exact pre-sort state. Go has no such
+bound: it may call a key, report a key fault, or use `SymMerge` above 20.
+The checked runtime does not substitute insertion sort for that schedule.
 
 Success allocates one fresh mutable result list permuting the exact original
-references. No result list is allocated on a fault or cutoff. Callback
-allocations and mutations that occurred before a fault survive, and the
+references. The checked runtime allocates no sort result on fault or cutoff.
+Pinned Go's builtin constructs a list alongside a comparison error, but
+Starlark calls do not publish it. Callback allocations and mutations that
+occurred before a fault survive, and the
 exact incoming iterator stack is restored, including duplicate enclosing
 guards. The checked comparator retains its existing carrier and depth
 limits. Neither host iterators nor optional sets are added here.
@@ -2566,6 +2575,12 @@ limits. Neither host iterators nor optional sets are added here.
 [Keyed exact-state and stability laws](../../Silmaril/Languages/Starlark/Functions/Builtins/Sorted/Key/Thms.lean) ·
 [No-key agreement](../../Silmaril/Languages/Starlark/Functions/Builtins/Sorted/Thms.lean) ·
 [Pinned Go sorted](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L1019-L1087)
+
+`WithSortRunes` and `withSortRunes_trace` record the exact forward prefix,
+the EOF continuation or live cutoff, and the reached outcome/state after
+retirement. `CodepointSortedChecks` and `CodepointSortedFixtures.lean`
+exercise both views, malformed bytes, forward key effects, reverse ties,
+exact-cap success, wider Go, and enclosing guard retirement.
 
 Replay the `SortedChecks` and `SortedKeyChecks` modules in
 `Silmaril.Languages.Starlark.Frontend.Module`, export the exact UTF-8 bytes

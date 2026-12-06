@@ -23,6 +23,8 @@ def sortedKeyItems (callback : Lists.Value → Meaning Lists.Value) (reverse : B
 
 def sortedKeyAt (callback : Lists.Value → Meaning Lists.Value) (source : Lists.Value)
     (reverse : Bool) : Meaning Lists.Value :=
-  withCollected sortedLimit Error.sortedWorkLimit source (sortedKeyItems callback reverse)
+  match sortRuneSource source with
+  | some cursor => withSortRunes cursor (sortedKeyItems callback reverse)
+  | none => withCollected sortedLimit Error.sortedWorkLimit source (sortedKeyItems callback reverse)
 
 end Silmaril.Languages.Starlark.Functions.Builtins
