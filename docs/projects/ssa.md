@@ -2251,6 +2251,23 @@ The continuation cannot jump back to its own label.
     after a request is natively the first answer (`retest_equiv`, from the
     comparator with a run premise checked by evaluation), and forwarding
     the nested payload separates from forwarding the other component.
+    Ordered outward acyclic ΛSSA (`Bridge.Acyclic.Native.Ordered`): in one
+    ordered model, native endpoint order is order of the compiled LetCase
+    arrows (`Endpoint.denote_le_iff_code`: the context comparison is an
+    isomorphism, the singleton exit injection has a retraction, and region
+    witnesses are coherent over free type codes). Over `TSig` at
+    `TEff.pure` and `tTheory`, the test models are ordered models of the
+    class (`PreTest.testModel_coherent`, `testModel_pure`,
+    `testModel_sound`) whose LetCase arrows are the runs
+    (`trun_le_of_testArrow`), so native `OrderedRegionValidity` of written
+    endpoints is exactly `Refinement` of the compiled terms at any input
+    context (`Endpoint.orderedRegionValidity_iff_refine`, `_iff_runs`,
+    `_iff_leaves`, `_iff_compiledValid`). These relate the native semantic
+    order to translated LetCase derivability; no native λSSA refinement
+    derivation is claimed. `OrderedExample`: a written CFG with a nested
+    request reply and generator tests is valid exactly for ordered labels,
+    a strict label refinement holds one way only, and replacing the reply
+    key `g(y)` by `g(a)` is rejected.
     Outward acyclic ΛSSA (`Bridge.Acyclic.Native.Typed`):
     `Endpoint.ValidAt pe` compares native region arrows in the model class
     of `Stop.Pure.ValidAt pe` restricted to coherent region witnesses (the
@@ -5007,8 +5024,21 @@ The continuation cannot jump back to its own label.
     4. LetSeq, through `Morphism.SeqCase.embed_refinement`, once 1 to 3
        hold for LetCase.
     5. Acyclic native SSA regions over LetCase, through the acyclic encoders,
-       as #7929 does for LetIter. Operational reflection of flat RTL tables is
-       separate work.
+       as #7929 does for LetIter. Done for outward single-exit endpoints over
+       the test signature `TSig` (pure generators, the test, visible requests,
+       `abort` through empty replies) at `TEff.pure`
+       ([`Bridge.Acyclic.Native.Ordered`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/Native/Ordered/Thms.lean)):
+       the existing native `OrderedRegionValidity` at the endpoint typings is
+       exactly LetCase refinement of the compiled code
+       (`Endpoint.orderedRegionValidity_iff_refine`), exactly ordered validity
+       of the compiled derivations, exactly inclusion of the compiled runs in
+       every test model, and exactly refinement of the computed keyed normal
+       forms at every canonical context leaf. Soundness
+       (`orderedRegionValidity_of_code`) holds at any signature over `Ty α`.
+       Still open: a native **syntactic** λSSA refinement (an ordered
+       analogue of `ReplayEqv`) whose derivations replay to compiled
+       refinement; multi-exit endpoints; other signatures and purity tests.
+       Operational reflection of flat RTL tables is separate work.
     Consequently ([`Table.nativeAgree_iff_iterAbortEquiv`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/Positional/Iter/Validity/Thms.lean))
     two cyclic tables agree natively in every repaired-class model exactly
     when their compiled loops are LetIter abort-equivalent (an equational

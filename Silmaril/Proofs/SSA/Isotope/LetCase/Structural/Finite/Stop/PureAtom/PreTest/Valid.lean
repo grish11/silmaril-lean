@@ -217,6 +217,19 @@ theorem tag_arrow_apply (δ : Code Σ' → Bool) {n : Nat} {β : BoundCtx (Ty α
   funext x
   exact x.elim
 
+/-- **An inequality of the test model's arrows includes the runs.** -/
+theorem trun_le_of_arrow (δ : Code Σ' → Bool) {n : Nat} {β : BoundCtx (Ty α) n} {t u : Tm Empty Σ' n}
+    {A : Ty α} (d : Derivation Σ' Γ₀ β t A) (e : Derivation Σ' Γ₀ β u A)
+    (hle : letI := ofInstructionModel (CVal α Σ') (TM δ)
+      denote JT MT (Morphism.CaseIter.derivation d) ≤ denote JT MT (Morphism.CaseIter.derivation e))
+    (ρ : BoundEnv (CVal α Σ') β) : Tagged.outcomes (trun δ d ρ) ⊆ Tagged.outcomes (trun δ e ρ) := by
+  classical
+  let _ := ofInstructionModel (CVal α Σ') (TM δ)
+  obtain ⟨packed, hpacked⟩ := boundEnv_surjective β ρ
+  have hin := hle (PUnit.unit, packed)
+  rw [tag_arrow_apply δ d packed, tag_arrow_apply δ e packed, hpacked] at hin
+  exact hin
+
 /-- Validity at `TEff.pure` includes the runs of every test model. -/
 theorem trun_le_of_valid (δ : Code Σ' → Bool) {n : Nat} {β : BoundCtx (Ty α) n} {t u : Tm Empty Σ' n}
     {A : Ty α} (d : Derivation Σ' Γ₀ β t A) (e : Derivation Σ' Γ₀ β u A)
@@ -224,14 +237,9 @@ theorem trun_le_of_valid (δ : Code Σ' → Bool) {n : Nat} {β : BoundCtx (Ty �
       (gsrc := gsrc) (gtrg := gtrg) (K := K) (P := P) (src := src) (trg := trg) (a₀ := a₀)))
       (Morphism.CaseIter.derivation d) (Morphism.CaseIter.derivation e))
     (ρ : BoundEnv (CVal α Σ') β) : Tagged.outcomes (trun δ d ρ) ⊆ Tagged.outcomes (trun δ e ρ) := by
-  classical
   let _ := ofInstructionModel (CVal α Σ') (TM δ)
-  have hle := hv JT MT (fun X Y => traceHomPreorder X Y) traceLaws (tag_coherent δ)
-    (fun _ _ => ⟨rfl, rfl⟩) (tag_pureInstr δ) (tag_sound δ)
-  obtain ⟨packed, hpacked⟩ := boundEnv_surjective β ρ
-  have hin := hle (PUnit.unit, packed)
-  rw [tag_arrow_apply δ d packed, tag_arrow_apply δ e packed, hpacked] at hin
-  exact hin
+  exact trun_le_of_arrow δ d e (hv JT MT (fun X Y => traceHomPreorder X Y) traceLaws (tag_coherent δ)
+    (fun _ _ => ⟨rfl, rfl⟩) (tag_pureInstr δ) (tag_sound δ)) ρ
 
 /-! ## Transport, extensionality and readback -/
 
