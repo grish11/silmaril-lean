@@ -62,8 +62,8 @@ private theorem scanToken_retains (fuel : Nat) (s : Cursor) (c : Char) :
   split <;> try exact same _
   split <;> first | exact same _ | exact word_retains s
 
-private theorem scan_retains (fuel : Nat) (s : Cursor) (layout : Layout) :
-    Retains (scan .legacy fuel s layout) (scan .pinnedGo fuel s layout) := by
+private theorem scan_retains (indentation : IndentationProfile) (fuel : Nat) (s : Cursor) (layout : Layout) :
+    Retains (scan .legacy indentation fuel s layout) (scan .pinnedGo indentation fuel s layout) := by
   induction fuel generalizing s layout with
   | zero => exact same _
   | succ fuel ih =>
@@ -89,14 +89,15 @@ private theorem scan_retains (fuel : Nat) (s : Cursor) (layout : Layout) :
 
 theorem lex_refines {source : String} {tokens : List Token} (accepted : lex source = .ok tokens) :
     lexWith .pinnedGo source = .ok tokens :=
-  scan_retains (source.toList.length + 1) ⟨source.toList, {}⟩ {} tokens accepted
+  scan_retains .spaceOnly (source.toList.length + 1) ⟨source.toList, {}⟩ {} tokens accepted
 
 theorem lexUtf8_refines {source : ByteArray} {tokens : List Token} (accepted : lexUtf8 source = .ok tokens) :
     lexUtf8With .pinnedGo source = .ok tokens := by
   cases hs : String.fromUTF8? source with
-  | none => simp [lexUtf8, lexUtf8With, hs] at accepted
+  | none => simp [lexUtf8, lexUtf8With, lexUtf8WithIndentation, hs] at accepted
   | some text =>
-    simpa [lexUtf8With, hs] using lex_refines (source := text) (by simpa [lexUtf8, lexUtf8With, hs, lex] using accepted)
+    simp only [lexUtf8, lexUtf8With, lexUtf8WithIndentation, hs] at accepted ⊢
+    exact lex_refines (source := text) accepted
 
 private theorem loadExport_retains (s : Stream) :
     Retains (parseLoadExport .legacy s) (parseLoadExport .pinnedGo s) := by

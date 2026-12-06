@@ -1274,4 +1274,19 @@ def parseFileUtf8WithFields (profile : IdentifierProfile) (source : ByteArray) :
     Except Diagnostic (List LocatedFileCommand) := do
   parseFileFieldTokens profile (← lexUtf8With profile source)
 
+/-- Independent source-intake options for complete module files. No option
+provisions modules, host bindings, or a runtime carrier. -/
+structure FileProfile where
+  identifiers : IdentifierProfile := .legacy
+  indentation : IndentationProfile := .spaceOnly
+  unboundFields : Bool := false
+  deriving DecidableEq, Repr
+
+/-- Parse original bytes with the selected lexical and postfix policies. -/
+def parseFileUtf8WithProfile (profile : FileProfile) (source : ByteArray) :
+    Except Diagnostic (List LocatedFileCommand) := do
+  let tokens ← lexUtf8WithIndentation profile.identifiers profile.indentation source
+  if profile.unboundFields then parseFileFieldTokens profile.identifiers tokens
+  else parseFileTokens profile.identifiers tokens
+
 end Silmaril.Languages.Starlark.Frontend

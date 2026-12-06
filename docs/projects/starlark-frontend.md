@@ -97,16 +97,43 @@ receiver carrier, spelling suggestions, non-ASCII field names, field stores,
 or host provisioning. [Refinement and reached-state proofs](../../Silmaril/Languages/Starlark/Frontend/Module/PostfixFields/Thms.lean)
 check the exact shared results and the unbound-call frontier.
 
-With both opt-ins, the original `bytes.star` parses (97 commands), resolves,
-and reaches the line-3 load without running a field call. The prefix through
-line 9 still reaches the same load. Supplying the exact pinned stock producer
-`starlarktest/assert.star` explicitly to the finite loader fails at producer
-intake: tab indentation at `17:1`, bytes `[668,669)`. This is independent of
-postfix parsing. Go parses the producer but cannot resolve it without the host
-predeclared names (first missing `_floateq` at `19:13`). Go without a loader
-stops at the load in both consumer inputs; with its actual stock `starlarktest`
-loader and reporter both execute successfully. No stock-harness execution in
-Lean is claimed.
+With the identifier and postfix opt-ins, the original `bytes.star` parses
+(97 commands), resolves, and reaches the line-3 load without running a field
+call. The prefix through line 9 reaches the same load.
+
+## Opt-in pinned Go indentation
+
+`lexWithIndentation` and `lexUtf8WithIndentation` take an independent
+`IndentationProfile`. Complete files can use `parseFileUtf8WithProfile`,
+`Frontend.Module.parseUtf8WithProfile` / `runUtf8WithProfile`, or the finite
+loader's `prepareWithProfile`. The `FileProfile` defaults to the legacy
+identifier, space-only layout, and stock postfix policies. The finite
+loader applies the explicit profile to the original bytes of each supplied
+entry; it does not change label resolution or provide host names.
+
+The pinned Go scanner adds `8 - (rawColumn - 1) % 8` for a leading tab.
+`rawColumn` advances by one per source character, so two leading tabs
+have width 15, not 16. A leading space contributes one. This width selects
+indentation levels, but never replaces source columns or byte offsets.
+Blank and comment-only lines do not touch the stack. Mid-line, delimited,
+and explicitly continued whitespace retain the existing treatment. A
+mismatching dedent is detected before scanning the first token on that line.
+[Theorems](../../Silmaril/Languages/Starlark/Frontend/Indentation/Thms.lean)
+check the width rule and retain exact successful space-only lexer, parser,
+module and finite-graph results (including source spans and runtime state).
+This setting does not widen other lexical or grammar rules.
+
+With all three opt-ins, the untouched `bytes.star` and its prefix still reach
+the line-3 load with no catalog. Supplying the exact pinned producer
+`starlarktest/assert.star` moves producer intake past tab indentation
+(`17:1`, bytes `[668,669)`): Lean lexes all 324 tokens, then refuses the
+quoted default `"assertion failed"` in `_true` (`28:23`, bytes `[991,1009)`).
+The whole producer therefore has not normalized or reached host resolution
+in Lean. Its unchanged prefix through line 22 does normalize and fails
+resolution at `_floateq`, the same missing host name as in pinned Go without
+predeclareds. Go without a loader stops at the load in both consumer inputs;
+with the actual stock `starlarktest` loader and reporter both execute
+successfully. No stock-harness execution in Lean is claimed.
 
 ## Module initialization
 

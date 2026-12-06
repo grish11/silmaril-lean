@@ -1,7 +1,9 @@
 module
 
 public meta import Silmaril.Languages.Starlark.Frontend.Lexer.Quoted.Bytes.Defs
+public meta import Silmaril.Languages.Starlark.Frontend.Lexer.Indentation.Defs
 public import Silmaril.Languages.Starlark.Frontend.Lexer.Quoted.Bytes.Defs
+public import Silmaril.Languages.Starlark.Frontend.Lexer.Indentation.Defs
 import Silmaril.Languages.Starlark.Binary64.Arithmetic.Defs
 import Silmaril.Languages.Starlark.IntegerText.Defs
 import Silmaril.Numeric.DecimalText
@@ -361,12 +363,12 @@ private def popIndents (width : Nat) (point : Span) :
 
 private def isSpace (c : Char) : Bool := c == ' ' || c == '\t'
 
-private def startLine (s : Cursor) (layout : Layout) : Except Diagnostic (Cursor × Layout) := do
+private def startLine (indentation : IndentationProfile) (s : Cursor) (layout : Layout) :
+    Except Diagnostic (Cursor × Layout) := do
   let (spaces, next) := s.take isSpace
   let layout := { layout with lineStart := false }
   unless next.rest.head?.any (fun c => c != '#' && !isNewline c) do return (next, layout)
-  if spaces.toList.contains '\t' then return ← failAt .tabIndent s.pos next.pos
-  let width := spaces.length
+  let some width := Indentation.width indentation spaces.toList | failAt .tabIndent s.pos next.pos
   if width > layout.indents.headD 0 then
     let layout := { layout with indents := width :: layout.indents }
     return (next, layout.emit .indent ⟨s.pos, next.pos⟩)
@@ -399,38 +401,44 @@ private def finish (layout : Layout) (eof : Position) : Except Diagnostic (List 
   let (_, tokens) := popIndents 0 point layout.indents layout.tokens
   return (⟨.eof, point⟩ :: tokens).reverse
 
-private def scan (profile : IdentifierProfile) : Nat → Cursor → Layout → Except Diagnostic (List Token)
+private def scan (profile : IdentifierProfile) (indentation : IndentationProfile) :
+    Nat → Cursor → Layout → Except Diagnostic (List Token)
   | 0, s, _ => failAt .exhausted s.pos s.pos
   | fuel + 1, s, layout => do
-    let start := if layout.lineStart then startLine s layout else .ok (s, layout)
+    let start := if layout.lineStart then startLine indentation s layout else .ok (s, layout)
     let (s, layout) ← start
     match s.rest with
     | [] => finish layout s.pos
     | c :: cs =>
       if isNewline c then
         let next := s.pop
-        if !layout.delimiters.isEmpty then scan profile fuel next layout
+        if !layout.delimiters.isEmpty then scan profile indentation fuel next layout
         else
           let layout :=
             if layout.hasCode then layout.emit .newline ⟨s.pos, next.pos⟩ else layout
-          scan profile fuel next { layout with lineStart := true, hasCode := false }
+          scan profile indentation fuel next { layout with lineStart := true, hasCode := false }
       else if c == '#' then
-        scan profile fuel (skipLine (s.pos.advance c) cs) layout
+        scan profile indentation fuel (skipLine (s.pos.advance c) cs) layout
       else if isSpace c then
-        scan profile fuel (s.take isSpace).2 layout
+        scan profile indentation fuel (s.take isSpace).2 layout
       else if c == '\\' && cs.head?.any isNewline then
-        scan profile fuel s.pop.pop layout
+        scan profile indentation fuel s.pop.pop layout
       else
         let (kind, next) ← scanToken profile (fuel + 1) s c
         let span := ⟨s.pos, next.pos⟩
         let layout ← updateDelimiters layout kind span
-        scan profile fuel next ({ layout with hasCode := true }.emit kind span)
+        scan profile indentation fuel next ({ layout with hasCode := true }.emit kind span)
 
-/-- Lex logical lines, with space-only layout and LF, CRLF, or CR physical breaks.
-Blank and comment-only lines contribute no layout tokens. -/
-def lexWith (profile : IdentifierProfile) (source : String) : Except Diagnostic (List Token) :=
+/-- Lex logical lines with LF, CRLF or CR physical breaks. Blank and comment-only
+lines contribute no layout tokens. Raw positions are independent of indentation. -/
+def lexWithIndentation (profile : IdentifierProfile) (indentation : IndentationProfile) (source : String) :
+    Except Diagnostic (List Token) :=
   let chars := source.toList
-  scan profile (chars.length + 1) ⟨chars, {}⟩ {}
+  scan profile indentation (chars.length + 1) ⟨chars, {}⟩ {}
+
+/-- Lex with the existing space-only layout rule. -/
+def lexWith (profile : IdentifierProfile) (source : String) : Except Diagnostic (List Token) :=
+  lexWithIndentation profile .spaceOnly source
 
 def lex (source : String) : Except Diagnostic (List Token) := lexWith .legacy source
 
@@ -445,10 +453,14 @@ private def badUtf8 (bytes : ByteArray) : Nat → Position → Diagnostic
       badUtf8 bytes fuel (pos.advance c width)
 
 /-- Lex original file bytes, rejecting malformed UTF-8 before scanning. -/
-def lexUtf8With (profile : IdentifierProfile) (bytes : ByteArray) : Except Diagnostic (List Token) :=
+def lexUtf8WithIndentation (profile : IdentifierProfile) (indentation : IndentationProfile)
+    (bytes : ByteArray) : Except Diagnostic (List Token) :=
   match String.fromUTF8? bytes with
-  | some text => lexWith profile text
+  | some text => lexWithIndentation profile indentation text
   | none => .error (badUtf8 bytes bytes.size {})
+
+def lexUtf8With (profile : IdentifierProfile) (bytes : ByteArray) : Except Diagnostic (List Token) :=
+  lexUtf8WithIndentation profile .spaceOnly bytes
 
 def lexUtf8 (bytes : ByteArray) : Except Diagnostic (List Token) := lexUtf8With .legacy bytes
 
