@@ -10,7 +10,7 @@ public section
 
 namespace Silmaril.Proofs.Languages.Starlark.Functions
 
-open Silmaril.Languages.Starlark (AugmentedOp)
+open Silmaril.Languages.Starlark (AugmentedOp Binding)
 open Silmaril.Languages.Starlark.Functions
 open Silmaril.Languages.Starlark.Lists
 open Silmaril.Languages.Starlark.Lists.Iteration (Flow)
@@ -50,6 +50,21 @@ theorem finishesIndexAugment_iff (target index : Value) (op : AugmentedOp) (prev
           (FinishesIndexAugment.ordinary (index := index) (state := state) dispatch)
       | some operation => simpa only [finishIndexAugment, Outcome.resume, applyIndexedAugment, dispatch] using
           (FinishesIndexAugment.setOperation (index := index) dispatch ((appliesIndexedSet_iff state operation _).mpr rfl))
+
+theorem finishSavedIndex_agrees (program : Program) (available : List DeclarationId) (state : State)
+    (op : AugmentedOp) (receiver subscript previous rhs : Binding)
+    (target index old value : Value) (out : Outcome Flow)
+    (saved : savedIndexOperands state receiver subscript previous rhs = .ok (target, index, old, value)) :
+    Exec program available state (.augmentSavedIndex op receiver subscript previous rhs) out ↔
+      FinishesIndexAugment target index op old (.ok value state) out := by
+  refine ⟨?_, Exec.augmentSavedIndex saved⟩
+  intro ran
+  cases ran with
+  | augmentSavedIndex looked finished =>
+    rw [saved] at looked
+    cases looked
+    exact finished
+  | augmentSavedIndexReadError looked => rw [saved] at looked; cases looked
 
 private theorem indexedSetApply_after_plan (operation : IndexedSetOperation) (state : State) :
     operation.apply state =

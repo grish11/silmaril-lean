@@ -88,9 +88,7 @@ private def casesFor (family token : String) (op : AugmentedOp) (captured normal
     mk "mixed_before_guard" ("def rhs():\n    events.append(3)\n    return []\n" ++ active "1") (unchanged "[1, 2, 3]")
       (some ("unknown binary op: set " ++ token ++ " list")) none,
     mk "rhs_failure" ("def rhs():\n    events.append(3)\n    return [][0]\n" ++ direct "1") (unchanged "[1, 2, 3]")
-      (some "index 0 out of range: empty list") none,
-    mk "staged_refused" (rhs ++ "def f():\n    [d for d in holder][0][key(1)] @= rhs()\nf()") (unchanged "[2, 3]") none
-      (some (reached "[2, 3]" ["1.0: " ++ normal, middle, last]))]
+      (some "index 0 out of range: empty list") none]
 
 def fixtures : List Fixture :=
   casesFor "pipe" "|" .bitOr "set([1.0, -0.0, 7.0, 17, 6.0, 8, 9.0, 10])" "set([1.0, -0.0, 7.0, 17, 8, 9.0])"
@@ -103,8 +101,7 @@ private def correctFault (f : Fixture) (error : Lists.Error) : Bool :=
   match f.label, error with
   | "missing", .missingKey (.scalar (.int 5)) | "invalid", .unhashableKey (.list _)
   | "rhs_failure", .indexRange 0 0 | "active_store", .activeIteration _ => true
-  | "mixed_before_guard", .augmentedType op (.set _) (.list _)
-  | "staged_refused", .augmentedType op (.set _) (.set _) => op == f.op
+  | "mixed_before_guard", .augmentedType op (.set _) (.list _) => op == f.op
   | _, _ => false
 
 private def check (f : Fixture) : Bool := Id.run do

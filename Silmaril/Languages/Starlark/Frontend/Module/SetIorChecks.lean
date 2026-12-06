@@ -138,8 +138,6 @@ def faults : List Fault :=
      .sharedFault "unknown binary op: set | int"⟩,
    ⟨"dict_ior_set", "def f():\n    current = {}\n    current |= note(1, right)\nout = f()", [1], .type .bitOr, initialText,
      .sharedFault "unknown binary op: dict | set"⟩,
-   ⟨"staged_index_not_admitted", "def f():\n    cells = [left]\n    cells[0] |= set([v for v in note(1, right)])\n    return repr((cells, left))\nout = f()", [1], .type .bitOr, initialText,
-     .widerSuccess "([set([1.0, -0.0, None, True, 7.0, False, 9.0, 8])], set([1.0, -0.0, None, True, 7.0]))"⟩,
    ⟨"final_cap_after_effect", "def f():\n    x = interval(0, 600)\n    x |= note(1, interval(600, 1025) if left.pop() == 1 else right)\n    return repr(len(x))\nout = f()",
      [1], .capacity, trimmed, .widerSuccess "1025"⟩]
 

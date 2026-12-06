@@ -21,6 +21,17 @@ theorem finishesIndexAugment_iff (target index : Lists.Value) (op : AugmentedOp)
     FinishesIndexAugment target index op previous rhs out ↔ finishIndexAugment target index op previous rhs = out :=
   Proofs.Languages.Starlark.Functions.finishesIndexAugment_iff target index op previous rhs out
 
+/-- After reading the saved values, the new staged instruction uses the
+same independent continuation and does not read the destination slot. -/
+theorem finishSavedIndex_agrees (program : Program) (available : List DeclarationId) (state : State)
+    (op : AugmentedOp) (receiver subscript previous rhs : Binding)
+    (target index old value : Lists.Value) (out : Outcome Flow)
+    (saved : savedIndexOperands state receiver subscript previous rhs = .ok (target, index, old, value)) :
+    Exec program available state (.augmentSavedIndex op receiver subscript previous rhs) out ↔
+      FinishesIndexAugment target index op old (.ok value state) out :=
+  Proofs.Languages.Starlark.Functions.finishSavedIndex_agrees program available state op receiver subscript previous rhs
+    target index old value out saved
+
 /-- All selected exact-set operations share these write-back phases. A plan
 refusal allocates nothing; success appends one mutable set before the store. -/
 theorem finishIndexSet_after_plan (receiver : Address) (index previous value : Lists.Value) (op : AugmentedOp)

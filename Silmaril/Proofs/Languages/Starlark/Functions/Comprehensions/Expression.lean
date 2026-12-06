@@ -630,12 +630,44 @@ theorem augment_index_order (program : Program) (available : List DeclarationId)
         (next (receiver.compile stages (argumentSlot 0))
           (next (subscript.compile stages (argumentSlot 1))
             (next readIndexForAugment
-              (next (rhs.compile stages (argumentSlot 3))
-                (next (augmentSaved op (argumentSlot 2) (argumentSlot 3) false) (eval writeSavedIndex))))) state) := by
+              (next (rhs.compile stages (argumentSlot 3)) (eval (finishStagedIndex op))))) state) := by
   dsimp only
   rw [augmentIndexCode, stageIndexAugment, denoteBody]
   change completeCall state none (denoteBody program available (.seq _ _) state) = _
   simp only [sequenceMeaning] <;> rfl
+
+theorem compileCall_keeps_saved (program : Program) (available : List DeclarationId)
+    (dest saved : Binding) (callee : Body) (shape : ArgumentShape) (operands : List (Binding → Body))
+    (state reached : State) (signal : Flow) (other : saved ≠ dest) (unowned : state.slots dest = none)
+    (done : denoteBody program available (compileCall dest callee shape operands) state = .ok signal reached) :
+    reached.slots = state.slots ∧ reached.bindings saved = state.bindings saved := by
+  have frame (out : Outcome Flow) (completed : completeCall state (some dest) out = .ok signal reached) :
+      reached.slots = state.slots ∧ reached.bindings saved = state.bindings saved := by
+    cases out with
+    | error => cases completed
+    | ok flow next =>
+      simp only [completeCall, writeCallResult, Option.elim, restoreCaller, State.write, unowned] at completed
+      cases completed
+      exact ⟨rfl, by simp [other]⟩
+  apply frame
+  simpa only [compileCall, denoteBody, List.foldl_nil] using done
+
+theorem augment_index_rhs_handoff (program : Program) (available : List DeclarationId)
+    (op : AugmentedOp) (receiver subscript rhs : Expression) (stages : ExpressionStages)
+    (state selected indexed loaded : State)
+    (recv : denoteBody program available (receiver.compile stages (argumentSlot 0)) state = .ok .next selected)
+    (key : denoteBody program available (subscript.compile stages (argumentSlot 1)) selected = .ok .next indexed)
+    (old : denoteBody program available readIndexForAugment indexed = .ok .next loaded) :
+    denoteBody program available (augmentIndexCode op receiver subscript rhs stages) state =
+      completeCall state none (Outcome.resume (denoteBody program available (rhs.compile stages (argumentSlot 3)) loaded) fun
+        | .next => finishSavedIndexAugment op (argumentSlot 0) (argumentSlot 1) (argumentSlot 2) (argumentSlot 3)
+        | signal => pure signal) := by
+  rw [augment_index_order]
+  simp only [recv, key, old, Outcome.resume, finishStagedIndex]
+  cases denoteBody program available (rhs.compile stages (argumentSlot 3)) loaded with
+  | error => rfl
+  | ok flow reached =>
+    cases flow <;> first | rfl | simp only [denoteBody]
 
 theorem augment_name_order (program : Program) (available : List DeclarationId)
     (op : AugmentedOp) (target : Binding) (rhs : Expression) (stages : ExpressionStages) (state : State) :

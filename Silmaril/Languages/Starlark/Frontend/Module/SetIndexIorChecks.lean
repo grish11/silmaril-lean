@@ -74,17 +74,13 @@ f()
   ⟨"mixed_before_guard", "def rhs():\n    events.append(3)\n    return []\ndef f():\n    for item in cells:\n        recv()[index(0)] |= rhs()\nf()",
     unchanged "[1, 2, 3]", some "unknown binary op: set | list", none⟩,
   ⟨"rhs_failure", "def rhs():\n    events.append(3)\n    return [][0]\n" ++ direct "0",
-    unchanged "[1, 2, 3]", some "index 0 out of range: empty list", none⟩,
-  ⟨"staged_refused", rhsValue ++ "def f():\n    [x for x in holder][0][index(0)] |= rhs()\nf()",
-    unchanged "[2, 3]", none,
-      some ["[2, 3]", "[set([1.0, -0.0, 7, 8]), set([22])]", "[[set([1.0, -0.0, 7, 8]), set([22])]]", oldText, rightText]⟩]
+    unchanged "[1, 2, 3]", some "index 0 out of range: empty list", none⟩]
 
 private def correctFault (label : String) (error : Lists.Error) : Bool :=
   match label, error with
   | "initial_index", .indexRange 2 2 | "shortened_index", .indexRange (-2) 1
   | "rhs_failure", .indexRange 0 0 | "active_store", .activeIteration _
-  | "mixed_before_guard", .augmentedType .bitOr (.set _) (.list _)
-  | "staged_refused", .augmentedType .bitOr (.set _) (.set _) => true
+  | "mixed_before_guard", .augmentedType .bitOr (.set _) (.list _) => true
   | _, _ => false
 
 private def check (f : Fixture) : Bool := Id.run do

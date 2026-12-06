@@ -790,8 +790,7 @@ lake env lean -DautoImplicit=false -DwarningAsError=true --run \
 Compare unchanged `name |= right` sources for load/RHS/store order, binding
 replacement versus mutation, original aliases, self-union, frozen and
 active operands, mixed-type faults, and unchanged integer and dictionary
-branches. Comprehension-staged indexed set `|=` and uncapped Go results
-are labeled wider controls. Checked-only cases exercise malformed
+branches. Uncapped Go results are labeled wider controls. Checked-only cases exercise malformed
 cells, independent input and final caps, and a lexical owned-slot write.
 
 ```bash
@@ -812,8 +811,7 @@ Run the same sources through checked Lean and pinned Go. The fixtures cover
 one receiver/index evaluation, capture before RHS replacement, reached set
 mutations, negative index renormalization after growth, invalid index after
 shrinkage, active-list store failure, mixed and RHS faults, and self-union.
-Wider controls are comprehension-staged `|=`, dictionary slots containing
-sets, and Go's uncapped inputs/final size. The host controls distinguish Go's
+Wider controls cover Go's uncapped inputs/final size. The host controls distinguish Go's
 observable effects and error priority from checked-only exact heap retention
 on failure after allocation, malformed states, and capacity refusals.
 
@@ -834,8 +832,7 @@ lake env lean -DautoImplicit=false -DwarningAsError=true --run \
 Compare unchanged `name -= right` sources for load/RHS/store order,
 fresh rebinding, ordered left survivors, aliases/self, frozen and active
 inputs, mixed-type faults, and the four numeric operand combinations.
-Comprehension-staged indexed set `-=` and uncapped Go snapshot sizes are
-wider controls. Lean host checks exercise malformed state, both
+Uncapped Go snapshot sizes are wider controls. Lean host checks exercise malformed state, both
 input caps, exact survivor words, and owned lexical-slot writeback.
 
 ```bash
@@ -855,8 +852,7 @@ lake env lean -DautoImplicit=false -DwarningAsError=true --run \
 Compare unchanged `name &= right` sources for load/RHS/store priority,
 fresh rebinding, right-hand order and stored values, aliases/self,
 frozen and active inputs, mixed-type faults, and unchanged integer AND.
-Comprehension-staged indexed set `&=` and uncapped Go snapshot sizes are
-wider controls. Lean host checks cover malformed cells, both
+Uncapped Go snapshot sizes are wider controls. Lean host checks cover malformed cells, both
 input caps even with no hits, exact float words, and lexical slot writeback.
 
 ```bash
@@ -876,8 +872,7 @@ lake env lean -DautoImplicit=false -DwarningAsError=true --run \
 Compare unchanged `name ^= right` sources for load/RHS/store priority,
 fresh rebinding, cancellation of equal keys, ordered survivors, old aliases
 and self-XOR, frozen and active inputs, mixed-type faults, and unchanged
-integer XOR. Comprehension-staged indexed set `^=` and uncapped Go snapshots
-or final results are wider controls. Checked-only cases cover malformed
+integer XOR. Uncapped Go snapshots or final results are wider controls. Checked-only cases cover malformed
 cells, separate input and final caps, survivor words, lexical slot writeback,
 and refusal after RHS effects. A shared case reaches a transient Go clone
 size of 1,025 but finishes at 1,024.
@@ -900,8 +895,8 @@ Each operator is compared on unchanged sources covering receiver/index/RHS
 effect order, replacement after capture, reached operand mutations, negative
 index write-back after growth, read and store failure, aliases, and integer
 controls. Host cases compare exact surviving float words and frozen/active
-behavior. Separate wider controls are staged targets, uncapped Go
-snapshots, and the uncapped XOR result. Lean-only heap cases distinguish
+behavior. Separate wider controls cover uncapped Go snapshots and the
+uncapped XOR result. Lean-only heap cases distinguish
 plan refusal without allocation from retaining a fresh append on failed store.
 
 ```bash
@@ -922,7 +917,7 @@ For each of `|=`, `-=`, `&=`, and `^=`, compare captured dictionary/key/old
 value, replacement and removal on the RHS, original numeric key objects
 and row order, signed-zero reinsertion, tuple aliases, self and integer
 cases, and initial-key/RHS/store fault priority. Separate wider cases
-cover comprehension-staged targets and uncapped Go operands or results.
+cover uncapped Go operands or results.
 Host checks compare exact set representative words and frozen or active
 behavior. Checked-only controls cover exact retained allocation on store
 failure, guard/key priority at the continuation, malformed operands,
@@ -937,6 +932,29 @@ lake env lean -DautoImplicit=false -DwarningAsError=true --run \
 (
   cd "$starlark_unicode_check/oracle"
   GOTOOLCHAIN=local go run "$starlark_repo/scripts/starlark/unicode/set-dict-index-oracle.go" "$set_dict_index_dir"
+)
+```
+
+### Comprehension-staged indexed set augmentation
+
+Compare all four operations after an effectful RHS comprehension, including
+saved list/index/old value, restoration of a shadowed local, growth and
+shrinkage, saved dictionary key with row removal, and faults before,
+inside, or after the RHS. Integer and mixed-type controls exercise the
+ordinary fallback. The same wider source reaches the last yield in both
+runtimes; Go stores the result while the checked constructor cap refuses.
+Checked-only state comparisons isolate retained allocation on a failed
+store from a genuine partial-RHS error, which skips the continuation.
+
+```bash
+lake build --wfail +Silmaril.Languages.Starlark.Frontend.Module.SetStagedIndexChecks \
+  +Silmaril.Languages.Starlark.Functions.Comprehensions.Expression.Thms
+set_staged_index_dir="$starlark_unicode_check/set-staged-index"
+lake env lean -DautoImplicit=false -DwarningAsError=true --run \
+  scripts/starlark/unicode/SetStagedIndexFixtures.lean "$set_staged_index_dir"
+(
+  cd "$starlark_unicode_check/oracle"
+  GOTOOLCHAIN=local go run "$starlark_repo/scripts/starlark/unicode/set-staged-index-oracle.go" "$set_staged_index_dir"
 )
 ```
 
