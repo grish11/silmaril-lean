@@ -25,6 +25,9 @@ request `s`, input `a`.
 - **`top_opaque_iff`**: a test of `g(a)` before the request against the
   **opaque** leaf making the same request behind a pure alias, by `ktree_iff`
   (its readback splits on `g(a)` and exposes the opaque leaf's request head).
+- `exitT_label_not` / `exitT_exitS_not`: packed two-exit encodings (both exits
+  of type `()`): the reverse of a strict label in the live exit, and a swap of
+  the two exits, are not refinements (test-model runs).
 -/
 
 public section
@@ -56,5 +59,14 @@ theorem one_iff (l l' m m' : Lv) : Ref (tOne l m).term (tOne l' m').term N ↔ l
 theorem top_opaque_iff (l l' m m' : Lv) :
     Ref (tTop l m).term (leafQ l' m').term N ↔ l ≤ l' ∧ m ≤ m' :=
   top_opaque_iff_proof l l' m m'
+
+/-! ## Two exits of the same payload type, packed -/
+
+/-- **A strict request label in a live exit** is rejected in the reverse
+direction. -/
+theorem exitT_label_not : ¬ Ref (exitT .hi) (exitT .lo) exitTy := exitT_label_not_proof
+
+/-- **Swapping two exits of the same payload type is rejected**, for any labels. -/
+theorem exitT_exitS_not (l l' : Lv) : ¬ Ref (exitT l) (exitS l') exitTy := exitT_exitS_not_proof l l'
 
 end Silmaril.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreTestKTreeReqExample

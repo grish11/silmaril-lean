@@ -301,4 +301,26 @@ theorem top_opaque_iff_proof (l l' m m' : Lv) :
     rw [KTree.trun_test, trun_leafQ, ite_self]
     exact runs_monoK hl (cont_ref hm) δ _
 
+/-! ## Two exits of the same payload type, packed -/
+
+/-- The live exit's label: at the test answer `inl`, the request `s_hi(a)`'s
+pending tag must occur on the right, whose request is `s_lo(a)`. -/
+theorem exitT_label_not_proof : ¬ Ref (exitT .hi) (exitT .lo) exitTy := fun h => by
+  have hs := trun_le_of_refinement (fun _ => true) (dExitT .hi) (dExitT .lo) h (codeEnv Δa_atomic)
+  simp only [trun, Derivation.denote, testModel_test, pure_bind, ite_true] at hs
+  change Tagged.outcomes (Isotope.Semantics.InstructionModel.eval OM (TSig.eprim false Lv.hi : Sig)
+      ((codeEnv Δa_atomic) 0) >>= fun a => pure (Sum.inl a)) ⊆
+    Tagged.outcomes (Isotope.Semantics.InstructionModel.eval OM (TSig.eprim false Lv.lo : Sig)
+      ((codeEnv Δa_atomic) 0) >>= fun a => pure (Sum.inl a)) at hs
+  have hle : Lv.hi ≤ Lv.lo := tag_le (k := false) (hs (own_tag (k := false) Lv.hi _ _))
+  exact Bool.false_ne_true hle
+
+/-- Swapped exits: at the test answer `inr`, the left returns `a` at exit `1`
+and the right at exit `0`. -/
+theorem exitT_exitS_not_proof (l l' : Lv) : ¬ Ref (exitT l) (exitS l') exitTy := fun h => by
+  have hs := trun_le_of_refinement (fun _ => false) (dExitT l) (dExitS l') h (codeEnv Δa_atomic)
+  simp only [trun, Derivation.denote, testModel_test, pure_bind, Bool.false_eq_true, ite_false] at hs
+  have hm := hs rfl
+  cases hm
+
 end Silmaril.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreTestKTreeReqExample
