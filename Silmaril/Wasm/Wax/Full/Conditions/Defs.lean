@@ -1317,7 +1317,8 @@ def exAttrModule : Module Loc :=
    ⟨.global ⟨"g", ⟨93, 94⟩⟩ false none (.mk (.int "1") ⟨97, 98⟩ {})
       [attr (lit "g" ⟨70, 73⟩) (.not (.var ⟨"b", ⟨83, 84⟩⟩)) ⟨75, 86⟩ ⟨59, 87⟩],
     ⟨59, 99⟩⟩]
-/-- Example data for `seedKey`: the four region combinations of `exVars`. -/
+/-- Example data for `seedKey`: the four region combinations of `exVars`, listed by hand
+(not necessarily in `decode`'s enumeration order). -/
 def exConfigs : List Config :=
   [[("a", .bool true), ("b", .bool true)], [("a", .bool true), ("b", .bool false)],
    [("a", .bool false), ("b", .bool true)], [("a", .bool false), ("b", .bool false)]]
@@ -1328,5 +1329,8 @@ def exSeed₂ : Literals := [(.not (.not (.var ⟨"a", ⟨8, 9⟩⟩)), true)]
 
 /-- A suffix that cuts the configurations a seed holds: `b`. -/
 def exSuffix : Literals := [(.var ⟨"b", ⟨12, 13⟩⟩, true)]
+
+/-- A suffix under which both example seeds are unsatisfiable: `not(a)`. -/
+def exSuffixFalse : Literals := [(.var ⟨"a", ⟨16, 17⟩⟩, false)]
 
 end Silmaril.Wasm.Wax.Full.Conditions

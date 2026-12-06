@@ -491,12 +491,13 @@ theorem exAttrModule_compose :
 
 `plan` (Phase A) skips a queued seed when an earlier run's seed had the same key
 (`seedKey`: which retained configurations satisfy every literal of the seed; `plan`'s
-local `key` is `seedKey vs configs`). Seeds with equal keys stay indistinguishable to the
-plan's own satisfiability test after any literals are appended, since `satisfiable` of
-`s ++ l` reads `s` only through its key entries: a seed skipped this way leads to no
-different satisfiability decision. This is about the retained configurations (the ones
-`configurations` keeps, which `plan` is given), not about upstream's seed deduplication
-by BDD identity, and not about the plan as a whole. -/
+local `key` is `seedKey vs configs`). If two seeds with equal keys are tested under the
+same appended literals, they yield the same satisfiability result: `satisfiable` of
+`s ++ l` reads `s` only through its key entries. That is a local property of the plan's
+satisfiability test; it does not say what the skipped run would have done otherwise
+(its decisions, owners or queue), nor anything about the plan as a whole. It is about
+the retained configurations (the ones `configurations` keeps, which `plan` is given),
+not about upstream's seed deduplication by BDD identity. -/
 
 /-- **Equal seed keys, equal satisfiability under every suffix.** -/
 theorem satisfiable_append_of_seedKey {vs : Vars} {configs : List Config} {s₁ s₂ : Literals}
@@ -516,10 +517,16 @@ theorem exSeeds_ne : exSeed₁ ≠ exSeed₂ := Proofs.Wasm.Wax.Full.Conditions.
 theorem exSeeds_key : seedKey exVars exConfigs exSeed₁ = seedKey exVars exConfigs exSeed₂ :=
   Proofs.Wasm.Wax.Full.Conditions.PlanKey.exSeeds_key
 
-/-- ...and a suffix, `b`, that cuts the configurations the seed holds from two to one. -/
+/-- ...a suffix, `b`, that cuts the configurations the seed holds from two to one... -/
 theorem exSuffix_cuts :
     seedKey exVars exConfigs exSeed₁ = [true, true, false, false] ∧
       seedKey exVars exConfigs (exSeed₁ ++ exSuffix) = [true, false, false, false] :=
   Proofs.Wasm.Wax.Full.Conditions.PlanKey.exSuffix_cuts
+
+/-- ...and a suffix, `not(a)`, under which both seeds are unsatisfiable. -/
+theorem exSuffix_unsat :
+    satisfiable exVars exConfigs (exSeed₁ ++ exSuffixFalse) = false ∧
+      satisfiable exVars exConfigs (exSeed₂ ++ exSuffixFalse) = false :=
+  Proofs.Wasm.Wax.Full.Conditions.PlanKey.exSuffix_unsat
 
 end Silmaril.Wasm.Wax.Full.Conditions

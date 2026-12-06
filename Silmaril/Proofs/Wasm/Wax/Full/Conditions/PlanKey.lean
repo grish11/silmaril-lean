@@ -8,7 +8,8 @@ public import Silmaril.Wasm.Wax.Full.Conditions.Defs
 
 Proofs of `Conditions.Thms.satisfiable_append_of_seedKey`. `satisfiable` of `s ++ l` is,
 configuration by configuration, `s`'s entry of the key and `l`'s literals; equal keys give
-equal entries on every retained configuration. -/
+equal entries on every retained configuration, so seeds with equal keys tested under the
+same appended literals yield the same result. -/
 
 namespace Silmaril.Proofs.Wasm.Wax.Full.Conditions.PlanKey
 
@@ -47,6 +48,11 @@ theorem exSeeds_key : seedKey exVars exConfigs exSeed₁ = seedKey exVars exConf
 theorem exSuffix_cuts :
     seedKey exVars exConfigs exSeed₁ = [true, true, false, false] ∧
       seedKey exVars exConfigs (exSeed₁ ++ exSuffix) = [true, false, false, false] := by
+  decide
+
+theorem exSuffix_unsat :
+    satisfiable exVars exConfigs (exSeed₁ ++ exSuffixFalse) = false ∧
+      satisfiable exVars exConfigs (exSeed₂ ++ exSuffixFalse) = false := by
   decide
 
 end Silmaril.Proofs.Wasm.Wax.Full.Conditions.PlanKey
