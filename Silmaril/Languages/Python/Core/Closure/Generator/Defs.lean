@@ -29,6 +29,7 @@ inductive Step where
   | append (receiver : Nat) (argument : Read)
   | add (slot : Nat) (rhs : Read)
   | yieldValue (value : Read)
+  | yieldAssign (target : Nat) (value : Read)
   deriving DecidableEq, Repr
 
 inductive Clause where
@@ -56,6 +57,8 @@ structure Frame where
   locals : List (Option Local)
   pending : List Clause
   loop : Option Loop := none
+  /-- The destination of the suspended yield expression, not yet assigned. -/
+  resumeSlot : Option Nat := none
   deriving DecidableEq, Repr
 
 inductive Fault where
@@ -80,10 +83,17 @@ def Frame.write (frame : Frame) (slot : Nat) (value : Local) : Except Fault Fram
   if slot < frame.locals.length then .ok { frame with locals := frame.locals.set slot (some value) }
   else .error .badSlot
 
+/-- The checked `next` protocol supplies `None`. Clear the destination before
+running the retained suffix, so another resume cannot replay the store. -/
+def Frame.resumeNext (frame : Frame) : Except Fault Frame :=
+  match frame.resumeSlot with
+  | none => .ok frame
+  | some slot => ({ frame with resumeSlot := none }).write slot .none
+
 /-- At call time only the supplied positional slots are filled. No body
 request (including an iterator acquisition) runs during binding. -/
 def Definition.bind (definition : Definition) (arguments : List Local) : Except Fault Frame := do
-  let fresh : Frame := ⟨List.replicate definition.localCount none, definition.code, none⟩
+  let fresh : Frame := ⟨List.replicate definition.localCount none, definition.code, none, none⟩
   (definition.positionalSlots.zip arguments).foldlM (fun frame (slot, value) => frame.write slot value) fresh
 
 inductive Request where
@@ -124,6 +134,8 @@ def decideStep (frame continuation : Frame) : Step → Except Fault Decision
     let .int delta ← frame.read rhs | throw .operand
     return .proceed (← continuation.write slot (.int (old + delta)))
   | .yieldValue value => do return .yielded (← frame.read value) continuation
+  | .yieldAssign target value => do
+    return .yielded (← frame.read value) { continuation with resumeSlot := some target }
 
 def decide (frame : Frame) : Except Fault Decision :=
   match frame.loop with
