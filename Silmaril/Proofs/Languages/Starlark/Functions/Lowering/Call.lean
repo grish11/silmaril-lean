@@ -818,7 +818,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
         | stringSplit => exact stringSplitAtAction _ _ (some value) none
         | stringSplitLines => exact actionBind (actionExcept _) actionAllocate
         | stringRender kind =>
-          have rendered (heap : Heap) := actionExcept (Builtins.stringRenderIn heap kind value)
+          have rendered (heap : Heap) := actionExcept (Builtins.stringRenderCallIn heap kind value)
           exact ⟨fun state bindings => (rendered state.heap).1 state bindings, fun state => (rendered state.heap).2 state⟩
         | stringJoin => exact stringJoinAtAction _ _
         | stringStrip => exact actionExcept _

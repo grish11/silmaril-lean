@@ -24,7 +24,7 @@ public import Silmaril.Languages.Starlark.Functions.Builtins.StringFormat.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringJoin.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringPartition.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringRemoveAffix.Defs
-public import Silmaril.Languages.Starlark.Functions.Builtins.StringRender.Aggregate.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.BinaryStr.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringReplace.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringSplit.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringSplitLines.Defs
@@ -275,7 +275,7 @@ def unary : Builtin → Lists.Value → Meaning Lists.Value
   | .hash, value => hashAt value
   | .ord, value => ordAt value
   | .dict, value => constructDict ⟨[value], []⟩
-  | .stringRender kind, value => stringRenderInAt kind value
+  | .stringRender kind, value => stringRenderCallAt kind value
   | .setAdd address, key => GoSet.addAt address key
   | .setDiscard address, key => GoSet.discardAt address key
   | .setRemove address, key => GoSet.removeAt address key
