@@ -3137,12 +3137,13 @@ def runTryCallsAdjacent {scope : Scope} (space : Namespace) (context : CallConte
     | none => runTryCalls space context plan
     | some (item, heap) =>
       let initial : TryReached := ⟨space.moduleGlobals, context.heap, context.escaped, []⟩
-      let step := tryPlanStep space context
+      let live := liveNamePlan plan
+      let step := tryPlanStepIn space context live
       let first := settleTryCall initial space false item heap
       let body := match first.completion with
         | .error _ => first
         | .ok () => ExceptionalTry.runReachedSuite (step true none) first.reached plan.body.tail
-      finishTryPlan space step none body plan
+      finishTryPlan space step none body plan (if live then context.frameBuiltins else none)
 
 def seededTupleForLiveOps (scope : Scope) (context : CallContext) :
     Core.Control.BoundedFor.Operations (TupleFor.Target scope) (TupleFor.Atom scope) (TupleFor.Test scope)
