@@ -201,6 +201,16 @@ def src11 : String := "#[if(a)] { #[if(b)] { fn f() {} } #[else] { fn g() {} } }
 -- An empty `-D`: `specialize []` returns the module as it is.
 #guard okSame (parse src11 >>= specialize []) (parse src11)
 #guard openShapes (parse src11 >>= specialize []) == some ["a", "b"]
+-- With statement guards (`specialize_idem_stmts`): `a := true` decides the field guard,
+-- splicing in a function whose body's `#[if(b)]` stays open; the second pass leaves it.
+def src12 : String :=
+  "#[if(a)] { fn f() { #[if(b)] { nop; } #[else] { unreachable; } } }\n#[else] { fn f() {} }\n" ++
+  "const g: i32 = do { #[if(b)] { nop; } 1; };\n"
+#guard idem src12 [("a", B true)]
+#guard openShapes (parse src12 >>= specialize [("a", B true)]) == some ["b", "b"]
+#guard openShapes (parse src12 >>= specialize [("a", B true)] >>= specialize [("a", B true)]) ==
+  some ["b", "b"]
+#guard idem src7 [("b", B true)]
 -- Outside the premises, observed (not proved): a binding of the wrong kind that a
 -- short-circuit skips, with a residual elsewhere; and a residual that is not well-formed.
 #guard idem "#[if(any(a, t = \"x\"))] { fn f() {} }\n#[if(c)] { fn h() {} }\n" [("a", B true), ("t", B true)]

@@ -351,4 +351,39 @@ theorem evalCond_idem {vs : Vars} {e : List (String × CondValue)} (hk : Compose
   obtain ⟨r, h, hf⟩ := fixed hk c hc
   exact ⟨r, evalCond_of_run h, fun c' hc' => evalCond_of_run (hf c' hc').1⟩
 
+
+/-! ## Statement-level guards, through the shared traversal -/
+
+section
+variable {vs : Vars} {e : List (String × CondValue)} (hk : Compose.Kinded vs e)
+include hk
+
+/-- The fixed point as an instance of the traversal's guard hypothesis. -/
+theorem qgen_idem : ∀ c, WellFormed vs c → ComposeStmts.QGen e e e c := by
+  intro c hc
+  obtain ⟨r, h, hf⟩ := fixed hk c hc
+  refine ⟨r, r, h, h, ?_, fun c' hc' => (hf c' hc').2⟩
+  cases r with
+  | true_ => rfl
+  | false_ => rfl
+  | residual c' => exact (hf c' rfl).1
+
+theorem fields_idem_stmt {fs : List (Located (ModuleField Loc))} (h : StmtGuards vs fs) :
+    ∃ fs₁, specFields e fs = pure fs₁ ∧ specFields e fs₁ = pure fs₁ := by
+  obtain ⟨fs₁, fs', h1, h2, h3⟩ := ComposeStmts.fields_compose_stmt_gen (qgen_idem hk) h
+  have : fs₁ = fs' := ComposeStmts.spec_pure_inj (h1.symm.trans h3)
+  subst this
+  exact ⟨fs₁, h1, h2⟩
+
+/-- **Idempotence** of `specialize e` with statement-level guards: it succeeds, and
+specializing its result again under the same `e` gives it back. -/
+theorem specialize_idem_stmts {m : Module Loc} (h : StmtGuards vs m) :
+    ∃ m₁, specialize e m = .ok m₁ ∧ specialize e m₁ = .ok m₁ := by
+  by_cases he : e = []
+  · subst he; exact ⟨m, rfl, rfl⟩
+  obtain ⟨fs₁, h1, h2⟩ := fields_idem_stmt hk h
+  exact ⟨fs₁, ComposeFields.specialize_of_pure he h1, ComposeFields.specialize_of_pure he h2⟩
+
+end
+
 end Silmaril.Proofs.Wasm.Wax.Full.Conditions.Idem

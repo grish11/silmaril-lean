@@ -1524,8 +1524,9 @@ element segments, memory data, table initializers and attribute values are outsi
 walk and returned as they are by both passes). The profiles nest, `FieldGuards ⊆ StmtGuards ⊆ AttrGuards`, strictly at the last step
 (`stmtGuards_attrGuards`, `exAttrModule_not_stmtGuards`). Idempotence of `specialize e` under the same
 well-kinded bindings is proved on `FieldGuards` (`specialize_idem_fields`, from the
-residual fixed point `evalCond_idem`); with statement or attribute guards it is checked on
-fixtures only (`Conditions.Defines.Tests`). Guards on a module annotation's attributes are not visited, so
+residual fixed point `evalCond_idem`) and on `StmtGuards` (`specialize_idem_stmts`, the
+same traversal as composition instantiated with one binding list); with attribute guards it
+is checked on fixtures only (`Conditions.Defines.Tests`). Guards on a module annotation's attributes are not visited, so
 `apply` leaves them unchanged. No source can write one: upstream's inner-attribute
 grammar (`parser.mly` 877–883) has no guard, `Parse` matches it, and both reject
 `#![module = "m", if(a)]` (`Conditions.Traversal.Tests`). Instruction-hint guards are
