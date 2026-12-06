@@ -363,6 +363,27 @@ protected assertions, or arguments on any of the calls.
 Check the exact cutoffs and failure controls with
 `python3.13 -IB scripts/check-python-lazy-chain-message.py --corpus <program-root> --output <json>`.
 
+### Integer assertion messages in linked function bodies
+
+A standalone body assertion with a literal, name, or checked addition as
+its message can use a single checked test or a flat conjunction of two
+or three checked tests. These lower to an assertion action with no local
+handlers. Tests execute left to right in the reached frame. The first
+false test skips the remaining tests and evaluates the message exactly
+once. Only an exact integer result produces `AssertionError` with that
+one argument. A reached operand error passes through; an evaluated
+out-of-profile message remains a fault. Existing protected text-message
+assertions are unchanged.
+
+Ordinary and Finite share the reached-state suite projection. Seeded
+calls that already enter through the checked Ordinary direct-call route
+retain the exact error and reached heap; this rule adds no call entry
+permission or extra receipt. The unchanged `testfunctions2.py` now
+reaches the body expression check, but still refuses its tuple subscript.
+Live `len` dispatch and the outer call-result identity test are separate
+boundaries. See `scripts/check-python-body-integer-message.py` for CPython
+3.13.5 differential, priority and refusal controls.
+
 ### Flat tuple module values
 
 The function-aware module plan can bind a flat tuple assembled from

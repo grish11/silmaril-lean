@@ -11,6 +11,8 @@ inductive Action (layout : Layout) (operand : Type) where
   | store (destination : Slot layout) (value : operand)
   | storeAttribute (receiver : operand) (name : String) (value : operand)
   | assert (test : operand) (message : Option operand := none)
+  /-- Separate from the older text-message profile. -/
+  | assertIntegerMessage (tests : List operand) (message : operand)
   | reraise
 
 inductive Filter (read : Type) where
@@ -57,6 +59,23 @@ def assertionFailure (eval : environment → operand → EStateM.Result Failure 
     | .ok _ reached => .error .unsupportedAssertionMessage reached
     | .error failure reached => .error failure reached
 
+/-- The first false test reads the message in the state reached by that test,
+without reading any remaining tests. Errors never read the message. -/
+def integerMessageStep (eval : environment → operand → EStateM.Result Failure environment Value)
+    (heap : environment → Heap) (message : operand) : environment → List operand →
+    EStateM.Result Failure environment Unit
+  | before, [] => .ok () before
+  | before, test :: rest =>
+    match eval before test with
+    | .ok value reached =>
+      if value.truth (heap reached) then integerMessageStep eval heap message reached rest
+      else
+        match eval reached message with
+        | .ok (.int argument) after => .error (.defined (.raisedInstance (.assertionScalar (.int argument)))) after
+        | .ok _ after => .error .unsupportedAssertionMessage after
+        | .error failure after => .error failure after
+    | .error failure reached => .error failure reached
+
 def step (ops : Operations layout environment operand read) (active : Option RuntimeError)
     (before : environment) : Action layout operand → EStateM.Result Failure environment Unit
   | .store destination source =>
@@ -79,6 +98,7 @@ def step (ops : Operations layout environment operand read) (active : Option Run
       if value.truth (ops.heap reached) then .ok () reached
       else assertionFailure ops.eval reached message
     | .error failure reached => .error failure reached
+  | .assertIntegerMessage tests message => integerMessageStep ops.eval ops.heap message before tests
   | .reraise => .error (.defined (active.getD .noActiveException)) before
 
 /-- Successful writes settle before the next action. The failed action's

@@ -230,6 +230,9 @@ inductive TryActionTranslation {layout : Layout} :
   | assertMessage {source operand message payload} (test : OperandTranslation source operand)
       (text : ArgumentTranslation message payload) :
       TryActionTranslation (.assert source (some message)) (.assert operand (some payload))
+  | assertIntegerMessage {source tests message payload}
+      (checked : ListTranslation OperandTranslation source tests) (read : OperandTranslation message payload) :
+      TryActionTranslation (.assertIntegerMessage source message) (.assertIntegerMessage tests payload)
   | reraise : TryActionTranslation .reraise .reraise
 
 def tryAction? {layout : Layout} : (source : Body.TryAction layout) →
@@ -244,6 +247,10 @@ def tryAction? {layout : Layout} : (source : Body.TryAction layout) →
     let test ← operand? source
     let payload ← argument? message
     return ⟨.assert test.val (some payload.val), .assertMessage test.property payload.property⟩
+  | .assertIntegerMessage source message => do
+    let tests ← translateList? operand? source
+    let payload ← operand? message
+    return ⟨.assertIntegerMessage tests.val payload.val, .assertIntegerMessage tests.property payload.property⟩
   | .reraise => some ⟨.reraise, .reraise⟩
 
 inductive TryFilterTranslation {layout : Layout} :
