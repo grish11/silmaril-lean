@@ -55,7 +55,8 @@ def boundModuleAst (t : Silmaril.Wasm.IntType) (ws : List (Instr Loc)) : Module 
       Convert.L (some (Convert.ident (Convert.localName 1)), vt)], [vt]⟩)
     (none, ws) [Convert.stringAttr "export" "run"])]
 
-/-- A body parser hypothesis from a minimum fuel: at every fuel `n ≥ d`, the body window from
+/-- A body parser hypothesis from a minimum statement fuel: at every statement fuel `n ≥ d` (the
+fuel `StmtSeq` passes to `statement`), the body window from
 cursor `34` is a `StmtSeq` whose statements relocate to `ws`. -/
 def BoundStmtsFrom (ts : Array LToken) (body : List Token) (ws : List (Instr Loc)) (d : Nat) :
     Prop :=
@@ -63,5 +64,16 @@ def BoundStmtsFrom (ts : Array LToken) (body : List Token) (ws : List (Instr Loc
 
 /-- The recursive call `f_0(x_0, x_1)` over the bound parameters. -/
 def recCall : CallSpec := (Convert.funcName 0, Convert.localName 0, [Convert.localName 1])
+
+/-- The body `let x_2: T = e; return x_2;` for an operator tree `e` over the parameters. -/
+def letRetKinds (t : Silmaril.Wasm.IntType) (e : OpTree) : List Token :=
+  [.let_, .ident (Convert.localName 2), .colon, .ident (tyName t), .equal] ++ e.kinds 0 ++
+    [.semi, .return_, .ident (Convert.localName 2), .semi]
+
+/-- The expected statements of `letRetKinds t e`. -/
+def letRetWax (t : Silmaril.Wasm.IntType) (e : OpTree) : List (Instr Loc) :=
+  [Convert.mk (.let_ [(some (Convert.ident (Convert.localName 2)), some (Convert.numType (.int t)))]
+      (some e.wax)),
+   Convert.mk (.return_ (some (Convert.mk (.get (Convert.ident (Convert.localName 2))))))]
 
 end Silmaril.Wasm.Wax.Full.Decompile.Param

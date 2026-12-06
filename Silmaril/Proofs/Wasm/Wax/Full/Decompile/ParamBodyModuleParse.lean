@@ -177,7 +177,7 @@ theorem reloc_body {st : SType} {es : List (Instr Loc)} {tf lf : Located (Module
 
 /-- **The `run` module with a statement body parses back, up to locations.** -/
 theorem parseTokens_stmtBody {ts : Array LToken} {st : SType} {body : List Token}
-    {ws : List (Instr Loc)} {d : Nat} (hs : BodyStmtsFrom ts body ws d) (hd60 : d ≤ 60)
+    {ws : List (Instr Loc)} {d : Nat} (hs : BodyStmtsFrom ts body ws d) (hd : d ≤ 64 * ts.size + 60)
     (h : ts.toList.map (·.tok) = stmtModKinds st.name body) :
     ∃ p, parseTokens ts = .ok p ∧ relocModule Loc.dummy p = bodyModuleAst st.full ws := by
   have hsz : 2 ≤ ts.size := by
@@ -189,7 +189,7 @@ theorem parseTokens_stmtBody {ts : Array LToken} {st : SType} {body : List Token
   obtain ⟨tf, lf, hp, ht, hf⟩ := parseTokens_body hes h
   exact ⟨_, hp, by rw [reloc_body ht hf, hw]⟩
 
-/-- Call statements before `}` form a `StmtSeq` at every fuel `m + 7`. -/
+/-- Call statements before `}` form a `StmtSeq` at every statement fuel `m + 7`. -/
 theorem stmtSeq_calls {ts : Array LToken} {m : Nat} :
     ∀ (cs : List CallSpec) (i : Nat) (r : List Token),
       (KL ts).drop i = callStmtKinds cs ++ .rbrace :: r →
