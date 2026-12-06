@@ -28,7 +28,14 @@ public section
 namespace Silmaril.Languages.Starlark.Functions.Builtins
 
 open Lists
-open Lists.Iteration (Cursor finishState)
+open Lists.Iteration (Cursor BytesTruth finishState)
+
+/-- The one-positional-argument `bool` call lifts binary truth without changing
+its reached state. Keyword and arity rejection stay in the ordinary intake. -/
+theorem invokesBoolBytes_iff (state : State) (payload : Array UInt8) (out : Outcome Lists.Value) :
+    Invokes state .bool ⟨[.bytes payload], []⟩ out ↔
+      ∃ flag, BytesTruth state payload (.ok flag state) ∧ out = .ok (boolValue flag) state :=
+  Proofs.Languages.Starlark.Functions.Builtins.invokesBoolBytes_iff state payload out
 
 /-- Dispatch the saved byte view after all operands have been evaluated and expanded. -/
 theorem invokeElemOrds_exact (bytes : Array UInt8) (actual : Actual) (state : State) :

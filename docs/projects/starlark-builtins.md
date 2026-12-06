@@ -2487,9 +2487,35 @@ delivery, then leave the reached state unchanged.
 
 [`BinaryEquals`](../../Silmaril/Languages/Starlark/Lists/Comparison/Thms.lean)
 and [`bytesObservations_exact`, `bytesComparison_exact`](../../Silmaril/Languages/Starlark/Frontend/Module/Bytes/Thms.lean)
-state the direct observations. Truth, rendering, hashing (including dictionary
-keys), arithmetic, ordering, and iteration over binary carriers
-remain outside this profile.
+state the direct observations. Rendering, hashing (including dictionary
+keys), arithmetic, ordering, and iteration over binary carriers remain
+outside this profile.
+
+### Binary truth
+
+A binary payload is false exactly when it has zero bytes. Truth tests do not
+decode the payload: a single NUL or malformed UTF-8 byte is true. The shared
+[`BytesTruth` judgment and `bytesTruth_iff`](../../Silmaril/Languages/Starlark/Lists/Iteration/Thms.lean)
+state the exact result and preservation of the entire reached state.
+`bool` uses this same test after ordinary argument delivery and validation;
+[`invokesBoolBytes_iff`](../../Silmaril/Languages/Starlark/Functions/Builtins/Thms.lean)
+relates a one-positional-argument call to the judgment. Tests in branches,
+conditional expressions, and comprehension filters use the same rule. `not`
+negates the test; `and` and `or` still return the selected operand, not a
+converted Boolean. `all` and `any` can test binary elements of admitted
+containers but cannot iterate a binary payload directly.
+
+At go.starlark.net revision `4f4267fb140d1e8b91c9bce55cee2f809e8840dd`,
+`starlark/testdata/bytes.star:44–46` tests truth after constructing the
+binary values. It is not a standalone default-host module: its line 3
+loads the upstream test-only `assert.star`. Go without a loader stops on
+that `load`. Lean reports reserved `assert` at `10:1` on the full file;
+its unchanged prefix through line 9 instead rejects the imported name
+at `3:21`. The four assignments on lines 6–9 pass independently. Operand
+probes use `bool(hello)`, `bool(goodbye)`, and the unchanged `not empty`
+expression outside the assertion harness. These probes do not establish
+whole-file support. The succeeding `str`, `repr`, ordering, dictionary key,
+and public hash sections are separate contracts.
 
 ## Bytes construction
 

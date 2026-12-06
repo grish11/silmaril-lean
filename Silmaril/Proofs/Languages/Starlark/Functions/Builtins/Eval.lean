@@ -58,7 +58,7 @@ public section
 namespace Silmaril.Proofs.Languages.Starlark.Functions.Builtins
 
 open Silmaril.Languages.Starlark.Binary64 (absolute_iff_abs)
-open Silmaril.Languages.Starlark.Lists.Iteration (runeCollects_iff runeTests_iff)
+open Silmaril.Languages.Starlark.Lists.Iteration (BytesTruth bytesTruth_iff runeCollects_iff runeTests_iff)
 open Silmaril.Languages.Starlark.Functions
 open Silmaril.Languages.Starlark.Functions.Builtins
 open Silmaril.Languages.Starlark.Lists
@@ -645,5 +645,18 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
               (by intro _ equality; cases equality) (by intro _ equality; cases equality)
               (by intro _ equality; cases equality) (by intro _ equality; cases equality)
               (by intro _ equality; cases equality) (reads_items .len state _)
+
+theorem invokesBoolBytes_iff (state : State) (payload : Array UInt8) (out : Outcome Value) :
+    Invokes state .bool ⟨[.bytes payload], []⟩ out ↔
+      ∃ flag, BytesTruth state payload (.ok flag state) ∧ out = .ok (boolValue flag) state := by
+  have run : invoke .bool ⟨[.bytes payload], []⟩ state = .ok (boolValue (!payload.isEmpty)) state := rfl
+  constructor
+  · intro h
+    exact ⟨_, (bytesTruth_iff ..).mpr rfl, (invoke_eq_of_invokes h).symm.trans run⟩
+  · rintro ⟨flag, h, rfl⟩
+    have eqFlag : (!payload.isEmpty) = flag := by
+      injection (bytesTruth_iff ..).mp h
+    rw [← eqFlag, ← run]
+    exact invokes_invoke ..
 
 end Silmaril.Proofs.Languages.Starlark.Functions.Builtins

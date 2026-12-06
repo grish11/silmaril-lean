@@ -8,6 +8,12 @@ public section
 
 namespace Silmaril.Languages.Starlark.Lists.Iteration
 
+/-- A binary payload tests false exactly when it is empty. The first byte
+need not be a valid UTF-8 prefix or a nonzero ordinal. -/
+inductive BytesTruth (state : State) (payload : Array UInt8) : Outcome Bool → Prop where
+  | empty : payload.toList = [] → BytesTruth state payload (.ok false state)
+  | nonempty {byte tail} : payload.toList = byte :: tail → BytesTruth state payload (.ok true state)
+
 /-- Materialization follows the order in which the cursor yields elements. -/
 inductive CursorCollects : Cursor → List Value → Prop where
   | done {cursor : Cursor} : cursor.advance = none → CursorCollects cursor []
