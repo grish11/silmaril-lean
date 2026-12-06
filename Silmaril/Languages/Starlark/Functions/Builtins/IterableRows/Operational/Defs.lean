@@ -8,7 +8,7 @@ public section
 namespace Silmaril.Languages.Starlark.Functions.Builtins
 
 open Lists
-open Lists.Iteration (Cursor CursorCollects acquireIterator enterIterator isIterable restoreIterators)
+open Lists.Iteration (Cursor CursorCollects RuneCursor SequentialCursor SequentialSteps BoundedPrefix enterIterator restoreIterators)
 
 /-- Allocate each row at the next address before continuing. -/
 inductive AllocatesTupleRows : State → List (List Lists.Value) → List Lists.Value → State → Prop where
@@ -29,18 +29,31 @@ inductive EnumeratesCursor (index : Int64) (cursor : Cursor) (state : State) : O
       AllocatesTupleRows state (indexedRows index values) refs next →
       EnumeratesCursor index cursor state (allocate refs next)
 
+/-- The unknown-length branch visits a bounded prefix. A live frontier
+is a cutoff without allocating public rows or advancing that frontier. -/
+inductive EnumeratesSequential (index : Int64) : SequentialCursor → State → Outcome Lists.Value → Prop where
+  | counted {cursor : Cursor} {state : State} {out : Outcome Lists.Value} :
+      EnumeratesCursor index cursor state out → EnumeratesSequential index (.counted cursor) state out
+  | cutoff {cursor : RuneCursor} {ordinal : Bool} {state : State} {values : List Lists.Value} {tail : SequentialCursor} :
+      BoundedPrefix enumerateLimit (.runes ordinal cursor) values tail → ¬ SequentialSteps tail none →
+      EnumeratesSequential index (.runes ordinal cursor) state (.error (.enumerateSequentialLimit enumerateLimit) state)
+  | rows {cursor : RuneCursor} {ordinal : Bool} {state next : State} {values refs : List Lists.Value} {tail : SequentialCursor} :
+      BoundedPrefix enumerateLimit (.runes ordinal cursor) values tail → SequentialSteps tail none →
+      AllocatesTupleRows state (indexedRows index values) refs next →
+      EnumeratesSequential index (.runes ordinal cursor) state (allocate refs next)
+
 /-- The start is examined only for an admitted iterable carrier. Acquisition
 follows validation and the cursor always returns to the same iterator stack. -/
 inductive Enumerates (state : State) (source : Lists.Value) (start : Option Lists.Value) : Outcome Lists.Value → Prop where
-  | carrier : isIterable source = false → Enumerates state source start (.error (.builtinType .enumerate source) state)
-  | startError {error : Error} : isIterable source = true → enumerateStart start = .error error →
+  | carrier : enumerateIterable source = false → Enumerates state source start (.error (.builtinType .enumerate source) state)
+  | startError {error : Error} : enumerateIterable source = true → enumerateStart start = .error error →
       Enumerates state source start (.error error state)
   | acquireError {index : Int64} {error : Error} {next : State} :
-      isIterable source = true → enumerateStart start = .ok index → acquireIterator source state = .error error next →
+      enumerateIterable source = true → enumerateStart start = .ok index → acquireEnumerate source state = .error error next →
       Enumerates state source start (.error error next)
-  | run {index : Int64} {guard : Option Address} {cursor : Cursor} {next : State} {out : Outcome Lists.Value} :
-      isIterable source = true → enumerateStart start = .ok index → acquireIterator source state = .ok (guard, cursor) next →
-      EnumeratesCursor index cursor (enterIterator next guard) out →
+  | run {index : Int64} {guard : Option Address} {cursor : SequentialCursor} {next : State} {out : Outcome Lists.Value} :
+      enumerateIterable source = true → enumerateStart start = .ok index → acquireEnumerate source state = .ok (guard, cursor) next →
+      EnumeratesSequential index cursor (enterIterator next guard) out →
       Enumerates state source start (restoreIterators next.iterators out)
 
 end Silmaril.Languages.Starlark.Functions.Builtins

@@ -30,7 +30,7 @@ out = max(("a" + "😿"[:1] + "z").codepoints(), key=key)
   ⟨⟨"empty_text", "out = min(\"\".codepoints())\n",
     "shared", none, none, "min: argument is an empty sequence", none⟩, some (.extremumEmpty .minimum)⟩,
   ⟨⟨"enumerate_candidate", "out = enumerate((\"é\"[:1] + \"a\").codepoint_ords(), 3)\n",
-    "wider", some "[(3, 65533), (4, 97)]", none, "", none⟩, some (.builtinType .enumerate (.stringCodepoints true #[195,97]))⟩,
+    "shared", some "[(3, 65533), (4, 97)]", none, "", none⟩, none⟩,
   ⟨⟨"exact_cap", "out = (max((\"😿\" * 1024).codepoint_ords()), min((\"é\" * 1024).codepoints()))\n",
     "shared", some "(128575, \"é\")", none, "", none⟩, none⟩,
   ⟨⟨"first_tie", r#"events = []

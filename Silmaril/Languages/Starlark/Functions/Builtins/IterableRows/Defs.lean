@@ -1,13 +1,14 @@
 module
 
 public import Silmaril.Languages.Starlark.Lists.Iteration.Defs
+public import Silmaril.Languages.Starlark.Lists.Iteration.Sequential.Bounded.Defs
 
 @[expose] public section
 
 namespace Silmaril.Languages.Starlark.Functions.Builtins
 
 open Lists
-open Lists.Iteration (Cursor acquireIterator enterIterator isIterable restoreIterators)
+open Lists.Iteration (Cursor SequentialCursor acquireIterator enterIterator isIterable liftCounted restoreIterators)
 
 /-- Allocate tuple rows in order using the ordinary tuple allocator. This
 copies field references, not the objects they designate. -/
@@ -50,16 +51,34 @@ def enumerateCursor (index : Int64) (cursor : Cursor) : Meaning Lists.Value :=
     allocateTupleRows (indexedRows index cursor.collect) >>= allocate
   else throw (.enumerateWorkLimit cursor.remaining)
 
+def enumerateIterable : Lists.Value → Bool
+  | .stringCodepoints _ _ => true
+  | value => isIterable value
+
+def acquireEnumerate : Lists.Value → Meaning (Option Address × SequentialCursor)
+  | .stringCodepoints ordinal bytes => pure (none, .runes ordinal ⟨⟨bytes⟩, 0⟩)
+  | value => liftCounted <$> acquireIterator value
+
+/-- The counted path still preflights its exact size. For an unknown-length
+input, take only the permitted prefix and test its frontier without
+stepping the omitted item. No row is allocated on either cutoff. -/
+def enumerateSequential (index : Int64) : SequentialCursor → Meaning Lists.Value
+  | .counted cursor => enumerateCursor index cursor
+  | cursor@(.runes ..) =>
+    let (values, tail) := cursor.boundedPrefix enumerateLimit
+    if tail.exhausted then allocateTupleRows (indexedRows index values) >>= allocate
+    else throw (.enumerateSequentialLimit enumerateLimit)
+
 /-- First check the carrier, then the supplied start, then acquire and
 materialize the cursor. Restore the exact enclosing iterator stack no
 matter how the acquired cursor exits. No user callback is run. -/
 def enumerateAt (source : Lists.Value) (start : Option Lists.Value) : Meaning Lists.Value :=
-  if isIterable source then
+  if enumerateIterable source then
     match enumerateStart start with
     | .error error => throw error
     | .ok index => do
-      let (guard, cursor) ← acquireIterator source
-      fun next => restoreIterators next.iterators (enumerateCursor index cursor (enterIterator next guard))
+      let (guard, cursor) ← acquireEnumerate source
+      fun next => restoreIterators next.iterators (enumerateSequential index cursor (enterIterator next guard))
   else throw (.builtinType .enumerate source)
 
 end Silmaril.Languages.Starlark.Functions.Builtins

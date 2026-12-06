@@ -2,6 +2,8 @@ module
 
 public import Silmaril.Languages.Starlark.Functions.Builtins.IterableRows.Operational.Defs
 public import Silmaril.Languages.Starlark.Lists.Iteration.Thms
+import Silmaril.Languages.Starlark.Lists.Iteration.Sequential.Bounded.Thms
+import Silmaril.Languages.Starlark.Lists.Iteration.Sequential.Thms
 
 public section
 
@@ -52,6 +54,41 @@ theorem cursor_iff (index : Int64) (cursor : Cursor) (state : State) (out : Outc
     · rw [enumerateCursor, ite_eq_right limit]
       exact EnumeratesCursor.cutoff (Nat.lt_of_not_ge limit)
 
+theorem sequential_iff (index : Int64) (cursor : SequentialCursor) (state : State) (out : Outcome Lists.Value) :
+    EnumeratesSequential index cursor state out ↔ enumerateSequential index cursor state = out := by
+  constructor
+  · intro ran
+    cases ran with
+    | counted steps => exact (cursor_iff ..).mp steps
+    | @cutoff cursor ordinal state values tail read live =>
+      have h : tail.exhausted = false := Bool.eq_false_iff.mpr (fun done => live ((sequentialExhausted_iff _).mp done))
+      simp only [enumerateSequential, (boundedPrefix_iff ..).mp read, h, Bool.false_eq_true, ite_false]
+      rfl
+    | rows read done allocated =>
+      simp [enumerateSequential, (boundedPrefix_iff ..).mp read, (sequentialExhausted_iff _).mpr done,
+        bind, EStateM.bind, tupleRows_sound allocated]
+  · rintro rfl
+    cases cursor with
+    | counted cursor => exact .counted ((cursor_iff ..).mpr rfl)
+    | runes ordinal cursor =>
+      rcases scanned : (SequentialCursor.runes ordinal cursor).boundedPrefix enumerateLimit with ⟨values, tail⟩
+      have read := (boundedPrefix_iff ..).mpr scanned
+      cases done : tail.exhausted with
+      | false =>
+        have live : ¬ SequentialSteps tail none := fun h =>
+          Bool.noConfusion (done.symm.trans ((sequentialExhausted_iff _).mpr h))
+        simp only [enumerateSequential, scanned, done, Bool.false_eq_true, ite_false]
+        exact EnumeratesSequential.cutoff read live
+      | true =>
+        obtain ⟨_, _, allocated⟩ := tupleRows_complete (indexedRows index values) state
+        simpa [enumerateSequential, scanned, done, bind, EStateM.bind, tupleRows_sound allocated] using
+          EnumeratesSequential.rows read ((sequentialExhausted_iff _).mp done) allocated
+
+private theorem acquireEnumerate_finish (source : Lists.Value) (state : State) :
+    finishState (acquireEnumerate source state) = state := by
+  cases source <;> simp only [acquireEnumerate.eq_def, map_finishState, acquireIterator_finishState]
+  rfl
+
 theorem enumerate_iff (state : State) (source : Lists.Value) (start : Option Lists.Value)
     (out : Outcome Lists.Value) : Enumerates state source start out ↔ enumerateAt source start state = out := by
   constructor
@@ -60,9 +97,9 @@ theorem enumerate_iff (state : State) (source : Lists.Value) (start : Option Lis
     | carrier h => simp [enumerateAt, h]; rfl
     | startError h checked => simp [enumerateAt, h, checked]; rfl
     | acquireError h checked acquired => simp [enumerateAt, h, checked, acquired, bind, EStateM.bind]
-    | run h checked acquired scanned => simp [enumerateAt, h, checked, acquired, bind, EStateM.bind, (cursor_iff ..).mp scanned]
+    | run h checked acquired scanned => simp [enumerateAt, h, checked, acquired, bind, EStateM.bind, (sequential_iff ..).mp scanned]
   · rintro rfl
-    cases carrier : isIterable source with
+    cases carrier : enumerateIterable source with
     | false =>
       simp only [enumerateAt, carrier, Bool.false_eq_true, ite_false]
       exact Enumerates.carrier carrier
@@ -72,13 +109,13 @@ theorem enumerate_iff (state : State) (source : Lists.Value) (start : Option Lis
         simp only [enumerateAt, carrier, ite_true, checked]
         exact Enumerates.startError carrier checked
       | ok index =>
-        cases acquired : acquireIterator source state with
+        cases acquired : acquireEnumerate source state with
         | error => simpa [enumerateAt, carrier, checked, acquired, bind, EStateM.bind] using
             Enumerates.acquireError carrier checked acquired
         | ok pair next =>
           obtain ⟨guard, cursor⟩ := pair
           simpa [enumerateAt, carrier, checked, acquired, bind, EStateM.bind] using Enumerates.run carrier checked acquired
-            ((cursor_iff index cursor (enterIterator next guard) _).mpr rfl)
+            ((sequential_iff index cursor (enterIterator next guard) _).mpr rfl)
 
 theorem tupleRows_layout {state final : State} {rows : List (List Lists.Value)} {refs : List Lists.Value}
     (ran : AllocatesTupleRows state rows refs final) :
@@ -155,10 +192,10 @@ theorem enumerate_iterators (state : State) (source : Lists.Value) (start : Opti
   intro out ran
   cases ran with
   | carrier | startError => rfl
-  | acquireError _ _ acquired => simpa only [acquired, finishState] using congrArg State.iterators (acquireIterator_finishState source state)
-  | run _ _ acquired scanned =>
-    have kept := congrArg State.iterators (acquireIterator_finishState source state)
+  | acquireError _ _ acquired => simpa only [acquired, finishState] using congrArg State.iterators (acquireEnumerate_finish source state)
+  | @run _ _ _ next out _ _ acquired _ =>
+    have kept := congrArg State.iterators (acquireEnumerate_finish source state)
     simp only [acquired, finishState] at kept
-    cases scanned <;> exact kept
+    cases out <;> exact kept
 
 end Silmaril.Proofs.Languages.Starlark.Functions.Builtins.IterableRows

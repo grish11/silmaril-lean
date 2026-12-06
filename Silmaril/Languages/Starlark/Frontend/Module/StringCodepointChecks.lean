@@ -24,7 +24,7 @@ out = "é".codepoint_ords(note(1), key=note(2))
 "#,
     "shared", none, some "[1, 2]", "codepoint_ords: unexpected keyword arguments", none⟩, some (.builtinKeyword (.stringCodepoints true #[195, 169]) "key")⟩,
   ⟨⟨"cutoff_enum", "out = enumerate(\"é\".codepoint_ords())\n",
-    "wider", some "[(0, 233)]", none, "", none⟩, some (.builtinType .enumerate (.stringCodepoints true #[195, 169]))⟩,
+    "shared", some "[(0, 233)]", none, "", none⟩, none⟩,
   ⟨⟨"cutoff_for", "out = [r for r in \"é\".codepoints()]\n",
     "shared", some "[\"é\"]", none, "", none⟩, none⟩,
   ⟨⟨"cutoff_join", "out = \"!\".join(\"éa\".codepoints())\n",

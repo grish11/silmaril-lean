@@ -23,6 +23,17 @@ theorem enumeratesCursor_iff (index : Int64) (cursor : Cursor) (state : State) (
     EnumeratesCursor index cursor state out ↔ enumerateCursor index cursor state = out :=
   Silmaril.Proofs.Languages.Starlark.Functions.Builtins.IterableRows.cursor_iff index cursor state out
 
+/-- Counted traversal and unknown-length bounded-prefix traversal both
+agree with materialization on the entire outcome and reached state. -/
+theorem enumeratesSequential_iff (index : Int64) (cursor : SequentialCursor) (state : State)
+    (out : Outcome Lists.Value) :
+    EnumeratesSequential index cursor state out ↔ enumerateSequential index cursor state = out :=
+  Silmaril.Proofs.Languages.Starlark.Functions.Builtins.IterableRows.sequential_iff index cursor state out
+
+/-- Validated codepoint acquisition starts at byte zero without a guard. -/
+theorem acquireEnumerate_codepoints (ordinal : Bool) (bytes : Array UInt8) (state : State) :
+    acquireEnumerate (.stringCodepoints ordinal bytes) state = .ok (none, .runes ordinal ⟨⟨bytes⟩, 0⟩) state := rfl
+
 /-- Phase order, fault category and the entire reached state agree. -/
 theorem enumerates_iff (state : State) (source : Lists.Value) (start : Option Lists.Value) (out : Outcome Lists.Value) :
     Enumerates state source start out ↔ enumerateAt source start state = out :=

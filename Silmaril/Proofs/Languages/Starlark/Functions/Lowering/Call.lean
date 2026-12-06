@@ -464,19 +464,30 @@ private theorem extremumCallAction (kind : ExtremumKind) (actual : Actual) :
   · exact actionThrow _
 
 private theorem enumerateAction (source : Value) (start : Option Value) : FrameAction (Builtins.enumerateAt source start) := by
+  have setup : FrameAction (Builtins.acquireEnumerate source) := by
+    cases source <;> simp only [Builtins.acquireEnumerate.eq_def]
+    all_goals first | exact actionPure _ | exact actionMap _ (acquireAction _)
   unfold Builtins.enumerateAt
   split
   next =>
     cases Builtins.enumerateStart start with
     | error => exact actionThrow _
     | ok index =>
-      apply actionBind (acquireAction source)
+      apply actionBind setup
       rintro ⟨guard, cursor⟩
       apply scopedCursorAction (guard := guard)
-      unfold Builtins.enumerateCursor
-      split
-      · exact actionBind (tupleRowsAction _) actionAllocate
-      · exact actionThrow _
+      cases cursor with
+      | counted cursor =>
+        unfold Builtins.enumerateSequential Builtins.enumerateCursor
+        split
+        · exact actionBind (tupleRowsAction _) actionAllocate
+        · exact actionThrow _
+      | runes ordinal cursor =>
+        unfold Builtins.enumerateSequential
+        dsimp only
+        split
+        · exact actionBind (tupleRowsAction _) actionAllocate
+        · exact actionThrow _
   next => exact actionThrow _
 
 private theorem zipAcquireAction (position : Nat) (values : List Value) :
