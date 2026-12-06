@@ -23,9 +23,9 @@ for the slice are [Integers][integers], [Name binding and variables][names],
    suites](starlark-frontend.md#inline-definition-suites) reuse those semantics
    for semicolon-separated statements. Function-scope [inline `if` and
    `for` suites](starlark-frontend.md#inline-control-suites) reuse the same
-   boundary. [Ordinary lambda bodies and defaults](starlark-frontend.md#lambda-expressions)
-   now use expression-site closure creation. Nested lambdas and staged
-   operands inside a lambda remain separate.
+   boundary. [Lambdas with ordinary defaults and nested ordinary bodies](starlark-frontend.md#lambda-expressions)
+   use expression-site closure creation. Comprehension-bearing bodies and
+   lambda- or comprehension-bearing lambda defaults remain separate.
 2. **Comparison coverage.** Direct [lazy range equality](starlark-lists.md#lazy-range-equality)
    now compares sequences despite different bounds, as in pinned
    `builtins.star`. Range pairs reached inside aggregates and mixed range

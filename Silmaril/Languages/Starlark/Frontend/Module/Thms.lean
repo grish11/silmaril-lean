@@ -44,7 +44,16 @@ theorem normalizesLambda_iff (span : Span) (positional : List LocatedParameter)
     (out : Except Diagnostic LoweredPlacement) :
     NormalizesLambda positional keywordOnly kwargs body out ↔
       lowerPlacement (.lambda span positional keywordOnly kwargs body) = out :=
-  Silmaril.Proofs.Languages.Starlark.Frontend.Module.normalizesLambda_iff span positional keywordOnly kwargs body out
+  Silmaril.Proofs.Languages.Starlark.Frontend.Module.normalizesLambdaWith_iff true span positional keywordOnly kwargs body out
+
+/-- At a nested lambda site, the same normalization rules apply, with all
+child bodies still in the no-comprehension placement mode. -/
+theorem normalizesNestedLambda_iff (span : Span) (positional : List LocatedParameter)
+    (keywordOnly : Option LocatedKeywordOnly) (kwargs : Option LocatedKeywordCollector) (body : CallOperand)
+    (out : Except Diagnostic LoweredPlacement) :
+    NormalizesLambda positional keywordOnly kwargs body out ↔
+      lowerLambdaBody (.lambda span positional keywordOnly kwargs body) = out :=
+  Silmaril.Proofs.Languages.Starlark.Frontend.Module.normalizesLambdaWith_iff false span positional keywordOnly kwargs body out
 
 /-- A parsed branch normalizes to the same ordered test and suites for either
 layout, or reports the first lowering failure. -/
