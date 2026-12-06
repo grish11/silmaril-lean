@@ -419,10 +419,11 @@ uses the intersection plan with right-hand order and representatives.
 [Named set `^=`](starlark-builtins.md#named-set-symmetric-difference-name--right)
 uses the symmetric difference plan with left-only values before right-only
 values. [Direct list-indexed set `|=`](starlark-builtins.md#direct-list-indexed-set-union-assignment-listindex--right)
-uses the saved list, raw index and old value. A successful union allocates
-before the ordinary indexed store, which can still fail. Comprehension-staged
-set `|=`, dictionary slots containing sets, indexed set `-=`, `&=`, and `^=`,
-and other augmented set operators remain outside this profile.
+and [direct list-indexed `-=`, `&=`, and `^=`](starlark-builtins.md#direct-list-indexed-set-difference-intersection-and-symmetric-difference)
+use the saved list, raw index and old value. A successful set computation
+allocates before the ordinary indexed store, which can still fail.
+Comprehension-staged and dictionary slots containing sets, and other
+augmented set operators remain outside this profile.
 Set acquisition is also shared by comprehension clauses, but not by
 unpacking the set itself, spreads, or iterable builtins. For each item,
 each sequence node checks its arity before writing

@@ -143,8 +143,6 @@ def faults : List Fault :=
      .sharedFault "unknown binary op: set ^ int"⟩,
    ⟨"dict_ixor_set", "def f():\n    current = {}\n    current ^= note(1, right)\nout = f()", [1], .type .bitXor, initialText,
      .sharedFault "unknown binary op: dict ^ set"⟩,
-   ⟨"direct_index_not_admitted", "def f():\n    cells = [left]\n    cells[0] ^= note(1, right)\n    return repr((cells, left))\nout = f()", [1], .type .bitXor, initialText,
-     .widerSuccess "([set([None, 7.0, False, 9.0, 8])], set([1.0, -0.0, None, True, 7.0]))"⟩,
    ⟨"staged_index_not_admitted", "def f():\n    cells = [left]\n    cells[0] ^= set([v for v in note(1, right)])\n    return repr((cells, left))\nout = f()", [1], .type .bitXor, initialText,
      .widerSuccess "([set([None, 7.0, False, 9.0, 8])], set([1.0, -0.0, None, True, 7.0]))"⟩,
    ⟨"final_cap_after_effect", "def f():\n    x = interval(0, 600)\n    x ^= note(1, interval(600, 1025) if left.pop() == 1 else right)\n    return repr(len(x))\nout = f()",

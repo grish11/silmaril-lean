@@ -829,9 +829,8 @@ this retention is a checked-heap fact, not an observation of Go's garbage
 collector. A successful write changes only the selected list slot in addition
 to allocating the union; it does not edit either operand.
 
-Comprehension-staged indexed set `|=`, dictionary targets containing sets,
-other indexed set operators, keys, iterables and default provisioning are
-unchanged. [Continuation correspondence](../../Silmaril/Languages/Starlark/Functions/IndexedAugment/Thms.lean) · [Write-back and fault frame](../../Silmaril/Languages/Starlark/Functions/AugmentedSequence/Thms.lean) · [Same-source oracle](../../scripts/starlark/unicode/README.md#direct-list-indexed-set-union-assignment)
+Comprehension-staged indexed set `|=` and dictionary targets containing
+sets remain outside the checked profile. [Continuation correspondence](../../Silmaril/Languages/Starlark/Functions/IndexedAugment/Thms.lean) · [Write-back and fault frame](../../Silmaril/Languages/Starlark/Functions/AugmentedSequence/Thms.lean) · [Same-source oracle](../../scripts/starlark/unicode/README.md#direct-list-indexed-set-union-assignment)
 
 ### Named set subtraction (`name -= right`)
 
@@ -849,8 +848,8 @@ Both snapshots have a 1,024-member cap; the result is bounded by the left
 snapshot. Success appends one unfrozen cell and performs the lexical
 write. A target-load fault skips the RHS, a RHS fault skips the operation,
 and refusal leaves the whole reached state unchanged without storing.
-Numeric and mixed-type dispatch, indexed targets (direct and staged),
-other operators, keys, iterables and default provisioning are unchanged.
+Numeric and mixed-type dispatch, other operators, keys, iterables and
+default provisioning are unchanged.
 [Exact continuation and frame](../../Silmaril/Languages/Starlark/Functions/NamedAugment/Thms.lean) · [Same-source oracle](../../scripts/starlark/unicode/README.md#named-set-subtraction)
 
 ### Named set intersection (`name &= right`)
@@ -869,8 +868,7 @@ state, reads the right typed cell before the left, then validates left
 before right. Each snapshot is capped at 1,024 members, including misses.
 Success appends one unfrozen cell and performs only the lexical store.
 Failure leaves the whole reached state intact, without allocation or
-store. This does not admit direct or staged indexed set `&=`, other
-augmented operators, wider keys or iterables, or default provisioning.
+store. This lexical rule does not extend to comprehension-staged stores.
 [Exact continuation and frame](../../Silmaril/Languages/Starlark/Functions/NamedAugment/Thms.lean) · [Same-source oracle](../../scripts/starlark/unicode/README.md#named-set-intersection)
 
 ### Named set symmetric difference (`name ^= right`)
@@ -889,9 +887,32 @@ independent rules in the RHS's reached state. It bounds each snapshot and
 the distinct final result at 1,024; transient Go clone size is not the final
 cap. Success appends one mutable result and performs only the ordinary
 lexical store. Refusal appends nothing, skips the store, and preserves the
-reached state. Direct and staged indexed set `^=`, other operators, keys,
-iterables, and default provisioning are unchanged.
+reached state. This lexical rule does not extend to comprehension-staged
+stores.
 [Exact continuation and frame](../../Silmaril/Languages/Starlark/Functions/NamedAugment/Thms.lean) · [Same-source oracle](../../scripts/starlark/unicode/README.md#named-set-symmetric-difference)
+
+### Direct list-indexed set difference, intersection and symmetric difference
+
+Direct list-indexed `-=`, `&=`, and `^=` on two exact sets reuse the
+[union assignment staging and write-back](#direct-list-indexed-set-union-assignment-listindex--right).
+The pin runs the ordinary binary operation between the RHS and `SETINDEX`.
+The operation sees both reached set cells, not a fresh read of the target
+slot. Difference keeps original left survivors in left order;
+intersection keeps matching right representatives in right order;
+symmetric difference keeps left-only followed by right-only originals in
+their respective orders. Equal keys include signed-zero and int/float
+aliases, and neither old set is edited by the operation.
+
+Each snapshot is independently capped at 1,024. Difference and intersection
+are bounded by their source snapshots; symmetric difference also caps the
+final distinct result, not the intermediate clone size. A plan refusal skips
+allocation and store. A successful plan allocates before normalizing the
+saved raw index against the reached list length and checking store guards.
+A failed store retains the fresh set and all earlier effects in the checked
+heap. Integer and other non-set paths are unchanged. Comprehension-staged
+and dictionary targets containing sets remain unsupported for these
+operations; no keys, iterables or default provisioning are widened.
+[Shared exact-state law](../../Silmaril/Languages/Starlark/Functions/IndexedAugment/Thms.lean) · [Per-operator oracle](../../scripts/starlark/unicode/README.md#direct-list-indexed-set-difference-intersection-and-symmetric-difference)
 
 ### Ordered set text
 
