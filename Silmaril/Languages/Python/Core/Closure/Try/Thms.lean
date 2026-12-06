@@ -78,6 +78,38 @@ theorem assert_message_raised
       .error (.defined (.raisedInstance (.message .assertionError text))) after := by
   simp [step, evaluated, truth, assertionFailure, payload]
 
+theorem integerMessageStep_true
+    (eval : first → operand → EStateM.Result Failure first Value) (heap : first → Heap)
+    (message test : operand) (rest : List operand) (before reached : first) (value : Value)
+    (evaluated : eval before test = .ok value reached) (truth : value.truth (heap reached) = true) :
+    integerMessageStep eval heap message before (test :: rest) =
+      integerMessageStep eval heap message reached rest := by
+  simp [integerMessageStep, evaluated, truth]
+
+theorem integerMessageStep_testError
+    (eval : first → operand → EStateM.Result Failure first Value) (heap : first → Heap)
+    (message test : operand) (rest : List operand) (before reached : first) (failure : Failure)
+    (evaluated : eval before test = .error failure reached) :
+    integerMessageStep eval heap message before (test :: rest) = .error failure reached := by
+  simp [integerMessageStep, evaluated]
+
+theorem integerMessageStep_payloadError
+    (eval : first → operand → EStateM.Result Failure first Value) (heap : first → Heap)
+    (message test : operand) (rest : List operand) (before reached after : first)
+    (value : Value) (failure : Failure) (evaluated : eval before test = .ok value reached)
+    (truth : value.truth (heap reached) = false) (payload : eval reached message = .error failure after) :
+    integerMessageStep eval heap message before (test :: rest) = .error failure after := by
+  simp [integerMessageStep, evaluated, truth, payload]
+
+theorem integerMessageStep_payload
+    (eval : first → operand → EStateM.Result Failure first Value) (heap : first → Heap)
+    (message test : operand) (rest : List operand) (before reached after : first)
+    (value : Value) (argument : Int) (evaluated : eval before test = .ok value reached)
+    (truth : value.truth (heap reached) = false) (payload : eval reached message = .ok (.int argument) after) :
+    integerMessageStep eval heap message before (test :: rest) =
+      .error (.defined (.raisedInstance (.assertionScalar (.int argument)))) after := by
+  simp [integerMessageStep, evaluated, truth, payload]
+
 theorem run_selected
     (ops : Operations layout first operand read) (before reached : first)
     (plan : Plan layout operand read) (pending : RuntimeError) (actions : List (Action layout operand))

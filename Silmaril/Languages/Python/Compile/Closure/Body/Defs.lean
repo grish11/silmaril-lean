@@ -546,6 +546,30 @@ def tryTest (scope : Scope) (allowGlobals : Bool) :
       ⟨.eqInt left.val right, .eqInt left.property right⟩
   | source => (lowerExprWith scope allowGlobals source).map fun test => ⟨test.val, .operand test.property⟩
 
+inductive AssertionTests (scope : Scope) : List Source.Expr → List (Expr (frameLayout scope)) → Prop where
+  | nil : AssertionTests scope [] []
+  | cons {source rest test tests} (head : TryTest scope source test)
+      (tail : AssertionTests scope rest tests) : AssertionTests scope (source :: rest) (test :: tests)
+
+def assertionTests (scope : Scope) (allowGlobals : Bool) : (source : List Source.Expr) →
+    Except Error {tests // AssertionTests scope source tests}
+  | [] => .ok ⟨[], .nil⟩
+  | head :: tail => do
+    let first ← tryTest scope allowGlobals head
+    let rest ← assertionTests scope allowGlobals tail
+    return ⟨first.val :: rest.val, .cons first.property rest.property⟩
+
+/-- One test, or a flat conjunction of two or three tests. -/
+def integerAssertionTests : Source.Expr → List Source.Expr
+  | .booleanOp .and_ (first :: second :: rest) => first :: second :: rest
+  | source => [source]
+
+/-- The operand translator still checks the expression and the executor only
+accepts exact integers on the reached message path. -/
+def integerAssertionMessage : Source.Expr → Bool
+  | .integer _ | .name _ | .binary .add _ _ => true
+  | _ => false
+
 /-- Bounded suites commit same-frame writes and assertions. A bare raise
 uses the active exception supplied by the selected handler. -/
 inductive TrySuite (scope : Scope) : List Source.Stmt → List (TryAction (frameLayout scope)) → Prop where
@@ -890,6 +914,14 @@ inductive Translation : (tree : ScopeTree) → Nat → List Source.Stmt →
       (tail : Translation tree index rest next) :
       Translation tree index (.assert_ (.booleanOp .and_ (first :: second :: comparisons)) none :: rest)
         (emitConjuncts checks next)
+  | assertIntegerMessage {tree index source tests message operand rest next}
+      (bounded : (integerAssertionTests source).length ≤ 3)
+      (checked : AssertionTests tree.scope (integerAssertionTests source) tests)
+      (profile : integerAssertionMessage message = true)
+      (payload : ExprTranslation tree.scope message operand)
+      (tail : Translation tree index rest next) :
+      Translation tree index (.assert_ source (some message) :: rest)
+        (.tryExcept ⟨[.assertIntegerMessage tests operand], [], []⟩ next)
   | assertBoolean {tree index value rest next} (tail : Translation tree index rest next) :
       Translation tree index (.assert_ (.boolean value) none :: rest) (.assert (.boolean value) next)
   | assertEqInt {tree index name left right rest next}
@@ -1045,6 +1077,16 @@ private def lowerOrdinaryBody (tree : ScopeTree) (allowGlobals : Bool)
         return ⟨.ret target.val, .ret ordinary complete unreachable target.property⟩
       else throw .bodyShape
     else throw (.scopeTree tree.scope.context.path)
+  | .assert_ source (some message) :: rest => do
+    if bounded : (integerAssertionTests source).length ≤ 3 then
+      if profile : integerAssertionMessage message = true then
+        let tests ← assertionTests tree.scope allowGlobals (integerAssertionTests source)
+        let payload ← lowerExprWith tree.scope allowGlobals message
+        let tail ← lowerOrdinaryBody tree allowGlobals ordinary childIndex rest
+        return ⟨.tryExcept ⟨[.assertIntegerMessage tests.val payload.val], [], []⟩ tail.val,
+          .assertIntegerMessage bounded tests.property profile payload.property tail.property⟩
+      else throw .bodyShape
+    else throw .expressionShape
   | .assert_ (.boolean value) none :: rest => do
     let tail ← lowerOrdinaryBody tree allowGlobals ordinary childIndex rest
     return ⟨.assert (.boolean value) tail.val, .assertBoolean tail.property⟩

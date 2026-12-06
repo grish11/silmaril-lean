@@ -24,6 +24,13 @@ open Core.Closure (Function Heap)
 open Core.Module (ListHeap ListObject)
 open Core.Closure.Executor (Fault labelledIn)
 
+/-- The direct-call observation retains the reached heap and the integer
+message, rather than normalizing it to an empty assertion payload. -/
+theorem observeDirectCall_integerMessage (space : Namespace) (heap : Heap) (argument : Int) :
+    let error := Core.Closure.RuntimeError.raisedInstance (.assertionScalar (.int argument))
+    observeDirectCall space (.finished heap (.error error)) =
+      (.ok ⟨.error (.raised (.runtime error)), none⟩, heap) := rfl
+
 theorem legacyNumericIsinstanceSeed_float (placement : SeedPlacement) :
     (legacyNumericIsinstanceSeed placement).lookupGlobal "float" = some (.builtin .float) := by
   cases placement <;> rfl

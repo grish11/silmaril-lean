@@ -66,6 +66,24 @@ private theorem step_project
           cases left.eval reached payload with
           | error => rfl
           | ok value _ => cases value <;> rfl
+  | assertIntegerMessage tests message =>
+    simp only [step]
+    induction tests generalizing env with
+    | nil => rfl
+    | cons input rest ih =>
+      simp only [integerMessageStep, ← eval]
+      cases left.eval env input with
+      | error => rfl
+      | ok value reached =>
+        simp only [mapReached]
+        rw [← heaps]
+        by_cases truth : value.truth (left.heap reached) = true
+        · simp only [truth, ite_true]
+          exact ih reached
+        · simp only [truth, ← eval]
+          cases left.eval reached message with
+          | error => rfl
+          | ok value _ => cases value <;> rfl
   | reraise => rfl
 
 private theorem suite_project
