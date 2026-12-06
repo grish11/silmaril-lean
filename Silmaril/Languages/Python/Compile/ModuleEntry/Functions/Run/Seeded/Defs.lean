@@ -1580,7 +1580,7 @@ def settleSavedHelperArgument (space : Namespace) (context : CallContext) (name 
 
 /-- No ambient fallback: resolve a module binding first, then read the
 live captured dictionary. Missing keys and unprojectable values differ. -/
-def capturedReciprocalRead (space : Namespace) (heap : Heap) (object : Core.Module.Dictionary.Object)
+def capturedNativeRead (space : Namespace) (heap : Heap) (object : Core.Module.Dictionary.Object)
     (name : String) : Except ModuleFailure Value := do
   if let some value := Core.Module.SeededCall.lookupBinding space.moduleGlobals name then return value
   let some entries := heap.namespaceDictionaryEntries? object | throw .unsupported
@@ -1592,17 +1592,34 @@ def capturedReciprocalRead (space : Namespace) (heap : Heap) (object : Core.Modu
     return seededValue value
   | .buildClass | .linkedClass _ => throw .unsupported
 
-def observeCapturedReciprocalCall (space : Namespace) (context : CallContext)
+inductive CapturedNativeOperand where
+  | literal (value : Core.Closure.Value)
+  | readGlobal (name : String)
+
+def CapturedNativeOperand.fromReciprocalArgument? : Argument → Option CapturedNativeOperand
+  | .reciprocalDyadic value => some (.literal (.float64 value))
+  | .scalar (.literal value) => some (.literal value)
+  | .scalar (.readGlobal name) => some (.readGlobal name)
+  | _ => none
+
+/-- A flat legacy equality site may transport an integer literal and either
+another integer literal or one live name read. The source name is a site
+selector, not proof that the reached binding is a helper. -/
+def capturedIntegerEquality? : List Core.Module.Functions.Operand → Option (List CapturedNativeOperand)
+  | [.literal (.int left), .literal (.int right)] => some [.literal (.int left), .literal (.int right)]
+  | [.literal (.int left), .readGlobal right] => some [.literal (.int left), .readGlobal right]
+  | [.readGlobal left, .literal (.int right)] => some [.readGlobal left, .literal (.int right)]
+  | _ => none
+
+def observeCapturedNativeCall (space : Namespace) (context : CallContext)
     (object : Core.Module.Dictionary.Object) (destination : Core.Module.Functions.Destination)
-    (name : String) (arguments : List Argument) : Effect × Heap :=
-  let read := capturedReciprocalRead (applyGlobalWrites space context.heap) context.heap object
+    (name : String) (arguments : List CapturedNativeOperand) : Effect × Heap :=
+  let read := capturedNativeRead (applyGlobalWrites space context.heap) context.heap object
   let prepared : Except ModuleFailure (Value × List Value) := do
     let callee ← read name
     let values ← arguments.mapM fun
-      | .reciprocalDyadic value => pure (.float64 value)
-      | .scalar (.literal value) => pure (seededValue value)
-      | .scalar (.readGlobal name) => read name
-      | _ => throw .unsupported
+      | .literal value => pure (seededValue value)
+      | .readGlobal name => read name
     return (callee, values)
   match prepared with
   | .error error => (⟨.error error, [], none⟩, context.heap)
@@ -1618,7 +1635,9 @@ stay on the original nested path. Missing outer lookup precedes either path. -/
 def observeModuleNestedCallIn (space : Namespace) (context : CallContext)
     (destination : Core.Module.Functions.Destination) (name : String) (arguments : List Argument) : Effect × Heap :=
   if let some object := context.frameBuiltins.filter (fun _ => arguments.any Argument.isReciprocal) then
-    observeCapturedReciprocalCall space context object destination name arguments
+    match arguments.mapM CapturedNativeOperand.fromReciprocalArgument? with
+    | some operands => observeCapturedNativeCall space context object destination name operands
+    | none => (⟨.error .unsupported, [], none⟩, context.heap)
   else match space.lookupGlobal name with
   | none => (⟨.error (.raised (.runtime (.nameError name))), [], none⟩, context.heap)
   | some callee =>
@@ -2128,6 +2147,21 @@ def observeFlatCallIn (space : Namespace) (context : CallContext)
     match observed with
     | .ok result => (acceptObservation destination name result heap, heap)
     | .error error => (⟨.error error, [], none⟩, heap)
+
+def capturedFlatOperands? (context : CallContext) (destination : Core.Module.Functions.Destination)
+    (name : String) (arguments : List Core.Module.Functions.Operand) :
+    Option (Core.Module.Dictionary.Object × List CapturedNativeOperand) := do
+  let .discard := destination | none
+  let operands ← capturedIntegerEquality? arguments
+  unless name == "___assertEqual" do none
+  return (← context.frameBuiltins, operands)
+
+def observeModuleFlatCallIn (space : Namespace) (context : CallContext)
+    (destination : Core.Module.Functions.Destination) (name : String)
+    (arguments : List Core.Module.Functions.Operand) : Effect × Heap :=
+  match capturedFlatOperands? context destination name arguments with
+  | some (object, operands) => observeCapturedNativeCall space context object destination name operands
+  | none => observeFlatCallIn space context destination name arguments true
 
 def positionalNoneCollector (table : CodeTable) : Value → Bool
   | .function closure =>
@@ -2802,7 +2836,7 @@ def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruct
         else .ok (some (name, .function function.closure))
     (⟨binding, [], none⟩, context.heap)
   | .call destination name arguments =>
-    finishGlobalWrites space (observeFlatCallIn space context destination name arguments true)
+    finishGlobalWrites space (observeModuleFlatCallIn space context destination name arguments)
   | .callTupleIdentity destination name test => finishGlobalWrites space (observeTupleIdentityCall space context destination name test)
   | .callTupleFromListDisplay destination contents outer =>
     (observeTupleFromListDisplayCall space context destination contents outer lists).1

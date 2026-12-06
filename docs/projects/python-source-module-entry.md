@@ -155,6 +155,17 @@ reuse this power check. Comparisons
 accept exact Boolean literals and closed integer operands and retain the
 Boolean result tag. Each operand is checked in full before a result is emitted.
 
+For a captured module entry, the flat discarded `___assertEqual` call
+with two integer literals, or one integer literal and one bare name, uses
+the same captured operand delivery as the checked reciprocal path. It
+resolves the live callee before the actuals, then reads the actuals in
+order and invokes the selected native descriptor. A missing callee or
+operand produces no invocation receipt. The helper spelling does not
+supply a binding: the module overlay wins, and otherwise only the actual
+captured dictionary is read. Other calls and the non-captured runners
+retain their existing paths. Run the captured lookup controls with
+`python3.13 -I scripts/check-python-captured-native-equality.py`.
+
 Both runners receive the same literal argument and use their existing
 call preparation and delivery. Lookup stays live and module-first. A missing
 callee stops before reading arguments, while a noncallable binding is tested

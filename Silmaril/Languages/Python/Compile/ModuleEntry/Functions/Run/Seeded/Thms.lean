@@ -1084,7 +1084,8 @@ theorem effect_savedDiscard {scope : Source.Scope} {space : Namespace} {context 
       (arguments.map lowerCallOperand) = .ok (.function closure, integers.map .int))
     (recorded : closure ∈ context.savedPublished) (notFixed : closure ∉ context.published)
     (resolved : Core.Closure.Dispatch.resolve context.table closure.code = .ok definition)
-    (checked : savedDiscardProfile definition = true) :
+    (checked : savedDiscardProfile definition = true)
+    (ambient : capturedFlatOperands? context .discard name arguments = none) :
     effect (scope := scope) space context (.call .discard name arguments) .empty =
       finishGlobalWrites space (
         let actuals := integers.map fun value => Core.Module.Functions.Operand.literal (.int value)
@@ -1092,7 +1093,7 @@ theorem effect_savedDiscard {scope : Source.Scope} {space : Namespace} {context 
         | (.ok result, heap) => (acceptObservation .discard name result heap, heap)
         | (.error error, heap) => (⟨.error error, [], none⟩, heap)) :=
   Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.effect_savedDiscard
-    integers bounded selected recorded notFixed resolved checked
+    integers bounded selected recorded notFixed resolved checked ambient
 
 /-- At a checked Seeded assertion, Ordinary uses the very same invocation,
 including its lookup, actuals, heap and subsequent executor prefix. -/

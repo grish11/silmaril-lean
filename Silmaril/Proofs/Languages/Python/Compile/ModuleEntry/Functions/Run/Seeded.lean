@@ -1129,7 +1129,8 @@ theorem run_directDiscard {scope : Source.Scope} {space : Namespace} {context : 
   have recorded : closure ∈ context.published := by
     by_contra absent
     simp [CallContext.acceptsPublishedCall, CallContext.acceptsCallFrom, absent] at admitted
-  simp [runInstructionsIn, effectWithLists, effect, observeFlatCallIn, Core.Module.SeededCall.resolveCall,
+  simp [runInstructionsIn, effectWithLists, effect, observeModuleFlatCallIn, capturedFlatOperands?,
+    capturedIntegerEquality?, observeFlatCallIn, Core.Module.SeededCall.resolveCall,
     Core.Module.SeededCall.Operand.eval, found, Core.Module.SeededCall.Operand.evalList,
     Except.bind, Except.map, invokeSavedDiscard?, recorded, invokeFlatCall, admitted]
   generalize (callbackInvocation space context.heap closure |>.runPrefix context.table context.fuel).2.state =
@@ -1145,7 +1146,8 @@ theorem run_directDiscard_unsupported {scope : Source.Scope} {space : Namespace}
     (notSaved : closure ∉ context.savedPublished) :
     runInstructionsIn space context (.call .discard name [] :: rest) =
       ⟨applyGlobalWrites space context.heap, .error .unsupported, [⟨name, ⟨.error .unsupported, none⟩⟩], context.heap.clearGlobalWrites, Core.Module.ListHeap.empty⟩ := by
-  simp [runInstructionsIn, effectWithLists, effect, finishGlobalWrites, applyGlobalWrites, observeFlatCallIn, Core.Module.SeededCall.resolveCall,
+  simp [runInstructionsIn, effectWithLists, effect, finishGlobalWrites, applyGlobalWrites, observeModuleFlatCallIn,
+    capturedFlatOperands?, capturedIntegerEquality?, observeFlatCallIn, Core.Module.SeededCall.resolveCall,
     Core.Module.SeededCall.Operand.eval, found, Core.Module.SeededCall.Operand.evalList,
     Except.bind, Except.map, Except.mapError, invokeSavedDiscard?, notSaved, invokeFlatCall, rejected,
     acceptObservation, ModuleFailure.ofCall]
@@ -1184,7 +1186,8 @@ theorem effect_savedDiscard {scope : Source.Scope} {space : Namespace} {context 
       (arguments.map lowerCallOperand) = .ok (.function closure, integers.map .int))
     (recorded : closure ∈ context.savedPublished) (notFixed : closure ∉ context.published)
     (resolved : Core.Closure.Dispatch.resolve context.table closure.code = .ok definition)
-    (checked : savedDiscardProfile definition = true) :
+    (checked : savedDiscardProfile definition = true)
+    (ambient : capturedFlatOperands? context .discard name arguments = none) :
     effect (scope := scope) space context (.call .discard name arguments) .empty =
       finishGlobalWrites space (
         let actuals := integers.map fun value => Core.Module.Functions.Operand.literal (.int value)
@@ -1192,8 +1195,8 @@ theorem effect_savedDiscard {scope : Source.Scope} {space : Namespace} {context 
         | (.ok result, heap) => (acceptObservation .discard name result heap, heap)
         | (.error error, heap) => (⟨.error error, [], none⟩, heap)) := by
   have prepared := prepareSavedPositionals_ints integers bounded recorded notFixed resolved checked
-  simp [effect, observeFlatCallIn, selected, invokeSavedDiscard?, recorded, notFixed, prepared,
-    positionalIntOperands]
+  simp [effect, observeModuleFlatCallIn, ambient, observeFlatCallIn, selected, invokeSavedDiscard?,
+    recorded, notFixed, prepared, positionalIntOperands]
   obtain ⟨result, heap⟩ := observeDirectCall space
     (ordinaryCall space context closure (integers.map fun value => .literal (.int value)))
   cases result <;> rfl
@@ -1260,7 +1263,8 @@ theorem run_factory_unrecorded {scope : Source.Scope} {space : Namespace} {conte
   have deniedClass : context.classFactoryOrigin closure = .other := by
     simp [CallContext.classFactoryOrigin, unpublished]
   cases operands : factoryOperands values <;>
-    simp [runInstructionsIn, effectWithLists, effect, finishGlobalWrites, applyGlobalWrites, observeFlatCallIn, resolved, invokeSavedDiscard?, invokeFlatCall, operands, denied, deniedTuple, deniedClass,
+    simp [runInstructionsIn, effectWithLists, effect, finishGlobalWrites, applyGlobalWrites, observeModuleFlatCallIn,
+      capturedFlatOperands?, observeFlatCallIn, resolved, invokeSavedDiscard?, invokeFlatCall, operands, denied, deniedTuple, deniedClass,
       invokePublishedFloat, unpublished, acceptObservation, ModuleFailure.ofCall, Except.bind, Except.mapError]
 
 theorem run_factory {scope : Source.Scope} {space : Namespace} {context : CallContext}
@@ -1284,7 +1288,8 @@ theorem run_factory {scope : Source.Scope} {space : Namespace} {context : CallCo
       | .faulted heap _ fault => ⟨applyGlobalWrites space heap, .error (.directCallFault fault), [], heap.clearGlobalWrites, Core.Module.ListHeap.empty⟩
       | .running heap .. | .delivering heap .. | .receiving heap .. =>
         ⟨applyGlobalWrites space heap, .error .directCallFuelExhausted, [], heap.clearGlobalWrites, Core.Module.ListHeap.empty⟩ := by
-  simp only [runInstructionsIn, effectWithLists, effect, observeFlatCallIn, resolved, invokeSavedDiscard?, invokeFlatCall, profile, admitted, ite_true]
+  simp only [runInstructionsIn, effectWithLists, effect, observeModuleFlatCallIn, capturedFlatOperands?,
+    observeFlatCallIn, resolved, invokeSavedDiscard?, invokeFlatCall, profile, admitted, ite_true]
   generalize ordinaryCall space context closure operands = state
   cases state with
   | finished heap result =>
@@ -1309,7 +1314,8 @@ theorem run_class_factory {scope : Source.Scope} {space : Namespace} {context : 
       let tail := runInstructionsIn ((applyGlobalWrites space heap).bindGlobal target (.linkedClass definition))
         { context with heap := heap.clearGlobalWrites } rest
       { tail with calls := ⟨name, ⟨.ok (.linkedClass definition), none⟩⟩ :: tail.calls } := by
-  simp only [runInstructionsIn, effectWithLists, effect, observeFlatCallIn, resolved, invokeSavedDiscard?, invokeFlatCall, profile, noClosure,
+  simp only [runInstructionsIn, effectWithLists, effect, observeModuleFlatCallIn, capturedFlatOperands?,
+    observeFlatCallIn, resolved, invokeSavedDiscard?, invokeFlatCall, profile, noClosure,
     noTuple, Bool.false_eq_true, ite_false, origin, finished, observeClassFactory, live, ite_true]
   rfl
 
