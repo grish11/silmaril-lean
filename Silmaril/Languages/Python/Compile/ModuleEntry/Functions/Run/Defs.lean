@@ -1092,8 +1092,13 @@ def tupleForInt? : Value → Option Int
   | .int value => some value
   | _ => none
 
+def tupleForText? : Value → Option Core.Text
+  | .text value => some value
+  | _ => none
+
 def tupleForTest {scope : Scope} (session : Session) (test : TupleFor.Test scope) : Except Completion Bool :=
-  test.eval (evaluate session) (fun value => Core.Module.Functions.truth value session.heap) tupleForInt? .scalarProfile
+  test.eval (evaluate session) (fun value => Core.Module.Functions.truth value session.heap)
+    tupleForInt? tupleForText? .scalarProfile
 
 def tupleForAssignment {scope : Scope} (session : Session) (operand : Operand scope) : Except Completion Int := do
   let value ← evaluate session operand
@@ -1152,6 +1157,7 @@ def tupleForOps (scope : Scope) :
   perform := fun session action => match action with
     | .assign binding operand =>
       (tupleForAssignment session operand).map fun value => session.bindGlobal binding.val (.int value)
+    | .assignText binding value => .ok (session.bindGlobal binding.val (.text value))
     | .subtract binding left right =>
       (tupleForDifference session left right).map fun value => session.bindGlobal binding.val (.int value)
     | .assertion test => do

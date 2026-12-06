@@ -476,6 +476,14 @@ theorem advanceFinite_listIdentityGuard {scope : Source.Scope} (rows : Core.Clos
     advanceFinite rows (.ready session (.listIdentityGuard guard :: rest)) =
       advance rows.project (.ready session (.listIdentityGuard guard :: rest)) := rfl
 
+/-- Loop transitions, including text stores, guards, and cleanup, do not
+inspect code rows. Both module runners keep the same live cursor and state. -/
+theorem advanceFinite_tupleFor {scope : Source.Scope} (rows : Core.Closure.Finite.Executor.CodeRows)
+    (session : Core.Module.Functions.Session) (progress : TupleFor.Progress scope Completion)
+    (rest : List (Instruction scope)) :
+    advanceFinite rows (.ready session (.tupleFor progress :: rest)) =
+      advance rows.project (.ready session (.tupleFor progress :: rest)) := rfl
+
 theorem advance_textSliceGuard {scope : Source.Scope} (table : Core.Closure.Executor.CodeTable)
     (session : Core.Module.Functions.Session) (test : TextSlice.Guard) (rest : List (Instruction scope)) :
     advance table (.ready session (.textSliceGuard test :: rest)) =
