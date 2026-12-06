@@ -1050,4 +1050,75 @@ def addSrc : String := "#[export = \"add\"]\nfn add(x: i32, y: i32) -> i32 { x +
 
 end
 
+-- The configuration-form check for struct field accesses (`configurationFormError`,
+-- upstream's `report_configuration_forms`): forms keyed by the access's span.
+def ff (sp : Nat × Nat) (t : String) (k : Nat) : Lower.FieldForm :=
+  { span := sp, field := "f", typeName := t, index := k }
+-- Different types, different positions: rejected, at the first such access in source order.
+#guard configurationFormError [ff (9, 12) "s1" 0, ff (9, 12) "s2" 1, ff (3, 5) "s1" 0, ff (3, 5) "s2" 1] ==
+  some "3-5: The field `f` is at a different position in the struct types this value has under different conditional annotations, so this access has no single WebAssembly form."
+-- Different types at the same position, the same type name at different positions (a type
+-- redefined per configuration), and one form only: accepted.
+#guard configurationFormError [ff (3, 5) "s1" 1, ff (3, 5) "s2" 1] == none
+#guard configurationFormError [ff (3, 5) "s" 0, ff (3, 5) "s" 1] == none
+#guard configurationFormError [ff (3, 5) "s1" 0, ff (4, 5) "s2" 1] == none
+-- The crossed case, starting with `(t₀, k₀)`: no form differs from the first in both, but
+-- `(s1, 1)` and `(s2, 0)` do from each other. Rejected, in either order of the two.
+#guard configurationFormError [ff (3, 5) "s1" 0, ff (3, 5) "s1" 1, ff (3, 5) "s2" 0] ==
+  some "3-5: The field `f` is at a different position in the struct types this value has under different conditional annotations, so this access has no single WebAssembly form."
+#guard configurationFormError [ff (3, 5) "s1" 0, ff (3, 5) "s2" 0, ff (3, 5) "s1" 1] ==
+  some "3-5: The field `f` is at a different position in the struct types this value has under different conditional annotations, so this access has no single WebAssembly form."
+-- Repeats that share a type or a position with every other form: accepted.
+#guard configurationFormError [ff (3, 5) "s1" 0, ff (3, 5) "s1" 0, ff (3, 5) "s2" 0, ff (3, 5) "s2" 0,
+  ff (3, 5) "s3" 0] == none
+#guard configurationFormError [ff (3, 5) "s1" 0, ff (3, 5) "s1" 1, ff (3, 5) "s1" 2, ff (3, 5) "s1" 0] == none
+-- The one-pass predicate agrees with the pairwise rule ("two forms differ in both") on
+-- every group of one to five forms over two types and two positions (1364 groups).
+def pairwiseConflict (fs : List Lower.FieldForm) : Bool :=
+  fs.any fun a => fs.any fun b => a.typeName != b.typeName && a.index != b.index
+def smallGroups : List (List Lower.FieldForm) :=
+  let atoms := [ff (3, 5) "s1" 0, ff (3, 5) "s1" 1, ff (3, 5) "s2" 0, ff (3, 5) "s2" 1]
+  (List.range 4).foldl (fun acc _ => acc ++ (acc.filter (·.length == acc.getLast!.length)).flatMap
+    fun g => atoms.map (g ++ [·])) (atoms.map ([·]))
+#guard smallGroups.length == 4 + 16 + 64 + 256 + 1024
+#guard smallGroups.all fun
+  | f :: rest => configurationFormError.formsConflict f rest == pairwiseConflict (f :: rest)
+  | [] => true
+-- Source order, not the order the forms arrive in: the later span's conflict, listed
+-- first, is not the one reported; spans with equal starts are ordered by their end.
+#guard configurationFormError [ff (20, 25) "s1" 0, ff (20, 25) "s2" 1, ff (7, 9) "s1" 0, ff (7, 9) "s2" 1] ==
+  some "7-9: The field `f` is at a different position in the struct types this value has under different conditional annotations, so this access has no single WebAssembly form."
+#guard configurationFormError [ff (7, 12) "s1" 0, ff (7, 12) "s2" 1, ff (7, 9) "s1" 0, ff (7, 9) "s2" 1] ==
+  some "7-9: The field `f` is at a different position in the struct types this value has under different conditional annotations, so this access has no single WebAssembly form."
+
+def formVerdict (src : String) : Option String :=
+  match compileWat {} .wax src.toUTF8 with
+  | .ok _ => some "accept"
+  | .error (.typing m) => some m
+  | _ => none
+def formMsg (sp : String) : String :=
+  sp ++ ": The field `f` is at a different position in the struct types this value has under different conditional annotations, so this access has no single WebAssembly form."
+def formTypes : String := "type s1 = open { f: i32 };\ntype s2: s1 = { a: i32, f: i32 };\n" ++
+  "#[if(p)] { fn make() -> &s1 { return {s1| f: 1}; } }\n#[else] { fn make() -> &s2 { return {s2| a: 1, f: 2}; } }\n"
+-- Each verdict below is `wax` v0.3.0's (`stitch.py` pins upstream's `moved`/`same`):
+-- an access inside a statement-level branch, and one in a field-level branch whose
+-- receiver type another variable selects, are rejected;
+#guard formVerdict (formTypes ++ "fn get() -> i32 { #[if(q)] { return make().f; } #[else] { return 0; } }\n") ==
+  some (formMsg "208-216")
+#guard formVerdict ("type s1 = open { f: i32 };\ntype s2: s1 = { a: i32, f: i32 };\n" ++
+  "#[if(q)] { fn make() -> &s1 { return {s1| f: 1}; } }\n#[else] { fn make() -> &s2 { return {s2| a: 1, f: 2}; } }\n" ++
+  "#[if(p)] { fn get() -> i32 { return make().f; } }\n") == some (formMsg "208-216")
+-- a `struct.set` (span: the assignment);
+#guard formVerdict ("type s1 = open { f: mut i32 };\ntype s2: s1 = { a: mut i32, f: mut i32 };\n" ++
+  "#[if(p)] { fn make() -> &s1 { return {s1| f: 1}; } }\n#[else] { fn make() -> &s2 { return {s2| a: 1, f: 2}; } }\n" ++
+  "fn put() { make().f = 3; }\n") == some (formMsg "195-207")
+-- accepted: a receiver annotated with one type (`let x: &s1`), and a type redefined per
+-- configuration under one name;
+#guard formVerdict (formTypes ++ "fn get() -> i32 { let x: &s1 = make(); return x.f; }\n") == some "accept"
+#guard formVerdict ("#[if(p)] { type s = { f: i32 }; }\n#[else] { type s = { a: i32, f: i32 }; }\n" ++
+  "fn get(x: &s) -> i32 { return x.f; }\n") == some "accept"
+-- a configuration's own type error comes first, as upstream reports it.
+#guard formVerdict (formTypes ++ "fn get() -> i32 { return make().f; }\n#[if(not(p))] { fn bad() -> i32 { return 1.5; } }\n") ==
+  some "243-253: type mismatch"
+
 end Silmaril.Wasm.Wax.Full.Pipeline.Tests

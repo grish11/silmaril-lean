@@ -44,7 +44,10 @@ Checks, each failing the run:
    the reference's (`--unfold`) token sequence, in order, comments and layout dropped,
    unless pinned in `UNRESOLVED_TOKEN_EXCEPTIONS`. A dead branch appears in no resolved
    configuration, so only this check sees it.
-6. **Resource limits** (`LIMITS`): the reference accepts, with its truncation warning
+6. **Configuration forms** (`FORM_REJECTED`): without `-D`, both reject in `-f wat`,
+   `--desugar` and `-f wasm` with the field-position diagnostic (the candidate's exact
+   line); under every assignment both accept with the same `-D` output.
+7. **Resource limits** (`LIMITS`): the reference accepts, with its truncation warning
    exactly where expected; the candidate gives exactly its resource-exit line, or, for
    the 13-input conjunction, accepts with the reference's stitched output.
 """
@@ -96,6 +99,10 @@ FIXTURES = {
     "later_global_inferred_guarded.wax": ["p"],
     "later_global_same_name.wax": ["p"],
     "later_global_differing_types.wax": ["p"],
+    # Upstream's `test/cram-tests/cond-field-position.t/same.wax` (ocsigen/wax a7cd5b17),
+    # verbatim: the field `f` at the same position in both branches' struct types, so
+    # the access outside the conditional converts.
+    "field_position_same.wax": ["p"],
 }
 
 # fixture -> why the candidate's unresolved Wax WAT may differ from the reference's
@@ -152,6 +159,61 @@ REJECTED = {
 }
 
 
+# fixture -> (its variables, a substring of the reference's error, the candidate's exact
+# line): sources both compilers reject without `-D`, in `-f wat`, `--desugar` and
+# `-f wasm` alike, with the same diagnostic, before the refusal to emit open
+# conditionals; and both accept under every assignment, with the same `-D` output. The
+# struct field access outside the conditional has a different form in different
+# configurations (upstream's configuration-form check, `report_configuration_forms`).
+FORM_REJECTED = {
+    # Upstream's `test/cram-tests/cond-field-position.t/moved.wax` (ocsigen/wax a7cd5b17),
+    # verbatim: `make()` returns an `s1` under `p` and an `s2` otherwise, where `f` is at
+    # another position; `make().f` (bytes 243-251, upstream's 17:12) has no single form.
+    "field_position_moved.wax": (
+        ["p"],
+        "The field 'f' is at a different position in the struct types this value has",
+        "error: 243-251: The field `f` is at a different position in the struct types this "
+        "value has under different conditional annotations, so this access has no single "
+        "WebAssembly form."),
+}
+
+
+def check_form_rejected(wax, wasm_tools, cand, fail):
+    for fx, (vars_, ref_text, cand_line) in FORM_REJECTED.items():
+        path = DIR + fx
+        with tempfile.TemporaryDirectory() as d:
+            for mode in (["-f", "wat"], ["-f", "wat", "--desugar"], ["-f", "wasm"]):
+                key = " ".join(mode)
+                try:
+                    r = invoke("reference", wax, path, mode, d, "rw", False)
+                    c = invoke("candidate", cand, path, mode, d, "cw", True)
+                except Failure as e:
+                    fail(f"{fx} [{key}]: {e}")
+                    continue
+                if r.kind != "reject" or ref_text not in " ".join(r.stderr.split()):
+                    fail(f"{fx} [{key}]: expected the reference to reject with {ref_text!r}")
+                elif c.kind != "reject" or c.line != cand_line:
+                    fail(f"{fx} [{key}]: expected exactly {cand_line!r}, got {c.kind}: {c.line!r}")
+                else:
+                    print(f"{fx} [{key}]: both reject with the field-position error (pinned)")
+            for bits in itertools.product([False, True], repeat=len(vars_)):
+                defs = [x for v, b in zip(vars_, bits) for x in ("-D", f"{v}={'true' if b else 'false'}")]
+                key = ",".join(f"{v}={int(b)}" for v, b in zip(vars_, bits))
+                try:
+                    rd = invoke("reference", wax, path, [*defs, "-f", "wat", "--desugar"], d, "rd", False)
+                    cd = invoke("candidate", cand, path, [*defs, "-f", "wat", "--desugar"], d, "cd", True)
+                    if rd.kind != "accept" or cd.kind != "accept":
+                        fail(f"{fx} [{key}]: expected both to accept, got reference {rd.kind}, "
+                             f"candidate {cd.kind} ({cd.line})")
+                    elif normalize(wasm_tools, rd.text, d, f"{fx} [{key}] reference -D") != \
+                            normalize(wasm_tools, cd.text, d, f"{fx} [{key}] candidate -D"):
+                        fail(f"{fx} [{key}]: candidate -D output differs from the reference's")
+                    else:
+                        print(f"{fx} [{key}]: both accept; -D outputs agree")
+                except Failure as e:
+                    fail(f"{fx} [{key}]: {e}")
+
+
 def check_rejected(wax, cand, fail):
     for fx, (vars_, ref_text, cand_line) in REJECTED.items():
         path = DIR + fx
@@ -189,6 +251,11 @@ REFERENCE_NONCOMMUTING = {
         "the primary run (then-first) types `f`'s `y` as `anyref`; the `-D p=false` compile "
         "types it as `eqref`",
         "(local $y anyref)", "(local $y eqref)"),
+    ("field_position_same.wax", "p=0"): (
+        "`get` is outside the conditional, typed in the primary run (`make` returns `s1`), "
+        "so the stitched access is `struct.get $s1 $f`; the `-D p=false` compile reads it "
+        "from `s2`. Both are valid: `f` is at the same position",
+        "struct.get $s1 $f", "struct.get $s2 $f"),
 }
 
 
@@ -551,6 +618,7 @@ def main():
         except Failure as e:
             fail(f"{fx}: {e}")
     check_rejected(wax, cand, fail)
+    check_form_rejected(wax, wasm_tools, cand, fail)
     limits(wax, wasm_tools, cand, fail)
     for k in set(REFERENCE_NONCOMMUTING) - seen_noncommuting:
         fail(f"{k}: REFERENCE_NONCOMMUTING entry not exercised")

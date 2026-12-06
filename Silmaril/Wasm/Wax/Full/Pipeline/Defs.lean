@@ -192,10 +192,44 @@ where
       | .conditional _ th el => inBranch th.desc <|> (el.bind (inBranch ·.desc))
       | _ => none
 
+/-- Upstream's configuration-form check for struct field accesses
+(`report_configuration_forms`, `Field_form`). The forms are every configuration's
+(`Lower.FieldForm`), keyed by the access's source span. An access is rejected when two
+of its forms name different struct types with the field at different positions: its
+`struct.get` or `struct.set` of one type, which the module lowered as one would use in
+every configuration, then reads or writes another field. The same position in different
+types is accepted (the access is valid on the others, or validating the lowered module
+reports it), and so is the same type name at different positions (a type redefined per
+configuration is named, and its field resolves in each). The first rejected access in
+source order is reported.
+
+The forms are sorted by span once (stably, so each group keeps its forms' order) and
+grouped. Within a group, with `(t₀, k₀)` its first form, two forms differ in both type
+and position exactly when some form differs from the first in both, or the group has
+both a `(t₀, k)` with `k ≠ k₀` and a `(t, k₀)` with `t ≠ t₀` (`formsConflict`: linear,
+at most three scans of the group). -/
+def configurationFormError (forms : List Lower.FieldForm) : Option String :=
+  let sorted := forms.mergeSort fun a b => a.span.1 < b.span.1 || (a.span.1 == b.span.1 && a.span.2 ≤ b.span.2)
+  (sorted.splitBy (·.span == ·.span)).findSome? fun
+    | f :: rest =>
+      if formsConflict f rest then
+        some s!"{f.span.1}-{f.span.2}: The field `{f.field}` is at a different position in the struct types this value has under different conditional annotations, so this access has no single WebAssembly form."
+      else none
+    | [] => none
+where
+  /-- Whether a group (first form `f`, then `rest`) has two forms differing in both type
+  and position: linear, at most three scans of `rest`. -/
+  formsConflict (f : Lower.FieldForm) (rest : List Lower.FieldForm) : Bool :=
+    rest.any (fun g => g.typeName != f.typeName && g.index != f.index) ||
+      (rest.any (fun g => g.typeName == f.typeName && g.index != f.index) &&
+       rest.any (fun g => g.typeName != f.typeName && g.index == f.index))
+
 /-- Type-check every configuration of `m`'s open conditionals, returning the variables and
 each configuration with its own isolated lowering (the specialized module lowered on its
 own, as `-D` would). A `let` directly inside a surviving statement-level branch is
-rejected first, as upstream rejects it. -/
+rejected first, as upstream rejects it. Once every configuration has type-checked, a
+struct field access whose form differs between them is rejected
+(`configurationFormError`), as upstream reports it after checking the configurations. -/
 def checkConfigurations (o : Options) (m : Module Loc) :
     Except Error (Conditions.Vars × List (Conditions.Config × Text.Module)) := do
   if let some msg := annotationInConditional m then throw (.typing msg)
@@ -212,16 +246,21 @@ def checkConfigurations (o : Options) (m : Module Loc) :
         s!"more than 4096 distinct guard outcomes ({n} found before stopping); not explored (resource exit, module lane)")
   let mut seen : List (Module Loc × Text.Module) := []
   let mut out : List (Conditions.Config × Text.Module) := []
+  -- Each distinct specialization's forms, once (a repeated one adds no new pair), one
+  -- batch per specialization, latest first; flattened once, in order.
+  let mut batches : List (List Lower.FieldForm) := []
   for ρ in configs do
     -- A non-empty environment makes `specialize` evaluate the now constant conditions.
     let mc ← (specialize [("<configuration>", .bool true)] (Conditions.apply vars ρ m)).mapError .specialize
     let t ← match seen.lookup mc with
       | some t => pure t
       | none => do
-        let t ← (Lower.lowerModule mc (moduleOptions o)).mapError classify
+        let (t, _, _, fs) ← (Lower.lowerModuleAll mc { moduleOptions o with collectForms := true }).mapError classify
         seen := (mc, t) :: seen
+        batches := fs :: batches
         pure t
     out := out ++ [(ρ, t)]
+  if let some msg := configurationFormError batches.reverse.flatten then throw (.typing msg)
   return (vars, out)
 
 /-! ## The stitched output, validated per configuration

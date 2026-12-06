@@ -611,6 +611,53 @@ The full compiler does the same for module-level and statement-level conditional
   specializing (`Preprocess.specialize`), and runs the whole lowering on it. Identical
   specializations run once, and the first failure is the verdict. An ill-formed
   condition is upstream's error.
+- **Configuration forms: struct field accesses.** Once every configuration has
+  type-checked, `checkConfigurations` rejects a struct field access whose form differs
+  between configurations (`configurationFormError`). This is upstream's
+  `report_configuration_forms` for its `Field_form`: a module lowered as one gives each
+  access a single `struct.get`/`struct.set`, which reads or writes another field in a
+  configuration where the field is elsewhere. The implemented subset:
+  - **Collected.** Each configuration's lowering records, with `collectForms`, every
+    `structGet`/`structSet` in its function bodies (`Lower.fieldForms`, over every
+    operand and body). A form is the access's source span, the receiver's declared struct
+    type (`ref $t` or exact), and the field's numeric position in that type: its first
+    field of that name, `..` splices expanded.
+  - **Not collected.** A receiver that is not such a type records nothing (an abstract
+    heap type, an array, a method dispatch on a value without that field), as upstream.
+    Global and other initializers are not walked: a struct access is not a constant
+    expression.
+  - **The rule.** Forms are keyed by span across configurations; an access is rejected
+    when two of its forms name different types with the field at different positions.
+    The same position in different types is accepted, and so is the same type name at
+    different positions (a type redefined per configuration). An access inside a
+    conditional branch is compared across the configurations that select it. Each
+    distinct specialization contributes its forms once; they are sorted by span once
+    and grouped, and each group is decided in linear time (`formsConflict`, at most
+    three scans; checked against the pairwise rule on every small group in
+    `Pipeline.Tests`).
+  - **Diagnostic and precedence.** The first rejected access in source order is reported,
+    with upstream's text and the access's span ("The field `f` is at a different
+    position in the struct types this value has under different conditional
+    annotations, so this access has no single WebAssembly form."). It is a typing error,
+    so in `--desugar` and binary it comes before the refusal to emit open conditionals,
+    as upstream's does. A configuration's own type error comes first.
+  - **Not implemented.** Upstream's other configuration forms, a literal or a cast typed
+    by a conditional type alias (`Literal_form`, `Cast_form`), are not checked.
+
+  `stitch.py` pins upstream's `cond-field-position.t` fixtures, verbatim:
+  - `field_position_moved` (`FORM_REJECTED`): rejected without `-D` in all three modes,
+    with the candidate's exact line at `make().f` (bytes 243-251, upstream's 17:12);
+    `-D p` and `-D p=false` both accept, with the reference's output.
+  - `field_position_same` (in `FIXTURES`): both accept, with the reference's tokens.
+
+  `Pipeline.Tests` pins the rule on forms, and these sources with `wax` v0.3.0's
+  verdicts: an access in a statement-level branch and one under another variable
+  (rejected), a `struct.set` (rejected), an annotated receiver and a type redefined per
+  configuration (accepted), and a configuration's type error taking precedence.
+
+  Before this check, owner-run parity accepted `moved` with `struct.get $s1 $f`, which
+  reads `a` when `make` returns an `s2`. Upstream stitches the same, and it is the form
+  check that rejects it.
 - **Lowering.** `Lower.lowerModule` lowers a `#[if]` field to `Text.ModuleField.moduleIf`
   with each branch lowered in turn (`Lower.lowerFields`). The module-wide environment is
   the union of the branches' declarations, with each branch lowered in its own scope
