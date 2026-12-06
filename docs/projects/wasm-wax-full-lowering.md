@@ -1219,6 +1219,28 @@ precedence unchanged.
   statement-level ones, in source order). The labels are therefore not trusted from the
   lowering's output alone; a provenance with a side owner other than the plan's fails
   (`Pipeline.Tests`, field-level and statement-level).
+- **Shape anchored to the plan.** The vector fixes the owners in order but not the
+  shape. These provenances all keep the same vector:
+  - a parent with one child, and the same two conditionals recorded as siblings;
+  - a then-nested conditional, and the same one recorded as the parent's absent else;
+  - a function's statement conditional, and the same one recorded as a field-level
+    conditional.
+
+  The owner trees (`Provenance.ownerTree`, `planTree` over the same source items) keep
+  what the vector drops: field-level and statement-level conditionals, each body's
+  statement conditionals as a group, nesting, and an absent else apart from an empty
+  one. They must be equal too, also before any reference is consulted. `Pipeline.Tests`
+  pins each of the three tamperings above, with its vector unchanged, failing on shape.
+
+  **What this does not prove.** The trees name positions, not source conditionals: two
+  sibling conditionals of the same shape and owners give the same tree in either order.
+  Their labels agree either way. Which source conditional sits at each position rests on
+  a premise: the lowering emits conditionals in source order. For field-level
+  conditionals that is checked (`reorderGuardedNeeded`; a reordered output leaves the
+  provenance incomplete). For statement-level ones it holds by construction (each body
+  is elaborated in order), but it is not proved. A `Piece` carries no source span, so
+  this is not an identity check. `Pipeline.Tests` pins the equal trees of two such
+  siblings.
 - **Hardened checks** (`checkOwnerParity`).
   - Every side present in the combined output is checked against its owner's reference
     even when it is empty: the owner must have lowered that side itself, with the same

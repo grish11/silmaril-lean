@@ -449,6 +449,18 @@ partial def planOwners (os : Lower.OwnerScopes) (is : List Conditions.Item) : Li
         ((el.map fun e => os.ownerRun k false :: planOwners os e).getD [])
     | .body _ b => planOwners os b
 
+/-- The plan's owner tree (`Provenance.OwnerTree`), walked over the plan's own items from
+the source: the items outside any body are field-level conditionals, those inside a body
+(`.body`) statement-level ones. -/
+partial def planTree (os : Lower.OwnerScopes) (inBody : Bool) (is : List Conditions.Item) :
+    List Provenance.OwnerTree :=
+  is.map fun
+    | .cond k _ th el =>
+      let t := (os.ownerRun k true, planTree os inBody th)
+      let e := el.map fun e => (os.ownerRun k false, planTree os inBody e)
+      if inBody then .stmt t e else .field t e
+    | .body _ b => .body (planTree os true b)
+
 /-- The largest plan whose runs' references are lowered for the owner-run parity check;
 beyond it the parity is not checked (the isolated guard decides). -/
 def parityRunBound : Nat := 256
@@ -467,6 +479,12 @@ def ownerParity (o : Options) (m : Module Loc) (os : Lower.OwnerScopes) (t : Tex
   -- order, must be the plan's, walked independently over its source items.
   unless Provenance.ownerSequence prov == planOwners os (Conditions.items m) do
     return .error "the provenance's owners differ from the plan's owners for the same conditionals"
+  -- The vector alone does not fix the shape: a nested conditional moved out to a sibling,
+  -- a then-nested one moved to an absent else, or a statement conditional recorded as a
+  -- field-level one keeps it. The owner trees keep field and statement groups, nesting
+  -- and absent elses.
+  unless Provenance.ownerTree prov == planTree os false (Conditions.items m) do
+    return .error "the provenance's conditionals differ in shape from the plan's (field and statement groups, nesting or else sides)"
   let mut refs : List (Nat × Provenance.Reference) := []
   let mut name0 : Option String := none
   for r in [0:os.runs] do
