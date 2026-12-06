@@ -91,7 +91,7 @@ out = f()
 "#, "wider", some "3", none, "", some (.unsupported .lambda)⟩,
   ⟨"comprehension_body", r#"f = lambda xs: [x for x in xs]
 out = f([1, 2])
-"#, "wider", some "[1, 2]", none, "", some (.unsupported .comprehensionPosition)⟩,
+"#, "shared", some "[1, 2]", none, "", none⟩,
   ⟨"bare_filter", "out = [x for x in [1, 2] if lambda: False if x > 1]\n",
     "wider", some "[2]", none, "", some (.expected "an expression")⟩,
   ]

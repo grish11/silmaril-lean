@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Languages.Starlark.Modules.Resolve.Lambda.Defs
 public import Silmaril.Languages.Starlark.Functions.Closure.Thms
+public import Silmaril.Languages.Starlark.Functions.Comprehensions.Expression.Thms
 import Silmaril.Proofs.Languages.Starlark.Modules.Resolve.Lambda
 
 public section
@@ -12,7 +13,8 @@ open Functions Lists Lists.Iteration
 open Functions.Lowering.Resolve (Context)
 
 open Silmaril.Proofs.Languages.Starlark.Modules.Resolve.Lambda (links_iff parameter_resolves_local
-  through_two_headers forwards_address default_and_capture_at_site returned_child_iff returned_child_defaultError)
+  through_two_headers forwards_address default_and_capture_at_site returned_child_iff returned_child_defaultError
+  staged_lambda_return closure_ignores_body)
 local notation "Expr" => Comprehensions.Expression
 
 /-- Linking a lambda adds one anonymous declaration after its body declarations
@@ -97,5 +99,45 @@ theorem returnedLambda_defaultError (program : Program) (available : List Declar
     Exec program available state ((.closure id : Expr).returnCode Comprehensions.directStages)
       (.error error (restoreCaller state reached)) :=
   returned_child_defaultError program available id state reached error failed
+
+/-- Linking a staged lambda expression stores its existing return code in the
+anonymous declaration, not a computation to execute at the creation site. -/
+theorem finishLambda_stagedReturn (header : LambdaSignature) (signature : Signature)
+    (defaults reads : List Binding) (body : Expr) (staged : ∀ expr, body ≠ .plain expr) :
+    (finishLambda header signature defaults body reads).1.body = body.returnCode Comprehensions.directStages :=
+  staged_lambda_return header signature defaults reads body staged
+
+/-- An operational run of the activated lambda body matches the existing
+staged-return denotation, including its exact fault state. -/
+theorem execStagedLambdaReturn_iff (header : LambdaSignature) (signature : Signature)
+    (defaults reads : List Binding) (body : Expr) (staged : ∀ expr, body ≠ .plain expr)
+    (program : Program) (available : List DeclarationId) (state : State) (out : Outcome Flow) :
+    Exec program available state (finishLambda header signature defaults body reads).1.body out ↔
+      Outcome.resume (denoteBody program available (body.body Comprehensions.expressionSlot) state)
+        (fun flow => match flow with
+          | .next => denoteBody program available (Comprehensions.returnSaved Comprehensions.expressionSlot)
+          | signal => pure signal) = out := by
+  rw [finishLambda_stagedReturn header signature defaults reads body staged]
+  exact body.exec_return_iff_denoteOrder program available state out
+
+/-- A first-iterable, clause or head fault never reaches the return suffix.
+The expression's reached state is the body's error state, before the ordinary
+call boundary restores its caller. -/
+theorem execStagedLambdaReturn_error (header : LambdaSignature) (signature : Signature)
+    (defaults reads : List Binding) (body : Expr) (staged : ∀ expr, body ≠ .plain expr)
+    (program : Program) (available : List DeclarationId) (state stopped : State) (error : Lists.Error)
+    (failed : denoteBody program available (body.body Comprehensions.expressionSlot) state = .error error stopped) :
+    Exec program available state (finishLambda header signature defaults body reads).1.body (.error error stopped) := by
+  apply (execStagedLambdaReturn_iff header signature defaults reads body staged program available state _).mpr
+  rw [failed]
+  rfl
+
+/-- After reaching the end of the defaults, creation uses the signature and
+live captures but does not inspect or evaluate the declaration's body. -/
+theorem createClosure_ignoresBody (program other : Program) (id : DeclarationId) (decl : Declaration)
+    (body : Functions.Body) (defaults : List Lists.Value) (state : State)
+    (found : program[id]? = some decl) (foundOther : other[id]? = some { decl with body := body }) :
+    createClosure program id defaults state = createClosure other id defaults state :=
+  closure_ignores_body program other id decl body defaults state found foundOther
 
 end Silmaril.Languages.Starlark.Modules.Resolve

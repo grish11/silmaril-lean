@@ -103,8 +103,8 @@ out = f()
     "duplicate parameter: x", (some (.duplicateParameter "x"))⟩,
   ⟨"mixed_staged_body", r#"f = lambda: (lambda: 7, [x for x in [2]])
 out = f()[0]()
-"#, "wider", (some "7"), none,
-    "", (some (.unsupported .comprehensionPosition))⟩,
+"#, "shared", (some "7"), none,
+    "", none⟩,
   ⟨"staged_nested_default", r#"f = lambda: lambda a=[x for x in [2]]: a
 out = f()()
 "#, "wider", (some "[2]"), none,
