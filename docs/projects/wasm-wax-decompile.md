@@ -207,15 +207,15 @@ Declared limits (binary direction):
 | `stack-switching/symmetric_switch.wat` | roundtrip | the elem declare segment is not preserved but regenerated from ref.func uses in code order (undocumented): the input's declare func $ping $pong recompiles as declare func $pong $ping |
 | `stack-switching/symmetric_switch.wat` | faithful | the elem declare segment is regenerated in ref.func use order, as for roundtrip |
 
-Source direction (204 accepted cases of tests/wax-full/cases):
+Source direction (209 accepted cases of tests/wax-full/cases):
 
 | check | outcomes over the accepted source cases |
 |---|---|
-| roundtrip | bytes: 190, differs: 14 |
-| faithful | bytes: 194, differs: 10 |
-| names | lost 1 of 13: 1, lost 1 of 2: 1, lost 1 of 3: 1, lost 1 of 6: 1, lost 5 of 12: 1, lost 5 of 7: 1, ok: 198 |
-| custom | ok: 204 |
-| fixpoint | differs: 2, ok: 202 |
+| roundtrip | bytes: 193, differs: 16 |
+| faithful | bytes: 199, differs: 10 |
+| names | lost 1 of 13: 1, lost 1 of 2: 1, lost 1 of 3: 2, lost 1 of 5: 1, lost 1 of 6: 1, lost 5 of 12: 1, lost 5 of 7: 1, lost 6 of 29: 1, ok: 200 |
+| custom | ok: 209 |
+| fixpoint | differs: 4, ok: 205 |
 
 Declared limits (source direction, sources.toml):
 
@@ -228,10 +228,10 @@ Declared limits (source direction, sources.toml):
 | names | 2 | the local names follow the reordered locals, so the name at each local index changes |
 | roundtrip | 2 | the decompiler infers a local's type from its initializer, so a local declared at an abstract supertype ((ref eq), (ref struct)) is recompiled at the narrower concrete type; --faithful keeps the declared type |
 | roundtrip | 1 | the simplifier folds ref.func f; ref.cast; call_ref into call f (the normalization --faithful turns off) |
-| roundtrip | 2 | a function whose type is structurally equal to a named function type used by a reference is decompiled without that type name, and recompiling adds a new function type; each further decompile/recompile cycle adds one more (7, 8, 9, 10 types over four cycles) |
+| roundtrip | 4 | a function whose type is structurally equal to a named function type used by a reference is decompiled without that type name, and recompiling adds a new function type; each further decompile/recompile cycle adds one more (7, 8, 9, 10 types over four cycles) |
 | faithful | 1 | as for roundtrip: an added function type, and a (ref func) local recompiled as (ref $t) |
-| fixpoint | 2 | each cycle adds a function type (see roundtrip), so the Wax text never reaches a fixpoint |
-| names | 2 | names the compiler synthesizes that are not Wax identifiers ($<func:add>, $<string>) are renamed (t) on decompilation; a justified normalization since such a name cannot be written in Wax |
+| fixpoint | 4 | each cycle adds a function type (see roundtrip), so the Wax text never reaches a fixpoint |
+| names | 5 | names the compiler synthesizes that are not Wax identifiers ($<func:add>, $<string>) are renamed (t) on decompilation; a justified normalization since such a name cannot be written in Wax |
 | names | 1 | an empty module name is dropped by the decompiler (#![module = ""] is not printed) |
 | names | 1 | the decompiler recovers the labelled loop as an unlabelled while with a continue-expression; recompiling names the loop label 'loop' instead of the original 'l' |
 

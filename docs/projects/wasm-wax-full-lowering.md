@@ -594,7 +594,40 @@ Earlier runs exposed disagreements that are now fixed:
 - trailing values in check position;
 - exact references to defined functions;
 - recursion groups;
-- repeated parameter names.
+- repeated parameter names;
+- synthesized function types (`Lower.Reuse`, upstream's `make_type_remap`). A function
+  used as a value has the synthesized type `<func:f>`. Upstream rewrites each reference
+  to it to a declared type of the same shape in scope; the Lean lowering kept
+  `<func:f>`. Otherwise upstream emits the synthesized type as an extra definition,
+  which the Lean lowering did only when an instruction referred to it. So a global or
+  local whose type was `(ref $<func:f>)` referred to a type it never defined: invalid
+  WAT in `-f wat` and `--desugar`, and "unknown type" in `-f wasm`. Examples:
+  - `const f = id;` with `fn id(x: i32)`;
+  - upstream's `type-alias.t/reuse.wax` and `unused-types-lowered-names.t/inferred.wax`,
+    which upstream accepts in every mode.
+
+  The key (`reuse_key`) is the definition as written, plain aliases expanded and
+  conditional ones kept by name. Upstream's key keeps each parameter's annotation, so
+  only a final, parameterless function type without a supertype or descriptor is ever
+  reused.
+  - **Scope:** the top-level types, the last of a shape winning; inside a conditional
+    branch, its own types first, the first of a shape winning, then the enclosing scope.
+  - **`rec` groups:** upstream also reuses a member of a `rec` group of several types, and
+    then rejects the module ("Type mismatch: this produces a value of type '(ref (func
+    …))', but type '(ref $b)' is expected"), since that type is not the function's own.
+    Here such a reference is reported **unsupported** in every mode, never accepted, and
+    not with upstream's message (`Reuse.recSentinel`). A name with several inline
+    signatures (same-name functions in disjoint branches) is not reused.
+  - **Emission:** when an instruction refers to it, or a value type of a function,
+    global, table or element segment does, at any depth of `(@if …)`. Imports, tags and
+    type definitions are not visited, since a synthesized name cannot be written there.
+    The order is the reference's hash-table traversal (`HashOrder`), checked
+    byte-for-byte on modules with six names reached first by values or by instructions
+    in different orders.
+  - **Pinned:** the corpus `functions` family (`synth_reuse_alias`, `synth_reuse_plain`,
+    `synth_extra_param`, `synth_extra_global`), and `stitch.py` (upstream's `reuse-func`
+    and three branch-scope fixtures, with the branch's first-wins pinned as upstream's
+    own non-commutation).
 
 ## Unresolved conditionals
 

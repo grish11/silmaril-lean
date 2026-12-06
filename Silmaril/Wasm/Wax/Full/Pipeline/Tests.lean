@@ -1187,4 +1187,25 @@ def aliasFormsOf (src : String) : Option (List Lower.AliasForm) := do
 -- an alias defined under a conditional but used by no literal or cast: accepted.
 #guard formVerdict (aliasTypes ++ "fn f() -> i32 { return 1; }\n") == some "accept"
 
+-- Synthesized function types and `rec` groups (`Lower.Reuse`): upstream reuses the last
+-- matching member of a `rec` group of several types and then rejects the module ("Type
+-- mismatch: … but type '(ref $b)' is expected"); here it is unsupported in every mode,
+-- naming the member upstream would reuse. A function with a parameter reuses nothing.
+def recReuse (members : String) (sig : String := "") : String :=
+  s!"rec \{ {members} }\nfn get({sig}) -> i32 \{ 1; }\nconst f = get;\n"
+def recMsg (b : String) : String :=
+  s!"not lowered yet: a function's synthesized type would reuse `{b}`, a member of a rec group; upstream reuses it and rejects the module (module lane)"
+#guard [Wat.Mode.wax, .plain].all fun mode =>
+  match compileWat {} mode (recReuse "type a = fn() -> i32; type b = fn() -> i32;").toUTF8 with
+  | .error (.unsupported "module" m) => m == recMsg "b"
+  | _ => false
+#guard match compile {} (recReuse "type a = fn() -> i32; type b = fn() -> i32;").toUTF8 with
+  | .error (.unsupported "module" m) => m == recMsg "b"
+  | _ => false
+#guard match compileWat {} .wax (recReuse "type a = fn() -> i32; type b = fn() -> i64;").toUTF8 with
+  | .error (.unsupported "module" m) => m == recMsg "a"
+  | _ => false
+#guard (compileWat {} .wax (recReuse "type a = fn() -> i32; type b = fn() -> i32;" "x: i32").toUTF8).toOption.map
+  (·.splitOn "(type $<func:get> (func (param $x i32) (result i32)))" |>.length) == some 2
+
 end Silmaril.Wasm.Wax.Full.Pipeline.Tests
