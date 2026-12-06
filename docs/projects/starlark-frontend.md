@@ -401,6 +401,9 @@ bounded plan. Zero and empty operands do not check mutation guards;
 nonempty self-update fails because Go's operand iterator guards the
 receiver even for a duplicate. The checked call preserves the caller's
 iterator stack and any earlier operand effects.
+Ordinary [`left - right`](starlark-builtins.md#ordinary-set-subtraction-left---right)
+uses the same checked difference plan on two reached sets after evaluating
+left then right. This does not admit set `-=` or other set operators.
 Set acquisition is also shared by comprehension clauses, but not by
 unpacking the set itself, spreads, or iterable builtins. For each item,
 each sequence node checks its arity before writing

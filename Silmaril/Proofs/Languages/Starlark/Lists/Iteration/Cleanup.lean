@@ -176,6 +176,7 @@ private theorem keeps_scalarOp (op : ScalarOp) (values : List Value) : Preserves
   split <;> first
   | exact keeps_attributeSelect _ _
   | intro state; exact keeps_except (percentQuery state.heap _ _) state
+  | intro state; unfold GoSet.differenceAt; split <;> rfl
   | exact keeps_except _
   | exact keeps_bind (keeps_except _) fun _ => keeps_pure _
   | exact keeps_bind (keeps_project _ _) fun _ => keeps_bind (keeps_project _ _) fun _ _ => rfl
