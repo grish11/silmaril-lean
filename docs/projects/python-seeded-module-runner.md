@@ -184,10 +184,21 @@ pending normal, break, continue, or Python-error completion while its
 cleanup runs on the reached state. Normal cleanup preserves that pending
 completion; abrupt cleanup replaces it. An exit from an inner loop in
 cleanup belongs to that inner loop and does not replace an enclosing
-pending exit. A bare `raise` uses the nearest active cleanup exception,
-or raises `RuntimeError` when there is none. Unreached statements after
-an exit are still checked. Model refusals skip cleanup, and a fuel cutoff
-retains the live cleanup cursor rather than delivering a Python exception.
+pending exit. Unreached statements after an exit are still checked. Model
+refusals skip cleanup, and a fuel cutoff retains the live cursor rather
+than delivering a Python exception.
+
+A protected module suite on this cursor can have one `except Name:` arm,
+without a target. A failed body looks up that name at the point of
+selection and uses the existing stock exception class matcher. A missing
+or invalid filter replaces the body exception; a nonmatching filter
+propagates it unchanged. Only normal body completion enters `else`.
+An error in `else` or the arm cannot reenter the same handler. A bare
+`raise` sees the nearest active handler or cleanup exception, and raises
+`RuntimeError` if there is none. Finishing an inner handler restores the
+outer active exception. Classes come from the caller's namespace or
+captured builtin object, never implicit provisioning. This cursor does
+not model handler targets, class tuples, or exception context objects.
 
 The [tuple-loop differential](../../scripts/check-python-bounded-tuple-for.py)
 and [integer-guard differential](../../scripts/check-python-integer-while.py)
@@ -197,7 +208,11 @@ Controls exercise ordered name reads and writes, nested exits, exhaustion,
 short-circuiting, and reached cutoff state. The
 [loop/finally differential](../../scripts/check-python-loop-finally.py)
 checks seven unchanged `testloopfinally` pins, their physical prefixes,
-and cleanup precedence, reached state and cutoffs inside cleanup.
+and cleanup precedence, reached state and cutoffs inside cleanup. The
+[typed handler differential](../../scripts/check-python-protected-handler.py)
+compares `testloopfinally1.py`, `testloopfinally5.py` and `testtry12.py`,
+with true-empty inputs and with explicitly supplied classes in each
+placement. It also checks selection failures and a cutoff inside an arm.
 
 ## Remaining call and closure inventory
 
