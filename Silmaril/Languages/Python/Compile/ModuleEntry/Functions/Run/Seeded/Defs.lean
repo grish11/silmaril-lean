@@ -2676,12 +2676,16 @@ def observeSequenceRead (space : Namespace) (heap : Heap)
       acceptCall destination value reached
     (⟨checked.mapError .ofCall, [], none⟩, reached)
 
-def observeNativeModuleBody (space : Namespace) (context : CallContext)
-    (body : Core.Closure.Executor.Body ⟨1, 0, 0⟩) : Effect × Heap :=
-  let invocation := prepareNativeModuleBody (callbackSession space context.heap) body
+def observeNativeModuleBodyWith (space : Namespace) (context : CallContext)
+    (session : Core.Module.Functions.Session) (body : Core.Closure.Executor.Body ⟨1, 0, 0⟩) : Effect × Heap :=
+  let invocation := prepareNativeModuleBody session body
   let (observed, reached) := observeDirectCall space (invocation.runPrefix context.table context.fuel).2.state
   let completion := observed.bind fun receipt => receipt.result.mapError .ofCall
   (⟨completion.map (fun _ => none), [], none⟩, reached)
+
+def observeNativeModuleBody (space : Namespace) (context : CallContext)
+    (body : Core.Closure.Executor.Body ⟨1, 0, 0⟩) : Effect × Heap :=
+  observeNativeModuleBodyWith space context (callbackSession space context.heap) body
 
 abbrev observeLocalImport := observeNativeModuleBody
 
@@ -2697,6 +2701,53 @@ def classStatementBuilder (space : Namespace) (context : CallContext) : Core.Clo
       | some .buildClass => .stock
       | some (.atom _) => .nonCallable
       | some _ => .unsupported
+
+/-- A linked method with one explicit named base resolves that base in the
+captured frame, not the separately supplied stock namespace. The builder
+still precedes the base lookup; a class with no explicit base does not read
+`object`. The unary stock type assertion uses the same checked evaluator as
+Ordinary, with reached captured reads. -/
+def observeClassBody (space : Namespace) (context : CallContext)
+    (body : Core.Closure.Executor.Body ⟨1, 0, 0⟩) : Effect × Heap :=
+  let fallback := fun _ : Unit => observeNativeModuleBody space context body
+  let heap := context.heap
+  let cutoff := (⟨.error .directCallFuelExhausted, [], none⟩, heap)
+  if context.fuel == 0 then cutoff else
+  match context.frameBuiltins, body with
+  | some object, .defineClass _ plan _ =>
+    match plan.bases, plan.method with
+    | [.single (.readGlobal base)], some _ =>
+      let builder := classStatementBuilder space context
+      let session := { callbackSession space heap with classBuilder := builder }
+      if builder != .stock then observeNativeModuleBodyWith space context session body else
+        match capturedNativeRead space heap object base with
+        | .error (.raised error) =>
+          if context.fuel < 2 then cutoff else (⟨.error (.raised error), [], none⟩, heap)
+        | .error failure => (⟨.error failure, [], none⟩, heap)
+        | .ok value =>
+          match ordinaryValue? value with
+          | none => (⟨.error .unsupported, [], none⟩, heap)
+          | some saved =>
+            let resolved := { session with globals := fun name => if name == base then some saved else session.globals name }
+            observeNativeModuleBodyWith space context resolved body
+    | _, _ => fallback ()
+  | some object, .assert (.stockTypeNe (.global callee) (.global actual) (.global expected)) (.ret (.literal .none)) =>
+    let native (name : String) : Except Core.Closure.Failure Core.Closure.Value := do
+      match capturedNativeRead space heap object name with
+      | .ok value => (ordinaryValue? value).elim (.error .unsupportedPreparedCall) .ok
+      | .error (.raised (.runtime error)) => throw (.defined error)
+      | .error _ => throw .unsupportedPreparedCall
+    let checked := Core.Closure.Executor.evalStockTypeNeWith heap native callee actual expected
+    let completion := match checked with
+      | .ok (.bool true) => if context.fuel < 3 then .error .directCallFuelExhausted else .ok none
+      | .ok (.bool false) =>
+        if context.fuel < 2 then .error .directCallFuelExhausted
+        else .error (.ofCall (callbackError space .assertionError))
+      | .error (.defined error) =>
+        if context.fuel < 2 then .error .directCallFuelExhausted else .error (.ofCall (callbackError space error))
+      | _ => .error (.directCallFault .unsupportedPreparedCall)
+    (⟨completion, [], none⟩, heap)
+  | _, _ => fallback ()
 
 def observeClassStatement (space : Namespace) (context : CallContext)
     (plan : Core.Closure.Executor.ClassStatement.Plan) : Effect × Heap :=
@@ -3204,7 +3255,8 @@ def observeTupleFor {scope : Scope} (space : Namespace) (context : CallContext)
 def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruction : Instruction scope)
     (lists : ListHeap := .empty) : Effect × Heap :=
   match instruction with
-  | .localImport body | .classBody body => finishGlobalWrites space (observeNativeModuleBody space context body)
+  | .localImport body => finishGlobalWrites space (observeNativeModuleBody space context body)
+  | .classBody body => finishGlobalWrites space (observeClassBody space context body)
   | .preparedClass plan => finishGlobalWrites space (observeClassStatement space context plan)
   | .scalar action => (⟨scalarBinding space context.heap action, [], none⟩, context.heap)
   | .tupleFor progress => observeTupleFor space context progress

@@ -31,6 +31,9 @@ theorem step_project
         | .error failure => .error failure (project reached))
       rw [← write]
       cases left.write reached slot value <;> rfl
+  | discard input =>
+    simp only [step, ← eval]
+    cases left.eval env input <;> rfl
   | storeAttribute receiver name source =>
     simp only [step, ← eval]
     cases left.eval env source with

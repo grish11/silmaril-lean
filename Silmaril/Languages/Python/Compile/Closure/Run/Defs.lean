@@ -49,6 +49,9 @@ inductive OperandTranslation {layout : Layout} : Body.Expr layout → Operand la
       (.flatListDisplay (items.map fun item => .literal (.int item)))
   | listDisplay (items : List Core.Module.TupleDispatch.Element) :
       OperandTranslation (.listDisplay items) (.flatListDisplay (items.map .literal))
+  | flatAppend (receiver argument : TupleItem layout) :
+      OperandTranslation (.flatAppend receiver argument)
+        (.flatListCall .append (tupleIndexOperand receiver) (tupleIndexOperand argument))
   | globalName (name : Source.Name) : OperandTranslation (.globalName name) (.readGlobal name)
   | readStockClass {source receiver} (read : NameReadTranslation source receiver) :
       OperandTranslation (.readStockClass source) (.readStockClass receiver)
@@ -111,6 +114,8 @@ def operand? {layout : Layout} : (source : Body.Expr layout) →
   | .parallelItem item => some ⟨tupleIndexOperand item, .parallelItem item⟩
   | .loopList items => some ⟨.flatListDisplay (items.map fun item => .literal (.int item)), .loopList items⟩
   | .listDisplay items => some ⟨.flatListDisplay (items.map .literal), .listDisplay items⟩
+  | .flatAppend receiver argument =>
+    some ⟨.flatListCall .append (tupleIndexOperand receiver) (tupleIndexOperand argument), .flatAppend receiver argument⟩
   | .none => some ⟨.literal .none, .none⟩
   | .integer value => some ⟨.literal (.int value), .integer value⟩
   | .float64 value => some ⟨.literal (.float64 value), .float64 value⟩
@@ -260,6 +265,8 @@ inductive TryActionTranslation {layout : Layout} :
     Body.TryAction layout → Action layout (Operand layout) → Prop where
   | store {slot source operand} (value : OperandTranslation source operand) :
       TryActionTranslation (.store slot source) (.store slot operand)
+  | discard {source target} (translated : OperandTranslation source target) :
+      TryActionTranslation (.discard source) (.discard target)
   | storeAttribute {receiver target name source operand}
       (rhs : ArgumentTranslation source operand) (object : OperandTranslation receiver target) :
       TryActionTranslation (.storeAttribute receiver name source) (.storeAttribute target name operand)
@@ -276,6 +283,7 @@ inductive TryActionTranslation {layout : Layout} :
 def tryAction? {layout : Layout} : (source : Body.TryAction layout) →
     Option {target // TryActionTranslation source target}
   | .store slot source => (operand? source).map fun value => ⟨.store slot value.val, .store value.property⟩
+  | .discard source => (operand? source).map fun value => ⟨.discard value.val, .discard value.property⟩
   | .storeAttribute receiver name source => do
     let value ← argument? source
     let object ← operand? receiver

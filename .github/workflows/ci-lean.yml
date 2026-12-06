@@ -47,6 +47,7 @@ env:
     tests/languages/python/source-module-entry/check_return_local_call.py
     scripts/check-python-stock-classinfo.py
     scripts/check-python-linked-for.py
+    scripts/check-python-linked-list.py
     scripts/check-python-linked-parallel-assignment.py
     scripts/check-python-class-literal-unpack.py
     scripts/check-python-protected-name-augment.py

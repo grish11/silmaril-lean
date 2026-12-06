@@ -1,0 +1,170 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""Check linked list allocation and stock append against CPython 3.13.5."""
+
+import ast
+from pathlib import Path
+import runpy
+import sys
+import textwrap
+
+ROOT = Path(__file__).resolve().parents[1]
+PEER = runpy.run_path(str(ROOT / 'scripts/check-python-linked-name-augment.py'))
+REPLAY = PEER['REPLAY']
+LEAN = PEER['LEAN'].replace('  if profile == "builtin" then', '''  if profile == "stock" then
+    Seeded.linkedClassSeed ⟨[], [("object", .stockObjectClass), ("type", .stockTypeClass),
+      ("list", .builtin .list)]⟩ (Core.Text.ofString "__main__")
+  else if profile == "builtin" then''').replace('private def outcome', r'''
+private def listElement : Core.Module.TupleDispatch.Element → Json
+  | .text value => toJson (String.ofList (value.points.map (fun p => Char.ofNat p.toNat)))
+  | other => viewElement other
+
+private def allocations (heap : Core.Closure.Heap) : Nat :=
+  ((List.range heap.next).filter fun n => match heap.contents n with
+    | some (.flatList object) | some (.flatListData object _) | some (.nestedListData object _) => object.address == n
+    | _ => false).length
+
+private def lists (heap : Core.Closure.Heap) (lookup : String → Option Core.Closure.Value) : Json :=
+  Json.mkObj (names.map fun name => (name, match lookup name with
+    | some (.flatList object) => Json.mkObj [("identity", toJson object.address),
+        ("items", toJson ((heap.flatListContents? object).map (·.map listElement)))]
+    | _ => Json.null))
+
+private def outcome''').replace('("enters", toJson enters)',
+    '("enters", toJson enters), ("lists", lists reached.heap reached.globals), '
+    '("allocations", toJson (allocations reached.heap))').replace(
+    '("receipts", toJson (run.calls.map',
+    '("lists", lists run.heap (fun n => (run.residual.lookupGlobal n).bind Seeded.ordinaryValue?)),\n'
+    '        ("receipts", toJson (run.calls.map')
+CONTROLS = {
+    'fresh_and_aliased': (None, 2, 1, '''
+        def f():
+            global x, global_x, marker
+            a = [1, 's', True, None]
+            b = [1, 's', True, None]
+            x = a
+            global_x = b
+            marker = x
+            a.append(-2)
+        f()
+    '''),
+    'loop_and_cleanup': (None, 1, 1, '''
+        def f():
+            global x
+            x = []
+            try:
+                for c in 'ab':
+                    x.append(c)
+            finally:
+                x.append(None)
+        f()
+    '''),
+    'unbound_receiver_masks_argument': ('unboundLocal', 0, 1, '''
+        def f():
+            a.append(absent)
+            a = []
+        f()
+    '''),
+    'missing_argument_preserves_previous_write': ('nameError "absent"', 1, 1, '''
+        def f():
+            global x, marker
+            x = []
+            marker = x
+            x.append(2)
+            try:
+                x.append(absent)
+            finally:
+                x.append(3)
+        f()
+    '''),
+    'captured_alias': (None, 1, 1, '''
+        def f():
+            global x
+            a = []
+            def g():
+                a.append(7)
+            g()
+            x = a
+        f()
+    '''),
+    'receiver_profile_masks_argument': ('unsupportedPreparedCall', 0, 1, '''
+        def f():
+            x = 4
+            x.append(absent)
+        f()
+    '''),
+    'class_rebind': (None, 1, 1, '''
+        class O(object):
+            def __init__(self):
+                self = ['local']
+        o = O()
+        assert type(o) != list
+        tail = 1
+    '''),
+    'type_lookup_before_argument': ('nameError "type"', 0, 0, '''
+        assert type(absent) != later
+    '''),
+    'nonliteral_display': ('compiler', 0, 0, '''
+        def f(a):
+            x = [a]
+    '''),
+    'nonpositional_append': ('compiler', 0, 0, '''
+        def f():
+            x = []
+            x.append(object=1)
+    '''),
+}
+
+
+def main():
+    assert sys.implementation.name == 'cpython' and sys.version_info[:3] == (3, 13, 5)
+    emit = PEER['PEER']['EMIT']
+    snippets, stock = [], {}
+    for i, (name, (failure, _, _, raw)) in enumerate(CONTROLS.items()):
+        source = textwrap.dedent(raw).strip() + '\n'
+        profile = 'stock' if name == 'class_rebind' else 'empty'
+        env = {'__builtins__': {}}
+        if profile == 'stock':
+            env['__builtins__'].update(object=object, type=type, list=list, __build_class__=__build_class__)
+            env['__name__'] = '__main__'
+        try:
+            exec(compile(source, name, 'exec', dont_inherit=True), env)
+            assert failure in (None, 'compiler'), name
+        except AttributeError as exc:
+            assert failure == 'unsupportedPreparedCall' and str(exc) == "'int' object has no attribute 'append'"
+        except UnboundLocalError as exc:
+            assert failure == 'unboundLocal' and "'a'" in str(exc)
+        except NameError as exc:
+            assert failure == f'nameError "{exc.name}"' and str(exc) == f"name '{exc.name}' is not defined"
+        stock[name] = env
+        _, mark, module = emit(ast.parse(source), source).partition('public def pythonSource')
+        assert mark, name
+        snippets.append(f'section\nopen Source\nprivate def p{i}' + module.replace(' : Module ', ' : Source.Module ', 1)
+                        + f'\n#eval observe "{name}" "{profile}" p{i}\nend\n')
+    observed = REPLAY['run_batch'](ROOT, REPLAY['PREAMBLE'] + LEAN, snippets)
+    for name, (failure, allocations, receipts, _) in CONTROLS.items():
+        row = observed[name]
+        if failure == 'compiler':
+            assert 'compiler' in row, (name, row)
+            continue
+        ordinary = row['ordinary']
+        assert ordinary == row['finite'] and row['prefix_parity'], (name, row)
+        assert ordinary['heap'] == row['heap'] and ordinary['lists'] == row['lists'], (name, row)
+        assert ordinary['allocations'] == allocations, (name, row)
+        callee = 'O' if name == 'class_rebind' else 'f'
+        assert [receipt[0] for receipt in row['receipts']] == [callee] * receipts, (name, row)
+        if failure is None:
+            assert ordinary['completion'].endswith('.Completion.normal') and row['seeded'] == 'Except.ok ()', (name, row)
+        else:
+            assert failure in ordinary['completion'] and failure in row['seeded'], (name, row)
+        visible = {n: v for n, v in row['lists'].items() if v is not None}
+        for key, value in visible.items():
+            assert value['items'] == stock[name][key], (name, key, value, stock[name])
+            for other, compared in visible.items():
+                assert (value['identity'] == compared['identity']) == (stock[name][key] is stock[name][other]), (name, row)
+        assert set(visible) == {n for n, v in stock[name].items() if type(v) is list}, (name, row)
+    print(f'Linked list displays and append: {len(observed)} CPython/Ordinary/Finite/Seeded controls checked')
+
+
+if __name__ == '__main__':
+    main()
