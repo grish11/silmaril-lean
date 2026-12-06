@@ -3,6 +3,7 @@ module
 public import Init
 import Silmaril.Languages.Starlark.Binary64.Arithmetic.Defs
 import Silmaril.Numeric.DecimalText
+import Silmaril.Languages.Starlark.IntegerText.Defs
 
 /-! UTF-8 source positions, diagnostics and tokens for the scalar Starlark frontend. -/
 
@@ -151,11 +152,7 @@ private def word (s : Cursor) : Except Diagnostic (TokenKind × Cursor) := do
   else
     return (.name name, next)
 
-private def digitValue (c : Char) : Nat :=
-  if c.isDigit then c.toNat - '0'.toNat
-  else if 'a' ≤ c && c ≤ 'f' then c.toNat - 'a'.toNat + 10
-  else if 'A' ≤ c && c ≤ 'F' then c.toNat - 'A'.toNat + 10
-  else 16
+private def digitValue (c : Char) : Nat := min 16 (IntegerText.digitCode c)
 
 private def decimal (start : Position) (whole fraction : String) (rest : Cursor) :
     Except Diagnostic (TokenKind × Cursor) := do

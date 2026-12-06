@@ -5,6 +5,7 @@ public import Silmaril.Languages.Starlark.Functions.Builtins.IterableRows.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.Zip.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.Sorted.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.Extremum.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.IntConversion.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.ListSearch.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringAffix.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringElems.Defs
@@ -60,7 +61,7 @@ def minArity : Builtin → Nat
   | .setAdd _ | .setDiscard _ | .setRemove _ | .setIntersection _ | .setDifference _ | .setSymmetricDifference _ | .setSuperset _ | .setSubset _
   | .len | .type | .range | .abs | .any | .all | .enumerate | .sorted | .listAppend _ | .listExtend _
   | .dictGet _ | .dictPop _ | .dictSetDefault _ | .listRemove _ | .listIndex _ | .stringAffix _ _ | .stringSearch _ _ | .stringPartition _ _
-  | .stringRemoveAffix _ _ | .stringJoin _ | .stringRender _ | .extremum _ => 1
+  | .stringRemoveAffix _ _ | .stringJoin _ | .stringRender _ | .extremum _ | .intConvert => 1
   | .bool | .list | .tuple | .dict | .zip | .set | .setUnion _ | .setUpdate _ | .setClear _ | .setPop _ | .listClear _ | .dictClear _ | .dictPopItem _ | .dictSnapshot _ _
   | .listPop _ | .dictUpdate _ | .stringFormat _ | .stringSplit _ _ | .stringSplitLines _ | .stringStrip _ _
   | .stringIsSpace _ | .stringCharacter _ _ | .stringCase _ _ | .stringCaseConversion _ _ | .stringElems _ => 0
@@ -71,11 +72,13 @@ def maxArity : Builtin → Nat
   | .range | .sorted | .listIndex _ | .stringAffix _ _ | .stringSearch _ _ | .stringReplace _ => 3
   | .setClear _ | .setPop _ | .listClear _ | .dictClear _ | .dictPopItem _ | .dictSnapshot _ _
   | .stringIsSpace _ | .stringCharacter _ _ | .stringCase _ _ | .stringCaseConversion _ _ | .stringElems _ => 0
-  | .enumerate | .dictGet _ | .dictPop _ | .dictSetDefault _ | .listInsert _ | .stringSplit _ _ => 2
+  | .enumerate | .intConvert | .dictGet _ | .dictPop _ | .dictSetDefault _ | .listInsert _ | .stringSplit _ _ => 2
   | _ => 1
 
 def arityError (id : Builtin) (supplied : Nat) : Error :=
-  .builtinArity id (minArity id) (maxArity id) supplied
+  match id, supplied with
+  | .intConvert, 0 => .missingArguments ["x"]
+  | _, _ => .builtinArity id (minArity id) (maxArity id) supplied
 
 def rangeInteger : Lists.Value → Except Error Int
   | .scalar (.int i) => .ok i
@@ -244,6 +247,7 @@ def unary : Builtin → Lists.Value → Meaning Lists.Value
   | .zip, value => zipAt [value]
   | .sorted, value => sortedCall ⟨[value], []⟩
   | .extremum kind, value => extremumCall kind ⟨[value], []⟩
+  | .intConvert, value => intCall ⟨[value], []⟩
   | .dict, value => constructDict ⟨[value], []⟩
   | .stringRender kind, value => stringRenderInAt kind value
   | .setAdd address, key => GoSet.addAt address key
@@ -281,7 +285,7 @@ def unary : Builtin → Lists.Value → Meaning Lists.Value
   | id@(.stringElems _), _ => throw (arityError id 1)
 
 /-- Apply a built-in callable to expanded arguments. Dictionary construction
-and update, string format, sorted and extrema handle their complete argument lists. The other builtins reject
+and update, string format, sorted, extrema and int handle their complete argument lists. The other builtins reject
 keywords before checking positional arity. -/
 def invoke (id : Builtin) (actual : Actual) : Meaning Lists.Value :=
   match id, actual.keywords, actual.positional with
@@ -290,6 +294,7 @@ def invoke (id : Builtin) (actual : Actual) : Meaning Lists.Value :=
   | .stringFormat template, _, _ => formatAt template actual
   | .sorted, _, _ => sortedCall actual
   | .extremum kind, _, _ => extremumCall kind actual
+  | .intConvert, _, _ => intCall actual
   | _, (name, _) :: _, _ => throw (.builtinKeyword id name)
   | _, [], [value] => unary id value
   | _, [], [] =>
@@ -300,6 +305,7 @@ def invoke (id : Builtin) (actual : Actual) : Meaning Lists.Value :=
     | .dict => constructDict ⟨[], []⟩
     | .zip => zipAt []
     | .extremum kind => extremumCall kind ⟨[], []⟩
+    | .intConvert => intCall ⟨[], []⟩
     | .set => GoSet.Runtime.allocate none
     | .listClear address => clearAt address
     | .listPop address => popListAt address none
@@ -331,6 +337,7 @@ def invoke (id : Builtin) (actual : Actual) : Meaning Lists.Value :=
     | .range => fromExcept (rangeArgs (first :: second :: rest))
     | .zip => zipAt (first :: second :: rest)
     | .extremum kind => extremumCall kind actual
+    | .intConvert => intCall actual
     | .enumerate =>
       match rest with
       | [] => enumerateAt first (some second)

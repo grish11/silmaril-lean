@@ -1306,6 +1306,43 @@ The fixtures compare range results within that shared domain and exercise
 a larger lazy range only in Lean.
 [Pinned spec for abs][abs] · [Pinned spec for any and all][any] · [Pinned Go argument checks][go-unpack] · [Pinned Go range][go-range]
 
+## Integer conversion
+
+Default `int(x[, base])` uses ordinary operand evaluation and expansion.
+Both parameters can be named. Excess positionals fail first; keywords
+are checked in received order for unknown or duplicate names, then `x`
+is required. Conversion starts only after binding. An explicit base
+(including `None`) with a non-string is rejected before type or numeric
+conversion of either value.
+
+With a string, omitted base means 10. An explicit base must be a
+signed 32-bit Starlark integer (not a bool), then must be zero or in
+2–36. The [pinned Go implementation](https://github.com/google/starlark-go/blob/4f4267fb140d1e8b91c9bce55cee2f809e8840dd/starlark/library.go#L549-L649)
+checks those constraints before parsing the string. Parsing accepts one
+leading sign and case-insensitive ASCII digits; it does not trim space,
+accept separators, or accept non-ASCII digits. A `0b`, `0o` or `0x` prefix
+is stripped only if followed by another byte and the base is auto or
+matches. Otherwise it remains in the numeral (so `int("0b0", 16)` is
+176). Auto-base without a recognized prefix rejects a multi-byte
+leading-zero numeral unless it is all zeros. No source-token grammar
+changes: the lexer only shares the ASCII digit decoder.
+
+Without a base, integers pass through, Booleans become 0 or 1, and
+finite binary64 values truncate toward zero from the exact stored
+value. No intermediate decimal roundtrip or machine-width integer
+conversion occurs; the result is unbounded, including for finite floats
+outside signed 64-bit range. Both infinities and NaN fault. Other
+carriers are rejected; bytes and host protocols are not added.
+
+The text work bound is **4,096 input bytes**, checked after validation
+of the base and before inspecting the digits. It does not cap integer
+arguments or result magnitude. `DigitsValue` interprets each digit by
+its positional weight; `scanDigits_iff` proves exact Horner
+accumulation. `readsInteger_iff` covers sign and prefix selection;
+`convertsInt_iff` and `intCalls_iff` cover the exact success or fault.
+`intCall_state` preserves the entire reached operand state on both
+exits, with no heap allocation or change to iterator guards.
+
 ## Resolved binary64 values
 
 A resolved client can supply `Starlark.Value.float bits` through the scalar
@@ -2622,7 +2659,7 @@ Loops can [unpack items into nested name patterns](starlark-functions.md#loop-ta
 Additional value types include bytes, sets, other iterable views and host values.
 The other pinned universal
 functions are `bytes`, `dir`,
-`fail`, `float`, `getattr`, `hasattr`, `hash`, `int`,
+`fail`, `float`, `getattr`, `hasattr`, `hash`,
 `print`, `reversed`, and `set`. Larger inputs to `sorted` and more than
 1,024 visits by `min` or `max` are also open. The coverage guide lists the remaining methods.
 [Lazy range subscript reads](starlark-functions.md#lazy-range-subscript-reads) · [Coverage obligations](starlark.md#coverage-obligations)

@@ -4,6 +4,7 @@ import Silmaril.Languages.Starlark.Functions.Builtins.IterableRows.Thms
 import Silmaril.Languages.Starlark.Functions.Builtins.Zip.Thms
 import Silmaril.Languages.Starlark.Functions.Builtins.Sorted.Thms
 import Silmaril.Languages.Starlark.Functions.Builtins.Extremum.Thms
+import Silmaril.Languages.Starlark.Functions.Builtins.IntConversion.Thms
 
 import Silmaril.Languages.Starlark.Lists.GoSet.Runtime.Thms
 import Silmaril.Languages.Starlark.Lists.GoSet.Add.Thms
@@ -231,14 +232,15 @@ theorem set_error_preserves {state final : State} {args : Actual} {error : Error
 theorem invoke_eq_of_invokes {state : State} {id : Builtin} {args : Actual} {out : Outcome Value}
     (h : Invokes state id args out) : invoke id args state = out := by
   cases h with
-  | keyword allowed noFormat noSorted noDict noExtremum =>
+  | keyword allowed noFormat noSorted noDict noExtremum noInt =>
     cases id <;> first | rfl | exact (allowed _ rfl).elim | exact (noFormat _ rfl).elim |
-      exact (noSorted rfl).elim | exact (noDict rfl).elim | exact (noExtremum _ rfl).elim
+      exact (noSorted rfl).elim | exact (noDict rfl).elim | exact (noExtremum _ rfl).elim | exact (noInt rfl).elim
   | missing h => cases id <;> simp_all [minArity] <;> rfl
   | unaryMissing h => cases id <;> simp_all [minArity] <;> rfl
   | @extra id first second rest excluded arity noFormat noExtremum =>
     cases id with
     | extremum => exact (noExtremum _ rfl).elim
+    | intConvert => cases rest <;> simp_all [maxArity] <;> rfl
     | stringFormat => exact (noFormat _ rfl).elim
     | zip => exact (arity.2.1 rfl).elim
     | sorted => exact (arity.2.2 rfl).elim
@@ -274,6 +276,7 @@ theorem invoke_eq_of_invokes {state : State} {id : Builtin} {args : Actual} {out
   | enumerateOne ran | enumerateTwo ran => exact (enumerates_iff ..).mp ran
   | sorted ran => exact (sorts_iff ..).mp ran
   | extremum ran => exact (extremumCalls_iff ..).mp ran
+  | intConvert ran => exact (intCalls_iff ..).mp ran
   | dict ran => exact (constructsDict_iff ..).mp ran
   | @zip values out ran =>
     have agreed := (zips_iff state values out).mp ran
@@ -347,13 +350,17 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
   · obtain ⟨kind, rfl⟩ := extremum
     exact .extremum ((extremumCalls_iff ..).mpr rfl)
   have noExtremum (kind : ExtremumKind) : id ≠ .extremum kind := fun eq => extremum ⟨kind, eq⟩
+  by_cases noInt : id = .intConvert
+  · subst id
+    exact .intConvert ((intCalls_iff ..).mpr rfl)
   obtain ⟨positional, keywords⟩ := args
   cases keywords with
   | cons entry rest =>
     cases entry
     cases id <;> first
       | exact (noSorted rfl).elim
-      | exact .keyword regular noFormat noSorted noDict noExtremum
+      | exact .keyword regular noFormat noSorted noDict noExtremum noInt
+      | exact (noInt rfl).elim
       | exact (noExtremum _ rfl).elim
       | exact (noDict rfl).elim
       | exact (regular _ rfl).elim
@@ -368,6 +375,7 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
       | zip => exact .zip ((zips_iff state [] _).mpr rfl)
       | sorted => exact (noSorted rfl).elim
       | extremum => exact (noExtremum _ rfl).elim
+      | intConvert => exact (noInt rfl).elim
       | dict => exact (noDict rfl).elim
       | set => exact .setEmpty ((GoSet.Runtime.allocates_iff ..).mpr rfl)
       | setClear => exact .setClear ((GoSet.clears_iff ..).mpr rfl)
@@ -407,6 +415,7 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
         | zip => exact .zip ((zips_iff state (value :: second :: rest) _).mpr rfl)
         | sorted => exact (noSorted rfl).elim
         | extremum => exact (noExtremum _ rfl).elim
+        | intConvert => exact (noInt rfl).elim
         | dict => exact (noDict rfl).elim
         | enumerate =>
           cases rest with
@@ -508,6 +517,7 @@ theorem invokes_invoke (state : State) (id : Builtin) (args : Actual) :
         | zip => exact .zip ((zips_iff state [value] _).mpr rfl)
         | sorted => exact (noSorted rfl).elim
         | extremum => exact (noExtremum _ rfl).elim
+        | intConvert => exact (noInt rfl).elim
         | dict => exact (noDict rfl).elim
         | any => exact .any (quantifies_quantify .any true state value)
         | all => exact .all (quantifies_quantify .all false state value)
