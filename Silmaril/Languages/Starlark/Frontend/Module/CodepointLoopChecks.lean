@@ -80,7 +80,7 @@ out = run()
     "shared", some "9", some "[]", "", none⟩, none⟩,
   ⟨⟨"enumerate_candidate", "out = enumerate((\"é\"[:1] + \"a\").codepoint_ords(), 3)\n",
     "wider", some "[(3, 65533), (4, 97)]", none, "", none⟩, some (.builtinType .enumerate (.stringCodepoints true #[195, 97]))⟩,
-  ⟨⟨"guard_fault", r#"events = []
+  ⟨⟨"outer_list_fault", r#"events = []
 xs = [1]
 def run():
     for n in xs:
@@ -187,7 +187,7 @@ private def check (entry : InlineDefinitionChecks.Fixture × Option Lists.Error)
   let reached := { state with slots := (enter resolved.source caller).slots }
   let expectedValue := if fixture.category == "wider" then none else fixture.result
   let matched := match fixture.name, error with
-    | "guard_fault", some (.runtime (.activeIteration address)) =>
+    | "outer_list_fault", some (.runtime (.activeIteration address)) =>
       (reached.bindingValue (globalSlot "xs")).toOption == some (.list address) &&
         render reached "xs" == some "[1]"
     | _, _ => decide (error = expected.map Modules.Error.runtime)
