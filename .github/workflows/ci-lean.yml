@@ -42,6 +42,7 @@ env:
   # and have no Lake module dependencies of their own.
   PYTHON_SOURCE_CHECK_INPUTS: >-
     tools/python-source/source_ast.py
+    tests/languages/python/source-scope/check_intake.py
     tests/languages/python/source-module-entry/check_function_run.py
     tests/languages/python/source-module-entry/check_return_local_call.py
     scripts/check-python-stock-classinfo.py
