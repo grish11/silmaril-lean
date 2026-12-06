@@ -1211,6 +1211,7 @@ def storeItem (heap : Heap) (receiver key source : Value) : Except Failure Dicti
 def deleteItem (heap : Heap) (receiver key : Value) : Except Failure DictionaryUpdate := do
   let (dictionary, entries, atom) ← itemTarget heap receiver key
   let some remaining := Core.Module.Dictionary.erase entries atom | throw (.defined (.missingDictionaryKey atom))
+  if heap.hasAttachedKeyCursor dictionary then throw .unsupportedDictionaryOperand
   return (dictionary, remaining)
 
 end Silmaril.Languages.Python.Core.Closure.Class

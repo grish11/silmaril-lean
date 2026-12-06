@@ -1127,7 +1127,7 @@ def observeUpdateSequence (space : Namespace)
   (value.prepare (Core.Module.SeededCall.readTupleItem space) Value.tupleElement? .unsupported).map .updateSequence
 
 def observeArgument (space : Namespace) : Argument → Result × List CallEvent
-  | .explicitRangeList _ | .explicitRangeListStop _ | .callRangeStop .. | .iterRange _ | .iterListDisplay _ | .iterTuple _ | .iterText _ =>
+  | .explicitRangeList _ | .explicitRangeListStop _ | .callRangeStop .. | .iterRange _ | .iterListDisplay _ | .iterTuple _ | .iterText _ | .dictionaryKeysList _ =>
     (.error .unsupported, [])
   | .setAlgebra .. | .setDisplay _ | .flatListDisplay _ | .dictionaryDisplay _ | .dictionaryNot _ | .callDictionary .. | .callIndex .. =>
     (.error .unsupported, [])
@@ -1407,6 +1407,24 @@ def observeIterListDisplay (space : Namespace) (context : CallContext) (items : 
       | .ok value reached => finishIteratorActual context saved (.ok (seededValue value), [], reached)
       | .error _ reached => (.error .unsupported, [], reached)
 
+/-- Save `list` first, then settle the real stock keys method. Only the
+explicit stock list consumer materializes the reached view. -/
+def observeDictionaryKeysList (space : Namespace) (context : CallContext) (receiver : String) :
+    Except ModuleFailure Value × List CallEvent × Heap := Id.run do
+  let read := readIndexedReceiver (applyGlobalWrites space context.heap) context
+  let target := read "list"
+  let .ok saved := target | return (target, [], context.heap)
+  let reached := read receiver
+  let .ok binding := reached | return (reached, [], context.heap)
+  let .dictionary object := binding | return (.error .unsupported, [], context.heap)
+  let (called, heap) := invokeDescriptor context.heap (.boundDictionary .keys object) [] context.frameBuiltins
+  let (view, calls, heap) := argumentObservation (receiver ++ ".keys") (.ok called, heap)
+  let .ok input := view | return (view, calls, heap)
+  let .builtin .list := saved | return (.error .unsupported, calls, heap)
+  let (result, after) := invokeDescriptor heap saved [input] context.frameBuiltins
+  let (value, receipts, after) := argumentObservation "list" (.ok result, after)
+  return (value, calls ++ receipts, after)
+
 def observeListIntIndex (space : Namespace) (context : CallContext) (name : String) (index : Int) :
     Except ModuleFailure Value := do
   let value ← readIndexedReceiver space context name
@@ -1432,6 +1450,7 @@ def observeArgumentIn (space : Namespace) (context : CallContext) (argument : Ar
     match readIndexedReceiver (applyGlobalWrites space context.heap) context "iter" with
     | .ok saved => finishIteratorActual context saved (.ok (.text value), [], context.heap)
     | .error failure => (.error failure, [], context.heap)
+  | .dictionaryKeysList receiver => observeDictionaryKeysList space context receiver
   | .explicitRangeList inputs => observeRangeList space context.heap
       (Core.Closure.Executor.prepareExplicitRangeList context.heap (readRangeArgument space context) inputs)
   | .explicitRangeListStop stop => observeRangeList space context.heap
@@ -1689,7 +1708,10 @@ def observeRemainingCallIn (space : Namespace) (context : CallContext)
       match callee, initial ++ values with
       | .function closure, [iterator, list@(.flatList _)] =>
         if next.frameBuiltins.isNone && next.acceptsPublishedCall closure 2 &&
-            (match iterator with | .rangeRef .iterator _ | .listIterator _ | .tupleIterator _ | .liveIterator _ => true | _ => false) then
+            (match iterator with
+              | .rangeRef .iterator _ | .listIterator _ | .tupleIterator _ | .liveIterator _ => true
+              | .dictionary _ => arguments.any (fun | .dictionaryKeysList _ => true | _ => false)
+              | _ => false) then
           match ordinaryValue? iterator, ordinaryValue? list with
           | some first, some second => observeDirectCall current
               (ordinaryCall current next closure [.literal first, .literal second])
@@ -2036,12 +2058,19 @@ def observeModuleNestedCallIn (space : Namespace) (context : CallContext)
     match capturedNativeRead (applyGlobalWrites space context.heap) context.heap object name with
     | .error failure => (⟨.error failure, [], none⟩, context.heap)
     | .ok callee =>
-      if arguments.all (fun
-          | .explicitRangeList _ | .explicitRangeListStop _ | .callRangeStop .. | .iterRange _ | .iterTuple _ | .iterText _ => true
-          | .flatListDisplay items | .iterListDisplay items => items.all (fun | .literal _ => true | _ => false)
-          | _ => false) then
-        observeRemainingCallIn space context destination name callee [] arguments
-      else (⟨.error .unsupported, [], none⟩, context.heap)
+      match arguments with
+      | [.scalar (.readGlobal receiver), keys@(.dictionaryKeysList _)] =>
+        match capturedNativeRead (applyGlobalWrites space context.heap) context.heap object receiver with
+        | .error failure => (⟨.error failure, [], none⟩, context.heap)
+        | .ok first => observeRemainingCallIn space context destination name callee [first] [keys]
+      | _ =>
+        if arguments.all (fun
+            | .explicitRangeList _ | .explicitRangeListStop _ | .callRangeStop .. | .iterRange _ | .iterTuple _
+            | .iterText _ | .dictionaryKeysList _ => true
+            | .flatListDisplay items | .iterListDisplay items => items.all (fun | .literal _ => true | _ => false)
+            | _ => false) then
+          observeRemainingCallIn space context destination name callee [] arguments
+        else (⟨.error .unsupported, [], none⟩, context.heap)
   else if let some object := context.frameBuiltins.filter (fun _ => arguments.any Argument.isReciprocal) then
     match arguments.mapM CapturedNativeOperand.fromReciprocalArgument? with
     | some operands => observeCapturedNativeCall space context object destination name operands
@@ -2831,6 +2860,22 @@ def observeNativeModuleBody (space : Namespace) (context : CallContext)
 
 abbrev observeLocalImport := observeNativeModuleBody
 
+/-- The checked module loop can only mutate a witnessed ordinary dictionary,
+so its captured builtins dictionary does not change during the invocation.
+Module writes still shadow the base lookup on every linked step. -/
+def observeRangeDictionaryStore (space : Namespace) (context : CallContext)
+    (body : Core.Closure.Executor.Body ⟨1, 0, 0⟩) : Effect × Heap :=
+  let session := callbackSession space context.heap
+  let (live, observe) := match context.frameBuiltins with
+    | none => (session, observeDirectCall space)
+    | some object =>
+      let globals name := (capturedNativeRead space context.heap object name).toOption.bind ordinaryValue?
+      ({ session with globals }, observeDirectCallWith (capturedCallbackError space object))
+  let invocation := prepareNativeModuleBody live body
+  let (result, heap) := observe (invocation.runPrefix context.table context.fuel).2.state
+  let completion := (result.bind fun observation => observation.result.mapError .ofCall).map fun _ => none
+  finishGlobalWrites space (⟨completion, [], none⟩, heap)
+
 def classStatementBuilder (space : Namespace) (context : CallContext) : Core.Closure.Class.Builder :=
   match context.frameBuiltins with
   | none => classBuilder space
@@ -3410,6 +3455,7 @@ def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruct
   | .preparedClass plan => finishGlobalWrites space (observeClassStatement space context plan)
   | .scalar action => (⟨scalarBinding space context.heap action, [], none⟩, context.heap)
   | .tupleFor progress => observeTupleFor space context progress
+  | .rangeDictionaryStore body => observeRangeDictionaryStore space context body
   | .exceptionalTry plan =>
     let outcome := runExceptionalTry space plan context.heap
     (⟨outcome.completion.map (fun _ => none), [], some outcome.reached.moduleGlobals⟩, context.heap)

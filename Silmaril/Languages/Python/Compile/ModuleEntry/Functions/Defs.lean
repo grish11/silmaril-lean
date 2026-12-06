@@ -821,6 +821,7 @@ inductive CallArgument (scope : Scope) where
   | iterListDisplay (items : List Core.Closure.GlobalTupleItem)
   | iterTuple (items : List Core.Module.TupleDispatch.Element)
   | iterText (value : Core.Text)
+  | dictionaryKeysList (receiver : Name)
   | explicitRangeList (inputs : List Int)
   | explicitRangeListStop (stop : Name)
   | callRangeStop (callee stop following : Name)
@@ -851,6 +852,11 @@ inductive ArgumentTranslation (scope : Scope) : Source.Expr → CallArgument sco
       (iterRead : GlobalReference scope "iter") (rangeRead : GlobalReference scope "range")
       (checked : arguments.mapM exactIntActual? = some inputs) (bounded : inputs.length ≤ 3) :
       ArgumentTranslation scope source (.iterRange inputs)
+  | dictionaryKeysList {source inner receiver}
+      (outer : CallExpression source "list" [(.positional, inner)])
+      (keys : CallTargetExpression inner (.attribute (.name receiver) "keys") [])
+      (listRead : GlobalReference scope "list") (receiverRead : GlobalReference scope receiver) :
+      ArgumentTranslation scope source (.dictionaryKeysList receiver)
   | iterText {source points value}
       (site : CallExpression source "iter" [(.positional, .text points)])
       (reference : GlobalReference scope "iter") (checked : Core.Text.ofPoints? points = some value) :
@@ -1097,6 +1103,10 @@ def lowerCallArgument (scope : Scope) (receivers : ModuleReceivers) : (source : 
             | none => pure ()
           | _ => pure ()
         if isList : name = "list" then
+          if let some ⟨(.attribute (.name receiver) "keys", []), keys⟩ := callTargetExpression? inner then
+            if let some receiverRead := globalReference? scope receiver then
+              return ⟨.dictionaryKeysList receiver,
+                .dictionaryKeysList (isList ▸ unary) keys (isList ▸ reference) receiverRead⟩
           if let some ⟨("range", [(.positional, .name stop)]), range⟩ := callExpression? inner then
             if let (some rangeRead, some stopRead) := (globalReference? scope "range", globalReference? scope stop) then
               return ⟨.explicitRangeListStop stop,
@@ -2208,6 +2218,7 @@ inductive Action (scope : Scope) where
   | localImport (statement : LocalModules.Statement)
   | scalar (action : ModuleEntry.Action scope)
   | tupleFor (code : TupleFor.Code scope)
+  | rangeDictionaryStore (target receiver : Name) (inputs : List Int) (value : Core.Closure.GlobalTupleItem)
   | augAssign (name : Name) (reference : GlobalReference scope name)
       (operator : Core.Closure.IntegerAugment) (right : CallArgument scope)
   | exceptionalTry (plan : ExceptionalTry.Plan (ExceptionalTry.Step scope))
@@ -2304,6 +2315,15 @@ inductive Translation (tree : ScopeTree) : Nat → List Source.Stmt → List (Ac
   | scalar {index statement rest actions tail}
       (first : ModuleEntry.Translation tree.scope [statement] actions) (remaining : Translation tree index rest tail) :
       Translation tree index (statement :: rest) (actions.map .scalar ++ tail)
+  | rangeDictionaryStore {index target receiver key iterator value arguments inputs rhs rest tail}
+      (range : CallExpression iterator "range" arguments) (rangeRead : GlobalReference tree.scope "range")
+      (globalTarget : GlobalReference tree.scope target) (globalReceiver : GlobalReference tree.scope receiver)
+      (indexTarget : key = target) (checked : arguments.mapM exactIntActual? = some inputs)
+      (bounded : inputs.length ≤ 3) (source : FlatTupleItem tree.scope value rhs)
+      (remaining : Translation tree index rest tail) :
+      Translation tree index
+        (.for_ (.name target) iterator [.assignTargets [.subscript (.name receiver) (.name key)] value] [] :: rest)
+        (.rangeDictionaryStore target receiver inputs rhs :: tail)
   | tupleFor {index target iterator body otherwise rest code tail}
       (checked : TupleFor.Checked tree.scope 0 [.for_ target iterator body otherwise] code)
       (remaining : Translation tree index rest tail) :
@@ -2586,6 +2606,24 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
   | [] =>
     if covered : index = tree.children.length then .ok ⟨[], .done covered⟩
     else .error (.functionScope tree.scope.context.path)
+  | .for_ (.name target) iterator [.assignTargets [.subscript (.name receiver) (.name key)] value] [] :: rest => do
+    let some ⟨("range", arguments), range⟩ := callExpression? iterator | throw (.scalar .statementProfile)
+    let some rangeRead := globalReference? tree.scope "range" | throw (.unresolvedGlobal "range")
+    let some targetRef := globalReference? tree.scope target | throw (.unresolvedGlobal target)
+    let some receiverRef := globalReference? tree.scope receiver | throw (.unresolvedGlobal receiver)
+    if same : key = target then
+      match checked : arguments.mapM exactIntActual? with
+      | some inputs =>
+        if bounded : inputs.length ≤ 3 then
+          let rhs ← lowerFlatTupleItem tree.scope value
+          let tail ← lowerPlan tree index rest { receivers with
+            instances := receivers.instances.filter (· != target)
+            dictionaries := receivers.dictionaries.filter (· != target) }
+          return ⟨.rangeDictionaryStore target receiver inputs rhs.val :: tail.val,
+            .rangeDictionaryStore range rangeRead targetRef receiverRef same checked bounded rhs.property tail.property⟩
+        else throw .argumentProfile
+      | none => throw .argumentProfile
+    else throw (.scalar .statementProfile)
   | .for_ target iterator body otherwise :: rest => do
     let some code := TupleFor.check tree.scope 0 [.for_ target iterator body otherwise] |
       throw (.scalar .statementProfile)

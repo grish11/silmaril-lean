@@ -385,6 +385,8 @@ structure CollectedTuple where
 one-character objects until the cursor is read. -/
 inductive LiveIteratorCursor where
   | text (rest : Core.Text)
+  | dictionary (receiver : Core.Module.Dictionary.Object) (expectedSize index : Nat)
+  | invalidDictionarySize (receiver : Core.Module.Dictionary.Object)
   | exhausted
   deriving DecidableEq, Repr
 
@@ -1453,9 +1455,20 @@ def evalDictionaryGet (heap : Heap) (globals : String → Option Value)
   (test.eval (fun name => (globals name).map Value.dictionaryRead) heap.dictionaryEntries?).map
     Value.ofTupleElement |>.mapError dictionaryFailure
 
+/-- A compact entry spine has no tombstones. Deletion while a key
+cursor is attached is outside its profile, even if the key is reinserted
+later at the same apparent position. -/
+def Heap.hasAttachedKeyCursor (heap : Heap) (object : Core.Module.Dictionary.Object) : Bool :=
+  (List.range heap.next).any fun address =>
+    match heap.contents address with
+    | some (.liveIteratorData (.dictionary receiver _ _)) => decide (receiver = object)
+    | _ => false
+
 def clearDictionary (heap : Heap) (globals : String → Option Core.Module.Dictionary.ReadValue)
     (call : Core.Module.Dictionary.Clear) : Except Core.Module.Dictionary.Failure Heap := do
   let object ← call.prepare globals heap.dictionaryEntries?
+  if (heap.dictionaryEntries? object).any (!·.isEmpty) && heap.hasAttachedKeyCursor object then
+    throw .unsupported
   let some reached := heap.write ⟨object.address⟩ (.dictionaryData []) | throw .unsupported
   return reached
 
