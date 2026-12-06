@@ -30,7 +30,7 @@ public section
 
 namespace Silmaril.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreTestProofs
 
-open LocallyNameless (Derivation Equiv HasType Refinement Tm)
+open LocallyNameless (AbortEquiv Derivation Equiv HasType Refinement Tm)
 open Reply (Γ₀)
 open Silmaril.Isotope.Semantics (BoundEnv)
 open Silmaril.Semantics.NondeterministicTrace (Tagged)
@@ -80,15 +80,15 @@ per shape on each side. -/
 def slotPlan {n : Nat} {Γ : BoundCtx (Ty α) n} {X A : Ty α} (hΓ : Atomic Γ)
     {t u : Tm Empty Σ' (n + 1)} (T U : (s : Shape X) → BT (s.extend Γ).2 A)
     (hT : ∀ s, (T s).TLeaves) (hU : ∀ s, (U s).TLeaves)
-    (ht : ∀ s, Equiv TEff.pure Γ₀ (s.extend Γ).2 (s.open Γ t) (T s).term A)
-    (hu : ∀ s, Equiv TEff.pure Γ₀ (s.extend Γ).2 (s.open Γ u) (U s).term A) : CP A (Γ.snoc X) t u :=
+    (ht : ∀ s, AbortEquiv TEff.pure Γ₀ (s.extend Γ).2 (s.open Γ t) (T s).term A)
+    (hu : ∀ s, AbortEquiv TEff.pure Γ₀ (s.extend Γ).2 (s.open Γ u) (U s).term A) : CP A (Γ.snoc X) t u :=
   .shape fun s => .leaf (atomic_extend s hΓ) (T s) (U s) (hT s) (hU s) (ht s) (hu s)
 
 theorem slotPlan_leaves {n : Nat} {Γ : BoundCtx (Ty α) n} {X A : Ty α} (hΓ : Atomic Γ)
     {t u : Tm Empty Σ' (n + 1)} (T U : (s : Shape X) → BT (s.extend Γ).2 A)
     (hT : ∀ s, (T s).TLeaves) (hU : ∀ s, (U s).TLeaves)
-    (ht : ∀ s, Equiv TEff.pure Γ₀ (s.extend Γ).2 (s.open Γ t) (T s).term A)
-    (hu : ∀ s, Equiv TEff.pure Γ₀ (s.extend Γ).2 (s.open Γ u) (U s).term A)
+    (ht : ∀ s, AbortEquiv TEff.pure Γ₀ (s.extend Γ).2 (s.open Γ t) (T s).term A)
+    (hu : ∀ s, AbortEquiv TEff.pure Γ₀ (s.extend Γ).2 (s.open Γ u) (U s).term A)
     (R : {m : Nat} → {Δ : BoundCtx (Ty α) m} → BT Δ A → BT Δ A → Prop) :
     (slotPlan hΓ T U hT hU ht hu).Leaves R ↔ ∀ s, R (T s) (U s) :=
   Iff.rfl
@@ -119,8 +119,8 @@ theorem leaves_of_runs {A : Ty α} : ∀ {n : Nat} {Γ : BoundCtx (Ty α) n} {t 
   | leaf hΓ T U hT hU ht hu =>
     intro d e h
     refine btree_refine hΓ T U hT hU (fun δ => ?_)
-    rw [trun_of_abortEquiv δ T.termDer d (.equiv ht.symm),
-      trun_of_abortEquiv δ U.termDer e (.equiv hu.symm)]
+    rw [trun_of_abortEquiv δ T.termDer d (AbortEquiv.symm ht),
+      trun_of_abortEquiv δ U.termDer e (AbortEquiv.symm hu)]
     exact h δ _
   | @shape n Γ X t u next ih =>
     intro d e h s
@@ -155,7 +155,8 @@ theorem refine_of_leaves {A : Ty α} : ∀ {n : Nat} {Γ : BoundCtx (Ty α) n} {
   induction W with
   | leaf hΓ T U hT hU ht hu =>
     intro _ _ h
-    exact (Refinement.equiv ht).trans (h.trans (Refinement.equiv hu.symm))
+    exact (PreProdProofs.refine_of_abortEquiv_at seq_test ht).trans
+      (h.trans (PreProdProofs.refine_of_abortEquiv_at seq_test (AbortEquiv.symm hu)))
   | @shape n Γ X t u next ih =>
     intro dt du h
     exact PreProdProofs.refine_shape_ext_at seq_test test_renameStable X dt du
@@ -227,8 +228,8 @@ theorem slot_iff {n : Nat} {Γ : BoundCtx (Ty α) n} {X A : Ty α} (hΓ : Atomic
     {t u : Tm Empty Σ' (n + 1)} (d : Derivation Σ' Γ₀ (Γ.snoc X) t A)
     (e : Derivation Σ' Γ₀ (Γ.snoc X) u A) (T U : (s : Shape X) → BT (s.extend Γ).2 A)
     (hT : ∀ s, (T s).TLeaves) (hU : ∀ s, (U s).TLeaves)
-    (ht : ∀ s, Equiv TEff.pure Γ₀ (s.extend Γ).2 (s.open Γ t) (T s).term A)
-    (hu : ∀ s, Equiv TEff.pure Γ₀ (s.extend Γ).2 (s.open Γ u) (U s).term A) :
+    (ht : ∀ s, AbortEquiv TEff.pure Γ₀ (s.extend Γ).2 (s.open Γ t) (T s).term A)
+    (hu : ∀ s, AbortEquiv TEff.pure Γ₀ (s.extend Γ).2 (s.open Γ u) (U s).term A) :
     Refinement TEff.pure Γ₀ Qd (Γ.snoc X) t u A ↔
       ∀ s, Refinement TEff.pure Γ₀ Qd (s.extend Γ).2 (T s).term (U s).term A :=
   ctx_iff_leaves (slotPlan hΓ T U hT hU ht hu) d e

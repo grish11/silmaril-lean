@@ -15,7 +15,8 @@ by **opening** it at each of its finitely many shapes.
   into the elimination (`BTree.contRen`), exactly as a request body is built;
 - `CPlan Γ t u A`: an **opening plan** for the pair of terms `t`, `u` over `Γ`,
   ending in `BTree` witnesses over atomic contexts:
-  - `leaf`: the context is atomic and `t`, `u` are derivably equal to the terms
+  - `leaf`: the context is atomic and `t`, `u` are derivably equal
+    (`AbortEquiv`, the native equations with typed empty sequencing) to the terms
     of trees `T`, `U` with syntactically test-free leaves;
   - `shape`: the newest slot has type `X`; for **each** shape `s` of `X`, a plan
     for the openings `s.open Γ t`, `s.open Γ u` over the shape's flattened atom
@@ -33,7 +34,7 @@ side. Nothing here normalizes arbitrary mixed syntax into trees.
 
 namespace Silmaril.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreTest
 
-open LocallyNameless (Derivation Equiv Tm)
+open LocallyNameless (AbortEquiv Derivation Tm)
 open Reply (Γ₀)
 open PreProd (PTy)
 
@@ -67,8 +68,8 @@ inductive CPlan (G : Type) (gsrc : G → Ty α) (gtrg : G → PTy α) (K : Type)
       Tm Empty (TSig G gsrc gtrg K P src trg a₀) n → Type where
   | leaf {n : Nat} {Γ : BoundCtx (Ty α) n} {t u : Tm Empty (TSig G gsrc gtrg K P src trg a₀) n}
       (hΓ : Atomic Γ) (T U : BTree G gsrc gtrg K P src trg a₀ Γ A) (hT : T.TLeaves)
-      (hU : U.TLeaves) (ht : Equiv TEff.pure Γ₀ Γ t T.term A)
-      (hu : Equiv TEff.pure Γ₀ Γ u U.term A) : CPlan G gsrc gtrg K P src trg a₀ A Γ t u
+      (hU : U.TLeaves) (ht : AbortEquiv TEff.pure Γ₀ Γ t T.term A)
+      (hu : AbortEquiv TEff.pure Γ₀ Γ u U.term A) : CPlan G gsrc gtrg K P src trg a₀ A Γ t u
   | shape {n : Nat} {Γ : BoundCtx (Ty α) n} {X : Ty α}
       {t u : Tm Empty (TSig G gsrc gtrg K P src trg a₀) (n + 1)}
       (next : (s : Shape X) →
