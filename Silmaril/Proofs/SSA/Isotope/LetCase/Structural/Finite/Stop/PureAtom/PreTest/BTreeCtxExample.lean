@@ -70,18 +70,18 @@ theorem body_alias {m : Lv} {pt : BT Γp} {ut : BT Δa} (hp : pt.TLeaves) (hu : 
       Ref Γp (pc m).term pt.term N ∧ Ref Δa (ret 0 rfl : BT Δa).term ut.term N :=
   (slot_iff Δa_atomic (dBody m dA) (aliasDerOf pt ut) (contP (pc m) (ret 0 rfl)) (contP pt ut)
     (contP_tl (pc_tl m) ret_tl) (contP_tl hp hu)
-    (fun s => by rw [body_built m]; exact BTree.built_open _ s)
-    (fun s => (open_equiv s (aliasX_equiv (BTree.builtDer (contP pt ut)))).trans
-      (BTree.built_open _ s))).trans shapes_iff
+    (fun s => by rw [body_built m]; exact .equiv (BTree.built_open _ s))
+    (fun s => .equiv ((open_equiv s (aliasX_equiv (BTree.builtDer (contP pt ut)))).trans
+      (BTree.built_open _ s)))).trans shapes_iff
 
 theorem alias_body {m : Lv} {pt : BT Γp} {ut : BT Δa} (hp : pt.TLeaves) (hu : ut.TLeaves) :
     Ref Γx (aliasOf pt ut) (body m eA) N ↔
       Ref Γp pt.term (pc m).term N ∧ Ref Δa ut.term (ret 0 rfl : BT Δa).term N :=
   (slot_iff Δa_atomic (aliasDerOf pt ut) (dBody m dA) (contP pt ut) (contP (pc m) (ret 0 rfl))
     (contP_tl hp hu) (contP_tl (pc_tl m) ret_tl)
-    (fun s => (open_equiv s (aliasX_equiv (BTree.builtDer (contP pt ut)))).trans
-      (BTree.built_open _ s))
-    (fun s => by rw [body_built m]; exact BTree.built_open _ s)).trans shapes_iff
+    (fun s => .equiv ((open_equiv s (aliasX_equiv (BTree.builtDer (contP pt ut)))).trans
+      (BTree.built_open _ s)))
+    (fun s => by rw [body_built m]; exact .equiv (BTree.built_open _ s))).trans shapes_iff
 
 /-! ## The witnesses compared by `btree_iff` -/
 

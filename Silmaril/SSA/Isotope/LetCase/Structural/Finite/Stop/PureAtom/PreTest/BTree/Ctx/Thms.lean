@@ -10,8 +10,8 @@ import Silmaril.Proofs.SSA.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreTe
 input context may have composite slots (products, sums, unit, nested): each
 is opened at its finitely many shapes, along an opening plan
 `W : CPlan Γ t u A` that ends, for every combination of input shapes, in a
-pair of `BTree` witnesses over the flattened atom slots, each derivably equal to
-the corresponding opening of `t` or `u`.
+pair of `BTree` witnesses over the flattened atom slots, each derivably equal
+(`AbortEquiv`) to the corresponding opening of `t` or `u`.
 
 - **`ctx_iff_runs`**: refinement is exactly inclusion of the runs of every test
   model at **every** valuation of the input context. Soundness (`→`) holds
@@ -34,7 +34,9 @@ newest position and back by typed renamings; a leaf compares its witnesses by
 `btree_refine`, with derivable equality on both sides.
 
 Restrictions: the plan and its witnesses are **assumed**: nothing here
-normalizes arbitrary mixed syntax into trees or constructs plans. Witnesses
+normalizes arbitrary mixed syntax into trees or constructs plans (for terms of
+the syntactic fragment `Frag`, `BTree.Norm` computes the witnesses of one
+composite slot after an atomic prefix). Witnesses
 satisfy the restrictions of `btree_iff` (given syntax, test-free leaves).
 -/
 
@@ -42,7 +44,7 @@ public section
 
 namespace Silmaril.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreTest
 
-open LocallyNameless (Derivation Equiv HasType Refinement Tm)
+open LocallyNameless (AbortEquiv Derivation Equiv HasType Refinement Tm)
 open Reply (Γ₀)
 open Silmaril.Isotope.Semantics (BoundEnv)
 open LetIter.Semantics.Categorical.Ordered (OrderedLocallySmallValidity)
@@ -112,8 +114,8 @@ theorem slot_iff {n : Nat} {Γ : BoundCtx (Ty α) n} {X A : Ty α} (hΓ : Atomic
     {t u : Tm Empty Σ' (n + 1)} (d : Derivation Σ' Γ₀ (Γ.snoc X) t A)
     (e : Derivation Σ' Γ₀ (Γ.snoc X) u A) (T U : (s : Shape X) → BT (s.extend Γ).2 A)
     (hT : ∀ s, (T s).TLeaves) (hU : ∀ s, (U s).TLeaves)
-    (ht : ∀ s, Equiv TEff.pure Γ₀ (s.extend Γ).2 (s.open Γ t) (T s).term A)
-    (hu : ∀ s, Equiv TEff.pure Γ₀ (s.extend Γ).2 (s.open Γ u) (U s).term A) :
+    (ht : ∀ s, AbortEquiv TEff.pure Γ₀ (s.extend Γ).2 (s.open Γ t) (T s).term A)
+    (hu : ∀ s, AbortEquiv TEff.pure Γ₀ (s.extend Γ).2 (s.open Γ u) (U s).term A) :
     Refinement TEff.pure Γ₀ Q (Γ.snoc X) t u A ↔
       ∀ s, Refinement TEff.pure Γ₀ Q (s.extend Γ).2 (T s).term (U s).term A :=
   PreTestProofs.slot_iff hΓ d e T U hT hU ht hu
@@ -126,6 +128,6 @@ theorem built_iff {n : Nat} {Γ : BoundCtx (Ty α) n} {X A : Ty α} (hΓ : Atomi
     Refinement TEff.pure Γ₀ Q (Γ.snoc X) (BTree.built C) (BTree.built D) A ↔
       ∀ s, Refinement TEff.pure Γ₀ Q (s.extend Γ).2 (C s).term (D s).term A :=
   slot_iff hΓ (BTree.builtDer C) (BTree.builtDer D) C D hC hD
-    (PreTestProofs.built_open C) (PreTestProofs.built_open D)
+    (fun s => .equiv (PreTestProofs.built_open C s)) (fun s => .equiv (PreTestProofs.built_open D s))
 
 end Silmaril.Isotope.LetCase.Structural.Finite.Stop.PureAtom.PreTest
