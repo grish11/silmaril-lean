@@ -215,6 +215,36 @@ theorem prune_known : {n : Nat} → {Γ : BoundCtx (Ty α) n} → {A : Ty α} �
     rw [replTest_tfree _ _ _ _ hvt]
     exact .let₁ (.refl (.op (f := (TSig.eprim kk (bif s then p else q) : Σ')) hv)) ih
 
+  | _, Γ, _, .req2 kk p q v a c ha N, s, _, Γ', w, x, hinj, b, j, hj, ix, k, hk => by
+    let w₂ := (w.up (.base a)).up (.base c)
+    have hinj₂ : ∀ i', w₂.toFun i' = w₂.toFun x.succ.succ → i' = x.succ.succ := fun i' e => by
+      cases i' using Fin.cases with
+      | zero => exact absurd e (Fin.succ_ne_zero _).symm
+      | succ i' =>
+        cases i' using Fin.cases with
+        | zero => exact absurd (Fin.succ_inj.mp e) (Fin.succ_ne_zero _).symm
+        | succ i' =>
+          exact congrArg (fun z => Fin.succ (Fin.succ z))
+            (hinj i' (Fin.succ_inj.mp (Fin.succ_inj.mp e)))
+    have hk₂ : (w₂.toFun x.succ.succ).val = (k + 2) + ix := by
+      change (w.toFun x).succ.succ.val = _
+      simp only [Fin.val_succ]
+      omega
+    have ih := prune_known N s w₂ x.succ.succ hinj₂ b j.succ.succ hj ix (k + 2) hk₂
+    have eb : (injB b (Tm.bv j : Tm Empty Σ' _)).lift.lift = injB b (.bv j.succ.succ) := by
+      cases b <;> rfl
+    rw [← eb] at ih
+    have hvt : TFree ((v.term).rename w.toFun) := tfree_rename _ _ (free_tfree v)
+    have hv : HasType Σ' Γ₀ Γ' ((v.term).rename w.toFun) (src kk) := v.derivation.toHasType.rename w
+    have hop : HasType Σ' Γ₀ Γ' (.op (TSig.eprim kk (bif s then p else q) : Σ')
+        ((v.term).rename w.toFun)) (.product (.base a) (.base c)) :=
+      ha ▸ .op (f := (TSig.eprim kk (bif s then p else q) : Σ')) hv
+    change Equiv _ _ _ (Tm.let₂ (Tm.op _ (replTest ix k (injB b (.bv j)) ((v.term).rename w.toFun)))
+      (replTest ix (k + 2) (injB b (.bv j)).lift.lift
+        ((N.term s).rename (Tm.up (Tm.up w.toFun))))) _ _
+    rw [replTest_tfree _ _ _ _ hvt]
+    exact .let₂ (.refl hop) ih
+
 /-- **Pruning both branches of a test**, derivably. -/
 theorem test_prune {n : Nat} {Γ : BoundCtx (Ty α) n} {A : Ty α} (x : Fin n)
     (hx : Γ.get x = .base a₀) (L R : SK Γ A) (s : Bool) :

@@ -29,6 +29,16 @@ Method (`PreTestProofs.tree_read_opaque`, `readTO`, `readOT`):
   `body` is again a test-indifferent leaf (`indiff_body`, by reply
   cancellation). The comparison recurses on the explicit continuation and
   `body` at a fresh reply code;
+- when the explicit request has a **pair reply** (`Skel.req2`,
+  `let (y, z) = r_p(v) in N`), the leaf's head binds the reply whole,
+  `let x = r_q(v) in body` with `x : a × b`. The explicit node is rewritten
+  derivably as `let x = r_p(v) in let (y, z) = x in N` (`Equiv.bindPair`), and
+  `body` as `let (y, z) = x in body[(y, z)/x]` (pair extensionality,
+  `pair_replay`); the reindexed body is again test-indifferent
+  (`indiff_pairBody`). Reply cancellation at the pair of distinct fresh codes
+  `(input N, input (N + 1))` gives the run inclusion of the two pair
+  continuations, and the comparison recurses in the flattened atomic context
+  `Γ, a, b`;
 - two leaves are compared by `PreProd`'s readback at the separated environment.
 
 Exact coverage and side conditions:
@@ -38,9 +48,12 @@ Exact coverage and side conditions:
   their codes: at a separated environment, equal codes give equal symbolic
   values (`MixedProofs.eval_injective_of`), so two request heads, or a request
   head of an opaque leaf, are matched without any syntactic slot equality;
-- replies of explicit requests are **atoms**, and the contexts are atomic. A
-  buried request inside a leaf is arbitrary, but when it meets an explicit
-  request it is forced to the same key, operand and atom reply type;
+- replies of explicit requests are **atoms** (`Skel.req`) or **pairs of
+  atoms** (`Skel.req2`), and the contexts are atomic. A buried request inside
+  a leaf is arbitrary, but when it meets an explicit request it is forced to
+  the same key and operand, hence the same reply type. Soundness covers every
+  reply, including pair replies whose components coincide with each other or
+  with earlier codes; only readback picks fresh codes;
 - `PreProd`'s normal heads are values and requests only; a stop or abort is not
   a separate head (an abort can only follow a request with an empty reply), so
   no abort head is exposed;
@@ -50,16 +63,16 @@ Exact coverage and side conditions:
   terms with tests inside opaque subterms, or tests on non-slot expressions, are
   outside it.
 
-Next slice, **composite replies** (not claimed here): a request whose reply type
-`R` is built from atoms, unit, products and sums needs the finite case
-decomposition of `R` into its reply shapes (`Shape R`): `unit` binds nothing,
-a product binds its components by `let₂` and decomposes each, a sum is split by
-`case` into one branch per summand, and an atom is a fresh slot. Readback then
-reflects the exchange at one fresh canonical value per shape (as `PreProd` does
-with `cfreshEnv`), recurses in each shape's atomic context, and reassembles by
-shape extensionality (`refine_shape_ext_at`). The missing pieces are the
-per-shape continuation trees with their typed reindexing, and a shape-indexed
-version of `trun_cancel`.
+Composite replies proved so far: the reply shapes **atom** and **atom × atom**,
+with the comparisons atom/atom, pair/pair (tree against tree), atom/opaque
+leaf and pair/opaque leaf in both directions. Not claimed: **unit** replies,
+**sum** replies (`case r_p(v) of inl y => … | inr z => …`, one continuation per
+summand, read at a fresh canonical injection), and **nested** products or sums.
+Those need the finite shape decomposition of the reply type (`Shape R`, with
+`MixedProofs.Shape.cfreshEnv` for one fresh canonical value per shape) and
+reassembly by shape extensionality (`PreProdProofs.refine_shape_ext_at`); the
+atom × atom case uses the dedicated `Equiv.bindPair`/`pair_replay` reindexing
+instead.
 -/
 
 public section
