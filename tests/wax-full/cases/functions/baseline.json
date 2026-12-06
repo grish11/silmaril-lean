@@ -243,6 +243,23 @@
   "wat_sugar": "ok",
   "wax_fmt": "ok"
  },
+ "synth_extra_order.wax": {
+  "core_bytes": 186,
+  "core_sha256": "b9dcd1110602e5dd5636618ad0c77e8a1cddf74d5cf65e3d96bafe4d6c0fc6fa",
+  "custom": [
+   [
+    "name",
+    "161e304889e88e2a21b102086ba82b1fc1e6124784ecfd8feda15972708525ee"
+   ]
+  ],
+  "exit": 0,
+  "validate": "ok",
+  "wat": "ok",
+  "wat_metadata": "ok",
+  "wat_self": "ok",
+  "wat_sugar": "ok",
+  "wax_fmt": "ok"
+ },
  "synth_extra_param.wax": {
   "core_bytes": 42,
   "core_sha256": "2b2cff7a21b1d797461a04c61c8c889d2a750619c5a54487da8632a4700b3445",

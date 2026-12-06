@@ -163,3 +163,9 @@ file = "synth_extra_global.wax"
 expect = "accept"
 covers = ["fn-type", "ref-func", "global", "type-alias"]
 note = "No declared type matches `fn() -> word`: `<func:get>`, referenced only by the global's type, is emitted as an extra type."
+
+[[case]]
+file = "synth_extra_order.wax"
+expect = "accept"
+covers = ["fn-type", "ref-func", "call-ref", "global"]
+note = "Six synthesized function types, some referred to only by globals' and locals' types, others first by call_ref: all emitted, in the reference's hash-table order."

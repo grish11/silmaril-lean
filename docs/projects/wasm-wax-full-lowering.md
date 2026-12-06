@@ -612,9 +612,18 @@ Earlier runs exposed disagreements that are now fixed:
   reused.
   - **Scope:** the top-level types, the last of a shape winning; inside a conditional
     branch, its own types first, the first of a shape winning, then the enclosing scope.
-  - **Not ported:** upstream also reuses a member of a `rec` group, and then rejects the
-    module, since that type is not the function's. Only types declared alone are
-    considered here.
+  - **`rec` groups:** upstream also reuses a member of a `rec` group of several types, and
+    then rejects the module ("Type mismatch: this produces a value of type '(ref (func
+    …))', but type '(ref $b)' is expected"), since that type is not the function's own.
+    Here such a reference is reported **unsupported** in every mode, never accepted, and
+    not with upstream's message (`Reuse.recSentinel`). A name with several inline
+    signatures (same-name functions in disjoint branches) is not reused.
+  - **Emission:** when an instruction refers to it, or a value type of a function,
+    global, table or element segment does, at any depth of `(@if …)`. Imports, tags and
+    type definitions are not visited, since a synthesized name cannot be written there.
+    The order is the reference's hash-table traversal (`HashOrder`), checked
+    byte-for-byte on modules with six names reached first by values or by instructions
+    in different orders.
   - **Pinned:** the corpus `functions` family (`synth_reuse_alias`, `synth_reuse_plain`,
     `synth_extra_param`, `synth_extra_global`), and `stitch.py` (upstream's `reuse-func`
     and three branch-scope fixtures, with the branch's first-wins pinned as upstream's

@@ -119,6 +119,7 @@ FIXTURES = {
     "reuse_branch_local.wax": ["p"],
     "reuse_top_in_branch.wax": ["p"],
     "reuse_branch_first.wax": ["p"],
+    "reuse_same_name.wax": ["p"],
 }
 
 # fixture -> why the candidate's unresolved Wax WAT may differ from the reference's
@@ -129,6 +130,14 @@ UNRESOLVED_TOKEN_EXCEPTIONS = {
 
 # fixture -> the candidate's exact diagnostic line without `-D` (the reference accepts).
 EXPECT_UNSUPPORTED = {
+    # Same-name inline functions in disjoint branches with different result types, each
+    # branch's matching a declared type: the combined output is invalid before any reuse
+    # applies (as on main); each `-D` run is the reference's.
+    "reuse_same_name.wax": (
+        "unsupported (module): the combined output is invalid in a configuration (in a "
+        "configuration of the conditionals: type mismatch) after each configuration "
+        "type-checked on its own, with upstream's owner plan; only configurations typed on "
+        "their own reject, so this is not decided (module lane)"),
 }
 
 # fixture -> the candidate's exact diagnostic line without `-D`, where the reference

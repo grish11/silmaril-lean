@@ -387,8 +387,11 @@ function bodies (`elem_declare`). A reference to `<func:f>` first reuses a decla
 of the same shape where upstream's `make_type_remap` does (`Reuse`): only for a
 parameterless signature, since the reuse key keeps each parameter's annotation, so
 `type ft = fn(x: i32) -> i32` does not replace `<func:id>`, while `type t = fn() -> i32`
-replaces `<func:get>`. An unreused one is emitted whatever refers to it, a global's or a
-local's type included (`fieldTypeRefs`). -/
+replaces `<func:get>`. An unreused one is emitted when an instruction refers to it
+(`typeRefs`) or a value type of a function (type use, parameters, results, locals), a
+global, a table or an element segment does (`fieldTypeRefs`), at any depth of `(@if …)`.
+Imports, tags and type definitions are not visited: a synthesized name cannot be written
+there. -/
 
 def heapRef : Target.HeapType TIdx → List String
   | .type (.id n) | .exact (.id n) => [n]
@@ -440,9 +443,14 @@ definition as written, with each alias defined outside every conditional replace
 type it stands for and each one defined under a conditional kept by name. Upstream's key
 keeps each parameter's annotation (its name and location), so a function type with a
 parameter never matches another: only a final, parameterless function type without a
-supertype or descriptor is reused, by its results. Only types declared alone are
-considered: upstream also reuses a member of a `rec` group, and then rejects the module,
-since that type is not the function's. `<string>` and other names are unchanged.
+supertype or descriptor is reused, by its results. A member of a `rec` group of several
+types is in the scope too, as upstream's: upstream reuses it and then rejects the module,
+since that type is not the function's own ("Type mismatch: this produces a value of type
+'(ref (func …))', but type '(ref $b)' is expected"). Such a reference is mapped to
+`recSentinel b`, and `lowerModuleAll` reports the module unsupported when any lowered
+field refers to one: not accepted, not upstream's message. A name declared with several
+inline signatures (same-name functions in disjoint branches) is not reused.
+`<string>` and other names are unchanged.
 
 The scope (`collect_reuse_types`): the top-level types, where of several of the same
 shape the last is reused (upstream folds them in reverse and keeps the first it meets);
@@ -452,8 +460,9 @@ enclosing scope. -/
 structure Reuse where
   /-- The reuse key of `<func:f>`'s type, from its inline signature. -/
   sigKey : String → Option (List ValType) := fun _ => none
-  /-- Keys to declared type names, innermost scope first. -/
-  scope : List (List ValType × String) := []
+  /-- Keys to declared type names (and whether each is a member of a `rec` group of
+  several types), innermost scope first. -/
+  scope : List (List ValType × String × Bool) := []
   /-- The plain aliases (defined outside every conditional), expanded in keys. -/
   plain : List (String × ValType) := []
 
@@ -468,30 +477,42 @@ partial def key (plain : List (String × ValType)) (f : FuncType) : Option (List
     | _, t => t.noLoc
   if f.params.isEmpty then some (f.results.map (expand (plain.length + 1))) else none
 
-/-- The reusable types declared directly in `fs`, in source order. -/
+/-- The reusable types declared directly in `fs`, in source order, each with whether it is
+a member of a `rec` group of several types. -/
 def entries (plain : List (String × ValType)) (fs : List (Located (ModuleField Loc))) :
-    List (List ValType × String) :=
-  fs.filterMap fun f => match f.desc with
-    | .type_ [⟨(n, { typ := .func ft, supertype := none, final := true, descriptor := none, describes := none }), _⟩] =>
-      (key plain ft).map (·, n.desc)
-    | _ => none
+    List (List ValType × String × Bool) :=
+  fs.flatMap fun f => match f.desc with
+    | .type_ r => r.filterMap fun
+      | ⟨(n, { typ := .func ft, supertype := none, final := true, descriptor := none, describes := none }), _⟩ =>
+        (key plain ft).map (·, n.desc, r.length > 1)
+      | _ => none
+    | _ => []
 
 /-- The top-level scope of a module (the last of a shape first). -/
 def top (m : Module Loc) (sigs : List (String × FuncType)) : Reuse :=
   let plain := m.filterMap fun f => match f.desc with
     | .typeAlias n t => some (n.desc, t)
     | _ => none
-  { sigKey := fun f => (sigs.lookup f).bind (key plain), scope := (entries plain m).reverse, plain }
+  { sigKey := fun f => match sigs.filter (·.1 == f) with
+      | [(_, sg)] => key plain sg
+      | _ => none
+    scope := (entries plain m).reverse, plain }
 
 /-- Entering a conditional branch: its own types first (the first of a shape first). -/
 def enter (R : Reuse) (fs : List (Located (ModuleField Loc))) : Reuse :=
   { R with scope := entries R.plain fs ++ R.scope }
 
+/-- The name a reference to a `rec` group member would take (never a declared name). -/
+def recSentinel (b : String) : String := s!"<rec-reuse:{b}>"
+
 /-- The remapping (`make_type_remap`), for `<func:f>` names. -/
 def remap (R : Reuse) (nm : String) : String :=
   if nm.startsWith "<func:" then
     match R.sigKey ((nm.drop 6).dropEnd 1).toString with
-    | some k => (R.scope.lookup k).getD nm
+    | some k => match R.scope.lookup k with
+      | some (b, false) => b
+      | some (b, true) => recSentinel b
+      | none => nm
     | none => nm
   else nm
 
@@ -514,8 +535,9 @@ partial def fieldTypeRefs : Text.ModuleField → List String
 declared with an inline signature. -/
 def synthesizedFields (remap : String → String) (sigs : List (String × FuncType))
     (fields : List Text.ModuleField) (declare : Bool := true) : List Text.ModuleField :=
-  -- A synthesized type is emitted when anything refers to it, a value type included (a
-  -- global, a local), as upstream's `make_type_remap` records it at each reference.
+  -- A synthesized type is emitted when an instruction or a field's value type refers to
+  -- it (`fieldTypeRefs`: a global's or a local's, say), as upstream's `make_type_remap`
+  -- records it at each reference. The order is the reference's hash-table traversal.
   -- Both lists come out in the reference's hash-table traversal order (`HashOrder`).
   let referenced := HashOrder.foldOrder ((fields.flatMap fun f =>
     fieldTypeRefs f ++ (fieldInstrs f).flatMap typeRefs).filter
@@ -1131,6 +1153,11 @@ def lowerModuleAll (m : Module Loc) (opts : ModuleOptions := {}) :
   let st ← lowerFields C m { env := envOut }
   let mut out := st.out
   -- Upstream emits no declarative element segment for a module with conditionals.
+  -- A synthesized type upstream would replace by a `rec` group member: upstream then
+  -- rejects the module; here it is unsupported (`Reuse.recSentinel`).
+  if let some n := (out.flatMap fun f => fieldTypeRefs f ++ (fieldInstrs f).flatMap typeRefs).find?
+      (·.startsWith "<rec-reuse:") then
+    throw s!"not lowered yet: a function's synthesized type would reuse `{((n.drop 11).dropEnd 1).toString}`, a member of a rec group; upstream reuses it and rejects the module (module lane)"
   let synth := synthesizedFields remap sigs out (declare := !conditional)
   out := out ++ synth
   let feats ← featureAnnotations m
