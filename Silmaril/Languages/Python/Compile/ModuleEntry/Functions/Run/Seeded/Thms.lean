@@ -685,36 +685,31 @@ theorem failing_instruction {scope : Source.Scope} {space : Namespace} {instruct
 
 theorem observeTupleIdentityCall_missing (space : Namespace) (context : CallContext)
     (destination : Core.Module.Functions.Destination) {name : String} (test : TupleIdentity.Test)
-    (missing : space.lookupGlobal name = none) :
-    observeTupleIdentityCall space context destination name test =
+    (missing : readTupleCallName space context name = .error (.raised (.runtime (.nameError name))))
+    (allowIterator : Bool := true) :
+    observeTupleIdentityCall space context destination name test allowIterator =
       (⟨.error (.raised (.runtime (.nameError name))), [], none⟩, context.heap) := by
-  simp only [observeTupleIdentityCall, Core.Module.SeededCall.Operand.eval, missing, Option.elim]
+  simp only [observeTupleIdentityCall, missing]
   rfl
 
 theorem observeTupleIdentityCall_argument_failure (space : Namespace) (context : CallContext)
     (destination : Core.Module.Functions.Destination) {name : String} (test : TupleIdentity.Test)
-    {callee : Value} {error : Failure} (found : space.lookupGlobal name = some callee)
+    {callee : Value} {error : ModuleFailure} (saved : readTupleCallName space context name = .ok callee)
     (failed : test.evaluate context.heap
-      (fun name => ((Core.Module.SeededCall.Operand.global name).eval space #v[]).map ordinaryValue?)
-      .unsupported = .error error) :
+      (fun name => (readTupleCallName space context name).map ordinaryValue?) .unsupported = .error error) :
     observeTupleIdentityCall space context destination name test =
-      (⟨.error (.ofCall error), [], none⟩, context.heap) := by
-  have saved : (Core.Module.SeededCall.Operand.global name).eval space #v[] = .ok callee := by
-    simp [Core.Module.SeededCall.Operand.eval, found]
+      (⟨.error error, [], none⟩, context.heap) := by
   simp only [observeTupleIdentityCall, saved, failed]
   rfl
 
 theorem observeTupleIdentityCall_helper (space : Namespace) (context : CallContext)
     {name : String} (test : TupleIdentity.Test) {answer : Bool}
-    (found : space.lookupGlobal name = some (.helper .assertTrue))
+    (saved : readTupleCallName space context name = .ok (.helper .assertTrue))
     (evaluated : test.evaluate context.heap
-      (fun name => ((Core.Module.SeededCall.Operand.global name).eval space #v[]).map ordinaryValue?)
-      .unsupported = .ok answer) :
+      (fun name => (readTupleCallName space context name).map ordinaryValue?) .unsupported = .ok answer) :
     observeTupleIdentityCall space context .discard name test =
       (acceptObservation .discard name
         (Core.Module.SeededCall.invokeObserved (.helper .assertTrue) [.bool answer]), context.heap) := by
-  have saved : (Core.Module.SeededCall.Operand.global name).eval space #v[] = .ok (.helper .assertTrue) := by
-    simp [Core.Module.SeededCall.Operand.eval, found]
   simp only [observeTupleIdentityCall, saved, evaluated]
   rfl
 

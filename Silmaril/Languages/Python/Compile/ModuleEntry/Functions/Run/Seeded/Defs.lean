@@ -2581,21 +2581,29 @@ def checkCodeMetadata (space : Namespace) (table : CodeTable) (field : CodeMetad
   let member ← (field.field.contains table ordinary needle).mapError .codeMetadataFault
   (assertTruth (.bool member)).mapError ModuleFailure.ofCall
 
+/-- Tuple routes read the frame's namespace, not the ambient stock table
+used by other staged adapters. No projection of a present but unsupported
+binding is allowed to fall through to that table. -/
+def readTupleCallName (space : Namespace) (context : CallContext) (name : String) : Except ModuleFailure Value :=
+  match context.frameBuiltins with
+  | none => ((Core.Module.SeededCall.Operand.global name).eval space #v[]).mapError .ofCall
+  | some object => capturedNativeRead (applyGlobalWrites space context.heap) context.heap object name
+
 def observeTupleIdentityCall (space : Namespace) (context : CallContext)
     (destination : Core.Module.Functions.Destination) (name : String) (test : TupleIdentity.Test)
     (allowIterator : Bool := true) : Effect × Heap :=
-  let read name := (Core.Module.SeededCall.Operand.global name).eval space #v[]
+  let read := readTupleCallName space context
   let project : Value → Option Core.Closure.Value := match allowIterator with
     | true => ordinaryValue?
     | false => fun
       | .tupleIterator _ | .listIterator _ | .rangeRef .iterator _ | .liveIterator _ => none
       | other => ordinaryValue? other
-  let checked : Except Failure (Value × Bool) := do
+  let checked : Except ModuleFailure (Value × Bool) := do
     let callee ← read name
     let answer ← test.evaluate context.heap (fun name => (read name).map project) .unsupported
     return (callee, answer)
   match checked with
-  | .error error => (⟨.error (.ofCall error), [], none⟩, context.heap)
+  | .error error => (⟨.error error, [], none⟩, context.heap)
   | .ok (callee, answer) =>
     let (observed, heap) := invokeFlatCall space context destination callee [.bool answer]
     match observed with
