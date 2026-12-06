@@ -129,6 +129,7 @@ inductive Builtin where
   | setIntersection (receiver : Address)
   | setDifference (receiver : Address)
   | setSymmetricDifference (receiver : Address)
+  | setSuperset (receiver : Address)
   | listAppend (receiver : Address)
   | listExtend (receiver : Address)
   | listClear (receiver : Address)
@@ -180,6 +181,7 @@ def Builtin.name : Builtin → String
   | .setIntersection _ => "intersection"
   | .setDifference _ => "difference"
   | .setSymmetricDifference _ => "symmetric_difference"
+  | .setSuperset _ => "issuperset"
   | .listAppend _ => "append"
   | .listExtend _ => "extend"
   | .listClear _ | .dictClear _ => "clear"
@@ -281,7 +283,7 @@ def Value.address? : Value → Option Address
   | .builtin (.setAdd receiver) | .builtin (.setDiscard receiver)
   | .builtin (.setRemove receiver) | .builtin (.setClear receiver) | .builtin (.setPop receiver)
   | .builtin (.setUnion receiver) | .builtin (.setIntersection receiver) | .builtin (.setDifference receiver)
-  | .builtin (.setSymmetricDifference receiver) => some receiver
+  | .builtin (.setSymmetricDifference receiver) | .builtin (.setSuperset receiver) => some receiver
   | .builtin (.listAppend receiver) | .builtin (.listExtend receiver)
   | .builtin (.listClear receiver) | .builtin (.dictGet receiver)
   | .builtin (.listPop receiver) | .builtin (.listInsert receiver)
@@ -458,6 +460,7 @@ inductive Error where
   | setIntersectionOperand (value : Value)
   | setDifferenceOperand (value : Value)
   | setSymmetricDifferenceOperand (value : Value)
+  | setSupersetOperand (value : Value)
   | setTruthUnsupported
   | stringStripCutsetType (kind : StringStrip) (value : Value)
   | listValueNotFound (method : Builtin) (value : Value)
@@ -612,7 +615,7 @@ def State.keyOf (state : State) (value : Value) : Except Error Key :=
   | .list _ | .dict _ | .set _ | .range _ | .stringElems _ => .error (.unhashableKey value)
   | .function address => .ok [.function address]
   | .builtin (.setAdd _) | .builtin (.setDiscard _) | .builtin (.setRemove _) | .builtin (.setClear _) | .builtin (.setPop _)
-  | .builtin (.setUnion _) | .builtin (.setIntersection _) | .builtin (.setDifference _) | .builtin (.setSymmetricDifference _)
+  | .builtin (.setUnion _) | .builtin (.setIntersection _) | .builtin (.setDifference _) | .builtin (.setSymmetricDifference _) | .builtin (.setSuperset _)
   | .builtin (.listAppend _) | .builtin (.listExtend _)
   | .builtin (.listClear _) | .builtin (.listPop _) | .builtin (.listInsert _) | .builtin (.dictGet _)
   | .builtin (.listRemove _) | .builtin (.listIndex _)
@@ -709,7 +712,7 @@ def fromExcept {α : Type} : Except Error α → Meaning α
 
 /-- Stock attributes admitted by the checked heap language. -/
 inductive Attribute where
-  | append | extend | clear | get | pop | insert | remove | index | popitem | setdefault | update | add | discard | union | intersection | difference | symmetricDifference
+  | append | extend | clear | get | pop | insert | remove | index | popitem | setdefault | update | add | discard | union | intersection | difference | symmetricDifference | superset
   | snapshot (kind : DictSnapshot)
   | affix (kind : StringAffix)
   | removeAffix (kind : StringAffix)
@@ -729,6 +732,7 @@ def Attribute.bind : Attribute → Value → Option Builtin
   | .intersection, .set address => some (.setIntersection address)
   | .difference, .set address => some (.setDifference address)
   | .symmetricDifference, .set address => some (.setSymmetricDifference address)
+  | .superset, .set address => some (.setSuperset address)
   | .append, .list address => some (.listAppend address)
   | .extend, .list address => some (.listExtend address)
   | .clear, .list address => some (.listClear address)
@@ -777,6 +781,7 @@ def Attribute.name : Attribute → String
   | .intersection => "intersection"
   | .difference => "difference"
   | .symmetricDifference => "symmetric_difference"
+  | .superset => "issuperset"
   | .append => "append"
   | .extend => "extend"
   | .clear => "clear"
@@ -811,7 +816,7 @@ def Attribute.name : Attribute → String
 def Attribute.resolve (name : String) : Option Attribute :=
   let selectors : List Attribute :=
     [.append, .extend, .clear, .get, .pop, .insert, .remove, .index, .popitem, .setdefault, .update, .add, .discard,
-     .union, .intersection, .difference, .symmetricDifference, .snapshot .keys, .snapshot .values, .snapshot .items, .affix .prefix, .affix .suffix,
+     .union, .intersection, .difference, .symmetricDifference, .superset, .snapshot .keys, .snapshot .values, .snapshot .items, .affix .prefix, .affix .suffix,
      .find, .rfind, .rindex, .count, .partition .first, .partition .last,
      .removeAffix .prefix, .removeAffix .suffix, .replace, .split .left, .split .right,
      .strip .both, .strip .left, .strip .right, .splitlines, .join, .format, .isspace, .elems,

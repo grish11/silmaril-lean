@@ -634,6 +634,28 @@ lake env lean -DautoImplicit=false -DwarningAsError=true --run \
 )
 ```
 
+### Bound `set.issuperset`
+
+Pinned `Set: true` leaves `isdisjoint` absent. The fallback oracle compares
+unchanged `issuperset` sources for empty, self, reversed, active and frozen
+operands and scalar aliases. Host probes check both input caps, preserved
+iterator guards and exact surviving input words. Wider list probes distinguish
+a miss that hides a later hash fault from a fault before the miss. Checked
+sets validate both snapshots in full, then short-circuit the Boolean scan.
+
+```bash
+lake build --wfail +Silmaril.Languages.Starlark.Frontend.Module.SetSupersetChecks \
+  +Silmaril.Languages.Starlark.Lists.GoSet.Superset.Thms \
+  +Silmaril.Languages.Starlark.Frontend.Module.Thms
+set_superset_dir="$starlark_unicode_check/set-issuperset"
+lake env lean -DautoImplicit=false -DwarningAsError=true --run \
+  scripts/starlark/unicode/SetSupersetFixtures.lean "$set_superset_dir"
+(
+  cd "$starlark_unicode_check/oracle"
+  GOTOOLCHAIN=local go run "$starlark_repo/scripts/starlark/unicode/set-issuperset-oracle.go" "$set_superset_dir"
+)
+```
+
 ### Ordered set text
 
 The same UTF-8 sources run in Lean and pinned Go with the stock constructor

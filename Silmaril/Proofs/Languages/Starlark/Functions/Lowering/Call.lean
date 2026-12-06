@@ -317,6 +317,16 @@ private theorem setDifferenceAction (address : Address) (operand : Value) : Fram
     unfold GoSet.differenceAt
     split <;> exact ⟨rfl, rfl⟩
 
+private theorem setSupersetAction (address : Address) (operand : Value) :
+    FrameAction (GoSet.supersetAt address operand) := by
+  constructor
+  · intro state bindings
+    simp only [GoSet.supersetAt, rebind]
+    split <;> rfl
+  · intro state
+    unfold GoSet.supersetAt
+    split <;> exact ⟨rfl, rfl⟩
+
 private theorem setSymmetricDifferenceAction (address : Address) (operand : Value) :
     FrameAction (GoSet.symmetricDifferenceAt address operand) := by
   constructor
@@ -427,6 +437,7 @@ private theorem builtinAction (id : Builtin) (actual : Actual) :
         | setIntersection => exact setIntersectionAction _ _
         | setDifference => exact setDifferenceAction _ _
         | setSymmetricDifference => exact setSymmetricDifferenceAction _ _
+        | setSuperset => exact setSupersetAction _ _
         | listAppend => exact appendAction _ _
         | listExtend => exact extendAtAction _ _
         | listPop => exact popListAtAction _ (some value)
