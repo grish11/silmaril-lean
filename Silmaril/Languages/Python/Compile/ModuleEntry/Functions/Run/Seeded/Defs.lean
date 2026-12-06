@@ -1329,7 +1329,8 @@ def readRangeArgument (space : Namespace) (context : CallContext) (name : String
   | .error _ => .error .unsupportedPreparedCall
 
 /-- Save both callees before their operands. Range constructor settlement
-precedes the following actual and the checked published function entry. -/
+precedes the following actual and the checked published function entry.
+The callee decides the meaning of that later value after entry. -/
 def observeRangeActual (space : Namespace) (context : CallContext) (name stop following : String) :
     Except ModuleFailure Value × List CallEvent × Heap := Id.run do
   let read := readIndexedReceiver (applyGlobalWrites space context.heap) context
@@ -1346,11 +1347,12 @@ def observeRangeActual (space : Namespace) (context : CallContext) (name stop fo
   let next := { context with heap := reached }
   let current := applyGlobalWrites space reached
   let tail := readIndexedReceiver current next following
-  let .ok (.int n) := tail | return (tail.bind (fun _ => .error .unsupported), calls, reached)
+  let .ok value := tail | return (tail, calls, reached)
+  let some actual := ordinaryValue? value | return (.error .unsupported, calls, reached)
   let .function closure := callee | return (.error .unsupported, calls, reached)
   unless context.frameBuiltins.isNone && next.acceptsPublishedCall closure 2 do
     return (.error .unsupported, calls, reached)
-  let inputs : List Core.Module.Functions.Operand := [.literal (.rangeRef .value identity), .literal (.int n)]
+  let inputs : List Core.Module.Functions.Operand := [.literal (.rangeRef .value identity), .literal actual]
   let (value, entered, heap) := argumentObservation name (observeDirectCall current (ordinaryCall current next closure inputs))
   return (value, calls ++ entered, heap)
 
