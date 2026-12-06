@@ -78,6 +78,34 @@ private def staleOverlay {scope : Source.Scope} (table : Core.Closure.Executor.C
     | _ => false
   | fuel+1, state => staleOverlay table fuel (advance table state).2
 
+private def seededView (result : Seeded.Observation) : Json :=
+  let pending := match result.completion with | .error error => error.handlerInstance? | .ok () => none
+  let saved := match result.residual.lookupGlobal "saved" with | some (.exceptionInstance value) => some value | _ => none
+  Json.mkObj [("propagated", pairs pending), ("saved", pairs saved), ("heap", viewHeap result.heap),
+    ("f2", toJson (result.residual.lookupGlobal "f2").isSome),
+    ("cleanup", toJson (match result.residual.lookupGlobal "cleanup" with | some (.int n) => some n | _ => none)),
+    ("wrong", toJson (result.residual.lookupGlobal "wrong").isSome), ("caught", toJson (result.residual.lookupGlobal "caught").isSome)]
+
+private def receiptView (event : Seeded.CallEvent) : Json :=
+  Json.mkObj [("name", toJson event.callee), ("result", toJson (reprStr event.observation.result)),
+    ("actual", match event.observation.result with | .ok (.tupleObject object) => viewValue (.tupleObject object) | _ => Json.null),
+    ("caught", toJson event.observation.caught.isSome)]
+
+private def seededOverlayControl {scope : Source.Scope} (space : Namespace) (context : Seeded.CallContext) :
+    List (Instruction scope) → Bool
+  | .publish first other :: .publish name fn :: instruction :: _ => Id.run do
+    let initial := Seeded.runInstructionsIn (scope := scope) space context [.publish first other, .publish name fn]
+    let .ok () := initial.completion | return false
+    let some (.function published) := initial.residual.lookupGlobal name | return false
+    let some (.function substituted) := initial.residual.lookupGlobal first | return false
+    if published = substituted then return false
+    let context := { (context.recordPublication other).recordPublication fn with heap := initial.heap }
+    let witness : Seeded.AdjacentPublication := ⟨name, published⟩
+    let selected := Seeded.observeAdjacentTuple? initial.residual context witness instruction
+    let changed := { context with heap := initial.heap.writeGlobal name (.function substituted) }
+    return selected.isSome && (Seeded.observeAdjacentTuple? initial.residual changed witness instruction).isNone
+  | _ => false
+
 private def summarize (tag profile : String) (source : Source.Module) : IO Unit := do
   let data := match compile source with
     | .error error => Json.mkObj [("compiler", toJson (reprStr error))]
@@ -88,7 +116,13 @@ private def summarize (tag profile : String) (source : Source.Module) : IO Unit 
       let rows := compiled.entries.zipIdx.foldl (fun (rows : CodeRows) (entry,key) => rows.insert key entry) ∅
       let ordinary := runPrefix compiled.table 256 initial
       let finite := runPrefixFinite rows 256 initial
-      let prior := Seeded.run space compiled heap 256
+      let seeded := Seeded.run space compiled heap 256
+      let fuel := (List.range 7).map fun fuel =>
+        let result := Seeded.run space compiled heap fuel
+        Json.mkObj [("completion",toJson (reprStr result.completion)), ("state",seededView result),
+          ("receipts",toJson (result.calls.map receiptView))]
+      let (builtins, frameHeap) := heap.allocate (.namespaceDictionaryData [])
+      let frame := Seeded.runWithFrameBuiltins space compiled frameHeap ⟨builtins.address⟩ 256
       return Json.mkObj [("ordinary", resultView ordinary), ("finite", resultView finite),
         ("ordinary_path", toJson (witnessTrace (advance compiled.table) 256 initial)),
         ("finite_path", toJson (witnessTrace (advanceFinite rows) 256 initial)),
@@ -97,8 +131,11 @@ private def summarize (tag profile : String) (source : Source.Module) : IO Unit 
         ("selected_cutoffs", toJson ((List.range 40).filterMap fun fuel => match runPrefix compiled.table fuel initial with
           | (events, state@(.selectedTupleCall ..)) => some (resultView (events, state)) | _ => none)),
         ("stale_overlay_fallback",toJson (staleOverlay compiled.table 128 initial)),
-        ("seeded",toJson (reprStr prior.completion)), ("seeded_heap",viewHeap prior.heap),
-        ("receipts",toJson (prior.calls.map (·.callee)))]
+        ("seeded",toJson (reprStr seeded.completion)), ("seeded_state",seededView seeded),
+        ("seeded_overlaid_substitution_rejected",toJson (seededOverlayControl space {table := compiled.table, heap, fuel := 96} compiled.instructions)),
+        ("seeded_fuel",toJson fuel),
+        ("frame",toJson (reprStr frame.completion)), ("frame_receipts",toJson (frame.calls.map receiptView)),
+        ("receipts",toJson (seeded.calls.map receiptView))]
   IO.println ("PY_REPLAY " ++ (Json.mkObj [("path",toJson tag),("data",data)]).compress)
 '''
 
@@ -132,7 +169,8 @@ def main():
     stem = simple+'try:\n    '
     cases = {
         'exact_builtin': ('builtin', exact), 'exact_preamble': ('preamble', exact), 'exact_empty': ('empty', exact),
-        'publication_only': ('builtin', simple), 'direct_mismatch': ('builtin', simple+neq),
+        'publication_only': ('builtin', simple), 'direct_equal': ('builtin', simple+eq),
+        'direct_mismatch': ('builtin', simple+neq),
         'match': ('builtin', stem+neq+caught+cleanup),
         'superclass': ('builtin', stem+neq+caught.replace('AssertionError','Exception')+cleanup),
         'negative_first': ('builtin', stem+neq+wrong+caught+cleanup),
@@ -207,9 +245,13 @@ def main():
         assert all(step['live'] and step['heap']['cells'] == [37] for step in armed)
         assert not ordinary['caught'] and not ordinary['wrong'] and ordinary['f2'] == peer['f2']
         assert row['stale_overlay_fallback'] == (label == 'overlay_control'), (label, row)
+        assert row['seeded_overlaid_substitution_rejected'] == (label == 'overlay_control'), (label, row)
+        assert all(not item['caught'] for item in row['receipts'])
         if label in bypass:
             assert not selected and ('.Fault.unsupportedEqualityOperands' in ordinary['completion'] if label != 'shadow'
                 else '.RuntimeError.notCallable' in ordinary['completion']), (label, row)
+            assert [event['name'] for event in row['receipts']] == ['f2'] and '.ModuleFailure.unsupported' in row['seeded']
+            assert row['seeded_state']['heap']['cells'] == [37]
             continue
         assert ordinary['cleanup'] == peer['cleanup'], (label, row)
         assert len(ordinary['entries']) == peer['trace'].count('entry')
@@ -222,6 +264,27 @@ def main():
         else:
             assert ('.RuntimeError.nameError "___assertEqual"' if peer['outcome'] == 'NameError'
                     else '.RuntimeError.positionalArity 1 0') in ordinary['completion'], (label,row)
+        for key in ('saved','propagated','heap','f2','cleanup','wrong','caught'):
+            assert row['seeded_state'][key] == ordinary[key], (label, key, row)
+        receipt_names = [event['name'] for event in row['receipts']]
+        if peer['outcome'] == 'NameError':
+            assert '.RuntimeError.nameError "___assertEqual"' in row['seeded'] and not receipt_names
+        elif label == 'arity':
+            assert '.RuntimeError.positionalArity 1 0' in row['seeded'] and receipt_names == ['f2']
+            assert '.RuntimeError.positionalArity 1 0' in row['receipts'][0]['result']
+        elif label == 'publication_only':
+            assert row['seeded'] == 'Except.ok ()' and not receipt_names
+        else:
+            if peer['outcome'] is None:
+                assert row['seeded'] == 'Except.ok ()', (label,row)
+            else:
+                assert '.ExceptionInstance.assertionTuplePair' in row['seeded']
+            assert receipt_names[-2:] == ['f2','___assertEqual']
+            assert row['receipts'][-2]['actual'] == {'address':1,'items':peer['operands'][-1][0]}
+            if peer['operands'][-1][0] != peer['operands'][-1][1]:
+                assert '.AssertionArgument.tuplePair' in row['receipts'][-1]['result']
+            else:
+                assert row['receipts'][-1]['result'].endswith('.Value.none)')
         for field, other_field in (('saved','saved'), ('propagated','args')):
             reference = peer[other_field] if other_field == 'saved' or peer['outcome'] == 'AssertionError' else None
             value = ordinary[field]
@@ -231,13 +294,21 @@ def main():
                 assert value == [[{'address':1,'items':reference[0][0]},reference[0][1]]]
         if label.startswith('exact_') and label != 'exact_empty':
             assert ordinary['entries'] == [0,0,1] and ordinary['heap']['cells'] == [37,[11,2,3]]
-            assert armed[0]['code'] == 1 and '.ModuleFailure.unsupported' in row['seeded']
-            assert row['seeded_heap']['cells'] == [37] and row['receipts'] == ['f1','___assertEqual','f1','___assertEqual','f2']
+            assert armed[0]['code'] == 1 and row['seeded'] == 'Except.ok ()'
+            assert receipt_names == ['f1','___assertEqual','f1','___assertEqual','f2','___assertEqual']
             cutoffs = row['selected_cutoffs']
             assert cutoffs[0]['entries'] == [0,0] and cutoffs[0]['heap']['cells'] == [37]
             assert cutoffs[-1]['entries'] == [0,0,1] and cutoffs[-1]['heap']['cells'] == [37,[11,2,3]]
+        if label in ('direct_equal','match','unmatched','reraise'):
+            for fuel in (0,2):
+                paused = row['seeded_fuel'][fuel]
+                assert '.ModuleFailure.directCallFuelExhausted' in paused['completion'] and paused['receipts'] == []
+                assert paused['state']['saved'] is paused['state']['propagated'] is paused['state']['cleanup'] is None
+                assert paused['state']['heap']['cells'] == ([37] if fuel == 0 else [37,[11,2,3]])
+        if label == 'direct_equal':
+            assert '.ModuleFailure.unsupported' in row['frame'] and [e['name'] for e in row['frame_receipts']] == ['f2']
     args.output.write_text(json.dumps(dict(fixture=full_hash, prefix=prefix_hash, line10=ops, stock=stock, model=model),indent=2)+'\n')
-    print(f'{len(cases)} live module selected-tuple CPython, Finite, fuel, handler and fallback controls passed')
+    print(f'{len(cases)} live module selected-tuple CPython, Ordinary/Finite/Seeded, fuel, handler and fallback controls passed')
 
 
 if __name__ == '__main__':
