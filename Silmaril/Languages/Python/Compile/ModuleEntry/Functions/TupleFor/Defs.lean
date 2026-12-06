@@ -1,0 +1,144 @@
+module
+
+public import Silmaril.Languages.Python.Compile.ModuleEntry.Defs
+public import Silmaril.Languages.Python.Core.Control.BoundedFor.Defs
+
+/-! The checked module client of bounded iteration. No dynamic iterator,
+call, protected suite, or non-name store is admitted by this plan. -/
+
+@[expose] public section
+namespace Silmaril.Languages.Python.Compile.ModuleEntry.Functions.TupleFor
+
+open Source (Scope Stmt Expr Name)
+open Core.Control.BoundedFor (Suite Cursor)
+
+structure Target (scope : Scope) where
+  val : Name
+  reference : GlobalReference scope val
+
+inductive Test (scope : Scope) where
+  | operand (value : Operand scope)
+  | intLE (left right : Operand scope)
+  | both (left right : Test scope)
+
+inductive TestOf (scope : Scope) : Expr → Test scope → Prop where
+  | operand {source value} (checked : OperandTranslation scope source value) :
+      TestOf scope source (.operand value)
+  | intLE {left right lhs rhs} (first : OperandTranslation scope left lhs)
+      (second : OperandTranslation scope right rhs) :
+      TestOf scope (.comparison left [(.le, right)]) (.intLE lhs rhs)
+  | both {left right lhs rhs} (first : TestOf scope left lhs) (second : TestOf scope right rhs) :
+      TestOf scope (.booleanOp .and_ [left, right]) (.both lhs rhs)
+
+def checkTest (scope : Scope) : (source : Expr) → Option {test // TestOf scope source test}
+  | .comparison left [(.le, right)] => do
+    let lhs ← (lowerOperand scope left).toOption
+    let rhs ← (lowerOperand scope right).toOption
+    return ⟨.intLE lhs.val rhs.val, .intLE lhs.property rhs.property⟩
+  | .booleanOp .and_ [left, right] => do
+    let lhs ← checkTest scope left
+    let rhs ← checkTest scope right
+    return ⟨.both lhs.val rhs.val, .both lhs.property rhs.property⟩
+  | source => do
+    let checked ← (lowerOperand scope source).toOption
+    return ⟨.operand checked.val, .operand checked.property⟩
+termination_by source => sizeOf source
+
+def signedInt? : Expr → Option Int
+  | .integer n => some n
+  | .unary .negative (.integer n) => some (-n)
+  | _ => none
+
+inductive Atom (scope : Scope) where
+  | assign (binding : Target scope) (value : Operand scope)
+  | assertion (condition : Test scope)
+
+abbrev Code (scope : Scope) := Suite (Target scope) (Atom scope) (Test scope)
+abbrev Progress (scope : Scope) := Cursor (Target scope) (Atom scope) (Test scope)
+
+inductive Checked (scope : Scope) : Nat → List Stmt → Code scope → Prop where
+  | done {depth} : Checked scope depth [] .done
+  | pass {depth rest tail} (next : Checked scope depth rest tail) :
+      Checked scope depth (.pass :: rest) tail
+  | assign {depth name source rest value tail} (reference : GlobalReference scope name)
+      (checked : OperandTranslation scope source value) (next : Checked scope depth rest tail) :
+      Checked scope depth (.assignTargets [.name name] source :: rest) (.step (.assign ⟨name, reference⟩ value) tail)
+  | assertion {depth condition rest test tail} (checked : TestOf scope condition test)
+      (next : Checked scope depth rest tail) :
+      Checked scope depth (.assert_ condition none :: rest) (.step (.assertion test) tail)
+  | branch {depth condition body otherwise rest test yes no tail} (checked : TestOf scope condition test)
+      (positive : Checked scope depth body yes) (negative : Checked scope depth otherwise no)
+      (next : Checked scope depth rest tail) :
+      Checked scope depth (.if_ condition body otherwise :: rest) (.choose test yes no tail)
+  | each {depth name elements items body otherwise rest code exhausted tail}
+      (reference : GlobalReference scope name) (closed : elements.mapM signedInt? = some items)
+      (size : items.length ≤ 8) (bounded : depth < 2)
+      (iteration : Checked scope (depth + 1) body code) (normal : Checked scope depth otherwise exhausted)
+      (next : Checked scope depth rest tail) :
+      Checked scope depth (.for_ (.name name) (.tuple elements) body otherwise :: rest)
+        (.each ⟨name, reference⟩ items code exhausted tail)
+  | break_ {depth} (live : 0 < depth) : Checked scope depth [.break_] .break_
+  | continue_ {depth} (live : 0 < depth) : Checked scope depth [.continue_] .continue_
+
+def check (scope : Scope) (depth : Nat) : (source : List Stmt) → Option {code // Checked scope depth source code}
+  | [] => some ⟨.done, .done⟩
+  | [.break_] => if live : 0 < depth then some ⟨.break_, .break_ live⟩ else none
+  | [.continue_] => if live : 0 < depth then some ⟨.continue_, .continue_ live⟩ else none
+  | .pass :: rest => do
+    let next ← check scope depth rest
+    return ⟨next.val, .pass next.property⟩
+  | .assignTargets [.name name] value :: rest => do
+    let binding ← globalReference? scope name
+    let checked ← (lowerOperand scope value).toOption
+    let next ← check scope depth rest
+    return ⟨.step (.assign ⟨name, binding⟩ checked.val) next.val, .assign binding checked.property next.property⟩
+  | .assert_ condition none :: rest => do
+    let test ← checkTest scope condition
+    let next ← check scope depth rest
+    return ⟨.step (.assertion test.val) next.val, .assertion test.property next.property⟩
+  | .if_ condition body otherwise :: rest => do
+    let test ← checkTest scope condition
+    let yes ← check scope depth body
+    let no ← check scope depth otherwise
+    let next ← check scope depth rest
+    return ⟨.choose test.val yes.val no.val next.val, .branch test.property yes.property no.property next.property⟩
+  | .for_ (.name name) (.tuple elements) body otherwise :: rest => do
+    let binding ← globalReference? scope name
+    let checked : {items // elements.mapM signedInt? = some items} ← match eq : elements.mapM signedInt? with
+      | some items => some ⟨items, eq⟩
+      | none => none
+    if h : checked.val.length ≤ 8 ∧ depth < 2 then
+      let code ← check scope (depth + 1) body
+      let exhausted ← check scope depth otherwise
+      let next ← check scope depth rest
+      return ⟨.each ⟨name, binding⟩ checked.val code.val exhausted.val next.val,
+        .each binding checked.property h.1 h.2 code.property exhausted.property next.property⟩
+    else none
+  | _ => none
+termination_by source => sizeOf source
+
+/-- Receiver hints in the surrounding compiler may not be carried across
+possible writes, including those in branches or exhaustion suites. -/
+def mayWrite {scope : Scope} (name : Name) : Code scope → Bool
+  | .step (.assign binding _) next => binding.val == name || mayWrite name next
+  | .step (.assertion _) next => mayWrite name next
+  | .choose _ yes no next => mayWrite name yes || mayWrite name no || mayWrite name next
+  | .each binding _ body otherwise next =>
+    binding.val == name || mayWrite name body || mayWrite name otherwise || mayWrite name next
+  | .done | .break_ | .continue_ => false
+
+/-- Evaluate guards with the client's existing scalar projection. Both
+operands of comparison are read before checking the pair of tags. -/
+def Test.eval {scope : Scope} {value error : Type} (read : Operand scope → Except error value)
+    (truth : value → Bool) (integer : value → Option Int) (unsupported : error) : Test scope → Except error Bool
+  | .operand expr => (read expr).map truth
+  | .intLE left right => do
+    let lhs ← read left
+    let rhs ← read right
+    match integer lhs, integer rhs with
+    | some l, some r => return decide (l ≤ r)
+    | _, _ => throw unsupported
+  | .both left right => do
+    if ← left.eval read truth integer unsupported then right.eval read truth integer unsupported else return false
+
+end Silmaril.Languages.Python.Compile.ModuleEntry.Functions.TupleFor
