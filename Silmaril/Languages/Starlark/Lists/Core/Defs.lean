@@ -132,11 +132,13 @@ module. None is a universal name, and no entry carries an external callback. -/
 inductive HostBuiltin where
   | floatEq
   | report
+  | catchError
   deriving DecidableEq, BEq, ReflBEq, LawfulBEq, Repr
 
 def HostBuiltin.sourceName : HostBuiltin → String
   | .floatEq => "_floateq"
   | .report => "error"
+  | .catchError => "catch"
 
 /-- Find an explicitly supplied capability by its canonical source name. -/
 def HostBuiltin.resolve (supplied : List HostBuiltin) (name : String) : Option HostBuiltin :=
@@ -226,6 +228,7 @@ def Builtin.name : Builtin → String
   | .ord => "ord"
   | .host .floatEq => "floateq"
   | .host .report => "error"
+  | .host .catchError => "catch"
   | .bytesConvert => "bytes"
   | .fail => "fail"
   | .reversed => "reversed"
@@ -463,6 +466,11 @@ structure State where
   reports : Option (Array (Array UInt8)) := none
 
 inductive Error where
+  | catchMissing
+  | catchDuplicate
+  | catchKeyword (name : String)
+  | catchType (value : Value)
+  | catchNeedsDispatch
   | reportSinkMissing
   | reportLimit (limit : Nat)
   | uninitialized (binding : Binding)
