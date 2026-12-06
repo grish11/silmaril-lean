@@ -188,9 +188,36 @@ the next arm, not just a projected subset of bindings. Both structural
 paths construct empty dependency lists as a consequence, not a check
 on a full reader walk.
 
-The checked comparison and return **taint** paths still replay their
-subexpressions. The narrower structural alternatives retain the older
-replay fallback when their shapes or local lookup assumptions do not
-suffice. The memory theorem remains conditional on the local reader
-checks. Upstream allocation, SSA and solver realization remain separate;
-there is no whole-checker parity claim.
+`checkReturnTaint` derives the result-load taint from its typed pointer
+binder, the clean global lookup and the actual ranked leaf. It binds
+that atom to the result symbol and checks the actual substituted pure
+call at the virtual `Erun` child against the source converter, argument
+binder and signed-int type. It runs the pure callback at the virtual
+child’s occurrence path and checks that this invocation carries the
+load atom. The pure result and its full environment are retained. The
+syntactic unit epilogue, not the invocation, accounts for the empty
+atoms at the outer return cut. This is independent of `Esave`.
+
+`Local.checkComparison` derives the single guard-load order tree from
+its two literal-pair handoffs and the actual child UIDs and leaf. The
+taint recognizer reads the clean global through the typed pointer
+binder and checks the ranked guard-load occurrence. For each comparison,
+it copies the union of that atom and the clean literal to both tuple
+binders, checks the specified-case binder keys, and evaluates only the
+two typed converter payloads at their actual pure paths. Their local
+singleton results propagate through the equality and literal
+alternatives by construction. No whole comparison subwalk is compared.
+
+`structuralRun` uses all six local structural admissions with no replay
+fallback in the cut checks. It runs the actual scoped producer as the
+reference, then derives ordered raw and static projected addr, data and
+ctrl agreement without comparing any final dependency lists. The pure
+converter atom/lookup checks, UID and run-depth supplies, child-cache
+reads and model choices remain explicit. The narrower structural
+recognizers do not claim completeness: the older entry points retain
+replay fallback when a shape or lookup does not suffice. The typed
+zero-, one-, and two-prefix cases and noncanonical decoded choices
+exercise the no-fallback path. Negative tests include low fuel, missing
+leaf/global/inline lookup, erased guard atoms and a substituted return
+argument naming the wrong binder. Upstream allocation, SSA and solver
+realization remain separate; there is no whole-checker parity claim.

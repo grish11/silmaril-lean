@@ -12,6 +12,7 @@ meta import Silmaril.Compiler.Core.Verified.GlobalBranch.Prefixed.Chain.Generic.
 meta import Silmaril.Compiler.Core.Verified.GlobalBranch.Prefixed.Chain.Generic.Receipt.Thms
 meta import Silmaril.Compiler.Core.Verified.GlobalBranch.Prefixed.Chain.Generic.GuardJoin.Control.Thms
 meta import Silmaril.Compiler.Core.Verified.GlobalBranch.Prefixed.Chain.Generic.GuardJoin.Memory.Thms
+meta import Silmaril.Compiler.Core.Verified.GlobalBranch.Prefixed.Chain.Generic.GuardJoin.Structural.Defs
 meta import Silmaril.Cerberus.Bmc.GlobalScalarInit.TypedBranch.Taint.Inline.Defs
 meta import Silmaril.Cerberus.Bmc.PreexecSmt.Thms
 meta import Silmaril.Cerberus.Bmc.WitnessSmt.Thms
@@ -26,7 +27,8 @@ open TypedBranch.Initialized (Prepared)
 open TypedBranch.Initialized.RankedCut
 open Silmaril.Cerberus.Bmc
 open TypedBranch.GuardBinding.Semantics.Decision (wireName)
-open TypedBranch.Prefixed.Chain.Producer.ReaderFrame (Local checkTruthTaint checkStoreArmTaint)
+open TypedBranch.Prefixed.Chain.Producer.ReaderFrame
+  (Local checkTruthTaint checkStoreArmTaint checkReturnTaint checkComparisonTaint)
 
 private meta def fixture (suffix : String) := IO.FS.readFile
   s!"tests/cerberus/fixtures/global-reader-branch-{suffix}-v1.sexp"
@@ -151,6 +153,8 @@ private meta def checkGenericChain {p : TypedProfile.FileProjection} {file : Cor
     throw (IO.userError "ranked-to-source guard, order and control alignment")
   let some _ := TypedBranch.Prefixed.Chain.Generic.GuardJoin.memoryRun checked w inputs n |
     throw (IO.userError "ranked-to-source local address/data checks")
+  let some _ := TypedBranch.Prefixed.Chain.Generic.GuardJoin.structuralRun checked w inputs n |
+    throw (IO.userError "ranked-to-source combined structural cuts must not need replay fallback")
   let aliased := {inputs with uid := fun _ => some 1}
   unless (TypedBranch.Prefixed.Chain.Generic.GuardJoin.checkUIDs a aliased).isNone &&
       joined.raw.actions.map Preexec.ActionMap.Row.id == Preexec.ids e do
@@ -174,14 +178,45 @@ private meta def checkGenericChain {p : TypedProfile.FileProjection} {file : Cor
   let ts := joined.taintScope
   let missingLeaf := {joined.scope with emitted := fun _ => none}
   let env := TypedBranch.Taint.globals [p.global.name]
-  let some cmp := TypedBranch.Taint.walkWith ts expand (n+3) (root ++ [0,0,0]) env frame.cmp |
-    throw (IO.userError "structural reader comparison environment")
-  let input := TypedBranch.Taint.bind cmp.env cmp.atoms frame.branchPat
+  let cmpPath := root ++ [0,0,0]
+  let some cmp := checkComparisonTaint ts expand (n+3) cmpPath env frame.cmp gid |
+    throw (IO.userError "typed comparison must pass structural taint proof")
+  let eraseAtom : TypedBranch.Prefixed.Chain.Producer.ReaderFrame.Expansions := fun _ _ _ =>
+    some (.mk [] (.object .integer) (.val (.object (.integer 0))))
+  unless (Local.checkComparison joined.scope 7 cmpPath frame.cmp gid).isSome &&
+      (Local.checkComparison joined.scope 6 cmpPath frame.cmp gid).isNone &&
+      (Local.checkComparison missingLeaf 7 cmpPath frame.cmp gid).isNone &&
+      (checkComparisonTaint ts expand (n+3) cmpPath env frame.cmp (gid+1)).isNone &&
+      (checkComparisonTaint ts expand (n+3) cmpPath (fun _ => none) frame.cmp gid).isNone &&
+      (checkComparisonTaint ts expand 6 cmpPath env frame.cmp gid).isNone &&
+      (checkComparisonTaint ts eraseAtom (n+3) cmpPath env frame.cmp gid).isNone do
+    throw (IO.userError "structural comparison fuel, leaf, lookup, or payload")
+  let input := TypedBranch.Taint.bind cmp.val.env cmp.val.atoms frame.branchPat
   let some truth := TypedBranch.Prefixed.Chain.Producer.ReaderFrame.checkTruthTaint ts expand (n+2) testPath input frame.test gid |
     throw (IO.userError "typed truth must pass structural taint proof")
   let armEnv := TypedBranch.Taint.bind truth.val.env truth.val.atoms frame.testPat
   let some yes := TypedBranch.Prefixed.Chain.Producer.ReaderFrame.checkStoreArmTaint ts expand (n+1) yesPath armEnv frame.yes |
     throw (IO.userError "yes store must pass structural taint proof")
+  let some no := checkStoreArmTaint ts expand (n+1) noPath yes.val.env frame.no |
+    throw (IO.userError "no store must pass structural taint proof")
+  let retEnv := TypedBranch.Taint.bind no.val.env (TypedBranch.Taint.union yes.val.atoms no.val.atoms) frame.startPat
+  let rid := PreexecCat.actionId e result
+  let runPath := returnPath ++ [0,1]
+  let some runUid := ts.source.uid runPath | throw (IO.userError "return run UID")
+  let some (.mk ann (.pure (.mk pa ty (.call fn [dest,.mk aa aty (.sym _)])))) := ts.source.expansion runPath |
+    throw (IO.userError "registered return payload")
+  let spoofed : Silmaril.Cerberus.Bmc.GlobalScalarInit.Body := .mk ann (.pure (.mk pa ty (.call fn [dest,.mk aa aty (.sym p.global.name)])))
+  let spoof := {ts with source := {ts.source with inline := fun i => if i == runUid then some spoofed else ts.source.inline i}}
+  let some returned := checkReturnTaint ts expand (n+4) returnPath retEnv frame.ret rid |
+    throw (IO.userError "typed return must pass structural taint proof")
+  unless returned.value.atoms == [rid] &&
+      (checkReturnTaint spoof expand (n+4) returnPath retEnv frame.ret rid).isNone &&
+      (checkReturnTaint {ts with source := missingLeaf} expand (n+4) returnPath retEnv frame.ret rid).isNone &&
+      (checkReturnTaint ts (fun e p b => if e == runPath ++ [0] then none else expand e p b)
+        (n+4) returnPath retEnv frame.ret rid).isNone &&
+      (checkReturnTaint ts expand 5 returnPath retEnv frame.ret rid).isNone &&
+      (checkReturnTaint ts expand (n+4) returnPath (fun _ => none) frame.ret rid).isNone do
+    throw (IO.userError "structural return atom, binder, fuel, or registration")
   unless (Local.checkTruth joined.scope 3 testPath frame.test).isSome &&
       (Local.checkTruth joined.scope 2 testPath frame.test).isNone &&
       (Local.checkTruth joined.scope 3 testPath frame.yes).isNone &&
@@ -267,6 +302,8 @@ private meta def checkGenericChain {p : TypedProfile.FileProjection} {file : Cor
           throw (IO.userError "decoded guard and control join")
         let some _ := TypedBranch.Prefixed.Chain.Generic.GuardJoin.memoryRun checked decoded inputs n |
           throw (IO.userError "decoded local address/data checks")
+        let some _ := TypedBranch.Prefixed.Chain.Generic.GuardJoin.structuralRun checked decoded inputs n |
+          throw (IO.userError "decoded combined structural cuts")
         unless replay.reader == joined.reader && replay.raw.prod == joined.raw.prod do
           throw (IO.userError "decoded guard join changed the source computation")
         unless decoded.rf init != w.rf init && decoded.clock init != w.clock init do
