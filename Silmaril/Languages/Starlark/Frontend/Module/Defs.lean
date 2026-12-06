@@ -709,6 +709,14 @@ theorem lowerPlacement_lambda (mode : PlacementMode) (span : Span) (positional :
   rw [lowerPlacementWith.eq_2]
   simp [outside, outsideModule, lowerPlacedLambdaHeader]
 
+/-- Module comprehension regions retain the original ordinary-default
+route. Giving a lambda staged defaults does not bypass generator limits. -/
+theorem lowerModuleGeneratorLambda_ordinary (span : Span) (positional : List LocatedParameter)
+    (keywordOnly : Option LocatedKeywordOnly) (kwargs : Option LocatedKeywordCollector) (body : CallOperand) :
+    lowerPlacementWith .moduleGenerator (.lambda span positional keywordOnly kwargs body) =
+      lowerLambdaWith positional keywordOnly kwargs (fun () => lowerLambdaBody body) := by
+  rw [lowerPlacementWith.eq_2] <;> rfl
+
 /-- Refuse a closure literal at its own span before entering any header or body. -/
 theorem lowerGeneratorLambda_refused (span : Span) (positional : List LocatedParameter)
     (keywordOnly : Option LocatedKeywordOnly) (kwargs : Option LocatedKeywordCollector) (body : CallOperand) :

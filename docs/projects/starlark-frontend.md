@@ -1985,16 +1985,17 @@ lake env lean -DautoImplicit=false -DwarningAsError=true --run \
 ## Lambda expressions
 
 UTF-8 module expressions admit `lambda parameters: body` with ordinary
-default operands and a body that can contain nested lambdas and checked
-list or dictionary comprehensions. The header uses the
+or [comprehension-bearing defaults](#comprehension-bearing-lambda-defaults),
+and a body that can contain nested lambdas and checked list or dictionary
+comprehensions. The header uses the
 existing formal-parameter grammar with a colon terminator, including
 positional defaults, keyword-only formals and both collectors. The body
 extends through a conditional expression: `lambda x: 1 if x else 0` places
 the conditional inside the closure, whereas `(lambda x: 1) if x else 0`
 selects the closure in the surrounding frame. The standalone scalar grammar
-is unchanged. Lambda- or comprehension-bearing defaults *of a lambda*,
-and a bare lambda in a comprehension filter, remain outside this profile.
-Go uses a separate no-conditional grammar for the latter.
+is unchanged. A lambda literal inside a default and a bare lambda in a
+comprehension filter remain outside the profile. Go uses a separate
+no-conditional grammar for the latter.
 
 `normalizesLambda_iff` relates the located header and body to an anonymous
 normalized expression or its first diagnostic. `elaborateAssignmentRhs_lambda`
@@ -2033,6 +2034,48 @@ The same-source fixture includes unchanged sections of pinned
 separates wider and invalid input from shared observations. Checked-only
 controls inspect spans, independent activation cells and closure addresses,
 frame restoration, and the recursion cutoff.
+
+### Comprehension-bearing lambda defaults
+
+`lambda items=[x for x in source]: items` evaluates the default only when
+execution reaches the lambda literal, before closure allocation. It runs
+in the enclosing frame, not in the frame of the lambda's arguments.
+The UTF-8 adapter keeps the ordinary header path when all defaults lower
+there; it selects recursive placement on the comprehension-position refusal.
+It keeps positional then keyword-only order and each operand's application
+spans. Defaults containing lambda literals and staged-default literals in
+comprehension bound regions remain refused. In particular, this does not
+extend the [nested reused-generator profile](#nested-reused-generator-cells).
+
+`normalizesLambda_iff` and `normalizesNestedLambda_iff` cover the ordinary
+and staged paths. The resolver uses the named-definition header arrangement,
+including which parameters have defaults, and resolves all default reads in
+the enclosing context before linking the body. `closureWithDefaults_compile`
+then identifies the exact named-definition stage code: each operand runs
+once into its private saved binding, and only success reaches the ordinary
+closure allocation and binder. A mutable saved value is the original heap
+reference, not a fresh value on each call. An explicit argument overrides
+the saved value without rerunning the operand.
+
+`stagedLambda_exec_iff_denoteOrder` gives exact operational/denotational
+agreement. `stagedLambda_default_failure_after` skips later defaults and
+installation after a fault or cutoff at any point in the ordered list;
+it restores the caller frame while retaining the already-reached heap.
+Checked-only controls inspect the activated body before call completion:
+the earlier default's list and effects survive, a shadowed formal and
+private binding are restored, the iterator guard is released, and there
+is no new closure cell. The byte-identical `staged_default.star` predecessor
+now returns `[2]`; the additional pinned-Go controls exercise saved identity,
+reached branches only, explicit arguments, and positional/keyword order.
+
+```sh
+lake build --wfail +Silmaril.Languages.Starlark.Frontend.Module.LambdaDefaultChecks \
+  +Silmaril.Languages.Starlark.Frontend.Module.Thms
+lake env lean -DautoImplicit=false -DwarningAsError=true --run \
+  scripts/starlark/frontend/LambdaDefaultFixtures.lean /tmp/starlark-lambda-defaults
+(cd "$pinned_go_checkout" && GOTOOLCHAIN=local go run \
+  "$silmaril_repo/scripts/starlark/frontend/inline-def-oracle.go" /tmp/starlark-lambda-defaults)
+```
 
 ### Comprehension-bearing lambda bodies
 
@@ -2188,7 +2231,7 @@ reports those errors at its source boundary.
 
 ## Next parser boundary
 
-- Lambda- or comprehension-bearing lambda defaults and generator-region closure literals remain separate.
+- Lambda literals in defaults and broader generator-region closure placement remain separate.
   Extend the normalized module adapter with additional call positions.
   Broader load spellings and
   positions can extend the leading-load profile.

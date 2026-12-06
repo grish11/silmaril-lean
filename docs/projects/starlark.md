@@ -23,11 +23,11 @@ for the slice are [Integers][integers], [Name binding and variables][names],
    suites](starlark-frontend.md#inline-definition-suites) reuse those semantics
    for semicolon-separated statements. Function-scope [inline `if` and
    `for` suites](starlark-frontend.md#inline-control-suites) reuse the same
-   boundary. [Lambdas with ordinary defaults and checked comprehension bodies](starlark-frontend.md#lambda-expressions)
-   use expression-site closure creation and call-time scoped returns. A
-   [nested list site](starlark-frontend.md#nested-reused-generator-cells)
-   supports a directly yielded closure over a reused generator cell. Staged
-   lambda defaults, broader generator-region placement, and bare filter
+   boundary. [Lambda defaults](starlark-frontend.md#comprehension-bearing-lambda-defaults)
+   can stage checked comprehensions at closure creation; comprehension
+   bodies still run only at call time. A [nested list site](starlark-frontend.md#nested-reused-generator-cells)
+   supports a directly yielded closure over a reused generator cell. Lambda
+   literals in defaults, broader generator-region placement, and bare filter
    lambdas remain separate.
 2. **Comparison coverage.** Direct [lazy range equality](starlark-lists.md#lazy-range-equality)
    now compares sequences despite different bounds, as in pinned

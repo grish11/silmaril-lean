@@ -137,6 +137,17 @@ private theorem entries_agree {program : Program} {available : List DeclarationI
         (fun item member => keys item (List.mem_cons_of_mem _ member))
         (fun item member => values item (List.mem_cons_of_mem _ member)))))
 
+theorem closureWithDefaults_compile (stages : ExpressionStages) (target : Binding)
+    (id : DeclarationId) (defaults : List (Binding × Expression)) :
+    (Expression.closureWithDefaults id defaults).compile stages target =
+      definitionWithDefaults stages target id defaults := by
+  rw [Expression.compile.eq_def, definitionWithDefaults]
+  change closureWithStages target id defaults.attach (fun item => item.val.2.compile stages (defaultSlot item.val.1)) = _
+  unfold closureWithStages
+  apply congrArg (Body.assignScoped target [])
+  rw [List.foldr_attach (l := defaults)
+    (f := fun (item : Binding × Expression) rest => Body.seq (item.2.compile stages (defaultSlot item.1)) rest)] <;> rfl
+
 private theorem definition_stage_agreement (program : Program) (available : List DeclarationId)
     (target : Binding) (id : DeclarationId) (defaults : List (Binding × Expression)) (start : Nat)
     (stages : ∀ item ∈ defaults, Exact program available
@@ -617,6 +628,41 @@ theorem definition_defaults_order (program : Program) (available : List Declarat
   rw [definitionWithDefaults, closureWithStages, denoteBody.eq_def program available (.assignScoped target [] _)]
   change completeCall state (some target) (denoteBody program available _ state) = _
   rw [definition_stages_order] <;> rfl
+
+private theorem definition_prefix_then (program : Program) (available : List DeclarationId)
+    (stages : ExpressionStages) (earlier : List (Binding × Expression)) (tail : Body) (state : State) :
+    let eval := denoteBody program available
+    let code := earlier.foldr (fun (parameter, expr) rest => .seq (expr.compile stages (defaultSlot parameter)) rest)
+    eval (code tail) state = Outcome.resume (eval (code (.total (.atomic .pass))) state) fun
+      | .next => eval tail
+      | signal => pure signal := by
+  induction earlier generalizing state with
+  | nil =>
+    change denoteBody program available tail state =
+      Outcome.resume (denoteBody program available (.total (.atomic .pass)) state) _
+    rw [denoteBody.eq_def program available (.total (.atomic .pass))] <;> rfl
+  | cons item rest ih =>
+    obtain ⟨parameter, expr⟩ := item
+    simp only [List.foldr_cons, sequenceDenotation]
+    cases fell : denoteBody program available (expr.compile stages (defaultSlot parameter)) state with
+    | error => rfl
+    | ok flow ready => cases flow <;> simp [Outcome.resume, ih, pure, EStateM.pure]
+
+theorem definition_default_failure_after (program : Program) (available : List DeclarationId)
+    (stages : ExpressionStages) (target parameter : Binding) (id : DeclarationId) (expr : Expression)
+    (earlier remaining : List (Binding × Expression)) (state ready failed : State) (error : Error)
+    (reached : denoteBody program available (earlier.foldr
+      (fun (param, value) rest => .seq (value.compile stages (defaultSlot param)) rest)
+      (.total (.atomic .pass))) state = .ok .next ready)
+    (fault : denoteBody program available (expr.compile stages (defaultSlot parameter)) ready = .error error failed) :
+    denoteBody program available (definitionWithDefaults stages target id (earlier ++ (parameter, expr) :: remaining)) state =
+      .error error (restoreCaller state failed) := by
+  rw [definitionWithDefaults, closureWithStages, denoteBody.eq_def program available (.assignScoped target [] _)]
+  change completeCall state (some target) (denoteBody program available _ state) = _
+  rw [List.foldr_append, definition_prefix_then, reached]
+  change completeCall state (some target) (denoteBody program available (.seq _ _) ready) = _
+  rw [sequenceDenotation, fault]
+  rfl
 
 private theorem failed_completion_keeps_bindings (caller : State) (target : Binding) (inner : Outcome Flow)
     (error : Error) (reached : State)

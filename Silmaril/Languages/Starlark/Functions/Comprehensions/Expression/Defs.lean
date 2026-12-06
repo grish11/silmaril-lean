@@ -348,17 +348,4 @@ def definitionWithDefaults (stages : ExpressionStages) (target : Binding) (id : 
     (defaults : List (Binding × Expression)) : Body :=
   closureWithStages target id defaults fun (parameter, expr) => expr.compile stages (defaultSlot parameter)
 
-/-- The attached traversal only witnesses decreasing subexpressions. It
-produces exactly the same default stages as a staged named definition. -/
-theorem closureWithDefaults_compile (stages : ExpressionStages) (target : Binding)
-    (id : DeclarationId) (defaults : List (Binding × Expression)) :
-    (Expression.closureWithDefaults id defaults).compile stages target =
-      definitionWithDefaults stages target id defaults := by
-  rw [Expression.compile.eq_def, definitionWithDefaults]
-  change closureWithStages target id defaults.attach (fun item => item.val.2.compile stages (defaultSlot item.val.1)) = _
-  unfold closureWithStages
-  apply congrArg (Body.assignScoped target [])
-  rw [List.foldr_attach (l := defaults)
-    (f := fun (item : Binding × Expression) rest => Body.seq (item.2.compile stages (defaultSlot item.1)) rest)] <;> rfl
-
 end Silmaril.Languages.Starlark.Functions.Comprehensions
