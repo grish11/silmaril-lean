@@ -1475,8 +1475,18 @@ and a mismatched exception propagates. The ordinary and Finite executors
 agree on the outcome and reached heap. The unchanged `range-errs.py`
 completes with the supplemental binding and pinned helper.
 
-Returning a range object to Python code, range iteration, keyword calls
-and custom `__index__` remain outside the checked profile.
+A nested positional `list(range(...))` argument checks live stock `list`
+and `range` with closed positional integers. Only this explicit consumer
+collects elements and allocates one exact list, with a 64-element profile
+limit. It does not publish a range value or truncate an oversized result.
+The enclosing callee is saved before its arguments, which run left to right.
+The `list` binding is read before `range`, but constructor errors are
+reported before invoking the saved `list` target. Captured reads use the
+actual frame dictionary without an ambient fallback.
+
+Returning a range object to Python code, using it as an iterable outside
+that explicit `list` consumer, keyword calls and custom `__index__` remain
+outside the checked profile.
 
 ## Explicit stock super argument errors
 
