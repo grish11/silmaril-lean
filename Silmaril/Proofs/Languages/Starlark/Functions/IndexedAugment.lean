@@ -58,6 +58,18 @@ private theorem indexedSetApply_after_plan (operation : IndexedSetOperation) (st
       | .ok members => .ok (.set state.heap.size) { state with heap := state.heap.push ⟨.set members, false⟩ } := by
   cases operation <;> rfl
 
+private theorem finishIndexTarget_after_plan (target index previous value : Value) (op : AugmentedOp)
+    (reached : State) (operation : IndexedSetOperation)
+    (selected : indexedSetOperation target op previous value = some operation) :
+    finishIndexAugment target index op previous (.ok value reached) =
+      match operation.plan reached.heap with
+      | .error error => .error error reached
+      | .ok members =>
+        let allocated : State := { reached with heap := reached.heap.push ⟨.set members, false⟩ }
+        Outcome.resume (writeIndex target index (.set reached.heap.size) allocated) fun _ => pure .next := by
+  simp only [finishIndexAugment, Outcome.resume, applyIndexedAugment, selected, indexedSetApply_after_plan]
+  cases operation.plan reached.heap <;> rfl
+
 theorem finishIndexSet_after_plan (receiver : Address) (index previous value : Value) (op : AugmentedOp)
     (reached : State) (operation : IndexedSetOperation)
     (selected : indexedSetOperation (.list receiver) op previous value = some operation) :
@@ -66,9 +78,19 @@ theorem finishIndexSet_after_plan (receiver : Address) (index previous value : V
       | .error error => .error error reached
       | .ok members =>
         let allocated : State := { reached with heap := reached.heap.push ⟨.set members, false⟩ }
-        Outcome.resume (writeIndex (.list receiver) index (.set reached.heap.size) allocated) fun _ => pure .next := by
-  simp only [finishIndexAugment, Outcome.resume, applyIndexedAugment, selected, indexedSetApply_after_plan]
-  cases operation.plan reached.heap <;> rfl
+        Outcome.resume (writeIndex (.list receiver) index (.set reached.heap.size) allocated) fun _ => pure .next :=
+  finishIndexTarget_after_plan (.list receiver) index previous value op reached operation selected
+
+theorem finishDictSet_after_plan (receiver : Address) (key previous value : Value) (op : AugmentedOp)
+    (reached : State) (operation : IndexedSetOperation)
+    (selected : indexedSetOperation (.dict receiver) op previous value = some operation) :
+    finishIndexAugment (.dict receiver) key op previous (.ok value reached) =
+      match operation.plan reached.heap with
+      | .error error => .error error reached
+      | .ok members =>
+        let allocated : State := { reached with heap := reached.heap.push ⟨.set members, false⟩ }
+        Outcome.resume (writeDict receiver key (.set reached.heap.size) allocated) fun _ => pure .next :=
+  finishIndexTarget_after_plan (.dict receiver) key previous value op reached operation selected
 
 theorem finishIndexUnion_after_plan (receiver left right : Address) (index : Value) (reached : State) :
     finishIndexAugment (.list receiver) index .bitOr (.set left) (.ok (.set right) reached) =

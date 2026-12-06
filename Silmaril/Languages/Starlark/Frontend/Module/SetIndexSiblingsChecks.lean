@@ -77,9 +77,7 @@ private def casesFor (family token : String) (op : AugmentedOp) (captured grown 
     mk "rhs_failure" ("def rhs():\n    events.append(3)\n    return [][0]\n" ++ direct "0") (unchanged "[1, 2, 3]")
       (some "index 0 out of range: empty list") none,
     mk "staged_refused" (rhs ++ "def f():\n    [x for x in holder][0][index(0)] @= rhs()\nf()") (unchanged "[2, 3]") none
-      (some (reached "[2, 3]" ("[" ++ staged ++ ", set([22])]"))),
-    mk "dict_refused" ("table = {0: old}\n" ++ rhs ++ "def f():\n    table[index(0)] @= rhs()\n    events.append(4)\nf()")
-      (unchanged "[2, 3]") none (some (unchanged "[2, 3, 4]"))]
+      (some (reached "[2, 3]" ("[" ++ staged ++ ", set([22])]")))]
 
 def fixtures : List Fixture :=
   casesFor "minus" "-" .sub "set([17, 6.0])" "set([22])" "set([44])" "set([7.0, 17])" "7" ++
@@ -92,8 +90,7 @@ private def correctFault (f : Fixture) (error : Lists.Error) : Bool :=
   | "initial_index", .indexRange 2 2 | "shortened_index", .indexRange (-2) 1
   | "rhs_failure", .indexRange 0 0 | "active_store", .activeIteration _ => true
   | "mixed_before_guard", .augmentedType op (.set _) (.list _)
-  | "staged_refused", .augmentedType op (.set _) (.set _)
-  | "dict_refused", .augmentedType op (.set _) (.set _) => op == f.op
+  | "staged_refused", .augmentedType op (.set _) (.set _) => op == f.op
   | _, _ => false
 
 private def check (f : Fixture) : Bool := Id.run do

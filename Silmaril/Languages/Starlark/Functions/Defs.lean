@@ -248,13 +248,18 @@ inductive IndexedSetOperation where
   | intersection (left right : Address)
   | symmetricDifference (left right : Address)
 
-/-- Only the direct list route selects these operations on exact set pairs. -/
-def indexedSetOperation : Lists.Value → AugmentedOp → Lists.Value → Lists.Value → Option IndexedSetOperation
-  | .list _, .bitOr, .set left, .set right => some (.union left right)
-  | .list _, .sub, .set left, .set right => some (.difference left right)
-  | .list _, .bitAnd, .set left, .set right => some (.intersection left right)
-  | .list _, .bitXor, .set left, .set right => some (.symmetricDifference left right)
-  | _, _, _, _ => none
+/-- Only direct list or dictionary targets select these operations on
+exact set pairs. The earlier slot read already checked the key. -/
+def indexedSetOperation (target : Lists.Value) (op : AugmentedOp) (previous value : Lists.Value) : Option IndexedSetOperation :=
+  match target with
+  | .list _ | .dict _ =>
+    match op, previous, value with
+    | .bitOr, .set left, .set right => some (.union left right)
+    | .sub, .set left, .set right => some (.difference left right)
+    | .bitAnd, .set left, .set right => some (.intersection left right)
+    | .bitXor, .set left, .set right => some (.symmetricDifference left right)
+    | _, _, _ => none
+  | _ => none
 
 def IndexedSetOperation.plan (heap : Heap) : IndexedSetOperation → Except Error (List Lists.Value)
   | .union left right => GoSet.planUnion heap left (some (.set right))
@@ -275,8 +280,8 @@ def applyIndexedAugment (target : Lists.Value) (op : AugmentedOp) (previous valu
   | some operation => operation.apply
   | none => applyAugmented op previous value
 
-/-- The saved raw index is normalized again by the ordinary write, against
-the reached list length; neither the target expression nor the old slot is reread. -/
+/-- The ordinary write uses the saved raw index or key in the reached heap;
+neither the target expression nor the old slot is reread. -/
 def finishIndexAugment (target index : Lists.Value) (op : AugmentedOp)
     (previous : Lists.Value) (rhs : Outcome Lists.Value) : Outcome Flow :=
   rhs.resume fun value next =>

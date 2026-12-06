@@ -77,17 +77,14 @@ f()
     unchanged "[1, 2, 3]", some "index 0 out of range: empty list", none⟩,
   ⟨"staged_refused", rhsValue ++ "def f():\n    [x for x in holder][0][index(0)] |= rhs()\nf()",
     unchanged "[2, 3]", none,
-      some ["[2, 3]", "[set([1.0, -0.0, 7, 8]), set([22])]", "[[set([1.0, -0.0, 7, 8]), set([22])]]", oldText, rightText]⟩,
-  ⟨"dict_target_refused", "table = {0: old}\n" ++ rhsValue ++ "def f():\n    table[index(0)] |= rhs()\n    events.append(4)\nf()",
-    unchanged "[2, 3]", none, some (unchanged "[2, 3, 4]")⟩]
+      some ["[2, 3]", "[set([1.0, -0.0, 7, 8]), set([22])]", "[[set([1.0, -0.0, 7, 8]), set([22])]]", oldText, rightText]⟩]
 
 private def correctFault (label : String) (error : Lists.Error) : Bool :=
   match label, error with
   | "initial_index", .indexRange 2 2 | "shortened_index", .indexRange (-2) 1
   | "rhs_failure", .indexRange 0 0 | "active_store", .activeIteration _
   | "mixed_before_guard", .augmentedType .bitOr (.set _) (.list _)
-  | "staged_refused", .augmentedType .bitOr (.set _) (.set _)
-  | "dict_target_refused", .augmentedType .bitOr (.set _) (.set _) => true
+  | "staged_refused", .augmentedType .bitOr (.set _) (.set _) => true
   | _, _ => false
 
 private def check (f : Fixture) : Bool := Id.run do

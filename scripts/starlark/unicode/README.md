@@ -900,8 +900,8 @@ Each operator is compared on unchanged sources covering receiver/index/RHS
 effect order, replacement after capture, reached operand mutations, negative
 index write-back after growth, read and store failure, aliases, and integer
 controls. Host cases compare exact surviving float words and frozen/active
-behavior. Separate wider controls are staged and dictionary targets, uncapped
-Go snapshots, and the uncapped XOR result. Lean-only heap cases distinguish
+behavior. Separate wider controls are staged targets, uncapped Go
+snapshots, and the uncapped XOR result. Lean-only heap cases distinguish
 plan refusal without allocation from retaining a fresh append on failed store.
 
 ```bash
@@ -913,6 +913,30 @@ lake env lean -DautoImplicit=false -DwarningAsError=true --run \
 (
   cd "$starlark_unicode_check/oracle"
   GOTOOLCHAIN=local go run "$starlark_repo/scripts/starlark/unicode/set-index-siblings-oracle.go" "$set_index_siblings_dir"
+)
+```
+
+### Direct dictionary-slot set augmentation
+
+For each of `|=`, `-=`, `&=`, and `^=`, compare captured dictionary/key/old
+value, replacement and removal on the RHS, original numeric key objects
+and row order, signed-zero reinsertion, tuple aliases, self and integer
+cases, and initial-key/RHS/store fault priority. Separate wider cases
+cover comprehension-staged targets and uncapped Go operands or results.
+Host checks compare exact set representative words and frozen or active
+behavior. Checked-only controls cover exact retained allocation on store
+failure, guard/key priority at the continuation, malformed operands,
+both input caps, and final union/XOR caps.
+
+```bash
+lake build --wfail +Silmaril.Languages.Starlark.Frontend.Module.SetDictIndexChecks \
+  +Silmaril.Languages.Starlark.Functions.IndexedAugment.Thms
+set_dict_index_dir="$starlark_unicode_check/set-dict-index"
+lake env lean -DautoImplicit=false -DwarningAsError=true --run \
+  scripts/starlark/unicode/SetDictIndexFixtures.lean "$set_dict_index_dir"
+(
+  cd "$starlark_unicode_check/oracle"
+  GOTOOLCHAIN=local go run "$starlark_repo/scripts/starlark/unicode/set-dict-index-oracle.go" "$set_dict_index_dir"
 )
 ```
 

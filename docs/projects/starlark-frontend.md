@@ -422,8 +422,11 @@ values. [Direct list-indexed set `|=`](starlark-builtins.md#direct-list-indexed-
 and [direct list-indexed `-=`, `&=`, and `^=`](starlark-builtins.md#direct-list-indexed-set-difference-intersection-and-symmetric-difference)
 use the saved list, raw index and old value. A successful set computation
 allocates before the ordinary indexed store, which can still fail.
-Comprehension-staged and dictionary slots containing sets, and other
-augmented set operators remain outside this profile.
+[Direct dictionary-slot set augmentation](starlark-builtins.md#direct-dictionary-slot-set-augmentation)
+uses the same capture/compute/store order with the existing key profile.
+The store preserves an equal reached row's key and position, or appends
+using the saved key if no equal row remains. Comprehension-staged set
+augmentation and other augmented set operators remain outside this profile.
 Set acquisition is also shared by comprehension clauses, but not by
 unpacking the set itself, spreads, or iterable builtins. For each item,
 each sequence node checks its arity before writing
