@@ -67,6 +67,22 @@ theorem lowerLambdaBody_of_ordinaryComprehension (span : Span) (head : Comprehen
   Silmaril.Proofs.Languages.Starlark.Frontend.Module.lowerLambdaBody_of_ordinaryComprehension span head target
     iterable clauses out normalized
 
+/-- Independent successful normalization of a recognized nested generator site. -/
+theorem normalizesReusedGenerator_iff (site : ReusedGeneratorSite) (out : LoweredPlacement) :
+    NormalizesReusedGenerator site out ↔ lowerReusedGenerator site = .ok out :=
+  Silmaril.Proofs.Languages.Starlark.Frontend.Module.normalizesReusedGenerator_iff site out
+
+/-- The new placement branch applies only to the certified shape after the
+ordinary comprehension path is unavailable. -/
+theorem lowerLambdaBody_reusedGenerator (span : Span) (head : ComprehensionHead CallOperand)
+    (target : TargetPattern ⊕ CallOperand) (iterable : CallOperand) (clauses : List (ComprehensionClause CallOperand))
+    (site : ReusedGeneratorSite) (error : Diagnostic)
+    (ordinary : lowerComprehension head target iterable clauses = .error error)
+    (recognized : reusedGeneratorSite? head target iterable clauses = some site) :
+    lowerLambdaBody (.comprehension span head target iterable clauses) = lowerReusedGenerator site :=
+  Silmaril.Proofs.Languages.Starlark.Frontend.Module.lowerLambdaBody_reusedGenerator span head target
+    iterable clauses site error ordinary recognized
+
 /-- A parsed branch normalizes to the same ordered test and suites for either
 layout, or reports the first lowering failure. -/
 theorem normalizesBranch_iff (span : Span) (test : CallOperand) (yes no : List (LocatedStmt FunctionStmt))

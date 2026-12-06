@@ -2048,14 +2048,9 @@ failure, and retains the heap and iterator cleanup of the reached computation.
 suffix. A checked-only test inspects a failing activated body before the
 outer call can mask a leaked guard or overwritten formal.
 
-Closure literals in the bound region of a comprehension *inside a lambda*
-remain outside this profile. For example, when an inner comprehension is
-visited twice in one activation, an escaping closure can observe whether its
-generator cell is fresh or reused. Pinned Go returns `(2, 2)` for the reuse
-control; bypassing only placement to run the existing checked resolver gives
-`(1, 2)`. The checked frontend refuses that literal at its own span instead
-of claiming slot-reuse agreement. The enclosing comprehension profile is
-otherwise unchanged.
+Closure literals in bound regions inside a lambda remain rejected except
+for the [nested reused-generator site](#nested-reused-generator-cells) below.
+The earlier comprehension profile and ordinary lowering path are unchanged.
 
 The differential includes the byte-identical `lambda: [x for x in 0.0]`
 from pinned `float.star:22` with a standalone observing call, as well as
@@ -2070,6 +2065,61 @@ lake env lean -DautoImplicit=false -DwarningAsError=true --run \
   scripts/starlark/frontend/LambdaComprehensionFixtures.lean /tmp/starlark-lambda-comprehension
 (cd "$pinned_go_checkout" && GOTOOLCHAIN=local go run \
   "$silmaril_repo/scripts/starlark/frontend/inline-def-oracle.go" /tmp/starlark-lambda-comprehension)
+```
+
+### Nested reused generator cells
+
+In a lambda body, checked source now accepts a nested list comprehension
+of the shape `[[ (lambda saved=y: (y, saved)) for y in row if test ] for row in rows]`.
+Both generators bind distinct names; the inner head directly yields a lambda.
+Only the inner generator may have filters. Iterables, filters, and the yielded
+lambda's defaults and body use the ordinary expression lowerer. The second
+iterable is resolved before the inner name enters scope; if it needs a
+same-spelled local, the profile rejects it because installing the reused slot
+would hide that local. Same-spelled outer and inner generators need distinct
+binding identities and are also refused. Neither a single generator with a
+lambda head nor more general clause/head placement selects this profile.
+
+At Go pin `4f4267fb140d1e8b91c9bce55cee2f809e8840dd`, the resolver gives
+comprehension binders distinct indices in the enclosing function's locals
+array (`resolve/resolve.go`, comprehension and `lookupLexical` cases). A
+free read promotes a captured local to a cell; the interpreter allocates
+those cells once per function activation (`starlark/interp.go`, `CallInternal`).
+The compiler writes the item before testing filters, and `SETLOCALCELL`
+changes cell contents, not identity. An empty visit executes no assignment.
+`internal/compile/compile.go`'s `function` compiles default expressions first,
+then loads the capture cells themselves. This explains the unchanged reuse
+witness: two closures from different visits return `(2, 2)`, not the
+`(1, 2)` obtained by bypassing placement with the former fresh-cell planning.
+The separate-invocation witness keeps both results live, includes empty rows
+and a last item skipped by the filter, and observes both saved defaults and
+the final live item per invocation. The same-name binder and same-spelled
+first-iterable controls are Go-only, as are broader clause shapes.
+
+`normalizesReusedGenerator_iff` and `lowerLambdaBody_reusedGenerator` connect
+the shape gate and independent operand normalization. The resolver uses
+existing lambda linking and composes two scoped list loops: after evaluating
+the first iterable, allocate both lexical slots in the outer scope; every
+inner visit has its own accumulator and cursor but no lexical allocation.
+`exec_reusedGenerator_iff_scoped` and
+`exec_reusedGeneratorVisit_iff_denoteOrder` give exact outcomes via the scoped
+rules, including the reached heap, caller bindings and iterator cleanup on
+fault or cutoff. `reusedGenerator_enter`, `reusedGenerator_write`, and
+`lambdaDefaultAndOwnedCaptureAtSite` distinguish allocation, overwrite and
+capture from the default saved when each closure was created. This is not an
+assertion about Go heap layout or general Go slot lifetime. Activated-body
+checks inspect the retained prefix, closure captures and defaults, formal
+restoration, and iterator release before call completion can mask leaks.
+
+```sh
+lake build --wfail +Silmaril.Languages.Starlark.Frontend.Module.GeneratorCaptureChecks \
+  +Silmaril.Languages.Starlark.Frontend.Module.Thms \
+  +Silmaril.Languages.Starlark.Functions.Comprehensions.GeneratorCapture.Thms \
+  +Silmaril.Languages.Starlark.Modules.Resolve.Lambda.Thms
+lake env lean -DautoImplicit=false -DwarningAsError=true --run \
+  scripts/starlark/frontend/GeneratorCaptureFixtures.lean /tmp/starlark-generator-capture
+(cd "$pinned_go_checkout" && GOTOOLCHAIN=local go run \
+  "$silmaril_repo/scripts/starlark/frontend/inline-def-oracle.go" /tmp/starlark-generator-capture)
 ```
 
 ## Pinned parser comparison

@@ -41,4 +41,41 @@ theorem lowerLambdaBody_of_ordinaryComprehension (span : Span) (head : Comprehen
       .error ⟨.unsupported .comprehensionPosition, span⟩ := by rw [lowerOperand.eq_def] <;> rfl
   simp [lowerPlacementWith.eq_def, refusal, normalized, bind, Except.bind, pure, Except.pure]
 
+theorem normalizesReusedGenerator_iff (site : ReusedGeneratorSite) (out : LoweredPlacement) :
+    NormalizesReusedGenerator site out ↔ lowerReusedGenerator site = .ok out := by
+  constructor
+  · intro h
+    cases h <;> simp [lowerReusedGenerator, *, bind, Except.bind, pure, Except.pure]
+  · intro ran
+    cases h : lowerLambdaHeader site.parameters site.keywordOnly site.kwargs with
+    | error => simp [lowerReusedGenerator, h, bind, Except.bind] at ran
+    | ok pair =>
+      obtain ⟨header, calls⟩ := pair
+      cases b : lowerOperand site.body with
+      | error => simp [lowerReusedGenerator, h, b, bind, Except.bind] at ran
+      | ok body =>
+        cases s : lowerOperand site.second with
+        | error => simp [lowerReusedGenerator, h, b, s, bind, Except.bind] at ran
+        | ok second =>
+          cases f : site.filters.mapM lowerOperand with
+          | error => simp [lowerReusedGenerator, h, b, s, f, bind, Except.bind] at ran
+          | ok filters =>
+            cases v : lowerOperand site.first with
+            | error => simp [lowerReusedGenerator, h, b, s, f, v, bind, Except.bind] at ran
+            | ok first =>
+              simp [lowerReusedGenerator, h, b, s, f, v, bind, Except.bind, pure, Except.pure] at ran
+              subst out
+              simpa [List.append_assoc] using NormalizesReusedGenerator.emit h b s f v
+
+theorem lowerLambdaBody_reusedGenerator (span : Span) (head : ComprehensionHead CallOperand)
+    (target : TargetPattern ⊕ CallOperand) (iterable : CallOperand) (clauses : List (ComprehensionClause CallOperand))
+    (site : ReusedGeneratorSite) (error : Diagnostic)
+    (ordinary : lowerComprehension head target iterable clauses = .error error)
+    (recognized : reusedGeneratorSite? head target iterable clauses = some site) :
+    lowerLambdaBody (.comprehension span head target iterable clauses) = lowerReusedGenerator site := by
+  change lowerPlacementWith .lambdaBody (.comprehension span head target iterable clauses) = _
+  have refusal : lowerOperand (.comprehension span head target iterable clauses) =
+      .error ⟨.unsupported .comprehensionPosition, span⟩ := by rw [lowerOperand.eq_def] <;> rfl
+  simp [lowerPlacementWith.eq_def, refusal, ordinary, recognized, bind, Except.bind, pure, Except.pure]
+
 end Silmaril.Proofs.Languages.Starlark.Frontend.Module

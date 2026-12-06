@@ -455,6 +455,17 @@ def lowerReusedGenerator (site : ReusedGeneratorSite) : Except Diagnostic Lowere
     filters.map LoweredOperand.expression, header, body.expression⟩),
     headerCalls ++ body.applications ++ second.applications ++ filters.flatMap LoweredOperand.applications ++ first.applications)
 
+/-- The shape gate supplies the two name binders, and this rule records the
+ordered successful lowering of its independent operand positions. -/
+inductive NormalizesReusedGenerator (site : ReusedGeneratorSite) : LoweredPlacement → Prop where
+  | emit {header headerCalls body second filters first} :
+      lowerLambdaHeader site.parameters site.keywordOnly site.kwargs = .ok (header, headerCalls) →
+      lowerOperand site.body = .ok body → lowerOperand site.second = .ok second →
+      site.filters.mapM lowerOperand = .ok filters → lowerOperand site.first = .ok first →
+      NormalizesReusedGenerator site (.inr (.reusedGenerator ⟨site.outer, site.inner, first.expression,
+        second.expression, filters.map LoweredOperand.expression, header, body.expression⟩),
+        headerCalls ++ body.applications ++ second.applications ++ filters.flatMap LoweredOperand.applications ++ first.applications)
+
 /-- Lambda bodies can stage comprehensions. Other closure literals in their
 bound regions stay outside the profile unless the nested reused site above
 recognizes them. -/
