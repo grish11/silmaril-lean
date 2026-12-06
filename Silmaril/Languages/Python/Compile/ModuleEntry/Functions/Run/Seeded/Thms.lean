@@ -1390,6 +1390,28 @@ theorem effect_assertVarNames {scope : Source.Scope} (space : Namespace) (contex
     effect space context (.assertVarNames receiver needle : Instruction scope) =
       (⟨(checkVarNames space context.table receiver needle).map fun _ => none, [], none⟩, context.heap) := rfl
 
+theorem effect_assertCodeMetadata {scope : Source.Scope} (space : Namespace) (context : CallContext)
+    (field : CodeMetadata) (receiver : String) (needle : List UInt32) :
+    effect space context (.assertCodeMetadata field receiver needle : Instruction scope) =
+      (⟨(checkCodeMetadata space context.table field receiver needle).map fun _ => none, [], none⟩, context.heap) := rfl
+
+/-- A projected live receiver observes the same code metadata in both runners. -/
+theorem checkCodeMetadata_project (space : Namespace) (table : Core.Closure.Executor.CodeTable)
+    (session : Core.Module.Functions.Session) (field : CodeMetadata) (receiver : String)
+    (needle : List UInt32) (value : Value) (ordinary : Core.Closure.Value)
+    (seededLookup : space.lookupGlobal receiver = some value) (projected : ordinaryValue? value = some ordinary)
+    (ordinaryLookup : session.globals receiver = some ordinary) :
+    checkCodeMetadata space table field receiver needle =
+      match Run.checkCodeMetadata table session field receiver needle with
+      | .ok () => .ok ()
+      | .error .assertionError => .error (.raised (.assertionError .empty))
+      | .error (.codeMetadataFault error) => .error (.codeMetadataFault error)
+      | .error _ => .error .unsupported := by
+  cases found : field.field.contains table ordinary needle with
+  | ok member => cases member <;>
+      simp only [checkCodeMetadata, Run.checkCodeMetadata, seededLookup, projected, ordinaryLookup, found] <;> rfl
+  | error failure => simp only [checkCodeMetadata, Run.checkCodeMetadata, seededLookup, projected, ordinaryLookup, found]; rfl
+
 /-- The guarded call follows the ordinary executor state. A settled
 call contributes one receipt, with heap and tail behavior from that state. -/
 theorem factoryOperands_iff {values : List Value} {operands : List Core.Module.Functions.Operand} :

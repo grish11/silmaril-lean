@@ -351,12 +351,16 @@ abbrev readFreevars := readMetadata .freevars
 abbrev readCellvars := readMetadata .cellvars
 abbrev readCodeNames := readMetadata .codeNames
 
+def MetadataField.contains (field : MetadataField) (table : CodeTable) (value : Value)
+    (needle : List UInt32) : Except MetadataFailure Bool := do
+  let names ← readMetadata field table value
+  return names.any fun name => name.toList.map Char.val == needle
+
 def MetadataField.evalIn (field : MetadataField) (receiver : NameRead layout) (needle : List UInt32)
     (expected : Bool) (table : CodeTable) (globals : GlobalLookup) (heap : Heap) (frame : Frame layout) :
     Except MetadataFailure Bool := do
   let value ← (receiver.evalIn globals heap frame).mapError FreevarsFailure.read
-  let names ← readMetadata field table value
-  let found := names.any fun name => name.toList.map Char.val == needle
+  let found ← field.contains table value needle
   return found == expected
 
 def FreevarsTest.evalIn (test : FreevarsTest layout) (table : CodeTable) (globals : GlobalLookup)

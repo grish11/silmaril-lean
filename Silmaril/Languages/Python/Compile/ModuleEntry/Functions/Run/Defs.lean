@@ -158,6 +158,7 @@ inductive Completion where
   | scalarProfile
   | unprofiledVarNames (ref : CodeRef)
   | unsupportedVarNamesReceiver
+  | codeMetadataFault (error : Core.Closure.Executor.MetadataFailure)
   deriving DecidableEq, Repr
 
 def Completion.isPythonError : Completion → Bool
@@ -195,6 +196,7 @@ inductive Instruction (scope : Scope) where
   | assertTupleChain (test : TupleChainTest scope)
   | textSliceGuard (test : TextSlice.Guard)
   | assertVarNames (receiver : String) (needle : List UInt32)
+  | assertCodeMetadata (field : CodeMetadata) (receiver : String) (needle : List UInt32)
   | publish (name : String) (function : TopFunction)
   | call (destination : Core.Module.Functions.Destination) (name : String) (operands : List Core.Module.Functions.Operand)
   | callTupleIdentity (destination : Core.Module.Functions.Destination) (name : String) (test : TupleIdentity.Test)
@@ -540,6 +542,9 @@ def lowerInstructions {scope : Scope} (tree : Source.ScopeTree) (next : Nat) (ac
   | .assertVarNames receiver _ needle :: rest => do
     let (instructions, blocks) ← lowerInstructions tree next rest manifest
     return (.assertVarNames receiver needle :: instructions, blocks)
+  | .assertCodeMetadata field receiver _ needle :: rest => do
+    let (instructions, blocks) ← lowerInstructions tree next rest manifest
+    return (.assertCodeMetadata field receiver needle :: instructions, blocks)
   | .call target name _ operands :: rest => do
     let lowered : Option (List Core.Module.Functions.Operand) := match target, operands with
       | .store _ _, [.none_] => some [.literal .none]
@@ -1347,6 +1352,14 @@ def checkVarNames (table : CodeTable) (session : Session) (receiver : String)
     | .code error => .codeFault error
   unless member do throw .assertionError
 
+/-- One live module lookup, followed by the same checked code-table read as a
+linked metadata assertion. A missing metadata profile is not an empty tuple. -/
+def checkCodeMetadata (table : CodeTable) (session : Session) (field : CodeMetadata)
+    (receiver : String) (needle : List UInt32) : Except Completion Unit := do
+  let some value := session.globals receiver | throw (.raised (.nameError receiver))
+  let member ← (field.field.contains table value needle).mapError .codeMetadataFault
+  unless member do throw .assertionError
+
 /-- The ordinary namespace has no stock descriptor. Read the name and then
 prepare the argument before classifying a present mask. -/
 def boolIdentityCompletion {scope : Scope} (session : Session) (test : BoolIdentityTest scope) : Completion :=
@@ -1694,6 +1707,9 @@ def advance {scope : Scope} (table : CodeTable) : State scope → List Event × 
       | .ok () => .ready session rest
       | .error error => .finished session error)
     | .assertVarNames receiver needle => ([], match checkVarNames table session receiver needle with
+      | .ok () => .ready session rest
+      | .error completion => .finished session completion)
+    | .assertCodeMetadata field receiver needle => ([], match checkCodeMetadata table session field receiver needle with
       | .ok () => .ready session rest
       | .error completion => .finished session completion)
     | .publish name function => ([], match session.publish table name function with

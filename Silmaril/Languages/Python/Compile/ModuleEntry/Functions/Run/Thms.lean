@@ -669,6 +669,20 @@ theorem advance_assertVarNames {scope : Source.Scope} (table : Core.Closure.Exec
         | .ok () => .ready session remaining
         | .error completion => .finished session completion) := rfl
 
+theorem advance_assertCodeMetadata {scope : Source.Scope} (table : Core.Closure.Executor.CodeTable)
+    (session : Core.Module.Functions.Session) (field : CodeMetadata) (receiver : String)
+    (needle : List UInt32) (remaining : List (Instruction scope)) :
+    advance table (.ready session (.assertCodeMetadata field receiver needle :: remaining)) =
+      ([], match checkCodeMetadata table session field receiver needle with
+        | .ok () => .ready session remaining
+        | .error completion => .finished session completion) := rfl
+
+theorem advanceFinite_assertCodeMetadata {scope : Source.Scope} (rows : Core.Closure.Finite.Executor.CodeRows)
+    (session : Core.Module.Functions.Session) (field : CodeMetadata) (receiver : String)
+    (needle : List UInt32) (remaining : List (Instruction scope)) :
+    advanceFinite rows (.ready session (.assertCodeMetadata field receiver needle :: remaining)) =
+      advance rows.project (.ready session (.assertCodeMetadata field receiver needle :: remaining)) := rfl
+
 theorem runPrefix_append {scope : Source.Scope} (table : Core.Closure.Executor.CodeTable)
     (first second : Nat) (initial : State scope) :
     let (log, paused) := runPrefix table first initial

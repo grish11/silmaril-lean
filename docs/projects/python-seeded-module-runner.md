@@ -125,6 +125,14 @@ and an invalid code key or layout gives a metadata dispatch fault.
 The step carries forward the namespace, heap and earlier receipts
 without a call receipt of its own.
 
+The same live receiver rule applies to positive text membership assertions
+on `f.__code__.co_cellvars` and `f.__code__.co_names`. They read the owned-cell
+names or the CPython 3.13.5, optimize-zero name table already certified by
+the linked compiler. These reads do not call `f`, inspect its cell contents,
+or create a code or tuple object. Missing metadata and wrong name-table
+versions stay outside Python exception delivery; a missing receiver and
+false membership remain `NameError` and an empty `AssertionError`.
+See the [pinned scope and rebinding differential](../../scripts/check-python-module-code-metadata.py).
 
 `Observation.calls` records evaluated argument calls in order, then the
 settled outer receipt. A missing outer name emits no nested-call receipts.
