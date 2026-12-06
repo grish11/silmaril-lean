@@ -50,10 +50,12 @@ Scope: acyclic written `FiniteExit` code with outward exits; no cyclic or
 native flat completeness is claimed.
 
 Remaining obligations:
-- a model-level comorphism into the LetCase refinement institution. Its
-  models are ordered algebras of LetCase syntax, and no functor from them to
-  ordered region models is constructed; the LetCase link is entailment
-  (`exitLe_iff_entails`);
+- a model-level comorphism into the unrestricted LetCase refinement
+  institution is obstructed for the packed sentence map
+  (`LetCaseModels.no_packed_corridor_into_letCase`). The model-level bridge
+  runs from posetal ordered models to their LetCase arrow algebras
+  (`LetCaseModels`: `exit_holds_iff`, `arrowAlgebra_reduct`,
+  `forgetComorphism`);
 - reflection at one fixed `J`. `regionLe_of_exitLe` is soundness at each
   admissible model, while completeness ranges over the admissible models of
   every `J`;
