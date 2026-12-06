@@ -225,6 +225,7 @@ inductive ModuleFailure where
   | unsupported
   | publicationFault (error : Core.Closure.Dispatch.Failure)
   | varNamesFault (error : Core.Closure.Dispatch.Failure)
+  | codeMetadataFault (error : Core.Closure.Executor.MetadataFailure)
   | callbackFault (fault : Fault)
   | callbackFuelExhausted
   | directCallFault (fault : Fault)
@@ -1966,6 +1967,13 @@ def checkVarNames (space : Namespace) (table : CodeTable) (receiver : String)
     | .code error => .varNamesFault error
   (assertTruth (.bool member)).mapError ModuleFailure.ofCall
 
+def checkCodeMetadata (space : Namespace) (table : CodeTable) (field : CodeMetadata)
+    (receiver : String) (needle : List UInt32) : Except ModuleFailure Unit := do
+  let some value := space.lookupGlobal receiver | throw (.raised (.runtime (.nameError receiver)))
+  let some ordinary := ordinaryValue? value | throw .unsupported
+  let member ← (field.field.contains table ordinary needle).mapError .codeMetadataFault
+  (assertTruth (.bool member)).mapError ModuleFailure.ofCall
+
 def observeTupleIdentityCall (space : Namespace) (context : CallContext)
     (destination : Core.Module.Functions.Destination) (name : String) (test : TupleIdentity.Test) : Effect × Heap :=
   let read name := (Core.Module.SeededCall.Operand.global name).eval space #v[]
@@ -2637,6 +2645,8 @@ def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruct
     (⟨((checkTextSliceGuard space test).map fun _ => none).mapError ModuleFailure.ofCall, [], none⟩, context.heap)
   | .assertVarNames receiver needle =>
     (⟨(checkVarNames space context.table receiver needle).map fun _ => none, [], none⟩, context.heap)
+  | .assertCodeMetadata field receiver needle =>
+    (⟨(checkCodeMetadata space context.table field receiver needle).map fun _ => none, [], none⟩, context.heap)
   | .publish name function =>
     let binding := match Core.Closure.Dispatch.resolve context.table function.ref with
       | .error error => .error (.publicationFault error)

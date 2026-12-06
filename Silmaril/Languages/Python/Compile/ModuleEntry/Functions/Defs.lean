@@ -1987,6 +1987,19 @@ def integerAugment? : Source.BinaryOperator → Option Core.Closure.IntegerAugme
   | .shiftRight => some .shiftRight
   | .matrixMul => none
 
+/-- Module membership in metadata already certified by the linked-function compiler. -/
+inductive CodeMetadata where
+  | cellVars
+  | codeNames
+
+def CodeMetadata.attribute : CodeMetadata → String
+  | .cellVars => "co_cellvars"
+  | .codeNames => "co_names"
+
+def CodeMetadata.field : CodeMetadata → Core.Closure.Executor.MetadataField
+  | .cellVars => .cellvars
+  | .codeNames => .codeNames
+
 inductive Action (scope : Scope) where
   | classBody (body : ModuleClass.Code)
   | methodClassBody (body : ModuleClass.MethodCode)
@@ -2023,6 +2036,8 @@ inductive Action (scope : Scope) where
   | textSliceGuard (test : TextSlice.Guard)
   /-- Read the current module binding once at this assertion. -/
   | assertVarNames (receiver : Name) (reference : GlobalReference scope receiver) (needle : List UInt32)
+  | assertCodeMetadata (field : CodeMetadata) (receiver : Name)
+      (reference : GlobalReference scope receiver) (needle : List UInt32)
   | define (name : Name) (reference : GlobalReference scope name) (child : ScopeTree)
       (parameters : Core.Closure.Parameters (frameLayout child.scope)) (code : Code (frameLayout child.scope))
       (keywordDefault : Option (Fin (frameLayout child.scope).locals × Int) := none)
@@ -2220,6 +2235,12 @@ inductive Translation (tree : ScopeTree) : Nat → List Source.Stmt → List (Ac
         (.assert_ (.comparison (.text needle)
           [(.in_, .attribute (.attribute (.name receiver) "__code__") "co_varnames")]) none :: rest)
         (.assertVarNames receiver reference needle :: tail)
+  | assertCodeMetadata {index field receiver needle rest tail}
+      (reference : GlobalReference tree.scope receiver) (remaining : Translation tree index rest tail) :
+      Translation tree index
+        (.assert_ (.comparison (.text needle)
+          [(.in_, .attribute (.attribute (.name receiver) "__code__") field.attribute)]) none :: rest)
+        (.assertCodeMetadata field receiver reference needle :: tail)
   | call {index statement rest target name arguments destination reference values tail}
       (site : CallSite statement target name arguments) (result : destination.placement = target)
       (operandOrder : Positional tree.scope arguments values) (remaining : Translation tree index rest tail) :
@@ -2458,6 +2479,18 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
     let some reference := globalReference? tree.scope receiver | throw (.unresolvedGlobal receiver)
     let tail ← lowerPlan tree index rest receivers
     return ⟨.assertVarNames receiver reference needle :: tail.val, .assertVarNames reference tail.property⟩
+  | .assert_ (.comparison (.text needle)
+      [(.in_, .attribute (.attribute (.name receiver) "__code__") "co_cellvars")]) none :: rest => do
+    let some reference := globalReference? tree.scope receiver | throw (.unresolvedGlobal receiver)
+    let tail ← lowerPlan tree index rest receivers
+    return ⟨.assertCodeMetadata .cellVars receiver reference needle :: tail.val,
+      .assertCodeMetadata (field := .cellVars) reference tail.property⟩
+  | .assert_ (.comparison (.text needle)
+      [(.in_, .attribute (.attribute (.name receiver) "__code__") "co_names")]) none :: rest => do
+    let some reference := globalReference? tree.scope receiver | throw (.unresolvedGlobal receiver)
+    let tail ← lowerPlan tree index rest receivers
+    return ⟨.assertCodeMetadata .codeNames receiver reference needle :: tail.val,
+      .assertCodeMetadata (field := .codeNames) reference tail.property⟩
   | .assert_ (.boolean value) none :: rest => do
     let tail ← lowerPlan tree index rest receivers
     return ⟨.scalar (ModuleEntry.Action.assertion (.boolean value)).inLiteralArm :: tail.val,
