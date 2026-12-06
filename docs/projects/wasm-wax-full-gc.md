@@ -144,6 +144,37 @@ violation, with upstream's message:
 The 22 type sections of `typedefs.txt` give the reference compiler's verdicts
 (`typedefs.sh` → `typedefs.expected`).
 
+### Stack holes in struct literals
+
+Upstream types, slices and emits a struct literal's fields in **declared** order. The shared
+`seqWith` binds a statement's holes `_` to stack values, and checks "occurs before a hole",
+in **source** order: it runs before the struct type is known. Once the type is resolved,
+`Elab.GC.structHoles` makes the two agree for the struct's own fields:
+- it checks "occurs before a hole" across the fields in declared order, counting a pun
+  `{x}` as an emitted value and, for `{descriptor(d) | …}`, the descriptor last;
+- it rebinds the fields' holes so the `k`-th hole in declared order takes the `k`-th of
+  the values bound to them. Only the cells of the struct's own field holes are permuted,
+  so other operands of the statement, the descriptor (typed first), nested blocks and
+  nested literals (which reorder their own holes) are untouched;
+- it does nothing unless the written fields are exactly the declared ones, each once, and
+  each of their holes is bound once, so missing, extra and duplicate field errors are
+  reported as before.
+
+**Remaining false rejection.** `seqWith`'s shared check still runs in source order first.
+A literal whose source order puts an emitted field before a hole that the declared order
+puts first, such as `{t| x: 2, y: _}` with `y` declared first, is rejected while upstream
+accepts it. Fixing it needs the shared `Elab.Lane.beforeHole`; it is pinned in
+`Lower.GC.Tests` and in `tests/wax-full/gc/holes/known.txt`.
+
+Evidence (`tests/wax-full/gc/holes/holes.sh WAX WAX_FULL_LEAN`):
+- `holes.wax` and `holes_desc.wax` (9 and 2 functions) compile to binaries byte-identical
+  to wax v0.3.0's;
+- the 11 cases of `rejects.txt` are rejected by both, with "occurs before a hole" at the
+  same expression, or a type mismatch;
+- `known.txt` holds the false rejection above.
+`Lower.GC.Tests` runs the same cases through `elabFuncWith` and the lowering, and checks
+which stack value each hole of a same-typed literal is bound to.
+
 ### Type equality
 
 `TypeTable.equiv` aims to decide iso-recursive type equality as the Wasm type system

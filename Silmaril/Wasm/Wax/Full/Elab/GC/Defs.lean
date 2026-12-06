@@ -238,6 +238,73 @@ def utf16Units (bytes : List UInt8) : Option (List Nat) :=
       else let w := v - 0x10000; [0xD800 + w / 0x400, 0xDC00 + w % 0x400])
   else none
 
+/-! ### Stack holes in a struct literal
+
+`seqWith` binds a statement's holes to stack values in **source** order (`holeEvents`),
+and checks `before_hole` in that order. A struct literal is typed and emitted in the
+**declared** field order (upstream's `check_instruction` folds over the declared fields,
+and `to_wasm`'s `struct_field_args` emits them so; `Lower.GC.fieldArgs` does the same).
+Once the type is resolved, `structHoles` makes the two agree for the struct's own fields:
+it checks `before_hole` across the fields in declared order (a punned field `{x}` is an
+emitted `x`), and rebinds the fields' holes so that the `k`-th hole in declared order
+takes the `k`-th of the values `seqWith` bound to them.
+
+Its scope is the struct's own field operands: the rebinding is a permutation of exactly
+the cells bound to the fields' hole locations, so holes of other operands of the
+statement, of a descriptor (typed first and already bound), and of nested blocks are
+untouched. A nested struct literal reorders its own holes the same way when it is
+elaborated. It does nothing unless the written fields are exactly the declared ones,
+each once, and each of their holes is bound exactly once, so the missing, extra and
+duplicate field errors below are reported as before.
+
+Not covered: `seqWith`'s own `before_hole` check runs on source order before the struct
+is elaborated, so a literal whose source order puts an emitted field before a hole that
+the declared order puts first (`{t| x: 2, y: _}` with `y` declared first) is still
+rejected; upstream accepts it. Fixing it needs the shared check (`Elab.Lane.beforeHole`).
+-/
+
+/-- The source locations of an operand tree's holes, in emission order. -/
+def holeLocs (v : Instr Loc) : List Loc :=
+  (holeEvents v).filterMap fun (b, l) => if b then some l else none
+
+/-- Whether the written fields are exactly the declared ones, each written once. -/
+def exactFields (decl : List (Ident × FieldType)) (fields : List (Ident × Option (Instr Loc))) : Bool :=
+  let ns := fields.map (·.1.desc)
+  ns.length == decl.length && decl.all (fun d => ns.count d.1.desc == 1)
+
+/-- The written field for a declared one. -/
+def fieldFor (fields : List (Ident × Option (Instr Loc))) (n : Ident) : Option (Ident × Option (Instr Loc)) :=
+  fields.find? (·.1.desc == n.desc)
+
+/-- The emission events of a struct literal's operands in declared order: each field's
+operand tree (a pun is one emitted value), then the trailing descriptor, if any. -/
+def declaredEvents (decl : List (Ident × FieldType)) (fields : List (Ident × Option (Instr Loc)))
+    (trailing : Option (Instr Loc)) : List (Bool × Loc) :=
+  decl.flatMap (fun (n, _) => match fieldFor fields n with
+    | some (_, some v) => holeEvents v
+    | some (p, none) => [(false, p.loc)]
+    | none => []) ++ (trailing.map holeEvents).getD []
+
+/-- `with_holes` for a struct literal, in declared field order (see above). -/
+def structHoles (decl : List (Ident × FieldType)) (fields : List (Ident × Option (Instr Loc)))
+    (trailing : Option (Instr Loc)) : ElabM Unit := do
+  unless exactFields decl fields do return
+  -- `before_hole`, across the fields in declared order.
+  let ev := declaredEvents decl fields trailing
+  if let some k := ev.findIdx? (!·.1) then
+    if (ev.drop k).any (·.1) then fail ev[k]!.2 "This expression occurs before a hole `_`."
+  -- Rebind the fields' holes in declared order.
+  let src := fields.flatMap fun (_, w) => (w.map holeLocs).getD []
+  if src.isEmpty then return
+  let dcl := decl.flatMap fun (n, _) => match fieldFor fields n with
+    | some (_, some v) => holeLocs v
+    | _ => []
+  let hs := (← get).holes
+  unless src.all (fun l => src.count l == 1 && hs.countP (·.1 == l) == 1) do return
+  let cells := src.filterMap fun l => hs.lookup l
+  let m := dcl.zip cells
+  modify fun s => { s with holes := s.holes.map fun (l, c) => (l, (m.lookup l).getD c) }
+
 mutual
 
 /-- Elaborate `i` where a value of type `e` is expected (`typed_check`): a construction
@@ -287,6 +354,7 @@ partial def construct? (G : GCEnv) (recur : Recur) (expected : Option IValType) 
     requireNoDescriptor G name loc
     if fields.length > decl.length then
       fail loc s!"the struct provides {fields.length} fields, its type has {decl.length}"
+    structHoles decl fields none
     let out ← structFields G recur loc decl fields
     return node i (.struct ty out) #[← constructionResult G loc name expected]
   | .structDefault ty => some do
@@ -302,6 +370,7 @@ partial def construct? (G : GCEnv) (recur : Recur) (expected : Option IValType) 
     let decl ← lookupStruct G x
     if fields.length != decl.length then
       fail loc s!"the struct provides {fields.length} fields, its type has {decl.length}"
+    structHoles decl fields (some d)
     let out ← structFields G recur loc decl fields
     return node i (.structDesc d' out) #[← constructionResult G loc x expected]
   | .structDefaultDesc d => some do
