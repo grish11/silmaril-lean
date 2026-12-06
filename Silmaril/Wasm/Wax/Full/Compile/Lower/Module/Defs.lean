@@ -715,22 +715,74 @@ approximated:
 Typing each configuration is the pipeline's job (`Pipeline.compileWat`); the lowering
 here assumes it. -/
 
+/-! ### Flattening conditionals
+
+Both flattenings walk the nested field lists by mutual structural recursion, in the
+pattern of `Conditions.occField`, so they are total and reduce in the kernel. Their
+defining equations (`flattenConditionals_eq`, `flattenSelected_eq`, in `Module.Thms`) are
+the original one-pass definitions. -/
+
+mutual
+
 /-- The fields of a module with every conditional's branches spliced in place. -/
-partial def flattenConditionals (fs : List (Located (ModuleField Loc))) : List (Located (ModuleField Loc)) :=
-  fs.flatMap fun f => match f.desc with
-    | .conditional _ th el => flattenConditionals th.desc ++ ((el.map (flattenConditionals ·.desc)).getD [])
-    | _ => [f]
+def flattenConditionals : List (Located (ModuleField Loc)) → List (Located (ModuleField Loc))
+  | [] => []
+  | f :: fs => flattenConditionalsLocated f ++ flattenConditionals fs
+
+/-- `flattenConditionals` on one field. -/
+def flattenConditionalsLocated : Located (ModuleField Loc) → List (Located (ModuleField Loc))
+  | ⟨d, l⟩ => flattenConditionalsField l d
+
+/-- A field at location `l`: a conditional's branches, flattened, else the field itself. -/
+def flattenConditionalsField (l : Loc) : ModuleField Loc → List (Located (ModuleField Loc))
+  | .conditional _ th el => flattenConditionalsBlock th ++ flattenConditionalsOptBlock el
+  | d => [⟨d, l⟩]
+
+def flattenConditionalsBlock : Located (List (Located (ModuleField Loc))) →
+    List (Located (ModuleField Loc))
+  | ⟨fs, _⟩ => flattenConditionals fs
+
+def flattenConditionalsOptBlock : Option (Located (List (Located (ModuleField Loc)))) →
+    List (Located (ModuleField Loc))
+  | none => []
+  | some b => flattenConditionalsBlock b
+
+end
+
+mutual
 
 /-- The fields a run's selection keeps: each conditional it reaches replaced by the
 selected branch's fields, one it does not reach dropped. -/
-partial def flattenSelected (sel : Selection) (fs : List (Located (ModuleField Loc))) :
-    List (Located (ModuleField Loc)) :=
-  fs.flatMap fun f => match f.desc with
-    | .conditional _ th el => match sel f.loc with
-      | some true => flattenSelected sel th.desc
-      | some false => ((el.map (flattenSelected sel ·.desc)).getD [])
-      | none => []
-    | _ => [f]
+def flattenSelected (sel : Selection) :
+    List (Located (ModuleField Loc)) → List (Located (ModuleField Loc))
+  | [] => []
+  | f :: fs => flattenSelectedLocated sel f ++ flattenSelected sel fs
+
+/-- `flattenSelected` on one field. -/
+def flattenSelectedLocated (sel : Selection) :
+    Located (ModuleField Loc) → List (Located (ModuleField Loc))
+  | ⟨d, l⟩ => flattenSelectedField sel l d
+
+/-- A field at location `l`: a conditional's selected branch, flattened (nothing when the
+selection does not reach it), else the field itself. -/
+def flattenSelectedField (sel : Selection) (l : Loc) :
+    ModuleField Loc → List (Located (ModuleField Loc))
+  | .conditional _ th el => match sel l with
+    | some true => flattenSelectedBlock sel th
+    | some false => flattenSelectedOptBlock sel el
+    | none => []
+  | d => [⟨d, l⟩]
+
+def flattenSelectedBlock (sel : Selection) :
+    Located (List (Located (ModuleField Loc))) → List (Located (ModuleField Loc))
+  | ⟨fs, _⟩ => flattenSelected sel fs
+
+def flattenSelectedOptBlock (sel : Selection) :
+    Option (Located (List (Located (ModuleField Loc)))) → List (Located (ModuleField Loc))
+  | none => []
+  | some b => flattenSelectedBlock sel b
+
+end
 
 def hasConditionalField (m : Module Loc) : Bool :=
   m.any fun f => f.desc matches .conditional ..

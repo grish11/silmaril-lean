@@ -1,0 +1,59 @@
+module
+
+import Silmaril.Wasm.Wax.Full.Compile.Lower.Module.Thms
+meta import Silmaril.Wasm.Wax.Full.Compile.Lower.Module.Defs
+
+/-! # Tests of the conditional flattenings
+
+Kernel-checked (`rfl`) evaluations of the structural `flattenConditionals` and
+`flattenSelected`: a single function field (the shape of a condition-free singleton
+module), and a nested conditional, where they keep source order, take both branches
+(`flattenConditionals`) or the selected one, and drop a conditional the selection does
+not reach. -/
+
+namespace Silmaril.Wasm.Wax.Full.Lower.FlattenTests
+
+open Silmaril.Wasm.Wax.Full
+
+/-- Kernel smoke test: one function field, whatever its contents, flattens to itself. -/
+example (n : Ident) (typ : Option Ident) (sign : Option FuncType)
+    (body : Option Label × List (Instr Loc)) (attrs : List Attribute) (l : Loc) :
+    flattenConditionals [⟨.func n typ sign body attrs, l⟩] = [⟨.func n typ sign body attrs, l⟩] :=
+  rfl
+
+example (sel : Selection) (n : Ident) (typ : Option Ident) (sign : Option FuncType)
+    (body : Option Label × List (Instr Loc)) (attrs : List Attribute) (l : Loc) :
+    flattenSelected sel [⟨.func n typ sign body attrs, l⟩] =
+      [⟨.func n typ sign body attrs, l⟩] :=
+  rfl
+
+def at_ (i : Nat) : Loc := ⟨i, i + 1⟩
+def leaf (i : Nat) : Located (ModuleField Loc) := ⟨.moduleAnnotation [], at_ i⟩
+def cond (i : Nat) (th : List (Located (ModuleField Loc)))
+    (el : Option (List (Located (ModuleField Loc)))) : Located (ModuleField Loc) :=
+  ⟨.conditional (.version 0 0 0) ⟨th, at_ (i + 100)⟩ (el.map (⟨·, at_ (i + 200)⟩)), at_ i⟩
+
+/-- `leaf 0; if₁ { leaf 2; if₃ { leaf 4 } else { leaf 5 } } else { leaf 6 }; leaf 7`. -/
+def nested : List (Located (ModuleField Loc)) :=
+  [leaf 0, cond 1 [leaf 2, cond 3 [leaf 4] (some [leaf 5])] (some [leaf 6]), leaf 7]
+
+/-- Both branches of every conditional, in source order (kernel-checked). -/
+example : flattenConditionals nested = [leaf 0, leaf 2, leaf 4, leaf 5, leaf 6, leaf 7] := rfl
+
+/-- The selected branches; the inner conditional is not reached and contributes nothing. -/
+example : flattenSelected (fun l => if l == at_ 1 then some true else none) nested =
+    [leaf 0, leaf 2, leaf 7] := rfl
+
+/-- The else-branch of the outer conditional; the inner one is not on it. -/
+example : flattenSelected (fun l => if l == at_ 1 then some false else none) nested =
+    [leaf 0, leaf 6, leaf 7] := rfl
+
+/-- Both reached: the outer then-branch and the inner else-branch. -/
+example : flattenSelected (fun l => if l == at_ 1 then some true
+    else if l == at_ 3 then some false else none) nested =
+    [leaf 0, leaf 2, leaf 5, leaf 7] := rfl
+
+/-- A conditional without an else-branch selected `false` contributes nothing. -/
+example : flattenSelected (fun _ => some false) [cond 1 [leaf 2] none, leaf 3] = [leaf 3] := rfl
+
+end Silmaril.Wasm.Wax.Full.Lower.FlattenTests
