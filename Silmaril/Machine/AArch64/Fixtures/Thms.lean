@@ -6,13 +6,17 @@ public import Silmaril.Machine.AArch64.Decode.Thms
 public import Silmaril.Machine.AArch64.State.Thms
 import Silmaril.Proofs.Machine.AArch64.Fixtures.ClampI32
 import Silmaril.Proofs.Machine.AArch64.Fixtures.SatAddU32
+import Silmaril.Proofs.Machine.AArch64.Fixtures.Strlen
 
 /-!
-# AArch64 fixtures `sat_add_u32` and `clamp_i32`: from entry to RET, for all inputs
+# AArch64 fixtures `sat_add_u32`, `clamp_i32` and `strlen`: from entry to RET
 
-Statements about `Silmaril.Machine.AArch64.Fixtures.Defs`. There are two fixtures, and each
-has its own part below: `sat_add_u32`, a straight line of three instructions, and
-`clamp_i32`, seven instructions with a conditional branch and two ways to a RET.
+Statements about `Silmaril.Machine.AArch64.Fixtures.Defs`. There are three fixtures, and
+each has its own part below: `sat_add_u32`, a straight line of three instructions;
+`clamp_i32`, seven instructions with a conditional branch and two ways to a RET; and
+`strlen`, nine instructions with a loop and two loads from memory. The first two are proved
+for all inputs in one fixed memory. `strlen` is proved for every string and for every
+memory that holds its nine words.
 
 ## The fixture `sat_add_u32`
 
@@ -294,6 +298,175 @@ DDI 0487 M.d, C1.2.6.1, p. C1-351). For all inputs this is `ClampI32.final_x0`.
   covered by `ClampI32.returns`, `ClampI32.final_other` and `ClampI32.final_sp` only.
 
 Proofs longer than a few lines: module `Silmaril.Proofs.Machine.AArch64.Fixtures.ClampI32`.
+
+## The fixture `strlen`
+
+The fixture is the nine words that the pinned listing
+(`tools/aarch64-difftest/fixtures/pinned/words.txt`) has for the function `strlen` of
+`examples/elf-ladder/common/libmini.c:50-54`:
+
+```
+usize strlen(const char *s) {
+  const char *p = s;
+  while (*p) p++;
+  return (usize)(p - s);
+}
+```
+
+`usize` is `unsigned long` (`examples/elf-ladder/common/rt.h:16`), a 64-bit type for the
+pinned compiler (`Strlen.entry`). With the code at `0x1000`:
+
+| address | instruction | what it does here |
+|---|---|---|
+| `0x1000` | `LDRB W1, [X0]` | W1 = the first byte of the string |
+| `0x1004` | `CBZ W1` to `0x101c` | taken when that byte is zero |
+| `0x1008` | `MOV X1, X0` | X1 = the pointer |
+| `0x100c` | `LDRB W2, [X1, #1]!` | W2 = the byte at X1 + 1, then X1 = X1 + 1 |
+| `0x1010` | `CBNZ W2` to `0x100c` | taken when that byte is not zero |
+| `0x1014` | `SUB X0, X1, X0` | X0 = X1 − X0 |
+| `0x1018` | `RET` | |
+| `0x101c` | `MOVZ X0, #0` | X0 = 0 |
+| `0x1020` | `RET` | |
+
+### What "entry to RET" means here
+
+The string is a hypothesis on the memory. `Strlen.returns` takes a number `n` and assumes:
+
+* `chars`: for each `i < n`, a one-byte load at X0 + `i` succeeds and gives a byte that is
+  not zero;
+* `terminator`: a one-byte load at X0 + `n` succeeds and gives zero.
+
+X0 is the 64-bit value of register 0 at entry, and X0 + `i` is added on 64 bits. A load
+succeeds when the address is in a region with read permission and the memory has a byte
+stored there (`loadByte` of `Silmaril.Machine.AArch64.Memory.Defs`).
+
+The number of instructions depends on `n`, and `Strlen.steps n` is that number:
+
+* `n = 0`: four instructions, at `0x1000`, `0x1004`, `0x101c` and `0x1020`.
+* `n ≥ 1`: `2 * n + 5` instructions, at `0x1000`, `0x1004` and `0x1008`, then `n` times at
+  `0x100c` and `0x1010`, then at `0x1014` and `0x1018`.
+
+`strlen.Returns base (steps n) start final` (`Fixture.Returns`) then says: `start` is at
+the first word and its memory holds the nine words; exactly `steps n` instructions retire
+and give `final`; before each of them the PC is an address of the fixture's code; the PC of
+`final` is the value X30 had in `start`; and that value is not an address of the code.
+`Returns` does not say which instructions ran; the two lists above are how the proof goes.
+
+### The statements
+
+* **The fixture.** `strlen_decodes`: the nine words decode to LDRB, CBZ, MOV, LDRB, CBNZ,
+  SUB, RET, MOVZ and RET, and none of them fails to decode. `Strlen.memory_wellFormed`: the
+  memory of the examples is well-formed. `Strlen.loaded`: it holds the nine words at
+  `0x1000` to `0x1020`.
+* **All strings.** `Strlen.returns`: for every memory that holds the nine words at
+  `0x1000`, every register state whose PC is the entry and whose X30 is not an address of
+  the code, and every `n` with `chars` and `terminator`, the fixture returns after
+  `Strlen.steps n` instructions in `Strlen.final s n`, and the memory is unchanged.
+  `Strlen.returns_string`: the same with the string given as a list of bytes; its
+  hypotheses can be checked by `decide` for a concrete memory. `Strlen.length_lt`: under
+  `chars` and `terminator`, `n` is below `2^64`.
+* **What the final state is.** `Strlen.final_x0`: X0 is `n` as a 64-bit number.
+  `Strlen.final_pc`: the PC is the entry X30. `Strlen.final_frame`: the flags and SP are
+  unchanged. `Strlen.final_other`: every register other than X0, X1 and X2 is unchanged.
+  `Strlen.final_scratch_zero`: for the empty string X1 is 0 and X2 is unchanged.
+  `Strlen.final_scratch_pos`: for `n ≥ 1`, X1 is the address of the terminator and X2 is 0.
+  `Strlen.steps_zero`, `Strlen.steps_pos`: the number of instructions is 4 or `2 * n + 5`.
+* **No terminator.** `Strlen.faults`: if `n ≥ 1` bytes load and are not zero and the load
+  at X0 + `n` fails, `2 * n + 1` instructions retire in the code and the next step is a
+  `dataFault`. `Strlen.faults_at_entry`: if the load at X0 fails, the first step is a
+  `dataFault`. In both cases the fixture does not return.
+* **Five rows.** `Strlen.run_empty`, `run_a`, `run_hello`, `run_high_bytes`, `run_middle`:
+  five runs in the memory of the examples, with X0, X1, X2, SP, the four flags and the PC
+  at return written out.
+* **Two rows that fault.** `Strlen.run_unterminated_faults` and `Strlen.run_unterminated`:
+  a string that reaches the end of the data region. `Strlen.step_unmapped`: a pointer to an
+  address in no region.
+
+### The rows
+
+The memory of the examples (`Strlen.memory`) has the code at `0x1000` and 16 data bytes at
+`0x1_0000_0000`, at 4 GiB, so every address needs more than 32 bits: `68 65 6c 6c 6f 00`,
+`61 00`, `ff 80 01 00`, `00`, `78 79 7a` (`Strlen.dataImage`). Every row starts in
+`Strlen.entry x0`: X1 = `0xDEADBEEF_DEADBEEF`, X2 = `0xCAFEF00D_CAFEF00D`, X30 = `0x4000`,
+SP = `0x7ff8`, flags N = 1, Z = 0, C = 1, V = 0. In every row SP is `0x7ff8`, the flags are
+1 0 1 0 and the PC is `0x4000` at return.
+
+| row | X0 at entry | bytes of the string | steps | X0 | X1 | X2 |
+|---|---|---|---|---|---|---|
+| `run_empty` | `0x1_0000_000c` | none | 4 | `0` | `0` | `0xCAFEF00D_CAFEF00D` |
+| `run_a` | `0x1_0000_0006` | `61` | 7 | `1` | `0x1_0000_0007` | `0` |
+| `run_hello` | `0x1_0000_0000` | `68 65 6c 6c 6f` | 15 | `5` | `0x1_0000_0005` | `0` |
+| `run_high_bytes` | `0x1_0000_0008` | `ff 80 01` | 11 | `3` | `0x1_0000_000b` | `0` |
+| `run_middle` | `0x1_0000_0002` | `6c 6c 6f` | 11 | `3` | `0x1_0000_0005` | `0` |
+
+Unlike the rows of the other two fixtures, these are proved through the theorem for all
+strings: each is `Strlen.returns_string` at the memory of the examples, with its hypotheses
+checked on the image, and then `decide` on the observation of `Strlen.final`. So a row
+does not test `Strlen.final` against a second evaluation of the instructions. What it adds:
+the hypotheses of the theorem hold for a memory that exists, and the values at return are
+written as literals.
+
+Why these five:
+
+1. `run_empty`: the first byte is zero. The CBZ is taken and MOVZ writes the result. X1 is
+   0, the byte that was loaded into W1: the junk in bits 63:32 of X1 is cleared. X2 is not
+   written on this way and keeps its junk.
+2. `run_a`: one pass of the loop.
+3. `run_hello`: five passes. X1 at return is `0x1_0000_0005`, an address that does not fit
+   in 32 bits: the pointer arithmetic is on 64 bits.
+4. `run_high_bytes`: the bytes `ff` and `80` have bit 7 set. Each is not zero, so the loop
+   goes on, and neither is taken as a sign: the result is 3.
+5. `run_middle`: the string starts in the middle of `"hello"` and ends at the same zero
+   byte as in `run_hello`. X1 at return is the same address, and X0 is 3, not 5: the
+   result is a length, not an address.
+
+In all five X1 and X2 enter with junk. The flags are not zero at entry and SP is not a
+multiple of 16, and both are the same at return.
+
+The two rows that fault:
+
+* `run_unterminated_faults`: X0 = `0x1_0000_000d`. The bytes `78 79 7a` are the last three
+  of the data region. Seven instructions retire. After them X0 is still `0x1_0000_000d`,
+  X1 is `0x1_0000_000f`, the address of the last byte read, X2 is that byte, `7a`, and the
+  PC is `0x100c`, at the load of the loop. The eighth step, that load at `0x1_0000_0010`,
+  is a `dataFault`.
+* `run_unterminated`: from the same state a run of eight steps has no result. This says
+  only that the eight steps do not all retire, not why; it is `Strlen.faults` with
+  `n = 3`.
+* `step_unmapped`: X0 = `0x2000`, which is in no region. The first step is a `dataFault`.
+  It is `Strlen.faults_at_entry`.
+
+### Limits, and what is not claimed
+
+* **The code address is fixed.** `Strlen.base` is `0x1000` in every theorem here. The CBZ
+  and the CBNZ name their targets by an offset from their own address, but nothing is
+  stated for another address.
+* **The memory is any memory that holds the nine words.** `Strlen.returns` has the
+  hypothesis `loaded` in place of a fixed memory. Nothing else is assumed about the
+  regions: the string may be anywhere, also in the code, as long as its bytes load. No
+  instruction of the fixture writes memory, and the memory of `final` is that of `start`.
+* **The string is given by `n`, `chars` and `terminator`.** Nothing is stated when they do
+  not hold, except by `Strlen.faults` and `Strlen.faults_at_entry`. The addresses X0 + `i`
+  wrap at `2^64`: a string that runs over the last address goes on at address 0.
+* **A fault is an outcome of the model.** `dataFault` says that the load failed and that
+  nothing retired. Exception entry is not modelled
+  (`Silmaril.Machine.AArch64.Step.Defs`).
+* **No hypothesis on SP.** No instruction of the fixture has SP as its base, so the check
+  of the SP alignment in `MState.step` does not apply, and the rows enter with SP =
+  `0x7ff8`.
+* **The hypothesis `outside` is needed**, as for the other fixtures: X30 at entry is not an
+  address of the code. The return address may be anything else.
+* **X1 and X2 are written.** The theorems say what they hold at return
+  (`Strlen.final_scratch_zero`, `Strlen.final_scratch_pos`); they do not say that a caller
+  may use them.
+* No C semantics is modelled, and no C text is transcribed: the result is stated as the
+  number `n` of the hypotheses. No claim is made about the compiler or about the procedure
+  call standard beyond the places of the pointer, of the result and of the return address
+  (`Strlen.entry`).
+* The rows compare X0, X1, X2, SP, the flags and the PC. The other registers and the memory
+  are covered by `Strlen.returns` and `Strlen.final_other` only.
+
+Proofs longer than a few lines: module `Silmaril.Proofs.Machine.AArch64.Fixtures.Strlen`.
 -/
 
 @[expose] public section
@@ -881,5 +1054,246 @@ and X2. A first test `x <= lo` in place of `x < lo` would give `lo` = 10. -/
 theorem spec_crossed_at_lo : clampI32Spec 0xA#32 0xA#32 0x0#32 = 0x0#32 := by decide
 
 end ClampI32
+
+/-! ## The fixture `strlen` -/
+
+/-- The nine words decode to `LDRB W1, [X0]` (LDRB (immediate), unsigned offset 0; Arm ARM
+C6.2.220), `CBZ W1` with `imm19 = 6` (C6.2.78), `MOV X1, X0` (ORR (shifted register) with
+`Rn = 31`, LSL #0; C6.2.302, alias MOV C6.2.282), `LDRB W2, [X1, #1]!` (pre-index,
+`imm9 = 1`), `CBNZ W2` with `imm19 = 0x7FFFF`, which is −1 (C6.2.77), `SUB X0, X1, X0`
+(SUB (shifted register), LSL #0; C6.2.458), `MOVZ X0, #0` (C6.2.285, alias MOV (wide
+immediate) C6.2.280) and two `RET` with register 30 (C6.2.338). No word gives `none`. -/
+theorem strlen_decodes :
+    strlen.words.map decode =
+      [some (.loadStoreImm .ldrb 1 0 (.unsignedOffset 0)), some (.compareBranch .w32 .cbz 1 6#19),
+       some (.logicalShifted .w64 .orr 1 31 0 .lsl 0), some (.loadStoreImm .ldrb 2 1 (.preIndex 1)),
+       some (.compareBranch .w32 .cbnz 2 0x7ffff#19),
+       some (.addSubShifted .w64 .sub false 0 1 0 .lsl 0), some (.ret 30),
+       some (.moveWide .w64 .movz 0 0#16 0#2), some (.ret 30)] := by
+  decide
+
+namespace Strlen
+
+/-- The memory of the examples is well-formed for the mapping granularity 4: the code
+region of 36 bytes at `0x1000` and the data region of 16 bytes at `0x1_0000_0000` do not
+overlap, and each of their bytes has a value. -/
+theorem memory_wellFormed : memory.WellFormed 4 :=
+  Image.wellFormed_iff.mp (by decide)
+
+/-- The memory of the examples holds the nine words at `base`: word `i` is fetched at
+`base + 4 * i`, that is at `0x1000` to `0x1020`. This is the hypothesis `loaded` of the
+theorems below, for `Strlen.memory`. -/
+theorem loaded (i : Nat) (h : i < strlen.words.length) :
+    fetch memory (base + BitVec.ofNat 64 (4 * i)) = some strlen.words[i] :=
+  Silmaril.Proofs.Machine.AArch64.Fixtures.Strlen.loaded i h
+
+/-! ### All strings -/
+
+/-- **Every memory and every string.** Let `mem` be a memory that holds the nine words at
+`base`, and `s` a register state whose PC is `base` and whose X30 is not an address of the
+code. If the bytes at X0, …, X0 + `n` − 1 load and are not zero (`chars`) and the byte at
+X0 + `n` loads as zero (`terminator`), then `strlen` leaves its code after exactly
+`steps n` instructions, to the address in X30, in the state `final s n`: X0 is `n`, the PC
+is the entry X30, and the memory is unchanged. `steps n` is 4 for `n = 0` and `2 * n + 5`
+otherwise.
+
+X0 + `i` is added on 64 bits. Nothing is assumed about the other registers, SP or the
+flags, and nothing about `mem` beyond the nine words and the bytes of the string.
+`outside` is needed: with X30 in the code, the PC after the RET would be in the code. -/
+theorem returns {mem : Memory}
+    (loaded : ∀ (i : Nat) (h : i < strlen.words.length),
+      fetch mem (base + BitVec.ofNat 64 (4 * i)) = some strlen.words[i])
+    (s : State) (n : Nat) (entered : s.pc = base)
+    (outside : ¬ strlen.Covers base (s.readX .w64 30#5))
+    (chars : ∀ i, i < n →
+      ∃ byte, loadByte mem (s.readX .w64 0#5 + BitVec.ofNat 64 i) = some byte ∧ byte ≠ 0#8)
+    (terminator : loadByte mem (s.readX .w64 0#5 + BitVec.ofNat 64 n) = some 0#8) :
+    strlen.Returns base (steps n) ⟨s, mem⟩ ⟨final s n, mem⟩ :=
+  Silmaril.Proofs.Machine.AArch64.Fixtures.Strlen.returns loaded s n entered outside chars
+    terminator
+
+/-- `returns` with the string as a list of bytes. If the bytes of `str` are at X0,
+X0 + 1, … (`holds`), none of them is zero (`nonzero`) and a zero byte follows
+(`terminator`), then the fixture returns after `steps str.length` instructions in
+`final s str.length`. For a concrete memory and a concrete list the hypotheses are
+decidable, and the rows check them by `simp only [aarch64_image]` and `decide`. -/
+theorem returns_string {mem : Memory}
+    (loaded : ∀ (i : Nat) (h : i < strlen.words.length),
+      fetch mem (base + BitVec.ofNat 64 (4 * i)) = some strlen.words[i])
+    (s : State) (str : List (BitVec 8)) (entered : s.pc = base)
+    (outside : ¬ strlen.Covers base (s.readX .w64 30#5))
+    (holds : ∀ (i : Nat) (h : i < str.length),
+      loadByte mem (s.readX .w64 0#5 + BitVec.ofNat 64 i) = some str[i])
+    (nonzero : ∀ b ∈ str, b ≠ 0#8)
+    (terminator : loadByte mem (s.readX .w64 0#5 + BitVec.ofNat 64 str.length) = some 0#8) :
+    strlen.Returns base (steps str.length) ⟨s, mem⟩ ⟨final s str.length, mem⟩ :=
+  Silmaril.Proofs.Machine.AArch64.Fixtures.Strlen.returns_string loaded s str entered outside
+    holds nonzero terminator
+
+/-! ### No terminator -/
+
+/-- **No terminator.** If the `n ≥ 1` bytes at X0, …, X0 + `n` − 1 load and are not zero
+and the byte at X0 + `n` cannot be loaded, then `2 * n + 1` instructions retire and give a
+state `t`, before each of them the PC is an address of the code, and a step from `t` is a
+`dataFault`. The fixture does not return: the load at `0x100c` fails in the pass that
+would read the byte at X0 + `n`. A load fails when the address is in no region, when its
+region has no read permission, or when the memory has no byte stored there. -/
+theorem faults {mem : Memory}
+    (loaded : ∀ (i : Nat) (h : i < strlen.words.length),
+      fetch mem (base + BitVec.ofNat 64 (4 * i)) = some strlen.words[i])
+    (s : State) (n : Nat) (pos : 0 < n) (entered : s.pc = base)
+    (chars : ∀ i, i < n →
+      ∃ byte, loadByte mem (s.readX .w64 0#5 + BitVec.ofNat 64 i) = some byte ∧ byte ≠ 0#8)
+    (unreadable : loadByte mem (s.readX .w64 0#5 + BitVec.ofNat 64 n) = none) :
+    ∃ t, Execution.run MState.stepOpt (2 * n + 1) ⟨s, mem⟩ = some t ∧
+      Execution.SafePrefixes MState.stepOpt (fun m => strlen.Covers base m.core.pc)
+        (2 * n + 1) ⟨s, mem⟩ ∧
+      t.step = .dataFault :=
+  Silmaril.Proofs.Machine.AArch64.Fixtures.Strlen.faults loaded s n pos entered chars
+    unreadable
+
+/-- The first load cannot be made: if the byte at X0 does not load, the first step, the
+LDRB at `0x1000`, is a `dataFault`, and nothing retires. This is the case `n = 0` that
+`faults` leaves out. -/
+theorem faults_at_entry {mem : Memory}
+    (loaded : ∀ (i : Nat) (h : i < strlen.words.length),
+      fetch mem (base + BitVec.ofNat 64 (4 * i)) = some strlen.words[i])
+    (s : State) (entered : s.pc = base)
+    (unreadable : loadByte mem (s.readX .w64 0#5) = none) :
+    (⟨s, mem⟩ : MState).step = .dataFault :=
+  Silmaril.Proofs.Machine.AArch64.Fixtures.Strlen.faults_at_entry loaded s entered unreadable
+
+/-! ### What the number of steps and the final state are -/
+
+/-- The empty string takes four instructions: LDRB, CBZ, MOVZ, RET. -/
+theorem steps_zero : steps 0 = 4 :=
+  rfl
+
+/-- A string of `n ≥ 1` characters takes `2 * n + 5` instructions: LDRB, CBZ, MOV, `n`
+times LDRB and CBNZ, SUB, RET. -/
+theorem steps_pos (n : Nat) (pos : 0 < n) : steps n = 2 * n + 5 := by
+  simp [steps, Nat.pos_iff_ne_zero.mp pos]
+
+/-- The result: all 64 bits of X0 at return are `n` as a 64-bit number, whatever X0, X1
+and X2 held at entry. -/
+theorem final_x0 (s : State) (n : Nat) : (final s n).readX .w64 0#5 = BitVec.ofNat 64 n := by
+  by_cases h : n = 0 <;> simp [final, h]
+
+/-- The PC at return is the entry X30. -/
+theorem final_pc (s : State) (n : Nat) : (final s n).pc = s.readX .w64 30#5 := by
+  unfold final
+  split <;> rfl
+
+/-- The flags and the stack pointer at return are those at entry: no instruction of the
+fixture writes a flag or SP. -/
+theorem final_frame (s : State) (n : Nat) :
+    (final s n).nzcv = s.nzcv ∧ (final s n).sp = s.sp := by
+  unfold final
+  split <;> simp
+
+/-- Every register other than X0, X1 and X2 is unchanged at return, X30 among them. For
+register 31 both sides are the zero register. -/
+theorem final_other (s : State) (n : Nat) {r : Reg} (h0 : r ≠ 0#5) (h1 : r ≠ 1#5)
+    (h2 : r ≠ 2#5) : (final s n).readX .w64 r = s.readX .w64 r := by
+  unfold final
+  split <;> simp [h0, h1, h2]
+
+/-- X1 and X2 after the empty string: X1 is 0, the first byte, loaded with a 32-bit write
+that clears bits 63:32; X2 is not written. -/
+theorem final_scratch_zero (s : State) :
+    (final s 0).readX .w64 1#5 = 0#64 ∧ (final s 0).readX .w64 2#5 = s.readX .w64 2#5 := by
+  simp [final]
+
+/-- X1 and X2 after a string of `n ≥ 1` characters: X1 is the address of the terminator,
+the entry X0 plus `n` on 64 bits; X2 is 0, the terminator, loaded with a 32-bit write. -/
+theorem final_scratch_pos (s : State) (n : Nat) (pos : 0 < n) :
+    (final s n).readX .w64 1#5 = s.readX .w64 0#5 + BitVec.ofNat 64 n ∧
+      (final s n).readX .w64 2#5 = 0#64 := by
+  simp [final, Nat.pos_iff_ne_zero.mp pos]
+
+/-- Under the hypotheses `chars` and `terminator` of `returns`, the length `n` is below
+`2^64`. The addresses X0 + `i` wrap at `2^64`: if `n` were `2^64` or more, the address of
+the terminator would be one of the first `n` addresses, where the byte is not zero. So
+`BitVec.ofNat 64 n` in `final_x0` is `n` itself, not `n` modulo `2^64`. -/
+theorem length_lt {mem : Memory} {x0 : BitVec 64} {n : Nat}
+    (chars : ∀ i, i < n →
+      ∃ byte, loadByte mem (x0 + BitVec.ofNat 64 i) = some byte ∧ byte ≠ 0#8)
+    (terminator : loadByte mem (x0 + BitVec.ofNat 64 n) = some 0#8) : n < 2 ^ 64 :=
+  Silmaril.Proofs.Machine.AArch64.Fixtures.Strlen.length_lt chars terminator
+
+/-! ### Five rows, and two rows that fault
+
+Each row is a run in the memory of the examples from `entry x0`: X0 at entry and the number
+of steps; all of X0, X1 and X2, SP, the flags N, Z, C, V and the PC at return
+(`Strlen.Observed`). Each is proved through `returns_string`, with the bytes of the string
+checked on the image, and then by `decide` on the observation of `final`. The module
+documentation says why these were chosen and what such a row shows. -/
+
+/-- `""` at `0x1_0000_000c`: the first byte is zero. Four steps, X0 = 0. X1 = 0, the byte
+that was loaded, with the junk in its bits 63:32 cleared; X2 keeps its junk. -/
+theorem run_empty :
+    (Execution.run MState.stepOpt 4 ⟨entry 0x10000000c#64, memory⟩).map observe =
+      some ⟨0x0#64, 0x0#64, 0xCAFEF00DCAFEF00D#64, 0x7ff8#64, ⟨true, false, true, false⟩,
+        0x4000#64⟩ :=
+  Silmaril.Proofs.Machine.AArch64.Fixtures.Strlen.run_empty
+
+/-- `"a"` at `0x1_0000_0006`: one pass of the loop. Seven steps, X0 = 1, X1 = the address
+of the terminator, X2 = 0. -/
+theorem run_a :
+    (Execution.run MState.stepOpt 7 ⟨entry 0x100000006#64, memory⟩).map observe =
+      some ⟨0x1#64, 0x100000007#64, 0x0#64, 0x7ff8#64, ⟨true, false, true, false⟩,
+        0x4000#64⟩ :=
+  Silmaril.Proofs.Machine.AArch64.Fixtures.Strlen.run_a
+
+/-- `"hello"` at `0x1_0000_0000`: five passes of the loop. 15 steps, X0 = 5. X1 =
+`0x1_0000_0005`, the address of the terminator, which does not fit in 32 bits. -/
+theorem run_hello :
+    (Execution.run MState.stepOpt 15 ⟨entry 0x100000000#64, memory⟩).map observe =
+      some ⟨0x5#64, 0x100000005#64, 0x0#64, 0x7ff8#64, ⟨true, false, true, false⟩,
+        0x4000#64⟩ :=
+  Silmaril.Proofs.Machine.AArch64.Fixtures.Strlen.run_hello
+
+/-- The bytes `ff 80 01` at `0x1_0000_0008`: 11 steps, X0 = 3. A byte of `0x80` or more is
+not zero, and it is not read as a sign. -/
+theorem run_high_bytes :
+    (Execution.run MState.stepOpt 11 ⟨entry 0x100000008#64, memory⟩).map observe =
+      some ⟨0x3#64, 0x10000000b#64, 0x0#64, 0x7ff8#64, ⟨true, false, true, false⟩,
+        0x4000#64⟩ :=
+  Silmaril.Proofs.Machine.AArch64.Fixtures.Strlen.run_high_bytes
+
+/-- `"llo"` at `0x1_0000_0002`, in the middle of `"hello"`: 11 steps, X0 = 3. X1 is the
+same address as in `run_hello`, and X0 is not: the result is a length, not an address. -/
+theorem run_middle :
+    (Execution.run MState.stepOpt 11 ⟨entry 0x100000002#64, memory⟩).map observe =
+      some ⟨0x3#64, 0x100000005#64, 0x0#64, 0x7ff8#64, ⟨true, false, true, false⟩,
+        0x4000#64⟩ :=
+  Silmaril.Proofs.Machine.AArch64.Fixtures.Strlen.run_middle
+
+/-- `"xyz"` at `0x1_0000_000d`, the last three bytes of the data region, with no terminator
+before the region ends. Seven instructions retire: LDRB, CBZ (not taken), MOV, and two
+passes of the loop. In the state after them X0 is still `0x1_0000_000d`, X1 is
+`0x1_0000_000f`, the address of the last byte read, X2 is that byte, `7a` (`z`), SP and the
+flags are those at entry, and the PC is `0x100c`, at the load of the loop. The next step,
+that load at `0x1_0000_0010`, one byte past the data region, is a `dataFault`. -/
+theorem run_unterminated_faults :
+    ∃ t, Execution.run MState.stepOpt 7 ⟨entry 0x10000000d#64, memory⟩ = some t ∧
+      observe t = ⟨0x10000000d#64, 0x10000000f#64, 0x7a#64, 0x7ff8#64,
+        ⟨true, false, true, false⟩, 0x100c#64⟩ ∧ t.step = .dataFault :=
+  Silmaril.Proofs.Machine.AArch64.Fixtures.Strlen.run_unterminated_faults
+
+/-- From the same state, a run of eight steps has no result. This says only that the eight
+steps do not all retire; an `unsupported` or `fetchFault` step would give the same
+statement. Which step ends the run, and that it is a `dataFault`, is
+`run_unterminated_faults`. (`faults` with `n = 3`.) -/
+theorem run_unterminated :
+    Execution.run MState.stepOpt 8 ⟨entry 0x10000000d#64, memory⟩ = none :=
+  Silmaril.Proofs.Machine.AArch64.Fixtures.Strlen.run_unterminated
+
+/-- X0 = `0x2000`, an address in no region of the memory of the examples: the first load
+fails, and the first step is a `dataFault` (`faults_at_entry`). -/
+theorem step_unmapped : (⟨entry 0x2000#64, memory⟩ : MState).step = .dataFault :=
+  Silmaril.Proofs.Machine.AArch64.Fixtures.Strlen.step_unmapped
+
+end Strlen
 
 end Silmaril.Machine.AArch64
