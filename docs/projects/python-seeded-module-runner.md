@@ -549,8 +549,17 @@ live spreads and computed inputs are outside the source profile. Duplicate
 assignments, unknown keywords, missing slots, and positional-only
 signatures do not enter the callee or fabricate Python errors or receipts.
 The Ordinary/Finite invocation and Seeded receipt boundary are the same as
-for adjacent tuple comparisons. This does not widen the captured-builtins
-profile or supply missing helpers.
+for adjacent tuple comparisons.
+
+With a captured frame builtins object, only this closed keyword site has a
+checked adapter. It validates the actual heap dictionary and reads the
+reached module globals before the captured keys. It never consults the
+independent Seeded builtin table after a captured miss. A missing helper
+stops before the callee lookup; a present nonmatching value is a profile
+refusal. The same-run saved publication and the capture-free local tuple
+return checks still apply. A valid preamble helper therefore works without
+adding it to captured builtins. Positional continuations, arbitrary
+callable bodies, and protected argument-error delivery are not widened.
 
 For a named call used as another call's actual, the source checker may
 expand one final `*` applied to a closed tuple of exact integer literals.
