@@ -292,6 +292,214 @@ example :
   rw [show clampRow 4 0x80000000 0x1 0xA = _ from ClampI32.run_min_overflow]
   decide
 
+-- The fixture `strlen`: every word decodes, and to the nine expected instructions.
+example : (strlen.words.map decode).all Option.isSome = true := by decide
+example : none ∉ strlen.words.map decode := by decide
+
+example :
+    strlen.words.map decode =
+      [some (.loadStoreImm .ldrb 1 0 (.unsignedOffset 0)), some (.compareBranch .w32 .cbz 1 6#19),
+       some (.logicalShifted .w64 .orr 1 31 0 .lsl 0), some (.loadStoreImm .ldrb 2 1 (.preIndex 1)),
+       some (.compareBranch .w32 .cbnz 2 0x7ffff#19),
+       some (.addSubShifted .w64 .sub false 0 1 0 .lsl 0), some (.ret 30),
+       some (.moveWide .w64 .movz 0 0#16 0#2), some (.ret 30)] :=
+  strlen_decodes
+
+-- The bytes in memory, written out by hand: each word least significant byte first, then
+-- the sixteen data bytes at 4 GiB, so every address needs more than 32 bits.
+private def strlenBytes : Image :=
+  [(0x1000, [0x01, 0x00, 0x40, 0x39, 0xc1, 0x00, 0x00, 0x34, 0xe1, 0x03, 0x00, 0xaa,
+     0x22, 0x1c, 0x40, 0x38, 0xe2, 0xff, 0xff, 0x35, 0x20, 0x00, 0x00, 0xcb,
+     0xc0, 0x03, 0x5f, 0xd6, 0x00, 0x00, 0x80, 0xd2, 0xc0, 0x03, 0x5f, 0xd6]),
+   (0x100000000, [0x68, 0x65, 0x6c, 0x6c, 0x6f, 0x00, 0x61, 0x00,
+     0xff, 0x80, 0x01, 0x00, 0x00, 0x78, 0x79, 0x7a])]
+
+private def strlenRegions : List Silmaril.Process.Region :=
+  [{ base := 0x1000, size := 36, permissions := ⟨true, false, true⟩ },
+   { base := 0x100000000, size := 16, permissions := ⟨true, true, false⟩ }]
+
+example : strlen.image Strlen.base Strlen.dataImage = strlenBytes := by decide
+example : strlen.regions Strlen.base [Strlen.dataRegion] = strlenRegions := by decide
+
+-- The fixture memory is well-formed, by the theorem and by the check itself, and it holds
+-- the nine words.
+example : Strlen.memory.WellFormed 4 := Strlen.memory_wellFormed
+example : Image.wellFormed 4 strlenRegions strlenBytes = true := by decide
+example :
+    fetch Strlen.memory (0x1000#64 + BitVec.ofNat 64 (4 * 8)) = some 0xd65f03c0#32 :=
+  Strlen.loaded 8 (by decide)
+
+-- Negative: without the last data byte the image is not well-formed.
+example :
+    Image.wellFormed 4 strlenRegions
+        [strlenBytes[0], (0x100000000, strlenBytes[1].2.take 15)] = false := by
+  decide
+
+-- All strings: entry to RET at a fresh symbolic memory and state, in 4 or `2 * n + 5`
+-- steps.
+example {mem : Silmaril.Process.Memory}
+    (loaded : ∀ (i : Nat) (h : i < strlen.words.length),
+      fetch mem (Strlen.base + BitVec.ofNat 64 (4 * i)) = some strlen.words[i])
+    (s : State) (n : Nat) (entered : s.pc = Strlen.base)
+    (outside : ¬ strlen.Covers Strlen.base (s.readX .w64 30#5))
+    (chars : ∀ i, i < n →
+      ∃ byte, loadByte mem (s.readX .w64 0#5 + BitVec.ofNat 64 i) = some byte ∧ byte ≠ 0#8)
+    (terminator : loadByte mem (s.readX .w64 0#5 + BitVec.ofNat 64 n) = some 0#8) :
+    strlen.Returns Strlen.base (Strlen.steps n) ⟨s, mem⟩ ⟨Strlen.final s n, mem⟩ :=
+  Strlen.returns loaded s n entered outside chars terminator
+
+-- The same with the definitions written out: the nine words at `0x1000`, 4 steps for the
+-- empty string and `2 * n + 5` otherwise; then the memory is the same, X0 is `n`, the PC is
+-- the entry X30, and the flags and SP are those at entry.
+example {mem : Silmaril.Process.Memory}
+    (loaded : ∀ (i : Nat) (h : i < 9),
+      fetch mem (0x1000#64 + BitVec.ofNat 64 (4 * i)) =
+        some [0x39400001#32, 0x340000c1#32, 0xaa0003e1#32, 0x38401c22#32, 0x35ffffe2#32,
+          0xcb000020#32, 0xd65f03c0#32, 0xd2800000#32, 0xd65f03c0#32][i])
+    (s : State) (n : Nat) (entered : s.pc = 0x1000#64)
+    (outside : ¬ strlen.Covers 0x1000#64 (s.readX .w64 30#5))
+    (chars : ∀ i, i < n →
+      ∃ byte, loadByte mem (s.readX .w64 0#5 + BitVec.ofNat 64 i) = some byte ∧ byte ≠ 0#8)
+    (terminator : loadByte mem (s.readX .w64 0#5 + BitVec.ofNat 64 n) = some 0#8) :
+    ∃ t, Execution.run MState.stepOpt (if n = 0 then 4 else 2 * n + 5) ⟨s, mem⟩ = some t ∧
+      t.memory = mem ∧ t.core.readX .w64 0#5 = BitVec.ofNat 64 n ∧
+      t.core.pc = s.readX .w64 30#5 ∧ t.core.nzcv = s.nzcv ∧ t.core.sp = s.sp :=
+  ⟨_, (Strlen.returns loaded s n entered outside chars terminator).ran, rfl,
+    Strlen.final_x0 s n, Strlen.final_pc s n, Strlen.final_frame s n⟩
+
+-- The string as a list of bytes.
+example {mem : Silmaril.Process.Memory}
+    (loaded : ∀ (i : Nat) (h : i < strlen.words.length),
+      fetch mem (Strlen.base + BitVec.ofNat 64 (4 * i)) = some strlen.words[i])
+    (s : State) (str : List (BitVec 8)) (entered : s.pc = Strlen.base)
+    (outside : ¬ strlen.Covers Strlen.base (s.readX .w64 30#5))
+    (holds : ∀ (i : Nat) (h : i < str.length),
+      loadByte mem (s.readX .w64 0#5 + BitVec.ofNat 64 i) = some str[i])
+    (nonzero : ∀ b ∈ str, b ≠ 0#8)
+    (terminator : loadByte mem (s.readX .w64 0#5 + BitVec.ofNat 64 str.length) = some 0#8) :
+    strlen.Returns Strlen.base (Strlen.steps str.length) ⟨s, mem⟩
+      ⟨Strlen.final s str.length, mem⟩ :=
+  Strlen.returns_string loaded s str entered outside holds nonzero terminator
+
+-- The final state, register by register.
+example (s : State) (n : Nat) : (Strlen.final s n).readX .w64 0#5 = BitVec.ofNat 64 n :=
+  Strlen.final_x0 s n
+example (s : State) (n : Nat) : (Strlen.final s n).pc = s.readX .w64 30#5 :=
+  Strlen.final_pc s n
+example (s : State) (n : Nat) :
+    (Strlen.final s n).nzcv = s.nzcv ∧ (Strlen.final s n).sp = s.sp :=
+  Strlen.final_frame s n
+example (s : State) (n : Nat) {r : Reg} (h0 : r ≠ 0#5) (h1 : r ≠ 1#5) (h2 : r ≠ 2#5) :
+    (Strlen.final s n).readX .w64 r = s.readX .w64 r :=
+  Strlen.final_other s n h0 h1 h2
+example (s : State) : (Strlen.final s 7).readX .w64 30#5 = s.readX .w64 30#5 :=
+  Strlen.final_other s 7 (by decide) (by decide) (by decide)
+example : Strlen.steps 0 = 4 ∧ Strlen.steps 1 = 7 ∧ Strlen.steps 5 = 15 := by decide
+
+-- The five rows: X0 at entry and the number of steps; all of X0, X1 and X2, SP, N Z C V
+-- and the PC at return. X1 and X2 enter as `0xDEADBEEF_DEADBEEF` and `0xCAFEF00D_CAFEF00D`,
+-- SP as `0x7ff8`, the flags as 1 0 1 0.
+private def strlenRow (n : Nat) (x0 : BitVec 64) : Option Strlen.Observed :=
+  (Execution.run MState.stepOpt n ⟨Strlen.entry x0, Strlen.memory⟩).map Strlen.observe
+
+example :
+    strlenRow 4 0x10000000c =
+      some ⟨0x0, 0x0, 0xCAFEF00DCAFEF00D, 0x7ff8, ⟨true, false, true, false⟩, 0x4000⟩ :=
+  Strlen.run_empty
+example :
+    strlenRow 7 0x100000006 =
+      some ⟨0x1, 0x100000007, 0x0, 0x7ff8, ⟨true, false, true, false⟩, 0x4000⟩ :=
+  Strlen.run_a
+example :
+    strlenRow 15 0x100000000 =
+      some ⟨0x5, 0x100000005, 0x0, 0x7ff8, ⟨true, false, true, false⟩, 0x4000⟩ :=
+  Strlen.run_hello
+example :
+    strlenRow 11 0x100000008 =
+      some ⟨0x3, 0x10000000b, 0x0, 0x7ff8, ⟨true, false, true, false⟩, 0x4000⟩ :=
+  Strlen.run_high_bytes
+example :
+    strlenRow 11 0x100000002 =
+      some ⟨0x3, 0x100000005, 0x0, 0x7ff8, ⟨true, false, true, false⟩, 0x4000⟩ :=
+  Strlen.run_middle
+
+-- The two rows that fault: a string with no terminator before its region ends, and a
+-- pointer to an address in no region.
+example : Execution.run MState.stepOpt 8 ⟨Strlen.entry 0x10000000d, Strlen.memory⟩ = none :=
+  Strlen.run_unterminated
+example :
+    ∃ t, Execution.run MState.stepOpt 7 ⟨Strlen.entry 0x10000000d, Strlen.memory⟩ = some t ∧
+      Strlen.observe t = ⟨0x10000000d, 0x10000000f, 0x7a, 0x7ff8, ⟨true, false, true, false⟩,
+        0x100c⟩ ∧ t.step = .dataFault :=
+  Strlen.run_unterminated_faults
+example : (⟨Strlen.entry 0x2000, Strlen.memory⟩ : MState).step = .dataFault :=
+  Strlen.step_unmapped
+
+-- With no terminator, eight steps give no state, and seven steps give one: the seven
+-- instructions before the load that fails retire.
+example (t : MState) :
+    Execution.run MState.stepOpt 8 ⟨Strlen.entry 0x10000000d#64, Strlen.memory⟩ ≠ some t := by
+  rw [Strlen.run_unterminated]
+  exact nofun
+
+example :
+    ∃ t, Execution.run MState.stepOpt 7 ⟨Strlen.entry 0x10000000d, Strlen.memory⟩ = some t ∧
+      t.step = .dataFault := by
+  obtain ⟨t, ran, -, fault⟩ := Strlen.faults Strlen.loaded (Strlen.entry 0x10000000d#64) 3
+    (by decide) rfl
+    (fun i lt => ⟨[0x78#8, 0x79#8, 0x7a#8][i]'lt, by
+      revert i
+      simp only [aarch64_image]
+      decide⟩)
+    (by simp only [aarch64_image]; decide)
+  exact ⟨t, ran, fault⟩
+
+-- Negative: a row with a wrong literal is refuted. For `"hello"`: X0 as the address of the
+-- terminator and not the length; a length that is one short; a length that is one long.
+-- For the bytes `ff 80 01`: X0 = 0, the byte `ff` taken for a terminator, and X0 = 1, the
+-- byte `80` taken for one. For the empty string: X2 = 0, a write to X2 on the way that
+-- does not load into it.
+--
+-- These six checks cannot fail by themselves. Each rewrites with the proved row above and
+-- then compares two literals, so it would hold for any other wrong literal as well. The
+-- evidence is the row. A check here follows from it and shows a reader what the wrong
+-- reading would give.
+example :
+    strlenRow 15 0x100000000 ≠
+      some ⟨0x100000005, 0x100000005, 0x0, 0x7ff8, ⟨true, false, true, false⟩, 0x4000⟩ := by
+  rw [show strlenRow 15 0x100000000 = _ from Strlen.run_hello]
+  decide
+
+example :
+    strlenRow 15 0x100000000 ≠
+      some ⟨0x4, 0x100000005, 0x0, 0x7ff8, ⟨true, false, true, false⟩, 0x4000⟩ := by
+  rw [show strlenRow 15 0x100000000 = _ from Strlen.run_hello]
+  decide
+
+example :
+    strlenRow 15 0x100000000 ≠
+      some ⟨0x6, 0x100000005, 0x0, 0x7ff8, ⟨true, false, true, false⟩, 0x4000⟩ := by
+  rw [show strlenRow 15 0x100000000 = _ from Strlen.run_hello]
+  decide
+
+example :
+    strlenRow 11 0x100000008 ≠
+      some ⟨0x0, 0x10000000b, 0x0, 0x7ff8, ⟨true, false, true, false⟩, 0x4000⟩ := by
+  rw [show strlenRow 11 0x100000008 = _ from Strlen.run_high_bytes]
+  decide
+
+example :
+    strlenRow 11 0x100000008 ≠
+      some ⟨0x1, 0x10000000b, 0x0, 0x7ff8, ⟨true, false, true, false⟩, 0x4000⟩ := by
+  rw [show strlenRow 11 0x100000008 = _ from Strlen.run_high_bytes]
+  decide
+
+example :
+    strlenRow 4 0x10000000c ≠
+      some ⟨0x0, 0x0, 0x0, 0x7ff8, ⟨true, false, true, false⟩, 0x4000⟩ := by
+  rw [show strlenRow 4 0x10000000c = _ from Strlen.run_empty]
+  decide
+
 -- The litmus test `w-zero-ext` passes, and X0 after it is the 64-bit literal.
 example : wZeroExt.Passes := wZeroExt_passes
 example : wZeroExt.initial.step = .retired ⟨wZeroExtAfter, wZeroExt.memory⟩ := wZeroExt_passes
@@ -393,7 +601,8 @@ example {instr : Instr} {m : MState} {o : Outcome} : ExecRel instr m o ↔ instr
 example {m : MState} {o : Outcome} : Step m o ↔ m.step = o := Step.iff_step
 
 -- One worked example for each rule of `Step`: a misaligned PC, a word that does not decode,
--- the last instruction address, and an ADDS that is executed.
+-- the last instruction address, an ADDS that is executed, and `LDRB W0, [SP]` with a stack
+-- pointer that is not a multiple of 16.
 example : Step ⟨Step.Examples.core0.setPC 0x1002#64, Step.Examples.memory⟩ .fetchFault :=
   Rel.Examples.step_accepts_misaligned
 example :
@@ -408,10 +617,15 @@ example :
     Step ⟨Step.Examples.core0, Step.Examples.memory⟩
       (.retired ⟨Step.Examples.core1, Step.Examples.memory⟩) :=
   Rel.Examples.step_accepts_adds
+example :
+    Step ⟨Step.Examples.loadCore 0x7ff8#64 0x100c#64, Step.Examples.loadMemory⟩
+      (.unsupported 0x394003e0#32) :=
+  Rel.Examples.step_accepts_ldrb_sp_misaligned
 
 -- Negative: wrong outcomes that the rules of `Step` refuse. At the last instruction address
 -- nothing retires; at a misaligned PC nothing is `unsupported`; the ADDS at `0x1000` does
--- not end like the RET two words later.
+-- not end like the RET two words later; `LDRB W0, [SP, #2048]` with a misaligned stack
+-- pointer is not a `dataFault`, although the byte it would load is in no region.
 example (next : MState) :
     ¬ Step ⟨Step.Examples.core0.setPC 0xFFFFFFFFFFFFFFFC#64, Step.Examples.memory⟩
       (.retired next) :=
@@ -423,6 +637,9 @@ example :
     ¬ Step ⟨Step.Examples.core0, Step.Examples.memory⟩
       (.retired ⟨Step.Examples.core0.setPC 0x4000#64, Step.Examples.memory⟩) :=
   Rel.Examples.step_rejects_ret_at_adds
+example :
+    ¬ Step ⟨Step.Examples.loadCore 0x7ff8#64 0x1014#64, Step.Examples.loadMemory⟩ .dataFault :=
+  Rel.Examples.step_ldrb_sp_misaligned_unmapped_rejects_dataFault
 
 -- A new axiom under any of these fails the file.
 /--
@@ -600,3 +817,35 @@ Quot.sound]
 -/
 #guard_msgs in
 #print axioms branchOffset_eq_spec
+
+/--
+info: 'Silmaril.Machine.AArch64.Strlen.returns' depends on axioms: [propext,
+Classical.choice,
+Quot.sound]
+-/
+#guard_msgs in
+#print axioms Strlen.returns
+
+/--
+info: 'Silmaril.Machine.AArch64.Strlen.faults' depends on axioms: [propext,
+Classical.choice,
+Quot.sound]
+-/
+#guard_msgs in
+#print axioms Strlen.faults
+
+/-- info: 'Silmaril.Machine.AArch64.moveWideValue_eq_spec' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms moveWideValue_eq_spec
+
+/-- info: 'Silmaril.Machine.AArch64.spAligned_iff' depends on axioms: [propext] -/
+#guard_msgs in
+#print axioms spAligned_iff
+
+/--
+info: 'Silmaril.Machine.AArch64.decode_loadStoreImm_wellFormed' depends on axioms: [propext,
+Classical.choice,
+Quot.sound]
+-/
+#guard_msgs in
+#print axioms decode_loadStoreImm_wellFormed
