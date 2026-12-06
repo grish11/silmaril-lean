@@ -185,6 +185,22 @@ theorem cursor_layout {index : Int64} {cursor : Cursor} {state final : State} {v
     · simpa only [allocate, count] using (EStateM.Result.ok.inj identity).1
     · simpa only [allocate, finishState, count, (cursorCollects_iff_collect ..).mp collected] using layout
 
+theorem runes_layout {index : Int64} {ordinal : Bool} {cursor : RuneCursor}
+    {state final : State} {value : Lists.Value}
+    (ran : EnumeratesSequential index (.runes ordinal cursor) state (.ok value final)) :
+    ∃ values tail, BoundedPrefix enumerateLimit (.runes ordinal cursor) values tail ∧
+      SequentialSteps tail none ∧
+      let rows := indexedRows index values
+      let address := state.heap.size + rows.length
+      value = .list address ∧ final.heap.size = address + 1 ∧
+        (∀ i, i < state.heap.size → final.heap[i]? = state.heap[i]?) ∧
+        final.heap[address]? = some ⟨.list (tupleRowRefs state.heap.size rows), false⟩ ∧
+        tupleRowFields final.heap state.heap.size rows := by
+  cases ran with
+  | @rows _ _ _ _ values refs tail read done allocated =>
+    obtain ⟨identity, layout⟩ := materialize_layout allocated
+    exact ⟨values, tail, read, done, (EStateM.Result.ok.inj identity).1, layout⟩
+
 theorem enumerate_iterators (state : State) (source : Lists.Value) (start : Option Lists.Value) :
     (finishState (enumerateAt source start state)).iterators = state.iterators := by
   suffices ∀ out, Enumerates state source start out → (finishState out).iterators = state.iterators from

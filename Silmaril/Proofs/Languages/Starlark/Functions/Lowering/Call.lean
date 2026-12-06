@@ -484,6 +484,7 @@ private theorem enumerateAction (source : Value) (start : Option Value) : FrameA
         · exact actionThrow _
       | runes ordinal cursor =>
         unfold Builtins.enumerateSequential
+        rcases (Iteration.SequentialCursor.runes ordinal cursor).boundedPrefix Builtins.enumerateLimit with ⟨values, tail⟩
         dsimp only
         split
         · exact actionBind (tupleRowsAction _) actionAllocate
