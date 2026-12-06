@@ -9,6 +9,7 @@ import Silmaril.Proofs.Languages.Starlark.Frontend.Module.Branch
 import Silmaril.Proofs.Languages.Starlark.Frontend.Module.CallArguments
 import Silmaril.Proofs.Languages.Starlark.Frontend.Module.DictionaryDisplay
 import Silmaril.Proofs.Languages.Starlark.Frontend.Module.InlineSequence
+import Silmaril.Proofs.Languages.Starlark.Frontend.Module.Lambda
 import Silmaril.Proofs.Languages.Starlark.Frontend.Module.Methods
 import Silmaril.Proofs.Languages.Starlark.Frontend.Module.NestedDefinition
 import Silmaril.Proofs.Languages.Starlark.Frontend.Module.Placement
@@ -35,6 +36,15 @@ theorem initializes_iff_runUtf8 {bytes : ByteArray} {parsed : ParsedModule}
   rw [initializes_iff_run parsed out profile, runUtf8, parsedBytes]
   change _ ↔ (parsed.run profile).mapError IntakeError.validation = out.mapError IntakeError.validation
   cases parsed.run profile <;> cases out <;> simp [Except.mapError]
+
+/-- Source lambda normalization retains the header and body applications in
+order, or reports the first refusal, without executing either operand. -/
+theorem normalizesLambda_iff (span : Span) (positional : List LocatedParameter)
+    (keywordOnly : Option LocatedKeywordOnly) (kwargs : Option LocatedKeywordCollector) (body : CallOperand)
+    (out : Except Diagnostic LoweredPlacement) :
+    NormalizesLambda positional keywordOnly kwargs body out ↔
+      lowerPlacement (.lambda span positional keywordOnly kwargs body) = out :=
+  Silmaril.Proofs.Languages.Starlark.Frontend.Module.normalizesLambda_iff span positional keywordOnly kwargs body out
 
 /-- A parsed branch normalizes to the same ordered test and suites for either
 layout, or reports the first lowering failure. -/

@@ -46,7 +46,7 @@ private theorem returns_child_exact (program : Program) (available : List Declar
   have lookup : child.declaration.free.mapM (captureName active) = .ok selected :=
     installs_lookup active addresses
   have exactDefinition : define program (fileSlot childName) id [] active = .ok .next next := by
-    simp only [define, found, lookup]
+    simp only [define, createClosure, found, lookup]
     simp [installChild, next, Frame.declaration, requiredSignature, Signature.defaulted, Signature.named,
       List.filterMap_map]
   obtain ⟨expected, ran, read, stored⟩ :=

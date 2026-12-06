@@ -1885,7 +1885,8 @@ then connects the normalized source to the independent module judgment
 for the full result, including publication or the exact restored error
 state. The standalone scalar parser is unchanged. The module parser also
 accepts the [bounded inline definition suite](#inline-definition-suites) below;
-lambdas remain unsupported. No Go option or new stock builtin is enabled.
+a child can also return an [ordinary lambda expression](#lambda-expressions).
+No Go option or new stock builtin is enabled.
 [Frontend theorems](../../Silmaril/Languages/Starlark/Frontend/Module/Thms.lean) ·
 [Lexical definition and capture rules](starlark-modules.md#nested-function-captures) ·
 [Same-source fixtures](../../Silmaril/Languages/Starlark/Frontend/Module/NestedDefinitionChecks.lean)
@@ -1954,8 +1955,8 @@ returned by the preceding suite. A same-line `; else` is a refused compound
 suffix; an intervening layout token is not skipped to find a later arm.
 `break` and `continue` in control suites use the existing function-body
 parser and still require an enclosing loop, even in an unreachable arm.
-Top-level controls, `for`-`else`, compound inline suffixes, lambdas, and
-the standalone scalar grammar are unchanged.
+Top-level controls, `for`-`else`, compound inline suffixes, and the
+standalone scalar grammar are unchanged.
 
 `InlineSuite.parses_iff` certifies the complete located statement list and
 `InlineSuite.follows_iff` certifies the arm selection on the reached cursor.
@@ -1979,6 +1980,49 @@ lake env lean -DautoImplicit=false -DwarningAsError=true --run \
   scripts/starlark/frontend/InlineControlFixtures.lean /tmp/starlark-inline-control
 (cd "$pinned_go_checkout" && GOTOOLCHAIN=local go run \
   "$silmaril_repo/scripts/starlark/frontend/inline-def-oracle.go" /tmp/starlark-inline-control)
+```
+
+## Lambda expressions
+
+UTF-8 module expressions admit `lambda parameters: body` with one ordinary
+expression as the body and ordinary default operands. The header uses the
+existing formal-parameter grammar with a colon terminator, including
+positional defaults, keyword-only formals and both collectors. The body
+extends through a conditional expression: `lambda x: 1 if x else 0` places
+the conditional inside the closure, whereas `(lambda x: 1) if x else 0`
+selects the closure in the surrounding frame. The standalone scalar grammar
+is unchanged. Lambda bodies or defaults requiring recursive staging (such as
+nested lambdas or comprehensions) are outside this profile. A bare lambda
+in a comprehension filter is also outside the profile: Go uses a separate
+no-conditional lambda grammar there. This does not extend the claim of Go
+comprehension-slot agreement.
+
+`normalizesLambda_iff` relates the located header and body to an anonymous
+normalized expression or its first diagnostic. `elaborateAssignmentRhs_lambda`
+links an appended declaration without declaring a file or local name. Its
+body resolves under the existing function layout; default operands resolve
+in the defining scope. At execution, `closureExpression_iff` evaluates
+defaults in order at the reached expression site and uses `createsClosure_iff`
+to allocate the ordinary closure record with live addresses. A failed default
+retains its reached heap without allocating the new closure or writing the
+destination. The private binding used by expression placement is restored
+on every exit. The existing binder, call cutoff and call-time body interpreter
+apply to the closure; building it never runs its body.
+
+The same-source fixture includes unchanged sections of pinned
+`function.star:87–88,137–142` with standalone observing calls, and
+separates wider and invalid input from shared observations. Checked-only
+controls inspect spans, independent activation cells and closure addresses,
+frame restoration, and the recursion cutoff.
+
+```sh
+lake build --wfail +Silmaril.Languages.Starlark.Functions.Closure.Thms \
+  +Silmaril.Languages.Starlark.Frontend.Module.LambdaChecks \
+  +Silmaril.Languages.Starlark.Frontend.Module.Thms
+lake env lean -DautoImplicit=false -DwarningAsError=true --run \
+  scripts/starlark/frontend/LambdaFixtures.lean /tmp/starlark-lambda
+(cd "$pinned_go_checkout" && GOTOOLCHAIN=local go run \
+  "$silmaril_repo/scripts/starlark/frontend/inline-def-oracle.go" /tmp/starlark-lambda)
 ```
 
 ## Pinned parser comparison
@@ -2047,7 +2091,7 @@ reports those errors at its source boundary.
 
 ## Next parser boundary
 
-- Expression-level lambda closure creation remains separate from inline suites.
+- Nested lambdas and recursively staged lambda bodies/defaults remain separate.
   Extend the normalized module adapter with additional call positions.
   Broader load spellings and
   positions can extend the leading-load profile.

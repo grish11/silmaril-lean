@@ -37,6 +37,8 @@ inductive Expression where
   | scalarOp (op : Lists.ScalarOp) (operands : List Expression)
   | compare (op : Lists.ComparisonOp) (left right : Expression)
   | negate (operand : Expression)
+  /-- Allocate a linked declaration in the defining frame at this expression site. -/
+  | closure (id : DeclarationId)
 
 theorem sliceOperandSize {receiver start stop stride operand : Expression}
     (member : operand ∈ [receiver, start, stop, stride]) :
@@ -215,6 +217,8 @@ def Expression.compile (stages : ExpressionStages) (expr : Expression) (target :
     compilePair target (.compare op) (left.compile stages) (right.compile stages)
   | .negate operand =>
     compileNegate target (operand.compile stages)
+  | .closure id =>
+    .assignScoped target [] (.seq (.createClosureInto expressionSlot id) (returnSaved expressionSlot))
 termination_by sizeOf expr
 decreasing_by all_goals first | assumption | (simp_wf <;> omega)
 

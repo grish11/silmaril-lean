@@ -112,8 +112,8 @@ out = f()
   ⟨"lambda", r#"def outer():
     return lambda x: x
 out = outer()(4)
-"#, "wider", (some "4"), none,
-    "", (some (.unsupported .lambda))⟩,
+"#, "shared", (some "4"), none,
+    "", none⟩,
   ⟨"multiple", r#"events = []
 def f(): events.append(1); return 4
 out = f()

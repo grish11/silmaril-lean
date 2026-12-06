@@ -13,8 +13,8 @@ open Silmaril.Languages.Starlark.Modules.Resolve
 open Silmaril.Languages.Starlark.Modules.Resolve.Assignment
 open Silmaril.Languages.Starlark.Modules.Resolve.Block
 open Silmaril.Languages.Starlark.Modules.Resolve.Capture
-open Silmaril.Languages.Starlark.Functions (FreeName Declaration Program Signature captureName define activate capturedSlots
-  restoreCaller)
+open Silmaril.Languages.Starlark.Functions (FreeName Declaration Program Signature captureName define createClosure
+  activate capturedSlots restoreCaller)
 open Silmaril.Languages.Starlark.Functions.Lowering.Resolve (resolveTracked)
 open Silmaril.Languages.Starlark.Functions.Lowering (Expr)
 open Silmaril.Languages.Starlark.Functions.Comprehensions (AssignmentPattern assignPatternCode directStages)
@@ -326,7 +326,7 @@ theorem define_installs (program : Program) (declaration : Declaration) (id : Na
     simpa only [added, Array.size_push] using (Nat.lt_succ_of_le (Nat.le_of_lt fits))
   have slot : next.slots target = some (.owned targetAddress) :=
     (congrFun (write_keeps_slots added target value) target).trans owned
-  refine ⟨next, by simp [define, found, capture_addresses state related, next, added, newCell, value], ?_, ?_⟩
+  refine ⟨next, by simp [define, createClosure, found, capture_addresses state related, next, added, newCell, value], ?_, ?_⟩
   · simp [State.bindingValue, slot, Slot.address, updated, bounded, value]
   · simp [restoreCaller, updated, added, different, newCell]
 

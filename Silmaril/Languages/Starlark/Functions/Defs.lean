@@ -76,8 +76,11 @@ def captureName (state : State) (name : FreeName) : Except Error Capture :=
 def defaultOperands (program : Program) (id : DeclarationId) : List Lowering.Expr :=
   program[id]?.toList.flatMap fun declaration => declaration.signature.defaulted.map Prod.snd
 
-def define (program : Program) (target : Binding) (id : DeclarationId)
-    (defaults : List Lists.Value) : Meaning Flow :=
+/-- Allocate an anonymous closure in the defining frame. No language binding
+is introduced by allocation; a consuming statement or expression chooses
+where the returned value goes. -/
+def createClosure (program : Program) (id : DeclarationId)
+    (defaults : List Lists.Value) : Meaning Lists.Value :=
   fun state =>
     match program[id]? with
     | none => .error (.unknownDeclaration id) state
@@ -89,7 +92,17 @@ def define (program : Program) (target : Binding) (id : DeclarationId)
         let boundDefaults := (declaration.signature.defaulted.map Prod.fst).zip defaults
         let next := { state with
           heap := state.heap.push ⟨.function ⟨id, captures, boundDefaults⟩, false⟩ }
-        .ok .next (next.write target (.function address))
+        .ok (.function address) next
+
+/-- The existing destination-based creation instruction also stores named
+`def` results. Expression placement supplies its own (possibly private) target. -/
+def define (program : Program) (target : Binding) (id : DeclarationId)
+    (defaults : List Lists.Value) : Meaning Flow :=
+  fun state => match createClosure program id defaults state with
+    | .error error reached => .error error reached
+    | .ok value reached => .ok .next (reached.write target value)
+
+abbrev Body.createClosureInto (target : Binding) (id : DeclarationId) : Body := .define target id
 
 def getClosure (address : Address) : Meaning Closure :=
   projectCell address fun

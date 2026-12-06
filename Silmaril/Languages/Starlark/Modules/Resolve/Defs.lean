@@ -60,6 +60,13 @@ structure DictComp where
   iterable : Lowering.Resolve.SourceExpr
   rest : CompTail (Lowering.Resolve.SourceExpr × Lowering.Resolve.SourceExpr)
 
+/-- Lambda bodies and default operands in the ordinary (unstaged) grammar. -/
+structure LambdaSignature where
+  positional : List (String × Option Lowering.Resolve.SourceExpr)
+  keywordOnly : List (String × Option Lowering.Resolve.SourceExpr)
+  varargs : Option String
+  kwargs : Option String
+
 /-- Normalized expression positions that admit comprehension plans. Quotation
 of the ordinary expression leaves continues to use the existing grammar. -/
 inductive CompExpr where
@@ -88,6 +95,7 @@ inductive CompExpr where
   | scalarOp (op : Lists.ScalarOp) (operands : List CompExpr)
   | compare (op : Lists.ComparisonOp) (left right : CompExpr)
   | negate (operand : CompExpr)
+  | lambda (signature : LambdaSignature) (body : Lowering.Resolve.SourceExpr)
 
 instance : Coe Lowering.Resolve.SourceExpr CompExpr := ⟨.plain⟩
 
@@ -266,6 +274,36 @@ private abbrev Build := StateT Program (Except Error)
 private def readExpr (context : Context) (expression : Lowering.Resolve.SourceExpr) :
     Build (Lowering.Expr × List Binding) :=
   monadLift ((resolveTracked context expression).mapError Error.expression)
+
+@[expose] def captureNames (owned : List String) (reads : List Binding) : List FreeName :=
+  (reads.eraseDups.filter fun binding => binding.scope == .global || !owned.contains binding.name).map
+    fun binding => ⟨binding, binding⟩
+
+def LambdaSignature.source (header : LambdaSignature) : SourceSignature :=
+  let parameter := fun (name, value) => (⟨name, value.map CompExpr.plain⟩ : SourceParameter)
+  ⟨header.positional.map parameter, header.keywordOnly.map parameter, header.varargs, header.kwargs⟩
+
+/-- Resolve defaults in the defining frame, the body in its own parameter
+scope, and link a declaration without introducing any lexical name. -/
+def resolveLambda (parent : Context) (header : LambdaSignature) (body : Lowering.Resolve.SourceExpr) :
+    Except Error (Declaration × List Binding) := do
+  let readParameter (parameter : String × Option Lowering.Resolve.SourceExpr) :
+      Except Error (Functions.Parameter × List Binding) := do
+    let resolved ← parameter.2.mapM fun expression => (resolveTracked parent expression).mapError Error.expression
+    return (⟨fileSlot parameter.1, resolved.map Prod.fst⟩, resolved.toList.flatMap Prod.snd)
+  let positional ← header.positional.mapM readParameter
+  let keywords ← header.keywordOnly.mapM readParameter
+  let signature : Functions.Signature := ⟨positional.map Prod.fst, keywords.map Prod.fst,
+    header.varargs.map fileSlot, header.kwargs.map fileSlot⟩
+  let layout ← collectFunctionLayout parent header.source (.ret (some body))
+  let (value, reads) ← (resolveTracked layout.block.reads body).mapError Error.expression
+  let captures := captureNames header.source.parameterNames reads
+  return (⟨signature, [], captures, .returnExpr value⟩,
+    (positional ++ keywords).flatMap Prod.snd ++ captures.map FreeName.source)
+
+def compileLambda (parent : Context) (header : LambdaSignature) (body : Lowering.Resolve.SourceExpr) :
+    StateT Program (Except Error) (DeclarationId × List Binding) := fun program =>
+  (resolveLambda parent header body).map fun (declaration, reads) => ((program.size, reads), program.push declaration)
 
 private def compTarget :=
   resolveTarget fileSlot .unsupportedComprehensionTarget
@@ -488,6 +526,9 @@ private def compileCompExpr (context : Context) :
   | .negate operand => do
     let (operand, reads) ← compileCompExpr context operand
     return (.negate operand, reads)
+  | .lambda header body => do
+    let (id, reads) ← compileLambda context header body
+    return (.closure id, reads)
 termination_by expr => sizeOf expr
 decreasing_by all_goals first | assumption | (simp_wf <;> omega)
 
@@ -508,6 +549,15 @@ structure ResolvedPatternAssignment where
 def elaborateAssignmentRhs (context : Context) (rhs : CompExpr) :
     StateT Program (Except Error) (Comprehensions.Expression × List Binding) :=
   compileCompExpr context rhs
+
+theorem elaborateAssignmentRhs_lambda (context : Context) (header : LambdaSignature)
+    (body : Lowering.Resolve.SourceExpr) (program : Program) :
+    elaborateAssignmentRhs context (.lambda header body) program =
+      (resolveLambda context header body).map
+        (fun (declaration, reads) => ((.closure program.size, reads), program.push declaration)) := by
+  simp only [elaborateAssignmentRhs, compileCompExpr.eq_def]
+  cases h : resolveLambda context header body <;>
+    simp [compileLambda, h, bind, StateT.bind, Except.bind, pure, StateT.pure, Except.pure, Except.map]
 
 theorem elaborateAssignmentRhs_plain (context : Context) (operand : Lowering.Resolve.SourceExpr)
     (program : Program) :
@@ -643,10 +693,6 @@ private def ResolvedParameter.staged (parameter : ResolvedParameter) : Functions
 structure ResolvedBody where
   code : Body
   reads : List Binding
-
-@[expose] def captureNames (owned : List String) (reads : List Binding) : List FreeName :=
-  (reads.eraseDups.filter fun binding => binding.scope == .global || !owned.contains binding.name).map
-    fun binding => ⟨binding, binding⟩
 
 /-- A resolved header carries the call signature and any definition-time stages. -/
 structure ResolvedDefinitionSignature where

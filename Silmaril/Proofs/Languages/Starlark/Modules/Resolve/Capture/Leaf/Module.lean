@@ -74,7 +74,7 @@ theorem step_sound {commands : List Command} {linked : Program} {resolved : Reso
     refine ⟨_, site, ?_⟩
     have ran := Executes.exec (host := host) (code := .define name id)
       (Exec.define (target := globalSlot name) defaults)
-    simpa [Silmaril.Languages.Starlark.Modules.afterCode, define, Outcome.resume, found, addresses,
+    simpa [Silmaril.Languages.Starlark.Modules.afterCode, define, createClosure, Outcome.resume, found, addresses,
       noDefaults] using ran
   | @setup index name source code out site setup =>
     exact ⟨_, site, assigned resolved.program host state name code out (setup_eval _ _ setup)⟩

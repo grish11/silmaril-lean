@@ -98,8 +98,8 @@ out = f()
     "got ';', want ')'", (some (.expected "')'"))⟩,
   ⟨"lambda", r#"def f(): pass; return lambda x: x
 out = f()(4)
-"#, "wider", (some "4"), none,
-    "", (some (.unsupported .lambda))⟩,
+"#, "shared", (some "4"), none,
+    "", none⟩,
   ⟨"if_inline", r#"def f():
     if True: return 4
 out = f()

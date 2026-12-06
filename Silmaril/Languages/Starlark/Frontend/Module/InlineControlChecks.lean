@@ -180,8 +180,8 @@ out = f()
   ⟨"lambda", r#"def f():
     if True: return lambda x: x
 out = f()(4)
-"#, "wider", (some "4"), none,
-    "", (some (.unsupported .lambda))⟩,
+"#, "shared", (some "4"), none,
+    "", none⟩,
   ]
 
 private def render (state : State) (name : String) : Option String := do

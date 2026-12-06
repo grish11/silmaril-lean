@@ -95,7 +95,7 @@ out = outer()
   ⟨"lambda", r#"def outer():
     return lambda x: x
 out = outer()(4)
-"#, (some "4"), none, none, some .lambda⟩,
+"#, (some "4"), none, none, none⟩,
   ⟨"body_fault", r#"events = []
 def note(x):
     events.append(x)
