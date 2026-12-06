@@ -578,7 +578,8 @@ The premises are sufficient, not shown necessary. On a finite set of probes,
 `Conditions.Defines.Tests` observes idempotence where a binding of the wrong kind is
 short-circuited, or a residual is not well-formed; those probes found no counterexample
 where the first pass succeeds, which is not a proof for all such inputs. With
-statement-level guards, see `specialize_idem_stmts`; guarded attributes are not covered. -/
+statement-level guards, see `specialize_idem_stmts`; with guarded attributes,
+`specialize_idem_attrs`. -/
 
 /-- **Residual guards are fixed points** under the same well-kinded bindings. -/
 theorem evalCond_idem {vs : Vars} {e : List (String × CondValue)}
@@ -605,5 +606,18 @@ theorem specialize_idem_stmts {vs : Vars} {e : List (String × CondValue)}
     {m : Module Loc} (h : StmtGuards vs m) :
     ∃ m₁, specialize e m = .ok m₁ ∧ specialize e m₁ = .ok m₁ :=
   Proofs.Wasm.Wax.Full.Conditions.Idem.specialize_idem_stmts hk h
+
+/-- **Idempotence** of `specialize e` on `AttrGuards` modules: it succeeds, and specializing
+its result again under the same `e` gives it back, at exact `Module Loc` equality. It is
+the instance `e₁ = e₂ = E = e` of the traversal used for composition
+(`ComposeAttrs.fields_compose_attrs_gen`). As for `specialize_compose_attrs_ok`, the
+domain asks well-formed guards only where `specField` evaluates one; data and element
+segments, memory data, table initializers and attribute values are returned as they are
+by both passes, and nothing is claimed about their meaning. -/
+theorem specialize_idem_attrs {vs : Vars} {e : List (String × CondValue)}
+    (hk : ∀ x i v, vs.lookup x = some i → lookupDefine e x = some v → kindOf v = i.kind)
+    {m : Module Loc} (h : AttrGuards vs m) :
+    ∃ m₁, specialize e m = .ok m₁ ∧ specialize e m₁ = .ok m₁ :=
+  Proofs.Wasm.Wax.Full.Conditions.Idem.specialize_idem_attrs hk h
 
 end Silmaril.Wasm.Wax.Full.Conditions
