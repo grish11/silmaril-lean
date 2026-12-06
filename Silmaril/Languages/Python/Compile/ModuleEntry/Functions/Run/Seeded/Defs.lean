@@ -2719,7 +2719,7 @@ def observeClassBody (space : Namespace) (context : CallContext)
     | [.single (.readGlobal base)], some _ =>
       let builder := classStatementBuilder space context
       let session := { callbackSession space heap with classBuilder := builder }
-      if builder != .stock then observeNativeModuleBodyWith space context session body else
+      if builder == .missing then observeNativeModuleBodyWith space context session body else
         match capturedNativeRead space heap object base with
         | .error (.raised error) =>
           if context.fuel < 2 then cutoff else (⟨.error (.raised error), [], none⟩, heap)

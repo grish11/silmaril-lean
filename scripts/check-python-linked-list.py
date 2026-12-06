@@ -37,7 +37,20 @@ private def outcome''').replace('("enters", toJson enters)',
     '("allocations", toJson (allocations reached.heap))').replace(
     '("receipts", toJson (run.calls.map',
     '("lists", lists run.heap (fun n => (run.residual.lookupGlobal n).bind Seeded.ordinaryValue?)),\n'
-    '        ("receipts", toJson (run.calls.map')
+    '        ("receipts", toJson (run.calls.map') + r'''
+private def observeCapturedBuilder (tag : String) (present : Bool) (source : Source.Module) : IO Unit := do
+  let data := match compile source with
+    | .error error => Json.mkObj [("compiler", toJson (reprStr error))]
+    | .ok compiled =>
+      let buildKey : Core.Module.Dictionary.Atom := .text (Core.Text.ofString "__build_class__")
+      let entries : List (Core.Module.Dictionary.Atom × Core.Module.Dictionary.NamespaceValue) :=
+        if present then [(buildKey, .atom (.int 17))] else []
+      let (identity, heap) := Core.Closure.Heap.empty.allocate (.namespaceDictionaryData entries)
+      let run := Seeded.runWithFrameBuiltins (supplied "stock") compiled heap ⟨identity.address⟩
+      Json.mkObj [("completion", toJson (reprStr run.completion)),
+        ("noAllocation", toJson (viewHeap run.heap == viewHeap heap)), ("noReceipt", toJson run.calls.isEmpty)]
+  IO.println ("PY_REPLAY " ++ (Json.mkObj [("path", toJson tag), ("data", data)]).compress)
+'''
 CONTROLS = {
     'fresh_and_aliased': (None, 2, 1, '''
         def f():
@@ -155,7 +168,28 @@ def main():
         assert mark, name
         snippets.append(f'section\nopen Source\nprivate def p{i}' + module.replace(' : Module ', ' : Source.Module ', 1)
                         + f'\n#eval observe "{name}" "{profile}" p{i}\nend\n')
+    # The stock descriptors supplied to Seeded must not fill either missing
+    # captured binding. A present noncallable builder is validated *after* the
+    # base argument lookup; an absent builder instead prevents that lookup.
+    source = 'class O(object):\n    def __init__(self):\n        self = []\n'
+    _, mark, module = emit(ast.parse(source), source).partition('public def pythonSource')
+    assert mark
+    for i, (tag, present) in enumerate([('absent_builder', 'false'), ('present_builder', 'true')]):
+        snippets.append(f'section\nopen Source\nprivate def captured{i}'
+                        + module.replace(' : Module ', ' : Source.Module ', 1)
+                        + f'\n#eval observeCapturedBuilder "{tag}" {present} captured{i}\nend\n')
+    for builtins, missing in (({}, '__build_class__'), ({'__build_class__': 17}, 'object')):
+        try:
+            exec(compile(source, '<builder>', 'exec', dont_inherit=True), {'__builtins__': builtins, '__name__': '__main__'})
+        except NameError as exc:
+            message = '__build_class__ not found' if missing == '__build_class__' else "name 'object' is not defined"
+            assert str(exc) == message, exc
+        else:
+            raise AssertionError('class unexpectedly constructed')
     observed = REPLAY['run_batch'](ROOT, REPLAY['PREAMBLE'] + LEAN, snippets)
+    for tag, fault in [('absent_builder', 'missingBuildClass'), ('present_builder', 'nameError "object"')]:
+        row = observed[tag]
+        assert fault in row['completion'] and row['noAllocation'] and row['noReceipt'], (tag, row)
     for name, (failure, allocations, receipts, _) in CONTROLS.items():
         row = observed[name]
         if failure == 'compiler':
@@ -180,7 +214,7 @@ def main():
             for other, compared in visible.items():
                 assert (value['identity'] == compared['identity']) == (stock[name][key] is stock[name][other]), (name, row)
         assert set(visible) == {n for n, v in stock[name].items() if type(v) is list}, (name, row)
-    print(f'Linked list displays and append: {len(observed)} CPython/Ordinary/Finite/Seeded controls checked')
+    print(f'Linked lists: {len(CONTROLS)} CPython/Ordinary/Finite/Seeded controls and 2 captured builder masks checked')
 
 
 if __name__ == '__main__':
