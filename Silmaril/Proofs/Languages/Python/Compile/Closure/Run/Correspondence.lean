@@ -94,6 +94,8 @@ mutual
     cases checked with
     | action action => simp [finallyStep?, try_action_complete action]
     | storeGlobal read | ret read => simp [finallyStep?, operand_complete read]
+    | parallel inputs =>
+      simp [finallyStep?, translate_list_complete (translate := operand?) (fun h => operand_complete h) inputs]
     | branch read first second | each read first second =>
       simp [finallyStep?, operand_complete read, finally_steps_complete first, finally_steps_complete second]
     | protect first second => simp [finallyStep?, finally_steps_complete first, finally_steps_complete second]

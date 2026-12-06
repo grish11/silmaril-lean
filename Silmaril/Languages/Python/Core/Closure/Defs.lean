@@ -700,6 +700,16 @@ inductive Failure where
   | unsupportedClass
   deriving DecidableEq, Repr
 
+/-- Check a flat, unstarred unpack after acquiring all RHS values, and
+before writing any target. Shared by materialized and private displays. -/
+def checkUnpackArity (expected actual : Nat) : Except Failure Unit := do
+  let arityError (message : String) := Failure.defined (.raisedInstance
+    (.message .valueError (Core.Text.ofString message)))
+  if actual < expected then
+    throw (arityError s!"not enough values to unpack (expected {expected}, got {actual})")
+  if expected < actual then
+    throw (arityError s!"too many values to unpack (expected {expected})")
+
 /-- Construct a checked tuple after all positional item reads succeed. -/
 def Value.preparedTuple (values : List Value) : Except Failure Value :=
   match values.mapM Value.tupleElement? with

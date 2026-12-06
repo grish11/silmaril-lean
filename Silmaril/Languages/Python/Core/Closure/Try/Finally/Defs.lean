@@ -10,10 +10,15 @@ store. A pending return contains the evaluated value, not its operand. -/
 @[expose] public section
 namespace Silmaril.Languages.Python.Core.Closure.Try.Finally
 
+inductive Destination (layout : Layout) where
+  | slot (slot : Slot layout)
+  | global (name : String)
+
 inductive Step (layout : Layout) (operand : Type) where
   | action (action : Try.Action layout operand)
   | storeGlobal (name : String) (value : operand)
   | ret (value : operand)
+  | parallel (destinations : List (Destination layout)) (values : List operand)
   | branch (test : operand) (yes no : List (Step layout operand))
   | each (destination : Slot layout) (source : operand) (freshList : Bool)
       (body otherwise : List (Step layout operand))
@@ -134,6 +139,33 @@ def iterationItems? (heap : Heap) (freshList : Bool) (value : Value) : Option (L
       let items ← heap.flatTupleContents? value
       if items.length ≤ 8 then some (items.map Value.ofTupleElement) else none
 
+/-- Evaluate each element once, left to right. The saved values retain their
+object identities; no tuple descriptor escapes a private RHS display. -/
+def evalParallel (ops : Operations layout environment operand read) :
+    List operand → EStateM Failure environment (List Value)
+  | [] => fun before => .ok [] before
+  | source :: rest => fun before =>
+    match ops.eval before source with
+    | .error failure reached => .error failure reached
+    | .ok value reached =>
+      match evalParallel ops rest reached with
+      | .error failure reached => .error failure reached
+      | .ok values reached => .ok (value :: values) reached
+
+/-- Visit the already matched targets from left to right, including repeated
+names. In the event of a model fault, keep the preceding reached writes. -/
+def writeParallel (ops : Operations layout environment operand read)
+    (writeGlobal : environment → String → Value → environment) :
+    List (Destination layout × Value) → EStateM Failure environment Unit
+  | [] => pure ()
+  | (destination, value) :: rest => fun before =>
+    let write := match destination with
+      | .slot slot => ops.write before slot value
+      | .global name => .ok (writeGlobal before name value)
+    match write with
+    | .ok reached => writeParallel ops writeGlobal rest reached
+    | .error fault => .error fault before
+
 def advanceSuite (ops : Operations layout environment operand read)
     (writeGlobal : environment → String → Value → environment) (before : environment)
     (cursor : Cursor layout operand) : EStateM.Result Failure environment (Progress layout operand) :=
@@ -151,6 +183,16 @@ def advanceSuite (ops : Operations layout environment operand read)
     match ops.eval before source with
     | .ok value reached => route cursor reached (.ok (some value))
     | .error failure reached => onFailure cursor reached failure
+  | .parallel destinations values :: rest =>
+    match evalParallel ops values before with
+    | .error failure reached => onFailure cursor reached failure
+    | .ok values reached =>
+      match checkUnpackArity destinations.length values.length with
+      | .error failure => onFailure cursor reached failure
+      | .ok () =>
+        match writeParallel ops writeGlobal (destinations.zip values) reached with
+        | .error failure reached => onFailure cursor reached failure
+        | .ok () reached => .ok (.inr (cursor.resume rest)) reached
   | .branch test yes no :: rest =>
     match ops.eval before test with
     | .ok (.bool selected) reached => .ok (.inr (cursor.resume ((if selected then yes else no) ++ rest))) reached
