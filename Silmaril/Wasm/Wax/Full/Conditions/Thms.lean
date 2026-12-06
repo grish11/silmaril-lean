@@ -12,6 +12,7 @@ import Silmaril.Proofs.Wasm.Wax.Full.Conditions.Resolve
 import Silmaril.Proofs.Wasm.Wax.Full.Conditions.Compose
 import Silmaril.Proofs.Wasm.Wax.Full.Conditions.ComposeFields
 import Silmaril.Proofs.Wasm.Wax.Full.Conditions.ComposeStmts
+import Silmaril.Proofs.Wasm.Wax.Full.Conditions.ComposeAttrs
 
 public section
 
@@ -418,5 +419,60 @@ theorem exStmtModule_compose :
       specialize [("a", .bool true)] m₁ = .ok m' ∧
       specialize ([("b", .bool false)] ++ [("a", .bool true)]) exStmtModule = .ok m' :=
   Proofs.Wasm.Wax.Full.Conditions.ComposeStmts.exStmtModule_compose
+
+/-! # Two specializations are one, with guarded attributes
+
+`Preprocess.specAttrs` evaluates an attribute's guard and keeps the attribute without its
+guard (true), drops it (false), or keeps it with the residual guard at the guard's
+location (undecided); the attribute's name, value and span are kept as they are
+(`specAttrs_guard`). The value is not walked.
+
+`AttrGuards` extends `StmtGuards` with such guards: each field other than a conditional
+meets `FieldWalkOk`, by `specField`'s equations: well-formed guards where the walk
+evaluates one (statement guards in function bodies and global initializers, in statement
+positions; the guards of the attributes of functions, globals, tags, memories, tables,
+imports and module annotations). Data and element segments (offsets, initializers and
+attributes alike), type definitions and aliases, memory data, table initializers and
+attribute values are outside the walk: both passes return them as they are, so the law
+holds there with no premise, and says nothing about what they mean. The hypotheses on the
+bindings are those of `evalCond_compose`; a binding of the wrong kind under a
+short-circuit in an attribute guard is a counterexample (`Conditions.Defines.Tests`).
+`StmtGuards` is not shown to be included in `AttrGuards` here (that needs `OkStmts` of a
+body without conditions). Idempotence is not covered. -/
+
+/-- One guarded attribute: kept without its guard, dropped, or kept with the residual
+guard, its name, value and span unchanged. -/
+theorem specAttrs_guard (e : List (String × CondValue)) (a : Attribute) (g : Located Cond)
+    (rest : List Attribute) (hg : a.guard = some g) {r : CondResult}
+    (hr : specEval e g.desc = pure r) :
+    specAttrs e (a :: rest) = (do
+      let rest' ← specAttrs e rest
+      pure ((match r with
+        | .true_ => [{ a with guard := none }]
+        | .false_ => []
+        | .residual c => [{ a with guard := some ⟨c, g.loc⟩ }]) ++ rest')) :=
+  Proofs.Wasm.Wax.Full.Conditions.ComposeAttrs.specAttrs_guard e a g rest hg hr
+
+/-- **Two specializations are one** with guarded attributes: every step succeeds, and the
+two-step result is the one-step result, at exact `Module Loc` equality. -/
+theorem specialize_compose_attrs_ok {vs : Vars} {e₁ e₂ : List (String × CondValue)}
+    (hdis : ∀ x, lookupDefine e₁ x ≠ none → lookupDefine e₂ x = none)
+    (hk : ∀ x i v, vs.lookup x = some i → lookupDefine (e₁ ++ e₂) x = some v → kindOf v = i.kind)
+    {m : Module Loc} (h : AttrGuards vs m) :
+    ∃ m₁ m', specialize e₁ m = .ok m₁ ∧ specialize e₂ m₁ = .ok m' ∧
+      specialize (e₁ ++ e₂) m = .ok m' :=
+  Proofs.Wasm.Wax.Full.Conditions.ComposeAttrs.specialize_compose_attrs_ok hdis hk h
+
+/-- A concrete member of the domain, with guarded `export` attributes on a function (whose
+body holds a statement guard) and a global, and source locations. -/
+theorem exAttrModule_guards : AttrGuards exVars exAttrModule :=
+  Proofs.Wasm.Wax.Full.Conditions.ComposeAttrs.exAttrModule_guards
+
+/-- The law on that module: `b := false`, then `a := true`. -/
+theorem exAttrModule_compose :
+    ∃ m₁ m', specialize [("b", .bool false)] exAttrModule = .ok m₁ ∧
+      specialize [("a", .bool true)] m₁ = .ok m' ∧
+      specialize ([("b", .bool false)] ++ [("a", .bool true)]) exAttrModule = .ok m' :=
+  Proofs.Wasm.Wax.Full.Conditions.ComposeAttrs.exAttrModule_compose
 
 end Silmaril.Wasm.Wax.Full.Conditions

@@ -1241,6 +1241,43 @@ inductive StmtGuards (vs : Vars) : List (Located (ModuleField Loc)) → Prop whe
       WellFormed vs c → StmtGuards vs th.desc → (∀ b ∈ el, StmtGuards vs b.desc) →
       StmtGuards vs rest → StmtGuards vs (⟨.conditional c th el, loc⟩ :: rest)
 
+/-- Every attribute guard the walk evaluates is well-formed. -/
+def GuardsWF (vs : Vars) (as : List Attribute) : Prop := ∀ c ∈ occAttrGuards as, WellFormed vs c
+
+/-- What a field that is not a conditional needs, by `Preprocess.specField`'s equations:
+well-formed guards wherever the walk evaluates one (statement `#[if]` guards in a
+function body or global initializer, in statement positions; the guards of the attributes
+of functions, globals, tags, memories, tables, imports and module annotations). Data and
+element segments, type definitions and aliases, memory data and table initializers, and
+attribute values are outside the walk: `specField` returns them as they are, so nothing is
+asked of them (and nothing is claimed about their meaning). -/
+def FieldWalkOk (vs : Vars) : ModuleField Loc → Prop
+  | .func _ _ _ (_, body) a => (∀ c ∈ occInstrs body, WellFormed vs c) ∧ OkStmts body ∧ GuardsWF vs a
+  | .global _ _ _ init a => (∀ c ∈ occInstr init, WellFormed vs c) ∧ OkOperand init ∧ GuardsWF vs a
+  | .tag _ _ _ a => GuardsWF vs a
+  | .memory _ _ _ _ _ _ a => GuardsWF vs a
+  | .table _ _ _ _ _ a => GuardsWF vs a
+  | .data .. => True
+  | .elem .. => True
+  | .import_ _ d => GuardsWF vs d.desc.attributes
+  | .importGroup _ ds => ∀ d ∈ ds, GuardsWF vs d.desc.attributes
+  | .moduleAnnotation a => GuardsWF vs a
+  | .type_ _ => True
+  | .typeAlias _ _ => True
+  | .conditional .. => False
+
+/-- `StmtGuards` with guarded attributes: conditional fields, and fields meeting
+`FieldWalkOk`. The domain of `Conditions.Thms.specialize_compose_attrs_ok`. -/
+inductive AttrGuards (vs : Vars) : List (Located (ModuleField Loc)) → Prop where
+  | nil : AttrGuards vs []
+  | field {f : ModuleField Loc} {loc : Loc} {rest : List (Located (ModuleField Loc))} :
+      FieldWalkOk vs f → AttrGuards vs rest → AttrGuards vs (⟨f, loc⟩ :: rest)
+  | cond {c : Cond} {th : Located (List (Located (ModuleField Loc)))}
+      {el : Option (Located (List (Located (ModuleField Loc))))} {loc : Loc}
+      {rest : List (Located (ModuleField Loc))} :
+      WellFormed vs c → AttrGuards vs th.desc → (∀ b ∈ el, AttrGuards vs b.desc) →
+      AttrGuards vs rest → AttrGuards vs (⟨.conditional c th el, loc⟩ :: rest)
+
 /-- An example member of `FieldGuards`: `#[if(a)] { #[if(b)] { fn f() {} } #[else]
 { fn g() {} } }`, with source locations (`Conditions.Thms.exModule_fieldGuards`). -/
 def exModule : Module Loc :=
@@ -1260,5 +1297,20 @@ def exStmtModule : Module Loc :=
     ⟨[.mk .nop ⟨30, 33⟩ {}], ⟨28, 36⟩⟩ (some ⟨[.mk .unreachable ⟨46, 57⟩ {}], ⟨44, 60⟩⟩)) ⟨19, 60⟩ {}
   let outer : Instr Loc := .mk (.ifAnnotation (.var ⟨"a", ⟨14, 15⟩⟩) ⟨[inner], ⟨17, 62⟩⟩ none) ⟨9, 62⟩ {}
   [⟨.func ⟨"k", ⟨3, 4⟩⟩ none none (none, [outer]) [], ⟨0, 64⟩⟩]
+
+/-- An example member of `AttrGuards`, with source locations:
+`#[export = "f", if(all(a, b))] fn f() { #[if(b)] { nop; } }` and
+`#[export = "g", if(not(b))] const g = 1;` (`Conditions.Thms.exAttrModule_guards`). -/
+def exAttrModule : Module Loc :=
+  let lit (s : String) (l : Loc) : Instr Loc := .mk (.string none s.toUTF8.toList) l {}
+  let attr (v : Instr Loc) (g : Cond) (gl sp : Loc) : Attribute :=
+    { name := "export", value := some v, guard := some ⟨g, gl⟩, span := sp }
+  [⟨.func ⟨"f", ⟨34, 35⟩⟩ none none
+      (none, [.mk (.ifAnnotation (.var ⟨"b", ⟨45, 46⟩⟩) ⟨[.mk .nop ⟨50, 53⟩ {}], ⟨48, 56⟩⟩ none) ⟨40, 56⟩ {}])
+      [attr (lit "f" ⟨11, 14⟩) (.and [.var ⟨"a", ⟨23, 24⟩⟩, .var ⟨"b", ⟨26, 27⟩⟩]) ⟨16, 28⟩ ⟨0, 29⟩],
+    ⟨0, 58⟩⟩,
+   ⟨.global ⟨"g", ⟨93, 94⟩⟩ false none (.mk (.int "1") ⟨97, 98⟩ {})
+      [attr (lit "g" ⟨70, 73⟩) (.not (.var ⟨"b", ⟨83, 84⟩⟩)) ⟨75, 86⟩ ⟨59, 87⟩],
+    ⟨59, 99⟩⟩]
 
 end Silmaril.Wasm.Wax.Full.Conditions
