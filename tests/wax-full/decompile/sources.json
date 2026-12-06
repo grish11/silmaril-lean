@@ -391,6 +391,41 @@
   "names": "ok",
   "roundtrip": "bytes"
  },
+ "functions/synth_extra_global.wax": {
+  "custom": "ok",
+  "faithful": "bytes",
+  "fixpoint": "ok",
+  "names": "lost 1 of 3: type/0='<func:get>'->'t'",
+  "roundtrip": "bytes"
+ },
+ "functions/synth_extra_order.wax": {
+  "custom": "ok",
+  "faithful": "bytes",
+  "fixpoint": "differs",
+  "names": "lost 6 of 29: type/0='<func:d>'->'t', type/1='<func:g6>'->'t_2', type/2='<func:c>'->'t_3', type/3='<func:b>'->'t_4'",
+  "roundtrip": "differs: section ids 1,6,10"
+ },
+ "functions/synth_extra_param.wax": {
+  "custom": "ok",
+  "faithful": "bytes",
+  "fixpoint": "differs",
+  "names": "lost 1 of 5: type/1='<func:id>'->'t'",
+  "roundtrip": "differs: section ids 1,6"
+ },
+ "functions/synth_reuse_alias.wax": {
+  "custom": "ok",
+  "faithful": "bytes",
+  "fixpoint": "ok",
+  "names": "ok",
+  "roundtrip": "bytes"
+ },
+ "functions/synth_reuse_plain.wax": {
+  "custom": "ok",
+  "faithful": "bytes",
+  "fixpoint": "ok",
+  "names": "ok",
+  "roundtrip": "bytes"
+ },
  "functions/typed_ref_param.wax": {
   "custom": "ok",
   "faithful": "bytes",

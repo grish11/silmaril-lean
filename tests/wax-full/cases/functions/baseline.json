@@ -245,11 +245,11 @@
  },
  "synth_extra_order.wax": {
   "core_bytes": 186,
-  "core_sha256": "b9dcd1110602e5dd5636618ad0c77e8a1cddf74d5cf65e3d96bafe4d6c0fc6fa",
+  "core_sha256": "f5b2659bcde4e7815edae29d6064f708745c2ea5819cad020896e6280e8df8a4",
   "custom": [
    [
     "name",
-    "161e304889e88e2a21b102086ba82b1fc1e6124784ecfd8feda15972708525ee"
+    "8a076ab78d73a59db60d72c97d45770dac46caf8cc1ed569de63dc2859818236"
    ]
   ],
   "exit": 0,
