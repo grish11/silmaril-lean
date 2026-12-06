@@ -11,28 +11,34 @@ generator test keys, are **computed** from typed terms of the syntactic
 fragment `FragK` by `KTree.knorm`, and the comparison is stated about the
 original terms.
 
-**Recognized syntax.** `isFreeV`: variables, unit, pairs and injections of
-free values, and pure generator applications `g(v)` of free values (nested
-applications included). `isCompK`: free values, `test(v)` and `r_p(v)` on free
-values, and `let`, `let₂` and `case` built from recognized computations. So a
-generator result may be **let-bound** (`let z = g(a) in … test(z) …`, the slot
-`z` then denotes the symbolic `g(a)`), bound inside a bound computation, read
-from a reply (`g(y)` for a reply atom `y`), and passed to a request
-(`r_p(g(a))`, the request node's operand is the symbolic `g(a)`, as a slot
-operand is). The fragment `FragK` is as `Frag` with these computations: every
-other subterm is test-free and becomes a leaf; every test-free term is in it
-(`fragK_of_tfree`).
+**Recognized syntax** (`isCompK`): variables and unit; generator
+applications `g(M)`, tests `test(M)`, requests `r_p(M)`, pairs `(M, N)` and
+injections whose operands or components are themselves recognized
+computations, **effectful ones included** (`test(g(s(a)))`, `r_p(g(s(a)))`,
+`(s(a), s'(a))`); and `let`, `let₂` and `case` built from recognized
+computations. So a request's result may feed a generator, a test or another
+request directly, without being let-bound first; a generator result may also be
+let-bound, read from a reply, and passed to a request. The fragment `FragK` is
+as `Frag` with these computations: every other subterm is test-free and
+becomes a leaf; every test-free term is in it (`fragK_of_tfree`).
+
+**Effects are neither duplicated nor reordered.** `normKK` normalizes an
+operand before its operation, and a pair's left component before its right
+one, each exactly once, in continuation-passing style; the continuation
+receives the symbolic value (`Free`) of the result.
 
 **Results.**
 - `KTree.knorm_equiv`: for **every** derivation and assignment of symbolic
   values, the substituted term is derivably equal (`AbortEquiv` at
   `TEff.pure`) to the term of its keyed normal form. The proof is syntactic,
-  as `BTree.norm_equiv`, plus: free-value syntax is derivably its symbolic
-  value, a generator application being the tuple of its leaf projections
-  (`PreProd` decoding roundtrip); a test is the test node keyed by the
-  symbolic atom of its operand, and a request the request node on the
-  symbolic operand (shape extensionality against the built body). It does not
-  use runs;
+  as `BTree.norm_equiv`, plus: an operation's operand is sequenced first by
+  `bindOp`; a pair's components by pair eta and pair beta
+  (`(a, b) = let x = a in let y = b in (x, y)`); an injection's payload by case
+  eta and case beta (`inl a = let x = a in inl x`); a generator application is
+  the tuple of its leaf projections (`PreProd` decoding roundtrip); a test is the
+  test node keyed by the symbolic atom of its operand, and a request the request
+  node on the symbolic operand (shape extensionality against the built body).
+  It does not use runs;
 - `KTree.knorm_tleaves`: on the fragment, the normal form has test-free
   leaves (a syntax criterion, no supplied tree); `KTree.knorm_spec` combines
   both at an atomic context under the identity assignment;
@@ -49,8 +55,9 @@ other subterm is test-free and becomes a leaf; every test-free term is in it
 - equations between generators (distinct symbolic keys stay distinct; a
   generator application is never identified with a slot or another
   application);
-- operands built from effectful results other than bound slots (requests or
-  tests inside arguments), `abort` and free names inside bound computations;
+- operands or components that are opaque computations (for instance a
+  `let`, `case` or `abort` inside an argument: these are leaves unless the whole
+  bound term is recognized), and free names;
 - input contexts other than atomic ones here; `KTree.Ctx` extends these
   results to every finite input context, with generated plans.
 -/
@@ -85,14 +92,6 @@ theorem KTree.knorm_tleaves {n : Nat} {Γ : BoundCtx (Ty α) n} {t : Tm Empty Σ
 /-- Test-free terms are in the fragment. -/
 theorem fragK_of_tfree {n : Nat} {t : Tm Empty Σ' n} (h : TFree t) : FragK t :=
   PreTestProofs.fragK_of_tfree t h
-
-/-- **Free-value syntax is derivably its symbolic value**; a generator
-application is the tuple of its leaf projections. -/
-theorem evalFree_equiv {n m : Nat} {Γ : BoundCtx (Ty α) n} {Δ : BoundCtx (Ty α) m}
-    (σ : FAssign Σ' Γ Δ) {v : Tm Empty Σ' n} {C : Ty α} (d : Derivation Σ' Γ₀ Γ v C)
-    (h : isFreeV v = true) :
-    LocallyNameless.Equiv TEff.pure Γ₀ Δ (v.bsubst (FAssign.terms σ)) (evalFree σ d h).term C :=
-  PreTestProofs.evalFree_equiv σ d h
 
 /-- **At an atomic context, the keyed normal form of a fragment term** (under
 the identity assignment) has test-free leaves and is derivably the term. -/

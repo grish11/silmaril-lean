@@ -38,8 +38,10 @@ free-value syntax keeps recognized computations recognized).
 
 **Assumptions kept explicit.** There are no equations between generators
 (distinct symbolic keys are never identified; generator results are opaque
-codes). The fragment is `FragK`: tests and requests on free-value syntax,
-sequenced by `let`, `let₂` and `case`, with test-free leaves.
+codes). The fragment is `FragK`: generator applications, tests, requests,
+pairs and injections on recognized (possibly effectful) operands, sequenced by
+`let`, `let₂` and `case`, with test-free leaves. Its stability under openings
+uses only effect-free substitutions (`isFreeV`).
 -/
 
 public section

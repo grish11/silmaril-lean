@@ -29,9 +29,9 @@ local notation "T" => tTheory (G := Unit) (gsrc := fun _ => N)
   (trg := rtrg) (a₀ := ())
 local notation "Ref" => Refinement TEff.pure Γ₀ (Ordered.caseTheory T) Δa
 
-theorem t_frag (l m : Lv) : FragK (t l m) := by simp [FragK, isCompK, isFreeV, TFree]
+theorem t_frag (l m : Lv) : FragK (t l m) := by simp [FragK, isCompK, TFree]
 
-theorem tA_frag (l m : Lv) : FragK (tA l m) := by simp [FragK, isCompK, isFreeV, TFree]
+theorem tA_frag (l m : Lv) : FragK (tA l m) := by simp [FragK, isCompK, TFree]
 
 /-- The computed tree of `t`: the key `g(a)` before the request, `g(y)` after. -/
 theorem knorm_t_proof (l m : Lv) : (KTree.knorm (dt l m) σa).term = (tOne l m).term := rfl

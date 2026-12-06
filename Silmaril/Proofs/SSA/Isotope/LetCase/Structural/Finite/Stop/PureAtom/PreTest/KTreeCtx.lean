@@ -80,31 +80,40 @@ theorem freeSub_up {n m : Nat} {θ : Fin n → Tm Empty Σ' m} (h : FreeSub θ) 
   | zero => exact ⟨rfl, trivial⟩
   | succ j => exact ⟨(isFreeV_rename _ _).trans (h j).1, tfree_rename _ _ (h j).2⟩
 
-theorem isCompK_of_freeV {n : Nat} (v : Tm Empty Σ' n) (h : isFreeV v = true) :
-    isCompK v = true := by
-  cases v with
-  | op f a =>
+theorem isCompK_of_freeV : ∀ {n : Nat} (v : Tm Empty Σ' n), isFreeV v = true →
+    isCompK v = true
+  | _, .bv _, _ => rfl
+  | _, .unit, _ => rfl
+  | _, .pair a b, h => by
+    simp only [isFreeV, Bool.and_eq_true] at h
+    simp only [isCompK, isCompK_of_freeV a h.1, isCompK_of_freeV b h.2, Bool.and_self]
+  | _, .inl a, h => isCompK_of_freeV a h
+  | _, .inr b, h => isCompK_of_freeV b h
+  | _, .op f a, h => by
     rcases f with g | ⟨k, p⟩
-    · exact h
+    · exact isCompK_of_freeV a h
     · cases h
-  | _ => simp_all [isCompK, isFreeV]
+  | _, .fv _, h => by cases h
+  | _, .let₁ _ _, h => by cases h
+  | _, .let₂ _ _, h => by cases h
+  | _, .case _ _ _, h => by cases h
+  | _, .abort _, h => by cases h
 
 theorem isCompK_bsubst : ∀ {n m : Nat} (t : Tm Empty Σ' n) (θ : Fin n → Tm Empty Σ' m),
     FreeSub θ → isCompK (t.bsubst θ) = isCompK t
   | _, _, .fv _, _, _ => rfl
   | _, _, .bv i, θ, hθ => isCompK_of_freeV (θ i) (hθ i).1
   | _, _, .unit, _, _ => rfl
-  | _, _, .op f a, θ, hθ => isFreeV_bsubst a θ (fun i => (hθ i).1)
+  | _, _, .op f a, θ, hθ => isCompK_bsubst a θ hθ
   | _, _, .let₁ a b, θ, hθ => by
     simp only [Tm.bsubst, isCompK, isCompK_bsubst a θ hθ, isCompK_bsubst b _ (freeSub_up hθ)]
   | _, _, .pair a b, θ, hθ => by
-    simp only [Tm.bsubst, isCompK, isFreeV_bsubst a θ (fun i => (hθ i).1),
-      isFreeV_bsubst b θ (fun i => (hθ i).1)]
+    simp only [Tm.bsubst, isCompK, isCompK_bsubst a θ hθ, isCompK_bsubst b θ hθ]
   | _, _, .let₂ a b, θ, hθ => by
     simp only [Tm.bsubst, isCompK, isCompK_bsubst a θ hθ,
       isCompK_bsubst b _ (freeSub_up (freeSub_up hθ))]
-  | _, _, .inl a, θ, hθ => isFreeV_bsubst a θ (fun i => (hθ i).1)
-  | _, _, .inr b, θ, hθ => isFreeV_bsubst b θ (fun i => (hθ i).1)
+  | _, _, .inl a, θ, hθ => isCompK_bsubst a θ hθ
+  | _, _, .inr b, θ, hθ => isCompK_bsubst b θ hθ
   | _, _, .case e l r, θ, hθ => by
     simp only [Tm.bsubst, isCompK, isCompK_bsubst e θ hθ, isCompK_bsubst l _ (freeSub_up hθ),
       isCompK_bsubst r _ (freeSub_up hθ)]
