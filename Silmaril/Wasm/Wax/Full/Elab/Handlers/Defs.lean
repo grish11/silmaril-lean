@@ -75,9 +75,12 @@ instead (`checked`). The upstream decompiler relies on inference: it writes
 `'h: do { try { … } catch [t -> 'h] … }` and `try_legacy { … } catch { … }` without result
 types.
 
-Reachability is the control lane's `State.reachable`. `throw` and `throw_ref` clear it. A
-`try`'s end is reachable when its body or one of its handlers completes, or when a branch
-takes its label. A catch that targets a block whose result is still being inferred
+Reachability is the control lane's `State.reachable`. `throw` and `throw_ref` clear it,
+and as stack-polymorphic instructions (`Elab.stackPolymorphic`) they restart the frame's
+stack on a polymorphic base: the values pushed after them are still stacked, and at the
+block's end they are checked against the suffix of its results (`checkStackEnd`, after
+`Elab.checkEnd`). A `try`'s end is reachable when its body or one of its handlers
+completes, or when a branch takes its label. A catch that targets a block whose result is still being inferred
 contributes its values to that block's `collected` exits, as a `br` does.
 -/
 
@@ -264,14 +267,27 @@ def checkStack (env : Env) (loc : Loc) (stack : Array Cell) (results : Array IVa
   for (c, r) in stack.toList.zip results.toList do
     checkSub env loc c r
 
+/-- `checkStack` at a block's end (`Elab.checkEnd`): at a reachable end the values are
+exactly the results; after a stack-polymorphic instruction they need only match the
+results' suffix, and may not outnumber them. -/
+def checkStackEnd (env : Env) (loc : Loc) (reach : Bool) (stack : Array Cell)
+    (results : Array IValType) (overflow : String := "This value remains on the stack.") :
+    ElabM Unit := do
+  if reach then checkStack env loc stack results overflow
+  else
+    if stack.size > results.size then fail loc overflow
+    for (c, r) in stack.toList.zip (results.toList.drop (results.size - stack.size)) do
+      checkSub env loc c r
+
 /-- The body of a block that completes with `results` (upstream `block`), with the label
-pushed by the caller. As in the control lane, values are stacked only while the code is
-reachable, and an unreachable end is not checked. Returns whether the end is reachable. -/
+pushed by the caller. As in the control lane (`Elab.seqWith`), the values at a reachable
+end are exactly the results, and those pushed after a stack-polymorphic instruction match
+their suffix (`checkStackEnd`). Returns whether the end is reachable. -/
 def elabSeq (env : Env) (h : Elab.Hooks) (loc : Loc) (params results : Array IValType)
     (body : List (Instr Loc)) (overflow : String := "This value remains on the stack.") :
     ElabM (List TypedInstr × Bool) := do
   let (out, stack, reach) ← elabSeqOpen h params body
-  if reach then checkStack env loc stack results overflow
+  checkStackEnd env loc reach stack results overflow
   return (out, reach)
 
 def setReachable (b : Bool) : ElabM Unit := modify fun s => { s with reachable := b }
@@ -326,12 +342,13 @@ def structuredNoParams (loc : Loc) (typ : FuncType) : ElabM Unit :=
 
 /-- The body of a `try_table` or legacy `try` entered with its block parameters
 (`entry`, from `takeArgs`) on the stack, which its holes can take: the typed statements,
-and whether the end is reachable. The values left at a reachable end are checked against
-`results`. -/
+and whether the end is reachable. The values at the end are checked against `results`
+(`checkStackEnd`: exactly at a reachable end, their suffix after a stack-polymorphic
+instruction). -/
 def elabSeqEntry (env : Env) (h : Elab.Hooks) (loc : Loc) (entry : Array Cell)
     (results : Array IValType) (body : List (Instr Loc)) : ElabM (List TypedInstr × Bool) := do
   let (out, stack, reach) ← h.elabSeqFrom entry none body
-  if reach then checkStack env loc stack results
+  checkStackEnd env loc reach stack results
   return (out, reach)
 
 /-! ## Stack switching -/
@@ -589,7 +606,7 @@ def elab? (env : Env) (h : Elab.Hooks) (i : Instr Loc) : Option (ElabM TypedInst
       -- branch to the label, as an unannotated `do` does (control lane).
       let ((body, stack, reach), info) ← Elab.withLabel (label.map (·.desc)) none (elabSeqOpen h #[] blk.desc)
       checkCatches env catches
-      let res ← joinExits h loc ((if reach then [stack] else []) ++ info.collected)
+      let res ← joinExits h loc (endExits reach stack ++ info.collected)
       setReachable (reach || info.taken)
       return mk (.tryTable label typ catches ⟨body, blk.loc⟩) res
     let rs ← resolveAll loc typ.results
@@ -604,19 +621,19 @@ def elab? (env : Env) (h : Elab.Hooks) (i : Instr Loc) : Option (ElabM TypedInst
       -- `try_inference`: the body and every handler are exits of the try.
       let (((body, catches', catchAll'), exits, out), info) ← Elab.withLabel (label.map (·.desc)) none do
         let (body, stack, reach) ← elabSeqOpen h #[] blk.desc
-        let mut exits : List (Array Cell) := if reach then [stack] else []
+        let mut exits : List (Array Cell) := endExits reach stack
         let mut out := reach
         let mut catches' := #[]
         for (tag, b) in catches do
           let ps ← resolveAll tag.loc (← exnPayload env tag)
           let (b', st, r) ← elabSeqOpen h ps b.desc
-          if r then exits := exits ++ [st]
+          exits := exits ++ endExits r st
           out := out || r
           catches' := catches'.push (tag, (⟨b', b.loc⟩ : Located (List TypedInstr)))
         let mut catchAll' := none
         if let some b := catchAll then
           let (b', st, r) ← elabSeqOpen h #[] b.desc
-          if r then exits := exits ++ [st]
+          exits := exits ++ endExits r st
           out := out || r
           catchAll' := some (⟨b', b.loc⟩ : Located (List TypedInstr))
         return ((body, catches'.toList, catchAll'), exits, out)
@@ -649,7 +666,7 @@ def elab? (env : Env) (h : Elab.Hooks) (i : Instr Loc) : Option (ElabM TypedInst
       -- the next arm's entry, which is known.
       let ((body, arms', exits, out), info) ← Elab.withLabel (label.map (·.desc)) none do
         let (body, st, reach) ← elabSeqOpen h #[] blk.desc
-        let mut exits : List (Array Cell) := if reach then [st] else []
+        let mut exits : List (Array Cell) := endExits reach st
         let mut out := reach
         let mut arms' := #[]
         for (arm, k) in arms.zipIdx do
@@ -662,7 +679,7 @@ def elab? (env : Env) (h : Elab.Hooks) (i : Instr Loc) : Option (ElabM TypedInst
               pure b'
             | none => do
               let (b', st', r) ← elabSeqOpen h params b.desc
-              if r then exits := exits ++ [st']
+              exits := exits ++ endExits r st'
               out := out || r
               pure b'
           arms' := arms'.push (TryCatchArm.mk tag ref entry ⟨b', b.loc⟩)

@@ -84,9 +84,10 @@ def funcBody (cfg : Config) (results : List Wax.Full.ValType) (body : List (Inst
       fail loc s!"the body leaves {stack.size} values, the function returns {results.length}"
     checkValues (mkHooks cfg) loc stack rets.toArray
     return body'
+  checkEnd (mkHooks cfg) loc false stack rets.toArray
   match body'.reverse with
   | last :: rest =>
-    if elabFuncWith.divergentInferred last && !rets.isEmpty then
+    if elabFuncWith.divergentInferred last && !rets.isEmpty && retagEnd stack body' then
       let typed : TypedInstr := .mk last.desc ⟨rets.toArray, last.info.loc⟩ last.hints
       return (typed :: rest).reverse
     else return body'

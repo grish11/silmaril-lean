@@ -319,13 +319,15 @@ def elabFuncWith (cfg : Config) (params : List (Option Ident × ValType)) (resul
       fail loc s!"the body leaves {stack.size} values, the function returns {results.length}"
     checkValues (mkHooks cfg) loc stack rets.toArray
     return body'
-  -- The end is unreachable. If the last statement is a block whose results were inferred
-  -- and that no branch leaves (it ends in `return`, `unreachable`, …), WebAssembly still
-  -- types its end: it takes the function's results, as upstream infers them from the
+  -- The end is unreachable: the values pushed after the last stack-polymorphic
+  -- instruction match the results' suffix (`checkEnd`).
+  checkEnd (mkHooks cfg) loc false stack rets.toArray
+  -- If the last statement is a block whose results were inferred and that no branch
+  -- leaves (it ends in `return`, `unreachable`, …), WebAssembly still types its end: it takes the function's results, as upstream infers them from the
   -- context (`loop { return e; }` as the body's value is `loop (result i32)`).
   match body'.reverse with
   | last :: rest =>
-    if divergentInferred last && !rets.isEmpty then
+    if divergentInferred last && !rets.isEmpty && retagEnd stack body' then
       let typed : TypedInstr := .mk last.desc ⟨rets.toArray, last.info.loc⟩ last.hints
       return (typed :: rest).reverse
     else return body'
@@ -348,9 +350,10 @@ def finishFunc (cfg : Config) (loc : Loc) (results : List ValType) (rets : Array
       fail loc s!"the body leaves {stack.size} values, the function returns {results.length}"
     checkValues (mkHooks cfg) loc stack rets
     return body'
+  checkEnd (mkHooks cfg) loc false stack rets
   match body'.reverse with
   | last :: rest =>
-    if elabFuncWith.divergentInferred last && !rets.isEmpty then
+    if elabFuncWith.divergentInferred last && !rets.isEmpty && retagEnd stack body' then
       let typed : TypedInstr := .mk last.desc ⟨rets, last.info.loc⟩ last.hints
       return (typed :: rest).reverse
     else return body'
