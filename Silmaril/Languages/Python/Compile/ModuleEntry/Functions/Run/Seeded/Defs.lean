@@ -2440,6 +2440,21 @@ def checkCodeMetadata (space : Namespace) (table : CodeTable) (field : CodeMetad
 
 def observeTupleIdentityCall (space : Namespace) (context : CallContext)
     (destination : Core.Module.Functions.Destination) (name : String) (test : TupleIdentity.Test) : Effect × Heap :=
+  let read name := (Core.Module.SeededCall.Operand.global name).eval space #v[]
+  let checked : Except Failure (Value × Bool) := do
+    let callee ← read name
+    let answer ← test.evaluate context.heap (fun name => (read name).map ordinaryValue?) .unsupported
+    return (callee, answer)
+  match checked with
+  | .error error => (⟨.error (.ofCall error), [], none⟩, context.heap)
+  | .ok (callee, answer) =>
+    let (observed, heap) := invokeFlatCall space context destination callee [.bool answer]
+    match observed with
+    | .ok result => (acceptObservation destination name result heap, heap)
+    | .error error => (⟨.error error, [], none⟩, heap)
+
+def observeCapturedTupleIdentity (space : Namespace) (context : CallContext)
+    (destination : Core.Module.Functions.Destination) (name : String) (test : TupleIdentity.Test) : Effect × Heap :=
   let read := readIndexedReceiver (applyGlobalWrites space context.heap) context
   let checked : Except ModuleFailure (Value × Bool) := do
     let callee ← read name
@@ -3463,7 +3478,9 @@ def effect {scope : Scope} (space : Namespace) (context : CallContext) (instruct
     (⟨binding, [], none⟩, context.heap)
   | .call destination name arguments =>
     finishGlobalWrites space (observeModuleFlatCallIn space context destination name arguments)
-  | .callTupleIdentity destination name test => finishGlobalWrites space (observeTupleIdentityCall space context destination name test)
+  | .callTupleIdentity destination name test =>
+    let observe := if context.frameBuiltins.isSome then observeCapturedTupleIdentity else observeTupleIdentityCall
+    finishGlobalWrites space (observe space context destination name test)
   | .callTupleFromListDisplay destination contents outer =>
     (observeTupleFromListDisplayCall space context destination contents outer lists).1
   | .callListDisplay destination name display =>

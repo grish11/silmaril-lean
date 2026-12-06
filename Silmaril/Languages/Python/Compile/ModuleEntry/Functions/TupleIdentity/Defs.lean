@@ -63,9 +63,10 @@ def identify (heap : Heap) : Value → Option Identity
       | .origin => .origin address
   | .collectedTuple object =>
     if heap.hasCollectedTuple object then some (.allocated object.identity.address) else none
-  | value => match Core.Closure.Iterator.acquire heap value with
-    | .ok (.reuse id) | .ok (.reuseList id) | .ok (.reuseRange id) => some (.iterator id.address)
-    | _ => none
+  | .tupleIterator id => (Core.Closure.Iterator.remaining? heap id).map fun _ => .iterator id.address
+  | .listIterator id => (Core.Closure.Iterator.listCursor? heap id).map fun _ => .iterator id.address
+  | .rangeRef .iterator id => (Core.Closure.Iterator.rangeCursor? heap .iterator id).map fun _ => .iterator id.address
+  | _ => none
 
 /-- A saved origin proves only positive identity. Separate origin
 allocations may describe one CPython object. -/

@@ -1511,6 +1511,15 @@ ambient stock bindings. Running an arbitrary captured linked callback with
 range arguments, list construction from a stored range, iterator class
 observations, keyword calls and custom `__index__` remain outside this profile.
 
+In a checked two-argument module call, `iter(range(closed_ints...))` and
+`iter([items...])` save the live `iter` before preparing its actual. The
+range and cursor remain distinct objects, and a list iterator keeps the
+allocated list witness. The explicit bounded `list(range(...))` consumer
+can also bind its result directly to a module name. An identity argument
+reads both operands in order and compares live iterator cell addresses,
+not contents or cursor positions. Stock text/dictionary cursor extensions
+and generator suspension are separate profiles.
+
 ## Explicit stock super argument errors
 
 The supplemental runner can bind stock `super`. The ordinary and Finite
