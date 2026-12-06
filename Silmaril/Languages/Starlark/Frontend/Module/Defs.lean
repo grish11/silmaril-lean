@@ -554,6 +554,31 @@ private def lowerBodyValue (plain : Functions.Lowering.Resolve.SourceExpr → Mo
   let (expression, applications) ← lowerPlacement value
   return ⟨expression.elim plain comprehension, applications⟩
 
+/-- Lower a default through the same recursive placement as other module operands. -/
+def lowerParameter (parameter : LocatedParameter) :
+    Except Diagnostic (Modules.Resolve.SourceParameter × List ApplicationSpans) := do
+  let defaultValue ← parameter.defaultValue.mapM lowerPlacement
+  return (⟨parameter.name, defaultValue.map placedExpr⟩, defaultValue.toList.flatMap Prod.snd)
+
+/-- A placed header operand retains its recursively lowered plan and applications. -/
+theorem lowerParameter_placed (parameter : LocatedParameter) (operand : CallOperand)
+    (rhs : Modules.Resolve.CompExpr) (applications : List ApplicationSpans)
+    (present : parameter.defaultValue = some operand)
+    (lowered : lowerPlacement operand = .ok (.inr rhs, applications)) :
+    lowerParameter parameter = .ok (⟨parameter.name, some rhs⟩, applications) := by
+  simp [lowerParameter, present, lowered, Option.mapM, Functor.map, Except.map,
+    bind, Except.bind, pure, Except.pure, placedExpr]
+
+/-- Normalize positional defaults before keyword-only defaults, retaining header spans. -/
+def lowerFunctionHeader (fn : LocatedFunction FunctionStmt) :
+    Except Diagnostic (Modules.Resolve.SourceSignature × List ApplicationSpans) := do
+  let positional ← fn.parameters.mapM lowerParameter
+  let keywordOnly ← (fn.keywordOnly.map LocatedKeywordOnly.parameters |>.getD []).mapM lowerParameter
+  let varargs := (fn.keywordOnly.bind LocatedKeywordOnly.collector).map LocatedPositionalCollector.name
+  let kwargs := fn.kwargs.map LocatedKeywordCollector.name
+  return (⟨positional.map Prod.fst, keywordOnly.map Prod.fst, varargs, kwargs⟩,
+    (positional ++ keywordOnly).flatMap Prod.snd)
+
 open Modules.Resolve in
 /-- Lower the RHS recursively and keep subscript leaf operands on the
 ordinary expression path. Both forms use the checked mixed-pattern resolver. -/
@@ -621,8 +646,39 @@ def lowerBodyStmt (span : Span) (source : FunctionStmt) : Except Diagnostic Lowe
       lowerBodyStmt stmt.span stmt.stmt
     return ⟨.forInMixed pattern.expression (operand.1.elim .plain id) (LoweredBody.sequence suite),
       operand.2 ++ pattern.applications ++ suite.flatMap LoweredBody.applications⟩
+  | .define fn =>
+    let (signature, applications) ← lowerFunctionHeader fn
+    let suite ← fn.body.attach.mapM fun ⟨stmt, member⟩ => do
+      have := List.sizeOf_lt_of_mem member
+      have : sizeOf stmt.stmt ≤ sizeOf stmt := by cases stmt; simp
+      have : sizeOf fn.body < sizeOf (FunctionStmt.define fn) := by cases fn; simp; omega
+      lowerBodyStmt stmt.span stmt.stmt
+    return ⟨.define fn.name signature (LoweredBody.sequence suite),
+      applications ++ suite.flatMap LoweredBody.applications⟩
 termination_by sizeOf source
 decreasing_by all_goals (simp_all <;> omega)
+
+theorem lowerBodyStmt_define_eq (span : Span) (fn : LocatedFunction FunctionStmt) :
+    lowerBodyStmt span (.define fn) = (do
+      let (signature, applications) ← lowerFunctionHeader fn
+      let suite ← fn.body.mapM fun stmt => lowerBodyStmt stmt.span stmt.stmt
+      return ⟨.define fn.name signature (LoweredBody.sequence suite),
+        applications ++ suite.flatMap LoweredBody.applications⟩) := by
+  rw [lowerBodyStmt.eq_15]
+  rw [List.mapM_subtype (g := fun stmt => lowerBodyStmt stmt.span stmt.stmt) (fun _ _ => rfl),
+    List.unattach_attach]
+
+/-- The ingress judgment separates header rejection, suite rejection, and
+emission of one normalized lexical definition. The child suite is not executed. -/
+inductive NormalizesNestedDefinition (fn : LocatedFunction FunctionStmt) : Except Diagnostic LoweredBody → Prop where
+  | headerError {error} : lowerFunctionHeader fn = .error error → NormalizesNestedDefinition fn (.error error)
+  | suiteError {signature calls error} : lowerFunctionHeader fn = .ok (signature, calls) →
+      (fn.body.mapM fun stmt => lowerBodyStmt stmt.span stmt.stmt) = .error error →
+      NormalizesNestedDefinition fn (.error error)
+  | emit {signature calls suite} : lowerFunctionHeader fn = .ok (signature, calls) →
+      (fn.body.mapM fun stmt => lowerBodyStmt stmt.span stmt.stmt) = .ok suite →
+      NormalizesNestedDefinition fn
+        (.ok ⟨.define fn.name signature (LoweredBody.sequence suite), calls ++ suite.flatMap LoweredBody.applications⟩)
 
 /-- A local assignment consumes recursive expression placement. -/
 theorem lowerBodyStmt_assignPlacement (span : Span) (value : CallOperand) (name : String)
@@ -704,32 +760,11 @@ theorem lowerBodyStmt_forInMixed (span : Span) (target iterable : CallOperand)
   rw [List.mapM_subtype (g := fun stmt => lowerBodyStmt stmt.span stmt.stmt) (fun _ _ => rfl),
     List.unattach_attach]
 
-/-- Lower a default through the same recursive placement as other module operands. -/
-def lowerParameter (parameter : LocatedParameter) :
-    Except Diagnostic (Modules.Resolve.SourceParameter × List ApplicationSpans) := do
-  let defaultValue ← parameter.defaultValue.mapM lowerPlacement
-  return (⟨parameter.name, defaultValue.map placedExpr⟩, defaultValue.toList.flatMap Prod.snd)
-
-/-- A placed header operand retains its recursively lowered plan and applications. -/
-theorem lowerParameter_placed (parameter : LocatedParameter) (operand : CallOperand)
-    (rhs : Modules.Resolve.CompExpr) (applications : List ApplicationSpans)
-    (present : parameter.defaultValue = some operand)
-    (lowered : lowerPlacement operand = .ok (.inr rhs, applications)) :
-    lowerParameter parameter = .ok (⟨parameter.name, some rhs⟩, applications) := by
-  simp [lowerParameter, present, lowered, Option.mapM, Functor.map, Except.map,
-    bind, Except.bind, pure, Except.pure, placedExpr]
-
 private def lowerFunction (fn : LocatedFunction FunctionStmt) :
     Except Diagnostic (Modules.Resolve.Command × List ApplicationSpans) := do
-  let positional ← fn.parameters.mapM lowerParameter
-  let keywordOnly ← (fn.keywordOnly.map LocatedKeywordOnly.parameters |>.getD []).mapM lowerParameter
-  let varargs := (fn.keywordOnly.bind LocatedKeywordOnly.collector).map LocatedPositionalCollector.name
-  let kwargs := fn.kwargs.map LocatedKeywordCollector.name
+  let (signature, applications) ← lowerFunctionHeader fn
   let body ← fn.body.mapM fun stmt => lowerBodyStmt stmt.span stmt.stmt
-  return (.define fn.name
-      { positional := positional.map Prod.fst, keywordOnly := keywordOnly.map Prod.fst, varargs, kwargs }
-      (LoweredBody.sequence body),
-    (positional ++ keywordOnly).flatMap Prod.snd ++ body.flatMap LoweredBody.applications)
+  return (.define fn.name signature (LoweredBody.sequence body), applications ++ body.flatMap LoweredBody.applications)
 
 /-- Lower a located file command, erasing empty statements. -/
 def lowerCommand (source : LocatedFileCommand) :
@@ -783,7 +818,7 @@ theorem lowerCommand_define (span : Span) (fn : LocatedFunction FunctionStmt)
         kwargs := fn.kwargs.map LocatedKeywordCollector.name }
     lowerCommand ⟨span, .define fn⟩ = .ok (some ⟨span, .define fn.name signature (LoweredBody.sequence body),
       (positional ++ keywordOnly).flatMap Prod.snd ++ body.flatMap LoweredBody.applications⟩) := by
-  simp [lowerCommand, lowerFunction, positionalLowered, keywordLowered, bodyLowered,
+  simp [lowerCommand, lowerFunction, lowerFunctionHeader, positionalLowered, keywordLowered, bodyLowered,
     bind, Except.bind, pure, Except.pure]
 
 /-- A name assignment with a placed expression selects the checked comprehension command. -/
@@ -842,6 +877,12 @@ def parse (source : String) : Except Diagnostic ParsedModule := do
 /-- Parse and normalize original UTF-8 file bytes. -/
 def parseUtf8 (source : ByteArray) : Except Diagnostic ParsedModule := do
   lowerCommands (← parseFileUtf8 source)
+
+theorem parseUtf8_of_commands {bytes : ByteArray} {source : List LocatedFileCommand}
+    {lowered : List (Option LocatedCommand)} (parsed : parseFileUtf8 bytes = .ok source)
+    (normalized : source.mapM lowerCommand = .ok lowered) :
+    parseUtf8 bytes = .ok ⟨lowered.filterMap id⟩ := by
+  simp [parseUtf8, lowerCommands, parsed, normalized, bind, Except.bind, pure, Except.pure]
 
 /-- Initialize a module with an empty import catalog. Use the finite loader for load graphs. -/
 @[expose] def ParsedModule.run (parsed : ParsedModule)
