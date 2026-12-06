@@ -136,6 +136,7 @@ inductive Operand (layout : Layout) where
   | floatSub (operands : Core.Binary64.FloatOperands)
   | floatMul (operands : Core.Binary64.FloatOperands)
   | eqInt (left : NameRead layout) (right : Int)
+  | positiveInt (value : TupleItem layout)
   | eqText (left : NameRead layout) (right : Core.Text)
   | scalarEquality (left right : NameRead layout)
   | dictionaryEquality (left right : NameRead layout)
@@ -390,6 +391,12 @@ def TupleItem.evalIn (globals : GlobalLookup) (heap : Heap) (frame : Frame layou
   | .literal value => .ok (Value.ofTupleElement value)
   | .read slot => frame.read heap slot
   | .global name => (NameRead.global name).evalIn globals heap frame
+
+/-- A checked positive-integer guard, evaluated once in the reached frame. -/
+def evalPositiveInt (globals : GlobalLookup) (heap : Heap) (frame : Frame layout)
+    (item : TupleItem layout) : Except Failure Value := do
+  let .int value ← TupleItem.evalIn globals heap frame item | throw .unsupportedPreparedCall
+  return .bool (decide (0 < value))
 
 /-- Read the old binding first and read the right operand once. The exact
 integer check follows both reads; the enclosing store commits on success. -/
@@ -2110,6 +2117,7 @@ def Operand.evalWith {H : Type} (ops : Preparation H) (globals : GlobalLookup) (
   | .floatSub operands => fun heap => withHeap heap (Closure.floatSub operands)
   | .floatMul operands => fun heap => withHeap heap (Closure.floatMul operands)
   | .eqInt left right => readHeap ops fun heap => (left.evalIn globals heap frame).bind (·.equalInt right)
+  | .positiveInt value => readHeap ops (fun heap => evalPositiveInt globals heap frame value)
   | .eqText left right => readHeap ops fun heap => (left.evalIn globals heap frame).bind (·.compareScalar (.text right))
   | .scalarEquality left right => readHeap ops fun heap => do
     let first ← left.evalIn globals heap frame
@@ -2390,6 +2398,18 @@ def receiveInitializer (heap : Heap) (caller : Call.Saved Continuation) (stack :
   | .ok result => (none, .receiving heap (afterInitializerCaller caller destination body) stack (.ok result))
   | .error failure => fail heap stack failure
 
+/-- Use the stock iterator protocol for range and shared list sources and
+already-live handles. In particular, never snapshot a shared list or range. -/
+def prepareLinkedIteration (heap : Heap) (value : Value) : Except Failure Iterator.Action :=
+  match value with
+  | .flatList _ | .listIterator _ | .tupleIterator _ | .rangeRef .. => Iterator.acquire heap value
+  | _ => .error .unsupportedPreparedCall
+
+def finishIterationStep {H : Type} : EStateM.Result Failure H Value → EStateM.Result Failure H (Option Value)
+  | .ok value heap => .ok (some value) heap
+  | .error (.defined (.raisedInstance (.empty .stopIteration))) heap => .ok none heap
+  | .error failure heap => .error failure heap
+
 def tryOperations (globals : GlobalLookup) :
     Try.Operations layout (Call.Environment layout) (Operand layout) (NameRead layout) where
   eval environment operand :=
@@ -2399,6 +2419,12 @@ def tryOperations (globals : GlobalLookup) :
   readName environment name := name.evalIn globals environment.1 environment.2
   heap environment := environment.1
   write environment slot value := environment.2.write environment.1 slot value
+  acquireIteration environment input :=
+    Try.mapReached (·, environment.2)
+      (applyIteratorAction .ordinary environment.1 (prepareLinkedIteration environment.1 input))
+  nextIteration environment iterator :=
+    Try.mapReached (·, environment.2) (finishIterationStep
+      (applyIteratorAction .ordinary environment.1 (Iterator.advance environment.1 iterator)))
 
 def afterTry (outcome : Try.Outcome (Call.Environment layout)) (next : Body layout) (stack : Stack) :
     Transition :=
@@ -2704,6 +2730,8 @@ inductive EvaluatesIn (globals : GlobalLookup) (frame : Frame layout) :
       EvaluatesIn globals frame heap (.floatSub operands) (withHeap heap (Closure.floatSub operands))
   | floatMul (heap : Heap) (operands : Core.Binary64.FloatOperands) :
       EvaluatesIn globals frame heap (.floatMul operands) (withHeap heap (Closure.floatMul operands))
+  | positiveInt (heap : Heap) (value : TupleItem layout) :
+      EvaluatesIn globals frame heap (.positiveInt value) (withHeap heap (evalPositiveInt globals heap frame value))
   | eqInt (heap : Heap) (left : NameRead layout) (right : Int) :
       EvaluatesIn globals frame heap (.eqInt left right)
         (withHeap heap ((left.evalIn globals heap frame).bind (·.equalInt right)))
