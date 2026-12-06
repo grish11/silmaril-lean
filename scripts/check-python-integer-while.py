@@ -36,7 +36,8 @@ CONTROLS = {
     'refuse_linked_frame': 'def f():\n    x=2\n    while x > 0:\n        x=x-1\n',
     'refuse_iteration_depth': 'x=1\nwhile x > 0:\n    for y in (0,):\n        for z in (0,):\n            pass\n    x=x-1\n',
 }
-SPECIAL = ('cutoff_after_store', 'guard_rechecks_after_body', 'refuse_subtract_wrong_tag', 'refuse_linked_frame')
+SPECIAL = ('cutoff_after_store', 'guard_rechecks_after_body', 'refuse_subtract_wrong_tag',
+           'refuse_linked_frame', 'refuse_constant_guard')
 
 
 def check(report):
@@ -57,6 +58,10 @@ def check(report):
             assert 'tupleForFuelExhausted' in row['seeded'], tag
             assert row['globals'] == dict(x=1, y=None, z=0, marker=None, tail=None), tag
             assert row['ordinary_at_4'] == dict(live=True, heap=row['heap'], globals=row['globals']), tag
+        elif tag == 'refuse_constant_guard':
+            # Preserve the historical row name: literal True now uses the same loop cursor.
+            assert stock[tag]['error'] is None and reached['completion'].endswith('.normal'), tag
+            assert row['seeded'] == 'Except.ok ()' and row['globals'] == reached['globals'], tag
         else:
             assert row['globals'] == reached['globals'], tag
             if tag == 'guard_rechecks_after_body':
