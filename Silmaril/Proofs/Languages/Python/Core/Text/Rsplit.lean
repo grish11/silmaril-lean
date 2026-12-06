@@ -8,6 +8,33 @@ namespace Silmaril.Proofs.Languages.Python.Core.Text.Rsplit
 open Silmaril.Languages.Python.Core
 open Text.Rsplit
 
+theorem rightmost (source separator : Text) (offset : Nat)
+    (found : ((List.range (source.points.length + 1 - separator.points.length)).reverse.find?
+      (fun i => (source.points.drop i).take separator.points.length == separator.points)) = some offset) :
+    (source.points.drop offset).take separator.points.length = separator.points ∧
+    ∀ later, offset < later → later + separator.points.length ≤ source.points.length →
+      (source.points.drop later).take separator.points.length ≠ separator.points := by
+  let bound := source.points.length + 1 - separator.points.length
+  let offsets := (List.range bound).reverse
+  obtain ⟨hit, i, hi, position, first⟩ := List.find?_eq_some_iff_getElem.mp found
+  have size : offsets.length = bound := by simp [offsets]
+  have entry (j : Nat) (hj : j < offsets.length) : offsets[j] = bound - 1 - j := by
+    simp [offsets, List.getElem_reverse]
+  change i < offsets.length at hi
+  change offsets[i] = offset at position
+  rw [entry i hi] at position
+  refine ⟨eq_of_beq hit, ?_⟩
+  intro later after eligible matching
+  let j := bound - 1 - later
+  have hj : j < i := by dsimp [j, bound] at *; omega
+  have index : offsets[j]'(Nat.lt_trans hj hi) = later := by
+    rw [entry]
+    dsimp [j, bound] at *
+    omega
+  have no := first j hj
+  change (!( (source.points.drop offsets[j]).take separator.points.length == separator.points)) = true at no
+  simp [index, matching] at no
+
 private theorem partition_witness (source separator left middle right : Text)
     (found : source.partition? separator true = some (left, middle, right))
     (nonempty : middle.points.isEmpty = false) :

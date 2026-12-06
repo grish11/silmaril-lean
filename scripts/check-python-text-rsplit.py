@@ -43,7 +43,13 @@ PASSED = {
     'surrogate_points': (expr('\ud800\U0001f4a9\ud800', '\ud800', 1), ['\ud800\U0001f4a9', '']),
     'default_limit': (expr('a,b,', ','), ['a', 'b', '']),
 }
+# CPython whitespace includes the four C0 information separators; U+200B,
+# U+FEFF and U+180E are not delimiters. These are refusals, not a modeled table.
+WHITESPACE = ''.join(map(chr, [*range(9, 14), *range(28, 33), 0x85, 0xA0, 0x1680,
+                               *range(0x2000, 0x200B), 0x2028, 0x2029, 0x202F, 0x205F, 0x3000]))
 REFUSALS = {
+    'whitespace_class': (expr(''.join(f'{point}x' for point in WHITESPACE)), ['x'] * len(WHITESPACE)),
+    'not_whitespace': (expr('\u180e\u200b\ufeff'), ['\u180e\u200b\ufeff']),
     'default_sep': (expr('\t\u00a0alpha\u2003beta\u0085'), ['alpha', 'beta']),
     'none_sep': (expr('\u202falpha\u3000beta\u2003', None, 1), ['\u202falpha', 'beta']),
     'none_zero': (expr(' \ta  b \u00a0', None, 0), [' \ta  b']),
@@ -55,6 +61,8 @@ REFUSALS = {
     'direction_refusal': ("'a,b,c'.split(',', 1)", ['a', 'b,c']),
     'keyword_refusal': ("'a,b,c'.rsplit(',', maxsplit=1)", ['a,b', 'c']),
     'dynamic_separator': ("'a,b,c'.rsplit(sep, 1)", ['a,b', 'c']),
+    'dynamic_count': ("'a,b,c'.rsplit(',', count)", ['a,b', 'c']),
+    'dynamic_receiver': ("subject.rsplit(',', 1)", ['a,b', 'c']),
     'bool_count': (expr('a,b,c', ',', True), ['a,b', 'c']),
 }
 TEST = expr('ab,cd,ef', ',', 1)
@@ -131,7 +139,9 @@ def observe(upstream):
         prefix = b''.join(lines[:n]); tag = f'{PIN}:{n}'
         hashes[tag], sources[tag] = hashlib.sha256(prefix).hexdigest(), prefix.decode()
     sources.update({tag: assertion(*case) for tag, case in (PASSED | REFUSALS).items()})
-    sources['dynamic_separator'] = "sep=','\n" + sources['dynamic_separator']
+    for tag, prelude in {'dynamic_separator': "sep=','\n", 'dynamic_count': 'count=1\n',
+                         'dynamic_receiver': "subject='a,b,c'\n"}.items():
+        sources[tag] = prelude + sources[tag]
     sources.update({
         'discard': TEST + '\ntail = 1\n',
         'failure_no_message': assertion(TEST, ['wrong']),

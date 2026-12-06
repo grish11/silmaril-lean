@@ -6,6 +6,16 @@ import Silmaril.Proofs.Languages.Python.Core.Text.Rsplit
 public section
 namespace Silmaril.Languages.Python.Core.Text.Rsplit
 
+/-- The reversed partition search takes an eligible rightmost match, even
+when candidate occurrences overlap. -/
+theorem rightmost (source separator : Text) (offset : Nat)
+    (found : ((List.range (source.points.length + 1 - separator.points.length)).reverse.find?
+      (fun i => (source.points.drop i).take separator.points.length == separator.points)) = some offset) :
+    (source.points.drop offset).take separator.points.length = separator.points ∧
+    ∀ later, offset < later → later + separator.points.length ≤ source.points.length →
+      (source.points.drop later).take separator.points.length ≠ separator.points :=
+  Proofs.Languages.Python.Core.Text.Rsplit.rightmost source separator offset found
+
 /-- Receiver-length fuel is sufficient for an unlimited split. -/
 theorem collect_stable (separator : Text) (fuel extra : Nat) (source : Text) (suffix : List Text)
     (enough : source.points.length ≤ fuel) :
