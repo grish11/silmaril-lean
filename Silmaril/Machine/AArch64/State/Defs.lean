@@ -123,9 +123,9 @@ between `SP{}` and `X{}` themselves, in the shape (paraphrased, not quoted)
 
 Loads and stores also call `CheckSPAlignment()` in the SP branch, before the read
 (`ldrb_imm.xml:310`). `readXSP` does not: it is a plain register read, also used by
-ADD (immediate), which does no alignment check. The check is the load or store
-instruction's job in `step`, the instruction semantics, which are not part of this
-module yet. -/
+ADD (immediate), which does no alignment check. The check is in `MState.step` of
+`Silmaril.Machine.AArch64.Step.Defs`, for the instructions that
+`Instr.checksSPAlignment` names. -/
 def readXSP (s : State) (w : Width) (n : Reg) : BitVec w.bits :=
   if n = 31#5 then s.readSP w else s.readX w n
 

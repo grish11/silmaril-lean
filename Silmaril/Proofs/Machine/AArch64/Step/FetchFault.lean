@@ -16,12 +16,17 @@ namespace Silmaril.Proofs.Machine.AArch64.Step
 
 open Silmaril.Machine.AArch64
 
-/-- Executing an instruction never gives `fetchFault`: that outcome is for the fetch. -/
+/-- Executing an instruction never gives `fetchFault`: that outcome is for the fetch. Every
+instruction but LDRB ends in `retired`; LDRB ends in `retired` or `dataFault`, by cases on
+its load. -/
 theorem exec_ne_fetchFault (instr : Instr) (m : MState) : instr.exec m ≠ .fetchFault := by
-  cases instr <;> simp [Instr.exec]
+  cases instr <;> simp only [Instr.exec, ne_eq, reduceCtorEq, not_false_eq_true]
+  split <;> simp
 
 /-- A step gives `fetchFault` exactly when the fetch fails. After a successful fetch the
-outcome is `unsupported` or that of `Instr.exec`, and neither is `fetchFault`. -/
+outcome is `unsupported` (in three ways: the word does not decode, the PC is
+`lastInstrAddress`, or a load uses a misaligned stack pointer as its base) or that of
+`Instr.exec`, and none of these is `fetchFault`. -/
 theorem step_eq_fetchFault_iff {m : MState} :
     m.step = .fetchFault ↔ fetch m.memory m.core.pc = none := by
   unfold MState.step
@@ -34,6 +39,8 @@ theorem step_eq_fetchFault_iff {m : MState} :
     · simp
     · split
       · simp
-      · exact exec_ne_fetchFault _ _
+      · split
+        · simp
+        · exact exec_ne_fetchFault _ _
 
 end Silmaril.Proofs.Machine.AArch64.Step

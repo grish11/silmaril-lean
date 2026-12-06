@@ -73,19 +73,19 @@ theorem loaded (i : Nat) (h : i < satAddU32.words.length) :
 theorem step_adds {m : MState} (held : m.memory = memory) (at_pc : m.core.pc = 0x1000#64) :
     m.step = (Instr.addSubShifted .w32 .add true 0#5 0#5 1#5 .lsl 0#6).exec m :=
   MState.step_of_fetch_decode (by rw [held, at_pc]; exact fetch_0) decode_2b010000
-    (by rw [at_pc]; decide)
+    (by rw [at_pc]; decide) nofun
 
 /-- A step at `0x1004` in the fixture's memory executes `CSINV W0, W0, WZR, CC`. -/
 theorem step_csinv {m : MState} (held : m.memory = memory) (at_pc : m.core.pc = 0x1004#64) :
     m.step = (Instr.condSelect .w32 .csinv 0#5 0#5 31#5 0b0011#4).exec m :=
   MState.step_of_fetch_decode (by rw [held, at_pc]; exact fetch_4) decode_5a9f3000
-    (by rw [at_pc]; decide)
+    (by rw [at_pc]; decide) nofun
 
 /-- A step at `0x1008` in the fixture's memory executes `RET`. -/
 theorem step_ret {m : MState} (held : m.memory = memory) (at_pc : m.core.pc = 0x1008#64) :
     m.step = (Instr.ret 30#5).exec m :=
   MState.step_of_fetch_decode (by rw [held, at_pc]; exact fetch_8) decode_d65f03c0
-    (by rw [at_pc]; decide)
+    (by rw [at_pc]; decide) nofun
 
 /-- From a state at `base` in the fixture's memory, the three steps are the three executed
 instructions, and the second and third are at `0x1004` and `0x1008`. -/

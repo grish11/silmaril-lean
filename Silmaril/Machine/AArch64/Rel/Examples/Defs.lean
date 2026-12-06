@@ -33,6 +33,11 @@ The register states for the examples of B.cond and ORR, each written out by hand
 * `orr0`: the state before an ORR at `0x1014`, with two operands that differ in every
   hex digit of the upper half.
 * `orrShift0`: the state before an ORR with a shifted operand, at `0x1014`.
+
+The examples of LDRB, CBZ, CBNZ, MOVZ and NOP need nothing from this module: they use the
+states `loadCore sp pc` and the memories `loadMemory`, `stackMemory`, `lastLdrbMemory`,
+`lastLdrbSpMemory` and `lastCbzMemory` of `Silmaril.Machine.AArch64.Step.Examples.Defs`,
+for one instruction and for a whole step alike.
 -/
 
 @[expose] public section

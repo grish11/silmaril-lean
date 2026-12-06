@@ -129,7 +129,7 @@ the flags, X1, X2 and the memory are unchanged; the PC is `0x1004`. -/
 theorem wZeroExt_passes : wZeroExt.Passes := by
   change wZeroExt.initial.step = .retired ⟨wZeroExtAfter, wZeroExt.memory⟩
   rw [MState.step_of_fetch_decode wZeroExt_fetch (instr := .addSubShifted .w32 .add false
-    0#5 1#5 2#5 .lsl 0#6) (by decide) (by decide)]
+    0#5 1#5 2#5 .lsl 0#6) (by decide) (by decide) nofun]
   rfl
 
 /-! ## `w-zero-ext`: the expected state, read back -/
@@ -200,7 +200,7 @@ of X0; the flags are N=0 Z=0 C=1 V=0; X1, X2 and the memory are unchanged; the P
 `0x1004`. The subtraction does not borrow, and C is 1. -/
 theorem subsCarryPolarity_passes : subsCarryPolarity.Passes := by
   rw [Litmus.Passes, MState.step_of_fetch_decode subsCarryPolarity_fetch (instr :=
-    .addSubShifted .w32 .sub true 0#5 1#5 2#5 .lsl 0#6) (by decide) (by decide)]
+    .addSubShifted .w32 .sub true 0#5 1#5 2#5 .lsl 0#6) (by decide) (by decide) nofun]
   rfl
 
 /-- All 64 bits of X0 after the step: the 32-bit result `2`, and bits 63:32 zero. -/
@@ -278,7 +278,7 @@ clears bits 63:32 of X0; the flags are N=1 Z=0 C=0 V=0; X1, X2 and the memory ar
 unchanged; the PC is `0x1004`. The subtraction borrows, and C is 0. -/
 theorem subsCarryPolarityBorrow_passes : subsCarryPolarityBorrow.Passes := by
   rw [Litmus.Passes, MState.step_of_fetch_decode subsCarryPolarityBorrow_fetch (instr :=
-    .addSubShifted .w32 .sub true 0#5 1#5 2#5 .lsl 0#6) (by decide) (by decide)]
+    .addSubShifted .w32 .sub true 0#5 1#5 2#5 .lsl 0#6) (by decide) (by decide) nofun]
   rfl
 
 /-- All 64 bits of X0 after the step: the 32-bit result `0xFFFFFFFE`, and bits 63:32 zero.

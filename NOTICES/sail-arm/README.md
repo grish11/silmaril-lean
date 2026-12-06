@@ -5,8 +5,9 @@ model, [rems-project/sail-arm](https://github.com/rems-project/sail-arm), at rev
 [`329d5009fe33afcf6fa2cda0e52c1c1ed3d8a1d8`](https://github.com/rems-project/sail-arm/tree/329d5009fe33afcf6fa2cda0e52c1c1ed3d8a1d8),
 model `arm-v9.4-a/src/`. Each such module says in its header which sail-arm clauses it
 follows. The first is `Silmaril/Machine/AArch64/Instr/Defs.lean`: the fields of its
-`addSubShifted` and `condSelect` constructors follow the arguments of the shared execute
-functions for those instructions in `instrs64.sail`.
+`addSubShifted`, `condSelect`, `logicalShifted`, `compareBranch` and `moveWide`
+constructors follow the arguments of the shared execute functions for those instructions
+in `instrs64.sail`.
 
 [LICENSE](LICENSE) is the exact upstream licence of that model at that revision: the
 sail-arm models are distributed under the BSD 3-Clause Clear licence, copyright the

@@ -109,43 +109,43 @@ theorem loaded (i : Nat) (h : i < clampI32.words.length) :
 theorem step_cmp_lo {m : MState} (held : m.memory = memory) (at_pc : m.core.pc = 0x1000#64) :
     m.step = (Instr.addSubShifted .w32 .sub true 31#5 0#5 1#5 .lsl 0#6).exec m :=
   MState.step_of_fetch_decode (by rw [held, at_pc]; exact fetch_0) decode_6b01001f
-    (by rw [at_pc]; decide)
+    (by rw [at_pc]; decide) nofun
 
 /-- A step at `0x1004` in the fixture's memory executes `B.LT` with `imm19 = 4`. -/
 theorem step_blt {m : MState} (held : m.memory = memory) (at_pc : m.core.pc = 0x1004#64) :
     m.step = (Instr.bCond 0b1011#4 4#19).exec m :=
   MState.step_of_fetch_decode (by rw [held, at_pc]; exact fetch_4) decode_5400008b
-    (by rw [at_pc]; decide)
+    (by rw [at_pc]; decide) nofun
 
 /-- A step at `0x1008` in the fixture's memory executes `CMP W0, W2`. -/
 theorem step_cmp_hi {m : MState} (held : m.memory = memory) (at_pc : m.core.pc = 0x1008#64) :
     m.step = (Instr.addSubShifted .w32 .sub true 31#5 0#5 2#5 .lsl 0#6).exec m :=
   MState.step_of_fetch_decode (by rw [held, at_pc]; exact fetch_8) decode_6b02001f
-    (by rw [at_pc]; decide)
+    (by rw [at_pc]; decide) nofun
 
 /-- A step at `0x100C` in the fixture's memory executes `CSEL W0, W0, W2, LE`. -/
 theorem step_csel {m : MState} (held : m.memory = memory) (at_pc : m.core.pc = 0x100C#64) :
     m.step = (Instr.condSelect .w32 .csel 0#5 0#5 2#5 0b1101#4).exec m :=
   MState.step_of_fetch_decode (by rw [held, at_pc]; exact fetch_c) decode_1a82d000
-    (by rw [at_pc]; decide)
+    (by rw [at_pc]; decide) nofun
 
 /-- A step at `0x1010` in the fixture's memory executes `RET`. -/
 theorem step_ret_hi {m : MState} (held : m.memory = memory) (at_pc : m.core.pc = 0x1010#64) :
     m.step = (Instr.ret 30#5).exec m :=
   MState.step_of_fetch_decode (by rw [held, at_pc]; exact fetch_10) decode_d65f03c0
-    (by rw [at_pc]; decide)
+    (by rw [at_pc]; decide) nofun
 
 /-- A step at `0x1014` in the fixture's memory executes `MOV W0, W1`. -/
 theorem step_mov {m : MState} (held : m.memory = memory) (at_pc : m.core.pc = 0x1014#64) :
     m.step = (Instr.logicalShifted .w32 .orr 0#5 31#5 1#5 .lsl 0#6).exec m :=
   MState.step_of_fetch_decode (by rw [held, at_pc]; exact fetch_14) decode_2a0103e0
-    (by rw [at_pc]; decide)
+    (by rw [at_pc]; decide) nofun
 
 /-- A step at `0x1018` in the fixture's memory executes `RET`. -/
 theorem step_ret_lo {m : MState} (held : m.memory = memory) (at_pc : m.core.pc = 0x1018#64) :
     m.step = (Instr.ret 30#5).exec m :=
   MState.step_of_fetch_decode (by rw [held, at_pc]; exact fetch_18) decode_d65f03c0
-    (by rw [at_pc]; decide)
+    (by rw [at_pc]; decide) nofun
 
 /-! ## The first two steps, common to both ways -/
 

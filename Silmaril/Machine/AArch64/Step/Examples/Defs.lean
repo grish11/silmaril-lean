@@ -20,12 +20,23 @@ by the kernel.
 * `zero`, `core0`, `core1`, `core2`: the register state before the first instruction of the
   addition and after the first and the second, each written out by hand.
 * `second0` to `second4`: the same for the four instructions at `0x5000`.
+* `loadMemory`: a second memory, of six regions, for the examples of LDRB, CBZ, CBNZ, MOVZ
+  and NOP. Code at `0x1000` holds thirteen words. Four data regions hold bytes chosen so
+  that a wrong address, a wrong extension or a wrong offset loads a different byte, one of
+  them may be written and not read, and the last holds a stack around `0x8000`.
+* `loadCore sp pc`: the register state those examples start from, with a different value
+  in every register and the stack pointer and the PC as given.
+* `stackMemory`: a third memory, of three regions: three words of code, among them the two
+  loads from the stack pointer that `loadMemory` does not hold, four bytes that may be
+  executed and not read, and the same stack as `loadMemory`.
+* `lastLdrbMemory`, `lastLdrbSpMemory`, `lastCbzMemory`: three memories of one word each,
+  at the last instruction address: a load, a load from the stack pointer, and a CBZ.
 
 The three code words are those of the fixture `sat_add_u32` in
 `tools/aarch64-difftest/fixtures/pinned/words.txt`: `2b010000` (`ADDS W0, W0, W1`),
 `5a9f3000` (`CSINV W0, W0, WZR, CC`), `d65f03c0` (`RET`).
 
-`memory` is an `abbrev`, so that the rewriting step of the recipe sees the image.
+The memories are `abbrev`s, so that the rewriting step of the recipe sees the image.
 -/
 
 @[expose] public section
@@ -136,5 +147,171 @@ def second3 : State := (second2.writeX .w64 0 0xFFFFFFFF00000002#64).setPC 0x500
 /-- After ADD X0, X1, X2, LSL #3: X0 = `1 + 5 * 8` = 41 = `0x29`, PC = `0x5010`. The flags
 stay. -/
 def second4 : State := (second3.writeX .w64 0 0x29#64).setPC 0x5010#64
+
+/-! ## A second memory: loads, compare and branch, MOVZ, NOP -/
+
+/-- Code, four data regions and a stack.
+
+* `0x1000`, 52 bytes: readable and executable; thirteen words of code.
+* `0x1800`, 16 bytes: readable only. It lies `0x800` below `0x2000`.
+* `0x2000`, 16 bytes: readable and writable; the data most loads read.
+* `0x2800`, 16 bytes: readable and writable. It lies `0x800` above `0x2000`.
+* `0x3000`, 16 bytes: writable only. A load from it fails.
+* `0x7ff0`, 32 bytes: readable and writable; a stack, with `0x8000` in the middle.
+
+Nothing is mapped anywhere else: not at `0x4000`, `0x2010`, `0x8800`, `0x87f8`, `0x2203`
+or address 0, which the examples use as addresses where a load fails. -/
+def loadRegions : List Region :=
+  [ { base := 0x1000, size := 52,
+      permissions := { read := true, write := false, execute := true } },
+    { base := 0x1800, size := 16,
+      permissions := { read := true, write := false, execute := false } },
+    { base := 0x2000, size := 16,
+      permissions := { read := true, write := true, execute := false } },
+    { base := 0x2800, size := 16,
+      permissions := { read := true, write := true, execute := false } },
+    { base := 0x3000, size := 16,
+      permissions := { read := false, write := true, execute := false } },
+    { base := 0x7ff0, size := 32,
+      permissions := { read := true, write := true, execute := false } } ]
+
+/-- The bytes of `loadMemory`.
+
+Code, each word least significant byte first:
+
+* `0x1000`: `39400001`, `LDRB W1, [X0]`.
+* `0x1004`: `38401c22`, `LDRB W2, [X1, #1]!`.
+* `0x1008`: `38401422`, `LDRB W2, [X1], #1`.
+* `0x100c`: `394003e0`, `LDRB W0, [SP]`.
+* `0x1010`: `384017e0`, `LDRB W0, [SP], #1`.
+* `0x1014`: `396003e0`, `LDRB W0, [SP, #2048]`.
+* `0x1018`: `3940001f`, `LDRB WZR, [X0]`.
+* `0x101c`: `340000c1`, `CBZ W1` to the address 24 bytes on.
+* `0x1020`: `35ffffe2`, `CBNZ W2` to the address 4 bytes back.
+* `0x1024`: `52b00021`, `MOVZ W1, #0x8001, LSL #16`.
+* `0x1028`: `d503201f`, `NOP`.
+* `0x102c`: `d503241f`, a hint word that the model does not decode (BTI).
+* `0x1030`: `38401c21`, `LDRB W1, [X1, #1]!`, which the model does not decode (writeback
+  with the base register as the target).
+
+Data:
+
+* `0x1800`: `5a`, then fifteen bytes `00`.
+* `0x2000`: `68 ff 00 80 01 02 03 04 05 06 07 08 09 0a 0b 0c`. The byte at `0x2001` is
+  `ff` and the byte at `0x2003` is `80`: both have their top bit set, so a sign extension
+  would show. The byte at `0x200f` is the last of the region.
+* `0x2800`: `a7`, then fifteen bytes `00`.
+* `0x3000`: sixteen bytes `11`, which have a value and may not be read.
+* `0x7ff0`: `f0 f1 f2 f3 f4 f5 f6 f7 c3 f9 fa fb fc fd fe ff`, then from `0x8000`
+  `3c 99 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e 0f`. So the byte at `0x7ff8` is `c3`, at
+  `0x8000` `3c`, at `0x8001` `99` and at `0x8005` `05`. -/
+def loadImage : Image :=
+  [ (0x1000, [0x01, 0x00, 0x40, 0x39,  0x22, 0x1c, 0x40, 0x38,
+              0x22, 0x14, 0x40, 0x38,  0xe0, 0x03, 0x40, 0x39,
+              0xe0, 0x17, 0x40, 0x38,  0xe0, 0x03, 0x60, 0x39,
+              0x1f, 0x00, 0x40, 0x39,  0xc1, 0x00, 0x00, 0x34,
+              0xe2, 0xff, 0xff, 0x35,  0x21, 0x00, 0xb0, 0x52,
+              0x1f, 0x20, 0x03, 0xd5,  0x1f, 0x24, 0x03, 0xd5,
+              0x21, 0x1c, 0x40, 0x38]),
+    (0x1800, [0x5a, 0x00, 0x00, 0x00,  0x00, 0x00, 0x00, 0x00,
+              0x00, 0x00, 0x00, 0x00,  0x00, 0x00, 0x00, 0x00]),
+    (0x2000, [0x68, 0xff, 0x00, 0x80,  0x01, 0x02, 0x03, 0x04,
+              0x05, 0x06, 0x07, 0x08,  0x09, 0x0a, 0x0b, 0x0c]),
+    (0x2800, [0xa7, 0x00, 0x00, 0x00,  0x00, 0x00, 0x00, 0x00,
+              0x00, 0x00, 0x00, 0x00,  0x00, 0x00, 0x00, 0x00]),
+    (0x3000, [0x11, 0x11, 0x11, 0x11,  0x11, 0x11, 0x11, 0x11,
+              0x11, 0x11, 0x11, 0x11,  0x11, 0x11, 0x11, 0x11]),
+    (0x7ff0, [0xf0, 0xf1, 0xf2, 0xf3,  0xf4, 0xf5, 0xf6, 0xf7,
+              0xc3, 0xf9, 0xfa, 0xfb,  0xfc, 0xfd, 0xfe, 0xff,
+              0x3c, 0x99, 0x02, 0x03,  0x04, 0x05, 0x06, 0x07,
+              0x08, 0x09, 0x0a, 0x0b,  0x0c, 0x0d, 0x0e, 0x0f]) ]
+
+/-- The second example memory. It is an `abbrev`, so that the rewriting step sees the
+image. -/
+abbrev loadMemory : Memory := Image.memory loadRegions loadImage
+
+/-- The register state the examples on `loadMemory` start from: register Xi holds
+`0xA5A5A5A5_A5A5A500 + i` for i from 0 to 30, the stack pointer is `sp`, the PC is `pc`,
+and the flags are N=1 Z=0 C=1 V=0.
+
+Every register holds a different value with all of its upper bits set, so that a write to
+the wrong register, or a write that keeps upper bits, shows. No register is zero, so that
+register 31 read as the zero register can be told from a register. The flags are not all
+zero, so that a write of the flags would show. An example writes the registers it needs
+first, with 64-bit writes. -/
+def loadCore (sp pc : BitVec 64) : State :=
+  { regs := fun i => 0xA5A5A5A5A5A5A500#64 + BitVec.ofNat 64 i.val, sp := sp, pc := pc,
+    nzcv := ⟨true, false, true, false⟩ }
+
+/-! ## A third memory: loads from the stack pointer, and bytes that may not be read -/
+
+/-- Code, an execute-only word and a stack.
+
+* `0x1000`, 12 bytes: readable and executable; three words of code.
+* `0x3000`, 4 bytes: executable only. A fetch from it succeeds and a load from it fails.
+* `0x7ff0`, 32 bytes: readable and writable; the stack of `loadMemory`, with the same
+  bytes.
+
+Nothing is mapped anywhere else. -/
+def stackRegions : List Region :=
+  [ { base := 0x1000, size := 12,
+      permissions := { read := true, write := false, execute := true } },
+    { base := 0x3000, size := 4,
+      permissions := { read := false, write := false, execute := true } },
+    { base := 0x7ff0, size := 32,
+      permissions := { read := true, write := true, execute := false } } ]
+
+/-- The bytes of `stackMemory`.
+
+Code, each word least significant byte first:
+
+* `0x1000`: `38410fe0`, `LDRB W0, [SP, #16]!`.
+* `0x1004`: `394017e0`, `LDRB W0, [SP, #5]`.
+* `0x1008`: `39400001`, `LDRB W1, [X0]`.
+
+`0x3000`: `c0 03 5f d6`, the word `d65f03c0` (RET), in the region that may be executed and
+not read.
+
+`0x7ff0`: the 32 bytes of the stack of `loadMemory`. So the byte at `0x7ff0` is `f0`, at
+`0x8000` `3c`, at `0x8005` `05` and at `0x8008` `08`. -/
+def stackImage : Image :=
+  [ (0x1000, [0xe0, 0x0f, 0x41, 0x38,  0xe0, 0x17, 0x40, 0x39,
+              0x01, 0x00, 0x40, 0x39]),
+    (0x3000, [0xc0, 0x03, 0x5f, 0xd6]),
+    (0x7ff0, [0xf0, 0xf1, 0xf2, 0xf3,  0xf4, 0xf5, 0xf6, 0xf7,
+              0xc3, 0xf9, 0xfa, 0xfb,  0xfc, 0xfd, 0xfe, 0xff,
+              0x3c, 0x99, 0x02, 0x03,  0x04, 0x05, 0x06, 0x07,
+              0x08, 0x09, 0x0a, 0x0b,  0x0c, 0x0d, 0x0e, 0x0f]) ]
+
+/-- The third example memory. It is an `abbrev`, so that the rewriting step sees the
+image. -/
+abbrev stackMemory : Memory := Image.memory stackRegions stackImage
+
+/-! ## Three memories of one word at the last instruction address -/
+
+/-- The last four bytes of the address space, readable and executable: the word
+`39400001`, `LDRB W1, [X0]`. Nothing is mapped anywhere else, so a load from any address
+below the last four bytes fails. -/
+abbrev lastLdrbMemory : Memory :=
+  Image.memory
+    [{ base := 0xFFFFFFFFFFFFFFFC, size := 4,
+       permissions := { read := true, write := false, execute := true } }]
+    [(0xFFFFFFFFFFFFFFFC, [0x01, 0x00, 0x40, 0x39])]
+
+/-- The last four bytes of the address space, readable and executable: the word
+`394003e0`, `LDRB W0, [SP]`. Nothing is mapped anywhere else. -/
+abbrev lastLdrbSpMemory : Memory :=
+  Image.memory
+    [{ base := 0xFFFFFFFFFFFFFFFC, size := 4,
+       permissions := { read := true, write := false, execute := true } }]
+    [(0xFFFFFFFFFFFFFFFC, [0xe0, 0x03, 0x40, 0x39])]
+
+/-- The last four bytes of the address space, readable and executable: the word
+`b4ffffff`, `CBZ XZR` to the address 4 bytes back. Nothing is mapped anywhere else. -/
+abbrev lastCbzMemory : Memory :=
+  Image.memory
+    [{ base := 0xFFFFFFFFFFFFFFFC, size := 4,
+       permissions := { read := true, write := false, execute := true } }]
+    [(0xFFFFFFFFFFFFFFFC, [0xff, 0xff, 0xff, 0xb4])]
 
 end Silmaril.Machine.AArch64.Step.Examples

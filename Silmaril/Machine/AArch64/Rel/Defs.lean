@@ -13,15 +13,16 @@ does, written as rules from the Arm instruction pages. The first description is 
 function `Instr.exec` of `Silmaril.Machine.AArch64.Step.Defs` (the runner).
 
 `Step m o` means: one whole step of the machine in the state `m` ends with the outcome `o`.
-A whole step is the fetch, the decoding, the guard at the last instruction address, and
-the execution of the decoded instruction. It is a second description of `MState.step` of
-the same module, which is the runner for a whole step.
+A whole step is the fetch, the decoding, the guard at the last instruction address, the
+guard for a load from a misaligned stack pointer, and the execution of the decoded
+instruction. It is a second description of `MState.step` of the same module, which is the
+runner for a whole step.
 
 Neither relation is defined by calling the runner. How far the descriptions are independent
 of each other is said under "What is shared with the runner, and what is not" for `ExecRel`
 and under "A whole step: `Step`" for `Step`.
 
-`ExecRel` has one rule for each Arm page and for each way the page can go, twelve rules in
+`ExecRel` has one rule for each Arm page and for each way the page can go, 24 rules in
 all:
 
 * `ret`: RET.
@@ -31,14 +32,27 @@ all:
 * `orr`: ORR (shifted register).
 * `bCondTaken`, `bCondNotTaken`: B.cond when the condition holds and the branch is taken,
   and when it does not hold.
+* `cbzTaken`, `cbzNotTaken`: CBZ when the register is zero and the branch is taken, and
+  when it is not zero.
+* `cbnzTaken`, `cbnzNotTaken`: CBNZ when the register is not zero and the branch is taken,
+  and when it is zero.
+* `movz`: MOVZ.
+* `nop`: NOP.
+* `ldrbOffset`, `ldrbOffsetFault`: LDRB with an unsigned offset when the byte is loaded,
+  and when the load fails.
+* `ldrbPre`, `ldrbPreFault`: LDRB with pre-index, in the same two ways.
+* `ldrbPost`, `ldrbPostFault`: LDRB with post-index, in the same two ways.
 
-Every rule of `ExecRel` ends in `retired`, with the memory unchanged.
+All rules of `ExecRel` but the three `…Fault` rules end in `retired`; those three end in
+`dataFault`, which has no state. No rule changes the memory.
 
-`Step` has four more rules, one for each way a step can end:
+`Step` has five more rules, one for each way a step can end:
 
 * `fetchFails`: no word could be fetched at the PC.
 * `decodeRejects`: the fetched word is not decoded by the model.
 * `lastAddress`: the PC is the last instruction address.
+* `spMisaligned`: the decoded instruction is a load with the stack pointer as its base,
+  and the stack pointer is not a multiple of 16.
 * `executes`: the decoded instruction is executed by a rule of `ExecRel`.
 
 ## Sources
@@ -55,7 +69,20 @@ because a Decode section makes them UNDEFINED: an add or subtract with the shift
 `decode_addSubShifted_wellFormed` and `decode_logicalShifted_wellFormed` in
 `Silmaril.Machine.AArch64.Decode.Thms`). For those the rules follow the same lines of the
 Operation section; Arm defines no behaviour for them. ORR with the shift ROR is not such a
-kind: it is defined, and `decode` gives it.
+kind: it is defined, and `decode` gives it. Two more kinds that `decode` never gives:
+
+* a 32-bit MOVZ with `hw` of 2 or more, UNDEFINED in the Decode section (`movz.xml:97`;
+  `decode_moveWide_wellFormed`). The rule `movz` gives the product `imm16 × 2^(16 × hw)`
+  modulo `2^32`, which is 0.
+* an LDRB with pre-index or post-index whose base register is also its target and is not
+  register 31, CONSTRAINED UNPREDICTABLE (`ldrb_imm.xml:290-299`; Arm ARM K1.2.17.11.1,
+  p. K1-16824, which lists four behaviours of which one must occur;
+  `decode_loadStoreImm_wellFormed`). The rules `ldrbPre` and `ldrbPost` follow the
+  Operation section with `wb_unknown` false: the target is written first and the base
+  second, so the register ends with the written-back address. The XML's own
+  `ConstrainUnpredictable` returns `Constraint_WBSUPPRESS` for this case
+  (`shared_pseudocode.xml:46549-46550`), one IMPLEMENTATION DEFINED choice; the rules do
+  not follow it, and `decode` gives `none` for such a word.
 
 **ADDS (shifted register)**, `adds_addsub_shift.xml:227-236` (Arm ARM C6.2.11):
 
@@ -132,6 +159,84 @@ let branch_conditional : boolean = FALSE;
 BranchTo{64}(target, BranchType_RET, branch_conditional);
 ```
 
+**CBZ**, `cbz.xml:119-125` (C6.2.78, p. C6-1943):
+
+```
+let branch_conditional : boolean = TRUE;
+let operand1 : bits(datasize) = X{datasize}(t);
+if IsZero(operand1) then
+    BranchTo{64}(PC64() + offset, BranchType_DIR, branch_conditional);
+else
+    BranchNotTaken(BranchType_DIR, branch_conditional);
+end;
+```
+
+**CBNZ**, `cbnz.xml:119-125` (C6.2.77, p. C6-1942): the same with
+`if !IsZero(operand1) then`. The Decode section of both (`cbz.xml:85-87`,
+`cbnz.xml:85-87`) has `let datasize : integer{} = 32 << UInt(sf);` and
+`let offset : bits(64) = SignExtend{}(imm19::'00');`. Both pages say about the label
+(`cbz.xml:104`, `cbnz.xml:104`): "Its offset from the address of this instruction, in the
+range" of 1MB to either side, "is encoded as "imm19" times 4." And: "This instruction does
+not affect condition flags." (`cbz.xml:19`.)
+
+**MOVZ**, `movz.xml:151-155` (C6.2.285, p. C6-2454):
+
+```
+var result : bits(datasize) = Zeros{};
+result[pos+15:pos] = imm;
+X{datasize}(d) = result;
+```
+
+Its Decode section (`movz.xml:97-102`; p. C6-2453) has `let imm : bits(16) = imm16;` and
+`let pos : integer{} = UInt(hw) << 4;`. The page says the same in whole numbers, at the
+operands of the assembler syntax (`movz.xml:119`, `:135`; p. C6-2453): "the 16-bit unsigned
+immediate, in the range 0 to 65535", and "the amount by which to shift the immediate left,
+either 0 (the default), 16, 32, or 48, encoded in the "hw" field as <shift>/16". The rule
+follows the sentences.
+
+**NOP**, `nop.xml:95` (C6.2.299, p. C6-2483): `return; // Do nothing`. "This instruction
+does nothing, other than advance the value of the program counter by 4." (`nop.xml:13-14`.)
+
+**LDRB (immediate)**, `ldrb_imm.xml:303-334` (C6.2.220, pp. C6-2314 to C6-2315), without
+the lines `305-307`, which build the access descriptor:
+
+```
+var address : bits(64);
+if n == 31 then
+    CheckSPAlignment();
+    address = SP{64}();
+else
+    address = X{64}(n);
+end;
+if !postindex then
+    address = AddressAdd(address, offset, accdesc);
+end;
+let data : bits(8) = Mem{8}(address, accdesc);
+X{32}(t) = ZeroExtend{32}(data);
+if wback then
+    if wb_unknown then
+        address = ARBITRARY : bits(64);
+    elsif postindex then
+        address = AddressAdd(address, offset, accdesc);
+    end;
+    if n == 31 then
+        SP{64}() = address;
+    else
+        X{64}(n) = address;
+    end;
+end;
+```
+
+The Decode section of each form sets three values (`ldrb_imm.xml:241-243`, `:178-180`,
+`:108-110`; p. C6-2314 for the first, p. C6-2313 for the other two): for the unsigned
+offset `wback = FALSE`, `postindex = FALSE` and `offset = LSL(ZeroExtend{64}(imm12), 0)`;
+for pre-index `wback = TRUE`, `postindex = FALSE` and `offset = SignExtend{}(imm9)`; for
+post-index `wback = TRUE`, `postindex = TRUE` and the same offset. The page says the same
+about the offsets in words (`ldrb_imm.xml:276`, `:268`; p. C6-2314): "the optional positive
+immediate byte offset, in the range 0 to 4095", and "the signed immediate byte offset, in
+the range -256 to 255". The rules follow the sentences; see "LDRB: the address, the order,
+and what is left out".
+
 The functions these pages call, all in `shared_pseudocode.xml`:
 
 * `X{}`, `20846-20868`: the register accessor. Register 31 is the zero register: the
@@ -143,23 +248,55 @@ The functions these pages call, all in `shared_pseudocode.xml`:
 * `ConditionHolds`, `43924-43946`: the condition test. Here: `Spec.condHolds`, which is the
   table of Arm ARM C1.2.4 (see the next section).
 * `BranchTo`, `43544-43568`, and `AArch64_BranchAddr`, `41108-41119`: the PC of a RET and
-  of a B.cond that is taken (see "RET: what is left out" and "B.cond: the target, and what
-  is left out").
-* `PC64`, `20802-20805`: `return _PC;`, the address of the B.cond itself. Here:
-  `m.core.pc`.
-* `BranchNotTaken`, `47674-47681`: called by a B.cond that is not taken. It changes no
-  state of the model.
+  of a B.cond, CBZ or CBNZ that is taken (see "RET: what is left out", "B.cond: the target,
+  and what is left out" and "CBZ and CBNZ").
+* `PC64`, `20802-20805`: `return _PC;`, the address of the B.cond, CBZ or CBNZ itself.
+  Here: `m.core.pc`.
+* `BranchNotTaken`, `47674-47681`: called by a B.cond, CBZ or CBNZ that is not taken. It
+  changes no state of the model.
+* `SP{}`: the stack pointer, for the base of an LDRB whose `n` is 31. Here:
+  `State.readXSP`, `State.writeXSP`, which choose between it and `X{}` by the register
+  number (`ldrb_imm.xml:309-314`, `:329-333`).
+* `AddressAdd`, `43839-43844`: the address of a load, `base + offset` on 64 bits, then
+  `PointerAddCheckAtEL`, which changes nothing without FEAT_CPA2 (`EffectiveCPTA`,
+  `13979-13983`). Here: `+` on 64-bit vectors.
+* `Mem{8}`, `16651` and following: the read of one byte, with read permission. Here:
+  `loadByte`.
+* `CheckSPAlignment`, `16622-16637`: no rule of `ExecRel` has it. It is the rule
+  `spMisaligned` of `Step` (section "A whole step: `Step`").
 
 ## What is shared with the runner, and what is not
 
-**Shared.** `State.readX`, `State.writeX`, `State.setPC`, `State.setNZCV` and `shiftReg`.
-These have no second version: the rules and the runner use the same five functions. A
-mistake in one of them would be in both descriptions. The `OR` of ORR is shared as well: it
-is `|||` on bit vectors in the rule `orr` and in the runner. So nothing in the rule `orr`
-has a second version. `Step` shares three more pieces with the runner: `fetch`, `decode`
-and `lastInstrAddress` (section "A whole step: `Step`").
+**Shared: one version, so a mistake is in both descriptions.** `loadByte`,
+`State.readX`, `State.readXSP`, `State.writeX`, `State.writeXSP`, `State.setPC`,
+`State.setNZCV`, `shiftReg` and the `OR` of ORR (it is `|||` on bit vectors in the rule
+`orr` and in the runner, so nothing in the rule `orr` has a second version). `Step` shares
+four more pieces with the runner: `fetch`, `decode`, `lastInstrAddress` and
+`Instr.checksSPAlignment` (section "A whole step: `Step`").
 
-**Not shared.** The flags, the conditions and the value of the branch offset.
+**Described a second time: the rule differs from the runner, and a theorem proves the two
+equal.**
+
+| Piece | In the rules | In the runner | Proved equal by |
+|---|---|---|---|
+| flags | `Spec.addWithCarry` | `addWithCarry` | `addWithCarry_eq_spec_of_pos` |
+| conditions | `Spec.condHolds` | `condHolds` | `condHolds_eq_spec` |
+| branch offset | `imm19 × 4` | `SignExtend(imm19:'00')` | `branchOffset_eq_spec` |
+| zero test of CBZ, CBNZ | `.toNat = 0` | `== 0` | `isZero_iff` |
+| MOVZ value | `imm16 × 2^(16 × hw)` | shift | `moveWideValue_eq_spec` |
+| LDRB offsets | `ofNat imm12.toNat`, `ofInt imm9.toInt` | `setWidth`, `signExtend` | (1) |
+| the loaded byte, extended | `ofNat 32 byte.toNat` | `setWidth 32` | `zeroExtend_byte_eq` |
+| SP test (in `Step`) | `mod 16` | bits 3:0 | `spAligned_iff` |
+
+(1) is `IndexMode.offset_eq_spec`. The theorems are in
+`Silmaril.Machine.AArch64.Flags.Thms` (the first two) and
+`Silmaril.Machine.AArch64.Step.Thms`.
+
+The rows are not of the same weight. The flags, the conditions, the branch offset and the
+MOVZ value are computed in a second way, by another formula. The other four bridges, for
+the zero test, the LDRB offsets, the extended byte and the SP test, are one-line
+identities between two ways of writing the same thing; they are evidence against no
+arithmetic mistake.
 
 * The rules use `Spec.addWithCarry`. It is Arm's `AddWithCarry` over whole numbers
   (`shared_pseudocode.xml:41060-41070`), with N and Z stated by their meaning in Arm ARM
@@ -170,39 +307,69 @@ and `lastInstrAddress` (section "A whole step: `Step`").
   (`shared_pseudocode.xml:43924-43946`), and the runner uses `condHolds`, which follows
   that pseudocode. So for a condition the rules follow the table, not the function the page
   names.
-* The rule `bCondTaken` uses `Spec.branchOffset`: `imm19`, read as a signed number, times
-  4, as a whole number. It is the page's sentence "encoded as "imm19" times 4"
-  (`b_cond.xml:160`). The runner uses `branchOffset`, which follows the Decode line
-  `SignExtend{}(imm19::'00')` (`b_cond.xml:68`) with bits. So for the offset the rules
+* The rules `bCondTaken`, `cbzTaken` and `cbnzTaken` use `Spec.branchOffset`: `imm19`, read
+  as a signed number, times 4, as a whole number. It is the page's sentence "encoded as
+  "imm19" times 4" (`b_cond.xml:160`, `cbz.xml:104`, `cbnz.xml:104`). The runner uses
+  `branchOffset`, which follows the Decode line `SignExtend{}(imm19::'00')`
+  (`b_cond.xml:68`, `cbz.xml:87`, `cbnz.xml:87`) with bits. So for the offset the rules
   follow the sentence, not the pseudocode. Only the value of the offset has a second
   version. The address it is added to, `m.core.pc`, and the 64-bit addition are the same in
-  `bCondTaken` and in the runner; `blt_taken_rejects_next_base` of
+  the rules and in the runner; `blt_taken_rejects_next_base` of
   `Silmaril.Machine.AArch64.Rel.Examples.Thms` is the example about that address.
+* The four rules for CBZ and CBNZ state the zero test on the number: the register value,
+  as a natural number, is 0 or is not. The runner compares the vector with the zero vector.
+* The rule `movz` uses `Spec.moveWideValue`: the number `imm16` times `2^(16 × hw)`, from
+  the page's sentences about the immediate and the shift (`movz.xml:119`, `:127`, `:135`).
+  The runner uses `moveWideValue`, which follows the Operation lines with a shift of bits.
+* The six rules for LDRB state the offset as a number: `imm12` as a natural number, and
+  `imm9` as a signed number (`ldrb_imm.xml:276`, `:268`). The runner uses
+  `IndexMode.offset`, which follows the Decode lines with `ZeroExtend` and `SignExtend`.
+  The three rules that load state the byte written to the target as the 32-bit vector of
+  the byte as a number; the runner zero-extends the vector.
+* The rules `spMisaligned` and `executes` of `Step` state the alignment of the stack
+  pointer as "a multiple of 16"; the runner tests bits 3:0.
 
 **How independent the two descriptions are.** Less than two separately written texts. The
 outcome of each rule is the same expression as the equation for the runner in
 `Silmaril.Machine.AArch64.Step.Thms` (`Instr.exec_ret`, `Instr.exec_add` and the others),
-with `Spec.addWithCarry` in the place of `addWithCarry`; the select rules are the two
-branches of `Instr.exec_csel` and `Instr.exec_csinv`; the two B.cond rules are the two
-branches of `Instr.exec_bCond`, with `Spec.branchOffset` in the place of `branchOffset`;
-and the rule `orr` is `Instr.exec_orr` unchanged. Both were written from the same Arm
-lines. A reading mistake made the same way in both, such as swapped operands, would be in
-both and the agreement theorem would not show it. The worked examples of
-`Silmaril.Machine.AArch64.Rel.Examples.Thms`, with values computed by hand, are the
-evidence against such a mistake.
+with the pieces of the table exchanged: `Spec.addWithCarry` in the place of `addWithCarry`;
+the select rules are the two branches of `Instr.exec_csel` and `Instr.exec_csinv`; the two
+B.cond rules are the two branches of `Instr.exec_bCond`, with `Spec.branchOffset` in the
+place of `branchOffset`; the four rules for CBZ and CBNZ are the two branches of
+`Instr.exec_cbz` and of `Instr.exec_cbnz`; the six rules for LDRB are the two branches of
+`Instr.exec_ldrb_offset`, `Instr.exec_ldrb_pre` and `Instr.exec_ldrb_post`; the rule `orr`
+is `Instr.exec_orr` unchanged, and the rule `nop` is `Instr.exec_nop` unchanged. Both were
+written from the same Arm lines. A reading mistake made the same way in both, such as
+swapped operands, a writeback before the register write, or the offset added for
+post-index, would be in both and the agreement theorem would not show it. The worked
+examples of `Silmaril.Machine.AArch64.Rel.Examples.Thms`, with values computed by hand, are
+the evidence against such a mistake.
 
 ## Agreement with the runner
 
 `ExecRel.iff_exec` in `Silmaril.Machine.AArch64.Rel.Thms`: `ExecRel instr m o` holds
 exactly when `Instr.exec instr m` is `o`.
 
-The agreement theorem adds no new arithmetic evidence beyond `addWithCarry_eq_spec_of_pos`
-and `condHolds_eq_spec` of `Silmaril.Machine.AArch64.Flags.Thms` and `branchOffset_eq_spec`
-of `Silmaril.Machine.AArch64.Step.Thms`. It shows that the rules and the runner put the
-pieces together in the same way: which registers are read, whether the second operand is
-inverted, what the carry-in is, whether the flags are written, which branch a select
-takes, whether a conditional branch is taken, and what the PC becomes. For ORR it shows no
-more than that the rule and the runner are the same expression.
+The agreement theorem adds no new arithmetic evidence beyond the bridge theorems of the
+table above. It shows that the rules and the runner put the pieces together in the same
+way: which registers are read, whether the second operand is inverted, what the carry-in
+is, whether the flags are written, which branch a select takes, whether a conditional
+branch is taken, and what the PC becomes. For ORR and for NOP it shows no more than that
+the rule and the runner are the same expression. For CBZ, CBNZ, MOVZ and LDRB it shows in
+addition:
+
+* CBZ and CBNZ: that the rules and the runner read the same register at the same data
+  size, take the branch on the same test (zero for CBZ, not zero for CBNZ), and give the
+  same two PCs.
+* MOVZ: that they write the same register at the same data size with the same value
+  (`moveWideValue_eq_spec`).
+* LDRB: that they pick the same address for each form (the base, or the base plus the
+  offset), the same extension of the byte, the same target and the same writeback (none,
+  or the base plus the offset into the base register), and the same order of the register
+  write and the writeback. They also agree that a failed read gives `dataFault`. But the
+  order "read before write" has one description only: a fault has no state, in the rules
+  and in the runner alike, so neither could show a register written before a failed read.
+  The worked examples are the evidence for that order.
 
 Agreement does **not** show:
 
@@ -212,12 +379,17 @@ Agreement does **not** show:
 
 ## The PC
 
-The Operation sections of the seven pages that do not branch do not mention the PC. Their
-nine rules give `PC + 4`, added on 64 bits: `address_of_next_instruction =
+The Operation sections of the ten pages that do not branch do not mention the PC: the
+seven of ADD, ADDS, SUB, SUBS, ORR, CSEL and CSINV, and those of MOVZ, NOP and LDRB. Their
+fourteen rules that retire give `PC + 4`, added on 64 bits: `address_of_next_instruction =
 address_of_current_instruction + size_of_executed_instruction` (Arm ARM D7.2.1,
-p. D7-7640). So does the rule `bCondNotTaken`: a branch that is not taken does not set the
-PC. The other two rules set the PC: `ret` to the register value, and `bCondTaken` to the
-address of the instruction plus the offset.
+p. D7-7640). These are `add`, `adds`, `sub`, `subs`, `cselHolds`, `cselElse`, `csinvHolds`,
+`csinvElse`, `orr`, `movz`, `nop`, `ldrbOffset`, `ldrbPre` and `ldrbPost`. So do the rules
+`bCondNotTaken`, `cbzNotTaken` and `cbnzNotTaken`: a branch that is not taken does not set
+the PC. Four rules set the PC: `ret` to the register value, and `bCondTaken`, `cbzTaken`
+and `cbnzTaken` to the address of the instruction plus the offset. The three rules
+`ldrbOffsetFault`, `ldrbPreFault` and `ldrbPostFault` end in `dataFault`, which has no
+state and so no PC.
 
 At `lastInstrAddress` (`0xFFFF_FFFF_FFFF_FFFC`) the sum `PC + 4` wraps to 0, where Arm says
 the PC "becomes UNKNOWN" (Arm ARM D7.2.1, p. D7-7640). The rules of `ExecRel` have this
@@ -265,9 +437,58 @@ call changes no state of the model. So the rule `bCondNotTaken` changes the PC o
 Left out in `bCondTaken`, as for RET: `Hint_Branch`, `BRBEBranch` and `SPEBranch` in
 `BranchTo`, and address tagging is taken to be off.
 
+## CBZ and CBNZ
+
+The branch is that of B.cond: the same `BranchTo{64}(PC64() + offset, …)` and the same
+`BranchNotTaken`, with the same offset, so the two sections above hold for the rules
+`cbzTaken`, `cbnzTaken`, `cbzNotTaken` and `cbnzNotTaken` as they do for `bCondTaken` and
+`bCondNotTaken`. What differs is the test.
+
+* **The register.** `X{datasize}(t)`: register 31 is the zero register, so `CBZ WZR`
+  always branches and `CBNZ XZR` never does. At 32 bits `X{32}(t)` is bits 31:0 of the
+  register, so bits 63:32 do not count: a register that holds `0xDEADBEEF_00000000` is
+  zero for `CBZ W`.
+* **The test.** `IsZero(operand1)`. The rules state it on the number: the value read, as a
+  natural number, is 0 (`cbzTaken`, `cbnzNotTaken`) or is not 0 (`cbzNotTaken`,
+  `cbnzTaken`).
+* **Nothing else changes.** No register, no flag and no memory is written
+  (`ExecRel.compareBranch_pc_only` in `Silmaril.Machine.AArch64.Rel.Thms`).
+
+## LDRB: the address, the order, and what is left out
+
+**The base.** Register `rn` read at 64 bits, with 31 as the stack pointer
+(`State.readXSP`). The call of `CheckSPAlignment()` in that branch is not in the rules of
+`ExecRel`: the six rules for LDRB hold at every value of the stack pointer. The check is
+the rule `spMisaligned` of `Step`.
+
+**The address.** The base for post-index, and the base plus the offset for the unsigned
+offset and for pre-index. `AddressAdd` is the sum on 64 bits, which wraps; the pointer
+check in it is off without FEAT_CPA2, which is not in Armv8.0
+(`shared_pseudocode.xml:43839-43844`, `13979-13983`). The offset is a number: `imm12` from
+0 to 4095, or `imm9` from -256 to 255, as a 64-bit vector (two's complement for a negative
+one).
+
+**The read.** `loadByte`: one byte, which needs read permission; one byte is always
+aligned. If it fails, the rule is a `…Fault` rule and the outcome is `dataFault`: a Data
+Abort, with no state. The read comes before both writes (`ldrb_imm.xml:320` before `:321`
+and `:323-334`), so nothing is written. The target register does not matter for this:
+`LDRB WZR, [X0]` reads, and faults if the read fails
+(`ExecRel.ldrb_zr_fault` in `Silmaril.Machine.AArch64.Rel.Thms`).
+
+**The writes.** First the target: `X{32}(t) = ZeroExtend{32}(data)`, a 32-bit write, so
+bits 63:8 of the register become zero, and register 31 as the target is the zero register
+and nothing is written. Then, for pre-index and post-index, the base register gets the
+base plus the offset, with 31 as the stack pointer (`State.writeXSP`). For pre-index that
+is the address that was read; for post-index it is not. The flags and the memory do not
+change.
+
+**Left out.** The access descriptor (`CreateAccDescGPR`, `ldrb_imm.xml:305-307`), which
+changes no result in this model's memory; `wb_unknown`, which is false for every
+instruction `decode` gives; exception entry for the Data Abort.
+
 ## A whole step: `Step`
 
-`Step m o` has four rules. They follow the five steps listed under "One step" in
+`Step m o` has five rules. They follow the six steps listed under "One step" in
 `Silmaril.Machine.AArch64.Step.Defs`; the rule `fetchFails` covers the first two.
 
 1. `fetchFails`: `fetch` gives no word at the PC. The outcome is `fetchFault`. `fetch`
@@ -277,8 +498,12 @@ Left out in `bCondTaken`, as for RET: `Hint_Branch`, `BRBEBranch` and `SPEBranch
    `unsupported word`.
 3. `lastAddress`: a word is fetched and the PC is `lastInstrAddress`
    (`0xFFFF_FFFF_FFFF_FFFC`). The outcome is `unsupported word`.
-4. `executes`: a word is fetched, it decodes to `instr`, the PC is not `lastInstrAddress`,
-   and `ExecRel instr m o` holds. The outcome is `o`.
+4. `spMisaligned`: a word is fetched, it decodes to an instruction that calls
+   `CheckSPAlignment()` (`Instr.checksSPAlignment`: a load whose base register is 31), and
+   the stack pointer is not a multiple of 16. The outcome is `unsupported word`.
+5. `executes`: a word is fetched, it decodes to `instr`, the PC is not `lastInstrAddress`,
+   `ExecRel instr m o` holds, and the stack pointer is a multiple of 16 if `instr` calls
+   `CheckSPAlignment()`. The outcome is `o`.
 
 **The Arm lines.**
 
@@ -310,45 +535,87 @@ Left out in `bCondTaken`, as for RET: `Hint_Branch`, `BRBEBranch` and `SPEBranch
   both, and no statement about `Step` shows which check came first.
 * `decodeRejects`. "An attempt to execute an unallocated instruction is UNDEFINED, unless
   the behavior is otherwise defined in this Manual." (Arm ARM C1.1, p. C1-347.) `decode`
-  also gives `none` for allocated instructions outside the modelled slice. So `unsupported`
-  is wider than UNDEFINED, and it is no claim about hardware.
+  also gives `none` for allocated instructions outside the modelled slice. Two kinds of
+  word that give `none` are neither: an LDRB with writeback and `Rn = Rt ≠ 31`, which is
+  an instruction of the slice and CONSTRAINED UNPREDICTABLE, and a hint word that is not
+  allocated, which Arm makes a NOP (both under "Words that decode to `none`" in
+  `Silmaril.Machine.AArch64.Decode.Defs`). So `unsupported` is wider than UNDEFINED, and it
+  is no claim about hardware.
 * `lastAddress`. "If the address calculation performed after executing an instruction
   overflows 0xFFFF_FFFF_FFFF_FFFF, the program counter becomes UNKNOWN." (Arm ARM D7.2.1,
   p. D7-7640.) The model makes no claim at that PC. This is wider than what Arm leaves
   open: for an instruction that does not branch Arm makes only the PC UNKNOWN, and RET and
-  a B.cond that is taken set the PC themselves (see "The last instruction address" in
-  `Silmaril.Machine.AArch64.Step.Defs`).
-* `executes`. The Operation section of the instruction's page, through `ExecRel`.
+  a B.cond, CBZ or CBNZ that is taken set the PC themselves (see "The last instruction
+  address" in `Silmaril.Machine.AArch64.Step.Defs`).
+* `spMisaligned`. The Operation section of a load whose base register is 31 begins
+  (`ldrb_imm.xml:309-311`)
 
-**Rules 2 and 3 overlap.** `lastAddress` has no premise about `decode`. At
-`lastInstrAddress` a fetched word gives `unsupported word` whether or not it decodes. When
-the word there does not decode, `decodeRejects` and `lastAddress` both apply, and they give
-the same outcome. So the rules still allow exactly one outcome in every state
+  ```
+  if n == 31 then
+      CheckSPAlignment();
+      address = SP{64}();
+  ```
+
+  and `CheckSPAlignment` (`shared_pseudocode.xml:16622-16637`) has, at EL0,
+  `stack_align_check = (SCTLR_ELx().SA0 != '0');` and then
+
+  ```
+  if stack_align_check && sp != AlignDownSize(sp, 16) then
+      AArch64_SPAlignmentFault();
+  end;
+  ```
+
+  R_RDMXG: "When the SP is used as the base address of a calculation, regardless of any
+  offset applied by the instruction, if bits [3:0] of the SP are not 0b0000, there is a
+  misaligned SP." (Arm ARM D1.4.10.2, p. D1-7259.) About `SCTLR_EL1.SA0`: "On a Warm reset,
+  this field resets to an architecturally UNKNOWN value." (Arm ARM D24.2.174, p. D24-9716.)
+  The model has no system registers and assumes no value for the bit, so it makes no claim
+  about a load from a misaligned stack pointer. This is wider than what Arm leaves open:
+  with SA0 = 0 the load is defined. The check comes before the read: in R_ZFGJP (Arm ARM
+  D1.4.5.6, p. D1-7236) "An SP alignment fault" has priority 42 and the Data Abort for an
+  MMU fault priority 45. So the rule has no premise about the load, and the outcome is
+  `unsupported word`, not `dataFault`, also when the byte could not be read. The rule
+  states the alignment as `SP mod 16 ≠ 0`, the form of `sp != AlignDownSize(sp, 16)`.
+* `executes`. The Operation section of the instruction's page, through `ExecRel`. Its last
+  premise is the other side of `spMisaligned`: if the instruction calls
+  `CheckSPAlignment()`, the stack pointer is a multiple of 16.
+
+**Rules 2 and 3 overlap, and rules 3 and 4.** `lastAddress` has no premise about `decode`.
+At `lastInstrAddress` a fetched word gives `unsupported word` whether or not it decodes.
+When the word there does not decode, `decodeRejects` and `lastAddress` both apply, and they
+give the same outcome. `spMisaligned` has no premise about the PC. When a load with the
+stack pointer as its base is fetched at `lastInstrAddress` while the stack pointer is
+misaligned, `lastAddress` and `spMisaligned` both apply, and they give the same outcome.
+`spMisaligned` never overlaps `decodeRejects`: one needs a word that decodes and the other
+a word that does not. So the rules still allow exactly one outcome in every state
 (`Step.unique` and `Step.of_step` in `Silmaril.Machine.AArch64.Rel.Thms`).
 
-**Shared with the runner.** `fetch`, `decode` and `lastInstrAddress`, and through `ExecRel`
-its five functions `State.readX`, `State.writeX`, `State.setPC`, `State.setNZCV` and
+**Shared with the runner.** `fetch`, `decode`, `lastInstrAddress` and
+`Instr.checksSPAlignment`, and through `ExecRel` its functions `loadByte`, `State.readX`,
+`State.readXSP`, `State.writeX`, `State.writeXSP`, `State.setPC`, `State.setNZCV` and
 `shiftReg`, and the `|||` of ORR. None of them has a second version. A mistake in a shared
 piece is in both the rules and the runner: for example a word that `decode` takes for the
-wrong instruction, or a wrong permission test in `fetch`.
+wrong instruction, a wrong permission test in `fetch`, or an instruction that
+`Instr.checksSPAlignment` leaves out.
 
 **No instruction behaviour is added.** What an instruction does is in `ExecRel` alone. The
-rule `executes` passes the outcome of `ExecRel` on. `Step` adds the three ways a step ends
+rule `executes` passes the outcome of `ExecRel` on. `Step` adds the four ways a step ends
 without executing an instruction, and the conditions under which one is executed.
 
 **How independent `Step` is of the runner.** Less than `ExecRel` is. The premises of the
-four rules are the hypotheses of four statements about the runner in
+five rules are the hypotheses of five statements about the runner in
 `Silmaril.Machine.AArch64.Step.Thms`: `MState.step_fetchFault`,
-`MState.step_unsupported_of_decode_none`, `MState.step_unsupported_of_last_address` and
-`MState.step_of_fetch_decode`, with `ExecRel` in the place of `Instr.exec` in the last.
-Nothing in `Step` is computed in a second way: the flags, the conditions and the value of
-the branch offset, where the two descriptions differ, are inside `ExecRel`. What `Step`
-states by itself is which of the four ways a step ends under which conditions, and with
-which word.
+`MState.step_unsupported_of_decode_none`, `MState.step_unsupported_of_last_address`,
+`MState.step_unsupported_of_sp_misaligned` and `MState.step_of_fetch_decode`, with
+`ExecRel` in the place of `Instr.exec` in the last. One thing in `Step` is computed in a
+second way: the test of the stack pointer, `mod 16` in the rules and bits 3:0 in the runner
+(`spAligned_iff`). The other pieces where the two descriptions differ, the flags, the
+conditions, the offsets and the values, are inside `ExecRel`. What `Step` states by itself
+is which of the five ways a step ends under which conditions, and with which word.
 
 **Agreement.** `Step.iff_step` in `Silmaril.Machine.AArch64.Rel.Thms`: `Step m o` holds
 exactly when `MState.step m` is `o`. It shows that the rules and the runner put fetch,
-decode, the guard and execute together in the same way. It does not check the shared
+decode, the two guards and execute together in the same way. It does not check the shared
 pieces, and it says nothing about hardware.
 
 ## Compared with sail-arm
@@ -363,18 +630,34 @@ The rules were compared with sail-arm at revision
   whose pattern fixes `opc = 01` and `N = 0` and which then gives `LogicalOp_ORR`,
   `invert = false` and `setflags = false`;
 * `bCondTaken`, `bCondNotTaken`: conditional branch, `2663-2672`, with its decode clause
-  `2674-2680` for the offset; `BranchNotTaken`, `v8_base.sail:35676-35685`.
+  `2674-2680` for the offset; `BranchNotTaken`, `v8_base.sail:35676-35685`;
+* `cbzTaken`, `cbzNotTaken`, `cbnzTaken`, `cbnzNotTaken`: compare and branch, `6572-6584`,
+  with its decode clauses `6586-6622`. Sail has one execute function with the argument
+  `iszero` and the test `IsZero(operand1) == iszero`;
+* `movz`: move wide, `38719-38737`, with the MOVZ decode clause `38817-38854`. Sail's
+  function covers MOVN and MOVK too, and asserts `pos + 15 < datasize`;
+* `nop`: `4197-4199` and `5423-5428`;
+* `ldrbOffset`, `ldrbPre`, `ldrbPost` and their three `…Fault` rules: the load,
+  `32817-32882`, with the three LDRB decode clauses `33144-33226` (post-indexed),
+  `33230-33312` (pre-indexed) and `33316-33398` (unsigned immediate). Sail's load adds
+  `address + offset` directly, where the XML calls `AddressAdd`; it has a syndrome call
+  (`AArch64_SetLSInstructionSyndrome`) before the read when there is no writeback, and a
+  hook for the Statistical Profiling Extension at the end.
 
 No difference in the modelled behaviour was found. Sail's add/subtract clause writes the
 flags before the register and the XML writes the register first; the two writes do not
 affect each other. Sail's conditional branch reads the PC with `PC_read()`, where the XML
-has `PC64()`. The rules were written from the XML, not from Sail.
+has `PC64()`. For an LDRB with writeback and `Rn = Rt ≠ 31` Sail follows
+`ConstrainUnpredictable`; `decode` gives `none` for such a word, so no rule applies in a
+whole step. The rules were written from the XML, not from Sail.
 
 The parts of a step in the premises of `Step` were compared with sail-arm's `__FetchInstr`
 (`fetch.sail:194-206`) and `__InstructionExecute` (`fetch.sail:281-341`) at the same
 revision; the attribution for that order is in `Silmaril.Machine.AArch64.Step.Defs`. Sail
 has no counterpart of the rule `lastAddress`: after an instruction that did not branch it
-adds the instruction length to the PC on 64 bits (`fetch.sail:331-333`).
+adds the instruction length to the PC on 64 bits (`fetch.sail:331-333`). Its counterpart
+of the rule `spMisaligned` is the call of `CheckSPAlignment()` in the load
+(`instrs64.sail:32827-32829`), which reads `SCTLR_EL1.SA0`; the rule does not.
 
 This is a handwritten model. It follows the Arm text; it makes no claim of equivalence
 with the ASL or with Sail.
@@ -387,12 +670,15 @@ namespace Silmaril.Machine.AArch64
 /-- `ExecRel instr m o`: executing the decoded instruction `instr` in the state `m` ends
 with the outcome `o`. One rule for each Arm page and for each way the page can go.
 
-All registers are read and written with `X{}` (`State.readX`, `State.writeX`): 31 is the
-zero register, and a 32-bit write clears bits 63:32 (`shared_pseudocode.xml:20846-20868`;
-Arm ARM C1.2.6.1, p. C1-351). Operands and flags are read from the incoming state `m`.
-The nine rules for instructions that do not branch, and `bCondNotTaken`, give `PC + 4`,
-added on 64 bits (Arm ARM D7.2.1, p. D7-7640). The Arm lines are quoted in the module
-documentation. -/
+Every register but the base of an LDRB is read and written with `X{}` (`State.readX`,
+`State.writeX`): 31 is the zero register, and a 32-bit write clears bits 63:32
+(`shared_pseudocode.xml:20846-20868`; Arm ARM C1.2.6.1, p. C1-351). The base of an LDRB is
+read and written back with 31 as the stack pointer (`State.readXSP`, `State.writeXSP`;
+`ldrb_imm.xml:309-314`, `:329-333`). Operands and flags are read from the incoming state
+`m`. The fourteen rules that retire for instructions that do not branch, and
+`bCondNotTaken`, `cbzNotTaken` and `cbnzNotTaken`, give `PC + 4`, added on 64 bits (Arm ARM
+D7.2.1, p. D7-7640). The three `…Fault` rules of LDRB end in `dataFault`. No rule changes
+the memory. The Arm lines are quoted in the module documentation. -/
 inductive ExecRel : Instr → MState → Outcome → Prop where
   /-- RET, `ret.xml:106-116` (Arm ARM C6.2.338): the PC becomes the 64-bit value of register
   `rn`, and nothing else changes. The target is `X{}(n)`; `BranchTo`
@@ -489,15 +775,111 @@ inductive ExecRel : Instr → MState → Outcome → Prop where
   | bCondNotTaken {m : MState} {cond : BitVec 4} (imm19 : BitVec 19)
       (fails : Spec.condHolds cond m.core.nzcv = false) :
       ExecRel (.bCond cond imm19) m (.retired ⟨m.core.setPC (m.core.pc + 4), m.memory⟩)
+  /-- CBZ, `cbz.xml:119-125` (Arm ARM C6.2.78, p. C6-1943), the `then` branch: if register
+  `rt`, read with `X{}` at the data size, is zero as a number, the PC becomes the address
+  of this instruction plus the offset, and nothing else changes. The offset is `imm19`
+  times 4, with `imm19` read as a signed number (`cbz.xml:104`; `Spec.branchOffset`). The
+  sum is on 64 bits and wraps. `BranchTo` is as for `bCondTaken`. -/
+  | cbzTaken {m : MState} (w : Width) (rt : Reg) (imm19 : BitVec 19)
+      (zero : (m.core.readX w rt).toNat = 0) :
+      ExecRel (.compareBranch w .cbz rt imm19) m
+        (.retired ⟨m.core.setPC (m.core.pc + Spec.branchOffset imm19), m.memory⟩)
+  /-- CBZ, `cbz.xml:119-125` (Arm ARM C6.2.78, p. C6-1943), the `else` branch: if register
+  `rt` is not zero, the PC advances by 4 and nothing else changes (`BranchNotTaken`, as
+  for `bCondNotTaken`). The offset is not used. -/
+  | cbzNotTaken {m : MState} (w : Width) (rt : Reg) (imm19 : BitVec 19)
+      (nonzero : (m.core.readX w rt).toNat ≠ 0) :
+      ExecRel (.compareBranch w .cbz rt imm19) m
+        (.retired ⟨m.core.setPC (m.core.pc + 4), m.memory⟩)
+  /-- CBNZ, `cbnz.xml:119-125` (Arm ARM C6.2.77, p. C6-1942), the `then` branch,
+  `if !IsZero(operand1)`: if register `rt` is not zero, the PC becomes the address of this
+  instruction plus the offset (`cbnz.xml:104`; `Spec.branchOffset`), and nothing else
+  changes. -/
+  | cbnzTaken {m : MState} (w : Width) (rt : Reg) (imm19 : BitVec 19)
+      (nonzero : (m.core.readX w rt).toNat ≠ 0) :
+      ExecRel (.compareBranch w .cbnz rt imm19) m
+        (.retired ⟨m.core.setPC (m.core.pc + Spec.branchOffset imm19), m.memory⟩)
+  /-- CBNZ, `cbnz.xml:119-125` (Arm ARM C6.2.77, p. C6-1942), the `else` branch: if
+  register `rt` is zero, the PC advances by 4 and nothing else changes. -/
+  | cbnzNotTaken {m : MState} (w : Width) (rt : Reg) (imm19 : BitVec 19)
+      (zero : (m.core.readX w rt).toNat = 0) :
+      ExecRel (.compareBranch w .cbnz rt imm19) m
+        (.retired ⟨m.core.setPC (m.core.pc + 4), m.memory⟩)
+  /-- MOVZ, `movz.xml:151-155` (Arm ARM C6.2.285, pp. C6-2453 to C6-2454): `rd` gets the 16-bit
+  immediate shifted left by `16 * hw`, that is the number `imm16` times `2^(16 * hw)`
+  (`movz.xml:119`, `:127`, `:135`; `Spec.moveWideValue`), the flags stay, and the PC
+  advances by 4. The write is `X{datasize}`: register 31 is the zero register, and a 32-bit
+  write clears bits 63:32. MOV (wide immediate) is this rule (`movz.xml:20-22`). -/
+  | movz (m : MState) (w : Width) (rd : Reg) (imm16 : BitVec 16) (hw : BitVec 2) :
+      ExecRel (.moveWide w .movz rd imm16 hw) m
+        (.retired ⟨(m.core.writeX w rd (Spec.moveWideValue w imm16 hw)).setPC (m.core.pc + 4),
+          m.memory⟩)
+  /-- NOP, `nop.xml:95` (Arm ARM C6.2.299, p. C6-2483): "This instruction does nothing,
+  other than advance the value of the program counter by 4." (`nop.xml:13-14`.) -/
+  | nop (m : MState) : ExecRel .nop m (.retired ⟨m.core.setPC (m.core.pc + 4), m.memory⟩)
+  /-- LDRB with an unsigned offset, `ldrb_imm.xml:303-334` with `wback = FALSE` and
+  `postindex = FALSE` (Arm ARM C6.2.220, pp. C6-2313 to C6-2315), when the read succeeds. The
+  address is the base, register `rn` with 31 as the stack pointer, plus the number `imm12`
+  (`ldrb_imm.xml:276`), added on 64 bits. The byte there is read with read permission.
+  `rt` gets the byte as a 32-bit number, written with `X{32}`: bits 63:8 of the register
+  become zero, and register 31 is the zero register. The base register is not written, and
+  the PC advances by 4. -/
+  | ldrbOffset {m : MState} {byte : BitVec 8} (rt rn : Reg) (imm12 : BitVec 12)
+      (loaded : loadByte m.memory (m.core.readXSP .w64 rn + BitVec.ofNat 64 imm12.toNat) =
+        some byte) :
+      ExecRel (.loadStoreImm .ldrb rt rn (.unsignedOffset imm12)) m
+        (.retired ⟨(m.core.writeX .w32 rt (BitVec.ofNat 32 byte.toNat)).setPC (m.core.pc + 4),
+          m.memory⟩)
+  /-- LDRB with an unsigned offset when the read fails: the outcome is `dataFault` (Arm:
+  Data Abort), with no state. The read (`ldrb_imm.xml:320`) comes before the register write
+  (`:321`), so nothing is written, whatever `rt` is: a load into register 31 faults too. -/
+  | ldrbOffsetFault {m : MState} (rt rn : Reg) (imm12 : BitVec 12)
+      (failed : loadByte m.memory (m.core.readXSP .w64 rn + BitVec.ofNat 64 imm12.toNat) =
+        none) :
+      ExecRel (.loadStoreImm .ldrb rt rn (.unsignedOffset imm12)) m .dataFault
+  /-- LDRB with pre-index, `ldrb_imm.xml:303-334` with `wback = TRUE` and
+  `postindex = FALSE` (Arm ARM C6.2.220, pp. C6-2313 to C6-2315), when the read succeeds. The
+  address is the base plus `imm9` read as a signed number (`ldrb_imm.xml:268`), added on 64 bits.
+  `rt` gets the byte as a 32-bit number; then the base register gets that same address,
+  with 31 as the stack pointer (`ldrb_imm.xml:323-334`); the PC advances by 4. -/
+  | ldrbPre {m : MState} {byte : BitVec 8} (rt rn : Reg) (imm9 : BitVec 9)
+      (loaded : loadByte m.memory (m.core.readXSP .w64 rn + BitVec.ofInt 64 imm9.toInt) =
+        some byte) :
+      ExecRel (.loadStoreImm .ldrb rt rn (.preIndex imm9)) m
+        (.retired ⟨((m.core.writeX .w32 rt (BitVec.ofNat 32 byte.toNat)).writeXSP .w64 rn
+          (m.core.readXSP .w64 rn + BitVec.ofInt 64 imm9.toInt)).setPC (m.core.pc + 4),
+          m.memory⟩)
+  /-- LDRB with pre-index when the read fails: `dataFault`. Neither the target nor the base
+  register is written. -/
+  | ldrbPreFault {m : MState} (rt rn : Reg) (imm9 : BitVec 9)
+      (failed : loadByte m.memory (m.core.readXSP .w64 rn + BitVec.ofInt 64 imm9.toInt) =
+        none) :
+      ExecRel (.loadStoreImm .ldrb rt rn (.preIndex imm9)) m .dataFault
+  /-- LDRB with post-index, `ldrb_imm.xml:303-334` with `wback = TRUE` and
+  `postindex = TRUE` (Arm ARM C6.2.220, pp. C6-2313 to C6-2315), when the read succeeds. The
+  address is the base, with no offset. `rt` gets the byte as a 32-bit number; then the base register
+  gets the base plus `imm9` read as a signed number (`ldrb_imm.xml:268`), with 31 as the
+  stack pointer; the PC advances by 4. -/
+  | ldrbPost {m : MState} {byte : BitVec 8} (rt rn : Reg) (imm9 : BitVec 9)
+      (loaded : loadByte m.memory (m.core.readXSP .w64 rn) = some byte) :
+      ExecRel (.loadStoreImm .ldrb rt rn (.postIndex imm9)) m
+        (.retired ⟨((m.core.writeX .w32 rt (BitVec.ofNat 32 byte.toNat)).writeXSP .w64 rn
+          (m.core.readXSP .w64 rn + BitVec.ofInt 64 imm9.toInt)).setPC (m.core.pc + 4),
+          m.memory⟩)
+  /-- LDRB with post-index when the read fails: `dataFault`. Neither the target nor the
+  base register is written. -/
+  | ldrbPostFault {m : MState} (rt rn : Reg) (imm9 : BitVec 9)
+      (failed : loadByte m.memory (m.core.readXSP .w64 rn) = none) :
+      ExecRel (.loadStoreImm .ldrb rt rn (.postIndex imm9)) m .dataFault
 
 /-- `Step m o`: one whole step of the machine in the state `m` ends with the outcome `o`.
-Four rules, one for each way a step can end: no word is fetched, the word is not decoded,
-the PC is the last instruction address, or the decoded instruction is executed by a rule
-of `ExecRel`.
+Five rules, one for each way a step can end: no word is fetched, the word is not decoded,
+the PC is the last instruction address, the instruction is a load from a misaligned stack
+pointer, or the decoded instruction is executed by a rule of `ExecRel`.
 
-The rules use `fetch`, `decode`, `lastInstrAddress` and `ExecRel`. They are not defined by
-calling the runner. The Arm lines are quoted in the module documentation, section "A whole
-step: `Step`". -/
+The rules use `fetch`, `decode`, `lastInstrAddress`, `Instr.checksSPAlignment` and
+`ExecRel`. They are not defined by calling the runner. The Arm lines are quoted in the
+module documentation, section "A whole step: `Step`". -/
 inductive Step : MState → Outcome → Prop where
   /-- The fetch at the PC fails: the outcome is `fetchFault`. `fetch` fails when PC bits
   `[1:0]` are not `00` (`AArch64_CheckPCAlignment`, `shared_pseudocode.xml:11346-11353`;
@@ -529,12 +911,38 @@ inductive Step : MState → Outcome → Prop where
   | lastAddress {m : MState} {word : BitVec 32}
       (fetched : fetch m.memory m.core.pc = some word) (last : m.core.pc = lastInstrAddress) :
       Step m (.unsupported word)
-  /-- A word is fetched, it decodes to `instr`, and the PC is not `lastInstrAddress`: the
-  outcome is the one that a rule of `ExecRel` gives for `instr` in the same state. That is
-  the Operation section of the instruction's Arm page, and then the PC; the Arm lines are at
-  the rules of `ExecRel`. This rule adds no instruction behaviour. -/
+  /-- A word is fetched, it decodes to an instruction that calls `CheckSPAlignment()`
+  (`Instr.checksSPAlignment`: a load whose base register is 31, `ldrb_imm.xml:309-311`),
+  and the stack pointer is not a multiple of 16: the outcome is `unsupported word`.
+  `CheckSPAlignment` (`shared_pseudocode.xml:16622-16637`) faults if
+  `stack_align_check && sp != AlignDownSize(sp, 16)`, where at EL0 `stack_align_check` is
+  the bit `SCTLR_EL1.SA0`, whose reset value is UNKNOWN (Arm ARM D24.2.174, p. D24-9716).
+  There is "a misaligned SP" (R_RDMXG, Arm ARM D1.4.10.2, p. D1-7259), and the model makes
+  no claim about the load. That is wider than what Arm leaves open: with SA0 = 0 the load
+  is defined.
+
+  The rule has no premise about the load, on purpose: the SP alignment fault (priority 42
+  of R_ZFGJP, Arm ARM D1.4.5.6, p. D1-7236) comes before the Data Abort (priority 45), so
+  the outcome is not `dataFault` when the byte cannot be read. It has no premise about the
+  PC either: at `lastInstrAddress` the rule `lastAddress` applies as well, and the two give
+  the same outcome. -/
+  | spMisaligned {m : MState} {word : BitVec 32} {instr : Instr}
+      (fetched : fetch m.memory m.core.pc = some word) (decoded : decode word = some instr)
+      (checks : instr.checksSPAlignment = true) (misaligned : m.core.sp.toNat % 16 ≠ 0) :
+      Step m (.unsupported word)
+  /-- A word is fetched, it decodes to `instr`, the PC is not `lastInstrAddress`, and the
+  stack pointer is a multiple of 16 if `instr` calls `CheckSPAlignment()`: the outcome is
+  the one that a rule of `ExecRel` gives for `instr` in the same state. That is the
+  Operation section of the instruction's Arm page, and then the PC; the Arm lines are at
+  the rules of `ExecRel`. This rule adds no instruction behaviour.
+
+  The last premise, `spAligned`, is about loads whose base register is 31 only; for every
+  other instruction it holds with no proof. It is the other side of `spMisaligned`: with
+  the two, a load from the stack pointer is executed exactly when the stack pointer is
+  aligned. -/
   | executes {m : MState} {word : BitVec 32} {instr : Instr} {o : Outcome}
       (fetched : fetch m.memory m.core.pc = some word) (decoded : decode word = some instr)
-      (notLast : m.core.pc ≠ lastInstrAddress) (rule : ExecRel instr m o) : Step m o
+      (notLast : m.core.pc ≠ lastInstrAddress) (rule : ExecRel instr m o)
+      (spAligned : instr.checksSPAlignment = true → m.core.sp.toNat % 16 = 0) : Step m o
 
 end Silmaril.Machine.AArch64

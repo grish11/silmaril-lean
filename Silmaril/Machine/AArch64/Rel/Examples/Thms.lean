@@ -15,9 +15,12 @@ examples with one or two registers or the stack pointer written first; `ret_acce
 for any state. The examples of B.cond and ORR use the states `branch0`, `orr0` and
 `orrShift0` of `Silmaril.Machine.AArch64.Rel.Examples.Defs`. Six whole-step examples use
 the first three small memories of that module, and the whole-step examples of B.cond and
-ORR use its fourth, `branchMemory`. They are evidence for `ExecRel` and `Step` themselves:
-no proof here goes through `Instr.exec`, `MState.step`, `ExecRel.iff_exec` or
-`Step.iff_step`.
+ORR use its fourth, `branchMemory`. The examples of LDRB, CBZ, CBNZ, MOVZ and NOP use the
+states `loadCore` and the memory `loadMemory` of
+`Silmaril.Machine.AArch64.Step.Examples.Defs`, and some of them its `stackMemory` and its
+three memories of one word at the last instruction address. They are evidence for
+`ExecRel` and `Step` themselves: no proof here goes through `Instr.exec`, `MState.step`,
+`ExecRel.iff_exec` or `Step.iff_step`.
 
 * **RET.** `ret_accepts`, `ret_accepts_far`, `ret_accepts_zr`; `ret_rejects_pc_plus_four`,
   `ret_rejects_fetchFault`.
@@ -52,6 +55,30 @@ no proof here goes through `Instr.exec`, `MState.step`, `ExecRel.iff_exec` or
   `orr_asr_w32_rejects_lsr`, `orr_ror_w32_rejects_sign_extended`, `mov_w_rejects_sp`,
   `orr_zr_rm_rejects_sp`, `orr_rejects_flags_written`. `orr_keeps_flags`: every outcome
   that retires has the flags of the state before.
+* **LDRB.** `ldrb_offset_only`, `ldrb_pre_only`, `ldrb_post_only`: for each form, if the
+  byte at the address is known, the rules allow one outcome. `ldrb_offset_fault_only`: if
+  the load with an unsigned offset fails, they allow `dataFault` only.
+  `ldrb_pre_negative_accepts`,
+  `ldrb_post_negative_accepts`, `ldrb_post_smallest_accepts`, `ldrb_post_largest_accepts`,
+  `ldrb_offset_high_accepts`, `ldrb_offset_largest_accepts`, `ldrb_offset_sp_accepts`,
+  `ldrb_pre_sp_accepts`, `ldrb_post_zr_sp_accepts`, `ldrb_pre_zr_sp_accepts`,
+  `ldrb_offset_fields_accepts`, `ldrb_offset_same_register_accepts`;
+  `ldrb_pre_negative_rejects_dataFault`, `ldrb_offset_high_rejects_signed`.
+* **CBZ and CBNZ.** `cbz_zr_accepts`, `cbnz_zr_accepts`, `cbz_x_upper_accepts`,
+  `cbz_x_self_accepts`, `cbnz_x_upper_accepts`, `cbnz_w_backward_accepts`,
+  `cbnz_x30_accepts`; `cbz_zr_rejects_sp`, `cbz_x_upper_rejects_taken`.
+* **MOVZ.** `movz_x_accepts`, `movz_w_accepts`, `movz_w_shifted_accepts`,
+  `movz_x_shift32_accepts`, `movz_x_shift48_accepts`, `movz_x_zr_accepts`,
+  `movz_w_zr_accepts`, `movz_x_largest_accepts`, `movz_x_bit32_accepts`,
+  `movz_x_beef_accepts`, `movz_x_1234_accepts`, `movz_x_zero_accepts`;
+  `movz_w_rejects_sign_extended`, `movz_w_shifted_rejects_shift_by_hw`,
+  `movz_w_shifted_rejects_sign_extended`, `movz_w_shifted_rejects_upper_kept`.
+* **NOP.** `nop_accepts`; `nop_rejects_pc_not_advanced`.
+* **Far targets and addresses that wrap.** `cbz_far_accepts`,
+  `cbz_largest_backward_accepts`, `cbnz_largest_forward_accepts`, `cbz_wraps_accepts`:
+  branch offsets that are not small, the two extreme ones, and a target that wraps below
+  zero. `movz_x_shifted_accepts`: the 64-bit MOVZ with `hw = 1`. `ldrb_pre_wraps_accepts`:
+  the address of a load wraps below zero.
 * **A whole step, accepted outcomes.** `step_accepts_misaligned`,
   `step_accepts_not_executable`, `step_accepts_unmapped_last_address` (`fetchFails`);
   `step_accepts_undecoded`, `step_accepts_undecoded_nonzero` (`decodeRejects`);
@@ -77,11 +104,61 @@ no proof here goes through `Instr.exec`, `MState.step`, `ExecRel.iff_exec` or
   `step_rejects_blt_fallthrough`, `step_rejects_blt_target`, `step_rejects_unsupported_blt`,
   `step_rejects_mov_sp`: wrong outcomes. `step_blt_pc_only`, `step_mov_clears_upper`: the
   facts `Step.bCond_pc_only` and `Step.logicalShifted_w32_high` on fixture words.
+* **A whole step over LDRB.** Accepted outcomes: `step_accepts_ldrb_offset`,
+  `step_accepts_ldrb_pre`, `step_accepts_ldrb_post`, `step_accepts_ldrb_sp`,
+  `step_accepts_ldrb_sp_post`, `step_accepts_ldrb_offset_sp_misaligned`,
+  `step_accepts_ldrb_zr`, `step_accepts_ldrb_post_last_byte` (retired);
+  `step_accepts_ldrb_sp_unmapped`, `step_accepts_ldrb_zr_not_readable`,
+  `step_accepts_ldrb_zr_unmapped`, `step_accepts_ldrb_not_readable`,
+  `step_accepts_ldrb_pre_unmapped` (`dataFault`); `step_accepts_ldrb_sp_misaligned`,
+  `step_accepts_ldrb_sp_after_post`, `step_accepts_ldrb_sp_misaligned_unmapped` (the rule
+  `spMisaligned`); `step_accepts_ldrb_overlap_unsupported` (`decodeRejects`). The only
+  outcome: `step_ldrb_offset_only`, `step_ldrb_pre_only`, `step_ldrb_post_only`,
+  `step_ldrb_sp_post_only`. Wrong outcomes: `step_ldrb_offset_rejects_sign_extended`,
+  `step_ldrb_offset_rejects_upper_kept`, `step_ldrb_offset_rejects_pc_not_advanced`,
+  `step_ldrb_pre_rejects_post_byte`, `step_ldrb_pre_rejects_no_writeback`,
+  `step_ldrb_post_rejects_pre_byte`, `step_ldrb_post_rejects_no_writeback`,
+  `step_ldrb_sp_rejects_dataFault`, `step_ldrb_sp_misaligned_rejects_retired`,
+  `step_ldrb_sp_misaligned_rejects_dataFault`, `step_ldrb_sp_post_rejects_sp_kept`,
+  `step_ldrb_sp_unmapped_rejects_unsupported`,
+  `step_ldrb_sp_misaligned_unmapped_rejects_dataFault`,
+  `step_ldrb_sp_misaligned_unmapped_rejects_retired`,
+  `step_ldrb_offset_sp_misaligned_rejects_unsupported`, `step_ldrb_zr_rejects_unsupported`,
+  `step_ldrb_zr_not_readable_rejects_retired`, `step_ldrb_zr_unmapped_rejects_retired`.
+  `ldrb_sp_post_other_registers`: after the post-index load from the stack pointer, no
+  register but the target differs. `step_ldrb_clears_upper`,
+  `step_ldrb_keeps_memory_and_flags`: the facts `Step.ldrb_high` and `Step.ldrb_frame` on
+  fixture words.
+* **A whole step over CBZ, CBNZ, MOVZ and NOP.** Accepted outcomes:
+  `step_accepts_cbz_taken`, `step_accepts_cbz_taken_upper`, `step_accepts_cbz_not_taken`,
+  `step_accepts_cbnz_taken`, `step_accepts_cbnz_not_taken`,
+  `step_accepts_cbnz_not_taken_upper`, `step_accepts_movz`, `step_accepts_nop`,
+  `step_accepts_hint_unsupported`. Wrong outcomes: `step_cbz_taken_rejects_next_base`,
+  `step_cbz_taken_upper_rejects_fallthrough`, `step_cbz_not_taken_rejects_target`,
+  `step_cbnz_not_taken_rejects_target`, `step_nop_rejects_pc_not_advanced`.
+  `step_cbz_pc_only`, `step_movz_clears_upper`: the facts `Step.compareBranch_pc_only` and
+  `Step.moveWide_w32_high` on fixture words.
+* **A whole step: more loads, every form with the stack pointer, the last instruction
+  address.** Accepted outcomes: `step_accepts_ldrb_read_only`,
+  `step_accepts_ldrb_from_code`, `step_accepts_ldrb_sp_low`, `step_accepts_ldrb_sp_pre`,
+  `step_accepts_ldrb_sp_odd_offset` (retired); `step_accepts_ldrb_execute_only`
+  (`dataFault`); `step_accepts_ldrb_sp_post_misaligned`,
+  `step_accepts_ldrb_sp_pre_misaligned`, `step_accepts_ldrb_sp_odd_misaligned`,
+  `step_accepts_ldrb_sp_last_address_misaligned` (the rule `spMisaligned`);
+  `step_accepts_ldrb_last_address`, `step_accepts_ldrb_sp_last_address`,
+  `step_accepts_cbz_last_address` (the rule `lastAddress`). Wrong outcomes:
+  `step_ldrb_sp_pre_misaligned_rejects_retired`,
+  `step_ldrb_sp_odd_offset_rejects_unsupported`,
+  `step_ldrb_sp_odd_misaligned_rejects_retired`, `step_ldrb_execute_only_rejects_retired`,
+  `step_ldrb_last_address_rejects_dataFault`, `step_cbz_last_address_rejects_retired`.
 
-Not covered by an example: the shift ROR for an add or subtract, and a 32-bit shift amount
-of 32 or more. These are the two kinds of instruction that `decode` never gives
-(`decode_addSubShifted_wellFormed`, `decode_logicalShifted_wellFormed`). Each of the four
-shifts of ORR has an example, ROR and ASR at both data sizes.
+Not covered by an example: the shift ROR for an add or subtract, a 32-bit shift amount of
+32 or more, a 32-bit MOVZ with `hw` of 2 or more, and an LDRB with writeback whose base
+register is its target and is not register 31. These are the kinds of instruction that
+`decode` never gives (`decode_addSubShifted_wellFormed`,
+`decode_logicalShifted_wellFormed`, `decode_moveWide_wellFormed`,
+`decode_loadStoreImm_wellFormed`). Each of the four shifts of ORR has an example, ROR and
+ASR at both data sizes.
 
 ## How the expected states are written
 
@@ -92,6 +169,10 @@ and `AddWithCarry`, with a value that does not go through the 32-bit write.
 The expected state of a B.cond example is the state before with the PC set to a literal.
 The addresses are worked out in the docstrings; the rule computes the target as the PC
 plus `Spec.branchOffset`, a whole number times 4.
+
+The expected state of an example of LDRB, CBZ, CBNZ, MOVZ or NOP is its start state with
+64-bit writes of literals for the registers that change, a write of the stack pointer where
+it changes, and the PC set to a literal. So "only these change" is part of each statement.
 
 The other expected states are the hand-written states `core1`, `core2` and `second1` to
 `second4` of `Silmaril.Machine.AArch64.Step.Examples.Defs`. Of these, `core1`, `core2` and
@@ -110,24 +191,32 @@ rule's outcome is the expected one.
 A rejecting example is proved from the rules read backwards (`ExecRel.ret_inv`,
 `ExecRel.adds_inv` and the others of `Silmaril.Machine.AArch64.Rel.Thms`). Only the rules
 for that instruction can have given the outcome, and each of them gives an outcome that
-differs from the wrong one in one observation: the PC, a register or the flags. For a
-select or a conditional branch, the rule of the branch that is not taken is excluded by its
-premise.
+differs from the wrong one in one observation: the PC, a register, the stack pointer or
+the flags. For a select, a conditional branch or a compare and branch, the rule of the
+branch that is not taken is excluded by its premise. For a load, the byte at the address is
+a fact about the memory, which excludes the rule for the failed load, or the rule for the
+load that succeeds (`ldrb_offset_only`, `ldrb_pre_only`, `ldrb_post_only`).
 
 For a whole step, an accepting example is a rule of `Step` applied to facts that the kernel
 has checked: a fact about the example memory (`fetch_1000` and the others of
 `Silmaril.Machine.AArch64.Step.Examples.Thms`, or a failed fetch by
 `fetch_eq_none_of_misaligned` or `fetch_eq_none_of_not_executable`), and a fact about
-`decode` (`Silmaril.Machine.AArch64.Decode.Thms`). For the rule `executes` the last
-argument is the accepting example for the instruction: `adds_accepts`,
-`csinv_else_accepts`, `ret_accepts`, `blt_taken_accepts` and the others. A rejecting
+`decode` (`Silmaril.Machine.AArch64.Decode.Thms`). The rule `executes` takes five
+arguments. The fourth is what `ExecRel` allows for the instruction: for the examples on
+`memory` and `branchMemory` it is the accepting example for the instruction
+(`adds_accepts`, `csinv_else_accepts`, `ret_accepts`, `blt_taken_accepts` and the others),
+and for the examples on `loadMemory` and the memories after it the rule of `ExecRel` is
+applied in place. The fifth is the premise about the stack pointer: `nofun` for an
+instruction that is not a load from register 31, and a fact about SP for one that is. A
+rejecting
 example is proved from the rules of `Step` read backwards
 (`Step.eq_fetchFault_of_fetch_none` and the others of `Silmaril.Machine.AArch64.Rel.Thms`):
-the outcome of the one rule that fits the state differs from the wrong one. Five examples
+the outcome of the one rule that fits the state differs from the wrong one. Some examples
 apply a general fact to a fixture word: `step_adds_clears_upper`,
-`step_cmp_writes_nothing`, `step_csinv_all_ones`, `step_blt_pc_only` and
-`step_mov_clears_upper`. They hold for every outcome that retires, so they need no expected
-state.
+`step_cmp_writes_nothing`, `step_csinv_all_ones`, `step_blt_pc_only`,
+`step_mov_clears_upper`, `step_ldrb_clears_upper`, `step_ldrb_keeps_memory_and_flags`,
+`step_cbz_pc_only` and `step_movz_clears_upper`. They hold for every outcome that retires,
+so they need no expected state.
 
 ## What a rejecting example says
 
@@ -175,7 +264,8 @@ theorem ret_rejects_pc_plus_four :
   fun h => absurd (congrArg (·.core.pc) (Outcome.retired.inj h.ret_inv)) (by decide)
 
 /-- The mistake: a rule that faults. No rule gives `fetchFault`: every rule ends in
-`retired`. So in no state does RET end with `fetchFault`. -/
+`retired`, or, for an LDRB whose load fails, in `dataFault`. So in no state does RET end
+with `fetchFault`. -/
 theorem ret_rejects_fetchFault (m : MState) : ¬ ExecRel (.ret 30) m .fetchFault :=
   fun h => Outcome.noConfusion h.ret_inv
 
@@ -942,6 +1032,501 @@ theorem orr_rejects_flags_written :
         ⟨true, false, false, false⟩).setPC 0x1018#64, branchMemory⟩) :=
   fun h => absurd (congrArg (·.core.nzcv) (Outcome.retired.inj h.orr_inv)) (by decide)
 
+/-! ## LDRB
+
+The memory is `loadMemory` and the states are `loadCore` of
+`Silmaril.Machine.AArch64.Step.Examples.Defs`, with the registers an example needs written
+first. In `loadCore sp pc` register Xi holds `0xA5A5A5A5_A5A5A500 + i`, and the flags are
+N=1 Z=0 C=1 V=0. The data bytes are `68 ff 00 80 01 …` from `0x2000`, `5a` at `0x1800`,
+`a7` at `0x2800`, and `3c 99 02 03 04 05 …` from `0x8000`.
+
+An accepting example names the byte that is loaded; the premise of the rule, that the load
+gives this byte, is a fact about the memory, proved by the recipe. -/
+
+/-- LDRB with an unsigned offset, when the byte at the address is known: the only outcome
+the rules allow is the one of the rule `ldrbOffset` with that byte. From
+`ExecRel.ldrb_offset_inv`: the rule for the failed load is excluded by its premise. The
+rejecting examples use it. -/
+theorem ldrb_offset_only {m : MState} {o : Outcome} {rt rn : Reg} {imm12 : BitVec 12}
+    {byte : BitVec 8}
+    (loaded : loadByte m.memory (m.core.readXSP .w64 rn + BitVec.ofNat 64 imm12.toNat) =
+      some byte)
+    (h : ExecRel (.loadStoreImm .ldrb rt rn (.unsignedOffset imm12)) m o) :
+    o = .retired ⟨(m.core.writeX .w32 rt (BitVec.ofNat 32 byte.toNat)).setPC (m.core.pc + 4),
+      m.memory⟩ := by
+  rcases h.ldrb_offset_inv with ⟨_, loaded', rfl⟩ | ⟨failed, _⟩
+  · rw [Option.some.inj (loaded'.symm.trans loaded)]
+  · exact nomatch failed.symm.trans loaded
+
+/-- LDRB with pre-index, when the byte at the address is known: the only outcome the rules
+allow is the one of the rule `ldrbPre` with that byte. From `ExecRel.ldrb_pre_inv`. -/
+theorem ldrb_pre_only {m : MState} {o : Outcome} {rt rn : Reg} {imm9 : BitVec 9}
+    {byte : BitVec 8}
+    (loaded : loadByte m.memory (m.core.readXSP .w64 rn + BitVec.ofInt 64 imm9.toInt) =
+      some byte)
+    (h : ExecRel (.loadStoreImm .ldrb rt rn (.preIndex imm9)) m o) :
+    o = .retired ⟨((m.core.writeX .w32 rt (BitVec.ofNat 32 byte.toNat)).writeXSP .w64 rn
+      (m.core.readXSP .w64 rn + BitVec.ofInt 64 imm9.toInt)).setPC (m.core.pc + 4),
+      m.memory⟩ := by
+  rcases h.ldrb_pre_inv with ⟨_, loaded', rfl⟩ | ⟨failed, _⟩
+  · rw [Option.some.inj (loaded'.symm.trans loaded)]
+  · exact nomatch failed.symm.trans loaded
+
+/-- LDRB with post-index, when the byte at the base is known: the only outcome the rules
+allow is the one of the rule `ldrbPost` with that byte. From `ExecRel.ldrb_post_inv`. -/
+theorem ldrb_post_only {m : MState} {o : Outcome} {rt rn : Reg} {imm9 : BitVec 9}
+    {byte : BitVec 8} (loaded : loadByte m.memory (m.core.readXSP .w64 rn) = some byte)
+    (h : ExecRel (.loadStoreImm .ldrb rt rn (.postIndex imm9)) m o) :
+    o = .retired ⟨((m.core.writeX .w32 rt (BitVec.ofNat 32 byte.toNat)).writeXSP .w64 rn
+      (m.core.readXSP .w64 rn + BitVec.ofInt 64 imm9.toInt)).setPC (m.core.pc + 4),
+      m.memory⟩ := by
+  rcases h.ldrb_post_inv with ⟨_, loaded', rfl⟩ | ⟨failed, _⟩
+  · rw [Option.some.inj (loaded'.symm.trans loaded)]
+  · exact nomatch failed.symm.trans loaded
+
+/-- LDRB with an unsigned offset, when the load at the address fails: the only outcome
+the rules allow is `dataFault`, whatever the target register is. From
+`ExecRel.ldrb_offset_inv`: the rule for the load that succeeds is excluded by its
+premise. -/
+theorem ldrb_offset_fault_only {m : MState} {o : Outcome} {rt rn : Reg} {imm12 : BitVec 12}
+    (failed : loadByte m.memory (m.core.readXSP .w64 rn + BitVec.ofNat 64 imm12.toNat) = none)
+    (h : ExecRel (.loadStoreImm .ldrb rt rn (.unsignedOffset imm12)) m o) : o = .dataFault := by
+  rcases h.ldrb_offset_inv with ⟨_, loaded, _⟩ | ⟨_, rfl⟩
+  · exact nomatch failed.symm.trans loaded
+  · rfl
+
+/-- `LDRB W2, [X1, #-1]!`, the word `385ffc22`, with X1 = `0x2004`: pre-index with
+`imm9 = 0x1FF`, which is `-1` as a signed 9-bit number. The address is `0x2004 - 1 =
+0x2003`, where the byte is `80`. X2 = `0x00000000_00000080`: the byte has its top bit set
+and is extended with zeros. Then X1 gets the address, `0x2003`. The PC moves from `0x1000`
+to `0x1004`. -/
+theorem ldrb_pre_negative_accepts :
+    ExecRel (.loadStoreImm .ldrb 2 1 (.preIndex 0x1ff#9))
+      ⟨(loadCore 0x8000#64 0x1000#64).writeX .w64 1 0x2004#64, loadMemory⟩
+      (.retired ⟨((((loadCore 0x8000#64 0x1000#64).writeX .w64 1 0x2004#64).writeX .w64 2
+        0x80#64).writeX .w64 1 0x2003#64).setPC 0x1004#64, loadMemory⟩) :=
+  .ldrbPre (byte := 0x80#8) 2 1 0x1ff#9 (by simp only [aarch64_image]; decide)
+
+/-- The mistake: `imm9` extended with zeros, not with the sign bit. The address would be
+`0x2004 + 0x1ff = 0x2203`, where nothing is mapped, and the load would fail. The rules read
+`0x2003`, where the byte is `80`, so `dataFault` is not allowed. -/
+theorem ldrb_pre_negative_rejects_dataFault :
+    ¬ ExecRel (.loadStoreImm .ldrb 2 1 (.preIndex 0x1ff#9))
+      ⟨(loadCore 0x8000#64 0x1000#64).writeX .w64 1 0x2004#64, loadMemory⟩ .dataFault :=
+  fun h => Outcome.noConfusion
+    (ldrb_pre_only (byte := 0x80#8) (by simp only [aarch64_image]; decide) h)
+
+/-- `LDRB W3, [X4], #-1`, the word `385ff483`, with X4 = `0x2004`: post-index. The address
+is `0x2004` itself, where the byte is `01`, so X3 = `0x01`; then X4 gets `0x2004 - 1 =
+0x2003`. With `ldrb_pre_negative_accepts`: the same base and the same offset, and the
+other byte. -/
+theorem ldrb_post_negative_accepts :
+    ExecRel (.loadStoreImm .ldrb 3 4 (.postIndex 0x1ff#9))
+      ⟨(loadCore 0x8000#64 0x1000#64).writeX .w64 4 0x2004#64, loadMemory⟩
+      (.retired ⟨((((loadCore 0x8000#64 0x1000#64).writeX .w64 4 0x2004#64).writeX .w64 3
+        0x01#64).writeX .w64 4 0x2003#64).setPC 0x1004#64, loadMemory⟩) :=
+  .ldrbPost (byte := 0x01#8) 3 4 0x1ff#9 (by simp only [aarch64_image]; decide)
+
+/-- `LDRB W3, [X1], #-256`, the word `38500423`, with X1 = `0x2000`: post-index with
+`imm9 = 0x100`, the smallest offset. X3 = `0x68`, the byte at `0x2000`, and X1 becomes
+`0x2000 - 0x100 = 0x1f00`. -/
+theorem ldrb_post_smallest_accepts :
+    ExecRel (.loadStoreImm .ldrb 3 1 (.postIndex 0x100#9))
+      ⟨(loadCore 0x8000#64 0x1000#64).writeX .w64 1 0x2000#64, loadMemory⟩
+      (.retired ⟨((((loadCore 0x8000#64 0x1000#64).writeX .w64 1 0x2000#64).writeX .w64 3
+        0x68#64).writeX .w64 1 0x1f00#64).setPC 0x1004#64, loadMemory⟩) :=
+  .ldrbPost (byte := 0x68#8) 3 1 0x100#9 (by simp only [aarch64_image]; decide)
+
+/-- `LDRB W3, [X1], #255`, the word `384ff423`, with X1 = `0x2000`: post-index with
+`imm9 = 0x0FF`, the largest offset. X3 = `0x68`, and X1 becomes `0x2000 + 0xff =
+0x20ff`. -/
+theorem ldrb_post_largest_accepts :
+    ExecRel (.loadStoreImm .ldrb 3 1 (.postIndex 0x0ff#9))
+      ⟨(loadCore 0x8000#64 0x1000#64).writeX .w64 1 0x2000#64, loadMemory⟩
+      (.retired ⟨((((loadCore 0x8000#64 0x1000#64).writeX .w64 1 0x2000#64).writeX .w64 3
+        0x68#64).writeX .w64 1 0x20ff#64).setPC 0x1004#64, loadMemory⟩) :=
+  .ldrbPost (byte := 0x68#8) 3 1 0x0ff#9 (by simp only [aarch64_image]; decide)
+
+/-- `LDRB W0, [X1, #2048]`, the word `39600020`, with X1 = `0x2000`: unsigned offset with
+`imm12 = 0x800`, whose top bit is set. The address is `0x2000 + 0x800 = 0x2800`, where the
+byte is `a7`, so X0 = `0xA7`. X1 is not written. -/
+theorem ldrb_offset_high_accepts :
+    ExecRel (.loadStoreImm .ldrb 0 1 (.unsignedOffset 0x800#12))
+      ⟨(loadCore 0x8000#64 0x1000#64).writeX .w64 1 0x2000#64, loadMemory⟩
+      (.retired ⟨(((loadCore 0x8000#64 0x1000#64).writeX .w64 1 0x2000#64).writeX .w64 0
+        0xA7#64).setPC 0x1004#64, loadMemory⟩) :=
+  .ldrbOffset (byte := 0xA7#8) 0 1 0x800#12 (by simp only [aarch64_image]; decide)
+
+/-- The mistake: `imm12` read as a signed number. `0x800` would be `-2048`, and the address
+`0x2000 - 0x800 = 0x1800`, where a readable byte `5a` lies, so the load would not fail and
+X0 would be `0x5A`. The rules give X0 = `0xA7`. -/
+theorem ldrb_offset_high_rejects_signed :
+    ¬ ExecRel (.loadStoreImm .ldrb 0 1 (.unsignedOffset 0x800#12))
+      ⟨(loadCore 0x8000#64 0x1000#64).writeX .w64 1 0x2000#64, loadMemory⟩
+      (.retired ⟨(((loadCore 0x8000#64 0x1000#64).writeX .w64 1 0x2000#64).writeX .w64 0
+        0x5A#64).setPC 0x1004#64, loadMemory⟩) :=
+  fun h => absurd (congrArg (·.core.readX .w64 0) (Outcome.retired.inj
+    (ldrb_offset_only (byte := 0xA7#8) (by simp only [aarch64_image]; decide) h))) (by decide)
+
+/-- `LDRB W0, [X1, #4095]`, the word `397ffc20`, with X1 = `0x1801`: the largest unsigned
+offset. The address is `0x1801 + 0xfff = 0x2800`, and X0 = `0xA7`. -/
+theorem ldrb_offset_largest_accepts :
+    ExecRel (.loadStoreImm .ldrb 0 1 (.unsignedOffset 0xfff#12))
+      ⟨(loadCore 0x8000#64 0x1000#64).writeX .w64 1 0x1801#64, loadMemory⟩
+      (.retired ⟨(((loadCore 0x8000#64 0x1000#64).writeX .w64 1 0x1801#64).writeX .w64 0
+        0xA7#64).setPC 0x1004#64, loadMemory⟩) :=
+  .ldrbOffset (byte := 0xA7#8) 0 1 0xfff#12 (by simp only [aarch64_image]; decide)
+
+/-- `LDRB W0, [SP, #5]`, the word `394017e0`, with SP = `0x8000`: register 31 as the base
+is the stack pointer. The address is `0x8005`, where the byte is `05`, so X0 = `0x05`. The
+stack pointer is not written. -/
+theorem ldrb_offset_sp_accepts :
+    ExecRel (.loadStoreImm .ldrb 0 31 (.unsignedOffset 5#12))
+      ⟨loadCore 0x8000#64 0x1000#64, loadMemory⟩
+      (.retired ⟨((loadCore 0x8000#64 0x1000#64).writeX .w64 0 0x05#64).setPC 0x1004#64,
+        loadMemory⟩) :=
+  .ldrbOffset (byte := 0x05#8) 0 31 5#12 (by simp only [aarch64_image]; decide)
+
+/-- `LDRB W0, [SP, #16]!`, the word `38410fe0`, with SP = `0x7ff0`: pre-index with the
+stack pointer as the base. The address is `0x7ff0 + 16 = 0x8000`, where the byte is `3c`,
+so X0 = `0x3C`; then the stack pointer gets that address, `0x8000`. -/
+theorem ldrb_pre_sp_accepts :
+    ExecRel (.loadStoreImm .ldrb 0 31 (.preIndex 0x010#9))
+      ⟨loadCore 0x7ff0#64 0x1000#64, loadMemory⟩
+      (.retired ⟨(((loadCore 0x7ff0#64 0x1000#64).writeX .w64 0 0x3C#64).writeSP .w64
+        0x8000#64).setPC 0x1004#64, loadMemory⟩) :=
+  .ldrbPre (byte := 0x3C#8) 0 31 0x010#9 (by simp only [aarch64_image]; decide)
+
+/-- `LDRB WZR, [SP], #1`, the word `384017ff`, with SP = `0x8000`: both register fields
+are 31. The base is the stack pointer and the target is the zero register: the byte at
+`0x8000` is read and dropped, and the stack pointer becomes `0x8001`. No X register
+changes. -/
+theorem ldrb_post_zr_sp_accepts :
+    ExecRel (.loadStoreImm .ldrb 31 31 (.postIndex 1#9))
+      ⟨loadCore 0x8000#64 0x1000#64, loadMemory⟩
+      (.retired ⟨((loadCore 0x8000#64 0x1000#64).writeSP .w64 0x8001#64).setPC 0x1004#64,
+        loadMemory⟩) :=
+  .ldrbPost (byte := 0x3C#8) 31 31 1#9 (by simp only [aarch64_image]; decide)
+
+/-- `LDRB WZR, [SP, #1]!`, the word `38401fff`, with SP = `0x8000`: the same with
+pre-index. The byte at `0x8001` (`99`) is read and dropped, and the stack pointer becomes
+`0x8001`. -/
+theorem ldrb_pre_zr_sp_accepts :
+    ExecRel (.loadStoreImm .ldrb 31 31 (.preIndex 1#9))
+      ⟨loadCore 0x8000#64 0x1000#64, loadMemory⟩
+      (.retired ⟨((loadCore 0x8000#64 0x1000#64).writeSP .w64 0x8001#64).setPC 0x1004#64,
+        loadMemory⟩) :=
+  .ldrbPre (byte := 0x99#8) 31 31 1#9 (by simp only [aarch64_image]; decide)
+
+/-- `LDRB W5, [X7, #3]`, the word `39400ce5`, with X7 = `0x2000`: three different values
+in the three fields. The address is `0x2003`, where the byte is `80`, so X5 =
+`0x00000000_00000080`. -/
+theorem ldrb_offset_fields_accepts :
+    ExecRel (.loadStoreImm .ldrb 5 7 (.unsignedOffset 3#12))
+      ⟨(loadCore 0x8000#64 0x1000#64).writeX .w64 7 0x2000#64, loadMemory⟩
+      (.retired ⟨(((loadCore 0x8000#64 0x1000#64).writeX .w64 7 0x2000#64).writeX .w64 5
+        0x80#64).setPC 0x1004#64, loadMemory⟩) :=
+  .ldrbOffset (byte := 0x80#8) 5 7 3#12 (by simp only [aarch64_image]; decide)
+
+/-- `LDRB W1, [X1]`, the word `39400021`, with X1 = `0x2003`: the base register is also
+the target. Without writeback this is defined: the address is read from X1 first, the byte
+there is `80`, and X1 becomes `0x80`. -/
+theorem ldrb_offset_same_register_accepts :
+    ExecRel (.loadStoreImm .ldrb 1 1 (.unsignedOffset 0#12))
+      ⟨(loadCore 0x8000#64 0x1000#64).writeX .w64 1 0x2003#64, loadMemory⟩
+      (.retired ⟨(((loadCore 0x8000#64 0x1000#64).writeX .w64 1 0x2003#64).writeX .w64 1
+        0x80#64).setPC 0x1004#64, loadMemory⟩) :=
+  .ldrbOffset (byte := 0x80#8) 1 1 0#12 (by simp only [aarch64_image]; decide)
+
+/-! ## CBZ and CBNZ -/
+
+/-- `CBZ WZR` with `imm19 = 3`, the word `3400007f`: register 31 is the zero register, so
+the branch is taken, and the PC moves from `0x1000` to `0x1000 + 12 = 0x100c`. The stack
+pointer holds `0x8000`, which is not zero. -/
+theorem cbz_zr_accepts :
+    ExecRel (.compareBranch .w32 .cbz 31 3#19) ⟨loadCore 0x8000#64 0x1000#64, loadMemory⟩
+      (.retired ⟨(loadCore 0x8000#64 0x1000#64).setPC 0x100c#64, loadMemory⟩) :=
+  .cbzTaken .w32 31 3#19 (by decide)
+
+/-- The mistake: register 31 read as the stack pointer. SP is `0x8000`, not zero, so the
+branch would not be taken and the PC would be `0x1004`. The rules give `0x100c`. -/
+theorem cbz_zr_rejects_sp :
+    ¬ ExecRel (.compareBranch .w32 .cbz 31 3#19) ⟨loadCore 0x8000#64 0x1000#64, loadMemory⟩
+      (.retired ⟨(loadCore 0x8000#64 0x1000#64).setPC 0x1004#64, loadMemory⟩) :=
+  fun h => h.cbz_inv.elim
+    (fun e => absurd (congrArg (·.core.pc) (Outcome.retired.inj e.2)) (by decide))
+    (fun e => absurd e.1 (by decide))
+
+/-- `CBNZ XZR` with `imm19 = 0x7FFFD`, the word `b5ffffbf`: the zero register is zero, so
+the branch is not taken, and the PC moves from `0x1000` to `0x1004`. The offset, `-12`, is
+not used. -/
+theorem cbnz_zr_accepts :
+    ExecRel (.compareBranch .w64 .cbnz 31 0x7fffd#19)
+      ⟨loadCore 0x8000#64 0x1000#64, loadMemory⟩
+      (.retired ⟨(loadCore 0x8000#64 0x1000#64).setPC 0x1004#64, loadMemory⟩) :=
+  .cbnzNotTaken .w64 31 0x7fffd#19 (by decide)
+
+/-- `CBZ X1` with `imm19 = 0`, the word `b4000001`, and X1 = `0xFFFFFFFF_00000000`: the
+64-bit form tests all 64 bits, and the upper half is not zero. The branch is not taken:
+the PC moves from `0x1000` to `0x1004`. -/
+theorem cbz_x_upper_accepts :
+    ExecRel (.compareBranch .w64 .cbz 1 0#19)
+      ⟨(loadCore 0x8000#64 0x1000#64).writeX .w64 1 0xFFFFFFFF00000000#64, loadMemory⟩
+      (.retired ⟨((loadCore 0x8000#64 0x1000#64).writeX .w64 1 0xFFFFFFFF00000000#64).setPC
+        0x1004#64, loadMemory⟩) :=
+  .cbzNotTaken .w64 1 0#19 (by decide)
+
+/-- The mistake: the 64-bit form testing bits 31:0 only. The low half of X1 is zero, so the
+branch would be taken, to the instruction itself at `0x1000`. The rules give `0x1004`. -/
+theorem cbz_x_upper_rejects_taken :
+    ¬ ExecRel (.compareBranch .w64 .cbz 1 0#19)
+      ⟨(loadCore 0x8000#64 0x1000#64).writeX .w64 1 0xFFFFFFFF00000000#64, loadMemory⟩
+      (.retired ⟨((loadCore 0x8000#64 0x1000#64).writeX .w64 1 0xFFFFFFFF00000000#64).setPC
+        0x1000#64, loadMemory⟩) :=
+  fun h => h.cbz_inv.elim (fun e => absurd e.1 (by decide))
+    (fun e => absurd (congrArg (·.core.pc) (Outcome.retired.inj e.2)) (by decide))
+
+/-- The same `CBZ X1` with X1 = 0: the branch is taken, with the offset 0, to the
+instruction itself. The PC stays `0x1000`, as the target of a taken branch and not as a PC
+that was not advanced. -/
+theorem cbz_x_self_accepts :
+    ExecRel (.compareBranch .w64 .cbz 1 0#19)
+      ⟨(loadCore 0x8000#64 0x1000#64).writeX .w64 1 0x0#64, loadMemory⟩
+      (.retired ⟨((loadCore 0x8000#64 0x1000#64).writeX .w64 1 0x0#64).setPC 0x1000#64,
+        loadMemory⟩) :=
+  .cbzTaken .w64 1 0#19 (by decide)
+
+/-- `CBNZ X3` with `imm19 = 2`, the word `b5000043`, and X3 = `0x00000001_00000000`: the
+64-bit form sees bit 32, so the register is not zero and the branch is taken. The PC moves
+from `0x1000` to `0x1008`. -/
+theorem cbnz_x_upper_accepts :
+    ExecRel (.compareBranch .w64 .cbnz 3 2#19)
+      ⟨(loadCore 0x8000#64 0x1000#64).writeX .w64 3 0x100000000#64, loadMemory⟩
+      (.retired ⟨((loadCore 0x8000#64 0x1000#64).writeX .w64 3 0x100000000#64).setPC
+        0x1008#64, loadMemory⟩) :=
+  .cbnzTaken .w64 3 2#19 (by decide)
+
+/-- `CBNZ W2` with `imm19 = 0x7FFFB`, the word `35ffff62`, and X2 = `0x80000000`: bit 31
+alone is set, and the register is not zero. `0x7FFFB` is `-5` as a signed 19-bit number,
+so the offset is `-20` and the PC moves from `0x1000` to `0x1000 - 20 = 0xfec`. -/
+theorem cbnz_w_backward_accepts :
+    ExecRel (.compareBranch .w32 .cbnz 2 0x7fffb#19)
+      ⟨(loadCore 0x8000#64 0x1000#64).writeX .w64 2 0x80000000#64, loadMemory⟩
+      (.retired ⟨((loadCore 0x8000#64 0x1000#64).writeX .w64 2 0x80000000#64).setPC
+        0xfec#64, loadMemory⟩) :=
+  .cbnzTaken .w32 2 0x7fffb#19 (by decide)
+
+/-- `CBNZ X30` with `imm19 = 4`, the word `b500009e`: X30 holds `0xA5A5A5A5_A5A5A51E`,
+which is not zero, so the branch is taken to `0x1000 + 16 = 0x1010`. Register 30 is an
+ordinary register here, not the link register. -/
+theorem cbnz_x30_accepts :
+    ExecRel (.compareBranch .w64 .cbnz 30 4#19) ⟨loadCore 0x8000#64 0x1000#64, loadMemory⟩
+      (.retired ⟨(loadCore 0x8000#64 0x1000#64).setPC 0x1010#64, loadMemory⟩) :=
+  .cbnzTaken .w64 30 4#19 (by decide)
+
+/-! ## MOVZ -/
+
+/-- `MOVZ X1, #0x8001`, the word `d2900021`: `hw = 0`, so X1 = `0x8001 * 2^0`, which is
+`0x00000000_00008001`. Nothing of the old value `0xA5A5A5A5_A5A5A501` is left. The flags
+stay, and the PC moves from `0x1000` to `0x1004`. -/
+theorem movz_x_accepts :
+    ExecRel (.moveWide .w64 .movz 1 0x8001#16 0#2) ⟨loadCore 0x8000#64 0x1000#64, loadMemory⟩
+      (.retired ⟨((loadCore 0x8000#64 0x1000#64).writeX .w64 1 0x0000000000008001#64).setPC
+        0x1004#64, loadMemory⟩) :=
+  .movz ⟨loadCore 0x8000#64 0x1000#64, loadMemory⟩ .w64 1 0x8001#16 0#2
+
+/-- `MOVZ W1, #0x8001`, the word `52900021`: the same value at 32 bits. The 32-bit write
+clears bits 63:32, so X1 is `0x00000000_00008001` here too. -/
+theorem movz_w_accepts :
+    ExecRel (.moveWide .w32 .movz 1 0x8001#16 0#2) ⟨loadCore 0x8000#64 0x1000#64, loadMemory⟩
+      (.retired ⟨((loadCore 0x8000#64 0x1000#64).writeX .w64 1 0x0000000000008001#64).setPC
+        0x1004#64, loadMemory⟩) :=
+  .movz ⟨loadCore 0x8000#64 0x1000#64, loadMemory⟩ .w32 1 0x8001#16 0#2
+
+/-- The mistake: the immediate sign-extended. `0x8001` has its top bit set; extended with
+ones it would be `0xFFFFFFFF_FFFF8001`. The rule gives `0x00000000_00008001`. -/
+theorem movz_w_rejects_sign_extended :
+    ¬ ExecRel (.moveWide .w32 .movz 1 0x8001#16 0#2)
+      ⟨loadCore 0x8000#64 0x1000#64, loadMemory⟩
+      (.retired ⟨((loadCore 0x8000#64 0x1000#64).writeX .w64 1 0xFFFFFFFFFFFF8001#64).setPC
+        0x1004#64, loadMemory⟩) :=
+  fun h => absurd (congrArg (·.core.readX .w64 1) (Outcome.retired.inj h.movz_inv)) (by decide)
+
+/-- `MOVZ W1, #0x8001, LSL #16`, the word `52b00021`: `hw = 1`, so the value is
+`0x8001 * 2^16 = 0x80010000`, and X1 = `0x00000000_80010000`. Bit 31 is set and bits 63:32
+are zero: the 32-bit write extends with zeros. -/
+theorem movz_w_shifted_accepts :
+    ExecRel (.moveWide .w32 .movz 1 0x8001#16 1#2) ⟨loadCore 0x8000#64 0x1000#64, loadMemory⟩
+      (.retired ⟨((loadCore 0x8000#64 0x1000#64).writeX .w64 1 0x0000000080010000#64).setPC
+        0x1004#64, loadMemory⟩) :=
+  .movz ⟨loadCore 0x8000#64 0x1000#64, loadMemory⟩ .w32 1 0x8001#16 1#2
+
+/-- The mistake: a shift by `hw`, not by `16 * hw`. `0x8001` shifted left by 1 is
+`0x00010002`. The rule gives `0x80010000`. -/
+theorem movz_w_shifted_rejects_shift_by_hw :
+    ¬ ExecRel (.moveWide .w32 .movz 1 0x8001#16 1#2)
+      ⟨loadCore 0x8000#64 0x1000#64, loadMemory⟩
+      (.retired ⟨((loadCore 0x8000#64 0x1000#64).writeX .w64 1 0x0000000000010002#64).setPC
+        0x1004#64, loadMemory⟩) :=
+  fun h => absurd (congrArg (·.core.readX .w64 1) (Outcome.retired.inj h.movz_inv)) (by decide)
+
+/-- The mistake: the 32-bit result sign-extended to 64 bits. Bit 31 of `0x80010000` is
+set; extended with ones X1 would be `0xFFFFFFFF_80010000`. The rule gives
+`0x00000000_80010000`. -/
+theorem movz_w_shifted_rejects_sign_extended :
+    ¬ ExecRel (.moveWide .w32 .movz 1 0x8001#16 1#2)
+      ⟨loadCore 0x8000#64 0x1000#64, loadMemory⟩
+      (.retired ⟨((loadCore 0x8000#64 0x1000#64).writeX .w64 1 0xFFFFFFFF80010000#64).setPC
+        0x1004#64, loadMemory⟩) :=
+  fun h => absurd (congrArg (·.core.readX .w64 1) (Outcome.retired.inj h.movz_inv)) (by decide)
+
+/-- The mistake: a 32-bit write that keeps bits 63:32. X1 held `0xA5A5A5A5_A5A5A501`; with
+the upper half kept it would be `0xA5A5A5A5_80010000`. The rule gives
+`0x00000000_80010000`. -/
+theorem movz_w_shifted_rejects_upper_kept :
+    ¬ ExecRel (.moveWide .w32 .movz 1 0x8001#16 1#2)
+      ⟨loadCore 0x8000#64 0x1000#64, loadMemory⟩
+      (.retired ⟨((loadCore 0x8000#64 0x1000#64).writeX .w64 1 0xA5A5A5A580010000#64).setPC
+        0x1004#64, loadMemory⟩) :=
+  fun h => absurd (congrArg (·.core.readX .w64 1) (Outcome.retired.inj h.movz_inv)) (by decide)
+
+/-- `MOVZ X1, #0x8001, LSL #32`, the word `d2d00021`: `hw = 2`, so X1 =
+`0x8001 * 2^32 = 0x00008001_00000000`. -/
+theorem movz_x_shift32_accepts :
+    ExecRel (.moveWide .w64 .movz 1 0x8001#16 2#2) ⟨loadCore 0x8000#64 0x1000#64, loadMemory⟩
+      (.retired ⟨((loadCore 0x8000#64 0x1000#64).writeX .w64 1 0x0000800100000000#64).setPC
+        0x1004#64, loadMemory⟩) :=
+  .movz ⟨loadCore 0x8000#64 0x1000#64, loadMemory⟩ .w64 1 0x8001#16 2#2
+
+/-- `MOVZ X1, #0x8001, LSL #48`, the word `d2f00021`: `hw = 3`, so X1 =
+`0x8001 * 2^48 = 0x80010000_00000000`. The top bit of the immediate is bit 63. -/
+theorem movz_x_shift48_accepts :
+    ExecRel (.moveWide .w64 .movz 1 0x8001#16 3#2) ⟨loadCore 0x8000#64 0x1000#64, loadMemory⟩
+      (.retired ⟨((loadCore 0x8000#64 0x1000#64).writeX .w64 1 0x8001000000000000#64).setPC
+        0x1004#64, loadMemory⟩) :=
+  .movz ⟨loadCore 0x8000#64 0x1000#64, loadMemory⟩ .w64 1 0x8001#16 3#2
+
+/-- `MOVZ XZR, #0x5`, the word `d28000bf`: register 31 as the destination is the zero
+register, so nothing is written. Only the PC changes; the stack pointer stays `0x8000`. -/
+theorem movz_x_zr_accepts :
+    ExecRel (.moveWide .w64 .movz 31 5#16 0#2) ⟨loadCore 0x8000#64 0x1000#64, loadMemory⟩
+      (.retired ⟨(loadCore 0x8000#64 0x1000#64).setPC 0x1004#64, loadMemory⟩) :=
+  .movz ⟨loadCore 0x8000#64 0x1000#64, loadMemory⟩ .w64 31 5#16 0#2
+
+/-- `MOVZ WZR, #0xFFFF, LSL #16`, the word `52bfffff`: the same at 32 bits. Only the PC
+changes. -/
+theorem movz_w_zr_accepts :
+    ExecRel (.moveWide .w32 .movz 31 0xffff#16 1#2) ⟨loadCore 0x8000#64 0x1000#64, loadMemory⟩
+      (.retired ⟨(loadCore 0x8000#64 0x1000#64).setPC 0x1004#64, loadMemory⟩) :=
+  .movz ⟨loadCore 0x8000#64 0x1000#64, loadMemory⟩ .w32 31 0xffff#16 1#2
+
+/-- `MOVZ X2, #0xFFFF, LSL #48`, the word `d2ffffe2`: the largest immediate at the largest
+shift, X2 = `0xFFFF0000_00000000`. -/
+theorem movz_x_largest_accepts :
+    ExecRel (.moveWide .w64 .movz 2 0xffff#16 3#2) ⟨loadCore 0x8000#64 0x1000#64, loadMemory⟩
+      (.retired ⟨((loadCore 0x8000#64 0x1000#64).writeX .w64 2 0xFFFF000000000000#64).setPC
+        0x1004#64, loadMemory⟩) :=
+  .movz ⟨loadCore 0x8000#64 0x1000#64, loadMemory⟩ .w64 2 0xffff#16 3#2
+
+/-- `MOVZ X2, #0x1, LSL #32`, the word `d2c00022`: X2 = `2^32 = 0x00000001_00000000`. -/
+theorem movz_x_bit32_accepts :
+    ExecRel (.moveWide .w64 .movz 2 1#16 2#2) ⟨loadCore 0x8000#64 0x1000#64, loadMemory⟩
+      (.retired ⟨((loadCore 0x8000#64 0x1000#64).writeX .w64 2 0x0000000100000000#64).setPC
+        0x1004#64, loadMemory⟩) :=
+  .movz ⟨loadCore 0x8000#64 0x1000#64, loadMemory⟩ .w64 2 1#16 2#2
+
+/-- `MOVZ X0, #0xBEEF`, the word `d297dde0`: X0 = `0x00000000_0000BEEF`. -/
+theorem movz_x_beef_accepts :
+    ExecRel (.moveWide .w64 .movz 0 0xbeef#16 0#2) ⟨loadCore 0x8000#64 0x1000#64, loadMemory⟩
+      (.retired ⟨((loadCore 0x8000#64 0x1000#64).writeX .w64 0 0x000000000000BEEF#64).setPC
+        0x1004#64, loadMemory⟩) :=
+  .movz ⟨loadCore 0x8000#64 0x1000#64, loadMemory⟩ .w64 0 0xbeef#16 0#2
+
+/-- `MOVZ X1, #0x1234, LSL #48`, the word `d2e24681`: X1 = `0x12340000_00000000`. -/
+theorem movz_x_1234_accepts :
+    ExecRel (.moveWide .w64 .movz 1 0x1234#16 3#2) ⟨loadCore 0x8000#64 0x1000#64, loadMemory⟩
+      (.retired ⟨((loadCore 0x8000#64 0x1000#64).writeX .w64 1 0x1234000000000000#64).setPC
+        0x1004#64, loadMemory⟩) :=
+  .movz ⟨loadCore 0x8000#64 0x1000#64, loadMemory⟩ .w64 1 0x1234#16 3#2
+
+/-- `MOVZ X0, #0`, the word `d2800000` of `strlen`, which the assembler writes
+`MOV X0, #0`: X0, which held `0xA5A5A5A5_A5A5A500`, becomes 0. -/
+theorem movz_x_zero_accepts :
+    ExecRel (.moveWide .w64 .movz 0 0#16 0#2) ⟨loadCore 0x8000#64 0x1000#64, loadMemory⟩
+      (.retired ⟨((loadCore 0x8000#64 0x1000#64).writeX .w64 0 0x0#64).setPC 0x1004#64,
+        loadMemory⟩) :=
+  .movz ⟨loadCore 0x8000#64 0x1000#64, loadMemory⟩ .w64 0 0#16 0#2
+
+/-! ## NOP -/
+
+/-- `NOP`, the word `d503201f`: only the PC changes, from `0x1000` to `0x1004`. -/
+theorem nop_accepts :
+    ExecRel .nop ⟨loadCore 0x8000#64 0x1000#64, loadMemory⟩
+      (.retired ⟨(loadCore 0x8000#64 0x1000#64).setPC 0x1004#64, loadMemory⟩) :=
+  .nop ⟨loadCore 0x8000#64 0x1000#64, loadMemory⟩
+
+/-- The mistake: an instruction that does nothing at all. With the PC still at `0x1000`
+the machine would run the NOP for ever. The rule gives PC = `0x1004`. -/
+theorem nop_rejects_pc_not_advanced :
+    ¬ ExecRel .nop ⟨loadCore 0x8000#64 0x1000#64, loadMemory⟩
+      (.retired ⟨loadCore 0x8000#64 0x1000#64, loadMemory⟩) :=
+  fun h => absurd (congrArg (·.core.pc) (Outcome.retired.inj h.nop_inv)) (by decide)
+
+/-! ## Far targets and addresses that wrap -/
+
+/-- `CBZ WZR` with `imm19 = 0x100`, the word `3400201f`, at `0x1000`: the offset is
+`4 * 0x100 = 0x400`, and the PC becomes `0x1400`. -/
+theorem cbz_far_accepts :
+    ExecRel (.compareBranch .w32 .cbz 31 0x100#19) ⟨loadCore 0x8000#64 0x1000#64, loadMemory⟩
+      (.retired ⟨(loadCore 0x8000#64 0x1000#64).setPC 0x1400#64, loadMemory⟩) :=
+  .cbzTaken .w32 31 0x100#19 (by decide)
+
+/-- `CBZ XZR` with `imm19 = 0x40000`, the word `b480001f`, at `0x200000`: `imm19` is
+`-2^18` as a signed number, the offset is `-2^20 = -0x100000`, the largest backward branch,
+and the PC becomes `0x100000`. -/
+theorem cbz_largest_backward_accepts :
+    ExecRel (.compareBranch .w64 .cbz 31 0x40000#19)
+      ⟨loadCore 0x8000#64 0x200000#64, loadMemory⟩
+      (.retired ⟨(loadCore 0x8000#64 0x200000#64).setPC 0x100000#64, loadMemory⟩) :=
+  .cbzTaken .w64 31 0x40000#19 (by decide)
+
+/-- `CBNZ X30` with `imm19 = 0x3FFFF`, the word `b57ffffe`, at `0x1000`: X30 is not zero.
+The offset is `4 * (2^18 - 1) = 0xffffc`, the largest forward branch, and the PC becomes
+`0x100ffc`. -/
+theorem cbnz_largest_forward_accepts :
+    ExecRel (.compareBranch .w64 .cbnz 30 0x3ffff#19)
+      ⟨loadCore 0x8000#64 0x1000#64, loadMemory⟩
+      (.retired ⟨(loadCore 0x8000#64 0x1000#64).setPC 0x100ffc#64, loadMemory⟩) :=
+  .cbnzTaken .w64 30 0x3ffff#19 (by decide)
+
+/-- `CBZ XZR` with `imm19 = 0x7FFFF`, the word `b4ffffff`, at PC 0: the offset is `-4`, and
+the target wraps below zero to `0xFFFFFFFF_FFFFFFFC`. -/
+theorem cbz_wraps_accepts :
+    ExecRel (.compareBranch .w64 .cbz 31 0x7ffff#19) ⟨loadCore 0x8000#64 0x0#64, loadMemory⟩
+      (.retired ⟨(loadCore 0x8000#64 0x0#64).setPC 0xFFFFFFFFFFFFFFFC#64, loadMemory⟩) :=
+  .cbzTaken .w64 31 0x7ffff#19 (by decide)
+
+/-- `MOVZ X1, #0x8001, LSL #16`, the word `d2b00021`: the 64-bit form with `hw = 1`. X1 =
+`0x8001 * 2^16 = 0x00000000_80010000`, the same value as the 32-bit form gives
+(`movz_w_shifted_accepts`). -/
+theorem movz_x_shifted_accepts :
+    ExecRel (.moveWide .w64 .movz 1 0x8001#16 1#2) ⟨loadCore 0x8000#64 0x1000#64, loadMemory⟩
+      (.retired ⟨((loadCore 0x8000#64 0x1000#64).writeX .w64 1 0x0000000080010000#64).setPC
+        0x1004#64, loadMemory⟩) :=
+  .movz ⟨loadCore 0x8000#64 0x1000#64, loadMemory⟩ .w64 1 0x8001#16 1#2
+
+/-- `LDRB W2, [X1, #-1]!`, the word `385ffc22`, with X1 = 0, in the first example memory
+`memory`: the address `0 - 1` wraps to `0xFFFFFFFF_FFFFFFFF`, the last byte of the address
+space, which is mapped and readable there and holds `d6`. X2 = `0xD6`, and X1 becomes
+`0xFFFFFFFF_FFFFFFFF`. The offset `-1` is the 64-bit vector of all ones, and the sum is on
+64 bits. -/
+theorem ldrb_pre_wraps_accepts :
+    ExecRel (.loadStoreImm .ldrb 2 1 (.preIndex 0x1ff#9))
+      ⟨(loadCore 0x8000#64 0x1000#64).writeX .w64 1 0x0#64, memory⟩
+      (.retired ⟨((((loadCore 0x8000#64 0x1000#64).writeX .w64 1 0x0#64).writeX .w64 2
+        0xD6#64).writeX .w64 1 0xFFFFFFFFFFFFFFFF#64).setPC 0x1004#64, memory⟩) :=
+  .ldrbPre (byte := 0xD6#8) 2 1 0x1ff#9 (by simp only [aarch64_image]; decide)
+
 /-! ## A whole step
 
 The memory is `memory` of `Silmaril.Machine.AArch64.Step.Examples.Defs`. The facts about it
@@ -977,19 +1562,19 @@ decodes to `ADDS W0, W0, W1`, and `0x1000` is not the last instruction address. 
 `executes` gives what `ExecRel` allows for that instruction in `core0`, which is
 `adds_accepts`: W0 = 0, the flags N=0 Z=1 C=1 V=0, and the PC at `0x1004`. -/
 theorem step_accepts_adds : Step ⟨core0, memory⟩ (.retired ⟨core1, memory⟩) :=
-  .executes fetch_1000 decode_2b010000 (by decide) adds_accepts
+  .executes fetch_1000 decode_2b010000 (by decide) adds_accepts nofun
 
 /-- The second step. The word at `0x1004` is `0x5a9f3000`, `CSINV W0, W0, WZR, CC`. The
 rule `executes` gives what `ExecRel` allows for it in `core1`, which is
 `csinv_else_accepts`: W0 = `0xFFFFFFFF` and the PC at `0x1008`. -/
 theorem step_accepts_csinv : Step ⟨core1, memory⟩ (.retired ⟨core2, memory⟩) :=
-  .executes fetch_1004 decode_5a9f3000 (by decide) csinv_else_accepts
+  .executes fetch_1004 decode_5a9f3000 (by decide) csinv_else_accepts nofun
 
 /-- The third step. The word at `0x1008` is `0xd65f03c0`, `RET`. The rule `executes` gives
 what `ExecRel` allows for it in `core2`, which is `ret_accepts`: the PC becomes X30 =
 `0x4000`, and nothing else changes. -/
 theorem step_accepts_ret : Step ⟨core2, memory⟩ (.retired ⟨core2.setPC 0x4000#64, memory⟩) :=
-  .executes fetch_1008 decode_d65f03c0 (by decide) ret_accepts
+  .executes fetch_1008 decode_d65f03c0 (by decide) ret_accepts nofun
 
 /-- The mistake: the alignment check left out. The four bytes from `0x1002` are mapped and
 may be executed: `01 2b 00 30`, the word `0x30002b01`, which `decode` does not decode. A
@@ -1023,7 +1608,7 @@ and it decodes to ADDS. So the outcome is one that `ExecRel` allows for ADDS, an
 the outcome of the rule `adds`, which ends in `retired`. `fetchFault` is not allowed. -/
 theorem step_rejects_fetchFault_adds : ¬ Step ⟨core0, memory⟩ .fetchFault :=
   fun h => Outcome.noConfusion
-    (Step.execRel_of_fetch_decode fetch_1000 decode_2b010000 (by decide) h).adds_inv
+    (Step.execRel_of_fetch_decode fetch_1000 decode_2b010000 (by decide) nofun h).adds_inv
 
 /-- The mistake: an instruction executed that is not the one at the PC. The state is at
 `0x1000`, where the word is ADDS. The wrong outcome is what the RET at `0x1008` would give
@@ -1064,14 +1649,14 @@ The rule `executes` gives what `ExecRel` allows for it in `second0`, which is
 `cmp_accepts`: the flags N=1 Z=0 C=1 V=0, the PC at `0x5004`, and no register changed. So
 `step_cmp_writes_nothing` below is about a step that does retire. -/
 theorem step_accepts_cmp : Step ⟨second0, memory⟩ (.retired ⟨second1, memory⟩) :=
-  .executes fetch_5000 decode_6b01001f (by decide) cmp_accepts
+  .executes fetch_5000 decode_6b01001f (by decide) cmp_accepts nofun
 
 /-- Every outcome the rules allow for a step from `core0` is the one of
 `step_accepts_adds`. This excludes an outcome that is wrong in any part: a register, a
 flag, the PC, the memory, or the kind of outcome. -/
 theorem step_adds_only {o : Outcome} (h : Step ⟨core0, memory⟩ o) :
     o = .retired ⟨core1, memory⟩ :=
-  (Step.execRel_of_fetch_decode fetch_1000 decode_2b010000 (by decide) h).adds_inv
+  (Step.execRel_of_fetch_decode fetch_1000 decode_2b010000 (by decide) nofun h).adds_inv
 
 /-- The mistake: `decodeRejects` without its premise that the word does not decode. The
 word at `0x1000` is `0x2b010000`, and it does decode, to ADDS. So `unsupported` with that
@@ -1079,7 +1664,7 @@ word is not allowed there. -/
 theorem step_rejects_unsupported_adds :
     ¬ Step ⟨core0, memory⟩ (.unsupported 0x2b010000#32) :=
   fun h => Outcome.noConfusion
-    (Step.execRel_of_fetch_decode fetch_1000 decode_2b010000 (by decide) h).adds_inv
+    (Step.execRel_of_fetch_decode fetch_1000 decode_2b010000 (by decide) nofun h).adds_inv
 
 /-- The mistake: `lastAddress` without its premise that the word was fetched. At the last
 instruction address the word is the RET `0xd65f03c0`; `unsupported` with another word,
@@ -1187,14 +1772,14 @@ PC at `0x1014`, where the `MOV W0, W1` is. -/
 theorem step_accepts_blt_taken :
     Step ⟨branch0 ⟨true, false, false, false⟩, branchMemory⟩
       (.retired ⟨(branch0 ⟨true, false, false, false⟩).setPC 0x1014#64, branchMemory⟩) :=
-  .executes fetch_branch_1004 decode_5400008b (by decide) blt_taken_accepts
+  .executes fetch_branch_1004 decode_5400008b (by decide) blt_taken_accepts nofun
 
 /-- A step at the same word with N = 0 and V = 0: the branch is not taken
 (`blt_not_taken_accepts`), and the PC is at `0x1008`. -/
 theorem step_accepts_blt_not_taken :
     Step ⟨branch0 ⟨false, false, false, false⟩, branchMemory⟩
       (.retired ⟨(branch0 ⟨false, false, false, false⟩).setPC 0x1008#64, branchMemory⟩) :=
-  .executes fetch_branch_1004 decode_5400008b (by decide) blt_not_taken_accepts
+  .executes fetch_branch_1004 decode_5400008b (by decide) blt_not_taken_accepts nofun
 
 /-- A step at the `MOV W0, W1` in `orr0`. The word at `0x1014` is `0x2a0103e0`, and it
 decodes to ORR with register 31 as the first operand. The rule `executes` gives what
@@ -1203,7 +1788,7 @@ decodes to ORR with register 31 as the first operand. The rule `executes` gives 
 theorem step_accepts_mov :
     Step ⟨orr0, branchMemory⟩
       (.retired ⟨(orr0.writeX .w64 0 0x0000000000FF00FF#64).setPC 0x1018#64, branchMemory⟩) :=
-  .executes fetch_branch_1014 decode_2a0103e0 (by decide) mov_w_accepts
+  .executes fetch_branch_1014 decode_2a0103e0 (by decide) mov_w_accepts nofun
 
 /-- The mistake: a branch that is never taken, for a whole step. With N = 1 and V = 0 the
 step at `0x1004` must not go on to `0x1008` (`blt_taken_rejects_fallthrough`). -/
@@ -1227,7 +1812,7 @@ that word is not allowed, whatever the flags. -/
 theorem step_rejects_unsupported_blt (flags : NZCV) :
     ¬ Step ⟨branch0 flags, branchMemory⟩ (.unsupported 0x5400008b#32) :=
   fun h => (Step.execRel_of_fetch_decode fetch_branch_1004 decode_5400008b
-    (show (0x1004#64 : BitVec 64) ≠ lastInstrAddress by decide) h).bCond_inv.elim
+    (show (0x1004#64 : BitVec 64) ≠ lastInstrAddress by decide) nofun h).bCond_inv.elim
     (fun e => Outcome.noConfusion e.2) (fun e => Outcome.noConfusion e.2)
 
 /-- The mistake: register 31 read as the stack pointer, for a whole step. The step at the
@@ -1251,5 +1836,671 @@ is `Step.logicalShifted_w32_high` on the fixture word. -/
 theorem step_mov_clears_upper {next : MState} (h : Step ⟨orr0, branchMemory⟩ (.retired next)) :
     (next.core.readX .w64 0#5).extractLsb' 32 32 = 0#32 :=
   Step.logicalShifted_w32_high fetch_branch_1014 decode_2a0103e0 h
+
+/-! ### LDRB, CBZ, CBNZ, MOVZ and NOP
+
+The memory is `loadMemory` of `Silmaril.Machine.AArch64.Step.Examples.Defs`, and the facts
+about its words are `fetch_load_1000` to `fetch_load_1030` of
+`Silmaril.Machine.AArch64.Step.Examples.Thms`. An example `step_accepts_…` here has the
+state and the outcome of the example `step_…` of the same name there, where `MState.step`
+gives it; here it is derived from the rules. -/
+
+/-- A step at `LDRB W1, [X0]` with X0 = `0x2001`. The rule `executes` gives what `ExecRel`
+allows for the load, which is the rule `ldrbOffset` with the byte `ff` at `0x2001`: X1 =
+`0x00000000_000000FF` and the PC at `0x1004`. The base register is not 31, so the premise
+about the stack pointer holds with no proof. -/
+theorem step_accepts_ldrb_offset :
+    Step ⟨(loadCore 0x8000#64 0x1000#64).writeX .w64 0 0x2001#64, loadMemory⟩
+      (.retired ⟨(((loadCore 0x8000#64 0x1000#64).writeX .w64 0 0x2001#64).writeX .w64 1
+        0xFF#64).setPC 0x1004#64, loadMemory⟩) :=
+  .executes fetch_load_1000 decode_39400001 (by decide)
+    (.ldrbOffset (byte := 0xFF#8) 1 0 0#12 (by simp only [aarch64_image]; decide)) nofun
+
+/-- Every outcome the rules allow for that step is the one of `step_accepts_ldrb_offset`.
+The three rejecting examples after it each name one way to get it wrong. -/
+theorem step_ldrb_offset_only {o : Outcome}
+    (h : Step ⟨(loadCore 0x8000#64 0x1000#64).writeX .w64 0 0x2001#64, loadMemory⟩ o) :
+    o = .retired ⟨(((loadCore 0x8000#64 0x1000#64).writeX .w64 0 0x2001#64).writeX .w64 1
+      0xFF#64).setPC 0x1004#64, loadMemory⟩ :=
+  ldrb_offset_only (byte := 0xFF#8) (by simp only [aarch64_image]; decide)
+    (Step.execRel_of_fetch_decode fetch_load_1000 decode_39400001 (by decide) nofun h)
+
+/-- The mistake: the byte sign-extended. The byte `ff` has its top bit set; extended with
+ones X1 would be `0xFFFFFFFF_FFFFFFFF`. The rules give `0x00000000_000000FF`. -/
+theorem step_ldrb_offset_rejects_sign_extended :
+    ¬ Step ⟨(loadCore 0x8000#64 0x1000#64).writeX .w64 0 0x2001#64, loadMemory⟩
+      (.retired ⟨(((loadCore 0x8000#64 0x1000#64).writeX .w64 0 0x2001#64).writeX .w64 1
+        0xFFFFFFFFFFFFFFFF#64).setPC 0x1004#64, loadMemory⟩) :=
+  fun h => absurd (congrArg (·.core.readX .w64 1)
+    (Outcome.retired.inj (step_ldrb_offset_only h))) (by decide)
+
+/-- The mistake: only the low byte of the register written. X1 held
+`0xA5A5A5A5_A5A5A501`; with bits 63:8 kept it would be `0xA5A5A5A5_A5A5A5FF`. The rules
+give `0x00000000_000000FF`: the write is a 32-bit write of the zero-extended byte. -/
+theorem step_ldrb_offset_rejects_upper_kept :
+    ¬ Step ⟨(loadCore 0x8000#64 0x1000#64).writeX .w64 0 0x2001#64, loadMemory⟩
+      (.retired ⟨(((loadCore 0x8000#64 0x1000#64).writeX .w64 0 0x2001#64).writeX .w64 1
+        0xA5A5A5A5A5A5A5FF#64).setPC 0x1004#64, loadMemory⟩) :=
+  fun h => absurd (congrArg (·.core.readX .w64 1)
+    (Outcome.retired.inj (step_ldrb_offset_only h))) (by decide)
+
+/-- The mistake: the PC not advanced. The wrong outcome has the right registers and the PC
+still at `0x1000`. The rules give `0x1004`. -/
+theorem step_ldrb_offset_rejects_pc_not_advanced :
+    ¬ Step ⟨(loadCore 0x8000#64 0x1000#64).writeX .w64 0 0x2001#64, loadMemory⟩
+      (.retired ⟨(((loadCore 0x8000#64 0x1000#64).writeX .w64 0 0x2001#64).writeX .w64 1
+        0xFF#64).setPC 0x1000#64, loadMemory⟩) :=
+  fun h => absurd (congrArg (·.core.pc)
+    (Outcome.retired.inj (step_ldrb_offset_only h))) (by decide)
+
+/-- A step at `LDRB W2, [X1, #1]!` with X1 = `0x2000`: the rule `ldrbPre` with the byte
+`ff` at `0x2001`. X2 = `0xFF`, X1 = `0x2001`, and the PC at `0x1008`. -/
+theorem step_accepts_ldrb_pre :
+    Step ⟨(loadCore 0x8000#64 0x1004#64).writeX .w64 1 0x2000#64, loadMemory⟩
+      (.retired ⟨((((loadCore 0x8000#64 0x1004#64).writeX .w64 1 0x2000#64).writeX .w64 2
+        0xFF#64).writeX .w64 1 0x2001#64).setPC 0x1008#64, loadMemory⟩) :=
+  .executes fetch_load_1004 decode_38401c22 (by decide)
+    (.ldrbPre (byte := 0xFF#8) 2 1 1#9 (by simp only [aarch64_image]; decide)) nofun
+
+/-- Every outcome the rules allow for that step is the one of `step_accepts_ldrb_pre`. -/
+theorem step_ldrb_pre_only {o : Outcome}
+    (h : Step ⟨(loadCore 0x8000#64 0x1004#64).writeX .w64 1 0x2000#64, loadMemory⟩ o) :
+    o = .retired ⟨((((loadCore 0x8000#64 0x1004#64).writeX .w64 1 0x2000#64).writeX .w64 2
+      0xFF#64).writeX .w64 1 0x2001#64).setPC 0x1008#64, loadMemory⟩ :=
+  ldrb_pre_only (byte := 0xFF#8) (by simp only [aarch64_image]; decide)
+    (Step.execRel_of_fetch_decode fetch_load_1004 decode_38401c22 (by decide) nofun h)
+
+/-- The mistake: pre-index read as post-index. The byte at the base `0x2000` is `68`; a
+load from there would give X2 = `0x68`. The rules read `0x2001` and give `0xFF`. -/
+theorem step_ldrb_pre_rejects_post_byte :
+    ¬ Step ⟨(loadCore 0x8000#64 0x1004#64).writeX .w64 1 0x2000#64, loadMemory⟩
+      (.retired ⟨((((loadCore 0x8000#64 0x1004#64).writeX .w64 1 0x2000#64).writeX .w64 2
+        0x68#64).writeX .w64 1 0x2001#64).setPC 0x1008#64, loadMemory⟩) :=
+  fun h => absurd (congrArg (·.core.readX .w64 2)
+    (Outcome.retired.inj (step_ldrb_pre_only h))) (by decide)
+
+/-- The mistake: the writeback left out. The wrong outcome has the right X2 and X1 still
+`0x2000`. The rules give X1 = `0x2001`. -/
+theorem step_ldrb_pre_rejects_no_writeback :
+    ¬ Step ⟨(loadCore 0x8000#64 0x1004#64).writeX .w64 1 0x2000#64, loadMemory⟩
+      (.retired ⟨(((loadCore 0x8000#64 0x1004#64).writeX .w64 1 0x2000#64).writeX .w64 2
+        0xFF#64).setPC 0x1008#64, loadMemory⟩) :=
+  fun h => absurd (congrArg (·.core.readX .w64 1)
+    (Outcome.retired.inj (step_ldrb_pre_only h))) (by decide)
+
+/-- A step at `LDRB W2, [X1], #1` with X1 = `0x2000`: the rule `ldrbPost` with the byte
+`68` at `0x2000`. X2 = `0x68`, X1 = `0x2001`, and the PC at `0x100c`. -/
+theorem step_accepts_ldrb_post :
+    Step ⟨(loadCore 0x8000#64 0x1008#64).writeX .w64 1 0x2000#64, loadMemory⟩
+      (.retired ⟨((((loadCore 0x8000#64 0x1008#64).writeX .w64 1 0x2000#64).writeX .w64 2
+        0x68#64).writeX .w64 1 0x2001#64).setPC 0x100c#64, loadMemory⟩) :=
+  .executes fetch_load_1008 decode_38401422 (by decide)
+    (.ldrbPost (byte := 0x68#8) 2 1 1#9 (by simp only [aarch64_image]; decide)) nofun
+
+/-- Every outcome the rules allow for that step is the one of `step_accepts_ldrb_post`. -/
+theorem step_ldrb_post_only {o : Outcome}
+    (h : Step ⟨(loadCore 0x8000#64 0x1008#64).writeX .w64 1 0x2000#64, loadMemory⟩ o) :
+    o = .retired ⟨((((loadCore 0x8000#64 0x1008#64).writeX .w64 1 0x2000#64).writeX .w64 2
+      0x68#64).writeX .w64 1 0x2001#64).setPC 0x100c#64, loadMemory⟩ :=
+  ldrb_post_only (byte := 0x68#8) (by simp only [aarch64_image]; decide)
+    (Step.execRel_of_fetch_decode fetch_load_1008 decode_38401422 (by decide) nofun h)
+
+/-- The mistake: post-index read as pre-index. The byte at `0x2000 + 1` is `ff`; a load
+from there would give X2 = `0xFF`. The rules read the base `0x2000` and give `0x68`. -/
+theorem step_ldrb_post_rejects_pre_byte :
+    ¬ Step ⟨(loadCore 0x8000#64 0x1008#64).writeX .w64 1 0x2000#64, loadMemory⟩
+      (.retired ⟨((((loadCore 0x8000#64 0x1008#64).writeX .w64 1 0x2000#64).writeX .w64 2
+        0xFF#64).writeX .w64 1 0x2001#64).setPC 0x100c#64, loadMemory⟩) :=
+  fun h => absurd (congrArg (·.core.readX .w64 2)
+    (Outcome.retired.inj (step_ldrb_post_only h))) (by decide)
+
+/-- The mistake: the writeback left out. The wrong outcome has the right X2 and X1 still
+`0x2000`. The rules give X1 = `0x2001`. -/
+theorem step_ldrb_post_rejects_no_writeback :
+    ¬ Step ⟨(loadCore 0x8000#64 0x1008#64).writeX .w64 1 0x2000#64, loadMemory⟩
+      (.retired ⟨(((loadCore 0x8000#64 0x1008#64).writeX .w64 1 0x2000#64).writeX .w64 2
+        0x68#64).setPC 0x100c#64, loadMemory⟩) :=
+  fun h => absurd (congrArg (·.core.readX .w64 1)
+    (Outcome.retired.inj (step_ldrb_post_only h))) (by decide)
+
+/-- A step at `LDRB W0, [SP]` with SP = `0x8000`. The instruction is a load with register
+31 as its base, so the rule `executes` asks that the stack pointer is a multiple of 16,
+and `0x8000` is. The rule `ldrbOffset` reads the byte `3c` at `0x8000`: X0 = `0x3C` and
+the PC at `0x1010`. -/
+theorem step_accepts_ldrb_sp :
+    Step ⟨loadCore 0x8000#64 0x100c#64, loadMemory⟩
+      (.retired ⟨((loadCore 0x8000#64 0x100c#64).writeX .w64 0 0x3C#64).setPC 0x1010#64,
+        loadMemory⟩) :=
+  .executes fetch_load_100c decode_394003e0 (by decide)
+    (.ldrbOffset (byte := 0x3C#8) 0 31 0#12 (by simp only [aarch64_image]; decide))
+    (fun _ => by decide)
+
+/-- The mistake: register 31 as the base read as the zero register. The address would be
+0, where nothing is mapped, and the load would fail. The rules read at the stack pointer,
+`0x8000`, where the byte is `3c`, so `dataFault` is not allowed. -/
+theorem step_ldrb_sp_rejects_dataFault :
+    ¬ Step ⟨loadCore 0x8000#64 0x100c#64, loadMemory⟩ .dataFault :=
+  fun h => Outcome.noConfusion
+    (ldrb_offset_only (byte := 0x3C#8) (by simp only [aarch64_image]; decide)
+      (Step.execRel_of_fetch_decode fetch_load_100c decode_394003e0 (by decide) (by decide) h))
+
+/-- A step at the same word with SP = `0x7ff8`: `0x7ff8` is 8 modulo 16, so the rule
+`spMisaligned` gives `unsupported` with the word. The byte at `0x7ff8` is readable (`c3`),
+so the cause is the alignment alone. -/
+theorem step_accepts_ldrb_sp_misaligned :
+    Step ⟨loadCore 0x7ff8#64 0x100c#64, loadMemory⟩ (.unsupported 0x394003e0#32) :=
+  .spMisaligned fetch_load_100c decode_394003e0 rfl (by decide)
+
+/-- The mistake: the guard for the stack pointer left out. A model without it would read
+the byte `c3` at `0x7ff8` and retire. With a misaligned stack pointer the rules allow
+`unsupported` only. So no outcome that retires is allowed, with any next state. -/
+theorem step_ldrb_sp_misaligned_rejects_retired (next : MState) :
+    ¬ Step ⟨loadCore 0x7ff8#64 0x100c#64, loadMemory⟩ (.retired next) :=
+  fun h => Outcome.noConfusion
+    (Step.eq_unsupported_of_sp_misaligned fetch_load_100c decode_394003e0 rfl (by decide) h)
+
+/-- The mistake: a misaligned stack pointer taken for a failed load. `dataFault` is not
+allowed there either. -/
+theorem step_ldrb_sp_misaligned_rejects_dataFault :
+    ¬ Step ⟨loadCore 0x7ff8#64 0x100c#64, loadMemory⟩ .dataFault :=
+  fun h => Outcome.noConfusion
+    (Step.eq_unsupported_of_sp_misaligned fetch_load_100c decode_394003e0 rfl (by decide) h)
+
+/-- A step at `LDRB W0, [SP], #1` with SP = `0x8000`: the rule `ldrbPost` with the byte
+`3c` at `0x8000`. X0 = `0x3C`, the stack pointer becomes `0x8001`, and the PC is at
+`0x1014`. The stack pointer after the step is misaligned; the guard is about the stack
+pointer before it. -/
+theorem step_accepts_ldrb_sp_post :
+    Step ⟨loadCore 0x8000#64 0x1010#64, loadMemory⟩
+      (.retired ⟨(((loadCore 0x8000#64 0x1010#64).writeX .w64 0 0x3C#64).writeSP .w64
+        0x8001#64).setPC 0x1014#64, loadMemory⟩) :=
+  .executes fetch_load_1010 decode_384017e0 (by decide)
+    (.ldrbPost (byte := 0x3C#8) 0 31 1#9 (by simp only [aarch64_image]; decide))
+    (fun _ => by decide)
+
+/-- Every outcome the rules allow for that step is the one of
+`step_accepts_ldrb_sp_post`. -/
+theorem step_ldrb_sp_post_only {o : Outcome}
+    (h : Step ⟨loadCore 0x8000#64 0x1010#64, loadMemory⟩ o) :
+    o = .retired ⟨(((loadCore 0x8000#64 0x1010#64).writeX .w64 0 0x3C#64).writeSP .w64
+      0x8001#64).setPC 0x1014#64, loadMemory⟩ :=
+  ldrb_post_only (byte := 0x3C#8) (by simp only [aarch64_image]; decide)
+    (Step.execRel_of_fetch_decode fetch_load_1010 decode_384017e0 (by decide)
+      (fun _ => by decide) h)
+
+/-- The mistake: the writeback done through `X{}`, which ignores a write to register 31.
+The stack pointer would still be `0x8000`. The rules give `0x8001`. -/
+theorem step_ldrb_sp_post_rejects_sp_kept :
+    ¬ Step ⟨loadCore 0x8000#64 0x1010#64, loadMemory⟩
+      (.retired ⟨((loadCore 0x8000#64 0x1010#64).writeX .w64 0 0x3C#64).setPC 0x1014#64,
+        loadMemory⟩) :=
+  fun h => absurd (congrArg (·.core.sp)
+    (Outcome.retired.inj (step_ldrb_sp_post_only h))) (by decide)
+
+/-- In the state after that step, every register but X0 holds what it held before: the
+writeback to register 31 went to the stack pointer and to no X register. Read back from
+the expected state, for all of the registers 1 to 30 and for register 31 read as the zero
+register. -/
+theorem ldrb_sp_post_other_registers (r : Reg) (other : r ≠ 0#5) :
+    ((((loadCore 0x8000#64 0x1010#64).writeX .w64 0 0x3C#64).writeSP .w64 0x8001#64).setPC
+      0x1014#64).readX .w64 r = (loadCore 0x8000#64 0x1010#64).readX .w64 r := by
+  revert r
+  decide
+
+/-- A step at `LDRB W0, [SP]` with SP = `0x8001`, the value that step leaves: the rule
+`spMisaligned` gives `unsupported` with the word. -/
+theorem step_accepts_ldrb_sp_after_post :
+    Step ⟨loadCore 0x8001#64 0x100c#64, loadMemory⟩ (.unsupported 0x394003e0#32) :=
+  .spMisaligned fetch_load_100c decode_394003e0 rfl (by decide)
+
+/-- A step at `LDRB W0, [SP, #2048]` with SP = `0x8000`: the stack pointer is a multiple
+of 16, and the address `0x8800` lies in no region. The rule `executes` gives what
+`ExecRel` allows, which is the rule `ldrbOffsetFault`: `dataFault`. -/
+theorem step_accepts_ldrb_sp_unmapped :
+    Step ⟨loadCore 0x8000#64 0x1014#64, loadMemory⟩ .dataFault :=
+  .executes fetch_load_1014 decode_396003e0 (by decide)
+    (.ldrbOffsetFault 0 31 0x800#12 (by simp only [aarch64_image]; decide))
+    (fun _ => by decide)
+
+/-- The mistake: a failed load taken for "no claim". With the stack pointer aligned the
+load is executed, and no rule of `ExecRel` gives `unsupported`. So `unsupported` is not
+allowed there, with any word. -/
+theorem step_ldrb_sp_unmapped_rejects_unsupported (word : BitVec 32) :
+    ¬ Step ⟨loadCore 0x8000#64 0x1014#64, loadMemory⟩ (.unsupported word) :=
+  fun h => (Step.execRel_of_fetch_decode fetch_load_1014 decode_396003e0 (by decide)
+    (fun _ => by decide) h).ne_unsupported word rfl
+
+/-- A step at the same word with SP = `0x7ff8`: the stack pointer is misaligned and the
+address `0x87f8` lies in no region. The rule `spMisaligned` gives `unsupported` with the
+word; it has no premise about the load. -/
+theorem step_accepts_ldrb_sp_misaligned_unmapped :
+    Step ⟨loadCore 0x7ff8#64 0x1014#64, loadMemory⟩ (.unsupported 0x396003e0#32) :=
+  .spMisaligned fetch_load_1014 decode_396003e0 rfl (by decide)
+
+/-- The mistake: the read done before the SP alignment check. The load at `0x87f8` would
+fail and the outcome would be `dataFault`. The check comes first (priority 42 before
+priority 45 in R_ZFGJP, Arm ARM D1.4.5.6, p. D1-7236), so `dataFault` is not allowed. -/
+theorem step_ldrb_sp_misaligned_unmapped_rejects_dataFault :
+    ¬ Step ⟨loadCore 0x7ff8#64 0x1014#64, loadMemory⟩ .dataFault :=
+  fun h => Outcome.noConfusion
+    (Step.eq_unsupported_of_sp_misaligned fetch_load_1014 decode_396003e0 rfl (by decide) h)
+
+/-- No outcome that retires is allowed there either, with any next state. -/
+theorem step_ldrb_sp_misaligned_unmapped_rejects_retired (next : MState) :
+    ¬ Step ⟨loadCore 0x7ff8#64 0x1014#64, loadMemory⟩ (.retired next) :=
+  fun h => Outcome.noConfusion
+    (Step.eq_unsupported_of_sp_misaligned fetch_load_1014 decode_396003e0 rfl (by decide) h)
+
+/-- A step at `LDRB W1, [X0]` with X0 = `0x2001` and SP = `0x7ff8`, misaligned: the step
+retires as in `step_accepts_ldrb_offset`, and the stack pointer is still `0x7ff8`. The
+base register is not 31, so the premise about the stack pointer holds with no proof. -/
+theorem step_accepts_ldrb_offset_sp_misaligned :
+    Step ⟨(loadCore 0x7ff8#64 0x1000#64).writeX .w64 0 0x2001#64, loadMemory⟩
+      (.retired ⟨(((loadCore 0x7ff8#64 0x1000#64).writeX .w64 0 0x2001#64).writeX .w64 1
+        0xFF#64).setPC 0x1004#64, loadMemory⟩) :=
+  .executes fetch_load_1000 decode_39400001 (by decide)
+    (.ldrbOffset (byte := 0xFF#8) 1 0 0#12 (by simp only [aarch64_image]; decide)) nofun
+
+/-- The mistake: the guard for the stack pointer on every load. This load does not use
+the stack pointer, so `unsupported` is not allowed, with any word. -/
+theorem step_ldrb_offset_sp_misaligned_rejects_unsupported (word : BitVec 32) :
+    ¬ Step ⟨(loadCore 0x7ff8#64 0x1000#64).writeX .w64 0 0x2001#64, loadMemory⟩
+      (.unsupported word) :=
+  fun h => (Step.execRel_of_fetch_decode fetch_load_1000 decode_39400001 (by decide)
+    nofun h).ne_unsupported word rfl
+
+/-- A step at `LDRB WZR, [X0]` with X0 = `0x2001` and SP = `0x7ff8`: the byte is read and
+dropped, and only the PC changes, to `0x101c`. Register 31 is the target here, not the
+base, so the rule `executes` asks nothing of the stack pointer. -/
+theorem step_accepts_ldrb_zr :
+    Step ⟨(loadCore 0x7ff8#64 0x1018#64).writeX .w64 0 0x2001#64, loadMemory⟩
+      (.retired ⟨((loadCore 0x7ff8#64 0x1018#64).writeX .w64 0 0x2001#64).setPC 0x101c#64,
+        loadMemory⟩) :=
+  .executes fetch_load_1018 decode_3940001f (by decide)
+    (.ldrbOffset (byte := 0xFF#8) 31 0 0#12 (by simp only [aarch64_image]; decide)) nofun
+
+/-- The mistake: the guard for the stack pointer applied when register 31 is the target.
+`unsupported` is not allowed there, with any word. -/
+theorem step_ldrb_zr_rejects_unsupported (word : BitVec 32) :
+    ¬ Step ⟨(loadCore 0x7ff8#64 0x1018#64).writeX .w64 0 0x2001#64, loadMemory⟩
+      (.unsupported word) :=
+  fun h => (Step.execRel_of_fetch_decode fetch_load_1018 decode_3940001f (by decide)
+    nofun h).ne_unsupported word rfl
+
+/-- A step at `LDRB WZR, [X0]` with X0 = `0x3000`, where the bytes may be written and not
+read: the rule `ldrbOffsetFault` gives `dataFault`. -/
+theorem step_accepts_ldrb_zr_not_readable :
+    Step ⟨(loadCore 0x8000#64 0x1018#64).writeX .w64 0 0x3000#64, loadMemory⟩ .dataFault :=
+  .executes fetch_load_1018 decode_3940001f (by decide)
+    (.ldrbOffsetFault 31 0 0#12 (by simp only [aarch64_image]; decide)) nofun
+
+/-- The mistake: the load dropped because its target is the zero register. A model that
+did not read would retire. The rules allow `dataFault` only (`Step.ldrb_zr_fault`), so no
+outcome that retires is allowed, with any next state. -/
+theorem step_ldrb_zr_not_readable_rejects_retired (next : MState) :
+    ¬ Step ⟨(loadCore 0x8000#64 0x1018#64).writeX .w64 0 0x3000#64, loadMemory⟩
+      (.retired next) :=
+  fun h => Outcome.noConfusion
+    (Step.ldrb_zr_fault fetch_load_1018 decode_3940001f (by decide) nofun
+      (by simp only [aarch64_image]; decide) h)
+
+/-- A step at `LDRB WZR, [X0]` with X0 = `0x4000`, an address in no region: `dataFault`. -/
+theorem step_accepts_ldrb_zr_unmapped :
+    Step ⟨(loadCore 0x8000#64 0x1018#64).writeX .w64 0 0x4000#64, loadMemory⟩ .dataFault :=
+  .executes fetch_load_1018 decode_3940001f (by decide)
+    (.ldrbOffsetFault 31 0 0#12 (by simp only [aarch64_image]; decide)) nofun
+
+/-- No outcome that retires is allowed there either, with any next state. -/
+theorem step_ldrb_zr_unmapped_rejects_retired (next : MState) :
+    ¬ Step ⟨(loadCore 0x8000#64 0x1018#64).writeX .w64 0 0x4000#64, loadMemory⟩
+      (.retired next) :=
+  fun h => Outcome.noConfusion
+    (Step.ldrb_zr_fault fetch_load_1018 decode_3940001f (by decide) nofun
+      (by simp only [aarch64_image]; decide) h)
+
+/-- A step at `LDRB W1, [X0]` with X0 = `0x3000`: the region may be written and not read,
+and the rule `ldrbOffsetFault` gives `dataFault`. -/
+theorem step_accepts_ldrb_not_readable :
+    Step ⟨(loadCore 0x8000#64 0x1000#64).writeX .w64 0 0x3000#64, loadMemory⟩ .dataFault :=
+  .executes fetch_load_1000 decode_39400001 (by decide)
+    (.ldrbOffsetFault 1 0 0#12 (by simp only [aarch64_image]; decide)) nofun
+
+/-- A step at `LDRB W2, [X1, #1]!` with X1 = `0x200f`: the address `0x2010` is one byte
+past the data region, and the rule `ldrbPreFault` gives `dataFault`. -/
+theorem step_accepts_ldrb_pre_unmapped :
+    Step ⟨(loadCore 0x8000#64 0x1004#64).writeX .w64 1 0x200f#64, loadMemory⟩ .dataFault :=
+  .executes fetch_load_1004 decode_38401c22 (by decide)
+    (.ldrbPreFault 2 1 1#9 (by simp only [aarch64_image]; decide)) nofun
+
+/-- A step at `LDRB W2, [X1], #1` with the same X1 = `0x200f`: post-index reads the last
+byte of the region, `0c`, and retires. X2 = `0x0C`, X1 = `0x2010`, and the PC at
+`0x100c`. -/
+theorem step_accepts_ldrb_post_last_byte :
+    Step ⟨(loadCore 0x8000#64 0x1008#64).writeX .w64 1 0x200f#64, loadMemory⟩
+      (.retired ⟨((((loadCore 0x8000#64 0x1008#64).writeX .w64 1 0x200f#64).writeX .w64 2
+        0x0C#64).writeX .w64 1 0x2010#64).setPC 0x100c#64, loadMemory⟩) :=
+  .executes fetch_load_1008 decode_38401422 (by decide)
+    (.ldrbPost (byte := 0x0C#8) 2 1 1#9 (by simp only [aarch64_image]; decide)) nofun
+
+/-- A step at the word `38401c21`, `LDRB W1, [X1, #1]!`: `decode` gives `none` for it
+(writeback with the base register as the target), and the rule `decodeRejects` gives
+`unsupported` with the word. -/
+theorem step_accepts_ldrb_overlap_unsupported :
+    Step ⟨(loadCore 0x8000#64 0x1030#64).writeX .w64 1 0x2000#64, loadMemory⟩
+      (.unsupported 0x38401c21#32) :=
+  .decodeRejects fetch_load_1030 decode_38401c21
+
+/-- Whatever state a step at `LDRB W1, [X0]` retires with, bits 63:8 of X1 are zero in it.
+X1 held `0xA5A5A5A5_A5A5A501` before. This is `Step.ldrb_high` on the fixture word. -/
+theorem step_ldrb_clears_upper {next : MState}
+    (h : Step ⟨(loadCore 0x8000#64 0x1000#64).writeX .w64 0 0x2001#64, loadMemory⟩
+      (.retired next)) : (next.core.readX .w64 1#5).extractLsb' 8 56 = 0#56 :=
+  Step.ldrb_high fetch_load_1000 decode_39400001 (by decide) h
+
+/-- Whatever state a step at `LDRB W2, [X1, #1]!` retires with, the memory and the flags
+are those before the step. This is `Step.ldrb_frame` on the fixture word. -/
+theorem step_ldrb_keeps_memory_and_flags {next : MState}
+    (h : Step ⟨(loadCore 0x8000#64 0x1004#64).writeX .w64 1 0x2000#64, loadMemory⟩
+      (.retired next)) :
+    next.memory = loadMemory ∧ next.core.nzcv = ⟨true, false, true, false⟩ :=
+  Step.ldrb_frame fetch_load_1004 decode_38401c22 h
+
+/-- A step at `CBZ W1` with X1 = 0: the rule `cbzTaken`. The PC moves from `0x101c` to
+`0x101c + 24 = 0x1034`. -/
+theorem step_accepts_cbz_taken :
+    Step ⟨(loadCore 0x7ff8#64 0x101c#64).writeX .w64 1 0x0#64, loadMemory⟩
+      (.retired ⟨((loadCore 0x7ff8#64 0x101c#64).writeX .w64 1 0x0#64).setPC 0x1034#64,
+        loadMemory⟩) :=
+  .executes fetch_load_101c decode_340000c1 (by decide) (.cbzTaken .w32 1 6#19 (by decide))
+    nofun
+
+/-- The mistake: the offset added to the address of the next instruction. The CBZ is at
+`0x101c` and the next instruction at `0x1020`; `0x1020 + 24` is `0x1038`. The rules add
+the offset to the address of the CBZ itself and give `0x1034`. -/
+theorem step_cbz_taken_rejects_next_base :
+    ¬ Step ⟨(loadCore 0x7ff8#64 0x101c#64).writeX .w64 1 0x0#64, loadMemory⟩
+      (.retired ⟨((loadCore 0x7ff8#64 0x101c#64).writeX .w64 1 0x0#64).setPC 0x1038#64,
+        loadMemory⟩) :=
+  fun h => (Step.execRel_of_retired fetch_load_101c decode_340000c1 h).cbz_inv.elim
+    (fun e => absurd (congrArg (·.core.pc) (Outcome.retired.inj e.2)) (by decide))
+    (fun e => absurd e.1 (by decide))
+
+/-- A step at the same word with X1 = `0xDEADBEEF_00000000`: W1 is zero, so the rule
+`cbzTaken` applies and the PC is at `0x1034`. -/
+theorem step_accepts_cbz_taken_upper :
+    Step ⟨(loadCore 0x7ff8#64 0x101c#64).writeX .w64 1 0xDEADBEEF00000000#64, loadMemory⟩
+      (.retired ⟨((loadCore 0x7ff8#64 0x101c#64).writeX .w64 1 0xDEADBEEF00000000#64).setPC
+        0x1034#64, loadMemory⟩) :=
+  .executes fetch_load_101c decode_340000c1 (by decide) (.cbzTaken .w32 1 6#19 (by decide))
+    nofun
+
+/-- The mistake: the 32-bit form testing all 64 bits. X1 is not zero, so the branch would
+not be taken and the PC would be `0x1020`. The rules test W1, which is zero, and give
+`0x1034`. -/
+theorem step_cbz_taken_upper_rejects_fallthrough :
+    ¬ Step ⟨(loadCore 0x7ff8#64 0x101c#64).writeX .w64 1 0xDEADBEEF00000000#64, loadMemory⟩
+      (.retired ⟨((loadCore 0x7ff8#64 0x101c#64).writeX .w64 1 0xDEADBEEF00000000#64).setPC
+        0x1020#64, loadMemory⟩) :=
+  fun h => (Step.execRel_of_retired fetch_load_101c decode_340000c1 h).cbz_inv.elim
+    (fun e => absurd (congrArg (·.core.pc) (Outcome.retired.inj e.2)) (by decide))
+    (fun e => absurd e.1 (by decide))
+
+/-- A step at the same word with X1 = 1: the rule `cbzNotTaken`. The PC moves to
+`0x1020`. -/
+theorem step_accepts_cbz_not_taken :
+    Step ⟨(loadCore 0x7ff8#64 0x101c#64).writeX .w64 1 0x1#64, loadMemory⟩
+      (.retired ⟨((loadCore 0x7ff8#64 0x101c#64).writeX .w64 1 0x1#64).setPC 0x1020#64,
+        loadMemory⟩) :=
+  .executes fetch_load_101c decode_340000c1 (by decide)
+    (.cbzNotTaken .w32 1 6#19 (by decide)) nofun
+
+/-- The mistake: CBZ read as CBNZ. With X1 = 1 a CBNZ would branch to `0x1034`. The rule
+for the taken CBZ does not apply, and the rule that applies gives `0x1020`. -/
+theorem step_cbz_not_taken_rejects_target :
+    ¬ Step ⟨(loadCore 0x7ff8#64 0x101c#64).writeX .w64 1 0x1#64, loadMemory⟩
+      (.retired ⟨((loadCore 0x7ff8#64 0x101c#64).writeX .w64 1 0x1#64).setPC 0x1034#64,
+        loadMemory⟩) :=
+  fun h => (Step.execRel_of_retired fetch_load_101c decode_340000c1 h).cbz_inv.elim
+    (fun e => absurd e.1 (by decide))
+    (fun e => absurd (congrArg (·.core.pc) (Outcome.retired.inj e.2)) (by decide))
+
+/-- A step at `CBNZ W2` with X2 = `0x61`: the rule `cbnzTaken`. The offset is `-4`, and
+the PC moves from `0x1020` back to `0x101c`. -/
+theorem step_accepts_cbnz_taken :
+    Step ⟨(loadCore 0x7ff8#64 0x1020#64).writeX .w64 2 0x61#64, loadMemory⟩
+      (.retired ⟨((loadCore 0x7ff8#64 0x1020#64).writeX .w64 2 0x61#64).setPC 0x101c#64,
+        loadMemory⟩) :=
+  .executes fetch_load_1020 decode_35ffffe2 (by decide)
+    (.cbnzTaken .w32 2 0x7ffff#19 (by decide)) nofun
+
+/-- A step at the same word with X2 = 0: the rule `cbnzNotTaken`. The PC moves to
+`0x1024`. -/
+theorem step_accepts_cbnz_not_taken :
+    Step ⟨(loadCore 0x7ff8#64 0x1020#64).writeX .w64 2 0x0#64, loadMemory⟩
+      (.retired ⟨((loadCore 0x7ff8#64 0x1020#64).writeX .w64 2 0x0#64).setPC 0x1024#64,
+        loadMemory⟩) :=
+  .executes fetch_load_1020 decode_35ffffe2 (by decide)
+    (.cbnzNotTaken .w32 2 0x7ffff#19 (by decide)) nofun
+
+/-- The mistake: CBNZ read as CBZ. With X2 = 0 a CBZ would branch back to `0x101c`. The
+rule for the taken CBNZ does not apply, and the rule that applies gives `0x1024`. -/
+theorem step_cbnz_not_taken_rejects_target :
+    ¬ Step ⟨(loadCore 0x7ff8#64 0x1020#64).writeX .w64 2 0x0#64, loadMemory⟩
+      (.retired ⟨((loadCore 0x7ff8#64 0x1020#64).writeX .w64 2 0x0#64).setPC 0x101c#64,
+        loadMemory⟩) :=
+  fun h => (Step.execRel_of_retired fetch_load_1020 decode_35ffffe2 h).cbnz_inv.elim
+    (fun e => absurd e.1 (by decide))
+    (fun e => absurd (congrArg (·.core.pc) (Outcome.retired.inj e.2)) (by decide))
+
+/-- A step at the same word with X2 = `0x00000001_00000000`: W2 is zero, so the rule
+`cbnzNotTaken` applies and the PC is at `0x1024`. -/
+theorem step_accepts_cbnz_not_taken_upper :
+    Step ⟨(loadCore 0x7ff8#64 0x1020#64).writeX .w64 2 0x100000000#64, loadMemory⟩
+      (.retired ⟨((loadCore 0x7ff8#64 0x1020#64).writeX .w64 2 0x100000000#64).setPC
+        0x1024#64, loadMemory⟩) :=
+  .executes fetch_load_1020 decode_35ffffe2 (by decide)
+    (.cbnzNotTaken .w32 2 0x7ffff#19 (by decide)) nofun
+
+/-- Whatever state a step at the `CBZ W1` retires with, and whatever X1 holds, it is the
+state before with the PC set, and the memory is the same: no register, no flag and no byte
+is written. This is `Step.compareBranch_pc_only` on the fixture word. -/
+theorem step_cbz_pc_only (x1 : BitVec 64) {next : MState}
+    (h : Step ⟨(loadCore 0x7ff8#64 0x101c#64).writeX .w64 1 x1, loadMemory⟩ (.retired next)) :
+    next.core = ((loadCore 0x7ff8#64 0x101c#64).writeX .w64 1 x1).setPC next.core.pc ∧
+      next.memory = loadMemory :=
+  Step.compareBranch_pc_only fetch_load_101c decode_340000c1 h
+
+/-- A step at `MOVZ W1, #0x8001, LSL #16` with X1 = `0xDEADBEEF_DEADBEEF`: the rule
+`movz`. X1 = `0x00000000_80010000`, and the PC at `0x1028`. -/
+theorem step_accepts_movz :
+    Step ⟨(loadCore 0x7ff8#64 0x1024#64).writeX .w64 1 0xDEADBEEFDEADBEEF#64, loadMemory⟩
+      (.retired ⟨(((loadCore 0x7ff8#64 0x1024#64).writeX .w64 1 0xDEADBEEFDEADBEEF#64).writeX
+        .w64 1 0x0000000080010000#64).setPC 0x1028#64, loadMemory⟩) :=
+  .executes fetch_load_1024 decode_52b00021 (by decide)
+    (.movz ⟨(loadCore 0x7ff8#64 0x1024#64).writeX .w64 1 0xDEADBEEFDEADBEEF#64, loadMemory⟩
+      .w32 1 0x8001#16 1#2) nofun
+
+/-- Whatever state a step at that MOVZ retires with, bits 63:32 of X1 are zero in it. X1
+held `0xDEADBEEF_DEADBEEF` before. This is `Step.moveWide_w32_high` on the fixture
+word. -/
+theorem step_movz_clears_upper {next : MState}
+    (h : Step ⟨(loadCore 0x7ff8#64 0x1024#64).writeX .w64 1 0xDEADBEEFDEADBEEF#64, loadMemory⟩
+      (.retired next)) : (next.core.readX .w64 1#5).extractLsb' 32 32 = 0#32 :=
+  Step.moveWide_w32_high fetch_load_1024 decode_52b00021 h
+
+/-- A step at `NOP`: the rule `nop`. Only the PC changes, from `0x1028` to `0x102c`. -/
+theorem step_accepts_nop :
+    Step ⟨loadCore 0x7ff8#64 0x1028#64, loadMemory⟩
+      (.retired ⟨(loadCore 0x7ff8#64 0x1028#64).setPC 0x102c#64, loadMemory⟩) :=
+  .executes fetch_load_1028 decode_d503201f (by decide)
+    (.nop ⟨loadCore 0x7ff8#64 0x1028#64, loadMemory⟩) nofun
+
+/-- The mistake: the PC not advanced, for a whole step. The step at the NOP must not leave
+the state as it was. -/
+theorem step_nop_rejects_pc_not_advanced :
+    ¬ Step ⟨loadCore 0x7ff8#64 0x1028#64, loadMemory⟩
+      (.retired ⟨loadCore 0x7ff8#64 0x1028#64, loadMemory⟩) :=
+  fun h => absurd (congrArg (·.core.pc) (Outcome.retired.inj
+    (Step.execRel_of_retired fetch_load_1028 decode_d503201f h).nop_inv)) (by decide)
+
+/-- A step at the word `d503241f`, the hint word of BTI: `decode` gives `none` for it, and
+the rule `decodeRejects` gives `unsupported` with the word. The model makes no claim; it
+does not say that the word is UNDEFINED. -/
+theorem step_accepts_hint_unsupported :
+    Step ⟨loadCore 0x8000#64 0x102c#64, loadMemory⟩ (.unsupported 0xd503241f#32) :=
+  .decodeRejects fetch_load_102c decode_d503241f
+
+/-! ### More loads, the stack pointer in every form, and the last instruction address
+
+The memories are `loadMemory`, `stackMemory`, `lastLdrbMemory`, `lastLdrbSpMemory` and
+`lastCbzMemory` of `Silmaril.Machine.AArch64.Step.Examples.Defs`. As above, an example
+`step_accepts_…` here has the state and the outcome of the example `step_…` of
+`Silmaril.Machine.AArch64.Step.Examples.Thms`. -/
+
+/-- A step at `LDRB W1, [X0]` with X0 = `0x1800`, in the region that may be read and not
+written: the rule `ldrbOffset` with the byte `5a`. X1 = `0x5A`. -/
+theorem step_accepts_ldrb_read_only :
+    Step ⟨(loadCore 0x8000#64 0x1000#64).writeX .w64 0 0x1800#64, loadMemory⟩
+      (.retired ⟨(((loadCore 0x8000#64 0x1000#64).writeX .w64 0 0x1800#64).writeX .w64 1
+        0x5A#64).setPC 0x1004#64, loadMemory⟩) :=
+  .executes fetch_load_1000 decode_39400001 (by decide)
+    (.ldrbOffset (byte := 0x5A#8) 1 0 0#12 (by simp only [aarch64_image]; decide)) nofun
+
+/-- A step at `LDRB W1, [X0]` with X0 = `0x1000`, the address of the instruction: the code
+may be read, and the byte there is `01`. X1 = `0x01`. -/
+theorem step_accepts_ldrb_from_code :
+    Step ⟨(loadCore 0x8000#64 0x1000#64).writeX .w64 0 0x1000#64, loadMemory⟩
+      (.retired ⟨(((loadCore 0x8000#64 0x1000#64).writeX .w64 0 0x1000#64).writeX .w64 1
+        0x01#64).setPC 0x1004#64, loadMemory⟩) :=
+  .executes fetch_load_1000 decode_39400001 (by decide)
+    (.ldrbOffset (byte := 0x01#8) 1 0 0#12 (by simp only [aarch64_image]; decide)) nofun
+
+/-- A step at `LDRB W0, [SP]` with SP = `0x7ff0`, a multiple of 16: the byte at `0x7ff0`
+is `f0`, and X0 = `0xF0`. -/
+theorem step_accepts_ldrb_sp_low :
+    Step ⟨loadCore 0x7ff0#64 0x100c#64, loadMemory⟩
+      (.retired ⟨((loadCore 0x7ff0#64 0x100c#64).writeX .w64 0 0xF0#64).setPC 0x1010#64,
+        loadMemory⟩) :=
+  .executes fetch_load_100c decode_394003e0 (by decide)
+    (.ldrbOffset (byte := 0xF0#8) 0 31 0#12 (by simp only [aarch64_image]; decide)) (by decide)
+
+/-- A step at `LDRB W0, [SP], #1` with SP = `0x8001`: the rule `spMisaligned` gives
+`unsupported` with the word. The rule is for every form of the load. -/
+theorem step_accepts_ldrb_sp_post_misaligned :
+    Step ⟨loadCore 0x8001#64 0x1010#64, loadMemory⟩ (.unsupported 0x384017e0#32) :=
+  .spMisaligned fetch_load_1010 decode_384017e0 rfl (by decide)
+
+/-- A step at `LDRB W0, [SP, #16]!` with SP = `0x7ff0`: the rule `ldrbPre` with the byte
+`3c` at `0x8000`. X0 = `0x3C`, the stack pointer becomes `0x8000`, and the PC is at
+`0x1004`. -/
+theorem step_accepts_ldrb_sp_pre :
+    Step ⟨loadCore 0x7ff0#64 0x1000#64, stackMemory⟩
+      (.retired ⟨(((loadCore 0x7ff0#64 0x1000#64).writeX .w64 0 0x3C#64).writeSP .w64
+        0x8000#64).setPC 0x1004#64, stackMemory⟩) :=
+  .executes fetch_stack_1000 decode_38410fe0 (by decide)
+    (.ldrbPre (byte := 0x3C#8) 0 31 0x010#9 (by simp only [aarch64_image]; decide)) (by decide)
+
+/-- A step at the same word with SP = `0x7ff8`: the rule `spMisaligned` gives `unsupported`
+with the word, although the byte at `0x8008` could be read. -/
+theorem step_accepts_ldrb_sp_pre_misaligned :
+    Step ⟨loadCore 0x7ff8#64 0x1000#64, stackMemory⟩ (.unsupported 0x38410fe0#32) :=
+  .spMisaligned fetch_stack_1000 decode_38410fe0 rfl (by decide)
+
+/-- The mistake: the guard left out for the pre-index form. No outcome that retires is
+allowed there, with any next state. -/
+theorem step_ldrb_sp_pre_misaligned_rejects_retired (next : MState) :
+    ¬ Step ⟨loadCore 0x7ff8#64 0x1000#64, stackMemory⟩ (.retired next) :=
+  fun h => Outcome.noConfusion
+    (Step.eq_unsupported_of_sp_misaligned fetch_stack_1000 decode_38410fe0 rfl (by decide) h)
+
+/-- A step at `LDRB W0, [SP, #5]` with SP = `0x8000`: the stack pointer is a multiple of
+16 and the address `0x8005` is not. The load is executed: X0 = `0x05`. -/
+theorem step_accepts_ldrb_sp_odd_offset :
+    Step ⟨loadCore 0x8000#64 0x1004#64, stackMemory⟩
+      (.retired ⟨((loadCore 0x8000#64 0x1004#64).writeX .w64 0 0x05#64).setPC 0x1008#64,
+        stackMemory⟩) :=
+  .executes fetch_stack_1004 decode_394017e0 (by decide)
+    (.ldrbOffset (byte := 0x05#8) 0 31 5#12 (by simp only [aarch64_image]; decide)) (by decide)
+
+/-- The mistake: the alignment tested on the address that is read. `0x8005` is not a
+multiple of 16, so such a model would not execute the load. With the stack pointer aligned
+no rule gives `unsupported`, with any word. -/
+theorem step_ldrb_sp_odd_offset_rejects_unsupported (word : BitVec 32) :
+    ¬ Step ⟨loadCore 0x8000#64 0x1004#64, stackMemory⟩ (.unsupported word) :=
+  fun h => (Step.execRel_of_fetch_decode fetch_stack_1004 decode_394017e0 (by decide)
+    (by decide) h).ne_unsupported word rfl
+
+/-- A step at the same word with SP = `0x7ffb`: the address `0x8000` is a multiple of 16
+and the stack pointer is not. The rule `spMisaligned` gives `unsupported` with the word. -/
+theorem step_accepts_ldrb_sp_odd_misaligned :
+    Step ⟨loadCore 0x7ffb#64 0x1004#64, stackMemory⟩ (.unsupported 0x394017e0#32) :=
+  .spMisaligned fetch_stack_1004 decode_394017e0 rfl (by decide)
+
+/-- The mistake, the other way round: the address `0x8000` is aligned, so a model that
+tested the address would read the byte `3c` there and retire. No outcome that retires is
+allowed, with any next state. -/
+theorem step_ldrb_sp_odd_misaligned_rejects_retired (next : MState) :
+    ¬ Step ⟨loadCore 0x7ffb#64 0x1004#64, stackMemory⟩ (.retired next) :=
+  fun h => Outcome.noConfusion
+    (Step.eq_unsupported_of_sp_misaligned fetch_stack_1004 decode_394017e0 rfl (by decide) h)
+
+/-- A step at `LDRB W1, [X0]` with X0 = `0x3000`, where the bytes may be executed and not
+read: the rule `ldrbOffsetFault` gives `dataFault`. -/
+theorem step_accepts_ldrb_execute_only :
+    Step ⟨(loadCore 0x8000#64 0x1008#64).writeX .w64 0 0x3000#64, stackMemory⟩ .dataFault :=
+  .executes fetch_stack_1008 decode_39400001 (by decide)
+    (.ldrbOffsetFault 1 0 0#12 (by simp only [aarch64_image]; decide)) nofun
+
+/-- The mistake: execute permission taken for read permission. The bytes at `0x3000` are
+`c0 03 5f d6`; a model that read them would give X1 = `0xC0` and retire. The load fails,
+so the rules allow `dataFault` only (`ldrb_offset_fault_only`), and no outcome that retires
+is allowed, with any next state. -/
+theorem step_ldrb_execute_only_rejects_retired (next : MState) :
+    ¬ Step ⟨(loadCore 0x8000#64 0x1008#64).writeX .w64 0 0x3000#64, stackMemory⟩
+      (.retired next) :=
+  fun h => Outcome.noConfusion (ldrb_offset_fault_only (by simp only [aarch64_image]; decide)
+    (Step.execRel_of_retired fetch_stack_1008 decode_39400001 h))
+
+/-- A step at `LDRB W1, [X0]` at the last instruction address, with X0 = `0x2000`, where
+nothing is mapped: the rule `lastAddress` gives `unsupported` with the word. -/
+theorem step_accepts_ldrb_last_address :
+    Step ⟨(loadCore 0x8000#64 0xFFFFFFFFFFFFFFFC#64).writeX .w64 0 0x2000#64, lastLdrbMemory⟩
+      (.unsupported 0x39400001#32) :=
+  .lastAddress fetch_lastLdrb rfl
+
+/-- The mistake: the load executed at the last instruction address. It would fail, and the
+outcome would be `dataFault`. At that address the rules allow `unsupported` only. -/
+theorem step_ldrb_last_address_rejects_dataFault :
+    ¬ Step ⟨(loadCore 0x8000#64 0xFFFFFFFFFFFFFFFC#64).writeX .w64 0 0x2000#64,
+      lastLdrbMemory⟩ .dataFault :=
+  fun h => Outcome.noConfusion (Step.eq_unsupported_of_last_address fetch_lastLdrb rfl h)
+
+/-- A step at `LDRB W0, [SP]` at the last instruction address with SP = `0x7ff8`: the rule
+`lastAddress` gives `unsupported` with the word. -/
+theorem step_accepts_ldrb_sp_last_address :
+    Step ⟨loadCore 0x7ff8#64 0xFFFFFFFFFFFFFFFC#64, lastLdrbSpMemory⟩
+      (.unsupported 0x394003e0#32) :=
+  .lastAddress fetch_lastLdrbSp rfl
+
+/-- The same outcome from the rule `spMisaligned`, which has no premise about the PC. Here
+the two rules overlap, and they give the same outcome. -/
+theorem step_accepts_ldrb_sp_last_address_misaligned :
+    Step ⟨loadCore 0x7ff8#64 0xFFFFFFFFFFFFFFFC#64, lastLdrbSpMemory⟩
+      (.unsupported 0x394003e0#32) :=
+  .spMisaligned fetch_lastLdrbSp decode_394003e0 rfl (by decide)
+
+/-- A step at `CBZ XZR` at the last instruction address: the rule `lastAddress` gives
+`unsupported` with the word. -/
+theorem step_accepts_cbz_last_address :
+    Step ⟨loadCore 0x8000#64 0xFFFFFFFFFFFFFFFC#64, lastCbzMemory⟩
+      (.unsupported 0xb4ffffff#32) :=
+  .lastAddress fetch_lastCbz rfl
+
+/-- The mistake: the guard at the last instruction address only for instructions that do
+not branch. The CBZ there would be taken and would set the PC itself; it must not retire,
+with any next state. -/
+theorem step_cbz_last_address_rejects_retired (next : MState) :
+    ¬ Step ⟨loadCore 0x8000#64 0xFFFFFFFFFFFFFFFC#64, lastCbzMemory⟩ (.retired next) :=
+  fun h => Outcome.noConfusion (Step.eq_unsupported_of_last_address fetch_lastCbz rfl h)
 
 end Silmaril.Machine.AArch64.Rel.Examples
