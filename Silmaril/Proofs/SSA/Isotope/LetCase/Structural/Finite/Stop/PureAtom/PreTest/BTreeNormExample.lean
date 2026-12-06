@@ -43,7 +43,7 @@ theorem norm_u1Y (l m : Lv) : (BTree.norm (du1Y l m) σa).term = (plainY l m).te
 theorem norm_u1U (l m : Lv) : (BTree.norm (du1U l m) σa).term = (plainU l m).term := rfl
 
 theorem t1_frag (l m : Lv) : Frag (t1 l m) := by
-  simp [Frag, isValue, reqOperand, testOperand, TFree]
+  simp [Frag, isComp, isValue, TFree]
 
 /-- **The normal form of `t1`**: a tree with test-free leaves, derivably equal
 to the hand-written term. -/
@@ -110,12 +110,12 @@ theorem pc_pcRY_not (m m' : Lv) : ¬ Ref Γp (pc m).term (pcRY m').term N := by
   exact absurd (Code.input.inj e) (by decide)
 
 theorem body_frag (m : Lv) : Frag (body m eA) := by
-  simp [Frag, isValue, reqOperand, testOperand, TFree]
-theorem uX_frag (m : Lv) : Frag (uX m) := by simp [Frag, isValue, reqOperand, testOperand, TFree]
+  simp [Frag, isComp, isValue, TFree]
+theorem uX_frag (m : Lv) : Frag (uX m) := by simp [Frag, isComp, isValue, TFree]
 theorem uXY_frag (m : Lv) : Frag (uXY m) := by
-  simp [Frag, isValue, reqOperand, testOperand, TFree]
+  simp [Frag, isComp, isValue, TFree]
 theorem uXU_frag (m : Lv) : Frag (uXU m) := by
-  simp [Frag, isValue, reqOperand, testOperand, TFree]
+  simp [Frag, isComp, isValue, TFree]
 
 theorem body_uX_iff_proof (m m' : Lv) : Ref Γx (body m eA) (uX m') N ↔ m ≤ m' := by
   rw [frag_slot_iff_norm Δa_atom (dBody m dA) (duX m') (body_frag m) (uX_frag m'), shapes_iff]
