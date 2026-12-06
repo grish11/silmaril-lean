@@ -151,6 +151,42 @@ closed execution and the catch payload.
 
 ## Remaining call and closure inventory
 
+### Re-ranked after the two starred/defaulted lambda fixtures
+
+At the #8562 checkpoint, both 536-pin matrices have 55 intake refusals,
+310 compiler refusals and 171 admissions. Intake is a separate gate:
+38 first diagnostics are augmented assignments (24 are name-target
+addition in a nested scope), six are `with`, four are imports, three
+are starred targets, three are constants and one is a slice. Admitting
+an AST shape alone is not evidence of execution.
+
+A diagnostic replay on this inventory groups compiler refusals into
+148 generic scalar expression/statement profiles, 57 module class
+profiles, 30 linked function-body shapes, 19 parameter profiles,
+19 generators, and 37 other cases (including three required import
+manifests). These are first reported compiler diagnostics, not counts
+of independent runtime obligations. Prefer the named saved-default
+return pair below, then separate remaining keyword/variadic binding
+from linked bodies, class construction, and suspension/iteration.
+Generic expression/statement counts need further prefix or reached
+probes before selecting one rule.
+
+The widest existing supplemental profile finishes 167 of its 171
+admitted rows. The two lambda rows already finish with their matched
+explicit inputs; the alternate frame-builtins profile is not that
+experiment. `testfunctions2.py` needs an explicit `len` in its captured
+builtins dictionary, not a fallback to the ambient stock seed.
+`support_exception.py` deliberately raises `TypeError` after `s = 1`.
+Default missing helpers, stock classes, and builders are not semantic
+coverage deficits. The ranked probes already close earlier closure
+factory/default cases, and the explicit prepared `types` manifest
+[distinguishes class provisioning from real class behavior](python-source-module-entry.md#prepared-stock-types-profile-cpython-3135):
+`testclasses5.py` can finish in Ordinary, and `testclasses6.py` has an
+expected terminal assertion in Ordinary and a separate Seeded native-call
+refusal. The manifest is not installed implicitly.
+
+### Earlier ranked progression
+
 The fixed corpus after #3147 has 360 compiler rejections among historically
 compiled inputs. Of these, 176 contain a function declaration or lambda.
 The ranking below uses complete ASTs and CPython 3.13.5 execution. The
@@ -238,7 +274,7 @@ unchanged `lambda_defaults.py:2` and `lambda_stararg.py:2` publish `f1`.
 unchanged prefix still stops at the earlier missing `___assertEqual`, before
 publishing `f2`. With the explicit legacy equality helper it enters `f1`
 with `11`, then with the override `22`, and publishes `f2` without entering
-it. Neither whole file is admitted. Run the
+it. At this initial saved-lambda slice neither whole file was admitted. Run the
 `scripts/check-python-literal-default-lambda.py` and
 `scripts/check-python-literal-default-tuple-lambda.py` controls with CPython
 3.13.5, `--upstream <corpus>` and `--output <json>`.
@@ -406,6 +442,34 @@ the helpers the newly admitted file instead stops at the original missing
 `___assertEqual`. The [differential](../../scripts/check-python-lambda-tuple-spread.py)
 checks all physical prefixes of both lambda fixtures and the refusal and
 cutoff boundaries.
+
+### Named saved-default returns
+
+The original `func_defaults.py` and `func_stararg.py` are the next
+reusable pair. With explicit inputs, both previously reached line 12:
+Ordinary/Finite entered `f2` but equality refused its untracked tuple,
+while Seeded refused before its entry. The later complete definition of
+`f4` (lines 29–30) separately caused the whole-file parameter-profile
+rejection. The SHA-256 pins are
+`99d4c9d546ea7a6c1368a44836d1318f96b8a319c419b264f7b02d59a1277a6a`
+and `f5f637bc62bda73e32de1024d34d4cff4202855cb86c8470f1bc3b1c9636184a`,
+respectively.
+
+A named saved-default definition with a single checked own-local return
+now uses the same fresh tuple lowering as its lambda counterpart. The
+named mixed default/collector signature is admitted only for that same
+return profile. The compiler checks the original statement and parameter
+layout; it does not replace the definition with a lambda. Both forms
+reuse the ordered saved suffix, overflow allocator, and selected helper
+transport unchanged. Other fixed saved-default bodies keep their old
+lowering; mixed bodies with extra statements or nonlocal returns remain
+outside the rule.
+
+Both unchanged files complete in the three runners with the original
+explicit helpers and `TypeError`, and without the helpers reach their
+first missing `___assertEqual`. The [named-definition differential](../../scripts/check-python-saved-definition-returns.py)
+checks executable physical prefixes, reached effects and tuple identities,
+arity errors, ordered mismatch, and cutoff without a helper receipt.
 
 The rank-5 body conjunction checks two or three single numeric comparisons
 in a message-free `assert`, in source order. Each element uses either the

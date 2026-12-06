@@ -8,6 +8,7 @@ import Silmaril.Languages.Python.Core.Binary64.Thms
 import Silmaril.Proofs.Languages.Python.Compile.ModuleEntry.Functions.TextSlice
 import Silmaril.Proofs.Languages.Python.Compile.ModuleEntry.Functions.LiteralDefaultLambda
 import Silmaril.Proofs.Languages.Python.Compile.ModuleEntry.Functions.LiteralTupleExpansion
+import Silmaril.Proofs.Languages.Python.Compile.ModuleEntry.Functions.SavedDefinitionReturn
 
 public section
 namespace Silmaril.Languages.Python.Compile.ModuleEntry.Functions
@@ -57,6 +58,16 @@ theorem savedLambdaDefaults_readback {scope : Source.Scope} {declaration : List 
       | some (.integer value) => some (Core.Closure.Value.int value)
       | _ => none) = some saved.values :=
   Proofs.Languages.Python.Compile.ModuleEntry.Functions.LiteralDefaultLambda.savedLambdaDefaults_readback checked
+
+/-- The named definition admits exactly a checked return expression and
+uses the existing ordered mixed signature checker. -/
+theorem savedDefinitionCollector_readback {scope : Source.Scope} {declaration : List Source.Parameter}
+    {source : List Source.Stmt} {parameters : Core.Closure.Parameters (Compile.Closure.frameLayout scope)}
+    {saved : Core.Closure.Call.PositionalDefaults parameters}
+    (checked : savedDefinitionCollector? scope declaration source = some ⟨parameters, saved⟩) :
+    ∃ result, source = [.return_ (some result)] ∧ savedLambdaReturn scope declaration result = true ∧
+      Compile.Closure.Body.savedIntCollector? scope declaration = some ⟨parameters, saved⟩ :=
+  Proofs.Languages.Python.Compile.ModuleEntry.Functions.savedDefinitionCollector_readback checked
 
 /-- Each item is an own local formal; the existing tuple body translation
 relates the source and operand lists without sorting or deduplication. -/
