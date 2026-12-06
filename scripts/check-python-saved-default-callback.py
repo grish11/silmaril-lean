@@ -36,8 +36,12 @@ private def heapOf : Core.Closure.Executor.State → Heap
 private def outcome {scope : Source.Scope} (result : List Core.Closure.Executor.Event × State scope) : Json :=
   let (events, state) := result
   let detail := match state with
-    | .finished reached completion => Json.mkObj [("completion", toJson (reprStr completion)), ("heap", viewHeap reached.heap),
-        ("tail", toJson (reached.globals "tail").isSome)]
+    | .finished reached completion =>
+      let assertionText := match completion.handlerInstance? with
+        | some (.message .assertionError text) => some (text.points.map UInt32.toNat)
+        | _ => none
+      Json.mkObj [("completion", toJson (reprStr completion)), ("heap", viewHeap reached.heap),
+        ("tail", toJson (reached.globals "tail").isSome), ("assertion", toJson assertionText)]
     | .selectedCallback _ _ active _ => Json.mkObj [("callback_live", toJson true), ("heap", viewHeap (heapOf active.project))]
     | _ => Json.null
   Json.mkObj [("detail", detail), ("events", toJson (events.map viewEvent))]
@@ -56,21 +60,24 @@ private def summarize (tag profile : String) (source : Source.Module) : IO Unit 
       let seeded := Seeded.run space compiled heap (if profile == "cutoff" then 2 else 256)
       let stale := match compiled.instructions with
         | [.publish first other, .publish name fn, instruction] => Id.run do
-          let prefix := Seeded.runInstructions space [Instruction.publish (scope := compiled.checked.tree.scope) first other,
+          let published := Seeded.runInstructions space [Instruction.publish (scope := compiled.checked.tree.scope) first other,
             .publish name fn] compiled.table heap
           let witness : Seeded.AdjacentPublication := ⟨name, fn.closure⟩
           let changed := heap.writeGlobal name other.value
-          let context : Seeded.CallContext := { table := compiled.table, heap := changed, fuel := 256,
+          let context : Seeded.CallContext := {
+            table := compiled.table
+            heap := changed
+            fuel := 256
             savedPublished := [fn.closure, other.closure] }
           let some site := SelectedCallback.Site.check? name instruction | return false
-          let session := Seeded.callbackSession prefix.residual changed
+          let session := Seeded.callbackSession published.residual changed
           let ordinary := (advance compiled.table (.afterCallbackPublication session fn.closure site
             ([] : List (Instruction compiled.checked.tree.scope)))).2
           let .finished _ .scalarProfile := ordinary | return false
-          let some (effect, reached) := Seeded.observeAdjacentCallback? prefix.residual context (some witness) instruction |
+          let some (effect, reached) := Seeded.observeAdjacentCallback? published.residual context (some witness) instruction |
             return false
           let .error .unsupported := effect.binding | return false
-          let .some (.function live) := (effect.reachedNamespace prefix.residual).lookupGlobal name | return false
+          let .some (.function live) := (effect.reachedNamespace published.residual).lookupGlobal name | return false
           return live == other.closure && effect.calls.isEmpty && viewHeap reached == viewHeap heap
         | _ => false
       Json.mkObj [("ordinary", outcome ordinary), ("finite", outcome finite), ("stale_rejected", toJson stale),
@@ -79,8 +86,8 @@ private def summarize (tag profile : String) (source : Source.Module) : IO Unit 
           | (events, state@(.selectedCallback ..)) => some (outcome (events, state)) | _ => none)),
         ("seeded", toJson (reprStr seeded.completion)), ("seeded_heap", viewHeap seeded.heap),
         ("tail", toJson (seeded.residual.lookupGlobal "tail").isSome),
-        ("receipts", toJson (seeded.calls.map fun call => (call.callee, reprStr call.observation.result,
-          call.observation.caught.map reprStr)))]
+        ("receipts", toJson (seeded.calls.map fun call => Json.arr #[toJson call.callee,
+          toJson (reprStr call.observation.result), toJson (call.observation.caught.map reprStr)]))]
   IO.println ("PY_REPLAY " ++ (Json.mkObj [("path", toJson tag), ("data", data)]).compress)
 '''
 
@@ -185,7 +192,7 @@ def main():
         assert row['receipts'][-1][2] is None and not row['tail']
     row = model['returned']
     assert stock['returned']['error'] == ['AssertionError', DIAGNOSTIC] and stock['returned']['entered'] == [[11, 2, 3]]
-    assert DIAGNOSTIC in row['seeded'] and DIAGNOSTIC in row['ordinary']['detail']['completion']
+    assert DIAGNOSTIC in row['seeded'] and row['ordinary']['detail']['assertion'] == [ord(c) for c in DIAGNOSTIC]
     assert row['seeded_heap']['cells'] == [37, [11, 2, 3]] == row['ordinary']['detail']['heap']['cells']
     assert row['receipts'][-1][2] is None and not row['tail']
     for tag, name in [('empty', '___assertEqual'), ('helpers_only', 'TypeError'),
@@ -196,8 +203,8 @@ def main():
         assert all(receipt[0] != '___assertRaises' for receipt in row['receipts'])
     assert 'notCallable' in model['shadow_helper']['seeded'] and stock['shadow_helper']['error'][0] == 'TypeError'
     for tag in ('shadow_type_unsupported', 'non_tuple_refused', 'gap_refused'):
-        assert model[tag]['seeded'].endswith('.unsupported') and not model[tag]['live_prefixes'], (tag, model[tag])
-    assert model['cutoff']['seeded'].endswith('.callbackFuelExhausted') and not model['cutoff']['receipts']
+        assert model[tag]['seeded'].endswith('.unsupported)') and not model[tag]['live_prefixes'], (tag, model[tag])
+    assert model['cutoff']['seeded'].endswith('.callbackFuelExhausted)') and not model['cutoff']['receipts']
     assert stock['cutoff']['error'] == ['AssertionError', DIAGNOSTIC]
     print(f'checked {len(model)} cases against CPython {sys.version.split()[0]}')
 
