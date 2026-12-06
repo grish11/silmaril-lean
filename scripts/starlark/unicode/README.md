@@ -790,7 +790,7 @@ lake env lean -DautoImplicit=false -DwarningAsError=true --run \
 Compare unchanged `name |= right` sources for load/RHS/store order, binding
 replacement versus mutation, original aliases, self-union, frozen and
 active operands, mixed-type faults, and unchanged integer and dictionary
-branches. Indexed set `|=` (direct and staged) and uncapped Go results
+branches. Comprehension-staged indexed set `|=` and uncapped Go results
 are labeled wider controls. Checked-only cases exercise malformed
 cells, independent input and final caps, and a lexical owned-slot write.
 
@@ -803,6 +803,29 @@ lake env lean -DautoImplicit=false -DwarningAsError=true --run \
 (
   cd "$starlark_unicode_check/oracle"
   GOTOOLCHAIN=local go run "$starlark_repo/scripts/starlark/unicode/set-ior-oracle.go" "$set_ior_dir"
+)
+```
+
+### Direct list-indexed set union assignment
+
+Run the same sources through checked Lean and pinned Go. The fixtures cover
+one receiver/index evaluation, capture before RHS replacement, reached set
+mutations, negative index renormalization after growth, invalid index after
+shrinkage, active-list store failure, mixed and RHS faults, and self-union.
+Wider controls are comprehension-staged `|=`, dictionary slots containing
+sets, and Go's uncapped inputs/final size. The host controls distinguish Go's
+observable effects and error priority from checked-only exact heap retention
+on failure after allocation, malformed states, and capacity refusals.
+
+```bash
+lake build --wfail +Silmaril.Languages.Starlark.Frontend.Module.SetIndexIorChecks \
+  +Silmaril.Languages.Starlark.Functions.IndexedAugment.Thms
+set_index_ior_dir="$starlark_unicode_check/set-index-ior"
+lake env lean -DautoImplicit=false -DwarningAsError=true --run \
+  scripts/starlark/unicode/SetIndexIorFixtures.lean "$set_index_ior_dir"
+(
+  cd "$starlark_unicode_check/oracle"
+  GOTOOLCHAIN=local go run "$starlark_repo/scripts/starlark/unicode/set-index-ior-oracle.go" "$set_index_ior_dir"
 )
 ```
 

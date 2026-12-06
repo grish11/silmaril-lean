@@ -34,6 +34,20 @@ inductive FinishesNameAugment (named : Bool) (op : AugmentedOp) (target : Bindin
       GoSet.SymmetricDifferences state left (.set right) out → FinishesNameAugment named op target previous (.ok value state)
         (out.resume fun result next => .ok .next (next.write target result))
 
+/-- A direct indexed continuation computes the operation in the RHS state
+before attempting the store through the saved descriptor. -/
+inductive FinishesIndexAugment (target index : Lists.Value) (op : AugmentedOp) (previous : Lists.Value) :
+    Outcome Lists.Value → Outcome Flow → Prop where
+  | rhsFault {error state} : FinishesIndexAugment target index op previous (.error error state) (.error error state)
+  | ordinary {value state} : indexedUnionOperands target op previous value = none →
+      FinishesIndexAugment target index op previous (.ok value state)
+        (Outcome.resume (applyAugmented op previous value state) fun result next =>
+          Outcome.resume (writeIndex target index result next) fun _ => pure .next)
+  | union {value state left right out} : indexedUnionOperands target op previous value = some (left, right) →
+      GoSet.Unions state left (some (.set right)) out →
+      FinishesIndexAugment target index op previous (.ok value state)
+        (Outcome.resume out fun result next => Outcome.resume (writeIndex target index result next) fun _ => pure .next)
+
 mutual
 /-- Big-step rules over the available declarations. The same declaration may
 be invoked again after a call completes, but not while it is active. -/
@@ -93,15 +107,13 @@ inductive Exec (program : Program) : List DeclarationId → State → Body → O
       ExecExpr program available s rhs (.error error t) →
       Exec program available s (.setIndexExpr receiver subscript rhs) (.error error t)
   | augmentIndexExpr {available : List DeclarationId} {s t u v : State} {op : AugmentedOp}
-      {receiver subscript rhs : Lowering.Expr} {target index previous : Lists.Value} {out : Outcome Lists.Value} :
+      {receiver subscript rhs : Lowering.Expr} {target index previous : Lists.Value} {out : Outcome Lists.Value} {finished : Outcome Flow} :
       ExecExpr program available s receiver (.ok target t) →
       ExecExpr program available t subscript (.ok index u) →
       readIndex target index u = .ok previous v →
       ExecExpr program available v rhs out →
-      Exec program available s (.augmentIndexExpr op receiver subscript rhs)
-        (Outcome.resume out fun value next =>
-          Outcome.resume (applyIndexedAugment op previous value next) fun result next =>
-            Outcome.resume (writeIndex target index result next) fun _ => pure .next)
+      FinishesIndexAugment target index op previous out finished →
+      Exec program available s (.augmentIndexExpr op receiver subscript rhs) finished
   | augmentIndexExprReadError {available : List DeclarationId} {s t u v : State} {op : AugmentedOp}
       {receiver subscript rhs : Lowering.Expr} {target index : Lists.Value} {error : Error} :
       ExecExpr program available s receiver (.ok target t) →
