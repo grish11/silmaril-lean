@@ -2,6 +2,7 @@ module
 
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.Defs
 public import Silmaril.Languages.Python.Core.Module.SeededCall.Thms
+public import Silmaril.Languages.Python.Core.Closure.Finite.Executor.Thms
 
 public section
 
@@ -112,16 +113,80 @@ private theorem intFactoryOperands (actuals : List Int) (bound : actuals.length 
 theorem prepareDirectCollector_ints (space : Namespace) (context : CallContext) (closure : Function)
     {definition : Core.Closure.Dispatch.Definition Core.Closure.Executor.Body closure.code.layout}
     (actuals : List Int) (bound : actuals.length ≤ 3) (published : closure ∈ context.published)
-    (notSaved : closure ∉ context.savedPublished) (frameBuiltins : context.frameBuiltins.isNone = true)
+    (notSaved : closure ∉ context.savedPublished) (session : Core.Module.Functions.Session)
+    (checked : collectorSession? space context = some session)
     (owned : closure.code.layout.owned = 0) (captures : closure.code.layout.captures = 0)
     (tuple : closure.closureTuple.isNone = true)
     (resolved : Core.Closure.Dispatch.resolve context.table closure.code = .ok definition)
     (profile : linkedCollectorProfile definition = true) :
     prepareDirectCollector? space context closure (actuals.map Value.int) =
-      some ((callbackSession space context.heap).prepareCall .discard (.literal (.function closure))
-        (positionalIntOperands actuals)) := by
-  simp [prepareDirectCollector?, published, notSaved, frameBuiltins, owned, captures, tuple, resolved, profile,
+      some (session.prepareCall .discard (.literal (.function closure)) (positionalIntOperands actuals)) := by
+  simp [prepareDirectCollector?, published, notSaved, owned, captures, tuple, resolved, profile, checked,
     intFactoryOperands actuals bound, Option.bind, pure]
+
+theorem collectorFrame_lookup (space : Namespace) (context : CallContext) (reached : Core.Closure.Heap)
+    (object : Core.Module.Dictionary.Object) (entries : List Core.Module.Dictionary.NamespaceEntry) (name : String)
+    (captured : context.frameBuiltins = some object) (before : context.heap.namespaceDictionaryEntries? object = some entries)
+    (after : reached.namespaceDictionaryEntries? object = some entries) :
+    let session := { callbackSession space context.heap with globals := fun key =>
+      (collectorFrameRead space context.heap entries key).bind Except.toOption }
+    collectorSession? space context = some session ∧
+    reached.lookupGlobal session.globals name =
+      ((reached.lookupGlobal (fun _ => none) name).orElse fun _ =>
+        (collectorFrameRead space reached entries name).bind Except.toOption) ∧
+    collectorError space context reached (.nameError name) =
+      (if (reached.lookupGlobal (fun _ => none) name).isNone && (collectorFrameRead space reached entries name).isNone
+        then .raised (.runtime (.nameError name)) else .unsupported) := by
+  have readback : collectorFrameRead space context.heap entries name = collectorFrameRead space reached entries name := by
+    unfold collectorFrameRead
+    split
+    · rfl
+    · cases Core.Module.Dictionary.namespaceLookup entries (Core.Closure.Class.attributeKey name) with
+      | none => rfl
+      | some value => cases value <;> rfl
+  dsimp only
+  constructor
+  · simp only [collectorSession?, captured, before]
+    rfl
+  · constructor
+    · unfold Core.Closure.Heap.lookupGlobal
+      simp only [readback]
+      cases reached.globalWrites.findSome? (fun (key, value) => if name = key then some value else none) <;> rfl
+    · simp only [collectorError, captured, after]
+
+theorem collectorFrame_unwitnessed (space : Namespace) (context : CallContext) (closure : Function)
+    (actuals : List Value) (object : Core.Module.Dictionary.Object) (captured : context.frameBuiltins = some object)
+    (unwitnessed : context.heap.namespaceDictionaryEntries? object = none) :
+    prepareDirectCollector? space context closure actuals = none := by
+  have absent : collectorSession? space context = none := by
+    simp only [collectorSession?, captured, unwitnessed]
+    rfl
+  simp only [prepareDirectCollector?, absent]
+  repeat' first | rfl | split
+  cases factoryOperands actuals <;> rfl
+
+theorem collectorFrameInvocation_project (session : Core.Module.Functions.Session)
+    (heap : Core.Closure.Finite.HeapTable) (sameHeap : session.heap = heap.project)
+    (space : Namespace) (context : CallContext) (rows : Core.Closure.Finite.Executor.CodeRows) (fuel : Nat)
+    (name : String) (closure : Function) (actuals : List Int) :
+    let frame : Core.Closure.Frame ⟨1, 0, 0⟩ := ⟨fun _ => none, Fin.elim0, Fin.elim0⟩
+    let target : Core.Closure.Slot ⟨1, 0, 0⟩ := .local 0
+    let body : Core.Closure.Executor.Body ⟨1, 0, 0⟩ := .call target (.literal (.function closure))
+      ((positionalIntOperands actuals).map Core.Module.Functions.Operand.lower) (.ret (.read target))
+    let finite := Core.Closure.Finite.Executor.runPrefixWith rows session.globals session.classBuilder fuel
+      (.running ⟨heap, frame⟩ body [])
+    let ordinary := (session.prepareCall .discard (.literal (.function closure))
+      (positionalIntOperands actuals)).runPrefix rows.project fuel
+    let settle := fun state => finishGlobalWrites space
+      (settleStarredListIn (reachedArgumentWith name (collectorError space context) state))
+    (finite.1, finite.2.project, settle finite.2.project) = (ordinary.1, ordinary.2.state, settle ordinary.2.state) := by
+  cases session with
+  | mkWithLists globals heap₀ cache builder =>
+    dsimp only at sameHeap
+    subst heap₀
+    exact congrArg (fun p => (p.1, p.2, finishGlobalWrites space
+      (settleStarredListIn (reachedArgumentWith name (collectorError space context) p.2))))
+      (Core.Closure.Finite.Executor.runPrefixWith_project rows globals builder fuel _)
 
 private theorem collectIntScalars (actuals : List Int) :
     (actuals.map Core.Closure.Value.int).mapM Core.Closure.Value.scalar? = some (actuals.map Core.Module.Value.int) := by
@@ -155,6 +220,60 @@ section CollectorTrace
 
 open Core.Closure.Executor
 
+private def resultHeap {ε σ α : Type} : EStateM.Result ε σ α → σ
+  | .ok _ reached | .error _ reached => reached
+
+@[simp] private theorem resultHeap_withHeap {σ α : Type} (heap : σ) (r : Except Core.Closure.Failure α) :
+    resultHeap (withHeap heap r) = heap := by cases r <;> rfl
+
+private theorem resultHeap_bind {ε σ α β : Type} (heap : σ) (f : EStateM ε σ α) (next : α → EStateM ε σ β)
+    (first : resultHeap (f heap) = heap) (rest : ∀ x, resultHeap (next x heap) = heap) :
+    resultHeap ((f >>= next) heap) = heap := by
+  change resultHeap (match f heap with
+    | .ok value reached => next value reached
+    | .error error reached => .error error reached) = heap
+  cases h : f heap with
+  | ok value reached => simp [h, resultHeap] at first; subst reached; exact rest value
+  | error error reached => simp [h, resultHeap] at first; exact first
+
+private theorem collectorOperand_heap {layout : Core.Closure.Layout} (globals : GlobalLookup)
+    (frame : Core.Closure.Frame layout) (value : Operand layout) (allowed : collectorOperand value = true)
+    (heap : Core.Closure.Heap) : resultHeap (value.prepareIn globals heap frame) = heap := by
+  induction value with
+  | literal value => rfl
+  | read slot => simp [Operand.prepareIn, Operand.evalWith, readHeap]
+  | readGlobal name => simp [Operand.prepareIn, Operand.evalWith, readHeap]
+  | eqInt left right => simp [Operand.prepareIn, Operand.evalWith, readHeap]
+  | tupleLen callee actual =>
+    simp only [Operand.prepareIn, Operand.evalWith, evalTupleLen, evalPreparedWith, prepareCall, readHeap,
+      prepareArguments, PreparedArgument.evalWith]
+    cases callee.evalIn globals (Preparation.ordinary.project heap) frame with
+    | error failure => rfl
+    | ok value =>
+      simp only [withHeap]
+      cases actual.evalIn globals (Preparation.ordinary.project heap) frame with
+      | error failure => rfl
+      | ok argument =>
+        change resultHeap (withHeap heap (invokeTupleLen (Preparation.ordinary.project heap) value [argument])) = heap
+        exact resultHeap_withHeap _ _
+  | binaryInt op left right ihl ihr =>
+    cases op <;> simp [collectorOperand] at allowed
+    simp only [Operand.prepareIn, Operand.evalWith]
+    apply resultHeap_bind _ _ _ (ihl allowed.1)
+    intro lhs
+    apply resultHeap_bind _ _ _ (ihr allowed.2)
+    intro rhs
+    simp
+  | tupleIndex left right ihl ihr | stockEquality negated left right ihl ihr =>
+    simp [collectorOperand] at allowed
+    simp only [Operand.prepareIn, Operand.evalWith]
+    apply resultHeap_bind _ _ _ (ihl allowed.1)
+    intro lhs
+    apply resultHeap_bind _ _ _ (ihr allowed.2)
+    intro rhs
+    simp [readHeap]
+  | _ => simp [collectorOperand] at allowed
+
 private theorem nativeIntArguments {layout : Core.Closure.Layout} (session : Core.Module.Functions.Session)
     (frame : Core.Closure.Frame layout) (actuals : List Int) :
     evalArgumentsIn session.globals session.heap frame
@@ -170,35 +289,34 @@ private theorem nativeIntArguments {layout : Core.Closure.Layout} (session : Cor
 
 /-- A successful checked binder produces the only entry event and installs
 its actual reached frame and heap. -/
-private theorem directCollector_enter (space : Namespace) (context : CallContext) (closure : Function)
+private theorem directCollector_enter (session : Core.Module.Functions.Session) (table : CodeTable) (closure : Function)
     (actuals : List Int) (definition : Core.Closure.Dispatch.Definition Body closure.code.layout)
     (environment : Core.Closure.Call.Environment closure.code.layout)
-    (resolved : Core.Closure.Dispatch.resolve context.table closure.code = .ok definition)
+    (resolved : Core.Closure.Dispatch.resolve table closure.code = .ok definition)
     (bound : Core.Closure.Dispatch.bindDefinition closure definition (actuals.map Core.Closure.Value.int)
-      context.heap = .ok environment) :
+      session.heap = .ok environment) :
     let frame : Core.Closure.Frame ⟨1, 0, 0⟩ := ⟨fun _ => none, Fin.elim0, Fin.elim0⟩
     let slot : Core.Closure.Slot ⟨1, 0, 0⟩ := .local 0
     let caller : Core.Closure.Call.Saved Continuation := ⟨_, frame, some (.store slot, .ret (.read slot))⟩
-    let invocation := (callbackSession space context.heap).prepareCall .discard (.literal (.function closure))
-      (positionalIntOperands actuals)
-    let reached := invocation.runPrefix context.table 1
+    let invocation := session.prepareCall .discard (.literal (.function closure)) (positionalIntOperands actuals)
+    let reached := invocation.runPrefix table 1
     (reached.1, reached.2.state) = ([.enter (.function closure)], .running environment.1 environment.2 definition.body [caller]) := by
   dsimp only
   simp only [Core.Module.Functions.Session.prepareCall, Core.Module.Functions.Invocation.runPrefix,
     runPrefixWith, advanceWith, Core.Module.Functions.Operand.lower, invoke]
-  rw [show evalCallIn (callbackSession space context.heap).globals (callbackSession space context.heap).heap
+  rw [show evalCallIn session.globals session.heap
       (⟨fun _ => none, Fin.elim0, Fin.elim0⟩ : Core.Closure.Frame ⟨1, 0, 0⟩) (.literal (.function closure))
       ((positionalIntOperands actuals).map Core.Module.Functions.Operand.lower) =
-        .ok (.function closure, actuals.map Core.Closure.Value.int) context.heap by
-    have evaluated := nativeIntArguments (callbackSession space context.heap)
+        .ok (.function closure, actuals.map Core.Closure.Value.int) session.heap by
+    have evaluated := nativeIntArguments session
       (⟨fun _ => none, Fin.elim0, Fin.elim0⟩ : Core.Closure.Frame ⟨1, 0, 0⟩) actuals
-    simp only [evalArgumentsIn, callbackSession] at evaluated
-    simp [evalCallIn, evalCallWith, prepareCall, Operand.evalWith, pure, EStateM.pure, callbackSession, evaluated]]
+    simp only [evalArgumentsIn] at evaluated
+    simp [evalCallIn, evalCallWith, prepareCall, Operand.evalWith, pure, EStateM.pure, evaluated]]
   simp [Core.Closure.Value.nativeCallable?, Core.Closure.Dispatch.dispatch, resolved, bound, enter]
 
 private def storeReturnSafe (caller : Core.Closure.Call.Saved Continuation) : Bool :=
   match caller.continuation with
-  | some (.store _, next) => collectorBody next
+  | some (.store (.local _), next) => collectorBody next
   | _ => false
 
 private def collectorRestSafe : State → Prop
@@ -290,7 +408,11 @@ private theorem collectorStep_safe (table : CodeTable) (globals : GlobalLookup) 
     | none => simp [storeReturnSafe, h] at callerOK
     | some pair =>
       rcases pair with ⟨destination, next⟩
-      cases destination <;> simp [storeReturnSafe, h] at callerOK
+      unfold storeReturnSafe at callerOK
+      rw [h] at callerOK
+      cases destination <;> try contradiction
+      rename_i destination
+      cases destination <;> try contradiction
       cases result with
       | ok value =>
         simp [advanceWith, receive, h] at advance
@@ -316,6 +438,153 @@ private theorem collectorSafePrefix (table : CodeTable) (globals : GlobalLookup)
       obtain ⟨clean, next⟩ := collectorStep_safe table globals builder safe h
       simp only [List.all_append, Bool.and_eq_true]
       exact ⟨clean, ih reached next⟩
+
+private theorem collectorIntegerMessage_keeps {layout : Core.Closure.Layout} (globals : GlobalLookup)
+    (message : Operand layout) (msgOK : collectorOperand message = true)
+    (tests : List (Operand layout)) (testsOK : tests.all collectorOperand = true)
+    (input : Core.Closure.Call.Environment layout) :
+    resultHeap (Core.Closure.Try.integerMessageStep (tryOperations globals).eval
+      (tryOperations globals).heap message input tests) = input := by
+  have preserve (value : Operand layout) (ok : collectorOperand value = true) :
+      resultHeap ((tryOperations globals).eval input value) = input := by
+    rcases input with ⟨heap, frame⟩
+    have same := collectorOperand_heap globals frame value ok heap
+    unfold tryOperations
+    cases h : value.prepareIn globals heap frame <;> simp [h, resultHeap] at same ⊢ <;> exact same
+  induction tests generalizing input with
+  | nil => rfl
+  | cons test rest ih =>
+    simp only [List.all_cons, Bool.and_eq_true] at testsOK
+    obtain ⟨testOK, restOK⟩ := testsOK
+    have same := preserve test testOK
+    simp only [Core.Closure.Try.integerMessageStep]
+    cases h : (tryOperations globals).eval input test with
+    | error failure reached => simpa [h, resultHeap] using same
+    | ok value reached =>
+      simp [h, resultHeap] at same
+      subst reached
+      simp only
+      split
+      · exact ih restOK input preserve
+      · have same := preserve message msgOK
+        cases hmsg : (tryOperations globals).eval input message with
+        | error failure reached => simpa [hmsg, resultHeap] using same
+        | ok payload reached => cases payload <;> simpa [hmsg, resultHeap] using same
+
+private def collectorStorage : State → Core.Closure.Heap
+  | .running heap .. | .delivering heap .. | .receiving heap .. | .finished heap .. | .faulted heap .. =>
+    heap.clearGlobalWrites
+
+private theorem collectorFail_storage (heap : Core.Closure.Heap) (stack : Stack) (failure : Core.Closure.Failure) :
+    collectorStorage (fail heap stack failure).2 = heap.clearGlobalWrites := by
+  cases failure <;> rfl
+
+private theorem collectorLocal_storage {layout : Core.Closure.Layout} (heap : Core.Closure.Heap)
+    (frame : Core.Closure.Frame layout) (slot : Fin layout.locals) (value : Core.Closure.Value)
+    (next : Body layout) (stack : Stack) :
+    collectorStorage (resumeStore heap frame (.local slot) value next stack).2 = heap.clearGlobalWrites := rfl
+
+private theorem collectorRunStep_storage {layout : Core.Closure.Layout} (table : CodeTable)
+    (globals : GlobalLookup) (builder : Core.Closure.Class.Builder)
+    (heap : Core.Closure.Heap) (frame : Core.Closure.Frame layout) (body : Body layout) (stack : Stack)
+    (bodyOK : collectorBody body = true) {step : Transition}
+    (advance : advanceWith table globals builder (.running heap frame body stack) = some step) :
+    collectorStorage step.2 = heap.clearGlobalWrites := by
+  have evaluate (operand : Operand layout) (ok : collectorOperand operand = true) :=
+    collectorOperand_heap globals frame operand ok heap
+  cases body <;> try simp [collectorBody] at bodyOK
+  case ret value =>
+    have same := evaluate value bodyOK
+    simp only [advanceWith, Option.some.injEq] at advance
+    subst step
+    cases h : value.prepareIn globals heap frame <;> simp [h, resultHeap] at same ⊢
+    · subst_vars; rfl
+    · rw [collectorFail_storage, same]
+  case store destination value next =>
+    cases destination <;> simp [collectorBody] at bodyOK
+    have same := evaluate value bodyOK.1
+    simp only [advanceWith, Option.some.injEq] at advance
+    subst step
+    cases h : value.prepareIn globals heap frame <;> simp [h, resultHeap] at same ⊢
+    · rw [collectorLocal_storage, same]
+    · rw [collectorFail_storage, same]
+  case storeGlobal name value next =>
+    have same := evaluate value bodyOK.1
+    simp only [advanceWith, Option.some.injEq] at advance
+    subst step
+    cases h : value.prepareIn globals heap frame <;> simp [h, resultHeap] at same ⊢
+    · subst_vars; rfl
+    · rw [collectorFail_storage, same]
+  case assert value next =>
+    have same := evaluate value bodyOK.1
+    simp only [advanceWith, Option.some.injEq] at advance
+    subst step
+    cases h : value.prepareIn globals heap frame <;> simp [h, resultHeap] at same ⊢
+    · subst_vars; split <;> rfl
+    · rw [collectorFail_storage, same]
+  case tryExcept plan next =>
+    obtain ⟨protectedBody, handlers, otherwise⟩ := plan
+    cases protectedBody with
+    | nil => simp at bodyOK
+    | cons action rest =>
+      cases rest with
+      | cons first more => simp at bodyOK
+      | nil =>
+        cases handlers with
+        | cons handler handlers => cases action <;> simp at bodyOK
+        | nil =>
+          cases otherwise with
+          | cons first rest => cases action <;> simp at bodyOK
+          | nil =>
+            cases action <;> simp at bodyOK
+            rename_i tests message
+            have testsOK : tests.all collectorOperand = true := by simpa using bodyOK.2.1
+            have same := collectorIntegerMessage_keeps globals message bodyOK.2.2 tests testsOK (heap, frame)
+            simp only [advanceWith, Option.some.injEq] at advance
+            subst step
+            unfold Core.Closure.Try.run Core.Closure.Try.runSuite Core.Closure.Try.step
+            cases h : Core.Closure.Try.integerMessageStep (tryOperations globals).eval
+              (tryOperations globals).heap message (heap, frame) tests <;> simp [h, resultHeap] at same ⊢
+            · subst_vars; rfl
+            · rename_i error reached
+              subst reached
+              cases error <;> rfl
+
+private theorem collectorStep_storage (table : CodeTable) (globals : GlobalLookup)
+    (builder : Core.Closure.Class.Builder) {state : State} (safe : collectorRestSafe state) {step : Transition}
+    (advance : advanceWith table globals builder state = some step) :
+    collectorStorage step.2 = collectorStorage state := by
+  cases state with
+  | running heap frame body stack => exact collectorRunStep_storage table globals builder heap frame body stack safe.1 advance
+  | delivering heap stack result =>
+    cases stack <;> simp only [advanceWith, Core.Closure.Call.finish, Option.some.injEq] at advance <;> subst step <;> rfl
+  | receiving heap caller stack result =>
+    obtain ⟨callerOK, _⟩ := safe
+    cases h : caller.continuation with
+    | none => simp [storeReturnSafe, h] at callerOK
+    | some pair =>
+      rcases pair with ⟨destination, next⟩
+      unfold storeReturnSafe at callerOK
+      rw [h] at callerOK
+      cases destination <;> try contradiction
+      rename_i destination
+      cases destination <;> try contradiction
+      cases result <;> simp only [advanceWith, receive, h, Option.some.injEq] at advance <;> subst step <;> rfl
+  | finished | faulted => simp [advanceWith] at advance
+
+private theorem collectorPrefix_storage (table : CodeTable) (globals : GlobalLookup) (builder : Core.Closure.Class.Builder)
+    (fuel : Nat) (state : State) (safe : collectorRestSafe state) :
+    collectorStorage (runPrefixWith table globals builder fuel state).2 = collectorStorage state := by
+  induction fuel generalizing state with
+  | zero => rfl
+  | succ fuel ih =>
+    rw [runPrefixWith]
+    cases h : advanceWith table globals builder state with
+    | none => rfl
+    | some step =>
+      obtain ⟨label, reached⟩ := step
+      exact (ih reached (collectorStep_safe table globals builder safe h).2).trans
+        (collectorStep_storage table globals builder safe h)
 
 /-- A reached admitted collector frame can only return to the synthetic
 result store; no additional entry event can occur in that remainder. -/
@@ -354,11 +623,81 @@ theorem directCollectorTrace_once (space : Namespace) (context : CallContext) (c
     (positionalIntOperands actuals)
   change ∃ tail, (runPrefixWith context.table invocation.globals invocation.classBuilder (fuel + 1) invocation.state).1 =
     .enter (.function closure) :: tail ∧ tail.all (fun | .enter _ => false | _ => true) = true
-  have one := directCollector_enter space context closure actuals definition environment resolved bound
+  have one := directCollector_enter (callbackSession space context.heap) context.table closure actuals definition environment
+    resolved bound
   change runPrefixWith context.table invocation.globals invocation.classBuilder 1 invocation.state = _ at one
   rw [runPrefix_fromOne, one]
   exact ⟨_, rfl, collectorRest_noEntry context.table invocation.globals invocation.classBuilder fuel
     environment.1 environment.2 definition.body allowed⟩
+
+private theorem packed_lookup (heap : Core.Closure.Heap) (actuals : List Int) (identity : Core.Closure.CellId)
+    (live : identity.address < heap.next) :
+    (Core.Closure.Dispatch.packPositionals heap (.flat (actuals.map Core.Module.TupleDispatch.Element.int))).2.lookup identity =
+      heap.lookup identity := by
+  cases actuals with
+  | nil => rfl
+  | cons head tail => exact Core.Closure.Heap.lookup_allocate_old heap _ identity live
+
+/-- The temporary argument tuple uses a fresh cell. The entered checked body
+and its synthetic caller can change only global writes, not old storage. -/
+theorem directCollector_keepsFrameBuiltins (session : Core.Module.Functions.Session) (table : CodeTable)
+    (closure : Function) (actuals : List Int) (bound : actuals.length ≤ 3)
+    (definition : Core.Closure.Dispatch.Definition Body closure.code.layout)
+    (environment : Core.Closure.Call.Environment closure.code.layout)
+    (resolved : Core.Closure.Dispatch.resolve table closure.code = .ok definition)
+    (boundEnvironment : Core.Closure.Dispatch.bindDefinition closure definition (actuals.map Core.Closure.Value.int)
+      session.heap = .ok environment) (allowed : collectorBody definition.body = true)
+    (collector : definition.collectPositionals = true) (captures : closure.code.layout.captures = 0)
+    (slot : Fin closure.code.layout.locals) (slots : definition.parameters.slots = [.local slot]) (fuel : Nat)
+    (classify : Core.Closure.Heap → Core.Closure.RuntimeError → Failure) (object : Core.Module.Dictionary.Object)
+    (live : object.address < session.heap.next) :
+    let invocation := session.prepareCall .discard (.literal (.function closure)) (positionalIntOperands actuals)
+    let reached := (invocation.runPrefix table fuel).2.state
+    (observeDirectCallWith classify reached).2.namespaceDictionaryEntries? object =
+      session.heap.namespaceDictionaryEntries? object := by
+  let invocation := session.prepareCall .discard (.literal (.function closure)) (positionalIntOperands actuals)
+  change (observeDirectCallWith classify (runPrefixWith table invocation.globals invocation.classBuilder fuel
+    invocation.state).2).2.namespaceDictionaryEntries? object = _
+  cases fuel with
+  | zero => rfl
+  | succ fuel =>
+    have one := directCollector_enter session table closure actuals definition environment resolved boundEnvironment
+    change runPrefixWith table invocation.globals invocation.classBuilder 1 invocation.state = _ at one
+    have continuation : (runPrefixWith table invocation.globals invocation.classBuilder (fuel + 1) invocation.state).2 =
+        (runPrefixWith table invocation.globals invocation.classBuilder fuel
+          (runPrefixWith table invocation.globals invocation.classBuilder 1 invocation.state).2).2 := by
+      cases h : advanceWith table invocation.globals invocation.classBuilder invocation.state with
+      | none => cases fuel <;> simp [runPrefixWith, h]
+      | some step => rcases step with ⟨label, reached⟩; simp [runPrefixWith, h]
+    rw [continuation, one]
+    let frame : Core.Closure.Frame ⟨1, 0, 0⟩ := ⟨fun _ => none, Fin.elim0, Fin.elim0⟩
+    let localSlot : Core.Closure.Slot ⟨1, 0, 0⟩ := .local 0
+    let caller : Core.Closure.Call.Saved Continuation := ⟨_, frame, some (.store localSlot, .ret (.read localSlot))⟩
+    let entered := State.running environment.1 environment.2 definition.body [caller]
+    have stable := collectorPrefix_storage table invocation.globals invocation.classBuilder fuel entered ⟨allowed, rfl⟩
+    have env := directCollector_bindInts closure definition session.heap actuals bound slot slots collector captures
+    rw [boundEnvironment] at env
+    have start := congrArg (fun (out : Except Core.Closure.Failure (Core.Closure.Heap × Option Core.Closure.Value)) =>
+      out.toOption.map Prod.fst) env
+    simp only [Except.map, Except.toOption, Option.map_some, Option.some.injEq] at start
+    have old : environment.1.lookup ⟨object.address⟩ = session.heap.lookup ⟨object.address⟩ := by
+      rw [start, Core.Closure.Function.freshFrame, Core.Closure.Frame.fresh,
+        Core.Closure.Heap.lookup_reserve_old]
+      · exact packed_lookup session.heap actuals _ live
+      · cases actuals with
+        | nil => exact live
+        | cons head tail =>
+          change object.address < session.heap.next + 1
+          omega
+    change (observeDirectCallWith classify (runPrefixWith table invocation.globals invocation.classBuilder fuel
+      entered).2).2.namespaceDictionaryEntries? object = _
+    generalize (runPrefixWith table invocation.globals invocation.classBuilder fuel entered).2 = reached at stable ⊢
+    have sameLookup (a b : Core.Closure.Heap) (same : a.clearGlobalWrites = b.clearGlobalWrites) :
+        a.lookup ⟨object.address⟩ = b.lookup ⟨object.address⟩ := by
+      change a.clearGlobalWrites.lookup ⟨object.address⟩ = b.clearGlobalWrites.lookup ⟨object.address⟩
+      rw [same]
+    cases reached <;> simp only [observeDirectCallWith, collectorStorage] at stable ⊢ <;>
+      rw [Core.Closure.Heap.namespaceDictionaryEntries?, sameLookup _ _ stable, old] <;> rfl
 
 end CollectorTrace
 
@@ -390,7 +729,7 @@ theorem observeStarredListIn_returned (space : Namespace) (context : CallContext
       (⟨if isStarredListNone value then .ok none else .error (.raised (.assertionError .empty)),
         [⟨callee, ⟨.ok (seededValue value), none⟩⟩], none⟩, heap) := by
   simp [observeStarredListIn, prepared, returned, settleStarredListIn, reachedArgument,
-    observeDirectCall, argumentObservation, Except.bind, Except.map, Except.mapError]
+    reachedArgumentWith, observeDirectCallWith, argumentObservation, Except.bind, Except.map, Except.mapError]
 
 theorem observeStarredListIn_raised (space : Namespace) (context : CallContext)
     {callee spread : String} {invocation : Core.Module.Functions.Invocation}
@@ -401,7 +740,7 @@ theorem observeStarredListIn_raised (space : Namespace) (context : CallContext)
     observeStarredListIn space context callee spread =
       (⟨.error (.ofCall failure), [⟨callee, ⟨.error failure, none⟩⟩], none⟩, heap) := by
   simp [observeStarredListIn, prepared, raised, settleStarredListIn, reachedArgument,
-    observeDirectCall, argumentObservation, Except.bind, Except.map, Except.mapError]
+    reachedArgumentWith, observeDirectCallWith, argumentObservation, Except.bind, Except.map, Except.mapError]
 
 theorem protectedStarredFailure_scalar_project (space : Namespace) (context : CallContext)
     {callee : String} {closure : Function}

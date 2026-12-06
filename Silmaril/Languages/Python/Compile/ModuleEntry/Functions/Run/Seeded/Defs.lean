@@ -727,13 +727,16 @@ def invokeCall (space : Namespace) (context : CallContext) (callee : Value) (arg
 
 /-- Only a finished invocation issues a receipt. Faults and live prefixes
 carry the exact heap reached by ordinary execution. -/
-def observeDirectCall (space : Namespace) :
+def observeDirectCallWith (classify : Heap → Core.Closure.RuntimeError → Failure) :
     Core.Closure.Executor.State → Except ModuleFailure CallObservation × Heap
   | .finished heap result =>
-    (.ok ⟨(result.map seededValue).mapError (callbackError (applyGlobalWrites space heap)), none⟩, heap)
+    (.ok ⟨(result.map seededValue).mapError (classify heap), none⟩, heap)
   | .faulted heap _ fault => (.error (.directCallFault fault), heap)
   | .running heap .. | .delivering heap .. | .receiving heap .. =>
     (.error .directCallFuelExhausted, heap)
+
+def observeDirectCall (space : Namespace) : Core.Closure.Executor.State → Except ModuleFailure CallObservation × Heap :=
+  observeDirectCallWith (fun heap => callbackError (applyGlobalWrites space heap))
 
 def ordinaryValueCall (space : Namespace) (context : CallContext) (callee : Core.Closure.Value)
     (arguments : List Core.Module.Functions.Operand) : Core.Closure.Executor.State :=
@@ -1429,12 +1432,16 @@ abbrev ReachedArgument := Except ModuleFailure Core.Closure.Value × List CallEv
 
 /-- Receipts use the existing observation. The comparison and payload rules
 get the actual executor value, not a value reconstructed from its receipt. -/
-def reachedArgument (name : String) (space : Namespace) (state : Core.Closure.Executor.State) : ReachedArgument :=
-  let (result, calls, heap) := argumentObservation name (observeDirectCall space state)
+def reachedArgumentWith (name : String) (classify : Heap → Core.Closure.RuntimeError → Failure)
+    (state : Core.Closure.Executor.State) : ReachedArgument :=
+  let (result, calls, heap) := argumentObservation name (observeDirectCallWith classify state)
   let actual := result.bind fun _ => match state with
     | .finished _ (.ok value) => .ok value
     | _ => .error .unsupported
   (actual, calls, heap)
+
+def reachedArgument (name : String) (space : Namespace) (state : Core.Closure.Executor.State) : ReachedArgument :=
+  reachedArgumentWith name (fun heap => callbackError (applyGlobalWrites space heap)) state
 
 /-- A present seed-only value is not a missing name. Keep that distinction
 until both required reads have been reached. An existing native write wins. -/
@@ -1916,18 +1923,54 @@ def linkedCollectorProfile {layout : Core.Closure.Layout}
   definition.collectPositionals && definition.savedPositionals.isNone && !definition.exactNullary &&
     (match definition.parameters.slots with | [.local _] => true | _ => false) && collectorBody definition.body
 
+/-- A present unprojectable key is distinct from a missing key. Use the
+checked dictionary lookup, never the independent ambient Seeded fallback.
+The approved body cannot mutate this captured dictionary. -/
+def collectorFrameRead (space : Namespace) (heap : Heap) (entries : List Core.Module.Dictionary.NamespaceEntry)
+    (name : String) : Option (Except Core.Closure.Failure Core.Closure.Value) :=
+  match Core.Module.SeededCall.lookupBinding space.moduleGlobals name with
+  | some value => some (match ordinaryValue? value with
+      | some projected => .ok projected
+      | none => .error .unsupportedPreparedCall)
+  | none => (Core.Module.Dictionary.namespaceLookup entries (Core.Closure.Class.attributeKey name)).map fun value =>
+      match value with
+      | .atom _ | .dictionary _ | .emptyTuple => heap.readNamespaceValue value
+      | .buildClass | .linkedClass _ => .error .unsupportedPreparedCall
+
+def collectorSession? (space : Namespace) (context : CallContext) : Option Core.Module.Functions.Session :=
+  match context.frameBuiltins with
+  | none => some (callbackSession space context.heap)
+  | some object => do
+    let entries ← context.heap.namespaceDictionaryEntries? object
+    return { callbackSession space context.heap with
+      globals := fun name => (collectorFrameRead space context.heap entries name).bind Except.toOption }
+
+/-- Use the same captured object to distinguish a real miss from an
+unprojectable selected key. The reached global-write overlay still wins. -/
+def collectorError (space : Namespace) (context : CallContext) (heap : Heap)
+    (error : Core.Closure.RuntimeError) : Failure :=
+  match context.frameBuiltins, error with
+  | some object, .nameError name =>
+    match heap.namespaceDictionaryEntries? object with
+    | none => .unsupported
+    | some entries =>
+      if (heap.lookupGlobal (fun _ => none) name).isNone &&
+          (collectorFrameRead space heap entries name).isNone then .raised (.runtime error)
+      else .unsupported
+  | _, _ => callbackError (applyGlobalWrites space heap) error
+
 /-- Positive same-run publication, resolved collector mark and a capture-free
 layout are required. The accepted actuals are sent unchanged to the ordinary
 collector binder, which alone packs the witnessed tuple. -/
 def prepareDirectCollector? (space : Namespace) (context : CallContext) (closure : Function)
     (values : List Value) : Option Core.Module.Functions.Invocation := do
   unless closure ∈ context.published ∧ closure ∉ context.savedPublished do none
-  unless context.frameBuiltins.isNone && closure.code.layout.owned == 0 && closure.code.layout.captures == 0 &&
-      closure.closureTuple.isNone do none
+  unless closure.code.layout.owned == 0 && closure.code.layout.captures == 0 && closure.closureTuple.isNone do none
   let .ok definition := Core.Closure.Dispatch.resolve context.table closure.code | none
   unless linkedCollectorProfile definition do none
   let actuals ← factoryOperands values
-  return (callbackSession space context.heap).prepareCall .discard (.literal (.function closure)) actuals
+  let session ← collectorSession? space context
+  return session.prepareCall .discard (.literal (.function closure)) actuals
 
 def settlePositionalNoneObservation (name : String)
     (observed : Except ModuleFailure CallObservation × Heap) : Effect × Heap :=
@@ -1950,7 +1993,8 @@ def observePositionalNoneIn (space : Namespace) (context : CallContext) (name : 
       | .function closure =>
         match prepareDirectCollector? space context closure values with
         | some invocation =>
-          settleStarredListIn (reachedArgument name space (invocation.runPrefix context.table context.fuel).2.state)
+          settleStarredListIn (reachedArgumentWith name (collectorError space context)
+            (invocation.runPrefix context.table context.fuel).2.state)
         | none => settlePositionalNoneObservation name (.ok ⟨.error .unsupported, none⟩, context.heap)
       | _ => settlePositionalNoneObservation name (.ok ⟨.error .unsupported, none⟩, context.heap)
     else settlePositionalNoneObservation name (invokeFlatCall space context .discard callee values)

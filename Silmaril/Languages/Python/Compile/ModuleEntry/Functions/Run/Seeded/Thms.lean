@@ -59,7 +59,8 @@ theorem observePositionalNoneIn_collector (space : Namespace) (context : CallCon
     (collector : positionalNoneCollector context.table (.function closure) = true)
     (prepared : prepareDirectCollector? space context closure values = some invocation) :
     observePositionalNoneIn space context name actuals =
-      settleStarredListIn (reachedArgument name space (invocation.runPrefix context.table context.fuel).2.state) := by
+      settleStarredListIn (reachedArgumentWith name (collectorError space context)
+        (invocation.runPrefix context.table context.fuel).2.state) := by
   simp only [observePositionalNoneIn, resolved, collector, ite_true, prepared]
 
 theorem resolvePositionalNoneInputs (space : Namespace) (name : String) (actuals : List Int) :
@@ -90,16 +91,42 @@ theorem directCollector_resolve_project {layout : Core.Closure.Layout} (space : 
 theorem prepareDirectCollector_ints (space : Namespace) (context : CallContext) (closure : Function)
     {definition : Core.Closure.Dispatch.Definition Core.Closure.Executor.Body closure.code.layout}
     (actuals : List Int) (bound : actuals.length ≤ 3) (published : closure ∈ context.published)
-    (notSaved : closure ∉ context.savedPublished) (frameBuiltins : context.frameBuiltins.isNone = true)
+    (notSaved : closure ∉ context.savedPublished) (session : Core.Module.Functions.Session)
+    (checked : collectorSession? space context = some session)
     (owned : closure.code.layout.owned = 0) (captures : closure.code.layout.captures = 0)
     (tuple : closure.closureTuple.isNone = true)
     (resolved : Core.Closure.Dispatch.resolve context.table closure.code = .ok definition)
     (profile : linkedCollectorProfile definition = true) :
     prepareDirectCollector? space context closure (actuals.map Value.int) =
-      some ((callbackSession space context.heap).prepareCall .discard (.literal (.function closure))
-        (positionalIntOperands actuals)) :=
+      some (session.prepareCall .discard (.literal (.function closure)) (positionalIntOperands actuals)) :=
   Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.prepareDirectCollector_ints
-    space context closure actuals bound published notSaved frameBuiltins owned captures tuple resolved profile
+    space context closure actuals bound published notSaved session checked owned captures tuple resolved profile
+
+/-- A framed collector uses the witnessed captured dictionary, not the
+independent Seeded fallback. Reached writes and module globals win first. -/
+theorem collectorFrame_lookup (space : Namespace) (context : CallContext) (reached : Heap)
+    (object : Core.Module.Dictionary.Object) (entries : List Core.Module.Dictionary.NamespaceEntry) (name : String)
+    (captured : context.frameBuiltins = some object) (before : context.heap.namespaceDictionaryEntries? object = some entries)
+    (after : reached.namespaceDictionaryEntries? object = some entries) :
+    let session := { callbackSession space context.heap with globals := fun key =>
+      (collectorFrameRead space context.heap entries key).bind Except.toOption }
+    collectorSession? space context = some session ∧
+    reached.lookupGlobal session.globals name =
+      ((reached.lookupGlobal (fun _ => none) name).orElse fun _ =>
+        (collectorFrameRead space reached entries name).bind Except.toOption) ∧
+    collectorError space context reached (.nameError name) =
+      (if (reached.lookupGlobal (fun _ => none) name).isNone && (collectorFrameRead space reached entries name).isNone
+        then .raised (.runtime (.nameError name)) else .unsupported) :=
+  Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.collectorFrame_lookup
+    space context reached object entries name captured before after
+
+/-- A dangling or non-dictionary handle is refused before materialization. -/
+theorem collectorFrame_unwitnessed (space : Namespace) (context : CallContext) (closure : Function)
+    (actuals : List Value) (object : Core.Module.Dictionary.Object) (captured : context.frameBuiltins = some object)
+    (unwitnessed : context.heap.namespaceDictionaryEntries? object = none) :
+    prepareDirectCollector? space context closure actuals = none :=
+  Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.collectorFrame_unwitnessed
+    space context closure actuals object captured unwitnessed
 
 /-- The post-preflight invocation and its observation use the actual
 finite projection, including any materialization and reached global writes. -/
@@ -120,6 +147,26 @@ theorem directCollectorInvocation_project (space : Namespace) (heap : Core.Closu
   congrArg (fun p => (p.1, p.2, finishGlobalWrites space (settleStarredListIn (reachedArgument name space p.2))))
     (Core.Closure.Finite.Executor.runPrefixWith_project rows (callbackSession space heap.project).globals
       (classBuilder space) fuel _)
+
+/-- Explicit-frame execution uses the same labelled finite prefix and the
+same reached outcome classifier as the ordinary interpreter. -/
+theorem collectorFrameInvocation_project (session : Core.Module.Functions.Session)
+    (heap : Core.Closure.Finite.HeapTable) (sameHeap : session.heap = heap.project)
+    (space : Namespace) (context : CallContext) (rows : Core.Closure.Finite.Executor.CodeRows) (fuel : Nat)
+    (name : String) (closure : Function) (actuals : List Int) :
+    let frame : Core.Closure.Frame ⟨1, 0, 0⟩ := ⟨fun _ => none, Fin.elim0, Fin.elim0⟩
+    let target : Core.Closure.Slot ⟨1, 0, 0⟩ := .local 0
+    let body : Core.Closure.Executor.Body ⟨1, 0, 0⟩ := .call target (.literal (.function closure))
+      ((positionalIntOperands actuals).map Core.Module.Functions.Operand.lower) (.ret (.read target))
+    let finite := Core.Closure.Finite.Executor.runPrefixWith rows session.globals session.classBuilder fuel
+      (.running ⟨heap, frame⟩ body [])
+    let ordinary := (session.prepareCall .discard (.literal (.function closure))
+      (positionalIntOperands actuals)).runPrefix rows.project fuel
+    let settle := fun state => finishGlobalWrites space
+      (settleStarredListIn (reachedArgumentWith name (collectorError space context) state))
+    (finite.1, finite.2.project, settle finite.2.project) = (ordinary.1, ordinary.2.state, settle ordinary.2.state) :=
+  Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.collectorFrameInvocation_project
+    session heap sameHeap space context rows fuel name closure actuals
 
 theorem directCollector_bindInts (closure : Function)
     (definition : Core.Closure.Dispatch.Definition Core.Closure.Executor.Body closure.code.layout)
@@ -146,6 +193,27 @@ theorem directCollectorTrace_once (space : Namespace) (context : CallContext) (c
   Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.directCollectorTrace_once
     space context closure actuals definition environment fuel resolved bound allowed
 
+/-- With the existing checked binder and body, the captured object keeps
+its entries through every reached prefix, including cutoff and failure. -/
+theorem directCollector_keepsFrameBuiltins (session : Core.Module.Functions.Session)
+    (table : Core.Closure.Executor.CodeTable) (closure : Function) (actuals : List Int) (bound : actuals.length ≤ 3)
+    (definition : Core.Closure.Dispatch.Definition Core.Closure.Executor.Body closure.code.layout)
+    (environment : Core.Closure.Call.Environment closure.code.layout)
+    (resolved : Core.Closure.Dispatch.resolve table closure.code = .ok definition)
+    (boundEnvironment : Core.Closure.Dispatch.bindDefinition closure definition (actuals.map Core.Closure.Value.int)
+      session.heap = .ok environment) (allowed : collectorBody definition.body = true)
+    (collector : definition.collectPositionals = true) (captures : closure.code.layout.captures = 0)
+    (slot : Fin closure.code.layout.locals) (slots : definition.parameters.slots = [.local slot]) (fuel : Nat)
+    (classify : Heap → Core.Closure.RuntimeError → Failure) (object : Core.Module.Dictionary.Object)
+    (live : object.address < session.heap.next) :
+    let invocation := session.prepareCall .discard (.literal (.function closure)) (positionalIntOperands actuals)
+    let reached := (invocation.runPrefix table fuel).2.state
+    (observeDirectCallWith classify reached).2.namespaceDictionaryEntries? object =
+      session.heap.namespaceDictionaryEntries? object :=
+  Proofs.Languages.Python.Compile.ModuleEntry.Functions.Run.Seeded.directCollector_keepsFrameBuiltins
+    session table closure actuals bound definition environment resolved boundEnvironment allowed collector captures
+    slot slots fuel classify object live
+
 theorem settleCollector_return (space : Namespace) (name : String) (heap : Heap) (value : Core.Closure.Value) :
     finishGlobalWrites space (settleStarredListIn (reachedArgument name space (.finished heap (.ok value)))) =
       (⟨if isStarredListNone value then .ok none else .error (.raised (.assertionError .empty)),
@@ -159,8 +227,18 @@ theorem settleCollector_missingName (space : Namespace) (name missing : String) 
       (⟨.error (.raised (.runtime (.nameError missing))),
         [⟨name, ⟨.error (.raised (.runtime (.nameError missing))), none⟩⟩],
         some (applyGlobalWrites space heap).moduleGlobals⟩, heap.clearGlobalWrites) := by
-  simp [finishGlobalWrites, settleStarredListIn, reachedArgument, observeDirectCall, argumentObservation,
-    callbackError, absent, Except.map, Except.mapError, Except.bind, ModuleFailure.ofCall, Effect.reachedNamespace]
+  simp [finishGlobalWrites, settleStarredListIn, reachedArgument, reachedArgumentWith, observeDirectCallWith,
+    argumentObservation, callbackError, absent, Except.map, Except.mapError, Except.bind, ModuleFailure.ofCall,
+    Effect.reachedNamespace]
+
+/-- Framed settlement uses the classifier at the reached heap. In
+particular a projection failure is not reinterpreted as a Python miss. -/
+theorem settleCollectorFrame_name (space : Namespace) (context : CallContext) (name missing : String) (heap : Heap) :
+    let failure := collectorError space context heap (.nameError missing)
+    finishGlobalWrites space (settleStarredListIn (reachedArgumentWith name (collectorError space context)
+      (.finished heap (.error (.nameError missing))))) =
+      (⟨.error (.ofCall failure), [⟨name, ⟨.error failure, none⟩⟩], some (applyGlobalWrites space heap).moduleGlobals⟩,
+        heap.clearGlobalWrites) := rfl
 
 theorem settleCollector_fault (space : Namespace) (name : String) (heap : Heap)
     (stack : Core.Closure.Executor.Stack) (fault : Core.Closure.Executor.Fault) :
@@ -1439,7 +1517,7 @@ theorem observeChainedNullaryIn_returned {space : Namespace} {context : CallCont
         (ordinaryCall space { context with heap } callee [])
       (value, ⟨name, ⟨.ok (.function callee), none⟩⟩ :: calls, reached) := by
   simp [observeChainedNullaryIn, invokeChainedFactory_checked live admitted, returned,
-    observeFactory, observeDirectCall, argumentObservation, seededValue, Except.map, Except.mapError]
+    observeFactory, observeDirectCall, observeDirectCallWith, argumentObservation, seededValue, Except.map, Except.mapError]
 
 /-- The immediate callee uses the exact nullary executor path previously
 used for an escaped argument, but the live receipt authorizes it locally. -/
