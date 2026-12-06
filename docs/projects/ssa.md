@@ -5227,16 +5227,20 @@ The continuation cannot jump back to its own label.
          way only (`flat_strict`), and swapping the join row's exits is
          rejected (`flat_swap_not`), via equal test-model runs with the
          structured two-exit code.
-       - the reachable-only checker on `FiniteCFG` rows with `let` bodies
+       - the reachable-only checker on `FiniteCFG` rows with `let` and `let₂` bodies
          ([`FlatLetCase.Exit`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/FlatLetCase/Exit/Thms.lean),
          [`FlatReach`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/Native/Ordered/FlatReach/Thms.lean)).
+         - `FiniteExit` has a pair-destructuring case `let₂`. It evaluates its
+           pair operand once and binds the first then the second component.
+           Typing, encoding, the denotation square, the packed reification,
+           signature maps and relabelling all extend to it.
          - `exitReachable` writes the reachable expansion as `FiniteExit` at
            the original exits, compiling each row under a renaming.
          - `exitReachable_replay`: `g.erase` is natively equal to it. The
            proof applies `reentry` at each entered row and local branch β at
            each local jump, and discards the whole CFG at each exit
            (`cfgBrExit`/`cfgZero`/`cfgOutward`). Unreachable rows are only
-           typed, so they may be cyclic.
+           typed, so they may be cyclic or destructure pairs.
          - `exitReachable_term`: its packed term is exactly the term emitted
            by `compileReachable`.
          - `compileReachable_unpack`: with the #8569 pack/unpack round trip
@@ -5244,16 +5248,19 @@ The continuation cannot jump back to its own label.
            `unpackLink (List.ofFn D) ((compileReachable w r).guardedSSA 0)`.
            No erased-tree agreement is used.
          - At `TSig`: `exitLe_iff_valid`, `exitLe_iff_refine` (translated
-           LetCase refinement) and `exitLe_iff_traceValid`.
-         - Not covered: reachable rows with `let₂`. `FiniteExit` has no
-           two-binder destructuring, so these need a multi-exit structured
-           form with pair destructuring.
-         Regression
-         ([`FlatReachExample`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/Native/Ordered/FlatReachExample/Thms.lean)):
-         a table with a reachable join, a `let` row, an unreachable two-row
-         cycle and two `()` exits. `entryCheck` accepts it and the global rank
-         check rejects it. `lo < hi` holds one way only, and the exit swap is
-         rejected natively, by validity and at the fixed `JT`.
+           LetCase refinement) and `exitLe_iff_traceValid`, with no condition
+           on any row.
+         Regressions:
+         - [`FlatReachExample`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/Native/Ordered/FlatReachExample/Thms.lean):
+           a reachable join, a `let` row, an unreachable two-row cycle and two
+           `()` exits. `lo < hi` holds one way only, and the exit swap is
+           rejected.
+         - [`FlatPairExample`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/Native/Ordered/FlatPairExample/Thms.lean):
+           the entry destructures the effectful pair reply `r_l(a) : () × ()`
+           once, tests the first component, and jumps to a join row with the
+           selected component. The label law holds exactly (`flat_label_iff`),
+           and swapping the used components is rejected (`flat_swap_not`).
+         Both tables pass `entryCheck` and fail the global rank check.
        Operational reflection of flat RTL tables is separate work.
     Consequently ([`Table.nativeAgree_iff_iterAbortEquiv`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/Positional/Iter/Validity/Thms.lean))
     two cyclic tables agree natively in every repaired-class model exactly

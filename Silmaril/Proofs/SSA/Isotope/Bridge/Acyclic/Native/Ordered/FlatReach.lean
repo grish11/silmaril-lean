@@ -22,7 +22,7 @@ open LetIter.Semantics.Categorical.Ordered.TraceModel (traceHomPreorder)
 open LetCase.Structural.Finite.Stop.PureAtom (CVal CObs)
 open LetCase.Structural.Finite.Stop.PureAtom.PreTest (TSig TEff tTheory)
 open LetCase.Structural.Finite.Stop.PureAtom.PreProd (PTy)
-open FlatLetCase (Witness entryCheck compileReachable exitReachable NoPair RanksNoPair)
+open FlatLetCase (Witness entryCheck compileReachable exitReachable)
 
 set_option backward.isDefEq.respectTransparency false
 
@@ -80,17 +80,16 @@ theorem pure_roundTrip {A : Ty α} (c : Code Σ' β A) :
 
 omit [∀ k, Preorder (P k)] in
 /-- **The original flat CFG and the decoded compiled code agree natively.** -/
-theorem compileReachable_unpack_proof (w : Witness g β Rr D) (ranked : entryCheck g = true)
-    (npE : NoPair g.entry) (np : RanksNoPair g) :
+theorem compileReachable_unpack_proof (w : Witness g β Rr D) (ranked : entryCheck g = true) :
     PureReplayEqv TEff.pure β.toList g.erase
       (unpackLink (List.ofFn D) ((compileReachable w ranked).guardedSSA 0)) (List.ofFn D) := by
-  have e1 : PureReplayEqv TEff.pure β.toList g.erase (exitReachable w ranked npE np).toSSA (List.ofFn D) :=
-    (FlatLetCase.exitReachable_replay w ranked npE np).mapSeed (fun h => Or.inl (Or.inl h))
-  have e2 := (exitReachable w ranked npE np).unpack_roundTrip
-  have a := pure_roundTrip (exitReachable w ranked npE np).encode
+  have e1 : PureReplayEqv TEff.pure β.toList g.erase (exitReachable w ranked).toSSA (List.ofFn D) :=
+    (FlatLetCase.exitReachable_replay w ranked).mapSeed (fun h => Or.inl (Or.inl h))
+  have e2 := (exitReachable w ranked).unpack_roundTrip
+  have a := pure_roundTrip (exitReachable w ranked).encode
   have b := pure_roundTrip (compileReachable w ranked)
-  have mid := reify_eq (FlatLetCase.exitReachable_term w ranked npE np)
-    (exitReachable w ranked npE np).encode.toLetCase.2 (compileReachable w ranked).toLetCase.2 0
+  have mid := reify_eq (FlatLetCase.exitReachable_term w ranked)
+    (exitReachable w ranked).encode.toLetCase.2 (compileReachable w ranked).toLetCase.2 0
   rw [mid] at a
   exact e1.trans (e2.trans (unpackLink_congr _ _ (a.trans b.symm)))
 
@@ -123,39 +122,35 @@ theorem fixed_trans {L : Fin exits → Ty α} {r s t : Region Σ'}
 
 
 /-- **Completeness at the original flat interface** for reachable-ranked tables. -/
-theorem flat_exitLe_iff_valid_proof (w : Witness g β Rr D) (r : entryCheck g = true) (npE : NoPair g.entry)
-    (np : RanksNoPair g) (w' : Witness g' β Rr' D) (r' : entryCheck g' = true) (npE' : NoPair g'.entry)
-    (np' : RanksNoPair g') :
+theorem flat_exitLe_iff_valid_proof (w : Witness g β Rr D) (r : entryCheck g = true) (w' : Witness g' β Rr' D) (r' : entryCheck g' = true) :
     ExitLe β (List.ofFn D) g.erase g'.erase ↔
       Morphism.SSAIter.OrderedRegionValidity TEff.pure R w.flatTyped.erase w'.flatTyped.erase := by
-  have e := (FlatLetCase.exitReachable_replay w r npE np).mapSeed
+  have e := (FlatLetCase.exitReachable_replay w r).mapSeed
     (Target := PureReplaySeed (α := α) (Φ := Σ') TEff.pure) (fun h => Or.inl (Or.inl h))
-  have e' := (FlatLetCase.exitReachable_replay w' r' npE' np').mapSeed
+  have e' := (FlatLetCase.exitReachable_replay w' r').mapSeed
     (Target := PureReplaySeed (α := α) (Φ := Σ') TEff.pure) (fun h => Or.inl (Or.inl h))
   refine ⟨fun h => h.sound w.flatTyped.erase w'.flatTyped.erase, fun hv => ?_⟩
   have back : Morphism.SSAIter.OrderedRegionValidity TEff.pure R
-      (exitReachable w r npE np).toSSA_hasType w.flatTyped.erase :=
+      (exitReachable w r).toSSA_hasType w.flatTyped.erase :=
     (ExitLe.eqv (β := β) e.symm).sound _ _
   have fwd : Morphism.SSAIter.OrderedRegionValidity TEff.pure R
-      w'.flatTyped.erase (exitReachable w' r' npE' np').toSSA_hasType :=
+      w'.flatTyped.erase (exitReachable w' r').toSSA_hasType :=
     (ExitLe.eqv (β := β) e').sound _ _
-  have hfe := ((exitReachable w r npE np).exitLe_iff_valid (exitReachable w' r' npE' np')).mpr
+  have hfe := ((exitReachable w r).exitLe_iff_valid (exitReachable w' r')).mpr
     (valid_trans (valid_trans back hv) fwd)
   exact (ExitLe.eqv e).trans (hfe.trans (ExitLe.eqv e'.symm))
 
 /-- Completeness at one fixed functor, type model and order, for the flat
 tables, from the same statement for their structured expansions. -/
-theorem flat_exitLe_iff_traceValid_proof (w : Witness g β Rr D) (r : entryCheck g = true)
-    (npE : NoPair g.entry) (np : RanksNoPair g) (w' : Witness g' β Rr' D) (r' : entryCheck g' = true)
-    (npE' : NoPair g'.entry) (np' : RanksNoPair g') :
+theorem flat_exitLe_iff_traceValid_proof (w : Witness g β Rr D) (r : entryCheck g = true) (w' : Witness g' β Rr' D) (r' : entryCheck g' = true) :
     ExitLe β (List.ofFn D) g.erase g'.erase ↔
       FixedInterpretationValidity TEff.pure R
         (Kleisli.Adjunction.toKleisli (ofTypeMonad (CObs α (TSig G gsrc gtrg K P src trg a₀))))
         (ofTypeModel (CVal α (TSig G gsrc gtrg K P src trg a₀))) (fun X Y => traceHomPreorder X Y)
         w.flatTyped.erase w'.flatTyped.erase := by
-  have e := (FlatLetCase.exitReachable_replay w r npE np).mapSeed
+  have e := (FlatLetCase.exitReachable_replay w r).mapSeed
     (Target := PureReplaySeed (α := α) (Φ := Σ') TEff.pure) (fun h => Or.inl (Or.inl h))
-  have e' := (FlatLetCase.exitReachable_replay w' r' npE' np').mapSeed
+  have e' := (FlatLetCase.exitReachable_replay w' r').mapSeed
     (Target := PureReplaySeed (α := α) (Φ := Σ') TEff.pure) (fun h => Or.inl (Or.inl h))
   refine ⟨fun h => FixedRegionValidity.interp
     (Morphism.SSAIter.OrderedRegionValidity.fixed (h.sound w.flatTyped.erase w'.flatTyped.erase) _) _ _,
@@ -163,16 +158,16 @@ theorem flat_exitLe_iff_traceValid_proof (w : Witness g β Rr D) (r : entryCheck
   have back : FixedInterpretationValidity TEff.pure R
       (Kleisli.Adjunction.toKleisli (ofTypeMonad (CObs α (TSig G gsrc gtrg K P src trg a₀))))
       (ofTypeModel (CVal α (TSig G gsrc gtrg K P src trg a₀))) (fun X Y => traceHomPreorder X Y)
-      (exitReachable w r npE np).toSSA_hasType w.flatTyped.erase :=
+      (exitReachable w r).toSSA_hasType w.flatTyped.erase :=
     FixedRegionValidity.interp (Morphism.SSAIter.OrderedRegionValidity.fixed
       ((ExitLe.eqv (β := β) e.symm).sound _ _) _) _ _
   have fwd : FixedInterpretationValidity TEff.pure R
       (Kleisli.Adjunction.toKleisli (ofTypeMonad (CObs α (TSig G gsrc gtrg K P src trg a₀))))
       (ofTypeModel (CVal α (TSig G gsrc gtrg K P src trg a₀))) (fun X Y => traceHomPreorder X Y)
-      w'.flatTyped.erase (exitReachable w' r' npE' np').toSSA_hasType :=
+      w'.flatTyped.erase (exitReachable w' r').toSSA_hasType :=
     FixedRegionValidity.interp (Morphism.SSAIter.OrderedRegionValidity.fixed
       ((ExitLe.eqv (β := β) e').sound _ _) _) _ _
-  have hfe := ((exitReachable w r npE np).exitLe_iff_traceValid (exitReachable w' r' npE' np')).mpr
+  have hfe := ((exitReachable w r).exitLe_iff_traceValid (exitReachable w' r')).mpr
     (fixed_trans (fixed_trans back hv) fwd)
   exact (ExitLe.eqv e).trans (hfe.trans (ExitLe.eqv e'.symm))
 
@@ -181,19 +176,17 @@ open LetCase.LocallyNameless (Refinement) in
 open LetCase.Structural.Reply (Γ₀) in
 /-- `ExitLe` between flat tables is compiled refinement of the terms emitted by
 `compileReachable`. -/
-theorem flat_exitLe_iff_refine_proof (w : Witness g β Rr D) (r : entryCheck g = true)
-    (npE : NoPair g.entry) (np : RanksNoPair g) (w' : Witness g' β Rr' D) (r' : entryCheck g' = true)
-    (npE' : NoPair g'.entry) (np' : RanksNoPair g') :
+theorem flat_exitLe_iff_refine_proof (w : Witness g β Rr D) (r : entryCheck g = true) (w' : Witness g' β Rr' D) (r' : entryCheck g' = true) :
     ExitLe β (List.ofFn D) g.erase g'.erase ↔
       Refinement TEff.pure Γ₀ (LetCase.Ordered.caseTheory (tTheory (G := G) (gsrc := gsrc) (gtrg := gtrg)
         (K := K) (P := P) (src := src) (trg := trg) (a₀ := a₀))) β (compileReachable w r).toLetCase.1
         (compileReachable w' r').toLetCase.1 (packedExitType (List.ofFn D)) := by
-  have e := (FlatLetCase.exitReachable_replay w r npE np).mapSeed
+  have e := (FlatLetCase.exitReachable_replay w r).mapSeed
     (Target := PureReplaySeed (α := α) (Φ := Σ') TEff.pure) (fun h => Or.inl (Or.inl h))
-  have e' := (FlatLetCase.exitReachable_replay w' r' npE' np').mapSeed
+  have e' := (FlatLetCase.exitReachable_replay w' r').mapSeed
     (Target := PureReplaySeed (α := α) (Φ := Σ') TEff.pure) (fun h => Or.inl (Or.inl h))
-  rw [← FlatLetCase.exitReachable_term w r npE np, ← FlatLetCase.exitReachable_term w' r' npE' np',
-    ← (exitReachable w r npE np).exitLe_iff_refine (exitReachable w' r' npE' np')]
+  rw [← FlatLetCase.exitReachable_term w r, ← FlatLetCase.exitReachable_term w' r',
+    ← (exitReachable w r).exitLe_iff_refine (exitReachable w' r')]
   exact ⟨fun h => (ExitLe.eqv e.symm).trans (h.trans (ExitLe.eqv e')),
     fun h => (ExitLe.eqv e).trans (h.trans (ExitLe.eqv e'.symm))⟩
 
