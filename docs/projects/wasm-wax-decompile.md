@@ -515,6 +515,16 @@ equations are separately available. The proof does not copy conversion definitio
 parser, byte, or lowering code. Its regression target is
 `+Silmaril.Wasm.Wax.Full.Decompile.RoundTrip.ModuleTests`.
 
+The follow-up assembly draft adds concrete equations for the production `typeField` and
+`loweredExports` calls. It then rewrites the existing fold, function-type, and function-field
+results, with concrete projection equations of the fixture, into `Convert.decompile`. The
+conditional helper `singleI32Const_decompile_of_input` takes the input witness.
+`singleI32Const_decompile` is the direct equation
+`Convert.decompile singleI32Const = .ok singleI32Const_decompiled`, which discharges the witness
+internally. The expected AST stays the concrete singleton fixture. This remains source-side
+conversion evidence and does not claim bytes, parser acceptance,
+lowering, or a general round trip.
+
 ## Input stage
 
 `Input.ofModule` and `Input.ofBytes` define what the decompiler accepts. Their errors are separate:
