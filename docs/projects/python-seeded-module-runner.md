@@ -185,7 +185,15 @@ returns to a fresh guard evaluation on the reached state. False enters
 Mixed `for`/`while` nesting uses the same two-active-loop limit and nearest
 iteration frame. While termination is bounded by runner fuel, not an
 assumed number of iterations; Seeded uses the same `tupleForFuelExhausted`
-observation for this shared cursor.
+observation for this shared cursor. Literal `while True` also uses that
+cursor and the same depth/fuel limits, without admitting other new loop
+conditions. Within the checked suite, a module name can be assigned a
+literal text value and tested with `name == "literal"`. Text constants
+and live text operands are bounded to 128 code points. The guard reads
+the current frame once and compares code points exactly, even for
+surrogates; a missing name is a Python error, whereas out-of-profile
+values and bounds are model refusals. Text writes invalidate receiver
+hints like integer writes.
 
 Inside these loops, a checked `try/finally` without handlers holds a
 pending normal, break, continue, or Python-error completion while its
@@ -217,6 +225,11 @@ short-circuiting, and reached cutoff state. The
 [loop/finally differential](../../scripts/check-python-loop-finally.py)
 checks seven unchanged `testloopfinally` pins, their physical prefixes,
 and cleanup precedence, reached state and cutoffs inside cleanup. The
+[text-loop differential](../../scripts/check-python-text-loop-finally.py)
+checks both unchanged `while-break-finally.py` and
+`while-continue-finally.py`. Their final assertion succeeds in both
+existing legacy helper placements; empty builtins reaches the same
+`chk = 100` before failing to find `___assertEqual`. The
 [typed handler differential](../../scripts/check-python-protected-handler.py)
 compares `testloopfinally1.py`, `testloopfinally5.py` and `testtry12.py`,
 with true-empty inputs and with explicitly supplied classes in each

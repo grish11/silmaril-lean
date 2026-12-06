@@ -2658,6 +2658,7 @@ def seededTupleForOps (scope : Scope) (context : CallContext) :
     | .assign binding operand =>
       (tupleForScalar space context (fun session => tupleForAssignment session operand)).map fun value =>
         space.bindGlobal binding.val (.int value)
+    | .assignText binding value => .ok (space.bindGlobal binding.val (.text value))
     | .subtract binding left right =>
       (tupleForScalar space context (fun session => tupleForDifference session left right)).map fun value =>
         space.bindGlobal binding.val (.int value)

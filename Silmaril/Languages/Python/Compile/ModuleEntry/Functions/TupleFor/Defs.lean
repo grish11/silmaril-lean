@@ -4,7 +4,8 @@ public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.Exceptiona
 public import Silmaril.Languages.Python.Core.Control.BoundedFor.Defs
 
 /-! The checked module client of bounded iteration, integer guards and
-protected suites with a single unbound typed handler. No calls or dynamic
+protected suites with a single unbound typed handler. Literal text stores
+and live name-to-literal text guards also use this cursor. No calls or dynamic
 iterators are admitted. -/
 
 @[expose] public section
@@ -22,6 +23,10 @@ inductive Test (scope : Scope) where
   | intLE (left right : Operand scope)
   | intGreater (orEqual : Bool) (left right : Operand scope)
   | both (left right : Test scope)
+  | textEqual (name : Name) (reference : GlobalReference scope name) (literal : Core.Text)
+
+def literalText? (points : List UInt32) : Option Core.Text :=
+  if points.length ≤ 128 then Core.Text.ofPoints? points else none
 
 inductive TestOf (scope : Scope) : Expr → Test scope → Prop where
   | operand {source value} (checked : OperandTranslation scope source value) :
@@ -37,6 +42,9 @@ inductive TestOf (scope : Scope) : Expr → Test scope → Prop where
       TestOf scope (.comparison left [(.ge, right)]) (.intGreater true lhs rhs)
   | both {left right lhs rhs} (first : TestOf scope left lhs) (second : TestOf scope right rhs) :
       TestOf scope (.booleanOp .and_ [left, right]) (.both lhs rhs)
+  | textEqual {name points literal} (reference : GlobalReference scope name)
+      (checked : literalText? points = some literal) :
+      TestOf scope (.comparison (.name name) [(.eq, .text points)]) (.textEqual name reference literal)
 
 def checkTest (scope : Scope) : (source : Expr) → Option {test // TestOf scope source test}
   | .comparison left [(.le, right)] => do
@@ -51,6 +59,11 @@ def checkTest (scope : Scope) : (source : Expr) → Option {test // TestOf scope
     let lhs ← (lowerOperand scope left).toOption
     let rhs ← (lowerOperand scope right).toOption
     return ⟨.intGreater true lhs.val rhs.val, .intGE lhs.property rhs.property⟩
+  | .comparison (.name name) [(.eq, .text points)] => do
+    let reference ← globalReference? scope name
+    match checked : literalText? points with
+    | some literal => return ⟨.textEqual name reference literal, .textEqual reference checked⟩
+    | none => none
   | .booleanOp .and_ [left, right] => do
     let lhs ← checkTest scope left
     let rhs ← checkTest scope right
@@ -67,6 +80,7 @@ def signedInt? : Expr → Option Int
 
 inductive Atom (scope : Scope) where
   | assign (binding : Target scope) (value : Operand scope)
+  | assignText (binding : Target scope) (value : Core.Text)
   | subtract (binding : Target scope) (left right : Operand scope)
   | assertion (condition : Test scope)
   | raiseName (operand : ExceptionalTry.RaiseName scope)
@@ -81,6 +95,10 @@ inductive Checked (scope : Scope) : Nat → List Stmt → Code scope → Prop wh
   | assign {depth name source rest value tail} (reference : GlobalReference scope name)
       (checked : OperandTranslation scope source value) (next : Checked scope depth rest tail) :
       Checked scope depth (.assignTargets [.name name] source :: rest) (.step (.assign ⟨name, reference⟩ value) tail)
+  | assignText {depth name points rest value tail} (reference : GlobalReference scope name)
+      (checked : literalText? points = some value) (next : Checked scope depth rest tail) :
+      Checked scope depth (.assignTargets [.name name] (.text points) :: rest)
+        (.step (.assignText ⟨name, reference⟩ value) tail)
   | subtract {depth name left right rest lhs rhs tail} (reference : GlobalReference scope name)
       (first : OperandTranslation scope left lhs) (second : OperandTranslation scope right rhs)
       (next : Checked scope depth rest tail) :
@@ -106,6 +124,11 @@ inductive Checked (scope : Scope) : Nat → List Stmt → Code scope → Prop wh
       (normal : Checked scope depth otherwise exhausted) (next : Checked scope depth rest tail) :
       Checked scope depth (.while_ (.comparison left [(.gt, right)]) body otherwise :: rest)
         (.while_ (.intGreater false lhs rhs) code exhausted tail)
+  | whileTrue {depth body otherwise rest code exhausted tail}
+      (bounded : depth < 2) (iteration : Checked scope (depth + 1) body code)
+      (normal : Checked scope depth otherwise exhausted) (next : Checked scope depth rest tail) :
+      Checked scope depth (.while_ (.boolean true) body otherwise :: rest)
+        (.while_ (.operand (.boolean true)) code exhausted tail)
   | finallyOnly {depth body cleanup rest code final tail}
       (nonempty : cleanup.isEmpty = false)
       (first : Checked scope depth body code) (last : Checked scope depth cleanup final)
@@ -173,6 +196,14 @@ def check (scope : Scope) (depth : Nat) : (source : List Stmt) → Option {code 
     let next ← check scope depth rest
     return ⟨.step (.subtract ⟨name, binding⟩ lhs.val rhs.val) next.val,
       .subtract binding lhs.property rhs.property next.property⟩
+  | .assignTargets [.name name] (.text points) :: rest => do
+    let binding ← globalReference? scope name
+    match checked : literalText? points with
+    | none => none
+    | some value =>
+      let next ← check scope depth rest
+      return ⟨.step (.assignText ⟨name, binding⟩ value) next.val,
+        .assignText binding checked next.property⟩
   | .assignTargets [.name name] value :: rest => do
     let binding ← globalReference? scope name
     let checked ← (lowerOperand scope value).toOption
@@ -210,6 +241,14 @@ def check (scope : Scope) (depth : Nat) : (source : List Stmt) → Option {code 
       return ⟨.while_ (.intGreater false lhs.val rhs.val) code.val exhausted.val next.val,
         .while_ lhs.property rhs.property bounded code.property exhausted.property next.property⟩
     else none
+  | .while_ (.boolean true) body otherwise :: rest => do
+    if bounded : depth < 2 then
+      let code ← check scope (depth + 1) body
+      let exhausted ← check scope depth otherwise
+      let next ← check scope depth rest
+      return ⟨.while_ (.operand (.boolean true)) code.val exhausted.val next.val,
+        .whileTrue bounded code.property exhausted.property next.property⟩
+    else none
   | _ => none
 termination_by source => sizeOf source
 
@@ -220,7 +259,8 @@ def protected? (scope : Scope) : (source : Stmt) → Option {code // Checked sco
 /-- Receiver hints in the surrounding compiler may not be carried across
 possible writes, including those in branches or exhaustion suites. -/
 def mayWrite {scope : Scope} (name : Name) : Code scope → Bool
-  | .step (.assign binding _) next => binding.val == name || mayWrite name next
+  | .step (.assign binding _) next | .step (.assignText binding _) next =>
+    binding.val == name || mayWrite name next
   | .step (.subtract binding ..) next => binding.val == name || mayWrite name next
   | .step (.assertion _) next | .step (.raiseName _) next => mayWrite name next
   | .choose _ yes no next => mayWrite name yes || mayWrite name no || mayWrite name next
@@ -235,7 +275,8 @@ def mayWrite {scope : Scope} (name : Name) : Code scope → Bool
 /-- Evaluate guards with the client's existing scalar projection. Both
 operands of comparison are read before checking the pair of tags. -/
 def Test.eval {scope : Scope} {value error : Type} (read : Operand scope → Except error value)
-    (truth : value → Bool) (integer : value → Option Int) (unsupported : error) : Test scope → Except error Bool
+    (truth : value → Bool) (integer : value → Option Int) (text : value → Option Core.Text)
+    (unsupported : error) : Test scope → Except error Bool
   | .operand expr => (read expr).map truth
   | .intLE left right => do
     let lhs ← read left
@@ -250,6 +291,11 @@ def Test.eval {scope : Scope} {value error : Type} (read : Operand scope → Exc
     | some l, some r => return if orEqual then decide (r ≤ l) else decide (r < l)
     | _, _ => throw unsupported
   | .both left right => do
-    if ← left.eval read truth integer unsupported then right.eval read truth integer unsupported else return false
+    if ← left.eval read truth integer text unsupported then right.eval read truth integer text unsupported
+    else return false
+  | .textEqual name reference literal => do
+    let actual ← read (.read name reference)
+    let some reached := text actual | throw unsupported
+    if reached.points.length ≤ 128 then return decide (reached = literal) else throw unsupported
 
 end Silmaril.Languages.Python.Compile.ModuleEntry.Functions.TupleFor

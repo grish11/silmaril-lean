@@ -25,6 +25,13 @@ open Core.Closure (Function Heap)
 open Core.Module (ListHeap ListObject)
 open Core.Closure.Executor (Fault labelledIn)
 
+/-- Both loop clients store the same stock text in the same name slot;
+Seeded does not perform a call or modify the heap for this atom. -/
+theorem seededTupleForOps_assignText {scope : Source.Scope} (context : CallContext)
+    (space : Namespace) (binding : TupleFor.Target scope) (value : Core.Text) :
+    (seededTupleForOps scope context).perform space (.assignText binding value) =
+      .ok (space.bindGlobal binding.val (.text value)) := rfl
+
 /-- The Seeded instruction observes the guard at the live frame and
 preserves the heap reached while preparing the two operands. -/
 theorem effect_listIdentityGuard {scope : Source.Scope} (space : Namespace) (context : CallContext)
