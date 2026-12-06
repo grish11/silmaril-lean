@@ -3,8 +3,8 @@ module
 public import Silmaril.Languages.Python.Compile.ModuleEntry.Defs
 public import Silmaril.Languages.Python.Core.Control.BoundedFor.Defs
 
-/-! The checked module client of bounded iteration and fuelled integer-guard
-loops. No dynamic iterator, call, protected suite, or non-name store is admitted. -/
+/-! The checked module client of bounded iteration, integer guards and
+finally-only cleanup inside a loop. No handler, call, or dynamic iterator is admitted. -/
 
 @[expose] public section
 namespace Silmaril.Languages.Python.Compile.ModuleEntry.Functions.TupleFor
@@ -70,7 +70,7 @@ inductive Atom (scope : Scope) where
   | assertion (condition : Test scope)
 
 abbrev Code (scope : Scope) := Suite (Target scope) (Atom scope) (Test scope)
-abbrev Progress (scope : Scope) := Cursor (Target scope) (Atom scope) (Test scope)
+abbrev Progress (scope : Scope) (error : Type) := Cursor (Target scope) (Atom scope) (Test scope) error
 
 inductive Checked (scope : Scope) : Nat → List Stmt → Code scope → Prop where
   | done {depth} : Checked scope depth [] .done
@@ -104,13 +104,43 @@ inductive Checked (scope : Scope) : Nat → List Stmt → Code scope → Prop wh
       (normal : Checked scope depth otherwise exhausted) (next : Checked scope depth rest tail) :
       Checked scope depth (.while_ (.comparison left [(.gt, right)]) body otherwise :: rest)
         (.while_ (.intGreater false lhs rhs) code exhausted tail)
-  | break_ {depth} (live : 0 < depth) : Checked scope depth [.break_] .break_
-  | continue_ {depth} (live : 0 < depth) : Checked scope depth [.continue_] .continue_
+  | finallyOnly {depth body cleanup rest code final tail}
+      (live : 0 < depth) (nonempty : cleanup.isEmpty = false)
+      (first : Checked scope depth body code) (last : Checked scope depth cleanup final)
+      (next : Checked scope depth rest tail) :
+      Checked scope depth (.try_ body [] [] cleanup :: rest) (.protect code final tail)
+  | break_ {depth rest skipped} (live : 0 < depth) (checked : Checked scope depth rest skipped) :
+      Checked scope depth (.break_ :: rest) .break_
+  | continue_ {depth rest skipped} (live : 0 < depth) (checked : Checked scope depth rest skipped) :
+      Checked scope depth (.continue_ :: rest) .continue_
+  | reraise {depth rest skipped} (live : 0 < depth) (checked : Checked scope depth rest skipped) :
+      Checked scope depth (.raise_ none none :: rest) .reraise
 
 def check (scope : Scope) (depth : Nat) : (source : List Stmt) → Option {code // Checked scope depth source code}
   | [] => some ⟨.done, .done⟩
-  | [.break_] => if live : 0 < depth then some ⟨.break_, .break_ live⟩ else none
-  | [.continue_] => if live : 0 < depth then some ⟨.continue_, .continue_ live⟩ else none
+  | .break_ :: rest => do
+    if live : 0 < depth then
+      let skipped ← check scope depth rest
+      return ⟨.break_, .break_ live skipped.property⟩
+    else none
+  | .continue_ :: rest => do
+    if live : 0 < depth then
+      let skipped ← check scope depth rest
+      return ⟨.continue_, .continue_ live skipped.property⟩
+    else none
+  | .raise_ none none :: rest => do
+    if live : 0 < depth then
+      let skipped ← check scope depth rest
+      return ⟨.reraise, .reraise live skipped.property⟩
+    else none
+  | .try_ body [] [] cleanup :: rest => do
+    if shape : 0 < depth ∧ cleanup.isEmpty = false then
+      let first ← check scope depth body
+      let last ← check scope depth cleanup
+      let next ← check scope depth rest
+      return ⟨.protect first.val last.val next.val,
+        .finallyOnly shape.1 shape.2 first.property last.property next.property⟩
+    else none
   | .pass :: rest => do
     let next ← check scope depth rest
     return ⟨next.val, .pass next.property⟩
@@ -171,7 +201,8 @@ def mayWrite {scope : Scope} (name : Name) : Code scope → Bool
   | .each binding _ body otherwise next =>
     binding.val == name || mayWrite name body || mayWrite name otherwise || mayWrite name next
   | .while_ _ body otherwise next => mayWrite name body || mayWrite name otherwise || mayWrite name next
-  | .done | .break_ | .continue_ => false
+  | .protect body cleanup next => mayWrite name body || mayWrite name cleanup || mayWrite name next
+  | .done | .break_ | .continue_ | .reraise => false
 
 /-- Evaluate guards with the client's existing scalar projection. Both
 operands of comparison are read before checking the pair of tags. -/

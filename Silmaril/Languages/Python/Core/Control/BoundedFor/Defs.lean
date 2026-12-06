@@ -1,7 +1,8 @@
 module
 
-/-! An explicit small-step continuation for closed integer iteration and
-live guards. The client supplies binding, scalar effects, and guard observations. -/
+/-! Small-step continuations for bounded iteration, live guards and
+finally-only cleanup. A client supplies the scalar operations and the
+classification of errors that a Python program can deliver. -/
 
 @[expose] public section
 namespace Silmaril.Languages.Python.Core.Control.BoundedFor
@@ -12,62 +13,109 @@ inductive Suite (target atom test : Type) where
   | choose (condition : test) (yes no next : Suite target atom test)
   | each (binding : target) (items : List Int) (body otherwise next : Suite target atom test)
   | while_ (condition : test) (body otherwise next : Suite target atom test)
+  | protect (body cleanup next : Suite target atom test)
   | break_
   | continue_
+  | reraise
 
-inductive Frame (target atom test : Type) where
+inductive Completion (error : Type) where
+  | normal
+  | break_
+  | continue_
+  | failure (reason : error)
+
+def Completion.afterFinally {error : Type} (pending : Completion error) : Completion error → Completion error
+  | .normal => pending
+  | current => current
+
+def Completion.refusal? {error : Type} (deliverable : error → Bool) : Completion error → Option error
+  | .failure reason => if deliverable reason then none else some reason
+  | _ => none
+
+inductive Frame (target atom test error : Type) where
   | after (next : Suite target atom test)
-  /-- Both loop kinds supply a continuation for the next iteration and
-  a distinct one for leaving without running the exhaustion suite. -/
+  /-- Both loop kinds store separate next-iteration and break continuations. -/
   | iteration (again next : Suite target atom test)
+  | protecting (cleanup next : Suite target atom test)
+  | cleaning (pending : Completion error) (next : Suite target atom test)
 
-structure Cursor (target atom test : Type) where
+structure Cursor (target atom test error : Type) where
   current : Suite target atom test
-  stack : List (Frame target atom test) := []
-
-def unwind {target atom test : Type} (keep : Bool) :
-    List (Frame target atom test) → Option (Cursor target atom test)
-  | [] => none
-  | .after _ :: rest => unwind keep rest
-  | .iteration again next :: rest => some ⟨if keep then again else next, rest⟩
+  stack : List (Frame target atom test error) := []
 
 structure Operations (target atom test state error : Type) where
   bind : state → target → Int → state
   perform : state → atom → Except error state
   decide : state → test → Except error Bool
+  deliverable : error → Bool
+  inactiveRaise : error
   invalidExit : error
 
-/-- One transition, with no speculative evaluation and no rollback. Clients
-choose how to expose live prefixes; a completed result has no next cursor. -/
-def advance {target atom test state error : Type} (ops : Operations target atom test state error)
-    (s : state) (cursor : Cursor target atom test) : state × Except error (Option (Cursor target atom test)) :=
-  let proceed := fun where_ stack => (s, .ok (some ⟨where_, stack⟩))
-  match cursor.current, cursor.stack with
-  | .done, [] => (s, .ok none)
-  | .done, .after next :: rest => proceed next rest
-  | .done, .iteration again _ :: rest => proceed again rest
-  | .step action next, stack =>
-    match ops.perform s action with
-    | .ok reached => (reached, .ok (some ⟨next, stack⟩))
-    | .error failure => (s, .error failure)
-  | .choose condition yes no next, stack =>
-    match ops.decide s condition with
-    | .ok decision => proceed (if decision then yes else no) (.after next :: stack)
-    | .error failure => (s, .error failure)
-  | .each _ [] _ otherwise next, stack => proceed otherwise (.after next :: stack)
-  | .each binding (value :: items) body otherwise next, stack =>
-    (ops.bind s binding value, .ok (some ⟨body, .iteration (.each binding items body otherwise next) next :: stack⟩))
-  | .while_ condition body otherwise next, stack =>
-    match ops.decide s condition with
-    | .ok false => proceed otherwise (.after next :: stack)
-    | .ok true => proceed body (.iteration (.while_ condition body otherwise next) next :: stack)
-    | .error failure => (s, .error failure)
-  | .break_, stack => (s, (unwind false stack).elim (.error ops.invalidExit) (fun c => .ok (some c)))
-  | .continue_, stack => (s, (unwind true stack).elim (.error ops.invalidExit) (fun c => .ok (some c)))
+abbrev Result (target atom test state error : Type) :=
+  state × Except error (Option (Cursor target atom test error))
 
-/-- Fuel counts only reached steps. A live cursor is not a completion. -/
+def stepTo {target atom test state error : Type} (s : state) (code : Suite target atom test)
+    (stack : List (Frame target atom test error)) : Result target atom test state error :=
+  (s, .ok (some ⟨code, stack⟩))
+
+/-- Route a completion through the nearest frame that owns it. Structural
+unwinding performs no operations. Entering cleanup saves the completion,
+not the pre-body state. Model refusals/faults are not Python exceptions. -/
+def settle {target atom test state error : Type} (ops : Operations target atom test state error)
+    (s : state) : Completion error → List (Frame target atom test error) → Result target atom test state error
+  | .normal, [] => (s, .ok none)
+  | .failure reason, [] => (s, .error reason)
+  | .break_, [] | .continue_, [] => (s, .error ops.invalidExit)
+  | current, frame :: rest =>
+    match current.refusal? ops.deliverable with
+    | some fault => (s, .error fault)
+    | none => match frame with
+      | .after next => match current with
+        | .normal => stepTo s next rest
+        | _ => settle ops s current rest
+      | .iteration again next => match current with
+        | .normal | .continue_ => stepTo s again rest
+        | .break_ => stepTo s next rest
+        | .failure _ => settle ops s current rest
+      | .protecting cleanup next => stepTo s cleanup (.cleaning current next :: rest)
+      | .cleaning pending next => match pending.afterFinally current with
+        | .normal => stepTo s next rest
+        | abrupt => settle ops s abrupt rest
+
+def activeException? {target atom test error : Type} : List (Frame target atom test error) → Option error
+  | [] => none
+  | .cleaning (.failure error) _ :: _ => some error
+  | _ :: rest => activeException? rest
+
+/-- One reached operation at a time. A completed result has no cursor;
+a fault or language error carries the last reached state. -/
+def advance {target atom test state error : Type} (ops : Operations target atom test state error)
+    (s : state) (cursor : Cursor target atom test error) : Result target atom test state error :=
+  let stack := cursor.stack
+  match cursor.current with
+  | .done => settle ops s .normal stack
+  | .step action next => match ops.perform s action with
+    | .ok reached => stepTo reached next stack
+    | .error failure => settle ops s (.failure failure) stack
+  | .choose condition yes no next => match ops.decide s condition with
+    | .ok decision => stepTo s (if decision then yes else no) (.after next :: stack)
+    | .error failure => settle ops s (.failure failure) stack
+  | .each _ [] _ otherwise next => stepTo s otherwise (.after next :: stack)
+  | .each binding (value :: items) body otherwise next =>
+    stepTo (ops.bind s binding value) body (.iteration (.each binding items body otherwise next) next :: stack)
+  | .while_ condition body otherwise next => match ops.decide s condition with
+    | .ok false => stepTo s otherwise (.after next :: stack)
+    | .ok true => stepTo s body (.iteration (.while_ condition body otherwise next) next :: stack)
+    | .error failure => settle ops s (.failure failure) stack
+  | .protect body cleanup next => stepTo s body (.protecting cleanup next :: stack)
+  | .break_ => settle ops s .break_ stack
+  | .continue_ => settle ops s .continue_ stack
+  | .reraise => settle ops s (.failure (activeException? stack |>.getD ops.inactiveRaise)) stack
+
+/-- Fuel counts only reached steps. A live cursor, including a cleanup
+with its pending completion, is not an exception or a completed exit. -/
 def runPrefix {target atom test state error : Type} (ops : Operations target atom test state error) :
-    Nat → state → Cursor target atom test → state × Except error (Option (Cursor target atom test))
+    Nat → state → Cursor target atom test error → Result target atom test state error
   | 0, state, cursor => (state, .ok (some cursor))
   | fuel + 1, state, cursor =>
     match advance ops state cursor with

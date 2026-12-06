@@ -154,10 +154,10 @@ closed execution and the catch payload.
 A module `for name in (<signed integer literals>)` can use up to eight
 items and two nested loop levels. The checker witnesses each name binding
 and admits an effect-free scalar guard, integer assignment, assertion,
-`pass`, `if`, and terminal `break`/`continue` in their suite. Two-term
-`and` short-circuits and `<=` checks exact integer tags. Dynamic iterators,
-linked function bodies, protected suites, destructuring, and arbitrary
-calls or mutations are not part of this profile.
+`pass`, `if`, and `break`/`continue` in their suite. Two-term `and`
+short-circuits and `<=` checks exact integer tags. Dynamic iterators,
+linked function bodies, destructuring, and arbitrary calls or mutations
+are not part of this profile.
 
 Ordinary and Finite use the same stepper as Seeded. Each item writes the
 live module name before entering its body; an empty iterable never writes
@@ -177,15 +177,27 @@ returns to a fresh guard evaluation on the reached state. False enters
 Mixed `for`/`while` nesting uses the same two-active-loop limit and nearest
 iteration frame. While termination is bounded by runner fuel, not an
 assumed number of iterations; Seeded uses the same `tupleForFuelExhausted`
-observation for this shared cursor. Linked and protected suites remain
-outside this plan.
+observation for this shared cursor.
+
+Inside these loops, a checked `try/finally` without handlers holds a
+pending normal, break, continue, or Python-error completion while its
+cleanup runs on the reached state. Normal cleanup preserves that pending
+completion; abrupt cleanup replaces it. An exit from an inner loop in
+cleanup belongs to that inner loop and does not replace an enclosing
+pending exit. A bare `raise` uses the nearest active cleanup exception,
+or raises `RuntimeError` when there is none. Unreached statements after
+an exit are still checked. Model refusals skip cleanup, and a fuel cutoff
+retains the live cleanup cursor rather than delivering a Python exception.
 
 The [tuple-loop differential](../../scripts/check-python-bounded-tuple-for.py)
 and [integer-guard differential](../../scripts/check-python-integer-while.py)
 compare the unchanged `testfor1.py`–`testfor4.py` and `testwhile1.py`–
 `testwhile4.py`, including exact physical prefixes, with CPython 3.13.5.
 Controls exercise ordered name reads and writes, nested exits, exhaustion,
-short-circuiting, and reached cutoff state.
+short-circuiting, and reached cutoff state. The
+[loop/finally differential](../../scripts/check-python-loop-finally.py)
+checks seven unchanged `testloopfinally` pins, their physical prefixes,
+and cleanup precedence, reached state and cutoffs inside cleanup.
 
 ## Remaining call and closure inventory
 
