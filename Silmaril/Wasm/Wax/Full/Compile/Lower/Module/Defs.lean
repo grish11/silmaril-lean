@@ -383,9 +383,12 @@ with an inline signature and used as a value, and `<string>` for the default str
 array. The lowering refers to them by name. `To_wasm.module_` then emits each one that
 is referenced as an extra type definition after the module's fields (`extra_types`),
 followed by a declarative element segment listing the functions used as values inside
-function bodies (`elem_declare`). The reference compiler does not reuse a declared type
-for `<func:f>`, even an identical one: `type ft = fn(x: i32) -> i32` does not replace
-`<func:id>`. -/
+function bodies (`elem_declare`). A reference to `<func:f>` first reuses a declared type
+of the same shape where upstream's `make_type_remap` does (`Reuse`): only for a
+parameterless signature, since the reuse key keeps each parameter's annotation, so
+`type ft = fn(x: i32) -> i32` does not replace `<func:id>`, while `type t = fn() -> i32`
+replaces `<func:get>`. An unreused one is emitted whatever refers to it, a global's or a
+local's type included (`fieldTypeRefs`). -/
 
 def heapRef : Target.HeapType TIdx → List String
   | .type (.id n) | .exact (.id n) => [n]
@@ -430,13 +433,92 @@ partial def fieldInstrs : Text.ModuleField → List TInstr
 def refFuncs (is : List TInstr) : List String :=
   is.filterMap fun | .refFunc (.id f) => some f | _ => none
 
+/-- `make_type_remap` for the synthesized function types (`to_wasm.ml`): a reference to
+`<func:f>` is rewritten to a declared type with the same reuse key (`reuse_key`) in
+scope, if any; otherwise it is kept, and emitted as an extra type. The key is the
+definition as written, with each alias defined outside every conditional replaced by the
+type it stands for and each one defined under a conditional kept by name. Upstream's key
+keeps each parameter's annotation (its name and location), so a function type with a
+parameter never matches another: only a final, parameterless function type without a
+supertype or descriptor is reused, by its results. Only types declared alone are
+considered: upstream also reuses a member of a `rec` group, and then rejects the module,
+since that type is not the function's. `<string>` and other names are unchanged.
+
+The scope (`collect_reuse_types`): the top-level types, where of several of the same
+shape the last is reused (upstream folds them in reverse and keeps the first it meets);
+inside a conditional branch, that branch's own types first (not those of branches nested
+in it), where the first of a shape is reused (each is pushed, shadowing), then the
+enclosing scope. -/
+structure Reuse where
+  /-- The reuse key of `<func:f>`'s type, from its inline signature. -/
+  sigKey : String → Option (List ValType) := fun _ => none
+  /-- Keys to declared type names, innermost scope first. -/
+  scope : List (List ValType × String) := []
+  /-- The plain aliases (defined outside every conditional), expanded in keys. -/
+  plain : List (String × ValType) := []
+
+namespace Reuse
+
+/-- The key of a parameterless function type: its results, plain aliases expanded. -/
+partial def key (plain : List (String × ValType)) (f : FuncType) : Option (List ValType) :=
+  let rec expand (fuel : Nat) (t : ValType) : ValType := match fuel, t with
+    | fuel + 1, .alias a => match plain.lookup a.desc with
+      | some d => expand fuel d
+      | none => .alias ⟨a.desc, ⟨0, 0⟩⟩
+    | _, t => t.noLoc
+  if f.params.isEmpty then some (f.results.map (expand (plain.length + 1))) else none
+
+/-- The reusable types declared directly in `fs`, in source order. -/
+def entries (plain : List (String × ValType)) (fs : List (Located (ModuleField Loc))) :
+    List (List ValType × String) :=
+  fs.filterMap fun f => match f.desc with
+    | .type_ [⟨(n, { typ := .func ft, supertype := none, final := true, descriptor := none, describes := none }), _⟩] =>
+      (key plain ft).map (·, n.desc)
+    | _ => none
+
+/-- The top-level scope of a module (the last of a shape first). -/
+def top (m : Module Loc) (sigs : List (String × FuncType)) : Reuse :=
+  let plain := m.filterMap fun f => match f.desc with
+    | .typeAlias n t => some (n.desc, t)
+    | _ => none
+  { sigKey := fun f => (sigs.lookup f).bind (key plain), scope := (entries plain m).reverse, plain }
+
+/-- Entering a conditional branch: its own types first (the first of a shape first). -/
+def enter (R : Reuse) (fs : List (Located (ModuleField Loc))) : Reuse :=
+  { R with scope := entries R.plain fs ++ R.scope }
+
+/-- The remapping (`make_type_remap`), for `<func:f>` names. -/
+def remap (R : Reuse) (nm : String) : String :=
+  if nm.startsWith "<func:" then
+    match R.sigKey ((nm.drop 6).dropEnd 1).toString with
+    | some k => (R.scope.lookup k).getD nm
+    | none => nm
+  else nm
+
+end Reuse
+
+/-- The type names a field's value types refer to (not its instructions'): a function's
+type use, parameters, results and locals, a global's, table's or element segment's type. -/
+partial def fieldTypeRefs : Text.ModuleField → List String
+  | .func _ (t, sig) locals _ _ _ =>
+    (match t with | some (.id n) => [n] | _ => []) ++
+      ((sig.map fun f => f.params.toList.flatMap (valRef ·.2) ++ f.results.toList.flatMap valRef).getD []) ++
+      locals.flatMap (valRef ·.2)
+  | .global _ g _ _ => valRef g.typ
+  | .table _ tt _ _ => heapRef tt.reftype.typ
+  | .elem _ rt _ _ => heapRef rt.typ
+  | .moduleIf _ th el => th.flatMap fieldTypeRefs ++ ((el.map (·.flatMap fieldTypeRefs)).getD [])
+  | _ => []
+
 /-- `extra_types` and `elem_declare` for the lowered fields. `sigs` gives each function
 declared with an inline signature. -/
 def synthesizedFields (remap : String → String) (sigs : List (String × FuncType))
     (fields : List Text.ModuleField) (declare : Bool := true) : List Text.ModuleField :=
-  let insns := fields.flatMap fieldInstrs
+  -- A synthesized type is emitted when anything refers to it, a value type included (a
+  -- global, a local), as upstream's `make_type_remap` records it at each reference.
   -- Both lists come out in the reference's hash-table traversal order (`HashOrder`).
-  let referenced := HashOrder.foldOrder ((insns.flatMap typeRefs).filter
+  let referenced := HashOrder.foldOrder ((fields.flatMap fun f =>
+    fieldTypeRefs f ++ (fieldInstrs f).flatMap typeRefs).filter
     fun n => n.startsWith "<func:" || n == "<string>")
   let extra := referenced.filterMap fun n =>
     if n == "<string>" then
@@ -705,6 +787,8 @@ structure FieldCtx where
   ones included (upstream's `globals` pass types every global before any body). -/
   allDefined : List ((String × Bool × ValType) × List (Loc × Bool)) := []
   allGlobals : List (String × Bool × ValType) := []
+  /-- The declared types a synthesized function type reuses here (`Reuse`). -/
+  reuse : Reuse := {}
   /-- With owner scopes, the imported globals of this scope's selection, collected once
   when the scope is entered (the top level, or a side), for its functions' rolling
   globals. -/
@@ -735,7 +819,8 @@ structure FieldState where
 /-- The fields of `module_`, in order; a conditional lowers each branch in turn. -/
 partial def lowerFields (C : FieldCtx) (fields : List (Located (ModuleField Loc))) (st0 : FieldState) :
     Except String FieldState := do
-  let remap : String → String := id
+  -- Synthesized type names reuse a declared type where upstream does (`synthesizedReuse`).
+  let remap : String → String := C.info.remap
   let mut st := st0
   for f in fields do
     let n0 := st.out.length
@@ -925,8 +1010,9 @@ partial def lowerFields (C : FieldCtx) (fields : List (Located (ModuleField Loc)
       -- pipeline then validates that stitched output in every configuration
       -- (`Pipeline.checkStitchedCommuting`).
       let inBranch (env : ModuleEnv) (sel : Selection) (side : Bool)
-          (imports : List (String × Bool × ValType)) : FieldCtx :=
-        { C with inBranch := true, info := typeInfo env.types, selection := sel, scopeImports := imports
+          (imports : List (String × Bool × ValType)) (fs : List (Located (ModuleField Loc))) : FieldCtx :=
+        { C with inBranch := true, info := { typeInfo env.types with remap := (C.reuse.enter fs).remap },
+                 reuse := C.reuse.enter fs, selection := sel, scopeImports := imports
                  path := C.path ++ [(f.loc, side)]
                  run := ((C.opts.owners.bind (·.ownerRun f.loc side)).getD C.run) }
       let ownerGlobals (sel : Selection) (defined : List ((String × Bool × ValType) × List (Loc × Bool))) :=
@@ -950,11 +1036,11 @@ partial def lowerFields (C : FieldCtx) (fields : List (Located (ModuleField Loc)
         | none => false
       let stT ← if isHole true then pure { st with out := [], prov := [] } else do
         let (envT, selT, impT) ← scope true th.desc
-        lowerFields (inBranch envT selT true impT) th.desc { st with out := [], prov := [], env := envT }
+        lowerFields (inBranch envT selT true impT th.desc) th.desc { st with out := [], prov := [], env := envT }
       let stE ← el.mapM fun e => do
         if isHole false then pure { st with out := [], prov := [] } else do
         let (envE, selE, impE) ← scope false e.desc
-        lowerFields (inBranch envE selE false impE) e.desc { st with out := [], prov := [], env := envE }
+        lowerFields (inBranch envE selE false impE e.desc) e.desc { st with out := [], prov := [], env := envE }
       let own (side : Bool) : Option Nat := C.opts.owners.bind (·.ownerRun f.loc side)
       let newGlobals (s : FieldState) := s.env.globals.drop st.env.globals.length
       let newDefined (s : FieldState) := s.defined.drop st.defined.length
@@ -1017,9 +1103,16 @@ def lowerModuleAll (m : Module Loc) (opts : ModuleOptions := {}) :
     { elems := env0.elems.map (·.1)
       describes := types.filterMap fun (n, st) => st.describes.map fun d => (n, d.desc) }
   let lanesL := Lower.lanesWith L
-  -- `struct_field_names`: the declared field names of each struct type.
-  let info : TypeInfo := typeInfo types
-  let remap : String → String := id
+  let sigs := flat.flatMap fun f => match f.desc with
+    | .func n none (some sg) _ _ => [(n.desc, sg)]
+    | .import_ _ d => importSig d.desc
+    | .importGroup _ ds => ds.flatMap (importSig ·.desc)
+    | _ => []
+  -- `struct_field_names`: the declared field names of each struct type; `make_type_remap`:
+  -- a synthesized function type reuses a declared one where upstream does.
+  let reuse := Reuse.top m sigs
+  let info : TypeInfo := { typeInfo types with remap := reuse.remap }
+  let remap : String → String := info.remap
   -- With owner scopes, the code outside every branch is typed in the primary run's
   -- environment: the declarations of the branches it selects.
   let (envOut, selOut) ← match opts.owners with
@@ -1027,7 +1120,7 @@ def lowerModuleAll (m : Module Loc) (opts : ModuleOptions := {}) :
       let (_, e) ← collectEnv (flattenSelected os.primary m)
       pure ({ e with selection := os.primary }, os.primary)
     | none => pure (env0, fun _ => none)
-  let C : FieldCtx := { types, env0, cfg, lanes := lanesL, info, opts, module_ := m, selection := selOut,
+  let C : FieldCtx := { types, env0, cfg, lanes := lanesL, info, opts, module_ := m, selection := selOut, reuse,
                         scopeImports := envOut.globals,
                         run := (opts.owners.map (·.topRun)).getD 0 }
   -- Two passes, as upstream types every global before any function body: the first
@@ -1037,11 +1130,6 @@ def lowerModuleAll (m : Module Loc) (opts : ModuleOptions := {}) :
   let C := { C with allDefined := pre.defined, allGlobals := pre.env.globals }
   let st ← lowerFields C m { env := envOut }
   let mut out := st.out
-  let sigs := flat.flatMap fun f => match f.desc with
-    | .func n none (some sg) _ _ => [(n.desc, sg)]
-    | .import_ _ d => importSig d.desc
-    | .importGroup _ ds => ds.flatMap (importSig ·.desc)
-    | _ => []
   -- Upstream emits no declarative element segment for a module with conditionals.
   let synth := synthesizedFields remap sigs out (declare := !conditional)
   out := out ++ synth

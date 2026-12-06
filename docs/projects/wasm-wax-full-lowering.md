@@ -594,7 +594,31 @@ Earlier runs exposed disagreements that are now fixed:
 - trailing values in check position;
 - exact references to defined functions;
 - recursion groups;
-- repeated parameter names.
+- repeated parameter names;
+- synthesized function types (`Lower.Reuse`, upstream's `make_type_remap`). A function
+  used as a value has the synthesized type `<func:f>`. Upstream rewrites each reference
+  to it to a declared type of the same shape in scope; the Lean lowering kept
+  `<func:f>`. Otherwise upstream emits the synthesized type as an extra definition,
+  which the Lean lowering did only when an instruction referred to it. So a global or
+  local whose type was `(ref $<func:f>)` referred to a type it never defined: invalid
+  WAT in `-f wat` and `--desugar`, and "unknown type" in `-f wasm`. Examples:
+  - `const f = id;` with `fn id(x: i32)`;
+  - upstream's `type-alias.t/reuse.wax` and `unused-types-lowered-names.t/inferred.wax`,
+    which upstream accepts in every mode.
+
+  The key (`reuse_key`) is the definition as written, plain aliases expanded and
+  conditional ones kept by name. Upstream's key keeps each parameter's annotation, so
+  only a final, parameterless function type without a supertype or descriptor is ever
+  reused.
+  - **Scope:** the top-level types, the last of a shape winning; inside a conditional
+    branch, its own types first, the first of a shape winning, then the enclosing scope.
+  - **Not ported:** upstream also reuses a member of a `rec` group, and then rejects the
+    module, since that type is not the function's. Only types declared alone are
+    considered here.
+  - **Pinned:** the corpus `functions` family (`synth_reuse_alias`, `synth_reuse_plain`,
+    `synth_extra_param`, `synth_extra_global`), and `stitch.py` (upstream's `reuse-func`
+    and three branch-scope fixtures, with the branch's first-wins pinned as upstream's
+    own non-commutation).
 
 ## Unresolved conditionals
 

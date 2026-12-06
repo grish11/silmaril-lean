@@ -139,3 +139,27 @@ args = ["-X", "compact-import-section=off"]
 error = "This module requires the compact-import-section feature, which is disabled on the command line"
 covers = ["compact-import-section", "declared-feature", "feature-conflict"]
 note = "A declared feature that the command line disables is an error (feature_conflict)."
+
+[[case]]
+file = "synth_reuse_alias.wax"
+expect = "accept"
+covers = ["fn-type", "ref-func", "global", "type-alias"]
+note = "Upstream's test/cram-tests/type-alias.t/reuse.wax (ocsigen/wax a7cd5b17), verbatim: the global's type reuses the declared `t = fn() -> word` (alias expanded), not a synthesized `<func:get>`."
+
+[[case]]
+file = "synth_reuse_plain.wax"
+expect = "accept"
+covers = ["fn-type", "ref-func", "global"]
+note = "Upstream's test/cram-tests/unused-types-lowered-names.t/inferred.wax (ocsigen/wax a7cd5b17), verbatim: `h`'s parameterless type reuses the declared `t = fn()`."
+
+[[case]]
+file = "synth_extra_param.wax"
+expect = "accept"
+covers = ["fn-type", "ref-func", "global"]
+note = "A function with a parameter never reuses a declared type (upstream's reuse key keeps each parameter's annotation): `<func:id>` is emitted as an extra type, referenced only by the global's type."
+
+[[case]]
+file = "synth_extra_global.wax"
+expect = "accept"
+covers = ["fn-type", "ref-func", "global", "type-alias"]
+note = "No declared type matches `fn() -> word`: `<func:get>`, referenced only by the global's type, is emitted as an extra type."

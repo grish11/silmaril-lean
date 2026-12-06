@@ -226,6 +226,74 @@
   "wat_sugar": "ok",
   "wax_fmt": "ok"
  },
+ "synth_extra_global.wax": {
+  "core_bytes": 43,
+  "core_sha256": "aaa26c463b2394af6cce85d2cfda42e12938883f80b39304b11e37cad8f09ac9",
+  "custom": [
+   [
+    "name",
+    "bf2b22ee91dec2c2a2e0f84329dea0b1f88ce4833d7283e09358eec0d473739f"
+   ]
+  ],
+  "exit": 0,
+  "validate": "ok",
+  "wat": "ok",
+  "wat_metadata": "ok",
+  "wat_self": "ok",
+  "wat_sugar": "ok",
+  "wax_fmt": "ok"
+ },
+ "synth_extra_param.wax": {
+  "core_bytes": 42,
+  "core_sha256": "2b2cff7a21b1d797461a04c61c8c889d2a750619c5a54487da8632a4700b3445",
+  "custom": [
+   [
+    "name",
+    "db98a44bc33a3a8bb3e635607bad389cbe1aa7419fb31f6e4b8e587662f0ac76"
+   ]
+  ],
+  "exit": 0,
+  "validate": "ok",
+  "wat": "ok",
+  "wat_metadata": "ok",
+  "wat_self": "ok",
+  "wat_sugar": "ok",
+  "wax_fmt": "ok"
+ },
+ "synth_reuse_alias.wax": {
+  "core_bytes": 43,
+  "core_sha256": "aaa26c463b2394af6cce85d2cfda42e12938883f80b39304b11e37cad8f09ac9",
+  "custom": [
+   [
+    "name",
+    "986a628120ad0f51f8374a2dbfbbd4e79d15253838321d12bcd7d211e069605b"
+   ]
+  ],
+  "exit": 0,
+  "validate": "ok",
+  "wat": "ok",
+  "wat_metadata": "ok",
+  "wat_self": "ok",
+  "wat_sugar": "ok",
+  "wax_fmt": "ok"
+ },
+ "synth_reuse_plain.wax": {
+  "core_bytes": 40,
+  "core_sha256": "18332f5538a7bdacc68a14b4acb867ee09501782c1c037681bb62a5560f9c895",
+  "custom": [
+   [
+    "name",
+    "dd2095ae89c559a49e0106320fcb72a47aabd4fd3d31a119924cd9a452c10a89"
+   ]
+  ],
+  "exit": 0,
+  "validate": "ok",
+  "wat": "ok",
+  "wat_metadata": "ok",
+  "wat_self": "ok",
+  "wat_sugar": "ok",
+  "wax_fmt": "ok"
+ },
  "typed_ref_param.wax": {
   "core_bytes": 83,
   "core_sha256": "0d59ffa70d22a61fb4dc59af17796b1e5dc930c04afc0cdb95618669c4d74729",

@@ -110,6 +110,15 @@ FIXTURES = {
     # two forms.
     "alias_literal_same.wax": ["p"],
     "alias_cast_branches.wax": ["p"],
+    # Synthesized function types reuse a declared type (upstream's `make_type_remap`):
+    # upstream's `test/cram-tests/type-alias.t/reuse-func.wax`, verbatim (the global's type
+    # is `$<func:get>`: `word` is conditional, so `fn() -> word` matches nothing); a type
+    # declared in the same branch (reused); a top-level type, referenced inside a branch
+    # (reused); two branch types of one shape (the first is reused inside a branch).
+    "reuse_func.wax": ["p"],
+    "reuse_branch_local.wax": ["p"],
+    "reuse_top_in_branch.wax": ["p"],
+    "reuse_branch_first.wax": ["p"],
 }
 
 # fixture -> why the candidate's unresolved Wax WAT may differ from the reference's
@@ -301,6 +310,10 @@ REFERENCE_NONCOMMUTING = {
         "so the stitched access is `struct.get $s1 $f`; the `-D p=false` compile reads it "
         "from `s2`. Both are valid: `f` is at the same position",
         "struct.get $s1 $f", "struct.get $s2 $f"),
+    ("reuse_branch_first.wax", "p=1"): (
+        "inside the branch, the first of two types of one shape is reused (`$a`); the "
+        "`-D p` compile splices the branch into the top level, where the last is (`$b`)",
+        "(ref $a)", "(ref $b)"),
 }
 
 
