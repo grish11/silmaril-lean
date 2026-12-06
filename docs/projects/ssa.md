@@ -5261,6 +5261,31 @@ The continuation cannot jump back to its own label.
            selected component. The label law holds exactly (`flat_label_iff`),
            and swapping the used components is rejected (`flat_swap_not`).
          Both tables pass `entryCheck` and fail the global rank check.
+       - one reachable loop header
+         ([`Loop`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/Native/Ordered/Loop/Thms.lean)).
+         `loopRegion a body` is `cfg (br 0 a) 1 [body]`. The body is typed at
+         `A :: L`, with the back edge at position `0`.
+         - Model-wise square `loopRegion_denote`: the native loop arrow is the
+           strong Elgot `contextualLoop` of the body arrow, behind the
+           dispatcher isomorphisms. This is `RegionDenotes.cfg` with the
+           one-label collective made explicit.
+         - `loopRegion_mono`: the loop arrow is monotone in the body arrow.
+           The cycle uses iteration monotonicity `Laws.iterate_mono` (via
+           `contextualLoop_mono`).
+         - `LoopLe` closes native ordered replay `ExitLe` under the loop
+           congruence. `LoopLe.sound` gives native ordered validity of the
+           actual cyclic regions.
+         - `FiniteExit.loop_valid_of_exitLe` lifts acyclic body refinement to
+           loops with the same entry operand.
+         - The converse is not claimed: whole-loop observations can agree
+           while bodies differ.
+         Regression
+         ([`LoopExample`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/Native/Ordered/LoopExample/Thms.lean)):
+         a loop whose back edge carries the request `s_l(x)`, with one exit.
+         `l ≤ l'` lifts natively (`loop_native`, `loop_valid`). At the body
+         level `lo < hi` is strict and the back-edge/exit swap is rejected.
+         Whole-loop rejection is open: it needs an adequacy lemma for
+         `contextualLoop` in the `CObs` trace model.
        Operational reflection of flat RTL tables is separate work.
     Consequently ([`Table.nativeAgree_iff_iterAbortEquiv`](../../Silmaril/SSA/Isotope/Bridge/Acyclic/Positional/Iter/Validity/Thms.lean))
     two cyclic tables agree natively in every repaired-class model exactly
