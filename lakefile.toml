@@ -1022,6 +1022,11 @@ srcDir = "tools/wax"
 root = "WaxLean"
 
 [[lean_exe]]
+name = "wax-decompile"
+srcDir = "tools/wax-decompile"
+root = "WaxDecompile"
+
+[[lean_exe]]
 name = "messagepack-timestamp-regression"
 srcDir = "tools/messagepack-timestamp"
 root = "MessagePackTimestampRegression"
