@@ -975,6 +975,28 @@ def twoFieldSrc : String := "#[if(p)] { fn a() {} }\n#[if(p)] { fn b() {} }\n"
 #guard match provOf twoFieldSrc none with
   | some ([a, b], true) => Provenance.ownerTree [b, a] == Provenance.ownerTree [a, b]
   | _ => false
+-- Scope of the shape check: a global initializer's conditional. The plan's items hold it
+-- as a `.body 0` group (`planTree` gives `.body [.stmt …]`), while a provenance has no
+-- piece for an initializer's conditionals (`ownerTree` takes `.body` from functions only).
+-- The shape check never sees such a module: owner-mode lowering stops at its guard, so no
+-- provenance or parity is formed, and the compiler rejects the module through the
+-- per-configuration lowering (`global_init_block.wax` in `stitch.py`, both compilers:
+-- "Only constant expressions are allowed here"). Were parity reached with a provenance
+-- lacking the initializer, the owner vector would already differ, before the shape.
+#guard match scopesOf globalInitBlock with
+  | some (m, os) =>
+    (Conditions.items m matches [.body 0 _]) &&
+    (planTree os false (Conditions.items m) matches [.body [.stmt ..]]) &&
+    (match Lower.lowerModuleProv m { owners := some os } with
+     | .error msg => (msg.splitOn "a conditional in a global initializer under owner scopes").length == 2
+     | .ok _ => false) &&
+    (match ownerParity {} m os {} [.leaf 0] true with
+     | .ok (.error msg) => msg == "the provenance's owners differ from the plan's owners for the same conditionals"
+     | _ => false)
+  | none => false
+#guard match compileWat {} .wax globalInitBlock.toUTF8 with
+  | .error (.typing m) => (m.splitOn "Only constant expressions are allowed here").length == 2
+  | _ => false
 -- A reordered field order (an import after a definition, moved first) leaves the
 -- provenance incomplete (`cond/owner/reorder.wax`).
 #guard match frontEndString {} nestedReorder with

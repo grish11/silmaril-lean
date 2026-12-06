@@ -482,7 +482,8 @@ def ownerParity (o : Options) (m : Module Loc) (os : Lower.OwnerScopes) (t : Tex
   -- The vector alone does not fix the shape: a nested conditional moved out to a sibling,
   -- a then-nested one moved to an absent else, or a statement conditional recorded as a
   -- field-level one keeps it. The owner trees keep field and statement groups, nesting
-  -- and absent elses.
+  -- and absent elses. (A global initializer's conditionals, `.body 0`, never get here:
+  -- owner-mode lowering refuses them before forming a provenance.)
   unless Provenance.ownerTree prov == planTree os false (Conditions.items m) do
     return .error "the provenance's conditionals differ in shape from the plan's (field and statement groups, nesting or else sides)"
   let mut refs : List (Nat × Provenance.Reference) := []

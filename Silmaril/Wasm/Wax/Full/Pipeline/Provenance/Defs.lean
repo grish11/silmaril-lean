@@ -83,11 +83,17 @@ where
 * an absent else (`none`) apart from an empty one (`some (o, [])`).
 
 The trees name positions, not source conditionals. Two sibling conditionals of the same
-shape and owners give the same tree in either order: their labels agree, and which
-source conditional sits at a position rests on the lowering emitting field-level and
-statement-level conditionals in source order (checked for fields by
-`Lower.reorderGuardedNeeded`, by construction for statements; a `Piece` carries no source
-span). -/
+shape and owners give the same tree in either order: their labels agree. Which source
+conditional sits at a position is not checked here, and nothing proves it:
+* a `Piece` carries no source span;
+* `Lower.reorderGuardedNeeded` only detects the import reordering (`reorderGuarded`), not
+  any other change of order;
+* a function's `StmtNode`s are rebuilt from the plan's source items (`Lower.stmtNodes`),
+  so for statement conditionals the comparison is source against source (their grouping
+  per function), not evidence about the lowered output's order.
+
+A global initializer's conditionals (a `.body 0` item) have no piece; owner-mode lowering
+refuses them before any provenance is formed. -/
 inductive OwnerTree where
   | field (then_ : Option Nat × List OwnerTree) (else_ : Option (Option Nat × List OwnerTree))
   | stmt (then_ : Option Nat × List OwnerTree) (else_ : Option (Option Nat × List OwnerTree))
