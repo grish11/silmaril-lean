@@ -12,6 +12,7 @@ public import Silmaril.Languages.Starlark.Functions.Builtins.Ordinal.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.Fail.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.FloatConversion.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.FloatEq.Defs
+public import Silmaril.Languages.Starlark.Functions.Builtins.Report.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.Reversed.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.ListSearch.Defs
 public import Silmaril.Languages.Starlark.Functions.Builtins.StringAffix.Defs
@@ -71,7 +72,7 @@ def minArity : Builtin → Nat
   | .setAdd _ | .setDiscard _ | .setRemove _ | .setIntersection _ | .setDifference _ | .setSymmetricDifference _ | .setSuperset _ | .setSubset _
   | .len | .type | .range | .abs | .any | .all | .enumerate | .sorted | .reversed | .listAppend _ | .listExtend _
   | .dictGet _ | .dictPop _ | .dictSetDefault _ | .listRemove _ | .listIndex _ | .stringAffix _ _ | .stringSearch _ _ | .stringPartition _ _
-  | .stringRemoveAffix _ _ | .stringJoin _ | .stringRender _ | .extremum _ | .intConvert | .bytesConvert | .hash | .ord => 1
+  | .stringRemoveAffix _ _ | .stringJoin _ | .stringRender _ | .extremum _ | .intConvert | .bytesConvert | .hash | .ord | .host .report => 1
   | .bool | .list | .tuple | .dict | .zip | .set | .fail | .floatConvert | .setUnion _ | .setUpdate _ | .setClear _ | .setPop _ | .listClear _ | .dictClear _ | .dictPopItem _ | .dictSnapshot _ _
   | .listPop _ | .dictUpdate _ | .stringFormat _ | .stringSplit _ _ | .stringSplitLines _ | .stringStrip _ _
   | .stringIsSpace _ | .stringCharacter _ _ | .stringCase _ _ | .stringCaseConversion _ _ | .stringElems _ | .stringElemOrds _ | .stringCodepoints _ _ => 0
@@ -274,6 +275,7 @@ def unary : Builtin → Lists.Value → Meaning Lists.Value
   | .bytesConvert, value => bytesCall ⟨[value], []⟩
   | .floatConvert, value => floatCall ⟨[value], []⟩
   | .fail, value => failCall ⟨[value], []⟩
+  | .host .report, value => Report.call ⟨[value], []⟩
   | .hash, value => hashAt value
   | .ord, value => ordAt value
   | .dict, value => constructDict ⟨[value], []⟩
@@ -314,8 +316,8 @@ def unary : Builtin → Lists.Value → Meaning Lists.Value
   | id@(.stringCodepoints _ _), _ | id@(.host .floatEq), _ => throw (arityError id 1)
 
 /-- Apply a built-in callable to expanded arguments. Dictionary construction
-and update, string format, sorted, extrema, int, float and fail handle their complete argument lists. The other builtins reject
-keywords before checking positional arity. -/
+and update, string format, sorted, extrema, conversions, fail and the reporter
+handle their own arguments. Other builtins reject keywords before positional arity. -/
 def invoke (id : Builtin) (actual : Actual) : Meaning Lists.Value :=
   match id, actual.keywords, actual.positional with
   | .dict, _, _ => constructDict actual
@@ -327,6 +329,7 @@ def invoke (id : Builtin) (actual : Actual) : Meaning Lists.Value :=
   | .bytesConvert, _, _ => bytesCall actual
   | .floatConvert, _, _ => floatCall actual
   | .fail, _, _ => failCall actual
+  | .host .report, _, _ => Report.call actual
   | _, (name, _) :: _, _ => throw (.builtinKeyword id name)
   | _, [], [value] => unary id value
   | _, [], [] =>
@@ -367,7 +370,7 @@ def invoke (id : Builtin) (actual : Actual) : Meaning Lists.Value :=
     | .len | .type | .range | .abs | .hash | .ord | .any | .all | .enumerate | .sorted | .reversed | .listAppend _ | .listExtend _
     | .dictGet _ | .dictPop _ | .dictSetDefault _ | .listInsert _ | .listRemove _ | .listIndex _
     | .stringAffix _ _ | .stringSearch _ _ | .stringPartition _ _ | .stringRemoveAffix _ _ | .stringReplace _
-    | .stringJoin _ | .stringRender _ | .host .floatEq =>
+    | .stringJoin _ | .stringRender _ | .host .floatEq | .host .report =>
       throw (arityError id 0)
   | _, [], first :: second :: rest =>
     match id with
