@@ -135,12 +135,12 @@ private def check (fixture : InlineDefinitionChecks.Fixture) : Bool := Id.run do
 -- Inspect the builtin before a module/loop boundary could hide a leaked guard.
 #guard (Id.run do
   let state : State := { heap := #[⟨.list [.list 1, .list 1], false⟩, ⟨.list [], false⟩], iterators := [0, 91, 0] }
-  let .ok _ installed := Builtins.zipAcquire 1 [.list 0, .list 1, .list 0] state | return false
+  let .ok _ installed := Builtins.zipAcquire 1 [.list 0, .list 0, .list 1] state | return false
   let .ok (.list 4) reached := Builtins.invoke .zip ⟨[.list 0, .list 0], []⟩ state | return false
   let some ⟨.list [.tuple 2, .tuple 3], false⟩ := reached.heap[4]? | return false
   let .ok first := reached.heap.tupleFields 2 | return false
   let .ok second := reached.heap.tupleFields 3 | return false
-  return installed.iterators == [0, 1, 0, 0, 91, 0] && reached.iterators == state.iterators &&
+  return installed.iterators == [1, 0, 0, 0, 91, 0] && reached.iterators == state.iterators &&
     reached.heap.size == 5 && first == [.list 1, .list 1] && second == first)
 
 #guard (Id.run do

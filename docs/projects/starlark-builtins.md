@@ -2252,10 +2252,11 @@ view—has an exact length. Pinned Go sets up iterators left to right, advances
 one cell per column left to right for each of the shortest input's rows, and
 calls `Done` on every acquired iterator in argument order on exit. With no
 arguments it produces no rows. The checked implementation follows that
-known-length path, using `commonRemaining` and `synchronizedRows`. Length
-checks do not advance any cursor, and no longer tail is collected. The
-shortest length is checked against the 1,024-row cap **after setup and before
-any advance or row allocation**. Long inputs paired with empty or short
+known-length path, using `commonRemaining` and `synchronizedRows`. Setup
+uses the existing dictionary key snapshot and length checks may traverse
+snapshot list spines. Neither step advances a cursor. The row scan never
+collects an unused tail. The shortest length is checked against the
+1,024-row cap **after setup and before any advance or row allocation**. Long inputs paired with empty or short
 ones therefore succeed; 1,025 complete rows is a checked cutoff, not a Go
 error.
 

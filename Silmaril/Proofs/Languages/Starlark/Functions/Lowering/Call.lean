@@ -406,9 +406,11 @@ private theorem zipAcquireAction (position : Nat) (values : List Value) :
       rintro ⟨guard, cursor⟩
       refine actionBind (act := fun state => Builtins.zipAcquire (position + 1) rest
         (Iteration.enterIterator state guard)) ?_ (fun cursors => actionPure (cursor :: cursors))
-      cases guard
-      · exact ih _
-      · exact ⟨fun state bindings => (ih _).1 _ bindings, fun state => (ih _).2 _⟩
+      cases guard with
+      | none => exact ih (position + 1)
+      | some address =>
+        exact ⟨fun state bindings => (ih (position + 1)).1 (Iteration.pushIterator state address) bindings,
+          fun state => (ih (position + 1)).2 (Iteration.pushIterator state address)⟩
     · exact actionThrow _
 
 private theorem zipAction (values : List Value) : FrameAction (Builtins.zipAt values) := by

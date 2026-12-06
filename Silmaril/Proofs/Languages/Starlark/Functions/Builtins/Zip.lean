@@ -85,31 +85,37 @@ private theorem enter_retire (state : State) (guard : Option Address) (stack : L
     { enterIterator state guard with iterators := stack } = { state with iterators := stack } := by
   cases guard <;> rfl
 
+private theorem acquire_readonly {value : Value} {state : State} {out : Outcome (Option Address × Cursor)}
+    (read : acquireIterator value state = out) : finishState out = state :=
+  read ▸ acquireIterator_finishState value state
+
 /-- Acquisition can enter guards but cannot write any other part of the state. -/
 theorem acquires_readonly {position : Nat} {values : List Value} {state : State} {out : Outcome (List Cursor)}
     (ran : AcquiresZip position values state out) : { finishState out with iterators := state.iterators } = state := by
   induction ran with
   | empty | carrier => rfl
   | readError _ read =>
-    have kept := acquireIterator_finishState _ _
-    rw [read] at kept
+    have kept := acquire_readonly read
     cases kept
     rfl
-  | tailError _ read _ ih | column _ read _ ih =>
-    have kept := acquireIterator_finishState _ _
-    rw [read] at kept
-    cases kept
-    have retired := congrArg (fun s : State => { s with iterators := state.iterators }) ih
+  | @tailError _ _ _ before next _ _ _ _ _ read _ ih | @column _ _ _ before next _ _ _ _ _ read _ ih =>
+    have kept : next = before := acquire_readonly read
+    subst next
+    have retired := congrArg (fun s : State => { s with iterators := before.iterators }) ih
     simpa only [finishState, enter_retire] using retired
 
 theorem errors_preserve {state final : State} {values : List Value} {error : Error}
     (ran : Zips state values (.error error final)) : final = state := by
-  cases ran with
+  suffices ∀ out, Zips state values out →
+      match out with | .ok _ _ => True | .error _ final => final = state from this _ ran
+  intro out zipped
+  cases zipped with
   | setupError setup => exact acquires_readonly setup
   | run setup rows =>
     have kept := acquires_readonly setup
     cases rows with
     | cutoff => exact kept
+    | rows => trivial
 
 theorem restores (state : State) (values : List Value) : (finishState (zipAt values state)).iterators = state.iterators := by
   unfold zipAt
