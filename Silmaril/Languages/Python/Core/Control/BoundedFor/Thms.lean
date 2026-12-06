@@ -48,6 +48,37 @@ theorem settle_refusal {target atom test state error : Type} (ops : Operations t
     settle ops reached (.failure reason) stack = (reached, .error reason) := by
   cases stack <;> simp [settle, Completion.refusal?, refused]
 
+theorem recover_normal {target atom test state error : Type} (ops : Operations target atom test state error)
+    (reached : state) (filter : target) (handler otherwise next : Suite target atom test)
+    (stack : List (Frame target atom test error)) :
+    settle ops reached .normal (.recovering filter handler otherwise next :: stack) =
+      stepTo reached otherwise (.after next :: stack) := by
+  simp [settle, Completion.refusal?]
+
+theorem recover_failure {target atom test state error : Type} (ops : Operations target atom test state error)
+    (reached : state) (reason : error) (filter : target) (handler otherwise next : Suite target atom test)
+    (stack : List (Frame target atom test error)) (eligible : ops.deliverable reason = true) :
+    settle ops reached (.failure reason) (.recovering filter handler otherwise next :: stack) =
+      match ops.matchError reached reason filter with
+      | .ok true => stepTo reached handler (.handling reason next :: stack)
+      | .ok false => settle ops reached (.failure reason) stack
+      | .error replacement => settle ops reached (.failure replacement) stack := by
+  cases selected : ops.matchError reached reason filter <;> simp [settle, Completion.refusal?, eligible, selected]
+  next decision => cases decision <;> rfl
+
+theorem handler_restores_outer {target atom test state error : Type} (ops : Operations target atom test state error)
+    (reached : state) (caught : error) (next : Suite target atom test)
+    (outer : List (Frame target atom test error)) :
+    settle ops reached .normal (.handling caught next :: outer) = stepTo reached next outer := by
+  simp [settle, Completion.refusal?]
+
+theorem advance_reraise_in_handler {target atom test state error : Type}
+    (ops : Operations target atom test state error) (reached : state) (caught : error)
+    (next : Suite target atom test) (outer : List (Frame target atom test error)) :
+    advance ops reached ⟨.reraise, .handling caught next :: outer⟩ = settle ops reached (.failure caught) outer := by
+  by_cases eligible : ops.deliverable caught <;> simp [advance, activeException?, settle, Completion.refusal?, eligible] <;>
+    cases outer <;> simp [settle, Completion.refusal?, eligible]
+
 theorem cutoff_in_cleanup {target atom test state error : Type} (ops : Operations target atom test state error)
     (reached : state) (cleanup next : Suite target atom test) (pending : Completion error)
     (stack : List (Frame target atom test error)) :

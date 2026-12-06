@@ -1087,21 +1087,6 @@ def tupleForDifference {scope : Scope} (session : Session) (left right : Operand
   | .ok (.int result) => return result
   | _ => throw .scalarProfile
 
-def tupleForOps (scope : Scope) :
-    Core.Control.BoundedFor.Operations (TupleFor.Target scope) (TupleFor.Atom scope) (TupleFor.Test scope) Session Completion where
-  bind := fun session binding value => session.bindGlobal binding.val (.int value)
-  perform := fun session action => match action with
-    | .assign binding operand =>
-      (tupleForAssignment session operand).map fun value => session.bindGlobal binding.val (.int value)
-    | .subtract binding left right =>
-      (tupleForDifference session left right).map fun value => session.bindGlobal binding.val (.int value)
-    | .assertion test => do
-      if ← tupleForTest session test then return session else throw .assertionError
-  decide := tupleForTest
-  deliverable := Completion.isPythonError
-  inactiveRaise := .raised .noActiveException
-  invalidExit := .scalarProfile
-
 def TryPhase.active? {scope : Scope} : TryPhase scope → Option Completion
   | .arm _ _ active => active
   | .cleanup pending => if pending.isPythonError then some pending else none
@@ -1134,6 +1119,26 @@ def matchHandler (session : Session) (error : Completion) (name : String) : Exce
   | .assertionError => matchType .assertionError
   | .raised raised => matchType raised.classify
   | _ => .error .scalarProfile
+
+def tupleForRaiseName {scope : Scope} (session : Session) (operand : ExceptionalTry.RaiseName scope) :
+    Except Completion Session := exceptionalStep session (.raiseName operand)
+
+def tupleForOps (scope : Scope) :
+    Core.Control.BoundedFor.Operations (TupleFor.Target scope) (TupleFor.Atom scope) (TupleFor.Test scope) Session Completion where
+  bind := fun session binding value => session.bindGlobal binding.val (.int value)
+  perform := fun session action => match action with
+    | .assign binding operand =>
+      (tupleForAssignment session operand).map fun value => session.bindGlobal binding.val (.int value)
+    | .subtract binding left right =>
+      (tupleForDifference session left right).map fun value => session.bindGlobal binding.val (.int value)
+    | .assertion test => do
+      if ← tupleForTest session test then return session else throw .assertionError
+    | .raiseName operand => tupleForRaiseName session operand
+  decide := tupleForTest
+  matchError := fun session error filter => matchHandler session error filter.val
+  deliverable := Completion.isPythonError
+  inactiveRaise := .raised .noActiveException
+  invalidExit := .scalarProfile
 
 def Completion.handlerInstance? : Completion → Option Core.Closure.ExceptionInstance
   | .assertionError => some (.empty .assertionError)

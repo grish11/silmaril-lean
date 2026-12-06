@@ -2090,6 +2090,10 @@ inductive Translation (tree : ScopeTree) : Nat → List Source.Stmt → List (Ac
       (checked : TupleFor.Checked tree.scope 0 [.while_ condition body otherwise] code)
       (remaining : Translation tree index rest tail) :
       Translation tree index (.while_ condition body otherwise :: rest) (.tupleFor code :: tail)
+  | protectedSuite {index statement rest code tail}
+      (checked : TupleFor.Checked tree.scope 0 [statement] code)
+      (remaining : Translation tree index rest tail) :
+      Translation tree index (statement :: rest) (.tupleFor code :: tail)
   | augAssign {index name operator source op value reference rest tail}
       (checked : integerAugment? operator = some op)
       (right : ArgumentTranslation tree.scope source value)
@@ -2495,6 +2499,9 @@ def lowerPlan (tree : ScopeTree) (index : Nat) (source : List Source.Stmt) (rece
     else if let some checked := ExceptionalTry.checkCalls tree.scope receivers statement then
       let tail ← lowerPlan tree index rest receivers
       return ⟨.tryCalls checked.val :: tail.val, .tryCalls checked.property tail.property⟩
+    else if let some checked := TupleFor.protected? tree.scope statement then
+      let tail ← lowerPlan tree index rest (receivers.afterLoop checked.val)
+      return ⟨.tupleFor checked.val :: tail.val, .protectedSuite checked.property tail.property⟩
     else if let some test := integerBuiltinTest? tree.scope statement then
       let tail ← lowerPlan tree index rest receivers
       return ⟨.assertIntegerBuiltin test.val :: tail.val, .assertIntegerBuiltin test.property tail.property⟩

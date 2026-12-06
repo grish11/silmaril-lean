@@ -2561,7 +2561,10 @@ def seededTupleForOps (scope : Scope) (context : CallContext) :
     | .assertion test => do
       if ← tupleForScalar space context (fun session => tupleForTest session test) then return space
       else throw .assertionError
+    | .raiseName operand =>
+      (tupleForScalar space context (fun session => tupleForRaiseName session operand)).map fun _ => space
   decide := fun space test => tupleForScalar space context (fun session => tupleForTest session test)
+  matchError := fun space error filter => tupleForScalar space context (fun session => Run.matchHandler session error filter.val)
   deliverable := Completion.isPythonError
   inactiveRaise := .raised .noActiveException
   invalidExit := .scalarProfile

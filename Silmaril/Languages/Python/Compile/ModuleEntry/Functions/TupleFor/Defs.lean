@@ -1,10 +1,11 @@
 module
 
-public import Silmaril.Languages.Python.Compile.ModuleEntry.Defs
+public import Silmaril.Languages.Python.Compile.ModuleEntry.Functions.ExceptionalTry.Defs
 public import Silmaril.Languages.Python.Core.Control.BoundedFor.Defs
 
 /-! The checked module client of bounded iteration, integer guards and
-finally-only cleanup inside a loop. No handler, call, or dynamic iterator is admitted. -/
+protected suites with a single unbound typed handler. No calls or dynamic
+iterators are admitted. -/
 
 @[expose] public section
 namespace Silmaril.Languages.Python.Compile.ModuleEntry.Functions.TupleFor
@@ -68,6 +69,7 @@ inductive Atom (scope : Scope) where
   | assign (binding : Target scope) (value : Operand scope)
   | subtract (binding : Target scope) (left right : Operand scope)
   | assertion (condition : Test scope)
+  | raiseName (operand : ExceptionalTry.RaiseName scope)
 
 abbrev Code (scope : Scope) := Suite (Target scope) (Atom scope) (Test scope)
 abbrev Progress (scope : Scope) (error : Type) := Cursor (Target scope) (Atom scope) (Test scope) error
@@ -105,16 +107,25 @@ inductive Checked (scope : Scope) : Nat → List Stmt → Code scope → Prop wh
       Checked scope depth (.while_ (.comparison left [(.gt, right)]) body otherwise :: rest)
         (.while_ (.intGreater false lhs rhs) code exhausted tail)
   | finallyOnly {depth body cleanup rest code final tail}
-      (live : 0 < depth) (nonempty : cleanup.isEmpty = false)
+      (nonempty : cleanup.isEmpty = false)
       (first : Checked scope depth body code) (last : Checked scope depth cleanup final)
       (next : Checked scope depth rest tail) :
       Checked scope depth (.try_ body [] [] cleanup :: rest) (.protect code final tail)
+  | typedHandler {depth name body handler otherwise cleanup rest code arm normal final tail}
+      (reference : GlobalReference scope name) (first : Checked scope depth body code)
+      (caught : Checked scope depth handler arm) (exhausted : Checked scope depth otherwise normal)
+      (last : Checked scope depth cleanup final) (next : Checked scope depth rest tail) :
+      Checked scope depth (.try_ body [⟨some (.name name), none, handler⟩] otherwise cleanup :: rest)
+        (.protect (.recover ⟨name, reference⟩ code arm normal .done) final tail)
   | break_ {depth rest skipped} (live : 0 < depth) (checked : Checked scope depth rest skipped) :
       Checked scope depth (.break_ :: rest) .break_
   | continue_ {depth rest skipped} (live : 0 < depth) (checked : Checked scope depth rest skipped) :
       Checked scope depth (.continue_ :: rest) .continue_
-  | reraise {depth rest skipped} (live : 0 < depth) (checked : Checked scope depth rest skipped) :
+  | reraise {depth rest skipped} (checked : Checked scope depth rest skipped) :
       Checked scope depth (.raise_ none none :: rest) .reraise
+  | raiseName {depth statement operand rest tail} (raised : ExceptionalTry.RaiseName.Translation scope statement operand)
+      (next : Checked scope depth rest tail) :
+      Checked scope depth (statement :: rest) (.step (.raiseName operand) tail)
 
 def check (scope : Scope) (depth : Nat) : (source : List Stmt) → Option {code // Checked scope depth source code}
   | [] => some ⟨.done, .done⟩
@@ -129,18 +140,29 @@ def check (scope : Scope) (depth : Nat) : (source : List Stmt) → Option {code 
       return ⟨.continue_, .continue_ live skipped.property⟩
     else none
   | .raise_ none none :: rest => do
-    if live : 0 < depth then
-      let skipped ← check scope depth rest
-      return ⟨.reraise, .reraise live skipped.property⟩
-    else none
+    let skipped ← check scope depth rest
+    return ⟨.reraise, .reraise skipped.property⟩
+  | .raise_ (some (.name name)) none :: rest => do
+    let reference ← globalReference? scope name
+    let next ← check scope depth rest
+    return ⟨.step (.raiseName ⟨name, reference⟩) next.val, .raiseName (.named name reference) next.property⟩
   | .try_ body [] [] cleanup :: rest => do
-    if shape : 0 < depth ∧ cleanup.isEmpty = false then
+    if nonempty : cleanup.isEmpty = false then
       let first ← check scope depth body
       let last ← check scope depth cleanup
       let next ← check scope depth rest
       return ⟨.protect first.val last.val next.val,
-        .finallyOnly shape.1 shape.2 first.property last.property next.property⟩
+        .finallyOnly nonempty first.property last.property next.property⟩
     else none
+  | .try_ body [⟨some (.name name), none, handler⟩] otherwise cleanup :: rest => do
+    let reference ← globalReference? scope name
+    let first ← check scope depth body
+    let caught ← check scope depth handler
+    let exhausted ← check scope depth otherwise
+    let last ← check scope depth cleanup
+    let next ← check scope depth rest
+    return ⟨.protect (.recover ⟨name, reference⟩ first.val caught.val exhausted.val .done) last.val next.val,
+      .typedHandler reference first.property caught.property exhausted.property last.property next.property⟩
   | .pass :: rest => do
     let next ← check scope depth rest
     return ⟨next.val, .pass next.property⟩
@@ -191,17 +213,23 @@ def check (scope : Scope) (depth : Nat) : (source : List Stmt) → Option {code 
   | _ => none
 termination_by source => sizeOf source
 
+def protected? (scope : Scope) : (source : Stmt) → Option {code // Checked scope 0 [source] code}
+  | .try_ body handlers otherwise cleanup => check scope 0 [.try_ body handlers otherwise cleanup]
+  | _ => none
+
 /-- Receiver hints in the surrounding compiler may not be carried across
 possible writes, including those in branches or exhaustion suites. -/
 def mayWrite {scope : Scope} (name : Name) : Code scope → Bool
   | .step (.assign binding _) next => binding.val == name || mayWrite name next
   | .step (.subtract binding ..) next => binding.val == name || mayWrite name next
-  | .step (.assertion _) next => mayWrite name next
+  | .step (.assertion _) next | .step (.raiseName _) next => mayWrite name next
   | .choose _ yes no next => mayWrite name yes || mayWrite name no || mayWrite name next
   | .each binding _ body otherwise next =>
     binding.val == name || mayWrite name body || mayWrite name otherwise || mayWrite name next
   | .while_ _ body otherwise next => mayWrite name body || mayWrite name otherwise || mayWrite name next
   | .protect body cleanup next => mayWrite name body || mayWrite name cleanup || mayWrite name next
+  | .recover _ body handler otherwise next =>
+    mayWrite name body || mayWrite name handler || mayWrite name otherwise || mayWrite name next
   | .done | .break_ | .continue_ | .reraise => false
 
 /-- Evaluate guards with the client's existing scalar projection. Both
